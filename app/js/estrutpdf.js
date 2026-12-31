@@ -1,749 +1,567 @@
-/* =====================================================================
- * estrutpdf.js — O PROJETO ESTRUTURAL EM PDF VIRA DADO DE CANTEIRO (motor PURO)
- *
- * O QUE ISTO RESOLVE. O projeto de fundação/estrutura chega em PDF (pranchas
- * A1 exportadas do programa de cálculo). No canteiro ninguém quer prancha:
- * quer, para a sapata S5 que vai concretar amanhã, o desenho DELA como está
- * no projeto, as barras dela (posição, bitola, quantidade, comprimento), o
- * cobrimento, o volume de concreto — e a lista de material da etapa. Este
- * motor lê o TEXTO POSICIONADO das páginas (o que o pdf.js entrega) e monta:
- *
- *   especificações ... fck, a/c, classe de agressividade, agregado, cotas;
- *   cobrimentos ...... por elemento, como escritos na nota do projeto;
- *   pilares .......... locação X/Y, seção, cargas e a sapata (B, H, h0, h1, df);
- *   vigas e lajes .... seção, elevação e nível por pavimento;
- *   tabelas de aço ... a "Relação do aço" (N, bitola, quantidade, C) e o
- *                      "Resumo do aço" (m e kg +10 %) de cada prancha, com o
- *                      volume de concreto e a área de fôrma declarados;
- *   vistas ........... o RETÂNGULO de cada detalhe (S1=S2…, V1, P6) na página,
- *                      com as chamadas de armação que caem dentro dele — é o
- *                      recorte que a tela desenha "como está no projeto".
- *
- * ⚠ NADA É INVENTADO. O que não foi lido sai vazio e a conferência diz "não
- *   conferido". Quantidade que o projeto não dá (espaçador, arame) NÃO é
- *   estimada aqui: a lista de material traz só o que está no PDF.
- *
- * ⚠ A CONFERÊNCIA É O QUE TORNA O LIDO CONFIÁVEL. Leitura de PDF erra calada
- *   (uma célula pulada desloca a tabela inteira). Por isso o motor cruza três
- *   fontes que o próprio calculista escreveu e que têm de bater entre si:
- *     1. cada linha da relação: quantidade × C.unit = C.total;
- *     2. relação × resumo: Σ C.total por bitola = C.total (m) do resumo, e
- *        peso do resumo = m × massa nominal (NBR 7480) × 1,10;
- *     3. detalhes × relação: as chamadas "10 N1 ø10.0 c/12 C=175" dentro das
- *        vistas, vezes quantos elementos a vista representa (S1=…=S10 → 8),
- *        somam a quantidade da relação.
- *   Linha que não bate aparece com os dois números. Recado que mente é pior
- *   que recado nenhum.
- *
- * ⚠ O RESUMO VEM EM DUAS ORDENS. O mesmo programa grava o "Resumo do aço" ora
- *   linha a linha (CA50 10.0 184.4 125 CA60 5.0 225.7 38.3), ora coluna a
- *   coluna (CA50 CA60 12.5 5.0 136.7 295.3 144.8 50.1) — depende da ordem em
- *   que a prancha foi desenhada. Ler sempre por linha trocava bitola por
- *   comprimento em silêncio. As duas ordens são testadas e só vale a que
- *   passa na conta do peso (m × massa × 1,10).
- *
- * ⚠ O pdf.js QUEBRA TEXTO NA TROCA DE FONTE: "10 N1 ", "ø", "10.0 c/12 C=175"
- *   podem chegar como três itens (o ø costuma vir de outra fonte). As chamadas
- *   de armação e os títulos são lidos sobre LINHAS (itens na mesma linha de
- *   base, colados) — nunca item a item. As tabelas, ao contrário, são lidas na
- *   ordem do conteúdo, item a item: juntar células vizinhas destruiria a
- *   coluna.
- *
- * Coordenadas: x,y em pontos PDF com a origem no CANTO SUPERIOR ESQUERDO
- * (espaço do viewport do pdf.js em escala 1); retângulos das vistas em
- * FRAÇÃO da página [x0, y0, x1, y1] — desenháveis em qualquer escala.
- *
- * Node-testável: tools/test-estrutpdf.js (com controles negativos).
- * ES5: o produto roda em WebView de instalador antigo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var VERSAO = 1;
-  /* massa nominal kg/m (NBR 7480) — a do resumo "+10 %" é esta × 1,10 */
-  var MASSA = { "3.4": 0.071, "4.2": 0.109, "5": 0.154, "6": 0.222, "6.3": 0.245, "8": 0.395, "10": 0.617,
-    "12.5": 0.963, "16": 1.578, "20": 2.466, "22": 2.984, "25": 3.853, "32": 6.313, "40": 9.865 };
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function limpa(s) { return txt(s).replace(/\s+/g, " ").replace(/^\s+|\s+$/g, ""); }
-  function sem(s) { return limpa(s).toUpperCase().replace(/[ÁÀÂÃ]/g, "A").replace(/[ÉÊ]/g, "E").replace(/[Í]/g, "I").replace(/[ÓÔÕ]/g, "O").replace(/[Ú]/g, "U").replace(/Ç/g, "C"); }
-
-  /* número como o calculista escreve: "9.77", "1.234,56", "0,55", "344.9" */
-  function num(s) {
-    var t = limpa(s).replace(/\s/g, "");
-    if (!/^-?[\d.,]+$/.test(t) || !/\d/.test(t)) return null;
-    if (t.indexOf(",") >= 0 && t.indexOf(".") >= 0) t = t.replace(/\./g, "").replace(",", ".");
-    else if (t.indexOf(",") >= 0) t = t.replace(",", ".");
-    var v = parseFloat(t);
-    return isFinite(v) ? v : null;
-  }
-  function chaveBitola(d) { var v = Math.round(d * 10) / 10; return String(v % 1 === 0 ? v.toFixed(0) : v); }
-  function massa(d) { var k = chaveBitola(d); return MASSA.hasOwnProperty(k) ? MASSA[k] : null; }
-  function ehBitola(v) { return v != null && massa(v) != null; }
-  function ehAco(s) { return /^CA-?\s?\d{2}[A-Z]?$/i.test(limpa(s)); }
-  function nomeAco(s) { return limpa(s).toUpperCase().replace(/[\s-]/g, "").replace(/^CA(\d{2})/, "CA-$1"); }
-  function ehVar(s) { return /^VAR\.?$/i.test(limpa(s)); }
-  function ehInt(s) { return /^\d+$/.test(limpa(s)); }
-
-  /* ------------------------------------------------------------------
-   * ITENS DO pdf.js → itens com caixa no viewport
-   * items: tc.items (str, transform, width, height); vt: viewport.transform
-   * ------------------------------------------------------------------ */
-  function mult(m1, m2) {
-    return [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1],
-      m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3],
-      m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
-  }
-  function itensDaPagina(items, vt, w, h) {
-    var out = [];
-    arr(items).forEach(function (it) {
-      if (!it || typeof it.str !== "string" || !limpa(it.str)) return;
-      var m = mult(vt || [1, 0, 0, -1, 0, h || 0], it.transform || [1, 0, 0, 1, 0, 0]);
-      var s = Math.sqrt(m[2] * m[2] + m[3] * m[3]) || Math.abs(it.height) || 1;
-      var ua = Math.sqrt(m[0] * m[0] + m[1] * m[1]) || 1;
-      var ux = m[0] / ua, uy = m[1] / ua, vx = m[2] / s, vy = m[3] / s;
-      /* pdf.js mede `width` no espaço da página; em escala 1 vale direto */
-      var wd = +it.width || 0, ox = m[4], oy = m[5];
-      var xs = [ox, ox + ux * wd, ox + vx * s, ox + ux * wd + vx * s];
-      var ys = [oy, oy + uy * wd, oy + vy * s, oy + uy * wd + vy * s];
-      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
-      out.push({ t: it.str, x: r2(x0), y: r2(y0), w: r2(x1 - x0), h: r2(y1 - y0), s: r2(s), ang: Math.round(Math.atan2(uy, ux) * 180 / Math.PI), bx: r2(ox), by: r2(oy) });
-    });
-    return { w: +w || 0, h: +h || 0, itens: out };
-  }
-
-  /* ------------------------------------------------------------------
-   * LINHAS: itens na mesma linha de base, horizontais e colados
-   * ------------------------------------------------------------------ */
-  function linhas(pag) {
-    var its = arr(pag.itens).filter(function (i) { return limpa(i.t); });
-    var hor = its.filter(function (i) { return !i.ang; }), outros = its.filter(function (i) { return i.ang; });
-    hor = hor.slice().sort(function (a, b) { return (a.by - b.by) || (a.x - b.x); });
-    var res = [], usados = [];
-    for (var i = 0; i < hor.length; i++) {
-      if (usados[i]) continue;
-      var L = { t: hor[i].t, x: hor[i].x, y: hor[i].y, w: hor[i].w, h: hor[i].h, s: hor[i].s, by: hor[i].by, ang: 0 };
-      usados[i] = true;
-      var fim = hor[i].x + hor[i].w, mudou = true;
-      while (mudou) {
-        mudou = false;
-        for (var j = i + 1; j < hor.length; j++) {
-          if (usados[j]) continue;
-          var o = hor[j];
-          if (Math.abs(o.by - L.by) > 0.35 * Math.max(o.s, L.s)) { if (o.by - L.by > L.s) break; continue; }
-          var gap = o.x - fim;
-          if (gap > -0.3 * L.s && gap < 0.65 * Math.max(o.s, L.s)) {
-            /* ⚠ DOIS NÚMEROS NUNCA SE COLAM. No projeto real duas chamadas vizinhas
-             * ("5 N1 ø5.0 C=95" e "2x5 N2 ø5.0 C=75") ficam a menos de 1 pt uma da
-             * outra; coladas viravam "C=952x5 N2" — o C=95 lido como 952 e o N2
-             * sumido. Texto sobreposto (gap negativo) também é entidade diferente. */
-            var esp = gap > 0.15 * L.s || gap < -0.1 * L.s || (/\d$/.test(L.t) && /^\d/.test(o.t));
-            L.t += (esp ? " " : "") + o.t;
-            var nx1 = Math.max(fim, o.x + o.w);
-            L.w = nx1 - L.x; fim = nx1;
-            L.y = Math.min(L.y, o.y); L.h = Math.max(L.h, o.y + o.h - L.y); L.s = Math.max(L.s, o.s);
-            usados[j] = true; mudou = true;
-          }
-        }
-      }
-      L.t = limpa(L.t);
-      res.push(L);
-    }
-    outros.forEach(function (o) { res.push({ t: limpa(o.t), x: o.x, y: o.y, w: o.w, h: o.h, s: o.s, by: o.by, ang: o.ang }); });
-    return res;
-  }
-
-  function mediana(v) { if (!v.length) return 0; var s = v.slice().sort(function (a, b) { return a - b; }); return s[Math.floor(s.length / 2)]; }
-
-  /* ------------------------------------------------------------------
-   * CHAMADAS DE ARMAÇÃO: "10 N1 ø10.0 c/12 C=175", "2x5 N2 ø5.0 C=75",
-   * "16 N1 c/17" (distribuição, sem bitola) — sobre LINHAS
-   * ------------------------------------------------------------------ */
-  var RX_ANOT = /(\d+)\s*(?:[xX×]\s*(\d+)\s*)?N\s?(\d+)\b\s*(?:[øØφΦ]\s*(\d+(?:[.,]\d+)?))?\s*(?:c\s*\/\s*(\d+(?:[.,]\d+)?))?\s*(?:C\s*=\s*(VAR|\d+(?:[.,]\d+)?))?/g;
-  function anotacoes(texto) {
-    var out = [], m, s = txt(texto);
-    RX_ANOT.lastIndex = 0;
-    while ((m = RX_ANOT.exec(s))) {
-      if (m.index > 0 && /[\w.\/]/.test(s.charAt(m.index - 1))) continue;
-      var q = parseInt(m[1], 10), k = m[2] ? parseInt(m[2], 10) : 1;
-      var d = m[4] ? num(m[4]) : null, esp = m[5] ? num(m[5]) : null;
-      var c = m[6] ? (ehVar(m[6]) ? "VAR" : num(m[6])) : null;
-      out.push({ n: parseInt(m[3], 10), quant: q * k, grupos: k > 1 ? q : 1, diam: d, espac: esp, comp: c,
-        definitiva: d != null && c != null, texto: limpa(m[0]) });
-    }
-    return out;
-  }
-
-  /* ------------------------------------------------------------------
-   * TABELAS (na ordem do conteúdo, item a item)
-   * ------------------------------------------------------------------ */
-  function tokens(pag) { return arr(pag.itens).map(function (i) { return limpa(i.t); }).filter(function (t) { return t; }); }
-
-  function achaIdx(tk, rx, de) { for (var i = de || 0; i < tk.length; i++) if (rx.test(tk[i])) return i; return -1; }
-
-  function lerRelacao(tk, i0) {
-    /* cabeçalho até o primeiro aço; guarda nomes de elementos (8xS1, V1…, "Positivos X") */
-    var i = i0 + 1, cab = [];
-    while (i < tk.length && !ehAco(tk[i]) && !/^RESUMO/i.test(sem(tk[i]))) {
-      if (!/^(ACO|N|DIAM|QUANT|C\.?\s?UNIT|C\.?\s?TOTAL|\(MM\)|\(CM\)|\(M\)|\(KG\))$/i.test(sem(tk[i]))) cab.push(tk[i]);
-      i++;
-    }
-    var barras = [], aco = "", falhas = [];
-    while (i < tk.length) {
-      var t = tk[i];
-      if (/^RESUMO|^PESO TOTAL|^VOLUME DE CONCRETO/i.test(sem(t))) break;
-      if (ehAco(t)) { aco = nomeAco(t); i++; continue; }
-      if (!ehInt(t)) { i++; continue; }
-      var f = tk.slice(i, i + 5);
-      var n = parseInt(f[0], 10), d = num(f[1]), q = ehInt(f[2]) ? parseInt(f[2], 10) : null;
-      var cu = ehVar(f[3]) ? "VAR" : num(f[3]), ct = ehVar(f[4]) ? "VAR" : num(f[4]);
-      if (!ehBitola(d) || q == null || cu == null || ct == null) { falhas.push(f.join(" ")); i++; continue; }
-      barras.push({ aco: aco, n: n, diam: d, quant: q, cUnit: cu, cTotal: ct });
-      i += 5;
-    }
-    return { cabecalho: cab, barras: barras, fim: i, naoLidas: falhas };
-  }
-
-  /* as duas ordens do resumo; só vale a que fecha a conta do peso */
-  function pesoOk(d, m, kg) { var ms = massa(d); if (ms == null || m == null || kg == null) return false; var e = m * ms * 1.10; return Math.abs(e - kg) <= Math.max(0.6, kg * 0.02); }
-  function lerResumo(tk, i0, barras) {
-    var i = i0 + 1, dados = [];
-    while (i < tk.length && !/^PESO TOTAL|^VOLUME DE CONCRETO|^AREA DE FORMA/i.test(sem(tk[i]))) {
-      var t = tk[i];
-      if (ehAco(t)) dados.push({ aco: nomeAco(t) });
-      else if (num(t) != null && !/^\(/.test(t)) dados.push({ v: num(t) });
-      i++;
-    }
-    var fimRes = i;
-    function porLinha() {
-      var out = [], aco = "", k = 0;
-      while (k < dados.length) {
-        if (dados[k].aco) { aco = dados[k].aco; k++; continue; }
-        if (k + 2 >= dados.length || dados[k + 1].aco || dados[k + 2].aco) return null;
-        var d = dados[k].v, m = dados[k + 1].v, kg = dados[k + 2].v;
-        if (!pesoOk(d, m, kg)) return null;
-        out.push({ aco: aco, diam: d, m: m, kg: kg }); k += 3;
-      }
-      return out.length ? out : null;
-    }
-    function porColuna() {
-      var acos = [], nums = [];
-      dados.forEach(function (x) { if (x.aco) acos.push(x.aco); else nums.push(x.v); });
-      if (!nums.length || nums.length % 3) return null;
-      var k = nums.length / 3, out = [];
-      for (var j = 0; j < k; j++) {
-        var d = nums[j], m = nums[k + j], kg = nums[2 * k + j];
-        if (!pesoOk(d, m, kg)) return null;
-        /* o aço da bitola sai da relação (é lá que cada barra diz o seu) */
-        var ac = "";
-        arr(barras).forEach(function (b) { if (!ac && Math.abs(b.diam - d) < 0.05) ac = b.aco; });
-        if (!ac && acos.length === 1) ac = acos[0];
-        out.push({ aco: ac, diam: d, m: m, kg: kg });
-      }
-      return out;
-    }
-    var res = porLinha(), ordem = "linha";
-    if (!res) { res = porColuna(); ordem = "coluna"; }
-    /* PESO TOTAL por aço (as mesmas duas ordens) */
-    var tot = [], j2 = fimRes;
-    if (j2 < tk.length && /^PESO TOTAL/i.test(sem(tk[j2]))) {
-      var ds = [];
-      j2++;
-      while (j2 < tk.length && !/^VOLUME DE CONCRETO|^AREA DE FORMA|^RELACAO|^TAMANHO PAPEL/i.test(sem(tk[j2])) && ds.length < 12) {
-        if (ehAco(tk[j2])) ds.push({ aco: nomeAco(tk[j2]) });
-        else if (num(tk[j2]) != null) ds.push({ v: num(tk[j2]) });
-        else if (!/^\(KG\)$/i.test(sem(tk[j2]))) break;
-        j2++;
-      }
-      var acs = ds.filter(function (x) { return x.aco; }), vs = ds.filter(function (x) { return !x.aco; });
-      if (acs.length === vs.length) {
-        var alterna = ds.length > 1 && ds[0].aco && !ds[1].aco;
-        acs.forEach(function (a, q) { tot.push({ aco: a.aco, kg: alterna ? ds[q * 2 + 1].v : vs[q].v }); });
-      }
-    }
-    return { itens: res || [], ordem: res ? ordem : "", lido: !!res, fim: fimRes, pesoTotal: tot };
-  }
-
-  function lerTabelasAco(pag, pagIdx) {
-    var tk = tokens(pag), out = [], i = 0;
-    while (true) {
-      var ir = achaIdx(tk, /^RELA[CÇ][AÃ]O DO A[CÇ]O/i, i);
-      if (ir < 0) break;
-      var rel = lerRelacao(tk, ir);
-      var titulo = limpa(tk[ir] + " " + rel.cabecalho.filter(function (c) { return /^[A-ZÇÃÁÉÍÓÚ ]+$/i.test(c) && !/^\d/.test(c); }).slice(0, 3).join(" "));
-      var is = achaIdx(tk, /^RESUMO DO A[CÇ]O/i, rel.fim);
-      var res = is >= 0 ? lerResumo(tk, is, rel.barras) : { itens: [], ordem: "", lido: false, fim: rel.fim, pesoTotal: [] };
-      out.push({ pagina: pagIdx, titulo: titulo, cabecalho: rel.cabecalho, barras: rel.barras, naoLidas: rel.naoLidas,
-        resumo: res.itens, resumoOrdem: res.ordem, resumoLido: res.lido, pesoTotal: res.pesoTotal, concretoM3: null, concretoClasse: "", formaM2: null });
-      i = Math.max(res.fim, ir + 1);
-    }
-    /* concreto e fôrma declarados na prancha: vão para a tabela da prancha */
-    var s = tk.join(" | ");
-    var mc = /Volume de concreto\s*(?:\(\s*([A-Z]-?\s?\d+)\s*\))?\s*=\s*([\d.,]+)\s*m/i.exec(s);
-    var mf = /[ÁA]rea de f[oô]rma\s*=\s*([\d.,]+)\s*m/i.exec(s);
-    if (out.length) {
-      if (mc) { out[0].concretoM3 = num(mc[2]); out[0].concretoClasse = limpa(mc[1] || "").replace(/\s/g, ""); }
-      if (mf) out[0].formaM2 = num(mf[1]);
-    }
-    return out;
-  }
-
-  /* ------------------------------------------------------------------
-   * FICHA DA PRANCHA, PAVIMENTO, ESPECIFICAÇÕES
-   * ------------------------------------------------------------------ */
-  function fichaPagina(pag, idx) {
-    var tk = tokens(pag), s = tk.join(" | ");
-    var cod = /([A-Z0-9]+-[A-Z]{2,4}_[A-Z0-9]+_\d+_R\d+(?:\.V\d+)?)/.exec(s);
-    var ic = achaIdx(tk, /^CONTE[ÚU]DO DA PRANCHA$/i, 0);
-    /* ⚠ a folha é o "NN/NN" DEPOIS do rótulo FOLHA — a tabela de bitolas tem "1/8" (polegada) antes */
-    var folha = "", iF = achaIdx(tk, /^FOLHA$/i, 0);
-    if (iF >= 0) for (var q = iF + 1; q < Math.min(tk.length, iF + 25) && !folha; q++) if (/^\d{1,3}\/\d{1,3}$/.test(tk[q])) folha = tk[q];
-    if (!folha) tk.forEach(function (t) { if (!folha && /^\d{2}\/\d{2}$/.test(t)) folha = t; });
-    var data = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(s);
-    var pv = /PAVIMENTO\s+(.+?)\s*\(\s*N[ÍI]VEL\s*(-?\d+(?:[.,]\d+)?)\s*\)/i.exec(s);
-    /* o DOCUMENTO no padrão "OBRA-FUND_R02" (código com hífens + _Rnn): é a
-       identidade que o carimbo OrcaPRO_Folha da peça cita. ⚠ Só a forma com
-       sublinhado: a mesma folha cita "OBRA-ES R00" (o projeto do calculista,
-       com espaço) como referência — pegar esse seria casar a folha errada. */
-    var docM = /(?:^|[^A-Z0-9-])([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+_R\d{2,3})(?![0-9])/.exec(s);
-    return { pagina: idx, codigo: cod ? cod[1] : "", documento: docM ? docM[1] : "", folha: folha, data: data ? data[1] : "",
-      titulo: ic >= 0 && tk[ic + 1] ? tk[ic + 1] : "", pavimento: pv ? { nome: limpa(pv[1]).replace(/\s*\|\s*/g, " "), nivel: num(pv[2]) } : null };
-  }
-
-  function especificacoes(paginas) {
-    /* ⚠ SOBRE LINHAS, NÃO SOBRE ITENS. Com os itens juntados por espaço, uma
-     * nota CORTADA ("*Cobrimento dos Blocos de Fundação ou Sapata", sem o
-     * "s= 5,0 cm" — o pdf.js descarta texto que sai da folha; a e2e pegou)
-     * emendava na nota seguinte e a sapata herdava os 4 cm da viga de
-     * equilíbrio. Agora cada nota é uma linha e o nome do elemento não
-     * atravessa "*", "=", ";" nem a quebra: nota sem número fica sem número.
-     * A linha também remonta a nota partida em dois itens (troca de fonte). */
-    var s = arr(paginas).map(function (p) { return linhas(p).filter(function (l) { return !l.ang; }).map(function (l) { return l.t; }).join("\n"); }).join("\n");
-    function pega(rx, f) { var m = rx.exec(s); return m ? (f ? f(m) : num(m[1])) : null; }
-    var cob = [], vistos = {}, m, rx = /Cobrimento d[oa]s?\s+([^=\n*;]+?)\s*=\s*([\d.,]+)\s*cm/gi;
-    while ((m = rx.exec(s))) {
-      var el = limpa(m[1]); var k = sem(el);
-      if (vistos[k]) continue; vistos[k] = 1;
-      cob.push({ elemento: el, cm: num(m[2]), tipo: tipoCobrimento(el) });
-    }
-    return {
-      fckMPa: pega(/fck\s*[>≥]?=?\s*(\d+(?:[.,]\d+)?)\s*MPa/i),
-      relacaoAc: pega(/[áa]gua\s*\/\s*cimento[^≤<\d\n]*[≤<]=?\s*([\d.,]+)/i),
-      consumoMinKgM3: pega(/Consumo m[íi]nimo[^>\d\n]*>=?\s*(\d+)\s*kg/i),
-      classeAgressividade: pega(/agressividade ambiental\s*=\s*([^;*\n|]+?)(?:\s*\(|;|\*|\n|$)/i, function (x) { return limpa(x[1]); }),
-      agregadoMaxMm: pega(/(?:Tamanho|Dimens[ãa]o) m[áa]xim[oa] do agregado\s*=\s*(\d+)\s*mm/i),
-      tensaoAdmKgfCm2: pega(/TENS[ÃA]O ADM\.?\s*(?:DO\s*)?TERRENO\s*[>≥]?=?\s*([\d.,]+)\s*kg/i),
-      cotaAssentamentoM: pega(/COTA DE ASSENTAMENTO DAS SAPATAS\s*=\s*([\d.,]+)\s*m/i),
-      cargaPermanenteKgfM2: pega(/Carga Permanente\s*:\s*([\d.,]+)\s*kgf/i),
-      cargaAcidentalKgfM2: pega(/Carga Acidental\s*:\s*([\d.,]+)\s*kgf/i),
-      moduloSecanteKgfCm2: pega(/El[áa]sticidade secante\s*=\s*([\d.,]+)/i),
-      cobrimentos: cob
-    };
-  }
-  /* o tipo de elemento a que o cobrimento se aplica (para ligar à peça) */
-  function tipoCobrimento(el) {
-    var s = sem(el);
-    if (/SOLO/.test(s) && /PILAR/.test(s)) return "pilar-solo";
-    if (/SAPATA|BLOCO/.test(s)) return "sapata";
-    if (/EQUIL|BALDRAME/.test(s)) return "viga-baldrame";
-    if (/PILAR/.test(s)) return "pilar";
-    if (/LAJE/.test(s)) return "laje";
-    if (/VIGA/.test(s)) return "viga";
-    return "outro";
-  }
-
-  /* ------------------------------------------------------------------
-   * PILARES (locação + fundação), VIGAS e LAJES — linhas de tabela
-   * ------------------------------------------------------------------ */
-  function lerLinhasNomeadas(pag, rxNome) {
-    var tk = tokens(pag), out = [];
-    for (var i = 0; i < tk.length; i++) {
-      if (!rxNome.test(tk[i])) continue;
-      var nome = tk[i].toUpperCase(), j = i + 1, sec = null, pal = [];
-      if (j < tk.length && /^\d+(?:[.,]\d+)?\s*[xX×]\s*\d+(?:[.,]\d+)?$/.test(tk[j])) { sec = tk[j].replace(/\s/g, "").toLowerCase().replace("×", "x"); j++; }
-      while (j < tk.length && /^[A-Za-zÀ-ú]+$/.test(tk[j]) && !rxNome.test(tk[j]) && pal.length < 1) { pal.push(tk[j]); j++; }
-      var ns = [];
-      while (j < tk.length && num(tk[j]) != null && !rxNome.test(tk[j])) { ns.push(num(tk[j])); j++; }
-      var extra = j < tk.length && /^(sim|n[ãa]o|-)$/i.test(tk[j]) ? tk[j] : "";
-      out.push({ nome: nome, secao: sec, palavra: pal[0] || "", numeros: ns, extra: extra });
-    }
-    return out;
-  }
-  function dimSecao(sec) { var m = /^(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)$/.exec(txt(sec)); return m ? { b: num(m[1]), h: num(m[2]) } : { b: null, h: null }; }
-
-  function lerElementos(paginas, fichas) {
-    var pil = {}, vig = [], laj = [];
-    paginas.forEach(function (pag, idx) {
-      var pv = fichas[idx].pavimento;
-      lerLinhasNomeadas(pag, /^\s*P\d+[A-Z]?\s*$/i).forEach(function (r) {
-        if (!r.secao) return;
-        var nome = limpa(r.nome), p = pil[nome] || (pil[nome] = { nome: nome, secao: r.secao, b: dimSecao(r.secao).b, h: dimSecao(r.secao).h, x: null, y: null, niveis: [], fundacao: null, cargaMaxTf: null, cargaMinTf: null });
-        if (r.numeros.length >= 17) {
-          var n = r.numeros;
-          p.x = n[0]; p.y = n[1]; p.cargaMaxTf = n[2]; p.cargaMinTf = n[3];
-          p.fundacao = { B: n[12], H: n[13], h0: n[14], h1: n[15], df: n[16] };
-        } else if (r.numeros.length === 2 && pv) {
-          if (p.niveis.indexOf(r.numeros[1]) < 0) p.niveis.push(r.numeros[1]);
-        }
-      });
-      if (!pv) return;
-      lerLinhasNomeadas(pag, /^\s*V[BE]?\d+[A-Z]?\s*$/i).forEach(function (r) {
-        if (!r.secao || r.numeros.length !== 2) return;
-        var d = dimSecao(r.secao);
-        vig.push({ nome: limpa(r.nome), pavimento: pv.nome, secao: r.secao, b: d.b, h: d.h, elevacao: r.numeros[0], nivel: r.numeros[1], pagina: idx });
-      });
-      lerLinhasNomeadas(pag, /^\s*L\d+[A-Z]?\s*$/i).forEach(function (r) {
-        if (!r.palavra || r.numeros.length < 3) return;
-        var n = r.numeros;
-        laj.push({ nome: limpa(r.nome), pavimento: pv.nome, tipo: r.palavra, altura: n[0], elevacao: n[1], nivel: n[2],
-          pesoProprioTfM2: n.length > 3 ? n[3] : null, adicionalTfM2: n.length > 4 ? n[4] : null, acidentalTfM2: n.length > 5 ? n[5] : null,
-          localizada: /^sim$/i.test(r.extra), pagina: idx });
-      });
-    });
-    var lista = Object.keys(pil).map(function (k) { pil[k].niveis.sort(function (a, b) { return a - b; }); return pil[k]; });
-    lista.sort(function (a, b) { return parseInt(a.nome.slice(1), 10) - parseInt(b.nome.slice(1), 10); });
-    /* vigas repetidas (a mesma tabela aparece em mais de uma prancha): uma por pavimento+nome */
-    function uniq(v) { var s = {}; return v.filter(function (x) { var k = x.pavimento + "|" + x.nome; if (s[k]) return false; s[k] = 1; return true; }); }
-    return { pilares: lista, vigas: uniq(vig), lajes: uniq(laj) };
-  }
-
-  /* ------------------------------------------------------------------
-   * VISTAS DE DETALHAMENTO: título de elemento em fonte GRANDE (V1, P6,
-   * S1=S2=…) + o retângulo do detalhe na grade da prancha
-   * ------------------------------------------------------------------ */
-  var RX_TIT = /^(?:(?:VB|VE|BL|[PVLSB])\d+[A-Z]?)(?:\s*=\s*(?:(?:VB|VE|BL|[PVLSB])\d+[A-Z]?))*$/i;
-  function elementosDoTitulo(t) { return limpa(t).toUpperCase().split(/\s*=\s*/).filter(function (x) { return x; }); }
-
-  function limiteConteudo(pag, lin) {
-    /* a coluna da direita (especificações, carimbo) não é desenho */
-    var dir = pag.w || 0;
-    /* ⚠ "Legenda" NÃO é a coluna de notas: é um quadro solto à esquerda dela, numa
-     * faixa de altura. Como limite, cortava as seções A-A das vigas V2, V7 e V4
-     * (a conferência detalhes × relação acusou 3 chamadas de estribo sumidas). */
-    lin.forEach(function (l) { if (/^ESPECIFICA[CÇ][OÕ]ES DOS MATERIAIS|^NOTAS GERAIS:?$/i.test(sem(l.t)) && l.x > (pag.w || 0) * 0.55) dir = Math.min(dir, l.x - 6); });
-    var baixo = pag.h || 0;
-    lin.forEach(function (l) { if (/^TAMANHO PAPEL/i.test(sem(l.t))) baixo = Math.min(baixo, l.y - 4); });
-    return { x0: 0, y0: 0, x1: dir || pag.w, y1: baixo || pag.h };
-  }
-
-  function vistasDaPagina(pag, idx, ficha) {
-    var lin = linhas(pag), med = mediana(lin.map(function (l) { return l.s; }));
-    var C = limiteConteudo(pag, lin);
-    var tit = lin.filter(function (l) { return !l.ang && RX_TIT.test(l.t) && l.s >= 1.4 * med; });
-    /* marcadores de bloco que NÃO são desenho do detalhe (tabelas, títulos de folha) */
-    var marc = lin.filter(function (l) { return !l.ang && (/^RELA[CÇ][AÃ]O DO A[CÇ]O|^RESUMO DO A[CÇ]O|^VOLUME DE CONCRETO|^BITOLAS$|^LEGENDA$|^DETALHE\s/i.test(sem(l.t)) || l.s >= 2.6 * med); });
-    var gap = 1.2 * med, pad = 1.5 * med, out = [];
-    tit.forEach(function (T) {
-      /* a cota vertical da planta fica à ESQUERDA do título (o "150" da S5=S11 saía cortado): 2,5 × a fonte */
-      var x0 = Math.max(C.x0, T.x - 2.5 * med), y0 = Math.max(C.y0, T.y - pad), x1 = C.x1, y1 = C.y1;
-      tit.concat(marc).forEach(function (o) {
-        if (o === T) return;
-        var mesmaFaixa = Math.abs(o.y - T.y) < 8 * T.s;
-        if (mesmaFaixa && o.x > T.x + T.w) x1 = Math.min(x1, o.x - gap);
-      });
-      tit.concat(marc).forEach(function (o) {
-        if (o === T) return;
-        if (o.y > T.y + 2 * T.h && o.x >= x0 - 3 * med && o.x < x1) y1 = Math.min(y1, o.y - gap);
-      });
-      /* extensão pelo texto que desce na coluna do título: para no primeiro vão grande */
-      var col = lin.filter(function (l) { return l !== T && l.y >= T.y && l.y < y1 && l.x >= x0 - med && l.x < x1; })
-        .sort(function (a, b) { return a.y - b.y; });
-      /* ⚠ 8 × a fonte: com 11 a sapata S6=S12 engolia o "DETALHE DE FORMA" e o
-       * "DETALHE DO ARRANQUE" logo abaixo (88 pt de vão); dentro de um detalhe o
-       * maior vão sem texto é a faixa da viga (~55 pt) */
-      var ult = T.y + T.h, vaoMax = 8 * med;
-      for (var k = 0; k < col.length; k++) {
-        if (col[k].y - ult > vaoMax) break;
-        ult = Math.max(ult, col[k].y + col[k].h);
-      }
-      y1 = Math.min(y1, ult + pad);
-      /* largura pelo texto da faixa (o detalhe não vai até a borda se a linha acaba antes) */
-      /* ⚠ A TABELA COMEÇA À ESQUERDA DO TÍTULO DELA: o "RELAÇÃO DO AÇO" é centrado
-       * sobre as colunas, e cortar no título deixava "AÇO | CA50" na borda do
-       * recorte da sapata S5=S11. Célula de tabela na metade direita da vista corta
-       * a vista antes dela. */
-      var meio = (x0 + x1) / 2;
-      lin.forEach(function (l) {
-        if (l.y >= y0 && l.y <= y1 && l.x > meio && l.x < x1 && /^(A[ÇC]O|CA-?\d{2}|DIAM|QUANT|C\.?\s?UNIT|C\.?\s?TOTAL)$/i.test(l.t)) x1 = Math.min(x1, l.x - gap);
-      });
-      var dentro = lin.filter(function (l) { return l.y >= y0 && l.y <= y1 && l.x >= x0 && l.x < x1; });
-      var xm = T.x + T.w;
-      dentro.forEach(function (l) { xm = Math.max(xm, l.x + l.w); });
-      x1 = Math.min(x1, xm + pad);
-      var els = elementosDoTitulo(T.t);
-      var anot = [], apoios = [];
-      dentro.forEach(function (l) {
-        if (l.y > y1) return;
-        /* x/y da chamada: acima dos rótulos de apoio = barra superior (convenção do desenho de viga) */
-        anotacoes(l.t).forEach(function (a) { a.x = r2(l.x + l.w / 2); a.y = r2(l.y); anot.push(a); });
-        /* apoios da viga: os rótulos de pilar (fonte pequena) dentro do detalhe, da esquerda para a direita */
-        if (l !== T && !l.ang && /^P\d+[A-Z]?$/i.test(l.t) && l.s < 1.4 * med) apoios.push({ nome: l.t.toUpperCase(), x: l.x, y: l.y });
-      });
-      apoios.sort(function (a, b) { return a.x - b.x; });
-      var apN = [], apY = null;
-      apoios.forEach(function (a) { if (apN.indexOf(a.nome) < 0) apN.push(a.nome); apY = apY == null ? a.y : Math.min(apY, a.y); });
-      out.push({ id: "p" + idx + "-" + els.join("=") , pagina: idx, titulo: limpa(T.t), elementos: els, multiplicidade: els.length,
-        pavimento: ficha && ficha.pavimento ? ficha.pavimento.nome : "", auto: true,
-        rect: [r3(x0 / pag.w), r3(y0 / pag.h), r3(x1 / pag.w), r3(y1 / pag.h)], armacao: anot, apoios: apN, apoiosY: apY });
-    });
-    /* a prancha inteira (sem a coluna de notas) também é uma vista: planta de locação, fôrmas, lajes */
-    var anotF = [];
-    lin.forEach(function (l) { if (l.x < C.x1 && l.y < C.y1) anotacoes(l.t).forEach(function (a) { a.x = r2(l.x + l.w / 2); a.y = r2(l.y); anotF.push(a); }); });
-    out.push({ id: "p" + idx + "-folha", pagina: idx, titulo: ficha && ficha.titulo ? ficha.titulo : "Prancha " + (idx + 1), elementos: [], multiplicidade: 1,
-      pavimento: ficha && ficha.pavimento ? ficha.pavimento.nome : "", auto: true, folha: true,
-      rect: [0, 0, r3(C.x1 / pag.w), r3(C.y1 / pag.h)], armacao: anotF });
-    return out;
-  }
-
-  /* grupo de cada prancha (sapatas, vigas, pilares, lajes) pelo título */
-  function grupoDe(s) {
-    var t = sem(s);
-    /* fôrma antes de laje/viga: "PLANTA DE FÔRMA DO TOPO (NÍVEL DA LAJE)" é fôrma, não armação de laje */
-    if (/\bFORMA\b/.test(t) && !/ARMA[CÇ]/.test(t)) return "formas";
-    if (/SAPATA|BLOCO/.test(t)) return "sapatas";
-    if (/LAJE/.test(t) && !/VIGA/.test(t)) return "lajes";
-    if (/VIGA/.test(t)) return "vigas";
-    if (/PILAR/.test(t)) return "pilares";
-    if (/LOCA[CÇ]/.test(t)) return "locacao";
-    if (/F[OÔ]RMA/.test(t)) return "formas";
-    return "";
-  }
-
-  /* pavimento de uma prancha de armação: palavra do pavimento no título */
-  function pavimentoPorTitulo(titulo, pavs) {
-    var t = sem(titulo), best = "";
-    pavs.forEach(function (p) {
-      var palavras = sem(p.nome).split(/\s+/).filter(function (w) { return w.length > 3; });
-      if (palavras.some(function (w) { return t.indexOf(w) >= 0; }) && !best) best = p.nome;
-    });
-    return best;
-  }
-
-  /* ------------------------------------------------------------------
-   * LER tudo
-   * ------------------------------------------------------------------ */
-  function ler(paginas, opts) {
-    opts = opts || {};
-    var pgs = arr(paginas);
-    var fichas = pgs.map(function (p, i) { return fichaPagina(p, i); });
-    var pavs = [], vistosP = {};
-    fichas.forEach(function (f) { if (f.pavimento && !vistosP[f.pavimento.nome]) { vistosP[f.pavimento.nome] = 1; pavs.push({ nome: f.pavimento.nome, nivel: f.pavimento.nivel, pagina: f.pagina }); } });
-    fichas.forEach(function (f) {
-      f.grupo = grupoDe(f.titulo);
-      /* só VIGA é "de um pavimento" (V1 do baldrame ≠ V1 do topo); pilar atravessa pavimentos */
-      if (!f.pavimento && f.grupo === "vigas") { var pn = pavimentoPorTitulo(f.titulo, pavs); if (pn) f.pavimentoArmacao = pn; }
-    });
-    var tabelas = [];
-    pgs.forEach(function (p, i) { lerTabelasAco(p, i).forEach(function (t) { t.grupo = fichas[i].grupo || grupoDe(t.titulo); t.pavimento = fichas[i].pavimentoArmacao || (fichas[i].pavimento ? fichas[i].pavimento.nome : ""); tabelas.push(t); }); });
-    var vistas = [];
-    pgs.forEach(function (p, i) { vistasDaPagina(p, i, fichas[i]).forEach(function (v) { v.grupo = fichas[i].grupo; if (!v.pavimento && fichas[i].pavimentoArmacao) v.pavimento = fichas[i].pavimentoArmacao; vistas.push(v); }); });
-    var el = lerElementos(pgs, fichas);
-    var esp = especificacoes(pgs);
-    var codBase = "";
-    fichas.forEach(function (f) { if (!codBase && f.codigo) codBase = f.codigo.replace(/_\d+_R/, "_R"); });
-    var proj = {
-      versao: VERSAO,
-      origem: { arquivo: txt(opts.arquivo), paginas: pgs.length, lidoEm: txt(opts.agora), tamanhos: pgs.map(function (p) { return [r2(p.w), r2(p.h)]; }) },
-      codigo: codBase, data: (fichas[0] || {}).data || "",
-      documento: (fichas.filter(function (f) { return f.documento; })[0] || {}).documento || "",
-      folhas: fichas, pavimentos: pavs,
-      especificacoes: esp,
-      pilares: el.pilares, vigas: el.vigas, lajes: el.lajes,
-      tabelas: tabelas, vistas: vistas
-    };
-    proj.conferencia = conferir(proj);
-    return proj;
-  }
-
-  /* ------------------------------------------------------------------
-   * CONFERÊNCIA
-   * ------------------------------------------------------------------ */
-  function conferir(proj) {
-    var out = [];
-    function add(grupo, item, ok, esperado, lido, nota) { out.push({ grupo: grupo, item: item, ok: ok, esperado: esperado, lido: lido, nota: nota || "" }); }
-    arr(proj.tabelas).forEach(function (t) {
-      var nomeT = t.titulo + " (prancha " + (t.pagina + 1) + ")";
-      if (!t.barras.length) { add(nomeT, "relação do aço", false, "linhas", 0, "nenhuma linha lida"); return; }
-      t.barras.forEach(function (b) {
-        if (b.cUnit === "VAR" || b.cTotal === "VAR") return;
-        var e = b.quant * b.cUnit;
-        if (Math.abs(e - b.cTotal) > 1) add(nomeT, "N" + b.n + " quantidade × C.unit", false, e, b.cTotal, "a linha não fecha");
-      });
-      if (t.naoLidas.length) add(nomeT, "linhas não lidas", false, 0, t.naoLidas.length, t.naoLidas.slice(0, 3).join(" · "));
-      if (!t.resumoLido) { add(nomeT, "resumo do aço", false, "lido", "não lido", "nenhuma das duas ordens fechou a conta do peso"); }
-      /* relação × resumo, por bitola */
-      var porD = {};
-      t.barras.forEach(function (b) {
-        var k = b.aco + "|" + chaveBitola(b.diam);
-        var g = porD[k] || (porD[k] = { aco: b.aco, diam: b.diam, cm: 0, temVar: false });
-        if (b.cTotal === "VAR") g.temVar = true; else g.cm += b.cTotal;
-      });
-      Object.keys(porD).forEach(function (k) {
-        var g = porD[k];
-        var r = arr(t.resumo).filter(function (x) { return Math.abs(x.diam - g.diam) < 0.05; })[0];
-        if (!r) { if (t.resumoLido) add(nomeT, g.aco + " ø" + chaveBitola(g.diam), false, "no resumo", "ausente"); return; }
-        if (g.temVar) { add(nomeT, g.aco + " ø" + chaveBitola(g.diam) + " (tem C=VAR)", true, "—", r.m, "comprimento variável: vale o total do resumo"); return; }
-        var m = g.cm / 100;
-        add(nomeT, g.aco + " ø" + chaveBitola(g.diam) + " m (relação × resumo)", Math.abs(m - r.m) <= Math.max(0.15, r.m * 0.005), r2(m), r.m);
-      });
-      arr(t.resumo).forEach(function (r) {
-        var e = r.m * (massa(r.diam) || 0) * 1.10;
-        add(nomeT, "ø" + chaveBitola(r.diam) + " peso (m × massa × 1,10)", pesoOk(r.diam, r.m, r.kg), r2(e), r.kg);
-      });
-      arr(t.pesoTotal).forEach(function (pt) {
-        var s = 0; arr(t.resumo).forEach(function (r) { if (r.aco === pt.aco) s += r.kg; });
-        add(nomeT, pt.aco + " peso total", Math.abs(s - pt.kg) <= 0.25, r2(s), pt.kg);
-      });
-      /* detalhes × relação: vistas de elemento da mesma prancha (ou a folha, se não houver) */
-      var vs = arr(proj.vistas).filter(function (v) { return v.pagina === t.pagina && !v.folha; });
-      if (!vs.length) vs = arr(proj.vistas).filter(function (v) { return v.pagina === t.pagina && v.folha; });
-      var soma = {};
-      vs.forEach(function (v) {
-        arr(v.armacao).forEach(function (a) {
-          if (!a.definitiva) return;
-          soma[a.n] = (soma[a.n] || 0) + a.quant * (v.multiplicidade || 1);
-        });
-      });
-      if (vs.length) {
-        t.barras.forEach(function (b) {
-          var q = soma[b.n] || 0;
-          add(nomeT, "N" + b.n + " ø" + chaveBitola(b.diam) + " detalhes × relação", q === b.quant, b.quant, q, q === b.quant ? "" : "as chamadas dentro das vistas não somam a relação (vista cortada ou chamada fora do detalhe)");
-        });
-      }
-    });
-    /* sapatas: volume e fôrma pelas dimensões da tabela de locação (só sapata prismática) */
-    var ps = arr(proj.pilares).filter(function (p) { return p.fundacao && p.fundacao.B; });
-    var tabS = arr(proj.tabelas).filter(function (t) { return t.grupo === "sapatas"; })[0];
-    if (ps.length && tabS && (tabS.concretoM3 != null || tabS.formaM2 != null)) {
-      var prism = ps.every(function (p) { return p.fundacao.h0 === p.fundacao.h1; });
-      if (prism) {
-        var v = 0, f = 0;
-        ps.forEach(function (p) { var F = p.fundacao; v += F.B * F.H * F.h1 / 1e6; f += 2 * (F.B + F.H) * F.h0 / 1e4; });
-        if (tabS.concretoM3 != null) add("Sapatas", "volume de concreto (B × H × h)", Math.abs(v - tabS.concretoM3) <= Math.max(0.02, tabS.concretoM3 * 0.01), r2(v), tabS.concretoM3);
-        if (tabS.formaM2 != null) add("Sapatas", "área de fôrma (perímetro × h0)", Math.abs(f - tabS.formaM2) <= Math.max(0.05, tabS.formaM2 * 0.01), r2(f), tabS.formaM2);
-      } else add("Sapatas", "volume de concreto", true, "—", tabS.concretoM3, "sapata com tronco de pirâmide (h0 ≠ h1): volume do projeto sem recálculo");
-    }
-    return out;
-  }
-
-  function resumoConferencia(c) {
-    var ok = 0, falha = 0;
-    arr(c).forEach(function (x) { if (x.ok) ok++; else falha++; });
-    return { ok: ok, falhas: falha, total: ok + falha };
-  }
-
-  /* ------------------------------------------------------------------
-   * LISTA DE MATERIAL (só o que está no projeto)
-   * ------------------------------------------------------------------ */
-  var NOME_GRUPO = { sapatas: "Sapatas", vigas: "Vigas", lajes: "Lajes", pilares: "Pilares", locacao: "Locação", formas: "Fôrmas" };
-  function listaMaterial(proj) {
-    var aco = {}, conc = [], forma = [], porGrupo = [];
-    arr(proj.tabelas).forEach(function (t) {
-      var nomeG = (NOME_GRUPO[t.grupo] || t.titulo) + (t.pavimento && t.grupo === "vigas" ? " — " + t.pavimento : "");
-      var kgG = 0;
-      arr(t.resumo).forEach(function (r) {
-        var k = r.aco + "|" + chaveBitola(r.diam);
-        var a = aco[k] || (aco[k] = { aco: r.aco, diam: r.diam, m: 0, kg: 0 });
-        a.m += r.m; a.kg += r.kg; kgG += r.kg;
-      });
-      if (t.concretoM3 != null) conc.push({ origem: nomeG, m3: t.concretoM3, classe: t.concretoClasse });
-      if (t.formaM2 != null) forma.push({ origem: nomeG, m2: t.formaM2 });
-      porGrupo.push({ grupo: nomeG, pagina: t.pagina, acoKg: r2(kgG), concretoM3: t.concretoM3, formaM2: t.formaM2, resumoLido: t.resumoLido });
-    });
-    var acoL = Object.keys(aco).map(function (k) {
-      var a = aco[k];
-      /* barra comercial de 12 m: o "+10 %" do resumo já é a perda de corte */
-      return { aco: a.aco, diam: a.diam, m: r2(a.m), kg: r2(a.kg), barras12m: Math.ceil(a.m * 1.10 / 12 - 1e-9) };
-    }).sort(function (a, b) { return (a.aco < b.aco ? -1 : a.aco > b.aco ? 1 : 0) || a.diam - b.diam; });
-    var tot = { acoKg: 0, concretoM3: 0, formaM2: 0 };
-    acoL.forEach(function (a) { tot.acoKg += a.kg; });
-    conc.forEach(function (c) { tot.concretoM3 += c.m3; });
-    forma.forEach(function (f) { tot.formaM2 += f.m2; });
-    tot.acoKg = r2(tot.acoKg); tot.concretoM3 = r2(tot.concretoM3); tot.formaM2 = r2(tot.formaM2);
-    tot.taxaKgM3 = tot.concretoM3 ? r2(tot.acoKg / tot.concretoM3) : null;
-    return { aco: acoL, concreto: conc, forma: forma, porGrupo: porGrupo, totais: tot,
-      cobrimentos: arr((proj.especificacoes || {}).cobrimentos), fckMPa: (proj.especificacoes || {}).fckMPa };
-  }
-
-  /* ------------------------------------------------------------------
-   * CONSULTAS usadas pela tela e pelo elo com o modelo
-   * ------------------------------------------------------------------ */
-  /* a vista de um elemento ("S5", "V3" do pavimento, "P6") — a de elemento vem antes da folha */
-  function vistaDoElemento(proj, nome, pavimento, grupo) {
-    var n = limpa(nome).toUpperCase();
-    var cands = arr(proj.vistas).filter(function (v) { return !v.folha && v.elementos.indexOf(n) >= 0; });
-    if (grupo) { var g = cands.filter(function (v) { return v.grupo === grupo; }); if (g.length) cands = g; }
-    if (pavimento) { var p = cands.filter(function (v) { return sem(v.pavimento) === sem(pavimento); }); if (p.length) cands = p; }
-    return cands[0] || null;
-  }
-  /* a barra da relação que uma chamada da vista referencia (N é por prancha) */
-  function barraDaChamada(proj, vista, a) {
-    var t = arr(proj.tabelas).filter(function (x) { return x.pagina === vista.pagina; })[0];
-    if (!t) return null;
-    return arr(t.barras).filter(function (b) { return b.n === a.n; })[0] || null;
-  }
-  /* armação de UM elemento da vista (chamadas definitivas, com peso) */
-  function armacaoDaVista(proj, vista) {
-    var out = [];
-    arr(vista && vista.armacao).forEach(function (a) {
-      if (!a.definitiva) return;
-      var b = barraDaChamada(proj, vista, a);
-      var comp = a.comp === "VAR" ? null : a.comp;
-      var ms = massa(a.diam);
-      var m = comp != null ? a.quant * comp / 100 : null;
-      out.push({ n: a.n, aco: b ? b.aco : "", diam: a.diam, quant: a.quant, espac: a.espac, comp: a.comp, m: m != null ? r2(m) : null,
-        kg: m != null && ms != null ? r2(m * ms) : null, texto: a.texto });
-    });
-    /* UMA LINHA POR POSIÇÃO (N + bitola + C): no desenho a mesma barra aparece em
-     * várias chamadas (as duas direções da sapata, cada trecho de estribo do
-     * pilar — o P6 tinha N3 seis vezes). Para cortar e dobrar a lista é por
-     * posição, com a quantidade somada. */
-    var por = {}, lista = [];
-    out.forEach(function (l) {
-      var k = l.n + "|" + chaveBitola(l.diam) + "|" + l.comp;
-      var g = por[k];
-      if (!g) { g = por[k] = { n: l.n, aco: l.aco, diam: l.diam, quant: 0, espac: l.espac, comp: l.comp, m: l.m != null ? 0 : null, kg: l.kg != null ? 0 : null, chamadas: [] }; lista.push(g); }
-      g.quant += l.quant;
-      if (g.espac !== l.espac) g.espac = null;
-      if (g.m != null && l.m != null) g.m = r2(g.m + l.m); else g.m = null;
-      if (g.kg != null && l.kg != null) g.kg = r2(g.kg + l.kg); else g.kg = null;
-      g.chamadas.push(l.texto);
-    });
-    return lista;
-  }
-  function cobrimentoDe(proj, tipo) {
-    var c = arr((proj.especificacoes || {}).cobrimentos).filter(function (x) { return x.tipo === tipo; })[0];
-    return c ? c.cm : null;
-  }
-  /* tipo do elemento pelo nome (S → sapata, P → pilar, V/VB → viga, L → laje) */
-  function tipoDoNome(nome, grupo) {
-    var n = limpa(nome).toUpperCase();
-    if (/^S\d/.test(n) || /^BL\d/.test(n)) return "sapata";
-    if (/^P\d/.test(n)) return "pilar";
-    if (/^L\d/.test(n)) return "laje";
-    if (/^V[BE]\d/.test(n)) return "viga-baldrame";
-    if (/^V\d/.test(n)) return grupo === "vigas-baldrame" ? "viga-baldrame" : "viga";
-    return "outro";
-  }
-
-  /* validação do que vem do armazenamento (registro corrompido não trava a tela) */
-  function valido(p) {
-    return !!(p && typeof p === "object" && Array.isArray(p.vistas) && Array.isArray(p.tabelas) && Array.isArray(p.pilares));
-  }
-
-  var EstrutPDF = {
-    VERSAO: VERSAO, MASSA: MASSA,
-    num: num, massa: massa, chaveBitola: chaveBitola,
-    itensDaPagina: itensDaPagina, linhas: linhas, anotacoes: anotacoes,
-    tabelasDaPagina: lerTabelasAco, fichaPagina: fichaPagina, especificacoes: especificacoes,
-    vistasDaPagina: vistasDaPagina, ler: ler, conferir: conferir, resumoConferencia: resumoConferencia,
-    listaMaterial: listaMaterial, vistaDoElemento: vistaDoElemento, armacaoDaVista: armacaoDaVista,
-    cobrimentoDe: cobrimentoDe, tipoDoNome: tipoDoNome, tipoCobrimento: tipoCobrimento, valido: valido,
-    elementosDoTitulo: elementosDoTitulo
-  };
-  global.EstrutPDF = EstrutPDF;
-  if (typeof module !== "undefined" && module.exports) module.exports = EstrutPDF;
+/*RA:c1c6fe8981f496644e10554748f178f9:5128362dce148100f1bef940c480ce91*/
+(function (a) {
+"use strict";
+var b = 1;
+var c = { "3.4": 0.071, "4.2": 0.109, "5": 0.154, "6": 0.222, "6.3": 0.245, "8": 0.395, "10": 0.617,
+"12.5": 0.963, "16": 1.578, "20": 2.466, "22": 2.984, "25": 3.853, "32": 6.313, "40": 9.865 };
+function d($) { return $ == null ? "" : String($); }
+function e($) { return Array.isArray($) ? $ : []; }
+function f($) { return Math.round($ * 100) / 100; }
+function g($) { return Math.round($ * 1000) / 1000; }
+function h($) { return d($).replace(/\s+/g, " ").replace(/^\s+|\s+$/g, ""); }
+function i($) { return h($).toUpperCase().replace(/[ÁÀÂÃ]/g, "A").replace(/[ÉÊ]/g, "E").replace(/[Í]/g, "I").replace(/[ÓÔÕ]/g, "O").replace(/[Ú]/g, "U").replace(/Ç/g, "C"); }
+function j($) {
+var aa = h($).replace(/\s/g, "");
+if (!/^-?[\d.,]+$/.test(aa) || !/\d/.test(aa)) return null;
+if (aa.indexOf(",") >= 0 && aa.indexOf(".") >= 0) aa = aa.replace(/\./g, "").replace(",", ".");
+else if (aa.indexOf(",") >= 0) aa = aa.replace(",", ".");
+var ba = parseFloat(aa);
+return isFinite(ba) ? ba : null;
+}
+function k($) { var aa = Math.round($ * 10) / 10; return String(aa % 1 === 0 ? aa.toFixed(0) : aa); }
+function l($) { var aa = k($); return c.hasOwnProperty(aa) ? c[aa] : null; }
+function m($) { return $ != null && l($) != null; }
+function n($) { return /^CA-?\s?\d{2}[A-Z]?$/i.test(h($)); }
+function o($) { return h($).toUpperCase().replace(/[\s-]/g, "").replace(/^CA(\d{2})/, "CA-$1"); }
+function p($) { return /^VAR\.?$/i.test(h($)); }
+function q($) { return /^\d+$/.test(h($)); }
+function r($, aa) {
+return [$[0] * aa[0] + $[2] * aa[1], $[1] * aa[0] + $[3] * aa[1],
+$[0] * aa[2] + $[2] * aa[3], $[1] * aa[2] + $[3] * aa[3],
+$[0] * aa[4] + $[2] * aa[5] + $[4], $[1] * aa[4] + $[3] * aa[5] + $[5]];
+}
+function s($, aa, ba, ca) {
+var da = [];
+e($).forEach(function (ea) {
+if (!ea || typeof ea.str !== "string" || !h(ea.str)) return;
+var fa = r(aa || [1, 0, 0, -1, 0, ca || 0], ea.transform || [1, 0, 0, 1, 0, 0]);
+var ga = Math.sqrt(fa[2] * fa[2] + fa[3] * fa[3]) || Math.abs(ea.height) || 1;
+var ha = Math.sqrt(fa[0] * fa[0] + fa[1] * fa[1]) || 1;
+var ia = fa[0] / ha, ja = fa[1] / ha, ka = fa[2] / ga, la = fa[3] / ga;
+var ma = +ea.width || 0, na = fa[4], oa = fa[5];
+var pa = [na, na + ia * ma, na + ka * ga, na + ia * ma + ka * ga];
+var qa = [oa, oa + ja * ma, oa + la * ga, oa + ja * ma + la * ga];
+var ra = Math.min.apply(null, pa), sa = Math.max.apply(null, pa), ta = Math.min.apply(null, qa), ua = Math.max.apply(null, qa);
+da.push({ t: ea.str, x: f(ra), y: f(ta), w: f(sa - ra), h: f(ua - ta), s: f(ga), ang: Math.round(Math.atan2(ja, ia) * 180 / Math.PI), bx: f(na), by: f(oa) });
+});
+return { w: +ba || 0, h: +ca || 0, itens: da };
+}
+function t($) {
+var aa = e($.itens).filter(function (oa) { return h(oa.t); });
+var ba = aa.filter(function (oa) { return !oa.ang; }), ca = aa.filter(function (oa) { return oa.ang; });
+ba = ba.slice().sort(function (oa, pa) { return (oa.by - pa.by) || (oa.x - pa.x); });
+var da = [], ea = [];
+for (var fa = 0; fa < ba.length; fa++) {
+if (ea[fa]) continue;
+var ga = { t: ba[fa].t, x: ba[fa].x, y: ba[fa].y, w: ba[fa].w, h: ba[fa].h, s: ba[fa].s, by: ba[fa].by, ang: 0 };
+ea[fa] = true;
+var ha = ba[fa].x + ba[fa].w, ia = true;
+while (ia) {
+ia = false;
+for (var ja = fa + 1; ja < ba.length; ja++) {
+if (ea[ja]) continue;
+var ka = ba[ja];
+if (Math.abs(ka.by - ga.by) > 0.35 * Math.max(ka.s, ga.s)) { if (ka.by - ga.by > ga.s) break; continue; }
+var la = ka.x - ha;
+if (la > -0.3 * ga.s && la < 0.65 * Math.max(ka.s, ga.s)) {
+var ma = la > 0.15 * ga.s || la < -0.1 * ga.s || (/\d$/.test(ga.t) && /^\d/.test(ka.t));
+ga.t += (ma ? " " : "") + ka.t;
+var na = Math.max(ha, ka.x + ka.w);
+ga.w = na - ga.x; ha = na;
+ga.y = Math.min(ga.y, ka.y); ga.h = Math.max(ga.h, ka.y + ka.h - ga.y); ga.s = Math.max(ga.s, ka.s);
+ea[ja] = true; ia = true;
+}
+}
+}
+ga.t = h(ga.t);
+da.push(ga);
+}
+ca.forEach(function (oa) { da.push({ t: h(oa.t), x: oa.x, y: oa.y, w: oa.w, h: oa.h, s: oa.s, by: oa.by, ang: oa.ang }); });
+return da;
+}
+function u($) { if (!$.length) return 0; var aa = $.slice().sort(function (ba, ca) { return ba - ca; }); return aa[Math.floor(aa.length / 2)]; }
+var v = /(\d+)\s*(?:[xX×]\s*(\d+)\s*)?N\s?(\d+)\b\s*(?:[øØφΦ]\s*(\d+(?:[.,]\d+)?))?\s*(?:c\s*\/\s*(\d+(?:[.,]\d+)?))?\s*(?:C\s*=\s*(VAR|\d+(?:[.,]\d+)?))?/g;
+function w($) {
+var aa = [], ba, ca = d($);
+v.lastIndex = 0;
+while ((ba = v.exec(ca))) {
+if (ba.index > 0 && /[\w.\/]/.test(ca.charAt(ba.index - 1))) continue;
+var da = parseInt(ba[1], 10), ea = ba[2] ? parseInt(ba[2], 10) : 1;
+var fa = ba[4] ? j(ba[4]) : null, ga = ba[5] ? j(ba[5]) : null;
+var ha = ba[6] ? (p(ba[6]) ? "VAR" : j(ba[6])) : null;
+aa.push({ n: parseInt(ba[3], 10), quant: da * ea, grupos: ea > 1 ? da : 1, diam: fa, espac: ga, comp: ha,
+definitiva: fa != null && ha != null, texto: h(ba[0]) });
+}
+return aa;
+}
+function x($) { return e($.itens).map(function (aa) { return h(aa.t); }).filter(function (aa) { return aa; }); }
+function y($, aa, ba) { for (var ca = ba || 0; ca < $.length; ca++) if (aa.test($[ca])) return ca; return -1; }
+function z($, aa) {
+var ba = aa + 1, ca = [];
+while (ba < $.length && !n($[ba]) && !/^RESUMO/i.test(i($[ba]))) {
+if (!/^(ACO|N|DIAM|QUANT|C\.?\s?UNIT|C\.?\s?TOTAL|\(MM\)|\(CM\)|\(M\)|\(KG\))$/i.test(i($[ba]))) ca.push($[ba]);
+ba++;
+}
+var da = [], ea = "", fa = [];
+while (ba < $.length) {
+var ga = $[ba];
+if (/^RESUMO|^PESO TOTAL|^VOLUME DE CONCRETO/i.test(i(ga))) break;
+if (n(ga)) { ea = o(ga); ba++; continue; }
+if (!q(ga)) { ba++; continue; }
+var ha = $.slice(ba, ba + 5);
+var ia = parseInt(ha[0], 10), ja = j(ha[1]), ka = q(ha[2]) ? parseInt(ha[2], 10) : null;
+var la = p(ha[3]) ? "VAR" : j(ha[3]), ma = p(ha[4]) ? "VAR" : j(ha[4]);
+if (!m(ja) || ka == null || la == null || ma == null) { fa.push(ha.join(" ")); ba++; continue; }
+da.push({ aco: ea, n: ia, diam: ja, quant: ka, cUnit: la, cTotal: ma });
+ba += 5;
+}
+return { cabecalho: ca, barras: da, fim: ba, naoLidas: fa };
+}
+function A($, aa, ba) { var ca = l($); if (ca == null || aa == null || ba == null) return false; var da = aa * ca * 1.10; return Math.abs(da - ba) <= Math.max(0.6, ba * 0.02); }
+function B($, aa, ba) {
+var ca = aa + 1, da = [];
+while (ca < $.length && !/^PESO TOTAL|^VOLUME DE CONCRETO|^AREA DE FORMA/i.test(i($[ca]))) {
+var ea = $[ca];
+if (n(ea)) da.push({ aco: o(ea) });
+else if (j(ea) != null && !/^\(/.test(ea)) da.push({ v: j(ea) });
+ca++;
+}
+var fa = ca;
+function ga() {
+var qa = [], ra = "", sa = 0;
+while (sa < da.length) {
+if (da[sa].aco) { ra = da[sa].aco; sa++; continue; }
+if (sa + 2 >= da.length || da[sa + 1].aco || da[sa + 2].aco) return null;
+var ta = da[sa].v, ua = da[sa + 1].v, va = da[sa + 2].v;
+if (!A(ta, ua, va)) return null;
+qa.push({ aco: ra, diam: ta, m: ua, kg: va }); sa += 3;
+}
+return qa.length ? qa : null;
+}
+function ha() {
+var qa = [], ra = [];
+da.forEach(function (za) { if (za.aco) qa.push(za.aco); else ra.push(za.v); });
+if (!ra.length || ra.length % 3) return null;
+var sa = ra.length / 3, ta = [];
+for (var ua = 0; ua < sa; ua++) {
+var va = ra[ua], wa = ra[sa + ua], xa = ra[2 * sa + ua];
+if (!A(va, wa, xa)) return null;
+var ya = "";
+e(ba).forEach(function (za) { if (!ya && Math.abs(za.diam - va) < 0.05) ya = za.aco; });
+if (!ya && qa.length === 1) ya = qa[0];
+ta.push({ aco: ya, diam: va, m: wa, kg: xa });
+}
+return ta;
+}
+var ia = ga(), ja = "linha";
+if (!ia) { ia = ha(); ja = "coluna"; }
+var ka = [], la = fa;
+if (la < $.length && /^PESO TOTAL/i.test(i($[la]))) {
+var ma = [];
+la++;
+while (la < $.length && !/^VOLUME DE CONCRETO|^AREA DE FORMA|^RELACAO|^TAMANHO PAPEL/i.test(i($[la])) && ma.length < 12) {
+if (n($[la])) ma.push({ aco: o($[la]) });
+else if (j($[la]) != null) ma.push({ v: j($[la]) });
+else if (!/^\(KG\)$/i.test(i($[la]))) break;
+la++;
+}
+var na = ma.filter(function (qa) { return qa.aco; }), oa = ma.filter(function (qa) { return !qa.aco; });
+if (na.length === oa.length) {
+var pa = ma.length > 1 && ma[0].aco && !ma[1].aco;
+na.forEach(function (qa, ra) { ka.push({ aco: qa.aco, kg: pa ? ma[ra * 2 + 1].v : oa[ra].v }); });
+}
+}
+return { itens: ia || [], ordem: ia ? ja : "", lido: !!ia, fim: fa, pesoTotal: ka };
+}
+function C($, aa) {
+var ba = x($), ca = [], da = 0;
+while (true) {
+var ea = y(ba, /^RELA[CÇ][AÃ]O DO A[CÇ]O/i, da);
+if (ea < 0) break;
+var fa = z(ba, ea);
+var ga = h(ba[ea] + " " + fa.cabecalho.filter(function (ma) { return /^[A-ZÇÃÁÉÍÓÚ ]+$/i.test(ma) && !/^\d/.test(ma); }).slice(0, 3).join(" "));
+var ha = y(ba, /^RESUMO DO A[CÇ]O/i, fa.fim);
+var ia = ha >= 0 ? B(ba, ha, fa.barras) : { itens: [], ordem: "", lido: false, fim: fa.fim, pesoTotal: [] };
+ca.push({ pagina: aa, titulo: ga, cabecalho: fa.cabecalho, barras: fa.barras, naoLidas: fa.naoLidas,
+resumo: ia.itens, resumoOrdem: ia.ordem, resumoLido: ia.lido, pesoTotal: ia.pesoTotal, concretoM3: null, concretoClasse: "", formaM2: null });
+da = Math.max(ia.fim, ea + 1);
+}
+var ja = ba.join(" | ");
+var ka = /Volume de concreto\s*(?:\(\s*([A-Z]-?\s?\d+)\s*\))?\s*=\s*([\d.,]+)\s*m/i.exec(ja);
+var la = /[ÁA]rea de f[oô]rma\s*=\s*([\d.,]+)\s*m/i.exec(ja);
+if (ca.length) {
+if (ka) { ca[0].concretoM3 = j(ka[2]); ca[0].concretoClasse = h(ka[1] || "").replace(/\s/g, ""); }
+if (la) ca[0].formaM2 = j(la[1]);
+}
+return ca;
+}
+function D($, aa) {
+var ba = x($), ca = ba.join(" | ");
+var da = /([A-Z0-9]+-[A-Z]{2,4}_[A-Z0-9]+_\d+_R\d+(?:\.V\d+)?)/.exec(ca);
+var ea = y(ba, /^CONTE[ÚU]DO DA PRANCHA$/i, 0);
+var fa = "", ga = y(ba, /^FOLHA$/i, 0);
+if (ga >= 0) for (var ha = ga + 1; ha < Math.min(ba.length, ga + 25) && !fa; ha++) if (/^\d{1,3}\/\d{1,3}$/.test(ba[ha])) fa = ba[ha];
+if (!fa) ba.forEach(function (la) { if (!fa && /^\d{2}\/\d{2}$/.test(la)) fa = la; });
+var ia = /\b(\d{2}\/\d{2}\/\d{4})\b/.exec(ca);
+var ja = /PAVIMENTO\s+(.+?)\s*\(\s*N[ÍI]VEL\s*(-?\d+(?:[.,]\d+)?)\s*\)/i.exec(ca);
+var ka = /(?:^|[^A-Z0-9-])([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+_R\d{2,3})(?![0-9])/.exec(ca);
+return { pagina: aa, codigo: da ? da[1] : "", documento: ka ? ka[1] : "", folha: fa, data: ia ? ia[1] : "",
+titulo: ea >= 0 && ba[ea + 1] ? ba[ea + 1] : "", pavimento: ja ? { nome: h(ja[1]).replace(/\s*\|\s*/g, " "), nivel: j(ja[2]) } : null };
+}
+function E($) {
+var aa = e($).map(function (ia) { return t(ia).filter(function (ja) { return !ja.ang; }).map(function (ja) { return ja.t; }).join("\n"); }).join("\n");
+function ba(ia, ja) { var ka = ia.exec(aa); return ka ? (ja ? ja(ka) : j(ka[1])) : null; }
+var ca = [], da = {}, ea, fa = /Cobrimento d[oa]s?\s+([^=\n*;]+?)\s*=\s*([\d.,]+)\s*cm/gi;
+while ((ea = fa.exec(aa))) {
+var ga = h(ea[1]); var ha = i(ga);
+if (da[ha]) continue; da[ha] = 1;
+ca.push({ elemento: ga, cm: j(ea[2]), tipo: F(ga) });
+}
+return {
+fckMPa: ba(/fck\s*[>≥]?=?\s*(\d+(?:[.,]\d+)?)\s*MPa/i),
+relacaoAc: ba(/[áa]gua\s*\/\s*cimento[^≤<\d\n]*[≤<]=?\s*([\d.,]+)/i),
+consumoMinKgM3: ba(/Consumo m[íi]nimo[^>\d\n]*>=?\s*(\d+)\s*kg/i),
+classeAgressividade: ba(/agressividade ambiental\s*=\s*([^;*\n|]+?)(?:\s*\(|;|\*|\n|$)/i, function (ia) { return h(ia[1]); }),
+agregadoMaxMm: ba(/(?:Tamanho|Dimens[ãa]o) m[áa]xim[oa] do agregado\s*=\s*(\d+)\s*mm/i),
+tensaoAdmKgfCm2: ba(/TENS[ÃA]O ADM\.?\s*(?:DO\s*)?TERRENO\s*[>≥]?=?\s*([\d.,]+)\s*kg/i),
+cotaAssentamentoM: ba(/COTA DE ASSENTAMENTO DAS SAPATAS\s*=\s*([\d.,]+)\s*m/i),
+cargaPermanenteKgfM2: ba(/Carga Permanente\s*:\s*([\d.,]+)\s*kgf/i),
+cargaAcidentalKgfM2: ba(/Carga Acidental\s*:\s*([\d.,]+)\s*kgf/i),
+moduloSecanteKgfCm2: ba(/El[áa]sticidade secante\s*=\s*([\d.,]+)/i),
+cobrimentos: ca
+};
+}
+function F($) {
+var aa = i($);
+if (/SOLO/.test(aa) && /PILAR/.test(aa)) return "pilar-solo";
+if (/SAPATA|BLOCO/.test(aa)) return "sapata";
+if (/EQUIL|BALDRAME/.test(aa)) return "viga-baldrame";
+if (/PILAR/.test(aa)) return "pilar";
+if (/LAJE/.test(aa)) return "laje";
+if (/VIGA/.test(aa)) return "viga";
+return "outro";
+}
+function G($, aa) {
+var ba = x($), ca = [];
+for (var da = 0; da < ba.length; da++) {
+if (!aa.test(ba[da])) continue;
+var ea = ba[da].toUpperCase(), fa = da + 1, ga = null, ha = [];
+if (fa < ba.length && /^\d+(?:[.,]\d+)?\s*[xX×]\s*\d+(?:[.,]\d+)?$/.test(ba[fa])) { ga = ba[fa].replace(/\s/g, "").toLowerCase().replace("×", "x"); fa++; }
+while (fa < ba.length && /^[A-Za-zÀ-ú]+$/.test(ba[fa]) && !aa.test(ba[fa]) && ha.length < 1) { ha.push(ba[fa]); fa++; }
+var ia = [];
+while (fa < ba.length && j(ba[fa]) != null && !aa.test(ba[fa])) { ia.push(j(ba[fa])); fa++; }
+var ja = fa < ba.length && /^(sim|n[ãa]o|-)$/i.test(ba[fa]) ? ba[fa] : "";
+ca.push({ nome: ea, secao: ga, palavra: ha[0] || "", numeros: ia, extra: ja });
+}
+return ca;
+}
+function H($) { var aa = /^(\d+(?:[.,]\d+)?)x(\d+(?:[.,]\d+)?)$/.exec(d($)); return aa ? { b: j(aa[1]), h: j(aa[2]) } : { b: null, h: null }; }
+function I($, aa) {
+var ba = {}, ca = [], da = [];
+$.forEach(function (ga, ha) {
+var ia = aa[ha].pavimento;
+G(ga, /^\s*P\d+[A-Z]?\s*$/i).forEach(function (ja) {
+if (!ja.secao) return;
+var ka = h(ja.nome), la = ba[ka] || (ba[ka] = { nome: ka, secao: ja.secao, b: H(ja.secao).b, h: H(ja.secao).h, x: null, y: null, niveis: [], fundacao: null, cargaMaxTf: null, cargaMinTf: null });
+if (ja.numeros.length >= 17) {
+var ma = ja.numeros;
+la.x = ma[0]; la.y = ma[1]; la.cargaMaxTf = ma[2]; la.cargaMinTf = ma[3];
+la.fundacao = { B: ma[12], H: ma[13], h0: ma[14], h1: ma[15], df: ma[16] };
+} else if (ja.numeros.length === 2 && ia) {
+if (la.niveis.indexOf(ja.numeros[1]) < 0) la.niveis.push(ja.numeros[1]);
+}
+});
+if (!ia) return;
+G(ga, /^\s*V[BE]?\d+[A-Z]?\s*$/i).forEach(function (ja) {
+if (!ja.secao || ja.numeros.length !== 2) return;
+var ka = H(ja.secao);
+ca.push({ nome: h(ja.nome), pavimento: ia.nome, secao: ja.secao, b: ka.b, h: ka.h, elevacao: ja.numeros[0], nivel: ja.numeros[1], pagina: ha });
+});
+G(ga, /^\s*L\d+[A-Z]?\s*$/i).forEach(function (ja) {
+if (!ja.palavra || ja.numeros.length < 3) return;
+var ka = ja.numeros;
+da.push({ nome: h(ja.nome), pavimento: ia.nome, tipo: ja.palavra, altura: ka[0], elevacao: ka[1], nivel: ka[2],
+pesoProprioTfM2: ka.length > 3 ? ka[3] : null, adicionalTfM2: ka.length > 4 ? ka[4] : null, acidentalTfM2: ka.length > 5 ? ka[5] : null,
+localizada: /^sim$/i.test(ja.extra), pagina: ha });
+});
+});
+var ea = Object.keys(ba).map(function (ga) { ba[ga].niveis.sort(function (ha, ia) { return ha - ia; }); return ba[ga]; });
+ea.sort(function (ga, ha) { return parseInt(ga.nome.slice(1), 10) - parseInt(ha.nome.slice(1), 10); });
+function fa(ga) { var ha = {}; return ga.filter(function (ia) { var ja = ia.pavimento + "|" + ia.nome; if (ha[ja]) return false; ha[ja] = 1; return true; }); }
+return { pilares: ea, vigas: fa(ca), lajes: fa(da) };
+}
+var J = /^(?:(?:VB|VE|BL|[PVLSB])\d+[A-Z]?)(?:\s*=\s*(?:(?:VB|VE|BL|[PVLSB])\d+[A-Z]?))*$/i;
+function K($) { return h($).toUpperCase().split(/\s*=\s*/).filter(function (aa) { return aa; }); }
+function L($, aa) {
+var ba = $.w || 0;
+aa.forEach(function (da) { if (/^ESPECIFICA[CÇ][OÕ]ES DOS MATERIAIS|^NOTAS GERAIS:?$/i.test(i(da.t)) && da.x > ($.w || 0) * 0.55) ba = Math.min(ba, da.x - 6); });
+var ca = $.h || 0;
+aa.forEach(function (da) { if (/^TAMANHO PAPEL/i.test(i(da.t))) ca = Math.min(ca, da.y - 4); });
+return { x0: 0, y0: 0, x1: ba || $.w, y1: ca || $.h };
+}
+function M($, aa, ba) {
+var ca = t($), da = u(ca.map(function (la) { return la.s; }));
+var ea = L($, ca);
+var fa = ca.filter(function (la) { return !la.ang && J.test(la.t) && la.s >= 1.4 * da; });
+var ga = ca.filter(function (la) { return !la.ang && (/^RELA[CÇ][AÃ]O DO A[CÇ]O|^RESUMO DO A[CÇ]O|^VOLUME DE CONCRETO|^BITOLAS$|^LEGENDA$|^DETALHE\s/i.test(i(la.t)) || la.s >= 2.6 * da); });
+var ha = 1.2 * da, ia = 1.5 * da, ja = [];
+fa.forEach(function (la) {
+var ma = Math.max(ea.x0, la.x - 2.5 * da), na = Math.max(ea.y0, la.y - ia), oa = ea.x1, pa = ea.y1;
+fa.concat(ga).forEach(function (Ca) {
+if (Ca === la) return;
+var Da = Math.abs(Ca.y - la.y) < 8 * la.s;
+if (Da && Ca.x > la.x + la.w) oa = Math.min(oa, Ca.x - ha);
+});
+fa.concat(ga).forEach(function (Ca) {
+if (Ca === la) return;
+if (Ca.y > la.y + 2 * la.h && Ca.x >= ma - 3 * da && Ca.x < oa) pa = Math.min(pa, Ca.y - ha);
+});
+var qa = ca.filter(function (Ca) { return Ca !== la && Ca.y >= la.y && Ca.y < pa && Ca.x >= ma - da && Ca.x < oa; })
+.sort(function (Ca, Da) { return Ca.y - Da.y; });
+var ra = la.y + la.h, sa = 8 * da;
+for (var ta = 0; ta < qa.length; ta++) {
+if (qa[ta].y - ra > sa) break;
+ra = Math.max(ra, qa[ta].y + qa[ta].h);
+}
+pa = Math.min(pa, ra + ia);
+var ua = (ma + oa) / 2;
+ca.forEach(function (Ca) {
+if (Ca.y >= na && Ca.y <= pa && Ca.x > ua && Ca.x < oa && /^(A[ÇC]O|CA-?\d{2}|DIAM|QUANT|C\.?\s?UNIT|C\.?\s?TOTAL)$/i.test(Ca.t)) oa = Math.min(oa, Ca.x - ha);
+});
+var va = ca.filter(function (Ca) { return Ca.y >= na && Ca.y <= pa && Ca.x >= ma && Ca.x < oa; });
+var wa = la.x + la.w;
+va.forEach(function (Ca) { wa = Math.max(wa, Ca.x + Ca.w); });
+oa = Math.min(oa, wa + ia);
+var xa = K(la.t);
+var ya = [], za = [];
+va.forEach(function (Ca) {
+if (Ca.y > pa) return;
+w(Ca.t).forEach(function (Da) { Da.x = f(Ca.x + Ca.w / 2); Da.y = f(Ca.y); ya.push(Da); });
+if (Ca !== la && !Ca.ang && /^P\d+[A-Z]?$/i.test(Ca.t) && Ca.s < 1.4 * da) za.push({ nome: Ca.t.toUpperCase(), x: Ca.x, y: Ca.y });
+});
+za.sort(function (Ca, Da) { return Ca.x - Da.x; });
+var Aa = [], Ba = null;
+za.forEach(function (Ca) { if (Aa.indexOf(Ca.nome) < 0) Aa.push(Ca.nome); Ba = Ba == null ? Ca.y : Math.min(Ba, Ca.y); });
+ja.push({ id: "p" + aa + "-" + xa.join("=") , pagina: aa, titulo: h(la.t), elementos: xa, multiplicidade: xa.length,
+pavimento: ba && ba.pavimento ? ba.pavimento.nome : "", auto: true,
+rect: [g(ma / $.w), g(na / $.h), g(oa / $.w), g(pa / $.h)], armacao: ya, apoios: Aa, apoiosY: Ba });
+});
+var ka = [];
+ca.forEach(function (la) { if (la.x < ea.x1 && la.y < ea.y1) w(la.t).forEach(function (ma) { ma.x = f(la.x + la.w / 2); ma.y = f(la.y); ka.push(ma); }); });
+ja.push({ id: "p" + aa + "-folha", pagina: aa, titulo: ba && ba.titulo ? ba.titulo : "Prancha " + (aa + 1), elementos: [], multiplicidade: 1,
+pavimento: ba && ba.pavimento ? ba.pavimento.nome : "", auto: true, folha: true,
+rect: [0, 0, g(ea.x1 / $.w), g(ea.y1 / $.h)], armacao: ka });
+return ja;
+}
+function N($) {
+var aa = i($);
+if (/\bFORMA\b/.test(aa) && !/ARMA[CÇ]/.test(aa)) return "formas";
+if (/SAPATA|BLOCO/.test(aa)) return "sapatas";
+if (/LAJE/.test(aa) && !/VIGA/.test(aa)) return "lajes";
+if (/VIGA/.test(aa)) return "vigas";
+if (/PILAR/.test(aa)) return "pilares";
+if (/LOCA[CÇ]/.test(aa)) return "locacao";
+if (/F[OÔ]RMA/.test(aa)) return "formas";
+return "";
+}
+function O($, aa) {
+var ba = i($), ca = "";
+aa.forEach(function (da) {
+var ea = i(da.nome).split(/\s+/).filter(function (fa) { return fa.length > 3; });
+if (ea.some(function (fa) { return ba.indexOf(fa) >= 0; }) && !ca) ca = da.nome;
+});
+return ca;
+}
+function P($, aa) {
+aa = aa || {};
+var ba = e($);
+var ca = ba.map(function (la, ma) { return D(la, ma); });
+var da = [], ea = {};
+ca.forEach(function (la) { if (la.pavimento && !ea[la.pavimento.nome]) { ea[la.pavimento.nome] = 1; da.push({ nome: la.pavimento.nome, nivel: la.pavimento.nivel, pagina: la.pagina }); } });
+ca.forEach(function (la) {
+la.grupo = N(la.titulo);
+if (!la.pavimento && la.grupo === "vigas") { var ma = O(la.titulo, da); if (ma) la.pavimentoArmacao = ma; }
+});
+var fa = [];
+ba.forEach(function (la, ma) { C(la, ma).forEach(function (na) { na.grupo = ca[ma].grupo || N(na.titulo); na.pavimento = ca[ma].pavimentoArmacao || (ca[ma].pavimento ? ca[ma].pavimento.nome : ""); fa.push(na); }); });
+var ga = [];
+ba.forEach(function (la, ma) { M(la, ma, ca[ma]).forEach(function (na) { na.grupo = ca[ma].grupo; if (!na.pavimento && ca[ma].pavimentoArmacao) na.pavimento = ca[ma].pavimentoArmacao; ga.push(na); }); });
+var ha = I(ba, ca);
+var ia = E(ba);
+var ja = "";
+ca.forEach(function (la) { if (!ja && la.codigo) ja = la.codigo.replace(/_\d+_R/, "_R"); });
+var ka = {
+versao: b,
+origem: { arquivo: d(aa.arquivo), paginas: ba.length, lidoEm: d(aa.agora), tamanhos: ba.map(function (la) { return [f(la.w), f(la.h)]; }) },
+codigo: ja, data: (ca[0] || {}).data || "",
+documento: (ca.filter(function (la) { return la.documento; })[0] || {}).documento || "",
+folhas: ca, pavimentos: da,
+especificacoes: ia,
+pilares: ha.pilares, vigas: ha.vigas, lajes: ha.lajes,
+tabelas: fa, vistas: ga
+};
+ka.conferencia = Q(ka);
+return ka;
+}
+function Q($) {
+var aa = [];
+function ba(ha, ia, ja, ka, la, ma) { aa.push({ grupo: ha, item: ia, ok: ja, esperado: ka, lido: la, nota: ma || "" }); }
+e($.tabelas).forEach(function (ha) {
+var ia = ha.titulo + " (prancha " + (ha.pagina + 1) + ")";
+if (!ha.barras.length) { ba(ia, "relação do aço", false, "linhas", 0, "nenhuma linha lida"); return; }
+ha.barras.forEach(function (ma) {
+if (ma.cUnit === "VAR" || ma.cTotal === "VAR") return;
+var na = ma.quant * ma.cUnit;
+if (Math.abs(na - ma.cTotal) > 1) ba(ia, "N" + ma.n + " quantidade × C.unit", false, na, ma.cTotal, "a linha não fecha");
+});
+if (ha.naoLidas.length) ba(ia, "linhas não lidas", false, 0, ha.naoLidas.length, ha.naoLidas.slice(0, 3).join(" · "));
+if (!ha.resumoLido) { ba(ia, "resumo do aço", false, "lido", "não lido", "nenhuma das duas ordens fechou a conta do peso"); }
+var ja = {};
+ha.barras.forEach(function (ma) {
+var na = ma.aco + "|" + k(ma.diam);
+var oa = ja[na] || (ja[na] = { aco: ma.aco, diam: ma.diam, cm: 0, temVar: false });
+if (ma.cTotal === "VAR") oa.temVar = true; else oa.cm += ma.cTotal;
+});
+Object.keys(ja).forEach(function (ma) {
+var na = ja[ma];
+var oa = e(ha.resumo).filter(function (qa) { return Math.abs(qa.diam - na.diam) < 0.05; })[0];
+if (!oa) { if (ha.resumoLido) ba(ia, na.aco + " ø" + k(na.diam), false, "no resumo", "ausente"); return; }
+if (na.temVar) { ba(ia, na.aco + " ø" + k(na.diam) + " (tem C=VAR)", true, "—", oa.m, "comprimento variável: vale o total do resumo"); return; }
+var pa = na.cm / 100;
+ba(ia, na.aco + " ø" + k(na.diam) + " m (relação × resumo)", Math.abs(pa - oa.m) <= Math.max(0.15, oa.m * 0.005), f(pa), oa.m);
+});
+e(ha.resumo).forEach(function (ma) {
+var na = ma.m * (l(ma.diam) || 0) * 1.10;
+ba(ia, "ø" + k(ma.diam) + " peso (m × massa × 1,10)", A(ma.diam, ma.m, ma.kg), f(na), ma.kg);
+});
+e(ha.pesoTotal).forEach(function (ma) {
+var na = 0; e(ha.resumo).forEach(function (oa) { if (oa.aco === ma.aco) na += oa.kg; });
+ba(ia, ma.aco + " peso total", Math.abs(na - ma.kg) <= 0.25, f(na), ma.kg);
+});
+var ka = e($.vistas).filter(function (ma) { return ma.pagina === ha.pagina && !ma.folha; });
+if (!ka.length) ka = e($.vistas).filter(function (ma) { return ma.pagina === ha.pagina && ma.folha; });
+var la = {};
+ka.forEach(function (ma) {
+e(ma.armacao).forEach(function (na) {
+if (!na.definitiva) return;
+la[na.n] = (la[na.n] || 0) + na.quant * (ma.multiplicidade || 1);
+});
+});
+if (ka.length) {
+ha.barras.forEach(function (ma) {
+var na = la[ma.n] || 0;
+ba(ia, "N" + ma.n + " ø" + k(ma.diam) + " detalhes × relação", na === ma.quant, ma.quant, na, na === ma.quant ? "" : "as chamadas dentro das vistas não somam a relação (vista cortada ou chamada fora do detalhe)");
+});
+}
+});
+var ca = e($.pilares).filter(function (ha) { return ha.fundacao && ha.fundacao.B; });
+var da = e($.tabelas).filter(function (ha) { return ha.grupo === "sapatas"; })[0];
+if (ca.length && da && (da.concretoM3 != null || da.formaM2 != null)) {
+var ea = ca.every(function (ha) { return ha.fundacao.h0 === ha.fundacao.h1; });
+if (ea) {
+var fa = 0, ga = 0;
+ca.forEach(function (ha) { var ia = ha.fundacao; fa += ia.B * ia.H * ia.h1 / 1e6; ga += 2 * (ia.B + ia.H) * ia.h0 / 1e4; });
+if (da.concretoM3 != null) ba("Sapatas", "volume de concreto (B × H × h)", Math.abs(fa - da.concretoM3) <= Math.max(0.02, da.concretoM3 * 0.01), f(fa), da.concretoM3);
+if (da.formaM2 != null) ba("Sapatas", "área de fôrma (perímetro × h0)", Math.abs(ga - da.formaM2) <= Math.max(0.05, da.formaM2 * 0.01), f(ga), da.formaM2);
+} else ba("Sapatas", "volume de concreto", true, "—", da.concretoM3, "sapata com tronco de pirâmide (h0 ≠ h1): volume do projeto sem recálculo");
+}
+return aa;
+}
+function R($) {
+var aa = 0, ba = 0;
+e($).forEach(function (ca) { if (ca.ok) aa++; else ba++; });
+return { ok: aa, falhas: ba, total: aa + ba };
+}
+var S = { sapatas: "Sapatas", vigas: "Vigas", lajes: "Lajes", pilares: "Pilares", locacao: "Locação", formas: "Fôrmas" };
+function T($) {
+var aa = {}, ba = [], ca = [], da = [];
+e($.tabelas).forEach(function (ga) {
+var ha = (S[ga.grupo] || ga.titulo) + (ga.pavimento && ga.grupo === "vigas" ? " — " + ga.pavimento : "");
+var ia = 0;
+e(ga.resumo).forEach(function (ja) {
+var ka = ja.aco + "|" + k(ja.diam);
+var la = aa[ka] || (aa[ka] = { aco: ja.aco, diam: ja.diam, m: 0, kg: 0 });
+la.m += ja.m; la.kg += ja.kg; ia += ja.kg;
+});
+if (ga.concretoM3 != null) ba.push({ origem: ha, m3: ga.concretoM3, classe: ga.concretoClasse });
+if (ga.formaM2 != null) ca.push({ origem: ha, m2: ga.formaM2 });
+da.push({ grupo: ha, pagina: ga.pagina, acoKg: f(ia), concretoM3: ga.concretoM3, formaM2: ga.formaM2, resumoLido: ga.resumoLido });
+});
+var ea = Object.keys(aa).map(function (ga) {
+var ha = aa[ga];
+return { aco: ha.aco, diam: ha.diam, m: f(ha.m), kg: f(ha.kg), barras12m: Math.ceil(ha.m * 1.10 / 12 - 1e-9) };
+}).sort(function (ga, ha) { return (ga.aco < ha.aco ? -1 : ga.aco > ha.aco ? 1 : 0) || ga.diam - ha.diam; });
+var fa = { acoKg: 0, concretoM3: 0, formaM2: 0 };
+ea.forEach(function (ga) { fa.acoKg += ga.kg; });
+ba.forEach(function (ga) { fa.concretoM3 += ga.m3; });
+ca.forEach(function (ga) { fa.formaM2 += ga.m2; });
+fa.acoKg = f(fa.acoKg); fa.concretoM3 = f(fa.concretoM3); fa.formaM2 = f(fa.formaM2);
+fa.taxaKgM3 = fa.concretoM3 ? f(fa.acoKg / fa.concretoM3) : null;
+return { aco: ea, concreto: ba, forma: ca, porGrupo: da, totais: fa,
+cobrimentos: e(($.especificacoes || {}).cobrimentos), fckMPa: ($.especificacoes || {}).fckMPa };
+}
+function U($, aa, ba, ca) {
+var da = h(aa).toUpperCase();
+var ea = e($.vistas).filter(function (ha) { return !ha.folha && ha.elementos.indexOf(da) >= 0; });
+if (ca) { var fa = ea.filter(function (ha) { return ha.grupo === ca; }); if (fa.length) ea = fa; }
+if (ba) { var ga = ea.filter(function (ha) { return i(ha.pavimento) === i(ba); }); if (ga.length) ea = ga; }
+return ea[0] || null;
+}
+function V($, aa, ba) {
+var ca = e($.tabelas).filter(function (da) { return da.pagina === aa.pagina; })[0];
+if (!ca) return null;
+return e(ca.barras).filter(function (da) { return da.n === ba.n; })[0] || null;
+}
+function W($, aa) {
+var ba = [];
+e(aa && aa.armacao).forEach(function (ea) {
+if (!ea.definitiva) return;
+var fa = V($, aa, ea);
+var ga = ea.comp === "VAR" ? null : ea.comp;
+var ha = l(ea.diam);
+var ia = ga != null ? ea.quant * ga / 100 : null;
+ba.push({ n: ea.n, aco: fa ? fa.aco : "", diam: ea.diam, quant: ea.quant, espac: ea.espac, comp: ea.comp, m: ia != null ? f(ia) : null,
+kg: ia != null && ha != null ? f(ia * ha) : null, texto: ea.texto });
+});
+var ca = {}, da = [];
+ba.forEach(function (ea) {
+var fa = ea.n + "|" + k(ea.diam) + "|" + ea.comp;
+var ga = ca[fa];
+if (!ga) { ga = ca[fa] = { n: ea.n, aco: ea.aco, diam: ea.diam, quant: 0, espac: ea.espac, comp: ea.comp, m: ea.m != null ? 0 : null, kg: ea.kg != null ? 0 : null, chamadas: [] }; da.push(ga); }
+ga.quant += ea.quant;
+if (ga.espac !== ea.espac) ga.espac = null;
+if (ga.m != null && ea.m != null) ga.m = f(ga.m + ea.m); else ga.m = null;
+if (ga.kg != null && ea.kg != null) ga.kg = f(ga.kg + ea.kg); else ga.kg = null;
+ga.chamadas.push(ea.texto);
+});
+return da;
+}
+function X($, aa) {
+var ba = e(($.especificacoes || {}).cobrimentos).filter(function (ca) { return ca.tipo === aa; })[0];
+return ba ? ba.cm : null;
+}
+function Y($, aa) {
+var ba = h($).toUpperCase();
+if (/^S\d/.test(ba) || /^BL\d/.test(ba)) return "sapata";
+if (/^P\d/.test(ba)) return "pilar";
+if (/^L\d/.test(ba)) return "laje";
+if (/^V[BE]\d/.test(ba)) return "viga-baldrame";
+if (/^V\d/.test(ba)) return aa === "vigas-baldrame" ? "viga-baldrame" : "viga";
+return "outro";
+}
+function Z($) {
+return !!($ && typeof $ === "object" && Array.isArray($.vistas) && Array.isArray($.tabelas) && Array.isArray($.pilares));
+}
+var _ = {
+VERSAO: b, MASSA: c,
+num: j, massa: l, chaveBitola: k,
+itensDaPagina: s, linhas: t, anotacoes: w,
+tabelasDaPagina: C, fichaPagina: D, especificacoes: E,
+vistasDaPagina: M, ler: P, conferir: Q, resumoConferencia: R,
+listaMaterial: T, vistaDoElemento: U, armacaoDaVista: W,
+cobrimentoDe: X, tipoDoNome: Y, tipoCobrimento: F, valido: Z,
+elementosDoTitulo: K
+};
+a.EstrutPDF = _;
+if (typeof module !== "undefined" && module.exports) module.exports = _;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

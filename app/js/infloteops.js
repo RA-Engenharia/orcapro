@@ -1,216 +1,182 @@
-/* =====================================================================
- * infloteops.js — OPS DO LOTEAMENTO E FLUXO INTEGRADO (INF-5, NativBIM Infra). Motor PURO (ES5, Node-testável), sem tela.
- *
- * AS OPS (prefixo inf + id; lista de objetos, NUNCA lista dentro de lista; a última op de cada id vale; "…Apagar" remove):
- *   infLoteamento        { id, nome, gleba:[{x,z}], cursos:[{id,nome,largura,regime,pts:[{x,z}]}], faixas:[{id,nome,tipo,dominio,pts}], areas:[{id,tipo,nome,pts}],
- *                          ruas:[{eixoId,nome,secaoId,largura}], urbanaConsolidada, declividade:{ativa,limite,ilhaMin}, parcelamento:{modo,frente,prof,n}, municipio:{…} }
- *   infLoteamentoApagar  { id, alvo }
- * O resultado (quadras, lotes, quadro) NÃO é guardado: sai da op + do estado em js/inflote.js (como o resultado das vias). A op guarda só o que a pessoa decidiu.
- * VALIDAÇÃO: este arquivo se registra no replay do BimEdit ANTES do js/infops.js (que aceita qualquer inf*): a op malformada é descartada no sanear; a bem formada passa.
- *
- * FLUXO INTEGRADO — "basta criar as ops certas nas ferramentas que já existem; nada é recalculado aqui":
- *   · opsTerraplenagemRuas : cada rua do loteamento vira um corredor (infCorredor, INF-4) sobre o MESMO eixo e a mesma seção-tipo, e cada encontro de duas ruas vira uma
- *                            interseção (infIntersecao). O volume de corte/aterro sai do motor das vias, não daqui.
- *   · opsPlataformas       : cada lote que atende ao mínimo vira uma plataforma (op "plataforma" do terreno, INF-2) na cota de EQUILÍBRIO (corte = aterro no lote, sem talude).
- *                            ⚠ A cota de equilíbrio é só a PRIMEIRA proposta, calculada pelo corteAterro do js/bimterreno.js: quem projeta ajusta (soleira, drenagem do lote).
- *   · opsRede              : as ruas viram a rede inicial (nós a cada `passo` m ao longo do eixo, trechos entre eles) de drenagem, esgoto ou água. Os campos de projeto
- *                            (diâmetro, rugosidade, Manning, declividade, reservatório) entram com os MESMOS valores provisórios de desenho que as telas dessas ferramentas
- *                            usam ao clicar, e a tela de cada rede continua dizendo o que falta (pendências). Em esgoto e drenagem a rede corre para o lado mais baixo do eixo.
- * Teste: node tools/test-infloteops.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function VO() { return dep("InfViaOps", "./infviaops.js"); }
-  function BT() { return dep("BimTerreno", "./bimterreno.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  var OPS = ["infLoteamento", "infLoteamentoApagar"], LIMITE = 512 * 1024, MAX_PTS = 800;
-  function ehLote(o) { return !!o && typeof o.op === "string" && OPS.indexOf(o.op) >= 0; }
-  function ehInf(o) { return !!o && typeof o.op === "string" && /^inf[A-Z]/.test(o.op); }
-
-  function pts(l) { return arr(l).slice(0, MAX_PTS).map(function (q) { return { x: r4(num(q && q.x, 0)), z: r4(num(q && q.z, 0)) }; }); }
-  function opLoteamento(def) {
-    def = def || {}; if (def.id == null || arr(def.gleba).length < 3) return null;
-    var IL = dep("InfLote", "./inflote.js"), N = IL ? IL.normalizar(def) : def;
-    var m = {}; Object.keys(N.municipio).forEach(function (k) { if (N.municipio[k] != null) m[k] = N.municipio[k]; });
-    return { op: "infLoteamento", id: String(def.id), nome: txt(N.nome).slice(0, 80), gleba: pts(N.gleba),
-      cursos: arr(N.cursos).slice(0, 60).map(function (c) { var o = { id: c.id, nome: txt(c.nome).slice(0, 60), regime: c.regime, pts: pts(c.pts) }; if (c.largura != null) o.largura = c.largura; if (c.nasce === true) o.nasce = true; return o; }),
-      faixas: arr(N.faixas).slice(0, 40).map(function (f) { var o = { id: f.id, nome: txt(f.nome).slice(0, 60), tipo: f.tipo, pts: pts(f.pts) }; if (f.dominio != null) o.dominio = f.dominio; return o; }),
-      areas: arr(N.areas).slice(0, 200).map(function (a) { return { id: a.id, tipo: a.tipo, nome: txt(a.nome).slice(0, 60), pts: pts(a.pts) }; }),
-      ruas: arr(N.ruas).slice(0, 200).map(function (r) { var o = { eixoId: r.eixoId, nome: txt(r.nome).slice(0, 60), secaoId: r.secaoId }; if (r.largura != null) o.largura = r.largura; return o; }),
-      urbanaConsolidada: N.urbanaConsolidada === true,
-      declividade: { ativa: N.declividade.ativa, limite: N.declividade.limite, ilhaMin: N.declividade.ilhaMin },
-      parcelamento: { modo: N.parcelamento.modo, frente: N.parcelamento.frente, prof: N.parcelamento.prof, n: N.parcelamento.n },
-      municipio: m };
-  }
-  function opApagar(id) { return { op: "infLoteamentoApagar", id: "ap" + Date.now().toString(36), alvo: String(id) }; }
-
-  /* ---------- validação ---------- */
-  function listaPts(l, min) { if (!Array.isArray(l) || l.length < min || l.length > MAX_PTS) return false; for (var i = 0; i < l.length; i++) { if (!l[i] || !fin(l[i].x) || !fin(l[i].z)) return false; } return true; }
-  function valida(o) {
-    if (!ehLote(o)) return undefined;
-    var n; try { n = JSON.stringify(o).length; } catch (e) { return false; }
-    if (n > LIMITE || o.id == null) return false;
-    if (o.op === "infLoteamentoApagar") return o.alvo != null;
-    if (!listaPts(o.gleba, 3)) return false;
-    var i;
-    if (o.cursos != null) { if (!Array.isArray(o.cursos) || o.cursos.length > 60) return false; for (i = 0; i < o.cursos.length; i++) if (!o.cursos[i] || !listaPts(o.cursos[i].pts, 2) || (o.cursos[i].largura != null && !(fin(o.cursos[i].largura) && o.cursos[i].largura > 0 && o.cursos[i].largura < 20000))) return false; }
-    if (o.faixas != null) { if (!Array.isArray(o.faixas) || o.faixas.length > 40) return false; for (i = 0; i < o.faixas.length; i++) if (!o.faixas[i] || !listaPts(o.faixas[i].pts, 2) || (o.faixas[i].dominio != null && !(fin(o.faixas[i].dominio) && o.faixas[i].dominio >= 0))) return false; }
-    if (o.areas != null) { if (!Array.isArray(o.areas) || o.areas.length > 200) return false; for (i = 0; i < o.areas.length; i++) if (!o.areas[i] || !listaPts(o.areas[i].pts, 3)) return false; }
-    if (o.ruas != null) { if (!Array.isArray(o.ruas) || o.ruas.length > 200) return false; for (i = 0; i < o.ruas.length; i++) if (!o.ruas[i] || o.ruas[i].eixoId == null) return false; }
-    var P = o.parcelamento; if (P != null && (typeof P !== "object" || (P.frente != null && !(fin(P.frente) && P.frente > 0)) || (P.prof != null && !(fin(P.prof) && P.prof > 0)) || (P.n != null && !(fin(P.n) && P.n > 0)))) return false;
-    if (o.municipio != null && typeof o.municipio !== "object") return false;
-    return true;
-  }
-  /* a lista de ops → os loteamentos que valem (a última op de cada id; apagar remove), na ordem de criação */
-  function dasOps(ops) {
-    var M = {}, ordem = [];
-    arr(ops).forEach(function (o) {
-      if (!o || typeof o.op !== "string") return;
-      if (o.op === "infLoteamento" && o.id != null) { if (!M[o.id]) ordem.push(String(o.id)); M[o.id] = o; }
-      else if (o.op === "infLoteamentoApagar" && o.alvo != null) { delete M[o.alvo]; ordem = ordem.filter(function (k) { return k !== String(o.alvo); }); }
-    });
-    return ordem.filter(function (k) { return !!M[k]; }).map(function (k) { return M[k]; });
-  }
-
-  /* ---------- replay ---------- */
-  var Ext = { nome: "infLoteOps", valida: valida, aplicar: function (o) { return ehInf(o) && o.id != null && ehLote(o) && valida(o) === true; }, fim: function () {} };
-  function registrar() {
-    var BE = global.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (e) { return null; } })() : null);
-    if (!BE || !BE.estender) return false;
-    BE.estender(Ext);
-    var IO = global.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (e) { return null; } })() : null);
-    if (IO && IO.registrar) IO.registrar();   /* o js/infops.js aceita qualquer inf*: tem de vir DEPOIS deste */
-    return true;
-  }
-  registrar();
-
-  /* ================================================================== FLUXO INTEGRADO */
-  function segInter(a, b, c, d) {
-    var rx = b[0] - a[0], rz = b[1] - a[1], sx = d[0] - c[0], sz = d[1] - c[1], den = rx * sz - rz * sx;
-    if (Math.abs(den) < 1e-12) return null;
-    var t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / den, u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / den;
-    if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
-    return [a[0] + rx * t, a[1] + rz * t];
-  }
-  function cruzamento(P, Q) {
-    var i, j;
-    for (i = 0; i + 1 < P.length; i++) for (j = 0; j + 1 < Q.length; j++) { var x = segInter(P[i], P[i + 1], Q[j], Q[j + 1]); if (x) return x; }
-    return null;
-  }
-  function dist(a, b) { return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2)); }
-  /* ctxF = { ops (as ops da obra), eixos:{id:{nome,pts}}, resultado (InfLote.calcular), greides:{eixoId:true} } */
-  function opsTerraplenagemRuas(R, ctxF) {
-    var V = VO(), out = { ops: [], avisos: [], criados: 0, jaExistiam: 0, intersecoes: 0 };
-    if (!V) { out.avisos.push("O motor das vias (js/infviaops.js) não carregou."); return out; }
-    var ex = V.dasOps(arr(ctxF.ops)).corredores, porEixo = {}, idCor = {};
-    ex.forEach(function (c) { porEixo[String(c.eixoId)] = c; });
-    arr(R.def.ruas).forEach(function (r) {
-      var eixoId = String(r.eixoId);
-      if (porEixo[eixoId]) { idCor[eixoId] = porEixo[eixoId].id; out.jaExistiam++; return; }
-      var op = V.opCorredor({ id: "lot-cor-" + eixoId, nome: "Via " + (r.nome || eixoId), eixoId: eixoId, tipoPadrao: r.secaoId || "rua_local" });
-      if (!op) { out.avisos.push("Rua " + (r.nome || eixoId) + ": sem seção-tipo, não virou corredor."); return; }
-      if (!(ctxF.greides && ctxF.greides[eixoId])) out.avisos.push("Rua " + (r.nome || eixoId) + ": o eixo ainda não tem greide — o corredor nasce PENDENTE até você criar o greide (Eixos e greides).");
-      out.ops.push(op); idCor[eixoId] = op.id; out.criados++;
-    });
-    var ruas = arr(R.def.ruas).filter(function (r) { return idCor[String(r.eixoId)] && ctxF.eixos && ctxF.eixos[r.eixoId]; }), i, j, jaI = {};
-    arr(V.dasOps(arr(ctxF.ops)).intersecoes).forEach(function (it) { jaI[String(it.corredorA) + "|" + String(it.corredorB)] = jaI[String(it.corredorB) + "|" + String(it.corredorA)] = true; });
-    for (i = 0; i < ruas.length; i++) for (j = i + 1; j < ruas.length; j++) {
-      var Pa = ctxF.eixos[ruas[i].eixoId].pts.map(function (q) { return [q.x, q.z]; }), Pb = ctxF.eixos[ruas[j].eixoId].pts.map(function (q) { return [q.x, q.z]; }), x = cruzamento(Pa, Pb);
-      if (!x) continue;
-      var a = idCor[String(ruas[i].eixoId)], b = idCor[String(ruas[j].eixoId)];
-      if (jaI[a + "|" + b]) continue;
-      var fimA = dist(x, Pa[0]) < 1 || dist(x, Pa[Pa.length - 1]) < 1, fimB = dist(x, Pb[0]) < 1 || dist(x, Pb[Pb.length - 1]) < 1, tipo, A = a, B = b;
-      if (fimA && !fimB) { tipo = "T"; A = b; B = a; } else if (fimB && !fimA) { tipo = "T"; } else if (fimA && fimB) { tipo = "T"; } else tipo = "cruz";
-      var raio = num(ctxF.raioEsquina, null), op = V.opIntersecao({ id: "lot-int-" + A + "-" + B, tipo: tipo, corredorA: A, corredorB: B, raio: raio > 0 ? raio : undefined });
-      if (op) { out.ops.push(op); out.intersecoes++; }
-    }
-    return out;
-  }
-
-  /* cota em que corte = aterro dentro do contorno do lote (sem talude) */
-  function cotaEquilibrio(S, contorno) {
-    var B = BT(); if (!B || !S || !S.ok) return null;
-    var lo = S.zmin, hi = S.zmax, it, h = (lo + hi) / 2;
-    for (it = 0; it < 40; it++) { h = (lo + hi) / 2; var r = B.corteAterro(S, contorno, h); if (r.liquido > 0) lo = h; else hi = h; if (hi - lo < 1e-4) break; }
-    return r2(h);
-  }
-  /* ctxF = { S (superfície), topoId } */
-  function opsPlataformas(R, ctxF) {
-    var out = { ops: [], avisos: [], ignorados: 0 };
-    if (!ctxF || !ctxF.S || !ctxF.S.ok) { out.avisos.push("Sem superfície do terreno: não há como achar a cota de equilíbrio dos platôs. Importe ou crie a superfície primeiro."); return out; }
-    var lotes = arr(R.lotes).filter(function (l) { return l.ok; });
-    out.ignorados = arr(R.lotes).length - lotes.length;
-    if (lotes.length > 400) { out.avisos.push("São " + lotes.length + " lotes: só os 400 primeiros viram platô nesta rodada (limite de tamanho do projeto). Gere o restante por quadra."); lotes = lotes.slice(0, 400); }
-    lotes.forEach(function (l) {
-      var c = l.anel.p.map(function (q) { return [q[0], q[1]]; }), h = cotaEquilibrio(ctxF.S, c);
-      if (h == null) { out.avisos.push("Lote " + l.id + ": fora do terreno medido, sem platô."); return; }
-      var op = { op: "plataforma", id: "lot-pl-" + l.id, contorno: l.anel.p.map(function (q) { return { x: r4(q[0]), z: r4(q[1]) }; }), base: h, nome: "Platô do lote " + l.id };
-      if (ctxF.topoId != null) op.topoId = String(ctxF.topoId);
-      out.ops.push(op);
-    });
-    if (out.ignorados) out.avisos.push(out.ignorados + " lote(s) abaixo do mínimo ficaram sem platô.");
-    out.avisos.push("Cota de cada platô = cota de EQUILÍBRIO (corte = aterro dentro do lote, sem talude): é só a primeira proposta; ajuste a soleira e o talude na ferramenta de terraplenagem.");
-    return out;
-  }
-
-  /* as ruas como rede: nós a cada `passo` m (mais o fim), trechos entre eles. kind: "dren" | "esgoto" | "agua" */
-  function pontosAoLongo(pts, passo) {
-    var P = pts.map(function (q) { return Array.isArray(q) ? q : [q.x, q.z]; }), acc = [0], i, total;
-    for (i = 1; i < P.length; i++) acc.push(acc[i - 1] + dist(P[i - 1], P[i]));
-    total = acc[acc.length - 1]; var out = [], s, k = 1;
-    for (s = 0; s < total - 1e-6; s += passo) { out.push(em(s)); }
-    out.push(P[P.length - 1].slice());
-    function em(s) { for (var q = 0; q + 1 < P.length; q++) if (s <= acc[q + 1] + 1e-9) { var t = (s - acc[q]) / Math.max(1e-9, acc[q + 1] - acc[q]); return [P[q][0] + (P[q + 1][0] - P[q][0]) * t, P[q][1] + (P[q + 1][1] - P[q][1]) * t]; } return P[P.length - 1].slice(); }
-    return out;
-  }
-  function opsRede(kind, R, ctxF) {
-    var out = { ops: [], avisos: [], nos: 0, trechos: 0 }, passo = num(ctxF && ctxF.passo, 40), B = BT(), S = ctxF && ctxF.S && ctxF.S.ok ? ctxF.S : null;
-    if (!(passo >= 5)) passo = 40;
-    var rot = { dren: "Drenagem", esgoto: "Esgoto", agua: "Água" }[kind]; if (!rot) { out.avisos.push("Rede desconhecida."); return out; }
-    var nos = [], trechos = [], contN = 0, contT = 0;
-    function cota(x, z) { if (!S || !B) return null; var c = B.cota(S, x, z); return fin(c) ? r2(c) : null; }
-    if (!S) out.avisos.push("Sem superfície: os nós saem SEM cota. Informe as cotas na ferramenta da rede.");
-    arr(R.ruas).forEach(function (r) {
-      var P = pontosAoLongo(r.pts, passo), cs = P.map(function (q) { return cota(q[0], q[1]); });
-      if (kind !== "agua" && cs[0] != null && cs[cs.length - 1] != null && cs[0] < cs[cs.length - 1]) { P.reverse(); cs.reverse(); }   /* esgoto e galeria correm para o lado baixo */
-      var ids = [];
-      P.forEach(function (q, i) {
-        contN++; var ultimo = i === P.length - 1, id = (kind === "agua" ? "N" : (ultimo ? "EX" : "PV")) + contN;
-        var no = { id: id, tipo: kind === "agua" ? "juncao" : (ultimo ? "exutorio" : "pv"), x: r2(q[0]), z: r2(q[1]) };
-        if (cs[i] != null) no.cota = cs[i];
-        if (kind === "agua") no.demanda = 0.5;   /* o valor de desenho da tela da rede de água (U.demandaNo) */
-        nos.push(no); ids.push(id);
-      });
-      for (var i = 0; i + 1 < ids.length; i++) {
-        contT++; var a = P[i], b = P[i + 1], L = r2(dist(a, b)), t = { id: "T" + contT, de: ids[i], para: ids[i + 1], comp: L };
-        if (kind === "agua") { t.tipo = "tubo"; t.diam = 100; t.kLocal = 0; t.material = "plastico"; }
-        else {
-          t.diam = kind === "dren" ? 400 : 150; t.material = "plastico";
-          var dz = cs[i] != null && cs[i + 1] != null && L > 0 ? (cs[i] - cs[i + 1]) / L : 0; t.decl = Math.max(0.005, Math.round(dz * 1e5) / 1e5);   /* PROVISÓRIA de desenho, como nas telas */
-          if (kind === "dren") t.forma = "circular";
-        }
-        trechos.push(t);
-      }
-    });
-    if (!nos.length) { out.avisos.push("O loteamento não tem ruas."); return out; }
-    out.nos = nos.length; out.trechos = trechos.length;
-    var id = "lot-" + kind + "-" + txt(R.def.id || "1"), nome = rot + " — ruas do " + txt(R.def.nome);
-    if (kind === "esgoto") out.ops.push({ op: "infEsgoto", id: id, nome: nome, modelo: { nome: nome, nos: nos, trechos: trechos, opcoes: {}, criterio: {} } });
-    else if (kind === "dren") out.ops.push({ op: "infDren", id: id, nome: nome, modelo: { nome: nome, nos: nos, trechos: trechos, opcoes: {}, criterio: {} }, bacias: [], calhas: [] });
-    else out.ops.push({ op: "infRede", id: id, nome: nome, modelo: { nome: nome, nos: nos, trechos: trechos, padroes: [], curvas: [], controles: [], opcoes: { formula: "HW", viscosidade: 1.0219e-6, duracao: 0, passoHid: 1, passoPadrao: 1, passoRel: 1, padraoPadrao: "", multDemanda: 1 } } });
-    out.avisos.push("Diâmetro, declividade e rugosidade entram com os valores PROVISÓRIOS de desenho das telas da rede (a tela mostra as pendências); a rede coletora e a galeria são ramificadas e as ruas que se cruzam NÃO foram ligadas entre si: ligue os cruzamentos na própria ferramenta.");
-    if (kind === "agua") out.avisos.push("A rede de água precisa de um reservatório ou tanque: ponha na ferramenta Rede de água.");
-    return out;
-  }
-
-  var InfLoteOps = { VERSAO: 1, OPS: OPS, opLoteamento: opLoteamento, opApagar: opApagar, valida: valida, dasOps: dasOps, registrar: registrar, ehLote: ehLote,
-    opsTerraplenagemRuas: opsTerraplenagemRuas, opsPlataformas: opsPlataformas, opsRede: opsRede, cotaEquilibrio: cotaEquilibrio, cruzamento: cruzamento, pontosAoLongo: pontosAoLongo };
-  global.InfLoteOps = InfLoteOps;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfLoteOps;
+/*RA:be5cc855684cca8f792dfd56a89ffaf4:af5fa89e684376eec31fc6737f175730*/
+(function (a) {
+"use strict";
+function b(G, H) { if (a[G]) return a[G]; if (typeof require === "function") { try { return require(H); } catch (I) {} } return null; }
+function c() { return b("InfViaOps", "./infviaops.js"); }
+function d() { return b("BimTerreno", "./bimterreno.js"); }
+function e(G) { return Array.isArray(G) ? G : []; }
+function f(G) { return G == null ? "" : String(G); }
+function g(G) { return typeof G === "number" && isFinite(G); }
+function h(G, H) { if (G == null || G === "") return H; var I = Number(String(G).replace(",", ".")); return isFinite(I) ? I : H; }
+function i(G) { return Math.round(G * 100) / 100; }
+function j(G) { return Math.round(G * 1e4) / 1e4; }
+var k = ["infLoteamento", "infLoteamentoApagar"], l = 512 * 1024, m = 800;
+function n(G) { return !!G && typeof G.op === "string" && k.indexOf(G.op) >= 0; }
+function o(G) { return !!G && typeof G.op === "string" && /^inf[A-Z]/.test(G.op); }
+function p(G) { return e(G).slice(0, m).map(function (H) { return { x: j(h(H && H.x, 0)), z: j(h(H && H.z, 0)) }; }); }
+function q(G) {
+G = G || {}; if (G.id == null || e(G.gleba).length < 3) return null;
+var H = b("InfLote", "./inflote.js"), I = H ? H.normalizar(G) : G;
+var J = {}; Object.keys(I.municipio).forEach(function (K) { if (I.municipio[K] != null) J[K] = I.municipio[K]; });
+return { op: "infLoteamento", id: String(G.id), nome: f(I.nome).slice(0, 80), gleba: p(I.gleba),
+cursos: e(I.cursos).slice(0, 60).map(function (K) { var L = { id: K.id, nome: f(K.nome).slice(0, 60), regime: K.regime, pts: p(K.pts) }; if (K.largura != null) L.largura = K.largura; if (K.nasce === true) L.nasce = true; return L; }),
+faixas: e(I.faixas).slice(0, 40).map(function (K) { var L = { id: K.id, nome: f(K.nome).slice(0, 60), tipo: K.tipo, pts: p(K.pts) }; if (K.dominio != null) L.dominio = K.dominio; return L; }),
+areas: e(I.areas).slice(0, 200).map(function (K) { return { id: K.id, tipo: K.tipo, nome: f(K.nome).slice(0, 60), pts: p(K.pts) }; }),
+ruas: e(I.ruas).slice(0, 200).map(function (K) { var L = { eixoId: K.eixoId, nome: f(K.nome).slice(0, 60), secaoId: K.secaoId }; if (K.largura != null) L.largura = K.largura; return L; }),
+urbanaConsolidada: I.urbanaConsolidada === true,
+declividade: { ativa: I.declividade.ativa, limite: I.declividade.limite, ilhaMin: I.declividade.ilhaMin },
+parcelamento: { modo: I.parcelamento.modo, frente: I.parcelamento.frente, prof: I.parcelamento.prof, n: I.parcelamento.n },
+municipio: J };
+}
+function r(G) { return { op: "infLoteamentoApagar", id: "ap" + Date.now().toString(36), alvo: String(G) }; }
+function s(G, H) { if (!Array.isArray(G) || G.length < H || G.length > m) return false; for (var I = 0; I < G.length; I++) { if (!G[I] || !g(G[I].x) || !g(G[I].z)) return false; } return true; }
+function t(G) {
+if (!n(G)) return undefined;
+var H; try { H = JSON.stringify(G).length; } catch (K) { return false; }
+if (H > l || G.id == null) return false;
+if (G.op === "infLoteamentoApagar") return G.alvo != null;
+if (!s(G.gleba, 3)) return false;
+var I;
+if (G.cursos != null) { if (!Array.isArray(G.cursos) || G.cursos.length > 60) return false; for (I = 0; I < G.cursos.length; I++) if (!G.cursos[I] || !s(G.cursos[I].pts, 2) || (G.cursos[I].largura != null && !(g(G.cursos[I].largura) && G.cursos[I].largura > 0 && G.cursos[I].largura < 20000))) return false; }
+if (G.faixas != null) { if (!Array.isArray(G.faixas) || G.faixas.length > 40) return false; for (I = 0; I < G.faixas.length; I++) if (!G.faixas[I] || !s(G.faixas[I].pts, 2) || (G.faixas[I].dominio != null && !(g(G.faixas[I].dominio) && G.faixas[I].dominio >= 0))) return false; }
+if (G.areas != null) { if (!Array.isArray(G.areas) || G.areas.length > 200) return false; for (I = 0; I < G.areas.length; I++) if (!G.areas[I] || !s(G.areas[I].pts, 3)) return false; }
+if (G.ruas != null) { if (!Array.isArray(G.ruas) || G.ruas.length > 200) return false; for (I = 0; I < G.ruas.length; I++) if (!G.ruas[I] || G.ruas[I].eixoId == null) return false; }
+var J = G.parcelamento; if (J != null && (typeof J !== "object" || (J.frente != null && !(g(J.frente) && J.frente > 0)) || (J.prof != null && !(g(J.prof) && J.prof > 0)) || (J.n != null && !(g(J.n) && J.n > 0)))) return false;
+if (G.municipio != null && typeof G.municipio !== "object") return false;
+return true;
+}
+function u(G) {
+var H = {}, I = [];
+e(G).forEach(function (J) {
+if (!J || typeof J.op !== "string") return;
+if (J.op === "infLoteamento" && J.id != null) { if (!H[J.id]) I.push(String(J.id)); H[J.id] = J; }
+else if (J.op === "infLoteamentoApagar" && J.alvo != null) { delete H[J.alvo]; I = I.filter(function (K) { return K !== String(J.alvo); }); }
+});
+return I.filter(function (J) { return !!H[J]; }).map(function (J) { return H[J]; });
+}
+var v = { nome: "infLoteOps", valida: t, aplicar: function (G) { return o(G) && G.id != null && n(G) && t(G) === true; }, fim: function () {} };
+function w() {
+var G = a.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (I) { return null; } })() : null);
+if (!G || !G.estender) return false;
+G.estender(v);
+var H = a.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (I) { return null; } })() : null);
+if (H && H.registrar) H.registrar();
+return true;
+}
+w();
+function x(G, H, I, J) {
+var K = H[0] - G[0], L = H[1] - G[1], M = J[0] - I[0], N = J[1] - I[1], O = K * N - L * M;
+if (Math.abs(O) < 1e-12) return null;
+var P = ((I[0] - G[0]) * N - (I[1] - G[1]) * M) / O, Q = ((I[0] - G[0]) * L - (I[1] - G[1]) * K) / O;
+if (P < -1e-9 || P > 1 + 1e-9 || Q < -1e-9 || Q > 1 + 1e-9) return null;
+return [G[0] + K * P, G[1] + L * P];
+}
+function y(G, H) {
+var I, J;
+for (I = 0; I + 1 < G.length; I++) for (J = 0; J + 1 < H.length; J++) { var K = x(G[I], G[I + 1], H[J], H[J + 1]); if (K) return K; }
+return null;
+}
+function z(G, H) { return Math.sqrt(Math.pow(G[0] - H[0], 2) + Math.pow(G[1] - H[1], 2)); }
+function A(G, H) {
+var I = c(), J = { ops: [], avisos: [], criados: 0, jaExistiam: 0, intersecoes: 0 };
+if (!I) { J.avisos.push("O motor das vias (js/infviaops.js) não carregou."); return J; }
+var K = I.dasOps(e(H.ops)).corredores, L = {}, M = {};
+K.forEach(function (ba) { L[String(ba.eixoId)] = ba; });
+e(G.def.ruas).forEach(function (ba) {
+var ca = String(ba.eixoId);
+if (L[ca]) { M[ca] = L[ca].id; J.jaExistiam++; return; }
+var da = I.opCorredor({ id: "lot-cor-" + ca, nome: "Via " + (ba.nome || ca), eixoId: ca, tipoPadrao: ba.secaoId || "rua_local" });
+if (!da) { J.avisos.push("Rua " + (ba.nome || ca) + ": sem seção-tipo, não virou corredor."); return; }
+if (!(H.greides && H.greides[ca])) J.avisos.push("Rua " + (ba.nome || ca) + ": o eixo ainda não tem greide — o corredor nasce PENDENTE até você criar o greide (Eixos e greides).");
+J.ops.push(da); M[ca] = da.id; J.criados++;
+});
+var N = e(G.def.ruas).filter(function (ba) { return M[String(ba.eixoId)] && H.eixos && H.eixos[ba.eixoId]; }), O, P, Q = {};
+e(I.dasOps(e(H.ops)).intersecoes).forEach(function (ba) { Q[String(ba.corredorA) + "|" + String(ba.corredorB)] = Q[String(ba.corredorB) + "|" + String(ba.corredorA)] = true; });
+for (O = 0; O < N.length; O++) for (P = O + 1; P < N.length; P++) {
+var R = H.eixos[N[O].eixoId].pts.map(function (ba) { return [ba.x, ba.z]; }), S = H.eixos[N[P].eixoId].pts.map(function (ba) { return [ba.x, ba.z]; }), T = y(R, S);
+if (!T) continue;
+var U = M[String(N[O].eixoId)], V = M[String(N[P].eixoId)];
+if (Q[U + "|" + V]) continue;
+var W = z(T, R[0]) < 1 || z(T, R[R.length - 1]) < 1, X = z(T, S[0]) < 1 || z(T, S[S.length - 1]) < 1, Y, Z = U, _ = V;
+if (W && !X) { Y = "T"; Z = V; _ = U; } else if (X && !W) { Y = "T"; } else if (W && X) { Y = "T"; } else Y = "cruz";
+var $ = h(H.raioEsquina, null), aa = I.opIntersecao({ id: "lot-int-" + Z + "-" + _, tipo: Y, corredorA: Z, corredorB: _, raio: $ > 0 ? $ : undefined });
+if (aa) { J.ops.push(aa); J.intersecoes++; }
+}
+return J;
+}
+function B(G, H) {
+var I = d(); if (!I || !G || !G.ok) return null;
+var J = G.zmin, K = G.zmax, L, M = (J + K) / 2;
+for (L = 0; L < 40; L++) { M = (J + K) / 2; var N = I.corteAterro(G, H, M); if (N.liquido > 0) J = M; else K = M; if (K - J < 1e-4) break; }
+return i(M);
+}
+function C(G, H) {
+var I = { ops: [], avisos: [], ignorados: 0 };
+if (!H || !H.S || !H.S.ok) { I.avisos.push("Sem superfície do terreno: não há como achar a cota de equilíbrio dos platôs. Importe ou crie a superfície primeiro."); return I; }
+var J = e(G.lotes).filter(function (K) { return K.ok; });
+I.ignorados = e(G.lotes).length - J.length;
+if (J.length > 400) { I.avisos.push("São " + J.length + " lotes: só os 400 primeiros viram platô nesta rodada (limite de tamanho do projeto). Gere o restante por quadra."); J = J.slice(0, 400); }
+J.forEach(function (K) {
+var L = K.anel.p.map(function (O) { return [O[0], O[1]]; }), M = B(H.S, L);
+if (M == null) { I.avisos.push("Lote " + K.id + ": fora do terreno medido, sem platô."); return; }
+var N = { op: "plataforma", id: "lot-pl-" + K.id, contorno: K.anel.p.map(function (O) { return { x: j(O[0]), z: j(O[1]) }; }), base: M, nome: "Platô do lote " + K.id };
+if (H.topoId != null) N.topoId = String(H.topoId);
+I.ops.push(N);
+});
+if (I.ignorados) I.avisos.push(I.ignorados + " lote(s) abaixo do mínimo ficaram sem platô.");
+I.avisos.push("Cota de cada platô = cota de EQUILÍBRIO (corte = aterro dentro do lote, sem talude): é só a primeira proposta; ajuste a soleira e o talude na ferramenta de terraplenagem.");
+return I;
+}
+function D(G, H) {
+var I = G.map(function (Q) { return Array.isArray(Q) ? Q : [Q.x, Q.z]; }), J = [0], K, L;
+for (K = 1; K < I.length; K++) J.push(J[K - 1] + z(I[K - 1], I[K]));
+L = J[J.length - 1]; var M = [], N, O = 1;
+for (N = 0; N < L - 1e-6; N += H) { M.push(P(N)); }
+M.push(I[I.length - 1].slice());
+function P(Q) { for (var R = 0; R + 1 < I.length; R++) if (Q <= J[R + 1] + 1e-9) { var S = (Q - J[R]) / Math.max(1e-9, J[R + 1] - J[R]); return [I[R][0] + (I[R + 1][0] - I[R][0]) * S, I[R][1] + (I[R + 1][1] - I[R][1]) * S]; } return I[I.length - 1].slice(); }
+return M;
+}
+function E(G, H, I) {
+var J = { ops: [], avisos: [], nos: 0, trechos: 0 }, K = h(I && I.passo, 40), L = d(), M = I && I.S && I.S.ok ? I.S : null;
+if (!(K >= 5)) K = 40;
+var N = { dren: "Drenagem", esgoto: "Esgoto", agua: "Água" }[G]; if (!N) { J.avisos.push("Rede desconhecida."); return J; }
+var O = [], P = [], Q = 0, R = 0;
+function S(V, W) { if (!M || !L) return null; var X = L.cota(M, V, W); return g(X) ? i(X) : null; }
+if (!M) J.avisos.push("Sem superfície: os nós saem SEM cota. Informe as cotas na ferramenta da rede.");
+e(H.ruas).forEach(function (V) {
+var W = D(V.pts, K), X = W.map(function (da) { return S(da[0], da[1]); });
+if (G !== "agua" && X[0] != null && X[X.length - 1] != null && X[0] < X[X.length - 1]) { W.reverse(); X.reverse(); }
+var Y = [];
+W.forEach(function (da, ea) {
+Q++; var fa = ea === W.length - 1, ga = (G === "agua" ? "N" : (fa ? "EX" : "PV")) + Q;
+var ha = { id: ga, tipo: G === "agua" ? "juncao" : (fa ? "exutorio" : "pv"), x: i(da[0]), z: i(da[1]) };
+if (X[ea] != null) ha.cota = X[ea];
+if (G === "agua") ha.demanda = 0.5;
+O.push(ha); Y.push(ga);
+});
+for (var Z = 0; Z + 1 < Y.length; Z++) {
+R++; var _ = W[Z], $ = W[Z + 1], aa = i(z(_, $)), ba = { id: "T" + R, de: Y[Z], para: Y[Z + 1], comp: aa };
+if (G === "agua") { ba.tipo = "tubo"; ba.diam = 100; ba.kLocal = 0; ba.material = "plastico"; }
+else {
+ba.diam = G === "dren" ? 400 : 150; ba.material = "plastico";
+var ca = X[Z] != null && X[Z + 1] != null && aa > 0 ? (X[Z] - X[Z + 1]) / aa : 0; ba.decl = Math.max(0.005, Math.round(ca * 1e5) / 1e5);
+if (G === "dren") ba.forma = "circular";
+}
+P.push(ba);
+}
+});
+if (!O.length) { J.avisos.push("O loteamento não tem ruas."); return J; }
+J.nos = O.length; J.trechos = P.length;
+var T = "lot-" + G + "-" + f(H.def.id || "1"), U = N + " — ruas do " + f(H.def.nome);
+if (G === "esgoto") J.ops.push({ op: "infEsgoto", id: T, nome: U, modelo: { nome: U, nos: O, trechos: P, opcoes: {}, criterio: {} } });
+else if (G === "dren") J.ops.push({ op: "infDren", id: T, nome: U, modelo: { nome: U, nos: O, trechos: P, opcoes: {}, criterio: {} }, bacias: [], calhas: [] });
+else J.ops.push({ op: "infRede", id: T, nome: U, modelo: { nome: U, nos: O, trechos: P, padroes: [], curvas: [], controles: [], opcoes: { formula: "HW", viscosidade: 1.0219e-6, duracao: 0, passoHid: 1, passoPadrao: 1, passoRel: 1, padraoPadrao: "", multDemanda: 1 } } });
+J.avisos.push("Diâmetro, declividade e rugosidade entram com os valores PROVISÓRIOS de desenho das telas da rede (a tela mostra as pendências); a rede coletora e a galeria são ramificadas e as ruas que se cruzam NÃO foram ligadas entre si: ligue os cruzamentos na própria ferramenta.");
+if (G === "agua") J.avisos.push("A rede de água precisa de um reservatório ou tanque: ponha na ferramenta Rede de água.");
+return J;
+}
+var F = { VERSAO: 1, OPS: k, opLoteamento: q, opApagar: r, valida: t, dasOps: u, registrar: w, ehLote: n,
+opsTerraplenagemRuas: A, opsPlataformas: C, opsRede: E, cotaEquilibrio: B, cruzamento: y, pontosAoLongo: D };
+a.InfLoteOps = F;
+if (typeof module !== "undefined" && module.exports) module.exports = F;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

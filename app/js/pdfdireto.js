@@ -1,446 +1,387 @@
-/* =====================================================================
- * js/pdfdireto.js — ESCRITOR DE PDF DIRETO (sem diálogo de impressão, sem dependência)
- *
- * ⚠ POR QUE ISTO EXISTE. A proposta de licitação ia para o PDF pelo "Imprimir / Salvar PDF" do navegador. Numa máquina com a
- *   impressora "Microsoft Print to PDF" o resultado era: 70 folhas 842x595 com o A4 em pé GIRADO 90 graus, nenhum texto
- *   selecionável (tudo em curvas) e 23 MB. Isso é do driver, e CSS não resolve. Aqui o PDF é escrito pelo próprio sistema, a
- *   partir das folhas já paginadas (.ld-pg): A4 em pé, texto de verdade, imagens do timbrado reaproveitadas uma vez só.
- *
- * COMO FUNCIONA (duas metades, de propósito separadas):
- *   1) coletarOps(pgEl)  — única parte que usa o DOM. Anda pelos elementos da folha e devolve uma lista de operações em px
- *      relativas ao canto da folha: retângulo de fundo, linha de borda, imagem, palavra, clip. O texto sai PALAVRA POR PALAVRA
- *      com o x que o navegador mediu (Range.getClientRects), para o justificado sair igual ao da tela.
- *   2) Escritor + renderizar(ops) — puro: transforma operações em PDF (Helvetica Base-14, WinAnsi, JPEG DCT, deflate quando o
- *      navegador tem CompressionStream). Testável em Node sem navegador (tools/test-pdfdireto.js).
- *
- * Fonte: Helvetica / -Bold / -Oblique / -BoldOblique (métrica igual à da Arial usada no CSS). Caractere fora de cp1252 vira
- * equivalente (ou "?"), nunca derruba. Imagem JPEG vai direto (DCTDecode); as demais passam por canvas sobre branco -> JPEG 0,92
- * (as folhas são brancas, então compor sobre branco é exato).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var PT = 0.75;                    // px -> pt
-  var PAG_W = 595.276, PAG_H = 841.89;   // A4 em pé
-
-  /* ------------------------------ codificação cp1252 ------------------------------ */
-  var WIN = { 8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135, 710: 136, 8240: 137, 352: 138, 8249: 139,
-    338: 140, 381: 142, 8216: 145, 8217: 146, 8220: 147, 8221: 148, 8226: 149, 8211: 150, 8212: 151, 732: 152, 8482: 153, 353: 154,
-    8250: 155, 339: 156, 382: 158, 376: 159 };
-  var TROCA = { 8722: "-", 8208: "-", 8209: "-", 8210: "-", 8213: "-", 8805: ">=", 8804: "<=", 8594: "->", 8592: "<-", 9888: "!",
-    10003: "v", 10004: "v", 10005: "x", 10006: "x", 10007: "x", 8470: "No", 13217: "m2", 8201: " ", 8194: " ", 8195: " ", 8239: " ",
-    8202: " ", 8203: "", 65279: "", 8206: "", 8207: "", 8729: "*", 9679: "*", 9642: "-", 8321: "1", 8322: "2", 8323: "3",
-    8709: "Ø", 966: "Ø", 981: "Ø", 8539: "1/8", 8540: "3/8", 8541: "5/8", 8542: "7/8", 8532: "1/3", 8533: "1/5", 8776: "~", 956: "µ", 916: "Delta", 937: "Ohm", 8486: "Ohm", 8800: "<>", 177: "±", 8734: "inf" };
-  /* devolve uma string em que cada caractere é um BYTE cp1252 */
-  function codificar(s) {
-    s = String(s == null ? "" : s);
-    if (s.normalize) { try { s = s.normalize("NFC"); } catch (eN) {} }   // texto decomposto (C + cedilha combinante) vira o caractere inteiro
-    var o = "", i, c;
-    for (i = 0; i < s.length; i++) {
-      c = s.charCodeAt(i);
-      if (c >= 0xD800 && c <= 0xDBFF) { i++; o += "?"; continue; }
-      if (c === 173) continue;   // hífen condicional: não é para aparecer
-      if (c < 32 || c === 127) o += " ";
-      else if (c < 127 || (c >= 160 && c <= 255)) o += String.fromCharCode(c);
-      else if (WIN[c]) o += String.fromCharCode(WIN[c]);
-      else if (TROCA[c] !== undefined) o += TROCA[c];
-      else o += "?";
-    }
-    return o;
-  }
-  /* string PDF literal a partir de bytes-em-string (escapa \ ( ) e tudo fora de ASCII imprimível) */
-  function lit(b) {
-    var o = "(", i, c;
-    for (i = 0; i < b.length; i++) {
-      c = b.charCodeAt(i);
-      if (c === 92 || c === 40 || c === 41) o += "\\" + b.charAt(i);
-      else if (c < 32 || c > 126) o += "\\" + ("00" + c.toString(8)).slice(-3);
-      else o += b.charAt(i);
-    }
-    return o + ")";
-  }
-  /* texto de metadado: ASCII puro em (), senão UTF-16BE em hexadecimal */
-  function textoPdf(s) {
-    s = String(s == null ? "" : s);
-    if (/^[\x20-\x7e]*$/.test(s)) return lit(s);
-    var h = "FEFF", i;
-    for (i = 0; i < s.length; i++) h += ("0000" + s.charCodeAt(i).toString(16)).slice(-4).toUpperCase();
-    return "<" + h + ">";
-  }
-  function N(v) { var r = Math.round(v * 100) / 100; return String(r === 0 ? 0 : r); }
-  function bytesDe(str) {
-    var u = new Uint8Array(str.length), i;
-    for (i = 0; i < str.length; i++) u[i] = str.charCodeAt(i) & 255;
-    return u;
-  }
-
-  async function deflate(u8) {
-    if (typeof CompressionStream === "undefined" || typeof Response === "undefined") return null;
-    try {
-      var cs = new CompressionStream("deflate"), w = cs.writable.getWriter();
-      w.write(u8); w.close();
-      return new Uint8Array(await new Response(cs.readable).arrayBuffer());
-    } catch (e) { return null; }
-  }
-
-  /* ------------------------------ JPEG: dimensões e componentes ------------------------------ */
-  function dadosDeUrl(url) {
-    var m = /^data:([^;,]+)(;base64)?,(.*)$/.exec(String(url));
-    if (!m) return null;
-    var bin;
-    try { bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); } catch (e) { return null; }
-    return { tipo: m[1].toLowerCase(), bytes: bytesDe(bin) };
-  }
-  function infoJpeg(u) {
-    if (u.length < 4 || u[0] !== 0xFF || u[1] !== 0xD8) return null;
-    var p = 2;
-    while (p + 9 < u.length) {
-      if (u[p] !== 0xFF) { p++; continue; }
-      var mk = u[p + 1];
-      if (mk === 0xFF) { p++; continue; }
-      if (mk === 0xD8 || (mk >= 0xD0 && mk <= 0xD7) || mk === 0x01) { p += 2; continue; }
-      var len = (u[p + 2] << 8) | u[p + 3];
-      if ((mk >= 0xC0 && mk <= 0xCF) && mk !== 0xC4 && mk !== 0xC8 && mk !== 0xCC)
-        return { h: (u[p + 5] << 8) | u[p + 6], w: (u[p + 7] << 8) | u[p + 8], comps: u[p + 9], prog: mk === 0xC2 };
-      p += 2 + len;
-    }
-    return null;
-  }
-
-  /* ------------------------------ o escritor ------------------------------ */
-  var FONTES = [["F1", "Helvetica"], ["F2", "Helvetica-Bold"], ["F3", "Helvetica-Oblique"], ["F4", "Helvetica-BoldOblique"]];
-  function nomeFonte(neg, ita) { return neg ? (ita ? "F4" : "F2") : (ita ? "F3" : "F1"); }
-
-  function Escritor(opc) {
-    this.opc = opc || {};
-    this.objs = [];               // objs[i] = { dict, dados }  (número = i + 1)
-    this.paginas = [];            // números dos objetos /Page
-    this.imgs = {};               // url -> { nome, num, w, h }
-    this.nImg = 0;
-    this.gss = {};                // alpha -> nome
-    this.nGs = 0;
-    this.comprimiu = false;
-  }
-  Escritor.prototype._obj = function (dict, dados) { this.objs.push({ dict: dict, dados: dados || null }); return this.objs.length; };
-  Escritor.prototype.gs = function (alpha) {
-    var k = N(alpha * 1000) + "";
-    if (!this.gss[k]) { this.nGs++; this.gss[k] = { nome: "GS" + this.nGs, a: Math.max(0, Math.min(1, alpha)) }; }
-    return this.gss[k].nome;
-  };
-  /* registra uma imagem (uma só vez por url). Devolve { nome, w, h } ou null se não deu para ler. */
-  Escritor.prototype.imagem = async function (url, ctx) {
-    if (this.imgs[url]) return this.imgs[url];
-    var d = dadosDeUrl(url), jpg = null, info = null, w, h, cs = "/DeviceRGB";
-    if (d && (d.tipo === "image/jpeg" || d.tipo === "image/jpg")) {
-      info = infoJpeg(d.bytes);
-      if (info && (info.comps === 3 || info.comps === 1)) { jpg = d.bytes; w = info.w; h = info.h; cs = info.comps === 1 ? "/DeviceGray" : "/DeviceRGB"; }
-    }
-    if (!jpg) {
-      var c = await rasterizar(url, this.opc.maxLargura || 2000, ctx);
-      if (!c) return null;
-      jpg = c.bytes; w = c.w; h = c.h; cs = "/DeviceRGB";
-    }
-    this.nImg++;
-    var num = this._obj("/Type/XObject/Subtype/Image/Width " + w + "/Height " + h + "/ColorSpace" + cs + "/BitsPerComponent 8/Filter/DCTDecode", jpg);
-    this.imgs[url] = { nome: "Im" + this.nImg, num: num, w: w, h: h };
-    return this.imgs[url];
-  };
-  Escritor.prototype.pagina = async function (conteudo) {
-    var b = bytesDe(conteudo), dict = "", dados = b;
-    if (b.length > 300) {
-      var z = await deflate(b);
-      if (z && z.length < b.length) { dados = z; dict = "/Filter/FlateDecode"; this.comprimiu = true; }
-    }
-    var c = this._obj(dict, dados);
-    var pg = this._obj("/Type/Page/Parent 2 0 R/MediaBox[0 0 " + N(PAG_W) + " " + N(PAG_H) + "]/Rotate 0/Contents " + c + " 0 R/Resources 3 0 R");
-    this.paginas.push(pg);
-    return this.paginas.length;
-  };
-  /* monta o arquivo. Números fixos: 1 catálogo, 2 páginas, 3 recursos, 4 informações, 5-8 fontes; o resto vem depois. */
-  Escritor.prototype.fechar = function () {
-    var self = this, resto = this.objs, i;
-    var obj = [];
-    var kids = this.paginas.map(function (n) { return (n + 8) + " 0 R"; }).join(" ");
-    obj.push({ dict: "/Type/Catalog/Pages 2 0 R" });
-    obj.push({ dict: "/Type/Pages/Kids[" + kids + "]/Count " + this.paginas.length });
-    var xo = "", gsd = "";
-    Object.keys(this.imgs).forEach(function (u) { var m = self.imgs[u]; xo += "/" + m.nome + " " + (m.num + 8) + " 0 R"; });
-    Object.keys(this.gss).forEach(function (k) { var g = self.gss[k]; gsd += "/" + g.nome + "<</Type/ExtGState/ca " + N(g.a * 1000) / 1000 + "/CA " + N(g.a * 1000) / 1000 + ">>"; });
-    var fd = FONTES.map(function (f, ix) { return "/" + f[0] + " " + (5 + ix) + " 0 R"; }).join("");
-    obj.push({ dict: "/ProcSet[/PDF/Text/ImageC/ImageB]/Font<<" + fd + ">>" + (xo ? "/XObject<<" + xo + ">>" : "") + (gsd ? "/ExtGState<<" + gsd + ">>" : "") });
-    var dt = new Date(), p2 = function (v) { return ("0" + v).slice(-2); };
-    var data = "D:" + dt.getFullYear() + p2(dt.getMonth() + 1) + p2(dt.getDate()) + p2(dt.getHours()) + p2(dt.getMinutes()) + p2(dt.getSeconds());
-    obj.push({ dict: "/Title " + textoPdf(this.opc.titulo || "Proposta") + "/Producer " + textoPdf(this.opc.produtor || "OrçaPRO") +
-      "/Creator " + textoPdf(this.opc.produtor || "OrçaPRO") + "/CreationDate " + lit(data) });
-    FONTES.forEach(function (f) { obj.push({ dict: "/Type/Font/Subtype/Type1/BaseFont/" + f[1] + "/Encoding/WinAnsiEncoding" }); });
-    /* os objetos acumulados (imagens, conteúdo, páginas) já foram numerados a partir de 1: deslocam 8 e as referências internas também */
-    for (i = 0; i < resto.length; i++) {
-      var o = resto[i], d = o.dict;
-      if (/\/Contents (\d+) 0 R/.test(d)) d = d.replace(/\/Contents (\d+) 0 R/, function (m, n) { return "/Contents " + (Number(n) + 8) + " 0 R"; });
-      obj.push({ dict: d, dados: o.dados });
-    }
-    var partes = [], pos = 0, offs = [];
-    function pu(x) { var u = typeof x === "string" ? bytesDe(x) : x; partes.push(u); pos += u.length; }
-    pu("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-    for (i = 0; i < obj.length; i++) {
-      offs.push(pos);
-      var ob = obj[i];
-      if (ob.dados) {
-        pu((i + 1) + " 0 obj\n<<" + ob.dict + "/Length " + ob.dados.length + ">>\nstream\n"); pu(ob.dados); pu("\nendstream\nendobj\n");
-      } else pu((i + 1) + " 0 obj\n<<" + ob.dict + ">>\nendobj\n");
-    }
-    var xr = pos;
-    var x = "xref\n0 " + (obj.length + 1) + "\n0000000000 65535 f \n";
-    offs.forEach(function (of) { x += ("0000000000" + of).slice(-10) + " 00000 n \n"; });
-    pu(x + "trailer\n<</Size " + (obj.length + 1) + "/Root 1 0 R/Info 4 0 R>>\nstartxref\n" + xr + "\n%%EOF\n");
-    return { partes: partes, tamanho: pos };
-  };
-  Escritor.prototype.blob = function () {
-    var r = this.fechar();
-    return new Blob(r.partes, { type: "application/pdf" });
-  };
-  Escritor.prototype.bytes = function () {
-    var r = this.fechar(), u = new Uint8Array(r.tamanho), p = 0;
-    r.partes.forEach(function (b) { u.set(b, p); p += b.length; });
-    return u;
-  };
-
-  /* imagem que não é JPEG: canvas sobre branco -> JPEG 0,92 (só no navegador) */
-  async function rasterizar(url, maxL, ctx) {
-    if (typeof document === "undefined" || typeof Image === "undefined") return null;
-    try {
-      var im = new Image();
-      im.src = url;
-      if (im.decode) await im.decode(); else await new Promise(function (ok, no) { im.onload = ok; im.onerror = no; });
-      var w = im.naturalWidth, h = im.naturalHeight;
-      if (!w || !h) return null;
-      var k = w > maxL ? maxL / w : 1, cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
-      var cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
-      var g = cv.getContext("2d");
-      g.fillStyle = "#fff"; g.fillRect(0, 0, cw, ch);
-      g.drawImage(im, 0, 0, cw, ch);
-      var blob = await new Promise(function (ok) { cv.toBlob(ok, "image/jpeg", 0.92); });
-      if (!blob) return null;
-      return { bytes: new Uint8Array(await blob.arrayBuffer()), w: cw, h: ch };
-    } catch (e) { return null; }
-  }
-
-  /* ------------------------------ operações -> conteúdo da página ------------------------------
-   * ops em px relativos ao canto superior esquerdo da folha (origem no topo). Tipos:
-   *   {t:"rect", x,y,w,h, c:[r,g,b], a}
-   *   {t:"txt", s, x, y(baseline), fs(px), f:"F1".."F4", c:[r,g,b], a}
-   *   {t:"img", url, x,y,w,h, tam, pos, fit, a}        tam/pos = background-size/position computados; fit = object-fit do <img>
-   *   {t:"q", x,y,w,h}   clip retangular      {t:"Q"}
-   */
-  function posPct(v, livre) {
-    v = String(v || "50%");
-    if (/%$/.test(v)) return livre * parseFloat(v) / 100;
-    var n = parseFloat(v); return isFinite(n) ? n : livre / 2;
-  }
-  function tamImagem(op, iw, ih) {
-    var bw = op.w, bh = op.h, w = iw, h = ih, t = String(op.tam || "auto").trim();
-    if (op.fit) {                              // <img>
-      if (op.fit === "contain" || op.fit === "scale-down") { var k = Math.min(bw / iw, bh / ih); w = iw * k; h = ih * k; }
-      else if (op.fit === "cover") { var k2 = Math.max(bw / iw, bh / ih); w = iw * k2; h = ih * k2; }
-      else { w = bw; h = bh; }
-      return { w: w, h: h, x: (bw - w) / 2, y: (bh - h) / 2 };
-    }
-    if (t === "contain") { var c1 = Math.min(bw / iw, bh / ih); w = iw * c1; h = ih * c1; }
-    else if (t === "cover") { var c2 = Math.max(bw / iw, bh / ih); w = iw * c2; h = ih * c2; }
-    else if (t !== "auto" && t !== "auto auto") {
-      var p = t.split(/\s+/), a = p[0], b = p[1] || "auto";
-      var ww = a === "auto" ? null : (/%$/.test(a) ? bw * parseFloat(a) / 100 : parseFloat(a));
-      var hh = b === "auto" ? null : (/%$/.test(b) ? bh * parseFloat(b) / 100 : parseFloat(b));
-      if (ww === null && hh === null) { w = iw; h = ih; }
-      else if (ww === null) { h = hh; w = iw * hh / ih; }
-      else if (hh === null) { w = ww; h = ih * ww / iw; }
-      else { w = ww; h = hh; }
-    }
-    var ps = String(op.pos || "50% 50%").trim().split(/\s+/);
-    return { w: w, h: h, x: posPct(ps[0], bw - w), y: posPct(ps[1] || "50%", bh - h) };
-  }
-
-  /* gera o conteúdo (string latin1) de uma página. `esc` fornece gs(); `imgs` = { url: {nome,w,h} } já registradas. */
-  function renderizar(ops, esc, imgs) {
-    var o = [], emTexto = false, fonte = "", cor = "", alfa = null, i;
-    function fim() { if (emTexto) { o.push("ET"); emTexto = false; } }
-    function setCor(c) { var k = N(c[0] * 1000) / 1000 + " " + N(c[1] * 1000) / 1000 + " " + N(c[2] * 1000) / 1000; if (k !== cor) { o.push(k + " rg"); cor = k; } }
-    function setAlfa(a) { a = a === undefined ? 1 : a; if (a !== alfa) { o.push("/" + esc.gs(a) + " gs"); alfa = a; } }
-    function Y(y, h) { return PAG_H - (y + (h || 0)) * PT; }
-    for (i = 0; i < ops.length; i++) {
-      var p = ops[i];
-      if (p.t === "q") { fim(); o.push("q " + N(p.x * PT) + " " + N(Y(p.y, p.h)) + " " + N(p.w * PT) + " " + N(p.h * PT) + " re W n"); fonte = ""; cor = ""; alfa = null; }
-      else if (p.t === "Q") { fim(); o.push("Q"); fonte = ""; cor = ""; alfa = null; }
-      else if (p.t === "rect") {
-        if (p.w <= 0 || p.h <= 0) continue;
-        fim(); setAlfa(p.a); setCor(p.c);
-        o.push(N(p.x * PT) + " " + N(Y(p.y, p.h)) + " " + N(p.w * PT) + " " + N(p.h * PT) + " re f");
-      } else if (p.t === "img") {
-        var im = imgs[p.url]; if (!im) continue;
-        var g = tamImagem(p, im.w, im.h);
-        if (g.w <= 0 || g.h <= 0) continue;
-        fim(); setAlfa(p.a);
-        o.push("q " + N(p.x * PT) + " " + N(Y(p.y, p.h)) + " " + N(p.w * PT) + " " + N(p.h * PT) + " re W n " +
-          N(g.w * PT) + " 0 0 " + N(g.h * PT) + " " + N((p.x + g.x) * PT) + " " + N(Y(p.y + g.y, g.h)) + " cm /" + im.nome + " Do Q");
-      } else if (p.t === "txt") {
-        if (!emTexto) { o.push("BT"); emTexto = true; }
-        setAlfa(p.a); setCor(p.c);
-        var fk = p.f + " " + N(p.fs * PT);
-        if (fk !== fonte) { o.push("/" + p.f + " " + N(p.fs * PT) + " Tf"); fonte = fk; }
-        o.push("1 0 0 1 " + N(p.x * PT) + " " + N(PAG_H - p.y * PT) + " Tm " + lit(codificar(p.s)) + " Tj");
-      }
-    }
-    fim();
-    return o.join("\n");
-  }
-
-  /* ------------------------------ DOM -> operações ------------------------------ */
-  function parseCor(s) {
-    var m = /rgba?\(([^)]+)\)/.exec(String(s || ""));
-    if (!m) return null;
-    var p = m[1].split(/[\s,\/]+/).filter(Boolean), a = 1;
-    if (p.length > 3) a = /%$/.test(p[3]) ? parseFloat(p[3]) / 100 : parseFloat(p[3]);
-    var r = parseFloat(p[0]), g = parseFloat(p[1]), b = parseFloat(p[2]);
-    if (!isFinite(r) || !isFinite(g) || !isFinite(b)) return null;
-    return { c: [r / 255, g / 255, b / 255], a: isFinite(a) ? a : 1 };
-  }
-  var PULA = { TEMPLATE: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, HEAD: 1, META: 1, LINK: 1, TITLE: 1 };
-  function urlDeBg(v) {
-    var m = /url\(\s*["']?(data:image\/[a-z+.-]+;base64,[A-Za-z0-9+\/=]+)["']?\s*\)/i.exec(String(v || ""));
-    return m ? m[1] : "";
-  }
-
-  function coletarOps(pgEl, opc) {
-    opc = opc || {};
-    var base = pgEl.getBoundingClientRect(), ox = base.left, oy = base.top, pw = base.width, ph = base.height;
-    var win = pgEl.ownerDocument.defaultView, doc = pgEl.ownerDocument;
-    var ops = [], rg = doc.createRange();
-    var gcs = function (e) { return win.getComputedStyle(e); };
-
-    function texto(node, cs, alfa) {
-      var s0 = node.nodeValue;
-      if (!s0 || !/\S/.test(s0)) return;
-      var cor = parseCor(cs.color) || { c: [0, 0, 0], a: 1 };
-      var fs = parseFloat(cs.fontSize) || 12;
-      var neg = (parseInt(cs.fontWeight, 10) || (cs.fontWeight === "bold" ? 700 : 400)) >= 600;
-      var ita = cs.fontStyle === "italic" || cs.fontStyle === "oblique";
-      var f = nomeFonte(neg, ita), maius = cs.textTransform === "uppercase", sub = /underline/.test(cs.textDecorationLine || cs.textDecoration || "");
-      var re = /\S+/g, m;
-      while ((m = re.exec(s0))) {
-        rg.setStart(node, m.index); rg.setEnd(node, m.index + m[0].length);
-        var rs = rg.getClientRects();
-        if (!rs.length) continue;
-        var palavra = maius ? m[0].toUpperCase() : m[0];
-        if (rs.length === 1) {
-          emite(palavra + " ", rs[0], f, fs, cor, alfa, sub);
-        } else {
-          /* palavra quebrada em mais de uma linha (overflow-wrap:anywhere): letra a letra, agrupando por linha */
-          var linha = null, buf = "", rIni = null, k;
-          for (k = 0; k < m[0].length; k++) {
-            rg.setStart(node, m.index + k); rg.setEnd(node, m.index + k + 1);
-            var rc = rg.getClientRects()[0];
-            if (!rc) continue;
-            if (linha !== null && Math.abs(rc.top - linha) > 2) { emite(buf, rIni, f, fs, cor, alfa, sub); buf = ""; rIni = null; }
-            if (rIni === null) { rIni = rc; linha = rc.top; }
-            buf += maius ? m[0].charAt(k).toUpperCase() : m[0].charAt(k);
-          }
-          if (buf) emite(buf, rIni, f, fs, cor, alfa, sub);
-        }
-      }
-    }
-    function emite(s, r, f, fs, cor, alfa, sub) {
-      if (r.bottom < oy || r.top > oy + ph || r.right < ox || r.left > ox + pw) return;
-      var y = r.top - oy + 0.905 * fs;
-      ops.push({ t: "txt", s: s, x: r.left - ox, y: y, fs: fs, f: f, c: cor.c, a: cor.a * alfa });
-      if (sub) ops.push({ t: "rect", x: r.left - ox, y: y + fs * 0.1, w: r.width, h: Math.max(0.6, fs * 0.06), c: cor.c, a: cor.a * alfa });
-    }
-
-    function andar(el, alfa) {
-      if (PULA[el.tagName]) return;
-      var cl = el.classList;
-      if (cl && (cl.contains("no-print") || cl.contains("ld-fonte"))) return;
-      var cs = gcs(el);
-      if (cs.display === "none" || cs.visibility === "hidden") return;
-      var op = parseFloat(cs.opacity); if (isFinite(op)) { if (op <= 0) return; alfa *= op; }
-      var r = el.getBoundingClientRect(), x = r.left - ox, y = r.top - oy, w = r.width, h = r.height;
-      var clip = (cs.overflowX !== "visible" || cs.overflowY !== "visible") && w > 0 && h > 0;
-      /* marcador de lista (<li>) não é nó de texto: sem isto a lista da carta saía sem os pontos */
-      if (cs.display === "list-item" && cs.listStyleType !== "none") {
-        var rgL = el.ownerDocument.createRange(); rgL.selectNodeContents(el);
-        var r1 = rgL.getClientRects()[0], fsL = parseFloat(cs.fontSize) || 12, corL = parseCor(cs.color) || { c: [0, 0, 0], a: 1 };
-        if (r1) emite("•", { left: r.left - fsL * 0.85, right: r.left, top: r1.top, bottom: r1.bottom, width: fsL * 0.4 }, "F1", fsL, corL, alfa, false);
-      }
-      if (clip) ops.push({ t: "q", x: x, y: y, w: w, h: h });
-      if (w > 0 && h > 0) {
-        var bg = parseCor(cs.backgroundColor);
-        if (bg && bg.a > 0) { ops.push({ t: "rect", x: x, y: y, w: w, h: h, c: bg.c, a: bg.a * alfa }); }
-        var u = urlDeBg(cs.backgroundImage);
-        if (u) ops.push({ t: "img", url: u, x: x, y: y, w: w, h: h, tam: cs.backgroundSize, pos: cs.backgroundPosition, a: alfa });
-        if (el.tagName === "IMG" && /^data:image\//i.test(el.currentSrc || el.src || "")) ops.push({ t: "img", url: el.currentSrc || el.src, x: x, y: y, w: w, h: h, fit: cs.objectFit || "fill", a: alfa });
-        var lados = [["Top", 0], ["Right", 1], ["Bottom", 2], ["Left", 3]];
-        lados.forEach(function (L) {
-          var bw = parseFloat(cs["border" + L[0] + "Width"]), st = cs["border" + L[0] + "Style"];
-          if (!(bw > 0) || st === "none" || st === "hidden") return;
-          var bc = parseCor(cs["border" + L[0] + "Color"]); if (!bc || bc.a <= 0) return;
-          var rr = L[1] === 0 ? { x: x, y: y, w: w, h: bw } : L[1] === 2 ? { x: x, y: y + h - bw, w: w, h: bw } : L[1] === 3 ? { x: x, y: y, w: bw, h: h } : { x: x + w - bw, y: y, w: bw, h: h };
-          ops.push({ t: "rect", x: rr.x, y: rr.y, w: rr.w, h: rr.h, c: bc.c, a: bc.a * alfa });
-        });
-      }
-      var n = el.firstChild;
-      while (n) {
-        if (n.nodeType === 1) andar(n, alfa);
-        else if (n.nodeType === 3) texto(n, cs, alfa);
-        n = n.nextSibling;
-      }
-      if (clip) ops.push({ t: "Q" });
-    }
-    andar(pgEl, 1);
-    return ops;
-  }
-
-  /* ------------------------------ interface ------------------------------ */
-  function pausa() { return new Promise(function (r) { setTimeout(r, 0); }); }
-
-  /* paginas: lista de elementos .ld-pg já paginados. Devolve { blob, bytes, paginas, ms, comprimido }. */
-  async function gerar(paginas, opc) {
-    opc = opc || {};
-    var t0 = Date.now(), esc = new Escritor({ titulo: opc.titulo, produtor: opc.produtor }), i;
-    paginas = [].slice.call(paginas || []);
-    if (!paginas.length) throw new Error("nenhuma folha para gravar");
-    /* ⚠ NUNCA gravar folha cortada: se algum corpo tem mais conteúdo que a folha comporta, o PDF perderia linhas (e o total) em silêncio */
-    for (i = 0; i < paginas.length; i++) {
-      var corpos = paginas[i].querySelectorAll ? paginas[i].querySelectorAll(".ld-corpo") : [];
-      for (var kc = 0; kc < corpos.length; kc++) {
-        if (corpos[kc].scrollHeight > corpos[kc].clientHeight + 1) throw new Error("a folha " + (i + 1) + " tem conteúdo que não cabe; o PDF sairia cortado");
-      }
-    }
-    for (i = 0; i < paginas.length; i++) {
-      var ops = coletarOps(paginas[i], opc);
-      var imgs = {}, vistas = {}, k;
-      for (k = 0; k < ops.length; k++) {
-        var pp = ops[k];
-        if (pp.t === "img" && !vistas[pp.url]) { vistas[pp.url] = 1; var inf = await esc.imagem(pp.url); if (inf) imgs[pp.url] = inf; }
-      }
-      await esc.pagina(renderizar(ops, esc, imgs));
-      if (opc.aoProgresso) { try { opc.aoProgresso(i + 1, paginas.length); } catch (e) {} }
-      if (i % 3 === 2) await pausa();
-    }
-    var blob = typeof Blob !== "undefined" ? esc.blob() : null;
-    return { blob: blob, paginas: paginas.length, ms: Date.now() - t0, comprimido: esc.comprimiu, escritor: esc };
-  }
-
-  function baixar(blob, nome) {
-    var a = document.createElement("a"), url = URL.createObjectURL(blob);
-    a.href = url; a.download = nome || "documento.pdf";
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 4000);
-  }
-
-  var PdfDireto = {
-    gerar: gerar, baixar: baixar, coletarOps: coletarOps, renderizar: renderizar, Escritor: Escritor,
-    PAG_W: PAG_W, PAG_H: PAG_H,
-    _interno: { codificar: codificar, lit: lit, textoPdf: textoPdf, infoJpeg: infoJpeg, tamImagem: tamImagem, parseCor: parseCor, N: N }
-  };
-  global.PdfDireto = PdfDireto;
-  if (typeof module !== "undefined" && module.exports) module.exports = PdfDireto;
+/*RA:873c78cbc82c78adce265d13452c1ac2:5ee0dd4cb53b8557f6826cbd954be603*/
+(function (a) {
+"use strict";
+var b = 0.75;
+var c = 595.276, d = 841.89;
+var e = { 8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135, 710: 136, 8240: 137, 352: 138, 8249: 139,
+338: 140, 381: 142, 8216: 145, 8217: 146, 8220: 147, 8221: 148, 8226: 149, 8211: 150, 8212: 151, 732: 152, 8482: 153, 353: 154,
+8250: 155, 339: 156, 382: 158, 376: 159 };
+var f = { 8722: "-", 8208: "-", 8209: "-", 8210: "-", 8213: "-", 8805: ">=", 8804: "<=", 8594: "->", 8592: "<-", 9888: "!",
+10003: "v", 10004: "v", 10005: "x", 10006: "x", 10007: "x", 8470: "No", 13217: "m2", 8201: " ", 8194: " ", 8195: " ", 8239: " ",
+8202: " ", 8203: "", 65279: "", 8206: "", 8207: "", 8729: "*", 9679: "*", 9642: "-", 8321: "1", 8322: "2", 8323: "3",
+8709: "Ø", 966: "Ø", 981: "Ø", 8539: "1/8", 8540: "3/8", 8541: "5/8", 8542: "7/8", 8532: "1/3", 8533: "1/5", 8776: "~", 956: "µ", 916: "Delta", 937: "Ohm", 8486: "Ohm", 8800: "<>", 177: "±", 8734: "inf" };
+function g(D) {
+D = String(D == null ? "" : D);
+if (D.normalize) { try { D = D.normalize("NFC"); } catch (H) {} }
+var E = "", F, G;
+for (F = 0; F < D.length; F++) {
+G = D.charCodeAt(F);
+if (G >= 0xD800 && G <= 0xDBFF) { F++; E += "?"; continue; }
+if (G === 173) continue;
+if (G < 32 || G === 127) E += " ";
+else if (G < 127 || (G >= 160 && G <= 255)) E += String.fromCharCode(G);
+else if (e[G]) E += String.fromCharCode(e[G]);
+else if (f[G] !== undefined) E += f[G];
+else E += "?";
+}
+return E;
+}
+function h(D) {
+var E = "(", F, G;
+for (F = 0; F < D.length; F++) {
+G = D.charCodeAt(F);
+if (G === 92 || G === 40 || G === 41) E += "\\" + D.charAt(F);
+else if (G < 32 || G > 126) E += "\\" + ("00" + G.toString(8)).slice(-3);
+else E += D.charAt(F);
+}
+return E + ")";
+}
+function i(D) {
+D = String(D == null ? "" : D);
+if (/^[\x20-\x7e]*$/.test(D)) return h(D);
+var E = "FEFF", F;
+for (F = 0; F < D.length; F++) E += ("0000" + D.charCodeAt(F).toString(16)).slice(-4).toUpperCase();
+return "<" + E + ">";
+}
+function j(D) { var E = Math.round(D * 100) / 100; return String(E === 0 ? 0 : E); }
+function k(D) {
+var E = new Uint8Array(D.length), F;
+for (F = 0; F < D.length; F++) E[F] = D.charCodeAt(F) & 255;
+return E;
+}
+async function l(D) {
+if (typeof CompressionStream === "undefined" || typeof Response === "undefined") return null;
+try {
+var E = new CompressionStream("deflate"), F = E.writable.getWriter();
+F.write(D); F.close();
+return new Uint8Array(await new Response(E.readable).arrayBuffer());
+} catch (G) { return null; }
+}
+function m(D) {
+var E = /^data:([^;,]+)(;base64)?,(.*)$/.exec(String(D));
+if (!E) return null;
+var F;
+try { F = E[2] ? atob(E[3]) : decodeURIComponent(E[3]); } catch (G) { return null; }
+return { tipo: E[1].toLowerCase(), bytes: k(F) };
+}
+function n(D) {
+if (D.length < 4 || D[0] !== 0xFF || D[1] !== 0xD8) return null;
+var E = 2;
+while (E + 9 < D.length) {
+if (D[E] !== 0xFF) { E++; continue; }
+var F = D[E + 1];
+if (F === 0xFF) { E++; continue; }
+if (F === 0xD8 || (F >= 0xD0 && F <= 0xD7) || F === 0x01) { E += 2; continue; }
+var G = (D[E + 2] << 8) | D[E + 3];
+if ((F >= 0xC0 && F <= 0xCF) && F !== 0xC4 && F !== 0xC8 && F !== 0xCC)
+return { h: (D[E + 5] << 8) | D[E + 6], w: (D[E + 7] << 8) | D[E + 8], comps: D[E + 9], prog: F === 0xC2 };
+E += 2 + G;
+}
+return null;
+}
+var o = [["F1", "Helvetica"], ["F2", "Helvetica-Bold"], ["F3", "Helvetica-Oblique"], ["F4", "Helvetica-BoldOblique"]];
+function p(D, E) { return D ? (E ? "F4" : "F2") : (E ? "F3" : "F1"); }
+function q(D) {
+this.opc = D || {};
+this.objs = [];
+this.paginas = [];
+this.imgs = {};
+this.nImg = 0;
+this.gss = {};
+this.nGs = 0;
+this.comprimiu = false;
+}
+q.prototype._obj = function (D, E) { this.objs.push({ dict: D, dados: E || null }); return this.objs.length; };
+q.prototype.gs = function (D) {
+var E = j(D * 1000) + "";
+if (!this.gss[E]) { this.nGs++; this.gss[E] = { nome: "GS" + this.nGs, a: Math.max(0, Math.min(1, D)) }; }
+return this.gss[E].nome;
+};
+q.prototype.imagem = async function (D, E) {
+if (this.imgs[D]) return this.imgs[D];
+var F = m(D), G = null, H = null, I, J, K = "/DeviceRGB";
+if (F && (F.tipo === "image/jpeg" || F.tipo === "image/jpg")) {
+H = n(F.bytes);
+if (H && (H.comps === 3 || H.comps === 1)) { G = F.bytes; I = H.w; J = H.h; K = H.comps === 1 ? "/DeviceGray" : "/DeviceRGB"; }
+}
+if (!G) {
+var L = await r(D, this.opc.maxLargura || 2000, E);
+if (!L) return null;
+G = L.bytes; I = L.w; J = L.h; K = "/DeviceRGB";
+}
+this.nImg++;
+var M = this._obj("/Type/XObject/Subtype/Image/Width " + I + "/Height " + J + "/ColorSpace" + K + "/BitsPerComponent 8/Filter/DCTDecode", G);
+this.imgs[D] = { nome: "Im" + this.nImg, num: M, w: I, h: J };
+return this.imgs[D];
+};
+q.prototype.pagina = async function (D) {
+var E = k(D), F = "", G = E;
+if (E.length > 300) {
+var H = await l(E);
+if (H && H.length < E.length) { G = H; F = "/Filter/FlateDecode"; this.comprimiu = true; }
+}
+var I = this._obj(F, G);
+var J = this._obj("/Type/Page/Parent 2 0 R/MediaBox[0 0 " + j(c) + " " + j(d) + "]/Rotate 0/Contents " + I + " 0 R/Resources 3 0 R");
+this.paginas.push(J);
+return this.paginas.length;
+};
+q.prototype.fechar = function () {
+var D = this, E = this.objs, F;
+var G = [];
+var H = this.paginas.map(function (X) { return (X + 8) + " 0 R"; }).join(" ");
+G.push({ dict: "/Type/Catalog/Pages 2 0 R" });
+G.push({ dict: "/Type/Pages/Kids[" + H + "]/Count " + this.paginas.length });
+var I = "", J = "";
+Object.keys(this.imgs).forEach(function (X) { var Y = D.imgs[X]; I += "/" + Y.nome + " " + (Y.num + 8) + " 0 R"; });
+Object.keys(this.gss).forEach(function (X) { var Y = D.gss[X]; J += "/" + Y.nome + "<</Type/ExtGState/ca " + j(Y.a * 1000) / 1000 + "/CA " + j(Y.a * 1000) / 1000 + ">>"; });
+var K = o.map(function (X, Y) { return "/" + X[0] + " " + (5 + Y) + " 0 R"; }).join("");
+G.push({ dict: "/ProcSet[/PDF/Text/ImageC/ImageB]/Font<<" + K + ">>" + (I ? "/XObject<<" + I + ">>" : "") + (J ? "/ExtGState<<" + J + ">>" : "") });
+var L = new Date(), M = function (X) { return ("0" + X).slice(-2); };
+var N = "D:" + L.getFullYear() + M(L.getMonth() + 1) + M(L.getDate()) + M(L.getHours()) + M(L.getMinutes()) + M(L.getSeconds());
+G.push({ dict: "/Title " + i(this.opc.titulo || "Proposta") + "/Producer " + i(this.opc.produtor || "OrçaPRO") +
+"/Creator " + i(this.opc.produtor || "OrçaPRO") + "/CreationDate " + h(N) });
+o.forEach(function (X) { G.push({ dict: "/Type/Font/Subtype/Type1/BaseFont/" + X[1] + "/Encoding/WinAnsiEncoding" }); });
+for (F = 0; F < E.length; F++) {
+var O = E[F], P = O.dict;
+if (/\/Contents (\d+) 0 R/.test(P)) P = P.replace(/\/Contents (\d+) 0 R/, function (X, Y) { return "/Contents " + (Number(Y) + 8) + " 0 R"; });
+G.push({ dict: P, dados: O.dados });
+}
+var Q = [], R = 0, S = [];
+function T(X) { var Y = typeof X === "string" ? k(X) : X; Q.push(Y); R += Y.length; }
+T("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+for (F = 0; F < G.length; F++) {
+S.push(R);
+var U = G[F];
+if (U.dados) {
+T((F + 1) + " 0 obj\n<<" + U.dict + "/Length " + U.dados.length + ">>\nstream\n"); T(U.dados); T("\nendstream\nendobj\n");
+} else T((F + 1) + " 0 obj\n<<" + U.dict + ">>\nendobj\n");
+}
+var V = R;
+var W = "xref\n0 " + (G.length + 1) + "\n0000000000 65535 f \n";
+S.forEach(function (X) { W += ("0000000000" + X).slice(-10) + " 00000 n \n"; });
+T(W + "trailer\n<</Size " + (G.length + 1) + "/Root 1 0 R/Info 4 0 R>>\nstartxref\n" + V + "\n%%EOF\n");
+return { partes: Q, tamanho: R };
+};
+q.prototype.blob = function () {
+var D = this.fechar();
+return new Blob(D.partes, { type: "application/pdf" });
+};
+q.prototype.bytes = function () {
+var D = this.fechar(), E = new Uint8Array(D.tamanho), F = 0;
+D.partes.forEach(function (G) { E.set(G, F); F += G.length; });
+return E;
+};
+async function r(D, E, F) {
+if (typeof document === "undefined" || typeof Image === "undefined") return null;
+try {
+var G = new Image();
+G.src = D;
+if (G.decode) await G.decode(); else await new Promise(function (P, Q) { G.onload = P; G.onerror = Q; });
+var H = G.naturalWidth, I = G.naturalHeight;
+if (!H || !I) return null;
+var J = H > E ? E / H : 1, K = Math.max(1, Math.round(H * J)), L = Math.max(1, Math.round(I * J));
+var M = document.createElement("canvas"); M.width = K; M.height = L;
+var N = M.getContext("2d");
+N.fillStyle = "#fff"; N.fillRect(0, 0, K, L);
+N.drawImage(G, 0, 0, K, L);
+var O = await new Promise(function (P) { M.toBlob(P, "image/jpeg", 0.92); });
+if (!O) return null;
+return { bytes: new Uint8Array(await O.arrayBuffer()), w: K, h: L };
+} catch (P) { return null; }
+}
+function s(D, E) {
+D = String(D || "50%");
+if (/%$/.test(D)) return E * parseFloat(D) / 100;
+var F = parseFloat(D); return isFinite(F) ? F : E / 2;
+}
+function t(D, E, F) {
+var G = D.w, H = D.h, I = E, J = F, K = String(D.tam || "auto").trim();
+if (D.fit) {
+if (D.fit === "contain" || D.fit === "scale-down") { var L = Math.min(G / E, H / F); I = E * L; J = F * L; }
+else if (D.fit === "cover") { var M = Math.max(G / E, H / F); I = E * M; J = F * M; }
+else { I = G; J = H; }
+return { w: I, h: J, x: (G - I) / 2, y: (H - J) / 2 };
+}
+if (K === "contain") { var N = Math.min(G / E, H / F); I = E * N; J = F * N; }
+else if (K === "cover") { var O = Math.max(G / E, H / F); I = E * O; J = F * O; }
+else if (K !== "auto" && K !== "auto auto") {
+var P = K.split(/\s+/), Q = P[0], R = P[1] || "auto";
+var S = Q === "auto" ? null : (/%$/.test(Q) ? G * parseFloat(Q) / 100 : parseFloat(Q));
+var T = R === "auto" ? null : (/%$/.test(R) ? H * parseFloat(R) / 100 : parseFloat(R));
+if (S === null && T === null) { I = E; J = F; }
+else if (S === null) { J = T; I = E * T / F; }
+else if (T === null) { I = S; J = F * S / E; }
+else { I = S; J = T; }
+}
+var U = String(D.pos || "50% 50%").trim().split(/\s+/);
+return { w: I, h: J, x: s(U[0], G - I), y: s(U[1] || "50%", H - J) };
+}
+function u(D, E, F) {
+var G = [], H = false, I = "", J = "", K = null, L;
+function M() { if (H) { G.push("ET"); H = false; } }
+function N(U) { var V = j(U[0] * 1000) / 1000 + " " + j(U[1] * 1000) / 1000 + " " + j(U[2] * 1000) / 1000; if (V !== J) { G.push(V + " rg"); J = V; } }
+function O(U) { U = U === undefined ? 1 : U; if (U !== K) { G.push("/" + E.gs(U) + " gs"); K = U; } }
+function P(U, V) { return d - (U + (V || 0)) * b; }
+for (L = 0; L < D.length; L++) {
+var Q = D[L];
+if (Q.t === "q") { M(); G.push("q " + j(Q.x * b) + " " + j(P(Q.y, Q.h)) + " " + j(Q.w * b) + " " + j(Q.h * b) + " re W n"); I = ""; J = ""; K = null; }
+else if (Q.t === "Q") { M(); G.push("Q"); I = ""; J = ""; K = null; }
+else if (Q.t === "rect") {
+if (Q.w <= 0 || Q.h <= 0) continue;
+M(); O(Q.a); N(Q.c);
+G.push(j(Q.x * b) + " " + j(P(Q.y, Q.h)) + " " + j(Q.w * b) + " " + j(Q.h * b) + " re f");
+} else if (Q.t === "img") {
+var R = F[Q.url]; if (!R) continue;
+var S = t(Q, R.w, R.h);
+if (S.w <= 0 || S.h <= 0) continue;
+M(); O(Q.a);
+G.push("q " + j(Q.x * b) + " " + j(P(Q.y, Q.h)) + " " + j(Q.w * b) + " " + j(Q.h * b) + " re W n " +
+j(S.w * b) + " 0 0 " + j(S.h * b) + " " + j((Q.x + S.x) * b) + " " + j(P(Q.y + S.y, S.h)) + " cm /" + R.nome + " Do Q");
+} else if (Q.t === "txt") {
+if (!H) { G.push("BT"); H = true; }
+O(Q.a); N(Q.c);
+var T = Q.f + " " + j(Q.fs * b);
+if (T !== I) { G.push("/" + Q.f + " " + j(Q.fs * b) + " Tf"); I = T; }
+G.push("1 0 0 1 " + j(Q.x * b) + " " + j(d - Q.y * b) + " Tm " + h(g(Q.s)) + " Tj");
+}
+}
+M();
+return G.join("\n");
+}
+function v(D) {
+var E = /rgba?\(([^)]+)\)/.exec(String(D || ""));
+if (!E) return null;
+var F = E[1].split(/[\s,\/]+/).filter(Boolean), G = 1;
+if (F.length > 3) G = /%$/.test(F[3]) ? parseFloat(F[3]) / 100 : parseFloat(F[3]);
+var H = parseFloat(F[0]), I = parseFloat(F[1]), J = parseFloat(F[2]);
+if (!isFinite(H) || !isFinite(I) || !isFinite(J)) return null;
+return { c: [H / 255, I / 255, J / 255], a: isFinite(G) ? G : 1 };
+}
+var w = { TEMPLATE: 1, SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, HEAD: 1, META: 1, LINK: 1, TITLE: 1 };
+function x(D) {
+var E = /url\(\s*["']?(data:image\/[a-z+.-]+;base64,[A-Za-z0-9+\/=]+)["']?\s*\)/i.exec(String(D || ""));
+return E ? E[1] : "";
+}
+function y(D, E) {
+E = E || {};
+var F = D.getBoundingClientRect(), G = F.left, H = F.top, I = F.width, J = F.height;
+var K = D.ownerDocument.defaultView, L = D.ownerDocument;
+var M = [], N = L.createRange();
+var O = function (S) { return K.getComputedStyle(S); };
+function P(S, T, U) {
+var V = S.nodeValue;
+if (!V || !/\S/.test(V)) return;
+var W = v(T.color) || { c: [0, 0, 0], a: 1 };
+var X = parseFloat(T.fontSize) || 12;
+var Y = (parseInt(T.fontWeight, 10) || (T.fontWeight === "bold" ? 700 : 400)) >= 600;
+var Z = T.fontStyle === "italic" || T.fontStyle === "oblique";
+var _ = p(Y, Z), $ = T.textTransform === "uppercase", aa = /underline/.test(T.textDecorationLine || T.textDecoration || "");
+var ba = /\S+/g, ca;
+while ((ca = ba.exec(V))) {
+N.setStart(S, ca.index); N.setEnd(S, ca.index + ca[0].length);
+var da = N.getClientRects();
+if (!da.length) continue;
+var ea = $ ? ca[0].toUpperCase() : ca[0];
+if (da.length === 1) {
+Q(ea + " ", da[0], _, X, W, U, aa);
+} else {
+var fa = null, ga = "", ha = null, ia;
+for (ia = 0; ia < ca[0].length; ia++) {
+N.setStart(S, ca.index + ia); N.setEnd(S, ca.index + ia + 1);
+var ja = N.getClientRects()[0];
+if (!ja) continue;
+if (fa !== null && Math.abs(ja.top - fa) > 2) { Q(ga, ha, _, X, W, U, aa); ga = ""; ha = null; }
+if (ha === null) { ha = ja; fa = ja.top; }
+ga += $ ? ca[0].charAt(ia).toUpperCase() : ca[0].charAt(ia);
+}
+if (ga) Q(ga, ha, _, X, W, U, aa);
+}
+}
+}
+function Q(S, T, U, V, W, X, Y) {
+if (T.bottom < H || T.top > H + J || T.right < G || T.left > G + I) return;
+var Z = T.top - H + 0.905 * V;
+M.push({ t: "txt", s: S, x: T.left - G, y: Z, fs: V, f: U, c: W.c, a: W.a * X });
+if (Y) M.push({ t: "rect", x: T.left - G, y: Z + V * 0.1, w: T.width, h: Math.max(0.6, V * 0.06), c: W.c, a: W.a * X });
+}
+function R(S, T) {
+if (w[S.tagName]) return;
+var U = S.classList;
+if (U && (U.contains("no-print") || U.contains("ld-fonte"))) return;
+var V = O(S);
+if (V.display === "none" || V.visibility === "hidden") return;
+var W = parseFloat(V.opacity); if (isFinite(W)) { if (W <= 0) return; T *= W; }
+var X = S.getBoundingClientRect(), Y = X.left - G, Z = X.top - H, _ = X.width, $ = X.height;
+var aa = (V.overflowX !== "visible" || V.overflowY !== "visible") && _ > 0 && $ > 0;
+if (V.display === "list-item" && V.listStyleType !== "none") {
+var ba = S.ownerDocument.createRange(); ba.selectNodeContents(S);
+var ca = ba.getClientRects()[0], da = parseFloat(V.fontSize) || 12, ea = v(V.color) || { c: [0, 0, 0], a: 1 };
+if (ca) Q("•", { left: X.left - da * 0.85, right: X.left, top: ca.top, bottom: ca.bottom, width: da * 0.4 }, "F1", da, ea, T, false);
+}
+if (aa) M.push({ t: "q", x: Y, y: Z, w: _, h: $ });
+if (_ > 0 && $ > 0) {
+var fa = v(V.backgroundColor);
+if (fa && fa.a > 0) { M.push({ t: "rect", x: Y, y: Z, w: _, h: $, c: fa.c, a: fa.a * T }); }
+var ga = x(V.backgroundImage);
+if (ga) M.push({ t: "img", url: ga, x: Y, y: Z, w: _, h: $, tam: V.backgroundSize, pos: V.backgroundPosition, a: T });
+if (S.tagName === "IMG" && /^data:image\//i.test(S.currentSrc || S.src || "")) M.push({ t: "img", url: S.currentSrc || S.src, x: Y, y: Z, w: _, h: $, fit: V.objectFit || "fill", a: T });
+var ha = [["Top", 0], ["Right", 1], ["Bottom", 2], ["Left", 3]];
+ha.forEach(function (ja) {
+var ka = parseFloat(V["border" + ja[0] + "Width"]), la = V["border" + ja[0] + "Style"];
+if (!(ka > 0) || la === "none" || la === "hidden") return;
+var ma = v(V["border" + ja[0] + "Color"]); if (!ma || ma.a <= 0) return;
+var na = ja[1] === 0 ? { x: Y, y: Z, w: _, h: ka } : ja[1] === 2 ? { x: Y, y: Z + $ - ka, w: _, h: ka } : ja[1] === 3 ? { x: Y, y: Z, w: ka, h: $ } : { x: Y + _ - ka, y: Z, w: ka, h: $ };
+M.push({ t: "rect", x: na.x, y: na.y, w: na.w, h: na.h, c: ma.c, a: ma.a * T });
+});
+}
+var ia = S.firstChild;
+while (ia) {
+if (ia.nodeType === 1) R(ia, T);
+else if (ia.nodeType === 3) P(ia, V, T);
+ia = ia.nextSibling;
+}
+if (aa) M.push({ t: "Q" });
+}
+R(D, 1);
+return M;
+}
+function z() { return new Promise(function (D) { setTimeout(D, 0); }); }
+async function A(D, E) {
+E = E || {};
+var F = Date.now(), G = new q({ titulo: E.titulo, produtor: E.produtor }), H;
+D = [].slice.call(D || []);
+if (!D.length) throw new Error("nenhuma folha para gravar");
+for (H = 0; H < D.length; H++) {
+var I = D[H].querySelectorAll ? D[H].querySelectorAll(".ld-corpo") : [];
+for (var J = 0; J < I.length; J++) {
+if (I[J].scrollHeight > I[J].clientHeight + 1) throw new Error("a folha " + (H + 1) + " tem conteúdo que não cabe; o PDF sairia cortado");
+}
+}
+for (H = 0; H < D.length; H++) {
+var K = y(D[H], E);
+var L = {}, M = {}, N;
+for (N = 0; N < K.length; N++) {
+var O = K[N];
+if (O.t === "img" && !M[O.url]) { M[O.url] = 1; var P = await G.imagem(O.url); if (P) L[O.url] = P; }
+}
+await G.pagina(u(K, G, L));
+if (E.aoProgresso) { try { E.aoProgresso(H + 1, D.length); } catch (R) {} }
+if (H % 3 === 2) await z();
+}
+var Q = typeof Blob !== "undefined" ? G.blob() : null;
+return { blob: Q, paginas: D.length, ms: Date.now() - F, comprimido: G.comprimiu, escritor: G };
+}
+function B(D, E) {
+var F = document.createElement("a"), G = URL.createObjectURL(D);
+F.href = G; F.download = E || "documento.pdf";
+document.body.appendChild(F); F.click();
+setTimeout(function () { try { document.body.removeChild(F); URL.revokeObjectURL(G); } catch (H) {} }, 4000);
+}
+var C = {
+gerar: A, baixar: B, coletarOps: y, renderizar: u, Escritor: q,
+PAG_W: c, PAG_H: d,
+_interno: { codificar: g, lit: h, textoPdf: i, infoJpeg: n, tamImagem: t, parseCor: v, N: j }
+};
+a.PdfDireto = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

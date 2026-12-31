@@ -1,116 +1,108 @@
-/* =====================================================================
- * bimdescidaui.js — POSICIONAR DESCIDA: a tela (fiação fina do js/bimdescida.js). 03/12/2026.
- * Fita › Arquitetura › Cobertura completa › "Posicionar descida" e o botão nas Propriedades da descida (ou do tubo dela).
- * 1º clique: a descida (ou a calha, longe de qualquer descida = nova). 2º clique: onde o tubo desce. Planta ou 3D. Um Ctrl+Z desfaz.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var SUB = "cob-descida", RAIO = 1, RAIO_CALHA = 0.6;
-  var armando = false, pick = null;   /* { id } a descida a mover | { calha } a calha da nova */
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function B() { return global.BIM || null; }
-  function D() { return global.BimDescida || null; }
-  function estado() { try { var b = B(); return b && b.editarEstado ? b.editarEstado().estado : null; } catch (e) { return null; } }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function diz(hint, t) { if (hint) hint(t); status(t); }
-  function cfgObra() {
-    var o = null, c = null, av = null;
-    try { var G = global.Gestao, S = global.Store, A = global.Auth; if (G && G._bimSel && S && A) { o = S.obter(A.empresaId(), "obras", G._bimSel) || null; if (o && o.clienteId) c = S.obter(A.empresaId(), "clientes", o.clienteId) || null; } } catch (e) {}
-    try { var b = B(); av = b && b.familiaAvaliar ? function (f, t, i) { return b.familiaAvaliar(f, t, i); } : null; } catch (e2) {}
-    var r = { obra: o, cliente: c, avaliarFam: av }, cc = global.BimCoberturaUI && global.BimCoberturaUI._cidadeCalc;
-    if (cc && cc.cidade && String(cc.obra) === String(o ? o.id : null)) r.cidade = cc.cidade;
-    return r;
-  }
-  function dica() {
-    if (pick) return "Agora clique ONDE o tubo deve descer (perto de uma parede ele encaixa no eixo dela). Esc cancela.";
-    return "Posicionar descida: clique na descida da calha que você quer mudar — ou na calha, longe das descidas, para uma nova.";
-  }
-  /* os problemas novos da calha (a conta da NBR 10844 com a nova posição) */
-  function conferir(calhaId, cfg) {
-    var C = global.BimCobertura, CU = global.BimCoberturaUI; if (!C || !CU || !CU.cartoes) return;
-    function ler() {
-      var r = null; try { r = C.diagnosticarCobertura(estado(), { ops: B().editarOps(), obra: cfg.obra, cliente: cfg.cliente, cidade: cfg.cidade }); } catch (e) { r = null; }
-      return arr(r && r.problemas).filter(function (p) { return (p.tipo === "calha-capacidade" && arr(p.pecas).map(String).indexOf(calhaId) >= 0) || p.tipo === "descida-no-ambiente" || p.tipo === "descida-bocal-longe"; });
-    }
-    try { var ps = ler(); if (ps.length) CU.cartoes("Posicionar descida — conferência", ps, ler); } catch (e) {}
-  }
-  /* as tabelas da NBR 10844 (grupo "hidro") baixam sob demanda: sem elas o DN não se confere */
-  function hidroPronto() { var K = global.Carregar; return !!global.HidNormas || !K || !K.grupo || !K.temGrupo || !K.temGrupo("hidro"); }
-  function comHidro(fn) {
-    if (hidroPronto()) { fn(); return; }
-    status("Carregando as tabelas da NBR 10844…");
-    global.Carregar.grupo("hidro").then(fn, function () { status("Não consegui carregar as tabelas da NBR 10844 (sem internet?). Tente de novo."); });
-  }
-  function aplicar(r, hint, cfg) {
-    if (!r || !r.ok) { diz(hint, (r && r.motivo) || "Não consegui mover a descida."); return false; }
-    if (r.rua && !global.confirm("A rede pluvial até a rua já foi lançada.\n\nMudar a descida refaz essa rede (o que foi ajustado à mão nela se perde). Continuar? Um Ctrl+Z desfaz.")) { diz(hint, "Nada mudou."); return false; }
-    var ok = !!B().editarLote({ op: "lote", id: "descida-" + new Date().getTime(), origem: "descida", ops: JSON.parse(JSON.stringify(r.ops)) });
-    diz(hint, ok ? r.texto + "." + (r.avisos.length ? " " + r.avisos.join(" ") : "") + " Clique outra descida, ou Esc." : "Não consegui aplicar a mudança.");
-    if (ok && r.condutor) conferir(String(r.condutor.calha), cfg);
-    return ok;
-  }
-  var UI = {
-    SUB: SUB, dica: dica,
-    pendente: function () { return pick; },
-    cancelar: function () { if (!armando) pick = null; },
-    iniciar: function (e, id) {
-      var b = B(); if (!b || !b.editarArmar || !D()) { status("O editor 3D não está aberto."); return false; }
-      if (e && e.ligado === false) { pick = null; b.editarArmar(null); return true; }
-      var st = estado(), C = global.BimCobertura;
-      if (!st || !C || !C.listarCalhas(st).length) { status("Não há calha no modelo: lance a calha (Calha embutida e descidas, ou Rufos, calhas e descidas) antes."); return false; }
-      var p0 = id != null ? { id: id } : null;
-      pick = p0;   /* antes de armar: a dica da ferramenta já sai certa */
-      var ok; armando = true;   /* o armar cancela o traço anterior, não a escolha de agora */
-      try { ok = b.editarArmar(SUB) !== false; } finally { armando = false; }
-      if (ok && !hidroPronto()) comHidro(function () { status(dica()); }); else status(dica());
-      return ok;
-    },
-    clique: function (sub, e, hit, p, hint) {
-      if (sub !== SUB) { return false; }
-      var DD = D(), st = estado(), q = hit && hit.point ? { x: hit.point.x, z: hit.point.z } : (p ? { x: p.x, z: p.z } : null);
-      if (!DD || !st || !q) { diz(hint, "Clique um ponto do modelo."); return true; }
-      if (!pick) {
-        var ud = hit && hit.object && hit.object.userData, c = ud && ud.mid === "edit" ? DD.donaDe(st, ud.expressID) : null;
-        if (!c) c = DD.maisPerto(st, q, RAIO);
-        if (c) pick = { id: c.id };
-        else { var cal = DD.calhaPerto(st, q, RAIO_CALHA); if (cal) pick = { calha: String(cal.id) }; else { diz(hint, "Não há descida nem calha aqui. " + dica()); return true; } }
-        diz(hint, (pick.id != null ? "Descida " + pick.id + ". " : "Nova descida na calha " + pick.calha + ". ") + dica());
-        return true;
-      }
-      if (!hidroPronto()) { diz(hint, "Carregando as tabelas da NBR 10844: clique de novo em um instante."); comHidro(function () { diz(hint, dica()); }); return true; }
-      var alvo = pick, cfg = cfgObra(), ops = B().editarOps(), r; pick = null;
-      try { r = alvo.id != null ? DD.reposicionar(ops, alvo.id, q, cfg) : DD.nova(ops, alvo.calha, q, cfg); } catch (ex) { r = { ok: false, motivo: "O cálculo falhou: " + ex.message }; }
-      if (!aplicar(r, hint, cfg)) pick = alvo;
-      return true;
-    },
-    /* a planta mostra as calhas, as descidas e, depois da 1ª escolha, a ligação até o cursor */
-    previaPlanta: function (cur) {
-      var st = estado(), C = global.BimCobertura, out = []; if (!st || !C) return out;
-      C.listarCalhas(st).forEach(function (cal) { arr(cal.segs).forEach(function (s) { out.push({ pts: [s.a, s.b], cls: "pm-telhado-queda" }); }); });
-      function bola(c, r) { var P = [], i; for (i = 0; i < 16; i++) P.push({ x: c.x + r * Math.cos(i * Math.PI / 8), z: c.z + r * Math.sin(i * Math.PI / 8) }); return P; }
-      arr(st.condutores).forEach(function (c) {
-        if (!c || !c.ok) return;
-        var sel = pick && String(pick.id) === String(c.id);
-        out.push({ pts: bola(c, sel ? 0.16 : 0.10), cls: sel ? "pm-telhado" : "pm-telhado-seta", fechar: true });
-        if (c.desvioCalc) out.push({ pts: [c.desvioCalc.bocal, { x: c.x, z: c.z }], cls: "pm-telhado-seta" });
-      });
-      if (pick && cur && D()) {
-        var cond = arr(st.condutores).filter(function (c) { return String(c.id) === String(pick.id); })[0], cal = D().calhaDe(st, cond ? cond.calha : pick.calha), d = cal ? D().destino(st, cal, cur) : null;
-        if (d && d.na && d.na.q) { out.push({ pts: [d.na.q, { x: d.x, z: d.z }], cls: "pm-elastico" }); out.push({ pts: bola(d, 0.12), cls: "pm-telhado", fechar: true }); }
-      }
-      return out;
-    },
-    /* Propriedades da descida (ou do tubo dela no hidro) */
-    secoes: function (info) {
-      var st = estado(), DD = D(), c = st && DD ? DD.donaDe(st, info && info.uid) : null; if (!c) return [];
-      var ro = function (id, r, v) { return { id: id, rotulo: r, leitura: true, valor: v }; }, n = function (v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); };
-      var ps = [ro("desc:onde", "Posição", c.desvio || c.direto ? "escolhida por você" : (c.manual ? "fixa" : "automática (o programa calcula)")), ro("desc:calha", "Calha", String(c.calha)),
-        ro("desc:s", "Bocal a", n(c.distanciaDoInicio) + " m do início (calha com " + n(c.comprimentoCalha) + " m)"), ro("desc:dv", "Desvio", c.desvioCalc ? n(c.desvioCalc.comprimento) + " m" : "nenhum")];
-      ps.push({ id: "desc:mover", rotulo: "Mudar de lugar", tipo: "botao", rotuloBotao: "Posicionar descida", fn: function () { UI.iniciar(null, c.id); } });
-      if (c.manual || c.desvio || c.direto) ps.push({ id: "desc:auto", rotulo: "Arranjo", tipo: "botao", rotuloBotao: "Voltar ao automático", fn: function () { comHidro(function () { var cfg = cfgObra(), r; try { r = DD.automatico(B().editarOps(), c.id, cfg); } catch (e) { r = null; } aplicar(r, null, cfg); }); } });
-      return [{ nome: "Descida da calha (tubo de queda)", params: ps }];
-    }
-  };
-  global.BimDescidaUI = UI;
-  if (typeof module !== "undefined" && module.exports) module.exports = UI;
+/*RA:4b02946cc4e37743f448b0157a8df6af:5f9a356c8214ed2990a4d4513a81b5cf*/
+(function (a) {
+"use strict";
+var b = "cob-descida", c = 1, d = 0.6;
+var e = false, f = null;
+function g(t) { return Array.isArray(t) ? t : []; }
+function h() { return a.BIM || null; }
+function i() { return a.BimDescida || null; }
+function j() { try { var t = h(); return t && t.editarEstado ? t.editarEstado().estado : null; } catch (u) { return null; } }
+function k(t) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(t); } catch (u) {} }
+function l(t, u) { if (t) t(u); k(u); }
+function m() {
+var t = null, u = null, v = null;
+try { var w = a.Gestao, x = a.Store, y = a.Auth; if (w && w._bimSel && x && y) { t = x.obter(y.empresaId(), "obras", w._bimSel) || null; if (t && t.clienteId) u = x.obter(y.empresaId(), "clientes", t.clienteId) || null; } } catch (C) {}
+try { var z = h(); v = z && z.familiaAvaliar ? function (C, D, E) { return z.familiaAvaliar(C, D, E); } : null; } catch (C) {}
+var A = { obra: t, cliente: u, avaliarFam: v }, B = a.BimCoberturaUI && a.BimCoberturaUI._cidadeCalc;
+if (B && B.cidade && String(B.obra) === String(t ? t.id : null)) A.cidade = B.cidade;
+return A;
+}
+function n() {
+if (f) return "Agora clique ONDE o tubo deve descer (perto de uma parede ele encaixa no eixo dela). Esc cancela.";
+return "Posicionar descida: clique na descida da calha que você quer mudar — ou na calha, longe das descidas, para uma nova.";
+}
+function o(t, u) {
+var v = a.BimCobertura, w = a.BimCoberturaUI; if (!v || !w || !w.cartoes) return;
+function x() {
+var z = null; try { z = v.diagnosticarCobertura(j(), { ops: h().editarOps(), obra: u.obra, cliente: u.cliente, cidade: u.cidade }); } catch (A) { z = null; }
+return g(z && z.problemas).filter(function (A) { return (A.tipo === "calha-capacidade" && g(A.pecas).map(String).indexOf(t) >= 0) || A.tipo === "descida-no-ambiente" || A.tipo === "descida-bocal-longe"; });
+}
+try { var y = x(); if (y.length) w.cartoes("Posicionar descida — conferência", y, x); } catch (z) {}
+}
+function p() { var t = a.Carregar; return !!a.HidNormas || !t || !t.grupo || !t.temGrupo || !t.temGrupo("hidro"); }
+function q(t) {
+if (p()) { t(); return; }
+k("Carregando as tabelas da NBR 10844…");
+a.Carregar.grupo("hidro").then(t, function () { k("Não consegui carregar as tabelas da NBR 10844 (sem internet?). Tente de novo."); });
+}
+function r(t, u, v) {
+if (!t || !t.ok) { l(u, (t && t.motivo) || "Não consegui mover a descida."); return false; }
+if (t.rua && !a.confirm("A rede pluvial até a rua já foi lançada.\n\nMudar a descida refaz essa rede (o que foi ajustado à mão nela se perde). Continuar? Um Ctrl+Z desfaz.")) { l(u, "Nada mudou."); return false; }
+var w = !!h().editarLote({ op: "lote", id: "descida-" + new Date().getTime(), origem: "descida", ops: JSON.parse(JSON.stringify(t.ops)) });
+l(u, w ? t.texto + "." + (t.avisos.length ? " " + t.avisos.join(" ") : "") + " Clique outra descida, ou Esc." : "Não consegui aplicar a mudança.");
+if (w && t.condutor) o(String(t.condutor.calha), v);
+return w;
+}
+var s = {
+SUB: b, dica: n,
+pendente: function () { return f; },
+cancelar: function () { if (!e) f = null; },
+iniciar: function (t, u) {
+var v = h(); if (!v || !v.editarArmar || !i()) { k("O editor 3D não está aberto."); return false; }
+if (t && t.ligado === false) { f = null; v.editarArmar(null); return true; }
+var w = j(), x = a.BimCobertura;
+if (!w || !x || !x.listarCalhas(w).length) { k("Não há calha no modelo: lance a calha (Calha embutida e descidas, ou Rufos, calhas e descidas) antes."); return false; }
+var y = u != null ? { id: u } : null;
+f = y;
+var z; e = true;
+try { z = v.editarArmar(b) !== false; } finally { e = false; }
+if (z && !p()) q(function () { k(n()); }); else k(n());
+return z;
+},
+clique: function (t, u, v, w, x) {
+if (t !== b) { return false; }
+var y = i(), z = j(), A = v && v.point ? { x: v.point.x, z: v.point.z } : (w ? { x: w.x, z: w.z } : null);
+if (!y || !z || !A) { l(x, "Clique um ponto do modelo."); return true; }
+if (!f) {
+var B = v && v.object && v.object.userData, C = B && B.mid === "edit" ? y.donaDe(z, B.expressID) : null;
+if (!C) C = y.maisPerto(z, A, c);
+if (C) f = { id: C.id };
+else { var D = y.calhaPerto(z, A, d); if (D) f = { calha: String(D.id) }; else { l(x, "Não há descida nem calha aqui. " + n()); return true; } }
+l(x, (f.id != null ? "Descida " + f.id + ". " : "Nova descida na calha " + f.calha + ". ") + n());
+return true;
+}
+if (!p()) { l(x, "Carregando as tabelas da NBR 10844: clique de novo em um instante."); q(function () { l(x, n()); }); return true; }
+var E = f, F = m(), G = h().editarOps(), H; f = null;
+try { H = E.id != null ? y.reposicionar(G, E.id, A, F) : y.nova(G, E.calha, A, F); } catch (I) { H = { ok: false, motivo: "O cálculo falhou: " + I.message }; }
+if (!r(H, x, F)) f = E;
+return true;
+},
+previaPlanta: function (t) {
+var u = j(), v = a.BimCobertura, w = []; if (!u || !v) return w;
+v.listarCalhas(u).forEach(function (B) { g(B.segs).forEach(function (C) { w.push({ pts: [C.a, C.b], cls: "pm-telhado-queda" }); }); });
+function x(B, C) { var D = [], E; for (E = 0; E < 16; E++) D.push({ x: B.x + C * Math.cos(E * Math.PI / 8), z: B.z + C * Math.sin(E * Math.PI / 8) }); return D; }
+g(u.condutores).forEach(function (B) {
+if (!B || !B.ok) return;
+var C = f && String(f.id) === String(B.id);
+w.push({ pts: x(B, C ? 0.16 : 0.10), cls: C ? "pm-telhado" : "pm-telhado-seta", fechar: true });
+if (B.desvioCalc) w.push({ pts: [B.desvioCalc.bocal, { x: B.x, z: B.z }], cls: "pm-telhado-seta" });
+});
+if (f && t && i()) {
+var y = g(u.condutores).filter(function (B) { return String(B.id) === String(f.id); })[0], z = i().calhaDe(u, y ? y.calha : f.calha), A = z ? i().destino(u, z, t) : null;
+if (A && A.na && A.na.q) { w.push({ pts: [A.na.q, { x: A.x, z: A.z }], cls: "pm-elastico" }); w.push({ pts: x(A, 0.12), cls: "pm-telhado", fechar: true }); }
+}
+return w;
+},
+secoes: function (t) {
+var u = j(), v = i(), w = u && v ? v.donaDe(u, t && t.uid) : null; if (!w) return [];
+var x = function (A, B, C) { return { id: A, rotulo: B, leitura: true, valor: C }; }, y = function (A) { return (Math.round(A * 100) / 100).toFixed(2).replace(".", ","); };
+var z = [x("desc:onde", "Posição", w.desvio || w.direto ? "escolhida por você" : (w.manual ? "fixa" : "automática (o programa calcula)")), x("desc:calha", "Calha", String(w.calha)),
+x("desc:s", "Bocal a", y(w.distanciaDoInicio) + " m do início (calha com " + y(w.comprimentoCalha) + " m)"), x("desc:dv", "Desvio", w.desvioCalc ? y(w.desvioCalc.comprimento) + " m" : "nenhum")];
+z.push({ id: "desc:mover", rotulo: "Mudar de lugar", tipo: "botao", rotuloBotao: "Posicionar descida", fn: function () { s.iniciar(null, w.id); } });
+if (w.manual || w.desvio || w.direto) z.push({ id: "desc:auto", rotulo: "Arranjo", tipo: "botao", rotuloBotao: "Voltar ao automático", fn: function () { q(function () { var A = m(), B; try { B = v.automatico(h().editarOps(), w.id, A); } catch (C) { B = null; } r(B, null, A); }); } });
+return [{ nome: "Descida da calha (tubo de queda)", params: z }];
+}
+};
+a.BimDescidaUI = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

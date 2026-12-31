@@ -1,371 +1,310 @@
-/* =====================================================================
- * unrealexport.js — O PACOTE PARA A UNREAL (motor puro, ES5,
- * Node-testável). window.UnrealExport
- *
- * Pedido (27/12): render e passeio com a qualidade da Unreal. Ela não roda
- * no navegador, então o programa leva o projeto ATÉ lá:
- *   · projeto.glb — a MESMA cena que o render lê (js/bimrender.js › extrair):
- *     geometria, materiais físicos e texturas;
- *   · montar_na_unreal.py — o roteiro que, dentro da Unreal, importa o GLB,
- *     acende o sol e as luminárias, liga a colisão, põe o ponto de partida do
- *     passeio e tira as imagens.
- * Daqui sai só leitura: nada escreve no projeto.
- *
- * ⚠ COORDENADAS: o GLB fica em metros, Y para cima (a da cena). A Unreal usa
- *   centímetros e Z para cima, e o mapeamento dos eixos depende do importador:
- *   por isso vão junto as caixas de algumas peças (`nos`) — o roteiro mede
- *   onde elas caíram e descobre os eixos, em vez de presumir.
- *
- * Teste: node tools/test-unrealexport.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function num(v, d) { v = +v; return isFinite(v) ? v : d; }
-  function ascii(s) {
-    var t = String(s == null ? "" : s);
-    if (t.normalize) t = t.normalize("NFD").replace(/[̀-ͯ]/g, "");
-    return t.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "peca";
-  }
-
-  /* ---------------------------------------------------------------- materiais */
-  /* p: os números do material (js/bimrender.js › _params). Devolve o material glTF SEM índices de textura, a conversão do uv e a lista
-     das texturas pedidas: { papel, chave, fonte: {url}|{imagem}|{pixels,w,h} } */
-  function planoMaterial(p, indice) {
-    var cor = p.cor || [0.8, 0.8, 0.8], tx = p.textura || null, texturas = [];
-    var uv = { su: 1, sv: 1, ou: 0, ov: 0, inverte: false };
-    var base = [num(cor[0], 0.8), num(cor[1], 0.8), num(cor[2], 0.8), 1];
-    var pbr = { baseColorFactor: base, metallicFactor: num(p.metalicidade, 0), roughnessFactor: num(p.rugosidade, 0.8) };
-    var m = { name: String(p.nome || p.id || "material"), pbrMetallicRoughness: pbr, doubleSided: true };
-    /* ⚠ a chave é o material da LISTA, não o nome: dois "Porcelanato" de fotos ou peças diferentes saíam com a textura do primeiro */
-    var quem = indice == null ? m.name : indice + ":" + m.name;
-    var ext = {};
-    if (tx && tx.tipo === "cc0" && tx.arquivos) {
-      var esc = num(tx.escala, 1) || 1;
-      uv = { su: 1 / esc, sv: 1 / (esc * (num(tx.asp, 1) || 1)), ou: 0, ov: 0, inverte: true };
-      if (tx.arquivos.cor) texturas.push({ papel: "cor", chave: tx.arquivos.cor, fonte: { url: tx.arquivos.cor } });
-      if (p.relevo > 0 && tx.arquivos.normal) texturas.push({ papel: "normal", chave: tx.arquivos.normal, fonte: { url: tx.arquivos.normal }, escala: num(p.relevo, 1) });
-      /* ⚠ o mapa de rugosidade é cinza: no glTF o canal azul da mesma imagem é o METAL. Em metal ele viraria metalicidade manchada */
-      if (tx.arquivos.rugosidade && !(pbr.metallicFactor > 0)) texturas.push({ papel: "orm", chave: tx.arquivos.rugosidade, fonte: { url: tx.arquivos.rugosidade } });
-      if (tx.tinta) {
-        var forte = tx.tinta[0] > 1 || tx.tinta[1] > 1 || tx.tinta[2] > 1;
-        /* ⚠ tinta acima de 1 CLAREIA a foto, e o glTF não aceita fator acima de 1: a conta vai para dentro da imagem (a tela faz) —
-           cortar em 1 deixava a parede 30% mais escura na Unreal */
-        if (forte && texturas.length && texturas[0].papel === "cor") {
-          texturas[0].chave += "|tinta:" + tx.tinta.join(",");
-          texturas[0].fonte.tinta = tx.tinta.slice(0, 3);
-          base[0] = base[1] = base[2] = 1;
-        } else base[0] = Math.min(1, tx.tinta[0]), base[1] = Math.min(1, tx.tinta[1]), base[2] = Math.min(1, tx.tinta[2]);
-      }
-    } else if (tx && tx.tipo === "imagem" && tx.imagem) {
-      uv = { su: num(tx.repeat && tx.repeat[0], 1), sv: num(tx.repeat && tx.repeat[1], 1), ou: num(tx.offset && tx.offset[0], 0), ov: num(tx.offset && tx.offset[1], 0), inverte: true };
-      texturas.push({ papel: "cor", chave: "imagem:" + quem, fonte: { imagem: tx.imagem } });
-    } else if (tx && tx.tipo === "rejunte" && tx.mapas) {
-      var g = tx.mapas, k = "rejunte:" + quem + ":" + g.largura + "x" + g.altura + ":" + base.slice(0, 3).join(",");
-      uv = { su: 1 / g.repeticao[0], sv: 1 / g.repeticao[1], ou: 0, ov: 0, inverte: false };
-      base[0] = base[1] = base[2] = 1;
-      pbr.roughnessFactor = 1;
-      texturas.push({ papel: "cor", chave: k + ":cor", fonte: { pixels: g.cor, w: g.largura, h: g.altura } });
-      texturas.push({ papel: "orm", chave: k + ":msk", fonte: { pixels: g.mascara, w: g.largura, h: g.altura, canal: "g" } });
-      if (p.relevo > 0) texturas.push({ papel: "normal", chave: k + ":nor", fonte: { pixels: g.normal, w: g.largura, h: g.altura }, escala: num(p.relevo, 1) * 2 });
-    }
-    if (p.transmissao > 0) {
-      ext.KHR_materials_transmission = { transmissionFactor: num(p.transmissao, 1) };
-      ext.KHR_materials_ior = { ior: num(p.ior, 1.5) };
-    }
-    if (p.clearcoat > 0) ext.KHR_materials_clearcoat = { clearcoatFactor: num(p.clearcoat, 0), clearcoatRoughnessFactor: num(p.clearcoatRugosidade, 0) };
-    if (p.id === "espelho") { base[0] = base[1] = base[2] = 0.9; pbr.metallicFactor = 1; pbr.roughnessFactor = 0.02; }
-    for (var q = 0; q < 3; q++) base[q] = Math.max(0, Math.min(1, base[q]));
-    pbr.metallicFactor = Math.max(0, Math.min(1, pbr.metallicFactor)); pbr.roughnessFactor = Math.max(0, Math.min(1, pbr.roughnessFactor));
-    if (Object.keys(ext).length) m.extensions = ext;
-    return { material: m, uv: uv, texturas: texturas };
-  }
-
-  /* as texturas de todos os materiais usados, sem repetir: a tela baixa/converte e devolve { chave: {bytes, mime} } */
-  function texturasDe(cena) {
-    var vistas = {}, out = [], usados = {};
-    (cena.grupos || []).forEach(function (g) { usados[g.mat] = 1; });
-    Object.keys(usados).forEach(function (i) {
-      var p = cena.materiais[+i]; if (!p) return;
-      planoMaterial(p, +i).texturas.forEach(function (t) { if (!vistas[t.chave]) { vistas[t.chave] = 1; out.push(t); } });
-    });
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- GLB */
-  function utf8(s) {
-    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
-    var b = unescape(encodeURIComponent(s)), a = new Uint8Array(b.length), i;
-    for (i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
-    return a;
-  }
-
-  function nomesDos(cena) {
-    return (cena.grupos || []).map(function (g, i) {
-      var p = cena.materiais[g.mat] || {};
-      return "NB" + ("00" + i).slice(-3) + "_" + (g.chao ? "chao_automatico" : ascii(p.nome || p.id));
-    });
-  }
-
-  /* cena: { grupos, materiais }; imagens: { chave: {bytes, mime} } — sem a imagem, o material sai só com a cor (e a chave vai em `faltaram`) */
-  function montarGLB(cena, imagens, opc) {
-    imagens = imagens || {}; opc = opc || {};
-    var blocos = [], tam = 0, faltaram = [];
-    var json = { asset: { version: "2.0", generator: "NativBIM" }, scene: 0, scenes: [{ name: opc.nome || "Projeto", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
-    var imgs = [], texs = [], usadas = {};
-    function bloco(bytes, alvo) {
-      var v = { buffer: 0, byteOffset: tam, byteLength: bytes.byteLength };
-      if (alvo) v.target = alvo;
-      blocos.push(bytes); tam += bytes.byteLength;
-      var sobra = (4 - tam % 4) % 4; if (sobra) { blocos.push(new Uint8Array(sobra)); tam += sobra; }
-      json.bufferViews.push(v); return json.bufferViews.length - 1;
-    }
-    function bytesDe(t) { return new Uint8Array(t.buffer, t.byteOffset, t.byteLength); }
-    function acessor(arr, tipo, comp, alvo, minmax) {
-      var n = tipo === "VEC3" ? 3 : (tipo === "VEC2" ? 2 : 1);
-      var a = { bufferView: bloco(bytesDe(arr), alvo), componentType: comp, count: arr.length / n, type: tipo };
-      if (minmax) {
-        var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], i, c;
-        for (i = 0; i < arr.length; i += 3) for (c = 0; c < 3; c++) { var v = arr[i + c]; if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v; }
-        a.min = mn; a.max = mx;
-      }
-      json.accessors.push(a); return json.accessors.length - 1;
-    }
-    function textura(chave) {
-      if (chave in usadas) return usadas[chave];
-      var im = imagens[chave];
-      if (!im || !im.bytes || !im.bytes.length) { faltaram.push(chave); usadas[chave] = null; return null; }
-      imgs.push({ bufferView: bloco(im.bytes), mimeType: im.mime || "image/png" });
-      texs.push({ source: imgs.length - 1, sampler: 0 });
-      return (usadas[chave] = texs.length - 1);
-    }
-    var mats = {}, extensoes = {};
-    function material(i) {
-      if (mats[i]) return mats[i];
-      var pl = planoMaterial(cena.materiais[i] || {}, +i), m = pl.material;
-      pl.texturas.forEach(function (t) {
-        var k = textura(t.chave); if (k == null) return;
-        if (t.papel === "cor") m.pbrMetallicRoughness.baseColorTexture = { index: k };
-        else if (t.papel === "orm") m.pbrMetallicRoughness.metallicRoughnessTexture = { index: k };
-        else if (t.papel === "normal") m.normalTexture = { index: k, scale: t.escala || 1 };
-      });
-      Object.keys(m.extensions || {}).forEach(function (e) { extensoes[e] = 1; });
-      json.materials.push(m);
-      return (mats[i] = { indice: json.materials.length - 1, uv: pl.uv });
-    }
-    var nomes = nomesDos(cena);
-    (cena.grupos || []).forEach(function (g, gi) {
-      if (!g.pos || !g.pos.length || !g.idx || !g.idx.length) return;
-      var mat = material(g.mat), u = mat.uv, nome = nomes[gi];
-      var atributos = { POSITION: acessor(new Float32Array(g.pos), "VEC3", 5126, 34962, true), NORMAL: acessor(new Float32Array(g.nor), "VEC3", 5126, 34962) };
-      if (g.uv && g.uv.length) {
-        var uv = new Float32Array(g.uv.length), i;
-        for (i = 0; i < uv.length; i += 2) {
-          uv[i] = g.uv[i] * u.su + u.ou;
-          var v = g.uv[i + 1] * u.sv + u.ov;
-          uv[i + 1] = u.inverte ? 1 - v : v;
-        }
-        atributos.TEXCOORD_0 = acessor(uv, "VEC2", 5126, 34962);
-      }
-      if (g.cor && g.cor.length === g.pos.length) atributos.COLOR_0 = acessor(new Float32Array(g.cor), "VEC3", 5126, 34962);
-      json.meshes.push({ name: nome, primitives: [{ attributes: atributos, indices: acessor(new Uint32Array(g.idx), "SCALAR", 5125, 34963), material: mat.indice }] });
-      json.nodes.push({ name: nome, mesh: json.meshes.length - 1 });
-      json.scenes[0].nodes.push(json.nodes.length - 1);
-    });
-    /* ⚠ as luminárias vão DENTRO do GLB para o Twinmotion (que não roda o roteiro) já abrir com elas. O sol NÃO vai:
-       o Twinmotion tem o dele, e os dois juntos estouram a imagem. O roteiro da Unreal apaga estas e cria as próprias. */
-    var luzes = (opc && opc.luzes) || [];
-    if (luzes.length) {
-      extensoes.KHR_lights_punctual = 1;
-      json.extensions = { KHR_lights_punctual: { lights: luzes.map(function (l, li) {
-        var painel = l.tipo === "painel", area = l.largura * l.profundidade * (l.circular ? Math.PI / 4 : 1);
-        var q = paraOnde(l.dir || [0, -1, 0]), nome = "NBLUZ_" + ("00" + (li + 1)).slice(-3);
-        var luz = { name: nome, type: l.tipo === "ponto" || l.tipo === "pontual" ? "point" : "spot", color: l.cor,
-                    /* o painel está em cd/m²: vezes a área, vira candela (o glTF não tem luz de área) */
-                    intensity: Math.round((painel ? l.intensidade * area : l.intensidade) * 10) / 10 };
-        if (luz.type === "spot") luz.spot = { innerConeAngle: 0, outerConeAngle: Math.min(Math.PI / 2, (painel ? 160 : l.angulo) / 2 * Math.PI / 180) };
-        json.nodes.push({ name: nome, translation: l.pos, rotation: q, extensions: { KHR_lights_punctual: { light: li } } });
-        json.scenes[0].nodes.push(json.nodes.length - 1);
-        return luz;
-      }) } };
-    }
-    if (imgs.length) { json.images = imgs; json.textures = texs; json.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }]; }
-    if (Object.keys(extensoes).length) json.extensionsUsed = Object.keys(extensoes).sort();
-    json.buffers.push({ byteLength: tam });
-
-    var cab = utf8(JSON.stringify(json)), jTam = cab.length + (4 - cab.length % 4) % 4;
-    var total = 12 + 8 + jTam + 8 + tam, out = new Uint8Array(total), dv = new DataView(out.buffer), p = 0, k;
-    dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
-    dv.setUint32(12, jTam, true); dv.setUint32(16, 0x4E4F534A, true);
-    out.set(cab, 20); for (k = cab.length; k < jTam; k++) out[20 + k] = 0x20;
-    p = 20 + jTam;
-    dv.setUint32(p, tam, true); dv.setUint32(p + 4, 0x004E4942, true); p += 8;
-    for (k = 0; k < blocos.length; k++) { out.set(blocos[k], p); p += blocos[k].byteLength; }
-    return { bytes: out, json: json, faltaram: faltaram };
-  }
-
-  /* ---------------------------------------------------------------- os dados do roteiro */
-  function caixaDe(pos) {
-    var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], i, c;
-    for (i = 0; i < pos.length; i += 3) for (c = 0; c < 3; c++) { if (pos[i + c] < mn[c]) mn[c] = pos[i + c]; if (pos[i + c] > mx[c]) mx[c] = pos[i + c]; }
-    return { min: mn, max: mx };
-  }
-  function r3(v) { return v.map(function (x) { return Math.round(x * 1000) / 1000; }); }
-
-  /* a direção para onde a luminária aponta (a convenção do render: a face −Z girada por rotX e depois rotY; spot traz `dir`) */
-  function direcaoLuz(l) {
-    if (l.tipo === "painel") {
-      var rx = l.rotX == null ? -Math.PI / 2 : l.rotX, ry = l.rotY || 0;
-      var y = Math.sin(rx), z = -Math.cos(rx);
-      return r3([z * Math.sin(ry), y, z * Math.cos(ry)]);
-    }
-    return r3(l.dir || [0, -1, 0]);
-  }
-
-  /* o giro (quatérnio) que leva o −Z, para onde a luz do glTF aponta, até a direção pedida */
-  function paraOnde(d) {
-    var n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1, x = d[0] / n, y = d[1] / n, z = d[2] / n, w = 1 - z;
-    if (w < 1e-6) return [0, 1, 0, 0];
-    var q = [y, -x, 0, w], m = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[3] * q[3]);
-    return [q[0] / m, q[1] / m, 0, q[3] / m];
-  }
-
-  /* a Unreal guarda a cor da luz de 0 a 1: o que passa disso vira intensidade (sem isto o sol quente saía branco) */
-  function corELuz(cor, intensidade) {
-    var c = cor || [1, 1, 1], m = Math.max(1, c[0], c[1], c[2]);
-    return { cor: r3([c[0] / m, c[1] / m, c[2] / m]), intensidade: intensidade * m };
-  }
-
-  /* distância (m) do ponto à parede mais próxima; negativa = fora do ambiente */
-  function folgaNoAmbiente(P, x, z) {
-    var dentro = false, d = Infinity, i, j;
-    for (i = 0, j = P.length - 1; i < P.length; j = i++) {
-      var a = P[j], b = P[i], ex = b.x - a.x, ez = b.z - a.z, c = ex * ex + ez * ez;
-      if ((a.z > z) !== (b.z > z) && x < ex * (z - a.z) / ez + a.x) dentro = !dentro;
-      var t = c ? Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / c)) : 0;
-      d = Math.min(d, Math.sqrt(Math.pow(a.x + t * ex - x, 2) + Math.pow(a.z + t * ez - z, 2)));
-    }
-    return dentro ? d : -d;
-  }
-
-  /* os ambientes do editor ({nome, calc:{contorno:[{x,z}], base}}, coordenadas do BIM) → onde ficar em cada um, na cena:
-     térreo primeiro e o maior primeiro (é onde o passeio começa), olhando pelo lado mais comprido */
-  function comodosDe(ambientes, origem) {
-    var o = origem || [0, 0, 0], l = [];
-    (ambientes || []).forEach(function (a) {
-      var c = a && a.calc, P = c && c.contorno;
-      if (!P || P.length < 3) return;
-      var area = 0, x = 0, z = 0, mn = [Infinity, Infinity], mx = [-Infinity, -Infinity], i;
-      for (i = 0; i < P.length; i++) {
-        var p = P[i], q = P[(i + 1) % P.length], k = p.x * q.z - q.x * p.z;
-        area += k; x += (p.x + q.x) * k; z += (p.z + q.z) * k;
-        mn[0] = Math.min(mn[0], p.x); mx[0] = Math.max(mx[0], p.x); mn[1] = Math.min(mn[1], p.z); mx[1] = Math.max(mx[1], p.z);
-      }
-      if (Math.abs(area) < 1.6) return;   /* menor que 0,8 m²: shaft, nicho */
-      var cx = x / (3 * area), cz = z / (3 * area);
-      /* ⚠ sala em L: o centro da área cai na parede ou no cômodo ao lado, e o passeio COMEÇA ali. Sem 40 cm de folga, vai para o
-         ponto mais folgado do ambiente */
-      if (folgaNoAmbiente(P, cx, cz) < 0.4) {
-        var melhor = -Infinity, gx = cx, gz = cz, u, w;
-        for (u = 1; u < 24; u++) for (w = 1; w < 24; w++) {
-          var px = mn[0] + (mx[0] - mn[0]) * u / 24, pz = mn[1] + (mx[1] - mn[1]) * w / 24, fg = folgaNoAmbiente(P, px, pz);
-          if (fg > melhor + 1e-9) { melhor = fg; gx = px; gz = pz; }
-        }
-        cx = gx; cz = gz;
-      }
-      cx -= o[0]; cz -= o[2];
-      var yaw = (mx[0] - mn[0]) > (mx[1] - mn[1]) ? -Math.PI / 2 : 0;
-      l.push({ nome: String(a.nome || "Ambiente"), x: cx, y: num(c.base, 0) - o[1], z: cz, yaw: yaw, area: Math.abs(area) / 2 });
-    });
-    l.sort(function (p, q) { return (Math.round(p.y) - Math.round(q.y)) || (q.area - p.area); });
-    return l;
-  }
-
-  /* comodos: [{nome, x, y, z, yaw}] nas coordenadas da cena (onde o passeio e as câmeras internas ficam) */
-  function dadosRoteiro(o) {
-    var cena = o.cena, nomes = nomesDos(cena), nos = [], casa = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
-    cena.grupos.forEach(function (g, i) {
-      if (g.chao || !g.pos || !g.pos.length) return;
-      var cx = caixaDe(g.pos), c;
-      if (cx.max[0] - cx.min[0] < 120 && cx.max[2] - cx.min[2] < 120) for (c = 0; c < 3; c++) { casa.min[c] = Math.min(casa.min[c], cx.min[c]); casa.max[c] = Math.max(casa.max[c], cx.max[c]); }
-      nos.push({ nome: nomes[i].slice(0, 5), min: r3(cx.min), max: r3(cx.max), n: g.pos.length });
-    });
-    nos.sort(function (a, b) { return b.n - a.n; });
-    nos = nos.slice(0, 24).map(function (n) { return { nome: n.nome, min: n.min, max: n.max }; });
-    if (!isFinite(casa.min[0])) casa = { min: [-5, 0, -5], max: [5, 3, 5] };
-    /* ⚠ o chão NÃO é o ponto mais baixo do modelo: a fundação desce metros e as câmeras de fachada nasciam enterradas */
-    var piso = isFinite(+o.solo) && o.solo !== null ? +o.solo : casa.min[1];
-    casa.min[1] = Math.min(Math.max(casa.min[1], piso), casa.max[1]);
-    var centro = [(casa.min[0] + casa.max[0]) / 2, casa.min[1], (casa.min[2] + casa.max[2]) / 2];
-    var dx = casa.max[0] - casa.min[0], dz = casa.max[2] - casa.min[2], R = Math.max(8, Math.sqrt(dx * dx + dz * dz) * 0.45), alt = casa.max[1] - casa.min[1];
-    var cameras = [];
-    if (o.camera && o.camera.pos) {
-      var q = o.camera.quat, alvo = o.camera.alvo;
-      if (!alvo && q) alvo = [o.camera.pos[0] - 2 * (q[0] * q[2] + q[3] * q[1]) * 10, o.camera.pos[1] - 2 * (q[1] * q[2] - q[3] * q[0]) * 10, o.camera.pos[2] - (1 - 2 * (q[0] * q[0] + q[1] * q[1])) * 10];
-      if (alvo) cameras.push({ nome: "vista_atual", pos: r3(o.camera.pos), alvo: r3(alvo), fov: num(o.camera.fov, 50) });
-    }
-    [["fachada_1", 0.75, 1], ["fachada_2", -0.75, -1]].forEach(function (f) {
-      cameras.push({ nome: f[0], pos: r3([centro[0] + f[1] * R, casa.min[1] + Math.max(1.7, alt * 0.55), centro[2] + f[2] * R]), alvo: r3([centro[0], casa.min[1] + alt * 0.4, centro[2]]), fov: 45 });
-    });
-    cameras.push({ nome: "aerea", pos: r3([centro[0] - R, casa.max[1] + R * 0.8, centro[2] + R]), alvo: r3(centro), fov: 45 });
-    var comodos = (o.comodos || []).slice(0, 8);
-    comodos.forEach(function (c, i) {
-      var d = [-Math.sin(c.yaw || 0), 0, -Math.cos(c.yaw || 0)];
-      cameras.push({ nome: ("0" + (i + 1)).slice(-2) + "_" + ascii(c.nome), pos: r3([c.x, c.y + 1.5, c.z]), alvo: r3([c.x + d[0] * 3, c.y + 1.3, c.z + d[2] * 3]), fov: 65, interna: true });
-    });
-    var inicio = comodos.length ? { pos: r3([comodos[0].x, comodos[0].y + 1.0, comodos[0].z]), yaw: comodos[0].yaw || 0 }
-      : { pos: r3([centro[0], casa.min[1] + 1.0, casa.max[2] + 3]), yaw: 0 };
-    return {
-      nome: o.nome || "Projeto", arquivo: o.arquivo || "projeto.glb",
-      sol: o.sol ? (function (s) { var k = corELuz(o.sol.cor, o.sol.lux); return { direcao: r3(s.direcao), lux: Math.round(k.intensidade), cor: k.cor }; })(o.sol) : null,
-      luzes: (o.luzes || []).filter(function (l) { return l.ligada !== false && l.posicao && l.intensidade > 0; }).map(function (l) {
-        var k = corELuz(l.cor, l.intensidade);
-        return { tipo: l.tipo, pos: r3(l.posicao), dir: direcaoLuz(l), cor: k.cor, intensidade: Math.round(k.intensidade * 10) / 10,
-                 largura: num(l.largura, 0.3), profundidade: num(l.profundidade, l.largura || 0.3), angulo: num(l.angulo, 90), circular: !!l.circular };
-      }),
-      cameras: cameras, inicio: inicio, nos: nos, casa: { min: r3(casa.min), max: r3(casa.max) },
-      imagem: { largura: num(o.largura, 3840), altura: num(o.altura, 2160) }
-    };
-  }
-
-  /* põe os dados no roteiro. O JSON.stringify de um texto é um texto válido em Python (mesmas fugas) */
-  function roteiro(modelo, dados) {
-    var marca = '"__DADOS_NATIVBIM__"';
-    if (String(modelo).indexOf(marca) < 0) throw new Error("o modelo do roteiro não tem a marca dos dados");
-    return String(modelo).split(marca).join(JSON.stringify(JSON.stringify(dados)).replace(/[\u2028\u2029]/g, " "));
-  }
-
-  function leiaMe(nome) {
-    return [
-      "NativBIM — " + (nome || "Projeto") + " na Unreal",
-      "",
-      "1. Descompacte esta pasta (o projeto.glb e o montar_na_unreal.py ficam juntos).",
-      "2. Na Unreal Engine 5, crie um projeto pelo modelo \"First Person\" (é ele que já anda, com colisão).",
-      "3. Edit > Plugins: ligue \"Python Editor Script Plugin\" e reinicie.",
-      "4. Tools > Execute Python Script > escolha montar_na_unreal.py.",
-      "   O roteiro cria o mapa, importa o projeto, acende o sol e as luminárias e grava as imagens em Saved/Screenshots.",
-      "5. Play (Alt+P) para andar. W A S D e o mouse.",
-      "",
-      "Programa para o cliente (Windows):",
-      "  Project Settings > Maps & Modes > Game Default Map = o mapa NativBIM;",
-      "  Platforms > Windows > Package Project. Envie a pasta gerada compactada.",
-      "",
-      "Vídeo: Window > Cinematics > Movie Render Queue, com as câmeras NativBIM do mapa.",
-      "",
-      "No Twinmotion (mais simples, sem o roteiro):",
-      "  1. Import > escolha o projeto.glb. Vêm a casa, os materiais e as texturas.",
-      "     Na janela de importação, em luzes (Process), deixe All: as luminárias da casa vêm junto.",
-      "  2. Ajuste lá só o sol e a hora. Se o vidro vier estranho, aplique um vidro do Twinmotion.",
-      "  3. Crie as imagens e o vídeo em Media. Para o cliente passear, use Export > Local Presentation.",
-      "",
-      "Atenção: o programa gerado leva o projeto inteiro. Envie só a quem pode ver o projeto."
-    ].join("\r\n");
-  }
-
-  var UnrealExport = {
-    ascii: ascii, planoMaterial: planoMaterial, texturasDe: texturasDe, nomesDos: nomesDos, montarGLB: montarGLB,
-    direcaoLuz: direcaoLuz, comodosDe: comodosDe, dadosRoteiro: dadosRoteiro, roteiro: roteiro, leiaMe: leiaMe
-  };
-  global.UnrealExport = UnrealExport;
-  if (typeof module !== "undefined" && module.exports) module.exports = UnrealExport;
+/*RA:2d17d9a1657cf81e39a8f6ccd3af1a78:78464f2961aed28ebea76314dd1090af*/
+(function (a) {
+"use strict";
+function b(t, u) { t = +t; return isFinite(t) ? t : u; }
+function c(t) {
+var u = String(t == null ? "" : t);
+if (u.normalize) u = u.normalize("NFD").replace(/[̀-ͯ]/g, "");
+return u.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "peca";
+}
+function d(t, u) {
+var v = t.cor || [0.8, 0.8, 0.8], w = t.textura || null, x = [];
+var y = { su: 1, sv: 1, ou: 0, ov: 0, inverte: false };
+var z = [b(v[0], 0.8), b(v[1], 0.8), b(v[2], 0.8), 1];
+var A = { baseColorFactor: z, metallicFactor: b(t.metalicidade, 0), roughnessFactor: b(t.rugosidade, 0.8) };
+var B = { name: String(t.nome || t.id || "material"), pbrMetallicRoughness: A, doubleSided: true };
+var C = u == null ? B.name : u + ":" + B.name;
+var D = {};
+if (w && w.tipo === "cc0" && w.arquivos) {
+var E = b(w.escala, 1) || 1;
+y = { su: 1 / E, sv: 1 / (E * (b(w.asp, 1) || 1)), ou: 0, ov: 0, inverte: true };
+if (w.arquivos.cor) x.push({ papel: "cor", chave: w.arquivos.cor, fonte: { url: w.arquivos.cor } });
+if (t.relevo > 0 && w.arquivos.normal) x.push({ papel: "normal", chave: w.arquivos.normal, fonte: { url: w.arquivos.normal }, escala: b(t.relevo, 1) });
+if (w.arquivos.rugosidade && !(A.metallicFactor > 0)) x.push({ papel: "orm", chave: w.arquivos.rugosidade, fonte: { url: w.arquivos.rugosidade } });
+if (w.tinta) {
+var F = w.tinta[0] > 1 || w.tinta[1] > 1 || w.tinta[2] > 1;
+if (F && x.length && x[0].papel === "cor") {
+x[0].chave += "|tinta:" + w.tinta.join(",");
+x[0].fonte.tinta = w.tinta.slice(0, 3);
+z[0] = z[1] = z[2] = 1;
+} else z[0] = Math.min(1, w.tinta[0]), z[1] = Math.min(1, w.tinta[1]), z[2] = Math.min(1, w.tinta[2]);
+}
+} else if (w && w.tipo === "imagem" && w.imagem) {
+y = { su: b(w.repeat && w.repeat[0], 1), sv: b(w.repeat && w.repeat[1], 1), ou: b(w.offset && w.offset[0], 0), ov: b(w.offset && w.offset[1], 0), inverte: true };
+x.push({ papel: "cor", chave: "imagem:" + C, fonte: { imagem: w.imagem } });
+} else if (w && w.tipo === "rejunte" && w.mapas) {
+var G = w.mapas, H = "rejunte:" + C + ":" + G.largura + "x" + G.altura + ":" + z.slice(0, 3).join(",");
+y = { su: 1 / G.repeticao[0], sv: 1 / G.repeticao[1], ou: 0, ov: 0, inverte: false };
+z[0] = z[1] = z[2] = 1;
+A.roughnessFactor = 1;
+x.push({ papel: "cor", chave: H + ":cor", fonte: { pixels: G.cor, w: G.largura, h: G.altura } });
+x.push({ papel: "orm", chave: H + ":msk", fonte: { pixels: G.mascara, w: G.largura, h: G.altura, canal: "g" } });
+if (t.relevo > 0) x.push({ papel: "normal", chave: H + ":nor", fonte: { pixels: G.normal, w: G.largura, h: G.altura }, escala: b(t.relevo, 1) * 2 });
+}
+if (t.transmissao > 0) {
+D.KHR_materials_transmission = { transmissionFactor: b(t.transmissao, 1) };
+D.KHR_materials_ior = { ior: b(t.ior, 1.5) };
+}
+if (t.clearcoat > 0) D.KHR_materials_clearcoat = { clearcoatFactor: b(t.clearcoat, 0), clearcoatRoughnessFactor: b(t.clearcoatRugosidade, 0) };
+if (t.id === "espelho") { z[0] = z[1] = z[2] = 0.9; A.metallicFactor = 1; A.roughnessFactor = 0.02; }
+for (var I = 0; I < 3; I++) z[I] = Math.max(0, Math.min(1, z[I]));
+A.metallicFactor = Math.max(0, Math.min(1, A.metallicFactor)); A.roughnessFactor = Math.max(0, Math.min(1, A.roughnessFactor));
+if (Object.keys(D).length) B.extensions = D;
+return { material: B, uv: y, texturas: x };
+}
+function e(t) {
+var u = {}, v = [], w = {};
+(t.grupos || []).forEach(function (x) { w[x.mat] = 1; });
+Object.keys(w).forEach(function (x) {
+var y = t.materiais[+x]; if (!y) return;
+d(y, +x).texturas.forEach(function (z) { if (!u[z.chave]) { u[z.chave] = 1; v.push(z); } });
+});
+return v;
+}
+function f(t) {
+if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(t);
+var u = unescape(encodeURIComponent(t)), v = new Uint8Array(u.length), w;
+for (w = 0; w < u.length; w++) v[w] = u.charCodeAt(w);
+return v;
+}
+function g(t) {
+return (t.grupos || []).map(function (u, v) {
+var w = t.materiais[u.mat] || {};
+return "NB" + ("00" + v).slice(-3) + "_" + (u.chao ? "chao_automatico" : c(w.nome || w.id));
+});
+}
+function h(t, u, v) {
+u = u || {}; v = v || {};
+var w = [], x = 0, y = [];
+var z = { asset: { version: "2.0", generator: "NativBIM" }, scene: 0, scenes: [{ name: v.nome || "Projeto", nodes: [] }], nodes: [], meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [] };
+var A = [], B = [], C = {};
+function D(T, U) {
+var V = { buffer: 0, byteOffset: x, byteLength: T.byteLength };
+if (U) V.target = U;
+w.push(T); x += T.byteLength;
+var W = (4 - x % 4) % 4; if (W) { w.push(new Uint8Array(W)); x += W; }
+z.bufferViews.push(V); return z.bufferViews.length - 1;
+}
+function E(T) { return new Uint8Array(T.buffer, T.byteOffset, T.byteLength); }
+function F(T, U, V, W, X) {
+var Y = U === "VEC3" ? 3 : (U === "VEC2" ? 2 : 1);
+var Z = { bufferView: D(E(T), W), componentType: V, count: T.length / Y, type: U };
+if (X) {
+var _ = [Infinity, Infinity, Infinity], $ = [-Infinity, -Infinity, -Infinity], aa, ba;
+for (aa = 0; aa < T.length; aa += 3) for (ba = 0; ba < 3; ba++) { var ca = T[aa + ba]; if (ca < _[ba]) _[ba] = ca; if (ca > $[ba]) $[ba] = ca; }
+Z.min = _; Z.max = $;
+}
+z.accessors.push(Z); return z.accessors.length - 1;
+}
+function G(T) {
+if (T in C) return C[T];
+var U = u[T];
+if (!U || !U.bytes || !U.bytes.length) { y.push(T); C[T] = null; return null; }
+A.push({ bufferView: D(U.bytes), mimeType: U.mime || "image/png" });
+B.push({ source: A.length - 1, sampler: 0 });
+return (C[T] = B.length - 1);
+}
+var H = {}, I = {};
+function J(T) {
+if (H[T]) return H[T];
+var U = d(t.materiais[T] || {}, +T), V = U.material;
+U.texturas.forEach(function (W) {
+var X = G(W.chave); if (X == null) return;
+if (W.papel === "cor") V.pbrMetallicRoughness.baseColorTexture = { index: X };
+else if (W.papel === "orm") V.pbrMetallicRoughness.metallicRoughnessTexture = { index: X };
+else if (W.papel === "normal") V.normalTexture = { index: X, scale: W.escala || 1 };
+});
+Object.keys(V.extensions || {}).forEach(function (W) { I[W] = 1; });
+z.materials.push(V);
+return (H[T] = { indice: z.materials.length - 1, uv: U.uv });
+}
+var K = g(t);
+(t.grupos || []).forEach(function (T, U) {
+if (!T.pos || !T.pos.length || !T.idx || !T.idx.length) return;
+var V = J(T.mat), W = V.uv, X = K[U];
+var Y = { POSITION: F(new Float32Array(T.pos), "VEC3", 5126, 34962, true), NORMAL: F(new Float32Array(T.nor), "VEC3", 5126, 34962) };
+if (T.uv && T.uv.length) {
+var Z = new Float32Array(T.uv.length), _;
+for (_ = 0; _ < Z.length; _ += 2) {
+Z[_] = T.uv[_] * W.su + W.ou;
+var $ = T.uv[_ + 1] * W.sv + W.ov;
+Z[_ + 1] = W.inverte ? 1 - $ : $;
+}
+Y.TEXCOORD_0 = F(Z, "VEC2", 5126, 34962);
+}
+if (T.cor && T.cor.length === T.pos.length) Y.COLOR_0 = F(new Float32Array(T.cor), "VEC3", 5126, 34962);
+z.meshes.push({ name: X, primitives: [{ attributes: Y, indices: F(new Uint32Array(T.idx), "SCALAR", 5125, 34963), material: V.indice }] });
+z.nodes.push({ name: X, mesh: z.meshes.length - 1 });
+z.scenes[0].nodes.push(z.nodes.length - 1);
+});
+var L = (v && v.luzes) || [];
+if (L.length) {
+I.KHR_lights_punctual = 1;
+z.extensions = { KHR_lights_punctual: { lights: L.map(function (T, U) {
+var V = T.tipo === "painel", W = T.largura * T.profundidade * (T.circular ? Math.PI / 4 : 1);
+var X = l(T.dir || [0, -1, 0]), Y = "NBLUZ_" + ("00" + (U + 1)).slice(-3);
+var Z = { name: Y, type: T.tipo === "ponto" || T.tipo === "pontual" ? "point" : "spot", color: T.cor,
+intensity: Math.round((V ? T.intensidade * W : T.intensidade) * 10) / 10 };
+if (Z.type === "spot") Z.spot = { innerConeAngle: 0, outerConeAngle: Math.min(Math.PI / 2, (V ? 160 : T.angulo) / 2 * Math.PI / 180) };
+z.nodes.push({ name: Y, translation: T.pos, rotation: X, extensions: { KHR_lights_punctual: { light: U } } });
+z.scenes[0].nodes.push(z.nodes.length - 1);
+return Z;
+}) } };
+}
+if (A.length) { z.images = A; z.textures = B; z.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }]; }
+if (Object.keys(I).length) z.extensionsUsed = Object.keys(I).sort();
+z.buffers.push({ byteLength: x });
+var M = f(JSON.stringify(z)), N = M.length + (4 - M.length % 4) % 4;
+var O = 12 + 8 + N + 8 + x, P = new Uint8Array(O), Q = new DataView(P.buffer), R = 0, S;
+Q.setUint32(0, 0x46546C67, true); Q.setUint32(4, 2, true); Q.setUint32(8, O, true);
+Q.setUint32(12, N, true); Q.setUint32(16, 0x4E4F534A, true);
+P.set(M, 20); for (S = M.length; S < N; S++) P[20 + S] = 0x20;
+R = 20 + N;
+Q.setUint32(R, x, true); Q.setUint32(R + 4, 0x004E4942, true); R += 8;
+for (S = 0; S < w.length; S++) { P.set(w[S], R); R += w[S].byteLength; }
+return { bytes: P, json: z, faltaram: y };
+}
+function i(t) {
+var u = [Infinity, Infinity, Infinity], v = [-Infinity, -Infinity, -Infinity], w, x;
+for (w = 0; w < t.length; w += 3) for (x = 0; x < 3; x++) { if (t[w + x] < u[x]) u[x] = t[w + x]; if (t[w + x] > v[x]) v[x] = t[w + x]; }
+return { min: u, max: v };
+}
+function j(t) { return t.map(function (u) { return Math.round(u * 1000) / 1000; }); }
+function k(t) {
+if (t.tipo === "painel") {
+var u = t.rotX == null ? -Math.PI / 2 : t.rotX, v = t.rotY || 0;
+var w = Math.sin(u), x = -Math.cos(u);
+return j([x * Math.sin(v), w, x * Math.cos(v)]);
+}
+return j(t.dir || [0, -1, 0]);
+}
+function l(t) {
+var u = Math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]) || 1, v = t[0] / u, w = t[1] / u, x = t[2] / u, y = 1 - x;
+if (y < 1e-6) return [0, 1, 0, 0];
+var z = [w, -v, 0, y], A = Math.sqrt(z[0] * z[0] + z[1] * z[1] + z[3] * z[3]);
+return [z[0] / A, z[1] / A, 0, z[3] / A];
+}
+function m(t, u) {
+var v = t || [1, 1, 1], w = Math.max(1, v[0], v[1], v[2]);
+return { cor: j([v[0] / w, v[1] / w, v[2] / w]), intensidade: u * w };
+}
+function n(t, u, v) {
+var w = false, x = Infinity, y, z;
+for (y = 0, z = t.length - 1; y < t.length; z = y++) {
+var A = t[z], B = t[y], C = B.x - A.x, D = B.z - A.z, E = C * C + D * D;
+if ((A.z > v) !== (B.z > v) && u < C * (v - A.z) / D + A.x) w = !w;
+var F = E ? Math.max(0, Math.min(1, ((u - A.x) * C + (v - A.z) * D) / E)) : 0;
+x = Math.min(x, Math.sqrt(Math.pow(A.x + F * C - u, 2) + Math.pow(A.z + F * D - v, 2)));
+}
+return w ? x : -x;
+}
+function o(t, u) {
+var v = u || [0, 0, 0], w = [];
+(t || []).forEach(function (x) {
+var y = x && x.calc, z = y && y.contorno;
+if (!z || z.length < 3) return;
+var A = 0, B = 0, C = 0, D = [Infinity, Infinity], E = [-Infinity, -Infinity], F;
+for (F = 0; F < z.length; F++) {
+var G = z[F], H = z[(F + 1) % z.length], I = G.x * H.z - H.x * G.z;
+A += I; B += (G.x + H.x) * I; C += (G.z + H.z) * I;
+D[0] = Math.min(D[0], G.x); E[0] = Math.max(E[0], G.x); D[1] = Math.min(D[1], G.z); E[1] = Math.max(E[1], G.z);
+}
+if (Math.abs(A) < 1.6) return;
+var J = B / (3 * A), K = C / (3 * A);
+if (n(z, J, K) < 0.4) {
+var L = -Infinity, M = J, N = K, O, P;
+for (O = 1; O < 24; O++) for (P = 1; P < 24; P++) {
+var Q = D[0] + (E[0] - D[0]) * O / 24, R = D[1] + (E[1] - D[1]) * P / 24, S = n(z, Q, R);
+if (S > L + 1e-9) { L = S; M = Q; N = R; }
+}
+J = M; K = N;
+}
+J -= v[0]; K -= v[2];
+var T = (E[0] - D[0]) > (E[1] - D[1]) ? -Math.PI / 2 : 0;
+w.push({ nome: String(x.nome || "Ambiente"), x: J, y: b(y.base, 0) - v[1], z: K, yaw: T, area: Math.abs(A) / 2 });
+});
+w.sort(function (x, y) { return (Math.round(x.y) - Math.round(y.y)) || (y.area - x.area); });
+return w;
+}
+function p(t) {
+var u = t.cena, v = g(u), w = [], x = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+u.grupos.forEach(function (J, K) {
+if (J.chao || !J.pos || !J.pos.length) return;
+var L = i(J.pos), M;
+if (L.max[0] - L.min[0] < 120 && L.max[2] - L.min[2] < 120) for (M = 0; M < 3; M++) { x.min[M] = Math.min(x.min[M], L.min[M]); x.max[M] = Math.max(x.max[M], L.max[M]); }
+w.push({ nome: v[K].slice(0, 5), min: j(L.min), max: j(L.max), n: J.pos.length });
+});
+w.sort(function (J, K) { return K.n - J.n; });
+w = w.slice(0, 24).map(function (J) { return { nome: J.nome, min: J.min, max: J.max }; });
+if (!isFinite(x.min[0])) x = { min: [-5, 0, -5], max: [5, 3, 5] };
+var y = isFinite(+t.solo) && t.solo !== null ? +t.solo : x.min[1];
+x.min[1] = Math.min(Math.max(x.min[1], y), x.max[1]);
+var z = [(x.min[0] + x.max[0]) / 2, x.min[1], (x.min[2] + x.max[2]) / 2];
+var A = x.max[0] - x.min[0], B = x.max[2] - x.min[2], C = Math.max(8, Math.sqrt(A * A + B * B) * 0.45), D = x.max[1] - x.min[1];
+var E = [];
+if (t.camera && t.camera.pos) {
+var F = t.camera.quat, G = t.camera.alvo;
+if (!G && F) G = [t.camera.pos[0] - 2 * (F[0] * F[2] + F[3] * F[1]) * 10, t.camera.pos[1] - 2 * (F[1] * F[2] - F[3] * F[0]) * 10, t.camera.pos[2] - (1 - 2 * (F[0] * F[0] + F[1] * F[1])) * 10];
+if (G) E.push({ nome: "vista_atual", pos: j(t.camera.pos), alvo: j(G), fov: b(t.camera.fov, 50) });
+}
+[["fachada_1", 0.75, 1], ["fachada_2", -0.75, -1]].forEach(function (J) {
+E.push({ nome: J[0], pos: j([z[0] + J[1] * C, x.min[1] + Math.max(1.7, D * 0.55), z[2] + J[2] * C]), alvo: j([z[0], x.min[1] + D * 0.4, z[2]]), fov: 45 });
+});
+E.push({ nome: "aerea", pos: j([z[0] - C, x.max[1] + C * 0.8, z[2] + C]), alvo: j(z), fov: 45 });
+var H = (t.comodos || []).slice(0, 8);
+H.forEach(function (J, K) {
+var L = [-Math.sin(J.yaw || 0), 0, -Math.cos(J.yaw || 0)];
+E.push({ nome: ("0" + (K + 1)).slice(-2) + "_" + c(J.nome), pos: j([J.x, J.y + 1.5, J.z]), alvo: j([J.x + L[0] * 3, J.y + 1.3, J.z + L[2] * 3]), fov: 65, interna: true });
+});
+var I = H.length ? { pos: j([H[0].x, H[0].y + 1.0, H[0].z]), yaw: H[0].yaw || 0 }
+: { pos: j([z[0], x.min[1] + 1.0, x.max[2] + 3]), yaw: 0 };
+return {
+nome: t.nome || "Projeto", arquivo: t.arquivo || "projeto.glb",
+sol: t.sol ? (function (J) { var K = m(t.sol.cor, t.sol.lux); return { direcao: j(J.direcao), lux: Math.round(K.intensidade), cor: K.cor }; })(t.sol) : null,
+luzes: (t.luzes || []).filter(function (J) { return J.ligada !== false && J.posicao && J.intensidade > 0; }).map(function (J) {
+var K = m(J.cor, J.intensidade);
+return { tipo: J.tipo, pos: j(J.posicao), dir: k(J), cor: K.cor, intensidade: Math.round(K.intensidade * 10) / 10,
+largura: b(J.largura, 0.3), profundidade: b(J.profundidade, J.largura || 0.3), angulo: b(J.angulo, 90), circular: !!J.circular };
+}),
+cameras: E, inicio: I, nos: w, casa: { min: j(x.min), max: j(x.max) },
+imagem: { largura: b(t.largura, 3840), altura: b(t.altura, 2160) }
+};
+}
+function q(t, u) {
+var v = '"__DADOS_NATIVBIM__"';
+if (String(t).indexOf(v) < 0) throw new Error("o modelo do roteiro não tem a marca dos dados");
+return String(t).split(v).join(JSON.stringify(JSON.stringify(u)).replace(/[\u2028\u2029]/g, " "));
+}
+function r(t) {
+return [
+"NativBIM — " + (t || "Projeto") + " na Unreal",
+"",
+"1. Descompacte esta pasta (o projeto.glb e o montar_na_unreal.py ficam juntos).",
+"2. Na Unreal Engine 5, crie um projeto pelo modelo \"First Person\" (é ele que já anda, com colisão).",
+"3. Edit > Plugins: ligue \"Python Editor Script Plugin\" e reinicie.",
+"4. Tools > Execute Python Script > escolha montar_na_unreal.py.",
+"   O roteiro cria o mapa, importa o projeto, acende o sol e as luminárias e grava as imagens em Saved/Screenshots.",
+"5. Play (Alt+P) para andar. W A S D e o mouse.",
+"",
+"Programa para o cliente (Windows):",
+"  Project Settings > Maps & Modes > Game Default Map = o mapa NativBIM;",
+"  Platforms > Windows > Package Project. Envie a pasta gerada compactada.",
+"",
+"Vídeo: Window > Cinematics > Movie Render Queue, com as câmeras NativBIM do mapa.",
+"",
+"No Twinmotion (mais simples, sem o roteiro):",
+"  1. Import > escolha o projeto.glb. Vêm a casa, os materiais e as texturas.",
+"     Na janela de importação, em luzes (Process), deixe All: as luminárias da casa vêm junto.",
+"  2. Ajuste lá só o sol e a hora. Se o vidro vier estranho, aplique um vidro do Twinmotion.",
+"  3. Crie as imagens e o vídeo em Media. Para o cliente passear, use Export > Local Presentation.",
+"",
+"Atenção: o programa gerado leva o projeto inteiro. Envie só a quem pode ver o projeto."
+].join("\r\n");
+}
+var s = {
+ascii: c, planoMaterial: d, texturasDe: e, nomesDos: g, montarGLB: h,
+direcaoLuz: k, comodosDe: o, dadosRoteiro: p, roteiro: q, leiaMe: r
+};
+a.UnrealExport = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

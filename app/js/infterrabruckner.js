@@ -1,224 +1,159 @@
-/* =====================================================================
- * infterrabruckner.js — TERRAPLENAGEM, ETAPA 2 (NativBIM Infra): DIAGRAMA
- * DE BRÜCKNER, MOMENTO DE TRANSPORTE e DMT. Motor PURO (ES5, Node-testável).
- *
- * DOIS MÉTODOS (o memorial declara o que foi usado):
- *
- * (a) OBRA LINEAR / ESTAÇÕES — linear(estacoes, opts)
- *   Entrada: as estações das seções (js/infterraplenagem.js · secoes()), com o
- *   volume de corte e de aterro do trecho que TERMINA em cada estação
- *   (volCorteMedias / volAterroMedias: médias das áreas — não o volume exato).
- *   · ORDENADA acumulada y_i = y_(i-1) + corte_i − Fh·aterro_i (corte positivo;
- *     o aterro entra em m³ de corte equivalente, por Fh = corte por m³ de aterro
- *     compactado). Entre estações a ordenada é LINEAR (aproximação declarada).
- *   · LINHA DE COMPENSAÇÃO horizontal y = c. Padrão: a linha que passa pela
- *     ordenada do início — "zera nas pontas" quando a obra fecha (y_fim = y_0);
- *     quando não fecha, a sobra do fim é BOTA-FORA (corte a mais) ou EMPRÉSTIMO
- *     (aterro a mais) e o memorial diz isso. `opts.linha` fixa outra ordenada.
- *   · TRECHO DE COMPENSAÇÃO: entre dois cruzamentos consecutivos da curva com a
- *     linha. Volume transportado = a maior distância vertical da curva à linha
- *     no trecho; MOMENTO = a área entre a curva e a linha (m³·m, sai também em
- *     m³·km); DMT do trecho = momento / volume. Global: Σ momento / Σ volume.
- *   · Quando a curva sai da linha e não volta (cabeça/cauda), uma segunda linha
- *     pela ordenada da ponta recolhe o que ainda compensa por dentro (até 4 níveis);
- *     o que sobra líquido vai a bota-fora / empréstimo.
- *   NÃO implementado: linha de "menor momento" automática (não confundir com a
- *   linha que zera nas pontas); fica como pendência do memorial.
- *
- * (b) ÁREA (plataformas, loteamento) — area(pecas, fh, opts)
- *   Método dos CENTROS DE MASSA. As peças de volume da superfície final (corte e
- *   aterro, cada uma com o centroide do VOLUME, exato) são agrupadas em ZONAS de
- *   mesmo sinal (células vizinhas da planta, 8 vizinhos — a divisão em zonas é
- *   uma aproximação de agrupamento; o volume e o centroide de cada zona são
- *   exatos). O volume de corte vai para os aterros pelo problema de transporte
- *   resolvido de forma GULOSA: o par (zona de corte, zona de aterro) de menor
- *   distância entre centroides recebe o máximo possível, e assim por diante.
- *   Isso é uma APROXIMAÇÃO (não é a solução ótima do problema de transporte);
- *   o momento obtido é um limite superior do mínimo. DMT = Σ(v·d) / Σ v.
- *   A distância é a RETA entre os centroides (não o trajeto de obra).
- *
- * FAIXA DE DMT (para o orçamento): os limites vêm das descrições da base SINAPI
- *   vigente — "DMT ATÉ 200M" (escavação horizontal, m³), "DMT ATÉ 30 KM" e
- *   "ADICIONAL PARA DMT EXCEDENTE A 30 KM" (transporte, M3XKM). Nenhum código é
- *   escolhido aqui: a chave estável sai para o mapa propor candidatos.
- *
- * Teste: node tools/test-infterrabruckner.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fmt(v, c) { return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  var TOL = 1e-9;
-
-  /* ------------------------------------------------------------------ FAIXAS */
-  var FAIXAS = {
-    ate_200m: { id: "ate_200m", rotulo: "DMT até 200 m (escavação horizontal com carga e transporte, por m³)", unidade: "m3", ate: 200 },
-    m3xkm_ate_30km: { id: "m3xkm_ate_30km", rotulo: "DMT de 200 m até 30 km (transporte por m³·km)", unidade: "m3xkm", ate: 30000 },
-    m3xkm_acima_30km: { id: "m3xkm_acima_30km", rotulo: "DMT acima de 30 km (transporte até 30 km + adicional excedente, por m³·km)", unidade: "m3xkm", ate: Infinity }
-  };
-  function faixaDe(dmt_m) {
-    var d = Number(dmt_m);
-    if (!fin(d) || d < 0) return null;
-    return d <= FAIXAS.ate_200m.ate ? FAIXAS.ate_200m : (d <= FAIXAS.m3xkm_ate_30km.ate ? FAIXAS.m3xkm_ate_30km : FAIXAS.m3xkm_acima_30km);
-  }
-
-  /* ---------------------------------------------------------------- LINEAR */
-  /* Percorre a polilinha [{s, y}] contra o nível: devolve os trechos entre cruzamentos consecutivos (e as ordenadas inseridas). */
-  function trechosDe(pts, nivel, prof, saida) {
-    if (pts.length < 2) return;
-    var P = [], k;
-    for (k = 0; k < pts.length; k++) {
-      P.push({ s: pts[k].s, f: pts[k].y - nivel });
-      if (k + 1 < pts.length) {
-        var f0 = pts[k].y - nivel, f1 = pts[k + 1].y - nivel;
-        if (Math.abs(f0) > TOL && Math.abs(f1) > TOL && f0 * f1 < 0) {
-          var t = f0 / (f0 - f1);
-          P.push({ s: pts[k].s + t * (pts[k + 1].s - pts[k].s), f: 0, ins: true });
-        }
-      }
-    }
-    var zeros = [];
-    P.forEach(function (q, i) { if (Math.abs(q.f) <= TOL) { q.f = 0; zeros.push(i); } });
-    if (!zeros.length) {
-      var ult = pts[pts.length - 1].y;
-      if (prof < 4 && Math.abs(ult - nivel) > TOL) trechosDe(pts, ult, prof + 1, saida);
-      return;
-    }
-    var a;
-    for (a = 0; a + 1 < zeros.length; a++) {
-      var i0 = zeros[a], i1 = zeros[a + 1], area = 0, pico = 0, sinal = 0;
-      for (k = i0; k < i1; k++) {
-        var L = P[k + 1].s - P[k].s, fa = Math.abs(P[k].f), fb = Math.abs(P[k + 1].f);
-        area += (fa + fb) / 2 * L;
-        if (fa > pico) pico = fa; if (fb > pico) pico = fb;
-        if (!sinal) { if (P[k].f !== 0) sinal = P[k].f > 0 ? 1 : -1; else if (P[k + 1].f !== 0) sinal = P[k + 1].f > 0 ? 1 : -1; }
-      }
-      if (pico > TOL) saida.push({ s0: P[i0].s, s1: P[i1].s, nivel: nivel, volume: pico, momento: area, dmt: area / pico, sentido: sinal > 0 ? "avante" : "ré" });
-    }
-    /* cabeça e cauda: o que ainda compensa por dentro, com a linha pela ordenada da ponta */
-    var zi = zeros[0], zf = zeros[zeros.length - 1];
-    if (prof < 4) {
-      if (zi > 0) { var cab = P.slice(0, zi + 1).map(function (q, i) { return { s: q.s, y: i === zi ? nivel : (q.f + nivel) }; }); if (Math.abs(cab[0].y - nivel) > TOL) trechosDe(cab, cab[0].y, prof + 1, saida); }
-      if (zf < P.length - 1) { var cau = P.slice(zf).map(function (q) { return { s: q.s, y: q.f + nivel }; }); if (Math.abs(cau[cau.length - 1].y - nivel) > TOL) trechosDe(cau, cau[cau.length - 1].y, prof + 1, saida); }
-    }
-  }
-
-  /* estacoes: [{ s, volC, volA }] (volC/volA = volume do intervalo que TERMINA nesta estação; a 1ª é 0) */
-  function linear(estacoes, opts) {
-    opts = opts || {};
-    var E = arr(estacoes).filter(function (e) { return e && fin(Number(e.s)); }).map(function (e) { return { s: Number(e.s), volC: num(e.volC, 0), volA: num(e.volA, 0), estaca: e.estaca }; });
-    if (E.length < 2) return { ok: false, motivo: "Menos de duas estações: não há diagrama." };
-    var fh = Number(opts.fh) > 0 ? Number(opts.fh) : 1, pts = [], y = 0, i;
-    for (i = 0; i < E.length; i++) { if (i > 0) y += E[i].volC - fh * E[i].volA; pts.push({ s: E[i].s, y: y, estaca: E[i].estaca }); }
-    var y0 = pts[0].y, yF = pts[pts.length - 1].y, manual = fin(Number(opts.linha)) && opts.linha !== null && opts.linha !== "";
-    var vtot = 0; E.forEach(function (e) { vtot += e.volC + fh * e.volA; });
-    var fecha = Math.abs(yF - y0) <= Math.max(1e-6, 1e-6 * vtot);
-    var c = manual ? Number(opts.linha) : y0;
-    var modo = manual ? "manual" : (fecha ? "pontas" : "inicio");
-    var tr = [];
-    trechosDe(pts, c, 0, tr);
-    tr.sort(function (a, b) { return a.s0 - b.s0 || a.s1 - b.s1; });
-    var volume = 0, momento = 0; tr.forEach(function (t) { volume += t.volume; momento += t.momento; });
-    var cab = c - y0, cau = yF - c, bota = 0, emp = 0;
-    [cab, cau].forEach(function (r) { if (r > 1e-9) bota += r; else if (r < -1e-9) emp += -r; });
-    if (!manual && fecha) { bota = 0; emp = 0; }
-    return {
-      ok: true, metodo: "linear", fh: fh, modo: modo, linha: c, ordenadas: pts, trechos: tr,
-      volume: volume, momento: momento, momentoKm: momento / 1000, dmt: volume > 0 ? momento / volume : null,
-      botaFora: bota, emprestimo: emp, fecha: fecha, saldo: yF - y0,
-      texto: "Diagrama de Brückner pelas estações: ordenada = Σ (corte − " + fmt(fh, 2) + " · aterro), com os volumes pelas médias das áreas; a ordenada é linear entre estações. Linha de compensação horizontal em " + fmt(c, 3) + " m³ (" +
-        (modo === "pontas" ? "passa pelas duas pontas: a obra fecha" : (modo === "inicio" ? "passa pela ordenada do início; a obra não fecha, a sobra do fim é bota-fora ou empréstimo" : "informada")) + "). Volume transportado de cada trecho = a maior distância da curva à linha; momento = área entre a curva e a linha; DMT = momento / volume."
-    };
-  }
-
-  /* ------------------------------------------------------------------ ÁREA */
-  /* pecas: [{ s: 1 corte | -1 aterro, v, x, z }] → zonas { corte: [..], aterro: [..] } (cada zona: { sinal, volume, x, z, n }) */
-  function zonas(pecas, opts) {
-    opts = opts || {};
-    var P = arr(pecas).filter(function (p) { return p && p.v > 0 && fin(p.x) && fin(p.z); });
-    var out = { corte: [], aterro: [], celula: 0 };
-    if (!P.length) return out;
-    var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    P.forEach(function (p) { if (p.x < x0) x0 = p.x; if (p.z < z0) z0 = p.z; if (p.x > x1) x1 = p.x; if (p.z > z1) z1 = p.z; });
-    var ext = Math.max(x1 - x0, z1 - z0, 1e-6), cel = num(opts.celula, 0) > 0 ? Number(opts.celula) : 2 * ext / Math.sqrt(P.length);
-    out.celula = cel;
-    var cels = {}, lista = [];
-    P.forEach(function (p) {
-      var ci = Math.floor((p.x - x0) / cel), cj = Math.floor((p.z - z0) / cel), key = (p.s > 0 ? "c" : "a") + ci + "|" + cj, c = cels[key];
-      if (!c) { c = cels[key] = { s: p.s > 0 ? 1 : -1, i: ci, j: cj, v: 0, vx: 0, vz: 0, n: 0, pai: null }; lista.push(c); c.pai = c; }
-      c.v += p.v; c.vx += p.v * p.x; c.vz += p.v * p.z; c.n++;
-    });
-    function raiz(c) { while (c.pai !== c) { c.pai = c.pai.pai; c = c.pai; } return c; }
-    lista.forEach(function (c) {
-      for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
-        if (!di && !dj) continue;
-        var v = cels[(c.s > 0 ? "c" : "a") + (c.i + di) + "|" + (c.j + dj)]; if (!v) continue;
-        var ra = raiz(c), rb = raiz(v); if (ra !== rb) rb.pai = ra;
-      }
-    });
-    var Z = {};
-    lista.forEach(function (c) { var r = raiz(c), k = (r.s > 0 ? "c" : "a") + r.i + "|" + r.j; var z = Z[k] = Z[k] || { sinal: r.s, volume: 0, vx: 0, vz: 0, n: 0 }; z.volume += c.v; z.vx += c.vx; z.vz += c.vz; z.n += c.n; });
-    Object.keys(Z).forEach(function (k) {
-      var z = Z[k], o = { sinal: z.sinal, volume: z.volume, x: z.vx / z.volume, z: z.vz / z.volume, n: z.n };
-      (z.sinal > 0 ? out.corte : out.aterro).push(o);
-    });
-    out.corte.sort(function (a, b) { return b.volume - a.volume; }); out.aterro.sort(function (a, b) { return b.volume - a.volume; });
-    out.corte.forEach(function (z, i) { z.id = "C" + (i + 1); }); out.aterro.forEach(function (z, i) { z.id = "A" + (i + 1); });
-    return out;
-  }
-
-  /* o problema de transporte, guloso pelo par mais próximo. zC/zA: [{id, volume, x, z}]. O aterro precisa de Fh × volume em m³ de corte. */
-  function transporte(zC, zA, fh) {
-    fh = Number(fh) > 0 ? Number(fh) : 1;
-    var S = arr(zC).map(function (z) { return { z: z, rest: z.volume }; }), D = arr(zA).map(function (z) { return { z: z, rest: z.volume * fh }; }), pares = [];
-    S.forEach(function (s, i) { D.forEach(function (d, j) { pares.push({ i: i, j: j, d: Math.sqrt(Math.pow(s.z.x - d.z.x, 2) + Math.pow(s.z.z - d.z.z, 2)) }); }); });
-    pares.sort(function (a, b) { return a.d - b.d || a.i - b.i || a.j - b.j; });
-    var mov = [], vol = 0, mom = 0;
-    pares.forEach(function (p) {
-      var s = S[p.i], d = D[p.j], t = Math.min(s.rest, d.rest);
-      if (!(t > 1e-9)) return;
-      s.rest -= t; d.rest -= t; vol += t; mom += t * p.d;
-      mov.push({ de: s.z.id, para: d.z.id, volume: t, distancia: p.d, momento: t * p.d });
-    });
-    var bota = 0, emp = 0; S.forEach(function (s) { if (s.rest > 1e-9) bota += s.rest; }); D.forEach(function (d) { if (d.rest > 1e-9) emp += d.rest / fh; });
-    return { movimentos: mov, volume: vol, momento: mom, momentoKm: mom / 1000, dmt: vol > 0 ? mom / vol : null, botaFora: bota, emprestimo: emp };
-  }
-
-  function area(pecas, fh, opts) {
-    opts = opts || {};
-    var Z = zonas(pecas, opts);
-    if (!Z.corte.length && !Z.aterro.length) return { ok: false, motivo: "Sem volume de corte nem de aterro." };
-    var T = transporte(Z.corte, Z.aterro, fh);
-    T.ok = true; T.metodo = "area"; T.fh = Number(fh) > 0 ? Number(fh) : 1; T.zonas = Z; T.celula = Z.celula;
-    T.texto = "Método dos centros de massa: " + Z.corte.length + " zona(s) de corte e " + Z.aterro.length + " de aterro da superfície final (agrupamento por células de " + fmt(Z.celula, 2) + " m = 2 × o espaçamento médio das peças, 8 vizinhos); o volume e o centroide do volume de cada zona são exatos. O corte vai aos aterros (Fh = " + fmt(T.fh, 2) + ") pelo par de menor distância entre centroides — solução GULOSA, aproximação do problema de transporte (o momento é um limite superior do mínimo). A distância é a reta entre centroides, não o trajeto de obra. DMT = Σ(volume · distância) / Σ volume.";
-    return T;
-  }
-
-  /* o resumo que o orçamento e o memorial leem (chave estável do transporte). dmtBota/dmtEmprestimo (m): informados pelo usuário; faltou → PENDENTE. */
-  function resumo(T, opts) {
-    opts = opts || {};
-    if (!T || !T.ok) return null;
-    var dmt = T.dmt, fx = dmt != null ? faixaDe(dmt) : null, o = {
-      metodo: T.metodo, fh: T.fh, volume: T.volume, momento: T.momento, momentoKm: T.momentoKm, dmt_m: dmt, faixa: fx ? fx.id : null, faixaRotulo: fx ? fx.rotulo : null,
-      botaFora: T.botaFora, emprestimo: T.emprestimo, pendencias: []
-    };
-    o.chave = dmt != null ? { escav_carga_transp: true, dmt_m: Math.round(dmt * 1000) / 1000, faixa: fx.id } : null;
-    o.unidade = fx ? fx.unidade : null;
-    o.quantidade = fx ? (fx.unidade === "m3" ? T.volume : T.momentoKm) : null;
-    if (T.botaFora > 1e-6) { var dB = num(opts.dmtBotaFora, null); o.botaForaDmt_m = dB; if (dB == null) o.pendencias.push("Bota-fora de " + fmt(T.botaFora, 3) + " m³: a DMT até o bota-fora não foi informada — o transporte dessa parcela fica PENDENTE."); }
-    if (T.emprestimo > 1e-6) { var dE = num(opts.dmtEmprestimo, null); o.emprestimoDmt_m = dE; if (dE == null) o.pendencias.push("Empréstimo de " + fmt(T.emprestimo, 3) + " m³ (aterro): a DMT até a jazida não foi informada — o transporte dessa parcela fica PENDENTE."); }
-    return o;
-  }
-
-  /* as estações das seções (InfTerraplenagem.secoes) para o linear() */
-  function estacoesDeSecoes(sc) {
-    return arr(sc && sc.secoes).map(function (s) { return { s: s.s, volC: s.volCorteMedias || 0, volA: s.volAterroMedias || 0, estaca: s.estaca }; });
-  }
-
-  var InfTerraBruckner = { FAIXAS: FAIXAS, faixaDe: faixaDe, linear: linear, zonas: zonas, transporte: transporte, area: area, resumo: resumo, estacoesDeSecoes: estacoesDeSecoes };
-  global.InfTerraBruckner = InfTerraBruckner;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfTerraBruckner;
+/*RA:e6881f98fff87b77868cdb0c1e6542c8:ccac65526851afce71b57eb5322641f8*/
+(function (a) {
+"use strict";
+function b(q) { return typeof q === "number" && isFinite(q); }
+function c(q, r) { if (q == null || q === "") return r; var s = Number(q); return isFinite(s) ? s : r; }
+function d(q) { return Array.isArray(q) ? q : []; }
+function e(q, r) { return (Math.round(q * Math.pow(10, r)) / Math.pow(10, r)).toFixed(r).replace(".", ","); }
+var f = 1e-9;
+var g = {
+ate_200m: { id: "ate_200m", rotulo: "DMT até 200 m (escavação horizontal com carga e transporte, por m³)", unidade: "m3", ate: 200 },
+m3xkm_ate_30km: { id: "m3xkm_ate_30km", rotulo: "DMT de 200 m até 30 km (transporte por m³·km)", unidade: "m3xkm", ate: 30000 },
+m3xkm_acima_30km: { id: "m3xkm_acima_30km", rotulo: "DMT acima de 30 km (transporte até 30 km + adicional excedente, por m³·km)", unidade: "m3xkm", ate: Infinity }
+};
+function h(q) {
+var r = Number(q);
+if (!b(r) || r < 0) return null;
+return r <= g.ate_200m.ate ? g.ate_200m : (r <= g.m3xkm_ate_30km.ate ? g.m3xkm_ate_30km : g.m3xkm_acima_30km);
+}
+function i(q, r, s, t) {
+if (q.length < 2) return;
+var u = [], v;
+for (v = 0; v < q.length; v++) {
+u.push({ s: q[v].s, f: q[v].y - r });
+if (v + 1 < q.length) {
+var w = q[v].y - r, x = q[v + 1].y - r;
+if (Math.abs(w) > f && Math.abs(x) > f && w * x < 0) {
+var y = w / (w - x);
+u.push({ s: q[v].s + y * (q[v + 1].s - q[v].s), f: 0, ins: true });
+}
+}
+}
+var z = [];
+u.forEach(function (O, P) { if (Math.abs(O.f) <= f) { O.f = 0; z.push(P); } });
+if (!z.length) {
+var A = q[q.length - 1].y;
+if (s < 4 && Math.abs(A - r) > f) i(q, A, s + 1, t);
+return;
+}
+var B;
+for (B = 0; B + 1 < z.length; B++) {
+var C = z[B], D = z[B + 1], E = 0, F = 0, G = 0;
+for (v = C; v < D; v++) {
+var H = u[v + 1].s - u[v].s, I = Math.abs(u[v].f), J = Math.abs(u[v + 1].f);
+E += (I + J) / 2 * H;
+if (I > F) F = I; if (J > F) F = J;
+if (!G) { if (u[v].f !== 0) G = u[v].f > 0 ? 1 : -1; else if (u[v + 1].f !== 0) G = u[v + 1].f > 0 ? 1 : -1; }
+}
+if (F > f) t.push({ s0: u[C].s, s1: u[D].s, nivel: r, volume: F, momento: E, dmt: E / F, sentido: G > 0 ? "avante" : "ré" });
+}
+var K = z[0], L = z[z.length - 1];
+if (s < 4) {
+if (K > 0) { var M = u.slice(0, K + 1).map(function (O, P) { return { s: O.s, y: P === K ? r : (O.f + r) }; }); if (Math.abs(M[0].y - r) > f) i(M, M[0].y, s + 1, t); }
+if (L < u.length - 1) { var N = u.slice(L).map(function (O) { return { s: O.s, y: O.f + r }; }); if (Math.abs(N[N.length - 1].y - r) > f) i(N, N[N.length - 1].y, s + 1, t); }
+}
+}
+function j(q, r) {
+r = r || {};
+var s = d(q).filter(function (L) { return L && b(Number(L.s)); }).map(function (L) { return { s: Number(L.s), volC: c(L.volC, 0), volA: c(L.volA, 0), estaca: L.estaca }; });
+if (s.length < 2) return { ok: false, motivo: "Menos de duas estações: não há diagrama." };
+var t = Number(r.fh) > 0 ? Number(r.fh) : 1, u = [], v = 0, w;
+for (w = 0; w < s.length; w++) { if (w > 0) v += s[w].volC - t * s[w].volA; u.push({ s: s[w].s, y: v, estaca: s[w].estaca }); }
+var x = u[0].y, y = u[u.length - 1].y, z = b(Number(r.linha)) && r.linha !== null && r.linha !== "";
+var A = 0; s.forEach(function (L) { A += L.volC + t * L.volA; });
+var B = Math.abs(y - x) <= Math.max(1e-6, 1e-6 * A);
+var C = z ? Number(r.linha) : x;
+var D = z ? "manual" : (B ? "pontas" : "inicio");
+var E = [];
+i(u, C, 0, E);
+E.sort(function (L, M) { return L.s0 - M.s0 || L.s1 - M.s1; });
+var F = 0, G = 0; E.forEach(function (L) { F += L.volume; G += L.momento; });
+var H = C - x, I = y - C, J = 0, K = 0;
+[H, I].forEach(function (L) { if (L > 1e-9) J += L; else if (L < -1e-9) K += -L; });
+if (!z && B) { J = 0; K = 0; }
+return {
+ok: true, metodo: "linear", fh: t, modo: D, linha: C, ordenadas: u, trechos: E,
+volume: F, momento: G, momentoKm: G / 1000, dmt: F > 0 ? G / F : null,
+botaFora: J, emprestimo: K, fecha: B, saldo: y - x,
+texto: "Diagrama de Brückner pelas estações: ordenada = Σ (corte − " + e(t, 2) + " · aterro), com os volumes pelas médias das áreas; a ordenada é linear entre estações. Linha de compensação horizontal em " + e(C, 3) + " m³ (" +
+(D === "pontas" ? "passa pelas duas pontas: a obra fecha" : (D === "inicio" ? "passa pela ordenada do início; a obra não fecha, a sobra do fim é bota-fora ou empréstimo" : "informada")) + "). Volume transportado de cada trecho = a maior distância da curva à linha; momento = área entre a curva e a linha; DMT = momento / volume."
+};
+}
+function k(q, r) {
+r = r || {};
+var s = d(q).filter(function (E) { return E && E.v > 0 && b(E.x) && b(E.z); });
+var t = { corte: [], aterro: [], celula: 0 };
+if (!s.length) return t;
+var u = Infinity, v = Infinity, w = -Infinity, x = -Infinity;
+s.forEach(function (E) { if (E.x < u) u = E.x; if (E.z < v) v = E.z; if (E.x > w) w = E.x; if (E.z > x) x = E.z; });
+var y = Math.max(w - u, x - v, 1e-6), z = c(r.celula, 0) > 0 ? Number(r.celula) : 2 * y / Math.sqrt(s.length);
+t.celula = z;
+var A = {}, B = [];
+s.forEach(function (E) {
+var F = Math.floor((E.x - u) / z), G = Math.floor((E.z - v) / z), H = (E.s > 0 ? "c" : "a") + F + "|" + G, I = A[H];
+if (!I) { I = A[H] = { s: E.s > 0 ? 1 : -1, i: F, j: G, v: 0, vx: 0, vz: 0, n: 0, pai: null }; B.push(I); I.pai = I; }
+I.v += E.v; I.vx += E.v * E.x; I.vz += E.v * E.z; I.n++;
+});
+function C(E) { while (E.pai !== E) { E.pai = E.pai.pai; E = E.pai; } return E; }
+B.forEach(function (E) {
+for (var F = -1; F <= 1; F++) for (var G = -1; G <= 1; G++) {
+if (!F && !G) continue;
+var H = A[(E.s > 0 ? "c" : "a") + (E.i + F) + "|" + (E.j + G)]; if (!H) continue;
+var I = C(E), J = C(H); if (I !== J) J.pai = I;
+}
+});
+var D = {};
+B.forEach(function (E) { var F = C(E), G = (F.s > 0 ? "c" : "a") + F.i + "|" + F.j; var H = D[G] = D[G] || { sinal: F.s, volume: 0, vx: 0, vz: 0, n: 0 }; H.volume += E.v; H.vx += E.vx; H.vz += E.vz; H.n += E.n; });
+Object.keys(D).forEach(function (E) {
+var F = D[E], G = { sinal: F.sinal, volume: F.volume, x: F.vx / F.volume, z: F.vz / F.volume, n: F.n };
+(F.sinal > 0 ? t.corte : t.aterro).push(G);
+});
+t.corte.sort(function (E, F) { return F.volume - E.volume; }); t.aterro.sort(function (E, F) { return F.volume - E.volume; });
+t.corte.forEach(function (E, F) { E.id = "C" + (F + 1); }); t.aterro.forEach(function (E, F) { E.id = "A" + (F + 1); });
+return t;
+}
+function l(q, r, s) {
+s = Number(s) > 0 ? Number(s) : 1;
+var t = d(q).map(function (B) { return { z: B, rest: B.volume }; }), u = d(r).map(function (B) { return { z: B, rest: B.volume * s }; }), v = [];
+t.forEach(function (B, C) { u.forEach(function (D, E) { v.push({ i: C, j: E, d: Math.sqrt(Math.pow(B.z.x - D.z.x, 2) + Math.pow(B.z.z - D.z.z, 2)) }); }); });
+v.sort(function (B, C) { return B.d - C.d || B.i - C.i || B.j - C.j; });
+var w = [], x = 0, y = 0;
+v.forEach(function (B) {
+var C = t[B.i], D = u[B.j], E = Math.min(C.rest, D.rest);
+if (!(E > 1e-9)) return;
+C.rest -= E; D.rest -= E; x += E; y += E * B.d;
+w.push({ de: C.z.id, para: D.z.id, volume: E, distancia: B.d, momento: E * B.d });
+});
+var z = 0, A = 0; t.forEach(function (B) { if (B.rest > 1e-9) z += B.rest; }); u.forEach(function (B) { if (B.rest > 1e-9) A += B.rest / s; });
+return { movimentos: w, volume: x, momento: y, momentoKm: y / 1000, dmt: x > 0 ? y / x : null, botaFora: z, emprestimo: A };
+}
+function m(q, r, s) {
+s = s || {};
+var t = k(q, s);
+if (!t.corte.length && !t.aterro.length) return { ok: false, motivo: "Sem volume de corte nem de aterro." };
+var u = l(t.corte, t.aterro, r);
+u.ok = true; u.metodo = "area"; u.fh = Number(r) > 0 ? Number(r) : 1; u.zonas = t; u.celula = t.celula;
+u.texto = "Método dos centros de massa: " + t.corte.length + " zona(s) de corte e " + t.aterro.length + " de aterro da superfície final (agrupamento por células de " + e(t.celula, 2) + " m = 2 × o espaçamento médio das peças, 8 vizinhos); o volume e o centroide do volume de cada zona são exatos. O corte vai aos aterros (Fh = " + e(u.fh, 2) + ") pelo par de menor distância entre centroides — solução GULOSA, aproximação do problema de transporte (o momento é um limite superior do mínimo). A distância é a reta entre centroides, não o trajeto de obra. DMT = Σ(volume · distância) / Σ volume.";
+return u;
+}
+function n(q, r) {
+r = r || {};
+if (!q || !q.ok) return null;
+var s = q.dmt, t = s != null ? h(s) : null, u = {
+metodo: q.metodo, fh: q.fh, volume: q.volume, momento: q.momento, momentoKm: q.momentoKm, dmt_m: s, faixa: t ? t.id : null, faixaRotulo: t ? t.rotulo : null,
+botaFora: q.botaFora, emprestimo: q.emprestimo, pendencias: []
+};
+u.chave = s != null ? { escav_carga_transp: true, dmt_m: Math.round(s * 1000) / 1000, faixa: t.id } : null;
+u.unidade = t ? t.unidade : null;
+u.quantidade = t ? (t.unidade === "m3" ? q.volume : q.momentoKm) : null;
+if (q.botaFora > 1e-6) { var v = c(r.dmtBotaFora, null); u.botaForaDmt_m = v; if (v == null) u.pendencias.push("Bota-fora de " + e(q.botaFora, 3) + " m³: a DMT até o bota-fora não foi informada — o transporte dessa parcela fica PENDENTE."); }
+if (q.emprestimo > 1e-6) { var w = c(r.dmtEmprestimo, null); u.emprestimoDmt_m = w; if (w == null) u.pendencias.push("Empréstimo de " + e(q.emprestimo, 3) + " m³ (aterro): a DMT até a jazida não foi informada — o transporte dessa parcela fica PENDENTE."); }
+return u;
+}
+function o(q) {
+return d(q && q.secoes).map(function (r) { return { s: r.s, volC: r.volCorteMedias || 0, volA: r.volAterroMedias || 0, estaca: r.estaca }; });
+}
+var p = { FAIXAS: g, faixaDe: h, linear: j, zonas: k, transporte: l, area: m, resumo: n, estacoesDeSecoes: o };
+a.InfTerraBruckner = p;
+if (typeof module !== "undefined" && module.exports) module.exports = p;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

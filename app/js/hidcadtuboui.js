@@ -1,263 +1,235 @@
-/* =====================================================================
- * hidcadtuboui.js — "TUBOS PELAS LINHAS DO DWG" na tela (fiação do js/hidcadtubo.js; 01/12/2026, noite do fluxo à mão, frente F6).
- *
- * Onde o usuário acha: aba Hidrossanitário › painel Importar › "Tubos pelas linhas do DWG".
- * Fluxo: diálogo (sistema, DN, material, altura — água: altura do tubo; esgoto: cota do início + declividade + saída —, e as camadas do desenho
- * vinculado) → "Ver prévia" abre a MESMA prévia do Traçar automático (tubos translúcidos, o cartão com os avisos e o que não virou tubo; Enter cria num
- * lote só, Esc cancela, UM Ctrl+Z desfaz). Em vez de camadas, "Escolher clicando" deixa clicar linhas ou polilinhas na planta (cada clique escolhe a
- * polilinha inteira da mesma camada; clique de novo desfaz; Enter volta ao diálogo).
- * Sem vínculo CAD / sem linhas: a mensagem diz o que fazer (Propriedades › Vínculos CAD).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(n) { return global[n] || null; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function h(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, k, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", ms || 7000); } catch (e) {} }   // hid:ok 7 s de toast
-  function numBR(v) { if (v == null) return NaN; var n = Number(String(v).replace(",", ".").trim()); return isFinite(n) ? n : NaN; }
-  function brs(v, c) { return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }   // hid:ok formatação
-
-  var SISTEMAS = ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"];
-  /* o nome da camada que parece ser do sistema (marca já na lista; o usuário confere) */
-  var RX_CAMADA = { agua_fria: /(^|[^A-Z])AF([^A-Z]|$)|AGUA.?FRIA|FRIA|HID.*AF|AGUA/i, agua_quente: /(^|[^A-Z])AQ([^A-Z]|$)|QUENTE/i, esgoto: /(^|[^A-Z])ES([^A-Z]|$)|ESGOTO|SANIT/i, ventilacao: /(^|[^A-Z])(VE|VT)([^A-Z]|$)|VENT/i, pluvial: /(^|[^A-Z])(AP|PL)([^A-Z]|$)|PLUV|CALHA/i };
-  var PADRAO_ALTURA = { agua_fria: 0.60, agua_quente: 0.60, ventilacao: 2.50 };   // hid:ok alturas de trabalho de partida (m do piso), editáveis no diálogo
-
-  var U = {
-    VERSAO: 1, ultimo: null, opc: null, _sel: {}, _selSegs: null, _pickEnter: null, _realceId: null,
-    _ctx: function () { var K = dep("HidKitUI"); return K && K._ctx ? K._ctx() : null; },
-    _B2: function () { return dep("Bim2D"); },
-    /* os níveis (pavimentos) que têm desenho CAD vinculado */
-    niveis: function () {
-      var b2 = U._B2(); if (!b2 || !b2.niveis || !b2.cadLista) return [];
-      var out = []; try { arr(b2.niveis()).forEach(function (n) { if (arr(b2.cadLista(n.id)).length) out.push(n); }); } catch (e) { out = []; }
-      return out;
-    },
-    _nivelPorId: function (id) { return U.niveis().filter(function (n) { return String(n.id) === String(id); })[0] || null; },
-    _nivelPadrao: function (lista) {
-      var base = null; try { var b = dep("BIM"), cx = b && b._instCtx ? b._instCtx() : null; if (cx && cx.edit && isFinite(+cx.edit.base)) base = +cx.edit.base; } catch (e) {}
-      if (base == null || !lista.length) return lista[0] || null;
-      var melhor = lista[0], d0 = Infinity; lista.forEach(function (n) { var d = Math.abs((+n.y || 0) - base); if (d < d0) { d0 = d; melhor = n; } });
-      return melhor;
-    },
-    /* as linhas do desenho do nível (coordenadas da planta) */
-    segsDoNivel: function (nivelId) { var b2 = U._B2(); if (!b2 || !b2.cadGeometria) return []; try { return arr(b2.cadGeometria(nivelId, true).segs); } catch (e) { return []; } },
-    _caixas: function (estado) { var HT = dep("HidCadTubo"); return HT ? HT.caixasDoEstado(estado) : []; },
-    _defaults: function (sis) {
-      var I = dep("BimInst"), S = I && I.SISTEMAS[sis], M = S && I.MATERIAIS[S.material], uiC = dep("BimInstUI"), cfg = uiC && uiC.cfg;
-      var dn = cfg && cfg.sistema === sis && cfg.dn > 0 ? cfg.dn : (M && M.dn ? M.dn : 25);   // hid:ok DN de partida só se o material não diz
-      var cota = S && S.gravidade ? -((uiC && uiC.COBRIMENTO != null ? uiC.COBRIMENTO : 0.02) + dn / 2000) : (PADRAO_ALTURA[sis] != null ? PADRAO_ALTURA[sis] : 0.6);   // hid:ok cobrimento de partida e mm → m
-      return { dn: dn, cota: cota, material: S ? S.material : "" };
-    },
-
-    /* ---------------------------------------------------------------- o diálogo */
-    abrir: function (o) {
-      o = o || {}; var UIg = global.UI, HT = dep("HidCadTubo"), I = dep("BimInst");
-      if (!UIg || !UIg.modal || !HT || !I) { toast("Tubos pelas linhas do DWG: abra o BIM (módulos não carregados).", "aviso"); return null; }
-      var c = U._ctx(); if (!c) { toast("Tubos pelas linhas do DWG: abra o modelo 3D (BIM) primeiro.", "aviso"); return null; }
-      var niv = U.niveis();
-      if (!niv.length) {
-        var m0 = "Não há desenho CAD vinculado. Vincule o DWG ou DXF do hidráulico em Propriedades › Vínculos CAD (um por pavimento) e escolha este comando de novo.";
-        U.ultimo = { ok: false, motivo: m0 }; status(m0); toast(m0, "aviso", 10000); return null;   // hid:ok 10 s
-      }
-      var op = U.opc || (U.opc = {});
-      var nv = U._nivelPorId(op.nivelId) || U._nivelPadrao(niv); op.nivelId = nv.id;
-      var segs = U.segsDoNivel(nv.id);
-      if (!segs.length) {
-        var m1 = "O desenho vinculado do pavimento " + (nv.nome || nv.id) + " não tem linhas que eu consiga ler. Vincule de novo o DWG ou DXF (Propriedades › Vínculos CAD).";
-        U.ultimo = { ok: false, motivo: m1 }; status(m1); toast(m1, "aviso", 10000); return null;   // hid:ok 10 s
-      }
-      op.sistema = SISTEMAS.indexOf(op.sistema) >= 0 ? op.sistema : "agua_fria";
-      var D = U._defaults(op.sistema), S = I.SISTEMAS[op.sistema];
-      if (op.dn == null || op.sistemaDn !== op.sistema) { op.dn = D.dn; op.cota = D.cota; op.material = D.material; op.sistemaDn = op.sistema; }
-      var cams = HT.camadas(segs), selN = Object.keys(U._sel).length;
-      if (!arr(op.camadas).length && !selN) op.camadas = cams.filter(function (q) { return RX_CAMADA[op.sistema].test(q.nome); }).map(function (q) { return q.nome; });
-      var caixas = U._caixas(c.estado);
-      var optNivel = niv.map(function (n) { return '<option value="' + h(n.id) + '"' + (String(n.id) === String(nv.id) ? " selected" : "") + ">" + h(n.nome || n.id) + "</option>"; }).join("");
-      var optSis = SISTEMAS.map(function (s) { return '<option value="' + s + '"' + (s === op.sistema ? " selected" : "") + ">" + h(I.SISTEMAS[s].nome) + "</option>"; }).join("");
-      var optMat = S.materiais.map(function (m) { return '<option value="' + m + '"' + (m === op.material ? " selected" : "") + ">" + h(I.MATERIAIS[m] && I.MATERIAIS[m].nome ? I.MATERIAIS[m].nome : m) + "</option>"; }).join("");
-      var optSaida = '<option value="auto">Automática: a ponta mais perto de caixa ou ralo' + (caixas.length ? " (" + caixas.length + " no projeto)" : " (não há caixa no projeto)") + "</option>" +
-        '<option value="ponto"' + (op.saidaModo === "ponto" ? " selected" : "") + ">Digitar o ponto de saída (x; y, em metros da planta)</option>";
-      var linhasCam = cams.map(function (q, i) {
-        var marca = arr(op.camadas).indexOf(q.nome) >= 0;
-        return '<label style="display:flex;gap:6px;align-items:center;margin:0 0 2px"><input type="checkbox" data-hct-cam="' + h(q.nome) + '"' + (marca && !selN ? " checked" : "") + (selN ? " disabled" : "") + "> <b>" + h(q.nome) + "</b> <span class=\"muted\">" + q.n + " linha" + (q.n > 1 ? "s" : "") + ", " + brs(q.comprimento, 1) + " m</span></label>";
-      }).join("");
-      var html = '<div id="hct" style="font-size:13px">' +
-        '<p class="muted" style="margin:0 0 8px">O hidráulico desenhado em 2D no DWG vira tubo ligado no modelo: o que está a até 2 cm junta, as linhas ficam em 45° e 90° (até 3° de erro) e o resto aparece na lista do que não virou tubo.</p>' +
-        (o.erro ? '<div style="border:1px solid var(--aviso,#c80);border-radius:10px;padding:6px 10px;margin-bottom:8px">' + h(o.erro) + "</div>" : "") +
-        '<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 8px;align-items:center;margin-bottom:8px">' +
-        (niv.length > 1 ? '<label>Pavimento</label><select id="hct-nivel">' + optNivel + "</select>" : "") +
-        '<label>Sistema</label><select id="hct-sis">' + optSis + "</select>" +
-        '<label>DN (mm)</label><input id="hct-dn" inputmode="decimal" value="' + h(String(op.dn).replace(".", ",")) + '">' +
-        '<label>Material</label><select id="hct-mat">' + optMat + "</select>" +
-        '<label id="hct-cota-r">' + (S.gravidade ? "Cota do início (m do piso)" : "Altura do tubo (m do piso)") + '</label><input id="hct-cota" inputmode="decimal" value="' + h(String(Math.round(op.cota * 1000) / 1000).replace(".", ",")) + '">' +
-        '<label class="hct-g"' + (S.gravidade ? "" : ' style="display:none"') + ">Declividade (%)</label><input class=\"hct-g\" id=\"hct-decl\" inputmode=\"decimal\" placeholder=\"mínima do DN\" value=\"" + h(op.declividade ? String(op.declividade).replace(".", ",") : "") + '"' + (S.gravidade ? "" : ' style="display:none"') + ">" +
-        '<label class="hct-g"' + (S.gravidade ? "" : ' style="display:none"') + ">Saída do esgoto</label><span class=\"hct-g\"" + (S.gravidade ? "" : ' style="display:none"') + '><select id="hct-saida">' + optSaida + '</select> <input id="hct-saida-xy" placeholder="x; y" style="width:110px' + (op.saidaModo === "ponto" ? "" : ";display:none") + '" value="' + h(op.saidaTxt || "") + '"></span>' +
-        "</div>" +
-        '<div style="margin:6px 0 4px"><b>Linhas do desenho</b></div>' +
-        (selN ? '<div style="margin-bottom:6px">Usando as <b>' + (U._selSegs ? U._selSegs.length : 0) + " linhas escolhidas na planta</b> (" + selN + " polilinha" + (selN > 1 ? "s" : "") + "). <a href=\"#\" id=\"hct-limpar\">Voltar às camadas</a></div>" : "") +
-        '<div id="hct-cams" style="max-height:170px;overflow:auto;border:1px solid var(--linha,#ccc);border-radius:8px;padding:6px 8px">' + linhasCam + "</div>" +
-        '<div style="margin-top:6px"><button type="button" id="hct-clicar">Escolher clicando na planta</button> <span class="muted" style="font-size:12px">clique linhas ou polilinhas do desenho; Enter volta aqui</span></div>' +
-        "</div>";
-      var bg = UIg.modal("Tubos pelas linhas do DWG", html, [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { U._guardar(); UIg.fecharModal(); U._limparRealce(); } },
-        { texto: "Ver prévia", classe: "primary", onClick: function () { U._guardar(); UIg.fecharModal(); U.previa(); } }
-      ]);
-      /* os ganchos do diálogo */
-      var q = function (id) { return document.getElementById(id); };
-      if (q("hct-sis")) q("hct-sis").addEventListener("change", function () { U._guardar(); U.opc.sistemaDn = null; U.opc.camadas = []; U.opc.declividade = ""; UIg.fecharModal(); U.abrir(); });
-      if (q("hct-nivel")) q("hct-nivel").addEventListener("change", function () { U._guardar(); U._sel = {}; U._selSegs = null; U._limparRealce(); U.opc.camadas = []; UIg.fecharModal(); U.abrir(); });
-      if (q("hct-saida")) q("hct-saida").addEventListener("change", function () { var xy = q("hct-saida-xy"); if (xy) xy.style.display = q("hct-saida").value === "ponto" ? "" : "none"; });
-      if (q("hct-limpar")) q("hct-limpar").addEventListener("click", function (ev) { ev.preventDefault(); U._guardar(); U._sel = {}; U._selSegs = null; U._limparRealce(); U.opc.camadas = []; UIg.fecharModal(); U.abrir(); });
-      if (q("hct-clicar")) q("hct-clicar").addEventListener("click", function () { U._guardar(); UIg.fecharModal(); U.escolherClicando(); });
-      return bg;
-    },
-    /* o que está no diálogo vai para U.opc (e vale na próxima vez) */
-    _guardar: function () {
-      var op = U.opc || (U.opc = {}), q = function (id) { return document.getElementById(id); };
-      if (!q("hct")) return;
-      if (q("hct-nivel")) op.nivelId = q("hct-nivel").value;
-      if (q("hct-sis")) op.sistema = q("hct-sis").value;
-      if (q("hct-dn")) op.dn = numBR(q("hct-dn").value);
-      if (q("hct-mat")) op.material = q("hct-mat").value;
-      if (q("hct-cota")) op.cota = numBR(q("hct-cota").value);
-      if (q("hct-decl")) { var d = numBR(q("hct-decl").value); op.declividade = isFinite(d) ? d : ""; }
-      if (q("hct-saida")) op.saidaModo = q("hct-saida").value;
-      if (q("hct-saida-xy")) op.saidaTxt = q("hct-saida-xy").value;
-      if (q("hct-cams") && !Object.keys(U._sel).length) op.camadas = [].slice.call(document.querySelectorAll("#hct-cams [data-hct-cam]")).filter(function (e) { return e.checked; }).map(function (e) { return e.getAttribute("data-hct-cam"); });
-    },
-
-    /* ---------------------------------------------------------------- o clique nas linhas (planta 2D) */
-    _plantaDoNivel: function (nivelId) {
-      var b2 = U._B2(), U2 = dep("BimInstUI"), id = null;
-      if (!b2 || !b2.def) return null;
-      try { var a = U2 && U2._vistaAtiva ? U2._vistaAtiva() : null; if (a && a.tipo === "2d") { var d = b2.def(a.id); if (d && d.tipo === "planta" && d.nivel && String(d.nivel.id) === String(nivelId) && b2._cache && b2._cache[a.id]) id = a.id; } } catch (e) {}
-      if (!id && b2._cache) Object.keys(b2._cache).forEach(function (k) { if (id) return; var d = null; try { d = b2.def(k); } catch (e) {} if (d && d.tipo === "planta" && d.nivel && String(d.nivel.id) === String(nivelId)) id = k; });
-      return id;
-    },
-    escolherClicando: function () {
-      var b2 = U._B2(), HT = dep("HidCadTubo"), op = U.opc || {}, nv = U._nivelPorId(op.nivelId);
-      if (!b2 || !b2.escolherLinhasCad || !HT || !nv) return false;
-      var pid = U._plantaDoNivel(nv.id);
-      if (!pid) { var m = "Para clicar nas linhas, abra a planta (vista 2D) do pavimento " + (nv.nome || nv.id) + " com o desenho CAD à vista e use o botão de novo. (Dá para usar as camadas sem a planta.)"; toast(m, "aviso", 10000); status(m); U.abrir({ erro: m }); return false; }   // hid:ok 10 s
-      var segs = U.segsDoNivel(nv.id);
-      var tol = function () { var c = b2._cache[pid], r = 0.1; try { var mm = c.svg.getScreenCTM(); if (mm && mm.a) r = Math.max(0.02, 12 / Math.abs(mm.a)); } catch (e) {} return r; };   // hid:ok 12 px de alcance do clique; piso de 2 cm
-      var resumo = function () {
-        var n = Object.keys(U._sel).length, ls = U._selSegs ? U._selSegs.length : 0, comp = 0;
-        arr(U._selSegs).forEach(function (s) { comp += Math.sqrt(Math.pow(s.x2 - s.x1, 2) + Math.pow(s.y2 - s.y1, 2)); });
-        status(n ? n + " polilinha" + (n > 1 ? "s" : "") + " (" + ls + " linhas, " + brs(comp, 2) + " m) escolhida" + (n > 1 ? "s" : "") + ". Clique mais linhas (clicar de novo numa escolhida tira). Enter volta ao diálogo; Esc cancela." : "Clique uma linha ou polilinha do desenho do hidráulico. Enter volta ao diálogo; Esc cancela.");
-      };
-      var refazer = function () {
-        var idx = []; Object.keys(U._sel).forEach(function (k) { U._sel[k].forEach(function (i) { if (idx.indexOf(i) < 0) idx.push(i); }); });
-        U._selSegs = idx.sort(function (a, b) { return a - b; }).map(function (i) { return segs[i]; });
-        U._realce(pid, U._selSegs);
-      };
-      b2.escolherLinhasCad(pid, function (p) {
-        var r = HT.polilinhaEm(segs, p, tol());
-        if (!r) { status("Nenhuma linha do desenho perto do clique. Clique em cima de uma linha do hidráulico."); return; }
-        var chave = r.camada + "#" + Math.min.apply(null, r.indices);
-        if (U._sel[chave]) delete U._sel[chave]; else U._sel[chave] = r.indices;
-        refazer(); resumo();
-      });
-      if (U._pickEnter) document.removeEventListener("keydown", U._pickEnter, true);
-      U._pickEnter = function (ev) {
-        if (ev.key === "Enter" && b2._pick && b2._pick.modo === "linhas") {
-          ev.preventDefault(); ev.stopPropagation(); b2.cancelarTraco(true);
-          document.removeEventListener("keydown", U._pickEnter, true); U._pickEnter = null;
-          U.abrir();
-        } else if (ev.key === "Escape") { document.removeEventListener("keydown", U._pickEnter, true); U._pickEnter = null; U._sel = {}; U._selSegs = null; U._limparRealce(); }
-      };
-      document.addEventListener("keydown", U._pickEnter, true);
-      refazer(); resumo();
-      return true;
-    },
-    /* realça as linhas escolhidas na planta (um grupo SVG próprio; some ao cancelar/aplicar) */
-    _realce: function (pid, segs) {
-      var b2 = U._B2(), c = b2 && b2._cache ? b2._cache[pid] : null; if (!c || !c.svg) return;
-      var NS = "http://www.w3.org/2000/svg", g = c.svg.querySelector("g.d2-cadsel");
-      if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "d2-cadsel"); g.setAttribute("pointer-events", "none"); c.svg.appendChild(g); }
-      while (g.firstChild) g.removeChild(g.firstChild);
-      arr(segs).forEach(function (s) {
-        var ln = document.createElementNS(NS, "line");
-        ln.setAttribute("x1", s.x1); ln.setAttribute("y1", s.y1); ln.setAttribute("x2", s.x2); ln.setAttribute("y2", s.y2);
-        ln.setAttribute("stroke", "#e6007e"); ln.setAttribute("stroke-width", "3"); ln.setAttribute("vector-effect", "non-scaling-stroke"); g.appendChild(ln);
-      });
-      U._realceId = pid;
-    },
-    _limparRealce: function () {
-      var b2 = U._B2(), c = b2 && b2._cache && U._realceId ? b2._cache[U._realceId] : null;
-      if (c && c.svg) { var g = c.svg.querySelector("g.d2-cadsel"); if (g && g.parentNode) g.parentNode.removeChild(g); }
-      U._realceId = null;
-    },
-
-    /* ---------------------------------------------------------------- a prévia */
-    /* os parâmetros do motor, lidos de U.opc (o diálogo já gravou) → { erro } ou { o, segs, nv } */
-    _parametros: function (c) {
-      var op = U.opc || {}, nv = U._nivelPorId(op.nivelId); if (!nv) return { erro: "Escolha o pavimento." };
-      var segsTodos = U.segsDoNivel(nv.id), selN = Object.keys(U._sel).length;
-      var segs = selN && U._selSegs && U._selSegs.length ? U._selSegs : segsTodos, cam = selN ? [] : arr(op.camadas);
-      if (!selN && !cam.length) return { erro: "Marque ao menos uma camada do desenho (ou escolha as linhas clicando na planta)." };
-      if (!isFinite(op.dn) || !(op.dn > 0)) return { erro: "Informe o DN (mm)." };
-      if (!isFinite(op.cota)) return { erro: "Informe a " + (dep("BimInst").SISTEMAS[op.sistema].gravidade ? "cota do início" : "altura do tubo") + " em metros." };
-      var base = +nv.y || 0, o = { sistema: op.sistema, dn: op.dn, material: op.material, cota: base + op.cota, camadas: cam, caixas: U._caixas(c.estado), prefixo: "cad" };
-      if (isFinite(op.declividade) && op.declividade > 0) o.declividade = op.declividade;
-      if (op.saidaModo === "ponto") {
-        var m = String(op.saidaTxt || "").split(/[;\s]+/).filter(Boolean).map(numBR);
-        if (m.length < 2 || !isFinite(m[0]) || !isFinite(m[1])) return { erro: "Digite o ponto de saída como \"x; y\" em metros (as coordenadas da planta)." };
-        o.saida = { x: m[0], y: m[1] };
-      }
-      return { o: o, segs: segs, nv: nv };
-    },
-    previa: function () {
-      var c = U._ctx(), HT = dep("HidCadTubo"), E = dep("HidEditarUI");
-      if (!c || !HT) { toast("Tubos pelas linhas do DWG: abra o BIM.", "aviso"); return null; }
-      var pr = U._parametros(c); if (pr.erro) { U.ultimo = { ok: false, motivo: pr.erro }; U.abrir({ erro: pr.erro }); return null; }
-      try { pr.o.ops = global.BIM && global.BIM.editarOps ? global.BIM.editarOps() : []; } catch (eO) {}   /* o histórico: o id de um tubo apagado não volta */
-      pr.o.avaliarFam = c.avaliarFam;   /* as louças: o tubo novo não liga em cima de um ponto de aparelho */
-      var r = HT.criar(c.estado, pr.segs, pr.o); U.ultimo = r;
-      /* PAVIMENTO DA PEÇA (rodada 3, A5/A6): vale o pavimento ESCOLHIDO no diálogo, não o da planta aberta — e só se a cota do tubo cai na faixa dele (senão, nada) */
-      try { var HPv = dep("HidPavimentos"), Ln = global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : []; if (HPv && HPv.carimbar && r && r.ok && pr.nv) arr(r.ops).forEach(function (op) { HPv.carimbar(op, pr.nv.id, c.estado, Ln); }); } catch (eNv) { /* sem a marca: a peça fica como sempre */ }
-      r.avisos = arr(r.avisos).slice();
-      arr(r.naoVirou).slice(0, 6).forEach(function (n) { r.avisos.push("Não virou tubo" + (n.a ? " (em " + brs(n.a.x, 2) + "; " + brs(n.a.y, 2) + ")" : "") + ": " + n.texto + "."); });   // hid:ok mostra até 6 linhas
-      if (arr(r.naoVirou).length > 6) r.avisos.push("… e mais " + (r.naoVirou.length - 6) + " linha(s) que não viraram tubo.");   // hid:ok
-      if (!r.ok) { var msg = "Tubos pelas linhas do DWG: " + r.motivo; status(msg); toast(msg, "aviso", 10000); U.abrir({ erro: r.motivo + (arr(r.naoVirou).length ? " (" + r.naoVirou.length + " linha(s) ficaram de fora: " + r.naoVirou[0].texto + ")" : "") }); return null; }   // hid:ok 10 s
-      var P = E && E._abrir ? E._abrir(c, "Tubos pelas linhas do DWG", function () { return r; }, 1) : null;
-      if (!P) { toast("Tubos pelas linhas do DWG: a prévia do hidro não carregou.", "aviso"); return null; }
-      U._limparRealce(); U._sel = {}; U._selSegs = null;
-      return P;
-    },
-
-    /* ---------------------------------------------------------------- a fita */
-    registrar: function (reg, R) {
-      R = R || global.BimRibbon; if (!R || !reg) return false;
-      var ID = "hid-cad-tubo";
-      if (!(R.comando && R.comando(ID))) try {
-        R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [
-          { id: ID, rotulo: "Tubos pelas\nlinhas do DWG", icone: "grade", grande: true,
-            dica: "O hidráulico desenhado em 2D no DWG vinculado vira tubo ligado no modelo: escolha o sistema, o DN e a altura (esgoto: cota do início, declividade e saída) e as camadas — ou clique as linhas na planta. Junta pontas a 2 cm, endireita 45° e 90°, o tê e o joelho saem sozinhos, a ponta que cai no tubo que já existe (mesmo sistema, até 5 cm) liga nele — no meio, o existente é dividido sem luva — e o que não virou tubo ou não ligou vem listado com o motivo. Prévia, Enter cria, um Ctrl+Z desfaz." }
-        ]);
-      } catch (e) {}
-      reg[ID] = function () { U.abrir(); return true; };
-      try { var BD = global.BimDisciplinas; if (BD && BD.declarar) BD.declarar([ID], "hidraulica"); } catch (eD) {}
-      return true;
-    },
-    _registrarTarde: function () {
-      try {
-        var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando("hid-cad-tubo"))) return false;
-        var reg = {}; U.registrar(reg, R); Cm.registrar(reg);
-        var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita();
-        return true;
-      } catch (e) { return false; }
-    }
-  };
-  /* o gancho no projeto inteligente (sem editar o js/hidkitui.js): o registrar dele chama o meu */
-  (function embrulhar() {
-    var K = global.HidKitUI; if (!K || K._hidCadTuboEmbrulho) return;
-    K._hidCadTuboEmbrulho = true;
-    var origR = K.registrar;
-    if (typeof origR === "function") K.registrar = function (reg, R) { var r = origR.apply(this, arguments); try { U.registrar(reg, R); } catch (e) {} return r; };
-  })();
-  global.HidCadTuboUI = U;
-  if (global.document && global.setTimeout) global.setTimeout(function () { U._registrarTarde(); }, 0);
-  if (typeof module !== "undefined" && module.exports) module.exports = U;
+/*RA:ec3a9e9ad49d6d83f040cdbce0323a57:c0c0b848556c706c5170b5763f020fc8*/
+(function (a) {
+"use strict";
+function b(m) { return a[m] || null; }
+function c(m) { return Array.isArray(m) ? m : []; }
+function d(m) { return String(m == null ? "" : m).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+function e(m) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(m); } catch (n) {} }
+function f(m, n, o) { try { if (a.UI && a.UI.toast) a.UI.toast(m, n || "info", o || 7000); } catch (p) {} }
+function g(m) { if (m == null) return NaN; var n = Number(String(m).replace(",", ".").trim()); return isFinite(n) ? n : NaN; }
+function h(m, n) { return (Math.round(m * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
+var i = ["agua_fria", "agua_quente", "esgoto", "ventilacao", "pluvial"];
+var j = { agua_fria: /(^|[^A-Z])AF([^A-Z]|$)|AGUA.?FRIA|FRIA|HID.*AF|AGUA/i, agua_quente: /(^|[^A-Z])AQ([^A-Z]|$)|QUENTE/i, esgoto: /(^|[^A-Z])ES([^A-Z]|$)|ESGOTO|SANIT/i, ventilacao: /(^|[^A-Z])(VE|VT)([^A-Z]|$)|VENT/i, pluvial: /(^|[^A-Z])(AP|PL)([^A-Z]|$)|PLUV|CALHA/i };
+var k = { agua_fria: 0.60, agua_quente: 0.60, ventilacao: 2.50 };
+var l = {
+VERSAO: 1, ultimo: null, opc: null, _sel: {}, _selSegs: null, _pickEnter: null, _realceId: null,
+_ctx: function () { var m = b("HidKitUI"); return m && m._ctx ? m._ctx() : null; },
+_B2: function () { return b("Bim2D"); },
+niveis: function () {
+var m = l._B2(); if (!m || !m.niveis || !m.cadLista) return [];
+var n = []; try { c(m.niveis()).forEach(function (o) { if (c(m.cadLista(o.id)).length) n.push(o); }); } catch (o) { n = []; }
+return n;
+},
+_nivelPorId: function (m) { return l.niveis().filter(function (n) { return String(n.id) === String(m); })[0] || null; },
+_nivelPadrao: function (m) {
+var n = null; try { var o = b("BIM"), p = o && o._instCtx ? o._instCtx() : null; if (p && p.edit && isFinite(+p.edit.base)) n = +p.edit.base; } catch (s) {}
+if (n == null || !m.length) return m[0] || null;
+var q = m[0], r = Infinity; m.forEach(function (s) { var t = Math.abs((+s.y || 0) - n); if (t < r) { r = t; q = s; } });
+return q;
+},
+segsDoNivel: function (m) { var n = l._B2(); if (!n || !n.cadGeometria) return []; try { return c(n.cadGeometria(m, true).segs); } catch (o) { return []; } },
+_caixas: function (m) { var n = b("HidCadTubo"); return n ? n.caixasDoEstado(m) : []; },
+_defaults: function (m) {
+var n = b("BimInst"), o = n && n.SISTEMAS[m], p = o && n.MATERIAIS[o.material], q = b("BimInstUI"), r = q && q.cfg;
+var s = r && r.sistema === m && r.dn > 0 ? r.dn : (p && p.dn ? p.dn : 25);
+var t = o && o.gravidade ? -((q && q.COBRIMENTO != null ? q.COBRIMENTO : 0.02) + s / 2000) : (k[m] != null ? k[m] : 0.6);
+return { dn: s, cota: t, material: o ? o.material : "" };
+},
+abrir: function (m) {
+m = m || {}; var n = a.UI, o = b("HidCadTubo"), p = b("BimInst");
+if (!n || !n.modal || !o || !p) { f("Tubos pelas linhas do DWG: abra o BIM (módulos não carregados).", "aviso"); return null; }
+var q = l._ctx(); if (!q) { f("Tubos pelas linhas do DWG: abra o modelo 3D (BIM) primeiro.", "aviso"); return null; }
+var r = l.niveis();
+if (!r.length) {
+var s = "Não há desenho CAD vinculado. Vincule o DWG ou DXF do hidráulico em Propriedades › Vínculos CAD (um por pavimento) e escolha este comando de novo.";
+l.ultimo = { ok: false, motivo: s }; e(s); f(s, "aviso", 10000); return null;
+}
+var t = l.opc || (l.opc = {});
+var u = l._nivelPorId(t.nivelId) || l._nivelPadrao(r); t.nivelId = u.id;
+var v = l.segsDoNivel(u.id);
+if (!v.length) {
+var w = "O desenho vinculado do pavimento " + (u.nome || u.id) + " não tem linhas que eu consiga ler. Vincule de novo o DWG ou DXF (Propriedades › Vínculos CAD).";
+l.ultimo = { ok: false, motivo: w }; e(w); f(w, "aviso", 10000); return null;
+}
+t.sistema = i.indexOf(t.sistema) >= 0 ? t.sistema : "agua_fria";
+var x = l._defaults(t.sistema), y = p.SISTEMAS[t.sistema];
+if (t.dn == null || t.sistemaDn !== t.sistema) { t.dn = x.dn; t.cota = x.cota; t.material = x.material; t.sistemaDn = t.sistema; }
+var z = o.camadas(v), A = Object.keys(l._sel).length;
+if (!c(t.camadas).length && !A) t.camadas = z.filter(function (K) { return j[t.sistema].test(K.nome); }).map(function (K) { return K.nome; });
+var B = l._caixas(q.estado);
+var C = r.map(function (K) { return '<option value="' + d(K.id) + '"' + (String(K.id) === String(u.id) ? " selected" : "") + ">" + d(K.nome || K.id) + "</option>"; }).join("");
+var D = i.map(function (K) { return '<option value="' + K + '"' + (K === t.sistema ? " selected" : "") + ">" + d(p.SISTEMAS[K].nome) + "</option>"; }).join("");
+var E = y.materiais.map(function (K) { return '<option value="' + K + '"' + (K === t.material ? " selected" : "") + ">" + d(p.MATERIAIS[K] && p.MATERIAIS[K].nome ? p.MATERIAIS[K].nome : K) + "</option>"; }).join("");
+var F = '<option value="auto">Automática: a ponta mais perto de caixa ou ralo' + (B.length ? " (" + B.length + " no projeto)" : " (não há caixa no projeto)") + "</option>" +
+'<option value="ponto"' + (t.saidaModo === "ponto" ? " selected" : "") + ">Digitar o ponto de saída (x; y, em metros da planta)</option>";
+var G = z.map(function (K, L) {
+var M = c(t.camadas).indexOf(K.nome) >= 0;
+return '<label style="display:flex;gap:6px;align-items:center;margin:0 0 2px"><input type="checkbox" data-hct-cam="' + d(K.nome) + '"' + (M && !A ? " checked" : "") + (A ? " disabled" : "") + "> <b>" + d(K.nome) + "</b> <span class=\"muted\">" + K.n + " linha" + (K.n > 1 ? "s" : "") + ", " + h(K.comprimento, 1) + " m</span></label>";
+}).join("");
+var H = '<div id="hct" style="font-size:13px">' +
+'<p class="muted" style="margin:0 0 8px">O hidráulico desenhado em 2D no DWG vira tubo ligado no modelo: o que está a até 2 cm junta, as linhas ficam em 45° e 90° (até 3° de erro) e o resto aparece na lista do que não virou tubo.</p>' +
+(m.erro ? '<div style="border:1px solid var(--aviso,#c80);border-radius:10px;padding:6px 10px;margin-bottom:8px">' + d(m.erro) + "</div>" : "") +
+'<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 8px;align-items:center;margin-bottom:8px">' +
+(r.length > 1 ? '<label>Pavimento</label><select id="hct-nivel">' + C + "</select>" : "") +
+'<label>Sistema</label><select id="hct-sis">' + D + "</select>" +
+'<label>DN (mm)</label><input id="hct-dn" inputmode="decimal" value="' + d(String(t.dn).replace(".", ",")) + '">' +
+'<label>Material</label><select id="hct-mat">' + E + "</select>" +
+'<label id="hct-cota-r">' + (y.gravidade ? "Cota do início (m do piso)" : "Altura do tubo (m do piso)") + '</label><input id="hct-cota" inputmode="decimal" value="' + d(String(Math.round(t.cota * 1000) / 1000).replace(".", ",")) + '">' +
+'<label class="hct-g"' + (y.gravidade ? "" : ' style="display:none"') + ">Declividade (%)</label><input class=\"hct-g\" id=\"hct-decl\" inputmode=\"decimal\" placeholder=\"mínima do DN\" value=\"" + d(t.declividade ? String(t.declividade).replace(".", ",") : "") + '"' + (y.gravidade ? "" : ' style="display:none"') + ">" +
+'<label class="hct-g"' + (y.gravidade ? "" : ' style="display:none"') + ">Saída do esgoto</label><span class=\"hct-g\"" + (y.gravidade ? "" : ' style="display:none"') + '><select id="hct-saida">' + F + '</select> <input id="hct-saida-xy" placeholder="x; y" style="width:110px' + (t.saidaModo === "ponto" ? "" : ";display:none") + '" value="' + d(t.saidaTxt || "") + '"></span>' +
+"</div>" +
+'<div style="margin:6px 0 4px"><b>Linhas do desenho</b></div>' +
+(A ? '<div style="margin-bottom:6px">Usando as <b>' + (l._selSegs ? l._selSegs.length : 0) + " linhas escolhidas na planta</b> (" + A + " polilinha" + (A > 1 ? "s" : "") + "). <a href=\"#\" id=\"hct-limpar\">Voltar às camadas</a></div>" : "") +
+'<div id="hct-cams" style="max-height:170px;overflow:auto;border:1px solid var(--linha,#ccc);border-radius:8px;padding:6px 8px">' + G + "</div>" +
+'<div style="margin-top:6px"><button type="button" id="hct-clicar">Escolher clicando na planta</button> <span class="muted" style="font-size:12px">clique linhas ou polilinhas do desenho; Enter volta aqui</span></div>' +
+"</div>";
+var I = n.modal("Tubos pelas linhas do DWG", H, [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { l._guardar(); n.fecharModal(); l._limparRealce(); } },
+{ texto: "Ver prévia", classe: "primary", onClick: function () { l._guardar(); n.fecharModal(); l.previa(); } }
+]);
+var J = function (K) { return document.getElementById(K); };
+if (J("hct-sis")) J("hct-sis").addEventListener("change", function () { l._guardar(); l.opc.sistemaDn = null; l.opc.camadas = []; l.opc.declividade = ""; n.fecharModal(); l.abrir(); });
+if (J("hct-nivel")) J("hct-nivel").addEventListener("change", function () { l._guardar(); l._sel = {}; l._selSegs = null; l._limparRealce(); l.opc.camadas = []; n.fecharModal(); l.abrir(); });
+if (J("hct-saida")) J("hct-saida").addEventListener("change", function () { var K = J("hct-saida-xy"); if (K) K.style.display = J("hct-saida").value === "ponto" ? "" : "none"; });
+if (J("hct-limpar")) J("hct-limpar").addEventListener("click", function (K) { K.preventDefault(); l._guardar(); l._sel = {}; l._selSegs = null; l._limparRealce(); l.opc.camadas = []; n.fecharModal(); l.abrir(); });
+if (J("hct-clicar")) J("hct-clicar").addEventListener("click", function () { l._guardar(); n.fecharModal(); l.escolherClicando(); });
+return I;
+},
+_guardar: function () {
+var m = l.opc || (l.opc = {}), n = function (p) { return document.getElementById(p); };
+if (!n("hct")) return;
+if (n("hct-nivel")) m.nivelId = n("hct-nivel").value;
+if (n("hct-sis")) m.sistema = n("hct-sis").value;
+if (n("hct-dn")) m.dn = g(n("hct-dn").value);
+if (n("hct-mat")) m.material = n("hct-mat").value;
+if (n("hct-cota")) m.cota = g(n("hct-cota").value);
+if (n("hct-decl")) { var o = g(n("hct-decl").value); m.declividade = isFinite(o) ? o : ""; }
+if (n("hct-saida")) m.saidaModo = n("hct-saida").value;
+if (n("hct-saida-xy")) m.saidaTxt = n("hct-saida-xy").value;
+if (n("hct-cams") && !Object.keys(l._sel).length) m.camadas = [].slice.call(document.querySelectorAll("#hct-cams [data-hct-cam]")).filter(function (p) { return p.checked; }).map(function (p) { return p.getAttribute("data-hct-cam"); });
+},
+_plantaDoNivel: function (m) {
+var n = l._B2(), o = b("BimInstUI"), p = null;
+if (!n || !n.def) return null;
+try { var q = o && o._vistaAtiva ? o._vistaAtiva() : null; if (q && q.tipo === "2d") { var r = n.def(q.id); if (r && r.tipo === "planta" && r.nivel && String(r.nivel.id) === String(m) && n._cache && n._cache[q.id]) p = q.id; } } catch (s) {}
+if (!p && n._cache) Object.keys(n._cache).forEach(function (s) { if (p) return; var t = null; try { t = n.def(s); } catch (u) {} if (t && t.tipo === "planta" && t.nivel && String(t.nivel.id) === String(m)) p = s; });
+return p;
+},
+escolherClicando: function () {
+var m = l._B2(), n = b("HidCadTubo"), o = l.opc || {}, p = l._nivelPorId(o.nivelId);
+if (!m || !m.escolherLinhasCad || !n || !p) return false;
+var q = l._plantaDoNivel(p.id);
+if (!q) { var r = "Para clicar nas linhas, abra a planta (vista 2D) do pavimento " + (p.nome || p.id) + " com o desenho CAD à vista e use o botão de novo. (Dá para usar as camadas sem a planta.)"; f(r, "aviso", 10000); e(r); l.abrir({ erro: r }); return false; }
+var s = l.segsDoNivel(p.id);
+var t = function () { var w = m._cache[q], x = 0.1; try { var y = w.svg.getScreenCTM(); if (y && y.a) x = Math.max(0.02, 12 / Math.abs(y.a)); } catch (z) {} return x; };
+var u = function () {
+var w = Object.keys(l._sel).length, x = l._selSegs ? l._selSegs.length : 0, y = 0;
+c(l._selSegs).forEach(function (z) { y += Math.sqrt(Math.pow(z.x2 - z.x1, 2) + Math.pow(z.y2 - z.y1, 2)); });
+e(w ? w + " polilinha" + (w > 1 ? "s" : "") + " (" + x + " linhas, " + h(y, 2) + " m) escolhida" + (w > 1 ? "s" : "") + ". Clique mais linhas (clicar de novo numa escolhida tira). Enter volta ao diálogo; Esc cancela." : "Clique uma linha ou polilinha do desenho do hidráulico. Enter volta ao diálogo; Esc cancela.");
+};
+var v = function () {
+var w = []; Object.keys(l._sel).forEach(function (x) { l._sel[x].forEach(function (y) { if (w.indexOf(y) < 0) w.push(y); }); });
+l._selSegs = w.sort(function (x, y) { return x - y; }).map(function (x) { return s[x]; });
+l._realce(q, l._selSegs);
+};
+m.escolherLinhasCad(q, function (w) {
+var x = n.polilinhaEm(s, w, t());
+if (!x) { e("Nenhuma linha do desenho perto do clique. Clique em cima de uma linha do hidráulico."); return; }
+var y = x.camada + "#" + Math.min.apply(null, x.indices);
+if (l._sel[y]) delete l._sel[y]; else l._sel[y] = x.indices;
+v(); u();
+});
+if (l._pickEnter) document.removeEventListener("keydown", l._pickEnter, true);
+l._pickEnter = function (w) {
+if (w.key === "Enter" && m._pick && m._pick.modo === "linhas") {
+w.preventDefault(); w.stopPropagation(); m.cancelarTraco(true);
+document.removeEventListener("keydown", l._pickEnter, true); l._pickEnter = null;
+l.abrir();
+} else if (w.key === "Escape") { document.removeEventListener("keydown", l._pickEnter, true); l._pickEnter = null; l._sel = {}; l._selSegs = null; l._limparRealce(); }
+};
+document.addEventListener("keydown", l._pickEnter, true);
+v(); u();
+return true;
+},
+_realce: function (m, n) {
+var o = l._B2(), p = o && o._cache ? o._cache[m] : null; if (!p || !p.svg) return;
+var q = "http://www.w3.org/2000/svg", r = p.svg.querySelector("g.d2-cadsel");
+if (!r) { r = document.createElementNS(q, "g"); r.setAttribute("class", "d2-cadsel"); r.setAttribute("pointer-events", "none"); p.svg.appendChild(r); }
+while (r.firstChild) r.removeChild(r.firstChild);
+c(n).forEach(function (s) {
+var t = document.createElementNS(q, "line");
+t.setAttribute("x1", s.x1); t.setAttribute("y1", s.y1); t.setAttribute("x2", s.x2); t.setAttribute("y2", s.y2);
+t.setAttribute("stroke", "#e6007e"); t.setAttribute("stroke-width", "3"); t.setAttribute("vector-effect", "non-scaling-stroke"); r.appendChild(t);
+});
+l._realceId = m;
+},
+_limparRealce: function () {
+var m = l._B2(), n = m && m._cache && l._realceId ? m._cache[l._realceId] : null;
+if (n && n.svg) { var o = n.svg.querySelector("g.d2-cadsel"); if (o && o.parentNode) o.parentNode.removeChild(o); }
+l._realceId = null;
+},
+_parametros: function (m) {
+var n = l.opc || {}, o = l._nivelPorId(n.nivelId); if (!o) return { erro: "Escolha o pavimento." };
+var p = l.segsDoNivel(o.id), q = Object.keys(l._sel).length;
+var r = q && l._selSegs && l._selSegs.length ? l._selSegs : p, s = q ? [] : c(n.camadas);
+if (!q && !s.length) return { erro: "Marque ao menos uma camada do desenho (ou escolha as linhas clicando na planta)." };
+if (!isFinite(n.dn) || !(n.dn > 0)) return { erro: "Informe o DN (mm)." };
+if (!isFinite(n.cota)) return { erro: "Informe a " + (b("BimInst").SISTEMAS[n.sistema].gravidade ? "cota do início" : "altura do tubo") + " em metros." };
+var t = +o.y || 0, u = { sistema: n.sistema, dn: n.dn, material: n.material, cota: t + n.cota, camadas: s, caixas: l._caixas(m.estado), prefixo: "cad" };
+if (isFinite(n.declividade) && n.declividade > 0) u.declividade = n.declividade;
+if (n.saidaModo === "ponto") {
+var v = String(n.saidaTxt || "").split(/[;\s]+/).filter(Boolean).map(g);
+if (v.length < 2 || !isFinite(v[0]) || !isFinite(v[1])) return { erro: "Digite o ponto de saída como \"x; y\" em metros (as coordenadas da planta)." };
+u.saida = { x: v[0], y: v[1] };
+}
+return { o: u, segs: r, nv: o };
+},
+previa: function () {
+var m = l._ctx(), n = b("HidCadTubo"), o = b("HidEditarUI");
+if (!m || !n) { f("Tubos pelas linhas do DWG: abra o BIM.", "aviso"); return null; }
+var p = l._parametros(m); if (p.erro) { l.ultimo = { ok: false, motivo: p.erro }; l.abrir({ erro: p.erro }); return null; }
+try { p.o.ops = a.BIM && a.BIM.editarOps ? a.BIM.editarOps() : []; } catch (v) {}
+p.o.avaliarFam = m.avaliarFam;
+var q = n.criar(m.estado, p.segs, p.o); l.ultimo = q;
+try { var r = b("HidPavimentos"), s = a.BimEdit && a.BimEdit.niveisAtuais ? a.BimEdit.niveisAtuais() : []; if (r && r.carimbar && q && q.ok && p.nv) c(q.ops).forEach(function (v) { r.carimbar(v, p.nv.id, m.estado, s); }); } catch (v) { }
+q.avisos = c(q.avisos).slice();
+c(q.naoVirou).slice(0, 6).forEach(function (v) { q.avisos.push("Não virou tubo" + (v.a ? " (em " + h(v.a.x, 2) + "; " + h(v.a.y, 2) + ")" : "") + ": " + v.texto + "."); });
+if (c(q.naoVirou).length > 6) q.avisos.push("… e mais " + (q.naoVirou.length - 6) + " linha(s) que não viraram tubo.");
+if (!q.ok) { var t = "Tubos pelas linhas do DWG: " + q.motivo; e(t); f(t, "aviso", 10000); l.abrir({ erro: q.motivo + (c(q.naoVirou).length ? " (" + q.naoVirou.length + " linha(s) ficaram de fora: " + q.naoVirou[0].texto + ")" : "") }); return null; }
+var u = o && o._abrir ? o._abrir(m, "Tubos pelas linhas do DWG", function () { return q; }, 1) : null;
+if (!u) { f("Tubos pelas linhas do DWG: a prévia do hidro não carregou.", "aviso"); return null; }
+l._limparRealce(); l._sel = {}; l._selSegs = null;
+return u;
+},
+registrar: function (m, n) {
+n = n || a.BimRibbon; if (!n || !m) return false;
+var o = "hid-cad-tubo";
+if (!(n.comando && n.comando(o))) try {
+n.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [
+{ id: o, rotulo: "Tubos pelas\nlinhas do DWG", icone: "grade", grande: true,
+dica: "O hidráulico desenhado em 2D no DWG vinculado vira tubo ligado no modelo: escolha o sistema, o DN e a altura (esgoto: cota do início, declividade e saída) e as camadas — ou clique as linhas na planta. Junta pontas a 2 cm, endireita 45° e 90°, o tê e o joelho saem sozinhos, a ponta que cai no tubo que já existe (mesmo sistema, até 5 cm) liga nele — no meio, o existente é dividido sem luva — e o que não virou tubo ou não ligou vem listado com o motivo. Prévia, Enter cria, um Ctrl+Z desfaz." }
+]);
+} catch (q) {}
+m[o] = function () { l.abrir(); return true; };
+try { var p = a.BimDisciplinas; if (p && p.declarar) p.declarar([o], "hidraulica"); } catch (q) {}
+return true;
+},
+_registrarTarde: function () {
+try {
+var m = a.BimRibbon, n = a.BimCmd; if (!m || !n || !m.aba || !m.aba("instalacoes") || (m.comando && m.comando("hid-cad-tubo"))) return false;
+var o = {}; l.registrar(o, m); n.registrar(o);
+var p = a.BimShell; if (p && p.pintarFita && p._raiz) p.pintarFita();
+return true;
+} catch (q) { return false; }
+}
+};
+(function m() {
+var n = a.HidKitUI; if (!n || n._hidCadTuboEmbrulho) return;
+n._hidCadTuboEmbrulho = true;
+var o = n.registrar;
+if (typeof o === "function") n.registrar = function (p, q) { var r = o.apply(this, arguments); try { l.registrar(p, q); } catch (s) {} return r; };
+})();
+a.HidCadTuboUI = l;
+if (a.document && a.setTimeout) a.setTimeout(function () { l._registrarTarde(); }, 0);
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,240 +1,203 @@
-/* =====================================================================
- * infcont.js — A SEÇÃO DE CONTENÇÃO E TALUDE: A OP, O MODELO E OS QUANTITATIVOS (INF-10, NativBIM Infra). Motor PURO (ES5, Node-testável), sem tela.
- * A tela (janela, 3D, planta) é do js/infcontui.js. Estabilidade: js/infcontestab.js · empuxo: js/infcontempuxo.js · muros: js/infcontmuro.js · sugestões: js/infcontsug.js · dados com fonte: js/infcontdados.js.
- * A SEÇÃO: uma linha na planta (p0 → p1) ou uma estaca do eixo (a tela converte em p0/p1). X = distância ao longo da linha a partir de p0; Y = cota. O PERFIL do terreno EXISTENTE é amostrado do terreno ao criar
- *   (e pode ser editado); o PERFIL de PROJETO (opcional) é o que se analisa: vazio = analisa-se o existente. Camadas horizontais por cota com γ, γsat, c' e φ' INFORMADOS pela pessoa (a sondagem dá só a profundidade
- *   e o nome da camada): valor que ninguém informou é PENDÊNCIA, nunca um padrão inventado. Água (ru ou linha piezométrica) e sobrecarga em faixa.
- * AS OPS (prefixo inf + id; a última op de cada id vale; "…Apagar" remove — o mesmo contrato do js/infbueiro.js):
- *   infContencao       { id, nome?, p0:[x,z], p1:[x,z], eixoId?, estaca?, perfilExist:[X,Y,…] (achatado), perfilProj?:[X,Y,…], camadas:[{nome, topo, gamma, gsat, c, phi}], agua?:{modo:"ru"|"piezo", ru, pts:[X,Y,…]},
- *                        sobrecarga?:[{q, x0, x1}], fundo?, metodo?:"bishop"|"fellenius", comprimento?, premissas?:{ fsTalude, fsTomb, fsDesliz, fsGlobal, fonteFS, gammaConcreto, gammaGabiao, deltaBase, adesaoBase, sigAdm, delta, teoria },
- *                        muro?:{ tipo, xPe, sentido, cotaBase, H, B, tc, ar, bp, tb, ts, tsb, degraus, alinhar, D, beta, q, passivo }, precos?:{corte, aterro, concreto, gabiao}, sondagemFuro? }
- *   infContencaoApagar { id, alvo }
- * ⚠ Este arquivo se registra no replay do BimEdit e re-registra o js/infops.js no fim da fila (op malformada é descartada no sanear; a bem formada é preservada).
- * Teste: node tools/test-infcont.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function ES() { return dep("InfContEstab", "./infcontestab.js"); }
-  function MU() { return dep("InfContMuro", "./infcontmuro.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r3(v) { return Math.round(v * 1e3) / 1e3; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function nn(v, f) { var n = num(v, null); return n == null ? null : f(n); }
-  var LIMITE = 128 * 1024, OPS = ["infContencao", "infContencaoApagar"];
-  function ehCont(o) { return !!o && typeof o.op === "string" && OPS.indexOf(o.op) >= 0; }
-
-  /* ---------- as ops ---------- */
-  function flat(v, max) { var o = [], L = arr(v), i; for (i = 0; i + 1 < L.length && o.length < max; i += 2) { var x = num(L[i], NaN), y = num(L[i + 1], NaN); if (fin(x) && fin(y)) o.push(r3(x), r3(y)); } return o; }
-  function opContencao(def) {
-    def = def || {}; if (def.id == null) return null;
-    var p0 = arr(def.p0), p1 = arr(def.p1), x0 = num(p0[0], NaN), z0 = num(p0[1], NaN), x1 = num(p1[0], NaN), z1 = num(p1[1], NaN);
-    if (![x0, z0, x1, z1].every(fin)) return null;
-    var o = { op: "infContencao", id: String(def.id), p0: [r3(x0), r3(z0)], p1: [r3(x1), r3(z1)] };
-    if (txt(def.nome)) o.nome = txt(def.nome).slice(0, 80);
-    ["eixoId"].forEach(function (k) { if (def[k] != null && def[k] !== "") o[k] = String(def[k]).slice(0, 120); });
-    var est = num(def.estaca, NaN); if (fin(est)) o.estaca = r3(est);
-    o.perfilExist = flat(def.perfilExist, 1200); o.perfilProj = flat(def.perfilProj, 1200);
-    o.camadas = arr(def.camadas).slice(0, 20).map(function (c) { return { nome: txt(c && c.nome).slice(0, 60), topo: nn(c && c.topo, r3), gamma: nn(c && c.gamma, r3), gsat: nn(c && c.gsat, r3), c: nn(c && c.c, r3), phi: nn(c && c.phi, r3) }; });
-    var ag = def.agua || {}; o.agua = { modo: ag.modo === "piezo" ? "piezo" : (ag.modo === "ru" ? "ru" : "nenhum") }; if (o.agua.modo === "ru") o.agua.ru = nn(ag.ru, r4); if (o.agua.modo === "piezo") o.agua.pts = flat(ag.pts, 400);
-    o.sobrecarga = arr(def.sobrecarga).slice(0, 4).map(function (s) { return { q: num(s && s.q, 0), x0: num(s && s.x0, NaN), x1: num(s && s.x1, NaN) }; }).filter(function (s) { return s.q > 0 && fin(s.x0) && fin(s.x1) && s.x1 > s.x0; }).map(function (s) { return { q: r3(s.q), x0: r3(s.x0), x1: r3(s.x1) }; });
-    var fu = num(def.fundo, NaN); if (fin(fu)) o.fundo = r3(fu);
-    o.metodo = def.metodo === "fellenius" ? "fellenius" : "bishop";
-    var cp = num(def.comprimento, NaN); if (fin(cp) && cp > 0) o.comprimento = r3(Math.min(cp, 5000));
-    if (def.premissas && typeof def.premissas === "object") { var pr = def.premissas, p = {};
-      ["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta", "circuloMin"].forEach(function (k) { var v = num(pr[k], NaN); if (fin(v)) p[k] = r4(v); });
-      if (txt(pr.fonteFS)) p.fonteFS = txt(pr.fonteFS).slice(0, 200); if (pr.teoria === "coulomb") p.teoria = "coulomb"; if (pr.trinca === "nao" || pr.trinca === "agua") p.trinca = pr.trinca; o.premissas = p; }
-    if (def.muro && typeof def.muro === "object") { var mu = def.muro, m = { tipo: ["gravidade", "flexao", "gabiao"].indexOf(mu.tipo) >= 0 ? mu.tipo : "gravidade" };
-      ["xPe", "cotaBase", "H", "B", "tc", "ar", "bp", "tb", "ts", "tsb", "D", "beta", "q", "passivoFator"].forEach(function (k) { var v = num(mu[k], NaN); if (fin(v)) m[k] = r3(v); });
-      m.sentido = num(mu.sentido, 1) < 0 ? -1 : 1; if (mu.passivo === true) m.passivo = true; if (mu.passivoNoTombamento === true) m.passivoNoTombamento = true; if (mu.desprezarCoesao === true) m.desprezarCoesao = true; if (mu.alinhar === "frente") m.alinhar = "frente";
-      m.degraus = arr(mu.degraus).slice(0, 12).map(function (d) { return { w: num(d && d.w, NaN), h: num(d && d.h, NaN) }; }).filter(function (d) { return fin(d.w) && fin(d.h) && d.w > 0 && d.h > 0; }).map(function (d) { return { w: r3(d.w), h: r3(d.h) }; });
-      o.muro = m; }
-    if (def.precos && typeof def.precos === "object") { var pc = {}; ["corte", "aterro", "concreto", "gabiao"].forEach(function (k) { var v = num(def.precos[k], NaN); if (fin(v) && v >= 0) pc[k] = r3(v); }); o.precos = pc; }
-    if (txt(def.sondagemFuro)) o.sondagemFuro = txt(def.sondagemFuro).slice(0, 80);
-    return o;
-  }
-  function opApagar(id) { return { op: "infContencaoApagar", id: "ap" + String(id) + "-" + Date.now().toString(36), alvo: String(id) }; }
-  function valida(o) {
-    if (!ehCont(o)) return undefined;
-    var n; try { n = JSON.stringify(o).length; } catch (e) { return false; }
-    if (n > LIMITE || o.id == null) return false;
-    if (o.op === "infContencaoApagar") return o.alvo != null;
-    if (!Array.isArray(o.p0) || !Array.isArray(o.p1) || ![o.p0[0], o.p0[1], o.p1[0], o.p1[1]].every(fin) || Math.abs(o.p0[0]) > 1e6 || Math.abs(o.p0[1]) > 1e6 || Math.abs(o.p1[0]) > 1e6 || Math.abs(o.p1[1]) > 1e6) return false;
-    if (!Array.isArray(o.perfilExist) || o.perfilExist.length % 2 || o.perfilExist.length > 1200 || o.perfilExist.some(function (v) { return !fin(v); })) return false;
-    if (o.perfilProj != null && (!Array.isArray(o.perfilProj) || o.perfilProj.length % 2 || o.perfilProj.length > 1200)) return false;
-    if (o.camadas != null && (!Array.isArray(o.camadas) || o.camadas.length > 20)) return false;
-    if (o.nome != null && (typeof o.nome !== "string" || o.nome.length > 80)) return false;
-    if (o.muro != null && ["gravidade", "flexao", "gabiao"].indexOf(o.muro.tipo) < 0) return false;
-    return true;
-  }
-  function ultimas(ops) {
-    var M = {}, ordem = [];
-    arr(ops).forEach(function (o) {
-      if (!o || typeof o.op !== "string") return;
-      if (o.op === "infContencao" && o.id != null) { if (!M[o.id]) ordem.push(String(o.id)); M[o.id] = o; }
-      else if (o.op === "infContencaoApagar" && o.alvo != null) { delete M[o.alvo]; ordem = ordem.filter(function (q) { return q !== String(o.alvo); }); }
-    });
-    var v = {}; return ordem.filter(function (q) { if (v[q] || !M[q]) return false; v[q] = 1; return true; }).map(function (q) { return M[q]; });
-  }
-
-  /* ---------- perfil do terreno ao longo da linha ---------- */
-  function secaoDe(op) {
-    var dx = op.p1[0] - op.p0[0], dz = op.p1[1] - op.p0[1], L = Math.sqrt(dx * dx + dz * dz) || 1;
-    return { L: L, ux: dx / L, uz: dz / L, nx: -dz / L, nz: dx / L, p0: op.p0, p1: op.p1 };
-  }
-  /* cotaFn(x, z) -> cota|null ; devolve [X, Y, …] achatado (pontos sem cota são pulados) */
-  function perfilDoTerreno(cotaFn, p0, p1, passo) {
-    var dx = p1[0] - p0[0], dz = p1[1] - p0[1], L = Math.sqrt(dx * dx + dz * dz), n = Math.max(2, Math.min(600, Math.ceil(L / (passo || 1)))), out = [], i;
-    if (!(L > 0)) return out;
-    for (i = 0; i <= n; i++) { var s = L * i / n, y = cotaFn(p0[0] + dx * i / n, p0[1] + dz * i / n); if (y != null && isFinite(y)) out.push(r3(s), r3(y)); }
-    return out;
-  }
-  /* áreas entre dois perfis (m²/m): onde B < A (corte de A para B) e B > A (aterro). Perfis achatados, X crescente. */
-  function areasEntre(A, B) {
-    var Es = ES(), PA = Es.perfilDe(A), PB = Es.perfilDe(B); if (PA.n < 2 || PB.n < 2) return { corte: 0, aterro: 0 };
-    var xs = PA.X.concat(PB.X).sort(function (a, b) { return a - b; }), x0 = Math.max(PA.xmin, PB.xmin), x1 = Math.min(PA.xmax, PB.xmax), i, corte = 0, aterro = 0, L = [];
-    xs.forEach(function (x) { if (x >= x0 - 1e-9 && x <= x1 + 1e-9 && (!L.length || x - L[L.length - 1] > 1e-9)) L.push(x); });
-    for (i = 0; i + 1 < L.length; i++) {
-      var a0 = Es.yEm(PA, L[i]), a1 = Es.yEm(PA, L[i + 1]), b0 = Es.yEm(PB, L[i]), b1 = Es.yEm(PB, L[i + 1]), d0 = a0 - b0, d1 = a1 - b1, w = L[i + 1] - L[i];
-      if (d0 * d1 >= 0) { var ar = (Math.abs(d0) + Math.abs(d1)) / 2 * w; if (d0 + d1 > 0) corte += ar; else aterro += ar; }
-      else { var t = Math.abs(d0) / (Math.abs(d0) + Math.abs(d1)), a1_ = Math.abs(d0) * t * w / 2, a2_ = Math.abs(d1) * (1 - t) * w / 2; if (d0 > 0) { corte += a1_; aterro += a2_; } else { aterro += a1_; corte += a2_; } }
-    }
-    return { corte: corte, aterro: aterro };
-  }
-
-  /* ---------- modelo de análise a partir da op ---------- */
-  function perfilAnalise(op) { return arr(op.perfilProj).length >= 4 ? op.perfilProj : op.perfilExist; }
-  /* o muro da op como BLOCOS RÍGIDOS do modelo de estabilidade (o círculo não os atravessa): só com a geometria completa, a posição do pé e o peso específico informado; sem isso, não entra (nada é assumido) */
-  function blocosDe(op) {
-    if (!op.muro) return []; var m = muroEfetivo(op), Mu = MU(); if (!Mu || !fin(num(m.gamma, NaN)) || !fin(num(op.muro.xPe, NaN)) || !fin(num(op.muro.cotaBase, NaN))) return [];
-    var G = Mu.geometria(m, op.muro.beta || 0); if (!G.ok) return []; var x0 = num(op.muro.xPe, 0), cb = num(op.muro.cotaBase, 0), sg = op.muro.sentido < 0 ? -1 : 1;
-    return G.partes.filter(function (p) { return p.tipo === "muro"; }).map(function (p) { return { poly: p.poly.map(function (q) { return [x0 + sg * q[0], cb + q[1]]; }), gamma: num(m.gamma, null) }; });
-  }
-  /* o perfil do modelo COM o muro: o terreno da frente (no lado de fora do muro), o contorno do muro (frente em degraus, topo) e o terreno de trás; os pontos do terreno que caem DENTRO da pegada do muro saem
-     (o muro ocupa o lugar). Sem muro verificável, devolve o perfil como veio. */
-  function perfilComMuro(op, flat) {
-    var Mu = MU(), Es = ES(); if (!op.muro || !Mu) return flat; var m = muroEfetivo(op); if (!fin(num(op.muro.xPe, NaN)) || !fin(num(op.muro.cotaBase, NaN))) return flat;
-    var G = Mu.geometria(m, op.muro.beta || 0); if (!G.ok || !arr(G.contorno).length) return flat;
-    var x0 = num(op.muro.xPe, 0), cb = num(op.muro.cotaBase, 0), sg = op.muro.sentido < 0 ? -1 : 1, P = Es.perfilDe(flat), ct = G.contorno.map(function (q) { return [x0 + sg * q[0], cb + q[1]]; }), xs = ct.map(function (q) { return q[0]; }), lo = Math.min.apply(null, xs), hi = Math.max.apply(null, xs), i, L = [], Rr = [], out = [];
-    for (i = 0; i < P.n; i++) { if (P.X[i] < lo - 1e-9) L.push([P.X[i], P.Y[i]]); else if (P.X[i] > hi + 1e-9) Rr.push([P.X[i], P.Y[i]]); }
-    var mid = sg > 0 ? ct : ct.slice().reverse();
-    L.concat(mid, Rr).forEach(function (q) { out.push(q[0], q[1]); }); return out;
-  }
-  /* trinca de tração no topo: AUTOMÁTICA, salvo quando o projetista a desliga. ⚠ sem ela, um corte vertical em solo coesivo dava FS até uns 30% MAIOR que o real, e nada
-     avisava (27/12/2026). Por isso seção salva antes desta escolha existir (sem a chave) também passa a ter a trinca. */
-  function trincaDe(p) { return p && p.trinca === "nao" ? null : "auto"; }
-  function modeloDe(op, perfilFlat) {
-    var Es = ES(), bl = blocosDe(op), pf = perfilFlat || perfilAnalise(op); if (bl.length) pf = perfilComMuro(op, pf);
-    return Es.modelo({ perfil: pf, camadas: op.camadas, agua: op.agua, sobrecarga: op.sobrecarga, fundo: op.fundo, blocos: bl, tamanhoMinCirculo: op.premissas && op.premissas.circuloMin, trinca: trincaDe(op.premissas), trincaAgua: !!(op.premissas && op.premissas.trinca === "agua") });
-  }
-  /* análise completa da seção (os dois métodos); o método de DESTAQUE é o da op. fsMin = premissa do projetista (op.premissas.fsTalude) */
-  function analisar(op, opts) {
-    var Es = ES(), M = modeloDe(op, opts && opts.perfil); opts = opts || {};
-    var out = { ok: false, M: M, pendencias: M.pendencias.slice(), avisos: [], metodo: op.metodo || "bishop" };
-    if (M.pendencias.length) return out;
-    out.bishop = Es.buscar(M, "bishop", opts.busca); out.fellenius = Es.buscar(M, "fellenius", opts.busca);
-    var r = out[out.metodo]; out.ok = !!(r && r.ok);
-    if (!out.ok) { out.pendencias.push((r && r.motivo) || "análise sem resultado"); return out; }
-    out.FS = r.FS; var prm = op.premissas || {}; out.fsMin = op.muro && fin(prm.fsGlobal) ? prm.fsGlobal : (fin(prm.fsTalude) ? prm.fsTalude : null); out.criterio = op.muro && fin(prm.fsGlobal) ? "global (com muro)" : "talude";
-    out.status = out.fsMin == null ? "pendente" : (r.FS >= out.fsMin ? "atende" : "abaixo");
-    if (out.fsMin == null) out.pendencias.push("pendente: FS mínimo exigido (premissa do projetista, com a fonte; a NBR 11682 não está na biblioteca).");
-    /* o efeito da trinca é dito com número: o FS com ela e sem ela (só na análise completa; a busca rápida das sugestões não precisa) */
-    out.trinca = r.trinca || null;
-    if (prm.trinca === "nao") out.avisos.push("Trinca de tração DESLIGADA pelo projetista: em solo coesivo e corte íngreme o FS sai maior que o real.");
-    else if (r.trinca && !opts.busca) {
-      var M0 = modeloDe(op, opts.perfil); M0.trinca = 0; var r0 = Es.buscar(M0, out.metodo); out.fsSemTrinca = r0.ok ? r0.FS : null;
-      out.avisos.push("Trinca de tração de " + r.trinca.z.toFixed(2).replace(".", ",") + " m no topo" + (prm.trinca === "agua" ? ", cheia d'água" : ", seca") + ": FS " + r.FS.toFixed(3).replace(".", ",") + (r0.ok ? " (sem a trinca seria " + r0.FS.toFixed(3).replace(".", ",") + ")" : "") + "." + (prm.trinca === "agua" ? "" : " Se a trinca puder encher na chuva, analise também com ela cheia d'água."));
-    }
-    ["bishop", "fellenius"].forEach(function (k) { if (out[k] && out[k].ok) out.avisos = out.avisos.concat(out[k].avisos.map(function (a) { return k + ": " + a; })); });
-    return out;
-  }
-
-
-  /* ---------- a JANELA DE VISTA do desenho (canvas da tela e prancha): só a região que interessa — talude, círculo crítico e muro — com margem; o resto do perfil sai do desenho */
-  function recorte(flat, x0, x1) {
-    var Es = ES(), P = Es.perfilDe(flat), out = [], i; if (P.n < 2) return out;
-    var a = Math.max(x0, P.xmin), b = Math.min(x1, P.xmax); if (b <= a) return out;
-    out.push(a, Es.yEm(P, a));
-    for (i = 0; i < P.n; i++) if (P.X[i] > a + 1e-9 && P.X[i] < b - 1e-9) out.push(P.X[i], P.Y[i]);
-    out.push(b, Es.yEm(P, b)); return out;
-  }
-  function janelaVista(op, an, el) {
-    var Es = ES(), Sg = global.InfContSug || (typeof require === "function" ? (function () { try { return require("./infcontsug.js"); } catch (e) { return null; } })() : null);
-    var P = Es.perfilDe(perfilAnalise(op)), Pe = Es.perfilDe(op.perfilExist), xs = [], ys = [], dom0 = Math.min(P.n ? P.xmin : Infinity, Pe.n ? Pe.xmin : Infinity), dom1 = Math.max(P.n ? P.xmax : -Infinity, Pe.n ? Pe.xmax : -Infinity);
-    if (!fin(dom0) || !fin(dom1)) return null;
-    [perfilAnalise(op), op.perfilExist].forEach(function (f) { var T = Sg && Sg.taludePrincipal && arr(f).length >= 4 ? Sg.taludePrincipal(f) : null; if (T) { xs.push(T.crista[0], T.pe[0]); ys.push(T.crista[1], T.pe[1]); } });
-    var met = op.metodo === "fellenius" ? "fellenius" : "bishop", r = an && an.ok ? an[met] : null;
-    if (r && r.ok && r.circulo) { xs.push(r.xa, r.xb); ys.push(r.circulo.yLow); }
-    if (el && el._g) arr(el._g.partes).forEach(function (p) { p.poly.forEach(function (q) { xs.push(q[0]); ys.push(q[1]); }); });
-    if (!xs.length) { var yy = P.Y.concat(Pe.Y); return { x0: dom0, x1: dom1, y0: Math.min.apply(null, yy), y1: Math.max.apply(null, yy), recortado: false }; }
-    var xa = Math.min.apply(null, xs), xb = Math.max.apply(null, xs), w = Math.max(xb - xa, 6), mg = 0.3 * w + 2, X0 = Math.max(dom0, xa - mg), X1 = Math.min(dom1, xb + mg);
-    var tt = []; [P, Pe].forEach(function (Q) { if (Q.n > 1) { tt.push(Es.yEm(Q, Math.max(Q.xmin, X0)), Es.yEm(Q, Math.min(Q.xmax, X1))); Q.X.forEach(function (x, i) { if (x >= X0 && x <= X1) tt.push(Q.Y[i]); }); } });
-    var ymax0 = Math.max.apply(null, tt.concat(ys)), ymin0 = Math.min.apply(null, ys.concat(tt)), h = Math.max(ymax0 - ymin0, 1);
-    return { x0: X0, x1: X1, y0: ymin0 - 0.15 * h, y1: ymax0 + 0.15 * h, recortado: X0 > dom0 + 1e-9 || X1 < dom1 - 1e-9 };
-  }
-
-  /* ---------- a peça resolvida (o que o replay entrega ao estado) ---------- */
-  function contexto(op) {
-    var p = op.premissas || {}, m = op.muro || {}, ctx = { cotaBase: m.cotaBase, camadas: op.camadas, beta: m.beta || 0, q: m.q || 0, nivelAgua: op.agua && op.agua.modo === "piezo" ? yPiezoEm(op, m) : null, X0: m.xPe || 0, fundoGlobal: op.fundo, trinca: p.trinca };
-    return ctx;
-  }
-  function yPiezoEm(op, m) { var Es = ES(), P = Es.perfilDe(op.agua.pts); return P.n ? Es.yEm(P, num(m.xPe, 0), true) : null; }
-  function muroEfetivo(op) { var m = op.muro, p = op.premissas || {}; if (!m) return null; var o = {}, k; for (k in m) o[k] = m[k]; o.gamma = m.tipo === "gabiao" ? p.gammaGabiao : p.gammaConcreto; o.deltaBase = p.deltaBase; o.adesaoBase = p.adesaoBase; o.sigAdm = p.sigAdm; o.fsTomb = p.fsTomb; o.fsDesliz = p.fsDesliz; o.fsGlobal = p.fsGlobal; o.delta = p.delta; o.teoria = p.teoria; return o; }
-  function resolver(op) {
-    var S = secaoDe(op), el = { tipo: "contencao", id: String(op.id), nome: txt(op.nome) || "Contenção", ok: true, op: op, avisos: [], pendencias: [] };
-    var flatP = perfilAnalise(op), P = ES().perfilDe(flatP); if (P.n < 2) { el.pendencias.push("pendente: perfil do terreno da seção."); }
-    var comp = op.comprimento || null, q = { corteM2: 0, aterroM2: 0 }; if (arr(op.perfilProj).length >= 4) { var ar = areasEntre(op.perfilExist, op.perfilProj); q.corteM2 = ar.corte; q.aterroM2 = ar.aterro; }
-    el.quantitativos = { corteM2: r3(q.corteM2), aterroM2: r3(q.aterroM2), comprimento: comp, corte: comp ? r3(q.corteM2 * comp) : null, aterro: comp ? r3(q.aterroM2 * comp) : null };
-    var g = { S: S, p0: op.p0, X: S.L, perfilExist: op.perfilExist, perfilProj: arr(op.perfilProj).length >= 4 ? op.perfilProj : null, partes: [], comprimento: comp };
-    if (op.muro) {
-      var m = muroEfetivo(op), G = MU().geometria(m, op.muro.beta || 0);
-      if (!G.ok) { el.pendencias = el.pendencias.concat(G.pendencias); }
-      else {
-        var cb = num(m.cotaBase, NaN), x0 = num(m.xPe, NaN), sg = m.sentido < 0 ? -1 : 1;
-        if (!fin(cb) || !fin(x0)) el.pendencias.push("pendente: posição do pé do muro (X) e cota da base.");
-        else {
-          g.partes = G.partes.filter(function (p) { return p.tipo === "muro"; }).map(function (p) { return { tipo: p.tipo, poly: p.poly.map(function (c) { return [x0 + sg * c[0], cb + c[1]]; }) }; });
-          var area = G.area, extra = null;
-          el.quantitativos.muro = { tipo: m.tipo, area: r3(area), H: G.H, B: G.B, concretoM3m: m.tipo === "gabiao" ? 0 : r3(area), gabiaoM3m: m.tipo === "gabiao" ? r3(area) : 0, formaM2m: m.tipo === "gabiao" ? 0 : r3(G.forma) };
-          if (comp) { el.quantitativos.muro.concreto = r3(el.quantitativos.muro.concretoM3m * comp); el.quantitativos.muro.gabiao = r3(el.quantitativos.muro.gabiaoM3m * comp); el.quantitativos.muro.forma = r3(el.quantitativos.muro.formaM2m * comp); }
-          g.muro = { xPe: x0, cotaBase: cb, sentido: sg, tipo: m.tipo, B: G.B, H: G.H };
-        }
-      }
-    }
-    if (!comp) el.avisos.push("Comprimento do trecho não informado: quantitativos só por metro e o 3D usa 10 m de largura de desenho.");
-    Object.defineProperty(el, "_g", { value: g, enumerable: false, writable: true, configurable: true }); el.ok = el.pendencias.length === 0; return el;   /* _g fica fora do JSON do estado */
-  }
-  function resolverTodas(ops) { return ultimas(ops).map(function (op) { var r; try { r = resolver(op); } catch (e) { r = { tipo: "contencao", id: String(op.id), nome: txt(op.nome) || "Contenção", ok: false, avisos: ["Falha ao resolver a contenção: " + (e && e.message ? e.message : e)], pendencias: [] }; } r.op = op; return r; }); }
-
-  /* planilha de quantitativos (códigos SINAPI SEMPRE pendentes) */
-  function linhas(el) {
-    var q = el.quantitativos || {}, L = [], m = q.muro, c = q.comprimento;
-    function add(item, un, qtd) { if (qtd != null && qtd > 0) L.push({ item: item, unidade: un, quantidade: r3(qtd), codigoSinapi: "", status: "pendente" }); }
-    add("Escavação / corte do terreno", "m³", q.corte != null ? q.corte : q.corteM2); add("Aterro / reaterro", "m³", q.aterro != null ? q.aterro : q.aterroM2);
-    if (m) { add(m.tipo === "gabiao" ? "Muro de gabião" : "Concreto do muro (" + (m.tipo === "flexao" ? "flexão" : "ciclópico") + ")", "m³", c ? (m.gabiao || m.concreto) : (m.gabiaoM3m || m.concretoM3m)); add("Fôrma do muro", "m²", c ? m.forma : m.formaM2m); }
-    return L;
-  }
-
-  var Ext = {
-    nome: "infContencao", valida: valida,
-    aplicar: function (o, ctx) { if (!ehCont(o) || o.id == null || valida(o) !== true) return false; if (ctx) (ctx.__contOps = ctx.__contOps || []).push(o); return true; },
-    fim: function (ctx, saida) { if (!ctx || !saida || !ctx.__contOps || !ctx.__contOps.length) return; try { saida.contencoes = resolverTodas(ctx.__contOps); } catch (e) { saida.contencoes = []; } }
-  };
-  function registrar() {
-    var BE = global.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (e) { return null; } })() : null);
-    if (!BE || !BE.estender) return false;
-    BE.estender(Ext);
-    var IO = global.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (e) { return null; } })() : null);
-    if (IO && IO.registrar) IO.registrar();
-    return true;
-  }
-  registrar();
-
-  var InfCont = { VERSAO: 1, OPS: OPS, ehCont: ehCont, opContencao: opContencao, opApagar: opApagar, valida: valida, ultimas: ultimas, secaoDe: secaoDe, perfilDoTerreno: perfilDoTerreno, areasEntre: areasEntre, perfilAnalise: perfilAnalise, perfilComMuro: perfilComMuro, janelaVista: janelaVista, recorte: recorte,
-    modeloDe: modeloDe, trincaDe: trincaDe, analisar: analisar, contexto: contexto, muroEfetivo: muroEfetivo, resolver: resolver, resolverTodas: resolverTodas, linhas: linhas, registrar: registrar, LIMITE: LIMITE };
-  global.InfCont = InfCont;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfCont;
+/*RA:5f712033bc17c5a40af2b1ead8df3228:0f25eccd28d60ce9d72ab4a5e79879b9*/
+(function (a) {
+"use strict";
+function b(N, O) { if (a[N]) return a[N]; if (typeof require === "function") { try { return require(O); } catch (P) {} } return null; }
+function c() { return b("InfContEstab", "./infcontestab.js"); }
+function d() { return b("InfContMuro", "./infcontmuro.js"); }
+function e(N) { return Array.isArray(N) ? N : []; }
+function f(N) { return N == null ? "" : String(N); }
+function g(N) { return typeof N === "number" && isFinite(N); }
+function h(N, O) { if (N == null || N === "") return O; var P = Number(String(N).replace(",", ".")); return isFinite(P) ? P : O; }
+function i(N) { return Math.round(N * 1e3) / 1e3; }
+function j(N) { return Math.round(N * 1e4) / 1e4; }
+function k(N, O) { var P = h(N, null); return P == null ? null : O(P); }
+var l = 128 * 1024, m = ["infContencao", "infContencaoApagar"];
+function n(N) { return !!N && typeof N.op === "string" && m.indexOf(N.op) >= 0; }
+function o(N, O) { var P = [], Q = e(N), R; for (R = 0; R + 1 < Q.length && P.length < O; R += 2) { var S = h(Q[R], NaN), T = h(Q[R + 1], NaN); if (g(S) && g(T)) P.push(i(S), i(T)); } return P; }
+function p(N) {
+N = N || {}; if (N.id == null) return null;
+var O = e(N.p0), P = e(N.p1), Q = h(O[0], NaN), R = h(O[1], NaN), S = h(P[0], NaN), T = h(P[1], NaN);
+if (![Q, R, S, T].every(g)) return null;
+var U = { op: "infContencao", id: String(N.id), p0: [i(Q), i(R)], p1: [i(S), i(T)] };
+if (f(N.nome)) U.nome = f(N.nome).slice(0, 80);
+["eixoId"].forEach(function (ca) { if (N[ca] != null && N[ca] !== "") U[ca] = String(N[ca]).slice(0, 120); });
+var V = h(N.estaca, NaN); if (g(V)) U.estaca = i(V);
+U.perfilExist = o(N.perfilExist, 1200); U.perfilProj = o(N.perfilProj, 1200);
+U.camadas = e(N.camadas).slice(0, 20).map(function (ca) { return { nome: f(ca && ca.nome).slice(0, 60), topo: k(ca && ca.topo, i), gamma: k(ca && ca.gamma, i), gsat: k(ca && ca.gsat, i), c: k(ca && ca.c, i), phi: k(ca && ca.phi, i) }; });
+var W = N.agua || {}; U.agua = { modo: W.modo === "piezo" ? "piezo" : (W.modo === "ru" ? "ru" : "nenhum") }; if (U.agua.modo === "ru") U.agua.ru = k(W.ru, j); if (U.agua.modo === "piezo") U.agua.pts = o(W.pts, 400);
+U.sobrecarga = e(N.sobrecarga).slice(0, 4).map(function (ca) { return { q: h(ca && ca.q, 0), x0: h(ca && ca.x0, NaN), x1: h(ca && ca.x1, NaN) }; }).filter(function (ca) { return ca.q > 0 && g(ca.x0) && g(ca.x1) && ca.x1 > ca.x0; }).map(function (ca) { return { q: i(ca.q), x0: i(ca.x0), x1: i(ca.x1) }; });
+var X = h(N.fundo, NaN); if (g(X)) U.fundo = i(X);
+U.metodo = N.metodo === "fellenius" ? "fellenius" : "bishop";
+var Y = h(N.comprimento, NaN); if (g(Y) && Y > 0) U.comprimento = i(Math.min(Y, 5000));
+if (N.premissas && typeof N.premissas === "object") { var Z = N.premissas, _ = {};
+["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta", "circuloMin"].forEach(function (ca) { var da = h(Z[ca], NaN); if (g(da)) _[ca] = j(da); });
+if (f(Z.fonteFS)) _.fonteFS = f(Z.fonteFS).slice(0, 200); if (Z.teoria === "coulomb") _.teoria = "coulomb"; if (Z.trinca === "nao" || Z.trinca === "agua") _.trinca = Z.trinca; U.premissas = _; }
+if (N.muro && typeof N.muro === "object") { var $ = N.muro, aa = { tipo: ["gravidade", "flexao", "gabiao"].indexOf($.tipo) >= 0 ? $.tipo : "gravidade" };
+["xPe", "cotaBase", "H", "B", "tc", "ar", "bp", "tb", "ts", "tsb", "D", "beta", "q", "passivoFator"].forEach(function (ca) { var da = h($[ca], NaN); if (g(da)) aa[ca] = i(da); });
+aa.sentido = h($.sentido, 1) < 0 ? -1 : 1; if ($.passivo === true) aa.passivo = true; if ($.passivoNoTombamento === true) aa.passivoNoTombamento = true; if ($.desprezarCoesao === true) aa.desprezarCoesao = true; if ($.alinhar === "frente") aa.alinhar = "frente";
+aa.degraus = e($.degraus).slice(0, 12).map(function (ca) { return { w: h(ca && ca.w, NaN), h: h(ca && ca.h, NaN) }; }).filter(function (ca) { return g(ca.w) && g(ca.h) && ca.w > 0 && ca.h > 0; }).map(function (ca) { return { w: i(ca.w), h: i(ca.h) }; });
+U.muro = aa; }
+if (N.precos && typeof N.precos === "object") { var ba = {}; ["corte", "aterro", "concreto", "gabiao"].forEach(function (ca) { var da = h(N.precos[ca], NaN); if (g(da) && da >= 0) ba[ca] = i(da); }); U.precos = ba; }
+if (f(N.sondagemFuro)) U.sondagemFuro = f(N.sondagemFuro).slice(0, 80);
+return U;
+}
+function q(N) { return { op: "infContencaoApagar", id: "ap" + String(N) + "-" + Date.now().toString(36), alvo: String(N) }; }
+function r(N) {
+if (!n(N)) return undefined;
+var O; try { O = JSON.stringify(N).length; } catch (P) { return false; }
+if (O > l || N.id == null) return false;
+if (N.op === "infContencaoApagar") return N.alvo != null;
+if (!Array.isArray(N.p0) || !Array.isArray(N.p1) || ![N.p0[0], N.p0[1], N.p1[0], N.p1[1]].every(g) || Math.abs(N.p0[0]) > 1e6 || Math.abs(N.p0[1]) > 1e6 || Math.abs(N.p1[0]) > 1e6 || Math.abs(N.p1[1]) > 1e6) return false;
+if (!Array.isArray(N.perfilExist) || N.perfilExist.length % 2 || N.perfilExist.length > 1200 || N.perfilExist.some(function (P) { return !g(P); })) return false;
+if (N.perfilProj != null && (!Array.isArray(N.perfilProj) || N.perfilProj.length % 2 || N.perfilProj.length > 1200)) return false;
+if (N.camadas != null && (!Array.isArray(N.camadas) || N.camadas.length > 20)) return false;
+if (N.nome != null && (typeof N.nome !== "string" || N.nome.length > 80)) return false;
+if (N.muro != null && ["gravidade", "flexao", "gabiao"].indexOf(N.muro.tipo) < 0) return false;
+return true;
+}
+function s(N) {
+var O = {}, P = [];
+e(N).forEach(function (R) {
+if (!R || typeof R.op !== "string") return;
+if (R.op === "infContencao" && R.id != null) { if (!O[R.id]) P.push(String(R.id)); O[R.id] = R; }
+else if (R.op === "infContencaoApagar" && R.alvo != null) { delete O[R.alvo]; P = P.filter(function (S) { return S !== String(R.alvo); }); }
+});
+var Q = {}; return P.filter(function (R) { if (Q[R] || !O[R]) return false; Q[R] = 1; return true; }).map(function (R) { return O[R]; });
+}
+function t(N) {
+var O = N.p1[0] - N.p0[0], P = N.p1[1] - N.p0[1], Q = Math.sqrt(O * O + P * P) || 1;
+return { L: Q, ux: O / Q, uz: P / Q, nx: -P / Q, nz: O / Q, p0: N.p0, p1: N.p1 };
+}
+function u(N, O, P, Q) {
+var R = P[0] - O[0], S = P[1] - O[1], T = Math.sqrt(R * R + S * S), U = Math.max(2, Math.min(600, Math.ceil(T / (Q || 1)))), V = [], W;
+if (!(T > 0)) return V;
+for (W = 0; W <= U; W++) { var X = T * W / U, Y = N(O[0] + R * W / U, O[1] + S * W / U); if (Y != null && isFinite(Y)) V.push(i(X), i(Y)); }
+return V;
+}
+function v(N, O) {
+var P = c(), Q = P.perfilDe(N), R = P.perfilDe(O); if (Q.n < 2 || R.n < 2) return { corte: 0, aterro: 0 };
+var S = Q.X.concat(R.X).sort(function (ia, ja) { return ia - ja; }), T = Math.max(Q.xmin, R.xmin), U = Math.min(Q.xmax, R.xmax), V, W = 0, X = 0, Y = [];
+S.forEach(function (ia) { if (ia >= T - 1e-9 && ia <= U + 1e-9 && (!Y.length || ia - Y[Y.length - 1] > 1e-9)) Y.push(ia); });
+for (V = 0; V + 1 < Y.length; V++) {
+var Z = P.yEm(Q, Y[V]), _ = P.yEm(Q, Y[V + 1]), $ = P.yEm(R, Y[V]), aa = P.yEm(R, Y[V + 1]), ba = Z - $, ca = _ - aa, da = Y[V + 1] - Y[V];
+if (ba * ca >= 0) { var ea = (Math.abs(ba) + Math.abs(ca)) / 2 * da; if (ba + ca > 0) W += ea; else X += ea; }
+else { var fa = Math.abs(ba) / (Math.abs(ba) + Math.abs(ca)), ga = Math.abs(ba) * fa * da / 2, ha = Math.abs(ca) * (1 - fa) * da / 2; if (ba > 0) { W += ga; X += ha; } else { X += ga; W += ha; } }
+}
+return { corte: W, aterro: X };
+}
+function w(N) { return e(N.perfilProj).length >= 4 ? N.perfilProj : N.perfilExist; }
+function x(N) {
+if (!N.muro) return []; var O = G(N), P = d(); if (!P || !g(h(O.gamma, NaN)) || !g(h(N.muro.xPe, NaN)) || !g(h(N.muro.cotaBase, NaN))) return [];
+var Q = P.geometria(O, N.muro.beta || 0); if (!Q.ok) return []; var R = h(N.muro.xPe, 0), S = h(N.muro.cotaBase, 0), T = N.muro.sentido < 0 ? -1 : 1;
+return Q.partes.filter(function (U) { return U.tipo === "muro"; }).map(function (U) { return { poly: U.poly.map(function (V) { return [R + T * V[0], S + V[1]]; }), gamma: h(O.gamma, null) }; });
+}
+function y(N, O) {
+var P = d(), Q = c(); if (!N.muro || !P) return O; var R = G(N); if (!g(h(N.muro.xPe, NaN)) || !g(h(N.muro.cotaBase, NaN))) return O;
+var S = P.geometria(R, N.muro.beta || 0); if (!S.ok || !e(S.contorno).length) return O;
+var T = h(N.muro.xPe, 0), U = h(N.muro.cotaBase, 0), V = N.muro.sentido < 0 ? -1 : 1, W = Q.perfilDe(O), X = S.contorno.map(function (ea) { return [T + V * ea[0], U + ea[1]]; }), Y = X.map(function (ea) { return ea[0]; }), Z = Math.min.apply(null, Y), _ = Math.max.apply(null, Y), $, aa = [], ba = [], ca = [];
+for ($ = 0; $ < W.n; $++) { if (W.X[$] < Z - 1e-9) aa.push([W.X[$], W.Y[$]]); else if (W.X[$] > _ + 1e-9) ba.push([W.X[$], W.Y[$]]); }
+var da = V > 0 ? X : X.slice().reverse();
+aa.concat(da, ba).forEach(function (ea) { ca.push(ea[0], ea[1]); }); return ca;
+}
+function z(N) { return N && N.trinca === "nao" ? null : "auto"; }
+function A(N, O) {
+var P = c(), Q = x(N), R = O || w(N); if (Q.length) R = y(N, R);
+return P.modelo({ perfil: R, camadas: N.camadas, agua: N.agua, sobrecarga: N.sobrecarga, fundo: N.fundo, blocos: Q, tamanhoMinCirculo: N.premissas && N.premissas.circuloMin, trinca: z(N.premissas), trincaAgua: !!(N.premissas && N.premissas.trinca === "agua") });
+}
+function B(N, O) {
+var P = c(), Q = A(N, O && O.perfil); O = O || {};
+var R = { ok: false, M: Q, pendencias: Q.pendencias.slice(), avisos: [], metodo: N.metodo || "bishop" };
+if (Q.pendencias.length) return R;
+R.bishop = P.buscar(Q, "bishop", O.busca); R.fellenius = P.buscar(Q, "fellenius", O.busca);
+var S = R[R.metodo]; R.ok = !!(S && S.ok);
+if (!R.ok) { R.pendencias.push((S && S.motivo) || "análise sem resultado"); return R; }
+R.FS = S.FS; var T = N.premissas || {}; R.fsMin = N.muro && g(T.fsGlobal) ? T.fsGlobal : (g(T.fsTalude) ? T.fsTalude : null); R.criterio = N.muro && g(T.fsGlobal) ? "global (com muro)" : "talude";
+R.status = R.fsMin == null ? "pendente" : (S.FS >= R.fsMin ? "atende" : "abaixo");
+if (R.fsMin == null) R.pendencias.push("pendente: FS mínimo exigido (premissa do projetista, com a fonte; a NBR 11682 não está na biblioteca).");
+R.trinca = S.trinca || null;
+if (T.trinca === "nao") R.avisos.push("Trinca de tração DESLIGADA pelo projetista: em solo coesivo e corte íngreme o FS sai maior que o real.");
+else if (S.trinca && !O.busca) {
+var U = A(N, O.perfil); U.trinca = 0; var V = P.buscar(U, R.metodo); R.fsSemTrinca = V.ok ? V.FS : null;
+R.avisos.push("Trinca de tração de " + S.trinca.z.toFixed(2).replace(".", ",") + " m no topo" + (T.trinca === "agua" ? ", cheia d'água" : ", seca") + ": FS " + S.FS.toFixed(3).replace(".", ",") + (V.ok ? " (sem a trinca seria " + V.FS.toFixed(3).replace(".", ",") + ")" : "") + "." + (T.trinca === "agua" ? "" : " Se a trinca puder encher na chuva, analise também com ela cheia d'água."));
+}
+["bishop", "fellenius"].forEach(function (W) { if (R[W] && R[W].ok) R.avisos = R.avisos.concat(R[W].avisos.map(function (X) { return W + ": " + X; })); });
+return R;
+}
+function C(N, O, P) {
+var Q = c(), R = Q.perfilDe(N), S = [], T; if (R.n < 2) return S;
+var U = Math.max(O, R.xmin), V = Math.min(P, R.xmax); if (V <= U) return S;
+S.push(U, Q.yEm(R, U));
+for (T = 0; T < R.n; T++) if (R.X[T] > U + 1e-9 && R.X[T] < V - 1e-9) S.push(R.X[T], R.Y[T]);
+S.push(V, Q.yEm(R, V)); return S;
+}
+function D(N, O, P) {
+var Q = c(), R = a.InfContSug || (typeof require === "function" ? (function () { try { return require("./infcontsug.js"); } catch (ja) { return null; } })() : null);
+var S = Q.perfilDe(w(N)), T = Q.perfilDe(N.perfilExist), U = [], V = [], W = Math.min(S.n ? S.xmin : Infinity, T.n ? T.xmin : Infinity), X = Math.max(S.n ? S.xmax : -Infinity, T.n ? T.xmax : -Infinity);
+if (!g(W) || !g(X)) return null;
+[w(N), N.perfilExist].forEach(function (ja) { var ka = R && R.taludePrincipal && e(ja).length >= 4 ? R.taludePrincipal(ja) : null; if (ka) { U.push(ka.crista[0], ka.pe[0]); V.push(ka.crista[1], ka.pe[1]); } });
+var Y = N.metodo === "fellenius" ? "fellenius" : "bishop", Z = O && O.ok ? O[Y] : null;
+if (Z && Z.ok && Z.circulo) { U.push(Z.xa, Z.xb); V.push(Z.circulo.yLow); }
+if (P && P._g) e(P._g.partes).forEach(function (ja) { ja.poly.forEach(function (ka) { U.push(ka[0]); V.push(ka[1]); }); });
+if (!U.length) { var _ = S.Y.concat(T.Y); return { x0: W, x1: X, y0: Math.min.apply(null, _), y1: Math.max.apply(null, _), recortado: false }; }
+var $ = Math.min.apply(null, U), aa = Math.max.apply(null, U), ba = Math.max(aa - $, 6), ca = 0.3 * ba + 2, da = Math.max(W, $ - ca), ea = Math.min(X, aa + ca);
+var fa = []; [S, T].forEach(function (ja) { if (ja.n > 1) { fa.push(Q.yEm(ja, Math.max(ja.xmin, da)), Q.yEm(ja, Math.min(ja.xmax, ea))); ja.X.forEach(function (ka, la) { if (ka >= da && ka <= ea) fa.push(ja.Y[la]); }); } });
+var ga = Math.max.apply(null, fa.concat(V)), ha = Math.min.apply(null, V.concat(fa)), ia = Math.max(ga - ha, 1);
+return { x0: da, x1: ea, y0: ha - 0.15 * ia, y1: ga + 0.15 * ia, recortado: da > W + 1e-9 || ea < X - 1e-9 };
+}
+function E(N) {
+var O = N.premissas || {}, P = N.muro || {}, Q = { cotaBase: P.cotaBase, camadas: N.camadas, beta: P.beta || 0, q: P.q || 0, nivelAgua: N.agua && N.agua.modo === "piezo" ? F(N, P) : null, X0: P.xPe || 0, fundoGlobal: N.fundo, trinca: O.trinca };
+return Q;
+}
+function F(N, O) { var P = c(), Q = P.perfilDe(N.agua.pts); return Q.n ? P.yEm(Q, h(O.xPe, 0), true) : null; }
+function G(N) { var O = N.muro, P = N.premissas || {}; if (!O) return null; var Q = {}, R; for (R in O) Q[R] = O[R]; Q.gamma = O.tipo === "gabiao" ? P.gammaGabiao : P.gammaConcreto; Q.deltaBase = P.deltaBase; Q.adesaoBase = P.adesaoBase; Q.sigAdm = P.sigAdm; Q.fsTomb = P.fsTomb; Q.fsDesliz = P.fsDesliz; Q.fsGlobal = P.fsGlobal; Q.delta = P.delta; Q.teoria = P.teoria; return Q; }
+function H(N) {
+var O = t(N), P = { tipo: "contencao", id: String(N.id), nome: f(N.nome) || "Contenção", ok: true, op: N, avisos: [], pendencias: [] };
+var Q = w(N), R = c().perfilDe(Q); if (R.n < 2) { P.pendencias.push("pendente: perfil do terreno da seção."); }
+var S = N.comprimento || null, T = { corteM2: 0, aterroM2: 0 }; if (e(N.perfilProj).length >= 4) { var U = v(N.perfilExist, N.perfilProj); T.corteM2 = U.corte; T.aterroM2 = U.aterro; }
+P.quantitativos = { corteM2: i(T.corteM2), aterroM2: i(T.aterroM2), comprimento: S, corte: S ? i(T.corteM2 * S) : null, aterro: S ? i(T.aterroM2 * S) : null };
+var V = { S: O, p0: N.p0, X: O.L, perfilExist: N.perfilExist, perfilProj: e(N.perfilProj).length >= 4 ? N.perfilProj : null, partes: [], comprimento: S };
+if (N.muro) {
+var W = G(N), X = d().geometria(W, N.muro.beta || 0);
+if (!X.ok) { P.pendencias = P.pendencias.concat(X.pendencias); }
+else {
+var Y = h(W.cotaBase, NaN), Z = h(W.xPe, NaN), _ = W.sentido < 0 ? -1 : 1;
+if (!g(Y) || !g(Z)) P.pendencias.push("pendente: posição do pé do muro (X) e cota da base.");
+else {
+V.partes = X.partes.filter(function (ba) { return ba.tipo === "muro"; }).map(function (ba) { return { tipo: ba.tipo, poly: ba.poly.map(function (ca) { return [Z + _ * ca[0], Y + ca[1]]; }) }; });
+var $ = X.area, aa = null;
+P.quantitativos.muro = { tipo: W.tipo, area: i($), H: X.H, B: X.B, concretoM3m: W.tipo === "gabiao" ? 0 : i($), gabiaoM3m: W.tipo === "gabiao" ? i($) : 0, formaM2m: W.tipo === "gabiao" ? 0 : i(X.forma) };
+if (S) { P.quantitativos.muro.concreto = i(P.quantitativos.muro.concretoM3m * S); P.quantitativos.muro.gabiao = i(P.quantitativos.muro.gabiaoM3m * S); P.quantitativos.muro.forma = i(P.quantitativos.muro.formaM2m * S); }
+V.muro = { xPe: Z, cotaBase: Y, sentido: _, tipo: W.tipo, B: X.B, H: X.H };
+}
+}
+}
+if (!S) P.avisos.push("Comprimento do trecho não informado: quantitativos só por metro e o 3D usa 10 m de largura de desenho.");
+Object.defineProperty(P, "_g", { value: V, enumerable: false, writable: true, configurable: true }); P.ok = P.pendencias.length === 0; return P;
+}
+function I(N) { return s(N).map(function (O) { var P; try { P = H(O); } catch (Q) { P = { tipo: "contencao", id: String(O.id), nome: f(O.nome) || "Contenção", ok: false, avisos: ["Falha ao resolver a contenção: " + (Q && Q.message ? Q.message : Q)], pendencias: [] }; } P.op = O; return P; }); }
+function J(N) {
+var O = N.quantitativos || {}, P = [], Q = O.muro, R = O.comprimento;
+function S(T, U, V) { if (V != null && V > 0) P.push({ item: T, unidade: U, quantidade: i(V), codigoSinapi: "", status: "pendente" }); }
+S("Escavação / corte do terreno", "m³", O.corte != null ? O.corte : O.corteM2); S("Aterro / reaterro", "m³", O.aterro != null ? O.aterro : O.aterroM2);
+if (Q) { S(Q.tipo === "gabiao" ? "Muro de gabião" : "Concreto do muro (" + (Q.tipo === "flexao" ? "flexão" : "ciclópico") + ")", "m³", R ? (Q.gabiao || Q.concreto) : (Q.gabiaoM3m || Q.concretoM3m)); S("Fôrma do muro", "m²", R ? Q.forma : Q.formaM2m); }
+return P;
+}
+var K = {
+nome: "infContencao", valida: r,
+aplicar: function (N, O) { if (!n(N) || N.id == null || r(N) !== true) return false; if (O) (O.__contOps = O.__contOps || []).push(N); return true; },
+fim: function (N, O) { if (!N || !O || !N.__contOps || !N.__contOps.length) return; try { O.contencoes = I(N.__contOps); } catch (P) { O.contencoes = []; } }
+};
+function L() {
+var N = a.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (P) { return null; } })() : null);
+if (!N || !N.estender) return false;
+N.estender(K);
+var O = a.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (P) { return null; } })() : null);
+if (O && O.registrar) O.registrar();
+return true;
+}
+L();
+var M = { VERSAO: 1, OPS: m, ehCont: n, opContencao: p, opApagar: q, valida: r, ultimas: s, secaoDe: t, perfilDoTerreno: u, areasEntre: v, perfilAnalise: w, perfilComMuro: y, janelaVista: D, recorte: C,
+modeloDe: A, trincaDe: z, analisar: B, contexto: E, muroEfetivo: G, resolver: H, resolverTodas: I, linhas: J, registrar: L, LIMITE: l };
+a.InfCont = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

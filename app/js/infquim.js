@@ -1,281 +1,228 @@
-/* =====================================================================
- * infquim.js — QUÍMICA E SEDIMENTO DA ÁGUA QUE CORRE (INF-H3, NativBIM Infra). Motor PURO, ES5, sem DOM, Node-testável e usável num Web Worker.
- * Estende a água da INF-H1 (js/infagua.js) por um GANCHO opcional (cfg.aoPasso): o escoamento NÃO muda; a qualidade só lê lâmina, fluxos e chuva excedente.
- *
- * 1) ACÚMULO por uso do solo (SWMM 5, Reference Manual Vol. III - Water Quality, EPA/600/R-16/093, jul/2016, cap. 3, eq. 3-1a/b/c, p. 49-50; inversa eq. 3-2, p. 52):
- *      potência   B = min(Bmax, KB·t^NB)      exponencial   B = Bmax·(1 − e^(−KB·t))      saturação   B = Bmax·t/(KB + t)          (t em dias; B em kg/ha)
- *    Passo a passo do SWMM (p. 54): célula "seca" (escoamento < 0,001 pol/h = 0,0254 mm/h) acumula: acha o t da B atual pela inversa, soma dt e reavalia.
- * 2) LAVAGEM EXPONENCIAL (mesmo manual, cap. 4, eq. 4-7, p. 64): w = C1·q^C2·B (massa/h; q = escoamento por unidade de área em mm/h; C1 em (mm/h)^−C2·h^−1).
- *    Dentro do passo (q constante) integra-se a eq. 4-2 EXATA: lavado = B·(1 − e^(−C1·q^C2·dt)) (é a eq. 4-3 do manual); o SWMM subtrai w·dt (Euler). Sem lavagem com q < 0,0254 mm/h (p. 72).
- *    ⚠ q aqui é a VAZÃO QUE SAI da célula dividida pela área dela (m³/s ÷ m², em mm/h), como o escoamento da sub-bacia no SWMM (que continua depois da chuva, p. 71). Ela INCLUI a água de montante que atravessa a célula
- *    (por isso lava mais nas células de jusante). A célula só ACUMULA quando não sai água dela e a chuva excedente também é menor que 0,0254 mm/h; chuva caindo sem sair água (empoçada): nem acumula nem lava.
- * 3) TRANSPORTE COM A ÁGUA: a massa lavada entra na água da célula e anda com a vazão das faces da H1 (contra-vento / a montante), concentração C = M/(h·A) da lâmina ANTES do passo.
- *    Sai pelas bordas livres (exutório) e pelos sumidouros (bocas de lobo). Sem mistura numérica além da do contra-vento, sem decaimento, sem sedimentação, sem infiltração de soluto (a massa fica na célula quando a lâmina seca).
- * 4) EROSÃO (MUSLE, Williams 1975): sed = a·(Q·qp)^b·K·LS·C·P, a = 11,8 e b = 0,56 (Q em m³, qp em m³/s, sedimento em t, K AMERICANO em t·acre·h/(100 acre·pé·tonf·pol)). Por SUB-BACIA e por EVENTO. Q = volume de chuva excedente gerado
- *    na sub-bacia; qp = pico da vazão (média em janelas de passoSaidaS): com UMA sub-bacia (a área inteira) é o pico na SAÍDA; com várias é o pico da vazão GERADA (sem o amortecimento da rota), que tende a SUPERESTIMAR.
- *    K: cfgQ.musle.unidadeK = "us" (americano, usado como veio) ou "si" (t·h/(MJ·mm), dividido por 0,1317 antes do cálculo; obrigatório informar). C e P por uso do solo, INFORMADOS com fonte.
- *    SDR = 1 por padrão; ⚠ a MUSLE já estima o sedimento ENTREGUE na saída, então SDR ≠ 1 conta a perda duas vezes (aviso).
- * 5) LS pela superfície da grade (método declarado): (a) Desmet e Govers (1996): L = [(Ain + D²)^(m+1) − Ain^(m+1)] / [D^(m+2)·x^m·22,13^m], x = |sen α| + |cos α|, S de McCool (S = 10,8·sen θ + 0,03 se
- *    declive < 9 %, S = 16,8·sen θ − 0,50 se ≥ 9 %), equações 3 e 4 de Winchell e Jackson, J. Soil Water Conserv. 63(3):105-111 (2008), p. 106-107; m = β/(1+β), β = (sen θ/0,0896)/(3·sen^0,8 θ + 0,56) (RUSLE, Renard et al. 1997,
- *    como reproduzido na tabela 6 de Hess 22, 6059-6086 (2018)); Ain pelo escoamento MÚLTIPLO (Quinn et al. 1991: peso ∝ tan β · comprimento de contorno). (b) Moore e Burch (1986): LS = (m+1)·(As/22,13)^m·(sen θ/0,0896)^n (m = 0,4 e n = 1,3 por padrão, informáveis), As = (Ain + D²)/D (mesma tabela 6).
- *    COMPRIMENTO DE RAMPA LIMITADO A 333 m (1.000 pés): Ain é limitado a 333·D − D² (assim (Ain + D²)/D ≤ 333 m), como em Winchell e Jackson (2008), p. 107; opts.LmaxM muda o limite (0 desliga).
- * O QUE NÃO ESTÁ: deposição/transporte de sedimento célula a célula (a MUSLE é por evento; o sedimento chega ao exutório distribuído no tempo como a vazão de saída), reação química, decaimento, concentração de poluente na chuva ou nas
- * entradas (água limpa), interação sedimento-poluente, rede de galerias com qualidade (só a captação nas bocas é contabilizada). Valores típicos NÃO existem aqui: tudo vem do usuário, com fonte.
- * Teste: node tools/test-infquim.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var LRAMPA_MAX = 333;   /* m (1.000 pés), Winchell e Jackson 2008, p. 107 */
-  var K_SI_PARA_US = 0.1317;   /* K americano = K SI / 0,1317 (t·h/(MJ·mm) -> t·acre·h/(100 acre·pé·tonf·pol)) */
-  var LIM_SECO = 0.001 * 25.4;   /* 0,001 pol/h em mm/h (SWMM, vol. III p. 54 e 72) */
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-
-  /* ------------------------------------------------------------------ acúmulo e lavagem */
-  function acumulo(tipo, p, tDias) {
-    var t = Math.max(0, tDias);
-    if (!(t < Infinity)) return p.Bmax;
-    if (tipo === "exp") return p.Bmax * (1 - Math.exp(-p.KB * t));
-    if (tipo === "sat") return p.Bmax * t / (p.KB + t);
-    return Math.min(p.Bmax, p.KB * Math.pow(t, p.NB));
-  }
-  /* inversa (eq. 3-2): dias para atingir B; B >= Bmax -> Infinity (exp e sat); potência: o t em que KB·t^NB = B */
-  function tempoDe(tipo, p, B) {
-    if (!(B > 0)) return 0;
-    if (tipo === "exp") return B >= p.Bmax ? Infinity : -Math.log(1 - B / p.Bmax) / p.KB;
-    if (tipo === "sat") return B >= p.Bmax ? Infinity : p.KB * B / (p.Bmax - B);
-    if (p.NB === 0) return 0;
-    return Math.pow(B / p.KB, 1 / p.NB);
-  }
-  /* massa lavada num passo dtS com escoamento q (mm/h): integral exata de dB/dt = −C1·q^C2·B */
-  function lavar(m, q, C1, C2, dtS) {
-    if (!(m > 0) || !(q >= LIM_SECO)) return 0;
-    return m * (1 - Math.exp(-C1 * Math.pow(q, C2) * dtS / 3600));
-  }
-
-  /* ------------------------------------------------------------------ MUSLE */
-  function musle(Qm3, qpm3s, K, LS, C, P, a, b) {
-    a = num(a, 11.8); b = num(b, 0.56);
-    if (!(Qm3 > 0) || !(qpm3s > 0)) return 0;
-    return a * Math.pow(Qm3 * qpm3s, b) * K * LS * C * P;
-  }
-
-  /* ------------------------------------------------------------------ LS pela superfície */
-  /* g: { nx, nz, dx, zb, ativo }. devolve sen θ, |gx|, |gz| (declive central; lado de fora ou inativo: diferença de um lado) */
-  function declividade(g) {
-    var nx = g.nx, nz = g.nz, N = nx * nz, sen = new Float32Array(N), ax = new Float32Array(N), az = new Float32Array(N), i, j, c, d = g.dx;
-    for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) {
-      c = j * nx + i; if (!g.ativo[c]) continue;
-      var e = i < nx - 1 && g.ativo[c + 1], w = i > 0 && g.ativo[c - 1], s = j < nz - 1 && g.ativo[c + nx], n = j > 0 && g.ativo[c - nx], gx = 0, gz = 0;
-      if (e && w) gx = (g.zb[c + 1] - g.zb[c - 1]) / (2 * d); else if (e) gx = (g.zb[c + 1] - g.zb[c]) / d; else if (w) gx = (g.zb[c] - g.zb[c - 1]) / d;
-      if (s && n) gz = (g.zb[c + nx] - g.zb[c - nx]) / (2 * d); else if (s) gz = (g.zb[c + nx] - g.zb[c]) / d; else if (n) gz = (g.zb[c] - g.zb[c - nx]) / d;
-      var gr = Math.sqrt(gx * gx + gz * gz); sen[c] = gr / Math.sqrt(1 + gr * gr); ax[c] = Math.abs(gx); az[c] = Math.abs(gz);
-    }
-    return { sen: sen, ax: ax, az: az };
-  }
-  /* área a montante na ENTRADA da célula (m², sem a própria célula), escoamento múltiplo (Quinn et al. 1991): do alto para o baixo, peso ∝ tan β · comprimento de contorno (0,5·dx; 0,354·dx na diagonal) */
-  function areaMontante(g) {
-    var nx = g.nx, nz = g.nz, N = nx * nz, A = g.dx * g.dx, Ain = new Float64Array(N), ord = [], c, k, i, j;
-    for (c = 0; c < N; c++) if (g.ativo[c]) ord.push(c);
-    ord.sort(function (p, q) { return g.zb[q] - g.zb[p]; });
-    var DI = [-1, 1, 0, 0, -1, 1, -1, 1], DJ = [0, 0, -1, 1, -1, -1, 1, 1], DD = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2], LC = [0.5, 0.5, 0.5, 0.5, 0.354, 0.354, 0.354, 0.354];
-    for (k = 0; k < ord.length; k++) {
-      c = ord[k]; i = c % nx; j = (c - i) / nx; var tot = Ain[c] + A, w = [0, 0, 0, 0, 0, 0, 0, 0], sw = 0, s;
-      for (s = 0; s < 8; s++) {
-        var ni = i + DI[s], nj = j + DJ[s]; if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue;
-        var nc = nj * nx + ni; if (!g.ativo[nc]) continue;
-        var dz = g.zb[c] - g.zb[nc]; if (dz > 0) { w[s] = dz / (DD[s] * g.dx) * LC[s] * g.dx; sw += w[s]; }
-      }
-      if (sw > 0) for (s = 0; s < 8; s++) if (w[s] > 0) Ain[(j + DJ[s]) * nx + (i + DI[s])] += tot * w[s] / sw;
-    }
-    return Ain;
-  }
-  /* m do RUSLE (Renard et al. 1997, tabela 6 de Hess 22, 2018): m = beta/(1+beta), beta = (sen θ/0,0896)/(3·sen^0,8 θ + 0,56) */
-  function expoenteM(sen) { var b = (sen / 0.0896) / (3 * Math.pow(sen, 0.8) + 0.56); return b / (1 + b); }
-  /* LS por célula. opts: { metodo: "desmet-govers" | "moore-burch", mMB, nMB } -> { ok, ls:Float32Array, metodo, avisos } */
-  function fatorLS(g, opts) {
-    opts = opts || {}; var LMAX = opts.LmaxM == null ? LRAMPA_MAX : num(opts.LmaxM, LRAMPA_MAX); var metodo = opts.metodo === "moore-burch" ? "moore-burch" : "desmet-govers", N = g.nx * g.nz, D = g.dx, D2 = D * D, ls = new Float32Array(N), c;
-    var dc = declividade(g), Ain = areaMontante(g), mMB = num(opts.mMB, 0.4), nMB = num(opts.nMB, 1.3);
-    for (c = 0; c < N; c++) {
-      if (!g.ativo[c]) continue;
-      var s = Math.max(dc.sen[c], 1e-6), AinC = Ain[c];
-      if (LMAX > 0 && AinC > LMAX * D - D2) AinC = Math.max(0, LMAX * D - D2);   /* rampa limitada a 333 m (W&J 2008, p. 107) */
-      if (metodo === "moore-burch") { var As = (AinC + D2) / D; ls[c] = (mMB + 1) * Math.pow(As / 22.13, mMB) * Math.pow(s / 0.0896, nMB); continue; }
-      var m = expoenteM(s), gr = dc.ax[c] + dc.az[c], rr = Math.sqrt(dc.ax[c] * dc.ax[c] + dc.az[c] * dc.az[c]), xx = rr > 0 ? gr / rr : 1;
-      var L = (Math.pow(AinC + D2, m + 1) - Math.pow(AinC, m + 1)) / (Math.pow(D, m + 2) * Math.pow(xx, m) * Math.pow(22.13, m));
-      var S = (s / Math.sqrt(1 - s * s)) < 0.09 ? 10.8 * s + 0.03 : 16.8 * s - 0.50;
-      ls[c] = L * S;
-    }
-    return { ok: true, ls: ls, metodo: metodo, ain: Ain, sen: dc.sen };
-  }
-
-  /* ------------------------------------------------------------------ validação */
-  /* cfgQ: { poluentes:[{id, nome}], classes:[{nome, fonte, poluentes:{ID:{tipo,Bmax,KB,NB,C1,C2,fonte}|null}, musle:{K,C,P,fonte}}], lu:Uint8Array, diasSecos, sub:Uint8Array, subNomes:[], ls:Float32Array, musle:{a,b,SDR,ativo} } */
-  function validar(cfgQ, g) {
-    var m = [], P = arr(cfgQ && cfgQ.poluentes), CL = arr(cfgQ && cfgQ.classes);
-    if (!P.length) m.push("Nenhum poluente escolhido.");
-    if (!CL.length) m.push("Nenhum uso do solo definido.");
-    if (!cfgQ || !cfgQ.lu || !g || cfgQ.lu.length !== g.nx * g.nz) m.push("Mapa de uso do solo ausente ou de tamanho diferente da grade.");
-    if (!(num(cfgQ && cfgQ.diasSecos, -1) >= 0)) m.push("Falta o número de dias secos antes da chuva (acúmulo inicial).");
-    CL.forEach(function (c) {
-      P.forEach(function (p) {
-        var q = c.poluentes ? c.poluentes[p.id] : undefined;
-        if (q === null) return;   /* uso que NÃO gera este poluente, declarado */
-        if (!q) { m.push("Uso '" + c.nome + "' / " + p.id + ": faltam os parâmetros de acúmulo e lavagem (informar com fonte)."); return; }
-        if (["pot", "exp", "sat"].indexOf(q.tipo) < 0) m.push("Uso '" + c.nome + "' / " + p.id + ": escolha a forma do acúmulo.");
-        if (!(num(q.Bmax, -1) >= 0)) m.push("Uso '" + c.nome + "' / " + p.id + ": falta Bmax.");
-        if (!(num(q.KB, 0) > 0) && !(q.tipo === "pot" && num(q.KB, -1) >= 0)) m.push("Uso '" + c.nome + "' / " + p.id + ": falta KB.");
-        if (q.tipo === "pot" && !(num(q.NB, -1) >= 0)) m.push("Uso '" + c.nome + "' / " + p.id + ": falta NB.");
-        if (!(num(q.C1, -1) >= 0) || !(num(q.C2, -1) >= 0)) m.push("Uso '" + c.nome + "' / " + p.id + ": faltam C1 e C2 da lavagem.");
-      });
-      if (cfgQ && cfgQ.musle && cfgQ.musle.ativo) {
-        var mu = c.musle;
-        if (!mu || !(num(mu.K, -1) >= 0) || !(num(mu.C, -1) >= 0) || !(num(mu.P, -1) >= 0)) m.push("Uso '" + c.nome + "': faltam K, C e P da MUSLE (informar com fonte).");
-      }
-    });
-    if (cfgQ && cfgQ.musle && cfgQ.musle.ativo && cfgQ.musle.unidadeK !== "us" && cfgQ.musle.unidadeK !== "si") m.push("Informe a unidade do K da MUSLE (americano ou SI): a constante 11,8 exige o K americano.");
-    if (cfgQ && cfgQ.musle && cfgQ.musle.ativo && !(cfgQ.ls && g && cfgQ.ls.length === g.nx * g.nz)) m.push("LS da superfície não calculado.");
-    return m;
-  }
-
-  /* ------------------------------------------------------------------ o acoplamento */
-  function criar(cfgQ, g) {
-    var pend = validar(cfgQ, g);
-    if (pend.length) return { ok: false, motivo: pend[0], pendencias: pend };
-    var nx = g.nx, nz = g.nz, N = nx * nz, dx = g.dx, A = dx * dx, ha = A / 1e4, act = g.ativo, P = cfgQ.poluentes, np = P.length, CL = cfgQ.classes, lu = cfgQ.lu;
-    var dias = num(cfgQ.diasSecos, 0), MU = cfgQ.musle && cfgQ.musle.ativo ? cfgQ.musle : null, sub = cfgQ.sub || new Uint8Array(N), ns = Math.max(1, arr(cfgQ.subNomes).length);
-    var m = [], teq = [], modo = [], mini = [], lav = [], Mw = [], C0 = [], dMw = [], p, c, k;
-    var tot = []; var prm = [];   /* prm[p][classe] = parâmetros ou null */
-    for (p = 0; p < np; p++) {
-      m.push(new Float64Array(N)); teq.push(new Float64Array(N)); modo.push(new Uint8Array(N)); mini.push(new Float32Array(N)); lav.push(new Float64Array(N)); Mw.push(new Float64Array(N)); C0.push(new Float64Array(N)); dMw.push(new Float64Array(N));
-      tot.push({ M0: 0, adicionado: 0, lavado: 0, exportado: 0, sumidouros: 0 });
-      prm.push(CL.map(function (cl) { var q = cl.poluentes[P[p].id]; return q ? { tipo: q.tipo, Bmax: Number(q.Bmax), KB: Number(q.KB), NB: num(q.NB, 1), C1: Number(q.C1), C2: Number(q.C2) } : null; }));
-      for (c = 0; c < N; c++) if (act[c]) {
-        var pr = prm[p][lu[c]]; if (!pr) continue;
-        var B0 = acumulo(pr.tipo, pr, dias); m[p][c] = B0 * ha; teq[p][c] = dias; modo[p][c] = 2; mini[p][c] = B0; tot[p].M0 += B0 * ha;
-      }
-    }
-    var avisos = [], nAt = 0; for (c = 0; c < N; c++) nAt += act[c];
-    if (MU && num(MU.SDR, 1) !== 1) avisos.push("SDR diferente de 1: a MUSLE ja estima o sedimento ENTREGUE na saida da bacia; aplicar o SDR conta a perda duas vezes.");
-    var passoOut = 60, prox = null, janela = { t: [], volOut: [], massa: [], genSub: [], vol0: 0 };
-    var acc = { volOut: 0, massa: new Float64Array(np), gen: new Float64Array(ns) };
-    var outv = new Float64Array(N), genTot = new Float64Array(ns), cumVol = 0, expMassa = new Float64Array(np);
-    var sumiVol = [], sumiMassa = [];   /* por sumidouro: massa (kg) por poluente */
-    var feito = false, tAnt = 0;
-
-    function materializa(p2, c2, pr2) { var nv = acumulo(pr2.tipo, pr2, teq[p2][c2]) * ha; tot[p2].adicionado += nv - m[p2][c2]; m[p2][c2] = nv; }
-
-    function aoPasso(sim, dt, ctx) {
-      var t = sim.st.t, i, j, f, a, b, q, vol, dm, pp, hP = ctx.hPrev, ex = ctx.excP;
-      if (prox === null) { passoOut = num(sim.cfg.passoSaidaS, 60); prox = passoOut; tAnt = 0; sumiVol = sim.sumidouros.map(function () { return 0; }); sumiMassa = sim.sumidouros.map(function () { return new Float64Array(np); }); }
-      outv.fill(0);   /* volume que SAI de cada célula neste passo (m3): base do q da lavagem */
-      /* 1) concentração da lâmina antes do passo */
-      for (pp = 0; pp < np; pp++) { var Cp = C0[pp], Mp = Mw[pp], Dm = dMw[pp]; for (c = 0; c < N; c++) { Dm[c] = 0; var V = hP[c] * A; Cp[c] = act[c] && V > 1e-6 ? Mp[c] / V : 0; } }
-      /* 2) o que anda com a água: faces em x e em z (contra-vento) */
-      for (j = 0; j < nz; j++) for (i = 1; i < nx; i++) {
-        f = j * (nx + 1) + i; q = ctx.qx[f]; if (q === 0) continue; a = j * nx + i - 1; b = a + 1; vol = Math.abs(q) * dx * dt;
-        var dn = q > 0 ? a : b, rc = q > 0 ? b : a; outv[dn] += vol;
-        for (pp = 0; pp < np; pp++) { dm = vol * C0[pp][dn]; dMw[pp][dn] -= dm; dMw[pp][rc] += dm; }
-      }
-      for (j = 1; j < nz; j++) for (i = 0; i < nx; i++) {
-        f = j * nx + i; q = ctx.qz[f]; if (q === 0) continue; a = (j - 1) * nx + i; b = a + nx; vol = Math.abs(q) * dx * dt;
-        var dn2 = q > 0 ? a : b, rc2 = q > 0 ? b : a; outv[dn2] += vol;
-        for (pp = 0; pp < np; pp++) { dm = vol * C0[pp][dn2]; dMw[pp][dn2] -= dm; dMw[pp][rc2] += dm; }
-      }
-      /* bordas livres (exutório) e sumidouros */
-      for (k = 0; k < ctx.bnd.length; k++) {
-        c = ctx.bnd[k][0]; q = ctx.qb[k] * ctx.sc[c]; if (!(q > 0)) continue; vol = q * dx * dt; acc.volOut += vol; outv[c] += vol;
-        for (pp = 0; pp < np; pp++) { dm = vol * C0[pp][c]; dMw[pp][c] -= dm; acc.massa[pp] += dm; tot[pp].exportado += dm; }
-      }
-      for (k = 0; k < ctx.sumi.length; k++) {
-        c = ctx.sumi[k].c; q = ctx.qsm[k] * ctx.sc[c]; if (!(q > 0)) continue; vol = q * dx * dt; sumiVol[k] += vol; outv[c] += vol;
-        for (pp = 0; pp < np; pp++) { dm = vol * C0[pp][c]; dMw[pp][c] -= dm; sumiMassa[k][pp] += dm; tot[pp].sumidouros += dm; }
-      }
-      for (pp = 0; pp < np; pp++) { var M2 = Mw[pp], D2 = dMw[pp]; for (c = 0; c < N; c++) { var nv = M2[c] + D2[c]; M2[c] = nv > 0 ? nv : 0; } }
-      /* 3) acúmulo (seco) e lavagem (molhado) por célula */
-      var dDias = dt / 86400;
-      for (c = 0; c < N; c++) {
-        if (!act[c]) continue;
-        var qmm = outv[c] / (A * dt) * 3.6e6, qexc = ex[c] / dt * 3.6e6;   /* mm/h: vazao que sai da celula / area, e chuva excedente */
-        if (ex[c] > 0) { var gi = sub[c]; acc.gen[gi] += ex[c] * A; genTot[gi] += ex[c] * A; }
-        for (pp = 0; pp < np; pp++) {
-          var pr = prm[pp][lu[c]]; if (!pr) continue;
-          if (qmm < LIM_SECO) {
-            if (qexc < LIM_SECO) {   /* seca de verdade: nao sai agua e nao ha chuva excedente */
-              if (modo[pp][c] === 0) { var B = m[pp][c] / ha, te = tempoDe(pr.tipo, pr, B); teq[pp][c] = te; }
-              teq[pp][c] += dDias; modo[pp][c] = 1;
-            }
-          } else {
-            if (modo[pp][c] === 1) materializa(pp, c, pr);
-            var w = lavar(m[pp][c], qmm, pr.C1, pr.C2, dt);
-            if (w > 0) { m[pp][c] -= w; lav[pp][c] += w; Mw[pp][c] += w; tot[pp].lavado += w; }
-            modo[pp][c] = 0;
-          }
-        }
-      }
-      /* 4) janela de saída */
-      if (t >= prox - 1e-9) {
-        janela.t.push(t); janela.volOut.push(acc.volOut); janela.massa.push(Array.prototype.slice.call(acc.massa)); janela.genSub.push(Array.prototype.slice.call(acc.gen));
-        acc.volOut = 0; for (pp = 0; pp < np; pp++) acc.massa[pp] = 0; for (k = 0; k < ns; k++) acc.gen[k] = 0; prox += passoOut;
-      }
-    }
-
-    /* ao fim: materializa o acúmulo, fecha as janelas, MUSLE, mapas, balanço, primeira chuva */
-    function finalizar(sim) {
-      var t = sim.st.t, pp, c2, k2, w;
-      if (prox !== null && (!janela.t.length || janela.t[janela.t.length - 1] < t - 1e-9)) {   /* janela parcial final */
-        janela.t.push(t); janela.volOut.push(acc.volOut); janela.massa.push(Array.prototype.slice.call(acc.massa)); janela.genSub.push(Array.prototype.slice.call(acc.gen));
-      }
-      for (pp = 0; pp < np; pp++) for (c2 = 0; c2 < N; c2++) if (act[c2] && modo[pp][c2] === 1) { materializa(pp, c2, prm[pp][lu[c2]]); modo[pp][c2] = 0; }
-      var nj = janela.t.length, dts = [], tprev = 0;
-      for (k2 = 0; k2 < nj; k2++) { dts.push(Math.max(1e-9, janela.t[k2] - tprev)); tprev = janela.t[k2]; }
-      var serie = { t: janela.t.slice(), Q: [], carga: [], conc: [] };
-      for (k2 = 0; k2 < nj; k2++) serie.Q.push(janela.volOut[k2] / dts[k2]);
-      for (pp = 0; pp < np; pp++) {
-        var cg = [], cc = []; for (k2 = 0; k2 < nj; k2++) { var ms = janela.massa[k2][pp]; cg.push(ms / dts[k2]); cc.push(janela.volOut[k2] > 1e-12 ? ms / janela.volOut[k2] * 1000 : 0); }   /* kg/s ; kg/m³ -> mg/L */
-        serie.carga.push(cg); serie.conc.push(cc);
-      }
-      var tots = [], ff = [], mapas = { acumuloInicial: [], acumuloFinal: [], lavado: [] };
-      for (pp = 0; pp < np; pp++) {
-        var rest = 0, naAgua = 0, ini = new Float32Array(N), fim = new Float32Array(N), lv = new Float32Array(N);
-        for (c2 = 0; c2 < N; c2++) { if (!act[c2]) continue; rest += m[pp][c2]; naAgua += Mw[pp][c2]; ini[c2] = mini[pp][c2]; fim[c2] = m[pp][c2] / ha; lv[c2] = lav[pp][c2] / ha; }
-        var T = tot[pp], bal = T.M0 + T.adicionado - rest - T.lavado, bal2 = T.lavado - T.exportado - T.sumidouros - naAgua, ref = Math.max(T.M0 + T.adicionado, 1e-30);
-        tots.push({ id: P[pp].id, nome: P[pp].nome, M0: T.M0, adicionado: T.adicionado, lavado: T.lavado, exportado: T.exportado, sumidouros: T.sumidouros, naAgua: naAgua, restante: rest, erroAcumulo: Math.abs(bal) / ref, erroTransporte: Math.abs(bal2) / Math.max(T.lavado, 1e-30) });
-        mapas.acumuloInicial.push(ini); mapas.acumuloFinal.push(fim); mapas.lavado.push(lv);
-        /* primeira chuva: parcela da carga exportada pelos primeiros 30 % do volume que saiu (e a curva M(V)) */
-        var cv = 0, cm = 0, Vt = 0, Mt = 0, curva = [[0, 0]]; for (k2 = 0; k2 < nj; k2++) { Vt += janela.volOut[k2]; Mt += janela.massa[k2][pp]; }
-        for (k2 = 0; k2 < nj; k2++) { cv += janela.volOut[k2]; cm += janela.massa[k2][pp]; if (Vt > 0 && Mt > 0) curva.push([cv / Vt, cm / Mt]); }
-        var ff30 = null; if (curva.length > 1) { var u; for (u = 1; u < curva.length; u++) if (curva[u][0] >= 0.3) { var a0 = curva[u - 1], b0 = curva[u]; ff30 = a0[1] + (b0[1] - a0[1]) * (0.3 - a0[0]) / Math.max(1e-12, b0[0] - a0[0]); break; } }
-        ff.push({ id: P[pp].id, ff30: ff30, curva: curva });
-      }
-      var sed = null;
-      if (MU) {
-        var SDR = num(MU.SDR, 1), Kf = MU.unidadeK === "si" ? 1 / K_SI_PARA_US : 1, a = num(MU.a, 11.8), b = num(MU.b, 0.56), subs = [], erosao = new Float32Array(N), sedTotal = 0, ks;
-        var wk = new Float64Array(N), wsum = new Float64Array(ns), asum = new Float64Array(ns);
-        for (c2 = 0; c2 < N; c2++) { if (!act[c2]) continue; var mu = CL[lu[c2]].musle; wk[c2] = Number(mu.K) * Kf * cfgQ.ls[c2] * Number(mu.C) * Number(mu.P); wsum[sub[c2]] += wk[c2] * A; asum[sub[c2]] += A; }
-        for (ks = 0; ks < ns; ks++) {
-          var qp = 0, vol = 0, qpGer = 0, qpSai = 0, qpModo = "gerado"; for (k2 = 0; k2 < nj; k2++) { var gq = janela.genSub[k2][ks] / dts[k2]; if (gq > qpGer) qpGer = gq; var sq = janela.volOut[k2] / dts[k2]; if (sq > qpSai) qpSai = sq; }
-          qp = qpGer; if (ns === 1 && qpSai > 0) { qp = qpSai; qpModo = "saida"; }   /* area inteira: o pico na SAIDA (amortecido pela rota) */
-          vol = genTot[ks]; var fator = asum[ks] > 0 ? wsum[ks] / asum[ks] : 0, sd = musle(vol, qp, 1, 1, 1, 1, a, b) * fator * SDR;
-          subs.push({ nome: arr(cfgQ.subNomes)[ks] || ("Sub-bacia " + (ks + 1)), areaHa: asum[ks] / 1e4, Q: vol, qp: qp, qpModo: qpModo, qpGerado: qpGer, KLSCP: fator, sed: sd });
-          sedTotal += sd;
-          if (wsum[ks] > 0) for (c2 = 0; c2 < N; c2++) if (act[c2] && sub[c2] === ks) erosao[c2] = sd * (wk[c2] * A / wsum[ks]) / ha;   /* t/ha */
-        }
-        /* sedimentograma: o total chega ao exutório distribuído como a vazão de saída (limitação declarada) */
-        var Vout = 0; for (k2 = 0; k2 < nj; k2++) Vout += janela.volOut[k2];
-        var sg = { t: janela.t.slice(), tph: [], conc: [] };
-        for (k2 = 0; k2 < nj; k2++) { var tm = Vout > 0 ? sedTotal * janela.volOut[k2] / Vout : 0; sg.tph.push(tm / (dts[k2] / 3600)); sg.conc.push(janela.volOut[k2] > 1e-12 ? tm * 1e6 / janela.volOut[k2] : 0); }   /* t -> g (1e6 g/t); g/m³ = mg/L */
-        sed = { subbacias: subs, total: sedTotal, sedimentograma: sg, erosao: erosao, ls: cfgQ.ls, SDR: SDR, unidadeK: MU.unidadeK, Kfator: Kf, LmaxM: LRAMPA_MAX, a: a, b: b, entregueNoExutorio: Vout > 0, avisoSemSaida: Vout > 0 ? "" : "Nenhuma água saiu pelas bordas livres: o sedimento não é entregue a nenhum exutório (fica na superfície)." };
-      }
-      var sums = sim.sumidouros.map(function (s, ix) { return { id: s.id == null ? "sumidouro " + (ix + 1) : s.id, vol: sumiVol[ix] || 0, massa: (sumiMassa[ix] ? Array.prototype.slice.call(sumiMassa[ix]) : []).map(function (x) { return x; }) }; });
-      feito = true;
-      return { ok: true, poluentes: P.map(function (x) { return { id: x.id, nome: x.nome }; }), serie: serie, totais: tots, primeiraChuva: ff, mapas: mapas, sedimento: sed, sumidouros: sums, volumeSaida: janela.volOut.reduce(function (s2, v) { return s2 + v; }, 0), avisos: avisos, nAtivas: nAt };
-    }
-    return { ok: true, aoPasso: aoPasso, finalizar: finalizar };
-  }
-
-  var API = { LIM_SECO: LIM_SECO, LRAMPA_MAX: LRAMPA_MAX, K_SI_PARA_US: K_SI_PARA_US, expoenteM: expoenteM, acumulo: acumulo, tempoDe: tempoDe, lavar: lavar, musle: musle, declividade: declividade, areaMontante: areaMontante, fatorLS: fatorLS, validar: validar, criar: criar };
-  global.InfQuim = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:94d6e4fa0d40764ab9b3c63765e7320a:e1dfe1084b7ae5968dea76ec42c211fc*/
+(function (a) {
+"use strict";
+var b = 333;
+var c = 0.1317;
+var d = 0.001 * 25.4;
+function e(s) { return typeof s === "number" && isFinite(s); }
+function f(s, t) { if (s == null || s === "") return t; var u = Number(s); return isFinite(u) ? u : t; }
+function g(s) { return Array.isArray(s) ? s : []; }
+function h(s, t, u) {
+var v = Math.max(0, u);
+if (!(v < Infinity)) return t.Bmax;
+if (s === "exp") return t.Bmax * (1 - Math.exp(-t.KB * v));
+if (s === "sat") return t.Bmax * v / (t.KB + v);
+return Math.min(t.Bmax, t.KB * Math.pow(v, t.NB));
+}
+function i(s, t, u) {
+if (!(u > 0)) return 0;
+if (s === "exp") return u >= t.Bmax ? Infinity : -Math.log(1 - u / t.Bmax) / t.KB;
+if (s === "sat") return u >= t.Bmax ? Infinity : t.KB * u / (t.Bmax - u);
+if (t.NB === 0) return 0;
+return Math.pow(u / t.KB, 1 / t.NB);
+}
+function j(s, t, u, v, w) {
+if (!(s > 0) || !(t >= d)) return 0;
+return s * (1 - Math.exp(-u * Math.pow(t, v) * w / 3600));
+}
+function k(s, t, u, v, w, x, y, z) {
+y = f(y, 11.8); z = f(z, 0.56);
+if (!(s > 0) || !(t > 0)) return 0;
+return y * Math.pow(s * t, z) * u * v * w * x;
+}
+function l(s) {
+var t = s.nx, u = s.nz, v = t * u, w = new Float32Array(v), x = new Float32Array(v), y = new Float32Array(v), z, A, B, C = s.dx;
+for (A = 0; A < u; A++) for (z = 0; z < t; z++) {
+B = A * t + z; if (!s.ativo[B]) continue;
+var D = z < t - 1 && s.ativo[B + 1], E = z > 0 && s.ativo[B - 1], F = A < u - 1 && s.ativo[B + t], G = A > 0 && s.ativo[B - t], H = 0, I = 0;
+if (D && E) H = (s.zb[B + 1] - s.zb[B - 1]) / (2 * C); else if (D) H = (s.zb[B + 1] - s.zb[B]) / C; else if (E) H = (s.zb[B] - s.zb[B - 1]) / C;
+if (F && G) I = (s.zb[B + t] - s.zb[B - t]) / (2 * C); else if (F) I = (s.zb[B + t] - s.zb[B]) / C; else if (G) I = (s.zb[B] - s.zb[B - t]) / C;
+var J = Math.sqrt(H * H + I * I); w[B] = J / Math.sqrt(1 + J * J); x[B] = Math.abs(H); y[B] = Math.abs(I);
+}
+return { sen: w, ax: x, az: y };
+}
+function m(s) {
+var t = s.nx, u = s.nz, v = t * u, w = s.dx * s.dx, x = new Float64Array(v), y = [], z, A, B, C;
+for (z = 0; z < v; z++) if (s.ativo[z]) y.push(z);
+y.sort(function (P, Q) { return s.zb[Q] - s.zb[P]; });
+var D = [-1, 1, 0, 0, -1, 1, -1, 1], E = [0, 0, -1, 1, -1, -1, 1, 1], F = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2], G = [0.5, 0.5, 0.5, 0.5, 0.354, 0.354, 0.354, 0.354];
+for (A = 0; A < y.length; A++) {
+z = y[A]; B = z % t; C = (z - B) / t; var H = x[z] + w, I = [0, 0, 0, 0, 0, 0, 0, 0], J = 0, K;
+for (K = 0; K < 8; K++) {
+var L = B + D[K], M = C + E[K]; if (L < 0 || M < 0 || L >= t || M >= u) continue;
+var N = M * t + L; if (!s.ativo[N]) continue;
+var O = s.zb[z] - s.zb[N]; if (O > 0) { I[K] = O / (F[K] * s.dx) * G[K] * s.dx; J += I[K]; }
+}
+if (J > 0) for (K = 0; K < 8; K++) if (I[K] > 0) x[(C + E[K]) * t + (B + D[K])] += H * I[K] / J;
+}
+return x;
+}
+function n(s) { var t = (s / 0.0896) / (3 * Math.pow(s, 0.8) + 0.56); return t / (1 + t); }
+function o(s, t) {
+t = t || {}; var u = t.LmaxM == null ? b : f(t.LmaxM, b); var v = t.metodo === "moore-burch" ? "moore-burch" : "desmet-govers", w = s.nx * s.nz, x = s.dx, y = x * x, z = new Float32Array(w), A;
+var B = l(s), C = m(s), D = f(t.mMB, 0.4), E = f(t.nMB, 1.3);
+for (A = 0; A < w; A++) {
+if (!s.ativo[A]) continue;
+var F = Math.max(B.sen[A], 1e-6), G = C[A];
+if (u > 0 && G > u * x - y) G = Math.max(0, u * x - y);
+if (v === "moore-burch") { var H = (G + y) / x; z[A] = (D + 1) * Math.pow(H / 22.13, D) * Math.pow(F / 0.0896, E); continue; }
+var I = n(F), J = B.ax[A] + B.az[A], K = Math.sqrt(B.ax[A] * B.ax[A] + B.az[A] * B.az[A]), L = K > 0 ? J / K : 1;
+var M = (Math.pow(G + y, I + 1) - Math.pow(G, I + 1)) / (Math.pow(x, I + 2) * Math.pow(L, I) * Math.pow(22.13, I));
+var N = (F / Math.sqrt(1 - F * F)) < 0.09 ? 10.8 * F + 0.03 : 16.8 * F - 0.50;
+z[A] = M * N;
+}
+return { ok: true, ls: z, metodo: v, ain: C, sen: B.sen };
+}
+function p(s, t) {
+var u = [], v = g(s && s.poluentes), w = g(s && s.classes);
+if (!v.length) u.push("Nenhum poluente escolhido.");
+if (!w.length) u.push("Nenhum uso do solo definido.");
+if (!s || !s.lu || !t || s.lu.length !== t.nx * t.nz) u.push("Mapa de uso do solo ausente ou de tamanho diferente da grade.");
+if (!(f(s && s.diasSecos, -1) >= 0)) u.push("Falta o número de dias secos antes da chuva (acúmulo inicial).");
+w.forEach(function (x) {
+v.forEach(function (z) {
+var A = x.poluentes ? x.poluentes[z.id] : undefined;
+if (A === null) return;
+if (!A) { u.push("Uso '" + x.nome + "' / " + z.id + ": faltam os parâmetros de acúmulo e lavagem (informar com fonte)."); return; }
+if (["pot", "exp", "sat"].indexOf(A.tipo) < 0) u.push("Uso '" + x.nome + "' / " + z.id + ": escolha a forma do acúmulo.");
+if (!(f(A.Bmax, -1) >= 0)) u.push("Uso '" + x.nome + "' / " + z.id + ": falta Bmax.");
+if (!(f(A.KB, 0) > 0) && !(A.tipo === "pot" && f(A.KB, -1) >= 0)) u.push("Uso '" + x.nome + "' / " + z.id + ": falta KB.");
+if (A.tipo === "pot" && !(f(A.NB, -1) >= 0)) u.push("Uso '" + x.nome + "' / " + z.id + ": falta NB.");
+if (!(f(A.C1, -1) >= 0) || !(f(A.C2, -1) >= 0)) u.push("Uso '" + x.nome + "' / " + z.id + ": faltam C1 e C2 da lavagem.");
+});
+if (s && s.musle && s.musle.ativo) {
+var y = x.musle;
+if (!y || !(f(y.K, -1) >= 0) || !(f(y.C, -1) >= 0) || !(f(y.P, -1) >= 0)) u.push("Uso '" + x.nome + "': faltam K, C e P da MUSLE (informar com fonte).");
+}
+});
+if (s && s.musle && s.musle.ativo && s.musle.unidadeK !== "us" && s.musle.unidadeK !== "si") u.push("Informe a unidade do K da MUSLE (americano ou SI): a constante 11,8 exige o K americano.");
+if (s && s.musle && s.musle.ativo && !(s.ls && t && s.ls.length === t.nx * t.nz)) u.push("LS da superfície não calculado.");
+return u;
+}
+function q(s, t) {
+var u = p(s, t);
+if (u.length) return { ok: false, motivo: u[0], pendencias: u };
+var v = t.nx, w = t.nz, x = v * w, y = t.dx, z = y * y, A = z / 1e4, B = t.ativo, C = s.poluentes, D = C.length, E = s.classes, F = s.lu;
+var G = f(s.diasSecos, 0), H = s.musle && s.musle.ativo ? s.musle : null, I = s.sub || new Uint8Array(x), J = Math.max(1, g(s.subNomes).length);
+var K = [], L = [], M = [], N = [], O = [], P = [], Q = [], R = [], S, T, U;
+var V = []; var W = [];
+for (S = 0; S < D; S++) {
+K.push(new Float64Array(x)); L.push(new Float64Array(x)); M.push(new Uint8Array(x)); N.push(new Float32Array(x)); O.push(new Float64Array(x)); P.push(new Float64Array(x)); Q.push(new Float64Array(x)); R.push(new Float64Array(x));
+V.push({ M0: 0, adicionado: 0, lavado: 0, exportado: 0, sumidouros: 0 });
+W.push(E.map(function (oa) { var pa = oa.poluentes[C[S].id]; return pa ? { tipo: pa.tipo, Bmax: Number(pa.Bmax), KB: Number(pa.KB), NB: f(pa.NB, 1), C1: Number(pa.C1), C2: Number(pa.C2) } : null; }));
+for (T = 0; T < x; T++) if (B[T]) {
+var X = W[S][F[T]]; if (!X) continue;
+var Y = h(X.tipo, X, G); K[S][T] = Y * A; L[S][T] = G; M[S][T] = 2; N[S][T] = Y; V[S].M0 += Y * A;
+}
+}
+var Z = [], _ = 0; for (T = 0; T < x; T++) _ += B[T];
+if (H && f(H.SDR, 1) !== 1) Z.push("SDR diferente de 1: a MUSLE ja estima o sedimento ENTREGUE na saida da bacia; aplicar o SDR conta a perda duas vezes.");
+var $ = 60, aa = null, ba = { t: [], volOut: [], massa: [], genSub: [], vol0: 0 };
+var ca = { volOut: 0, massa: new Float64Array(D), gen: new Float64Array(J) };
+var da = new Float64Array(x), ea = new Float64Array(J), fa = 0, ga = new Float64Array(D);
+var ha = [], ia = [];
+var ja = false, ka = 0;
+function la(oa, pa, qa) { var ra = h(qa.tipo, qa, L[oa][pa]) * A; V[oa].adicionado += ra - K[oa][pa]; K[oa][pa] = ra; }
+function ma(oa, pa, qa) {
+var ra = oa.st.t, sa, ta, ua, va, wa, xa, ya, za, Aa, Ba = qa.hPrev, Ca = qa.excP;
+if (aa === null) { $ = f(oa.cfg.passoSaidaS, 60); aa = $; ka = 0; ha = oa.sumidouros.map(function () { return 0; }); ia = oa.sumidouros.map(function () { return new Float64Array(D); }); }
+da.fill(0);
+for (Aa = 0; Aa < D; Aa++) { var Da = Q[Aa], Ea = P[Aa], Fa = R[Aa]; for (T = 0; T < x; T++) { Fa[T] = 0; var Ga = Ba[T] * z; Da[T] = B[T] && Ga > 1e-6 ? Ea[T] / Ga : 0; } }
+for (ta = 0; ta < w; ta++) for (sa = 1; sa < v; sa++) {
+ua = ta * (v + 1) + sa; xa = qa.qx[ua]; if (xa === 0) continue; va = ta * v + sa - 1; wa = va + 1; ya = Math.abs(xa) * y * pa;
+var Ha = xa > 0 ? va : wa, Ia = xa > 0 ? wa : va; da[Ha] += ya;
+for (Aa = 0; Aa < D; Aa++) { za = ya * Q[Aa][Ha]; R[Aa][Ha] -= za; R[Aa][Ia] += za; }
+}
+for (ta = 1; ta < w; ta++) for (sa = 0; sa < v; sa++) {
+ua = ta * v + sa; xa = qa.qz[ua]; if (xa === 0) continue; va = (ta - 1) * v + sa; wa = va + v; ya = Math.abs(xa) * y * pa;
+var Ja = xa > 0 ? va : wa, Ka = xa > 0 ? wa : va; da[Ja] += ya;
+for (Aa = 0; Aa < D; Aa++) { za = ya * Q[Aa][Ja]; R[Aa][Ja] -= za; R[Aa][Ka] += za; }
+}
+for (U = 0; U < qa.bnd.length; U++) {
+T = qa.bnd[U][0]; xa = qa.qb[U] * qa.sc[T]; if (!(xa > 0)) continue; ya = xa * y * pa; ca.volOut += ya; da[T] += ya;
+for (Aa = 0; Aa < D; Aa++) { za = ya * Q[Aa][T]; R[Aa][T] -= za; ca.massa[Aa] += za; V[Aa].exportado += za; }
+}
+for (U = 0; U < qa.sumi.length; U++) {
+T = qa.sumi[U].c; xa = qa.qsm[U] * qa.sc[T]; if (!(xa > 0)) continue; ya = xa * y * pa; ha[U] += ya; da[T] += ya;
+for (Aa = 0; Aa < D; Aa++) { za = ya * Q[Aa][T]; R[Aa][T] -= za; ia[U][Aa] += za; V[Aa].sumidouros += za; }
+}
+for (Aa = 0; Aa < D; Aa++) { var La = P[Aa], Ma = R[Aa]; for (T = 0; T < x; T++) { var Na = La[T] + Ma[T]; La[T] = Na > 0 ? Na : 0; } }
+var Oa = pa / 86400;
+for (T = 0; T < x; T++) {
+if (!B[T]) continue;
+var Pa = da[T] / (z * pa) * 3.6e6, Qa = Ca[T] / pa * 3.6e6;
+if (Ca[T] > 0) { var Ra = I[T]; ca.gen[Ra] += Ca[T] * z; ea[Ra] += Ca[T] * z; }
+for (Aa = 0; Aa < D; Aa++) {
+var Sa = W[Aa][F[T]]; if (!Sa) continue;
+if (Pa < d) {
+if (Qa < d) {
+if (M[Aa][T] === 0) { var Ta = K[Aa][T] / A, Ua = i(Sa.tipo, Sa, Ta); L[Aa][T] = Ua; }
+L[Aa][T] += Oa; M[Aa][T] = 1;
+}
+} else {
+if (M[Aa][T] === 1) la(Aa, T, Sa);
+var Va = j(K[Aa][T], Pa, Sa.C1, Sa.C2, pa);
+if (Va > 0) { K[Aa][T] -= Va; O[Aa][T] += Va; P[Aa][T] += Va; V[Aa].lavado += Va; }
+M[Aa][T] = 0;
+}
+}
+}
+if (ra >= aa - 1e-9) {
+ba.t.push(ra); ba.volOut.push(ca.volOut); ba.massa.push(Array.prototype.slice.call(ca.massa)); ba.genSub.push(Array.prototype.slice.call(ca.gen));
+ca.volOut = 0; for (Aa = 0; Aa < D; Aa++) ca.massa[Aa] = 0; for (U = 0; U < J; U++) ca.gen[U] = 0; aa += $;
+}
+}
+function na(oa) {
+var pa = oa.st.t, qa, ra, sa, ta;
+if (aa !== null && (!ba.t.length || ba.t[ba.t.length - 1] < pa - 1e-9)) {
+ba.t.push(pa); ba.volOut.push(ca.volOut); ba.massa.push(Array.prototype.slice.call(ca.massa)); ba.genSub.push(Array.prototype.slice.call(ca.gen));
+}
+for (qa = 0; qa < D; qa++) for (ra = 0; ra < x; ra++) if (B[ra] && M[qa][ra] === 1) { la(qa, ra, W[qa][F[ra]]); M[qa][ra] = 0; }
+var ua = ba.t.length, va = [], wa = 0;
+for (sa = 0; sa < ua; sa++) { va.push(Math.max(1e-9, ba.t[sa] - wa)); wa = ba.t[sa]; }
+var xa = { t: ba.t.slice(), Q: [], carga: [], conc: [] };
+for (sa = 0; sa < ua; sa++) xa.Q.push(ba.volOut[sa] / va[sa]);
+for (qa = 0; qa < D; qa++) {
+var ya = [], za = []; for (sa = 0; sa < ua; sa++) { var Aa = ba.massa[sa][qa]; ya.push(Aa / va[sa]); za.push(ba.volOut[sa] > 1e-12 ? Aa / ba.volOut[sa] * 1000 : 0); }
+xa.carga.push(ya); xa.conc.push(za);
+}
+var Ba = [], Ca = [], Da = { acumuloInicial: [], acumuloFinal: [], lavado: [] };
+for (qa = 0; qa < D; qa++) {
+var Ea = 0, Fa = 0, Ga = new Float32Array(x), Ha = new Float32Array(x), Ia = new Float32Array(x);
+for (ra = 0; ra < x; ra++) { if (!B[ra]) continue; Ea += K[qa][ra]; Fa += P[qa][ra]; Ga[ra] = N[qa][ra]; Ha[ra] = K[qa][ra] / A; Ia[ra] = O[qa][ra] / A; }
+var Ja = V[qa], Ka = Ja.M0 + Ja.adicionado - Ea - Ja.lavado, La = Ja.lavado - Ja.exportado - Ja.sumidouros - Fa, Ma = Math.max(Ja.M0 + Ja.adicionado, 1e-30);
+Ba.push({ id: C[qa].id, nome: C[qa].nome, M0: Ja.M0, adicionado: Ja.adicionado, lavado: Ja.lavado, exportado: Ja.exportado, sumidouros: Ja.sumidouros, naAgua: Fa, restante: Ea, erroAcumulo: Math.abs(Ka) / Ma, erroTransporte: Math.abs(La) / Math.max(Ja.lavado, 1e-30) });
+Da.acumuloInicial.push(Ga); Da.acumuloFinal.push(Ha); Da.lavado.push(Ia);
+var Na = 0, Oa = 0, Pa = 0, Qa = 0, Ra = [[0, 0]]; for (sa = 0; sa < ua; sa++) { Pa += ba.volOut[sa]; Qa += ba.massa[sa][qa]; }
+for (sa = 0; sa < ua; sa++) { Na += ba.volOut[sa]; Oa += ba.massa[sa][qa]; if (Pa > 0 && Qa > 0) Ra.push([Na / Pa, Oa / Qa]); }
+var Sa = null; if (Ra.length > 1) { var Ta; for (Ta = 1; Ta < Ra.length; Ta++) if (Ra[Ta][0] >= 0.3) { var Ua = Ra[Ta - 1], Va = Ra[Ta]; Sa = Ua[1] + (Va[1] - Ua[1]) * (0.3 - Ua[0]) / Math.max(1e-12, Va[0] - Ua[0]); break; } }
+Ca.push({ id: C[qa].id, ff30: Sa, curva: Ra });
+}
+var Wa = null;
+if (H) {
+var Xa = f(H.SDR, 1), Ya = H.unidadeK === "si" ? 1 / c : 1, Za = f(H.a, 11.8), _a = f(H.b, 0.56), $a = [], ab = new Float32Array(x), bb = 0, cb;
+var db = new Float64Array(x), eb = new Float64Array(J), fb = new Float64Array(J);
+for (ra = 0; ra < x; ra++) { if (!B[ra]) continue; var gb = E[F[ra]].musle; db[ra] = Number(gb.K) * Ya * s.ls[ra] * Number(gb.C) * Number(gb.P); eb[I[ra]] += db[ra] * z; fb[I[ra]] += z; }
+for (cb = 0; cb < J; cb++) {
+var hb = 0, ib = 0, jb = 0, kb = 0, lb = "gerado"; for (sa = 0; sa < ua; sa++) { var mb = ba.genSub[sa][cb] / va[sa]; if (mb > jb) jb = mb; var nb = ba.volOut[sa] / va[sa]; if (nb > kb) kb = nb; }
+hb = jb; if (J === 1 && kb > 0) { hb = kb; lb = "saida"; }
+ib = ea[cb]; var ob = fb[cb] > 0 ? eb[cb] / fb[cb] : 0, pb = k(ib, hb, 1, 1, 1, 1, Za, _a) * ob * Xa;
+$a.push({ nome: g(s.subNomes)[cb] || ("Sub-bacia " + (cb + 1)), areaHa: fb[cb] / 1e4, Q: ib, qp: hb, qpModo: lb, qpGerado: jb, KLSCP: ob, sed: pb });
+bb += pb;
+if (eb[cb] > 0) for (ra = 0; ra < x; ra++) if (B[ra] && I[ra] === cb) ab[ra] = pb * (db[ra] * z / eb[cb]) / A;
+}
+var qb = 0; for (sa = 0; sa < ua; sa++) qb += ba.volOut[sa];
+var rb = { t: ba.t.slice(), tph: [], conc: [] };
+for (sa = 0; sa < ua; sa++) { var sb = qb > 0 ? bb * ba.volOut[sa] / qb : 0; rb.tph.push(sb / (va[sa] / 3600)); rb.conc.push(ba.volOut[sa] > 1e-12 ? sb * 1e6 / ba.volOut[sa] : 0); }
+Wa = { subbacias: $a, total: bb, sedimentograma: rb, erosao: ab, ls: s.ls, SDR: Xa, unidadeK: H.unidadeK, Kfator: Ya, LmaxM: b, a: Za, b: _a, entregueNoExutorio: qb > 0, avisoSemSaida: qb > 0 ? "" : "Nenhuma água saiu pelas bordas livres: o sedimento não é entregue a nenhum exutório (fica na superfície)." };
+}
+var tb = oa.sumidouros.map(function (ub, vb) { return { id: ub.id == null ? "sumidouro " + (vb + 1) : ub.id, vol: ha[vb] || 0, massa: (ia[vb] ? Array.prototype.slice.call(ia[vb]) : []).map(function (wb) { return wb; }) }; });
+ja = true;
+return { ok: true, poluentes: C.map(function (ub) { return { id: ub.id, nome: ub.nome }; }), serie: xa, totais: Ba, primeiraChuva: Ca, mapas: Da, sedimento: Wa, sumidouros: tb, volumeSaida: ba.volOut.reduce(function (ub, vb) { return ub + vb; }, 0), avisos: Z, nAtivas: _ };
+}
+return { ok: true, aoPasso: ma, finalizar: na };
+}
+var r = { LIM_SECO: d, LRAMPA_MAX: b, K_SI_PARA_US: c, expoenteM: n, acumulo: h, tempoDe: i, lavar: j, musle: k, declividade: l, areaMontante: m, fatorLS: o, validar: p, criar: q };
+a.InfQuim = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,58 +1,48 @@
-/* =====================================================================
- * fundradierdesenho.js — desenhos (SVG) do radier: planta com os pilares e mapas de cores da tensão no solo, do
- * recalque e dos momentos. Motor PURO (ES5): recebe o resultado do FundRadier. Medidas em m.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  var CINZA = "#5f6b78";
-  function linha(x1, y1, x2, y2, cor, esp) { return '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + cor + '" stroke-width="' + (esp || 1) + '"/>'; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function ret(x, y, w, h, fill, stroke) { return '<rect x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(w) + '" height="' + r1(h) + '" fill="' + fill + '"' + (stroke ? ' stroke="' + stroke + '"' : "") + "/>"; }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  /* azul (baixo) → amarelo → vermelho (alto) */
-  function cor(t) {
-    t = Math.max(0, Math.min(1, t));
-    var a = [[43, 108, 176], [236, 201, 75], [197, 48, 48]], i = t < 0.5 ? 0 : 1, f = t < 0.5 ? t * 2 : (t - 0.5) * 2;
-    return "rgb(" + [0, 1, 2].map(function (k) { return Math.round(a[i][k] + (a[i + 1][k] - a[i][k]) * f); }).join(",") + ")";
-  }
-
-  function quadro(res, W) {
-    var A = res.dims.A, B = res.dims.B, k = Math.min((W - 90) / A, 420 / B), x0 = 50, y0 = 14;
-    return { k: k, W: W, H: y0 + B * k + 70, X: function (x) { return x0 + x * k; }, Y: function (y) { return y0 + (B - y) * k; }, x0: x0, y0: y0 };
-  }
-  function pilares(res, Q) {
-    return res.pilares.map(function (p) { return ret(Q.X(p.x - p.ap / 200), Q.Y(p.y + p.bp / 200), p.ap / 100 * Q.k, p.bp / 100 * Q.k, "#3b4652", "#fff") + texto(Q.X(p.x), Q.Y(p.y + p.bp / 200) - 3, p.nome); }).join("");
-  }
-  function cotas(res, Q) {
-    var A = res.dims.A, B = res.dims.B, yb = Q.Y(0) + 16;
-    return linha(Q.X(0), yb, Q.X(A), yb, CINZA) + texto(Q.X(A / 2), yb - 3, "A = " + fmt(A, 2) + " m") + '<text transform="translate(' + r1(Q.X(0) - 10) + "," + r1(Q.Y(B / 2)) + ') rotate(-90)" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#1d2733">B = ' + fmt(B, 2) + " m</text>";
-  }
-
-  /* mapa de um valor por nó, pintado célula a célula pela média dos quatro cantos */
-  function mapa(res, valor, titulo, un, casas) {
-    var f = res.fem, Q = quadro(res, 640), c = f.nx + 1, vals = f.nos.map(valor), min = Math.min.apply(null, vals), max = Math.max.apply(null, vals), s = "", i, j, dv = max - min || 1;
-    for (j = 0; j < f.ny; j++) for (i = 0; i < f.nx; i++) {
-      var m = (vals[j * c + i] + vals[j * c + i + 1] + vals[(j + 1) * c + i] + vals[(j + 1) * c + i + 1]) / 4;
-      s += ret(Q.X(i * f.dx), Q.Y((j + 1) * f.dy), f.dx * Q.k + 0.6, f.dy * Q.k + 0.6, cor((m - min) / dv));
-    }
-    s += ret(Q.X(0), Q.Y(res.dims.B), res.dims.A * Q.k, res.dims.B * Q.k, "none", "#1d2733") + pilares(res, Q) + cotas(res, Q);
-    var yl = Q.Y(0) + 30, xl = Q.X(0), larg = 220;
-    for (i = 0; i < 44; i++) s += ret(xl + i * larg / 44, yl, larg / 44 + 0.5, 9, cor(i / 43));
-    s += texto(xl, yl + 21, fmt(min, casas), ' text-anchor="start"') + texto(xl + larg, yl + 21, fmt(max, casas), ' text-anchor="end"') + texto(xl + larg + 14, yl + 9, titulo + " (" + un + ")", ' text-anchor="start"');
-    return svg(Math.max(560, res.dims.A * Q.k + 90), Q.H, s, titulo);
-  }
-
-  function figuras(res) {
-    return [{ titulo: "Tensão no solo", svg: mapa(res, function (o) { return o.p; }, "Tensão no solo", "kPa", 0) },
-      { titulo: "Recalque", svg: mapa(res, function (o) { return o.w * 1000; }, "Recalque pelo kv", "mm", 2) },
-      { titulo: "Momento na direção A", svg: mapa(res, function (o) { return o.Mx; }, "Momento Mx (positivo traciona embaixo)", "kN·m/m", 0) },
-      { titulo: "Momento na direção B", svg: mapa(res, function (o) { return o.My; }, "Momento My (positivo traciona embaixo)", "kN·m/m", 0) }];
-  }
-
-  var FundRadierDesenho = { figuras: figuras, mapa: mapa, cor: cor };
-  global.FundRadierDesenho = FundRadierDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = FundRadierDesenho;
+/*RA:f17d44c8b08e2eb3ca84109a2305c654:83e4babc2875852858c9c0485dce9a45*/
+(function (a) {
+"use strict";
+function b(p, q) { q = q == null ? 0 : q; return (Math.round(p * Math.pow(10, q)) / Math.pow(10, q)).toFixed(q).replace(".", ","); }
+function c(p) { return Math.round(p * 10) / 10; }
+var d = "#5f6b78";
+function e(p, q, r, s, t, u) { return '<line x1="' + c(p) + '" y1="' + c(q) + '" x2="' + c(r) + '" y2="' + c(s) + '" stroke="' + t + '" stroke-width="' + (u || 1) + '"/>'; }
+function f(p, q, r, s) { return '<text x="' + c(p) + '" y="' + c(q) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (s || ' text-anchor="middle"') + ">" + r + "</text>"; }
+function g(p, q, r, s, t, u) { return '<rect x="' + c(p) + '" y="' + c(q) + '" width="' + c(r) + '" height="' + c(s) + '" fill="' + t + '"' + (u ? ' stroke="' + u + '"' : "") + "/>"; }
+function h(p, q, r, s) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(p) + " " + c(q) + '" width="' + c(p) + '" height="' + c(q) + '" role="img" aria-label="' + s + '" style="max-width:100%;height:auto;background:#fff">' + r + "</svg>"; }
+function i(p) {
+p = Math.max(0, Math.min(1, p));
+var q = [[43, 108, 176], [236, 201, 75], [197, 48, 48]], r = p < 0.5 ? 0 : 1, s = p < 0.5 ? p * 2 : (p - 0.5) * 2;
+return "rgb(" + [0, 1, 2].map(function (t) { return Math.round(q[r][t] + (q[r + 1][t] - q[r][t]) * s); }).join(",") + ")";
+}
+function j(p, q) {
+var r = p.dims.A, s = p.dims.B, t = Math.min((q - 90) / r, 420 / s), u = 50, v = 14;
+return { k: t, W: q, H: v + s * t + 70, X: function (w) { return u + w * t; }, Y: function (w) { return v + (s - w) * t; }, x0: u, y0: v };
+}
+function k(p, q) {
+return p.pilares.map(function (r) { return g(q.X(r.x - r.ap / 200), q.Y(r.y + r.bp / 200), r.ap / 100 * q.k, r.bp / 100 * q.k, "#3b4652", "#fff") + f(q.X(r.x), q.Y(r.y + r.bp / 200) - 3, r.nome); }).join("");
+}
+function l(p, q) {
+var r = p.dims.A, s = p.dims.B, t = q.Y(0) + 16;
+return e(q.X(0), t, q.X(r), t, d) + f(q.X(r / 2), t - 3, "A = " + b(r, 2) + " m") + '<text transform="translate(' + c(q.X(0) - 10) + "," + c(q.Y(s / 2)) + ') rotate(-90)" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#1d2733">B = ' + b(s, 2) + " m</text>";
+}
+function m(p, q, r, s, t) {
+var u = p.fem, v = j(p, 640), w = u.nx + 1, x = u.nos.map(q), y = Math.min.apply(null, x), z = Math.max.apply(null, x), A = "", B, C, D = z - y || 1;
+for (C = 0; C < u.ny; C++) for (B = 0; B < u.nx; B++) {
+var E = (x[C * w + B] + x[C * w + B + 1] + x[(C + 1) * w + B] + x[(C + 1) * w + B + 1]) / 4;
+A += g(v.X(B * u.dx), v.Y((C + 1) * u.dy), u.dx * v.k + 0.6, u.dy * v.k + 0.6, i((E - y) / D));
+}
+A += g(v.X(0), v.Y(p.dims.B), p.dims.A * v.k, p.dims.B * v.k, "none", "#1d2733") + k(p, v) + l(p, v);
+var F = v.Y(0) + 30, G = v.X(0), H = 220;
+for (B = 0; B < 44; B++) A += g(G + B * H / 44, F, H / 44 + 0.5, 9, i(B / 43));
+A += f(G, F + 21, b(y, t), ' text-anchor="start"') + f(G + H, F + 21, b(z, t), ' text-anchor="end"') + f(G + H + 14, F + 9, r + " (" + s + ")", ' text-anchor="start"');
+return h(Math.max(560, p.dims.A * v.k + 90), v.H, A, r);
+}
+function n(p) {
+return [{ titulo: "Tensão no solo", svg: m(p, function (q) { return q.p; }, "Tensão no solo", "kPa", 0) },
+{ titulo: "Recalque", svg: m(p, function (q) { return q.w * 1000; }, "Recalque pelo kv", "mm", 2) },
+{ titulo: "Momento na direção A", svg: m(p, function (q) { return q.Mx; }, "Momento Mx (positivo traciona embaixo)", "kN·m/m", 0) },
+{ titulo: "Momento na direção B", svg: m(p, function (q) { return q.My; }, "Momento My (positivo traciona embaixo)", "kN·m/m", 0) }];
+}
+var o = { figuras: n, mapa: m, cor: i };
+a.FundRadierDesenho = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,335 +1,240 @@
-/* =====================================================================
- * margem.js — MARGEM DE LUCRO DO ORÇAMENTO (motor puro, sem DOM)
- *
- * A pergunta que este módulo responde: "quanto sobra de lucro neste preço?"
- * e a inversa: "quero R$ 120.000 de lucro — que BDI eu cobro?".
- *
- * A CONTA (fórmula TCU, Acórdão 2.622/2013, js/bdi.js):
- *   BDI = [ (1+AC+S+R+G) × (1+DF) × (1+L) ÷ (1−I) ] − 1
- *   X          = (1+AC+S+R+G) × (1+DF)
- *   preço      = CD × (1 + BDI) = CD × X × (1+L) ÷ (1−I)
- *   lucro (R$) = CD × X × L          (líquido de impostos: preço×(1−I) − CD×X)
- *
- * ⚠ O LUCRO É MEDIDO NO PREÇO REAL, NÃO SÓ NA FÓRMULA. O motor da casa trunca
- *   cada unitário em 2 casas (Orcamento.calcular), então o preço que sai na
- *   tela difere da fórmula em alguns centavos. Por isso:
- *       lucro = precoVenda_real × (1 − I) − CD × X
- *   — idêntico à fórmula quando o preço é exato, e honesto quando não é.
- *   Roteiro do defeito que isto impede: resolver o L só pela fórmula e a tela
- *   mostrar R$ 119.987 quando a pessoa pediu R$ 120.000.
- *
- * ⚠ O PERCENTUAL É GRAVADO COM 8 CASAS (como o Fechamento grava com 6). O
- *   Bdi.calcular arredonda em 2 casas — num custo de R$ 500 mil isso é um
- *   degrau de ~R$ 50 no preço, e a meta de R$ 120.000 nunca fecharia ao
- *   centavo. A busca final (_refinar) roda o Orcamento.calcular de verdade
- *   sobre o percentual até o preço real cair no alvo. Os parâmetros gravados
- *   continuam coerentes: Bdi.calcular(params) difere do percentual ≤ 0,005.
- *
- * ⚠ SÓ HÁ COMPOSIÇÃO QUANDO O ORÇAMENTO A GUARDA (Bdi.composicaoDoOrcamento).
- *   BDI digitado só como percentual: as parcelas vêm do modelo do orçamento
- *   (Bdi.paramsParaPercentual) e TUDO que sai daqui leva a marca "estimado".
- *
- * ⚠ NÃO HÁ "POR ETAPA". Mexer no custo unitário de algumas etapas para
- *   fabricar lucro falsificaria o custo (o acréscimo viraria "custo" e só a
- *   fatia L dele contaria como lucro) e quebraria a rastreabilidade das
- *   Ajustes. A única via é o BDI. Ver o retorno desta entrega.
- *
- * Módulo PURO: sem DOM, sem rede, testável no Node. Nunca devolve NaN: o
- * que não dá para calcular volta com { ok:false, motivo }.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var CHAVE_PREVIA = "orcapro:tela:motor:v1";
-  var ESCALA = 1e8;            // casas do percentual gravado (8)
-  var PARCELAS = ["AC", "S", "R", "G", "DF", "L", "I"];
-
-  function U() { return global.Util; }
-  function num(v) { var n = U().num(v); return isFinite(n) ? n : 0; }
-  function fin(x) { return typeof x === "number" && isFinite(x); }
-  function r2(x) { return Math.round(x * 100) / 100; }
-  function r8(x) { return Math.round(x * ESCALA) / ESCALA; }
-
-  /* a prévia `?previa=motor` (App._PREVIAS) grava esta chave; ligada neste aparelho? */
-  function previa() {
-    try {
-      var v = (typeof localStorage !== "undefined") ? localStorage.getItem(CHAVE_PREVIA) : null;
-      return !!v && JSON.parse(v).motor === true;
-    } catch (e) { return false; }
-  }
-
-  /* ---------------------------------------------------------------
-   * TRAVAS DE EDIÇÃO. Cada uma devolve a PORTA (o que a pessoa faz).
-   * --------------------------------------------------------------- */
-  function bloqueio(orc) {
-    if (!orc) return { motivo: "Não há orçamento aberto.", porta: "" };
-    var Orc = global.Orcamento;
-    var est = String(orc.estadoAprovacao || "").trim();
-    if ((Orc && Orc.travadoPorAprovacao && Orc.travadoPorAprovacao(orc)) || est === "contratado" || est === "assinado") {
-      return {
-        motivo: "Este orçamento está aprovado: o preço aprovado é o que chegou ao cliente e não se altera por baixo.",
-        porta: "Crie uma revisão (a revisão nasce como orçamento próprio, com tudo copiado) e ajuste a margem nela.",
-        acao: "revisao"
-      };
-    }
-    if (orc.fechamento && typeof orc.fechamento === "object") {
-      return {
-        motivo: "Este orçamento foi fechado em um valor (Fechar em um valor…). Mudar o BDI agora desmancharia esse fechamento sem registro.",
-        porta: "Use «Desfazer fechamento» ao lado do preço de venda e volte aqui.",
-        acao: "desfazer-fechamento"
-      };
-    }
-    return null;
-  }
-
-  /* ---------------------------------------------------------------
-   * A BASE: as parcelas que valem para a conta (e se são estimadas)
-   * --------------------------------------------------------------- */
-  function paramsNumericos(p) {
-    var o = {}; PARCELAS.forEach(function (k) { o[k] = num(p && p[k]); }); return o;
-  }
-  function fatorX(p) {   // (1+AC+S+R+G)(1+DF) com as parcelas em %
-    return (1 + (p.AC + p.S + p.R + p.G) / 100) * (1 + p.DF / 100);
-  }
-
-  function _precoCom(orc, pct) {
-    /* cópia RASA: o Orcamento.calcular só lê orc.bdi.percentual do BDI, e o
-       original não pode ser tocado numa simulação */
-    var c = {}, k;
-    for (k in orc) { if (Object.prototype.hasOwnProperty.call(orc, k)) c[k] = orc[k]; }
-    c.bdi = { percentual: pct };
-    return global.Orcamento.calcular(c).precoVenda;
-  }
-
-  function _faixa(orc, pct) {
-    var cfg = (orc && orc.config) || {};
-    var publico = !!(cfg.licitacao && cfg.licitacao.ativo);
-    var aviso = null;
-    if (publico && global.Bdi && global.Bdi.avisoFaixa) { try { aviso = global.Bdi.avisoFaixa(pct); } catch (e) { aviso = null; } }
-    return { publico: publico, aviso: aviso };
-  }
-
-  function _descreve(orc, base, cd, preco, pct) {
-    var X = fatorX(base.params), I = Math.min(base.params.I, 99.99) / 100;
-    var lucro = preco * (1 - I) - cd * X;
-    var L = (preco * (1 - I) / (cd * X) - 1) * 100;
-    return {
-      L: L, bdiPct: pct, precoVenda: preco, custoDireto: cd,
-      lucroReais: lucro, pctSobrePreco: preco > 0 ? lucro / preco * 100 : 0, pctSobreCusto: lucro / cd * 100
-    };
-  }
-
-  /* modo de incidência do BDI e arredondamento: mudar qualquer um muda o preço que o cálculo previu */
-  function _cfgOrc(orc) {
-    var c = (orc && orc.config) || {};
-    return { incidencia: String(c.bdiIncidencia == null ? "" : c.bdiIncidencia), arredondamento: String(c.arredondamento == null ? "" : c.arredondamento) };
-  }
-
-  function _base(orc) {
-    var Orc = global.Orcamento, Bdi = global.Bdi;
-    if (!orc || !Orc || !Bdi) return { ok: false, motivo: "Não há orçamento para calcular." };
-    var c;
-    try { c = Orc.calcular(orc); } catch (e) { return { ok: false, motivo: "Não consegui calcular o orçamento: " + (e && e.message ? e.message : e) }; }
-    var cd = c.custoDireto, preco = c.precoVenda, pct = c.pct;
-    if (!fin(cd) || !(cd > 0)) return { ok: false, motivo: "O custo direto do orçamento é zero: sem custo não há margem para calcular. Lance itens com preço.", cd: 0 };
-    if (!fin(preco) || !fin(pct)) return { ok: false, motivo: "O preço de venda ou o BDI do orçamento não é um número válido." };
-    var comp = Bdi.composicaoDoOrcamento(orc), params, estimado = !comp.detalhado, modeloBase = "", avisos = [];
-    if (comp.detalhado) {
-      params = paramsNumericos(orc.bdi.params);
-      if (!comp.confere) avisos.push("As parcelas gravadas resultam em " + U().fmtNum(comp.calculado, 2) + "% de BDI, mas o orçamento cobra " + U().fmtNum(comp.percentual, 2) +
-        "% (é o percentual que manda nos preços). O lucro abaixo é o do preço realmente cobrado.");
-    } else {
-      var mid = (orc.bdi && orc.bdi.modeloId) || "";
-      var preset = (global.CONFIG && global.CONFIG.bdiPresets && global.CONFIG.bdiPresets[mid]) ? mid : "padrao";
-      modeloBase = preset;
-      params = paramsNumericos(Bdi.paramsParaPercentual(pct, Bdi.paramsDoModelo(preset)));
-    }
-    if (params.I >= 100) return { ok: false, motivo: "Os impostos (I) do BDI chegam a 100% ou mais: não existe preço que dê lucro. Corrija a parcela Impostos na aba BDI." };
-    var X = fatorX(params);
-    if (!fin(X) || !(X > 0)) return { ok: false, motivo: "As parcelas do BDI (AC, S, R, G, DF) resultam em fator zero ou negativo; corrija-as na aba BDI." };
-    if (c.precoOpcional > 0) avisos.push("O preço de venda inclui " + U().fmtMoeda(c.precoOpcional) + " de etapas marcadas como adicional opcional; o BDI é um só para o orçamento inteiro, então a margem vale para tudo.");
-    return { ok: true, cd: cd, preco: preco, pct: pct, params: params, X: X, I: params.I / 100, estimado: estimado, modeloBase: modeloBase, avisos: avisos, comp: comp, calc: c };
-  }
-
-  /* ---------------------------------------------------------------
-   * LUCRO ATUAL
-   * --------------------------------------------------------------- */
-  function lucroAtual(orc) {
-    var b = _base(orc);
-    if (!b.ok) return { ok: false, motivo: b.motivo, estimado: false, avisos: [] };
-    var d = _descreve(orc, b, b.cd, b.preco, b.pct);
-    var f = _faixa(orc, b.pct);
-    var avisos = b.avisos.slice();
-    if (d.lucroReais < 0) avisos.push("O lucro deste preço é NEGATIVO: o BDI cobrado não cobre nem as despesas e os impostos do modelo" + (b.estimado ? " (estimado)" : "") + ".");
-    var out = {
-      ok: true, detalhado: !b.estimado, estimado: b.estimado, modeloBase: b.modeloBase,
-      rotuloEstimado: b.estimado
-        ? "estimado — composição não detalhada: este orçamento guarda só o BDI de " + U().fmtNum(b.pct, 2) + "%. As demais parcelas (AC, S, R, G, DF e Impostos) vêm do modelo «" +
-          ((global.CONFIG.bdiPresets[b.modeloBase] || {}).nome || b.modeloBase) + "» e o lucro é o que fecha a conta."
-        : "",
-      params: b.params, X: b.X, I: b.I,
-      custoDireto: b.cd, precoVenda: b.preco, bdiPct: b.pct,
-      L: d.L, lucroReais: r2(d.lucroReais), pctSobrePreco: d.pctSobrePreco, pctSobreCusto: d.pctSobreCusto,
-      /* a conta direta das parcelas gravadas (CD × X × L). Difere do `lucroReais` por centavos de
-         truncamento e pelo BDI de 2 casas (num custo de R$ 500 mil, até ~R$ 20): a tela mostra o
-         primeiro (o que o preço realmente deixa) e explica a diferença quando ela passa de R$ 0,01 */
-      lucroFormula: b.estimado ? null : r2(b.cd * b.X * (b.params.L / 100)),
-      confere: b.comp.confere, publico: f.publico, avisoFaixa: f.aviso,
-      bloqueio: bloqueio(orc), avisos: avisos
-    };
-    return out;
-  }
-
-  /* ---------------------------------------------------------------
-   * META — forma fechada + refino contra o orçamento real
-   * alvo: { reais: n }  |  { pct: n, base: "preco" | "custo" }  (número solto = reais)
-   * --------------------------------------------------------------- */
-  function _lerAlvo(alvo) {
-    var a = (alvo != null && typeof alvo === "object") ? alvo : { reais: alvo };
-    var temR = a.reais != null && String(a.reais).trim() !== "";
-    var temP = a.pct != null && String(a.pct).trim() !== "";
-    if (!temR && !temP) return { ok: false, motivo: "Informe o lucro desejado, em reais ou em percentual." };
-    if (temR && temP) return { ok: false, motivo: "Informe a meta em reais OU em percentual, não os dois." };
-    var v = num(temR ? a.reais : a.pct), txt = String(temR ? a.reais : a.pct).replace(/[^0-9,.\-]/g, "");
-    if (!txt || !fin(v)) return { ok: false, motivo: "O valor da meta não é um número válido." };
-    if (v < 0) return { ok: false, motivo: "Meta de lucro negativa não é aceita: abaixo de zero é prejuízo, e isto não é um simulador de prejuízo. Informe zero ou mais." };
-    if (temR) return { ok: true, tipo: "reais", valor: v };
-    return { ok: true, tipo: "pct", valor: v, base: a.base === "custo" ? "custo" : "preco" };
-  }
-
-  /* refina o percentual contra o Orcamento.calcular REAL: acha o percentual (8 casas)
-     cujo preço fica mais perto do preço-alvo. O preço é uma ESCADA crescente do
-     percentual (trunca item a item): bisseção em inteiros de 1e-8 pp. */
-  function _refinar(orc, p0, precoAlvo) {
-    var f = function (i) { return _precoCom(orc, i / ESCALA); };
-    var i0 = Math.round(p0 * ESCALA), passo = Math.round(1 * ESCALA), lo = i0 - passo, hi = i0 + passo, n = 0;
-    var plo = f(lo), phi = f(hi);
-    while (plo >= precoAlvo && n < 8) { hi = lo; phi = plo; lo -= passo * Math.pow(2, n + 1); plo = f(lo); n++; }
-    n = 0;
-    while (phi < precoAlvo && n < 8) { lo = hi; plo = phi; hi += passo * Math.pow(2, n + 1); phi = f(hi); n++; }
-    if (!(plo < precoAlvo && phi >= precoAlvo)) {
-      return { achou: false, pct: p0, preco: f(i0) };
-    }
-    var it = 0;
-    while (hi - lo > 1 && it < 80) {
-      var mid = Math.floor((lo + hi) / 2), pm = f(mid);
-      if (pm >= precoAlvo) { hi = mid; phi = pm; } else { lo = mid; plo = pm; }
-      it++;
-    }
-    return Math.abs(plo - precoAlvo) < Math.abs(phi - precoAlvo)
-      ? { achou: true, pct: lo / ESCALA, preco: plo }
-      : { achou: true, pct: hi / ESCALA, preco: phi };
-  }
-
-  function resolverPorLucro(orc, alvo) {
-    var a = _lerAlvo(alvo);
-    if (!a.ok) return { ok: false, motivo: a.motivo };
-    var b = _base(orc);
-    if (!b.ok) return { ok: false, motivo: b.motivo };
-    var antes = lucroAtual(orc);
-    var cd = b.cd, X = b.X, I = b.I, Lfrac, motivo = "";
-    if (a.tipo === "reais") {
-      Lfrac = a.valor / (cd * X);
-    } else if (a.base === "custo") {
-      Lfrac = (a.valor / 100) / X;
-    } else {
-      var p = a.valor / 100;
-      if (p >= 1 - I) motivo = "Inalcançável: lucro de " + U().fmtNum(a.valor, 2) + "% sobre o preço de venda não cabe — com impostos de " + U().fmtNum(I * 100, 2) + "%, o máximo teórico é abaixo de " + U().fmtNum((1 - I) * 100, 2) + "% do preço.";
-      else Lfrac = p / (1 - I - p);   // L(1−I) = p(1+L)
-    }
-    if (motivo) return { ok: false, motivo: motivo, antes: antes };
-    if (!fin(Lfrac) || Lfrac < 0) return { ok: false, motivo: "Não consegui resolver a meta (resultado fora do possível).", antes: antes };
-
-    var Lalvo = Lfrac * 100;
-    var lucroAlvo = cd * X * Lfrac;
-    var p0 = ((X * (1 + Lfrac)) / (1 - I) - 1) * 100;              // forma fechada, sem arredondar
-    var precoAlvo = (lucroAlvo + cd * X) / (1 - I);
-    var rf = _refinar(orc, p0, precoAlvo);
-    var pct = r8(rf.achou ? rf.pct : p0);
-    var preco = _precoCom(orc, pct);
-
-    var params = JSON.parse(JSON.stringify(b.params));
-    params.L = r8(((1 + pct / 100) * (1 - I) / X - 1) * 100);      // L coerente com o percentual gravado
-    var dep = _descreve(orc, { params: params }, cd, preco, pct);
-    var erro = r2(dep.lucroReais - lucroAlvo);
-    var avisos = [];
-    if (!rf.achou) avisos.push("Não consegui refinar o preço contra o orçamento real; o valor abaixo é o da fórmula e pode diferir em centavos.");
-    else if (Math.abs(erro) > 0.01) avisos.push("O arredondamento do orçamento não deixa fechar ao centavo: a diferença para a meta é de " + U().fmtMoeda(Math.abs(erro)) + ".");
-    var f = _faixa(orc, pct);
-    var fAntes = _faixa(orc, b.pct);
-    /* idempotência: já está na meta (±R$ 0,01) → nada a gravar */
-    /* ⚠ SEM MUDANÇA = o mesmo percentual e as mesmas parcelas do que já está gravado. NÃO é "lucro a
-       R$ 0,01 da meta": o preço do orçamento é uma escada (trunca item a item) e a meta pode ficar a
-       dezenas de centavos do alvo mesmo na melhor escolha — comparar com o alvo faria o 2º "Aplicar"
-       gravar de novo. Comparar com o RESOLVIDO é idempotente por construção (mesma entrada, mesma saída).
-       Composição ESTIMADA nunca é "sem mudança": gravar a meta é o que a torna detalhada. */
-    var semMudanca = !!(antes.ok && !antes.estimado && Math.abs(b.pct - pct) < 1e-7 && Math.abs(b.params.L - params.L) < 1e-6);
-
-    return {
-      ok: true, meta: a, semMudanca: semMudanca,
-      origem: { percentual: b.pct, custoDireto: cd, precoVenda: b.preco, estimado: b.estimado, incidencia: _cfgOrc(orc).incidencia, arredondamento: _cfgOrc(orc).arredondamento },
-      antes: antes,
-      depois: {
-        L: dep.L, Lalvo: Lalvo, params: params, percentual: pct, bdiPct: pct, precoVenda: preco, custoDireto: cd,
-        lucroReais: r2(dep.lucroReais), pctSobrePreco: dep.pctSobrePreco, pctSobreCusto: dep.pctSobreCusto,
-        lucroAlvo: r2(lucroAlvo), erroReais: erro,
-        publico: f.publico, avisoFaixa: f.aviso
-      },
-      deltaPreco: r2(preco - b.preco),
-      estimado: b.estimado, rotuloEstimado: antes.rotuloEstimado || "",
-      avisoFaixaAntes: fAntes.aviso,
-      avisos: avisos.concat(b.avisos)
-    };
-  }
-
-  /* ---------------------------------------------------------------
-   * VALIDAR / APLICAR
-   * --------------------------------------------------------------- */
-  function validar(orc, res) {
-    if (!orc) return { ok: false, motivo: "Não há orçamento aberto." };
-    var bl = bloqueio(orc);
-    if (bl) return { ok: false, motivo: bl.motivo, porta: bl.porta, acao: bl.acao };
-    if (!res || !res.ok || !res.depois || !res.depois.params) return { ok: false, motivo: (res && res.motivo) || "Não há uma meta calculada para aplicar." };
-    var d = res.depois;
-    if (!fin(d.percentual) || !fin(d.params.L)) return { ok: false, motivo: "Os valores calculados não são válidos." };
-    if (global.Bdi && Math.abs(global.Bdi.calcular(d.params) - d.percentual) > 0.01)
-      return { ok: false, motivo: "Os parâmetros calculados não reproduzem o BDI (incoerência interna). Nada foi gravado." };
-    /* o orçamento mudou desde o cálculo? (custo, BDI) — recalcular antes de gravar */
-    var b = _base(orc);
-    if (!b.ok) return { ok: false, motivo: b.motivo };
-    if (res.origem && (Math.abs(res.origem.percentual - b.pct) > 1e-9 || Math.abs(res.origem.custoDireto - b.cd) > 0.005))
-      return { ok: false, motivo: "O orçamento mudou depois do cálculo (custo ou BDI). Calcule a meta de novo." };
-    if (res.origem) {
-      var cfgAgora = _cfgOrc(orc);
-      if ((res.origem.precoVenda != null && Math.abs(res.origem.precoVenda - b.preco) > 0.005) ||
-          (res.origem.incidencia != null && res.origem.incidencia !== cfgAgora.incidencia) ||
-          (res.origem.arredondamento != null && res.origem.arredondamento !== cfgAgora.arredondamento))
-        return { ok: false, motivo: "O orçamento mudou depois do cálculo — calcule de novo." };
-    }
-    return { ok: true };
-  }
-
-  function aplicar(orc, res) {
-    var v = validar(orc, res);
-    if (!v.ok) return v;
-    if (res.semMudanca) return { ok: true, aplicou: false, motivo: "O orçamento já está nesta meta (mesmo BDI e mesmas parcelas). Nada foi alterado." };
-    var d = res.depois, antes = JSON.parse(JSON.stringify(orc.bdi || {}));
-    /* o MESMO caminho da aba BDI (Orcamento.aplicarBdi grava params + percentual + modeloId
-       juntos); depois fixa o percentual refinado, que o arredondamento de 2 casas não alcança */
-    /* ⚠ mantém o modeloId original (só o L mudou); sem modelo gravado, "custom" */
-    var mid = (antes.modeloId && String(antes.modeloId)) || "custom";
-    global.Orcamento.aplicarBdi(orc, mid, JSON.parse(JSON.stringify(d.params)));
-    orc.bdi.percentual = d.percentual;
-    var apos = lucroAtual(orc);
-    return { ok: true, aplicou: true, bdiAntes: antes, depois: apos };
-  }
-
-  var Margem = {
-    previa: previa, bloqueio: bloqueio, lucroAtual: lucroAtual,
-    resolverPorLucro: resolverPorLucro, validar: validar, aplicar: aplicar,
-    /* só para o teste: a escala do percentual gravado */
-    _ESCALA: ESCALA
-  };
-  global.Margem = Margem;
-  if (typeof module !== "undefined" && module.exports) module.exports = Margem;
+/*RA:75ec1431b9c17c30d0aa7ff681d6b662:ef2494d2bc2d3eca5cae0c8c4e56d4db*/
+(function (a) {
+"use strict";
+var b = "orcapro:tela:motor:v1";
+var c = 1e8;
+var d = ["AC", "S", "R", "G", "DF", "L", "I"];
+function e() { return a.Util; }
+function f(z) { var A = e().num(z); return isFinite(A) ? A : 0; }
+function g(z) { return typeof z === "number" && isFinite(z); }
+function h(z) { return Math.round(z * 100) / 100; }
+function i(z) { return Math.round(z * c) / c; }
+function j() {
+try {
+var z = (typeof localStorage !== "undefined") ? localStorage.getItem(b) : null;
+return !!z && JSON.parse(z).motor === true;
+} catch (A) { return false; }
+}
+function k(z) {
+if (!z) return { motivo: "Não há orçamento aberto.", porta: "" };
+var A = a.Orcamento;
+var B = String(z.estadoAprovacao || "").trim();
+if ((A && A.travadoPorAprovacao && A.travadoPorAprovacao(z)) || B === "contratado" || B === "assinado") {
+return {
+motivo: "Este orçamento está aprovado: o preço aprovado é o que chegou ao cliente e não se altera por baixo.",
+porta: "Crie uma revisão (a revisão nasce como orçamento próprio, com tudo copiado) e ajuste a margem nela.",
+acao: "revisao"
+};
+}
+if (z.fechamento && typeof z.fechamento === "object") {
+return {
+motivo: "Este orçamento foi fechado em um valor (Fechar em um valor…). Mudar o BDI agora desmancharia esse fechamento sem registro.",
+porta: "Use «Desfazer fechamento» ao lado do preço de venda e volte aqui.",
+acao: "desfazer-fechamento"
+};
+}
+return null;
+}
+function l(z) {
+var A = {}; d.forEach(function (B) { A[B] = f(z && z[B]); }); return A;
+}
+function m(z) {
+return (1 + (z.AC + z.S + z.R + z.G) / 100) * (1 + z.DF / 100);
+}
+function n(z, A) {
+var B = {}, C;
+for (C in z) { if (Object.prototype.hasOwnProperty.call(z, C)) B[C] = z[C]; }
+B.bdi = { percentual: A };
+return a.Orcamento.calcular(B).precoVenda;
+}
+function o(z, A) {
+var B = (z && z.config) || {};
+var C = !!(B.licitacao && B.licitacao.ativo);
+var D = null;
+if (C && a.Bdi && a.Bdi.avisoFaixa) { try { D = a.Bdi.avisoFaixa(A); } catch (E) { D = null; } }
+return { publico: C, aviso: D };
+}
+function p(z, A, B, C, D) {
+var E = m(A.params), F = Math.min(A.params.I, 99.99) / 100;
+var G = C * (1 - F) - B * E;
+var H = (C * (1 - F) / (B * E) - 1) * 100;
+return {
+L: H, bdiPct: D, precoVenda: C, custoDireto: B,
+lucroReais: G, pctSobrePreco: C > 0 ? G / C * 100 : 0, pctSobreCusto: G / B * 100
+};
+}
+function q(z) {
+var A = (z && z.config) || {};
+return { incidencia: String(A.bdiIncidencia == null ? "" : A.bdiIncidencia), arredondamento: String(A.arredondamento == null ? "" : A.arredondamento) };
+}
+function r(z) {
+var A = a.Orcamento, B = a.Bdi;
+if (!z || !A || !B) return { ok: false, motivo: "Não há orçamento para calcular." };
+var C;
+try { C = A.calcular(z); } catch (O) { return { ok: false, motivo: "Não consegui calcular o orçamento: " + (O && O.message ? O.message : O) }; }
+var D = C.custoDireto, E = C.precoVenda, F = C.pct;
+if (!g(D) || !(D > 0)) return { ok: false, motivo: "O custo direto do orçamento é zero: sem custo não há margem para calcular. Lance itens com preço.", cd: 0 };
+if (!g(E) || !g(F)) return { ok: false, motivo: "O preço de venda ou o BDI do orçamento não é um número válido." };
+var G = B.composicaoDoOrcamento(z), H, I = !G.detalhado, J = "", K = [];
+if (G.detalhado) {
+H = l(z.bdi.params);
+if (!G.confere) K.push("As parcelas gravadas resultam em " + e().fmtNum(G.calculado, 2) + "% de BDI, mas o orçamento cobra " + e().fmtNum(G.percentual, 2) +
+"% (é o percentual que manda nos preços). O lucro abaixo é o do preço realmente cobrado.");
+} else {
+var L = (z.bdi && z.bdi.modeloId) || "";
+var M = (a.CONFIG && a.CONFIG.bdiPresets && a.CONFIG.bdiPresets[L]) ? L : "padrao";
+J = M;
+H = l(B.paramsParaPercentual(F, B.paramsDoModelo(M)));
+}
+if (H.I >= 100) return { ok: false, motivo: "Os impostos (I) do BDI chegam a 100% ou mais: não existe preço que dê lucro. Corrija a parcela Impostos na aba BDI." };
+var N = m(H);
+if (!g(N) || !(N > 0)) return { ok: false, motivo: "As parcelas do BDI (AC, S, R, G, DF) resultam em fator zero ou negativo; corrija-as na aba BDI." };
+if (C.precoOpcional > 0) K.push("O preço de venda inclui " + e().fmtMoeda(C.precoOpcional) + " de etapas marcadas como adicional opcional; o BDI é um só para o orçamento inteiro, então a margem vale para tudo.");
+return { ok: true, cd: D, preco: E, pct: F, params: H, X: N, I: H.I / 100, estimado: I, modeloBase: J, avisos: K, comp: G, calc: C };
+}
+function s(z) {
+var A = r(z);
+if (!A.ok) return { ok: false, motivo: A.motivo, estimado: false, avisos: [] };
+var B = p(z, A, A.cd, A.preco, A.pct);
+var C = o(z, A.pct);
+var D = A.avisos.slice();
+if (B.lucroReais < 0) D.push("O lucro deste preço é NEGATIVO: o BDI cobrado não cobre nem as despesas e os impostos do modelo" + (A.estimado ? " (estimado)" : "") + ".");
+var E = {
+ok: true, detalhado: !A.estimado, estimado: A.estimado, modeloBase: A.modeloBase,
+rotuloEstimado: A.estimado
+? "estimado — composição não detalhada: este orçamento guarda só o BDI de " + e().fmtNum(A.pct, 2) + "%. As demais parcelas (AC, S, R, G, DF e Impostos) vêm do modelo «" +
+((a.CONFIG.bdiPresets[A.modeloBase] || {}).nome || A.modeloBase) + "» e o lucro é o que fecha a conta."
+: "",
+params: A.params, X: A.X, I: A.I,
+custoDireto: A.cd, precoVenda: A.preco, bdiPct: A.pct,
+L: B.L, lucroReais: h(B.lucroReais), pctSobrePreco: B.pctSobrePreco, pctSobreCusto: B.pctSobreCusto,
+lucroFormula: A.estimado ? null : h(A.cd * A.X * (A.params.L / 100)),
+confere: A.comp.confere, publico: C.publico, avisoFaixa: C.aviso,
+bloqueio: k(z), avisos: D
+};
+return E;
+}
+function t(z) {
+var A = (z != null && typeof z === "object") ? z : { reais: z };
+var B = A.reais != null && String(A.reais).trim() !== "";
+var C = A.pct != null && String(A.pct).trim() !== "";
+if (!B && !C) return { ok: false, motivo: "Informe o lucro desejado, em reais ou em percentual." };
+if (B && C) return { ok: false, motivo: "Informe a meta em reais OU em percentual, não os dois." };
+var D = f(B ? A.reais : A.pct), E = String(B ? A.reais : A.pct).replace(/[^0-9,.\-]/g, "");
+if (!E || !g(D)) return { ok: false, motivo: "O valor da meta não é um número válido." };
+if (D < 0) return { ok: false, motivo: "Meta de lucro negativa não é aceita: abaixo de zero é prejuízo, e isto não é um simulador de prejuízo. Informe zero ou mais." };
+if (B) return { ok: true, tipo: "reais", valor: D };
+return { ok: true, tipo: "pct", valor: D, base: A.base === "custo" ? "custo" : "preco" };
+}
+function u(z, A, B) {
+var C = function (N) { return n(z, N / c); };
+var D = Math.round(A * c), E = Math.round(1 * c), F = D - E, G = D + E, H = 0;
+var I = C(F), J = C(G);
+while (I >= B && H < 8) { G = F; J = I; F -= E * Math.pow(2, H + 1); I = C(F); H++; }
+H = 0;
+while (J < B && H < 8) { F = G; I = J; G += E * Math.pow(2, H + 1); J = C(G); H++; }
+if (!(I < B && J >= B)) {
+return { achou: false, pct: A, preco: C(D) };
+}
+var K = 0;
+while (G - F > 1 && K < 80) {
+var L = Math.floor((F + G) / 2), M = C(L);
+if (M >= B) { G = L; J = M; } else { F = L; I = M; }
+K++;
+}
+return Math.abs(I - B) < Math.abs(J - B)
+? { achou: true, pct: F / c, preco: I }
+: { achou: true, pct: G / c, preco: J };
+}
+function v(z, A) {
+var B = t(A);
+if (!B.ok) return { ok: false, motivo: B.motivo };
+var C = r(z);
+if (!C.ok) return { ok: false, motivo: C.motivo };
+var D = s(z);
+var E = C.cd, F = C.X, G = C.I, H, I = "";
+if (B.tipo === "reais") {
+H = B.valor / (E * F);
+} else if (B.base === "custo") {
+H = (B.valor / 100) / F;
+} else {
+var J = B.valor / 100;
+if (J >= 1 - G) I = "Inalcançável: lucro de " + e().fmtNum(B.valor, 2) + "% sobre o preço de venda não cabe — com impostos de " + e().fmtNum(G * 100, 2) + "%, o máximo teórico é abaixo de " + e().fmtNum((1 - G) * 100, 2) + "% do preço.";
+else H = J / (1 - G - J);
+}
+if (I) return { ok: false, motivo: I, antes: D };
+if (!g(H) || H < 0) return { ok: false, motivo: "Não consegui resolver a meta (resultado fora do possível).", antes: D };
+var K = H * 100;
+var L = E * F * H;
+var M = ((F * (1 + H)) / (1 - G) - 1) * 100;
+var N = (L + E * F) / (1 - G);
+var O = u(z, M, N);
+var P = i(O.achou ? O.pct : M);
+var Q = n(z, P);
+var R = JSON.parse(JSON.stringify(C.params));
+R.L = i(((1 + P / 100) * (1 - G) / F - 1) * 100);
+var S = p(z, { params: R }, E, Q, P);
+var T = h(S.lucroReais - L);
+var U = [];
+if (!O.achou) U.push("Não consegui refinar o preço contra o orçamento real; o valor abaixo é o da fórmula e pode diferir em centavos.");
+else if (Math.abs(T) > 0.01) U.push("O arredondamento do orçamento não deixa fechar ao centavo: a diferença para a meta é de " + e().fmtMoeda(Math.abs(T)) + ".");
+var V = o(z, P);
+var W = o(z, C.pct);
+var X = !!(D.ok && !D.estimado && Math.abs(C.pct - P) < 1e-7 && Math.abs(C.params.L - R.L) < 1e-6);
+return {
+ok: true, meta: B, semMudanca: X,
+origem: { percentual: C.pct, custoDireto: E, precoVenda: C.preco, estimado: C.estimado, incidencia: q(z).incidencia, arredondamento: q(z).arredondamento },
+antes: D,
+depois: {
+L: S.L, Lalvo: K, params: R, percentual: P, bdiPct: P, precoVenda: Q, custoDireto: E,
+lucroReais: h(S.lucroReais), pctSobrePreco: S.pctSobrePreco, pctSobreCusto: S.pctSobreCusto,
+lucroAlvo: h(L), erroReais: T,
+publico: V.publico, avisoFaixa: V.aviso
+},
+deltaPreco: h(Q - C.preco),
+estimado: C.estimado, rotuloEstimado: D.rotuloEstimado || "",
+avisoFaixaAntes: W.aviso,
+avisos: U.concat(C.avisos)
+};
+}
+function w(z, A) {
+if (!z) return { ok: false, motivo: "Não há orçamento aberto." };
+var B = k(z);
+if (B) return { ok: false, motivo: B.motivo, porta: B.porta, acao: B.acao };
+if (!A || !A.ok || !A.depois || !A.depois.params) return { ok: false, motivo: (A && A.motivo) || "Não há uma meta calculada para aplicar." };
+var C = A.depois;
+if (!g(C.percentual) || !g(C.params.L)) return { ok: false, motivo: "Os valores calculados não são válidos." };
+if (a.Bdi && Math.abs(a.Bdi.calcular(C.params) - C.percentual) > 0.01)
+return { ok: false, motivo: "Os parâmetros calculados não reproduzem o BDI (incoerência interna). Nada foi gravado." };
+var D = r(z);
+if (!D.ok) return { ok: false, motivo: D.motivo };
+if (A.origem && (Math.abs(A.origem.percentual - D.pct) > 1e-9 || Math.abs(A.origem.custoDireto - D.cd) > 0.005))
+return { ok: false, motivo: "O orçamento mudou depois do cálculo (custo ou BDI). Calcule a meta de novo." };
+if (A.origem) {
+var E = q(z);
+if ((A.origem.precoVenda != null && Math.abs(A.origem.precoVenda - D.preco) > 0.005) ||
+(A.origem.incidencia != null && A.origem.incidencia !== E.incidencia) ||
+(A.origem.arredondamento != null && A.origem.arredondamento !== E.arredondamento))
+return { ok: false, motivo: "O orçamento mudou depois do cálculo — calcule de novo." };
+}
+return { ok: true };
+}
+function x(z, A) {
+var B = w(z, A);
+if (!B.ok) return B;
+if (A.semMudanca) return { ok: true, aplicou: false, motivo: "O orçamento já está nesta meta (mesmo BDI e mesmas parcelas). Nada foi alterado." };
+var C = A.depois, D = JSON.parse(JSON.stringify(z.bdi || {}));
+var E = (D.modeloId && String(D.modeloId)) || "custom";
+a.Orcamento.aplicarBdi(z, E, JSON.parse(JSON.stringify(C.params)));
+z.bdi.percentual = C.percentual;
+var F = s(z);
+return { ok: true, aplicou: true, bdiAntes: D, depois: F };
+}
+var y = {
+previa: j, bloqueio: k, lucroAtual: s,
+resolverPorLucro: v, validar: w, aplicar: x,
+_ESCALA: c
+};
+a.Margem = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
 })(typeof window !== "undefined" ? window : globalThis);

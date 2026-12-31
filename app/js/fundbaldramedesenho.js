@@ -1,100 +1,88 @@
-/* =====================================================================
- * fundbaldramedesenho.js — desenhos (SVG) do baldrame: elevação com as barras separadas por posição, envoltórias de
- * cortante e momento e a seção. Motor PURO (ES5): recebe o resultado do FundBaldrame. Cotas em cm.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  var CINZA = "#5f6b78", ACO = "#c0392b", CONC = "#e9ecef", AZUL = "#1b4f8a";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function linha(x1, y1, x2, y2, cor, esp, extra) { return '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + cor + '" stroke-width="' + (esp || 1) + '"' + (extra || "") + "/>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function poli(pts, fill, stroke, esp) { return '<polygon points="' + pts.map(function (p) { return r1(p[0]) + "," + r1(p[1]); }).join(" ") + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (esp || 1) + '"/>'; }
-  function caminho(pts, cor, esp) { return '<polyline points="' + pts.map(function (p) { return r1(p[0]) + "," + r1(p[1]); }).join(" ") + '" fill="none" stroke="' + cor + '" stroke-width="' + (esp || 1.6) + '"/>'; }
-  function cotaH(x1, x2, y, s) { return linha(x1, y, x2, y, CINZA) + linha(x1, y - 4, x1, y + 4, CINZA) + linha(x2, y - 4, x2, y + 4, CINZA) + texto((x1 + x2) / 2, y - 4, s); }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  var W = 760, M = 46;
-
-  function escala(res) {
-    var g = res.geo, total = g.vaos.reduce(function (s, x) { return s + x * 100; }, 0), k = (W - 2 * M) / (total + g.apoio), x0 = M + g.apoio / 2 * k;
-    return { total: total, k: k, X: function (x) { return x0 + x * k; }, eixos: g.vaos.reduce(function (a, x) { a.push(a[a.length - 1] + x * 100); return a; }, [0]) };
-  }
-
-  function elevacao(res) {
-    var g = res.geo, E = escala(res), X = E.X, H = 64, top = 22, fundo = top + H, c = "";
-    var lista = res.detalhamento ? dep("FundBaldrame", "./fundbaldrame.js").barrasDosVaos(g, res.detalhamento) : [];
-    var ky = H / g.h, cob = res.tramos[0].entrada.cobrimento;
-    c += poli([[X(-g.apoio / 2), top], [X(E.total + g.apoio / 2), top], [X(E.total + g.apoio / 2), fundo], [X(-g.apoio / 2), fundo]], CONC, "#1d2733", 1.4);
-    E.eixos.forEach(function (x, i) {
-      c += poli([[X(x - g.apoio / 2), fundo], [X(x + g.apoio / 2), fundo], [X(x + g.apoio / 2), fundo + 16], [X(x - g.apoio / 2), fundo + 16]], "#c8ced6", CINZA) + linha(X(x), top - 8, X(x), fundo + 22, CINZA, 0.8, ' stroke-dasharray="6 3 1 3"') + texto(X(x), 11, "P" + (i + 1));
-    });
-    lista.forEach(function (it) {
-      if (it.p.tipo === "estribo" && it.p.zonas) it.p.zonas.forEach(function (z) { for (var i = 0; i < z.n; i++) { var x = X(it.x0 + z.x0 + Math.min(z.len, i * it.p.s)); c += linha(x, top + cob * ky, x, fundo - cob * ky, ACO, 0.5); } });
-      else if (it.trecho) { var y = /positiva/.test(it.p.tipo) ? fundo - (cob + 1) * ky : top + (cob + 1) * ky; c += linha(X(it.trecho[0]), y, X(it.trecho[1]), y, ACO, 1.8); }
-    });
-    var y0 = fundo + 34;
-    g.vaos.forEach(function (v, i) { c += cotaH(X(E.eixos[i]), X(E.eixos[i + 1]), y0, fmt(v * 100)); });
-    /* posições separadas: estribos por vão e as barras longitudinais, cada uma na sua linha */
-    var porVao = {}, maxEst = 1;
-    lista.forEach(function (it) { if (it.p.tipo === "estribo") { porVao[it.tramo] = (porVao[it.tramo] || 0) + 1; maxEst = Math.max(maxEst, porVao[it.tramo]); } });
-    var y = y0 + 44 + (maxEst - 1) * 14, jaEst = {};
-    lista.forEach(function (it) {
-      var p = it.p, qtd = it.qtd != null ? it.qtd : p.qtd;
-      /* um vão com estribo c/10 nas pontas e c/20 no meio tem duas posições: uma em cada linha, senão os textos se montam */
-      if (p.tipo === "estribo") { var n = jaEst[it.tramo] = (jaEst[it.tramo] || 0) + 1; c += texto(X(it.x0 + g.vaos[it.tramo] * 50), y0 + 4 + 14 * n, p.id + " — " + qtd + " Ø" + fmt(p.phi) + " c/" + fmt(p.s, p.s % 1 ? 1 : 0) + " C=" + fmt(p.comprimentoCm)); return; }
-      if (!it.trecho) return;
-      var a = X(it.trecho[0]), b = X(it.trecho[1]), dy = /positiva/.test(p.tipo) ? -7 : 7, pts = [[a, y], [b, y]];
-      (p.ganchos || []).forEach(function (gc) { if (gc.lado === "esq") pts.unshift([a, y + dy]); else if (gc.lado === "dir") pts.push([b, y + dy]); });
-      c += caminho(pts, ACO) + texto((a + b) / 2, y - 4, p.id + " — " + qtd + " Ø" + fmt(p.phi, p.phi % 1 ? 1 : 0) + " C=" + fmt(p.comprimentoCm));
-      y += 22;
-    });
-    c += texto(W / 2, y + 6, "ELEVAÇÃO — baldrame " + fmt(g.bw) + "×" + fmt(g.h) + " cm (comprimentos sem perdas)");
-    return svg(W, y + 14, c, "Elevação do baldrame com a armadura");
-  }
-
-  function envoltoria(res, chaves, titulo, un) {
-    var E = escala(res), X = E.X, c = "", vmax = 1e-9, y0 = 78;
-    res.diags.forEach(function (d) { chaves.forEach(function (k) { d[k[0]].forEach(function (v) { vmax = Math.max(vmax, Math.abs(v)); }); }); });
-    var ky = 55 / vmax;
-    chaves.forEach(function (k) {
-      res.diags.forEach(function (d, j) {
-        var x0 = E.eixos[j], pts = [[X(x0), y0]].concat(d.x.map(function (x, i) { return [X(x0 + x * 100), y0 + k[1] * d[k[0]][i] * ky]; }), [[X(E.eixos[j + 1]), y0]]);
-        c += poli(pts, "rgba(27,79,138,0.14)", AZUL, 1.2);
-        var im = 0; d[k[0]].forEach(function (v, i) { if (v > d[k[0]][im]) im = i; });
-        if (d[k[0]][im] > 0.05) c += texto(X(x0 + d.x[im] * 100), y0 + k[1] * d[k[0]][im] * ky + (k[1] > 0 ? 12 : -4), fmt(d[k[0]][im], 1));
-      });
-    });
-    c += linha(X(0), y0, X(E.total), y0, "#1d2733", 1.2);
-    c += texto(W / 2, 152, titulo + " (" + un + ", valores de cálculo)");
-    return svg(W, 160, c, titulo);
-  }
-
-  function secao(res) {
-    var g = res.geo, cob = res.tramos[0].entrada.cobrimento, k = 150 / Math.max(g.h, g.bw), x0 = 70, y0 = 20, c = "";
-    var X = function (z) { return x0 + (z + g.bw / 2) * k; }, Y = function (y) { return y0 + (g.h - y) * k; };
-    c += poli([[X(-g.bw / 2), Y(0)], [X(g.bw / 2), Y(0)], [X(g.bw / 2), Y(g.h)], [X(-g.bw / 2), Y(g.h)]], CONC, "#1d2733", 1.4);
-    c += poli([[X(-g.bw / 2 + cob), Y(cob)], [X(g.bw / 2 - cob), Y(cob)], [X(g.bw / 2 - cob), Y(g.h - cob)], [X(-g.bw / 2 + cob), Y(g.h - cob)]], "none", ACO, 1.6);
-    var vistos = {};
-    (res.detalhe.posicoes || []).forEach(function (p) {
-      if (p.tipo === "estribo" || p.tramo !== 0) return;
-      p.barras.forEach(function (b) { var v = b[Math.floor(b.length / 2)], chave = Math.round(v[1]) + "|" + Math.round(v[2]); if (vistos[chave]) return; vistos[chave] = 1; c += '<circle cx="' + r1(X(v[2])) + '" cy="' + r1(Y(v[1])) + '" r="' + r1(Math.max(2.4, p.phi / 20 * k)) + '" fill="' + ACO + '"/>'; });
-    });
-    c += cotaH(X(-g.bw / 2), X(g.bw / 2), Y(0) + 22, "bw = " + fmt(g.bw)) + texto(X(g.bw / 2) + 10, Y(g.h / 2) + 4, "h = " + fmt(g.h), ' text-anchor="start"');
-    c += texto(x0 + g.bw * k / 2, Y(0) + 40, "SEÇÃO no vão 1 · cobrimento " + fmt(cob, 1) + " cm");
-    return svg(x0 + g.bw * k + 100, Y(0) + 50, c, "Seção transversal do baldrame");
-  }
-
-  function figuras(res) {
-    var out = [];
-    if (res.detalhamento) out.push({ titulo: "Elevação com a armadura", svg: elevacao(res) }, { titulo: "Seção", svg: secao(res) });
-    out.push({ titulo: "Momento fletor (envoltória)", svg: envoltoria(res, [["Mpos", 1], ["Mneg", -1]], "Momento fletor: tração embaixo para baixo", "kN·m") });
-    out.push({ titulo: "Cortante (envoltória)", svg: envoltoria(res, [["V", -1]], "Cortante máximo em módulo", "kN") });
-    return out;
-  }
-
-  var FundBaldrameDesenho = { figuras: figuras, elevacao: elevacao, secao: secao, envoltoria: envoltoria };
-  global.FundBaldrameDesenho = FundBaldrameDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = FundBaldrameDesenho;
+/*RA:55a3f10170a5ae45df15827d5f81cb39:16953cea50151a81882db5f4636fc4c6*/
+(function (a) {
+"use strict";
+function b(w, x) { x = x == null ? 0 : x; return (Math.round(w * Math.pow(10, x)) / Math.pow(10, x)).toFixed(x).replace(".", ","); }
+function c(w) { return Math.round(w * 10) / 10; }
+var d = "#5f6b78", e = "#c0392b", f = "#e9ecef", g = "#1b4f8a";
+function h(w, x) { if (a[w]) return a[w]; if (typeof require === "function") { try { return require(x); } catch (y) { } } return null; }
+function i(w, x, y, z, A, B, C) { return '<line x1="' + c(w) + '" y1="' + c(x) + '" x2="' + c(y) + '" y2="' + c(z) + '" stroke="' + A + '" stroke-width="' + (B || 1) + '"' + (C || "") + "/>"; }
+function j(w, x, y, z) { return '<text x="' + c(w) + '" y="' + c(x) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (z || ' text-anchor="middle"') + ">" + y + "</text>"; }
+function k(w, x, y, z) { return '<polygon points="' + w.map(function (A) { return c(A[0]) + "," + c(A[1]); }).join(" ") + '" fill="' + x + '" stroke="' + y + '" stroke-width="' + (z || 1) + '"/>'; }
+function l(w, x, y) { return '<polyline points="' + w.map(function (z) { return c(z[0]) + "," + c(z[1]); }).join(" ") + '" fill="none" stroke="' + x + '" stroke-width="' + (y || 1.6) + '"/>'; }
+function m(w, x, y, z) { return i(w, y, x, y, d) + i(w, y - 4, w, y + 4, d) + i(x, y - 4, x, y + 4, d) + j((w + x) / 2, y - 4, z); }
+function n(w, x, y, z) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(w) + " " + c(x) + '" width="' + c(w) + '" height="' + c(x) + '" role="img" aria-label="' + z + '" style="max-width:100%;height:auto;background:#fff">' + y + "</svg>"; }
+var o = 760, p = 46;
+function q(w) {
+var x = w.geo, y = x.vaos.reduce(function (B, C) { return B + C * 100; }, 0), z = (o - 2 * p) / (y + x.apoio), A = p + x.apoio / 2 * z;
+return { total: y, k: z, X: function (B) { return A + B * z; }, eixos: x.vaos.reduce(function (B, C) { B.push(B[B.length - 1] + C * 100); return B; }, [0]) };
+}
+function r(w) {
+var x = w.geo, y = q(w), z = y.X, A = 64, B = 22, C = B + A, D = "";
+var E = w.detalhamento ? h("FundBaldrame", "./fundbaldrame.js").barrasDosVaos(x, w.detalhamento) : [];
+var F = A / x.h, G = w.tramos[0].entrada.cobrimento;
+D += k([[z(-x.apoio / 2), B], [z(y.total + x.apoio / 2), B], [z(y.total + x.apoio / 2), C], [z(-x.apoio / 2), C]], f, "#1d2733", 1.4);
+y.eixos.forEach(function (M, N) {
+D += k([[z(M - x.apoio / 2), C], [z(M + x.apoio / 2), C], [z(M + x.apoio / 2), C + 16], [z(M - x.apoio / 2), C + 16]], "#c8ced6", d) + i(z(M), B - 8, z(M), C + 22, d, 0.8, ' stroke-dasharray="6 3 1 3"') + j(z(M), 11, "P" + (N + 1));
+});
+E.forEach(function (M) {
+if (M.p.tipo === "estribo" && M.p.zonas) M.p.zonas.forEach(function (O) { for (var P = 0; P < O.n; P++) { var Q = z(M.x0 + O.x0 + Math.min(O.len, P * M.p.s)); D += i(Q, B + G * F, Q, C - G * F, e, 0.5); } });
+else if (M.trecho) { var N = /positiva/.test(M.p.tipo) ? C - (G + 1) * F : B + (G + 1) * F; D += i(z(M.trecho[0]), N, z(M.trecho[1]), N, e, 1.8); }
+});
+var H = C + 34;
+x.vaos.forEach(function (M, N) { D += m(z(y.eixos[N]), z(y.eixos[N + 1]), H, b(M * 100)); });
+var I = {}, J = 1;
+E.forEach(function (M) { if (M.p.tipo === "estribo") { I[M.tramo] = (I[M.tramo] || 0) + 1; J = Math.max(J, I[M.tramo]); } });
+var K = H + 44 + (J - 1) * 14, L = {};
+E.forEach(function (M) {
+var N = M.p, O = M.qtd != null ? M.qtd : N.qtd;
+if (N.tipo === "estribo") { var P = L[M.tramo] = (L[M.tramo] || 0) + 1; D += j(z(M.x0 + x.vaos[M.tramo] * 50), H + 4 + 14 * P, N.id + " — " + O + " Ø" + b(N.phi) + " c/" + b(N.s, N.s % 1 ? 1 : 0) + " C=" + b(N.comprimentoCm)); return; }
+if (!M.trecho) return;
+var Q = z(M.trecho[0]), R = z(M.trecho[1]), S = /positiva/.test(N.tipo) ? -7 : 7, T = [[Q, K], [R, K]];
+(N.ganchos || []).forEach(function (U) { if (U.lado === "esq") T.unshift([Q, K + S]); else if (U.lado === "dir") T.push([R, K + S]); });
+D += l(T, e) + j((Q + R) / 2, K - 4, N.id + " — " + O + " Ø" + b(N.phi, N.phi % 1 ? 1 : 0) + " C=" + b(N.comprimentoCm));
+K += 22;
+});
+D += j(o / 2, K + 6, "ELEVAÇÃO — baldrame " + b(x.bw) + "×" + b(x.h) + " cm (comprimentos sem perdas)");
+return n(o, K + 14, D, "Elevação do baldrame com a armadura");
+}
+function s(w, x, y, z) {
+var A = q(w), B = A.X, C = "", D = 1e-9, E = 78;
+w.diags.forEach(function (G) { x.forEach(function (H) { G[H[0]].forEach(function (I) { D = Math.max(D, Math.abs(I)); }); }); });
+var F = 55 / D;
+x.forEach(function (G) {
+w.diags.forEach(function (H, I) {
+var J = A.eixos[I], K = [[B(J), E]].concat(H.x.map(function (M, N) { return [B(J + M * 100), E + G[1] * H[G[0]][N] * F]; }), [[B(A.eixos[I + 1]), E]]);
+C += k(K, "rgba(27,79,138,0.14)", g, 1.2);
+var L = 0; H[G[0]].forEach(function (M, N) { if (M > H[G[0]][L]) L = N; });
+if (H[G[0]][L] > 0.05) C += j(B(J + H.x[L] * 100), E + G[1] * H[G[0]][L] * F + (G[1] > 0 ? 12 : -4), b(H[G[0]][L], 1));
+});
+});
+C += i(B(0), E, B(A.total), E, "#1d2733", 1.2);
+C += j(o / 2, 152, y + " (" + z + ", valores de cálculo)");
+return n(o, 160, C, y);
+}
+function t(w) {
+var x = w.geo, y = w.tramos[0].entrada.cobrimento, z = 150 / Math.max(x.h, x.bw), A = 70, B = 20, C = "";
+var D = function (G) { return A + (G + x.bw / 2) * z; }, E = function (G) { return B + (x.h - G) * z; };
+C += k([[D(-x.bw / 2), E(0)], [D(x.bw / 2), E(0)], [D(x.bw / 2), E(x.h)], [D(-x.bw / 2), E(x.h)]], f, "#1d2733", 1.4);
+C += k([[D(-x.bw / 2 + y), E(y)], [D(x.bw / 2 - y), E(y)], [D(x.bw / 2 - y), E(x.h - y)], [D(-x.bw / 2 + y), E(x.h - y)]], "none", e, 1.6);
+var F = {};
+(w.detalhe.posicoes || []).forEach(function (G) {
+if (G.tipo === "estribo" || G.tramo !== 0) return;
+G.barras.forEach(function (H) { var I = H[Math.floor(H.length / 2)], J = Math.round(I[1]) + "|" + Math.round(I[2]); if (F[J]) return; F[J] = 1; C += '<circle cx="' + c(D(I[2])) + '" cy="' + c(E(I[1])) + '" r="' + c(Math.max(2.4, G.phi / 20 * z)) + '" fill="' + e + '"/>'; });
+});
+C += m(D(-x.bw / 2), D(x.bw / 2), E(0) + 22, "bw = " + b(x.bw)) + j(D(x.bw / 2) + 10, E(x.h / 2) + 4, "h = " + b(x.h), ' text-anchor="start"');
+C += j(A + x.bw * z / 2, E(0) + 40, "SEÇÃO no vão 1 · cobrimento " + b(y, 1) + " cm");
+return n(A + x.bw * z + 100, E(0) + 50, C, "Seção transversal do baldrame");
+}
+function u(w) {
+var x = [];
+if (w.detalhamento) x.push({ titulo: "Elevação com a armadura", svg: r(w) }, { titulo: "Seção", svg: t(w) });
+x.push({ titulo: "Momento fletor (envoltória)", svg: s(w, [["Mpos", 1], ["Mneg", -1]], "Momento fletor: tração embaixo para baixo", "kN·m") });
+x.push({ titulo: "Cortante (envoltória)", svg: s(w, [["V", -1]], "Cortante máximo em módulo", "kN") });
+return x;
+}
+var v = { figuras: u, elevacao: r, secao: t, envoltoria: s };
+a.FundBaldrameDesenho = v;
+if (typeof module !== "undefined" && module.exports) module.exports = v;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

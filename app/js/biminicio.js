@@ -1,291 +1,234 @@
-/* =====================================================================
- * BimInicio — a TELA INICIAL do NativBIM (pedido 164 do RT da RA, 26/12/2026)
- * ---------------------------------------------------------------------
- * Pedido: abrir o NativBIM numa tela atrativa, com o cubo BIM bem grande no
- * centro que "vai explodir e virar o logo", as fases do BIM e o que cada uma
- * faz, o que muda no Brasil e em que ano o BIM passa a ser obrigatório,
- * novidades, e os projetos recentes com a imagem isométrica de cada um.
- *
- * Aqui moram os DADOS dessa tela, o motor PURO do palco (o que está acontecendo
- * no instante t) e o desenho dele. Quem abre projeto, lista recentes e liga os
- * botões continua sendo js/bimprojetosui.js; o cubo e o N são de
- * js/bimcubologo.js, os mesmos do canto do 3D.
- *
- * ⚠ DATA E NÚMERO DE LEI só entram aqui com o texto oficial aberto na frente.
- *   Muito blog escreve "BIM obrigatório em 2026"; o Decreto 10.306/2020 não diz
- *   isso. As datas abaixo são as dele (planalto.gov.br).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* a mesma ordem das FASES do cubo; `cor` sai do degradê da viga.
-     `ano` e `prazo` = desde quando o art. 4º do Decreto 10.306/2020 pede aquele uso (planalto.gov.br, conferido em 26/12/2026).
-     ⚠ O decreto não numera dimensões e NÃO dá data para sustentabilidade: o 6D diz isso, em vez de ganhar um ano inventado. */
-  var FASES = [
-    { sigla: "3D", nome: "Modelo", cor: "#ffd528", ano: "2021", prazo: "Nas obras federais, desde 1º de janeiro de 2021", oque: "A obra construída primeiro no computador, peça por peça, com medida e material.", aqui: "Arquitetura, estrutura, hidráulica, elétrica e climatização no mesmo modelo. As pranchas saem dele." },
-    { sigla: "4D", nome: "Planejamento", cor: "#a9d04f", ano: "2024", prazo: "Nas obras federais, desde 1º de janeiro de 2024", oque: "Cada peça ganha uma data. Dá para ver a obra subir antes de ela começar.", aqui: "As peças se ligam às tarefas do cronograma, com a obra dia a dia no 3D e a curva S." },
-    { sigla: "5D", nome: "Orçamento", cor: "#37c36d", ano: "2024", prazo: "Nas obras federais: quantitativo desde 2021, orçamento desde 2024", oque: "Quantidade e preço saem do próprio modelo, sem medir de novo na régua.", aqui: "O quantitativo do modelo vira orçamento com as composições da SINAPI." },
-    { sigla: "6D", nome: "Sustentabilidade", cor: "#29b2b4", ano: "", prazo: "Sem data no decreto. É objetivo da Estratégia BIM BR", oque: "Quanto a construção dura e quanto consome ao longo da vida dela.", aqui: "Plano de manutenção preventiva por serviço, com a vida útil mínima da NBR 15575." },
-    { sigla: "7D", nome: "Operação e manutenção", cor: "#5b9dff", ano: "2028", prazo: "Nas obras federais, a partir de 1º de janeiro de 2028", oque: "O modelo acompanha o prédio pronto: o que manter, quando e a que custo.", aqui: "Custo do ciclo de vida em 20 anos, estimado serviço por serviço." }
-  ];
-
-  /* Decreto 10.306, de 2/4/2020: as três fases da obrigação (conferido no planalto.gov.br em 26/12/2026) */
-  var MARCOS = [
-    { em: "2021-01-01", ano: "2021", nome: "Projeto", texto: "Construção nova, ampliação e reabilitação de grande relevância.", pede: [
-      ["Modelos de arquitetura, estruturas, hidráulica, elétrica e ar-condicionado", "Todas as disciplinas no mesmo modelo"],
-      ["Detecção de interferências entre as disciplinas", "Conflitos marcados no 3D, com lista para resolver"],
-      ["Extração de quantitativos", "Quantitativo por tipo, ambiente e pavimento"],
-      ["Documentação gráfica extraída do modelo", "Plantas, cortes, isométricos e pranchas com carimbo"]] },
-    { em: "2024-01-01", ano: "2024", nome: "Obra", texto: "Entram a reforma e a gestão da obra, além de tudo da 1ª fase.", pede: [
-      ["Orçamentação", "Orçamento com composições da SINAPI, a partir do modelo"],
-      ["Planejamento da execução", "Cronograma ligado às peças e a obra dia a dia no 3D"],
-      ["Controle da execução", "Curva S, medição e avanço da obra"],
-      ["Modelo atualizado como construído", "O mesmo modelo é corrigido com o que a obra executou"]] },
-    { em: "2028-01-01", ano: "2028", nome: "Vida útil", texto: "Entram as obras de média relevância, além de tudo das duas primeiras.", pede: [
-      ["Gerenciamento do prédio depois de pronto", "Custo do ciclo de vida em 20 anos"],
-      ["Manutenção depois de pronto", "Plano de manutenção preventiva pela NBR 15575"]] }
-  ];
-  var LEIS = [
-    { nome: "Decreto 10.306/2020", url: "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/decreto/D10306.htm" },
-    { nome: "Estratégia BIM BR", url: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2024/decreto/D11888.htm" }
-  ];
-  /* as páginas do nosso site: abrem dentro da própria tela (js/bimradar.js) */
-  var BLOG = [
-    { t: "BIM na obra: do modelo federado ao orçamento, ao cronograma e à manutenção", d: "Com uma escola real como exemplo.", img: "blog-bim.webp", url: "https://orcaprogestao.com.br/blog/bim-na-obra-modelo-federado-orcamento-cronograma/" },
-    { t: "Como fazer orçamento de obra com a SINAPI, passo a passo", d: "Da escolha da competência à conferência final.", img: "blog-sinapi.webp", url: "https://orcaprogestao.com.br/blog/como-fazer-orcamento-de-obra-com-sinapi/" },
-    { t: "Orçamento de obras e licitações: a planilha que passa na comissão", d: "SINAPI, SICRO, BDI e o que a Lei 14.133/2021 exige.", img: "blog-licitacao.webp", url: "https://orcaprogestao.com.br/blog/orcamento-de-obras-e-licitacoes/" },
-    { t: "Gestão de obra completa: do contrato à entrega", d: "O custo real acompanhado em cada etapa.", img: "blog-gestao.webp", url: "https://orcaprogestao.com.br/blog/gestao-de-obra-completa/" }
-  ];
-  var CASA = [
-    { nome: "NativBIM", cor: "#1fbf64", d: "Modelagem, pranchas e quantitativos no mesmo modelo.", vai: "Conhecer a página", url: "https://orcaprogestao.com.br/bim/" },
-    { nome: "OrçaPRO", cor: "#3a88ff", d: "Orçamento, cronograma, compras e gestão da obra.", vai: "Abrir o site", url: "https://orcaprogestao.com.br/" },
-    { nome: "CertamePRO", cor: "#ffd21a", d: "Licitação de engenharia, do edital ao contrato.", vai: "Abrir no navegador", url: "https://certamepro.com.br/" }
-  ];
-  /* O DADO QUE O RT PEDIU EM DESTAQUE (26/12/2026). ⚠ É a frase da matéria, palavra por palavra; o recorte dela aparece ao lado.
-     O número é do MGI (Ministério da Gestão), dito na apresentação do Projeto BIM 360 Brasil. Quem publicou foi a Plataforma BIM BR, da ABDI. */
-  var DESTAQUE = { numero: "Menos de 2%", texto: "dos investimentos federais em obras usam BIM", resto: "O universo passa de 126 mil projetos, segundo o Ministério da Gestão e da Inovação. A exigência cresce e quase ninguém está pronto: quem se prepara agora chega na frente.",
-    frase: "menos de 2% dos investimentos federais em obras usam BIM, segundo o MGI, em um universo de mais de 126 mil projetos", img: "img/inicio/fonte-2porcento.webp", fonte: "Plataforma BIM BR (ABDI), 14 de dezembro de 2026", titulo: "Governo abre 11 intenções de registro de preços para softwares BIM",
-    url: "https://plataformabimbr.abdi.com.br/noticia/governo-abre-11-intencoes-de-registro-de-precos-para-softwares-bim-e-prazo-termina-em-23-de-dezembro" };
-  /* o que chegou nas últimas versões: trocar aqui a cada entrega que a pessoa enxerga */
-  var NOVO = [
-    { ic: "similar", t: "156 ícones redesenhados", d: "A fita inteira ganhou volume, contorno preto e uma cor para cada assunto." },
-    { ic: "bloco", t: "Alvenaria estrutural num painel só", d: "Aba Alvenaria: blocos de 14 e 19, vergas, cinta, canaleta J no apoio da laje e caderno de montagem." },
-    { ic: "tiposParede", t: "Troque o tipo da parede vendo a parede", d: "Selecione a parede e clique no tipo, em Propriedades: aparecem o bloco e as camadas de cada uma." },
-    { ic: "redeAgua", t: "Detalhe isométrico livre", d: "Recorte qualquer trecho do hidrossanitário e leve o isométrico para a prancha." }
-  ];
-
-  /* ==================================================== PURO */
-  var TEMPO = { chega: 950, espera: 850, monta: 3400, brilho: 620, abre: 700, fase: 4800 };      /* ms */
-  function lim(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
-  function suave(t) { t = lim(t); return t * t * (3 - 2 * t); }
-  /* o que está acontecendo `t` ms depois de a tela abrir: o cubo chega, se parte, monta o N, dá lugar ao texto e passa UMA vez pelas cinco fases */
-  function momento(t) {
-    var T = TEMPO, a = T.chega + T.espera, b = a + T.monta, c = b + T.abre, f;
-    var o = { entrada: lim(t / T.chega), montagem: lim((t - a) / T.monta), brilho: lim((t - b + 0.06 * T.monta) / (0.06 * T.monta + T.brilho)), abre: suave((t - b) / T.abre), giro: suave((t - a) / (T.monta + 300)), fase: -1, anima: true };
-    if (o.brilho >= 1) o.brilho = 0;
-    if (t >= c) { f = Math.floor((t - c) / T.fase); o.fase = f < FASES.length ? f : 0; if (f >= FASES.length) o.anima = false; }
-    return o;
-  }
-  var PRONTO = TEMPO.chega + TEMPO.espera + TEMPO.monta + TEMPO.abre + TEMPO.fase * 5 + 1;
-  /* em que ponto da obrigação estamos: `hoje` = Date. `parte` = onde fica o "hoje" na régua de 2021 a 2028 (0 a 1) */
-  function andamento(hoje) {
-    var d = MARCOS.map(function (m) { var p = m.em.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }), h = hoje.getTime(), i, atual = -1;
-    for (i = 0; i < d.length; i++) if (h >= d[i]) atual = i;
-    var dias = atual + 1 < d.length ? Math.ceil((d[atual + 1] - h) / 86400000) : 0;
-    return { atual: atual, dias: dias, parte: lim((h - d[0]) / (d[d.length - 1] - d[0])), frase: dias ? (dias === 1 ? "Falta 1 dia" : "Faltam " + String(dias).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " dias") + " para a " + (atual + 2) + "ª fase" : "As três fases estão valendo" };
-  }
-  /* a vista do cubo: azimute (0 = de frente, 90 = da direita) e altura do olho, em graus → a mesma matriz que a câmera do 3D entrega */
-  function matriz(az, el) {
-    var a = az * Math.PI / 180, e = el * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e);
-    return [ca, -sa * se, sa * ce, 0, 0, ce, se, 0, -sa, -ca * se, ca * ce, 0, 0, 0, 0, 1];
-  }
-
-  /* ==================================================== O PALCO */
-  var BASE = 80;       /* o cubo é desenhado com esta meia-aresta e ampliado: assim o traço engrossa junto e não some no tamanho grande */
-  function pontoN(M, CHAO, x, y, z) { return [(x - 1.5 * M.A) * M.K, CHAO + y * M.K, (z - M.B / 2) * M.K]; }
-  function piso(c, LG, v) {
-    /* a malha do chão, que some para longe */
-    var i, k, n = 7, p, q, a;
-    c.lineWidth = 0.6; c.strokeStyle = "#5f9bdc";
-    for (i = -n; i <= n; i++) for (k = -n; k < n; k++) {
-      a = 0.30 * (1 - Math.sqrt(i * i + (k + 0.5) * (k + 0.5)) / n); if (a <= 0.01) continue;
-      c.globalAlpha = a; c.beginPath();
-      p = LG.projetar(v, [i * 0.5, -1, k * 0.5]); q = LG.projetar(v, [i * 0.5, -1, (k + 1) * 0.5]); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]);
-      p = LG.projetar(v, [k * 0.5, -1, i * 0.5]); q = LG.projetar(v, [(k + 1) * 0.5, -1, i * 0.5]); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke();
-    }
-    c.globalAlpha = 1;
-  }
-  /* o cubo da fase escolhida acende: as faces dele que estão à vista. Devolve de onde sai a linha de chamada */
-  function acende(c, LG, v, i, forca) {
-    var M = LG.MEDIDAS, h = M.H / 5, x0 = 2 * M.A, x1 = 3 * M.A, y0 = h * i, y1 = h * (i + 1), F = LG.FACES, sai = null, fs = [["direita", [[x1, y0, 0], [x1, y0, M.B], [x1, y1, M.B], [x1, y1, 0]]]], k, j, p;
-    if (i > 2) { fs.push(["frontal", [[x0, y0, M.B], [x1, y0, M.B], [x1, y1, M.B], [x0, y1, M.B]]], ["posterior", [[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]]]); }
-    if (i === 4) fs.push(["superior", [[x0, y1, 0], [x1, y1, 0], [x1, y1, M.B], [x0, y1, M.B]]]);
-    for (k = 0; k < fs.length; k++) {
-      if (LG.frente(v, F[fs[k][0]].n) <= 0.05) continue;
-      c.beginPath(); for (j = 0; j < 4; j++) { p = LG.projetar(v, pontoN(M, LG.CHAO, fs[k][1][j][0], fs[k][1][j][1], fs[k][1][j][2])); if (j) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }
-      c.closePath(); c.globalAlpha = 0.62 * forca; c.fillStyle = FASES[i].cor; c.fill(); c.globalAlpha = forca; c.strokeStyle = "#ffffff"; c.lineWidth = 1.3; c.stroke();
-      if (!k) sai = LG.projetar(v, pontoN(M, LG.CHAO, x1, (y0 + y1) / 2, 0));
-    }
-    c.globalAlpha = 1; return sai || LG.projetar(v, pontoN(M, LG.CHAO, x1, (y0 + y1) / 2, M.B / 2));
-  }
-
-  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
-  /* monta o palco dentro de `host`. Devolve { tocar, parar, irPara, estado } */
-  function palco(host, op) {
-    op = op || {};
-    var LG = global.BimCuboLogo, cv = el("canvas", "bi-tela"), txt = el("div", "bi-fase"), abas = el("div", "bi-abas"), novo = el("button", "bi-denovo", "Ver de novo");
-    var t0 = 0, corre = 0, fixo = null, az = 0, elv = 0, raf = 0, mostrada = -2, arr = null, ultAbre = -1;
-    /* ⚠ a abertura roda para todos, por decisão do RT: o Windows com as animações desligadas pede "menos movimento" sem a pessoa saber. Ela dura uma vez e para sozinha */
-    host.innerHTML = ""; host.setAttribute("role", "group"); host.setAttribute("aria-label", "As fases do BIM");
-    cv.setAttribute("aria-hidden", "true"); novo.type = "button"; novo.setAttribute("data-bi", "denovo");
-    abas.setAttribute("role", "tablist"); abas.setAttribute("aria-label", "Fases do BIM, de 3D a 7D"); txt.setAttribute("role", "tabpanel"); txt.id = "bi-fase-texto";
-    FASES.forEach(function (f, i) { var b = el("button", "bi-aba", "<b>" + f.sigla + "</b><span>" + f.nome + "<i>" + (f.ano ? (i === 4 ? "a partir de " : "desde ") + f.ano : "sem data") + "</i></span>"); b.type = "button"; b.style.setProperty("--bi-cor", f.cor); b.setAttribute("role", "tab"); b.setAttribute("data-bi-fase", String(i)); b.setAttribute("aria-controls", "bi-fase-texto"); abas.appendChild(b); });
-    host.appendChild(cv); host.appendChild(txt); host.appendChild(abas); host.appendChild(novo);
-
-    function escreve(i) {
-      if (i === mostrada) return; mostrada = i;
-      [].forEach.call(abas.children, function (b, k) { b.setAttribute("aria-selected", k === i ? "true" : "false"); b.tabIndex = k === Math.max(0, i) ? 0 : -1; });
-      if (i < 0) { txt.innerHTML = ""; return; }
-      var f = FASES[i]; txt.style.setProperty("--bi-cor", f.cor);
-      txt.innerHTML = '<div class="bi-f-tit"><b>' + f.sigla + "</b><span>" + f.nome + "</span></div><p class=\"bi-f-prazo\">" + f.prazo + "</p><p>" + f.oque + '</p><p class="bi-f-aqui"><strong>No NativBIM:</strong> ' + f.aqui + "</p>";
-    }
-    function agora() { return (global.performance && global.performance.now) ? global.performance.now() : Date.now(); }
-    function estado() { var m = momento(corre ? agora() - t0 : 0); if (fixo != null) { m = momento(PRONTO); m.fase = fixo; m.anima = false; } return m; }
-    function pintar() {
-      var W = cv.clientWidth, H = cv.clientHeight; if (!W || !H || !LG) return null;
-      var jan = (cv.ownerDocument && cv.ownerDocument.defaultView) || window, d = Math.min(2, jan.devicePixelRatio || 1), m = estado(), estreito = W <= 640;
-      if (cv.width !== Math.round(W * d) || cv.height !== Math.round(H * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
-      var c = cv.getContext("2d"); if (!c) return null;
-      var meia = estreito ? Math.min(W * 0.27, H * 0.25) : Math.min(W * 0.17, (H - 78) * 0.375), k = meia / BASE, x = estreito ? W / 2 : W * (0.5 - 0.215 * m.abre), y = estreito ? H * 0.27 : (H - 78) * 0.485;
-      var v = LG.vista(matriz(18 + 17 * m.giro + az, 24 + elv), x / k, y / k, BASE);
-      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.setTransform(d * k, 0, 0, d * k, 0, 0);
-      piso(c, LG, v);
-      var l = LG.lista(v, { montagem: m.montagem, entrada: m.entrada, brilho: m.brilho, nomes: { frontal: "NATIVBIM", direita: "NATIVBIM", posterior: "NATIVBIM", esquerda: "NATIVBIM" } }); LG.desenhar(c, l, { escala: d * k });
-      if (m.fase >= 0) {
-        var p = acende(c, LG, v, m.fase, 1);
-        LG.desenhar(c, l.filter(function (o) { return o.t === "texto" && o.cubo === m.fase; }), { escala: d * k });      /* o 3D, 4D… por cima da cor que acendeu */
-        /* a linha de chamada, como num detalhe de prancha: do cubo até o texto */
-        if (!estreito && Math.abs(az) < 60) { var r = txt.getBoundingClientRect(), q = cv.getBoundingClientRect(), X = (r.left - q.left - 12) / k, Y = (r.top - q.top + 22) / k; c.globalAlpha = 0.95; c.strokeStyle = FASES[m.fase].cor; c.lineWidth = 1.1; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(X - 14, Y); c.lineTo(X, Y); c.stroke(); c.fillStyle = "#ffffff"; c.beginPath(); c.arc(p[0], p[1], 2.1, 0, 7); c.fill(); }
-      }
-      c.globalAlpha = 1; escreve(m.fase);
-      if (m.abre !== ultAbre) { ultAbre = m.abre; host.style.setProperty("--bi-abre", String(m.abre)); host.classList.toggle("bi-aberto", m.abre >= 1); }
-      cv._bi = { v: v, k: k, m: m };
-      return m;
-    }
-    /* o quadro só corre enquanto há o que andar e a tela está à vista: parado, não gasta placa de vídeo */
-    function gira() { raf = 0; var m = pintar(); if (m && m.anima && host.offsetParent && !document.hidden) raf = requestAnimationFrame(gira); }
-    function anda() { if (!raf) raf = requestAnimationFrame(gira); }
-    function irPara(i) { fixo = i; corre = 1; escreve(i); anda(); }   /* o texto sai no clique, sem esperar o quadro do desenho (PC ocupado atrasava) */
-    function tocar(doComeco) { if (doComeco || !corre) { fixo = null; corre = 1; t0 = agora(); az = elv = 0; mostrada = -2; } anda(); }
-    function parar() { if (raf) cancelAnimationFrame(raf); raf = 0; }
-
-    abas.addEventListener("click", function (e) { var b = e.target.closest ? e.target.closest("[data-bi-fase]") : null; if (b) irPara(+b.getAttribute("data-bi-fase")); });
-    abas.addEventListener("keydown", function (e) { var d = e.key === "ArrowRight" ? 1 : (e.key === "ArrowLeft" ? -1 : 0), i; if (!d) return; e.preventDefault(); i = (Math.max(0, mostrada) + d + 5) % 5; irPara(i); abas.children[i].focus(); });
-    novo.addEventListener("click", function () { tocar(true); });
-    function sob(e) { var b = cv._bi, r = cv.getBoundingClientRect(), f = b && b.m.montagem >= 1 ? LG.faseEm(b.v, (e.clientX - r.left) / b.k, (e.clientY - r.top) / b.k) : null; return f ? LG.FASES.indexOf(f) : -1; }
-    cv.addEventListener("pointerdown", function (e) { if (e.button) return; arr = { x: e.clientX, y: e.clientY, az: az, el: elv, andou: false }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} });
-    cv.addEventListener("pointermove", function (e) {
-      if (!arr) { cv.style.cursor = sob(e) >= 0 ? "pointer" : "grab"; return; }
-      var dx = e.clientX - arr.x, dy = e.clientY - arr.y; if (Math.abs(dx) + Math.abs(dy) > 4) arr.andou = true;
-      if (arr.andou) { cv.style.cursor = "grabbing"; az = arr.az - dx * 0.5; elv = Math.max(-18, Math.min(50, arr.el + dy * 0.35)); anda(); }
-    });
-    cv.addEventListener("pointerup", function (e) { var a = arr, i; arr = null; if (a && !a.andou && (i = sob(e)) >= 0) irPara(i); });
-    cv.addEventListener("pointercancel", function () { arr = null; });
-    if (global.ResizeObserver) { try { new global.ResizeObserver(function () { if (corre) anda(); }).observe(cv); } catch (e2) {} }
-    document.addEventListener("visibilitychange", function () { if (!document.hidden && host.offsetParent && corre) anda(); });
-    return { tocar: tocar, parar: parar, irPara: irPara, estado: estado, pintar: pintar };
-  }
-
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  /* `data-bi-abre`: se o leitor da própria tela tiver o que mostrar, ele abre aqui; senão o link segue para o navegador, como sempre */
-  function link(u, t, cls) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + esc(u) + '"' + (cls ? ' class="' + cls + '"' : "") + ">" + esc(t) + "</a>"; }
-  function ic(n, t) { return global.IconesBim ? global.IconesBim.get(n, t || 48) : ""; }
-
-  /* a barra que leva a cada parte da tela */
-  var PARTES = [["projetos", "Projetos"], ["mundo", "BIM no mundo"], ["brasil", "O que a lei pede"], ["leituras", "Notícias e blog"], ["eventos", "Eventos"], ["casa", "Nossos sistemas"]];
-  function htmlNav() { return PARTES.map(function (p) { return '<button type="button" class="bi-ir" data-bi-ir="' + p[0] + '">' + p[1] + "</button>"; }).join(""); }
-
-  /* ao lado do logo: quanto falta, e o que fazer a respeito */
-  function htmlPrazo(hoje) {
-    var a = andamento(hoje);
-    return '<p class="bi-pz-t">BIM obrigatório nas obras federais</p><p class="bi-conta">' + a.frase + "</p>" +
-      '<div class="bi-regua" aria-hidden="true"><i style="width:' + (a.parte * 100).toFixed(1) + '%"></i>' + MARCOS.map(function (m, i) { return '<b style="left:' + [0, 42.85, 100][i] + '%"' + (i <= a.atual ? ' class="bi-ja"' : "") + "><u>" + m.ano + "</u></b>"; }).join("") + "</div>" +
-      '<button type="button" class="bi-pz-bt" data-bi-ir="brasil">Ver o que a lei pede</button>';
-  }
-
-  function htmlDestaque() {
-    var d = DESTAQUE;
-    return '<section class="bi-dest"><div class="bi-dest-t"><b>' + d.numero + "</b><h3>" + d.texto + "</h3><p>" + d.resto + '</p><button type="button" class="bi-cta" data-bi-ir="projetos">Começar um projeto em BIM</button></div>' +
-      '<figure><button type="button" data-bi-print aria-label="Ampliar o recorte da matéria"><img src="' + d.img + '" alt="Recorte da matéria: ' + esc(d.frase) + '." width="1018" height="318" loading="lazy"></button><figcaption>Fonte: ' + link(d.url, d.fonte) + "</figcaption></figure></section>";
-  }
-
-  /* o que o decreto pede, uso por uso, e onde isso está no programa.
-     ⚠ a coluna "aqui" só leva o que EXISTE no NativBIM hoje. A do decreto é resumo do art. 4º; o texto literal abre no leitor. */
-  function htmlBrasil(hoje, D) {
-    var a = andamento(hoje);
-    return '<div class="bi-sec bi-lei"><div class="bi-lei-cab"><div><h3>O que a lei pede, e desde quando</h3><p>O Decreto 10.306/2020 obriga os órgãos federais em três datas. O prazo da última está acabando: quem projeta, orça ou constrói para o governo precisa chegar em 2028 já trabalhando em BIM, com profissional que comprove experiência ou formação (art. 6º, § 2º).</p></div>' +
-      '<p class="bi-links">' + LEIS.map(function (l) { return link(l.url, l.nome); }).join("") + "</p></div>" +
-      '<ol class="bi-marcos">' + MARCOS.map(function (m, i) {
-        return '<li class="' + (i <= a.atual ? "bi-ja" : "bi-vem") + '"><div class="bi-m-ano"><b>' + m.ano + "</b><span>" + (i <= a.atual ? "já vale" : a.frase.replace(/ para a.*$/, "").replace(/^Faltam? /, "em ")) + "</span></div><h4>" + (i + 1) + "ª fase: " + m.nome + "</h4><p>" + m.texto + "</p><dl>" +
-          m.pede.map(function (p) { return "<dt>" + p[0] + "</dt><dd>" + p[1] + "</dd>"; }).join("") + "</dl></li>";
-      }).join("") + "</ol>" + '<p class="bi-nota">Vale para a administração pública federal, nos órgãos e nas obras que o decreto lista. Ele não trata da obra particular.</p></div>' +
-      (D && D.pesquisas && D.pesquisas.length ? '<div class="bi-numeros">' + D.pesquisas.map(function (p) { return '<div class="bi-num"><b>' + esc(p.numero) + "</b><p>" + esc(p.texto) + "</p>" + link(p.fonte.url, p.fonte.nome) + "</div>"; }).join("") + "</div>" : "");
-  }
-
-  /* a prateleira: cartões lado a lado, que se arrastam ou andam pelas setas */
-  function prateleira(id, titulo, sub, cartoes) {
-    if (!cartoes.length) return "";
-    return '<section class="bi-prat" data-bi-prat="' + id + '"><header><div><h3>' + titulo + "</h3>" + (sub ? "<p>" + sub + "</p>" : "") + '</div><span class="bi-setas"><button type="button" data-bi-anda="-1" aria-label="Voltar">‹</button><button type="button" data-bi-anda="1" aria-label="Avançar">›</button></span></header><div class="bi-trilho" tabindex="0" role="list" aria-label="' + titulo + '">' + cartoes.join("") + "</div></section>";
-  }
-  function htmlLeituras(R, D) {
-    var Rd = global.BimRadar;
-    return prateleira("noticias", "Notícias do BIM no Brasil", "De órgãos públicos e entidades do setor. Atualiza sozinho quando há internet.", (R.noticias || []).slice(0, 14).map(function (n) {
-        return '<a role="listitem" class="bi-card bi-c-not" href="' + esc(n.url) + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + esc(n.url) + '"><span class="bi-c-f">' + esc(n.f) + "</span><b>" + esc(n.t) + "</b>" + (n.resumo ? "<p>" + esc(n.resumo) + "</p>" : "") + "<i>" + esc(Rd && n.data ? Rd.porExtenso(n.data) : "") + "</i></a>";
-      })) +
-      prateleira("blog", "Do nosso blog", "", BLOG.map(function (b) { return '<a role="listitem" class="bi-card bi-c-blog" href="' + b.url + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + b.url + '"><img src="img/inicio/' + b.img + '" alt="" width="560" height="315" loading="lazy"><b>' + b.t + "</b><p>" + b.d + "</p></a>"; })) +
-      prateleira("tendencias", "Para onde o BIM vai", "", (D.tendencias || []).map(function (t) { return '<div role="listitem" class="bi-card bi-c-tend"><b>' + esc(t.nome) + "</b><p>" + esc(t.texto) + "</p>" + (t.fonte && t.fonte.url ? link(t.fonte.url, t.fonte.nome) : "") + "</div>"; }));
-  }
-  var MES3 = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  function htmlEventos(R, hoje) {
-    var Rd = global.BimRadar, l = Rd ? Rd.proximos(R.eventos, hoje) : [];
-    return '<div class="bi-sec bi-ev"><h3>Próximos eventos de BIM</h3>' + (l.length ? '<ul class="bi-ev-l">' + l.slice(0, 10).map(function (e) {
-      var p = e.inicio.split("-"); return '<li><span class="bi-ev-d"><b>' + +p[2] + "</b>" + MES3[+p[1] - 1] + (p[0] !== String(hoje.getFullYear()) ? "<i>" + p[0] + "</i>" : "") + "</span><div><b>" + esc(e.nome) + "</b><p>" + esc([Rd.periodo(e.inicio, e.fim), e.local, e.organizador].filter(function (x) { return x; }).join(" · ")) + "</p>" + link(e.url, "Página do evento") + "</div></li>"; }).join("") + "</ul>"
-      : '<p class="bi-nota">Nenhum evento com data publicada nas fontes que acompanhamos. Quando uma delas marcar, ele aparece aqui.</p>') + "</div>";
-  }
-  function htmlCasa() {
-    return '<div class="bi-meta"><div class="bi-meta-t"><h3>Nossa meta</h3><p>Fazer do NativBIM o sistema de modelagem BIM mais completo do Brasil, pronto para todas as diretrizes que passam a ser obrigatórias.</p><span>Feito no Brasil, com norma, base de preço e prancha daqui.</span></div><div class="bi-casa">' +
-      CASA.map(function (c) { return '<a class="bi-casa-c" style="--bi-cor:' + c.cor + '" href="' + c.url + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + c.url + '"><b>' + c.nome + "</b><p>" + c.d + "</p><i>" + c.vai + "</i></a>"; }).join("") + "</div></div>";
-  }
-  function htmlNovo() { return '<section class="bi-sec bi-novo-s"><h3>Novo no NativBIM</h3><ul class="bi-novo">' + NOVO.map(function (n) { return '<li><i>' + ic(n.ic, 40) + "</i><div><b>" + n.t + "</b><span>" + n.d + "</span></div></li>"; }).join("") + "</ul></section>"; }
-
-  /* liga a parte viva: o globo, as prateleiras, a barra de cima e o leitor. `el` = a tela inicial; `vao` = { nome: elemento } */
-  function ligar(tela, vao) {
-    var D = global.BimMundoDados || {}, Rd = global.BimRadar, R = { noticias: [], eventos: [] }, hoje = new Date();
-    function radar(r) { R = r; vao.leituras.innerHTML = htmlLeituras(R, D); vao.eventos.innerHTML = htmlEventos(R, hoje); }
-    radar(Rd ? Rd.carregar({ noticias: D.noticias || [], eventos: D.eventos || [] }, radar) : R);
-    vao.brasil.innerHTML = htmlBrasil(hoje, D); vao.casa.innerHTML = htmlCasa(); vao.novo.innerHTML = htmlNovo(); vao.destaque.innerHTML = htmlDestaque(); vao.prazo.innerHTML = htmlPrazo(hoje); vao.nav.innerHTML = htmlNav();
-    var g = null;
-    if (global.BimMundo && global.BimMundoGeo && D.paises) { try { g = global.BimMundo.globo(vao.mundo, D, global.BimMundoGeo); } catch (e) { g = null; } }
-    if (!g) vao.mundo.style.display = "none";            /* sem o globo o resto da tela vale do mesmo jeito */
-    function conteudo(u) {
-      var n = null, l = null;
-      R.noticias.forEach(function (x) { if (x.url === u && x.corpo && x.corpo.length) n = x; });
-      (D.leis || []).forEach(function (x) { if (x.url === u) l = x; });
-      if (n) return { titulo: n.t, fonte: n.f + (n.data && Rd ? ", " + Rd.porExtenso(n.data) : ""), url: u, corpo: n.corpo, licenca: n.licenca || "Texto de " + n.f + "." };
-      if (l) return { titulo: l.titulo, fonte: l.fonte, url: u, corpo: l.corpo, licenca: l.licenca };
-      return Rd && Rd.embute(u) ? { titulo: "Página de " + Rd.hostDe(u), fonte: Rd.hostDe(u), url: u } : null;
-    }
-    tela.addEventListener("click", function (e) {
-      var q = function (s) { var b = e.target.closest ? e.target.closest(s) : null; return b && tela.contains(b) ? b : null; }, b, t, c;
-      if ((b = q("[data-bi-ir]"))) { t = tela.querySelector('[data-bi-parte="' + b.getAttribute("data-bi-ir") + '"]'); if (t) tela.scrollTo({ top: tela.scrollTop + t.getBoundingClientRect().top - tela.getBoundingClientRect().top - 62, behavior: "smooth" }); return; }
-      if ((b = q("[data-bi-anda]"))) { t = b.closest(".bi-prat").querySelector(".bi-trilho"); t.scrollBy({ left: +b.getAttribute("data-bi-anda") * t.clientWidth * 0.85, behavior: "smooth" }); return; }
-      if (q("[data-bi-print]") && Rd) { Rd.ler(tela, { titulo: DESTAQUE.titulo, fonte: DESTAQUE.fonte, url: DESTAQUE.url, html: '<p><img src="' + DESTAQUE.img + '" alt="' + esc(DESTAQUE.frase) + '"></p><p>O trecho marcado: “' + esc(DESTAQUE.frase) + '”.</p>', licenca: "Recorte da página da Plataforma BIM BR, com o destaque em amarelo feito por nós." }); return; }
-      if ((b = q("[data-bi-abre]")) && Rd && !e.ctrlKey && !e.metaKey && !e.shiftKey && (c = conteudo(b.getAttribute("data-bi-abre")))) { e.preventDefault(); Rd.ler(tela, c); }
-    });
-    return { globo: g, radar: radar, conteudo: conteudo };
-  }
-
-  var BimInicio = { FASES: FASES, MARCOS: MARCOS, LEIS: LEIS, NOVO: NOVO, TEMPO: TEMPO, PRONTO: PRONTO, momento: momento, andamento: andamento, matriz: matriz, palco: palco, DESTAQUE: DESTAQUE, htmlDestaque: htmlDestaque, BLOG: BLOG, CASA: CASA, PARTES: PARTES, htmlNav: htmlNav, htmlPrazo: htmlPrazo, htmlBrasil: htmlBrasil, htmlLeituras: htmlLeituras, htmlEventos: htmlEventos, htmlCasa: htmlCasa, htmlNovo: htmlNovo, ligar: ligar };
-  global.BimInicio = BimInicio;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimInicio;
+/*RA:a0ace2d8787a158586cfdfe42340e359:449605a3788ed86da4af7092e80afc05*/
+(function (a) {
+"use strict";
+var b = [
+{ sigla: "3D", nome: "Modelo", cor: "#ffd528", ano: "2021", prazo: "Nas obras federais, desde 1º de janeiro de 2021", oque: "A obra construída primeiro no computador, peça por peça, com medida e material.", aqui: "Arquitetura, estrutura, hidráulica, elétrica e climatização no mesmo modelo. As pranchas saem dele." },
+{ sigla: "4D", nome: "Planejamento", cor: "#a9d04f", ano: "2024", prazo: "Nas obras federais, desde 1º de janeiro de 2024", oque: "Cada peça ganha uma data. Dá para ver a obra subir antes de ela começar.", aqui: "As peças se ligam às tarefas do cronograma, com a obra dia a dia no 3D e a curva S." },
+{ sigla: "5D", nome: "Orçamento", cor: "#37c36d", ano: "2024", prazo: "Nas obras federais: quantitativo desde 2021, orçamento desde 2024", oque: "Quantidade e preço saem do próprio modelo, sem medir de novo na régua.", aqui: "O quantitativo do modelo vira orçamento com as composições da SINAPI." },
+{ sigla: "6D", nome: "Sustentabilidade", cor: "#29b2b4", ano: "", prazo: "Sem data no decreto. É objetivo da Estratégia BIM BR", oque: "Quanto a construção dura e quanto consome ao longo da vida dela.", aqui: "Plano de manutenção preventiva por serviço, com a vida útil mínima da NBR 15575." },
+{ sigla: "7D", nome: "Operação e manutenção", cor: "#5b9dff", ano: "2028", prazo: "Nas obras federais, a partir de 1º de janeiro de 2028", oque: "O modelo acompanha o prédio pronto: o que manter, quando e a que custo.", aqui: "Custo do ciclo de vida em 20 anos, estimado serviço por serviço." }
+];
+var c = [
+{ em: "2021-01-01", ano: "2021", nome: "Projeto", texto: "Construção nova, ampliação e reabilitação de grande relevância.", pede: [
+["Modelos de arquitetura, estruturas, hidráulica, elétrica e ar-condicionado", "Todas as disciplinas no mesmo modelo"],
+["Detecção de interferências entre as disciplinas", "Conflitos marcados no 3D, com lista para resolver"],
+["Extração de quantitativos", "Quantitativo por tipo, ambiente e pavimento"],
+["Documentação gráfica extraída do modelo", "Plantas, cortes, isométricos e pranchas com carimbo"]] },
+{ em: "2024-01-01", ano: "2024", nome: "Obra", texto: "Entram a reforma e a gestão da obra, além de tudo da 1ª fase.", pede: [
+["Orçamentação", "Orçamento com composições da SINAPI, a partir do modelo"],
+["Planejamento da execução", "Cronograma ligado às peças e a obra dia a dia no 3D"],
+["Controle da execução", "Curva S, medição e avanço da obra"],
+["Modelo atualizado como construído", "O mesmo modelo é corrigido com o que a obra executou"]] },
+{ em: "2028-01-01", ano: "2028", nome: "Vida útil", texto: "Entram as obras de média relevância, além de tudo das duas primeiras.", pede: [
+["Gerenciamento do prédio depois de pronto", "Custo do ciclo de vida em 20 anos"],
+["Manutenção depois de pronto", "Plano de manutenção preventiva pela NBR 15575"]] }
+];
+var d = [
+{ nome: "Decreto 10.306/2020", url: "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/decreto/D10306.htm" },
+{ nome: "Estratégia BIM BR", url: "https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2024/decreto/D11888.htm" }
+];
+var e = [
+{ t: "BIM na obra: do modelo federado ao orçamento, ao cronograma e à manutenção", d: "Com uma escola real como exemplo.", img: "blog-bim.webp", url: "https://orcaprogestao.com.br/blog/bim-na-obra-modelo-federado-orcamento-cronograma/" },
+{ t: "Como fazer orçamento de obra com a SINAPI, passo a passo", d: "Da escolha da competência à conferência final.", img: "blog-sinapi.webp", url: "https://orcaprogestao.com.br/blog/como-fazer-orcamento-de-obra-com-sinapi/" },
+{ t: "Orçamento de obras e licitações: a planilha que passa na comissão", d: "SINAPI, SICRO, BDI e o que a Lei 14.133/2021 exige.", img: "blog-licitacao.webp", url: "https://orcaprogestao.com.br/blog/orcamento-de-obras-e-licitacoes/" },
+{ t: "Gestão de obra completa: do contrato à entrega", d: "O custo real acompanhado em cada etapa.", img: "blog-gestao.webp", url: "https://orcaprogestao.com.br/blog/gestao-de-obra-completa/" }
+];
+var f = [
+{ nome: "NativBIM", cor: "#1fbf64", d: "Modelagem, pranchas e quantitativos no mesmo modelo.", vai: "Conhecer a página", url: "https://orcaprogestao.com.br/bim/" },
+{ nome: "OrçaPRO", cor: "#3a88ff", d: "Orçamento, cronograma, compras e gestão da obra.", vai: "Abrir o site", url: "https://orcaprogestao.com.br/" },
+{ nome: "CertamePRO", cor: "#ffd21a", d: "Licitação de engenharia, do edital ao contrato.", vai: "Abrir no navegador", url: "https://certamepro.com.br/" }
+];
+var g = { numero: "Menos de 2%", texto: "dos investimentos federais em obras usam BIM", resto: "O universo passa de 126 mil projetos, segundo o Ministério da Gestão e da Inovação. A exigência cresce e quase ninguém está pronto: quem se prepara agora chega na frente.",
+frase: "menos de 2% dos investimentos federais em obras usam BIM, segundo o MGI, em um universo de mais de 126 mil projetos", img: "img/inicio/fonte-2porcento.webp", fonte: "Plataforma BIM BR (ABDI), 14 de dezembro de 2026", titulo: "Governo abre 11 intenções de registro de preços para softwares BIM",
+url: "https://plataformabimbr.abdi.com.br/noticia/governo-abre-11-intencoes-de-registro-de-precos-para-softwares-bim-e-prazo-termina-em-23-de-dezembro" };
+var h = [
+{ ic: "similar", t: "156 ícones redesenhados", d: "A fita inteira ganhou volume, contorno preto e uma cor para cada assunto." },
+{ ic: "bloco", t: "Alvenaria estrutural num painel só", d: "Aba Alvenaria: blocos de 14 e 19, vergas, cinta, canaleta J no apoio da laje e caderno de montagem." },
+{ ic: "tiposParede", t: "Troque o tipo da parede vendo a parede", d: "Selecione a parede e clique no tipo, em Propriedades: aparecem o bloco e as camadas de cada uma." },
+{ ic: "redeAgua", t: "Detalhe isométrico livre", d: "Recorte qualquer trecho do hidrossanitário e leve o isométrico para a prancha." }
+];
+var i = { chega: 950, espera: 850, monta: 3400, brilho: 620, abre: 700, fase: 4800 };
+function j(L) { return L < 0 ? 0 : (L > 1 ? 1 : L); }
+function k(L) { L = j(L); return L * L * (3 - 2 * L); }
+function l(L) {
+var M = i, N = M.chega + M.espera, O = N + M.monta, P = O + M.abre, Q;
+var R = { entrada: j(L / M.chega), montagem: j((L - N) / M.monta), brilho: j((L - O + 0.06 * M.monta) / (0.06 * M.monta + M.brilho)), abre: k((L - O) / M.abre), giro: k((L - N) / (M.monta + 300)), fase: -1, anima: true };
+if (R.brilho >= 1) R.brilho = 0;
+if (L >= P) { Q = Math.floor((L - P) / M.fase); R.fase = Q < b.length ? Q : 0; if (Q >= b.length) R.anima = false; }
+return R;
+}
+var m = i.chega + i.espera + i.monta + i.abre + i.fase * 5 + 1;
+function n(L) {
+var M = c.map(function (R) { var S = R.em.split("-"); return new Date(+S[0], +S[1] - 1, +S[2]).getTime(); }), N = L.getTime(), O, P = -1;
+for (O = 0; O < M.length; O++) if (N >= M[O]) P = O;
+var Q = P + 1 < M.length ? Math.ceil((M[P + 1] - N) / 86400000) : 0;
+return { atual: P, dias: Q, parte: j((N - M[0]) / (M[M.length - 1] - M[0])), frase: Q ? (Q === 1 ? "Falta 1 dia" : "Faltam " + String(Q).replace(/\B(?=(\d{3})+(?!\d))/g, ".") + " dias") + " para a " + (P + 2) + "ª fase" : "As três fases estão valendo" };
+}
+function o(L, M) {
+var N = L * Math.PI / 180, O = M * Math.PI / 180, P = Math.cos(N), Q = Math.sin(N), R = Math.cos(O), S = Math.sin(O);
+return [P, -Q * S, Q * R, 0, 0, R, S, 0, -Q, -P * S, P * R, 0, 0, 0, 0, 1];
+}
+var p = 80;
+function q(L, M, N, O, P) { return [(N - 1.5 * L.A) * L.K, M + O * L.K, (P - L.B / 2) * L.K]; }
+function r(L, M, N) {
+var O, P, Q = 7, R, S, T;
+L.lineWidth = 0.6; L.strokeStyle = "#5f9bdc";
+for (O = -Q; O <= Q; O++) for (P = -Q; P < Q; P++) {
+T = 0.30 * (1 - Math.sqrt(O * O + (P + 0.5) * (P + 0.5)) / Q); if (T <= 0.01) continue;
+L.globalAlpha = T; L.beginPath();
+R = M.projetar(N, [O * 0.5, -1, P * 0.5]); S = M.projetar(N, [O * 0.5, -1, (P + 1) * 0.5]); L.moveTo(R[0], R[1]); L.lineTo(S[0], S[1]);
+R = M.projetar(N, [P * 0.5, -1, O * 0.5]); S = M.projetar(N, [(P + 1) * 0.5, -1, O * 0.5]); L.moveTo(R[0], R[1]); L.lineTo(S[0], S[1]); L.stroke();
+}
+L.globalAlpha = 1;
+}
+function s(L, M, N, O, P) {
+var Q = M.MEDIDAS, R = Q.H / 5, S = 2 * Q.A, T = 3 * Q.A, U = R * O, V = R * (O + 1), W = M.FACES, X = null, Y = [["direita", [[T, U, 0], [T, U, Q.B], [T, V, Q.B], [T, V, 0]]]], Z, _, $;
+if (O > 2) { Y.push(["frontal", [[S, U, Q.B], [T, U, Q.B], [T, V, Q.B], [S, V, Q.B]]], ["posterior", [[S, U, 0], [T, U, 0], [T, V, 0], [S, V, 0]]]); }
+if (O === 4) Y.push(["superior", [[S, V, 0], [T, V, 0], [T, V, Q.B], [S, V, Q.B]]]);
+for (Z = 0; Z < Y.length; Z++) {
+if (M.frente(N, W[Y[Z][0]].n) <= 0.05) continue;
+L.beginPath(); for (_ = 0; _ < 4; _++) { $ = M.projetar(N, q(Q, M.CHAO, Y[Z][1][_][0], Y[Z][1][_][1], Y[Z][1][_][2])); if (_) L.lineTo($[0], $[1]); else L.moveTo($[0], $[1]); }
+L.closePath(); L.globalAlpha = 0.62 * P; L.fillStyle = b[O].cor; L.fill(); L.globalAlpha = P; L.strokeStyle = "#ffffff"; L.lineWidth = 1.3; L.stroke();
+if (!Z) X = M.projetar(N, q(Q, M.CHAO, T, (U + V) / 2, 0));
+}
+L.globalAlpha = 1; return X || M.projetar(N, q(Q, M.CHAO, T, (U + V) / 2, Q.B / 2));
+}
+function t(L, M, N) { var O = document.createElement(L); if (M) O.className = M; if (N != null) O.innerHTML = N; return O; }
+function u(L, M) {
+M = M || {};
+var N = a.BimCuboLogo, O = t("canvas", "bi-tela"), P = t("div", "bi-fase"), Q = t("div", "bi-abas"), R = t("button", "bi-denovo", "Ver de novo");
+var S = 0, T = 0, U = null, V = 0, W = 0, X = 0, Y = -2, Z = null, _ = -1;
+L.innerHTML = ""; L.setAttribute("role", "group"); L.setAttribute("aria-label", "As fases do BIM");
+O.setAttribute("aria-hidden", "true"); R.type = "button"; R.setAttribute("data-bi", "denovo");
+Q.setAttribute("role", "tablist"); Q.setAttribute("aria-label", "Fases do BIM, de 3D a 7D"); P.setAttribute("role", "tabpanel"); P.id = "bi-fase-texto";
+b.forEach(function (ja, ka) { var la = t("button", "bi-aba", "<b>" + ja.sigla + "</b><span>" + ja.nome + "<i>" + (ja.ano ? (ka === 4 ? "a partir de " : "desde ") + ja.ano : "sem data") + "</i></span>"); la.type = "button"; la.style.setProperty("--bi-cor", ja.cor); la.setAttribute("role", "tab"); la.setAttribute("data-bi-fase", String(ka)); la.setAttribute("aria-controls", "bi-fase-texto"); Q.appendChild(la); });
+L.appendChild(O); L.appendChild(P); L.appendChild(Q); L.appendChild(R);
+function $(ja) {
+if (ja === Y) return; Y = ja;
+[].forEach.call(Q.children, function (la, ma) { la.setAttribute("aria-selected", ma === ja ? "true" : "false"); la.tabIndex = ma === Math.max(0, ja) ? 0 : -1; });
+if (ja < 0) { P.innerHTML = ""; return; }
+var ka = b[ja]; P.style.setProperty("--bi-cor", ka.cor);
+P.innerHTML = '<div class="bi-f-tit"><b>' + ka.sigla + "</b><span>" + ka.nome + "</span></div><p class=\"bi-f-prazo\">" + ka.prazo + "</p><p>" + ka.oque + '</p><p class="bi-f-aqui"><strong>No NativBIM:</strong> ' + ka.aqui + "</p>";
+}
+function aa() { return (a.performance && a.performance.now) ? a.performance.now() : Date.now(); }
+function ba() { var ja = l(T ? aa() - S : 0); if (U != null) { ja = l(m); ja.fase = U; ja.anima = false; } return ja; }
+function ca() {
+var ja = O.clientWidth, ka = O.clientHeight; if (!ja || !ka || !N) return null;
+var la = (O.ownerDocument && O.ownerDocument.defaultView) || window, ma = Math.min(2, la.devicePixelRatio || 1), na = ba(), oa = ja <= 640;
+if (O.width !== Math.round(ja * ma) || O.height !== Math.round(ka * ma)) { O.width = Math.round(ja * ma); O.height = Math.round(ka * ma); }
+var pa = O.getContext("2d"); if (!pa) return null;
+var qa = oa ? Math.min(ja * 0.27, ka * 0.25) : Math.min(ja * 0.17, (ka - 78) * 0.375), ra = qa / p, sa = oa ? ja / 2 : ja * (0.5 - 0.215 * na.abre), ta = oa ? ka * 0.27 : (ka - 78) * 0.485;
+var ua = N.vista(o(18 + 17 * na.giro + V, 24 + W), sa / ra, ta / ra, p);
+pa.setTransform(1, 0, 0, 1, 0, 0); pa.clearRect(0, 0, O.width, O.height); pa.setTransform(ma * ra, 0, 0, ma * ra, 0, 0);
+r(pa, N, ua);
+var va = N.lista(ua, { montagem: na.montagem, entrada: na.entrada, brilho: na.brilho, nomes: { frontal: "NATIVBIM", direita: "NATIVBIM", posterior: "NATIVBIM", esquerda: "NATIVBIM" } }); N.desenhar(pa, va, { escala: ma * ra });
+if (na.fase >= 0) {
+var wa = s(pa, N, ua, na.fase, 1);
+N.desenhar(pa, va.filter(function (Ba) { return Ba.t === "texto" && Ba.cubo === na.fase; }), { escala: ma * ra });
+if (!oa && Math.abs(V) < 60) { var xa = P.getBoundingClientRect(), ya = O.getBoundingClientRect(), za = (xa.left - ya.left - 12) / ra, Aa = (xa.top - ya.top + 22) / ra; pa.globalAlpha = 0.95; pa.strokeStyle = b[na.fase].cor; pa.lineWidth = 1.1; pa.beginPath(); pa.moveTo(wa[0], wa[1]); pa.lineTo(za - 14, Aa); pa.lineTo(za, Aa); pa.stroke(); pa.fillStyle = "#ffffff"; pa.beginPath(); pa.arc(wa[0], wa[1], 2.1, 0, 7); pa.fill(); }
+}
+pa.globalAlpha = 1; $(na.fase);
+if (na.abre !== _) { _ = na.abre; L.style.setProperty("--bi-abre", String(na.abre)); L.classList.toggle("bi-aberto", na.abre >= 1); }
+O._bi = { v: ua, k: ra, m: na };
+return na;
+}
+function da() { X = 0; var ja = ca(); if (ja && ja.anima && L.offsetParent && !document.hidden) X = requestAnimationFrame(da); }
+function ea() { if (!X) X = requestAnimationFrame(da); }
+function fa(ja) { U = ja; T = 1; $(ja); ea(); }
+function ga(ja) { if (ja || !T) { U = null; T = 1; S = aa(); V = W = 0; Y = -2; } ea(); }
+function ha() { if (X) cancelAnimationFrame(X); X = 0; }
+Q.addEventListener("click", function (ja) { var ka = ja.target.closest ? ja.target.closest("[data-bi-fase]") : null; if (ka) fa(+ka.getAttribute("data-bi-fase")); });
+Q.addEventListener("keydown", function (ja) { var ka = ja.key === "ArrowRight" ? 1 : (ja.key === "ArrowLeft" ? -1 : 0), la; if (!ka) return; ja.preventDefault(); la = (Math.max(0, Y) + ka + 5) % 5; fa(la); Q.children[la].focus(); });
+R.addEventListener("click", function () { ga(true); });
+function ia(ja) { var ka = O._bi, la = O.getBoundingClientRect(), ma = ka && ka.m.montagem >= 1 ? N.faseEm(ka.v, (ja.clientX - la.left) / ka.k, (ja.clientY - la.top) / ka.k) : null; return ma ? N.FASES.indexOf(ma) : -1; }
+O.addEventListener("pointerdown", function (ja) { if (ja.button) return; Z = { x: ja.clientX, y: ja.clientY, az: V, el: W, andou: false }; try { O.setPointerCapture(ja.pointerId); } catch (ka) {} });
+O.addEventListener("pointermove", function (ja) {
+if (!Z) { O.style.cursor = ia(ja) >= 0 ? "pointer" : "grab"; return; }
+var ka = ja.clientX - Z.x, la = ja.clientY - Z.y; if (Math.abs(ka) + Math.abs(la) > 4) Z.andou = true;
+if (Z.andou) { O.style.cursor = "grabbing"; V = Z.az - ka * 0.5; W = Math.max(-18, Math.min(50, Z.el + la * 0.35)); ea(); }
+});
+O.addEventListener("pointerup", function (ja) { var ka = Z, la; Z = null; if (ka && !ka.andou && (la = ia(ja)) >= 0) fa(la); });
+O.addEventListener("pointercancel", function () { Z = null; });
+if (a.ResizeObserver) { try { new a.ResizeObserver(function () { if (T) ea(); }).observe(O); } catch (ja) {} }
+document.addEventListener("visibilitychange", function () { if (!document.hidden && L.offsetParent && T) ea(); });
+return { tocar: ga, parar: ha, irPara: fa, estado: ba, pintar: ca };
+}
+function v(L) { return String(L == null ? "" : L).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function w(L, M, N) { return '<a href="' + v(L) + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + v(L) + '"' + (N ? ' class="' + N + '"' : "") + ">" + v(M) + "</a>"; }
+function x(L, M) { return a.IconesBim ? a.IconesBim.get(L, M || 48) : ""; }
+var y = [["projetos", "Projetos"], ["mundo", "BIM no mundo"], ["brasil", "O que a lei pede"], ["leituras", "Notícias e blog"], ["eventos", "Eventos"], ["casa", "Nossos sistemas"]];
+function z() { return y.map(function (L) { return '<button type="button" class="bi-ir" data-bi-ir="' + L[0] + '">' + L[1] + "</button>"; }).join(""); }
+function A(L) {
+var M = n(L);
+return '<p class="bi-pz-t">BIM obrigatório nas obras federais</p><p class="bi-conta">' + M.frase + "</p>" +
+'<div class="bi-regua" aria-hidden="true"><i style="width:' + (M.parte * 100).toFixed(1) + '%"></i>' + c.map(function (N, O) { return '<b style="left:' + [0, 42.85, 100][O] + '%"' + (O <= M.atual ? ' class="bi-ja"' : "") + "><u>" + N.ano + "</u></b>"; }).join("") + "</div>" +
+'<button type="button" class="bi-pz-bt" data-bi-ir="brasil">Ver o que a lei pede</button>';
+}
+function B() {
+var L = g;
+return '<section class="bi-dest"><div class="bi-dest-t"><b>' + L.numero + "</b><h3>" + L.texto + "</h3><p>" + L.resto + '</p><button type="button" class="bi-cta" data-bi-ir="projetos">Começar um projeto em BIM</button></div>' +
+'<figure><button type="button" data-bi-print aria-label="Ampliar o recorte da matéria"><img src="' + L.img + '" alt="Recorte da matéria: ' + v(L.frase) + '." width="1018" height="318" loading="lazy"></button><figcaption>Fonte: ' + w(L.url, L.fonte) + "</figcaption></figure></section>";
+}
+function C(L, M) {
+var N = n(L);
+return '<div class="bi-sec bi-lei"><div class="bi-lei-cab"><div><h3>O que a lei pede, e desde quando</h3><p>O Decreto 10.306/2020 obriga os órgãos federais em três datas. O prazo da última está acabando: quem projeta, orça ou constrói para o governo precisa chegar em 2028 já trabalhando em BIM, com profissional que comprove experiência ou formação (art. 6º, § 2º).</p></div>' +
+'<p class="bi-links">' + d.map(function (O) { return w(O.url, O.nome); }).join("") + "</p></div>" +
+'<ol class="bi-marcos">' + c.map(function (O, P) {
+return '<li class="' + (P <= N.atual ? "bi-ja" : "bi-vem") + '"><div class="bi-m-ano"><b>' + O.ano + "</b><span>" + (P <= N.atual ? "já vale" : N.frase.replace(/ para a.*$/, "").replace(/^Faltam? /, "em ")) + "</span></div><h4>" + (P + 1) + "ª fase: " + O.nome + "</h4><p>" + O.texto + "</p><dl>" +
+O.pede.map(function (Q) { return "<dt>" + Q[0] + "</dt><dd>" + Q[1] + "</dd>"; }).join("") + "</dl></li>";
+}).join("") + "</ol>" + '<p class="bi-nota">Vale para a administração pública federal, nos órgãos e nas obras que o decreto lista. Ele não trata da obra particular.</p></div>' +
+(M && M.pesquisas && M.pesquisas.length ? '<div class="bi-numeros">' + M.pesquisas.map(function (O) { return '<div class="bi-num"><b>' + v(O.numero) + "</b><p>" + v(O.texto) + "</p>" + w(O.fonte.url, O.fonte.nome) + "</div>"; }).join("") + "</div>" : "");
+}
+function D(L, M, N, O) {
+if (!O.length) return "";
+return '<section class="bi-prat" data-bi-prat="' + L + '"><header><div><h3>' + M + "</h3>" + (N ? "<p>" + N + "</p>" : "") + '</div><span class="bi-setas"><button type="button" data-bi-anda="-1" aria-label="Voltar">‹</button><button type="button" data-bi-anda="1" aria-label="Avançar">›</button></span></header><div class="bi-trilho" tabindex="0" role="list" aria-label="' + M + '">' + O.join("") + "</div></section>";
+}
+function E(L, M) {
+var N = a.BimRadar;
+return D("noticias", "Notícias do BIM no Brasil", "De órgãos públicos e entidades do setor. Atualiza sozinho quando há internet.", (L.noticias || []).slice(0, 14).map(function (O) {
+return '<a role="listitem" class="bi-card bi-c-not" href="' + v(O.url) + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + v(O.url) + '"><span class="bi-c-f">' + v(O.f) + "</span><b>" + v(O.t) + "</b>" + (O.resumo ? "<p>" + v(O.resumo) + "</p>" : "") + "<i>" + v(N && O.data ? N.porExtenso(O.data) : "") + "</i></a>";
+})) +
+D("blog", "Do nosso blog", "", e.map(function (O) { return '<a role="listitem" class="bi-card bi-c-blog" href="' + O.url + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + O.url + '"><img src="img/inicio/' + O.img + '" alt="" width="560" height="315" loading="lazy"><b>' + O.t + "</b><p>" + O.d + "</p></a>"; })) +
+D("tendencias", "Para onde o BIM vai", "", (M.tendencias || []).map(function (O) { return '<div role="listitem" class="bi-card bi-c-tend"><b>' + v(O.nome) + "</b><p>" + v(O.texto) + "</p>" + (O.fonte && O.fonte.url ? w(O.fonte.url, O.fonte.nome) : "") + "</div>"; }));
+}
+var F = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+function G(L, M) {
+var N = a.BimRadar, O = N ? N.proximos(L.eventos, M) : [];
+return '<div class="bi-sec bi-ev"><h3>Próximos eventos de BIM</h3>' + (O.length ? '<ul class="bi-ev-l">' + O.slice(0, 10).map(function (P) {
+var Q = P.inicio.split("-"); return '<li><span class="bi-ev-d"><b>' + +Q[2] + "</b>" + F[+Q[1] - 1] + (Q[0] !== String(M.getFullYear()) ? "<i>" + Q[0] + "</i>" : "") + "</span><div><b>" + v(P.nome) + "</b><p>" + v([N.periodo(P.inicio, P.fim), P.local, P.organizador].filter(function (R) { return R; }).join(" · ")) + "</p>" + w(P.url, "Página do evento") + "</div></li>"; }).join("") + "</ul>"
+: '<p class="bi-nota">Nenhum evento com data publicada nas fontes que acompanhamos. Quando uma delas marcar, ele aparece aqui.</p>') + "</div>";
+}
+function H() {
+return '<div class="bi-meta"><div class="bi-meta-t"><h3>Nossa meta</h3><p>Fazer do NativBIM o sistema de modelagem BIM mais completo do Brasil, pronto para todas as diretrizes que passam a ser obrigatórias.</p><span>Feito no Brasil, com norma, base de preço e prancha daqui.</span></div><div class="bi-casa">' +
+f.map(function (L) { return '<a class="bi-casa-c" style="--bi-cor:' + L.cor + '" href="' + L.url + '" target="_blank" rel="noopener noreferrer" data-bi-abre="' + L.url + '"><b>' + L.nome + "</b><p>" + L.d + "</p><i>" + L.vai + "</i></a>"; }).join("") + "</div></div>";
+}
+function I() { return '<section class="bi-sec bi-novo-s"><h3>Novo no NativBIM</h3><ul class="bi-novo">' + h.map(function (L) { return '<li><i>' + x(L.ic, 40) + "</i><div><b>" + L.t + "</b><span>" + L.d + "</span></div></li>"; }).join("") + "</ul></section>"; }
+function J(L, M) {
+var N = a.BimMundoDados || {}, O = a.BimRadar, P = { noticias: [], eventos: [] }, Q = new Date();
+function R(U) { P = U; M.leituras.innerHTML = E(P, N); M.eventos.innerHTML = G(P, Q); }
+R(O ? O.carregar({ noticias: N.noticias || [], eventos: N.eventos || [] }, R) : P);
+M.brasil.innerHTML = C(Q, N); M.casa.innerHTML = H(); M.novo.innerHTML = I(); M.destaque.innerHTML = B(); M.prazo.innerHTML = A(Q); M.nav.innerHTML = z();
+var S = null;
+if (a.BimMundo && a.BimMundoGeo && N.paises) { try { S = a.BimMundo.globo(M.mundo, N, a.BimMundoGeo); } catch (U) { S = null; } }
+if (!S) M.mundo.style.display = "none";
+function T(U) {
+var V = null, W = null;
+P.noticias.forEach(function (X) { if (X.url === U && X.corpo && X.corpo.length) V = X; });
+(N.leis || []).forEach(function (X) { if (X.url === U) W = X; });
+if (V) return { titulo: V.t, fonte: V.f + (V.data && O ? ", " + O.porExtenso(V.data) : ""), url: U, corpo: V.corpo, licenca: V.licenca || "Texto de " + V.f + "." };
+if (W) return { titulo: W.titulo, fonte: W.fonte, url: U, corpo: W.corpo, licenca: W.licenca };
+return O && O.embute(U) ? { titulo: "Página de " + O.hostDe(U), fonte: O.hostDe(U), url: U } : null;
+}
+L.addEventListener("click", function (U) {
+var V = function (Z) { var _ = U.target.closest ? U.target.closest(Z) : null; return _ && L.contains(_) ? _ : null; }, W, X, Y;
+if ((W = V("[data-bi-ir]"))) { X = L.querySelector('[data-bi-parte="' + W.getAttribute("data-bi-ir") + '"]'); if (X) L.scrollTo({ top: L.scrollTop + X.getBoundingClientRect().top - L.getBoundingClientRect().top - 62, behavior: "smooth" }); return; }
+if ((W = V("[data-bi-anda]"))) { X = W.closest(".bi-prat").querySelector(".bi-trilho"); X.scrollBy({ left: +W.getAttribute("data-bi-anda") * X.clientWidth * 0.85, behavior: "smooth" }); return; }
+if (V("[data-bi-print]") && O) { O.ler(L, { titulo: g.titulo, fonte: g.fonte, url: g.url, html: '<p><img src="' + g.img + '" alt="' + v(g.frase) + '"></p><p>O trecho marcado: “' + v(g.frase) + '”.</p>', licenca: "Recorte da página da Plataforma BIM BR, com o destaque em amarelo feito por nós." }); return; }
+if ((W = V("[data-bi-abre]")) && O && !U.ctrlKey && !U.metaKey && !U.shiftKey && (Y = T(W.getAttribute("data-bi-abre")))) { U.preventDefault(); O.ler(L, Y); }
+});
+return { globo: S, radar: R, conteudo: T };
+}
+var K = { FASES: b, MARCOS: c, LEIS: d, NOVO: h, TEMPO: i, PRONTO: m, momento: l, andamento: n, matriz: o, palco: u, DESTAQUE: g, htmlDestaque: B, BLOG: e, CASA: f, PARTES: y, htmlNav: z, htmlPrazo: A, htmlBrasil: C, htmlLeituras: E, htmlEventos: G, htmlCasa: H, htmlNovo: I, ligar: J };
+a.BimInicio = K;
+if (typeof module !== "undefined" && module.exports) module.exports = K;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

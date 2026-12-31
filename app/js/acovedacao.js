@@ -1,672 +1,512 @@
-/* =====================================================================
- * acovedacao.js — A VEDAÇÃO COMO PEÇAS DO MODELO: telhas da cobertura
- * (por água), cumeeira, fechamento lateral e dos oitões (até a linha do
- * telhado), alvenaria do misto, rufos de empena, contra-rufos, rufo de
- * transição sobre a alvenaria, arremates de canto e calha — motor PURO,
- * ES5, sem DOM, Node-testável. 14/10/2026 (frente M3 da 1.2.145).
- *
- * Pedido do Rogério (14/10/2026): "as telhas devem já vir desenhadas no 3D e
- * na planta, pois fazem parte da estrutura. Se o galpão for selecionado com
- * fechamento lateral, tem que vir tudo."
- *
- *   galpao(g)          → { ok, pecas, quantidades, avisos, telhas }   o galpão
- *                        (js/metalgalpao.js chama no gerar)
- *   estrutura(env, fech, op) → o mesmo para a ESTRUTURA DESENHADA: as faces do
- *                        envoltório (js/acoenvoltorio.js) com o fechamento
- *                        escolhido e a cobertura do topo
- *   quantidades(lista) → a soma por papel — de peças do motor OU de caixas
- *                        (c.vedacao): o MESMO número que cada peça leva
- *   caixa(p)           → a caixa do editor (tipo "vedacao") de uma peça
- *   juntas(c)          → as juntas das telhas (largura útil do catálogo) no
- *                        mundo, para o 3D desenhar por cima da peça
- *   dadosTelha(id) / dadosParede(id) → o que o desenho usa do catálogo
- *
- * UM CÁLCULO SÓ. A área de cada peça é a do contorno que vira o desenho
- * (menos os vãos); o peso é área × o peso por m² do CATÁLOGO
- * (AcoFechamentos.peso — o MESMO número que o cálculo do galpão usa como
- * telhaPeso). A lista, o IFC, as Propriedades e o teste leem o que a peça
- * leva. A peça NÃO pesa como aço maciço do envelope desenhado (a espessura
- * desenhada é a altura da onda): c.massa é a do catálogo.
- *
- * NÃO DUPLICA CARGA. A peça é tipo "vedacao", não "metal": a estrutura
- * desenhada (js/acomodelolivre.js) só lê tipo metal/pilar/viga e a fabricação
- * (js/metalfab.js) só tipo metal — telha não vira barra, não entra no DSTV,
- * na numeração nem no peso próprio. O peso da telha continua indo para as
- * cargas pelo caminho que já existe (galpão: cargas.telhaPeso /
- * fechamentoPeso; estrutura desenhada: a área de cobertura automática do
- * envoltório).
- *
- * O QUE NÃO VEM DO CATÁLOGO (e a tela/o aviso dizem):
- *   · o transpasse longitudinal e o comprimento máximo de peça — a telha vai
- *     INTEIRA do beiral à cumeeira (sob medida), com aviso para confirmar com
- *     o fabricante; o transpasse lateral já está na LARGURA ÚTIL do catálogo
- *     (as telhas vizinhas encostam no módulo útil);
- *   · as medidas de cumeeira, rufos, contra-rufos, arremates e calha: são de
- *     PARTIDA (tabela PARTIDA, abaixo), só para o desenho — o quantitativo
- *     delas é por METRO LINEAR; a seção da calha é dimensionada no projeto
- *     de águas pluviais (NBR 10844), não aqui;
- *   · a espessura desenhada da telha: a altura da onda (+ o núcleo do
- *     sanduíche) do catálogo; sem nenhum dos dois, a espessura da chapa, com
- *     o mínimo de 3 mm de desenho (marcado em tDoCatalogo: false).
- *
- * COORDENADAS DO GALPÃO (as do js/metalgalpao.js): vão em x (0 = eixo do pilar
- * esquerdo), comprimento em z (0 = pórtico 1), y para cima a partir da base;
- * o mundo é [x0 + x, y, z0 + z]. Faces: frente = z mínimo, fundo = z máximo,
- * esquerda = x mínimo, direita = x máximo (as do motor de vento). Os vãos
- * (portões/janelas) vêm no formato do cálculo: { s0, s1, altura, base? } com
- * s = z nas laterais e s = x nos oitões (a partir do eixo).
- * Teste: node tools/test-aco-vedacao.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function Fch() { return dep("AcoFechamentos", "./acofechamentos.js"); }
-  function BM() { return dep("BimMetal", "./metalpeca.js"); }
-  function PL() { return dep("BimMetalPlanif", "./metalplanif.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function br(v, c) { if (v == null || !isFinite(v)) return "—"; c = c == null ? 2 : c; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function mul(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function unit(a) { var l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
-  function area2(P) { var s = 0; for (var i = 0; i < P.length; i++) { var a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
-  var EPS = 0.01;              /* 1 cm: vão encostado no pé/no topo, trecho que sobra */
-  /* a conversão do próprio catálogo ("kN = kg x 0,00980665", js/acofechamentos.js pesoObs) */
-  var KN_POR_KG = 0.00980665;
-
-  /* ⚠ MEDIDAS DE PARTIDA (só desenho; editáveis por quem chama): não são do catálogo da telha.
-     O quantitativo dos acessórios é o COMPRIMENTO; a seção da calha é do projeto de pluviais (NBR 10844). */
-  var PARTIDA = {
-    beiral: 0.30,            /* m, em planta, além da face de fora do fechamento lateral */
-    beiralOitao: 0.20,       /* m, além da face de fora do oitão */
-    alturaAlvenaria: 3.0,    /* m (o "misto" de partida do cálculo, js/metalcalcui.js) */
-    cumeeiraAba: 0.25, rufoAba: 0.15, rufoQueda: 0.10, contraAba: 0.10, contraQueda: 0.08,
-    cantoAba: 0.10, pingAba: 0.02, pingQueda: 0.05, calhaLargura: 0.30, calhaAltura: 0.15,
-    chapaAcessorio: 0.0005,  /* 0,50 mm: chapa dos rufos e da cumeeira (de partida) */
-    trechoMax: 12            /* m: os acessórios lineares saem em trechos (o modelador aceita barra de até 60 m) */
-  };
-  var FACES = ["esquerda", "direita", "frente", "fundo"];
-  var NOME_FACE = { esquerda: "lateral esquerda", direita: "lateral direita", frente: "oitão da frente", fundo: "oitão do fundo" };
-
-  /* ================================================================ CATÁLOGO
-   * ⚠ PONTO DE TROCA DO CATÁLOGO (frente M1, ramo claude/metal-catalogo-br, 14/10/2026): quando o catálogo
-   * novo de telhas entrar (telhas() com altura de onda, espessura, peso, vão máximo e fonte), só ESTAS duas
-   * funções mudam — o resto do motor lê os campos daqui. Hoje: js/acofechamentos.js (gerado dos catálogos). */
-  function grupoDe(t) { return String((t && (t.grupo || t.tipo)) || ""); }
-  function dadosTelha(id) {
-    var A = Fch(); if (!A || !id) return null;
-    var t = A.telha ? A.telha(String(id)) : null; if (!t) return null;
-    if (A.TIPOS_TELHA && !A.TIPOS_TELHA[t.grupo]) return null;      /* é parede, não telha */
-    var p = (A.peso && A.peso(t.id)) || {}, kn = num(p.valor, null);
-    var onda = num(t.alturaOnda, null), esp = num(t.espessura, null), iso = num(t.isolante, null), lu = num(t.larguraUtil, null);
-    var tDado = (onda != null ? onda / 1000 : 0) + (iso != null ? iso / 1000 : 0);
-    if (!(tDado > 0) && esp != null) tDado = esp / 1000;
-    var g = grupoDe(t);
-    return { id: t.id, nome: A.nome ? A.nome(t) : t.id, grupo: g, fabricante: t.fabricante || "", modelo: t.modelo || "",
-             larguraUtil: lu, alturaOnda: onda, espessura: esp, isolante: iso, peso: kn, origemPeso: p.origem || "", textoPeso: p.texto || "",
-             fonte: A.fonte ? A.fonte(t) : "", inclMin: num(t.inclMin, null),
-             tDesenho: r6(Math.max(tDado || 0, 0.003)), tDoCatalogo: tDado >= 0.003,
-             textura: g === "fibrocimento" || /fibrocimento/.test(t.id) ? "telha_fibrocimento" : "telha_metalica" };
-  }
-  function dadosParede(id) {
-    var A = Fch(); if (!A || !id) return null;
-    var p = A.parede ? A.parede(String(id)) : null; if (!p || (A.TIPOS_TELHA && A.TIPOS_TELHA[p.grupo])) return null;
-    var e = num(p.espessura, null);
-    return { id: p.id, nome: A.nome ? A.nome(p) : p.id, grupo: grupoDe(p), espessura: e != null ? r6(e / 1000) : null, peso: num(p.peso, null), fonte: A.fonte ? A.fonte(p) : "",
-             textura: /ceram/.test(String(p.grupo)) ? "bloco_ceramico_furado" : (/premoldado|painel/.test(String(p.grupo)) ? "concreto_liso_claro" : "bloco_concreto") };
-  }
-  function telhaPadrao() { var A = Fch(); return A && A.PADRAO_TELHA ? A.PADRAO_TELHA : null; }
-  function paredePadrao(tipo, bloco) { var A = Fch(), P = (A && A.PADRAO_PAREDE) || {}; if (tipo === "premoldado") return P.premoldado || null; return P[bloco] || P["vedacao-concreto"] || null; }
-
-  /* ================================================================ GEOMETRIA PLANA
-   * PAINEL VERTICAL com vãos, nas coordenadas da face (s ao longo, v para cima):
-   *   def = { ua, ub, v0, topo(s) → v, quebras: [s…] (onde o topo dobra), vaos: [{ s0, s1, b, h }] }
-   * → [{ C: [[s, v]…] (anti-horário), F: [[[s, v]…]] (furos) }]
-   * O vão que toca o PÉ vira recorte no contorno; o que vai até o TOPO parte o painel em dois; o do meio
-   * (janela) vira furo. Sem telha no vão: é isso que a área líquida mede. */
-  function painelComVaos(def) {
-    var ua = def.ua, ub = def.ub, v0 = def.v0, topo = def.topo, qs = arr(def.quebras);
-    function topoMin(a, b) { var m = Math.min(topo(a), topo(b)); qs.forEach(function (q) { if (q > a && q < b) m = Math.min(m, topo(q)); }); return m; }
-    var pe = [], meio = [];
-    arr(def.vaos).forEach(function (o) {
-      var s0 = Math.max(ua, num(o.s0, 0)), s1 = Math.min(ub, num(o.s1, 0)), b = num(o.b, 0), t = b + num(o.h, 0);
-      if (!(s1 - s0 > EPS) || !(t > v0 + EPS)) return;
-      if (b <= v0 + EPS) pe.push({ s0: s0, s1: s1, t: t }); else meio.push({ s0: s0, s1: s1, b: b, t: t });
-    });
-    pe.sort(function (a, b) { return a.s0 - b.s0; });
-    var pu = [];
-    pe.forEach(function (o) { var u = pu[pu.length - 1]; if (u && o.s0 <= u.s1 + EPS) { u.s1 = Math.max(u.s1, o.s1); u.t = Math.max(u.t, o.t); } else pu.push({ s0: o.s0, s1: o.s1, t: o.t }); });
-    var cortes = pu.filter(function (o) { return o.t >= topoMin(o.s0, o.s1) - EPS; }), recortes = pu.filter(function (o) { return o.t < topoMin(o.s0, o.s1) - EPS; });
-    var trechos = [], a0 = ua;
-    cortes.forEach(function (c) { if (c.s0 - a0 > EPS) trechos.push([a0, c.s0]); a0 = Math.max(a0, c.s1); });
-    if (ub - a0 > EPS) trechos.push([a0, ub]);
-    return trechos.map(function (tr) {
-      var A = tr[0], B = tr[1], C = [], cur = A;
-      var ns = recortes.filter(function (o) { return o.s1 > A + EPS && o.s0 < B - EPS; }).map(function (o) { return { s0: Math.max(A, o.s0), s1: Math.min(B, o.s1), t: o.t }; });
-      if (ns.length && ns[0].s0 <= A + EPS) {
-        var n0 = ns.shift(); C.push([A, n0.t]);
-        if (n0.s1 >= B - EPS) { C.push([B, n0.t]); cur = B; } else { C.push([n0.s1, n0.t]); C.push([n0.s1, v0]); cur = n0.s1; }
-      } else C.push([A, v0]);
-      ns.forEach(function (n) {
-        C.push([n.s0, v0]); C.push([n.s0, n.t]);
-        if (n.s1 >= B - EPS) { C.push([B, n.t]); cur = B; } else { C.push([n.s1, n.t]); C.push([n.s1, v0]); cur = n.s1; }
-      });
-      if (cur < B - EPS) C.push([B, v0]);
-      C.push([B, topo(B)]);
-      qs.filter(function (q) { return q > A + EPS && q < B - EPS; }).sort(function (x, y) { return y - x; }).forEach(function (q) { C.push([q, topo(q)]); });
-      C.push([A, topo(A)]);
-      var D = []; C.forEach(function (q) { var u = D[D.length - 1]; if (!u || Math.abs(u[0] - q[0]) > 1e-9 || Math.abs(u[1] - q[1]) > 1e-9) D.push([r6(q[0]), r6(q[1])]); });
-      if (D.length > 1 && Math.abs(D[0][0] - D[D.length - 1][0]) < 1e-9 && Math.abs(D[0][1] - D[D.length - 1][1]) < 1e-9) D.pop();
-      var F = meio.filter(function (o) { return o.s0 >= A - EPS && o.s1 <= B + EPS; }).map(function (o) {
-        var s0 = Math.max(A + EPS, o.s0), s1 = Math.min(B - EPS, o.s1), t = Math.min(o.t, topoMin(s0, s1) - EPS);
-        if (!(s1 - s0 > EPS) || !(t - o.b > EPS)) return null;
-        return [[r6(s0), r6(o.b)], [r6(s0), r6(t)], [r6(s1), r6(t)], [r6(s1), r6(o.b)]];
-      }).filter(Boolean);
-      return { C: D, F: F };
-    }).filter(function (p) { return p.C.length >= 3 && Math.abs(area2(p.C)) > 1e-4; });
-  }
-  function areaLiq(p) { var A = Math.abs(area2(p.C)); arr(p.F).forEach(function (f) { A -= Math.abs(area2(f)); }); return A; }
-  /* o polígono 3D (plano) para a chapa: origem no 1º ponto, ey = a direção "para cima" da face, ex = ey × n (a chapa
-     extruda de 0 a t em ex × ey = n — para FORA da face de apoio) */
-  function chapaDe(C3, F3, n, eyH) {
-    var ey = unit(sub(eyH, mul(n, dot(eyH, n)))), ex = unit(cross(ey, n)), O = C3[0];
-    function uv(P) { var d = sub(P, O); return [r6(dot(d, ex)), r6(dot(d, ey))]; }
-    return { origem: O.map(r6), ex: ex.map(r6), ey: ey.map(r6), contorno: C3.map(uv), recortes: arr(F3).map(function (f) { return f.map(uv); }) };
-  }
-  /* seção dobrada (linha média, m) → o centro da caixa da seção (o perfil nasce no centro da seção) */
-  function centroSecao(pts, t) {
-    var P = PL(), s = P && P.secao ? P.secao({ forma: "dobrada", pts: pts, t: t, ri: t }) : null;
-    if (s && s.ok && s.centro) return s.centro;
-    var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
-    return [(Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2];
-  }
-  /* ACESSÓRIO LINEAR (chapa dobrada extrudada): o eixo de A a B (mundo), a seção (a, b) com a ao longo de Z = ex × ey e
-     b ao longo de ey; sai em trechos de até PARTIDA.trechoMax → [{ dobrada: { origem, ex, ey, pts, t, ri, L } }] */
-  function linear(A, B, eyH, pts, t, trechoMax) {
-    var d = sub(B, A), L = len(d); if (!(L > EPS)) return [];
-    var ex = unit(d), ey = unit(sub(eyH, mul(ex, dot(eyH, ex)))), Z = cross(ex, ey), c = centroSecao(pts, t);
-    var n = Math.max(1, Math.ceil(L / num(trechoMax, PARTIDA.trechoMax) - 1e-9)), Ls = L / n, out = [];
-    for (var k = 0; k < n; k++) {
-      var P0 = add(A, mul(ex, k * Ls)), O = add(add(P0, mul(Z, c[0])), mul(ey, c[1]));
-      out.push({ dobrada: { origem: O.map(r6), ex: ex.map(r6), ey: ey.map(r6), pts: pts.map(function (q) { return [r6(q[0]), r6(q[1])]; }), t: t, ri: t, L: r6(Ls) } });
-    }
-    return out;
-  }
-  /* intervalos de s em que o vão NÃO corta a linha v (rufo de transição, contra-rufo do topo) */
-  function livresNaLinha(ua, ub, v, vaos) {
-    var cs = arr(vaos).filter(function (o) { var b = num(o.b, 0), t = b + num(o.h, 0); return b <= v + EPS && t >= v - EPS; }).map(function (o) { return [Math.max(ua, num(o.s0, 0)), Math.min(ub, num(o.s1, 0))]; }).filter(function (q) { return q[1] - q[0] > EPS; });
-    cs.sort(function (a, b) { return a[0] - b[0]; });
-    var out = [], a = ua; cs.forEach(function (q) { if (q[0] - a > EPS) out.push([a, q[0]]); a = Math.max(a, q[1]); }); if (ub - a > EPS) out.push([a, ub]);
-    return out;
-  }
-
-  function tipoFace(f) {
-    var t = String((f && f.tipo) || "aberto").toLowerCase();
-    if (/misto/.test(t)) return "misto";
-    if (/^telha|trapez|sanduiche/.test(t)) return "telha";
-    if (/pre.?moldado|premoldado/.test(t)) return "premoldado";
-    if (/alvenaria|bloco/.test(t)) return "alvenaria";
-    return "aberto";
-  }
-
-  /* ================================================================ A PEÇA (do motor)
-   * { chave, papel, nome, categoria ("coberturas"|"paredes"), desenho (o tipo da malha: "IFCROOF"|"IFCWALL"), ifc (a classe
-   *   IFC de verdade), ifcTipo (PredefinedType), face, material, textura, acimaSempre, chapa | dobrada, area, peso (kN),
-   *   massa (kg), comprimento (m), telha | parede, modulo (largura útil), nPecas, comprimentoPeca } */
-  function novaPlana(meta, parte, P, n, eyH, t) {
-    var C3 = parte.C.map(function (q) { return P(q[0], q[1]); }), F3 = arr(parte.F).map(function (f) { return f.map(function (q) { return P(q[0], q[1]); }); });
-    var ch = chapaDe(C3, F3, n, eyH); ch.t = r6(t);
-    var A = areaLiq(parte), o = {};
-    Object.keys(meta).forEach(function (k) { o[k] = meta[k]; });
-    o.chapa = ch; o.area = r4(A);
-    var pkn = o.telha ? o.telha.peso : (o.parede ? o.parede.peso : null);
-    o.peso = pkn != null ? r4(A * pkn) : null; o.massa = pkn != null ? r4(A * pkn / KN_POR_KG) : null;
-    var ss = parte.C.map(function (q) { return q[0]; }), vs = parte.C.map(function (q) { return q[1]; });
-    var larg = Math.max.apply(null, ss) - Math.min.apply(null, ss), alt = Math.max.apply(null, vs) - Math.min.apply(null, vs);
-    if (o.telha && o.telha.larguraUtil > 0) { o.modulo = o.telha.larguraUtil; o.nPecas = Math.ceil(larg / o.telha.larguraUtil - 1e-6); o.comprimentoPeca = r4(alt); }
-    return o;
-  }
-  function telhaResumo(t) { return t ? { id: t.id, nome: t.nome, peso: t.peso, origemPeso: t.origemPeso, textoPeso: t.textoPeso, fonte: t.fonte, larguraUtil: t.larguraUtil, alturaOnda: t.alturaOnda, espessura: t.espessura, isolante: t.isolante, tDesenho: t.tDesenho, tDoCatalogo: t.tDoCatalogo } : null; }
-  function paredeResumo(p) { return p ? { id: p.id, nome: p.nome, peso: p.peso, espessura: p.espessura, fonte: p.fonte } : null; }
-
-  /* ================================================================ GALPÃO
-   * g = { vao, comprimento, peDireito, inclinacao (%), aguas (2 | 1), base, x0, z0,
-   *       apoio: { telha (m: do topo da viga à face de baixo da telha, na normal — a altura da terça),
-   *                lateral: { esquerda, direita } (m: do eixo do pilar à face de DENTRO do fechamento lateral),
-   *                oitao: { frente, fundo } (m: do eixo do pórtico de oitão à face de dentro do fechamento) },
-   *       cobertura: { telhaId } | null (sem telha),
-   *       faces: { esquerda|direita|frente|fundo: { tipo: "aberto"|"telha"|"misto"|"alvenaria"|"premoldado",
-   *                alturaAlvenaria, telhaId, paredeId, bloco, aberturas: [{ s0, s1, altura, base? }] } },
-   *       beiral, beiralOitao, calha (bool), partida: { … } (troca medidas da tabela PARTIDA) } */
-  function galpao(g) {
-    g = g || {};
-    var Pd = {}; Object.keys(PARTIDA).forEach(function (k) { Pd[k] = g.partida && g.partida[k] != null ? num(g.partida[k], PARTIDA[k]) : PARTIDA[k]; });
-    var avisos = [], pecas = [];
-    var vao = num(g.vao, 0), Lt = num(g.comprimento, 0), H = num(g.peDireito, 0), ip = num(g.inclinacao, 0), i = ip / 100, B0 = num(g.base, 0), X0 = num(g.x0, 0), Z0 = num(g.z0, 0), aguas = num(g.aguas, 2) === 1 ? 1 : 2;
-    if (!(vao > 0 && Lt > 0 && H > 0) || !(i >= 0)) return { ok: false, motivo: "Geometria do galpão incompleta (vão, comprimento, pé-direito e inclinação).", pecas: [], quantidades: quantidades([]), avisos: [] };
-    var th = Math.atan(i), co = Math.cos(th), si = Math.sin(th);
-    var ap = g.apoio || {}, dT = Math.max(0, num(ap.telha, 0)), apL = ap.lateral || {}, apO = ap.oitao || {};
-    var oL = { esquerda: Math.max(0, num(apL.esquerda, 0)), direita: Math.max(0, num(apL.direita, 0)) }, oO = { frente: Math.max(0, num(apO.frente, 0)), fundo: Math.max(0, num(apO.fundo, 0)) };
-    var beiral = Math.max(0, num(g.beiral, Pd.beiral)), beiralO = Math.max(0, num(g.beiralOitao, Pd.beiralOitao));
-    var semCob = !g.cobertura || g.cobertura.tipo === "sem" || g.cobertura.telhaId === null;
-    var cobT = semCob ? null : dadosTelha(g.cobertura.telhaId || telhaPadrao());
-    if (!semCob && !cobT) avisos.push("Cobertura: a telha " + (g.cobertura.telhaId || "?") + " não está no catálogo — a cobertura não foi desenhada.");
-    var faces = {};
-    FACES.forEach(function (k) {
-      var f = (g.faces || {})[k] || {}, tp = tipoFace(f), o = { tipo: tp, vaos: [] };
-      if (tp === "telha" || tp === "misto") { o.telha = dadosTelha(f.telhaId || (cobT && cobT.id) || telhaPadrao()); if (!o.telha) { avisos.push(NOME_FACE[k] + ": telha do fechamento fora do catálogo — a face não foi desenhada."); o.tipo = "aberto"; } }
-      if (tp === "misto" || tp === "alvenaria" || tp === "premoldado") {
-        o.parede = dadosParede(f.paredeId || paredePadrao(tp, f.bloco));
-        if (!o.parede || !(o.parede.espessura > 0)) { avisos.push(NOME_FACE[k] + ": a parede não está no catálogo — a alvenaria não foi desenhada."); o.parede = null; if (tp !== "misto") o.tipo = "aberto"; }
-      }
-      o.h = tp === "misto" ? clamp(num(f.alturaAlvenaria, Pd.alturaAlvenaria), 0, H) : 0;
-      o.vaos = arr(f.aberturas).map(function (a) { return a ? { s0: num(a.s0, 0), s1: num(a.s1, 0), b: num(a.base, 0), h: num(a.altura, 0) } : null; }).filter(function (a) { return a && a.s1 - a.s0 > EPS && a.h > EPS; });
-      faces[k] = o;
-    });
-    function tFace(k) { var f = faces[k]; if (f.tipo === "aberto") return 0; return Math.max(f.telha && f.tipo !== "alvenaria" && f.tipo !== "premoldado" ? f.telha.tDesenho : 0, f.parede ? f.parede.espessura : 0); }
-    function W(x, y, z) { return [X0 + x, y, Z0 + z]; }
-    function m(x) { return aguas === 2 ? Math.min(x, vao - x) : x; }
-    /* a FACE DE BAIXO da telha da cobertura (acima da base): a linha do telhado (topo das vigas) + a terça, na vertical */
-    function yRB(x) { return H + i * m(x) + dT / co; }
-    var acc = Pd.chapaAcessorio;
-    function metaAcc(chave, papel, face, cat, desenho, ifcTipo, ifc) {
-      return { chave: chave, papel: papel, nome: papel + (face ? " — " + (NOME_FACE[face] || face) : ""), categoria: cat, desenho: desenho, ifc: ifc || "IFCCOVERING", ifcTipo: ifcTipo, face: face || "cobertura",
-               material: "rufo", textura: "", acimaSempre: desenho === "IFCROOF", partida: true };
-    }
-    function pushLinear(meta, A, B, eyH, pts) { linear(A, B, eyH, pts, acc, Pd.trechoMax).forEach(function (q, j) { var o = {}; Object.keys(meta).forEach(function (k) { o[k] = meta[k]; }); o.chave = meta.chave + "-" + j; o.dobrada = q.dobrada; o.comprimento = r4(q.dobrada.L); pecas.push(o); }); }
-
-    /* ---------------------------------------------------------------- FACES (fechamento lateral e oitões) */
-    var defs = {};
-    FACES.forEach(function (k) {
-      var f = faces[k]; if (f.tipo === "aberto") return;
-      var lat = k === "esquerda" || k === "direita", d;
-      if (lat) {
-        var esq = k === "esquerda", xF = esq ? -oL.esquerda : vao + oL.direita, vT = yRB(xF);
-        d = { ua: -oO.frente, ub: Lt + oO.fundo, topo: function () { return vT; }, quebras: [], n: [esq ? -1 : 1, 0, 0], P: function (s, v) { return W(xF, B0 + v, s); }, xF: xF };
-      } else {
-        var fr = k === "frente", zF = fr ? -oO.frente : Lt + oO.fundo;
-        d = { ua: -(oL.esquerda + tFace("esquerda")), ub: vao + oL.direita + tFace("direita"), topo: yRB, quebras: aguas === 2 ? [vao / 2] : [], n: [0, 0, fr ? -1 : 1], P: function (s, v) { return W(s, B0 + v, zF); }, zF: zF };
-      }
-      defs[k] = d;
-      var base = { face: k, acimaSempre: false };
-      if (f.parede && (f.tipo === "misto" || f.tipo === "alvenaria" || f.tipo === "premoldado")) {
-        var hA = f.tipo === "misto" ? f.h : null;
-        painelComVaos({ ua: d.ua, ub: d.ub, v0: 0, topo: hA != null ? function () { return hA; } : d.topo, quebras: hA != null ? [] : d.quebras, vaos: f.vaos }).forEach(function (pt, j) {
-          var pre = f.tipo === "premoldado", meta = { chave: "alv-" + k + "-" + j, papel: pre ? "Painel pré-moldado" : "Alvenaria", nome: (pre ? "Painel pré-moldado" : "Alvenaria") + " — " + NOME_FACE[k], categoria: "paredes", desenho: "IFCWALL", ifc: "IFCWALL", ifcTipo: pre ? "ELEMENTEDWALL" : "SOLIDWALL",
-                      material: pre ? "concreto" : "alvenaria", textura: f.parede.textura, parede: paredeResumo(f.parede) };
-          Object.keys(base).forEach(function (q) { meta[q] = base[q]; });
-          pecas.push(novaPlana(meta, pt, d.P, d.n, [0, 1, 0], f.parede.espessura));
-        });
-      }
-      if (f.telha && (f.tipo === "telha" || f.tipo === "misto")) {
-        painelComVaos({ ua: d.ua, ub: d.ub, v0: f.h, topo: d.topo, quebras: d.quebras, vaos: f.vaos }).forEach(function (pt, j) {
-          var meta = { chave: "fech-" + k + "-" + j, papel: "Telha de fechamento", nome: "Telha de fechamento — " + NOME_FACE[k], categoria: "paredes", desenho: "IFCWALL", ifc: "IFCCOVERING", ifcTipo: "CLADDING",
-                      material: "telha", textura: f.telha.textura, telha: telhaResumo(f.telha) };
-          Object.keys(base).forEach(function (q) { meta[q] = base[q]; });
-          pecas.push(novaPlana(meta, pt, d.P, d.n, [0, 1, 0], f.telha.tDesenho));
-        });
-        /* rufo de transição (pingadeira) no topo da alvenaria do misto, fora dos vãos que passam da altura dela */
-        if (f.tipo === "misto" && f.parede && f.h > EPS) {
-          var out = d.n, tA = f.parede.espessura, tT = f.telha.tDesenho;
-          livresNaLinha(d.ua, d.ub, f.h, f.vaos).forEach(function (q, j) {
-            var A = add(d.P(q[0], f.h), mul(out, tA)), B = add(d.P(q[1], f.h), mul(out, tA));
-            var ex = unit(sub(B, A)), ey = [0, 1, 0], sZ = dot(cross(ex, ey), out) >= 0 ? 1 : -1;
-            pushLinear(metaAcc("ping-" + k + "-" + j, "Rufo de transição (pingadeira)", k, "paredes", "IFCWALL", "MOLDING"), A, B, ey,
-                       [[-sZ * (tA - tT), acc / 2], [sZ * Pd.pingAba, acc / 2], [sZ * Pd.pingAba, acc / 2 - Pd.pingQueda]]);
-          });
-        }
-      }
-    });
-
-    /* ---------------------------------------------------------------- COBERTURA (por água) */
-    var aguasDef = [];
-    if (cobT) {
-      var tT = cobT.tDesenho, xeE = oL.esquerda + tFace("esquerda") + beiral, xeD = oL.direita + tFace("direita") + beiral;
-      var zA = -(oO.frente + tFace("frente") + beiralO), zB = Lt + oO.fundo + tFace("fundo") + beiralO, Lz = zB - zA;
-      aguasDef = aguas === 2 ? [{ lado: "esquerda", x0: -xeE, x1: vao / 2 }, { lado: "direita", x0: vao + xeD, x1: vao / 2 }] : [{ lado: "unica", x0: -xeE, x1: vao + xeD }];
-      if (cobT.inclMin != null && ip + 1e-9 < cobT.inclMin) avisos.push("Cobertura: a " + cobT.nome + " pede inclinação mínima de " + br(cobT.inclMin, 1) + " % (o telhado tem " + br(ip, 1) + " %) — " + (cobT.fonte || "catálogo") + ".");
-      aguasDef.forEach(function (a) {
-        var sg = a.x1 > a.x0 ? 1 : -1, d = unit([sg * co, si, 0]), n = unit([-sg * si, co, 0]);
-        var Pb = function (x, z) { return W(x, B0 + yRB(x), z); }, Lv = Math.abs(a.x1 - a.x0) / co;
-        var C3 = [Pb(a.x0, zA), Pb(a.x0, zB), Pb(a.x1, zB), Pb(a.x1, zA)], ch = chapaDe(C3, [], n, d); ch.t = r6(tT);
-        var A = Lz * Lv, o = { chave: "cob-" + a.lado, papel: "Telha de cobertura", nome: "Telha de cobertura — água " + (a.lado === "unica" ? "única" : a.lado), categoria: "coberturas", desenho: "IFCROOF", ifc: "IFCCOVERING", ifcTipo: "ROOFING",
-                 face: "cobertura", material: "telha", textura: cobT.textura, acimaSempre: true, telha: telhaResumo(cobT), chapa: ch, area: r4(A),
-                 peso: cobT.peso != null ? r4(A * cobT.peso) : null, massa: cobT.peso != null ? r4(A * cobT.peso / KN_POR_KG) : null };
-        if (cobT.larguraUtil > 0) { o.modulo = cobT.larguraUtil; o.nPecas = Math.ceil(Lz / cobT.larguraUtil - 1e-6); o.comprimentoPeca = r4(Lv); }
-        a.d = d; a.n = n; a.Lv = Lv; a.Pb = Pb;
-        pecas.push(o);
-      });
-      if (cobT.peso == null) avisos.push("Cobertura: a " + cobT.nome + " não tem peso no catálogo — a peça fica sem peso.");
-      if (!(cobT.larguraUtil > 0)) avisos.push("Cobertura: a " + cobT.nome + " não traz a largura útil no catálogo — sem o número de telhas nem as juntas no desenho.");
-      avisos.push("Telha inteira do beiral à cumeeira (" + br(aguasDef[0].Lv, 2) + " m na água): o catálogo não traz o comprimento máximo de peça nem o transpasse longitudinal — confirme com o fabricante (o transpasse lateral já está na largura útil).");
-      /* CUMEEIRA (duas águas): a dobra em V sobre as duas águas, na face de cima da telha */
-      if (aguas === 2) {
-        var yR = B0 + yRB(vao / 2) + tT / co, w = Pd.cumeeiraAba;
-        pushLinear(metaAcc("cumeeira", "Cumeeira", null, "coberturas", "IFCROOF", "ROOFING"), W(vao / 2, yR, zA), W(vao / 2, yR, zB), [0, 1, 0],
-                   [[w * co, -w * si + acc / 2], [0, acc / 2], [-w * co, -w * si + acc / 2]]);
-      }
-      /* RUFO DE EMPENA: na borda inclinada da cobertura, em cada oitão e cada água (a aba sobre a telha, a queda na borda) */
-      ["frente", "fundo"].forEach(function (k) {
-        var zE = k === "frente" ? zA : zB, dentro = [0, 0, k === "frente" ? 1 : -1];
-        aguasDef.forEach(function (a) {
-          var E0 = a.Pb(a.x0, zE), E1 = a.Pb(a.x1, zE), Z = cross(a.d, a.n), sZ = dot(Z, dentro) >= 0 ? 1 : -1;
-          pushLinear(metaAcc("rufo-" + k + "-" + a.lado, "Rufo de empena", k, "coberturas", "IFCROOF", "MOLDING"), E0, E1, a.n,
-                     [[sZ * Pd.rufoAba, tT + acc / 2], [-sZ * acc / 2, tT + acc / 2], [-sZ * acc / 2, tT - Pd.rufoQueda]]);
-        });
-      });
-      /* CALHA nos beirais (duas águas: os dois; uma água: o lado baixo) */
-      if (g.calha) {
-        var beirais = aguas === 2 ? ["esquerda", "direita"] : ["esquerda"];
-        beirais.forEach(function (lado) {
-          var xe = lado === "esquerda" ? -xeE : vao + xeD, out = [lado === "esquerda" ? -1 : 1, 0, 0], yb = B0 + yRB(xe) - 0.02;
-          var A = W(xe, yb, zA), B = W(xe, yb, zB), ex = unit(sub(B, A)), sZ = dot(cross(ex, [0, 1, 0]), out) >= 0 ? 1 : -1, h2 = Pd.calhaLargura / 2;
-          pushLinear(metaAcc("calha-" + lado, "Calha", null, "coberturas", "IFCROOF", "GUTTER", "IFCPIPESEGMENT"), A, B, [0, 1, 0],
-                     [[-sZ * h2, 0], [-sZ * h2, -Pd.calhaAltura], [sZ * h2, -Pd.calhaAltura], [sZ * h2, 0]]);
-        });
-        avisos.push("Calha: seção de partida (" + br(Pd.calhaLargura * 100, 0) + " × " + br(Pd.calhaAltura * 100, 0) + " cm) só para o desenho — a seção é do projeto de águas pluviais (NBR 10844).");
-      }
-    }
-
-    /* ---------------------------------------------------------------- CONTRA-RUFOS (topo do fechamento, sob a cobertura) e ARREMATES DE CANTO */
-    if (cobT) FACES.forEach(function (k) {
-      var f = faces[k], d = defs[k]; if (!d || f.tipo === "aberto") return;
-      var tF = tFace(k), out = d.n, lat = k === "esquerda" || k === "direita";
-      if (lat) {
-        var vT = d.topo(), A = add(d.P(d.ua, vT), mul(out, tF)), B = add(d.P(d.ub, vT), mul(out, tF)), ex = unit(sub(B, A)), sZ = dot(cross(ex, [0, 1, 0]), out) >= 0 ? 1 : -1;
-        pushLinear(metaAcc("contra-" + k, "Contra-rufo", k, "paredes", "IFCWALL", "MOLDING"), A, B, [0, 1, 0], [[0, -Pd.contraAba], [0, 0], [sZ * Pd.contraQueda, 0]]);
-      } else {
-        /* no oitão: o contra-rufo segue a linha da cobertura (cada água), na face de fora */
-        var segs = aguas === 2 ? [[d.ua, vao / 2], [d.ub, vao / 2]] : [[d.ua, d.ub]];
-        segs.forEach(function (sg, j) {
-          var A2 = add(d.P(sg[0], d.topo(sg[0])), mul(out, tF)), B2 = add(d.P(sg[1], d.topo(sg[1])), mul(out, tF)), ex2 = unit(sub(B2, A2));
-          var nUp = unit(sub([0, 1, 0], mul(ex2, dot([0, 1, 0], ex2)))), sZ2 = dot(cross(ex2, nUp), out) >= 0 ? 1 : -1;
-          pushLinear(metaAcc("contra-" + k + "-" + j, "Contra-rufo", k, "paredes", "IFCWALL", "MOLDING"), A2, B2, nUp, [[0, -Pd.contraAba], [0, 0], [sZ2 * Pd.contraQueda, 0]]);
-        });
-      }
-    });
-    /* arremate de canto: onde as DUAS faces do canto têm telha (lateral × oitão), do pé da telha ao topo */
-    [["esquerda", "frente"], ["esquerda", "fundo"], ["direita", "frente"], ["direita", "fundo"]].forEach(function (cn) {
-      var fl = faces[cn[0]], fo = faces[cn[1]], dl = defs[cn[0]], dO = defs[cn[1]];
-      if (!dl || !dO || !fl.telha || !fo.telha || fl.tipo === "alvenaria" || fo.tipo === "alvenaria" || fl.tipo === "premoldado" || fo.tipo === "premoldado") return;
-      var xO = dO.ua === undefined ? 0 : (cn[0] === "esquerda" ? dO.ua : dO.ub), zO = dO.zF + dO.n[2] * tFace(cn[1]);
-      var y0 = B0 + Math.max(fl.h, fo.h), y1 = B0 + Math.min(dl.topo(), dO.topo(xO)); if (!(y1 - y0 > 0.1)) return;
-      var outL = dl.n, outO = dO.n, A = W(xO, y0, zO), B = W(xO, y1, zO), Z = cross([0, 1, 0], outO), sL = dot(Z, outL) >= 0 ? 1 : -1;
-      pushLinear(metaAcc("canto-" + cn[0] + "-" + cn[1], "Arremate de canto", cn[1], "paredes", "IFCWALL", "MOLDING"), A, B, outO,
-                 [[-sL * Pd.cantoAba, acc / 2], [sL * acc / 2, acc / 2], [sL * acc / 2, acc / 2 - Pd.cantoAba]]);
-    });
-
-    var semNada = !pecas.length;
-    return { ok: true, pecas: pecas, quantidades: quantidades(pecas), avisos: avisos, vazio: semNada, telhas: { cobertura: telhaResumo(cobT) }, partida: Pd };
-  }
-
-  /* ================================================================ ESTRUTURA DESENHADA
-   * env = AcoEnvoltorio.ler(G); fech = AcoEnvoltorio.casarFechamentos(env, …) (faces[id] = { tipo, h, telha }; cobertura =
-   * { tipo, telha }); op = { membros: G.membros (o topo de cada face e os planos do telhado), afastamento: { faceId: m }
-   * (do eixo dos pilares à face de dentro do fechamento; padrão 0,10 m), apoio (m: do eixo das vigas do topo à face de
-   * baixo da telha; padrão 0,10 m), beiral (m, padrão 0) }.
-   * A face é vertical, do pé dela (hBase) ao topo das peças da linha (o envelope das vigas/terças da face, ou o hTopo).
-   * A cobertura: topo PLANO → o contorno na cota; INCLINADO → um plano por água (as vigas do topo agrupadas pelo
-   * sentido de subida, plano por mínimos quadrados), cada água recortada onde ela é a mais baixa (o telhado é o
-   * mínimo dos planos — vale para contorno convexo). */
-  function estrutura(env, fech, op) {
-    op = op || {};
-    var pecas = [], avisos = [];
-    if (!env || !arr(env.faces).length) return { ok: false, motivo: "A estrutura não tem faces no envoltório.", pecas: [], quantidades: quantidades([]), avisos: [] };
-    var EV = dep("AcoEnvoltorio", "./acoenvoltorio.js"), membros = arr(op.membros), apoio = num(op.apoio, 0.10), af = op.afastamento || {};
-    var porId = {}; membros.forEach(function (mb) { porId[mb.id] = mb; });
-    var fc = (fech && fech.faces) || {};
-    function telhaDoFech(F, d) { return dadosTelha((d && d.telha) || (EV && F && F.grupoTelha ? EV.telhaPadrao(F.grupoTelha) : null) || telhaPadrao()); }
-    env.faces.forEach(function (f, kf) {
-      if (env.tipo === "plano" && kf > 0) return;
-      var d = fc[f.id] || {}, F = EV ? EV.fechamentoDe(d.tipo) : null, id = F ? F.id : String(d.tipo || "aberta");
-      if (!F || !F.fechada) return;
-      var a = f.a, b = f.b, L = num(f.L, 0); if (!(L > EPS)) return;
-      var u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n = [num(f.normal[0], 0), 0, num(f.normal[1], 0)], o = Math.max(0, num(af[f.id], 0.10));
-      var hB = num(f.hBase, 0), hT = num(f.hTopo, hB + 3);
-      /* o topo da face: o envelope das peças horizontais/inclinadas da linha */
-      var segs = arr(f.membros).map(function (mid) { return porId[mid]; }).filter(function (mb) { return mb && Math.abs(num(mb.X && mb.X[1], 0)) < 0.95; }).map(function (mb) {
-        function sOf(P) { return (P[0] - a[0]) * u[0] + (P[2] - a[1]) * u[1]; }
-        return [sOf(mb.a), mb.a[1], sOf(mb.b), mb.b[1]];
-      });
-      var qs = [0, L]; segs.forEach(function (s) { qs.push(s[0], s[2]); });
-      qs = qs.filter(function (q) { return q >= -EPS && q <= L + EPS; }).map(function (q) { return clamp(q, 0, L); }).sort(function (x, y) { return x - y; });
-      function topoAbs(s) {
-        var best = null;
-        segs.forEach(function (sg) { var s0 = Math.min(sg[0], sg[2]), s1 = Math.max(sg[0], sg[2]); if (s < s0 - 1e-6 || s > s1 + 1e-6) return; var t = s1 - s0 > 1e-9 ? (s - sg[0]) / (sg[2] - sg[0]) : 0, y = sg[1] + (sg[3] - sg[1]) * t; if (best == null || y > best) best = y; });
-        return best == null ? hT : best;
-      }
-      function topo(s) { return topoAbs(s) - hB; }
-      var P = function (s, v) { return [a[0] + u[0] * s + n[0] * o, hB + v, a[1] + u[1] * s + n[2] * o]; };
-      var ehMisto = id === "misto", ehAlv = id === "alvenaria", ehPre = id === "pre-moldado", h = (ehMisto || ehAlv) ? clamp(num(d.h, f.altura), 0, hT - hB) : 0;
-      var telha = (id === "telha-trapezoidal" || id === "telha-sanduiche" || ehMisto) ? telhaDoFech(F, d) : null;
-      var parede = (ehMisto || ehAlv || ehPre) ? dadosParede(paredePadrao(ehPre ? "premoldado" : "alvenaria", "vedacao-concreto")) : null;
-      var nomeF = f.nome || ("face " + (kf + 1));
-      if (parede && parede.espessura > 0) {
-        painelComVaos({ ua: 0, ub: L, v0: 0, topo: (ehMisto || ehAlv) ? function () { return h; } : topo, quebras: (ehMisto || ehAlv) ? [] : qs, vaos: [] }).forEach(function (pt, j) {
-          pecas.push(novaPlana({ chave: "alv-" + f.id + "-" + j, papel: ehPre ? "Painel pré-moldado" : "Alvenaria", nome: (ehPre ? "Painel pré-moldado" : "Alvenaria") + " — " + nomeF, categoria: "paredes", desenho: "IFCWALL", ifc: "IFCWALL", ifcTipo: ehPre ? "ELEMENTEDWALL" : "SOLIDWALL",
-                                  face: f.id, material: ehPre ? "concreto" : "alvenaria", textura: parede.textura, acimaSempre: false, parede: paredeResumo(parede) }, pt, P, n, [0, 1, 0], parede.espessura));
-        });
-        if (ehAlv && h < hT - hB - EPS) avisos.push(nomeF + ": alvenaria até " + br(h, 2) + " m e aberta acima (o fechamento escolhido).");
-      }
-      if (telha) {
-        painelComVaos({ ua: 0, ub: L, v0: h, topo: topo, quebras: qs, vaos: [] }).forEach(function (pt, j) {
-          pecas.push(novaPlana({ chave: "fech-" + f.id + "-" + j, papel: "Telha de fechamento", nome: "Telha de fechamento — " + nomeF, categoria: "paredes", desenho: "IFCWALL", ifc: "IFCCOVERING", ifcTipo: "CLADDING",
-                                  face: f.id, material: "telha", textura: telha.textura, acimaSempre: false, telha: telhaResumo(telha) }, pt, P, n, [0, 1, 0], telha.tDesenho));
-        });
-      }
-    });
-    /* cobertura */
-    var cob = EV ? EV.coberturaDe(fech && fech.cobertura && fech.cobertura.tipo) : { id: "sem" };
-    if (cob.id !== "sem" && env.cobertura && arr(env.contorno).length >= 3) {
-      var tC = dadosTelha((fech.cobertura && fech.cobertura.telha) || (EV ? EV.telhaPadrao(cob.grupoTelha) : null) || telhaPadrao());
-      if (!tC) avisos.push("Cobertura: telha fora do catálogo — não desenhada.");
-      else {
-        var ct = env.contorno.map(function (q) { return [q[0], q[1]]; }), bei = Math.max(0, num(op.beiral, 0));
-        if (bei > 0) ct = afastarPoligono(ct, bei);
-        var planos = [];
-        if (env.cobertura.tipo === "plana") planos.push({ A: 0, B: 0, C: num(env.cobertura.cota, 0) });
-        else planos = planosDoTopo(arr(env.cobertura.vigas).map(function (pid) { return membros.filter(function (mb) { return String(mb.peca) === String(pid); }); }).reduce(function (s, x) { return s.concat(x); }, []));
-        if (!planos.length) avisos.push("Cobertura: não deu para tirar o plano do telhado das vigas do topo — não desenhada.");
-        planos.forEach(function (pl, k) {
-          var reg = ct.slice();
-          planos.forEach(function (q, j) { if (j !== k) reg = recortarMeioPlano(reg, pl, q); });
-          if (reg.length < 3 || Math.abs(area2(reg)) < 0.01) return;
-          if (area2(reg) < 0) reg.reverse();
-          var nrm = unit([-pl.A, 1, -pl.B]), cosN = nrm[1], gr = Math.sqrt(pl.A * pl.A + pl.B * pl.B);
-          var eyH = gr > 1e-6 ? unit([pl.A / gr, (pl.A * pl.A + pl.B * pl.B) / gr, pl.B / gr]) : [0, 0, -1];
-          var C3 = reg.map(function (q) { return [q[0], pl.A * q[0] + pl.B * q[1] + pl.C + apoio / cosN, q[1]]; }), ch = chapaDe(C3, [], nrm, eyH); ch.t = r6(tC.tDesenho);
-          var A = Math.abs(area2(ch.contorno)), o = { chave: "cob-" + k, papel: "Telha de cobertura", nome: "Telha de cobertura — água " + (k + 1), categoria: "coberturas", desenho: "IFCROOF", ifc: "IFCCOVERING", ifcTipo: "ROOFING",
-                   face: "cobertura", material: "telha", textura: tC.textura, acimaSempre: true, telha: telhaResumo(tC), chapa: ch, area: r4(A),
-                   peso: tC.peso != null ? r4(A * tC.peso) : null, massa: tC.peso != null ? r4(A * tC.peso / KN_POR_KG) : null };
-          if (tC.larguraUtil > 0) { var us = ch.contorno.map(function (q) { return q[0]; }), vs = ch.contorno.map(function (q) { return q[1]; }); o.modulo = tC.larguraUtil; o.nPecas = Math.ceil((Math.max.apply(null, us) - Math.min.apply(null, us)) / tC.larguraUtil - 1e-6); o.comprimentoPeca = r4(Math.max.apply(null, vs) - Math.min.apply(null, vs)); }
-          pecas.push(o);
-        });
-      }
-    }
-    return { ok: true, pecas: pecas, quantidades: quantidades(pecas), avisos: avisos, vazio: !pecas.length };
-  }
-  /* planos y = A·x + B·z + C pelas vigas inclinadas do topo, agrupadas pelo sentido de subida em planta (até 20°) */
-  function planosDoTopo(ms) {
-    var grupos = [];
-    ms.forEach(function (mb) {
-      var lo = mb.a[1] <= mb.b[1] ? mb.a : mb.b, hi = lo === mb.a ? mb.b : mb.a, dx = hi[0] - lo[0], dz = hi[2] - lo[2], L = Math.sqrt(dx * dx + dz * dz); if (!(L > 1e-6)) return;
-      var s = [dx / L, dz / L], g = grupos.filter(function (q) { return q.s[0] * s[0] + q.s[1] * s[1] > Math.cos(20 * Math.PI / 180); })[0];
-      if (!g) { g = { s: s, pts: [] }; grupos.push(g); }
-      g.pts.push(mb.a, mb.b);
-    });
-    return grupos.map(function (g) { return planoMQ(g.pts, g.s); }).filter(Boolean);
-  }
-  /* mínimos quadrados de y = A x + B z + C; com os pontos todos numa linha (uma viga só), o plano sobe só no sentido dela */
-  function planoMQ(P, s) {
-    var n = P.length; if (n < 2) return null;
-    var Sx = 0, Sz = 0, Sy = 0, Sxx = 0, Szz = 0, Sxz = 0, Sxy = 0, Szy = 0;
-    P.forEach(function (p) { Sx += p[0]; Sz += p[2]; Sy += p[1]; Sxx += p[0] * p[0]; Szz += p[2] * p[2]; Sxz += p[0] * p[2]; Sxy += p[0] * p[1]; Szy += p[2] * p[1]; });
-    var M = [[Sxx, Sxz, Sx], [Sxz, Szz, Sz], [Sx, Sz, n]], v = [Sxy, Szy, Sy];
-    var det = function (m3) { return m3[0][0] * (m3[1][1] * m3[2][2] - m3[1][2] * m3[2][1]) - m3[0][1] * (m3[1][0] * m3[2][2] - m3[1][2] * m3[2][0]) + m3[0][2] * (m3[1][0] * m3[2][1] - m3[1][1] * m3[2][0]); };
-    var D = det(M);
-    if (Math.abs(D) > 1e-9 * Math.max(1, Math.abs(Sxx * Szz))) {
-      var col = function (k) { return M.map(function (r, i2) { var q = r.slice(); q[k] = v[i2]; return q; }); };
-      return { A: det(col(0)) / D, B: det(col(1)) / D, C: det(col(2)) / D };
-    }
-    /* colinear: inclinação ao longo de s, nada na transversal */
-    var ts = P.map(function (p) { return p[0] * s[0] + p[2] * s[1]; }), tm = ts.reduce(function (a, b) { return a + b; }, 0) / n, ym = Sy / n, num2 = 0, den = 0;
-    P.forEach(function (p, k) { num2 += (ts[k] - tm) * (p[1] - ym); den += (ts[k] - tm) * (ts[k] - tm); });
-    var kk = den > 1e-12 ? num2 / den : 0;
-    return { A: kk * s[0], B: kk * s[1], C: ym - kk * tm };
-  }
-  /* o pedaço do polígono (x, z) em que o plano p fica ABAIXO (ou igual) do plano q (Sutherland–Hodgman com uma reta) */
-  function recortarMeioPlano(P, p, q) {
-    function f(x, z) { return (p.A - q.A) * x + (p.B - q.B) * z + (p.C - q.C); }   /* ≤ 0: p é o mais baixo */
-    var out = [];
-    for (var i = 0; i < P.length; i++) {
-      var a = P[i], b = P[(i + 1) % P.length], fa = f(a[0], a[1]), fb = f(b[0], b[1]);
-      if (fa <= 1e-9) out.push(a);
-      if ((fa < -1e-9 && fb > 1e-9) || (fa > 1e-9 && fb < -1e-9)) { var t = fa / (fa - fb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
-    }
-    return out;
-  }
-  /* afasta o polígono (anti-horário) de d para fora, aresta por aresta (cantos em esquadro pela interseção das retas) */
-  function afastarPoligono(P, d) {
-    if (area2(P) < 0) P = P.slice().reverse();
-    var n = P.length, L = [];
-    for (var i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.sqrt(dx * dx + dz * dz) || 1, nx = dz / l, nz = -dx / l; L.push({ p: [a[0] + nx * d, a[1] + nz * d], v: [dx, dz] }); }
-    var out = [];
-    for (var k = 0; k < n; k++) {
-      var A = L[(k - 1 + n) % n], B = L[k], den = A.v[0] * B.v[1] - A.v[1] * B.v[0];
-      if (Math.abs(den) < 1e-12) { out.push(B.p); continue; }
-      var t = ((B.p[0] - A.p[0]) * B.v[1] - (B.p[1] - A.p[1]) * B.v[0]) / den; out.push([A.p[0] + A.v[0] * t, A.p[1] + A.v[1] * t]);
-    }
-    return out;
-  }
-
-  /* ================================================================ QUANTIDADES
-   * lista = peças do motor OU caixas do editor (c.vedacao). Soma por papel; telha e parede por área e peso, acessório
-   * por metro linear. ⚠ É a mesma soma dos números que cada peça leva — não há segunda conta. */
-  function quantidades(lista) {
-    var Q = { porPapel: {}, cobertura: { area: 0, peso: 0, massa: 0, telhas: 0 }, fechamento: { area: 0, peso: 0, massa: 0, telhas: 0, porFace: {} }, paredes: { area: 0, peso: 0, massa: 0 }, lineares: {}, pecas: 0 };
-    arr(lista).forEach(function (x) {
-      var v = x && x.vedacao ? x.vedacao : x; if (!v || !v.papel) return;
-      Q.pecas++;
-      var p = Q.porPapel[v.papel] = Q.porPapel[v.papel] || { n: 0, area: 0, peso: 0, massa: 0, comprimento: 0, telhas: 0 };
-      p.n++; p.area += num(v.area, 0); p.peso += num(v.peso, 0); p.massa += num(v.massa, 0); p.comprimento += num(v.comprimento, 0); p.telhas += num(v.nPecas, 0);
-      if (v.papel === "Telha de cobertura") { Q.cobertura.area += num(v.area, 0); Q.cobertura.peso += num(v.peso, 0); Q.cobertura.massa += num(v.massa, 0); Q.cobertura.telhas += num(v.nPecas, 0); }
-      else if (v.papel === "Telha de fechamento") {
-        Q.fechamento.area += num(v.area, 0); Q.fechamento.peso += num(v.peso, 0); Q.fechamento.massa += num(v.massa, 0); Q.fechamento.telhas += num(v.nPecas, 0);
-        var pf = Q.fechamento.porFace[v.face] = Q.fechamento.porFace[v.face] || { area: 0, peso: 0 }; pf.area += num(v.area, 0); pf.peso += num(v.peso, 0);
-      } else if (v.papel === "Alvenaria" || v.papel === "Painel pré-moldado") { Q.paredes.area += num(v.area, 0); Q.paredes.peso += num(v.peso, 0); Q.paredes.massa += num(v.massa, 0); }
-      else if (num(v.comprimento, 0) > 0) Q.lineares[v.papel] = (Q.lineares[v.papel] || 0) + num(v.comprimento, 0);
-    });
-    function arred(o) { Object.keys(o).forEach(function (k) { if (typeof o[k] === "number") o[k] = r4(o[k]); else if (o[k] && typeof o[k] === "object") arred(o[k]); }); }
-    arred(Q);
-    return Q;
-  }
-
-  /* ================================================================ A CAIXA DO EDITOR
-   * tipo "vedacao" com a geometria de uma chapa (ou chapa dobrada) do js/metalpeca.js: o 3D, a planta, os cortes e o IFC
-   * usam os mesmos sólidos (BimMetal.solidos). c.ifc = a classe IFC de verdade (IfcCovering, IfcWall, IfcPipeSegment);
-   * c.vedacao.desenho = o tipo com que a malha entra na planta, no DXF e nos estilos (telhado ou parede). */
-  function caixa(p) {
-    var M = BM(); if (!M) return { erro: "O motor de peças (js/metalpeca.js) não carregou." };
-    var c;
-    if (p.chapa) c = M.chapa({ origem: p.chapa.origem, ex: p.chapa.ex, ey: p.chapa.ey, t: p.chapa.t, contorno: p.chapa.contorno, recortes: p.chapa.recortes, aco: "-", papel: p.papel, nome: p.nome });
-    /* ⚠ os pontos da seção vão como { x, y } (o js/metalplanif.js lê as duas formas): a nuvem (Firestore) recusa LISTA DENTRO
-       DE LISTA e a bim_edicoes não tem a tradução da fronteira (js/store.js, NUVEM_SEM_LISTA_EM_LISTA) — uma peça com
-       [[x, y]] travaria o sincronismo do modelo da obra inteira. O teste confere a caixa toda. */
-    else if (p.dobrada) c = M.perfil({ origem: p.dobrada.origem, ex: p.dobrada.ex, ey: p.dobrada.ey, perfil: { forma: "dobrada", pts: p.dobrada.pts.map(function (q) { return { x: q[0], y: q[1] }; }), t: p.dobrada.t, ri: p.dobrada.ri, rot: p.papel }, L: p.dobrada.L, papel: p.papel, nome: p.nome, aco: "Aço galvanizado (partida)" });
-    else return { erro: "Peça de vedação sem geometria." };
-    if (!c || c.erro) return { erro: (c && c.erro) || "A peça de vedação ficou sem geometria." };
-    c.tipo = "vedacao"; c.ifc = p.ifc || "IFCCOVERING";
-    var v = {};
-    ["chave", "papel", "nome", "categoria", "desenho", "ifcTipo", "face", "material", "textura", "acimaSempre", "area", "peso", "massa", "comprimento", "modulo", "nPecas", "comprimentoPeca", "telha", "parede", "partida"].forEach(function (k) { if (p[k] != null) v[k] = p[k]; });
-    c.vedacao = v;
-    /* a massa e a área da peça são as da vedação (catálogo), não as do aço maciço do envelope desenhado */
-    if (v.massa != null) { c.massa = v.massa; if (c.medidas) c.medidas.massa = v.massa; }
-    if (v.area != null) { c.area = v.area; if (c.medidas) c.medidas.area = v.area; }
-    if (v.comprimento != null && c.medidas) c.medidas.comprimento = v.comprimento;
-    return c;
-  }
-
-  /* ================================================================ JUNTAS (o desenho da telha no 3D)
-   * as juntas entre as telhas, a cada LARGURA ÚTIL do catálogo, na face de fora: [[x1,y1,z1, x2,y2,z2]…] no mundo.
-   * A onda em si fica com a textura (telha metálica / fibrocimento) do estilo Realista — leve: uma linha por junta. */
-  function juntas(c) {
-    var v = c && c.vedacao, m = c && c.metal, M = BM();
-    if (!v || !m || m.kind !== "chapa" || !(num(v.modulo, 0) > 0.05) || !M || !M.quadro) return [];
-    var C = arr(m.contorno).map(function (q) { return Array.isArray(q) ? q : [q.u, q.v]; }), F = arr(m.recortes).map(function (r) { return arr(r.pts || r).map(function (q) { return Array.isArray(q) ? q : [q.u, q.v]; }); });
-    if (C.length < 3) return [];
-    var us = C.map(function (q) { return q[0]; }), u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us), lu = num(v.modulo, 1), Q = M.quadro(c), z = num(m.t, 0) + 0.008, out = [];   /* 8 mm acima da face: a 2 mm a precisão do depth picotava a junta de longe (galpão de 30 m, 20/11) */
-    var aneis = [C].concat(F);
-    for (var k = 1; u0 + k * lu < u1 - 0.02 && k < 2000; k++) {
-      var uc = u0 + k * lu, vs = [];
-      aneis.forEach(function (R) { for (var i = 0; i < R.length; i++) { var a = R[i], b = R[(i + 1) % R.length]; if ((a[0] - uc) * (b[0] - uc) < 0) vs.push(a[1] + (b[1] - a[1]) * (uc - a[0]) / (b[0] - a[0])); } });
-      vs.sort(function (x, y) { return x - y; });
-      for (var j = 0; j + 1 < vs.length; j += 2) {
-        if (vs[j + 1] - vs[j] < 0.02) continue;
-        var A = add(add(add(Q.O, mul(Q.X, uc)), mul(Q.Y, vs[j])), mul(Q.Z, z)), B = add(add(add(Q.O, mul(Q.X, uc)), mul(Q.Y, vs[j + 1])), mul(Q.Z, z));
-        out.push([A[0], A[1], A[2], B[0], B[1], B[2]]);
-      }
-    }
-    return out;
-  }
-
-  /* ================================================================ NERVURAS (20/11/2026)
-   * A telha trapezoidal DESENHADA com a seção de verdade, no lugar da chapa lisa + linhas de junta (que de longe viravam
-   * tracejado/moiré): o perfil trapezoidal repetido ao longo da largura (u), extrudado ao longo das nervuras (v), recortado
-   * pelo contorno da peça (cada faixa no v do meio dela — o oitão sai em degraus do tamanho da faixa). Uma malha só por peça.
-   * Do catálogo: a largura útil (o passo da chapa) e a altura da onda. NÃO vem do catálogo (PARTIDA, declarado em
-   * nervuras().partida): 4 nervuras por largura útil, crista = 28 % e vale = 36 % do passo da nervura. A sobreposição das
-   * chapas aparece pela nervura de borda (a cada largura útil, a nervura de emenda sai 6 mm mais alta).
-   * Devolve { pos: [x,y,z × 3 por triângulo], cor: [fator por vértice — variação leve por chapa], tris, partida } ou null. */
-  var NERV = { porChapa: 4, crista: 0.28, vale: 0.36, emenda: 0.006 };
-  function nervuras(c) {
-    var v = c && c.vedacao, m = c && c.metal, M = BM(), T = v && v.telha;
-    if (!v || v.material !== "telha" || !T || !m || m.kind !== "chapa" || !M || !M.quadro) return null;
-    if (!/trapez/i.test(String(T.nome || "") + " " + String(T.id || ""))) return null;
-    var lu = num(T.larguraUtil, 0), h = num(T.alturaOnda, 0) / 1000; if (!(lu > 0.2) || !(h > 0.005)) return null;
-    var C = arr(m.contorno).map(function (q) { return Array.isArray(q) ? q : [q.u, q.v]; }); if (C.length < 3) return null;
-    var Q = M.quadro(c), p = lu / NERV.porChapa, us = C.map(function (q) { return q[0]; }), u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us);
-    /* o perfil de UMA nervura (u relativo, z): vale | subida | crista | descida */
-    var a = p * NERV.vale / 2, b = p / 2 - p * NERV.crista / 2, prf = [[0, 0], [a, 0], [b, h], [p - b, h], [p - a, 0], [p, 0]];
-    function vRange(uc) {
-      var vs = []; for (var i = 0; i < C.length; i++) { var A = C[i], B = C[(i + 1) % C.length]; if ((A[0] - uc) * (B[0] - uc) < 0 || A[0] === uc && B[0] !== uc) vs.push(A[1] + (B[1] - A[1]) * (uc - A[0]) / ((B[0] - A[0]) || 1e-12)); }
-      vs.sort(function (x, y) { return x - y; }); return vs.length >= 2 ? [vs[0], vs[vs.length - 1]] : null;
-    }
-    function W(u, vv, z) { return [Q.O[0] + Q.X[0] * u + Q.Y[0] * vv + Q.Z[0] * z, Q.O[1] + Q.X[1] * u + Q.Y[1] * vv + Q.Z[1] * z, Q.O[2] + Q.X[2] * u + Q.Y[2] * vv + Q.Z[2] * z]; }
-    var blocos = [], B = null, tris = 0, k = 0, semente = 0, POR_BLOCO = NERV.porChapa * 5; String(c.id || v.chave || "").split("").forEach(function (ch) { semente = (semente * 31 + ch.charCodeAt(0)) % 9973; });
-    for (var uN = u0; uN < u1 - 1e-6; uN += p, k++) {
-      if (k % POR_BLOCO === 0) { B = { pos: [], cor: [], longe: { pos: [], cor: [] } }; blocos.push(B); }
-      var chapa = Math.floor(k / NERV.porChapa), f = 0.93 + 0.07 * (((chapa * 7919 + semente) % 97) / 96), emenda = k % NERV.porChapa === NERV.porChapa - 1 ? NERV.emenda : 0;
-      for (var s = 0; s + 1 < prf.length; s++) {
-        var ua = uN + prf[s][0], ub = uN + prf[s + 1][0]; if (ua >= u1) break; if (ub > u1) ub = u1;
-        /* o contorno EXATO nas duas bordas da faixa (a vizinha usa o mesmo u → os mesmos vértices): sem T-junção (furinhos de
-           luz entre as faixas, os "pontinhos" do oitão) e o topo inclinado do oitão sem degrau */
-        var ra = vRange(ua + 1e-7), rb = vRange(ub - 1e-7); if (!ra || !rb || ra[1] - ra[0] < 0.005 || rb[1] - rb[0] < 0.005) continue;
-        var za = prf[s][1] + (prf[s][1] > 0 ? emenda : 0), zb = prf[s + 1][1] + (prf[s + 1][1] > 0 ? emenda : 0);
-        var P1 = W(ua, ra[0], za), P2 = W(ub, rb[0], zb), P3 = W(ub, rb[1], zb), P4 = W(ua, ra[1], za);
-        [P1, P2, P3, P1, P3, P4].forEach(function (P) { B.pos.push(P[0], P[1], P[2]); B.cor.push(f, f, f); }); tris += 2;
-      }
-      /* o nível de LONGE (LOD): a faixa PLANA na meia altura, num tom só por bloco — de longe a nervura tem poucos pixels e a
-         seção de verdade (e até a variação de tom por chapa) vira moiré; o 3D troca por bloco, pelo passo da nervura em pixels */
-      var ue = Math.min(uN + p, u1), rA = vRange(uN + 1e-7), rB = vRange(ue - 1e-7);
-      if (rA && rB && rA[1] - rA[0] >= 0.005 && rB[1] - rB[0] >= 0.005) { var Q1 = W(uN, rA[0], h / 2), Q2 = W(ue, rB[0], h / 2), Q3 = W(ue, rB[1], h / 2), Q4 = W(uN, rA[1], h / 2);
-        [Q1, Q2, Q3, Q1, Q3, Q4].forEach(function (P) { B.longe.pos.push(P[0], P[1], P[2]); B.longe.cor.push(0.95, 0.95, 0.95); }); }
-    }
-    blocos = blocos.filter(function (q) { return q.pos.length; });
-    var pos = [].concat.apply([], blocos.map(function (q) { return q.pos; }));
-    return { blocos: blocos, pos: pos, tris: tris, passo: p, partida: { nervurasPorChapa: NERV.porChapa, crista: NERV.crista, vale: NERV.vale, texto: "nervuras: 4 por largura útil e proporção crista/vale de PARTIDA (o catálogo traz só a largura útil e a altura da onda)" } };
-  }
-
-  var AcoVedacao = { PARTIDA: PARTIDA, FACES: FACES, KN_POR_KG: KN_POR_KG, galpao: galpao, estrutura: estrutura, quantidades: quantidades, caixa: caixa, juntas: juntas, nervuras: nervuras, NERV: NERV,
-    dadosTelha: dadosTelha, dadosParede: dadosParede, telhaPadrao: telhaPadrao, tipoFace: tipoFace,
-    _int: { painelComVaos: painelComVaos, areaLiq: areaLiq, livresNaLinha: livresNaLinha, planoMQ: planoMQ, recortarMeioPlano: recortarMeioPlano, afastarPoligono: afastarPoligono, area2: area2 } };
-  global.AcoVedacao = AcoVedacao;
-  if (typeof module !== "undefined" && module.exports) module.exports = AcoVedacao;
+/*RA:7520e00a795e6307e2df9f3a4a6db5ac:05e78b2f240b771c9c417f921f1cf354*/
+(function (a) {
+"use strict";
+function b(Z, _) { if (a[Z]) return a[Z]; if (typeof require === "function") { try { return require(_); } catch ($) {} } return null; }
+function c() { return b("AcoFechamentos", "./acofechamentos.js"); }
+function d() { return b("BimMetal", "./metalpeca.js"); }
+function e() { return b("BimMetalPlanif", "./metalplanif.js"); }
+function f(Z, _) { if (Z == null || Z === "") return _; var $ = Number(String(Z).replace(",", ".")); return isFinite($) ? $ : _; }
+function g(Z) { return Array.isArray(Z) ? Z : []; }
+function h(Z) { return Math.round(Z * 1e6) / 1e6; }
+function i(Z) { return Math.round(Z * 1e4) / 1e4; }
+function j(Z, _, $) { return Math.max(_, Math.min($, Z)); }
+function k(Z, _) { if (Z == null || !isFinite(Z)) return "—"; _ = _ == null ? 2 : _; return (Math.round(Z * Math.pow(10, _)) / Math.pow(10, _)).toFixed(_).replace(".", ","); }
+function l(Z, _) { return [Z[0] + _[0], Z[1] + _[1], Z[2] + _[2]]; }
+function m(Z, _) { return [Z[0] - _[0], Z[1] - _[1], Z[2] - _[2]]; }
+function n(Z, _) { return [Z[0] * _, Z[1] * _, Z[2] * _]; }
+function o(Z, _) { return Z[0] * _[0] + Z[1] * _[1] + Z[2] * _[2]; }
+function p(Z, _) { return [Z[1] * _[2] - Z[2] * _[1], Z[2] * _[0] - Z[0] * _[2], Z[0] * _[1] - Z[1] * _[0]]; }
+function q(Z) { return Math.sqrt(o(Z, Z)); }
+function r(Z) { var _ = q(Z) || 1; return [Z[0] / _, Z[1] / _, Z[2] / _]; }
+function s(Z) { var _ = 0; for (var $ = 0; $ < Z.length; $++) { var aa = Z[$], ba = Z[($ + 1) % Z.length]; _ += aa[0] * ba[1] - ba[0] * aa[1]; } return _ / 2; }
+var t = 0.01;
+var u = 0.00980665;
+var v = {
+beiral: 0.30,
+beiralOitao: 0.20,
+alturaAlvenaria: 3.0,
+cumeeiraAba: 0.25, rufoAba: 0.15, rufoQueda: 0.10, contraAba: 0.10, contraQueda: 0.08,
+cantoAba: 0.10, pingAba: 0.02, pingQueda: 0.05, calhaLargura: 0.30, calhaAltura: 0.15,
+chapaAcessorio: 0.0005,
+trechoMax: 12
+};
+var w = ["esquerda", "direita", "frente", "fundo"];
+var x = { esquerda: "lateral esquerda", direita: "lateral direita", frente: "oitão da frente", fundo: "oitão do fundo" };
+function y(Z) { return String((Z && (Z.grupo || Z.tipo)) || ""); }
+function z(Z) {
+var _ = c(); if (!_ || !Z) return null;
+var $ = _.telha ? _.telha(String(Z)) : null; if (!$) return null;
+if (_.TIPOS_TELHA && !_.TIPOS_TELHA[$.grupo]) return null;
+var aa = (_.peso && _.peso($.id)) || {}, ba = f(aa.valor, null);
+var ca = f($.alturaOnda, null), da = f($.espessura, null), ea = f($.isolante, null), fa = f($.larguraUtil, null);
+var ga = (ca != null ? ca / 1000 : 0) + (ea != null ? ea / 1000 : 0);
+if (!(ga > 0) && da != null) ga = da / 1000;
+var ha = y($);
+return { id: $.id, nome: _.nome ? _.nome($) : $.id, grupo: ha, fabricante: $.fabricante || "", modelo: $.modelo || "",
+larguraUtil: fa, alturaOnda: ca, espessura: da, isolante: ea, peso: ba, origemPeso: aa.origem || "", textoPeso: aa.texto || "",
+fonte: _.fonte ? _.fonte($) : "", inclMin: f($.inclMin, null),
+tDesenho: h(Math.max(ga || 0, 0.003)), tDoCatalogo: ga >= 0.003,
+textura: ha === "fibrocimento" || /fibrocimento/.test($.id) ? "telha_fibrocimento" : "telha_metalica" };
+}
+function A(Z) {
+var _ = c(); if (!_ || !Z) return null;
+var $ = _.parede ? _.parede(String(Z)) : null; if (!$ || (_.TIPOS_TELHA && _.TIPOS_TELHA[$.grupo])) return null;
+var aa = f($.espessura, null);
+return { id: $.id, nome: _.nome ? _.nome($) : $.id, grupo: y($), espessura: aa != null ? h(aa / 1000) : null, peso: f($.peso, null), fonte: _.fonte ? _.fonte($) : "",
+textura: /ceram/.test(String($.grupo)) ? "bloco_ceramico_furado" : (/premoldado|painel/.test(String($.grupo)) ? "concreto_liso_claro" : "bloco_concreto") };
+}
+function B() { var Z = c(); return Z && Z.PADRAO_TELHA ? Z.PADRAO_TELHA : null; }
+function C(Z, _) { var $ = c(), aa = ($ && $.PADRAO_PAREDE) || {}; if (Z === "premoldado") return aa.premoldado || null; return aa[_] || aa["vedacao-concreto"] || null; }
+function D(Z) {
+var _ = Z.ua, $ = Z.ub, aa = Z.v0, ba = Z.topo, ca = g(Z.quebras);
+function da(la, ma) { var na = Math.min(ba(la), ba(ma)); ca.forEach(function (oa) { if (oa > la && oa < ma) na = Math.min(na, ba(oa)); }); return na; }
+var ea = [], fa = [];
+g(Z.vaos).forEach(function (la) {
+var ma = Math.max(_, f(la.s0, 0)), na = Math.min($, f(la.s1, 0)), oa = f(la.b, 0), pa = oa + f(la.h, 0);
+if (!(na - ma > t) || !(pa > aa + t)) return;
+if (oa <= aa + t) ea.push({ s0: ma, s1: na, t: pa }); else fa.push({ s0: ma, s1: na, b: oa, t: pa });
+});
+ea.sort(function (la, ma) { return la.s0 - ma.s0; });
+var ga = [];
+ea.forEach(function (la) { var ma = ga[ga.length - 1]; if (ma && la.s0 <= ma.s1 + t) { ma.s1 = Math.max(ma.s1, la.s1); ma.t = Math.max(ma.t, la.t); } else ga.push({ s0: la.s0, s1: la.s1, t: la.t }); });
+var ha = ga.filter(function (la) { return la.t >= da(la.s0, la.s1) - t; }), ia = ga.filter(function (la) { return la.t < da(la.s0, la.s1) - t; });
+var ja = [], ka = _;
+ha.forEach(function (la) { if (la.s0 - ka > t) ja.push([ka, la.s0]); ka = Math.max(ka, la.s1); });
+if ($ - ka > t) ja.push([ka, $]);
+return ja.map(function (la) {
+var ma = la[0], na = la[1], oa = [], pa = ma;
+var qa = ia.filter(function (ua) { return ua.s1 > ma + t && ua.s0 < na - t; }).map(function (ua) { return { s0: Math.max(ma, ua.s0), s1: Math.min(na, ua.s1), t: ua.t }; });
+if (qa.length && qa[0].s0 <= ma + t) {
+var ra = qa.shift(); oa.push([ma, ra.t]);
+if (ra.s1 >= na - t) { oa.push([na, ra.t]); pa = na; } else { oa.push([ra.s1, ra.t]); oa.push([ra.s1, aa]); pa = ra.s1; }
+} else oa.push([ma, aa]);
+qa.forEach(function (ua) {
+oa.push([ua.s0, aa]); oa.push([ua.s0, ua.t]);
+if (ua.s1 >= na - t) { oa.push([na, ua.t]); pa = na; } else { oa.push([ua.s1, ua.t]); oa.push([ua.s1, aa]); pa = ua.s1; }
+});
+if (pa < na - t) oa.push([na, aa]);
+oa.push([na, ba(na)]);
+ca.filter(function (ua) { return ua > ma + t && ua < na - t; }).sort(function (ua, va) { return va - ua; }).forEach(function (ua) { oa.push([ua, ba(ua)]); });
+oa.push([ma, ba(ma)]);
+var sa = []; oa.forEach(function (ua) { var va = sa[sa.length - 1]; if (!va || Math.abs(va[0] - ua[0]) > 1e-9 || Math.abs(va[1] - ua[1]) > 1e-9) sa.push([h(ua[0]), h(ua[1])]); });
+if (sa.length > 1 && Math.abs(sa[0][0] - sa[sa.length - 1][0]) < 1e-9 && Math.abs(sa[0][1] - sa[sa.length - 1][1]) < 1e-9) sa.pop();
+var ta = fa.filter(function (ua) { return ua.s0 >= ma - t && ua.s1 <= na + t; }).map(function (ua) {
+var va = Math.max(ma + t, ua.s0), wa = Math.min(na - t, ua.s1), xa = Math.min(ua.t, da(va, wa) - t);
+if (!(wa - va > t) || !(xa - ua.b > t)) return null;
+return [[h(va), h(ua.b)], [h(va), h(xa)], [h(wa), h(xa)], [h(wa), h(ua.b)]];
+}).filter(Boolean);
+return { C: sa, F: ta };
+}).filter(function (la) { return la.C.length >= 3 && Math.abs(s(la.C)) > 1e-4; });
+}
+function E(Z) { var _ = Math.abs(s(Z.C)); g(Z.F).forEach(function ($) { _ -= Math.abs(s($)); }); return _; }
+function F(Z, _, $, aa) {
+var ba = r(m(aa, n($, o(aa, $)))), ca = r(p(ba, $)), da = Z[0];
+function ea(fa) { var ga = m(fa, da); return [h(o(ga, ca)), h(o(ga, ba))]; }
+return { origem: da.map(h), ex: ca.map(h), ey: ba.map(h), contorno: Z.map(ea), recortes: g(_).map(function (fa) { return fa.map(ea); }) };
+}
+function G(Z, _) {
+var $ = e(), aa = $ && $.secao ? $.secao({ forma: "dobrada", pts: Z, t: _, ri: _ }) : null;
+if (aa && aa.ok && aa.centro) return aa.centro;
+var ba = Z.map(function (da) { return da[0]; }), ca = Z.map(function (da) { return da[1]; });
+return [(Math.min.apply(null, ba) + Math.max.apply(null, ba)) / 2, (Math.min.apply(null, ca) + Math.max.apply(null, ca)) / 2];
+}
+function H(Z, _, $, aa, ba, ca) {
+var da = m(_, Z), ea = q(da); if (!(ea > t)) return [];
+var fa = r(da), ga = r(m($, n(fa, o($, fa)))), ha = p(fa, ga), ia = G(aa, ba);
+var ja = Math.max(1, Math.ceil(ea / f(ca, v.trechoMax) - 1e-9)), ka = ea / ja, la = [];
+for (var ma = 0; ma < ja; ma++) {
+var na = l(Z, n(fa, ma * ka)), oa = l(l(na, n(ha, ia[0])), n(ga, ia[1]));
+la.push({ dobrada: { origem: oa.map(h), ex: fa.map(h), ey: ga.map(h), pts: aa.map(function (pa) { return [h(pa[0]), h(pa[1])]; }), t: ba, ri: ba, L: h(ka) } });
+}
+return la;
+}
+function I(Z, _, $, aa) {
+var ba = g(aa).filter(function (ea) { var fa = f(ea.b, 0), ga = fa + f(ea.h, 0); return fa <= $ + t && ga >= $ - t; }).map(function (ea) { return [Math.max(Z, f(ea.s0, 0)), Math.min(_, f(ea.s1, 0))]; }).filter(function (ea) { return ea[1] - ea[0] > t; });
+ba.sort(function (ea, fa) { return ea[0] - fa[0]; });
+var ca = [], da = Z; ba.forEach(function (ea) { if (ea[0] - da > t) ca.push([da, ea[0]]); da = Math.max(da, ea[1]); }); if (_ - da > t) ca.push([da, _]);
+return ca;
+}
+function J(Z) {
+var _ = String((Z && Z.tipo) || "aberto").toLowerCase();
+if (/misto/.test(_)) return "misto";
+if (/^telha|trapez|sanduiche/.test(_)) return "telha";
+if (/pre.?moldado|premoldado/.test(_)) return "premoldado";
+if (/alvenaria|bloco/.test(_)) return "alvenaria";
+return "aberto";
+}
+function K(Z, _, $, aa, ba, ca) {
+var da = _.C.map(function (na) { return $(na[0], na[1]); }), ea = g(_.F).map(function (na) { return na.map(function (oa) { return $(oa[0], oa[1]); }); });
+var fa = F(da, ea, aa, ba); fa.t = h(ca);
+var ga = E(_), ha = {};
+Object.keys(Z).forEach(function (na) { ha[na] = Z[na]; });
+ha.chapa = fa; ha.area = i(ga);
+var ia = ha.telha ? ha.telha.peso : (ha.parede ? ha.parede.peso : null);
+ha.peso = ia != null ? i(ga * ia) : null; ha.massa = ia != null ? i(ga * ia / u) : null;
+var ja = _.C.map(function (na) { return na[0]; }), ka = _.C.map(function (na) { return na[1]; });
+var la = Math.max.apply(null, ja) - Math.min.apply(null, ja), ma = Math.max.apply(null, ka) - Math.min.apply(null, ka);
+if (ha.telha && ha.telha.larguraUtil > 0) { ha.modulo = ha.telha.larguraUtil; ha.nPecas = Math.ceil(la / ha.telha.larguraUtil - 1e-6); ha.comprimentoPeca = i(ma); }
+return ha;
+}
+function L(Z) { return Z ? { id: Z.id, nome: Z.nome, peso: Z.peso, origemPeso: Z.origemPeso, textoPeso: Z.textoPeso, fonte: Z.fonte, larguraUtil: Z.larguraUtil, alturaOnda: Z.alturaOnda, espessura: Z.espessura, isolante: Z.isolante, tDesenho: Z.tDesenho, tDoCatalogo: Z.tDoCatalogo } : null; }
+function M(Z) { return Z ? { id: Z.id, nome: Z.nome, peso: Z.peso, espessura: Z.espessura, fonte: Z.fonte } : null; }
+function N(Z) {
+Z = Z || {};
+var _ = {}; Object.keys(v).forEach(function (Ra) { _[Ra] = Z.partida && Z.partida[Ra] != null ? f(Z.partida[Ra], v[Ra]) : v[Ra]; });
+var $ = [], aa = [];
+var ba = f(Z.vao, 0), ca = f(Z.comprimento, 0), da = f(Z.peDireito, 0), ea = f(Z.inclinacao, 0), fa = ea / 100, ga = f(Z.base, 0), ha = f(Z.x0, 0), ia = f(Z.z0, 0), ja = f(Z.aguas, 2) === 1 ? 1 : 2;
+if (!(ba > 0 && ca > 0 && da > 0) || !(fa >= 0)) return { ok: false, motivo: "Geometria do galpão incompleta (vão, comprimento, pé-direito e inclinação).", pecas: [], quantidades: T([]), avisos: [] };
+var ka = Math.atan(fa), la = Math.cos(ka), ma = Math.sin(ka);
+var na = Z.apoio || {}, oa = Math.max(0, f(na.telha, 0)), pa = na.lateral || {}, qa = na.oitao || {};
+var ra = { esquerda: Math.max(0, f(pa.esquerda, 0)), direita: Math.max(0, f(pa.direita, 0)) }, sa = { frente: Math.max(0, f(qa.frente, 0)), fundo: Math.max(0, f(qa.fundo, 0)) };
+var ta = Math.max(0, f(Z.beiral, _.beiral)), ua = Math.max(0, f(Z.beiralOitao, _.beiralOitao));
+var va = !Z.cobertura || Z.cobertura.tipo === "sem" || Z.cobertura.telhaId === null;
+var wa = va ? null : z(Z.cobertura.telhaId || B());
+if (!va && !wa) $.push("Cobertura: a telha " + (Z.cobertura.telhaId || "?") + " não está no catálogo — a cobertura não foi desenhada.");
+var xa = {};
+w.forEach(function (Ra) {
+var Sa = (Z.faces || {})[Ra] || {}, Ta = J(Sa), Ua = { tipo: Ta, vaos: [] };
+if (Ta === "telha" || Ta === "misto") { Ua.telha = z(Sa.telhaId || (wa && wa.id) || B()); if (!Ua.telha) { $.push(x[Ra] + ": telha do fechamento fora do catálogo — a face não foi desenhada."); Ua.tipo = "aberto"; } }
+if (Ta === "misto" || Ta === "alvenaria" || Ta === "premoldado") {
+Ua.parede = A(Sa.paredeId || C(Ta, Sa.bloco));
+if (!Ua.parede || !(Ua.parede.espessura > 0)) { $.push(x[Ra] + ": a parede não está no catálogo — a alvenaria não foi desenhada."); Ua.parede = null; if (Ta !== "misto") Ua.tipo = "aberto"; }
+}
+Ua.h = Ta === "misto" ? j(f(Sa.alturaAlvenaria, _.alturaAlvenaria), 0, da) : 0;
+Ua.vaos = g(Sa.aberturas).map(function (Va) { return Va ? { s0: f(Va.s0, 0), s1: f(Va.s1, 0), b: f(Va.base, 0), h: f(Va.altura, 0) } : null; }).filter(function (Va) { return Va && Va.s1 - Va.s0 > t && Va.h > t; });
+xa[Ra] = Ua;
+});
+function ya(Ra) { var Sa = xa[Ra]; if (Sa.tipo === "aberto") return 0; return Math.max(Sa.telha && Sa.tipo !== "alvenaria" && Sa.tipo !== "premoldado" ? Sa.telha.tDesenho : 0, Sa.parede ? Sa.parede.espessura : 0); }
+function za(Ra, Sa, Ta) { return [ha + Ra, Sa, ia + Ta]; }
+function Aa(Ra) { return ja === 2 ? Math.min(Ra, ba - Ra) : Ra; }
+function Ba(Ra) { return da + fa * Aa(Ra) + oa / la; }
+var Ca = _.chapaAcessorio;
+function Da(Ra, Sa, Ta, Ua, Va, Wa, Xa) {
+return { chave: Ra, papel: Sa, nome: Sa + (Ta ? " — " + (x[Ta] || Ta) : ""), categoria: Ua, desenho: Va, ifc: Xa || "IFCCOVERING", ifcTipo: Wa, face: Ta || "cobertura",
+material: "rufo", textura: "", acimaSempre: Va === "IFCROOF", partida: true };
+}
+function Ea(Ra, Sa, Ta, Ua, Va) { H(Sa, Ta, Ua, Va, Ca, _.trechoMax).forEach(function (Wa, Xa) { var Ya = {}; Object.keys(Ra).forEach(function (Za) { Ya[Za] = Ra[Za]; }); Ya.chave = Ra.chave + "-" + Xa; Ya.dobrada = Wa.dobrada; Ya.comprimento = i(Wa.dobrada.L); aa.push(Ya); }); }
+var Fa = {};
+w.forEach(function (Ra) {
+var Sa = xa[Ra]; if (Sa.tipo === "aberto") return;
+var Ta = Ra === "esquerda" || Ra === "direita", Ua;
+if (Ta) {
+var Va = Ra === "esquerda", Wa = Va ? -ra.esquerda : ba + ra.direita, Xa = Ba(Wa);
+Ua = { ua: -sa.frente, ub: ca + sa.fundo, topo: function () { return Xa; }, quebras: [], n: [Va ? -1 : 1, 0, 0], P: function (db, eb) { return za(Wa, ga + eb, db); }, xF: Wa };
+} else {
+var Ya = Ra === "frente", Za = Ya ? -sa.frente : ca + sa.fundo;
+Ua = { ua: -(ra.esquerda + ya("esquerda")), ub: ba + ra.direita + ya("direita"), topo: Ba, quebras: ja === 2 ? [ba / 2] : [], n: [0, 0, Ya ? -1 : 1], P: function (db, eb) { return za(db, ga + eb, Za); }, zF: Za };
+}
+Fa[Ra] = Ua;
+var _a = { face: Ra, acimaSempre: false };
+if (Sa.parede && (Sa.tipo === "misto" || Sa.tipo === "alvenaria" || Sa.tipo === "premoldado")) {
+var $a = Sa.tipo === "misto" ? Sa.h : null;
+D({ ua: Ua.ua, ub: Ua.ub, v0: 0, topo: $a != null ? function () { return $a; } : Ua.topo, quebras: $a != null ? [] : Ua.quebras, vaos: Sa.vaos }).forEach(function (db, eb) {
+var fb = Sa.tipo === "premoldado", gb = { chave: "alv-" + Ra + "-" + eb, papel: fb ? "Painel pré-moldado" : "Alvenaria", nome: (fb ? "Painel pré-moldado" : "Alvenaria") + " — " + x[Ra], categoria: "paredes", desenho: "IFCWALL", ifc: "IFCWALL", ifcTipo: fb ? "ELEMENTEDWALL" : "SOLIDWALL",
+material: fb ? "concreto" : "alvenaria", textura: Sa.parede.textura, parede: M(Sa.parede) };
+Object.keys(_a).forEach(function (hb) { gb[hb] = _a[hb]; });
+aa.push(K(gb, db, Ua.P, Ua.n, [0, 1, 0], Sa.parede.espessura));
+});
+}
+if (Sa.telha && (Sa.tipo === "telha" || Sa.tipo === "misto")) {
+D({ ua: Ua.ua, ub: Ua.ub, v0: Sa.h, topo: Ua.topo, quebras: Ua.quebras, vaos: Sa.vaos }).forEach(function (db, eb) {
+var fb = { chave: "fech-" + Ra + "-" + eb, papel: "Telha de fechamento", nome: "Telha de fechamento — " + x[Ra], categoria: "paredes", desenho: "IFCWALL", ifc: "IFCCOVERING", ifcTipo: "CLADDING",
+material: "telha", textura: Sa.telha.textura, telha: L(Sa.telha) };
+Object.keys(_a).forEach(function (gb) { fb[gb] = _a[gb]; });
+aa.push(K(fb, db, Ua.P, Ua.n, [0, 1, 0], Sa.telha.tDesenho));
+});
+if (Sa.tipo === "misto" && Sa.parede && Sa.h > t) {
+var ab = Ua.n, bb = Sa.parede.espessura, cb = Sa.telha.tDesenho;
+I(Ua.ua, Ua.ub, Sa.h, Sa.vaos).forEach(function (db, eb) {
+var fb = l(Ua.P(db[0], Sa.h), n(ab, bb)), gb = l(Ua.P(db[1], Sa.h), n(ab, bb));
+var hb = r(m(gb, fb)), ib = [0, 1, 0], jb = o(p(hb, ib), ab) >= 0 ? 1 : -1;
+Ea(Da("ping-" + Ra + "-" + eb, "Rufo de transição (pingadeira)", Ra, "paredes", "IFCWALL", "MOLDING"), fb, gb, ib,
+[[-jb * (bb - cb), Ca / 2], [jb * _.pingAba, Ca / 2], [jb * _.pingAba, Ca / 2 - _.pingQueda]]);
+});
+}
+}
+});
+var Ga = [];
+if (wa) {
+var Ha = wa.tDesenho, Ia = ra.esquerda + ya("esquerda") + ta, Ja = ra.direita + ya("direita") + ta;
+var Ka = -(sa.frente + ya("frente") + ua), La = ca + sa.fundo + ya("fundo") + ua, Ma = La - Ka;
+Ga = ja === 2 ? [{ lado: "esquerda", x0: -Ia, x1: ba / 2 }, { lado: "direita", x0: ba + Ja, x1: ba / 2 }] : [{ lado: "unica", x0: -Ia, x1: ba + Ja }];
+if (wa.inclMin != null && ea + 1e-9 < wa.inclMin) $.push("Cobertura: a " + wa.nome + " pede inclinação mínima de " + k(wa.inclMin, 1) + " % (o telhado tem " + k(ea, 1) + " %) — " + (wa.fonte || "catálogo") + ".");
+Ga.forEach(function (Ra) {
+var Sa = Ra.x1 > Ra.x0 ? 1 : -1, Ta = r([Sa * la, ma, 0]), Ua = r([-Sa * ma, la, 0]);
+var Va = function ($a, ab) { return za($a, ga + Ba($a), ab); }, Wa = Math.abs(Ra.x1 - Ra.x0) / la;
+var Xa = [Va(Ra.x0, Ka), Va(Ra.x0, La), Va(Ra.x1, La), Va(Ra.x1, Ka)], Ya = F(Xa, [], Ua, Ta); Ya.t = h(Ha);
+var Za = Ma * Wa, _a = { chave: "cob-" + Ra.lado, papel: "Telha de cobertura", nome: "Telha de cobertura — água " + (Ra.lado === "unica" ? "única" : Ra.lado), categoria: "coberturas", desenho: "IFCROOF", ifc: "IFCCOVERING", ifcTipo: "ROOFING",
+face: "cobertura", material: "telha", textura: wa.textura, acimaSempre: true, telha: L(wa), chapa: Ya, area: i(Za),
+peso: wa.peso != null ? i(Za * wa.peso) : null, massa: wa.peso != null ? i(Za * wa.peso / u) : null };
+if (wa.larguraUtil > 0) { _a.modulo = wa.larguraUtil; _a.nPecas = Math.ceil(Ma / wa.larguraUtil - 1e-6); _a.comprimentoPeca = i(Wa); }
+Ra.d = Ta; Ra.n = Ua; Ra.Lv = Wa; Ra.Pb = Va;
+aa.push(_a);
+});
+if (wa.peso == null) $.push("Cobertura: a " + wa.nome + " não tem peso no catálogo — a peça fica sem peso.");
+if (!(wa.larguraUtil > 0)) $.push("Cobertura: a " + wa.nome + " não traz a largura útil no catálogo — sem o número de telhas nem as juntas no desenho.");
+$.push("Telha inteira do beiral à cumeeira (" + k(Ga[0].Lv, 2) + " m na água): o catálogo não traz o comprimento máximo de peça nem o transpasse longitudinal — confirme com o fabricante (o transpasse lateral já está na largura útil).");
+if (ja === 2) {
+var Na = ga + Ba(ba / 2) + Ha / la, Oa = _.cumeeiraAba;
+Ea(Da("cumeeira", "Cumeeira", null, "coberturas", "IFCROOF", "ROOFING"), za(ba / 2, Na, Ka), za(ba / 2, Na, La), [0, 1, 0],
+[[Oa * la, -Oa * ma + Ca / 2], [0, Ca / 2], [-Oa * la, -Oa * ma + Ca / 2]]);
+}
+["frente", "fundo"].forEach(function (Ra) {
+var Sa = Ra === "frente" ? Ka : La, Ta = [0, 0, Ra === "frente" ? 1 : -1];
+Ga.forEach(function (Ua) {
+var Va = Ua.Pb(Ua.x0, Sa), Wa = Ua.Pb(Ua.x1, Sa), Xa = p(Ua.d, Ua.n), Ya = o(Xa, Ta) >= 0 ? 1 : -1;
+Ea(Da("rufo-" + Ra + "-" + Ua.lado, "Rufo de empena", Ra, "coberturas", "IFCROOF", "MOLDING"), Va, Wa, Ua.n,
+[[Ya * _.rufoAba, Ha + Ca / 2], [-Ya * Ca / 2, Ha + Ca / 2], [-Ya * Ca / 2, Ha - _.rufoQueda]]);
+});
+});
+if (Z.calha) {
+var Pa = ja === 2 ? ["esquerda", "direita"] : ["esquerda"];
+Pa.forEach(function (Ra) {
+var Sa = Ra === "esquerda" ? -Ia : ba + Ja, Ta = [Ra === "esquerda" ? -1 : 1, 0, 0], Ua = ga + Ba(Sa) - 0.02;
+var Va = za(Sa, Ua, Ka), Wa = za(Sa, Ua, La), Xa = r(m(Wa, Va)), Ya = o(p(Xa, [0, 1, 0]), Ta) >= 0 ? 1 : -1, Za = _.calhaLargura / 2;
+Ea(Da("calha-" + Ra, "Calha", null, "coberturas", "IFCROOF", "GUTTER", "IFCPIPESEGMENT"), Va, Wa, [0, 1, 0],
+[[-Ya * Za, 0], [-Ya * Za, -_.calhaAltura], [Ya * Za, -_.calhaAltura], [Ya * Za, 0]]);
+});
+$.push("Calha: seção de partida (" + k(_.calhaLargura * 100, 0) + " × " + k(_.calhaAltura * 100, 0) + " cm) só para o desenho — a seção é do projeto de águas pluviais (NBR 10844).");
+}
+}
+if (wa) w.forEach(function (Ra) {
+var Sa = xa[Ra], Ta = Fa[Ra]; if (!Ta || Sa.tipo === "aberto") return;
+var Ua = ya(Ra), Va = Ta.n, Wa = Ra === "esquerda" || Ra === "direita";
+if (Wa) {
+var Xa = Ta.topo(), Ya = l(Ta.P(Ta.ua, Xa), n(Va, Ua)), Za = l(Ta.P(Ta.ub, Xa), n(Va, Ua)), _a = r(m(Za, Ya)), $a = o(p(_a, [0, 1, 0]), Va) >= 0 ? 1 : -1;
+Ea(Da("contra-" + Ra, "Contra-rufo", Ra, "paredes", "IFCWALL", "MOLDING"), Ya, Za, [0, 1, 0], [[0, -_.contraAba], [0, 0], [$a * _.contraQueda, 0]]);
+} else {
+var ab = ja === 2 ? [[Ta.ua, ba / 2], [Ta.ub, ba / 2]] : [[Ta.ua, Ta.ub]];
+ab.forEach(function (bb, cb) {
+var db = l(Ta.P(bb[0], Ta.topo(bb[0])), n(Va, Ua)), eb = l(Ta.P(bb[1], Ta.topo(bb[1])), n(Va, Ua)), fb = r(m(eb, db));
+var gb = r(m([0, 1, 0], n(fb, o([0, 1, 0], fb)))), hb = o(p(fb, gb), Va) >= 0 ? 1 : -1;
+Ea(Da("contra-" + Ra + "-" + cb, "Contra-rufo", Ra, "paredes", "IFCWALL", "MOLDING"), db, eb, gb, [[0, -_.contraAba], [0, 0], [hb * _.contraQueda, 0]]);
+});
+}
+});
+[["esquerda", "frente"], ["esquerda", "fundo"], ["direita", "frente"], ["direita", "fundo"]].forEach(function (Ra) {
+var Sa = xa[Ra[0]], Ta = xa[Ra[1]], Ua = Fa[Ra[0]], Va = Fa[Ra[1]];
+if (!Ua || !Va || !Sa.telha || !Ta.telha || Sa.tipo === "alvenaria" || Ta.tipo === "alvenaria" || Sa.tipo === "premoldado" || Ta.tipo === "premoldado") return;
+var Wa = Va.ua === undefined ? 0 : (Ra[0] === "esquerda" ? Va.ua : Va.ub), Xa = Va.zF + Va.n[2] * ya(Ra[1]);
+var Ya = ga + Math.max(Sa.h, Ta.h), Za = ga + Math.min(Ua.topo(), Va.topo(Wa)); if (!(Za - Ya > 0.1)) return;
+var _a = Ua.n, $a = Va.n, ab = za(Wa, Ya, Xa), bb = za(Wa, Za, Xa), cb = p([0, 1, 0], $a), db = o(cb, _a) >= 0 ? 1 : -1;
+Ea(Da("canto-" + Ra[0] + "-" + Ra[1], "Arremate de canto", Ra[1], "paredes", "IFCWALL", "MOLDING"), ab, bb, $a,
+[[-db * _.cantoAba, Ca / 2], [db * Ca / 2, Ca / 2], [db * Ca / 2, Ca / 2 - _.cantoAba]]);
+});
+var Qa = !aa.length;
+return { ok: true, pecas: aa, quantidades: T(aa), avisos: $, vazio: Qa, telhas: { cobertura: L(wa) }, partida: _ };
+}
+function O(Z, _, $) {
+$ = $ || {};
+var aa = [], ba = [];
+if (!Z || !g(Z.faces).length) return { ok: false, motivo: "A estrutura não tem faces no envoltório.", pecas: [], quantidades: T([]), avisos: [] };
+var ca = b("AcoEnvoltorio", "./acoenvoltorio.js"), da = g($.membros), ea = f($.apoio, 0.10), fa = $.afastamento || {};
+var ga = {}; da.forEach(function (oa) { ga[oa.id] = oa; });
+var ha = (_ && _.faces) || {};
+function ia(oa, pa) { return z((pa && pa.telha) || (ca && oa && oa.grupoTelha ? ca.telhaPadrao(oa.grupoTelha) : null) || B()); }
+Z.faces.forEach(function (oa, pa) {
+if (Z.tipo === "plano" && pa > 0) return;
+var qa = ha[oa.id] || {}, ra = ca ? ca.fechamentoDe(qa.tipo) : null, sa = ra ? ra.id : String(qa.tipo || "aberta");
+if (!ra || !ra.fechada) return;
+var ta = oa.a, ua = oa.b, va = f(oa.L, 0); if (!(va > t)) return;
+var wa = [(ua[0] - ta[0]) / va, (ua[1] - ta[1]) / va], xa = [f(oa.normal[0], 0), 0, f(oa.normal[1], 0)], ya = Math.max(0, f(fa[oa.id], 0.10));
+var za = f(oa.hBase, 0), Aa = f(oa.hTopo, za + 3);
+var Ba = g(oa.membros).map(function (Na) { return ga[Na]; }).filter(function (Na) { return Na && Math.abs(f(Na.X && Na.X[1], 0)) < 0.95; }).map(function (Na) {
+function Oa(Pa) { return (Pa[0] - ta[0]) * wa[0] + (Pa[2] - ta[1]) * wa[1]; }
+return [Oa(Na.a), Na.a[1], Oa(Na.b), Na.b[1]];
+});
+var Ca = [0, va]; Ba.forEach(function (Na) { Ca.push(Na[0], Na[2]); });
+Ca = Ca.filter(function (Na) { return Na >= -t && Na <= va + t; }).map(function (Na) { return j(Na, 0, va); }).sort(function (Na, Oa) { return Na - Oa; });
+function Da(Na) {
+var Oa = null;
+Ba.forEach(function (Pa) { var Qa = Math.min(Pa[0], Pa[2]), Ra = Math.max(Pa[0], Pa[2]); if (Na < Qa - 1e-6 || Na > Ra + 1e-6) return; var Sa = Ra - Qa > 1e-9 ? (Na - Pa[0]) / (Pa[2] - Pa[0]) : 0, Ta = Pa[1] + (Pa[3] - Pa[1]) * Sa; if (Oa == null || Ta > Oa) Oa = Ta; });
+return Oa == null ? Aa : Oa;
+}
+function Ea(Na) { return Da(Na) - za; }
+var Fa = function (Na, Oa) { return [ta[0] + wa[0] * Na + xa[0] * ya, za + Oa, ta[1] + wa[1] * Na + xa[2] * ya]; };
+var Ga = sa === "misto", Ha = sa === "alvenaria", Ia = sa === "pre-moldado", Ja = (Ga || Ha) ? j(f(qa.h, oa.altura), 0, Aa - za) : 0;
+var Ka = (sa === "telha-trapezoidal" || sa === "telha-sanduiche" || Ga) ? ia(ra, qa) : null;
+var La = (Ga || Ha || Ia) ? A(C(Ia ? "premoldado" : "alvenaria", "vedacao-concreto")) : null;
+var Ma = oa.nome || ("face " + (pa + 1));
+if (La && La.espessura > 0) {
+D({ ua: 0, ub: va, v0: 0, topo: (Ga || Ha) ? function () { return Ja; } : Ea, quebras: (Ga || Ha) ? [] : Ca, vaos: [] }).forEach(function (Na, Oa) {
+aa.push(K({ chave: "alv-" + oa.id + "-" + Oa, papel: Ia ? "Painel pré-moldado" : "Alvenaria", nome: (Ia ? "Painel pré-moldado" : "Alvenaria") + " — " + Ma, categoria: "paredes", desenho: "IFCWALL", ifc: "IFCWALL", ifcTipo: Ia ? "ELEMENTEDWALL" : "SOLIDWALL",
+face: oa.id, material: Ia ? "concreto" : "alvenaria", textura: La.textura, acimaSempre: false, parede: M(La) }, Na, Fa, xa, [0, 1, 0], La.espessura));
+});
+if (Ha && Ja < Aa - za - t) ba.push(Ma + ": alvenaria até " + k(Ja, 2) + " m e aberta acima (o fechamento escolhido).");
+}
+if (Ka) {
+D({ ua: 0, ub: va, v0: Ja, topo: Ea, quebras: Ca, vaos: [] }).forEach(function (Na, Oa) {
+aa.push(K({ chave: "fech-" + oa.id + "-" + Oa, papel: "Telha de fechamento", nome: "Telha de fechamento — " + Ma, categoria: "paredes", desenho: "IFCWALL", ifc: "IFCCOVERING", ifcTipo: "CLADDING",
+face: oa.id, material: "telha", textura: Ka.textura, acimaSempre: false, telha: L(Ka) }, Na, Fa, xa, [0, 1, 0], Ka.tDesenho));
+});
+}
+});
+var ja = ca ? ca.coberturaDe(_ && _.cobertura && _.cobertura.tipo) : { id: "sem" };
+if (ja.id !== "sem" && Z.cobertura && g(Z.contorno).length >= 3) {
+var ka = z((_.cobertura && _.cobertura.telha) || (ca ? ca.telhaPadrao(ja.grupoTelha) : null) || B());
+if (!ka) ba.push("Cobertura: telha fora do catálogo — não desenhada.");
+else {
+var la = Z.contorno.map(function (oa) { return [oa[0], oa[1]]; }), ma = Math.max(0, f($.beiral, 0));
+if (ma > 0) la = S(la, ma);
+var na = [];
+if (Z.cobertura.tipo === "plana") na.push({ A: 0, B: 0, C: f(Z.cobertura.cota, 0) });
+else na = P(g(Z.cobertura.vigas).map(function (oa) { return da.filter(function (pa) { return String(pa.peca) === String(oa); }); }).reduce(function (oa, pa) { return oa.concat(pa); }, []));
+if (!na.length) ba.push("Cobertura: não deu para tirar o plano do telhado das vigas do topo — não desenhada.");
+na.forEach(function (oa, pa) {
+var qa = la.slice();
+na.forEach(function (Ba, Ca) { if (Ca !== pa) qa = R(qa, oa, Ba); });
+if (qa.length < 3 || Math.abs(s(qa)) < 0.01) return;
+if (s(qa) < 0) qa.reverse();
+var ra = r([-oa.A, 1, -oa.B]), sa = ra[1], ta = Math.sqrt(oa.A * oa.A + oa.B * oa.B);
+var ua = ta > 1e-6 ? r([oa.A / ta, (oa.A * oa.A + oa.B * oa.B) / ta, oa.B / ta]) : [0, 0, -1];
+var va = qa.map(function (Ba) { return [Ba[0], oa.A * Ba[0] + oa.B * Ba[1] + oa.C + ea / sa, Ba[1]]; }), wa = F(va, [], ra, ua); wa.t = h(ka.tDesenho);
+var xa = Math.abs(s(wa.contorno)), ya = { chave: "cob-" + pa, papel: "Telha de cobertura", nome: "Telha de cobertura — água " + (pa + 1), categoria: "coberturas", desenho: "IFCROOF", ifc: "IFCCOVERING", ifcTipo: "ROOFING",
+face: "cobertura", material: "telha", textura: ka.textura, acimaSempre: true, telha: L(ka), chapa: wa, area: i(xa),
+peso: ka.peso != null ? i(xa * ka.peso) : null, massa: ka.peso != null ? i(xa * ka.peso / u) : null };
+if (ka.larguraUtil > 0) { var za = wa.contorno.map(function (Ba) { return Ba[0]; }), Aa = wa.contorno.map(function (Ba) { return Ba[1]; }); ya.modulo = ka.larguraUtil; ya.nPecas = Math.ceil((Math.max.apply(null, za) - Math.min.apply(null, za)) / ka.larguraUtil - 1e-6); ya.comprimentoPeca = i(Math.max.apply(null, Aa) - Math.min.apply(null, Aa)); }
+aa.push(ya);
+});
+}
+}
+return { ok: true, pecas: aa, quantidades: T(aa), avisos: ba, vazio: !aa.length };
+}
+function P(Z) {
+var _ = [];
+Z.forEach(function ($) {
+var aa = $.a[1] <= $.b[1] ? $.a : $.b, ba = aa === $.a ? $.b : $.a, ca = ba[0] - aa[0], da = ba[2] - aa[2], ea = Math.sqrt(ca * ca + da * da); if (!(ea > 1e-6)) return;
+var fa = [ca / ea, da / ea], ga = _.filter(function (ha) { return ha.s[0] * fa[0] + ha.s[1] * fa[1] > Math.cos(20 * Math.PI / 180); })[0];
+if (!ga) { ga = { s: fa, pts: [] }; _.push(ga); }
+ga.pts.push($.a, $.b);
+});
+return _.map(function ($) { return Q($.pts, $.s); }).filter(Boolean);
+}
+function Q(Z, _) {
+var $ = Z.length; if ($ < 2) return null;
+var aa = 0, ba = 0, ca = 0, da = 0, ea = 0, fa = 0, ga = 0, ha = 0;
+Z.forEach(function (ta) { aa += ta[0]; ba += ta[2]; ca += ta[1]; da += ta[0] * ta[0]; ea += ta[2] * ta[2]; fa += ta[0] * ta[2]; ga += ta[0] * ta[1]; ha += ta[2] * ta[1]; });
+var ia = [[da, fa, aa], [fa, ea, ba], [aa, ba, $]], ja = [ga, ha, ca];
+var ka = function (ta) { return ta[0][0] * (ta[1][1] * ta[2][2] - ta[1][2] * ta[2][1]) - ta[0][1] * (ta[1][0] * ta[2][2] - ta[1][2] * ta[2][0]) + ta[0][2] * (ta[1][0] * ta[2][1] - ta[1][1] * ta[2][0]); };
+var la = ka(ia);
+if (Math.abs(la) > 1e-9 * Math.max(1, Math.abs(da * ea))) {
+var ma = function (ta) { return ia.map(function (ua, va) { var wa = ua.slice(); wa[ta] = ja[va]; return wa; }); };
+return { A: ka(ma(0)) / la, B: ka(ma(1)) / la, C: ka(ma(2)) / la };
+}
+var na = Z.map(function (ta) { return ta[0] * _[0] + ta[2] * _[1]; }), oa = na.reduce(function (ta, ua) { return ta + ua; }, 0) / $, pa = ca / $, qa = 0, ra = 0;
+Z.forEach(function (ta, ua) { qa += (na[ua] - oa) * (ta[1] - pa); ra += (na[ua] - oa) * (na[ua] - oa); });
+var sa = ra > 1e-12 ? qa / ra : 0;
+return { A: sa * _[0], B: sa * _[1], C: pa - sa * oa };
+}
+function R(Z, _, $) {
+function aa(ia, ja) { return (_.A - $.A) * ia + (_.B - $.B) * ja + (_.C - $.C); }
+var ba = [];
+for (var ca = 0; ca < Z.length; ca++) {
+var da = Z[ca], ea = Z[(ca + 1) % Z.length], fa = aa(da[0], da[1]), ga = aa(ea[0], ea[1]);
+if (fa <= 1e-9) ba.push(da);
+if ((fa < -1e-9 && ga > 1e-9) || (fa > 1e-9 && ga < -1e-9)) { var ha = fa / (fa - ga); ba.push([da[0] + (ea[0] - da[0]) * ha, da[1] + (ea[1] - da[1]) * ha]); }
+}
+return ba;
+}
+function S(Z, _) {
+if (s(Z) < 0) Z = Z.slice().reverse();
+var $ = Z.length, aa = [];
+for (var ba = 0; ba < $; ba++) { var ca = Z[ba], da = Z[(ba + 1) % $], ea = da[0] - ca[0], fa = da[1] - ca[1], ga = Math.sqrt(ea * ea + fa * fa) || 1, ha = fa / ga, ia = -ea / ga; aa.push({ p: [ca[0] + ha * _, ca[1] + ia * _], v: [ea, fa] }); }
+var ja = [];
+for (var ka = 0; ka < $; ka++) {
+var la = aa[(ka - 1 + $) % $], ma = aa[ka], na = la.v[0] * ma.v[1] - la.v[1] * ma.v[0];
+if (Math.abs(na) < 1e-12) { ja.push(ma.p); continue; }
+var oa = ((ma.p[0] - la.p[0]) * ma.v[1] - (ma.p[1] - la.p[1]) * ma.v[0]) / na; ja.push([la.p[0] + la.v[0] * oa, la.p[1] + la.v[1] * oa]);
+}
+return ja;
+}
+function T(Z) {
+var _ = { porPapel: {}, cobertura: { area: 0, peso: 0, massa: 0, telhas: 0 }, fechamento: { area: 0, peso: 0, massa: 0, telhas: 0, porFace: {} }, paredes: { area: 0, peso: 0, massa: 0 }, lineares: {}, pecas: 0 };
+g(Z).forEach(function (aa) {
+var ba = aa && aa.vedacao ? aa.vedacao : aa; if (!ba || !ba.papel) return;
+_.pecas++;
+var ca = _.porPapel[ba.papel] = _.porPapel[ba.papel] || { n: 0, area: 0, peso: 0, massa: 0, comprimento: 0, telhas: 0 };
+ca.n++; ca.area += f(ba.area, 0); ca.peso += f(ba.peso, 0); ca.massa += f(ba.massa, 0); ca.comprimento += f(ba.comprimento, 0); ca.telhas += f(ba.nPecas, 0);
+if (ba.papel === "Telha de cobertura") { _.cobertura.area += f(ba.area, 0); _.cobertura.peso += f(ba.peso, 0); _.cobertura.massa += f(ba.massa, 0); _.cobertura.telhas += f(ba.nPecas, 0); }
+else if (ba.papel === "Telha de fechamento") {
+_.fechamento.area += f(ba.area, 0); _.fechamento.peso += f(ba.peso, 0); _.fechamento.massa += f(ba.massa, 0); _.fechamento.telhas += f(ba.nPecas, 0);
+var da = _.fechamento.porFace[ba.face] = _.fechamento.porFace[ba.face] || { area: 0, peso: 0 }; da.area += f(ba.area, 0); da.peso += f(ba.peso, 0);
+} else if (ba.papel === "Alvenaria" || ba.papel === "Painel pré-moldado") { _.paredes.area += f(ba.area, 0); _.paredes.peso += f(ba.peso, 0); _.paredes.massa += f(ba.massa, 0); }
+else if (f(ba.comprimento, 0) > 0) _.lineares[ba.papel] = (_.lineares[ba.papel] || 0) + f(ba.comprimento, 0);
+});
+function $(aa) { Object.keys(aa).forEach(function (ba) { if (typeof aa[ba] === "number") aa[ba] = i(aa[ba]); else if (aa[ba] && typeof aa[ba] === "object") $(aa[ba]); }); }
+$(_);
+return _;
+}
+function U(Z) {
+var _ = d(); if (!_) return { erro: "O motor de peças (js/metalpeca.js) não carregou." };
+var $;
+if (Z.chapa) $ = _.chapa({ origem: Z.chapa.origem, ex: Z.chapa.ex, ey: Z.chapa.ey, t: Z.chapa.t, contorno: Z.chapa.contorno, recortes: Z.chapa.recortes, aco: "-", papel: Z.papel, nome: Z.nome });
+else if (Z.dobrada) $ = _.perfil({ origem: Z.dobrada.origem, ex: Z.dobrada.ex, ey: Z.dobrada.ey, perfil: { forma: "dobrada", pts: Z.dobrada.pts.map(function (ba) { return { x: ba[0], y: ba[1] }; }), t: Z.dobrada.t, ri: Z.dobrada.ri, rot: Z.papel }, L: Z.dobrada.L, papel: Z.papel, nome: Z.nome, aco: "Aço galvanizado (partida)" });
+else return { erro: "Peça de vedação sem geometria." };
+if (!$ || $.erro) return { erro: ($ && $.erro) || "A peça de vedação ficou sem geometria." };
+$.tipo = "vedacao"; $.ifc = Z.ifc || "IFCCOVERING";
+var aa = {};
+["chave", "papel", "nome", "categoria", "desenho", "ifcTipo", "face", "material", "textura", "acimaSempre", "area", "peso", "massa", "comprimento", "modulo", "nPecas", "comprimentoPeca", "telha", "parede", "partida"].forEach(function (ba) { if (Z[ba] != null) aa[ba] = Z[ba]; });
+$.vedacao = aa;
+if (aa.massa != null) { $.massa = aa.massa; if ($.medidas) $.medidas.massa = aa.massa; }
+if (aa.area != null) { $.area = aa.area; if ($.medidas) $.medidas.area = aa.area; }
+if (aa.comprimento != null && $.medidas) $.medidas.comprimento = aa.comprimento;
+return $;
+}
+function V(Z) {
+var _ = Z && Z.vedacao, $ = Z && Z.metal, aa = d();
+if (!_ || !$ || $.kind !== "chapa" || !(f(_.modulo, 0) > 0.05) || !aa || !aa.quadro) return [];
+var ba = g($.contorno).map(function (ra) { return Array.isArray(ra) ? ra : [ra.u, ra.v]; }), ca = g($.recortes).map(function (ra) { return g(ra.pts || ra).map(function (sa) { return Array.isArray(sa) ? sa : [sa.u, sa.v]; }); });
+if (ba.length < 3) return [];
+var da = ba.map(function (ra) { return ra[0]; }), ea = Math.min.apply(null, da), fa = Math.max.apply(null, da), ga = f(_.modulo, 1), ha = aa.quadro(Z), ia = f($.t, 0) + 0.008, ja = [];
+var ka = [ba].concat(ca);
+for (var la = 1; ea + la * ga < fa - 0.02 && la < 2000; la++) {
+var ma = ea + la * ga, na = [];
+ka.forEach(function (ra) { for (var sa = 0; sa < ra.length; sa++) { var ta = ra[sa], ua = ra[(sa + 1) % ra.length]; if ((ta[0] - ma) * (ua[0] - ma) < 0) na.push(ta[1] + (ua[1] - ta[1]) * (ma - ta[0]) / (ua[0] - ta[0])); } });
+na.sort(function (ra, sa) { return ra - sa; });
+for (var oa = 0; oa + 1 < na.length; oa += 2) {
+if (na[oa + 1] - na[oa] < 0.02) continue;
+var pa = l(l(l(ha.O, n(ha.X, ma)), n(ha.Y, na[oa])), n(ha.Z, ia)), qa = l(l(l(ha.O, n(ha.X, ma)), n(ha.Y, na[oa + 1])), n(ha.Z, ia));
+ja.push([pa[0], pa[1], pa[2], qa[0], qa[1], qa[2]]);
+}
+}
+return ja;
+}
+var W = { porChapa: 4, crista: 0.28, vale: 0.36, emenda: 0.006 };
+function X(Z) {
+var _ = Z && Z.vedacao, $ = Z && Z.metal, aa = d(), ba = _ && _.telha;
+if (!_ || _.material !== "telha" || !ba || !$ || $.kind !== "chapa" || !aa || !aa.quadro) return null;
+if (!/trapez/i.test(String(ba.nome || "") + " " + String(ba.id || ""))) return null;
+var ca = f(ba.larguraUtil, 0), da = f(ba.alturaOnda, 0) / 1000; if (!(ca > 0.2) || !(da > 0.005)) return null;
+var ea = g($.contorno).map(function (Sa) { return Array.isArray(Sa) ? Sa : [Sa.u, Sa.v]; }); if (ea.length < 3) return null;
+var fa = aa.quadro(Z), ga = ca / W.porChapa, ha = ea.map(function (Sa) { return Sa[0]; }), ia = Math.min.apply(null, ha), ja = Math.max.apply(null, ha);
+var ka = ga * W.vale / 2, la = ga / 2 - ga * W.crista / 2, ma = [[0, 0], [ka, 0], [la, da], [ga - la, da], [ga - ka, 0], [ga, 0]];
+function na(Sa) {
+var Ta = []; for (var Ua = 0; Ua < ea.length; Ua++) { var Va = ea[Ua], Wa = ea[(Ua + 1) % ea.length]; if ((Va[0] - Sa) * (Wa[0] - Sa) < 0 || Va[0] === Sa && Wa[0] !== Sa) Ta.push(Va[1] + (Wa[1] - Va[1]) * (Sa - Va[0]) / ((Wa[0] - Va[0]) || 1e-12)); }
+Ta.sort(function (Xa, Ya) { return Xa - Ya; }); return Ta.length >= 2 ? [Ta[0], Ta[Ta.length - 1]] : null;
+}
+function oa(Sa, Ta, Ua) { return [fa.O[0] + fa.X[0] * Sa + fa.Y[0] * Ta + fa.Z[0] * Ua, fa.O[1] + fa.X[1] * Sa + fa.Y[1] * Ta + fa.Z[1] * Ua, fa.O[2] + fa.X[2] * Sa + fa.Y[2] * Ta + fa.Z[2] * Ua]; }
+var pa = [], qa = null, ra = 0, sa = 0, ta = 0, ua = W.porChapa * 5; String(Z.id || _.chave || "").split("").forEach(function (Sa) { ta = (ta * 31 + Sa.charCodeAt(0)) % 9973; });
+for (var va = ia; va < ja - 1e-6; va += ga, sa++) {
+if (sa % ua === 0) { qa = { pos: [], cor: [], longe: { pos: [], cor: [] } }; pa.push(qa); }
+var wa = Math.floor(sa / W.porChapa), xa = 0.93 + 0.07 * (((wa * 7919 + ta) % 97) / 96), ya = sa % W.porChapa === W.porChapa - 1 ? W.emenda : 0;
+for (var za = 0; za + 1 < ma.length; za++) {
+var Aa = va + ma[za][0], Ba = va + ma[za + 1][0]; if (Aa >= ja) break; if (Ba > ja) Ba = ja;
+var Ca = na(Aa + 1e-7), Da = na(Ba - 1e-7); if (!Ca || !Da || Ca[1] - Ca[0] < 0.005 || Da[1] - Da[0] < 0.005) continue;
+var Ea = ma[za][1] + (ma[za][1] > 0 ? ya : 0), Fa = ma[za + 1][1] + (ma[za + 1][1] > 0 ? ya : 0);
+var Ga = oa(Aa, Ca[0], Ea), Ha = oa(Ba, Da[0], Fa), Ia = oa(Ba, Da[1], Fa), Ja = oa(Aa, Ca[1], Ea);
+[Ga, Ha, Ia, Ga, Ia, Ja].forEach(function (Sa) { qa.pos.push(Sa[0], Sa[1], Sa[2]); qa.cor.push(xa, xa, xa); }); ra += 2;
+}
+var Ka = Math.min(va + ga, ja), La = na(va + 1e-7), Ma = na(Ka - 1e-7);
+if (La && Ma && La[1] - La[0] >= 0.005 && Ma[1] - Ma[0] >= 0.005) { var Na = oa(va, La[0], da / 2), Oa = oa(Ka, Ma[0], da / 2), Pa = oa(Ka, Ma[1], da / 2), Qa = oa(va, La[1], da / 2);
+[Na, Oa, Pa, Na, Pa, Qa].forEach(function (Sa) { qa.longe.pos.push(Sa[0], Sa[1], Sa[2]); qa.longe.cor.push(0.95, 0.95, 0.95); }); }
+}
+pa = pa.filter(function (Sa) { return Sa.pos.length; });
+var Ra = [].concat.apply([], pa.map(function (Sa) { return Sa.pos; }));
+return { blocos: pa, pos: Ra, tris: ra, passo: ga, partida: { nervurasPorChapa: W.porChapa, crista: W.crista, vale: W.vale, texto: "nervuras: 4 por largura útil e proporção crista/vale de PARTIDA (o catálogo traz só a largura útil e a altura da onda)" } };
+}
+var Y = { PARTIDA: v, FACES: w, KN_POR_KG: u, galpao: N, estrutura: O, quantidades: T, caixa: U, juntas: V, nervuras: X, NERV: W,
+dadosTelha: z, dadosParede: A, telhaPadrao: B, tipoFace: J,
+_int: { painelComVaos: D, areaLiq: E, livresNaLinha: I, planoMQ: Q, recortarMeioPlano: R, afastarPoligono: S, area2: s } };
+a.AcoVedacao = Y;
+if (typeof module !== "undefined" && module.exports) module.exports = Y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

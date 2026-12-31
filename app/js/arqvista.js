@@ -1,414 +1,348 @@
-/* =====================================================================
- * arqvista.js — A VISTA REAL DO MODELO DENTRO DA PRANCHA DE ARQUITETURA (ES5)
- *
- * Por que existe (29/12/2026, pedido do Rogério: "as pranchas de arquitetura estão com cara de programa simples"):
- * a prancha gerada desenhava a casa por conta própria — retângulo no lugar da poltrona, vão de porta com dois traços,
- * corte e fachada de caixas — enquanto a tela, ao lado, mostrava a MESMA casa com o caixilho, a bacia e a escada de
- * verdade. Agora a planta, o corte e a fachada da folha são a vista do modelo; a prancha continua dona do que é dela
- * (cotas, nomes, etiquetas, níveis, títulos e carimbo).
- *
- *   ArqVista.provedor()                 → { planta(q), corte(q) } lendo o modelo aberto, ou null (sem tela: Node, teste)
- *       planta({ y, corte, abaixo, den, so, semAcima })     y = cota de mundo do piso; so = RegExp de categorias
- *       corte({ ax, az, bx, bz, prof, elevacao, den })      a linha a→b, olhando para a ESQUERDA de quem vai de a para b
- *   ArqVista.achatar(svg)               → { caminhos: [...], caixa: [x0, y0, x1, y1] }     (PURO: só lê o SVG)
- *   ArqVista.recortar(vista, [x0,y0,x1,y1])                                                (PURO)
- *   ArqVista.desenhar(D, vista, P, k)   põe no Desenho D; P(x, y) → [X, Y] mm de papel, k = mm de papel por metro
- *
- * ⚠ A folha só aceita coordenada ABSOLUTA em mm, sem transform: o arranjo (js/arqdiagrama.js deslocarBloco) muda o
- *   desenho de lugar reescrevendo números, e o DXF (js/arqcad.js partesPath) só lê path com M, L e Z. Por isso a curva
- *   vira segmento aqui, e o caminho de uma parte só sai como <polyline>/<polygon>.
- * Teste: tools/test-arqvista.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function n3(v) { return String(Math.round(v * 1000) / 1000); }
-
-  /* ------------------------------------------------------------ O SVG DA VISTA → CAMINHOS (metros) */
-  /* a camada (DXF e PDF) pela categoria da peça e por ser corte ou vista */
-  function camada(cat, corte, classe) {
-    if (/d2-acima/.test(classe)) return "ARQ-PROJECAO";
-    if (/d2-chao/.test(classe)) return "ARQ-TERRENO";
-    if (/Topography|Site|Toposolid/i.test(cat)) return corte ? "ARQ-TERRENO" : "ARQ-VISTA";
-    if (/Doors|Windows|Curtain|Mullion|Panels/i.test(cat)) return "ARQ-VAO";
-    if (/Plumbing|SpecialityEquipment/i.test(cat)) return "ARQ-LOUCA";
-    if (/Furniture|Casework|Planting|Entourage|GenericModel|Lighting|Appliance|Mechanical|Electrical/i.test(cat)) return "ARQ-MOVEL";
-    return corte ? "ARQ-PAREDE" : "ARQ-VISTA";
-  }
-  function atributos(s) { var o = {}; s.replace(/([\w:-]+)="([^"]*)"/g, function (m, k, v) { o[k] = v; return ""; }); return o; }
-  /* a cor de verdade: style="stroke:var(--d2-tinta,#111111)" → #111111 (na folha não há a variável da tela) */
-  function corDe(a, prop) {
-    var m = new RegExp("(?:^|;)\\s*" + prop + "\\s*:\\s*([^;]+)").exec(txt(a.style)), v = m ? m[1] : a[prop];
-    if (v == null) return null;
-    var f = /var\(\s*--[\w-]+\s*,\s*([^)]+)\)/.exec(v); v = (f ? f[1] : v).trim();
-    if (/^url\(/.test(v)) return "url";
-    return v;
-  }
-  /* arco do SVG (rx ry rot grande sentido x y) em segmentos: porta que abre, bacia, cuba */
-  function arco(p0, rx, ry, rot, gr, se, p1) {
-    rx = Math.abs(rx); ry = Math.abs(ry);
-    if (!(rx > 1e-9) || !(ry > 1e-9) || (p0[0] === p1[0] && p0[1] === p1[1])) return [p1];
-    var f = rot * Math.PI / 180, c = Math.cos(f), s = Math.sin(f), dx = (p0[0] - p1[0]) / 2, dy = (p0[1] - p1[1]) / 2;
-    var x1 = c * dx + s * dy, y1 = -s * dx + c * dy, L = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry);
-    if (L > 1) { rx *= Math.sqrt(L); ry *= Math.sqrt(L); }
-    var nu = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1, de = rx * rx * y1 * y1 + ry * ry * x1 * x1, q = (gr === se ? -1 : 1) * Math.sqrt(Math.max(0, nu / de));
-    var cx1 = q * rx * y1 / ry, cy1 = -q * ry * x1 / rx, cx = c * cx1 - s * cy1 + (p0[0] + p1[0]) / 2, cy = s * cx1 + c * cy1 + (p0[1] + p1[1]) / 2;
-    var a0 = Math.atan2((y1 - cy1) / ry, (x1 - cx1) / rx), a1 = Math.atan2((-y1 - cy1) / ry, (-x1 - cx1) / rx), da = a1 - a0;
-    if (se && da < 0) da += 2 * Math.PI; if (!se && da > 0) da -= 2 * Math.PI;
-    var k = Math.max(3, Math.ceil(Math.abs(da) / (Math.PI / 18))), out = [], i, t;
-    for (i = 1; i < k; i++) { t = a0 + da * i / k; out.push([cx + rx * Math.cos(t) * c - ry * Math.sin(t) * s, cy + rx * Math.cos(t) * s + ry * Math.sin(t) * c]); }
-    out.push(p1); return out;
-  }
-  /* o "d" do path em partes [{ p: [[x, y], …], f: fechada }]; os trechos soltos que se encostam viram uma linha só.
-     Comando desconhecido → null (o desenho não inventa: a peça fica de fora e quem chama sabe) */
-  function partes(d) {
-    var out = [], cur = null, p = [0, 0], ini = [0, 0], t = txt(d).match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [], i = 0, cmd = "", bom = true;
-    function num() { var v = parseFloat(t[i++]); if (!isFinite(v)) bom = false; return v; }
-    function solta() { if (cur && cur.p.length > 1) out.push(cur); cur = null; }
-    function vai(x, y) {
-      if (!cur) cur = { p: [p], f: false };
-      if (Math.abs(x - p[0]) > 1e-7 || Math.abs(y - p[1]) > 1e-7) cur.p.push([x, y]);
-      p = [x, y];
-    }
-    while (i < t.length && bom) {
-      if (/[a-zA-Z]/.test(t[i])) cmd = t[i++]; else if (!cmd) return null;
-      var re = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), x, y;
-      if (C === "Z") { if (cur) { cur.f = true; solta(); } p = ini.slice(); cmd = ""; continue; }
-      if (C === "M") {
-        x = num() + (re ? p[0] : 0); y = num() + (re ? p[1] : 0);
-        /* "M a L b M b L c": o mesmo traço cortado em pedaços continua sendo um traço (metade do tamanho do arquivo e canto fechado na ponta) */
-        if (!(cur && Math.abs(x - p[0]) < 1e-7 && Math.abs(y - p[1]) < 1e-7)) { solta(); p = [x, y]; ini = [x, y]; }
-        cmd = re ? "l" : "L"; continue;
-      }
-      if (C === "L") { x = num() + (re ? p[0] : 0); y = num() + (re ? p[1] : 0); vai(x, y); }
-      else if (C === "H") { x = num() + (re ? p[0] : 0); vai(x, p[1]); }
-      else if (C === "V") { y = num() + (re ? p[1] : 0); vai(p[0], y); }
-      else if (C === "A") {
-        var rx = num(), ry = num(), rot = num(), gr = num(), se = num(); x = num() + (re ? p[0] : 0); y = num() + (re ? p[1] : 0);
-        arco(p, rx, ry, rot, gr, se, [x, y]).forEach(function (q) { vai(q[0], q[1]); });
-      } else return null;
-    }
-    solta();
-    return bom ? out : null;
-  }
-  /* trama por imagem de fundo (concreto, solo, madeira) não atravessa para a folha: vira o cinza da convenção */
-  var CINZA_TRAMA = "#c9c9c9";
-  function achatar(svg) {
-    var re = /<(\/?)(g|defs|path|pattern|text|clipPath)\b([^>]*?)(\/?)>/g, m, pilha = [], cam = [], cx = [Infinity, Infinity, -Infinity, -Infinity], fora = 0;
-    function pula() { for (var i = 0; i < pilha.length; i++) if (pilha[i]) return true; return false; }
-    while ((m = re.exec(txt(svg)))) {
-      var tag = m[2], at;
-      if (tag !== "path") {
-        if (m[1]) pilha.pop();
-        else if (!m[4]) pilha.push(tag !== "g" || /d2-acima-rot|d2-proj-legenda|d2-amb|d2-cota|d2-nivel|d2-tit|d2-marca|d2-norte/.test(m[3]));
-        continue;
-      }
-      if (pula()) continue;
-      at = atributos(m[3]);
-      var P = partes(at.d); if (!P) { fora++; continue; }
-      P = P.filter(function (q) { return q.p.length > 1; }); if (!P.length) continue;
-      var cls = txt(at["class"]), cat = txt(at["data-cat"]), corte = /d2-corte|d2-p6-contorno/.test(cls), st = corDe(at, "stroke"), fi = corDe(at, "fill");
-      if (st == null) st = "#111111"; if (st === "none" || at["stroke-opacity"] === "0") st = null;
-      if (fi === "url") fi = CINZA_TRAMA;
-      /* ⚠ path sem fill sai PRETO no SVG: na vista (linha) o normal é não ter o atributo, e quem o desenha é a classe */
-      if (fi == null || fi === "none") fi = null;
-      if (!st && !fi) continue;
-      P.forEach(function (q) { q.p.forEach(function (v) { if (v[0] < cx[0]) cx[0] = v[0]; if (v[1] < cx[1]) cx[1] = v[1]; if (v[0] > cx[2]) cx[2] = v[0]; if (v[1] > cx[3]) cx[3] = v[1]; }); });
-      var tr = txt(at["data-traco"]).trim().split(/[\s,]+/).map(Number);
-      cam.push({ cam: camada(cat, corte, cls), cat: cat, corte: corte, mm: +at["data-mm"] || 0.13, cor: st, fill: fi, traco: tr.length >= 2 && tr[0] > 0 && tr[1] > 0 ? tr : null, partes: P });
-      if (/d2-vs-chao/.test(cls)) { var ch = cam[cam.length - 1]; ch.cam = "ARQ-TERRENO"; ch.solo = true; if (/url\(/.test(txt(at.fill))) { ch.fill = null; ch.pontos = true; } }   /* o solo do modelo de vista pronto: a mancha e o pontilhado */
-    }
-    return { caminhos: cam, caixa: cam.length ? cx : null, descartados: fora };
-  }
-
-  /* ------------------------------------------------------------ RECORTE PELA JANELA DO DESENHO */
-  function cortaSeg(a, b, w) {   /* Liang-Barsky */
-    var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1], p = [-dx, dx, -dy, dy], q = [a[0] - w[0], w[2] - a[0], a[1] - w[1], w[3] - a[1]];
-    for (var i = 0; i < 4; i++) {
-      if (Math.abs(p[i]) < 1e-12) { if (q[i] < 0) return null; continue; }
-      var r = q[i] / p[i]; if (p[i] < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
-    }
-    return [[a[0] + t0 * dx, a[1] + t0 * dy], [a[0] + t1 * dx, a[1] + t1 * dy]];
-  }
-  function cortaPol(P, w) {   /* Sutherland-Hodgman, uma borda de cada vez */
-    [[0, w[0], 1], [0, w[2], -1], [1, w[1], 1], [1, w[3], -1]].forEach(function (b) {
-      var e = b[0], lim = b[1], s = b[2], out = [], i;
-      for (i = 0; i < P.length; i++) {
-        var A = P[i], B = P[(i + 1) % P.length], da = (A[e] - lim) * s, db = (B[e] - lim) * s;
-        if (da >= 0) out.push(A);
-        if ((da >= 0) !== (db >= 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
-      }
-      P = out;
-    });
-    return P;
-  }
-  /* o que acompanha a vista de um passo ao outro: o modelo de vista pronto, a foto pintada e a janela que a folha mostra */
-  function leva(de, para, w) { if (de && de.visual) { para.visual = de.visual; para.fundo = de.fundo; para.janela = w || de.janela; } return para; }
-  function recortar(vista, w) {
-    if (!vista) return null;
-    var out = [];
-    vista.caminhos.forEach(function (c) {
-      var dentro = c.partes.every(function (q) { return q.p.every(function (v) { return v[0] >= w[0] && v[0] <= w[2] && v[1] >= w[1] && v[1] <= w[3]; }); });
-      if (dentro) { out.push(c); return; }
-      function copia(partesN, cor, fill) { if (partesN.length) out.push({ cam: c.cam, cat: c.cat, corte: c.corte, mm: c.mm, cor: cor, fill: fill, traco: c.traco, partes: partesN, solo: c.solo, pontos: c.pontos }); }
-      /* o preenchimento é cortado como área e o traço como linha: cortar o traço como área poria uma linha na borda da janela que não existe no modelo */
-      if (c.fill || c.pontos) { var A = []; c.partes.forEach(function (q) { var r = cortaPol(q.p, w); if (r.length > 2) A.push({ p: r, f: true }); }); copia(A, null, c.fill); }
-      if (c.cor) {
-        var L = [];
-        c.partes.forEach(function (q) {
-          var at = null, i, N = q.p.length;
-          for (i = 0; i + 1 < N + (q.f ? 1 : 0); i++) {
-            var s = cortaSeg(q.p[i], q.p[(i + 1) % N], w);
-            if (!s) { at = null; continue; }
-            if (at && Math.abs(at.p[at.p.length - 1][0] - s[0][0]) < 1e-7 && Math.abs(at.p[at.p.length - 1][1] - s[0][1]) < 1e-7) at.p.push(s[1]);
-            else { at = { p: s, f: false }; L.push(at); }
-          }
-        });
-        copia(L.filter(function (q) { return q.p.length > 1; }), c.cor, null);
-      }
-    });
-    return leva(vista, { caminhos: out, caixa: vista.caixa, descartados: vista.descartados }, w);
-  }
-
-  /* fica só com as partes que passam em `f(parte, caminho)` */
-  function filtrar(vista, f) {
-    if (!vista) return null;
-    var out = [];
-    vista.caminhos.forEach(function (c) {
-      var P = c.partes.filter(function (q) { return f(q, c); }); if (!P.length) return;
-      if (P.length === c.partes.length) { out.push(c); return; }
-      out.push({ cam: c.cam, cat: c.cat, corte: c.corte, mm: c.mm, cor: c.cor, fill: c.fill, traco: c.traco, partes: P, solo: c.solo, pontos: c.pontos });
-    });
-    return leva(vista, { caminhos: out, caixa: vista.caixa, descartados: vista.descartados });
-  }
-  function caixaParte(q) { var b = [Infinity, Infinity, -Infinity, -Infinity]; q.p.forEach(function (v) { if (v[0] < b[0]) b[0] = v[0]; if (v[1] < b[1]) b[1] = v[1]; if (v[0] > b[2]) b[2] = v[0]; if (v[1] > b[3]) b[3] = v[1]; }); return b; }
-  /* A PROJEÇÃO QUE ABRAÇA A PAREDE sai: o rufo e a pingadeira do muro (e a viga em cima da parede) davam um tracejado de cada lado da parede cortada, a 2 cm dela.
-     No papel são duas linhas grudadas na de corte, e quem lê acha que o muro é duplo. Só sai o trecho que corre INTEIRO a menos de `tol` de uma face cortada. */
-  function semProjecaoColada(vista, tol) {
-    tol = tol || 0.07;
-    var faces = [];
-    vista.caminhos.forEach(function (c) {
-      if (c.cam !== "ARQ-PAREDE") return;
-      c.partes.forEach(function (q) { var N = q.p.length, i; for (i = 0; i + 1 < N + (q.f ? 1 : 0); i++) { var a = q.p[i], b = q.p[(i + 1) % N]; if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 0.02) faces.push([a, b]); } });
-    });
-    if (!faces.length) return vista;
-    function perto(p) {
-      for (var i = 0; i < faces.length; i++) {
-        var a = faces[i][0], b = faces[i][1];
-        if (p[0] < Math.min(a[0], b[0]) - tol || p[0] > Math.max(a[0], b[0]) + tol || p[1] < Math.min(a[1], b[1]) - tol || p[1] > Math.max(a[1], b[1]) + tol) continue;
-        var dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)), ex = p[0] - a[0] - t * dx, ey = p[1] - a[1] - t * dy;
-        if (ex * ex + ey * ey <= tol * tol) return true;
-      }
-      return false;
-    }
-    var out = [];
-    vista.caminhos.forEach(function (c) {
-      if (c.cam !== "ARQ-PROJECAO" || c.fill) { out.push(c); return; }
-      var P = [];
-      c.partes.forEach(function (q) {
-        /* trecho a trecho: a linha da laje acompanha a parede num pedaço e no outro mostra o balanço, e o balanço é o que interessa */
-        var N = q.p.length, at = null, i, k;
-        for (i = 0; i + 1 < N + (q.f ? 1 : 0); i++) {
-          var a = q.p[i], b = q.p[(i + 1) % N], L = Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])), m = Math.max(1, Math.ceil(L / 0.15)), ant = a, colAnt = perto(a);
-          for (k = 1; k <= m; k++) {
-            var p = [a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m], col = perto(p);
-            if (col && colAnt) at = null;
-            else if (at) { if (k > 1) at.p[at.p.length - 1] = p; else at.p.push(p); }
-            else { at = { p: [ant, p], f: false }; P.push(at); }
-            ant = p; colAnt = col;
-          }
-        }
-      });
-      P = P.filter(function (q) { var b = caixaParte(q); return b[2] - b[0] + b[3] - b[1] > 0.12; });
-      if (P.length) out.push({ cam: c.cam, cat: c.cat, corte: c.corte, mm: c.mm, cor: c.cor, fill: null, traco: c.traco, partes: P });
-    });
-    return leva(vista, { caminhos: out, caixa: vista.caixa, descartados: vista.descartados });
-  }
-
-  /* ------------------------------------------------------------ A VISTA NO PAPEL */
-  /* o = { apoio: true } → a planta de fundo do forro e da paginação: mesma casa, traço mais leve, para o assunto da folha ficar na frente */
-  /* A FOLHAGEM REPETIDA: a cerca viva vista de frente são dezenas de milhares de folhas uma atrás da outra, todas no mesmo lugar do papel. A folha de fachadas ficava com 50 mil
-     traços (DXF de 20 MB, lento de abrir em qualquer programa) para mostrar uma mancha. Aqui o traço só entra quando pinta papel que ainda estava branco: do mais comprido para o
-     mais curto, pelo menos um terço dele em casas de 0,2 mm sem tinta. `T` é a memória de UM desenho */
-  var CASA_TINTA = 0.2;
-  function pintaAlgo(T, u) {
-    var i, j, a = null, novas = [], tot = 0;
-    for (i = 0; i < u.length; i++) {
-      var z = u[i].split(" "), b = [+z[0], +z[1]];
-      if (a) { var L = Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])), q = Math.max(1, Math.ceil(L / CASA_TINTA)); for (j = 0; j <= q; j++) { var c = Math.round((a[0] + (b[0] - a[0]) * j / q) / CASA_TINTA) + "," + Math.round((a[1] + (b[1] - a[1]) * j / q) / CASA_TINTA); tot++; if (!T[c]) novas.push(c); } }
-      a = b;
-    }
-    if (!tot || novas.length / tot < 0.34) return false;
-    novas.forEach(function (c2) { T[c2] = 1; }); return true;
-  }
-  /* NA FACHADA a "peça genérica" pode ser da casa (moldura da sacada, brise, ripado, guarda-corpo) ou do jardim (palmeira, cerca viva), e o modelo não diz qual. Quem separa é a forma:
-     reta deitada de 0,80 m ou em pé de 1,30 m para cima é construção; folha é curta e torta, e o caule da cerca viva tem menos de 1 m. Com tudo na tinta do jardim o volume da frente da casa sumia; com tudo na da casa, a cerca viva gritava */
-  function separarCasa(caminhos) {
-    var out = [];
-    caminhos.forEach(function (c) {
-      if (!/GenericModel|Railing/i.test(c.cat) || c.corte || !c.cor || c.fill) { out.push(c); return; }
-      var casa = [], resto = [];
-      c.partes.forEach(function (pt) {
-        var m = 0, i, N = pt.p.length;
-        for (i = 0; i < N - 1; i++) { var dx = Math.abs(pt.p[i + 1][0] - pt.p[i][0]), dy = Math.abs(pt.p[i + 1][1] - pt.p[i][1]); if (dy < 0.005) m = Math.max(m, dx / 0.8); else if (dx < 0.005) m = Math.max(m, dy / 1.3); }
-        (m >= 1 ? casa : resto).push(pt);
-      });
-      function copia(P, extra) { var q = {}, k; for (k in c) if (Object.prototype.hasOwnProperty.call(c, k)) q[k] = c[k]; q.partes = P; q.daCasa = extra; return q; }
-      if (resto.length) out.push(copia(resto, false)); if (casa.length) out.push(copia(casa, true));
-    });
-    return out;
-  }
-  function comprimento(u) { var s = 0, a = null; u.forEach(function (t) { var z = t.split(" "), b = [+z[0], +z[1]]; if (a) s += Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]); a = b; }); return s; }
-  /* O CHÃO PONTILHADO do modelo de vista pronto: pontos de 0,26 mm a cada 1,3 mm dentro da mancha, num traço só (o CAD e o PDF recebem linha, não trama) */
-  function pontilhado(L, cor) {
-    var s = "", passo = 1.3;
-    L.forEach(function (pol) {
-      var y0 = Infinity, y1 = -Infinity, y, j = 0; pol.forEach(function (p) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-      for (y = y0 + 0.5; y < y1; y += passo, j++) {
-        var xs = [], i, x; for (i = 0; i < pol.length; i++) { var a = pol[i], b = pol[(i + 1) % pol.length]; if ((a[1] > y) !== (b[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
-        xs.sort(function (p, q) { return p - q; });
-        for (i = 0; i + 1 < xs.length; i += 2) for (x = Math.ceil((xs[i] + 0.2) / passo) * passo + (j % 2 ? 0.65 : 0); x < xs[i + 1] - 0.2; x += passo) s += "M" + n3(x) + " " + n3(y) + "L" + n3(x + 0.02) + " " + n3(y);   /* ⚠ só M e L: é o que o arranjo das folhas sabe mudar de lugar */
-      }
-    });
-    return s ? '<path d="' + s + '" fill="none" stroke="' + cor + '" stroke-width="0.26" stroke-linecap="round" data-cam="ARQ-TERRENO" data-vs="1"/>' : "";
-  }
-  /* a foto pintada por baixo das linhas (js/bimvisualfundo.js), só do pedaço que a folha mostra */
-  function porFundo(D, vista, P) {
-    if (!vista.fundo) return; var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, w = vista.janela;
-    vista.caminhos.forEach(function (c) { c.partes.forEach(function (q) { var b = caixaParte(q); x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }); });
-    if (w) { x0 = Math.max(x0, w[0]); y0 = Math.max(y0, w[1]); x1 = Math.min(x1, w[2]); y1 = Math.min(y1, w[3]); }
-    if (!(x1 - x0 > 0.05 && y1 - y0 > 0.05)) return;
-    var f = vista.fundo({ x0: x0, y0: y0, x1: x1, y1: y1 }); if (!f) return;
-    var a = P(f.x, f.y), b = P(f.x + f.w, f.y + f.h);
-    D.add('<image' + (f.chave ? ' data-im="' + f.chave + '"' : "") + ' x="' + n3(Math.min(a[0], b[0])) + '" y="' + n3(Math.min(a[1], b[1])) + '" width="' + n3(Math.abs(b[0] - a[0])) + '" height="' + n3(Math.abs(b[1] - a[1])) + '" preserveAspectRatio="none" href="' + f.url + '"/>');
-  }
-  function desenhar(D, vista, P, k, o) {
-    if (!vista) return 0;
-    o = o || {}; var tinta = {}, VV = o.humanizada ? null : vista.visual;   /* VV = o modelo de vista pronto: as cores e as penas já vieram dele, aqui não se troca nenhuma */
-    if (VV && !o.apoio) porFundo(D, vista, P);
-    var q = 0, oc = o.livre === false ? null : (global.ArqDesenho || (typeof require === "function" ? require("./arqdesenho.js") : null)); oc = oc && oc.ocupar;
-    (o.fachada && !VV ? separarCasa(vista.caminhos) : vista.caminhos).forEach(function (c) {
-      var mm = c.mm, cor = c.cor, fill = c.fill;
-      /* fachada: o contorno da construção na frente, o caixilho no meio e a planta do jardim atrás — sem isso as três têm a mesma força e a vista fica chapada */
-      var solto = c.cam === "ARQ-MOVEL" || c.cam === "ARQ-LOUCA";
-      if (c.daCasa) { solto = false; if (cor) cor = "#50565c"; }
-      if (VV) {
-        if (c.cam === "ARQ-PROJECAO" && cor) cor = VV.meio;   /* a projeção vem com a cor na classe, e a classe não atravessa: em papel escuro ela sumia */
-        if (o.apoio) { mm = Math.min(mm, c.corte ? 0.25 : 0.1); cor = cor ? VV.meio : null; if (fill || c.solo) fill = c.corte && !c.solo ? VV.papel : null; if (!cor && !fill) return; }
-      } else {
-      if (o.fachada) mm = solto ? 0.07 : (/Walls|Roofs|Framing|Columns/i.test(c.cat) ? (k > 10.5 ? 0.25 : 0.18) : (c.cam === "ARQ-VAO" ? 0.15 : 0.13));
-      if (o.fachada && solto && cor) cor = "#9aa1a8";
-      /* corte: o mobiliário e a palmeira do fundo atrás do que foi cortado */
-      if (o.fundo && solto && !c.corte) { mm = 0.09; if (cor) cor = "#80868d"; }
-      /* de cima: a construção manda, o jardim acompanha */
-      if (o.deCima) { mm = solto ? 0.09 : (/Walls|Roofs|Framing|Columns/i.test(c.cat) ? 0.25 : 0.13); if (solto && cor) cor = "#8d949b"; }
-      /* sobre a planta colorida: só o traço, fino, porque a cor já está embaixo; a planta do jardim já tem a copa pintada */
-      if (o.humanizada) { fill = null; mm = 0.1; if (!cor) return; cor = c.cam === "ARQ-VAO" ? "#2b2b2b" : "#4d5157"; }
-      if (o.apoio) { mm = Math.min(mm, c.corte ? 0.25 : 0.13); if (cor) cor = c.corte ? "#4a4f55" : "#8d949b"; if (fill && !/^#f+$/i.test(fill)) fill = "#e9e9e9"; }
-      }
-      var at = ' fill="' + (fill || "none") + '"' + (fill && c.partes.length > 1 ? ' fill-rule="evenodd"' : "") +
-        (cor ? ' stroke="' + cor + '" stroke-width="' + n3(mm) + '" stroke-linejoin="miter" stroke-miterlimit="4"' + (c.traco ? ' stroke-dasharray="' + n3(Math.max(1, Math.min(3, c.traco[0] * k))) + " " + n3(Math.max(0.7, Math.min(2, c.traco[1] * k))) + '"' : "") : ' stroke="none"') + ' data-cam="' + c.cam + '"' + (VV ? ' data-vs="1"' : "");
-      var L = [];
-      c.partes.forEach(function (pt) {
-        /* no papel, ponto a menos de 0,02 mm do anterior não se vê: a peça curva do catálogo tem centenas deles */
-        var u = [], ult = null, i, N = pt.p.length, tol = solto && (o.fachada || o.fundo) ? 0.12 : 0.02;   /* a folhagem vista de frente tem milhares de traços: 0,12 mm é menos que a pena */
-        if (tol > 0.1) { var eb = caixaParte(pt); if ((eb[2] - eb[0]) * k < 0.3 && (eb[3] - eb[1]) * k < 0.3) return; }
-        for (i = 0; i < N; i++) { var z = P(pt.p[i][0], pt.p[i][1]); if (ult && i < N - 1 && Math.abs(z[0] - ult[0]) < tol && Math.abs(z[1] - ult[1]) < tol) continue; u.push(n3(z[0]) + " " + n3(z[1])); ult = z; }
-        if (u.length > 1 && !(u.length === 2 && u[0] === u[1])) L.push({ u: u, f: pt.f });
-      });
-      if (solto && (o.fachada || o.fundo) && !fill && !c.corte && L.length > 1) {
-        L.forEach(function (s) { s.L = comprimento(s.u); }); L.sort(function (a, b) { return b.L - a.L; });
-        L = L.filter(function (s) { return pintaAlgo(tinta, s.u); });
-      }
-      if (!L.length) return;
-      if (c.pontos) { if (!o.apoio) D.add(pontilhado(L.map(function (s) { return s.u.map(function (z) { z = z.split(" "); return [+z[0], +z[1]]; }); }), VV ? VV.chao.cor : "#8a8a8a")); return; }
-      /* o que o texto da folha tem de desviar: tudo, menos a junta do piso (régua do deck, placa do calçamento), que o texto cobre sem prejuízo */
-      if (oc && !c.solo && !/Floors|Topography|Site/i.test(c.cat)) L.forEach(function (s) {
-        var a = null, i2, N2 = s.u.length;
-        for (i2 = 0; i2 < N2 + (s.f ? 1 : 0); i2++) { var z2 = s.u[i2 % N2].split(" "), b2 = [+z2[0], +z2[1]]; if (a) oc(D, a[0], a[1], b2[0], b2[1]); a = b2; }
-      });
-      if (L.length === 1) D.add("<" + (L[0].f ? "polygon" : "polyline") + ' points="' + L[0].u.map(function (s) { return s.replace(" ", ","); }).join(" ") + '"' + at + "/>");
-      else D.add('<path d="' + L.map(function (s) { return "M" + s.u.join("L") + (s.f ? "Z" : ""); }).join("") + '"' + at + "/>");
-      q++;
-    });
-    return q;
-  }
-
-  /* ------------------------------------------------------------ O PROVEDOR (navegador: lê o modelo aberto) */
-  var ID = "d2v-arq-vista-prancha", TUBO = /^IFC(PIPE|DUCT|CABLE|VALVE|FLOWFITTING|FLOWSEGMENT|FLOWCONTROLLER)/i;
-  /* `visual` = { id, cotas } do projeto (js/bimmodelovista.js visualDe) ou nada; `guardar(url, pxW, pxH)` = quem gera a folha guarda a foto e devolve a chave dela (o PDF busca por ela) */
-  function provedor(visual) {
-    var P2 = global.Bim2D, D2 = global.Desenho2D, V3 = global.BIM, M = global.BimModeloVista, F = global.BimFolhaUI;
-    if (!P2 || !D2 || !D2.svg || !V3 || !V3.vista2d || !M || !M.ativo || !M.ativo() || !F || !F.semTuboDados) return null;
-    var brutos = {}, prontos = {}, fotos = {}, BVi = global.BimVisual, idV = visual && BVi && BVi.existe(visual.id) ? visual.id : null, prov;
-    /* a vista de trabalho: uma vista de arquitetura LIMPA, com a faixa pedida, que existe só durante a extração.
-       ⚠ não usa as vistas da pessoa: a planta que ela recortou, girou de disciplina ou escondeu peça sairia recortada na prancha, calada. */
-    function extrair(q) {
-      var ch = JSON.stringify([q.tipo, q.y, q.corte, q.abaixo, q.semAcima, q.ax, q.az, q.bx, q.bz, q.prof, q.elevacao, q.ocultar ? Object.keys(q.ocultar) : null]);
-      if (brutos[ch]) return brutos[ch];
-      var E = M.estado(), tipo = q.tipo === "planta" ? "planta" : (q.elevacao ? "elevacao" : "corte"), antes = E.vistas[ID], r = null;
-      var v = M.normVista ? M.normVista(M.vistaPadrao(tipo)) : M.vistaPadrao(tipo); v.id = ID; v.disciplina = "arquitetura"; v.discExp = true; v.nivelDetalhe = "medio"; v.escala = q.den || 50;
-      E.vistas[ID] = v;
-      try {
-        var ext = M.defExtracao(ID), def, yc = q.y + q.corte;
-        if (q.tipo === "planta") {
-          def = { tipo: "planta", yCorte: yc, yFundo: q.y - (q.abaixo > 0 ? q.abaixo : 0.05) };
-          if (!q.semAcima) { var dF = { id: ID, tipo: "planta", nome: "", nivel: { id: "", nome: "", y: q.y }, altura: q.corte, abaixo: 0.05 }; def.acimaTopo = P2.acimaTopo(dF, yc); def.acimaTopoCob = P2.acimaTopoCob(dF, yc); }
-        } else def = { tipo: "corte", ax: q.ax, az: q.az, bx: q.bx, bz: q.bz, inv: false, prof: q.prof > 0 ? q.prof : null, elevacao: !!q.elevacao };
-        Object.keys(ext).forEach(function (k) { def[k] = ext[k]; });
-        def.disciplina = "arquitetura";
-        /* ⚠ tubo e eletroduto não aparecem na folha de arquitetura: a foto sombreada de cada conexão (js/biminstsombra.js) levava de 6 a 26 s por vista para ser jogada fora */
-        def.nivelInst = "baixo"; def.instSombra = false;
-        /* ⚠ o tubo não basta não ser DESENHADO: ele continuava tapando o que está atrás, e o ripado da torre da caixa d'água saía com falhas brancas no lugar do barrilete.
-           q.ocultar = { id: 1 }: o que quem chama não quer ver (a planta do 1º pavimento, a palmeira do quintal) */
-        var oc0 = def.p6Ocultar, fora = q.ocultar || {};
-        def.p6Ocultar = function (ud) { ud = ud || {}; return TUBO.test(txt(ud.tipo)) || (ud.expressID != null && !!fora[txt(ud.expressID).replace(/^CAPA-/, "")]) || (typeof oc0 === "function" ? oc0(ud) : false); };
-        var b = V3.vista2d(def);
-        if (b && b.ok) { r = M.posExtracao(ID, b, null); r = { b: r, p6: M.extraSvg(ID, r, { titulo: "" }).p6, oculta: def.p6Ocultar }; }
-      } finally { if (antes) E.vistas[ID] = antes; else delete E.vistas[ID]; }
-      return (brutos[ch] = r);
-    }
-    function vista(q) {
-      var ch = JSON.stringify([q.tipo, q.y, q.corte, q.abaixo, q.semAcima, q.ax, q.az, q.bx, q.bz, q.prof, q.elevacao, q.den, q.ocultar ? Object.keys(q.ocultar) : null]);
-      if (!prontos[ch]) {
-        var x = extrair(q); if (!x || !x.b) return null;
-        var b = x.b, an = F.semTuboDados({ tipo: b.tipo, cortes: b.cortes, linhas: b.linhas, linhasK: b.linhasK, linhasIfc: b.linhasIfc, portas: b.portas, acima: b.acima, chao: b.chao }, true);
-        var ex = { titulo: "", porCategoria: true, p6: F._semFita ? F._semFita(x.p6, ID, true) : x.p6 }; an.p6Estilos = ex.p6 && ex.p6.estilos;
-        var est = { escala: q.den || 50, cotas: false, niveis: false, titulo: false, marcasCorte: false, identAmbiente: false, parede: "cinza", grafico: 1 };
-        if (idV) { est.visual = idV; est.visualTipo = q.tipo === "planta" ? "planta" : q.elevacao ? "elevacao" : "corte"; est.visualCotas = false; }
-        var s = D2.svg(an, est, ex);
-        prontos[ch] = achatar(s && s.svg);
-        if (idV) { prontos[ch].visual = BVi.ler(idV, est.visualTipo); if (prontos[ch].visual.fundo) prontos[ch].fundo = fotografa(x, prontos[ch].visual, q, ch); }
-      }
-      var p = prontos[ch]; if (!p.caminhos.length) return null;
-      if (!q.so) return p;
-      return leva(p, { caminhos: p.caminhos.filter(function (c) { return q.so.test(c.cat); }), caixa: p.caixa, descartados: p.descartados });
-    }
-    /* A FOTO PINTADA da vista, na resolução do papel. Tirada só quando a vista vai para a folha, uma vez por janela. ⚠ some na foto a mesma peça que some no desenho (o tubo, o que a planta pediu para não ver) */
-    function fotografa(x, V, q, ch) {
-      return function (jan) {
-        var b = x.b, c2 = ch + JSON.stringify(jan), op, r; if (fotos[c2] !== undefined) return fotos[c2]; fotos[c2] = null; if (!b.quadro || !V3.fundoVista) return null;
-        op = { jpeg: true, escala: q.den || 50, papel: V.papel, oculta: function (ud) { return !!(x.oculta && x.oculta(ud)); } };
-        if (b.chao && b.chao.segs && b.chao.segs.length) op.chaoY = b.quadro.O[1] - Math.max.apply(null, b.chao.segs.map(function (s) { return Math.max(s[1], s[3]); }));
-        else if (q.elevacao && P2._chaoFachada && P2._chaoFachada() != null) op.chaoY = P2._chaoFachada();
-        op.aguaCortada = !!(b.chao && b.chao.segs && b.chao.segs.some(function (s) { return s[4]; }));
-        try { r = V3.fundoVista(b.quadro, jan, V.fundo, op); } catch (eF) { r = null; }
-        if (r && r.ok) { r.chave = prov.guardar ? prov.guardar(r.url, r.px[0], r.px[1]) : null; fotos[c2] = r; }
-        return fotos[c2];
-      };
-    }
-    prov = {
-      visual: idV ? { id: idV, cotas: visual.cotas } : null,
-      semModelo: function () { return idV ? provedor(null) : prov; },   /* a mesma casa no desenho de sempre: é nela que o jogo escolhe o papel */
-      planta: function (q) { return vista({ tipo: "planta", y: +q.y || 0, corte: q.corte > 0 ? q.corte : 1.2, abaixo: q.abaixo, semAcima: !!q.semAcima, den: q.den, so: q.so, ocultar: q.ocultar }); },
-      corte: function (q) { return vista({ tipo: "corte", ax: q.ax, az: q.az, bx: q.bx, bz: q.bz, prof: q.prof, elevacao: !!q.elevacao, den: q.den, so: q.so }); }
-    };
-    return prov;
-  }
-
-  var ArqVista = { provedor: provedor, achatar: achatar, partes: partes, recortar: recortar, filtrar: filtrar, caixaParte: caixaParte, semProjecaoColada: semProjecaoColada, desenhar: desenhar, camada: camada };
-  global.ArqVista = ArqVista;
-  if (typeof module !== "undefined" && module.exports) module.exports = ArqVista;
+/*RA:ebb0fd5f88e67a9d7789fa5b20e0ef5d:4f4544a1c6d50040de099462748225be*/
+(function (a) {
+"use strict";
+function b(D) { return Array.isArray(D) ? D : []; }
+function c(D) { return D == null ? "" : String(D); }
+function d(D) { return String(Math.round(D * 1000) / 1000); }
+function e(D, E, F) {
+if (/d2-acima/.test(F)) return "ARQ-PROJECAO";
+if (/d2-chao/.test(F)) return "ARQ-TERRENO";
+if (/Topography|Site|Toposolid/i.test(D)) return E ? "ARQ-TERRENO" : "ARQ-VISTA";
+if (/Doors|Windows|Curtain|Mullion|Panels/i.test(D)) return "ARQ-VAO";
+if (/Plumbing|SpecialityEquipment/i.test(D)) return "ARQ-LOUCA";
+if (/Furniture|Casework|Planting|Entourage|GenericModel|Lighting|Appliance|Mechanical|Electrical/i.test(D)) return "ARQ-MOVEL";
+return E ? "ARQ-PAREDE" : "ARQ-VISTA";
+}
+function f(D) { var E = {}; D.replace(/([\w:-]+)="([^"]*)"/g, function (F, G, H) { E[G] = H; return ""; }); return E; }
+function g(D, E) {
+var F = new RegExp("(?:^|;)\\s*" + E + "\\s*:\\s*([^;]+)").exec(c(D.style)), G = F ? F[1] : D[E];
+if (G == null) return null;
+var H = /var\(\s*--[\w-]+\s*,\s*([^)]+)\)/.exec(G); G = (H ? H[1] : G).trim();
+if (/^url\(/.test(G)) return "url";
+return G;
+}
+function h(D, E, F, G, H, I, J) {
+E = Math.abs(E); F = Math.abs(F);
+if (!(E > 1e-9) || !(F > 1e-9) || (D[0] === J[0] && D[1] === J[1])) return [J];
+var K = G * Math.PI / 180, L = Math.cos(K), M = Math.sin(K), N = (D[0] - J[0]) / 2, O = (D[1] - J[1]) / 2;
+var P = L * N + M * O, Q = -M * N + L * O, R = P * P / (E * E) + Q * Q / (F * F);
+if (R > 1) { E *= Math.sqrt(R); F *= Math.sqrt(R); }
+var S = E * E * F * F - E * E * Q * Q - F * F * P * P, T = E * E * Q * Q + F * F * P * P, U = (H === I ? -1 : 1) * Math.sqrt(Math.max(0, S / T));
+var V = U * E * Q / F, W = -U * F * P / E, X = L * V - M * W + (D[0] + J[0]) / 2, Y = M * V + L * W + (D[1] + J[1]) / 2;
+var Z = Math.atan2((Q - W) / F, (P - V) / E), _ = Math.atan2((-Q - W) / F, (-P - V) / E), $ = _ - Z;
+if (I && $ < 0) $ += 2 * Math.PI; if (!I && $ > 0) $ -= 2 * Math.PI;
+var aa = Math.max(3, Math.ceil(Math.abs($) / (Math.PI / 18))), ba = [], ca, da;
+for (ca = 1; ca < aa; ca++) { da = Z + $ * ca / aa; ba.push([X + E * Math.cos(da) * L - F * Math.sin(da) * M, Y + E * Math.cos(da) * M + F * Math.sin(da) * L]); }
+ba.push(J); return ba;
+}
+function i(D) {
+var E = [], F = null, G = [0, 0], H = [0, 0], I = c(D).match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) || [], J = 0, K = "", L = true;
+function M() { var Y = parseFloat(I[J++]); if (!isFinite(Y)) L = false; return Y; }
+function N() { if (F && F.p.length > 1) E.push(F); F = null; }
+function O(Y, Z) {
+if (!F) F = { p: [G], f: false };
+if (Math.abs(Y - G[0]) > 1e-7 || Math.abs(Z - G[1]) > 1e-7) F.p.push([Y, Z]);
+G = [Y, Z];
+}
+while (J < I.length && L) {
+if (/[a-zA-Z]/.test(I[J])) K = I[J++]; else if (!K) return null;
+var P = K === K.toLowerCase(), Q = K.toUpperCase(), R, S;
+if (Q === "Z") { if (F) { F.f = true; N(); } G = H.slice(); K = ""; continue; }
+if (Q === "M") {
+R = M() + (P ? G[0] : 0); S = M() + (P ? G[1] : 0);
+if (!(F && Math.abs(R - G[0]) < 1e-7 && Math.abs(S - G[1]) < 1e-7)) { N(); G = [R, S]; H = [R, S]; }
+K = P ? "l" : "L"; continue;
+}
+if (Q === "L") { R = M() + (P ? G[0] : 0); S = M() + (P ? G[1] : 0); O(R, S); }
+else if (Q === "H") { R = M() + (P ? G[0] : 0); O(R, G[1]); }
+else if (Q === "V") { S = M() + (P ? G[1] : 0); O(G[0], S); }
+else if (Q === "A") {
+var T = M(), U = M(), V = M(), W = M(), X = M(); R = M() + (P ? G[0] : 0); S = M() + (P ? G[1] : 0);
+h(G, T, U, V, W, X, [R, S]).forEach(function (Y) { O(Y[0], Y[1]); });
+} else return null;
+}
+N();
+return L ? E : null;
+}
+var j = "#c9c9c9";
+function k(D) {
+var E = /<(\/?)(g|defs|path|pattern|text|clipPath)\b([^>]*?)(\/?)>/g, F, G = [], H = [], I = [Infinity, Infinity, -Infinity, -Infinity], J = 0;
+function K() { for (var V = 0; V < G.length; V++) if (G[V]) return true; return false; }
+while ((F = E.exec(c(D)))) {
+var L = F[2], M;
+if (L !== "path") {
+if (F[1]) G.pop();
+else if (!F[4]) G.push(L !== "g" || /d2-acima-rot|d2-proj-legenda|d2-amb|d2-cota|d2-nivel|d2-tit|d2-marca|d2-norte/.test(F[3]));
+continue;
+}
+if (K()) continue;
+M = f(F[3]);
+var N = i(M.d); if (!N) { J++; continue; }
+N = N.filter(function (V) { return V.p.length > 1; }); if (!N.length) continue;
+var O = c(M["class"]), P = c(M["data-cat"]), Q = /d2-corte|d2-p6-contorno/.test(O), R = g(M, "stroke"), S = g(M, "fill");
+if (R == null) R = "#111111"; if (R === "none" || M["stroke-opacity"] === "0") R = null;
+if (S === "url") S = j;
+if (S == null || S === "none") S = null;
+if (!R && !S) continue;
+N.forEach(function (V) { V.p.forEach(function (W) { if (W[0] < I[0]) I[0] = W[0]; if (W[1] < I[1]) I[1] = W[1]; if (W[0] > I[2]) I[2] = W[0]; if (W[1] > I[3]) I[3] = W[1]; }); });
+var T = c(M["data-traco"]).trim().split(/[\s,]+/).map(Number);
+H.push({ cam: e(P, Q, O), cat: P, corte: Q, mm: +M["data-mm"] || 0.13, cor: R, fill: S, traco: T.length >= 2 && T[0] > 0 && T[1] > 0 ? T : null, partes: N });
+if (/d2-vs-chao/.test(O)) { var U = H[H.length - 1]; U.cam = "ARQ-TERRENO"; U.solo = true; if (/url\(/.test(c(M.fill))) { U.fill = null; U.pontos = true; } }
+}
+return { caminhos: H, caixa: H.length ? I : null, descartados: J };
+}
+function l(D, E, F) {
+var G = 0, H = 1, I = E[0] - D[0], J = E[1] - D[1], K = [-I, I, -J, J], L = [D[0] - F[0], F[2] - D[0], D[1] - F[1], F[3] - D[1]];
+for (var M = 0; M < 4; M++) {
+if (Math.abs(K[M]) < 1e-12) { if (L[M] < 0) return null; continue; }
+var N = L[M] / K[M]; if (K[M] < 0) { if (N > H) return null; if (N > G) G = N; } else { if (N < G) return null; if (N < H) H = N; }
+}
+return [[D[0] + G * I, D[1] + G * J], [D[0] + H * I, D[1] + H * J]];
+}
+function m(D, E) {
+[[0, E[0], 1], [0, E[2], -1], [1, E[1], 1], [1, E[3], -1]].forEach(function (F) {
+var G = F[0], H = F[1], I = F[2], J = [], K;
+for (K = 0; K < D.length; K++) {
+var L = D[K], M = D[(K + 1) % D.length], N = (L[G] - H) * I, O = (M[G] - H) * I;
+if (N >= 0) J.push(L);
+if ((N >= 0) !== (O >= 0)) { var P = N / (N - O); J.push([L[0] + (M[0] - L[0]) * P, L[1] + (M[1] - L[1]) * P]); }
+}
+D = J;
+});
+return D;
+}
+function n(D, E, F) { if (D && D.visual) { E.visual = D.visual; E.fundo = D.fundo; E.janela = F || D.janela; } return E; }
+function o(D, E) {
+if (!D) return null;
+var F = [];
+D.caminhos.forEach(function (G) {
+var H = G.partes.every(function (L) { return L.p.every(function (M) { return M[0] >= E[0] && M[0] <= E[2] && M[1] >= E[1] && M[1] <= E[3]; }); });
+if (H) { F.push(G); return; }
+function I(L, M, N) { if (L.length) F.push({ cam: G.cam, cat: G.cat, corte: G.corte, mm: G.mm, cor: M, fill: N, traco: G.traco, partes: L, solo: G.solo, pontos: G.pontos }); }
+if (G.fill || G.pontos) { var J = []; G.partes.forEach(function (L) { var M = m(L.p, E); if (M.length > 2) J.push({ p: M, f: true }); }); I(J, null, G.fill); }
+if (G.cor) {
+var K = [];
+G.partes.forEach(function (L) {
+var M = null, N, O = L.p.length;
+for (N = 0; N + 1 < O + (L.f ? 1 : 0); N++) {
+var P = l(L.p[N], L.p[(N + 1) % O], E);
+if (!P) { M = null; continue; }
+if (M && Math.abs(M.p[M.p.length - 1][0] - P[0][0]) < 1e-7 && Math.abs(M.p[M.p.length - 1][1] - P[0][1]) < 1e-7) M.p.push(P[1]);
+else { M = { p: P, f: false }; K.push(M); }
+}
+});
+I(K.filter(function (L) { return L.p.length > 1; }), G.cor, null);
+}
+});
+return n(D, { caminhos: F, caixa: D.caixa, descartados: D.descartados }, E);
+}
+function p(D, E) {
+if (!D) return null;
+var F = [];
+D.caminhos.forEach(function (G) {
+var H = G.partes.filter(function (I) { return E(I, G); }); if (!H.length) return;
+if (H.length === G.partes.length) { F.push(G); return; }
+F.push({ cam: G.cam, cat: G.cat, corte: G.corte, mm: G.mm, cor: G.cor, fill: G.fill, traco: G.traco, partes: H, solo: G.solo, pontos: G.pontos });
+});
+return n(D, { caminhos: F, caixa: D.caixa, descartados: D.descartados });
+}
+function q(D) { var E = [Infinity, Infinity, -Infinity, -Infinity]; D.p.forEach(function (F) { if (F[0] < E[0]) E[0] = F[0]; if (F[1] < E[1]) E[1] = F[1]; if (F[0] > E[2]) E[2] = F[0]; if (F[1] > E[3]) E[3] = F[1]; }); return E; }
+function r(D, E) {
+E = E || 0.07;
+var F = [];
+D.caminhos.forEach(function (I) {
+if (I.cam !== "ARQ-PAREDE") return;
+I.partes.forEach(function (J) { var K = J.p.length, L; for (L = 0; L + 1 < K + (J.f ? 1 : 0); L++) { var M = J.p[L], N = J.p[(L + 1) % K]; if (Math.abs(M[0] - N[0]) + Math.abs(M[1] - N[1]) > 0.02) F.push([M, N]); } });
+});
+if (!F.length) return D;
+function G(I) {
+for (var J = 0; J < F.length; J++) {
+var K = F[J][0], L = F[J][1];
+if (I[0] < Math.min(K[0], L[0]) - E || I[0] > Math.max(K[0], L[0]) + E || I[1] < Math.min(K[1], L[1]) - E || I[1] > Math.max(K[1], L[1]) + E) continue;
+var M = L[0] - K[0], N = L[1] - K[1], O = M * M + N * N, P = Math.max(0, Math.min(1, ((I[0] - K[0]) * M + (I[1] - K[1]) * N) / O)), Q = I[0] - K[0] - P * M, R = I[1] - K[1] - P * N;
+if (Q * Q + R * R <= E * E) return true;
+}
+return false;
+}
+var H = [];
+D.caminhos.forEach(function (I) {
+if (I.cam !== "ARQ-PROJECAO" || I.fill) { H.push(I); return; }
+var J = [];
+I.partes.forEach(function (K) {
+var L = K.p.length, M = null, N, O;
+for (N = 0; N + 1 < L + (K.f ? 1 : 0); N++) {
+var P = K.p[N], Q = K.p[(N + 1) % L], R = Math.sqrt((Q[0] - P[0]) * (Q[0] - P[0]) + (Q[1] - P[1]) * (Q[1] - P[1])), S = Math.max(1, Math.ceil(R / 0.15)), T = P, U = G(P);
+for (O = 1; O <= S; O++) {
+var V = [P[0] + (Q[0] - P[0]) * O / S, P[1] + (Q[1] - P[1]) * O / S], W = G(V);
+if (W && U) M = null;
+else if (M) { if (O > 1) M.p[M.p.length - 1] = V; else M.p.push(V); }
+else { M = { p: [T, V], f: false }; J.push(M); }
+T = V; U = W;
+}
+}
+});
+J = J.filter(function (K) { var L = q(K); return L[2] - L[0] + L[3] - L[1] > 0.12; });
+if (J.length) H.push({ cam: I.cam, cat: I.cat, corte: I.corte, mm: I.mm, cor: I.cor, fill: null, traco: I.traco, partes: J });
+});
+return n(D, { caminhos: H, caixa: D.caixa, descartados: D.descartados });
+}
+var s = 0.2;
+function t(D, E) {
+var F, G, H = null, I = [], J = 0;
+for (F = 0; F < E.length; F++) {
+var K = E[F].split(" "), L = [+K[0], +K[1]];
+if (H) { var M = Math.sqrt((L[0] - H[0]) * (L[0] - H[0]) + (L[1] - H[1]) * (L[1] - H[1])), N = Math.max(1, Math.ceil(M / s)); for (G = 0; G <= N; G++) { var O = Math.round((H[0] + (L[0] - H[0]) * G / N) / s) + "," + Math.round((H[1] + (L[1] - H[1]) * G / N) / s); J++; if (!D[O]) I.push(O); } }
+H = L;
+}
+if (!J || I.length / J < 0.34) return false;
+I.forEach(function (P) { D[P] = 1; }); return true;
+}
+function u(D) {
+var E = [];
+D.forEach(function (F) {
+if (!/GenericModel|Railing/i.test(F.cat) || F.corte || !F.cor || F.fill) { E.push(F); return; }
+var G = [], H = [];
+F.partes.forEach(function (J) {
+var K = 0, L, M = J.p.length;
+for (L = 0; L < M - 1; L++) { var N = Math.abs(J.p[L + 1][0] - J.p[L][0]), O = Math.abs(J.p[L + 1][1] - J.p[L][1]); if (O < 0.005) K = Math.max(K, N / 0.8); else if (N < 0.005) K = Math.max(K, O / 1.3); }
+(K >= 1 ? G : H).push(J);
+});
+function I(J, K) { var L = {}, M; for (M in F) if (Object.prototype.hasOwnProperty.call(F, M)) L[M] = F[M]; L.partes = J; L.daCasa = K; return L; }
+if (H.length) E.push(I(H, false)); if (G.length) E.push(I(G, true));
+});
+return E;
+}
+function v(D) { var E = 0, F = null; D.forEach(function (G) { var H = G.split(" "), I = [+H[0], +H[1]]; if (F) E += Math.abs(I[0] - F[0]) + Math.abs(I[1] - F[1]); F = I; }); return E; }
+function w(D, E) {
+var F = "", G = 1.3;
+D.forEach(function (H) {
+var I = Infinity, J = -Infinity, K, L = 0; H.forEach(function (R) { I = Math.min(I, R[1]); J = Math.max(J, R[1]); });
+for (K = I + 0.5; K < J; K += G, L++) {
+var M = [], N, O; for (N = 0; N < H.length; N++) { var P = H[N], Q = H[(N + 1) % H.length]; if ((P[1] > K) !== (Q[1] > K)) M.push(P[0] + (K - P[1]) * (Q[0] - P[0]) / (Q[1] - P[1])); }
+M.sort(function (R, S) { return R - S; });
+for (N = 0; N + 1 < M.length; N += 2) for (O = Math.ceil((M[N] + 0.2) / G) * G + (L % 2 ? 0.65 : 0); O < M[N + 1] - 0.2; O += G) F += "M" + d(O) + " " + d(K) + "L" + d(O + 0.02) + " " + d(K);
+}
+});
+return F ? '<path d="' + F + '" fill="none" stroke="' + E + '" stroke-width="0.26" stroke-linecap="round" data-cam="ARQ-TERRENO" data-vs="1"/>' : "";
+}
+function x(D, E, F) {
+if (!E.fundo) return; var G = Infinity, H = Infinity, I = -Infinity, J = -Infinity, K = E.janela;
+E.caminhos.forEach(function (O) { O.partes.forEach(function (P) { var Q = q(P); G = Math.min(G, Q[0]); H = Math.min(H, Q[1]); I = Math.max(I, Q[2]); J = Math.max(J, Q[3]); }); });
+if (K) { G = Math.max(G, K[0]); H = Math.max(H, K[1]); I = Math.min(I, K[2]); J = Math.min(J, K[3]); }
+if (!(I - G > 0.05 && J - H > 0.05)) return;
+var L = E.fundo({ x0: G, y0: H, x1: I, y1: J }); if (!L) return;
+var M = F(L.x, L.y), N = F(L.x + L.w, L.y + L.h);
+D.add('<image' + (L.chave ? ' data-im="' + L.chave + '"' : "") + ' x="' + d(Math.min(M[0], N[0])) + '" y="' + d(Math.min(M[1], N[1])) + '" width="' + d(Math.abs(N[0] - M[0])) + '" height="' + d(Math.abs(N[1] - M[1])) + '" preserveAspectRatio="none" href="' + L.url + '"/>');
+}
+function y(D, E, F, G, H) {
+if (!E) return 0;
+H = H || {}; var I = {}, J = H.humanizada ? null : E.visual;
+if (J && !H.apoio) x(D, E, F);
+var K = 0, L = H.livre === false ? null : (a.ArqDesenho || (typeof require === "function" ? require("./arqdesenho.js") : null)); L = L && L.ocupar;
+(H.fachada && !J ? u(E.caminhos) : E.caminhos).forEach(function (M) {
+var N = M.mm, O = M.cor, P = M.fill;
+var Q = M.cam === "ARQ-MOVEL" || M.cam === "ARQ-LOUCA";
+if (M.daCasa) { Q = false; if (O) O = "#50565c"; }
+if (J) {
+if (M.cam === "ARQ-PROJECAO" && O) O = J.meio;
+if (H.apoio) { N = Math.min(N, M.corte ? 0.25 : 0.1); O = O ? J.meio : null; if (P || M.solo) P = M.corte && !M.solo ? J.papel : null; if (!O && !P) return; }
+} else {
+if (H.fachada) N = Q ? 0.07 : (/Walls|Roofs|Framing|Columns/i.test(M.cat) ? (G > 10.5 ? 0.25 : 0.18) : (M.cam === "ARQ-VAO" ? 0.15 : 0.13));
+if (H.fachada && Q && O) O = "#9aa1a8";
+if (H.fundo && Q && !M.corte) { N = 0.09; if (O) O = "#80868d"; }
+if (H.deCima) { N = Q ? 0.09 : (/Walls|Roofs|Framing|Columns/i.test(M.cat) ? 0.25 : 0.13); if (Q && O) O = "#8d949b"; }
+if (H.humanizada) { P = null; N = 0.1; if (!O) return; O = M.cam === "ARQ-VAO" ? "#2b2b2b" : "#4d5157"; }
+if (H.apoio) { N = Math.min(N, M.corte ? 0.25 : 0.13); if (O) O = M.corte ? "#4a4f55" : "#8d949b"; if (P && !/^#f+$/i.test(P)) P = "#e9e9e9"; }
+}
+var R = ' fill="' + (P || "none") + '"' + (P && M.partes.length > 1 ? ' fill-rule="evenodd"' : "") +
+(O ? ' stroke="' + O + '" stroke-width="' + d(N) + '" stroke-linejoin="miter" stroke-miterlimit="4"' + (M.traco ? ' stroke-dasharray="' + d(Math.max(1, Math.min(3, M.traco[0] * G))) + " " + d(Math.max(0.7, Math.min(2, M.traco[1] * G))) + '"' : "") : ' stroke="none"') + ' data-cam="' + M.cam + '"' + (J ? ' data-vs="1"' : "");
+var S = [];
+M.partes.forEach(function (T) {
+var U = [], V = null, W, X = T.p.length, Y = Q && (H.fachada || H.fundo) ? 0.12 : 0.02;
+if (Y > 0.1) { var Z = q(T); if ((Z[2] - Z[0]) * G < 0.3 && (Z[3] - Z[1]) * G < 0.3) return; }
+for (W = 0; W < X; W++) { var _ = F(T.p[W][0], T.p[W][1]); if (V && W < X - 1 && Math.abs(_[0] - V[0]) < Y && Math.abs(_[1] - V[1]) < Y) continue; U.push(d(_[0]) + " " + d(_[1])); V = _; }
+if (U.length > 1 && !(U.length === 2 && U[0] === U[1])) S.push({ u: U, f: T.f });
+});
+if (Q && (H.fachada || H.fundo) && !P && !M.corte && S.length > 1) {
+S.forEach(function (T) { T.L = v(T.u); }); S.sort(function (T, U) { return U.L - T.L; });
+S = S.filter(function (T) { return t(I, T.u); });
+}
+if (!S.length) return;
+if (M.pontos) { if (!H.apoio) D.add(w(S.map(function (T) { return T.u.map(function (U) { U = U.split(" "); return [+U[0], +U[1]]; }); }), J ? J.chao.cor : "#8a8a8a")); return; }
+if (L && !M.solo && !/Floors|Topography|Site/i.test(M.cat)) S.forEach(function (T) {
+var U = null, V, W = T.u.length;
+for (V = 0; V < W + (T.f ? 1 : 0); V++) { var X = T.u[V % W].split(" "), Y = [+X[0], +X[1]]; if (U) L(D, U[0], U[1], Y[0], Y[1]); U = Y; }
+});
+if (S.length === 1) D.add("<" + (S[0].f ? "polygon" : "polyline") + ' points="' + S[0].u.map(function (T) { return T.replace(" ", ","); }).join(" ") + '"' + R + "/>");
+else D.add('<path d="' + S.map(function (T) { return "M" + T.u.join("L") + (T.f ? "Z" : ""); }).join("") + '"' + R + "/>");
+K++;
+});
+return K;
+}
+var z = "d2v-arq-vista-prancha", A = /^IFC(PIPE|DUCT|CABLE|VALVE|FLOWFITTING|FLOWSEGMENT|FLOWCONTROLLER)/i;
+function B(D) {
+var E = a.Bim2D, F = a.Desenho2D, G = a.BIM, H = a.BimModeloVista, I = a.BimFolhaUI;
+if (!E || !F || !F.svg || !G || !G.vista2d || !H || !H.ativo || !H.ativo() || !I || !I.semTuboDados) return null;
+var J = {}, K = {}, L = {}, M = a.BimVisual, N = D && M && M.existe(D.id) ? D.id : null, O;
+function P(S) {
+var T = JSON.stringify([S.tipo, S.y, S.corte, S.abaixo, S.semAcima, S.ax, S.az, S.bx, S.bz, S.prof, S.elevacao, S.ocultar ? Object.keys(S.ocultar) : null]);
+if (J[T]) return J[T];
+var U = H.estado(), V = S.tipo === "planta" ? "planta" : (S.elevacao ? "elevacao" : "corte"), W = U.vistas[z], X = null;
+var Y = H.normVista ? H.normVista(H.vistaPadrao(V)) : H.vistaPadrao(V); Y.id = z; Y.disciplina = "arquitetura"; Y.discExp = true; Y.nivelDetalhe = "medio"; Y.escala = S.den || 50;
+U.vistas[z] = Y;
+try {
+var Z = H.defExtracao(z), _, $ = S.y + S.corte;
+if (S.tipo === "planta") {
+_ = { tipo: "planta", yCorte: $, yFundo: S.y - (S.abaixo > 0 ? S.abaixo : 0.05) };
+if (!S.semAcima) { var aa = { id: z, tipo: "planta", nome: "", nivel: { id: "", nome: "", y: S.y }, altura: S.corte, abaixo: 0.05 }; _.acimaTopo = E.acimaTopo(aa, $); _.acimaTopoCob = E.acimaTopoCob(aa, $); }
+} else _ = { tipo: "corte", ax: S.ax, az: S.az, bx: S.bx, bz: S.bz, inv: false, prof: S.prof > 0 ? S.prof : null, elevacao: !!S.elevacao };
+Object.keys(Z).forEach(function (ea) { _[ea] = Z[ea]; });
+_.disciplina = "arquitetura";
+_.nivelInst = "baixo"; _.instSombra = false;
+var ba = _.p6Ocultar, ca = S.ocultar || {};
+_.p6Ocultar = function (ea) { ea = ea || {}; return A.test(c(ea.tipo)) || (ea.expressID != null && !!ca[c(ea.expressID).replace(/^CAPA-/, "")]) || (typeof ba === "function" ? ba(ea) : false); };
+var da = G.vista2d(_);
+if (da && da.ok) { X = H.posExtracao(z, da, null); X = { b: X, p6: H.extraSvg(z, X, { titulo: "" }).p6, oculta: _.p6Ocultar }; }
+} finally { if (W) U.vistas[z] = W; else delete U.vistas[z]; }
+return (J[T] = X);
+}
+function Q(S) {
+var T = JSON.stringify([S.tipo, S.y, S.corte, S.abaixo, S.semAcima, S.ax, S.az, S.bx, S.bz, S.prof, S.elevacao, S.den, S.ocultar ? Object.keys(S.ocultar) : null]);
+if (!K[T]) {
+var U = P(S); if (!U || !U.b) return null;
+var V = U.b, W = I.semTuboDados({ tipo: V.tipo, cortes: V.cortes, linhas: V.linhas, linhasK: V.linhasK, linhasIfc: V.linhasIfc, portas: V.portas, acima: V.acima, chao: V.chao }, true);
+var X = { titulo: "", porCategoria: true, p6: I._semFita ? I._semFita(U.p6, z, true) : U.p6 }; W.p6Estilos = X.p6 && X.p6.estilos;
+var Y = { escala: S.den || 50, cotas: false, niveis: false, titulo: false, marcasCorte: false, identAmbiente: false, parede: "cinza", grafico: 1 };
+if (N) { Y.visual = N; Y.visualTipo = S.tipo === "planta" ? "planta" : S.elevacao ? "elevacao" : "corte"; Y.visualCotas = false; }
+var Z = F.svg(W, Y, X);
+K[T] = k(Z && Z.svg);
+if (N) { K[T].visual = M.ler(N, Y.visualTipo); if (K[T].visual.fundo) K[T].fundo = R(U, K[T].visual, S, T); }
+}
+var _ = K[T]; if (!_.caminhos.length) return null;
+if (!S.so) return _;
+return n(_, { caminhos: _.caminhos.filter(function ($) { return S.so.test($.cat); }), caixa: _.caixa, descartados: _.descartados });
+}
+function R(S, T, U, V) {
+return function (W) {
+var X = S.b, Y = V + JSON.stringify(W), Z, _; if (L[Y] !== undefined) return L[Y]; L[Y] = null; if (!X.quadro || !G.fundoVista) return null;
+Z = { jpeg: true, escala: U.den || 50, papel: T.papel, oculta: function ($) { return !!(S.oculta && S.oculta($)); } };
+if (X.chao && X.chao.segs && X.chao.segs.length) Z.chaoY = X.quadro.O[1] - Math.max.apply(null, X.chao.segs.map(function ($) { return Math.max($[1], $[3]); }));
+else if (U.elevacao && E._chaoFachada && E._chaoFachada() != null) Z.chaoY = E._chaoFachada();
+Z.aguaCortada = !!(X.chao && X.chao.segs && X.chao.segs.some(function ($) { return $[4]; }));
+try { _ = G.fundoVista(X.quadro, W, T.fundo, Z); } catch ($) { _ = null; }
+if (_ && _.ok) { _.chave = O.guardar ? O.guardar(_.url, _.px[0], _.px[1]) : null; L[Y] = _; }
+return L[Y];
+};
+}
+O = {
+visual: N ? { id: N, cotas: D.cotas } : null,
+semModelo: function () { return N ? B(null) : O; },
+planta: function (S) { return Q({ tipo: "planta", y: +S.y || 0, corte: S.corte > 0 ? S.corte : 1.2, abaixo: S.abaixo, semAcima: !!S.semAcima, den: S.den, so: S.so, ocultar: S.ocultar }); },
+corte: function (S) { return Q({ tipo: "corte", ax: S.ax, az: S.az, bx: S.bx, bz: S.bz, prof: S.prof, elevacao: !!S.elevacao, den: S.den, so: S.so }); }
+};
+return O;
+}
+var C = { provedor: B, achatar: k, partes: i, recortar: o, filtrar: p, caixaParte: q, semProjecaoColada: r, desenhar: y, camada: e };
+a.ArqVista = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

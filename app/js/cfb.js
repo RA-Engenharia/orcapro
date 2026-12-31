@@ -1,160 +1,121 @@
-/* =====================================================================
- * cfb.js — LEITOR MÍNIMO do formato composto da Microsoft (CFB / OLE2)
- *          (motor puro, Node-testável, sem dependência)
- *
- * Por que existe (09/10/2026, pedido do Rogério: "reconhecer as famílias que
- * já existem no mercado"): o .rfa do Revit é um arquivo CFB — o mesmo
- * "contêiner de fluxos" dos .doc/.xls antigos. Dentro dele há o fluxo
- * "PartAtom" (XML Atom com a família, a categoria, os tipos e os parâmetros
- * da tabela de tipos) e "RevitPreview4.0" (a miniatura em PNG). A GEOMETRIA
- * fica em fluxos binários proprietários (Global/, Contents) que ninguém de
- * fora lê por inteiro — por isso o .rfa entra com tipos e parâmetros e uma
- * caixa, e a geometria vem pelo plugin (js/familiamalha.js).
- *
- * Só LEITURA, só o que a especificação [MS-CFB] exige para achar e ler um
- * fluxo: cabeçalho, DIFAT (inclusive a cadeia de setores DIFAT), FAT,
- * diretório (árvore vermelho-preta, percorrida em ordem), mini-FAT e
- * miniStream (fluxo < 4096 bytes mora lá). Versões 3 (setor de 512) e 4
- * (setor de 4096).
- *
- * ⚠ Arquivo hostil: toda cadeia de setores é limitada pelo número de setores
- *   do arquivo e um setor repetido na cadeia é ciclo → erro com o motivo,
- *   nunca laço infinito nem leitura fora do buffer.
- *
- * API:
- *   Cfb.ler(bytes)            → { ok, erro?, versao, entradas:[{caminho, nome, tipo, tamanho}], fluxo(caminho) → Uint8Array|null }
- *   Cfb.ehCfb(bytes)          → true se começa com a assinatura D0 CF 11 E0 A1 B1 1A E1
- * Teste: node tools/test-rfa-partatom.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var ASSINATURA = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-  var FREESECT = 0xffffffff, ENDOFCHAIN = 0xfffffffe, FATSECT = 0xfffffffd, DIFSECT = 0xfffffffc;
-
-  function u8(b) { return b instanceof Uint8Array ? b : new Uint8Array(b || []); }
-  function ehCfb(bytes) {
-    var b = u8(bytes); if (b.length < 512) return false;
-    for (var i = 0; i < 8; i++) if (b[i] !== ASSINATURA[i]) return false;
-    return true;
-  }
-  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
-  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
-
-  function ler(bytes) {
-    var b = u8(bytes);
-    function falha(m) { return { ok: false, erro: m, entradas: [], fluxo: function () { return null; } }; }
-    if (!ehCfb(b)) return falha("o arquivo não é um documento composto (CFB/OLE) — assinatura ausente");
-    if (u16(b, 0x1c) !== 0xfffe) return falha("ordem de bytes inválida no cabeçalho CFB");
-    var maior = u16(b, 0x1a), shift = u16(b, 0x1e), miniShift = u16(b, 0x20);
-    if (!((maior === 3 && shift === 9) || (maior === 4 && shift === 12))) return falha("versão do CFB não suportada (versão " + maior + ", setor 2^" + shift + ")");
-    if (miniShift !== 6) return falha("tamanho de mini-setor inválido (2^" + miniShift + ")");
-    var tamSetor = 1 << shift, tamMini = 1 << miniShift;
-    var nSetores = Math.floor((b.length - tamSetor) / tamSetor);   /* o cabeçalho ocupa o "setor −1" */
-    if (nSetores < 1) return falha("o arquivo CFB está truncado");
-    var nFat = u32(b, 0x2c), dirIni = u32(b, 0x30), corte = u32(b, 0x38), miniFatIni = u32(b, 0x3c), nMiniFat = u32(b, 0x40), difatIni = u32(b, 0x44), nDifat = u32(b, 0x48);
-    if (corte !== 4096) return falha("corte do mini-fluxo inválido (" + corte + ")");
-    function offSetor(s) { return (s + 1) * tamSetor; }
-    function setorOk(s) { return s < nSetores && offSetor(s) + tamSetor <= b.length; }
-
-    /* ---- DIFAT: os setores da FAT ---- */
-    var fatSetores = [], i, s;
-    for (i = 0; i < 109 && fatSetores.length < nFat; i++) { s = u32(b, 0x4c + i * 4); if (s !== FREESECT) fatSetores.push(s); }
-    s = difatIni; var vistosD = {}, porSetorD = tamSetor / 4 - 1;
-    for (var k = 0; k < nDifat && s !== ENDOFCHAIN && s !== FREESECT; k++) {
-      if (!setorOk(s) || vistosD[s]) return falha("cadeia DIFAT inválida");
-      vistosD[s] = 1;
-      var o = offSetor(s);
-      for (i = 0; i < porSetorD && fatSetores.length < nFat; i++) { var fs = u32(b, o + i * 4); if (fs !== FREESECT) fatSetores.push(fs); }
-      s = u32(b, o + porSetorD * 4);
-    }
-    if (fatSetores.length < nFat) return falha("a FAT declarada (" + nFat + " setores) não está toda no arquivo");
-    /* ---- FAT ---- */
-    var porSetor = tamSetor / 4, fat = new Uint32Array(fatSetores.length * porSetor);
-    for (i = 0; i < fatSetores.length; i++) {
-      if (!setorOk(fatSetores[i])) return falha("setor da FAT fora do arquivo");
-      var of = offSetor(fatSetores[i]);
-      for (var j = 0; j < porSetor; j++) fat[i * porSetor + j] = u32(b, of + j * 4);
-    }
-    function cadeia(ini, tabela, limite) {
-      var out = [], vistos = {}, x = ini;
-      while (x !== ENDOFCHAIN) {
-        if (x === FREESECT || x === FATSECT || x === DIFSECT || x >= tabela.length || x >= limite) throw new Error("cadeia de setores quebrada (setor " + x + ")");
-        if (vistos[x]) throw new Error("cadeia de setores em ciclo (setor " + x + ")");
-        vistos[x] = 1; out.push(x); x = tabela[x];
-      }
-      return out;
-    }
-    function lerCadeia(ini, tamanho) {
-      var sets = cadeia(ini, fat, nSetores), out = new Uint8Array(tamanho == null ? sets.length * tamSetor : tamanho), p = 0;
-      for (var q = 0; q < sets.length && p < out.length; q++) {
-        if (!setorOk(sets[q])) throw new Error("setor " + sets[q] + " fora do arquivo");
-        var n = Math.min(tamSetor, out.length - p), o2 = offSetor(sets[q]);
-        out.set(b.subarray(o2, o2 + n), p); p += n;
-      }
-      if (p < out.length) throw new Error("fluxo mais curto que o tamanho declarado");
-      return out;
-    }
-
-    try {
-      /* ---- diretório ---- */
-      var dir = lerCadeia(dirIni, null), ents = [];
-      for (var e = 0; e + 128 <= dir.length; e += 128) {
-        var nl = u16(dir, e + 0x40), tipo = dir[e + 0x42], nome = "";
-        for (var c = 0; c + 1 < Math.min(nl, 64) - 1; c += 2) nome += String.fromCharCode(u16(dir, e + c));
-        var tamanho = u32(dir, e + 0x78) + (maior === 4 ? u32(dir, e + 0x7c) * 4294967296 : 0);
-        ents.push({ nome: nome, tipo: tipo, esq: u32(dir, e + 0x44), dir: u32(dir, e + 0x48), filho: u32(dir, e + 0x4c), inicio: u32(dir, e + 0x74), tamanho: tamanho });
-      }
-      if (!ents.length || ents[0].tipo !== 5) return falha("o diretório do CFB não começa pela raiz");
-      var raiz = ents[0];
-      /* ---- mini-FAT e miniStream ---- */
-      var miniFat = new Uint32Array(0), miniStream = new Uint8Array(0);
-      if (nMiniFat && miniFatIni !== ENDOFCHAIN) {
-        var mfb = lerCadeia(miniFatIni, null); miniFat = new Uint32Array(mfb.length / 4);
-        for (i = 0; i < miniFat.length; i++) miniFat[i] = u32(mfb, i * 4);
-      }
-      if (raiz.inicio !== ENDOFCHAIN && raiz.tamanho > 0) miniStream = lerCadeia(raiz.inicio, raiz.tamanho);
-      var nMini = Math.floor(miniStream.length / tamMini);
-      function lerMini(ini, tamanho) {
-        var sets = cadeia(ini, miniFat, nMini), out = new Uint8Array(tamanho), p = 0;
-        for (var q = 0; q < sets.length && p < tamanho; q++) { var n = Math.min(tamMini, tamanho - p), o3 = sets[q] * tamMini; out.set(miniStream.subarray(o3, o3 + n), p); p += n; }
-        if (p < tamanho) throw new Error("mini-fluxo mais curto que o tamanho declarado");
-        return out;
-      }
-      /* ---- caminhos: árvore vermelho-preta de cada armazenamento, em ordem ---- */
-      var entradas = [], porCaminho = {}, visitados = {};
-      function andar(idx, pai, prof) {
-        if (idx === FREESECT || idx >= ents.length) return;
-        if (visitados[idx] || prof > 64) throw new Error("diretório do CFB em ciclo");
-        visitados[idx] = 1;
-        var en = ents[idx];
-        andar(en.esq, pai, prof + 1);
-        var cam = pai ? pai + "/" + en.nome : en.nome;
-        if (en.tipo === 2 || en.tipo === 1) {
-          var item = { caminho: cam, nome: en.nome, tipo: en.tipo === 1 ? "armazenamento" : "fluxo", tamanho: en.tamanho, _e: en };
-          entradas.push(item); porCaminho[cam.toLowerCase()] = item;
-          if (en.tipo === 1) andar(en.filho, cam, prof + 1);
-        }
-        andar(en.dir, pai, prof + 1);
-      }
-      andar(raiz.filho, "", 0);
-      return {
-        ok: true, versao: maior, tamanhoSetor: tamSetor,
-        entradas: entradas.map(function (x) { return { caminho: x.caminho, nome: x.nome, tipo: x.tipo, tamanho: x.tamanho }; }),
-        /* o conteúdo de um fluxo pelo caminho ("PartAtom", "Global/Latest"); null se não existe */
-        fluxo: function (caminho) {
-          var it = porCaminho[String(caminho || "").toLowerCase()];
-          if (!it || it.tipo !== "fluxo") return null;
-          var en2 = it._e;
-          if (en2.tamanho === 0) return new Uint8Array(0);
-          if (en2.tamanho > b.length * 2 + 1e6) throw new Error("fluxo \"" + it.caminho + "\" declara " + en2.tamanho + " bytes — maior que o arquivo");
-          return en2.tamanho < corte ? lerMini(en2.inicio, en2.tamanho) : lerCadeia(en2.inicio, en2.tamanho);
-        }
-      };
-    } catch (ex) { return falha("CFB inválido: " + ex.message); }
-  }
-
-  var Cfb = { ler: ler, ehCfb: ehCfb };
-  global.Cfb = Cfb;
-  if (typeof module !== "undefined" && module.exports) module.exports = Cfb;
+/*RA:85d12048aaf70db715be7af284cd8c2a:294cf6d50f9982106a7ff2ecb59a83c9*/
+(function (a) {
+"use strict";
+var b = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+var c = 0xffffffff, d = 0xfffffffe, e = 0xfffffffd, f = 0xfffffffc;
+function g(m) { return m instanceof Uint8Array ? m : new Uint8Array(m || []); }
+function h(m) {
+var n = g(m); if (n.length < 512) return false;
+for (var o = 0; o < 8; o++) if (n[o] !== b[o]) return false;
+return true;
+}
+function i(m, n) { return m[n] | (m[n + 1] << 8); }
+function j(m, n) { return (m[n] | (m[n + 1] << 8) | (m[n + 2] << 16) | (m[n + 3] << 24)) >>> 0; }
+function k(m) {
+var n = g(m);
+function o(ga) { return { ok: false, erro: ga, entradas: [], fluxo: function () { return null; } }; }
+if (!h(n)) return o("o arquivo não é um documento composto (CFB/OLE) — assinatura ausente");
+if (i(n, 0x1c) !== 0xfffe) return o("ordem de bytes inválida no cabeçalho CFB");
+var p = i(n, 0x1a), q = i(n, 0x1e), r = i(n, 0x20);
+if (!((p === 3 && q === 9) || (p === 4 && q === 12))) return o("versão do CFB não suportada (versão " + p + ", setor 2^" + q + ")");
+if (r !== 6) return o("tamanho de mini-setor inválido (2^" + r + ")");
+var s = 1 << q, t = 1 << r;
+var u = Math.floor((n.length - s) / s);
+if (u < 1) return o("o arquivo CFB está truncado");
+var v = j(n, 0x2c), w = j(n, 0x30), x = j(n, 0x38), y = j(n, 0x3c), z = j(n, 0x40), A = j(n, 0x44), B = j(n, 0x48);
+if (x !== 4096) return o("corte do mini-fluxo inválido (" + x + ")");
+function C(ga) { return (ga + 1) * s; }
+function D(ga) { return ga < u && C(ga) + s <= n.length; }
+var E = [], F, G;
+for (F = 0; F < 109 && E.length < v; F++) { G = j(n, 0x4c + F * 4); if (G !== c) E.push(G); }
+G = A; var H = {}, I = s / 4 - 1;
+for (var J = 0; J < B && G !== d && G !== c; J++) {
+if (!D(G) || H[G]) return o("cadeia DIFAT inválida");
+H[G] = 1;
+var K = C(G);
+for (F = 0; F < I && E.length < v; F++) { var L = j(n, K + F * 4); if (L !== c) E.push(L); }
+G = j(n, K + I * 4);
+}
+if (E.length < v) return o("a FAT declarada (" + v + " setores) não está toda no arquivo");
+var M = s / 4, N = new Uint32Array(E.length * M);
+for (F = 0; F < E.length; F++) {
+if (!D(E[F])) return o("setor da FAT fora do arquivo");
+var O = C(E[F]);
+for (var P = 0; P < M; P++) N[F * M + P] = j(n, O + P * 4);
+}
+function Q(ga, ha, ia) {
+var ja = [], ka = {}, la = ga;
+while (la !== d) {
+if (la === c || la === e || la === f || la >= ha.length || la >= ia) throw new Error("cadeia de setores quebrada (setor " + la + ")");
+if (ka[la]) throw new Error("cadeia de setores em ciclo (setor " + la + ")");
+ka[la] = 1; ja.push(la); la = ha[la];
+}
+return ja;
+}
+function R(ga, ha) {
+var ia = Q(ga, N, u), ja = new Uint8Array(ha == null ? ia.length * s : ha), ka = 0;
+for (var la = 0; la < ia.length && ka < ja.length; la++) {
+if (!D(ia[la])) throw new Error("setor " + ia[la] + " fora do arquivo");
+var ma = Math.min(s, ja.length - ka), na = C(ia[la]);
+ja.set(n.subarray(na, na + ma), ka); ka += ma;
+}
+if (ka < ja.length) throw new Error("fluxo mais curto que o tamanho declarado");
+return ja;
+}
+try {
+var S = R(w, null), T = [];
+for (var U = 0; U + 128 <= S.length; U += 128) {
+var V = i(S, U + 0x40), W = S[U + 0x42], X = "";
+for (var Y = 0; Y + 1 < Math.min(V, 64) - 1; Y += 2) X += String.fromCharCode(i(S, U + Y));
+var Z = j(S, U + 0x78) + (p === 4 ? j(S, U + 0x7c) * 4294967296 : 0);
+T.push({ nome: X, tipo: W, esq: j(S, U + 0x44), dir: j(S, U + 0x48), filho: j(S, U + 0x4c), inicio: j(S, U + 0x74), tamanho: Z });
+}
+if (!T.length || T[0].tipo !== 5) return o("o diretório do CFB não começa pela raiz");
+var _ = T[0];
+var $ = new Uint32Array(0), aa = new Uint8Array(0);
+if (z && y !== d) {
+var ba = R(y, null); $ = new Uint32Array(ba.length / 4);
+for (F = 0; F < $.length; F++) $[F] = j(ba, F * 4);
+}
+if (_.inicio !== d && _.tamanho > 0) aa = R(_.inicio, _.tamanho);
+var ca = Math.floor(aa.length / t);
+function lerMini(ga, ha) {
+var ia = Q(ga, $, ca), ja = new Uint8Array(ha), ka = 0;
+for (var la = 0; la < ia.length && ka < ha; la++) { var ma = Math.min(t, ha - ka), na = ia[la] * t; ja.set(aa.subarray(na, na + ma), ka); ka += ma; }
+if (ka < ha) throw new Error("mini-fluxo mais curto que o tamanho declarado");
+return ja;
+}
+var da = [], ea = {}, fa = {};
+function andar(ga, ha, ia) {
+if (ga === c || ga >= T.length) return;
+if (fa[ga] || ia > 64) throw new Error("diretório do CFB em ciclo");
+fa[ga] = 1;
+var ja = T[ga];
+andar(ja.esq, ha, ia + 1);
+var ka = ha ? ha + "/" + ja.nome : ja.nome;
+if (ja.tipo === 2 || ja.tipo === 1) {
+var la = { caminho: ka, nome: ja.nome, tipo: ja.tipo === 1 ? "armazenamento" : "fluxo", tamanho: ja.tamanho, _e: ja };
+da.push(la); ea[ka.toLowerCase()] = la;
+if (ja.tipo === 1) andar(ja.filho, ka, ia + 1);
+}
+andar(ja.dir, ha, ia + 1);
+}
+andar(_.filho, "", 0);
+return {
+ok: true, versao: p, tamanhoSetor: s,
+entradas: da.map(function (ga) { return { caminho: ga.caminho, nome: ga.nome, tipo: ga.tipo, tamanho: ga.tamanho }; }),
+fluxo: function (ga) {
+var ha = ea[String(ga || "").toLowerCase()];
+if (!ha || ha.tipo !== "fluxo") return null;
+var ia = ha._e;
+if (ia.tamanho === 0) return new Uint8Array(0);
+if (ia.tamanho > n.length * 2 + 1e6) throw new Error("fluxo \"" + ha.caminho + "\" declara " + ia.tamanho + " bytes — maior que o arquivo");
+return ia.tamanho < x ? lerMini(ia.inicio, ia.tamanho) : R(ia.inicio, ia.tamanho);
+}
+};
+} catch (ga) { return o("CFB inválido: " + ga.message); }
+}
+var l = { ler: k, ehCfb: h };
+a.Cfb = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

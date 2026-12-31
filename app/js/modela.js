@@ -1,408 +1,285 @@
-/* =====================================================================
- * modela.js — o direito ao OrçaPRO MODELA (o modelador BIM vendido à parte).
- *
- * O plano NativBIM continua sendo compatibilização + orçamento sobre IFC. A
- * MODELAGEM (paredes, lajes, famílias, instalações, pranchas, render…) é o
- * produto "NativBIM", vendido por DISCIPLINA e em pacote.
- *
- * REGRAS DO DONO (Rogério, 09/10/2026), nesta ordem:
- *   1. ?demo=1 (vitrine)                  → tudo liberado.
- *   2. licença VITALÍCIA do OrçaPRO       → Modela completo grátis
- *      (exp = 0 dentro da chave; o servidor também responde `vitalicia`).
- *      (23/10/2026, confirmada 2×) VITALÍCIA = TUDO: as disciplinas, os
- *      módulos à parte (Blocok, Marmoraria) e QUALQUER módulo novo —
- *      `tem(id)` responde true para todo id. A licença interna da RA chega
- *      igual pelo servidor (`tudo: true`). Ninguém oferece compra a ela.
- *      ⚠ A LICENÇA DE EQUIPE de titular vitalício (exp 0 também) NÃO tem
- *      `tudo`: só o Modela completo, como antes de 23/10/2026 (`equipe`).
- *   2b. (24/10/2026) plano NativBIM em dia      → TODAS as disciplinas e TODOS os módulos (`porTier`/`tierTudo`, motivo "bim");
- *      vencido ou suspenso por parcela vencida, não. NÃO é o `tudo` da vitalícia (a EQUIPE de titular BIM recebe pelo tier).
- *   3. disciplina comprada e no prazo     → só ela (todas = completo).
- *   4. TESTE de 7 dias do Modela completo, contado do 1º uso do modelador e
- *      ancorado no servidor (por e-mail da licença E por aparelho — trocar
- *      de navegador ou de licença não zera).
- *   5. fora disso                         → o modelador não aparece.
- * Quem abre pelo app da Google Play (origem=play) nunca vê botão de compra.
- *
- * SEM INTERNET: vale o último status do servidor por até GRACE_MS (a mesma
- * carência da licença, js/licenca.js). Passou disso, a compra só volta a
- * valer depois de reconectar; o teste continua contado pelo início guardado.
- *
- * INTERFACE (a frente das abas por disciplina lê isto):
- *   Modela.status()      → { liberado, completo, disciplinas:[ids], motivo,
- *                            teste:{inicio,fim,ativo,encerrado,disponivel,restanteMs,dias},
- *                            vitalicia, demo, play, podeComprar, compradas:{id:ate},
- *                            revalidar }
- *   Modela.tem(id)       → true/false para civil|estrutura|hidraulica|eletrica|metalica|marcenaria
- *   Modela.iniciarTeste() / Modela.atualizar(cb) → falam com o servidor
- *   Modela.calcular(e)   → a regra PURA (os testes usam esta)
- * O js/bimprevia.js é a única porta que os módulos do modelador consultam;
- * ela pergunta aqui.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var DIA = 86400000;
-  var TESTE_MS = 7 * DIA;
-  var GRACE_MS = 7 * DIA;   // igual ao GRACE_MS do js/licenca.js
-  var KEY = "orcapro:modela:v1";
-  var DISCIPLINAS = [
-    { id: "civil", nome: "Civil" },
-    { id: "estrutura", nome: "Estrutura" },
-    { id: "hidraulica", nome: "Hidráulica" },
-    { id: "eletrica", nome: "Elétrica" },
-    { id: "metalica", nome: "Metálica" },
-    { id: "marcenaria", nome: "Marcenaria" }
-  ];
-  var IDS = DISCIPLINAS.map(function (d) { return d.id; });
-  /* MÓDULOS À PARTE (decisão do Rogério, 14/10/2026: "módulo pago à parte").
-     Não entram no "completo" — compra própria, o teste de 7 dias, a vitrine
-     (?demo=1) e, desde 23/10/2026, a VITALÍCIA (vitalícia = tudo). O cliente que já tinha o Blocok (licença
-     GCon) segue liberado pela trava antiga do js/bim.js (BLOCOK_HASHES). */
-  /* MARMORARIA (20/10/2026): bancadas de pedra + executivo + tabela de preços + proposta do marmorista (js/marmmodulo.js).
-     Mesma regra do Blocok; a licença interna da RA chega pelo servidor (modela.internos) ou pela trava da máquina. */
-  /* PRANCHA VIVA (21/10/2026): a prancha ligada ao 3D (js/pranchavivamodulo.js) — a mesma regra do Blocok e da Marmoraria. */
-  var EXTRAS = [{ id: "blocok", nome: "Blocok — paredes prontas" }, { id: "marmoraria", nome: "Marmoraria — bancadas, executivo e orçamento" }, { id: "pranchaviva", nome: "Prancha Viva — a prancha que abre o 3D no ponto tocado" }];
-  var IDS_EXTRAS = EXTRAS.map(function (d) { return d.id; });
-  /* O QUE O TIER DA LICENÇA JÁ INCLUI (decisão do Rogério, 24/10/2026): o plano NativBIM EM DIA recebe TODAS as disciplinas do Modela e
-     TODOS os módulos à parte (Prancha Viva, Marmoraria, Blocok… e os que vierem) — "*" = IDS + IDS_EXTRAS, e `tierTudo` libera até o
-     módulo que esta lista ainda não conhece. Não é compra: não é o `tudo` da vitalícia (a licença de EQUIPE de titular BIM recebe
-     pelo tier, sem o `tudo`). Licença vencida ou SUSPENSA por parcela vencida não ganha; o que foi COMPRADO avulso não é afetado.
-     O mesmo vem do servidor em `porTier`/`tierTudo` (/api/modela/status). */
-  var POR_TIER = { bim: "*" };
-
-  /* a URL é lida na CARGA (a navegação interna pode limpar o endereço depois) */
-  var DEMO_URL = false;
-  try { DEMO_URL = /[?&]demo=1\b/.test((global.location && global.location.search) || ""); } catch (e) {}
-
-  function num(x) { x = Number(x); return isFinite(x) ? x : 0; }
-  function nomeDe(id) { for (var i = 0; i < DISCIPLINAS.length; i++) if (DISCIPLINAS[i].id === id) return DISCIPLINAS[i].nome; return id; }
-
-  var Modela = {
-    DISCIPLINAS: DISCIPLINAS,
-    IDS: IDS,
-    EXTRAS: EXTRAS,
-    POR_TIER: POR_TIER,
-    IDS_EXTRAS: IDS_EXTRAS,
-    TESTE_MS: TESTE_MS,
-    GRACE_MS: GRACE_MS,
-    KEY: KEY,
-    nome: nomeDe,
-
-    /* ==================================================================
-     * A REGRA, PURA. Entrada:
-     *   { agora, demo, play, vitaliciaLocal, chaveRef, testeLocal,
-     *     cache: { em, chaveRef, vitalicia, disciplinas:{id:ate}, teste:{inicio} } }
-     * ================================================================== */
-    calcular: function (e) {
-      e = e || {};
-      var agora = num(e.agora) || Date.now();
-      var c = e.cache || null;
-      var chaveRef = String(e.chaveRef || "");
-      /* o status do servidor só vale para a MESMA licença que o pediu, e só
-         dentro da carência. Relógio voltado para trás não estende nada:
-         `em` no futuro conta como velho. */
-      var emC = c ? num(c.em) : 0;
-      var cacheValido = !!(c && emC > 0 && emC <= agora + 60000 && agora < emC + GRACE_MS &&
-        String(c.chaveRef || "") === chaveRef);
-      var compradas = {}, lista = [];
-      if (cacheValido && c.disciplinas) {
-        IDS.forEach(function (id) {
-          var ate = num(c.disciplinas[id]);
-          if (ate > agora) { compradas[id] = ate; lista.push(id); }
-        });
-      }
-      var extras = {};
-      IDS_EXTRAS.forEach(function (id) { extras[id] = !!(cacheValido && c.disciplinas && num(c.disciplinas[id]) > agora); });
-      var vitalicia = !!e.vitaliciaLocal || !!(cacheValido && c.vitalicia === true);
-      /* ⚠ LICENÇA DE EQUIPE (a independente que o titular emite, server/licencas-filhas.js): a chave nasce com exp 0
-         quando o titular é vitalício, mas o "tudo" é só do titular (decisão do Rogério, 23/10/2026). Ela fica com o
-         de antes: o Modela completo pela vitalícia, módulo à parte só comprado. Sabe-se pela ativação
-         (Licenca.status().tipoLicenca === "equipe") ou pelo servidor (`filha: true` no /api/modela/status). */
-      var equipe = !!e.equipeLocal || !!(cacheValido && c.filha === true);
-      /* VITALÍCIA = TUDO (23/10/2026); a licença interna da RA vem do servidor com `tudo` */
-      var tudoLic = (vitalicia && !equipe) || !!(cacheValido && c.tudo === true);
-      if (tudoLic) IDS_EXTRAS.forEach(function (id) { extras[id] = true; });
-      /* módulo que o TIER já inclui (BIM → Prancha Viva): o servidor diz até quando (cache da MESMA licença, dentro da
-         carência) e o aparelho confere sozinho com a licença verificada (vale offline). Licença SUSPENSA por parcela vencida
-         (`suspensa`) não ganha: o módulo incluído no plano segue o plano. O módulo COMPRADO não é afetado. */
-      var porTier = {}, tierTudo = false;
-      if (!e.suspensa) {
-        var TODOS = IDS.concat(IDS_EXTRAS);
-        if (cacheValido && c.porTier) TODOS.forEach(function (id) { if (num(c.porTier[id]) > agora) porTier[id] = true; });
-        if (cacheValido && num(c.tierTudo) > agora) tierTudo = true;
-        if (e.bimLocal && POR_TIER.bim === "*") { tierTudo = true; TODOS.forEach(function (id) { porTier[id] = true; }); }
-        IDS_EXTRAS.forEach(function (id) { if (porTier[id]) extras[id] = true; });
-        /* as disciplinas que o tier inclui valem como as compradas (até a validade, ou "para sempre" no cálculo local) */
-        IDS.forEach(function (id) { if (porTier[id] && !compradas[id]) { compradas[id] = (cacheValido && c.porTier && num(c.porTier[id])) || Date.UTC(2999, 11, 31); lista.push(id); } });
-      }
-
-      /* o início do teste: o MAIS ANTIGO entre o local e o do servidor. O do
-         servidor vale mesmo com o cache velho — ele só pode encurtar o teste. */
-      var ini = 0;
-      [num(e.testeLocal), c && c.teste ? num(c.teste.inicio) : 0].forEach(function (x) { if (x > 0 && (!ini || x < ini)) ini = x; });
-      var fim = ini ? ini + TESTE_MS : 0;
-      var rest = ini ? Math.max(0, fim - agora) : TESTE_MS;
-      /* TESTE DE 1 HORA POR MÓDULO (js/testemodulo.js, 21/10/2026): para licença PAGA, a hora por disciplina
-         SUBSTITUI o teste de 7 dias — o de 7 dias nunca começa (`disponivel` falso). Quem já começou os 7 dias
-         mantém até o fim (o `ativo` abaixo não muda). Sem o regime (flag do servidor desligada, demo, teste
-         grátis sem chave) `t1` é null e tudo segue como antes. */
-      var t1 = e.teste1h && e.teste1h.regime ? e.teste1h : null;
-      var teste = {
-        inicio: ini, fim: fim,
-        disponivel: !ini && !(t1 && t1.substitui),
-        ativo: !!ini && agora < fim,
-        encerrado: !!ini && agora >= fim,
-        restanteMs: rest,
-        dias: Math.ceil(rest / DIA)
-      };
-
-      var demo = !!e.demo, play = !!e.play;
-      IDS_EXTRAS.forEach(function (id) { if (demo || teste.ativo) extras[id] = true; });
-      /* o teste de 1 hora: estado "teste" libera; "vencido"/"pausado" fica VISÍVEL (pede a compra), não libera */
-      var est1 = t1 ? (t1.estados || {}) : {}, em1 = {}, venc1 = {};
-      if (t1) IDS_EXTRAS.forEach(function (id) {
-        if (extras[id]) return;
-        if (est1[id] === "teste") { extras[id] = true; em1[id] = 1; }
-        else if (est1[id] === "vencido" || est1[id] === "pausado") venc1[id] = est1[id];
-      });
-      var out = {
-        liberado: false, completo: false, disciplinas: [], motivo: "encerrado", extras: extras, porTier: porTier, tierTudo: tierTudo,
-        teste: teste, vitalicia: vitalicia, tudo: tudoLic, equipe: equipe, demo: demo, play: play,
-        podeComprar: !play && !demo && !tudoLic, compradas: compradas, teste1h: em1, vencidos1h: venc1, visivel1h: false,
-        revalidar: !!(c && !cacheValido && String(c.chaveRef || "") === chaveRef && c.disciplinas &&
-          Object.keys(c.disciplinas).some(function (k) { return num(c.disciplinas[k]) > agora; }))
-      };
-      function tudo(motivo) { out.liberado = true; out.completo = true; out.disciplinas = IDS.slice(); out.motivo = motivo; return out; }
-
-      if (demo) return tudo("demo");
-      if (vitalicia) return tudo("vitalicia");
-      if (tudoLic) return tudo("interno");
-      if (tierTudo) return tudo("bim");   /* plano NativBIM em dia (24/10/2026): todas as disciplinas e todos os módulos */
-      if (lista.length === IDS.length) return tudo("compra");
-      if (teste.ativo) return tudo("teste");
-      if (teste.disponivel) return tudo("teste-disponivel");
-      if (t1) {
-        IDS.forEach(function (id) {
-          if (compradas[id]) return;
-          if (est1[id] === "teste") em1[id] = 1;
-          else if (est1[id] === "vencido" || est1[id] === "pausado") venc1[id] = est1[id];
-        });
-        var lib = IDS.filter(function (id) { return !!compradas[id] || !!em1[id]; });
-        out.visivel1h = Object.keys(venc1).length > 0;
-        if (lib.length) {
-          out.liberado = true; out.disciplinas = lib; out.completo = lib.length === IDS.length;
-          out.motivo = IDS.some(function (id) { return !!em1[id]; }) ? "teste-1h" : "compra";
-          return out;
-        }
-        if (out.visivel1h) { out.motivo = "teste-1h-encerrado"; return out; }
-      }
-      if (lista.length) {
-        out.liberado = true; out.disciplinas = lista; out.motivo = "compra";
-        return out;
-      }
-      if (out.revalidar) out.motivo = "revalidar";
-      return out;
-    },
-
-    /* ---------------- o ambiente (navegador) ---------------- */
-    _ler: function () { try { return JSON.parse(global.localStorage.getItem(KEY) || "null") || {}; } catch (e) { return {}; } },
-    _gravar: function (o) { this._memo = null; this._memoBase = null; try { global.localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} },
-    _lic: function () { return (typeof global.Licenca !== "undefined" && global.Licenca) ? global.Licenca : null; },
-    _chave: function () { var L = this._lic(); try { return (L && L.chave && L.chave()) || ""; } catch (e) { return ""; } },
-    /* só os 16 últimos caracteres: a chave inteira é credencial e não vai para mais um lugar do disco */
-    _chaveRef: function () { var k = this._chave(); return k ? k.slice(-16) : ""; },
-    _vitaliciaLocal: function () {
-      var L = this._lic(); if (!L) return false;
-      try {
-        var st = L.status(), info = L._lerExpDe(L.chave());
-        /* chave verificada pelo servidor (ativo, fora do trial) com exp 0 assinado */
-        return !!(st && st.ativo && !st.trial && info && Number(info.exp) === 0);
-      } catch (e) { return false; }
-    },
-    /* a ativação disse que esta chave é licença de EQUIPE (js/licenca.js _aplicarEquipe) */
-    _equipeLocal: function () {
-      var L = this._lic(); if (!L) return false;
-      try { var st = L.status(); return !!(st && st.tipoLicenca === "equipe"); } catch (e) { return false; }
-    },
-    /* a licença VERIFICADA deste aparelho é do plano NativBIM, em dia (ativa, fora do trial, não vencida)? Vale offline. */
-    _bimLocal: function () {
-      var L = this._lic(); if (!L) return false;
-      try {
-        var st = L.status();
-        return !!(st && st.ativo && !st.trial && !st.expirada && String(st.tier || "").toLowerCase() === "bim");
-      } catch (e) { return false; }
-    },
-    /* parcela vencida (js/cobranca.js): a licença segue válida mas "não grava nem exporta" */
-    _suspensaLocal: function () {
-      var L = this._lic(); if (!L) return false;
-      try { var st = L.status(); return !!(st && st.suspensa); } catch (e) { return false; }
-    },
-    _demo: function () { try { return DEMO_URL || !!(global.App && global.App._demo); } catch (e) { return DEMO_URL; } },
-    _play: function () {
-      try { if (global.localStorage.getItem("orcapro:origem") === "play") return true; } catch (e) {}
-      try { return global.document.documentElement.getAttribute("data-origem") === "play"; } catch (e2) { return false; }
-    },
-    _entrada: function (semEstados) {
-      var l = this._ler();
-      var e = { agora: Date.now(), demo: this._demo(), play: this._play(), vitaliciaLocal: this._vitaliciaLocal(), equipeLocal: this._equipeLocal(),
-        bimLocal: this._bimLocal(), suspensa: this._suspensaLocal(),
-        chaveRef: this._chaveRef(), testeLocal: num(l.testeLocal), cache: l.srv || null };
-      /* o teste de 1 hora por módulo (js/testemodulo.js). `semEstados`: o direito SEM a hora de teste
-         (statusBase) — é o que o próprio TesteModulo pergunta para saber o que já é comprado, sem laço */
-      var TM = global.TesteModulo;
-      try {
-        if (TM && TM.regimeInfo) {
-          var ri = TM.regimeInfo();
-          if (ri && ri.regime) e.teste1h = { regime: true, substitui: ri.substitui !== false, estados: semEstados ? {} : TM.estadosModela() };
-        }
-      } catch (eT) {}
-      return e;
-    },
-    /* o direito sem a hora de teste (compra, vitalícia, cortesia, demo, os 7 dias já começados) */
-    _memoBase: null,
-    statusBase: function () {
-      var t = Date.now(), m = this._memoBase;
-      if (m && t - m.t < 1000 && t >= m.t) return m.s;
-      var s = this.calcular(this._entrada(true));
-      this._memoBase = { t: t, s: s };
-      return s;
-    },
-    /* a oferta da disciplina/módulo trancado (o js/bimshell.js chama ao escolher uma disciplina trancada) */
-    oferta: function (id) {
-      var k = String(id || "").toLowerCase(), TM = global.TesteModulo, idT = TM && TM.idDisciplina ? TM.idDisciplina(k) : "";
-      try { if (idT && TM.status().regime && global.TesteModuloUI) return TesteModuloUI.oferta(idT); } catch (e) {}
-      try { if (global.ModelaUI && ModelaUI.abrirAviso) return ModelaUI.abrirAviso(k); } catch (e2) {}
-      return false;
-    },
-    /* ~30 módulos do modelador perguntam a cada desenho de tela: 1 s de
-       memória poupa ler o disco e decodificar a chave a cada pergunta */
-    _memo: null,
-    status: function () {
-      var t = Date.now(), m = this._memo;
-      if (m && t - m.t < 1000 && t >= m.t) return m.s;
-      var s = this.calcular(this._entrada());
-      this._memo = { t: t, s: s };
-      return s;
-    },
-    /* id de disciplina, ou "completo" (a vista "Todas as disciplinas" do
-       seletor, js/bimdisciplinas.js): só com as seis liberadas — senão a fita
-       inteira mostraria comando de disciplina não contratada. */
-    tem: function (id) {
-      var s = this.status(), k = String(id || "").toLowerCase();
-      if (s.tudo || s.tierTudo) return true;   // vitalícia/interna e plano NativBIM em dia = tudo, inclusive o módulo que ainda não existe nesta lista
-      if (IDS_EXTRAS.indexOf(k) >= 0) return !!(s.extras && s.extras[k]);   // módulo à parte: não precisa do Modela liberado
-      if (!s.liberado) return false;
-      if (k === "completo") return IDS.every(function (d) { return s.disciplinas.indexOf(d) >= 0; });
-      return s.disciplinas.indexOf(k) >= 0;
-    },
-
-    /* ---------------- servidor ---------------- */
-    _servidor: function () { return (typeof global.CONFIG !== "undefined" && global.CONFIG && global.CONFIG.licencaServer) ? String(global.CONFIG.licencaServer).replace(/\/$/, "") : ""; },
-    _device: function () { var L = this._lic(); try { return (L && L.deviceId && L.deviceId()) || ""; } catch (e) { return ""; } },
-    _cab: function (json) {
-      var h = {}; if (json) h["Content-Type"] = "application/json";
-      var k = this._chave(); if (k) h["x-licenca"] = k;   // header, nunca na URL (não cai em log)
-      return h;
-    },
-    /* grava a resposta do servidor. Devolve true se o direito mudou. */
-    _aplicar: function (d) {
-      if (!d || d.ok !== true) return false;
-      this._memo = null; this._memoBase = null;
-      var l = this._ler(), antes = JSON.stringify(this.status());
-      var dis = {}, dst = {};
-      IDS.concat(IDS_EXTRAS).forEach(function (id) { var a = d.disciplinas && num(d.disciplinas[id]); if (a > 0) dis[id] = a; });
-      IDS.concat(IDS_EXTRAS).forEach(function (id) { var a = d.porTier && num(d.porTier[id]); if (a > 0) dst[id] = a; });
-      l.srv = { em: Date.now(), chaveRef: this._chaveRef(), vitalicia: d.vitalicia === true, tudo: d.tudo === true, filha: d.filha === true, disciplinas: dis, porTier: dst, tierTudo: num(d.tierTudo),
-        teste: { inicio: d.teste ? num(d.teste.inicio) : 0 } };
-      this._gravar(l);
-      var mudou = JSON.stringify(this.status()) !== antes;
-      if (mudou) this._avisar();
-      return mudou;
-    },
-    _avisar: function () {
-      try {
-        if (typeof global.CustomEvent === "function" && global.dispatchEvent) global.dispatchEvent(new global.CustomEvent("orcapro:modela", { detail: this.status() }));
-      } catch (e) {}
-    },
-    atualizar: function (cb) {
-      cb = cb || function () {};
-      var self = this, srv = this._servidor();
-      if (!srv || typeof global.fetch === "undefined") { cb({ ok: false, offline: true }); return; }
-      try {
-        global.fetch(srv + "/api/modela/status?deviceId=" + encodeURIComponent(this._device()), { headers: this._cab(false), cache: "no-store" })
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            var mudou = self._aplicar(d);
-            /* o teste começou sem internet: o servidor ainda não sabe. Ancora agora. */
-            var l = self._ler();
-            if (d && d.ok && !(d.teste && num(d.teste.inicio)) && num(l.testeLocal) > 0) self._ancorar();
-            cb({ ok: !!(d && d.ok), mudou: mudou });
-          }, function () { cb({ ok: false, offline: true }); });
-      } catch (e) { cb({ ok: false, offline: true }); }
-    },
-    _ancorar: function (cb) {
-      cb = cb || function () {};
-      var self = this, srv = this._servidor();
-      if (!srv || typeof global.fetch === "undefined") { cb({ ok: false, offline: true }); return; }
-      try {
-        global.fetch(srv + "/api/modela/teste", { method: "POST", headers: this._cab(true), body: JSON.stringify({ deviceId: this._device() }) })
-          .then(function (r) { return r.json(); })
-          .then(function (d) { self._aplicar(d); cb({ ok: !!(d && d.ok) }); }, function () { cb({ ok: false, offline: true }); });
-      } catch (e) { cb({ ok: false, offline: true }); }
-    },
-    /* o 1º USO do modelador começa o teste — só se ele ainda não começou e se
-       a pessoa não tem o direito por outro caminho (vitalícia, compra completa, demo) */
-    iniciarTeste: function (cb) {
-      var s = this.status();
-      if (!s.teste.disponivel || s.demo || s.vitalicia || s.tudo || s.tierTudo || s.disciplinas.length === IDS.length && s.motivo === "compra") { if (cb) cb({ ok: true, ja: true }); return false; }
-      var l = this._ler();
-      if (!num(l.testeLocal)) { l.testeLocal = Date.now(); this._gravar(l); this._avisar(); }
-      this._ancorar(cb);
-      return true;
-    },
-
-    /* o texto do plano à venda, SÓ com o que o servidor mandou (preço nenhum escrito aqui). Compra única:
-       "Prancha Viva — R$ 550,00 · compra única · até 12× de R$ 45,83 no cartão ou R$ 495,00 à vista". Centavos sempre com 2 casas. */
-    brl: function (v) { v = Math.round((Number(v) || 0) * 100) / 100; return "R$ " + v.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); },
-    textoPlano: function (p) {
-      if (!p) return "";
-      var t = (p.nome || "") + " — " + this.brl(p.valor) + (p.periodo ? " · " + p.periodo : "");
-      var n = Number(p.parcelasMax) || 0;
-      if (n > 1) t += " · até " + n + "× de " + this.brl(Number(p.valor) / n) + " no cartão";
-      if (Number(p.valorAVista) > 0 && Number(p.valorAVista) < Number(p.valor)) t += (n > 1 ? " ou " : " · ") + this.brl(p.valorAVista) + " à vista";
-      return t;
-    },
-
-    /* o endereço da compra na loja. Sem botão em origem=play (política da loja). */
-    urlCompra: function (plano) {
-      var srv = this._servidor(); if (!srv) return "";
-      var p = String(plano || "modela_completo_mensal");
-      if (!/^modela_[a-z]+_(mensal|anual|vitalicio)$/.test(p)) p = "modela_completo_mensal";
-      var k = this._chave();
-      return srv + "/modelagem?plano=" + encodeURIComponent(p) + (k ? "#lic=" + encodeURIComponent(k) : "");
-    }
-  };
-
-  global.Modela = Modela;
-  /* ⚠ JANELA DESTACADA NÃO CONSULTA O SERVIDOR NO CARREGAMENTO — a mesma regra
-     das guardas `!this._janela` do js/app.js (nuvem, backup, telemetria,
-     atualização): a janela principal já consulta, e o status mora no
-     localStorage, que as duas janelas dividem. Sem esta guarda, a janela do
-     ⧉ (e a do 3D da Simulação 4D) chamava /api/modela/status 2,5 s depois de
-     abrir; tools/e2e-janela-destacada.js [3] pegava quando a janela demorava
-     mais que ~1,6 s para ficar pronta (3 de 4 rodadas na árvore da 1.2.136,
-     0 de 3 na da 1.2.134, com o mesmo modela.js). Mesmo reconhecimento de rota
-     do App.iniciar (Janelas.lerRota / lerRotaBim). */
-  function ehJanelaDestacada() {
-    try {
-      var J = global.Janelas, h = (global.location && global.location.hash) || "";
-      return !!(J && ((J.lerRota && J.lerRota(h)) || (J.lerRotaBim && J.lerRotaBim(h))));
-    } catch (e) { return false; }
-  }
-  /* a consulta ao servidor no carregamento: sem esperar ninguém chamar. Falha calada (offline). */
-  try {
-    if (typeof window !== "undefined" && global.setTimeout) global.setTimeout(function () { try { if (ehJanelaDestacada()) return; Modela.atualizar(); } catch (e) {} }, 2500);
-  } catch (eT) {}
-  if (typeof module !== "undefined" && module.exports) module.exports = Modela;
+/*RA:a9a7208e8a58285c0213eb2e075dce90:2181ea9eee029127491d096319a08c16*/
+(function (a) {
+"use strict";
+var b = 86400000;
+var c = 7 * b;
+var d = 7 * b;
+var e = "orcapro:modela:v1";
+var f = [
+{ id: "civil", nome: "Civil" },
+{ id: "estrutura", nome: "Estrutura" },
+{ id: "hidraulica", nome: "Hidráulica" },
+{ id: "eletrica", nome: "Elétrica" },
+{ id: "metalica", nome: "Metálica" },
+{ id: "marcenaria", nome: "Marcenaria" }
+];
+var g = f.map(function (p) { return p.id; });
+var h = [{ id: "blocok", nome: "Blocok — paredes prontas" }, { id: "marmoraria", nome: "Marmoraria — bancadas, executivo e orçamento" }, { id: "pranchaviva", nome: "Prancha Viva — a prancha que abre o 3D no ponto tocado" }];
+var i = h.map(function (p) { return p.id; });
+var j = { bim: "*" };
+var k = false;
+try { k = /[?&]demo=1\b/.test((a.location && a.location.search) || ""); } catch (p) {}
+function l(p) { p = Number(p); return isFinite(p) ? p : 0; }
+function m(p) { for (var q = 0; q < f.length; q++) if (f[q].id === p) return f[q].nome; return p; }
+var n = {
+DISCIPLINAS: f,
+IDS: g,
+EXTRAS: h,
+POR_TIER: j,
+IDS_EXTRAS: i,
+TESTE_MS: c,
+GRACE_MS: d,
+KEY: e,
+nome: m,
+calcular: function (p) {
+p = p || {};
+var q = l(p.agora) || Date.now();
+var r = p.cache || null;
+var s = String(p.chaveRef || "");
+var t = r ? l(r.em) : 0;
+var u = !!(r && t > 0 && t <= q + 60000 && q < t + d &&
+String(r.chaveRef || "") === s);
+var v = {}, w = [];
+if (u && r.disciplinas) {
+g.forEach(function (R) {
+var S = l(r.disciplinas[R]);
+if (S > q) { v[R] = S; w.push(R); }
+});
+}
+var x = {};
+i.forEach(function (R) { x[R] = !!(u && r.disciplinas && l(r.disciplinas[R]) > q); });
+var y = !!p.vitaliciaLocal || !!(u && r.vitalicia === true);
+var z = !!p.equipeLocal || !!(u && r.filha === true);
+var A = (y && !z) || !!(u && r.tudo === true);
+if (A) i.forEach(function (R) { x[R] = true; });
+var B = {}, C = false;
+if (!p.suspensa) {
+var D = g.concat(i);
+if (u && r.porTier) D.forEach(function (R) { if (l(r.porTier[R]) > q) B[R] = true; });
+if (u && l(r.tierTudo) > q) C = true;
+if (p.bimLocal && j.bim === "*") { C = true; D.forEach(function (R) { B[R] = true; }); }
+i.forEach(function (R) { if (B[R]) x[R] = true; });
+g.forEach(function (R) { if (B[R] && !v[R]) { v[R] = (u && r.porTier && l(r.porTier[R])) || Date.UTC(2999, 11, 31); w.push(R); } });
+}
+var E = 0;
+[l(p.testeLocal), r && r.teste ? l(r.teste.inicio) : 0].forEach(function (R) { if (R > 0 && (!E || R < E)) E = R; });
+var F = E ? E + c : 0;
+var G = E ? Math.max(0, F - q) : c;
+var H = p.teste1h && p.teste1h.regime ? p.teste1h : null;
+var I = {
+inicio: E, fim: F,
+disponivel: !E && !(H && H.substitui),
+ativo: !!E && q < F,
+encerrado: !!E && q >= F,
+restanteMs: G,
+dias: Math.ceil(G / b)
+};
+var J = !!p.demo, K = !!p.play;
+i.forEach(function (R) { if (J || I.ativo) x[R] = true; });
+var L = H ? (H.estados || {}) : {}, M = {}, N = {};
+if (H) i.forEach(function (R) {
+if (x[R]) return;
+if (L[R] === "teste") { x[R] = true; M[R] = 1; }
+else if (L[R] === "vencido" || L[R] === "pausado") N[R] = L[R];
+});
+var O = {
+liberado: false, completo: false, disciplinas: [], motivo: "encerrado", extras: x, porTier: B, tierTudo: C,
+teste: I, vitalicia: y, tudo: A, equipe: z, demo: J, play: K,
+podeComprar: !K && !J && !A, compradas: v, teste1h: M, vencidos1h: N, visivel1h: false,
+revalidar: !!(r && !u && String(r.chaveRef || "") === s && r.disciplinas &&
+Object.keys(r.disciplinas).some(function (R) { return l(r.disciplinas[R]) > q; }))
+};
+function P(R) { O.liberado = true; O.completo = true; O.disciplinas = g.slice(); O.motivo = R; return O; }
+if (J) return P("demo");
+if (y) return P("vitalicia");
+if (A) return P("interno");
+if (C) return P("bim");
+if (w.length === g.length) return P("compra");
+if (I.ativo) return P("teste");
+if (I.disponivel) return P("teste-disponivel");
+if (H) {
+g.forEach(function (R) {
+if (v[R]) return;
+if (L[R] === "teste") M[R] = 1;
+else if (L[R] === "vencido" || L[R] === "pausado") N[R] = L[R];
+});
+var Q = g.filter(function (R) { return !!v[R] || !!M[R]; });
+O.visivel1h = Object.keys(N).length > 0;
+if (Q.length) {
+O.liberado = true; O.disciplinas = Q; O.completo = Q.length === g.length;
+O.motivo = g.some(function (R) { return !!M[R]; }) ? "teste-1h" : "compra";
+return O;
+}
+if (O.visivel1h) { O.motivo = "teste-1h-encerrado"; return O; }
+}
+if (w.length) {
+O.liberado = true; O.disciplinas = w; O.motivo = "compra";
+return O;
+}
+if (O.revalidar) O.motivo = "revalidar";
+return O;
+},
+_ler: function () { try { return JSON.parse(a.localStorage.getItem(e) || "null") || {}; } catch (p) { return {}; } },
+_gravar: function (p) { this._memo = null; this._memoBase = null; try { a.localStorage.setItem(e, JSON.stringify(p)); } catch (q) {} },
+_lic: function () { return (typeof a.Licenca !== "undefined" && a.Licenca) ? a.Licenca : null; },
+_chave: function () { var p = this._lic(); try { return (p && p.chave && p.chave()) || ""; } catch (q) { return ""; } },
+_chaveRef: function () { var p = this._chave(); return p ? p.slice(-16) : ""; },
+_vitaliciaLocal: function () {
+var p = this._lic(); if (!p) return false;
+try {
+var q = p.status(), r = p._lerExpDe(p.chave());
+return !!(q && q.ativo && !q.trial && r && Number(r.exp) === 0);
+} catch (s) { return false; }
+},
+_equipeLocal: function () {
+var p = this._lic(); if (!p) return false;
+try { var q = p.status(); return !!(q && q.tipoLicenca === "equipe"); } catch (r) { return false; }
+},
+_bimLocal: function () {
+var p = this._lic(); if (!p) return false;
+try {
+var q = p.status();
+return !!(q && q.ativo && !q.trial && !q.expirada && String(q.tier || "").toLowerCase() === "bim");
+} catch (r) { return false; }
+},
+_suspensaLocal: function () {
+var p = this._lic(); if (!p) return false;
+try { var q = p.status(); return !!(q && q.suspensa); } catch (r) { return false; }
+},
+_demo: function () { try { return k || !!(a.App && a.App._demo); } catch (p) { return k; } },
+_play: function () {
+try { if (a.localStorage.getItem("orcapro:origem") === "play") return true; } catch (p) {}
+try { return a.document.documentElement.getAttribute("data-origem") === "play"; } catch (p) { return false; }
+},
+_entrada: function (p) {
+var q = this._ler();
+var r = { agora: Date.now(), demo: this._demo(), play: this._play(), vitaliciaLocal: this._vitaliciaLocal(), equipeLocal: this._equipeLocal(),
+bimLocal: this._bimLocal(), suspensa: this._suspensaLocal(),
+chaveRef: this._chaveRef(), testeLocal: l(q.testeLocal), cache: q.srv || null };
+var s = a.TesteModulo;
+try {
+if (s && s.regimeInfo) {
+var t = s.regimeInfo();
+if (t && t.regime) r.teste1h = { regime: true, substitui: t.substitui !== false, estados: p ? {} : s.estadosModela() };
+}
+} catch (u) {}
+return r;
+},
+_memoBase: null,
+statusBase: function () {
+var p = Date.now(), q = this._memoBase;
+if (q && p - q.t < 1000 && p >= q.t) return q.s;
+var r = this.calcular(this._entrada(true));
+this._memoBase = { t: p, s: r };
+return r;
+},
+oferta: function (p) {
+var q = String(p || "").toLowerCase(), r = a.TesteModulo, s = r && r.idDisciplina ? r.idDisciplina(q) : "";
+try { if (s && r.status().regime && a.TesteModuloUI) return TesteModuloUI.oferta(s); } catch (t) {}
+try { if (a.ModelaUI && ModelaUI.abrirAviso) return ModelaUI.abrirAviso(q); } catch (t) {}
+return false;
+},
+_memo: null,
+status: function () {
+var p = Date.now(), q = this._memo;
+if (q && p - q.t < 1000 && p >= q.t) return q.s;
+var r = this.calcular(this._entrada());
+this._memo = { t: p, s: r };
+return r;
+},
+tem: function (p) {
+var q = this.status(), r = String(p || "").toLowerCase();
+if (q.tudo || q.tierTudo) return true;
+if (i.indexOf(r) >= 0) return !!(q.extras && q.extras[r]);
+if (!q.liberado) return false;
+if (r === "completo") return g.every(function (s) { return q.disciplinas.indexOf(s) >= 0; });
+return q.disciplinas.indexOf(r) >= 0;
+},
+_servidor: function () { return (typeof a.CONFIG !== "undefined" && a.CONFIG && a.CONFIG.licencaServer) ? String(a.CONFIG.licencaServer).replace(/\/$/, "") : ""; },
+_device: function () { var p = this._lic(); try { return (p && p.deviceId && p.deviceId()) || ""; } catch (q) { return ""; } },
+_cab: function (p) {
+var q = {}; if (p) q["Content-Type"] = "application/json";
+var r = this._chave(); if (r) q["x-licenca"] = r;
+return q;
+},
+_aplicar: function (p) {
+if (!p || p.ok !== true) return false;
+this._memo = null; this._memoBase = null;
+var q = this._ler(), r = JSON.stringify(this.status());
+var s = {}, t = {};
+g.concat(i).forEach(function (v) { var w = p.disciplinas && l(p.disciplinas[v]); if (w > 0) s[v] = w; });
+g.concat(i).forEach(function (v) { var w = p.porTier && l(p.porTier[v]); if (w > 0) t[v] = w; });
+q.srv = { em: Date.now(), chaveRef: this._chaveRef(), vitalicia: p.vitalicia === true, tudo: p.tudo === true, filha: p.filha === true, disciplinas: s, porTier: t, tierTudo: l(p.tierTudo),
+teste: { inicio: p.teste ? l(p.teste.inicio) : 0 } };
+this._gravar(q);
+var u = JSON.stringify(this.status()) !== r;
+if (u) this._avisar();
+return u;
+},
+_avisar: function () {
+try {
+if (typeof a.CustomEvent === "function" && a.dispatchEvent) a.dispatchEvent(new a.CustomEvent("orcapro:modela", { detail: this.status() }));
+} catch (p) {}
+},
+atualizar: function (p) {
+p = p || function () {};
+var q = this, r = this._servidor();
+if (!r || typeof a.fetch === "undefined") { p({ ok: false, offline: true }); return; }
+try {
+a.fetch(r + "/api/modela/status?deviceId=" + encodeURIComponent(this._device()), { headers: this._cab(false), cache: "no-store" })
+.then(function (s) { return s.json(); })
+.then(function (s) {
+var t = q._aplicar(s);
+var u = q._ler();
+if (s && s.ok && !(s.teste && l(s.teste.inicio)) && l(u.testeLocal) > 0) q._ancorar();
+p({ ok: !!(s && s.ok), mudou: t });
+}, function () { p({ ok: false, offline: true }); });
+} catch (s) { p({ ok: false, offline: true }); }
+},
+_ancorar: function (p) {
+p = p || function () {};
+var q = this, r = this._servidor();
+if (!r || typeof a.fetch === "undefined") { p({ ok: false, offline: true }); return; }
+try {
+a.fetch(r + "/api/modela/teste", { method: "POST", headers: this._cab(true), body: JSON.stringify({ deviceId: this._device() }) })
+.then(function (s) { return s.json(); })
+.then(function (s) { q._aplicar(s); p({ ok: !!(s && s.ok) }); }, function () { p({ ok: false, offline: true }); });
+} catch (s) { p({ ok: false, offline: true }); }
+},
+iniciarTeste: function (p) {
+var q = this.status();
+if (!q.teste.disponivel || q.demo || q.vitalicia || q.tudo || q.tierTudo || q.disciplinas.length === g.length && q.motivo === "compra") { if (p) p({ ok: true, ja: true }); return false; }
+var r = this._ler();
+if (!l(r.testeLocal)) { r.testeLocal = Date.now(); this._gravar(r); this._avisar(); }
+this._ancorar(p);
+return true;
+},
+brl: function (p) { p = Math.round((Number(p) || 0) * 100) / 100; return "R$ " + p.toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, "."); },
+textoPlano: function (p) {
+if (!p) return "";
+var q = (p.nome || "") + " — " + this.brl(p.valor) + (p.periodo ? " · " + p.periodo : "");
+var r = Number(p.parcelasMax) || 0;
+if (r > 1) q += " · até " + r + "× de " + this.brl(Number(p.valor) / r) + " no cartão";
+if (Number(p.valorAVista) > 0 && Number(p.valorAVista) < Number(p.valor)) q += (r > 1 ? " ou " : " · ") + this.brl(p.valorAVista) + " à vista";
+return q;
+},
+urlCompra: function (p) {
+var q = this._servidor(); if (!q) return "";
+var r = String(p || "modela_completo_mensal");
+if (!/^modela_[a-z]+_(mensal|anual|vitalicio)$/.test(r)) r = "modela_completo_mensal";
+var s = this._chave();
+return q + "/modelagem?plano=" + encodeURIComponent(r) + (s ? "#lic=" + encodeURIComponent(s) : "");
+}
+};
+a.Modela = n;
+function o() {
+try {
+var p = a.Janelas, q = (a.location && a.location.hash) || "";
+return !!(p && ((p.lerRota && p.lerRota(q)) || (p.lerRotaBim && p.lerRotaBim(q))));
+} catch (r) { return false; }
+}
+try {
+if (typeof window !== "undefined" && a.setTimeout) a.setTimeout(function () { try { if (o()) return; n.atualizar(); } catch (p) {} }, 2500);
+} catch (p) {}
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

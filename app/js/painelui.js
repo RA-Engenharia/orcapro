@@ -1,1145 +1,988 @@
-/* =====================================================================
- * painelui.js — AS PEÇAS VISUAIS DO PAINEL DE GESTÃO (v2, 13/11/2026)
- *
- * Constrói o HTML de cada bloco do Painel a partir do MODELO do motor (js/painel.js) e de um
- * `ctx` que a fiação (Gestao._pnHtml) monta. PURO: não lê DOM, Store nem relógio — recebe
- * tudo pronto, devolve string. Por isso roda em Node (tools/test-painel-v2.js) e a fiação em
- * gestao.js fica fina (filtros, ações, fotos, gaveta da fila).
- *
- * POR QUE EXISTE (o painel da 1.2.287, medido nos prints da conta real):
- *  · fluxo de caixa: a linha do saldo passava POR CIMA do rótulo "436 mil"; barras finas e
- *    coladas, o "pago" quase invisível;
- *  · previsão de 30 dias: eixo "1,00" e tudo R$ 0,00 enquanto R$ 81,3 mil vencidos ficavam
- *    fora do gráfico; o mesmo número (a pagar) repetido em 5 blocos;
- *  · a obra com físico 100% saía "914 pontos atrás"; lucratividade de 95% sem custo lançado;
- *  · as obras apareciam duas vezes (cartões e lista) e a fila ocupava 1/4 da largura.
- * Aqui cada número mora em UM bloco, o gráfico não pinta texto debaixo de linha (anticolisão
- * medida em tools/test-painel-v2.js) e o que não tem dado diz o que lançar.
- *
- * Regras de desenho: só tokens do app.css (--graf-*, --cat-*, --verde, --graf-alerta…); cor
- * nunca é a ÚNICA pista (seta, sinal e palavra acompanham); alvo de clique ≥ 40 px; texto de
- * SVG é 12 px reais (o desenho nasce na largura do cartão: viewBox = largura medida).
- * ⚠ Sem backdrop-filter, sem degradê decorativo, sem sombra em cartão (sombra só em quem flutua).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
-  function PD() { return global.PainelDados; }
-  function moeda(v) { return PD().moeda(v); }
-  /* o eixo e o rótulo de ponta não repetem "R$": o título do gráfico já diz que é dinheiro */
-  function curto(v) { return moeda(v).replace(/^(−?)R\$ /, "$1"); }
-  function N(n, um, varios) { return n + " " + (n === 1 ? um : varios); }
-  function fixo(n, d) { return Number(n).toFixed(d === undefined ? 1 : d); }
-  function fmtNumBR(n, d) { return fixo(n, d).replace(".", ","); }
-  function ehNum(v) { return typeof v === "number" && isFinite(v); }
-
-  /* ESCALA "bonita": passo 1, 2, 2,5, 5 × 10^n. Devolve {min,max,marcas}. Valor igual vira intervalo de 1. */
-  function escala(min, max, alvo) {
-    if (!(max > min)) { max = min + 1; }
-    var bruto = (max - min) / Math.max(1, alvo || 4);
-    var exp = Math.pow(10, Math.floor(Math.log(bruto) / Math.LN10)), f = bruto / exp;
-    var passo = (f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 2.5 ? 2.5 : (f <= 5 ? 5 : 10)))) * exp;
-    var mn = Math.floor(min / passo + 1e-9) * passo, mx = Math.ceil(max / passo - 1e-9) * passo, marcas = [], v;
-    for (v = mn; v <= mx + passo * 1e-6; v += passo) marcas.push(Math.round(v / passo * 1e6) / 1e6 * passo);
-    return { min: mn, max: mx, passo: passo, marcas: marcas };
-  }
-
-  /* ---------- anticolisão de texto no gráfico ----------
-     Um rótulo é um retângulo; ele só entra se NÃO cruzar outro rótulo já posto, uma barra ou
-     um segmento de linha (a linha é amostrada de 2 em 2 px). Ordem de prioridade = ordem de chamada. */
-  function larguraTxt(s) { return String(s).length * 6.7 + 6; }
-  function retRotulo(x, y, txt, ancora) {
-    var w = larguraTxt(txt), x0 = ancora === "end" ? x - w : (ancora === "start" ? x : x - w / 2);
-    return { x0: x0, x1: x0 + w, y0: y - 12, y1: y + 4 };
-  }
-  function cruzaRet(a, b) { return !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1); }
-  function cruzaLinha(r, pts, folga) {
-    var i, k, n, x, y, t, d = folga || 1.5;
-    for (i = 0; i + 1 < pts.length; i++) {
-      var a = pts[i], b = pts[i + 1];
-      if (a === null || b === null) continue;
-      var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.sqrt(dx * dx + dy * dy);
-      n = Math.max(1, Math.ceil(len / 2));
-      for (k = 0; k <= n; k++) {
-        t = k / n; x = a[0] + dx * t; y = a[1] + dy * t;
-        if (x >= r.x0 - d && x <= r.x1 + d && y >= r.y0 - d && y <= r.y1 + d) return true;
-      }
-    }
-    if (pts.length === 1 && pts[0]) { var p = pts[0]; return p[0] >= r.x0 - d && p[0] <= r.x1 + d && p[1] >= r.y0 - d && p[1] <= r.y1 + d; }
-    return false;
-  }
-  /* tenta cada candidato [x, y, ancora]; devolve o primeiro que cabe (e o registra), ou null */
-  function colocar(txt, candidatos, ocupados, obstaculos, limites) {
-    var i;
-    for (i = 0; i < candidatos.length; i++) {
-      var c = candidatos[i], r = retRotulo(c[0], c[1], txt, c[2]);
-      if (limites && (r.x0 < limites.x0 || r.x1 > limites.x1 || r.y0 < limites.y0 || r.y1 > limites.y1)) continue;
-      var bate = ocupados.some(function (o) { return cruzaRet(r, o); });
-      if (!bate) bate = obstaculos.some(function (ob) { return ob.rect ? cruzaRet(r, ob.rect) : cruzaLinha(r, ob.pts); });
-      if (bate) continue;
-      ocupados.push(r);
-      return { x: c[0], y: c[1], ancora: c[2], rect: r };
-    }
-    return null;
-  }
-
-  /* ---------- sparkline de KPI: linha fina, só com dado real; buraco (null) quebra o traço ---------- */
-  function spark(serie, rotulo) {
-    if (!serie || serie.length < 2) return "";
-    var vals = serie.filter(function (v) { return ehNum(v); });
-    if (vals.length < 2) return "";
-    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals), W = 100, H = 30, n = serie.length;
-    var y = function (v) { return mx === mn ? H / 2 : (H - 4) - (v - mn) / (mx - mn) * (H - 8) + 2; };
-    var x = function (i) { return i / (n - 1) * W; };
-    var segs = [], seg = [], ultimo = null;
-    serie.forEach(function (v, i) {
-      if (!ehNum(v)) { if (seg.length) segs.push(seg); seg = []; return; }
-      seg.push(fixo(x(i), 1) + "," + fixo(y(v), 1)); ultimo = i;
-    });
-    if (seg.length) segs.push(seg);
-    var linhas = segs.map(function (s) { return s.length > 1 ? '<polyline class="pv-spark-l" vector-effect="non-scaling-stroke" points="' + s.join(" ") + '"/>' : ""; }).join("");
-    var fim = ultimo === null ? "" : '<i class="pv-spark-ponto" style="left:' + fixo(x(ultimo) / W * 100, 1) + "%;top:" + fixo(y(serie[ultimo]) / H * 100, 1) + '%"></i>';
-    return '<span class="pv-spark" role="img" aria-label="' + esc("Tendência: " + (rotulo || "")) + '" title="' + esc(rotulo || "") + '"><svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">' + linhas + "</svg>" + fim + "</span>";
-  }
-
-  /* seta + variação: cor E forma E palavra dizem se é bom ou ruim */
-  var SETA = {
-    alta: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M5 1.5 9 7.5H1z" fill="currentColor"/></svg>',
-    baixa: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M5 8.5 1 2.5h8z" fill="currentColor"/></svg>',
-    igual: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
-  };
-  function delta(d) {
-    if (!d) return "";
-    if (d.dir === "novo") return '<span class="pv-delta pv-d-neu" title="Sem valor no período de comparação">novo</span>';
-    if (d.dir === "sem" || d.pct === null || d.pct === undefined) return "";
-    var dir = d.dir === "alta" ? "alta" : (d.dir === "baixa" ? "baixa" : "igual");
-    var tom = dir === "igual" ? "neu" : (dir === d.bom ? "bom" : "ruim");
-    var txt = PD().pctTxt(d.pct, d.pp);
-    return '<span class="pv-delta pv-d-' + tom + '" title="' + esc((d.pp ? "Variação em pontos percentuais " : "Variação ") + (d.rotulo || "")) + '">' + SETA[dir] + "<b>" + esc(txt) + "</b>" + (d.rotulo ? '<span class="pv-d-rot">' + esc(d.rotulo) + "</span>" : "") + "</span>";
-  }
-
-  function pilStatus(status) {
-    var r = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausada", concluida: "Concluída" };
-    var cls = { andamento: "pv-pil-and", concluida: "pv-pil-conc", pausada: "pv-pil-paus", planejamento: "pv-pil-plan" };
-    return '<span class="pv-pil ' + (cls[status] || "") + '">' + esc(r[status] || status || "") + "</span>";
-  }
-
-  function vazio(titulo, texto, acaoHtml) {
-    return '<div class="pv-vazio"><b>' + esc(titulo) + "</b>" + (texto ? "<p>" + esc(texto) + "</p>" : "") + (acaoHtml || "") + "</div>";
-  }
-
-  /* ---------- o gráfico de barras agrupadas + linha com eixo próprio ----------
-     o = { largura, altura, colunas:[{rot, a, b, linha, comp, tip:{t,l,r}, tipoCol:"vencido"|""}],
-           corA, corB, corL, destino, rotuloEixoL, rotuloEixoR, resumo }
-     ⚠ DOIS EIXOS DE PROPÓSITO (pedido do dono): barras no eixo da ESQUERDA (zero embaixo), saldo
-       no da DIREITA, na cor da linha. Os dois estão escritos no desenho: ninguém precisa adivinhar. */
-  var _gid = 0;
-  function graficoBL(o) {
-    var hid = "pv-hach-" + (++_gid);
-    var cols = o.colunas || [], n = cols.length;
-    if (!n) return "";
-    var W = Math.max(300, Math.round(o.largura || 560)), H = o.altura || 290;
-    var compacto = W < 460;
-    var maxB = 0, vL = [0], i;
-    var maxSemVenc = 0;
-    cols.forEach(function (c) {
-      maxB = Math.max(maxB, c.a || 0, c.b || 0);
-      if (c.tipoCol !== "vencido") maxSemVenc = Math.max(maxSemVenc, c.a || 0, c.b || 0);
-      if (ehNum(c.linha)) vL.push(c.linha); if (ehNum(c.comp)) vL.push(c.comp);
-    });
-    /* ⚠ a coluna "Vencido" (às vezes de seis dígitos, de boletim parado há meses) não pode achatar as 13 semanas que
-       importam: a escala das barras segue as SEMANAS, e a barra do vencido que passa do teto é cortada com uma quebra
-       visível — o valor verdadeiro vai no rótulo e na dica. */
-    var eL = escala(0, (maxSemVenc > 0 ? maxSemVenc : maxB) > 0 ? (maxSemVenc > 0 ? maxSemVenc : maxB) : 1, 4);
-    var minL = Math.min.apply(null, vL), maxL = Math.max.apply(null, vL);
-    var eR = escala(minL, maxL, 4);
-    var labL = eL.marcas.map(function (v) { return curto(v); }), labR = eR.marcas.map(function (v) { return curto(v); });
-    var padL = Math.round(Math.max.apply(null, labL.map(function (s) { return s.length; })) * 6.4 + 14);
-    var padR = Math.round(Math.max.apply(null, labR.map(function (s) { return s.length; })) * 6.4 + 16);
-    var padT = 26, padB = 34, iw = W - padL - padR, ih = H - padT - padB, base = padT + ih;
-    var yL = function (v) { return padT + (1 - (v - eL.min) / (eL.max - eL.min)) * ih; };
-    var yR = function (v) { return padT + (1 - (v - eR.min) / (eR.max - eR.min)) * ih; };
-    var slot = iw / n, gap = 3, bw = Math.max(4, Math.min(28, (slot - 8 - gap) / 2));
-    var xc = function (k) { return padL + slot * (k + 0.5); };
-    var svg = '<svg class="pv-graf" viewBox="0 0 ' + W + " " + H + '" width="' + W + '" role="img" aria-label="' + esc(o.resumo || "") + '">';
-    /* grade e eixo da esquerda */
-    eL.marcas.forEach(function (v, k) {
-      svg += '<line class="pv-grade" x1="' + padL + '" y1="' + fixo(yL(v), 1) + '" x2="' + (W - padR) + '" y2="' + fixo(yL(v), 1) + '"/>'
-        + '<text class="pv-eixo" x="' + (padL - 8) + '" y="' + fixo(yL(v) + 4, 1) + '" text-anchor="end">' + esc(labL[k]) + "</text>";
-    });
-    /* eixo da direita: só marca e número, na cor do saldo; o zero do saldo vira linha tracejada */
-    var haLinha = vL.length > 1;
-    if (haLinha) {
-      eR.marcas.forEach(function (v, k) {
-        svg += '<line class="pv-marca-r" x1="' + (W - padR) + '" y1="' + fixo(yR(v), 1) + '" x2="' + (W - padR + 4) + '" y2="' + fixo(yR(v), 1) + '"/>'
-          + '<text class="pv-eixo pv-eixo-r" x="' + (W - padR + 8) + '" y="' + fixo(yR(v) + 4, 1) + '" text-anchor="start">' + esc(labR[k]) + "</text>";
-      });
-      if (eR.min < 0 && eR.max > 0) svg += '<line class="pv-zero-r" x1="' + padL + '" y1="' + fixo(yR(0), 1) + '" x2="' + (W - padR) + '" y2="' + fixo(yR(0), 1) + '"/>';
-    }
-    /* barras */
-    var barras = [], ocupados = [], obst = [];
-    cols.forEach(function (c, k) {
-      var cx = xc(k), xa = cx - gap / 2 - bw, xb = cx + gap / 2;
-      [["a", c.a, xa, "a"], ["b", c.b, xb, "b"]].forEach(function (s) {
-        var v = s[1] || 0;
-        if (!(v > 0)) return;
-        var topo = yL(v), cortada = topo < padT, h = Math.max(2, base - Math.max(topo, padT));
-        barras.push({ serie: s[0], v: v, x: s[2], y: base - h, h: h, col: k, cortada: cortada });
-        var hach = c.tipoCol === "vencido" && s[0] === "b";
-        /* topo arredondado e BASE RETA no eixo zero: com `rx` nos quatro cantos a barra descolava da linha de base */
-        var rb = Math.min(4, bw / 2, h), xb0 = s[2], xb1 = s[2] + bw, yb = base - h;
-        svg += '<path class="pv-barra pv-barra-' + s[0] + (hach ? " pv-barra-venc" : "") + '" data-gt-serie="' + s[0] + '" d="M' + fixo(xb0, 1) + "," + fixo(base, 1) + " V" + fixo(yb + rb, 1) + " Q" + fixo(xb0, 1) + "," + fixo(yb, 1) + " " + fixo(xb0 + rb, 1) + "," + fixo(yb, 1) + " H" + fixo(xb1 - rb, 1) + " Q" + fixo(xb1, 1) + "," + fixo(yb, 1) + " " + fixo(xb1, 1) + "," + fixo(yb + rb, 1) + " V" + fixo(base, 1) + 'Z"' + (hach ? ' style="fill:url(#' + hid + ')"' : ' style="fill:url(#' + hid + "g" + s[0] + ')"') + "/>";
-        obst.push({ rect: { x0: s[2], x1: s[2] + bw, y0: base - h, y1: base } });
-        if (cortada) svg += '<path class="pv-quebra" d="M' + fixo(s[2] - 1, 1) + "," + fixo(padT + 9, 1) + " l" + fixo(bw + 2, 1) + ',-5 M' + fixo(s[2] - 1, 1) + "," + fixo(padT + 14, 1) + " l" + fixo(bw + 2, 1) + ',-5"/>';
-      });
-    });
-    /* linha de comparação (tracejada, recuada) e linha principal */
-    var ptsC = cols.map(function (c, k) { return ehNum(c.comp) ? [xc(k), yR(c.comp)] : null; });
-    var ptsL = cols.map(function (c, k) { return ehNum(c.linha) ? [xc(k), yR(c.linha)] : null; });
-    var densL = ptsL.filter(Boolean).length > 2 ? suave(ptsL.filter(Boolean)) : ptsL.filter(Boolean), densC = ptsC.filter(Boolean).length > 2 ? suave(ptsC.filter(Boolean)) : ptsC.filter(Boolean);
-    if (ptsC.some(function (p) { return p; })) svg += '<polyline class="pv-linha-comp" data-gt-serie="p" points="' + ptsTxt(densC) + '"/>';
-    if (haLinha) {
-      svg += '<polyline class="pv-linha" pathLength="1" data-gt-serie="c" points="' + ptsTxt(densL) + '"/>';
-      /* marcador SÓ no último ponto: ponto em tudo é ênfase em nada (os outros acendem no hover, pela coluna de leitura) */
-      var kUlt = -1; ptsL.forEach(function (p, k) { if (p) kUlt = k; });
-      if (kUlt >= 0) svg += '<circle class="pv-ponto g-fim" data-gt-serie="c" cx="' + fixo(ptsL[kUlt][0], 1) + '" cy="' + fixo(ptsL[kUlt][1], 1) + '" r="4.5"/>';
-    }
-    /* rótulos: primeiro os da linha (início, fim, mínimo, máximo), depois as barras maiores.
-       A linha é obstáculo para TODOS, inclusive para o rótulo do próprio ponto (cai abaixo ou à direita). */
-    var lim = { x0: padL - 2, x1: W - 2, y0: 2, y1: H - 2 };
-    var linhaObst = densL.length ? [{ pts: densL }] : [];
-    if (densC.length) linhaObst.push({ pts: densC });   /* a linha de comparação também é obstáculo */
-    var rotulos = "";
-    if (haLinha) {
-      var idx = [], vals = ptsL.map(function (p, k) { return p ? k : -1; }).filter(function (k) { return k >= 0; });
-      if (vals.length) {
-        var kMin = vals[0], kMax = vals[0];
-        vals.forEach(function (k) { if (cols[k].linha < cols[kMin].linha) kMin = k; if (cols[k].linha > cols[kMax].linha) kMax = k; });
-        [vals[vals.length - 1], kMax, kMin, vals[0]].forEach(function (k) { if (idx.indexOf(k) < 0) idx.push(k); });
-      }
-      idx.forEach(function (k) {
-        var p = ptsL[k], txt = curto(cols[k].linha);
-        var pos = colocar(txt, [[p[0], p[1] - 10, "middle"], [p[0], p[1] + 18, "middle"], [p[0] - 8, p[1] - 10, "end"], [p[0] + 8, p[1] - 10, "start"], [p[0] - 8, p[1] + 18, "end"]], ocupados, obst.concat(linhaObst), lim);
-        if (pos) rotulos += '<text class="pv-rot pv-rot-c" x="' + fixo(pos.x, 1) + '" y="' + fixo(pos.y, 1) + '" text-anchor="' + pos.ancora + '">' + esc(txt) + "</text>";
-      });
-    }
-    barras.slice().sort(function (p, q) { return q.v - p.v; }).forEach(function (b) {
-      var txt = curto(b.v), cx = b.x + bw / 2;
-      var pos = colocar(txt, [[cx, b.y - 5, "middle"], [cx - 6, b.y - 5, "end"], [cx + 6, b.y - 5, "start"]].concat(b.cortada ? [[b.x + bw + 5, b.y + 14, "start"]] : []), ocupados, obst.filter(function (ob) { return !(ob.rect && ob.rect.x0 === b.x && ob.rect.y0 === b.y); }).concat(linhaObst), lim);
-      if (pos) rotulos += '<text class="pv-rot pv-rot-' + b.serie + '" data-gt-serie="' + b.serie + '" x="' + fixo(pos.x, 1) + '" y="' + fixo(pos.y, 1) + '" text-anchor="' + pos.ancora + '">' + esc(txt) + "</text>";
-    });
-    svg += rotulos;
-    /* eixo x: um rótulo por coluna, ou de dois em dois quando o espaço não dá */
-    var passo = slot < 50 ? 2 : 1;
-    cols.forEach(function (c, k) {
-      var ult = k === n - 1;
-      /* de dois em dois, sem forçar o último: dois rótulos colados ("29/01" e "05/02") se liam como um só.
-         Com a coluna "Vencido" (rótulo largo) na frente, o primeiro rótulo de data só vem depois de uma coluna livre. */
-      var temVenc = cols[0].tipoCol === "vencido", mostra = c.tipoCol === "vencido" || (passo === 1 ? true : (temVenc ? (k >= 3 && (k - 1) % passo === 0) : k % passo === 0));
-      if (!mostra) return;
-      svg += '<text class="pv-mes' + (c.tipoCol === "vencido" ? " pv-mes-venc" : "") + (c.atual ? " pv-mes-atual" : "") + '" x="' + fixo(xc(k), 1) + '" y="' + (H - 10) + '" text-anchor="middle">' + esc(c.rot) + "</text>";
-    });
-    /* colunas de leitura: dica, teclado, toque e clique */
-    cols.forEach(function (c, k) {
-      var x0 = padL + slot * k, ptL = ptsL[k];
-      svg += '<g class="g-col" tabindex="0" role="img" aria-label="' + esc(c.aria || c.rot) + '"' + (o.destino ? ' data-gacao="graf-ir" data-destino="' + esc(o.destino) + '"' : "") + (o.gt ? o.gt(c.tip) : "") + ">"
-        + '<rect class="g-hit" x="' + fixo(x0, 1) + '" y="' + padT + '" width="' + fixo(slot, 1) + '" height="' + ih + '"/>'
-        + '<line class="g-guia" x1="' + fixo(xc(k), 1) + '" y1="' + padT + '" x2="' + fixo(xc(k), 1) + '" y2="' + base + '"/>'
-        + (ptL ? '<circle class="g-pt" cx="' + fixo(ptL[0], 1) + '" cy="' + fixo(ptL[1], 1) + '" r="5" fill="' + (o.corL || "var(--graf-c)") + '"/>' : "") + "</g>";
-    });
-    svg += '<defs>' + gradDef(hid + "ga", "var(--graf-a)", 1, 0.72) + gradDef(hid + "gb", "var(--graf-b)", 1, 0.72) + '<pattern id="' + hid + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--graf-b)" opacity=".28"/><rect width="3" height="6" fill="var(--graf-b)"/></pattern></defs>';
-    return svg + "</svg>";
-  }
-
-  /* ---------- curva suave (monotone cubic, Fritsch–Carlson): NUNCA passa do valor dos pontos (rótulo não estoura o eixo) ----------
-     devolve pontos densos [x,y]; o desenho vira polyline de pontos (os traços ficam redondos) e a anticolisão mede a CURVA de verdade. */
-  function suave(p, passo) {
-    var n = p.length, i, k;
-    if (n < 3) return p.slice();
-    var dx = [], dy = [], m = [], t = [];
-    for (i = 0; i < n - 1; i++) { dx[i] = p[i + 1][0] - p[i][0]; dy[i] = p[i + 1][1] - p[i][1]; m[i] = dx[i] ? dy[i] / dx[i] : 0; }
-    t[0] = m[0]; t[n - 1] = m[n - 2];
-    for (i = 1; i < n - 1; i++) t[i] = (m[i - 1] * m[i] <= 0) ? 0 : (m[i - 1] + m[i]) / 2;
-    for (i = 0; i < n - 1; i++) {
-      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
-      var a = t[i] / m[i], b = t[i + 1] / m[i], h = a * a + b * b;
-      if (h > 9) { k = 3 / Math.sqrt(h); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
-    }
-    var out = [];
-    for (i = 0; i < n - 1; i++) {
-      var steps = Math.max(2, Math.ceil(dx[i] / (passo || 5)));
-      for (var s = 0; s < steps; s++) {
-        var u = s / steps, u2 = u * u, u3 = u2 * u;
-        out.push([p[i][0] + u * dx[i], (2 * u3 - 3 * u2 + 1) * p[i][1] + (u3 - 2 * u2 + u) * dx[i] * t[i] + (-2 * u3 + 3 * u2) * p[i + 1][1] + (u3 - u2) * dx[i] * t[i + 1]]);
-      }
-    }
-    out.push(p[n - 1]);
-    return out;
-  }
-  function ptsTxt(pts) { return pts.map(function (q) { return fixo(q[0], 1) + "," + fixo(q[1], 1); }).join(" "); }
-  /* degradê de preenchimento: topo na cor da série, pé transparente (área) ou um pouco mais escuro (barra) */
-  function gradDef(id, cor, topo, pe) {
-    return '<linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:' + cor + '" stop-opacity="' + topo + '"/><stop offset="1" style="stop-color:' + cor + '" stop-opacity="' + pe + '"/></linearGradient>';
-  }
-
-  /* ---------- gráfico de ÁREA suave, uma ou duas séries (recebido e pago, lucratividade…) ----------
-     o = { largura, altura, rotulosX:[...], series:[{id:"a", cor, valores:[...], area:true}], tips:[{t,l,r}], fmt:function(v), min, meta:{v,txt},
-           destino, resumo, gt, id }
-     ⚠ O eixo ganha 10% de FOLGA acima do maior valor (o rótulo do ponto mais alto cabia cortado), e o desenho usa a largura inteira. */
-  function graficoArea(o) {
-    var rot = o.rotulosX || [], n = rot.length, ser = o.series || [];
-    if (!n || !ser.length) return "";
-    var fmt = o.fmt || curto, W = Math.max(300, Math.round(o.largura || 560)), H = o.altura || 270, hid = "pv-ga-" + (++_gid);
-    var vmin = ehNum(o.min) ? o.min : 0, vmax = 0;
-    ser.forEach(function (s) { s.valores.forEach(function (v) { if (ehNum(v)) { vmax = Math.max(vmax, v); vmin = Math.min(vmin, v); } }); });
-    if (o.meta && ehNum(o.meta.v)) vmax = Math.max(vmax, o.meta.v);
-    var topo = vmax + Math.max(Math.abs(vmax), 1) * 0.1;
-    var e = escala(vmin, topo > vmin ? topo : vmin + 1, o.ticks || 4);
-    var labs = e.marcas.map(function (v) { return fmt(v); });
-    var padL = Math.round(Math.max.apply(null, labs.map(function (s) { return String(s).length; })) * 6.4 + 14), padR = 16, padT = 14, padB = 30;
-    var iw = W - padL - padR, ih = H - padT - padB, base = padT + ih;
-    var y = function (v) { return padT + (1 - (v - e.min) / (e.max - e.min)) * ih; };
-    var slot = iw / n, xc = function (i) { return padL + slot * (i + 0.5); };
-    var svg = '<svg class="pv-graf pv-graf-area" viewBox="0 0 ' + W + " " + H + '" width="' + W + '" role="img" aria-label="' + esc(o.resumo || "") + '"><defs>';
-    ser.forEach(function (s, k) { s.gid = hid + "-" + k; svg += gradDef(s.gid, s.cor, s.area === false ? 0 : (k === 0 ? 0.55 : 0.28), 0.02); });
-    svg += "</defs>";
-    var eixoTxt = "";
-    e.marcas.forEach(function (v, k) { svg += '<line class="pv-grade" x1="' + padL + '" y1="' + fixo(y(v), 1) + '" x2="' + (W - padR) + '" y2="' + fixo(y(v), 1) + '"/>'; eixoTxt += '<text class="pv-eixo" x="' + (padL - 8) + '" y="' + fixo(y(v) + 4, 1) + '" text-anchor="end">' + esc(labs[k]) + "</text>"; });
-    if (e.min < 0 && e.max > 0) svg += '<line class="g-zero pv-zero" x1="' + padL + '" y1="' + fixo(y(0), 1) + '" x2="' + (W - padR) + '" y2="' + fixo(y(0), 1) + '"/>';
-    if (o.meta && ehNum(o.meta.v)) svg += '<rect class="pv-meta-faixa" x="' + padL + '" y="' + fixo(y(e.max), 1) + '" width="' + iw + '" height="' + fixo(Math.max(0, y(o.meta.v) - y(e.max)), 1) + '"/><line class="pv-meta-linha" x1="' + padL + '" y1="' + fixo(y(o.meta.v), 1) + '" x2="' + (W - padR) + '" y2="' + fixo(y(o.meta.v), 1) + '"/><text class="pv-meta-txt" x="' + (W - padR - 4) + '" y="' + fixo(y(o.meta.v) - 5, 1) + '" text-anchor="end">' + esc(o.meta.txt || "") + "</text>";
-    var obst = [], ocupados = [], ptsPorSerie = [];
-    ser.forEach(function (s, k) {
-      /* trechos contínuos (valor nulo quebra); cada trecho vira curva suave + área */
-      var trecho = [], trechos = [];
-      s.valores.forEach(function (v, i) { if (!ehNum(v)) { if (trecho.length) trechos.push(trecho); trecho = []; } else trecho.push([xc(i), y(v), i]); });
-      if (trecho.length) trechos.push(trecho);
-      s.pts = [];
-      trechos.forEach(function (tr) {
-        s.pts = s.pts.concat(tr);
-        var dens = suave(tr.map(function (q) { return [q[0], q[1]]; }));
-        if (dens.length > 1 && s.area !== false) svg += '<path class="pv-area" data-gt-serie="' + s.id + '" style="fill:url(#' + s.gid + ')" d="M' + fixo(dens[0][0], 1) + "," + fixo(base, 1) + " L" + dens.map(function (q) { return fixo(q[0], 1) + "," + fixo(q[1], 1); }).join(" L") + " L" + fixo(dens[dens.length - 1][0], 1) + "," + fixo(base, 1) + ' Z"/>';
-        if (dens.length > 1) { svg += '<polyline class="pv-linha pv-linha-ser" data-gt-serie="' + s.id + '" style="stroke:' + s.cor + '" points="' + ptsTxt(dens) + '"/>'; obst.push({ pts: dens }); }
-      });
-    });
-    /* marcadores (todos os pontos: aqui são poucos e cada um leva o rótulo) e rótulos de valor, com anticolisão */
-    var lim = { x0: padL - 2, x1: W - 2, y0: 2, y1: base - 1 }, rotulos = "";
-    ser.forEach(function (s) {
-      s.pts.forEach(function (q) { svg += '<circle class="pv-marc" data-gt-serie="' + s.id + '" style="stroke:' + s.cor + '" cx="' + fixo(q[0], 1) + '" cy="' + fixo(q[1], 1) + '" r="3.6"/>'; });
-    });
-    ser.forEach(function (s, k) {
-      s.pts.slice().sort(function (a, b) { return a[1] - b[1]; }).forEach(function (q) {
-        var v = s.valores[q[2]], txt = fmt(v);
-        var pos = colocar(txt, k === 0 ? [[q[0], q[1] - 10, "middle"], [q[0], q[1] + 19, "middle"]] : [[q[0], q[1] + 19, "middle"], [q[0], q[1] - 10, "middle"]], ocupados, obst, lim);
-        if (pos) rotulos += '<text class="pv-rot pv-rot-ser" data-gt-serie="' + s.id + '" x="' + fixo(pos.x, 1) + '" y="' + fixo(pos.y, 1) + '" text-anchor="' + pos.ancora + '">' + esc(txt) + "</text>";
-      });
-    });
-    svg += eixoTxt + rotulos;
-    var passo = slot < 44 ? 2 : 1;
-    rot.forEach(function (r, i) { if (passo === 2 && i % 2 !== 0 && i !== n - 1) return; svg += '<text class="pv-mes' + (i === n - 1 ? " pv-mes-atual" : "") + '" x="' + fixo(xc(i), 1) + '" y="' + (H - 9) + '" text-anchor="middle">' + esc(r) + "</text>"; });
-    rot.forEach(function (r, i) {
-      var tip = (o.tips || [])[i] || { t: r, l: [], r: "" };
-      svg += '<g class="g-col" tabindex="0" role="img" aria-label="' + esc(tip.aria || r) + '"' + (o.destino ? ' data-gacao="graf-ir" data-destino="' + esc(o.destino) + '"' : "") + (o.gt ? o.gt(tip) : "") + '><rect class="g-hit" x="' + fixo(padL + slot * i, 1) + '" y="' + padT + '" width="' + fixo(slot, 1) + '" height="' + ih + '"/><line class="g-guia" x1="' + fixo(xc(i), 1) + '" y1="' + padT + '" x2="' + fixo(xc(i), 1) + '" y2="' + base + '"/></g>';
-    });
-    return svg + "</svg>";
-  }
-
-  /* ---------- RANKING (Top 10): barras horizontais com degradê, número da posição e VALOR NA PONTA da barra ---------- */
-  function topLista(itens, o) {
-    o = o || {};
-    if (!itens.length) return "";
-    var max = Math.max.apply(null, itens.map(function (i) { return i.valor; })) || 1;
-    return '<ol class="pv-t10 pv-t10-' + (o.tom || "azul") + '">' + itens.map(function (it, i) {
-      var pct = Math.max(2, Math.round(it.valor / max * 100)), w = Math.round(pct * 0.7);
-      var acao = it.id ? ' data-gacao="graf-ir" data-destino="painel-obra" data-id="' + esc(it.id) + '"' : "";
-      var gt = o.gt ? o.gt(it.rotulo, [[o.rotuloValor || "Valor", o.fmtExato ? o.fmtExato(it.valor) : moeda(it.valor), it.cor || "var(--cat-obra)"]], it.id ? "Clique: ver só esta obra no Painel" : "") : "";
-      return '<li><button type="button" class="pv-t10-i"' + acao + gt + (it.id ? "" : " disabled") + '><span class="pv-t10-n" aria-hidden="true">' + (i + 1) + '</span><span class="pv-t10-r" title="' + esc(it.rotulo) + '">' + esc(it.rotulo) + '</span><span class="pv-t10-b"><i style="width:' + w + '%"></i><b class="pv-tn">' + esc(moeda(it.valor)) + "</b></span></button></li>";
-    }).join("") + "</ol>";
-  }
-
-  /* legenda: botões que ligam e desligam a série (GrafTip) */
-  function legenda(itens) {
-    return '<div class="pv-leg">' + itens.map(function (it) {
-      return '<button type="button" class="g-leg pv-leg-b" data-gt-serie-bt="' + it.serie + '" aria-pressed="true" title="Mostrar ou esconder: ' + esc(it.rotulo) + '"><i class="pv-leg-cor pv-leg-' + it.forma + '" style="' + (it.forma === "linha" || it.forma === "tracejada" ? "color:" : "background:") + it.cor + '"></i>'
-        + esc(it.rotulo) + (it.valor ? " <b>" + esc(it.valor) + "</b>" : "") + "</button>";
-    }).join("") + "</div>";
-  }
-
-  function mesCurto(ch) { return String(ch || "").slice(5, 7) + "/" + String(ch || "").slice(2, 4); }
-  function diaCurto(iso) { var s = String(iso || ""); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(8, 10) + "/" + s.slice(5, 7) : s; }
-  function varTxt(v) {
-    if (!v) return "";
-    if (v.dir === "novo") return "novo";
-    if (v.dir === "sem") return "—";
-    if (v.dir === "igual") return "igual";
-    return (v.pct > 0 ? "+" : "−") + Math.abs(v.pct) + "%";
-  }
-  var DESTINO_VIEW = { financeiro: "financeiro", obras: "obras", comercial: "orcamentos", medicoes: "medicoes" };
-
-  /* ---------- B. RESUMO DO DIA: frases do MOTOR (PainelDados.resumo), sem IA ---------- */
-  /* ---------- C. OS 6 INDICADORES ---------- */
-  /* ---------- D. FAIXA "PRECISA DE VOCÊ" (horizontal) ---------- */
-  /* até 4 cartões, os de maior R$ em jogo primeiro; sem dinheiro, por gravidade */
-  function escolherFila(decisoes, max) {
-    var lista = (decisoes || []).map(function (x, i) { return { x: x, i: i }; });
-    lista.sort(function (a, b) {
-      var va = a.x.unidade === "R$" ? a.x.valor : -1, vb = b.x.unidade === "R$" ? b.x.valor : -1;
-      if (va !== vb) return vb - va;
-      if (b.x.gravidade !== a.x.gravidade) return b.x.gravidade - a.x.gravidade;
-      return a.i - b.i;
-    });
-    return lista.slice(0, max || 4).map(function (o) { return o.x; });
-  }
-  function quantoDe(x, c) {
-    if (x.unidade === "R$") return c.podeFin === false ? "" : moeda(x.valor);
-    if (x.unidade === "dias") return N(x.valor, "dia", "dias");
-    if (x.unidade === "un") return String(x.valor);
-    return "";
-  }
-  /* o corpo da gaveta: a fila COMPLETA, em grupos, com Resolver e Adiar (igual à de sempre) */
-  function filaCompleta(m, c) {
-    var itensDe = function (x) {
-      if (!x.itens || !x.itens.length) return "";
-      var btn = function (it) {
-        if (x.itensAcao === "aprovar-medicao") return (c.podeAprovar && c.podeMod("medicoes")) ? '<button type="button" class="pn-btn pn-btn-mini pn-btn-p" data-gacao="aprovar-medicao" data-id="' + esc(it.id) + '">Aprovar</button>' : "";
-        if (x.itensAcao === "pagar-medicao") return (c.podeFin && c.podeMod("medicoes")) ? '<button type="button" class="pn-btn pn-btn-mini pn-btn-p" data-gacao="pagar-medicao" data-id="' + esc(it.id) + '">Registrar pagamento</button>' : "";
-        if (x.itensAcao === "abrir-lancamento") return c.podeFin ? '<button type="button" class="pn-btn pn-btn-mini" data-gopen="financeiro:' + esc(it.id) + '">Abrir</button>' : "";
-        return "";
-      };
-      var lis = x.itens.map(function (it) {
-        var b = btn(it); if (!b) return "";
-        return '<li><span class="pn-it-t">' + esc(it.rotulo) + (it.sub ? "<small>, " + esc(it.sub) + "</small>" : "") + "</span>"
-          + (it.valor !== null && it.valor !== undefined && c.podeFin ? '<span class="pn-it-v pv-tn">' + esc(moeda(it.valor)) + "</span>" : "") + b + "</li>";
-      }).join("");
-      if (!lis) return "";
-      return '<ul class="pn-itens">' + lis + (x.n > x.itens.length ? '<li class="pn-it-mais">e mais ' + (x.n - x.itens.length) + " na lista completa</li>" : "") + "</ul>";
-    };
-    var linhaDec = function (x) {
-      var t = c.decisao(x), quanto = quantoDe(x, c) || '<span class="pn-tag">' + esc(x.tag || "") + "</span>";
-      var grav = x.gravidade >= 3 ? "pn-critico" : (x.gravidade === 2 ? "pn-atencao" : "pn-info");
-      return '<li class="pn-decisao ' + grav + (x.adiadoAte ? " pn-adiada" : "") + '"><span class="pn-quanto"><i></i>' + quanto + '</span><span class="pn-oque">' + t.titulo + "</span>"
-        + '<span class="pn-onde">' + t.detalhe + (t.acaoTexto ? '<span class="pn-porque-a">' + t.acaoTexto + "</span>" : "") + (x.adiadoAte ? '<span class="pn-porque-t">Adiado até ' + diaCurto(x.adiadoAte) + ".</span>" : "") + "</span>"
-        + '<span class="pn-acao">' + c.botao(x, t.botao) + (x.adiadoAte
-          ? '<button class="pn-btn pn-btn-mini" data-gacao="painel-desadiar" data-id="' + esc(x.chave) + '" title="Trazer de volta para a fila agora">Trazer de volta</button>'
-          : '<button class="pn-btn pn-btn-mini" data-gacao="painel-adiar" data-id="' + esc(x.chave) + '" title="Sai da fila por ' + PD().DIAS_ADIAR + ' dias e volta sozinho">Adiar ' + PD().DIAS_ADIAR + "d</button>") + "</span>" + (x.adiadoAte ? "" : itensDe(x)) + "</li>";
-    };
-    var html = '<div class="pn-fila-modal" data-modal-largo>';
-    if (!m.decisoes.length) html += '<p class="pv-vazio-p">Nenhuma decisão esperando.</p>';
-    m.grupos.forEach(function (g) {
-      html += '<details class="pn-grupo"' + (g.aberto ? " open" : "") + '><summary><span class="pn-grupo-nome">' + esc(g.nome) + '</span><span class="pn-grupo-n">' + esc(N(g.itens.length, "ponto", "pontos")) + (g.emJogo > 0 && c.podeFin ? ", " + esc(moeda(g.emJogo)) : "") + "</span></summary><ol>" + g.itens.map(linhaDec).join("") + "</ol></details>";
-    });
-    if (m.decisoesAdiadas.length) html += '<details class="pn-grupo pn-grupo-adiados"><summary><span class="pn-grupo-nome">Adiados</span><span class="pn-grupo-n">' + esc(N(m.decisoesAdiadas.length, "ponto volta", "pontos voltam")) + " sozinho quando vencer</span></summary><ol>" + m.decisoesAdiadas.map(linhaDec).join("") + "</ol></details>";
-    return html + "</div>";
-  }
-
-  /* ---------- E1. FLUXO DE CAIXA: barras agrupadas + saldo com eixo próprio ---------- */
-  /* ---------- E2. PREVISÃO DE 13 SEMANAS ---------- */
-  function blPrevisao(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var p = m.previsao13, sub = "o que está em aberto, com data de vencimento. É previsão, não caixa. Boletim aprovado entra " + N(c.metas.prazoReceber, "dia", "dias") + " depois da medição.";
-    var frase = "Nada com vencimento nas próximas 13 semanas. Lance as contas a pagar e as receitas previstas com a data de vencimento no Financeiro para ver o caixa projetado.";
-    var vencBox = "";
-    if (p.temVencido) {
-      var v = p.vencido;
-      vencBox = '<div class="pv-venc"><div><span class="pv-venc-r">Já venceu e segue em aberto</span><b class="pv-venc-v">' + esc(moeda(v.saidas)) + "</b><span class=\"pv-venc-s\">" + esc(N(v.nS, "conta a pagar", "contas a pagar"))
-        + (v.nE ? "; mais " + esc(moeda(v.entradas)) + " a receber em atraso, que não entram na posição" : "") + "</span></div></div>";
-    }
-    if (p.vazioTotal) return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + cab("Previsão de 13 semanas", sub, "", "pv-prev-t") + vazio("Nada em aberto com data", frase, '<button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button>') + "</section>";
-    if (p.vazia) return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + cab("Previsão de 13 semanas", sub, "", "pv-prev-t") + vencBox + '<p class="pv-frase">' + esc(frase) + '</p><button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button></section>';
-    var cols = [], v0 = p.vencido;
-    if (p.temVencido) {
-      cols.push({ rot: "Vencido", tipoCol: "vencido", a: v0.entradas, b: v0.saidas, linha: p.saldoInicial, tip: { t: "Vencido e em aberto", l: [["Receita atrasada", c.fmtMoeda(v0.entradas), "var(--graf-a)"], ["Contas a pagar vencidas", c.fmtMoeda(v0.saidas), "var(--graf-b)"], ["Posição de partida", c.fmtMoeda(p.saldoInicial), "var(--graf-c)"]], r: "Receita atrasada não entra na posição. Clique: abrir o Financeiro" },
-        aria: "Vencido: contas a pagar " + moeda(v0.saidas) + ", receita atrasada " + moeda(v0.entradas) });
-    }
-    p.semanas.forEach(function (w) {
-      cols.push({ rot: diaCurto(w.ini), a: w.entradas, b: w.saidas, linha: w.posicao, atual: w.i === 0,
-        tip: { t: "Semana de " + diaCurto(w.ini) + " a " + diaCurto(w.fim), l: [["Entradas previstas", c.fmtMoeda(w.entradas), "var(--graf-a)"], ["Saídas previstas", c.fmtMoeda(w.saidas), "var(--graf-b)"], ["Posição ao fim da semana", c.fmtMoeda(w.posicao), "var(--graf-c)"]], r: "Clique: abrir o Financeiro e programar o que vence" },
-        aria: "Semana de " + diaCurto(w.ini) + ": entradas " + moeda(w.entradas) + ", saídas " + moeda(w.saidas) + ", posição " + moeda(w.posicao) });
-    });
-    var resumo = "Previsão de caixa de 13 semanas: entradas previstas " + moeda(p.entradas) + ", saídas previstas " + moeda(p.saidas) + ", posição ao fim " + moeda(p.posicaoFinal) + ". É previsão do que está em aberto com data, não caixa.";
-    var svg = graficoBL({ largura: LG(c, 6), colunas: cols, destino: "financeiro", resumo: resumo, altura: 150, gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
-    var leg = legenda([{ serie: "a", rotulo: "Entradas previstas", forma: "barra", cor: "var(--graf-a)", valor: moeda(p.entradas) }, { serie: "b", rotulo: "Saídas previstas", forma: "barra", cor: "var(--graf-b)", valor: moeda(p.saidas) }, { serie: "c", rotulo: "Posição de caixa", forma: "linha", cor: "var(--graf-c)", valor: moeda(p.posicaoFinal) }]);
-    var notas = [];
-    if (p.minimo && p.minimo.valor < p.saldoHoje) notas.push("Ponto mais baixo: " + esc(moeda(p.minimo.valor)) + " na semana " + (p.minimo.semana + 1) + ".");
-    if (p.semData.nE + p.semData.nS) notas.push(esc(N(p.semData.nE + p.semData.nS, "lançamento sem data fica", "lançamentos sem data ficam")) + " de fora: " + esc(moeda(p.semData.entradas)) + " a entrar, " + esc(moeda(p.semData.saidas)) + " a sair.");
-    if (p.depois.nE + p.depois.nS) notas.push("Depois de 13 semanas: " + esc(moeda(p.depois.entradas)) + " a entrar, " + esc(moeda(p.depois.saidas)) + " a sair.");
-    return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + cab("Previsão de 13 semanas", sub + " " + notas.join(" "), "", "pv-prev-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + leg + "</div></section>";
-  }
-
-  /* ---------- F. COMPOSIÇÃO: rosca de categorias + barras por obra ---------- */
-  /* ---------- G. CARTEIRA DE OBRAS (tabela-portfólio, com galeria alternativa) ---------- */
-  var ROT_STATUS = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausadas", concluida: "Concluídas", todas: "Todas" };
-  function duplaBarra(l) {
-    var pz = l.prazo || {}, av = l.avanco, p = pz.temDatas ? Math.min(100, pz.prazoPct || 0) : null, f = av === null || av === undefined ? null : Math.min(100, Math.max(0, av));
-    if (l.status === "concluida" || pz.entregue) return '<span class="pv-dupla pv-dupla-ok"><span class="pv-dupla-b"><span class="pv-dupla-t"><i class="pv-fis" style="width:100%"></i></span></span><span class="pv-dupla-l">entregue</span></span>';
-    var tit = l.nome + ": " + (f === null ? "sem medição" : "físico " + av + "%") + (p === null ? ", sem datas" : ", calendário consumido " + (pz.prazoTexto || p + "%"));
-    return '<span class="pv-dupla" role="img" aria-label="' + esc(tit) + '" title="' + esc(tit) + '">'
-      + '<span class="pv-dupla-b"><span class="pv-dupla-t pv-dupla-fis"><i class="pv-fis" style="width:' + (f === null ? 0 : f) + '%"></i></span>'
-      + '<span class="pv-dupla-t pv-dupla-pra">' + (p === null ? "" : '<i class="pv-pra" style="width:' + p + '%"></i>') + "</span>"
-      + (p === null ? "" : '<b class="pv-hoje" style="left:' + p + '%" title="Hoje: ' + esc(pz.prazoTexto || p + "%") + ' do calendário"></b>') + "</span>"
-      + '<span class="pv-dupla-l"><span>físico <b>' + (f === null ? "—" : av + "%") + "</b></span><span>prazo <b>" + (p === null ? "—" : esc(pz.prazoTexto || p + "%")) + "</b></span></span></span>";
-  }
-  function orcCelula(l) {
-    var o = l.orcado;
-    if (!o || !(o.previsto > 0)) return '<span class="pv-fraco" title="Sem orçamento vinculado a esta obra: vincule em Obras para comparar o gasto com o orçado">sem orçamento</span>';
-    var pct = o.consumidoPct === null ? 0 : o.consumidoPct, w = Math.min(100, Math.max(0, pct));
-    if (o.gasto < 0) return '<span class="pv-orc" title="' + esc("O custo lançado da obra é um crédito (estorno sem a despesa de origem): não há percentual do orçado para mostrar") + '"><b class="pv-tn">crédito</b><small class="pv-orc-s">estorno sem origem</small></span>';
-    var adiantado = l.avanco !== null && l.avanco !== undefined && o.consumidoPct !== null && o.consumidoPct - l.avanco >= PD().DEFASAGEM_PONTOS;
-    var tit = "Gasto " + (o.gasto ? Number(o.gasto).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "R$ 0,00") + " de " + Number(o.previsto).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " orçados" + (l.avanco !== null && l.avanco !== undefined ? ". Medido " + l.avanco + "% do escopo" : "");
-    return '<span class="pv-orc' + (o.estourou ? " pv-orc-estouro" : (adiantado ? " pv-orc-atencao" : "")) + '" title="' + esc(tit) + '"><span class="pv-orc-t"><i style="width:' + w + '%"></i></span><b class="pv-tn">' + pct + "%</b>"
-      + (o.estourou ? '<small class="pv-orc-s">acima do orçado</small>' : (adiantado ? '<small class="pv-orc-s">gasto à frente da obra</small>' : "")) + "</span>";
-  }
-  function margemCelula(l, c) {
-    if (l.margem === null || l.margem === undefined) return '<span class="pv-fraco" title="' + (l.recebido > 0 ? "Sem custo pago lançado: a margem ainda não existe" : "Sem receita") + '">—</span>';
-    var inc = l.custoIncompleto && l.custoIncompleto.sim;
-    var tit = inc ? "O custo pago é " + Math.round(l.custoIncompleto.razao * 100) + "% do recebido: a margem ainda não é confiável" : "Resultado sobre o recebido, acumulado da obra";
-    return '<span class="pv-margem ' + (inc ? "pv-fraco" : (l.margem >= c.metas.margem ? "pv-ok" : "pv-ruim")) + '" title="' + esc(tit) + '">' + fmtNumBR(l.margem, 1) + "%" + (inc ? '<i class="pv-selo-mini" aria-label="custo incompleto" title="' + esc(tit) + '">!</i>' : "") + "</span>";
-  }
-  function linhaTab(l, c, fin) {
-    var mot = (l.atencao && l.atencao.motivos || []).filter(function (x) { return x.cod === "vencidas" || x.cod === "estouro" || x.cod === "sem-diario"; })[0];
-    var d = l.desvio || { tom: "neutro", texto: "" }, mk = l.marco || { tom: "neutro", texto: "" };
-    var nome = '<th scope="row" class="pv-ob-nome"><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '" title="' + esc(l.nome) + '">' + esc(l.nome) + "</button>" + pilStatus(l.status) + (mot ? '<small class="pv-ob-mot">' + esc(mot.texto) + "</small>" : "") + "</th>";
-    var td = function (rot, cls, html) { return '<td class="' + cls + '" data-rotulo="' + esc(rot) + '">' + html + "</td>"; };
-    return '<tr class="pv-ob pv-ob-s-' + esc(l.status) + '">' + nome
-      + td("Físico e prazo", "pv-c-dupla", duplaBarra(l))
-      + td("Desvio", "pv-c-desv", '<span class="pv-desv pv-desv-' + esc(d.tom) + '">' + esc(d.texto) + "</span>")
-      + (fin ? td("Contratado", "pv-num", l.base > 0 ? '<span title="' + esc(c.fmtMoeda(l.base) + (l.semContrato ? " (valor cadastrado na obra, sem contrato)" : "")) + '">' + esc(moeda(l.base)) + (l.semContrato ? '<small class="pv-sc">sem contrato</small>' : "") + "</span>" : '<span class="pv-fraco">—</span>')
-        + td("Recebido", "pv-num", l.recebido > 0 ? '<span title="' + esc(c.fmtMoeda(l.recebido)) + '">' + esc(moeda(l.recebido)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
-        + td("Custo pago", "pv-num", l.custoPago > 0 ? '<span title="' + esc(c.fmtMoeda(l.custoPago)) + '">' + esc(moeda(l.custoPago)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
-        + td("Margem", "pv-num", margemCelula(l, c))
-        + td("Orçado e realizado", "pv-c-orc", orcCelula(l)) : "")
-      + td("Próximo marco", "pv-c-marco", '<span class="pv-marco pv-marco-' + esc(mk.tom) + '">' + esc(mk.texto) + "</span>") + "</tr>";
-  }
-  function cardGaleria(l, c, fin) {
-    var d = l.desvio || {}, mk = l.marco || {}, ini = c.iniciais(l.nome);
-    var ft = c.fotoDe ? c.fotoDe(l) : null, credito = "";
-    if (ft && ft.ref) { c.obrasFotos.push({ id: l.id, ref: ft.ref }); if (ft.origem === "diario" && ft.data) credito = "Foto do diário de " + diaCurto(ft.data); }
-    var fatos = [];
-    if (fin && l.recebido > 0) fatos.push("<div><dt>Recebido</dt><dd>" + esc(moeda(l.recebido)) + "</dd></div>");
-    if (fin && l.margem !== null && l.margem !== undefined) fatos.push("<div><dt>Margem</dt><dd>" + margemCelula(l, c) + "</dd></div>");
-    if (mk.texto) fatos.push("<div><dt>Marco</dt><dd class=\"pv-marco-" + esc(mk.tom) + '">' + esc(mk.texto) + "</dd></div>");
-    return '<li class="pv-gc" data-gopen="obras:' + esc(l.id) + '"><span class="pv-gc-foto" data-pn-foto="' + esc(l.id) + '" data-credito="' + esc(credito) + '"><span class="pv-gc-ph" aria-hidden="true">' + (ini ? "<i>" + esc(ini) + "</i>" : "") + "</span></span>"
-      + '<div class="pv-gc-c"><div class="pv-gc-topo">' + pilStatus(l.status) + (d.texto ? '<span class="pv-desv pv-desv-' + esc(d.tom) + '">' + esc(d.texto) + "</span>" : "") + "</div>"
-      + '<button type="button" class="pv-gc-nome" data-gopen="obras:' + esc(l.id) + '" title="' + esc(l.nome) + '">' + esc(l.nome) + "</button>" + duplaBarra(l)
-      + (fatos.length ? '<dl class="pv-gc-fatos">' + fatos.join("") + "</dl>" : "") + "</div></li>";
-  }
-  /* o miolo da carteira (troca com a aba, a busca, a ordem e a vista sem refazer a tela inteira) */
-  function obrasCorpo(m, c) {
-    var est = c.obrasEstado || {}, v = PD().carteiraObras(m.obras.todas || [], { aba: est.aba, busca: est.busca, ordem: est.ordem, dir: est.dir });
-    var fin = !!c.podeFin, html, vista = est.vista === "galeria" ? "galeria" : "tabela";
-    /* v2.1: carteira COMPACTA no painel (8 linhas); "Ver todas" abre o resto sem sair da tela */
-    var limite = est.todas ? 9999 : 6, escondidas = 0;
-    if (vista === "tabela" && v.itens.length > limite) { escondidas = v.itens.length - limite; v.itens = v.itens.slice(0, limite); }
-    if (!v.itens.length && !v.semMovimento.length) {
-      var porque = v.busca ? 'Nenhuma obra com "' + esc(est.busca) + '" no nome.' : "Nenhuma obra " + ({ andamento: "em andamento", planejamento: "em planejamento", pausada: "pausada", concluida: "concluída", todas: "" }[v.aba] || "") + ".";
-      html = '<div class="pv-vazio pv-vazio-linha"><b>' + porque + "</b><p>" + (v.busca ? "Confira a grafia ou limpe a busca." : (v.aba !== "todas" && v.cont.todas ? "Há " + N(v.cont.todas, "obra cadastrada", "obras cadastradas") + ". Veja todas." : "")) + "</p>"
-        + (v.busca ? '<button type="button" class="pn-btn" data-gacao="painel-obras-limpar">Limpar busca</button>' : (v.aba !== "todas" && v.cont.todas ? '<button type="button" class="pn-btn pn-btn-p" data-gacao="painel-obras-aba" data-value="todas">Ver todas as obras</button>' : "")) + "</div>";
-    } else if (vista === "galeria") {
-      html = '<ul class="pv-galeria">' + v.itens.concat(v.semMovimento).map(function (l) { return cardGaleria(l, c, fin); }).join("") + "</ul>";
-    } else if (c.modelo === "c") {
-      html = tabelaC(v, c, fin, escondidas);
-    } else {
-      var cols = [{ k: "nome", r: "Obra" }, { k: null, r: "Físico e prazo" }, { k: "desvio", r: "Desvio" }]
-        .concat(fin ? [{ k: "contratado", r: "Contratado", n: 1 }, { k: "recebido", r: "Recebido", n: 1 }, { k: "custo", r: "Custo pago", n: 1 }, { k: "margem", r: "Margem", n: 1 }, { k: "orcado", r: "Orçado e realizado" }] : [])
-        .concat([{ k: "marco", r: "Próximo marco" }]);
-      var th = cols.map(function (col) {
-        if (!col.k) return '<th scope="col" class="pv-th-s">' + esc(col.r) + "</th>";
-        var ativa = v.ordem === col.k, sort = ativa ? (v.dir === "asc" ? "ascending" : "descending") : "none";
-        return '<th scope="col" class="' + (col.n ? "pv-num" : "") + '" aria-sort="' + sort + '"><button type="button" class="pv-th' + (ativa ? " on" : "") + '" data-gacao="painel-obras-ordem" data-value="' + col.k + '" title="Ordenar por ' + esc(col.r.toLowerCase()) + '">' + esc(col.r)
-          + '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M4 1 7 4.6H1z" fill="currentColor" opacity="' + (ativa && v.dir === "asc" ? 1 : 0.35) + '"/><path d="M4 11 1 7.4h6z" fill="currentColor" opacity="' + (ativa && v.dir === "desc" ? 1 : 0.35) + '"/></svg></button></th>';
-      }).join("");
-      var corpo = v.itens.map(function (l) { return linhaTab(l, c, fin); }).join("");
-      var soma = { b: 0, r: 0, c: 0 };
-      v.itens.forEach(function (l) { soma.b += l.base || 0; soma.r += l.recebido || 0; soma.c += l.custoPago || 0; });
-      var pe = fin && v.itens.length > 1 ? '<tfoot><tr><th scope="row" colspan="3">Total de ' + N(v.itens.length, "obra", "obras") + '</th><td class="pv-num" data-rotulo="Contratado">' + esc(moeda(soma.b)) + '</td><td class="pv-num" data-rotulo="Recebido">' + esc(moeda(soma.r)) + '</td><td class="pv-num" data-rotulo="Custo pago">' + esc(moeda(soma.c)) + '</td><td colspan="3"></td></tr></tfoot>' : "";
-      html = '<div class="pv-tabela-wrap"><table class="pv-tab pv-tab-obras"><caption class="pv-sr">Carteira de obras: físico, prazo, desvio' + (fin ? ", valores e orçado" : "") + ' e próximo marco</caption><thead><tr>' + th + "</tr></thead><tbody>" + corpo + "</tbody>" + pe + "</table></div>";
-      if (escondidas) html += '<div class="pv-vertodas"><button type="button" class="pn-ctl" data-gacao="painel-obras-mais">Ver todas as ' + (v.itens.length + escondidas) + " obras</button></div>";
-      if (v.semMovimento.length) {
-        html += '<details class="pv-semmov"><summary>Mais ' + N(v.semMovimento.length, "obra", "obras") + " sem movimento</summary><ul>"
-          + v.semMovimento.map(function (l) { return '<li><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '">' + esc(l.nome) + "</button>" + pilStatus(l.status) + "</li>"; }).join("") + "</ul></details>";
-      }
-    }
-    var ct = v.busca ? N(v.total, "obra encontrada", "obras encontradas") : N(v.total, "obra", "obras");
-    return { html: html, ct: ct, aba: v.aba, cont: v.cont, ordem: v.ordem, dir: v.dir, vista: vista };
-  }
-  function blObras(m, c) {
-    var fin = !!c.podeFin;
-    if (!m.obras.total) {
-      return '<section class="pv-card pv-obras" aria-labelledby="pv-ob-t">' + cab("Carteira de obras", "", "", "pv-ob-t")
-        + vazio("Nenhuma obra cadastrada", "Cadastre a primeira obra, ou gere uma a partir de um orçamento aprovado. Com a obra criada, o avanço, o prazo e o caixa dela aparecem aqui.", '<button type="button" class="pn-btn pn-btn-p" data-view="obras">Cadastrar obra</button>') + "</section>";
-    }
-    var corpo = obrasCorpo(m, c), est = c.obrasEstado || {};
-    var tab = function (id) {
-      var n = id === "todas" ? corpo.cont.todas : corpo.cont[id], on = corpo.aba === id;
-      if (!n && !on && id !== "andamento" && id !== "todas") return "";
-      return '<button type="button" role="tab" class="pn-seg-b' + (on ? " on" : "") + '" aria-selected="' + (on ? "true" : "false") + '" data-gacao="painel-obras-aba" data-value="' + id + '">' + esc(ROT_STATUS[id]) + ' <span class="pn-seg-n">' + n + "</span></button>";
-    };
-    var vistaBt = function (id, rot) { var on = corpo.vista === id; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-obras-vista" data-value="' + id + '">' + rot + "</button>"; };
-    var dir = '<div class="pn-seg" role="group" aria-label="Como mostrar as obras">' + vistaBt("tabela", "Tabela") + vistaBt("galeria", "Galeria") + "</div>";
-    var sub = (fin ? "Valores acumulados desde o início, em regime de caixa. " : "") + (c.modelo === "c" ? "Progresso físico é o que foi medido; o financeiro é o recebido dividido pelo contratado. Status: atrasada tem prazo vencido sem 100% medido; atenção tem entrega próxima, ritmo lento ou custo acima do orçado." : "Barra de cima: o físico medido; a de baixo, o calendário consumido; a marca é hoje.");
-    var nota = "";
-    var sem = c.fin && c.fin.obrasSemOrcamento ? c.fin.obrasSemOrcamento : 0;
-    if (fin && sem) nota = '<p class="pv-nota">' + esc(N(sem, "obra sem orçamento vinculado fica", "obras sem orçamento vinculado ficam")) + " sem a coluna de orçado. Vincule o orçamento em Obras para comparar o gasto com o previsto.</p>";
-    return '<section class="pv-card pv-obras" aria-labelledby="pv-ob-t">' + cab("Carteira de obras", sub + (nota ? " " + semHtml(nota) : ""), '<span class="pv-ct" data-pn-ct aria-live="polite">' + esc(corpo.ct) + '</span><label class="pn-busca"><span class="pn-busca-r">Buscar obra</span><input type="search" data-pn-busca placeholder="Buscar obra" autocomplete="off" value="' + esc(est.busca || "") + '"></label>' + dir, "pv-ob-t")
-
-      + '<div class="pv-obras-corpo" data-pn-corpo>' + corpo.html + "</div></section>";
-  }
-
-  /* ---------- peças comuns da v2.1 ---------- */
-  var CTX = null;   /* o ctx do bloco que está sendo desenhado (cab precisa da dica flutuante; o desenho é síncrono) */
-  function semHtml(s) { return String(s == null ? "" : s).replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim(); }
-  /* o texto explicativo NÃO fica no meio da tela: vai para o ícone "i" (dica flutuante, também no foco e no toque) */
-  function info(titulo, txt, extra) {
-    var t = semHtml(txt);
-    if (!t || !CTX || !CTX.gt) return "";
-    return '<button type="button" class="pv-info" aria-label="Sobre ' + esc(titulo) + '"' + CTX.gt(titulo, extra || [], t) + ">i</button>";
-  }
-  function tit(c, id, padrao) { return (c && c.titulos && c.titulos[id]) || padrao; }
-  function cab(titulo, sub, direita, id) {
-    /* Modelo C: o cartão do gráfico diz qual período mostra e deixa trocar (o MESMO filtro global, data-gacao="dash-periodo") */
-    if (CTX && CTX.cabExtra) direita = CTX.cabExtra + (direita || "");
-    return '<div class="pv-cab"><div class="pv-cab-t"><h2' + (id ? ' id="' + id + '"' : "") + ">" + esc(titulo) + "</h2>" + info(titulo, sub) + "</div>" + (direita ? '<div class="pv-cab-d">' + direita + "</div>" : "") + "</div>";
-  }
-  function LG(c, cols) { return c.largura ? c.largura(cols) : (c.larguraGraf || 560); }
-  var ICONES = {
-    caixaHoje: '<path d="M3 7.5h15a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5zm0 0V6a2 2 0 0 1 2-2h11"/><circle cx="16.2" cy="13.8" r="1.3"/>',
-    projetado: '<path d="M3 17l5.5-5.5 4 4L21 7"/><path d="M15 7h6v6"/>',
-    aReceber: '<path d="M4 4v16h16"/><path d="M19 5l-9 9"/><path d="M10 8.5V14h5.5"/>',
-    aPagar: '<path d="M5 19L19 5"/><path d="M9.5 5H19v9.5"/><path d="M4 20h16"/>',
-    margem: '<circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/><path d="M18 5.5L6 18.5"/>',
-    saldoFaturar: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 17.5h4"/>',
-    obrasAtivas: '<path d="M3 20V9.5l9-5.5 9 5.5V20"/><path d="M9 20v-6h6v6"/><path d="M3 20h18"/>',
-    alertas: '<path d="M6 17v-5.5a6 6 0 0 1 12 0V17l1.6 2H4.4z"/><path d="M10 21.5h4"/>',
-    dash: '<rect x="3" y="3" width="7" height="9" rx="1.2"/><rect x="14" y="3" width="7" height="5" rx="1.2"/><rect x="14" y="12" width="7" height="9" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/>'
-  };
-  function icone(id) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONES[id] || "") + "</svg>"; }
-
-  /* ---------- B. RESUMO DO DIA: frases do MOTOR (PainelDados.resumo), sem IA — faixa compacta ---------- */
-  function blResumo(m, c) {
-    var lis = (m.resumo || []).map(function (f) {
-      var alvo = DESTINO_VIEW[f.destino], txt = esc(f.texto);
-      var corpo = alvo ? '<button type="button" class="pv-fr-t" data-view="' + alvo + '">' + txt + "</button>" : '<span class="pv-fr-t">' + txt + "</span>";
-      return '<li class="pv-fr pv-fr-' + esc(f.tom) + '"><i aria-hidden="true"></i>' + corpo + "</li>";
-    }).join("");
-    var ia = "";
-    if (c.iaOferta) {
-      ia = '<div class="pv-ia"><button type="button" class="pn-ctl pv-ia-bt" data-gacao="painel-analisar-ia" title="Manda só números somados (nada de nome de cliente, obra ou fornecedor) e traz uma leitura em texto. Se falhar, vale o resumo ao lado.">Analisar com IA</button>'
-        + '<div class="pv-ia-saida" data-pv-ia aria-live="polite"' + (c.iaTexto ? "" : " hidden") + ">" + (c.iaTexto ? "<p>" + esc(c.iaTexto) + "</p><small>Leitura da IA sobre números somados. Confira nos blocos abaixo.</small>" : "") + "</div></div>";
-    }
-    return '<section class="pv-resumo" aria-labelledby="pv-res-t"><p class="pv-saud" id="pv-res-t">' + (c.saudacao || "Resumo do dia") + '</p><ul class="pv-frases">' + lis + "</ul>" + ia + "</section>";
-  }
-
-  /* ---------- C. OS 6 INDICADORES: cartão colorido, ícone em círculo, rótulo em maiúsculas, valor grande ---------- */
-  function kpiHtml(k, m, c) {
-    var margem = k.id === "margem", valorTxt = margem ? (k.valor === null ? "—" : fmtNumBR(k.valor, 1) + "%") : moeda(k.valor);
-    var inc = margem && k.custoIncompleto && k.custoIncompleto.sim, fraco = margem && (k.valor === null || inc);
-    var cls = "pv-kpi pv-k-" + k.id + (k.tom === "neg" ? " pv-kpi-neg" : "") + (fraco ? " pv-kpi-fraco" : "");
-    var linhasGt = margem ? [["Margem de caixa", k.valor === null ? "sem dado" : fmtNumBR(k.valor, 1) + "%"], ["Meta", fmtNumBR(k.meta, 0) + "%"]] : [["Valor exato", c.fmtMoeda(k.valor)]];
-    if (k.vencido) linhasGt.push(["Vencido", c.fmtMoeda(k.vencido.valor)]);
-    var destino = k.ir === "medicoes" ? ' data-view="medicoes"' : ' data-gacao="graf-ir" data-destino="financeiro"', selo = "";
-    if (inc) {
-      var por = k.custoIncompleto.motivo === "sem-custo" ? "Nenhum custo pago lançado no período." : "O custo pago é " + Math.round(k.custoIncompleto.razao * 100) + "% do recebido. Abaixo de 15% a margem ainda não é confiável.";
-      selo = '<span class="pv-selo pv-selo-aviso" title="' + esc(por) + '">custo incompleto</span>';
-      linhasGt.push(["Atenção", por]);
-    }
-    var sub = "";
-    if (k.vencido) sub = '<span class="pv-kpi-venc"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1.2 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 4.6v2.8M6 8.8v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><b>' + esc(moeda(k.vencido.valor)) + "</b> " + esc(N(k.vencido.n, "vencida", "vencidas")) + "</span>";
-    else if (k.sub) sub = '<span class="pv-kpi-sub">' + esc(k.sub) + "</span>";
-    return '<li class="pv-kpi-li"><button type="button" class="' + cls + '"' + destino + c.gt(k.rotulo, linhasGt, k.ajuda || "") + ">"
-      + '<span class="pv-k-ic" aria-hidden="true">' + icone(k.id) + "</span>"
-      + '<span class="pv-k-corpo"><span class="pv-kpi-r">' + esc(k.rotulo) + selo + '</span><span class="pv-kpi-v">' + esc(valorTxt) + "</span>"
-      + (k.delta ? '<span class="pv-kpi-d">' + delta(k.delta) + "</span>" : "") + sub + "</span>" + spark(k.spark, k.sparkRotulo) + "</button></li>";
-  }
-  function blKpis(m, c) {
-    if (!c.podeFin) return "";
-    if (!c.temFin) return '<section class="pv-card pv-card-vazio"><h2 class="pv-sr">Indicadores principais</h2>' + vazio("Sem lançamentos no Financeiro ainda", "Registre uma receita ou uma despesa e o caixa, a previsão e a margem aparecem aqui.", '<button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button>') + "</section>";
-    var cmp = m.comparacao;
-    var nota = (cmp ? (cmp.existe ? "As variações são em relação " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "). " : "Não há lançamento pago " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "): sem variação para mostrar. ") : "Em “desde sempre” não há período para comparar. ")
-      + "Setas sem variação: o sistema só guarda o que está em aberto agora, sem histórico.";
-    return '<section class="pv-kpis-sec" aria-labelledby="pv-kpis-t"><h2 class="pv-sr" id="pv-kpis-t">Indicadores principais</h2><ul class="pv-kpis">' + m.kpis.map(function (k) { return kpiHtml(k, m, c); }).join("") + "</ul>"
-      + '<span class="pv-kpis-info">' + info("Variações dos indicadores", nota) + "</span></section>";
-  }
-
-  /* ---------- D. FAIXA "PRECISA DE VOCÊ" (horizontal, compacta) ---------- */
-  function blFila(m, c) {
-    var dec = m.decisoes || [], n = dec.length;
-    var cab_ = '<div class="pv-fila-cab"><h2 id="pv-fila-t">Precisa de você hoje</h2><p class="pv-sub">' + (n ? esc(N(n, "ponto", "pontos")) + (m.emJogo > 0 && c.podeFin ? ", " + esc(moeda(m.emJogo)) + " em jogo" : "") + (m.avisosDoSino ? ", inclui " + esc(N(m.avisosDoSino, "aviso do sino", "avisos do sino")) : "") : "nada pendente") + "</p>"
-      + (n ? '<button type="button" class="pn-ctl pv-fila-todos" data-gacao="painel-fila-abrir">Ver ' + (n > 4 ? "os " + n : "todos") + "</button>" : "") + "</div>";
-    if (!n) return '<section class="pv-fila pv-fila-vazia pn-hoje" aria-labelledby="pv-fila-t">' + cab_ + '<p class="pv-fila-ok">Nenhuma decisão esperando.</p></section>';
-    var cards = escolherFila(dec, 4).map(function (x) {
-      var t = c.decisao(x), quanto = quantoDe(x, c) || '<span class="pv-fq-tag">' + esc(x.tag || "") + "</span>";
-      var grav = x.gravidade >= 3 ? "pv-g3" : (x.gravidade === 2 ? "pv-g2" : "pv-g1"), rotGrav = x.gravidade >= 3 ? "urgente" : (x.gravidade === 2 ? "atenção" : "informação");
-      return '<li class="pv-fcard ' + grav + '"><span class="pv-fq"><i aria-hidden="true"></i><b>' + quanto + '</b><small class="pv-sr">' + rotGrav + "</small></span>"
-        + '<span class="pv-ft" title="' + esc(String(t.titulo).replace(/<[^>]*>/g, "")) + '">' + t.titulo + "</span>"
-        + '<span class="pv-fa">' + c.botao(x, t.botao) + "</span></li>";
-    }).join("");
-    return '<section class="pv-fila pn-hoje" aria-labelledby="pv-fila-t">' + cab_ + '<ol class="pv-fila-lista">' + cards + "</ol></section>";
-  }
-
-  /* ---------- BLOCO: RECEBIDO E PAGO POR MÊS (área suave com degradê; o "faturamento" mensal) ---------- */
-  function blFaturamento(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var meses = m.caixa.porMes || [], cx = m.caixa, cmp = cx.cmp, n = meses.length;
-    var inf = c.periodoRotulo + ", mês a mês. A área azul é o que foi recebido; a laranja, o que foi pago. Cada ponto traz o valor; passe o mouse ou toque na coluna para ver o mês inteiro. Variações em relação " + (cmp ? cmp.rotuloPrep : "ao período anterior") + ".";
-    if (!n) return '<section class="pv-card pv-faturamento">' + cab(tit(c, "faturamento", "Recebido e pago por mês"), inf) + vazio("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as áreas aparecem aqui.") + "</section>";
-    var d = cmp && cmp.existe ? cmp.delta : {};
-    var st = function (rot, valor, dl, bom, cor) { return '<li><span class="pv-st-r"><i style="background:' + cor + '"></i>' + rot + '</span><b class="pv-st-v">' + esc(moeda(valor)) + "</b>" + (dl ? delta({ pct: dl.pct, dir: dl.dir, bom: bom, rotulo: dl.pct === null || dl.pct === undefined ? "" : "vs. " + cmp.rotuloCurto }) : "") + "</li>"; };
-    var totais = '<ul class="pv-stats">' + st("Recebido", cx.recebido, d.recebido, "alta", "var(--graf-a)") + st("Pago", cx.pago, d.pago, "baixa", "var(--graf-b)") + st("Resultado", cx.resultado, d.resultado, "alta", "var(--graf-c)") + "</ul>";
-    var tips = meses.map(function (x) { var rot = mesCurto(x.mes); return { t: rot, l: [["Recebido", c.fmtMoeda(x.recebido), "var(--graf-a)"], ["Pago", c.fmtMoeda(x.pago), "var(--graf-b)"], ["Resultado do mês", c.fmtMoeda(x.recebido - x.pago)], ["Saldo acumulado", c.fmtMoeda(x.saldo), "var(--graf-c)"]], r: "Clique: abrir o Financeiro", aria: rot + ": recebido " + moeda(x.recebido) + ", pago " + moeda(x.pago) }; });
-    var svg = graficoArea({ largura: LG(c, 8), altura: 140, rotulosX: meses.map(function (x) { return mesCurto(x.mes); }), series: [{ id: "a", cor: "var(--graf-a)", valores: meses.map(function (x) { return x.recebido; }) }, { id: "b", cor: "var(--graf-b)", valores: meses.map(function (x) { return x.pago; }) }], tips: tips, destino: "financeiro",
-      resumo: "Recebido e pago por mês: recebido " + moeda(cx.recebido) + ", pago " + moeda(cx.pago) + ".", gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
-    var leg = legenda([{ serie: "a", rotulo: "Recebido", forma: "barra", cor: "var(--graf-a)" }, { serie: "b", rotulo: "Pago", forma: "barra", cor: "var(--graf-b)" }]);
-    return '<section class="pv-card pv-faturamento" aria-labelledby="pv-fat-t">' + cab(tit(c, "faturamento", "Recebido e pago por mês"), inf, totais, "pv-fat-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + leg + "</div></section>";
-  }
-
-  /* ---------- BLOCO: FLUXO DE CAIXA (barras com degradê + saldo em curva, eixo próprio) ---------- */
-  function blFluxo(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var meses = m.caixa.porMes || [], cx = m.caixa, comp = cx.porMesComp, cmp = cx.cmp, n = meses.length;
-    var inf = c.periodoRotulo + ", por mês. Barras no eixo da esquerda: recebido e pago. Linha no eixo da direita: saldo acumulado" + (comp ? ". Tracejado: o saldo " + (cmp ? cmp.rotuloPrep : "do período de comparação") : "") + ".";
-    if (!n) return '<section class="pv-card pv-fluxo">' + cab("Fluxo de caixa e saldo", inf) + vazio("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as barras e o saldo aparecem aqui.") + "</section>";
-    var cols = meses.map(function (x, i) {
-      var rot = mesCurto(x.mes), cp = comp && comp[i] ? comp[i] : null, linhas = [["Recebido", c.fmtMoeda(x.recebido), "var(--graf-a)"], ["Pago", c.fmtMoeda(x.pago), "var(--graf-b)"], ["Resultado do mês", c.fmtMoeda(x.recebido - x.pago)], ["Saldo acumulado", c.fmtMoeda(x.saldo), "var(--graf-c)"]];
-      if (cp) linhas.push(["Saldo na comparação (" + mesCurto(cp.mes) + ")", c.fmtMoeda(cp.saldo), "var(--texto-fraco)"]);
-      return { rot: rot, a: x.recebido, b: x.pago, linha: x.saldo, comp: cp ? cp.saldo : null, atual: i === n - 1, tip: { t: rot, l: linhas, r: "Clique: abrir o Financeiro" }, aria: rot + ": recebido " + moeda(x.recebido) + ", pago " + moeda(x.pago) + ", saldo " + moeda(x.saldo) };
-    });
-    var ult = meses[n - 1];
-    var svg = graficoBL({ largura: LG(c, 4), altura: 152, colunas: cols, destino: "financeiro", resumo: "Fluxo de caixa por mês, " + n + (n === 1 ? " mês" : " meses") + ": recebido " + moeda(cx.recebido) + ", pago " + moeda(cx.pago) + ", saldo acumulado ao final " + moeda(ult.saldo) + ".", gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
-    var leg = legenda([{ serie: "a", rotulo: "Recebido", forma: "barra", cor: "var(--graf-a)" }, { serie: "b", rotulo: "Pago", forma: "barra", cor: "var(--graf-b)" }, { serie: "c", rotulo: "Saldo", forma: "linha", cor: "var(--graf-c)", valor: moeda(ult.saldo) }].concat(comp ? [{ serie: "p", rotulo: "Comparação", forma: "tracejada", cor: "var(--texto-fraco)" }] : []));
-    var aviso = cx.custoIncompleto && cx.custoIncompleto.sim ? " Atenção: o pago cobre só " + Math.round((cx.custoIncompleto.razao || 0) * 100) + "% do recebido, então o saldo parece mais folgado do que o custo real da obra permite." : "";
-    return '<section class="pv-card pv-fluxo" aria-labelledby="pv-fluxo-t">' + cab("Fluxo de caixa e saldo", inf + aviso, "", "pv-fluxo-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + leg + "</div></section>";
-  }
-
-  /* ---------- BLOCOS: TOP 10 (obras por faturamento ou custo; fornecedores e maiores contas) ---------- */
-  function seg2(acao, grupo, atual, opcoes) {
-    return '<div class="pn-seg pv-seg2" role="group" aria-label="Escolher o ranking">' + opcoes.map(function (o) { var on = atual === o[0]; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="' + acao + '" data-grupo="' + grupo + '" data-value="' + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div>";
-  }
-  function blTopObras(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var modo = (c.top && c.top.obras) === "custo" ? "custo" : "faturamento";
-    var itens = modo === "custo" ? m.porObra.map(function (o) { return { id: o.id, rotulo: o.nome, valor: o.valor, cor: "var(--graf-b)" }; }) : (m.topFaturamento || []).map(function (o) { return { id: o.id, rotulo: o.nome, valor: o.valor, cor: "var(--graf-a)" }; });
-    var inf = modo === "custo" ? "As obras que mais gastaram, em dinheiro pago " + c.periodoRotulo + ". Clique numa obra para ver só ela no painel." : "As obras que mais receberam, acumulado desde o início (regime de caixa). Clique numa obra para ver só ela no painel.";
-    var corpo = itens.length ? topLista(itens, { tom: modo === "custo" ? "laranja" : "verde", gt: c.gt, rotuloValor: modo === "custo" ? "Pago no período" : "Recebido (acumulado)", fmtExato: c.fmtMoeda }) : vazio(modo === "custo" ? "Sem despesa paga com obra" : "Nenhuma obra recebeu ainda", "Escolha a obra ao lançar a receita ou a despesa e o ranking aparece aqui.");
-    return '<section class="pv-card pv-topobras" aria-labelledby="pv-tob-t">' + cab("Top 10 obras", inf, seg2("painel-top", "obras", modo, [["faturamento", "Faturamento"], ["custo", "Custo"]]), "pv-tob-t") + corpo + "</section>";
-  }
-  function blTopDespesas(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var modo = (c.top && c.top.desp) === "abertas" ? "abertas" : "pagas", f = m.topFornecedores || { pagas: [], abertas: [] };
-    var itens = (modo === "abertas" ? f.abertas : f.pagas).map(function (x) { return { rotulo: x.rotulo, valor: x.valor, cor: modo === "abertas" ? "var(--graf-d)" : "var(--cat-material)" }; });
-    var inf = modo === "abertas" ? "Os fornecedores (ou descrições) com mais contas ainda em aberto, somando tudo que falta pagar." : "Os fornecedores (ou descrições) que mais receberam em dinheiro pago " + c.periodoRotulo + ". O nome é o do fornecedor do lançamento; sem ele, a descrição.";
-    var corpo = itens.length ? topLista(itens, { tom: modo === "abertas" ? "roxo" : "laranja", gt: c.gt, rotuloValor: modo === "abertas" ? "Em aberto" : "Pago no período", fmtExato: c.fmtMoeda }) : vazio(modo === "abertas" ? "Nada em aberto" : "Sem despesa paga no período", "Lance as despesas com o fornecedor e o ranking aparece aqui.");
-    return '<section class="pv-card pv-topdesp" aria-labelledby="pv-tdp-t">' + cab("Top 10 fornecedores e contas", inf, seg2("painel-top", "desp", modo, [["pagas", "Pagos"], ["abertas", "A pagar"]]), "pv-tdp-t") + corpo + "</section>";
-  }
-
-  /* ---------- F. DESPESAS POR CATEGORIA: rosca com rótulo % no anel, legenda com R$ e % ---------- */
-  function donut(itens, total, centro, c) {
-    var R = 48, SW = 20, CC = 2 * Math.PI * R, off = 0, svg = "", rotAnel = "", tot = total > 0 ? total : 1;
-    itens.forEach(function (it, ix) {
-      var len = it.valor / tot * CC, folga = itens.length > 1 ? 2.5 : 0, dash = Math.max(0.6, len - folga), pct = Math.round(it.valor / tot * 100);
-      svg += '<circle class="pv-fatia" cx="70" cy="70" r="' + R + '" fill="none" stroke="' + it.cor + '" stroke-width="' + SW + '" stroke-dasharray="' + fixo(dash, 2) + " " + fixo(CC, 2) + '" stroke-dashoffset="' + fixo(-off, 2) + '" transform="rotate(-90 70 70)" data-gt-serie="k' + ix + '" data-gt-k="' + ix + '" tabindex="0" role="img" aria-label="' + esc(it.rotulo + ": " + moeda(it.valor) + ", " + pct + "%") + '" data-gacao="graf-ir" data-destino="financeiro"'
-        + c.gt(it.rotulo, [["Pago no período", c.fmtMoeda(it.valor), it.cor], ["Parte do total", pct + "%"]], "Clique: abrir o Financeiro") + "/>";
-      if (pct >= 7) { var ang = (off + len / 2) / CC * 2 * Math.PI - Math.PI / 2; rotAnel += '<text class="pv-d-pct" data-gt-serie="k' + ix + '" x="' + fixo(70 + R * Math.cos(ang), 1) + '" y="' + fixo(70 + R * Math.sin(ang) + 3.5, 1) + '" text-anchor="middle">' + pct + "%</text>"; }
-      off += len;
-    });
-    var leg = itens.map(function (it, ix) {
-      var pct = Math.round(it.valor / tot * 100);
-      return '<li data-gt-k="' + ix + '"><button type="button" class="pv-dl-b" data-gt-serie-bt="k' + ix + '" aria-pressed="true" title="Mostrar ou esconder: ' + esc(it.rotulo) + '"><i style="background:' + it.cor + '"></i><span class="pv-dl-n">' + esc(it.rotulo) + '</span><b class="pv-tn">' + esc(moeda(it.valor)) + '</b><em class="pv-tn">' + (pct === 0 && it.valor > 0 ? "<1" : pct) + "%</em></button></li>";
-    }).join("");
-    return '<div class="pv-donut" data-gt-grafico><svg viewBox="0 0 140 140" role="img" aria-label="' + esc(centro.rotulo + " " + centro.valor + ": " + itens.map(function (it) { return it.rotulo + " " + Math.round(it.valor / tot * 100) + "%"; }).join(", ")) + '"><circle cx="70" cy="70" r="' + R + '" fill="none" class="pv-trilho-d" stroke-width="' + SW + '"/>' + svg + rotAnel
-      + (function () { var pt = String(centro.valor).split("\u00a0"), l1 = pt.length >= 3 ? pt[0] + " " + pt[1] : centro.valor, l2 = (pt.length >= 3 ? pt[2] + " " : "") + centro.rotulo; return '<text class="pv-d-val" x="70" y="68" text-anchor="middle">' + esc(l1) + '</text><text class="pv-d-rot" x="70" y="83" text-anchor="middle">' + esc(l2) + "</text>"; })() + '</svg><ul class="pv-dl">' + leg + "</ul></div>";
-  }
-  function blComposicao(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var cx = m.caixa, cats = m.categorias.map(function (x) { return { rotulo: c.catRotulo(x.cat), valor: x.valor, cor: c.catCor(x.cat) }; });
-    if (cats.length > 6) { var resto = cats.slice(5).reduce(function (s, x) { return s + x.valor; }, 0); cats = cats.slice(0, 5).concat([{ rotulo: "Outras categorias", valor: resto, cor: "var(--cat-outros)" }]); }
-    return '<section class="pv-card pv-composicao" aria-labelledby="pv-cat-t">' + cab("Despesas por categoria", "Dinheiro pago " + c.periodoRotulo + ", dividido pela categoria do lançamento. Clique numa fatia para abrir o Financeiro; clique na legenda para esconder uma categoria.", "", "pv-cat-t")
-      + (cats.length ? donut(cats, cx.pago, { rotulo: "pago", valor: moeda(cx.pago) }, c) : vazio("Sem despesa paga no período", "Lance as despesas pagas no Financeiro, com a categoria, e a divisão aparece aqui.")) + "</section>";
-  }
-
-  /* ---------- I. LUCRATIVIDADE POR MÊS: área suave, só meses com dado, meta como faixa, selo de custo incompleto ----------
-     ⚠ o eixo tem 10% de folga acima do maior valor e a área usa a largura INTEIRA do cartão (o dono viu 95% e 96% cortados no topo e
-       um vazio sobrando à direita: o desenho antigo travava o máximo em 100% e deixava a margem direita do viewBox sem uso). */
-  function blLucro(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var meta = c.metas.margem, todos = m.caixa.porMes || [], dados = todos.filter(function (x) { return x.comDado; }), vazios = todos.length - dados.length;
-    var notas = [];
-    if (dados.some(function (x) { return x.incompleto; })) notas.push("Marcador tracejado com asterisco: custo pago abaixo de 15% do recebido, o número ainda não é margem de verdade e não entra na curva.");
-    if (dados.some(function (x) { return x.lucratividade === null; })) notas.push("Mês só com receita ou só com despesa não tem lucratividade para calcular e fica sem ponto.");
-    if (vazios > 0) notas.push(N(vazios, "mês sem nenhum lançamento ficou", "meses sem nenhum lançamento ficaram") + " fora do gráfico.");
-    var inf = "Resultado sobre o recebido, mês a mês, contra a meta de margem (a faixa verde é a zona acima da meta). " + notas.join(" ");
-    if (!dados.length) return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab(tit(c, "lucro", "Lucratividade por mês"), inf, "", "pv-luc-t") + vazio("Nenhum mês com lançamento no período", "Quando houver receita e despesa pagas no mesmo mês, a lucratividade dele aparece aqui.") + "</section>";
-    var boas = dados.map(function (x) { return (x.lucratividade !== null && !x.incompleto) ? x.lucratividade : null; });
-    var fracas = dados.map(function (x) { return (x.lucratividade !== null && x.incompleto) ? x.lucratividade : null; });
-    var tips = dados.map(function (x) {
-      var rot = mesCurto(x.mes), v = x.lucratividade, linhas = [["Recebido", c.fmtMoeda(x.recebido), "var(--graf-a)"], ["Pago", c.fmtMoeda(x.pago), "var(--graf-b)"]];
-      if (v === null) linhas.push(["Lucratividade", x.recebido > 0 ? "sem custo lançado" : "sem receita"]); else { linhas.push(["Lucratividade", fmtNumBR(v, 0) + "%"], ["Meta de margem", meta + "%"]); if (x.incompleto) linhas.push(["Atenção", "custo pago abaixo de 15% do recebido: o número não é margem de verdade"]); }
-      return { t: rot, l: linhas, r: "", aria: rot + ": " + (v === null ? "sem custo lançado" : "lucratividade " + v + "%") };
-    });
-    var pct = function (v) { return fmtNumBR(v, 0) + "%"; };
-    var svg = graficoArea({ largura: LG(c, 6), altura: 152, rotulosX: dados.map(function (x) { return mesCurto(x.mes); }), min: Math.min(0, Math.min.apply(null, dados.map(function (x) { return x.lucratividade === null ? 0 : x.lucratividade; }))),
-      series: [{ id: "a", cor: "var(--verde)", valores: boas, fmt: pct }, { id: "c", cor: "var(--texto-fraco)", valores: fracas, area: false, fmt: function (v) { return pct(v) + "*"; } }],
-      ticks: 5, fmt: function (v) { return Math.round(v) + "%"; }, meta: { v: meta, txt: "meta " + meta + "%" }, tips: tips,
-      resumo: "Lucratividade por mês: " + dados.map(function (x) { return mesCurto(x.mes) + " " + (x.lucratividade === null ? "sem custo lançado" : x.lucratividade + "%" + (x.incompleto ? " (custo incompleto)" : "")); }).join(", ") + ". Meta " + meta + "%.", gt: function (tip) { return c.gt(tip.t, tip.l, tip.r); } });
-    /* ⚠ Modelo C: todo gráfico leva legenda legível (o plano exige). A curva é uma série só, então a legenda diz o que a linha é e, quando existe mês de custo incompleto, o que o asterisco tracejado significa. A meta já vem rotulada dentro do gráfico. */
-    var legL = "";
-    if (c.modelo === "c") legL = legenda([{ serie: "a", rotulo: "Lucratividade (resultado ÷ recebido)", forma: "linha", cor: "var(--verde)" }].concat(fracas.some(function (v) { return v !== null; }) ? [{ serie: "c", rotulo: "Custo incompleto (*)", forma: "tracejada", cor: "var(--texto-fraco)" }] : []));
-    return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + cab(tit(c, "lucro", "Lucratividade por mês"), inf, "", "pv-luc-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + svg + "</div>" + legL + "</section>";
-  }
-
-  /* ---------- CABEÇALHO E SEGMENTADORES (filtros em chips) ---------- */
-  function chip(acao, valor, rot, on, extra) { return '<button type="button" class="pv-chipseg' + (on ? " on" : "") + '" data-gacao="' + acao + '" data-value="' + esc(valor) + '" aria-pressed="' + (on ? "true" : "false") + '"' + (extra || "") + ">" + esc(rot) + "</button>"; }
-  function segmentadores(m, c) {
-    var s = c.seg || {};
-    var html = '<section class="pv-seg" aria-label="Filtros do painel">';
-    html += '<div class="pv-seg-g"><span class="pv-seg-t">Período</span><div class="pv-seg-c">' + ["mes", "6m", "ano", "tudo"].map(function (p) { return chip("dash-periodo", p, { mes: "Este mês", "6m": "6 meses", ano: "Este ano", tudo: "Tudo" }[p], s.per === p); }).join("") + "</div></div>";
-    if (c.podeFin) html += '<div class="pv-seg-g"><span class="pv-seg-t">Comparar com</span><div class="pv-seg-c">' + chip("dash-cmp", "anterior", "Período anterior", s.cmp === "anterior", s.cmpOff ? " disabled" : "") + chip("dash-cmp", "ano", "Ano passado", s.cmp === "ano", s.cmpOff ? " disabled" : "") + "</div></div>";
-    html += '<div class="pv-seg-g pv-seg-obra"><span class="pv-seg-t">Obra</span><div class="pv-seg-c">' + (s.obraHtml || "") + "</div></div>";
-    html += '<div class="pv-seg-g"><span class="pv-seg-t">Status das obras</span><div class="pv-seg-c">' + ["todas", "andamento", "planejamento", "pausada", "concluida"].map(function (st) { return chip("painel-status", st, ROT_STATUS[st], (s.status || "todas") === st); }).join("") + "</div></div>";
-    return html + "</section>";
-  }
-  function topo(m, c) {
-    var t = c.topo || {}, ic = '<span class="mod-ic" aria-hidden="true">' + (c.icone ? c.icone("dashboard") : "") + "</span>";
-    var modelo = '<div class="pn-seg pv-modelo" role="group" aria-label="Modelo do painel">' + [["c", "Executivo claro (padrão)"], ["a", "Modelo A"], ["b", "Modelo B"]].map(function (o) { var on = t.modelo === o[0]; return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-modelo" data-value="' + o[0] + '" title="' + ({ c: "Saudação, seis indicadores, atenção necessária, gráficos e carteira, em fundo claro", a: "Executivo BI com faixa navy", b: "Central escura" })[o[0]] + '">' + o[1] + "</button>"; }).join("") + "</div>";
-    var auto = '<label class="pn-filtro pv-auto">Auto <select data-gacao="painel-auto" title="Atualiza sozinho a cada N minutos, enquanto o painel está aberto">' + [[0, "desligada"], [1, "1 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]].map(function (o) { return '<option value="' + o[0] + '"' + (t.auto === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>";
-    /* ROTEIRO §2 (23/11/2026): no máximo 2 ações à vista (Atualizar e Relatório) e o
-       resto no "Mais" — Modelo A/B, Auto, Expandir, Reduzir, Organizar, metas, demo.
-       Os botões continuam com o mesmo data-gacao e o mesmo clique (e2e-painel-v2 [16]
-       os aciona por seletor); só mudaram de lugar. Antes eram 3 fileiras de pílulas
-       em cima dos números: 80 botões visíveis na primeira tela do produto. */
-    var expandir = '<button type="button" class="pn-ctl pv-bt" data-gacao="painel-expandir" aria-pressed="' + (t.tv ? "true" : "false") + '" title="Tela cheia, sem o menu lateral (modo TV). Esc sai.">Expandir</button>';
-    var reduzir = '<button type="button" class="pn-ctl pv-bt" data-gacao="painel-reduzir" aria-pressed="' + (t.compacto ? "true" : "false") + '" title="' + (t.tv ? "Sai da tela cheia" : "Modo compacto: menos espaço entre os cartões") + '">Reduzir</button>';
-    var organizar = '<button class="btn" data-gacao="painel-organizar" title="Escolher quais blocos aparecem e em que ordem">Organizar</button>';
-    var SEP = (typeof global.Modulo !== "undefined" && global.Modulo.SEP) || "-";
-    var itensMais = [modelo, auto, SEP, expandir, reduzir, organizar, SEP, t.metasHtml || "", t.criarDemoHtml || ""];
-    var mais = (typeof global.Modulo !== "undefined" && global.Modulo.mais) ? global.Modulo.mais(itensMais) : itensMais.filter(function (x) { return x && x !== SEP; }).join("");
-    var acoes = '<div class="pv-acoes">'
-      + '<div class="pv-atualiza"><button type="button" class="pv-bt pv-bt-prim" data-gacao="painel-atualizar" title="Recalcula tudo agora">Atualizar</button><span class="pv-atualiz" data-pv-atualiz aria-live="polite">Atualizado às ' + esc(t.hora || "") + "</span></div>"
-      + '<div class="pv-vistas"><button class="btn" data-gacao="painel-imprimir" title="Abre o painel numa janela de impressão; salve como PDF">Relatório</button>' + mais + "</div></div>";
-    /* Modelo C: saudação no lugar do título da tela (o título "Painel de Gestão" continua na aba e no menu); as ações são as mesmas */
-    if (t.modelo === "c") return '<header class="pc-cab"><div class="pc-cab-t"><h1>' + esc(t.titulo || "Painel de Gestão") + '</h1><p class="pc-cab-sub">Aqui está o resumo da sua operação.</p><p class="pc-cab-data">' + esc(t.dataTxt || "") + (t.chipHtml ? " " + t.chipHtml : "") + "</p></div>" + acoes + "</header>";
-    return '<header class="mod-cab pv-topo"><div class="mod-tit">' + ic + '<div><h1>Painel de Gestão</h1><p class="mod-sub">' + (t.subHtml || "") + "</p></div></div>" + acoes + "</header>";
-  }
-
-  /* ---------- H. COMERCIAL ---------- */
-  function blComercial(m, c) {
-    if (!c.podeMod("orcamentos")) return "";
-    var co = m.comercial;
-    if (!co || !co.temDado) return '<section class="pv-card pv-comercial" aria-labelledby="pv-com-t">' + cab("Comercial", "orçamentos e propostas", "", "pv-com-t")
-      + vazio("Nenhum orçamento ainda", "Crie o primeiro orçamento: o funil, o valor médio e a conversão em venda passam a aparecer aqui.", '<button type="button" class="pn-btn pn-btn-p" data-acao="novo">Novo orçamento</button>') + "</section>";
-    var maxV = Math.max.apply(null, co.faixas.map(function (f) { return f.valor; })) || 1;
-    var visiveis = co.faixas.filter(function (f) { return f.n > 0; }), ocultas = co.faixas.length - visiveis.length;
-    var funil = '<ol class="pv-funil">' + visiveis.map(function (f) {
-      var w = f.n ? Math.max(3, Math.round(f.valor / maxV * 100)) : 0;
-      return '<li class="pv-fu pv-fu-' + f.id + (f.n ? "" : " pv-fu-zero") + '"><span class="pv-fu-n">' + esc(f.rotulo) + '</span><span class="pv-fu-b"><i style="width:' + w + '%"></i></span><b class="pv-tn">' + f.n + '</b><span class="pv-fu-v pv-tn">' + (f.n ? esc(moeda(f.valor)) : "—") + "</span></li>";
-    }).join("") + "</ol>" + "";
-    var conv = co.conversao === null ? '<span class="pv-fraco">sem proposta enviada</span>' : fmtNumBR(co.conversao, 0) + "%";
-    var stats = '<dl class="pv-cstats">'
-      + '<div><dt>Carteira</dt><dd class="pv-tn" title="Soma do preço de venda de todos os orçamentos: o mesmo número da tela Orçamentos">' + esc(moeda(co.carteira)) + "</dd><small>" + esc(N(co.total, "orçamento", "orçamentos")) + "</small></div>"
-      + '<div><dt>Valor médio</dt><dd class="pv-tn">' + esc(moeda(co.medio)) + "</dd><small>por orçamento</small></div>"
-      + '<div><dt>Conversão</dt><dd class="pv-tn" title="Propostas aceitas dividido pelas enviadas ao cliente">' + conv + "</dd><small>" + (co.enviadas ? esc(co.aceitas + " de " + N(co.enviadas, "enviada", "enviadas")) : "aceitas de enviadas") + "</small></div>"
-      + '<div><dt>Em aberto</dt><dd class="pv-tn">' + esc(moeda(co.emAberto.valor)) + "</dd><small>" + esc(N(co.emAberto.n, "orçamento", "orçamentos")) + "</small></div></dl>";
-    var top = co.top.length ? '<div class="pv-top"><h3>Maiores em aberto</h3><ol>' + co.top.slice(0, 5).map(function (o) {
-      return '<li><button type="button" class="pv-top-i" data-abrir="' + esc(o.id) + '" title="Abrir o orçamento"><span class="pv-top-n">' + esc(o.nome || "Sem nome") + (o.cliente ? "<small>" + esc(o.cliente) + "</small>" : "") + '</span><span class="pv-top-s">' + esc(o.rotuloFaixa) + '</span><b class="pv-tn">' + esc(moeda(o.valor)) + "</b></button></li>";
-    }).join("") + "</ol></div>" : "";
-    var alertaTxt = co.semResposta.length ? esc(N(co.semResposta.length, "proposta enviada espera", "propostas enviadas esperam")) + " resposta há mais de " + co.limiteSemResposta + " dias (" + esc(moeda(co.semResposta.reduce(function (s, x) { return s + x.valor; }, 0))) + "). Um telefonema resolve mais que uma proposta nova." : "";
-    return '<section class="pv-card pv-comercial" aria-labelledby="pv-com-t">' + cab("Comercial", "Todos os orçamentos da empresa, em qualquer obra. Carteira = soma do preço de venda; conversão = aceitas ÷ enviadas ao cliente. " + alertaTxt, '<button type="button" class="pn-ctl" data-view="orcamentos">Abrir Orçamentos</button>', "pv-com-t")
-      + '<div class="pv-com-grade"><div class="pv-com-esq">' + stats + funil + "</div>" + top + "</div></section>";
-  }
-
-  /* ---------- I. LUCRATIVIDADE POR MÊS: só meses com dado, meta como faixa, selo de custo incompleto ---------- */
-  /* ---------- J. METAS: medidor só para meta definida; sem meta vira chip ---------- */
-  function gauge(rotulo, valorTxt, atingido, metaTxt, titulo, fraco, c) {
-    var W = 180, H = 104, cx = 90, cy = 90, r = 70, L = Math.PI * r;
-    var vazio_ = atingido === null || atingido === undefined;
-    var frac = vazio_ ? 0 : Math.max(0, Math.min(1.5, atingido)) / 1.5;
-    var cls = vazio_ ? "pv-g-vazio" : (atingido >= 1 ? "pv-g-ok" : (atingido >= 0.7 ? "pv-g-aten" : "pv-g-ruim"));
-    var arco = "M" + (cx - r) + "," + cy + " A" + r + "," + r + " 0 0,1 " + (cx + r) + "," + cy;
-    var am = Math.PI * (1 - 1 / 1.5), mx = cx + r * Math.cos(Math.PI - am), my = cy - r * Math.sin(Math.PI - am), mx2 = cx + (r + 11) * Math.cos(Math.PI - am), my2 = cy - (r + 11) * Math.sin(Math.PI - am);
-    return '<div class="pv-gauge ' + cls + (fraco ? " pv-g-fraco" : "") + '" data-gacao="graf-ir" data-destino="metas" tabindex="0" role="button"' + c.gt(rotulo, [["Atingido", valorTxt], ["Meta", metaTxt]], (titulo ? titulo + ". " : "") + "Clique: ajustar as metas") + '><svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(rotulo + ": " + valorTxt + ", meta " + metaTxt) + '">'
-      + '<path class="pv-g-trilho" d="' + arco + '"/><path class="pv-g-fill" d="' + arco + '" stroke-dasharray="' + fixo(L * frac, 1) + " " + fixo(L + 2, 1) + '"/><line class="pv-g-meta" x1="' + fixo(mx, 1) + '" y1="' + fixo(my, 1) + '" x2="' + fixo(mx2, 1) + '" y2="' + fixo(my2, 1) + '"/>'
-      + '<text class="pv-g-val" x="' + cx + '" y="' + (cy - 8) + '" text-anchor="middle">' + esc(valorTxt) + "</text></svg>"
-      + '<div class="pv-g-rot">' + esc(rotulo) + "<span>meta " + esc(metaTxt) + "</span></div></div>";
-  }
-  function blMetas(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var cx = m.caixa, ms = m.metas, itens = [], chips = [], inc = cx.custoIncompleto && cx.custoIncompleto.sim;
-    itens.push(gauge("Margem de caixa", cx.margem === null ? "—" : fmtNumBR(cx.margem, 1) + "%", cx.margem === null ? null : ms.margem.atingido, fmtNumBR(c.metas.margem, 0) + "%", inc ? "Custo incompleto: o número ainda não é margem de verdade" : "Resultado de caixa dividido pelo recebido no período", inc || cx.margem === null, c));
-    if (ms.recebimento) itens.push(gauge("Recebimento", moeda(ms.recebimento.valor), ms.recebimento.atingido, moeda(ms.recebimento.meta), c.fmtMoeda(ms.recebimento.metaMes) + " por mês, " + N(ms.recebimento.meses, "mês", "meses"), false, c));
-    else chips.push('<button type="button" class="pv-chip-meta" data-gacao="dash-metas">Definir meta de recebimento</button>');
-    if (ms.ppc.valor !== null) itens.push(gauge("PPC da semana", ms.ppc.valor + "%", ms.ppc.atingido, fmtNumBR(c.metas.ppc, 0) + "%", "Tarefas feitas sobre as comprometidas na semana do Last Planner", false, c));
-    return '<section class="pv-card pv-metas" aria-labelledby="pv-met-t">' + cab("Metas", "O arco vai até 150% da meta; a marca é a meta. Meta indefinida vira o botão “Definir meta”.", '<button type="button" class="pn-ctl" data-gacao="dash-metas">Ajustar metas</button>', "pv-met-t")
-      + '<div class="pv-gauges">' + itens.join("") + "</div>" + (chips.length ? '<div class="pv-chips-meta">' + chips.join("") + "</div>" : "") + "</section>";
-  }
-
-  /* ---------- L. AGENDA: só os dias com evento; vazio vira uma linha ---------- */
-  function blAgenda(m, c) {
-    var a = m.agenda, nomes = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-    var rotTipo = { vencimento: "Pagar", entrega: "Entrega da obra", medicao: "Medição", recebimento: "Receber", compra: "Compra", tarefa: "Tarefa" };
-    var visivel = function (ev) {
-      if (ev.tipo === "vencimento" || ev.tipo === "recebimento") return !!c.podeFin;
-      if (ev.tipo === "medicao") return c.podeMod("medicoes");
-      if (ev.tipo === "compra") return c.podeMod("compras");
-      if (ev.tipo === "tarefa") return c.podeMod("tarefas");
-      return true;
-    };
-    var total = 0;
-    var dias = (a.dias || []).map(function (d) { var evs = d.eventos.filter(visivel); total += evs.length; return { d: d, evs: evs }; }).filter(function (x) { return x.evs.length; });
-    var linhas = dias.map(function (x) {
-      var dt = new Date(x.d.data + "T00:00:00"), rot = (x.d.hoje ? "Hoje" : nomes[dt.getDay()]) + " " + x.d.data.slice(8, 10);
-      var chips = x.evs.slice(0, 4).map(function (ev) {
-        var alvo = ev.view ? ' data-view="' + esc(ev.view) + '"' : "";
-        var tit = ev.titulo + (ev.obraNome && ev.obraNome !== ev.titulo ? ", " + ev.obraNome : "") + (ev.detalhe ? ", " + ev.detalhe : "");
-        return '<button type="button" class="pv-ev pv-ev-' + esc(ev.tipo) + '"' + alvo + ' title="' + esc(rotTipo[ev.tipo] + ": " + tit) + '"><i aria-hidden="true"></i><span class="pv-ev-t"><b>' + esc(rotTipo[ev.tipo] || "") + "</b> " + esc(ev.titulo) + "</span>"
-          + (ev.valor && c.podeFin ? '<span class="pv-ev-v pv-tn">' + esc(moeda(ev.valor)) + "</span>" : "") + "</button>";
-      }).join("") + (x.evs.length > 4 ? '<span class="pv-ev-mais">+' + (x.evs.length - 4) + " mais</span>" : "");
-      return '<li class="pv-dia' + (x.d.hoje ? " pv-dia-hoje" : "") + '"><span class="pv-dia-r">' + esc(rot) + '</span><div class="pv-dia-e">' + chips + "</div></li>";
-    });
-    var atras = [];
-    if (c.podeFin && a.atrasados && a.atrasados.contas.n) atras.push('<button type="button" class="pv-chip pv-chip-alerta" data-view="financeiro"><b>' + esc(moeda(a.atrasados.contas.valor)) + "</b> em " + esc(N(a.atrasados.contas.n, "conta já vencida", "contas já vencidas")) + "</button>");
-    if (c.podeMod("tarefas") && a.atrasados && a.atrasados.tarefas) atras.push('<button type="button" class="pv-chip pv-chip-alerta" data-view="tarefas"><b>' + esc(N(a.atrasados.tarefas, "tarefa atrasada", "tarefas atrasadas")) + "</b></button>");
-    if (c.podeMod("medicoes") && a.medicoesAAprovar) atras.push('<button type="button" class="pv-chip pv-chip-aviso" data-view="medicoes"><b>' + esc(N(a.medicoesAAprovar, "medição", "medições")) + "</b> a aprovar</button>");
-    return '<section class="pv-card pv-agenda" aria-labelledby="pv-ag-t">' + cab("Próximos 7 dias", total ? esc(N(total, "compromisso", "compromissos")) + " com data" : "", "", "pv-ag-t")
-      + (atras.length ? '<div class="pv-chips"><span class="pv-chips-r">Já passou ou espera por você</span>' + atras.join("") + "</div>" : "")
-      + (linhas.length ? '<ol class="pv-semana">' + linhas.join("") + "</ol>" : '<p class="pv-vazio-linha-t">Nada marcado nos próximos 7 dias.</p>') + "</section>";
-  }
-
-  /* ---------- K. OPERAÇÃO: contadores numa linha; Last Planner e metragem expandem ---------- */
-  function blOperacao(m, c) {
-    var op = m.operacao, itens = [], detalhes = [], podeMod = c.podeMod;
-    var cont = function (rot, val, sub, subCls, attrs) { return '<li><button type="button" class="pv-op" ' + attrs + '><span class="pv-op-r">' + rot + '</span><b class="pv-op-v pv-tn">' + val + "</b>" + (sub ? '<span class="pv-op-s' + (subCls ? " " + subCls : "") + '">' + sub + "</span>" : "") + "</button></li>"; };
-    if (podeMod("medicoes")) itens.push(cont("Medições a aprovar", op.medicoesAAprovar, op.aprovadasSemPgto.n ? esc(N(op.aprovadasSemPgto.n, "aprovada aguarda", "aprovadas aguardam")) + " pagamento" : "", "", 'data-view="medicoes"'));
-    if (op.pendentes && op.pendentes.total) {
-      var partes = [];
-      if (op.pendentes.medicoes) partes.push(N(op.pendentes.medicoes, "medição", "medições"));
-      if (op.pendentes.compras) partes.push(N(op.pendentes.compras, "pedido", "pedidos"));
-      if (op.pendentes.requisicoes) partes.push(N(op.pendentes.requisicoes, "requisição", "requisições"));
-      if (op.pendentes.producao) partes.push(op.pendentes.producao + " de produção");
-      var viewPend = op.pendentes.medicoes ? "medicoes" : (op.pendentes.compras ? "compras" : (op.pendentes.requisicoes ? "requisicoes" : "producao"));
-      itens.push(cont("Pendentes de aprovação", op.pendentes.total, esc(partes.join(", ") + (m.filtrado ? ", de todas as obras" : "")), "pv-op-aviso", 'data-view="' + viewPend + '"'));
-    }
-    if (podeMod("compras")) itens.push(cont("Compras em aberto", op.comprasAbertas, "requisições e pedidos", "", 'data-view="compras"'));
-    if (op.lp) {
-      itens.push(cont("Last Planner, semana", (op.lp.ppc === null ? "—" : Math.round(op.lp.ppc * 100) + "%") + " <small>PPC</small>", esc(op.lp.impedida ? N(op.lp.impedida, "impedimento", "impedimentos") + ", " + op.lp.execucao + " em execução" : op.lp.execucao + " em execução, " + N(op.lp.liberada, "liberada", "liberadas")), op.lp.impedida ? "pv-op-alerta" : "", 'data-view="lastplanner"'));
-      detalhes.push('<details class="pv-detalhe"><summary>Last Planner da semana</summary><div class="pv-detalhe-c"><dl class="pv-fatos">'
-        + "<div><dt>PPC</dt><dd class=\"pv-tn" + (op.lp.ppc === null ? " pv-fraco" : (op.lp.ppc * 100 >= c.metas.ppc ? " pv-ok" : " pv-ruim")) + '">' + (op.lp.ppc === null ? "—" : Math.round(op.lp.ppc * 100) + "%") + "</dd></div>"
-        + '<div><dt>Feitas e comprometidas</dt><dd class="pv-tn">' + op.lp.feitas + " de " + op.lp.comprometidas + "</dd></div><div><dt>Em execução</dt><dd class=\"pv-tn\">" + op.lp.execucao + "</dd></div><div><dt>Liberadas</dt><dd class=\"pv-tn\">" + op.lp.liberada + "</dd></div>"
-        + '<div><dt>Impedimentos</dt><dd class="pv-tn' + (op.lp.impedida ? " pv-alerta" : " pv-ok") + '">' + op.lp.impedida + '</dd></div></dl><button type="button" class="pn-btn" data-view="lastplanner">Abrir o quadro</button></div></details>');
-    }
-    if (op.tarefas && (op.tarefas.afazer || op.tarefas.atrasadas)) itens.push(cont("Tarefas", op.tarefas.afazer + " <small>a fazer</small>", op.tarefas.atrasadas ? esc(N(op.tarefas.atrasadas, "atrasada", "atrasadas")) : "", op.tarefas.atrasadas ? "pv-op-alerta" : "", 'data-view="tarefas"'));
-    if (podeMod("rdo")) itens.push(cont("Diários (RDO)", op.rdos, "", "", 'data-view="rdo"'));
-    if (op.m2) {
-      itens.push(cont("Executado nos diários", esc(fmtNumBR(op.m2.executado, 0)) + " <small>m²</small>", esc(fmtNumBR(op.m2.atribuido, 0)) + " m² com dono e aprovados", "", 'data-view="producao"'));
-      if (op.m2.porServico && op.m2.porServico.length) detalhes.push('<details class="pv-detalhe"><summary>Metragem por serviço</summary><div class="pv-detalhe-c">' + (c.barH ? c.barH(op.m2.porServico) : "") + (op.m2.aviso ? '<p class="pv-nota">' + esc(op.m2.aviso) + "</p>" : "") + "</div></details>");
-    }
-    if (op.retencao > 0 && c.podeFin) itens.push(cont("Retenção presa", esc(moeda(op.retencao)), "em contratos vivos", "", 'data-gacao="abrir-retencao"'));
-    if (!itens.length) return "";
-    return '<section class="pv-card pv-operacao" aria-labelledby="pv-op-t">' + cab("Operação", "Contadores de " + (c.escopoRotulo || "todas as obras") + ". Last Planner e metragem expandem abaixo.", "", "pv-op-t") + '<ul class="pv-ops" aria-label="Contadores de operação">' + itens.join("") + "</ul>" + (detalhes.length ? '<div class="pv-detalhes">' + detalhes.join("") + "</div>" : "") + "</section>";
-  }
-
-  /* blocos meia-largura vizinhos formam par; o que sobra sem par ocupa a linha inteira.
-     `lista` = [{id, larg, html}] já sem os escondidos e sem os que vieram vazios. */
-  function agrupar(lista) {
-    var out = [], i = 0;
-    while (i < lista.length) {
-      var b = lista[i];
-      if (b.larg === "meia" && lista[i + 1] && lista[i + 1].larg === "meia") { out.push({ tipo: "par", itens: [b, lista[i + 1]] }); i += 2; }
-      else { out.push({ tipo: "cheia", itens: [b] }); i++; }
-    }
-    return out;
-  }
-
-  /* ---------- ABAS: um cartão para vários gráficos (ver PainelDados.ABAS_BLOCOS) ----------
-     Todas as abas já nascem no HTML (as dicas, o foco e os testes enxergam o gráfico de cada uma); só a ativa aparece.
-     A troca é feita por `painel-aba` sem redesenhar o painel. ⚠ `role="group"` + aria-pressed, como os outros segmentadores:
-     setas não são obrigatórias, Tab anda entre as abas. */
-  function abas(g, membros, ativo) {
-    if (!membros || !membros.length) return "";
-    var ids = membros.map(function (x) { return x.id; });
-    if (ids.indexOf(ativo) < 0) ativo = ids[0];
-    var bt = membros.map(function (x) {
-      var on = x.id === ativo;
-      return '<button type="button" class="pn-seg-b' + (on ? " on" : "") + '" aria-pressed="' + (on ? "true" : "false") + '" data-gacao="painel-aba" data-grupo="' + esc(g.id) + '" data-value="' + esc(x.id) + '">' + esc((g.rotulos && g.rotulos[x.id]) || x.id) + "</button>";
-    }).join("");
-    var ps = membros.map(function (x) { return '<div class="pv-aba-p" data-bloco="' + esc(x.id) + '"' + (x.id === ativo ? "" : " hidden") + ">" + x.html + "</div>"; }).join("");
-    return '<div class="pv-abas-cartao" data-abas="' + esc(g.id) + '"><div class="pn-seg pv-abas" role="group" aria-label="' + esc(g.nome) + ': escolher o gráfico">' + bt + "</div>" + ps + "</div>";
-  }
-
-  /* =====================================================================
-   * MODELO C — "Executivo claro" (14/12/2026)
-   * Peças novas, todas em cima do motor (PainelDados.cartoesExecutivo, alertasAtencao, statusCarteira, progressoFinanceiro).
-   * ⚠ Cor nunca é a única pista: cada nível tem palavra e forma de ícone própria (triângulo, círculo, relógio); cada status, a sua.
-   * ⚠ Sem degradê, sem sombra, sem "→" de texto (a seta do rodapé do cartão é um ícone).
-   * ===================================================================== */
-  function diaBR(iso) { var s = String(iso || ""); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : ""; }
-  var SVG16 = function (corpo) { return '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + corpo + "</svg>"; };
-  var ICONE_NIVEL = {
-    critico: SVG16('<path d="M8 1.8 15 14H1z"/><path d="M8 6.2v3.6M8 12v.1"/>'),
-    atencao: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.8v4M8 11v.1"/>'),
-    prazo: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.6V8l2.5 1.7"/>')
-  };
-  var ICONE_STATUS = {
-    normal: SVG16('<circle cx="8" cy="8" r="6.4"/><path d="M5.2 8.2 7.2 10.2 10.9 6"/>'),
-    atencao: ICONE_NIVEL.atencao,
-    atrasada: ICONE_NIVEL.critico,
-    concluida: SVG16('<path d="M3.5 14V2.5"/><path d="M3.5 3h8.5l-2 3 2 3H3.5"/>')
-  };
-  var CHEVRON = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-  /* o seletor de período dentro do cartão do gráfico: aciona o MESMO filtro global (dash-periodo) e diz qual está valendo */
-  function periodoCab(c) {
-    var per = (c.seg && c.seg.per) || "6m", rot = { mes: "Mês", "6m": "6 meses", ano: "Ano", tudo: "Tudo" };
-    return '<div class="pc-per" role="group" aria-label="Período mostrado neste gráfico">' + ["mes", "6m", "ano", "tudo"].map(function (p) {
-      var on = per === p;
-      return '<button type="button" class="pc-per-b' + (on ? " on" : "") + '" data-gacao="dash-periodo" data-value="' + p + '" aria-pressed="' + (on ? "true" : "false") + '">' + rot[p] + "</button>";
-    }).join("") + "</div>";
-  }
-
-  /* ---------- os 6 cartões ---------- */
-  function kpiC(k, m, c) {
-    var valorTxt = k.tipo === "pct" ? (k.valor === null ? "—" : fmtNumBR(k.valor, 1) + "%") : (k.tipo === "n" ? String(k.valor) : moeda(k.valor));
-    var margem = k.id === "margem", inc = margem && k.custoIncompleto && k.custoIncompleto.sim, fraco = margem && (k.valor === null || inc);
-    var extra = [], tend = "", sub = "", ver = "";
-    if (k.tipo === "moeda") extra.push(["Valor exato", c.fmtMoeda(k.valor)]);
-    if (margem) extra.push(["Meta", fmtNumBR(k.meta, 0) + "%"]);
-    if (k.vencido) extra.push(["Vencido", c.fmtMoeda(k.vencido.valor)]);
-    var selo = "";
-    if (inc) {
-      var por = k.custoIncompleto.motivo === "sem-custo" ? "Nenhum custo pago lançado no período." : "O custo pago é " + Math.round(k.custoIncompleto.razao * 100) + "% do recebido. Abaixo de 15% a margem ainda não é confiável.";
-      selo = '<span class="pv-selo pv-selo-aviso" title="' + esc(por) + '">custo incompleto</span>';
-      extra.push(["Atenção", por]);
-    }
-    if (k.financeiro) {
-      /* tendência só com comparação de verdade; sem ela o cartão diz isso (nunca uma seta inventada) */
-      tend = k.delta ? delta(k.delta) : '<span class="pc-k-sem">sem comparação no período</span>';
-      if (k.vencido) sub = '<span class="pc-k-venc">' + ICONE_NIVEL.critico + "<b>" + esc(moeda(k.vencido.valor)) + "</b> " + esc(N(k.vencido.n, "vencida", "vencidas")) + "</span>";
-      else if (k.sub) sub = '<span class="pc-k-sub">' + esc(k.sub) + "</span>";
-    } else if (k.id === "obrasAtivas") {
-      tend = '<span class="pc-k-cmp">de ' + esc(N(k.de, "obra", "obras")) + " cadastradas</span>";
-      sub = k.atrasadas > 0 ? '<span class="pc-k-venc">' + ICONE_NIVEL.critico + "<b>" + k.atrasadas + "</b> " + (k.atrasadas === 1 ? "atrasada" : "atrasadas") + "</span>" : '<span class="pc-k-sub">nenhuma atrasada</span>';
-    } else {
-      var partes = [["critico", k.critico, k.critico === 1 ? "crítico" : "críticos"], ["atencao", k.atencao, "atenção"], ["prazo", k.prazo, "prazo"]].filter(function (p) { return p[1] > 0; });
-      tend = partes.length ? '<span class="pc-k-niveis">' + partes.map(function (p) { return '<span class="pc-k-nv pc-nv-' + p[0] + '">' + ICONE_NIVEL[p[0]] + "<b>" + p[1] + "</b> " + p[2] + "</span>"; }).join("") + "</span>" : '<span class="pc-k-cmp">nada esperando você</span>';
-    }
-    if (k.ir === "fila") ver = '<button type="button" class="pc-k-ver" data-gacao="painel-fila-abrir">Ver detalhes' + CHEVRON + "</button>";
-    else if (k.ir === "financeiro") ver = '<button type="button" class="pc-k-ver" data-gacao="graf-ir" data-destino="financeiro">Ver detalhes' + CHEVRON + "</button>";
-    else ver = '<button type="button" class="pc-k-ver" data-view="' + esc(k.ir) + '">Ver detalhes' + CHEVRON + "</button>";
-    return '<li class="pc-kpi pc-k-' + k.id + (fraco ? " pc-kpi-fraco" : "") + (k.tom === "neg" ? " pc-kpi-neg" : "") + '"><div class="pc-k-topo"><span class="pc-k-r">' + esc(k.rotulo) + selo + "</span>" + info(k.rotulo, k.ajuda, extra)
-      + '<span class="pc-k-ic" aria-hidden="true">' + icone(k.id) + '</span></div><div class="pc-k-v pv-tn" style="--n:' + String(valorTxt).length + '">' + esc(valorTxt) + '</div><div class="pc-k-t">' + tend + "</div>" + (sub ? '<div class="pc-k-s">' + sub + "</div>" : "") + ver + "</li>";
-  }
-  function blKpisC(m, c) {
-    var cartoes = PD().cartoesExecutivo(m), mostrar = [], vazioFin = "";
-    cartoes.forEach(function (k) {
-      if (k.financeiro && !c.podeFin) return;
-      if (k.financeiro && !c.temFin) return;
-      mostrar.push(k);
-    });
-    if (c.podeFin && !c.temFin) vazioFin = '<li class="pc-kpi pc-kpi-vazio"><b>Sem lançamentos no Financeiro ainda</b><p>Registre uma receita ou uma despesa e o caixa, a margem e o que falta receber e pagar aparecem aqui.</p><button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button></li>';
-    var cmp = m.comparacao;
-    var nota = (cmp ? (cmp.existe ? "As variações são em relação " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "). " : "Não há lançamento pago " + cmp.rotuloPrep + " (" + diaCurto(cmp.ini) + " a " + diaCurto(cmp.fim) + "): sem variação para mostrar. ") : "Em “desde sempre” não há período para comparar. ")
-      + "Onde não aparece seta, o sistema não guarda histórico para comparar (só o que está em aberto agora).";
-    return '<section class="pc-kpis-sec" aria-labelledby="pc-kpis-t"><h2 class="pv-sr" id="pc-kpis-t">Indicadores principais</h2><ul class="pc-kpis">' + vazioFin + mostrar.map(function (k) { return kpiC(k, m, c); }).join("") + "</ul>"
-      + '<p class="pc-kpis-info">Como as variações são calculadas' + info("Variações dos indicadores", nota) + "</p></section>";
-  }
-
-  /* ---------- "Atenção necessária": a fila em três níveis ---------- */
-  function alertaC(a, c) {
-    var x = a.x, t = c.decisao(x), quanto = quantoDe(x, c), nv = PD().NIVEIS_ALERTA[a.nivel];
-    return '<li class="pc-al pc-al-' + a.nivel + '"><span class="pc-al-nivel">' + ICONE_NIVEL[a.nivel] + "<b>" + esc(nv.rotulo) + "</b></span>"
-      + '<span class="pc-al-corpo"><span class="pc-al-t">' + t.titulo + '</span><span class="pc-al-d">' + t.detalhe + "</span></span>"
-      + '<span class="pc-al-v pv-tn">' + esc(quanto) + "</span>"
-      + '<span class="pc-al-ac">' + c.botao(x, t.botao) + '<button type="button" class="pn-btn pc-al-adiar" data-gacao="painel-adiar" data-id="' + esc(x.chave) + '" title="Sai da fila por ' + PD().DIAS_ADIAR + ' dias e volta sozinho">Adiar ' + PD().DIAS_ADIAR + "d</button></span></li>";
-  }
-  function blAtencaoC(m, c) {
-    var lista = PD().alertasAtencao(m), n = lista.length, adiados = (m.decisoesAdiadas || []).length;
-    var sub = n ? esc(N(n, "ponto espera", "pontos esperam")) + " por você" + (m.emJogo > 0 && c.podeFin ? ", " + esc(moeda(m.emJogo)) + " em jogo" : "") : "nada pendente";
-    var todas = (n || adiados) ? '<button type="button" class="pn-ctl pc-al-todas" data-gacao="painel-fila-abrir">Ver todas (' + n + ")</button>" : "";
-    var corpo = n ? '<ol class="pc-alertas">' + lista.slice(0, 6).map(function (a) { return alertaC(a, c); }).join("") + "</ol>"
-      : '<p class="pc-al-vazio">Nenhuma decisão esperando você.' + (adiados ? " " + esc(N(adiados, "ponto adiado volta", "pontos adiados voltam")) + " sozinho quando vencer." : "") + "</p>";
-    return '<section class="pc-card pc-atencao pn-hoje" aria-labelledby="pc-at-t"><div class="pc-sec-cab"><div><h2 id="pc-at-t">Atenção necessária</h2><p class="pc-sec-sub">' + sub + "</p></div>" + todas + "</div>" + corpo
-      + (n > 6 ? '<p class="pc-al-resto">Mostrando as 6 primeiras, de ' + n + ".</p>" : "") + "</section>";
-  }
-
-  /* ---------- gráfico "Faturamento por obra": o ranking de quem mais recebeu (acumulado, por isso sem seletor de período) ---------- */
-  function blTopObrasC(m, c) {
-    if (!c.podeFin || !c.temFin) return "";
-    var itens = (m.topFaturamento || []).map(function (o) { return { id: o.id, rotulo: o.nome, valor: o.valor, cor: "var(--graf-a)" }; });
-    var inf = "As obras que mais receberam, acumulado desde o início (regime de caixa). Não muda com o período: o recebido de cada obra é de toda a vida dela. Clique numa obra para ver só ela no painel.";
-    var corpo = itens.length ? topLista(itens, { tom: "azul", gt: c.gt, rotuloValor: "Recebido (acumulado)", fmtExato: c.fmtMoeda }) : vazio("Nenhuma obra recebeu ainda", "Escolha a obra ao lançar a receita e o ranking aparece aqui.");
-    return '<section class="pv-card pv-topobras" aria-labelledby="pv-tob-t">' + cab("Faturamento por obra", inf, '<span class="pc-per-fixo">acumulado desde o início</span>', "pv-tob-t") + corpo + "</section>";
-  }
-
-  /* ---------- a tabela da carteira (10 colunas; sem Financeiro, 5) ---------- */
-  function barraC(pct, tipo, tit) {
-    if (pct === null || pct === undefined) return '<span class="pv-fraco" title="' + esc(tit) + '">—</span>';
-    var w = Math.max(0, Math.min(100, pct)), tx = tit.split(".")[0] + ": " + pct + "%";
-    return '<span class="pc-barra pc-barra-' + tipo + '" role="img" aria-label="' + esc(tx) + '" title="' + esc(tx) + '"><span class="pc-barra-t"><i style="width:' + w + '%"></i></span><b class="pv-tn">' + pct + "%</b></span>";
-  }
-  function prazoC(l) {
-    var pz = l.prazo || {};
-    if (l.status === "concluida" || pz.entregue || l.entregue) return '<span class="pc-prazo"><b>Entregue</b></span>';
-    if (!pz.temDatas) return '<span class="pv-fraco" title="Informe o início e o término da obra para ver o prazo">—</span>';
-    var d = pz.dias, txt = d < 0 ? "vencido há " + N(-d, "dia", "dias") : (d === 0 ? "vence hoje" : "faltam " + N(d, "dia", "dias"));
-    return '<span class="pc-prazo' + (d < 0 ? " pc-prazo-venc" : "") + '"><b class="pv-tn">' + esc(diaBR(l.fim)) + '</b><small>' + esc(txt) + (pz.terminoSuspeito ? ", confira a data" : "") + "</small></span>";
-  }
-  function pilC(l) {
-    var s = PD().statusCarteira(l);
-    return '<span class="pc-pil pc-pil-' + s + '">' + ICONE_STATUS[s] + esc(PD().STATUS_CARTEIRA[s].rotulo) + "</span>";
-  }
-  var ROT_CAD = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausada", concluida: "Concluída" };
-  function linhaTabC(l, c, fin) {
-    var mot = (l.atencao && l.atencao.motivos || []).filter(function (x) { return x.cod === "vencidas" || x.cod === "estouro" || x.cod === "sem-diario"; })[0];
-    var td = function (rot, cls, html) { return '<td class="' + cls + '" data-rotulo="' + esc(rot) + '">' + html + "</td>"; };
-    var pf = PD().progressoFinanceiro(l), st = PD().statusCarteira(l);
-    var nome = '<th scope="row" class="pc-ob-nome"><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '" title="' + esc(l.nome) + '">' + esc(l.nome) + '</button><small class="pc-ob-cad">' + esc(ROT_CAD[l.status] || l.status || "") + "</small>" + (mot && st !== "concluida" ? '<small class="pv-ob-mot">' + esc(mot.texto) + "</small>" : "") + "</th>";
-    return '<tr class="pv-ob pc-ob pc-ob-' + st + '">' + nome
-      + td("Progresso físico", "pc-c-bar", barraC(l.avanco, "fis", l.avanco === null || l.avanco === undefined ? "Sem medição lançada: o físico ainda não foi medido" : "Progresso físico medido"))
-      + (fin ? td("Progresso financeiro", "pc-c-bar", barraC(pf.pct, "fin", pf.semContrato ? "Sem contrato cadastrado: não há valor contratado para comparar com o recebido" : (pf.acima ? "Recebido acima do valor contratado: confira se falta lançar um aditivo" : "Progresso financeiro (recebido dividido pelo contratado)")) + (pf.acima ? '<small class="pv-sc">acima do contratado</small>' : "")) : "")
-      + td("Prazo", "pc-c-prazo", prazoC(l))
-      + (fin ? td("Valor contratado", "pv-num", l.contratado > 0 ? '<span title="' + esc(c.fmtMoeda(l.contratado)) + '">' + esc(moeda(l.contratado)) + "</span>" : (l.base > 0 ? '<span title="' + esc(c.fmtMoeda(l.base) + " (valor cadastrado na obra, sem contrato)") + '">' + esc(moeda(l.base)) + '<small class="pv-sc">sem contrato</small></span>' : '<span class="pv-fraco">—</span>'))
-        + td("Valor recebido", "pv-num", l.recebido > 0 ? '<span title="' + esc(c.fmtMoeda(l.recebido)) + '">' + esc(moeda(l.recebido)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
-        + td("Custos", "pv-num", l.custoPago > 0 ? '<span title="' + esc(c.fmtMoeda(l.custoPago)) + '">' + esc(moeda(l.custoPago)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
-        + td("Margem", "pv-num", margemCelula(l, c)) : "")
-      + td("Status", "pc-c-status", pilC(l))
-      + td("Ação", "pc-c-acao", '<button type="button" class="pn-btn pc-ver" data-gopen="obras:' + esc(l.id) + '" aria-label="Ver detalhes de ' + esc(l.nome) + '">Ver detalhes</button>') + "</tr>";
-  }
-  function tabelaC(v, c, fin, escondidas) {
-    var cols = [{ k: "nome", r: "Obra" }, { k: "fisico", r: "Progresso físico" }]
-      .concat(fin ? [{ k: "financeiro", r: "Progresso financeiro" }] : [])
-      .concat([{ k: "marco", r: "Prazo" }])
-      .concat(fin ? [{ k: "contratado", r: "Valor contratado", n: 1 }, { k: "recebido", r: "Valor recebido", n: 1 }, { k: "custo", r: "Custos", n: 1 }, { k: "margem", r: "Margem", n: 1 }] : [])
-      .concat([{ k: "status", r: "Status" }, { k: null, r: "Ação" }]);
-    var th = cols.map(function (col) {
-      if (!col.k) return '<th scope="col" class="pc-th-s">' + esc(col.r) + "</th>";
-      var ativa = v.ordem === col.k, sort = ativa ? (v.dir === "asc" ? "ascending" : "descending") : "none";
-      return '<th scope="col" class="' + (col.n ? "pv-num " : "") + 'pc-th-' + col.k + '" aria-sort="' + sort + '"><button type="button" class="pv-th' + (ativa ? " on" : "") + '" data-gacao="painel-obras-ordem" data-value="' + col.k + '" title="Ordenar por ' + esc(col.r.toLowerCase()) + '">' + esc(col.r)
-        + '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M4 1 7 4.6H1z" fill="currentColor" opacity="' + (ativa && v.dir === "asc" ? 1 : 0.35) + '"/><path d="M4 11 1 7.4h6z" fill="currentColor" opacity="' + (ativa && v.dir === "desc" ? 1 : 0.35) + '"/></svg></button></th>';
-    }).join("");
-    var corpo = v.itens.map(function (l) { return linhaTabC(l, c, fin); }).join("");
-    var soma = { b: 0, r: 0, c: 0 };
-    /* ⚠ o total soma o MESMO número que a célula mostra: contrato, ou o valor cadastrado da obra quando ela não tem contrato */
-    v.itens.forEach(function (l) { soma.b += (l.contratado > 0 ? l.contratado : (l.base || 0)); soma.r += l.recebido || 0; soma.c += l.custoPago || 0; });
-    var pe = fin && v.itens.length > 1 ? '<tfoot><tr><th scope="row" colspan="4">Total de ' + N(v.itens.length, "obra", "obras") + '</th><td class="pv-num" data-rotulo="Valor contratado">' + esc(moeda(soma.b)) + '</td><td class="pv-num" data-rotulo="Valor recebido">' + esc(moeda(soma.r)) + '</td><td class="pv-num" data-rotulo="Custos">' + esc(moeda(soma.c)) + '</td><td colspan="3"></td></tr></tfoot>' : "";
-    var html = '<div class="pv-tabela-wrap pc-tabela-wrap"><table class="pv-tab pc-tab"><caption class="pv-sr">Carteira de obras: progresso físico e financeiro, prazo' + (fin ? ", valores, custos e margem" : "") + ', status e ação</caption><thead><tr>' + th + "</tr></thead><tbody>" + corpo + "</tbody>" + pe + "</table></div>";
-    if (escondidas) html += '<div class="pv-vertodas"><button type="button" class="pn-ctl" data-gacao="painel-obras-mais">Ver todas as ' + (v.itens.length + escondidas) + " obras</button></div>";
-    if (v.semMovimento.length) {
-      html += '<details class="pv-semmov"><summary>Mais ' + N(v.semMovimento.length, "obra", "obras") + " sem movimento</summary><ul>"
-        + v.semMovimento.map(function (l) { return '<li><button type="button" class="pv-ob-link" data-gopen="obras:' + esc(l.id) + '">' + esc(l.nome) + "</button>" + pilStatus(l.status) + "</li>"; }).join("") + "</ul></details>";
-    }
-    return html;
-  }
-
-  var PainelUI = {
-    periodoCab: periodoCab, tabelaC: tabelaC,
-    blocosC: { kpis: function (m, c) { CTX = c; return blKpisC(m, c); }, atencao: function (m, c) { CTX = c; return blAtencaoC(m, c); }, topobras: function (m, c) { var cc = Object.create(c); cc.cabExtra = ""; CTX = cc; return blTopObrasC(m, cc); } },
-    abas: abas,
-    escala: escala, colocar: colocar, retRotulo: retRotulo, cruzaLinha: cruzaLinha, graficoBL: graficoBL, spark: spark, delta: delta, agrupar: agrupar, escolherFila: escolherFila,
-    obrasCorpo: function (m, c) { CTX = c; return obrasCorpo(m, c); }, filaCompleta: filaCompleta, duplaBarra: duplaBarra,
-    topo: topo, segmentadores: segmentadores, graficoArea: graficoArea, suave: suave, topLista: topLista, icone: icone,
-    blocos: (function () { var b = { resumo: blResumo, kpis: blKpis, faturamento: blFaturamento, composicao: blComposicao, fluxo: blFluxo, topobras: blTopObras, topdespesas: blTopDespesas, obras: blObras, comercial: blComercial, lucro: blLucro, previsao: blPrevisao, metas: blMetas, agenda: blAgenda, operacao: blOperacao }, o = {};
-      Object.keys(b).forEach(function (k) { o[k] = function (m, c) { CTX = c; return b[k](m, c); }; });
-      return o; })(),
-    fila: function (m, c) { CTX = c; return blFila(m, c); }
-  };
-  global.PainelUI = PainelUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = PainelUI;
+/*RA:c235f3d4be35462e2ecdf21adf712ade:da2989d182fb9c26e4277ae05b46752d*/
+(function (a) {
+"use strict";
+function b(Ma) { return String(Ma == null ? "" : Ma).replace(/[&<>"']/g, function (Na) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[Na]; }); }
+function c() { return a.PainelDados; }
+function d(Ma) { return c().moeda(Ma); }
+function e(Ma) { return d(Ma).replace(/^(−?)R\$ /, "$1"); }
+function f(Ma, Na, Oa) { return Ma + " " + (Ma === 1 ? Na : Oa); }
+function g(Ma, Na) { return Number(Ma).toFixed(Na === undefined ? 1 : Na); }
+function h(Ma, Na) { return g(Ma, Na).replace(".", ","); }
+function i(Ma) { return typeof Ma === "number" && isFinite(Ma); }
+function j(Ma, Na, Oa) {
+if (!(Na > Ma)) { Na = Ma + 1; }
+var Pa = (Na - Ma) / Math.max(1, Oa || 4);
+var Qa = Math.pow(10, Math.floor(Math.log(Pa) / Math.LN10)), Ra = Pa / Qa;
+var Sa = (Ra <= 1 ? 1 : (Ra <= 2 ? 2 : (Ra <= 2.5 ? 2.5 : (Ra <= 5 ? 5 : 10)))) * Qa;
+var Ta = Math.floor(Ma / Sa + 1e-9) * Sa, Ua = Math.ceil(Na / Sa - 1e-9) * Sa, Va = [], Wa;
+for (Wa = Ta; Wa <= Ua + Sa * 1e-6; Wa += Sa) Va.push(Math.round(Wa / Sa * 1e6) / 1e6 * Sa);
+return { min: Ta, max: Ua, passo: Sa, marcas: Va };
+}
+function k(Ma) { return String(Ma).length * 6.7 + 6; }
+function l(Ma, Na, Oa, Pa) {
+var Qa = k(Oa), Ra = Pa === "end" ? Ma - Qa : (Pa === "start" ? Ma : Ma - Qa / 2);
+return { x0: Ra, x1: Ra + Qa, y0: Na - 12, y1: Na + 4 };
+}
+function m(Ma, Na) { return !(Ma.x1 < Na.x0 || Ma.x0 > Na.x1 || Ma.y1 < Na.y0 || Ma.y0 > Na.y1); }
+function n(Ma, Na, Oa) {
+var Pa, Qa, Ra, Sa, Ta, Ua, Va = Oa || 1.5;
+for (Pa = 0; Pa + 1 < Na.length; Pa++) {
+var Wa = Na[Pa], Xa = Na[Pa + 1];
+if (Wa === null || Xa === null) continue;
+var Ya = Xa[0] - Wa[0], Za = Xa[1] - Wa[1], _a = Math.sqrt(Ya * Ya + Za * Za);
+Ra = Math.max(1, Math.ceil(_a / 2));
+for (Qa = 0; Qa <= Ra; Qa++) {
+Ua = Qa / Ra; Sa = Wa[0] + Ya * Ua; Ta = Wa[1] + Za * Ua;
+if (Sa >= Ma.x0 - Va && Sa <= Ma.x1 + Va && Ta >= Ma.y0 - Va && Ta <= Ma.y1 + Va) return true;
+}
+}
+if (Na.length === 1 && Na[0]) { var $a = Na[0]; return $a[0] >= Ma.x0 - Va && $a[0] <= Ma.x1 + Va && $a[1] >= Ma.y0 - Va && $a[1] <= Ma.y1 + Va; }
+return false;
+}
+function o(Ma, Na, Oa, Pa, Qa) {
+var Ra;
+for (Ra = 0; Ra < Na.length; Ra++) {
+var Sa = Na[Ra], Ta = l(Sa[0], Sa[1], Ma, Sa[2]);
+if (Qa && (Ta.x0 < Qa.x0 || Ta.x1 > Qa.x1 || Ta.y0 < Qa.y0 || Ta.y1 > Qa.y1)) continue;
+var Ua = Oa.some(function (Va) { return m(Ta, Va); });
+if (!Ua) Ua = Pa.some(function (Va) { return Va.rect ? m(Ta, Va.rect) : n(Ta, Va.pts); });
+if (Ua) continue;
+Oa.push(Ta);
+return { x: Sa[0], y: Sa[1], ancora: Sa[2], rect: Ta };
+}
+return null;
+}
+function p(Ma, Na) {
+if (!Ma || Ma.length < 2) return "";
+var Oa = Ma.filter(function ($a) { return i($a); });
+if (Oa.length < 2) return "";
+var Pa = Math.min.apply(null, Oa), Qa = Math.max.apply(null, Oa), Ra = 100, Sa = 30, Ta = Ma.length;
+var Ua = function ($a) { return Qa === Pa ? Sa / 2 : (Sa - 4) - ($a - Pa) / (Qa - Pa) * (Sa - 8) + 2; };
+var Va = function ($a) { return $a / (Ta - 1) * Ra; };
+var Wa = [], Xa = [], Ya = null;
+Ma.forEach(function ($a, ab) {
+if (!i($a)) { if (Xa.length) Wa.push(Xa); Xa = []; return; }
+Xa.push(g(Va(ab), 1) + "," + g(Ua($a), 1)); Ya = ab;
+});
+if (Xa.length) Wa.push(Xa);
+var Za = Wa.map(function ($a) { return $a.length > 1 ? '<polyline class="pv-spark-l" vector-effect="non-scaling-stroke" points="' + $a.join(" ") + '"/>' : ""; }).join("");
+var _a = Ya === null ? "" : '<i class="pv-spark-ponto" style="left:' + g(Va(Ya) / Ra * 100, 1) + "%;top:" + g(Ua(Ma[Ya]) / Sa * 100, 1) + '%"></i>';
+return '<span class="pv-spark" role="img" aria-label="' + b("Tendência: " + (Na || "")) + '" title="' + b(Na || "") + '"><svg viewBox="0 0 ' + Ra + " " + Sa + '" preserveAspectRatio="none" aria-hidden="true">' + Za + "</svg>" + _a + "</span>";
+}
+var q = {
+alta: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M5 1.5 9 7.5H1z" fill="currentColor"/></svg>',
+baixa: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M5 8.5 1 2.5h8z" fill="currentColor"/></svg>',
+igual: '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.5 5h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+};
+function r(Ma) {
+if (!Ma) return "";
+if (Ma.dir === "novo") return '<span class="pv-delta pv-d-neu" title="Sem valor no período de comparação">novo</span>';
+if (Ma.dir === "sem" || Ma.pct === null || Ma.pct === undefined) return "";
+var Na = Ma.dir === "alta" ? "alta" : (Ma.dir === "baixa" ? "baixa" : "igual");
+var Oa = Na === "igual" ? "neu" : (Na === Ma.bom ? "bom" : "ruim");
+var Pa = c().pctTxt(Ma.pct, Ma.pp);
+return '<span class="pv-delta pv-d-' + Oa + '" title="' + b((Ma.pp ? "Variação em pontos percentuais " : "Variação ") + (Ma.rotulo || "")) + '">' + q[Na] + "<b>" + b(Pa) + "</b>" + (Ma.rotulo ? '<span class="pv-d-rot">' + b(Ma.rotulo) + "</span>" : "") + "</span>";
+}
+function s(Ma) {
+var Na = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausada", concluida: "Concluída" };
+var Oa = { andamento: "pv-pil-and", concluida: "pv-pil-conc", pausada: "pv-pil-paus", planejamento: "pv-pil-plan" };
+return '<span class="pv-pil ' + (Oa[Ma] || "") + '">' + b(Na[Ma] || Ma || "") + "</span>";
+}
+function t(Ma, Na, Oa) {
+return '<div class="pv-vazio"><b>' + b(Ma) + "</b>" + (Na ? "<p>" + b(Na) + "</p>" : "") + (Oa || "") + "</div>";
+}
+var u = 0;
+function v(Ma) {
+var Na = "pv-hach-" + (++u);
+var Oa = Ma.colunas || [], Pa = Oa.length;
+if (!Pa) return "";
+var Qa = Math.max(300, Math.round(Ma.largura || 560)), Ra = Ma.altura || 290;
+var Sa = Qa < 460;
+var Ta = 0, Ua = [0], Va;
+var Wa = 0;
+Oa.forEach(function (Gb) {
+Ta = Math.max(Ta, Gb.a || 0, Gb.b || 0);
+if (Gb.tipoCol !== "vencido") Wa = Math.max(Wa, Gb.a || 0, Gb.b || 0);
+if (i(Gb.linha)) Ua.push(Gb.linha); if (i(Gb.comp)) Ua.push(Gb.comp);
+});
+var Xa = j(0, (Wa > 0 ? Wa : Ta) > 0 ? (Wa > 0 ? Wa : Ta) : 1, 4);
+var Ya = Math.min.apply(null, Ua), Za = Math.max.apply(null, Ua);
+var _a = j(Ya, Za, 4);
+var $a = Xa.marcas.map(function (Gb) { return e(Gb); }), ab = _a.marcas.map(function (Gb) { return e(Gb); });
+var bb = Math.round(Math.max.apply(null, $a.map(function (Gb) { return Gb.length; })) * 6.4 + 14);
+var cb = Math.round(Math.max.apply(null, ab.map(function (Gb) { return Gb.length; })) * 6.4 + 16);
+var db = 26, eb = 34, fb = Qa - bb - cb, gb = Ra - db - eb, hb = db + gb;
+var ib = function (Gb) { return db + (1 - (Gb - Xa.min) / (Xa.max - Xa.min)) * gb; };
+var jb = function (Gb) { return db + (1 - (Gb - _a.min) / (_a.max - _a.min)) * gb; };
+var kb = fb / Pa, lb = 3, mb = Math.max(4, Math.min(28, (kb - 8 - lb) / 2));
+var nb = function (Gb) { return bb + kb * (Gb + 0.5); };
+var ob = '<svg class="pv-graf" viewBox="0 0 ' + Qa + " " + Ra + '" width="' + Qa + '" role="img" aria-label="' + b(Ma.resumo || "") + '">';
+Xa.marcas.forEach(function (Gb, Hb) {
+ob += '<line class="pv-grade" x1="' + bb + '" y1="' + g(ib(Gb), 1) + '" x2="' + (Qa - cb) + '" y2="' + g(ib(Gb), 1) + '"/>'
++ '<text class="pv-eixo" x="' + (bb - 8) + '" y="' + g(ib(Gb) + 4, 1) + '" text-anchor="end">' + b($a[Hb]) + "</text>";
+});
+var pb = Ua.length > 1;
+if (pb) {
+_a.marcas.forEach(function (Gb, Hb) {
+ob += '<line class="pv-marca-r" x1="' + (Qa - cb) + '" y1="' + g(jb(Gb), 1) + '" x2="' + (Qa - cb + 4) + '" y2="' + g(jb(Gb), 1) + '"/>'
++ '<text class="pv-eixo pv-eixo-r" x="' + (Qa - cb + 8) + '" y="' + g(jb(Gb) + 4, 1) + '" text-anchor="start">' + b(ab[Hb]) + "</text>";
+});
+if (_a.min < 0 && _a.max > 0) ob += '<line class="pv-zero-r" x1="' + bb + '" y1="' + g(jb(0), 1) + '" x2="' + (Qa - cb) + '" y2="' + g(jb(0), 1) + '"/>';
+}
+var qb = [], rb = [], sb = [];
+Oa.forEach(function (Gb, Hb) {
+var Ib = nb(Hb), Jb = Ib - lb / 2 - mb, Kb = Ib + lb / 2;
+[["a", Gb.a, Jb, "a"], ["b", Gb.b, Kb, "b"]].forEach(function (Lb) {
+var Mb = Lb[1] || 0;
+if (!(Mb > 0)) return;
+var Nb = ib(Mb), Ob = Nb < db, Pb = Math.max(2, hb - Math.max(Nb, db));
+qb.push({ serie: Lb[0], v: Mb, x: Lb[2], y: hb - Pb, h: Pb, col: Hb, cortada: Ob });
+var Qb = Gb.tipoCol === "vencido" && Lb[0] === "b";
+var Rb = Math.min(4, mb / 2, Pb), Sb = Lb[2], Tb = Lb[2] + mb, Ub = hb - Pb;
+ob += '<path class="pv-barra pv-barra-' + Lb[0] + (Qb ? " pv-barra-venc" : "") + '" data-gt-serie="' + Lb[0] + '" d="M' + g(Sb, 1) + "," + g(hb, 1) + " V" + g(Ub + Rb, 1) + " Q" + g(Sb, 1) + "," + g(Ub, 1) + " " + g(Sb + Rb, 1) + "," + g(Ub, 1) + " H" + g(Tb - Rb, 1) + " Q" + g(Tb, 1) + "," + g(Ub, 1) + " " + g(Tb, 1) + "," + g(Ub + Rb, 1) + " V" + g(hb, 1) + 'Z"' + (Qb ? ' style="fill:url(#' + Na + ')"' : ' style="fill:url(#' + Na + "g" + Lb[0] + ')"') + "/>";
+sb.push({ rect: { x0: Lb[2], x1: Lb[2] + mb, y0: hb - Pb, y1: hb } });
+if (Ob) ob += '<path class="pv-quebra" d="M' + g(Lb[2] - 1, 1) + "," + g(db + 9, 1) + " l" + g(mb + 2, 1) + ',-5 M' + g(Lb[2] - 1, 1) + "," + g(db + 14, 1) + " l" + g(mb + 2, 1) + ',-5"/>';
+});
+});
+var tb = Oa.map(function (Gb, Hb) { return i(Gb.comp) ? [nb(Hb), jb(Gb.comp)] : null; });
+var ub = Oa.map(function (Gb, Hb) { return i(Gb.linha) ? [nb(Hb), jb(Gb.linha)] : null; });
+var vb = ub.filter(Boolean).length > 2 ? w(ub.filter(Boolean)) : ub.filter(Boolean), wb = tb.filter(Boolean).length > 2 ? w(tb.filter(Boolean)) : tb.filter(Boolean);
+if (tb.some(function (Gb) { return Gb; })) ob += '<polyline class="pv-linha-comp" data-gt-serie="p" points="' + x(wb) + '"/>';
+if (pb) {
+ob += '<polyline class="pv-linha" pathLength="1" data-gt-serie="c" points="' + x(vb) + '"/>';
+var xb = -1; ub.forEach(function (Gb, Hb) { if (Gb) xb = Hb; });
+if (xb >= 0) ob += '<circle class="pv-ponto g-fim" data-gt-serie="c" cx="' + g(ub[xb][0], 1) + '" cy="' + g(ub[xb][1], 1) + '" r="4.5"/>';
+}
+var yb = { x0: bb - 2, x1: Qa - 2, y0: 2, y1: Ra - 2 };
+var zb = vb.length ? [{ pts: vb }] : [];
+if (wb.length) zb.push({ pts: wb });
+var Ab = "";
+if (pb) {
+var Bb = [], Cb = ub.map(function (Gb, Hb) { return Gb ? Hb : -1; }).filter(function (Gb) { return Gb >= 0; });
+if (Cb.length) {
+var Db = Cb[0], Eb = Cb[0];
+Cb.forEach(function (Gb) { if (Oa[Gb].linha < Oa[Db].linha) Db = Gb; if (Oa[Gb].linha > Oa[Eb].linha) Eb = Gb; });
+[Cb[Cb.length - 1], Eb, Db, Cb[0]].forEach(function (Gb) { if (Bb.indexOf(Gb) < 0) Bb.push(Gb); });
+}
+Bb.forEach(function (Gb) {
+var Hb = ub[Gb], Ib = e(Oa[Gb].linha);
+var Jb = o(Ib, [[Hb[0], Hb[1] - 10, "middle"], [Hb[0], Hb[1] + 18, "middle"], [Hb[0] - 8, Hb[1] - 10, "end"], [Hb[0] + 8, Hb[1] - 10, "start"], [Hb[0] - 8, Hb[1] + 18, "end"]], rb, sb.concat(zb), yb);
+if (Jb) Ab += '<text class="pv-rot pv-rot-c" x="' + g(Jb.x, 1) + '" y="' + g(Jb.y, 1) + '" text-anchor="' + Jb.ancora + '">' + b(Ib) + "</text>";
+});
+}
+qb.slice().sort(function (Gb, Hb) { return Hb.v - Gb.v; }).forEach(function (Gb) {
+var Hb = e(Gb.v), Ib = Gb.x + mb / 2;
+var Jb = o(Hb, [[Ib, Gb.y - 5, "middle"], [Ib - 6, Gb.y - 5, "end"], [Ib + 6, Gb.y - 5, "start"]].concat(Gb.cortada ? [[Gb.x + mb + 5, Gb.y + 14, "start"]] : []), rb, sb.filter(function (Kb) { return !(Kb.rect && Kb.rect.x0 === Gb.x && Kb.rect.y0 === Gb.y); }).concat(zb), yb);
+if (Jb) Ab += '<text class="pv-rot pv-rot-' + Gb.serie + '" data-gt-serie="' + Gb.serie + '" x="' + g(Jb.x, 1) + '" y="' + g(Jb.y, 1) + '" text-anchor="' + Jb.ancora + '">' + b(Hb) + "</text>";
+});
+ob += Ab;
+var Fb = kb < 50 ? 2 : 1;
+Oa.forEach(function (Gb, Hb) {
+var Ib = Hb === Pa - 1;
+var Jb = Oa[0].tipoCol === "vencido", Kb = Gb.tipoCol === "vencido" || (Fb === 1 ? true : (Jb ? (Hb >= 3 && (Hb - 1) % Fb === 0) : Hb % Fb === 0));
+if (!Kb) return;
+ob += '<text class="pv-mes' + (Gb.tipoCol === "vencido" ? " pv-mes-venc" : "") + (Gb.atual ? " pv-mes-atual" : "") + '" x="' + g(nb(Hb), 1) + '" y="' + (Ra - 10) + '" text-anchor="middle">' + b(Gb.rot) + "</text>";
+});
+Oa.forEach(function (Gb, Hb) {
+var Ib = bb + kb * Hb, Jb = ub[Hb];
+ob += '<g class="g-col" tabindex="0" role="img" aria-label="' + b(Gb.aria || Gb.rot) + '"' + (Ma.destino ? ' data-gacao="graf-ir" data-destino="' + b(Ma.destino) + '"' : "") + (Ma.gt ? Ma.gt(Gb.tip) : "") + ">"
++ '<rect class="g-hit" x="' + g(Ib, 1) + '" y="' + db + '" width="' + g(kb, 1) + '" height="' + gb + '"/>'
++ '<line class="g-guia" x1="' + g(nb(Hb), 1) + '" y1="' + db + '" x2="' + g(nb(Hb), 1) + '" y2="' + hb + '"/>'
++ (Jb ? '<circle class="g-pt" cx="' + g(Jb[0], 1) + '" cy="' + g(Jb[1], 1) + '" r="5" fill="' + (Ma.corL || "var(--graf-c)") + '"/>' : "") + "</g>";
+});
+ob += '<defs>' + y(Na + "ga", "var(--graf-a)", 1, 0.72) + y(Na + "gb", "var(--graf-b)", 1, 0.72) + '<pattern id="' + Na + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--graf-b)" opacity=".28"/><rect width="3" height="6" fill="var(--graf-b)"/></pattern></defs>';
+return ob + "</svg>";
+}
+function w(Ma, Na) {
+var Oa = Ma.length, Pa, Qa;
+if (Oa < 3) return Ma.slice();
+var Ra = [], Sa = [], Ta = [], Ua = [];
+for (Pa = 0; Pa < Oa - 1; Pa++) { Ra[Pa] = Ma[Pa + 1][0] - Ma[Pa][0]; Sa[Pa] = Ma[Pa + 1][1] - Ma[Pa][1]; Ta[Pa] = Ra[Pa] ? Sa[Pa] / Ra[Pa] : 0; }
+Ua[0] = Ta[0]; Ua[Oa - 1] = Ta[Oa - 2];
+for (Pa = 1; Pa < Oa - 1; Pa++) Ua[Pa] = (Ta[Pa - 1] * Ta[Pa] <= 0) ? 0 : (Ta[Pa - 1] + Ta[Pa]) / 2;
+for (Pa = 0; Pa < Oa - 1; Pa++) {
+if (Ta[Pa] === 0) { Ua[Pa] = 0; Ua[Pa + 1] = 0; continue; }
+var Va = Ua[Pa] / Ta[Pa], Wa = Ua[Pa + 1] / Ta[Pa], Xa = Va * Va + Wa * Wa;
+if (Xa > 9) { Qa = 3 / Math.sqrt(Xa); Ua[Pa] = Qa * Va * Ta[Pa]; Ua[Pa + 1] = Qa * Wa * Ta[Pa]; }
+}
+var Ya = [];
+for (Pa = 0; Pa < Oa - 1; Pa++) {
+var Za = Math.max(2, Math.ceil(Ra[Pa] / (Na || 5)));
+for (var _a = 0; _a < Za; _a++) {
+var $a = _a / Za, ab = $a * $a, bb = ab * $a;
+Ya.push([Ma[Pa][0] + $a * Ra[Pa], (2 * bb - 3 * ab + 1) * Ma[Pa][1] + (bb - 2 * ab + $a) * Ra[Pa] * Ua[Pa] + (-2 * bb + 3 * ab) * Ma[Pa + 1][1] + (bb - ab) * Ra[Pa] * Ua[Pa + 1]]);
+}
+}
+Ya.push(Ma[Oa - 1]);
+return Ya;
+}
+function x(Ma) { return Ma.map(function (Na) { return g(Na[0], 1) + "," + g(Na[1], 1); }).join(" "); }
+function y(Ma, Na, Oa, Pa) {
+return '<linearGradient id="' + Ma + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:' + Na + '" stop-opacity="' + Oa + '"/><stop offset="1" style="stop-color:' + Na + '" stop-opacity="' + Pa + '"/></linearGradient>';
+}
+function z(Ma) {
+var Na = Ma.rotulosX || [], Oa = Na.length, Pa = Ma.series || [];
+if (!Oa || !Pa.length) return "";
+var Qa = Ma.fmt || e, Ra = Math.max(300, Math.round(Ma.largura || 560)), Sa = Ma.altura || 270, Ta = "pv-ga-" + (++u);
+var Ua = i(Ma.min) ? Ma.min : 0, Va = 0;
+Pa.forEach(function (pb) { pb.valores.forEach(function (qb) { if (i(qb)) { Va = Math.max(Va, qb); Ua = Math.min(Ua, qb); } }); });
+if (Ma.meta && i(Ma.meta.v)) Va = Math.max(Va, Ma.meta.v);
+var Wa = Va + Math.max(Math.abs(Va), 1) * 0.1;
+var Xa = j(Ua, Wa > Ua ? Wa : Ua + 1, Ma.ticks || 4);
+var Ya = Xa.marcas.map(function (pb) { return Qa(pb); });
+var Za = Math.round(Math.max.apply(null, Ya.map(function (pb) { return String(pb).length; })) * 6.4 + 14), _a = 16, $a = 14, ab = 30;
+var bb = Ra - Za - _a, cb = Sa - $a - ab, db = $a + cb;
+var eb = function (pb) { return $a + (1 - (pb - Xa.min) / (Xa.max - Xa.min)) * cb; };
+var fb = bb / Oa, gb = function (pb) { return Za + fb * (pb + 0.5); };
+var hb = '<svg class="pv-graf pv-graf-area" viewBox="0 0 ' + Ra + " " + Sa + '" width="' + Ra + '" role="img" aria-label="' + b(Ma.resumo || "") + '"><defs>';
+Pa.forEach(function (pb, qb) { pb.gid = Ta + "-" + qb; hb += y(pb.gid, pb.cor, pb.area === false ? 0 : (qb === 0 ? 0.55 : 0.28), 0.02); });
+hb += "</defs>";
+var ib = "";
+Xa.marcas.forEach(function (pb, qb) { hb += '<line class="pv-grade" x1="' + Za + '" y1="' + g(eb(pb), 1) + '" x2="' + (Ra - _a) + '" y2="' + g(eb(pb), 1) + '"/>'; ib += '<text class="pv-eixo" x="' + (Za - 8) + '" y="' + g(eb(pb) + 4, 1) + '" text-anchor="end">' + b(Ya[qb]) + "</text>"; });
+if (Xa.min < 0 && Xa.max > 0) hb += '<line class="g-zero pv-zero" x1="' + Za + '" y1="' + g(eb(0), 1) + '" x2="' + (Ra - _a) + '" y2="' + g(eb(0), 1) + '"/>';
+if (Ma.meta && i(Ma.meta.v)) hb += '<rect class="pv-meta-faixa" x="' + Za + '" y="' + g(eb(Xa.max), 1) + '" width="' + bb + '" height="' + g(Math.max(0, eb(Ma.meta.v) - eb(Xa.max)), 1) + '"/><line class="pv-meta-linha" x1="' + Za + '" y1="' + g(eb(Ma.meta.v), 1) + '" x2="' + (Ra - _a) + '" y2="' + g(eb(Ma.meta.v), 1) + '"/><text class="pv-meta-txt" x="' + (Ra - _a - 4) + '" y="' + g(eb(Ma.meta.v) - 5, 1) + '" text-anchor="end">' + b(Ma.meta.txt || "") + "</text>";
+var jb = [], kb = [], lb = [];
+Pa.forEach(function (pb, qb) {
+var rb = [], sb = [];
+pb.valores.forEach(function (tb, ub) { if (!i(tb)) { if (rb.length) sb.push(rb); rb = []; } else rb.push([gb(ub), eb(tb), ub]); });
+if (rb.length) sb.push(rb);
+pb.pts = [];
+sb.forEach(function (tb) {
+pb.pts = pb.pts.concat(tb);
+var ub = w(tb.map(function (vb) { return [vb[0], vb[1]]; }));
+if (ub.length > 1 && pb.area !== false) hb += '<path class="pv-area" data-gt-serie="' + pb.id + '" style="fill:url(#' + pb.gid + ')" d="M' + g(ub[0][0], 1) + "," + g(db, 1) + " L" + ub.map(function (vb) { return g(vb[0], 1) + "," + g(vb[1], 1); }).join(" L") + " L" + g(ub[ub.length - 1][0], 1) + "," + g(db, 1) + ' Z"/>';
+if (ub.length > 1) { hb += '<polyline class="pv-linha pv-linha-ser" data-gt-serie="' + pb.id + '" style="stroke:' + pb.cor + '" points="' + x(ub) + '"/>'; jb.push({ pts: ub }); }
+});
+});
+var mb = { x0: Za - 2, x1: Ra - 2, y0: 2, y1: db - 1 }, nb = "";
+Pa.forEach(function (pb) {
+pb.pts.forEach(function (qb) { hb += '<circle class="pv-marc" data-gt-serie="' + pb.id + '" style="stroke:' + pb.cor + '" cx="' + g(qb[0], 1) + '" cy="' + g(qb[1], 1) + '" r="3.6"/>'; });
+});
+Pa.forEach(function (pb, qb) {
+pb.pts.slice().sort(function (rb, sb) { return rb[1] - sb[1]; }).forEach(function (rb) {
+var sb = pb.valores[rb[2]], tb = Qa(sb);
+var ub = o(tb, qb === 0 ? [[rb[0], rb[1] - 10, "middle"], [rb[0], rb[1] + 19, "middle"]] : [[rb[0], rb[1] + 19, "middle"], [rb[0], rb[1] - 10, "middle"]], kb, jb, mb);
+if (ub) nb += '<text class="pv-rot pv-rot-ser" data-gt-serie="' + pb.id + '" x="' + g(ub.x, 1) + '" y="' + g(ub.y, 1) + '" text-anchor="' + ub.ancora + '">' + b(tb) + "</text>";
+});
+});
+hb += ib + nb;
+var ob = fb < 44 ? 2 : 1;
+Na.forEach(function (pb, qb) { if (ob === 2 && qb % 2 !== 0 && qb !== Oa - 1) return; hb += '<text class="pv-mes' + (qb === Oa - 1 ? " pv-mes-atual" : "") + '" x="' + g(gb(qb), 1) + '" y="' + (Sa - 9) + '" text-anchor="middle">' + b(pb) + "</text>"; });
+Na.forEach(function (pb, qb) {
+var rb = (Ma.tips || [])[qb] || { t: pb, l: [], r: "" };
+hb += '<g class="g-col" tabindex="0" role="img" aria-label="' + b(rb.aria || pb) + '"' + (Ma.destino ? ' data-gacao="graf-ir" data-destino="' + b(Ma.destino) + '"' : "") + (Ma.gt ? Ma.gt(rb) : "") + '><rect class="g-hit" x="' + g(Za + fb * qb, 1) + '" y="' + $a + '" width="' + g(fb, 1) + '" height="' + cb + '"/><line class="g-guia" x1="' + g(gb(qb), 1) + '" y1="' + $a + '" x2="' + g(gb(qb), 1) + '" y2="' + db + '"/></g>';
+});
+return hb + "</svg>";
+}
+function A(Ma, Na) {
+Na = Na || {};
+if (!Ma.length) return "";
+var Oa = Math.max.apply(null, Ma.map(function (Pa) { return Pa.valor; })) || 1;
+return '<ol class="pv-t10 pv-t10-' + (Na.tom || "azul") + '">' + Ma.map(function (Pa, Qa) {
+var Ra = Math.max(2, Math.round(Pa.valor / Oa * 100)), Sa = Math.round(Ra * 0.7);
+var Ta = Pa.id ? ' data-gacao="graf-ir" data-destino="painel-obra" data-id="' + b(Pa.id) + '"' : "";
+var Ua = Na.gt ? Na.gt(Pa.rotulo, [[Na.rotuloValor || "Valor", Na.fmtExato ? Na.fmtExato(Pa.valor) : d(Pa.valor), Pa.cor || "var(--cat-obra)"]], Pa.id ? "Clique: ver só esta obra no Painel" : "") : "";
+return '<li><button type="button" class="pv-t10-i"' + Ta + Ua + (Pa.id ? "" : " disabled") + '><span class="pv-t10-n" aria-hidden="true">' + (Qa + 1) + '</span><span class="pv-t10-r" title="' + b(Pa.rotulo) + '">' + b(Pa.rotulo) + '</span><span class="pv-t10-b"><i style="width:' + Sa + '%"></i><b class="pv-tn">' + b(d(Pa.valor)) + "</b></span></button></li>";
+}).join("") + "</ol>";
+}
+function B(Ma) {
+return '<div class="pv-leg">' + Ma.map(function (Na) {
+return '<button type="button" class="g-leg pv-leg-b" data-gt-serie-bt="' + Na.serie + '" aria-pressed="true" title="Mostrar ou esconder: ' + b(Na.rotulo) + '"><i class="pv-leg-cor pv-leg-' + Na.forma + '" style="' + (Na.forma === "linha" || Na.forma === "tracejada" ? "color:" : "background:") + Na.cor + '"></i>'
++ b(Na.rotulo) + (Na.valor ? " <b>" + b(Na.valor) + "</b>" : "") + "</button>";
+}).join("") + "</div>";
+}
+function C(Ma) { return String(Ma || "").slice(5, 7) + "/" + String(Ma || "").slice(2, 4); }
+function D(Ma) { var Na = String(Ma || ""); return /^\d{4}-\d{2}-\d{2}/.test(Na) ? Na.slice(8, 10) + "/" + Na.slice(5, 7) : Na; }
+function E(Ma) {
+if (!Ma) return "";
+if (Ma.dir === "novo") return "novo";
+if (Ma.dir === "sem") return "—";
+if (Ma.dir === "igual") return "igual";
+return (Ma.pct > 0 ? "+" : "−") + Math.abs(Ma.pct) + "%";
+}
+var F = { financeiro: "financeiro", obras: "obras", comercial: "orcamentos", medicoes: "medicoes" };
+function G(Ma, Na) {
+var Oa = (Ma || []).map(function (Pa, Qa) { return { x: Pa, i: Qa }; });
+Oa.sort(function (Pa, Qa) {
+var Ra = Pa.x.unidade === "R$" ? Pa.x.valor : -1, Sa = Qa.x.unidade === "R$" ? Qa.x.valor : -1;
+if (Ra !== Sa) return Sa - Ra;
+if (Qa.x.gravidade !== Pa.x.gravidade) return Qa.x.gravidade - Pa.x.gravidade;
+return Pa.i - Qa.i;
+});
+return Oa.slice(0, Na || 4).map(function (Pa) { return Pa.x; });
+}
+function H(Ma, Na) {
+if (Ma.unidade === "R$") return Na.podeFin === false ? "" : d(Ma.valor);
+if (Ma.unidade === "dias") return f(Ma.valor, "dia", "dias");
+if (Ma.unidade === "un") return String(Ma.valor);
+return "";
+}
+function I(Ma, Na) {
+var Oa = function (Ra) {
+if (!Ra.itens || !Ra.itens.length) return "";
+var Sa = function (Ua) {
+if (Ra.itensAcao === "aprovar-medicao") return (Na.podeAprovar && Na.podeMod("medicoes")) ? '<button type="button" class="pn-btn pn-btn-mini pn-btn-p" data-gacao="aprovar-medicao" data-id="' + b(Ua.id) + '">Aprovar</button>' : "";
+if (Ra.itensAcao === "pagar-medicao") return (Na.podeFin && Na.podeMod("medicoes")) ? '<button type="button" class="pn-btn pn-btn-mini pn-btn-p" data-gacao="pagar-medicao" data-id="' + b(Ua.id) + '">Registrar pagamento</button>' : "";
+if (Ra.itensAcao === "abrir-lancamento") return Na.podeFin ? '<button type="button" class="pn-btn pn-btn-mini" data-gopen="financeiro:' + b(Ua.id) + '">Abrir</button>' : "";
+return "";
+};
+var Ta = Ra.itens.map(function (Ua) {
+var Va = Sa(Ua); if (!Va) return "";
+return '<li><span class="pn-it-t">' + b(Ua.rotulo) + (Ua.sub ? "<small>, " + b(Ua.sub) + "</small>" : "") + "</span>"
++ (Ua.valor !== null && Ua.valor !== undefined && Na.podeFin ? '<span class="pn-it-v pv-tn">' + b(d(Ua.valor)) + "</span>" : "") + Va + "</li>";
+}).join("");
+if (!Ta) return "";
+return '<ul class="pn-itens">' + Ta + (Ra.n > Ra.itens.length ? '<li class="pn-it-mais">e mais ' + (Ra.n - Ra.itens.length) + " na lista completa</li>" : "") + "</ul>";
+};
+var Pa = function (Ra) {
+var Sa = Na.decisao(Ra), Ta = H(Ra, Na) || '<span class="pn-tag">' + b(Ra.tag || "") + "</span>";
+var Ua = Ra.gravidade >= 3 ? "pn-critico" : (Ra.gravidade === 2 ? "pn-atencao" : "pn-info");
+return '<li class="pn-decisao ' + Ua + (Ra.adiadoAte ? " pn-adiada" : "") + '"><span class="pn-quanto"><i></i>' + Ta + '</span><span class="pn-oque">' + Sa.titulo + "</span>"
++ '<span class="pn-onde">' + Sa.detalhe + (Sa.acaoTexto ? '<span class="pn-porque-a">' + Sa.acaoTexto + "</span>" : "") + (Ra.adiadoAte ? '<span class="pn-porque-t">Adiado até ' + D(Ra.adiadoAte) + ".</span>" : "") + "</span>"
++ '<span class="pn-acao">' + Na.botao(Ra, Sa.botao) + (Ra.adiadoAte
+? '<button class="pn-btn pn-btn-mini" data-gacao="painel-desadiar" data-id="' + b(Ra.chave) + '" title="Trazer de volta para a fila agora">Trazer de volta</button>'
+: '<button class="pn-btn pn-btn-mini" data-gacao="painel-adiar" data-id="' + b(Ra.chave) + '" title="Sai da fila por ' + c().DIAS_ADIAR + ' dias e volta sozinho">Adiar ' + c().DIAS_ADIAR + "d</button>") + "</span>" + (Ra.adiadoAte ? "" : Oa(Ra)) + "</li>";
+};
+var Qa = '<div class="pn-fila-modal" data-modal-largo>';
+if (!Ma.decisoes.length) Qa += '<p class="pv-vazio-p">Nenhuma decisão esperando.</p>';
+Ma.grupos.forEach(function (Ra) {
+Qa += '<details class="pn-grupo"' + (Ra.aberto ? " open" : "") + '><summary><span class="pn-grupo-nome">' + b(Ra.nome) + '</span><span class="pn-grupo-n">' + b(f(Ra.itens.length, "ponto", "pontos")) + (Ra.emJogo > 0 && Na.podeFin ? ", " + b(d(Ra.emJogo)) : "") + "</span></summary><ol>" + Ra.itens.map(Pa).join("") + "</ol></details>";
+});
+if (Ma.decisoesAdiadas.length) Qa += '<details class="pn-grupo pn-grupo-adiados"><summary><span class="pn-grupo-nome">Adiados</span><span class="pn-grupo-n">' + b(f(Ma.decisoesAdiadas.length, "ponto volta", "pontos voltam")) + " sozinho quando vencer</span></summary><ol>" + Ma.decisoesAdiadas.map(Pa).join("") + "</ol></details>";
+return Qa + "</div>";
+}
+function J(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Ma.previsao13, Pa = "o que está em aberto, com data de vencimento. É previsão, não caixa. Boletim aprovado entra " + f(Na.metas.prazoReceber, "dia", "dias") + " depois da medição.";
+var Qa = "Nada com vencimento nas próximas 13 semanas. Lance as contas a pagar e as receitas previstas com a data de vencimento no Financeiro para ver o caixa projetado.";
+var Ra = "";
+if (Oa.temVencido) {
+var Sa = Oa.vencido;
+Ra = '<div class="pv-venc"><div><span class="pv-venc-r">Já venceu e segue em aberto</span><b class="pv-venc-v">' + b(d(Sa.saidas)) + "</b><span class=\"pv-venc-s\">" + b(f(Sa.nS, "conta a pagar", "contas a pagar"))
++ (Sa.nE ? "; mais " + b(d(Sa.entradas)) + " a receber em atraso, que não entram na posição" : "") + "</span></div></div>";
+}
+if (Oa.vazioTotal) return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + W("Previsão de 13 semanas", Pa, "", "pv-prev-t") + t("Nada em aberto com data", Qa, '<button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button>') + "</section>";
+if (Oa.vazia) return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + W("Previsão de 13 semanas", Pa, "", "pv-prev-t") + Ra + '<p class="pv-frase">' + b(Qa) + '</p><button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button></section>';
+var Ta = [], Ua = Oa.vencido;
+if (Oa.temVencido) {
+Ta.push({ rot: "Vencido", tipoCol: "vencido", a: Ua.entradas, b: Ua.saidas, linha: Oa.saldoInicial, tip: { t: "Vencido e em aberto", l: [["Receita atrasada", Na.fmtMoeda(Ua.entradas), "var(--graf-a)"], ["Contas a pagar vencidas", Na.fmtMoeda(Ua.saidas), "var(--graf-b)"], ["Posição de partida", Na.fmtMoeda(Oa.saldoInicial), "var(--graf-c)"]], r: "Receita atrasada não entra na posição. Clique: abrir o Financeiro" },
+aria: "Vencido: contas a pagar " + d(Ua.saidas) + ", receita atrasada " + d(Ua.entradas) });
+}
+Oa.semanas.forEach(function (Za) {
+Ta.push({ rot: D(Za.ini), a: Za.entradas, b: Za.saidas, linha: Za.posicao, atual: Za.i === 0,
+tip: { t: "Semana de " + D(Za.ini) + " a " + D(Za.fim), l: [["Entradas previstas", Na.fmtMoeda(Za.entradas), "var(--graf-a)"], ["Saídas previstas", Na.fmtMoeda(Za.saidas), "var(--graf-b)"], ["Posição ao fim da semana", Na.fmtMoeda(Za.posicao), "var(--graf-c)"]], r: "Clique: abrir o Financeiro e programar o que vence" },
+aria: "Semana de " + D(Za.ini) + ": entradas " + d(Za.entradas) + ", saídas " + d(Za.saidas) + ", posição " + d(Za.posicao) });
+});
+var Va = "Previsão de caixa de 13 semanas: entradas previstas " + d(Oa.entradas) + ", saídas previstas " + d(Oa.saidas) + ", posição ao fim " + d(Oa.posicaoFinal) + ". É previsão do que está em aberto com data, não caixa.";
+var Wa = v({ largura: X(Na, 6), colunas: Ta, destino: "financeiro", resumo: Va, altura: 150, gt: function (Za) { return Na.gt(Za.t, Za.l, Za.r); } });
+var Xa = B([{ serie: "a", rotulo: "Entradas previstas", forma: "barra", cor: "var(--graf-a)", valor: d(Oa.entradas) }, { serie: "b", rotulo: "Saídas previstas", forma: "barra", cor: "var(--graf-b)", valor: d(Oa.saidas) }, { serie: "c", rotulo: "Posição de caixa", forma: "linha", cor: "var(--graf-c)", valor: d(Oa.posicaoFinal) }]);
+var Ya = [];
+if (Oa.minimo && Oa.minimo.valor < Oa.saldoHoje) Ya.push("Ponto mais baixo: " + b(d(Oa.minimo.valor)) + " na semana " + (Oa.minimo.semana + 1) + ".");
+if (Oa.semData.nE + Oa.semData.nS) Ya.push(b(f(Oa.semData.nE + Oa.semData.nS, "lançamento sem data fica", "lançamentos sem data ficam")) + " de fora: " + b(d(Oa.semData.entradas)) + " a entrar, " + b(d(Oa.semData.saidas)) + " a sair.");
+if (Oa.depois.nE + Oa.depois.nS) Ya.push("Depois de 13 semanas: " + b(d(Oa.depois.entradas)) + " a entrar, " + b(d(Oa.depois.saidas)) + " a sair.");
+return '<section class="pv-card pv-previsao" aria-labelledby="pv-prev-t">' + W("Previsão de 13 semanas", Pa + " " + Ya.join(" "), "", "pv-prev-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + Wa + Xa + "</div></section>";
+}
+var K = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausadas", concluida: "Concluídas", todas: "Todas" };
+function L(Ma) {
+var Na = Ma.prazo || {}, Oa = Ma.avanco, Pa = Na.temDatas ? Math.min(100, Na.prazoPct || 0) : null, Qa = Oa === null || Oa === undefined ? null : Math.min(100, Math.max(0, Oa));
+if (Ma.status === "concluida" || Na.entregue) return '<span class="pv-dupla pv-dupla-ok"><span class="pv-dupla-b"><span class="pv-dupla-t"><i class="pv-fis" style="width:100%"></i></span></span><span class="pv-dupla-l">entregue</span></span>';
+var Ra = Ma.nome + ": " + (Qa === null ? "sem medição" : "físico " + Oa + "%") + (Pa === null ? ", sem datas" : ", calendário consumido " + (Na.prazoTexto || Pa + "%"));
+return '<span class="pv-dupla" role="img" aria-label="' + b(Ra) + '" title="' + b(Ra) + '">'
++ '<span class="pv-dupla-b"><span class="pv-dupla-t pv-dupla-fis"><i class="pv-fis" style="width:' + (Qa === null ? 0 : Qa) + '%"></i></span>'
++ '<span class="pv-dupla-t pv-dupla-pra">' + (Pa === null ? "" : '<i class="pv-pra" style="width:' + Pa + '%"></i>') + "</span>"
++ (Pa === null ? "" : '<b class="pv-hoje" style="left:' + Pa + '%" title="Hoje: ' + b(Na.prazoTexto || Pa + "%") + ' do calendário"></b>') + "</span>"
++ '<span class="pv-dupla-l"><span>físico <b>' + (Qa === null ? "—" : Oa + "%") + "</b></span><span>prazo <b>" + (Pa === null ? "—" : b(Na.prazoTexto || Pa + "%")) + "</b></span></span></span>";
+}
+function M(Ma) {
+var Na = Ma.orcado;
+if (!Na || !(Na.previsto > 0)) return '<span class="pv-fraco" title="Sem orçamento vinculado a esta obra: vincule em Obras para comparar o gasto com o orçado">sem orçamento</span>';
+var Oa = Na.consumidoPct === null ? 0 : Na.consumidoPct, Pa = Math.min(100, Math.max(0, Oa));
+if (Na.gasto < 0) return '<span class="pv-orc" title="' + b("O custo lançado da obra é um crédito (estorno sem a despesa de origem): não há percentual do orçado para mostrar") + '"><b class="pv-tn">crédito</b><small class="pv-orc-s">estorno sem origem</small></span>';
+var Qa = Ma.avanco !== null && Ma.avanco !== undefined && Na.consumidoPct !== null && Na.consumidoPct - Ma.avanco >= c().DEFASAGEM_PONTOS;
+var Ra = "Gasto " + (Na.gasto ? Number(Na.gasto).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "R$ 0,00") + " de " + Number(Na.previsto).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + " orçados" + (Ma.avanco !== null && Ma.avanco !== undefined ? ". Medido " + Ma.avanco + "% do escopo" : "");
+return '<span class="pv-orc' + (Na.estourou ? " pv-orc-estouro" : (Qa ? " pv-orc-atencao" : "")) + '" title="' + b(Ra) + '"><span class="pv-orc-t"><i style="width:' + Pa + '%"></i></span><b class="pv-tn">' + Oa + "%</b>"
++ (Na.estourou ? '<small class="pv-orc-s">acima do orçado</small>' : (Qa ? '<small class="pv-orc-s">gasto à frente da obra</small>' : "")) + "</span>";
+}
+function N(Ma, Na) {
+if (Ma.margem === null || Ma.margem === undefined) return '<span class="pv-fraco" title="' + (Ma.recebido > 0 ? "Sem custo pago lançado: a margem ainda não existe" : "Sem receita") + '">—</span>';
+var Oa = Ma.custoIncompleto && Ma.custoIncompleto.sim;
+var Pa = Oa ? "O custo pago é " + Math.round(Ma.custoIncompleto.razao * 100) + "% do recebido: a margem ainda não é confiável" : "Resultado sobre o recebido, acumulado da obra";
+return '<span class="pv-margem ' + (Oa ? "pv-fraco" : (Ma.margem >= Na.metas.margem ? "pv-ok" : "pv-ruim")) + '" title="' + b(Pa) + '">' + h(Ma.margem, 1) + "%" + (Oa ? '<i class="pv-selo-mini" aria-label="custo incompleto" title="' + b(Pa) + '">!</i>' : "") + "</span>";
+}
+function O(Ma, Na, Oa) {
+var Pa = (Ma.atencao && Ma.atencao.motivos || []).filter(function (Ua) { return Ua.cod === "vencidas" || Ua.cod === "estouro" || Ua.cod === "sem-diario"; })[0];
+var Qa = Ma.desvio || { tom: "neutro", texto: "" }, Ra = Ma.marco || { tom: "neutro", texto: "" };
+var Sa = '<th scope="row" class="pv-ob-nome"><button type="button" class="pv-ob-link" data-gopen="obras:' + b(Ma.id) + '" title="' + b(Ma.nome) + '">' + b(Ma.nome) + "</button>" + s(Ma.status) + (Pa ? '<small class="pv-ob-mot">' + b(Pa.texto) + "</small>" : "") + "</th>";
+var Ta = function (Ua, Va, Wa) { return '<td class="' + Va + '" data-rotulo="' + b(Ua) + '">' + Wa + "</td>"; };
+return '<tr class="pv-ob pv-ob-s-' + b(Ma.status) + '">' + Sa
++ Ta("Físico e prazo", "pv-c-dupla", L(Ma))
++ Ta("Desvio", "pv-c-desv", '<span class="pv-desv pv-desv-' + b(Qa.tom) + '">' + b(Qa.texto) + "</span>")
++ (Oa ? Ta("Contratado", "pv-num", Ma.base > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.base) + (Ma.semContrato ? " (valor cadastrado na obra, sem contrato)" : "")) + '">' + b(d(Ma.base)) + (Ma.semContrato ? '<small class="pv-sc">sem contrato</small>' : "") + "</span>" : '<span class="pv-fraco">—</span>')
++ Ta("Recebido", "pv-num", Ma.recebido > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.recebido)) + '">' + b(d(Ma.recebido)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
++ Ta("Custo pago", "pv-num", Ma.custoPago > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.custoPago)) + '">' + b(d(Ma.custoPago)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
++ Ta("Margem", "pv-num", N(Ma, Na))
++ Ta("Orçado e realizado", "pv-c-orc", M(Ma)) : "")
++ Ta("Próximo marco", "pv-c-marco", '<span class="pv-marco pv-marco-' + b(Ra.tom) + '">' + b(Ra.texto) + "</span>") + "</tr>";
+}
+function P(Ma, Na, Oa) {
+var Pa = Ma.desvio || {}, Qa = Ma.marco || {}, Ra = Na.iniciais(Ma.nome);
+var Sa = Na.fotoDe ? Na.fotoDe(Ma) : null, Ta = "";
+if (Sa && Sa.ref) { Na.obrasFotos.push({ id: Ma.id, ref: Sa.ref }); if (Sa.origem === "diario" && Sa.data) Ta = "Foto do diário de " + D(Sa.data); }
+var Ua = [];
+if (Oa && Ma.recebido > 0) Ua.push("<div><dt>Recebido</dt><dd>" + b(d(Ma.recebido)) + "</dd></div>");
+if (Oa && Ma.margem !== null && Ma.margem !== undefined) Ua.push("<div><dt>Margem</dt><dd>" + N(Ma, Na) + "</dd></div>");
+if (Qa.texto) Ua.push("<div><dt>Marco</dt><dd class=\"pv-marco-" + b(Qa.tom) + '">' + b(Qa.texto) + "</dd></div>");
+return '<li class="pv-gc" data-gopen="obras:' + b(Ma.id) + '"><span class="pv-gc-foto" data-pn-foto="' + b(Ma.id) + '" data-credito="' + b(Ta) + '"><span class="pv-gc-ph" aria-hidden="true">' + (Ra ? "<i>" + b(Ra) + "</i>" : "") + "</span></span>"
++ '<div class="pv-gc-c"><div class="pv-gc-topo">' + s(Ma.status) + (Pa.texto ? '<span class="pv-desv pv-desv-' + b(Pa.tom) + '">' + b(Pa.texto) + "</span>" : "") + "</div>"
++ '<button type="button" class="pv-gc-nome" data-gopen="obras:' + b(Ma.id) + '" title="' + b(Ma.nome) + '">' + b(Ma.nome) + "</button>" + L(Ma)
++ (Ua.length ? '<dl class="pv-gc-fatos">' + Ua.join("") + "</dl>" : "") + "</div></li>";
+}
+function Q(Ma, Na) {
+var Oa = Na.obrasEstado || {}, Pa = c().carteiraObras(Ma.obras.todas || [], { aba: Oa.aba, busca: Oa.busca, ordem: Oa.ordem, dir: Oa.dir });
+var Qa = !!Na.podeFin, Ra, Sa = Oa.vista === "galeria" ? "galeria" : "tabela";
+var Ta = Oa.todas ? 9999 : 6, Ua = 0;
+if (Sa === "tabela" && Pa.itens.length > Ta) { Ua = Pa.itens.length - Ta; Pa.itens = Pa.itens.slice(0, Ta); }
+if (!Pa.itens.length && !Pa.semMovimento.length) {
+var Va = Pa.busca ? 'Nenhuma obra com "' + b(Oa.busca) + '" no nome.' : "Nenhuma obra " + ({ andamento: "em andamento", planejamento: "em planejamento", pausada: "pausada", concluida: "concluída", todas: "" }[Pa.aba] || "") + ".";
+Ra = '<div class="pv-vazio pv-vazio-linha"><b>' + Va + "</b><p>" + (Pa.busca ? "Confira a grafia ou limpe a busca." : (Pa.aba !== "todas" && Pa.cont.todas ? "Há " + f(Pa.cont.todas, "obra cadastrada", "obras cadastradas") + ". Veja todas." : "")) + "</p>"
++ (Pa.busca ? '<button type="button" class="pn-btn" data-gacao="painel-obras-limpar">Limpar busca</button>' : (Pa.aba !== "todas" && Pa.cont.todas ? '<button type="button" class="pn-btn pn-btn-p" data-gacao="painel-obras-aba" data-value="todas">Ver todas as obras</button>' : "")) + "</div>";
+} else if (Sa === "galeria") {
+Ra = '<ul class="pv-galeria">' + Pa.itens.concat(Pa.semMovimento).map(function (ab) { return P(ab, Na, Qa); }).join("") + "</ul>";
+} else if (Na.modelo === "c") {
+Ra = Ka(Pa, Na, Qa, Ua);
+} else {
+var Wa = [{ k: "nome", r: "Obra" }, { k: null, r: "Físico e prazo" }, { k: "desvio", r: "Desvio" }]
+.concat(Qa ? [{ k: "contratado", r: "Contratado", n: 1 }, { k: "recebido", r: "Recebido", n: 1 }, { k: "custo", r: "Custo pago", n: 1 }, { k: "margem", r: "Margem", n: 1 }, { k: "orcado", r: "Orçado e realizado" }] : [])
+.concat([{ k: "marco", r: "Próximo marco" }]);
+var Xa = Wa.map(function (ab) {
+if (!ab.k) return '<th scope="col" class="pv-th-s">' + b(ab.r) + "</th>";
+var bb = Pa.ordem === ab.k, cb = bb ? (Pa.dir === "asc" ? "ascending" : "descending") : "none";
+return '<th scope="col" class="' + (ab.n ? "pv-num" : "") + '" aria-sort="' + cb + '"><button type="button" class="pv-th' + (bb ? " on" : "") + '" data-gacao="painel-obras-ordem" data-value="' + ab.k + '" title="Ordenar por ' + b(ab.r.toLowerCase()) + '">' + b(ab.r)
++ '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M4 1 7 4.6H1z" fill="currentColor" opacity="' + (bb && Pa.dir === "asc" ? 1 : 0.35) + '"/><path d="M4 11 1 7.4h6z" fill="currentColor" opacity="' + (bb && Pa.dir === "desc" ? 1 : 0.35) + '"/></svg></button></th>';
+}).join("");
+var Ya = Pa.itens.map(function (ab) { return O(ab, Na, Qa); }).join("");
+var Za = { b: 0, r: 0, c: 0 };
+Pa.itens.forEach(function (ab) { Za.b += ab.base || 0; Za.r += ab.recebido || 0; Za.c += ab.custoPago || 0; });
+var _a = Qa && Pa.itens.length > 1 ? '<tfoot><tr><th scope="row" colspan="3">Total de ' + f(Pa.itens.length, "obra", "obras") + '</th><td class="pv-num" data-rotulo="Contratado">' + b(d(Za.b)) + '</td><td class="pv-num" data-rotulo="Recebido">' + b(d(Za.r)) + '</td><td class="pv-num" data-rotulo="Custo pago">' + b(d(Za.c)) + '</td><td colspan="3"></td></tr></tfoot>' : "";
+Ra = '<div class="pv-tabela-wrap"><table class="pv-tab pv-tab-obras"><caption class="pv-sr">Carteira de obras: físico, prazo, desvio' + (Qa ? ", valores e orçado" : "") + ' e próximo marco</caption><thead><tr>' + Xa + "</tr></thead><tbody>" + Ya + "</tbody>" + _a + "</table></div>";
+if (Ua) Ra += '<div class="pv-vertodas"><button type="button" class="pn-ctl" data-gacao="painel-obras-mais">Ver todas as ' + (Pa.itens.length + Ua) + " obras</button></div>";
+if (Pa.semMovimento.length) {
+Ra += '<details class="pv-semmov"><summary>Mais ' + f(Pa.semMovimento.length, "obra", "obras") + " sem movimento</summary><ul>"
++ Pa.semMovimento.map(function (ab) { return '<li><button type="button" class="pv-ob-link" data-gopen="obras:' + b(ab.id) + '">' + b(ab.nome) + "</button>" + s(ab.status) + "</li>"; }).join("") + "</ul></details>";
+}
+}
+var $a = Pa.busca ? f(Pa.total, "obra encontrada", "obras encontradas") : f(Pa.total, "obra", "obras");
+return { html: Ra, ct: $a, aba: Pa.aba, cont: Pa.cont, ordem: Pa.ordem, dir: Pa.dir, vista: Sa };
+}
+function R(Ma, Na) {
+var Oa = !!Na.podeFin;
+if (!Ma.obras.total) {
+return '<section class="pv-card pv-obras" aria-labelledby="pv-ob-t">' + W("Carteira de obras", "", "", "pv-ob-t")
++ t("Nenhuma obra cadastrada", "Cadastre a primeira obra, ou gere uma a partir de um orçamento aprovado. Com a obra criada, o avanço, o prazo e o caixa dela aparecem aqui.", '<button type="button" class="pn-btn pn-btn-p" data-view="obras">Cadastrar obra</button>') + "</section>";
+}
+var Pa = Q(Ma, Na), Qa = Na.obrasEstado || {};
+var Ra = function (Xa) {
+var Ya = Xa === "todas" ? Pa.cont.todas : Pa.cont[Xa], Za = Pa.aba === Xa;
+if (!Ya && !Za && Xa !== "andamento" && Xa !== "todas") return "";
+return '<button type="button" role="tab" class="pn-seg-b' + (Za ? " on" : "") + '" aria-selected="' + (Za ? "true" : "false") + '" data-gacao="painel-obras-aba" data-value="' + Xa + '">' + b(K[Xa]) + ' <span class="pn-seg-n">' + Ya + "</span></button>";
+};
+var Sa = function (Xa, Ya) { var Za = Pa.vista === Xa; return '<button type="button" class="pn-seg-b' + (Za ? " on" : "") + '" aria-pressed="' + (Za ? "true" : "false") + '" data-gacao="painel-obras-vista" data-value="' + Xa + '">' + Ya + "</button>"; };
+var Ta = '<div class="pn-seg" role="group" aria-label="Como mostrar as obras">' + Sa("tabela", "Tabela") + Sa("galeria", "Galeria") + "</div>";
+var Ua = (Oa ? "Valores acumulados desde o início, em regime de caixa. " : "") + (Na.modelo === "c" ? "Progresso físico é o que foi medido; o financeiro é o recebido dividido pelo contratado. Status: atrasada tem prazo vencido sem 100% medido; atenção tem entrega próxima, ritmo lento ou custo acima do orçado." : "Barra de cima: o físico medido; a de baixo, o calendário consumido; a marca é hoje.");
+var Va = "";
+var Wa = Na.fin && Na.fin.obrasSemOrcamento ? Na.fin.obrasSemOrcamento : 0;
+if (Oa && Wa) Va = '<p class="pv-nota">' + b(f(Wa, "obra sem orçamento vinculado fica", "obras sem orçamento vinculado ficam")) + " sem a coluna de orçado. Vincule o orçamento em Obras para comparar o gasto com o previsto.</p>";
+return '<section class="pv-card pv-obras" aria-labelledby="pv-ob-t">' + W("Carteira de obras", Ua + (Va ? " " + T(Va) : ""), '<span class="pv-ct" data-pn-ct aria-live="polite">' + b(Pa.ct) + '</span><label class="pn-busca"><span class="pn-busca-r">Buscar obra</span><input type="search" data-pn-busca placeholder="Buscar obra" autocomplete="off" value="' + b(Qa.busca || "") + '"></label>' + Ta, "pv-ob-t")
++ '<div class="pv-obras-corpo" data-pn-corpo>' + Pa.html + "</div></section>";
+}
+var S = null;
+function T(Ma) { return String(Ma == null ? "" : Ma).replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim(); }
+function U(Ma, Na, Oa) {
+var Pa = T(Na);
+if (!Pa || !S || !S.gt) return "";
+return '<button type="button" class="pv-info" aria-label="Sobre ' + b(Ma) + '"' + S.gt(Ma, Oa || [], Pa) + ">i</button>";
+}
+function V(Ma, Na, Oa) { return (Ma && Ma.titulos && Ma.titulos[Na]) || Oa; }
+function W(Ma, Na, Oa, Pa) {
+if (S && S.cabExtra) Oa = S.cabExtra + (Oa || "");
+return '<div class="pv-cab"><div class="pv-cab-t"><h2' + (Pa ? ' id="' + Pa + '"' : "") + ">" + b(Ma) + "</h2>" + U(Ma, Na) + "</div>" + (Oa ? '<div class="pv-cab-d">' + Oa + "</div>" : "") + "</div>";
+}
+function X(Ma, Na) { return Ma.largura ? Ma.largura(Na) : (Ma.larguraGraf || 560); }
+var Y = {
+caixaHoje: '<path d="M3 7.5h15a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5zm0 0V6a2 2 0 0 1 2-2h11"/><circle cx="16.2" cy="13.8" r="1.3"/>',
+projetado: '<path d="M3 17l5.5-5.5 4 4L21 7"/><path d="M15 7h6v6"/>',
+aReceber: '<path d="M4 4v16h16"/><path d="M19 5l-9 9"/><path d="M10 8.5V14h5.5"/>',
+aPagar: '<path d="M5 19L19 5"/><path d="M9.5 5H19v9.5"/><path d="M4 20h16"/>',
+margem: '<circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/><path d="M18 5.5L6 18.5"/>',
+saldoFaturar: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 17.5h4"/>',
+obrasAtivas: '<path d="M3 20V9.5l9-5.5 9 5.5V20"/><path d="M9 20v-6h6v6"/><path d="M3 20h18"/>',
+alertas: '<path d="M6 17v-5.5a6 6 0 0 1 12 0V17l1.6 2H4.4z"/><path d="M10 21.5h4"/>',
+dash: '<rect x="3" y="3" width="7" height="9" rx="1.2"/><rect x="14" y="3" width="7" height="5" rx="1.2"/><rect x="14" y="12" width="7" height="9" rx="1.2"/><rect x="3" y="16" width="7" height="5" rx="1.2"/>'
+};
+function Z(Ma) { return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (Y[Ma] || "") + "</svg>"; }
+function _(Ma, Na) {
+var Oa = (Ma.resumo || []).map(function (Qa) {
+var Ra = F[Qa.destino], Sa = b(Qa.texto);
+var Ta = Ra ? '<button type="button" class="pv-fr-t" data-view="' + Ra + '">' + Sa + "</button>" : '<span class="pv-fr-t">' + Sa + "</span>";
+return '<li class="pv-fr pv-fr-' + b(Qa.tom) + '"><i aria-hidden="true"></i>' + Ta + "</li>";
+}).join("");
+var Pa = "";
+if (Na.iaOferta) {
+Pa = '<div class="pv-ia"><button type="button" class="pn-ctl pv-ia-bt" data-gacao="painel-analisar-ia" title="Manda só números somados (nada de nome de cliente, obra ou fornecedor) e traz uma leitura em texto. Se falhar, vale o resumo ao lado.">Analisar com IA</button>'
++ '<div class="pv-ia-saida" data-pv-ia aria-live="polite"' + (Na.iaTexto ? "" : " hidden") + ">" + (Na.iaTexto ? "<p>" + b(Na.iaTexto) + "</p><small>Leitura da IA sobre números somados. Confira nos blocos abaixo.</small>" : "") + "</div></div>";
+}
+return '<section class="pv-resumo" aria-labelledby="pv-res-t"><p class="pv-saud" id="pv-res-t">' + (Na.saudacao || "Resumo do dia") + '</p><ul class="pv-frases">' + Oa + "</ul>" + Pa + "</section>";
+}
+function $(Ma, Na, Oa) {
+var Pa = Ma.id === "margem", Qa = Pa ? (Ma.valor === null ? "—" : h(Ma.valor, 1) + "%") : d(Ma.valor);
+var Ra = Pa && Ma.custoIncompleto && Ma.custoIncompleto.sim, Sa = Pa && (Ma.valor === null || Ra);
+var Ta = "pv-kpi pv-k-" + Ma.id + (Ma.tom === "neg" ? " pv-kpi-neg" : "") + (Sa ? " pv-kpi-fraco" : "");
+var Ua = Pa ? [["Margem de caixa", Ma.valor === null ? "sem dado" : h(Ma.valor, 1) + "%"], ["Meta", h(Ma.meta, 0) + "%"]] : [["Valor exato", Oa.fmtMoeda(Ma.valor)]];
+if (Ma.vencido) Ua.push(["Vencido", Oa.fmtMoeda(Ma.vencido.valor)]);
+var Va = Ma.ir === "medicoes" ? ' data-view="medicoes"' : ' data-gacao="graf-ir" data-destino="financeiro"', Wa = "";
+if (Ra) {
+var Xa = Ma.custoIncompleto.motivo === "sem-custo" ? "Nenhum custo pago lançado no período." : "O custo pago é " + Math.round(Ma.custoIncompleto.razao * 100) + "% do recebido. Abaixo de 15% a margem ainda não é confiável.";
+Wa = '<span class="pv-selo pv-selo-aviso" title="' + b(Xa) + '">custo incompleto</span>';
+Ua.push(["Atenção", Xa]);
+}
+var Ya = "";
+if (Ma.vencido) Ya = '<span class="pv-kpi-venc"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1.2 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 4.6v2.8M6 8.8v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><b>' + b(d(Ma.vencido.valor)) + "</b> " + b(f(Ma.vencido.n, "vencida", "vencidas")) + "</span>";
+else if (Ma.sub) Ya = '<span class="pv-kpi-sub">' + b(Ma.sub) + "</span>";
+return '<li class="pv-kpi-li"><button type="button" class="' + Ta + '"' + Va + Oa.gt(Ma.rotulo, Ua, Ma.ajuda || "") + ">"
++ '<span class="pv-k-ic" aria-hidden="true">' + Z(Ma.id) + "</span>"
++ '<span class="pv-k-corpo"><span class="pv-kpi-r">' + b(Ma.rotulo) + Wa + '</span><span class="pv-kpi-v">' + b(Qa) + "</span>"
++ (Ma.delta ? '<span class="pv-kpi-d">' + r(Ma.delta) + "</span>" : "") + Ya + "</span>" + p(Ma.spark, Ma.sparkRotulo) + "</button></li>";
+}
+function aa(Ma, Na) {
+if (!Na.podeFin) return "";
+if (!Na.temFin) return '<section class="pv-card pv-card-vazio"><h2 class="pv-sr">Indicadores principais</h2>' + t("Sem lançamentos no Financeiro ainda", "Registre uma receita ou uma despesa e o caixa, a previsão e a margem aparecem aqui.", '<button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button>') + "</section>";
+var Oa = Ma.comparacao;
+var Pa = (Oa ? (Oa.existe ? "As variações são em relação " + Oa.rotuloPrep + " (" + D(Oa.ini) + " a " + D(Oa.fim) + "). " : "Não há lançamento pago " + Oa.rotuloPrep + " (" + D(Oa.ini) + " a " + D(Oa.fim) + "): sem variação para mostrar. ") : "Em “desde sempre” não há período para comparar. ")
++ "Setas sem variação: o sistema só guarda o que está em aberto agora, sem histórico.";
+return '<section class="pv-kpis-sec" aria-labelledby="pv-kpis-t"><h2 class="pv-sr" id="pv-kpis-t">Indicadores principais</h2><ul class="pv-kpis">' + Ma.kpis.map(function (Qa) { return $(Qa, Ma, Na); }).join("") + "</ul>"
++ '<span class="pv-kpis-info">' + U("Variações dos indicadores", Pa) + "</span></section>";
+}
+function ba(Ma, Na) {
+var Oa = Ma.decisoes || [], Pa = Oa.length;
+var Qa = '<div class="pv-fila-cab"><h2 id="pv-fila-t">Precisa de você hoje</h2><p class="pv-sub">' + (Pa ? b(f(Pa, "ponto", "pontos")) + (Ma.emJogo > 0 && Na.podeFin ? ", " + b(d(Ma.emJogo)) + " em jogo" : "") + (Ma.avisosDoSino ? ", inclui " + b(f(Ma.avisosDoSino, "aviso do sino", "avisos do sino")) : "") : "nada pendente") + "</p>"
++ (Pa ? '<button type="button" class="pn-ctl pv-fila-todos" data-gacao="painel-fila-abrir">Ver ' + (Pa > 4 ? "os " + Pa : "todos") + "</button>" : "") + "</div>";
+if (!Pa) return '<section class="pv-fila pv-fila-vazia pn-hoje" aria-labelledby="pv-fila-t">' + Qa + '<p class="pv-fila-ok">Nenhuma decisão esperando.</p></section>';
+var Ra = G(Oa, 4).map(function (Sa) {
+var Ta = Na.decisao(Sa), Ua = H(Sa, Na) || '<span class="pv-fq-tag">' + b(Sa.tag || "") + "</span>";
+var Va = Sa.gravidade >= 3 ? "pv-g3" : (Sa.gravidade === 2 ? "pv-g2" : "pv-g1"), Wa = Sa.gravidade >= 3 ? "urgente" : (Sa.gravidade === 2 ? "atenção" : "informação");
+return '<li class="pv-fcard ' + Va + '"><span class="pv-fq"><i aria-hidden="true"></i><b>' + Ua + '</b><small class="pv-sr">' + Wa + "</small></span>"
++ '<span class="pv-ft" title="' + b(String(Ta.titulo).replace(/<[^>]*>/g, "")) + '">' + Ta.titulo + "</span>"
++ '<span class="pv-fa">' + Na.botao(Sa, Ta.botao) + "</span></li>";
+}).join("");
+return '<section class="pv-fila pn-hoje" aria-labelledby="pv-fila-t">' + Qa + '<ol class="pv-fila-lista">' + Ra + "</ol></section>";
+}
+function ca(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Ma.caixa.porMes || [], Pa = Ma.caixa, Qa = Pa.cmp, Ra = Oa.length;
+var Sa = Na.periodoRotulo + ", mês a mês. A área azul é o que foi recebido; a laranja, o que foi pago. Cada ponto traz o valor; passe o mouse ou toque na coluna para ver o mês inteiro. Variações em relação " + (Qa ? Qa.rotuloPrep : "ao período anterior") + ".";
+if (!Ra) return '<section class="pv-card pv-faturamento">' + W(V(Na, "faturamento", "Recebido e pago por mês"), Sa) + t("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as áreas aparecem aqui.") + "</section>";
+var Ta = Qa && Qa.existe ? Qa.delta : {};
+var Ua = function (Za, _a, $a, ab, bb) { return '<li><span class="pv-st-r"><i style="background:' + bb + '"></i>' + Za + '</span><b class="pv-st-v">' + b(d(_a)) + "</b>" + ($a ? r({ pct: $a.pct, dir: $a.dir, bom: ab, rotulo: $a.pct === null || $a.pct === undefined ? "" : "vs. " + Qa.rotuloCurto }) : "") + "</li>"; };
+var Va = '<ul class="pv-stats">' + Ua("Recebido", Pa.recebido, Ta.recebido, "alta", "var(--graf-a)") + Ua("Pago", Pa.pago, Ta.pago, "baixa", "var(--graf-b)") + Ua("Resultado", Pa.resultado, Ta.resultado, "alta", "var(--graf-c)") + "</ul>";
+var Wa = Oa.map(function (Za) { var _a = C(Za.mes); return { t: _a, l: [["Recebido", Na.fmtMoeda(Za.recebido), "var(--graf-a)"], ["Pago", Na.fmtMoeda(Za.pago), "var(--graf-b)"], ["Resultado do mês", Na.fmtMoeda(Za.recebido - Za.pago)], ["Saldo acumulado", Na.fmtMoeda(Za.saldo), "var(--graf-c)"]], r: "Clique: abrir o Financeiro", aria: _a + ": recebido " + d(Za.recebido) + ", pago " + d(Za.pago) }; });
+var Xa = z({ largura: X(Na, 8), altura: 140, rotulosX: Oa.map(function (Za) { return C(Za.mes); }), series: [{ id: "a", cor: "var(--graf-a)", valores: Oa.map(function (Za) { return Za.recebido; }) }, { id: "b", cor: "var(--graf-b)", valores: Oa.map(function (Za) { return Za.pago; }) }], tips: Wa, destino: "financeiro",
+resumo: "Recebido e pago por mês: recebido " + d(Pa.recebido) + ", pago " + d(Pa.pago) + ".", gt: function (Za) { return Na.gt(Za.t, Za.l, Za.r); } });
+var Ya = B([{ serie: "a", rotulo: "Recebido", forma: "barra", cor: "var(--graf-a)" }, { serie: "b", rotulo: "Pago", forma: "barra", cor: "var(--graf-b)" }]);
+return '<section class="pv-card pv-faturamento" aria-labelledby="pv-fat-t">' + W(V(Na, "faturamento", "Recebido e pago por mês"), Sa, Va, "pv-fat-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + Xa + Ya + "</div></section>";
+}
+function da(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Ma.caixa.porMes || [], Pa = Ma.caixa, Qa = Pa.porMesComp, Ra = Pa.cmp, Sa = Oa.length;
+var Ta = Na.periodoRotulo + ", por mês. Barras no eixo da esquerda: recebido e pago. Linha no eixo da direita: saldo acumulado" + (Qa ? ". Tracejado: o saldo " + (Ra ? Ra.rotuloPrep : "do período de comparação") : "") + ".";
+if (!Sa) return '<section class="pv-card pv-fluxo">' + W("Fluxo de caixa e saldo", Ta) + t("Sem lançamentos pagos no período", "Quando houver receita ou despesa paga neste período, as barras e o saldo aparecem aqui.") + "</section>";
+var Ua = Oa.map(function (Za, _a) {
+var $a = C(Za.mes), ab = Qa && Qa[_a] ? Qa[_a] : null, bb = [["Recebido", Na.fmtMoeda(Za.recebido), "var(--graf-a)"], ["Pago", Na.fmtMoeda(Za.pago), "var(--graf-b)"], ["Resultado do mês", Na.fmtMoeda(Za.recebido - Za.pago)], ["Saldo acumulado", Na.fmtMoeda(Za.saldo), "var(--graf-c)"]];
+if (ab) bb.push(["Saldo na comparação (" + C(ab.mes) + ")", Na.fmtMoeda(ab.saldo), "var(--texto-fraco)"]);
+return { rot: $a, a: Za.recebido, b: Za.pago, linha: Za.saldo, comp: ab ? ab.saldo : null, atual: _a === Sa - 1, tip: { t: $a, l: bb, r: "Clique: abrir o Financeiro" }, aria: $a + ": recebido " + d(Za.recebido) + ", pago " + d(Za.pago) + ", saldo " + d(Za.saldo) };
+});
+var Va = Oa[Sa - 1];
+var Wa = v({ largura: X(Na, 4), altura: 152, colunas: Ua, destino: "financeiro", resumo: "Fluxo de caixa por mês, " + Sa + (Sa === 1 ? " mês" : " meses") + ": recebido " + d(Pa.recebido) + ", pago " + d(Pa.pago) + ", saldo acumulado ao final " + d(Va.saldo) + ".", gt: function (Za) { return Na.gt(Za.t, Za.l, Za.r); } });
+var Xa = B([{ serie: "a", rotulo: "Recebido", forma: "barra", cor: "var(--graf-a)" }, { serie: "b", rotulo: "Pago", forma: "barra", cor: "var(--graf-b)" }, { serie: "c", rotulo: "Saldo", forma: "linha", cor: "var(--graf-c)", valor: d(Va.saldo) }].concat(Qa ? [{ serie: "p", rotulo: "Comparação", forma: "tracejada", cor: "var(--texto-fraco)" }] : []));
+var Ya = Pa.custoIncompleto && Pa.custoIncompleto.sim ? " Atenção: o pago cobre só " + Math.round((Pa.custoIncompleto.razao || 0) * 100) + "% do recebido, então o saldo parece mais folgado do que o custo real da obra permite." : "";
+return '<section class="pv-card pv-fluxo" aria-labelledby="pv-fluxo-t">' + W("Fluxo de caixa e saldo", Ta + Ya, "", "pv-fluxo-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + Wa + Xa + "</div></section>";
+}
+function ea(Ma, Na, Oa, Pa) {
+return '<div class="pn-seg pv-seg2" role="group" aria-label="Escolher o ranking">' + Pa.map(function (Qa) { var Ra = Oa === Qa[0]; return '<button type="button" class="pn-seg-b' + (Ra ? " on" : "") + '" aria-pressed="' + (Ra ? "true" : "false") + '" data-gacao="' + Ma + '" data-grupo="' + Na + '" data-value="' + Qa[0] + '">' + Qa[1] + "</button>"; }).join("") + "</div>";
+}
+function fa(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = (Na.top && Na.top.obras) === "custo" ? "custo" : "faturamento";
+var Pa = Oa === "custo" ? Ma.porObra.map(function (Sa) { return { id: Sa.id, rotulo: Sa.nome, valor: Sa.valor, cor: "var(--graf-b)" }; }) : (Ma.topFaturamento || []).map(function (Sa) { return { id: Sa.id, rotulo: Sa.nome, valor: Sa.valor, cor: "var(--graf-a)" }; });
+var Qa = Oa === "custo" ? "As obras que mais gastaram, em dinheiro pago " + Na.periodoRotulo + ". Clique numa obra para ver só ela no painel." : "As obras que mais receberam, acumulado desde o início (regime de caixa). Clique numa obra para ver só ela no painel.";
+var Ra = Pa.length ? A(Pa, { tom: Oa === "custo" ? "laranja" : "verde", gt: Na.gt, rotuloValor: Oa === "custo" ? "Pago no período" : "Recebido (acumulado)", fmtExato: Na.fmtMoeda }) : t(Oa === "custo" ? "Sem despesa paga com obra" : "Nenhuma obra recebeu ainda", "Escolha a obra ao lançar a receita ou a despesa e o ranking aparece aqui.");
+return '<section class="pv-card pv-topobras" aria-labelledby="pv-tob-t">' + W("Top 10 obras", Qa, ea("painel-top", "obras", Oa, [["faturamento", "Faturamento"], ["custo", "Custo"]]), "pv-tob-t") + Ra + "</section>";
+}
+function ga(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = (Na.top && Na.top.desp) === "abertas" ? "abertas" : "pagas", Pa = Ma.topFornecedores || { pagas: [], abertas: [] };
+var Qa = (Oa === "abertas" ? Pa.abertas : Pa.pagas).map(function (Ta) { return { rotulo: Ta.rotulo, valor: Ta.valor, cor: Oa === "abertas" ? "var(--graf-d)" : "var(--cat-material)" }; });
+var Ra = Oa === "abertas" ? "Os fornecedores (ou descrições) com mais contas ainda em aberto, somando tudo que falta pagar." : "Os fornecedores (ou descrições) que mais receberam em dinheiro pago " + Na.periodoRotulo + ". O nome é o do fornecedor do lançamento; sem ele, a descrição.";
+var Sa = Qa.length ? A(Qa, { tom: Oa === "abertas" ? "roxo" : "laranja", gt: Na.gt, rotuloValor: Oa === "abertas" ? "Em aberto" : "Pago no período", fmtExato: Na.fmtMoeda }) : t(Oa === "abertas" ? "Nada em aberto" : "Sem despesa paga no período", "Lance as despesas com o fornecedor e o ranking aparece aqui.");
+return '<section class="pv-card pv-topdesp" aria-labelledby="pv-tdp-t">' + W("Top 10 fornecedores e contas", Ra, ea("painel-top", "desp", Oa, [["pagas", "Pagos"], ["abertas", "A pagar"]]), "pv-tdp-t") + Sa + "</section>";
+}
+function ha(Ma, Na, Oa, Pa) {
+var Qa = 48, Ra = 20, Sa = 2 * Math.PI * Qa, Ta = 0, Ua = "", Va = "", Wa = Na > 0 ? Na : 1;
+Ma.forEach(function (Ya, Za) {
+var _a = Ya.valor / Wa * Sa, $a = Ma.length > 1 ? 2.5 : 0, ab = Math.max(0.6, _a - $a), bb = Math.round(Ya.valor / Wa * 100);
+Ua += '<circle class="pv-fatia" cx="70" cy="70" r="' + Qa + '" fill="none" stroke="' + Ya.cor + '" stroke-width="' + Ra + '" stroke-dasharray="' + g(ab, 2) + " " + g(Sa, 2) + '" stroke-dashoffset="' + g(-Ta, 2) + '" transform="rotate(-90 70 70)" data-gt-serie="k' + Za + '" data-gt-k="' + Za + '" tabindex="0" role="img" aria-label="' + b(Ya.rotulo + ": " + d(Ya.valor) + ", " + bb + "%") + '" data-gacao="graf-ir" data-destino="financeiro"'
++ Pa.gt(Ya.rotulo, [["Pago no período", Pa.fmtMoeda(Ya.valor), Ya.cor], ["Parte do total", bb + "%"]], "Clique: abrir o Financeiro") + "/>";
+if (bb >= 7) { var cb = (Ta + _a / 2) / Sa * 2 * Math.PI - Math.PI / 2; Va += '<text class="pv-d-pct" data-gt-serie="k' + Za + '" x="' + g(70 + Qa * Math.cos(cb), 1) + '" y="' + g(70 + Qa * Math.sin(cb) + 3.5, 1) + '" text-anchor="middle">' + bb + "%</text>"; }
+Ta += _a;
+});
+var Xa = Ma.map(function (Ya, Za) {
+var _a = Math.round(Ya.valor / Wa * 100);
+return '<li data-gt-k="' + Za + '"><button type="button" class="pv-dl-b" data-gt-serie-bt="k' + Za + '" aria-pressed="true" title="Mostrar ou esconder: ' + b(Ya.rotulo) + '"><i style="background:' + Ya.cor + '"></i><span class="pv-dl-n">' + b(Ya.rotulo) + '</span><b class="pv-tn">' + b(d(Ya.valor)) + '</b><em class="pv-tn">' + (_a === 0 && Ya.valor > 0 ? "<1" : _a) + "%</em></button></li>";
+}).join("");
+return '<div class="pv-donut" data-gt-grafico><svg viewBox="0 0 140 140" role="img" aria-label="' + b(Oa.rotulo + " " + Oa.valor + ": " + Ma.map(function (Ya) { return Ya.rotulo + " " + Math.round(Ya.valor / Wa * 100) + "%"; }).join(", ")) + '"><circle cx="70" cy="70" r="' + Qa + '" fill="none" class="pv-trilho-d" stroke-width="' + Ra + '"/>' + Ua + Va
++ (function () { var Ya = String(Oa.valor).split("\u00a0"), Za = Ya.length >= 3 ? Ya[0] + " " + Ya[1] : Oa.valor, _a = (Ya.length >= 3 ? Ya[2] + " " : "") + Oa.rotulo; return '<text class="pv-d-val" x="70" y="68" text-anchor="middle">' + b(Za) + '</text><text class="pv-d-rot" x="70" y="83" text-anchor="middle">' + b(_a) + "</text>"; })() + '</svg><ul class="pv-dl">' + Xa + "</ul></div>";
+}
+function ia(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Ma.caixa, Pa = Ma.categorias.map(function (Ra) { return { rotulo: Na.catRotulo(Ra.cat), valor: Ra.valor, cor: Na.catCor(Ra.cat) }; });
+if (Pa.length > 6) { var Qa = Pa.slice(5).reduce(function (Ra, Sa) { return Ra + Sa.valor; }, 0); Pa = Pa.slice(0, 5).concat([{ rotulo: "Outras categorias", valor: Qa, cor: "var(--cat-outros)" }]); }
+return '<section class="pv-card pv-composicao" aria-labelledby="pv-cat-t">' + W("Despesas por categoria", "Dinheiro pago " + Na.periodoRotulo + ", dividido pela categoria do lançamento. Clique numa fatia para abrir o Financeiro; clique na legenda para esconder uma categoria.", "", "pv-cat-t")
++ (Pa.length ? ha(Pa, Oa.pago, { rotulo: "pago", valor: d(Oa.pago) }, Na) : t("Sem despesa paga no período", "Lance as despesas pagas no Financeiro, com a categoria, e a divisão aparece aqui.")) + "</section>";
+}
+function ja(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Na.metas.margem, Pa = Ma.caixa.porMes || [], Qa = Pa.filter(function (_a) { return _a.comDado; }), Ra = Pa.length - Qa.length;
+var Sa = [];
+if (Qa.some(function (_a) { return _a.incompleto; })) Sa.push("Marcador tracejado com asterisco: custo pago abaixo de 15% do recebido, o número ainda não é margem de verdade e não entra na curva.");
+if (Qa.some(function (_a) { return _a.lucratividade === null; })) Sa.push("Mês só com receita ou só com despesa não tem lucratividade para calcular e fica sem ponto.");
+if (Ra > 0) Sa.push(f(Ra, "mês sem nenhum lançamento ficou", "meses sem nenhum lançamento ficaram") + " fora do gráfico.");
+var Ta = "Resultado sobre o recebido, mês a mês, contra a meta de margem (a faixa verde é a zona acima da meta). " + Sa.join(" ");
+if (!Qa.length) return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + W(V(Na, "lucro", "Lucratividade por mês"), Ta, "", "pv-luc-t") + t("Nenhum mês com lançamento no período", "Quando houver receita e despesa pagas no mesmo mês, a lucratividade dele aparece aqui.") + "</section>";
+var Ua = Qa.map(function (_a) { return (_a.lucratividade !== null && !_a.incompleto) ? _a.lucratividade : null; });
+var Va = Qa.map(function (_a) { return (_a.lucratividade !== null && _a.incompleto) ? _a.lucratividade : null; });
+var Wa = Qa.map(function (_a) {
+var $a = C(_a.mes), ab = _a.lucratividade, bb = [["Recebido", Na.fmtMoeda(_a.recebido), "var(--graf-a)"], ["Pago", Na.fmtMoeda(_a.pago), "var(--graf-b)"]];
+if (ab === null) bb.push(["Lucratividade", _a.recebido > 0 ? "sem custo lançado" : "sem receita"]); else { bb.push(["Lucratividade", h(ab, 0) + "%"], ["Meta de margem", Oa + "%"]); if (_a.incompleto) bb.push(["Atenção", "custo pago abaixo de 15% do recebido: o número não é margem de verdade"]); }
+return { t: $a, l: bb, r: "", aria: $a + ": " + (ab === null ? "sem custo lançado" : "lucratividade " + ab + "%") };
+});
+var Xa = function (_a) { return h(_a, 0) + "%"; };
+var Ya = z({ largura: X(Na, 6), altura: 152, rotulosX: Qa.map(function (_a) { return C(_a.mes); }), min: Math.min(0, Math.min.apply(null, Qa.map(function (_a) { return _a.lucratividade === null ? 0 : _a.lucratividade; }))),
+series: [{ id: "a", cor: "var(--verde)", valores: Ua, fmt: Xa }, { id: "c", cor: "var(--texto-fraco)", valores: Va, area: false, fmt: function (_a) { return Xa(_a) + "*"; } }],
+ticks: 5, fmt: function (_a) { return Math.round(_a) + "%"; }, meta: { v: Oa, txt: "meta " + Oa + "%" }, tips: Wa,
+resumo: "Lucratividade por mês: " + Qa.map(function (_a) { return C(_a.mes) + " " + (_a.lucratividade === null ? "sem custo lançado" : _a.lucratividade + "%" + (_a.incompleto ? " (custo incompleto)" : "")); }).join(", ") + ". Meta " + Oa + "%.", gt: function (_a) { return Na.gt(_a.t, _a.l, _a.r); } });
+var Za = "";
+if (Na.modelo === "c") Za = B([{ serie: "a", rotulo: "Lucratividade (resultado ÷ recebido)", forma: "linha", cor: "var(--verde)" }].concat(Va.some(function (_a) { return _a !== null; }) ? [{ serie: "c", rotulo: "Custo incompleto (*)", forma: "tracejada", cor: "var(--texto-fraco)" }] : []));
+return '<section class="pv-card pv-lucro" aria-labelledby="pv-luc-t">' + W(V(Na, "lucro", "Lucratividade por mês"), Ta, "", "pv-luc-t") + '<div class="gt-graf pv-graf-box" data-gt-grafico>' + Ya + "</div>" + Za + "</section>";
+}
+function ka(Ma, Na, Oa, Pa, Qa) { return '<button type="button" class="pv-chipseg' + (Pa ? " on" : "") + '" data-gacao="' + Ma + '" data-value="' + b(Na) + '" aria-pressed="' + (Pa ? "true" : "false") + '"' + (Qa || "") + ">" + b(Oa) + "</button>"; }
+function la(Ma, Na) {
+var Oa = Na.seg || {};
+var Pa = '<section class="pv-seg" aria-label="Filtros do painel">';
+Pa += '<div class="pv-seg-g"><span class="pv-seg-t">Período</span><div class="pv-seg-c">' + ["mes", "6m", "ano", "tudo"].map(function (Qa) { return ka("dash-periodo", Qa, { mes: "Este mês", "6m": "6 meses", ano: "Este ano", tudo: "Tudo" }[Qa], Oa.per === Qa); }).join("") + "</div></div>";
+if (Na.podeFin) Pa += '<div class="pv-seg-g"><span class="pv-seg-t">Comparar com</span><div class="pv-seg-c">' + ka("dash-cmp", "anterior", "Período anterior", Oa.cmp === "anterior", Oa.cmpOff ? " disabled" : "") + ka("dash-cmp", "ano", "Ano passado", Oa.cmp === "ano", Oa.cmpOff ? " disabled" : "") + "</div></div>";
+Pa += '<div class="pv-seg-g pv-seg-obra"><span class="pv-seg-t">Obra</span><div class="pv-seg-c">' + (Oa.obraHtml || "") + "</div></div>";
+Pa += '<div class="pv-seg-g"><span class="pv-seg-t">Status das obras</span><div class="pv-seg-c">' + ["todas", "andamento", "planejamento", "pausada", "concluida"].map(function (Qa) { return ka("painel-status", Qa, K[Qa], (Oa.status || "todas") === Qa); }).join("") + "</div></div>";
+return Pa + "</section>";
+}
+function ma(Ma, Na) {
+var Oa = Na.topo || {}, Pa = '<span class="mod-ic" aria-hidden="true">' + (Na.icone ? Na.icone("dashboard") : "") + "</span>";
+var Qa = '<div class="pn-seg pv-modelo" role="group" aria-label="Modelo do painel">' + [["c", "Executivo claro (padrão)"], ["a", "Modelo A"], ["b", "Modelo B"]].map(function (Za) { var _a = Oa.modelo === Za[0]; return '<button type="button" class="pn-seg-b' + (_a ? " on" : "") + '" aria-pressed="' + (_a ? "true" : "false") + '" data-gacao="painel-modelo" data-value="' + Za[0] + '" title="' + ({ c: "Saudação, seis indicadores, atenção necessária, gráficos e carteira, em fundo claro", a: "Executivo BI com faixa navy", b: "Central escura" })[Za[0]] + '">' + Za[1] + "</button>"; }).join("") + "</div>";
+var Ra = '<label class="pn-filtro pv-auto">Auto <select data-gacao="painel-auto" title="Atualiza sozinho a cada N minutos, enquanto o painel está aberto">' + [[0, "desligada"], [1, "1 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"]].map(function (Za) { return '<option value="' + Za[0] + '"' + (Oa.auto === Za[0] ? " selected" : "") + ">" + Za[1] + "</option>"; }).join("") + "</select></label>";
+var Sa = '<button type="button" class="pn-ctl pv-bt" data-gacao="painel-expandir" aria-pressed="' + (Oa.tv ? "true" : "false") + '" title="Tela cheia, sem o menu lateral (modo TV). Esc sai.">Expandir</button>';
+var Ta = '<button type="button" class="pn-ctl pv-bt" data-gacao="painel-reduzir" aria-pressed="' + (Oa.compacto ? "true" : "false") + '" title="' + (Oa.tv ? "Sai da tela cheia" : "Modo compacto: menos espaço entre os cartões") + '">Reduzir</button>';
+var Ua = '<button class="btn" data-gacao="painel-organizar" title="Escolher quais blocos aparecem e em que ordem">Organizar</button>';
+var Va = (typeof a.Modulo !== "undefined" && a.Modulo.SEP) || "-";
+var Wa = [Qa, Ra, Va, Sa, Ta, Ua, Va, Oa.metasHtml || "", Oa.criarDemoHtml || ""];
+var Xa = (typeof a.Modulo !== "undefined" && a.Modulo.mais) ? a.Modulo.mais(Wa) : Wa.filter(function (Za) { return Za && Za !== Va; }).join("");
+var Ya = '<div class="pv-acoes">'
++ '<div class="pv-atualiza"><button type="button" class="pv-bt pv-bt-prim" data-gacao="painel-atualizar" title="Recalcula tudo agora">Atualizar</button><span class="pv-atualiz" data-pv-atualiz aria-live="polite">Atualizado às ' + b(Oa.hora || "") + "</span></div>"
++ '<div class="pv-vistas"><button class="btn" data-gacao="painel-imprimir" title="Abre o painel numa janela de impressão; salve como PDF">Relatório</button>' + Xa + "</div></div>";
+if (Oa.modelo === "c") return '<header class="pc-cab"><div class="pc-cab-t"><h1>' + b(Oa.titulo || "Painel de Gestão") + '</h1><p class="pc-cab-sub">Aqui está o resumo da sua operação.</p><p class="pc-cab-data">' + b(Oa.dataTxt || "") + (Oa.chipHtml ? " " + Oa.chipHtml : "") + "</p></div>" + Ya + "</header>";
+return '<header class="mod-cab pv-topo"><div class="mod-tit">' + Pa + '<div><h1>Painel de Gestão</h1><p class="mod-sub">' + (Oa.subHtml || "") + "</p></div></div>" + Ya + "</header>";
+}
+function na(Ma, Na) {
+if (!Na.podeMod("orcamentos")) return "";
+var Oa = Ma.comercial;
+if (!Oa || !Oa.temDado) return '<section class="pv-card pv-comercial" aria-labelledby="pv-com-t">' + W("Comercial", "orçamentos e propostas", "", "pv-com-t")
++ t("Nenhum orçamento ainda", "Crie o primeiro orçamento: o funil, o valor médio e a conversão em venda passam a aparecer aqui.", '<button type="button" class="pn-btn pn-btn-p" data-acao="novo">Novo orçamento</button>') + "</section>";
+var Pa = Math.max.apply(null, Oa.faixas.map(function (Xa) { return Xa.valor; })) || 1;
+var Qa = Oa.faixas.filter(function (Xa) { return Xa.n > 0; }), Ra = Oa.faixas.length - Qa.length;
+var Sa = '<ol class="pv-funil">' + Qa.map(function (Xa) {
+var Ya = Xa.n ? Math.max(3, Math.round(Xa.valor / Pa * 100)) : 0;
+return '<li class="pv-fu pv-fu-' + Xa.id + (Xa.n ? "" : " pv-fu-zero") + '"><span class="pv-fu-n">' + b(Xa.rotulo) + '</span><span class="pv-fu-b"><i style="width:' + Ya + '%"></i></span><b class="pv-tn">' + Xa.n + '</b><span class="pv-fu-v pv-tn">' + (Xa.n ? b(d(Xa.valor)) : "—") + "</span></li>";
+}).join("") + "</ol>" + "";
+var Ta = Oa.conversao === null ? '<span class="pv-fraco">sem proposta enviada</span>' : h(Oa.conversao, 0) + "%";
+var Ua = '<dl class="pv-cstats">'
++ '<div><dt>Carteira</dt><dd class="pv-tn" title="Soma do preço de venda de todos os orçamentos: o mesmo número da tela Orçamentos">' + b(d(Oa.carteira)) + "</dd><small>" + b(f(Oa.total, "orçamento", "orçamentos")) + "</small></div>"
++ '<div><dt>Valor médio</dt><dd class="pv-tn">' + b(d(Oa.medio)) + "</dd><small>por orçamento</small></div>"
++ '<div><dt>Conversão</dt><dd class="pv-tn" title="Propostas aceitas dividido pelas enviadas ao cliente">' + Ta + "</dd><small>" + (Oa.enviadas ? b(Oa.aceitas + " de " + f(Oa.enviadas, "enviada", "enviadas")) : "aceitas de enviadas") + "</small></div>"
++ '<div><dt>Em aberto</dt><dd class="pv-tn">' + b(d(Oa.emAberto.valor)) + "</dd><small>" + b(f(Oa.emAberto.n, "orçamento", "orçamentos")) + "</small></div></dl>";
+var Va = Oa.top.length ? '<div class="pv-top"><h3>Maiores em aberto</h3><ol>' + Oa.top.slice(0, 5).map(function (Xa) {
+return '<li><button type="button" class="pv-top-i" data-abrir="' + b(Xa.id) + '" title="Abrir o orçamento"><span class="pv-top-n">' + b(Xa.nome || "Sem nome") + (Xa.cliente ? "<small>" + b(Xa.cliente) + "</small>" : "") + '</span><span class="pv-top-s">' + b(Xa.rotuloFaixa) + '</span><b class="pv-tn">' + b(d(Xa.valor)) + "</b></button></li>";
+}).join("") + "</ol></div>" : "";
+var Wa = Oa.semResposta.length ? b(f(Oa.semResposta.length, "proposta enviada espera", "propostas enviadas esperam")) + " resposta há mais de " + Oa.limiteSemResposta + " dias (" + b(d(Oa.semResposta.reduce(function (Xa, Ya) { return Xa + Ya.valor; }, 0))) + "). Um telefonema resolve mais que uma proposta nova." : "";
+return '<section class="pv-card pv-comercial" aria-labelledby="pv-com-t">' + W("Comercial", "Todos os orçamentos da empresa, em qualquer obra. Carteira = soma do preço de venda; conversão = aceitas ÷ enviadas ao cliente. " + Wa, '<button type="button" class="pn-ctl" data-view="orcamentos">Abrir Orçamentos</button>', "pv-com-t")
++ '<div class="pv-com-grade"><div class="pv-com-esq">' + Ua + Sa + "</div>" + Va + "</div></section>";
+}
+function oa(Ma, Na, Oa, Pa, Qa, Ra, Sa) {
+var Ta = 180, Ua = 104, Va = 90, Wa = 90, Xa = 70, Ya = Math.PI * Xa;
+var Za = Oa === null || Oa === undefined;
+var _a = Za ? 0 : Math.max(0, Math.min(1.5, Oa)) / 1.5;
+var $a = Za ? "pv-g-vazio" : (Oa >= 1 ? "pv-g-ok" : (Oa >= 0.7 ? "pv-g-aten" : "pv-g-ruim"));
+var ab = "M" + (Va - Xa) + "," + Wa + " A" + Xa + "," + Xa + " 0 0,1 " + (Va + Xa) + "," + Wa;
+var bb = Math.PI * (1 - 1 / 1.5), cb = Va + Xa * Math.cos(Math.PI - bb), db = Wa - Xa * Math.sin(Math.PI - bb), eb = Va + (Xa + 11) * Math.cos(Math.PI - bb), fb = Wa - (Xa + 11) * Math.sin(Math.PI - bb);
+return '<div class="pv-gauge ' + $a + (Ra ? " pv-g-fraco" : "") + '" data-gacao="graf-ir" data-destino="metas" tabindex="0" role="button"' + Sa.gt(Ma, [["Atingido", Na], ["Meta", Pa]], (Qa ? Qa + ". " : "") + "Clique: ajustar as metas") + '><svg viewBox="0 0 ' + Ta + " " + Ua + '" role="img" aria-label="' + b(Ma + ": " + Na + ", meta " + Pa) + '">'
++ '<path class="pv-g-trilho" d="' + ab + '"/><path class="pv-g-fill" d="' + ab + '" stroke-dasharray="' + g(Ya * _a, 1) + " " + g(Ya + 2, 1) + '"/><line class="pv-g-meta" x1="' + g(cb, 1) + '" y1="' + g(db, 1) + '" x2="' + g(eb, 1) + '" y2="' + g(fb, 1) + '"/>'
++ '<text class="pv-g-val" x="' + Va + '" y="' + (Wa - 8) + '" text-anchor="middle">' + b(Na) + "</text></svg>"
++ '<div class="pv-g-rot">' + b(Ma) + "<span>meta " + b(Pa) + "</span></div></div>";
+}
+function pa(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = Ma.caixa, Pa = Ma.metas, Qa = [], Ra = [], Sa = Oa.custoIncompleto && Oa.custoIncompleto.sim;
+Qa.push(oa("Margem de caixa", Oa.margem === null ? "—" : h(Oa.margem, 1) + "%", Oa.margem === null ? null : Pa.margem.atingido, h(Na.metas.margem, 0) + "%", Sa ? "Custo incompleto: o número ainda não é margem de verdade" : "Resultado de caixa dividido pelo recebido no período", Sa || Oa.margem === null, Na));
+if (Pa.recebimento) Qa.push(oa("Recebimento", d(Pa.recebimento.valor), Pa.recebimento.atingido, d(Pa.recebimento.meta), Na.fmtMoeda(Pa.recebimento.metaMes) + " por mês, " + f(Pa.recebimento.meses, "mês", "meses"), false, Na));
+else Ra.push('<button type="button" class="pv-chip-meta" data-gacao="dash-metas">Definir meta de recebimento</button>');
+if (Pa.ppc.valor !== null) Qa.push(oa("PPC da semana", Pa.ppc.valor + "%", Pa.ppc.atingido, h(Na.metas.ppc, 0) + "%", "Tarefas feitas sobre as comprometidas na semana do Last Planner", false, Na));
+return '<section class="pv-card pv-metas" aria-labelledby="pv-met-t">' + W("Metas", "O arco vai até 150% da meta; a marca é a meta. Meta indefinida vira o botão “Definir meta”.", '<button type="button" class="pn-ctl" data-gacao="dash-metas">Ajustar metas</button>', "pv-met-t")
++ '<div class="pv-gauges">' + Qa.join("") + "</div>" + (Ra.length ? '<div class="pv-chips-meta">' + Ra.join("") + "</div>" : "") + "</section>";
+}
+function qa(Ma, Na) {
+var Oa = Ma.agenda, Pa = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+var Qa = { vencimento: "Pagar", entrega: "Entrega da obra", medicao: "Medição", recebimento: "Receber", compra: "Compra", tarefa: "Tarefa" };
+var Ra = function (Wa) {
+if (Wa.tipo === "vencimento" || Wa.tipo === "recebimento") return !!Na.podeFin;
+if (Wa.tipo === "medicao") return Na.podeMod("medicoes");
+if (Wa.tipo === "compra") return Na.podeMod("compras");
+if (Wa.tipo === "tarefa") return Na.podeMod("tarefas");
+return true;
+};
+var Sa = 0;
+var Ta = (Oa.dias || []).map(function (Wa) { var Xa = Wa.eventos.filter(Ra); Sa += Xa.length; return { d: Wa, evs: Xa }; }).filter(function (Wa) { return Wa.evs.length; });
+var Ua = Ta.map(function (Wa) {
+var Xa = new Date(Wa.d.data + "T00:00:00"), Ya = (Wa.d.hoje ? "Hoje" : Pa[Xa.getDay()]) + " " + Wa.d.data.slice(8, 10);
+var Za = Wa.evs.slice(0, 4).map(function (_a) {
+var $a = _a.view ? ' data-view="' + b(_a.view) + '"' : "";
+var ab = _a.titulo + (_a.obraNome && _a.obraNome !== _a.titulo ? ", " + _a.obraNome : "") + (_a.detalhe ? ", " + _a.detalhe : "");
+return '<button type="button" class="pv-ev pv-ev-' + b(_a.tipo) + '"' + $a + ' title="' + b(Qa[_a.tipo] + ": " + ab) + '"><i aria-hidden="true"></i><span class="pv-ev-t"><b>' + b(Qa[_a.tipo] || "") + "</b> " + b(_a.titulo) + "</span>"
++ (_a.valor && Na.podeFin ? '<span class="pv-ev-v pv-tn">' + b(d(_a.valor)) + "</span>" : "") + "</button>";
+}).join("") + (Wa.evs.length > 4 ? '<span class="pv-ev-mais">+' + (Wa.evs.length - 4) + " mais</span>" : "");
+return '<li class="pv-dia' + (Wa.d.hoje ? " pv-dia-hoje" : "") + '"><span class="pv-dia-r">' + b(Ya) + '</span><div class="pv-dia-e">' + Za + "</div></li>";
+});
+var Va = [];
+if (Na.podeFin && Oa.atrasados && Oa.atrasados.contas.n) Va.push('<button type="button" class="pv-chip pv-chip-alerta" data-view="financeiro"><b>' + b(d(Oa.atrasados.contas.valor)) + "</b> em " + b(f(Oa.atrasados.contas.n, "conta já vencida", "contas já vencidas")) + "</button>");
+if (Na.podeMod("tarefas") && Oa.atrasados && Oa.atrasados.tarefas) Va.push('<button type="button" class="pv-chip pv-chip-alerta" data-view="tarefas"><b>' + b(f(Oa.atrasados.tarefas, "tarefa atrasada", "tarefas atrasadas")) + "</b></button>");
+if (Na.podeMod("medicoes") && Oa.medicoesAAprovar) Va.push('<button type="button" class="pv-chip pv-chip-aviso" data-view="medicoes"><b>' + b(f(Oa.medicoesAAprovar, "medição", "medições")) + "</b> a aprovar</button>");
+return '<section class="pv-card pv-agenda" aria-labelledby="pv-ag-t">' + W("Próximos 7 dias", Sa ? b(f(Sa, "compromisso", "compromissos")) + " com data" : "", "", "pv-ag-t")
++ (Va.length ? '<div class="pv-chips"><span class="pv-chips-r">Já passou ou espera por você</span>' + Va.join("") + "</div>" : "")
++ (Ua.length ? '<ol class="pv-semana">' + Ua.join("") + "</ol>" : '<p class="pv-vazio-linha-t">Nada marcado nos próximos 7 dias.</p>') + "</section>";
+}
+function ra(Ma, Na) {
+var Oa = Ma.operacao, Pa = [], Qa = [], Ra = Na.podeMod;
+var Sa = function (Va, Wa, Xa, Ya, Za) { return '<li><button type="button" class="pv-op" ' + Za + '><span class="pv-op-r">' + Va + '</span><b class="pv-op-v pv-tn">' + Wa + "</b>" + (Xa ? '<span class="pv-op-s' + (Ya ? " " + Ya : "") + '">' + Xa + "</span>" : "") + "</button></li>"; };
+if (Ra("medicoes")) Pa.push(Sa("Medições a aprovar", Oa.medicoesAAprovar, Oa.aprovadasSemPgto.n ? b(f(Oa.aprovadasSemPgto.n, "aprovada aguarda", "aprovadas aguardam")) + " pagamento" : "", "", 'data-view="medicoes"'));
+if (Oa.pendentes && Oa.pendentes.total) {
+var Ta = [];
+if (Oa.pendentes.medicoes) Ta.push(f(Oa.pendentes.medicoes, "medição", "medições"));
+if (Oa.pendentes.compras) Ta.push(f(Oa.pendentes.compras, "pedido", "pedidos"));
+if (Oa.pendentes.requisicoes) Ta.push(f(Oa.pendentes.requisicoes, "requisição", "requisições"));
+if (Oa.pendentes.producao) Ta.push(Oa.pendentes.producao + " de produção");
+var Ua = Oa.pendentes.medicoes ? "medicoes" : (Oa.pendentes.compras ? "compras" : (Oa.pendentes.requisicoes ? "requisicoes" : "producao"));
+Pa.push(Sa("Pendentes de aprovação", Oa.pendentes.total, b(Ta.join(", ") + (Ma.filtrado ? ", de todas as obras" : "")), "pv-op-aviso", 'data-view="' + Ua + '"'));
+}
+if (Ra("compras")) Pa.push(Sa("Compras em aberto", Oa.comprasAbertas, "requisições e pedidos", "", 'data-view="compras"'));
+if (Oa.lp) {
+Pa.push(Sa("Last Planner, semana", (Oa.lp.ppc === null ? "—" : Math.round(Oa.lp.ppc * 100) + "%") + " <small>PPC</small>", b(Oa.lp.impedida ? f(Oa.lp.impedida, "impedimento", "impedimentos") + ", " + Oa.lp.execucao + " em execução" : Oa.lp.execucao + " em execução, " + f(Oa.lp.liberada, "liberada", "liberadas")), Oa.lp.impedida ? "pv-op-alerta" : "", 'data-view="lastplanner"'));
+Qa.push('<details class="pv-detalhe"><summary>Last Planner da semana</summary><div class="pv-detalhe-c"><dl class="pv-fatos">'
++ "<div><dt>PPC</dt><dd class=\"pv-tn" + (Oa.lp.ppc === null ? " pv-fraco" : (Oa.lp.ppc * 100 >= Na.metas.ppc ? " pv-ok" : " pv-ruim")) + '">' + (Oa.lp.ppc === null ? "—" : Math.round(Oa.lp.ppc * 100) + "%") + "</dd></div>"
++ '<div><dt>Feitas e comprometidas</dt><dd class="pv-tn">' + Oa.lp.feitas + " de " + Oa.lp.comprometidas + "</dd></div><div><dt>Em execução</dt><dd class=\"pv-tn\">" + Oa.lp.execucao + "</dd></div><div><dt>Liberadas</dt><dd class=\"pv-tn\">" + Oa.lp.liberada + "</dd></div>"
++ '<div><dt>Impedimentos</dt><dd class="pv-tn' + (Oa.lp.impedida ? " pv-alerta" : " pv-ok") + '">' + Oa.lp.impedida + '</dd></div></dl><button type="button" class="pn-btn" data-view="lastplanner">Abrir o quadro</button></div></details>');
+}
+if (Oa.tarefas && (Oa.tarefas.afazer || Oa.tarefas.atrasadas)) Pa.push(Sa("Tarefas", Oa.tarefas.afazer + " <small>a fazer</small>", Oa.tarefas.atrasadas ? b(f(Oa.tarefas.atrasadas, "atrasada", "atrasadas")) : "", Oa.tarefas.atrasadas ? "pv-op-alerta" : "", 'data-view="tarefas"'));
+if (Ra("rdo")) Pa.push(Sa("Diários (RDO)", Oa.rdos, "", "", 'data-view="rdo"'));
+if (Oa.m2) {
+Pa.push(Sa("Executado nos diários", b(h(Oa.m2.executado, 0)) + " <small>m²</small>", b(h(Oa.m2.atribuido, 0)) + " m² com dono e aprovados", "", 'data-view="producao"'));
+if (Oa.m2.porServico && Oa.m2.porServico.length) Qa.push('<details class="pv-detalhe"><summary>Metragem por serviço</summary><div class="pv-detalhe-c">' + (Na.barH ? Na.barH(Oa.m2.porServico) : "") + (Oa.m2.aviso ? '<p class="pv-nota">' + b(Oa.m2.aviso) + "</p>" : "") + "</div></details>");
+}
+if (Oa.retencao > 0 && Na.podeFin) Pa.push(Sa("Retenção presa", b(d(Oa.retencao)), "em contratos vivos", "", 'data-gacao="abrir-retencao"'));
+if (!Pa.length) return "";
+return '<section class="pv-card pv-operacao" aria-labelledby="pv-op-t">' + W("Operação", "Contadores de " + (Na.escopoRotulo || "todas as obras") + ". Last Planner e metragem expandem abaixo.", "", "pv-op-t") + '<ul class="pv-ops" aria-label="Contadores de operação">' + Pa.join("") + "</ul>" + (Qa.length ? '<div class="pv-detalhes">' + Qa.join("") + "</div>" : "") + "</section>";
+}
+function sa(Ma) {
+var Na = [], Oa = 0;
+while (Oa < Ma.length) {
+var Pa = Ma[Oa];
+if (Pa.larg === "meia" && Ma[Oa + 1] && Ma[Oa + 1].larg === "meia") { Na.push({ tipo: "par", itens: [Pa, Ma[Oa + 1]] }); Oa += 2; }
+else { Na.push({ tipo: "cheia", itens: [Pa] }); Oa++; }
+}
+return Na;
+}
+function ta(Ma, Na, Oa) {
+if (!Na || !Na.length) return "";
+var Pa = Na.map(function (Sa) { return Sa.id; });
+if (Pa.indexOf(Oa) < 0) Oa = Pa[0];
+var Qa = Na.map(function (Sa) {
+var Ta = Sa.id === Oa;
+return '<button type="button" class="pn-seg-b' + (Ta ? " on" : "") + '" aria-pressed="' + (Ta ? "true" : "false") + '" data-gacao="painel-aba" data-grupo="' + b(Ma.id) + '" data-value="' + b(Sa.id) + '">' + b((Ma.rotulos && Ma.rotulos[Sa.id]) || Sa.id) + "</button>";
+}).join("");
+var Ra = Na.map(function (Sa) { return '<div class="pv-aba-p" data-bloco="' + b(Sa.id) + '"' + (Sa.id === Oa ? "" : " hidden") + ">" + Sa.html + "</div>"; }).join("");
+return '<div class="pv-abas-cartao" data-abas="' + b(Ma.id) + '"><div class="pn-seg pv-abas" role="group" aria-label="' + b(Ma.nome) + ': escolher o gráfico">' + Qa + "</div>" + Ra + "</div>";
+}
+function ua(Ma) { var Na = String(Ma || ""); return /^\d{4}-\d{2}-\d{2}/.test(Na) ? Na.slice(8, 10) + "/" + Na.slice(5, 7) + "/" + Na.slice(0, 4) : ""; }
+var va = function (Ma) { return '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + Ma + "</svg>"; };
+var wa = {
+critico: va('<path d="M8 1.8 15 14H1z"/><path d="M8 6.2v3.6M8 12v.1"/>'),
+atencao: va('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.8v4M8 11v.1"/>'),
+prazo: va('<circle cx="8" cy="8" r="6.4"/><path d="M8 4.6V8l2.5 1.7"/>')
+};
+var xa = {
+normal: va('<circle cx="8" cy="8" r="6.4"/><path d="M5.2 8.2 7.2 10.2 10.9 6"/>'),
+atencao: wa.atencao,
+atrasada: wa.critico,
+concluida: va('<path d="M3.5 14V2.5"/><path d="M3.5 3h8.5l-2 3 2 3H3.5"/>')
+};
+var ya = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function za(Ma) {
+var Na = (Ma.seg && Ma.seg.per) || "6m", Oa = { mes: "Mês", "6m": "6 meses", ano: "Ano", tudo: "Tudo" };
+return '<div class="pc-per" role="group" aria-label="Período mostrado neste gráfico">' + ["mes", "6m", "ano", "tudo"].map(function (Pa) {
+var Qa = Na === Pa;
+return '<button type="button" class="pc-per-b' + (Qa ? " on" : "") + '" data-gacao="dash-periodo" data-value="' + Pa + '" aria-pressed="' + (Qa ? "true" : "false") + '">' + Oa[Pa] + "</button>";
+}).join("") + "</div>";
+}
+function Aa(Ma, Na, Oa) {
+var Pa = Ma.tipo === "pct" ? (Ma.valor === null ? "—" : h(Ma.valor, 1) + "%") : (Ma.tipo === "n" ? String(Ma.valor) : d(Ma.valor));
+var Qa = Ma.id === "margem", Ra = Qa && Ma.custoIncompleto && Ma.custoIncompleto.sim, Sa = Qa && (Ma.valor === null || Ra);
+var Ta = [], Ua = "", Va = "", Wa = "";
+if (Ma.tipo === "moeda") Ta.push(["Valor exato", Oa.fmtMoeda(Ma.valor)]);
+if (Qa) Ta.push(["Meta", h(Ma.meta, 0) + "%"]);
+if (Ma.vencido) Ta.push(["Vencido", Oa.fmtMoeda(Ma.vencido.valor)]);
+var Xa = "";
+if (Ra) {
+var Ya = Ma.custoIncompleto.motivo === "sem-custo" ? "Nenhum custo pago lançado no período." : "O custo pago é " + Math.round(Ma.custoIncompleto.razao * 100) + "% do recebido. Abaixo de 15% a margem ainda não é confiável.";
+Xa = '<span class="pv-selo pv-selo-aviso" title="' + b(Ya) + '">custo incompleto</span>';
+Ta.push(["Atenção", Ya]);
+}
+if (Ma.financeiro) {
+Ua = Ma.delta ? r(Ma.delta) : '<span class="pc-k-sem">sem comparação no período</span>';
+if (Ma.vencido) Va = '<span class="pc-k-venc">' + wa.critico + "<b>" + b(d(Ma.vencido.valor)) + "</b> " + b(f(Ma.vencido.n, "vencida", "vencidas")) + "</span>";
+else if (Ma.sub) Va = '<span class="pc-k-sub">' + b(Ma.sub) + "</span>";
+} else if (Ma.id === "obrasAtivas") {
+Ua = '<span class="pc-k-cmp">de ' + b(f(Ma.de, "obra", "obras")) + " cadastradas</span>";
+Va = Ma.atrasadas > 0 ? '<span class="pc-k-venc">' + wa.critico + "<b>" + Ma.atrasadas + "</b> " + (Ma.atrasadas === 1 ? "atrasada" : "atrasadas") + "</span>" : '<span class="pc-k-sub">nenhuma atrasada</span>';
+} else {
+var Za = [["critico", Ma.critico, Ma.critico === 1 ? "crítico" : "críticos"], ["atencao", Ma.atencao, "atenção"], ["prazo", Ma.prazo, "prazo"]].filter(function (_a) { return _a[1] > 0; });
+Ua = Za.length ? '<span class="pc-k-niveis">' + Za.map(function (_a) { return '<span class="pc-k-nv pc-nv-' + _a[0] + '">' + wa[_a[0]] + "<b>" + _a[1] + "</b> " + _a[2] + "</span>"; }).join("") + "</span>" : '<span class="pc-k-cmp">nada esperando você</span>';
+}
+if (Ma.ir === "fila") Wa = '<button type="button" class="pc-k-ver" data-gacao="painel-fila-abrir">Ver detalhes' + ya + "</button>";
+else if (Ma.ir === "financeiro") Wa = '<button type="button" class="pc-k-ver" data-gacao="graf-ir" data-destino="financeiro">Ver detalhes' + ya + "</button>";
+else Wa = '<button type="button" class="pc-k-ver" data-view="' + b(Ma.ir) + '">Ver detalhes' + ya + "</button>";
+return '<li class="pc-kpi pc-k-' + Ma.id + (Sa ? " pc-kpi-fraco" : "") + (Ma.tom === "neg" ? " pc-kpi-neg" : "") + '"><div class="pc-k-topo"><span class="pc-k-r">' + b(Ma.rotulo) + Xa + "</span>" + U(Ma.rotulo, Ma.ajuda, Ta)
++ '<span class="pc-k-ic" aria-hidden="true">' + Z(Ma.id) + '</span></div><div class="pc-k-v pv-tn" style="--n:' + String(Pa).length + '">' + b(Pa) + '</div><div class="pc-k-t">' + Ua + "</div>" + (Va ? '<div class="pc-k-s">' + Va + "</div>" : "") + Wa + "</li>";
+}
+function Ba(Ma, Na) {
+var Oa = c().cartoesExecutivo(Ma), Pa = [], Qa = "";
+Oa.forEach(function (Ta) {
+if (Ta.financeiro && !Na.podeFin) return;
+if (Ta.financeiro && !Na.temFin) return;
+Pa.push(Ta);
+});
+if (Na.podeFin && !Na.temFin) Qa = '<li class="pc-kpi pc-kpi-vazio"><b>Sem lançamentos no Financeiro ainda</b><p>Registre uma receita ou uma despesa e o caixa, a margem e o que falta receber e pagar aparecem aqui.</p><button type="button" class="pn-btn pn-btn-p" data-view="financeiro">Abrir o Financeiro</button></li>';
+var Ra = Ma.comparacao;
+var Sa = (Ra ? (Ra.existe ? "As variações são em relação " + Ra.rotuloPrep + " (" + D(Ra.ini) + " a " + D(Ra.fim) + "). " : "Não há lançamento pago " + Ra.rotuloPrep + " (" + D(Ra.ini) + " a " + D(Ra.fim) + "): sem variação para mostrar. ") : "Em “desde sempre” não há período para comparar. ")
++ "Onde não aparece seta, o sistema não guarda histórico para comparar (só o que está em aberto agora).";
+return '<section class="pc-kpis-sec" aria-labelledby="pc-kpis-t"><h2 class="pv-sr" id="pc-kpis-t">Indicadores principais</h2><ul class="pc-kpis">' + Qa + Pa.map(function (Ta) { return Aa(Ta, Ma, Na); }).join("") + "</ul>"
++ '<p class="pc-kpis-info">Como as variações são calculadas' + U("Variações dos indicadores", Sa) + "</p></section>";
+}
+function Ca(Ma, Na) {
+var Oa = Ma.x, Pa = Na.decisao(Oa), Qa = H(Oa, Na), Ra = c().NIVEIS_ALERTA[Ma.nivel];
+return '<li class="pc-al pc-al-' + Ma.nivel + '"><span class="pc-al-nivel">' + wa[Ma.nivel] + "<b>" + b(Ra.rotulo) + "</b></span>"
++ '<span class="pc-al-corpo"><span class="pc-al-t">' + Pa.titulo + '</span><span class="pc-al-d">' + Pa.detalhe + "</span></span>"
++ '<span class="pc-al-v pv-tn">' + b(Qa) + "</span>"
++ '<span class="pc-al-ac">' + Na.botao(Oa, Pa.botao) + '<button type="button" class="pn-btn pc-al-adiar" data-gacao="painel-adiar" data-id="' + b(Oa.chave) + '" title="Sai da fila por ' + c().DIAS_ADIAR + ' dias e volta sozinho">Adiar ' + c().DIAS_ADIAR + "d</button></span></li>";
+}
+function Da(Ma, Na) {
+var Oa = c().alertasAtencao(Ma), Pa = Oa.length, Qa = (Ma.decisoesAdiadas || []).length;
+var Ra = Pa ? b(f(Pa, "ponto espera", "pontos esperam")) + " por você" + (Ma.emJogo > 0 && Na.podeFin ? ", " + b(d(Ma.emJogo)) + " em jogo" : "") : "nada pendente";
+var Sa = (Pa || Qa) ? '<button type="button" class="pn-ctl pc-al-todas" data-gacao="painel-fila-abrir">Ver todas (' + Pa + ")</button>" : "";
+var Ta = Pa ? '<ol class="pc-alertas">' + Oa.slice(0, 6).map(function (Ua) { return Ca(Ua, Na); }).join("") + "</ol>"
+: '<p class="pc-al-vazio">Nenhuma decisão esperando você.' + (Qa ? " " + b(f(Qa, "ponto adiado volta", "pontos adiados voltam")) + " sozinho quando vencer." : "") + "</p>";
+return '<section class="pc-card pc-atencao pn-hoje" aria-labelledby="pc-at-t"><div class="pc-sec-cab"><div><h2 id="pc-at-t">Atenção necessária</h2><p class="pc-sec-sub">' + Ra + "</p></div>" + Sa + "</div>" + Ta
++ (Pa > 6 ? '<p class="pc-al-resto">Mostrando as 6 primeiras, de ' + Pa + ".</p>" : "") + "</section>";
+}
+function Ea(Ma, Na) {
+if (!Na.podeFin || !Na.temFin) return "";
+var Oa = (Ma.topFaturamento || []).map(function (Ra) { return { id: Ra.id, rotulo: Ra.nome, valor: Ra.valor, cor: "var(--graf-a)" }; });
+var Pa = "As obras que mais receberam, acumulado desde o início (regime de caixa). Não muda com o período: o recebido de cada obra é de toda a vida dela. Clique numa obra para ver só ela no painel.";
+var Qa = Oa.length ? A(Oa, { tom: "azul", gt: Na.gt, rotuloValor: "Recebido (acumulado)", fmtExato: Na.fmtMoeda }) : t("Nenhuma obra recebeu ainda", "Escolha a obra ao lançar a receita e o ranking aparece aqui.");
+return '<section class="pv-card pv-topobras" aria-labelledby="pv-tob-t">' + W("Faturamento por obra", Pa, '<span class="pc-per-fixo">acumulado desde o início</span>', "pv-tob-t") + Qa + "</section>";
+}
+function Fa(Ma, Na, Oa) {
+if (Ma === null || Ma === undefined) return '<span class="pv-fraco" title="' + b(Oa) + '">—</span>';
+var Pa = Math.max(0, Math.min(100, Ma)), Qa = Oa.split(".")[0] + ": " + Ma + "%";
+return '<span class="pc-barra pc-barra-' + Na + '" role="img" aria-label="' + b(Qa) + '" title="' + b(Qa) + '"><span class="pc-barra-t"><i style="width:' + Pa + '%"></i></span><b class="pv-tn">' + Ma + "%</b></span>";
+}
+function Ga(Ma) {
+var Na = Ma.prazo || {};
+if (Ma.status === "concluida" || Na.entregue || Ma.entregue) return '<span class="pc-prazo"><b>Entregue</b></span>';
+if (!Na.temDatas) return '<span class="pv-fraco" title="Informe o início e o término da obra para ver o prazo">—</span>';
+var Oa = Na.dias, Pa = Oa < 0 ? "vencido há " + f(-Oa, "dia", "dias") : (Oa === 0 ? "vence hoje" : "faltam " + f(Oa, "dia", "dias"));
+return '<span class="pc-prazo' + (Oa < 0 ? " pc-prazo-venc" : "") + '"><b class="pv-tn">' + b(ua(Ma.fim)) + '</b><small>' + b(Pa) + (Na.terminoSuspeito ? ", confira a data" : "") + "</small></span>";
+}
+function Ha(Ma) {
+var Na = c().statusCarteira(Ma);
+return '<span class="pc-pil pc-pil-' + Na + '">' + xa[Na] + b(c().STATUS_CARTEIRA[Na].rotulo) + "</span>";
+}
+var Ia = { andamento: "Em andamento", planejamento: "Planejamento", pausada: "Pausada", concluida: "Concluída" };
+function Ja(Ma, Na, Oa) {
+var Pa = (Ma.atencao && Ma.atencao.motivos || []).filter(function (Ua) { return Ua.cod === "vencidas" || Ua.cod === "estouro" || Ua.cod === "sem-diario"; })[0];
+var Qa = function (Ua, Va, Wa) { return '<td class="' + Va + '" data-rotulo="' + b(Ua) + '">' + Wa + "</td>"; };
+var Ra = c().progressoFinanceiro(Ma), Sa = c().statusCarteira(Ma);
+var Ta = '<th scope="row" class="pc-ob-nome"><button type="button" class="pv-ob-link" data-gopen="obras:' + b(Ma.id) + '" title="' + b(Ma.nome) + '">' + b(Ma.nome) + '</button><small class="pc-ob-cad">' + b(Ia[Ma.status] || Ma.status || "") + "</small>" + (Pa && Sa !== "concluida" ? '<small class="pv-ob-mot">' + b(Pa.texto) + "</small>" : "") + "</th>";
+return '<tr class="pv-ob pc-ob pc-ob-' + Sa + '">' + Ta
++ Qa("Progresso físico", "pc-c-bar", Fa(Ma.avanco, "fis", Ma.avanco === null || Ma.avanco === undefined ? "Sem medição lançada: o físico ainda não foi medido" : "Progresso físico medido"))
++ (Oa ? Qa("Progresso financeiro", "pc-c-bar", Fa(Ra.pct, "fin", Ra.semContrato ? "Sem contrato cadastrado: não há valor contratado para comparar com o recebido" : (Ra.acima ? "Recebido acima do valor contratado: confira se falta lançar um aditivo" : "Progresso financeiro (recebido dividido pelo contratado)")) + (Ra.acima ? '<small class="pv-sc">acima do contratado</small>' : "")) : "")
++ Qa("Prazo", "pc-c-prazo", Ga(Ma))
++ (Oa ? Qa("Valor contratado", "pv-num", Ma.contratado > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.contratado)) + '">' + b(d(Ma.contratado)) + "</span>" : (Ma.base > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.base) + " (valor cadastrado na obra, sem contrato)") + '">' + b(d(Ma.base)) + '<small class="pv-sc">sem contrato</small></span>' : '<span class="pv-fraco">—</span>'))
++ Qa("Valor recebido", "pv-num", Ma.recebido > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.recebido)) + '">' + b(d(Ma.recebido)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
++ Qa("Custos", "pv-num", Ma.custoPago > 0 ? '<span title="' + b(Na.fmtMoeda(Ma.custoPago)) + '">' + b(d(Ma.custoPago)) + "</span>" : '<span class="pv-fraco">nenhum</span>')
++ Qa("Margem", "pv-num", N(Ma, Na)) : "")
++ Qa("Status", "pc-c-status", Ha(Ma))
++ Qa("Ação", "pc-c-acao", '<button type="button" class="pn-btn pc-ver" data-gopen="obras:' + b(Ma.id) + '" aria-label="Ver detalhes de ' + b(Ma.nome) + '">Ver detalhes</button>') + "</tr>";
+}
+function Ka(Ma, Na, Oa, Pa) {
+var Qa = [{ k: "nome", r: "Obra" }, { k: "fisico", r: "Progresso físico" }]
+.concat(Oa ? [{ k: "financeiro", r: "Progresso financeiro" }] : [])
+.concat([{ k: "marco", r: "Prazo" }])
+.concat(Oa ? [{ k: "contratado", r: "Valor contratado", n: 1 }, { k: "recebido", r: "Valor recebido", n: 1 }, { k: "custo", r: "Custos", n: 1 }, { k: "margem", r: "Margem", n: 1 }] : [])
+.concat([{ k: "status", r: "Status" }, { k: null, r: "Ação" }]);
+var Ra = Qa.map(function (Wa) {
+if (!Wa.k) return '<th scope="col" class="pc-th-s">' + b(Wa.r) + "</th>";
+var Xa = Ma.ordem === Wa.k, Ya = Xa ? (Ma.dir === "asc" ? "ascending" : "descending") : "none";
+return '<th scope="col" class="' + (Wa.n ? "pv-num " : "") + 'pc-th-' + Wa.k + '" aria-sort="' + Ya + '"><button type="button" class="pv-th' + (Xa ? " on" : "") + '" data-gacao="painel-obras-ordem" data-value="' + Wa.k + '" title="Ordenar por ' + b(Wa.r.toLowerCase()) + '">' + b(Wa.r)
++ '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M4 1 7 4.6H1z" fill="currentColor" opacity="' + (Xa && Ma.dir === "asc" ? 1 : 0.35) + '"/><path d="M4 11 1 7.4h6z" fill="currentColor" opacity="' + (Xa && Ma.dir === "desc" ? 1 : 0.35) + '"/></svg></button></th>';
+}).join("");
+var Sa = Ma.itens.map(function (Wa) { return Ja(Wa, Na, Oa); }).join("");
+var Ta = { b: 0, r: 0, c: 0 };
+Ma.itens.forEach(function (Wa) { Ta.b += (Wa.contratado > 0 ? Wa.contratado : (Wa.base || 0)); Ta.r += Wa.recebido || 0; Ta.c += Wa.custoPago || 0; });
+var Ua = Oa && Ma.itens.length > 1 ? '<tfoot><tr><th scope="row" colspan="4">Total de ' + f(Ma.itens.length, "obra", "obras") + '</th><td class="pv-num" data-rotulo="Valor contratado">' + b(d(Ta.b)) + '</td><td class="pv-num" data-rotulo="Valor recebido">' + b(d(Ta.r)) + '</td><td class="pv-num" data-rotulo="Custos">' + b(d(Ta.c)) + '</td><td colspan="3"></td></tr></tfoot>' : "";
+var Va = '<div class="pv-tabela-wrap pc-tabela-wrap"><table class="pv-tab pc-tab"><caption class="pv-sr">Carteira de obras: progresso físico e financeiro, prazo' + (Oa ? ", valores, custos e margem" : "") + ', status e ação</caption><thead><tr>' + Ra + "</tr></thead><tbody>" + Sa + "</tbody>" + Ua + "</table></div>";
+if (Pa) Va += '<div class="pv-vertodas"><button type="button" class="pn-ctl" data-gacao="painel-obras-mais">Ver todas as ' + (Ma.itens.length + Pa) + " obras</button></div>";
+if (Ma.semMovimento.length) {
+Va += '<details class="pv-semmov"><summary>Mais ' + f(Ma.semMovimento.length, "obra", "obras") + " sem movimento</summary><ul>"
++ Ma.semMovimento.map(function (Wa) { return '<li><button type="button" class="pv-ob-link" data-gopen="obras:' + b(Wa.id) + '">' + b(Wa.nome) + "</button>" + s(Wa.status) + "</li>"; }).join("") + "</ul></details>";
+}
+return Va;
+}
+var La = {
+periodoCab: za, tabelaC: Ka,
+blocosC: { kpis: function (Ma, Na) { S = Na; return Ba(Ma, Na); }, atencao: function (Ma, Na) { S = Na; return Da(Ma, Na); }, topobras: function (Ma, Na) { var Oa = Object.create(Na); Oa.cabExtra = ""; S = Oa; return Ea(Ma, Oa); } },
+abas: ta,
+escala: j, colocar: o, retRotulo: l, cruzaLinha: n, graficoBL: v, spark: p, delta: r, agrupar: sa, escolherFila: G,
+obrasCorpo: function (Ma, Na) { S = Na; return Q(Ma, Na); }, filaCompleta: I, duplaBarra: L,
+topo: ma, segmentadores: la, graficoArea: z, suave: w, topLista: A, icone: Z,
+blocos: (function () { var Ma = { resumo: _, kpis: aa, faturamento: ca, composicao: ia, fluxo: da, topobras: fa, topdespesas: ga, obras: R, comercial: na, lucro: ja, previsao: J, metas: pa, agenda: qa, operacao: ra }, Na = {};
+Object.keys(Ma).forEach(function (Oa) { Na[Oa] = function (Pa, Qa) { S = Qa; return Ma[Oa](Pa, Qa); }; });
+return Na; })(),
+fila: function (Ma, Na) { S = Na; return ba(Ma, Na); }
+};
+a.PainelUI = La;
+if (typeof module !== "undefined" && module.exports) module.exports = La;
 })(typeof window !== "undefined" ? window : this);

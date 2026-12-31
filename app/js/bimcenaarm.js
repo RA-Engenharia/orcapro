@@ -1,275 +1,194 @@
-/* =====================================================================
- * bimcenaarm.js — ONDE A CENA DO NATIVBIM CENA MORA (24/10/2026)
- *
- * "Salvar a cena NO PROJETO": a cena (hora, estação, materiais editados, câmeras, objetos postos, efeitos) é
- * registro da OBRA, na entidade `bim_cenas` do Store — acompanha a obra de um computador para o outro (entra na
- * nuvem, no backup e na cascata de exclusão da obra), e não fica presa às preferências deste navegador como o
- * render físico (BimRender.cfg, localStorage por obra).
- *
- * O REGISTRO: { id, obraId, nome, v, padrao, criadoEm, atualizadoEm, autor, json, miniatura }
- *   json      a cena como TEXTO. ⚠ Nunca como objeto: a cena tem lista dentro de lista (posição, quaternion…) e o
- *             Firestore recusa array dentro de array — derruba a entidade INTEIRA (memória orcapro-nuvem-lista-em-lista).
- *             Texto também deixa a cena passar pelo Store sem normalizador nenhum.
- *   padrao    UM por obra: a "última cena", gravada sozinha enquanto a pessoa trabalha (autossalvar). As cenas
- *             com nome (as que ela salvou de propósito) têm padrao:false e são o que a lista mostra.
- *   miniatura JPEG pequeno (dataURL) da cena inteira; as das câmeras vão dentro do json.
- *
- * ⚠ TETO DE 400 KB POR REGISTRO. A gravação em partes da nuvem põe cada REGISTRO inteiro numa parte de ~1 MiB
- * (js/nuvem.js, TETO_PARTE): registro maior recusa a entidade inteira e a lista para de subir com o app dizendo
- * "Sincronizado". A cena típica pesa 5–60 KB; o que a faz crescer são as miniaturas das câmeras (~6 KB × até 24).
- * Passou do teto: tira as miniaturas e AVISA (`semMiniaturas`); se ainda passar, recusa com o motivo — nunca
- * grava um registro que trava a sincronização.
- *
- * ⚠ LER NUNCA LANÇA. Json corrompido ou de versão futura (a cena foi salva por um OrçaPRO mais novo) volta como
- * `{erro}` e a tela decide; o registro continua intacto na lista (nada se apaga por não entender).
- *
- * Idempotente: salvar duas vezes a mesma coisa deixa um registro só e não mexe em `atualizadoEm` (o merge da
- * nuvem é "mais novo vence": carimbo à toa faria um aparelho atropelar o outro).
- *
- * ⚠ REVISÃO ADVERSARIAL (24/10/2026, tools/test-bimcena-nuvem-rev.js — cada item reprova sem a correção):
- *  (R1) A "ÚLTIMA CENA" QUE ESTE APARELHO NÃO ENTENDE NÃO É SOBRESCRITA NEM APAGADA. Antes, a cena de versão futura
- *       (salva por um OrçaPRO mais novo noutro computador) ou corrompida abria com o recado "ela não foi alterada" — e o
- *       `fechar` da tela gravava a cena VAZIA por cima dela, com o mesmo id (e a limpeza do padrão duplicado apagava a
- *       que sobrasse). Agora o padrão grava só sobre o mais novo LEGÍVEL; o ilegível fica como está.
- *  (R2) TETO DA LISTA INTEIRA (TETO_TOTAL). A nuvem fatia a lista em partes, mas a lista inteira tem teto (js/nuvem.js
- *       TETO_LOTE, 9 MiB): passou dele, a entidade INTEIRA para de subir — todas as cenas de todas as obras, com a tela
- *       dizendo "Sincronizado". Cena com nome não se apaga sozinha, então a lista só cresce. Agora o que faria a lista
- *       passar de TETO_TOTAL é recusado com o motivo (apague cenas antigas); o que não cresce passa sempre.
- *  (R3) FECHAR SEM MUDANÇA NÃO ATROPELA O OUTRO APARELHO (`salvarVistaPadrao`). A tela aberta aqui a manhã inteira, sem
- *       mexer, gravava no fechar a cena que leu ao abrir — por cima de uma hora de trabalho feita noutro computador e já
- *       sincronizada. Sem mudança, o fechar só leva a posição da câmera para a última cena que ESTÁ no projeto.
- *  (R4) AUTOSSALVAR COM RITMO (`esperaAutosalvar`). Cada gravação da cena sobe a lista bim_cenas INTEIRA (todas as
- *       cenas da empresa, em partes) — com 1,5 s de espera, arrastar e soltar objetos regravava megabytes a cada poucos
- *       segundos. Agora no máximo uma gravação a cada INTERVALO_AUTO; fechar, esconder a aba ou sair da página gravam
- *       na hora o que estiver pendente.
- * ES5, sem DOM. Store e Auth entram por `global`, como no resto do app.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var ENT = "bim_cenas";
-  var VERSAO = 1;                       // versão do JSON da cena que ESTE arquivo entende
-  var TETO_JSON = 400 * 1024;           // caracteres do json (ver o cabeçalho)
-  var TETO_MINIATURA = 60 * 1024;       // miniatura da cena (dataURL); acima disso fica sem
-  var NOME_PADRAO = "Última cena";
-  /* (R2) a lista inteira, em caracteres do JSON de cada registro: 6 MiB deixa folga para os 9 MiB do TETO_LOTE da nuvem
-     (que conta bytes — acento é 2) e para os outros campos */
-  var TETO_TOTAL = 6 * 1024 * 1024;
-  /* (R4) ritmo do autossalvar: espera a pessoa parar (DEBOUNCE) e nunca grava duas vezes em menos de INTERVALO */
-  var DEBOUNCE_AUTO = 1500, INTERVALO_AUTO = 20000;
-
-  function Store() { return global.Store || null; }
-  function eid() { try { return (global.Auth && global.Auth.empresaId) ? global.Auth.empresaId() : ""; } catch (e) { return ""; } }
-  function autor() {
-    try { var u = (global.Auth && global.Auth.usuario && global.Auth.usuario()) || {}; return String(u.nome || u.email || ""); } catch (e) { return ""; }
-  }
-  function txt(v) { return v == null ? "" : String(v); }
-  function log(m) { try { if (global.console && global.console.info) global.console.info("[cena] " + m); } catch (e) { /* sem console */ } }
-  function aviso(m) { try { if (global.console && global.console.warn) global.console.warn("[cena] " + m); } catch (e) { /* sem console */ } }
-  function clonar(o) { return JSON.parse(JSON.stringify(o)); }
-  function doObra(obraId) { return function (r) { return r && txt(r.obraId) === txt(obraId); }; }
-  function todas() {
-    var S = Store(); if (!S) return [];
-    try { return S.listar(eid(), ENT) || []; } catch (e) { return []; }
-  }
-  /* o registro sem o texto da cena: a lista não precisa dele (e o `json` é o que pesa) */
-  function resumo(r) {
-    var o = {}; Object.keys(r).forEach(function (k) { if (k !== "json") o[k] = r[k]; });
-    o.bytes = txt(r.json).length;
-    return o;
-  }
-  function maisNovoPrimeiro(a, b) { return txt(b.atualizadoEm).localeCompare(txt(a.atualizadoEm)); }
-
-  /* V1 → atual. Hoje só normaliza `v`; quando o formato mudar, a conversão mora aqui (uma função por salto).
-     Devolve a cena migrada (cópia) ou null se não for cena / for de versão que este arquivo não entende. */
-  function migrar(estado) {
-    if (!estado || typeof estado !== "object" || Array.isArray(estado)) return null;
-    var v = +estado.v;
-    if (!isFinite(v) || v < 1) v = 1;                 // cena sem versão = a primeira
-    if (v > VERSAO) return null;                       // de um OrçaPRO mais novo: não adivinhar
-    var o = clonar(estado);
-    o.v = VERSAO;
-    return o;
-  }
-
-  function tirarMiniaturas(e) {
-    var n = 0;
-    (e.cameras || []).forEach(function (c) { if (c && c.miniatura) { delete c.miniatura; n++; } });
-    return n;
-  }
-
-  /* ---------------------------------------------------------------- */
-  function listar(obraId, opcoes) {
-    var incluirPadrao = !!(opcoes && opcoes.padrao);
-    return todas().filter(doObra(obraId)).filter(function (r) { return incluirPadrao || !r.padrao; })
-      .sort(maisNovoPrimeiro).map(resumo);
-  }
-
-  function ler(id) {
-    var S = Store();
-    var r = null;
-    try { r = S ? S.obter(eid(), ENT, id) : null; } catch (e) { r = null; }
-    if (!r) return { registro: null, estado: null, erro: "Cena não encontrada (foi excluída em outro aparelho?)." };
-    return abrir(r);
-  }
-  function abrir(r) {
-    var bruto;
-    try { bruto = JSON.parse(txt(r.json)); }
-    catch (e) {
-      aviso("cena " + r.id + ": json ilegível (" + (e && e.message) + ")");
-      return { registro: r, estado: null, erro: "A cena \"" + txt(r.nome) + "\" está corrompida e não pôde ser aberta. Ela continua guardada; as outras cenas não foram afetadas." };
-    }
-    var m = migrar(bruto);
-    if (!m) {
-      var futura = bruto && +bruto.v > VERSAO;
-      aviso("cena " + r.id + ": " + (futura ? "versão " + bruto.v + " > " + VERSAO : "formato desconhecido"));
-      return { registro: r, estado: null, erro: futura
-        ? "A cena \"" + txt(r.nome) + "\" foi salva por uma versão mais nova do OrçaPRO. Atualize o OrçaPRO para abri-la — ela não foi alterada."
-        : "A cena \"" + txt(r.nome) + "\" não tem o formato esperado e não pôde ser aberta." };
-    }
-    return { registro: r, estado: m };
-  }
-
-  /* monta o json respeitando o teto; devolve { json } ou { erro } (+ semMiniaturas) */
-  function empacotar(estado) {
-    var e;
-    try { e = clonar(estado); } catch (x) { return { erro: "A cena tem dados que não podem ser guardados (" + (x && x.message) + ")." }; }
-    if (!e || typeof e !== "object" || Array.isArray(e)) return { erro: "Cena vazia: nada para salvar." };
-    e.v = VERSAO;
-    var json = JSON.stringify(e), semMin = false;
-    if (json.length > TETO_JSON) {
-      if (tirarMiniaturas(e)) { semMin = true; json = JSON.stringify(e); }
-    }
-    if (json.length > TETO_JSON) {
-      return { erro: "A cena ficou grande demais para guardar no projeto (" + Math.round(json.length / 1024) + " KB; o limite é " + Math.round(TETO_JSON / 1024) + " KB). Remova objetos ou câmeras e salve de novo." };
-    }
-    return { json: json, semMiniaturas: semMin };
-  }
-
-  function gravar(reg) {
-    var S = Store();
-    if (!S) return null;
-    try { return S.salvar(eid(), ENT, reg); } catch (e) { return null; }
-  }
-  var MOTIVO_CHEIO = "Não consegui guardar a cena: o armazenamento deste computador está cheio. Libere espaço (apague cenas antigas ou fotos) e tente de novo — a cena na tela continua aberta.";
-
-  function nomeNovo(obraId) {
-    var nomes = {}; todas().filter(doObra(obraId)).forEach(function (r) { nomes[txt(r.nome)] = 1; });
-    var n = todas().filter(doObra(obraId)).filter(function (r) { return !r.padrao; }).length + 1;
-    while (nomes["Cena " + n]) n++;
-    return "Cena " + n;
-  }
-
-  function tamanhoReg(r) { try { return JSON.stringify(r).length; } catch (e) { return 0; } }
-  /* o que a lista inteira ocupa sem o registro `semId` (o que vai ser substituído) */
-  function totalSem(semId) { return todas().reduce(function (a, r) { return a + (r && r.id === semId ? 0 : tamanhoReg(r)); }, 0); }
-  function legivel(r) { return !abrir(r).erro; }
-  /* (R4) quanto esperar antes de autossalvar: `agora` e `ultimo` em ms (ultimo = 0: nunca gravou nesta abertura) */
-  function esperaAutosalvar(agora, ultimo) {
-    var a = +agora || 0, u = +ultimo || 0;
-    return Math.max(DEBOUNCE_AUTO, u ? u + INTERVALO_AUTO - a : 0);
-  }
-
-  function miniaturaOk(m) { m = txt(m); return m && m.length <= TETO_MINIATURA && /^data:image\//.test(m) ? m : ""; }
-
-  /* entrada: { id?, nome?, estado, miniatura? } → { ok, id, registro, semMiniaturas?, igual? } | { ok:false, motivo } */
-  function salvar(obraId, d) {
-    d = d || {};
-    if (!txt(obraId)) return { ok: false, motivo: "Abra uma obra antes de salvar a cena: ela fica guardada no projeto da obra." };
-    if (!Store()) return { ok: false, motivo: "O armazenamento do OrçaPRO não está disponível." };
-    var emp = empacotar(d.estado);
-    if (emp.erro) return { ok: false, motivo: emp.erro };
-    var existente = null;
-    if (d.id) {
-      existente = todas().filter(function (r) { return r.id === d.id && doObra(obraId)(r); })[0] || null;
-    }
-    var nome = txt(d.nome).trim() || (existente ? txt(existente.nome) : "") || nomeNovo(obraId);
-    var mini = d.miniatura === undefined && existente ? txt(existente.miniatura) : miniaturaOk(d.miniatura);
-    if (existente && existente.json === emp.json && txt(existente.nome) === nome && txt(existente.miniatura) === mini && (d.padrao != null ? !!d.padrao : !!existente.padrao) === !!existente.padrao) {
-      return { ok: true, id: existente.id, registro: resumo(existente), igual: true, semMiniaturas: emp.semMiniaturas };
-    }
-    /* ⚠ id que já é de OUTRA obra não se reaproveita: o Store tem um registro por id e a cena da outra obra seria
-       sobrescrita em silêncio (a tela que reabre uma cena e salva em outra obra mandaria o id velho) */
-    var idLivre = d.id && !todas().some(function (r) { return r.id === d.id; });
-    var reg = existente ? clonar(existente) : { id: idLivre ? d.id : undefined, obraId: txt(obraId), criadoEm: "", autor: autor(), padrao: false };
-    if (!reg.id) delete reg.id;
-    reg.nome = nome; reg.v = VERSAO; reg.json = emp.json; reg.miniatura = mini;
-    if (d.padrao != null) reg.padrao = !!d.padrao;
-    reg.obraId = txt(obraId);
-    /* (R2) a lista inteira não passa do teto da nuvem — o que não cresce passa sempre (nunca trava a edição do que já existe) */
-    var novoTam = tamanhoReg(reg) + 64, velhoTam = existente ? tamanhoReg(existente) : 0;
-    if (novoTam > velhoTam) {
-      var total = totalSem(existente && existente.id) + novoTam;
-      if (total > TETO_TOTAL) {
-        aviso("lista bim_cenas: " + Math.round(total / 1024) + " KB > teto " + Math.round(TETO_TOTAL / 1024) + " KB — recusado");
-        return { ok: false, cheio: true, motivo: "As cenas salvas no projeto já ocupam " + String(Math.round(total / 104857.6) / 10).replace(".", ",") + " MB (o limite é " + Math.round(TETO_TOTAL / 1048576) + " MB, para todas as cenas da empresa continuarem sincronizando entre os computadores). Exclua cenas antigas (aba Cena, Cenas salvas) e salve de novo — a cena na tela continua aberta." };
-      }
-    }
-    var r = gravar(reg);
-    if (!r) return { ok: false, motivo: MOTIVO_CHEIO };
-    log((existente ? "atualizada" : "criada") + ": " + r.id + " (" + nome + ", " + Math.round(emp.json.length / 1024) + " KB)");
-    return { ok: true, id: r.id, registro: resumo(r), semMiniaturas: emp.semMiniaturas, criada: !existente };
-  }
-
-  /* a "última cena" da obra: UM registro padrao:true. Duas máquinas que gravaram a sua enquanto estavam offline
-     deixam dois depois do sync: fica o mais novo, o outro sai (não é cena que a pessoa nomeou). */
-  function padroes(obraId) { return todas().filter(doObra(obraId)).filter(function (r) { return r.padrao; }).sort(maisNovoPrimeiro); }
-  /* (R1) só os que ESTE aparelho abre: o de versão futura ou corrompido não é alvo da gravação nem da limpeza */
-  function padroesLegiveis(obraId) { return padroes(obraId).filter(legivel); }
-  function salvarPadrao(obraId, estado) {
-    var ps = padroesLegiveis(obraId), S = Store();
-    var r = salvar(obraId, { id: ps[0] && ps[0].id, nome: NOME_PADRAO, estado: estado, padrao: true });
-    if (r.ok && S) ps.forEach(function (x) { if (x.id !== r.id) { try { S.excluir(eid(), ENT, x.id); } catch (e) { /* o excesso fica para a próxima */ } } });
-    return r;
-  }
-  /* (R3) o fechar SEM mudança: só a posição da câmera, sobre a última cena que está no projeto AGORA (a que outro
-     aparelho pode ter gravado depois que esta tela abriu). Sem última cena legível, nada a fazer. */
-  function salvarVistaPadrao(obraId, vista) {
-    var ps = padroesLegiveis(obraId);
-    if (!ps.length) return { ok: true, nada: true };
-    var o = abrir(ps[0]);
-    if (!o.estado) return { ok: true, nada: true };
-    if (vista) o.estado.vista = vista;
-    return salvar(obraId, { id: ps[0].id, nome: txt(ps[0].nome) || NOME_PADRAO, estado: o.estado, padrao: true });
-  }
-  function lerPadrao(obraId) {
-    var ps = padroes(obraId);
-    if (!ps.length) return null;
-    var leg = ps.filter(legivel);
-    /* a mais nova que este aparelho abre; se a mais nova de todas é ilegível, o recado dela vai junto */
-    if (!leg.length) return abrir(ps[0]);
-    var o = abrir(leg[0]);
-    if (leg[0] !== ps[0]) o.aviso = abrir(ps[0]).erro;
-    return o;
-  }
-
-  function excluir(id) {
-    var S = Store(); if (!S) return false;
-    var existe = todas().some(function (r) { return r.id === id; });
-    if (!existe) return false;
-    var ok = false;
-    try { ok = S.excluir(eid(), ENT, id) !== false; } catch (e) { ok = false; }
-    if (ok) log("excluída: " + id);
-    return ok;
-  }
-
-  function duplicar(id) {
-    var o = ler(id);
-    if (!o.registro) return { ok: false, motivo: o.erro };
-    if (!o.estado) return { ok: false, motivo: o.erro };
-    var nomes = {}; todas().filter(doObra(o.registro.obraId)).forEach(function (r) { nomes[txt(r.nome)] = 1; });
-    var base = txt(o.registro.nome).replace(/ \(cópia( \d+)?\)$/, ""), nome = base + " (cópia)", k = 2;
-    while (nomes[nome]) nome = base + " (cópia " + (k++) + ")";
-    return salvar(o.registro.obraId, { nome: nome, estado: o.estado, miniatura: o.registro.miniatura || "" });
-  }
-
-  var BimCenaArm = {
-    ENT: ENT, VERSAO: VERSAO, TETO_JSON: TETO_JSON, TETO_MINIATURA: TETO_MINIATURA, NOME_PADRAO: NOME_PADRAO,
-    TETO_TOTAL: TETO_TOTAL, DEBOUNCE_AUTO: DEBOUNCE_AUTO, INTERVALO_AUTO: INTERVALO_AUTO,
-    listar: listar, ler: ler, salvar: salvar, salvarPadrao: salvarPadrao, lerPadrao: lerPadrao,
-    salvarVistaPadrao: salvarVistaPadrao, esperaAutosalvar: esperaAutosalvar,
-    excluir: excluir, duplicar: duplicar, migrar: migrar
-  };
-  global.BimCenaArm = BimCenaArm;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCenaArm;
+/*RA:4b22ba7f14537c6847068b2b1f3cd81b:cc20e0ddc216b97141355c56006225a0*/
+(function (a) {
+"use strict";
+var b = "bim_cenas";
+var c = 1;
+var d = 400 * 1024;
+var e = 60 * 1024;
+var f = "Última cena";
+var g = 6 * 1024 * 1024;
+var h = 1500, i = 20000;
+function j() { return a.Store || null; }
+function k() { try { return (a.Auth && a.Auth.empresaId) ? a.Auth.empresaId() : ""; } catch (R) { return ""; } }
+function l() {
+try { var R = (a.Auth && a.Auth.usuario && a.Auth.usuario()) || {}; return String(R.nome || R.email || ""); } catch (S) { return ""; }
+}
+function m(R) { return R == null ? "" : String(R); }
+function n(R) { try { if (a.console && a.console.info) a.console.info("[cena] " + R); } catch (S) { } }
+function o(R) { try { if (a.console && a.console.warn) a.console.warn("[cena] " + R); } catch (S) { } }
+function p(R) { return JSON.parse(JSON.stringify(R)); }
+function q(R) { return function (S) { return S && m(S.obraId) === m(R); }; }
+function r() {
+var R = j(); if (!R) return [];
+try { return R.listar(k(), b) || []; } catch (S) { return []; }
+}
+function s(R) {
+var S = {}; Object.keys(R).forEach(function (T) { if (T !== "json") S[T] = R[T]; });
+S.bytes = m(R.json).length;
+return S;
+}
+function t(R, S) { return m(S.atualizadoEm).localeCompare(m(R.atualizadoEm)); }
+function u(R) {
+if (!R || typeof R !== "object" || Array.isArray(R)) return null;
+var S = +R.v;
+if (!isFinite(S) || S < 1) S = 1;
+if (S > c) return null;
+var T = p(R);
+T.v = c;
+return T;
+}
+function v(R) {
+var S = 0;
+(R.cameras || []).forEach(function (T) { if (T && T.miniatura) { delete T.miniatura; S++; } });
+return S;
+}
+function w(R, S) {
+var T = !!(S && S.padrao);
+return r().filter(q(R)).filter(function (U) { return T || !U.padrao; })
+.sort(t).map(s);
+}
+function x(R) {
+var S = j();
+var T = null;
+try { T = S ? S.obter(k(), b, R) : null; } catch (U) { T = null; }
+if (!T) return { registro: null, estado: null, erro: "Cena não encontrada (foi excluída em outro aparelho?)." };
+return y(T);
+}
+function y(R) {
+var S;
+try { S = JSON.parse(m(R.json)); }
+catch (V) {
+o("cena " + R.id + ": json ilegível (" + (V && V.message) + ")");
+return { registro: R, estado: null, erro: "A cena \"" + m(R.nome) + "\" está corrompida e não pôde ser aberta. Ela continua guardada; as outras cenas não foram afetadas." };
+}
+var T = u(S);
+if (!T) {
+var U = S && +S.v > c;
+o("cena " + R.id + ": " + (U ? "versão " + S.v + " > " + c : "formato desconhecido"));
+return { registro: R, estado: null, erro: U
+? "A cena \"" + m(R.nome) + "\" foi salva por uma versão mais nova do OrçaPRO. Atualize o OrçaPRO para abri-la — ela não foi alterada."
+: "A cena \"" + m(R.nome) + "\" não tem o formato esperado e não pôde ser aberta." };
+}
+return { registro: R, estado: T };
+}
+function z(R) {
+var S;
+try { S = p(R); } catch (V) { return { erro: "A cena tem dados que não podem ser guardados (" + (V && V.message) + ")." }; }
+if (!S || typeof S !== "object" || Array.isArray(S)) return { erro: "Cena vazia: nada para salvar." };
+S.v = c;
+var T = JSON.stringify(S), U = false;
+if (T.length > d) {
+if (v(S)) { U = true; T = JSON.stringify(S); }
+}
+if (T.length > d) {
+return { erro: "A cena ficou grande demais para guardar no projeto (" + Math.round(T.length / 1024) + " KB; o limite é " + Math.round(d / 1024) + " KB). Remova objetos ou câmeras e salve de novo." };
+}
+return { json: T, semMiniaturas: U };
+}
+function A(R) {
+var S = j();
+if (!S) return null;
+try { return S.salvar(k(), b, R); } catch (T) { return null; }
+}
+var B = "Não consegui guardar a cena: o armazenamento deste computador está cheio. Libere espaço (apague cenas antigas ou fotos) e tente de novo — a cena na tela continua aberta.";
+function C(R) {
+var S = {}; r().filter(q(R)).forEach(function (U) { S[m(U.nome)] = 1; });
+var T = r().filter(q(R)).filter(function (U) { return !U.padrao; }).length + 1;
+while (S["Cena " + T]) T++;
+return "Cena " + T;
+}
+function D(R) { try { return JSON.stringify(R).length; } catch (S) { return 0; } }
+function E(R) { return r().reduce(function (S, T) { return S + (T && T.id === R ? 0 : D(T)); }, 0); }
+function F(R) { return !y(R).erro; }
+function G(R, S) {
+var T = +R || 0, U = +S || 0;
+return Math.max(h, U ? U + i - T : 0);
+}
+function H(R) { R = m(R); return R && R.length <= e && /^data:image\//.test(R) ? R : ""; }
+function I(R, S) {
+S = S || {};
+if (!m(R)) return { ok: false, motivo: "Abra uma obra antes de salvar a cena: ela fica guardada no projeto da obra." };
+if (!j()) return { ok: false, motivo: "O armazenamento do OrçaPRO não está disponível." };
+var T = z(S.estado);
+if (T.erro) return { ok: false, motivo: T.erro };
+var U = null;
+if (S.id) {
+U = r().filter(function (ba) { return ba.id === S.id && q(R)(ba); })[0] || null;
+}
+var V = m(S.nome).trim() || (U ? m(U.nome) : "") || C(R);
+var W = S.miniatura === undefined && U ? m(U.miniatura) : H(S.miniatura);
+if (U && U.json === T.json && m(U.nome) === V && m(U.miniatura) === W && (S.padrao != null ? !!S.padrao : !!U.padrao) === !!U.padrao) {
+return { ok: true, id: U.id, registro: s(U), igual: true, semMiniaturas: T.semMiniaturas };
+}
+var X = S.id && !r().some(function (ba) { return ba.id === S.id; });
+var Y = U ? p(U) : { id: X ? S.id : undefined, obraId: m(R), criadoEm: "", autor: l(), padrao: false };
+if (!Y.id) delete Y.id;
+Y.nome = V; Y.v = c; Y.json = T.json; Y.miniatura = W;
+if (S.padrao != null) Y.padrao = !!S.padrao;
+Y.obraId = m(R);
+var Z = D(Y) + 64, _ = U ? D(U) : 0;
+if (Z > _) {
+var $ = E(U && U.id) + Z;
+if ($ > g) {
+o("lista bim_cenas: " + Math.round($ / 1024) + " KB > teto " + Math.round(g / 1024) + " KB — recusado");
+return { ok: false, cheio: true, motivo: "As cenas salvas no projeto já ocupam " + String(Math.round($ / 104857.6) / 10).replace(".", ",") + " MB (o limite é " + Math.round(g / 1048576) + " MB, para todas as cenas da empresa continuarem sincronizando entre os computadores). Exclua cenas antigas (aba Cena, Cenas salvas) e salve de novo — a cena na tela continua aberta." };
+}
+}
+var aa = A(Y);
+if (!aa) return { ok: false, motivo: B };
+n((U ? "atualizada" : "criada") + ": " + aa.id + " (" + V + ", " + Math.round(T.json.length / 1024) + " KB)");
+return { ok: true, id: aa.id, registro: s(aa), semMiniaturas: T.semMiniaturas, criada: !U };
+}
+function J(R) { return r().filter(q(R)).filter(function (S) { return S.padrao; }).sort(t); }
+function K(R) { return J(R).filter(F); }
+function L(R, S) {
+var T = K(R), U = j();
+var V = I(R, { id: T[0] && T[0].id, nome: f, estado: S, padrao: true });
+if (V.ok && U) T.forEach(function (W) { if (W.id !== V.id) { try { U.excluir(k(), b, W.id); } catch (X) { } } });
+return V;
+}
+function M(R, S) {
+var T = K(R);
+if (!T.length) return { ok: true, nada: true };
+var U = y(T[0]);
+if (!U.estado) return { ok: true, nada: true };
+if (S) U.estado.vista = S;
+return I(R, { id: T[0].id, nome: m(T[0].nome) || f, estado: U.estado, padrao: true });
+}
+function N(R) {
+var S = J(R);
+if (!S.length) return null;
+var T = S.filter(F);
+if (!T.length) return y(S[0]);
+var U = y(T[0]);
+if (T[0] !== S[0]) U.aviso = y(S[0]).erro;
+return U;
+}
+function O(R) {
+var S = j(); if (!S) return false;
+var T = r().some(function (V) { return V.id === R; });
+if (!T) return false;
+var U = false;
+try { U = S.excluir(k(), b, R) !== false; } catch (V) { U = false; }
+if (U) n("excluída: " + R);
+return U;
+}
+function P(R) {
+var S = x(R);
+if (!S.registro) return { ok: false, motivo: S.erro };
+if (!S.estado) return { ok: false, motivo: S.erro };
+var T = {}; r().filter(q(S.registro.obraId)).forEach(function (X) { T[m(X.nome)] = 1; });
+var U = m(S.registro.nome).replace(/ \(cópia( \d+)?\)$/, ""), V = U + " (cópia)", W = 2;
+while (T[V]) V = U + " (cópia " + (W++) + ")";
+return I(S.registro.obraId, { nome: V, estado: S.estado, miniatura: S.registro.miniatura || "" });
+}
+var Q = {
+ENT: b, VERSAO: c, TETO_JSON: d, TETO_MINIATURA: e, NOME_PADRAO: f,
+TETO_TOTAL: g, DEBOUNCE_AUTO: h, INTERVALO_AUTO: i,
+listar: w, ler: x, salvar: I, salvarPadrao: L, lerPadrao: N,
+salvarVistaPadrao: M, esperaAutosalvar: G,
+excluir: O, duplicar: P, migrar: u
+};
+a.BimCenaArm = Q;
+if (typeof module !== "undefined" && module.exports) module.exports = Q;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

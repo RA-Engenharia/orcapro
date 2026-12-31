@@ -1,621 +1,511 @@
-/* =====================================================================
- * mobgeo.js — FERRAMENTAS DE GEOMETRIA do mobiliário e do paisagismo (motor puro, Node-testável)
- *
- * Pedido do Rogério (19/10/2026): o 3D do mobiliário não pode ser "de caixinha". A peça tem
- * PROPORÇÃO e DETALHE de produto (almofada com canto arredondado, pé cônico, tampo com
- * espessura, folha de palmeira que cai), sem pesar a cena: poucos triângulos bem colocados.
- *
- * O QUE É: um construtor de cena. `Mob.cena()` devolve um objeto onde se desenha com
- * primitivas (caixa, caixa arredondada, tronco, cilindro, elipsoide, torno, prisma, bandeja,
- * lâmina, piramide) e se empilham transformações (`grupo`). No fim, `solidos()` entrega UMA malha
- * por material — uma chamada de desenho por material — no formato `forma: "malha"` do
- * js/familia.js (v = [x,y,z…], f = índices; volume com sinal positivo).
- *
- * CONVENÇÃO: metros; Y para cima; X ao longo da largura; Z para a frente.
- * Cada primitiva diz onde fica o PONTO DE ENCAIXE (centro da base, salvo dito o contrário).
- * Rotação de primitiva: rotZ (rolagem), depois rotX (cabeceio), depois rotY (giro), em graus.
- *
- * AS REGRAS (cada uma por um defeito que ela impede):
- *  1. A normal de cada vértice vem do three (computeVertexNormals). Por isso a aresta VIVA
- *     (quina de caixa, borda do tampo) tem vértice DUPLICADO por face, e a superfície LISA
- *     (cilindro, elipsoide, almofada) tem vértice COMPARTILHADO. Quem inverte isso ganha
- *     móvel "amolecido" ou bola facetada.
- *  2. Toda primitiva é malha FECHADA com volume POSITIVO: o volume com sinal decide e vira a
- *     peça que sair do avesso (mesma regra do js/familia.js para revolução).
- *  3. Nenhum NaN: parâmetro fora de faixa é travado (clamp), nunca quebra a cena.
- *  4. Aleatoriedade só pelo `Mob.sorteio(semente)`: a mesma semente dá a mesma planta.
- * ES5, IIFE, sem DOM (a miniatura usa canvas só se houver document).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TAU = Math.PI * 2, RAD = Math.PI / 180;
-  function num(v, d) { return typeof v === "number" && isFinite(v) ? v : d; }
-  function cl(x, a, b) { return x < a ? a : (x > b ? b : x); }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-
-  /* ------------------------------------------------------------ MATRIZ 3×3 + t */
-  function ident() { return { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }; }
-  function mulR(a, b) {
-    var o = [], i, j, k, s;
-    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) { s = 0; for (k = 0; k < 3; k++) s += a[i * 3 + k] * b[k * 3 + j]; o.push(s); }
-    return o;
-  }
-  function comp(A, B) {   /* A ∘ B: aplica B e depois A */
-    var R = mulR(A.r, B.r), t = [0, 0, 0], i;
-    for (i = 0; i < 3; i++) t[i] = A.r[i * 3] * B.t[0] + A.r[i * 3 + 1] * B.t[1] + A.r[i * 3 + 2] * B.t[2] + A.t[i];
-    return { r: R, t: t };
-  }
-  function rotX(g) { var c = Math.cos(g * RAD), s = Math.sin(g * RAD); return [1, 0, 0, 0, c, -s, 0, s, c]; }
-  function rotY(g) { var c = Math.cos(g * RAD), s = Math.sin(g * RAD); return [c, 0, s, 0, 1, 0, -s, 0, c]; }
-  function rotZ(g) { var c = Math.cos(g * RAD), s = Math.sin(g * RAD); return [c, -s, 0, s, c, 0, 0, 0, 1]; }
-  function local(x, y, z, o) {   /* translação ∘ giro Y ∘ cabeceio X ∘ rolagem Z */
-    o = o || {};
-    var R = mulR(rotY(num(o.rotY, 0)), mulR(rotX(num(o.rotX, 0)), rotZ(num(o.rotZ, 0))));
-    return { r: R, t: [x, y, z] };
-  }
-
-  /* ------------------------------------------------------------ SORTEIO (mulberry32) */
-  function sorteio(semente) {
-    var a = (semente | 0) || 1;
-    function u() { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
-    u.entre = function (lo, hi) { return lo + (hi - lo) * u(); };
-    return u;
-  }
-
-  /* ------------------------------------------------------------ CENA */
-  function Cena() {
-    this.M = ident(); this.pilha = []; this.grupos = {}; this.ordem = []; this.tri = 0; this.env = null;
-    this.parteAtual = ""; this.partes = []; this.errosPartes = [];
-  }
-  var P = Cena.prototype;
-
-  P.empilhar = function (x, y, z, giroY) { this.pilha.push(this.M); this.M = comp(this.M, local(num(x, 0), num(y, 0), num(z, 0), { rotY: num(giroY, 0) })); return this; };
-  P.desempilhar = function () { if (this.pilha.length) this.M = this.pilha.pop(); return this; };
-  /* grupo(x, y, z, giroY, fn): desenha `fn` com a origem movida; é como se faz a cadeira que se repete em volta da mesa */
-  P.grupo = function (x, y, z, giroY, fn) { this.empilhar(x, y, z, giroY); try { fn(this); } finally { this.desempilhar(); } return this; };
-
-  /* PARTE MÓVEL (porta, folha, gaveta): tudo o que `fn` desenha vira malha SEPARADA (uma por material), marcada com o
-     id da parte, para o 3D mover só ela. `def` é o movimento em coordenadas LOCAIS DA PEÇA (as da raiz, como se
-     desenha — fora de grupo/empilhar): { tipo: giro|pivotante|basculante|correr|gaveta, eixo:[x,y,z], dir?, angulo?,
-     sentido?, vetor?, curso? } (js/partesmoveis.js). O volume, o quantitativo e a caixa da peça NÃO mudam com a parte. */
-  P.parte = function (id, def, fn) {
-    var PM = global.PartesMoveis || (typeof require === "function" ? (function () { try { return require("./partesmoveis.js"); } catch (e) { return null; } })() : null);
-    if (!PM) { this.errosPartes.push("o motor de partes móveis (js/partesmoveis.js) não carregou"); fn(this); return this; }
-    var d = {}; Object.keys(def || {}).forEach(function (k) { d[k] = def[k]; });
-    d.id = id;
-    /* PARTE DENTRO DE GRUPO (20/10/2026 — a geladeira e o forno desenhados dentro do armário planejado): o eixo e a direção vêm nas
-       coordenadas do grupo e vão para as da peça pela matriz atual. Na raiz (matriz identidade) nada muda — as famílias antigas declaram na raiz. */
-    if (this.pilha.length) {
-      var Mx = this.M, R0 = Mx.r;
-      var pt = function (q) { return [R0[0] * q[0] + R0[1] * q[1] + R0[2] * q[2] + Mx.t[0], R0[3] * q[0] + R0[4] * q[1] + R0[5] * q[2] + Mx.t[1], R0[6] * q[0] + R0[7] * q[1] + R0[8] * q[2] + Mx.t[2]]; };
-      var dr = function (q) { return [R0[0] * q[0] + R0[1] * q[1] + R0[2] * q[2], R0[3] * q[0] + R0[4] * q[1] + R0[5] * q[2], R0[6] * q[0] + R0[7] * q[1] + R0[8] * q[2]]; };
-      if (Array.isArray(d.eixo)) d.eixo = pt(d.eixo);
-      if (Array.isArray(d.vetor)) d.vetor = dr(d.vetor);
-      if (Array.isArray(d.dir)) d.dir = dr(d.dir);
-    }
-    var ja = this.partes.filter(function (p) { return p.id === id; })[0], antes = this.parteAtual;
-    if (!ja) {
-      var r = PM.normalizar(d);
-      if (!r.ok) this.errosPartes = this.errosPartes.concat(r.erros); else this.partes.push(r.parte);
-    }
-    this.parteAtual = String(id);
-    try { fn(this); } finally { this.parteAtual = antes; }
-    return this;
-  };
-
-  /* junta uma primitiva (vértices e índices LOCAIS) ao grupo do material */
-  P._add = function (mat, v, f, o) {
-    if (!v.length || !f.length) return;
-    o = o || {};
-    var L = comp(this.M, local(num(o.x, 0), num(o.y, 0), num(o.z, 0), o)), R = L.r, t = L.t, w = noLugar(v), i;
-    function noLugar(q) {
-      var s = new Array(q.length), j;
-      for (j = 0; j + 2 < q.length; j += 3) {
-        var x = q[j], y = q[j + 1], z = q[j + 2];
-        s[j] = R[0] * x + R[1] * y + R[2] * z + t[0];
-        s[j + 1] = R[3] * x + R[4] * y + R[5] * z + t[1];
-        s[j + 2] = R[6] * x + R[7] * y + R[8] * z + t[2];
-      }
-      return s;
-    }
-    var vol = 0, a, b, c;
-    for (i = 0; i + 2 < f.length; i += 3) {
-      a = f[i] * 3; b = f[i + 1] * 3; c = f[i + 2] * 3;
-      vol += w[a] * (w[b + 1] * w[c + 2] - w[b + 2] * w[c + 1]) - w[a + 1] * (w[b] * w[c + 2] - w[b + 2] * w[c]) + w[a + 2] * (w[b] * w[c + 1] - w[b + 1] * w[c]);
-    }
-    vol /= 6;
-    var ff = f;
-    if (o.aberta) vol = num(o.volume, 0);   /* peça aberta (parte de um sólido maior): sem ajuste de sentido; o volume vem de quem chama */
-    else if (vol < 0) { ff = f.slice(); for (i = 0; i + 2 < ff.length; i += 3) { var tmp = ff[i + 1]; ff[i + 1] = ff[i + 2]; ff[i + 2] = tmp; } vol = -vol; }
-    var chave = String(mat || "") + (this.parteAtual ? "|@" + this.parteAtual : "");
-    var g = this.grupos[chave];
-    if (!g) { g = this.grupos[chave] = { material: String(mat || ""), v: [], f: [], volume: 0 }; if (this.parteAtual) g.parte = this.parteAtual; this.ordem.push(chave); }
-    /* PEÇA DE CATÁLOGO DENTRO DE UMA FAMÍLIA MONTADA (28/12/2026, o disjuntor real no quadro): o.esc = sombra de contato por vértice; o.lod = a mesma parte nos
-       níveis 1 e 2, [{ v, f, esc }, …]. Quem não traz nenhum dos dois segue igual, e uma família sem peça assim não ganha campo nenhum. */
-    function junta(h, wv, hf, es) {
-      var b0 = h.v.length / 3, j, nv = wv.length / 3;
-      if (es && !h.esc) { h.esc = []; for (j = 0; j < b0; j++) h.esc.push(0); }
-      if (h.esc) for (j = 0; j < nv; j++) h.esc.push(es ? es[j] : 0);
-      for (j = 0; j < wv.length; j++) h.v.push(r6(wv[j]));
-      for (j = 0; j < hf.length; j++) h.f.push(hf[j] + b0);
-    }
-    if (o.lod && !g.lod) g.lod = [0, 1].map(function () { var h = { v: g.v.slice(), f: g.f.slice() }; if (g.esc) h.esc = g.esc.slice(); return h; });
-    if (g.lod) g.lod.forEach(function (h, k) { var q = o.lod ? o.lod[k] || { v: [], f: [] } : null; if (q) junta(h, noLugar(q.v), q.f, q.esc); else junta(h, w, ff, o.esc); });
-    junta(g, w, ff, o.esc);
-    g.volume += vol; this.tri += ff.length / 3;
-    var bx = this.env || (this.env = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity });
-    for (i = 0; i + 2 < w.length; i += 3) {
-      if (w[i] < bx.x0) bx.x0 = w[i]; if (w[i] > bx.x1) bx.x1 = w[i];
-      if (w[i + 1] < bx.y0) bx.y0 = w[i + 1]; if (w[i + 1] > bx.y1) bx.y1 = w[i + 1];
-      if (w[i + 2] < bx.z0) bx.z0 = w[i + 2]; if (w[i + 2] > bx.z1) bx.z1 = w[i + 2];
-    }
-  };
-
-  /* ---------------------------------------------------------- CAIXA (aresta viva) */
-  function malhaCaixa(dx, dy, dz) {
-    var hx = dx / 2, hz = dz / 2, v = [], f = [];
-    function face(a, b, c, d) { var i = v.length / 3; v.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]); f.push(i, i + 1, i + 2, i, i + 2, i + 3); }
-    face([-hx, dy, hz], [hx, dy, hz], [hx, dy, -hz], [-hx, dy, -hz]);
-    face([-hx, 0, -hz], [hx, 0, -hz], [hx, 0, hz], [-hx, 0, hz]);
-    face([-hx, 0, hz], [hx, 0, hz], [hx, dy, hz], [-hx, dy, hz]);
-    face([hx, 0, -hz], [-hx, 0, -hz], [-hx, dy, -hz], [hx, dy, -hz]);
-    face([hx, 0, hz], [hx, 0, -hz], [hx, dy, -hz], [hx, dy, hz]);
-    face([-hx, 0, -hz], [-hx, 0, hz], [-hx, dy, hz], [-hx, dy, -hz]);
-    return { v: v, f: f };
-  }
-  /* caixa(mat, x, y, z, dx, dy, dz, o): centro X/Z, BASE em y */
-  P.caixa = function (mat, x, y, z, dx, dy, dz, o) {
-    dx = Math.max(1e-4, num(dx, 0.1)); dy = Math.max(1e-4, num(dy, 0.1)); dz = Math.max(1e-4, num(dz, 0.1));
-    var m = malhaCaixa(dx, dy, dz); o = o || {};
-    this._add(mat, m.v, m.f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-  /* tronco(mat, x, y, z, dx0, dz0, dx1, dz1, dy): base (dx0 × dz0) e topo (dx1 × dz1) — pé de móvel afunilado */
-  P.tronco = function (mat, x, y, z, dx0, dz0, dx1, dz1, dy, o) {
-    var a = dx0 / 2, b = dz0 / 2, c = dx1 / 2, d = dz1 / 2, v = [], f = [];
-    function face(p, q, r, s) { var i = v.length / 3; v.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2], s[0], s[1], s[2]); f.push(i, i + 1, i + 2, i, i + 2, i + 3); }
-    face([-c, dy, d], [c, dy, d], [c, dy, -d], [-c, dy, -d]); face([-a, 0, -b], [a, 0, -b], [a, 0, b], [-a, 0, b]);
-    face([-a, 0, b], [a, 0, b], [c, dy, d], [-c, dy, d]); face([a, 0, -b], [-a, 0, -b], [-c, dy, -d], [c, dy, -d]);
-    face([a, 0, b], [a, 0, -b], [c, dy, -d], [c, dy, d]); face([-a, 0, -b], [-a, 0, b], [-c, dy, d], [-c, dy, -d]);
-    o = o || {};
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ------------------------------------------------- CAIXA ARREDONDADA (almofada, tampo, corpo)
-   * O truque do "cubo arredondado": uma grade em cada face; todo ponto é puxado para a casca de raio r
-   * em volta da caixa INTERNA. A parte plana não muda; só a quina vira arco. Vértices SOLDADOS entre
-   * as faces (a normal do three fica lisa na quina e exata no plano). k = pontos por arco. */
-  function malhaCaixaR(dx, dy, dz, r, k) {
-    var h = [dx / 2, dy / 2, dz / 2], rr = Math.max(1e-4, Math.min(r, Math.min(h[0], h[1], h[2]) - 1e-4)), ih = [h[0] - rr, h[1] - rr, h[2] - rr];
-    var v = [], f = [], mapa = {};
-    function ticks(a) {
-      var t = [], j;
-      for (j = 0; j <= k; j++) t.push(-h[a] + rr * j / k);
-      for (j = k; j >= 0; j--) t.push(h[a] - rr * j / k);
-      return t;
-    }
-    var T = [ticks(0), ticks(1), ticks(2)];
-    function pt(p) {
-      var q = [cl(p[0], -ih[0], ih[0]), cl(p[1], -ih[1], ih[1]), cl(p[2], -ih[2], ih[2])], d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]], n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-      return n > 1e-9 ? [q[0] + d[0] / n * rr, q[1] + d[1] / n * rr, q[2] + d[2] / n * rr] : q;
-    }
-    function idx(p) {
-      var kk = Math.round(p[0] * 1e5) + "," + Math.round(p[1] * 1e5) + "," + Math.round(p[2] * 1e5);
-      if (mapa[kk] == null) { mapa[kk] = v.length / 3; v.push(p[0], p[1] + dy / 2, p[2]); }
-      return mapa[kk];
-    }
-    var a, s, i, j;
-    for (a = 0; a < 3; a++) for (s = -1; s <= 1; s += 2) {
-      var b = (a + 1) % 3, c = (a + 2) % 3, Tb = T[b], Tc = T[c], G = [];
-      for (i = 0; i < Tb.length; i++) { G.push([]); for (j = 0; j < Tc.length; j++) { var p = [0, 0, 0]; p[a] = s * h[a]; p[b] = Tb[i]; p[c] = Tc[j]; G[i].push(idx(pt(p))); } }
-      for (i = 0; i + 1 < Tb.length; i++) for (j = 0; j + 1 < Tc.length; j++) {
-        var q0 = G[i][j], q1 = G[i + 1][j], q2 = G[i + 1][j + 1], q3 = G[i][j + 1];
-        if (q0 === q1 || q1 === q2 || q2 === q3 || q3 === q0) continue;
-        if (s > 0) f.push(q0, q1, q2, q0, q2, q3); else f.push(q0, q2, q1, q0, q3, q2);
-      }
-    }
-    return { v: v, f: f };
-  }
-  /* caixaR(mat, x, y, z, dx, dy, dz, raio, o): centro X/Z, base em y; o.k = pontos por arco (1 = quina chanfrada barata) */
-  P.caixaR = function (mat, x, y, z, dx, dy, dz, raio, o) {
-    o = o || {};
-    var m = malhaCaixaR(Math.max(1e-3, dx), Math.max(1e-3, dy), Math.max(1e-3, dz), Math.max(1e-4, num(raio, 0.01)), o.k || 1);
-    this._add(mat, m.v, m.f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- CILINDRO / CONE */
-  /* cil(mat, x, y, z, r, h, o): base no centro; o.r2 = raio do topo (cone/tronco); o.seg; o.semTampa */
-  function malhaCil(r, h, r2, seg, semTampa, centro) {
-    var v = [], f = [], j, y0 = centro ? -h / 2 : 0;
-    for (j = 0; j < seg; j++) { var a = TAU * j / seg; v.push(Math.cos(a) * r, y0, Math.sin(a) * r); }
-    for (j = 0; j < seg; j++) { var a2 = TAU * j / seg; v.push(Math.cos(a2) * r2, y0 + h, Math.sin(a2) * r2); }
-    for (j = 0; j < seg; j++) { var j2 = (j + 1) % seg; f.push(j, seg + j, seg + j2, j, seg + j2, j2); }
-    if (!semTampa) {
-      var cb = v.length / 3; v.push(0, y0, 0);
-      for (j = 0; j < seg; j++) { var a3 = TAU * j / seg; v.push(Math.cos(a3) * r, y0, Math.sin(a3) * r); }
-      for (j = 0; j < seg; j++) f.push(cb, cb + 1 + j, cb + 1 + (j + 1) % seg);
-      var ct = v.length / 3; v.push(0, y0 + h, 0);
-      for (j = 0; j < seg; j++) { var a4 = TAU * j / seg; v.push(Math.cos(a4) * r2, y0 + h, Math.sin(a4) * r2); }
-      for (j = 0; j < seg; j++) f.push(ct, ct + 1 + (j + 1) % seg, ct + 1 + j);
-    }
-    return { v: v, f: f };
-  }
-  P.cil = function (mat, x, y, z, r, h, o) {
-    o = o || {};
-    var r1 = Math.max(1e-4, num(r, 0.05)), r2 = o.r2 == null ? r1 : Math.max(0, o.r2), seg = cl(Math.round(o.seg || 18), 6, 48);
-    var m = malhaCil(r1, Math.max(1e-4, num(h, 0.1)), r2, seg, !!o.semTampa, !!o.centro);
-    this._add(mat, m.v, m.f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-  /* cilH(mat, x, y, z, r, comp, eixo, o): cilindro DEITADO, centrado em (x,y,z), eixo "x" ou "z" */
-  P.cilH = function (mat, x, y, z, r, comp, eixo, o) {
-    o = o || {};
-    var oo = { seg: o.seg, r2: o.r2, semTampa: o.semTampa, centro: true };
-    if (eixo === "z") oo.rotX = 90; else oo.rotZ = 90;
-    return this.cil(mat, x, y, z, r, comp, oo);
-  };
-
-  /* ---------------------------------------------------------- ELIPSOIDE (centro) */
-  P.elipsoide = function (mat, x, y, z, rx, ry, rz, o) {
-    o = o || {};
-    var seg = cl(Math.round(o.seg || 14), 6, 40), an = cl(Math.round(o.aneis || Math.max(4, Math.round(seg / 2))), 3, 24), v = [], f = [], i, j;
-    var corte = o.meia ? Math.PI / 2 : Math.PI;   /* meia: só o hemisfério de cima (cúpula) */
-    v.push(0, ry, 0);
-    for (i = 1; i < an; i++) {
-      var th = corte * i / an, sy = Math.cos(th), sr = Math.sin(th);
-      for (j = 0; j < seg; j++) { var ph = TAU * j / seg; v.push(Math.cos(ph) * sr * rx, sy * ry, Math.sin(ph) * sr * rz); }
-    }
-    var polo = -1;
-    if (!o.meia) { polo = v.length / 3; v.push(0, -ry, 0); }
-    for (j = 0; j < seg; j++) f.push(0, 1 + (j + 1) % seg, 1 + j);
-    for (i = 0; i + 1 < an - 1; i++) for (j = 0; j < seg; j++) {
-      var a = 1 + i * seg + j, b = 1 + i * seg + (j + 1) % seg, c = 1 + (i + 1) * seg + j, d = 1 + (i + 1) * seg + (j + 1) % seg;
-      f.push(a, b, d, a, d, c);
-    }
-    var ult = 1 + (an - 2) * seg;
-    if (!o.meia) { for (j = 0; j < seg; j++) f.push(polo, ult + j, ult + (j + 1) % seg); }
-    else {   /* tampa plana da cúpula, no equador */
-      var ce = v.length / 3; v.push(0, 0, 0);
-      var eq0 = v.length / 3;
-      for (j = 0; j < seg; j++) { var ph2 = TAU * j / seg; v.push(Math.cos(ph2) * rx, 0, Math.sin(ph2) * rz); }
-      for (j = 0; j < seg; j++) f.push(ce, eq0 + j, eq0 + (j + 1) % seg);
-      /* anel do último paralelo até o equador */
-      for (j = 0; j < seg; j++) { var j2 = (j + 1) % seg; f.push(ult + j, ult + j2, eq0 + j2, ult + j, eq0 + j2, eq0 + j); }
-    }
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- TORNO (revolução de perfil) */
-  /* torno(mat, x, y, z, perfil, o): perfil [[raio, altura], …] de baixo para cima; fecha as pontas;
-     quina viva onde o perfil dobra mais de 38° (vaso, pé de mesa, copa em cúpula). o.ex/o.ez ovalam. */
-  P.torno = function (mat, x, y, z, perfil, o) {
-    o = o || {};
-    var pts = arr(perfil).map(function (q) { return [Math.max(0, num(q[0], 0)), num(q[1], 0)]; });
-    if (pts.length < 2) return this;
-    var seg = cl(Math.round(o.seg || 20), 6, 48), ex = num(o.ex, 1), ez = num(o.ez, 1), v = [], f = [], n = pts.length, j, i;
-    function ang(i0) {   /* ângulo de dobra no ponto i0 */
-      var a = pts[i0 - 1], b = pts[i0], c = pts[i0 + 1], u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - b[0], c[1] - b[1]], lu = Math.sqrt(u[0] * u[0] + u[1] * u[1]), lw = Math.sqrt(w[0] * w[0] + w[1] * w[1]);
-      if (lu < 1e-9 || lw < 1e-9) return 0;
-      return Math.acos(cl((u[0] * w[0] + u[1] * w[1]) / (lu * lw), -1, 1)) / RAD;
-    }
-    var aneis = [];   /* cada trecho (i → i+1) tem os dois anéis dele; no ponto liso o anel é repartido */
-    function anel(q) { var i0 = v.length / 3; for (var jj = 0; jj < seg; jj++) { var a = TAU * jj / seg; v.push(Math.cos(a) * q[0] * ex, q[1], Math.sin(a) * q[0] * ez); } return i0; }
-    var prox = null;
-    for (i = 0; i + 1 < n; i++) {
-      var ini = (prox != null && i > 0 && ang(i) <= 38) ? prox : anel(pts[i]);
-      var fim = anel(pts[i + 1]);
-      aneis.push([ini, fim, pts[i][0], pts[i + 1][0]]);
-      prox = fim;
-    }
-    aneis.forEach(function (t) {
-      var A = t[0], B = t[1], rA = t[2], rB = t[3];
-      for (var jj = 0; jj < seg; jj++) {
-        var j2 = (jj + 1) % seg;
-        if (rA > 1e-9 && rB > 1e-9) f.push(A + jj, B + jj, B + j2, A + jj, B + j2, A + j2);
-        else if (rA <= 1e-9) f.push(A + jj, B + jj, B + j2);
-        else f.push(A + jj, B + jj, A + j2);
-      }
-    });
-    if (!o.aberto) {   /* tampas: base e topo, se o perfil não termina no eixo */
-      [[0, true], [n - 1, false]].forEach(function (pq) {
-        var q = pts[pq[0]]; if (q[0] <= 1e-9) return;
-        var c = v.length / 3; v.push(0, q[1], 0); var a0 = anel(q);
-        for (var jj = 0; jj < seg; jj++) { var j2 = (jj + 1) % seg; if (pq[1]) f.push(c, a0 + jj, a0 + j2); else f.push(c, a0 + j2, a0 + jj); }
-      });
-    }
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- PRISMA (contorno extrudado para cima) */
-  function areaSinal(c) { var s = 0, n = c.length, i; for (i = 0; i < n; i++) { var a = c[i], b = c[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
-  function orelha(c) {   /* triangula polígono simples (anti-horário no plano x,z visto de cima: x→, z→) */
-    var idx = [], n = c.length, i, guarda = 0;
-    for (i = 0; i < n; i++) idx.push(i);
-    var s = areaSinal(c) >= 0 ? 1 : -1, tris = [];
-    function dentro(p, a, b, d) {
-      var d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]);
-      var d2 = (p[0] - d[0]) * (b[1] - d[1]) - (b[0] - d[0]) * (p[1] - d[1]);
-      var d3 = (p[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (p[1] - a[1]);
-      return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
-    }
-    while (idx.length > 3 && guarda++ < 5000) {
-      var cortou = false;
-      for (i = 0; i < idx.length; i++) {
-        var i0 = idx[(i + idx.length - 1) % idx.length], i1 = idx[i], i2 = idx[(i + 1) % idx.length], a = c[i0], b = c[i1], d = c[i2];
-        var cruz = ((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0])) * s;
-        if (cruz <= 1e-12) continue;
-        var ok = true;
-        for (var q = 0; q < idx.length; q++) { var iq = idx[q]; if (iq === i0 || iq === i1 || iq === i2) continue; if (dentro(c[iq], a, b, d)) { ok = false; break; } }
-        if (!ok) continue;
-        tris.push([i0, i1, i2]); idx.splice(i, 1); cortou = true; break;
-      }
-      if (!cortou) break;
-    }
-    if (idx.length === 3) tris.push([idx[0], idx[1], idx[2]]);
-    return tris;
-  }
-  /* triângulo com a normal voltada para w = [wx, wy, wz]: se o triângulo sair do avesso, troca dois índices */
-  function tri(v, f, i0, i1, i2, w) {
-    var a = i0 * 3, b = i1 * 3, c = i2 * 3;
-    var ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], vx = v[c] - v[a], vy = v[c + 1] - v[a + 1], vz = v[c + 2] - v[a + 2];
-    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    if (nx * w[0] + ny * w[1] + nz * w[2] >= 0) f.push(i0, i1, i2); else f.push(i0, i2, i1);
-  }
-  /* prisma(mat, x, y, z, contorno [[x,z]…], h, o): base em y */
-  P.prisma = function (mat, x, y, z, contorno, h, o) {
-    o = o || {};
-    var c = arr(contorno).map(function (q) { return [num(q[0], 0), num(q[1], 0)]; });
-    if (c.length < 3) return this;
-    var v = [], f = [], n = c.length, i, hh = Math.max(1e-4, num(h, 0.1));
-    var tris = orelha(c);
-    var b0 = v.length / 3; for (i = 0; i < n; i++) v.push(c[i][0], hh, c[i][1]);
-    tris.forEach(function (t) { tri(v, f, b0 + t[0], b0 + t[1], b0 + t[2], [0, 1, 0]); });
-    var b1 = v.length / 3; for (i = 0; i < n; i++) v.push(c[i][0], 0, c[i][1]);
-    tris.forEach(function (t) { tri(v, f, b1 + t[0], b1 + t[1], b1 + t[2], [0, -1, 0]); });
-    var sg = areaSinal(c) >= 0 ? 1 : -1;
-    for (i = 0; i < n; i++) {   /* faces laterais com vértice próprio: aresta viva; a normal de fora vem do sentido do polígono */
-      var a = c[i], b = c[(i + 1) % n], k = v.length / 3, mx = (b[1] - a[1]) * sg, mz = -(b[0] - a[0]) * sg;
-      v.push(a[0], 0, a[1], b[0], 0, b[1], b[0], hh, b[1], a[0], hh, a[1]);
-      tri(v, f, k, k + 1, k + 2, [mx, 0, mz]); tri(v, f, k, k + 2, k + 3, [mx, 0, mz]);
-    }
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- CONTORNOS PRONTOS */
-  /* retângulo de cantos arredondados, no plano (x, z), em volta de (0,0): n pontos por canto */
-  function contornoRR(larg, prof, raio, n) {
-    var hx = larg / 2, hz = prof / 2, r = cl(raio, 0, Math.min(hx, hz) - 1e-5), out = [], c, j;
-    n = Math.max(1, n || 4);
-    if (r < 1e-4) return [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
-    var cs = [[hx - r, hz - r, 0], [-hx + r, hz - r, 90], [-hx + r, -hz + r, 180], [hx - r, -hz + r, 270]];
-    for (c = 0; c < 4; c++) for (j = 0; j <= n; j++) { var a = (cs[c][2] + 90 * j / n) * RAD; out.push([cs[c][0] + Math.cos(a) * r, cs[c][1] + Math.sin(a) * r]); }
-    return out;
-  }
-  function contornoElipse(rx, rz, seg) { var out = [], j; seg = Math.max(8, seg || 24); for (j = 0; j < seg; j++) { var a = TAU * j / seg; out.push([Math.cos(a) * rx, Math.sin(a) * rz]); } return out; }
-
-  /* ---------------------------------------------------------- BANDEJA (casca com cavidade) */
-  /* bandeja(mat, matDentro, x, y, z, ext, int, h, fundo, o): casca de contorno EXTERNO `ext` e cavidade
-     INTERNA `int` (mesma contagem de pontos, ambos convexos), altura h, laje do fundo `fundo`. Dá banheira,
-     cuba, vaso, floreira. O aro e as paredes são faixas contínuas; a quina viva (dobra > 38°) duplica o vértice. */
-  P.bandeja = function (mat, matDentro, x, y, z, ext, inte, h, fundo, o) {
-    o = o || {};
-    var E = arr(ext), I = arr(inte), n = E.length;
-    if (n < 3 || I.length !== n) return this;
-    var hh = Math.max(1e-3, num(h, 0.5)), fd = cl(num(fundo, 0.05), 1e-3, hh - 1e-3);
-    var cen = E.reduce(function (a, q) { return [a[0] + q[0] / n, a[1] + q[1] / n]; }, [0, 0]);
-    function dobra(A, i0) {
-      var a = A[(i0 + n - 1) % n], b = A[i0], c = A[(i0 + 1) % n], u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - b[0], c[1] - b[1]], lu = Math.sqrt(u[0] * u[0] + u[1] * u[1]), lw = Math.sqrt(w[0] * w[0] + w[1] * w[1]);
-      if (lu < 1e-9 || lw < 1e-9) return 0;
-      return Math.acos(cl((u[0] * w[0] + u[1] * w[1]) / (lu * lw), -1, 1)) / RAD;
-    }
-    function faixa(A, yA, yB, para) {   /* para = +1: normal para fora do laço; −1: para dentro */
-      var v = [], f = [], mapa = {}, i;
-      function vert(i0, seg, nivel) {
-        var lisa = dobra(A, i0) <= 38, k = (lisa ? "p" + i0 : "p" + i0 + "s" + seg) + "n" + nivel;
-        if (mapa[k] == null) { mapa[k] = v.length / 3; v.push(A[i0][0], nivel ? yB : yA, A[i0][1]); }
-        return mapa[k];
-      }
-      for (i = 0; i < n; i++) {
-        var j = (i + 1) % n, a0 = vert(i, i, 0), a1 = vert(j, i, 0), b0 = vert(i, i, 1), b1 = vert(j, i, 1);
-        var mx = ((A[i][0] + A[j][0]) / 2 - cen[0]) * para, mz = ((A[i][1] + A[j][1]) / 2 - cen[1]) * para;
-        tri(v, f, a0, a1, b1, [mx, 0, mz]); tri(v, f, a0, b1, b0, [mx, 0, mz]);
-      }
-      return { v: v, f: f };
-    }
-    var volB = Math.abs(areaSinal(E)) * hh - Math.abs(areaSinal(I)) * (hh - fd);
-    var L = { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ, aberta: true, volume: volB }, k;
-    k = faixa(E, 0, hh, +1); this._add(mat, k.v, k.f, L); L = { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ, aberta: true, volume: 0 };   /* parede de fora (leva o volume) */
-    k = faixa(I, fd, hh, -1); this._add(matDentro || mat, k.v, k.f, L);            /* parede de dentro */
-    var v = [], f = [], i;                                                          /* aro: entre E e I, em y = hh */
-    for (i = 0; i < n; i++) v.push(E[i][0], hh, E[i][1]);
-    for (i = 0; i < n; i++) v.push(I[i][0], hh, I[i][1]);
-    for (i = 0; i < n; i++) { var j = (i + 1) % n; tri(v, f, i, j, n + j, [0, 1, 0]); tri(v, f, i, n + j, n + i, [0, 1, 0]); }
-    this._add(mat, v, f, L);
-    function tampa(C, yy, cima, m2, self) {
-      var vv = [], ff = [], q, c0 = C.reduce(function (a, p) { return [a[0] + p[0] / n, a[1] + p[1] / n]; }, [0, 0]);
-      vv.push(c0[0], yy, c0[1]); for (q = 0; q < n; q++) vv.push(C[q][0], yy, C[q][1]);
-      for (q = 0; q < n; q++) tri(vv, ff, 0, 1 + q, 1 + (q + 1) % n, [0, cima ? 1 : -1, 0]);
-      self._add(m2, vv, ff, L);
-    }
-    tampa(I, fd, true, matDentro || mat, this);
-    tampa(E, 0, false, mat, this);
-    return this;
-  };
-
-  /* ---------------------------------------------------------- LÂMINA (folha, pétala, ripa curva) */
-  /* lamina(mat, x, y, z, compr, larg, o): lâmina fina e fechada que parte da origem para +Z (a "frente"),
-     sobe a o.inclina° e CAI a o.curva° ao longo do comprimento (arco de folha de palmeira). Largura em X.
-     o.perfil = larguras relativas ao longo do comprimento (0 a 1) — serrilha/folíolos; o.esp espessura. */
-  P.lamina = function (mat, x, y, z, compr, larg, o) {
-    o = o || {};
-    var nSeg = cl(Math.round(o.seg || 8), 3, 40), esp = Math.max(0.0008, num(o.esp, 0.003)), ang0 = num(o.inclina, 30) * RAD, curva = num(o.curva, 60) * RAD;
-    var perfil = o.perfil && o.perfil.length > 1 ? o.perfil : null, i;
-    var dl = compr / nSeg, py = 0, pz = 0, eixo = [];
-    for (i = 0; i <= nSeg; i++) {
-      var a = ang0 - curva * Math.pow(i / nSeg, 1.3);
-      eixo.push([py, pz, a]);
-      var am = ang0 - curva * Math.pow((i + 0.5) / nSeg, 1.3);
-      py += Math.sin(am) * dl; pz += Math.cos(am) * dl;
-    }
-    function w(t) {
-      if (perfil) { var q = t * (perfil.length - 1), k = Math.min(perfil.length - 2, Math.floor(q)), u = q - k; return larg * (perfil[k] * (1 - u) + perfil[k + 1] * u) / 2; }
-      return larg / 2 * (0.12 + 0.88 * Math.sin(Math.PI * Math.pow(Math.max(t, 0.0001), 0.7)));
-    }
-    var v = [], f = [];
-    for (i = 0; i <= nSeg; i++) {   /* 4 pontos por seção: topo-esq, topo-dir, base-dir, base-esq */
-      var ww = Math.max(0.0006, w(i / nSeg)), E = eixo[i], dy = Math.cos(E[2]) * esp / 2, dz = -Math.sin(E[2]) * esp / 2;
-      v.push(-ww, E[0] + dy, E[1] + dz, ww, E[0] + dy, E[1] + dz, ww, E[0] - dy, E[1] - dz, -ww, E[0] - dy, E[1] - dz);
-    }
-    function quad(a0, b0, c0, d0, w3) { tri(v, f, a0, b0, c0, w3); tri(v, f, a0, c0, d0, w3); }
-    for (i = 0; i < nSeg; i++) {
-      var A = i * 4, B = (i + 1) * 4;
-      quad(A, A + 1, B + 1, B, [0, 1, 0]); quad(A + 3, B + 3, B + 2, A + 2, [0, -1, 0]);
-      quad(A + 1, A + 2, B + 2, B + 1, [1, 0, 0]); quad(A, B, B + 3, A + 3, [-1, 0, 0]);
-    }
-    tri(v, f, 0, 3, 2, [0, 0, -1]); tri(v, f, 0, 2, 1, [0, 0, -1]);
-    var U = nSeg * 4; tri(v, f, U, U + 1, U + 2, [0, 0, 1]); tri(v, f, U, U + 2, U + 3, [0, 0, 1]);
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- PIRÂMIDE / CONE FACETADO (folha de grama, pedra) */
-  /* pedra(mat, x, y, z, rx, ry, rz, o): seixo/pedra — elipsoide achatado com 7 anéis, sorteado (semente) */
-  P.pedra = function (mat, x, y, z, rx, ry, rz, o) {
-    o = o || {};
-    var rnd = sorteio(o.semente || 7), seg = cl(Math.round(o.seg || 9), 6, 16), an = cl(Math.round(o.aneis || 5), 3, 10), v = [], f = [], i, j;
-    v.push(0, ry * (0.9 + rnd() * 0.2), 0);
-    for (i = 1; i < an; i++) {
-      var th = Math.PI * i / an, sy = Math.cos(th), sr = Math.sin(th);
-      for (j = 0; j < seg; j++) { var ph = TAU * j / seg, k = 0.86 + rnd() * 0.28; v.push(Math.cos(ph) * sr * rx * k, sy * ry, Math.sin(ph) * sr * rz * k); }
-    }
-    var polo = v.length / 3; v.push(0, -ry * 0.8, 0);
-    for (j = 0; j < seg; j++) f.push(0, 1 + (j + 1) % seg, 1 + j);
-    for (i = 0; i + 1 < an - 1; i++) for (j = 0; j < seg; j++) { var a = 1 + i * seg + j, b = 1 + i * seg + (j + 1) % seg, c = 1 + (i + 1) * seg + j, d = 1 + (i + 1) * seg + (j + 1) % seg; f.push(a, b, d, a, d, c); }
-    var ult = 1 + (an - 2) * seg;
-    for (j = 0; j < seg; j++) f.push(polo, ult + j, ult + (j + 1) % seg);
-    this._add(mat, v, f, { x: x, y: y, z: z, rotX: o.rotX, rotY: o.rotY, rotZ: o.rotZ }); return this;
-  };
-
-  /* ---------------------------------------------------------- SAÍDA */
-  /* solidos(prefixo): uma malha por material, no formato forma "malha" do js/familia.js */
-  P.solidos = function (prefixo) {
-    var self = this;
-    return this.ordem.map(function (k, i) {
-      var g = self.grupos[k];
-      var o = { id: (prefixo || "m") + i, nome: g.material || "peça", forma: "malha", origemForma: "mob", suave: true, x: 0, y: 0, z: 0, rot: 0, v: g.v, f: g.f, volume: r6(g.volume), material: g.material, cor: "" };
-      if (g.esc) o.esc = g.esc; if (g.lod) o.lod = g.lod;
-      if (g.parte) { o.parte = g.parte; o.nome = (g.material || "peça") + " (" + g.parte + ")"; }
-      return o;
-    });
-  };
-  P.triangulos = function () { return this.tri; };
-
-  function cena() { return new Cena(); }
-
-  /* ---------------------------------------------------------- MINIATURA (canvas) */
-  /* miniatura(solidos, caixa, tam, corDe): vista isométrica por pintor; `corDe(material)` devolve #hex.
-     Só no navegador. Devolve data URL PNG ou "" (sem DOM). Triângulo a triângulo, mas com teto de 6 mil. */
-  /* LUZ DA MINIATURA = a do 3D (js/bim.js): hemisfério céu branco / chão 0x223344 a 0,55, sol branco 1,0 vindo de (30, 50, 20) e
-     preenchimento 0xbfd8ee 0,35 de (−40, 25, −30). Normalizado para a face de cima de uma peça clara não estourar. */
-  var CAM = (function () { var a = 35 * RAD, b = 30 * RAD; return [-Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)]; })();
-  var SOL = (function () { var l = Math.sqrt(30 * 30 + 50 * 50 + 20 * 20); return [30 / l, 50 / l, 20 / l]; })();
-  var PREENCHE = (function () { var l = Math.sqrt(40 * 40 + 25 * 25 + 30 * 30); return [-40 / l, 25 / l, -30 / l]; })();
-  var FUNDO_MINI = "#f4f4f2";
-  function luzDe(nx, ny, nz) {
-    var hemi = 0.55 * (0.5 * (1 + ny) + 0.5 * (1 - ny) * 0.16);   /* chão 0x223344 ≈ 16 % de brilho */
-    var sol = Math.max(0, nx * SOL[0] + ny * SOL[1] + nz * SOL[2]), pre = 0.35 * 0.85 * Math.max(0, nx * PREENCHE[0] + ny * PREENCHE[1] + nz * PREENCHE[2]);
-    return cl(0.18 + (hemi + sol + pre) * 0.72, 0.3, 1.08);
-  }
-  /* trisMini(solidos, corDe): os triângulos projetados, com a luz e na ORDEM DO PINTOR (o mais longe primeiro) — puro, testável no Node */
-  function trisMini(solidos, corDe) {
-    var ca = Math.cos(35 * RAD), sa = Math.sin(35 * RAD), cb = Math.cos(30 * RAD), sb = Math.sin(30 * RAD);   /* giro em Y de 35°, queda de 30° */
-    var tris = [], mn = [Infinity, Infinity], mx = [-Infinity, -Infinity];
-    function proj(x, y, z) { var X = x * ca + z * sa, Z = -x * sa + z * ca, Y = y * cb - Z * sb, D2 = y * sb + Z * cb; return [X, -Y, D2]; }
-    var tot = 0; solidos.forEach(function (s) { tot += s.f.length / 3; });
-    var passo = Math.max(1, Math.ceil(tot / 6000));
-    solidos.forEach(function (s) {
-      var c = corDe ? corDe(s.material) : "#999999", hx = /^#?([0-9a-f]{6})$/i.exec(c), rgb = hx ? [parseInt(hx[1].substr(0, 2), 16), parseInt(hx[1].substr(2, 2), 16), parseInt(hx[1].substr(4, 2), 16)] : [150, 150, 150];
-      var P3 = []; for (var i = 0; i + 2 < s.v.length; i += 3) P3.push(proj(s.v[i], s.v[i + 1], s.v[i + 2]));
-      for (var t = 0; t + 2 < s.f.length; t += 3 * passo) {
-        var a = P3[s.f[t]], b = P3[s.f[t + 1]], d = P3[s.f[t + 2]];
-        var ux = b[0] - a[0], uy = b[1] - a[1], wx = d[0] - a[0], wy = d[1] - a[1];
-        var A2 = ux * wy - uy * wx;
-        // normal 3D para a luz
-        var o0 = s.f[t] * 3, o1 = s.f[t + 1] * 3, o2 = s.f[t + 2] * 3;
-        var e1 = [s.v[o1] - s.v[o0], s.v[o1 + 1] - s.v[o0 + 1], s.v[o1 + 2] - s.v[o0 + 2]], e2 = [s.v[o2] - s.v[o0], s.v[o2 + 1] - s.v[o0 + 1], s.v[o2 + 2] - s.v[o0 + 2]];
-        var nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0], nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-        nx /= nl; ny /= nl; nz /= nl;
-        /* REVISÃO A1 (20/10/2026): a face vista é a que olha para a câmera — o sentido do enrolamento das malhas geradas não é
-           confiável, e a normal invertida pintava a face de cima no escuro. Vira a normal para a câmera (luz dos dois lados). */
-        if (nx * CAM[0] + ny * CAM[1] + nz * CAM[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
-        var luz = luzDe(nx, ny, nz);
-        tris.push({ p: [a, b, d], z: (a[2] + b[2] + d[2]) / 3, k: luz, rgb: rgb });
-        [a, b, d].forEach(function (q) { if (q[0] < mn[0]) mn[0] = q[0]; if (q[0] > mx[0]) mx[0] = q[0]; if (q[1] < mn[1]) mn[1] = q[1]; if (q[1] > mx[1]) mx[1] = q[1]; });
-      }
-    });
-    /* REVISÃO A1: D2 CRESCE PARA PERTO da câmera (a face de cima e a da frente têm D2 > 0). A ordem antiga (q.z − p.z) pintava
-       o MAIS PERTO primeiro e o fundo, a base e as costas por cima — a miniatura saía escura e igual para todo acabamento. */
-    tris.sort(function (p, q) { return p.z - q.z; });   /* o mais longe primeiro (pintor) */
-    return { tris: tris, mn: mn, mx: mx };
-  }
-  function miniatura(solidos, tam, corDe) {
-    var D = global.document;
-    if (!D || !D.createElement) return "";
-    var cv; try { cv = D.createElement("canvas"); } catch (e) { return ""; }
-    tam = tam || 96; cv.width = tam; cv.height = tam;
-    var cx = cv.getContext && cv.getContext("2d"); if (!cx) return "";
-    var TM = trisMini(solidos, corDe), tris = TM.tris, mn = TM.mn, mx = TM.mx;
-    if (!tris.length) return "";
-    var sc = (tam - 10) / Math.max(mx[0] - mn[0], mx[1] - mn[1], 1e-6), ox = (tam - (mx[0] - mn[0]) * sc) / 2 - mn[0] * sc, oy = (tam - (mx[1] - mn[1]) * sc) / 2 - mn[1] * sc;
-    cx.clearRect(0, 0, tam, tam);
-    cx.fillStyle = FUNDO_MINI; cx.fillRect(0, 0, tam, tam);   /* fundo claro (a cor do acabamento aparece também no tema escuro) */
-    tris.forEach(function (t) {
-      cx.beginPath(); cx.moveTo(t.p[0][0] * sc + ox, t.p[0][1] * sc + oy); cx.lineTo(t.p[1][0] * sc + ox, t.p[1][1] * sc + oy); cx.lineTo(t.p[2][0] * sc + ox, t.p[2][1] * sc + oy); cx.closePath();
-      var col = "rgb(" + Math.round(cl(t.rgb[0] * t.k, 0, 255)) + "," + Math.round(cl(t.rgb[1] * t.k, 0, 255)) + "," + Math.round(cl(t.rgb[2] * t.k, 0, 255)) + ")";
-      cx.fillStyle = col; cx.strokeStyle = col; cx.lineWidth = 0.6; cx.fill(); cx.stroke();
-    });
-    try { return cv.toDataURL("image/png"); } catch (e2) { return ""; }
-  }
-
-  /* ------------------------------------------------------------ TUBO e ANEL (29/12/2026: corrimão, barra de apoio, cordão, braço e pneu) */
-  function V(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function nrm(a) { var l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
-  function crz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function dst(a, b) { var d = V(a, b); return Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); }
-  /* tubo de raio variável por um caminho, com as pontas redondas: perna, braço, barra e quadro. pts [[x,y,z]…]; rs = raio único ou um por ponto; o.ex = achatamento [a, b] */
-  function tubo(c, mat, pts, rs, o) {
-    o = o || {}; var K = o.seg || 12, P2 = [], R2 = [], i, j, n = pts.length;
-    function r(k) { return Array.isArray(rs) ? rs[k] : rs; }
-    /* curva suave (Catmull-Rom) quando pedida */
-    if (o.suave && n > 2) { for (i = 0; i + 1 < n; i++) { var a = pts[Math.max(0, i - 1)], b = pts[i], d = pts[i + 1], e = pts[Math.min(n - 1, i + 2)]; for (j = 0; j < o.suave; j++) { var t = j / o.suave, q = [0, 1, 2].map(function (k) { return 0.5 * (2 * b[k] + (d[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * d[k] - e[k]) * t * t + (3 * b[k] - a[k] - 3 * d[k] + e[k]) * t * t * t); }); P2.push(q); R2.push(r(i) + (r(i + 1) - r(i)) * t); } } P2.push(pts[n - 1]); R2.push(r(n - 1)); }
-    else { P2 = pts.slice(); R2 = pts.map(function (x, k) { return r(k); }); }
-    var A = [], m = P2.length, cap = [0.35, 0.72, 0.94], up = null;
-    function tang(k) { return nrm(V(P2[Math.min(m - 1, k + 1)], P2[Math.max(0, k - 1)])); }
-    var t0 = tang(0), t1 = tang(m - 1);
-    if (!o.reto) [0.97, 0.7, 0.35].forEach(function (h) { A.push({ p: [0, 1, 2].map(function (k) { return P2[0][k] - t0[k] * R2[0] * h; }), r: R2[0] * Math.sqrt(1 - h * h), t: t0 }); });
-    for (i = 0; i < m; i++) A.push({ p: P2[i], r: R2[i], t: tang(i) });
-    if (!o.reto) cap.forEach(function (h0, k) { var h = [0.35, 0.7, 0.97][k]; A.push({ p: [0, 1, 2].map(function (z) { return P2[m - 1][z] + t1[z] * R2[m - 1] * h; }), r: R2[m - 1] * Math.sqrt(1 - h * h), t: t1 }); });
-    var v = [], f = [];
-    A.forEach(function (s) {
-      var ref = up || (Math.abs(s.t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), x = nrm(crz(ref, s.t)), y = crz(s.t, x); up = y;
-      for (var g = 0; g < K; g++) { var w = g / K * 2 * Math.PI, a2 = Math.cos(w) * s.r * (o.ex ? o.ex[0] : 1), b2 = Math.sin(w) * s.r * (o.ex ? o.ex[1] : 1); v.push(s.p[0] + x[0] * a2 + y[0] * b2, s.p[1] + x[1] * a2 + y[1] * b2, s.p[2] + x[2] * a2 + y[2] * b2); }
-    });
-    for (i = 0; i + 1 < A.length; i++) for (j = 0; j < K; j++) { var j2 = (j + 1) % K, p = i * K + j, q2 = i * K + j2, p3 = (i + 1) * K + j, q3 = (i + 1) * K + j2; f.push(p, q2, q3, p, q3, p3); }
-    var c0 = v.length / 3; v.push(A[0].p[0], A[0].p[1], A[0].p[2]); for (j = 0; j < K; j++) f.push(c0, (j + 1) % K, j);
-    var L = A.length - 1, c1 = v.length / 3; v.push(A[L].p[0], A[L].p[1], A[L].p[2]); for (j = 0; j < K; j++) f.push(c1, L * K + j, L * K + (j + 1) % K);
-    c._add(mat, v, f, {});
-  }
-  /* anel (pneu, aro): centro (x,y,z), eixo em X */
-  function anel(c, mat, x, y, z, R, r, S, K) {
-    var v = [], f = [], i, j; S = S || 36; K = K || 10;
-    for (i = 0; i < S; i++) for (j = 0; j < K; j++) { var a = i / S * 2 * Math.PI, b = j / K * 2 * Math.PI, q = R + r * Math.cos(b); v.push(x + r * Math.sin(b), y + q * Math.sin(a), z + q * Math.cos(a)); }
-    for (i = 0; i < S; i++) for (j = 0; j < K; j++) { var i2 = (i + 1) % S, j2 = (j + 1) % K; f.push(i * K + j, i2 * K + j, i2 * K + j2, i * K + j, i2 * K + j2, i * K + j2); }
-    c._add(mat, v, f, {});
-  }
-
-  var Mob = {
-    cena: cena, sorteio: sorteio, contornoRR: contornoRR, contornoElipse: contornoElipse, miniatura: miniatura, _trisMini: trisMini, _luzMini: luzDe, num: num, cl: cl,
-    malhaCaixaR: malhaCaixaR, malhaCaixa: malhaCaixa, areaSinal: areaSinal, orelha: orelha, tubo: tubo, anel: anel
-  };
-  global.Mob = Mob;
-  if (typeof module !== "undefined" && module.exports) module.exports = Mob;
+/*RA:bb0483c4e024b55d1ed2581f6d777443:57e700ebc8c651e6fb15101e51f9e892*/
+(function (a) {
+"use strict";
+var b = Math.PI * 2, c = Math.PI / 180;
+function d(O, P) { return typeof O === "number" && isFinite(O) ? O : P; }
+function e(O, P, Q) { return O < P ? P : (O > Q ? Q : O); }
+function f(O) { return Math.round(O * 1e6) / 1e6; }
+function g(O) { return Array.isArray(O) ? O : []; }
+function h() { return { r: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0] }; }
+function i(O, P) {
+var Q = [], R, S, T, U;
+for (R = 0; R < 3; R++) for (S = 0; S < 3; S++) { U = 0; for (T = 0; T < 3; T++) U += O[R * 3 + T] * P[T * 3 + S]; Q.push(U); }
+return Q;
+}
+function j(O, P) {
+var Q = i(O.r, P.r), R = [0, 0, 0], S;
+for (S = 0; S < 3; S++) R[S] = O.r[S * 3] * P.t[0] + O.r[S * 3 + 1] * P.t[1] + O.r[S * 3 + 2] * P.t[2] + O.t[S];
+return { r: Q, t: R };
+}
+function k(O) { var P = Math.cos(O * c), Q = Math.sin(O * c); return [1, 0, 0, 0, P, -Q, 0, Q, P]; }
+function l(O) { var P = Math.cos(O * c), Q = Math.sin(O * c); return [P, 0, Q, 0, 1, 0, -Q, 0, P]; }
+function m(O) { var P = Math.cos(O * c), Q = Math.sin(O * c); return [P, -Q, 0, Q, P, 0, 0, 0, 1]; }
+function n(O, P, Q, R) {
+R = R || {};
+var S = i(l(d(R.rotY, 0)), i(k(d(R.rotX, 0)), m(d(R.rotZ, 0))));
+return { r: S, t: [O, P, Q] };
+}
+function o(O) {
+var P = (O | 0) || 1;
+function Q() { P = (P + 0x6D2B79F5) | 0; var R = Math.imul(P ^ (P >>> 15), 1 | P); R = (R + Math.imul(R ^ (R >>> 7), 61 | R)) ^ R; return ((R ^ (R >>> 14)) >>> 0) / 4294967296; }
+Q.entre = function (R, S) { return R + (S - R) * Q(); };
+return Q;
+}
+function p() {
+this.M = h(); this.pilha = []; this.grupos = {}; this.ordem = []; this.tri = 0; this.env = null;
+this.parteAtual = ""; this.partes = []; this.errosPartes = [];
+}
+var q = p.prototype;
+q.empilhar = function (O, P, Q, R) { this.pilha.push(this.M); this.M = j(this.M, n(d(O, 0), d(P, 0), d(Q, 0), { rotY: d(R, 0) })); return this; };
+q.desempilhar = function () { if (this.pilha.length) this.M = this.pilha.pop(); return this; };
+q.grupo = function (O, P, Q, R, S) { this.empilhar(O, P, Q, R); try { S(this); } finally { this.desempilhar(); } return this; };
+q.parte = function (O, P, Q) {
+var R = a.PartesMoveis || (typeof require === "function" ? (function () { try { return require("./partesmoveis.js"); } catch (_) { return null; } })() : null);
+if (!R) { this.errosPartes.push("o motor de partes móveis (js/partesmoveis.js) não carregou"); Q(this); return this; }
+var S = {}; Object.keys(P || {}).forEach(function (_) { S[_] = P[_]; });
+S.id = O;
+if (this.pilha.length) {
+var T = this.M, U = T.r;
+var V = function (_) { return [U[0] * _[0] + U[1] * _[1] + U[2] * _[2] + T.t[0], U[3] * _[0] + U[4] * _[1] + U[5] * _[2] + T.t[1], U[6] * _[0] + U[7] * _[1] + U[8] * _[2] + T.t[2]]; };
+var W = function (_) { return [U[0] * _[0] + U[1] * _[1] + U[2] * _[2], U[3] * _[0] + U[4] * _[1] + U[5] * _[2], U[6] * _[0] + U[7] * _[1] + U[8] * _[2]]; };
+if (Array.isArray(S.eixo)) S.eixo = V(S.eixo);
+if (Array.isArray(S.vetor)) S.vetor = W(S.vetor);
+if (Array.isArray(S.dir)) S.dir = W(S.dir);
+}
+var X = this.partes.filter(function (_) { return _.id === O; })[0], Y = this.parteAtual;
+if (!X) {
+var Z = R.normalizar(S);
+if (!Z.ok) this.errosPartes = this.errosPartes.concat(Z.erros); else this.partes.push(Z.parte);
+}
+this.parteAtual = String(O);
+try { Q(this); } finally { this.parteAtual = Y; }
+return this;
+};
+q._add = function (O, P, Q, R) {
+if (!P.length || !Q.length) return;
+R = R || {};
+var S = j(this.M, n(d(R.x, 0), d(R.y, 0), d(R.z, 0), R)), T = S.r, U = S.t, V = X(P), W;
+function X(ga) {
+var ha = new Array(ga.length), ia;
+for (ia = 0; ia + 2 < ga.length; ia += 3) {
+var ja = ga[ia], ka = ga[ia + 1], la = ga[ia + 2];
+ha[ia] = T[0] * ja + T[1] * ka + T[2] * la + U[0];
+ha[ia + 1] = T[3] * ja + T[4] * ka + T[5] * la + U[1];
+ha[ia + 2] = T[6] * ja + T[7] * ka + T[8] * la + U[2];
+}
+return ha;
+}
+var Y = 0, Z, _, $;
+for (W = 0; W + 2 < Q.length; W += 3) {
+Z = Q[W] * 3; _ = Q[W + 1] * 3; $ = Q[W + 2] * 3;
+Y += V[Z] * (V[_ + 1] * V[$ + 2] - V[_ + 2] * V[$ + 1]) - V[Z + 1] * (V[_] * V[$ + 2] - V[_ + 2] * V[$]) + V[Z + 2] * (V[_] * V[$ + 1] - V[_ + 1] * V[$]);
+}
+Y /= 6;
+var aa = Q;
+if (R.aberta) Y = d(R.volume, 0);
+else if (Y < 0) { aa = Q.slice(); for (W = 0; W + 2 < aa.length; W += 3) { var ba = aa[W + 1]; aa[W + 1] = aa[W + 2]; aa[W + 2] = ba; } Y = -Y; }
+var ca = String(O || "") + (this.parteAtual ? "|@" + this.parteAtual : "");
+var da = this.grupos[ca];
+if (!da) { da = this.grupos[ca] = { material: String(O || ""), v: [], f: [], volume: 0 }; if (this.parteAtual) da.parte = this.parteAtual; this.ordem.push(ca); }
+function ea(ga, ha, ia, ja) {
+var ka = ga.v.length / 3, la, ma = ha.length / 3;
+if (ja && !ga.esc) { ga.esc = []; for (la = 0; la < ka; la++) ga.esc.push(0); }
+if (ga.esc) for (la = 0; la < ma; la++) ga.esc.push(ja ? ja[la] : 0);
+for (la = 0; la < ha.length; la++) ga.v.push(f(ha[la]));
+for (la = 0; la < ia.length; la++) ga.f.push(ia[la] + ka);
+}
+if (R.lod && !da.lod) da.lod = [0, 1].map(function () { var ga = { v: da.v.slice(), f: da.f.slice() }; if (da.esc) ga.esc = da.esc.slice(); return ga; });
+if (da.lod) da.lod.forEach(function (ga, ha) { var ia = R.lod ? R.lod[ha] || { v: [], f: [] } : null; if (ia) ea(ga, X(ia.v), ia.f, ia.esc); else ea(ga, V, aa, R.esc); });
+ea(da, V, aa, R.esc);
+da.volume += Y; this.tri += aa.length / 3;
+var fa = this.env || (this.env = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity });
+for (W = 0; W + 2 < V.length; W += 3) {
+if (V[W] < fa.x0) fa.x0 = V[W]; if (V[W] > fa.x1) fa.x1 = V[W];
+if (V[W + 1] < fa.y0) fa.y0 = V[W + 1]; if (V[W + 1] > fa.y1) fa.y1 = V[W + 1];
+if (V[W + 2] < fa.z0) fa.z0 = V[W + 2]; if (V[W + 2] > fa.z1) fa.z1 = V[W + 2];
+}
+};
+function r(O, P, Q) {
+var R = O / 2, S = Q / 2, T = [], U = [];
+function V(W, X, Y, Z) { var _ = T.length / 3; T.push(W[0], W[1], W[2], X[0], X[1], X[2], Y[0], Y[1], Y[2], Z[0], Z[1], Z[2]); U.push(_, _ + 1, _ + 2, _, _ + 2, _ + 3); }
+V([-R, P, S], [R, P, S], [R, P, -S], [-R, P, -S]);
+V([-R, 0, -S], [R, 0, -S], [R, 0, S], [-R, 0, S]);
+V([-R, 0, S], [R, 0, S], [R, P, S], [-R, P, S]);
+V([R, 0, -S], [-R, 0, -S], [-R, P, -S], [R, P, -S]);
+V([R, 0, S], [R, 0, -S], [R, P, -S], [R, P, S]);
+V([-R, 0, -S], [-R, 0, S], [-R, P, S], [-R, P, -S]);
+return { v: T, f: U };
+}
+q.caixa = function (O, P, Q, R, S, T, U, V) {
+S = Math.max(1e-4, d(S, 0.1)); T = Math.max(1e-4, d(T, 0.1)); U = Math.max(1e-4, d(U, 0.1));
+var W = r(S, T, U); V = V || {};
+this._add(O, W.v, W.f, { x: P, y: Q, z: R, rotX: V.rotX, rotY: V.rotY, rotZ: V.rotZ }); return this;
+};
+q.tronco = function (O, P, Q, R, S, T, U, V, W, X) {
+var Y = S / 2, Z = T / 2, _ = U / 2, $ = V / 2, aa = [], ba = [];
+function ca(da, ea, fa, ga) { var ha = aa.length / 3; aa.push(da[0], da[1], da[2], ea[0], ea[1], ea[2], fa[0], fa[1], fa[2], ga[0], ga[1], ga[2]); ba.push(ha, ha + 1, ha + 2, ha, ha + 2, ha + 3); }
+ca([-_, W, $], [_, W, $], [_, W, -$], [-_, W, -$]); ca([-Y, 0, -Z], [Y, 0, -Z], [Y, 0, Z], [-Y, 0, Z]);
+ca([-Y, 0, Z], [Y, 0, Z], [_, W, $], [-_, W, $]); ca([Y, 0, -Z], [-Y, 0, -Z], [-_, W, -$], [_, W, -$]);
+ca([Y, 0, Z], [Y, 0, -Z], [_, W, -$], [_, W, $]); ca([-Y, 0, -Z], [-Y, 0, Z], [-_, W, $], [-_, W, -$]);
+X = X || {};
+this._add(O, aa, ba, { x: P, y: Q, z: R, rotX: X.rotX, rotY: X.rotY, rotZ: X.rotZ }); return this;
+};
+function s(O, P, Q, R, S) {
+var T = [O / 2, P / 2, Q / 2], U = Math.max(1e-4, Math.min(R, Math.min(T[0], T[1], T[2]) - 1e-4)), V = [T[0] - U, T[1] - U, T[2] - U];
+var W = [], X = [], Y = {};
+function Z(pa) {
+var qa = [], ra;
+for (ra = 0; ra <= S; ra++) qa.push(-T[pa] + U * ra / S);
+for (ra = S; ra >= 0; ra--) qa.push(T[pa] - U * ra / S);
+return qa;
+}
+var _ = [Z(0), Z(1), Z(2)];
+function $(pa) {
+var qa = [e(pa[0], -V[0], V[0]), e(pa[1], -V[1], V[1]), e(pa[2], -V[2], V[2])], ra = [pa[0] - qa[0], pa[1] - qa[1], pa[2] - qa[2]], sa = Math.sqrt(ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2]);
+return sa > 1e-9 ? [qa[0] + ra[0] / sa * U, qa[1] + ra[1] / sa * U, qa[2] + ra[2] / sa * U] : qa;
+}
+function aa(pa) {
+var qa = Math.round(pa[0] * 1e5) + "," + Math.round(pa[1] * 1e5) + "," + Math.round(pa[2] * 1e5);
+if (Y[qa] == null) { Y[qa] = W.length / 3; W.push(pa[0], pa[1] + P / 2, pa[2]); }
+return Y[qa];
+}
+var ba, ca, da, ea;
+for (ba = 0; ba < 3; ba++) for (ca = -1; ca <= 1; ca += 2) {
+var fa = (ba + 1) % 3, ga = (ba + 2) % 3, ha = _[fa], ia = _[ga], ja = [];
+for (da = 0; da < ha.length; da++) { ja.push([]); for (ea = 0; ea < ia.length; ea++) { var ka = [0, 0, 0]; ka[ba] = ca * T[ba]; ka[fa] = ha[da]; ka[ga] = ia[ea]; ja[da].push(aa($(ka))); } }
+for (da = 0; da + 1 < ha.length; da++) for (ea = 0; ea + 1 < ia.length; ea++) {
+var la = ja[da][ea], ma = ja[da + 1][ea], na = ja[da + 1][ea + 1], oa = ja[da][ea + 1];
+if (la === ma || ma === na || na === oa || oa === la) continue;
+if (ca > 0) X.push(la, ma, na, la, na, oa); else X.push(la, na, ma, la, oa, na);
+}
+}
+return { v: W, f: X };
+}
+q.caixaR = function (O, P, Q, R, S, T, U, V, W) {
+W = W || {};
+var X = s(Math.max(1e-3, S), Math.max(1e-3, T), Math.max(1e-3, U), Math.max(1e-4, d(V, 0.01)), W.k || 1);
+this._add(O, X.v, X.f, { x: P, y: Q, z: R, rotX: W.rotX, rotY: W.rotY, rotZ: W.rotZ }); return this;
+};
+function t(O, P, Q, R, S, T) {
+var U = [], V = [], W, X = T ? -P / 2 : 0;
+for (W = 0; W < R; W++) { var Y = b * W / R; U.push(Math.cos(Y) * O, X, Math.sin(Y) * O); }
+for (W = 0; W < R; W++) { var Z = b * W / R; U.push(Math.cos(Z) * Q, X + P, Math.sin(Z) * Q); }
+for (W = 0; W < R; W++) { var _ = (W + 1) % R; V.push(W, R + W, R + _, W, R + _, _); }
+if (!S) {
+var $ = U.length / 3; U.push(0, X, 0);
+for (W = 0; W < R; W++) { var aa = b * W / R; U.push(Math.cos(aa) * O, X, Math.sin(aa) * O); }
+for (W = 0; W < R; W++) V.push($, $ + 1 + W, $ + 1 + (W + 1) % R);
+var ba = U.length / 3; U.push(0, X + P, 0);
+for (W = 0; W < R; W++) { var ca = b * W / R; U.push(Math.cos(ca) * Q, X + P, Math.sin(ca) * Q); }
+for (W = 0; W < R; W++) V.push(ba, ba + 1 + (W + 1) % R, ba + 1 + W);
+}
+return { v: U, f: V };
+}
+q.cil = function (O, P, Q, R, S, T, U) {
+U = U || {};
+var V = Math.max(1e-4, d(S, 0.05)), W = U.r2 == null ? V : Math.max(0, U.r2), X = e(Math.round(U.seg || 18), 6, 48);
+var Y = t(V, Math.max(1e-4, d(T, 0.1)), W, X, !!U.semTampa, !!U.centro);
+this._add(O, Y.v, Y.f, { x: P, y: Q, z: R, rotX: U.rotX, rotY: U.rotY, rotZ: U.rotZ }); return this;
+};
+q.cilH = function (O, P, Q, R, S, T, U, V) {
+V = V || {};
+var W = { seg: V.seg, r2: V.r2, semTampa: V.semTampa, centro: true };
+if (U === "z") W.rotX = 90; else W.rotZ = 90;
+return this.cil(O, P, Q, R, S, T, W);
+};
+q.elipsoide = function (O, P, Q, R, S, T, U, V) {
+V = V || {};
+var W = e(Math.round(V.seg || 14), 6, 40), X = e(Math.round(V.aneis || Math.max(4, Math.round(W / 2))), 3, 24), Y = [], Z = [], _, $;
+var aa = V.meia ? Math.PI / 2 : Math.PI;
+Y.push(0, T, 0);
+for (_ = 1; _ < X; _++) {
+var ba = aa * _ / X, ca = Math.cos(ba), da = Math.sin(ba);
+for ($ = 0; $ < W; $++) { var ea = b * $ / W; Y.push(Math.cos(ea) * da * S, ca * T, Math.sin(ea) * da * U); }
+}
+var fa = -1;
+if (!V.meia) { fa = Y.length / 3; Y.push(0, -T, 0); }
+for ($ = 0; $ < W; $++) Z.push(0, 1 + ($ + 1) % W, 1 + $);
+for (_ = 0; _ + 1 < X - 1; _++) for ($ = 0; $ < W; $++) {
+var ga = 1 + _ * W + $, ha = 1 + _ * W + ($ + 1) % W, ia = 1 + (_ + 1) * W + $, ja = 1 + (_ + 1) * W + ($ + 1) % W;
+Z.push(ga, ha, ja, ga, ja, ia);
+}
+var ka = 1 + (X - 2) * W;
+if (!V.meia) { for ($ = 0; $ < W; $++) Z.push(fa, ka + $, ka + ($ + 1) % W); }
+else {
+var la = Y.length / 3; Y.push(0, 0, 0);
+var ma = Y.length / 3;
+for ($ = 0; $ < W; $++) { var na = b * $ / W; Y.push(Math.cos(na) * S, 0, Math.sin(na) * U); }
+for ($ = 0; $ < W; $++) Z.push(la, ma + $, ma + ($ + 1) % W);
+for ($ = 0; $ < W; $++) { var oa = ($ + 1) % W; Z.push(ka + $, ka + oa, ma + oa, ka + $, ma + oa, ma + $); }
+}
+this._add(O, Y, Z, { x: P, y: Q, z: R, rotX: V.rotX, rotY: V.rotY, rotZ: V.rotZ }); return this;
+};
+q.torno = function (O, P, Q, R, S, T) {
+T = T || {};
+var U = g(S).map(function (ha) { return [Math.max(0, d(ha[0], 0)), d(ha[1], 0)]; });
+if (U.length < 2) return this;
+var V = e(Math.round(T.seg || 20), 6, 48), W = d(T.ex, 1), X = d(T.ez, 1), Y = [], Z = [], _ = U.length, $, aa;
+function ba(ha) {
+var ia = U[ha - 1], ja = U[ha], ka = U[ha + 1], la = [ja[0] - ia[0], ja[1] - ia[1]], ma = [ka[0] - ja[0], ka[1] - ja[1]], na = Math.sqrt(la[0] * la[0] + la[1] * la[1]), oa = Math.sqrt(ma[0] * ma[0] + ma[1] * ma[1]);
+if (na < 1e-9 || oa < 1e-9) return 0;
+return Math.acos(e((la[0] * ma[0] + la[1] * ma[1]) / (na * oa), -1, 1)) / c;
+}
+var ca = [];
+function da(ha) { var ia = Y.length / 3; for (var ja = 0; ja < V; ja++) { var ka = b * ja / V; Y.push(Math.cos(ka) * ha[0] * W, ha[1], Math.sin(ka) * ha[0] * X); } return ia; }
+var ea = null;
+for (aa = 0; aa + 1 < _; aa++) {
+var fa = (ea != null && aa > 0 && ba(aa) <= 38) ? ea : da(U[aa]);
+var ga = da(U[aa + 1]);
+ca.push([fa, ga, U[aa][0], U[aa + 1][0]]);
+ea = ga;
+}
+ca.forEach(function (ha) {
+var ia = ha[0], ja = ha[1], ka = ha[2], la = ha[3];
+for (var ma = 0; ma < V; ma++) {
+var na = (ma + 1) % V;
+if (ka > 1e-9 && la > 1e-9) Z.push(ia + ma, ja + ma, ja + na, ia + ma, ja + na, ia + na);
+else if (ka <= 1e-9) Z.push(ia + ma, ja + ma, ja + na);
+else Z.push(ia + ma, ja + ma, ia + na);
+}
+});
+if (!T.aberto) {
+[[0, true], [_ - 1, false]].forEach(function (ha) {
+var ia = U[ha[0]]; if (ia[0] <= 1e-9) return;
+var ja = Y.length / 3; Y.push(0, ia[1], 0); var ka = da(ia);
+for (var la = 0; la < V; la++) { var ma = (la + 1) % V; if (ha[1]) Z.push(ja, ka + la, ka + ma); else Z.push(ja, ka + ma, ka + la); }
+});
+}
+this._add(O, Y, Z, { x: P, y: Q, z: R, rotX: T.rotX, rotY: T.rotY, rotZ: T.rotZ }); return this;
+};
+function u(O) { var P = 0, Q = O.length, R; for (R = 0; R < Q; R++) { var S = O[R], T = O[(R + 1) % Q]; P += S[0] * T[1] - T[0] * S[1]; } return P / 2; }
+function v(O) {
+var P = [], Q = O.length, R, S = 0;
+for (R = 0; R < Q; R++) P.push(R);
+var T = u(O) >= 0 ? 1 : -1, U = [];
+function V(fa, ga, ha, ia) {
+var ja = (fa[0] - ha[0]) * (ga[1] - ha[1]) - (ga[0] - ha[0]) * (fa[1] - ha[1]);
+var ka = (fa[0] - ia[0]) * (ha[1] - ia[1]) - (ha[0] - ia[0]) * (fa[1] - ia[1]);
+var la = (fa[0] - ga[0]) * (ia[1] - ga[1]) - (ia[0] - ga[0]) * (fa[1] - ga[1]);
+return !((ja < 0 || ka < 0 || la < 0) && (ja > 0 || ka > 0 || la > 0));
+}
+while (P.length > 3 && S++ < 5000) {
+var W = false;
+for (R = 0; R < P.length; R++) {
+var X = P[(R + P.length - 1) % P.length], Y = P[R], Z = P[(R + 1) % P.length], _ = O[X], $ = O[Y], aa = O[Z];
+var ba = (($[0] - _[0]) * (aa[1] - _[1]) - ($[1] - _[1]) * (aa[0] - _[0])) * T;
+if (ba <= 1e-12) continue;
+var ca = true;
+for (var da = 0; da < P.length; da++) { var ea = P[da]; if (ea === X || ea === Y || ea === Z) continue; if (V(O[ea], _, $, aa)) { ca = false; break; } }
+if (!ca) continue;
+U.push([X, Y, Z]); P.splice(R, 1); W = true; break;
+}
+if (!W) break;
+}
+if (P.length === 3) U.push([P[0], P[1], P[2]]);
+return U;
+}
+function w(O, P, Q, R, S, T) {
+var U = Q * 3, V = R * 3, W = S * 3;
+var X = O[V] - O[U], Y = O[V + 1] - O[U + 1], Z = O[V + 2] - O[U + 2], _ = O[W] - O[U], $ = O[W + 1] - O[U + 1], aa = O[W + 2] - O[U + 2];
+var ba = Y * aa - Z * $, ca = Z * _ - X * aa, da = X * $ - Y * _;
+if (ba * T[0] + ca * T[1] + da * T[2] >= 0) P.push(Q, R, S); else P.push(Q, S, R);
+}
+q.prisma = function (O, P, Q, R, S, T, U) {
+U = U || {};
+var V = g(S).map(function (ia) { return [d(ia[0], 0), d(ia[1], 0)]; });
+if (V.length < 3) return this;
+var W = [], X = [], Y = V.length, Z, _ = Math.max(1e-4, d(T, 0.1));
+var $ = v(V);
+var aa = W.length / 3; for (Z = 0; Z < Y; Z++) W.push(V[Z][0], _, V[Z][1]);
+$.forEach(function (ia) { w(W, X, aa + ia[0], aa + ia[1], aa + ia[2], [0, 1, 0]); });
+var ba = W.length / 3; for (Z = 0; Z < Y; Z++) W.push(V[Z][0], 0, V[Z][1]);
+$.forEach(function (ia) { w(W, X, ba + ia[0], ba + ia[1], ba + ia[2], [0, -1, 0]); });
+var ca = u(V) >= 0 ? 1 : -1;
+for (Z = 0; Z < Y; Z++) {
+var da = V[Z], ea = V[(Z + 1) % Y], fa = W.length / 3, ga = (ea[1] - da[1]) * ca, ha = -(ea[0] - da[0]) * ca;
+W.push(da[0], 0, da[1], ea[0], 0, ea[1], ea[0], _, ea[1], da[0], _, da[1]);
+w(W, X, fa, fa + 1, fa + 2, [ga, 0, ha]); w(W, X, fa, fa + 2, fa + 3, [ga, 0, ha]);
+}
+this._add(O, W, X, { x: P, y: Q, z: R, rotX: U.rotX, rotY: U.rotY, rotZ: U.rotZ }); return this;
+};
+function x(O, P, Q, R) {
+var S = O / 2, T = P / 2, U = e(Q, 0, Math.min(S, T) - 1e-5), V = [], W, X;
+R = Math.max(1, R || 4);
+if (U < 1e-4) return [[-S, -T], [S, -T], [S, T], [-S, T]];
+var Y = [[S - U, T - U, 0], [-S + U, T - U, 90], [-S + U, -T + U, 180], [S - U, -T + U, 270]];
+for (W = 0; W < 4; W++) for (X = 0; X <= R; X++) { var Z = (Y[W][2] + 90 * X / R) * c; V.push([Y[W][0] + Math.cos(Z) * U, Y[W][1] + Math.sin(Z) * U]); }
+return V;
+}
+function y(O, P, Q) { var R = [], S; Q = Math.max(8, Q || 24); for (S = 0; S < Q; S++) { var T = b * S / Q; R.push([Math.cos(T) * O, Math.sin(T) * P]); } return R; }
+q.bandeja = function (O, P, Q, R, S, T, U, V, W, X) {
+X = X || {};
+var Y = g(T), Z = g(U), _ = Y.length;
+if (_ < 3 || Z.length !== _) return this;
+var $ = Math.max(1e-3, d(V, 0.5)), aa = e(d(W, 0.05), 1e-3, $ - 1e-3);
+var ba = Y.reduce(function (ma, na) { return [ma[0] + na[0] / _, ma[1] + na[1] / _]; }, [0, 0]);
+function ca(ma, na) {
+var oa = ma[(na + _ - 1) % _], pa = ma[na], qa = ma[(na + 1) % _], ra = [pa[0] - oa[0], pa[1] - oa[1]], sa = [qa[0] - pa[0], qa[1] - pa[1]], ta = Math.sqrt(ra[0] * ra[0] + ra[1] * ra[1]), ua = Math.sqrt(sa[0] * sa[0] + sa[1] * sa[1]);
+if (ta < 1e-9 || ua < 1e-9) return 0;
+return Math.acos(e((ra[0] * sa[0] + ra[1] * sa[1]) / (ta * ua), -1, 1)) / c;
+}
+function da(ma, na, oa, pa) {
+var qa = [], ra = [], sa = {}, ta;
+function ua(Ca, Da, Ea) {
+var Fa = ca(ma, Ca) <= 38, Ga = (Fa ? "p" + Ca : "p" + Ca + "s" + Da) + "n" + Ea;
+if (sa[Ga] == null) { sa[Ga] = qa.length / 3; qa.push(ma[Ca][0], Ea ? oa : na, ma[Ca][1]); }
+return sa[Ga];
+}
+for (ta = 0; ta < _; ta++) {
+var va = (ta + 1) % _, wa = ua(ta, ta, 0), xa = ua(va, ta, 0), ya = ua(ta, ta, 1), za = ua(va, ta, 1);
+var Aa = ((ma[ta][0] + ma[va][0]) / 2 - ba[0]) * pa, Ba = ((ma[ta][1] + ma[va][1]) / 2 - ba[1]) * pa;
+w(qa, ra, wa, xa, za, [Aa, 0, Ba]); w(qa, ra, wa, za, ya, [Aa, 0, Ba]);
+}
+return { v: qa, f: ra };
+}
+var ea = Math.abs(u(Y)) * $ - Math.abs(u(Z)) * ($ - aa);
+var fa = { x: Q, y: R, z: S, rotX: X.rotX, rotY: X.rotY, rotZ: X.rotZ, aberta: true, volume: ea }, ga;
+ga = da(Y, 0, $, +1); this._add(O, ga.v, ga.f, fa); fa = { x: Q, y: R, z: S, rotX: X.rotX, rotY: X.rotY, rotZ: X.rotZ, aberta: true, volume: 0 };
+ga = da(Z, aa, $, -1); this._add(P || O, ga.v, ga.f, fa);
+var ha = [], ia = [], ja;
+for (ja = 0; ja < _; ja++) ha.push(Y[ja][0], $, Y[ja][1]);
+for (ja = 0; ja < _; ja++) ha.push(Z[ja][0], $, Z[ja][1]);
+for (ja = 0; ja < _; ja++) { var ka = (ja + 1) % _; w(ha, ia, ja, ka, _ + ka, [0, 1, 0]); w(ha, ia, ja, _ + ka, _ + ja, [0, 1, 0]); }
+this._add(O, ha, ia, fa);
+function la(ma, na, oa, pa, qa) {
+var ra = [], sa = [], ta, ua = ma.reduce(function (va, wa) { return [va[0] + wa[0] / _, va[1] + wa[1] / _]; }, [0, 0]);
+ra.push(ua[0], na, ua[1]); for (ta = 0; ta < _; ta++) ra.push(ma[ta][0], na, ma[ta][1]);
+for (ta = 0; ta < _; ta++) w(ra, sa, 0, 1 + ta, 1 + (ta + 1) % _, [0, oa ? 1 : -1, 0]);
+qa._add(pa, ra, sa, fa);
+}
+la(Z, aa, true, P || O, this);
+la(Y, 0, false, O, this);
+return this;
+};
+q.lamina = function (O, P, Q, R, S, T, U) {
+U = U || {};
+var V = e(Math.round(U.seg || 8), 3, 40), W = Math.max(0.0008, d(U.esp, 0.003)), X = d(U.inclina, 30) * c, Y = d(U.curva, 60) * c;
+var Z = U.perfil && U.perfil.length > 1 ? U.perfil : null, _;
+var $ = S / V, aa = 0, ba = 0, ca = [];
+for (_ = 0; _ <= V; _++) {
+var da = X - Y * Math.pow(_ / V, 1.3);
+ca.push([aa, ba, da]);
+var ea = X - Y * Math.pow((_ + 0.5) / V, 1.3);
+aa += Math.sin(ea) * $; ba += Math.cos(ea) * $;
+}
+function fa(qa) {
+if (Z) { var ra = qa * (Z.length - 1), sa = Math.min(Z.length - 2, Math.floor(ra)), ta = ra - sa; return T * (Z[sa] * (1 - ta) + Z[sa + 1] * ta) / 2; }
+return T / 2 * (0.12 + 0.88 * Math.sin(Math.PI * Math.pow(Math.max(qa, 0.0001), 0.7)));
+}
+var ga = [], ha = [];
+for (_ = 0; _ <= V; _++) {
+var ia = Math.max(0.0006, fa(_ / V)), ja = ca[_], ka = Math.cos(ja[2]) * W / 2, la = -Math.sin(ja[2]) * W / 2;
+ga.push(-ia, ja[0] + ka, ja[1] + la, ia, ja[0] + ka, ja[1] + la, ia, ja[0] - ka, ja[1] - la, -ia, ja[0] - ka, ja[1] - la);
+}
+function ma(qa, ra, sa, ta, ua) { w(ga, ha, qa, ra, sa, ua); w(ga, ha, qa, sa, ta, ua); }
+for (_ = 0; _ < V; _++) {
+var na = _ * 4, oa = (_ + 1) * 4;
+ma(na, na + 1, oa + 1, oa, [0, 1, 0]); ma(na + 3, oa + 3, oa + 2, na + 2, [0, -1, 0]);
+ma(na + 1, na + 2, oa + 2, oa + 1, [1, 0, 0]); ma(na, oa, oa + 3, na + 3, [-1, 0, 0]);
+}
+w(ga, ha, 0, 3, 2, [0, 0, -1]); w(ga, ha, 0, 2, 1, [0, 0, -1]);
+var pa = V * 4; w(ga, ha, pa, pa + 1, pa + 2, [0, 0, 1]); w(ga, ha, pa, pa + 2, pa + 3, [0, 0, 1]);
+this._add(O, ga, ha, { x: P, y: Q, z: R, rotX: U.rotX, rotY: U.rotY, rotZ: U.rotZ }); return this;
+};
+q.pedra = function (O, P, Q, R, S, T, U, V) {
+V = V || {};
+var W = o(V.semente || 7), X = e(Math.round(V.seg || 9), 6, 16), Y = e(Math.round(V.aneis || 5), 3, 10), Z = [], _ = [], $, aa;
+Z.push(0, T * (0.9 + W() * 0.2), 0);
+for ($ = 1; $ < Y; $++) {
+var ba = Math.PI * $ / Y, ca = Math.cos(ba), da = Math.sin(ba);
+for (aa = 0; aa < X; aa++) { var ea = b * aa / X, fa = 0.86 + W() * 0.28; Z.push(Math.cos(ea) * da * S * fa, ca * T, Math.sin(ea) * da * U * fa); }
+}
+var ga = Z.length / 3; Z.push(0, -T * 0.8, 0);
+for (aa = 0; aa < X; aa++) _.push(0, 1 + (aa + 1) % X, 1 + aa);
+for ($ = 0; $ + 1 < Y - 1; $++) for (aa = 0; aa < X; aa++) { var ha = 1 + $ * X + aa, ia = 1 + $ * X + (aa + 1) % X, ja = 1 + ($ + 1) * X + aa, ka = 1 + ($ + 1) * X + (aa + 1) % X; _.push(ha, ia, ka, ha, ka, ja); }
+var la = 1 + (Y - 2) * X;
+for (aa = 0; aa < X; aa++) _.push(ga, la + aa, la + (aa + 1) % X);
+this._add(O, Z, _, { x: P, y: Q, z: R, rotX: V.rotX, rotY: V.rotY, rotZ: V.rotZ }); return this;
+};
+q.solidos = function (O) {
+var P = this;
+return this.ordem.map(function (Q, R) {
+var S = P.grupos[Q];
+var T = { id: (O || "m") + R, nome: S.material || "peça", forma: "malha", origemForma: "mob", suave: true, x: 0, y: 0, z: 0, rot: 0, v: S.v, f: S.f, volume: f(S.volume), material: S.material, cor: "" };
+if (S.esc) T.esc = S.esc; if (S.lod) T.lod = S.lod;
+if (S.parte) { T.parte = S.parte; T.nome = (S.material || "peça") + " (" + S.parte + ")"; }
+return T;
+});
+};
+q.triangulos = function () { return this.tri; };
+function z() { return new p(); }
+var A = (function () { var O = 35 * c, P = 30 * c; return [-Math.sin(O) * Math.cos(P), Math.sin(P), Math.cos(O) * Math.cos(P)]; })();
+var B = (function () { var O = Math.sqrt(30 * 30 + 50 * 50 + 20 * 20); return [30 / O, 50 / O, 20 / O]; })();
+var C = (function () { var O = Math.sqrt(40 * 40 + 25 * 25 + 30 * 30); return [-40 / O, 25 / O, -30 / O]; })();
+var D = "#f4f4f2";
+function E(O, P, Q) {
+var R = 0.55 * (0.5 * (1 + P) + 0.5 * (1 - P) * 0.16);
+var S = Math.max(0, O * B[0] + P * B[1] + Q * B[2]), T = 0.35 * 0.85 * Math.max(0, O * C[0] + P * C[1] + Q * C[2]);
+return e(0.18 + (R + S + T) * 0.72, 0.3, 1.08);
+}
+function F(O, P) {
+var Q = Math.cos(35 * c), R = Math.sin(35 * c), S = Math.cos(30 * c), T = Math.sin(30 * c);
+var U = [], V = [Infinity, Infinity], W = [-Infinity, -Infinity];
+function X(_, $, aa) { var ba = _ * Q + aa * R, ca = -_ * R + aa * Q, da = $ * S - ca * T, ea = $ * T + ca * S; return [ba, -da, ea]; }
+var Y = 0; O.forEach(function (_) { Y += _.f.length / 3; });
+var Z = Math.max(1, Math.ceil(Y / 6000));
+O.forEach(function (_) {
+var $ = P ? P(_.material) : "#999999", aa = /^#?([0-9a-f]{6})$/i.exec($), ba = aa ? [parseInt(aa[1].substr(0, 2), 16), parseInt(aa[1].substr(2, 2), 16), parseInt(aa[1].substr(4, 2), 16)] : [150, 150, 150];
+var ca = []; for (var da = 0; da + 2 < _.v.length; da += 3) ca.push(X(_.v[da], _.v[da + 1], _.v[da + 2]));
+for (var ea = 0; ea + 2 < _.f.length; ea += 3 * Z) {
+var fa = ca[_.f[ea]], ga = ca[_.f[ea + 1]], ha = ca[_.f[ea + 2]];
+var ia = ga[0] - fa[0], ja = ga[1] - fa[1], ka = ha[0] - fa[0], la = ha[1] - fa[1];
+var ma = ia * la - ja * ka;
+var na = _.f[ea] * 3, oa = _.f[ea + 1] * 3, pa = _.f[ea + 2] * 3;
+var qa = [_.v[oa] - _.v[na], _.v[oa + 1] - _.v[na + 1], _.v[oa + 2] - _.v[na + 2]], ra = [_.v[pa] - _.v[na], _.v[pa + 1] - _.v[na + 1], _.v[pa + 2] - _.v[na + 2]];
+var sa = qa[1] * ra[2] - qa[2] * ra[1], ta = qa[2] * ra[0] - qa[0] * ra[2], ua = qa[0] * ra[1] - qa[1] * ra[0], va = Math.sqrt(sa * sa + ta * ta + ua * ua) || 1;
+sa /= va; ta /= va; ua /= va;
+if (sa * A[0] + ta * A[1] + ua * A[2] < 0) { sa = -sa; ta = -ta; ua = -ua; }
+var wa = E(sa, ta, ua);
+U.push({ p: [fa, ga, ha], z: (fa[2] + ga[2] + ha[2]) / 3, k: wa, rgb: ba });
+[fa, ga, ha].forEach(function (xa) { if (xa[0] < V[0]) V[0] = xa[0]; if (xa[0] > W[0]) W[0] = xa[0]; if (xa[1] < V[1]) V[1] = xa[1]; if (xa[1] > W[1]) W[1] = xa[1]; });
+}
+});
+U.sort(function (_, $) { return _.z - $.z; });
+return { tris: U, mn: V, mx: W };
+}
+function G(O, P, Q) {
+var R = a.document;
+if (!R || !R.createElement) return "";
+var S; try { S = R.createElement("canvas"); } catch ($) { return ""; }
+P = P || 96; S.width = P; S.height = P;
+var T = S.getContext && S.getContext("2d"); if (!T) return "";
+var U = F(O, Q), V = U.tris, W = U.mn, X = U.mx;
+if (!V.length) return "";
+var Y = (P - 10) / Math.max(X[0] - W[0], X[1] - W[1], 1e-6), Z = (P - (X[0] - W[0]) * Y) / 2 - W[0] * Y, _ = (P - (X[1] - W[1]) * Y) / 2 - W[1] * Y;
+T.clearRect(0, 0, P, P);
+T.fillStyle = D; T.fillRect(0, 0, P, P);
+V.forEach(function ($) {
+T.beginPath(); T.moveTo($.p[0][0] * Y + Z, $.p[0][1] * Y + _); T.lineTo($.p[1][0] * Y + Z, $.p[1][1] * Y + _); T.lineTo($.p[2][0] * Y + Z, $.p[2][1] * Y + _); T.closePath();
+var aa = "rgb(" + Math.round(e($.rgb[0] * $.k, 0, 255)) + "," + Math.round(e($.rgb[1] * $.k, 0, 255)) + "," + Math.round(e($.rgb[2] * $.k, 0, 255)) + ")";
+T.fillStyle = aa; T.strokeStyle = aa; T.lineWidth = 0.6; T.fill(); T.stroke();
+});
+try { return S.toDataURL("image/png"); } catch ($) { return ""; }
+}
+function H(O, P) { return [O[0] - P[0], O[1] - P[1], O[2] - P[2]]; }
+function I(O) { var P = Math.sqrt(O[0] * O[0] + O[1] * O[1] + O[2] * O[2]) || 1; return [O[0] / P, O[1] / P, O[2] / P]; }
+function J(O, P) { return [O[1] * P[2] - O[2] * P[1], O[2] * P[0] - O[0] * P[2], O[0] * P[1] - O[1] * P[0]]; }
+function K(O, P) { var Q = H(O, P); return Math.sqrt(Q[0] * Q[0] + Q[1] * Q[1] + Q[2] * Q[2]); }
+function L(O, P, Q, R, S) {
+S = S || {}; var T = S.seg || 12, U = [], V = [], W, X, Y = Q.length;
+function Z(va) { return Array.isArray(R) ? R[va] : R; }
+if (S.suave && Y > 2) { for (W = 0; W + 1 < Y; W++) { var _ = Q[Math.max(0, W - 1)], $ = Q[W], aa = Q[W + 1], ba = Q[Math.min(Y - 1, W + 2)]; for (X = 0; X < S.suave; X++) { var ca = X / S.suave, da = [0, 1, 2].map(function (va) { return 0.5 * (2 * $[va] + (aa[va] - _[va]) * ca + (2 * _[va] - 5 * $[va] + 4 * aa[va] - ba[va]) * ca * ca + (3 * $[va] - _[va] - 3 * aa[va] + ba[va]) * ca * ca * ca); }); U.push(da); V.push(Z(W) + (Z(W + 1) - Z(W)) * ca); } } U.push(Q[Y - 1]); V.push(Z(Y - 1)); }
+else { U = Q.slice(); V = Q.map(function (va, wa) { return Z(wa); }); }
+var ea = [], fa = U.length, ga = [0.35, 0.72, 0.94], ha = null;
+function ia(va) { return I(H(U[Math.min(fa - 1, va + 1)], U[Math.max(0, va - 1)])); }
+var ja = ia(0), ka = ia(fa - 1);
+if (!S.reto) [0.97, 0.7, 0.35].forEach(function (va) { ea.push({ p: [0, 1, 2].map(function (wa) { return U[0][wa] - ja[wa] * V[0] * va; }), r: V[0] * Math.sqrt(1 - va * va), t: ja }); });
+for (W = 0; W < fa; W++) ea.push({ p: U[W], r: V[W], t: ia(W) });
+if (!S.reto) ga.forEach(function (va, wa) { var xa = [0.35, 0.7, 0.97][wa]; ea.push({ p: [0, 1, 2].map(function (ya) { return U[fa - 1][ya] + ka[ya] * V[fa - 1] * xa; }), r: V[fa - 1] * Math.sqrt(1 - xa * xa), t: ka }); });
+var la = [], ma = [];
+ea.forEach(function (va) {
+var wa = ha || (Math.abs(va.t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), xa = I(J(wa, va.t)), ya = J(va.t, xa); ha = ya;
+for (var za = 0; za < T; za++) { var Aa = za / T * 2 * Math.PI, Ba = Math.cos(Aa) * va.r * (S.ex ? S.ex[0] : 1), Ca = Math.sin(Aa) * va.r * (S.ex ? S.ex[1] : 1); la.push(va.p[0] + xa[0] * Ba + ya[0] * Ca, va.p[1] + xa[1] * Ba + ya[1] * Ca, va.p[2] + xa[2] * Ba + ya[2] * Ca); }
+});
+for (W = 0; W + 1 < ea.length; W++) for (X = 0; X < T; X++) { var na = (X + 1) % T, oa = W * T + X, pa = W * T + na, qa = (W + 1) * T + X, ra = (W + 1) * T + na; ma.push(oa, pa, ra, oa, ra, qa); }
+var sa = la.length / 3; la.push(ea[0].p[0], ea[0].p[1], ea[0].p[2]); for (X = 0; X < T; X++) ma.push(sa, (X + 1) % T, X);
+var ta = ea.length - 1, ua = la.length / 3; la.push(ea[ta].p[0], ea[ta].p[1], ea[ta].p[2]); for (X = 0; X < T; X++) ma.push(ua, ta * T + X, ta * T + (X + 1) % T);
+O._add(P, la, ma, {});
+}
+function M(O, P, Q, R, S, T, U, V, W) {
+var X = [], Y = [], Z, _; V = V || 36; W = W || 10;
+for (Z = 0; Z < V; Z++) for (_ = 0; _ < W; _++) { var $ = Z / V * 2 * Math.PI, aa = _ / W * 2 * Math.PI, ba = T + U * Math.cos(aa); X.push(Q + U * Math.sin(aa), R + ba * Math.sin($), S + ba * Math.cos($)); }
+for (Z = 0; Z < V; Z++) for (_ = 0; _ < W; _++) { var ca = (Z + 1) % V, da = (_ + 1) % W; Y.push(Z * W + _, ca * W + _, ca * W + da, Z * W + _, ca * W + da, Z * W + da); }
+O._add(P, X, Y, {});
+}
+var N = {
+cena: z, sorteio: o, contornoRR: x, contornoElipse: y, miniatura: G, _trisMini: F, _luzMini: E, num: d, cl: e,
+malhaCaixaR: s, malhaCaixa: r, areaSinal: u, orelha: v, tubo: L, anel: M
+};
+a.Mob = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

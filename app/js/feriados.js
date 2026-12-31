@@ -1,115 +1,71 @@
-/* =====================================================================
- * feriados.js — calendário de feriados brasileiros para o cronograma.
- *
- * POR QUE EXISTE: até aqui o cronograma contava DIAS ÚTEIS por semana (5, 6
- * ou 7) e não conhecia feriado nenhum. Uma obra que atravessa Carnaval,
- * Semana Santa, Corpus Christi e as datas de fim de ano entrega DEZ dias
- * depois da data que o app imprimia — e essa data ia para a proposta
- * comercial, que o cliente lê como promessa.
- *
- * ⚠ NACIONAL ≠ FACULTATIVO, e a diferença está marcada em cada linha. Carnaval
- *   (segunda e terça) e Corpus Christi NÃO são feriados nacionais por lei:
- *   são ponto facultativo federal. Na obra, porém, a equipe não aparece — por
- *   isso entram por padrão, mas identificados, para quem trabalha nesses dias
- *   poder tirá-los. Inventar que são feriado legal seria mentir num documento
- *   assinado; escondê-los seria prometer uma data que a obra não cumpre.
- *
- * ⚠ 20 DE NOVEMBRO é feriado NACIONAL desde a Lei 14.759/2023. Antes disso era
- *   municipal em parte do país; para anos anteriores a 2024 sai como
- *   facultativo, porque em 2022 a obra em Belo Horizonte parava e a de
- *   Uberlândia não.
- *
- * O que NÃO está aqui: feriado estadual e municipal. São centenas, mudam por
- * lei local todo ano, e chutar a lista erraria em silêncio. Eles entram como
- * `extras` — digitados pela pessoa, que sabe onde a obra fica.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dd(n) { return (n < 10 ? "0" : "") + n; }
-  function chave(d) { return d.getFullYear() + "-" + dd(d.getMonth() + 1) + "-" + dd(d.getDate()); }
-  function mais(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
-
-  var Feriados = {
-
-    chave: chave,
-
-    /* Domingo de Páscoa no calendário gregoriano (algoritmo de Meeus/Butcher).
-       É daqui que saem Carnaval (−48/−47), Sexta-feira Santa (−2) e Corpus
-       Christi (+60) — as quatro datas que mudam de lugar todo ano e que, por
-       isso, ninguém lembra de descontar do prazo à mão. */
-    pascoa: function (ano) {
-      var a = ano % 19, b = Math.floor(ano / 100), c = ano % 100;
-      var d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
-      var g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
-      var i = Math.floor(c / 4), k = c % 4;
-      var l = (32 + 2 * e + 2 * i - h - k) % 7;
-      var m = Math.floor((a + 11 * h + 22 * l) / 451);
-      var mes = Math.floor((h + l - 7 * m + 114) / 31);
-      var dia = ((h + l - 7 * m + 114) % 31) + 1;
-      return new Date(ano, mes - 1, dia);
-    },
-
-    // Todos os feriados de um ano, em ordem de data.
-    doAno: function (ano) {
-      var p = this.pascoa(ano), L = [];
-      function fixo(mes, dia, nome, tipo) { L.push({ data: ano + "-" + dd(mes) + "-" + dd(dia), nome: nome, tipo: tipo || "nacional" }); }
-      function movel(off, nome, tipo) { L.push({ data: chave(mais(p, off)), nome: nome, tipo: tipo || "nacional" }); }
-      fixo(1, 1, "Confraternização Universal");
-      movel(-48, "Carnaval (segunda)", "facultativo");
-      movel(-47, "Carnaval (terça)", "facultativo");
-      movel(-2, "Sexta-feira Santa");
-      fixo(4, 21, "Tiradentes");
-      fixo(5, 1, "Dia do Trabalho");
-      movel(60, "Corpus Christi", "facultativo");
-      fixo(9, 7, "Independência do Brasil");
-      fixo(10, 12, "Nossa Senhora Aparecida");
-      fixo(11, 2, "Finados");
-      fixo(11, 15, "Proclamação da República");
-      // nacional só a partir da Lei 14.759/2023 — antes disso, municipal em parte do país
-      fixo(11, 20, "Consciência Negra", ano >= 2024 ? "nacional" : "facultativo");
-      fixo(12, 25, "Natal");
-      L.sort(function (x, y) { return x.data < y.data ? -1 : (x.data > y.data ? 1 : 0); });
-      return L;
-    },
-
-    /* Lista para um intervalo de anos + os extras digitados (municipais,
-       estaduais, parada da empresa). `extras` aceita "2026-06-24" ou
-       { data:"2026-06-24", nome:"São João" }; data inválida é IGNORADA e sai
-       em `invalidos` — gravar um feriado que não existe deslocaria a entrega
-       da obra por causa de um erro de digitação. */
-    entre: function (anoIni, anoFim, extras, incluirFacultativos) {
-      var L = [], vistos = {}, invalidos = [];
-      var a1 = parseInt(anoIni, 10), a2 = parseInt(anoFim, 10);
-      if (!isFinite(a1)) return { lista: [], invalidos: [] };
-      if (!isFinite(a2) || a2 < a1) a2 = a1;
-      if (a2 - a1 > 30) a2 = a1 + 30;   // guarda: cronograma de 30 anos não existe
-      for (var a = a1; a <= a2; a++) {
-        this.doAno(a).forEach(function (f) {
-          if (f.tipo === "facultativo" && incluirFacultativos === false) return;
-          if (vistos[f.data]) return; vistos[f.data] = 1; L.push(f);
-        });
-      }
-      (extras || []).forEach(function (x) {
-        var s = (x && x.data != null) ? String(x.data).trim() : String(x == null ? "" : x).trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) { if (s) invalidos.push(s); return; }
-        var t = new Date(s + "T12:00:00");
-        if (isNaN(t.getTime()) || chave(t) !== s) { invalidos.push(s); return; }
-        if (vistos[s]) return; vistos[s] = 1;
-        L.push({ data: s, nome: (x && x.nome) ? String(x.nome) : "Feriado local", tipo: "local" });
-      });
-      L.sort(function (x, y) { return x.data < y.data ? -1 : (x.data > y.data ? 1 : 0); });
-      return { lista: L, invalidos: invalidos };
-    },
-
-    // { "2026-12-25": "Natal", … } — o formato que o motor consulta por dia
-    mapa: function (lista) {
-      var m = {};
-      (lista || []).forEach(function (f) { m[f.data] = f.nome; });
-      return m;
-    }
-  };
-
-  global.Feriados = Feriados;
-  if (typeof module !== "undefined" && module.exports) module.exports = Feriados;
+/*RA:04433ce8eb0013d87c15b2275bfe2882:9da0e8aa800de2979880dc01c8edbf63*/
+(function (a) {
+"use strict";
+function b(f) { return (f < 10 ? "0" : "") + f; }
+function c(f) { return f.getFullYear() + "-" + b(f.getMonth() + 1) + "-" + b(f.getDate()); }
+function d(f, g) { var h = new Date(f.getTime()); h.setDate(h.getDate() + g); return h; }
+var e = {
+chave: c,
+pascoa: function (f) {
+var g = f % 19, h = Math.floor(f / 100), i = f % 100;
+var j = Math.floor(h / 4), k = h % 4, l = Math.floor((h + 8) / 25);
+var m = Math.floor((h - l + 1) / 3), n = (19 * g + h - j - m + 15) % 30;
+var o = Math.floor(i / 4), p = i % 4;
+var q = (32 + 2 * k + 2 * o - n - p) % 7;
+var r = Math.floor((g + 11 * n + 22 * q) / 451);
+var s = Math.floor((n + q - 7 * r + 114) / 31);
+var t = ((n + q - 7 * r + 114) % 31) + 1;
+return new Date(f, s - 1, t);
+},
+doAno: function (f) {
+var g = this.pascoa(f), h = [];
+function i(k, l, m, n) { h.push({ data: f + "-" + b(k) + "-" + b(l), nome: m, tipo: n || "nacional" }); }
+function j(k, l, m) { h.push({ data: c(d(g, k)), nome: l, tipo: m || "nacional" }); }
+i(1, 1, "Confraternização Universal");
+j(-48, "Carnaval (segunda)", "facultativo");
+j(-47, "Carnaval (terça)", "facultativo");
+j(-2, "Sexta-feira Santa");
+i(4, 21, "Tiradentes");
+i(5, 1, "Dia do Trabalho");
+j(60, "Corpus Christi", "facultativo");
+i(9, 7, "Independência do Brasil");
+i(10, 12, "Nossa Senhora Aparecida");
+i(11, 2, "Finados");
+i(11, 15, "Proclamação da República");
+i(11, 20, "Consciência Negra", f >= 2024 ? "nacional" : "facultativo");
+i(12, 25, "Natal");
+h.sort(function (k, l) { return k.data < l.data ? -1 : (k.data > l.data ? 1 : 0); });
+return h;
+},
+entre: function (f, g, h, i) {
+var j = [], k = {}, l = [];
+var m = parseInt(f, 10), n = parseInt(g, 10);
+if (!isFinite(m)) return { lista: [], invalidos: [] };
+if (!isFinite(n) || n < m) n = m;
+if (n - m > 30) n = m + 30;
+for (var o = m; o <= n; o++) {
+this.doAno(o).forEach(function (p) {
+if (p.tipo === "facultativo" && i === false) return;
+if (k[p.data]) return; k[p.data] = 1; j.push(p);
+});
+}
+(h || []).forEach(function (p) {
+var q = (p && p.data != null) ? String(p.data).trim() : String(p == null ? "" : p).trim();
+if (!/^\d{4}-\d{2}-\d{2}$/.test(q)) { if (q) l.push(q); return; }
+var r = new Date(q + "T12:00:00");
+if (isNaN(r.getTime()) || c(r) !== q) { l.push(q); return; }
+if (k[q]) return; k[q] = 1;
+j.push({ data: q, nome: (p && p.nome) ? String(p.nome) : "Feriado local", tipo: "local" });
+});
+j.sort(function (p, q) { return p.data < q.data ? -1 : (p.data > q.data ? 1 : 0); });
+return { lista: j, invalidos: l };
+},
+mapa: function (f) {
+var g = {};
+(f || []).forEach(function (h) { g[h.data] = h.nome; });
+return g;
+}
+};
+a.Feriados = e;
+if (typeof module !== "undefined" && module.exports) module.exports = e;
 })(typeof window !== "undefined" ? window : this);

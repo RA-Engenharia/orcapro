@@ -1,211 +1,167 @@
-/* =====================================================================
- * hidprops.js (HidProps) — as PROPRIEDADES da peça do hidrossanitário (motor PURO, ES5). 28/12/2026.
- *
- * Pedido do Rogério: a família tem de passar "todos os parâmetros de propriedade física, química, custo, peso, cor, visibilidade, comportamento
- * com luz, comportamento do material da tinta". Aqui NÃO nasce número nenhum:
- *   · material, resistência, temperatura, química, fogo, sol e tinta → js/hidpropsdados.js (cada valor com o documento e a página de onde saiu);
- *   · peso → js/hidpeso.js: o do código no catálogo do fabricante; no tubo, a massa por metro da norma ou do catálogo; peso específico do metal → js/bimpeso.js (NBR 6120);
- *   · custo → js/hidpecas.js, o mesmo do quadro de materiais e do orçamento; · cor e brilho → HidGeo.aparencia, o que o 3D mostra.
- *   · montagem e uso → js/hidmanualpecas.js e js/hidmanual.js: o MESMO texto do manual de execução e uso, com a mesma fonte.
- * ⚠ SEM FONTE = VAI PARA `faltam`, com o motivo. Nunca preencher por semelhança: valor de outra linha ou de outra marca só entra com a observação dizendo isso.
- * ⚠ SÓ CARREGA QUANDO A FICHA ABRE (grupo "hidficha" do index.html): quem não abre a ficha não paga por estes dados.
- *
- *   de({ classe, ficha, foto, obj, rede, valores, famId, tipoId }) → { grupos: [{ id, nome, itens: [{ rotulo, texto, obs, refs: [[documento, página, endereço]], tabela, cab, amostra }] }],
- *                                                                    montagem: [{ texto, refs }], uso: [{ texto, refs }], faltam: [{ rotulo, motivo }] }
- *   html(r) → o miolo da aba · Teste: node tools/test-hid-props.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function D() { return dep("HidPropsDados", "./hidpropsdados.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function num(v) { var n = Number(v); return v !== null && v !== "" && v !== undefined && isFinite(n) ? n : null; }
-  /* o número como está na fonte: 0.0684 → 0,0684; 2757 → 2.757 */
-  function br(v, casas) { var s = (casas == null ? txt(v) : Number(v).toFixed(casas)).split("."); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return s.join(","); }   // hid:ok milhar do número BR
-  function dinheiro(v) { return "R$ " + br(v, 2); }   // hid:ok centavos
-  /* hid:fisica-inicio — troca de unidade */
-  var G_KG = 1000;
-  /* hid:fisica-fim */
-  /* kg e kN juntos (js/hidpeso.js, peso()); a peça leve começa em gramas, que é como o catálogo escreve */
-  function pesoTxt(g, W) { return (g < G_KG ? br(Math.round(g * 10) / 10) + " g = " : "") + W.peso(g / G_KG); }   // hid:ok casas decimais do texto
-
-  /* a origem: [documento, página ou tabela, endereço]; a tela numera os documentos e lista cada um uma vez só */
-  function origem(id, pag) { var f = D().fontes[id]; return f ? [f.doc, pag ? (/^Tabela/.test(txt(pag)) ? pag : "p. " + pag) : "", f.url || ""] : ["", "", ""]; }
-  function casa(lista, s) { return arr(lista).some(function (r) { return new RegExp(r, "i").test(s); }); }
-  function materialDoTexto(s) { var M = D().materiais, ks = Object.keys(M), i; for (i = 0; i < ks.length; i++) if (casa(M[ks[i]].casa, s)) return ks[i]; return null; }
-
-  var BUCHA = /_bucha$/;   /* joelho, tê e luva com bucha de latão: duas matérias, e o corpo é azul (a "cor de fábrica: marrom" da linha não vale) */
-  /* de que a peça é feita: [{ id do material, linha, nome }] e o que é só cor ou acabamento do modelo ("Preto", "Metal cromado") */
-  function materiaisDe(q) {
-    var o = q.obj || {}, L = D().linhas, out = [], cores = [], visto = {};
-    if (q.classe === "tubo" || q.classe === "conexao") { var l = L[o.material]; return { lista: !l ? [] : [{ id: l.material, linha: o.material, nome: D().materiais[l.material].nome }].concat(BUCHA.test(txt(o.tipo)) ? [{ id: "latao", linha: null, nome: D().materiais.latao.nome }] : []), cores: [], semDado: l ? "" : txt(o.material) }; }
-    var I = (q.ficha && q.ficha.identificacao) || {}, t = (I.materialPorTipo && q.tipoId && I.materialPorTipo[q.tipoId]) || I.material || txt((q.valores || {}).Material);
-    txt(t).split(/,| e (?=[A-Z])/).forEach(function (p) {
-      p = p.trim(); if (!p) return; var m = materialDoTexto(p);
-      if (!m) { cores.push(p); return; }
-      if (!visto[m]) { visto[m] = 1; out.push({ id: m, linha: null, nome: D().materiais[m].nome }); }
-    });
-    return { lista: out, cores: cores, semDado: "" };
-  }
-
-  var RESISTE = { R: "recomendado", C: "com precaução", N: "não recomendado" };
-  /* uma linha da ficha a partir do dado: { v, u } | { q: tabela } | { dn: por bitola } */
-  function item(k, c, q) {
-    var r = { rotulo: D().campos[k][1], texto: "", obs: c.obs || "", refs: [origem(c.f, c.p)] };
-    if (c.q) {
-      /* a tabela de reagentes do fabricante vem em letras (R, C e N): por extenso, quem mora na casa entende. O cabeçalho ganha a coluna do produto, que a fonte não nomeia */
-      r.tabela = c.q.map(function (l) { return l.map(function (x, j) { return j && RESISTE[x] || x; }); });
-      r.cab = c.cab && c.cab.length < c.q[0].length ? ["Produto"].concat(c.cab) : (c.cab || null);
-    }
-    else if (c.dn) { var v = c.dn[txt((q.obj || {}).dn)]; if (v == null) return null; r.texto = txt(v) + " (DN " + txt(q.obj.dn) + ")"; }
-    else r.texto = (typeof c.v === "number" ? br(c.v) : txt(c.v)) + (c.u ? " " + c.u : "");
-    if (c.f2) r.refs.push(origem(c.f2, c.p2));
-    return r;
-  }
-
-  /* ---------------------------------------------------------------- peso: a conta é do js/hidpeso.js, a mesma do peso do modelo e do quadro de cargas */
-  function pesoItens(q) {
-    var W = dep("HidPeso", "./hidpeso.js"), o = q.obj || {}, out = [], w; if (!W) return { motivo: "a conta de peso não carregou" };
-    if (q.classe === "tubo") {
-      w = W.doTubo(o, q.ficha); if (w.motivo) return { motivo: w.motivo };
-      out.push({ rotulo: "Peso por metro", texto: br(w.kgm, w.kgm < 1 ? 3 : 2) + " kg/m (" + W.kNTxt(w.kgm) + "/m)", obs: w.obs, refs: w.refs });   // hid:ok casas decimais do texto
-      if (num(o.comprimento) > 0) {
-        out.push({ rotulo: "Peso deste trecho vazio", texto: pesoTxt(w.kgm * o.comprimento * G_KG, W), obs: "peso por metro × " + br(o.comprimento, 2) + " m" });   // hid:ok casas decimais do texto
-        if (w.aguaKgm) out.push({ rotulo: "Peso deste trecho cheio de água", texto: pesoTxt((w.kgm + w.aguaKgm) * o.comprimento * G_KG, W), obs: w.di ? "tubo mais a água no diâmetro interno de " + br(w.di) + " mm" : "tubo mais a água na área interna, que sai do diâmetro externo, do peso por metro e da densidade" });
-      }
-      return { itens: out };
-    }
-    w = W.daPeca(q); if (w.motivo) return { motivo: w.motivo };
-    /* o tê de redução tem mais de um código no mesmo DN: sai um peso por código */
-    return { itens: w.lista.map(function (p) { return { rotulo: w.lista.length > 1 ? "Peso, código " + p.cod : "Peso", texto: pesoTxt(p.g, W), obs: w.lista.length > 1 ? "" : p.obs, refs: p.refs }; }) };
-  }
-
-  /* ---------------------------------------------------------------- custo: o do orçamento (js/hidpecas.js), nunca um preço daqui */
-  function custoItens(q) {
-    var P = dep("HidPecas", "./hidpecas.js"), o = q.obj || {}, p = null, comp = num(o.comprimento); if (!P) return { motivo: "a lista de materiais não carregou" };
-    if (q.classe === "familia") { var l = P.listaMaterial({}, [{ famId: q.famId, tipoId: q.tipoId }])[0]; p = l && l.preco; }
-    else p = P.precoPara(q.ficha, o.aplicacao, o.sistema, num(o.dn2));
-    if (!p || p.pendente || typeof p.valor !== "number") return { motivo: (p && p.criterio) || "sem preço na base carregada" };
-    var M = P.meta() || {}, base = p.referenciaMercado ? (p.loja || "preço de mercado") : ((M.sinapi || {}).texto || "SINAPI"), un = txt(p.unidade).toUpperCase() === "M" ? " por metro" : "";
-    var out = [{ rotulo: (p.estimativa ? "Custo estimado" : "Custo de referência") + (/fornecimento e instala/i.test(txt(p.descricao)) ? ", já instalado" : ""), texto: dinheiro(p.valor) + un, obs: p.criterio || "", refs: [[base + (p.referenciaMercado && p.data ? ", " + P.dataTxt(p.data) : ""), p.codigo ? "código " + p.codigo : "", p.url || ""]] }];
-    if (un && comp > 0) out.push({ rotulo: "Custo deste trecho", texto: dinheiro(p.valor * comp), obs: "custo por metro × " + br(comp, 2) + " m" });   // hid:ok casas decimais do texto
-    return { itens: out };
-  }
-
-  /* ---------------------------------------------------------------- cor e brilho: o que o 3D mostra */
-  /* hid:geometria-inicio — faixas de leitura do brilho (rugosidade do material do 3D, 0 a 1), não é valor de norma */
-  function brilho(a) {
-    if (a.met >= 0.5) return a.rug < 0.35 ? "metal polido, reflete o ambiente" : "metal acetinado, reflexo difuso";
-    return a.verniz > 0.2 ? "plástico polido, reflexo marcado" : (a.rug < 0.45 ? "levemente brilhante" : (a.rug < 0.65 ? "acetinado, reflexo suave" : "fosco, quase sem reflexo"));
-  }
-  /* hid:geometria-fim */
-  /* os papéis das partes que o 3D desenha NESTA peça (corpo, latão, volante…): a série reforçada da ficha Amanco é creme e a da Tigre é cinza, e quem sabe qual saiu é a malha */
-  function papeis(q, G) {
-    var o = q.obj || {}, g = null, R = q.rede, vis = {}, out = [];
-    try {
-      if (q.classe === "acessorio" && o.centro && o.dir) g = G.registro(o, {});
-      else if (q.classe === "conexao" && R && o.x != null) {
-        var por = {}; arr(R.trechos).forEach(function (t) { por[t.id] = t; });
-        g = G.no(arr(R.conexoes).filter(function (c) { return c === o || (Math.abs(c.x - o.x) + Math.abs(c.y - o.y) + Math.abs(c.z - o.z)) < 1e-6; }), por, {});   // hid:ok mesmo nó: igualdade de coordenada
-      }
-    } catch (e) { g = null; }
-    arr(g && g.partes).forEach(function (p) { var k = p.papel || "corpo"; if (!vis[k] && !/^(marca|fenda|marcador|ligacao)$/.test(k)) { vis[k] = 1; out.push(k); } });
-    return out.length || q.classe === "acessorio" ? out : ["corpo"];   /* o registro de latão sem malha não pode sair com a cor do tubo */
-  }
-  function luzItens(q, m) {
-    var G = dep("HidGeo", "./biminstgeo.js"), o = q.obj || {}, out = [];
-    if (G && G.APAR && G.APAR[o.material] && /^(tubo|conexao|acessorio)$/.test(q.classe)) {
-      papeis(q, G).forEach(function (k) {
-        var a = G.aparencia(o.material, null, k);
-        out.push({ rotulo: "Cor no modelo", texto: a.nome, amostra: a.cor, obs: brilho(a) + " (cor " + txt(a.cor).toUpperCase() + ", rugosidade " + br(a.rug) + (a.met ? ", metálico " + br(a.met) : "") + ")" });
-      });
-      if (out.length) out.push({ rotulo: "Visibilidade", texto: "opaca: não deixa ver a água" });
-    }
-    if (m.cores.length) out.push({ rotulo: "Cores e acabamentos do modelo", texto: m.cores.join(", ") });
-    return out;
-  }
-
-  /* como montar e como usar: o texto e a fonte são os do manual da obra; o que o manual tem como pendente vai para a lista do que falta */
-  function instrucoes(q) {
-    var Q = dep("HidManualPecas", "./hidmanualpecas.js"), HM = dep("HidManual", "./hidmanual.js"), out = { montagem: [], uso: [], faltam: [] }, r;
-    if (!Q || !HM) return out;
-    r = Q.daPeca(q);
-    [["montagem", "Montagem"], ["uso", "Uso e manutenção"]].forEach(function (k) {
-      arr(r[k[0]]).forEach(function (i) {
-        var d = HM.itemDados(i);
-        if (d.pend) out.faltam.push({ rotulo: k[1], motivo: d.pend });
-        else out[k[0]].push({ texto: d.texto, refs: d.fontes.map(function (f) { return [f.doc, txt(f.ref).replace(esc(f.doc), "").replace(/^, /, ""), f.url]; }) });
-      });
-    });
-    if (!r.montagem.length && !r.uso.length) out.faltam.push({ rotulo: "Montagem e uso", motivo: "a folha de instalação desta peça ainda não foi lida" });
-    return out;
-  }
-
-  function de(q) {
-    q = q || {}; if (!D()) return null;
-    var m = materiaisDe(q), grupos = [], faltam = [], Dd = D(), prod = q.classe === "acessorio" ? Dd.produtos[txt((q.obj || {}).acessorio) + "." + txt((q.obj || {}).variante)] : Dd.produtos[txt((q.valores || {}).Fabricante) + " " + txt((q.valores || {}).Codigo)] || Dd.produtos[(Dd.produtoDe || {})[txt((q.valores || {}).Fabricante) + " " + txt((q.valores || {}).Codigo)]] || null;   /* a família: o dado do código escolhido */
-    function grupo(id, nome) { var g = grupos.filter(function (x) { return x.id === id; })[0]; if (!g) { g = { id: id, nome: nome, itens: [] }; grupos.push(g); } return g; }
-    var pc = grupo("pc", "Peso e custo");
-    [["Peso", pesoItens(q)], ["Custo", custoItens(q)]].forEach(function (x) { if (x[1].itens) pc.itens = pc.itens.concat(x[1].itens); else faltam.push({ rotulo: x[0], motivo: x[1].motivo }); });
-    if (m.semDado) faltam.push({ rotulo: "Material", motivo: "sem ficha de propriedades para este material" });
-    else if (!m.lista.length) faltam.push({ rotulo: "Material", motivo: "a ficha do fabricante não diz de que a peça é feita" });
-    var varios = m.lista.length > 1, luz = luzItens(q, m);
-    m.lista.forEach(function (x) {
-      var M = Dd.materiais[x.id], campos = {}, B = dep("BimPeso", "./bimpeso.js"), g6 = M.peso6120 && B ? B.casarMaterial(M.peso6120) : null;
-      /* a linha do tubo fala por cima do material; o produto (registro) fala por cima dos dois */
-      [M.campos, x.linha ? Dd.linhas[x.linha].campos : null, prod && prod.material === x.id ? prod.campos : null].forEach(function (C) { Object.keys(C || {}).forEach(function (k) { campos[k] = C[k]; }); });
-      if (q.classe === "conexao" && BUCHA.test(txt((q.obj || {}).tipo))) delete campos.corNome;
-      if (!campos.composicao) grupo(varios ? "m-" + x.id : "mat", varios ? M.nome : "Material").itens.push({ rotulo: "Material", texto: M.nome, obs: "conforme a ficha da peça" });
-      if (g6) grupo(varios ? "m-" + x.id : "fis", varios ? M.nome : "Físicas e mecânicas").itens.push({ rotulo: "Peso específico", texto: br(g6.kNm3) + " kN/m³", refs: [[txt(g6.ref).split(",")[0], txt(g6.ref).split(",").slice(1).join(",").trim(), ""]] });
-      Object.keys(Dd.campos).forEach(function (k) {
-        var c = campos[k]; if (!c) return;
-        var rot = Dd.campos[k][1] + (varios ? " (" + M.nome + ")" : "");
-        if (c.pend) { faltam.push({ rotulo: rot, motivo: c.pend }); return; }
-        var it = item(k, c, q); if (!it) return;
-        var gd = Dd.grupos.filter(function (z) { return z[0] === Dd.campos[k][0]; })[0];
-        grupo(varios ? "m-" + x.id : gd[0], varios ? M.nome : gd[1]).itens.push(it);
-      });
-      if (g6 && !Object.keys(M.campos).length) faltam.push({ rotulo: "Demais propriedades" + (varios ? " (" + M.nome + ")" : ""), motivo: "a liga e a ficha do material não estão no catálogo carregado" });
-    });
-    if (luz.length) { var gl = grupo("luz", "Cor, luz e pintura"); gl.itens = luz.concat(gl.itens); }
-    var ins = instrucoes(q);
-    faltam = faltam.concat(ins.faltam);
-    var ord = ["pc"].concat(Dd.grupos.map(function (z) { return z[0]; }));   /* os blocos por material ("m-…") entram depois do peso e custo */
-    function pos(g) { var i = ord.indexOf(g.id); return i < 0 ? 0.5 : i; }   // hid:ok posição entre dois blocos da lista
-    return { grupos: grupos.filter(function (g) { return g.itens.length; }).map(function (g, i) { return [g, i]; }).sort(function (a, b) { return pos(a[0]) - pos(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; }), montagem: ins.montagem, uso: ins.uso, faltam: faltam };
-  }
-
-  /* ---------------------------------------------------------------- o miolo da aba */
-  function celula(x) {
-    if (x.tabela) return '<table class="hfp-m">' + (x.cab ? "<thead><tr>" + x.cab.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead>" : "") + "<tbody>" + x.tabela.map(function (l) { return "<tr>" + l.map(function (c) { return "<td>" + esc(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
-    return (x.amostra ? '<i class="hfp-cor" style="background:' + esc(x.amostra) + '"></i>' : "") + esc(x.texto);
-  }
-  /* os documentos numerados: o nome por extenso em cada linha tomava mais espaço que o valor */
-  function html(r) {
-    if (!r) return '<p class="hfp-aviso">As propriedades não carregaram. Confira a conexão e abra a ficha de novo.</p>';
-    var docs = [];
-    function n(ref) { for (var i = 0; i < docs.length; i++) if (docs[i][0] === ref[0] || (ref[2] && docs[i][1] === ref[2])) return i + 1; docs.push([ref[0], ref[2]]); return docs.length; }
-    function cita(x) { return arr(x.refs).filter(function (q) { return q && q[0]; }).map(function (q) { return "[" + n(q) + "]" + (q[1] ? " " + esc(q[1]) : ""); }).join("; "); }
-    function lista(nome, itens) { return arr(itens).length ? "<h4>" + nome + '</h4><ul class="hfp-lista">' + itens.map(function (x) { return "<li>" + esc(x.texto) + " <small>" + cita(x) + "</small></li>"; }).join("") + "</ul>" : ""; }
-    function linha(x) {
-      var f = cita(x);
-      return "<tr><th>" + esc(x.rotulo) + "</th><td>" + celula(x) + (x.obs || f ? "<small>" + [esc(x.obs || ""), f].filter(Boolean).join(" · ") + "</small>" : "") + "</td></tr>";
-    }
-    var h = r.grupos.map(function (g) { return "<h4>" + esc(g.nome) + '</h4><table class="hfp-t">' + g.itens.map(linha).join("") + "</table>"; }).join("");
-    h += lista("Montagem", r.montagem) + lista("Uso e manutenção", r.uso);
-    if (arr(r.montagem).length) h += '<p class="hfp-nota">Instrução do fabricante citado. Se a peça comprada for de outra marca, vale a folha que vem com ela.</p>';
-    if (r.faltam.length) h += '<h4>Ainda sem fonte</h4><table class="hfp-t hfp-falta">' + r.faltam.map(function (f) { return "<tr><th>" + esc(f.rotulo) + "</th><td>" + esc(f.motivo) + "</td></tr>"; }).join("") + "</table>";
-    if (docs.length) h += "<h4>Fontes</h4><ol class=\"hfp-fontes\">" + docs.map(function (d) { return "<li>" + (d[1] ? '<a href="' + esc(d[1]) + '" target="_blank" rel="noopener">' + esc(d[0]) + "</a>" : esc(d[0])) + "</li>"; }).join("") + "</ol>";
-    return '<div class="hfp-props">' + h + "</div>";
-  }
-
-  var API = { VERSAO: 1, de: de, html: html };
-  global.HidProps = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:c3339606830b98ba9040a159a0306fd0:3e52e126ce2d792b4532ac010768b670*/
+(function (a) {
+"use strict";
+function b(C, D) {
+if (a[C]) return a[C];
+if (typeof require === "function") { try { return require(D); } catch (E) { } }
+return null;
+}
+function c() { return b("HidPropsDados", "./hidpropsdados.js"); }
+function d(C) { return Array.isArray(C) ? C : []; }
+function e(C) { return C == null ? "" : String(C); }
+function f(C) { return e(C).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function g(C) { var D = Number(C); return C !== null && C !== "" && C !== undefined && isFinite(D) ? D : null; }
+function h(C, D) { var E = (D == null ? e(C) : Number(C).toFixed(D)).split("."); E[0] = E[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return E.join(","); }
+function i(C) { return "R$ " + h(C, 2); }
+var j = 1000;
+function k(C, D) { return (C < j ? h(Math.round(C * 10) / 10) + " g = " : "") + D.peso(C / j); }
+function l(C, D) { var E = c().fontes[C]; return E ? [E.doc, D ? (/^Tabela/.test(e(D)) ? D : "p. " + D) : "", E.url || ""] : ["", "", ""]; }
+function m(C, D) { return d(C).some(function (E) { return new RegExp(E, "i").test(D); }); }
+function n(C) { var D = c().materiais, E = Object.keys(D), F; for (F = 0; F < E.length; F++) if (m(D[E[F]].casa, C)) return E[F]; return null; }
+var o = /_bucha$/;
+function p(C) {
+var D = C.obj || {}, E = c().linhas, F = [], G = [], H = {};
+if (C.classe === "tubo" || C.classe === "conexao") { var I = E[D.material]; return { lista: !I ? [] : [{ id: I.material, linha: D.material, nome: c().materiais[I.material].nome }].concat(o.test(e(D.tipo)) ? [{ id: "latao", linha: null, nome: c().materiais.latao.nome }] : []), cores: [], semDado: I ? "" : e(D.material) }; }
+var J = (C.ficha && C.ficha.identificacao) || {}, K = (J.materialPorTipo && C.tipoId && J.materialPorTipo[C.tipoId]) || J.material || e((C.valores || {}).Material);
+e(K).split(/,| e (?=[A-Z])/).forEach(function (L) {
+L = L.trim(); if (!L) return; var M = n(L);
+if (!M) { G.push(L); return; }
+if (!H[M]) { H[M] = 1; F.push({ id: M, linha: null, nome: c().materiais[M].nome }); }
+});
+return { lista: F, cores: G, semDado: "" };
+}
+var q = { R: "recomendado", C: "com precaução", N: "não recomendado" };
+function r(C, D, E) {
+var F = { rotulo: c().campos[C][1], texto: "", obs: D.obs || "", refs: [l(D.f, D.p)] };
+if (D.q) {
+F.tabela = D.q.map(function (H) { return H.map(function (I, J) { return J && q[I] || I; }); });
+F.cab = D.cab && D.cab.length < D.q[0].length ? ["Produto"].concat(D.cab) : (D.cab || null);
+}
+else if (D.dn) { var G = D.dn[e((E.obj || {}).dn)]; if (G == null) return null; F.texto = e(G) + " (DN " + e(E.obj.dn) + ")"; }
+else F.texto = (typeof D.v === "number" ? h(D.v) : e(D.v)) + (D.u ? " " + D.u : "");
+if (D.f2) F.refs.push(l(D.f2, D.p2));
+return F;
+}
+function s(C) {
+var D = b("HidPeso", "./hidpeso.js"), E = C.obj || {}, F = [], G; if (!D) return { motivo: "a conta de peso não carregou" };
+if (C.classe === "tubo") {
+G = D.doTubo(E, C.ficha); if (G.motivo) return { motivo: G.motivo };
+F.push({ rotulo: "Peso por metro", texto: h(G.kgm, G.kgm < 1 ? 3 : 2) + " kg/m (" + D.kNTxt(G.kgm) + "/m)", obs: G.obs, refs: G.refs });
+if (g(E.comprimento) > 0) {
+F.push({ rotulo: "Peso deste trecho vazio", texto: k(G.kgm * E.comprimento * j, D), obs: "peso por metro × " + h(E.comprimento, 2) + " m" });
+if (G.aguaKgm) F.push({ rotulo: "Peso deste trecho cheio de água", texto: k((G.kgm + G.aguaKgm) * E.comprimento * j, D), obs: G.di ? "tubo mais a água no diâmetro interno de " + h(G.di) + " mm" : "tubo mais a água na área interna, que sai do diâmetro externo, do peso por metro e da densidade" });
+}
+return { itens: F };
+}
+G = D.daPeca(C); if (G.motivo) return { motivo: G.motivo };
+return { itens: G.lista.map(function (H) { return { rotulo: G.lista.length > 1 ? "Peso, código " + H.cod : "Peso", texto: k(H.g, D), obs: G.lista.length > 1 ? "" : H.obs, refs: H.refs }; }) };
+}
+function t(C) {
+var D = b("HidPecas", "./hidpecas.js"), E = C.obj || {}, F = null, G = g(E.comprimento); if (!D) return { motivo: "a lista de materiais não carregou" };
+if (C.classe === "familia") { var H = D.listaMaterial({}, [{ famId: C.famId, tipoId: C.tipoId }])[0]; F = H && H.preco; }
+else F = D.precoPara(C.ficha, E.aplicacao, E.sistema, g(E.dn2));
+if (!F || F.pendente || typeof F.valor !== "number") return { motivo: (F && F.criterio) || "sem preço na base carregada" };
+var I = D.meta() || {}, J = F.referenciaMercado ? (F.loja || "preço de mercado") : ((I.sinapi || {}).texto || "SINAPI"), K = e(F.unidade).toUpperCase() === "M" ? " por metro" : "";
+var L = [{ rotulo: (F.estimativa ? "Custo estimado" : "Custo de referência") + (/fornecimento e instala/i.test(e(F.descricao)) ? ", já instalado" : ""), texto: i(F.valor) + K, obs: F.criterio || "", refs: [[J + (F.referenciaMercado && F.data ? ", " + D.dataTxt(F.data) : ""), F.codigo ? "código " + F.codigo : "", F.url || ""]] }];
+if (K && G > 0) L.push({ rotulo: "Custo deste trecho", texto: i(F.valor * G), obs: "custo por metro × " + h(G, 2) + " m" });
+return { itens: L };
+}
+function u(C) {
+if (C.met >= 0.5) return C.rug < 0.35 ? "metal polido, reflete o ambiente" : "metal acetinado, reflexo difuso";
+return C.verniz > 0.2 ? "plástico polido, reflexo marcado" : (C.rug < 0.45 ? "levemente brilhante" : (C.rug < 0.65 ? "acetinado, reflexo suave" : "fosco, quase sem reflexo"));
+}
+function v(C, D) {
+var E = C.obj || {}, F = null, G = C.rede, H = {}, I = [];
+try {
+if (C.classe === "acessorio" && E.centro && E.dir) F = D.registro(E, {});
+else if (C.classe === "conexao" && G && E.x != null) {
+var J = {}; d(G.trechos).forEach(function (K) { J[K.id] = K; });
+F = D.no(d(G.conexoes).filter(function (K) { return K === E || (Math.abs(K.x - E.x) + Math.abs(K.y - E.y) + Math.abs(K.z - E.z)) < 1e-6; }), J, {});
+}
+} catch (K) { F = null; }
+d(F && F.partes).forEach(function (K) { var L = K.papel || "corpo"; if (!H[L] && !/^(marca|fenda|marcador|ligacao)$/.test(L)) { H[L] = 1; I.push(L); } });
+return I.length || C.classe === "acessorio" ? I : ["corpo"];
+}
+function w(C, D) {
+var E = b("HidGeo", "./biminstgeo.js"), F = C.obj || {}, G = [];
+if (E && E.APAR && E.APAR[F.material] && /^(tubo|conexao|acessorio)$/.test(C.classe)) {
+v(C, E).forEach(function (H) {
+var I = E.aparencia(F.material, null, H);
+G.push({ rotulo: "Cor no modelo", texto: I.nome, amostra: I.cor, obs: u(I) + " (cor " + e(I.cor).toUpperCase() + ", rugosidade " + h(I.rug) + (I.met ? ", metálico " + h(I.met) : "") + ")" });
+});
+if (G.length) G.push({ rotulo: "Visibilidade", texto: "opaca: não deixa ver a água" });
+}
+if (D.cores.length) G.push({ rotulo: "Cores e acabamentos do modelo", texto: D.cores.join(", ") });
+return G;
+}
+function x(C) {
+var D = b("HidManualPecas", "./hidmanualpecas.js"), E = b("HidManual", "./hidmanual.js"), F = { montagem: [], uso: [], faltam: [] }, G;
+if (!D || !E) return F;
+G = D.daPeca(C);
+[["montagem", "Montagem"], ["uso", "Uso e manutenção"]].forEach(function (H) {
+d(G[H[0]]).forEach(function (I) {
+var J = E.itemDados(I);
+if (J.pend) F.faltam.push({ rotulo: H[1], motivo: J.pend });
+else F[H[0]].push({ texto: J.texto, refs: J.fontes.map(function (K) { return [K.doc, e(K.ref).replace(f(K.doc), "").replace(/^, /, ""), K.url]; }) });
+});
+});
+if (!G.montagem.length && !G.uso.length) F.faltam.push({ rotulo: "Montagem e uso", motivo: "a folha de instalação desta peça ainda não foi lida" });
+return F;
+}
+function y(C) {
+C = C || {}; if (!c()) return null;
+var D = p(C), E = [], F = [], G = c(), H = C.classe === "acessorio" ? G.produtos[e((C.obj || {}).acessorio) + "." + e((C.obj || {}).variante)] : G.produtos[e((C.valores || {}).Fabricante) + " " + e((C.valores || {}).Codigo)] || G.produtos[(G.produtoDe || {})[e((C.valores || {}).Fabricante) + " " + e((C.valores || {}).Codigo)]] || null;
+function I(Q, R) { var S = E.filter(function (T) { return T.id === Q; })[0]; if (!S) { S = { id: Q, nome: R, itens: [] }; E.push(S); } return S; }
+var J = I("pc", "Peso e custo");
+[["Peso", s(C)], ["Custo", t(C)]].forEach(function (Q) { if (Q[1].itens) J.itens = J.itens.concat(Q[1].itens); else F.push({ rotulo: Q[0], motivo: Q[1].motivo }); });
+if (D.semDado) F.push({ rotulo: "Material", motivo: "sem ficha de propriedades para este material" });
+else if (!D.lista.length) F.push({ rotulo: "Material", motivo: "a ficha do fabricante não diz de que a peça é feita" });
+var K = D.lista.length > 1, L = w(C, D);
+D.lista.forEach(function (Q) {
+var R = G.materiais[Q.id], S = {}, T = b("BimPeso", "./bimpeso.js"), U = R.peso6120 && T ? T.casarMaterial(R.peso6120) : null;
+[R.campos, Q.linha ? G.linhas[Q.linha].campos : null, H && H.material === Q.id ? H.campos : null].forEach(function (V) { Object.keys(V || {}).forEach(function (W) { S[W] = V[W]; }); });
+if (C.classe === "conexao" && o.test(e((C.obj || {}).tipo))) delete S.corNome;
+if (!S.composicao) I(K ? "m-" + Q.id : "mat", K ? R.nome : "Material").itens.push({ rotulo: "Material", texto: R.nome, obs: "conforme a ficha da peça" });
+if (U) I(K ? "m-" + Q.id : "fis", K ? R.nome : "Físicas e mecânicas").itens.push({ rotulo: "Peso específico", texto: h(U.kNm3) + " kN/m³", refs: [[e(U.ref).split(",")[0], e(U.ref).split(",").slice(1).join(",").trim(), ""]] });
+Object.keys(G.campos).forEach(function (V) {
+var W = S[V]; if (!W) return;
+var X = G.campos[V][1] + (K ? " (" + R.nome + ")" : "");
+if (W.pend) { F.push({ rotulo: X, motivo: W.pend }); return; }
+var Y = r(V, W, C); if (!Y) return;
+var Z = G.grupos.filter(function (_) { return _[0] === G.campos[V][0]; })[0];
+I(K ? "m-" + Q.id : Z[0], K ? R.nome : Z[1]).itens.push(Y);
+});
+if (U && !Object.keys(R.campos).length) F.push({ rotulo: "Demais propriedades" + (K ? " (" + R.nome + ")" : ""), motivo: "a liga e a ficha do material não estão no catálogo carregado" });
+});
+if (L.length) { var M = I("luz", "Cor, luz e pintura"); M.itens = L.concat(M.itens); }
+var N = x(C);
+F = F.concat(N.faltam);
+var O = ["pc"].concat(G.grupos.map(function (Q) { return Q[0]; }));
+function P(Q) { var R = O.indexOf(Q.id); return R < 0 ? 0.5 : R; }
+return { grupos: E.filter(function (Q) { return Q.itens.length; }).map(function (Q, R) { return [Q, R]; }).sort(function (Q, R) { return P(Q[0]) - P(R[0]) || Q[1] - R[1]; }).map(function (Q) { return Q[0]; }), montagem: N.montagem, uso: N.uso, faltam: F };
+}
+function z(C) {
+if (C.tabela) return '<table class="hfp-m">' + (C.cab ? "<thead><tr>" + C.cab.map(function (D) { return "<th>" + f(D) + "</th>"; }).join("") + "</tr></thead>" : "") + "<tbody>" + C.tabela.map(function (D) { return "<tr>" + D.map(function (E) { return "<td>" + f(E) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+return (C.amostra ? '<i class="hfp-cor" style="background:' + f(C.amostra) + '"></i>' : "") + f(C.texto);
+}
+function A(C) {
+if (!C) return '<p class="hfp-aviso">As propriedades não carregaram. Confira a conexão e abra a ficha de novo.</p>';
+var D = [];
+function E(J) { for (var K = 0; K < D.length; K++) if (D[K][0] === J[0] || (J[2] && D[K][1] === J[2])) return K + 1; D.push([J[0], J[2]]); return D.length; }
+function F(J) { return d(J.refs).filter(function (K) { return K && K[0]; }).map(function (K) { return "[" + E(K) + "]" + (K[1] ? " " + f(K[1]) : ""); }).join("; "); }
+function G(J, K) { return d(K).length ? "<h4>" + J + '</h4><ul class="hfp-lista">' + K.map(function (L) { return "<li>" + f(L.texto) + " <small>" + F(L) + "</small></li>"; }).join("") + "</ul>" : ""; }
+function H(J) {
+var K = F(J);
+return "<tr><th>" + f(J.rotulo) + "</th><td>" + z(J) + (J.obs || K ? "<small>" + [f(J.obs || ""), K].filter(Boolean).join(" · ") + "</small>" : "") + "</td></tr>";
+}
+var I = C.grupos.map(function (J) { return "<h4>" + f(J.nome) + '</h4><table class="hfp-t">' + J.itens.map(H).join("") + "</table>"; }).join("");
+I += G("Montagem", C.montagem) + G("Uso e manutenção", C.uso);
+if (d(C.montagem).length) I += '<p class="hfp-nota">Instrução do fabricante citado. Se a peça comprada for de outra marca, vale a folha que vem com ela.</p>';
+if (C.faltam.length) I += '<h4>Ainda sem fonte</h4><table class="hfp-t hfp-falta">' + C.faltam.map(function (J) { return "<tr><th>" + f(J.rotulo) + "</th><td>" + f(J.motivo) + "</td></tr>"; }).join("") + "</table>";
+if (D.length) I += "<h4>Fontes</h4><ol class=\"hfp-fontes\">" + D.map(function (J) { return "<li>" + (J[1] ? '<a href="' + f(J[1]) + '" target="_blank" rel="noopener">' + f(J[0]) + "</a>" : f(J[0])) + "</li>"; }).join("") + "</ol>";
+return '<div class="hfp-props">' + I + "</div>";
+}
+var B = { VERSAO: 1, de: y, html: A };
+a.HidProps = B;
+if (typeof module !== "undefined" && module.exports) module.exports = B;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

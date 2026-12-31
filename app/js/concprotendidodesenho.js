@@ -1,77 +1,64 @@
-/* =====================================================================
- * concprotendidodesenho.js — desenhos (SVG) da viga/laje protendida: elevação com o traçado do cabo (altura em cada
- * décimo do vão, que é o que o armador marca) e seção no meio do vão e no apoio. Motor PURO (ES5). Medidas em cm.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  var CINZA = "#5f6b78", CABO = "#c0392b", ACO = "#2c6e9b", EST = "#2e7d32", CONC = "#e9ecef", TINTA = "#1d2733";
-  function linha(x1, y1, x2, y2, cor, esp, extra) { return '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + cor + '" stroke-width="' + (esp || 1) + '"' + (extra || "") + "/>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="' + TINTA + '"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function ret(x, y, w, h, fill, stroke) { return '<rect x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(w) + '" height="' + r1(h) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1.4"/>'; }
-  function bola(x, y, r, cor) { return '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="' + r1(Math.max(2, r)) + '" fill="' + cor + '"/>'; }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-
-  function elevacao(r) {
-    var W = 710, x0 = 70, larg = 600, alt = Math.max(70, Math.min(140, larg * r.secao.h / (r.L * 100) * 2.5)), k = alt / r.secao.h, topo = 30, base = topo + alt;
-    function X(x) { return x0 + larg * x / r.L; }
-    function Y(y) { return base - y * k; }
-    var c = ret(x0, topo, larg, alt, CONC, TINTA);
-    /* apoios */
-    [x0, x0 + larg].forEach(function (x) { c += '<polygon points="' + r1(x) + "," + r1(base) + " " + r1(x - 7) + "," + r1(base + 11) + " " + r1(x + 7) + "," + r1(base + 11) + '" fill="#fff" stroke="' + TINTA + '"/>'; });
-    /* linha do centro de gravidade */
-    c += linha(x0, Y(r.secao.yb), x0 + larg, Y(r.secao.yb), CINZA, 0.8, ' stroke-dasharray="8 3 2 3"') + texto(x0 + larg + 4, Y(r.secao.yb) + 4, "CG", ' text-anchor="start"');
-    var pts = [], i;
-    for (i = 0; i <= 40; i++) { var x = r.L * i / 40, e = r.sistema === "pre" ? r.ep : r.ep * 4 * x * (r.L - x) / (r.L * r.L); pts.push(r1(X(x)) + "," + r1(Y(r.secao.yb - e))); }
-    c += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + CABO + '" stroke-width="2"/>';
-    /* altura do cabo a cada décimo do vão */
-    var yc = base + 30;
-    r.tracado.forEach(function (p) {
-      c += linha(X(p.x), Y(p.y), X(p.x), base, CINZA, 0.7, ' stroke-dasharray="3 2"') + texto(X(p.x), yc, fmt(p.y, 1)) + texto(X(p.x), yc + 14, fmt(p.x, 2));
-    });
-    c += texto(x0 - 22, yc, "y (cm)", ' text-anchor="end"') + texto(x0 - 22, yc + 14, "x (m)", ' text-anchor="end"');
-    c += texto(x0 + larg / 2, 18, "Vão " + fmt(r.L, 2) + " m · " + r.n + " cordoalhas CP-190 RB " + fmt(Number(r.cord), 1) + (r.sistema === "pre" ? " retas" : " em parábola, " + r.nCabos + (r.nCabos === 1 ? " cabo" : " cabos")) + " · y = da face de baixo ao centro do cabo");
-    return svg(W, yc + 24, c, "Elevação com o traçado do cabo");
-  }
-
-  function secao(r, noApoio) {
-    var S = r.secao, W = 320, maxB = 0; S.faixas.forEach(function (f) { maxB = Math.max(maxB, f.b); });
-    var k = Math.min(220 / maxB, 220 / S.h), cx = 150, topo = 26, c = "";
-    S.faixas.forEach(function (f) { c += ret(cx - f.b * k / 2, topo + f.y0 * k, f.b * k, (f.y1 - f.y0) * k, CONC, TINTA); });
-    var laje = r.tipo === "laje", bb = laje ? 100 : S.faixas[S.faixas.length - 1].b, base = topo + S.h * k;
-    /* cordoalhas (e bainhas, na pós-tração com aderência) */
-    var P = global.ConcProtendido || require("./concprotendido.js"), yc = noApoio && r.sistema !== "pre" ? S.yb : r.ycg, onde = P.posicoes(r, yc);
-    onde.bainhas.forEach(function (d) { c += '<circle cx="' + r1(cx + d.z * k) + '" cy="' + r1(base - d.y * k) + '" r="' + r1(d.d / 2 * k) + '" fill="#fff" stroke="' + CABO + '" stroke-width="1"/>'; });
-    onde.cordoalhas.forEach(function (p) { c += bola(cx + p.z * k, base - p.y * k, 0.65 * k, CABO); });
-    /* barras comuns e estribo */
-    function barras(b, y, larg) { if (!b) return ""; var n = b.n || Math.max(2, Math.floor(larg / b.s)), o = "", q; for (q = 0; q < n; q++) o += bola(cx + (-(larg - 2 * r.cob - 2) / 2 + (larg - 2 * r.cob - 2) * q / (n - 1 || 1)) * k, y, b.phi / 20 * k, ACO); return o; }
-    c += barras(r.barrasInf, base - (r.cob + 1) * k, bb);
-    c += barras(r.barrasSup, topo + (r.cob + 1) * k, laje ? 100 : S.faixas[0].b);
-    if (r.cisalhamento.estribo) { var bw = S.bw; c += '<rect x="' + r1(cx - (bw / 2 - r.cob) * k) + '" y="' + r1(topo + r.cob * k) + '" width="' + r1((bw - 2 * r.cob) * k) + '" height="' + r1((S.h - 2 * r.cob) * k) + '" fill="none" stroke="' + EST + '" stroke-width="1.2"/>'; }
-    c += linha(cx - S.faixas[0].b * k / 2, topo - 8, cx + S.faixas[0].b * k / 2, topo - 8, CINZA) + texto(cx, topo - 12, fmt(S.faixas[0].b, 0));
-    var xd = cx + maxB * k / 2 + 14;
-    c += linha(xd, topo, xd, base, CINZA) + texto(xd + 4, topo + S.h * k / 2, "h = " + fmt(S.h, 0), ' text-anchor="start"');
-    c += texto(W / 2 - 10, base + 18, (noApoio ? "No apoio" : "No meio do vão") + (noApoio ? "" : ": cabo a " + fmt(r.ycg, 1) + " cm da base"));
-    var y2 = base + 32;
-    if (!noApoio) {
-      var l = [];
-      if (r.barrasInf) l.push("embaixo " + r.barrasInf.texto);
-      if (r.barrasSup) l.push("em cima " + r.barrasSup.texto);
-      if (r.cisalhamento.estribo) l.push("estribo Ø" + fmt(r.cisalhamento.estribo.phi, r.cisalhamento.estribo.phi % 1 ? 1 : 0) + " c/ " + r.cisalhamento.estribo.s);
-      if (l.length) { c += texto(W / 2 - 10, y2, l.join(" · ")); y2 += 12; }
-    }
-    return svg(W, y2 + 4, c, noApoio ? "Seção no apoio" : "Seção no meio do vão");
-  }
-
-  function figuras(r) {
-    var l = [{ titulo: "Traçado do cabo", svg: elevacao(r) }, { titulo: "Seção no meio do vão", svg: secao(r, false) }];
-    if (r.sistema !== "pre") l.push({ titulo: "Seção no apoio", svg: secao(r, true) });
-    return l;
-  }
-
-  var ConcProtendidoDesenho = { figuras: figuras, elevacao: elevacao, secao: secao };
-  global.ConcProtendidoDesenho = ConcProtendidoDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcProtendidoDesenho;
+/*RA:3d9143272f5ba3cb4b7ea037bdc997c6:6c609d6346f7bc0719d60c09d32184e4*/
+(function (a) {
+"use strict";
+function b(s, t) { t = t == null ? 0 : t; return (Math.round(s * Math.pow(10, t)) / Math.pow(10, t)).toFixed(t).replace(".", ","); }
+function c(s) { return Math.round(s * 10) / 10; }
+var d = "#5f6b78", e = "#c0392b", f = "#2c6e9b", g = "#2e7d32", h = "#e9ecef", i = "#1d2733";
+function j(s, t, u, v, w, x, y) { return '<line x1="' + c(s) + '" y1="' + c(t) + '" x2="' + c(u) + '" y2="' + c(v) + '" stroke="' + w + '" stroke-width="' + (x || 1) + '"' + (y || "") + "/>"; }
+function k(s, t, u, v) { return '<text x="' + c(s) + '" y="' + c(t) + '" font-family="Arial, sans-serif" font-size="11" fill="' + i + '"' + (v || ' text-anchor="middle"') + ">" + u + "</text>"; }
+function l(s, t, u, v, w, x) { return '<rect x="' + c(s) + '" y="' + c(t) + '" width="' + c(u) + '" height="' + c(v) + '" fill="' + w + '" stroke="' + x + '" stroke-width="1.4"/>'; }
+function m(s, t, u, v) { return '<circle cx="' + c(s) + '" cy="' + c(t) + '" r="' + c(Math.max(2, u)) + '" fill="' + v + '"/>'; }
+function n(s, t, u, v) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(s) + " " + c(t) + '" width="' + c(s) + '" height="' + c(t) + '" role="img" aria-label="' + v + '" style="max-width:100%;height:auto;background:#fff">' + u + "</svg>"; }
+function o(s) {
+var t = 710, u = 70, v = 600, w = Math.max(70, Math.min(140, v * s.secao.h / (s.L * 100) * 2.5)), x = w / s.secao.h, y = 30, z = y + w;
+function A(I) { return u + v * I / s.L; }
+function B(I) { return z - I * x; }
+var C = l(u, y, v, w, h, i);
+[u, u + v].forEach(function (I) { C += '<polygon points="' + c(I) + "," + c(z) + " " + c(I - 7) + "," + c(z + 11) + " " + c(I + 7) + "," + c(z + 11) + '" fill="#fff" stroke="' + i + '"/>'; });
+C += j(u, B(s.secao.yb), u + v, B(s.secao.yb), d, 0.8, ' stroke-dasharray="8 3 2 3"') + k(u + v + 4, B(s.secao.yb) + 4, "CG", ' text-anchor="start"');
+var D = [], E;
+for (E = 0; E <= 40; E++) { var F = s.L * E / 40, G = s.sistema === "pre" ? s.ep : s.ep * 4 * F * (s.L - F) / (s.L * s.L); D.push(c(A(F)) + "," + c(B(s.secao.yb - G))); }
+C += '<polyline points="' + D.join(" ") + '" fill="none" stroke="' + e + '" stroke-width="2"/>';
+var H = z + 30;
+s.tracado.forEach(function (I) {
+C += j(A(I.x), B(I.y), A(I.x), z, d, 0.7, ' stroke-dasharray="3 2"') + k(A(I.x), H, b(I.y, 1)) + k(A(I.x), H + 14, b(I.x, 2));
+});
+C += k(u - 22, H, "y (cm)", ' text-anchor="end"') + k(u - 22, H + 14, "x (m)", ' text-anchor="end"');
+C += k(u + v / 2, 18, "Vão " + b(s.L, 2) + " m · " + s.n + " cordoalhas CP-190 RB " + b(Number(s.cord), 1) + (s.sistema === "pre" ? " retas" : " em parábola, " + s.nCabos + (s.nCabos === 1 ? " cabo" : " cabos")) + " · y = da face de baixo ao centro do cabo");
+return n(t, H + 24, C, "Elevação com o traçado do cabo");
+}
+function p(s, t) {
+var u = s.secao, v = 320, w = 0; u.faixas.forEach(function (M) { w = Math.max(w, M.b); });
+var x = Math.min(220 / w, 220 / u.h), y = 150, z = 26, A = "";
+u.faixas.forEach(function (M) { A += l(y - M.b * x / 2, z + M.y0 * x, M.b * x, (M.y1 - M.y0) * x, h, i); });
+var B = s.tipo === "laje", C = B ? 100 : u.faixas[u.faixas.length - 1].b, D = z + u.h * x;
+var E = a.ConcProtendido || require("./concprotendido.js"), F = t && s.sistema !== "pre" ? u.yb : s.ycg, G = E.posicoes(s, F);
+G.bainhas.forEach(function (M) { A += '<circle cx="' + c(y + M.z * x) + '" cy="' + c(D - M.y * x) + '" r="' + c(M.d / 2 * x) + '" fill="#fff" stroke="' + e + '" stroke-width="1"/>'; });
+G.cordoalhas.forEach(function (M) { A += m(y + M.z * x, D - M.y * x, 0.65 * x, e); });
+function H(M, N, O) { if (!M) return ""; var P = M.n || Math.max(2, Math.floor(O / M.s)), Q = "", R; for (R = 0; R < P; R++) Q += m(y + (-(O - 2 * s.cob - 2) / 2 + (O - 2 * s.cob - 2) * R / (P - 1 || 1)) * x, N, M.phi / 20 * x, f); return Q; }
+A += H(s.barrasInf, D - (s.cob + 1) * x, C);
+A += H(s.barrasSup, z + (s.cob + 1) * x, B ? 100 : u.faixas[0].b);
+if (s.cisalhamento.estribo) { var I = u.bw; A += '<rect x="' + c(y - (I / 2 - s.cob) * x) + '" y="' + c(z + s.cob * x) + '" width="' + c((I - 2 * s.cob) * x) + '" height="' + c((u.h - 2 * s.cob) * x) + '" fill="none" stroke="' + g + '" stroke-width="1.2"/>'; }
+A += j(y - u.faixas[0].b * x / 2, z - 8, y + u.faixas[0].b * x / 2, z - 8, d) + k(y, z - 12, b(u.faixas[0].b, 0));
+var J = y + w * x / 2 + 14;
+A += j(J, z, J, D, d) + k(J + 4, z + u.h * x / 2, "h = " + b(u.h, 0), ' text-anchor="start"');
+A += k(v / 2 - 10, D + 18, (t ? "No apoio" : "No meio do vão") + (t ? "" : ": cabo a " + b(s.ycg, 1) + " cm da base"));
+var K = D + 32;
+if (!t) {
+var L = [];
+if (s.barrasInf) L.push("embaixo " + s.barrasInf.texto);
+if (s.barrasSup) L.push("em cima " + s.barrasSup.texto);
+if (s.cisalhamento.estribo) L.push("estribo Ø" + b(s.cisalhamento.estribo.phi, s.cisalhamento.estribo.phi % 1 ? 1 : 0) + " c/ " + s.cisalhamento.estribo.s);
+if (L.length) { A += k(v / 2 - 10, K, L.join(" · ")); K += 12; }
+}
+return n(v, K + 4, A, t ? "Seção no apoio" : "Seção no meio do vão");
+}
+function q(s) {
+var t = [{ titulo: "Traçado do cabo", svg: o(s) }, { titulo: "Seção no meio do vão", svg: p(s, false) }];
+if (s.sistema !== "pre") t.push({ titulo: "Seção no apoio", svg: p(s, true) });
+return t;
+}
+var r = { figuras: q, elevacao: o, secao: p };
+a.ConcProtendidoDesenho = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

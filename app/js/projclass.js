@@ -1,162 +1,128 @@
-/* =====================================================================
- * projclass.js — CLASSIFICADOR de camadas e blocos do projeto (motor PURO, Node-testável). window.ProjClass.
- * Entrada: o resultado do js/dxf.js (camadas, segmentos, inserções). Saída: o que cada camada e cada bloco É
- * (parede, porta, janela, louça com tipo, elétrica, hidráulica, rótulo de ambiente, mobiliário…), com o «Por quê?».
- *
- * Ordem de decisão (a primeira que responde vence):
- *   1. MEMÓRIA do motor (correção do usuário — js/mor/memoria.js, tipo «camada»/«bloco»): vence sempre.
- *   2. NOME (regras em dados: js/projclass-dados.js).
- *   3. ATRIBUTOS do bloco (AMBIENTE, TÍTULO, BTU, ELEVAÇÃO…) — blocos dinâmicos «*U…» não têm nome útil.
- *   4. CAMADA da inserção (bloco sem nome reconhecido numa camada de louças vira louça; o tipo sai do tamanho).
- *   5. GEOMETRIA (só camadas): camada sem nome reconhecido cujos traços formam PARES PARALELOS na espessura
- *      de parede (js/planta3d.js) → parede DEDUZIDA (amarela).
- * ⚠ UM CLIQUE, ZERO PERGUNTAS (decisão do Rogério, 14/11/2026): o que nenhuma regra resolve NÃO vira pergunta —
- *   entra como «não reconhecido», com a contagem, e não vai ao orçamento. A pessoa corrige depois, se quiser, e a
- *   correção vai para a memória (aprender) e vale nas próximas vezes.
- * Sem IA/LLM: só regras determinísticas. ES5.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function mod(g, c) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(c); } catch (e) { return null; } } return null; }
-  var D = mod("ProjClassDados", "./projclass-dados.js");
-  function sa(s) { var t = String(s == null ? "" : s); try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { /* */ } return t.toLowerCase().replace(/[_]+/g, " ").trim(); }
-  function tem(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
-
-  /* ---------------------------------------------------------------- memória (tipo «camada»/«bloco») */
-  function chaveMem(tipo, nome) { return tipo + "|" + sa(nome); }
-  function daMemoria(mem, tipo, nome) {
-    var m = mem && mem.camadas; if (!m) return null;
-    var it = m[chaveMem(tipo, nome)];
-    return it && it.classe ? it : null;
-  }
-  /* a correção do usuário: grava e devolve { ok, acao }. Idempotente (mesma classe = reforça). */
-  function aprender(mem, tipo, nome, classe, sub, opts) {
-    if (!mem || (tipo !== "camada" && tipo !== "bloco") || !sa(nome) || !classe) return { ok: false, motivo: "tipo, nome ou classe ausente" };
-    mem.camadas = mem.camadas || {};
-    var k = chaveMem(tipo, nome), at = mem.camadas[k], agora = (opts && opts.agora) || new Date().toISOString();
-    if (at && at.classe === classe && (at.sub || "") === (sub || "")) { at.usos = (at.usos || 1) + 1; at.ultima = agora; return { ok: true, acao: "reforcado" }; }
-    mem.camadas[k] = { tipo: tipo, nome: String(nome), classe: String(classe), sub: String(sub || ""), usos: 1, corrigido: true, ultima: agora };
-    return { ok: true, acao: at ? "trocado" : "novo" };
-  }
-
-  /* ---------------------------------------------------------------- regra por nome */
-  function porNome(nome, alvo) {
-    var t = sa(nome); if (!t || !D) return null;
-    for (var i = 0; i < D.regras.length; i++) {
-      var r = D.regras[i];
-      if (r.alvo !== alvo && r.alvo !== "ambos") continue;
-      if (r.re.test(t)) return { classe: r.classe, sub: r.sub || "", fonte: "nome", regra: r.regra + " («" + nome + "»)", confianca: "alta" };
-    }
-    return null;
-  }
-  function porAtributos(atribs) {
-    if (!atribs || !D) return null;
-    var ks = Object.keys(atribs);
-    for (var i = 0; i < D.atributos.length; i++) {
-      var r = D.atributos[i];
-      for (var j = 0; j < ks.length; j++) if (r.re.test(sa(ks[j]))) return { classe: r.classe, sub: r.sub || "", fonte: "atributo", regra: r.regra + " (atributo «" + ks[j] + "»)", confianca: "alta" };
-    }
-    return null;
-  }
-  function porTamanho(w, h) {
-    if (!(w > 0 && h > 0) || !D) return "";
-    var a = Math.min(w, h), b = Math.max(w, h);
-    for (var i = 0; i < D.tamanhoLouca.length; i++) {
-      var f = D.tamanhoLouca[i];
-      if (a >= f.min[0] && b >= f.min[1] && a <= f.max[0] && b <= f.max[1]) return f.sub;
-    }
-    return "";
-  }
-
-  /* ---------------------------------------------------------------- uma camada */
-  function classificarCamada(nome, mem) {
-    var m = daMemoria(mem, "camada", nome);
-    if (m) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: a camada «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
-    var r = porNome(nome, "camada");
-    return r && r.classe ? r : { classe: "", sub: "", fonte: "", regra: r ? r.regra : "", confianca: "" };
-  }
-
-  /* ---------------------------------------------------------------- um bloco (pela inserção) */
-  function classificarBloco(ins, camadas, mem) {
-    var nome = ins.nome || "", anonimo = /^\*/.test(nome);
-    var m = daMemoria(mem, "bloco", nome);
-    if (m && !anonimo) return { classe: m.classe, sub: m.sub || "", fonte: "memoria", regra: "você ensinou: o bloco «" + nome + "» é " + m.classe + (m.sub ? " (" + m.sub + ")" : ""), confianca: "alta" };
-    var r = anonimo ? null : porNome(nome, "bloco");
-    if (r && r.classe === "porta" && ins.atribs && Object.keys(ins.atribs).some(function (k) { return /textidnt|^tag$|^id$|^codigo$/.test(sa(k)); })) {
-      /* etiqueta de esquadria («P21»): conta UMA porta por etiqueta, o tipo vem do texto */
-      r.sub = "etiqueta"; r.regra += "; é a ETIQUETA da porta (atributo de identificação), conta 1 porta";
-    }
-    /* atributo que diz o que o bloco É (AMBIENTE, TÍTULO, BTU…) vence o nome genérico de símbolo («[RotlNivlCt]» = anotação) */
-    var ra = porAtributos(ins.atribs);
-    if (r && ra && (r.classe === "anotacao" || r.classe === "titulo") && ra.classe !== "anotacao") return ra;
-    if (r) return r;
-    r = ra;
-    if (r) return r;
-    var cl = camadas[ins.layer] || classificarCamada(ins.layer, mem);
-    if (cl && cl.classe) {
-      if (cl.classe === "louca") {
-        var sub = porTamanho(ins.w, ins.h);
-        return { classe: "louca", sub: sub, fonte: sub ? "camada+tamanho" : "camada", regra: "bloco «" + nome + "» na camada de louças «" + ins.layer + "»" + (sub ? "; tamanho " + (ins.w || 0).toFixed(2) + "×" + (ins.h || 0).toFixed(2) + " m de " + sub : "; o TIPO não sai do nome nem do tamanho"), confianca: sub ? "media" : "baixa" };
-      }
-      return { classe: cl.classe, sub: cl.sub || "", fonte: "camada", regra: "bloco «" + nome + "» herda a camada «" + ins.layer + "» (" + cl.classe + ")", confianca: "media" };
-    }
-    return { classe: "", sub: "", fonte: "", regra: "", confianca: "" };
-  }
-
-  /* ---------------------------------------------------------------- geometria: camada com pares paralelos = parede */
-  function paredePorGeometria(segs, P3) {
-    if (!P3 || !P3.detectarParedes) return null;
-    var retos = segs.filter(function (s) { if (s.curva) return false; var dx = s.x2 - s.x1, dy = s.y2 - s.y1; return dx * dx + dy * dy >= 0.09; });
-    if (retos.length < 10) return null;
-    var amostra = retos.length > 1500 ? retos.slice(0, 1500) : retos;   /* amostra estável (ordem do arquivo) — custo quadrático */
-    var r = P3.detectarParedes(amostra, { espMin: 0.09, espMax: 0.40 });
-    var frac = r.stats.segmentosAnalisados ? r.stats.segmentosUsados / r.stats.segmentosAnalisados : 0;
-    var nLig = r.paredes.filter(function (p) { return p.ligada !== false; }).length;
-    if (nLig >= 3 && frac >= 0.35) return { frac: frac, n: nLig };
-    return null;
-  }
-
-  /* ---------------------------------------------------------------- o projeto inteiro */
-  function classificar(dx, opts) {
-    opts = opts || {};
-    var mem = opts.mem || null, P3 = opts.planta3d || mod("Planta3D", "./planta3d.js");
-    var camadas = {}, blocos = {}, naoCam = [], naoBl = {};
-    var porCamada = {};
-    (dx.segmentos || []).forEach(function (s) { (porCamada[s.layer] = porCamada[s.layer] || []).push(s); });
-    var nomes = {}; Object.keys(dx.layers || {}).forEach(function (k) { nomes[k] = 1; });
-    (dx.textos || []).forEach(function (t) { nomes[t.layer] = 1; });
-    (dx.inserts || []).forEach(function (i) { nomes[i.layer] = 1; });
-    Object.keys(nomes).sort().forEach(function (L) {
-      var c = classificarCamada(L, mem);
-      c.n = (dx.layers && dx.layers[L]) || 0;
-      if (!c.classe && opts.geometria !== false && porCamada[L]) {
-        var g = paredePorGeometria(porCamada[L], P3);
-        if (g) { c.classe = "parede"; c.fonte = "geometria"; c.confianca = "media"; c.regra = "a camada «" + L + "» não diz o que é pelo nome, mas " + Math.round(g.frac * 100) + "% dos traços retos formam pares paralelos na espessura de parede (9–40 cm): parede DEDUZIDA"; }
-      }
-      camadas[L] = c;
-      if (!c.classe && c.n > 0) naoCam.push({ nome: L, n: c.n });
-    });
-    (dx.inserts || []).forEach(function (ins, ix) {
-      var c = classificarBloco(ins, camadas, mem);
-      var k = ins.nome + "@" + ins.layer;
-      if (!blocos[k]) blocos[k] = { nome: ins.nome, layer: ins.layer, classe: c.classe, sub: c.sub, fonte: c.fonte, regra: c.regra, confianca: c.confianca, n: 0, idx: [] };
-      blocos[k].n++; blocos[k].idx.push(ix);
-      if (!c.classe || (c.classe === "louca" && !c.sub)) naoBl[k] = blocos[k];
-    });
-    var resumo = { camadas: Object.keys(camadas).length, camadasNao: naoCam.length, blocosTipos: Object.keys(blocos).length, insercoesNao: 0, porClasse: {} };
-    Object.keys(blocos).forEach(function (k) { var b = blocos[k]; resumo.porClasse[b.classe || "nao-reconhecido"] = (resumo.porClasse[b.classe || "nao-reconhecido"] || 0) + b.n; });
-    Object.keys(naoBl).forEach(function (k) { resumo.insercoesNao += naoBl[k].n; });
-    return {
-      camadas: camadas, blocos: blocos,
-      naoReconhecidos: { camadas: naoCam.sort(function (a, b) { return b.n - a.n; }), blocos: Object.keys(naoBl).map(function (k) { var b = naoBl[k]; return { nome: b.nome, layer: b.layer, n: b.n, classe: b.classe, motivo: b.classe === "louca" ? "louça sem tipo (nome e tamanho não dizem)" : "nenhuma regra de nome, atributo ou camada" }; }).sort(function (a, b) { return b.n - a.n; }) },
-      resumo: resumo
-    };
-  }
-  /* classe de uma inserção pelo resultado */
-  function deInsert(res, ins) { var b = res.blocos[ins.nome + "@" + ins.layer]; return b || { classe: "", sub: "" }; }
-
-  var ProjClass = { classificar: classificar, classificarCamada: classificarCamada, classificarBloco: classificarBloco, aprender: aprender, deInsert: deInsert, chaveMem: chaveMem, _sa: sa };
-  global.ProjClass = ProjClass;
-  if (typeof module !== "undefined" && module.exports) module.exports = ProjClass;
+/*RA:5cb41fe0a853d2857f4d34073636fcc0:354e5f3f2ee9b69b3e6d195895df5f84*/
+(function (a) {
+"use strict";
+function b(r, s) { if (a[r]) return a[r]; if (typeof require === "function") { try { return require(s); } catch (t) { return null; } } return null; }
+var c = b("ProjClassDados", "./projclass-dados.js");
+function d(r) { var s = String(r == null ? "" : r); try { s = s.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (t) { } return s.toLowerCase().replace(/[_]+/g, " ").trim(); }
+function e(r, s) { return Object.prototype.hasOwnProperty.call(r, s); }
+function f(r, s) { return r + "|" + d(s); }
+function g(r, s, t) {
+var u = r && r.camadas; if (!u) return null;
+var v = u[f(s, t)];
+return v && v.classe ? v : null;
+}
+function h(r, s, t, u, v, w) {
+if (!r || (s !== "camada" && s !== "bloco") || !d(t) || !u) return { ok: false, motivo: "tipo, nome ou classe ausente" };
+r.camadas = r.camadas || {};
+var x = f(s, t), y = r.camadas[x], z = (w && w.agora) || new Date().toISOString();
+if (y && y.classe === u && (y.sub || "") === (v || "")) { y.usos = (y.usos || 1) + 1; y.ultima = z; return { ok: true, acao: "reforcado" }; }
+r.camadas[x] = { tipo: s, nome: String(t), classe: String(u), sub: String(v || ""), usos: 1, corrigido: true, ultima: z };
+return { ok: true, acao: y ? "trocado" : "novo" };
+}
+function i(r, s) {
+var t = d(r); if (!t || !c) return null;
+for (var u = 0; u < c.regras.length; u++) {
+var v = c.regras[u];
+if (v.alvo !== s && v.alvo !== "ambos") continue;
+if (v.re.test(t)) return { classe: v.classe, sub: v.sub || "", fonte: "nome", regra: v.regra + " («" + r + "»)", confianca: "alta" };
+}
+return null;
+}
+function j(r) {
+if (!r || !c) return null;
+var s = Object.keys(r);
+for (var t = 0; t < c.atributos.length; t++) {
+var u = c.atributos[t];
+for (var v = 0; v < s.length; v++) if (u.re.test(d(s[v]))) return { classe: u.classe, sub: u.sub || "", fonte: "atributo", regra: u.regra + " (atributo «" + s[v] + "»)", confianca: "alta" };
+}
+return null;
+}
+function k(r, s) {
+if (!(r > 0 && s > 0) || !c) return "";
+var t = Math.min(r, s), u = Math.max(r, s);
+for (var v = 0; v < c.tamanhoLouca.length; v++) {
+var w = c.tamanhoLouca[v];
+if (t >= w.min[0] && u >= w.min[1] && t <= w.max[0] && u <= w.max[1]) return w.sub;
+}
+return "";
+}
+function l(r, s) {
+var t = g(s, "camada", r);
+if (t) return { classe: t.classe, sub: t.sub || "", fonte: "memoria", regra: "você ensinou: a camada «" + r + "» é " + t.classe + (t.sub ? " (" + t.sub + ")" : ""), confianca: "alta" };
+var u = i(r, "camada");
+return u && u.classe ? u : { classe: "", sub: "", fonte: "", regra: u ? u.regra : "", confianca: "" };
+}
+function m(r, s, t) {
+var u = r.nome || "", v = /^\*/.test(u);
+var w = g(t, "bloco", u);
+if (w && !v) return { classe: w.classe, sub: w.sub || "", fonte: "memoria", regra: "você ensinou: o bloco «" + u + "» é " + w.classe + (w.sub ? " (" + w.sub + ")" : ""), confianca: "alta" };
+var x = v ? null : i(u, "bloco");
+if (x && x.classe === "porta" && r.atribs && Object.keys(r.atribs).some(function (B) { return /textidnt|^tag$|^id$|^codigo$/.test(d(B)); })) {
+x.sub = "etiqueta"; x.regra += "; é a ETIQUETA da porta (atributo de identificação), conta 1 porta";
+}
+var y = j(r.atribs);
+if (x && y && (x.classe === "anotacao" || x.classe === "titulo") && y.classe !== "anotacao") return y;
+if (x) return x;
+x = y;
+if (x) return x;
+var z = s[r.layer] || l(r.layer, t);
+if (z && z.classe) {
+if (z.classe === "louca") {
+var A = k(r.w, r.h);
+return { classe: "louca", sub: A, fonte: A ? "camada+tamanho" : "camada", regra: "bloco «" + u + "» na camada de louças «" + r.layer + "»" + (A ? "; tamanho " + (r.w || 0).toFixed(2) + "×" + (r.h || 0).toFixed(2) + " m de " + A : "; o TIPO não sai do nome nem do tamanho"), confianca: A ? "media" : "baixa" };
+}
+return { classe: z.classe, sub: z.sub || "", fonte: "camada", regra: "bloco «" + u + "» herda a camada «" + r.layer + "» (" + z.classe + ")", confianca: "media" };
+}
+return { classe: "", sub: "", fonte: "", regra: "", confianca: "" };
+}
+function n(r, s) {
+if (!s || !s.detectarParedes) return null;
+var t = r.filter(function (y) { if (y.curva) return false; var z = y.x2 - y.x1, A = y.y2 - y.y1; return z * z + A * A >= 0.09; });
+if (t.length < 10) return null;
+var u = t.length > 1500 ? t.slice(0, 1500) : t;
+var v = s.detectarParedes(u, { espMin: 0.09, espMax: 0.40 });
+var w = v.stats.segmentosAnalisados ? v.stats.segmentosUsados / v.stats.segmentosAnalisados : 0;
+var x = v.paredes.filter(function (y) { return y.ligada !== false; }).length;
+if (x >= 3 && w >= 0.35) return { frac: w, n: x };
+return null;
+}
+function o(r, s) {
+s = s || {};
+var t = s.mem || null, u = s.planta3d || b("Planta3D", "./planta3d.js");
+var v = {}, w = {}, x = [], y = {};
+var z = {};
+(r.segmentos || []).forEach(function (C) { (z[C.layer] = z[C.layer] || []).push(C); });
+var A = {}; Object.keys(r.layers || {}).forEach(function (C) { A[C] = 1; });
+(r.textos || []).forEach(function (C) { A[C.layer] = 1; });
+(r.inserts || []).forEach(function (C) { A[C.layer] = 1; });
+Object.keys(A).sort().forEach(function (C) {
+var D = l(C, t);
+D.n = (r.layers && r.layers[C]) || 0;
+if (!D.classe && s.geometria !== false && z[C]) {
+var E = n(z[C], u);
+if (E) { D.classe = "parede"; D.fonte = "geometria"; D.confianca = "media"; D.regra = "a camada «" + C + "» não diz o que é pelo nome, mas " + Math.round(E.frac * 100) + "% dos traços retos formam pares paralelos na espessura de parede (9–40 cm): parede DEDUZIDA"; }
+}
+v[C] = D;
+if (!D.classe && D.n > 0) x.push({ nome: C, n: D.n });
+});
+(r.inserts || []).forEach(function (C, D) {
+var E = m(C, v, t);
+var F = C.nome + "@" + C.layer;
+if (!w[F]) w[F] = { nome: C.nome, layer: C.layer, classe: E.classe, sub: E.sub, fonte: E.fonte, regra: E.regra, confianca: E.confianca, n: 0, idx: [] };
+w[F].n++; w[F].idx.push(D);
+if (!E.classe || (E.classe === "louca" && !E.sub)) y[F] = w[F];
+});
+var B = { camadas: Object.keys(v).length, camadasNao: x.length, blocosTipos: Object.keys(w).length, insercoesNao: 0, porClasse: {} };
+Object.keys(w).forEach(function (C) { var D = w[C]; B.porClasse[D.classe || "nao-reconhecido"] = (B.porClasse[D.classe || "nao-reconhecido"] || 0) + D.n; });
+Object.keys(y).forEach(function (C) { B.insercoesNao += y[C].n; });
+return {
+camadas: v, blocos: w,
+naoReconhecidos: { camadas: x.sort(function (C, D) { return D.n - C.n; }), blocos: Object.keys(y).map(function (C) { var D = y[C]; return { nome: D.nome, layer: D.layer, n: D.n, classe: D.classe, motivo: D.classe === "louca" ? "louça sem tipo (nome e tamanho não dizem)" : "nenhuma regra de nome, atributo ou camada" }; }).sort(function (C, D) { return D.n - C.n; }) },
+resumo: B
+};
+}
+function p(r, s) { var t = r.blocos[s.nome + "@" + s.layer]; return t || { classe: "", sub: "" }; }
+var q = { classificar: o, classificarCamada: l, classificarBloco: m, aprender: h, deInsert: p, chaveMem: f, _sa: d };
+a.ProjClass = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
 })(typeof window !== "undefined" ? window : globalThis);

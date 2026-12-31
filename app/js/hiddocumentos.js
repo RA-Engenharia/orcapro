@@ -1,764 +1,658 @@
-/* =====================================================================
- * hiddocumentos.js — GERAR DOCUMENTOS do hidrossanitário e da climatização: um lugar só, um clique.
- * Motor PURO, ES5, sem DOM, Node-testável. A tela é o js/hiddocumentosui.js.
- *
- * Pedido do Rogério (17/10/2026): "a parte única para gerar o memorial de cálculo, motor completo, certinho. A parte
- * que vai gerar o manual para execução, quero que tenha link, que tenha tudo."
- *
- *   HidDocumentos.gerar(entrada, opcoes) → { ok, memorial, descritivo, manual, pendencias, links, avisos }
- *     entrada  { resultado (HidDimensionar.calcular), clima (ClimDimensionar.calcular | null),
- *                pecas (HidPecas.listaMaterial), icones { nome: data URL }, pranchas [{ id, numero, titulo }],
- *                arquivoPranchas ("projeto-hidrossanitario.pdf"), portal { url }, peso (HidPeso.modelo do desenho | null) }
- *     opcoes   obra, responsavel, documento { numero, revisao, data }, revisoes, empresa, logos, local,
- *              contratanteAssinatura, links (registro conferido; padrão: global HidDocLinks)
- *   cada documento: { ok, titulo, html, nome (arquivo sem extensão), secoes, pendencias, links }
- *   HidDocumentos.verificarLinks(html) → { internos, quebrados, externos }   (o teste e a tela usam)
- *
- * O QUE CADA UM É:
- *   · MEMORIAL DE CÁLCULO ÚNICO — o js/hidmemorial.js com a climatização como seção do MESMO documento.
- *   · MEMORIAL DESCRITIVO — o que se compra e se instala, por DESEMPENHO (memória "memorial por especificação de
- *     desempenho": capacidade exigida + produto de referência; fabricante livre desde que declare atender), com a
- *     peça e o ícone, a norma do produto e o link da ficha técnica.
- *   · MANUAL DE EXECUÇÃO E USO — sequência, material, ferramentas, cuidados, testes, checklist com assinatura por
- *     etapa, por sistema e por ambiente; links internos (item ↔ prancha) e externos (ficha do fabricante, norma no
- *     catálogo da ABNT, vídeo oficial); QR do portal da obra; uso e manutenção do proprietário; garantia.
- *
- * ⚠ LINK EXTERNO SÓ CONFERIDO. A URL só vira link quando o registro conferido (js/hiddoclinks.js, gerado pelo
- *   tools/hid-doc-links.js, que abre cada uma e grava o status) a aprova. O que falhou ou não foi conferido sai como
- *   texto e entra na lista de pendências do documento — link quebrado em documento de obra é pior que nenhum.
- * ⚠ A CAPA NUNCA DIZ "ATENDE" COM PENDÊNCIA (decisão de 17/10/2026, revisão F7 C1), em nenhum dos três.
- * ⚠ NENHUM VALOR DE NORMA AQUI. Os números vêm do resultado, da ficha da peça ou do manual do fabricante (com
- *   página) — test-hid-sem-numero-magico varre este arquivo.
- * Teste: node tools/test-hid-documentos.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } }
-    return null;
-  }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  /* limpeza para o cliente, identidade e itens a confirmar: vêm do js/hidmemorial.js (um lugar só); sem ele, o texto passa como veio */
-  function mem() { return dep("HidMemorial", "./hidmemorial.js") || {}; }
-  function limpa(x) { var M = mem(); return M.limpaFonte ? M.limpaFonte(x) : x; }
-  function creaTxt(rp) { var M = mem(); return M.creaTxt ? M.creaTxt(rp) : ((rp && rp.conselho) || "CREA") + " nº " + ((rp && rp.crea) || "[Nº]"); }
-  function enderecoTxt(ob) { var M = mem(); return M.enderecoTxt ? M.enderecoTxt(ob) : [ob && ob.endereco, ob && ob.cidade].filter(Boolean).join(" — "); }
-  /* só o texto entre as tags (nunca o CSS nem o atributo href) */
-  function limpaHtml(h, rotula) { var TD = dep("HidTextoDoc", "./hidtextodoc.js"); return txt(TD ? TD.plural(h) : h).replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (m, st, tx) { return st ? st : ">" + limpa(rotula ? rotula(tx) : tx) + "<"; }); }
-  function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
-  function objs(v) { return arr(v).filter(function (x) { return x && typeof x === "object" && !Array.isArray(x); }); }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }   // hid:ok texto/código de caractere e corte de frase (apresentação)
-  function unicos(l) { var o = []; arr(l).forEach(function (x) { if (x != null && x !== "" && o.indexOf(x) < 0) o.push(x); }); return o; }
-  function listaPt(l) { l = arr(l); return l.length > 1 ? l.slice(0, -1).join(", ") + " e " + l[l.length - 1] : (l[0] || ""); }
-  /* nome de arquivo e âncora sem acento ("casa-terrea", não "casa-t-rrea") */
-  function idSeguro(s) { var x = txt(s); if (x.normalize) x = x.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x"; }   // hid:ok texto/código de caractere e corte de frase (apresentação)
-
-  /* hid:fisica-inicio — APRESENTAÇÃO, não física: cores, tamanhos de letra e de ícone, casas decimais e margens de
-     página. Nenhum valor de norma (os números técnicos chegam prontos do resultado, da ficha da peça ou do manual). */
-  var COR = { azul: "#00406A", marrom: "#6F5F48", verde: "#3F7818", areia: "#A89868", falha: "#a3352b", alerta: "#9a5b12" };
-  var LADO_ICONE = 52, QR_PX = 118, CASAS_M = 2, CASAS_VAZ = 3;
-  function br(v, c) {
-    if (!fin(v)) return "—";
-    c = c == null ? CASAS_M : c;
-    var s = Math.abs(v).toFixed(c), p = s.split("."), i = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return (v < 0 && Number(s) !== 0 ? "−" : "") + i + (p.length > 1 ? "," + p[1] : "");
-  }
-  function dois(n) { return (n < 10 ? "0" : "") + n; }
-  function dataTxt(d) {
-    if (d instanceof Date && !isNaN(d.getTime())) return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear();
-    if (typeof d === "string" && d.trim()) return d.trim();
-    return dataTxt(new Date());
-  }
-  function css(meta) {
-    var A = COR.azul, mb = "font: 7.3pt 'Segoe UI', Helvetica, Arial, sans-serif; color: #5b6774;";
-    function q(s) { return '"' + txt(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ") + '"'; }
-    return "@page { size: A4; margin: 20mm 12mm 17mm 16mm;" +
-      " @top-left { content: " + q(meta.topoE) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + COR.areia + "; }" +
-      " @top-right { content: " + q(meta.topoD) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + COR.areia + "; }" +
-      " @bottom-left { content: " + q(meta.rodE) + "; " + mb + " vertical-align: top; padding-top: 3mm; }" +
-      " @bottom-right { content: \"Página \" counter(page) \" de \" counter(pages); " + mb + " vertical-align: top; padding-top: 3mm; } }" +
-      "@page :first { @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-left { content: none; } @bottom-right { content: none; } }" +
-      "html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" +
-      "body { font: 9.2pt/1.42 'Segoe UI', Helvetica, Arial, sans-serif; color: #1d2733; background: #ffffff; margin: 0; }" +
-      "@media screen { body { max-width: 190mm; margin: 10mm auto; padding: 0 8mm; } .sec, .sumario { border-top: 1px dashed #c9d2dc; margin-top: 10mm; padding-top: 6mm; } }" +
-      "h1 { font-size: 19pt; font-weight: 600; margin: 2mm 0; color: " + A + "; }" +
-      "h2 { font-size: 13.5pt; font-weight: 600; margin: 0 0 4mm; padding-bottom: 1.6mm; border-bottom: 1.4pt solid " + A + "; color: #1d2733; break-after: avoid; }" +
-      "h2 .num { color: " + A + "; margin-right: 3mm; }" +
-      "h3 { font-size: 10.6pt; font-weight: 600; margin: 5mm 0 2mm; color: " + A + "; break-after: avoid; }" +
-      "h4 { font-size: 9.6pt; font-weight: 600; margin: 3.5mm 0 1.5mm; color: #2c3a48; break-after: avoid; }" +
-      "p { margin: 0 0 2.2mm; text-align: justify; } ul, ol { margin: 0 0 2.4mm; padding-left: 5mm; } li { margin-bottom: 0.9mm; }" +
-      ".sec { break-before: page; } .sec.segue { break-before: auto; margin-top: 7mm; }" +
-      "table.t { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 7.9pt; line-height: 1.3; }" +
-      "table.t caption { caption-side: top; text-align: left; font-size: 8.1pt; padding-bottom: 1.2mm; }" +
-      "table.t th { background: #e6edf3; color: " + A + "; font-weight: 600; text-align: left; border: 0.5pt solid #b8c4d0; padding: 1mm 1.3mm; vertical-align: bottom; }" +
-      "table.t td { border: 0.5pt solid #ccd5de; padding: 0.85mm 1.3mm; vertical-align: top; overflow-wrap: break-word; }" +
-      "table.t tbody tr:nth-child(even) td { background: #f6f8fa; } table.t tr.linha-alerta td { background: #fbf6ea; } table.t tr.linha-falha td { background: #fbefed; }" +
-      "table.t th.n, table.t td.n { text-align: right; white-space: nowrap; }" +
-      "table.t td.ico { width: 15mm; text-align: center; vertical-align: middle; background: #fff !important; padding: 0.5mm; } img.peca-ico { width: 14mm; height: 14mm; object-fit: contain; display: block; margin: 0 auto; }" +
-      "table.chk td.caixa-sel { white-space: nowrap; width: 20mm; } table.chk td.ass { width: 34mm; } table.chk td.dt { width: 18mm; }" +
-      "table.curta { break-inside: avoid; } thead { display: table-header-group; } tr { break-inside: avoid; } caption { break-after: avoid; }" +
-      ".nota { font-size: 7.6pt; color: #4a5664; } .fonte { font-size: 7.4pt; color: #5b6774; } .pend { color: " + COR.alerta + "; font-weight: 600; } .falha { color: " + COR.falha + "; font-weight: 700; } .ok { color: " + COR.verde + "; font-weight: 700; } .ph { color: #b3261e; font-weight: 600; }" +
-      ".caixa { border: 0.6pt solid #b8c4d0; border-left: 2.4pt solid " + A + "; background: #f3f6f9; padding: 2.2mm 3mm; margin: 2mm 0 4mm; break-inside: avoid; }" +
-      ".caixa.alerta { border-left-color: #c27c2c; background: #fbf6ea; } .caixa.erro { border-left-color: " + COR.falha + "; background: #fbf1ef; }" +
-      "a { color: #0b5cad; text-decoration: underline; text-decoration-thickness: 0.5pt; } a.volta { font-size: 7.4pt; text-decoration: none; } .links-pr { font-size: 7.8pt; margin: 0 0 2mm; }" +
-      ".capa { height: 258mm; display: flex; flex-direction: column; break-after: page; }" +
-      ".capa-logos { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; } .logo-box { flex: 1; text-align: center; } .logo-box img { max-height: 24mm; max-width: 56mm; }" +
-      ".logo-txt { font-size: 13pt; font-weight: 600; color: " + A + "; padding: 4mm 0; } .logo-ph { height: 20mm; display: flex; align-items: center; justify-content: center; border: 0.6pt dashed #c9b9a0; font-size: 10pt; } .logo-rot { font-size: 6.8pt; letter-spacing: 0.12em; text-transform: uppercase; color: #8a7a62; margin-top: 1.2mm; }" +
-      ".capa-faixa { display: flex; height: 1.3mm; margin: 5mm 0 7mm; } .capa-faixa span { display: block; height: 100%; } .capa-faixa .f1 { flex: 6; background: " + A + "; } .capa-faixa .f2 { flex: 2; background: " + COR.areia + "; } .capa-faixa .f3 { flex: 1; background: " + COR.verde + "; }" +
-      ".capa-tit .sobre { font-size: 8.5pt; letter-spacing: 0.2em; color: " + COR.marrom + "; font-weight: 600; } .capa-tit .sub { color: #4a5664; font-size: 9.6pt; } .capa-vazio { flex: 1; }" +
-      ".capa-qr { display: flex; gap: 4mm; align-items: center; margin: 4mm 0; font-size: 8pt; } .capa-qr svg { width: 26mm; height: 26mm; }" +
-      ".capa-ficha, .capa-rev { width: 100%; border-collapse: collapse; font-size: 8.1pt; margin-top: 1.5mm; } .capa-ficha td { border-bottom: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; vertical-align: top; } .capa-ficha td:first-child { width: 26%; color: #5b6774; } .capa-ficha td.sit-falha { background: #fbefed; color: " + COR.falha + "; }" +
-      ".capa-rev caption { text-align: left; font-weight: 600; color: " + A + "; font-size: 8.2pt; padding: 2mm 0 1mm; } .capa-rev th { background: #e6edf3; border: 0.5pt solid #b8c4d0; padding: 1mm 1.5mm; text-align: left; font-weight: 600; } .capa-rev td { border: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; }" +
-      ".sumario { break-after: page; } ol.sum { list-style: none; padding: 0; margin: 3mm 0 6mm; font-size: 10pt; } ol.sum li { padding: 1.3mm 0; border-bottom: 0.5pt solid #e1e7ed; } ol.sum ol { list-style: none; padding-left: 9mm; margin: 1mm 0 0; font-size: 8.6pt; } ol.sum ol li { border: none; padding: 0.5mm 0; }" +
-      "ol.sum .sn { display: inline-block; width: 9mm; color: " + A + "; font-weight: 600; } ol.sum a { color: #1d2733; text-decoration: none; }" +
-      ".assin-grade { display: flex; justify-content: space-between; gap: 6mm; margin: 20mm 0 6mm; break-inside: avoid; } .assin { flex: 1; text-align: center; font-size: 8.2pt; } .assin-linha { border-top: 0.7pt solid #1d2733; margin-bottom: 2mm; } .assin-tit { margin-top: 1.5mm; font-size: 7pt; letter-spacing: 0.14em; text-transform: uppercase; color: " + COR.marrom + "; }" +
-      ".libera { display: flex; gap: 5mm; margin: 2mm 0 5mm; font-size: 8pt; break-inside: avoid; } .libera div { flex: 1; border-top: 0.6pt solid #1d2733; padding-top: 1mm; margin-top: 9mm; }";
-  }
-  /* hid:fisica-fim */
-
-  /* ================================================================ LINKS */
-  function Links(reg) { this.reg = reg || dep("HidDocLinks", "./hiddoclinks.js"); this.usados = []; this.falhos = []; this.alvos = {}; this.refs = {}; }
-  /* URL externa: link só se o registro conferido aprovar a URL (sem o fragmento #page) */
-  /* endereço do portal da OBRA: informado na tela (https), muda por obra — não passa pelo registro; o roteiro de
-     qualidade confere a resposta dele no PDF gerado */
-  Links.prototype.portal = function (url) { if (this.usados.indexOf(url) < 0) this.usados.push(url); return '<a href="' + esc(url) + '">' + esc(url) + "</a>"; };
-  /* URL com espaço ou acento (manual da Midea) vai codificada no href — o Word e o leitor de PDF não aceitam espaço cru */
-  function hrefSeguro(u) { try { return /[\s\u0080-\uffff]/.test(u) ? encodeURI(decodeURI(u)) : u; } catch (e) { return u; } }
-  Links.prototype.ok = function (url) { var R = this.reg; return !!(R && R.ok && R.ok(txt(url).split("#")[0])); };
-  Links.prototype.ext = function (url, texto, onde) {
-    url = txt(url).trim();
-    if (!url) return esc(texto);
-    if (this.ok(url)) { if (this.usados.indexOf(url) < 0) this.usados.push(url); return '<a href="' + esc(hrefSeguro(url)) + '">' + esc(texto) + "</a>"; }
-    if (!this.falhos.some(function (f) { return f.url === url; })) this.falhos.push({ url: url, onde: onde || texto, motivo: this.reg ? "link não conferido ou fora do ar no registro de links" : "registro de links não carregado" });
-    return esc(texto) + ' <span class="pend">(link não conferido)</span>';
-  };
-  /* arquivo que vai junto (o PDF das pranchas na mesma pasta): link relativo, não precisa de conferência na internet */
-  Links.prototype.arquivo = function (arq, pagina, texto) { return '<a href="' + esc(arq + (pagina ? "#page=" + pagina : "")) + '">' + esc(texto) + "</a>"; };
-  Links.prototype.alvo = function (id) { this.alvos[id] = 1; return id; };
-  Links.prototype.int = function (id, html) { this.refs[id] = 1; return '<a href="#' + esc(id) + '">' + html + "</a>"; };
-
-  /* ================================================================ SITUAÇÃO (a mesma regra do memorial) */
-  /* STATUS = o cálculo real (F8, 28/10/2026): reprovação/erro → "Não atende"; só item de fonte/confirmação → "Emitido para execução —
-     com N itens a confirmar"; nada → "Atende". Nunca "Atende" com item a confirmar. A lista dos itens vem do memorial (mesma regra). */
-  function situacao(r, k) {
-    var vs = objs(r && r.verificacoes), rep = vs.filter(function (v) { return v.status === "reprovado"; }).length;
-    var erros = objs(r && r.avisos).filter(function (a) { return a.gravidade === "erro"; }).length, fix = !!(r && r.fixture === true);
-    var M = mem(), itens = M.itensConfirmar ? M.itensConfirmar(r, k) : [], pen = itens.length || arr(r && r.pendencias).length + vs.filter(function (v) { return v.status === "pendente"; }).length;
-    if (k) {
-      rep += objs(k.verificacoes).filter(function (v) { return v.status === "reprovado"; }).length + objs(k.avisos).filter(function (a) { return a.gravidade === "erro"; }).length;
-      if (k.fixture === true) fix = true;
-    }
-    if (fix) return { ok: false, tipo: "fixture", rep: rep, pen: pen, txt: '<span class="falha">NÃO É NORMA</span> — calculado com tabelas de teste' };
-    if (rep || erros) return { ok: false, tipo: "reprovado", rep: rep, pen: pen, txt: '<span class="falha">Não atende</span> — ' + [rep ? rep + " verificação(ões) reprovada(s)" : "", erros ? erros + " aviso(s) de erro" : "", pen ? pen + " item(ns) a confirmar" : ""].filter(Boolean).join("; ") + " (ver o memorial de cálculo)." };
-    if (pen) return { ok: false, tipo: "emitido", rep: 0, pen: pen, txt: '<span class="pend">' + (global.HidStatusEmissao || "Emitido para execução") + ' — com ' + pen + (pen === 1 ? " item a confirmar" : " itens a confirmar") + "</span> (ver o quadro de confirmações no memorial de cálculo)." };
-    if (!(r && r.ok === true) || (k && k.ok !== true)) return { ok: false, tipo: "incompleto", rep: 0, pen: 0, txt: '<span class="falha">Não verificado — situação incompleta</span> (ver o memorial de cálculo).' };
-    return { ok: true, tipo: "atende", rep: 0, pen: 0, txt: '<span class="ok">Atende — todas as verificações desta emissão atendem</span>.' };
-  }
-
-  /* ================================================================ DOCUMENTO (capa, sumário, seções) */
-  /* o código que o escritório usa quando ninguém numerou o documento: campo vazio na capa ia ao cliente como "[Nº DO DOCUMENTO]" */
-  var CODIGO_DOC = { "MEMORIAL DESCRITIVO": "MD-HID", "MANUAL DE EXECUÇÃO E USO": "ME-HID" };
-  function Doc(c, tipo, titulo, sub) { this.c = c; this.tipo = tipo; this.titulo = titulo; this.sub = sub; this.secs = []; this.nTab = 0; this.pend = []; this.L = new Links(c.op.links); }
-  Doc.prototype.tab = function (legenda, cab, linhas, op) {
-    op = op || {};
-    if (!linhas.length) return op.vazio ? '<p class="nota">' + op.vazio + "</p>" : "";
-    this.nTab++;
-    return '<table class="t' + (op.classe ? " " + op.classe : "") + (linhas.length <= 8 ? " curta" : "") + '"' + (op.id ? ' id="' + esc(op.id) + '"' : "") + "><caption><b>Tabela " + this.nTab + "</b> — " + legenda + "</caption><thead><tr>" +
-      cab.map(function (h) { return typeof h === "string" ? "<th>" + h + "</th>" : '<th class="' + h.c + '">' + h.t + "</th>"; }).join("") + "</tr></thead><tbody>" + linhas.join("") + "</tbody></table>";
-  };
-  Doc.prototype.secao = function (id, titulo, html, op) { this.secs.push({ id: id, titulo: titulo, html: html, sub: arr(op && op.sub), segue: !!(op && op.segue) }); };
-  Doc.prototype.pendencia = function (texto, motivo) { if (!this.pend.some(function (p) { return p.texto === texto; })) this.pend.push({ texto: texto, motivo: motivo || "" }); };
-  function td(h, cls) { return "<td" + (cls ? ' class="' + cls + '"' : "") + ">" + (h == null ? "" : h) + "</td>"; }
-  function trw(cells, cls, id) { return "<tr" + (id ? ' id="' + esc(id) + '"' : "") + (cls ? ' class="' + cls + '"' : "") + ">" + cells.join("") + "</tr>"; }
-  function caixa(h, tipo) { return '<div class="caixa' + (tipo ? " " + tipo : "") + '">' + h + "</div>"; }
-  function ph(v, rot) { var s = txt(v).trim(); return s ? esc(s) : '<span class="ph">[' + esc(rot) + "]</span>"; }
-  /* sem imagem: a RA sai com o nome por extenso; contratante/proprietário sem logo não deixam caixa nem "[LOGO]" (F8) */
-  function logoBox(src, rot) {
-    var ok = typeof src === "string" && /^(data:image\/(png|jpe?g|svg\+xml|webp)[;,]|https?:\/\/)/i.test(src);
-    if (ok) return '<div class="logo-box"><img src="' + esc(src) + '" alt="' + esc(rot) + '"><div class="logo-rot">' + esc(rot) + "</div></div>";
-    return rot === "Projeto" ? '<div class="logo-box"><div class="logo-txt">RA Engenharia Especial</div><div class="logo-rot">' + esc(rot) + "</div></div>" : "";
-  }
-  Doc.prototype.capa = function () {
-    var c = this.c, op = c.op, ob = c.ob, rp = c.rp, lg = obj(op.logos), revs = c.revs, g = c.sit;
-    var qr = "";
-    if (c.portal) {
-      var Q = dep("QR", "./qr.js"), svg = Q && Q.svg ? Q.svg(c.portal, { tamanhoPx: QR_PX, correcao: "M" }) : "";
-      qr = '<div class="capa-qr">' + (svg || "") + "<div><b>Portal da obra</b><br>" + this.L.portal(c.portal) + "<br><span class=\"nota\">Pranchas, modelo 3D e documentos atualizados.</span></div></div>";
-    }
-    return '<section class="capa" id="capa"><div class="capa-logos">' + logoBox(lg.ra, "Projeto") + logoBox(lg.contratante, "Contratante") + (lg.proprietario && lg.proprietario !== lg.contratante ? logoBox(lg.proprietario, "Proprietário") : "") + "</div>" +
-      '<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
-      '<div class="capa-tit"><div class="sobre">' + esc(this.tipo) + "</div><h1>" + esc(this.titulo) + " — " + esc(c.obraNome) + '</h1><div class="sub">' + esc(this.sub) + "</div></div>" + qr +
-      '<div class="capa-vazio"></div><table class="capa-ficha"><tbody>' +
-      "<tr><td>Documento</td><td><b>" + esc(c.num || CODIGO_DOC[this.tipo] || "PL-HID") + " " + esc(c.rev) + "</b> — " + esc(c.data) + "</td></tr>" +
-      "<tr><td>Obra</td><td>" + ph(ob.nome, "OBRA") + "</td></tr>" +
-      "<tr><td>Endereço</td><td>" + ph(enderecoTxt(ob), "ENDEREÇO") + "</td></tr>" +
-      "<tr><td>Proprietário</td><td>" + ph(ob.proprietario || ob.cliente, "PROPRIETÁRIO") + "</td></tr>" +
-      "<tr><td>Responsável técnico</td><td>" + ph(rp.titulo, "TÍTULO") + " " + ph(rp.nome, "NOME") + " — " + esc(creaTxt(rp)) + " — " + ph(rp.empresa, "EMPRESA") + (rp.cnpj ? " (CNPJ " + esc(rp.cnpj) + ")" : "") + "</td></tr>" +
-      "<tr><td>Situação do cálculo</td><td" + (g.ok ? "" : ' class="sit-falha"') + ">" + g.txt + "</td></tr></tbody></table>" +
-      '<table class="capa-rev"><caption>Quadro de revisões</caption><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th></tr></thead><tbody>' +
-      revs.map(function (x) { return "<tr><td>" + esc(x.rev) + "</td><td>" + esc(x.data) + "</td><td>" + esc(x.descricao) + "</td><td>" + esc(x.por || "") + "</td></tr>"; }).join("") + "</tbody></table></section>";
-  };
-  Doc.prototype.html = function () {
-    var self = this, c = this.c;
-    var sum = '<section class="sumario" id="sumario"><h2>Sumário</h2><ol class="sum">' + this.secs.map(function (s, i) {
-      return '<li><a href="#' + esc(s.id) + '"><span class="sn">' + (i + 1) + "</span>" + esc(s.titulo) + "</a>" +
-        (s.sub.length ? "<ol>" + s.sub.map(function (u, j) { return '<li><a href="#' + esc(u.id) + '">' + (i + 1) + "." + (j + 1) + " " + esc(u.titulo) + "</a></li>"; }).join("") + "</ol>" : "") + "</li>";
-    }).join("") + "</ol></section>";
-    var corpo = this.secs.map(function (s, i) {
-      return '<section class="sec' + (s.segue ? " segue" : "") + '" id="' + esc(s.id) + '"><h2><span class="num">' + (i + 1) + "</span>" + esc(s.titulo) + "</h2>" + s.html.replace(/@@N@@/g, String(i + 1)) + '<p class="nota"><a class="volta" href="#sumario">↑ voltar ao sumário</a></p></section>';
-    }).join("");
-    var titulo = this.titulo + " — " + c.obraNome;
-    var meta = { topoE: c.obraNome + " — " + this.titulo, topoD: this.tipo.charAt(0) + this.tipo.slice(1).toLowerCase() + " " + (c.num ? c.num + " " : "") + c.rev, rodE: [c.rp.empresa || "RA Engenharia", c.rp.nome ? "Resp. técnico: " + c.rp.nome + (c.rp.crea ? " — " + creaTxt(c.rp) : "") : ""].filter(Boolean).join(" · ") };
-    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — HidDocumentos"><title>' + esc(titulo) + "</title><style>" + css(meta) + "</style></head><body>" +
-      this.capa() + sum + corpo + "</body></html>";
-    html = limpaHtml(html, c.rotula);
-    var ver = verificarLinks(html);
-    return { ok: true, titulo: titulo, html: html, secoes: this.secs.map(function (s, i) { return { id: s.id, numero: i + 1, titulo: s.titulo }; }), tabelas: this.nTab,
-             pendencias: this.pend.concat(this.L.falhos.map(function (f) { return { texto: "Link não conferido: " + f.url, motivo: f.onde + " — " + f.motivo }; })),
-             links: { externos: this.L.usados.slice(), falhos: this.L.falhos.slice(), internos: ver.internos, quebrados: ver.quebrados } };
-  };
-  /* a seção de pendências do documento entra por último, depois de tudo o que pode gerar pendência */
-  Doc.prototype.secaoPendencias = function (id, extra) {
-    var self = this, todas = this.pend.concat(arr(extra));
-    var falhos = this.L.falhos.map(function (f) { return { texto: "Link não conferido: " + f.url, motivo: f.onde + " — " + f.motivo }; });
-    todas = todas.concat(falhos);
-    this.secao(id, "Pendências deste documento", todas.length ? "<p>Os itens abaixo dependem de informação do fabricante, do local ou de confirmação do responsável técnico. Não foram escritos de memória: ficam pendentes até o dado existir.</p>" +
-      this.tab("Pendências", ["#", "Item", "Motivo"], todas.map(function (p, i) { return trw([td(String(i + 1)), td(esc(p.texto)), td(esc(p.motivo))], "linha-alerta"); }), { classe: "compacta" }) : "<p>Nenhuma pendência.</p>");
-    void self;
-  };
-  /* cargo do contratante: o informado; senão "Proprietário" quando o contratante é o próprio proprietário */
-  function cargoAssin(c, ca) {
-    if (ca && ca.cargo) return txt(ca.cargo);
-    var nome = (ca && ca.nome) || c.ob.contratante || c.ob.proprietario || "";
-    return nome && nome === (c.ob.proprietario || c.ob.cliente) ? "Proprietário" : "";
-  }
-  Doc.prototype.secaoTermo = function (id, declaracao) {
-    var c = this.c, rp = c.rp, ca = obj(c.op.contratanteAssinatura);
-    this.secao(id, "Responsabilidade técnica", "<p>" + declaracao + "</p>" +
-      '<div class="assin-grade"><div class="assin"><div class="assin-linha"></div><div><b>' + ph(rp.nome, "NOME DO RESPONSÁVEL TÉCNICO") + "</b></div><div>" + ph(rp.titulo, "TÍTULO") + " — " + esc(creaTxt(rp)) + "</div>" + (rp.empresa ? "<div>" + esc(rp.empresa) + (rp.cnpj ? " — CNPJ " + esc(rp.cnpj) : "") + "</div>" : "") + '<div class="assin-tit">Responsável técnico</div></div>' +
-      '<div class="assin"><div class="assin-linha"></div><div><b>' + ph(ca.nome || c.ob.contratante || c.ob.proprietario, "NOME DO CONTRATANTE") + "</b></div>" + (cargoAssin(c, ca) ? "<div>" + esc(cargoAssin(c, ca)) + "</div>" : "") + (ca.empresa ? "<div>" + esc(ca.empresa) + "</div>" : "") + '<div class="assin-tit">Contratante</div></div></div>' +
-      '<p style="text-align:center">' + (c.op.local ? esc(c.op.local) + ", " : "") + esc(c.data) + ".</p>");
-  };
-
-  /* ================================================================ CONTEXTO */
-  var NOME_SIS = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto sanitário e ventilação", pluvial: "Águas pluviais", incendio: "Incêndio", tratamento_fossa: "Tratamento de esgoto (fossa, filtro e sumidouro)", tratamento_ete: "Tratamento de esgoto (ETE)", tratamento_eta: "Tratamento de água (ETA)", tratamento_outro: "Tratamento", industrial: "Fluidos industriais", gas: "Gás GLP (abrigo e rede embutida)", climatizacao: "Climatização" };
-  /* sistema do manual → sistemas do biminst (para filtrar a lista de material) e folhas das pranchas */
-  var BIMSIS = { agua_fria: ["agua_fria"], agua_quente: ["agua_quente"], esgoto: ["esgoto", "ventilacao"], pluvial: ["pluvial"], incendio: ["incendio"], industrial: ["industrial", "ar_comprimido", "vapor", "oleo"], gas: ["gas"], climatizacao: ["frigorigeno", "dreno"] };
-  var FOLHA_SIS = { gas: /gas|g[áa]s/i, agua_fria: /^planta-af|esquema|^iso|detalhes/, agua_quente: /^planta-aq|^iso/, esgoto: /^planta-es|esquema|^iso|detalhes/, pluvial: /^planta-ap/, incendio: /^planta-in/, tratamento_fossa: /^tratamento/, tratamento_ete: /^tratamento/, tratamento_eta: /^tratamento/, tratamento_outro: /^tratamento/, industrial: /^planta-(ind|ar|vp|gas|ol)/, climatizacao: /^clim|^planta-cl/,
-    /* ambiente: as plantas de água e esgoto, o esquema e os detalhes (o isométrico de cada conjunto já está na lista do sistema) */
-    ambiente: /^planta-(af|es)|esquema|detalhes/ };
-  function contexto(en, op) {
-    op = op || {};
-    var TD = dep("HidTextoDoc", "./hidtextodoc.js");
-    var r = TD ? TD.preparar(obj(en.resultado)) : obj(en.resultado), k = en.clima && typeof en.clima === "object" && Array.isArray(en.clima.ambientes) ? en.clima : null;
-    var ob = obj(op.obra), rp = obj(op.responsavel), dc = obj(op.documento);
-    var revs = objs(op.revisoes); if (!revs.length) revs = [{ rev: dc.revisao || "R00", data: dataTxt(dc.data), descricao: "Emissão inicial" }];
-    var HM = dep("HidManual", "./hidmanual.js"), presentes = HM ? HM.presentes(r, { clima: !!k }).slice() : [];
-    /* gás GLP: o manual de base não o conhece; o memorial de cálculo traz o sistema, então os dois documentos também falam dele (F8) */
-    if (obj(obj(r.sistemas).gas).trechos && presentes.indexOf("gas") < 0) { var ic = presentes.indexOf("climatizacao"); presentes.splice(ic < 0 ? presentes.length : ic, 0, "gas"); }
-    var portal = txt(obj(en.portal).url).trim();
-    return { rotula: TD ? TD.trocador(TD.mapaIds(r, obj(en.nomesAmbientes))) : null, r: r, k: k, op: op, ob: ob, rp: rp, num: txt(dc.numero), rev: dc.revisao || "R00", data: dataTxt(dc.data), revs: revs, obraNome: ob.nome ? txt(ob.nome) : "[OBRA]",
-             sis: presentes, extras: objs(en.secoesExtras), pecas: objs(en.pecas), icones: obj(en.icones), pranchas: objs(en.pranchas), arqPranchas: txt(en.arquivoPranchas) || "projeto-hidrossanitario.pdf",
-             nomesAmb: obj(en.nomesAmbientes), peso: en.peso && en.peso.total ? en.peso : null,   /* HidPeso.modelo do desenho atual */
-             portal: /^https:\/\/\S+$/i.test(portal) ? portal : "", sit: situacao(r, k), HM: HM, PC: dep("HidPecas", "./hidpecas.js"), CAT: dep("HidCatalogo", "./hidcatalogo.js") };
-  }
-  function nomeSis(k) { return NOME_SIS[k] || k; }
-  function subtitulo(c) { var x = listaPt(c.sis.map(function (k, i) { var n = nomeSis(k); return i ? n.charAt(0).toLowerCase() + n.slice(1) : n; })); return x || "Instalações prediais"; }
-  function pecasDoSistema(c, k) {
-    var ss = BIMSIS[k];
-    if (!ss) return [];
-    return c.pecas.filter(function (l) { return ss.indexOf(l.sistema) >= 0; });
-  }
-  function loucas(c) { return c.pecas.filter(function (l) { return l.classe === "louca" || !l.sistema; }); }
-  function folhasDo(c, k) { var re = FOLHA_SIS[k]; return re ? c.pranchas.filter(function (f) { return re.test(txt(f.id)) || (k === "gas" && re.test(txt(f.titulo))); }) : []; }
-  /* a ficha técnica da peça no catálogo do fabricante: URL + página (fragmento #page do PDF) */
-  function linksFicha(c, D, l, onde) {
-    var fc = l.ficha && c.PC ? c.PC.ficha(l.ficha) : null, fabs = arr(l.referencias).length ? objs(l.referencias) : (fc ? objs(obj(fc.comercial).fabricante) : []), out = [];
-    fabs.forEach(function (x) {
-      var it = c.CAT && c.CAT.porCodigo ? c.CAT.porCodigo(x.fabricante, x.codigo) : null, f = it && it.fonte ? it.fonte : null;
-      if (f && f.url) { var pg = f.pagina || x.pagina; out.push(D.L.ext(f.url + (pg ? "#page=" + pg : ""), x.fabricante + " " + x.codigo + (pg ? ", p. " + pg : ""), onde)); }
-    });
-    return unicos(out).join("<br>");
-  }
-  function iconeImg(c, l) {
-    var src = l.icone ? c.icones[l.icone] : null;
-    return src && /^data:image\//.test(src) ? '<img class="peca-ico" src="' + esc(src) + '" alt="' + esc(l.descricao) + '">' : '<span class="nota">sem ícone</span>';
-  }
-  function qtdTxt(l) { return fin(l.quantidade) ? br(l.quantidade, l.unidade === "m" ? CASAS_M : 0) + " " + esc(l.unidade || "") : "—"; }
-  /* a mesma peça em 3 aplicações do SINAPI é UMA peça no documento (a planilha de material continua separada) */
-  function agrupa(c, linhas) { return c.PC && c.PC.agrupar ? c.PC.agrupar(linhas) : linhas; }
-  /* o catálogo que não imprime a norma do produto é UMA pendência com a lista das peças, não uma por peça (eram 11 linhas iguais) */
-  function pendNorma(D, l) {
-    var m = l.normaPendente ? "o catálogo do fabricante não imprime a norma do produto" : "peça sem ficha técnica no catálogo nativo", x = D.pend.filter(function (p) { return p.normaDe && p.motivo === m; })[0], n = txt(l.descricao);
-    if (!x) { x = { texto: "", motivo: m, normaDe: [] }; D.pend.push(x); }
-    if (x.normaDe.indexOf(n) < 0) x.normaDe.push(n);
-    x.texto = "Norma do produto a pedir ao fornecedor (" + x.normaDe.length + " peça" + (x.normaDe.length === 1 ? "" : "s") + "): " + x.normaDe.join("; ");
-  }
-  function tabelaMaterial(c, D, linhas, legenda, onde, comLink) {
-    linhas = agrupa(c, linhas);
-    return D.tab(legenda, ["Peça", "Descrição", { t: "Qtd.", c: "n" }, "Código do fabricante", "Norma do produto", "Ficha técnica"],
-      linhas.map(function (l) {
-        if (!l.norma) pendNorma(D, l);
-        return trw([td(iconeImg(c, l), "ico"), td("<b>" + esc(l.descricao) + "</b>" + (l.produto ? "<br><span class=\"nota\">" + esc(l.produto) + "</span>" : "")), td(qtdTxt(l), "n"),
-          td(arr(l.fabricante).length ? arr(l.fabricante).map(esc).join("<br>") : "—"), td(l.norma ? esc(l.norma) : '<span class="pend">não consta no catálogo</span>'),
-          td(comLink !== false ? (linksFicha(c, D, l, onde) || "—") : "—")]);
-      }), { classe: "compacta", vazio: "Sem peças deste sistema na lista de material do modelo." });
-  }
-  function itensHtml(D, itens) {
-    return itens.length ? "<ul>" + itens.map(function (it) {
-      if (it.pend) { D.pendencia(it.texto, it.pend); return '<li><span class="pend">PENDENTE</span> — ' + esc(it.texto) + ' <span class="nota">(' + esc(it.pend) + ")</span></li>"; }
-      return "<li>" + esc(it.texto) + ' <span class="fonte">[' + it.fontes.map(function (f) { return f.url ? D.L.ext(f.url, f.ref, "fonte de instrução") : esc(f.ref); }).join("; ") + "]</span></li>";
-    }).join("") + "</ul>" : '<p class="nota">Não se aplica a este sistema.</p>';
-  }
-  /* ⚠ O catálogo da ABNT não tem mais endereço fixo por norma (conferido em 18/10/2026: o pnm.aspx?ID responde "LINK
-     EXPIRADO" e o pnm.aspx?Q= vence em ~10 min). O link vai ao catálogo e o texto diz o número e a EDIÇÃO VIGENTE,
-     conferidos na ficha da ABNT; norma que a ABNT dá como fora de vigor sai dita, nunca como vigente. */
-  function normaLink(D, nome) {
-    var R = D.L.reg, u = R && R.norma ? R.norma(nome) : null;
-    if (!u) return esc(nome);
-    return "ABNT NBR " + esc(u.edicao || nome) + " (" + D.L.ext(u.url, "catálogo ABNT", "catálogo da ABNT: " + nome) + (u.emVigor === false ? ', <span class="pend">fora de vigor no catálogo da ABNT</span>' : "") + ")";
-  }
-
-  /* ================================================================ MEMORIAL DE CÁLCULO ÚNICO */
-  function memorial(c, en) {
-    var M = dep("HidMemorial", "./hidmemorial.js");
-    if (!M || !M.gerar) return { ok: false, motivo: "o módulo do memorial (js/hidmemorial.js) não carregou", html: "" };
-    var op = {}; Object.keys(c.op).forEach(function (k) { op[k] = c.op[k]; });
-    op.nomesAmbientes = c.nomesAmb; op.clima = c.k; op.materiais = c.pecas; op.icones = c.icones; op.links = op.links || dep("HidDocLinks", "./hiddoclinks.js");
-    var g = M.gerar(c.r, op);
-    if (!g || !g.ok) return { ok: false, motivo: (g && g.motivo) || "não foi possível gerar", html: "" };
-    var ver = verificarLinks(g.html);
-    g.nome = "memorial-de-calculo-" + idSeguro(c.obraNome) + "-" + c.rev;
-    g.pendencias = arr(g.naoAbrangidos).map(function (x) { return { texto: x, motivo: "não abrangido nesta emissão" }; });
-    g.links = { externos: ver.externos, internos: ver.internos, quebrados: ver.quebrados, falhos: [] };
-    void en;
-    return g;
-  }
-
-  /* ================================================================ GÁS (GLP) — o que o cliente compra, instala, ensaia e usa
-     Tudo vem do resultado (r.sistemas.gas.projetoGas); componente sem peça no modelo sai por DESEMPENHO, sem código de fabricante
-     (nada inventado). O ensaio de estanqueidade traz regra e pressão do próprio cálculo. */
-  function gasDados(c) {
-    var g = obj(obj(c.r.sistemas).gas), pg = obj(g.projetoGas), mm = obj(pg.memorial);
-    return { g: g, pg: pg, ab: obj(pg.abrigo), rd: obj(pg.rede), mm: mm, es: obj(mm.estanqueidade), fl: obj(g.fluido), cons: objs(pg.consumidores) };
-  }
-  function gasComponentes(c, D) {
-    var G = gasDados(c), linhas = [
-      ["Abrigo dos botijões", "Abrigo para 2 botijões P13 (um em uso, um reserva), ao ar livre, fora da projeção da edificação, com ventilação permanente, porta e base nivelada, nas dimensões a definir com a distribuidora de gás (abrigo de 2 botijões P13); área livre à frente para a troca.", "dimensões e norma de abrigo a confirmar com a distribuidora"],
-      ["Regulador de pressão", "Regulador de GLP para baixa pressão, com vazão nominal igual ou maior que a vazão de projeto" + (fin(G.mm.vazao_m3_h) ? " (" + br(G.mm.vazao_m3_h, CASAS_VAZ) + " m³/h)" : "") + (fin(G.fl.pressao_kPa) ? " e pressão de saída de " + br(G.fl.pressao_kPa, CASAS_M) + " kPa" : "") + "; produto certificado, com ficha do fabricante.", "produto de referência a definir na compra"],
-      ["Registro de corte geral", "Registro de esfera para gás, de corpo em latão, DN igual ao da rede, instalado logo após o regulador, em local de acesso livre.", "produto de referência a definir na compra"],
-      ["Válvula do ponto de consumo", "Registro de bloqueio para gás no ponto de cada aparelho, de fácil acesso, antes da ligação ao aparelho.", "produto de referência a definir na compra"],
-      ["Ligação do aparelho", "Mangueira ou tubo flexível específico para gás, com validade gravada, de comprimento mínimo necessário e sem emenda; vedada a gambiarra com tubo de água ou borracha comum.", "produto de referência a definir na compra"]
-    ];
-    return "<h3>@@N@@.3 Componentes do abrigo, da regulagem e do ponto</h3><p>Os componentes abaixo não constam da lista de material do modelo; ficam especificados por desempenho, e o produto é definido na compra, com a ficha do fabricante, antes da execução.</p>" +
-      D.tab("Componentes do gás por desempenho", ["Componente", "Requisito de desempenho", "Referência"], linhas.map(function (x) { return trw([td("<b>" + esc(x[0]) + "</b>"), td(esc(x[1])), td('<span class="pend">' + esc(x[2]) + "</span>")]); }), { classe: "compacta" });
-  }
-  function gasEnsaio(c) {
-    var G = gasDados(c), es = G.es;
-    return (es.etapa1 ? "1ª etapa: " + txt(es.etapa1.regra) + (fin(es.etapa1.pressao_kPa) ? " (pressão de ensaio " + br(es.etapa1.pressao_kPa, 1) + " kPa)" : "") + ". " : "1ª etapa: valor de ensaio a confirmar (tabela de estanqueidade indisponível no cálculo). ") + (es.etapa2 ? "2ª etapa: " + txt(es.etapa2.regra) + ". " : "") + (es.fonte ? "Fonte: " + txt(es.fonte) + "." : "");
-  }
-  /* seção de gás do MANUAL: materiais, abrigo, regulador, registro, execução, ensaio e uso */
-  function gasManual(c, D) {
-    var G = gasDados(c), id = "man-gas", n = "@@N@@", h = "";
-    var ls = pecasDoSistema(c, "gas");
-    h += linksPranchas(c, D, "gas", { id: id + "-abrigo", titulo: "Gás (GLP) — abrigo e rede" });
-    h += "<p>Gás <b>GLP</b> em dois botijões P13 (um em uso, um reserva)" + (fin(G.fl.pressao_kPa) ? ", pressão " + br(G.fl.pressao_kPa, CASAS_M) + " kPa na saída do regulador" : "") + ", rede de tubo de cobre classe " + esc(G.g.serie || "A") + " embutida" + (G.cons.length ? ", para " + esc(listaPt(G.cons.map(function (x) { return txt(x.aparelho).replace(/_/g, " "); }))) : "") + ". As instruções abaixo são práticas gerais de segurança e de execução; a norma de instalação aplicável é a citada no memorial de cálculo, e o fornecedor do gás (distribuidora) tem a última palavra sobre o abrigo.</p>";
-    h += '<h3 id="' + id + '-material">' + n + ".1 Materiais</h3>" + (ls.length ? tabelaMaterial(c, D, ls, "Material — Gás (GLP)", "manual: material de gás") : '<p class="nota">O modelo não trouxe peças de gás na lista de material.</p>') + gasComponentes(c, D).replace("@@N@@.3", n + ".2");
-    h += '<h3 id="' + id + '-abrigo">' + n + ".3 Abrigo dos botijões</h3><ul>" +
-      "<li>Executar o abrigo na posição das pranchas: ao ar livre, fora da projeção da edificação, com ventilação permanente na parte baixa e na parte alta" + (G.ab.parede ? ", apoiado na parede indicada na prancha" : "") + ".</li>" +
-      (fin(G.ab.afastamento_m) ? "<li>Manter o afastamento de projeto de " + br(G.ab.afastamento_m, CASAS_M) + " m até " + esc(String(G.ab.afastDe || "").replace(/^.*?\bci-(\d+)$/i, "CI-$1") || "o ralo ou caixa de esgoto mais próximo") + "; nenhum ralo, caixa ou abertura para o interior da casa dentro desse afastamento.</li>" : "") +
-      "<li>Deixar livre a área à frente do abrigo indicada na prancha, para a troca do botijão, sem obstáculo nem material guardado.</li>" +
-      "<li>Base nivelada e firme; dimensões, ventilação e porta conforme as exigências da distribuidora de gás (abrigo de 2 botijões P13, dimensões a definir com ela).</li></ul>";
-    h += '<h3 id="' + id + '-execucao">' + n + ".4 Execução da rede, regulador e registros</h3><ul>" +
-      "<li>Instalar o regulador logo na saída do abrigo, na pressão indicada no memorial de cálculo, seguido do registro de corte geral, em local de acesso livre e identificado.</li>" +
-      "<li>Rede de cobre classe " + esc(G.g.serie || "A") + " conforme as pranchas e a lista de material; trecho embutido sem emenda dentro da parede ou do piso sempre que possível, e luvas e conexões somente onde a prancha indicar, para o ensaio e a manutenção.</li>" +
-      "<li>Proteger o tubo embutido contra o contato direto com a argamassa e com outras tubulações; manter a distância das tubulações elétricas e de esgoto exigida pela norma de instalação, conferida com a prancha.</li>" +
-      "<li>Instalar a válvula de bloqueio no ponto de cada aparelho, em local acessível, e ligar o aparelho com flexível próprio para gás, dentro da validade.</li>" +
-      "<li>Identificar a tubulação de gás nas esperas e no abrigo, e registrar as posições no cadastro como executado (as built).</li></ul>";
-    h += '<h3 id="' + id + '-ensaio">' + n + ".5 Ensaio de estanqueidade (antes de pôr em uso)</h3>" +
-      "<p>" + esc(gasEnsaio(c)) + " O ensaio é executado com a rede ainda aberta (antes do revestimento) e repetido antes de pôr o gás em uso, com registro em formulário assinado.</p>" +
-      "<p><b>Para o proprietário:</b> exija a cópia do registro do ensaio de estanqueidade assinado pelo executante antes de aceitar a instalação e de contratar a primeira carga de botijões. Não ligue o gás sem esse registro.</p>";
-    h += '<h3 id="' + id + '-uso">' + n + ".6 Uso e cuidados do proprietário</h3><ul>" +
-      "<li>Troca de botijão somente com o registro do botijão fechado, sem chama nem faísca por perto, e por pessoa que conheça o procedimento ou pelo entregador.</li>" +
-      "<li>Depois de cada troca, passar espuma de água com sabão nas conexões do regulador; se formar bolha, fechar, reapertar e repetir. Nunca testar vazamento com chama.</li>" +
-      "<li>Cheiro de gás: fechar o registro do botijão, abrir portas e janelas, não acionar interruptores, telefone nem chama, sair do ambiente e chamar o fornecedor ou a distribuidora de fora da casa.</li>" +
-      "<li>Manter livres a ventilação do abrigo e a área à frente; não guardar combustível, material inflamável nem entulho no abrigo.</li>" +
-      "<li>Fechar o registro geral nas ausências longas. Não pintar nem cobrir o regulador e os registros. Trocar o flexível antes do fim da validade gravada nele.</li>" +
-      "<li>Qualquer obra que fure parede ou piso por onde a tubulação passa: consultar as pranchas de gás antes; tubo embutido de gás não pode ser furado.</li></ul>";
-    var etapas = [{ nome: "Recebimento", itens: ["Tubo, conexões, regulador, registros e flexíveis conforme a especificação e com ficha do fabricante"] },
-      { nome: "Abrigo", itens: ["Abrigo na posição e no afastamento das pranchas, com ventilação e área livre à frente"] },
-      { nome: "Rede", itens: ["Rede de cobre conforme as pranchas, sem emenda embutida fora do previsto", "Registro de corte geral e válvula do ponto instalados e identificados"] },
-      { nome: "Ensaio", itens: ["Ensaio de estanqueidade executado e registrado antes do revestimento", "Ensaio repetido antes de pôr o gás em uso, com registro assinado entregue ao proprietário"] },
-      { nome: "Liberação", itens: ["Orientação de uso e emergência dada ao proprietário", "Cadastro como executado entregue"] }];
-    h += '<h3 id="' + id + '-checklist">' + n + ".7 Checklist de inspeção</h3>" + checklist(D, "Checklist de inspeção — Gás (GLP)", etapas) + '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
-    D.secao(id, nomeSis("gas"), h);
-    D.secs[D.secs.length - 1].sub = [{ id: id + "-material", titulo: "Materiais" }, { id: id + "-abrigo", titulo: "Abrigo dos botijões" }, { id: id + "-execucao", titulo: "Execução da rede, regulador e registros" }, { id: id + "-ensaio", titulo: "Ensaio de estanqueidade" }, { id: id + "-uso", titulo: "Uso e cuidados do proprietário" }, { id: id + "-checklist", titulo: "Checklist de inspeção" }];
-  }
-
-  /* ================================================================ MEMORIAL DESCRITIVO */
-  function descricaoSistema(c, k) {
-    var r = c.r, S = obj(r.sistemas), h = "";
-    function dns(trs) { return unicos(objs(trs).map(function (t) { return t.dn; }).filter(fin)).sort(function (a, b) { return a - b; }); }
-    function mats(trs) { return unicos(objs(trs).map(function (t) { return t.material; })); }
-    if (k === "agua_fria" && S.agua_fria) {
-      var af = S.agua_fria, d = dns(af.trechos);
-      var tAl = obj(r.entradaResumo).alimentacao || (af.alimentacao && af.alimentacao.tipo) || "", ROT_AL = { rede_publica: "rede pública", reservatorio: "reservatório" };
-      h += "<p>Alimentação: <b>" + esc(ROT_AL[tAl] || tAl || "conforme o memorial de cálculo") + "</b>. Rede com " + objs(af.trechos).length + " trecho(s) e " + objs(af.pontos).length + " ponto(s) de utilização; diâmetros de " + (d.length ? "DN " + d[0] + " a DN " + d[d.length - 1] : "—") + " (resultado do cálculo).</p>";
-    } else if (k === "esgoto" && S.esgoto) {
-      var es = S.esgoto, d2 = dns(es.trechos);
-      h += "<p>Rede de esgoto primário e secundário com " + objs(es.trechos).length + " trecho(s) e " + objs(es.pontos).length + " ponto(s) de contribuição; diâmetros de " + (d2.length ? "DN " + d2[0] + " a DN " + d2[d2.length - 1] : "—") + "; ventilação conforme o memorial de cálculo. Esgoto e águas pluviais em redes separadas.</p>";
-    } else if (k === "gas" && S.gas) {
-      var pg = obj(S.gas.projetoGas), ag = obj(pg.abrigo), rg = obj(pg.rede), fg = obj(S.gas.fluido), cg = objs(pg.consumidores), dg = dns(S.gas.trechos);
-      h += "<p>Gás <b>GLP</b> em botijões P13 (2 botijões, um em uso e um reserva) no abrigo ao ar livre" + (ag.parede ? ", fora da projeção da edificação" : "") + ". Rede de <b>tubo de cobre classe " + esc(S.gas.serie || "A") + "</b> embutida (parede e piso), " + (dg.length ? "DN " + dg[0] + (dg.length > 1 ? " a DN " + dg[dg.length - 1] : "") + ", " : "") + (fin(rg.comprimento_m) ? br(rg.comprimento_m, CASAS_M) + " m de percurso, " : "") + (fin(fg.pressao_kPa) ? "pressão " + br(fg.pressao_kPa, CASAS_M) + " kPa na saída do regulador, " : "") + "atendendo " + (cg.length ? esc(listaPt(cg.map(function (x) { return txt(x.aparelho).replace(/_/g, " "); }))) : "o ponto de consumo") + ".</p>";
-    } else if (k === "agua_quente" && S.agua_quente) {
-      h += "<p>Rede de água quente com " + objs(S.agua_quente.trechos).length + " trecho(s). Material e aquecimento conforme o memorial de cálculo e as pranchas.</p>";
-    } else if (k === "pluvial" && S.pluvial) {
-      h += "<p>Captação e condução das águas pluviais com " + objs(S.pluvial.trechos).length + " condutor(es) calculado(s).</p>";
-    } else if (k === "incendio" && S.incendio) {
-      var en = obj(S.incendio.enquadramento);
-      h += "<p>Medidas de segurança contra incêndio do enquadramento " + esc(en.divisao || "—") + " (área " + br(en.area_m2, 0) + " m², altura " + br(en.altura_m, CASAS_M) + " m), conforme o memorial de cálculo.</p>";
-    } else if (/^tratamento/.test(k) && S.tratamento) {
-      h += "<p>Unidades de tratamento: " + esc(listaPt(objs(S.tratamento.unidades).map(function (u) { return u.nome || u.tipo; }))) + ".</p>";
-    } else if (k === "climatizacao" && c.k) {
-      var cl = objs(c.k.ambientes).filter(function (a) { return a.climatizar !== false; });
-      h += "<p>Climatização de " + cl.length + " ambiente(s), com o equipamento escolhido pelo cálculo de carga térmica (ver o memorial de cálculo).</p>";
-    }
-    return h || "<p>Sistema conforme o memorial de cálculo e as pranchas.</p>";
-  }
-  function requisitos(l) {
-    var co = objs(l.coeficientes).filter(function (x) { return /press|Di\b|vaz|DN m/i.test(x.rotulo); });
-    var p = [];
-    if (l.material) p.push("material " + esc(l.material));
-    if (fin(l.dn)) p.push("DN " + esc(l.dn));
-    co.forEach(function (x) { p.push(esc(x.rotulo) + ": " + (x.pendente ? '<span class="pend">' + esc(x.texto) + "</span>" : esc(x.texto) + (x.fonte ? ' <span class="fonte">(' + esc(x.fonte) + ")</span>" : ""))); });
-    return p.length ? p.join("<br>") : "conforme a norma do produto";
-  }
-  /* Casa 487 (F9): seções curtas do PROJETO (água quente declarada, piscina) vindas do config.documentos.secoes = [{ doc: "descritivo"|"manual", id, titulo, paragrafos: [texto] }].
-     Texto do projeto, sem número de norma no código: o que cita norma vem escrito no config, com a fonte. */
-  function secoesExtras(c, D, doc) {
-    objs(c.extras).filter(function (x) { return x.doc === doc; }).forEach(function (x) {
-      var h = arr(x.paragrafos).map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("");
-      D.secao((doc === "manual" ? "man-x-" : "dsc-x-") + idSeguro(x.id), txt(x.titulo), h);
-    });
-  }
-  function descritivo(c) {
-    var D = new Doc(c, "MEMORIAL DESCRITIVO", "Especificação de materiais e desempenho", subtitulo(c));
-    D.secao("dsc-objeto", "Objeto e documentos do projeto",
-      "<p>Este memorial descreve os sistemas de instalações da obra <b>" + ph(c.ob.nome, "OBRA") + "</b> e especifica, por desempenho, os materiais e as peças a fornecer e instalar. Os diâmetros, as vazões e as verificações estão no memorial de cálculo; o traçado, nas pranchas; a execução e os testes, no manual de execução e uso.</p>" +
-      D.tab("Documentos do projeto", ["Documento", "Conteúdo"], [
-        trw([td("Memorial de cálculo " + esc(c.num || "MC-HID") + " " + esc(c.rev)), td("Dimensionamento, verificações, decisões automáticas e pendências")]),
-        trw([td("Pranchas (" + c.pranchas.length + " folha(s))"), td(c.pranchas.length ? c.pranchas.map(function (f) { return esc(f.numero) + " — " + esc(f.titulo); }).join("<br>") : '<span class="pend">pranchas não geradas nesta emissão</span>')]),
-        trw([td("Manual de execução e uso"), td("Sequência, material, ferramentas, testes, checklists, uso e manutenção")])
-      ], { classe: "compacta" }));
-    D.secao("dsc-criterio", "Critério de especificação",
-      "<p>Os produtos são especificados <b>por desempenho</b>: para cada componente, o requisito exigido (material, diâmetro, pressão de serviço e demais características que o cálculo usou), a norma do produto e um produto de referência com o código do fabricante. Pode ser empregado produto de outro fabricante, desde que o fornecedor declare atender à mesma norma e ao mesmo desempenho; a troca é registrada e aprovada pelo responsável técnico antes da compra.</p>" +
-      "<p>Os coeficientes que o cálculo usou para cada peça estão no memorial de cálculo, com a fonte. A ficha técnica do produto de referência está ligada em cada linha das tabelas.</p>");
-    c.sis.forEach(function (k, i) {
-      var ls = agrupa(c, pecasDoSistema(c, k));
-      var h = "<h3>@@N@@.1 Descrição</h3>" + descricaoSistema(c, k) + "<h3>@@N@@.2 Especificação por desempenho</h3>";
-      if (ls.length) h += D.tab("Especificação por desempenho — " + esc(nomeSis(k)), ["Peça", "Componente", "Requisito de desempenho", "Norma do produto", "Referência (código)", "Ficha técnica"],
-        ls.map(function (l) {
-          if (!l.norma) pendNorma(D, l);
-          return trw([td(iconeImg(c, l), "ico"), td("<b>" + esc(l.descricao) + "</b><br><span class=\"nota\">" + qtdTxt(l) + "</span>"), td(requisitos(l)), td(l.norma ? esc(l.norma) : '<span class="pend">não consta no catálogo</span>'),
-            td(arr(l.fabricante).length ? arr(l.fabricante).map(esc).join("<br>") : "—"), td(linksFicha(c, D, l, "descritivo: " + txt(l.descricao)) || "—")]);
-        }), { classe: "compacta" });
-      else if (k === "climatizacao" && c.k) {
-        var eq = objs(c.k.ambientes).filter(function (a) { return a.escolha && a.escolha.equipamento; });
-        h += D.tab("Equipamentos de climatização", ["Ambiente", "Tipo", "Capacidade exigida", "Referência (evaporadora / condensadora)"],
-          eq.map(function (a) { var e = a.escolha, q = e.equipamento; return trw([td(esc(a.nome)), td(esc(e.tipo)), td(br(obj(a.carga).requerida_BTUh, 0) + " BTU/h (carga térmica requerida); capacidade nominal de referência " + br(q.capacidade_BTUh, 0) + " BTU/h"), td(esc(q.fabricante) + " " + esc(q.evaporadora) + " / " + esc(q.condensadora))]); }),
-          { classe: "compacta", vazio: "Nenhum equipamento escolhido pelo cálculo (ver pendências no memorial de cálculo)." });
-      } else h += '<p class="nota">O modelo não trouxe peças deste sistema na lista de material.</p>';
-      if (k === "gas") h += gasComponentes(c, D);
-      D.secao("dsc-sis-" + idSeguro(k), nomeSis(k), h, { segue: i > 0 });
-    });
-    secoesExtras(c, D, "descritivo");
-    var lc = loucas(c);
-    D.secao("dsc-aparelhos", "Louças, metais e equipamentos", lc.length ? "<p>Aparelhos sanitários, metais e equipamentos do modelo, com o produto de referência do tipo escolhido.</p>" + tabelaMaterial(c, D, lc, "Louças, metais e equipamentos", "descritivo: aparelhos") : "<p>O modelo não tem louças, metais nem equipamentos com ficha.</p>");
-    D.secao("dsc-material", "Lista completa de material", c.pecas.length ? tabelaMaterial(c, D, c.pecas, "Lista de material do modelo", "descritivo: lista de material") : '<p><span class="pend">Lista de material não informada</span> (o modelo não trouxe o quantitativo).</p>');
-    if (!c.pecas.length) D.pendencia("Lista de material", "o modelo não trouxe o quantitativo de peças");
-    D.secaoPendencias("dsc-pendencias");
-    D.secaoTermo("dsc-termo", "O responsável técnico declara que as especificações acima correspondem ao projeto. Produto equivalente só substitui o de referência com a declaração do fornecedor de atendimento à mesma norma e ao mesmo desempenho, aprovada antes da compra.");
-    var g = D.html();
-    g.nome = "memorial-descritivo-" + idSeguro(c.obraNome) + "-" + c.rev;
-    return g;
-  }
-
-  /* ================================================================ MANUAL DE EXECUÇÃO E USO */
-  /* ambientes: pelas decisões automáticas ("Ambiente X (a, b, c)" + kits); sem elas, os aparelhos do cálculo num grupo só */
-  var ROT_AP = { lavatorio: "lavatório", bacia_caixa_acoplada: "bacia com caixa acoplada", bacia_valvula: "bacia com válvula", pia_cozinha: "pia de cozinha", tanque: "tanque", chuveiro: "chuveiro", maquina_lavar_roupa: "máquina de lavar roupa", mictorio: "mictório" };
-  function ambientes(c) {
-    var da = objs(c.r.decisoesAutomaticas), out = [];
-    da.forEach(function (x) {
-      var m = /^Ambiente\s+(\S+)\s*\(([^)]*)\)/.exec(txt(x.elemento));
-      if (m) out.push({ id: m[1], nome: "Ambiente " + m[1], aparelhos: m[2].split(/\s*,\s*/).filter(Boolean), decisoes: objs(x.decisoes).map(function (d) { return txt(d.texto); }), pendencias: objs(x.pendencias).map(function (p) { return txt(p.motivo || p.chave); }) });
-    });
-    /* o mesmo aparelho em dois ambientes (decisões de rodadas diferentes) sai UMA vez: o ambiente repetido some e suas decisões vão ao primeiro (F8, M10) */
-    var vistos = {}, dono = {};
-    out = out.filter(function (a) {
-      var novos = a.aparelhos.filter(function (id) { return !vistos[id]; });
-      a.aparelhos.forEach(function (id) { if (!vistos[id]) { vistos[id] = 1; dono[id] = a; } });
-      if (!novos.length) {
-        var d0 = dono[a.aparelhos[0]]; if (d0) { a.decisoes.forEach(function (t) { if (d0.decisoes.indexOf(t) < 0) d0.decisoes.push(t); }); a.pendencias.forEach(function (t) { if (d0.pendencias.indexOf(t) < 0) d0.pendencias.push(t); }); }
-        return false;
-      }
-      a.aparelhos = novos;
-      return true;
-    });
-    var M = mem();
-    out.forEach(function (a) {
-      a.decisoes = a.decisoes.map(function (t) { return M.decisaoCliente ? M.decisaoCliente(t) : t; }).filter(Boolean);
-      a.pendencias = a.pendencias.map(function (t) { return M.decisaoCliente ? M.decisaoCliente(t) : t; }).filter(Boolean);
-    });
-    var kits = {}; da.forEach(function (x) { var m = /^Kit de (\S+)\s+—\s+(.*)$/.exec(txt(x.elemento)); if (m) kits[m[1]] = { nome: m[2], decisoes: objs(x.decisoes).map(function (d) { return txt(d.texto); }), pendencias: objs(x.pendencias).map(function (p) { return txt(p.motivo || p.chave); }) }; });
-    var af = obj(obj(c.r.sistemas).agua_fria), es = obj(obj(c.r.sistemas).esgoto), ap = {};
-    objs(af.pontos).forEach(function (p) { if (p.famInst) { ap[p.famInst] = ap[p.famInst] || { id: p.famInst, aparelho: p.aparelho }; ap[p.famInst].af = p; } });
-    objs(es.pontos).forEach(function (p) { if (p.famInst) { ap[p.famInst] = ap[p.famInst] || { id: p.famInst, aparelho: p.aparelho }; ap[p.famInst].es = p; } });
-    if (!out.length) {
-      var ids = Object.keys(ap);
-      if (ids.length) out.push({ id: "aparelhos", nome: "Aparelhos do modelo", aparelhos: ids, decisoes: [], pendencias: [], semAmbiente: true });
-    }
-    out.forEach(function (a, i) {
-      a.itens = a.aparelhos.map(function (id) { var base = ap[id] || ap[String(id).replace(/-vd$/, "")] || { id: id }; return { id: id, aparelho: base.aparelho || "", af: base.af || ap[id + "-vd"] && ap[id + "-vd"].af || null, es: base.es || null, kit: kits[id] || null }; });
-      /* texto de modelo genérico: "0,00 m da saída da bacia" num ambiente SEM bacia não diz nada (F8, B6) */
-      if (!a.itens.some(function (x) { return /bacia/.test(txt(x.aparelho)); })) a.decisoes = a.decisoes.map(function (t) { return t.replace(/,\s*[\d.,]+\s*m da saída da bacia(?=\s*\()/g, ""); });
-      /* nome legível: o id do ambiente ("ambtan") é interno; o leitor da obra reconhece o cômodo pelos aparelhos */
-      if (!a.semAmbiente) {
-        var tipos = unicos(a.itens.map(function (x) { return x.kit ? x.kit.nome.split(" (")[0].split(" com ")[0].split(" / ")[0].toLowerCase() : (ROT_AP[x.aparelho] || txt(x.aparelho).replace(/_/g, " ")); }).filter(Boolean));
-        /* o nome do cômodo na arquitetura (Banho social, Banho suíte…), quando o projeto o tem; senão "Ambiente N" */
-        var NA = c.nomesAmb || {}, idA = String(a.id), chA = NA[idA] != null ? idA : (NA[idA.replace(/^amb/, "")] != null ? idA.replace(/^amb/, "") : Object.keys(NA).filter(function (k) { return idA.indexOf(k) >= 0; }).sort(function (x, y) { return y.length - x.length; })[0]);
-        var nomeArq = txt(chA != null ? NA[chA] : "").trim();
-        a.nome = (nomeArq || "Ambiente " + (i + 1)) + (tipos.length ? " — " + listaPt(tipos) : "");
-      }
-    });
-    return out;
-  }
-  function linksPranchas(c, D, k, de) {
-    var fs = folhasDo(c, k);
-    if (!fs.length) return "";
-    fs.forEach(function (f) { var a = "pr-" + idSeguro(f.id); D.voltas = D.voltas || {}; (D.voltas[a] = D.voltas[a] || []).push(de); });
-    return '<p class="links-pr">Pranchas deste item: ' + fs.map(function (f) { return D.L.int("pr-" + idSeguro(f.id), esc(f.numero || f.id) + " — " + esc(f.titulo)); }).join(" · ") + "</p>";
-  }
-  function checklist(D, legenda, etapas) {
-    var linhas = [];
-    etapas.forEach(function (e) {
-      e.itens.forEach(function (it, j) {
-        linhas.push(trw([td(j === 0 ? "<b>" + esc(e.nome) + "</b>" : ""), td(esc(String(it).replace(/^☐\s*/, ""))), td("☐ Sim&nbsp; ☐ Não", "caixa-sel"), td("", "ass"), td("", "dt")]));
-      });
-    });
-    return D.tab(legenda, ["Etapa", "Item verificado", "Conforme", "Responsável (nome e assinatura)", "Data"], linhas, { classe: "chk compacta" });
-  }
-  function primeiraFrase(s) { var t = txt(s); var i = t.search(/[.;:](\s|$)/); return (i > 0 && i < 170 ? t.slice(0, i) : t.slice(0, 170)).replace(/\s+$/, ""); }   // hid:ok texto/código de caractere e corte de frase (apresentação)
-  /* quais são, na obra, as peças de que o texto fala (até 4 nomes; o resto conta) */
-  function naObra(p, linha) {
-    var n = p.itens.length, t = n ? p.itens.slice(0, 4).join("; ") + (n > 4 ? " e mais " + (n - 4) : "") : "";   // hid:ok quantos nomes cabem na linha
-    return !t ? "" : linha ? '<p class="nota">Nesta obra: ' + esc(t) + ".</p>" : ' <span class="nota">(nesta obra: ' + esc(t) + ")</span>";
-  }
-  /* uma linha de tabela dentro da célula: a mesma resposta em todas as temperaturas é dita uma vez só */
-  function linhaTab(l, cab) {
-    var v = l.slice(1), iguais = v.every(function (x) { return x === v[0]; });   // hid:ok a 1ª coluna é o nome da linha
-    if (!cab) return esc(l[0]) + ": " + v.map(esc).join(", ");
-    return esc(l[0]) + ": " + (iguais ? esc(v[0]) + " a " + cab.slice(1).map(esc).join(" e a ") : v.map(function (x, j) { return esc(x) + " a " + esc(cab[j + 1]); }).join(", "));   // hid:ok a 1ª coluna é o nome da linha
-  }
-  /* AS PROPRIEDADES DO QUE FOI INSTALADO (pedido do Rogério, 28/12/2026: "pode ir para o manual do proprietário"). São as da ficha da peça (js/hidprops.js), do tubo
-     de cada linha que a obra usa, com documento e página. Sem custo e sem a cor do modelo: isso é do orçamento e do 3D. O que não tem fonte fica escrito como falta. */
-  function materiaisInstalados(c, D) {
-    var HP = dep("HidProps", "./hidprops.js"), vis = {}, h = "";
-    var tubos = c.pecas.filter(function (l) { var m = /^tb\.([a-z_]+)\.(\d+)/.exec(txt(l.ficha)); if (!m || vis[m[1]]) return false; vis[m[1]] = m[2]; return true; });
-    if (!tubos.length) return "";
-    if (!HP) { D.pendencia("Propriedades dos materiais instalados", "o módulo js/hidprops.js não carregou: gere o manual de novo com a internet ligada"); return ""; }
-    Object.keys(vis).forEach(function (mat) {
-      var r = HP.de({ classe: "tubo", ficha: c.PC ? c.PC.ficha("tb." + mat + "." + vis[mat]) : null, obj: { material: mat, dn: Number(vis[mat]) } }), ls = [], nome = tubos.filter(function (l) { return l.ficha.indexOf("tb." + mat + ".") === 0; })[0].material;
-      arr(r && r.grupos).forEach(function (g) {
-        if (g.id === "pc") return;
-        g.itens.forEach(function (i) {
-          if (/^(Cor no modelo|Visibilidade)$/.test(i.rotulo)) return;
-          var v = i.tabela ? i.tabela.map(function (l) { return linhaTab(l, i.cab); }).join("<br>") : esc(i.texto);
-          ls.push(trw([td(esc(i.rotulo)), td("<b>" + v + "</b>" + (i.obs ? '<br><span class="nota">' + esc(i.obs) + "</span>" : "")), td(arr(i.refs).filter(function (f) { return f && f[0]; }).map(function (f) { return (f[2] ? D.L.ext(f[2], f[0], "propriedade: " + nome) : esc(f[0])) + (f[1] ? ", " + esc(f[1]).replace(/ /g, "&nbsp;") : ""); }).join("<br>") || "—")]));
-        });
-      });
-      if (ls.length) h += D.tab("Propriedades — " + esc(nome), ["Propriedade", "Valor", "Fonte"], ls, { classe: "compacta" });
-      var fa = arr(r && r.faltam).filter(function (f) { return !/^(Peso|Custo|Montagem|Uso)/.test(f.rotulo); });
-      if (fa.length) h += '<p class="nota">Ainda sem fonte: ' + fa.map(function (f) { return esc(f.rotulo.toLowerCase()) + " (" + esc(f.motivo) + ")"; }).join("; ") + ".</p>";
-    });
-    return h ? "<h3>@@N@@.1 Materiais dos tubos e das conexões</h3><p>Valores do fabricante ou da norma do produto, com a página. Servem para escolher produto de limpeza e tinta, conferir a temperatura da água e comprar peça de reposição do mesmo material.</p>" + h : "";
-  }
-  /* QUANTO PESA o que foi instalado (js/hidpeso.js): quem mora e quem reforma precisa saber o que a laje já carrega. kg e kN juntos. */
-  function pesoInstalado(c, D) {
-    var W = dep("HidPeso", "./hidpeso.js"), m = c.peso;
-    if (!m || !W || !m.total || !m.total.n) return "";
-    var L = W.linhas(m), h = "<h3>@@N@@.2 Peso das instalações</h3><p>As instalações pesam <b>" + W.peso(m.total.vazio + m.total.agua) + "</b> cheias de água e " + W.peso(m.total.vazio) + " vazias. " +
-      (m.faltam.length ? "O peso real é maior: " + (m.total.n - m.total.comPeso) + " de " + m.total.n + " peças estão sem peso no catálogo e ficaram fora da soma." : "Todas as " + m.total.n + " peças estão na soma.") + "</p>";
-    function quadro(tit, g, cab) { return D.tab(tit, [cab, { t: "Tubo", c: "n" }, { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }], L.filter(function (l) { return l[0] === g; }).map(function (l) { return trw([td(esc(l[1])), td(l[2] ? br(l[2], 1) + " m" : "—", "n"), td(l[4] > 0 ? W.peso(l[3]) : "sem dado", "n"), td(l[4] > 0 ? W.peso(l[4]) : "sem dado", "n")]); }), { classe: "compacta" }); }   // hid:ok posição da coluna em HidPeso.linhas e casa decimal
-    h += quadro("Peso por pavimento que segura", "Pavimento", "Pavimento") + quadro("Peso por sistema", "Sistema", "Sistema");
-    if (m.reservatorios.length) h += D.tab("Reservatórios cheios (carga concentrada)", ["Reservatório", "Pavimento", { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }, { t: "Na base", c: "n" }],
-      m.reservatorios.map(function (r) { var ch = r.agua + (r.vazio || 0); return trw([td(esc(r.nome)), td(esc(r.nivel)), td(r.vazio == null ? "sem dado" : W.peso(r.vazio), "n"), td(W.peso(ch), "n"), td(r.base_m2 ? br(ch / r.base_m2, 0) + " kg/m² (" + br(r.kNm2, 2) + " kN/m²)" : "sem dado", "n")]); }), { classe: "compacta" });   // hid:ok casas decimais
-    return h + '<p class="nota">' + W.AVISOS.map(esc).join(" ") + "</p>";
-  }
-  function manual(c) {
-    var HM = c.HM, D = new Doc(c, "MANUAL DE EXECUÇÃO E USO", "Manual de execução e uso", subtitulo(c));
-    if (!HM || !HM.partes) return { ok: false, motivo: "o módulo do manual (js/hidmanual.js) não carregou", html: "" };
-    var P = HM.partes(c.r, { clima: !!c.k, materiais: c.op.materiaisProjeto, pecas: c.pecas });
-    if (P.semPecas) D.pendencia("Instruções de montagem e de uso por peça", "o módulo js/hidmanualpecas.js não carregou: gere o manual de novo com a internet ligada");
-    var R = D.L.reg;
-    /* 1 apresentação */
-    var ap = "<p>Este manual orienta a execução, os testes, a inspeção e o uso das instalações da obra <b>" + ph(c.ob.nome, "OBRA") + "</b>. Cada instrução traz a fonte (documento e página). Instrução de fabricante vale para o produto dele e não substitui a norma; o que o acervo não cobre aparece como <span class=\"pend\">PENDENTE</span>, com o motivo, e não foi escrito de memória.</p>" +
-      "<p>Os textos sublinhados são links: os internos levam à prancha, ao checklist ou ao item citado (e voltam); os externos abrem a ficha técnica do fabricante, a página da norma no catálogo da ABNT ou o vídeo oficial de instalação, conferidos em " + esc((R && R.conferidoEm) || "—") + ".</p>";
-    if (c.sit.tipo === "emitido") ap += caixa("<b>Situação do cálculo: " + c.sit.txt.replace(/<[^>]+>/g, "") + "</b> Este manual traz procedimentos de execução e de uso; os itens a confirmar, cada um com a premissa adotada, estão no quadro do memorial de cálculo e devem ser conferidos pelo responsável técnico antes da execução do item correspondente.", "alerta");
-    else if (!c.sit.ok) ap += caixa("<b>Situação do cálculo: " + c.sit.txt.replace(/<[^>]+>/g, "") + "</b> Este manual traz procedimentos de execução e de uso; <b>não afirma conformidade</b> do projeto. Os itens não verificados estão no memorial de cálculo.", "alerta");
-    if (c.portal) ap += "<p>Portal da obra (pranchas, modelo 3D e documentos atualizados): " + D.L.portal(c.portal) + ".</p>";
-    D.secao("man-apresentacao", "Apresentação e como usar este manual", ap);
-    /* 2 sistemas */
-    P.sistemas.forEach(function (S) {
-      var k = S.chave, id = "man-" + idSeguro(k), h = "", n = "@@N@@";
-      h += linksPranchas(c, D, k, { id: id + "-montagem", titulo: S.nome + " — sequência de execução" });
-      h += '<h3 id="' + id + '-montagem">' + n + ".1 Sequência de execução</h3>" + itensHtml(D, S.secoes.filter(function (s) { return s.id === "montagem"; })[0].itens);
-      var ls = pecasDoSistema(c, k);
-      h += '<h3 id="' + id + '-material">' + n + ".2 Material</h3>" + (ls.length ? tabelaMaterial(c, D, ls, "Material — " + esc(S.nome), "manual: material de " + S.nome) : (k === "climatizacao" && c.k ? "<p>Equipamentos e linhas conforme o memorial descritivo.</p>" : '<p class="nota">O modelo não trouxe peças deste sistema na lista de material.</p>'));
-      h += '<h3 id="' + id + '-ferramentas">' + n + ".3 Ferramentas e insumos</h3>" + itensHtml(D, S.ferramentas);
-      h += '<h3 id="' + id + '-cuidados">' + n + ".4 Cuidados por material e por peça</h3>" + (S.materiais.length ? S.materiais.map(function (m) { return "<p><b>" + esc(m.nome) + "</b></p>" + itensHtml(D, m.itens); }).join("") : '<p class="nota">Sem material definido.</p>');
-      /* só as peças que a obra tem, com o que há de cada uma (js/hidmanualpecas.js) */
-      S.pecas.forEach(function (p) { if (p.igualA || p.montagem.length) h += "<p><b>" + esc(p.nome) + "</b>" + naObra(p) + (p.igualA ? ": montar como a peça “" + esc(p.igualA) + "”, acima." : "") + "</p>" + (p.igualA ? "" : itensHtml(D, p.montagem)); });
-      var tes = S.secoes.filter(function (s) { return s.id === "teste"; })[0].itens;
-      h += '<h3 id="' + id + '-testes">' + n + ".5 Testes</h3>" + itensHtml(D, tes);
-      var lim = S.secoes.filter(function (s) { return s.id === "limpeza"; })[0].itens;
-      if (lim.length) h += '<h3 id="' + id + '-limpeza">' + n + ".6 Limpeza e desinfecção</h3>" + itensHtml(D, lim);
-      /* normas do sistema no catálogo da ABNT */
-      var ns = R && R.normasDoSistema ? R.normasDoSistema(k) : [];
-      if (ns.length) h += '<p class="nota">Normas deste sistema (edição vigente conferida na ficha da ABNT; no catálogo, buscar pelo número): ' + ns.map(function (x) { return normaLink(D, x); }).join(" · ") + "</p>";
-      var vid = R && R.videos ? R.videos(k) : [];
-      if (vid.length) h += '<p class="nota">Vídeos oficiais de instalação: ' + vid.map(function (v) { return D.L.ext(v.url, v.fabricante + " — " + v.titulo, "vídeo oficial (" + nomeSis(k) + ")"); }).join(" · ") + "</p>";
-      /* checklist com assinatura */
-      var etapas = [{ nome: "Recebimento", itens: ["Material conforme a especificação (material, DN, classe e norma do produto)", "Armazenamento conforme a sequência de execução (item " + n + ".1)"] }];
-      var mont = S.secoes.filter(function (s) { return s.id === "montagem"; })[0].itens.filter(function (x) { return !x.pend; });
-      if (mont.length) etapas.push({ nome: "Execução", itens: mont.map(function (x) { return primeiraFrase(x.texto); }) });
-      var tst = tes.filter(function (x) { return !x.pend; });
-      if (tst.length) etapas.push({ nome: "Testes", itens: tst.map(function (x) { return primeiraFrase(x.texto); }) });
-      etapas.push({ nome: "Liberação", itens: ["Pendências da etapa resolvidas ou registradas", "Registro fotográfico e formulário de teste arquivados"] });
-      h += '<h3 id="' + id + '-checklist">' + n + ".7 Checklist de inspeção</h3>" + checklist(D, "Checklist de inspeção — " + esc(S.nome), etapas) +
-        '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
-      D.secao("man-sis-" + idSeguro(k), S.nome, h);
-      D.secs[D.secs.length - 1].sub = [{ id: id + "-montagem", titulo: "Sequência de execução" }, { id: id + "-material", titulo: "Material" }, { id: id + "-ferramentas", titulo: "Ferramentas e insumos" }, { id: id + "-cuidados", titulo: "Cuidados por material e por peça" }, { id: id + "-testes", titulo: "Testes" }, { id: id + "-checklist", titulo: "Checklist de inspeção" }];
-    });
-    if (obj(obj(c.r.sistemas).gas).trechos) gasManual(c, D);
-    secoesExtras(c, D, "manual");
-    /* 3 por ambiente */
-    var ams = ambientes(c), ha = "";
-    if (ams.length) {
-      ha += "<p>Para cada ambiente: os aparelhos, os pontos de água e de esgoto que o cálculo definiu e o checklist de entrega. As decisões automáticas (alturas dos pontos, caixa sifonada, ventilação, esperas) trazem a fonte no memorial de cálculo.</p>";
-      ams.forEach(function (a, i) {
-        var id = "amb-" + idSeguro(a.id);
-        ha += '<h3 id="' + id + '">@@N@@.' + (i + 1) + " " + esc(a.nome) + "</h3>" + linksPranchas(c, D, "ambiente", { id: id, titulo: a.nome });
-        ha += D.tab("Aparelhos e pontos — " + esc(a.nome), ["Aparelho", "Água fria (ponto)", "Esgoto (ponto)", "Kit e decisões"],
-          a.itens.map(function (x) {
-            var pa = x.af, pe = x.es;
-            return trw([td("<b>" + esc(x.id) + "</b>" + (x.aparelho ? "<br><span class=\"nota\">" + esc(x.aparelho) + "</span>" : "")),
-              td(pa ? (fin(pa.cota) ? "cota " + br(pa.cota, CASAS_M) + " m" : "") + (fin(pa.vazao_ls) ? (fin(pa.cota) ? "<br>" : "") + "vazão " + br(pa.vazao_ls, CASAS_M) + " L/s" : "") || "—" : "—"),
-              td(pe ? (fin(pe.uhc) ? "UHC " + br(pe.uhc, 0) : "") + (fin(pe.dnMin) ? " · DN mín. " + br(pe.dnMin, 0) : "") || "—" : "—"),
-              td(x.kit ? esc(x.kit.nome) + (x.kit.pendencias.length ? '<br><span class="pend">' + x.kit.pendencias.length + " pendência(s)</span>" : "") : "—")]);
-          }), { classe: "compacta" });
-        if (a.decisoes.length) ha += "<p><b>Decisões do ambiente:</b></p><ul>" + a.decisoes.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>";
-        a.pendencias.forEach(function (p) { D.pendencia(a.nome + ": " + p, "decisão automática sem fonte (ver o memorial de cálculo)"); });
-        ha += checklist(D, "Checklist de entrega — " + esc(a.nome), [{ nome: "Pontos", itens: ["Pontos de água e de esgoto na posição e na altura das pranchas", "Caixa sifonada, ralos e ventilação conforme as pranchas"] },
-          { nome: "Testes", itens: ["Estanqueidade da água fria do ambiente executada antes do revestimento (seção de testes da água fria)", "Ensaio do esgoto do ambiente executado (seção de testes do esgoto)"] },
-          { nome: "Aparelhos", itens: ["Aparelhos fixados, vedados e funcionando", "Sifões e fechos hídricos cheios na entrega"] }]) + '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
-      });
-      D.secao("man-ambientes", "Execução por ambiente", ha);
-      D.secs[D.secs.length - 1].sub = ams.map(function (a) { return { id: "amb-" + idSeguro(a.id), titulo: a.nome }; });
-    }
-    /* 4 pranchas e detalhes (alvo dos links e volta) */
-    var hp = "";
-    if (c.pranchas.length) {
-      hp += "<p>As pranchas estão no arquivo <b>" + esc(c.arqPranchas) + "</b>, que acompanha este manual na mesma pasta. Cada folha abaixo abre o PDF na página dela e lista os itens deste manual que remetem a ela.</p>";
-      hp += D.tab("Pranchas e detalhes", ["Folha", "Conteúdo", "Abrir", "Itens deste manual que remetem a esta folha"],
-        c.pranchas.map(function (f, i) {
-          var a = "pr-" + idSeguro(f.id), vs = (D.voltas || {})[a] || [];
-          D.L.alvo(a);
-          return trw([td("<b>" + esc(f.numero || f.id) + "</b>"), td(esc(f.titulo)), td(D.L.arquivo(c.arqPranchas, i + 1, "abrir a folha")), td(vs.length ? vs.map(function (v) { return D.L.int(v.id, esc(v.titulo)); }).join("<br>") : "—")], "", a);
-        }), { classe: "compacta" });
-    } else { hp += '<p><span class="pend">Pranchas não geradas nesta emissão.</span> Gere as pranchas para os links da execução apontarem para as folhas.</p>'; D.pendencia("Pranchas do projeto", "as pranchas não foram geradas junto com este manual"); }
-    D.secao("man-pranchas", "Pranchas e detalhes", hp);
-    var hm = materiaisInstalados(c, D), hq = pesoInstalado(c, D);
-    if (hm || hq) D.secao("man-materiais", "Propriedades e peso do que foi instalado", hm + hq);
-    /* 5 uso e manutenção (proprietário) */
-    var hu = "<p>Instruções ao proprietário e ao usuário, por sistema. Registre cada manutenção no quadro do fim desta seção; a gestão da manutenção da edificação segue a " + normaLink(D, "ABNT NBR 5674") + " e o conteúdo deste manual, a " + normaLink(D, "ABNT NBR 14037") + ".</p>";
-    P.sistemas.forEach(function (S, i) {
-      var uso = S.secoes.filter(function (s) { return s.id === "uso"; })[0].itens, man = S.secoes.filter(function (s) { return s.id === "manutencao"; })[0].itens, lim = S.secoes.filter(function (s) { return s.id === "limpeza"; })[0].itens;
-      hu += '<h3 id="uso-' + idSeguro(S.chave) + '">@@N@@.' + (i + 1) + " " + esc(S.nome) + "</h3>";
-      if (uso.length) hu += "<h4>Uso correto</h4>" + itensHtml(D, uso);
-      S.materiais.forEach(function (m) { if (m.uso.length) hu += "<h4>" + esc(m.nome) + "</h4>" + itensHtml(D, m.uso); });
-      S.pecas.forEach(function (p) { if (p.uso.length) hu += "<h4>" + esc(p.nome) + "</h4>" + naObra(p, true) + itensHtml(D, p.uso); });
-      if (S.proprietario.length) hu += "<h4>Limpeza das caixas e o que não descartar</h4>" + itensHtml(D, S.proprietario);
-      if (man.length) hu += "<h4>Manutenção e periodicidade</h4>" + itensHtml(D, man);
-      if (lim.length && !man.length) hu += "<h4>Limpeza</h4>" + itensHtml(D, lim);
-    });
-    var vazias = []; for (var q = 0; q < 8; q++) vazias.push(trw([td(""), td(""), td(""), td(""), td("")]));   // hid:ok linhas em branco do registro (formulário)
-    hu += '<h3 id="uso-registro">Registro de manutenção</h3>' + D.tab("Registro de manutenção", ["Data", "Sistema e serviço executado", "Empresa / profissional", "Próxima data", "Assinatura"], vazias, { classe: "chk" });
-    D.secao("man-uso", "Uso e manutenção — proprietário", hu);
-    /* 6 garantia e responsabilidades */
-    var cc = R && R.legal ? R.legal("cc618") : null;
-    D.secao("man-garantia", "Garantia e responsabilidades",
-      "<p><b>Solidez e segurança.</b> Nos contratos de empreitada de edifícios ou outras construções consideráveis, o empreiteiro de materiais e execução responde, durante o prazo irredutível de cinco anos, pela solidez e segurança do trabalho, em razão dos materiais e do solo (" + (cc ? D.L.ext(cc.url, "Código Civil, Lei 10.406/2002, art. 618", "garantia — Código Civil") : "Código Civil, Lei 10.406/2002, art. 618") + ").</p>" +
-      "<p><b>Componentes.</b> Tubos, conexões, louças, metais e equipamentos têm o prazo e as condições do termo de garantia do fabricante, entregue com o produto; os prazos recomendados por sistema estão na " + normaLink(D, "ABNT NBR 17170") + ". A garantia do fabricante pode ser perdida sem a manutenção prevista no manual dele (ver a seção de uso e manutenção).</p>" +
-      D.tab("Responsabilidades", ["Parte", "Responsabilidade"], [
-        trw([td("<b>Projetista</b>"), td("O projeto e o cálculo, nos termos da ART, com as pendências declaradas no memorial de cálculo.")]),
-        trw([td("<b>Construtor / instalador</b>"), td("Executar conforme as pranchas e este manual, fazer e registrar os testes, preencher os checklists e entregar o cadastro como executado (as built).")]),
-        trw([td("<b>Proprietário / usuário</b>"), td("Usar e manter conforme este manual e os manuais dos fabricantes e registrar as manutenções no quadro deste manual.")])
-      ], { classe: "compacta" }));
-    /* 7 fontes e links */
-    var fts = {};
-    P.sistemas.forEach(function (S) { S.secoes.concat([{ itens: S.ferramentas }, { itens: S.proprietario }]).concat(S.materiais, S.materiais.map(function (m) { return { itens: m.uso }; }), S.pecas.map(function (p) { return { itens: p.montagem.concat(p.uso) }; })).forEach(function (s) { arr(s.itens).forEach(function (it) { arr(it.fontes).forEach(function (f) { fts[f.id] = f; }); }); }); });
-    var lf = Object.keys(fts).map(function (k) { var f = fts[k]; return trw([td(esc(f.doc)), td(esc(f.tipo)), td(f.url ? D.L.ext(f.url, "abrir o documento", "fonte: " + f.doc) : "—")]); });
-    D.secao("man-fontes", "Fontes e links", D.tab("Fontes das instruções", ["Documento", "Tipo", "Link"], lf, { classe: "compacta", vazio: "Nenhuma fonte citada." }) +
-      (R && R.conferidoEm ? '<p class="nota">Links externos conferidos (resposta do servidor) em ' + esc(R.conferidoEm) + ". Link que não respondeu foi retirado e consta nas pendências.</p>" : ""));
-    D.secaoPendencias("man-pendencias");
-    D.secaoTermo("man-termo", "O responsável técnico declara que este manual corresponde ao projeto e às fontes indicadas. Os itens pendentes não estão cobertos por esta declaração.");
-    var g = D.html();
-    g.nome = "manual-execucao-e-uso-" + idSeguro(c.obraNome) + "-" + c.rev;
-    g.ambientes = ams.length;
-    return g;
-  }
-
-  /* ================================================================ VERIFICAR LINKS (internos resolvem; lista os externos) */
-  function verificarLinks(html) {
-    var h = txt(html), ids = {}, m, re = /\sid="([^"]+)"/g, internos = 0, quebrados = [], externos = [];
-    while ((m = re.exec(h))) ids[m[1]] = 1;
-    var ra = /<a\s[^>]*href="([^"]*)"/g;
-    while ((m = ra.exec(h))) {
-      var u = m[1].replace(/&amp;/g, "&");
-      if (u.charAt(0) === "#") { internos++; if (!ids[u.slice(1)]) quebrados.push(u); }
-      else if (/^https?:/i.test(u)) { if (externos.indexOf(u) < 0) externos.push(u); }
-    }
-    return { internos: internos, quebrados: quebrados, externos: externos };
-  }
-
-  /* ================================================================ GERAR TUDO */
-  function gerar(entrada, opcoes) {
-    entrada = entrada || {}; opcoes = opcoes || {};
-    var r = entrada.resultado;
-    if (!r || typeof r !== "object" || !r.sistemas) return { ok: false, motivo: "Dimensione primeiro: sem resultado de cálculo não há documento a gerar.", avisos: [] };
-    var c = contexto(entrada, opcoes), out = { ok: true, avisos: [] };
-    function tenta(nome, fn) { try { return fn(); } catch (e) { out.avisos.push(nome + ": " + (e && e.message ? e.message : e)); return { ok: false, motivo: (e && e.message) || String(e), html: "" }; } }
-    out.memorial = tenta("memorial de cálculo", function () { return memorial(c, entrada); });
-    out.descritivo = tenta("memorial descritivo", function () { return descritivo(c); });
-    out.manual = tenta("manual", function () { return manual(c); });
-    ["memorial", "descritivo", "manual"].forEach(function (k) {
-      var d = out[k];
-      if (!d || !d.ok) { out.ok = false; out.avisos.push(k + ": " + ((d && d.motivo) || "falhou")); return; }
-      if (/\b(undefined|NaN)\b/.test(d.html.replace(/<style[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " "))) out.avisos.push(k + ": o texto tem valor indefinido (defeito do gerador)");
-      if (arr(d.links && d.links.quebrados).length) out.avisos.push(k + ": " + d.links.quebrados.length + " link(s) interno(s) sem alvo");
-    });
-    out.situacao = c.sit;
-    out.pendencias = [].concat(arr(out.descritivo && out.descritivo.pendencias), arr(out.manual && out.manual.pendencias));
-    out.links = { externos: unicos([].concat(arr(out.memorial.links && out.memorial.links.externos), arr(out.descritivo.links && out.descritivo.links.externos), arr(out.manual.links && out.manual.links.externos))),
-                  falhos: [].concat(arr(out.descritivo.links && out.descritivo.links.falhos), arr(out.manual.links && out.manual.links.falhos)) };
-    return out;
-  }
-
-  var HidDocumentos = { VERSAO: 1, gerar: gerar, verificarLinks: verificarLinks, situacao: situacao, ambientes: function (en) { return ambientes(contexto(en, {})); }, NOME_SIS: NOME_SIS };
-  global.HidDocumentos = HidDocumentos;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidDocumentos;
+/*RA:d78c5c7da6b90c9f69be158b6650763a:3863b358aae5fa50b1f2ca2a8326b9a5*/
+(function (a) {
+"use strict";
+function b(va, wa) {
+if (a[va]) return a[va];
+if (typeof require === "function") { try { return require(wa); } catch (xa) { return null; } }
+return null;
+}
+function c(va) { return Array.isArray(va) ? va : []; }
+function d() { return b("HidMemorial", "./hidmemorial.js") || {}; }
+function e(va) { var wa = d(); return wa.limpaFonte ? wa.limpaFonte(va) : va; }
+function f(va) { var wa = d(); return wa.creaTxt ? wa.creaTxt(va) : ((va && va.conselho) || "CREA") + " nº " + ((va && va.crea) || "[Nº]"); }
+function g(va) { var wa = d(); return wa.enderecoTxt ? wa.enderecoTxt(va) : [va && va.endereco, va && va.cidade].filter(Boolean).join(" — "); }
+function h(va, wa) { var xa = b("HidTextoDoc", "./hidtextodoc.js"); return k(xa ? xa.plural(va) : va).replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (ya, za, Aa) { return za ? za : ">" + e(wa ? wa(Aa) : Aa) + "<"; }); }
+function i(va) { return va && typeof va === "object" && !Array.isArray(va) ? va : {}; }
+function j(va) { return c(va).filter(function (wa) { return wa && typeof wa === "object" && !Array.isArray(wa); }); }
+function k(va) { return va == null ? "" : String(va); }
+function l(va) { return typeof va === "number" && isFinite(va); }
+function m(va) { return k(va).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+function n(va) { var wa = []; c(va).forEach(function (xa) { if (xa != null && xa !== "" && wa.indexOf(xa) < 0) wa.push(xa); }); return wa; }
+function o(va) { va = c(va); return va.length > 1 ? va.slice(0, -1).join(", ") + " e " + va[va.length - 1] : (va[0] || ""); }
+function p(va) { var wa = k(va); if (wa.normalize) wa = wa.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return wa.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "x"; }
+var q = { azul: "#00406A", marrom: "#6F5F48", verde: "#3F7818", areia: "#A89868", falha: "#a3352b", alerta: "#9a5b12" };
+var r = 52, s = 118, t = 2, u = 3;
+function v(va, wa) {
+if (!l(va)) return "—";
+wa = wa == null ? t : wa;
+var xa = Math.abs(va).toFixed(wa), ya = xa.split("."), za = ya[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+return (va < 0 && Number(xa) !== 0 ? "−" : "") + za + (ya.length > 1 ? "," + ya[1] : "");
+}
+function w(va) { return (va < 10 ? "0" : "") + va; }
+function x(va) {
+if (va instanceof Date && !isNaN(va.getTime())) return w(va.getDate()) + "/" + w(va.getMonth() + 1) + "/" + va.getFullYear();
+if (typeof va === "string" && va.trim()) return va.trim();
+return x(new Date());
+}
+function y(va) {
+var wa = q.azul, xa = "font: 7.3pt 'Segoe UI', Helvetica, Arial, sans-serif; color: #5b6774;";
+function ya(za) { return '"' + k(za).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ") + '"'; }
+return "@page { size: A4; margin: 20mm 12mm 17mm 16mm;" +
+" @top-left { content: " + ya(va.topoE) + "; " + xa + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + q.areia + "; }" +
+" @top-right { content: " + ya(va.topoD) + "; " + xa + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + q.areia + "; }" +
+" @bottom-left { content: " + ya(va.rodE) + "; " + xa + " vertical-align: top; padding-top: 3mm; }" +
+" @bottom-right { content: \"Página \" counter(page) \" de \" counter(pages); " + xa + " vertical-align: top; padding-top: 3mm; } }" +
+"@page :first { @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-left { content: none; } @bottom-right { content: none; } }" +
+"html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" +
+"body { font: 9.2pt/1.42 'Segoe UI', Helvetica, Arial, sans-serif; color: #1d2733; background: #ffffff; margin: 0; }" +
+"@media screen { body { max-width: 190mm; margin: 10mm auto; padding: 0 8mm; } .sec, .sumario { border-top: 1px dashed #c9d2dc; margin-top: 10mm; padding-top: 6mm; } }" +
+"h1 { font-size: 19pt; font-weight: 600; margin: 2mm 0; color: " + wa + "; }" +
+"h2 { font-size: 13.5pt; font-weight: 600; margin: 0 0 4mm; padding-bottom: 1.6mm; border-bottom: 1.4pt solid " + wa + "; color: #1d2733; break-after: avoid; }" +
+"h2 .num { color: " + wa + "; margin-right: 3mm; }" +
+"h3 { font-size: 10.6pt; font-weight: 600; margin: 5mm 0 2mm; color: " + wa + "; break-after: avoid; }" +
+"h4 { font-size: 9.6pt; font-weight: 600; margin: 3.5mm 0 1.5mm; color: #2c3a48; break-after: avoid; }" +
+"p { margin: 0 0 2.2mm; text-align: justify; } ul, ol { margin: 0 0 2.4mm; padding-left: 5mm; } li { margin-bottom: 0.9mm; }" +
+".sec { break-before: page; } .sec.segue { break-before: auto; margin-top: 7mm; }" +
+"table.t { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 7.9pt; line-height: 1.3; }" +
+"table.t caption { caption-side: top; text-align: left; font-size: 8.1pt; padding-bottom: 1.2mm; }" +
+"table.t th { background: #e6edf3; color: " + wa + "; font-weight: 600; text-align: left; border: 0.5pt solid #b8c4d0; padding: 1mm 1.3mm; vertical-align: bottom; }" +
+"table.t td { border: 0.5pt solid #ccd5de; padding: 0.85mm 1.3mm; vertical-align: top; overflow-wrap: break-word; }" +
+"table.t tbody tr:nth-child(even) td { background: #f6f8fa; } table.t tr.linha-alerta td { background: #fbf6ea; } table.t tr.linha-falha td { background: #fbefed; }" +
+"table.t th.n, table.t td.n { text-align: right; white-space: nowrap; }" +
+"table.t td.ico { width: 15mm; text-align: center; vertical-align: middle; background: #fff !important; padding: 0.5mm; } img.peca-ico { width: 14mm; height: 14mm; object-fit: contain; display: block; margin: 0 auto; }" +
+"table.chk td.caixa-sel { white-space: nowrap; width: 20mm; } table.chk td.ass { width: 34mm; } table.chk td.dt { width: 18mm; }" +
+"table.curta { break-inside: avoid; } thead { display: table-header-group; } tr { break-inside: avoid; } caption { break-after: avoid; }" +
+".nota { font-size: 7.6pt; color: #4a5664; } .fonte { font-size: 7.4pt; color: #5b6774; } .pend { color: " + q.alerta + "; font-weight: 600; } .falha { color: " + q.falha + "; font-weight: 700; } .ok { color: " + q.verde + "; font-weight: 700; } .ph { color: #b3261e; font-weight: 600; }" +
+".caixa { border: 0.6pt solid #b8c4d0; border-left: 2.4pt solid " + wa + "; background: #f3f6f9; padding: 2.2mm 3mm; margin: 2mm 0 4mm; break-inside: avoid; }" +
+".caixa.alerta { border-left-color: #c27c2c; background: #fbf6ea; } .caixa.erro { border-left-color: " + q.falha + "; background: #fbf1ef; }" +
+"a { color: #0b5cad; text-decoration: underline; text-decoration-thickness: 0.5pt; } a.volta { font-size: 7.4pt; text-decoration: none; } .links-pr { font-size: 7.8pt; margin: 0 0 2mm; }" +
+".capa { height: 258mm; display: flex; flex-direction: column; break-after: page; }" +
+".capa-logos { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; } .logo-box { flex: 1; text-align: center; } .logo-box img { max-height: 24mm; max-width: 56mm; }" +
+".logo-txt { font-size: 13pt; font-weight: 600; color: " + wa + "; padding: 4mm 0; } .logo-ph { height: 20mm; display: flex; align-items: center; justify-content: center; border: 0.6pt dashed #c9b9a0; font-size: 10pt; } .logo-rot { font-size: 6.8pt; letter-spacing: 0.12em; text-transform: uppercase; color: #8a7a62; margin-top: 1.2mm; }" +
+".capa-faixa { display: flex; height: 1.3mm; margin: 5mm 0 7mm; } .capa-faixa span { display: block; height: 100%; } .capa-faixa .f1 { flex: 6; background: " + wa + "; } .capa-faixa .f2 { flex: 2; background: " + q.areia + "; } .capa-faixa .f3 { flex: 1; background: " + q.verde + "; }" +
+".capa-tit .sobre { font-size: 8.5pt; letter-spacing: 0.2em; color: " + q.marrom + "; font-weight: 600; } .capa-tit .sub { color: #4a5664; font-size: 9.6pt; } .capa-vazio { flex: 1; }" +
+".capa-qr { display: flex; gap: 4mm; align-items: center; margin: 4mm 0; font-size: 8pt; } .capa-qr svg { width: 26mm; height: 26mm; }" +
+".capa-ficha, .capa-rev { width: 100%; border-collapse: collapse; font-size: 8.1pt; margin-top: 1.5mm; } .capa-ficha td { border-bottom: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; vertical-align: top; } .capa-ficha td:first-child { width: 26%; color: #5b6774; } .capa-ficha td.sit-falha { background: #fbefed; color: " + q.falha + "; }" +
+".capa-rev caption { text-align: left; font-weight: 600; color: " + wa + "; font-size: 8.2pt; padding: 2mm 0 1mm; } .capa-rev th { background: #e6edf3; border: 0.5pt solid #b8c4d0; padding: 1mm 1.5mm; text-align: left; font-weight: 600; } .capa-rev td { border: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; }" +
+".sumario { break-after: page; } ol.sum { list-style: none; padding: 0; margin: 3mm 0 6mm; font-size: 10pt; } ol.sum li { padding: 1.3mm 0; border-bottom: 0.5pt solid #e1e7ed; } ol.sum ol { list-style: none; padding-left: 9mm; margin: 1mm 0 0; font-size: 8.6pt; } ol.sum ol li { border: none; padding: 0.5mm 0; }" +
+"ol.sum .sn { display: inline-block; width: 9mm; color: " + wa + "; font-weight: 600; } ol.sum a { color: #1d2733; text-decoration: none; }" +
+".assin-grade { display: flex; justify-content: space-between; gap: 6mm; margin: 20mm 0 6mm; break-inside: avoid; } .assin { flex: 1; text-align: center; font-size: 8.2pt; } .assin-linha { border-top: 0.7pt solid #1d2733; margin-bottom: 2mm; } .assin-tit { margin-top: 1.5mm; font-size: 7pt; letter-spacing: 0.14em; text-transform: uppercase; color: " + q.marrom + "; }" +
+".libera { display: flex; gap: 5mm; margin: 2mm 0 5mm; font-size: 8pt; break-inside: avoid; } .libera div { flex: 1; border-top: 0.6pt solid #1d2733; padding-top: 1mm; margin-top: 9mm; }";
+}
+function z(va) { this.reg = va || b("HidDocLinks", "./hiddoclinks.js"); this.usados = []; this.falhos = []; this.alvos = {}; this.refs = {}; }
+z.prototype.portal = function (va) { if (this.usados.indexOf(va) < 0) this.usados.push(va); return '<a href="' + m(va) + '">' + m(va) + "</a>"; };
+function A(va) { try { return /[\s\u0080-\uffff]/.test(va) ? encodeURI(decodeURI(va)) : va; } catch (wa) { return va; } }
+z.prototype.ok = function (va) { var wa = this.reg; return !!(wa && wa.ok && wa.ok(k(va).split("#")[0])); };
+z.prototype.ext = function (va, wa, xa) {
+va = k(va).trim();
+if (!va) return m(wa);
+if (this.ok(va)) { if (this.usados.indexOf(va) < 0) this.usados.push(va); return '<a href="' + m(A(va)) + '">' + m(wa) + "</a>"; }
+if (!this.falhos.some(function (ya) { return ya.url === va; })) this.falhos.push({ url: va, onde: xa || wa, motivo: this.reg ? "link não conferido ou fora do ar no registro de links" : "registro de links não carregado" });
+return m(wa) + ' <span class="pend">(link não conferido)</span>';
+};
+z.prototype.arquivo = function (va, wa, xa) { return '<a href="' + m(va + (wa ? "#page=" + wa : "")) + '">' + m(xa) + "</a>"; };
+z.prototype.alvo = function (va) { this.alvos[va] = 1; return va; };
+z.prototype.int = function (va, wa) { this.refs[va] = 1; return '<a href="#' + m(va) + '">' + wa + "</a>"; };
+function B(va, wa) {
+var xa = j(va && va.verificacoes), ya = xa.filter(function (Ea) { return Ea.status === "reprovado"; }).length;
+var za = j(va && va.avisos).filter(function (Ea) { return Ea.gravidade === "erro"; }).length, Aa = !!(va && va.fixture === true);
+var Ba = d(), Ca = Ba.itensConfirmar ? Ba.itensConfirmar(va, wa) : [], Da = Ca.length || c(va && va.pendencias).length + xa.filter(function (Ea) { return Ea.status === "pendente"; }).length;
+if (wa) {
+ya += j(wa.verificacoes).filter(function (Ea) { return Ea.status === "reprovado"; }).length + j(wa.avisos).filter(function (Ea) { return Ea.gravidade === "erro"; }).length;
+if (wa.fixture === true) Aa = true;
+}
+if (Aa) return { ok: false, tipo: "fixture", rep: ya, pen: Da, txt: '<span class="falha">NÃO É NORMA</span> — calculado com tabelas de teste' };
+if (ya || za) return { ok: false, tipo: "reprovado", rep: ya, pen: Da, txt: '<span class="falha">Não atende</span> — ' + [ya ? ya + " verificação(ões) reprovada(s)" : "", za ? za + " aviso(s) de erro" : "", Da ? Da + " item(ns) a confirmar" : ""].filter(Boolean).join("; ") + " (ver o memorial de cálculo)." };
+if (Da) return { ok: false, tipo: "emitido", rep: 0, pen: Da, txt: '<span class="pend">' + (a.HidStatusEmissao || "Emitido para execução") + ' — com ' + Da + (Da === 1 ? " item a confirmar" : " itens a confirmar") + "</span> (ver o quadro de confirmações no memorial de cálculo)." };
+if (!(va && va.ok === true) || (wa && wa.ok !== true)) return { ok: false, tipo: "incompleto", rep: 0, pen: 0, txt: '<span class="falha">Não verificado — situação incompleta</span> (ver o memorial de cálculo).' };
+return { ok: true, tipo: "atende", rep: 0, pen: 0, txt: '<span class="ok">Atende — todas as verificações desta emissão atendem</span>.' };
+}
+var C = { "MEMORIAL DESCRITIVO": "MD-HID", "MANUAL DE EXECUÇÃO E USO": "ME-HID" };
+function D(va, wa, xa, ya) { this.c = va; this.tipo = wa; this.titulo = xa; this.sub = ya; this.secs = []; this.nTab = 0; this.pend = []; this.L = new z(va.op.links); }
+D.prototype.tab = function (va, wa, xa, ya) {
+ya = ya || {};
+if (!xa.length) return ya.vazio ? '<p class="nota">' + ya.vazio + "</p>" : "";
+this.nTab++;
+return '<table class="t' + (ya.classe ? " " + ya.classe : "") + (xa.length <= 8 ? " curta" : "") + '"' + (ya.id ? ' id="' + m(ya.id) + '"' : "") + "><caption><b>Tabela " + this.nTab + "</b> — " + va + "</caption><thead><tr>" +
+wa.map(function (za) { return typeof za === "string" ? "<th>" + za + "</th>" : '<th class="' + za.c + '">' + za.t + "</th>"; }).join("") + "</tr></thead><tbody>" + xa.join("") + "</tbody></table>";
+};
+D.prototype.secao = function (va, wa, xa, ya) { this.secs.push({ id: va, titulo: wa, html: xa, sub: c(ya && ya.sub), segue: !!(ya && ya.segue) }); };
+D.prototype.pendencia = function (va, wa) { if (!this.pend.some(function (xa) { return xa.texto === va; })) this.pend.push({ texto: va, motivo: wa || "" }); };
+function E(va, wa) { return "<td" + (wa ? ' class="' + wa + '"' : "") + ">" + (va == null ? "" : va) + "</td>"; }
+function F(va, wa, xa) { return "<tr" + (xa ? ' id="' + m(xa) + '"' : "") + (wa ? ' class="' + wa + '"' : "") + ">" + va.join("") + "</tr>"; }
+function G(va, wa) { return '<div class="caixa' + (wa ? " " + wa : "") + '">' + va + "</div>"; }
+function H(va, wa) { var xa = k(va).trim(); return xa ? m(xa) : '<span class="ph">[' + m(wa) + "]</span>"; }
+function I(va, wa) {
+var xa = typeof va === "string" && /^(data:image\/(png|jpe?g|svg\+xml|webp)[;,]|https?:\/\/)/i.test(va);
+if (xa) return '<div class="logo-box"><img src="' + m(va) + '" alt="' + m(wa) + '"><div class="logo-rot">' + m(wa) + "</div></div>";
+return wa === "Projeto" ? '<div class="logo-box"><div class="logo-txt">RA Engenharia Especial</div><div class="logo-rot">' + m(wa) + "</div></div>" : "";
+}
+D.prototype.capa = function () {
+var va = this.c, wa = va.op, xa = va.ob, ya = va.rp, za = i(wa.logos), Aa = va.revs, Ba = va.sit;
+var Ca = "";
+if (va.portal) {
+var Da = b("QR", "./qr.js"), Ea = Da && Da.svg ? Da.svg(va.portal, { tamanhoPx: s, correcao: "M" }) : "";
+Ca = '<div class="capa-qr">' + (Ea || "") + "<div><b>Portal da obra</b><br>" + this.L.portal(va.portal) + "<br><span class=\"nota\">Pranchas, modelo 3D e documentos atualizados.</span></div></div>";
+}
+return '<section class="capa" id="capa"><div class="capa-logos">' + I(za.ra, "Projeto") + I(za.contratante, "Contratante") + (za.proprietario && za.proprietario !== za.contratante ? I(za.proprietario, "Proprietário") : "") + "</div>" +
+'<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
+'<div class="capa-tit"><div class="sobre">' + m(this.tipo) + "</div><h1>" + m(this.titulo) + " — " + m(va.obraNome) + '</h1><div class="sub">' + m(this.sub) + "</div></div>" + Ca +
+'<div class="capa-vazio"></div><table class="capa-ficha"><tbody>' +
+"<tr><td>Documento</td><td><b>" + m(va.num || C[this.tipo] || "PL-HID") + " " + m(va.rev) + "</b> — " + m(va.data) + "</td></tr>" +
+"<tr><td>Obra</td><td>" + H(xa.nome, "OBRA") + "</td></tr>" +
+"<tr><td>Endereço</td><td>" + H(g(xa), "ENDEREÇO") + "</td></tr>" +
+"<tr><td>Proprietário</td><td>" + H(xa.proprietario || xa.cliente, "PROPRIETÁRIO") + "</td></tr>" +
+"<tr><td>Responsável técnico</td><td>" + H(ya.titulo, "TÍTULO") + " " + H(ya.nome, "NOME") + " — " + m(f(ya)) + " — " + H(ya.empresa, "EMPRESA") + (ya.cnpj ? " (CNPJ " + m(ya.cnpj) + ")" : "") + "</td></tr>" +
+"<tr><td>Situação do cálculo</td><td" + (Ba.ok ? "" : ' class="sit-falha"') + ">" + Ba.txt + "</td></tr></tbody></table>" +
+'<table class="capa-rev"><caption>Quadro de revisões</caption><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th></tr></thead><tbody>' +
+Aa.map(function (Fa) { return "<tr><td>" + m(Fa.rev) + "</td><td>" + m(Fa.data) + "</td><td>" + m(Fa.descricao) + "</td><td>" + m(Fa.por || "") + "</td></tr>"; }).join("") + "</tbody></table></section>";
+};
+D.prototype.html = function () {
+var va = this, wa = this.c;
+var xa = '<section class="sumario" id="sumario"><h2>Sumário</h2><ol class="sum">' + this.secs.map(function (Da, Ea) {
+return '<li><a href="#' + m(Da.id) + '"><span class="sn">' + (Ea + 1) + "</span>" + m(Da.titulo) + "</a>" +
+(Da.sub.length ? "<ol>" + Da.sub.map(function (Fa, Ga) { return '<li><a href="#' + m(Fa.id) + '">' + (Ea + 1) + "." + (Ga + 1) + " " + m(Fa.titulo) + "</a></li>"; }).join("") + "</ol>" : "") + "</li>";
+}).join("") + "</ol></section>";
+var ya = this.secs.map(function (Da, Ea) {
+return '<section class="sec' + (Da.segue ? " segue" : "") + '" id="' + m(Da.id) + '"><h2><span class="num">' + (Ea + 1) + "</span>" + m(Da.titulo) + "</h2>" + Da.html.replace(/@@N@@/g, String(Ea + 1)) + '<p class="nota"><a class="volta" href="#sumario">↑ voltar ao sumário</a></p></section>';
+}).join("");
+var za = this.titulo + " — " + wa.obraNome;
+var Aa = { topoE: wa.obraNome + " — " + this.titulo, topoD: this.tipo.charAt(0) + this.tipo.slice(1).toLowerCase() + " " + (wa.num ? wa.num + " " : "") + wa.rev, rodE: [wa.rp.empresa || "RA Engenharia", wa.rp.nome ? "Resp. técnico: " + wa.rp.nome + (wa.rp.crea ? " — " + f(wa.rp) : "") : ""].filter(Boolean).join(" · ") };
+var Ba = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — HidDocumentos"><title>' + m(za) + "</title><style>" + y(Aa) + "</style></head><body>" +
+this.capa() + xa + ya + "</body></html>";
+Ba = h(Ba, wa.rotula);
+var Ca = sa(Ba);
+return { ok: true, titulo: za, html: Ba, secoes: this.secs.map(function (Da, Ea) { return { id: Da.id, numero: Ea + 1, titulo: Da.titulo }; }), tabelas: this.nTab,
+pendencias: this.pend.concat(this.L.falhos.map(function (Da) { return { texto: "Link não conferido: " + Da.url, motivo: Da.onde + " — " + Da.motivo }; })),
+links: { externos: this.L.usados.slice(), falhos: this.L.falhos.slice(), internos: Ca.internos, quebrados: Ca.quebrados } };
+};
+D.prototype.secaoPendencias = function (va, wa) {
+var xa = this, ya = this.pend.concat(c(wa));
+var za = this.L.falhos.map(function (Aa) { return { texto: "Link não conferido: " + Aa.url, motivo: Aa.onde + " — " + Aa.motivo }; });
+ya = ya.concat(za);
+this.secao(va, "Pendências deste documento", ya.length ? "<p>Os itens abaixo dependem de informação do fabricante, do local ou de confirmação do responsável técnico. Não foram escritos de memória: ficam pendentes até o dado existir.</p>" +
+this.tab("Pendências", ["#", "Item", "Motivo"], ya.map(function (Aa, Ba) { return F([E(String(Ba + 1)), E(m(Aa.texto)), E(m(Aa.motivo))], "linha-alerta"); }), { classe: "compacta" }) : "<p>Nenhuma pendência.</p>");
+void xa;
+};
+function J(va, wa) {
+if (wa && wa.cargo) return k(wa.cargo);
+var xa = (wa && wa.nome) || va.ob.contratante || va.ob.proprietario || "";
+return xa && xa === (va.ob.proprietario || va.ob.cliente) ? "Proprietário" : "";
+}
+D.prototype.secaoTermo = function (va, wa) {
+var xa = this.c, ya = xa.rp, za = i(xa.op.contratanteAssinatura);
+this.secao(va, "Responsabilidade técnica", "<p>" + wa + "</p>" +
+'<div class="assin-grade"><div class="assin"><div class="assin-linha"></div><div><b>' + H(ya.nome, "NOME DO RESPONSÁVEL TÉCNICO") + "</b></div><div>" + H(ya.titulo, "TÍTULO") + " — " + m(f(ya)) + "</div>" + (ya.empresa ? "<div>" + m(ya.empresa) + (ya.cnpj ? " — CNPJ " + m(ya.cnpj) : "") + "</div>" : "") + '<div class="assin-tit">Responsável técnico</div></div>' +
+'<div class="assin"><div class="assin-linha"></div><div><b>' + H(za.nome || xa.ob.contratante || xa.ob.proprietario, "NOME DO CONTRATANTE") + "</b></div>" + (J(xa, za) ? "<div>" + m(J(xa, za)) + "</div>" : "") + (za.empresa ? "<div>" + m(za.empresa) + "</div>" : "") + '<div class="assin-tit">Contratante</div></div></div>' +
+'<p style="text-align:center">' + (xa.op.local ? m(xa.op.local) + ", " : "") + m(xa.data) + ".</p>");
+};
+var K = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto sanitário e ventilação", pluvial: "Águas pluviais", incendio: "Incêndio", tratamento_fossa: "Tratamento de esgoto (fossa, filtro e sumidouro)", tratamento_ete: "Tratamento de esgoto (ETE)", tratamento_eta: "Tratamento de água (ETA)", tratamento_outro: "Tratamento", industrial: "Fluidos industriais", gas: "Gás GLP (abrigo e rede embutida)", climatizacao: "Climatização" };
+var L = { agua_fria: ["agua_fria"], agua_quente: ["agua_quente"], esgoto: ["esgoto", "ventilacao"], pluvial: ["pluvial"], incendio: ["incendio"], industrial: ["industrial", "ar_comprimido", "vapor", "oleo"], gas: ["gas"], climatizacao: ["frigorigeno", "dreno"] };
+var M = { gas: /gas|g[áa]s/i, agua_fria: /^planta-af|esquema|^iso|detalhes/, agua_quente: /^planta-aq|^iso/, esgoto: /^planta-es|esquema|^iso|detalhes/, pluvial: /^planta-ap/, incendio: /^planta-in/, tratamento_fossa: /^tratamento/, tratamento_ete: /^tratamento/, tratamento_eta: /^tratamento/, tratamento_outro: /^tratamento/, industrial: /^planta-(ind|ar|vp|gas|ol)/, climatizacao: /^clim|^planta-cl/,
+ambiente: /^planta-(af|es)|esquema|detalhes/ };
+function N(va, wa) {
+wa = wa || {};
+var xa = b("HidTextoDoc", "./hidtextodoc.js");
+var ya = xa ? xa.preparar(i(va.resultado)) : i(va.resultado), za = va.clima && typeof va.clima === "object" && Array.isArray(va.clima.ambientes) ? va.clima : null;
+var Aa = i(wa.obra), Ba = i(wa.responsavel), Ca = i(wa.documento);
+var Da = j(wa.revisoes); if (!Da.length) Da = [{ rev: Ca.revisao || "R00", data: x(Ca.data), descricao: "Emissão inicial" }];
+var Ea = b("HidManual", "./hidmanual.js"), Fa = Ea ? Ea.presentes(ya, { clima: !!za }).slice() : [];
+if (i(i(ya.sistemas).gas).trechos && Fa.indexOf("gas") < 0) { var Ga = Fa.indexOf("climatizacao"); Fa.splice(Ga < 0 ? Fa.length : Ga, 0, "gas"); }
+var Ha = k(i(va.portal).url).trim();
+return { rotula: xa ? xa.trocador(xa.mapaIds(ya, i(va.nomesAmbientes))) : null, r: ya, k: za, op: wa, ob: Aa, rp: Ba, num: k(Ca.numero), rev: Ca.revisao || "R00", data: x(Ca.data), revs: Da, obraNome: Aa.nome ? k(Aa.nome) : "[OBRA]",
+sis: Fa, extras: j(va.secoesExtras), pecas: j(va.pecas).filter(function (Ia) { return Ia.classe !== "montagem"; }), montagem: j(va.pecas).filter(function (Ia) { return Ia.classe === "montagem"; }), icones: i(va.icones), pranchas: j(va.pranchas), arqPranchas: k(va.arquivoPranchas) || "projeto-hidrossanitario.pdf",
+nomesAmb: i(va.nomesAmbientes), peso: va.peso && va.peso.total ? va.peso : null,
+portal: /^https:\/\/\S+$/i.test(Ha) ? Ha : "", sit: B(ya, za), HM: Ea, PC: b("HidPecas", "./hidpecas.js"), CAT: b("HidCatalogo", "./hidcatalogo.js") };
+}
+function O(va) { return K[va] || va; }
+function P(va) { var wa = o(va.sis.map(function (xa, ya) { var za = O(xa); return ya ? za.charAt(0).toLowerCase() + za.slice(1) : za; })); return wa || "Instalações prediais"; }
+function Q(va, wa) {
+var xa = L[wa];
+if (!xa) return [];
+return va.pecas.filter(function (ya) { return xa.indexOf(ya.sistema) >= 0; });
+}
+function R(va) { return va.pecas.filter(function (wa) { return wa.classe === "louca" || !wa.sistema; }); }
+function S(va, wa) { var xa = M[wa]; return xa ? va.pranchas.filter(function (ya) { return xa.test(k(ya.id)) || (wa === "gas" && xa.test(k(ya.titulo))); }) : []; }
+function T(va, wa, xa, ya) {
+var za = xa.ficha && va.PC ? va.PC.ficha(xa.ficha) : null, Aa = c(xa.referencias).length ? j(xa.referencias) : (za ? j(i(za.comercial).fabricante) : []), Ba = [];
+Aa.forEach(function (Ca) {
+var Da = va.CAT && va.CAT.porCodigo ? va.CAT.porCodigo(Ca.fabricante, Ca.codigo) : null, Ea = Da && Da.fonte ? Da.fonte : null;
+if (Ea && Ea.url) { var Fa = Ea.pagina || Ca.pagina; Ba.push(wa.L.ext(Ea.url + (Fa ? "#page=" + Fa : ""), Ca.fabricante + " " + Ca.codigo + (Fa ? ", p. " + Fa : ""), ya)); }
+});
+return n(Ba).join("<br>");
+}
+function U(va, wa) {
+var xa = wa.icone ? va.icones[wa.icone] : null;
+return xa && /^data:image\//.test(xa) ? '<img class="peca-ico" src="' + m(xa) + '" alt="' + m(wa.descricao) + '">' : '<span class="nota">sem ícone</span>';
+}
+function V(va) { return l(va.quantidade) ? v(va.quantidade, va.unidade === "m" ? t : 0) + " " + m(va.unidade || "") : "—"; }
+function W(va, wa) { return va.PC && va.PC.agrupar ? va.PC.agrupar(wa) : wa; }
+function X(va, wa) {
+var xa = wa.normaPendente ? "o catálogo do fabricante não imprime a norma do produto" : "peça sem ficha técnica no catálogo nativo", ya = va.pend.filter(function (Aa) { return Aa.normaDe && Aa.motivo === xa; })[0], za = k(wa.descricao);
+if (!ya) { ya = { texto: "", motivo: xa, normaDe: [] }; va.pend.push(ya); }
+if (ya.normaDe.indexOf(za) < 0) ya.normaDe.push(za);
+ya.texto = "Norma do produto a pedir ao fornecedor (" + ya.normaDe.length + " peça" + (ya.normaDe.length === 1 ? "" : "s") + "): " + ya.normaDe.join("; ");
+}
+function Y(va, wa, xa, ya, za, Aa) {
+xa = W(va, xa);
+return wa.tab(ya, ["Peça", "Descrição", { t: "Qtd.", c: "n" }, "Código do fabricante", "Norma do produto", "Ficha técnica"],
+xa.map(function (Ba) {
+if (!Ba.norma) X(wa, Ba);
+return F([E(U(va, Ba), "ico"), E("<b>" + m(Ba.descricao) + "</b>" + (Ba.produto ? "<br><span class=\"nota\">" + m(Ba.produto) + "</span>" : "")), E(V(Ba), "n"),
+E(c(Ba.fabricante).length ? c(Ba.fabricante).map(m).join("<br>") : "—"), E(Ba.norma ? m(Ba.norma) : '<span class="pend">não consta no catálogo</span>'),
+E(Aa !== false ? (T(va, wa, Ba, za) || "—") : "—")]);
+}), { classe: "compacta", vazio: "Sem peças deste sistema na lista de material do modelo." });
+}
+function Z(va, wa) {
+return wa.length ? "<ul>" + wa.map(function (xa) {
+if (xa.pend) { va.pendencia(xa.texto, xa.pend); return '<li><span class="pend">PENDENTE</span> — ' + m(xa.texto) + ' <span class="nota">(' + m(xa.pend) + ")</span></li>"; }
+return "<li>" + m(xa.texto) + ' <span class="fonte">[' + xa.fontes.map(function (ya) { return ya.url ? va.L.ext(ya.url, ya.ref, "fonte de instrução") : m(ya.ref); }).join("; ") + "]</span></li>";
+}).join("") + "</ul>" : '<p class="nota">Não se aplica a este sistema.</p>';
+}
+function _(va, wa) {
+var xa = va.L.reg, ya = xa && xa.norma ? xa.norma(wa) : null;
+if (!ya) return m(wa);
+return "ABNT NBR " + m(ya.edicao || wa) + " (" + va.L.ext(ya.url, "catálogo ABNT", "catálogo da ABNT: " + wa) + (ya.emVigor === false ? ', <span class="pend">fora de vigor no catálogo da ABNT</span>' : "") + ")";
+}
+function $(va, wa) {
+var xa = b("HidMemorial", "./hidmemorial.js");
+if (!xa || !xa.gerar) return { ok: false, motivo: "o módulo do memorial (js/hidmemorial.js) não carregou", html: "" };
+var ya = {}; Object.keys(va.op).forEach(function (Ba) { ya[Ba] = va.op[Ba]; });
+ya.nomesAmbientes = va.nomesAmb; ya.clima = va.k; ya.materiais = va.pecas.concat(va.montagem); ya.icones = va.icones; ya.links = ya.links || b("HidDocLinks", "./hiddoclinks.js");
+var za = xa.gerar(va.r, ya);
+if (!za || !za.ok) return { ok: false, motivo: (za && za.motivo) || "não foi possível gerar", html: "" };
+var Aa = sa(za.html);
+za.nome = "memorial-de-calculo-" + p(va.obraNome) + "-" + va.rev;
+za.pendencias = c(za.naoAbrangidos).map(function (Ba) { return { texto: Ba, motivo: "não abrangido nesta emissão" }; });
+za.links = { externos: Aa.externos, internos: Aa.internos, quebrados: Aa.quebrados, falhos: [] };
+void wa;
+return za;
+}
+function aa(va) {
+var wa = i(i(va.r.sistemas).gas), xa = i(wa.projetoGas), ya = i(xa.memorial);
+return { g: wa, pg: xa, ab: i(xa.abrigo), rd: i(xa.rede), mm: ya, es: i(ya.estanqueidade), fl: i(wa.fluido), cons: j(xa.consumidores) };
+}
+function ba(va, wa) {
+var xa = aa(va), ya = [
+["Abrigo dos botijões", "Abrigo para 2 botijões P13 (um em uso, um reserva), ao ar livre, fora da projeção da edificação, com ventilação permanente, porta e base nivelada, nas dimensões a definir com a distribuidora de gás (abrigo de 2 botijões P13); área livre à frente para a troca.", "dimensões e norma de abrigo a confirmar com a distribuidora"],
+["Regulador de pressão", "Regulador de GLP para baixa pressão, com vazão nominal igual ou maior que a vazão de projeto" + (l(xa.mm.vazao_m3_h) ? " (" + v(xa.mm.vazao_m3_h, u) + " m³/h)" : "") + (l(xa.fl.pressao_kPa) ? " e pressão de saída de " + v(xa.fl.pressao_kPa, t) + " kPa" : "") + "; produto certificado, com ficha do fabricante.", "produto de referência a definir na compra"],
+["Registro de corte geral", "Registro de esfera para gás, de corpo em latão, DN igual ao da rede, instalado logo após o regulador, em local de acesso livre.", "produto de referência a definir na compra"],
+["Válvula do ponto de consumo", "Registro de bloqueio para gás no ponto de cada aparelho, de fácil acesso, antes da ligação ao aparelho.", "produto de referência a definir na compra"],
+["Ligação do aparelho", "Mangueira ou tubo flexível específico para gás, com validade gravada, de comprimento mínimo necessário e sem emenda; vedada a gambiarra com tubo de água ou borracha comum.", "produto de referência a definir na compra"]
+];
+return "<h3>@@N@@.3 Componentes do abrigo, da regulagem e do ponto</h3><p>Os componentes abaixo não constam da lista de material do modelo; ficam especificados por desempenho, e o produto é definido na compra, com a ficha do fabricante, antes da execução.</p>" +
+wa.tab("Componentes do gás por desempenho", ["Componente", "Requisito de desempenho", "Referência"], ya.map(function (za) { return F([E("<b>" + m(za[0]) + "</b>"), E(m(za[1])), E('<span class="pend">' + m(za[2]) + "</span>")]); }), { classe: "compacta" });
+}
+function ca(va) {
+var wa = aa(va), xa = wa.es;
+return (xa.etapa1 ? "1ª etapa: " + k(xa.etapa1.regra) + (l(xa.etapa1.pressao_kPa) ? " (pressão de ensaio " + v(xa.etapa1.pressao_kPa, 1) + " kPa)" : "") + ". " : "1ª etapa: valor de ensaio a confirmar (tabela de estanqueidade indisponível no cálculo). ") + (xa.etapa2 ? "2ª etapa: " + k(xa.etapa2.regra) + ". " : "") + (xa.fonte ? "Fonte: " + k(xa.fonte) + "." : "");
+}
+function da(va, wa) {
+var xa = aa(va), ya = "man-gas", za = "@@N@@", Aa = "";
+var Ba = Q(va, "gas");
+Aa += ka(va, wa, "gas", { id: ya + "-abrigo", titulo: "Gás (GLP) — abrigo e rede" });
+Aa += "<p>Gás <b>GLP</b> em dois botijões P13 (um em uso, um reserva)" + (l(xa.fl.pressao_kPa) ? ", pressão " + v(xa.fl.pressao_kPa, t) + " kPa na saída do regulador" : "") + ", rede de tubo de cobre classe " + m(xa.g.serie || "A") + " embutida" + (xa.cons.length ? ", para " + m(o(xa.cons.map(function (Da) { return k(Da.aparelho).replace(/_/g, " "); }))) : "") + ". As instruções abaixo são práticas gerais de segurança e de execução; a norma de instalação aplicável é a citada no memorial de cálculo, e o fornecedor do gás (distribuidora) tem a última palavra sobre o abrigo.</p>";
+Aa += '<h3 id="' + ya + '-material">' + za + ".1 Materiais</h3>" + (Ba.length ? Y(va, wa, Ba, "Material — Gás (GLP)", "manual: material de gás") : '<p class="nota">O modelo não trouxe peças de gás na lista de material.</p>') + ba(va, wa).replace("@@N@@.3", za + ".2");
+Aa += '<h3 id="' + ya + '-abrigo">' + za + ".3 Abrigo dos botijões</h3><ul>" +
+"<li>Executar o abrigo na posição das pranchas: ao ar livre, fora da projeção da edificação, com ventilação permanente na parte baixa e na parte alta" + (xa.ab.parede ? ", apoiado na parede indicada na prancha" : "") + ".</li>" +
+(l(xa.ab.afastamento_m) ? "<li>Manter o afastamento de projeto de " + v(xa.ab.afastamento_m, t) + " m até " + m(String(xa.ab.afastDe || "").replace(/^.*?\bci-(\d+)$/i, "CI-$1") || "o ralo ou caixa de esgoto mais próximo") + "; nenhum ralo, caixa ou abertura para o interior da casa dentro desse afastamento.</li>" : "") +
+"<li>Deixar livre a área à frente do abrigo indicada na prancha, para a troca do botijão, sem obstáculo nem material guardado.</li>" +
+"<li>Base nivelada e firme; dimensões, ventilação e porta conforme as exigências da distribuidora de gás (abrigo de 2 botijões P13, dimensões a definir com ela).</li></ul>";
+Aa += '<h3 id="' + ya + '-execucao">' + za + ".4 Execução da rede, regulador e registros</h3><ul>" +
+"<li>Instalar o regulador logo na saída do abrigo, na pressão indicada no memorial de cálculo, seguido do registro de corte geral, em local de acesso livre e identificado.</li>" +
+"<li>Rede de cobre classe " + m(xa.g.serie || "A") + " conforme as pranchas e a lista de material; trecho embutido sem emenda dentro da parede ou do piso sempre que possível, e luvas e conexões somente onde a prancha indicar, para o ensaio e a manutenção.</li>" +
+"<li>Proteger o tubo embutido contra o contato direto com a argamassa e com outras tubulações; manter a distância das tubulações elétricas e de esgoto exigida pela norma de instalação, conferida com a prancha.</li>" +
+"<li>Instalar a válvula de bloqueio no ponto de cada aparelho, em local acessível, e ligar o aparelho com flexível próprio para gás, dentro da validade.</li>" +
+"<li>Identificar a tubulação de gás nas esperas e no abrigo, e registrar as posições no cadastro como executado (as built).</li></ul>";
+Aa += '<h3 id="' + ya + '-ensaio">' + za + ".5 Ensaio de estanqueidade (antes de pôr em uso)</h3>" +
+"<p>" + m(ca(va)) + " O ensaio é executado com a rede ainda aberta (antes do revestimento) e repetido antes de pôr o gás em uso, com registro em formulário assinado.</p>" +
+"<p><b>Para o proprietário:</b> exija a cópia do registro do ensaio de estanqueidade assinado pelo executante antes de aceitar a instalação e de contratar a primeira carga de botijões. Não ligue o gás sem esse registro.</p>";
+Aa += '<h3 id="' + ya + '-uso">' + za + ".6 Uso e cuidados do proprietário</h3><ul>" +
+"<li>Troca de botijão somente com o registro do botijão fechado, sem chama nem faísca por perto, e por pessoa que conheça o procedimento ou pelo entregador.</li>" +
+"<li>Depois de cada troca, passar espuma de água com sabão nas conexões do regulador; se formar bolha, fechar, reapertar e repetir. Nunca testar vazamento com chama.</li>" +
+"<li>Cheiro de gás: fechar o registro do botijão, abrir portas e janelas, não acionar interruptores, telefone nem chama, sair do ambiente e chamar o fornecedor ou a distribuidora de fora da casa.</li>" +
+"<li>Manter livres a ventilação do abrigo e a área à frente; não guardar combustível, material inflamável nem entulho no abrigo.</li>" +
+"<li>Fechar o registro geral nas ausências longas. Não pintar nem cobrir o regulador e os registros. Trocar o flexível antes do fim da validade gravada nele.</li>" +
+"<li>Qualquer obra que fure parede ou piso por onde a tubulação passa: consultar as pranchas de gás antes; tubo embutido de gás não pode ser furado.</li></ul>";
+var Ca = [{ nome: "Recebimento", itens: ["Tubo, conexões, regulador, registros e flexíveis conforme a especificação e com ficha do fabricante"] },
+{ nome: "Abrigo", itens: ["Abrigo na posição e no afastamento das pranchas, com ventilação e área livre à frente"] },
+{ nome: "Rede", itens: ["Rede de cobre conforme as pranchas, sem emenda embutida fora do previsto", "Registro de corte geral e válvula do ponto instalados e identificados"] },
+{ nome: "Ensaio", itens: ["Ensaio de estanqueidade executado e registrado antes do revestimento", "Ensaio repetido antes de pôr o gás em uso, com registro assinado entregue ao proprietário"] },
+{ nome: "Liberação", itens: ["Orientação de uso e emergência dada ao proprietário", "Cadastro como executado entregue"] }];
+Aa += '<h3 id="' + ya + '-checklist">' + za + ".7 Checklist de inspeção</h3>" + la(wa, "Checklist de inspeção — Gás (GLP)", Ca) + '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
+wa.secao(ya, O("gas"), Aa);
+wa.secs[wa.secs.length - 1].sub = [{ id: ya + "-material", titulo: "Materiais" }, { id: ya + "-abrigo", titulo: "Abrigo dos botijões" }, { id: ya + "-execucao", titulo: "Execução da rede, regulador e registros" }, { id: ya + "-ensaio", titulo: "Ensaio de estanqueidade" }, { id: ya + "-uso", titulo: "Uso e cuidados do proprietário" }, { id: ya + "-checklist", titulo: "Checklist de inspeção" }];
+}
+function ea(va, wa) {
+var xa = va.r, ya = i(xa.sistemas), za = "";
+function Aa(Qa) { return n(j(Qa).map(function (Ra) { return Ra.dn; }).filter(l)).sort(function (Ra, Sa) { return Ra - Sa; }); }
+function Ba(Qa) { return n(j(Qa).map(function (Ra) { return Ra.material; })); }
+if (wa === "agua_fria" && ya.agua_fria) {
+var Ca = ya.agua_fria, Da = Aa(Ca.trechos);
+var Ea = i(xa.entradaResumo).alimentacao || (Ca.alimentacao && Ca.alimentacao.tipo) || "", Fa = { rede_publica: "rede pública", reservatorio: "reservatório" };
+za += "<p>Alimentação: <b>" + m(Fa[Ea] || Ea || "conforme o memorial de cálculo") + "</b>. Rede com " + j(Ca.trechos).length + " trecho(s) e " + j(Ca.pontos).length + " ponto(s) de utilização; diâmetros de " + (Da.length ? "DN " + Da[0] + " a DN " + Da[Da.length - 1] : "—") + " (resultado do cálculo).</p>";
+} else if (wa === "esgoto" && ya.esgoto) {
+var Ga = ya.esgoto, Ha = Aa(Ga.trechos);
+za += "<p>Rede de esgoto primário e secundário com " + j(Ga.trechos).length + " trecho(s) e " + j(Ga.pontos).length + " ponto(s) de contribuição; diâmetros de " + (Ha.length ? "DN " + Ha[0] + " a DN " + Ha[Ha.length - 1] : "—") + "; ventilação conforme o memorial de cálculo. Esgoto e águas pluviais em redes separadas.</p>";
+} else if (wa === "gas" && ya.gas) {
+var Ia = i(ya.gas.projetoGas), Ja = i(Ia.abrigo), Ka = i(Ia.rede), La = i(ya.gas.fluido), Ma = j(Ia.consumidores), Na = Aa(ya.gas.trechos);
+za += "<p>Gás <b>GLP</b> em botijões P13 (2 botijões, um em uso e um reserva) no abrigo ao ar livre" + (Ja.parede ? ", fora da projeção da edificação" : "") + ". Rede de <b>tubo de cobre classe " + m(ya.gas.serie || "A") + "</b> embutida (parede e piso), " + (Na.length ? "DN " + Na[0] + (Na.length > 1 ? " a DN " + Na[Na.length - 1] : "") + ", " : "") + (l(Ka.comprimento_m) ? v(Ka.comprimento_m, t) + " m de percurso, " : "") + (l(La.pressao_kPa) ? "pressão " + v(La.pressao_kPa, t) + " kPa na saída do regulador, " : "") + "atendendo " + (Ma.length ? m(o(Ma.map(function (Qa) { return k(Qa.aparelho).replace(/_/g, " "); }))) : "o ponto de consumo") + ".</p>";
+} else if (wa === "agua_quente" && ya.agua_quente) {
+za += "<p>Rede de água quente com " + j(ya.agua_quente.trechos).length + " trecho(s). Material e aquecimento conforme o memorial de cálculo e as pranchas.</p>";
+} else if (wa === "pluvial" && ya.pluvial) {
+za += "<p>Captação e condução das águas pluviais com " + j(ya.pluvial.trechos).length + " condutor(es) calculado(s).</p>";
+} else if (wa === "incendio" && ya.incendio) {
+var Oa = i(ya.incendio.enquadramento);
+za += "<p>Medidas de segurança contra incêndio do enquadramento " + m(Oa.divisao || "—") + " (área " + v(Oa.area_m2, 0) + " m², altura " + v(Oa.altura_m, t) + " m), conforme o memorial de cálculo.</p>";
+} else if (/^tratamento/.test(wa) && ya.tratamento) {
+za += "<p>Unidades de tratamento: " + m(o(j(ya.tratamento.unidades).map(function (Qa) { return Qa.nome || Qa.tipo; }))) + ".</p>";
+} else if (wa === "climatizacao" && va.k) {
+var Pa = j(va.k.ambientes).filter(function (Qa) { return Qa.climatizar !== false; });
+za += "<p>Climatização de " + Pa.length + " ambiente(s), com o equipamento escolhido pelo cálculo de carga térmica (ver o memorial de cálculo).</p>";
+}
+return za || "<p>Sistema conforme o memorial de cálculo e as pranchas.</p>";
+}
+function fa(va) {
+var wa = j(va.coeficientes).filter(function (ya) { return /press|Di\b|vaz|DN m/i.test(ya.rotulo); });
+var xa = [];
+if (va.material) xa.push("material " + m(va.material));
+if (l(va.dn)) xa.push("DN " + m(va.dn));
+wa.forEach(function (ya) { xa.push(m(ya.rotulo) + ": " + (ya.pendente ? '<span class="pend">' + m(ya.texto) + "</span>" : m(ya.texto) + (ya.fonte ? ' <span class="fonte">(' + m(ya.fonte) + ")</span>" : ""))); });
+return xa.length ? xa.join("<br>") : "conforme a norma do produto";
+}
+function ga(va, wa, xa) {
+j(va.extras).filter(function (ya) { return ya.doc === xa; }).forEach(function (ya) {
+var za = c(ya.paragrafos).map(function (Aa) { return "<p>" + m(Aa) + "</p>"; }).join("");
+wa.secao((xa === "manual" ? "man-x-" : "dsc-x-") + p(ya.id), k(ya.titulo), za);
+});
+}
+function ha(va) {
+var wa = new D(va, "MEMORIAL DESCRITIVO", "Especificação de materiais e desempenho", P(va));
+wa.secao("dsc-objeto", "Objeto e documentos do projeto",
+"<p>Este memorial descreve os sistemas de instalações da obra <b>" + H(va.ob.nome, "OBRA") + "</b> e especifica, por desempenho, os materiais e as peças a fornecer e instalar. Os diâmetros, as vazões e as verificações estão no memorial de cálculo; o traçado, nas pranchas; a execução e os testes, no manual de execução e uso.</p>" +
+wa.tab("Documentos do projeto", ["Documento", "Conteúdo"], [
+F([E("Memorial de cálculo " + m(va.num || "MC-HID") + " " + m(va.rev)), E("Dimensionamento, verificações, decisões automáticas e pendências")]),
+F([E("Pranchas (" + va.pranchas.length + " folha(s))"), E(va.pranchas.length ? va.pranchas.map(function (za) { return m(za.numero) + " — " + m(za.titulo); }).join("<br>") : '<span class="pend">pranchas não geradas nesta emissão</span>')]),
+F([E("Manual de execução e uso"), E("Sequência, material, ferramentas, testes, checklists, uso e manutenção")])
+], { classe: "compacta" }));
+wa.secao("dsc-criterio", "Critério de especificação",
+"<p>Os produtos são especificados <b>por desempenho</b>: para cada componente, o requisito exigido (material, diâmetro, pressão de serviço e demais características que o cálculo usou), a norma do produto e um produto de referência com o código do fabricante. Pode ser empregado produto de outro fabricante, desde que o fornecedor declare atender à mesma norma e ao mesmo desempenho; a troca é registrada e aprovada pelo responsável técnico antes da compra.</p>" +
+"<p>Os coeficientes que o cálculo usou para cada peça estão no memorial de cálculo, com a fonte. A ficha técnica do produto de referência está ligada em cada linha das tabelas.</p>");
+va.sis.forEach(function (za, Aa) {
+var Ba = W(va, Q(va, za));
+var Ca = "<h3>@@N@@.1 Descrição</h3>" + ea(va, za) + "<h3>@@N@@.2 Especificação por desempenho</h3>";
+if (Ba.length) Ca += wa.tab("Especificação por desempenho — " + m(O(za)), ["Peça", "Componente", "Requisito de desempenho", "Norma do produto", "Referência (código)", "Ficha técnica"],
+Ba.map(function (Ea) {
+if (!Ea.norma) X(wa, Ea);
+return F([E(U(va, Ea), "ico"), E("<b>" + m(Ea.descricao) + "</b><br><span class=\"nota\">" + V(Ea) + "</span>"), E(fa(Ea)), E(Ea.norma ? m(Ea.norma) : '<span class="pend">não consta no catálogo</span>'),
+E(c(Ea.fabricante).length ? c(Ea.fabricante).map(m).join("<br>") : "—"), E(T(va, wa, Ea, "descritivo: " + k(Ea.descricao)) || "—")]);
+}), { classe: "compacta" });
+else if (za === "climatizacao" && va.k) {
+var Da = j(va.k.ambientes).filter(function (Ea) { return Ea.escolha && Ea.escolha.equipamento; });
+Ca += wa.tab("Equipamentos de climatização", ["Ambiente", "Tipo", "Capacidade exigida", "Referência (evaporadora / condensadora)"],
+Da.map(function (Ea) { var Fa = Ea.escolha, Ga = Fa.equipamento; return F([E(m(Ea.nome)), E(m(Fa.tipo)), E(v(i(Ea.carga).requerida_BTUh, 0) + " BTU/h (carga térmica requerida); capacidade nominal de referência " + v(Ga.capacidade_BTUh, 0) + " BTU/h"), E(m(Ga.fabricante) + " " + m(Ga.evaporadora) + " / " + m(Ga.condensadora))]); }),
+{ classe: "compacta", vazio: "Nenhum equipamento escolhido pelo cálculo (ver pendências no memorial de cálculo)." });
+} else Ca += '<p class="nota">O modelo não trouxe peças deste sistema na lista de material.</p>';
+if (za === "gas") Ca += ba(va, wa);
+wa.secao("dsc-sis-" + p(za), O(za), Ca, { segue: Aa > 0 });
+});
+ga(va, wa, "descritivo");
+var xa = R(va);
+wa.secao("dsc-aparelhos", "Louças, metais e equipamentos", xa.length ? "<p>Aparelhos sanitários, metais e equipamentos do modelo, com o produto de referência do tipo escolhido.</p>" + Y(va, wa, xa, "Louças, metais e equipamentos", "descritivo: aparelhos") : "<p>O modelo não tem louças, metais nem equipamentos com ficha.</p>");
+wa.secao("dsc-material", "Lista completa de material", (va.pecas.length ? Y(va, wa, va.pecas, "Lista de material do modelo", "descritivo: lista de material") : '<p><span class="pend">Lista de material não informada</span> (o modelo não trouxe o quantitativo).</p>') + (!va.montagem.length ? "" : wa.tab("Materiais de montagem e ferramentas", ["Item", { t: "Qtd.", c: "n" }, "Preço"], va.montagem.map(function (za) { return F([E(m(za.descricao)), E(m(String(za.quantidade).replace(".", ",") + " " + za.unidade), "n"), E(m(za.incluso))]); }), { classe: "compacta" })));
+if (!va.pecas.length) wa.pendencia("Lista de material", "o modelo não trouxe o quantitativo de peças");
+wa.secaoPendencias("dsc-pendencias");
+wa.secaoTermo("dsc-termo", "O responsável técnico declara que as especificações acima correspondem ao projeto. Produto equivalente só substitui o de referência com a declaração do fornecedor de atendimento à mesma norma e ao mesmo desempenho, aprovada antes da compra.");
+var ya = wa.html();
+ya.nome = "memorial-descritivo-" + p(va.obraNome) + "-" + va.rev;
+return ya;
+}
+var ia = { lavatorio: "lavatório", bacia_caixa_acoplada: "bacia com caixa acoplada", bacia_valvula: "bacia com válvula", pia_cozinha: "pia de cozinha", tanque: "tanque", chuveiro: "chuveiro", maquina_lavar_roupa: "máquina de lavar roupa", mictorio: "mictório" };
+function ja(va) {
+var wa = j(va.r.decisoesAutomaticas), xa = [];
+wa.forEach(function (Ga) {
+var Ha = /^Ambiente\s+(\S+)\s*\(([^)]*)\)/.exec(k(Ga.elemento));
+if (Ha) xa.push({ id: Ha[1], nome: "Ambiente " + Ha[1], aparelhos: Ha[2].split(/\s*,\s*/).filter(Boolean), decisoes: j(Ga.decisoes).map(function (Ia) { return k(Ia.texto); }), pendencias: j(Ga.pendencias).map(function (Ia) { return k(Ia.motivo || Ia.chave); }) });
+});
+var ya = {}, za = {};
+xa = xa.filter(function (Ga) {
+var Ha = Ga.aparelhos.filter(function (Ja) { return !ya[Ja]; });
+Ga.aparelhos.forEach(function (Ja) { if (!ya[Ja]) { ya[Ja] = 1; za[Ja] = Ga; } });
+if (!Ha.length) {
+var Ia = za[Ga.aparelhos[0]]; if (Ia) { Ga.decisoes.forEach(function (Ja) { if (Ia.decisoes.indexOf(Ja) < 0) Ia.decisoes.push(Ja); }); Ga.pendencias.forEach(function (Ja) { if (Ia.pendencias.indexOf(Ja) < 0) Ia.pendencias.push(Ja); }); }
+return false;
+}
+Ga.aparelhos = Ha;
+return true;
+});
+var Aa = d();
+xa.forEach(function (Ga) {
+Ga.decisoes = Ga.decisoes.map(function (Ha) { return Aa.decisaoCliente ? Aa.decisaoCliente(Ha) : Ha; }).filter(Boolean);
+Ga.pendencias = Ga.pendencias.map(function (Ha) { return Aa.decisaoCliente ? Aa.decisaoCliente(Ha) : Ha; }).filter(Boolean);
+});
+var Ba = {}; wa.forEach(function (Ga) { var Ha = /^Kit de (\S+)\s+—\s+(.*)$/.exec(k(Ga.elemento)); if (Ha) Ba[Ha[1]] = { nome: Ha[2], decisoes: j(Ga.decisoes).map(function (Ia) { return k(Ia.texto); }), pendencias: j(Ga.pendencias).map(function (Ia) { return k(Ia.motivo || Ia.chave); }) }; });
+var Ca = i(i(va.r.sistemas).agua_fria), Da = i(i(va.r.sistemas).esgoto), Ea = {};
+j(Ca.pontos).forEach(function (Ga) { if (Ga.famInst) { Ea[Ga.famInst] = Ea[Ga.famInst] || { id: Ga.famInst, aparelho: Ga.aparelho }; Ea[Ga.famInst].af = Ga; } });
+j(Da.pontos).forEach(function (Ga) { if (Ga.famInst) { Ea[Ga.famInst] = Ea[Ga.famInst] || { id: Ga.famInst, aparelho: Ga.aparelho }; Ea[Ga.famInst].es = Ga; } });
+if (!xa.length) {
+var Fa = Object.keys(Ea);
+if (Fa.length) xa.push({ id: "aparelhos", nome: "Aparelhos do modelo", aparelhos: Fa, decisoes: [], pendencias: [], semAmbiente: true });
+}
+xa.forEach(function (Ga, Ha) {
+Ga.itens = Ga.aparelhos.map(function (Na) { var Oa = Ea[Na] || Ea[String(Na).replace(/-vd$/, "")] || { id: Na }; return { id: Na, aparelho: Oa.aparelho || "", af: Oa.af || Ea[Na + "-vd"] && Ea[Na + "-vd"].af || null, es: Oa.es || null, kit: Ba[Na] || null }; });
+if (!Ga.itens.some(function (Na) { return /bacia/.test(k(Na.aparelho)); })) Ga.decisoes = Ga.decisoes.map(function (Na) { return Na.replace(/,\s*[\d.,]+\s*m da saída da bacia(?=\s*\()/g, ""); });
+if (!Ga.semAmbiente) {
+var Ia = n(Ga.itens.map(function (Na) { return Na.kit ? Na.kit.nome.split(" (")[0].split(" com ")[0].split(" / ")[0].toLowerCase() : (ia[Na.aparelho] || k(Na.aparelho).replace(/_/g, " ")); }).filter(Boolean));
+var Ja = va.nomesAmb || {}, Ka = String(Ga.id), La = Ja[Ka] != null ? Ka : (Ja[Ka.replace(/^amb/, "")] != null ? Ka.replace(/^amb/, "") : Object.keys(Ja).filter(function (Na) { return Ka.indexOf(Na) >= 0; }).sort(function (Na, Oa) { return Oa.length - Na.length; })[0]);
+var Ma = k(La != null ? Ja[La] : "").trim();
+Ga.nome = (Ma || "Ambiente " + (Ha + 1)) + (Ia.length ? " — " + o(Ia) : "");
+}
+});
+return xa;
+}
+function ka(va, wa, xa, ya) {
+var za = S(va, xa);
+if (!za.length) return "";
+za.forEach(function (Aa) { var Ba = "pr-" + p(Aa.id); wa.voltas = wa.voltas || {}; (wa.voltas[Ba] = wa.voltas[Ba] || []).push(ya); });
+return '<p class="links-pr">Pranchas deste item: ' + za.map(function (Aa) { return wa.L.int("pr-" + p(Aa.id), m(Aa.numero || Aa.id) + " — " + m(Aa.titulo)); }).join(" · ") + "</p>";
+}
+function la(va, wa, xa) {
+var ya = [];
+xa.forEach(function (za) {
+za.itens.forEach(function (Aa, Ba) {
+ya.push(F([E(Ba === 0 ? "<b>" + m(za.nome) + "</b>" : ""), E(m(String(Aa).replace(/^☐\s*/, ""))), E("☐ Sim&nbsp; ☐ Não", "caixa-sel"), E("", "ass"), E("", "dt")]));
+});
+});
+return va.tab(wa, ["Etapa", "Item verificado", "Conforme", "Responsável (nome e assinatura)", "Data"], ya, { classe: "chk compacta" });
+}
+function ma(va) { var wa = k(va); var xa = wa.search(/[.;:](\s|$)/); return (xa > 0 && xa < 170 ? wa.slice(0, xa) : wa.slice(0, 170)).replace(/\s+$/, ""); }
+function na(va, wa) {
+var xa = va.itens.length, ya = xa ? va.itens.slice(0, 4).join("; ") + (xa > 4 ? " e mais " + (xa - 4) : "") : "";
+return !ya ? "" : wa ? '<p class="nota">Nesta obra: ' + m(ya) + ".</p>" : ' <span class="nota">(nesta obra: ' + m(ya) + ")</span>";
+}
+function oa(va, wa) {
+var xa = va.slice(1), ya = xa.every(function (za) { return za === xa[0]; });
+if (!wa) return m(va[0]) + ": " + xa.map(m).join(", ");
+return m(va[0]) + ": " + (ya ? m(xa[0]) + " a " + wa.slice(1).map(m).join(" e a ") : xa.map(function (za, Aa) { return m(za) + " a " + m(wa[Aa + 1]); }).join(", "));
+}
+function pa(va, wa) {
+var xa = b("HidProps", "./hidprops.js"), ya = {}, za = "";
+var Aa = va.pecas.filter(function (Ba) { var Ca = /^tb\.([a-z_]+)\.(\d+)/.exec(k(Ba.ficha)); if (!Ca || ya[Ca[1]]) return false; ya[Ca[1]] = Ca[2]; return true; });
+if (!Aa.length) return "";
+if (!xa) { wa.pendencia("Propriedades dos materiais instalados", "o módulo js/hidprops.js não carregou: gere o manual de novo com a internet ligada"); return ""; }
+Object.keys(ya).forEach(function (Ba) {
+var Ca = xa.de({ classe: "tubo", ficha: va.PC ? va.PC.ficha("tb." + Ba + "." + ya[Ba]) : null, obj: { material: Ba, dn: Number(ya[Ba]) } }), Da = [], Ea = Aa.filter(function (Ga) { return Ga.ficha.indexOf("tb." + Ba + ".") === 0; })[0].material;
+c(Ca && Ca.grupos).forEach(function (Ga) {
+if (Ga.id === "pc") return;
+Ga.itens.forEach(function (Ha) {
+if (/^(Cor no modelo|Visibilidade)$/.test(Ha.rotulo)) return;
+var Ia = Ha.tabela ? Ha.tabela.map(function (Ja) { return oa(Ja, Ha.cab); }).join("<br>") : m(Ha.texto);
+Da.push(F([E(m(Ha.rotulo)), E("<b>" + Ia + "</b>" + (Ha.obs ? '<br><span class="nota">' + m(Ha.obs) + "</span>" : "")), E(c(Ha.refs).filter(function (Ja) { return Ja && Ja[0]; }).map(function (Ja) { return (Ja[2] ? wa.L.ext(Ja[2], Ja[0], "propriedade: " + Ea) : m(Ja[0])) + (Ja[1] ? ", " + m(Ja[1]).replace(/ /g, "&nbsp;") : ""); }).join("<br>") || "—")]));
+});
+});
+if (Da.length) za += wa.tab("Propriedades — " + m(Ea), ["Propriedade", "Valor", "Fonte"], Da, { classe: "compacta" });
+var Fa = c(Ca && Ca.faltam).filter(function (Ga) { return !/^(Peso|Custo|Montagem|Uso)/.test(Ga.rotulo); });
+if (Fa.length) za += '<p class="nota">Ainda sem fonte: ' + Fa.map(function (Ga) { return m(Ga.rotulo.toLowerCase()) + " (" + m(Ga.motivo) + ")"; }).join("; ") + ".</p>";
+});
+return za ? "<h3>@@N@@.1 Materiais dos tubos e das conexões</h3><p>Valores do fabricante ou da norma do produto, com a página. Servem para escolher produto de limpeza e tinta, conferir a temperatura da água e comprar peça de reposição do mesmo material.</p>" + za : "";
+}
+function qa(va, wa) {
+var xa = b("HidPeso", "./hidpeso.js"), ya = va.peso;
+if (!ya || !xa || !ya.total || !ya.total.n) return "";
+var za = xa.linhas(ya), Aa = "<h3>@@N@@.2 Peso das instalações</h3><p>As instalações pesam <b>" + xa.peso(ya.total.vazio + ya.total.agua) + "</b> cheias de água e " + xa.peso(ya.total.vazio) + " vazias. " +
+(ya.faltam.length ? "O peso real é maior: " + (ya.total.n - ya.total.comPeso) + " de " + ya.total.n + " peças estão sem peso no catálogo e ficaram fora da soma." : "Todas as " + ya.total.n + " peças estão na soma.") + "</p>";
+function Ba(Ca, Da, Ea) { return wa.tab(Ca, [Ea, { t: "Tubo", c: "n" }, { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }], za.filter(function (Fa) { return Fa[0] === Da; }).map(function (Fa) { return F([E(m(Fa[1])), E(Fa[2] ? v(Fa[2], 1) + " m" : "—", "n"), E(Fa[4] > 0 ? xa.peso(Fa[3]) : "sem dado", "n"), E(Fa[4] > 0 ? xa.peso(Fa[4]) : "sem dado", "n")]); }), { classe: "compacta" }); }
+Aa += Ba("Peso por pavimento que segura", "Pavimento", "Pavimento") + Ba("Peso por sistema", "Sistema", "Sistema");
+if (ya.reservatorios.length) Aa += wa.tab("Reservatórios cheios (carga concentrada)", ["Reservatório", "Pavimento", { t: "Vazio", c: "n" }, { t: "Cheio de água", c: "n" }, { t: "Na base", c: "n" }],
+ya.reservatorios.map(function (Ca) { var Da = Ca.agua + (Ca.vazio || 0); return F([E(m(Ca.nome)), E(m(Ca.nivel)), E(Ca.vazio == null ? "sem dado" : xa.peso(Ca.vazio), "n"), E(xa.peso(Da), "n"), E(Ca.base_m2 ? v(Da / Ca.base_m2, 0) + " kg/m² (" + v(Ca.kNm2, 2) + " kN/m²)" : "sem dado", "n")]); }), { classe: "compacta" });
+return Aa + '<p class="nota">' + xa.AVISOS.map(m).join(" ") + "</p>";
+}
+function ra(va) {
+var wa = va.HM, xa = new D(va, "MANUAL DE EXECUÇÃO E USO", "Manual de execução e uso", P(va));
+if (!wa || !wa.partes) return { ok: false, motivo: "o módulo do manual (js/hidmanual.js) não carregou", html: "" };
+var ya = wa.partes(va.r, { clima: !!va.k, materiais: va.op.materiaisProjeto, pecas: va.pecas });
+if (ya.semPecas) xa.pendencia("Instruções de montagem e de uso por peça", "o módulo js/hidmanualpecas.js não carregou: gere o manual de novo com a internet ligada");
+var za = xa.L.reg;
+var Aa = "<p>Este manual orienta a execução, os testes, a inspeção e o uso das instalações da obra <b>" + H(va.ob.nome, "OBRA") + "</b>. Cada instrução traz a fonte (documento e página). Instrução de fabricante vale para o produto dele e não substitui a norma; o que o acervo não cobre aparece como <span class=\"pend\">PENDENTE</span>, com o motivo, e não foi escrito de memória.</p>" +
+"<p>Os textos sublinhados são links: os internos levam à prancha, ao checklist ou ao item citado (e voltam); os externos abrem a ficha técnica do fabricante, a página da norma no catálogo da ABNT ou o vídeo oficial de instalação, conferidos em " + m((za && za.conferidoEm) || "—") + ".</p>";
+if (va.sit.tipo === "emitido") Aa += G("<b>Situação do cálculo: " + va.sit.txt.replace(/<[^>]+>/g, "") + "</b> Este manual traz procedimentos de execução e de uso; os itens a confirmar, cada um com a premissa adotada, estão no quadro do memorial de cálculo e devem ser conferidos pelo responsável técnico antes da execução do item correspondente.", "alerta");
+else if (!va.sit.ok) Aa += G("<b>Situação do cálculo: " + va.sit.txt.replace(/<[^>]+>/g, "") + "</b> Este manual traz procedimentos de execução e de uso; <b>não afirma conformidade</b> do projeto. Os itens não verificados estão no memorial de cálculo.", "alerta");
+if (va.portal) Aa += "<p>Portal da obra (pranchas, modelo 3D e documentos atualizados): " + xa.L.portal(va.portal) + ".</p>";
+xa.secao("man-apresentacao", "Apresentação e como usar este manual", Aa);
+ya.sistemas.forEach(function (Na) {
+var Oa = Na.chave, Pa = "man-" + p(Oa), Qa = "", Ra = "@@N@@";
+Qa += ka(va, xa, Oa, { id: Pa + "-montagem", titulo: Na.nome + " — sequência de execução" });
+Qa += '<h3 id="' + Pa + '-montagem">' + Ra + ".1 Sequência de execução</h3>" + Z(xa, Na.secoes.filter(function (_a) { return _a.id === "montagem"; })[0].itens);
+var Sa = Q(va, Oa);
+Qa += '<h3 id="' + Pa + '-material">' + Ra + ".2 Material</h3>" + (Sa.length ? Y(va, xa, Sa, "Material — " + m(Na.nome), "manual: material de " + Na.nome) : (Oa === "climatizacao" && va.k ? "<p>Equipamentos e linhas conforme o memorial descritivo.</p>" : '<p class="nota">O modelo não trouxe peças deste sistema na lista de material.</p>'));
+Qa += '<h3 id="' + Pa + '-ferramentas">' + Ra + ".3 Ferramentas e insumos</h3>" + Z(xa, Na.ferramentas);
+Qa += '<h3 id="' + Pa + '-cuidados">' + Ra + ".4 Cuidados por material e por peça</h3>" + (Na.materiais.length ? Na.materiais.map(function (_a) { return "<p><b>" + m(_a.nome) + "</b></p>" + Z(xa, _a.itens); }).join("") : '<p class="nota">Sem material definido.</p>');
+Na.pecas.forEach(function (_a) { if (_a.igualA || _a.montagem.length) Qa += "<p><b>" + m(_a.nome) + "</b>" + na(_a) + (_a.igualA ? ": montar como a peça “" + m(_a.igualA) + "”, acima." : "") + "</p>" + (_a.igualA ? "" : Z(xa, _a.montagem)); });
+var Ta = Na.secoes.filter(function (_a) { return _a.id === "teste"; })[0].itens;
+Qa += '<h3 id="' + Pa + '-testes">' + Ra + ".5 Testes</h3>" + Z(xa, Ta);
+var Ua = Na.secoes.filter(function (_a) { return _a.id === "limpeza"; })[0].itens;
+if (Ua.length) Qa += '<h3 id="' + Pa + '-limpeza">' + Ra + ".6 Limpeza e desinfecção</h3>" + Z(xa, Ua);
+var Va = za && za.normasDoSistema ? za.normasDoSistema(Oa) : [];
+if (Va.length) Qa += '<p class="nota">Normas deste sistema (edição vigente conferida na ficha da ABNT; no catálogo, buscar pelo número): ' + Va.map(function (_a) { return _(xa, _a); }).join(" · ") + "</p>";
+var Wa = za && za.videos ? za.videos(Oa) : [];
+if (Wa.length) Qa += '<p class="nota">Vídeos oficiais de instalação: ' + Wa.map(function (_a) { return xa.L.ext(_a.url, _a.fabricante + " — " + _a.titulo, "vídeo oficial (" + O(Oa) + ")"); }).join(" · ") + "</p>";
+var Xa = [{ nome: "Recebimento", itens: ["Material conforme a especificação (material, DN, classe e norma do produto)", "Armazenamento conforme a sequência de execução (item " + Ra + ".1)"] }];
+var Ya = Na.secoes.filter(function (_a) { return _a.id === "montagem"; })[0].itens.filter(function (_a) { return !_a.pend; });
+if (Ya.length) Xa.push({ nome: "Execução", itens: Ya.map(function (_a) { return ma(_a.texto); }) });
+var Za = Ta.filter(function (_a) { return !_a.pend; });
+if (Za.length) Xa.push({ nome: "Testes", itens: Za.map(function (_a) { return ma(_a.texto); }) });
+Xa.push({ nome: "Liberação", itens: ["Pendências da etapa resolvidas ou registradas", "Registro fotográfico e formulário de teste arquivados"] });
+Qa += '<h3 id="' + Pa + '-checklist">' + Ra + ".7 Checklist de inspeção</h3>" + la(xa, "Checklist de inspeção — " + m(Na.nome), Xa) +
+'<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
+xa.secao("man-sis-" + p(Oa), Na.nome, Qa);
+xa.secs[xa.secs.length - 1].sub = [{ id: Pa + "-montagem", titulo: "Sequência de execução" }, { id: Pa + "-material", titulo: "Material" }, { id: Pa + "-ferramentas", titulo: "Ferramentas e insumos" }, { id: Pa + "-cuidados", titulo: "Cuidados por material e por peça" }, { id: Pa + "-testes", titulo: "Testes" }, { id: Pa + "-checklist", titulo: "Checklist de inspeção" }];
+});
+if (i(i(va.r.sistemas).gas).trechos) da(va, xa);
+ga(va, xa, "manual");
+var Ba = ja(va), Ca = "";
+if (Ba.length) {
+Ca += "<p>Para cada ambiente: os aparelhos, os pontos de água e de esgoto que o cálculo definiu e o checklist de entrega. As decisões automáticas (alturas dos pontos, caixa sifonada, ventilação, esperas) trazem a fonte no memorial de cálculo.</p>";
+Ba.forEach(function (Na, Oa) {
+var Pa = "amb-" + p(Na.id);
+Ca += '<h3 id="' + Pa + '">@@N@@.' + (Oa + 1) + " " + m(Na.nome) + "</h3>" + ka(va, xa, "ambiente", { id: Pa, titulo: Na.nome });
+Ca += xa.tab("Aparelhos e pontos — " + m(Na.nome), ["Aparelho", "Água fria (ponto)", "Esgoto (ponto)", "Kit e decisões"],
+Na.itens.map(function (Qa) {
+var Ra = Qa.af, Sa = Qa.es;
+return F([E("<b>" + m(Qa.id) + "</b>" + (Qa.aparelho ? "<br><span class=\"nota\">" + m(Qa.aparelho) + "</span>" : "")),
+E(Ra ? (l(Ra.cota) ? "cota " + v(Ra.cota, t) + " m" : "") + (l(Ra.vazao_ls) ? (l(Ra.cota) ? "<br>" : "") + "vazão " + v(Ra.vazao_ls, t) + " L/s" : "") || "—" : "—"),
+E(Sa ? (l(Sa.uhc) ? "UHC " + v(Sa.uhc, 0) : "") + (l(Sa.dnMin) ? " · DN mín. " + v(Sa.dnMin, 0) : "") || "—" : "—"),
+E(Qa.kit ? m(Qa.kit.nome) + (Qa.kit.pendencias.length ? '<br><span class="pend">' + Qa.kit.pendencias.length + " pendência(s)</span>" : "") : "—")]);
+}), { classe: "compacta" });
+if (Na.decisoes.length) Ca += "<p><b>Decisões do ambiente:</b></p><ul>" + Na.decisoes.map(function (Qa) { return "<li>" + m(Qa) + "</li>"; }).join("") + "</ul>";
+Na.pendencias.forEach(function (Qa) { xa.pendencia(Na.nome + ": " + Qa, "decisão automática sem fonte (ver o memorial de cálculo)"); });
+Ca += la(xa, "Checklist de entrega — " + m(Na.nome), [{ nome: "Pontos", itens: ["Pontos de água e de esgoto na posição e na altura das pranchas", "Caixa sifonada, ralos e ventilação conforme as pranchas"] },
+{ nome: "Testes", itens: ["Estanqueidade da água fria do ambiente executada antes do revestimento (seção de testes da água fria)", "Ensaio do esgoto do ambiente executado (seção de testes do esgoto)"] },
+{ nome: "Aparelhos", itens: ["Aparelhos fixados, vedados e funcionando", "Sifões e fechos hídricos cheios na entrega"] }]) + '<div class="libera"><div>Executante</div><div>Fiscalização / responsável técnico</div><div>Data</div></div>';
+});
+xa.secao("man-ambientes", "Execução por ambiente", Ca);
+xa.secs[xa.secs.length - 1].sub = Ba.map(function (Na) { return { id: "amb-" + p(Na.id), titulo: Na.nome }; });
+}
+var Da = "";
+if (va.pranchas.length) {
+Da += "<p>As pranchas estão no arquivo <b>" + m(va.arqPranchas) + "</b>, que acompanha este manual na mesma pasta. Cada folha abaixo abre o PDF na página dela e lista os itens deste manual que remetem a ela.</p>";
+Da += xa.tab("Pranchas e detalhes", ["Folha", "Conteúdo", "Abrir", "Itens deste manual que remetem a esta folha"],
+va.pranchas.map(function (Na, Oa) {
+var Pa = "pr-" + p(Na.id), Qa = (xa.voltas || {})[Pa] || [];
+xa.L.alvo(Pa);
+return F([E("<b>" + m(Na.numero || Na.id) + "</b>"), E(m(Na.titulo)), E(xa.L.arquivo(va.arqPranchas, Oa + 1, "abrir a folha")), E(Qa.length ? Qa.map(function (Ra) { return xa.L.int(Ra.id, m(Ra.titulo)); }).join("<br>") : "—")], "", Pa);
+}), { classe: "compacta" });
+} else { Da += '<p><span class="pend">Pranchas não geradas nesta emissão.</span> Gere as pranchas para os links da execução apontarem para as folhas.</p>'; xa.pendencia("Pranchas do projeto", "as pranchas não foram geradas junto com este manual"); }
+xa.secao("man-pranchas", "Pranchas e detalhes", Da);
+var Ea = pa(va, xa), Fa = qa(va, xa);
+if (Ea || Fa) xa.secao("man-materiais", "Propriedades e peso do que foi instalado", Ea + Fa);
+var Ga = "<p>Instruções ao proprietário e ao usuário, por sistema. Registre cada manutenção no quadro do fim desta seção; a gestão da manutenção da edificação segue a " + _(xa, "ABNT NBR 5674") + " e o conteúdo deste manual, a " + _(xa, "ABNT NBR 14037") + ".</p>";
+ya.sistemas.forEach(function (Na, Oa) {
+var Pa = Na.secoes.filter(function (Sa) { return Sa.id === "uso"; })[0].itens, Qa = Na.secoes.filter(function (Sa) { return Sa.id === "manutencao"; })[0].itens, Ra = Na.secoes.filter(function (Sa) { return Sa.id === "limpeza"; })[0].itens;
+Ga += '<h3 id="uso-' + p(Na.chave) + '">@@N@@.' + (Oa + 1) + " " + m(Na.nome) + "</h3>";
+if (Pa.length) Ga += "<h4>Uso correto</h4>" + Z(xa, Pa);
+Na.materiais.forEach(function (Sa) { if (Sa.uso.length) Ga += "<h4>" + m(Sa.nome) + "</h4>" + Z(xa, Sa.uso); });
+Na.pecas.forEach(function (Sa) { if (Sa.uso.length) Ga += "<h4>" + m(Sa.nome) + "</h4>" + na(Sa, true) + Z(xa, Sa.uso); });
+if (Na.proprietario.length) Ga += "<h4>Limpeza das caixas e o que não descartar</h4>" + Z(xa, Na.proprietario);
+if (Qa.length) Ga += "<h4>Manutenção e periodicidade</h4>" + Z(xa, Qa);
+if (Ra.length && !Qa.length) Ga += "<h4>Limpeza</h4>" + Z(xa, Ra);
+});
+var Ha = []; for (var Ia = 0; Ia < 8; Ia++) Ha.push(F([E(""), E(""), E(""), E(""), E("")]));
+Ga += '<h3 id="uso-registro">Registro de manutenção</h3>' + xa.tab("Registro de manutenção", ["Data", "Sistema e serviço executado", "Empresa / profissional", "Próxima data", "Assinatura"], Ha, { classe: "chk" });
+xa.secao("man-uso", "Uso e manutenção — proprietário", Ga);
+var Ja = za && za.legal ? za.legal("cc618") : null;
+xa.secao("man-garantia", "Garantia e responsabilidades",
+"<p><b>Solidez e segurança.</b> Nos contratos de empreitada de edifícios ou outras construções consideráveis, o empreiteiro de materiais e execução responde, durante o prazo irredutível de cinco anos, pela solidez e segurança do trabalho, em razão dos materiais e do solo (" + (Ja ? xa.L.ext(Ja.url, "Código Civil, Lei 10.406/2002, art. 618", "garantia — Código Civil") : "Código Civil, Lei 10.406/2002, art. 618") + ").</p>" +
+"<p><b>Componentes.</b> Tubos, conexões, louças, metais e equipamentos têm o prazo e as condições do termo de garantia do fabricante, entregue com o produto; os prazos recomendados por sistema estão na " + _(xa, "ABNT NBR 17170") + ". A garantia do fabricante pode ser perdida sem a manutenção prevista no manual dele (ver a seção de uso e manutenção).</p>" +
+xa.tab("Responsabilidades", ["Parte", "Responsabilidade"], [
+F([E("<b>Projetista</b>"), E("O projeto e o cálculo, nos termos da ART, com as pendências declaradas no memorial de cálculo.")]),
+F([E("<b>Construtor / instalador</b>"), E("Executar conforme as pranchas e este manual, fazer e registrar os testes, preencher os checklists e entregar o cadastro como executado (as built).")]),
+F([E("<b>Proprietário / usuário</b>"), E("Usar e manter conforme este manual e os manuais dos fabricantes e registrar as manutenções no quadro deste manual.")])
+], { classe: "compacta" }));
+var Ka = {};
+ya.sistemas.forEach(function (Na) { Na.secoes.concat([{ itens: Na.ferramentas }, { itens: Na.proprietario }]).concat(Na.materiais, Na.materiais.map(function (Oa) { return { itens: Oa.uso }; }), Na.pecas.map(function (Oa) { return { itens: Oa.montagem.concat(Oa.uso) }; })).forEach(function (Oa) { c(Oa.itens).forEach(function (Pa) { c(Pa.fontes).forEach(function (Qa) { Ka[Qa.id] = Qa; }); }); }); });
+var La = Object.keys(Ka).map(function (Na) { var Oa = Ka[Na]; return F([E(m(Oa.doc)), E(m(Oa.tipo)), E(Oa.url ? xa.L.ext(Oa.url, "abrir o documento", "fonte: " + Oa.doc) : "—")]); });
+xa.secao("man-fontes", "Fontes e links", xa.tab("Fontes das instruções", ["Documento", "Tipo", "Link"], La, { classe: "compacta", vazio: "Nenhuma fonte citada." }) +
+(za && za.conferidoEm ? '<p class="nota">Links externos conferidos (resposta do servidor) em ' + m(za.conferidoEm) + ". Link que não respondeu foi retirado e consta nas pendências.</p>" : ""));
+xa.secaoPendencias("man-pendencias");
+xa.secaoTermo("man-termo", "O responsável técnico declara que este manual corresponde ao projeto e às fontes indicadas. Os itens pendentes não estão cobertos por esta declaração.");
+var Ma = xa.html();
+Ma.nome = "manual-execucao-e-uso-" + p(va.obraNome) + "-" + va.rev;
+Ma.ambientes = Ba.length;
+return Ma;
+}
+function sa(va) {
+var wa = k(va), xa = {}, ya, za = /\sid="([^"]+)"/g, Aa = 0, Ba = [], Ca = [];
+while ((ya = za.exec(wa))) xa[ya[1]] = 1;
+var Da = /<a\s[^>]*href="([^"]*)"/g;
+while ((ya = Da.exec(wa))) {
+var Ea = ya[1].replace(/&amp;/g, "&");
+if (Ea.charAt(0) === "#") { Aa++; if (!xa[Ea.slice(1)]) Ba.push(Ea); }
+else if (/^https?:/i.test(Ea)) { if (Ca.indexOf(Ea) < 0) Ca.push(Ea); }
+}
+return { internos: Aa, quebrados: Ba, externos: Ca };
+}
+function ta(va, wa) {
+va = va || {}; wa = wa || {};
+var xa = va.resultado;
+if (!xa || typeof xa !== "object" || !xa.sistemas) return { ok: false, motivo: "Dimensione primeiro: sem resultado de cálculo não há documento a gerar.", avisos: [] };
+var ya = N(va, wa), za = { ok: true, avisos: [] };
+function Aa(Ba, Ca) { try { return Ca(); } catch (Da) { za.avisos.push(Ba + ": " + (Da && Da.message ? Da.message : Da)); return { ok: false, motivo: (Da && Da.message) || String(Da), html: "" }; } }
+za.memorial = Aa("memorial de cálculo", function () { return $(ya, va); });
+za.descritivo = Aa("memorial descritivo", function () { return ha(ya); });
+za.manual = Aa("manual", function () { return ra(ya); });
+["memorial", "descritivo", "manual"].forEach(function (Ba) {
+var Ca = za[Ba];
+if (!Ca || !Ca.ok) { za.ok = false; za.avisos.push(Ba + ": " + ((Ca && Ca.motivo) || "falhou")); return; }
+if (/\b(undefined|NaN)\b/.test(Ca.html.replace(/<style[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " "))) za.avisos.push(Ba + ": o texto tem valor indefinido (defeito do gerador)");
+if (c(Ca.links && Ca.links.quebrados).length) za.avisos.push(Ba + ": " + Ca.links.quebrados.length + " link(s) interno(s) sem alvo");
+});
+za.situacao = ya.sit;
+za.pendencias = [].concat(c(za.descritivo && za.descritivo.pendencias), c(za.manual && za.manual.pendencias));
+za.links = { externos: n([].concat(c(za.memorial.links && za.memorial.links.externos), c(za.descritivo.links && za.descritivo.links.externos), c(za.manual.links && za.manual.links.externos))),
+falhos: [].concat(c(za.descritivo.links && za.descritivo.links.falhos), c(za.manual.links && za.manual.links.falhos)) };
+return za;
+}
+var ua = { VERSAO: 1, gerar: ta, verificarLinks: sa, situacao: B, ambientes: function (va) { return ja(N(va, {})); }, NOME_SIS: K };
+a.HidDocumentos = ua;
+if (typeof module !== "undefined" && module.exports) module.exports = ua;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

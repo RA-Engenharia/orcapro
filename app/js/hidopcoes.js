@@ -1,138 +1,102 @@
-/* =====================================================================
- * hidopcoes.js — AS OPÇÕES DO TRAÇADO LADO A LADO (26/12/2026). Global: HidOpcoes. ES5, puro.
- *
- * POR QUE: o Tab trocava uma opção pela outra e a pessoa tinha de lembrar os números da anterior. Aqui cada opção é medida na mesma régua e as medidas ficam
- * uma ao lado da outra: comprimento, conexões, choques, custo do orçamento do programa e a pressão no pior ponto.
- *
- * ⚠ NADA É ESTIMADO: o custo é o do orçamento do modelo (OrcModelo.doModelo), só das peças que a opção põe. O que não tem preço na base é CONTADO e aparece
- *   ("4 itens sem preço"); nunca vira zero calado nem código inventado. Sem a base carregada não há custo, e a linha diz isso.
- * ⚠ A INDICADA é a de menos defeito, não a mais barata: primeiro o que falta corrigir, depois os choques, a pressão, e só então o custo. Quem escolhe é a pessoa.
- *
- *   medir({ plano, estado, avaliarFam, indice, custo: { base, opcoes } | null }) → a medida de uma opção
- *   comparar([medida])                                                          → { melhor: { criterio: [índices] }, indicada, motivo }
- *   mini([medida], o)                                                           → ["<svg…>"] (a mesma escala nas opções; o que muda entre elas em destaque)
- * Teste: tools/test-hid-opcoes.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }   // hid:ok arredondamento a centavo
-  function virg(v, c) { return Number(v).toFixed(c).replace(".", ","); }
-  function reais(v) { var p = virg(v, 2).split(","); return "R$ " + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + p[1]; }   // hid:ok duas casas de centavo e o ponto de milhar
-  function achatar(L, out) { out = out || []; arr(L).forEach(function (o) { if (!o) return; if (o.op === "lote") achatar(o.ops, out); else out.push(o); }); return out; }
-
-  /* os ids que a opção põe (o que ela apaga não conta) */
-  function idsDe(plano) { var ids = {}; achatar(plano && plano.ops).forEach(function (o) { if (o.id == null) return; if (o.op === "apagar") delete ids[String(o.id)]; else ids[String(o.id)] = 1; }); return ids; }
-  function base(id) { return String(id).replace(/(#\d+|b)$/, ""); }   /* o trecho partido por um registro guarda o id do tubo */
-
-  /* o nome da opção: a estratégia dos cômodos que têm escolha; nos que só têm uma, a opção não muda nada */
-  function nomeDe(plano, indice) {
-    var n = {}, ord = [];
-    arr(plano && plano.ambientes).forEach(function (R) { var r = R && R.rota; if (!r || !(arr(r.nomes).length > 1)) return; if (!n[r.nome]) { n[r.nome] = 0; ord.push(r.nome); } n[r.nome]++; });
-    ord.sort(function (a, b) { return n[b] - n[a]; });
-    return ord[0] || "Opção " + (indice + 1);
-  }
-
-  function choques(plano, est, ids, avaliarFam) {
-    var H = dep("HidConflito", "./hidconflito.js"); if (!H || !H.entreTubos) return null;
-    var L = null; try { L = H.entreTubos(est, { novos: ids, avaliarFam: avaliarFam }); } catch (e) { L = null; } if (!L) return null;
-    var out = L.map(function (q) { return { texto: q.a.id + " atravessa " + q.b.id, x: q.x, y: q.y, z: q.z, elementos: [q.a.id, q.b.id] }; });
-    /* o tubo contra o pilar e a viga: os apontamentos que o plano já tem (a mesma régua da nota do traçado), sem auditar de novo */
-    arr(plano && plano.criterios && plano.criterios.apontamentos).forEach(function (a) { if (!/^(pilar|viga)$/.test(String((H.REGRAS || {})[a.regra]))) return; var p = a.ponto || {}; out.push({ texto: a.texto, x: p.x, y: p.y, z: p.z, elementos: arr(a.ids).map(String).concat(a.obstaculo != null ? [String(a.obstaculo)] : []) }); });
-    return out;
-  }
-
-  /* o motor guarda o código do aparelho; na tela vai o nome */
-  var NOME_AP = { bacia_valvula: "válvula de descarga", bacia_caixa_acoplada: "bacia com caixa acoplada", lavatorio: "lavatório", pia_cozinha: "pia de cozinha", maquina_lavar_roupa: "máquina de lavar roupa", mictorio: "mictório", chuveiro_eletrico: "chuveiro elétrico" };
-  function nomeAp(a) { return NOME_AP[a] || String(a || "").replace(/_/g, " "); }
-
-  /* o pior ponto: a menor folga entre a pressão dinâmica e a mínima do aparelho */
-  function pressao(m) {
-    var p = null; arr(m && m.pontos).forEach(function (q) { if (q.pdin == null || q.pmin == null || !isFinite(q.pdin) || !isFinite(q.pmin)) return; var f = q.pdin - q.pmin; if (!p || f < p.folga) p = { folga: f, pdin: q.pdin, pmin: q.pmin, aparelho: nomeAp(q.aparelho), famInst: q.famInst != null ? String(q.famInst) : null }; });
-    if (p) p.ok = p.folga >= -1e-6; return p;   // hid:ok tolerância de conta em ponto flutuante
-  }
-
-  function custo(est, ids, avaliarFam, c) {
-    var O = dep("OrcModelo", "./orcmodelo.js"), B = dep("BimInst", "./biminst.js"); if (!c || !c.base || !O || !O.doModelo) return null;
-    /* a conexão não é uma peça gravada: é de quem tem um tubo da opção nela */
-    var meus = {}, Rd = null; Object.keys(ids).forEach(function (k) { meus[k] = 1; });
-    try { Rd = B && B.rede ? B.rede(est, avaliarFam) : null; } catch (e) { Rd = null; }
-    arr(Rd && Rd.conexoes).concat(arr(Rd && Rd.luvasQto), arr(Rd && Rd.extrasQto)).forEach(function (x) { if (arr(x.ramos).some(function (r) { var t = r && r.trecho != null ? r.trecho : r; return ids[String(t)] || ids[base(t)]; })) meus[String(x.id)] = 1; });
-    var M = null; try { M = O.doModelo(est, avaliarFam, c.base, c.opcoes || {}); } catch (e2) { return null; }
-    var out = { total: 0, itens: 0, semPreco: [] };
-    /* a PARTE leva o id do dono antes dos dois-pontos (os 2 adaptadores do registro "rg-1:ad1", a bucha da junção "n12:bucha"): sem isso ficavam fora da conta */
-    function meu(id) { id = String(id); if (meus[id] || ids[base(id)]) return true; var i = id.lastIndexOf(":"); return i > 0 && meu(id.slice(0, i)); }
-    arr(M && M.elementos).forEach(function (el) {
-      if (!meu(el.id)) return;
-      arr(el.linhas).forEach(function (l) {
-        if (l.status === "fora-escopo") return; out.itens++;
-        if (l.status === "ok" && !l.semPrecoBase && l.custo) out.total += num(l.custo.total, 0); else out.semPreco.push(l.descricao || l.codigo || String(el.id));
-      });
-    });
-    out.total = r2(out.total); return out;
-  }
-
-  function medir(e) {
-    var P = e.plano, ids = idsDe(P), R = (P && P.resumo) || {}, i = num(e.indice, 0), est = e.estado;
-    return { indice: i, nome: nomeDe(P, i), metros: num(R.metros, 0), conexoes: num(R.conexoes, 0), choques: choques(P, est, ids, e.avaliarFam), pressao: pressao(P && P.pressaoMedida), custo: custo(est, ids, e.avaliarFam, e.custo),
-             corrigir: num(P && P.aCorrigir, 0), nota: P && P.criterios ? num(P.criterios.nota, null) : null,
-             desenho: arr(est && est.instalacoes && est.instalacoes.trechos).filter(function (t) { return ids[String(t.id)] || ids[base(t.id)]; }).map(function (t) { return { sistema: t.sistema, dn: num(t.dn, 0), p1: t.p1, p2: t.p2 }; }),
-             paredes: arr(est && est.caixas).filter(function (c) { return c && c.tipo === "parede"; }) };
-  }
-
-  /* ----------------------------------------------------------- COMPARAR */
-  var CRIT = [
-    { k: "corrigir", v: function (m) { return m.corrigir; }, txt: function (m) { return m.corrigir ? m.corrigir + " ponto(s) a corrigir no traçado" : "nada a corrigir no traçado"; } },
-    { k: "choques", v: function (m) { return m.choques ? m.choques.length : null; }, txt: function (m) { return m.choques.length ? m.choques.length + " choque(s)" : "nenhum choque"; } },
-    { k: "pressaoRuim", v: function (m) { return m.pressao ? (m.pressao.ok ? 0 : 1) : null; }, txt: function (m) { return m.pressao.ok ? "pressão acima da mínima em todos os pontos" : "pressão abaixo da mínima (" + (m.pressao.aparelho || "pior ponto") + ")"; } },
-    /* ⚠ o custo só decide quando as opções têm o mesmo tanto de itens sem preço: a que tem mais itens fora da conta pareceria mais barata */
-    { k: "custo", v: function (m) { return m.custo ? m.custo.total : null; }, txt: function (m) { return reais(m.custo.total); }, pode: function (L) { return L.every(function (m) { return m.custo && m.custo.semPreco.length === L[0].custo.semPreco.length; }); } },
-    { k: "conexoes", v: function (m) { return m.conexoes; }, txt: function (m) { return m.conexoes + " conexões"; } },
-    { k: "metros", v: function (m) { return m.metros; }, txt: function (m) { return virg(m.metros, 1) + " m de tubo"; } }
-  ];
-  function menores(L, f) { var v = L.map(f); if (v.some(function (x) { return x == null; })) return []; var mn = Math.min.apply(null, v), out = []; v.forEach(function (x, i) { if (Math.abs(x - mn) < 1e-9) out.push(i); }); return out.length === L.length ? [] : out; }   // hid:ok tolerância de conta em ponto flutuante. Todas iguais: nenhuma se destaca
-  function comparar(L) {
-    L = arr(L); var out = { melhor: {}, indicada: L.length ? 0 : null, motivo: "" }; if (L.length < 2) return out;   // hid:ok comparar pede duas
-    out.melhor.metros = menores(L, function (m) { return m.metros; }); out.melhor.conexoes = menores(L, function (m) { return m.conexoes; }); out.melhor.corrigir = menores(L, function (m) { return m.corrigir; });
-    out.melhor.choques = menores(L, function (m) { return m.choques ? m.choques.length : null; }); out.melhor.custo = menores(L, function (m) { return m.custo ? m.custo.total : null; });
-    out.melhor.pressao = menores(L, function (m) { return m.pressao ? -m.pressao.folga : null; });
-    var vivas = L.map(function (m, i) { return i; }), dec = null;
-    CRIT.forEach(function (c) {
-      if (vivas.length < 2) return; var S = vivas.map(function (i) { return L[i]; }); if (c.pode && !c.pode(S)) return;   // hid:ok sobrou uma: decidido
-      var m = menores(S, c.v); if (!m.length) return; var ganha = m.map(function (j) { return vivas[j]; }), perde = vivas.filter(function (i) { return ganha.indexOf(i) < 0; }); dec = { c: c, contra: perde[0] }; vivas = ganha;
-    });
-    out.indicada = vivas[0];
-    out.motivo = dec ? dec.c.txt(L[vivas[0]]) + " (na opção " + (L[dec.contra].indice + 1) + ", " + dec.c.txt(L[dec.contra]) + ")" : "as opções empatam em tudo o que é medido";
-    /* ⚠ a indicada pode ganhar no traçado e ainda ter ponto sem pressão (as duas, em geral: a caixa está baixa). Sem isto a frase dizia "nada a corrigir" ao lado de 23 kPa em vermelho */
-    var pi = L[vivas[0]].pressao; if (pi && !pi.ok && !(dec && dec.c.k === "pressaoRuim")) out.motivo += ". Mas a pressão no pior ponto" + (pi.aparelho ? " (" + pi.aparelho + ")" : "") + " fica abaixo da mínima: " + virg(pi.pdin, 1) + " de " + virg(pi.pmin, 0) + " kPa";
-    return out;
-  }
-
-  /* -------------------------------------------------------- A MINIATURA
-   * Vista em perspectiva isométrica das opções, na MESMA escala. O tubo que é igual em todas fica apagado; o que muda, forte: sem isso as duas figuras pareciam a mesma. */
-  var C30 = Math.cos(Math.PI / 6), S30 = 0.5;   // hid:ok isométrica
-  function iso(p) { return { x: (p.x - p.z) * C30, y: (p.x + p.z) * S30 - p.y }; }
-  function chave(t) { function q(p) { return [p.x, p.y, p.z].map(function (v) { return Math.round(v * 100); }).join(","); } var a = q(t.p1), b = q(t.p2); return t.sistema + t.dn + (a < b ? a + "|" + b : b + "|" + a); }   // hid:ok igual a menos de 1 cm
-  function mini(L, o) {
-    o = o || {}; L = arr(L); var W = num(o.larg, 150), H = num(o.alt, 104), n = {}, Bx = [Infinity, Infinity, -Infinity, -Infinity], HC = dep("HidCores", "./bimcoreshid.js");   // hid:ok px da miniatura
-    L.forEach(function (m) { var v = {}; m.desenho.forEach(function (t) { var k = chave(t); if (!v[k]) { v[k] = 1; n[k] = (n[k] || 0) + 1; } [t.p1, t.p2].forEach(function (p) { var q = iso(p); Bx = [Math.min(Bx[0], q.x), Math.min(Bx[1], q.y), Math.max(Bx[2], q.x), Math.max(Bx[3], q.y)]; }); }); });   // hid:ok os quatro lados da moldura
-    if (!isFinite(Bx[0])) return L.map(function () { return ""; });
-    var mg = 6, esc = Math.min((W - 2 * mg) / Math.max(0.5, Bx[2] - Bx[0]), (H - 2 * mg) / Math.max(0.5, Bx[3] - Bx[1])), ox = (W - (Bx[2] - Bx[0]) * esc) / 2 - Bx[0] * esc, oy = (H - (Bx[3] - Bx[1]) * esc) / 2 - Bx[1] * esc;   // hid:ok margem em px e tamanho mínimo da figura
-    function pt(p) { var q = iso(p); return (q.x * esc + ox).toFixed(1) + " " + (q.y * esc + oy).toFixed(1); }
-    return L.map(function (m) {
-      var h = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Opção ' + (m.indice + 1) + '" preserveAspectRatio="xMidYMid meet">', pr = "";
-      m.paredes.forEach(function (c) { var a = num(c.rot, num(c.rotY, 0)), l = num(c.comprimento, 0) / 2, y = num(c.cy, 0) - num(c.altura, 0) / 2, p = { x: c.cx - Math.cos(a) * l, y: y, z: c.cz + Math.sin(a) * l }, q = { x: c.cx + Math.cos(a) * l, y: y, z: c.cz - Math.sin(a) * l }; if (l > 0 && [p.x, p.z, q.x, q.z].every(isFinite)) pr += "M" + pt(p) + "L" + pt(q); });
-      if (pr) h += '<path d="' + pr + '" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="1.5"/>';
-      m.desenho.slice().sort(function (a, b) { return (n[chave(a)] < L.length ? 1 : 0) - (n[chave(b)] < L.length ? 1 : 0); }).forEach(function (t) {
-        var igual = L.length > 1 && n[chave(t)] === L.length; h += '<path d="M' + pt(t.p1) + "L" + pt(t.p2) + '" fill="none" stroke-linecap="round" stroke="' + ((HC && HC.doSistema && HC.doSistema(t.sistema)) || "#888") + '" stroke-width="' + (igual ? 1 : t.dn >= 75 ? 2.6 : 1.9) + '"' + (igual ? ' stroke-opacity=".32"' : "") + "/>";   // hid:ok traço da figura em px
-      });
-      return h + "</svg>";
-    });
-  }
-
-  var HidOpcoes = { VERSAO: 1, medir: medir, comparar: comparar, mini: mini, reais: reais, _int: { idsDe: idsDe, nomeDe: nomeDe, pressao: pressao, menores: menores } };
-  global.HidOpcoes = HidOpcoes;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidOpcoes;
+/*RA:10dbf012b9ddc8a3d0af2a85720888d3:9499c2b752f08700abcf4d89ad554947*/
+(function (a) {
+"use strict";
+function b(A, B) { if (a[A]) return a[A]; if (typeof require === "function") { try { return require(B); } catch (C) {} } return null; }
+function c(A) { return Array.isArray(A) ? A : []; }
+function d(A, B) { var C = Number(A); return A != null && A !== "" && isFinite(C) ? C : B; }
+function e(A) { return Math.round(A * 100) / 100; }
+function f(A, B) { return Number(A).toFixed(B).replace(".", ","); }
+function g(A) { var B = f(A, 2).split(","); return "R$ " + B[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + B[1]; }
+function h(A, B) { B = B || []; c(A).forEach(function (C) { if (!C) return; if (C.op === "lote") h(C.ops, B); else B.push(C); }); return B; }
+function i(A) { var B = {}; h(A && A.ops).forEach(function (C) { if (C.id == null) return; if (C.op === "apagar") delete B[String(C.id)]; else B[String(C.id)] = 1; }); return B; }
+function j(A) { return String(A).replace(/(#\d+|b)$/, ""); }
+function k(A, B) {
+var C = {}, D = [];
+c(A && A.ambientes).forEach(function (E) { var F = E && E.rota; if (!F || !(c(F.nomes).length > 1)) return; if (!C[F.nome]) { C[F.nome] = 0; D.push(F.nome); } C[F.nome]++; });
+D.sort(function (E, F) { return C[F] - C[E]; });
+return D[0] || "Opção " + (B + 1);
+}
+function l(A, B, C, D) {
+var E = b("HidConflito", "./hidconflito.js"); if (!E || !E.entreTubos) return null;
+var F = null; try { F = E.entreTubos(B, { novos: C, avaliarFam: D }); } catch (H) { F = null; } if (!F) return null;
+var G = F.map(function (H) { return { texto: H.a.id + " atravessa " + H.b.id, x: H.x, y: H.y, z: H.z, elementos: [H.a.id, H.b.id] }; });
+c(A && A.criterios && A.criterios.apontamentos).forEach(function (H) { if (!/^(pilar|viga)$/.test(String((E.REGRAS || {})[H.regra]))) return; var I = H.ponto || {}; G.push({ texto: H.texto, x: I.x, y: I.y, z: I.z, elementos: c(H.ids).map(String).concat(H.obstaculo != null ? [String(H.obstaculo)] : []) }); });
+return G;
+}
+var m = { bacia_valvula: "válvula de descarga", bacia_caixa_acoplada: "bacia com caixa acoplada", lavatorio: "lavatório", pia_cozinha: "pia de cozinha", maquina_lavar_roupa: "máquina de lavar roupa", mictorio: "mictório", chuveiro_eletrico: "chuveiro elétrico" };
+function n(A) { return m[A] || String(A || "").replace(/_/g, " "); }
+function o(A) {
+var B = null; c(A && A.pontos).forEach(function (C) { if (C.pdin == null || C.pmin == null || !isFinite(C.pdin) || !isFinite(C.pmin)) return; var D = C.pdin - C.pmin; if (!B || D < B.folga) B = { folga: D, pdin: C.pdin, pmin: C.pmin, aparelho: n(C.aparelho), famInst: C.famInst != null ? String(C.famInst) : null }; });
+if (B) B.ok = B.folga >= -1e-6; return B;
+}
+function p(A, B, C, D) {
+var E = b("OrcModelo", "./orcmodelo.js"), F = b("BimInst", "./biminst.js"); if (!D || !D.base || !E || !E.doModelo) return null;
+var G = {}, H = null; Object.keys(B).forEach(function (L) { G[L] = 1; });
+try { H = F && F.rede ? F.rede(A, C) : null; } catch (L) { H = null; }
+c(H && H.conexoes).concat(c(H && H.luvasQto), c(H && H.extrasQto)).forEach(function (L) { if (c(L.ramos).some(function (M) { var N = M && M.trecho != null ? M.trecho : M; return B[String(N)] || B[j(N)]; })) G[String(L.id)] = 1; });
+var I = null; try { I = E.doModelo(A, C, D.base, D.opcoes || {}); } catch (L) { return null; }
+var J = { total: 0, itens: 0, semPreco: [] };
+function K(L) { L = String(L); if (G[L] || B[j(L)]) return true; var M = L.lastIndexOf(":"); return M > 0 && K(L.slice(0, M)); }
+c(I && I.elementos).forEach(function (L) {
+if (!K(L.id)) return;
+c(L.linhas).forEach(function (M) {
+if (M.status === "fora-escopo") return; J.itens++;
+if (M.status === "ok" && !M.semPrecoBase && M.custo) J.total += d(M.custo.total, 0); else J.semPreco.push(M.descricao || M.codigo || String(L.id));
+});
+});
+J.total = e(J.total); return J;
+}
+function q(A) {
+var B = A.plano, C = i(B), D = (B && B.resumo) || {}, E = d(A.indice, 0), F = A.estado;
+return { indice: E, nome: k(B, E), metros: d(D.metros, 0), conexoes: d(D.conexoes, 0), choques: l(B, F, C, A.avaliarFam), pressao: o(B && B.pressaoMedida), custo: p(F, C, A.avaliarFam, A.custo),
+corrigir: d(B && B.aCorrigir, 0), nota: B && B.criterios ? d(B.criterios.nota, null) : null,
+desenho: c(F && F.instalacoes && F.instalacoes.trechos).filter(function (G) { return C[String(G.id)] || C[j(G.id)]; }).map(function (G) { return { sistema: G.sistema, dn: d(G.dn, 0), p1: G.p1, p2: G.p2 }; }),
+paredes: c(F && F.caixas).filter(function (G) { return G && G.tipo === "parede"; }) };
+}
+var r = [
+{ k: "corrigir", v: function (A) { return A.corrigir; }, txt: function (A) { return A.corrigir ? A.corrigir + " ponto(s) a corrigir no traçado" : "nada a corrigir no traçado"; } },
+{ k: "choques", v: function (A) { return A.choques ? A.choques.length : null; }, txt: function (A) { return A.choques.length ? A.choques.length + " choque(s)" : "nenhum choque"; } },
+{ k: "pressaoRuim", v: function (A) { return A.pressao ? (A.pressao.ok ? 0 : 1) : null; }, txt: function (A) { return A.pressao.ok ? "pressão acima da mínima em todos os pontos" : "pressão abaixo da mínima (" + (A.pressao.aparelho || "pior ponto") + ")"; } },
+{ k: "custo", v: function (A) { return A.custo ? A.custo.total : null; }, txt: function (A) { return g(A.custo.total); }, pode: function (A) { return A.every(function (B) { return B.custo && B.custo.semPreco.length === A[0].custo.semPreco.length; }); } },
+{ k: "conexoes", v: function (A) { return A.conexoes; }, txt: function (A) { return A.conexoes + " conexões"; } },
+{ k: "metros", v: function (A) { return A.metros; }, txt: function (A) { return f(A.metros, 1) + " m de tubo"; } }
+];
+function s(A, B) { var C = A.map(B); if (C.some(function (F) { return F == null; })) return []; var D = Math.min.apply(null, C), E = []; C.forEach(function (F, G) { if (Math.abs(F - D) < 1e-9) E.push(G); }); return E.length === A.length ? [] : E; }
+function t(A) {
+A = c(A); var B = { melhor: {}, indicada: A.length ? 0 : null, motivo: "" }; if (A.length < 2) return B;
+B.melhor.metros = s(A, function (F) { return F.metros; }); B.melhor.conexoes = s(A, function (F) { return F.conexoes; }); B.melhor.corrigir = s(A, function (F) { return F.corrigir; });
+B.melhor.choques = s(A, function (F) { return F.choques ? F.choques.length : null; }); B.melhor.custo = s(A, function (F) { return F.custo ? F.custo.total : null; });
+B.melhor.pressao = s(A, function (F) { return F.pressao ? -F.pressao.folga : null; });
+var C = A.map(function (F, G) { return G; }), D = null;
+r.forEach(function (F) {
+if (C.length < 2) return; var G = C.map(function (K) { return A[K]; }); if (F.pode && !F.pode(G)) return;
+var H = s(G, F.v); if (!H.length) return; var I = H.map(function (K) { return C[K]; }), J = C.filter(function (K) { return I.indexOf(K) < 0; }); D = { c: F, contra: J[0] }; C = I;
+});
+B.indicada = C[0];
+B.motivo = D ? D.c.txt(A[C[0]]) + " (na opção " + (A[D.contra].indice + 1) + ", " + D.c.txt(A[D.contra]) + ")" : "as opções empatam em tudo o que é medido";
+var E = A[C[0]].pressao; if (E && !E.ok && !(D && D.c.k === "pressaoRuim")) B.motivo += ". Mas a pressão no pior ponto" + (E.aparelho ? " (" + E.aparelho + ")" : "") + " fica abaixo da mínima: " + f(E.pdin, 1) + " de " + f(E.pmin, 0) + " kPa";
+return B;
+}
+var u = Math.cos(Math.PI / 6), v = 0.5;
+function w(A) { return { x: (A.x - A.z) * u, y: (A.x + A.z) * v - A.y }; }
+function x(A) { function B(E) { return [E.x, E.y, E.z].map(function (F) { return Math.round(F * 100); }).join(","); } var C = B(A.p1), D = B(A.p2); return A.sistema + A.dn + (C < D ? C + "|" + D : D + "|" + C); }
+function y(A, B) {
+B = B || {}; A = c(A); var C = d(B.larg, 150), D = d(B.alt, 104), E = {}, F = [Infinity, Infinity, -Infinity, -Infinity], G = b("HidCores", "./bimcoreshid.js");
+A.forEach(function (M) { var N = {}; M.desenho.forEach(function (O) { var P = x(O); if (!N[P]) { N[P] = 1; E[P] = (E[P] || 0) + 1; } [O.p1, O.p2].forEach(function (Q) { var R = w(Q); F = [Math.min(F[0], R.x), Math.min(F[1], R.y), Math.max(F[2], R.x), Math.max(F[3], R.y)]; }); }); });
+if (!isFinite(F[0])) return A.map(function () { return ""; });
+var H = 6, I = Math.min((C - 2 * H) / Math.max(0.5, F[2] - F[0]), (D - 2 * H) / Math.max(0.5, F[3] - F[1])), J = (C - (F[2] - F[0]) * I) / 2 - F[0] * I, K = (D - (F[3] - F[1]) * I) / 2 - F[1] * I;
+function L(M) { var N = w(M); return (N.x * I + J).toFixed(1) + " " + (N.y * I + K).toFixed(1); }
+return A.map(function (M) {
+var N = '<svg viewBox="0 0 ' + C + " " + D + '" role="img" aria-label="Opção ' + (M.indice + 1) + '" preserveAspectRatio="xMidYMid meet">', O = "";
+M.paredes.forEach(function (P) { var Q = d(P.rot, d(P.rotY, 0)), R = d(P.comprimento, 0) / 2, S = d(P.cy, 0) - d(P.altura, 0) / 2, T = { x: P.cx - Math.cos(Q) * R, y: S, z: P.cz + Math.sin(Q) * R }, U = { x: P.cx + Math.cos(Q) * R, y: S, z: P.cz - Math.sin(Q) * R }; if (R > 0 && [T.x, T.z, U.x, U.z].every(isFinite)) O += "M" + L(T) + "L" + L(U); });
+if (O) N += '<path d="' + O + '" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="1.5"/>';
+M.desenho.slice().sort(function (P, Q) { return (E[x(P)] < A.length ? 1 : 0) - (E[x(Q)] < A.length ? 1 : 0); }).forEach(function (P) {
+var Q = A.length > 1 && E[x(P)] === A.length; N += '<path d="M' + L(P.p1) + "L" + L(P.p2) + '" fill="none" stroke-linecap="round" stroke="' + ((G && G.doSistema && G.doSistema(P.sistema)) || "#888") + '" stroke-width="' + (Q ? 1 : P.dn >= 75 ? 2.6 : 1.9) + '"' + (Q ? ' stroke-opacity=".32"' : "") + "/>";
+});
+return N + "</svg>";
+});
+}
+var z = { VERSAO: 1, medir: q, comparar: t, mini: y, reais: g, _int: { idsDe: i, nomeDe: k, pressao: o, menores: s } };
+a.HidOpcoes = z;
+if (typeof module !== "undefined" && module.exports) module.exports = z;
 })(typeof window !== "undefined" ? window : globalThis);

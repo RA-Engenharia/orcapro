@@ -1,1355 +1,1177 @@
-/* =====================================================================
- * bimapresentacaoui.js — a TELA do ANTES / DEPOIS e da APRESENTAÇÃO DA REFORMA.
- *
- * O que decide é o motor puro js/bimapresentacao.js; as fases e o filtro de fase são os do
- * js/bimfases.js + js/bimp10ui.js (BimP10UI.definirModo/definirVista) — aqui não há um segundo jeito de
- * filtrar. Este arquivo só faz a fiação e a cena:
- *
- *  1. CONTROLE ANTES · OBRA · DEPOIS · COMPARAR na barra da vista (a mesma barra da {3D} e das plantas 2D),
- *     com atalho Alt+1…4. Só aparece quando o modelo tem fases. COMPARAR = a RÉGUA antes × depois da apresentação (item 2,
- *     o "comparar livre"): a apresentação abre direto no fim, parada; arrasta-se a alça ⇔ e gira-se a vista. É um componente
- *     só (21/10/2026) — a cortina antiga, em tela, com desenho duplo, saiu.
- *  2. APRESENTAÇÃO DA REFORMA — DENTRO DA VISTA 3D (20/10/2026: "não precisa abrir uma nova tela"): a interface recolhe
- *     (Recolher), a câmera faz um percurso suave com enquadramento por capítulo, legendas no terço inferior e contadores;
- *     a planta no chão, as paredes que sobem, a demolição, a construção, os acabamentos e o FECHO: a casa pronta em órbita,
- *     o DISSOLVE para o antes, a CORTINA 3D (plano de recorte que atravessa o modelo com uma linha luminosa) e o COMPARAR,
- *     em que o usuário arrasta a linha e gira a vista.
- *     Tudo é função do tempo t (arrastar a barra de tempo funciona em qualquer ponto). Sai restaurando a
- *     cena EXATAMENTE como estava (visibilidade, matrizes, materiais, câmera, estilo, vista de fase).
- *  3. EXPORTAR VÍDEO: 1920×1080, WebM (ou MP4 se o navegador gravar), quadro a quadro com tempo fixo.
- *
- * ⚠ AS PEÇAS DO EDITOR SÓ APARECEM NA TELA PELA MALHA MESCLADA (js/bimagreg.js, vértices com a matriz assada):
- *   mexer na matriz ou na visibilidade da peça não muda nada ali. Quem anima (a apresentação) marca a
- *   peça com userData._solta — o mesmo marcador da folha de porta aberta —, e ela passa a ser desenhada POR SI,
- *   fora do mesclado. Ao sair, o marcador sai e o mesclado volta sozinho.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var AP = function () { return global.BimApresentacao || null; };
-  var P10 = function () { return global.BimP10UI || null; };
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", 7000); } catch (e) {} }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-  function lerp(a, b, u) { return a + (b - a) * u; }
-  function suave(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
-  function saidaCubica(x) { x = clamp(x, 0, 1); var u = 1 - x; return 1 - u * u * u; }
-  function entradaCubica(x) { x = clamp(x, 0, 1); return x * x * x; }
-  function saidaElastica(x) { x = clamp(x, 0, 1); var c1 = 1.70158, c3 = c1 + 1, u = x - 1; return 1 + c3 * u * u * u + c1 * u * u; }   /* easeOutBack: passa um pouco e volta */
-  function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-  function num1(v) { var n = Number(v); return isFinite(n) ? n.toFixed(1).replace(".", ",") : "—"; }
-  function inteiro(v) { return String(Math.round(Number(v) || 0)); }
-
-  /* o que o BIM entrega da cena (js/bim.js › cenaApresentacao) — inclusive o THREE (o BIM é módulo: o THREE não é global) */
-  function cena() { try { return global.BIM && global.BIM.cenaApresentacao ? global.BIM.cenaApresentacao() : null; } catch (e) { return null; } }
-  function THR() { var c = cena(); return c ? c.THREE : null; }
-  function modeloEditor(c) { if (!c) return null; for (var i = 0; i < c.modelos.length; i++) if (c.modelos[i].editor) return c.modelos[i]; return null; }
-
-  /* ================================================================== A CENA: peças desenhadas por si */
-  var Assumir = {
-    /* marca as malhas do modelo do editor como "soltas" (fora do mesclado) — idempotente; devolve a lista */
-    _mo: null, _n: 0, _lista: [],
-    pegar: function (mo) {
-      var l = [];
-      if (!mo || !mo.grupo) return l;
-      mo.grupo.children.forEach(function (m) {
-        if (!m.isMesh || m.userData.expressID == null) return;
-        if (!m.userData._apSolta) { m.userData._apSolta = m.userData._solta ? 2 : 1; m.userData._solta = true; }
-        m.layers.enable(0);
-        l.push(m);
-      });
-      this._lista = l;
-      return l;
-    },
-    soltar: function (mo) {
-      if (!mo || !mo.grupo) return;
-      mo.grupo.children.forEach(function (m) {
-        if (!m.isMesh || !m.userData._apSolta) return;
-        if (m.userData._apSolta === 1) delete m.userData._solta;
-        delete m.userData._apSolta;
-      });
-      this._lista = [];
-    }
-  };
-
-  /* ================================================================== O CONTROLE NA BARRA DA VISTA */
-  var CSS_CTL =
-    ".rv-ad{display:inline-flex;align-items:center;gap:2px;margin-left:10px;padding:0 4px 0 8px;border-left:1px solid rgba(127,127,127,.35)}" +
-    ".rv-ad[hidden]{display:none!important}" +
-    ".rv-ad .rv-ad-rot{font-size:11px;opacity:.7;margin-right:4px;white-space:nowrap}" +
-    ".rv-ad button{border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-size:12px;padding:1px 8px;border-radius:11px;cursor:pointer;white-space:nowrap}" +
-    ".rv-ad button:hover{background:rgba(127,127,127,.18)}" +
-    ".rv-ad button[aria-pressed=true]{background:#1a6cb5;color:#fff;border-color:#1a6cb5}" +
-    ".rv-ad button[data-ad=obra][aria-pressed=true]{background:#d4342a;border-color:#d4342a}" +
-    ".rv-ad button[data-ad=depois][aria-pressed=true]{background:#2e9e5b;border-color:#2e9e5b}" +
-    ".rv-ad button[data-ad=apresentar]{font-weight:600}";
-  function injetarCss() {
-    if (document.getElementById("bim-ad-estilo")) return;
-    var st = document.createElement("style"); st.id = "bim-ad-estilo"; st.textContent = CSS_CTL; document.head.appendChild(st);
-  }
-
-  var Ui = {
-    _ctl: null, _G: null,
-    Assumir: Assumir,
-    ativo: previa,
-    estado: function () { var p = P10(); return p ? p.estado() : null; },
-    temFases: function () { var a = AP(), st = this.estado(); return !!(a && st && a.temFases(st)); },
-    modo: function () { var p = P10(); return p ? p.modo() : null; },
-
-    /* o botão da barra da vista (js/bimshell.js › _vistabar chama isto, como faz com as Cores) */
-    botaoBarra: function (el, ico) {
-      var self = this, a = AP(); if (!a) return null;
-      injetarCss();
-      var box = el("span", "rv-ad"); box.setAttribute("data-rv-ad", "1"); box.hidden = true;
-      var rot = el("span", "rv-ad-rot", "Reforma"); box.appendChild(rot);
-      a.MODOS.forEach(function (m) {
-        var b = el("button", null, m.id === "comparar" ? "⇔ " + m.rotulo : m.rotulo);
-        b.type = "button"; b.setAttribute("data-ad", m.id); b.title = m.dica; b.setAttribute("aria-label", m.rotulo + " — " + m.dica); b.setAttribute("aria-pressed", "false");
-        b.onclick = function () { self.definirModo(m.id); };
-        box.appendChild(b);
-      });
-      var ap = el("button", null, "▶ Apresentar");
-      ap.type = "button"; ap.setAttribute("data-ad", "apresentar"); ap.title = "Apresentação da reforma: a planta, a demolição e a construção em animação, para o cliente, dentro da própria vista (exporta vídeo)";
-      ap.onclick = function () { self.iniciar(); };
-      box.appendChild(ap);
-      this._ctl = box;
-      this.atualizar();
-      return box;
-    },
-    /* mostra o controle quando o modelo tem fases; marca o modo da vista */
-    atualizar: function () {
-      var box = this._ctl; if (!box) return;
-      var tem = false; try { tem = this.temFases(); } catch (e) {}
-      box.hidden = !tem;
-      var m = tem ? this.modo() : null, a = AP(), st = this.estado(), rs = null;
-      Array.prototype.forEach.call(box.querySelectorAll("[data-ad]"), function (b) { var k = b.getAttribute("data-ad"); if (k !== "apresentar") b.setAttribute("aria-pressed", k === m ? "true" : "false"); });
-      if (tem && a) {
-        try { var escR = null; try { escR = P10().vista().escolha || null; } catch (eV) {} rs = a.resumo(st, P10().deps(), escR); } catch (e2) { rs = null; }
-        var bo = box.querySelector('[data-ad="obra"]');
-        if (bo && rs) bo.title = "Obra: " + rs.demolir.n + " peça(s) a demolir (" + num1(rs.demolir.area) + " m²) em vermelho · " + rs.novas.n + " nova(s) (" + num1(rs.novas.area) + " m²) destacadas · " + rs.existentes.n + " que ficam em meio-tom. (Alt+2)";
-      }
-    },
-    /* chamado pelo BimP10UI depois de cada reconstrução do modelo do editor */
-    aoRebuild: function () {
-      this.atualizar();
-      this._sincronizarComparar();
-    },
-    /* a vista de fase mudou (qualquer caminho): repinta o controle */
-    aoVista: function () {
-      this.atualizar();
-      this._sincronizarComparar();
-    },
-    /* COMPARAR é UM componente só (21/10/2026): a régua antes × depois da apresentação (plano de recorte no mundo, moldura,
-       alça ⇔ com ANTES/DEPOIS, vista que gira). A cortina antiga (desenho duplo em tela) saiu. Uma vista de fase gravada no
-       modo antigo "comparar" volta ao Depois e abre a régua nova. */
-    _sincronizarComparar: function () {
-      if (Apres.ativa || this.modo() !== "comparar" || !this.temFases()) return;
-      var p = P10(); if (!p) return;
-      p.definirModo("depois");
-      this.comparar();
-    },
-    /* a régua antes × depois: a apresentação aberta direto no fim, parada (✕ Sair ou Esc devolvem a vista como estava) */
-    comparar: function () {
-      if (Apres.ativa) return null;
-      if (!this.temFases()) { toast(AP() ? AP().MENSAGEM_SEM_FASES : "Sem fases.", "aviso"); return null; }
-      /* a régua é do 3D: com uma planta na frente, leva à {3D} primeiro */
-      try { var G = this._G || global.Gestao, at = G && G._bimVxEst ? G._bimVxEst().ativa : "3d"; if (at && at !== "3d" && G._bimVxAtivar) G._bimVxAtivar("3d"); } catch (eV) {}
-      var r = Apres.iniciar({ comparar: true });
-      if (r && r.ok) status("Antes × Depois: arraste a alça ⇔ para comparar (à esquerda o ANTES, à direita o DEPOIS) e gire a vista com o mouse. Esc sai.");
-      return r;
-    },
-    definirModo: function (modo) {
-      var p = P10();
-      if (!p) return null;
-      if (Apres.ativa) return null;
-      if (!this.temFases()) { toast(AP() ? AP().MENSAGEM_SEM_FASES : "Sem fases.", "aviso"); return null; }
-      if (modo === "comparar") return this.comparar();
-      var r = p.definirModo(modo);
-      this.aoVista();
-      return r;
-    },
-
-    /* ----------------------------------------------------------- atalhos Alt+1..4 */
-    instalar: function () {
-      if (this._tecla) return;
-      var self = this, MAP = { "1": "antes", "2": "obra", "3": "depois", "4": "comparar" };
-      this._tecla = function (ev) {
-        if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
-        var k = ev.key, m = MAP[k];
-        if (!m) return;
-        var t = ev.target, tag = t && t.tagName ? String(t.tagName).toLowerCase() : "";
-        if (tag === "input" || tag === "textarea" || tag === "select" || (t && t.isContentEditable)) return;
-        if (!self.temFases() || !document.querySelector(".bim-revit")) return;
-        ev.preventDefault();
-        self.definirModo(m);
-      };
-      global.addEventListener("keydown", this._tecla, true);
-    },
-
-    /* ----------------------------------------------------------- a fita (Vista › Apresentação) */
-    registrar: function (reg, G) {
-      this._G = G || this._G;
-      var R = global.BimRibbon, self = this;
-      if (!R || !reg || !previa() || !AP()) return false;
-      R.acrescentar("vista", "Vista", "Apresentação", [
-        { id: "apresentar-reforma", rotulo: "Apresentação\nda reforma", icone: "apresentar", grande: true, dica: "Apresentação da reforma para o cliente: a planta baixa do existente no chão, as paredes subindo, o que sai (demolição) e o que entra (construção) em animação, os acabamentos, a cortina antes × depois e o comparar arrastando a linha — dentro da própria vista, com legendas e contadores de m². Exporta vídeo 1920×1080. Precisa de um modelo com fases (Existente / Construção nova)." }
-      ]);
-      reg["apresentar-reforma"] = function () { self.iniciar(); return true; };
-      this.instalar();
-      return true;
-    },
-    /* o clique direito na {3D} do Navegador de projeto: os modos e a apresentação (o menu é de quem tem o modelador ligado) */
-    menuNo: function () {
-      var self = this;
-      if (!previa() || !AP()) return undefined;
-      return [
-        { id: "ap-iniciar", rotulo: "Apresentação da reforma…", fn: function () { self.iniciar(); } },
-        { id: "ap-antes", rotulo: "Ver o Antes (Alt+1)", fn: function () { self.definirModo("antes"); } },
-        { id: "ap-obra", rotulo: "Ver a Obra: o que sai e o que entra (Alt+2)", fn: function () { self.definirModo("obra"); } },
-        { id: "ap-depois", rotulo: "Ver o Depois (Alt+3)", fn: function () { self.definirModo("depois"); } },
-        { id: "ap-comparar", rotulo: "Comparar antes × depois (Alt+4)", fn: function () { self.definirModo("comparar"); } }
-      ];
-    },
-    /* abre pelo menu de contexto / por código */
-    iniciar: function (opts) { return Apres.iniciar(opts); },
-    parar: function () { return Apres.parar(); },
-    apresentacao: function () { return Apres; }
-  };
-
-  /* ================================================================== A APRESENTAÇÃO */
-  var COR = { planta: "#2d7ff9", existente: "#8aa0b8", demolicao: "#ff3b30", construcao: "#2fbf71", acabamentos: "#ffb020", final: "#ffffff", transicao: "#8fd3ff", comparar: "#8fd3ff" };
-  var MARCA = "RA · OrçaPRO";
-
-  /* ------------------------------------------------------------------ a interface RECOLHE (a apresentação roda DENTRO da vista 3D)
-   * Pedido do engenheiro (20/10/2026): "não precisa abrir uma nova tela: aqui dentro mesmo da área de trabalho".
-   * A fita, as abas, a lateral, a barra da vista e o status somem com transição (opacidade) e depois saem do layout (a vista
-   * cresce); os painéis do próprio 3D (barra, cubo, dicas) ficam transparentes. No fim tudo volta NA MESMA TAREFA do parar()
-   * (o layout primeiro, a animação de volta depois) — assim o renderer volta ao tamanho exato que tinha. */
-  var CSS_AP =
-    /* tudo o que não é o palco da vista (desde 25/10/2026 o corpo tem o .rv-centro em volta da .rv-area, e as zonas/alças/bordas dos painéis encaixáveis ficam ao lado dele): o que vem antes do corpo (título, abas, fita, barras de contexto), as colunas ao lado e as barras debaixo da vista */
-    ".bim-revit[data-ap-ui]>:not(.rv-corpo),.bim-revit[data-ap-ui] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui] .rv-disc-selo{transition:opacity .35s ease}" +
-    ".bim-revit[data-ap-ui=saindo]>:not(.rv-corpo),.bim-revit[data-ap-ui=saindo] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui=saindo] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui=saindo] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui=saindo] .rv-disc-selo{opacity:0}" +
-    ".bim-revit[data-ap-ui='1']>:not(.rv-corpo),.bim-revit[data-ap-ui='1'] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui='1'] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui='1'] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui='1'] .rv-disc-selo{display:none!important}" +
-    ".bim-revit[data-ap-ui='1'] .rv-corpo{padding:0}" +
-    ".bim-revit[data-ap-ui=voltando]>:not(.rv-corpo),.bim-revit[data-ap-ui=voltando] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui=voltando] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui=voltando] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui=voltando] .rv-disc-selo{animation:apVolta .45s ease both}" +
-    "@keyframes apVolta{from{opacity:0}to{opacity:1}}" +
-    "[data-ap-oculto]{opacity:0!important;pointer-events:none!important;transition:opacity .3s ease}" +
-    /* a camada da apresentação na vista */
-    ".ap-vista{position:absolute;left:0;top:0;right:0;bottom:0;z-index:40;overflow:hidden;color:#fff;font-family:inherit;user-select:none;pointer-events:none;--ap-cor:#8fd3ff}" +
-    ".ap-vista>*{transition:opacity .6s ease,transform .6s ease}" +
-    ".ap-vista[data-entrando='1']>*:not(.ap-capa){opacity:0}" +
-    ".ap-capa{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:auto;cursor:default;touch-action:none}" +
-    ".ap-vista[data-livre='1'] .ap-capa{cursor:grab}.ap-vista[data-livre='1'] .ap-capa:active{cursor:grabbing}" +
-    ".ap-vinheta{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 58%,rgba(6,12,24,.30) 100%)}" +
-    ".ap-sombra{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(0deg,rgba(6,12,24,.42),rgba(6,12,24,0))}" +
-    ".ap-obra{position:absolute;left:26px;top:18px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;opacity:.88;text-shadow:0 1px 4px rgba(0,0,0,.55);max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-    ".ap-marca{position:absolute;right:22px;top:18px;font-size:11px;font-weight:600;letter-spacing:.14em;opacity:.72;text-shadow:0 1px 4px rgba(0,0,0,.55)}" +
-    ".ap-terco{position:absolute;left:26px;bottom:78px;max-width:min(520px,58%);padding:12px 18px 13px 18px;background:rgba(12,20,34,.7);border-radius:10px;border-left:3px solid var(--ap-cor);box-shadow:0 6px 24px rgba(0,0,0,.18)}" +
-    ".ap-terco.ap-troca{opacity:0;transform:translateY(10px)}" +
-    ".ap-terco .ap-cap{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.7}" +
-    ".ap-terco .ap-tit{font-size:21px;font-weight:600;line-height:1.2;margin-top:3px}" +
-    ".ap-terco .ap-leg{font-size:13px;line-height:1.45;opacity:.86;margin-top:4px}" +
-    ".ap-cont{position:absolute;right:24px;bottom:78px;display:flex;gap:8px;align-items:flex-end}" +
-    ".ap-pill{background:rgba(12,20,34,.7);border-radius:10px;padding:8px 13px 9px;text-align:right;min-width:104px;border-top:2px solid var(--ap-pc,#fff)}" +
-    ".ap-pill[hidden]{display:none}" +
-    ".ap-pill b{display:block;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}" +
-    ".ap-pill span{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;opacity:.74;margin-top:2px;white-space:nowrap}" +
-    ".ap-barra{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 8px;background:rgba(12,20,34,.78);border-radius:999px;pointer-events:auto;font-size:12.5px;box-shadow:0 6px 22px rgba(0,0,0,.22);max-width:calc(100% - 32px)}" +
-    ".ap-vista[data-oculta-barra='1'] .ap-barra{opacity:0;transform:translate(-50%,10px)}" +
-    ".ap-barra button{min-width:32px;height:32px;border-radius:16px;border:0;background:transparent;color:#fff;cursor:pointer;font:inherit;font-size:14px;padding:0 8px;white-space:nowrap}" +
-    ".ap-barra button:hover{background:rgba(255,255,255,.14)}.ap-barra button:focus-visible{outline:2px solid #8fd3ff;outline-offset:1px}" +
-    ".ap-barra button[data-ap=play]{background:rgba(255,255,255,.16)}" +
-    ".ap-barra .ap-capnome{min-width:170px;padding:0 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-    ".ap-barra input[type=range]{width:160px;accent-color:#8fd3ff;cursor:pointer;margin:0 4px}" +
-    ".ap-barra .ap-tempo{min-width:78px;text-align:center;opacity:.8;font-variant-numeric:tabular-nums}" +
-    ".ap-barra .ap-sep{width:1px;height:18px;background:rgba(255,255,255,.22);margin:0 4px}" +
-    ".ap-alca{position:absolute;left:0;top:0;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:#fff;color:#1d2b44;box-shadow:0 2px 14px rgba(0,0,0,.35),0 0 0 5px rgba(143,211,255,.38);pointer-events:auto;cursor:ew-resize;font-weight:700;font-size:15px;line-height:40px;text-align:center;touch-action:none;display:none}" +
-    ".ap-alca .ap-rot{position:absolute;top:50%;margin-top:-11px;height:22px;line-height:22px;font-size:10.5px;letter-spacing:.16em;padding:0 9px;border-radius:5px;background:rgba(12,20,34,.72);color:#fff;font-weight:600;white-space:nowrap}" +
-    ".ap-alca .ap-rot-a{right:52px}.ap-alca .ap-rot-d{left:52px;background:rgba(36,128,78,.86)}" +
-    ".ap-aviso{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);padding:12px 20px;background:rgba(12,20,34,.72);border-radius:10px;font-size:15px;display:none}" +
-    ".ap-grav{position:absolute;left:0;top:0;right:0;bottom:0;background:#0b1220;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}" +
-    ".ap-grav canvas{max-width:86%;max-height:72%;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.4)}" +
-    ".ap-grav .ap-grav-txt{font-size:13px;opacity:.9}.ap-grav .ap-grav-trilho{width:min(520px,80%);height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}.ap-grav .ap-grav-trilho i{display:block;height:100%;width:0;background:#8fd3ff}" +
-    "@media (max-width:760px){.ap-cont{display:none}.ap-terco{left:12px;right:12px;max-width:none;bottom:70px}.ap-barra input[type=range]{width:90px}.ap-barra .ap-capnome{min-width:0;max-width:110px}.ap-obra{left:12px}.ap-marca{right:12px}}";
-  function injetarCssAp() {
-    if (document.getElementById("bim-ap-vista-estilo")) return;
-    var st = document.createElement("style"); st.id = "bim-ap-vista-estilo"; st.textContent = CSS_AP; document.head.appendChild(st);
-  }
-  var Recolher = {
-    raiz: null, ocultos: [], _t: null,
-    ligar: function (c) {
-      var sh = global.BimShell, self = this, raiz = (sh && sh._raiz && sh._raiz.isConnected) ? sh._raiz : (c.host && c.host.closest ? c.host.closest(".bim-revit") : null);
-      var host = c.host, cv = c.renderer.domElement;
-      this.ocultos = [];
-      if (host) Array.prototype.forEach.call(host.children, function (el) {
-        if (el === cv || el.hasAttribute("data-ap-vista") || el.hasAttribute("data-ap-oculto")) return;
-        el.setAttribute("data-ap-oculto", "1"); self.ocultos.push(el);
-      });
-      this.raiz = raiz;
-      if (!raiz) return;
-      global.clearTimeout(this._t);
-      raiz.setAttribute("data-ap-ui", "saindo");
-      this._t = global.setTimeout(function () { if (self.raiz === raiz && raiz.getAttribute("data-ap-ui") === "saindo") { raiz.setAttribute("data-ap-ui", "1"); self._layout(c); } }, 380);
-    },
-    desligar: function (c) {
-      global.clearTimeout(this._t);
-      this.ocultos.forEach(function (el) { el.removeAttribute("data-ap-oculto"); });
-      this.ocultos = [];
-      var raiz = this.raiz; this.raiz = null;
-      if (!raiz) return;
-      raiz.setAttribute("data-ap-ui", "voltando");
-      this._layout(c);
-      this._t = global.setTimeout(function () { if (raiz.getAttribute("data-ap-ui") === "voltando") raiz.removeAttribute("data-ap-ui"); }, 520);
-    },
-    _layout: function (c) {
-      try { var sh = global.BimShell; if (sh && sh._opts && typeof sh._opts.onLayout === "function") sh._opts.onLayout(); } catch (e) {}
-      try { if (c && c.redimensionar) c.redimensionar(); } catch (e2) {}
-    }
-  };
-
-  /* o estado de uma apresentação (nada fica pendurado fora daqui; parar() devolve tudo) */
-  var Apres = {
-    ativa: false, c: null, S: null,
-    linha: null, t: 0, tocando: false, vel: 1, ctx: null, ui: null, gravando: false,
-
-    /* ------------------------------------------------------------- começar */
-    iniciar: function (opts) {
-      opts = opts || {};
-      var a = AP(), p = P10(), THREE = THR();
-      if (this.ativa) return { ok: false, motivo: "A apresentação já está aberta." };
-      if (!a || !p || !THREE) { toast("A apresentação da reforma precisa do modelador carregado.", "aviso"); return { ok: false, motivo: "módulos não carregados" }; }
-      var c = cena(), mo = modeloEditor(c), st = p.estado();
-      if (!c || !mo || !st) { toast("Abra a obra no BIM (com o modelo) para apresentar.", "aviso"); return { ok: false, motivo: "sem modelo" }; }
-      var tit = opts.titulo || this._tituloObra();
-      /* geometria das peças: caixa de cada uma (para a varredura, a câmera e as animações) */
-      var info = this._medirPecas(c, mo);
-      var pos = {}; Object.keys(info.porId).forEach(function (id) { var b = info.porId[id].box; pos[id] = [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2]; });
-      /* opções de projeto: só a escolhida na vista entra (a não escolhida segue oculta e fora dos contadores) */
-      var esc = null; try { esc = (p.vista && p.vista().escolha) || null; } catch (eE) {}
-      var linha = a.linhaDoTempo(st, { deps: p.deps(), titulo: tit, posicoes: pos, duracao: opts.duracao, escolha: esc, extras: this._extras(info, st, p, esc) });
-      if (!linha.ok) { toast(linha.motivo, "aviso"); status(linha.motivo); return { ok: false, motivo: linha.motivo }; }
-      this.ativa = true; this.c = c; this.mo = mo; this.linha = linha; this.t = 0; this.tocando = false; this.vel = 1; this.info = info; this.opcoes = opts;
-      this.escolha = esc; this.livre = null; this._posUsuario = null; this._blend = null;
-      this._salvar(c, mo);
-      this._preparar(c, mo, info, linha);
-      this._quadros = this._medirQuadros(info, linha);
-      this._montarUi();
-      Recolher.ligar(c);
-      /* a ENTRADA: a câmera sai de onde o usuário estava e voa para o começo do percurso (sem corte) */
-      this._iniciarBlend(2.2);
-      var self = this;
-      this._pronto = false;
-      /* o estilo Realista (a casa pronta com material de verdade): carrega as texturas antes de começar */
-      var pEst = null;
-      try { if (opts.estilo !== false && global.BIM && global.BIM.estiloVisual) pEst = global.BIM.estiloVisual("realista", { naoGravar: true }); } catch (eE) { pEst = null; }
-      this._mostrarAviso("Preparando a apresentação…");
-      var comecar = function () {
-        if (!self.ativa) return;
-        self._pronto = true; self._mostrarAviso(null);
-        self._iniciarBlend(2.2);   /* a entrada começa quando o primeiro quadro sai (as texturas do Realista já carregaram) */
-        self._registrarTick();
-        var pi = self._pontoInicial(opts, linha);
-        self.t = pi.t; self.tocando = pi.tocando;
-        self._ultimo = 0;
-        self._pintarUi();
-      };
-      if (pEst && pEst.then) pEst.then(function () { global.setTimeout(comecar, 200); }, function () { comecar(); }); else comecar();
-      return { ok: true, linha: linha };
-    },
-    /* onde a apresentação começa: no 0 tocando (padrão); `inicio`/`tocar` informados; `comparar` = no FIM, parada — é onde a régua
-       antes × depois (o comparar livre) mora */
-    _pontoInicial: function (opts, linha) {
-      opts = opts || {};
-      if (opts.comparar) return { t: linha.total, tocando: false };
-      return { t: opts.inicio != null ? clamp(+opts.inicio, 0, linha.total) : 0, tocando: opts.tocar !== false };
-    },
-    _tituloObra: function () {
-      var G = global.Gestao, nome = "";
-      try { var id = G && G._bimSel; var o = id && global.Store && global.Auth ? global.Store.obter(global.Auth.empresaId(), "obras", id) : null; nome = o && o.nome ? o.nome : ""; } catch (e) {}
-      return nome || "Reforma";
-    },
-
-    /* peças do modelo que o BimFases não lista (calha e condutor da cobertura, carro…): a linha as põe pela família IFC — sem isso ficariam no ar desde o começo.
-       A divisa do lote fica sempre (é o terreno). */
-    _extras: function (info, st, p, esc) {
-      var BF = global.BimFases, BO = global.BimOpcoes, conhecidos = {}, out = [];
-      try { BF.pecas(st, p.deps()).forEach(function (q) { conhecidos[q.id] = 1; }); } catch (e) {}
-      /* ⚠ peça de opção NÃO escolhida não vira "extra" (senão surgia na animação como peça nova) */
-      try {
-        if (BO && st && st.opcoes) ["caixas", "coberturas", "familias", "volumes", "forros"].forEach(function (k) {
-          arr(st[k]).forEach(function (x) { if (x && x.id != null && !BO.visivel(x, st, esc || null)) conhecidos[String(x.id)] = 1; });
-        });
-      } catch (eO) {}
-      Object.keys(info.porId).forEach(function (id) {
-        if (conhecidos[id] || /divisa/i.test(id)) return;
-        var ifc = String(info.porId[id].meshes[0].userData.tipo || ""), g = "movel";
-        if (/^IFCPIPE|^IFCDUCT|^IFCFLOW/.test(ifc)) g = "cobertura";
-        else if (/^IFCWALL|^IFCCOLUMN/.test(ifc)) g = "vertical";
-        else if (/^IFCSLAB|^IFCBEAM|^IFCMEMBER/.test(ifc)) g = "horizontal";
-        else if (/^IFCROOF/.test(ifc)) g = "cobertura";
-        out.push({ id: id, grupo: g });   /* a mãe (telhado, calha) vem do estado: o motor sabe */
-      });
-      return out;
-    },
-
-    /* ------------------------------------------------------------- medir as peças */
-    _medirPecas: function (c, mo) {
-      var THREE = THR(), porId = {}, tudo = new THREE.Box3();
-      c.modelRoot.updateMatrixWorld(true);
-      mo.grupo.children.forEach(function (m) {
-        if (!m.isMesh || m.userData.expressID == null) return;
-        var id = String(m.userData.expressID), b = new THREE.Box3().setFromObject(m);
-        if (b.isEmpty()) return;
-        var o = porId[id] || (porId[id] = { box: new THREE.Box3(), meshes: [] });
-        o.box.union(b); o.meshes.push(m);
-      });
-      Object.keys(porId).forEach(function (id) { tudo.union(porId[id].box); });
-      return { porId: porId, tudo: tudo };
-    },
-
-    /* ------------------------------------------------------------- guardar o que há de restaurar */
-    _salvar: function (c, mo) {
-      var THREE = THR(), p = P10(), sv = { meshes: [], films: [], escondidos: [], cam: null, vista: null, estilo: null, orbit: null, renderer: null, principal: null };
-      /* a vista de fase como está; depois, NEUTRA ("livre"): nenhuma peça some pelo filtro — quem manda é a linha do tempo.
-         As peças são guardadas já neutras: o BimP10UI.definirVista do fim refaz o modo de antes (tinta, tracejado) do zero. */
-      var vv = p.vista(); sv.vista = { fase: vv.fase, filtro: vv.filtro, modo: vv.modo, realce: vv.realce };
-      p.definirVista({ modo: "livre", fase: vv.fase, filtro: vv.filtro, realce: false });
-      mo.grupo.children.forEach(function (m) {
-        if (!m.isMesh) return;
-        sv.meshes.push({ m: m, visible: m.visible, matrix: m.matrix.clone(), auto: m.matrixAutoUpdate, material: m.material, layers: m.layers.mask, solta: m.userData._solta, apSolta: m.userData._apSolta, oculta: m.userData._p10oculta });
-      });
-      ["p4-pinturas", "acab-pisos"].forEach(function (nome) {
-        var g = c.scene.getObjectByName(nome); if (!g) return;
-        g.children.forEach(function (f) { if (f.isMesh) sv.films.push({ m: f, visible: f.visible, matrix: f.matrix.clone(), auto: f.matrixAutoUpdate, material: f.material }); });
-      });
-      /* a interface do 3D que não entra no filme (cotas, eixos, pré-visualizações, rótulos, marcadores) */
-      c.scene.children.forEach(function (o) {
-        if (o.isSprite || /^(precisao|cotas3d|p2d|p11|p3|metal|pag-|graute|marcador|agente|pinos|icamento)/.test(o.name || "") || (o.type === "Group" && !o.name && o.userData && o.userData.marcador)) sv.escondidos.push({ o: o, visible: o.visible });
-      });
-      c.scene.traverse(function (o) { if (o.isSprite && o.visible && !sv.escondidos.some(function (e) { return e.o === o; })) sv.escondidos.push({ o: o, visible: o.visible }); });
-      sv.cam = { pos: c.camera.position.clone(), up: c.camera.up.clone(), quat: c.camera.quaternion.clone(), fov: c.camera.fov, near: c.camera.near, far: c.camera.far, aspect: c.camera.aspect, alvo: c.orbit ? c.orbit.target.clone() : null };
-      sv.orbit = c.orbit ? { enabled: c.orbit.enabled } : null;
-      try { var es = global.BimEstilo && global.BimEstilo.estado ? global.BimEstilo.estado() : null; sv.estilo = es ? es.modo : null; } catch (e) { sv.estilo = null; }
-      sv.principal = c.principalOculta();
-      var cvT = (c.canvas && c.canvas()) || c.renderer.domElement;   /* o canvas de DESENHO (o renderer pode ter nascido de novo, ver js/bim.js) */
-      sv.tam = { w: cvT.width, h: cvT.height, pr: c.renderer.getPixelRatio() };
-      sv.clearColor = c.renderer.getClearColor(new THREE.Color()).getHex(); sv.clearAlpha = c.renderer.getClearAlpha();
-      sv.fundo = c.scene.background;
-      sv.clipLocal = c.renderer.localClippingEnabled;
-      this.sv = sv;
-    },
-
-    /* ------------------------------------------------------------- preparar a cena */
-    _preparar: function (c, mo, info, linha) {
-      var THREE = THR(), p = P10(), self = this;
-      /* 2) as peças desenhadas por si */
-      var meshes = Assumir.pegar(mo);
-      c.modelRoot.updateMatrixWorld(true);
-      var ctx = { meshes: meshes, porId: info.porId, films: [], mat: {}, estado: {}, particulas: null, plano: null, cloneDe: {}, matLado: {} };
-      ctx.I = new THREE.Matrix4();
-      meshes.forEach(function (m) {
-        m.matrixAutoUpdate = false; m.userData._apM0 = m.matrix.clone(); m.userData._apP = m.parent ? m.parent.matrixWorld.clone() : new THREE.Matrix4(); m.userData._apPi = m.userData._apP.clone().invert();
-      });
-      /* os pisos e as películas de pintura (malhas soltas na cena) */
-      var pint = c.scene.getObjectByName("p4-pinturas"), pisos = c.scene.getObjectByName("acab-pisos");
-      c.scene.updateMatrixWorld(true);
-      function filme(f, base, tipo) {
-        f.matrixAutoUpdate = false; f.userData._apM0 = f.matrix.clone(); f.userData._apP = f.parent ? f.parent.matrixWorld.clone() : new THREE.Matrix4(); f.userData._apPi = f.userData._apP.clone().invert();
-        ctx.films.push({ m: f, base: base, tipo: tipo, orig: f.material, ordem: 0 });
-      }
-      if (pint) pint.children.forEach(function (f) { if (f.isMesh) filme(f, String(f.userData.p4Pintura), "pintura"); });
-      if (pisos) pisos.children.forEach(function (f) { if (f.isMesh) filme(f, null, "piso"); });
-      /* a ordem em que as películas "pintam": da rua para o fundo, pelo centro da peça de baixo (o piso: pela caixa dele) */
-      var THREE2 = THREE;
-      ctx.films.forEach(function (f) {
-        var b = f.base && info.porId[f.base] ? info.porId[f.base].box : new THREE2.Box3().setFromObject(f.m), ce = b.getCenter(new THREE2.Vector3());
-        f.pos = [ce.x, ce.z]; f.chave = -ce.z * 1000 + ce.x;
-      });
-      ctx.films.sort(function (a, b) { return a.chave - b.chave; }).forEach(function (f, i, l) { f.ordem = l.length > 1 ? i / (l.length - 1) : 0; });
-      /* o que é novo? (as películas de peça nova só "pintam" na hora dos acabamentos) */
-      ctx.nova = {}; linha.eventos.forEach(function (e) { if (e.tipo === "entrada" && e.etapa !== "existente") ctx.nova[e.id] = true; });
-      /* a água da piscina: a malha translúcida azulada da família da piscina */
-      ctx.agua = {};
-      linha.eventos.forEach(function (e) {
-        if (e.acao !== "piscina") return;
-        var o = info.porId[e.id]; if (!o) return;
-        o.meshes.forEach(function (m) { var mt = m.userData.matOrig || m.material; if (mt && mt.transparent && mt.opacity < 0.9) ctx.agua[m.uuid] = true; });
-      });
-      /* 3) o grupo da apresentação: o chão, a prancha, a planta, a poeira */
-      this._centro(info);
-      ctx.grupo = new THREE.Group(); ctx.grupo.name = "ra-apresentacao"; c.scene.add(ctx.grupo);
-      this._chao(c, ctx, info);
-      this._planta(c, ctx, info, linha);
-      this._particulas(c, ctx, info, linha);
-      this._prepararCortina(c, ctx, info);
-      /* 4) o que não entra no filme */
-      this.sv.escondidos.forEach(function (e) { e.o.visible = false; });
-      var gr = c.scene.children.filter(function (o) { return o.type === "GridHelper"; }); gr.forEach(function (o) { self.sv.escondidos.push({ o: o, visible: o.visible }); o.visible = false; });
-      /* 5) câmera e órbita */
-      if (c.orbit) c.orbit.enabled = false;
-      c.principalOculta(true);   /* quem desenha é este módulo (o BIM não desenha a vista principal por cima) */
-      this.ctx = ctx;
-    },
-    _centro: function (info) {
-      var THREE = THR(), b = info.tudo, ce = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
-      var raio = Math.max(4, Math.sqrt(sz.x * sz.x + sz.z * sz.z) / 2 * 0.95 + sz.y * 0.1);
-      this.centro = new THREE.Vector3(ce.x, Math.max(0.6, b.min.y + sz.y * 0.28), ce.z);
-      this.raio = raio;
-    },
-
-    /* ------------------------------------------------------------- o chão: a base do lote (uma placa clara, como a maquete) — a casa não flutua no céu */
-    _chao: function (c, ctx, info) {
-      var THREE = THR(), b = info.tudo, ce = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), mg = 1.5, esp = 0.18;
-      var mt = new THREE.MeshStandardMaterial({ color: 0xe3e6e2, roughness: 1, metalness: 0 });
-      var m = new THREE.Mesh(new THREE.BoxGeometry(sz.x + mg * 2, esp, sz.z + mg * 2), mt);
-      m.position.set(ce.x, b.min.y - esp / 2 - 0.03, ce.z); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false;
-      ctx.grupo.add(m); ctx.chao = m;
-    },
-
-    /* ------------------------------------------------------------- a planta baixa no chão */
-    _planta: function (c, ctx, info, linha) {
-      var THREE = THR();
-      function envoltoria(pts) {
-        pts.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
-        function cruz(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
-        var lo = [], i, up = [];
-        for (i = 0; i < pts.length; i++) { while (lo.length >= 2 && cruz(lo[lo.length - 2], lo[lo.length - 1], pts[i]) <= 1e-9) lo.pop(); lo.push(pts[i]); }
-        for (i = pts.length - 1; i >= 0; i--) { while (up.length >= 2 && cruz(up[up.length - 2], up[up.length - 1], pts[i]) <= 1e-9) up.pop(); up.push(pts[i]); }
-        lo.pop(); up.pop(); return lo.concat(up);
-      }
-      var V = new THREE.Vector3(), plantas = [];
-      c.modelRoot.updateMatrixWorld(true);
-      linha.plantaIds.forEach(function (id) {
-        var o = info.porId[id]; if (!o) return;
-        var pts = [], visto = {};
-        o.meshes.forEach(function (m) {
-          var pa = m.geometry && m.geometry.attributes && m.geometry.attributes.position; if (!pa) return;
-          for (var i = 0; i < pa.count; i += 1) {
-            V.fromBufferAttribute(pa, i).applyMatrix4(m.userData._apM0 ? new THREE.Matrix4().multiplyMatrices(m.userData._apP, m.userData._apM0) : m.matrixWorld);
-            var k = Math.round(V.x * 200) + "|" + Math.round(V.z * 200); if (visto[k]) continue; visto[k] = 1;
-            pts.push([V.x, V.z]);
-          }
-        });
-        if (pts.length < 3) return;
-        var h = envoltoria(pts); if (h.length < 3) return;
-        plantas.push({ id: id, hull: h });
-      });
-      /* a prancha: um papel claro sob a planta (some quando as paredes começam a subir) */
-      var b = info.tudo, ce = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()), mg = 3;
-      var papel = new THREE.Mesh(new THREE.PlaneGeometry(sz.x + mg * 2, sz.z + mg * 2), new THREE.MeshBasicMaterial({ color: 0xf7f9fc, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-      papel.rotation.x = -Math.PI / 2; papel.position.set(ce.x, Math.max(0.01, b.min.y + 0.02), ce.z); papel.renderOrder = 1; ctx.grupo.add(papel);
-      ctx.papel = papel;
-      var yPl = papel.position.y + 0.015, larg = 0.07;
-      ctx.plantas = {};
-      plantas.forEach(function (pl) {
-        var h = pl.hull, n = h.length, pos = [], idx = [], k;
-        /* o contorno como faixa de 7 cm (quatro vértices por aresta, na ordem do desenho: o drawRange "desenha" a aresta aos poucos) */
-        for (k = 0; k < n; k++) {
-          var A = h[k], B = h[(k + 1) % n], dx = B[0] - A[0], dz = B[1] - A[1], L = Math.sqrt(dx * dx + dz * dz) || 1, nx = -dz / L * larg / 2, nz = dx / L * larg / 2;
-          var o = pos.length / 3;
-          pos.push(A[0] + nx, yPl, A[1] + nz, A[0] - nx, yPl, A[1] - nz, B[0] + nx, yPl, B[1] + nz, B[0] - nx, yPl, B[1] - nz);
-          idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
-        }
-        var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-        var mat = new THREE.MeshBasicMaterial({ color: 0x1b4f9c, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-        var linhaM = new THREE.Mesh(g, mat); linhaM.renderOrder = 3; linhaM.frustumCulled = false;
-        /* o enchimento (poché): triângulos em leque do centro; aparece depois que o contorno fecha */
-        var cx = 0, cz = 0; h.forEach(function (q) { cx += q[0]; cz += q[1]; }); cx /= n; cz /= n;
-        var fp = [cx, yPl - 0.004, cz], fi = [];
-        h.forEach(function (q) { fp.push(q[0], yPl - 0.004, q[1]); });
-        for (k = 0; k < n; k++) fi.push(0, 1 + k, 1 + ((k + 1) % n));
-        var fg = new THREE.BufferGeometry(); fg.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3)); fg.setIndex(fi);
-        var fm = new THREE.MeshBasicMaterial({ color: 0x24324a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
-        var fill = new THREE.Mesh(fg, fm); fill.renderOrder = 2; fill.frustumCulled = false;
-        linhaM.visible = false; fill.visible = false;
-        ctx.grupo.add(fill); ctx.grupo.add(linhaM);
-        ctx.plantas[pl.id] = { linha: linhaM, fill: fill, total: idx.length, n: n };
-      });
-    },
-
-    /* ------------------------------------------------------------- a poeira da demolição (função pura de t) */
-    _particulas: function (c, ctx, info, linha) {
-      var THREE = THR(), dados = [], total = 0;
-      function rnd(id, k, j) { var s = 2166136261, str = id + "|" + k + "|" + j; for (var i = 0; i < str.length; i++) { s ^= str.charCodeAt(i); s = Math.imul(s, 16777619); } s ^= s >>> 13; s = Math.imul(s, 1274126177); s ^= s >>> 16; return (s >>> 0) / 4294967296; }
-      linha.eventos.forEach(function (e) {
-        if (e.tipo !== "saida") return;
-        var o = info.porId[e.id]; if (!o) return;
-        var b = o.box, sz = b.getSize(new THREE.Vector3()), n = clamp(Math.round(6 + Math.sqrt(Math.max(0, sz.x * sz.z + sz.x * sz.y + sz.y * sz.z)) * 3), 8, 34);
-        for (var k = 0; k < n; k++) {
-          dados.push({ ev: e, x0: lerp(b.min.x, b.max.x, rnd(e.id, k, 1)), y0: lerp(b.min.y, b.max.y, rnd(e.id, k, 2) * 0.6), z0: lerp(b.min.z, b.max.z, rnd(e.id, k, 3)),
-            vx: (rnd(e.id, k, 4) - 0.5) * 1.6, vy: 0.5 + rnd(e.id, k, 5) * 1.6, vz: (rnd(e.id, k, 6) - 0.5) * 1.6, ts: e.t0 + e.dur * (0.3 + 0.6 * rnd(e.id, k, 7)), vida: 1.1 + rnd(e.id, k, 8) * 1.1, tam: 0.35 + rnd(e.id, k, 9) * 0.5 });
-        }
-      });
-      total = dados.length;
-      if (!total) { ctx.particulas = null; return; }
-      var pos = new Float32Array(total * 3), alfa = new Float32Array(total), tam = new Float32Array(total);
-      var g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("aAlfa", new THREE.BufferAttribute(alfa, 1)); g.setAttribute("aTam", new THREE.BufferAttribute(tam, 1));
-      var mt = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false,
-        uniforms: { uEscala: { value: 600 }, uCor: { value: new THREE.Color(0xb9a78d) } },
-        vertexShader: "attribute float aAlfa; attribute float aTam; varying float vA; uniform float uEscala; void main(){ vA = aAlfa; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = aTam * uEscala / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }",
-        fragmentShader: "varying float vA; uniform vec3 uCor; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d) * 2.0; float a = smoothstep(1.0, 0.2, r) * vA; if (a < 0.01) discard; gl_FragColor = vec4(uCor, a); }"
-      });
-      var pts = new THREE.Points(g, mt); pts.frustumCulled = false; pts.renderOrder = 6; ctx.grupo.add(pts);
-      ctx.particulas = { dados: dados, pos: pos, alfa: alfa, tam: tam, geo: g, mat: mt, pontos: pts };
-    },
-    _atualizarParticulas: function (t) {
-      var P = this.ctx && this.ctx.particulas; if (!P) return;
-      var d = P.dados, i, g = 4.2, ativas = 0;
-      for (i = 0; i < d.length; i++) {
-        var q = d[i], age = t - q.ts;
-        if (age < 0 || age > q.vida) { P.alfa[i] = 0; P.pos[i * 3] = 0; P.pos[i * 3 + 1] = -100; P.pos[i * 3 + 2] = 0; continue; }
-        var u = age / q.vida;
-        P.pos[i * 3] = q.x0 + q.vx * age; P.pos[i * 3 + 1] = Math.max(0.02, q.y0 + q.vy * age - 0.5 * g * age * age * 0.4); P.pos[i * 3 + 2] = q.z0 + q.vz * age;
-        P.alfa[i] = 0.55 * (1 - u) * Math.min(1, age * 5); P.tam[i] = q.tam * (0.6 + 1.4 * u); ativas++;
-      }
-      P.geo.attributes.position.needsUpdate = true; P.geo.attributes.aAlfa.needsUpdate = true; P.geo.attributes.aTam.needsUpdate = true;
-      P.pontos.visible = ativas > 0;
-    },
-
-    /* ------------------------------------------------------------- aplicar o instante t à cena */
-    _clone: function (m) {
-      var ctx = this.ctx, o = ctx.mat[m.uuid];
-      if (o) return o;
-      var orig = m.userData._apMat || this._base(m), cl = orig.clone();
-      o = ctx.mat[m.uuid] = { orig: orig, cl: cl, cor: orig.color ? orig.color.clone() : null, emi: orig.emissive ? orig.emissive.clone() : null, emiI: orig.emissiveIntensity, op: orig.opacity, tr: orig.transparent, dw: orig.depthWrite };
-      ctx.cloneDe[cl.uuid] = orig;
-      m.userData._apMat = orig;
-      return o;
-    },
-    /* o material "de verdade" da malha (o que ela tem fora dos clones desta apresentação) */
-    _base: function (m) { var mt = m.material, ctx = this.ctx; return ctx && mt && ctx.cloneDe[mt.uuid] ? ctx.cloneDe[mt.uuid] : mt; },
-    /* pinta o material da malha: cor (mistura com `tom`), brilho, opacidade */
-    _pintar: function (m, tom, mist, emiCor, emiI, op) {
-      var THREE = THR(), o = this._clone(m), cl = o.cl;
-      if (cl !== m.material) m.material = cl;
-      if (cl.color && o.cor) { cl.color.copy(o.cor); if (tom && mist > 0) cl.color.lerp(tom, mist); }
-      if (cl.emissive && o.emi) { if (emiCor && emiI > 0) { cl.emissive.copy(emiCor); cl.emissiveIntensity = emiI; } else { cl.emissive.copy(o.emi); cl.emissiveIntensity = o.emiI; } }
-      var opa = o.op * op;
-      cl.opacity = opa; cl.transparent = op < 0.999 || o.tr; cl.depthWrite = op < 0.999 ? false : o.dw;
-    },
-    _devolver: function (m) {
-      var o = this.ctx.mat[m.uuid], alvo = o ? o.orig : this._base(m);
-      if (alvo && m.material !== alvo) m.material = alvo;
-    },
-    /* delta no MUNDO → matriz local da malha: Pi · Δ · P · M0 */
-    _matriz: function (m, D) {
-      var M = m.matrix; M.copy(m.userData._apPi).multiply(D).multiply(m.userData._apP).multiply(m.userData._apM0);
-      m.matrixWorldNeedsUpdate = true;
-    },
-    _restaurarMatriz: function (m) { m.matrix.copy(m.userData._apM0); m.matrixWorldNeedsUpdate = true; },
-
-    /* a transformação de uma peça animando: devolve { D (Matrix4 ou null), tom, mist, emiCor, emiI, op } por malha */
-    _anim: function (st, box, m, t) {
-      var THREE = THR(), D = this._D || (this._D = new THREE.Matrix4()), T = this._T || (this._T = new THREE.Matrix4()), S = this._Sx || (this._Sx = new THREE.Matrix4());
-      var p = st.p, ac = st.acao, h = Math.max(0.05, box.max.y - box.min.y), res = { D: null, tom: null, mist: 0, emiCor: null, emiI: 0, op: 1 };
-      var ctx = this.ctx, verde = this._verde || (this._verde = new THREE.Color(0x35d08a)), verm = this._verm || (this._verm = new THREE.Color(0xff3b30)), azul = this._azul || (this._azul = new THREE.Color(0x4aa3ff));
-      var cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, minY = box.min.y, maxY = box.max.y;
-      function escalaY(base, s) { T.makeTranslation(0, base, 0); S.makeScale(1, Math.max(0.0015, s), 1); D.multiplyMatrices(T, S); T.makeTranslation(0, -base, 0); D.multiply(T); }
-      function escalaU(s) { T.makeTranslation(cx, minY, cz); S.makeScale(Math.max(0.0015, s), Math.max(0.0015, s), Math.max(0.0015, s)); D.multiplyMatrices(T, S); T.makeTranslation(-cx, -minY, -cz); D.multiply(T); }
-      function desloca(x, y, z) { D.makeTranslation(x, y, z); }
-      var q;
-      if (!st.saindo) {
-        var etapaNova = this._ehNova(st);
-        if (ac === "subir") { q = suave(p); escalaY(minY, q); res.D = D; res.op = etapaNova ? 0.42 + 0.58 * suave((p - 0.5) / 0.5) : lerp(0.7, 1, p); if (etapaNova) { res.tom = verde; res.mist = 0.78 * (1 - suave((p - 0.45) / 0.55)); res.emiCor = verde; res.emiI = 0.35 * (1 - p); } }
-        else if (ac === "descer") { q = saidaCubica(p); desloca(0, clamp(2 + 0.5 * Math.max(box.max.x - box.min.x, box.max.z - box.min.z), 2.5, 6.5) * (1 - q), 0); res.D = D; res.op = etapaNova ? 0.5 + 0.5 * suave((p - 0.4) / 0.6) : 1; if (etapaNova) { res.tom = azul; res.mist = 0.65 * (1 - suave((p - 0.5) / 0.5)); res.emiCor = azul; res.emiI = 0.3 * (1 - p); } }
-        else if (ac === "aparecer") { q = saidaCubica(p); desloca(0, -0.5 * (1 - q), 0); res.D = D; res.op = 0.25 + 0.75 * suave(p); res.tom = azul; res.mist = 0.5 * (1 - p); }
-        else if (ac === "encaixar") { q = saidaElastica(p); desloca(0, 1.6 * (1 - q), 0); res.D = D; res.op = 0.4 + 0.6 * suave(p / 0.6); res.tom = verde; res.mist = 0.6 * (1 - suave(p)); res.emiCor = verde; res.emiI = 0.3 * (1 - p); }
-        else if (ac === "crescer") { q = st.grupo === "paisagismo" ? saidaCubica(p) : saidaElastica(p); escalaU(q); res.D = D; res.op = 0.5 + 0.5 * suave(p / 0.5); }
-        else if (ac === "piscina") {
-          var agua = ctx.agua[m.uuid];
-          if (agua) { var qa = suave((p - 0.45) / 0.55); escalaY(minY, qa); res.D = D; res.op = qa > 0.001 ? 1 : 0; }
-          else { var qc = suave(p / 0.45); escalaY(maxY, qc); res.D = D; res.tom = azul; res.mist = 0.45 * (1 - qc); }
-        }
-      } else {
-        /* DEMOLIÇÃO: treme e brilha em vermelho (0–35 %), depois desaba/afunda e some */
-        var tremer = clamp(p / 0.35, 0, 1), cair = clamp((p - 0.35) / 0.65, 0, 1), vermelho = Math.min(1, p * 3.2);
-        res.tom = verm; res.mist = 0.82 * vermelho; res.emiCor = verm; res.emiI = 0.25 + 0.55 * Math.abs(Math.sin(p * 22));
-        var jx = (1 - cair) * 0.05 * Math.sin(p * 90) * tremer, jz = (1 - cair) * 0.05 * Math.cos(p * 77) * tremer;
-        if (cair <= 0) { desloca(jx, 0, jz); res.D = D; }
-        else if (st.grupo === "cobertura" || st.grupo === "horizontal" || st.grupo === "forro") { q = entradaCubica(cair); escalaY(minY, 1 - 0.95 * q); T.makeTranslation(jx, -Math.min(minY, 3) * 0.7 * q, jz); D.premultiply(T); res.D = D; res.op = 1 - 0.85 * suave((cair - 0.3) / 0.7); }
-        else if (st.grupo === "vertical" || st.grupo === "fundacao" || st.grupo === "volume") { q = entradaCubica(cair); escalaY(minY, 1 - 0.985 * q); res.D = D; res.op = 1 - 0.7 * suave((cair - 0.55) / 0.45); }
-        else { q = entradaCubica(cair); escalaU(1 - 0.98 * q); res.D = D; res.op = 1 - 0.7 * suave((cair - 0.4) / 0.6); }
-      }
-      return res;
-    },
-    _ehNova: function (st) { return !!(this.linha && this.ctx && st.nova); },
-
-    aplicar: function (t) {
-      var a = AP(), THREE = THR(), ctx = this.ctx, L = this.linha, self = this, c = this.c;
-      if (!ctx || !L) return;
-      var IDX = L.porPeca, estados = {};
-      /* as peças do modelo */
-      var porId = ctx.porId;
-      Object.keys(porId).forEach(function (id) {
-        var o = porId[id], es = a.estadoPeca(L, id, t), ev = L.porPeca[id], emAnim = es.p != null;
-        var chave = es.vis ? (emAnim ? "a" : "f") : "h";
-        var nova = ev && ev.entrada && ev.entrada.etapa !== "existente";
-        estados[id] = { vis: es.vis, anim: emAnim, nova: nova };
-        o.meshes.forEach(function (m) {
-          if (chave === "h") { if (m.visible) m.visible = false; if (ctx.estado[m.uuid] !== "h") { self._restaurarMatriz(m); self._devolver(m); ctx.estado[m.uuid] = "h"; } return; }
-          if (!m.visible) m.visible = true;
-          if (chave === "f") {
-            if (ctx.estado[m.uuid] !== "f") { self._restaurarMatriz(m); self._devolver(m); ctx.estado[m.uuid] = "f"; }
-            return;
-          }
-          var r = self._anim({ p: es.p, acao: es.acao, saindo: !!es.saindo, grupo: es.grupo, nova: nova }, o.box, m, t);
-          if (r.D) self._matriz(m, r.D); else self._restaurarMatriz(m);
-          self._pintar(m, r.tom, r.mist, r.emiCor, r.emiI, r.op);
-          ctx.estado[m.uuid] = "a";
-        });
-      });
-      /* as películas de pintura e os pisos */
-      var pin = L.pintura;
-      ctx.films.forEach(function (f) {
-        var m = f.m, b = f.base ? estados[f.base] : null, vis, alfa = 1;
-        if (f.tipo === "piso") { vis = pin ? t >= pin.t0 + f.ordem * Math.max(0.1, pin.dur - 1.2) : t >= L.total; alfa = pin ? suave((t - (pin.t0 + f.ordem * Math.max(0.1, pin.dur - 1.2))) / 1.1) : 1; }
-        else if (b) {
-          vis = b.vis;
-          if (b.nova) { var t0 = pin ? pin.t0 + f.ordem * Math.max(0.1, pin.dur - 1.2) : 0; vis = b.vis && !b.anim && t >= t0; alfa = suave((t - t0) / 1.1); }
-        } else vis = true;
-        if (!vis || alfa <= 0.001) { if (m.visible) m.visible = false; return; }
-        if (!m.visible) m.visible = true;
-        /* a película acompanha a peça de baixo (a mesma transformação) e entra com a opacidade da pintura */
-        var o = f.base ? porId[f.base] : null, es = f.base ? a.estadoPeca(L, f.base, t) : null, mult = 1;
-        if (o && es && es.p != null) {
-          var meshRef = o.meshes[0], r = self._anim({ p: es.p, acao: es.acao, saindo: !!es.saindo, grupo: es.grupo, nova: b && b.nova }, o.box, meshRef, t);
-          if (r.D) self._matriz(m, r.D); else self._restaurarMatriz(m);
-          mult = r.op;
-        } else self._restaurarMatriz(m);
-        var fo = ctx.mat[m.uuid] || (ctx.mat[m.uuid] = { orig: f.orig, cl: f.orig.clone(), op: f.orig.opacity, tr: f.orig.transparent, dw: f.orig.depthWrite });
-        if (alfa < 0.999 || mult < 0.999) { m.material = fo.cl; fo.cl.transparent = true; fo.cl.opacity = fo.op * alfa * mult; fo.cl.depthWrite = false; }
-        else if (m.material !== f.orig) m.material = f.orig;
-      });
-      /* a planta baixa e a prancha */
-      this._aplicarPlanta(t);
-      this._atualizarParticulas(t);
-      this._aplicarFecho(t);
-    },
-    _aplicarPlanta: function (t) {
-      var ctx = this.ctx, L = this.linha, ep = L.porEtapa.planta, ex = L.porEtapa.existente, self = this;
-      if (!ctx.papel) return;
-      var fimPlanta = ex ? ex.t0 : (ep ? ep.t1 : 0), saida = fimPlanta + 3.0;
-      var visivel = !!ep && t >= ep.t0 && t < saida;
-      var papelOp = !ep ? 0 : (t < ep.t0 ? 0 : (t < ep.t0 + 1.2 ? suave((t - ep.t0) / 1.2) : (t < fimPlanta ? 1 : 1 - suave((t - fimPlanta) / 3.0))));
-      ctx.papel.visible = papelOp > 0.002; ctx.papel.material.opacity = 0.94 * papelOp;
-      L.eventos.forEach(function (e) {
-        if (e.tipo !== "planta") return;
-        var pl = ctx.plantas[e.id]; if (!pl) return;
-        var p = clamp((t - e.t0) / e.dur, 0, 1), sai = ex ? 1 - suave((t - fimPlanta) / 3.0) : 1;
-        var on = visivel && t >= e.t0 && sai > 0.002;
-        pl.linha.visible = on; pl.fill.visible = on && p > 0.55;
-        if (!on) return;
-        pl.linha.geometry.setDrawRange(0, Math.ceil(pl.total * Math.min(1, p / 0.8) / 6) * 6);
-        pl.linha.material.opacity = sai;
-        pl.fill.material.opacity = 0.9 * suave((p - 0.6) / 0.4) * sai;
-      });
-    },
-
-    /* ------------------------------------------------------------- o FECHO: dissolve, cortina 3D e comparar
-     * A cortina é um PLANO DE RECORTE vertical no mundo (renderer.localClippingEnabled): a peça só do ANTES (demolida) recebe um
-     * clone do material com o plano que guarda o lado esquerdo; a só do DEPOIS (nova), o clone com o plano oposto; a existente que
-     * fica não muda (aparece dos dois lados). Os clones são POR MATERIAL e por lado (poucos), feitos uma vez e liberados no parar().
-     * As peças já estão fora do mesclado (Assumir) — por isso cada uma leva o seu material.
-     * O plano tem a normal = a direita da tela (horizontal), recalculada a cada quadro: à esquerda da linha, sempre o antes. */
-    _prepararCortina: function (c, ctx, info) {
-      var THREE = THR(), a = AP(), p = P10(), self = this;
-      var st = p.estado();
-      try { st = a.soEscolhida(st, this.escolha); } catch (e) {}
-      ctx.lados = a.lados(st, p.deps());
-      ctx.plA = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6); ctx.plD = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6);
-      var b = info.tudo, mn = b.min, mx = b.max;
-      ctx.caixaC = { min: [mn.x, mn.y, mn.z], max: [mx.x, mx.y, mx.z] };
-      /* a LINHA LUMINOSA no corte: uma lâmina fina e clara (vista de lado, um traço; de frente, um véu) + um halo que se vê através das paredes */
-      var fio = new THREE.Group(); fio.name = "ap-cortina-fio"; fio.visible = false; fio.renderOrder = 8;
-      var esp = Math.max(0.035, this.raio * 0.0035);
-      /* a moldura: quatro barras finas no contorno do plano (de lado, um traço fino; de frente, um quadro leve — nunca uma parede branca) */
-      var geoB = new THREE.BoxGeometry(1, 1, 1);
-      var matB = new THREE.MeshBasicMaterial({ color: 0xf2fbff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
-      var matH = new THREE.MeshBasicMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0.14, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      var barras = [], halos = [];
-      for (var ib = 0; ib < 4; ib++) { var mb = new THREE.Mesh(geoB, matB), mh = new THREE.Mesh(geoB, matH); mb.renderOrder = 9; mh.renderOrder = 10; mb.frustumCulled = mh.frustumCulled = false; fio.add(mb); fio.add(mh); barras.push(mb); halos.push(mh); }
-      var veu = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.045, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }));
-      veu.rotation.y = Math.PI / 2;   /* o véu fica no plano local YZ (a normal do plano é o x local = o eixo da cortina) */
-      veu.renderOrder = 8; veu.frustumCulled = false; fio.add(veu);
-      ctx.grupo.add(fio);
-      ctx.fio = { g: fio, barras: barras, halos: halos, matB: matB, matH: matH, veu: veu, esp: esp };
-      ctx.pl = null;
-    },
-    /* o clone do material para um lado da cortina (um por material e por lado) */
-    _matLado: function (orig, lado) {
-      var ctx = this.ctx, k = orig.uuid + "|" + lado, o = ctx.matLado[k];
-      if (o) return o;
-      var THREE = THR(), cl = orig.clone();
-      cl.clippingPlanes = [lado === "antes" ? ctx.plA : ctx.plD];
-      cl.clipShadows = true;
-      /* o miolo da peça cortada aparece (sem a "casca oca" do recorte) */
-      if (!orig.transparent) cl.side = THREE.DoubleSide;
-      o = ctx.matLado[k] = { cl: cl, op: orig.opacity, tr: orig.transparent, dw: orig.depthWrite };
-      ctx.cloneDe[cl.uuid] = orig;
-      return o;
-    },
-    _vestirLado: function (m, orig, lado, alfa) {
-      var o = this._matLado(orig, lado), cl = o.cl;
-      if (m.material !== cl) m.material = cl;
-      var op = o.op * alfa;
-      if (cl.opacity !== op) cl.opacity = op;
-      cl.transparent = alfa < 0.999 || o.tr; cl.depthWrite = alfa < 0.999 ? false : o.dw;
-    },
-    /* o eixo da cortina: a direita da câmera, no plano do chão */
-    _eixoCortina: function () {
-      var cam = this.c.camera, e = cam.matrixWorld.elements, x = e[0], z = e[2], L = Math.sqrt(x * x + z * z);
-      if (L < 1e-6) { var f = new (THR()).Vector3(); cam.getWorldDirection(f); x = -f.z; z = f.x; L = Math.sqrt(x * x + z * z) || 1; }
-      return [x / L, z / L];
-    },
-    _aplicarFecho: function (t) {
-      var a = AP(), L = this.linha, ctx = this.ctx, self = this, k = a.cortinaEm(L, t), fio = ctx.fio;
-      if (!this.gravando && (this.livre || t >= L.total - 1e-6) && this._posUsuario != null) k = { fase: "comparar", mistura: 0, pos: this._posUsuario };
-      ctx.fecho = k;
-      if (!k.fase) { if (fio) fio.g.visible = false; ctx.pl = null; if (this.sv && this.c.renderer.localClippingEnabled !== !!this.sv.clipLocal) this.c.renderer.localClippingEnabled = !!this.sv.clipLocal; return; }
-      var c = this.c, r = c.renderer;
-      if (!r.localClippingEnabled) r.localClippingEnabled = true;
-      var dissolve = k.fase === "dissolve";
-      this.c.camera.updateMatrixWorld();
-      var eixo = this._eixoCortina(), pl = a.planoCortina(ctx.caixaC, eixo, k.pos, -0.05);   /* folga NEGATIVA: de 0 a 1 a linha anda DENTRO da caixa — na borda, a moldura e a alça ficam no canto da casa */
-      ctx.pl = pl; ctx.secao = a.secaoCortina(ctx.caixaC, pl);
-      if (dissolve) { ctx.plA.normal.set(pl.antes.n[0], 0, pl.antes.n[2]); ctx.plA.constant = 1e6; ctx.plD.normal.set(pl.depois.n[0], 0, pl.depois.n[2]); ctx.plD.constant = 1e6; }
-      else { ctx.plA.normal.set(pl.antes.n[0], 0, pl.antes.n[2]); ctx.plA.constant = pl.antes.c; ctx.plD.normal.set(pl.depois.n[0], 0, pl.depois.n[2]); ctx.plD.constant = pl.depois.c; }
-      var ld = ctx.lados;
-      Object.keys(ctx.porId).forEach(function (id) {
-        var lado = a.ladoDe(ld, id);
-        if (lado == null) return;    /* fora da conta (extra sem mãe): fica como o filme deixou */
-        var alfa = dissolve ? a.opacidadeLado(lado, k.mistura) : (lado === "nenhum" ? 0 : 1);
-        ctx.porId[id].meshes.forEach(function (m) {
-          if (alfa <= 0.002) { if (m.visible) m.visible = false; ctx.estado[m.uuid] = "L"; return; }
-          if (!m.visible) m.visible = true;
-          if (ctx.estado[m.uuid] === "a") self._restaurarMatriz(m);
-          var base = self._base(m);
-          if (lado === "ambos") { if (m.material !== base) m.material = base; }
-          else self._vestirLado(m, base, lado, alfa);
-          ctx.estado[m.uuid] = "L";
-        });
-      });
-      /* as películas (pintura e piso) seguem a peça de baixo; o piso novo é do DEPOIS */
-      ctx.films.forEach(function (f) {
-        var lado = f.tipo === "piso" ? "depois" : (f.base ? a.ladoDe(ld, f.base) : null);
-        if (lado == null) return;
-        var alfa = dissolve ? a.opacidadeLado(lado, k.mistura) : (lado === "nenhum" ? 0 : 1), m = f.m;
-        if (alfa <= 0.002) { m.visible = false; return; }
-        m.visible = true; self._restaurarMatriz(m);
-        if (lado === "ambos") { if (m.material !== f.orig) m.material = f.orig; }
-        else self._vestirLado(m, f.orig, lado, alfa);
-      });
-      /* a linha luminosa: no corte, do tamanho da caixa; entra com a cortina e fica no comparar */
-      if (fio) {
-        var sec = ctx.secao, on = !dissolve && !!sec && sec.comp > 0.05;
-        fio.g.visible = on;
-        if (on) {
-          /* a moldura PRESA ao corte do modelo: o segmento em que o plano atravessa a caixa das peças, na altura dela */
-          var cx = ctx.caixaC, comp = sec.comp + 0.2, alt = (cx.max[1] - cx.min[1]) + 0.3, y = (cx.min[1] + cx.max[1]) / 2 + 0.1;
-          fio.g.position.set(sec.meio[0], y, sec.meio[1]);
-          fio.g.rotation.set(0, Math.atan2(-eixo[1], eixo[0]), 0);
-          var E = fio.esp, H2 = alt / 2, C2 = comp / 2;
-          /* topo, base e os dois montantes (no plano local YZ) */
-          [[0, H2, 0, E, E, comp], [0, -H2, 0, E, E, comp], [0, 0, -C2, E, alt, E], [0, 0, C2, E, alt, E]].forEach(function (q, iq) {
-            fio.barras[iq].position.set(q[0], q[1], q[2]); fio.barras[iq].scale.set(q[3], q[4], q[5]);
-            fio.halos[iq].position.set(q[0], q[1], q[2]); fio.halos[iq].scale.set(q[3] * 4, q[4] + (iq > 1 ? 0 : E * 3), q[5] + (iq > 1 ? E * 3 : 0));
-          });
-          fio.veu.scale.set(comp, alt, 1);
-          var ent = k.fase === "cortina" ? suave((t - L.final.cortina.t0) / 0.5) : 1;
-          fio.matB.opacity = 0.95 * ent; fio.matH.opacity = 0.14 * ent; fio.veu.material.opacity = 0.045 * ent;
-        }
-      }
-    },
-    /* a posição da linha na tela e o ponto da alça (o centro da caixa, no plano) — para a alça de arrastar e para o vídeo */
-    _linhaNaTela: function (W, H) {
-      var ctx = this.ctx, pl = ctx && ctx.pl; if (!pl) return null;
-      var THREE = THR(), cx = ctx.caixaC, cam = this.c.camera, e = pl.eixo;
-      /* a alça fica SEMPRE no plano, no meio do trecho em que ele corta a casa (na borda, fica na borda junto com a linha) */
-      var sec = ctx.secao, y = this.centro ? this.centro.y : (cx.min[1] + cx.max[1]) / 2;
-      var mx = sec ? sec.meio[0] : (cx.min[0] + cx.max[0]) / 2, mz = sec ? sec.meio[1] : (cx.min[2] + cx.max[2]) / 2;
-      var off = pl.s - (e[0] * mx + e[2] * mz);
-      function tela(s) { var v = new THREE.Vector3(mx + e[0] * (s - pl.s + off), y, mz + e[2] * (s - pl.s + off)).project(cam); return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, z: v.z }; }
-      return { p: tela(pl.s), lo: tela(pl.lo), hi: tela(pl.hi) };
-    },
-    /* arrastar: a posição do mouse vira a fração da linha (projeção no segmento lo → hi da tela) */
-    _posDoMouse: function (x, y, W, H) {
-      /* o raio do mouse até o chão da obra (altura do centro): a linha passa por baixo do cursor; fora da casa, trava em 0 ou 1 */
-      var pl = this.ctx && this.ctx.pl, THREE = THR(), cam = this.c.camera;
-      if (pl && this.centro) {
-        var o = cam.position, d = new THREE.Vector3((x / W) * 2 - 1, -(y / H) * 2 + 1, 0.5).unproject(cam).sub(o).normalize();
-        if (Math.abs(d.y) > 1e-4) {
-          var k = (this.centro.y - o.y) / d.y;
-          if (k > 0) { var wx = o.x + d.x * k, wz = o.z + d.z * k; return clamp((pl.eixo[0] * wx + pl.eixo[2] * wz - pl.lo) / (pl.hi - pl.lo), 0, 1); }
-        }
-      }
-      var ln = this._linhaNaTela(W, H); if (!ln) return null;
-      var dx = ln.hi.x - ln.lo.x, dy = ln.hi.y - ln.lo.y, L2 = dx * dx + dy * dy;
-      if (L2 < 1) return null;
-      return clamp(((x - ln.lo.x) * dx + (y - ln.lo.y) * dy) / L2, 0, 1);
-    },
-
-    /* ------------------------------------------------------------- o enquadramento de cada capítulo (caixa das peças que ele anima) */
-    _medirQuadros: function (info, linha) {
-      var THREE = THR(), a = AP(), Q = {}, por = {}, self = this;
-      Q._tudo = { c: [this.centro.x, this.centro.y, this.centro.z], r: this.raio };
-      linha.eventos.forEach(function (ev) { var o = info.porId[ev.id]; if (!o) return; (por[ev.etapa] = por[ev.etapa] || new THREE.Box3()).union(o.box); });
-      linha.etapas.forEach(function (e) {
-        var b = por[e.id];
-        if (!b || b.isEmpty() || (a.FECHO && a.FECHO[e.id])) { Q[e.id] = Q._tudo; return; }
-        var ce = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
-        var r = Math.max(3, Math.sqrt(sz.x * sz.x + sz.z * sz.z) / 2 * 0.95 + sz.y * 0.1), w = 0.55;
-        var cy = Math.max(0.6, b.min.y + sz.y * 0.28);
-        /* metade do caminho até as peças do capítulo: aproxima sem perder a casa de vista */
-        Q[e.id] = { c: [lerp(Q._tudo.c[0], ce.x, w), lerp(Q._tudo.c[1], cy, w), lerp(Q._tudo.c[2], ce.z, w)], r: clamp(r * 1.2, self.raio * 0.62, self.raio) };
-      });
-      return Q;
-    },
-    /* a câmera sai da pose atual e chega ao percurso em `dur` segundos (entrada, troca de capítulo, fim do modo livre) */
-    _iniciarBlend: function (dur) {
-      var c = this.c; if (!c) return;
-      var alvo = this._alvoAtual ? this._alvoAtual.clone() : (c.orbit ? c.orbit.target.clone() : c.camera.position.clone().add(c.camera.getWorldDirection(new (THR()).Vector3()).multiplyScalar(10)));
-      this._blend = { pos: c.camera.position.clone(), alvo: alvo, fov: c.camera.fov, t0: (global.performance ? global.performance.now() : Date.now()), dur: (dur || 1) * 1000 };
-    },
-    _livreSync: function () {
-      var deve = !this.gravando && !this.tocando && this.linha && this.t >= this.linha.total - 1e-6;
-      if (deve && !this.livre) {
-        var cam = this.c.camera, v = cam.position.clone().sub(this.centro), d = v.length() || 1;
-        this.livre = { az: Math.atan2(v.x, v.z), el: Math.asin(clamp(v.y / d, -1, 1)), d: d };
-      } else if (!deve && this.livre) { this.livre = null; this._iniciarBlend(1.0); }
-      if (this.ui && this.ui.vista) this.ui.vista.setAttribute("data-livre", this.livre ? "1" : "0");
-    },
-
-    /* ------------------------------------------------------------- a câmera */
-    _camera: function (t) {
-      var a = AP(), THREE = THR(), c = this.c, cam = c.camera;
-      var fov = 38, asp = cam.aspect || 1.6, vfov = fov * Math.PI / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * asp);
-      cam.fov = fov; cam.near = 0.2; cam.far = 800; cam.up.set(0, 1, 0);
-      var P = this._camP || (this._camP = new THREE.Vector3()), C = this._camC || (this._camC = new THREE.Vector3());
-      if (this.livre && !this.gravando) {
-        /* o COMPARAR livre: o usuário gira (arrastando fora da alça) e aproxima (roda do mouse) em volta da obra */
-        var lv = this.livre; C.copy(this.centro);
-        P.set(C.x + lv.d * Math.sin(lv.az) * Math.cos(lv.el), C.y + lv.d * Math.sin(lv.el), C.z + lv.d * Math.cos(lv.az) * Math.cos(lv.el));
-      } else {
-        var k = a.camera(this.linha, t), q = this._quadros ? a.enquadramentoEm(this.linha, this._quadros, t) : null;
-        if (q) C.set(q.c[0], q.c[1], q.c[2]); else C.copy(this.centro);
-        var R = q ? q.r : this.raio, d = R / Math.sin(Math.min(vfov, hfov) / 2) * 0.92 * k.d, el = k.el * Math.PI / 180;
-        P.set(C.x + d * Math.sin(k.az) * Math.cos(el), C.y + d * Math.sin(el), C.z + d * Math.cos(k.az) * Math.cos(el));
-        var b = this._blend;
-        if (b && !this.gravando) {
-          var u = ((global.performance ? global.performance.now() : Date.now()) - b.t0) / b.dur;
-          if (u >= 1) this._blend = null;
-          else { var e = u * u * u * (u * (u * 6 - 15) + 10); P.lerpVectors(b.pos, P, e); C.lerpVectors(b.alvo, C, e); cam.fov = lerp(b.fov, fov, e); }
-        }
-      }
-      cam.position.copy(P);
-      cam.lookAt(C);
-      this._alvoAtual = (this._alvoAtual || new THREE.Vector3()).copy(C);
-      if (c.orbit) c.orbit.target.copy(C);
-      cam.updateProjectionMatrix();
-    },
-
-    /* ------------------------------------------------------------- um quadro: estado + câmera + desenho */
-    quadro: function (t, W, H, alvo2d) {
-      var c = this.c, r = c.renderer, cam = c.camera;
-      if (!this.ctx) return false;
-      var sz = r.getSize(this._v2q || (this._v2q = new (THR()).Vector2()));
-      if (Math.round(sz.x) !== W || Math.round(sz.y) !== H) { r.setPixelRatio(1); r.setSize(W, H, false); }
-      if (Math.abs(cam.aspect - W / H) > 1e-4) { cam.aspect = W / H; cam.updateProjectionMatrix(); }
-      this._camera(t);
-      this.aplicar(t);
-      if (this.ctx.particulas) this.ctx.particulas.mat.uniforms.uEscala.value = H * 0.62;   /* a poeira tem o mesmo tamanho na tela e no vídeo 1920×1080 */
-      c.scene.updateMatrixWorld(true);
-      r.render(c.scene, cam);
-      if (alvo2d) {
-        var g = alvo2d.getContext("2d");
-        /* o céu: o renderer é transparente (o BIM põe o fundo por trás do canvas) — no vídeo o fundo entra no quadro */
-        var fg = g.createLinearGradient(0, 0, 0, H); fg.addColorStop(0, "#6f9bc9"); fg.addColorStop(0.55, "#cfdeec"); fg.addColorStop(1, "#eef2f6");
-        g.fillStyle = fg; g.fillRect(0, 0, W, H);
-        g.drawImage((c.canvas && c.canvas()) || r.domElement, 0, 0, W, H);
-        Hud.desenhar(g, W, H, this);
-        try { if (global.BimPegarEntorno && global.BimPegarEntorno.carimbar) global.BimPegarEntorno.carimbar(g, W, H); } catch (eAt) {}   /* © OpenStreetMap (ODbL) quando há dado do mapa na cena */
-      }
-      return true;
-    },
-    _registrarTick: function () {
-      var c = this.c, self = this;
-      if (c._apTick) return;
-      var fn = function (dt) { try { self._tick(dt); } catch (e) { self._erro(e); } };
-      c._apTick = fn; c.tickExtra.push(fn);
-      this._tickFn = fn;
-    },
-    _erro: function (e) { if (global.console && console.error) console.error("[apresentacao]", e); this._mostrarAviso("Erro na apresentação: " + (e && e.message ? e.message : e)); this.tocando = false; },
-    /* o quadro da VISTA: a cena desenhada no próprio canvas do 3D, no tamanho dele (nada de tela à parte) */
-    _tick: function (dt) {
-      if (!this.ativa || !this._pronto || this.gravando) return;
-      var c = cena();
-      if (!c || c.scene !== this.c.scene) { this.parar(); return; }
-      var L = this.linha, agora = (global.performance ? global.performance.now() : Date.now());
-      /* até 0,5 s por quadro: máquina lenta segue em tempo real; o teto só evita o salto de quem voltou de outra aba */
-      var passo = this._ultimo ? Math.min(0.5, (agora - this._ultimo) / 1000) : 0;
-      this._ultimo = agora;
-      if (this.tocando) {
-        this.t += passo * this.vel;
-        if (this.t >= L.total) { this.t = L.total; this.tocando = false; this._pintarUi(); }
-      }
-      this._livreSync();
-      var r = this.c.renderer, sz = r.getSize(this._v2t || (this._v2t = new (THR()).Vector2()));
-      var W = Math.max(1, Math.round(sz.x)), H = Math.max(1, Math.round(sz.y));
-      this.quadro(this.t, W, H, null);
-      this._pintarHud(W, H);
-      this._atualizarBarra();
-    },
-
-    /* ------------------------------------------------------------- a interface: uma camada DENTRO da vista 3D */
-    _montarUi: function () {
-      var self = this, c = this.c, L = this.linha, host = c.renderer.domElement.parentNode || c.host;
-      injetarCssAp();
-      var vista = document.createElement("div");
-      vista.className = "ap-vista"; vista.setAttribute("data-ap-vista", "1"); vista.setAttribute("data-entrando", "1");
-      vista.innerHTML =
-        '<div class="ap-capa" data-ap="capa"></div><div class="ap-vinheta"></div><div class="ap-sombra"></div>' +
-        '<div class="ap-obra"></div><div class="ap-marca">' + esc(MARCA) + '</div>' +
-        '<div class="ap-terco"><div class="ap-cap"></div><div class="ap-tit"></div><div class="ap-leg"></div></div>' +
-        '<div class="ap-cont"><div class="ap-pill" data-ap-pill="exi" style="--ap-pc:#cfe0f5"><b></b><span></span></div><div class="ap-pill" data-ap-pill="dem" style="--ap-pc:#ff6b60"><b></b><span>Demolido</span></div><div class="ap-pill" data-ap-pill="nov" style="--ap-pc:#56e09a"><b></b><span>Construído</span></div></div>' +
-        '<div class="ap-alca" data-ap="alca" title="Arraste para comparar o antes e o depois">⇔<span class="ap-rot ap-rot-a">ANTES</span><span class="ap-rot ap-rot-d">DEPOIS</span></div>' +
-        '<div class="ap-aviso"></div>' +
-        '<div class="ap-barra" data-ap-barra="1"></div>';
-      var barra = vista.querySelector(".ap-barra");
-      function btn(id, rot, tit) { var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-ap", id); b.textContent = rot; b.title = tit || ""; b.setAttribute("aria-label", tit || rot); barra.appendChild(b); return b; }
-      function sep() { var s = document.createElement("span"); s.className = "ap-sep"; barra.appendChild(s); }
-      var bAnt = btn("anterior", "⏮", "Capítulo anterior (←)"), bPlay = btn("play", "▶", "Reproduzir / pausar (Espaço)"), bProx = btn("proxima", "⏭", "Próximo capítulo (→)");
-      var cap = document.createElement("span"); cap.className = "ap-capnome"; cap.setAttribute("data-ap", "capitulo"); barra.appendChild(cap);
-      var tempo = document.createElement("input"); tempo.type = "range"; tempo.min = "0"; tempo.max = String(Math.round(L.total * 100)); tempo.value = "0"; tempo.setAttribute("data-ap", "tempo"); tempo.title = "Arraste para ir a qualquer ponto"; tempo.setAttribute("aria-label", "Posição na apresentação"); barra.appendChild(tempo);
-      var rotT = document.createElement("span"); rotT.className = "ap-tempo"; rotT.setAttribute("data-ap", "rotulo"); barra.appendChild(rotT);
-      sep();
-      var bVel = btn("vel", "1×", "Velocidade: 0,5× · 1× · 2× (V)");
-      var bVid = btn("video", "⬇ Vídeo", "Grava a apresentação em 1920×1080 (WebM ou MP4) e baixa o arquivo");
-      var bSair = btn("sair", "✕ Sair", "Sair da apresentação (Esc) — a vista volta como estava");
-      host.appendChild(vista);
-      vista.querySelector(".ap-obra").textContent = String(L.titulo || "");
-      this.ui = { vista: vista, barra: barra, aviso: vista.querySelector(".ap-aviso"), bPlay: bPlay, tempo: tempo, rotT: rotT, cap: cap, bVel: bVel, terco: vista.querySelector(".ap-terco"), alca: vista.querySelector(".ap-alca"), capa: vista.querySelector(".ap-capa"), pills: {}, ultimoMov: Date.now(), etapa: null, txt: {} };
-      Array.prototype.forEach.call(vista.querySelectorAll("[data-ap-pill]"), function (p) { self.ui.pills[p.getAttribute("data-ap-pill")] = { el: p, b: p.querySelector("b"), s: p.querySelector("span") }; });
-      global.setTimeout(function () { if (self.ui && self.ui.vista === vista) vista.removeAttribute("data-entrando"); }, 420);
-      /* eventos */
-      bPlay.onclick = function () { self.alternar(); };
-      bAnt.onclick = function () { self.irEtapa(-1); };
-      bProx.onclick = function () { self.irEtapa(1); };
-      bVel.onclick = function () { self.velocidade(self.vel === 1 ? 2 : (self.vel === 2 ? 0.5 : 1)); };
-      bSair.onclick = function () { self.parar(); };
-      bVid.onclick = function () { self.exportarVideo(); };
-      tempo.oninput = function () { self.irPara(+tempo.value / 100, true); };
-      this._moveu = function () { if (!self.ui) return; self.ui.ultimoMov = Date.now(); vista.removeAttribute("data-oculta-barra"); };
-      vista.addEventListener("pointermove", this._moveu, true);
-      barra.addEventListener("pointerenter", this._moveu);
-      this._esconder = global.setInterval(function () { if (!self.ui) return; if (Date.now() - self.ui.ultimoMov > 3200 && self.tocando && !self.gravando) vista.setAttribute("data-oculta-barra", "1"); }, 600);
-      /* a ALÇA da cortina: arrastar move a linha (para o filme e entra no comparar livre) */
-      var alca = this.ui.alca, arr = null;
-      alca.addEventListener("pointerdown", function (e) {
-        arr = e.pointerId; try { alca.setPointerCapture(e.pointerId); } catch (x) {}
-        if (self.tocando || self.t < self.linha.total) { self.tocando = false; self.t = self.linha.total; self._pintarUi(); }
-        e.preventDefault(); e.stopPropagation();
-      });
-      alca.addEventListener("pointermove", function (e) {
-        if (arr == null) return;
-        var rc = self.c.renderer.domElement.getBoundingClientRect(), f = self._posDoMouse(e.clientX - rc.left, e.clientY - rc.top, rc.width, rc.height);
-        if (f != null) self._posUsuario = f;
-        e.preventDefault(); e.stopPropagation();
-      });
-      function soltaA(e) { arr = null; try { alca.releasePointerCapture(e.pointerId); } catch (x) {} }
-      alca.addEventListener("pointerup", soltaA); alca.addEventListener("pointercancel", soltaA);
-      /* a CAPA cobre o canvas: o 3D não seleciona nada durante a apresentação; no comparar livre ela gira e aproxima a vista */
-      var capa = this.ui.capa, gir = null;
-      capa.addEventListener("pointerdown", function (e) { if (!self.livre) return; gir = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { capa.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
-      capa.addEventListener("pointermove", function (e) {
-        if (!gir || !self.livre) return;
-        var dx = e.clientX - gir.x, dy = e.clientY - gir.y; gir.x = e.clientX; gir.y = e.clientY;
-        self.livre.az -= dx * 0.006; self.livre.el = clamp(self.livre.el + dy * 0.004, 0.06, 1.45);
-        e.preventDefault();
-      });
-      function soltaG(e) { gir = null; try { capa.releasePointerCapture(e.pointerId); } catch (x) {} }
-      capa.addEventListener("pointerup", soltaG); capa.addEventListener("pointercancel", soltaG);
-      capa.addEventListener("wheel", function (e) { if (!self.livre) return; self.livre.d = clamp(self.livre.d * (e.deltaY > 0 ? 1.1 : 1 / 1.1), self.raio * 0.6, self.raio * 8); e.preventDefault(); }, { passive: false });
-      capa.addEventListener("contextmenu", function (e) { e.preventDefault(); });
-      this._teclas = function (ev) {
-        if (!self.ativa) return;
-        var k = ev.key, tg = ev.target, tag = tg && tg.tagName ? String(tg.tagName).toLowerCase() : "";
-        if (tag === "input" && tg.type !== "range" || tag === "textarea" || (tg && tg.isContentEditable)) return;
-        if (k === "Escape") { if (self.gravando) { self._cancelarVideo = true; } else self.parar(); ev.preventDefault(); ev.stopPropagation(); }
-        else if (self.gravando) { return; }
-        else if (k === " ") { self.alternar(); ev.preventDefault(); ev.stopPropagation(); }
-        else if (k === "ArrowRight") { self.irEtapa(1); ev.preventDefault(); ev.stopPropagation(); }
-        else if (k === "ArrowLeft") { self.irEtapa(-1); ev.preventDefault(); ev.stopPropagation(); }
-        else if (k === "v" || k === "V") { bVel.onclick(); ev.preventDefault(); ev.stopPropagation(); }
-        else if (k === "Home") { self.irPara(0); ev.preventDefault(); ev.stopPropagation(); }
-      };
-      global.addEventListener("keydown", this._teclas, true);
-    },
-    _mostrarAviso: function (txt) { var u = this.ui; if (!u) return; u.aviso.style.display = txt ? "block" : "none"; if (txt) u.aviso.textContent = txt; },
-    _pintarUi: function () { var u = this.ui; if (!u) return; u.bPlay.textContent = this.tocando ? "⏸" : "▶"; u.bVel.textContent = (this.vel === 0.5 ? "0,5" : this.vel) + "×"; this._atualizarBarra(); },
-    _atualizarBarra: function () {
-      var u = this.ui; if (!u) return;
-      if (!u.tempo.matches || !u.tempo.matches(":active")) u.tempo.value = String(Math.round(this.t * 100));
-      function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
-      var txt = mmss(this.t) + " / " + mmss(this.linha.total);
-      if (u.txt.t !== txt) { u.rotT.textContent = txt; u.txt.t = txt; }
-    },
-    /* o HUD da vista (DOM): o terço inferior com o capítulo, os contadores, a alça da cortina */
-    _pintarHud: function (W, H) {
-      var u = this.ui; if (!u) return;
-      var a = AP(), L = this.linha, info = a.legendaEm(L, this.t), self = this;
-      if (u.etapa !== info.etapa) {
-        var primeira = u.etapa == null; u.etapa = info.etapa;
-        var por = function () {
-          if (!self.ui) return;
-          u.terco.querySelector(".ap-cap").textContent = "Capítulo " + info.n + " de " + info.de;
-          u.terco.querySelector(".ap-tit").textContent = info.titulo;
-          u.terco.querySelector(".ap-leg").textContent = info.legenda;
-          u.vista.style.setProperty("--ap-cor", COR[info.etapa] || "#8fd3ff");
-          u.terco.classList.remove("ap-troca");
-        };
-        var capTxt = info.n + "/" + info.de + " · " + info.titulo;
-        u.cap.textContent = capTxt; u.cap.title = capTxt;
-        if (primeira) por(); else { u.terco.classList.add("ap-troca"); global.setTimeout(por, 320); }
-      }
-      /* os contadores: existente na subida do existente; demolido da demolição em diante; construído da construção em diante; no fecho, os totais */
-      var cn = info.contadores, tot = info.totais, e = info.etapa, fecho = !!(a.FECHO && a.FECHO[e]);
-      var mExi = e === "existente" || fecho, mDem = (["demolicao", "construcao", "acabamentos"].indexOf(e) >= 0 || fecho) && tot.demolidoPecas > 0, mNov = (["construcao", "acabamentos"].indexOf(e) >= 0 || fecho) && tot.construidoPecas > 0;
-      function pill(k, on, b, s) { var p = u.pills[k]; if (p.el.hidden === on) p.el.hidden = !on; if (!on) return; if (u.txt[k] !== b) { p.b.textContent = b; u.txt[k] = b; } if (s != null && u.txt[k + "s"] !== s) { p.s.textContent = s; u.txt[k + "s"] = s; } }
-      pill("exi", mExi, fecho && tot.existenteM2 ? num1(tot.existenteM2) + " m²" : inteiro(tot.existentePecas) + " peças", fecho ? "Existente mantido" : "Existentes no lote");
-      pill("dem", mDem, num1(fecho ? tot.demolidoM2 : cn.demolidoM2) + " m²", null);
-      pill("nov", mNov, num1(fecho ? tot.construidoM2 : cn.construidoM2) + " m²", null);
-      /* a alça da cortina: no comparar, sobre a linha, no centro da obra */
-      var ln = info.cortina && info.cortina.fase === "comparar" || this.livre ? this._linhaNaTela(W, H) : null;
-      if (ln && ln.p.z < 1) {
-        u.alca.style.display = "block";
-        var rc = this.c.renderer.domElement.getBoundingClientRect(), hr = u.vista.getBoundingClientRect();
-        u.alca.style.left = (rc.left - hr.left + ln.p.x * rc.width / W) + "px"; u.alca.style.top = (rc.top - hr.top + ln.p.y * rc.height / H) + "px";
-      } else if (u.alca.style.display !== "none") u.alca.style.display = "none";
-    },
-    alternar: function () {
-      if (this.t >= this.linha.total - 0.01) { this.t = 0; this._posUsuario = null; }
-      this.tocando = !this.tocando; this._ultimo = 0; this._pintarUi(); return this.tocando;
-    },
-    velocidade: function (v) { this.vel = v; this._pintarUi(); return v; },
-    /* ir a um instante: a câmera chega lá voando (sem corte seco), menos quando se arrasta a barra de tempo */
-    irPara: function (t, arrastando) {
-      var t2 = clamp(+t || 0, 0, this.linha.total);
-      if (!arrastando && !this.gravando && Math.abs(t2 - this.t) > 0.5) this._iniciarBlend(0.9);
-      this.t = t2; this._ultimo = 0;
-      if (t2 < this.linha.final.comparar.t0) this._posUsuario = null;
-      if (!this.tocando) this._pintarUi();
-      return this.t;
-    },
-    /* passa para o início do capítulo seguinte / anterior (volta ao início do atual se já passou de 1,5 s dele) */
-    irEtapa: function (d) {
-      var L = this.linha, a = AP(), e = a.etapaEm(L, this.t), i = L.etapas.indexOf(e);
-      if (d < 0) i = (this.t - e.t0 > 1.5) ? i : i - 1; else i = i + 1;
-      i = clamp(i, 0, L.etapas.length - 1);
-      return this.irPara(i === L.etapas.length - 1 && d > 0 && e === L.etapas[L.etapas.length - 1] ? L.total : L.etapas[i].t0 + 0.01);
-    },
-    /* a posição da linha da cortina no comparar (0 = esquerda, 1 = direita); sem argumento, só lê */
-    posCortina: function (f) {
-      if (f != null) { this.tocando = false; this.t = this.linha.total; this._posUsuario = clamp(+f, 0, 1); this._pintarUi(); }
-      var k = this.ctx && this.ctx.fecho; return k ? k.pos : null;
-    },
-
-    /* ------------------------------------------------------------- sair, restaurando tudo */
-    parar: function () {
-      if (!this.ativa) return false;
-      var c = this.c, sv = this.sv, ctx = this.ctx, self = this;
-      this.ativa = false; this.tocando = false; this._pronto = false;
-      /* o tick: sai da lista */
-      try { var i = c.tickExtra.indexOf(this._tickFn); if (i >= 0) c.tickExtra.splice(i, 1); c._apTick = null; } catch (e2) {}
-      try { global.clearInterval(this._esconder); } catch (e3) {}
-      try { global.removeEventListener("keydown", this._teclas, true); } catch (e4) {}
-      if (this.ui && this.ui.vista && this.ui.vista.parentNode) this.ui.vista.parentNode.removeChild(this.ui.vista);
-      this.ui = null; this.livre = null; this._blend = null; this._posUsuario = null; this._alvoAtual = null;
-      /* as peças: matriz, visibilidade, material, camadas */
-      if (sv) {
-        sv.meshes.forEach(function (s) {
-          var m = s.m; m.matrix.copy(s.matrix); m.matrixAutoUpdate = s.auto; m.matrixWorldNeedsUpdate = true; m.visible = s.visible; m.material = s.material; m.layers.mask = s.layers;
-          if (s.solta === undefined) delete m.userData._solta; else m.userData._solta = s.solta;
-          if (s.apSolta === undefined) delete m.userData._apSolta; else m.userData._apSolta = s.apSolta;
-          if (s.oculta === undefined) delete m.userData._p10oculta; else m.userData._p10oculta = s.oculta;
-          delete m.userData._apM0; delete m.userData._apP; delete m.userData._apPi; delete m.userData._apMat;
-        });
-        sv.films.forEach(function (s) { var m = s.m; m.matrix.copy(s.matrix); m.matrixAutoUpdate = s.auto; m.matrixWorldNeedsUpdate = true; m.visible = s.visible; m.material = s.material; delete m.userData._apM0; delete m.userData._apP; delete m.userData._apPi; });
-        sv.escondidos.forEach(function (e) { e.o.visible = e.visible; });
-      }
-      Assumir.soltar(this.mo);
-      /* o que a apresentação criou */
-      if (ctx) {
-        Object.keys(ctx.mat).forEach(function (k) { try { ctx.mat[k].cl.dispose(); } catch (e) {} });
-        Object.keys(ctx.matLado || {}).forEach(function (k) { try { ctx.matLado[k].cl.dispose(); } catch (e) {} });
-        ctx.matLado = {}; ctx.cloneDe = {}; ctx.mat = {};
-        if (ctx.grupo) { ctx.grupo.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); c.scene.remove(ctx.grupo); }
-      }
-      /* câmera, órbita, desenho */
-      if (sv && sv.cam) {
-        var cam = c.camera; cam.position.copy(sv.cam.pos); cam.up.copy(sv.cam.up); cam.fov = sv.cam.fov; cam.near = sv.cam.near; cam.far = sv.cam.far; cam.aspect = sv.cam.aspect;
-        if (c.orbit && sv.cam.alvo) c.orbit.target.copy(sv.cam.alvo);
-        cam.quaternion.copy(sv.cam.quat); cam.updateProjectionMatrix();
-        if (c.orbit && sv.orbit) { c.orbit.enabled = sv.orbit.enabled; try { c.orbit.update(); } catch (eO) {} }
-      }
-      try { c.principalOculta(!!sv.principal); } catch (e6) {}
-      try { if (sv) c.renderer.localClippingEnabled = !!sv.clipLocal; } catch (e6b) {}
-      try { c.renderer.setPixelRatio(sv.tam.pr); } catch (e7) {}
-      /* a interface volta (o layout na hora — o renderer mede o tamanho certo —, a animação de volta depois) */
-      try { Recolher.desligar(c); } catch (e7b) {}
-      try { if (c.redimensionar) c.redimensionar(); } catch (e8) {}
-      /* a vista de fase como estava, e o estilo */
-      try { var p = P10(); p.definirVista({ fase: sv.vista.fase, filtro: sv.vista.filtro, modo: sv.vista.modo || undefined, realce: sv.vista.realce }); } catch (e9) {}
-      try { if (sv.estilo && global.BIM && global.BIM.estiloVisual) { var atual = global.BimEstilo && global.BimEstilo.estado ? global.BimEstilo.estado() : null; if (!atual || atual.modo !== sv.estilo) global.BIM.estiloVisual(sv.estilo, { naoGravar: true }); } } catch (e10) {}
-      this.ctx = null; this.sv = null; this.c = null; this.mo = null;
-      try { Ui.aoVista(); } catch (e11) {}
-      status("Apresentação encerrada: a cena voltou como estava.");
-      return true;
-    },
-
-    /* ------------------------------------------------------------- exportar o vídeo */
-    /* opts: { largura:1920, altura:1080, fps:30, bitrate, de, ate (s), aoAndar(i,n), baixar:true } → Promise { ok, blob, bytes, ext, quadros, ... } */
-    exportarVideo: function (opts) {
-      opts = opts || {};
-      var self = this, BV = global.BimVideo;
-      if (!this.ativa || !this.ctx) return Promise.resolve({ ok: false, motivo: "A apresentação não está aberta." });
-      if (this.gravando) return Promise.resolve({ ok: false, motivo: "Já está gravando." });
-      var sup = BV && BV.suportado ? BV.suportado() : (typeof global.MediaRecorder !== "undefined" ? { ok: true, mime: "video/webm", ext: "webm", nome: "WebM" } : { ok: false, motivo: "Este navegador não sabe gravar vídeo (falta o MediaRecorder)." });
-      if (!sup.ok) { toast(sup.motivo, "erro"); return Promise.resolve({ ok: false, motivo: sup.motivo }); }
-      var W = opts.largura || 1920, H = opts.altura || 1080, fps = opts.fps || 30, L = this.linha;
-      var de = clamp(opts.de != null ? +opts.de : 0, 0, L.total), ate = clamp(opts.ate != null ? +opts.ate : L.total, de + 0.1, L.total);
-      var N = Math.max(2, Math.round((ate - de) * fps));
-      var cnv = document.createElement("canvas"); cnv.width = W; cnv.height = H;
-      var stream; try { stream = cnv.captureStream(0); } catch (e) { return Promise.resolve({ ok: false, motivo: "Este navegador não deixa gravar o conteúdo da tela." }); }
-      var trilha = stream.getVideoTracks()[0];
-      if (!trilha || typeof trilha.requestFrame !== "function") { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e1) {} return Promise.resolve({ ok: false, motivo: "Este navegador não deixa controlar os quadros da gravação — o vídeo sairia em branco." }); }
-      var op = { videoBitsPerSecond: Math.round(opts.bitrate || 12000000) }; if (sup.mime) op.mimeType = sup.mime;
-      var rec; try { rec = new global.MediaRecorder(stream, op); } catch (e2) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e3) {} return Promise.resolve({ ok: false, motivo: "Não consegui iniciar o gravador: " + e2.message }); }
-      var pedacos = [];
-      rec.ondataavailable = function (ev) { if (ev.data && ev.data.size) pedacos.push(ev.data); };
-      this.gravando = true; this._cancelarVideo = false;
-      var tocava = this.tocando; this.tocando = false;
-      var u = this.ui, tOrig = this.t, c = this.c, r = c.renderer, szAntes = r.getSize(new (THR()).Vector2()), prAntes = r.getPixelRatio(), aspAntes = c.camera.aspect;
-      /* enquanto grava, a vista mostra o quadro do vídeo reduzido e o progresso (a cena está em 1920×1080 fora da tela) */
-      var grav = null, pre = null;
-      if (u && u.vista) { grav = document.createElement("div"); grav.className = "ap-grav"; grav.innerHTML = '<canvas></canvas><div class="ap-grav-trilho"><i></i></div><div class="ap-grav-txt"></div>'; u.vista.appendChild(grav); var pc = grav.querySelector("canvas"); pc.width = 960; pc.height = 540; pre = pc.getContext("2d"); }
-      return new Promise(function (resolve) {
-        var terminado = false, i = 0, t0Real = Date.now(), intervalo = 1000 / fps;
-        rec.onstop = function () {
-          terminado = true;
-          try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-          /* devolve a cena à tela */
-          try { r.setPixelRatio(prAntes); r.setSize(szAntes.x, szAntes.y, false); c.camera.aspect = aspAntes; c.camera.updateProjectionMatrix(); } catch (e4) {}
-          try { if (grav && grav.parentNode) grav.parentNode.removeChild(grav); } catch (eG) {}
-          self.gravando = false; self.t = tOrig; self.tocando = tocava; self._ultimo = 0; self._mostrarAviso(null); self._pintarUi();
-          var blob = new global.Blob(pedacos, { type: sup.mime || "video/webm" });
-          var res = { ok: !!blob.size && !self._cancelarVideo, cancelado: !!self._cancelarVideo, blob: blob, bytes: blob.size, ext: sup.ext || "webm", nome: sup.nome, mime: sup.mime, quadros: i, de: de, ate: ate, fps: fps, largura: W, altura: H, ms: Date.now() - t0Real };
-          if (res.ok && opts.baixar !== false) self._baixar(blob, res.ext);
-          if (res.cancelado) toast("Gravação cancelada.", "info"); else if (res.ok) toast("Vídeo pronto (" + (blob.size / 1048576).toFixed(1).replace(".", ",") + " MB): " + res.ext.toUpperCase() + " " + W + "×" + H + ".", "ok");
-          resolve(res);
-        };
-        rec.start();
-        var passo = function () {
-          if (self._cancelarVideo || i >= N || !self.ativa) { try { rec.stop(); } catch (e) {} return; }
-          var ini = Date.now();
-          try {
-            var t = de + i / fps;
-            self.t = t; self.quadro(t, W, H, cnv);
-            trilha.requestFrame();
-            if (pre) {
-              pre.drawImage(cnv, 0, 0, 960, 540);
-              grav.querySelector("i").style.width = Math.round(i / N * 100) + "%";
-              grav.querySelector(".ap-grav-txt").textContent = "Gravando o vídeo " + Math.round(i / N * 100) + "% — " + (de + i / fps).toFixed(1).replace(".", ",") + " s de " + ate.toFixed(0) + " s · Esc cancela";
-            }
-          } catch (e5) { if (global.console) console.error("[apresentacao/video]", e5); }
-          i++;
-          if (typeof opts.aoAndar === "function") { try { opts.aoAndar(i, N); } catch (e6) {} }
-          /* ⚠ setTimeout (não requestAnimationFrame): a gravação anda com a aba escondida; e o intervalo mantém o vídeo em tempo real */
-          global.setTimeout(passo, Math.max(0, intervalo - (Date.now() - ini)));
-        };
-        global.setTimeout(passo, 30);
-      });
-    },
-    _baixar: function (blob, ext) {
-      try {
-        var url = global.URL.createObjectURL(blob), a = document.createElement("a");
-        var nome = String(this.linha.titulo || "reforma").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "reforma";
-        a.href = url; a.download = "Apresentacao-" + nome + "." + ext; a.style.display = "none"; document.body.appendChild(a); a.click();
-        global.setTimeout(function () { try { document.body.removeChild(a); global.URL.revokeObjectURL(url); } catch (e) {} }, 4000);
-      } catch (e) {}
-    }
-  };
-
-  /* ================================================================== O HUD DO VÍDEO */
-  /* o mesmo desenho do HUD da vista (terço inferior, contadores, marca, alça da cortina), em canvas — é o que vai para o vídeo */
-  var Hud = {
-    desenhar: function (g, W, H, ap) {
-      var a = AP(), L = ap.linha, t = ap.t, s = H / 1080, info = a.legendaEm(L, t), cor = COR[info.etapa] || "#8fd3ff", e = L.porEtapa[info.etapa], tEt = t - e.t0;
-      var F = "Segoe UI, Arial, sans-serif";
-      function caixa(x, y, w, h, r, fill) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); }
-      g.save();
-      g.textBaseline = "alphabetic";
-      /* vinheta e sombra de baixo (as mesmas da vista) */
-      var gv = g.createRadialGradient(W / 2, H * 0.46, H * 0.35, W / 2, H * 0.46, H * 0.95); gv.addColorStop(0, "rgba(6,12,24,0)"); gv.addColorStop(1, "rgba(6,12,24,.30)"); g.fillStyle = gv; g.fillRect(0, 0, W, H);
-      var gs = g.createLinearGradient(0, H - 300 * s, 0, H); gs.addColorStop(0, "rgba(6,12,24,0)"); gs.addColorStop(1, "rgba(6,12,24,.42)"); g.fillStyle = gs; g.fillRect(0, H - 300 * s, W, 300 * s);
-      /* a obra (alto, à esquerda) e a marca (alto, à direita) */
-      g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 6 * s;
-      g.fillStyle = "rgba(255,255,255,.9)"; g.font = "600 " + Math.round(19 * s) + "px " + F; g.textAlign = "left";
-      var tit = String(L.titulo || "").toUpperCase(); g.fillText(tit.length > 60 ? tit.slice(0, 59) + "…" : tit, 44 * s, 52 * s);
-      g.textAlign = "right"; g.fillStyle = "rgba(255,255,255,.75)"; g.font = "700 " + Math.round(18 * s) + "px " + F; g.fillText(MARCA, W - 40 * s, 52 * s);
-      g.shadowBlur = 0;
-      /* o terço inferior: capítulo, título, legenda */
-      var entra = suave(tEt / 0.6), x0 = 44 * s, y1 = H - 64 * s, wT = Math.min(900 * s, W * 0.56), hT = 150 * s, y0 = y1 - hT;
-      g.globalAlpha = entra;
-      caixa(x0, y0 + (1 - entra) * 14 * s, wT, hT, 16 * s, "rgba(12,20,34,.62)");
-      g.fillStyle = cor; g.fillRect(x0, y0 + (1 - entra) * 14 * s + 14 * s, 5 * s, hT - 28 * s);
-      g.textAlign = "left"; g.fillStyle = "rgba(255,255,255,.72)"; g.font = "600 " + Math.round(17 * s) + "px " + F;
-      g.fillText(("Capítulo " + info.n + " de " + info.de).toUpperCase(), x0 + 30 * s, y0 + 40 * s + (1 - entra) * 14 * s);
-      g.fillStyle = "#fff"; g.font = "600 " + Math.round(38 * s) + "px " + F; g.fillText(info.titulo, x0 + 30 * s, y0 + 84 * s + (1 - entra) * 14 * s);
-      g.fillStyle = "rgba(255,255,255,.86)"; g.font = "400 " + Math.round(22 * s) + "px " + F;
-      var leg = info.legenda; while (leg.length > 8 && g.measureText(leg).width > wT - 60 * s) leg = leg.slice(0, -2);
-      if (leg !== info.legenda) leg = leg.replace(/\s+\S*$/, "") + "…";
-      g.fillText(leg, x0 + 30 * s, y0 + 122 * s + (1 - entra) * 14 * s);
-      g.globalAlpha = 1;
-      /* os contadores (as mesmas regras da vista) */
-      var cn = info.contadores, tot = info.totais, et = info.etapa, fecho = !!(a.FECHO && a.FECHO[et]), pills = [];
-      if (et === "existente" || fecho) pills.push([fecho && tot.existenteM2 ? num1(tot.existenteM2) + " m²" : inteiro(tot.existentePecas) + " peças", fecho ? "EXISTENTE MANTIDO" : "EXISTENTES NO LOTE", "#cfe0f5"]);
-      if ((["demolicao", "construcao", "acabamentos"].indexOf(et) >= 0 || fecho) && tot.demolidoPecas > 0) pills.push([num1(fecho ? tot.demolidoM2 : cn.demolidoM2) + " m²", "DEMOLIDO", "#ff6b60"]);
-      if ((["construcao", "acabamentos"].indexOf(et) >= 0 || fecho) && tot.construidoPecas > 0) pills.push([num1(fecho ? tot.construidoM2 : cn.construidoM2) + " m²", "CONSTRUÍDO", "#56e09a"]);
-      var xr = W - 40 * s, wp = 190 * s, hp = 86 * s;
-      for (var i = pills.length - 1; i >= 0; i--) {
-        var px = xr - wp;
-        caixa(px, y1 - hp, wp, hp, 14 * s, "rgba(12,20,34,.62)");
-        g.fillStyle = pills[i][2]; g.fillRect(px + 14 * s, y1 - hp, wp - 28 * s, 3 * s);
-        g.textAlign = "right"; g.fillStyle = "#fff"; g.font = "600 " + Math.round(32 * s) + "px " + F; g.fillText(pills[i][0], px + wp - 18 * s, y1 - hp + 46 * s);
-        g.fillStyle = "rgba(255,255,255,.74)"; g.font = "600 " + Math.round(14 * s) + "px " + F; g.fillText(pills[i][1], px + wp - 18 * s, y1 - hp + 70 * s);
-        xr = px - 12 * s;
-      }
-      /* a alça da cortina no comparar (o mesmo círculo da vista) */
-      var k = info.cortina;
-      if (k && k.fase === "comparar") {
-        var ln = ap._linhaNaTela(W, H);
-        if (ln && ln.p.z < 1) {
-          var cx = ln.p.x, cy = ln.p.y, R = 22 * s;
-          g.beginPath(); g.arc(cx, cy, R + 6 * s, 0, Math.PI * 2); g.fillStyle = "rgba(143,211,255,.38)"; g.fill();
-          g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fillStyle = "#fff"; g.fill();
-          g.fillStyle = "#1d2b44"; g.font = "700 " + Math.round(20 * s) + "px " + F; g.textAlign = "center"; g.fillText("⇔", cx, cy + 7 * s);
-          g.font = "600 " + Math.round(15 * s) + "px " + F;
-          var wa = g.measureText("ANTES").width + 22 * s, wd = g.measureText("DEPOIS").width + 22 * s;
-          caixa(cx - R - 14 * s - wa, cy - 15 * s, wa, 30 * s, 6 * s, "rgba(12,20,34,.72)"); caixa(cx + R + 14 * s, cy - 15 * s, wd, 30 * s, 6 * s, "rgba(36,128,78,.86)");
-          g.fillStyle = "#fff"; g.textAlign = "left"; g.fillText("ANTES", cx - R - 14 * s - wa + 11 * s, cy + 6 * s); g.fillText("DEPOIS", cx + R + 14 * s + 11 * s, cy + 6 * s);
-        }
-      }
-      /* o progresso, fino, no pé do quadro */
-      g.fillStyle = "rgba(255,255,255,.16)"; g.fillRect(0, H - 4 * s, W, 4 * s);
-      g.fillStyle = cor; g.fillRect(0, H - 4 * s, W * clamp(t / L.total, 0, 1), 4 * s);
-      g.restore();
-    }
-  };
-
-  Ui.Hud = Hud;
-  Ui.Apres = Apres;   /* o estado da apresentação (js/bimabrirui.js liga o modo Abrir portas enquanto ela roda) */
-  global.BimApresentacaoUI = Ui;
-  if (typeof module !== "undefined" && module.exports) module.exports = Ui;
+/*RA:c6ebddf31eb3acd029ba6ac4f0e660cc:de6575830b39bada62bf3baaeaf1eb29*/
+(function (a) {
+"use strict";
+var b = function () { return a.BimApresentacao || null; };
+var c = function () { return a.BimP10UI || null; };
+function d(E) { return Array.isArray(E) ? E : []; }
+function e(E) { return String(E == null ? "" : E).replace(/[&<>"]/g, function (F) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[F]; }); }
+function f(E, F) { try { if (a.UI && a.UI.toast) a.UI.toast(E, F || "info", 7000); } catch (G) {} }
+function g(E) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(E); } catch (F) {} }
+function h(E, F, G) { return E < F ? F : (E > G ? G : E); }
+function i(E, F, G) { return E + (F - E) * G; }
+function j(E) { E = h(E, 0, 1); return E * E * (3 - 2 * E); }
+function k(E) { E = h(E, 0, 1); var F = 1 - E; return 1 - F * F * F; }
+function l(E) { E = h(E, 0, 1); return E * E * E; }
+function m(E) { E = h(E, 0, 1); var F = 1.70158, G = F + 1, H = E - 1; return 1 + G * H * H * H + F * H * H; }
+function n() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (E) { return false; } }
+function o(E) { var F = Number(E); return isFinite(F) ? F.toFixed(1).replace(".", ",") : "—"; }
+function p(E) { return String(Math.round(Number(E) || 0)); }
+function q() { try { return a.BIM && a.BIM.cenaApresentacao ? a.BIM.cenaApresentacao() : null; } catch (E) { return null; } }
+function r() { var E = q(); return E ? E.THREE : null; }
+function s(E) { if (!E) return null; for (var F = 0; F < E.modelos.length; F++) if (E.modelos[F].editor) return E.modelos[F]; return null; }
+var t = {
+_mo: null, _n: 0, _lista: [],
+pegar: function (E) {
+var F = [];
+if (!E || !E.grupo) return F;
+E.grupo.children.forEach(function (G) {
+if (!G.isMesh || G.userData.expressID == null) return;
+if (!G.userData._apSolta) { G.userData._apSolta = G.userData._solta ? 2 : 1; G.userData._solta = true; }
+G.layers.enable(0);
+F.push(G);
+});
+this._lista = F;
+return F;
+},
+soltar: function (E) {
+if (!E || !E.grupo) return;
+E.grupo.children.forEach(function (F) {
+if (!F.isMesh || !F.userData._apSolta) return;
+if (F.userData._apSolta === 1) delete F.userData._solta;
+delete F.userData._apSolta;
+});
+this._lista = [];
+}
+};
+var u =
+".rv-ad{display:inline-flex;align-items:center;gap:2px;margin-left:10px;padding:0 4px 0 8px;border-left:1px solid rgba(127,127,127,.35)}" +
+".rv-ad[hidden]{display:none!important}" +
+".rv-ad .rv-ad-rot{font-size:11px;opacity:.7;margin-right:4px;white-space:nowrap}" +
+".rv-ad button{border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-size:12px;padding:1px 8px;border-radius:11px;cursor:pointer;white-space:nowrap}" +
+".rv-ad button:hover{background:rgba(127,127,127,.18)}" +
+".rv-ad button[aria-pressed=true]{background:#1a6cb5;color:#fff;border-color:#1a6cb5}" +
+".rv-ad button[data-ad=obra][aria-pressed=true]{background:#d4342a;border-color:#d4342a}" +
+".rv-ad button[data-ad=depois][aria-pressed=true]{background:#2e9e5b;border-color:#2e9e5b}" +
+".rv-ad button[data-ad=apresentar]{font-weight:600}";
+function v() {
+if (document.getElementById("bim-ad-estilo")) return;
+var E = document.createElement("style"); E.id = "bim-ad-estilo"; E.textContent = u; document.head.appendChild(E);
+}
+var w = {
+_ctl: null, _G: null,
+Assumir: t,
+ativo: n,
+estado: function () { var E = c(); return E ? E.estado() : null; },
+temFases: function () { var E = b(), F = this.estado(); return !!(E && F && E.temFases(F)); },
+modo: function () { var E = c(); return E ? E.modo() : null; },
+botaoBarra: function (E, F) {
+var G = this, H = b(); if (!H) return null;
+v();
+var I = E("span", "rv-ad"); I.setAttribute("data-rv-ad", "1"); I.hidden = true;
+var J = E("span", "rv-ad-rot", "Reforma"); I.appendChild(J);
+H.MODOS.forEach(function (L) {
+var M = E("button", null, L.id === "comparar" ? "⇔ " + L.rotulo : L.rotulo);
+M.type = "button"; M.setAttribute("data-ad", L.id); M.title = L.dica; M.setAttribute("aria-label", L.rotulo + " — " + L.dica); M.setAttribute("aria-pressed", "false");
+M.onclick = function () { G.definirModo(L.id); };
+I.appendChild(M);
+});
+var K = E("button", null, "▶ Apresentar");
+K.type = "button"; K.setAttribute("data-ad", "apresentar"); K.title = "Apresentação da reforma: a planta, a demolição e a construção em animação, para o cliente, dentro da própria vista (exporta vídeo)";
+K.onclick = function () { G.iniciar(); };
+I.appendChild(K);
+this._ctl = I;
+this.atualizar();
+return I;
+},
+atualizar: function () {
+var E = this._ctl; if (!E) return;
+var F = false; try { F = this.temFases(); } catch (M) {}
+E.hidden = !F;
+var G = F ? this.modo() : null, H = b(), I = this.estado(), J = null;
+Array.prototype.forEach.call(E.querySelectorAll("[data-ad]"), function (M) { var N = M.getAttribute("data-ad"); if (N !== "apresentar") M.setAttribute("aria-pressed", N === G ? "true" : "false"); });
+if (F && H) {
+try { var K = null; try { K = c().vista().escolha || null; } catch (M) {} J = H.resumo(I, c().deps(), K); } catch (M) { J = null; }
+var L = E.querySelector('[data-ad="obra"]');
+if (L && J) L.title = "Obra: " + J.demolir.n + " peça(s) a demolir (" + o(J.demolir.area) + " m²) em vermelho · " + J.novas.n + " nova(s) (" + o(J.novas.area) + " m²) destacadas · " + J.existentes.n + " que ficam em meio-tom. (Alt+2)";
+}
+},
+aoRebuild: function () {
+this.atualizar();
+this._sincronizarComparar();
+},
+aoVista: function () {
+this.atualizar();
+this._sincronizarComparar();
+},
+_sincronizarComparar: function () {
+if (C.ativa || this.modo() !== "comparar" || !this.temFases()) return;
+var E = c(); if (!E) return;
+E.definirModo("depois");
+this.comparar();
+},
+comparar: function () {
+if (C.ativa) return null;
+if (!this.temFases()) { f(b() ? b().MENSAGEM_SEM_FASES : "Sem fases.", "aviso"); return null; }
+try { var E = this._G || a.Gestao, F = E && E._bimVxEst ? E._bimVxEst().ativa : "3d"; if (F && F !== "3d" && E._bimVxAtivar) E._bimVxAtivar("3d"); } catch (H) {}
+var G = C.iniciar({ comparar: true });
+if (G && G.ok) g("Antes × Depois: arraste a alça ⇔ para comparar (à esquerda o ANTES, à direita o DEPOIS) e gire a vista com o mouse. Esc sai.");
+return G;
+},
+definirModo: function (E) {
+var F = c();
+if (!F) return null;
+if (C.ativa) return null;
+if (!this.temFases()) { f(b() ? b().MENSAGEM_SEM_FASES : "Sem fases.", "aviso"); return null; }
+if (E === "comparar") return this.comparar();
+var G = F.definirModo(E);
+this.aoVista();
+return G;
+},
+instalar: function () {
+if (this._tecla) return;
+var E = this, F = { "1": "antes", "2": "obra", "3": "depois", "4": "comparar" };
+this._tecla = function (G) {
+if (!G.altKey || G.ctrlKey || G.metaKey) return;
+var H = G.key, I = F[H];
+if (!I) return;
+var J = G.target, K = J && J.tagName ? String(J.tagName).toLowerCase() : "";
+if (K === "input" || K === "textarea" || K === "select" || (J && J.isContentEditable)) return;
+if (!E.temFases() || !document.querySelector(".bim-revit")) return;
+G.preventDefault();
+E.definirModo(I);
+};
+a.addEventListener("keydown", this._tecla, true);
+},
+registrar: function (E, F) {
+this._G = F || this._G;
+var G = a.BimRibbon, H = this;
+if (!G || !E || !n() || !b()) return false;
+G.acrescentar("vista", "Vista", "Apresentação", [
+{ id: "apresentar-reforma", rotulo: "Apresentação\nda reforma", icone: "apresentar", grande: true, dica: "Apresentação da reforma para o cliente: a planta baixa do existente no chão, as paredes subindo, o que sai (demolição) e o que entra (construção) em animação, os acabamentos, a cortina antes × depois e o comparar arrastando a linha — dentro da própria vista, com legendas e contadores de m². Exporta vídeo 1920×1080. Precisa de um modelo com fases (Existente / Construção nova)." }
+]);
+E["apresentar-reforma"] = function () { H.iniciar(); return true; };
+this.instalar();
+return true;
+},
+menuNo: function () {
+var E = this;
+if (!n() || !b()) return undefined;
+return [
+{ id: "ap-iniciar", rotulo: "Apresentação da reforma…", fn: function () { E.iniciar(); } },
+{ id: "ap-antes", rotulo: "Ver o Antes (Alt+1)", fn: function () { E.definirModo("antes"); } },
+{ id: "ap-obra", rotulo: "Ver a Obra: o que sai e o que entra (Alt+2)", fn: function () { E.definirModo("obra"); } },
+{ id: "ap-depois", rotulo: "Ver o Depois (Alt+3)", fn: function () { E.definirModo("depois"); } },
+{ id: "ap-comparar", rotulo: "Comparar antes × depois (Alt+4)", fn: function () { E.definirModo("comparar"); } }
+];
+},
+iniciar: function (E) { return C.iniciar(E); },
+parar: function () { return C.parar(); },
+apresentacao: function () { return C; }
+};
+var x = { planta: "#2d7ff9", existente: "#8aa0b8", demolicao: "#ff3b30", construcao: "#2fbf71", acabamentos: "#ffb020", final: "#ffffff", transicao: "#8fd3ff", comparar: "#8fd3ff" };
+var y = "RA · OrçaPRO";
+var z =
+".bim-revit[data-ap-ui]>:not(.rv-corpo),.bim-revit[data-ap-ui] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui] .rv-disc-selo{transition:opacity .35s ease}" +
+".bim-revit[data-ap-ui=saindo]>:not(.rv-corpo),.bim-revit[data-ap-ui=saindo] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui=saindo] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui=saindo] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui=saindo] .rv-disc-selo{opacity:0}" +
+".bim-revit[data-ap-ui='1']>:not(.rv-corpo),.bim-revit[data-ap-ui='1'] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui='1'] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui='1'] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui='1'] .rv-disc-selo{display:none!important}" +
+".bim-revit[data-ap-ui='1'] .rv-corpo{padding:0}" +
+".bim-revit[data-ap-ui=voltando]>:not(.rv-corpo),.bim-revit[data-ap-ui=voltando] .rv-corpo>:not(.rv-area):not(.rv-centro),.bim-revit[data-ap-ui=voltando] .rv-centro>:not(.rv-area),.bim-revit[data-ap-ui=voltando] .rv-area>:not(.rv-palco),.bim-revit[data-ap-ui=voltando] .rv-disc-selo{animation:apVolta .45s ease both}" +
+"@keyframes apVolta{from{opacity:0}to{opacity:1}}" +
+"[data-ap-oculto]{opacity:0!important;pointer-events:none!important;transition:opacity .3s ease}" +
+".ap-vista{position:absolute;left:0;top:0;right:0;bottom:0;z-index:40;overflow:hidden;color:#fff;font-family:inherit;user-select:none;pointer-events:none;--ap-cor:#8fd3ff}" +
+".ap-vista>*{transition:opacity .6s ease,transform .6s ease}" +
+".ap-vista[data-entrando='1']>*:not(.ap-capa){opacity:0}" +
+".ap-capa{position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:auto;cursor:default;touch-action:none}" +
+".ap-vista[data-livre='1'] .ap-capa{cursor:grab}.ap-vista[data-livre='1'] .ap-capa:active{cursor:grabbing}" +
+".ap-vinheta{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 58%,rgba(6,12,24,.30) 100%)}" +
+".ap-sombra{position:absolute;left:0;right:0;bottom:0;height:190px;background:linear-gradient(0deg,rgba(6,12,24,.42),rgba(6,12,24,0))}" +
+".ap-obra{position:absolute;left:26px;top:18px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;opacity:.88;text-shadow:0 1px 4px rgba(0,0,0,.55);max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+".ap-marca{position:absolute;right:22px;top:18px;font-size:11px;font-weight:600;letter-spacing:.14em;opacity:.72;text-shadow:0 1px 4px rgba(0,0,0,.55)}" +
+".ap-terco{position:absolute;left:26px;bottom:78px;max-width:min(520px,58%);padding:12px 18px 13px 18px;background:rgba(12,20,34,.7);border-radius:10px;border-left:3px solid var(--ap-cor);box-shadow:0 6px 24px rgba(0,0,0,.18)}" +
+".ap-terco.ap-troca{opacity:0;transform:translateY(10px)}" +
+".ap-terco .ap-cap{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;opacity:.7}" +
+".ap-terco .ap-tit{font-size:21px;font-weight:600;line-height:1.2;margin-top:3px}" +
+".ap-terco .ap-leg{font-size:13px;line-height:1.45;opacity:.86;margin-top:4px}" +
+".ap-cont{position:absolute;right:24px;bottom:78px;display:flex;gap:8px;align-items:flex-end}" +
+".ap-pill{background:rgba(12,20,34,.7);border-radius:10px;padding:8px 13px 9px;text-align:right;min-width:104px;border-top:2px solid var(--ap-pc,#fff)}" +
+".ap-pill[hidden]{display:none}" +
+".ap-pill b{display:block;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}" +
+".ap-pill span{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;opacity:.74;margin-top:2px;white-space:nowrap}" +
+".ap-barra{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:5px 8px;background:rgba(12,20,34,.78);border-radius:999px;pointer-events:auto;font-size:12.5px;box-shadow:0 6px 22px rgba(0,0,0,.22);max-width:calc(100% - 32px)}" +
+".ap-vista[data-oculta-barra='1'] .ap-barra{opacity:0;transform:translate(-50%,10px)}" +
+".ap-barra button{min-width:32px;height:32px;border-radius:16px;border:0;background:transparent;color:#fff;cursor:pointer;font:inherit;font-size:14px;padding:0 8px;white-space:nowrap}" +
+".ap-barra button:hover{background:rgba(255,255,255,.14)}.ap-barra button:focus-visible{outline:2px solid #8fd3ff;outline-offset:1px}" +
+".ap-barra button[data-ap=play]{background:rgba(255,255,255,.16)}" +
+".ap-barra .ap-capnome{min-width:170px;padding:0 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+".ap-barra input[type=range]{width:160px;accent-color:#8fd3ff;cursor:pointer;margin:0 4px}" +
+".ap-barra .ap-tempo{min-width:78px;text-align:center;opacity:.8;font-variant-numeric:tabular-nums}" +
+".ap-barra .ap-sep{width:1px;height:18px;background:rgba(255,255,255,.22);margin:0 4px}" +
+".ap-alca{position:absolute;left:0;top:0;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:#fff;color:#1d2b44;box-shadow:0 2px 14px rgba(0,0,0,.35),0 0 0 5px rgba(143,211,255,.38);pointer-events:auto;cursor:ew-resize;font-weight:700;font-size:15px;line-height:40px;text-align:center;touch-action:none;display:none}" +
+".ap-alca .ap-rot{position:absolute;top:50%;margin-top:-11px;height:22px;line-height:22px;font-size:10.5px;letter-spacing:.16em;padding:0 9px;border-radius:5px;background:rgba(12,20,34,.72);color:#fff;font-weight:600;white-space:nowrap}" +
+".ap-alca .ap-rot-a{right:52px}.ap-alca .ap-rot-d{left:52px;background:rgba(36,128,78,.86)}" +
+".ap-aviso{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);padding:12px 20px;background:rgba(12,20,34,.72);border-radius:10px;font-size:15px;display:none}" +
+".ap-grav{position:absolute;left:0;top:0;right:0;bottom:0;background:#0b1220;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}" +
+".ap-grav canvas{max-width:86%;max-height:72%;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.4)}" +
+".ap-grav .ap-grav-txt{font-size:13px;opacity:.9}.ap-grav .ap-grav-trilho{width:min(520px,80%);height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}.ap-grav .ap-grav-trilho i{display:block;height:100%;width:0;background:#8fd3ff}" +
+"@media (max-width:760px){.ap-cont{display:none}.ap-terco{left:12px;right:12px;max-width:none;bottom:70px}.ap-barra input[type=range]{width:90px}.ap-barra .ap-capnome{min-width:0;max-width:110px}.ap-obra{left:12px}.ap-marca{right:12px}}";
+function A() {
+if (document.getElementById("bim-ap-vista-estilo")) return;
+var E = document.createElement("style"); E.id = "bim-ap-vista-estilo"; E.textContent = z; document.head.appendChild(E);
+}
+var B = {
+raiz: null, ocultos: [], _t: null,
+ligar: function (E) {
+var F = a.BimShell, G = this, H = (F && F._raiz && F._raiz.isConnected) ? F._raiz : (E.host && E.host.closest ? E.host.closest(".bim-revit") : null);
+var I = E.host, J = E.renderer.domElement;
+this.ocultos = [];
+if (I) Array.prototype.forEach.call(I.children, function (K) {
+if (K === J || K.hasAttribute("data-ap-vista") || K.hasAttribute("data-ap-oculto")) return;
+K.setAttribute("data-ap-oculto", "1"); G.ocultos.push(K);
+});
+this.raiz = H;
+if (!H) return;
+a.clearTimeout(this._t);
+H.setAttribute("data-ap-ui", "saindo");
+this._t = a.setTimeout(function () { if (G.raiz === H && H.getAttribute("data-ap-ui") === "saindo") { H.setAttribute("data-ap-ui", "1"); G._layout(E); } }, 380);
+},
+desligar: function (E) {
+a.clearTimeout(this._t);
+this.ocultos.forEach(function (G) { G.removeAttribute("data-ap-oculto"); });
+this.ocultos = [];
+var F = this.raiz; this.raiz = null;
+if (!F) return;
+F.setAttribute("data-ap-ui", "voltando");
+this._layout(E);
+this._t = a.setTimeout(function () { if (F.getAttribute("data-ap-ui") === "voltando") F.removeAttribute("data-ap-ui"); }, 520);
+},
+_layout: function (E) {
+try { var F = a.BimShell; if (F && F._opts && typeof F._opts.onLayout === "function") F._opts.onLayout(); } catch (G) {}
+try { if (E && E.redimensionar) E.redimensionar(); } catch (G) {}
+}
+};
+var C = {
+ativa: false, c: null, S: null,
+linha: null, t: 0, tocando: false, vel: 1, ctx: null, ui: null, gravando: false,
+iniciar: function (E) {
+E = E || {};
+var F = b(), G = c(), H = r();
+if (this.ativa) return { ok: false, motivo: "A apresentação já está aberta." };
+if (!F || !G || !H) { f("A apresentação da reforma precisa do modelador carregado.", "aviso"); return { ok: false, motivo: "módulos não carregados" }; }
+var I = q(), J = s(I), K = G.estado();
+if (!I || !J || !K) { f("Abra a obra no BIM (com o modelo) para apresentar.", "aviso"); return { ok: false, motivo: "sem modelo" }; }
+var L = E.titulo || this._tituloObra();
+var M = this._medirPecas(I, J);
+var N = {}; Object.keys(M.porId).forEach(function (T) { var U = M.porId[T].box; N[T] = [(U.min.x + U.max.x) / 2, (U.min.z + U.max.z) / 2]; });
+var O = null; try { O = (G.vista && G.vista().escolha) || null; } catch (T) {}
+var P = F.linhaDoTempo(K, { deps: G.deps(), titulo: L, posicoes: N, duracao: E.duracao, escolha: O, extras: this._extras(M, K, G, O) });
+if (!P.ok) { f(P.motivo, "aviso"); g(P.motivo); return { ok: false, motivo: P.motivo }; }
+this.ativa = true; this.c = I; this.mo = J; this.linha = P; this.t = 0; this.tocando = false; this.vel = 1; this.info = M; this.opcoes = E;
+this.escolha = O; this.livre = null; this._posUsuario = null; this._blend = null;
+this._salvar(I, J);
+this._preparar(I, J, M, P);
+this._quadros = this._medirQuadros(M, P);
+this._montarUi();
+B.ligar(I);
+this._iniciarBlend(2.2);
+var Q = this;
+this._pronto = false;
+var R = null;
+try { if (E.estilo !== false && a.BIM && a.BIM.estiloVisual) R = a.BIM.estiloVisual("realista", { naoGravar: true }); } catch (T) { R = null; }
+this._mostrarAviso("Preparando a apresentação…");
+var S = function () {
+if (!Q.ativa) return;
+Q._pronto = true; Q._mostrarAviso(null);
+Q._iniciarBlend(2.2);
+Q._registrarTick();
+var T = Q._pontoInicial(E, P);
+Q.t = T.t; Q.tocando = T.tocando;
+Q._ultimo = 0;
+Q._pintarUi();
+};
+if (R && R.then) R.then(function () { a.setTimeout(S, 200); }, function () { S(); }); else S();
+return { ok: true, linha: P };
+},
+_pontoInicial: function (E, F) {
+E = E || {};
+if (E.comparar) return { t: F.total, tocando: false };
+return { t: E.inicio != null ? h(+E.inicio, 0, F.total) : 0, tocando: E.tocar !== false };
+},
+_tituloObra: function () {
+var E = a.Gestao, F = "";
+try { var G = E && E._bimSel; var H = G && a.Store && a.Auth ? a.Store.obter(a.Auth.empresaId(), "obras", G) : null; F = H && H.nome ? H.nome : ""; } catch (I) {}
+return F || "Reforma";
+},
+_extras: function (E, F, G, H) {
+var I = a.BimFases, J = a.BimOpcoes, K = {}, L = [];
+try { I.pecas(F, G.deps()).forEach(function (M) { K[M.id] = 1; }); } catch (M) {}
+try {
+if (J && F && F.opcoes) ["caixas", "coberturas", "familias", "volumes", "forros"].forEach(function (M) {
+d(F[M]).forEach(function (N) { if (N && N.id != null && !J.visivel(N, F, H || null)) K[String(N.id)] = 1; });
+});
+} catch (M) {}
+Object.keys(E.porId).forEach(function (M) {
+if (K[M] || /divisa/i.test(M)) return;
+var N = String(E.porId[M].meshes[0].userData.tipo || ""), O = "movel";
+if (/^IFCPIPE|^IFCDUCT|^IFCFLOW/.test(N)) O = "cobertura";
+else if (/^IFCWALL|^IFCCOLUMN/.test(N)) O = "vertical";
+else if (/^IFCSLAB|^IFCBEAM|^IFCMEMBER/.test(N)) O = "horizontal";
+else if (/^IFCROOF/.test(N)) O = "cobertura";
+L.push({ id: M, grupo: O });
+});
+return L;
+},
+_medirPecas: function (E, F) {
+var G = r(), H = {}, I = new G.Box3();
+E.modelRoot.updateMatrixWorld(true);
+F.grupo.children.forEach(function (J) {
+if (!J.isMesh || J.userData.expressID == null) return;
+var K = String(J.userData.expressID), L = new G.Box3().setFromObject(J);
+if (L.isEmpty()) return;
+var M = H[K] || (H[K] = { box: new G.Box3(), meshes: [] });
+M.box.union(L); M.meshes.push(J);
+});
+Object.keys(H).forEach(function (J) { I.union(H[J].box); });
+return { porId: H, tudo: I };
+},
+_salvar: function (E, F) {
+var G = r(), H = c(), I = { meshes: [], films: [], escondidos: [], cam: null, vista: null, estilo: null, orbit: null, renderer: null, principal: null };
+var J = H.vista(); I.vista = { fase: J.fase, filtro: J.filtro, modo: J.modo, realce: J.realce };
+H.definirVista({ modo: "livre", fase: J.fase, filtro: J.filtro, realce: false });
+F.grupo.children.forEach(function (M) {
+if (!M.isMesh) return;
+I.meshes.push({ m: M, visible: M.visible, matrix: M.matrix.clone(), auto: M.matrixAutoUpdate, material: M.material, layers: M.layers.mask, solta: M.userData._solta, apSolta: M.userData._apSolta, oculta: M.userData._p10oculta });
+});
+["p4-pinturas", "acab-pisos"].forEach(function (M) {
+var N = E.scene.getObjectByName(M); if (!N) return;
+N.children.forEach(function (O) { if (O.isMesh) I.films.push({ m: O, visible: O.visible, matrix: O.matrix.clone(), auto: O.matrixAutoUpdate, material: O.material }); });
+});
+E.scene.children.forEach(function (M) {
+if (M.isSprite || /^(precisao|cotas3d|p2d|p11|p3|metal|pag-|graute|marcador|agente|pinos|icamento)/.test(M.name || "") || (M.type === "Group" && !M.name && M.userData && M.userData.marcador)) I.escondidos.push({ o: M, visible: M.visible });
+});
+E.scene.traverse(function (M) { if (M.isSprite && M.visible && !I.escondidos.some(function (N) { return N.o === M; })) I.escondidos.push({ o: M, visible: M.visible }); });
+I.cam = { pos: E.camera.position.clone(), up: E.camera.up.clone(), quat: E.camera.quaternion.clone(), fov: E.camera.fov, near: E.camera.near, far: E.camera.far, aspect: E.camera.aspect, alvo: E.orbit ? E.orbit.target.clone() : null };
+I.orbit = E.orbit ? { enabled: E.orbit.enabled } : null;
+try { var K = a.BimEstilo && a.BimEstilo.estado ? a.BimEstilo.estado() : null; I.estilo = K ? K.modo : null; } catch (M) { I.estilo = null; }
+I.principal = E.principalOculta();
+var L = (E.canvas && E.canvas()) || E.renderer.domElement;
+I.tam = { w: L.width, h: L.height, pr: E.renderer.getPixelRatio() };
+I.clearColor = E.renderer.getClearColor(new G.Color()).getHex(); I.clearAlpha = E.renderer.getClearAlpha();
+I.fundo = E.scene.background;
+I.clipLocal = E.renderer.localClippingEnabled;
+this.sv = I;
+},
+_preparar: function (E, F, G, H) {
+var I = r(), J = c(), K = this;
+var L = t.pegar(F);
+E.modelRoot.updateMatrixWorld(true);
+var M = { meshes: L, porId: G.porId, films: [], mat: {}, estado: {}, particulas: null, plano: null, cloneDe: {}, matLado: {} };
+M.I = new I.Matrix4();
+L.forEach(function (S) {
+S.matrixAutoUpdate = false; S.userData._apM0 = S.matrix.clone(); S.userData._apP = S.parent ? S.parent.matrixWorld.clone() : new I.Matrix4(); S.userData._apPi = S.userData._apP.clone().invert();
+});
+var N = E.scene.getObjectByName("p4-pinturas"), O = E.scene.getObjectByName("acab-pisos");
+E.scene.updateMatrixWorld(true);
+function P(S, T, U) {
+S.matrixAutoUpdate = false; S.userData._apM0 = S.matrix.clone(); S.userData._apP = S.parent ? S.parent.matrixWorld.clone() : new I.Matrix4(); S.userData._apPi = S.userData._apP.clone().invert();
+M.films.push({ m: S, base: T, tipo: U, orig: S.material, ordem: 0 });
+}
+if (N) N.children.forEach(function (S) { if (S.isMesh) P(S, String(S.userData.p4Pintura), "pintura"); });
+if (O) O.children.forEach(function (S) { if (S.isMesh) P(S, null, "piso"); });
+var Q = I;
+M.films.forEach(function (S) {
+var T = S.base && G.porId[S.base] ? G.porId[S.base].box : new Q.Box3().setFromObject(S.m), U = T.getCenter(new Q.Vector3());
+S.pos = [U.x, U.z]; S.chave = -U.z * 1000 + U.x;
+});
+M.films.sort(function (S, T) { return S.chave - T.chave; }).forEach(function (S, T, U) { S.ordem = U.length > 1 ? T / (U.length - 1) : 0; });
+M.nova = {}; H.eventos.forEach(function (S) { if (S.tipo === "entrada" && S.etapa !== "existente") M.nova[S.id] = true; });
+M.agua = {};
+H.eventos.forEach(function (S) {
+if (S.acao !== "piscina") return;
+var T = G.porId[S.id]; if (!T) return;
+T.meshes.forEach(function (U) { var V = U.userData.matOrig || U.material; if (V && V.transparent && V.opacity < 0.9) M.agua[U.uuid] = true; });
+});
+this._centro(G);
+M.grupo = new I.Group(); M.grupo.name = "ra-apresentacao"; E.scene.add(M.grupo);
+this._chao(E, M, G);
+this._planta(E, M, G, H);
+this._particulas(E, M, G, H);
+this._prepararCortina(E, M, G);
+this.sv.escondidos.forEach(function (S) { S.o.visible = false; });
+var R = E.scene.children.filter(function (S) { return S.type === "GridHelper"; }); R.forEach(function (S) { K.sv.escondidos.push({ o: S, visible: S.visible }); S.visible = false; });
+if (E.orbit) E.orbit.enabled = false;
+E.principalOculta(true);
+this.ctx = M;
+},
+_centro: function (E) {
+var F = r(), G = E.tudo, H = G.getCenter(new F.Vector3()), I = G.getSize(new F.Vector3());
+var J = Math.max(4, Math.sqrt(I.x * I.x + I.z * I.z) / 2 * 0.95 + I.y * 0.1);
+this.centro = new F.Vector3(H.x, Math.max(0.6, G.min.y + I.y * 0.28), H.z);
+this.raio = J;
+},
+_chao: function (E, F, G) {
+var H = r(), I = G.tudo, J = I.getCenter(new H.Vector3()), K = I.getSize(new H.Vector3()), L = 1.5, M = 0.18;
+var N = new H.MeshStandardMaterial({ color: 0xe3e6e2, roughness: 1, metalness: 0 });
+var O = new H.Mesh(new H.BoxGeometry(K.x + L * 2, M, K.z + L * 2), N);
+O.position.set(J.x, I.min.y - M / 2 - 0.03, J.z); O.receiveShadow = true; O.castShadow = false; O.frustumCulled = false;
+F.grupo.add(O); F.chao = O;
+},
+_planta: function (E, F, G, H) {
+var I = r();
+function J(T) {
+T.sort(function (Y, Z) { return Y[0] - Z[0] || Y[1] - Z[1]; });
+function U(Y, Z, _) { return (Z[0] - Y[0]) * (_[1] - Y[1]) - (Z[1] - Y[1]) * (_[0] - Y[0]); }
+var V = [], W, X = [];
+for (W = 0; W < T.length; W++) { while (V.length >= 2 && U(V[V.length - 2], V[V.length - 1], T[W]) <= 1e-9) V.pop(); V.push(T[W]); }
+for (W = T.length - 1; W >= 0; W--) { while (X.length >= 2 && U(X[X.length - 2], X[X.length - 1], T[W]) <= 1e-9) X.pop(); X.push(T[W]); }
+V.pop(); X.pop(); return V.concat(X);
+}
+var K = new I.Vector3(), L = [];
+E.modelRoot.updateMatrixWorld(true);
+H.plantaIds.forEach(function (T) {
+var U = G.porId[T]; if (!U) return;
+var V = [], W = {};
+U.meshes.forEach(function (Y) {
+var Z = Y.geometry && Y.geometry.attributes && Y.geometry.attributes.position; if (!Z) return;
+for (var _ = 0; _ < Z.count; _ += 1) {
+K.fromBufferAttribute(Z, _).applyMatrix4(Y.userData._apM0 ? new I.Matrix4().multiplyMatrices(Y.userData._apP, Y.userData._apM0) : Y.matrixWorld);
+var $ = Math.round(K.x * 200) + "|" + Math.round(K.z * 200); if (W[$]) continue; W[$] = 1;
+V.push([K.x, K.z]);
+}
+});
+if (V.length < 3) return;
+var X = J(V); if (X.length < 3) return;
+L.push({ id: T, hull: X });
+});
+var M = G.tudo, N = M.getCenter(new I.Vector3()), O = M.getSize(new I.Vector3()), P = 3;
+var Q = new I.Mesh(new I.PlaneGeometry(O.x + P * 2, O.z + P * 2), new I.MeshBasicMaterial({ color: 0xf7f9fc, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+Q.rotation.x = -Math.PI / 2; Q.position.set(N.x, Math.max(0.01, M.min.y + 0.02), N.z); Q.renderOrder = 1; F.grupo.add(Q);
+F.papel = Q;
+var R = Q.position.y + 0.015, S = 0.07;
+F.plantas = {};
+L.forEach(function (T) {
+var U = T.hull, V = U.length, W = [], X = [], Y;
+for (Y = 0; Y < V; Y++) {
+var Z = U[Y], _ = U[(Y + 1) % V], $ = _[0] - Z[0], aa = _[1] - Z[1], ba = Math.sqrt($ * $ + aa * aa) || 1, ca = -aa / ba * S / 2, da = $ / ba * S / 2;
+var ea = W.length / 3;
+W.push(Z[0] + ca, R, Z[1] + da, Z[0] - ca, R, Z[1] - da, _[0] + ca, R, _[1] + da, _[0] - ca, R, _[1] - da);
+X.push(ea, ea + 1, ea + 2, ea + 1, ea + 3, ea + 2);
+}
+var fa = new I.BufferGeometry(); fa.setAttribute("position", new I.Float32BufferAttribute(W, 3)); fa.setIndex(X);
+var ga = new I.MeshBasicMaterial({ color: 0x1b4f9c, transparent: true, opacity: 1, depthWrite: false, side: I.DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+var ha = new I.Mesh(fa, ga); ha.renderOrder = 3; ha.frustumCulled = false;
+var ia = 0, ja = 0; U.forEach(function (pa) { ia += pa[0]; ja += pa[1]; }); ia /= V; ja /= V;
+var ka = [ia, R - 0.004, ja], la = [];
+U.forEach(function (pa) { ka.push(pa[0], R - 0.004, pa[1]); });
+for (Y = 0; Y < V; Y++) la.push(0, 1 + Y, 1 + ((Y + 1) % V));
+var ma = new I.BufferGeometry(); ma.setAttribute("position", new I.Float32BufferAttribute(ka, 3)); ma.setIndex(la);
+var na = new I.MeshBasicMaterial({ color: 0x24324a, transparent: true, opacity: 0, depthWrite: false, side: I.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+var oa = new I.Mesh(ma, na); oa.renderOrder = 2; oa.frustumCulled = false;
+ha.visible = false; oa.visible = false;
+F.grupo.add(oa); F.grupo.add(ha);
+F.plantas[T.id] = { linha: ha, fill: oa, total: X.length, n: V };
+});
+},
+_particulas: function (E, F, G, H) {
+var I = r(), J = [], K = 0;
+function L(S, T, U) { var V = 2166136261, W = S + "|" + T + "|" + U; for (var X = 0; X < W.length; X++) { V ^= W.charCodeAt(X); V = Math.imul(V, 16777619); } V ^= V >>> 13; V = Math.imul(V, 1274126177); V ^= V >>> 16; return (V >>> 0) / 4294967296; }
+H.eventos.forEach(function (S) {
+if (S.tipo !== "saida") return;
+var T = G.porId[S.id]; if (!T) return;
+var U = T.box, V = U.getSize(new I.Vector3()), W = h(Math.round(6 + Math.sqrt(Math.max(0, V.x * V.z + V.x * V.y + V.y * V.z)) * 3), 8, 34);
+for (var X = 0; X < W; X++) {
+J.push({ ev: S, x0: i(U.min.x, U.max.x, L(S.id, X, 1)), y0: i(U.min.y, U.max.y, L(S.id, X, 2) * 0.6), z0: i(U.min.z, U.max.z, L(S.id, X, 3)),
+vx: (L(S.id, X, 4) - 0.5) * 1.6, vy: 0.5 + L(S.id, X, 5) * 1.6, vz: (L(S.id, X, 6) - 0.5) * 1.6, ts: S.t0 + S.dur * (0.3 + 0.6 * L(S.id, X, 7)), vida: 1.1 + L(S.id, X, 8) * 1.1, tam: 0.35 + L(S.id, X, 9) * 0.5 });
+}
+});
+K = J.length;
+if (!K) { F.particulas = null; return; }
+var M = new Float32Array(K * 3), N = new Float32Array(K), O = new Float32Array(K);
+var P = new I.BufferGeometry(); P.setAttribute("position", new I.BufferAttribute(M, 3)); P.setAttribute("aAlfa", new I.BufferAttribute(N, 1)); P.setAttribute("aTam", new I.BufferAttribute(O, 1));
+var Q = new I.ShaderMaterial({
+transparent: true, depthWrite: false,
+uniforms: { uEscala: { value: 600 }, uCor: { value: new I.Color(0xb9a78d) } },
+vertexShader: "attribute float aAlfa; attribute float aTam; varying float vA; uniform float uEscala; void main(){ vA = aAlfa; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = aTam * uEscala / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }",
+fragmentShader: "varying float vA; uniform vec3 uCor; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d) * 2.0; float a = smoothstep(1.0, 0.2, r) * vA; if (a < 0.01) discard; gl_FragColor = vec4(uCor, a); }"
+});
+var R = new I.Points(P, Q); R.frustumCulled = false; R.renderOrder = 6; F.grupo.add(R);
+F.particulas = { dados: J, pos: M, alfa: N, tam: O, geo: P, mat: Q, pontos: R };
+},
+_atualizarParticulas: function (E) {
+var F = this.ctx && this.ctx.particulas; if (!F) return;
+var G = F.dados, H, I = 4.2, J = 0;
+for (H = 0; H < G.length; H++) {
+var K = G[H], L = E - K.ts;
+if (L < 0 || L > K.vida) { F.alfa[H] = 0; F.pos[H * 3] = 0; F.pos[H * 3 + 1] = -100; F.pos[H * 3 + 2] = 0; continue; }
+var M = L / K.vida;
+F.pos[H * 3] = K.x0 + K.vx * L; F.pos[H * 3 + 1] = Math.max(0.02, K.y0 + K.vy * L - 0.5 * I * L * L * 0.4); F.pos[H * 3 + 2] = K.z0 + K.vz * L;
+F.alfa[H] = 0.55 * (1 - M) * Math.min(1, L * 5); F.tam[H] = K.tam * (0.6 + 1.4 * M); J++;
+}
+F.geo.attributes.position.needsUpdate = true; F.geo.attributes.aAlfa.needsUpdate = true; F.geo.attributes.aTam.needsUpdate = true;
+F.pontos.visible = J > 0;
+},
+_clone: function (E) {
+var F = this.ctx, G = F.mat[E.uuid];
+if (G) return G;
+var H = E.userData._apMat || this._base(E), I = H.clone();
+G = F.mat[E.uuid] = { orig: H, cl: I, cor: H.color ? H.color.clone() : null, emi: H.emissive ? H.emissive.clone() : null, emiI: H.emissiveIntensity, op: H.opacity, tr: H.transparent, dw: H.depthWrite };
+F.cloneDe[I.uuid] = H;
+E.userData._apMat = H;
+return G;
+},
+_base: function (E) { var F = E.material, G = this.ctx; return G && F && G.cloneDe[F.uuid] ? G.cloneDe[F.uuid] : F; },
+_pintar: function (E, F, G, H, I, J) {
+var K = r(), L = this._clone(E), M = L.cl;
+if (M !== E.material) E.material = M;
+if (M.color && L.cor) { M.color.copy(L.cor); if (F && G > 0) M.color.lerp(F, G); }
+if (M.emissive && L.emi) { if (H && I > 0) { M.emissive.copy(H); M.emissiveIntensity = I; } else { M.emissive.copy(L.emi); M.emissiveIntensity = L.emiI; } }
+var N = L.op * J;
+M.opacity = N; M.transparent = J < 0.999 || L.tr; M.depthWrite = J < 0.999 ? false : L.dw;
+},
+_devolver: function (E) {
+var F = this.ctx.mat[E.uuid], G = F ? F.orig : this._base(E);
+if (G && E.material !== G) E.material = G;
+},
+_matriz: function (E, F) {
+var G = E.matrix; G.copy(E.userData._apPi).multiply(F).multiply(E.userData._apP).multiply(E.userData._apM0);
+E.matrixWorldNeedsUpdate = true;
+},
+_restaurarMatriz: function (E) { E.matrix.copy(E.userData._apM0); E.matrixWorldNeedsUpdate = true; },
+_anim: function (E, F, G, H) {
+var I = r(), J = this._D || (this._D = new I.Matrix4()), K = this._T || (this._T = new I.Matrix4()), L = this._Sx || (this._Sx = new I.Matrix4());
+var M = E.p, N = E.acao, O = Math.max(0.05, F.max.y - F.min.y), P = { D: null, tom: null, mist: 0, emiCor: null, emiI: 0, op: 1 };
+var Q = this.ctx, R = this._verde || (this._verde = new I.Color(0x35d08a)), S = this._verm || (this._verm = new I.Color(0xff3b30)), T = this._azul || (this._azul = new I.Color(0x4aa3ff));
+var U = (F.min.x + F.max.x) / 2, V = (F.min.z + F.max.z) / 2, W = F.min.y, X = F.max.y;
+function Y(ja, ka) { K.makeTranslation(0, ja, 0); L.makeScale(1, Math.max(0.0015, ka), 1); J.multiplyMatrices(K, L); K.makeTranslation(0, -ja, 0); J.multiply(K); }
+function Z(ja) { K.makeTranslation(U, W, V); L.makeScale(Math.max(0.0015, ja), Math.max(0.0015, ja), Math.max(0.0015, ja)); J.multiplyMatrices(K, L); K.makeTranslation(-U, -W, -V); J.multiply(K); }
+function _(ja, ka, la) { J.makeTranslation(ja, ka, la); }
+var $;
+if (!E.saindo) {
+var aa = this._ehNova(E);
+if (N === "subir") { $ = j(M); Y(W, $); P.D = J; P.op = aa ? 0.42 + 0.58 * j((M - 0.5) / 0.5) : i(0.7, 1, M); if (aa) { P.tom = R; P.mist = 0.78 * (1 - j((M - 0.45) / 0.55)); P.emiCor = R; P.emiI = 0.35 * (1 - M); } }
+else if (N === "descer") { $ = k(M); _(0, h(2 + 0.5 * Math.max(F.max.x - F.min.x, F.max.z - F.min.z), 2.5, 6.5) * (1 - $), 0); P.D = J; P.op = aa ? 0.5 + 0.5 * j((M - 0.4) / 0.6) : 1; if (aa) { P.tom = T; P.mist = 0.65 * (1 - j((M - 0.5) / 0.5)); P.emiCor = T; P.emiI = 0.3 * (1 - M); } }
+else if (N === "aparecer") { $ = k(M); _(0, -0.5 * (1 - $), 0); P.D = J; P.op = 0.25 + 0.75 * j(M); P.tom = T; P.mist = 0.5 * (1 - M); }
+else if (N === "encaixar") { $ = m(M); _(0, 1.6 * (1 - $), 0); P.D = J; P.op = 0.4 + 0.6 * j(M / 0.6); P.tom = R; P.mist = 0.6 * (1 - j(M)); P.emiCor = R; P.emiI = 0.3 * (1 - M); }
+else if (N === "crescer") { $ = E.grupo === "paisagismo" ? k(M) : m(M); Z($); P.D = J; P.op = 0.5 + 0.5 * j(M / 0.5); }
+else if (N === "piscina") {
+var ba = Q.agua[G.uuid];
+if (ba) { var ca = j((M - 0.45) / 0.55); Y(W, ca); P.D = J; P.op = ca > 0.001 ? 1 : 0; }
+else { var da = j(M / 0.45); Y(X, da); P.D = J; P.tom = T; P.mist = 0.45 * (1 - da); }
+}
+} else {
+var ea = h(M / 0.35, 0, 1), fa = h((M - 0.35) / 0.65, 0, 1), ga = Math.min(1, M * 3.2);
+P.tom = S; P.mist = 0.82 * ga; P.emiCor = S; P.emiI = 0.25 + 0.55 * Math.abs(Math.sin(M * 22));
+var ha = (1 - fa) * 0.05 * Math.sin(M * 90) * ea, ia = (1 - fa) * 0.05 * Math.cos(M * 77) * ea;
+if (fa <= 0) { _(ha, 0, ia); P.D = J; }
+else if (E.grupo === "cobertura" || E.grupo === "horizontal" || E.grupo === "forro") { $ = l(fa); Y(W, 1 - 0.95 * $); K.makeTranslation(ha, -Math.min(W, 3) * 0.7 * $, ia); J.premultiply(K); P.D = J; P.op = 1 - 0.85 * j((fa - 0.3) / 0.7); }
+else if (E.grupo === "vertical" || E.grupo === "fundacao" || E.grupo === "volume") { $ = l(fa); Y(W, 1 - 0.985 * $); P.D = J; P.op = 1 - 0.7 * j((fa - 0.55) / 0.45); }
+else { $ = l(fa); Z(1 - 0.98 * $); P.D = J; P.op = 1 - 0.7 * j((fa - 0.4) / 0.6); }
+}
+return P;
+},
+_ehNova: function (E) { return !!(this.linha && this.ctx && E.nova); },
+aplicar: function (E) {
+var F = b(), G = r(), H = this.ctx, I = this.linha, J = this, K = this.c;
+if (!H || !I) return;
+var L = I.porPeca, M = {};
+var N = H.porId;
+Object.keys(N).forEach(function (P) {
+var Q = N[P], R = F.estadoPeca(I, P, E), S = I.porPeca[P], T = R.p != null;
+var U = R.vis ? (T ? "a" : "f") : "h";
+var V = S && S.entrada && S.entrada.etapa !== "existente";
+M[P] = { vis: R.vis, anim: T, nova: V };
+Q.meshes.forEach(function (W) {
+if (U === "h") { if (W.visible) W.visible = false; if (H.estado[W.uuid] !== "h") { J._restaurarMatriz(W); J._devolver(W); H.estado[W.uuid] = "h"; } return; }
+if (!W.visible) W.visible = true;
+if (U === "f") {
+if (H.estado[W.uuid] !== "f") { J._restaurarMatriz(W); J._devolver(W); H.estado[W.uuid] = "f"; }
+return;
+}
+var X = J._anim({ p: R.p, acao: R.acao, saindo: !!R.saindo, grupo: R.grupo, nova: V }, Q.box, W, E);
+if (X.D) J._matriz(W, X.D); else J._restaurarMatriz(W);
+J._pintar(W, X.tom, X.mist, X.emiCor, X.emiI, X.op);
+H.estado[W.uuid] = "a";
+});
+});
+var O = I.pintura;
+H.films.forEach(function (P) {
+var Q = P.m, R = P.base ? M[P.base] : null, S, T = 1;
+if (P.tipo === "piso") { S = O ? E >= O.t0 + P.ordem * Math.max(0.1, O.dur - 1.2) : E >= I.total; T = O ? j((E - (O.t0 + P.ordem * Math.max(0.1, O.dur - 1.2))) / 1.1) : 1; }
+else if (R) {
+S = R.vis;
+if (R.nova) { var U = O ? O.t0 + P.ordem * Math.max(0.1, O.dur - 1.2) : 0; S = R.vis && !R.anim && E >= U; T = j((E - U) / 1.1); }
+} else S = true;
+if (!S || T <= 0.001) { if (Q.visible) Q.visible = false; return; }
+if (!Q.visible) Q.visible = true;
+var V = P.base ? N[P.base] : null, W = P.base ? F.estadoPeca(I, P.base, E) : null, X = 1;
+if (V && W && W.p != null) {
+var Y = V.meshes[0], Z = J._anim({ p: W.p, acao: W.acao, saindo: !!W.saindo, grupo: W.grupo, nova: R && R.nova }, V.box, Y, E);
+if (Z.D) J._matriz(Q, Z.D); else J._restaurarMatriz(Q);
+X = Z.op;
+} else J._restaurarMatriz(Q);
+var _ = H.mat[Q.uuid] || (H.mat[Q.uuid] = { orig: P.orig, cl: P.orig.clone(), op: P.orig.opacity, tr: P.orig.transparent, dw: P.orig.depthWrite });
+if (T < 0.999 || X < 0.999) { Q.material = _.cl; _.cl.transparent = true; _.cl.opacity = _.op * T * X; _.cl.depthWrite = false; }
+else if (Q.material !== P.orig) Q.material = P.orig;
+});
+this._aplicarPlanta(E);
+this._atualizarParticulas(E);
+this._aplicarFecho(E);
+},
+_aplicarPlanta: function (E) {
+var F = this.ctx, G = this.linha, H = G.porEtapa.planta, I = G.porEtapa.existente, J = this;
+if (!F.papel) return;
+var K = I ? I.t0 : (H ? H.t1 : 0), L = K + 3.0;
+var M = !!H && E >= H.t0 && E < L;
+var N = !H ? 0 : (E < H.t0 ? 0 : (E < H.t0 + 1.2 ? j((E - H.t0) / 1.2) : (E < K ? 1 : 1 - j((E - K) / 3.0))));
+F.papel.visible = N > 0.002; F.papel.material.opacity = 0.94 * N;
+G.eventos.forEach(function (O) {
+if (O.tipo !== "planta") return;
+var P = F.plantas[O.id]; if (!P) return;
+var Q = h((E - O.t0) / O.dur, 0, 1), R = I ? 1 - j((E - K) / 3.0) : 1;
+var S = M && E >= O.t0 && R > 0.002;
+P.linha.visible = S; P.fill.visible = S && Q > 0.55;
+if (!S) return;
+P.linha.geometry.setDrawRange(0, Math.ceil(P.total * Math.min(1, Q / 0.8) / 6) * 6);
+P.linha.material.opacity = R;
+P.fill.material.opacity = 0.9 * j((Q - 0.6) / 0.4) * R;
+});
+},
+_prepararCortina: function (E, F, G) {
+var H = r(), I = b(), J = c(), K = this;
+var L = J.estado();
+try { L = I.soEscolhida(L, this.escolha); } catch (_) {}
+F.lados = I.lados(L, J.deps());
+F.plA = new H.Plane(new H.Vector3(-1, 0, 0), 1e6); F.plD = new H.Plane(new H.Vector3(1, 0, 0), 1e6);
+var M = G.tudo, N = M.min, O = M.max;
+F.caixaC = { min: [N.x, N.y, N.z], max: [O.x, O.y, O.z] };
+var P = new H.Group(); P.name = "ap-cortina-fio"; P.visible = false; P.renderOrder = 8;
+var Q = Math.max(0.035, this.raio * 0.0035);
+var R = new H.BoxGeometry(1, 1, 1);
+var S = new H.MeshBasicMaterial({ color: 0xf2fbff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+var T = new H.MeshBasicMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0.14, depthWrite: false, depthTest: false, blending: H.AdditiveBlending, toneMapped: false });
+var U = [], V = [];
+for (var W = 0; W < 4; W++) { var X = new H.Mesh(R, S), Y = new H.Mesh(R, T); X.renderOrder = 9; Y.renderOrder = 10; X.frustumCulled = Y.frustumCulled = false; P.add(X); P.add(Y); U.push(X); V.push(Y); }
+var Z = new H.Mesh(new H.PlaneGeometry(1, 1), new H.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.045, depthWrite: false, side: H.DoubleSide, blending: H.AdditiveBlending, toneMapped: false }));
+Z.rotation.y = Math.PI / 2;
+Z.renderOrder = 8; Z.frustumCulled = false; P.add(Z);
+F.grupo.add(P);
+F.fio = { g: P, barras: U, halos: V, matB: S, matH: T, veu: Z, esp: Q };
+F.pl = null;
+},
+_matLado: function (E, F) {
+var G = this.ctx, H = E.uuid + "|" + F, I = G.matLado[H];
+if (I) return I;
+var J = r(), K = E.clone();
+K.clippingPlanes = [F === "antes" ? G.plA : G.plD];
+K.clipShadows = true;
+if (!E.transparent) K.side = J.DoubleSide;
+I = G.matLado[H] = { cl: K, op: E.opacity, tr: E.transparent, dw: E.depthWrite };
+G.cloneDe[K.uuid] = E;
+return I;
+},
+_vestirLado: function (E, F, G, H) {
+var I = this._matLado(F, G), J = I.cl;
+if (E.material !== J) E.material = J;
+var K = I.op * H;
+if (J.opacity !== K) J.opacity = K;
+J.transparent = H < 0.999 || I.tr; J.depthWrite = H < 0.999 ? false : I.dw;
+},
+_eixoCortina: function () {
+var E = this.c.camera, F = E.matrixWorld.elements, G = F[0], H = F[2], I = Math.sqrt(G * G + H * H);
+if (I < 1e-6) { var J = new (r()).Vector3(); E.getWorldDirection(J); G = -J.z; H = J.x; I = Math.sqrt(G * G + H * H) || 1; }
+return [G / I, H / I];
+},
+_aplicarFecho: function (E) {
+var F = b(), G = this.linha, H = this.ctx, I = this, J = F.cortinaEm(G, E), K = H.fio;
+if (!this.gravando && (this.livre || E >= G.total - 1e-6) && this._posUsuario != null) J = { fase: "comparar", mistura: 0, pos: this._posUsuario };
+H.fecho = J;
+if (!J.fase) { if (K) K.g.visible = false; H.pl = null; if (this.sv && this.c.renderer.localClippingEnabled !== !!this.sv.clipLocal) this.c.renderer.localClippingEnabled = !!this.sv.clipLocal; return; }
+var L = this.c, M = L.renderer;
+if (!M.localClippingEnabled) M.localClippingEnabled = true;
+var N = J.fase === "dissolve";
+this.c.camera.updateMatrixWorld();
+var O = this._eixoCortina(), P = F.planoCortina(H.caixaC, O, J.pos, -0.05);
+H.pl = P; H.secao = F.secaoCortina(H.caixaC, P);
+if (N) { H.plA.normal.set(P.antes.n[0], 0, P.antes.n[2]); H.plA.constant = 1e6; H.plD.normal.set(P.depois.n[0], 0, P.depois.n[2]); H.plD.constant = 1e6; }
+else { H.plA.normal.set(P.antes.n[0], 0, P.antes.n[2]); H.plA.constant = P.antes.c; H.plD.normal.set(P.depois.n[0], 0, P.depois.n[2]); H.plD.constant = P.depois.c; }
+var Q = H.lados;
+Object.keys(H.porId).forEach(function ($) {
+var aa = F.ladoDe(Q, $);
+if (aa == null) return;
+var ba = N ? F.opacidadeLado(aa, J.mistura) : (aa === "nenhum" ? 0 : 1);
+H.porId[$].meshes.forEach(function (ca) {
+if (ba <= 0.002) { if (ca.visible) ca.visible = false; H.estado[ca.uuid] = "L"; return; }
+if (!ca.visible) ca.visible = true;
+if (H.estado[ca.uuid] === "a") I._restaurarMatriz(ca);
+var da = I._base(ca);
+if (aa === "ambos") { if (ca.material !== da) ca.material = da; }
+else I._vestirLado(ca, da, aa, ba);
+H.estado[ca.uuid] = "L";
+});
+});
+H.films.forEach(function ($) {
+var aa = $.tipo === "piso" ? "depois" : ($.base ? F.ladoDe(Q, $.base) : null);
+if (aa == null) return;
+var ba = N ? F.opacidadeLado(aa, J.mistura) : (aa === "nenhum" ? 0 : 1), ca = $.m;
+if (ba <= 0.002) { ca.visible = false; return; }
+ca.visible = true; I._restaurarMatriz(ca);
+if (aa === "ambos") { if (ca.material !== $.orig) ca.material = $.orig; }
+else I._vestirLado(ca, $.orig, aa, ba);
+});
+if (K) {
+var R = H.secao, S = !N && !!R && R.comp > 0.05;
+K.g.visible = S;
+if (S) {
+var T = H.caixaC, U = R.comp + 0.2, V = (T.max[1] - T.min[1]) + 0.3, W = (T.min[1] + T.max[1]) / 2 + 0.1;
+K.g.position.set(R.meio[0], W, R.meio[1]);
+K.g.rotation.set(0, Math.atan2(-O[1], O[0]), 0);
+var X = K.esp, Y = V / 2, Z = U / 2;
+[[0, Y, 0, X, X, U], [0, -Y, 0, X, X, U], [0, 0, -Z, X, V, X], [0, 0, Z, X, V, X]].forEach(function ($, aa) {
+K.barras[aa].position.set($[0], $[1], $[2]); K.barras[aa].scale.set($[3], $[4], $[5]);
+K.halos[aa].position.set($[0], $[1], $[2]); K.halos[aa].scale.set($[3] * 4, $[4] + (aa > 1 ? 0 : X * 3), $[5] + (aa > 1 ? X * 3 : 0));
+});
+K.veu.scale.set(U, V, 1);
+var _ = J.fase === "cortina" ? j((E - G.final.cortina.t0) / 0.5) : 1;
+K.matB.opacity = 0.95 * _; K.matH.opacity = 0.14 * _; K.veu.material.opacity = 0.045 * _;
+}
+}
+},
+_linhaNaTela: function (E, F) {
+var G = this.ctx, H = G && G.pl; if (!H) return null;
+var I = r(), J = G.caixaC, K = this.c.camera, L = H.eixo;
+var M = G.secao, N = this.centro ? this.centro.y : (J.min[1] + J.max[1]) / 2;
+var O = M ? M.meio[0] : (J.min[0] + J.max[0]) / 2, P = M ? M.meio[1] : (J.min[2] + J.max[2]) / 2;
+var Q = H.s - (L[0] * O + L[2] * P);
+function R(S) { var T = new I.Vector3(O + L[0] * (S - H.s + Q), N, P + L[2] * (S - H.s + Q)).project(K); return { x: (T.x + 1) / 2 * E, y: (1 - T.y) / 2 * F, z: T.z }; }
+return { p: R(H.s), lo: R(H.lo), hi: R(H.hi) };
+},
+_posDoMouse: function (E, F, G, H) {
+var I = this.ctx && this.ctx.pl, J = r(), K = this.c.camera;
+if (I && this.centro) {
+var L = K.position, M = new J.Vector3((E / G) * 2 - 1, -(F / H) * 2 + 1, 0.5).unproject(K).sub(L).normalize();
+if (Math.abs(M.y) > 1e-4) {
+var N = (this.centro.y - L.y) / M.y;
+if (N > 0) { var O = L.x + M.x * N, P = L.z + M.z * N; return h((I.eixo[0] * O + I.eixo[2] * P - I.lo) / (I.hi - I.lo), 0, 1); }
+}
+}
+var Q = this._linhaNaTela(G, H); if (!Q) return null;
+var R = Q.hi.x - Q.lo.x, S = Q.hi.y - Q.lo.y, T = R * R + S * S;
+if (T < 1) return null;
+return h(((E - Q.lo.x) * R + (F - Q.lo.y) * S) / T, 0, 1);
+},
+_medirQuadros: function (E, F) {
+var G = r(), H = b(), I = {}, J = {}, K = this;
+I._tudo = { c: [this.centro.x, this.centro.y, this.centro.z], r: this.raio };
+F.eventos.forEach(function (L) { var M = E.porId[L.id]; if (!M) return; (J[L.etapa] = J[L.etapa] || new G.Box3()).union(M.box); });
+F.etapas.forEach(function (L) {
+var M = J[L.id];
+if (!M || M.isEmpty() || (H.FECHO && H.FECHO[L.id])) { I[L.id] = I._tudo; return; }
+var N = M.getCenter(new G.Vector3()), O = M.getSize(new G.Vector3());
+var P = Math.max(3, Math.sqrt(O.x * O.x + O.z * O.z) / 2 * 0.95 + O.y * 0.1), Q = 0.55;
+var R = Math.max(0.6, M.min.y + O.y * 0.28);
+I[L.id] = { c: [i(I._tudo.c[0], N.x, Q), i(I._tudo.c[1], R, Q), i(I._tudo.c[2], N.z, Q)], r: h(P * 1.2, K.raio * 0.62, K.raio) };
+});
+return I;
+},
+_iniciarBlend: function (E) {
+var F = this.c; if (!F) return;
+var G = this._alvoAtual ? this._alvoAtual.clone() : (F.orbit ? F.orbit.target.clone() : F.camera.position.clone().add(F.camera.getWorldDirection(new (r()).Vector3()).multiplyScalar(10)));
+this._blend = { pos: F.camera.position.clone(), alvo: G, fov: F.camera.fov, t0: (a.performance ? a.performance.now() : Date.now()), dur: (E || 1) * 1000 };
+},
+_livreSync: function () {
+var E = !this.gravando && !this.tocando && this.linha && this.t >= this.linha.total - 1e-6;
+if (E && !this.livre) {
+var F = this.c.camera, G = F.position.clone().sub(this.centro), H = G.length() || 1;
+this.livre = { az: Math.atan2(G.x, G.z), el: Math.asin(h(G.y / H, -1, 1)), d: H };
+} else if (!E && this.livre) { this.livre = null; this._iniciarBlend(1.0); }
+if (this.ui && this.ui.vista) this.ui.vista.setAttribute("data-livre", this.livre ? "1" : "0");
+},
+_camera: function (E) {
+var F = b(), G = r(), H = this.c, I = H.camera;
+var J = 38, K = I.aspect || 1.6, L = J * Math.PI / 180, M = 2 * Math.atan(Math.tan(L / 2) * K);
+I.fov = J; I.near = 0.2; I.far = 800; I.up.set(0, 1, 0);
+var N = this._camP || (this._camP = new G.Vector3()), O = this._camC || (this._camC = new G.Vector3());
+if (this.livre && !this.gravando) {
+var P = this.livre; O.copy(this.centro);
+N.set(O.x + P.d * Math.sin(P.az) * Math.cos(P.el), O.y + P.d * Math.sin(P.el), O.z + P.d * Math.cos(P.az) * Math.cos(P.el));
+} else {
+var Q = F.camera(this.linha, E), R = this._quadros ? F.enquadramentoEm(this.linha, this._quadros, E) : null;
+if (R) O.set(R.c[0], R.c[1], R.c[2]); else O.copy(this.centro);
+var S = R ? R.r : this.raio, T = S / Math.sin(Math.min(L, M) / 2) * 0.92 * Q.d, U = Q.el * Math.PI / 180;
+N.set(O.x + T * Math.sin(Q.az) * Math.cos(U), O.y + T * Math.sin(U), O.z + T * Math.cos(Q.az) * Math.cos(U));
+var V = this._blend;
+if (V && !this.gravando) {
+var W = ((a.performance ? a.performance.now() : Date.now()) - V.t0) / V.dur;
+if (W >= 1) this._blend = null;
+else { var X = W * W * W * (W * (W * 6 - 15) + 10); N.lerpVectors(V.pos, N, X); O.lerpVectors(V.alvo, O, X); I.fov = i(V.fov, J, X); }
+}
+}
+I.position.copy(N);
+I.lookAt(O);
+this._alvoAtual = (this._alvoAtual || new G.Vector3()).copy(O);
+if (H.orbit) H.orbit.target.copy(O);
+I.updateProjectionMatrix();
+},
+quadro: function (E, F, G, H) {
+var I = this.c, J = I.renderer, K = I.camera;
+if (!this.ctx) return false;
+var L = J.getSize(this._v2q || (this._v2q = new (r()).Vector2()));
+if (Math.round(L.x) !== F || Math.round(L.y) !== G) { J.setPixelRatio(1); J.setSize(F, G, false); }
+if (Math.abs(K.aspect - F / G) > 1e-4) { K.aspect = F / G; K.updateProjectionMatrix(); }
+this._camera(E);
+this.aplicar(E);
+if (this.ctx.particulas) this.ctx.particulas.mat.uniforms.uEscala.value = G * 0.62;
+I.scene.updateMatrixWorld(true);
+J.render(I.scene, K);
+if (H) {
+var M = H.getContext("2d");
+var N = M.createLinearGradient(0, 0, 0, G); N.addColorStop(0, "#6f9bc9"); N.addColorStop(0.55, "#cfdeec"); N.addColorStop(1, "#eef2f6");
+M.fillStyle = N; M.fillRect(0, 0, F, G);
+M.drawImage((I.canvas && I.canvas()) || J.domElement, 0, 0, F, G);
+D.desenhar(M, F, G, this);
+try { if (a.BimPegarEntorno && a.BimPegarEntorno.carimbar) a.BimPegarEntorno.carimbar(M, F, G); } catch (O) {}
+}
+return true;
+},
+_registrarTick: function () {
+var E = this.c, F = this;
+if (E._apTick) return;
+var G = function (H) { try { F._tick(H); } catch (I) { F._erro(I); } };
+E._apTick = G; E.tickExtra.push(G);
+this._tickFn = G;
+},
+_erro: function (E) { if (a.console && console.error) console.error("[apresentacao]", E); this._mostrarAviso("Erro na apresentação: " + (E && E.message ? E.message : E)); this.tocando = false; },
+_tick: function (E) {
+if (!this.ativa || !this._pronto || this.gravando) return;
+var F = q();
+if (!F || F.scene !== this.c.scene) { this.parar(); return; }
+var G = this.linha, H = (a.performance ? a.performance.now() : Date.now());
+var I = this._ultimo ? Math.min(0.5, (H - this._ultimo) / 1000) : 0;
+this._ultimo = H;
+if (this.tocando) {
+this.t += I * this.vel;
+if (this.t >= G.total) { this.t = G.total; this.tocando = false; this._pintarUi(); }
+}
+this._livreSync();
+var J = this.c.renderer, K = J.getSize(this._v2t || (this._v2t = new (r()).Vector2()));
+var L = Math.max(1, Math.round(K.x)), M = Math.max(1, Math.round(K.y));
+this.quadro(this.t, L, M, null);
+this._pintarHud(L, M);
+this._atualizarBarra();
+},
+_montarUi: function () {
+var E = this, F = this.c, G = this.linha, H = F.renderer.domElement.parentNode || F.host;
+A();
+var I = document.createElement("div");
+I.className = "ap-vista"; I.setAttribute("data-ap-vista", "1"); I.setAttribute("data-entrando", "1");
+I.innerHTML =
+'<div class="ap-capa" data-ap="capa"></div><div class="ap-vinheta"></div><div class="ap-sombra"></div>' +
+'<div class="ap-obra"></div><div class="ap-marca">' + e(y) + '</div>' +
+'<div class="ap-terco"><div class="ap-cap"></div><div class="ap-tit"></div><div class="ap-leg"></div></div>' +
+'<div class="ap-cont"><div class="ap-pill" data-ap-pill="exi" style="--ap-pc:#cfe0f5"><b></b><span></span></div><div class="ap-pill" data-ap-pill="dem" style="--ap-pc:#ff6b60"><b></b><span>Demolido</span></div><div class="ap-pill" data-ap-pill="nov" style="--ap-pc:#56e09a"><b></b><span>Construído</span></div></div>' +
+'<div class="ap-alca" data-ap="alca" title="Arraste para comparar o antes e o depois">⇔<span class="ap-rot ap-rot-a">ANTES</span><span class="ap-rot ap-rot-d">DEPOIS</span></div>' +
+'<div class="ap-aviso"></div>' +
+'<div class="ap-barra" data-ap-barra="1"></div>';
+var J = I.querySelector(".ap-barra");
+function K($, aa, ba) { var ca = document.createElement("button"); ca.type = "button"; ca.setAttribute("data-ap", $); ca.textContent = aa; ca.title = ba || ""; ca.setAttribute("aria-label", ba || aa); J.appendChild(ca); return ca; }
+function L() { var $ = document.createElement("span"); $.className = "ap-sep"; J.appendChild($); }
+var M = K("anterior", "⏮", "Capítulo anterior (←)"), N = K("play", "▶", "Reproduzir / pausar (Espaço)"), O = K("proxima", "⏭", "Próximo capítulo (→)");
+var P = document.createElement("span"); P.className = "ap-capnome"; P.setAttribute("data-ap", "capitulo"); J.appendChild(P);
+var Q = document.createElement("input"); Q.type = "range"; Q.min = "0"; Q.max = String(Math.round(G.total * 100)); Q.value = "0"; Q.setAttribute("data-ap", "tempo"); Q.title = "Arraste para ir a qualquer ponto"; Q.setAttribute("aria-label", "Posição na apresentação"); J.appendChild(Q);
+var R = document.createElement("span"); R.className = "ap-tempo"; R.setAttribute("data-ap", "rotulo"); J.appendChild(R);
+L();
+var S = K("vel", "1×", "Velocidade: 0,5× · 1× · 2× (V)");
+var T = K("video", "⬇ Vídeo", "Grava a apresentação em 1920×1080 (WebM ou MP4) e baixa o arquivo");
+var U = K("sair", "✕ Sair", "Sair da apresentação (Esc) — a vista volta como estava");
+H.appendChild(I);
+I.querySelector(".ap-obra").textContent = String(G.titulo || "");
+this.ui = { vista: I, barra: J, aviso: I.querySelector(".ap-aviso"), bPlay: N, tempo: Q, rotT: R, cap: P, bVel: S, terco: I.querySelector(".ap-terco"), alca: I.querySelector(".ap-alca"), capa: I.querySelector(".ap-capa"), pills: {}, ultimoMov: Date.now(), etapa: null, txt: {} };
+Array.prototype.forEach.call(I.querySelectorAll("[data-ap-pill]"), function ($) { E.ui.pills[$.getAttribute("data-ap-pill")] = { el: $, b: $.querySelector("b"), s: $.querySelector("span") }; });
+a.setTimeout(function () { if (E.ui && E.ui.vista === I) I.removeAttribute("data-entrando"); }, 420);
+N.onclick = function () { E.alternar(); };
+M.onclick = function () { E.irEtapa(-1); };
+O.onclick = function () { E.irEtapa(1); };
+S.onclick = function () { E.velocidade(E.vel === 1 ? 2 : (E.vel === 2 ? 0.5 : 1)); };
+U.onclick = function () { E.parar(); };
+T.onclick = function () { E.exportarVideo(); };
+Q.oninput = function () { E.irPara(+Q.value / 100, true); };
+this._moveu = function () { if (!E.ui) return; E.ui.ultimoMov = Date.now(); I.removeAttribute("data-oculta-barra"); };
+I.addEventListener("pointermove", this._moveu, true);
+J.addEventListener("pointerenter", this._moveu);
+this._esconder = a.setInterval(function () { if (!E.ui) return; if (Date.now() - E.ui.ultimoMov > 3200 && E.tocando && !E.gravando) I.setAttribute("data-oculta-barra", "1"); }, 600);
+var V = this.ui.alca, W = null;
+V.addEventListener("pointerdown", function ($) {
+W = $.pointerId; try { V.setPointerCapture($.pointerId); } catch (aa) {}
+if (E.tocando || E.t < E.linha.total) { E.tocando = false; E.t = E.linha.total; E._pintarUi(); }
+$.preventDefault(); $.stopPropagation();
+});
+V.addEventListener("pointermove", function ($) {
+if (W == null) return;
+var aa = E.c.renderer.domElement.getBoundingClientRect(), ba = E._posDoMouse($.clientX - aa.left, $.clientY - aa.top, aa.width, aa.height);
+if (ba != null) E._posUsuario = ba;
+$.preventDefault(); $.stopPropagation();
+});
+function X($) { W = null; try { V.releasePointerCapture($.pointerId); } catch (aa) {} }
+V.addEventListener("pointerup", X); V.addEventListener("pointercancel", X);
+var Y = this.ui.capa, Z = null;
+Y.addEventListener("pointerdown", function ($) { if (!E.livre) return; Z = { id: $.pointerId, x: $.clientX, y: $.clientY }; try { Y.setPointerCapture($.pointerId); } catch (aa) {} $.preventDefault(); });
+Y.addEventListener("pointermove", function ($) {
+if (!Z || !E.livre) return;
+var aa = $.clientX - Z.x, ba = $.clientY - Z.y; Z.x = $.clientX; Z.y = $.clientY;
+E.livre.az -= aa * 0.006; E.livre.el = h(E.livre.el + ba * 0.004, 0.06, 1.45);
+$.preventDefault();
+});
+function _($) { Z = null; try { Y.releasePointerCapture($.pointerId); } catch (aa) {} }
+Y.addEventListener("pointerup", _); Y.addEventListener("pointercancel", _);
+Y.addEventListener("wheel", function ($) { if (!E.livre) return; E.livre.d = h(E.livre.d * ($.deltaY > 0 ? 1.1 : 1 / 1.1), E.raio * 0.6, E.raio * 8); $.preventDefault(); }, { passive: false });
+Y.addEventListener("contextmenu", function ($) { $.preventDefault(); });
+this._teclas = function ($) {
+if (!E.ativa) return;
+var aa = $.key, ba = $.target, ca = ba && ba.tagName ? String(ba.tagName).toLowerCase() : "";
+if (ca === "input" && ba.type !== "range" || ca === "textarea" || (ba && ba.isContentEditable)) return;
+if (aa === "Escape") { if (E.gravando) { E._cancelarVideo = true; } else E.parar(); $.preventDefault(); $.stopPropagation(); }
+else if (E.gravando) { return; }
+else if (aa === " ") { E.alternar(); $.preventDefault(); $.stopPropagation(); }
+else if (aa === "ArrowRight") { E.irEtapa(1); $.preventDefault(); $.stopPropagation(); }
+else if (aa === "ArrowLeft") { E.irEtapa(-1); $.preventDefault(); $.stopPropagation(); }
+else if (aa === "v" || aa === "V") { S.onclick(); $.preventDefault(); $.stopPropagation(); }
+else if (aa === "Home") { E.irPara(0); $.preventDefault(); $.stopPropagation(); }
+};
+a.addEventListener("keydown", this._teclas, true);
+},
+_mostrarAviso: function (E) { var F = this.ui; if (!F) return; F.aviso.style.display = E ? "block" : "none"; if (E) F.aviso.textContent = E; },
+_pintarUi: function () { var E = this.ui; if (!E) return; E.bPlay.textContent = this.tocando ? "⏸" : "▶"; E.bVel.textContent = (this.vel === 0.5 ? "0,5" : this.vel) + "×"; this._atualizarBarra(); },
+_atualizarBarra: function () {
+var E = this.ui; if (!E) return;
+if (!E.tempo.matches || !E.tempo.matches(":active")) E.tempo.value = String(Math.round(this.t * 100));
+function F(H) { H = Math.max(0, Math.round(H)); return Math.floor(H / 60) + ":" + (H % 60 < 10 ? "0" : "") + (H % 60); }
+var G = F(this.t) + " / " + F(this.linha.total);
+if (E.txt.t !== G) { E.rotT.textContent = G; E.txt.t = G; }
+},
+_pintarHud: function (E, F) {
+var G = this.ui; if (!G) return;
+var H = b(), I = this.linha, J = H.legendaEm(I, this.t), K = this;
+if (G.etapa !== J.etapa) {
+var L = G.etapa == null; G.etapa = J.etapa;
+var M = function () {
+if (!K.ui) return;
+G.terco.querySelector(".ap-cap").textContent = "Capítulo " + J.n + " de " + J.de;
+G.terco.querySelector(".ap-tit").textContent = J.titulo;
+G.terco.querySelector(".ap-leg").textContent = J.legenda;
+G.vista.style.setProperty("--ap-cor", x[J.etapa] || "#8fd3ff");
+G.terco.classList.remove("ap-troca");
+};
+var N = J.n + "/" + J.de + " · " + J.titulo;
+G.cap.textContent = N; G.cap.title = N;
+if (L) M(); else { G.terco.classList.add("ap-troca"); a.setTimeout(M, 320); }
+}
+var O = J.contadores, P = J.totais, Q = J.etapa, R = !!(H.FECHO && H.FECHO[Q]);
+var S = Q === "existente" || R, T = (["demolicao", "construcao", "acabamentos"].indexOf(Q) >= 0 || R) && P.demolidoPecas > 0, U = (["construcao", "acabamentos"].indexOf(Q) >= 0 || R) && P.construidoPecas > 0;
+function V(Z, _, $, aa) { var ba = G.pills[Z]; if (ba.el.hidden === _) ba.el.hidden = !_; if (!_) return; if (G.txt[Z] !== $) { ba.b.textContent = $; G.txt[Z] = $; } if (aa != null && G.txt[Z + "s"] !== aa) { ba.s.textContent = aa; G.txt[Z + "s"] = aa; } }
+V("exi", S, R && P.existenteM2 ? o(P.existenteM2) + " m²" : p(P.existentePecas) + " peças", R ? "Existente mantido" : "Existentes no lote");
+V("dem", T, o(R ? P.demolidoM2 : O.demolidoM2) + " m²", null);
+V("nov", U, o(R ? P.construidoM2 : O.construidoM2) + " m²", null);
+var W = J.cortina && J.cortina.fase === "comparar" || this.livre ? this._linhaNaTela(E, F) : null;
+if (W && W.p.z < 1) {
+G.alca.style.display = "block";
+var X = this.c.renderer.domElement.getBoundingClientRect(), Y = G.vista.getBoundingClientRect();
+G.alca.style.left = (X.left - Y.left + W.p.x * X.width / E) + "px"; G.alca.style.top = (X.top - Y.top + W.p.y * X.height / F) + "px";
+} else if (G.alca.style.display !== "none") G.alca.style.display = "none";
+},
+alternar: function () {
+if (this.t >= this.linha.total - 0.01) { this.t = 0; this._posUsuario = null; }
+this.tocando = !this.tocando; this._ultimo = 0; this._pintarUi(); return this.tocando;
+},
+velocidade: function (E) { this.vel = E; this._pintarUi(); return E; },
+irPara: function (E, F) {
+var G = h(+E || 0, 0, this.linha.total);
+if (!F && !this.gravando && Math.abs(G - this.t) > 0.5) this._iniciarBlend(0.9);
+this.t = G; this._ultimo = 0;
+if (G < this.linha.final.comparar.t0) this._posUsuario = null;
+if (!this.tocando) this._pintarUi();
+return this.t;
+},
+irEtapa: function (E) {
+var F = this.linha, G = b(), H = G.etapaEm(F, this.t), I = F.etapas.indexOf(H);
+if (E < 0) I = (this.t - H.t0 > 1.5) ? I : I - 1; else I = I + 1;
+I = h(I, 0, F.etapas.length - 1);
+return this.irPara(I === F.etapas.length - 1 && E > 0 && H === F.etapas[F.etapas.length - 1] ? F.total : F.etapas[I].t0 + 0.01);
+},
+posCortina: function (E) {
+if (E != null) { this.tocando = false; this.t = this.linha.total; this._posUsuario = h(+E, 0, 1); this._pintarUi(); }
+var F = this.ctx && this.ctx.fecho; return F ? F.pos : null;
+},
+parar: function () {
+if (!this.ativa) return false;
+var E = this.c, F = this.sv, G = this.ctx, H = this;
+this.ativa = false; this.tocando = false; this._pronto = false;
+try { var I = E.tickExtra.indexOf(this._tickFn); if (I >= 0) E.tickExtra.splice(I, 1); E._apTick = null; } catch (M) {}
+try { a.clearInterval(this._esconder); } catch (M) {}
+try { a.removeEventListener("keydown", this._teclas, true); } catch (M) {}
+if (this.ui && this.ui.vista && this.ui.vista.parentNode) this.ui.vista.parentNode.removeChild(this.ui.vista);
+this.ui = null; this.livre = null; this._blend = null; this._posUsuario = null; this._alvoAtual = null;
+if (F) {
+F.meshes.forEach(function (M) {
+var N = M.m; N.matrix.copy(M.matrix); N.matrixAutoUpdate = M.auto; N.matrixWorldNeedsUpdate = true; N.visible = M.visible; N.material = M.material; N.layers.mask = M.layers;
+if (M.solta === undefined) delete N.userData._solta; else N.userData._solta = M.solta;
+if (M.apSolta === undefined) delete N.userData._apSolta; else N.userData._apSolta = M.apSolta;
+if (M.oculta === undefined) delete N.userData._p10oculta; else N.userData._p10oculta = M.oculta;
+delete N.userData._apM0; delete N.userData._apP; delete N.userData._apPi; delete N.userData._apMat;
+});
+F.films.forEach(function (M) { var N = M.m; N.matrix.copy(M.matrix); N.matrixAutoUpdate = M.auto; N.matrixWorldNeedsUpdate = true; N.visible = M.visible; N.material = M.material; delete N.userData._apM0; delete N.userData._apP; delete N.userData._apPi; });
+F.escondidos.forEach(function (M) { M.o.visible = M.visible; });
+}
+t.soltar(this.mo);
+if (G) {
+Object.keys(G.mat).forEach(function (M) { try { G.mat[M].cl.dispose(); } catch (N) {} });
+Object.keys(G.matLado || {}).forEach(function (M) { try { G.matLado[M].cl.dispose(); } catch (N) {} });
+G.matLado = {}; G.cloneDe = {}; G.mat = {};
+if (G.grupo) { G.grupo.traverse(function (M) { if (M.geometry) M.geometry.dispose(); if (M.material) M.material.dispose(); }); E.scene.remove(G.grupo); }
+}
+if (F && F.cam) {
+var J = E.camera; J.position.copy(F.cam.pos); J.up.copy(F.cam.up); J.fov = F.cam.fov; J.near = F.cam.near; J.far = F.cam.far; J.aspect = F.cam.aspect;
+if (E.orbit && F.cam.alvo) E.orbit.target.copy(F.cam.alvo);
+J.quaternion.copy(F.cam.quat); J.updateProjectionMatrix();
+if (E.orbit && F.orbit) { E.orbit.enabled = F.orbit.enabled; try { E.orbit.update(); } catch (M) {} }
+}
+try { E.principalOculta(!!F.principal); } catch (M) {}
+try { if (F) E.renderer.localClippingEnabled = !!F.clipLocal; } catch (M) {}
+try { E.renderer.setPixelRatio(F.tam.pr); } catch (M) {}
+try { B.desligar(E); } catch (M) {}
+try { if (E.redimensionar) E.redimensionar(); } catch (M) {}
+try { var K = c(); K.definirVista({ fase: F.vista.fase, filtro: F.vista.filtro, modo: F.vista.modo || undefined, realce: F.vista.realce }); } catch (M) {}
+try { if (F.estilo && a.BIM && a.BIM.estiloVisual) { var L = a.BimEstilo && a.BimEstilo.estado ? a.BimEstilo.estado() : null; if (!L || L.modo !== F.estilo) a.BIM.estiloVisual(F.estilo, { naoGravar: true }); } } catch (M) {}
+this.ctx = null; this.sv = null; this.c = null; this.mo = null;
+try { w.aoVista(); } catch (M) {}
+g("Apresentação encerrada: a cena voltou como estava.");
+return true;
+},
+exportarVideo: function (E) {
+E = E || {};
+var F = this, G = a.BimVideo;
+if (!this.ativa || !this.ctx) return Promise.resolve({ ok: false, motivo: "A apresentação não está aberta." });
+if (this.gravando) return Promise.resolve({ ok: false, motivo: "Já está gravando." });
+var H = G && G.suportado ? G.suportado() : (typeof a.MediaRecorder !== "undefined" ? { ok: true, mime: "video/webm", ext: "webm", nome: "WebM" } : { ok: false, motivo: "Este navegador não sabe gravar vídeo (falta o MediaRecorder)." });
+if (!H.ok) { f(H.motivo, "erro"); return Promise.resolve({ ok: false, motivo: H.motivo }); }
+var I = E.largura || 1920, J = E.altura || 1080, K = E.fps || 30, L = this.linha;
+var M = h(E.de != null ? +E.de : 0, 0, L.total), N = h(E.ate != null ? +E.ate : L.total, M + 0.1, L.total);
+var O = Math.max(2, Math.round((N - M) * K));
+var P = document.createElement("canvas"); P.width = I; P.height = J;
+var Q; try { Q = P.captureStream(0); } catch (ea) { return Promise.resolve({ ok: false, motivo: "Este navegador não deixa gravar o conteúdo da tela." }); }
+var R = Q.getVideoTracks()[0];
+if (!R || typeof R.requestFrame !== "function") { try { Q.getTracks().forEach(function (ea) { ea.stop(); }); } catch (ea) {} return Promise.resolve({ ok: false, motivo: "Este navegador não deixa controlar os quadros da gravação — o vídeo sairia em branco." }); }
+var S = { videoBitsPerSecond: Math.round(E.bitrate || 12000000) }; if (H.mime) S.mimeType = H.mime;
+var T; try { T = new a.MediaRecorder(Q, S); } catch (ea) { try { Q.getTracks().forEach(function (fa) { fa.stop(); }); } catch (fa) {} return Promise.resolve({ ok: false, motivo: "Não consegui iniciar o gravador: " + ea.message }); }
+var U = [];
+T.ondataavailable = function (ea) { if (ea.data && ea.data.size) U.push(ea.data); };
+this.gravando = true; this._cancelarVideo = false;
+var V = this.tocando; this.tocando = false;
+var W = this.ui, X = this.t, Y = this.c, Z = Y.renderer, _ = Z.getSize(new (r()).Vector2()), $ = Z.getPixelRatio(), aa = Y.camera.aspect;
+var ba = null, ca = null;
+if (W && W.vista) { ba = document.createElement("div"); ba.className = "ap-grav"; ba.innerHTML = '<canvas></canvas><div class="ap-grav-trilho"><i></i></div><div class="ap-grav-txt"></div>'; W.vista.appendChild(ba); var da = ba.querySelector("canvas"); da.width = 960; da.height = 540; ca = da.getContext("2d"); }
+return new Promise(function (ea) {
+var fa = false, ga = 0, ha = Date.now(), ia = 1000 / K;
+T.onstop = function () {
+fa = true;
+try { Q.getTracks().forEach(function (ma) { ma.stop(); }); } catch (ma) {}
+try { Z.setPixelRatio($); Z.setSize(_.x, _.y, false); Y.camera.aspect = aa; Y.camera.updateProjectionMatrix(); } catch (ma) {}
+try { if (ba && ba.parentNode) ba.parentNode.removeChild(ba); } catch (ma) {}
+F.gravando = false; F.t = X; F.tocando = V; F._ultimo = 0; F._mostrarAviso(null); F._pintarUi();
+var ka = new a.Blob(U, { type: H.mime || "video/webm" });
+var la = { ok: !!ka.size && !F._cancelarVideo, cancelado: !!F._cancelarVideo, blob: ka, bytes: ka.size, ext: H.ext || "webm", nome: H.nome, mime: H.mime, quadros: ga, de: M, ate: N, fps: K, largura: I, altura: J, ms: Date.now() - ha };
+if (la.ok && E.baixar !== false) F._baixar(ka, la.ext);
+if (la.cancelado) f("Gravação cancelada.", "info"); else if (la.ok) f("Vídeo pronto (" + (ka.size / 1048576).toFixed(1).replace(".", ",") + " MB): " + la.ext.toUpperCase() + " " + I + "×" + J + ".", "ok");
+ea(la);
+};
+T.start();
+var ja = function () {
+if (F._cancelarVideo || ga >= O || !F.ativa) { try { T.stop(); } catch (ma) {} return; }
+var ka = Date.now();
+try {
+var la = M + ga / K;
+F.t = la; F.quadro(la, I, J, P);
+R.requestFrame();
+if (ca) {
+ca.drawImage(P, 0, 0, 960, 540);
+ba.querySelector("i").style.width = Math.round(ga / O * 100) + "%";
+ba.querySelector(".ap-grav-txt").textContent = "Gravando o vídeo " + Math.round(ga / O * 100) + "% — " + (M + ga / K).toFixed(1).replace(".", ",") + " s de " + N.toFixed(0) + " s · Esc cancela";
+}
+} catch (ma) { if (a.console) console.error("[apresentacao/video]", ma); }
+ga++;
+if (typeof E.aoAndar === "function") { try { E.aoAndar(ga, O); } catch (ma) {} }
+a.setTimeout(ja, Math.max(0, ia - (Date.now() - ka)));
+};
+a.setTimeout(ja, 30);
+});
+},
+_baixar: function (E, F) {
+try {
+var G = a.URL.createObjectURL(E), H = document.createElement("a");
+var I = String(this.linha.titulo || "reforma").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "reforma";
+H.href = G; H.download = "Apresentacao-" + I + "." + F; H.style.display = "none"; document.body.appendChild(H); H.click();
+a.setTimeout(function () { try { document.body.removeChild(H); a.URL.revokeObjectURL(G); } catch (J) {} }, 4000);
+} catch (J) {}
+}
+};
+var D = {
+desenhar: function (E, F, G, H) {
+var I = b(), J = H.linha, K = H.t, L = G / 1080, M = I.legendaEm(J, K), N = x[M.etapa] || "#8fd3ff", O = J.porEtapa[M.etapa], P = K - O.t0;
+var Q = "Segoe UI, Arial, sans-serif";
+function R(ra, sa, ta, ua, va, wa) { E.beginPath(); E.moveTo(ra + va, sa); E.arcTo(ra + ta, sa, ra + ta, sa + ua, va); E.arcTo(ra + ta, sa + ua, ra, sa + ua, va); E.arcTo(ra, sa + ua, ra, sa, va); E.arcTo(ra, sa, ra + ta, sa, va); E.closePath(); E.fillStyle = wa; E.fill(); }
+E.save();
+E.textBaseline = "alphabetic";
+var S = E.createRadialGradient(F / 2, G * 0.46, G * 0.35, F / 2, G * 0.46, G * 0.95); S.addColorStop(0, "rgba(6,12,24,0)"); S.addColorStop(1, "rgba(6,12,24,.30)"); E.fillStyle = S; E.fillRect(0, 0, F, G);
+var T = E.createLinearGradient(0, G - 300 * L, 0, G); T.addColorStop(0, "rgba(6,12,24,0)"); T.addColorStop(1, "rgba(6,12,24,.42)"); E.fillStyle = T; E.fillRect(0, G - 300 * L, F, 300 * L);
+E.shadowColor = "rgba(0,0,0,.55)"; E.shadowBlur = 6 * L;
+E.fillStyle = "rgba(255,255,255,.9)"; E.font = "600 " + Math.round(19 * L) + "px " + Q; E.textAlign = "left";
+var U = String(J.titulo || "").toUpperCase(); E.fillText(U.length > 60 ? U.slice(0, 59) + "…" : U, 44 * L, 52 * L);
+E.textAlign = "right"; E.fillStyle = "rgba(255,255,255,.75)"; E.font = "700 " + Math.round(18 * L) + "px " + Q; E.fillText(y, F - 40 * L, 52 * L);
+E.shadowBlur = 0;
+var V = j(P / 0.6), W = 44 * L, X = G - 64 * L, Y = Math.min(900 * L, F * 0.56), Z = 150 * L, _ = X - Z;
+E.globalAlpha = V;
+R(W, _ + (1 - V) * 14 * L, Y, Z, 16 * L, "rgba(12,20,34,.62)");
+E.fillStyle = N; E.fillRect(W, _ + (1 - V) * 14 * L + 14 * L, 5 * L, Z - 28 * L);
+E.textAlign = "left"; E.fillStyle = "rgba(255,255,255,.72)"; E.font = "600 " + Math.round(17 * L) + "px " + Q;
+E.fillText(("Capítulo " + M.n + " de " + M.de).toUpperCase(), W + 30 * L, _ + 40 * L + (1 - V) * 14 * L);
+E.fillStyle = "#fff"; E.font = "600 " + Math.round(38 * L) + "px " + Q; E.fillText(M.titulo, W + 30 * L, _ + 84 * L + (1 - V) * 14 * L);
+E.fillStyle = "rgba(255,255,255,.86)"; E.font = "400 " + Math.round(22 * L) + "px " + Q;
+var $ = M.legenda; while ($.length > 8 && E.measureText($).width > Y - 60 * L) $ = $.slice(0, -2);
+if ($ !== M.legenda) $ = $.replace(/\s+\S*$/, "") + "…";
+E.fillText($, W + 30 * L, _ + 122 * L + (1 - V) * 14 * L);
+E.globalAlpha = 1;
+var aa = M.contadores, ba = M.totais, ca = M.etapa, da = !!(I.FECHO && I.FECHO[ca]), ea = [];
+if (ca === "existente" || da) ea.push([da && ba.existenteM2 ? o(ba.existenteM2) + " m²" : p(ba.existentePecas) + " peças", da ? "EXISTENTE MANTIDO" : "EXISTENTES NO LOTE", "#cfe0f5"]);
+if ((["demolicao", "construcao", "acabamentos"].indexOf(ca) >= 0 || da) && ba.demolidoPecas > 0) ea.push([o(da ? ba.demolidoM2 : aa.demolidoM2) + " m²", "DEMOLIDO", "#ff6b60"]);
+if ((["construcao", "acabamentos"].indexOf(ca) >= 0 || da) && ba.construidoPecas > 0) ea.push([o(da ? ba.construidoM2 : aa.construidoM2) + " m²", "CONSTRUÍDO", "#56e09a"]);
+var fa = F - 40 * L, ga = 190 * L, ha = 86 * L;
+for (var ia = ea.length - 1; ia >= 0; ia--) {
+var ja = fa - ga;
+R(ja, X - ha, ga, ha, 14 * L, "rgba(12,20,34,.62)");
+E.fillStyle = ea[ia][2]; E.fillRect(ja + 14 * L, X - ha, ga - 28 * L, 3 * L);
+E.textAlign = "right"; E.fillStyle = "#fff"; E.font = "600 " + Math.round(32 * L) + "px " + Q; E.fillText(ea[ia][0], ja + ga - 18 * L, X - ha + 46 * L);
+E.fillStyle = "rgba(255,255,255,.74)"; E.font = "600 " + Math.round(14 * L) + "px " + Q; E.fillText(ea[ia][1], ja + ga - 18 * L, X - ha + 70 * L);
+fa = ja - 12 * L;
+}
+var ka = M.cortina;
+if (ka && ka.fase === "comparar") {
+var la = H._linhaNaTela(F, G);
+if (la && la.p.z < 1) {
+var ma = la.p.x, na = la.p.y, oa = 22 * L;
+E.beginPath(); E.arc(ma, na, oa + 6 * L, 0, Math.PI * 2); E.fillStyle = "rgba(143,211,255,.38)"; E.fill();
+E.beginPath(); E.arc(ma, na, oa, 0, Math.PI * 2); E.fillStyle = "#fff"; E.fill();
+E.fillStyle = "#1d2b44"; E.font = "700 " + Math.round(20 * L) + "px " + Q; E.textAlign = "center"; E.fillText("⇔", ma, na + 7 * L);
+E.font = "600 " + Math.round(15 * L) + "px " + Q;
+var pa = E.measureText("ANTES").width + 22 * L, qa = E.measureText("DEPOIS").width + 22 * L;
+R(ma - oa - 14 * L - pa, na - 15 * L, pa, 30 * L, 6 * L, "rgba(12,20,34,.72)"); R(ma + oa + 14 * L, na - 15 * L, qa, 30 * L, 6 * L, "rgba(36,128,78,.86)");
+E.fillStyle = "#fff"; E.textAlign = "left"; E.fillText("ANTES", ma - oa - 14 * L - pa + 11 * L, na + 6 * L); E.fillText("DEPOIS", ma + oa + 14 * L + 11 * L, na + 6 * L);
+}
+}
+E.fillStyle = "rgba(255,255,255,.16)"; E.fillRect(0, G - 4 * L, F, 4 * L);
+E.fillStyle = N; E.fillRect(0, G - 4 * L, F * h(K / J.total, 0, 1), 4 * L);
+E.restore();
+}
+};
+w.Hud = D;
+w.Apres = C;
+a.BimApresentacaoUI = w;
+if (typeof module !== "undefined" && module.exports) module.exports = w;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,660 +1,541 @@
-/* =====================================================================
- * bimentorno.js — O ENTORNO do render ao vivo (frente F, 20/10/2026)
- *
- * O que mais separa uma cena de arquitetura de uma foto é o que está em volta
- * da casa: grama de verdade perto da câmera, árvores e arbustos balançando.
- *
- *   GRAMA   lâminas instanciadas (geometria e vento 100 % em TSL, sem asset): uma grade em volta da
- *           câmera, presa ao mundo (a lâmina não anda junto com a câmera — só as que saem do raio
- *           são reaproveitadas na borda), com fade pela distância. Só nasce onde a SUPERFÍCIE MAIS
- *           ALTA do ponto é de material `grama` (o chão automático ao redor e a grama do modelo): a
- *           laje, o piso, a água e o telhado cobrem a grama, e ela nunca atravessa a casa.
- *   ÁRVORES EZ-Tree (MIT, bim/vendor/jsm/ez-tree): só a geometria; material, folha (desenhada aqui,
- *           sem arquivo), casca (Poly Haven CC0) e VENTO são nossos, em TSL — o GLSL do pacote não
- *           roda no WebGPU. InstancedMesh por espécie e por nível de detalhe (perto: preset médio;
- *           longe: preset pequeno, a malha com 1/3 dos triângulos).
- *   POSIÇÃO fora da caixa da casa, em volta, só em grama, semente FIXA (a mesma obra dá sempre o
- *           mesmo entorno). As plantas que já vêm no modelo (`folhagem`) não são tocadas nem cobertas.
- *   LUZ     entram na sombra do sol (as árvores PROJETAM, a grama RECEBE) e na luz do céu; NÃO entram
- *           no cálculo da luz assada nem das sondas (o motor passa uma cena sem elas: userData.entorno).
- *
- * ⚠ A foto física (path tracer) não conhece o entorno: com ele ligado a UI não a mostra por cima.
- * ES module; mesmo three r186 (WebGPU) do js/bimrendervivo.js, que o importa só ao montar a cena.
- * ===================================================================== */
+/*RA:2dc5aa9b430e9c6d1a05cf649bddf999:5b41b332892b26ecb3ae3d4df3e74ef2*/
 import * as CORE from '../bim/vendor/jsm/pathtracer/three/three.core.js';
 import * as GPU from '../bim/vendor/jsm/pathtracer/three/three.webgpu.js';
 import {
-  Fn, uniform, float, vec2, vec3, vec4, uint, instanceIndex, floor, fract, sin, cos, mix, smoothstep, clamp, step, max, min, length,
-  normalize, hash, varying, texture, positionGeometry, positionLocal, positionWorld, attribute, transformNormalToView, uv,
-  mx_fractal_noise_float
+Fn, uniform, float, vec2, vec3, vec4, uint, instanceIndex, floor, fract, sin, cos, mix, smoothstep, clamp, step, max, min, length,
+normalize, hash, varying, texture, positionGeometry, positionLocal, positionWorld, attribute, transformNormalToView, uv,
+mx_fractal_noise_float
 } from '../bim/vendor/jsm/pathtracer/three/three.tsl.js';
 import { Tree } from '../bim/vendor/jsm/ez-tree/tree.js';
 import { loadPreset } from '../bim/vendor/jsm/ez-tree/presets.js';
-
-const THREE = Object.assign({}, CORE, GPU);
-const NEG = -1e4;   /* "não tem grama aqui" no mapa de alturas */
-
-/* ---------------------------------------------------------------------
- * PARTE PURA (testada em node, tools/test-bimentorno.js): região, mapa de alturas, posições
- * --------------------------------------------------------------------- */
-export function mulberry32(a) {
-  let t = a >>> 0;
-  return function () { t = (t + 0x6D2B79F5) >>> 0; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; };
+const a = Object.assign({}, CORE, GPU);
+const b = -1e4;
+export function mulberry32(j) {
+let k = j >>> 0;
+return function () { k = (k + 0x6D2B79F5) >>> 0; let l = Math.imul(k ^ (k >>> 15), 1 | k); l = (l + Math.imul(l ^ (l >>> 7), 61 | l)) ^ l; return ((l ^ (l >>> 14)) >>> 0) / 4294967296; };
 }
-/* a semente vem da caixa da casa (arredondada a 10 cm): a mesma obra, o mesmo entorno */
-export function sementeDe(casa) {
-  const q = [casa.minx, casa.maxx, casa.minz, casa.maxz].map((v) => Math.round(v * 10));
-  let h = 2166136261;
-  q.forEach((v) => { h ^= (v | 0); h = Math.imul(h, 16777619) >>> 0; });
-  return h >>> 0;
+export function sementeDe(j) {
+const k = [j.minx, j.maxx, j.minz, j.maxz].map((m) => Math.round(m * 10));
+let l = 2166136261;
+k.forEach((m) => { l ^= (m | 0); l = Math.imul(l, 16777619) >>> 0; });
+return l >>> 0;
 }
-/* a caixa da CASA em planta (xz): os grupos da cena SEM o chão (grama/terra/água/folhagem) e sem plano achatado grande
-   (o chão automático de um sobrado pequeno tem 80 m e entraria na caixa que o motor chama de "casa") */
-export function caixaDaCasa(grupos, materiais) {
-  const com = caixaDe(grupos, materiais, false), sem = caixaDe(grupos, materiais, true);
-  /* a topografia de um IFC vem num material qualquer e com declive (passa de 0,6 m): se tirar o(s) grupo(s) grande(s) e quase plano(s)
-     encolhe a caixa a menos da metade, era o terreno (quiosque de ensaio: a "casa" tinha 57 × 35 m e as árvores nunca achavam lugar) */
-  if (com && sem && (sem.maxx - sem.minx) * (sem.maxz - sem.minz) < 0.5 * (com.maxx - com.minx) * (com.maxz - com.minz)) return sem;
-  return com;
+export function caixaDaCasa(j, k) {
+const l = c(j, k, false), m = c(j, k, true);
+if (l && m && (m.maxx - m.minx) * (m.maxz - m.minz) < 0.5 * (l.maxx - l.minx) * (l.maxz - l.minz)) return m;
+return l;
 }
-function caixaDe(grupos, materiais, semTopografia) {
-  const c = { minx: Infinity, maxx: -Infinity, minz: Infinity, maxz: -Infinity }, fora = { grama: 1, terra: 1, agua: 1, folhagem: 1 };
-  (grupos || []).forEach((g) => {
-    if (semTopografia && chaoLargo(g)) return;
-    const mt = materiais && materiais[g.mat]; if (mt && fora[mt.id]) return;
-    const p = g.pos; if (!p || !p.length) return;
-    let a = Infinity, b = -Infinity, c0 = Infinity, d = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2]; if (x < a) a = x; if (x > b) b = x; if (z < c0) c0 = z; if (z > d) d = z; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    if (y1 - y0 < 0.6 && Math.max(b - a, d - c0) > 30) return;   /* plano achatado e grande = chão/terreno */
-    c.minx = Math.min(c.minx, a); c.maxx = Math.max(c.maxx, b); c.minz = Math.min(c.minz, c0); c.maxz = Math.max(c.maxz, d);
-  });
-  return isFinite(c.minx) ? c : null;
+function c(j, k, l) {
+const m = { minx: Infinity, maxx: -Infinity, minz: Infinity, maxz: -Infinity }, n = { grama: 1, terra: 1, agua: 1, folhagem: 1 };
+(j || []).forEach((o) => {
+if (l && d(o)) return;
+const p = k && k[o.mat]; if (p && n[p.id]) return;
+const q = o.pos; if (!q || !q.length) return;
+let r = Infinity, s = -Infinity, t = Infinity, u = -Infinity, v = Infinity, w = -Infinity;
+for (let x = 0; x < q.length; x += 3) { const y = q[x], z = q[x + 1], A = q[x + 2]; if (y < r) r = y; if (y > s) s = y; if (A < t) t = A; if (A > u) u = A; if (z < v) v = z; if (z > w) w = z; }
+if (w - v < 0.6 && Math.max(s - r, u - t) > 30) return;
+m.minx = Math.min(m.minx, r); m.maxx = Math.max(m.maxx, s); m.minz = Math.min(m.minz, t); m.maxz = Math.max(m.maxz, u);
+});
+return isFinite(m.minx) ? m : null;
 }
-/* a região quadrada do mapa: a casa + `margem` m para cada lado, N × N células (a célula não passa de 35 cm) */
-export function regiaoDe(casa, margem, N) {
-  const n = N || 1024, cx = (casa.minx + casa.maxx) / 2, cz = (casa.minz + casa.maxz) / 2;
-  const meio = Math.max(casa.maxx - casa.minx, casa.maxz - casa.minz) / 2 + (margem == null ? 45 : margem);
-  const cell = Math.min(0.35, Math.max(0.12, 2 * meio / n)), lado = cell * n;
-  return { x0: cx - lado / 2, z0: cz - lado / 2, n: n, cell: cell, lado: lado };
+export function regiaoDe(j, k, l) {
+const m = l || 1024, n = (j.minx + j.maxx) / 2, o = (j.minz + j.maxz) / 2;
+const p = Math.max(j.maxx - j.minx, j.maxz - j.minz) / 2 + (k == null ? 45 : k);
+const q = Math.min(0.35, Math.max(0.12, 2 * p / m)), r = q * m;
+return { x0: n - r / 2, z0: o - r / 2, n: m, cell: q, lado: r };
 }
-/* MAPA DE ALTURAS DE CIMA: para cada célula, a altura da superfície VOLTADA PARA CIMA mais alta e se ela é de
-   material `grama`. Roda sobre os mesmos grupos (pos/nor/idx/mat) que o motor desenha. Também marca `veg`: onde há
-   planta do próprio modelo (material `folhagem`) — ali o entorno não planta. */
-/* idsGrama: lista de ids de material que valem como grama (padrão ['grama']) ou 'chao-largo' = o(s) grupo(s) grande(s) e quase plano(s)
-   do modelo (a topografia do IFC, seja qual for o material que ela recebeu) */
-function chaoLargo(g) {
-  const p = g.pos; if (!p || !p.length) return false;
-  let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2]; if (x < a) a = x; if (x > b) b = x; if (z < c) c = z; if (z > d) d = z; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-  const ext = Math.max(b - a, d - c); return ext > 40 && (y1 - y0) / ext < 0.25;
+function d(j) {
+const k = j.pos; if (!k || !k.length) return false;
+let l = Infinity, m = -Infinity, n = Infinity, o = -Infinity, p = Infinity, q = -Infinity;
+for (let s = 0; s < k.length; s += 3) { const t = k[s], u = k[s + 1], v = k[s + 2]; if (t < l) l = t; if (t > m) m = t; if (v < n) n = v; if (v > o) o = v; if (u < p) p = u; if (u > q) q = u; }
+const r = Math.max(m - l, o - n); return r > 40 && (q - p) / r < 0.25;
 }
-/* quais grupos o modo de grama escolheu como chão (para tingir de verde o que o IFC entregou como terra/topografia) */
-export function gruposDeChao(grupos, materiais, idsGrama) {
-  const r = [];
-  (grupos || []).forEach((g, i) => {
-    const mt = materiais && materiais[g.mat], id = mt && mt.id;
-    if (idsGrama === 'chao-largo' ? chaoLargo(g) : (idsGrama || ['grama']).indexOf(id) >= 0) r.push(i);
-  });
-  return r;
+export function gruposDeChao(j, k, l) {
+const m = [];
+(j || []).forEach((n, o) => {
+const p = k && k[n.mat], q = p && p.id;
+if (l === 'chao-largo' ? d(n) : (l || ['grama']).indexOf(q) >= 0) m.push(o);
+});
+return m;
 }
-export function rasterizar(grupos, materiais, reg, idsGrama) {
-  const n = reg.n, alt = new Float32Array(n * n).fill(NEG), grama = new Uint8Array(n * n), veg = new Uint8Array(n * n), inv = 1 / reg.cell;
-  const marcar = (k, y, eG) => {
-    if (y > alt[k] + 0.003) { alt[k] = y; grama[k] = eG ? 1 : 0; } else if (y >= alt[k] - 0.003 && !eG) grama[k] = 0;
-  };
-  (grupos || []).forEach((g) => {
-    const mt = materiais && materiais[g.mat], id = mt && mt.id, eG = idsGrama === 'chao-largo' ? chaoLargo(g) : (idsGrama || ['grama']).indexOf(id) >= 0, eV = id === 'folhagem';
-    const p = g.pos, no = g.nor, ix = g.idx, nt = Math.floor((ix ? ix.length : p.length / 3) / 3);
-    for (let t = 0; t < nt; t++) {
-      const ia = ix ? ix[t * 3] : t * 3, ib = ix ? ix[t * 3 + 1] : t * 3 + 1, ic = ix ? ix[t * 3 + 2] : t * 3 + 2;
-      const ua = (p[ia * 3] - reg.x0) * inv, va = (p[ia * 3 + 2] - reg.z0) * inv, ub = (p[ib * 3] - reg.x0) * inv, vb = (p[ib * 3 + 2] - reg.z0) * inv, uc = (p[ic * 3] - reg.x0) * inv, vc = (p[ic * 3 + 2] - reg.z0) * inv;
-      const umin = Math.min(ua, ub, uc), umax = Math.max(ua, ub, uc), vmin = Math.min(va, vb, vc), vmax = Math.max(va, vb, vc);
-      if (umax < 0 || vmax < 0 || umin >= n || vmin >= n) continue;
-      const i0 = Math.max(0, Math.floor(umin)), i1 = Math.min(n - 1, Math.floor(umax)), j0 = Math.max(0, Math.floor(vmin)), j1 = Math.min(n - 1, Math.floor(vmax));
-      if (eV) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) veg[j * n + i] = 1;
-      /* só superfície voltada para cima (a normal do vértice; o enrolamento do IFC nem sempre é confiável) */
-      if (no && (no[ia * 3 + 1] + no[ib * 3 + 1] + no[ic * 3 + 1]) < 0.6) {
-        /* chão (grama/terra do modelo) com a normal virada para baixo — IFC de topografia costuma vir assim: vale pela geometria */
-        if (!eG) continue;
-        const ux = p[ib * 3] - p[ia * 3], uz = p[ib * 3 + 2] - p[ia * 3 + 2], vx = p[ic * 3] - p[ia * 3], vz = p[ic * 3 + 2] - p[ia * 3 + 2], uy = p[ib * 3 + 1] - p[ia * 3 + 1], vy = p[ic * 3 + 1] - p[ia * 3 + 1];
-        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz);
-        if (!(nl > 1e-12) || Math.abs(ny) / nl < 0.4) continue;
-      }
-      const ay = p[ia * 3 + 1], by = p[ib * 3 + 1], cy = p[ic * 3 + 1];
-      const den = (vb - vc) * (ua - uc) + (uc - ub) * (va - vc);
-      let acertos = 0;
-      if (Math.abs(den) > 1e-12) {
-        for (let j = j0; j <= j1; j++) {
-          const py = j + 0.5;
-          for (let i = i0; i <= i1; i++) {
-            const px = i + 0.5, w1 = ((vb - vc) * (px - uc) + (uc - ub) * (py - vc)) / den, w2 = ((vc - va) * (px - uc) + (ua - uc) * (py - vc)) / den, w3 = 1 - w1 - w2;
-            if (w1 < -1e-6 || w2 < -1e-6 || w3 < -1e-6) continue;
-            acertos++; marcar(j * n + i, w1 * ay + w2 * by + w3 * cy, eG);
-          }
-        }
-      }
-      /* triângulo menor que uma célula: o centro dele ainda conta */
-      if (!acertos) {
-        const ci = Math.floor((ua + ub + uc) / 3), cj = Math.floor((va + vb + vc) / 3);
-        if (ci >= 0 && cj >= 0 && ci < n && cj < n) marcar(cj * n + ci, (ay + by + cy) / 3, eG);
-      }
-    }
-  });
-  return { alt, grama, veg };
-}
-/* altura da grama num ponto (NEG se ali a superfície de cima não é grama ou está fora da região) */
-export function alturaGrama(mapa, reg, x, z) {
-  const i = Math.floor((x - reg.x0) / reg.cell), j = Math.floor((z - reg.z0) / reg.cell);
-  if (i < 0 || j < 0 || i >= reg.n || j >= reg.n) return NEG;
-  const k = j * reg.n + i; return mapa.grama[k] ? mapa.alt[k] : NEG;
-}
-/* DENSIDADE PELA DISTÂNCIA AO PISO (frente P): a grama NUNCA nasce sobre calçada, piso, pavimento ou laje — e também não encosta neles.
-   Para cada célula de grama, a distância (m) até a célula mais próxima que NÃO é grama (superfície de cima de outro material, ou nada),
-   por transformada de distância em duas passadas (pesos 1 e √2); a densidade sobe de 0 (colado no piso) a 1 (a `m1` metros dele) com
-   curva suave: as lâminas encolhem e rareiam perto da borda em vez de parar num corte reto (e a ponta da lâmina, que pende uns 3 cm,
-   não passa por cima do piso). Uint8 0..255. A distância é medida do CENTRO da célula até a BORDA da célula de piso (−meia célula). */
-export const BORDA_GRAMA = { m0: 0.16, m1: 0.65 };
-export function densidadeDeBorda(mapa, reg, m0, m1) {
-  const n = reg.n, g = mapa.grama, INF = 1e9, d = new Float32Array(n * n), a = m0 == null ? BORDA_GRAMA.m0 : m0, b = m1 == null ? BORDA_GRAMA.m1 : m1, D = 1.4142136;
-  for (let k = 0; k < d.length; k++) d[k] = g[k] ? INF : 0;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const k = j * n + i; let v = d[k]; if (v === 0) continue;
-    if (i > 0 && d[k - 1] + 1 < v) v = d[k - 1] + 1;
-    if (j > 0) { if (d[k - n] + 1 < v) v = d[k - n] + 1; if (i > 0 && d[k - n - 1] + D < v) v = d[k - n - 1] + D; if (i < n - 1 && d[k - n + 1] + D < v) v = d[k - n + 1] + D; }
-    d[k] = v;
-  }
-  for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) {
-    const k = j * n + i; let v = d[k]; if (v === 0) continue;
-    if (i < n - 1 && d[k + 1] + 1 < v) v = d[k + 1] + 1;
-    if (j < n - 1) { if (d[k + n] + 1 < v) v = d[k + n] + 1; if (i < n - 1 && d[k + n + 1] + D < v) v = d[k + n + 1] + D; if (i > 0 && d[k + n - 1] + D < v) v = d[k + n - 1] + D; }
-    d[k] = v;
-  }
-  const out = new Uint8Array(n * n);
-  for (let k = 0; k < out.length; k++) {
-    if (!g[k]) continue;
-    const m = (d[k] - 0.5) * reg.cell, t = Math.min(1, Math.max(0, (m - a) / (b - a)));
-    out[k] = Math.round(t * t * (3 - 2 * t) * 255);
-  }
-  return out;
-}
-/* RUÍDO TILEÁVEL em 4 escalas (RGBA, N × N): soma de ondas planas de frequência INTEIRA (por isso emenda nas bordas), uma faixa de
-   frequências por canal — R: manchas de 5 a 16 m (palha, viço), G: 1,6 a 5 m, B: 0,8 a 2 m (touceiras), A: 0,4 a 0,8 m (falhas),
-   para um período de 16 m. Determinístico (semente fixa). Valores 0..255, centrados em 128. */
-export const PERIODO_RUIDO = 16;
-export function ruidoTileavel(N, semente) {
-  const rnd = mulberry32(semente == null ? 20261021 : semente), faixas = [[1, 3], [3, 10], [8, 20], [20, 40]], px = new Uint8Array(N * N * 4), ondas = [];
-  faixas.forEach((fx) => {
-    const w = [];
-    for (let q = 0; q < 6; q++) {
-      let kx = 0, ky = 0;
-      for (let tent = 0; tent < 50; tent++) { kx = Math.round((rnd() * 2 - 1) * fx[1]); ky = Math.round((rnd() * 2 - 1) * fx[1]); const k = Math.hypot(kx, ky); if (k >= fx[0] && k <= fx[1]) break; }
-      w.push([kx, ky, rnd() * Math.PI * 2]);
-    }
-    ondas.push(w);
-  });
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    for (let c = 0; c < 4; c++) {
-      let v = 0; const w = ondas[c];
-      for (let q = 0; q < w.length; q++) v += Math.cos(2 * Math.PI * (w[q][0] * x + w[q][1] * y) / N + w[q][2]);
-      px[(y * N + x) * 4 + c] = Math.max(0, Math.min(255, Math.round(128 + v * 22)));
-    }
-  }
-  return px;
-}
-/* POSIÇÕES: fora da caixa da casa, em volta, só em grama; a semente fixa dá sempre o mesmo resultado.
-   op = { reg, mapa, casa:{minx,maxx,minz,maxz}, semente, especies:[{id,tipo,alt:[min,max],copaK,peso}], nArv, nArb, evitar:[{x,z,r}] } */
-export function plantar(op) {
-  const rnd = mulberry32(op.semente), reg = op.reg, casa = op.casa, out = [];
-  const distCasa = (x, z) => { const dx = Math.max(casa.minx - x, 0, x - casa.maxx), dz = Math.max(casa.minz - z, 0, z - casa.maxz); return Math.hypot(dx, dz); };
-  const escolher = (tipo) => {
-    const L = op.especies.filter((e) => e.tipo === tipo), tot = L.reduce((s, e) => s + (e.peso || 1), 0); let r = rnd() * tot;
-    for (const e of L) { r -= e.peso || 1; if (r <= 0) return e; } return L[L.length - 1];
-  };
-  const livre = (x, z, r) => {
-    /* o pé e a copa em volta: grama embaixo, nenhuma planta do modelo, dentro da região */
-    if (x < reg.x0 + 1 || z < reg.z0 + 1 || x > reg.x0 + reg.lado - 1 || z > reg.z0 + reg.lado - 1) return false;
-    const pe = Math.min(0.9, r * 0.35);
-    for (let a = 0; a < 8; a++) { const an = a * Math.PI / 4; if (alturaGrama(op.mapa, reg, x + Math.cos(an) * pe, z + Math.sin(an) * pe) <= NEG / 2) return false; }
-    if (alturaGrama(op.mapa, reg, x, z) <= NEG / 2) return false;
-    for (let a = 0; a < 8; a++) {
-      const an = a * Math.PI / 4, i = Math.floor((x + Math.cos(an) * (r + 0.5) - reg.x0) / reg.cell), j = Math.floor((z + Math.sin(an) * (r + 0.5) - reg.z0) / reg.cell);
-      if (i >= 0 && j >= 0 && i < reg.n && j < reg.n && op.mapa.veg[j * reg.n + i]) return false;
-    }
-    return !(op.evitar || []).some((q) => Math.hypot(q.x - x, q.z - z) < q.r + r);
-  };
-  [['arvore', op.nArv, 6.0, 44], ['arbusto', op.nArb, 2.0, 30]].forEach(([tipo, quanto, dmin, dmax]) => {
-    let feitos = 0;
-    /* 2ª passada (só se a 1ª não encheu): lote apertado — a faixa de grama em volta da casa é estreita: vale mais perto que o mínimo e mais longe que o máximo; a copa continua fora da parede */
-    for (let tent = 0; tent < 18000 && feitos < quanto; tent++) {
-      const e = escolher(tipo); if (!e) break;
-      const apertado = tent >= 9000;
-      const h = e.alt[0] + (e.alt[1] - e.alt[0]) * rnd(), r = h * e.copaK;
-      const x = reg.x0 + rnd() * reg.lado, z = reg.z0 + rnd() * reg.lado, d = distCasa(x, z);
-      /* o miolo do pedido é "fora da casa": a copa inteira fica além da parede (mais 0,8 m), nunca por cima do telhado */
-      if (d < (apertado ? r + 0.8 : Math.max(dmin, r + 0.8)) || d > (apertado ? dmax * 1.8 : dmax)) { if (op.diag) op.diag.distancia = (op.diag.distancia || 0) + 1; continue; }
-      if (!livre(x, z, r)) { if (op.diag) op.diag.ocupado = (op.diag.ocupado || 0) + 1; continue; }
-      if (out.some((q) => Math.hypot(q.x - x, q.z - z) < (q.r + r) * (tipo === 'arvore' ? 0.8 : 0.55))) continue;
-      out.push({ x: x, y: alturaGrama(op.mapa, reg, x, z), z: z, sp: e.id, tipo: tipo, h: h, r: r, yaw: rnd() * Math.PI * 2, esc: 0.92 + 0.16 * rnd() });
-      feitos++;
-    }
-  });
-  return out;
-}
-
-/* ---------------------------------------------------------------------
- * AS ESPÉCIES (presets do EZ-Tree escalados para metros) e a QUALIDADE
- * --------------------------------------------------------------------- */
-const ESPECIES = [
-  { id: 'carvalho', kFolha: 1.7, tipo: 'arvore', perto: 'Oak Medium', longe: 'Oak Small', alt: [7.5, 10.5], folha: 'larga', tinta: [0.80, 0.92, 0.66], casca: 0xd2c6ad, peso: 1.5 },
-  { id: 'freixo', kFolha: 1.5, tipo: 'arvore', perto: 'Ash Medium', longe: 'Ash Small', alt: [8.5, 12.0], folha: 'fina', tinta: [0.86, 0.96, 0.70], casca: 0xc9c3b2, peso: 3 },
-  { id: 'choupo', kFolha: 1.6, tipo: 'arvore', perto: 'Aspen Medium', longe: null, alt: [6.5, 9.0], folha: 'larga', tinta: [1.00, 0.98, 0.58], casca: 0xe4dfd2, peso: 1 },
-  { id: 'palmeira', tipo: 'arvore', perto: null, geometria: 'palmeira', longe: null, alt: [5.0, 7.5], folha: 'palma', tinta: [0.80, 0.96, 0.62], casca: 0xa39a85, peso: 1.5, centroK: 0.95, raioK: 0.3 },
-  { id: 'arbusto1', kFolha: 1.5, tipo: 'arbusto', perto: 'Bush 1', longe: null, alt: [1.0, 1.7], folha: 'arbusto', tinta: [0.70, 0.88, 0.58], casca: 0xb9ad94, peso: 2 },
-  { id: 'arbusto2', kFolha: 1.5, tipo: 'arbusto', perto: 'Bush 2', longe: null, alt: [0.9, 1.5], folha: 'arbusto', tinta: [0.78, 0.92, 0.55], casca: 0xb9ad94, peso: 2 }
-];
-const QUAL_ENT = {
-  /* grama (frente P): perto, lâmina fina de 5 vértices e rala nos primeiros metros; de longe, triângulo só. Alturas de gramado aparado (3 a 9 cm). */
-  leve:  { arvores: 5,  arbustos: 8, sombras: 2, grama: [{ R: 10, s: 0.13, h: 0.055, w: 0.009, forma: 3, ralo: [0.5, 0.6, 3.5] }] },
-  alta:  { arvores: 9, arbustos: 18, sombras: 3, grama: [{ R: 5, s: 0.08, h: 0.05, w: 0.0065, forma: 5, ralo: [0.5, 0.6, 3.5] }, { R: 15, s: 0.13, h: 0.07, w: 0.010, forma: 3, ralo: [0.5, 1, 5] }] },
-  ultra: { arvores: 12, arbustos: 24, sombras: 5, grama: [{ R: 6, s: 0.056, h: 0.06, w: 0.0072, forma: 5, ralo: [0.5, 0.6, 3.5] }, { R: 18, s: 0.105, h: 0.08, w: 0.010, forma: 3, ralo: [0.5, 1, 5] }] }
+export function rasterizar(j, k, l, m) {
+const n = l.n, o = new Float32Array(n * n).fill(b), p = new Uint8Array(n * n), q = new Uint8Array(n * n), r = 1 / l.cell;
+const s = (t, u, v) => {
+if (u > o[t] + 0.003) { o[t] = u; p[t] = v ? 1 : 0; } else if (u >= o[t] - 0.003 && !v) p[t] = 0;
 };
-const DIST_LOD0 = 75, DIST_LOD1 = 260;   /* m: até aqui o preset médio; depois o pequeno; além disso some */
-
-/* A PALMEIRA: o EZ-Tree não faz palmeira, então o tronco (curvo, afinando) e a coroa de folhas arqueadas são gerados aqui.
-   Devolve { gR: tronco, gF: folhas, H, copa, tri } na mesma forma do preset do EZ-Tree (base em y = 0, 7 m de altura). */
-export function gerarPalmeira(rnd) {
-  const H = 7, nS = 14, nG = 8, pos = [], uvs = [], idx = [], fp = [], fuv = [], fidx = [];
-  const curvaX = (rnd() - 0.5) * 0.9, curvaZ = (rnd() - 0.5) * 0.9, dxy = (s) => [curvaX * s * s, curvaZ * s * s];
-  for (let i = 0; i <= nS; i++) {
-    const s = i / nS, r = (0.17 - 0.06 * s) * (1 + 0.5 * Math.exp(-s * 18)), c = dxy(s);
-    for (let j = 0; j <= nG; j++) { const a = j / nG * Math.PI * 2; pos.push(c[0] + Math.cos(a) * r, s * H, c[1] + Math.sin(a) * r); uvs.push(j / nG, s * H * 0.6); }
-  }
-  for (let i = 0; i < nS; i++) for (let j = 0; j < nG; j++) { const a = i * (nG + 1) + j, b = a + nG + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
-  const gR = new THREE.BufferGeometry(); gR.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gR.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); gR.setIndex(idx); gR.computeVertexNormals();
-  /* a coroa: folhas em leque, as de cima quase em pé e as de baixo caindo */
-  const top = dxy(1), nF = 18, nP = 9;
-  for (let f = 0; f < nF; f++) {
-    const phi = f / nF * Math.PI * 2 + (rnd() - 0.5) * 0.35, up = f % 3 === 0 ? 1 : 0, th0 = (up ? 0.25 : 0.75 + rnd() * 0.55), curva = 1.0 + rnd() * 0.7, L = (up ? 2.0 : 2.7) * (0.85 + 0.3 * rnd());
-    const dir = [Math.cos(phi), Math.sin(phi)], lado = [-Math.sin(phi), Math.cos(phi)], base0 = fp.length / 3;
-    let x = top[0], y = H - 0.15, z = top[1];
-    for (let k = 0; k <= nP; k++) {
-      const s = k / nP, th = th0 + curva * s, wd = 0.95 * Math.sin(Math.PI * Math.min(1, 0.2 + s * 0.85)) * (1 - s * 0.55);
-      [-1, 1].forEach((sg, q) => { fp.push(x + lado[0] * sg * wd, y - Math.abs(sg) * wd * 0.25, z + lado[1] * sg * wd); fuv.push(q, s); });
-      const ds = L / nP; x += dir[0] * Math.sin(th) * ds; z += dir[1] * Math.sin(th) * ds; y += Math.cos(th) * ds;
-    }
-    for (let k = 0; k < nP; k++) { const a = base0 + k * 2; fidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  }
-  const gF = new THREE.BufferGeometry(); gF.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); gF.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2)); gF.setIndex(fidx); gF.computeVertexNormals();
-  return { gR: gR, gF: gF, H: H + 1.2, copa: 2.6, tri: (idx.length + fidx.length) / 3 };
+(j || []).forEach((t) => {
+const u = k && k[t.mat], v = u && u.id, w = m === 'chao-largo' ? d(t) : (m || ['grama']).indexOf(v) >= 0, x = v === 'folhagem';
+const y = t.pos, z = t.nor, A = t.idx, B = Math.floor((A ? A.length : y.length / 3) / 3);
+for (let C = 0; C < B; C++) {
+const D = A ? A[C * 3] : C * 3, E = A ? A[C * 3 + 1] : C * 3 + 1, F = A ? A[C * 3 + 2] : C * 3 + 2;
+const G = (y[D * 3] - l.x0) * r, H = (y[D * 3 + 2] - l.z0) * r, I = (y[E * 3] - l.x0) * r, J = (y[E * 3 + 2] - l.z0) * r, K = (y[F * 3] - l.x0) * r, L = (y[F * 3 + 2] - l.z0) * r;
+const M = Math.min(G, I, K), N = Math.max(G, I, K), O = Math.min(H, J, L), P = Math.max(H, J, L);
+if (N < 0 || P < 0 || M >= n || O >= n) continue;
+const Q = Math.max(0, Math.floor(M)), R = Math.min(n - 1, Math.floor(N)), S = Math.max(0, Math.floor(O)), T = Math.min(n - 1, Math.floor(P));
+if (x) for (let Z = S; Z <= T; Z++) for (let _ = Q; _ <= R; _++) q[Z * n + _] = 1;
+if (z && (z[D * 3 + 1] + z[E * 3 + 1] + z[F * 3 + 1]) < 0.6) {
+if (!w) continue;
+const Z = y[E * 3] - y[D * 3], _ = y[E * 3 + 2] - y[D * 3 + 2], $ = y[F * 3] - y[D * 3], aa = y[F * 3 + 2] - y[D * 3 + 2], ba = y[E * 3 + 1] - y[D * 3 + 1], ca = y[F * 3 + 1] - y[D * 3 + 1];
+const da = ba * aa - _ * ca, ea = _ * $ - Z * aa, fa = Z * ca - ba * $, ga = Math.hypot(da, ea, fa);
+if (!(ga > 1e-12) || Math.abs(ea) / ga < 0.4) continue;
 }
-
-/* ---------------------------------------------------------------------
- * A FOLHA: desenhada em código (cartão de ramo com folhas, base no centro de baixo). Sem arquivo = sem licença de
- * terceiro. O RGB do que é transparente recebe a cor média (senão o mipmap escurece a borda).
- * --------------------------------------------------------------------- */
-function texturaFolha(tipo, rnd) {
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  const folha = (x, y, ang, len, wid, h, s, l) => {
-    g.save(); g.translate(x, y); g.rotate(ang);
-    const gr = g.createLinearGradient(0, 0, 0, -len);
-    gr.addColorStop(0, 'hsl(' + h + ',' + s + '%,' + (l * 0.82) + '%)'); gr.addColorStop(1, 'hsl(' + (h + 6) + ',' + (s + 4) + '%,' + (l * 1.3) + '%)');
-    g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(wid, -len * 0.22, wid * 0.8, -len * 0.74, 0, -len); g.bezierCurveTo(-wid * 0.8, -len * 0.74, -wid, -len * 0.22, 0, 0);
-    g.fillStyle = gr; g.fill(); g.lineWidth = 1; g.strokeStyle = 'hsla(' + h + ',' + s + '%,' + (l * 0.45) + '%,0.55)'; g.stroke();
-    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -len * 0.92); g.strokeStyle = 'hsla(' + h + ',' + (s - 10) + '%,' + (l * 1.45) + '%,0.5)'; g.lineWidth = 1.2; g.stroke();
-    g.restore();
-  };
-  const R = (a, b) => a + (b - a) * rnd();
-  g.strokeStyle = 'hsl(80,25%,22%)'; g.lineWidth = 2.5;
-  if (tipo === 'palma') {
-    /* folha de palmeira: nervura central e folíolos finos e longos dos dois lados, encurtando para a ponta */
-    g.beginPath(); g.moveTo(S / 2, S - 2); g.quadraticCurveTo(S / 2 + 3, S / 2, S / 2, 6); g.lineWidth = 3; g.strokeStyle = 'hsl(78,30%,26%)'; g.stroke();
-    for (let k = 0; k < 34; k++) {
-      const f = k / 34, y = S - 8 - f * (S - 18), ln = 104 * Math.sin(Math.PI * (0.18 + 0.82 * (1 - f) * 0.9)) * (0.55 + 0.45 * (1 - f)) + 10, aa = 0.95 - f * 0.25;
-      folha(S / 2, y, -aa + R(-0.05, 0.05), ln, 4.2, R(92, 104), R(46, 56), R(28, 36));
-      folha(S / 2, y, aa + R(-0.05, 0.05), ln, 4.2, R(92, 104), R(46, 56), R(28, 36));
-    }
-  } else if (tipo === 'fina') {
-    /* folha composta (freixo): eixo central com pares de folíolos alongados */
-    g.beginPath(); g.moveTo(S / 2, S - 4); g.lineTo(S / 2, 18); g.stroke();
-    for (let k = 0; k < 8; k++) {
-      const y = S - 22 - k * 27, ln = 78 - k * 3.5;
-      folha(S / 2, y, -1.15 + R(-0.08, 0.08), ln, 15, R(88, 104), R(42, 52), R(30, 38));
-      folha(S / 2, y, 1.15 + R(-0.08, 0.08), ln, 15, R(88, 104), R(42, 52), R(30, 38));
-    }
-    folha(S / 2, 44, 0, 44, 13, 96, 48, 36);
-  } else if (tipo === 'arbusto') {
-    for (let k = 0; k < 22; k++) { const a = R(-1.45, 1.45), y = S - 6 - R(0, 70); folha(S / 2 + Math.sin(a) * R(0, 70), y, a + R(-0.3, 0.3), R(52, 86), R(20, 30), R(86, 112), R(38, 56), R(24, 36)); }
-  } else {
-    for (let k = 0; k < 13; k++) { const a = R(-1.35, 1.35); folha(S / 2 + Math.sin(a) * R(0, 56), S - 8 - R(0, 40), a + R(-0.25, 0.25), R(62, 100), R(26, 38), R(84, 110), R(38, 54), R(26, 38)); }
-  }
-  const im = g.getImageData(0, 0, S, S), d = im.data; let r = 0, gg = 0, b = 0, c = 0;
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; c++; }
-  r = c ? r / c : 80; gg = c ? gg / c : 110; b = c ? b / c : 40;
-  /* a linha 0 do DataTexture é v = 0 = a BASE do cartão (onde a folha se prende): inverte as linhas do canvas */
-  const px = new Uint8Array(S * S * 4);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const i = ((S - 1 - y) * S + x) * 4, o = (y * S + x) * 4, a = d[i + 3];
-    px[o] = a < 40 ? r : d[i]; px[o + 1] = a < 40 ? gg : d[i + 1]; px[o + 2] = a < 40 ? b : d[i + 2]; px[o + 3] = a;
-  }
-  const t = new THREE.DataTexture(px, S, S, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+const U = y[D * 3 + 1], V = y[E * 3 + 1], W = y[F * 3 + 1];
+const X = (J - L) * (G - K) + (K - I) * (H - L);
+let Y = 0;
+if (Math.abs(X) > 1e-12) {
+for (let Z = S; Z <= T; Z++) {
+const _ = Z + 0.5;
+for (let $ = Q; $ <= R; $++) {
+const aa = $ + 0.5, ba = ((J - L) * (aa - K) + (K - I) * (_ - L)) / X, ca = ((L - H) * (aa - K) + (G - K) * (_ - L)) / X, da = 1 - ba - ca;
+if (ba < -1e-6 || ca < -1e-6 || da < -1e-6) continue;
+Y++; s(Z * n + $, ba * U + ca * V + da * W, w);
 }
-
-/* ---------------------------------------------------------------------
- * O ENTORNO
- * --------------------------------------------------------------------- */
+}
+}
+if (!Y) {
+const Z = Math.floor((G + I + K) / 3), _ = Math.floor((H + J + L) / 3);
+if (Z >= 0 && _ >= 0 && Z < n && _ < n) s(_ * n + Z, (U + V + W) / 3, w);
+}
+}
+});
+return { alt:o, grama:p, veg:q };
+}
+export function alturaGrama(j, k, l, m) {
+const n = Math.floor((l - k.x0) / k.cell), o = Math.floor((m - k.z0) / k.cell);
+if (n < 0 || o < 0 || n >= k.n || o >= k.n) return b;
+const p = o * k.n + n; return j.grama[p] ? j.alt[p] : b;
+}
+export const BORDA_GRAMA = { m0: 0.16, m1: 0.65 };
+export function densidadeDeBorda(j, k, l, m) {
+const n = k.n, o = j.grama, p = 1e9, q = new Float32Array(n * n), r = l == null ? BORDA_GRAMA.m0 : l, s = m == null ? BORDA_GRAMA.m1 : m, t = 1.4142136;
+for (let v = 0; v < q.length; v++) q[v] = o[v] ? p : 0;
+for (let v = 0; v < n; v++) for (let w = 0; w < n; w++) {
+const x = v * n + w; let y = q[x]; if (y === 0) continue;
+if (w > 0 && q[x - 1] + 1 < y) y = q[x - 1] + 1;
+if (v > 0) { if (q[x - n] + 1 < y) y = q[x - n] + 1; if (w > 0 && q[x - n - 1] + t < y) y = q[x - n - 1] + t; if (w < n - 1 && q[x - n + 1] + t < y) y = q[x - n + 1] + t; }
+q[x] = y;
+}
+for (let v = n - 1; v >= 0; v--) for (let w = n - 1; w >= 0; w--) {
+const x = v * n + w; let y = q[x]; if (y === 0) continue;
+if (w < n - 1 && q[x + 1] + 1 < y) y = q[x + 1] + 1;
+if (v < n - 1) { if (q[x + n] + 1 < y) y = q[x + n] + 1; if (w < n - 1 && q[x + n + 1] + t < y) y = q[x + n + 1] + t; if (w > 0 && q[x + n - 1] + t < y) y = q[x + n - 1] + t; }
+q[x] = y;
+}
+const u = new Uint8Array(n * n);
+for (let v = 0; v < u.length; v++) {
+if (!o[v]) continue;
+const w = (q[v] - 0.5) * k.cell, x = Math.min(1, Math.max(0, (w - r) / (s - r)));
+u[v] = Math.round(x * x * (3 - 2 * x) * 255);
+}
+return u;
+}
+export const PERIODO_RUIDO = 16;
+export function ruidoTileavel(j, k) {
+const l = mulberry32(k == null ? 20261021 : k), m = [[1, 3], [3, 10], [8, 20], [20, 40]], n = new Uint8Array(j * j * 4), o = [];
+m.forEach((p) => {
+const q = [];
+for (let r = 0; r < 6; r++) {
+let s = 0, t = 0;
+for (let u = 0; u < 50; u++) { s = Math.round((l() * 2 - 1) * p[1]); t = Math.round((l() * 2 - 1) * p[1]); const v = Math.hypot(s, t); if (v >= p[0] && v <= p[1]) break; }
+q.push([s, t, l() * Math.PI * 2]);
+}
+o.push(q);
+});
+for (let p = 0; p < j; p++) for (let q = 0; q < j; q++) {
+for (let r = 0; r < 4; r++) {
+let s = 0; const t = o[r];
+for (let u = 0; u < t.length; u++) s += Math.cos(2 * Math.PI * (t[u][0] * q + t[u][1] * p) / j + t[u][2]);
+n[(p * j + q) * 4 + r] = Math.max(0, Math.min(255, Math.round(128 + s * 22)));
+}
+}
+return n;
+}
+export function plantar(j) {
+const k = mulberry32(j.semente), l = j.reg, m = j.casa, n = [];
+const o = (r, s) => { const t = Math.max(m.minx - r, 0, r - m.maxx), u = Math.max(m.minz - s, 0, s - m.maxz); return Math.hypot(t, u); };
+const p = (r) => {
+const s = j.especies.filter((v) => v.tipo === r), t = s.reduce((v, w) => v + (w.peso || 1), 0); let u = k() * t;
+for (const v of s) { u -= v.peso || 1; if (u <= 0) return v; } return s[s.length - 1];
+};
+const q = (r, s, t) => {
+if (r < l.x0 + 1 || s < l.z0 + 1 || r > l.x0 + l.lado - 1 || s > l.z0 + l.lado - 1) return false;
+const u = Math.min(0.9, t * 0.35);
+for (let v = 0; v < 8; v++) { const w = v * Math.PI / 4; if (alturaGrama(j.mapa, l, r + Math.cos(w) * u, s + Math.sin(w) * u) <= b / 2) return false; }
+if (alturaGrama(j.mapa, l, r, s) <= b / 2) return false;
+for (let v = 0; v < 8; v++) {
+const w = v * Math.PI / 4, x = Math.floor((r + Math.cos(w) * (t + 0.5) - l.x0) / l.cell), y = Math.floor((s + Math.sin(w) * (t + 0.5) - l.z0) / l.cell);
+if (x >= 0 && y >= 0 && x < l.n && y < l.n && j.mapa.veg[y * l.n + x]) return false;
+}
+return !(j.evitar || []).some((v) => Math.hypot(v.x - r, v.z - s) < v.r + t);
+};
+[['arvore', j.nArv, 6.0, 44], ['arbusto', j.nArb, 2.0, 30]].forEach(([r, s, t, u]) => {
+let v = 0;
+for (let w = 0; w < 18000 && v < s; w++) {
+const x = p(r); if (!x) break;
+const y = w >= 9000;
+const z = x.alt[0] + (x.alt[1] - x.alt[0]) * k(), A = z * x.copaK;
+const B = l.x0 + k() * l.lado, C = l.z0 + k() * l.lado, D = o(B, C);
+if (D < (y ? A + 0.8 : Math.max(t, A + 0.8)) || D > (y ? u * 1.8 : u)) { if (j.diag) j.diag.distancia = (j.diag.distancia || 0) + 1; continue; }
+if (!q(B, C, A)) { if (j.diag) j.diag.ocupado = (j.diag.ocupado || 0) + 1; continue; }
+if (n.some((E) => Math.hypot(E.x - B, E.z - C) < (E.r + A) * (r === 'arvore' ? 0.8 : 0.55))) continue;
+n.push({ x: B, y: alturaGrama(j.mapa, l, B, C), z: C, sp: x.id, tipo: r, h: z, r: A, yaw: k() * Math.PI * 2, esc: 0.92 + 0.16 * k() });
+v++;
+}
+});
+return n;
+}
+const e = [
+{ id: 'carvalho', kFolha: 1.7, tipo: 'arvore', perto: 'Oak Medium', longe: 'Oak Small', alt: [7.5, 10.5], folha: 'larga', tinta: [0.80, 0.92, 0.66], casca: 0xd2c6ad, peso: 1.5 },
+{ id: 'freixo', kFolha: 1.5, tipo: 'arvore', perto: 'Ash Medium', longe: 'Ash Small', alt: [8.5, 12.0], folha: 'fina', tinta: [0.86, 0.96, 0.70], casca: 0xc9c3b2, peso: 3 },
+{ id: 'choupo', kFolha: 1.6, tipo: 'arvore', perto: 'Aspen Medium', longe: null, alt: [6.5, 9.0], folha: 'larga', tinta: [1.00, 0.98, 0.58], casca: 0xe4dfd2, peso: 1 },
+{ id: 'palmeira', tipo: 'arvore', perto: null, geometria: 'palmeira', longe: null, alt: [5.0, 7.5], folha: 'palma', tinta: [0.80, 0.96, 0.62], casca: 0xa39a85, peso: 1.5, centroK: 0.95, raioK: 0.3 },
+{ id: 'arbusto1', kFolha: 1.5, tipo: 'arbusto', perto: 'Bush 1', longe: null, alt: [1.0, 1.7], folha: 'arbusto', tinta: [0.70, 0.88, 0.58], casca: 0xb9ad94, peso: 2 },
+{ id: 'arbusto2', kFolha: 1.5, tipo: 'arbusto', perto: 'Bush 2', longe: null, alt: [0.9, 1.5], folha: 'arbusto', tinta: [0.78, 0.92, 0.55], casca: 0xb9ad94, peso: 2 }
+];
+const f = {
+leve: { arvores: 5, arbustos: 8, sombras: 2, grama: [{ R: 10, s: 0.13, h: 0.055, w: 0.009, forma: 3, ralo: [0.5, 0.6, 3.5] }] },
+alta: { arvores: 9, arbustos: 18, sombras: 3, grama: [{ R: 5, s: 0.08, h: 0.05, w: 0.0065, forma: 5, ralo: [0.5, 0.6, 3.5] }, { R: 15, s: 0.13, h: 0.07, w: 0.010, forma: 3, ralo: [0.5, 1, 5] }] },
+ultra: { arvores: 12, arbustos: 24, sombras: 5, grama: [{ R: 6, s: 0.056, h: 0.06, w: 0.0072, forma: 5, ralo: [0.5, 0.6, 3.5] }, { R: 18, s: 0.105, h: 0.08, w: 0.010, forma: 3, ralo: [0.5, 1, 5] }] }
+};
+const g = 75, h = 260;
+export function gerarPalmeira(j) {
+const k = 7, l = 14, m = 8, n = [], o = [], p = [], q = [], r = [], s = [];
+const t = (j() - 0.5) * 0.9, u = (j() - 0.5) * 0.9, v = (B) => [t * B * B, u * B * B];
+for (let B = 0; B <= l; B++) {
+const C = B / l, D = (0.17 - 0.06 * C) * (1 + 0.5 * Math.exp(-C * 18)), E = v(C);
+for (let F = 0; F <= m; F++) { const G = F / m * Math.PI * 2; n.push(E[0] + Math.cos(G) * D, C * k, E[1] + Math.sin(G) * D); o.push(F / m, C * k * 0.6); }
+}
+for (let B = 0; B < l; B++) for (let C = 0; C < m; C++) { const D = B * (m + 1) + C, E = D + m + 1; p.push(D, E, D + 1, D + 1, E, E + 1); }
+const w = new a.BufferGeometry(); w.setAttribute('position', new a.Float32BufferAttribute(n, 3)); w.setAttribute('uv', new a.Float32BufferAttribute(o, 2)); w.setIndex(p); w.computeVertexNormals();
+const x = v(1), y = 18, z = 9;
+for (let B = 0; B < y; B++) {
+const C = B / y * Math.PI * 2 + (j() - 0.5) * 0.35, D = B % 3 === 0 ? 1 : 0, E = (D ? 0.25 : 0.75 + j() * 0.55), F = 1.0 + j() * 0.7, G = (D ? 2.0 : 2.7) * (0.85 + 0.3 * j());
+const H = [Math.cos(C), Math.sin(C)], I = [-Math.sin(C), Math.cos(C)], J = q.length / 3;
+let K = x[0], L = k - 0.15, M = x[1];
+for (let N = 0; N <= z; N++) {
+const O = N / z, P = E + F * O, Q = 0.95 * Math.sin(Math.PI * Math.min(1, 0.2 + O * 0.85)) * (1 - O * 0.55);
+[-1, 1].forEach((S, T) => { q.push(K + I[0] * S * Q, L - Math.abs(S) * Q * 0.25, M + I[1] * S * Q); r.push(T, O); });
+const R = G / z; K += H[0] * Math.sin(P) * R; M += H[1] * Math.sin(P) * R; L += Math.cos(P) * R;
+}
+for (let N = 0; N < z; N++) { const O = J + N * 2; s.push(O, O + 1, O + 2, O + 1, O + 3, O + 2); }
+}
+const A = new a.BufferGeometry(); A.setAttribute('position', new a.Float32BufferAttribute(q, 3)); A.setAttribute('uv', new a.Float32BufferAttribute(r, 2)); A.setIndex(s); A.computeVertexNormals();
+return { gR: w, gF: A, H: k + 1.2, copa: 2.6, tri: (p.length + s.length) / 3 };
+}
+function i(j, k) {
+const l = 256, m = document.createElement('canvas'); m.width = m.height = l;
+const n = m.getContext('2d', { willReadFrequently: true });
+const o = (y, z, A, B, C, D, E, F) => {
+n.save(); n.translate(y, z); n.rotate(A);
+const G = n.createLinearGradient(0, 0, 0, -B);
+G.addColorStop(0, 'hsl(' + D + ',' + E + '%,' + (F * 0.82) + '%)'); G.addColorStop(1, 'hsl(' + (D + 6) + ',' + (E + 4) + '%,' + (F * 1.3) + '%)');
+n.beginPath(); n.moveTo(0, 0); n.bezierCurveTo(C, -B * 0.22, C * 0.8, -B * 0.74, 0, -B); n.bezierCurveTo(-C * 0.8, -B * 0.74, -C, -B * 0.22, 0, 0);
+n.fillStyle = G; n.fill(); n.lineWidth = 1; n.strokeStyle = 'hsla(' + D + ',' + E + '%,' + (F * 0.45) + '%,0.55)'; n.stroke();
+n.beginPath(); n.moveTo(0, 0); n.lineTo(0, -B * 0.92); n.strokeStyle = 'hsla(' + D + ',' + (E - 10) + '%,' + (F * 1.45) + '%,0.5)'; n.lineWidth = 1.2; n.stroke();
+n.restore();
+};
+const p = (y, z) => y + (z - y) * k();
+n.strokeStyle = 'hsl(80,25%,22%)'; n.lineWidth = 2.5;
+if (j === 'palma') {
+n.beginPath(); n.moveTo(l / 2, l - 2); n.quadraticCurveTo(l / 2 + 3, l / 2, l / 2, 6); n.lineWidth = 3; n.strokeStyle = 'hsl(78,30%,26%)'; n.stroke();
+for (let y = 0; y < 34; y++) {
+const z = y / 34, A = l - 8 - z * (l - 18), B = 104 * Math.sin(Math.PI * (0.18 + 0.82 * (1 - z) * 0.9)) * (0.55 + 0.45 * (1 - z)) + 10, C = 0.95 - z * 0.25;
+o(l / 2, A, -C + p(-0.05, 0.05), B, 4.2, p(92, 104), p(46, 56), p(28, 36));
+o(l / 2, A, C + p(-0.05, 0.05), B, 4.2, p(92, 104), p(46, 56), p(28, 36));
+}
+} else if (j === 'fina') {
+n.beginPath(); n.moveTo(l / 2, l - 4); n.lineTo(l / 2, 18); n.stroke();
+for (let y = 0; y < 8; y++) {
+const z = l - 22 - y * 27, A = 78 - y * 3.5;
+o(l / 2, z, -1.15 + p(-0.08, 0.08), A, 15, p(88, 104), p(42, 52), p(30, 38));
+o(l / 2, z, 1.15 + p(-0.08, 0.08), A, 15, p(88, 104), p(42, 52), p(30, 38));
+}
+o(l / 2, 44, 0, 44, 13, 96, 48, 36);
+} else if (j === 'arbusto') {
+for (let y = 0; y < 22; y++) { const z = p(-1.45, 1.45), A = l - 6 - p(0, 70); o(l / 2 + Math.sin(z) * p(0, 70), A, z + p(-0.3, 0.3), p(52, 86), p(20, 30), p(86, 112), p(38, 56), p(24, 36)); }
+} else {
+for (let y = 0; y < 13; y++) { const z = p(-1.35, 1.35); o(l / 2 + Math.sin(z) * p(0, 56), l - 8 - p(0, 40), z + p(-0.25, 0.25), p(62, 100), p(26, 38), p(84, 110), p(38, 54), p(26, 38)); }
+}
+const q = n.getImageData(0, 0, l, l), r = q.data; let s = 0, t = 0, u = 0, v = 0;
+for (let y = 0; y < r.length; y += 4) if (r[y + 3] > 200) { s += r[y]; t += r[y + 1]; u += r[y + 2]; v++; }
+s = v ? s / v : 80; t = v ? t / v : 110; u = v ? u / v : 40;
+const w = new Uint8Array(l * l * 4);
+for (let y = 0; y < l; y++) for (let z = 0; z < l; z++) {
+const A = ((l - 1 - y) * l + z) * 4, B = (y * l + z) * 4, C = r[A + 3];
+w[B] = C < 40 ? s : r[A]; w[B + 1] = C < 40 ? t : r[A + 1]; w[B + 2] = C < 40 ? u : r[A + 2]; w[B + 3] = C;
+}
+const x = new a.DataTexture(w, l, l, a.RGBAFormat, a.UnsignedByteType);
+x.colorSpace = a.SRGBColorSpace; x.wrapS = x.wrapT = a.ClampToEdgeWrapping; x.magFilter = a.LinearFilter; x.minFilter = a.LinearMipmapLinearFilter; x.generateMipmaps = true; x.anisotropy = 4; x.needsUpdate = true;
+return x;
+}
 export class Entorno {
-  /* opcoes: { qualidade:'leve'|'alta'|'ultra', aniso } */
-  constructor(opcoes) {
-    this.o = opcoes || {}; this.cfg = QUAL_ENT[this.o.qualidade] || QUAL_ENT.alta;
-    this.grupo = new THREE.Group(); this.grupo.name = 'entorno';
-    this.uT = uniform(0); this.uCam = uniform(new THREE.Vector3()); this.uVento = uniform(new THREE.Vector2(0.8, 0.6));
-    this.recursos = []; this.camadas = []; this.baldes = []; this.arvores = []; this._lodT = -1e9; this._lodPos = null;
-    this.ligado = true; this.info = null; this.uLig = uniform(1); this.chaoIdx = [];
-    this.dLOD0 = DIST_LOD0; this.dLOD1 = DIST_LOD1;   /* [INF-R2] a paisagem aumenta o alcance (a árvore pequena vai longe) */
-  }
-  _guardar(r) { this.recursos.push(r); return r; }
-  _marcar(m) { m.userData.entorno = true; m.frustumCulled = false; m.layers.set(1); return m; }   /* camada 1: o piso planar não a reflete (js/bimreflexo.js) */
-
-  /* cena: { grupos, materiais } do motor; ctx: { casa:Box3, camera } */
-  async montar(cena, ctx) {
-    const t0 = performance.now(), c = ctx.casa; this._camera = ctx.camera;   /* [Cena: objetos] */
-    const casa = caixaDaCasa(cena.grupos, cena.materiais) || { minx: c.min.x, maxx: c.max.x, minz: c.min.z, maxz: c.max.z };
-    const reg = this.reg = regiaoDe(casa, 45, 1024);
-    let mapa = rasterizar(cena.grupos, cena.materiais, reg), nGrama = 0, usouTerra = false; this.chaoIdx = [];
-    for (let k = 0; k < mapa.grama.length; k++) nGrama += mapa.grama[k];
-    /* sem nenhuma grama no modelo (o terreno do IFC vem como `terra`, ex.: quiosque de ensaio): a terra natural vira gramado ralo — o calçamento e a laje continuam cobrindo */
-    if (nGrama * reg.cell * reg.cell < 40) { mapa = rasterizar(cena.grupos, cena.materiais, reg, ['grama', 'terra']); nGrama = 0; for (let k = 0; k < mapa.grama.length; k++) nGrama += mapa.grama[k]; usouTerra = nGrama > 0; if (usouTerra) this.chaoIdx = gruposDeChao(cena.grupos, cena.materiais, ['terra']); }
-    /* nem terra: a topografia do IFC pode ter vindo com qualquer material — o grupo grande e quase plano vira gramado */
-    if (nGrama * reg.cell * reg.cell < 40) { mapa = rasterizar(cena.grupos, cena.materiais, reg, 'chao-largo'); nGrama = 0; for (let k = 0; k < mapa.grama.length; k++) nGrama += mapa.grama[k]; usouTerra = nGrama > 0 ? 'chao-largo' : false; if (usouTerra) this.chaoIdx = gruposDeChao(cena.grupos, cena.materiais, 'chao-largo'); }
-    this.mapa = mapa;
-    const tRaster = performance.now() - t0;
-    const ids = {}; (cena.grupos || []).forEach((g) => { const id = (cena.materiais[g.mat] || {}).id || '?'; ids[id] = (ids[id] || 0) + Math.round((g.idx ? g.idx.length : g.pos.length / 3) / 3); });
-    this.info = { ids: ids, regiao: { lado: Math.round(reg.lado), celula: +reg.cell.toFixed(3) }, areaGrama: Math.round(nGrama * reg.cell * reg.cell), msRaster: Math.round(tRaster), terraViraGrama: usouTerra };
-    { let i0 = 1e9, i1 = -1, j0 = 1e9, j1 = -1; for (let k = 0; k < mapa.grama.length; k++) if (mapa.grama[k]) { const i = k % reg.n, j = (k / reg.n) | 0; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
-      if (i1 >= 0) this.info.caixaGrama = [reg.x0 + i0 * reg.cell, reg.x0 + (i1 + 1) * reg.cell, reg.z0 + j0 * reg.cell, reg.z0 + (j1 + 1) * reg.cell].map((v) => +v.toFixed(1)); }
-    if (nGrama * reg.cell * reg.cell < 40) { this.info.vazio = 'sem grama na cena'; return this.info; }
-    /* o mapa vai à placa em meio-float (RG): R = altura onde a superfície de cima é grama, −1000 no resto; G = densidade pela distância
-       ao piso/calçada/laje mais próximo (a grama não nasce sobre eles nem encosta neles) */
-    const dens = densidadeDeBorda(mapa, reg), h = new Uint16Array(reg.n * reg.n * 2), zero = THREE.DataUtils.toHalfFloat(0);
-    const dh = new Uint16Array(256); for (let q = 0; q < 256; q++) dh[q] = THREE.DataUtils.toHalfFloat(q / 255);
-    for (let k = 0; k < mapa.grama.length; k++) { h[k * 2] = THREE.DataUtils.toHalfFloat(mapa.grama[k] ? mapa.alt[k] : -1000); h[k * 2 + 1] = mapa.grama[k] ? dh[dens[k]] : zero; }
-    const tx = this.texAlt = this._guardar(new THREE.DataTexture(h, reg.n, reg.n, THREE.RGFormat, THREE.HalfFloatType));
-    tx.minFilter = tx.magFilter = THREE.NearestFilter; tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping; tx.generateMipmaps = false; tx.needsUpdate = true;
-    /* o ruído das touceiras, manchas e falhas (tileável, 256², 4 escalas) */
-    const tr = this.texRuido = this._guardar(new THREE.DataTexture(ruidoTileavel(256), 256, 256, THREE.RGBAFormat, THREE.UnsignedByteType));
-    tr.colorSpace = THREE.NoColorSpace; tr.wrapS = tr.wrapT = THREE.RepeatWrapping; tr.minFilter = tr.magFilter = THREE.LinearFilter; tr.generateMipmaps = false; tr.needsUpdate = true;
-    this.cfg.grama.forEach((cg) => this._camadaGrama(cg));
-    try { await this._arvores(casa, ctx); } catch (e) { this.info.erroArvores = String(e && e.message || e); try { console.warn('entorno (árvores):', e); } catch (x) { /* sem console */ } }
-    this.info.ms = Math.round(performance.now() - t0);
-    this.info.lamina = this.camadas.reduce((s, q) => s + q.n * q.n, 0);
-    return this.info;
-  }
-
-  /* ----------------------------------------------------------- grama */
-  /* GRAMA CURTA E VARIADA (frente P, 21/10/2026). A de antes era um tapete de espetos iguais, de 11 a 23 cm, que na altura do olho
-     escondia a calçada e a casa. Agora: gramado aparado (alt. de 3 a 9 cm, uma haste maior de vez em quando), lâmina estreita, TOUCEIRAS
-     (altura e cor mudam em manchas de 0,5 a 5 m), falhas e manchas de palha, e mais rala perto da câmera (a textura do chão aparece
-     entre as lâminas). Nunca perto de piso/calçada/laje: o mapa traz, por célula, a densidade pela distância até a superfície que não é grama.
-     cg = { R, s, h, w, forma (3 | 5 vértices), ralo: [fração, d0, d1] }: R raio, s passo da grade, h altura, w meia-largura (m) */
-  _camadaGrama(cg) {
-    const s = cg.s, n = Math.ceil(2 * cg.R / s), reg = this.reg, uCell = uniform(new THREE.Vector2());
-    /* lâmina: 5 vértices (um degrau e a ponta) ou, de longe, um triângulo só — x = lado (−1…1), y = ao longo (0…1) */
-    const P = cg.forma === 3 ? [[-1, 0], [1, 0], [0, 1]] : [[-1, 0], [1, 0], [-0.62, 0.5], [0.62, 0.5], [0, 1]];
-    const geo = this._guardar(new THREE.InstancedBufferGeometry());
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P.flatMap((q) => [q[0], q[1], 0])), 3));
-    geo.setIndex(cg.forma === 3 ? [0, 1, 2] : [0, 1, 2, 1, 3, 2, 2, 3, 4]);
-    geo.instanceCount = n * n;
-    const fi = float(instanceIndex), lin = floor(fi.div(n)), col = fi.sub(lin.mul(n)), lo = uCell.sub(n / 2);
-    const a = vec2(col, lin).sub(lo), cel = lo.add(a.sub(floor(a.div(n)).mul(n)));   /* a célula do mundo desta lâmina (reaproveitada na borda) */
-    const sd = uint(cel.x.add(32768)).mul(uint(73856093)).bitXor(uint(cel.y.add(32768)).mul(uint(19349663)));
-    const r1 = hash(sd), r2 = hash(sd.add(uint(1))), r3 = hash(sd.add(uint(2))), r4 = hash(sd.add(uint(3))), r5 = hash(sd.add(uint(4))), r6 = hash(sd.add(uint(5))), r7 = hash(sd.add(uint(6))), r8 = hash(sd.add(uint(7))), r9 = hash(sd.add(uint(8)));
-    const px = cel.x.add(r1).mul(s), pz = cel.y.add(r2).mul(s);
-    const uvh = vec2(px.sub(reg.x0), pz.sub(reg.z0)).div(reg.lado);
-    const mp = texture(this.texAlt, uvh).level(0), y0 = mp.r;   /* R = altura do chão de grama; G = densidade pela distância ao piso (0 colado nele, 1 longe) */
-    const dentro = step(0, uvh.x).mul(step(uvh.x, 1)).mul(step(0, uvh.y)).mul(step(uvh.y, 1)), tem = step(-500, y0).mul(dentro);
-    const dist = length(vec3(px, y0, pz).sub(this.uCam)), fade = float(1).sub(smoothstep(cg.R * 0.55, cg.R * 0.96, dist)).mul(tem);
-    /* o ruído (tileável, 4 escalas) decide manchas, touceiras e falhas — o mesmo em cada lâmina, nunca por quadro */
-    const rz = texture(this.texRuido, vec2(px, pz).div(PERIODO_RUIDO)).level(0), nP = rz.r, nM = rz.g, nF = rz.b, nT = rz.a;
-    const rl = cg.ralo || [1, 0, 1], perto = mix(float(rl[0]), float(1), smoothstep(rl[1], rl[2], dist));
-    const dens = mp.g.mul(perto).mul(mix(0.42, 1, smoothstep(0.28, 0.52, nT)));
-    const vivo = step(r6, dens);
-    const yaw = r3.mul(6.2831853);
-    const haste = mix(float(1), float(1.9), step(0.97, r8));   /* uma lâmina em ~33 é uma haste mais alta */
-    const touceira = mix(0.62, 1.4, nF).mul(mix(0.82, 1.22, nM));
-    const alt = float(cg.h).mul(r4.mul(0.85).add(0.55)).mul(touceira).mul(haste).mul(fade).mul(vivo), larg = float(cg.w).mul(r5.mul(0.5).add(0.75)).mul(fade);
-    const T = positionGeometry.y, lat = positionGeometry.x, T2 = T.mul(T), f = vec2(cos(yaw), sin(yaw)), l = vec2(sin(yaw).negate(), cos(yaw));
-    const gust = sin(this.uT.mul(1.3).add(px.mul(0.31)).add(pz.mul(0.23))).mul(0.5).add(sin(this.uT.mul(2.9).add(px.mul(0.9)).sub(pz.mul(0.7))).mul(0.25)).add(0.4);
-    const off = f.mul(r7.mul(0.24).add(0.06).mul(alt).mul(T2)).add(this.uVento.mul(gust.mul(T2).mul(alt).mul(0.5)));
-    const pos = vec3(px.add(l.x.mul(lat).mul(larg)).add(off.x), y0.sub(0.015).add(T.mul(alt).mul(float(1).sub(T2.mul(0.16)))), pz.add(l.y.mul(lat).mul(larg)).add(off.y));
-    /* cor: raiz escura → ponta clara; claridade por lâmina (±30 %), por mancha, e manchas de palha (verde-amarelado seco) onde o ruído grande passa de 0,62 */
-    const macro = mx_fractal_noise_float(vec2(px, pz).mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5), vari = r4.mul(0.6).add(0.7);
-    const seco = smoothstep(0.60, 0.80, nP), claro = mix(0.84, 1.16, nM);
-    const ponta = mix(vec3(0.28, 0.42, 0.085), vec3(0.37, 0.37, 0.10), seco), raiz = vec3(0.10, 0.18, 0.035);
-    const cor = mix(raiz, ponta, T.pow(0.75)).mul(vari).mul(claro).mul(mix(0.72, 1.2, macro));
-    const amarela = mix(vec3(1, 1, 1), vec3(1.4, 1.2, 0.6), step(0.955, r9));   /* uma lâmina em ~22 é palha */
-    const vCor = varying(cor.mul(amarela)), vNor = varying(normalize(vec3(f.x.mul(0.45).add(l.x.mul(lat).mul(0.35)), 1, f.y.mul(0.45).add(l.y.mul(lat).mul(0.35)))));
-    const m = this._guardar(new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0, side: THREE.DoubleSide }));
-    m.positionNode = pos; m.colorNode = vCor; m.normalNode = transformNormalToView(vNor);
-    const ms = this._marcar(new THREE.Mesh(geo, m)); ms.castShadow = false; ms.receiveShadow = true; ms.name = 'grama';
-    this.grupo.add(ms);
-    this.camadas.push({ n, s, uCell, mesh: ms });
-  }
-
-  /* ----------------------------------------------------------- árvores */
-  async _arvores(casa, ctx) {
-    const cfg = this.cfg, reg = this.reg;
-    /* 1) a geometria de cada espécie e nível: gerada uma vez (EZ-Tree com a semente do preset) */
-    const rnd = mulberry32(7);
-    const gerar = (preset, kFolha) => {
-      /* o cartão de folha do preset é pequeno para a copa ficar cheia: aumenta o tamanho (a semente é a mesma, a árvore também) */
-      const t = new Tree(), js = loadPreset(preset); js.leaves.size *= (kFolha || 1); t.loadFromJson(js);
-      const gR = t.branchesMesh.geometry, gF = t.leavesMesh.geometry;
-      gR.computeBoundingBox(); gF.computeBoundingBox();
-      const H = gR.boundingBox.max.y, copa = Math.max(gF.boundingBox.max.x - gF.boundingBox.min.x, gF.boundingBox.max.z - gF.boundingBox.min.z) / 2;
-      try { t.branchesMesh.material.dispose(); t.leavesMesh.material.dispose(); } catch (e) { /* sem material */ }
-      return { gR, gF, H: Math.max(H, gF.boundingBox.max.y), copa, tri: (t.branches.indices.length + t.leaves.indices.length) / 3, opts: t.options };
-    };
-    const folhas = {}, casca = await this._casca();
-    const especies = ESPECIES.map((e) => {
-      const p0 = e.geometria === 'palmeira' ? gerarPalmeira(rnd) : gerar(e.perto, e.kFolha), p1 = e.longe ? gerar(e.longe, e.kFolha) : null;
-      if (!folhas[e.folha]) folhas[e.folha] = this._guardar(texturaFolha(e.folha, mulberry32(e.folha.length * 977 + 5)));
-      return Object.assign({}, e, { copaK: p0.copa / p0.H, lod: [p0, p1].filter(Boolean) });
-    });
-    /* 2) onde plantar (só se há grama, fora da casa; a plantas do modelo ficam como estão) */
-    const evitar = ctx.camera ? [{ x: ctx.camera.position.x, z: ctx.camera.position.z, r: 5 }] : [];
-    const diag = {};
-    this._especies = especies; this._cascaTex = casca; this._folhas = folhas;   /* [Cena: objetos] guardados para reconstruir os baldes quando a pessoa planta à mão */
-    /* [Cena: objetos] opcao `auto:false` = sem o plantio aleatório (a grama fica); as plantadas à mão (`manual`) somam-se ao automático */
-    this._autoArvores = this.o.auto === false ? [] : plantar({ reg, mapa: this.mapa, casa, semente: sementeDe(casa), especies, nArv: cfg.arvores, nArb: cfg.arbustos, evitar, diag });
-    this.arvores = this._autoArvores.concat(this._arvoresManuais());
-    this.info.plantio = { casa: [casa.minx, casa.maxx, casa.minz, casa.maxz].map((v) => +v.toFixed(1)), recusas: diag };
-    /* SOMBRA: a sombra das folhas (cartões com recorte) custou 2,2 ms dos 2,9 ms do entorno no Quiosque (medida na RTX 5060). Só as
-       árvores mais próximas da casa (onde a sombra cai no que se vê) projetam; as outras e todos os arbustos só recebem sombra. */
-    const dCasa = (q) => Math.hypot(Math.max(casa.minx - q.x, 0, q.x - casa.maxx), Math.max(casa.minz - q.z, 0, q.z - casa.maxz));
-    this._autoArvores.filter((q) => q.tipo === 'arvore').sort((a, b) => dCasa(a) - dCasa(b)).slice(0, cfg.sombras).forEach((q) => { q.sombra = true; });   /* [Cena: objetos] só as automáticas; as manuais têm a regra delas */
-    this.info.arvores = this.arvores.filter((q) => q.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((q) => q.tipo === 'arbusto').length;
-    if (!this.arvores.length) return;
-    this._baldesDeNovo(ctx.camera);
-  }
-  /* [Cena: objetos] AS PLANTADAS À MÃO (NativBIM Cena). lista = [{sp, x, y, z, yaw, esc, h?}] em coordenadas do motor. Refaz só os baldes de
-     instâncias (a grama e o resto do entorno ficam como estão); a geometria das espécies já foi gerada em _arvores (ou é gerada agora). */
-  _arvoresManuais() {
-    const L = this._manual || [], esp = {}; (this._especies || []).forEach((e) => { esp[e.id] = e; });
-    return L.filter((m) => esp[m.sp]).map((m) => {
-      const e = esp[m.sp], h = m.h > 0 ? m.h : (e.alt[0] + e.alt[1]) / 2;
-      /* a sombra do sol: as árvores (não os arbustos) plantadas à mão projetam, até um teto (cada uma custa ~0,4 ms de placa) */
-      return { x: m.x, y: m.y, z: m.z, sp: e.id, tipo: e.tipo, h: h, r: h * e.copaK, yaw: m.yaw || 0, esc: m.esc > 0 ? m.esc : 1, sombra: e.tipo === 'arvore', manual: true, ref: m.ref };
-    });
-  }
-  /* liga/desliga o plantio AUTOMÁTICO (as plantadas à mão e a grama ficam). As automáticas guardadas voltam ao ligar de novo. */
-  definirAuto(on) {
-    if (this._autoGuardadas === undefined) this._autoGuardadas = this._autoArvores || [];
-    this._autoArvores = on ? this._autoGuardadas : [];
-    this.arvores = this._autoArvores.concat(this._arvoresManuais());
-    this.info = this.info || {}; this.info.arvores = this.arvores.filter((q) => q.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((q) => q.tipo === 'arbusto').length;
-    if (this._especies) this._baldesDeNovo(this._camera);
-    return on;
-  }
-  async definirManual(lista) {
-    this._manual = Array.isArray(lista) ? lista : [];
-    if (!this._especies) await this._prepararEspecies();
-    const n0 = this.baldes.length;
-    this.arvores = (this._autoArvores || []).concat(this._arvoresManuais());
-    this.info = this.info || {};
-    this.info.arvores = this.arvores.filter((q) => q.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((q) => q.tipo === 'arbusto').length; this.info.manuais = this._manual.length;
-    this._baldesDeNovo(this._camera);
-    return { baldes: this.baldes.length, antes: n0 };
-  }
-  /* só as espécies (sem plantar nem criar baldes): o entorno que não montou (modelo sem grama) também aceita árvore à mão */
-  async _prepararEspecies() {
-    if (this._especies) return;
-    const rnd = mulberry32(7), casca = await this._casca();
-    const folhas = {};
-    this._especies = ESPECIES.map((e) => {
-      const p0 = e.geometria === 'palmeira' ? gerarPalmeira(rnd) : this._gerarEz(e.perto, e.kFolha), p1 = e.longe ? this._gerarEz(e.longe, e.kFolha) : null;
-      if (!folhas[e.folha]) folhas[e.folha] = this._guardar(texturaFolha(e.folha, mulberry32(e.folha.length * 977 + 5)));
-      return Object.assign({}, e, { copaK: p0.copa / p0.H, lod: [p0, p1].filter(Boolean) });
-    });
-    this._cascaTex = casca; this._folhas = folhas;
-  }
-  _gerarEz(preset, kFolha) {
-    const t = new Tree(), js = loadPreset(preset); js.leaves.size *= (kFolha || 1); t.loadFromJson(js);
-    const gR = t.branchesMesh.geometry, gF = t.leavesMesh.geometry;
-    gR.computeBoundingBox(); gF.computeBoundingBox();
-    const H = gR.boundingBox.max.y, copa = Math.max(gF.boundingBox.max.x - gF.boundingBox.min.x, gF.boundingBox.max.z - gF.boundingBox.min.z) / 2;
-    try { t.branchesMesh.material.dispose(); t.leavesMesh.material.dispose(); } catch (e) { /* sem material */ }
-    return { gR, gF, H: Math.max(H, gF.boundingBox.max.y), copa, tri: (t.branches.indices.length + t.leaves.indices.length) / 3, opts: t.options };
-  }
-  /* um InstancedMesh de ramos e outro de folhas por (espécie × nível); refeito do zero a cada chamada (os materiais por espécie ficam) */
-  _baldesDeNovo(camera) {
-    const especies = this._especies, casca = this._cascaTex, folhas = this._folhas;
-    this.baldes.forEach((b) => { [b.ramos, b.folhas].forEach((im) => { if (im.parent) im.parent.remove(im); try { im.geometry.dispose(); im.dispose(); } catch (e) { /* já descartado */ } }); });
-    this.baldes = []; this._matsEsp = this._matsEsp || {};
-    if (!this.arvores.length) return;
-    const usadas = new Set(this.arvores.map((q) => q.sp));
-    especies.filter((e) => usadas.has(e.id)).forEach((e) => {
-      const ME = this._matsEsp[e.id] || (this._matsEsp[e.id] = { r: this._materialCasca(e, casca), f: this._materialFolha(e, folhas[e.folha]) }), matR = ME.r, matF = ME.f;   /* [Cena: objetos] material por espécie, refeito não */
-      /* dois grupos por espécie e nível: os que projetam sombra (poucos) e os que só recebem */
-      [true, false].forEach((sombra) => {
-        const total = this.arvores.filter((q) => q.sp === e.id && !!q.sombra === sombra).length; if (!total) return;
-        e.lod.forEach((lv, k) => {
-          const mk = (geo, mat, nome) => {
-            const g = this._guardar(geo.clone()); g.setAttribute('aBase', new THREE.InstancedBufferAttribute(new Float32Array(total * 4), 4));
-            const im = this._marcar(new THREE.InstancedMesh(g, mat, total)); im.count = 0; im.visible = false; im.castShadow = sombra; im.receiveShadow = true; im.name = e.id + '-' + nome + '-' + k + (sombra ? '-s' : '');
-            this.grupo.add(im); return im;
-          };
-          this.baldes.push({ sp: e.id, lod: Math.min(k, e.lod.length - 1), H: lv.H, sombra, ramos: mk(lv.gR, matR, 'ramos'), folhas: mk(lv.gF, matF, 'folhas') });
-        });
-      });
-    });
-    this.info.triangulos = especies.filter((e) => usadas.has(e.id)).reduce((s, e) => s + e.lod[0].tri, 0);
-    this._lodPos = null; if (camera) this._atualizarLOD(camera, true);
-  }
-  async _casca() {
-    const base = (n) => new URL('../img/texturas/entorno/casca/' + n, import.meta.url).href, il = new THREE.ImageLoader(), r = {};
-    await Promise.all([['cor', true], ['normal', false], ['rugosidade', false]].map(([n, srgb]) =>
-      il.loadAsync(base(n + '.jpg')).then((img) => {
-        const t = new THREE.Texture(img); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.o.aniso || 8; t.needsUpdate = true;
-        r[n] = this._guardar(t);
-      }, () => { /* sem a textura: a casca fica só com a cor */ })));
-    return r;
-  }
-  /* O VENTO (o mesmo nos ramos e nas folhas, para o que está preso se mexer junto): balança com o quadrado da altura */
-  _vento(aBase) {
-    const world = positionLocal, h = clamp(world.y.sub(aBase.y).div(aBase.w), 0, 1), w = h.mul(h), fase = aBase.x.mul(0.37).add(aBase.z.mul(0.53));
-    const g = sin(this.uT.mul(1.1).add(world.x.mul(0.21)).add(world.z.mul(0.17)).add(fase)).mul(0.6).add(sin(this.uT.mul(2.3).add(world.x.mul(0.5)).sub(world.z.mul(0.4))).mul(0.25)).add(0.35);
-    return { w, g, fase, desloc: vec3(this.uVento.x, 0, this.uVento.y).mul(g.mul(w).mul(aBase.w).mul(0.02)) };
-  }
-  _materialCasca(e, tex) {
-    const m = this._guardar(new THREE.MeshStandardNodeMaterial({ color: e.casca, roughness: 0.95, metalness: 0 }));
-    ['cor', 'normal', 'rugosidade'].forEach((n) => {
-      if (!tex[n]) return; const t = tex[n].clone(); t.repeat.set(0.5, 1 / 2.5); t.needsUpdate = true; this._guardar(t);
-      if (n === 'cor') m.map = t; else if (n === 'normal') { m.normalMap = t; m.normalScale.set(1.1, 1.1); } else m.roughnessMap = t;
-    });
-    const ab = attribute('aBase', 'vec4'); m.positionNode = positionLocal.add(this._vento(ab).desloc);
-    return m;
-  }
-  _materialFolha(e, tex) {
-    const m = this._guardar(new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }));
-    const ab = attribute('aBase', 'vec4'), v = this._vento(ab), mapa = texture(tex, uv());
-    /* as folhas tremem mais na ponta do cartão (uv.y) e em frequência alta */
-    const tremor = sin(this.uT.mul(4.3).add(v.fase.mul(3.1)).add(positionLocal.x.mul(2.3)).add(positionLocal.z.mul(1.9))).mul(uv().y).mul(0.05).mul(v.w.mul(0.6).add(0.4));
-    const w = positionLocal.add(v.desloc).add(vec3(tremor, tremor.mul(0.5), tremor.negate()));
-    m.positionNode = w;
-    const c = vec3(e.tinta[0], e.tinta[1], e.tinta[2]);
-    /* copa como um volume: a normal aponta do centro da copa para fora (com viés para cima) — a folha plana saía chapada */
-    const centro = vec3(ab.x, ab.y.add(ab.w.mul(e.centroK || 0.56)), ab.z), dc = w.sub(centro), raio = ab.w.mul(e.raioK || 0.5).max(0.3);
-    const nW = normalize(normalize(dc).add(vec3(0, 0.55, 0)));
-    const dentro = smoothstep(0.15, 0.95, length(dc).div(raio)), ruido = sin(w.x.mul(7.1).add(w.y.mul(5.3)).add(w.z.mul(6.7))).mul(0.07).add(1);
-    m.colorNode = vec4(mapa.rgb.mul(c).mul(mix(0.7, 1.15, dentro)).mul(ruido).mul(1.7), mapa.a);   /* ×1,7: a folha desenhada em sRGB escuro saía quase preta ao lado do gramado (Casa 487, 20/10) */
-    m.alphaTest = 0.42;
-    m.maskShadowNode = mapa.a.greaterThan(0.42);
-    m.normalNode = transformNormalToView(nW);
-    return m;
-  }
-  /* o nível de detalhe de cada árvore pela distância à câmera; refaz as matrizes só se algo mudou */
-  _atualizarLOD(camera, forcar) {
-    if (!this.baldes.length) return;
-    const cp = camera.position;
-    if (!forcar && this._lodPos && this._lodPos.distanceToSquared(cp) < 2.25) return;
-    this._lodPos = (this._lodPos || new THREE.Vector3()).copy(cp);
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-    this.baldes.forEach((b) => {
-      let k = 0; const am = b.ramos.instanceMatrix.array, ab1 = b.ramos.geometry.getAttribute('aBase').array, ab2 = b.folhas.geometry.getAttribute('aBase').array, af = b.folhas.instanceMatrix.array;
-      const temLongo = this.baldes.some((q) => q.sp === b.sp && q.lod === 1);
-      this.arvores.forEach((a) => {
-        if (a.sp !== b.sp || !!a.sombra !== b.sombra) return;
-        const d = Math.hypot(a.x - cp.x, a.z - cp.z, (a.y + a.h / 2) - cp.y);
-        const lod = d < this.dLOD0 || !temLongo ? 0 : 1;
-        if (lod !== b.lod || d > this.dLOD1) return;
-        const sc = a.h / b.H * a.esc; P.set(a.x, a.y - 0.05, a.z); Q.setFromAxisAngle(Y, a.yaw); S.set(sc, sc, sc); M.compose(P, Q, S);
-        M.toArray(am, k * 16); M.toArray(af, k * 16);
-        ab1[k * 4] = ab2[k * 4] = a.x; ab1[k * 4 + 1] = ab2[k * 4 + 1] = a.y; ab1[k * 4 + 2] = ab2[k * 4 + 2] = a.z; ab1[k * 4 + 3] = ab2[k * 4 + 3] = a.h * a.esc;
-        k++;
-      });
-      [b.ramos, b.folhas].forEach((im) => { im.count = k; im.visible = k > 0; im.instanceMatrix.needsUpdate = true; im.geometry.getAttribute('aBase').needsUpdate = true; });
-    });
-  }
-
-  /* ----------------------------------------------------------- por quadro */
-  atualizar(dt, camera) {
-    if (!this.ligado) return;
-    this.uT.value += Math.min(0.1, dt || 0.016); this.uCam.value.copy(camera.position);
-    this.camadas.forEach((q) => q.uCell.value.set(Math.floor(camera.position.x / q.s), Math.floor(camera.position.z / q.s)));
-    this._atualizarLOD(camera, false);
-  }
-  /* O CHÃO TINGIDO: quando o modelo não tem grama (a topografia do IFC vem como terra/areia), o chão que vira gramado ganha, por baixo das
-     lâminas, um verde com a mesma variação de grande escala da grama — senão o gramado ralo parece capim em cima de areia. A malha é a do
-     modelo (mesmos vértices); só o material é uma cópia com o verde ligado ao botão Entorno (uLig). scene: a cena do motor; cena: {grupos}. */
-  tingirChao(scene, cena) {
-    if (!this.chaoIdx || !this.chaoIdx.length || !scene) return 0;
-    const alvo = new Set(this.chaoIdx.map((i) => cena.grupos[i] && cena.grupos[i].pos)), vistos = new Map(); let n = 0;
-    scene.traverse((o) => {
-      if (!o.isMesh || (o.userData && o.userData.entorno) || !o.geometry) return;
-      const pa = o.geometry.getAttribute && o.geometry.getAttribute('position'); if (!pa || !alvo.has(pa.array)) return;
-      const m0 = o.material; if (!m0 || Array.isArray(m0)) return;
-      let m = vistos.get(m0);
-      if (!m) {
-        m = m0.clone(); m.setupEnvironment = m0.setupEnvironment; m.userData = Object.assign({}, m0.userData); vistos.set(m0, m);
-        const c = m0.color || { r: 1, g: 1, b: 1 }, cor = vec3(c.r, c.g, c.b);
-        const base = m0.colorNode || (m0.map ? texture(m0.map, uv()).rgb.mul(cor) : cor);
-        const macro = mx_fractal_noise_float(positionWorld.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
-        const verde = mix(vec3(0.42, 0.60, 0.20), vec3(0.62, 0.78, 0.30), macro);
-        m.colorNode = mix(base, base.mul(verde), this.uLig);
-        this._guardar(m);
-      }
-      o.material = m; n++;
-    });
-    return n;
-  }
-  ligar(on) { this.ligado = !!on; this.grupo.visible = this.ligado; this.uLig.value = this.ligado ? 1 : 0; return this.ligado; }
-  descartar() {
-    this.recursos.forEach((r) => { try { r.dispose(); } catch (e) { /* já descartado */ } }); this.recursos = [];
-    this.grupo.traverse((o) => { if (o.isInstancedMesh) { try { o.dispose(); } catch (e) { /* já descartado */ } } });
-    if (this.grupo.parent) this.grupo.parent.remove(this.grupo);
-    this.grupo.clear(); this.camadas = []; this.baldes = []; this.arvores = []; this.mapa = null; this.texAlt = null;
-  }
+constructor(j) {
+this.o = j || {}; this.cfg = f[this.o.qualidade] || f.alta;
+this.grupo = new a.Group(); this.grupo.name = 'entorno';
+this.uT = uniform(0); this.uCam = uniform(new a.Vector3()); this.uVento = uniform(new a.Vector2(0.8, 0.6));
+this.recursos = []; this.camadas = []; this.baldes = []; this.arvores = []; this._lodT = -1e9; this._lodPos = null;
+this.ligado = true; this.info = null; this.uLig = uniform(1); this.chaoIdx = [];
+this.dLOD0 = g; this.dLOD1 = h;
+}
+_guardar(j) { this.recursos.push(j); return j; }
+_marcar(j) { j.userData.entorno = true; j.frustumCulled = false; j.layers.set(1); return j; }
+async montar(j, k) {
+const l = performance.now(), m = k.casa; this._camera = k.camera;
+const n = caixaDaCasa(j.grupos, j.materiais) || { minx: m.min.x, maxx: m.max.x, minz: m.min.z, maxz: m.max.z };
+const o = this.reg = regiaoDe(n, 45, 1024);
+let p = rasterizar(j.grupos, j.materiais, o), q = 0, r = false; this.chaoIdx = [];
+for (let A = 0; A < p.grama.length; A++) q += p.grama[A];
+if (q * o.cell * o.cell < 40) { p = rasterizar(j.grupos, j.materiais, o, ['grama', 'terra']); q = 0; for (let A = 0; A < p.grama.length; A++) q += p.grama[A]; r = q > 0; if (r) this.chaoIdx = gruposDeChao(j.grupos, j.materiais, ['terra']); }
+if (q * o.cell * o.cell < 40) { p = rasterizar(j.grupos, j.materiais, o, 'chao-largo'); q = 0; for (let A = 0; A < p.grama.length; A++) q += p.grama[A]; r = q > 0 ? 'chao-largo' : false; if (r) this.chaoIdx = gruposDeChao(j.grupos, j.materiais, 'chao-largo'); }
+this.mapa = p;
+const s = performance.now() - l;
+const t = {}; (j.grupos || []).forEach((A) => { const B = (j.materiais[A.mat] || {}).id || '?'; t[B] = (t[B] || 0) + Math.round((A.idx ? A.idx.length : A.pos.length / 3) / 3); });
+this.info = { ids: t, regiao: { lado: Math.round(o.lado), celula: +o.cell.toFixed(3) }, areaGrama: Math.round(q * o.cell * o.cell), msRaster: Math.round(s), terraViraGrama: r };
+{ let A = 1e9, B = -1, C = 1e9, D = -1; for (let E = 0; E < p.grama.length; E++) if (p.grama[E]) { const F = E % o.n, G = (E / o.n) | 0; if (F < A) A = F; if (F > B) B = F; if (G < C) C = G; if (G > D) D = G; }
+if (B >= 0) this.info.caixaGrama = [o.x0 + A * o.cell, o.x0 + (B + 1) * o.cell, o.z0 + C * o.cell, o.z0 + (D + 1) * o.cell].map((E) => +E.toFixed(1)); }
+if (q * o.cell * o.cell < 40) { this.info.vazio = 'sem grama na cena'; return this.info; }
+const u = densidadeDeBorda(p, o), v = new Uint16Array(o.n * o.n * 2), w = a.DataUtils.toHalfFloat(0);
+const x = new Uint16Array(256); for (let A = 0; A < 256; A++) x[A] = a.DataUtils.toHalfFloat(A / 255);
+for (let A = 0; A < p.grama.length; A++) { v[A * 2] = a.DataUtils.toHalfFloat(p.grama[A] ? p.alt[A] : -1000); v[A * 2 + 1] = p.grama[A] ? x[u[A]] : w; }
+const y = this.texAlt = this._guardar(new a.DataTexture(v, o.n, o.n, a.RGFormat, a.HalfFloatType));
+y.minFilter = y.magFilter = a.NearestFilter; y.wrapS = y.wrapT = a.ClampToEdgeWrapping; y.generateMipmaps = false; y.needsUpdate = true;
+const z = this.texRuido = this._guardar(new a.DataTexture(ruidoTileavel(256), 256, 256, a.RGBAFormat, a.UnsignedByteType));
+z.colorSpace = a.NoColorSpace; z.wrapS = z.wrapT = a.RepeatWrapping; z.minFilter = z.magFilter = a.LinearFilter; z.generateMipmaps = false; z.needsUpdate = true;
+this.cfg.grama.forEach((A) => this._camadaGrama(A));
+try { await this._arvores(n, k); } catch (A) { this.info.erroArvores = String(A && A.message || A); try { console.warn('entorno (árvores):', A); } catch (B) { } }
+this.info.ms = Math.round(performance.now() - l);
+this.info.lamina = this.camadas.reduce((A, B) => A + B.n * B.n, 0);
+return this.info;
+}
+_camadaGrama(j) {
+const k = j.s, l = Math.ceil(2 * j.R / k), m = this.reg, n = uniform(new a.Vector2());
+const o = j.forma === 3 ? [[-1, 0], [1, 0], [0, 1]] : [[-1, 0], [1, 0], [-0.62, 0.5], [0.62, 0.5], [0, 1]];
+const p = this._guardar(new a.InstancedBufferGeometry());
+p.setAttribute('position', new a.BufferAttribute(new Float32Array(o.flatMap((va) => [va[0], va[1], 0])), 3));
+p.setIndex(j.forma === 3 ? [0, 1, 2] : [0, 1, 2, 1, 3, 2, 2, 3, 4]);
+p.instanceCount = l * l;
+const q = float(instanceIndex), r = floor(q.div(l)), s = q.sub(r.mul(l)), t = n.sub(l / 2);
+const u = vec2(s, r).sub(t), v = t.add(u.sub(floor(u.div(l)).mul(l)));
+const w = uint(v.x.add(32768)).mul(uint(73856093)).bitXor(uint(v.y.add(32768)).mul(uint(19349663)));
+const x = hash(w), y = hash(w.add(uint(1))), z = hash(w.add(uint(2))), A = hash(w.add(uint(3))), B = hash(w.add(uint(4))), C = hash(w.add(uint(5))), D = hash(w.add(uint(6))), E = hash(w.add(uint(7))), F = hash(w.add(uint(8)));
+const G = v.x.add(x).mul(k), H = v.y.add(y).mul(k);
+const I = vec2(G.sub(m.x0), H.sub(m.z0)).div(m.lado);
+const J = texture(this.texAlt, I).level(0), K = J.r;
+const L = step(0, I.x).mul(step(I.x, 1)).mul(step(0, I.y)).mul(step(I.y, 1)), M = step(-500, K).mul(L);
+const N = length(vec3(G, K, H).sub(this.uCam)), O = float(1).sub(smoothstep(j.R * 0.55, j.R * 0.96, N)).mul(M);
+const P = texture(this.texRuido, vec2(G, H).div(PERIODO_RUIDO)).level(0), Q = P.r, R = P.g, S = P.b, T = P.a;
+const U = j.ralo || [1, 0, 1], V = mix(float(U[0]), float(1), smoothstep(U[1], U[2], N));
+const W = J.g.mul(V).mul(mix(0.42, 1, smoothstep(0.28, 0.52, T)));
+const X = step(C, W);
+const Y = z.mul(6.2831853);
+const Z = mix(float(1), float(1.9), step(0.97, E));
+const _ = mix(0.62, 1.4, S).mul(mix(0.82, 1.22, R));
+const $ = float(j.h).mul(A.mul(0.85).add(0.55)).mul(_).mul(Z).mul(O).mul(X), aa = float(j.w).mul(B.mul(0.5).add(0.75)).mul(O);
+const ba = positionGeometry.y, ca = positionGeometry.x, da = ba.mul(ba), ea = vec2(cos(Y), sin(Y)), fa = vec2(sin(Y).negate(), cos(Y));
+const ga = sin(this.uT.mul(1.3).add(G.mul(0.31)).add(H.mul(0.23))).mul(0.5).add(sin(this.uT.mul(2.9).add(G.mul(0.9)).sub(H.mul(0.7))).mul(0.25)).add(0.4);
+const ha = ea.mul(D.mul(0.24).add(0.06).mul($).mul(da)).add(this.uVento.mul(ga.mul(da).mul($).mul(0.5)));
+const ia = vec3(G.add(fa.x.mul(ca).mul(aa)).add(ha.x), K.sub(0.015).add(ba.mul($).mul(float(1).sub(da.mul(0.16)))), H.add(fa.y.mul(ca).mul(aa)).add(ha.y));
+const ja = mx_fractal_noise_float(vec2(G, H).mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5), ka = A.mul(0.6).add(0.7);
+const la = smoothstep(0.60, 0.80, Q), ma = mix(0.84, 1.16, R);
+const na = mix(vec3(0.28, 0.42, 0.085), vec3(0.37, 0.37, 0.10), la), oa = vec3(0.10, 0.18, 0.035);
+const pa = mix(oa, na, ba.pow(0.75)).mul(ka).mul(ma).mul(mix(0.72, 1.2, ja));
+const qa = mix(vec3(1, 1, 1), vec3(1.4, 1.2, 0.6), step(0.955, F));
+const ra = varying(pa.mul(qa)), sa = varying(normalize(vec3(ea.x.mul(0.45).add(fa.x.mul(ca).mul(0.35)), 1, ea.y.mul(0.45).add(fa.y.mul(ca).mul(0.35)))));
+const ta = this._guardar(new a.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0, side: a.DoubleSide }));
+ta.positionNode = ia; ta.colorNode = ra; ta.normalNode = transformNormalToView(sa);
+const ua = this._marcar(new a.Mesh(p, ta)); ua.castShadow = false; ua.receiveShadow = true; ua.name = 'grama';
+this.grupo.add(ua);
+this.camadas.push({ n:l, s:k, uCell:n, mesh: ua });
+}
+async _arvores(j, k) {
+const l = this.cfg, m = this.reg;
+const n = mulberry32(7);
+const o = (v, w) => {
+const x = new Tree(), y = loadPreset(v); y.leaves.size *= (w || 1); x.loadFromJson(y);
+const z = x.branchesMesh.geometry, A = x.leavesMesh.geometry;
+z.computeBoundingBox(); A.computeBoundingBox();
+const B = z.boundingBox.max.y, C = Math.max(A.boundingBox.max.x - A.boundingBox.min.x, A.boundingBox.max.z - A.boundingBox.min.z) / 2;
+try { x.branchesMesh.material.dispose(); x.leavesMesh.material.dispose(); } catch (D) { }
+return { gR:z, gF:A, H: Math.max(B, A.boundingBox.max.y), copa:C, tri: (x.branches.indices.length + x.leaves.indices.length) / 3, opts: x.options };
+};
+const p = {}, q = await this._casca();
+const r = e.map((v) => {
+const w = v.geometria === 'palmeira' ? gerarPalmeira(n) : o(v.perto, v.kFolha), x = v.longe ? o(v.longe, v.kFolha) : null;
+if (!p[v.folha]) p[v.folha] = this._guardar(i(v.folha, mulberry32(v.folha.length * 977 + 5)));
+return Object.assign({}, v, { copaK: w.copa / w.H, lod: [w, x].filter(Boolean) });
+});
+const s = k.camera ? [{ x: k.camera.position.x, z: k.camera.position.z, r: 5 }] : [];
+const t = {};
+this._especies = r; this._cascaTex = q; this._folhas = p;
+this._autoArvores = this.o.auto === false ? [] : plantar({ reg:m, mapa: this.mapa, casa:j, semente: sementeDe(j), especies:r, nArv: l.arvores, nArb: l.arbustos, evitar:s, diag:t });
+this.arvores = this._autoArvores.concat(this._arvoresManuais());
+this.info.plantio = { casa: [j.minx, j.maxx, j.minz, j.maxz].map((v) => +v.toFixed(1)), recusas: t };
+const u = (v) => Math.hypot(Math.max(j.minx - v.x, 0, v.x - j.maxx), Math.max(j.minz - v.z, 0, v.z - j.maxz));
+this._autoArvores.filter((v) => v.tipo === 'arvore').sort((v, w) => u(v) - u(w)).slice(0, l.sombras).forEach((v) => { v.sombra = true; });
+this.info.arvores = this.arvores.filter((v) => v.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((v) => v.tipo === 'arbusto').length;
+if (!this.arvores.length) return;
+this._baldesDeNovo(k.camera);
+}
+_arvoresManuais() {
+const j = this._manual || [], k = {}; (this._especies || []).forEach((l) => { k[l.id] = l; });
+return j.filter((l) => k[l.sp]).map((l) => {
+const m = k[l.sp], n = l.h > 0 ? l.h : (m.alt[0] + m.alt[1]) / 2;
+return { x: l.x, y: l.y, z: l.z, sp: m.id, tipo: m.tipo, h: n, r: n * m.copaK, yaw: l.yaw || 0, esc: l.esc > 0 ? l.esc : 1, sombra: m.tipo === 'arvore', manual: true, ref: l.ref };
+});
+}
+definirAuto(j) {
+if (this._autoGuardadas === undefined) this._autoGuardadas = this._autoArvores || [];
+this._autoArvores = j ? this._autoGuardadas : [];
+this.arvores = this._autoArvores.concat(this._arvoresManuais());
+this.info = this.info || {}; this.info.arvores = this.arvores.filter((k) => k.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((k) => k.tipo === 'arbusto').length;
+if (this._especies) this._baldesDeNovo(this._camera);
+return j;
+}
+async definirManual(j) {
+this._manual = Array.isArray(j) ? j : [];
+if (!this._especies) await this._prepararEspecies();
+const k = this.baldes.length;
+this.arvores = (this._autoArvores || []).concat(this._arvoresManuais());
+this.info = this.info || {};
+this.info.arvores = this.arvores.filter((l) => l.tipo === 'arvore').length; this.info.arbustos = this.arvores.filter((l) => l.tipo === 'arbusto').length; this.info.manuais = this._manual.length;
+this._baldesDeNovo(this._camera);
+return { baldes: this.baldes.length, antes: k };
+}
+async _prepararEspecies() {
+if (this._especies) return;
+const j = mulberry32(7), k = await this._casca();
+const l = {};
+this._especies = e.map((m) => {
+const n = m.geometria === 'palmeira' ? gerarPalmeira(j) : this._gerarEz(m.perto, m.kFolha), o = m.longe ? this._gerarEz(m.longe, m.kFolha) : null;
+if (!l[m.folha]) l[m.folha] = this._guardar(i(m.folha, mulberry32(m.folha.length * 977 + 5)));
+return Object.assign({}, m, { copaK: n.copa / n.H, lod: [n, o].filter(Boolean) });
+});
+this._cascaTex = k; this._folhas = l;
+}
+_gerarEz(j, k) {
+const l = new Tree(), m = loadPreset(j); m.leaves.size *= (k || 1); l.loadFromJson(m);
+const n = l.branchesMesh.geometry, o = l.leavesMesh.geometry;
+n.computeBoundingBox(); o.computeBoundingBox();
+const p = n.boundingBox.max.y, q = Math.max(o.boundingBox.max.x - o.boundingBox.min.x, o.boundingBox.max.z - o.boundingBox.min.z) / 2;
+try { l.branchesMesh.material.dispose(); l.leavesMesh.material.dispose(); } catch (r) { }
+return { gR:n, gF:o, H: Math.max(p, o.boundingBox.max.y), copa:q, tri: (l.branches.indices.length + l.leaves.indices.length) / 3, opts: l.options };
+}
+_baldesDeNovo(j) {
+const k = this._especies, l = this._cascaTex, m = this._folhas;
+this.baldes.forEach((o) => { [o.ramos, o.folhas].forEach((p) => { if (p.parent) p.parent.remove(p); try { p.geometry.dispose(); p.dispose(); } catch (q) { } }); });
+this.baldes = []; this._matsEsp = this._matsEsp || {};
+if (!this.arvores.length) return;
+const n = new Set(this.arvores.map((o) => o.sp));
+k.filter((o) => n.has(o.id)).forEach((o) => {
+const p = this._matsEsp[o.id] || (this._matsEsp[o.id] = { r: this._materialCasca(o, l), f: this._materialFolha(o, m[o.folha]) }), q = p.r, r = p.f;
+[true, false].forEach((s) => {
+const t = this.arvores.filter((u) => u.sp === o.id && !!u.sombra === s).length; if (!t) return;
+o.lod.forEach((u, v) => {
+const w = (x, y, z) => {
+const A = this._guardar(x.clone()); A.setAttribute('aBase', new a.InstancedBufferAttribute(new Float32Array(t * 4), 4));
+const B = this._marcar(new a.InstancedMesh(A, y, t)); B.count = 0; B.visible = false; B.castShadow = s; B.receiveShadow = true; B.name = o.id + '-' + z + '-' + v + (s ? '-s' : '');
+this.grupo.add(B); return B;
+};
+this.baldes.push({ sp: o.id, lod: Math.min(v, o.lod.length - 1), H: u.H, sombra:s, ramos: w(u.gR, q, 'ramos'), folhas: w(u.gF, r, 'folhas') });
+});
+});
+});
+this.info.triangulos = k.filter((o) => n.has(o.id)).reduce((o, p) => o + p.lod[0].tri, 0);
+this._lodPos = null; if (j) this._atualizarLOD(j, true);
+}
+async _casca() {
+const j = (m) => new URL('../img/texturas/entorno/casca/' + m, import.meta.url).href, k = new a.ImageLoader(), l = {};
+await Promise.all([['cor', true], ['normal', false], ['rugosidade', false]].map(([m, n]) =>
+k.loadAsync(j(m + '.jpg')).then((o) => {
+const p = new a.Texture(o); p.colorSpace = n ? a.SRGBColorSpace : a.NoColorSpace; p.wrapS = p.wrapT = a.RepeatWrapping; p.anisotropy = this.o.aniso || 8; p.needsUpdate = true;
+l[m] = this._guardar(p);
+}, () => { })));
+return l;
+}
+_vento(j) {
+const k = positionLocal, l = clamp(k.y.sub(j.y).div(j.w), 0, 1), m = l.mul(l), n = j.x.mul(0.37).add(j.z.mul(0.53));
+const o = sin(this.uT.mul(1.1).add(k.x.mul(0.21)).add(k.z.mul(0.17)).add(n)).mul(0.6).add(sin(this.uT.mul(2.3).add(k.x.mul(0.5)).sub(k.z.mul(0.4))).mul(0.25)).add(0.35);
+return { w:m, g:o, fase:n, desloc: vec3(this.uVento.x, 0, this.uVento.y).mul(o.mul(m).mul(j.w).mul(0.02)) };
+}
+_materialCasca(j, k) {
+const l = this._guardar(new a.MeshStandardNodeMaterial({ color: j.casca, roughness: 0.95, metalness: 0 }));
+['cor', 'normal', 'rugosidade'].forEach((n) => {
+if (!k[n]) return; const o = k[n].clone(); o.repeat.set(0.5, 1 / 2.5); o.needsUpdate = true; this._guardar(o);
+if (n === 'cor') l.map = o; else if (n === 'normal') { l.normalMap = o; l.normalScale.set(1.1, 1.1); } else l.roughnessMap = o;
+});
+const m = attribute('aBase', 'vec4'); l.positionNode = positionLocal.add(this._vento(m).desloc);
+return l;
+}
+_materialFolha(j, k) {
+const l = this._guardar(new a.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0, side: a.DoubleSide, shadowSide: a.DoubleSide }));
+const m = attribute('aBase', 'vec4'), n = this._vento(m), o = texture(k, uv());
+const p = sin(this.uT.mul(4.3).add(n.fase.mul(3.1)).add(positionLocal.x.mul(2.3)).add(positionLocal.z.mul(1.9))).mul(uv().y).mul(0.05).mul(n.w.mul(0.6).add(0.4));
+const q = positionLocal.add(n.desloc).add(vec3(p, p.mul(0.5), p.negate()));
+l.positionNode = q;
+const r = vec3(j.tinta[0], j.tinta[1], j.tinta[2]);
+const s = vec3(m.x, m.y.add(m.w.mul(j.centroK || 0.56)), m.z), t = q.sub(s), u = m.w.mul(j.raioK || 0.5).max(0.3);
+const v = normalize(normalize(t).add(vec3(0, 0.55, 0)));
+const w = smoothstep(0.15, 0.95, length(t).div(u)), x = sin(q.x.mul(7.1).add(q.y.mul(5.3)).add(q.z.mul(6.7))).mul(0.07).add(1);
+l.colorNode = vec4(o.rgb.mul(r).mul(mix(0.7, 1.15, w)).mul(x).mul(1.7), o.a);
+l.alphaTest = 0.42;
+l.maskShadowNode = o.a.greaterThan(0.42);
+l.normalNode = transformNormalToView(v);
+return l;
+}
+_atualizarLOD(j, k) {
+if (!this.baldes.length) return;
+const l = j.position;
+if (!k && this._lodPos && this._lodPos.distanceToSquared(l) < 2.25) return;
+this._lodPos = (this._lodPos || new a.Vector3()).copy(l);
+const m = new a.Matrix4(), n = new a.Quaternion(), o = new a.Vector3(), p = new a.Vector3(), q = new a.Vector3(0, 1, 0);
+this.baldes.forEach((r) => {
+let s = 0; const t = r.ramos.instanceMatrix.array, u = r.ramos.geometry.getAttribute('aBase').array, v = r.folhas.geometry.getAttribute('aBase').array, w = r.folhas.instanceMatrix.array;
+const x = this.baldes.some((y) => y.sp === r.sp && y.lod === 1);
+this.arvores.forEach((y) => {
+if (y.sp !== r.sp || !!y.sombra !== r.sombra) return;
+const z = Math.hypot(y.x - l.x, y.z - l.z, (y.y + y.h / 2) - l.y);
+const A = z < this.dLOD0 || !x ? 0 : 1;
+if (A !== r.lod || z > this.dLOD1) return;
+const B = y.h / r.H * y.esc; o.set(y.x, y.y - 0.05, y.z); n.setFromAxisAngle(q, y.yaw); p.set(B, B, B); m.compose(o, n, p);
+m.toArray(t, s * 16); m.toArray(w, s * 16);
+u[s * 4] = v[s * 4] = y.x; u[s * 4 + 1] = v[s * 4 + 1] = y.y; u[s * 4 + 2] = v[s * 4 + 2] = y.z; u[s * 4 + 3] = v[s * 4 + 3] = y.h * y.esc;
+s++;
+});
+[r.ramos, r.folhas].forEach((y) => { y.count = s; y.visible = s > 0; y.instanceMatrix.needsUpdate = true; y.geometry.getAttribute('aBase').needsUpdate = true; });
+});
+}
+atualizar(j, k) {
+if (!this.ligado) return;
+this.uT.value += Math.min(0.1, j || 0.016); this.uCam.value.copy(k.position);
+this.camadas.forEach((l) => l.uCell.value.set(Math.floor(k.position.x / l.s), Math.floor(k.position.z / l.s)));
+this._atualizarLOD(k, false);
+}
+tingirChao(j, k) {
+if (!this.chaoIdx || !this.chaoIdx.length || !j) return 0;
+const l = new Set(this.chaoIdx.map((o) => k.grupos[o] && k.grupos[o].pos)), m = new Map(); let n = 0;
+j.traverse((o) => {
+if (!o.isMesh || (o.userData && o.userData.entorno) || !o.geometry) return;
+const p = o.geometry.getAttribute && o.geometry.getAttribute('position'); if (!p || !l.has(p.array)) return;
+const q = o.material; if (!q || Array.isArray(q)) return;
+let r = m.get(q);
+if (!r) {
+r = q.clone(); r.setupEnvironment = q.setupEnvironment; r.userData = Object.assign({}, q.userData); m.set(q, r);
+const s = q.color || { r: 1, g: 1, b: 1 }, t = vec3(s.r, s.g, s.b);
+const u = q.colorNode || (q.map ? texture(q.map, uv()).rgb.mul(t) : t);
+const v = mx_fractal_noise_float(positionWorld.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
+const w = mix(vec3(0.42, 0.60, 0.20), vec3(0.62, 0.78, 0.30), v);
+r.colorNode = mix(u, u.mul(w), this.uLig);
+this._guardar(r);
+}
+o.material = r; n++;
+});
+return n;
+}
+ligar(j) { this.ligado = !!j; this.grupo.visible = this.ligado; this.uLig.value = this.ligado ? 1 : 0; return this.ligado; }
+descartar() {
+this.recursos.forEach((j) => { try { j.dispose(); } catch (k) { } }); this.recursos = [];
+this.grupo.traverse((j) => { if (j.isInstancedMesh) { try { j.dispose(); } catch (k) { } } });
+if (this.grupo.parent) this.grupo.parent.remove(this.grupo);
+this.grupo.clear(); this.camadas = []; this.baldes = []; this.arvores = []; this.mapa = null; this.texAlt = null;
+}
 }

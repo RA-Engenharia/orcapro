@@ -1,370 +1,221 @@
-/* =====================================================================
- * bimluzassada.js — A LUZ ASSADA (lightmap por superfície) do render ao
- * vivo (módulo ES, 20/10/2026; usado pelo js/bimrendervivo.js)
- *
- * O que resolve: andando, o interior tem de ter a MESMA luz da foto física
- * (o path tracer parado). As sondas do js/bimluzobra.js dão a luz indireta
- * a cada ~0,46 m: certa na média, mas borrada — o canto escuro do teto, a
- * faixa de luz que entra pela janela e bate no piso, a parede que recebe o
- * rebote do piso ensolarado somem. A obra é ESTÁTICA: a luz indireta de
- * cada superfície grande é calculada uma vez e GRAVADA numa textura (o
- * "lightmap" dos jogos e do Enscape/Twinmotion), a ~3 cm por texel.
- *
- * Como (as decisões e o porquê):
- * 1. UV2 com o xatlas (MIT, WASM, worker clássico js/bimluzassada-uv.js):
- *    cada superfície ganha um pedaço PRÓPRIO de um atlas único, sem
- *    sobreposição, com 2 texels de margem. Densidade de texel UNIFORME
- *    (cm/texel igual em toda a casa) e o tamanho do atlas pelo teto da
- *    qualidade (Ultra 8 M texels = 64 MB em meio-float na placa). Na Casa
- *    487 (~5 100 m² fora o terreno) isso dá ~3 cm/texel.
- *    Ficam de fora (seguem com as sondas): vidro e água (a luz passa),
- *    espelho, o terreno sem fim (> 120 m, céu aberto) e malha densa demais
- *    para o texel (> 150 triângulos/m²: folhagem, flores, louça, inox —
- *    seriam milhares de pedaços minúsculos de atlas para quase nada de área).
- * 2. O cálculo na PLACA, em WebGL2 (contexto próprio, como o path tracer),
- *    com o BVH em GLSL do three-mesh-bvh 0.9.16 já vendorizado. Primeiro a
- *    malha é "desenhada no espaço da UV2" (G-buffer do atlas: posição e
- *    normal de cada texel; uma passada de arestas antes cobre o texel que a
- *    borda do triângulo só raspa). Depois, por texel e por amostra: um raio
- *    no hemisfério com peso de cosseno —
- *      · escapou → radiância do CÉU naquela direção (o mesmo equirretangular
- *        em cd/m² que o path tracer e as sondas usam);
- *      · bateu → albedo/π × (sol direto no ponto atingido, com raio de
- *        sombra + a irradiância da passada anterior lida do PRÓPRIO atlas
- *        pela UV2 do triângulo atingido);
- *      · bateu em superfície SEM atlas (terreno, miúdos) ou no VERSO de uma
- *        face → mais UM raio a partir dali (estimativa de uma amostra da
- *        luz que chega lá) — sem isso o gramado ensolarado lá fora, que é o
- *        que mais clareia uma sala pela janela, entraria só com o sol.
- *    E = π × média (estimador do cosseno). Gravado em klux (teto do
- *    meio-float). O SOL DIRETO não entra: ele continua da luz direcional com
- *    o mapa de sombra do tempo real (nítido).
- * 3. Passadas = rebotes: cada passada usa a anterior como "luz que chega"
- *    nos pontos atingidos. Rápida: 4 passadas de 8–16 amostras (segundos);
- *    completa: mais 4 de 32→512 (minutos) = 8 rebotes (o path tracer da
- *    foto física usa 6). Ao fim de cada passada: resolução, LIMPEZA DE RUÍDO
- *    à-trous (Dammertz 2010) guiada por normal e posição (o vizinho do atlas
- *    que é de outra superfície pesa zero) e DILATAÇÃO (o texel vazio ou
- *    inválido herda a média dos vizinhos válidos: costura sem linha preta).
- * 4. Texel INVÁLIDO: se > 25 % dos raios batem no VERSO de uma face a menos
- *    de 30 cm, o texel está dentro da parede (o piso que passa por baixo
- *    dela) — a mesma regra das sondas (DDGI); some e a dilatação preenche.
- *    Sem isso nasce a linha escura no pé de toda parede.
- * 5. A placa é dividida com o tempo real: o cálculo vai em faixas de linhas
- *    do atlas, ~6–12 ms de placa por quadro (medido pela consulta de tempo
- *    da placa quando existe; senão por cerca/fence), para o andar não
- *    engasgar. Um cálculo novo (hora do sol mudou) cancela o anterior.
- *
- * Unidades: lux, as do motor físico. No atlas: rgb = klux, a = fração de
- * céu visível (−1 = sem dado). O js/bimrendervivo.js lê pela UV2 (× 1000 ×
- * pré-exposição) no lugar da irradiância difusa do ambiente/das sondas.
- *
- * LUMINÁRIAS (frente E, js/bimluzluminarias.js): a direta delas (com raio
- * de sombra, as grandezas do path tracer) é calculada antes das passadas e
- * SOMADA em cada uma — vai para a tela e é a "luz que chega" dos rebotes.
- * O tempo real anda sem luz de luminária no shader.
- *
- * Fora do cálculo (limites conhecidos): o vidro (a luz passa sem perda de
- * Fresnel; o path tracer perde ~8 %), o espelho (entra como difuso 0,7) e a
- * cor da textura (o albedo é a média da textura × cor do material).
- * ===================================================================== */
+/*RA:5284c54c51821cdf11ef69414c627c3a:01b8d6a22d20e75b4d050a360e8bb787*/
 import * as THREE from '../bim/vendor/jsm/pathtracer/three/three.module.js';
 import { MeshBVH, MeshBVHUniformStruct, SAH } from '../bim/vendor/jsm/pathtracer/three-mesh-bvh.module.js';
 import { albedoDe } from './bimluzobra.js';
 import { luzesParaPlaca, GLSL_LUMINARIAS } from './bimluzluminarias.js';
-
-/* o que cada qualidade grava (texel-alvo em m; teto do atlas em texels) e as PASSADAS: [amostras, vai para a tela?, opções]
-   ⚠ 5 PASSADAS = 5 REBOTES, os mesmos do path tracer da foto física (bounces = 6 conta o raio da câmera como o 1º).
-   A 1ª versão fazia 8 passadas: com o reboco branco (albedo ~0,88) o estar saía ~30 % mais claro que a foto (20/10/2026).
-   A completa NÃO soma rebote: relê a 4ª passada guardada (guardar/ler) e só refina a 5ª com mais amostras (continuar = soma
-   na mesma conta da passada anterior). */
-/* [frente E] luminarias = amostras da direta das luminárias (1 luz sorteada + 1 raio de sombra por amostra) */
-/* [frente E2] folga = fração do teto que a ESTIMATIVA de custo (custoAtlas) pode ocupar antes de a malha fina sair do atlas.
-   A estimativa conta a margem de cada pedaço e o xatlas empacota melhor: no quiosque de ensaio (Ultra) a estimativa deu 4,09 M
-   texels e o atlas real 2,9 M (×0,71). Com 0,75 o RIPADO de madeira do bar (383 m², custo 3,2 M) saía para as sondas e à
-   noite ficava a ~0,5× a foto física (a luz das luminárias perto dele não cabe numa sonda a 0,4 m) — 21/10/2026. No Ultra o
-   teto é folgado (7,6 M): a estimativa pode ir a 100 %. O Leve e o Alta seguem com 0,75 (o Leve do Quiosque é o caso apertado). */
 export const ESQUEMAS = {
-  leve:  { texel: 0.10, maxTexels: 1.0e6, luminarias: 32, passadas: [[4], [4], [4], [8, null, { guardar: 1 }], [8, 'rapida'], [96, 'completa', { ler: 1 }]] },
-  alta:  { texel: 0.05, maxTexels: 3.0e6, luminarias: 48, passadas: [[4], [4], [8], [8, null, { guardar: 1 }], [16, 'rapida'], [192, 'completa', { ler: 1 }]] },
-  ultra: { texel: 0.025, maxTexels: 7.6e6, folga: 1.0, luminarias: 64, passadas: [[4], [4], [8], [8, null, { guardar: 1 }], [16, 'rapida'], [128, 'tela', { ler: 1 }], [384, 'completa', { ler: 1, continuar: 1 }]] }
+leve: { texel: 0.10, maxTexels: 1.0e6, luminarias: 32, passadas: [[4], [4], [4], [8, null, { guardar: 1 }], [8, 'rapida'], [96, 'completa', { ler: 1 }]] },
+alta: { texel: 0.05, maxTexels: 3.0e6, luminarias: 48, passadas: [[4], [4], [8], [8, null, { guardar: 1 }], [16, 'rapida'], [192, 'completa', { ler: 1 }]] },
+ultra: { texel: 0.025, maxTexels: 7.6e6, folga: 1.0, luminarias: 64, passadas: [[4], [4], [8], [8, null, { guardar: 1 }], [16, 'rapida'], [128, 'tela', { ler: 1 }], [384, 'completa', { ler: 1, continuar: 1 }]] }
 };
-
-const VERSO_MAX = 0.25, VERSO_DIST = 0.3, EPS = 0.002;
-
-/* ---------------------------------------------------------------------
- * QUEM ENTRA: oclusores (tudo opaco, para os raios) e quem ganha atlas
- * --------------------------------------------------------------------- */
-export function estatistica(g, M) {
-  const p = g.getAttribute('position'), ix = g.index, n = ix ? ix.count : p.count;
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), mn = new THREE.Vector3(1e9, 1e9, 1e9), mx = new THREE.Vector3(-1e9, -1e9, -1e9);
-  let area = 0;
-  for (let t = 0; t + 2 < n; t += 3) {
-    a.fromBufferAttribute(p, ix ? ix.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(p, ix ? ix.getX(t + 1) : t + 1).applyMatrix4(M); c.fromBufferAttribute(p, ix ? ix.getX(t + 2) : t + 2).applyMatrix4(M);
-    mn.min(a).min(b).min(c); mx.max(a).max(b).max(c);
-    b.sub(a); c.sub(a); area += b.cross(c).length() / 2;
-  }
-  return { area, tri: Math.floor(n / 3), yMin: mn.y, tam: mx.sub(mn) };
+const a = 0.25, b = 0.3, c = 0.002;
+export function estatistica(u, v) {
+const w = u.getAttribute('position'), x = u.index, y = x ? x.count : w.count;
+const z = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(1e9, 1e9, 1e9), D = new THREE.Vector3(-1e9, -1e9, -1e9);
+let E = 0;
+for (let F = 0; F + 2 < y; F += 3) {
+z.fromBufferAttribute(w, x ? x.getX(F) : F).applyMatrix4(v); A.fromBufferAttribute(w, x ? x.getX(F + 1) : F + 1).applyMatrix4(v); B.fromBufferAttribute(w, x ? x.getX(F + 2) : F + 2).applyMatrix4(v);
+C.min(z).min(A).min(B); D.max(z).max(A).max(B);
+A.sub(z); B.sub(z); E += A.cross(B).length() / 2;
 }
-/* [frente E] QUANTO DE ATLAS UMA MALHA GASTA (texels, com a margem): cada pedaço plano conexo (triângulos coplanares que
-   dividem vértice) vira um retângulo de (w/t + 2m) × (h/t + 2m). ⚠ Medido 20/10/2026 no quiosque de ensaio: 4 170 m² no Leve
-   (texel-alvo 10 cm) não couberam em 1 milhão de texels — a régua desceu a 22 cm. O que gasta não é a área, é a MARGEM:
-   uma ripa de 5 cm vira 0,5 texel de face + 4 de margem. Devolve { custo, util } (util = área/t² ÷ custo). */
-export function custoAtlas(g, M, t, margem) {
-  const p = g.getAttribute('position'), ix = g.index, n = ix ? ix.count : p.count, T = Math.floor(n / 3), m2 = 2 * (margem == null ? 2 : margem);
-  if (!T) return { custo: 0, util: 1, pedacos: 0 };
-  const V = new Float64Array(p.count * 3), v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (M) v.applyMatrix4(M); V[i * 3] = v.x; V[i * 3 + 1] = v.y; V[i * 3 + 2] = v.z; }
-  const vi = (k) => (ix ? ix.getX(k) : k), N = new Float64Array(T * 4), pai = new Int32Array(T);
-  for (let t3 = 0; t3 < T; t3++) {
-    pai[t3] = t3;
-    const a = vi(3 * t3) * 3, b = vi(3 * t3 + 1) * 3, c = vi(3 * t3 + 2) * 3;
-    const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], wx = V[c] - V[a], wy = V[c + 1] - V[a + 1], wz = V[c + 2] - V[a + 2];
-    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    N[t3 * 4] = nx; N[t3 * 4 + 1] = ny; N[t3 * 4 + 2] = nz; N[t3 * 4 + 3] = nx * V[a] + ny * V[a + 1] + nz * V[a + 2];
-  }
-  const raiz = (x) => { while (pai[x] !== x) { pai[x] = pai[pai[x]]; x = pai[x]; } return x; };
-  const copl = (s, q) => N[s * 4] * N[q * 4] + N[s * 4 + 1] * N[q * 4 + 1] + N[s * 4 + 2] * N[q * 4 + 2] > 0.999 && Math.abs(N[s * 4 + 3] - N[q * 4 + 3]) < 0.005;
-  /* vizinho = mesmo PONTO (0,1 mm), não o mesmo índice: a malha da cena repete o vértice em cada face */
-  const porVert = new Map(), chave = (o) => Math.round(V[o] * 1e4) + ',' + Math.round(V[o + 1] * 1e4) + ',' + Math.round(V[o + 2] * 1e4);
-  for (let t3 = 0; t3 < T; t3++) for (let k = 0; k < 3; k++) {
-    const w = chave(vi(3 * t3 + k) * 3), l = porVert.get(w);
-    if (!l) { porVert.set(w, [t3]); continue; }
-    let junto = false;
-    for (const q of l) if (copl(t3, q)) { const ra = raiz(t3), rb = raiz(q); if (ra !== rb) pai[ra] = rb; junto = true; break; }
-    if (!junto && l.length < 6) l.push(t3);
-  }
-  /* o retângulo de cada pedaço no próprio plano: eixo u = a 1ª aresta do 1º triângulo, v = n × u */
-  const ped = new Map();
-  for (let t3 = 0; t3 < T; t3++) {
-    const r = raiz(t3); let e = ped.get(r);
-    if (!e) {
-      const a = vi(3 * r) * 3, b = vi(3 * r + 1) * 3;
-      let ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2]; const lu = Math.hypot(ux, uy, uz) || 1; ux /= lu; uy /= lu; uz /= lu;
-      const nx = N[r * 4], ny = N[r * 4 + 1], nz = N[r * 4 + 2];
-      e = { u: [ux, uy, uz], v: [ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux], mn: [1e9, 1e9], mx: [-1e9, -1e9] }; ped.set(r, e);
-    }
-    for (let k = 0; k < 3; k++) {
-      const o = vi(3 * t3 + k) * 3, x = V[o], y = V[o + 1], z = V[o + 2];
-      const pu = x * e.u[0] + y * e.u[1] + z * e.u[2], pv = x * e.v[0] + y * e.v[1] + z * e.v[2];
-      if (pu < e.mn[0]) e.mn[0] = pu; if (pu > e.mx[0]) e.mx[0] = pu; if (pv < e.mn[1]) e.mn[1] = pv; if (pv > e.mx[1]) e.mx[1] = pv;
-    }
-  }
-  let custo = 0, area = 0;
-  ped.forEach((e) => { const w = e.mx[0] - e.mn[0], h = e.mx[1] - e.mn[1]; custo += (w / t + m2) * (h / t + m2); });
-  for (let t3 = 0; t3 < T; t3++) {
-    const a = vi(3 * t3) * 3, b = vi(3 * t3 + 1) * 3, c = vi(3 * t3 + 2) * 3;
-    const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2], wx = V[c] - V[a], wy = V[c + 1] - V[a + 1], wz = V[c + 2] - V[a + 2];
-    area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
-  }
-  return { custo, util: custo > 0 ? area / (t * t) / custo : 1, pedacos: ped.size };
+return { area:E, tri: Math.floor(y / 3), yMin: C.y, tam: D.sub(C) };
 }
-/* TERRENO de levantamento que não caiu no nome do material: superfície ABERTA grande, quase toda para cima (o TIN do
-   topógrafo, IfcSite) — no quiosque de ensaio o terreno de 57 × 35 m ficava no atlas */
-export function pareceTerreno(g, M, e) {
-  if (Math.max(e.tam.x, e.tam.z) <= 25 || e.tam.y > 0.5 * Math.max(e.tam.x, e.tam.z)) return false;
-  const p = g.getAttribute('position'), ix = g.index, n = ix ? ix.count : p.count, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  let cima = 0, baixo = 0, tot = 0;
-  for (let t = 0; t + 2 < n; t += 3) {
-    a.fromBufferAttribute(p, ix ? ix.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(p, ix ? ix.getX(t + 1) : t + 1).applyMatrix4(M); c.fromBufferAttribute(p, ix ? ix.getX(t + 2) : t + 2).applyMatrix4(M);
-    b.sub(a); c.sub(a); b.cross(c); const ar = b.length() / 2; tot += ar;
-    if (ar > 0) { const ny = b.y / (2 * ar); if (ny > 0.5) cima += ar; else if (ny < -0.5) baixo += ar; }
-  }
-  if (!(tot > 0)) return false;
-  /* casca ABERTA: ≥ 85 % da área virada para um lado só e quase nada para o outro (a laje tem a face de baixo igual à de cima) */
-  if (Math.max(cima, baixo) / tot > 0.85 && Math.min(cima, baixo) / tot < 0.05) return true;
-  /* casca FECHADA com relevo: o terreno do quiosque de ensaio veio como sólido (face de cima E de baixo, material reboco,
-     56,7 × 34,9 m, 2,3 m de relevo) e ficava no atlas — o Leve saiu com pixel de 22 cm (medido 21/10/2026). Quase toda a
-     área horizontal (cima + baixo > 90 %) e relevo de verdade (≥ 0,5 m, mas ≤ 15 % do lado: a laje grande é plana e um
-     bloco de lajes de vários andares tem altura demais) */
-  const lado = Math.max(e.tam.x, e.tam.z);
-  return e.tam.y >= 0.5 && e.tam.y <= 0.15 * lado && (cima + baixo) / tot > 0.9;
+export function custoAtlas(u, v, w, x) {
+const y = u.getAttribute('position'), z = u.index, A = z ? z.count : y.count, B = Math.floor(A / 3), C = 2 * (x == null ? 2 : x);
+if (!B) return { custo: 0, util: 1, pedacos: 0 };
+const D = new Float64Array(y.count * 3), E = new THREE.Vector3();
+for (let P = 0; P < y.count; P++) { E.fromBufferAttribute(y, P); if (v) E.applyMatrix4(v); D[P * 3] = E.x; D[P * 3 + 1] = E.y; D[P * 3 + 2] = E.z; }
+const F = (P) => (z ? z.getX(P) : P), G = new Float64Array(B * 4), H = new Int32Array(B);
+for (let P = 0; P < B; P++) {
+H[P] = P;
+const Q = F(3 * P) * 3, R = F(3 * P + 1) * 3, S = F(3 * P + 2) * 3;
+const T = D[R] - D[Q], U = D[R + 1] - D[Q + 1], V = D[R + 2] - D[Q + 2], W = D[S] - D[Q], X = D[S + 1] - D[Q + 1], Y = D[S + 2] - D[Q + 2];
+let Z = U * Y - V * X, _ = V * W - T * Y, $ = T * X - U * W; const aa = Math.hypot(Z, _, $) || 1; Z /= aa; _ /= aa; $ /= aa;
+G[P * 4] = Z; G[P * 4 + 1] = _; G[P * 4 + 2] = $; G[P * 4 + 3] = Z * D[Q] + _ * D[Q + 1] + $ * D[Q + 2];
 }
-export function selecionar(scene, esq) {
-  const ocl = [], lm = [], fora = [], cand = [], vid = [];
-  let yBase = Infinity;
-  scene.traverse((o) => {
-    if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.getAttribute('position')) return;
-    const m = o.material; if (!m) return;
-    /* [frente E] o vidro entra nos RAIOS como filtro (não para a luz, tira a cor dele) — ver raio() */
-    if (m.transmission > 0 && !m.transparent) { o.updateMatrixWorld(true); vid.push(o); return; }
-    if (m.transmission > 0 || m.transparent) return;
-    o.updateMatrixWorld(true);
-    ocl.push(o);
-    const id = (m.userData && m.userData.id) || '';
-    if (o.userData.espelho || id === 'espelho') { fora.push([id, 'espelho']); return; }
-    const e = estatistica(o.geometry, o.matrixWorld);
-    if (Math.max(e.tam.x, e.tam.z) > 120) { fora.push([id, 'terreno']); return; }
-    yBase = Math.min(yBase, e.yMin);
-    cand.push([o, id, e]);
-  });
-  cand.forEach(([o, id, e]) => {
-    /* TERRENO do levantamento (topossólido, gramado, terra) com dezenas de metros: fica nas sondas — no quiosque de ensaio o
-       terreno de 57 × 35 m comia o atlas e o desdobramento desistia ("não coube no teto", 20/10/2026) */
-    if (/^(terra|grama|brita|cascalho|areia|asfalto)$/.test(id) && Math.max(e.tam.x, e.tam.z) > 25) { fora.push([id, 'terreno']); return; }
-    /* [frente E] … e o terreno que veio com OUTRO material (o IfcSite do Quiosque): casca aberta grande, encostada na base */
-    if (e.yMin < yBase + 1.5 && pareceTerreno(o.geometry, o.matrixWorld, e)) { fora.push([id, 'terreno']); return; }
-    if (e.area < 0.5) { fora.push([id, 'pequena']); return; }
-    if (e.tri / e.area > 150) { fora.push([id, 'densa']); return; }
-    lm.push({ mesh: o, area: e.area, tri: e.tri, id });
-  });
-  /* [frente E] O TETO DO ATLAS SEM ENGROSSAR O TEXEL: se o que sobrou não cabe no teto da qualidade no texel-alvo, sai para
-     as sondas primeiro a malha que mais gasta margem por m² (ripado, caibro, perfil fino) — a parede e o piso continuam
-     no texel-alvo. Malha de aproveitamento ≥ 35 % nunca sai (aí o xatlas engrossa o texel, como antes). */
-  if (esq && lm.length) {
-    const t = esq.texel, orc = esq.maxTexels * (esq.folga || 0.75);
-    lm.forEach((e) => { const c = custoAtlas(e.mesh.geometry, e.mesh.matrixWorld, t, 2); e.custo = c.custo; e.util = c.util; });
-    let tot = lm.reduce((s, e) => s + e.custo, 0);
-    const bons = lm.reduce((s, e) => s + (e.util >= 0.35 ? e.custo : 0), 0);
-    /* só tira se ISSO devolve o texel-alvo: se nem as boas cabem (Ultra numa casa grande), o texel engrossa para todas e a
-       ripa fica no atlas (3 cm no atlas é melhor que a sonda a 40 cm) */
-    if (tot > orc && bons <= orc) {
-      lm.sort((a, b) => a.util - b.util);
-      while (tot > orc && lm.length > 1 && lm[0].util < 0.35) { const e = lm.shift(); tot -= e.custo; fora.push([e.id, 'fina']); }
-    }
-  }
-  return { ocl, lm, fora, vid };
+const I = (P) => { while (H[P] !== P) { H[P] = H[H[P]]; P = H[P]; } return P; };
+const J = (P, Q) => G[P * 4] * G[Q * 4] + G[P * 4 + 1] * G[Q * 4 + 1] + G[P * 4 + 2] * G[Q * 4 + 2] > 0.999 && Math.abs(G[P * 4 + 3] - G[Q * 4 + 3]) < 0.005;
+const K = new Map(), L = (P) => Math.round(D[P] * 1e4) + ',' + Math.round(D[P + 1] * 1e4) + ',' + Math.round(D[P + 2] * 1e4);
+for (let P = 0; P < B; P++) for (let Q = 0; Q < 3; Q++) {
+const R = L(F(3 * P + Q) * 3), S = K.get(R);
+if (!S) { K.set(R, [P]); continue; }
+let T = false;
+for (const U of S) if (J(P, U)) { const V = I(P), W = I(U); if (V !== W) H[V] = W; T = true; break; }
+if (!T && S.length < 6) S.push(P);
 }
-
-/* ---------------------------------------------------------------------
- * A UV2 (xatlas no worker) aplicada na geometria do tempo real (antes do
- * 1º quadro: o material compila uma vez só, já com o atributo uv1)
- * --------------------------------------------------------------------- */
-export function abrirUV(lista, op) {
-  return new Promise((res, rej) => {
-    const w = new Worker(new URL('./bimluzassada-uv.js', import.meta.url));
-    const fim = (f, v) => { try { w.terminate(); } catch (e) { /* já encerrado */ } f(v); };
-    w.onmessage = (ev) => { const m = ev.data; if (m.cmd === 'uv') fim(res, m); else if (m.cmd === 'erro') fim(rej, new Error(m.erro)); };
-    w.onerror = (e) => fim(rej, new Error((e && e.message) || 'worker do xatlas'));
-    const v = new THREE.Vector3();
-    const malhas = lista.map((e, i) => {
-      const g = e.mesh.geometry, p = g.getAttribute('position'), M = e.mesh.matrixWorld, pos = new Float32Array(p.count * 3);
-      for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(M); pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z; }
-      const idx = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: p.count }, (_, k) => k);
-      return { id: i, pos, idx, escala: 1 };
-    });
-    w.postMessage({ cmd: 'uv', malhas, texel: op.texel, maxTexels: op.maxTexels, padding: 2 }, malhas.map((m) => m.pos.buffer));
-  });
+const M = new Map();
+for (let P = 0; P < B; P++) {
+const Q = I(P); let R = M.get(Q);
+if (!R) {
+const S = F(3 * Q) * 3, T = F(3 * Q + 1) * 3;
+let U = D[T] - D[S], V = D[T + 1] - D[S + 1], W = D[T + 2] - D[S + 2]; const X = Math.hypot(U, V, W) || 1; U /= X; V /= X; W /= X;
+const Y = G[Q * 4], Z = G[Q * 4 + 1], _ = G[Q * 4 + 2];
+R = { u: [U, V, W], v: [Z * W - _ * V, _ * U - Y * W, Y * V - Z * U], mn: [1e9, 1e9], mx: [-1e9, -1e9] }; M.set(Q, R);
 }
-/* refaz a geometria com os vértices que o xatlas abriu na costura (xref) e o atributo uv1 */
-export function aplicarUV(lista, r) {
-  const tex = 1 / r.tpu;
-  r.malhas.forEach((m) => {
-    const e = lista[m.id], g0 = e.mesh.geometry, g = new THREE.BufferGeometry(), nv = m.xref.length;
-    for (const nome in g0.attributes) {
-      const a = g0.attributes[nome], k = a.itemSize, arr = new a.array.constructor(nv * k);
-      for (let i = 0; i < nv; i++) { const o = m.xref[i] * k; for (let c = 0; c < k; c++) arr[i * k + c] = a.array[o + c]; }
-      g.setAttribute(nome, new THREE.BufferAttribute(arr, k, a.normalized));
-    }
-    g.setAttribute('uv1', new THREE.BufferAttribute(m.uv, 2));
-    g.setIndex(new THREE.BufferAttribute(m.idx, 1));
-    g.computeBoundingBox(); g.computeBoundingSphere();
-    e.mesh.geometry = g; g0.dispose();
-    e.mesh.userData.lmTexel = tex;
-  });
-  return { largura: r.largura, altura: r.altura, texel: tex, ms: r.ms, malhas: r.malhas.length };
+for (let S = 0; S < 3; S++) {
+const T = F(3 * P + S) * 3, U = D[T], V = D[T + 1], W = D[T + 2];
+const X = U * R.u[0] + V * R.u[1] + W * R.u[2], Y = U * R.v[0] + V * R.v[1] + W * R.v[2];
+if (X < R.mn[0]) R.mn[0] = X; if (X > R.mx[0]) R.mx[0] = X; if (Y < R.mn[1]) R.mn[1] = Y; if (Y > R.mx[1]) R.mx[1] = Y;
 }
-
-/* ---------------------------------------------------------------------
- * A GEOMETRIA DOS RAIOS SEM TRIÂNGULO GIGANTE: aresta maior que `L` é
- * cortada ao meio (recursivo; o ponto médio da aresta é compartilhado
- * pelos dois vizinhos). ⚠ Medido em 20/10/2026 na Casa 487: com o terreno
- * de 275 m e paredes/lajes de 25 m inteiras, a caixa desses triângulos
- * cobre a casa toda e TODO raio desce por elas — 1,9 µs por raio na placa
- * (75× o path tracer). Só a geometria dos raios muda; a do desenho não.
- * --------------------------------------------------------------------- */
-export function subdividir(pos, auv, alb, idx, L) {
-  const L2 = L * L, P = Array.from(pos), A = Array.from(auv), B = Array.from(alb), out = [], meio = new Map();
-  const d2 = (i, j) => { const x = P[i * 3] - P[j * 3], y = P[i * 3 + 1] - P[j * 3 + 1], z = P[i * 3 + 2] - P[j * 3 + 2]; return x * x + y * y + z * z; };
-  const m = (i, j) => {
-    const k = i < j ? i * 4194304 + j : j * 4194304 + i; let v = meio.get(k);
-    if (v === undefined) {
-      v = P.length / 3; meio.set(k, v);
-      for (let c = 0; c < 3; c++) P.push((P[i * 3 + c] + P[j * 3 + c]) / 2);
-      for (let c = 0; c < 4; c++) { A.push((A[i * 4 + c] + A[j * 4 + c]) / 2); B.push(B[i * 4 + c]); }
-    }
-    return v;
-  };
-  const pilha = [];
-  for (let t = 0; t < idx.length; t += 3) {
-    pilha.push(idx[t], idx[t + 1], idx[t + 2]);
-    while (pilha.length) {
-      const c = pilha.pop(), b = pilha.pop(), a = pilha.pop();
-      const ab = d2(a, b), bc = d2(b, c), ca = d2(c, a), mx = Math.max(ab, bc, ca);
-      if (mx <= L2 || out.length > 6e6) { out.push(a, b, c); continue; }
-      /* corta a aresta mais longa, mantendo o sentido do triângulo */
-      if (mx === ab) { const k = m(a, b); pilha.push(a, k, c, k, b, c); }
-      else if (mx === bc) { const k = m(b, c); pilha.push(b, k, a, k, c, a); }
-      else { const k = m(c, a); pilha.push(c, k, b, k, a, b); }
-    }
-  }
-  return { pos: new Float32Array(P), auv: new Float32Array(A), alb: new Float32Array(B), idx: new Uint32Array(out) };
 }
-
-/* ---------------------------------------------------------------------
- * A ÁRVORE NA PLACA, SEM PILHA ("com fio"): cada nó guarda para onde
- * pular quando a caixa erra ou a subárvore acaba (o irmão da direita, ou
- * o "pular" do pai). ⚠ POR QUÊ (medido 20/10/2026, RTX 5060, ANGLE/D3D11):
- * a travessia do three-mesh-bvh usa `uint stack[60]` com índice dinâmico;
- * com pilha de 60 ou 24 o raio custou ~2–5 µs (240 ms por 35 mil texels),
- * com pilha de 12 custou 0,15 ms — o compilador do Direct3D/driver leva o
- * vetor grande para um caminho de memória catastrófico. Pilha de 12 não
- * serve (a árvore tem profundidade 25: perde acerto = luz vazando). Sem
- * pilha não há vetor nenhum. Texturas de largura fixa 4096 (endereço por
- * & e >>, sem divisão inteira). Também: um desenho do atlas inteiro com a
- * travessia lenta passou de 2 s e o Windows REINICIOU a placa (TDR) —
- * o cálculo vai sempre em faixas medidas.
- *   nós:  RGBA32UI, 2 texels: (min.xyz em bits, pular) (max.xyz, folha)
- *         folha = 0x80000000 | quantos << 24 | 1º triângulo (0 = interno)
- *   tri:  RGBA32F, 3 texels por triângulo na ordem da árvore: (vértice.xyz, nº do vértice)
- *   atr:  RGBA32F, 2 texels por vértice: (uv2.xy, tem atlas, 0) (albedo.rgb, 0)
- * --------------------------------------------------------------------- */
-const LARG = 4096;
-function texDados(arr, w, h, inteiro) {
-  const t = new THREE.DataTexture(arr, w, h, inteiro ? THREE.RGBAIntegerFormat : THREE.RGBAFormat, inteiro ? THREE.UnsignedIntType : THREE.FloatType);
-  t.internalFormat = inteiro ? 'RGBA32UI' : 'RGBA32F'; t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.needsUpdate = true;
-  return t;
+let N = 0, O = 0;
+M.forEach((P) => { const Q = P.mx[0] - P.mn[0], R = P.mx[1] - P.mn[1]; N += (Q / w + C) * (R / w + C); });
+for (let P = 0; P < B; P++) {
+const Q = F(3 * P) * 3, R = F(3 * P + 1) * 3, S = F(3 * P + 2) * 3;
+const T = D[R] - D[Q], U = D[R + 1] - D[Q + 1], V = D[R + 2] - D[Q + 2], W = D[S] - D[Q], X = D[S + 1] - D[Q + 1], Y = D[S + 2] - D[Q + 2];
+O += Math.hypot(U * Y - V * X, V * W - T * Y, T * X - U * W) / 2;
 }
-export function empacotarBVH(bvh, auv, alb) {
-  if (bvh._roots.length !== 1) throw new Error('BVH com mais de uma raiz');
-  const U = new MeshBVHUniformStruct(); U.updateFrom(bvh);
-  const N = bvh._roots[0].byteLength / 32, B = U.bvhBounds.image.data, C = U.bvhContents.image.data;
-  const pular = new Uint32Array(N); pular[0] = N;
-  const pilha = [0];
-  while (pilha.length) {
-    const n = pilha.pop(), c0 = C[2 * n];
-    if ((c0 & 0xffff0000) >>> 0) continue;
-    const L = n + 1, R = n + C[2 * n + 1];
-    pular[L] = R; pular[R] = pular[n]; pilha.push(L, R);
-  }
-  const hN = Math.ceil(2 * N / LARG), nos = new Uint32Array(LARG * hN * 4), nf = new Float32Array(nos.buffer);
-  let maxFolha = 0;
-  for (let n = 0; n < N; n++) {
-    const o = 8 * n, c0 = C[2 * n];
-    nf[o] = B[8 * n]; nf[o + 1] = B[8 * n + 1]; nf[o + 2] = B[8 * n + 2]; nos[o + 3] = pular[n];
-    nf[o + 4] = B[8 * n + 4]; nf[o + 5] = B[8 * n + 5]; nf[o + 6] = B[8 * n + 6];
-    if ((c0 & 0xffff0000) >>> 0) {
-      const q = c0 & 0xffff, off = C[2 * n + 1];
-      if (q > 127 || off >= 16777216) throw new Error('folha da árvore grande demais (' + q + ' triângulos)');
-      maxFolha = Math.max(maxFolha, q);
-      nos[o + 7] = (0x80000000 | (q << 24) | off) >>> 0;
-    } else nos[o + 7] = 0;
-  }
-  U.dispose();
-  const P = bvh.geometry.attributes.position.array, ix = bvh.geometry.index.array, T = ix.length / 3, hT = Math.ceil(3 * T / LARG), tri = new Float32Array(LARG * hT * 4);
-  for (let t = 0; t < T; t++) for (let k = 0; k < 3; k++) { const v = ix[3 * t + k], o = (3 * t + k) * 4; tri[o] = P[3 * v]; tri[o + 1] = P[3 * v + 1]; tri[o + 2] = P[3 * v + 2]; tri[o + 3] = v; }
-  const V = auv.length / 4, hA = Math.ceil(2 * V / LARG), atr = new Float32Array(LARG * hA * 4);
-  for (let i = 0; i < V; i++) { atr.set(auv.subarray(4 * i, 4 * i + 4), 8 * i); atr.set(alb.subarray(4 * i, 4 * i + 4), 8 * i + 4); }
-  return { nos: texDados(nos, LARG, hN, true), tri: texDados(tri, LARG, hT), atr: texDados(atr, LARG, hA), total: N, maxFolha, mb: Math.round((nos.byteLength + tri.byteLength + atr.byteLength) / 1048576) };
+return { custo:N, util: N > 0 ? O / (w * w) / N : 1, pedacos: M.size };
 }
-
-/* ---------------------------------------------------------------------
- * OS SHADERS (GLSL 3, WebGL2)
- * --------------------------------------------------------------------- */
-const VS_QUAD = 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }';
-
-/* G-buffer do atlas: a malha desenhada no espaço da UV2 */
-const VS_RASTER = `
+export function pareceTerreno(u, v, w) {
+if (Math.max(w.tam.x, w.tam.z) <= 25 || w.tam.y > 0.5 * Math.max(w.tam.x, w.tam.z)) return false;
+const x = u.getAttribute('position'), y = u.index, z = y ? y.count : x.count, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+let D = 0, E = 0, F = 0;
+for (let H = 0; H + 2 < z; H += 3) {
+A.fromBufferAttribute(x, y ? y.getX(H) : H).applyMatrix4(v); B.fromBufferAttribute(x, y ? y.getX(H + 1) : H + 1).applyMatrix4(v); C.fromBufferAttribute(x, y ? y.getX(H + 2) : H + 2).applyMatrix4(v);
+B.sub(A); C.sub(A); B.cross(C); const I = B.length() / 2; F += I;
+if (I > 0) { const J = B.y / (2 * I); if (J > 0.5) D += I; else if (J < -0.5) E += I; }
+}
+if (!(F > 0)) return false;
+if (Math.max(D, E) / F > 0.85 && Math.min(D, E) / F < 0.05) return true;
+const G = Math.max(w.tam.x, w.tam.z);
+return w.tam.y >= 0.5 && w.tam.y <= 0.15 * G && (D + E) / F > 0.9;
+}
+export function selecionar(u, v) {
+const w = [], x = [], y = [], z = [], A = [];
+let B = Infinity;
+u.traverse((C) => {
+if (!C.isMesh || !C.visible || !C.geometry || !C.geometry.getAttribute('position')) return;
+const D = C.material; if (!D) return;
+if (D.transmission > 0 && !D.transparent) { C.updateMatrixWorld(true); A.push(C); return; }
+if (D.transmission > 0 || D.transparent) return;
+C.updateMatrixWorld(true);
+w.push(C);
+const E = (D.userData && D.userData.id) || '';
+if (C.userData.espelho || E === 'espelho') { y.push([E, 'espelho']); return; }
+const F = estatistica(C.geometry, C.matrixWorld);
+if (Math.max(F.tam.x, F.tam.z) > 120) { y.push([E, 'terreno']); return; }
+B = Math.min(B, F.yMin);
+z.push([C, E, F]);
+});
+z.forEach(([C, D, E]) => {
+if (/^(terra|grama|brita|cascalho|areia|asfalto)$/.test(D) && Math.max(E.tam.x, E.tam.z) > 25) { y.push([D, 'terreno']); return; }
+if (E.yMin < B + 1.5 && pareceTerreno(C.geometry, C.matrixWorld, E)) { y.push([D, 'terreno']); return; }
+if (E.area < 0.5) { y.push([D, 'pequena']); return; }
+if (E.tri / E.area > 150) { y.push([D, 'densa']); return; }
+x.push({ mesh: C, area: E.area, tri: E.tri, id:D });
+});
+if (v && x.length) {
+const C = v.texel, D = v.maxTexels * (v.folga || 0.75);
+x.forEach((G) => { const H = custoAtlas(G.mesh.geometry, G.mesh.matrixWorld, C, 2); G.custo = H.custo; G.util = H.util; });
+let E = x.reduce((G, H) => G + H.custo, 0);
+const F = x.reduce((G, H) => G + (H.util >= 0.35 ? H.custo : 0), 0);
+if (E > D && F <= D) {
+x.sort((G, H) => G.util - H.util);
+while (E > D && x.length > 1 && x[0].util < 0.35) { const G = x.shift(); E -= G.custo; y.push([G.id, 'fina']); }
+}
+}
+return { ocl:w, lm:x, fora:y, vid:A };
+}
+export function abrirUV(u, v) {
+return new Promise((w, x) => {
+const y = new Worker(new URL('./bimluzassada-uv.js', import.meta.url));
+const z = (C, D) => { try { y.terminate(); } catch (E) { } C(D); };
+y.onmessage = (C) => { const D = C.data; if (D.cmd === 'uv') z(w, D); else if (D.cmd === 'erro') z(x, new Error(D.erro)); };
+y.onerror = (C) => z(x, new Error((C && C.message) || 'worker do xatlas'));
+const A = new THREE.Vector3();
+const B = u.map((C, D) => {
+const E = C.mesh.geometry, F = E.getAttribute('position'), G = C.mesh.matrixWorld, H = new Float32Array(F.count * 3);
+for (let J = 0; J < F.count; J++) { A.fromBufferAttribute(F, J).applyMatrix4(G); H[J * 3] = A.x; H[J * 3 + 1] = A.y; H[J * 3 + 2] = A.z; }
+const I = E.index ? Uint32Array.from(E.index.array) : Uint32Array.from({ length: F.count }, (J, K) => K);
+return { id: D, pos:H, idx:I, escala: 1 };
+});
+y.postMessage({ cmd: 'uv', malhas:B, texel: v.texel, maxTexels: v.maxTexels, padding: 2 }, B.map((C) => C.pos.buffer));
+});
+}
+export function aplicarUV(u, v) {
+const w = 1 / v.tpu;
+v.malhas.forEach((x) => {
+const y = u[x.id], z = y.mesh.geometry, A = new THREE.BufferGeometry(), B = x.xref.length;
+for (const C in z.attributes) {
+const D = z.attributes[C], E = D.itemSize, F = new D.array.constructor(B * E);
+for (let G = 0; G < B; G++) { const H = x.xref[G] * E; for (let I = 0; I < E; I++) F[G * E + I] = D.array[H + I]; }
+A.setAttribute(C, new THREE.BufferAttribute(F, E, D.normalized));
+}
+A.setAttribute('uv1', new THREE.BufferAttribute(x.uv, 2));
+A.setIndex(new THREE.BufferAttribute(x.idx, 1));
+A.computeBoundingBox(); A.computeBoundingSphere();
+y.mesh.geometry = A; z.dispose();
+y.mesh.userData.lmTexel = w;
+});
+return { largura: v.largura, altura: v.altura, texel: w, ms: v.ms, malhas: v.malhas.length };
+}
+export function subdividir(u, v, w, x, y) {
+const z = y * y, A = Array.from(u), B = Array.from(v), C = Array.from(w), D = [], E = new Map();
+const F = (I, J) => { const K = A[I * 3] - A[J * 3], L = A[I * 3 + 1] - A[J * 3 + 1], M = A[I * 3 + 2] - A[J * 3 + 2]; return K * K + L * L + M * M; };
+const G = (I, J) => {
+const K = I < J ? I * 4194304 + J : J * 4194304 + I; let L = E.get(K);
+if (L === undefined) {
+L = A.length / 3; E.set(K, L);
+for (let M = 0; M < 3; M++) A.push((A[I * 3 + M] + A[J * 3 + M]) / 2);
+for (let M = 0; M < 4; M++) { B.push((B[I * 4 + M] + B[J * 4 + M]) / 2); C.push(C[I * 4 + M]); }
+}
+return L;
+};
+const H = [];
+for (let I = 0; I < x.length; I += 3) {
+H.push(x[I], x[I + 1], x[I + 2]);
+while (H.length) {
+const J = H.pop(), K = H.pop(), L = H.pop();
+const M = F(L, K), N = F(K, J), O = F(J, L), P = Math.max(M, N, O);
+if (P <= z || D.length > 6e6) { D.push(L, K, J); continue; }
+if (P === M) { const Q = G(L, K); H.push(L, Q, J, Q, K, J); }
+else if (P === N) { const Q = G(K, J); H.push(K, Q, L, Q, J, L); }
+else { const Q = G(J, L); H.push(J, Q, K, Q, L, K); }
+}
+}
+return { pos: new Float32Array(A), auv: new Float32Array(B), alb: new Float32Array(C), idx: new Uint32Array(D) };
+}
+const d = 4096;
+function e(u, v, w, x) {
+const y = new THREE.DataTexture(u, v, w, x ? THREE.RGBAIntegerFormat : THREE.RGBAFormat, x ? THREE.UnsignedIntType : THREE.FloatType);
+y.internalFormat = x ? 'RGBA32UI' : 'RGBA32F'; y.minFilter = y.magFilter = THREE.NearestFilter; y.generateMipmaps = false; y.flipY = false; y.needsUpdate = true;
+return y;
+}
+export function empacotarBVH(u, v, w) {
+if (u._roots.length !== 1) throw new Error('BVH com mais de uma raiz');
+const x = new MeshBVHUniformStruct(); x.updateFrom(u);
+const y = u._roots[0].byteLength / 32, z = x.bvhBounds.image.data, A = x.bvhContents.image.data;
+const B = new Uint32Array(y); B[0] = y;
+const C = [0];
+while (C.length) {
+const P = C.pop(), Q = A[2 * P];
+if ((Q & 0xffff0000) >>> 0) continue;
+const R = P + 1, S = P + A[2 * P + 1];
+B[R] = S; B[S] = B[P]; C.push(R, S);
+}
+const D = Math.ceil(2 * y / d), E = new Uint32Array(d * D * 4), F = new Float32Array(E.buffer);
+let G = 0;
+for (let P = 0; P < y; P++) {
+const Q = 8 * P, R = A[2 * P];
+F[Q] = z[8 * P]; F[Q + 1] = z[8 * P + 1]; F[Q + 2] = z[8 * P + 2]; E[Q + 3] = B[P];
+F[Q + 4] = z[8 * P + 4]; F[Q + 5] = z[8 * P + 5]; F[Q + 6] = z[8 * P + 6];
+if ((R & 0xffff0000) >>> 0) {
+const S = R & 0xffff, T = A[2 * P + 1];
+if (S > 127 || T >= 16777216) throw new Error('folha da árvore grande demais (' + S + ' triângulos)');
+G = Math.max(G, S);
+E[Q + 7] = (0x80000000 | (S << 24) | T) >>> 0;
+} else E[Q + 7] = 0;
+}
+x.dispose();
+const H = u.geometry.attributes.position.array, I = u.geometry.index.array, J = I.length / 3, K = Math.ceil(3 * J / d), L = new Float32Array(d * K * 4);
+for (let P = 0; P < J; P++) for (let Q = 0; Q < 3; Q++) { const R = I[3 * P + Q], S = (3 * P + Q) * 4; L[S] = H[3 * R]; L[S + 1] = H[3 * R + 1]; L[S + 2] = H[3 * R + 2]; L[S + 3] = R; }
+const M = v.length / 4, N = Math.ceil(2 * M / d), O = new Float32Array(d * N * 4);
+for (let P = 0; P < M; P++) { O.set(v.subarray(4 * P, 4 * P + 4), 8 * P); O.set(w.subarray(4 * P, 4 * P + 4), 8 * P + 4); }
+return { nos: e(E, d, D, true), tri: e(L, d, K), atr: e(O, d, N), total: y, maxFolha:G, mb: Math.round((E.byteLength + L.byteLength + O.byteLength) / 1048576) };
+}
+const f = 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const g = `
 in vec2 uv1;
 out vec3 vPos; out vec3 vNor;
 void main() {
@@ -372,7 +223,7 @@ void main() {
   vPos = w.xyz; vNor = mat3(modelMatrix) * normal;
   gl_Position = vec4(uv1 * 2.0 - 1.0, 0.0, 1.0);
 }`;
-const FS_RASTER = `
+const h = `
 in vec3 vPos; in vec3 vNor;
 uniform float uTexel;
 layout(location = 0) out vec4 oPos;
@@ -382,10 +233,7 @@ void main() {
   oPos = vec4(vPos, 1.0);
   oNor = vec4(l > 1e-6 ? vNor / l : vec3(0.0, 1.0, 0.0), uTexel);
 }`;
-
-/* uma amostra por texel: o raio do hemisfério e o que ele traz (máquina de estados com UMA chamada do BVH:
-   o compilador de shader do Direct3D leva minutos com a travessia repetida em 4 lugares) */
-const GLSL_RAIO = `
+const i = `
 uniform highp usampler2D bNos;
 uniform highp sampler2D bTri, bAtr;
 uniform int bTotal;
@@ -443,9 +291,9 @@ bool raio(vec3 ro, vec3 rd, bool qualquer, float tmax, out uvec3 vi, out vec3 bc
 vec4 uvAcerto(uvec3 vi, vec3 bc) { return bc.x * atrB(2u * vi.x) + bc.y * atrB(2u * vi.y) + bc.z * atrB(2u * vi.z); }
 vec3 albAcerto(uvec3 vi) { return atrB(2u * vi.x + 1u).rgb; }
 `;
-const FS_ASSAR = `
+const j = `
 #define PI 3.141592653589793
-${GLSL_RAIO}
+${i}
 ${GLSL_LUMINARIAS}
 uniform sampler2D uPos, uNor, uPrev, uCeu;
 uniform vec3 uSolDir, uSolE;
@@ -549,9 +397,7 @@ void main() {
   oL = vec4(L * 0.001, 1.0);
   oAux = vec4(verso, ceu, 0.0, 0.0);
 }`;
-
-/* soma → irradiância (klux) e céu visível; texel dentro da parede (verso perto) ou vazio → −1 */
-const FS_RESOLVER = `
+const k = `
 #define PI 3.141592653589793
 uniform sampler2D uAcc, uAux, uPos;
 uniform float uVersoMax;
@@ -562,14 +408,9 @@ void main() {
   if (texelFetch(uPos, ij, 0).w < 0.5 || a.w < 0.5 || x.x / a.w > uVersoMax) { o = vec4(0.0, 0.0, 0.0, -1.0); return; }
   o = vec4(PI * a.rgb / a.w, x.y / a.w);
 }`;
-
-/* AS LUMINÁRIAS (js/bimluzluminarias.js): por texel e por amostra, UMA luz sorteada com peso = a luz que ela daria ali sem
-   sombra (a do cômodo pesa muito, a do outro lado da casa quase nada), um ponto sorteado nela e o raio de sombra até lá.
-   E = E_luz / p_luz (estimador sem viés). Não depende da hora: é calculado antes das passadas e somado em cada uma (a
-   "luz que chega" dos rebotes já leva a direta das luminárias). [frente E, 20/10/2026] */
-const FS_LUM = `
+const l = `
 #define PI 3.141592653589793
-${GLSL_RAIO}
+${i}
 ${GLSL_LUMINARIAS}
 uniform sampler2D uPos, uNor;
 uniform float uAmostra, uSemente, uEps;
@@ -601,8 +442,7 @@ void main() {
   oL = vec4(E * 0.001, 1.0);
   oAux = vec4(0.0);
 }`;
-/* a soma das amostras das luminárias → klux (sem o π: já é irradiância); sem dado → −1 */
-const FS_RESOLVER_LUM = `
+const m = `
 uniform sampler2D uAcc, uPos;
 out vec4 o;
 void main() {
@@ -610,8 +450,7 @@ void main() {
   vec4 a = texelFetch(uAcc, ij, 0);
   o = (texelFetch(uPos, ij, 0).w < 0.5 || a.w < 0.5) ? vec4(0.0, 0.0, 0.0, -1.0) : vec4(a.rgb / a.w, 0.0);
 }`;
-/* a passada (céu + rebotes, já limpa) + a direta das luminárias; o texel inválido continua inválido (a dilatação preenche) */
-const FS_SOMAR = `
+const n = `
 uniform sampler2D uSrc, uLum;
 out vec4 o;
 void main() {
@@ -621,9 +460,7 @@ void main() {
   vec4 l = texelFetch(uLum, ij, 0);
   o = vec4(c.rgb + (l.a < -0.5 ? vec3(0.0) : l.rgb), c.a);
 }`;
-
-/* LIMPEZA DE RUÍDO à-trous 5×5 (Dammertz et al. 2010) guiada por normal, plano e distância no mundo */
-const FS_ATROUS = `
+const o = `
 uniform sampler2D uSrc, uPos, uNor;
 uniform float uPasso;
 out vec4 o;
@@ -649,12 +486,7 @@ void main() {
   }
   o = ws > 0.0 ? s / ws : c;
 }`;
-
-/* DILATAÇÃO: o texel sem dado herda a média dos vizinhos válidos (a costura e o pé da parede).
-   ⚠ Texel COBERTO (é superfície, só ficou inválido) só herda da MESMA superfície: vizinho perto no mundo e de normal
-   parecida. Sem isso o vizinho do ATLAS — outro pedaço qualquer, até uma parede externa ao sol — entrava: a coluna
-   atrás do jardim vertical saiu com 17 klux numa sala de ~2 klux (20/10/2026). O texel vazio (margem) herda de quem for. */
-const FS_DILATAR = `
+const p = `
 uniform sampler2D uSrc, uPos, uNor;
 out vec4 o;
 void main() {
@@ -676,362 +508,310 @@ void main() {
   }
   o = n > 0.0 ? s / n : c;
 }`;
-
-const FS_COPIAR = `
+const q = `
 uniform sampler2D uSrc;
 out vec4 o;
 void main() { o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }`;
-
-function matTela(fs, uniforms, extra) {
-  return new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: VS_QUAD, fragmentShader: fs, uniforms,
-    depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false }, extra || {}));
+function r(u, v, w) {
+return new THREE.ShaderMaterial(Object.assign({ glslVersion: THREE.GLSL3, vertexShader: f, fragmentShader: u, uniforms:v,
+depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false }, w || {}));
 }
-function alvo(w, h, tipo, n) {
-  const rt = new THREE.WebGLRenderTarget(w, h, { count: n || 1, type: tipo, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
-    depthBuffer: false, stencilBuffer: false, generateMipmaps: false, colorSpace: THREE.NoColorSpace });
-  return rt;
+function s(u, v, w, x) {
+const y = new THREE.WebGLRenderTarget(u, v, { count: x || 1, type: w, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+depthBuffer: false, stencilBuffer: false, generateMipmaps: false, colorSpace: THREE.NoColorSpace });
+return y;
 }
-const quadro = () => new Promise((r) => requestAnimationFrame(() => r()));
-
-/* =====================================================================
- * O ASSADOR
- * ===================================================================== */
+const t = () => new Promise((u) => requestAnimationFrame(() => u()));
 export class LuzAssada {
-  constructor(qualidade) {
-    this.esq = ESQUEMAS[qualidade] || ESQUEMAS.alta;
-    this.sel = null; this.uv = null; this.r = null; this.info = {};
-  }
-
-  /* 1. quem entra + a UV2 (antes do 1º quadro do tempo real) */
-  async prepararUV(scene) {
-    const t0 = performance.now();
-    this.sel = selecionar(scene, this.esq);
-    if (!this.sel.lm.length) return null;
-    const r = await abrirUV(this.sel.lm, this.esq);
-    this.uv = aplicarUV(this.sel.lm, r);
-    this.uv.msTotal = Math.round(performance.now() - t0);
-    this.uv.area = Math.round(this.sel.lm.reduce((s, e) => s + e.area, 0));
-    this.uv.malhasFora = this.sel.fora.length;
-    /* [frente E] por que saiu (terreno, fina, densa…) e o texel que ficou (cm) — a régua do "Leve ≤ 10 cm" */
-    this.uv.fora = this.sel.fora.reduce((s, f) => { s[f[1]] = (s[f[1]] || 0) + 1; return s; }, {});
-    this.uv.cm = Math.round(this.uv.texel * 1000) / 10;
-    return this.uv;
-  }
-
-  /* 2. o contexto WebGL2 e o que não muda com a hora: BVH, atributos, G-buffer do atlas */
-  _montar() {
-    if (this.r) return;
-    const t0 = performance.now();
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
-    const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-    r.autoClear = false; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping;
-    const gl = r.getContext();
-    if (!r.extensions.get('EXT_color_buffer_float')) throw new Error('a placa não grava cor em ponto flutuante (EXT_color_buffer_float)');
-    if (!r.extensions.get('EXT_float_blend')) throw new Error('a placa não soma em ponto flutuante (EXT_float_blend)');
-    this._tq = r.extensions.get('EXT_disjoint_timer_query_webgl2');
-    this._perdido = false; canvas.addEventListener('webglcontextlost', () => { this._perdido = true; });
-
-    /* a geometria dos raios: TODO o opaco (com o terreno e os miúdos), por vértice a UV2 (ou −1) e o albedo */
-    /* [frente E] + o vidro (filtro nos raios; window.__luzSemVidro = true desliga, para comparar) */
-    const semVidro = typeof window !== 'undefined' && !!window.__luzSemVidro;
-    const ocl = this.sel.ocl.concat(semVidro ? [] : (this.sel.vid || []));
-    this.info.vidros = semVidro ? 0 : (this.sel.vid || []).length;
-    let nv = 0, ni = 0;
-    ocl.forEach((o) => { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; });
-    const pos = new Float32Array(nv * 3), auv = new Float32Array(nv * 4), alb = new Float32Array(nv * 4), idx = new Uint32Array(ni), v = new THREE.Vector3();
-    let ov = 0, oi = 0;
-    ocl.forEach((o) => {
-      const g = o.geometry, p = g.attributes.position, u1 = o.userData.lmTexel ? g.getAttribute('uv1') : null, M = o.matrixWorld;
-      const vidro = o.material.transmission > 0, c = o.material.color;
-      const a = vidro ? [c ? c.r : 1, c ? c.g : 1, c ? c.b : 1] : (o.userData.espelho || (o.material.userData && o.material.userData.id === 'espelho')) ? [0.7, 0.7, 0.7] : albedoDe(o.material);
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i).applyMatrix4(M); const k = ov + i;
-        pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
-        auv[k * 4] = u1 ? u1.getX(i) : -1; auv[k * 4 + 1] = u1 ? u1.getY(i) : -1; auv[k * 4 + 2] = u1 ? 1 : 0; auv[k * 4 + 3] = vidro ? 1 : 0;
-        alb[k * 4] = a[0]; alb[k * 4 + 1] = a[1]; alb[k * 4 + 2] = a[2]; alb[k * 4 + 3] = 1;
-      }
-      const ix = g.index, n = ix ? ix.count : p.count;
-      for (let k = 0; k < n; k++) idx[oi + k] = (ix ? ix.getX(k) : k) + ov;
-      ov += p.count; oi += n;
-    });
-    const sub = this.esq.arestaMax ? subdividir(pos, auv, alb, idx, this.esq.arestaMax) : { pos, auv, alb, idx };
-    this.info.triangulosOriginais = ni / 3;
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(sub.pos, 3)); geo.setIndex(new THREE.BufferAttribute(sub.idx, 1));
-    const bvh = this._bvh = new MeshBVH(geo, { strategy: SAH, targetLeafSize: 2, maxDepth: 40 });
-    this.bvhT = empacotarBVH(bvh, sub.auv, sub.alb);
-    this.info.triangulos = sub.idx.length / 3; this.info.nos = this.bvhT.total; this.info.mbArvore = this.bvhT.mb; this.info.msBVH = Math.round(performance.now() - t0);
-
-    /* a tela cheia e a câmera (o vértice já sai em coordenada de recorte) */
-    const qg = new THREE.BufferGeometry(); qg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
-    this._quad = new THREE.Mesh(qg); this._quad.frustumCulled = false; this._cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-    /* a cena do G-buffer (as MESMAS BufferAttribute do tempo real — cada renderizador guarda a sua cópia na placa) */
-    const mr = this._mRaster = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS_RASTER, fragmentShader: FS_RASTER, uniforms: { uTexel: { value: 0.03 } },
-      side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
-    const cena = this._cenaRaster = new THREE.Scene(); this._matsRaster = [];
-    this.sel.lm.forEach((e) => {
-      const m = mr.clone(); m.uniforms.uTexel.value = e.mesh.userData.lmTexel; this._matsRaster.push(m);
-      const g = new THREE.BufferGeometry(); ['position', 'normal', 'uv1'].forEach((k) => g.setAttribute(k, e.mesh.geometry.getAttribute(k))); g.setIndex(e.mesh.geometry.index);
-      const ms = new THREE.Mesh(g, m); ms.frustumCulled = false; ms.matrixAutoUpdate = false; ms.matrix.copy(e.mesh.matrixWorld); ms.matrixWorld.copy(e.mesh.matrixWorld); cena.add(ms);
-    });
-    this.W = this.uv.largura; this.H = this.uv.altura;
-    this.mAssar = matTela(FS_ASSAR, {
-      bNos: { value: this.bvhT.nos }, bTri: { value: this.bvhT.tri }, bAtr: { value: this.bvhT.atr }, bTotal: { value: this.bvhT.total },
-      uPos: { value: null }, uNor: { value: null }, uPrev: { value: null }, uCeu: { value: null }, uSolDir: { value: new THREE.Vector3(0, 1, 0) }, uSolE: { value: new THREE.Vector3() },
-      uTemSol: { value: 0 }, uAmostra: { value: 0 }, uSemente: { value: 0 }, uVersoDist: { value: VERSO_DIST }, uEps: { value: EPS }, uModo: { value: 0 }, uPassos: { value: 4 },
-      uLuz: { value: null }, uNLuz: { value: 0 }   /* [frente E2] as luminárias também no ponto sem atlas do rebote */
-    }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-      blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
-    this.mResolver = matTela(FS_RESOLVER, { uAcc: { value: null }, uAux: { value: null }, uPos: { value: null }, uVersoMax: { value: VERSO_MAX } });
-    this.mAtrous = matTela(FS_ATROUS, { uSrc: { value: null }, uPos: { value: null }, uNor: { value: null }, uPasso: { value: 1 } });
-    this.mDilatar = matTela(FS_DILATAR, { uSrc: { value: null }, uPos: { value: null }, uNor: { value: null } });
-    this.mCopiar = matTela(FS_COPIAR, { uSrc: { value: null } });
-    /* [frente E] as luminárias: a mesma soma aditiva do céu */
-    this.mLum = matTela(FS_LUM, {
-      bNos: { value: this.bvhT.nos }, bTri: { value: this.bvhT.tri }, bAtr: { value: this.bvhT.atr }, bTotal: { value: this.bvhT.total },
-      uPos: { value: null }, uNor: { value: null }, uLuz: { value: null }, uNLuz: { value: 0 }, uAmostra: { value: 0 }, uSemente: { value: 0 }, uEps: { value: EPS }
-    }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-      blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
-    this.mResolverLum = matTela(FS_RESOLVER_LUM, { uAcc: { value: null }, uPos: { value: null } });
-    this.mSomar = matTela(FS_SOMAR, { uSrc: { value: null }, uLum: { value: null } });
-    this.info.msMontar = Math.round(performance.now() - t0);
-    this.info.atlas = this.W + '×' + this.H; this.info.texel = Math.round(this.uv.texel * 1000) / 10;
-    this.info.mbPlaca = Math.round(this.W * this.H * 8 / 1048576);
-  }
-
-  /* os alvos do tamanho do atlas (~48 bytes por texel, só durante o cálculo) + o G-buffer desenhado */
-  _alvos() {
-    if (this.gb) return;
-    const r = this.r, W = this.W, H = this.H;
-    /* G-buffer: posição (32 bits, a casa tem 25 m) + normal e tamanho do texel */
-    const gb = this.gb = alvo(W, H, THREE.FloatType, 2); gb.textures[1].type = THREE.HalfFloatType;
-    r.setRenderTarget(gb); r.setClearColor(0x000000, 0); r.clear(true, false, false);
-    /* as arestas primeiro (cobrem o texel que a borda do triângulo só raspa), os triângulos por cima */
-    this._matsRaster.forEach((m) => { m.wireframe = true; }); r.render(this._cenaRaster, this._cam);
-    this._matsRaster.forEach((m) => { m.wireframe = false; }); r.render(this._cenaRaster, this._cam);
-    r.setRenderTarget(null);
-    /* soma das amostras (32 bits: centenas de amostras) + auxiliar (verso, céu); três de meio-float para resolver/limpar/dilatar */
-    this.acc = alvo(W, H, THREE.FloatType, 2); this.acc.textures[1].type = THREE.HalfFloatType;
-    this.ta = alvo(W, H, THREE.HalfFloatType); this.tb = alvo(W, H, THREE.HalfFloatType);
-    this.prev = alvo(W, H, THREE.HalfFloatType); this.prev.texture.minFilter = this.prev.texture.magFilter = THREE.LinearFilter;
-    this.guarda = alvo(W, H, THREE.HalfFloatType); this.guarda.texture.minFilter = this.guarda.texture.magFilter = THREE.LinearFilter;
-    this.lum = alvo(W, H, THREE.HalfFloatType);   /* [frente E] a direta das luminárias (klux) */
-    const ua = this.mAssar.uniforms, ur = this.mResolver.uniforms, ut = this.mAtrous.uniforms;
-    const ud = this.mDilatar.uniforms, ul = this.mLum.uniforms;
-    ua.uPos.value = ur.uPos.value = ut.uPos.value = ud.uPos.value = ul.uPos.value = this.mResolverLum.uniforms.uPos.value = gb.textures[0];
-    ua.uNor.value = ut.uNor.value = ud.uNor.value = ul.uNor.value = gb.textures[1]; ua.uPrev.value = this.prev.texture;
-    ur.uAcc.value = this.acc.textures[0]; ur.uAux.value = this.acc.textures[1];
-    this.mSomar.uniforms.uLum.value = this.lum.texture;
-  }
-
-  /* [frente E] as luminárias ligadas → textura da placa (4 texels por luz); devolve quantas */
-  _luzes(luzes) {
-    const pac = luzesParaPlaca(luzes), u = this.mLum.uniforms, ua = this.mAssar.uniforms;
-    if (this._luzTex) { this._luzTex.dispose(); this._luzTex = null; }
-    if (!pac.n) { u.uNLuz.value = 0; ua.uNLuz.value = 0; if (!this._luzVazia) { const tv = this._luzVazia = new THREE.DataTexture(new Float32Array(16), 4, 1, THREE.RGBAFormat, THREE.FloatType); tv.minFilter = tv.magFilter = THREE.NearestFilter; tv.generateMipmaps = false; tv.needsUpdate = true; } ua.uLuz.value = this._luzVazia; return 0; }
-    const t = this._luzTex = new THREE.DataTexture(pac.dados, pac.largura, 1, THREE.RGBAFormat, THREE.FloatType);
-    t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.flipY = false; t.needsUpdate = true;
-    u.uLuz.value = t; u.uNLuz.value = pac.n; ua.uLuz.value = t; ua.uNLuz.value = (typeof window !== 'undefined' && window.__luzSemLumRebote) ? 0 : pac.n;   /* [frente E2] __luzSemLumRebote: comparar */
-    return pac.n;
-  }
-
-  _tela(mat, rt) { this._quad.material = mat; this.r.setRenderTarget(rt); this.r.render(this._quad, this._cam); }
-
-  /* COMPILA os shaders do cálculo sem travar ninguém (KHR_parallel_shader_compile: o Direct3D compila numa thread à
-     parte). ⚠ Medido 20/10/2026: compilado no 1º desenho, o shader dos raios segurava a placa ~45 s — a "rápida" levava
-     52 s e o tempo real congelava junto (o processo da placa do Chrome é um só para WebGL e WebGPU). */
-  async _compilar() {
-    if (this._compilado) return;
-    const t0 = performance.now(), cs = new THREE.Scene();
-    [this.mAssar, this.mResolver, this.mAtrous, this.mDilatar, this.mCopiar, this.mLum, this.mResolverLum, this.mSomar].forEach((m) => { const ms = new THREE.Mesh(this._quad.geometry, m); ms.frustumCulled = false; cs.add(ms); });
-    const rs = this._cenaRaster.children[0]; if (rs) { const ms = new THREE.Mesh(rs.geometry, rs.material); ms.frustumCulled = false; cs.add(ms); }
-    await this.r.compileAsync(cs, this._cam);
-    this._compilado = true; this.info.msCompilar = Math.round(performance.now() - t0);
-    this.info.compilacaoParalela = !!this.r.extensions.has('KHR_parallel_shader_compile');
-  }
-
-  /* o céu (cd/m², 32 bits) e o sol da hora */
-  _ceuSol(sol, ceu) {
-    const u = this.mAssar.uniforms;
-    if (this._ceuTex) { this._ceuTex.dispose(); this._ceuTex = null; }
-    if (ceu) {
-      const t = this._ceuTex = new THREE.DataTexture(ceu.dados instanceof Float32Array ? ceu.dados : new Float32Array(ceu.dados), ceu.largura, ceu.altura, THREE.RGBAFormat, THREE.FloatType);
-      t.minFilter = t.magFilter = THREE.NearestFilter; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.flipY = false; t.needsUpdate = true;
-      u.uCeu.value = t;
-    } else {
-      const t = this._ceuTex = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; u.uCeu.value = t;
-    }
-    if (sol && sol.lux > 0) {
-      u.uSolDir.value.fromArray(sol.direcao).normalize();
-      const c = sol.cor || [1, 1, 1]; u.uSolE.value.set(c[0] * sol.lux, c[1] * sol.lux, c[2] * sol.lux); u.uTemSol.value = 1;
-    } else u.uTemSol.value = 0;
-  }
-
-  /* a passada de resolver + limpar + dilatar; o resultado fica em this.prev */
-  _fecharPassada(iter) {
-    this._tela(this.mResolver, this.ta);
-    let a = this.ta, b = this.tb;
-    for (let i = 0; i < iter; i++) { this.mAtrous.uniforms.uSrc.value = a.texture; this.mAtrous.uniforms.uPasso.value = 1 << i; this._tela(this.mAtrous, b); const t = a; a = b; b = t; }
-    /* [frente E] + a direta das luminárias (depois da limpeza: o filtro forte é do rebote, não da mancha de luz) */
-    if (this._comLum) { this.mSomar.uniforms.uSrc.value = a.texture; this._tela(this.mSomar, b); const t = a; a = b; b = t; }
-    for (let i = 0; i < 7; i++) { this.mDilatar.uniforms.uSrc.value = a.texture; this._tela(this.mDilatar, i === 6 ? this.prev : b); const t = a; a = b; b = t; }
-  }
-
-  /* lê o atlas da placa (assíncrono: PBO + cerca) em meio-float, pronto para o WebGPU */
-  async _ler(rt) {
-    const r = this.r, gl = r.getContext(), W = this.W, H = this.H;
-    r.setRenderTarget(rt);
-    const tipo = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE), fmt = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT);
-    const meio = tipo === gl.HALF_FLOAT && fmt === gl.RGBA;
-    const n = W * H * 4, bytes = n * (meio ? 2 : 4), buf = gl.createBuffer();
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf); gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-    gl.readPixels(0, 0, W, H, gl.RGBA, meio ? gl.HALF_FLOAT : gl.FLOAT, 0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
-    r.setRenderTarget(null);
-    for (let k = 0; k < 2000 && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED; k++) await new Promise((res) => setTimeout(res, 8));
-    gl.deleteSync(sync);
-    let out;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
-    if (meio) { out = new Uint16Array(n); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out); }
-    else {
-      const f = new Float32Array(n); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, f);
-      if (typeof Float16Array !== 'undefined') out = new Uint16Array(new Float16Array(f).buffer);
-      else { out = new Uint16Array(n); for (let i = 0; i < n; i++) out[i] = THREE.DataUtils.toHalfFloat(f[i]); }
-    }
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(buf);
-    return { dados: out, largura: W, altura: H, texel: this.uv.texel };
-  }
-
-  /* -------------------------------------------------------------------
-   * 3. O CÁLCULO: op = { sol, ceu, cancelado(), aoProgresso(f, fase), aoResultado(atlas, fase), ritmoMs() }
-   * ------------------------------------------------------------------- */
-  async calcular(op) {
-    if (!this.uv) return null;
-    const t0 = performance.now();
-    this._montar();
-    await this._compilar();
-    if ((op.cancelado && op.cancelado()) || !this.r) return null;
-    this._alvos();
-    const r = this.r, gl = r.getContext(), W = this.W, H = this.H, u = this.mAssar.uniforms;
-    this._ceuSol(op.sol, op.ceu);
-    const nLum = this._luzes(op.luzes), sppLum = nLum ? (op.amostrasLum || this.esq.luminarias || 32) : 0;   /* [frente I] amostrasLum: o assado por comando */
-    this._comLum = false;
-    r.setRenderTarget(this.prev); r.setClearColor(0x000000, -1); r.clear(true, false, false); r.setRenderTarget(null);
-    const pas = op.passadas || this.esq.passadas, total = pas.reduce((s, p) => s + p[0], 0) + sppLum;
-    let feitas = 0, linhas = Math.max(8, Math.ceil(H / 8)), semente = 1, somadas = 0;
-    const tempos = {}, cancelado = () => (op.cancelado && op.cancelado()) || this._perdido || !this.r;
-    const iRapida = Math.max(0, pas.findIndex((p) => p[1] === 'rapida')), fase = (ip) => (ip <= iRapida ? 'rapida' : 'completa');
-    /* O RITMO: até 2 lotes na fila da placa; o tamanho do lote (linhas do atlas) sai do tempo de placa MEDIDO
-       (consulta de tempo) para caber em ~alvoMs por quadro. ⚠ A 1ª versão esperava a cerca do lote anterior a cada
-       quadro e começava com 22 linhas: a rápida (1,5 s de placa) levou 52 s (20/10/2026). */
-    const st = this.info.ritmo = { quadros: 0, pulos: 0, lotes: 0, msPlaca: 0, linhas: 0 };
-    let voo = [];
-    const colher = () => {
-      voo = voo.filter((b) => {
-        if (gl.clientWaitSync(b.cerca, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
-        gl.deleteSync(b.cerca);
-        if (b.q) {
-          const ok = gl.getQueryParameter(b.q, gl.QUERY_RESULT_AVAILABLE);
-          if (ok) {
-            const ns = gl.getParameter(this._tq.GPU_DISJOINT_EXT) ? 0 : gl.getQueryParameter(b.q, gl.QUERY_RESULT);
-            if (ns > 0) { const ms = ns / 1e6, alvo = Math.round(b.linhas * b.alvoMs / Math.max(0.05, ms)); linhas = Math.max(8, Math.min(H * 8, Math.round(0.5 * linhas + 0.5 * alvo))); st.msPlaca += ms; }
-            gl.deleteQuery(b.q);
-          } else { (this._qPend = this._qPend || []).push(b.q); }
-        } else linhas = Math.min(H * 8, Math.round(linhas * 1.2));
-        return false;
-      });
-      /* consultas que ficaram para depois (o resultado chega um quadro depois da cerca) */
-      if (this._qPend) this._qPend = this._qPend.filter((q) => { if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) return true; gl.deleteQuery(q); return false; });
-    };
-    /* as amostras de UMA passada (mat = o shader da passada), em lotes de linhas no ritmo medido; false = cancelado */
-    const amostrar = async (mat, spp, base, nomeFase) => {
-      const um = mat.uniforms;
-      let amostra = 0, y = 0;
-      while (amostra < spp) {
-        await quadro();
-        if (cancelado()) return false;
-        st.quadros++;
-        colher();
-        if (voo.length >= 2) { st.pulos++; if (!this._tq) linhas = Math.max(8, Math.floor(linhas * 0.85)); continue; }
-        const alvoMs = op.ritmoMs ? op.ritmoMs(nomeFase) : 8;
-        const q = this._tq ? gl.createQuery() : null; if (q) gl.beginQuery(this._tq.TIME_ELAPSED_EXT, q);
-        let resta = linhas, feitasLote = 0;
-        while (resta > 0 && amostra < spp) {
-          const h = Math.min(resta, H - y);
-          um.uAmostra.value = base + amostra; um.uSemente.value = semente + amostra * 7919;
-          this.acc.viewport.set(0, y, W, h); this.acc.scissor.set(0, y, W, h); this.acc.scissorTest = true;
-          this._tela(mat, this.acc);
-          resta -= h; feitasLote += h; y += h;
-          if (y >= H) { y = 0; amostra++; feitas++; }
-        }
-        this.acc.viewport.set(0, 0, W, H); this.acc.scissor.set(0, 0, W, H); this.acc.scissorTest = false;
-        r.setRenderTarget(null);
-        if (q) gl.endQuery(this._tq.TIME_ELAPSED_EXT);
-        voo.push({ cerca: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), q, linhas: feitasLote, alvoMs });
-        gl.flush();
-        st.lotes++; st.linhas += feitasLote;
-        if (op.aoProgresso) { try { op.aoProgresso((feitas + y / H) / total, nomeFase); } catch (e) { /* a tela não derruba o cálculo */ } }
-      }
-      return true;
-    };
-    try {
-    /* [frente E] AS LUMINÁRIAS primeiro (a direta delas não depende da hora): resolvida, limpa de leve (2 voltas do à-trous:
-       a mancha de luz do spot tem borda — o filtro forte das passadas a borraria) e guardada em this.lum */
-    this.info.luminarias = nLum;
-    if (nLum) {
-      const t1 = performance.now();
-      r.setRenderTarget(this.acc); r.setClearColor(0x000000, 0); r.clear(true, false, false);
-      if (!(await amostrar(this.mLum, sppLum, 0, 'rapida'))) return null;
-      semente += 104729;
-      this.mResolverLum.uniforms.uAcc.value = this.acc.textures[0];
-      this._tela(this.mResolverLum, this.ta);
-      let a = this.ta, b = this.tb;
-      for (let i = 0; i < 2; i++) { this.mAtrous.uniforms.uSrc.value = a.texture; this.mAtrous.uniforms.uPasso.value = 1 << i; this._tela(this.mAtrous, b); const t = a; a = b; b = t; }
-      this.mCopiar.uniforms.uSrc.value = a.texture; this._tela(this.mCopiar, this.lum); r.setRenderTarget(null);
-      this._comLum = true; this.info.msLuminarias = Math.round(performance.now() - t1); this.info.amostrasLuminarias = sppLum;
-    }
-    for (let ip = 0; ip < pas.length; ip++) {
-      const [spp, marco, o3] = pas[ip], po = o3 || {};
-      if (!po.continuar) { r.setRenderTarget(this.acc); r.setClearColor(0x000000, 0); r.clear(true, false, false); somadas = 0; }
-      u.uPrev.value = po.ler ? this.guarda.texture : this.prev.texture;
-      if (!(await amostrar(this.mAssar, spp, somadas, fase(ip)))) return null;
-      semente += 104729; somadas += spp;
-      /* fim da passada: resolver, limpar o ruído (mais forte com poucas amostras) e dilatar → vira a "luz que chega" da próxima */
-      this._fecharPassada(somadas >= 256 ? 3 : 4);
-      if (po.guardar) { this.mCopiar.uniforms.uSrc.value = this.prev.texture; this._tela(this.mCopiar, this.guarda); r.setRenderTarget(null); }
-      if (marco) {
-        const atlas = await this._ler(this.prev);
-        if (cancelado()) return null;
-        tempos[marco] = Math.round(performance.now() - t0);
-        atlas.fase = marco; atlas.amostras = feitas; atlas.ms = tempos[marco];
-        if (op.aoResultado) { try { op.aoResultado(atlas, marco); } catch (e) { try { console.warn('luz assada:', e); } catch (x) { /* sem console */ } } }
-      }
-    }
-    } finally {
-      if (this.r) { voo.forEach((b) => { gl.deleteSync(b.cerca); if (b.q) gl.deleteQuery(b.q); }); (this._qPend || []).forEach((q) => gl.deleteQuery(q)); this._qPend = null; }
-    }
-    st.msPlaca = Math.round(st.msPlaca); st.linhasPorLote = Math.round(st.linhas / Math.max(1, st.lotes));
-    this.info.tempos = tempos; this.info.amostras = total; this.info.msTotal = Math.round(performance.now() - t0);
-    this.aliviar();
-    return this.info;
-  }
-
-  /* solta a memória grande da placa (os alvos do atlas); o contexto, o BVH e a cena do G-buffer ficam para a próxima hora */
-  aliviar() {
-    ['gb', 'acc', 'ta', 'tb', 'prev', 'guarda', 'lum'].forEach((k) => { if (this[k]) { this[k].dispose(); this[k] = null; } });
-  }
-  descartar() {
-    try {
-      this.aliviar();
-      ['mAssar', 'mResolver', 'mAtrous', 'mDilatar', 'mCopiar', 'mLum', 'mResolverLum', 'mSomar', '_mRaster', '_luzTex', '_luzVazia'].forEach((k) => { if (this[k]) { this[k].dispose(); this[k] = null; } });
-      (this._matsRaster || []).forEach((m) => m.dispose()); this._matsRaster = null;
-      if (this._cenaRaster) { this._cenaRaster.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this._cenaRaster = null; }
-      if (this.bvhT) { this.bvhT.nos.dispose(); this.bvhT.tri.dispose(); this.bvhT.atr.dispose(); }
-      if (this._ceuTex) this._ceuTex.dispose();
-      if (this._quad) this._quad.geometry.dispose();
-      if (this.r) { this.r.dispose(); this.r.forceContextLoss(); }
-    } catch (e) { /* já descartado */ }
-    this.r = null; this.sel = null; this.bvhT = null; this._bvh = null; this._ceuTex = null; this._quad = null;
-  }
+constructor(u) {
+this.esq = ESQUEMAS[u] || ESQUEMAS.alta;
+this.sel = null; this.uv = null; this.r = null; this.info = {};
+}
+async prepararUV(u) {
+const v = performance.now();
+this.sel = selecionar(u, this.esq);
+if (!this.sel.lm.length) return null;
+const w = await abrirUV(this.sel.lm, this.esq);
+this.uv = aplicarUV(this.sel.lm, w);
+this.uv.msTotal = Math.round(performance.now() - v);
+this.uv.area = Math.round(this.sel.lm.reduce((x, y) => x + y.area, 0));
+this.uv.malhasFora = this.sel.fora.length;
+this.uv.fora = this.sel.fora.reduce((x, y) => { x[y[1]] = (x[y[1]] || 0) + 1; return x; }, {});
+this.uv.cm = Math.round(this.uv.texel * 1000) / 10;
+return this.uv;
+}
+_montar() {
+if (this.r) return;
+const u = performance.now();
+const v = document.createElement('canvas'); v.width = v.height = 1;
+const w = this.r = new THREE.WebGLRenderer({ canvas:v, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+w.autoClear = false; w.outputColorSpace = THREE.LinearSRGBColorSpace; w.toneMapping = THREE.NoToneMapping;
+const x = w.getContext();
+if (!w.extensions.get('EXT_color_buffer_float')) throw new Error('a placa não grava cor em ponto flutuante (EXT_color_buffer_float)');
+if (!w.extensions.get('EXT_float_blend')) throw new Error('a placa não soma em ponto flutuante (EXT_float_blend)');
+this._tq = w.extensions.get('EXT_disjoint_timer_query_webgl2');
+this._perdido = false; v.addEventListener('webglcontextlost', () => { this._perdido = true; });
+const y = typeof window !== 'undefined' && !!window.__luzSemVidro;
+const z = this.sel.ocl.concat(y ? [] : (this.sel.vid || []));
+this.info.vidros = y ? 0 : (this.sel.vid || []).length;
+let A = 0, B = 0;
+z.forEach((P) => { const Q = P.geometry; A += Q.attributes.position.count; B += Q.index ? Q.index.count : Q.attributes.position.count; });
+const C = new Float32Array(A * 3), D = new Float32Array(A * 4), E = new Float32Array(A * 4), F = new Uint32Array(B), G = new THREE.Vector3();
+let H = 0, I = 0;
+z.forEach((P) => {
+const Q = P.geometry, R = Q.attributes.position, S = P.userData.lmTexel ? Q.getAttribute('uv1') : null, T = P.matrixWorld;
+const U = P.material.transmission > 0, V = P.material.color;
+const W = U ? [V ? V.r : 1, V ? V.g : 1, V ? V.b : 1] : (P.userData.espelho || (P.material.userData && P.material.userData.id === 'espelho')) ? [0.7, 0.7, 0.7] : albedoDe(P.material);
+for (let Z = 0; Z < R.count; Z++) {
+G.fromBufferAttribute(R, Z).applyMatrix4(T); const _ = H + Z;
+C[_ * 3] = G.x; C[_ * 3 + 1] = G.y; C[_ * 3 + 2] = G.z;
+D[_ * 4] = S ? S.getX(Z) : -1; D[_ * 4 + 1] = S ? S.getY(Z) : -1; D[_ * 4 + 2] = S ? 1 : 0; D[_ * 4 + 3] = U ? 1 : 0;
+E[_ * 4] = W[0]; E[_ * 4 + 1] = W[1]; E[_ * 4 + 2] = W[2]; E[_ * 4 + 3] = 1;
+}
+const X = Q.index, Y = X ? X.count : R.count;
+for (let Z = 0; Z < Y; Z++) F[I + Z] = (X ? X.getX(Z) : Z) + H;
+H += R.count; I += Y;
+});
+const J = this.esq.arestaMax ? subdividir(C, D, E, F, this.esq.arestaMax) : { pos:C, auv:D, alb:E, idx:F };
+this.info.triangulosOriginais = B / 3;
+const K = new THREE.BufferGeometry(); K.setAttribute('position', new THREE.BufferAttribute(J.pos, 3)); K.setIndex(new THREE.BufferAttribute(J.idx, 1));
+const L = this._bvh = new MeshBVH(K, { strategy: SAH, targetLeafSize: 2, maxDepth: 40 });
+this.bvhT = empacotarBVH(L, J.auv, J.alb);
+this.info.triangulos = J.idx.length / 3; this.info.nos = this.bvhT.total; this.info.mbArvore = this.bvhT.mb; this.info.msBVH = Math.round(performance.now() - u);
+const M = new THREE.BufferGeometry(); M.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+this._quad = new THREE.Mesh(M); this._quad.frustumCulled = false; this._cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const N = this._mRaster = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: g, fragmentShader: h, uniforms: { uTexel: { value: 0.03 } },
+side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+const O = this._cenaRaster = new THREE.Scene(); this._matsRaster = [];
+this.sel.lm.forEach((P) => {
+const Q = N.clone(); Q.uniforms.uTexel.value = P.mesh.userData.lmTexel; this._matsRaster.push(Q);
+const R = new THREE.BufferGeometry(); ['position', 'normal', 'uv1'].forEach((T) => R.setAttribute(T, P.mesh.geometry.getAttribute(T))); R.setIndex(P.mesh.geometry.index);
+const S = new THREE.Mesh(R, Q); S.frustumCulled = false; S.matrixAutoUpdate = false; S.matrix.copy(P.mesh.matrixWorld); S.matrixWorld.copy(P.mesh.matrixWorld); O.add(S);
+});
+this.W = this.uv.largura; this.H = this.uv.altura;
+this.mAssar = r(j, {
+bNos: { value: this.bvhT.nos }, bTri: { value: this.bvhT.tri }, bAtr: { value: this.bvhT.atr }, bTotal: { value: this.bvhT.total },
+uPos: { value: null }, uNor: { value: null }, uPrev: { value: null }, uCeu: { value: null }, uSolDir: { value: new THREE.Vector3(0, 1, 0) }, uSolE: { value: new THREE.Vector3() },
+uTemSol: { value: 0 }, uAmostra: { value: 0 }, uSemente: { value: 0 }, uVersoDist: { value: b }, uEps: { value: c }, uModo: { value: 0 }, uPassos: { value: 4 },
+uLuz: { value: null }, uNLuz: { value: 0 }
+}, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+this.mResolver = r(k, { uAcc: { value: null }, uAux: { value: null }, uPos: { value: null }, uVersoMax: { value: a } });
+this.mAtrous = r(o, { uSrc: { value: null }, uPos: { value: null }, uNor: { value: null }, uPasso: { value: 1 } });
+this.mDilatar = r(p, { uSrc: { value: null }, uPos: { value: null }, uNor: { value: null } });
+this.mCopiar = r(q, { uSrc: { value: null } });
+this.mLum = r(l, {
+bNos: { value: this.bvhT.nos }, bTri: { value: this.bvhT.tri }, bAtr: { value: this.bvhT.atr }, bTotal: { value: this.bvhT.total },
+uPos: { value: null }, uNor: { value: null }, uLuz: { value: null }, uNLuz: { value: 0 }, uAmostra: { value: 0 }, uSemente: { value: 0 }, uEps: { value: c }
+}, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+this.mResolverLum = r(m, { uAcc: { value: null }, uPos: { value: null } });
+this.mSomar = r(n, { uSrc: { value: null }, uLum: { value: null } });
+this.info.msMontar = Math.round(performance.now() - u);
+this.info.atlas = this.W + '×' + this.H; this.info.texel = Math.round(this.uv.texel * 1000) / 10;
+this.info.mbPlaca = Math.round(this.W * this.H * 8 / 1048576);
+}
+_alvos() {
+if (this.gb) return;
+const u = this.r, v = this.W, w = this.H;
+const x = this.gb = s(v, w, THREE.FloatType, 2); x.textures[1].type = THREE.HalfFloatType;
+u.setRenderTarget(x); u.setClearColor(0x000000, 0); u.clear(true, false, false);
+this._matsRaster.forEach((D) => { D.wireframe = true; }); u.render(this._cenaRaster, this._cam);
+this._matsRaster.forEach((D) => { D.wireframe = false; }); u.render(this._cenaRaster, this._cam);
+u.setRenderTarget(null);
+this.acc = s(v, w, THREE.FloatType, 2); this.acc.textures[1].type = THREE.HalfFloatType;
+this.ta = s(v, w, THREE.HalfFloatType); this.tb = s(v, w, THREE.HalfFloatType);
+this.prev = s(v, w, THREE.HalfFloatType); this.prev.texture.minFilter = this.prev.texture.magFilter = THREE.LinearFilter;
+this.guarda = s(v, w, THREE.HalfFloatType); this.guarda.texture.minFilter = this.guarda.texture.magFilter = THREE.LinearFilter;
+this.lum = s(v, w, THREE.HalfFloatType);
+const y = this.mAssar.uniforms, z = this.mResolver.uniforms, A = this.mAtrous.uniforms;
+const B = this.mDilatar.uniforms, C = this.mLum.uniforms;
+y.uPos.value = z.uPos.value = A.uPos.value = B.uPos.value = C.uPos.value = this.mResolverLum.uniforms.uPos.value = x.textures[0];
+y.uNor.value = A.uNor.value = B.uNor.value = C.uNor.value = x.textures[1]; y.uPrev.value = this.prev.texture;
+z.uAcc.value = this.acc.textures[0]; z.uAux.value = this.acc.textures[1];
+this.mSomar.uniforms.uLum.value = this.lum.texture;
+}
+_luzes(u) {
+const v = luzesParaPlaca(u), w = this.mLum.uniforms, x = this.mAssar.uniforms;
+if (this._luzTex) { this._luzTex.dispose(); this._luzTex = null; }
+if (!v.n) { w.uNLuz.value = 0; x.uNLuz.value = 0; if (!this._luzVazia) { const z = this._luzVazia = new THREE.DataTexture(new Float32Array(16), 4, 1, THREE.RGBAFormat, THREE.FloatType); z.minFilter = z.magFilter = THREE.NearestFilter; z.generateMipmaps = false; z.needsUpdate = true; } x.uLuz.value = this._luzVazia; return 0; }
+const y = this._luzTex = new THREE.DataTexture(v.dados, v.largura, 1, THREE.RGBAFormat, THREE.FloatType);
+y.minFilter = y.magFilter = THREE.NearestFilter; y.generateMipmaps = false; y.flipY = false; y.needsUpdate = true;
+w.uLuz.value = y; w.uNLuz.value = v.n; x.uLuz.value = y; x.uNLuz.value = (typeof window !== 'undefined' && window.__luzSemLumRebote) ? 0 : v.n;
+return v.n;
+}
+_tela(u, v) { this._quad.material = u; this.r.setRenderTarget(v); this.r.render(this._quad, this._cam); }
+async _compilar() {
+if (this._compilado) return;
+const u = performance.now(), v = new THREE.Scene();
+[this.mAssar, this.mResolver, this.mAtrous, this.mDilatar, this.mCopiar, this.mLum, this.mResolverLum, this.mSomar].forEach((x) => { const y = new THREE.Mesh(this._quad.geometry, x); y.frustumCulled = false; v.add(y); });
+const w = this._cenaRaster.children[0]; if (w) { const x = new THREE.Mesh(w.geometry, w.material); x.frustumCulled = false; v.add(x); }
+await this.r.compileAsync(v, this._cam);
+this._compilado = true; this.info.msCompilar = Math.round(performance.now() - u);
+this.info.compilacaoParalela = !!this.r.extensions.has('KHR_parallel_shader_compile');
+}
+_ceuSol(u, v) {
+const w = this.mAssar.uniforms;
+if (this._ceuTex) { this._ceuTex.dispose(); this._ceuTex = null; }
+if (v) {
+const x = this._ceuTex = new THREE.DataTexture(v.dados instanceof Float32Array ? v.dados : new Float32Array(v.dados), v.largura, v.altura, THREE.RGBAFormat, THREE.FloatType);
+x.minFilter = x.magFilter = THREE.NearestFilter; x.wrapS = THREE.RepeatWrapping; x.wrapT = THREE.ClampToEdgeWrapping; x.generateMipmaps = false; x.flipY = false; x.needsUpdate = true;
+w.uCeu.value = x;
+} else {
+const x = this._ceuTex = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; w.uCeu.value = x;
+}
+if (u && u.lux > 0) {
+w.uSolDir.value.fromArray(u.direcao).normalize();
+const x = u.cor || [1, 1, 1]; w.uSolE.value.set(x[0] * u.lux, x[1] * u.lux, x[2] * u.lux); w.uTemSol.value = 1;
+} else w.uTemSol.value = 0;
+}
+_fecharPassada(u) {
+this._tela(this.mResolver, this.ta);
+let v = this.ta, w = this.tb;
+for (let x = 0; x < u; x++) { this.mAtrous.uniforms.uSrc.value = v.texture; this.mAtrous.uniforms.uPasso.value = 1 << x; this._tela(this.mAtrous, w); const y = v; v = w; w = y; }
+if (this._comLum) { this.mSomar.uniforms.uSrc.value = v.texture; this._tela(this.mSomar, w); const x = v; v = w; w = x; }
+for (let x = 0; x < 7; x++) { this.mDilatar.uniforms.uSrc.value = v.texture; this._tela(this.mDilatar, x === 6 ? this.prev : w); const y = v; v = w; w = y; }
+}
+async _ler(u) {
+const v = this.r, w = v.getContext(), x = this.W, y = this.H;
+v.setRenderTarget(u);
+const z = w.getParameter(w.IMPLEMENTATION_COLOR_READ_TYPE), A = w.getParameter(w.IMPLEMENTATION_COLOR_READ_FORMAT);
+const B = z === w.HALF_FLOAT && A === w.RGBA;
+const C = x * y * 4, D = C * (B ? 2 : 4), E = w.createBuffer();
+w.bindBuffer(w.PIXEL_PACK_BUFFER, E); w.bufferData(w.PIXEL_PACK_BUFFER, D, w.STREAM_READ);
+w.readPixels(0, 0, x, y, w.RGBA, B ? w.HALF_FLOAT : w.FLOAT, 0);
+w.bindBuffer(w.PIXEL_PACK_BUFFER, null);
+const F = w.fenceSync(w.SYNC_GPU_COMMANDS_COMPLETE, 0); w.flush();
+v.setRenderTarget(null);
+for (let H = 0; H < 2000 && w.clientWaitSync(F, 0, 0) === w.TIMEOUT_EXPIRED; H++) await new Promise((I) => setTimeout(I, 8));
+w.deleteSync(F);
+let G;
+w.bindBuffer(w.PIXEL_PACK_BUFFER, E);
+if (B) { G = new Uint16Array(C); w.getBufferSubData(w.PIXEL_PACK_BUFFER, 0, G); }
+else {
+const H = new Float32Array(C); w.getBufferSubData(w.PIXEL_PACK_BUFFER, 0, H);
+if (typeof Float16Array !== 'undefined') G = new Uint16Array(new Float16Array(H).buffer);
+else { G = new Uint16Array(C); for (let I = 0; I < C; I++) G[I] = THREE.DataUtils.toHalfFloat(H[I]); }
+}
+w.bindBuffer(w.PIXEL_PACK_BUFFER, null); w.deleteBuffer(E);
+return { dados: G, largura: x, altura: y, texel: this.uv.texel };
+}
+async calcular(u) {
+if (!this.uv) return null;
+const v = performance.now();
+this._montar();
+await this._compilar();
+if ((u.cancelado && u.cancelado()) || !this.r) return null;
+this._alvos();
+const w = this.r, x = w.getContext(), y = this.W, z = this.H, A = this.mAssar.uniforms;
+this._ceuSol(u.sol, u.ceu);
+const B = this._luzes(u.luzes), C = B ? (u.amostrasLum || this.esq.luminarias || 32) : 0;
+this._comLum = false;
+w.setRenderTarget(this.prev); w.setClearColor(0x000000, -1); w.clear(true, false, false); w.setRenderTarget(null);
+const D = u.passadas || this.esq.passadas, E = D.reduce((R, S) => R + S[0], 0) + C;
+let F = 0, G = Math.max(8, Math.ceil(z / 8)), H = 1, I = 0;
+const J = {}, K = () => (u.cancelado && u.cancelado()) || this._perdido || !this.r;
+const L = Math.max(0, D.findIndex((R) => R[1] === 'rapida')), M = (R) => (R <= L ? 'rapida' : 'completa');
+const N = this.info.ritmo = { quadros: 0, pulos: 0, lotes: 0, msPlaca: 0, linhas: 0 };
+let O = [];
+const P = () => {
+O = O.filter((R) => {
+if (x.clientWaitSync(R.cerca, 0, 0) === x.TIMEOUT_EXPIRED) return true;
+x.deleteSync(R.cerca);
+if (R.q) {
+const S = x.getQueryParameter(R.q, x.QUERY_RESULT_AVAILABLE);
+if (S) {
+const T = x.getParameter(this._tq.GPU_DISJOINT_EXT) ? 0 : x.getQueryParameter(R.q, x.QUERY_RESULT);
+if (T > 0) { const U = T / 1e6, V = Math.round(R.linhas * R.alvoMs / Math.max(0.05, U)); G = Math.max(8, Math.min(z * 8, Math.round(0.5 * G + 0.5 * V))); N.msPlaca += U; }
+x.deleteQuery(R.q);
+} else { (this._qPend = this._qPend || []).push(R.q); }
+} else G = Math.min(z * 8, Math.round(G * 1.2));
+return false;
+});
+if (this._qPend) this._qPend = this._qPend.filter((R) => { if (!x.getQueryParameter(R, x.QUERY_RESULT_AVAILABLE)) return true; x.deleteQuery(R); return false; });
+};
+const Q = async (R, S, T, U) => {
+const V = R.uniforms;
+let W = 0, X = 0;
+while (W < S) {
+await t();
+if (K()) return false;
+N.quadros++;
+P();
+if (O.length >= 2) { N.pulos++; if (!this._tq) G = Math.max(8, Math.floor(G * 0.85)); continue; }
+const Y = u.ritmoMs ? u.ritmoMs(U) : 8;
+const Z = this._tq ? x.createQuery() : null; if (Z) x.beginQuery(this._tq.TIME_ELAPSED_EXT, Z);
+let _ = G, $ = 0;
+while (_ > 0 && W < S) {
+const aa = Math.min(_, z - X);
+V.uAmostra.value = T + W; V.uSemente.value = H + W * 7919;
+this.acc.viewport.set(0, X, y, aa); this.acc.scissor.set(0, X, y, aa); this.acc.scissorTest = true;
+this._tela(R, this.acc);
+_ -= aa; $ += aa; X += aa;
+if (X >= z) { X = 0; W++; F++; }
+}
+this.acc.viewport.set(0, 0, y, z); this.acc.scissor.set(0, 0, y, z); this.acc.scissorTest = false;
+w.setRenderTarget(null);
+if (Z) x.endQuery(this._tq.TIME_ELAPSED_EXT);
+O.push({ cerca: x.fenceSync(x.SYNC_GPU_COMMANDS_COMPLETE, 0), q:Z, linhas: $, alvoMs:Y });
+x.flush();
+N.lotes++; N.linhas += $;
+if (u.aoProgresso) { try { u.aoProgresso((F + X / z) / E, U); } catch (aa) { } }
+}
+return true;
+};
+try {
+this.info.luminarias = B;
+if (B) {
+const R = performance.now();
+w.setRenderTarget(this.acc); w.setClearColor(0x000000, 0); w.clear(true, false, false);
+if (!(await Q(this.mLum, C, 0, 'rapida'))) return null;
+H += 104729;
+this.mResolverLum.uniforms.uAcc.value = this.acc.textures[0];
+this._tela(this.mResolverLum, this.ta);
+let S = this.ta, T = this.tb;
+for (let U = 0; U < 2; U++) { this.mAtrous.uniforms.uSrc.value = S.texture; this.mAtrous.uniforms.uPasso.value = 1 << U; this._tela(this.mAtrous, T); const V = S; S = T; T = V; }
+this.mCopiar.uniforms.uSrc.value = S.texture; this._tela(this.mCopiar, this.lum); w.setRenderTarget(null);
+this._comLum = true; this.info.msLuminarias = Math.round(performance.now() - R); this.info.amostrasLuminarias = C;
+}
+for (let R = 0; R < D.length; R++) {
+const [S, T, U] = D[R], V = U || {};
+if (!V.continuar) { w.setRenderTarget(this.acc); w.setClearColor(0x000000, 0); w.clear(true, false, false); I = 0; }
+A.uPrev.value = V.ler ? this.guarda.texture : this.prev.texture;
+if (!(await Q(this.mAssar, S, I, M(R)))) return null;
+H += 104729; I += S;
+this._fecharPassada(I >= 256 ? 3 : 4);
+if (V.guardar) { this.mCopiar.uniforms.uSrc.value = this.prev.texture; this._tela(this.mCopiar, this.guarda); w.setRenderTarget(null); }
+if (T) {
+const W = await this._ler(this.prev);
+if (K()) return null;
+J[T] = Math.round(performance.now() - v);
+W.fase = T; W.amostras = F; W.ms = J[T];
+if (u.aoResultado) { try { u.aoResultado(W, T); } catch (X) { try { console.warn('luz assada:', X); } catch (Y) { } } }
+}
+}
+} finally {
+if (this.r) { O.forEach((R) => { x.deleteSync(R.cerca); if (R.q) x.deleteQuery(R.q); }); (this._qPend || []).forEach((R) => x.deleteQuery(R)); this._qPend = null; }
+}
+N.msPlaca = Math.round(N.msPlaca); N.linhasPorLote = Math.round(N.linhas / Math.max(1, N.lotes));
+this.info.tempos = J; this.info.amostras = E; this.info.msTotal = Math.round(performance.now() - v);
+this.aliviar();
+return this.info;
+}
+aliviar() {
+['gb', 'acc', 'ta', 'tb', 'prev', 'guarda', 'lum'].forEach((u) => { if (this[u]) { this[u].dispose(); this[u] = null; } });
+}
+descartar() {
+try {
+this.aliviar();
+['mAssar', 'mResolver', 'mAtrous', 'mDilatar', 'mCopiar', 'mLum', 'mResolverLum', 'mSomar', '_mRaster', '_luzTex', '_luzVazia'].forEach((u) => { if (this[u]) { this[u].dispose(); this[u] = null; } });
+(this._matsRaster || []).forEach((u) => u.dispose()); this._matsRaster = null;
+if (this._cenaRaster) { this._cenaRaster.traverse((u) => { if (u.isMesh) u.geometry.dispose(); }); this._cenaRaster = null; }
+if (this.bvhT) { this.bvhT.nos.dispose(); this.bvhT.tri.dispose(); this.bvhT.atr.dispose(); }
+if (this._ceuTex) this._ceuTex.dispose();
+if (this._quad) this._quad.geometry.dispose();
+if (this.r) { this.r.dispose(); this.r.forceContextLoss(); }
+} catch (u) { }
+this.r = null; this.sel = null; this.bvhT = null; this._bvh = null; this._ceuTex = null; this._quad = null;
+}
 }

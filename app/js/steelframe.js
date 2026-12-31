@@ -1,153 +1,118 @@
-/* =====================================================================
- * steelframe.js — PAREDE DE STEEL FRAME (perfis formados a frio), 27/12/2026. Motor PURO (ES5, sem DOM).
- *   SteelFrame.calcular(e) → resultado no contrato do js/nativcalc.js (+ .dados para a tela, o 3D e o memorial).
- *
- * O QUE CALCULA: montante biapoiado sob carga vertical e vento perpendicular à parede (NBR 14762 pelo
- * js/acodim14762.js, com a ampliação de 2ª ordem B1), montantes da extremidade do painel contraventado (com o
- * binário da força horizontal), flecha, fita de aço em X (tração), deslocamento do painel, arrancamento na base e
- * quantidades.
- *
- * ⚠ NÃO CALCULA (sai como pendência): parafusos e ligações, chumbadores, vergas e aberturas, vigas de piso, o
- *   travamento pelas chapas de fechamento (não é considerado) e a guia como peça carregada.
- * Conferido: os montantes passam pelo motor de formados a frio da casa (conferido em tools/test-aco-14762*.js);
- *   esforços, flecha e fita conferidos à mão em tools/test-steelframe.js. Não há exemplo publicado de parede inteira.
- * Unidades: m e kN na entrada; mm, N e MPa no cálculo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function br(v, c) { if (v == null || !isFinite(v)) return "-"; c = c == null ? 2 : c; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-
-  var E = 200000;   /* MPa */
-  /* montantes usuais de steel frame (NBR 15253): alma × mesa × enrijecedor × espessura (mm). ⚠ conferir a tabela do fabricante */
-  var MONTANTES = {};
-  [90, 140, 200].forEach(function (bw) { [0.8, 0.95, 1.25].forEach(function (t) { MONTANTES["Ue " + bw + " x 40 x 12 x " + br(t, 2)] = { bw: bw, bf: 40, D: 12, t: t }; }); });
-
-  function normalizar(e) {
-    return {
-      H: num(e.H, 0), L: num(e.L, 0), s: num(e.s, 600), montante: e.montante || "Ue 90 x 40 x 12 x 0,95", aco: e.aco || "NBR 7008-3 ZAR230",
-      trav: Math.round(num(e.trav, 1)), g: num(e.g, 0), q: num(e.q, 0), psi0: num(e.psi0, 0.5), p: num(e.p, 0),
-      V: num(e.V, 0), Lp: num(e.Lp, 0), nP: Math.round(num(e.nP, 1)), fitaB: num(e.fitaB, 80), fitaT: num(e.fitaT, 0.95),
-      nFuros: Math.round(num(e.nFuros, 2)), nFil: Math.round(num(e.nFil, 3)), gParaf: num(e.gParaf, 40), dParaf: num(e.dParaf, 4.8), duplo: e.duplo !== "nao" && e.duplo !== false, flDiv: num(e.flDiv, 350)
-    };
-  }
-  function validar(o, sec, aco) {
-    if (!(o.H >= 1 && o.H <= 6)) return "Altura da parede entre 1 e 6 m.";
-    if (!(o.L >= 0.6 && o.L <= 30)) return "Comprimento da parede entre 0,6 e 30 m.";
-    if (!(o.s >= 200 && o.s <= 600)) return "Espaçamento dos montantes entre 200 e 600 mm.";
-    if (!sec) return "Escolha o montante.";
-    if (!aco) return "Escolha o aço.";
-    if (!(o.trav >= 0 && o.trav <= 4)) return "Linhas de travamento (bloqueadores): de 0 a 4.";
-    if (!(o.g >= 0 && o.q >= 0 && o.p >= 0 && o.V >= 0)) return "As cargas não podem ser negativas.";
-    if (!(o.g + o.q + o.p > 0)) return "Informe a carga vertical ou o vento.";
-    if (o.V > 0 && !(o.Lp >= 0.6 && o.Lp <= o.L + 1e-9)) return "Informe a largura do painel contraventado (entre 0,6 m e o comprimento da parede).";
-    if (o.V > 0 && !(o.nP >= 1 && o.nP * o.Lp <= o.L + 1e-9)) return "Os painéis contraventados não cabem no comprimento da parede.";
-    if (o.V > 0 && !(o.nFuros >= 1 && o.nFil >= 1 && o.dParaf > 0 && o.fitaT > 0 && o.fitaB > o.nFuros * (o.dParaf + 1.5) && (o.nFuros === 1 || (o.gParaf >= 3 * o.dParaf && (o.nFuros - 1) * o.gParaf < o.fitaB)))) return "Confira a fita: a largura tem de comportar os parafusos, com espaçamento transversal de pelo menos 3 diâmetros.";
-    if (!(o.flDiv > 0)) return "Limite de flecha: informe o divisor (ex.: 350 para H/350).";
-    return null;
-  }
-
-  function calcular(e) {
-    var N = NC(), o = normalizar(e || {});
-    var S = dep("AcoSecao", "./acosecao.js"), D = dep("AcoDim14762", "./acodim14762.js"), M = dep("AcoMateriais", "./acomateriais.js");
-    if (!S || !D || !M) return N.invalido("parede-steel-frame", "Faltam os motores de perfis formados a frio.");
-    var dm = MONTANTES[o.montante], sec = dm ? S.formadoFrio("Ue", { bw: dm.bw, bf: dm.bf, D: dm.D, t: dm.t, ri: dm.t }) : null, aco = M.aco(o.aco);
-    var erro = validar(o, sec, aco); if (erro) return N.invalido("parede-steel-frame", erro);
-    var B = N.novo("parede-steel-frame");
-    var Hm = o.H * 1000, sm = o.s / 1000, Lt = Hm / (o.trav + 1);
-
-    /* ------------------------------ montantes: C1 (uso principal) e C2 (vento principal) */
-    var combos = [{ id: "C1", nome: "1,4·g + 1,5·q + 1,4·0,6·vento", ng: (1.4 * o.g + 1.5 * o.q) * sm, w: 1.4 * 0.6 * o.p * sm },
-                  { id: "C2", nome: "1,4·g + 1,4·vento + 1,5·ψ0·q", ng: (1.4 * o.g + 1.5 * o.psi0 * o.q) * sm, w: 1.4 * o.p * sm }];
-    /* binário da força horizontal no montante da extremidade do painel (cálculo) */
-    var binario = o.V > 0 ? 1.4 * (o.V / o.nP) * o.H / o.Lp : 0;
-    var partes = o.duplo ? 2 : 1;
-    var casos = [];
-    combos.forEach(function (c) { casos.push({ peca: "corrente", c: c, N: c.ng, w: c.w }); });
-    if (binario > 0) combos.forEach(function (c) { casos.push({ peca: "extremidade", c: c, N: (c.ng + binario) / partes, w: c.w / partes }); });
-    var piores = {}, ordem = [];
-    casos.forEach(function (k) {
-      var NSd = k.N, wk = k.w, MSd = wk * o.H * o.H / 8, VSd = wk * o.H / 2;
-      var Nex = Math.PI * Math.PI * E * sec.Ix / (Hm * Hm) / 1000;
-      var B1 = NSd < Nex ? 1 / (1 - NSd / Nex) : Infinity;
-      k.MSd = MSd; k.B1 = B1; k.Mamp = MSd * B1; k.VSd = VSd; k.Nex = Nex;
-      var r = D.verificar(sec, aco, { N: -NSd, Mx: isFinite(B1) ? k.Mamp : 1e6, Vy: VSd }, { Lx: Hm, Ly: Lt, Lt: Lt }, {});
-      k.r = r;
-      r.verificacoes.forEach(function (v) {
-        var chave = k.peca + "|" + v.nome;
-        if (!piores[chave]) ordem.push(chave);
-        if (!piores[chave] || v.razao > piores[chave].v.razao) piores[chave] = { v: v, k: k };
-      });
-      (r.avisos || []).forEach(function (a) { B.aviso(a); });
-    });
-    var ROT = { corrente: "Montante", extremidade: "Montante de extremidade" + (o.duplo ? " (duplo)" : "") };
-    ordem.forEach(function (ch) {
-      var x = piores[ch], v = x.v;
-      /* a lista curta: flexo-compressão, compressão, flexão, cortante e esbeltez */
-      /* ⚠ a interação M + V tem outro nome no motor ("Momento fletor em x + cortante em y") e ficava de fora, mesmo reprovada.
-         O que passa de 1 aparece sempre, tenha o nome que tiver */
-      if (!/Flexo|Compressão|Flexão em x|Força cortante|\+ cortante/.test(v.nome) && !(v.razao > 1)) return;
-      B.ver(ROT[x.k.peca] + ": " + v.nome.charAt(0).toLowerCase() + v.nome.slice(1), v.solicitante, v.resistencia, v.unidade === "—" ? "" : v.unidade,
-        { item: v.item, obs: x.k.c.id + " · N = " + br(x.k.N, 2) + " kN · M = " + br(x.k.Mamp, 3) + " kN·m" });
-    });
-
-    /* ------------------------------ flecha do montante (vento característico) */
-    var wc = o.p * sm, delta = 5 * wc * Math.pow(Hm, 4) / (384 * E * sec.Ix);
-    if (o.p > 0) B.ver("Montante: flecha sob o vento característico", delta, Hm / o.flDiv, "mm", { item: "limite informado H/" + br(o.flDiv, 0), obs: "critério do projeto: conferir o do revestimento", soAviso: true });
-
-    /* ------------------------------ fita em X */
-    var fita = null, deslP = null, arr = 0;
-    if (o.V > 0) {
-      var th = Math.atan(o.H / o.Lp), Ld = Math.sqrt(o.H * o.H + o.Lp * o.Lp);
-      var T = 1.4 * (o.V / o.nP) / Math.cos(th);
-      var Ag = o.fitaB * o.fitaT, df = o.dParaf + 1.5, An = 0.9 * (Ag - o.nFuros * df * o.fitaT), gm = D.GAMA;
-      /* ⚠ Ct da CHAPA parafusada sai do mesmo motor das barras (NBR 14762, 9.6); com 1 parafuso por fileira, g = largura */
-      var ct = D.coefCt({ tipo: "parafusada", elemento: "chapa", d: o.dParaf, g: o.nFuros > 1 ? o.gParaf : o.fitaB, parafusosNaDirecao: o.nFil, mesmaSecao: o.nFil <= 1 }, sec, []);
-      var Ny = Ag * aco.fy / gm.tracEsc / 1000, Nu = ct.Ct * An * aco.fu / gm.tracRupLig / 1000;
-      fita = { T: T, th: th * 180 / Math.PI, Ld: Ld, NtRd: Math.min(Ny, Nu), Ny: Ny, Nu: Nu, Ag: Ag, An: An, Ct: ct.Ct, expr: ct.expr };
-      B.ver("Fita em X: tração", T, fita.NtRd, "kN", { item: "NBR 14762:2010, 9.6", obs: "escoamento " + br(Ny, 2) + " kN · ruptura na ligação " + br(Nu, 2) + " kN (Ct = " + br(ct.Ct, 2) + ": " + ct.expr + ")" });
-      deslP = (o.V / o.nP) * 1000 * Ld * 1000 / (E * Ag * Math.pow(Math.cos(th), 2));
-      B.ver("Painel contraventado: deslocamento no topo (só o alongamento da fita)", deslP, Hm / 300, "mm", { item: "limite adotado H/300", obs: "sem folga de parafuso nem deformação dos montantes", soAviso: true });
-      arr = Math.max(0, binario - 0.9 * o.g * sm / 2);
-    }
-
-    /* ------------------------------ quantidades (parede inteira) */
-    var nMont = Math.ceil(o.L * 1000 / o.s - 1e-9) + 1, nExtra = o.V > 0 && o.duplo ? 2 * o.nP : 0;
-    var mLin = sec.A * 7850e-6;                                                 /* kg/m */
-    var guia = { bw: dm.bw + 2, bf: 38, t: dm.t }, Ag2 = (guia.bw + 2 * guia.bf - 4 * guia.t) * guia.t, mGuia = Ag2 * 7850e-6;
-    var Qt = {
-      montantes: nMont + nExtra, montanteM: (nMont + nExtra) * o.H, montanteKg: (nMont + nExtra) * o.H * mLin,
-      guiaM: 2 * o.L, guiaKg: 2 * o.L * mGuia, travM: o.trav * o.L, travKg: o.trav * o.L * mGuia,
-      fitaM: fita ? 2 * fita.Ld * o.nP : 0, fitaKg: fita ? 2 * fita.Ld * o.nP * fita.Ag * 7850e-6 : 0
-    };
-    Qt.totalKg = Qt.montanteKg + Qt.guiaKg + Qt.travKg + Qt.fitaKg;
-
-    B.premissa("Cargas", "g = " + br(o.g, 2) + " kN/m · q = " + br(o.q, 2) + " kN/m no topo · vento " + br(o.p, 2) + " kN/m² · força horizontal " + br(o.V, 2) + " kN", "informadas");
-    B.premissa("Combinações", "1,4·g + 1,5·q + 1,4·0,6·W e 1,4·g + 1,4·W + 1,5·" + br(o.psi0, 1) + "·q", "NBR 8681 / NBR 14762");
-    B.premissa("Montante", "biapoiado, Kx = Ky = Kz = 1; travamento a cada " + br(Lt / 1000, 2) + " m; chapas de fechamento NÃO consideradas", "adotado");
-    if (fita) B.premissa("Ligação da fita", o.nFil + " fileira(s) de " + o.nFuros + " parafuso(s) Ø " + br(o.dParaf, 1) + " mm, espaçamento transversal " + br(o.gParaf, 0) + " mm; An = 0,9·(Ag − furos)", "informado");
-    B.premissa("Perfil", o.montante + " (NBR 15253), raio interno = t", "conferir a tabela do fabricante");
-    B.premissa("2ª ordem", "M ampliado por B1 = 1/(1 − N/Ne), Cm = 1", "NBR 8800, 4.9 (a NBR 14762 remete à 8800)");
-    B.pendencia("Parafusos, ligações e chumbadores não verificados" + (arr > 0 ? " (arrancamento de cálculo na extremidade do painel: " + br(arr, 1) + " kN)" : "") + ".");
-    B.pendencia("Furos de instalações na alma dos montantes não considerados: a conta é do perfil sem furo.");
-    B.pendencia("Arrancamento da cobertura pelo vento (sucção para cima) não calculado: aqui só entram cargas para baixo.");
-    if (o.V > 0) B.pendencia("Fita em uma face só: a excentricidade no montante da extremidade não foi considerada.");
-    B.pendencia("Vergas, aberturas e vigas de piso não calculadas nesta parede.");
-    B.norma("NBR 14762:2010"); B.norma("NBR 15253");
-
-    var piorC = null, piorE = null;
-    ordem.forEach(function (ch) { var x = piores[ch]; if (x.k.peca === "corrente") piorC = piorC == null ? x.v.razao : Math.max(piorC, x.v.razao); else piorE = piorE == null ? x.v.razao : Math.max(piorE, x.v.razao); });
-    return B.fechar({
-      assinatura: N.assinatura(e),
-      dados: { entrada: o, sec: sec, dm: dm, aco: aco, guia: guia, casos: casos.map(function (k) { return { peca: k.peca, c: k.c.id, N: k.N, w: k.w, MSd: k.MSd, B1: k.B1, Mamp: k.Mamp, VSd: k.VSd, razao: k.r.razao }; }),
-        piorCorrente: piorC, piorExtremidade: piorE, delta: delta, fita: fita, deslPainel: deslP, arrancamento: arr, quantidades: Qt, binario: binario }
-    });
-  }
-
-  var SteelFrame = { calcular: calcular, MONTANTES: MONTANTES };
-  global.SteelFrame = SteelFrame;
-  if (typeof module !== "undefined" && module.exports) module.exports = SteelFrame;
+/*RA:1b710440e68d36a2480e89e9ae574076:f68866a43167464e726cb2dc66c2304c*/
+(function (a) {
+"use strict";
+function b(l, m) { if (a[l]) return a[l]; if (typeof require === "function") { try { return require(m); } catch (n) { } } return null; }
+function c() { return b("NativCalc", "./nativcalc.js"); }
+function d(l, m) { if (l == null || l === "") return m; var n = Number(String(l).replace(",", ".")); return isFinite(n) ? n : m; }
+function e(l, m) { if (l == null || !isFinite(l)) return "-"; m = m == null ? 2 : m; return (Math.round(l * Math.pow(10, m)) / Math.pow(10, m)).toFixed(m).replace(".", ","); }
+var f = 200000;
+var g = {};
+[90, 140, 200].forEach(function (l) { [0.8, 0.95, 1.25].forEach(function (m) { g["Ue " + l + " x 40 x 12 x " + e(m, 2)] = { bw: l, bf: 40, D: 12, t: m }; }); });
+function h(l) {
+return {
+H: d(l.H, 0), L: d(l.L, 0), s: d(l.s, 600), montante: l.montante || "Ue 90 x 40 x 12 x 0,95", aco: l.aco || "NBR 7008-3 ZAR230",
+trav: Math.round(d(l.trav, 1)), g: d(l.g, 0), q: d(l.q, 0), psi0: d(l.psi0, 0.5), p: d(l.p, 0),
+V: d(l.V, 0), Lp: d(l.Lp, 0), nP: Math.round(d(l.nP, 1)), fitaB: d(l.fitaB, 80), fitaT: d(l.fitaT, 0.95),
+nFuros: Math.round(d(l.nFuros, 2)), nFil: Math.round(d(l.nFil, 3)), gParaf: d(l.gParaf, 40), dParaf: d(l.dParaf, 4.8), duplo: l.duplo !== "nao" && l.duplo !== false, flDiv: d(l.flDiv, 350)
+};
+}
+function i(l, m, n) {
+if (!(l.H >= 1 && l.H <= 6)) return "Altura da parede entre 1 e 6 m.";
+if (!(l.L >= 0.6 && l.L <= 30)) return "Comprimento da parede entre 0,6 e 30 m.";
+if (!(l.s >= 200 && l.s <= 600)) return "Espaçamento dos montantes entre 200 e 600 mm.";
+if (!m) return "Escolha o montante.";
+if (!n) return "Escolha o aço.";
+if (!(l.trav >= 0 && l.trav <= 4)) return "Linhas de travamento (bloqueadores): de 0 a 4.";
+if (!(l.g >= 0 && l.q >= 0 && l.p >= 0 && l.V >= 0)) return "As cargas não podem ser negativas.";
+if (!(l.g + l.q + l.p > 0)) return "Informe a carga vertical ou o vento.";
+if (l.V > 0 && !(l.Lp >= 0.6 && l.Lp <= l.L + 1e-9)) return "Informe a largura do painel contraventado (entre 0,6 m e o comprimento da parede).";
+if (l.V > 0 && !(l.nP >= 1 && l.nP * l.Lp <= l.L + 1e-9)) return "Os painéis contraventados não cabem no comprimento da parede.";
+if (l.V > 0 && !(l.nFuros >= 1 && l.nFil >= 1 && l.dParaf > 0 && l.fitaT > 0 && l.fitaB > l.nFuros * (l.dParaf + 1.5) && (l.nFuros === 1 || (l.gParaf >= 3 * l.dParaf && (l.nFuros - 1) * l.gParaf < l.fitaB)))) return "Confira a fita: a largura tem de comportar os parafusos, com espaçamento transversal de pelo menos 3 diâmetros.";
+if (!(l.flDiv > 0)) return "Limite de flecha: informe o divisor (ex.: 350 para H/350).";
+return null;
+}
+function j(l) {
+var m = c(), n = h(l || {});
+var o = b("AcoSecao", "./acosecao.js"), p = b("AcoDim14762", "./acodim14762.js"), q = b("AcoMateriais", "./acomateriais.js");
+if (!o || !p || !q) return m.invalido("parede-steel-frame", "Faltam os motores de perfis formados a frio.");
+var r = g[n.montante], s = r ? o.formadoFrio("Ue", { bw: r.bw, bf: r.bf, D: r.D, t: r.t, ri: r.t }) : null, t = q.aco(n.aco);
+var u = i(n, s, t); if (u) return m.invalido("parede-steel-frame", u);
+var v = m.novo("parede-steel-frame");
+var w = n.H * 1000, x = n.s / 1000, y = w / (n.trav + 1);
+var z = [{ id: "C1", nome: "1,4·g + 1,5·q + 1,4·0,6·vento", ng: (1.4 * n.g + 1.5 * n.q) * x, w: 1.4 * 0.6 * n.p * x },
+{ id: "C2", nome: "1,4·g + 1,4·vento + 1,5·ψ0·q", ng: (1.4 * n.g + 1.5 * n.psi0 * n.q) * x, w: 1.4 * n.p * x }];
+var A = n.V > 0 ? 1.4 * (n.V / n.nP) * n.H / n.Lp : 0;
+var B = n.duplo ? 2 : 1;
+var C = [];
+z.forEach(function (ca) { C.push({ peca: "corrente", c: ca, N: ca.ng, w: ca.w }); });
+if (A > 0) z.forEach(function (ca) { C.push({ peca: "extremidade", c: ca, N: (ca.ng + A) / B, w: ca.w / B }); });
+var D = {}, E = [];
+C.forEach(function (ca) {
+var da = ca.N, ea = ca.w, fa = ea * n.H * n.H / 8, ga = ea * n.H / 2;
+var ha = Math.PI * Math.PI * f * s.Ix / (w * w) / 1000;
+var ia = da < ha ? 1 / (1 - da / ha) : Infinity;
+ca.MSd = fa; ca.B1 = ia; ca.Mamp = fa * ia; ca.VSd = ga; ca.Nex = ha;
+var ja = p.verificar(s, t, { N: -da, Mx: isFinite(ia) ? ca.Mamp : 1e6, Vy: ga }, { Lx: w, Ly: y, Lt: y }, {});
+ca.r = ja;
+ja.verificacoes.forEach(function (ka) {
+var la = ca.peca + "|" + ka.nome;
+if (!D[la]) E.push(la);
+if (!D[la] || ka.razao > D[la].v.razao) D[la] = { v: ka, k: ca };
+});
+(ja.avisos || []).forEach(function (ka) { v.aviso(ka); });
+});
+var F = { corrente: "Montante", extremidade: "Montante de extremidade" + (n.duplo ? " (duplo)" : "") };
+E.forEach(function (ca) {
+var da = D[ca], ea = da.v;
+if (!/Flexo|Compressão|Flexão em x|Força cortante|\+ cortante/.test(ea.nome) && !(ea.razao > 1)) return;
+v.ver(F[da.k.peca] + ": " + ea.nome.charAt(0).toLowerCase() + ea.nome.slice(1), ea.solicitante, ea.resistencia, ea.unidade === "—" ? "" : ea.unidade,
+{ item: ea.item, obs: da.k.c.id + " · N = " + e(da.k.N, 2) + " kN · M = " + e(da.k.Mamp, 3) + " kN·m" });
+});
+var G = n.p * x, H = 5 * G * Math.pow(w, 4) / (384 * f * s.Ix);
+if (n.p > 0) v.ver("Montante: flecha sob o vento característico", H, w / n.flDiv, "mm", { item: "limite informado H/" + e(n.flDiv, 0), obs: "critério do projeto: conferir o do revestimento", soAviso: true });
+var I = null, J = null, K = 0;
+if (n.V > 0) {
+var L = Math.atan(n.H / n.Lp), M = Math.sqrt(n.H * n.H + n.Lp * n.Lp);
+var N = 1.4 * (n.V / n.nP) / Math.cos(L);
+var O = n.fitaB * n.fitaT, P = n.dParaf + 1.5, Q = 0.9 * (O - n.nFuros * P * n.fitaT), R = p.GAMA;
+var S = p.coefCt({ tipo: "parafusada", elemento: "chapa", d: n.dParaf, g: n.nFuros > 1 ? n.gParaf : n.fitaB, parafusosNaDirecao: n.nFil, mesmaSecao: n.nFil <= 1 }, s, []);
+var T = O * t.fy / R.tracEsc / 1000, U = S.Ct * Q * t.fu / R.tracRupLig / 1000;
+I = { T: N, th: L * 180 / Math.PI, Ld: M, NtRd: Math.min(T, U), Ny: T, Nu: U, Ag: O, An: Q, Ct: S.Ct, expr: S.expr };
+v.ver("Fita em X: tração", N, I.NtRd, "kN", { item: "NBR 14762:2010, 9.6", obs: "escoamento " + e(T, 2) + " kN · ruptura na ligação " + e(U, 2) + " kN (Ct = " + e(S.Ct, 2) + ": " + S.expr + ")" });
+J = (n.V / n.nP) * 1000 * M * 1000 / (f * O * Math.pow(Math.cos(L), 2));
+v.ver("Painel contraventado: deslocamento no topo (só o alongamento da fita)", J, w / 300, "mm", { item: "limite adotado H/300", obs: "sem folga de parafuso nem deformação dos montantes", soAviso: true });
+K = Math.max(0, A - 0.9 * n.g * x / 2);
+}
+var V = Math.ceil(n.L * 1000 / n.s - 1e-9) + 1, W = n.V > 0 && n.duplo ? 2 * n.nP : 0;
+var X = s.A * 7850e-6;
+var Y = { bw: r.bw + 2, bf: 38, t: r.t }, Z = (Y.bw + 2 * Y.bf - 4 * Y.t) * Y.t, _ = Z * 7850e-6;
+var $ = {
+montantes: V + W, montanteM: (V + W) * n.H, montanteKg: (V + W) * n.H * X,
+guiaM: 2 * n.L, guiaKg: 2 * n.L * _, travM: n.trav * n.L, travKg: n.trav * n.L * _,
+fitaM: I ? 2 * I.Ld * n.nP : 0, fitaKg: I ? 2 * I.Ld * n.nP * I.Ag * 7850e-6 : 0
+};
+$.totalKg = $.montanteKg + $.guiaKg + $.travKg + $.fitaKg;
+v.premissa("Cargas", "g = " + e(n.g, 2) + " kN/m · q = " + e(n.q, 2) + " kN/m no topo · vento " + e(n.p, 2) + " kN/m² · força horizontal " + e(n.V, 2) + " kN", "informadas");
+v.premissa("Combinações", "1,4·g + 1,5·q + 1,4·0,6·W e 1,4·g + 1,4·W + 1,5·" + e(n.psi0, 1) + "·q", "NBR 8681 / NBR 14762");
+v.premissa("Montante", "biapoiado, Kx = Ky = Kz = 1; travamento a cada " + e(y / 1000, 2) + " m; chapas de fechamento NÃO consideradas", "adotado");
+if (I) v.premissa("Ligação da fita", n.nFil + " fileira(s) de " + n.nFuros + " parafuso(s) Ø " + e(n.dParaf, 1) + " mm, espaçamento transversal " + e(n.gParaf, 0) + " mm; An = 0,9·(Ag − furos)", "informado");
+v.premissa("Perfil", n.montante + " (NBR 15253), raio interno = t", "conferir a tabela do fabricante");
+v.premissa("2ª ordem", "M ampliado por B1 = 1/(1 − N/Ne), Cm = 1", "NBR 8800, 4.9 (a NBR 14762 remete à 8800)");
+v.pendencia("Parafusos, ligações e chumbadores não verificados" + (K > 0 ? " (arrancamento de cálculo na extremidade do painel: " + e(K, 1) + " kN)" : "") + ".");
+v.pendencia("Furos de instalações na alma dos montantes não considerados: a conta é do perfil sem furo.");
+v.pendencia("Arrancamento da cobertura pelo vento (sucção para cima) não calculado: aqui só entram cargas para baixo.");
+if (n.V > 0) v.pendencia("Fita em uma face só: a excentricidade no montante da extremidade não foi considerada.");
+v.pendencia("Vergas, aberturas e vigas de piso não calculadas nesta parede.");
+v.norma("NBR 14762:2010"); v.norma("NBR 15253");
+var aa = null, ba = null;
+E.forEach(function (ca) { var da = D[ca]; if (da.k.peca === "corrente") aa = aa == null ? da.v.razao : Math.max(aa, da.v.razao); else ba = ba == null ? da.v.razao : Math.max(ba, da.v.razao); });
+return v.fechar({
+assinatura: m.assinatura(l),
+dados: { entrada: n, sec: s, dm: r, aco: t, guia: Y, casos: C.map(function (ca) { return { peca: ca.peca, c: ca.c.id, N: ca.N, w: ca.w, MSd: ca.MSd, B1: ca.B1, Mamp: ca.Mamp, VSd: ca.VSd, razao: ca.r.razao }; }),
+piorCorrente: aa, piorExtremidade: ba, delta: H, fita: I, deslPainel: J, arrancamento: K, quantidades: $, binario: A }
+});
+}
+var k = { calcular: j, MONTANTES: g };
+a.SteelFrame = k;
+if (typeof module !== "undefined" && module.exports) module.exports = k;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

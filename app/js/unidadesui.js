@@ -1,193 +1,152 @@
-/* =====================================================================
- * unidadesui.js — O CAMPO COM UNIDADE (tela, ES5). 14/10/2026.
- *
- * Um <input> marcado com data-grandeza="forca" (ou momento, linear,
- * superficie, tensao, peso) ganha, sozinho, um SELETOR de unidade ao lado
- * (kN · kgf · tf; kN·m · kgf·m · tf·m; kN/m² · kgf/m² · tf/m² …) e aceita a
- * unidade digitada ("2 tf", "2000 kgf", "2.000 kg"). Embaixo, discreto, o
- * valor que vai para o cálculo ("= 19,61 kN"); em kN, a equivalência
- * ("≈ 2,00 tf"). Conversão pelo js/unidades.js (g = 9,80665 m/s²).
- *
- * CONTRATO COM AS TELAS (mexer o mínimo):
- *   · a tela continua escrevendo o valor em kN no value do input (o modelo e
- *     os projetos salvos continuam em kN) e só marca data-grandeza;
- *   · a tela lê o campo por UnidadesUI.texto(el): devolve o valor NA UNIDADE
- *     INTERNA como texto com vírgula ("19,6133"), que o num() de cada tela já
- *     entende; campo sem data-grandeza → el.value, sem mudança nenhuma;
- *   · texto inválido ou de outra grandeza ("2 tf·m" num campo de força)
- *     devolve o texto cru (a tela acusa "Número inválido" como sempre) e o
- *     campo mostra o motivo embaixo, em vermelho.
- * Liga sozinho: um MutationObserver acha os inputs marcados que entram na
- * página (diálogos, telas redesenhadas). A unidade escolhida fica gravada
- * por usuário e por grandeza (localStorage, sempre em try/catch).
- * ⚠ O "change" do próprio input roda antes do da tela (fase alvo × bolha):
- *   é ali que "2 tf" vira "2" com o seletor em tf.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var doc = global.document;
-  function U() { return global.Unidades || null; }
-  var SEL = "input[data-grandeza],select[data-grandeza]";
-  var PREF = "orcapro:unidades:";
-
-  function usuario() { try { var u = global.Auth && Auth.usuario ? Auth.usuario() : null; return String((u && (u.id || u.uid || u.email)) || "anon"); } catch (e) { return "anon"; } }
-  function chave(g) { return PREF + usuario() + ":" + g; }
-  function pref(g) { try { var v = global.localStorage.getItem(chave(g)); var Gd = U() && U().GRANDEZAS[g]; return v && Gd && Gd.unidades[v] != null ? v : null; } catch (e) { return null; } }
-  function gravar(g, u) { try { global.localStorage.setItem(chave(g), u); } catch (e) {} }
-
-  /* o valor que a tela escreveu (em kN, sem milhar, vírgula ou ponto decimal) */
-  function numSimples(s) { s = String(s == null ? "" : s).trim().replace(/[−–]/g, "-"); if (!s) return null; var n = Number(s.replace(",", ".")); return isFinite(n) ? n : NaN; }
-  /* número para o campo: milhar com ponto, vírgula decimal, zeros aparados, "-" de teclado */
-  function fmtCampo(x, u) {
-    if (x == null || !isFinite(x)) return "";
-    var casas = /^(kgf|N|Pa)/.test(u) && !/^N\/mm²/.test(u) ? 2 : 4;
-    return U().numeroBR(x, casas, { aparar: true, menos: "-" });
-  }
-  function css() {
-    if (!doc || doc.getElementById("un-ui-css")) return;
-    var s = doc.createElement("style"); s.id = "un-ui-css";
-    s.textContent = ".un-campo{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;width:100%}" +
-      ".un-campo>input{flex:1 1 64px;min-width:0}" +
-      ".un-campo select.un-sel{flex:0 0 auto;width:auto;min-width:0;max-width:none;height:auto;min-height:28px;padding:0 4px;font:inherit;font-size:12px;border:1px solid var(--linha,#c9d3dd);border-radius:6px;background:var(--surface,#fff);color:var(--texto,#1d2733);cursor:pointer}" +
-      ".un-campo select.un-sel:focus-visible{outline:2px solid #0d6ebd;outline-offset:1px}" +
-      ".un-campo .un-eq{flex:1 0 100%;font-size:11px;line-height:1.3;color:var(--texto-2,#5b6774);min-height:0}" +
-      ".un-campo .un-eq:empty{display:none}.un-campo .un-eq.erro{color:#c81e25}.un-campo .un-eq.aviso{color:#8a5a00}" +
-      ".mc-in .un-campo{padding-right:4px}.mc-in .un-campo .un-eq{padding:0 0 3px 10px}";
-    (doc.head || doc.documentElement).appendChild(s);
-  }
-
-  /* ------------------------------------------------------------ valor do campo */
-  function estado(el) { return el && el.__un ? el.__un : null; }
-  function valorInterno(el) {
-    var e = estado(el), Un = U(); if (!e || !Un) return numSimples(el && el.value);
-    if (el.value === e.texto) return e.valor;
-    var r = Un.ler(el.value, e.g, e.u);
-    if (r.ok) return r.valor;
-    return r.vazio ? null : NaN;
-  }
-  /* para a tela: o valor em kN como texto com vírgula ("19,6133"); campo comum → el.value */
-  function texto(el) {
-    if (!el || !el.getAttribute || !el.getAttribute("data-grandeza")) return el ? el.value : "";
-    if (!estado(el) || el.tagName === "SELECT") return el.value;
-    var v = valorInterno(el);
-    if (v == null) return "";
-    if (!isFinite(v)) return el.value;
-    return String(v).replace(".", ",");
-  }
-
-  function dica(el) {
-    var e = estado(el), Un = U(); if (!e || !e.eq) return;
-    var r = Un.ler(el.value, e.g, e.u), Gd = Un.GRANDEZAS[e.g], t = "", cls = "un-eq";
-    if (el.value === e.texto && e.valor != null && isFinite(e.valor)) r = { ok: true, valor: e.valor, unidade: e.u, aviso: null };
-    if (r.ok) {
-      if (r.unidade !== Gd.interna) t = "= " + Un.formatar(r.valor, e.g, Gd.interna, { casas: 2 }) + " no cálculo";
-      else if (r.valor) t = "≈ " + Un.formatar(r.valor, e.g, "tecnica");
-      if (r.aviso) { t += (t ? " · " : "") + r.aviso; cls += " aviso"; }
-    } else if (!r.vazio) { t = r.motivo || "Valor inválido."; cls += " erro"; }
-    e.eq.className = cls; e.eq.textContent = t;
-    el.setAttribute("aria-invalid", !r.ok && !r.vazio ? "true" : "false");
-  }
-  function mostrarEm(el, u) {
-    var e = estado(el), Un = U(); if (!e || !Un || e.u === u) return;
-    var v = valorInterno(el);
-    e.u = u; e.sel.value = u;
-    if (v != null && isFinite(v)) { el.value = fmtCampo(Un.converter(v, e.g, Un.GRANDEZAS[e.g].interna, u), u); e.valor = v; e.texto = el.value; }
-    dica(el);
-  }
-  /* "2 tf" digitado: o seletor vai para tf e o campo fica "2" */
-  function normalizar(el) {
-    var e = estado(el), Un = U(); if (!e || !Un) return;
-    var r = Un.ler(el.value, e.g, e.u);
-    if (r.ok) {
-      var Gd = Un.GRANDEZAS[e.g];
-      if (r.unidade !== e.u) {
-        if (Gd.seletor.indexOf(r.unidade) >= 0) { e.u = r.unidade; e.sel.value = r.unidade; el.value = fmtCampo(r.numero, r.unidade); gravar(e.g, r.unidade); }
-        else el.value = fmtCampo(Un.converter(r.valor, e.g, Gd.interna, e.u), e.u);
-      }
-      e.valor = r.valor; e.texto = el.value;
-    }
-    dica(el);
-  }
-
-  /* o rótulo do campo dizia a unidade ("Fy (kN, − para baixo)", "g (kN/m²)"): o seletor passa a dizer */
-  function limparRotulo(el, interna) {
-    var lb = el.closest ? el.closest("label") : null; if (!lb) return;
-    var esc = interna.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
-    function limpar(n) { if (n.nodeType === 3 && n.nodeValue.indexOf(interna) >= 0) n.nodeValue = n.nodeValue.replace(new RegExp("\\s*\\(" + esc + "\\)"), "").replace(new RegExp("\\(" + esc + ",\\s*"), "("); }
-    /* o texto direto do <label> ou o do <span> do rótulo (diálogo das peças prontas e dos acessos) */
-    for (var n = lb.firstChild; n; n = n.nextSibling) {
-      if (n.nodeType === 3) limpar(n);
-      else if (n.nodeType === 1 && n.tagName === "SPAN" && !/un-campo/.test(n.className || "")) for (var m = n.firstChild; m; m = m.nextSibling) limpar(m);
-    }
-  }
-
-  /* <select data-grandeza> de valores da norma ("2,0 kN/m — atividade industrial"): cada opção ganha a
-     equivalência técnica logo depois do valor ("2,0 kN/m (≈ 204 kgf/m) — …"); o value não muda */
-  function anotarOpcoes(el, g) {
-    var Un = U(), Gd = Un.GRANDEZAS[g]; el.__un = { g: g, select: true };
-    var simb = Object.keys(Gd.unidades).filter(function (u) { return /^(kN|N|kPa|MPa)/.test(u); }).sort(function (a, b) { return b.length - a.length; });
-    var re = new RegExp("([+\\-−]?\\d+(?:,\\d+)?)\\s*(" + simb.map(function (s) { return s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); }).join("|") + ")(?![\\wÀ-ÿ²³·/])");
-    [].slice.call(el.options).forEach(function (o) {
-      var t = o.textContent, m = re.exec(t); if (!m || /≈/.test(t)) return;
-      var v = Un.lerNumero(m[1]) * Gd.unidades[m[2]]; if (!isFinite(v) || !v) return;
-      var fim = m.index + m[0].length;
-      o.textContent = t.slice(0, fim) + " (≈ " + Un.formatar(v, g, "tecnica") + ")" + t.slice(fim);
-    });
-    return true;
-  }
-  function ligar(el) {
-    var Un = U(); if (!Un || !el || el.__un || el.type === "checkbox" || el.type === "hidden") return false;
-    var g = el.getAttribute("data-grandeza"), Gd = Un.GRANDEZAS[g]; if (!Gd) return false;
-    if (el.tagName === "SELECT") return anotarOpcoes(el, g);
-    css();
-    var v0 = numSimples(el.value), u = pref(g) || Gd.interna;
-    var box = doc.createElement("span"); box.className = "un-campo";
-    var sel = doc.createElement("select"); sel.className = "un-sel"; sel.setAttribute("aria-label", "Unidade de " + Gd.nome); sel.setAttribute("data-un-sel", g);
-    sel.title = "Unidade — o cálculo é em " + Gd.interna + "; 1 kgf = 9,80665 N";
-    Gd.seletor.forEach(function (x) { var o = doc.createElement("option"); o.value = x; o.textContent = x; sel.appendChild(o); });
-    var eq = doc.createElement("small"); eq.className = "un-eq"; eq.setAttribute("aria-live", "polite"); eq.setAttribute("data-un-eq", g);
-    el.parentNode.insertBefore(box, el); box.appendChild(el); box.appendChild(sel); box.appendChild(eq);
-    var irmao = box.nextElementSibling; if (irmao && /(^|\s)mc-un(\s|$)/.test(irmao.className || "")) irmao.style.display = "none";
-    limparRotulo(el, Gd.interna);
-    el.__un = { g: g, u: Gd.interna, sel: sel, eq: eq, valor: isFinite(v0) ? v0 : null, texto: el.value };
-    sel.value = Gd.interna;
-    if (u !== Gd.interna) mostrarEm(el, u); else dica(el);
-    el.addEventListener("input", function () { dica(el); });
-    el.addEventListener("change", function () { normalizar(el); });
-    sel.addEventListener("change", function (ev) {
-      ev.stopPropagation();
-      var novo = sel.value; mostrarEm(el, novo); gravar(g, novo);
-      /* os outros campos da mesma grandeza na tela seguem a escolha */
-      if (doc) [].slice.call(doc.querySelectorAll('input[data-grandeza="' + g + '"]')).forEach(function (o) { if (o !== el && estado(o)) mostrarEm(o, novo); });
-    });
-    return true;
-  }
-  function ligarEm(raiz) {
-    if (!raiz || !U()) return 0; var n = 0;
-    if (raiz.nodeType === 1 && raiz.matches && raiz.matches(SEL)) { if (ligar(raiz)) n++; }
-    if (raiz.querySelectorAll) [].slice.call(raiz.querySelectorAll(SEL)).forEach(function (el) { if (ligar(el)) n++; });
-    return n;
-  }
-  var obs = null;
-  function iniciar() {
-    if (!doc || obs || typeof global.MutationObserver !== "function") return;
-    obs = new global.MutationObserver(function (lista) {
-      for (var i = 0; i < lista.length; i++) {
-        var ad = lista[i].addedNodes;
-        for (var k = 0; k < ad.length; k++) { var nd = ad[k]; if (nd.nodeType === 1 && (nd.tagName === "INPUT" || nd.tagName === "SELECT" ? nd.hasAttribute("data-grandeza") : nd.querySelector && nd.querySelector(SEL))) ligarEm(nd); }
-      }
-    });
-    obs.observe(doc.documentElement, { childList: true, subtree: true });
-    ligarEm(doc.documentElement);
-  }
-
-  var UnidadesUI = {
-    ligar: ligar, ligarEm: ligarEm, texto: texto, valor: valorInterno, iniciar: iniciar,
-    unidade: function (el) { var e = estado(el); return e ? e.u : null; },
-    preferida: function (g) { return pref(g); },
-    escolher: function (g, u) { var Gd = U() && U().GRANDEZAS[g]; if (!Gd || Gd.unidades[u] == null) return false; gravar(g, u); if (doc) [].slice.call(doc.querySelectorAll('input[data-grandeza="' + g + '"]')).forEach(function (o) { if (estado(o)) mostrarEm(o, u); }); return true; }
-  };
-  global.UnidadesUI = UnidadesUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = UnidadesUI;
-  if (doc) { if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", iniciar); else iniciar(); }
+/*RA:1bc28d80279537a352788052b16efc5a:2489e03fe1b4a4680aafaba73e9521f1*/
+(function (a) {
+"use strict";
+var b = a.document;
+function c() { return a.Unidades || null; }
+var d = "input[data-grandeza],select[data-grandeza]";
+var e = "orcapro:unidades:";
+function f() { try { var z = a.Auth && Auth.usuario ? Auth.usuario() : null; return String((z && (z.id || z.uid || z.email)) || "anon"); } catch (A) { return "anon"; } }
+function g(z) { return e + f() + ":" + z; }
+function h(z) { try { var A = a.localStorage.getItem(g(z)); var B = c() && c().GRANDEZAS[z]; return A && B && B.unidades[A] != null ? A : null; } catch (C) { return null; } }
+function i(z, A) { try { a.localStorage.setItem(g(z), A); } catch (B) {} }
+function j(z) { z = String(z == null ? "" : z).trim().replace(/[−–]/g, "-"); if (!z) return null; var A = Number(z.replace(",", ".")); return isFinite(A) ? A : NaN; }
+function k(z, A) {
+if (z == null || !isFinite(z)) return "";
+var B = /^(kgf|N|Pa)/.test(A) && !/^N\/mm²/.test(A) ? 2 : 4;
+return c().numeroBR(z, B, { aparar: true, menos: "-" });
+}
+function l() {
+if (!b || b.getElementById("un-ui-css")) return;
+var z = b.createElement("style"); z.id = "un-ui-css";
+z.textContent = ".un-campo{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;width:100%}" +
+".un-campo>input{flex:1 1 64px;min-width:0}" +
+".un-campo select.un-sel{flex:0 0 auto;width:auto;min-width:0;max-width:none;height:auto;min-height:28px;padding:0 4px;font:inherit;font-size:12px;border:1px solid var(--linha,#c9d3dd);border-radius:6px;background:var(--surface,#fff);color:var(--texto,#1d2733);cursor:pointer}" +
+".un-campo select.un-sel:focus-visible{outline:2px solid #0d6ebd;outline-offset:1px}" +
+".un-campo .un-eq{flex:1 0 100%;font-size:11px;line-height:1.3;color:var(--texto-2,#5b6774);min-height:0}" +
+".un-campo .un-eq:empty{display:none}.un-campo .un-eq.erro{color:#c81e25}.un-campo .un-eq.aviso{color:#8a5a00}" +
+".mc-in .un-campo{padding-right:4px}.mc-in .un-campo .un-eq{padding:0 0 3px 10px}";
+(b.head || b.documentElement).appendChild(z);
+}
+function m(z) { return z && z.__un ? z.__un : null; }
+function n(z) {
+var A = m(z), B = c(); if (!A || !B) return j(z && z.value);
+if (z.value === A.texto) return A.valor;
+var C = B.ler(z.value, A.g, A.u);
+if (C.ok) return C.valor;
+return C.vazio ? null : NaN;
+}
+function o(z) {
+if (!z || !z.getAttribute || !z.getAttribute("data-grandeza")) return z ? z.value : "";
+if (!m(z) || z.tagName === "SELECT") return z.value;
+var A = n(z);
+if (A == null) return "";
+if (!isFinite(A)) return z.value;
+return String(A).replace(".", ",");
+}
+function p(z) {
+var A = m(z), B = c(); if (!A || !A.eq) return;
+var C = B.ler(z.value, A.g, A.u), D = B.GRANDEZAS[A.g], E = "", F = "un-eq";
+if (z.value === A.texto && A.valor != null && isFinite(A.valor)) C = { ok: true, valor: A.valor, unidade: A.u, aviso: null };
+if (C.ok) {
+if (C.unidade !== D.interna) E = "= " + B.formatar(C.valor, A.g, D.interna, { casas: 2 }) + " no cálculo";
+else if (C.valor) E = "≈ " + B.formatar(C.valor, A.g, "tecnica");
+if (C.aviso) { E += (E ? " · " : "") + C.aviso; F += " aviso"; }
+} else if (!C.vazio) { E = C.motivo || "Valor inválido."; F += " erro"; }
+A.eq.className = F; A.eq.textContent = E;
+z.setAttribute("aria-invalid", !C.ok && !C.vazio ? "true" : "false");
+}
+function q(z, A) {
+var B = m(z), C = c(); if (!B || !C || B.u === A) return;
+var D = n(z);
+B.u = A; B.sel.value = A;
+if (D != null && isFinite(D)) { z.value = k(C.converter(D, B.g, C.GRANDEZAS[B.g].interna, A), A); B.valor = D; B.texto = z.value; }
+p(z);
+}
+function r(z) {
+var A = m(z), B = c(); if (!A || !B) return;
+var C = B.ler(z.value, A.g, A.u);
+if (C.ok) {
+var D = B.GRANDEZAS[A.g];
+if (C.unidade !== A.u) {
+if (D.seletor.indexOf(C.unidade) >= 0) { A.u = C.unidade; A.sel.value = C.unidade; z.value = k(C.numero, C.unidade); i(A.g, C.unidade); }
+else z.value = k(B.converter(C.valor, A.g, D.interna, A.u), A.u);
+}
+A.valor = C.valor; A.texto = z.value;
+}
+p(z);
+}
+function s(z, A) {
+var B = z.closest ? z.closest("label") : null; if (!B) return;
+var C = A.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+function D(G) { if (G.nodeType === 3 && G.nodeValue.indexOf(A) >= 0) G.nodeValue = G.nodeValue.replace(new RegExp("\\s*\\(" + C + "\\)"), "").replace(new RegExp("\\(" + C + ",\\s*"), "("); }
+for (var E = B.firstChild; E; E = E.nextSibling) {
+if (E.nodeType === 3) D(E);
+else if (E.nodeType === 1 && E.tagName === "SPAN" && !/un-campo/.test(E.className || "")) for (var F = E.firstChild; F; F = F.nextSibling) D(F);
+}
+}
+function t(z, A) {
+var B = c(), C = B.GRANDEZAS[A]; z.__un = { g: A, select: true };
+var D = Object.keys(C.unidades).filter(function (F) { return /^(kN|N|kPa|MPa)/.test(F); }).sort(function (F, G) { return G.length - F.length; });
+var E = new RegExp("([+\\-−]?\\d+(?:,\\d+)?)\\s*(" + D.map(function (F) { return F.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"); }).join("|") + ")(?![\\wÀ-ÿ²³·/])");
+[].slice.call(z.options).forEach(function (F) {
+var G = F.textContent, H = E.exec(G); if (!H || /≈/.test(G)) return;
+var I = B.lerNumero(H[1]) * C.unidades[H[2]]; if (!isFinite(I) || !I) return;
+var J = H.index + H[0].length;
+F.textContent = G.slice(0, J) + " (≈ " + B.formatar(I, A, "tecnica") + ")" + G.slice(J);
+});
+return true;
+}
+function u(z) {
+var A = c(); if (!A || !z || z.__un || z.type === "checkbox" || z.type === "hidden") return false;
+var B = z.getAttribute("data-grandeza"), C = A.GRANDEZAS[B]; if (!C) return false;
+if (z.tagName === "SELECT") return t(z, B);
+l();
+var D = j(z.value), E = h(B) || C.interna;
+var F = b.createElement("span"); F.className = "un-campo";
+var G = b.createElement("select"); G.className = "un-sel"; G.setAttribute("aria-label", "Unidade de " + C.nome); G.setAttribute("data-un-sel", B);
+G.title = "Unidade — o cálculo é em " + C.interna + "; 1 kgf = 9,80665 N";
+C.seletor.forEach(function (J) { var K = b.createElement("option"); K.value = J; K.textContent = J; G.appendChild(K); });
+var H = b.createElement("small"); H.className = "un-eq"; H.setAttribute("aria-live", "polite"); H.setAttribute("data-un-eq", B);
+z.parentNode.insertBefore(F, z); F.appendChild(z); F.appendChild(G); F.appendChild(H);
+var I = F.nextElementSibling; if (I && /(^|\s)mc-un(\s|$)/.test(I.className || "")) I.style.display = "none";
+s(z, C.interna);
+z.__un = { g: B, u: C.interna, sel: G, eq: H, valor: isFinite(D) ? D : null, texto: z.value };
+G.value = C.interna;
+if (E !== C.interna) q(z, E); else p(z);
+z.addEventListener("input", function () { p(z); });
+z.addEventListener("change", function () { r(z); });
+G.addEventListener("change", function (J) {
+J.stopPropagation();
+var K = G.value; q(z, K); i(B, K);
+if (b) [].slice.call(b.querySelectorAll('input[data-grandeza="' + B + '"]')).forEach(function (L) { if (L !== z && m(L)) q(L, K); });
+});
+return true;
+}
+function v(z) {
+if (!z || !c()) return 0; var A = 0;
+if (z.nodeType === 1 && z.matches && z.matches(d)) { if (u(z)) A++; }
+if (z.querySelectorAll) [].slice.call(z.querySelectorAll(d)).forEach(function (B) { if (u(B)) A++; });
+return A;
+}
+var w = null;
+function x() {
+if (!b || w || typeof a.MutationObserver !== "function") return;
+w = new a.MutationObserver(function (z) {
+for (var A = 0; A < z.length; A++) {
+var B = z[A].addedNodes;
+for (var C = 0; C < B.length; C++) { var D = B[C]; if (D.nodeType === 1 && (D.tagName === "INPUT" || D.tagName === "SELECT" ? D.hasAttribute("data-grandeza") : D.querySelector && D.querySelector(d))) v(D); }
+}
+});
+w.observe(b.documentElement, { childList: true, subtree: true });
+v(b.documentElement);
+}
+var y = {
+ligar: u, ligarEm: v, texto: o, valor: n, iniciar: x,
+unidade: function (z) { var A = m(z); return A ? A.u : null; },
+preferida: function (z) { return h(z); },
+escolher: function (z, A) { var B = c() && c().GRANDEZAS[z]; if (!B || B.unidades[A] == null) return false; i(z, A); if (b) [].slice.call(b.querySelectorAll('input[data-grandeza="' + z + '"]')).forEach(function (C) { if (m(C)) q(C, A); }); return true; }
+};
+a.UnidadesUI = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
+if (b) { if (b.readyState === "loading") b.addEventListener("DOMContentLoaded", x); else x(); }
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

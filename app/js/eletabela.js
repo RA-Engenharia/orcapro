@@ -1,127 +1,107 @@
-/* =====================================================================
- * eletabela.js: a TABELA das pranchas elétricas (pedido 244, 28/12/2026). ES5. Global: EleTabela.
- *
- * ⚠ POR QUÊ: as folhas tinham quatro desenhos de tabela (grade cinza, título em caixa no meio, célula colorida, texto cortado com "…") e
- *   pareciam planilha colada no desenho. Aqui é um só: título em negrito à esquerda com filete, cabeçalho em negrito com a unidade menor
- *   em cinza, SEM grade (fio fino só entre as linhas, fio forte sob o cabeçalho e sobre o total), número à direita pela vírgula, texto à
- *   esquerda, grupo como subtítulo, zero vira traço e texto NUNCA é cortado (quebra em linhas).
- *
- * EleTabela.desenhar(D, A0, x, y, t) -> y de baixo
- *   D  = desenho do js/acopranchas.js (ou o "escalado"/"com piso" da prancha fundida: só linha, ponto, texto e traco são usados)
- *   A0 = AcoPranchas (largTexto e quebrar)
- *   t  = { titulo, w (largura total, mm), h (letra do corpo; 2,2), cam (camada dos fios finos, para o DXF),
- *          cols:   [{ w (fração se todas <= 1, senão mm), t, un, al: "E"|"C"|"D"|"V", marca: cor do ponto no cabeçalho }],
- *          grupos: [{ de, ate, t }]  (linha de cima do cabeçalho),
- *          linhas: [{ c: [texto], sub: "Subtítulo do grupo", total: true, pend: [bool], attr }] }
- *   al "V" = alinhado pela vírgula (coluna com casas diferentes); "D"/"V"/"C" trocam zero por traço.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var COR = { tinta: "#1f2328", cinza: "#6b7280", fio: "#b8bec6", pend: "#c00000" };
-  var PADX = 1.3, LH = 1.34;
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function escreve(D, x, y, s, h, o) {
-    o = o || {}; var q = { al: o.al, meio: true, peso: o.forte ? 0.7 : 0, cor: o.cor || COR.tinta, attr: (o.attr || "") + ' data-cam="' + (o.cor === COR.pend ? "ELE-PEND" : "ELE-TEXTO") + '"' };
-    return D.texto(x, y, s, h, q);
-  }
-  function fio(D, x1, x2, y, cam) { D.linha(x1, y, x2, y, cam, ' data-cam="' + cam + '"'); }
-  function ehZero(s) { return /^0(,0+)?(\s*(W|VA|A|m|un|%))?$/.test(s); }
-  /* o negrito do Arial é ~7% mais largo que o medido pela letra fina */
-  function larg(A0, s, h, forte) { return A0.largTexto(s, h) * (forte ? 1.09 : 1.02); }
-  function quebra(A0, s, h, w, forte) {
-    var out = []; txt(s).split("\n").forEach(function (p) { A0.quebrar(p, h, w / (forte ? 1.09 : 1.02)).forEach(function (l) { out.push(l); }); });
-    return out.length ? out : [""];
-  }
-  /* larguras: nenhuma palavra ou número pode ficar maior que a coluna; o que falta sai da coluna de texto mais larga */
-  function larguras(A0, t, h) {
-    var cols = t.cols, fr = cols.every(function (c) { return !(c.w > 1); }), W = t.w;
-    var ws = cols.map(function (c) { return fr ? c.w * W : c.w; });
-    if (!fr) W = ws.reduce(function (a, b) { return a + b; }, 0);
-    var min = cols.map(function (c, i) {
-      var m = 0;
-      (txt(c.t) + " " + txt(c.un)).split(/\s+/).forEach(function (p) { if (p) m = Math.max(m, larg(A0, p, h, true) + (c.marca ? 2.2 : 0)); });
-      arr(t.linhas).forEach(function (l) { if (l.sub != null) return; txt(l.c[i]).split(/\s+/).forEach(function (p) { if (p) m = Math.max(m, larg(A0, p, h, l.total)); }); });
-      return m + 2 * PADX + 0.3;
-    });
-    var falta = 0; ws.forEach(function (w, i) { if (w < min[i]) { falta += min[i] - w; ws[i] = min[i]; } });
-    var volta = 0;
-    while (falta > 0.01 && volta++ < 40) {
-      var best = -1, sobra = 0;
-      cols.forEach(function (c, i) { var s = ws[i] - min[i]; if (c.al === "E" && s > sobra) { sobra = s; best = i; } });
-      if (best < 0) cols.forEach(function (c, i) { var s = ws[i] - min[i]; if (s > sobra) { sobra = s; best = i; } });
-      if (best < 0) break;
-      var tira = Math.min(sobra, falta); ws[best] -= tira; falta -= tira;
-    }
-    return ws;
-  }
-  function desenhar(D, A0, x, y, t) {
-    var h = t.h || 2.2, lh = h * LH, cam = t.cam || "ELE-TAB-FIO", cols = t.cols, ws = larguras(A0, t, h), xs = [x], i;
-    for (i = 0; i < ws.length; i++) xs.push(xs[i] + ws[i]);
-    var xf = xs[xs.length - 1];
-    function ax(al, i0, i1) { return al === "D" || al === "V" ? xs[i1 + 1] - PADX : al === "C" ? (xs[i0] + xs[i1 + 1]) / 2 : xs[i0] + PADX; }
-    function an(al) { return al === "D" || al === "V" ? "D" : al === "C" ? "C" : "E"; }
-    if (t.titulo) {
-      quebra(A0, t.titulo, 3.0, xf - x, true).forEach(function (s, k) { escreve(D, x, y + 2.1 + k * 4, s, 3.0, { forte: true }); if (k) y += 4; });
-      y += 5.0; fio(D, x, xf, y, "ELE-TAB-FORTE"); y += 0.6;
-    }
-    if (arr(t.grupos).length) {
-      t.grupos.forEach(function (g) {
-        escreve(D, (xs[g.de] + xs[g.ate + 1]) / 2, y + 2.2, g.t, h, { al: "C", forte: true });
-        fio(D, xs[g.de] + 0.8, xs[g.ate + 1] - 0.8, y + 4.2, cam);
-      });
-      y += 4.4;
-    }
-    if (cols.some(function (c) { return c.t || c.un; })) {
-      var nomes = cols.map(function (c, k) { return c.t ? quebra(A0, c.t, h, ws[k] - 2 * PADX - (c.marca ? 2.2 : 0), true) : []; });
-      var nl = Math.max.apply(null, nomes.map(function (q) { return q.length; }).concat([1])), temUn = cols.some(function (c) { return c.un; });
-      var hc = nl * lh + (temUn ? 2.0 * LH : 0) + 1.4, base = y + hc - 0.7;
-      cols.forEach(function (c, k) {
-        var xx = ax(c.al, k, k), al = an(c.al), yb = base - (temUn ? 2.0 * LH : 0);
-        /* o nome antes da unidade: quem lê o SVG (e a busca no PDF) acha "Fluxo (lm)" junto */
-        nomes[k].forEach(function (s0, q) { escreve(D, xx, yb - lh / 2 - (nomes[k].length - 1 - q) * lh, s0, h, { al: al, forte: true }); });
-        if (c.un) escreve(D, xx, base - 2.0 * LH / 2, c.un, 2.0, { al: al, cor: COR.cinza });
-        if (c.marca && nomes[k].length) {
-          var wt = larg(A0, nomes[k][0], h, true), xm = al === "D" ? xx - wt - 1.3 : al === "C" ? xx - wt / 2 - 1.3 : xx - 0.4;
-          D.ponto(xm, yb - lh / 2 - (nomes[k].length - 1) * lh, 0.75, c.marca);
-        }
-      });
-      y += hc; fio(D, x, xf, y, "ELE-TAB-FORTE");
-    }
-    /* a casa decimal de cada coluna "V": o que vem depois da vírgula ocupa o mesmo espaço em todas as linhas */
-    var frac = cols.map(function (c, k) {
-      if (c.al !== "V") return 0; var m = 0;
-      arr(t.linhas).forEach(function (l) { if (l.sub != null) return; var s = txt(l.c[k]), p = s.indexOf(","); if (p >= 0) m = Math.max(m, A0.largTexto(s.slice(p), h)); });
-      return m;
-    });
-    arr(t.linhas).forEach(function (l, il) {
-      if (l.sub != null) {
-        var ls = quebra(A0, l.sub, h, xf - x - 2 * PADX, true), hs = ls.length * lh + 2.2;
-        ls.forEach(function (s, q) { escreve(D, x + PADX, y + 1.5 + lh / 2 + q * lh, s, h, { forte: true }); });
-        y += hs; fio(D, x, xf, y, cam); return;
-      }
-      if (l.total && il) fio(D, x, xf, y, "ELE-TAB-FORTE");
-      var cels = cols.map(function (c, k) {
-        var s = txt(l.c[k]); if (c.al && c.al !== "E" && ehZero(s)) s = "-";
-        return s === "" ? [] : quebra(A0, s, h, ws[k] - 2 * PADX + 0.2, l.total);
-      });
-      var n = Math.max.apply(null, cels.map(function (q) { return q.length; }).concat([1])), hr = n * lh + 1.3;
-      if (l.marca) D.ponto(xs[0] + PADX + 0.8, y + hr / 2, 0.8, l.marca);   /* a cor do condutor é um ponto, não a célula pintada */
-      cels.forEach(function (q, k) {
-        var c = cols[k], xx = ax(c.al, k, k), al = an(c.al), pend = l.pend && l.pend[k];
-        if (l.marca && !k) xx += 2.6;
-        q.forEach(function (s, j) {
-          var xv = xx;
-          if (c.al === "V") { var p = s.indexOf(","); xv = xx - (frac[k] - (p >= 0 ? A0.largTexto(s.slice(p), h) : 0)); }
-          escreve(D, xv, y + hr / 2 + (j - (q.length - 1) / 2) * lh, s, h, { al: al, forte: l.total, cor: pend ? COR.pend : l.cor, attr: j ? "" : l.attr });
-        });
-      });
-      y += hr;
-      if (!l.total) fio(D, x, xf, y, cam); else fio(D, x, xf, y, "ELE-TAB-FORTE");
-    });
-    return y;
-  }
-  var EleTabela = { VERSAO: 1, desenhar: desenhar, larguras: larguras, COR: COR, PADX: PADX };
-  global.EleTabela = EleTabela;
-  if (typeof module !== "undefined" && module.exports) module.exports = EleTabela;
+/*RA:81d4b695a39e7cf827975e7d390c4c23:8f6cd56098376269781ff7a27f65a79f*/
+(function (a) {
+"use strict";
+var b = { tinta: "#1f2328", cinza: "#6b7280", fio: "#b8bec6", pend: "#c00000" };
+var c = 1.3, d = 1.34;
+function e(o) { return Array.isArray(o) ? o : []; }
+function f(o) { return o == null ? "" : String(o); }
+function g(o, p, q, r, s, t) {
+t = t || {}; var u = { al: t.al, meio: true, peso: t.forte ? 0.7 : 0, cor: t.cor || b.tinta, attr: (t.attr || "") + ' data-cam="' + (t.cor === b.pend ? "ELE-PEND" : "ELE-TEXTO") + '"' };
+return o.texto(p, q, r, s, u);
+}
+function h(o, p, q, r, s) { o.linha(p, r, q, r, s, ' data-cam="' + s + '"'); }
+function i(o) { return /^0(,0+)?(\s*(W|VA|A|m|un|%))?$/.test(o); }
+function j(o, p, q, r) { return o.largTexto(p, q) * (r ? 1.09 : 1.02); }
+function k(o, p, q, r, s) {
+var t = []; f(p).split("\n").forEach(function (u) { o.quebrar(u, q, r / (s ? 1.09 : 1.02)).forEach(function (v) { t.push(v); }); });
+return t.length ? t : [""];
+}
+function l(o, p, q) {
+var r = p.cols, s = r.every(function (B) { return !(B.w > 1); }), t = p.w;
+var u = r.map(function (B) { return s ? B.w * t : B.w; });
+if (!s) t = u.reduce(function (B, C) { return B + C; }, 0);
+var v = r.map(function (B, C) {
+var D = 0;
+(f(B.t) + " " + f(B.un)).split(/\s+/).forEach(function (E) { if (E) D = Math.max(D, j(o, E, q, true) + (B.marca ? 2.2 : 0)); });
+e(p.linhas).forEach(function (E) { if (E.sub != null) return; f(E.c[C]).split(/\s+/).forEach(function (F) { if (F) D = Math.max(D, j(o, F, q, E.total)); }); });
+return D + 2 * c + 0.3;
+});
+var w = 0; u.forEach(function (B, C) { if (B < v[C]) { w += v[C] - B; u[C] = v[C]; } });
+var x = 0;
+while (w > 0.01 && x++ < 40) {
+var y = -1, z = 0;
+r.forEach(function (B, C) { var D = u[C] - v[C]; if (B.al === "E" && D > z) { z = D; y = C; } });
+if (y < 0) r.forEach(function (B, C) { var D = u[C] - v[C]; if (D > z) { z = D; y = C; } });
+if (y < 0) break;
+var A = Math.min(z, w); u[y] -= A; w -= A;
+}
+return u;
+}
+function m(o, p, q, r, s) {
+var t = s.h || 2.2, u = t * d, v = s.cam || "ELE-TAB-FIO", w = s.cols, x = l(p, s, t), y = [q], z;
+for (z = 0; z < x.length; z++) y.push(y[z] + x[z]);
+var A = y[y.length - 1];
+function B(J, K, L) { return J === "D" || J === "V" ? y[L + 1] - c : J === "C" ? (y[K] + y[L + 1]) / 2 : y[K] + c; }
+function C(J) { return J === "D" || J === "V" ? "D" : J === "C" ? "C" : "E"; }
+if (s.titulo) {
+k(p, s.titulo, 3.0, A - q, true).forEach(function (J, K) { g(o, q, r + 2.1 + K * 4, J, 3.0, { forte: true }); if (K) r += 4; });
+r += 5.0; h(o, q, A, r, "ELE-TAB-FORTE"); r += 0.6;
+}
+if (e(s.grupos).length) {
+s.grupos.forEach(function (J) {
+g(o, (y[J.de] + y[J.ate + 1]) / 2, r + 2.2, J.t, t, { al: "C", forte: true });
+h(o, y[J.de] + 0.8, y[J.ate + 1] - 0.8, r + 4.2, v);
+});
+r += 4.4;
+}
+if (w.some(function (J) { return J.t || J.un; })) {
+var D = w.map(function (J, K) { return J.t ? k(p, J.t, t, x[K] - 2 * c - (J.marca ? 2.2 : 0), true) : []; });
+var E = Math.max.apply(null, D.map(function (J) { return J.length; }).concat([1])), F = w.some(function (J) { return J.un; });
+var G = E * u + (F ? 2.0 * d : 0) + 1.4, H = r + G - 0.7;
+w.forEach(function (J, K) {
+var L = B(J.al, K, K), M = C(J.al), N = H - (F ? 2.0 * d : 0);
+D[K].forEach(function (Q, R) { g(o, L, N - u / 2 - (D[K].length - 1 - R) * u, Q, t, { al: M, forte: true }); });
+if (J.un) g(o, L, H - 2.0 * d / 2, J.un, 2.0, { al: M, cor: b.cinza });
+if (J.marca && D[K].length) {
+var O = j(p, D[K][0], t, true), P = M === "D" ? L - O - 1.3 : M === "C" ? L - O / 2 - 1.3 : L - 0.4;
+o.ponto(P, N - u / 2 - (D[K].length - 1) * u, 0.75, J.marca);
+}
+});
+r += G; h(o, q, A, r, "ELE-TAB-FORTE");
+}
+var I = w.map(function (J, K) {
+if (J.al !== "V") return 0; var L = 0;
+e(s.linhas).forEach(function (M) { if (M.sub != null) return; var N = f(M.c[K]), O = N.indexOf(","); if (O >= 0) L = Math.max(L, p.largTexto(N.slice(O), t)); });
+return L;
+});
+e(s.linhas).forEach(function (J, K) {
+if (J.sub != null) {
+var L = k(p, J.sub, t, A - q - 2 * c, true), M = L.length * u + 2.2;
+L.forEach(function (Q, R) { g(o, q + c, r + 1.5 + u / 2 + R * u, Q, t, { forte: true }); });
+r += M; h(o, q, A, r, v); return;
+}
+if (J.total && K) h(o, q, A, r, "ELE-TAB-FORTE");
+var N = w.map(function (Q, R) {
+var S = f(J.c[R]); if (Q.al && Q.al !== "E" && i(S)) S = "-";
+return S === "" ? [] : k(p, S, t, x[R] - 2 * c + 0.2, J.total);
+});
+var O = Math.max.apply(null, N.map(function (Q) { return Q.length; }).concat([1])), P = O * u + 1.3;
+if (J.marca) o.ponto(y[0] + c + 0.8, r + P / 2, 0.8, J.marca);
+N.forEach(function (Q, R) {
+var S = w[R], T = B(S.al, R, R), U = C(S.al), V = J.pend && J.pend[R];
+if (J.marca && !R) T += 2.6;
+Q.forEach(function (W, X) {
+var Y = T;
+if (S.al === "V") { var Z = W.indexOf(","); Y = T - (I[R] - (Z >= 0 ? p.largTexto(W.slice(Z), t) : 0)); }
+g(o, Y, r + P / 2 + (X - (Q.length - 1) / 2) * u, W, t, { al: U, forte: J.total, cor: V ? b.pend : J.cor, attr: X ? "" : J.attr });
+});
+});
+r += P;
+if (!J.total) h(o, q, A, r, v); else h(o, q, A, r, "ELE-TAB-FORTE");
+});
+return r;
+}
+var n = { VERSAO: 1, desenhar: m, larguras: l, COR: b, PADX: c };
+a.EleTabela = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

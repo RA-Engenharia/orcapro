@@ -1,473 +1,383 @@
-/* =====================================================================
- * bimcena.js — OrçaPRO CENA: o estado da cena (módulo PURO, ES5, sem DOM).
- *
- * "Cena" é o módulo de apresentação do OrçaPRO: abrir o projeto, vestir de render ao vivo
- * (js/bimrendervivo.js), escolher hora, estação e céu, trocar materiais, arrastar vegetação e
- * móveis, ligar as luminárias do projeto, salvar câmeras, comparar antes e depois e sair com a
- * imagem. ESTE arquivo é só a regra: o que é a cena, como se valida, o que o "desfazer" guarda,
- * como o aparelho escolhe a qualidade. A tela (js/bimcenaui.js) e o motor (js/bimrendervivo.js)
- * só orquestram.
- *
- * Padrão da casa: motor puro + fiação fina. Cada função daqui tem teste com controle negativo
- * (tools/test-bimcena.js).
- *
- * O ESTADO (JSON, versão 1) — é o que `BimCenaArm` grava no projeto (entidade bim_cenas):
- *   { v, nome,
- *     ambiente : { hora "HH:MM"|"" (vazio = segue o relógio do estilo), data "AAAA-MM-DD"|"" (vazio = hoje),
- *                  estacao "auto"|"verao"|"outono"|"inverno"|"primavera", nuvens 0..1, ceu "auto"|"calculado"|<id>,
- *                  exposicao -2..2 },
- *     vista    : { pos, alvo, fov } | null  (a última posição da câmera livre),
- *     cameras  : [ { id, nome, camera:{pos,alvo,fov,quat?} (coordenadas do PROJETO, m), hora?, miniatura? } ],
- *     camAtiva : id|"",
- *     materiais: { <idMaterialRender>: { cor "#rrggbb", rugosidade 0..1, metal 0..1, verniz 0..1, relevo 0..2, escala 0.25..4 } },
- *     luzes    : { <idLuminaria>: bool },            (o que a pessoa ligou/apagou à mão)
- *     objetos  : [ { id, item, pos, rotY, esc, ... } ] (BimCenaObjs.normalizar — vegetação, móveis, luminárias da cena)
- *     fogos    : [ { id, pos:[x,y,z], escala } ],
- *     plantios : [ { id, nome, poly:[[x,z]…], dens (árvores/ha), especies:[ids], arbustos 0..1, semente } ]  (INF-R2: vegetação por área — js/infcena.js regera as
- *                  árvores da semente; NÃO entram no BIM, no quantitativo nem no orçamento),
- *     infra    : { curvas bool, passoCurvas m|0 (auto), foto bool }  (INF-R2: como o terreno da infraestrutura se mostra na Cena),
- *     efeitos  : { raios, vento, agua, fogo } (js/bimcenaefeitos.js normalizar),
- *     qualidade: { modo "auto"|"leve"|"alta"|"ultra" } }
- *
- * ⚠ COORDENADAS: câmera, objetos e fogos moram em coordenadas do PROJETO (as do BIM, metros).
- *   O motor trabalha com a origem subtraída (`vivo._origemCena`); a conversão é `paraMotor`/`doMotor`.
- *   Gravar em coordenadas do motor faria a cena sair do lugar quando a origem da obra mudasse.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var VERSAO = 1;
-  var TETO = { cameras: 24, objetos: 300, fogos: 12, materiais: 200, nome: 60, desfazer: 60, plantios: 24 };
-  var TETO_JSON_KB = 400;   /* o registro inteiro (js/bimcenaarm.js recusa acima disso) */
-
-  function num(v, d) { var n = typeof v === "string" && v.trim() === "" ? NaN : Number(v); return isFinite(n) ? n : d; }
-  function clamp(v, a, b, d) { var n = num(v, d); return n < a ? a : (n > b ? b : n); }
-  function txt(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max || 80); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function copia(o) { return JSON.parse(JSON.stringify(o)); }
-  function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
-
-  /* ------------------------------------------------------------ hora e estação */
-  function minutos(s) { var p = String(s || "").split(":"); if (p.length < 2) return null; var h = +p[0], m = +p[1]; return isFinite(h) && isFinite(m) && h >= 0 && h < 24 && m >= 0 && m < 60 ? h * 60 + m : null; }
-  function hm(min) { var t = Math.round(num(min, 0)); t = ((t % 1440) + 1440) % 1440; var h = Math.floor(t / 60), m = t % 60; return ("0" + h).slice(-2) + ":" + ("0" + m).slice(-2); }
-  function horaValida(s) { var m = minutos(s); return m == null ? "" : hm(m); }
-  function dataValida(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); if (!m) return "";
-    var a = +m[1], me = +m[2], d = +m[3], dt = new Date(Date.UTC(a, me - 1, d));
-    return dt.getUTCFullYear() === a && dt.getUTCMonth() === me - 1 && dt.getUTCDate() === d ? String(s) : "";
-  }
-  /* hemisfério SUL (o Brasil): o solstício de dezembro abre o verão. Datas astronômicas de 21/dez, 21/mar, 21/jun, 23/set. */
-  var ESTACOES = {
-    verao: { nome: "Verão", mmdd: "01-15" }, outono: { nome: "Outono", mmdd: "04-20" },
-    inverno: { nome: "Inverno", mmdd: "07-15" }, primavera: { nome: "Primavera", mmdd: "10-15" }
-  };
-  function estacaoDaData(iso) {
-    var d = dataValida(iso); if (!d) return "";
-    var mm = +d.slice(5, 7), dd = +d.slice(8, 10), k = mm * 100 + dd;
-    if (k >= 1221 || k <= 320) return "verao";
-    if (k <= 620) return "outono";
-    if (k <= 922) return "inverno";
-    return "primavera";
-  }
-  function dataDaEstacao(est, anoRef) { var e = ESTACOES[est]; return e ? (anoRef || new Date().getFullYear()) + "-" + e.mmdd : ""; }
-  /* ------------------------------------------------------------ estudo solar (insolação)
-     Solstícios e equinócios pelo instante médio de Meeus (Astronomical Algorithms, cap. 27, tabela 27.B, anos 2000–3000)
-     com a correção periódica da mesma tabela (27.C) — erro de minutos; a data sai no fuso da obra.
-     No hemisfério SUL: 21/dez ≈ solstício de VERÃO (sol mais alto, dia mais longo), 21/jun ≈ solstício de INVERNO (sol mais baixo,
-     sombras mais longas, sol entrando mais fundo nas janelas voltadas para o norte). A "inclinação" que o sol muda ao longo do ano é a
-     DECLINAÇÃO SOLAR: vai de +23,44° (jun) a −23,44° (dez). */
-  var MEEUS_C = [[485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112], [156, 73.14, 45036.886], [136, 171.52, 22518.443],
-    [77, 222.54, 65928.934], [74, 296.72, 3034.906], [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
-    [45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328], [17, 288.79, 4562.452], [16, 198.04, 62894.029],
-    [14, 199.76, 31436.921], [12, 95.39, 14577.848], [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074]];
-  var MEEUS_M = { mar: [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057], jun: [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030],
-    set: [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078], dez: [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032] };
-  function instanteMarco(ano, k) {
-    var c = MEEUS_M[k], Y = (ano - 2000) / 1000, jde0 = c[0] + c[1] * Y + c[2] * Y * Y + c[3] * Y * Y * Y + c[4] * Y * Y * Y * Y;
-    var T = (jde0 - 2451545.0) / 36525, R = Math.PI / 180, W = (35999.373 * T - 2.47) * R, dl = 1 + 0.0334 * Math.cos(W) + 0.0007 * Math.cos(2 * W), S = 0;
-    MEEUS_C.forEach(function (t) { S += t[0] * Math.cos((t[1] + t[2] * T) * R); });
-    var jde = jde0 + 0.00001 * S / dl;
-    return Math.round((jde - 2440587.5) * 86400000 - 69000);   /* JDE (TT) → ms UTC (ΔT ≈ 69 s) */
-  }
-  /* os 4 marcos do ano no fuso `fuso` (horas, ex. −3): [{id, nome, data:"AAAA-MM-DD", hora:"hh:mm", ms}] */
-  function marcosSolares(ano, fuso) {
-    var fz = num(fuso, -3), a = Math.round(num(ano, new Date().getFullYear()));
-    var L = [["equinocioMar", "Equinócio de março (outono)", "mar"], ["solsticioJun", "Solstício de junho (inverno)", "jun"], ["equinocioSet", "Equinócio de setembro (primavera)", "set"], ["solsticioDez", "Solstício de dezembro (verão)", "dez"]];
-    return L.map(function (q) {
-      var ms = instanteMarco(a, q[2]), d = new Date(ms + fz * 3600000);
-      var iso = d.getUTCFullYear() + "-" + ("0" + (d.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + d.getUTCDate()).slice(-2);
-      return { id: q[0], nome: q[1], data: iso, hora: hm(d.getUTCHours() * 60 + d.getUTCMinutes()), ms: ms };
-    });
-  }
-  /* a trajetória do sol num dia: `solDe(hora "hh:mm")` → {elevacao, azimute, direcao[3]} (RenderMat.sol já com local, data, fuso e norte).
-     Devolve {nascer, por, horaMax, elevMax, azNascer, azPor, duracaoMin, pontos:[{hora, min, elevacao, azimute, direcao}]} só com o sol acima do horizonte. */
-  function trajetoriaSol(solDe, passoMin) {
-    var p = Math.max(1, Math.round(num(passoMin, 10))), pts = [], ant = null, nascer = null, por = null, mx = null;
-    for (var m = 0; m <= 1440; m += 1) {
-      var h = hm(Math.min(m, 1439)), s = solDe(h); if (!s) continue;
-      var acima = s.elevacao > 0;
-      if (ant && !ant.acima && acima && !nascer) nascer = { hora: h, azimute: s.azimute };
-      if (ant && ant.acima && !acima) por = { hora: ant.hora, azimute: ant.azimute };
-      if (acima && (!mx || s.elevacao > mx.elevacao)) mx = { hora: h, elevacao: s.elevacao, azimute: s.azimute };
-      if (acima && (m % p === 0 || (ant && !ant.acima))) pts.push({ hora: h, min: m, elevacao: s.elevacao, azimute: s.azimute, direcao: s.direcao });
-      ant = { acima: acima, hora: h, azimute: s.azimute };
-    }
-    if (!mx) return { pontos: [], semSol: true };
-    return { nascer: nascer ? nascer.hora : null, por: por ? por.hora : null, azNascer: nascer ? nascer.azimute : null, azPor: por ? por.azimute : null,
-      horaMax: mx.hora, elevMax: mx.elevacao, azMax: mx.azimute, duracaoMin: nascer && por ? minutos(por.hora) - minutos(nascer.hora) : null, pontos: pts };
-  }
-  function hojeISO(agora) { var d = agora || new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-  /* a data e a hora que valem para o sol: estação escolhida manda na data; "auto" = a data do estado ou hoje */
-  function ambienteEfetivo(est, agora) {
-    var a = (est && est.ambiente) || {}, ano = (agora || new Date()).getFullYear();
-    var data = a.estacao && a.estacao !== "auto" && ESTACOES[a.estacao] ? dataDaEstacao(a.estacao, ano) : (dataValida(a.data) || hojeISO(agora));
-    return { data: data, estacao: estacaoDaData(data), hora: horaValida(a.hora), nuvens: num(a.nuvens, 0.15) };
-  }
-
-  /* ------------------------------------------------------------ cor */
-  function corHex(v, pad) {
-    if (Array.isArray(v) && v.length >= 3) {
-      return "#" + [0, 1, 2].map(function (i) { return ("0" + Math.round(clamp(v[i], 0, 1, 0) * 255).toString(16)).slice(-2); }).join("");
-    }
-    var m = /^#?([0-9a-f]{6})$/i.exec(String(v == null ? "" : v).trim());
-    return m ? "#" + m[1].toLowerCase() : (pad === undefined ? "" : pad);
-  }
-  function hexCor(hex) { var h = corHex(hex, ""); return h ? [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16) / 255; }) : null; }
-  function paraLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-
-  /* ------------------------------------------------------------ materiais editáveis */
-  var CAMPOS_MAT = {
-    rugosidade: [0, 1], metal: [0, 1], verniz: [0, 1], relevo: [0, 2], escala: [0.25, 4]
-  };
-  function normalizarMaterial(p) {
-    var q = obj(p), o = {}, cor = corHex(q.cor, "");
-    if (cor) o.cor = cor;
-    Object.keys(CAMPOS_MAT).forEach(function (k) {
-      if (q[k] === undefined || q[k] === null || q[k] === "") return;
-      var n = num(q[k], NaN); if (isNaN(n)) return;
-      o[k] = clamp(n, CAMPOS_MAT[k][0], CAMPOS_MAT[k][1], CAMPOS_MAT[k][0]);
-    });
-    return o;
-  }
-  function idMaterialValido(id) { return /^[a-z0-9][a-z0-9_\-]{0,63}$/i.test(String(id || "")); }
-
-  /* ------------------------------------------------------------ câmera */
-  function v3(v, d) { return Array.isArray(v) && v.length >= 3 && [0, 1, 2].every(function (i) { return isFinite(+v[i]); }) ? [+v[0], +v[1], +v[2]] : d; }
-  function normalizarCamera(c) {
-    var q = obj(c), pos = v3(q.pos, null); if (!pos) return null;
-    var o = { pos: pos, alvo: v3(q.alvo, null), fov: clamp(q.fov, 10, 120, 50) };
-    if (!o.alvo) { var k = Array.isArray(q.quat) && q.quat.length === 4 && q.quat.every(function (x) { return isFinite(+x); }) ? q.quat.map(Number) : null; if (!k) return null; o.quat = k; delete o.alvo; }
-    if (q.near != null) o.near = clamp(q.near, 0.01, 2, 0.1);
-    return o;
-  }
-  /* câmera do motor (origem subtraída) <-> câmera do projeto */
-  function somar(a, b, s) { return [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]]; }
-  function cameraParaProjeto(cam, origem) {
-    var o = v3(origem, [0, 0, 0]), c = copia(cam); c.pos = somar(cam.pos, o, 1); if (cam.alvo) c.alvo = somar(cam.alvo, o, 1); return c;
-  }
-  function cameraParaMotor(cam, origem) {
-    var o = v3(origem, [0, 0, 0]), c = copia(cam); c.pos = somar(cam.pos, o, -1); if (cam.alvo) c.alvo = somar(cam.alvo, o, -1); return c;
-  }
-  var _seq = 0;
-  function novoId(pre) { _seq++; return pre + "-" + Date.now().toString(36) + _seq.toString(36) + Math.floor(Math.random() * 1296).toString(36); }
-  function normalizarCameraSalva(c) {
-    var q = obj(c), cam = normalizarCamera(q.camera); if (!cam) return null;
-    var o = { id: txt(q.id, 40) || novoId("cam"), nome: txt(q.nome, TETO.nome) || "Câmera", camera: cam };
-    var h = horaValida(q.hora); if (h) o.hora = h;
-    var mi = typeof q.miniatura === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(q.miniatura) && q.miniatura.length <= 24000 ? q.miniatura : "";
-    if (mi) o.miniatura = mi;
-    return o;
-  }
-
-  /* ------------------------------------------------------------ efeitos (espelho de js/bimcenaefeitos.js normalizar; ali é a fonte) */
-  var EFEITOS_PADRAO = {
-    raios: { on: false, forca: 0.5 }, vento: { on: true, forca: 0.5, dir: 53.13 },
-    agua: { on: false, forca: 0.5 }, fogo: { on: true, forca: 0.8 }
-  };
-  function normalizarEfeitos(e, base) {
-    var b = base || EFEITOS_PADRAO, q = obj(e);
-    function sec(k) { return obj(q[k]); }
-    function lig(v, d) { return v === undefined || v === null ? d : (v === "false" || v === "0" ? false : !!v); }
-    var dir = clamp(sec("vento").dir, -1e6, 1e6, b.vento.dir); dir = ((dir % 360) + 360) % 360;
-    return {
-      raios: { on: lig(sec("raios").on, b.raios.on), forca: clamp(sec("raios").forca, 0, 1, b.raios.forca) },
-      vento: { on: lig(sec("vento").on, b.vento.on), forca: clamp(sec("vento").forca, 0, 1, b.vento.forca), dir: dir },
-      agua: { on: lig(sec("agua").on, b.agua.on), forca: clamp(sec("agua").forca, 0, 1, b.agua.forca) },
-      fogo: { on: lig(sec("fogo").on, b.fogo.on), forca: clamp(sec("fogo").forca, 0, 1, b.fogo.forca) }
-    };
-  }
-
-  /* ------------------------------------------------------------ o estado */
-  function padrao() {
-    return {
-      v: VERSAO, nome: "",
-      ambiente: { hora: "", data: "", estacao: "auto", nuvens: 0.15, ceu: "auto", exposicao: 0 },
-      vista: null, cameras: [], camAtiva: "", materiais: {}, luzes: {}, objetos: [], fogos: [], plantios: [], infra: { curvas: true, passoCurvas: 0, foto: true },
-      efeitos: normalizarEfeitos({}, EFEITOS_PADRAO), qualidade: { modo: "auto" }
-    };
-  }
-  /* aceita qualquer coisa (lixo, versão antiga, JSON de outra pessoa) e devolve um estado VÁLIDO. Nunca lança. */
-  function normalizar(raw, opc) {
-    var q = obj(raw), base = padrao(), o = {};
-    var objFn = opc && opc.normalizarObjeto;   /* BimCenaObjs.normalizar, quando carregado */
-    o.v = VERSAO;
-    o.nome = txt(q.nome, TETO.nome);
-    var a = obj(q.ambiente);
-    o.ambiente = {
-      hora: horaValida(a.hora), data: dataValida(a.data),
-      estacao: a.estacao === "auto" || ESTACOES[a.estacao] ? a.estacao : "auto",
-      nuvens: clamp(a.nuvens, 0, 1, base.ambiente.nuvens),
-      ceu: /^[a-z0-9][a-z0-9_\-]{0,63}$/i.test(String(a.ceu || "")) ? String(a.ceu) : "auto",
-      exposicao: clamp(a.exposicao, -2, 2, 0)
-    };
-    o.vista = normalizarCamera(q.vista);   /* onde a pessoa parou: a cena reabre no mesmo lugar */
-    var vistos = {};
-    o.cameras = arr(q.cameras).map(normalizarCameraSalva).filter(function (c) { if (!c || vistos[c.id]) return false; vistos[c.id] = 1; return true; }).slice(0, TETO.cameras);
-    o.camAtiva = vistos[q.camAtiva] ? String(q.camAtiva) : "";
-    o.materiais = {};
-    Object.keys(obj(q.materiais)).slice(0, TETO.materiais).forEach(function (id) {
-      if (!idMaterialValido(id)) return;
-      var m = normalizarMaterial(q.materiais[id]); if (Object.keys(m).length) o.materiais[id] = m;
-    });
-    o.luzes = {};
-    Object.keys(obj(q.luzes)).slice(0, 400).forEach(function (id) { if (typeof q.luzes[id] === "boolean") o.luzes[txt(id, 80)] = q.luzes[id]; });
-    var ids = {};
-    o.objetos = arr(q.objetos).map(function (x) {
-      var r = objFn ? objFn(x) : (x && typeof x === "object" && x.id && x.item && v3(x.pos, null) ? copia(x) : null);
-      if (!r || !r.id || ids[r.id]) return null; ids[r.id] = 1; return r;
-    }).filter(Boolean).slice(0, TETO.objetos);
-    var fid = {};
-    o.fogos = arr(q.fogos).map(function (f) {
-      var p = v3(obj(f).pos, null); if (!p) return null;
-      var id = txt(f.id, 40) || novoId("fogo"); if (fid[id]) return null; fid[id] = 1;
-      return { id: id, pos: p, escala: clamp(f.escala, 0.2, 4, 1) };
-    }).filter(Boolean).slice(0, TETO.fogos);
-    var IC = global.InfCena || (typeof require === "function" ? (function () { try { return require("./infcena.js"); } catch (e) { return null; } })() : null);
-    o.plantios = IC && IC.normalizarPlantios ? IC.normalizarPlantios(q.plantios).slice(0, TETO.plantios) : [];
-    var inf = obj(q.infra);
-    o.infra = { curvas: inf.curvas === undefined ? true : !!inf.curvas && inf.curvas !== "false", passoCurvas: clamp(inf.passoCurvas, 0, 50, 0), foto: inf.foto === undefined ? true : !!inf.foto && inf.foto !== "false" };
-    o.efeitos = normalizarEfeitos(q.efeitos, EFEITOS_PADRAO);
-    var ql = obj(q.qualidade).modo;
-    o.qualidade = { modo: ql === "leve" || ql === "alta" || ql === "ultra" ? ql : "auto" };
-    return o;
-  }
-  function tamanhoKB(estado) { try { return Math.ceil(JSON.stringify(estado).length / 1024); } catch (e) { return 0; } }
-  function cabe(estado) { var kb = tamanhoKB(estado); return { ok: kb <= TETO_JSON_KB, kb: kb, teto: TETO_JSON_KB }; }
-
-  /* ------------------------------------------------------------ mudanças (sempre devolvem um estado NOVO: o desfazer guarda o anterior) */
-  function com(estado, mudanca, opc) { var e = Object.assign({}, estado); mudanca(e); return normalizar(e, opc); }
-  function definirAmbiente(est, campos, opc) {
-    return com(est, function (e) { e.ambiente = Object.assign({}, e.ambiente, obj(campos)); if (campos && campos.estacao && campos.estacao !== "auto" && campos.data === undefined) e.ambiente.data = ""; if (campos && campos.data && campos.estacao === undefined) e.ambiente.estacao = "auto"; }, opc);
-  }
-  function definirEfeitos(est, campos, opc) {
-    return com(est, function (e) {
-      var b = normalizarEfeitos(e.efeitos, EFEITOS_PADRAO);
-      e.efeitos = normalizarEfeitos(campos, b);
-    }, opc);
-  }
-  function definirMaterial(est, id, props, opc) {
-    if (!idMaterialValido(id)) return est;
-    return com(est, function (e) {
-      var m = Object.assign({}, e.materiais); var novo = Object.assign({}, m[id] || {}, normalizarMaterial(props));
-      if (Object.keys(novo).length) m[id] = novo; else delete m[id];
-      e.materiais = m;
-    }, opc);
-  }
-  function restaurarMaterial(est, id, opc) {
-    if (!est.materiais || !est.materiais[id]) return est;
-    return com(est, function (e) { var m = Object.assign({}, e.materiais); delete m[id]; e.materiais = m; }, opc);
-  }
-  /* INF-R2: vegetação por área e jeito do terreno da infraestrutura */
-  function definirPlantio(est, plantio, opc) {
-    var IC = global.InfCena || (typeof require === "function" ? require("./infcena.js") : null), p = IC && IC.normalizarPlantio(plantio);
-    if (!p) return { estado: est, erro: "O plantio precisa de um polígono com 3 ou mais vértices e id." };
-    var ja = est.plantios.some(function (x) { return x.id === p.id; });
-    if (!ja && est.plantios.length >= TETO.plantios) return { estado: est, erro: "Limite de " + TETO.plantios + " áreas de vegetação por cena." };
-    var e = com(est, function (x) { x.plantios = ja ? x.plantios.map(function (y) { return y.id === p.id ? p : y; }) : x.plantios.concat([p]); }, opc);
-    return { estado: e, id: p.id };
-  }
-  function removerPlantio(est, id, opc) { return com(est, function (e) { e.plantios = e.plantios.filter(function (p) { return p.id !== id; }); }, opc); }
-  function definirInfra(est, campos, opc) { return com(est, function (e) { e.infra = Object.assign({}, e.infra, obj(campos)); }, opc); }
-  function definirLuz(est, id, ligada, opc) { return com(est, function (e) { var l = Object.assign({}, e.luzes); l[id] = !!ligada; e.luzes = l; }, opc); }
-  function adicionarCamera(est, dados, opc) {
-    if (est.cameras.length >= TETO.cameras) return { estado: est, erro: "Limite de " + TETO.cameras + " câmeras por cena: apague alguma para salvar outra." };
-    var c = normalizarCameraSalva(Object.assign({}, dados, { id: dados && dados.id })); if (!c) return { estado: est, erro: "A câmera não tem posição válida." };
-    if (!dados || !dados.nome) c.nome = "Câmera " + (est.cameras.length + 1);
-    var e = com(est, function (x) { x.cameras = x.cameras.concat([c]); x.camAtiva = c.id; }, opc);
-    return { estado: e, id: c.id };
-  }
-  function renomearCamera(est, id, nome, opc) { return com(est, function (e) { e.cameras = e.cameras.map(function (c) { return c.id === id ? Object.assign({}, c, { nome: txt(nome, TETO.nome) || c.nome }) : c; }); }, opc); }
-  function removerCamera(est, id, opc) { return com(est, function (e) { e.cameras = e.cameras.filter(function (c) { return c.id !== id; }); if (e.camAtiva === id) e.camAtiva = ""; }, opc); }
-  function atualizarCamera(est, id, camera, extra, opc) {
-    return com(est, function (e) { e.cameras = e.cameras.map(function (c) { return c.id === id ? Object.assign({}, c, extra || {}, { camera: camera }) : c; }); }, opc);
-  }
-  function moverCamera(est, id, delta, opc) {
-    var i = -1; est.cameras.forEach(function (c, k) { if (c.id === id) i = k; });
-    var j = i + delta; if (i < 0 || j < 0 || j >= est.cameras.length) return est;
-    return com(est, function (e) { var l = e.cameras.slice(); var t = l[i]; l[i] = l[j]; l[j] = t; e.cameras = l; }, opc);
-  }
-  /* a próxima câmera na ordem (percurso de apresentação); circular */
-  function vizinhaCamera(est, delta) {
-    var n = est.cameras.length; if (!n) return null;
-    var i = -1; est.cameras.forEach(function (c, k) { if (c.id === est.camAtiva) i = k; });
-    var j = i < 0 ? (delta > 0 ? 0 : n - 1) : (((i + delta) % n) + n) % n;
-    return est.cameras[j];
-  }
-
-  /* ------------------------------------------------------------ desfazer / refazer */
-  /* Cada mudança vira UM passo; arrastar um controle deslizante gera dezenas de mudanças com a mesma `chave` em
-     menos de `janelaMs` entre si — todas entram no MESMO passo (senão Ctrl+Z desfaria um pixel do controle). */
-  function Historico(inicial, opc) {
-    opc = opc || {};
-    this.limite = opc.limite || TETO.desfazer; this.janelaMs = opc.janelaMs == null ? 700 : opc.janelaMs;
-    this.agora = opc.agora || function () { return Date.now(); };
-    this.pilha = [copia(inicial)]; this.i = 0; this._chave = null; this._t = 0;
-  }
-  Historico.prototype.atual = function () { return copia(this.pilha[this.i]); };
-  Historico.prototype.registrar = function (estado, chave) {
-    var t = this.agora();
-    if (JSON.stringify(estado) === JSON.stringify(this.pilha[this.i])) return false;   /* idempotente: nada mudou */
-    this.pilha = this.pilha.slice(0, this.i + 1);
-    if (chave && chave === this._chave && t - this._t <= this.janelaMs && this.i > 0) { this.pilha[this.i] = copia(estado); }
-    else { this.pilha.push(copia(estado)); this.i++; }
-    this._chave = chave || null; this._t = t;
-    while (this.pilha.length > this.limite) { this.pilha.shift(); this.i--; }
-    return true;
-  };
-  Historico.prototype.podeDesfazer = function () { return this.i > 0; };
-  Historico.prototype.podeRefazer = function () { return this.i < this.pilha.length - 1; };
-  Historico.prototype.desfazer = function () { if (!this.podeDesfazer()) return null; this.i--; this._chave = null; return this.atual(); };
-  Historico.prototype.refazer = function () { if (!this.podeRefazer()) return null; this.i++; this._chave = null; return this.atual(); };
-  Historico.prototype.zerar = function (estado) { this.pilha = [copia(estado)]; this.i = 0; this._chave = null; };
-
-  /* ------------------------------------------------------------ antes × depois */
-  var ROTULOS = { hora: "Hora", data: "Data", estacao: "Estação", nuvens: "Nuvens", ceu: "Céu", exposicao: "Exposição" };
-  function diferencas(a, b) {
-    var d = [], A = a || padrao(), B = b || padrao();
-    Object.keys(ROTULOS).forEach(function (k) {
-      var x = A.ambiente[k], y = B.ambiente[k];
-      if (String(x) !== String(y)) d.push(ROTULOS[k] + ": " + (x === "" ? "automático" : x) + " → " + (y === "" ? "automático" : y));
-    });
-    var ids = {}; Object.keys(A.materiais).concat(Object.keys(B.materiais)).forEach(function (k) { ids[k] = 1; });
-    Object.keys(ids).forEach(function (k) { if (JSON.stringify(A.materiais[k] || null) !== JSON.stringify(B.materiais[k] || null)) d.push("Material " + k + " alterado"); });
-    ["raios", "vento", "agua", "fogo"].forEach(function (k) { if (JSON.stringify(A.efeitos[k]) !== JSON.stringify(B.efeitos[k])) d.push("Efeito " + k + " alterado"); });
-    var nA = A.objetos.length, nB = B.objetos.length; if (nA !== nB) d.push("Objetos: " + nA + " → " + nB);
-    var lu = {}; Object.keys(A.luzes).concat(Object.keys(B.luzes)).forEach(function (k) { lu[k] = 1; });
-    var nl = Object.keys(lu).filter(function (k) { return A.luzes[k] !== B.luzes[k]; }).length; if (nl) d.push("Luminárias alteradas: " + nl);
-    return d;
-  }
-  function posDivisor(x, largura) { var w = Math.max(1, num(largura, 1)); return clamp(num(x, w / 2) / w, 0.02, 0.98, 0.5); }
-
-  /* ------------------------------------------------------------ qualidade pelo aparelho */
-  var NIVEIS = ["leve", "alta", "ultra"];
-  /* Escolhe o ponto de PARTIDA. Quem manda depois é o controlador de quadros (abaixo): aparelho que a regra superestimou
-     é rebaixado em segundos; um que ela subestimou continua fluido, só que mais leve do que poderia. Na dúvida, o lado leve:
-     "nunca travar a página" pesa mais que "ultra". */
-  function classificarAparelho(i) {
-    i = obj(i); var motivos = [], pts = 0;
-    var desc = String([i.vendor, i.arquitetura, i.dispositivo, i.descricao, i.gpu].filter(Boolean).join(" ")).toLowerCase();
-    if (i.fallback || /swiftshader|llvmpipe|software|microsoft basic|warp/.test(desc)) {
-      return { nivel: "leve", escala: 0.5, pontos: 0, motivos: ["sem placa de vídeo de verdade (processamento por software): imagem reduzida e sem efeitos pesados"], software: true };
-    }
-    if (i.mobile) { motivos.push("aparelho móvel"); pts -= 2; }
-    var dedicada = /rtx|gtx|geforce|quadro|radeon rx|radeon pro|arc a\d|rx \d{4}|nvidia|titan/.test(desc) && !/laptop gpu mx|mx\d{3}/.test(desc);
-    var integrada = /intel|uhd|iris|radeon graphics|vega|apple|adreno|mali|powervr/.test(desc) && !dedicada;
-    if (dedicada) { pts += 3; motivos.push("placa de vídeo dedicada"); }
-    if (integrada) motivos.push("placa de vídeo integrada");   /* integrada não ganha ponto: o UHD 620 de notebook não segura o nível alto */
-    if (/apple/.test(desc) && /m[1-9]/.test(desc)) { pts += 2; motivos.push("chip de classe M"); }
-    var gb = num(i.memoriaGB, 0), nuc = num(i.nucleos, 0);
-    if (gb >= 8) pts += 1; else if (gb && gb < 4) { pts -= 1; motivos.push("pouca memória (" + gb + " GB)"); }
-    if (nuc >= 8) pts += 1; else if (nuc && nuc < 4) { pts -= 1; motivos.push("poucos núcleos (" + nuc + ")"); }
-    var tex = num(i.maxTexturas, 16);
-    if (tex >= 24) { pts += 1; motivos.push("limites de textura altos"); }
-    var pixels = num(i.telaW, 1920) * num(i.telaH, 1080) * Math.pow(num(i.dpr, 1), 2);
-    if (pixels > 3840 * 2160 * 0.9) { pts -= 2; motivos.push("tela de muitos pixels"); }
-    var nivel = pts >= 4 ? "ultra" : (pts >= 2 ? "alta" : "leve");
-    if (!desc) { nivel = "leve"; motivos.push("a placa não se identificou: começa leve e sobe se sobrar fôlego"); }
-    return { nivel: nivel, escala: nivel === "leve" ? 0.75 : 1, pontos: pts, motivos: motivos, software: false };
-  }
-  function nivelAbaixo(n) { var k = NIVEIS.indexOf(n); return k > 0 ? NIVEIS[k - 1] : n; }
-  function nivelAcima(n) { var k = NIVEIS.indexOf(n); return k >= 0 && k < NIVEIS.length - 1 ? NIVEIS[k + 1] : n; }
-
-  /* O CONTROLADOR DE FLUIDEZ: recebe a taxa de quadros medida e devolve o que fazer. Sem relógio próprio (testável).
-     Regras (cada uma existe por um defeito que impede):
-       · não julga enquanto a cena está carregando/calculando a luz (a taxa cai por motivo temporário — rebaixar aí deixaria
-         o aparelho bom para sempre em "leve");
-       · só desce depois de `janela` amostras seguidas abaixo do alvo (um tranco de 1 s não rebaixa);
-       · desce primeiro a RESOLUÇÃO (escala 1 → 0,5; instantâneo, sem recompilar) e só depois sugere trocar de nível (recompila);
-       · só sobe depois de MUITO tempo folgado (histerese) e nunca acima do nível escolhido pela pessoa/aparelho;
-       · piso: escala 0,5. Abaixo disso a imagem perde a utilidade — aí fica o aviso, não mais rebaixo. */
-  function Controlador(opc) {
-    opc = opc || {};
-    this.alvo = opc.alvo || 24; this.folga = opc.folga || 50; this.janela = opc.janela || 3; this.janelaSobe = opc.janelaSobe || 12;
-    this.escala = opc.escala || 1; this.nivel = opc.nivel || "alta"; this.nivelMax = opc.nivelMax || this.nivel; this.escalaMin = 0.5;
-    this.lentas = 0; this.folgadas = 0; this.historico = [];
-  }
-  Controlador.prototype.amostra = function (qps, ctx) {
-    ctx = ctx || {};
-    if (ctx.ocupado || !(qps >= 0)) { this.lentas = 0; this.folgadas = 0; return { acao: "espera" }; }
-    if (qps < this.alvo) {
-      this.folgadas = 0; this.lentas++;
-      if (this.lentas < this.janela) return { acao: "observa" };
-      this.lentas = 0;
-      if (this.escala > this.escalaMin + 1e-6) {
-        this.escala = Math.max(this.escalaMin, Math.round((this.escala - 0.15) * 100) / 100);
-        this.historico.push({ acao: "resolucao", escala: this.escala, qps: qps });
-        return { acao: "resolucao", escala: this.escala, motivo: "a imagem ficou abaixo de " + this.alvo + " quadros por segundo: resolução reduzida" };
-      }
-      var n = nivelAbaixo(this.nivel);
-      if (n !== this.nivel) {
-        this.nivel = n; this.escala = 0.75; this.nivelMax = n;
-        this.historico.push({ acao: "nivel", nivel: n, qps: qps });
-        return { acao: "nivel", nivel: n, escala: this.escala, motivo: "mesmo na resolução mínima a taxa ficou baixa: qualidade " + n };
-      }
-      return { acao: "limite", motivo: "este aparelho está no mínimo de qualidade e ainda abaixo de " + this.alvo + " quadros por segundo" };
-    }
-    this.lentas = 0;
-    if (qps >= this.folga && this.escala < 1 - 1e-6) {
-      this.folgadas++;
-      if (this.folgadas >= this.janelaSobe) {
-        this.folgadas = 0; this.escala = Math.min(1, Math.round((this.escala + 0.15) * 100) / 100);
-        this.historico.push({ acao: "sobe", escala: this.escala, qps: qps });
-        return { acao: "resolucao", escala: this.escala, motivo: "sobrou fôlego: resolução aumentada" };
-      }
-    } else this.folgadas = 0;
-    return { acao: "mantem" };
-  };
-
-  /* ------------------------------------------------------------ saída de imagem */
-  /* a largura manda; a altura segue a proporção da janela (proporções fixas 16:9, 4:3, 1:1 com enquadramento: Entrega 2) */
-  var RESOLUCOES = { tela: { nome: "Tamanho da tela", w: 0 }, hd: { nome: "HD (1280 px de largura)", w: 1280, h: 720 }, fhd: { nome: "Full HD (1920 px de largura)", w: 1920, h: 1080 }, uhd: { nome: "4K (3840 px de largura)", w: 3840, h: 2160 } };
-  /* o tamanho de saída para a razão da tela: lado maior da resolução pedida, mantendo a proporção; nunca passa de `teto` (memória da placa) */
-  function tamanhoSaida(res, razao, teto) {
-    var r = RESOLUCOES[res] || RESOLUCOES.tela, a = clamp(razao, 0.25, 4, 16 / 9), t = clamp(teto, 512, 8192, 4096);
-    if (!r.w) return null;
-    var w = r.w, h = Math.round(w / a);
-    if (Math.max(w, h) > t) { var k = t / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
-    return { w: w, h: h, cortado: w < r.w };
-  }
-  function nomeArquivo(est, camNome, agora) {
-    var d = agora || new Date(), p = function (n) { return ("0" + n).slice(-2); };
-    var base = txt((est && est.nome) || "cena", 40) || "cena";
-    var cam = camNome ? "-" + txt(camNome, 30) : "";
-    var s = (base + cam).normalize ? (base + cam).normalize("NFD").replace(/[̀-ͯ]/g, "") : (base + cam);
-    s = s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "cena";
-    return "orcapro-cena-" + s + "-" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + ".png";
-  }
-
-  var BimCena = {
-    VERSAO: VERSAO, TETO: TETO, TETO_JSON_KB: TETO_JSON_KB, ESTACOES: ESTACOES, RESOLUCOES: RESOLUCOES, NIVEIS: NIVEIS, EFEITOS_PADRAO: EFEITOS_PADRAO,
-    padrao: padrao, normalizar: normalizar, tamanhoKB: tamanhoKB, cabe: cabe, copia: copia,
-    minutos: minutos, hm: hm, horaValida: horaValida, dataValida: dataValida, estacaoDaData: estacaoDaData, dataDaEstacao: dataDaEstacao, hojeISO: hojeISO, marcosSolares: marcosSolares, trajetoriaSol: trajetoriaSol, ambienteEfetivo: ambienteEfetivo,
-    corHex: corHex, hexCor: hexCor, paraLinear: paraLinear, normalizarMaterial: normalizarMaterial, idMaterialValido: idMaterialValido, CAMPOS_MAT: CAMPOS_MAT,
-    normalizarCamera: normalizarCamera, cameraParaProjeto: cameraParaProjeto, cameraParaMotor: cameraParaMotor,
-    definirPlantio: definirPlantio, removerPlantio: removerPlantio, definirInfra: definirInfra,
-    definirAmbiente: definirAmbiente, definirEfeitos: definirEfeitos, definirMaterial: definirMaterial, restaurarMaterial: restaurarMaterial, definirLuz: definirLuz,
-    adicionarCamera: adicionarCamera, renomearCamera: renomearCamera, removerCamera: removerCamera, atualizarCamera: atualizarCamera, moverCamera: moverCamera, vizinhaCamera: vizinhaCamera,
-    Historico: Historico, diferencas: diferencas, posDivisor: posDivisor,
-    classificarAparelho: classificarAparelho, nivelAbaixo: nivelAbaixo, nivelAcima: nivelAcima, Controlador: Controlador,
-    tamanhoSaida: tamanhoSaida, nomeArquivo: nomeArquivo, novoId: novoId
-  };
-  global.BimCena = BimCena;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCena;
+/*RA:c8693a35804a107a77434e2d4cbd1c7c:d3efa3c8148d77159fe6f2c50f5c3055*/
+(function (a) {
+"use strict";
+var b = 1;
+var c = { cameras: 24, objetos: 300, fogos: 12, materiais: 200, nome: 60, desfazer: 60, plantios: 24 };
+var d = 400;
+function e(sa, ta) { var ua = typeof sa === "string" && sa.trim() === "" ? NaN : Number(sa); return isFinite(ua) ? ua : ta; }
+function f(sa, ta, ua, va) { var wa = e(sa, va); return wa < ta ? ta : (wa > ua ? ua : wa); }
+function g(sa, ta) { return String(sa == null ? "" : sa).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, ta || 80); }
+function h(sa) { return Array.isArray(sa) ? sa : []; }
+function i(sa) { return JSON.parse(JSON.stringify(sa)); }
+function j(sa) { return sa && typeof sa === "object" && !Array.isArray(sa) ? sa : {}; }
+function k(sa) { var ta = String(sa || "").split(":"); if (ta.length < 2) return null; var ua = +ta[0], va = +ta[1]; return isFinite(ua) && isFinite(va) && ua >= 0 && ua < 24 && va >= 0 && va < 60 ? ua * 60 + va : null; }
+function l(sa) { var ta = Math.round(e(sa, 0)); ta = ((ta % 1440) + 1440) % 1440; var ua = Math.floor(ta / 60), va = ta % 60; return ("0" + ua).slice(-2) + ":" + ("0" + va).slice(-2); }
+function m(sa) { var ta = k(sa); return ta == null ? "" : l(ta); }
+function n(sa) {
+var ta = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(sa || "")); if (!ta) return "";
+var ua = +ta[1], va = +ta[2], wa = +ta[3], xa = new Date(Date.UTC(ua, va - 1, wa));
+return xa.getUTCFullYear() === ua && xa.getUTCMonth() === va - 1 && xa.getUTCDate() === wa ? String(sa) : "";
+}
+var o = {
+verao: { nome: "Verão", mmdd: "01-15" }, outono: { nome: "Outono", mmdd: "04-20" },
+inverno: { nome: "Inverno", mmdd: "07-15" }, primavera: { nome: "Primavera", mmdd: "10-15" }
+};
+function p(sa) {
+var ta = n(sa); if (!ta) return "";
+var ua = +ta.slice(5, 7), va = +ta.slice(8, 10), wa = ua * 100 + va;
+if (wa >= 1221 || wa <= 320) return "verao";
+if (wa <= 620) return "outono";
+if (wa <= 922) return "inverno";
+return "primavera";
+}
+function q(sa, ta) { var ua = o[sa]; return ua ? (ta || new Date().getFullYear()) + "-" + ua.mmdd : ""; }
+var r = [[485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112], [156, 73.14, 45036.886], [136, 171.52, 22518.443],
+[77, 222.54, 65928.934], [74, 296.72, 3034.906], [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
+[45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328], [17, 288.79, 4562.452], [16, 198.04, 62894.029],
+[14, 199.76, 31436.921], [12, 95.39, 14577.848], [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074]];
+var s = { mar: [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057], jun: [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030],
+set: [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078], dez: [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032] };
+function t(sa, ta) {
+var ua = s[ta], va = (sa - 2000) / 1000, wa = ua[0] + ua[1] * va + ua[2] * va * va + ua[3] * va * va * va + ua[4] * va * va * va * va;
+var xa = (wa - 2451545.0) / 36525, ya = Math.PI / 180, za = (35999.373 * xa - 2.47) * ya, Aa = 1 + 0.0334 * Math.cos(za) + 0.0007 * Math.cos(2 * za), Ba = 0;
+r.forEach(function (Da) { Ba += Da[0] * Math.cos((Da[1] + Da[2] * xa) * ya); });
+var Ca = wa + 0.00001 * Ba / Aa;
+return Math.round((Ca - 2440587.5) * 86400000 - 69000);
+}
+function u(sa, ta) {
+var ua = e(ta, -3), va = Math.round(e(sa, new Date().getFullYear()));
+var wa = [["equinocioMar", "Equinócio de março (outono)", "mar"], ["solsticioJun", "Solstício de junho (inverno)", "jun"], ["equinocioSet", "Equinócio de setembro (primavera)", "set"], ["solsticioDez", "Solstício de dezembro (verão)", "dez"]];
+return wa.map(function (xa) {
+var ya = t(va, xa[2]), za = new Date(ya + ua * 3600000);
+var Aa = za.getUTCFullYear() + "-" + ("0" + (za.getUTCMonth() + 1)).slice(-2) + "-" + ("0" + za.getUTCDate()).slice(-2);
+return { id: xa[0], nome: xa[1], data: Aa, hora: l(za.getUTCHours() * 60 + za.getUTCMinutes()), ms: ya };
+});
+}
+function v(sa, ta) {
+var ua = Math.max(1, Math.round(e(ta, 10))), va = [], wa = null, xa = null, ya = null, za = null;
+for (var Aa = 0; Aa <= 1440; Aa += 1) {
+var Ba = l(Math.min(Aa, 1439)), Ca = sa(Ba); if (!Ca) continue;
+var Da = Ca.elevacao > 0;
+if (wa && !wa.acima && Da && !xa) xa = { hora: Ba, azimute: Ca.azimute };
+if (wa && wa.acima && !Da) ya = { hora: wa.hora, azimute: wa.azimute };
+if (Da && (!za || Ca.elevacao > za.elevacao)) za = { hora: Ba, elevacao: Ca.elevacao, azimute: Ca.azimute };
+if (Da && (Aa % ua === 0 || (wa && !wa.acima))) va.push({ hora: Ba, min: Aa, elevacao: Ca.elevacao, azimute: Ca.azimute, direcao: Ca.direcao });
+wa = { acima: Da, hora: Ba, azimute: Ca.azimute };
+}
+if (!za) return { pontos: [], semSol: true };
+return { nascer: xa ? xa.hora : null, por: ya ? ya.hora : null, azNascer: xa ? xa.azimute : null, azPor: ya ? ya.azimute : null,
+horaMax: za.hora, elevMax: za.elevacao, azMax: za.azimute, duracaoMin: xa && ya ? k(ya.hora) - k(xa.hora) : null, pontos: va };
+}
+function w(sa) { var ta = sa || new Date(); return ta.getFullYear() + "-" + ("0" + (ta.getMonth() + 1)).slice(-2) + "-" + ("0" + ta.getDate()).slice(-2); }
+function x(sa, ta) {
+var ua = (sa && sa.ambiente) || {}, va = (ta || new Date()).getFullYear();
+var wa = ua.estacao && ua.estacao !== "auto" && o[ua.estacao] ? q(ua.estacao, va) : (n(ua.data) || w(ta));
+return { data: wa, estacao: p(wa), hora: m(ua.hora), nuvens: e(ua.nuvens, 0.15) };
+}
+function y(sa, ta) {
+if (Array.isArray(sa) && sa.length >= 3) {
+return "#" + [0, 1, 2].map(function (va) { return ("0" + Math.round(f(sa[va], 0, 1, 0) * 255).toString(16)).slice(-2); }).join("");
+}
+var ua = /^#?([0-9a-f]{6})$/i.exec(String(sa == null ? "" : sa).trim());
+return ua ? "#" + ua[1].toLowerCase() : (ta === undefined ? "" : ta);
+}
+function z(sa) { var ta = y(sa, ""); return ta ? [1, 3, 5].map(function (ua) { return parseInt(ta.slice(ua, ua + 2), 16) / 255; }) : null; }
+function A(sa) { return sa <= 0.04045 ? sa / 12.92 : Math.pow((sa + 0.055) / 1.055, 2.4); }
+var B = {
+rugosidade: [0, 1], metal: [0, 1], verniz: [0, 1], relevo: [0, 2], escala: [0.25, 4]
+};
+function C(sa) {
+var ta = j(sa), ua = {}, va = y(ta.cor, "");
+if (va) ua.cor = va;
+Object.keys(B).forEach(function (wa) {
+if (ta[wa] === undefined || ta[wa] === null || ta[wa] === "") return;
+var xa = e(ta[wa], NaN); if (isNaN(xa)) return;
+ua[wa] = f(xa, B[wa][0], B[wa][1], B[wa][0]);
+});
+return ua;
+}
+function D(sa) { return /^[a-z0-9][a-z0-9_\-]{0,63}$/i.test(String(sa || "")); }
+function E(sa, ta) { return Array.isArray(sa) && sa.length >= 3 && [0, 1, 2].every(function (ua) { return isFinite(+sa[ua]); }) ? [+sa[0], +sa[1], +sa[2]] : ta; }
+function F(sa) {
+var ta = j(sa), ua = E(ta.pos, null); if (!ua) return null;
+var va = { pos: ua, alvo: E(ta.alvo, null), fov: f(ta.fov, 10, 120, 50) };
+if (!va.alvo) { var wa = Array.isArray(ta.quat) && ta.quat.length === 4 && ta.quat.every(function (xa) { return isFinite(+xa); }) ? ta.quat.map(Number) : null; if (!wa) return null; va.quat = wa; delete va.alvo; }
+if (ta.near != null) va.near = f(ta.near, 0.01, 2, 0.1);
+return va;
+}
+function G(sa, ta, ua) { return [sa[0] + ua * ta[0], sa[1] + ua * ta[1], sa[2] + ua * ta[2]]; }
+function H(sa, ta) {
+var ua = E(ta, [0, 0, 0]), va = i(sa); va.pos = G(sa.pos, ua, 1); if (sa.alvo) va.alvo = G(sa.alvo, ua, 1); return va;
+}
+function I(sa, ta) {
+var ua = E(ta, [0, 0, 0]), va = i(sa); va.pos = G(sa.pos, ua, -1); if (sa.alvo) va.alvo = G(sa.alvo, ua, -1); return va;
+}
+var J = 0;
+function K(sa) { J++; return sa + "-" + Date.now().toString(36) + J.toString(36) + Math.floor(Math.random() * 1296).toString(36); }
+function L(sa) {
+var ta = j(sa), ua = F(ta.camera); if (!ua) return null;
+var va = { id: g(ta.id, 40) || K("cam"), nome: g(ta.nome, c.nome) || "Câmera", camera: ua };
+var wa = m(ta.hora); if (wa) va.hora = wa;
+var xa = typeof ta.miniatura === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(ta.miniatura) && ta.miniatura.length <= 24000 ? ta.miniatura : "";
+if (xa) va.miniatura = xa;
+return va;
+}
+var M = {
+raios: { on: false, forca: 0.5 }, vento: { on: true, forca: 0.5, dir: 53.13 },
+agua: { on: false, forca: 0.5 }, fogo: { on: true, forca: 0.8 }
+};
+function N(sa, ta) {
+var ua = ta || M, va = j(sa);
+function wa(za) { return j(va[za]); }
+function xa(za, Aa) { return za === undefined || za === null ? Aa : (za === "false" || za === "0" ? false : !!za); }
+var ya = f(wa("vento").dir, -1e6, 1e6, ua.vento.dir); ya = ((ya % 360) + 360) % 360;
+return {
+raios: { on: xa(wa("raios").on, ua.raios.on), forca: f(wa("raios").forca, 0, 1, ua.raios.forca) },
+vento: { on: xa(wa("vento").on, ua.vento.on), forca: f(wa("vento").forca, 0, 1, ua.vento.forca), dir: ya },
+agua: { on: xa(wa("agua").on, ua.agua.on), forca: f(wa("agua").forca, 0, 1, ua.agua.forca) },
+fogo: { on: xa(wa("fogo").on, ua.fogo.on), forca: f(wa("fogo").forca, 0, 1, ua.fogo.forca) }
+};
+}
+function O() {
+return {
+v: b, nome: "",
+ambiente: { hora: "", data: "", estacao: "auto", nuvens: 0.15, ceu: "auto", exposicao: 0 },
+vista: null, cameras: [], camAtiva: "", materiais: {}, luzes: {}, objetos: [], fogos: [], plantios: [], infra: { curvas: true, passoCurvas: 0, foto: true },
+efeitos: N({}, M), qualidade: { modo: "auto" }
+};
+}
+function P(sa, ta) {
+var ua = j(sa), va = O(), wa = {};
+var xa = ta && ta.normalizarObjeto;
+wa.v = b;
+wa.nome = g(ua.nome, c.nome);
+var ya = j(ua.ambiente);
+wa.ambiente = {
+hora: m(ya.hora), data: n(ya.data),
+estacao: ya.estacao === "auto" || o[ya.estacao] ? ya.estacao : "auto",
+nuvens: f(ya.nuvens, 0, 1, va.ambiente.nuvens),
+ceu: /^[a-z0-9][a-z0-9_\-]{0,63}$/i.test(String(ya.ceu || "")) ? String(ya.ceu) : "auto",
+exposicao: f(ya.exposicao, -2, 2, 0)
+};
+wa.vista = F(ua.vista);
+var za = {};
+wa.cameras = h(ua.cameras).map(L).filter(function (Fa) { if (!Fa || za[Fa.id]) return false; za[Fa.id] = 1; return true; }).slice(0, c.cameras);
+wa.camAtiva = za[ua.camAtiva] ? String(ua.camAtiva) : "";
+wa.materiais = {};
+Object.keys(j(ua.materiais)).slice(0, c.materiais).forEach(function (Fa) {
+if (!D(Fa)) return;
+var Ga = C(ua.materiais[Fa]); if (Object.keys(Ga).length) wa.materiais[Fa] = Ga;
+});
+wa.luzes = {};
+Object.keys(j(ua.luzes)).slice(0, 400).forEach(function (Fa) { if (typeof ua.luzes[Fa] === "boolean") wa.luzes[g(Fa, 80)] = ua.luzes[Fa]; });
+var Aa = {};
+wa.objetos = h(ua.objetos).map(function (Fa) {
+var Ga = xa ? xa(Fa) : (Fa && typeof Fa === "object" && Fa.id && Fa.item && E(Fa.pos, null) ? i(Fa) : null);
+if (!Ga || !Ga.id || Aa[Ga.id]) return null; Aa[Ga.id] = 1; return Ga;
+}).filter(Boolean).slice(0, c.objetos);
+var Ba = {};
+wa.fogos = h(ua.fogos).map(function (Fa) {
+var Ga = E(j(Fa).pos, null); if (!Ga) return null;
+var Ha = g(Fa.id, 40) || K("fogo"); if (Ba[Ha]) return null; Ba[Ha] = 1;
+return { id: Ha, pos: Ga, escala: f(Fa.escala, 0.2, 4, 1) };
+}).filter(Boolean).slice(0, c.fogos);
+var Ca = a.InfCena || (typeof require === "function" ? (function () { try { return require("./infcena.js"); } catch (Fa) { return null; } })() : null);
+wa.plantios = Ca && Ca.normalizarPlantios ? Ca.normalizarPlantios(ua.plantios).slice(0, c.plantios) : [];
+var Da = j(ua.infra);
+wa.infra = { curvas: Da.curvas === undefined ? true : !!Da.curvas && Da.curvas !== "false", passoCurvas: f(Da.passoCurvas, 0, 50, 0), foto: Da.foto === undefined ? true : !!Da.foto && Da.foto !== "false" };
+wa.efeitos = N(ua.efeitos, M);
+var Ea = j(ua.qualidade).modo;
+wa.qualidade = { modo: Ea === "leve" || Ea === "alta" || Ea === "ultra" ? Ea : "auto" };
+return wa;
+}
+function Q(sa) { try { return Math.ceil(JSON.stringify(sa).length / 1024); } catch (ta) { return 0; } }
+function R(sa) { var ta = Q(sa); return { ok: ta <= d, kb: ta, teto: d }; }
+function S(sa, ta, ua) { var va = Object.assign({}, sa); ta(va); return P(va, ua); }
+function T(sa, ta, ua) {
+return S(sa, function (va) { va.ambiente = Object.assign({}, va.ambiente, j(ta)); if (ta && ta.estacao && ta.estacao !== "auto" && ta.data === undefined) va.ambiente.data = ""; if (ta && ta.data && ta.estacao === undefined) va.ambiente.estacao = "auto"; }, ua);
+}
+function U(sa, ta, ua) {
+return S(sa, function (va) {
+var wa = N(va.efeitos, M);
+va.efeitos = N(ta, wa);
+}, ua);
+}
+function V(sa, ta, ua, va) {
+if (!D(ta)) return sa;
+return S(sa, function (wa) {
+var xa = Object.assign({}, wa.materiais); var ya = Object.assign({}, xa[ta] || {}, C(ua));
+if (Object.keys(ya).length) xa[ta] = ya; else delete xa[ta];
+wa.materiais = xa;
+}, va);
+}
+function W(sa, ta, ua) {
+if (!sa.materiais || !sa.materiais[ta]) return sa;
+return S(sa, function (va) { var wa = Object.assign({}, va.materiais); delete wa[ta]; va.materiais = wa; }, ua);
+}
+function X(sa, ta, ua) {
+var va = a.InfCena || (typeof require === "function" ? require("./infcena.js") : null), wa = va && va.normalizarPlantio(ta);
+if (!wa) return { estado: sa, erro: "O plantio precisa de um polígono com 3 ou mais vértices e id." };
+var xa = sa.plantios.some(function (za) { return za.id === wa.id; });
+if (!xa && sa.plantios.length >= c.plantios) return { estado: sa, erro: "Limite de " + c.plantios + " áreas de vegetação por cena." };
+var ya = S(sa, function (za) { za.plantios = xa ? za.plantios.map(function (Aa) { return Aa.id === wa.id ? wa : Aa; }) : za.plantios.concat([wa]); }, ua);
+return { estado: ya, id: wa.id };
+}
+function Y(sa, ta, ua) { return S(sa, function (va) { va.plantios = va.plantios.filter(function (wa) { return wa.id !== ta; }); }, ua); }
+function Z(sa, ta, ua) { return S(sa, function (va) { va.infra = Object.assign({}, va.infra, j(ta)); }, ua); }
+function _(sa, ta, ua, va) { return S(sa, function (wa) { var xa = Object.assign({}, wa.luzes); xa[ta] = !!ua; wa.luzes = xa; }, va); }
+function $(sa, ta, ua) {
+if (sa.cameras.length >= c.cameras) return { estado: sa, erro: "Limite de " + c.cameras + " câmeras por cena: apague alguma para salvar outra." };
+var va = L(Object.assign({}, ta, { id: ta && ta.id })); if (!va) return { estado: sa, erro: "A câmera não tem posição válida." };
+if (!ta || !ta.nome) va.nome = "Câmera " + (sa.cameras.length + 1);
+var wa = S(sa, function (xa) { xa.cameras = xa.cameras.concat([va]); xa.camAtiva = va.id; }, ua);
+return { estado: wa, id: va.id };
+}
+function aa(sa, ta, ua, va) { return S(sa, function (wa) { wa.cameras = wa.cameras.map(function (xa) { return xa.id === ta ? Object.assign({}, xa, { nome: g(ua, c.nome) || xa.nome }) : xa; }); }, va); }
+function ba(sa, ta, ua) { return S(sa, function (va) { va.cameras = va.cameras.filter(function (wa) { return wa.id !== ta; }); if (va.camAtiva === ta) va.camAtiva = ""; }, ua); }
+function ca(sa, ta, ua, va, wa) {
+return S(sa, function (xa) { xa.cameras = xa.cameras.map(function (ya) { return ya.id === ta ? Object.assign({}, ya, va || {}, { camera: ua }) : ya; }); }, wa);
+}
+function da(sa, ta, ua, va) {
+var wa = -1; sa.cameras.forEach(function (ya, za) { if (ya.id === ta) wa = za; });
+var xa = wa + ua; if (wa < 0 || xa < 0 || xa >= sa.cameras.length) return sa;
+return S(sa, function (ya) { var za = ya.cameras.slice(); var Aa = za[wa]; za[wa] = za[xa]; za[xa] = Aa; ya.cameras = za; }, va);
+}
+function ea(sa, ta) {
+var ua = sa.cameras.length; if (!ua) return null;
+var va = -1; sa.cameras.forEach(function (xa, ya) { if (xa.id === sa.camAtiva) va = ya; });
+var wa = va < 0 ? (ta > 0 ? 0 : ua - 1) : (((va + ta) % ua) + ua) % ua;
+return sa.cameras[wa];
+}
+function fa(sa, ta) {
+ta = ta || {};
+this.limite = ta.limite || c.desfazer; this.janelaMs = ta.janelaMs == null ? 700 : ta.janelaMs;
+this.agora = ta.agora || function () { return Date.now(); };
+this.pilha = [i(sa)]; this.i = 0; this._chave = null; this._t = 0;
+}
+fa.prototype.atual = function () { return i(this.pilha[this.i]); };
+fa.prototype.registrar = function (sa, ta) {
+var ua = this.agora();
+if (JSON.stringify(sa) === JSON.stringify(this.pilha[this.i])) return false;
+this.pilha = this.pilha.slice(0, this.i + 1);
+if (ta && ta === this._chave && ua - this._t <= this.janelaMs && this.i > 0) { this.pilha[this.i] = i(sa); }
+else { this.pilha.push(i(sa)); this.i++; }
+this._chave = ta || null; this._t = ua;
+while (this.pilha.length > this.limite) { this.pilha.shift(); this.i--; }
+return true;
+};
+fa.prototype.podeDesfazer = function () { return this.i > 0; };
+fa.prototype.podeRefazer = function () { return this.i < this.pilha.length - 1; };
+fa.prototype.desfazer = function () { if (!this.podeDesfazer()) return null; this.i--; this._chave = null; return this.atual(); };
+fa.prototype.refazer = function () { if (!this.podeRefazer()) return null; this.i++; this._chave = null; return this.atual(); };
+fa.prototype.zerar = function (sa) { this.pilha = [i(sa)]; this.i = 0; this._chave = null; };
+var ga = { hora: "Hora", data: "Data", estacao: "Estação", nuvens: "Nuvens", ceu: "Céu", exposicao: "Exposição" };
+function ha(sa, ta) {
+var ua = [], va = sa || O(), wa = ta || O();
+Object.keys(ga).forEach(function (Ca) {
+var Da = va.ambiente[Ca], Ea = wa.ambiente[Ca];
+if (String(Da) !== String(Ea)) ua.push(ga[Ca] + ": " + (Da === "" ? "automático" : Da) + " → " + (Ea === "" ? "automático" : Ea));
+});
+var xa = {}; Object.keys(va.materiais).concat(Object.keys(wa.materiais)).forEach(function (Ca) { xa[Ca] = 1; });
+Object.keys(xa).forEach(function (Ca) { if (JSON.stringify(va.materiais[Ca] || null) !== JSON.stringify(wa.materiais[Ca] || null)) ua.push("Material " + Ca + " alterado"); });
+["raios", "vento", "agua", "fogo"].forEach(function (Ca) { if (JSON.stringify(va.efeitos[Ca]) !== JSON.stringify(wa.efeitos[Ca])) ua.push("Efeito " + Ca + " alterado"); });
+var ya = va.objetos.length, za = wa.objetos.length; if (ya !== za) ua.push("Objetos: " + ya + " → " + za);
+var Aa = {}; Object.keys(va.luzes).concat(Object.keys(wa.luzes)).forEach(function (Ca) { Aa[Ca] = 1; });
+var Ba = Object.keys(Aa).filter(function (Ca) { return va.luzes[Ca] !== wa.luzes[Ca]; }).length; if (Ba) ua.push("Luminárias alteradas: " + Ba);
+return ua;
+}
+function ia(sa, ta) { var ua = Math.max(1, e(ta, 1)); return f(e(sa, ua / 2) / ua, 0.02, 0.98, 0.5); }
+var ja = ["leve", "alta", "ultra"];
+function ka(sa) {
+sa = j(sa); var ta = [], ua = 0;
+var va = String([sa.vendor, sa.arquitetura, sa.dispositivo, sa.descricao, sa.gpu].filter(Boolean).join(" ")).toLowerCase();
+if (sa.fallback || /swiftshader|llvmpipe|software|microsoft basic|warp/.test(va)) {
+return { nivel: "leve", escala: 0.5, pontos: 0, motivos: ["sem placa de vídeo de verdade (processamento por software): imagem reduzida e sem efeitos pesados"], software: true };
+}
+if (sa.mobile) { ta.push("aparelho móvel"); ua -= 2; }
+var wa = /rtx|gtx|geforce|quadro|radeon rx|radeon pro|arc a\d|rx \d{4}|nvidia|titan/.test(va) && !/laptop gpu mx|mx\d{3}/.test(va);
+var xa = /intel|uhd|iris|radeon graphics|vega|apple|adreno|mali|powervr/.test(va) && !wa;
+if (wa) { ua += 3; ta.push("placa de vídeo dedicada"); }
+if (xa) ta.push("placa de vídeo integrada");
+if (/apple/.test(va) && /m[1-9]/.test(va)) { ua += 2; ta.push("chip de classe M"); }
+var ya = e(sa.memoriaGB, 0), za = e(sa.nucleos, 0);
+if (ya >= 8) ua += 1; else if (ya && ya < 4) { ua -= 1; ta.push("pouca memória (" + ya + " GB)"); }
+if (za >= 8) ua += 1; else if (za && za < 4) { ua -= 1; ta.push("poucos núcleos (" + za + ")"); }
+var Aa = e(sa.maxTexturas, 16);
+if (Aa >= 24) { ua += 1; ta.push("limites de textura altos"); }
+var Ba = e(sa.telaW, 1920) * e(sa.telaH, 1080) * Math.pow(e(sa.dpr, 1), 2);
+if (Ba > 3840 * 2160 * 0.9) { ua -= 2; ta.push("tela de muitos pixels"); }
+var Ca = ua >= 4 ? "ultra" : (ua >= 2 ? "alta" : "leve");
+if (!va) { Ca = "leve"; ta.push("a placa não se identificou: começa leve e sobe se sobrar fôlego"); }
+return { nivel: Ca, escala: Ca === "leve" ? 0.75 : 1, pontos: ua, motivos: ta, software: false };
+}
+function la(sa) { var ta = ja.indexOf(sa); return ta > 0 ? ja[ta - 1] : sa; }
+function ma(sa) { var ta = ja.indexOf(sa); return ta >= 0 && ta < ja.length - 1 ? ja[ta + 1] : sa; }
+function na(sa) {
+sa = sa || {};
+this.alvo = sa.alvo || 24; this.folga = sa.folga || 50; this.janela = sa.janela || 3; this.janelaSobe = sa.janelaSobe || 12;
+this.escala = sa.escala || 1; this.nivel = sa.nivel || "alta"; this.nivelMax = sa.nivelMax || this.nivel; this.escalaMin = 0.5;
+this.lentas = 0; this.folgadas = 0; this.historico = [];
+}
+na.prototype.amostra = function (sa, ta) {
+ta = ta || {};
+if (ta.ocupado || !(sa >= 0)) { this.lentas = 0; this.folgadas = 0; return { acao: "espera" }; }
+if (sa < this.alvo) {
+this.folgadas = 0; this.lentas++;
+if (this.lentas < this.janela) return { acao: "observa" };
+this.lentas = 0;
+if (this.escala > this.escalaMin + 1e-6) {
+this.escala = Math.max(this.escalaMin, Math.round((this.escala - 0.15) * 100) / 100);
+this.historico.push({ acao: "resolucao", escala: this.escala, qps: sa });
+return { acao: "resolucao", escala: this.escala, motivo: "a imagem ficou abaixo de " + this.alvo + " quadros por segundo: resolução reduzida" };
+}
+var ua = la(this.nivel);
+if (ua !== this.nivel) {
+this.nivel = ua; this.escala = 0.75; this.nivelMax = ua;
+this.historico.push({ acao: "nivel", nivel: ua, qps: sa });
+return { acao: "nivel", nivel: ua, escala: this.escala, motivo: "mesmo na resolução mínima a taxa ficou baixa: qualidade " + ua };
+}
+return { acao: "limite", motivo: "este aparelho está no mínimo de qualidade e ainda abaixo de " + this.alvo + " quadros por segundo" };
+}
+this.lentas = 0;
+if (sa >= this.folga && this.escala < 1 - 1e-6) {
+this.folgadas++;
+if (this.folgadas >= this.janelaSobe) {
+this.folgadas = 0; this.escala = Math.min(1, Math.round((this.escala + 0.15) * 100) / 100);
+this.historico.push({ acao: "sobe", escala: this.escala, qps: sa });
+return { acao: "resolucao", escala: this.escala, motivo: "sobrou fôlego: resolução aumentada" };
+}
+} else this.folgadas = 0;
+return { acao: "mantem" };
+};
+var oa = { tela: { nome: "Tamanho da tela", w: 0 }, hd: { nome: "HD (1280 px de largura)", w: 1280, h: 720 }, fhd: { nome: "Full HD (1920 px de largura)", w: 1920, h: 1080 }, uhd: { nome: "4K (3840 px de largura)", w: 3840, h: 2160 } };
+function pa(sa, ta, ua) {
+var va = oa[sa] || oa.tela, wa = f(ta, 0.25, 4, 16 / 9), xa = f(ua, 512, 8192, 4096);
+if (!va.w) return null;
+var ya = va.w, za = Math.round(ya / wa);
+if (Math.max(ya, za) > xa) { var Aa = xa / Math.max(ya, za); ya = Math.round(ya * Aa); za = Math.round(za * Aa); }
+return { w: ya, h: za, cortado: ya < va.w };
+}
+function qa(sa, ta, ua) {
+var va = ua || new Date(), wa = function (Aa) { return ("0" + Aa).slice(-2); };
+var xa = g((sa && sa.nome) || "cena", 40) || "cena";
+var ya = ta ? "-" + g(ta, 30) : "";
+var za = (xa + ya).normalize ? (xa + ya).normalize("NFD").replace(/[̀-ͯ]/g, "") : (xa + ya);
+za = za.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "cena";
+return "orcapro-cena-" + za + "-" + va.getFullYear() + wa(va.getMonth() + 1) + wa(va.getDate()) + "-" + wa(va.getHours()) + wa(va.getMinutes()) + ".png";
+}
+var ra = {
+VERSAO: b, TETO: c, TETO_JSON_KB: d, ESTACOES: o, RESOLUCOES: oa, NIVEIS: ja, EFEITOS_PADRAO: M,
+padrao: O, normalizar: P, tamanhoKB: Q, cabe: R, copia: i,
+minutos: k, hm: l, horaValida: m, dataValida: n, estacaoDaData: p, dataDaEstacao: q, hojeISO: w, marcosSolares: u, trajetoriaSol: v, ambienteEfetivo: x,
+corHex: y, hexCor: z, paraLinear: A, normalizarMaterial: C, idMaterialValido: D, CAMPOS_MAT: B,
+normalizarCamera: F, cameraParaProjeto: H, cameraParaMotor: I,
+definirPlantio: X, removerPlantio: Y, definirInfra: Z,
+definirAmbiente: T, definirEfeitos: U, definirMaterial: V, restaurarMaterial: W, definirLuz: _,
+adicionarCamera: $, renomearCamera: aa, removerCamera: ba, atualizarCamera: ca, moverCamera: da, vizinhaCamera: ea,
+Historico: fa, diferencas: ha, posDivisor: ia,
+classificarAparelho: ka, nivelAbaixo: la, nivelAcima: ma, Controlador: na,
+tamanhoSaida: pa, nomeArquivo: qa, novoId: K
+};
+a.BimCena = ra;
+if (typeof module !== "undefined" && module.exports) module.exports = ra;
 })(typeof window !== "undefined" ? window : this);

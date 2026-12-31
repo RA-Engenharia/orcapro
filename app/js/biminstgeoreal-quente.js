@@ -1,430 +1,387 @@
-/* =====================================================================
- * biminstgeoreal-quente.js (HidGeoRealQuente) — A FORMA PRÓPRIA DAS PEÇAS DE ÁGUA QUENTE (motor PURO, ES5). 26/12/2026.
- *
- * Pedido do RT da RA: o 3D de cada peça igual à foto do catálogo. Sem estas formas a bucha, a transição
- * rosca fêmea e o tê de transição saíam como redução, ou não saíam. Só desenha quando a ficha tem as medidas: os números vêm de
- * HidGeoDados (campo `det`, gerado por tools/gerar-hidgeo-dados.js a partir dos desenhos da FT/manual Amanco); o que o desenho não
- * cota (nervura, degrau interno, chanfro) é forma de desenho e não muda nenhuma face nem diâmetro.
- *
- *   conexao(G, c, eixos, o) → { partes, portas, cotas } ou null (null = a construção de sempre segue)
- * ⚠ PORTA só onde entra tubo: a ponta roscada não tem porta.
- * Teste: node tools/test-hid-geo-quente.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  var MM = 0.001;
-  function n(v) { v = Number(v); return isFinite(v) ? v : 0; }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-  function nrmz(a) { var l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); return l > 1e-12 ? mul(a, 1 / l) : [0, 0, 0]; }
-  function pv(p) { return Array.isArray(p) ? p : [n(p.x), n(p.y), n(p.z)]; }
-  var BSP = { "1/2": [20.955, 1.814], "3/4": [26.441, 1.814], "1": [33.249, 2.309], "1 1/4": [41.910, 2.309], "1 1/2": [47.803, 2.309], "2": [59.614, 2.309],
-              "2 1/2": [75.184, 2.309], "3": [87.884, 2.309], "4": [113.030, 2.309] };
-  function normRosca(r) { return String(r || "").replace(/[”"″]/g, "").replace(/\./g, " ").replace(/\s+/g, " ").trim(); }
-
-  /* a linha da ficha deste DN: "22x15" (bucha) ou "15x1/2" (rosca) — as chaves trazem aspas como no catálogo */
-  function cota(G, material, tipo, dn, dn2, rosca) {
-    var reg = ((((G.dados ? G.dados() : {}).conexoes || {})[material] || {})[tipo]) || {};
-    var alvo = String(dn) + "x" + (tipo === "bucha" ? String(dn2) : normRosca(rosca));
-    var k = Object.keys(reg).filter(function (x) { return normRosca(x).replace(/ /g, "") === alvo.replace(/ /g, ""); })[0];
-    return k && reg[k].det ? { v: reg[k], k: k } : null;
-  }
-
-  function varrer(G, m, F, d, ext, int, segs) {
-    var p = ext.concat(int.slice().reverse()).map(function (q) { return [q[0] * MM, q[1] * MM]; });
-    G.varrer(m, G.reta(F, d), p, segs, true);
-  }
-  function parte(G, papel, F, d, ext, int, segs) { var m = new G.Malha(); varrer(G, m, F, d, ext, int, segs); return { papel: papel, malha: m }; }
-  function porta(dir, z, pb, dn, ramal) { return { trecho: null, lado: 0, dir: dir, recuo: (z - pb) * MM, z: z * MM, pb: pb * MM, dn: dn, ramal: !!ramal }; }
-  /* a bucha de latão com os filetes: entra `prof` mm a partir da face F, andando em d (para dentro da peça) */
-  function latao(G, F, d, rosca, prof, segs, papel) {
-    var rs = BSP[normRosca(rosca)]; if (!rs) return null;
-    var p = rs[1], rM = rs[0] / 2, rm = rM - 0.640327 * p, rL = rM + 1.6, int = [[0.3, rM + 0.2]];
-    for (var k = 0; 0.8 + k * p / 2 < prof - 0.4; k++) int.push([0.8 + k * p / 2, k % 2 ? rM : rm]);
-    int.push([prof, rm]);
-    return parte(G, papel || "latao", F, d, [[0.3, rL - 0.3], [0.6, rL], [prof, rL]], int, segs);
-  }
-
-  /* BUCHA DE REDUÇÃO macho/fêmea: a face da boca (do tubo menor) em -L/2, a espiga vai até +L/2 */
-  function bucha(G, det, L, dP, dnP, dnG, dirP, segs) {
-    var rE = det.espiga / 2, rB = det.boca / 2, rP = rB - Math.min(2.2, Math.max(1, rE - rB)), F = mul(dP, L / 2 * MM), d = mul(dP, -1), ext;
-    if (det.aro) ext = [[0, det.aro / 2 - 0.6], [0.6, det.aro / 2], [Math.min(4, L * 0.12), det.aro / 2], [Math.min(4, L * 0.12) + 0.8, rE], [L - 0.8, rE], [L, rE - 0.8]];
-    else if (det.colar) ext = det.colar > det.espiga ? [[0, det.colar / 2 - 0.6], [0.6, det.colar / 2], [det.prof, det.colar / 2], [det.prof + 1.5, rE], [L - 0.8, rE], [L, rE - 0.8]]
-      : [[0, det.colar / 2 - 0.6], [0.6, det.colar / 2], [Math.max(1, L - det.prof - 2), det.colar / 2], [Math.max(2, L - det.prof - 1), rE], [L - 0.8, rE], [L, rE - 0.8]];
-    else ext = [[0, rE - 0.8], [0.8, rE], [L - 0.8, rE], [L, rE - 0.8]];
-    var int = [[0, rB + 0.4], [0.4, rB], [det.prof, rB], [det.prof, rP], [L, rP]];
-    return { partes: [parte(G, "corpo", F, d, ext, int, segs)], portas: [porta(dP, L / 2, det.prof, dnP, false), porta(mul(dP, -1), L / 2, 0, dnG, false)] };
-  }
-
-  /* TRANSIÇÃO ROSCA FÊMEA: bolsa soldável de um lado, rosca com latão do outro (desenho cpvc-luva-transicao-d) */
-  function transicao(G, det, rosca, dS, dn, segs) {
-    var L = det.L, rS = det.odBolsa / 2, rR = det.odRosca / 2, rb = det.boca / 2, lr = Math.min(det.profRosca, L - det.prof - 1.5);
-    var rs = BSP[normRosca(rosca)]; if (!rs || !(lr > 4)) return null;
-    var u1 = L - lr - Math.min(5, (L - lr) * 0.25);   /* onde a bolsa começa a abrir para o lado da rosca */
-    var F = mul(dS, L / 2 * MM), d = mul(dS, -1), rInsert = rs[0] / 2 + 1.55, furo = Math.min(rb - 1.2, rs[0] / 2 - 1.5);
-    var ext = [[0, rS - 0.6], [0.6, rS], [u1, rS], [u1 + Math.max(1.5, (rR - rS) * 0.7), rR], [L - 0.8, rR], [L, rR - 0.8]];
-    var int = [[0, rb + 0.4], [0.4, rb], [det.prof, rb], [det.prof, furo], [L - lr, furo], [L - lr, rInsert], [L, rInsert]];
-    var partes = [parte(G, "corpo", F, d, ext, int, segs)], lt = latao(G, mul(dS, -L / 2 * MM), dS, rosca, lr, segs);
-    if (lt) partes.push(lt);
-    return { partes: partes, portas: [porta(dS, L / 2, det.prof, dn, false)] };
-  }
-
-  /* TÊ DE TRANSIÇÃO: corrida soldável e saída central com rosca (desenho cpvc-te-transicao-d) */
-  function teTransicao(G, det, rosca, dA, dB, dR, dn, segs) {
-    var L = det.L, rC = det.odBolsa / 2, rb = det.boca / 2, rR = det.odRosca / 2, H = det.alt - rC, rs = BSP[normRosca(rosca)];
-    if (!rs || !(H > rC + 4)) return null;
-    var lr = Math.min(16.5, H - rC - 1), furo = Math.min(rb - 1.2, rs[0] / 2 - 1.5), rInsert = rs[0] / 2 + 1.55;
-    var F = mul(dA, L / 2 * MM), d = mul(dA, -1);
-    var ext = [[0, rC - 0.6], [0.6, rC], [L - 0.6, rC], [L, rC - 0.6]];
-    var int = [[0, rb + 0.4], [0.4, rb], [det.prof, rb], [det.prof, rb - 1.5], [L - det.prof, rb - 1.5], [L - det.prof, rb], [L - 0.4, rb], [L, rb + 0.4]];
-    var partes = [parte(G, "corpo", F, d, ext, int, segs)];
-    var rBase = Math.min(rC, rR);
-    partes.push(parte(G, "corpo", mul(dR, (rb - 1) * MM), dR, [[0, rBase], [H - lr - 2 - (rb - 1), rBase], [H - lr - (rb - 1), rR], [H - 0.8 - (rb - 1), rR], [H - (rb - 1), rR - 0.8]],
-      [[0, furo], [H - lr - (rb - 1), furo], [H - lr - (rb - 1), rInsert], [H - (rb - 1), rInsert]], segs));
-    var lt = latao(G, mul(dR, H * MM), mul(dR, -1), rosca, lr, segs); if (lt) partes.push(lt);
-    return { partes: partes, portas: [porta(dA, L / 2, det.prof, dn, false), porta(dB, L / 2, det.prof, dn, false)] };
-  }
-
-  /* LUVA DE CORRER CPVC: corpo, colar nas duas bocas e o anel de borracha (desenho cpvc-luva-correr-d; corpo e colar do manual) */
-  function luvaCorrer(G, det, dA, dn, segs) {
-    var L = det.L, rA = det.colarOd / 2, rC = det.corpo / 2, b = det.colarL, rb = det.boca / 2, F = mul(dA, L / 2 * MM), d = mul(dA, -1);
-    var ext = [[0, rA - 0.8], [0.8, rA], [b, rA], [b + 1.5, rC], [L - b - 1.5, rC], [L - b, rA], [L - 0.8, rA], [L, rA - 0.8]];
-    var gr = Math.max(1.5, (rC - rb) * 0.5), int = [[0, rb + 1], [2, rb + 1], [2, rb + gr], [6, rb + gr], [6, rb], [L - 6, rb], [L - 6, rb + gr], [L - 2, rb + gr], [L - 2, rb + 1], [L, rb + 1]];
-    var partes = [parte(G, "corpo", F, d, ext, int, segs)];
-    [[F, d], [mul(dA, -L / 2 * MM), dA]].forEach(function (q) { partes.push(parte(G, "anel", q[0], q[1], [[1.6, rb + gr], [5.6, rb + gr]], [[1.6, rb + 0.2], [5.6, rb + 0.2]], segs)); });
-    return { partes: partes };
-  }
-
-  /* ================= PPR: peças cotadas só na ficha técnica (dados em HidGeoDados.ft, por código) ================= */
-  function perp(d) { var a = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; var k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2]; return nrmz(add(a, mul(d, -k))); }
-  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function em(C, d, s) { return add(C, mul(d, s * MM)); }   /* ponto a s mm de C na direção d */
-  /* trecho de parede entre s0 e s1 a partir de C, raio externo re e interno ri, com as quinas externas quebradas */
-  function tubo(G, papel, C, d, s0, s1, re, ri, segs, ch) {
-    var c = ch == null ? 0.8 : ch;
-    return parte(G, papel, C, d, [[s0, re - c], [s0 + c, re], [s1 - c, re], [s1, re - c]], [[s0, Math.max(0.05, ri)], [s1, Math.max(0.05, ri)]], segs);
-  }
-  /* boca soldável: a face fica em F, a peça segue em d por `len` mm */
-  function boca(G, F, d, re, rb, prof, len, segs) {
-    return parte(G, "corpo", F, d, [[0, re - 0.7], [0.7, re], [len, re]], [[0, rb + 0.4], [0.4, rb], [Math.min(prof, len - 0.2), rb], [Math.min(prof, len - 0.2), rb - 2], [len, rb - 2]], segs);
-  }
-  function bola(G, C, d, r, segs) {
-    var ext = [], i, a;
-    for (i = 1; i < 12; i++) { a = Math.PI * i / 12; ext.push([-r * Math.cos(a), r * Math.sin(a)]); }
-    return parte(G, "corpo", C, d, ext, [[ext[0][0], 0.05], [ext[10][0], 0.05]], segs);
-  }
-  /* as nervuras de aperto da foto: frisos ao longo do anel */
-  function frisos(G, partes, C, d, s0, s1, r, qt) {
-    var u = perp(d), v = cruz(d, u), k, a, o;
-    for (k = 0; k < qt; k++) {
-      a = 2 * Math.PI * k / qt; o = add(mul(u, Math.cos(a) * r), mul(v, Math.sin(a) * r));
-      partes.push(tubo(G, "corpo", add(C, mul(o, MM)), d, s0, s1, 1.4, 0, 8, 0.5));
-    }
-  }
-  function sextavado(G, papel, C, d, s0, s1, r, ri) { return tubo(G, papel || "cromado", C, d, s0, s1, r, ri, 6, 1.2); }
-  /* rosca macho: a ponta fica em F, os filetes entram `len` mm na direção d */
-  function macho(G, F, d, rosca, len, segs) {
-    var rs = BSP[normRosca(rosca)]; if (!rs) return null;
-    var p = rs[1], rM = rs[0] / 2, rm = rM - 0.640327 * p, ext = [[0, rm - 0.8]], k;
-    for (k = 1; k * p / 2 < len - 0.4; k++) ext.push([k * p / 2, k % 2 ? rM : rm]);
-    ext.push([len, rm]);
-    return parte(G, "cromado", F, d, ext, [[0, rm - 2.2], [len, rm - 2.2]], segs);
-  }
-  /* saída com rosca fêmea: anel nervurado de PPR com o inserto de metal; a face fica a `face` mm do eixo, na direção d */
-  function saidaRosca(G, partes, C, d, de, face, rCorpo, rAnel, rosca, segs, machoLen) {
-    var rs = BSP[normRosca(rosca)]; if (!rs) return false;
-    var ri = rs[0] / 2 + 1.55, prof = Math.max(6, Math.min(15, face - de - 1)), u = face - Math.max(8, (face - de) * 0.65);
-    rAnel = Math.max(rAnel, ri + 2);
-    partes.push(tubo(G, "corpo", C, d, 0, u + 1, rCorpo, rs[0] / 2 - 1.5, segs));
-    partes.push(tubo(G, "corpo", C, d, u, face, rAnel, ri, segs, 1.5));
-    frisos(G, partes, C, d, u + 1.5, face - 1.5, rAnel - 0.2, 6);
-    if (machoLen) { partes.push(tubo(G, "cromado", C, d, face - 0.3, face + 2, ri, rs[0] / 2 - 2.5, segs)); partes.push(macho(G, em(C, d, face + 2 + machoLen), mul(d, -1), rosca, machoLen, segs)); }
-    else partes.push(latao(G, em(C, d, face), mul(d, -1), rosca, prof, segs, "cromado"));
-    return true;
-  }
-
-  var FT = {};
-  FT.trans_f = function (G, t, e, dirs, segs) {   /* bolsa de um lado, rosca fêmea do outro */
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rS = t.odBolsa / 2, rR = Math.max(t.od / 2, rS), rb = t.boca / 2, rs = BSP[normRosca(e.rosca)];
-    if (!rs) return null;
-    var F = mul(S, h * MM), ri = rs[0] / 2 + 1.55, pr = Math.min(t.rosca, t.L - t.prof - 2), u = Math.max(t.prof - 2, t.L - pr - 8), partes = [];
-    partes.push(boca(G, F, R, rS, rb, t.prof, u + 1, segs));
-    partes.push(parte(G, "corpo", F, R, [[u, rS], [u + 2, rR], [t.L - 1.5, rR], [t.L, rR - 1.5]], [[u, rs[0] / 2 - 1.5], [t.L - pr, rs[0] / 2 - 1.5], [t.L - pr, ri], [t.L, ri]], segs));
-    frisos(G, partes, F, R, u + 3, t.L - 3, rR - 0.2, 6);
-    partes.push(latao(G, mul(R, h * MM), S, e.rosca, pr, segs, "cromado"));
-    return { partes: partes, portas: [porta(S, h, t.prof, e.dn, false)] };
-  };
-  FT.trans_m = function (G, t, e, dirs, segs) {   /* bolsa de um lado, rosca macho do outro */
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rS = t.odBolsa / 2, rR = rS * 1.32, rb = t.boca / 2, rs = BSP[normRosca(e.rosca)];
-    if (!rs) return null;
-    var corpo = t.L - t.rosca, u = Math.max(t.prof - 1, corpo * 0.45), F = mul(S, h * MM), partes = [], fu = Math.max(3, Math.min(t.furo / 2, rs[0] / 2 - 2.5));
-    partes.push(boca(G, F, R, rS, rb, t.prof, u + 1, segs));
-    partes.push(parte(G, "corpo", F, R, [[u, rS], [u + 2, rR], [corpo - 3.5, rR], [corpo - 2, rS * 0.9]], [[u, fu], [corpo - 2, fu]], segs));
-    frisos(G, partes, F, R, u + 3, corpo - 5, rR - 0.2, 6);
-    partes.push(tubo(G, "cromado", F, R, corpo - 2.5, corpo + 0.5, rs[0] / 2 + 1, fu, segs));
-    partes.push(macho(G, mul(R, h * MM), S, e.rosca, t.rosca - 0.5, segs));
-    return { partes: partes, portas: [porta(S, h, t.prof, e.dn, false)] };
-  };
-  FT.drywall = function (G, t, e, dirs, segs) {   /* ponta de tubo, corpo com rosca fêmea e a aba de fixação */
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rB = t.od / 2, rP = t.ponta / 2, rs = BSP[normRosca(e.rosca)];
-    if (!rs) return null;
-    var F = mul(S, h * MM), boss = Math.min(t.L * 0.55, t.rosca + 10), u = t.L - boss, partes = [], ri = rs[0] / 2 + 1.55, v = perp(S);
-    partes.push(tubo(G, "corpo", F, R, 0, u + 0.5, rP, t.furo / 2, segs));
-    partes.push(tubo(G, "corpo", F, R, u, t.L, rB, ri, segs, 1.2));
-    partes.push(latao(G, mul(R, h * MM), S, e.rosca, t.rosca, segs, "cromado"));
-    partes.push(tubo(G, "corpo", F, R, u, u + 4.5, rB * 1.45, rP, segs, 1));
-    partes.push(tubo(G, "corpo", add(F, mul(v, -rB * 1.35 * MM)), R, u, t.L, 4, 0, 4, 0.5));
-    return { partes: partes, portas: [porta(S, h, 0, e.dn, false)] };
-  };
-  FT.porca_f = function (G, t, e, dirs, segs) {   /* bolsa + corpo de PPR, pescoço de metal e porca louca com rosca fêmea */
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rS = t.odBolsa / 2, rC = t.od / 2, rb = t.boca / 2, rs = BSP[normRosca(e.rosca)];
-    if (!rs) return null;
-    var F = mul(S, h * MM), u = t.prof + 1, nut = Math.min(t.rosca + 8, (t.L - t.corpo) * 0.75), ri = rs[0] / 2, partes = [];
-    partes.push(boca(G, F, R, rS, rb, t.prof, u + 1, segs));
-    partes.push(tubo(G, "corpo", F, R, u, t.corpo, rC, rb - 3, segs, 1.5));
-    frisos(G, partes, F, R, u + 2, t.corpo - 2, rC - 0.2, 6);
-    partes.push(tubo(G, "cromado", F, R, t.corpo - 0.5, t.L - nut + 0.5, Math.min(rC * 0.62, ri + 3), ri - 3, segs));
-    partes.push(sextavado(G, "cromado", F, R, t.L - nut, t.L - nut * 0.35, Math.min(rC * 0.95, ri + 8), ri));
-    partes.push(tubo(G, "cromado", F, R, t.L - nut * 0.4, t.L, ri + 3, ri, segs));
-    return { partes: partes, portas: [porta(S, h, t.prof, e.dn, false)] };
-  };
-  FT.joelho_f = function (G, t, e, dirs, segs, ehMacho) {
-    var S = dirs[0], Q = dirs[1], rS = t.od / 2, rb = t.boca / 2, partes = [];
-    if (!Q) return null;
-    partes.push(boca(G, mul(S, t.face * MM), mul(S, -1), rS, rb, t.prof, t.face, segs));
-    partes.push(bola(G, [0, 0, 0], S, rS, segs));
-    if (!saidaRosca(G, partes, [0, 0, 0], Q, rS * 0.6, t.rosca, rS, rS * 1.28, e.rosca, segs, ehMacho ? 14 : 0)) return null;
-    return { partes: partes, portas: [porta(S, t.face, t.prof, e.dn, false)] };
-  };
-  FT.joelho_m = function (G, t, e, dirs, segs) { return FT.joelho_f(G, t, e, dirs, segs, true); };
-  FT.joelho_porca = function (G, t, e, dirs, segs) {
-    var S = dirs[0], Q = dirs[1], rS = t.odBolsa / 2, rb = t.boca / 2, rs = BSP[normRosca(e.rosca)], partes = [];
-    if (!Q || !rs) return null;
-    var face = t.larg - rS, topo = t.alt - rS, ri = rs[0] / 2, nut = 14, u = Math.max(rS + 6, topo - nut - 7);
-    if (!(face > rS * 0.6 && topo - nut > u)) return null;
-    partes.push(boca(G, mul(S, face * MM), mul(S, -1), rS, rb, t.prof, face, segs));
-    partes.push(bola(G, [0, 0, 0], S, rS, segs));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, 0, rS + 2, rS, rb - 3, segs, 0.3));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, rS, u, rS * 1.2, rb - 3, segs, 1.5));
-    frisos(G, partes, [0, 0, 0], Q, rS + 2, u - 2, rS * 1.2 - 0.2, 6);
-    partes.push(tubo(G, "cromado", [0, 0, 0], Q, u - 0.5, topo - nut + 0.5, Math.min(rS * 0.75, ri + 3), ri - 3, segs));
-    partes.push(sextavado(G, "cromado", [0, 0, 0], Q, topo - nut, topo - nut * 0.35, Math.max(rS * 1.05, ri + 4), ri));
-    partes.push(tubo(G, "cromado", [0, 0, 0], Q, topo - nut * 0.4, topo, ri + 3, ri, segs));
-    return { partes: partes, portas: [porta(S, face, t.prof, e.dn, false)] };
-  };
-  FT.misto90 = function (G, t, e, dirs, segs) {   /* bolsa de um lado, ponta do outro */
-    var S = dirs[0], Q = dirs[1], rS = t.od / 2, rb = t.boca / 2, rP = t.dePonta / 2, partes = [];
-    if (!Q) return null;
-    var ombro = Math.max(rS * 0.9, t.ponta - t.prof - 1);
-    partes.push(boca(G, mul(S, t.face * MM), mul(S, -1), rS, rb, t.prof, t.face, segs));
-    partes.push(bola(G, [0, 0, 0], S, rS, segs));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, 0, ombro, rS, rP * 0.66, segs, 0.6));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, ombro - 0.5, t.ponta, rP, rP * 0.66, segs));
-    return { partes: partes, portas: [porta(S, t.face, t.prof, e.dn, false), porta(Q, t.ponta, 0, e.dn, false)] };
-  };
-  FT.misto45 = function (G, t, e, dirs, segs) {
-    var face = t.face; if (!(face > 0)) return null;
-    var S = dirs[0], Q = dirs[1], rS = t.od / 2, rb = t.boca / 2, rP = t.dePonta / 2, partes = [];
-    if (!Q) return null;
-    var ombro = Math.max(rS * 0.55, face - t.prof + 2), fim = ombro + t.ponta;
-    partes.push(boca(G, mul(S, face * MM), mul(S, -1), rS, rb, t.prof, face, segs));
-    partes.push(bola(G, [0, 0, 0], S, rS, segs));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, 0, ombro, rS, rP * 0.66, segs, 0.6));
-    partes.push(tubo(G, "corpo", [0, 0, 0], Q, ombro - 0.5, fim, rP, rP * 0.66, segs));
-    return { partes: partes, portas: [porta(S, face, t.prof, e.dn, false), porta(Q, fim, 0, e.dn, false)] };
-  };
-  function teRosca(G, t, e, dirs, segs, ehMacho) {
-    var A = dirs[0], B = dirs[1], Q = dirs[2], h = t.L / 2, rS = t.od / 2, rb = t.boca / 2, partes = [];
-    if (!Q) return null;
-    var face = rS + Math.max(10, t.odSaida * 0.32);   /* a ficha não cota a altura da saída */
-    partes.push(boca(G, mul(A, h * MM), mul(A, -1), rS, rb, t.prof, h + 0.3, segs));
-    partes.push(boca(G, mul(B, h * MM), mul(B, -1), rS, rb, t.prof, h + 0.3, segs));
-    if (!saidaRosca(G, partes, [0, 0, 0], Q, rb, face, Math.min(rS, t.odSaida / 2) * 0.92, t.odSaida / 2, e.rosca, segs, ehMacho ? 14 : 0)) return null;
-    return { partes: partes, portas: [porta(A, h, t.prof, e.dn, false), porta(B, h, t.prof, e.dn, false)], zr: h, zb: face };
-  }
-  FT.te_f = function (G, t, e, dirs, segs) { return teRosca(G, t, e, dirs, segs, false); };
-  FT.te_m = function (G, t, e, dirs, segs) { return teRosca(G, t, e, dirs, segs, true); };
-  FT.te_red = function (G, t, e, dirs, segs) {
-    var A = dirs[0], B = dirs[1], Q = dirs[2], h = t.L / 2, rS = t.od / 2, rb = t.boca / 2, rR = t.odRam / 2, partes = [];
-    if (!Q) return null;
-    partes.push(boca(G, mul(A, h * MM), mul(A, -1), rS, rb, t.prof, h + 0.3, segs));
-    partes.push(boca(G, mul(B, h * MM), mul(B, -1), rS, rb, t.prof, h + 0.3, segs));
-    partes.push(boca(G, mul(Q, t.zb * MM), mul(Q, -1), rR, t.bocaRam / 2, t.profRam, t.zb - rb + 1, segs));
-    return { partes: partes, portas: [porta(A, h, t.prof, e.dn, false), porta(B, h, t.prof, e.dn, false), porta(Q, t.zb, t.profRam, e.dn2, true)], zr: h, zb: t.zb };
-  };
-  function uniaoDe(G, t, e, dirs, segs, mista) {
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rS = t.odBolsa / 2, rN = t.odPorca / 2, rb = t.boca / 2, F = mul(S, h * MM), partes = [];
-    var a = t.saliencia, b = a + t.porca;
-    partes.push(boca(G, F, R, rS, rb, t.prof, a + 2, segs));
-    partes.push(tubo(G, "corpo", F, R, a, b, rN, rb - 2, segs, 2.5));
-    frisos(G, partes, F, R, a + 2.5, b - 2.5, rN - 0.2, 8);
-    partes.push(tubo(G, "anel", F, R, b - 1, b + 0.8, rS * 1.12, rb - 2, segs, 0.2));
-    if (mista && BSP[normRosca(e.rosca)]) {
-      var ri = BSP[normRosca(e.rosca)][0] / 2 + 1.55;
-      partes.push(tubo(G, "corpo", F, R, b + 0.8, t.L, Math.max(rS, ri + 2.5), ri, segs, 1));
-      partes.push(latao(G, mul(R, h * MM), S, e.rosca, Math.max(6, t.L - b - 1), segs, "cromado"));
-      return { partes: partes, portas: [porta(S, h, t.prof, e.dn, false)] };
-    }
-    partes.push(boca(G, mul(R, h * MM), S, rS, rb, t.prof, t.L - b, segs));
-    return { partes: partes, portas: [porta(S, h, t.prof, e.dn, false), porta(R, h, t.prof, e.dn, false)] };
-  }
-  FT.uniao = function (G, t, e, dirs, segs) { return uniaoDe(G, t, e, dirs, segs, false); };
-  FT.uniao_mista = function (G, t, e, dirs, segs) { return uniaoDe(G, t, e, dirs, segs, true); };
-  function flangeDe(G, t, e, dirs, segs, mista) {
-    var S = dirs[0], R = mul(S, -1), h = t.L / 2, rS = t.odBolsa / 2, rF = t.odFlange / 2, rb = t.boca / 2, F = mul(S, h * MM), partes = [];
-    var esp = Math.max(8, Math.min(16, t.L * 0.14)), a = Math.max(esp + 2, t.face), b = t.L - a, qt = t.odFlange > 150 ? 8 : 4;
-    partes.push(boca(G, F, R, rS, rb, t.prof || t.face, h + 0.3, segs));
-    if (mista && BSP[normRosca(e.rosca)]) {
-      var ri = BSP[normRosca(e.rosca)][0] / 2 + 1.55;
-      partes.push(tubo(G, "cromado", F, R, h, t.L, Math.max(rS * 0.92, ri + 3), ri, segs, 1));
-      partes.push(latao(G, mul(R, h * MM), S, e.rosca, Math.min(t.face, h - 2), segs, "cromado"));
-    } else partes.push(boca(G, mul(R, h * MM), S, rS, rb, t.prof || t.face, h + 0.3, segs));
-    partes.push(tubo(G, "anel", F, R, h - 2.5, h + 2.5, rS * 1.08, rb - 2, segs, 0.5));
-    [a - esp, b].forEach(function (s0) { partes.push(tubo(G, mista ? "cromado" : "grelha", F, R, s0, s0 + esp, rF, rS * 0.98, segs, 1.5)); });
-    var u = perp(S), v = cruz(S, u), rc = (rS + rF) / 2, rp = esp * 0.34, k, g, o, C;
-    for (k = 0; k < qt; k++) {
-      g = 2 * Math.PI * (k + 0.5) / qt; o = add(mul(u, Math.cos(g) * rc), mul(v, Math.sin(g) * rc)); C = add(F, mul(o, MM));
-      partes.push(tubo(G, "porca", C, R, a - esp - 9, b + esp + 9, rp, 0, 10, 0.6));
-      partes.push(sextavado(G, "porca", C, R, a - esp - 5.5, a - esp, rp * 1.8, 0));
-      partes.push(sextavado(G, "porca", C, R, b + esp, b + esp + 5.5, rp * 1.8, 0));
-    }
-    var portas = [porta(S, h, t.prof || t.face, e.dn, false)];
-    if (!mista) portas.push(porta(R, h, t.prof || t.face, e.dn, false));
-    return { partes: partes, portas: portas };
-  }
-  FT.flange = function (G, t, e, dirs, segs) { return flangeDe(G, t, e, dirs, segs, false); };
-  FT.flange_mista = function (G, t, e, dirs, segs) { return flangeDe(G, t, e, dirs, segs, true); };
-  FT.sela = function (G, t, e, dirs, segs) {   /* a bolsa em pé sobre a aba curva que abraça o tubo (de = DN maior) */
-    var S = dirs[0], R = mul(S, -1), rS = t.od / 2, rb = t.boca / 2, rE = t.odSela / 2, rF = t.odFuro / 2, rT = e.dn / 2, alt = t.alt;
-    var F = mul(S, (rT + alt * 0.85) * MM), aba = alt * 0.55, partes = [];
-    partes.push(boca(G, F, R, rS, rb, t.prof, alt - aba + 0.5, segs));
-    var saia = parte(G, "corpo", F, R, [[alt - aba, rE - 1], [alt - aba + 1, rE], [alt, rE]], [[alt - aba, rb - 2], [alt - 0.5, rb - 2], [alt - 0.5, rF], [alt, rF]], segs < 24 ? 24 : segs);
-    var u = perp(S), v = saia.malha.pos, i, x, s, k;
-    for (i = 0; i + 2 < v.length; i += 3) {   /* a borda de baixo desce pelos lados do tubo */
-      s = (F[0] - v[i]) * S[0] + (F[1] - v[i + 1]) * S[1] + (F[2] - v[i + 2]) * S[2];
-      if (s / MM < alt - aba / 2) continue;
-      x = Math.min(rT * 0.98, Math.abs(v[i] * u[0] + v[i + 1] * u[1] + v[i + 2] * u[2]) / MM);
-      k = (rT - Math.sqrt(rT * rT - x * x)) * MM;
-      v[i] += R[0] * k; v[i + 1] += R[1] * k; v[i + 2] += R[2] * k;
-    }
-    partes.push(saia);
-    return { partes: partes, portas: [porta(S, rT + alt * 0.85, t.prof, e.dn2, true)] };
-  };
-  FT.curva = function (G, t, e, dirs, segs, c) {   /* curva de transposição M/M: tubo dobrado, sem bolsa */
-    var A = dirs[0], B = dirs[1] || mul(dirs[0], -1), ax = nrmz(add(B, mul(A, -1))), up = perp(ax), h = t.L / 2;
-    if (c && c.cima) { var cu = pv(c.cima), k = cu[0] * ax[0] + cu[1] * ax[1] + cu[2] * ax[2], q = add(cu, mul(ax, -k)); if (Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) > 0.5) up = nrmz(q); }
-    var R = t.R, sobe = Math.max(2 * R * (1 - Math.cos(40 * Math.PI / 180)), t.de + 4), th = Math.acos(1 - sobe / (2 * R)), x1 = R * Math.sin(th);
-    var lado = cruz(ax, up), F = mul(A, h * MM), est = [0], i;
-    for (i = 0; i <= 48; i++) est.push(h - 2 * x1 + 4 * x1 * i / 48);
-    est.push(t.L);
-    function alt(x) { var a = Math.abs(x); if (a <= x1) return sobe - R + Math.sqrt(R * R - a * a); if (a >= 2 * x1) return 0; return R - Math.sqrt(R * R - (a - 2 * x1) * (a - 2 * x1)); }
-    var cam = { estacoes: est.map(function (s) { return s * MM; }), em: function (s) {
-      var x = s / MM - h, y = alt(x), dy = (alt(x + 0.5) - alt(x - 0.5)), tg = nrmz(add(ax, mul(up, dy)));
-      return { p: add(add(F, mul(ax, s)), mul(up, y * MM)), t: tg, u: lado, v: cruz(tg, lado) };
-    } };
-    var m = new G.Malha(), re = t.de / 2, ri = t.di / 2;
-    var laco = [[0, re - 0.6], [0.6, re]].concat(est.slice(1, -1).map(function (s) { return [s, re]; }), [[t.L - 0.6, re], [t.L, re - 0.6], [t.L, ri]], est.slice(1, -1).reverse().map(function (s) { return [s, ri]; }), [[0, ri]]);
-    G.varrer(m, cam, laco.map(function (p) { return [p[0] * MM, p[1] * MM]; }), segs < 24 ? segs : 24, true);
-    return { partes: [{ papel: "corpo", malha: m }], portas: [porta(A, h, 0, e.dn, false), porta(B, h, 0, e.dn, false)] };
-  };
-
-  /* qual forma o projeto quer quando a peça não traz o código (o traçado só sabe tipo, DN e rosca): a de rosca fêmea, a do ponto de água */
-  var PADRAO = { transicao: "trans_f", joelho90_transicao: "joelho_f", te_transicao: "te_f", uniao: "uniao", uniao_mista: "uniao_mista", uniao_flangeada: "flange",
-                 joelho90_misto: "misto90", joelho45_misto: "misto45", curva_transposicao: "curva", te_reducao: "te_red", sela_derivacao: "sela" };
-  var TIPO_DA = { trans_f: "transicao", trans_m: "transicao", drywall: "transicao", porca_f: "transicao", joelho_f: "joelho90_transicao", joelho_m: "joelho90_transicao",
-                  joelho_porca: "joelho90_transicao", te_f: "te_transicao", te_m: "te_transicao", uniao: "uniao", uniao_mista: "uniao_mista", flange: "uniao_flangeada",
-                  flange_mista: "uniao_flangeada", misto90: "joelho90_misto", misto45: "joelho45_misto", curva: "curva_transposicao", te_red: "te_reducao", sela: "sela_derivacao" };
-  function daFicha(G, c) {
-    var T = (((G.dados ? G.dados() : {}).ft || {})[c.material]) || {}, k, e;
-    if (c.variante && T[c.variante] && TIPO_DA[T[c.variante].forma] === c.tipo) return { cod: c.variante, e: T[c.variante] };
-    if (c.variante && T[c.variante]) return null;
-    var rs = c.rosca ? normRosca(c.rosca).replace(/ /g, "") : null;
-    for (k in T) {
-      e = T[k];
-      if (e.forma !== PADRAO[c.tipo] || e.dn !== n(c.dn)) continue;
-      if (e.rosca && (!rs || normRosca(e.rosca).replace(/ /g, "") !== rs)) continue;
-      if (e.dn2 && n(c.dn2) !== e.dn2) continue;
-      return { cod: k, e: e };
-    }
-    return null;
-  }
-  function pecaFicha(G, c, eixos, o, segs) {
-    var a = daFicha(G, c); if (!a) return null;
-    var e = a.e, t = e.det, dirs = eixos.map(function (x) { return nrmz(pv(x.dir)); });
-    var r = FT[e.forma] ? FT[e.forma](G, t, e, dirs, segs, c) : null; if (!r) return null;
-    /* ⚠ o traçado já corta o tubo pela construção de sempre: quando ela existe, as PORTAS são as dela (projeto salvo não muda de metragem) */
-    var oo = {}; Object.keys(o || {}).forEach(function (k) { oo[k] = o[k]; }); oo.semReal = true;
-    var velho = null; try { velho = G.conexao(c, eixos, oo); } catch (x) { velho = null; }
-    var cq = {}; Object.keys((velho && velho.cotas) || {}).forEach(function (k) { cq[k] = velho.cotas[k]; });
-    cq.tipo = c.tipo; cq.material = c.material; cq.dn = n(c.dn); cq.codigo = a.cod; cq.L = t.L || t.alt || cq.L; cq.od = t.od || t.odBolsa; cq.pb = t.prof; cq.junta = "soldavel";
-    var og = { L: "catalogo", od: "catalogo", pb: "catalogo" };
-    if (/^joelho/.test(c.tipo)) { cq.z = t.face || t.rosca || t.larg; og.z = "catalogo"; }
-    if (/^te_/.test(c.tipo)) { cq.zr = r.zr; cq.zb = r.zb; og.zr = "catalogo"; og.zb = e.forma === "te_red" && !t.zbForma ? "catalogo" : "proporcao"; }
-    cq.origem = og; cq.fontes = [e.f];
-    return { partes: r.partes, portas: velho && velho.portas ? velho.portas : r.portas, cotas: cq, aConferir: og.zb === "proporcao", real: true };
-  }
-
-  /* ⚠ as formas são montadas em volta da ORIGEM; a peça do projeto está em c (x, y, z). Sem esta mudança a bucha e a transição saíam
-     no canto do modelo, e o retrato da ficha (que usa c na origem) não mostrava o defeito */
-  function mover(partes, P) {
-    partes.forEach(function (q) { var v = q.malha.pos, i; for (i = 0; i + 2 < v.length; i += 3) { v[i] += P[0]; v[i + 1] += P[1]; v[i + 2] += P[2]; } });
-    return partes;
-  }
-
-  function conexao(G, c, eixos, o) {
-    if (!c || (c.material !== "cpvc" && c.material !== "ppr") || !eixos || eixos.length < 1) return null;
-    var tipo = c.tipo, dn = n(c.dn), lod = (o || {}).lod, segs = lod === "longe" ? 10 : (lod === "icone" ? 64 : 32);
-    var dirs = eixos.map(function (e) { return nrmz(pv(e.dir)); }), q = null, fc = null, r = null;
-    if (c.material === "ppr") {
-      var pf = pecaFicha(G, c, eixos, o, segs);
-      if (pf) { mover(pf.partes, pv(c)); return pf; }
-    }
-    if (tipo === "uniao" && c.material === "cpvc" && dirs.length >= 2) {
-      /* união CPVC: a porca lisa com frisos de aperto da foto. ⚠ Só o desenho muda: cotas e portas são as de sempre */
-      var ou = {}; Object.keys(o || {}).forEach(function (k) { ou[k] = o[k]; }); ou.semReal = true;
-      var v = G.conexao(c, eixos, ou); if (!v || !v.cotas || !(v.cotas.L > 0 && v.cotas.pb > 0)) return null;
-      var k = v.cotas, tu = { L: k.L, porca: k.L * 0.56, saliencia: k.L * 0.22, odPorca: k.odPorca || k.od * 1.3, odBolsa: k.od, prof: k.pb, boca: k.de };
-      var ru = uniaoDe(G, tu, { dn: dn }, dirs, segs, false), pa = ru.partes.filter(function (p) { return p.papel !== "anel"; });
-      var nv = {}; Object.keys(v).forEach(function (x) { nv[x] = v[x]; }); nv.partes = mover(pa, pv(c)); return nv;
-    }
-    if (tipo === "bucha" && eixos.length === 2) {
-      var iP = n(eixos[0].dn) <= n(eixos[1].dn) ? 0 : 1, dnP = n(eixos[iP].dn) || n(c.dn2), dnG = n(eixos[1 - iP].dn) || dn;
-      fc = cota(G, c.material, "bucha", Math.max(dnG, dnP), Math.min(dnG, dnP));
-      if (!fc) return null;
-      r = bucha(G, fc.v.det, fc.v.L, dirs[iP], Math.min(dnP, dnG), Math.max(dnP, dnG), dirs[iP], segs);
-    } else if (tipo === "transicao" && c.material === "cpvc") {
-      fc = cota(G, "cpvc", "transicao", dn, null, c.rosca); if (!fc) return null;
-      r = transicao(G, fc.v.det, c.rosca, dirs[0], dn, segs);
-    } else if (tipo === "te_transicao" && c.material === "cpvc" && eixos.length === 3) {
-      fc = cota(G, "cpvc", "te_transicao", dn, null, c.rosca); if (!fc) return null;
-      r = teTransicao(G, fc.v.det, c.rosca, dirs[0], dirs[1], dirs[2], dn, segs);
-    } else if (tipo === "luva_correr" && c.material === "cpvc" && eixos.length >= 1) {
-      var reg = ((((G.dados ? G.dados() : {}).conexoes || {}).cpvc || {}).luva_correr || {})[String(dn)];
-      if (!reg || !reg.det) return null;
-      /* ⚠ o traçado já encaixa nesta luva: o CORTE DO TUBO (recuo) e as cotas são os de sempre, a metragem não muda. Só a face da boca acompanha
-         o desenho: a luva de correr da ficha é mais comprida que a antiga e o tubo passa por dentro dela */
-      var oo = {}; Object.keys(o || {}).forEach(function (k) { oo[k] = o[k]; }); oo.semReal = true;
-      q = G.conexao(c, eixos, oo); if (!q) return null;
-      r = luvaCorrer(G, reg.det, dirs[0], dn, segs);
-      var cq = {}; Object.keys(q.cotas || {}).forEach(function (k) { cq[k] = q.cotas[k]; }); cq.tipo = tipo; cq.codigo = reg.codigo; cq.L = reg.det.L; cq.od = reg.det.colarOd;
-      cq.origem = { L: "catalogo", od: "catalogo", pb: "catalogo" };
-      var meio = reg.det.L / 2000, bocas = q.portas.map(function (b) { var p = {}; Object.keys(b).forEach(function (k) { p[k] = b[k]; }); if (meio >= p.recuo) { p.z = meio; p.pb = meio - p.recuo; } return p; });
-      return { partes: mover(r.partes, pv(c)), portas: bocas, cotas: cq, aConferir: !!q.aConferir, real: true };
-    }
-    if (!r) return null;
-    var cot = { tipo: tipo, material: c.material, dn: dn, codigo: fc.v.codigo, L: fc.v.det.L || fc.v.L, od: fc.v.det.odRosca || fc.v.det.aro || fc.v.det.colar || fc.v.det.espiga, pb: fc.v.det.prof,
-                junta: "soldavel", origem: { L: "catalogo", od: "catalogo", pb: "catalogo" }, fontes: [fc.v.f] };
-    if (tipo === "te_transicao") { cot.zr = fc.v.det.L / 2; cot.zb = fc.v.det.alt - fc.v.det.odBolsa / 2; cot.origem.zr = "catalogo"; cot.origem.zb = "catalogo"; }
-    return { partes: mover(r.partes, pv(c)), portas: r.portas, cotas: cot, aConferir: false, real: true };
-  }
-
-  /* as ferramentas de desenho também servem às linhas de esgoto e água fria (js/biminstgeoreal-linhas.js) */
-  var HidGeoRealQuente = { VERSAO: 1, conexao: conexao, ferramentas: { parte: parte, porta: porta, tubo: tubo, perp: perp, cruz: cruz, em: em, mover: mover, add: add, mul: mul, nrmz: nrmz, pv: pv, n: n } };
-  global.HidGeoRealQuente = HidGeoRealQuente;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidGeoRealQuente;
+/*RA:3a709af4f8a874aac8e9f085ce7aa4f9:0e043f319de8541817bd94a78ff1a6f3*/
+(function (a) {
+"use strict";
+function b(O, P) {
+if (a[O]) return a[O];
+if (typeof require === "function") { try { return require(P); } catch (Q) { } }
+return null;
+}
+var c = 0.001;
+function d(O) { O = Number(O); return isFinite(O) ? O : 0; }
+function e(O, P) { return [O[0] + P[0], O[1] + P[1], O[2] + P[2]]; }
+function f(O, P) { return [O[0] * P, O[1] * P, O[2] * P]; }
+function g(O) { var P = Math.sqrt(O[0] * O[0] + O[1] * O[1] + O[2] * O[2]); return P > 1e-12 ? f(O, 1 / P) : [0, 0, 0]; }
+function h(O) { return Array.isArray(O) ? O : [d(O.x), d(O.y), d(O.z)]; }
+var i = { "1/2": [20.955, 1.814], "3/4": [26.441, 1.814], "1": [33.249, 2.309], "1 1/4": [41.910, 2.309], "1 1/2": [47.803, 2.309], "2": [59.614, 2.309],
+"2 1/2": [75.184, 2.309], "3": [87.884, 2.309], "4": [113.030, 2.309] };
+function j(O) { return String(O || "").replace(/[”"″]/g, "").replace(/\./g, " ").replace(/\s+/g, " ").trim(); }
+function k(O, P, Q, R, S, T) {
+var U = ((((O.dados ? O.dados() : {}).conexoes || {})[P] || {})[Q]) || {};
+var V = String(R) + "x" + (Q === "bucha" ? String(S) : j(T));
+var W = Object.keys(U).filter(function (X) { return j(X).replace(/ /g, "") === V.replace(/ /g, ""); })[0];
+return W && U[W].det ? { v: U[W], k: W } : null;
+}
+function l(O, P, Q, R, S, T, U) {
+var V = S.concat(T.slice().reverse()).map(function (W) { return [W[0] * c, W[1] * c]; });
+O.varrer(P, O.reta(Q, R), V, U, true);
+}
+function m(O, P, Q, R, S, T, U) { var V = new O.Malha(); l(O, V, Q, R, S, T, U); return { papel: P, malha: V }; }
+function n(O, P, Q, R, S) { return { trecho: null, lado: 0, dir: O, recuo: (P - Q) * c, z: P * c, pb: Q * c, dn: R, ramal: !!S }; }
+function o(O, P, Q, R, S, T, U) {
+var V = i[j(R)]; if (!V) return null;
+var W = V[1], X = V[0] / 2, Y = X - 0.640327 * W, Z = X + 1.6, _ = [[0.3, X + 0.2]];
+for (var $ = 0; 0.8 + $ * W / 2 < S - 0.4; $++) _.push([0.8 + $ * W / 2, $ % 2 ? X : Y]);
+_.push([S, Y]);
+return m(O, U || "latao", P, Q, [[0.3, Z - 0.3], [0.6, Z], [S, Z]], _, T);
+}
+function p(O, P, Q, R, S, T, U, V) {
+var W = P.espiga / 2, X = P.boca / 2, Y = X - Math.min(2.2, Math.max(1, W - X)), Z = f(R, Q / 2 * c), _ = f(R, -1), $;
+if (P.aro) $ = [[0, P.aro / 2 - 0.6], [0.6, P.aro / 2], [Math.min(4, Q * 0.12), P.aro / 2], [Math.min(4, Q * 0.12) + 0.8, W], [Q - 0.8, W], [Q, W - 0.8]];
+else if (P.colar) $ = P.colar > P.espiga ? [[0, P.colar / 2 - 0.6], [0.6, P.colar / 2], [P.prof, P.colar / 2], [P.prof + 1.5, W], [Q - 0.8, W], [Q, W - 0.8]]
+: [[0, P.colar / 2 - 0.6], [0.6, P.colar / 2], [Math.max(1, Q - P.prof - 2), P.colar / 2], [Math.max(2, Q - P.prof - 1), W], [Q - 0.8, W], [Q, W - 0.8]];
+else $ = [[0, W - 0.8], [0.8, W], [Q - 0.8, W], [Q, W - 0.8]];
+var aa = [[0, X + 0.4], [0.4, X], [P.prof, X], [P.prof, Y], [Q, Y]];
+return { partes: [m(O, "corpo", Z, _, $, aa, V)], portas: [n(R, Q / 2, P.prof, S, false), n(f(R, -1), Q / 2, 0, T, false)] };
+}
+function q(O, P, Q, R, S, T) {
+var U = P.L, V = P.odBolsa / 2, W = P.odRosca / 2, X = P.boca / 2, Y = Math.min(P.profRosca, U - P.prof - 1.5);
+var Z = i[j(Q)]; if (!Z || !(Y > 4)) return null;
+var _ = U - Y - Math.min(5, (U - Y) * 0.25);
+var $ = f(R, U / 2 * c), aa = f(R, -1), ba = Z[0] / 2 + 1.55, ca = Math.min(X - 1.2, Z[0] / 2 - 1.5);
+var da = [[0, V - 0.6], [0.6, V], [_, V], [_ + Math.max(1.5, (W - V) * 0.7), W], [U - 0.8, W], [U, W - 0.8]];
+var ea = [[0, X + 0.4], [0.4, X], [P.prof, X], [P.prof, ca], [U - Y, ca], [U - Y, ba], [U, ba]];
+var fa = [m(O, "corpo", $, aa, da, ea, T)], ga = o(O, f(R, -U / 2 * c), R, Q, Y, T);
+if (ga) fa.push(ga);
+return { partes: fa, portas: [n(R, U / 2, P.prof, S, false)] };
+}
+function r(O, P, Q, R, S, T, U, V) {
+var W = P.L, X = P.odBolsa / 2, Y = P.boca / 2, Z = P.odRosca / 2, _ = P.alt - X, $ = i[j(Q)];
+if (!$ || !(_ > X + 4)) return null;
+var aa = Math.min(16.5, _ - X - 1), ba = Math.min(Y - 1.2, $[0] / 2 - 1.5), ca = $[0] / 2 + 1.55;
+var da = f(R, W / 2 * c), ea = f(R, -1);
+var fa = [[0, X - 0.6], [0.6, X], [W - 0.6, X], [W, X - 0.6]];
+var ga = [[0, Y + 0.4], [0.4, Y], [P.prof, Y], [P.prof, Y - 1.5], [W - P.prof, Y - 1.5], [W - P.prof, Y], [W - 0.4, Y], [W, Y + 0.4]];
+var ha = [m(O, "corpo", da, ea, fa, ga, V)];
+var ia = Math.min(X, Z);
+ha.push(m(O, "corpo", f(T, (Y - 1) * c), T, [[0, ia], [_ - aa - 2 - (Y - 1), ia], [_ - aa - (Y - 1), Z], [_ - 0.8 - (Y - 1), Z], [_ - (Y - 1), Z - 0.8]],
+[[0, ba], [_ - aa - (Y - 1), ba], [_ - aa - (Y - 1), ca], [_ - (Y - 1), ca]], V));
+var ja = o(O, f(T, _ * c), f(T, -1), Q, aa, V); if (ja) ha.push(ja);
+return { partes: ha, portas: [n(R, W / 2, P.prof, U, false), n(S, W / 2, P.prof, U, false)] };
+}
+function s(O, P, Q, R, S) {
+var T = P.L, U = P.colarOd / 2, V = P.corpo / 2, W = P.colarL, X = P.boca / 2, Y = f(Q, T / 2 * c), Z = f(Q, -1);
+var _ = [[0, U - 0.8], [0.8, U], [W, U], [W + 1.5, V], [T - W - 1.5, V], [T - W, U], [T - 0.8, U], [T, U - 0.8]];
+var $ = Math.max(1.5, (V - X) * 0.5), aa = [[0, X + 1], [2, X + 1], [2, X + $], [6, X + $], [6, X], [T - 6, X], [T - 6, X + $], [T - 2, X + $], [T - 2, X + 1], [T, X + 1]];
+var ba = [m(O, "corpo", Y, Z, _, aa, S)];
+[[Y, Z], [f(Q, -T / 2 * c), Q]].forEach(function (ca) { ba.push(m(O, "anel", ca[0], ca[1], [[1.6, X + $], [5.6, X + $]], [[1.6, X + 0.2], [5.6, X + 0.2]], S)); });
+return { partes: ba };
+}
+function t(O) { var P = Math.abs(O[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]; var Q = P[0] * O[0] + P[1] * O[1] + P[2] * O[2]; return g(e(P, f(O, -Q))); }
+function u(O, P) { return [O[1] * P[2] - O[2] * P[1], O[2] * P[0] - O[0] * P[2], O[0] * P[1] - O[1] * P[0]]; }
+function v(O, P, Q) { return e(O, f(P, Q * c)); }
+function w(O, P, Q, R, S, T, U, V, W, X) {
+var Y = X == null ? 0.8 : X;
+return m(O, P, Q, R, [[S, U - Y], [S + Y, U], [T - Y, U], [T, U - Y]], [[S, Math.max(0.05, V)], [T, Math.max(0.05, V)]], W);
+}
+function x(O, P, Q, R, S, T, U, V) {
+return m(O, "corpo", P, Q, [[0, R - 0.7], [0.7, R], [U, R]], [[0, S + 0.4], [0.4, S], [Math.min(T, U - 0.2), S], [Math.min(T, U - 0.2), S - 2], [U, S - 2]], V);
+}
+function y(O, P, Q, R, S) {
+var T = [], U, V;
+for (U = 1; U < 12; U++) { V = Math.PI * U / 12; T.push([-R * Math.cos(V), R * Math.sin(V)]); }
+return m(O, "corpo", P, Q, T, [[T[0][0], 0.05], [T[10][0], 0.05]], S);
+}
+function z(O, P, Q, R, S, T, U, V) {
+var W = t(R), X = u(R, W), Y, Z, _;
+for (Y = 0; Y < V; Y++) {
+Z = 2 * Math.PI * Y / V; _ = e(f(W, Math.cos(Z) * U), f(X, Math.sin(Z) * U));
+P.push(w(O, "corpo", e(Q, f(_, c)), R, S, T, 1.4, 0, 8, 0.5));
+}
+}
+function A(O, P, Q, R, S, T, U, V) { return w(O, P || "cromado", Q, R, S, T, U, V, 6, 1.2); }
+function B(O, P, Q, R, S, T) {
+var U = i[j(R)]; if (!U) return null;
+var V = U[1], W = U[0] / 2, X = W - 0.640327 * V, Y = [[0, X - 0.8]], Z;
+for (Z = 1; Z * V / 2 < S - 0.4; Z++) Y.push([Z * V / 2, Z % 2 ? W : X]);
+Y.push([S, X]);
+return m(O, "cromado", P, Q, Y, [[0, X - 2.2], [S, X - 2.2]], T);
+}
+function C(O, P, Q, R, S, T, U, V, W, X, Y) {
+var Z = i[j(W)]; if (!Z) return false;
+var _ = Z[0] / 2 + 1.55, $ = Math.max(6, Math.min(15, T - S - 1)), aa = T - Math.max(8, (T - S) * 0.65);
+V = Math.max(V, _ + 2);
+P.push(w(O, "corpo", Q, R, 0, aa + 1, U, Z[0] / 2 - 1.5, X));
+P.push(w(O, "corpo", Q, R, aa, T, V, _, X, 1.5));
+z(O, P, Q, R, aa + 1.5, T - 1.5, V - 0.2, 6);
+if (Y) { P.push(w(O, "cromado", Q, R, T - 0.3, T + 2, _, Z[0] / 2 - 2.5, X)); P.push(B(O, v(Q, R, T + 2 + Y), f(R, -1), W, Y, X)); }
+else P.push(o(O, v(Q, R, T), f(R, -1), W, $, X, "cromado"));
+return true;
+}
+var D = {};
+D.trans_f = function (O, P, Q, R, S) {
+var T = R[0], U = f(T, -1), V = P.L / 2, W = P.odBolsa / 2, X = Math.max(P.od / 2, W), Y = P.boca / 2, Z = i[j(Q.rosca)];
+if (!Z) return null;
+var _ = f(T, V * c), $ = Z[0] / 2 + 1.55, aa = Math.min(P.rosca, P.L - P.prof - 2), ba = Math.max(P.prof - 2, P.L - aa - 8), ca = [];
+ca.push(x(O, _, U, W, Y, P.prof, ba + 1, S));
+ca.push(m(O, "corpo", _, U, [[ba, W], [ba + 2, X], [P.L - 1.5, X], [P.L, X - 1.5]], [[ba, Z[0] / 2 - 1.5], [P.L - aa, Z[0] / 2 - 1.5], [P.L - aa, $], [P.L, $]], S));
+z(O, ca, _, U, ba + 3, P.L - 3, X - 0.2, 6);
+ca.push(o(O, f(U, V * c), T, Q.rosca, aa, S, "cromado"));
+return { partes: ca, portas: [n(T, V, P.prof, Q.dn, false)] };
+};
+D.trans_m = function (O, P, Q, R, S) {
+var T = R[0], U = f(T, -1), V = P.L / 2, W = P.odBolsa / 2, X = W * 1.32, Y = P.boca / 2, Z = i[j(Q.rosca)];
+if (!Z) return null;
+var _ = P.L - P.rosca, $ = Math.max(P.prof - 1, _ * 0.45), aa = f(T, V * c), ba = [], ca = Math.max(3, Math.min(P.furo / 2, Z[0] / 2 - 2.5));
+ba.push(x(O, aa, U, W, Y, P.prof, $ + 1, S));
+ba.push(m(O, "corpo", aa, U, [[$, W], [$ + 2, X], [_ - 3.5, X], [_ - 2, W * 0.9]], [[$, ca], [_ - 2, ca]], S));
+z(O, ba, aa, U, $ + 3, _ - 5, X - 0.2, 6);
+ba.push(w(O, "cromado", aa, U, _ - 2.5, _ + 0.5, Z[0] / 2 + 1, ca, S));
+ba.push(B(O, f(U, V * c), T, Q.rosca, P.rosca - 0.5, S));
+return { partes: ba, portas: [n(T, V, P.prof, Q.dn, false)] };
+};
+D.drywall = function (O, P, Q, R, S) {
+var T = R[0], U = f(T, -1), V = P.L / 2, W = P.od / 2, X = P.ponta / 2, Y = i[j(Q.rosca)];
+if (!Y) return null;
+var Z = f(T, V * c), _ = Math.min(P.L * 0.55, P.rosca + 10), $ = P.L - _, aa = [], ba = Y[0] / 2 + 1.55, ca = t(T);
+aa.push(w(O, "corpo", Z, U, 0, $ + 0.5, X, P.furo / 2, S));
+aa.push(w(O, "corpo", Z, U, $, P.L, W, ba, S, 1.2));
+aa.push(o(O, f(U, V * c), T, Q.rosca, P.rosca, S, "cromado"));
+aa.push(w(O, "corpo", Z, U, $, $ + 4.5, W * 1.45, X, S, 1));
+aa.push(w(O, "corpo", e(Z, f(ca, -W * 1.35 * c)), U, $, P.L, 4, 0, 4, 0.5));
+return { partes: aa, portas: [n(T, V, 0, Q.dn, false)] };
+};
+D.porca_f = function (O, P, Q, R, S) {
+var T = R[0], U = f(T, -1), V = P.L / 2, W = P.odBolsa / 2, X = P.od / 2, Y = P.boca / 2, Z = i[j(Q.rosca)];
+if (!Z) return null;
+var _ = f(T, V * c), $ = P.prof + 1, aa = Math.min(P.rosca + 8, (P.L - P.corpo) * 0.75), ba = Z[0] / 2, ca = [];
+ca.push(x(O, _, U, W, Y, P.prof, $ + 1, S));
+ca.push(w(O, "corpo", _, U, $, P.corpo, X, Y - 3, S, 1.5));
+z(O, ca, _, U, $ + 2, P.corpo - 2, X - 0.2, 6);
+ca.push(w(O, "cromado", _, U, P.corpo - 0.5, P.L - aa + 0.5, Math.min(X * 0.62, ba + 3), ba - 3, S));
+ca.push(A(O, "cromado", _, U, P.L - aa, P.L - aa * 0.35, Math.min(X * 0.95, ba + 8), ba));
+ca.push(w(O, "cromado", _, U, P.L - aa * 0.4, P.L, ba + 3, ba, S));
+return { partes: ca, portas: [n(T, V, P.prof, Q.dn, false)] };
+};
+D.joelho_f = function (O, P, Q, R, S, T) {
+var U = R[0], V = R[1], W = P.od / 2, X = P.boca / 2, Y = [];
+if (!V) return null;
+Y.push(x(O, f(U, P.face * c), f(U, -1), W, X, P.prof, P.face, S));
+Y.push(y(O, [0, 0, 0], U, W, S));
+if (!C(O, Y, [0, 0, 0], V, W * 0.6, P.rosca, W, W * 1.28, Q.rosca, S, T ? 14 : 0)) return null;
+return { partes: Y, portas: [n(U, P.face, P.prof, Q.dn, false)] };
+};
+D.joelho_m = function (O, P, Q, R, S) { return D.joelho_f(O, P, Q, R, S, true); };
+D.joelho_porca = function (O, P, Q, R, S) {
+var T = R[0], U = R[1], V = P.odBolsa / 2, W = P.boca / 2, X = i[j(Q.rosca)], Y = [];
+if (!U || !X) return null;
+var Z = P.larg - V, _ = P.alt - V, $ = X[0] / 2, aa = 14, ba = Math.max(V + 6, _ - aa - 7);
+if (!(Z > V * 0.6 && _ - aa > ba)) return null;
+Y.push(x(O, f(T, Z * c), f(T, -1), V, W, P.prof, Z, S));
+Y.push(y(O, [0, 0, 0], T, V, S));
+Y.push(w(O, "corpo", [0, 0, 0], U, 0, V + 2, V, W - 3, S, 0.3));
+Y.push(w(O, "corpo", [0, 0, 0], U, V, ba, V * 1.2, W - 3, S, 1.5));
+z(O, Y, [0, 0, 0], U, V + 2, ba - 2, V * 1.2 - 0.2, 6);
+Y.push(w(O, "cromado", [0, 0, 0], U, ba - 0.5, _ - aa + 0.5, Math.min(V * 0.75, $ + 3), $ - 3, S));
+Y.push(A(O, "cromado", [0, 0, 0], U, _ - aa, _ - aa * 0.35, Math.max(V * 1.05, $ + 4), $));
+Y.push(w(O, "cromado", [0, 0, 0], U, _ - aa * 0.4, _, $ + 3, $, S));
+return { partes: Y, portas: [n(T, Z, P.prof, Q.dn, false)] };
+};
+D.misto90 = function (O, P, Q, R, S) {
+var T = R[0], U = R[1], V = P.od / 2, W = P.boca / 2, X = P.dePonta / 2, Y = [];
+if (!U) return null;
+var Z = Math.max(V * 0.9, P.ponta - P.prof - 1);
+Y.push(x(O, f(T, P.face * c), f(T, -1), V, W, P.prof, P.face, S));
+Y.push(y(O, [0, 0, 0], T, V, S));
+Y.push(w(O, "corpo", [0, 0, 0], U, 0, Z, V, X * 0.66, S, 0.6));
+Y.push(w(O, "corpo", [0, 0, 0], U, Z - 0.5, P.ponta, X, X * 0.66, S));
+return { partes: Y, portas: [n(T, P.face, P.prof, Q.dn, false), n(U, P.ponta, 0, Q.dn, false)] };
+};
+D.misto45 = function (O, P, Q, R, S) {
+var T = P.face; if (!(T > 0)) return null;
+var U = R[0], V = R[1], W = P.od / 2, X = P.boca / 2, Y = P.dePonta / 2, Z = [];
+if (!V) return null;
+var _ = Math.max(W * 0.55, T - P.prof + 2), $ = _ + P.ponta;
+Z.push(x(O, f(U, T * c), f(U, -1), W, X, P.prof, T, S));
+Z.push(y(O, [0, 0, 0], U, W, S));
+Z.push(w(O, "corpo", [0, 0, 0], V, 0, _, W, Y * 0.66, S, 0.6));
+Z.push(w(O, "corpo", [0, 0, 0], V, _ - 0.5, $, Y, Y * 0.66, S));
+return { partes: Z, portas: [n(U, T, P.prof, Q.dn, false), n(V, $, 0, Q.dn, false)] };
+};
+function E(O, P, Q, R, S, T) {
+var U = R[0], V = R[1], W = R[2], X = P.L / 2, Y = P.od / 2, Z = P.boca / 2, _ = [];
+if (!W) return null;
+var $ = Y + Math.max(10, P.odSaida * 0.32);
+_.push(x(O, f(U, X * c), f(U, -1), Y, Z, P.prof, X + 0.3, S));
+_.push(x(O, f(V, X * c), f(V, -1), Y, Z, P.prof, X + 0.3, S));
+if (!C(O, _, [0, 0, 0], W, Z, $, Math.min(Y, P.odSaida / 2) * 0.92, P.odSaida / 2, Q.rosca, S, T ? 14 : 0)) return null;
+return { partes: _, portas: [n(U, X, P.prof, Q.dn, false), n(V, X, P.prof, Q.dn, false)], zr: X, zb: $ };
+}
+D.te_f = function (O, P, Q, R, S) { return E(O, P, Q, R, S, false); };
+D.te_m = function (O, P, Q, R, S) { return E(O, P, Q, R, S, true); };
+D.te_red = function (O, P, Q, R, S) {
+var T = R[0], U = R[1], V = R[2], W = P.L / 2, X = P.od / 2, Y = P.boca / 2, Z = P.odRam / 2, _ = [];
+if (!V) return null;
+_.push(x(O, f(T, W * c), f(T, -1), X, Y, P.prof, W + 0.3, S));
+_.push(x(O, f(U, W * c), f(U, -1), X, Y, P.prof, W + 0.3, S));
+_.push(x(O, f(V, P.zb * c), f(V, -1), Z, P.bocaRam / 2, P.profRam, P.zb - Y + 1, S));
+return { partes: _, portas: [n(T, W, P.prof, Q.dn, false), n(U, W, P.prof, Q.dn, false), n(V, P.zb, P.profRam, Q.dn2, true)], zr: W, zb: P.zb };
+};
+function F(O, P, Q, R, S, T) {
+var U = R[0], V = f(U, -1), W = P.L / 2, X = P.odBolsa / 2, Y = P.odPorca / 2, Z = P.boca / 2, _ = f(U, W * c), $ = [];
+var aa = P.saliencia, ba = aa + P.porca;
+$.push(x(O, _, V, X, Z, P.prof, aa + 2, S));
+$.push(w(O, "corpo", _, V, aa, ba, Y, Z - 2, S, 2.5));
+z(O, $, _, V, aa + 2.5, ba - 2.5, Y - 0.2, 8);
+$.push(w(O, "anel", _, V, ba - 1, ba + 0.8, X * 1.12, Z - 2, S, 0.2));
+if (T && i[j(Q.rosca)]) {
+var ca = i[j(Q.rosca)][0] / 2 + 1.55;
+$.push(w(O, "corpo", _, V, ba + 0.8, P.L, Math.max(X, ca + 2.5), ca, S, 1));
+$.push(o(O, f(V, W * c), U, Q.rosca, Math.max(6, P.L - ba - 1), S, "cromado"));
+return { partes: $, portas: [n(U, W, P.prof, Q.dn, false)] };
+}
+$.push(x(O, f(V, W * c), U, X, Z, P.prof, P.L - ba, S));
+return { partes: $, portas: [n(U, W, P.prof, Q.dn, false), n(V, W, P.prof, Q.dn, false)] };
+}
+D.uniao = function (O, P, Q, R, S) { return F(O, P, Q, R, S, false); };
+D.uniao_mista = function (O, P, Q, R, S) { return F(O, P, Q, R, S, true); };
+function G(O, P, Q, R, S, T) {
+var U = R[0], V = f(U, -1), W = P.L / 2, X = P.odBolsa / 2, Y = P.odFlange / 2, Z = P.boca / 2, _ = f(U, W * c), $ = [];
+var aa = Math.max(8, Math.min(16, P.L * 0.14)), ba = Math.max(aa + 2, P.face), ca = P.L - ba, da = P.odFlange > 150 ? 8 : 4;
+$.push(x(O, _, V, X, Z, P.prof || P.face, W + 0.3, S));
+if (T && i[j(Q.rosca)]) {
+var ea = i[j(Q.rosca)][0] / 2 + 1.55;
+$.push(w(O, "cromado", _, V, W, P.L, Math.max(X * 0.92, ea + 3), ea, S, 1));
+$.push(o(O, f(V, W * c), U, Q.rosca, Math.min(P.face, W - 2), S, "cromado"));
+} else $.push(x(O, f(V, W * c), U, X, Z, P.prof || P.face, W + 0.3, S));
+$.push(w(O, "anel", _, V, W - 2.5, W + 2.5, X * 1.08, Z - 2, S, 0.5));
+[ba - aa, ca].forEach(function (oa) { $.push(w(O, T ? "cromado" : "grelha", _, V, oa, oa + aa, Y, X * 0.98, S, 1.5)); });
+var fa = t(U), ga = u(U, fa), ha = (X + Y) / 2, ia = aa * 0.34, ja, ka, la, ma;
+for (ja = 0; ja < da; ja++) {
+ka = 2 * Math.PI * (ja + 0.5) / da; la = e(f(fa, Math.cos(ka) * ha), f(ga, Math.sin(ka) * ha)); ma = e(_, f(la, c));
+$.push(w(O, "porca", ma, V, ba - aa - 9, ca + aa + 9, ia, 0, 10, 0.6));
+$.push(A(O, "porca", ma, V, ba - aa - 5.5, ba - aa, ia * 1.8, 0));
+$.push(A(O, "porca", ma, V, ca + aa, ca + aa + 5.5, ia * 1.8, 0));
+}
+var na = [n(U, W, P.prof || P.face, Q.dn, false)];
+if (!T) na.push(n(V, W, P.prof || P.face, Q.dn, false));
+return { partes: $, portas: na };
+}
+D.flange = function (O, P, Q, R, S) { return G(O, P, Q, R, S, false); };
+D.flange_mista = function (O, P, Q, R, S) { return G(O, P, Q, R, S, true); };
+D.sela = function (O, P, Q, R, S) {
+var T = R[0], U = f(T, -1), V = P.od / 2, W = P.boca / 2, X = P.odSela / 2, Y = P.odFuro / 2, Z = Q.dn / 2, _ = P.alt;
+var $ = f(T, (Z + _ * 0.85) * c), aa = _ * 0.55, ba = [];
+ba.push(x(O, $, U, V, W, P.prof, _ - aa + 0.5, S));
+var ca = m(O, "corpo", $, U, [[_ - aa, X - 1], [_ - aa + 1, X], [_, X]], [[_ - aa, W - 2], [_ - 0.5, W - 2], [_ - 0.5, Y], [_, Y]], S < 24 ? 24 : S);
+var da = t(T), ea = ca.malha.pos, fa, ga, ha, ia;
+for (fa = 0; fa + 2 < ea.length; fa += 3) {
+ha = ($[0] - ea[fa]) * T[0] + ($[1] - ea[fa + 1]) * T[1] + ($[2] - ea[fa + 2]) * T[2];
+if (ha / c < _ - aa / 2) continue;
+ga = Math.min(Z * 0.98, Math.abs(ea[fa] * da[0] + ea[fa + 1] * da[1] + ea[fa + 2] * da[2]) / c);
+ia = (Z - Math.sqrt(Z * Z - ga * ga)) * c;
+ea[fa] += U[0] * ia; ea[fa + 1] += U[1] * ia; ea[fa + 2] += U[2] * ia;
+}
+ba.push(ca);
+return { partes: ba, portas: [n(T, Z + _ * 0.85, P.prof, Q.dn2, true)] };
+};
+D.curva = function (O, P, Q, R, S, T) {
+var U = R[0], V = R[1] || f(R[0], -1), W = g(e(V, f(U, -1))), X = t(W), Y = P.L / 2;
+if (T && T.cima) { var Z = h(T.cima), _ = Z[0] * W[0] + Z[1] * W[1] + Z[2] * W[2], $ = e(Z, f(W, -_)); if (Math.sqrt($[0] * $[0] + $[1] * $[1] + $[2] * $[2]) > 0.5) X = g($); }
+var aa = P.R, ba = Math.max(2 * aa * (1 - Math.cos(40 * Math.PI / 180)), P.de + 4), ca = Math.acos(1 - ba / (2 * aa)), da = aa * Math.sin(ca);
+var ea = u(W, X), fa = f(U, Y * c), ga = [0], ha;
+for (ha = 0; ha <= 48; ha++) ga.push(Y - 2 * da + 4 * da * ha / 48);
+ga.push(P.L);
+function ia(oa) { var pa = Math.abs(oa); if (pa <= da) return ba - aa + Math.sqrt(aa * aa - pa * pa); if (pa >= 2 * da) return 0; return aa - Math.sqrt(aa * aa - (pa - 2 * da) * (pa - 2 * da)); }
+var ja = { estacoes: ga.map(function (oa) { return oa * c; }), em: function (oa) {
+var pa = oa / c - Y, qa = ia(pa), ra = (ia(pa + 0.5) - ia(pa - 0.5)), sa = g(e(W, f(X, ra)));
+return { p: e(e(fa, f(W, oa)), f(X, qa * c)), t: sa, u: ea, v: u(sa, ea) };
+} };
+var ka = new O.Malha(), la = P.de / 2, ma = P.di / 2;
+var na = [[0, la - 0.6], [0.6, la]].concat(ga.slice(1, -1).map(function (oa) { return [oa, la]; }), [[P.L - 0.6, la], [P.L, la - 0.6], [P.L, ma]], ga.slice(1, -1).reverse().map(function (oa) { return [oa, ma]; }), [[0, ma]]);
+O.varrer(ka, ja, na.map(function (oa) { return [oa[0] * c, oa[1] * c]; }), S < 24 ? S : 24, true);
+return { partes: [{ papel: "corpo", malha: ka }], portas: [n(U, Y, 0, Q.dn, false), n(V, Y, 0, Q.dn, false)] };
+};
+var H = { transicao: "trans_f", joelho90_transicao: "joelho_f", te_transicao: "te_f", uniao: "uniao", uniao_mista: "uniao_mista", uniao_flangeada: "flange",
+joelho90_misto: "misto90", joelho45_misto: "misto45", curva_transposicao: "curva", te_reducao: "te_red", sela_derivacao: "sela" };
+var I = { trans_f: "transicao", trans_m: "transicao", drywall: "transicao", porca_f: "transicao", joelho_f: "joelho90_transicao", joelho_m: "joelho90_transicao",
+joelho_porca: "joelho90_transicao", te_f: "te_transicao", te_m: "te_transicao", uniao: "uniao", uniao_mista: "uniao_mista", flange: "uniao_flangeada",
+flange_mista: "uniao_flangeada", misto90: "joelho90_misto", misto45: "joelho45_misto", curva: "curva_transposicao", te_red: "te_reducao", sela: "sela_derivacao" };
+function J(O, P) {
+var Q = (((O.dados ? O.dados() : {}).ft || {})[P.material]) || {}, R, S;
+if (P.variante && Q[P.variante] && I[Q[P.variante].forma] === P.tipo) return { cod: P.variante, e: Q[P.variante] };
+if (P.variante && Q[P.variante]) return null;
+var T = P.rosca ? j(P.rosca).replace(/ /g, "") : null;
+for (R in Q) {
+S = Q[R];
+if (S.forma !== H[P.tipo] || S.dn !== d(P.dn)) continue;
+if (S.rosca && (!T || j(S.rosca).replace(/ /g, "") !== T)) continue;
+if (S.dn2 && d(P.dn2) !== S.dn2) continue;
+return { cod: R, e: S };
+}
+return null;
+}
+function K(O, P, Q, R, S) {
+var T = J(O, P); if (!T) return null;
+var U = T.e, V = U.det, W = Q.map(function (aa) { return g(h(aa.dir)); });
+var X = D[U.forma] ? D[U.forma](O, V, U, W, S, P) : null; if (!X) return null;
+var Y = {}; Object.keys(R || {}).forEach(function (aa) { Y[aa] = R[aa]; }); Y.semReal = true;
+var Z = null; try { Z = O.conexao(P, Q, Y); } catch (aa) { Z = null; }
+var _ = {}; Object.keys((Z && Z.cotas) || {}).forEach(function (aa) { _[aa] = Z.cotas[aa]; });
+_.tipo = P.tipo; _.material = P.material; _.dn = d(P.dn); _.codigo = T.cod; _.L = V.L || V.alt || _.L; _.od = V.od || V.odBolsa; _.pb = V.prof; _.junta = "soldavel";
+var $ = { L: "catalogo", od: "catalogo", pb: "catalogo" };
+if (/^joelho/.test(P.tipo)) { _.z = V.face || V.rosca || V.larg; $.z = "catalogo"; }
+if (/^te_/.test(P.tipo)) { _.zr = X.zr; _.zb = X.zb; $.zr = "catalogo"; $.zb = U.forma === "te_red" && !V.zbForma ? "catalogo" : "proporcao"; }
+_.origem = $; _.fontes = [U.f];
+return { partes: X.partes, portas: Z && Z.portas ? Z.portas : X.portas, cotas: _, aConferir: $.zb === "proporcao", real: true };
+}
+function L(O, P) {
+O.forEach(function (Q) { var R = Q.malha.pos, S; for (S = 0; S + 2 < R.length; S += 3) { R[S] += P[0]; R[S + 1] += P[1]; R[S + 2] += P[2]; } });
+return O;
+}
+function M(O, P, Q, R) {
+if (!P || (P.material !== "cpvc" && P.material !== "ppr") || !Q || Q.length < 1) return null;
+var S = P.tipo, T = d(P.dn), U = (R || {}).lod, V = U === "longe" ? 10 : (U === "icone" ? 64 : 32);
+var W = Q.map(function (pa) { return g(h(pa.dir)); }), X = null, Y = null, Z = null;
+if (P.material === "ppr") {
+var _ = K(O, P, Q, R, V);
+if (_) { L(_.partes, h(P)); return _; }
+}
+if (S === "uniao" && P.material === "cpvc" && W.length >= 2) {
+var $ = {}; Object.keys(R || {}).forEach(function (pa) { $[pa] = R[pa]; }); $.semReal = true;
+var aa = O.conexao(P, Q, $); if (!aa || !aa.cotas || !(aa.cotas.L > 0 && aa.cotas.pb > 0)) return null;
+var ba = aa.cotas, ca = { L: ba.L, porca: ba.L * 0.56, saliencia: ba.L * 0.22, odPorca: ba.odPorca || ba.od * 1.3, odBolsa: ba.od, prof: ba.pb, boca: ba.de };
+var da = F(O, ca, { dn: T }, W, V, false), ea = da.partes.filter(function (pa) { return pa.papel !== "anel"; });
+var fa = {}; Object.keys(aa).forEach(function (pa) { fa[pa] = aa[pa]; }); fa.partes = L(ea, h(P)); return fa;
+}
+if (S === "bucha" && Q.length === 2) {
+var ga = d(Q[0].dn) <= d(Q[1].dn) ? 0 : 1, ha = d(Q[ga].dn) || d(P.dn2), ia = d(Q[1 - ga].dn) || T;
+Y = k(O, P.material, "bucha", Math.max(ia, ha), Math.min(ia, ha));
+if (!Y) return null;
+Z = p(O, Y.v.det, Y.v.L, W[ga], Math.min(ha, ia), Math.max(ha, ia), W[ga], V);
+} else if (S === "transicao" && P.material === "cpvc") {
+Y = k(O, "cpvc", "transicao", T, null, P.rosca); if (!Y) return null;
+Z = q(O, Y.v.det, P.rosca, W[0], T, V);
+} else if (S === "te_transicao" && P.material === "cpvc" && Q.length === 3) {
+Y = k(O, "cpvc", "te_transicao", T, null, P.rosca); if (!Y) return null;
+Z = r(O, Y.v.det, P.rosca, W[0], W[1], W[2], T, V);
+} else if (S === "luva_correr" && P.material === "cpvc" && Q.length >= 1) {
+var ja = ((((O.dados ? O.dados() : {}).conexoes || {}).cpvc || {}).luva_correr || {})[String(T)];
+if (!ja || !ja.det) return null;
+var ka = {}; Object.keys(R || {}).forEach(function (pa) { ka[pa] = R[pa]; }); ka.semReal = true;
+X = O.conexao(P, Q, ka); if (!X) return null;
+Z = s(O, ja.det, W[0], T, V);
+var la = {}; Object.keys(X.cotas || {}).forEach(function (pa) { la[pa] = X.cotas[pa]; }); la.tipo = S; la.codigo = ja.codigo; la.L = ja.det.L; la.od = ja.det.colarOd;
+la.origem = { L: "catalogo", od: "catalogo", pb: "catalogo" };
+var ma = ja.det.L / 2000, na = X.portas.map(function (pa) { var qa = {}; Object.keys(pa).forEach(function (ra) { qa[ra] = pa[ra]; }); if (ma >= qa.recuo) { qa.z = ma; qa.pb = ma - qa.recuo; } return qa; });
+return { partes: L(Z.partes, h(P)), portas: na, cotas: la, aConferir: !!X.aConferir, real: true };
+}
+if (!Z) return null;
+var oa = { tipo: S, material: P.material, dn: T, codigo: Y.v.codigo, L: Y.v.det.L || Y.v.L, od: Y.v.det.odRosca || Y.v.det.aro || Y.v.det.colar || Y.v.det.espiga, pb: Y.v.det.prof,
+junta: "soldavel", origem: { L: "catalogo", od: "catalogo", pb: "catalogo" }, fontes: [Y.v.f] };
+if (S === "te_transicao") { oa.zr = Y.v.det.L / 2; oa.zb = Y.v.det.alt - Y.v.det.odBolsa / 2; oa.origem.zr = "catalogo"; oa.origem.zb = "catalogo"; }
+return { partes: L(Z.partes, h(P)), portas: Z.portas, cotas: oa, aConferir: false, real: true };
+}
+var N = { VERSAO: 1, conexao: M, ferramentas: { parte: m, porta: n, tubo: w, perp: t, cruz: u, em: v, mover: L, add: e, mul: f, nrmz: g, pv: h, n: d } };
+a.HidGeoRealQuente = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : this);

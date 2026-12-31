@@ -1,63 +1,53 @@
-/* =====================================================================
- * concreservatoriodesenho.js — corte com os empuxos e mapas de momento das paredes do reservatório (SVG). Motor PURO
- * (ES5): recebe o resultado do ConcReservatorio.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function ret(x, y, w, h, fill) { return '<rect x="' + r1(x) + '" y="' + r1(y) + '" width="' + r1(w) + '" height="' + r1(h) + '" fill="' + fill + '" stroke="#1d2733" stroke-width="0.8"/>'; }
-
-  function corte(res) {
-    var t = res.t / 100, tf = res.tf / 100, tc = res.tc / 100, Wt = res.a + 2 * t, Ht = res.H + tf + tc, k = Math.min(360 / Wt, 280 / (Ht + res.terra)), M = 110, Yt = 30 + res.terra * k;
-    var W = Wt * k + 2 * M, Hh = Yt + Ht * k + 50, yf = Yt + (tc + res.H) * k, c = "";
-    if (res.tipo === "enterrado") c += '<rect x="20" y="' + r1(Yt - res.terra * k) + '" width="' + r1(W - 40) + '" height="' + r1((Ht + res.terra) * k + 8) + '" fill="#efe6d2"/>';
-    c += ret(M + t * k, yf - res.hw * k, res.a * k, res.hw * k, "#bcd8f2");
-    c += ret(M, Yt, t * k, Ht * k, "#dbe2ea") + ret(M + (t + res.a) * k, Yt, t * k, Ht * k, "#dbe2ea") + ret(M + t * k, yf, res.a * k, tf * k, "#dbe2ea");
-    if (tc) c += ret(M + t * k, Yt, res.a * k, tc * k, "#dbe2ea"); else c += ret(M + t * k, Yt, res.a * k, res.H * k - res.hw * k + 0.001, "#fff");
-    /* empuxo da água sobre a parede esquerda, por dentro */
-    var x0 = M + t * k, lp = Math.min(70, res.a * k / 3);
-    c += '<polygon points="' + [r1(x0) + "," + r1(yf - res.hw * k), r1(x0) + "," + r1(yf), r1(x0 + lp) + "," + r1(yf)].join(" ") + '" fill="none" stroke="#1b4f8a" stroke-width="1.4"/>';
-    c += texto(x0 + lp + 4, yf - 14, fmt(10 * res.hw, 1) + " kN/m²", ' text-anchor="start"');
-    c += texto(M + (t + res.a / 2) * k, yf - res.hw * k / 2, "água " + fmt(res.hw, 2) + " m");
-    if (res.apoio) c += ret(M - 2, Yt + Ht * k, t * k + 4, 16, "#8b97a6") + ret(M + (t + res.a) * k - 2, Yt + Ht * k, t * k + 4, 16, "#8b97a6");
-    res.elementos.forEach(function (el) {
-      if (!el.vp || el.lado !== "a") return; var y = yf - 5;
-      c += '<line x1="' + r1(M + 4) + '" y1="' + r1(y) + '" x2="' + r1(M + Wt * k - 4) + '" y2="' + r1(y) + '" stroke="#c0392b" stroke-width="2.4"/>' + texto(M + Wt * k + 6, y + 4, "tirante " + el.vp.arm.n + " Ø" + fmt(el.vp.arm.phi, el.vp.arm.phi % 1 ? 1 : 0), ' text-anchor="start"');
-    });
-    if (res.na != null && res.tipo === "enterrado") { var yn = Yt - res.terra * k + res.na * k; c += '<line x1="20" y1="' + r1(yn) + '" x2="' + r1(M) + '" y2="' + r1(yn) + '" stroke="#1b4f8a" stroke-dasharray="6 3"/>' + texto(24, yn - 4, "N.A.", ' text-anchor="start"'); }
-    c += texto(M + Wt * k / 2, Hh - 28, fmt(res.a, 2) + " × " + fmt(res.b, 2) + " × " + fmt(res.H, 2) + " m internos · " + fmt(res.volume * 1000, 0) + " litros");
-    c += texto(M + Wt * k / 2, Hh - 10, "paredes " + fmt(res.t, 0) + " cm · fundo " + fmt(res.tf, 0) + " cm" + (res.tc ? " · tampa " + fmt(res.tc, 0) + " cm" : " · sem tampa"));
-    return svg(W, Hh, c, "Corte do reservatório");
-  }
-
-  /* mapa da parede (água): azul = traciona por dentro, vermelho = por fora */
-  function mapa(el, campo) {
-    var n = el.mapa.n, v = el.mapa[campo], c = n + 1, max = 0, i, j;
-    v.forEach(function (m) { max = Math.max(max, Math.abs(m)); });
-    var k = Math.min(420 / el.L, 260 / el.H), W = el.L * k + 40, H = el.H * k + 56, out = "";
-    var dx = el.L * k / n, dy = el.H * k / n;
-    for (j = 0; j < n; j++) for (i = 0; i < n; i++) {
-      var m = (v[j * c + i] + v[j * c + i + 1] + v[(j + 1) * c + i] + v[(j + 1) * c + i + 1]) / 4, a = max ? Math.min(1, Math.abs(m) / max) : 0;
-      var cor = m < 0 ? "rgb(" + Math.round(255 - 228 * a) + "," + Math.round(255 - 176 * a) + "," + Math.round(255 - 117 * a) + ")" : "rgb(" + Math.round(255 - 63 * a) + "," + Math.round(255 - 198 * a) + "," + Math.round(255 - 212 * a) + ")";
-      out += '<rect x="' + r1(20 + i * dx) + '" y="' + r1(26 + (n - 1 - j) * dy) + '" width="' + r1(dx + 0.6) + '" height="' + r1(dy + 0.6) + '" fill="' + cor + '"/>';
-    }
-    out += '<rect x="20" y="26" width="' + r1(el.L * k) + '" height="' + r1(el.H * k) + '" fill="none" stroke="#1d2733"/>';
-    out += texto(W / 2, 16, el.nome + " — momento " + (campo === "My" ? "vertical" : "horizontal") + " (máx. " + fmt(max, 2) + " kN·m/m)");
-    out += texto(W / 2, H - 8, "azul: traciona por dentro · vermelho: por fora");
-    return svg(W, H, out, "Mapa de momento");
-  }
-
-  function figuras(res) {
-    var out = [{ titulo: "Corte com o empuxo da água", svg: corte(res) }];
-    res.elementos.forEach(function (el) { if (el.tipo === "parede") { out.push({ titulo: el.nome + ": barras verticais", svg: mapa(el, "My") }); out.push({ titulo: el.nome + ": barras horizontais", svg: mapa(el, "Mx") }); } });
-    return out;
-  }
-
-  var ConcReservatorioDesenho = { corte: corte, mapa: mapa, figuras: figuras };
-  global.ConcReservatorioDesenho = ConcReservatorioDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcReservatorioDesenho;
+/*RA:10d3ff616f621aa03980b90ba6dc23bb:b85bba5195115f0c066e9474c3e118f0*/
+(function (a) {
+"use strict";
+function b(k, l) { l = l == null ? 0 : l; return (Math.round(k * Math.pow(10, l)) / Math.pow(10, l)).toFixed(l).replace(".", ","); }
+function c(k) { return Math.round(k * 10) / 10; }
+function d(k, l, m, n) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(k) + " " + c(l) + '" width="' + c(k) + '" height="' + c(l) + '" role="img" aria-label="' + n + '" style="max-width:100%;height:auto;background:#fff">' + m + "</svg>"; }
+function e(k, l, m, n) { return '<text x="' + c(k) + '" y="' + c(l) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (n || ' text-anchor="middle"') + ">" + m + "</text>"; }
+function f(k, l, m, n, o) { return '<rect x="' + c(k) + '" y="' + c(l) + '" width="' + c(m) + '" height="' + c(n) + '" fill="' + o + '" stroke="#1d2733" stroke-width="0.8"/>'; }
+function g(k) {
+var l = k.t / 100, m = k.tf / 100, n = k.tc / 100, o = k.a + 2 * l, p = k.H + m + n, q = Math.min(360 / o, 280 / (p + k.terra)), r = 110, s = 30 + k.terra * q;
+var t = o * q + 2 * r, u = s + p * q + 50, v = s + (n + k.H) * q, w = "";
+if (k.tipo === "enterrado") w += '<rect x="20" y="' + c(s - k.terra * q) + '" width="' + c(t - 40) + '" height="' + c((p + k.terra) * q + 8) + '" fill="#efe6d2"/>';
+w += f(r + l * q, v - k.hw * q, k.a * q, k.hw * q, "#bcd8f2");
+w += f(r, s, l * q, p * q, "#dbe2ea") + f(r + (l + k.a) * q, s, l * q, p * q, "#dbe2ea") + f(r + l * q, v, k.a * q, m * q, "#dbe2ea");
+if (n) w += f(r + l * q, s, k.a * q, n * q, "#dbe2ea"); else w += f(r + l * q, s, k.a * q, k.H * q - k.hw * q + 0.001, "#fff");
+var x = r + l * q, y = Math.min(70, k.a * q / 3);
+w += '<polygon points="' + [c(x) + "," + c(v - k.hw * q), c(x) + "," + c(v), c(x + y) + "," + c(v)].join(" ") + '" fill="none" stroke="#1b4f8a" stroke-width="1.4"/>';
+w += e(x + y + 4, v - 14, b(10 * k.hw, 1) + " kN/m²", ' text-anchor="start"');
+w += e(r + (l + k.a / 2) * q, v - k.hw * q / 2, "água " + b(k.hw, 2) + " m");
+if (k.apoio) w += f(r - 2, s + p * q, l * q + 4, 16, "#8b97a6") + f(r + (l + k.a) * q - 2, s + p * q, l * q + 4, 16, "#8b97a6");
+k.elementos.forEach(function (A) {
+if (!A.vp || A.lado !== "a") return; var B = v - 5;
+w += '<line x1="' + c(r + 4) + '" y1="' + c(B) + '" x2="' + c(r + o * q - 4) + '" y2="' + c(B) + '" stroke="#c0392b" stroke-width="2.4"/>' + e(r + o * q + 6, B + 4, "tirante " + A.vp.arm.n + " Ø" + b(A.vp.arm.phi, A.vp.arm.phi % 1 ? 1 : 0), ' text-anchor="start"');
+});
+if (k.na != null && k.tipo === "enterrado") { var z = s - k.terra * q + k.na * q; w += '<line x1="20" y1="' + c(z) + '" x2="' + c(r) + '" y2="' + c(z) + '" stroke="#1b4f8a" stroke-dasharray="6 3"/>' + e(24, z - 4, "N.A.", ' text-anchor="start"'); }
+w += e(r + o * q / 2, u - 28, b(k.a, 2) + " × " + b(k.b, 2) + " × " + b(k.H, 2) + " m internos · " + b(k.volume * 1000, 0) + " litros");
+w += e(r + o * q / 2, u - 10, "paredes " + b(k.t, 0) + " cm · fundo " + b(k.tf, 0) + " cm" + (k.tc ? " · tampa " + b(k.tc, 0) + " cm" : " · sem tampa"));
+return d(t, u, w, "Corte do reservatório");
+}
+function h(k, l) {
+var m = k.mapa.n, n = k.mapa[l], o = m + 1, p = 0, q, r;
+n.forEach(function (B) { p = Math.max(p, Math.abs(B)); });
+var s = Math.min(420 / k.L, 260 / k.H), t = k.L * s + 40, u = k.H * s + 56, v = "";
+var w = k.L * s / m, x = k.H * s / m;
+for (r = 0; r < m; r++) for (q = 0; q < m; q++) {
+var y = (n[r * o + q] + n[r * o + q + 1] + n[(r + 1) * o + q] + n[(r + 1) * o + q + 1]) / 4, z = p ? Math.min(1, Math.abs(y) / p) : 0;
+var A = y < 0 ? "rgb(" + Math.round(255 - 228 * z) + "," + Math.round(255 - 176 * z) + "," + Math.round(255 - 117 * z) + ")" : "rgb(" + Math.round(255 - 63 * z) + "," + Math.round(255 - 198 * z) + "," + Math.round(255 - 212 * z) + ")";
+v += '<rect x="' + c(20 + q * w) + '" y="' + c(26 + (m - 1 - r) * x) + '" width="' + c(w + 0.6) + '" height="' + c(x + 0.6) + '" fill="' + A + '"/>';
+}
+v += '<rect x="20" y="26" width="' + c(k.L * s) + '" height="' + c(k.H * s) + '" fill="none" stroke="#1d2733"/>';
+v += e(t / 2, 16, k.nome + " — momento " + (l === "My" ? "vertical" : "horizontal") + " (máx. " + b(p, 2) + " kN·m/m)");
+v += e(t / 2, u - 8, "azul: traciona por dentro · vermelho: por fora");
+return d(t, u, v, "Mapa de momento");
+}
+function i(k) {
+var l = [{ titulo: "Corte com o empuxo da água", svg: g(k) }];
+k.elementos.forEach(function (m) { if (m.tipo === "parede") { l.push({ titulo: m.nome + ": barras verticais", svg: h(m, "My") }); l.push({ titulo: m.nome + ": barras horizontais", svg: h(m, "Mx") }); } });
+return l;
+}
+var j = { corte: g, mapa: h, figuras: i };
+a.ConcReservatorioDesenho = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

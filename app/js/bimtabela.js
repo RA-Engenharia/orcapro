@@ -1,647 +1,516 @@
-/* =====================================================================
- * bimtabela.js — TABELA/QUANTIDADES do BIM (motor puro,
- * ES5, Node-testável). Fase P5, Frente A do plano do BIM
- * (seções 3.5 e fase P5). Prévia `?previa=modelador`.
- *
- * O defeito que ela fecha (1.3, item 7): o "Quantitativos do modelo" era
- * FIXO por categoria. Tabela/Quantidades é campos + filtro +
- * classificar/agrupar + totais — e é dela que o engenheiro tira o
- * levantamento ("paredes por nível e tipo").
- *
- * REGRA DA CASA (a que mais importa aqui): a tabela LÊ DO REGISTRO
- * (js/bimparam.js, BimParam.resolver) e NUNCA recalcula. A "Área" da linha é
- * o mesmo `valor` que a paleta de Propriedades mostra, o IFC leva e o
- * orçamento multiplica. Se a tabela tivesse a sua conta, voltaríamos aos
- * "quatro lugares dizendo o que é a área de uma parede" — o defeito que a
- * P1 fechou. ⚠ Não troque `porId[campo].valor` por conta própria.
- *
- *   tabela = { id, nome, categoria, tipo: "quantidades" | "material",
- *              campos: [paramId…],
- *              filtros: [{ param, op, valor }],                (até 8, todos "E")
- *              ordenar: [{ param, desc, agrupar, cabecalho, rodape, totais, contagem }],  (até 4)
- *              formato: { paramId: { casas, un, total, oculto, titulo, alinhar } },
- *              calculados: { "CALC:<chave>": { nome, formula, dado } },
- *              fase, filtroFase, itemizar, totalGeral }
- *
- * CAMPOS: os do registro da categoria (def.tabela !== false), os do projeto
- * e da família que as peças resolvidas trazem (PROJ:…, FAM:…), "Contagem"
- * e — no LEVANTAMENTO DE MATERIAL — "Material: Nome/Área/Volume/Camada"
- * por camada (parede pelas camadas do tipo, laje, forro, pilar, viga…).
- * CAMPO CALCULADO: fórmula pelo avaliador do js/familia.js (sem eval),
- * usando os outros campos da tabela pelo nome, com "_" no lugar do espaço
- * ("Área * 0,15", "Volume / Comprimento").
- *
- * GUARDADA POR OBRA COMO OP (desfazer/refazer e nuvem como qualquer edição):
- *   {op:"tabela", id, tabela:{…}}   cria ou substitui a definição
- *   {op:"tabelaApagar", id}
- * Só a DEFINIÇÃO vai na op — as linhas são refeitas do modelo (o teto de 1
- * MiB por lista na nuvem; plano 7). ⚠ Nada de lista dentro de lista: o
- * Firestore recusa ("Nested arrays") e derruba a entidade inteira — campos
- * é lista de textos, filtros/ordenar são listas de objetos com valores
- * simples, formato/calculados são mapas. `opValida` recusa o resto.
- *
- * Saída: gerar(tabela, ctx) → { colunas, linhas, totalGeral, contagem,
- * avisos } — o que a tela (js/bimtabelaui.js), o .xlsx (construirXlsx, o
- * molde do js/bimtuboxls.js) e o bloco de prancha desenham.
- *
- * Teste: node tools/test-bimtabela.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function BP() { return dep("BimParam", "./bimparam.js"); }
-  function FAM() { return dep("Familia", "./familia.js"); }
-  function ARQ() { return dep("BimArq", "./bimarq.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function temChave(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
-  function escalar(v) { return v === null || typeof v === "string" || typeof v === "boolean" || fin(v); }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-
-  /* ------------------------------------------------------------ limites */
-  var LIM = { campos: 40, filtros: 8, ordenar: 4, nome: 80, calculados: 12, formula: 300, tabelas: 200 };
-  var TIPOS = { quantidades: "Tabela/Quantidades", material: "Levantamento de material" };
-  /* operadores do filtro (o "Filtro" da tabela; todos em "E") */
-  var OPS_FILTRO = {
-    igual: "igual a", diferente: "diferente de", maior: "maior que", maiorIgual: "maior ou igual a",
-    menor: "menor que", menorIgual: "menor ou igual a", contem: "contém", naoContem: "não contém",
-    comeca: "começa com", naoComeca: "não começa com", termina: "termina com", naoTermina: "não termina com",
-    temValor: "tem um valor", semValor: "não tem valor"
-  };
-  /* "Filtro da fase": o inventário de parâmetros confirma só "Mostrar tudo"
-     (elementos.tabela_paredes, VIEW_PHASE_FILTER). Os outros dois são da RA
-     com texto descritivo, até a P10 (fases) coletar os nomes de referência. */
-  var FILTROS_FASE = { tudo: "Mostrar tudo", novo: "Somente o novo desta fase", existente: "Somente o existente" };
-  /* unidade de exibição por tipo de dado (o valor interno é SI: m, m², m³) */
-  var UNS = {
-    comprimento: { m: 1, cm: 100, mm: 1000 },
-    area: { "m²": 1, "cm²": 1e4 },
-    volume: { "m³": 1, L: 1000 },
-    massa: { kg: 1, t: 0.001 }
-  };
-  var CASAS = { comprimento: 2, area: 2, volume: 3, angulo: 2, inclinacao: 1, massa: 2, secao: 2, inteiro: 0, numero: 3 };
-  var NUMERICO = { comprimento: 1, area: 1, volume: 1, angulo: 1, inclinacao: 1, massa: 1, secao: 1, inteiro: 1, numero: 1 };
-  /* o que se SOMA por padrão no rodapé: as grandezas EXTENSIVAS (somar
-     inclinação ou espessura não tem sentido; o formato.total liga/desliga).
-     Comprimento só o que é MEDIDA da peça (grupo Cotas: Comprimento,
-     Perímetro, Comprimento do corte…), nunca espessura, largura, altura,
-     elevação ou deslocamento — são comprimentos, mas não se somam. */
-  var EXTENSIVO = { area: 1, volume: 1, massa: 1, inteiro: 1 };
-  var NAO_SOMA = /espessura|largura|altura|elevação|deslocamento|profundidade|peitoril|centróide/i;
-  function somaPadrao(d) {
-    if (!d) return false;
-    if (d.dado === "comprimento") return (d.grupo === "Cotas" || d.calculado) && !NAO_SOMA.test(txt(d.nome));
-    return !!EXTENSIVO[d.dado] && !(d.dado === "inteiro" && d.grupo !== "Cotas" && d.id !== "RA_CONTAGEM");
-  }
-
-  /* ----------------------------------------------- campos que não são do registro */
-  var CONTAGEM = { id: "RA_CONTAGEM", nome: "Contagem", grupo: "Outros", dado: "inteiro", un: "", lado: "instancia" };
-  var MAT = {
-    "MAT:NOME": { id: "MAT:NOME", nome: "Material: Nome", grupo: "Materiais", dado: "texto", un: "", lado: "instancia" },
-    "MAT:CAMADA": { id: "MAT:CAMADA", nome: "Material: Camada", grupo: "Materiais", dado: "texto", un: "", lado: "instancia" },
-    "MAT:AREA": { id: "MAT:AREA", nome: "Material: Área", grupo: "Materiais", dado: "area", un: "m²", lado: "instancia" },
-    "MAT:VOLUME": { id: "MAT:VOLUME", nome: "Material: Volume", grupo: "Materiais", dado: "volume", un: "m³", lado: "instancia" }
-  };
-  /* categorias com levantamento de material (o que tem camada ou material) */
-  var CATS_MATERIAL = { parede: 1, laje: 1, forro: 1, pilar: 1, viga: 1, cobertura: 1, escada: 1 };
-
-  /* ------------------------------------------------------------ texto BR */
-  function br(v, casas) {
-    var s = (Math.round(v * Math.pow(10, casas)) / Math.pow(10, casas)).toFixed(casas), neg = s.charAt(0) === "-";
-    if (neg) s = s.slice(1);
-    var p = s.split("."), inteiro = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    if (neg && /^[0.]+$/.test(inteiro) && !/[1-9]/.test(p[1] || "")) neg = false;   /* -0,00 vira 0,00 */
-    return (neg ? "-" : "") + inteiro + (p[1] ? "," + p[1] : "");
-  }
-  function cmpTexto(a, b) {
-    try { return String(a).localeCompare(String(b), "pt-BR", { sensitivity: "base", numeric: true }); } catch (e) { return a < b ? -1 : a > b ? 1 : 0; }
-  }
-  /* comparação do "Classificar": vazio primeiro, número por
-     número, texto em ordem natural (P2 antes de P10) */
-  function cmpValor(a, b) {
-    var va = a == null || a === "", vb = b == null || b === "";
-    if (va || vb) return va && vb ? 0 : (va ? -1 : 1);
-    /* ⚠ número igual a menos do ruído do ponto flutuante EMPATA: 10,99 m² de
-       duas paredes saem de contas diferentes (10,990000000000002 × 10,99) e,
-       sem a folga, a ordem das linhas "empatadas" dependia do último bit —
-       a 2ª classificação (Comentários, Marca) é que tem de decidir */
-    if (fin(a) && fin(b)) { var tol = 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); return a < b - tol ? -1 : a > b + tol ? 1 : 0; }
-    if (typeof a === "boolean" || typeof b === "boolean") return (a ? 1 : 0) - (b ? 1 : 0);
-    return cmpTexto(a, b);
-  }
-  /* o MESMO valor (agrupar, juntar linhas): número com a folga do cmpValor; texto letra a letra ("Sala" e "sala" são grupos diferentes) */
-  function mesmoValor(a, b) { if (fin(a) && fin(b)) return cmpValor(a, b) === 0; return cmpValor(a, b) === 0 && txt(a) === txt(b); }
-  /* o nome do campo na fórmula: o rótulo com "_" no lugar do espaço */
-  function nomeFormula(nome) { return txt(nome).trim().replace(/[\s:/\-]+/g, "_").replace(/[^A-Za-zÀ-ÿ0-9_]/g, "").replace(/^([0-9])/, "_$1"); }
-
-  /* ================================================================ CAMPOS */
-  /* as definições disponíveis numa categoria: do registro (tabela !== false),
-     as do projeto/família que as peças resolvidas trazem, Contagem e, no
-     levantamento de material, as de material. → { lista, porId } */
-  function camposDisponiveis(cat, res, tipo) {
-    var B = BP(), lista = [], porId = {};
-    function add(d) { if (!d || porId[d.id]) return; porId[d.id] = d; lista.push(d); }
-    if (B && B.REGISTRO[cat]) B.definicoes(cat).forEach(function (d) { if (d.tabela !== false) add(d); });
-    arr(res && res.pecas).forEach(function (p) {
-      if (p.categoria !== cat) return;
-      arr(p.params).forEach(function (it) { if (it.def && /^(PROJ|FAM):/.test(it.def.id) && it.def.tabela !== false) add(it.def); });
-    });
-    add(CONTAGEM);
-    if (tipo === "material" && CATS_MATERIAL[cat]) Object.keys(MAT).forEach(function (k) { add(MAT[k]); });
-    return { lista: lista, porId: porId };
-  }
-
-  /* ============================================================ NORMALIZAR */
-  function semListaEmLista(v) {
-    if (Array.isArray(v)) return v.every(function (x) { return !Array.isArray(x) && semListaEmLista(x); });
-    if (v && typeof v === "object") return Object.keys(v).every(function (k) { return semListaEmLista(v[k]); });
-    return true;
-  }
-  function idValido(s) { return typeof s === "string" && s.length > 0 && s.length <= 60 && /^[A-Za-z0-9_:\-.]+$/.test(s); }
-  /* a FORMA da definição (sem olhar o modelo): é o que o sanear e o replay
-     usam. Devolve { ok, tabela, erros } — os itens ruins saem com o motivo. */
-  function normalizarForma(t) {
-    var erros = [];
-    if (!t || typeof t !== "object" || Array.isArray(t)) return { ok: false, tabela: null, erros: ["definição de tabela vazia"] };
-    var B = BP();
-    var o = {
-      nome: txt(t.nome).trim().slice(0, LIM.nome),
-      categoria: txt(t.categoria),
-      tipo: TIPOS[t.tipo] ? t.tipo : "quantidades",
-      campos: [], filtros: [], ordenar: [], formato: {}, calculados: {},
-      fase: B && B.FASES.indexOf(t.fase) >= 0 ? t.fase : "Construção nova",
-      filtroFase: FILTROS_FASE[t.filtroFase] ? t.filtroFase : "tudo",
-      itemizar: t.itemizar !== false,
-      totalGeral: !!t.totalGeral
-    };
-    if (!o.nome) erros.push("a tabela precisa de nome");
-    if (B && !B.REGISTRO[o.categoria]) erros.push("categoria \"" + o.categoria + "\" desconhecida");
-    if (o.tipo === "material" && !CATS_MATERIAL[o.categoria]) erros.push("levantamento de material não existe para \"" + o.categoria + "\"");
-    var vistos = {};
-    arr(t.campos).forEach(function (c) {
-      if (!idValido(c)) { erros.push("campo inválido: " + JSON.stringify(c)); return; }
-      if (vistos[c]) return;
-      if (o.campos.length >= LIM.campos) { erros.push("mais de " + LIM.campos + " campos: \"" + c + "\" ficou de fora"); return; }
-      vistos[c] = 1; o.campos.push(c);
-    });
-    arr(t.filtros).forEach(function (f, i) {
-      if (o.filtros.length >= LIM.filtros) { erros.push("mais de " + LIM.filtros + " filtros"); return; }
-      if (!f || !idValido(f.param) || !OPS_FILTRO[f.op] || !escalar(f.valor === undefined ? null : f.valor)) { erros.push("filtro " + (i + 1) + " inválido"); return; }
-      o.filtros.push({ param: f.param, op: f.op, valor: f.valor === undefined ? null : f.valor });
-    });
-    arr(t.ordenar).forEach(function (s, i) {
-      if (o.ordenar.length >= LIM.ordenar) { erros.push("mais de " + LIM.ordenar + " níveis de classificação"); return; }
-      if (!s || !idValido(s.param)) { erros.push("classificação " + (i + 1) + " inválida"); return; }
-      var ag = !!(s.agrupar || s.cabecalho || s.rodape);
-      o.ordenar.push({ param: s.param, desc: !!s.desc, agrupar: ag, cabecalho: ag && s.cabecalho !== false && (s.cabecalho != null ? !!s.cabecalho : true),
-                       rodape: ag && !!s.rodape, totais: ag && !!s.rodape && s.totais !== false, contagem: ag && !!s.rodape && s.contagem !== false });
-    });
-    if (t.formato && typeof t.formato === "object" && !Array.isArray(t.formato)) Object.keys(t.formato).forEach(function (k) {
-      var f = t.formato[k]; if (!idValido(k) || !f || typeof f !== "object" || Array.isArray(f)) return;
-      var g = {};
-      if (f.casas != null && fin(Number(f.casas))) g.casas = Math.max(0, Math.min(6, Math.round(Number(f.casas))));
-      if (typeof f.un === "string" && f.un.length <= 6) g.un = f.un;
-      if (typeof f.total === "boolean") g.total = f.total;
-      if (f.oculto === true) g.oculto = true;
-      if (typeof f.titulo === "string" && f.titulo.trim()) g.titulo = f.titulo.trim().slice(0, LIM.nome);
-      if (f.alinhar === "esquerda" || f.alinhar === "centro" || f.alinhar === "direita") g.alinhar = f.alinhar;
-      if (Object.keys(g).length) o.formato[k] = g;
-    });
-    if (t.calculados && typeof t.calculados === "object" && !Array.isArray(t.calculados)) Object.keys(t.calculados).forEach(function (k) {
-      var c = t.calculados[k];
-      if (Object.keys(o.calculados).length >= LIM.calculados) { erros.push("mais de " + LIM.calculados + " campos calculados"); return; }
-      if (!/^CALC:[A-Za-z0-9_\-]{1,40}$/.test(k) || !c || typeof c !== "object" || !txt(c.nome).trim() || !txt(c.formula).trim()) { erros.push("campo calculado \"" + k + "\" inválido"); return; }
-      o.calculados[k] = { nome: txt(c.nome).trim().slice(0, LIM.nome), formula: txt(c.formula).slice(0, LIM.formula),
-                          dado: NUMERICO[c.dado] ? c.dado : "numero" };
-    });
-    if (!semListaEmLista(o)) erros.push("lista dentro de lista");
-    return { ok: !erros.length, tabela: o, erros: erros };
-  }
-  /* a definição conferida CONTRA O MODELO: campos/filtros/ordem que a
-     categoria não tem saem (com aviso) — o resto continua valendo */
-  function normalizar(t, res) {
-    var n = normalizarForma(t); if (!n.tabela) return n;
-    var o = n.tabela, disp = camposDisponiveis(o.categoria, res, o.tipo), avisos = n.erros.slice();
-    function existe(id) { return !!disp.porId[id] || !!o.calculados[id]; }
-    o.campos = o.campos.filter(function (c) { if (existe(c)) return true; avisos.push("o campo \"" + c + "\" não existe em " + nomeCategoria(o.categoria) + " (saiu da tabela)"); return false; });
-    o.filtros = o.filtros.filter(function (f) { if (existe(f.param)) return true; avisos.push("o filtro por \"" + f.param + "\" saiu: o campo não existe"); return false; });
-    o.ordenar = o.ordenar.filter(function (s) { if (existe(s.param)) return true; avisos.push("a classificação por \"" + s.param + "\" saiu: o campo não existe"); return false; });
-    return { ok: n.ok && avisos.length === n.erros.length, tabela: o, erros: avisos, disponiveis: disp };
-  }
-  function nomeCategoria(cat) { var B = BP(); return B && B.REGISTRO[cat] ? B.REGISTRO[cat].nome : cat; }
-
-  /* ================================================================ LINHAS */
-  /* as camadas de material de uma peça (levantamento de material): a parede
-     pelas camadas do tipo (áreas do BimArq.camadasDe — o mesmo motor do
-     "Camadas (área por camada)" do registro), o resto pelo material do
-     registro com a Área e o Volume do registro. Nada é recalculado aqui. */
-  function camadasMaterial(p, el) {
-    var A = ARQ(), V = function (id) { var it = p.porId[id]; return it ? it.valor : null; };
-    var porCat = "<Por categoria>";
-    if (p.categoria === "parede") {
-      var tp = el && el.tipoParede;
-      if (tp && arr(tp.camadas).length && A && A.camadasDe) {
-        var areas = A.camadasDe(el, V("RA_PAREDE_AREA_VAOS") || 0);
-        return arr(tp.camadas).map(function (k, i) {
-          var a = areas[i] || {};
-          return { nome: txt(k.material) || porCat, camada: txt(k.rotulo) + (k.face ? " (" + ({ fora: "face externa", dentro: "face interna", nucleo: "núcleo" }[k.face] || k.face) + ")" : ""), area: fin(a.area) ? a.area : null, volume: fin(a.volume) ? a.volume : null };
-        });
-      }
-      return [{ nome: txt(V("STRUCTURAL_MATERIAL_PARAM")) || porCat, camada: "Núcleo", area: V("HOST_AREA_COMPUTED"), volume: V("HOST_VOLUME_COMPUTED") }];
-    }
-    if (p.categoria === "forro") {
-      var tf = el && el.tipoForro, Af = V("HOST_AREA_COMPUTED");
-      if (tf && arr(tf.camadas).length) return arr(tf.camadas).map(function (k) {
-        return { nome: txt(k.material) || porCat, camada: txt(k.rotulo), area: Af, volume: fin(Af) && fin(Number(k.e)) ? Af * Number(k.e) : null };
-      });
-      return [{ nome: txt(V("MATERIAL_ID_PARAM")) || porCat, camada: "Forro", area: Af, volume: V("HOST_VOLUME_COMPUTED") }];
-    }
-    if (p.categoria === "laje") return [{ nome: txt(V("STRUCTURAL_MATERIAL_PARAM")) || porCat, camada: "Núcleo", area: V("HOST_AREA_COMPUTED"), volume: V("HOST_VOLUME_COMPUTED") }];
-    if (p.categoria === "pilar" || p.categoria === "viga") {
-      var sup = V("RA_PECA_AREA_FORMA"); if (sup == null) sup = V("STEEL_ELEM_PAINT_AREA"); if (sup == null) sup = V("RA_PECA_AREA_SUPERFICIE");
-      return [{ nome: txt(V("STRUCTURAL_MATERIAL_PARAM")) || porCat, camada: "Seção", area: sup, volume: V("HOST_VOLUME_COMPUTED") }];
-    }
-    if (p.categoria === "cobertura") return [{ nome: porCat, camada: "Cobertura", area: V("HOST_AREA_COMPUTED"), volume: V("HOST_VOLUME_COMPUTED") }];
-    if (p.categoria === "escada") return [{ nome: "Concreto armado", camada: "Lance e patamar", area: V("RA_ESCADA_AREA_PISO"), volume: V("RA_ESCADA_VOLUME") }];
-    return [];
-  }
-  /* a fase da peça vale na fase da tabela? (Fase criada / Fase demolida do registro) */
-  function naFase(p, fase, filtro) {
-    var B = BP(), F = B ? B.FASES : ["Existente", "Construção nova"], iF = F.indexOf(fase);
-    var cr = p.porId.PHASE_CREATED ? txt(p.porId.PHASE_CREATED.valor) : "Construção nova";
-    var dm = p.porId.PHASE_DEMOLISHED ? txt(p.porId.PHASE_DEMOLISHED.valor) : "Nenhum";
-    var iC = F.indexOf(cr); if (iC < 0) iC = F.length - 1;
-    var iD = dm && dm !== "Nenhum" ? F.indexOf(dm) : -1;
-    if (iC > iF) return false;                      /* nasce depois desta fase */
-    if (iD >= 0 && iD < iF) return false;           /* já foi demolida antes */
-    if (filtro === "novo") return iC === iF;
-    if (filtro === "existente") return iC < iF && iD < 0;
-    return true;
-  }
-  function passaFiltro(v, f) {
-    var vazio = v == null || v === "";
-    if (f.op === "temValor") return !vazio;
-    if (f.op === "semValor") return vazio;
-    var alvo = f.valor;
-    if (fin(v) && (fin(alvo) || (typeof alvo === "string" && alvo.trim() !== "" && isFinite(Number(String(alvo).replace(",", ".")))))) {
-      var a = fin(alvo) ? alvo : Number(String(alvo).replace(",", "."));
-      var e = 1e-9;
-      switch (f.op) {
-        case "igual": return Math.abs(v - a) <= e; case "diferente": return Math.abs(v - a) > e;
-        case "maior": return v > a + e; case "maiorIgual": return v >= a - e;
-        case "menor": return v < a - e; case "menorIgual": return v <= a + e;
-      }
-    }
-    var s = txt(typeof v === "boolean" ? (v ? "Sim" : "Não") : v).toLowerCase(), t = txt(alvo).toLowerCase();
-    switch (f.op) {
-      case "igual": return s === t; case "diferente": return s !== t;
-      case "contem": return s.indexOf(t) >= 0; case "naoContem": return s.indexOf(t) < 0;
-      case "comeca": return s.indexOf(t) === 0; case "naoComeca": return s.indexOf(t) !== 0;
-      case "termina": return t.length <= s.length && s.slice(s.length - t.length) === t;
-      case "naoTermina": return !(t.length <= s.length && s.slice(s.length - t.length) === t);
-      case "maior": return cmpValor(v, alvo) > 0; case "maiorIgual": return cmpValor(v, alvo) >= 0;
-      case "menor": return cmpValor(v, alvo) < 0; case "menorIgual": return cmpValor(v, alvo) <= 0;
-    }
-    return false;
-  }
-
-  /* ================================================================ GERAR
-   * ctx = { res (BimParam.resolver), estado (o do editor — só o
-   *         levantamento de material e o enquadrar precisam), deps }
-   * → { tabela, colunas:[{id, nome, titulo, dado, un, fator, casas, total, oculto, alinhar}],
-   *     linhas:[{tipo:"cabecalho"|"item"|"rodape", nivel, titulo, valores:{colId}, textos:{colId}, ids:[], n}],
-   *     totalGeral:{titulo, valores, textos, n}|null, contagem, avisos } */
-  function gerar(tab, ctx) {
-    ctx = ctx || {};
-    var res = ctx.res || { pecas: [] }, nm = normalizar(tab, res), t = nm.tabela, avisos = nm.erros.slice();
-    if (!t) return { tabela: null, colunas: [], linhas: [], totalGeral: null, contagem: 0, avisos: avisos };
-    var disp = nm.disponiveis;
-    function defDe(id) { if (t.calculados[id]) { var c = t.calculados[id]; return { id: id, nome: c.nome, dado: c.dado, un: unPadrao(c.dado), calculado: true }; } return disp.porId[id]; }
-    function unPadrao(d) { var U = UNS[d]; return U ? Object.keys(U)[0] : ""; }
-    /* as colunas: rótulo do registro, unidade e casas do formato */
-    var colunas = t.campos.map(function (id) {
-      var d = defDe(id), f = t.formato[id] || {}, U = UNS[d.dado], un = U && f.un && U[f.un] ? f.un : (U ? (U[d.un] ? d.un : unPadrao(d.dado)) : (d.un || ""));
-      var num = !!NUMERICO[d.dado];
-      return { id: id, nome: d.nome, titulo: f.titulo || d.nome, dado: d.dado, un: un, fator: U && U[un] ? U[un] : 1,
-               casas: f.casas != null ? f.casas : (CASAS[d.dado] != null ? CASAS[d.dado] : 2), numerico: num,
-               total: num && (f.total != null ? !!f.total : somaPadrao(d)), oculto: !!f.oculto, alinhar: f.alinhar || (num ? "direita" : "esquerda") };
-    });
-    var colPorId = {}; colunas.forEach(function (c) { colPorId[c.id] = c; });
-    /* os ids de que a linha precisa: os campos, os filtros, a classificação */
-    var precisa = {}; t.campos.concat(t.filtros.map(function (f) { return f.param; })).concat(t.ordenar.map(function (s) { return s.param; })).forEach(function (k) { precisa[k] = 1; });
-    var calcIds = Object.keys(t.calculados).filter(function (k) { return precisa[k]; });
-    var F = FAM(), avisoCalc = {};
-    var elPorId = {};
-    if (t.tipo === "material" && ctx.estado) ["caixas", "coberturas", "forros"].forEach(function (k) { arr(ctx.estado[k]).forEach(function (e) { if (e) elPorId[String(e.id)] = e; }); });
-
-    /* 1) as linhas cruas (uma por peça; no material, uma por camada) */
-    var cru = [], ordemOrig = 0;
-    arr(res.pecas).forEach(function (p) {
-      if (p.categoria !== t.categoria) return;
-      if (!naFase(p, t.fase, t.filtroFase)) return;
-      var base = {};
-      Object.keys(precisa).forEach(function (k) {
-        if (k === CONTAGEM.id) base[k] = 1;
-        else if (MAT[k] || t.calculados[k]) return;
-        else base[k] = p.porId[k] ? p.porId[k].valor : null;
-      });
-      var cams = t.tipo === "material" ? camadasMaterial(p, elPorId[p.id]) : [null];
-      cams.forEach(function (cm) {
-        var v = {}; Object.keys(base).forEach(function (k) { v[k] = base[k]; });
-        if (cm) { v["MAT:NOME"] = cm.nome; v["MAT:CAMADA"] = cm.camada; v["MAT:AREA"] = cm.area; v["MAT:VOLUME"] = cm.volume; }
-        /* campos calculados: a fórmula com os outros campos da tabela pelo nome */
-        calcIds.forEach(function (k) {
-          var c = t.calculados[k], env = {};
-          Object.keys(v).forEach(function (q) { var d = defDe(q); if (d && fin(v[q])) env[nomeFormula(d.nome)] = v[q]; });
-          try { v[k] = F ? F.formula(c.formula, env) : null; if (!fin(v[k])) v[k] = null; }
-          catch (e) { v[k] = null; if (!avisoCalc[k]) { avisoCalc[k] = 1; avisos.push("campo calculado \"" + c.nome + "\": " + (e && e.message) + " (os nomes na fórmula são os dos campos, com _ no lugar do espaço)"); } }
-        });
-        cru.push({ ids: [p.id], v: v, ordem: ordemOrig++ });
-      });
-    });
-    /* 2) filtro (todos em "E") */
-    var linhasF = cru.filter(function (l) { return t.filtros.every(function (f) { return passaFiltro(l.v[f.param], f); }); });
-    /* 3) classificar (estável: empate fica na ordem do modelo) */
-    linhasF.sort(function (a, b) {
-      for (var i = 0; i < t.ordenar.length; i++) {
-        var s = t.ordenar[i], c = cmpValor(a.v[s.param], b.v[s.param]);
-        if (c) return s.desc ? -c : c;
-      }
-      return a.ordem - b.ordem;
-    });
-    /* 4) sem "Itemizar cada ocorrência": linhas com os MESMOS valores em
-       todos os campos de classificação viram uma (valor diferente fica em
-       branco; coluna com total soma; a contagem soma) */
-    function mesmaChave(a, b) { return t.ordenar.every(function (s) { return mesmoValor(a.v[s.param], b.v[s.param]); }); }
-    var itens = [];
-    if (t.itemizar || !t.ordenar.length) itens = linhasF.map(function (l) { return { ids: l.ids.slice(), v: l.v, n: 1 }; });
-    else linhasF.forEach(function (l) {
-      var u = itens[itens.length - 1];
-      if (u && mesmaChave(u.src, l)) {
-        u.n++; u.ids = u.ids.concat(l.ids);
-        Object.keys(l.v).forEach(function (k) {
-          var col = colPorId[k];
-          if (col && col.total && fin(u.v[k]) && fin(l.v[k])) u.v[k] = u.v[k] + l.v[k];
-          else if (k === CONTAGEM.id) u.v[k] = (u.v[k] || 0) + 1;
-          else if (!mesmoValor(u.v[k], l.v[k])) u.v[k] = null;
-        });
-      } else itens.push({ ids: l.ids.slice(), v: clone(l.v), n: 1, src: l });
-    });
-    /* 5) texto de cada célula */
-    function texto(v, col) {
-      if (v == null || v === "") return "";
-      if (col.dado === "simnao") return v ? "Sim" : "Não";
-      if (!col.numerico) return txt(v);
-      return br(Number(v) * col.fator, col.casas);
-    }
-    function textos(vals) { var o = {}; colunas.forEach(function (c) { o[c.id] = texto(vals[c.id], c); }); return o; }
-    function somar(lista) {
-      var s = {};
-      colunas.forEach(function (c) {
-        if (!c.total) return;
-        var tot = 0, tem = false;
-        lista.forEach(function (it) { var x = it.v[c.id]; if (fin(x)) { tot += x; tem = true; } });
-        s[c.id] = tem ? r6(tot) : null;
-      });
-      return s;
-    }
-    function valoresItem(it) { var o = {}; colunas.forEach(function (c) { o[c.id] = it.v[c.id] == null ? null : it.v[c.id]; }); return o; }
-    function rotuloGrupo(v, param) {
-      if (v == null || v === "") return "(vazio)";
-      var d = defDe(param), col = colPorId[param] || (d ? { dado: d.dado, numerico: !!NUMERICO[d.dado], fator: 1, casas: CASAS[d.dado] != null ? CASAS[d.dado] : 2 } : null);
-      return col ? texto(v, col) : txt(v);
-    }
-    /* 6) cabeçalhos e rodapés dos grupos (cada nível de classificação com
-       "agrupar" abre um grupo quando o valor muda) */
-    var grupos = t.ordenar.map(function (s, i) { return { s: s, i: i }; }).filter(function (g) { return g.s.agrupar; });
-    var saida = [], abertos = [];   /* abertos[k] = { valor, itens, ini } por nível de grupo */
-    function fecharAte(k) {
-      for (var j = abertos.length - 1; j >= k; j--) {
-        var g = abertos[j], gs = grupos[j].s;
-        if (gs.rodape) {
-          var tot = gs.totais ? somar(g.itens) : {};
-          saida.push({ tipo: "rodape", nivel: j, titulo: rotuloGrupo(g.valor, gs.param) + (gs.contagem ? ": " + g.n : ""), valores: tot, textos: textos(tot), ids: g.ids, n: g.n });
-        }
-      }
-      abertos.length = k;
-    }
-    itens.forEach(function (it) {
-      var muda = -1;
-      for (var j = 0; j < grupos.length; j++) {
-        var p = grupos[j].s.param, a = abertos[j];
-        if (!a || !mesmoValor(a.valor, it.v[p])) { muda = j; break; }
-      }
-      if (muda >= 0) {
-        fecharAte(muda);
-        for (var q = muda; q < grupos.length; q++) {
-          var gp = grupos[q].s, val = it.v[gp.param];
-          abertos.push({ valor: val, itens: [], ids: [], n: 0 });
-          if (gp.cabecalho) saida.push({ tipo: "cabecalho", nivel: q, titulo: rotuloGrupo(val, gp.param), valores: {}, textos: {}, ids: [], n: 0 });
-        }
-      }
-      abertos.forEach(function (a) { a.itens.push(it); a.ids = a.ids.concat(it.ids); a.n += it.n; });
-      var vals = valoresItem(it);
-      saida.push({ tipo: "item", nivel: grupos.length, titulo: "", valores: vals, textos: textos(vals), ids: it.ids, n: it.n });
-    });
-    fecharAte(0);
-    /* cabeçalho do grupo leva a contagem final (para a tela: "Nível 1 (10)") */
-    var nTotal = itens.reduce(function (s, it) { return s + it.n; }, 0);
-    var tg = null;
-    if (t.totalGeral) { var tt = somar(itens); tg = { titulo: "Total geral: " + nTotal, valores: tt, textos: textos(tt), n: nTotal }; }
-    return { tabela: t, colunas: colunas, linhas: saida, totalGeral: tg, contagem: nTotal, avisos: avisos };
-  }
-
-  /* ======================================================== OPS (replay) */
-  function opValida(o) {
-    if (!o) return undefined;
-    if (o.op === "tabela") {
-      if (!idValido(txt(o.id)) || !o.tabela || typeof o.tabela !== "object" || Array.isArray(o.tabela)) return false;
-      if (!semListaEmLista(o.tabela)) return false;
-      if (JSON.stringify(o.tabela).length > 20000) return false;
-      /* ⚠ op com QUALQUER defeito de forma é recusada inteira (não só
-         "consertada" na leitura): o lixo continuaria gravado na lista e
-         subiria para a nuvem a cada sincronização */
-      var n = normalizarForma(o.tabela);
-      return n.ok && !!n.tabela && !!n.tabela.nome && (!BP() || !!BP().REGISTRO[n.tabela.categoria]);
-    }
-    if (o.op === "tabelaApagar") return idValido(txt(o.id));
-    return undefined;
-  }
-  function aplicarOp(o, ctx) {
-    if (!o || (o.op !== "tabela" && o.op !== "tabelaApagar")) return false;
-    if (!ctx.ext.tabelas) { ctx.ext.tabelas = {}; ctx.ext.ordemTabelas = []; }
-    var id = String(o.id);
-    if (o.op === "tabelaApagar") {
-      if (!ctx.ext.tabelas[id]) return false;
-      delete ctx.ext.tabelas[id]; ctx.ext.ordemTabelas.splice(ctx.ext.ordemTabelas.indexOf(id), 1);
-      return true;
-    }
-    if (opValida(o) !== true) return false;
-    var n = normalizarForma(o.tabela).tabela; n.id = id;
-    ctx.ext.tabelas[id] = n;
-    if (ctx.ext.ordemTabelas.indexOf(id) < 0) ctx.ext.ordemTabelas.push(id);
-    return true;
-  }
-  /* só quando houve op de tabela: o estado das ops antigas fica igual */
-  function fimOp(ctx, out) {
-    if (!ctx.ext.tabelas) return;
-    out.tabelas = ctx.ext.ordemTabelas.map(function (id) { return ctx.ext.tabelas[id]; });
-  }
-  function registrar(BimEdit) {
-    if (!BimEdit || typeof BimEdit.estender !== "function") return false;
-    BimEdit.estender({ nome: "tabela", aplicar: aplicarOp, fim: fimOp, valida: opValida });
-    return true;
-  }
-  /* id novo, sem colidir com as tabelas do estado */
-  function novoId(estado, nome) {
-    var base = "tab-" + (txt(nome).toLowerCase().normalize ? txt(nome).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "") : txt(nome).toLowerCase()).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
-    var usados = {}; arr(estado && estado.tabelas).forEach(function (t) { usados[t.id] = 1; });
-    var id = base === "tab-" ? "tab-1" : base, n = 2;
-    while (usados[id]) id = base + "-" + (n++);
-    return id;
-  }
-  /* a op que cria/edita: { ok, op } ou { ok:false, motivo } */
-  function opTabela(estado, tab, id) {
-    var n = normalizarForma(tab);
-    if (!n.tabela || !n.tabela.nome) return { ok: false, motivo: n.erros[0] || "Tabela inválida." };
-    if (BP() && !BP().REGISTRO[n.tabela.categoria]) return { ok: false, motivo: "Categoria desconhecida: " + n.tabela.categoria + "." };
-    if (!n.tabela.campos.length) return { ok: false, motivo: "Escolha ao menos um campo." };
-    var nomes = {}; arr(estado && estado.tabelas).forEach(function (t) { if (t.id !== id) nomes[txt(t.nome).toLowerCase()] = 1; });
-    if (nomes[n.tabela.nome.toLowerCase()]) return { ok: false, motivo: "Já existe uma tabela chamada \"" + n.tabela.nome + "\"." };
-    var o = { op: "tabela", id: id || novoId(estado, n.tabela.nome), tabela: n.tabela };
-    return { ok: true, op: o, avisos: n.erros };
-  }
-
-  /* MODELOS prontos (o "Nova tabela" já abre com os campos usuais) */
-  function modelo(cat, tipo) {
-    var M = {
-      parede: ["ELEM_TYPE_PARAM", "CURVE_ELEM_LENGTH", "HOST_AREA_COMPUTED", "HOST_VOLUME_COMPUTED"],
-      laje: ["ELEM_TYPE_PARAM", "LEVEL_PARAM", "HOST_AREA_COMPUTED", "HOST_VOLUME_COMPUTED"],
-      pilar: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "INSTANCE_LENGTH_PARAM", "HOST_VOLUME_COMPUTED"],
-      viga: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "STRUCTURAL_FRAME_CUT_LENGTH", "HOST_VOLUME_COMPUTED"],
-      porta: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "GENERIC_WIDTH", "DOOR_HEIGHT", "RA_CONTAGEM"],
-      janela: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "GENERIC_WIDTH", "DOOR_HEIGHT", "INSTANCE_SILL_HEIGHT_PARAM", "RA_CONTAGEM"],
-      ambiente: ["ROOM_NUMBER", "ROOM_NAME", "ROOM_AREA", "ROOM_PERIMETER", "ROOM_VOLUME"],
-      forro: ["ELEM_TYPE_PARAM", "HOST_AREA_COMPUTED", "HOST_PERIMETER_COMPUTED"],
-      cobertura: ["ELEM_TYPE_PARAM", "HOST_AREA_COMPUTED", "RA_COB_AREA_PROJECAO"],
-      escada: ["ELEM_TYPE_PARAM", "STAIRS_ACTUAL_NUM_RISERS", "RA_ESCADA_VOLUME"],
-      guarda: ["ELEM_TYPE_PARAM", "CURVE_ELEM_LENGTH"],
-      generico: ["ELEM_TYPE_PARAM", "RA_CONTAGEM"]
-    };
-    var campos = (M[cat] || ["ELEM_TYPE_PARAM", "RA_CONTAGEM"]).slice();
-    if (tipo === "material") campos = ["MAT:NOME", "MAT:AREA", "MAT:VOLUME"];
-    var nome = (tipo === "material" ? "Levantamento de material de " : "Tabela de ") + nomeCategoria(cat).toLowerCase();
-    return { nome: nome, categoria: cat, tipo: tipo === "material" ? "material" : "quantidades", campos: campos, filtros: [], ordenar: [], formato: {}, itemizar: true, totalGeral: false };
-  }
-
-  /* ================================================================ .XLSX
-   * O molde do js/bimtuboxls.js (mesma linguagem visual): título, subtítulo,
-   * cabeçalho escuro, zebra, cabeçalho/rodapé de grupo, total geral e o
-   * rodapé de procedência. ⚠ Número entra como NÚMERO (na unidade da coluna,
-   * com as casas da coluna): "2,45" em texto faz a soma da coluna dar zero.
-   * ⚠ Texto do modelo é neutralizado: começando com = + - @ o Excel executa
-   * como fórmula. */
-  var NAVY = "FF0F2740", BRANCO = "FFFFFFFF", ZEBRA = "FFF1F6FB", GRUPO = "FFE2E8F0", CINZA = "FF64748B";
-  function seguro(v) { return typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v; }
-  function nomeAba(s) { return (String(s == null ? "" : s).replace(/[:\\\/?*\[\]]/g, "-").trim().substring(0, 31)) || "Tabela"; }
-  function nomeArquivo(s) { return String(s == null ? "" : s).replace(/[\\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim().substring(0, 90) || "Tabela"; }
-  function fmtNum(casas) { return casas > 0 ? "#,##0." + new Array(casas + 1).join("0") : "#,##0"; }
-  function borda() { var s = { style: "thin", color: { argb: "FFCBD5E1" } }; return { top: s, left: s, bottom: s, right: s }; }
-  function construirXlsx(ExcelJS, saida, meta) {
-    meta = meta || {};
-    var wb = new ExcelJS.Workbook();
-    wb.creator = "OrçaPRO"; wb.created = meta.data || new Date();
-    var t = saida.tabela || { nome: "Tabela" }, cols = saida.colunas.filter(function (c) { return !c.oculto; });
-    var ws = wb.addWorksheet(nomeAba(t.nome), { views: [{ state: "frozen", ySplit: 3 }] });
-    var nc = Math.max(1, cols.length);
-    ws.mergeCells(1, 1, 1, nc);
-    var c1 = ws.getCell(1, 1); c1.value = seguro(t.nome); c1.font = { bold: true, size: 13, color: { argb: NAVY } };
-    ws.mergeCells(2, 1, 2, nc);
-    var c2 = ws.getCell(2, 1);
-    c2.value = (TIPOS[t.tipo] || "Tabela") + " · " + nomeCategoria(t.categoria) + " · " + saida.contagem + (saida.contagem === 1 ? " elemento" : " elementos") +
-      (meta.obra ? " · obra: " + meta.obra : "") + " · gerado em " + (meta.dataTexto || new Date().toLocaleString("pt-BR"));
-    c2.font = { size: 10, color: { argb: CINZA } };
-    var hr = ws.getRow(3);
-    cols.forEach(function (c, i) {
-      var cell = hr.getCell(i + 1);
-      cell.value = c.titulo + (c.un ? " (" + c.un + ")" : "");
-      cell.font = { bold: true, color: { argb: BRANCO } };
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
-      cell.alignment = { vertical: "middle", wrapText: true, horizontal: c.alinhar === "direita" ? "right" : (c.alinhar === "centro" ? "center" : "left") };
-      cell.border = borda();
-      ws.getColumn(i + 1).width = Math.max(10, Math.min(48, (c.titulo.length + (c.un ? c.un.length + 3 : 0)) + 4));
-    });
-    hr.height = 28;
-    var r = 3, zebra = 0;
-    function valorCel(v, c) {
-      if (v == null || v === "") return "";
-      if (c.dado === "simnao") return v ? "Sim" : "Não";
-      if (c.numerico) return Math.round(Number(v) * c.fator * 1e6) / 1e6;
-      return seguro(txt(v));
-    }
-    function linhaGrupo(l, fill) {
-      r++;
-      var row = ws.getRow(r);
-      cols.forEach(function (c, i) {
-        var cell = row.getCell(i + 1), v = l.valores[c.id];
-        if (i === 0 && (v == null || v === "")) cell.value = seguro(l.titulo);
-        else { cell.value = valorCel(v, c); if (c.numerico && fin(cell.value)) cell.numFmt = fmtNum(c.casas); }
-        cell.font = { bold: true }; cell.border = borda();
-        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fill } };
-        if (c.alinhar === "direita") cell.alignment = { horizontal: "right" };
-      });
-    }
-    saida.linhas.forEach(function (l) {
-      if (l.tipo === "cabecalho") {
-        r++; ws.mergeCells(r, 1, r, nc);
-        var ch = ws.getCell(r, 1); ch.value = seguro(l.titulo); ch.font = { bold: true, color: { argb: NAVY } };
-        ch.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GRUPO } }; ch.border = borda();
-        zebra = 0; return;
-      }
-      if (l.tipo === "rodape") { linhaGrupo(l, GRUPO); return; }
-      r++;
-      var row = ws.getRow(r);
-      cols.forEach(function (c, i) {
-        var cell = row.getCell(i + 1), v = valorCel(l.valores[c.id], c);
-        cell.value = v;
-        if (c.numerico && fin(v)) cell.numFmt = fmtNum(c.casas);
-        cell.border = borda();
-        if (zebra % 2) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ZEBRA } };
-        if (c.alinhar === "direita") cell.alignment = { horizontal: "right" };
-        else if (c.alinhar === "centro") cell.alignment = { horizontal: "center" };
-      });
-      zebra++;
-    });
-    if (saida.totalGeral) linhaGrupo(saida.totalGeral, "FFCBD5E1");
-    r += 2;
-    ws.mergeCells(r, 1, r, nc);
-    var cf = ws.getCell(r, 1);
-    cf.value = "Números do modelo do OrçaPRO, lidos do registro de parâmetros — os mesmos das Propriedades, do IFC exportado e do Orçamento do modelo. " +
-      "Unidade de cada coluna no cabeçalho; os totais somam os valores exatos (não os arredondados).";
-    cf.font = { italic: true, size: 9.5, color: { argb: "FFB45309" } };
-    cf.alignment = { wrapText: true };
-    ws.getRow(r).height = 30;
-    return wb;
-  }
-
-  var BimTabela = {
-    LIM: LIM, TIPOS: TIPOS, OPS_FILTRO: OPS_FILTRO, FILTROS_FASE: FILTROS_FASE, UNS: UNS, CASAS: CASAS,
-    CONTAGEM: CONTAGEM, MAT: MAT, CATS_MATERIAL: CATS_MATERIAL,
-    camposDisponiveis: camposDisponiveis, normalizarForma: normalizarForma, normalizar: normalizar,
-    gerar: gerar, passaFiltro: passaFiltro, cmpValor: cmpValor, mesmoValor: mesmoValor, somaPadrao: somaPadrao, nomeFormula: nomeFormula, naFase: naFase, camadasMaterial: camadasMaterial,
-    opValida: opValida, aplicarOp: aplicarOp, registrar: registrar, novoId: novoId, opTabela: opTabela, modelo: modelo,
-    semListaEmLista: semListaEmLista, nomeCategoria: nomeCategoria,
-    construirXlsx: construirXlsx, nomeArquivo: nomeArquivo, _seguro: seguro, br: br
-  };
-  if (global.BimEdit) registrar(global.BimEdit);
-  else { var BEd = dep("BimEdit", "./bimedit.js"); if (BEd) registrar(BEd); }
-  global.BimTabela = BimTabela;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimTabela;
+/*RA:0a2dbee807dc34aca36dff928aed4164:cb70436408996c59bb2c4280ec9b8af9*/
+(function (a) {
+"use strict";
+function b(ga, ha) {
+if (a[ga]) return a[ga];
+if (typeof require === "function") { try { return require(ha); } catch (ia) {} }
+return null;
+}
+function c() { return b("BimParam", "./bimparam.js"); }
+function d() { return b("Familia", "./familia.js"); }
+function e() { return b("BimArq", "./bimarq.js"); }
+function f(ga) { return Array.isArray(ga) ? ga : []; }
+function g(ga) { return ga == null ? "" : String(ga); }
+function h(ga) { return typeof ga === "number" && isFinite(ga); }
+function i(ga) { return ga == null ? ga : JSON.parse(JSON.stringify(ga)); }
+function j(ga, ha) { return !!ga && Object.prototype.hasOwnProperty.call(ga, ha); }
+function k(ga) { return ga === null || typeof ga === "string" || typeof ga === "boolean" || h(ga); }
+function l(ga) { return Math.round(ga * 1e6) / 1e6; }
+var m = { campos: 40, filtros: 8, ordenar: 4, nome: 80, calculados: 12, formula: 300, tabelas: 200 };
+var n = { quantidades: "Tabela/Quantidades", material: "Levantamento de material" };
+var o = {
+igual: "igual a", diferente: "diferente de", maior: "maior que", maiorIgual: "maior ou igual a",
+menor: "menor que", menorIgual: "menor ou igual a", contem: "contém", naoContem: "não contém",
+comeca: "começa com", naoComeca: "não começa com", termina: "termina com", naoTermina: "não termina com",
+temValor: "tem um valor", semValor: "não tem valor"
+};
+var p = { tudo: "Mostrar tudo", novo: "Somente o novo desta fase", existente: "Somente o existente" };
+var q = {
+comprimento: { m: 1, cm: 100, mm: 1000 },
+area: { "m²": 1, "cm²": 1e4 },
+volume: { "m³": 1, L: 1000 },
+massa: { kg: 1, t: 0.001 }
+};
+var r = { comprimento: 2, area: 2, volume: 3, angulo: 2, inclinacao: 1, massa: 2, secao: 2, inteiro: 0, numero: 3 };
+var s = { comprimento: 1, area: 1, volume: 1, angulo: 1, inclinacao: 1, massa: 1, secao: 1, inteiro: 1, numero: 1 };
+var t = { area: 1, volume: 1, massa: 1, inteiro: 1 };
+var u = /espessura|largura|altura|elevação|deslocamento|profundidade|peitoril|centróide/i;
+function v(ga) {
+if (!ga) return false;
+if (ga.dado === "comprimento") return (ga.grupo === "Cotas" || ga.calculado) && !u.test(g(ga.nome));
+return !!t[ga.dado] && !(ga.dado === "inteiro" && ga.grupo !== "Cotas" && ga.id !== "RA_CONTAGEM");
+}
+var w = { id: "RA_CONTAGEM", nome: "Contagem", grupo: "Outros", dado: "inteiro", un: "", lado: "instancia" };
+var x = {
+"MAT:NOME": { id: "MAT:NOME", nome: "Material: Nome", grupo: "Materiais", dado: "texto", un: "", lado: "instancia" },
+"MAT:CAMADA": { id: "MAT:CAMADA", nome: "Material: Camada", grupo: "Materiais", dado: "texto", un: "", lado: "instancia" },
+"MAT:AREA": { id: "MAT:AREA", nome: "Material: Área", grupo: "Materiais", dado: "area", un: "m²", lado: "instancia" },
+"MAT:VOLUME": { id: "MAT:VOLUME", nome: "Material: Volume", grupo: "Materiais", dado: "volume", un: "m³", lado: "instancia" }
+};
+var y = { parede: 1, laje: 1, forro: 1, pilar: 1, viga: 1, cobertura: 1, escada: 1 };
+function z(ga, ha) {
+var ia = (Math.round(ga * Math.pow(10, ha)) / Math.pow(10, ha)).toFixed(ha), ja = ia.charAt(0) === "-";
+if (ja) ia = ia.slice(1);
+var ka = ia.split("."), la = ka[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+if (ja && /^[0.]+$/.test(la) && !/[1-9]/.test(ka[1] || "")) ja = false;
+return (ja ? "-" : "") + la + (ka[1] ? "," + ka[1] : "");
+}
+function A(ga, ha) {
+try { return String(ga).localeCompare(String(ha), "pt-BR", { sensitivity: "base", numeric: true }); } catch (ia) { return ga < ha ? -1 : ga > ha ? 1 : 0; }
+}
+function B(ga, ha) {
+var ia = ga == null || ga === "", ja = ha == null || ha === "";
+if (ia || ja) return ia && ja ? 0 : (ia ? -1 : 1);
+if (h(ga) && h(ha)) { var ka = 1e-9 * Math.max(1, Math.abs(ga), Math.abs(ha)); return ga < ha - ka ? -1 : ga > ha + ka ? 1 : 0; }
+if (typeof ga === "boolean" || typeof ha === "boolean") return (ga ? 1 : 0) - (ha ? 1 : 0);
+return A(ga, ha);
+}
+function C(ga, ha) { if (h(ga) && h(ha)) return B(ga, ha) === 0; return B(ga, ha) === 0 && g(ga) === g(ha); }
+function D(ga) { return g(ga).trim().replace(/[\s:/\-]+/g, "_").replace(/[^A-Za-zÀ-ÿ0-9_]/g, "").replace(/^([0-9])/, "_$1"); }
+function E(ga, ha, ia) {
+var ja = c(), ka = [], la = {};
+function ma(na) { if (!na || la[na.id]) return; la[na.id] = na; ka.push(na); }
+if (ja && ja.REGISTRO[ga]) ja.definicoes(ga).forEach(function (na) { if (na.tabela !== false) ma(na); });
+f(ha && ha.pecas).forEach(function (na) {
+if (na.categoria !== ga) return;
+f(na.params).forEach(function (oa) { if (oa.def && /^(PROJ|FAM):/.test(oa.def.id) && oa.def.tabela !== false) ma(oa.def); });
+});
+ma(w);
+if (ia === "material" && y[ga]) Object.keys(x).forEach(function (na) { ma(x[na]); });
+return { lista: ka, porId: la };
+}
+function F(ga) {
+if (Array.isArray(ga)) return ga.every(function (ha) { return !Array.isArray(ha) && F(ha); });
+if (ga && typeof ga === "object") return Object.keys(ga).every(function (ha) { return F(ga[ha]); });
+return true;
+}
+function G(ga) { return typeof ga === "string" && ga.length > 0 && ga.length <= 60 && /^[A-Za-z0-9_:\-.]+$/.test(ga); }
+function H(ga) {
+var ha = [];
+if (!ga || typeof ga !== "object" || Array.isArray(ga)) return { ok: false, tabela: null, erros: ["definição de tabela vazia"] };
+var ia = c();
+var ja = {
+nome: g(ga.nome).trim().slice(0, m.nome),
+categoria: g(ga.categoria),
+tipo: n[ga.tipo] ? ga.tipo : "quantidades",
+campos: [], filtros: [], ordenar: [], formato: {}, calculados: {},
+fase: ia && ia.FASES.indexOf(ga.fase) >= 0 ? ga.fase : "Construção nova",
+filtroFase: p[ga.filtroFase] ? ga.filtroFase : "tudo",
+itemizar: ga.itemizar !== false,
+totalGeral: !!ga.totalGeral
+};
+if (!ja.nome) ha.push("a tabela precisa de nome");
+if (ia && !ia.REGISTRO[ja.categoria]) ha.push("categoria \"" + ja.categoria + "\" desconhecida");
+if (ja.tipo === "material" && !y[ja.categoria]) ha.push("levantamento de material não existe para \"" + ja.categoria + "\"");
+var ka = {};
+f(ga.campos).forEach(function (la) {
+if (!G(la)) { ha.push("campo inválido: " + JSON.stringify(la)); return; }
+if (ka[la]) return;
+if (ja.campos.length >= m.campos) { ha.push("mais de " + m.campos + " campos: \"" + la + "\" ficou de fora"); return; }
+ka[la] = 1; ja.campos.push(la);
+});
+f(ga.filtros).forEach(function (la, ma) {
+if (ja.filtros.length >= m.filtros) { ha.push("mais de " + m.filtros + " filtros"); return; }
+if (!la || !G(la.param) || !o[la.op] || !k(la.valor === undefined ? null : la.valor)) { ha.push("filtro " + (ma + 1) + " inválido"); return; }
+ja.filtros.push({ param: la.param, op: la.op, valor: la.valor === undefined ? null : la.valor });
+});
+f(ga.ordenar).forEach(function (la, ma) {
+if (ja.ordenar.length >= m.ordenar) { ha.push("mais de " + m.ordenar + " níveis de classificação"); return; }
+if (!la || !G(la.param)) { ha.push("classificação " + (ma + 1) + " inválida"); return; }
+var na = !!(la.agrupar || la.cabecalho || la.rodape);
+ja.ordenar.push({ param: la.param, desc: !!la.desc, agrupar: na, cabecalho: na && la.cabecalho !== false && (la.cabecalho != null ? !!la.cabecalho : true),
+rodape: na && !!la.rodape, totais: na && !!la.rodape && la.totais !== false, contagem: na && !!la.rodape && la.contagem !== false });
+});
+if (ga.formato && typeof ga.formato === "object" && !Array.isArray(ga.formato)) Object.keys(ga.formato).forEach(function (la) {
+var ma = ga.formato[la]; if (!G(la) || !ma || typeof ma !== "object" || Array.isArray(ma)) return;
+var na = {};
+if (ma.casas != null && h(Number(ma.casas))) na.casas = Math.max(0, Math.min(6, Math.round(Number(ma.casas))));
+if (typeof ma.un === "string" && ma.un.length <= 6) na.un = ma.un;
+if (typeof ma.total === "boolean") na.total = ma.total;
+if (ma.oculto === true) na.oculto = true;
+if (typeof ma.titulo === "string" && ma.titulo.trim()) na.titulo = ma.titulo.trim().slice(0, m.nome);
+if (ma.alinhar === "esquerda" || ma.alinhar === "centro" || ma.alinhar === "direita") na.alinhar = ma.alinhar;
+if (Object.keys(na).length) ja.formato[la] = na;
+});
+if (ga.calculados && typeof ga.calculados === "object" && !Array.isArray(ga.calculados)) Object.keys(ga.calculados).forEach(function (la) {
+var ma = ga.calculados[la];
+if (Object.keys(ja.calculados).length >= m.calculados) { ha.push("mais de " + m.calculados + " campos calculados"); return; }
+if (!/^CALC:[A-Za-z0-9_\-]{1,40}$/.test(la) || !ma || typeof ma !== "object" || !g(ma.nome).trim() || !g(ma.formula).trim()) { ha.push("campo calculado \"" + la + "\" inválido"); return; }
+ja.calculados[la] = { nome: g(ma.nome).trim().slice(0, m.nome), formula: g(ma.formula).slice(0, m.formula),
+dado: s[ma.dado] ? ma.dado : "numero" };
+});
+if (!F(ja)) ha.push("lista dentro de lista");
+return { ok: !ha.length, tabela: ja, erros: ha };
+}
+function I(ga, ha) {
+var ia = H(ga); if (!ia.tabela) return ia;
+var ja = ia.tabela, ka = E(ja.categoria, ha, ja.tipo), la = ia.erros.slice();
+function ma(na) { return !!ka.porId[na] || !!ja.calculados[na]; }
+ja.campos = ja.campos.filter(function (na) { if (ma(na)) return true; la.push("o campo \"" + na + "\" não existe em " + J(ja.categoria) + " (saiu da tabela)"); return false; });
+ja.filtros = ja.filtros.filter(function (na) { if (ma(na.param)) return true; la.push("o filtro por \"" + na.param + "\" saiu: o campo não existe"); return false; });
+ja.ordenar = ja.ordenar.filter(function (na) { if (ma(na.param)) return true; la.push("a classificação por \"" + na.param + "\" saiu: o campo não existe"); return false; });
+return { ok: ia.ok && la.length === ia.erros.length, tabela: ja, erros: la, disponiveis: ka };
+}
+function J(ga) { var ha = c(); return ha && ha.REGISTRO[ga] ? ha.REGISTRO[ga].nome : ga; }
+function K(ga, ha) {
+var ia = e(), ja = function (qa) { var ra = ga.porId[qa]; return ra ? ra.valor : null; };
+var ka = "<Por categoria>";
+if (ga.categoria === "parede") {
+var la = ha && ha.tipoParede;
+if (la && f(la.camadas).length && ia && ia.camadasDe) {
+var ma = ia.camadasDe(ha, ja("RA_PAREDE_AREA_VAOS") || 0);
+return f(la.camadas).map(function (qa, ra) {
+var sa = ma[ra] || {};
+return { nome: g(qa.material) || ka, camada: g(qa.rotulo) + (qa.face ? " (" + ({ fora: "face externa", dentro: "face interna", nucleo: "núcleo" }[qa.face] || qa.face) + ")" : ""), area: h(sa.area) ? sa.area : null, volume: h(sa.volume) ? sa.volume : null };
+});
+}
+return [{ nome: g(ja("STRUCTURAL_MATERIAL_PARAM")) || ka, camada: "Núcleo", area: ja("HOST_AREA_COMPUTED"), volume: ja("HOST_VOLUME_COMPUTED") }];
+}
+if (ga.categoria === "forro") {
+var na = ha && ha.tipoForro, oa = ja("HOST_AREA_COMPUTED");
+if (na && f(na.camadas).length) return f(na.camadas).map(function (qa) {
+return { nome: g(qa.material) || ka, camada: g(qa.rotulo), area: oa, volume: h(oa) && h(Number(qa.e)) ? oa * Number(qa.e) : null };
+});
+return [{ nome: g(ja("MATERIAL_ID_PARAM")) || ka, camada: "Forro", area: oa, volume: ja("HOST_VOLUME_COMPUTED") }];
+}
+if (ga.categoria === "laje") return [{ nome: g(ja("STRUCTURAL_MATERIAL_PARAM")) || ka, camada: "Núcleo", area: ja("HOST_AREA_COMPUTED"), volume: ja("HOST_VOLUME_COMPUTED") }];
+if (ga.categoria === "pilar" || ga.categoria === "viga") {
+var pa = ja("RA_PECA_AREA_FORMA"); if (pa == null) pa = ja("STEEL_ELEM_PAINT_AREA"); if (pa == null) pa = ja("RA_PECA_AREA_SUPERFICIE");
+return [{ nome: g(ja("STRUCTURAL_MATERIAL_PARAM")) || ka, camada: "Seção", area: pa, volume: ja("HOST_VOLUME_COMPUTED") }];
+}
+if (ga.categoria === "cobertura") return [{ nome: ka, camada: "Cobertura", area: ja("HOST_AREA_COMPUTED"), volume: ja("HOST_VOLUME_COMPUTED") }];
+if (ga.categoria === "escada") return [{ nome: "Concreto armado", camada: "Lance e patamar", area: ja("RA_ESCADA_AREA_PISO"), volume: ja("RA_ESCADA_VOLUME") }];
+return [];
+}
+function L(ga, ha, ia) {
+var ja = c(), ka = ja ? ja.FASES : ["Existente", "Construção nova"], la = ka.indexOf(ha);
+var ma = ga.porId.PHASE_CREATED ? g(ga.porId.PHASE_CREATED.valor) : "Construção nova";
+var na = ga.porId.PHASE_DEMOLISHED ? g(ga.porId.PHASE_DEMOLISHED.valor) : "Nenhum";
+var oa = ka.indexOf(ma); if (oa < 0) oa = ka.length - 1;
+var pa = na && na !== "Nenhum" ? ka.indexOf(na) : -1;
+if (oa > la) return false;
+if (pa >= 0 && pa < la) return false;
+if (ia === "novo") return oa === la;
+if (ia === "existente") return oa < la && pa < 0;
+return true;
+}
+function M(ga, ha) {
+var ia = ga == null || ga === "";
+if (ha.op === "temValor") return !ia;
+if (ha.op === "semValor") return ia;
+var ja = ha.valor;
+if (h(ga) && (h(ja) || (typeof ja === "string" && ja.trim() !== "" && isFinite(Number(String(ja).replace(",", ".")))))) {
+var ka = h(ja) ? ja : Number(String(ja).replace(",", "."));
+var la = 1e-9;
+switch (ha.op) {
+case "igual": return Math.abs(ga - ka) <= la; case "diferente": return Math.abs(ga - ka) > la;
+case "maior": return ga > ka + la; case "maiorIgual": return ga >= ka - la;
+case "menor": return ga < ka - la; case "menorIgual": return ga <= ka + la;
+}
+}
+var ma = g(typeof ga === "boolean" ? (ga ? "Sim" : "Não") : ga).toLowerCase(), na = g(ja).toLowerCase();
+switch (ha.op) {
+case "igual": return ma === na; case "diferente": return ma !== na;
+case "contem": return ma.indexOf(na) >= 0; case "naoContem": return ma.indexOf(na) < 0;
+case "comeca": return ma.indexOf(na) === 0; case "naoComeca": return ma.indexOf(na) !== 0;
+case "termina": return na.length <= ma.length && ma.slice(ma.length - na.length) === na;
+case "naoTermina": return !(na.length <= ma.length && ma.slice(ma.length - na.length) === na);
+case "maior": return B(ga, ja) > 0; case "maiorIgual": return B(ga, ja) >= 0;
+case "menor": return B(ga, ja) < 0; case "menorIgual": return B(ga, ja) <= 0;
+}
+return false;
+}
+function N(ga, ha) {
+ha = ha || {};
+var ia = ha.res || { pecas: [] }, ja = I(ga, ia), ka = ja.tabela, la = ja.erros.slice();
+if (!ka) return { tabela: null, colunas: [], linhas: [], totalGeral: null, contagem: 0, avisos: la };
+var ma = ja.disponiveis;
+function na(Na) { if (ka.calculados[Na]) { var Oa = ka.calculados[Na]; return { id: Na, nome: Oa.nome, dado: Oa.dado, un: oa(Oa.dado), calculado: true }; } return ma.porId[Na]; }
+function oa(Na) { var Oa = q[Na]; return Oa ? Object.keys(Oa)[0] : ""; }
+var pa = ka.campos.map(function (Na) {
+var Oa = na(Na), Pa = ka.formato[Na] || {}, Qa = q[Oa.dado], Ra = Qa && Pa.un && Qa[Pa.un] ? Pa.un : (Qa ? (Qa[Oa.un] ? Oa.un : oa(Oa.dado)) : (Oa.un || ""));
+var Sa = !!s[Oa.dado];
+return { id: Na, nome: Oa.nome, titulo: Pa.titulo || Oa.nome, dado: Oa.dado, un: Ra, fator: Qa && Qa[Ra] ? Qa[Ra] : 1,
+casas: Pa.casas != null ? Pa.casas : (r[Oa.dado] != null ? r[Oa.dado] : 2), numerico: Sa,
+total: Sa && (Pa.total != null ? !!Pa.total : v(Oa)), oculto: !!Pa.oculto, alinhar: Pa.alinhar || (Sa ? "direita" : "esquerda") };
+});
+var qa = {}; pa.forEach(function (Na) { qa[Na.id] = Na; });
+var ra = {}; ka.campos.concat(ka.filtros.map(function (Na) { return Na.param; })).concat(ka.ordenar.map(function (Na) { return Na.param; })).forEach(function (Na) { ra[Na] = 1; });
+var sa = Object.keys(ka.calculados).filter(function (Na) { return ra[Na]; });
+var ta = d(), ua = {};
+var va = {};
+if (ka.tipo === "material" && ha.estado) ["caixas", "coberturas", "forros"].forEach(function (Na) { f(ha.estado[Na]).forEach(function (Oa) { if (Oa) va[String(Oa.id)] = Oa; }); });
+var wa = [], xa = 0;
+f(ia.pecas).forEach(function (Na) {
+if (Na.categoria !== ka.categoria) return;
+if (!L(Na, ka.fase, ka.filtroFase)) return;
+var Oa = {};
+Object.keys(ra).forEach(function (Qa) {
+if (Qa === w.id) Oa[Qa] = 1;
+else if (x[Qa] || ka.calculados[Qa]) return;
+else Oa[Qa] = Na.porId[Qa] ? Na.porId[Qa].valor : null;
+});
+var Pa = ka.tipo === "material" ? K(Na, va[Na.id]) : [null];
+Pa.forEach(function (Qa) {
+var Ra = {}; Object.keys(Oa).forEach(function (Sa) { Ra[Sa] = Oa[Sa]; });
+if (Qa) { Ra["MAT:NOME"] = Qa.nome; Ra["MAT:CAMADA"] = Qa.camada; Ra["MAT:AREA"] = Qa.area; Ra["MAT:VOLUME"] = Qa.volume; }
+sa.forEach(function (Sa) {
+var Ta = ka.calculados[Sa], Ua = {};
+Object.keys(Ra).forEach(function (Va) { var Wa = na(Va); if (Wa && h(Ra[Va])) Ua[D(Wa.nome)] = Ra[Va]; });
+try { Ra[Sa] = ta ? ta.formula(Ta.formula, Ua) : null; if (!h(Ra[Sa])) Ra[Sa] = null; }
+catch (Va) { Ra[Sa] = null; if (!ua[Sa]) { ua[Sa] = 1; la.push("campo calculado \"" + Ta.nome + "\": " + (Va && Va.message) + " (os nomes na fórmula são os dos campos, com _ no lugar do espaço)"); } }
+});
+wa.push({ ids: [Na.id], v: Ra, ordem: xa++ });
+});
+});
+var ya = wa.filter(function (Na) { return ka.filtros.every(function (Oa) { return M(Na.v[Oa.param], Oa); }); });
+ya.sort(function (Na, Oa) {
+for (var Pa = 0; Pa < ka.ordenar.length; Pa++) {
+var Qa = ka.ordenar[Pa], Ra = B(Na.v[Qa.param], Oa.v[Qa.param]);
+if (Ra) return Qa.desc ? -Ra : Ra;
+}
+return Na.ordem - Oa.ordem;
+});
+function za(Na, Oa) { return ka.ordenar.every(function (Pa) { return C(Na.v[Pa.param], Oa.v[Pa.param]); }); }
+var Aa = [];
+if (ka.itemizar || !ka.ordenar.length) Aa = ya.map(function (Na) { return { ids: Na.ids.slice(), v: Na.v, n: 1 }; });
+else ya.forEach(function (Na) {
+var Oa = Aa[Aa.length - 1];
+if (Oa && za(Oa.src, Na)) {
+Oa.n++; Oa.ids = Oa.ids.concat(Na.ids);
+Object.keys(Na.v).forEach(function (Pa) {
+var Qa = qa[Pa];
+if (Qa && Qa.total && h(Oa.v[Pa]) && h(Na.v[Pa])) Oa.v[Pa] = Oa.v[Pa] + Na.v[Pa];
+else if (Pa === w.id) Oa.v[Pa] = (Oa.v[Pa] || 0) + 1;
+else if (!C(Oa.v[Pa], Na.v[Pa])) Oa.v[Pa] = null;
+});
+} else Aa.push({ ids: Na.ids.slice(), v: i(Na.v), n: 1, src: Na });
+});
+function Ba(Na, Oa) {
+if (Na == null || Na === "") return "";
+if (Oa.dado === "simnao") return Na ? "Sim" : "Não";
+if (!Oa.numerico) return g(Na);
+return z(Number(Na) * Oa.fator, Oa.casas);
+}
+function Ca(Na) { var Oa = {}; pa.forEach(function (Pa) { Oa[Pa.id] = Ba(Na[Pa.id], Pa); }); return Oa; }
+function Da(Na) {
+var Oa = {};
+pa.forEach(function (Pa) {
+if (!Pa.total) return;
+var Qa = 0, Ra = false;
+Na.forEach(function (Sa) { var Ta = Sa.v[Pa.id]; if (h(Ta)) { Qa += Ta; Ra = true; } });
+Oa[Pa.id] = Ra ? l(Qa) : null;
+});
+return Oa;
+}
+function Ea(Na) { var Oa = {}; pa.forEach(function (Pa) { Oa[Pa.id] = Na.v[Pa.id] == null ? null : Na.v[Pa.id]; }); return Oa; }
+function Fa(Na, Oa) {
+if (Na == null || Na === "") return "(vazio)";
+var Pa = na(Oa), Qa = qa[Oa] || (Pa ? { dado: Pa.dado, numerico: !!s[Pa.dado], fator: 1, casas: r[Pa.dado] != null ? r[Pa.dado] : 2 } : null);
+return Qa ? Ba(Na, Qa) : g(Na);
+}
+var Ga = ka.ordenar.map(function (Na, Oa) { return { s: Na, i: Oa }; }).filter(function (Na) { return Na.s.agrupar; });
+var Ha = [], Ia = [];
+function Ja(Na) {
+for (var Oa = Ia.length - 1; Oa >= Na; Oa--) {
+var Pa = Ia[Oa], Qa = Ga[Oa].s;
+if (Qa.rodape) {
+var Ra = Qa.totais ? Da(Pa.itens) : {};
+Ha.push({ tipo: "rodape", nivel: Oa, titulo: Fa(Pa.valor, Qa.param) + (Qa.contagem ? ": " + Pa.n : ""), valores: Ra, textos: Ca(Ra), ids: Pa.ids, n: Pa.n });
+}
+}
+Ia.length = Na;
+}
+Aa.forEach(function (Na) {
+var Oa = -1;
+for (var Pa = 0; Pa < Ga.length; Pa++) {
+var Qa = Ga[Pa].s.param, Ra = Ia[Pa];
+if (!Ra || !C(Ra.valor, Na.v[Qa])) { Oa = Pa; break; }
+}
+if (Oa >= 0) {
+Ja(Oa);
+for (var Sa = Oa; Sa < Ga.length; Sa++) {
+var Ta = Ga[Sa].s, Ua = Na.v[Ta.param];
+Ia.push({ valor: Ua, itens: [], ids: [], n: 0 });
+if (Ta.cabecalho) Ha.push({ tipo: "cabecalho", nivel: Sa, titulo: Fa(Ua, Ta.param), valores: {}, textos: {}, ids: [], n: 0 });
+}
+}
+Ia.forEach(function (Wa) { Wa.itens.push(Na); Wa.ids = Wa.ids.concat(Na.ids); Wa.n += Na.n; });
+var Va = Ea(Na);
+Ha.push({ tipo: "item", nivel: Ga.length, titulo: "", valores: Va, textos: Ca(Va), ids: Na.ids, n: Na.n });
+});
+Ja(0);
+var Ka = Aa.reduce(function (Na, Oa) { return Na + Oa.n; }, 0);
+var La = null;
+if (ka.totalGeral) { var Ma = Da(Aa); La = { titulo: "Total geral: " + Ka, valores: Ma, textos: Ca(Ma), n: Ka }; }
+return { tabela: ka, colunas: pa, linhas: Ha, totalGeral: La, contagem: Ka, avisos: la };
+}
+function O(ga) {
+if (!ga) return undefined;
+if (ga.op === "tabela") {
+if (!G(g(ga.id)) || !ga.tabela || typeof ga.tabela !== "object" || Array.isArray(ga.tabela)) return false;
+if (!F(ga.tabela)) return false;
+if (JSON.stringify(ga.tabela).length > 20000) return false;
+var ha = H(ga.tabela);
+return ha.ok && !!ha.tabela && !!ha.tabela.nome && (!c() || !!c().REGISTRO[ha.tabela.categoria]);
+}
+if (ga.op === "tabelaApagar") return G(g(ga.id));
+return undefined;
+}
+function P(ga, ha) {
+if (!ga || (ga.op !== "tabela" && ga.op !== "tabelaApagar")) return false;
+if (!ha.ext.tabelas) { ha.ext.tabelas = {}; ha.ext.ordemTabelas = []; }
+var ia = String(ga.id);
+if (ga.op === "tabelaApagar") {
+if (!ha.ext.tabelas[ia]) return false;
+delete ha.ext.tabelas[ia]; ha.ext.ordemTabelas.splice(ha.ext.ordemTabelas.indexOf(ia), 1);
+return true;
+}
+if (O(ga) !== true) return false;
+var ja = H(ga.tabela).tabela; ja.id = ia;
+ha.ext.tabelas[ia] = ja;
+if (ha.ext.ordemTabelas.indexOf(ia) < 0) ha.ext.ordemTabelas.push(ia);
+return true;
+}
+function Q(ga, ha) {
+if (!ga.ext.tabelas) return;
+ha.tabelas = ga.ext.ordemTabelas.map(function (ia) { return ga.ext.tabelas[ia]; });
+}
+function R(ga) {
+if (!ga || typeof ga.estender !== "function") return false;
+ga.estender({ nome: "tabela", aplicar: P, fim: Q, valida: O });
+return true;
+}
+function S(ga, ha) {
+var ia = "tab-" + (g(ha).toLowerCase().normalize ? g(ha).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "") : g(ha).toLowerCase()).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30);
+var ja = {}; f(ga && ga.tabelas).forEach(function (ma) { ja[ma.id] = 1; });
+var ka = ia === "tab-" ? "tab-1" : ia, la = 2;
+while (ja[ka]) ka = ia + "-" + (la++);
+return ka;
+}
+function T(ga, ha, ia) {
+var ja = H(ha);
+if (!ja.tabela || !ja.tabela.nome) return { ok: false, motivo: ja.erros[0] || "Tabela inválida." };
+if (c() && !c().REGISTRO[ja.tabela.categoria]) return { ok: false, motivo: "Categoria desconhecida: " + ja.tabela.categoria + "." };
+if (!ja.tabela.campos.length) return { ok: false, motivo: "Escolha ao menos um campo." };
+var ka = {}; f(ga && ga.tabelas).forEach(function (ma) { if (ma.id !== ia) ka[g(ma.nome).toLowerCase()] = 1; });
+if (ka[ja.tabela.nome.toLowerCase()]) return { ok: false, motivo: "Já existe uma tabela chamada \"" + ja.tabela.nome + "\"." };
+var la = { op: "tabela", id: ia || S(ga, ja.tabela.nome), tabela: ja.tabela };
+return { ok: true, op: la, avisos: ja.erros };
+}
+function U(ga, ha) {
+var ia = {
+parede: ["ELEM_TYPE_PARAM", "CURVE_ELEM_LENGTH", "HOST_AREA_COMPUTED", "HOST_VOLUME_COMPUTED"],
+laje: ["ELEM_TYPE_PARAM", "LEVEL_PARAM", "HOST_AREA_COMPUTED", "HOST_VOLUME_COMPUTED"],
+pilar: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "INSTANCE_LENGTH_PARAM", "HOST_VOLUME_COMPUTED"],
+viga: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "STRUCTURAL_FRAME_CUT_LENGTH", "HOST_VOLUME_COMPUTED"],
+porta: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "GENERIC_WIDTH", "DOOR_HEIGHT", "RA_CONTAGEM"],
+janela: ["ALL_MODEL_MARK", "ELEM_TYPE_PARAM", "GENERIC_WIDTH", "DOOR_HEIGHT", "INSTANCE_SILL_HEIGHT_PARAM", "RA_CONTAGEM"],
+ambiente: ["ROOM_NUMBER", "ROOM_NAME", "ROOM_AREA", "ROOM_PERIMETER", "ROOM_VOLUME"],
+forro: ["ELEM_TYPE_PARAM", "HOST_AREA_COMPUTED", "HOST_PERIMETER_COMPUTED"],
+cobertura: ["ELEM_TYPE_PARAM", "HOST_AREA_COMPUTED", "RA_COB_AREA_PROJECAO"],
+escada: ["ELEM_TYPE_PARAM", "STAIRS_ACTUAL_NUM_RISERS", "RA_ESCADA_VOLUME"],
+guarda: ["ELEM_TYPE_PARAM", "CURVE_ELEM_LENGTH"],
+generico: ["ELEM_TYPE_PARAM", "RA_CONTAGEM"]
+};
+var ja = (ia[ga] || ["ELEM_TYPE_PARAM", "RA_CONTAGEM"]).slice();
+if (ha === "material") ja = ["MAT:NOME", "MAT:AREA", "MAT:VOLUME"];
+var ka = (ha === "material" ? "Levantamento de material de " : "Tabela de ") + J(ga).toLowerCase();
+return { nome: ka, categoria: ga, tipo: ha === "material" ? "material" : "quantidades", campos: ja, filtros: [], ordenar: [], formato: {}, itemizar: true, totalGeral: false };
+}
+var V = "FF0F2740", W = "FFFFFFFF", X = "FFF1F6FB", Y = "FFE2E8F0", Z = "FF64748B";
+function _(ga) { return typeof ga === "string" && /^[=+\-@]/.test(ga) ? "'" + ga : ga; }
+function $(ga) { return (String(ga == null ? "" : ga).replace(/[:\\\/?*\[\]]/g, "-").trim().substring(0, 31)) || "Tabela"; }
+function aa(ga) { return String(ga == null ? "" : ga).replace(/[\\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim().substring(0, 90) || "Tabela"; }
+function ba(ga) { return ga > 0 ? "#,##0." + new Array(ga + 1).join("0") : "#,##0"; }
+function ca() { var ga = { style: "thin", color: { argb: "FFCBD5E1" } }; return { top: ga, left: ga, bottom: ga, right: ga }; }
+function da(ga, ha, ia) {
+ia = ia || {};
+var ja = new ga.Workbook();
+ja.creator = "OrçaPRO"; ja.created = ia.data || new Date();
+var ka = ha.tabela || { nome: "Tabela" }, la = ha.colunas.filter(function (wa) { return !wa.oculto; });
+var ma = ja.addWorksheet($(ka.nome), { views: [{ state: "frozen", ySplit: 3 }] });
+var na = Math.max(1, la.length);
+ma.mergeCells(1, 1, 1, na);
+var oa = ma.getCell(1, 1); oa.value = _(ka.nome); oa.font = { bold: true, size: 13, color: { argb: V } };
+ma.mergeCells(2, 1, 2, na);
+var pa = ma.getCell(2, 1);
+pa.value = (n[ka.tipo] || "Tabela") + " · " + J(ka.categoria) + " · " + ha.contagem + (ha.contagem === 1 ? " elemento" : " elementos") +
+(ia.obra ? " · obra: " + ia.obra : "") + " · gerado em " + (ia.dataTexto || new Date().toLocaleString("pt-BR"));
+pa.font = { size: 10, color: { argb: Z } };
+var qa = ma.getRow(3);
+la.forEach(function (wa, xa) {
+var ya = qa.getCell(xa + 1);
+ya.value = wa.titulo + (wa.un ? " (" + wa.un + ")" : "");
+ya.font = { bold: true, color: { argb: W } };
+ya.fill = { type: "pattern", pattern: "solid", fgColor: { argb: V } };
+ya.alignment = { vertical: "middle", wrapText: true, horizontal: wa.alinhar === "direita" ? "right" : (wa.alinhar === "centro" ? "center" : "left") };
+ya.border = ca();
+ma.getColumn(xa + 1).width = Math.max(10, Math.min(48, (wa.titulo.length + (wa.un ? wa.un.length + 3 : 0)) + 4));
+});
+qa.height = 28;
+var ra = 3, sa = 0;
+function ta(wa, xa) {
+if (wa == null || wa === "") return "";
+if (xa.dado === "simnao") return wa ? "Sim" : "Não";
+if (xa.numerico) return Math.round(Number(wa) * xa.fator * 1e6) / 1e6;
+return _(g(wa));
+}
+function ua(wa, xa) {
+ra++;
+var ya = ma.getRow(ra);
+la.forEach(function (za, Aa) {
+var Ba = ya.getCell(Aa + 1), Ca = wa.valores[za.id];
+if (Aa === 0 && (Ca == null || Ca === "")) Ba.value = _(wa.titulo);
+else { Ba.value = ta(Ca, za); if (za.numerico && h(Ba.value)) Ba.numFmt = ba(za.casas); }
+Ba.font = { bold: true }; Ba.border = ca();
+Ba.fill = { type: "pattern", pattern: "solid", fgColor: { argb: xa } };
+if (za.alinhar === "direita") Ba.alignment = { horizontal: "right" };
+});
+}
+ha.linhas.forEach(function (wa) {
+if (wa.tipo === "cabecalho") {
+ra++; ma.mergeCells(ra, 1, ra, na);
+var xa = ma.getCell(ra, 1); xa.value = _(wa.titulo); xa.font = { bold: true, color: { argb: V } };
+xa.fill = { type: "pattern", pattern: "solid", fgColor: { argb: Y } }; xa.border = ca();
+sa = 0; return;
+}
+if (wa.tipo === "rodape") { ua(wa, Y); return; }
+ra++;
+var ya = ma.getRow(ra);
+la.forEach(function (za, Aa) {
+var Ba = ya.getCell(Aa + 1), Ca = ta(wa.valores[za.id], za);
+Ba.value = Ca;
+if (za.numerico && h(Ca)) Ba.numFmt = ba(za.casas);
+Ba.border = ca();
+if (sa % 2) Ba.fill = { type: "pattern", pattern: "solid", fgColor: { argb: X } };
+if (za.alinhar === "direita") Ba.alignment = { horizontal: "right" };
+else if (za.alinhar === "centro") Ba.alignment = { horizontal: "center" };
+});
+sa++;
+});
+if (ha.totalGeral) ua(ha.totalGeral, "FFCBD5E1");
+ra += 2;
+ma.mergeCells(ra, 1, ra, na);
+var va = ma.getCell(ra, 1);
+va.value = "Números do modelo do OrçaPRO, lidos do registro de parâmetros — os mesmos das Propriedades, do IFC exportado e do Orçamento do modelo. " +
+"Unidade de cada coluna no cabeçalho; os totais somam os valores exatos (não os arredondados).";
+va.font = { italic: true, size: 9.5, color: { argb: "FFB45309" } };
+va.alignment = { wrapText: true };
+ma.getRow(ra).height = 30;
+return ja;
+}
+var ea = {
+LIM: m, TIPOS: n, OPS_FILTRO: o, FILTROS_FASE: p, UNS: q, CASAS: r,
+CONTAGEM: w, MAT: x, CATS_MATERIAL: y,
+camposDisponiveis: E, normalizarForma: H, normalizar: I,
+gerar: N, passaFiltro: M, cmpValor: B, mesmoValor: C, somaPadrao: v, nomeFormula: D, naFase: L, camadasMaterial: K,
+opValida: O, aplicarOp: P, registrar: R, novoId: S, opTabela: T, modelo: U,
+semListaEmLista: F, nomeCategoria: J,
+construirXlsx: da, nomeArquivo: aa, _seguro: _, br: z
+};
+if (a.BimEdit) R(a.BimEdit);
+else { var fa = b("BimEdit", "./bimedit.js"); if (fa) R(fa); }
+a.BimTabela = ea;
+if (typeof module !== "undefined" && module.exports) module.exports = ea;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

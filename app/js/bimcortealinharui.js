@@ -1,196 +1,153 @@
-/* =====================================================================
- * bimcortealinharui.js — a TELA do alinhar/arrastar o topo e a base da parede
- * no CORTE e na ELEVAÇÃO (12/12/2026). A conta é do js/bimcortealinhar.js.
- *
- * 1. AL no corte: com o Alinhar armado (AL, Modificar › Alinhar), o 1º clique
- *    pega a LINHA DE REFERÊNCIA — a horizontal mais perto do clique: topo ou
- *    base de parede, pilar, laje, viga, ou um nível; o 2º clique pega o topo
- *    ou a base da PAREDE que muda, e essa face vai para a cota da referência.
- *    O passo e a referência moram no Alinhar de sempre (js/bimprecisaoui.js
- *    corteRef/corteFeito): o Esc volta um passo e depois sai, a barra de
- *    estado diz o que clicar, e o comando continua armado para o próximo
- *    (vários seguidos). Um Ctrl+Z por alinhamento (um lote).
- * 2. As ALÇAS: parede selecionada no corte/elevação (com o modelador) ganha
- *    uma seta no topo e outra na base. Arrastar sobe/desce a
- *    face com a cota temporária (cota da face, altura e o quanto andou), agarra
- *    nas linhas de referência perto (topo/base das outras peças, níveis) e,
- *    solta, vai no passo de 1 cm (ou o da grade). Um Ctrl+Z por arraste.
- * Quem chama: js/bimvistamodelar.js (clique e movimento com o AL armado no
- * corte) e js/bimselecao.js (as alças, o arraste e o desenho por cima).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var NS = "http://www.w3.org/2000/svg";
-  function CA() { return global.BimCorteAlinhar || null; }
-  function D2() { return global.Bim2D || null; }
-  function B() { return global.BIM || null; }
-  function EL() { return global.BimElevar || null; }
-  function SL() { return global.BimSelecao || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-
-  var st = { hover: null, hoverId: null, vis: null, ult: null, seq: 0 };
-  var TOL_PX = 10;
-
-  var BimCorteAlinharUI = {
-    /* ------------------------------------------------ o contexto da vista */
-    _def: function (id) { var P2 = D2(), d = P2 && P2.def ? P2.def(id) : null; return d && d.tipo === "corte" && d.corte ? d : null; },
-    ehCorte: function (id) { return !!this._def(id); },
-    _estado: function () { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; } catch (x) { return null; } },
-    _niveis: function () { var P2 = D2(); try { return (P2 && P2.niveis ? P2.niveis() : []).map(function (n) { return { id: n.id, nome: n.nome, y: +n.y }; }); } catch (e) { return []; } },
-    _escala: function (id) { var S = SL(); return S && S._escala ? S._escala(id) : 100; },
-    _prec: function () { var b = B(); try { return b && b.precisao ? b.precisao() : null; } catch (e) { return null; } },
-    /* as peças do editor que o desenho desta vista mostra (V/G, recorte, isolar: o que não aparece não é referência) */
-    _visiveis: function (id) {
-      var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null, dados = c && c.dados, S = SL();
-      if (!dados || !S || !S.pecasDoDesenho) return null;
-      if (st.vis && st.vis.dados === dados) return st.vis.m;
-      var m = {}; S.pecasDoDesenho(dados, function (u) { return /^edit:/.test(u); }).forEach(function (pc) { m[String(pc.id).slice(5)] = 1; });
-      st.vis = { dados: dados, m: m };
-      return m;
-    },
-    _linhas: function (id) {
-      var M = CA(), d = this._def(id), e = this._estado(); if (!M || !d || !e) return [];
-      return M.linhas(e, d, { niveis: this._niveis(), visiveis: this._visiveis(id) });
-    },
-    /* o passo do arraste: o da grade, quando ela está ligada; senão 1 cm */
-    _passo: function () {
-      try { var b = global.BimBarraOpcoes, p = b && b.precisao ? b.precisao() : null; if (p && p.grade && +p.passo > 0) return +p.passo; } catch (e) {}
-      return 0.01;
-    },
-    /* o Alinhar armado (o passo e a referência são do js/bimprecisaoui.js) */
-    _al: function () { var pz = this._prec(); if (!pz || !pz.corteAlinhar) return null; var a = pz.corteAlinhar(); return a ? { pz: pz, passo: a.passo, ref: a.ref, outraRef: a.outraRef } : null; },
-    _peca: function (id, p) { var S = SL(); try { var u = S && S.pecaEm ? S.pecaEm(id, p) : null; return u && /^edit:/.test(u) ? u.slice(5) : null; } catch (e) { return null; } },
-    _novoId: function (p) { st.seq++; return (p || "l") + "cal" + Date.now().toString(36) + st.seq; },
-
-    /* grava o plano: vínculos como o Elevar (Alt = só a parede), UM lote → um Ctrl+Z */
-    _gravar: function (pl, pedido, ev) {
-      var M = EL(), b = B(), e = this._estado();
-      if (!pl || !pl.ok) return { ok: false, erro: pl && pl.erro };
-      if (!M || !M.opFinal || !b || !b.editarLote || !e) return { ok: false, erro: "Abra o editor do modelo (modelador) para mudar a parede." };
-      var VU = global.BimVinculosUI, solto = !VU || !VU.ligado || !VU.ligado() || (VU.sozinho && VU.sozinho(ev));
-      var f = M.opFinal(e, pl, { solto: solto, novoId: this._novoId, pedido: pedido });
-      if (!f.op || !b.editarLote(f.op)) return { ok: false, erro: "O editor recusou a mudança (nada foi gravado)." };
-      var extra = (pl.avisos || []).join(" "), ac = f.res && f.res.acompanharam ? f.res.acompanharam.length : 0;
-      st.ult = { op: f.op, resumo: pl.resumo, plano: { id: pl.id, face: pl.face, dy: pl.dy, depois: pl.depois } };
-      return { ok: true, texto: pl.resumo + (ac ? " · " + ac + " peça(s) amarrada(s) acompanharam" : "") + (extra ? " · " + extra : "") + " (Ctrl+Z desfaz)." };
-    },
-
-    /* ------------------------------------------------ 1. AL no corte (js/bimvistamodelar.js repassa) */
-    clique: function (id, ev, p) {
-      var a = this._al(), M = CA(); if (!a || !M || !p || !this.ehCorte(id)) return false;
-      var tol = TOL_PX / this._escala(id), u = p[0], y = -p[1], L = this._linhas(id);
-      if (a.passo === "linhaAlvo" && a.ref) {
-        var alvo = M.pegar(L, u, y, tol, { soParede: true, excluir: a.ref.tipo === "nivel" ? null : a.ref.id, preferir: this._peca(id, p) });
-        if (!alvo) { status("Alinhar: clique o TOPO ou a BASE de uma parede criada no OrçaPRO (a referência é o " + a.ref.rotulo + "). Esc recomeça."); return true; }
-        var pl = M.plano(this._estado(), alvo.id, alvo.face, a.ref.y);
-        if (!pl.ok) { status("Alinhar: " + pl.erro); return true; }
-        var r = this._gravar(pl, "Alinhar " + alvo.face + " no corte", ev);
-        st.hover = null;
-        if (!r.ok) { status("Alinhar: " + r.erro); return true; }
-        a.pz.corteFeito("Alinhado: " + r.texto + " Clique outra referência, ou Esc.");
-        return true;
-      }
-      /* 1º clique (ou a referência pega em outra vista): a linha de referência */
-      var ref = M.pegar(L, u, y, tol, { preferir: this._peca(id, p) });
-      if (!ref) { status("Alinhar no corte: não achei linha horizontal perto do clique — clique o topo ou a base de uma parede, pilar, laje, viga, ou a linha de um nível."); return true; }
-      a.pz.corteRef({ corte: true, vista: id, id: ref.id, tipo: ref.tipo, face: ref.face, y: ref.y, rotulo: M.rotulo(ref) });
-      st.hover = null;
-      this._redesenhar(id);
-      return true;
-    },
-    /* o realce da linha sob o cursor (antes do clique: o que o clique vai pegar) */
-    mover: function (id, ev, p) {
-      var a = this._al(), M = CA(); if (!a || !M || !this.ehCorte(id)) return false;
-      if (!p) return true;
-      var tol = TOL_PX / this._escala(id), L = this._linhas(id), alvo = a.passo === "linhaAlvo" && a.ref;
-      var l = M.pegar(L, p[0], -p[1], tol, alvo ? { soParede: true, excluir: a.ref.tipo === "nivel" ? null : a.ref.id, preferir: this._peca(id, p) } : { preferir: this._peca(id, p) });
-      var k = l ? l.id + "|" + l.face : null, k0 = st.hover ? st.hover.id + "|" + st.hover.face : null;
-      if (k !== k0 || st.hoverId !== id) { st.hover = l; st.hoverId = id; this._redesenhar(id); }
-      return true;
-    },
-    _redesenhar: function (id) { var S = SL(); try { if (S && S.desenhar) S.desenhar(id); } catch (e) {} },
-
-    /* ------------------------------------------------ 2. as alças (js/bimselecao.js repassa) */
-    /* a parede selecionada sozinha, nesta vista de corte/elevação → [{ k, u, y, id }] */
-    alcas: function (id, sel) {
-      var M = CA(), d = this._def(id), e = this._estado();
-      if (!M || !d || !e || !sel || sel.length !== 1 || !/^edit:/.test(sel[0])) return [];
-      var wid = sel[0].slice(5), vis = this._visiveis(id);
-      if (vis && !vis[wid]) return [];
-      return M.alcas(e, d, wid).map(function (x) { return { k: x.k, u: x.u, y: x.y, u0: x.u0, u1: x.u1, id: wid }; });
-    },
-    iniciar: function (d) {
-      var M = CA(), e = this._estado(); if (!M || !e || !d || !d.alca) return false;
-      var face = d.alca.k === "ctopo" ? "topo" : d.alca.k === "cbase" ? "base" : null; if (!face) return false;
-      var al = this.alcas(d.id, ["edit:" + d.alca.id]).filter(function (x) { return x.k === face; })[0]; if (!al) return false;
-      var cx = (e.caixas || []).filter(function (c) { return String(c.id) === String(d.alca.id); })[0], fv = M.faixaV(cx); if (!cx || !fv) return false;
-      /* as recusas que valem já no aperto (o arraste não começa): fixada, topo anexado */
-      if (cx.fixo) { status("Parede fixada: use Desafixar antes (a peça fixada não muda)."); return false; }
-      if (face === "topo" && (cx.anexarTopo || cx.anexarTelhado === "sim")) { status(M.plano(e, cx.id, "topo", fv.topo + 1).erro); return false; }
-      d.cv = { face: face, wid: String(d.alca.id), y0: al.y, y: al.y, u: al.u, u0: al.u0, u1: al.u1, linha: null, L: this._linhas(d.id), outra: face === "topo" ? fv.base : fv.topo,
-               /* a seta fica a alguns pixels da face: a face anda o MESMO tanto que o mouse (sem pular para a ponta da seta) */
-               off: d.p0 && fin(d.p0[1]) ? al.y + d.p0[1] : 0 };
-      return true;
-    },
-    arrastar: function (d, p, ev) {
-      var M = CA(), cv = d && d.cv, e = this._estado(); if (!M || !cv || !p || !e) return;
-      var r = M.arraste(e, cv.wid, cv.face, -p[1] + cv.off, cv.L, { tol: TOL_PX / this._escala(d.id), passo: this._passo() });
-      if (!r) return;
-      cv.y = r.y; cv.linha = r.linha; cv.limitado = r.limitado;
-      var H = cv.face === "topo" ? cv.y - cv.outra : cv.outra - cv.y, dy = cv.y - cv.y0;
-      status((cv.face === "topo" ? "Topo" : "Base") + ": " + M.br(cv.y) + " m (" + M.sinal(dy) + ") · altura " + M.br(H) + " m" +
-        (r.linha ? " · agarrou no " + M.rotulo(r.linha) : "") + (r.limitado ? " · mínimo de " + M.br(M.MIN_ALTURA) + " m de altura" : "") + " (Esc cancela).");
-    },
-    soltar: function (d, ev) {
-      var M = CA(), cv = d && d.cv; if (!M || !cv) return false;
-      if (Math.abs(cv.y - cv.y0) < 1e-4) { status("A parede ficou como estava."); return false; }
-      var pl = M.plano(this._estado(), cv.wid, cv.face, cv.y);
-      if (!pl.ok) { status(pl.erro); return false; }
-      var r = this._gravar(pl, (cv.face === "topo" ? "Topo" : "Base") + " da parede pela alça", ev);
-      status(r.ok ? r.texto : r.erro);
-      return r.ok;
-    },
-    cancelar: function () { status("Cancelado."); return true; },
-
-    /* ------------------------------------------------ o desenho por cima (camada da seleção, js/bimselecao.js) */
-    desenhar: function (id, el, u1, o) {
-      var M = CA(); if (!M || !this.ehCorte(id)) return;
-      o = o || {};
-      var P2 = D2(), c = P2 && P2._cache ? P2._cache[id] : null, vb = c && c.vb ? c.vb : null;
-      var x0 = vb ? vb.x - vb.w : -1e3, x1 = vb ? vb.x + 2 * vb.w : 1e3, s = 7 * u1;
-      var a = this._al();
-      if (a) {
-        if (a.ref && a.passo === "linhaAlvo") el("line", { x1: x0, y1: -a.ref.y, x2: x1, y2: -a.ref.y, "class": "cal-ref", "data-cal-ref": a.ref.id + "|" + a.ref.face, style: "stroke:#1e88e5;stroke-width:1.5px;stroke-dasharray:8 4", "vector-effect": "non-scaling-stroke" });
-        var h = st.hover && st.hoverId === id ? st.hover : null;
-        if (h) el("line", { x1: fin(h.u0) ? h.u0 : x0, y1: -h.y, x2: fin(h.u1) ? h.u1 : x1, y2: -h.y, "class": "cal-hover", "data-cal-hover": h.id + "|" + h.face, style: "stroke:#1e88e5;stroke-width:4px;stroke-opacity:.55", "vector-effect": "non-scaling-stroke" });
-        return;
-      }
-      if (o.ferr || !o.mod) return;
-      var d = o.d && o.d.id === id ? o.d : null, cv = d && d.modo === "alcaV" ? d.cv : null;
-      this.alcas(id, o.sel).forEach(function (q) {
-        var y = cv && cv.face === q.k ? cv.y : q.y, up = q.k === "topo" ? -1 : 1, Y = -y;
-        /* a seta (triângulo) fora da face: a do topo aponta para cima, a da base para baixo */
-        var pts = [[q.u, Y + up * 1.7 * s], [q.u - s, Y + up * 0.35 * s], [q.u + s, Y + up * 0.35 * s]];
-        el("path", { d: "M" + pts[0][0] + " " + pts[0][1] + "L" + pts[1][0] + " " + pts[1][1] + "L" + pts[2][0] + " " + pts[2][1] + "Z", "class": "sl-alca sl-alca-v",
-          "data-sl-alca": "c" + q.k, "data-sl-id": q.id, style: "fill:#1e88e5;stroke:#fff;stroke-width:1px;cursor:ns-resize", "vector-effect": "non-scaling-stroke" });
-      });
-      if (cv) {
-        var Yn = -cv.y, xm = cv.u1 + 3 * s;
-        el("line", { x1: cv.u0, y1: Yn, x2: cv.u1, y2: Yn, "class": "sl-fantasma", "data-cal-fantasma": "1", "vector-effect": "non-scaling-stroke" });
-        if (cv.linha) el("line", { x1: x0, y1: -cv.linha.y, x2: x1, y2: -cv.linha.y, "class": "cal-ref", style: "stroke:#1e88e5;stroke-width:1.2px;stroke-dasharray:8 4", "vector-effect": "non-scaling-stroke" });
-        /* a COTA TEMPORÁRIA: da outra face até a nova, com a altura; e o quanto andou */
-        el("line", { x1: xm, y1: -cv.outra, x2: xm, y2: Yn, "class": "cal-cota", style: "stroke:#1e88e5;stroke-width:1px", "vector-effect": "non-scaling-stroke" });
-        [-cv.outra, Yn].forEach(function (yy) { el("line", { x1: xm - s, y1: yy, x2: xm + s, y2: yy, style: "stroke:#1e88e5;stroke-width:1px", "vector-effect": "non-scaling-stroke" }); });
-        var H = Math.abs(cv.y - cv.outra), t = el("text", { x: xm + 1.5 * s, y: (Yn - cv.outra) / 2, "class": "cal-cota-tx", "data-cal-cota": M.br(H), style: "font:600 " + (12 * u1) + "px system-ui,sans-serif;fill:#1e88e5;paint-order:stroke;stroke:#fff;stroke-width:" + (3 * u1) + "px" });
-        t.textContent = M.br(H) + " m (" + M.sinal(cv.y - cv.y0) + ")";
-      }
-    },
-    /* para o e2e e o suporte (só leitura) */
-    estado: function () { return { hover: st.hover ? { id: st.hover.id, face: st.hover.face, y: st.hover.y } : null, ultimo: st.ult ? JSON.parse(JSON.stringify(st.ult)) : null }; }
-  };
-
-  global.BimCorteAlinharUI = BimCorteAlinharUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCorteAlinharUI;
+/*RA:d02475834a38dbd0842bfcca20dc4ed6:dddfc668c4095f6da3cc1874c292efe4*/
+(function (a) {
+"use strict";
+var b = "http://www.w3.org/2000/svg";
+function c() { return a.BimCorteAlinhar || null; }
+function d() { return a.Bim2D || null; }
+function e() { return a.BIM || null; }
+function f() { return a.BimElevar || null; }
+function g() { return a.BimSelecao || null; }
+function h(m) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(m); } catch (n) {} }
+function i(m) { return typeof m === "number" && isFinite(m); }
+var j = { hover: null, hoverId: null, vis: null, ult: null, seq: 0 };
+var k = 10;
+var l = {
+_def: function (m) { var n = d(), o = n && n.def ? n.def(m) : null; return o && o.tipo === "corte" && o.corte ? o : null; },
+ehCorte: function (m) { return !!this._def(m); },
+_estado: function () { var m = e(); try { var n = m && m.editarEstado ? m.editarEstado() : null; return n ? n.estado : null; } catch (o) { return null; } },
+_niveis: function () { var m = d(); try { return (m && m.niveis ? m.niveis() : []).map(function (n) { return { id: n.id, nome: n.nome, y: +n.y }; }); } catch (n) { return []; } },
+_escala: function (m) { var n = g(); return n && n._escala ? n._escala(m) : 100; },
+_prec: function () { var m = e(); try { return m && m.precisao ? m.precisao() : null; } catch (n) { return null; } },
+_visiveis: function (m) {
+var n = d(), o = n && n._cache ? n._cache[m] : null, p = o && o.dados, q = g();
+if (!p || !q || !q.pecasDoDesenho) return null;
+if (j.vis && j.vis.dados === p) return j.vis.m;
+var r = {}; q.pecasDoDesenho(p, function (s) { return /^edit:/.test(s); }).forEach(function (s) { r[String(s.id).slice(5)] = 1; });
+j.vis = { dados: p, m: r };
+return r;
+},
+_linhas: function (m) {
+var n = c(), o = this._def(m), p = this._estado(); if (!n || !o || !p) return [];
+return n.linhas(p, o, { niveis: this._niveis(), visiveis: this._visiveis(m) });
+},
+_passo: function () {
+try { var m = a.BimBarraOpcoes, n = m && m.precisao ? m.precisao() : null; if (n && n.grade && +n.passo > 0) return +n.passo; } catch (o) {}
+return 0.01;
+},
+_al: function () { var m = this._prec(); if (!m || !m.corteAlinhar) return null; var n = m.corteAlinhar(); return n ? { pz: m, passo: n.passo, ref: n.ref, outraRef: n.outraRef } : null; },
+_peca: function (m, n) { var o = g(); try { var p = o && o.pecaEm ? o.pecaEm(m, n) : null; return p && /^edit:/.test(p) ? p.slice(5) : null; } catch (q) { return null; } },
+_novoId: function (m) { j.seq++; return (m || "l") + "cal" + Date.now().toString(36) + j.seq; },
+_gravar: function (m, n, o) {
+var p = f(), q = e(), r = this._estado();
+if (!m || !m.ok) return { ok: false, erro: m && m.erro };
+if (!p || !p.opFinal || !q || !q.editarLote || !r) return { ok: false, erro: "Abra o editor do modelo (modelador) para mudar a parede." };
+var s = a.BimVinculosUI, t = !s || !s.ligado || !s.ligado() || (s.sozinho && s.sozinho(o));
+var u = p.opFinal(r, m, { solto: t, novoId: this._novoId, pedido: n });
+if (!u.op || !q.editarLote(u.op)) return { ok: false, erro: "O editor recusou a mudança (nada foi gravado)." };
+var v = (m.avisos || []).join(" "), w = u.res && u.res.acompanharam ? u.res.acompanharam.length : 0;
+j.ult = { op: u.op, resumo: m.resumo, plano: { id: m.id, face: m.face, dy: m.dy, depois: m.depois } };
+return { ok: true, texto: m.resumo + (w ? " · " + w + " peça(s) amarrada(s) acompanharam" : "") + (v ? " · " + v : "") + " (Ctrl+Z desfaz)." };
+},
+clique: function (m, n, o) {
+var p = this._al(), q = c(); if (!p || !q || !o || !this.ehCorte(m)) return false;
+var r = k / this._escala(m), s = o[0], t = -o[1], u = this._linhas(m);
+if (p.passo === "linhaAlvo" && p.ref) {
+var v = q.pegar(u, s, t, r, { soParede: true, excluir: p.ref.tipo === "nivel" ? null : p.ref.id, preferir: this._peca(m, o) });
+if (!v) { h("Alinhar: clique o TOPO ou a BASE de uma parede criada no OrçaPRO (a referência é o " + p.ref.rotulo + "). Esc recomeça."); return true; }
+var w = q.plano(this._estado(), v.id, v.face, p.ref.y);
+if (!w.ok) { h("Alinhar: " + w.erro); return true; }
+var x = this._gravar(w, "Alinhar " + v.face + " no corte", n);
+j.hover = null;
+if (!x.ok) { h("Alinhar: " + x.erro); return true; }
+p.pz.corteFeito("Alinhado: " + x.texto + " Clique outra referência, ou Esc.");
+return true;
+}
+var y = q.pegar(u, s, t, r, { preferir: this._peca(m, o) });
+if (!y) { h("Alinhar no corte: não achei linha horizontal perto do clique — clique o topo ou a base de uma parede, pilar, laje, viga, ou a linha de um nível."); return true; }
+p.pz.corteRef({ corte: true, vista: m, id: y.id, tipo: y.tipo, face: y.face, y: y.y, rotulo: q.rotulo(y) });
+j.hover = null;
+this._redesenhar(m);
+return true;
+},
+mover: function (m, n, o) {
+var p = this._al(), q = c(); if (!p || !q || !this.ehCorte(m)) return false;
+if (!o) return true;
+var r = k / this._escala(m), s = this._linhas(m), t = p.passo === "linhaAlvo" && p.ref;
+var u = q.pegar(s, o[0], -o[1], r, t ? { soParede: true, excluir: p.ref.tipo === "nivel" ? null : p.ref.id, preferir: this._peca(m, o) } : { preferir: this._peca(m, o) });
+var v = u ? u.id + "|" + u.face : null, w = j.hover ? j.hover.id + "|" + j.hover.face : null;
+if (v !== w || j.hoverId !== m) { j.hover = u; j.hoverId = m; this._redesenhar(m); }
+return true;
+},
+_redesenhar: function (m) { var n = g(); try { if (n && n.desenhar) n.desenhar(m); } catch (o) {} },
+alcas: function (m, n) {
+var o = c(), p = this._def(m), q = this._estado();
+if (!o || !p || !q || !n || n.length !== 1 || !/^edit:/.test(n[0])) return [];
+var r = n[0].slice(5), s = this._visiveis(m);
+if (s && !s[r]) return [];
+return o.alcas(q, p, r).map(function (t) { return { k: t.k, u: t.u, y: t.y, u0: t.u0, u1: t.u1, id: r }; });
+},
+iniciar: function (m) {
+var n = c(), o = this._estado(); if (!n || !o || !m || !m.alca) return false;
+var p = m.alca.k === "ctopo" ? "topo" : m.alca.k === "cbase" ? "base" : null; if (!p) return false;
+var q = this.alcas(m.id, ["edit:" + m.alca.id]).filter(function (t) { return t.k === p; })[0]; if (!q) return false;
+var r = (o.caixas || []).filter(function (t) { return String(t.id) === String(m.alca.id); })[0], s = n.faixaV(r); if (!r || !s) return false;
+if (r.fixo) { h("Parede fixada: use Desafixar antes (a peça fixada não muda)."); return false; }
+if (p === "topo" && (r.anexarTopo || r.anexarTelhado === "sim")) { h(n.plano(o, r.id, "topo", s.topo + 1).erro); return false; }
+m.cv = { face: p, wid: String(m.alca.id), y0: q.y, y: q.y, u: q.u, u0: q.u0, u1: q.u1, linha: null, L: this._linhas(m.id), outra: p === "topo" ? s.base : s.topo,
+off: m.p0 && i(m.p0[1]) ? q.y + m.p0[1] : 0 };
+return true;
+},
+arrastar: function (m, n, o) {
+var p = c(), q = m && m.cv, r = this._estado(); if (!p || !q || !n || !r) return;
+var s = p.arraste(r, q.wid, q.face, -n[1] + q.off, q.L, { tol: k / this._escala(m.id), passo: this._passo() });
+if (!s) return;
+q.y = s.y; q.linha = s.linha; q.limitado = s.limitado;
+var t = q.face === "topo" ? q.y - q.outra : q.outra - q.y, u = q.y - q.y0;
+h((q.face === "topo" ? "Topo" : "Base") + ": " + p.br(q.y) + " m (" + p.sinal(u) + ") · altura " + p.br(t) + " m" +
+(s.linha ? " · agarrou no " + p.rotulo(s.linha) : "") + (s.limitado ? " · mínimo de " + p.br(p.MIN_ALTURA) + " m de altura" : "") + " (Esc cancela).");
+},
+soltar: function (m, n) {
+var o = c(), p = m && m.cv; if (!o || !p) return false;
+if (Math.abs(p.y - p.y0) < 1e-4) { h("A parede ficou como estava."); return false; }
+var q = o.plano(this._estado(), p.wid, p.face, p.y);
+if (!q.ok) { h(q.erro); return false; }
+var r = this._gravar(q, (p.face === "topo" ? "Topo" : "Base") + " da parede pela alça", n);
+h(r.ok ? r.texto : r.erro);
+return r.ok;
+},
+cancelar: function () { h("Cancelado."); return true; },
+desenhar: function (m, n, o, p) {
+var q = c(); if (!q || !this.ehCorte(m)) return;
+p = p || {};
+var r = d(), s = r && r._cache ? r._cache[m] : null, t = s && s.vb ? s.vb : null;
+var u = t ? t.x - t.w : -1e3, v = t ? t.x + 2 * t.w : 1e3, w = 7 * o;
+var x = this._al();
+if (x) {
+if (x.ref && x.passo === "linhaAlvo") n("line", { x1: u, y1: -x.ref.y, x2: v, y2: -x.ref.y, "class": "cal-ref", "data-cal-ref": x.ref.id + "|" + x.ref.face, style: "stroke:#1e88e5;stroke-width:1.5px;stroke-dasharray:8 4", "vector-effect": "non-scaling-stroke" });
+var y = j.hover && j.hoverId === m ? j.hover : null;
+if (y) n("line", { x1: i(y.u0) ? y.u0 : u, y1: -y.y, x2: i(y.u1) ? y.u1 : v, y2: -y.y, "class": "cal-hover", "data-cal-hover": y.id + "|" + y.face, style: "stroke:#1e88e5;stroke-width:4px;stroke-opacity:.55", "vector-effect": "non-scaling-stroke" });
+return;
+}
+if (p.ferr || !p.mod) return;
+var z = p.d && p.d.id === m ? p.d : null, A = z && z.modo === "alcaV" ? z.cv : null;
+this.alcas(m, p.sel).forEach(function (F) {
+var G = A && A.face === F.k ? A.y : F.y, H = F.k === "topo" ? -1 : 1, I = -G;
+var J = [[F.u, I + H * 1.7 * w], [F.u - w, I + H * 0.35 * w], [F.u + w, I + H * 0.35 * w]];
+n("path", { d: "M" + J[0][0] + " " + J[0][1] + "L" + J[1][0] + " " + J[1][1] + "L" + J[2][0] + " " + J[2][1] + "Z", "class": "sl-alca sl-alca-v",
+"data-sl-alca": "c" + F.k, "data-sl-id": F.id, style: "fill:#1e88e5;stroke:#fff;stroke-width:1px;cursor:ns-resize", "vector-effect": "non-scaling-stroke" });
+});
+if (A) {
+var B = -A.y, C = A.u1 + 3 * w;
+n("line", { x1: A.u0, y1: B, x2: A.u1, y2: B, "class": "sl-fantasma", "data-cal-fantasma": "1", "vector-effect": "non-scaling-stroke" });
+if (A.linha) n("line", { x1: u, y1: -A.linha.y, x2: v, y2: -A.linha.y, "class": "cal-ref", style: "stroke:#1e88e5;stroke-width:1.2px;stroke-dasharray:8 4", "vector-effect": "non-scaling-stroke" });
+n("line", { x1: C, y1: -A.outra, x2: C, y2: B, "class": "cal-cota", style: "stroke:#1e88e5;stroke-width:1px", "vector-effect": "non-scaling-stroke" });
+[-A.outra, B].forEach(function (F) { n("line", { x1: C - w, y1: F, x2: C + w, y2: F, style: "stroke:#1e88e5;stroke-width:1px", "vector-effect": "non-scaling-stroke" }); });
+var D = Math.abs(A.y - A.outra), E = n("text", { x: C + 1.5 * w, y: (B - A.outra) / 2, "class": "cal-cota-tx", "data-cal-cota": q.br(D), style: "font:600 " + (12 * o) + "px system-ui,sans-serif;fill:#1e88e5;paint-order:stroke;stroke:#fff;stroke-width:" + (3 * o) + "px" });
+E.textContent = q.br(D) + " m (" + q.sinal(A.y - A.y0) + ")";
+}
+},
+estado: function () { return { hover: j.hover ? { id: j.hover.id, face: j.hover.face, y: j.hover.y } : null, ultimo: j.ult ? JSON.parse(JSON.stringify(j.ult)) : null }; }
+};
+a.BimCorteAlinharUI = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

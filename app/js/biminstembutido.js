@@ -1,362 +1,282 @@
-/* =====================================================================
- * biminstembutido.js — TUBO EMBUTIDO, NUNCA APARENTE SEM MOTIVO (N23, 26/10/2026). Motor PURO, ES5, Node-testável.
- *
- * Pedido do Rogério (26/10/2026, print do banheiro): "Sempre entra na parede o tubo de esgoto que sai da pia, pois na realidade da
- * construção sempre embutimos nas paredes ou shafts." No print o esgoto da cuba descia APARENTE do sifão até o piso, solto no ar.
- * A causa: o ponto de esgoto da cuba de apoio fica no EIXO da cuba (a saída da válvula/sifão), não na face de trás — o traçado só
- * embutia ponto "de parede" (na face do corpo, js/biminst.js conectoresDe) — e com a louça a poucos cm da parede o eixo "embutido"
- * ficava no ar, atrás dela (o esgoto não tinha a procura da parede de verdade que a água fria já tinha, FRENTE H1).
- *
- * Este arquivo é o lugar ÚNICO da régua (o traçado, o kit, o auditor e o Corrigir usam a mesma conta):
- *   HidEmbutido.paredes(estado)                        → as paredes do modelo (eixo, espessura, faixa de cota, drywall)
- *   HidEmbutido.paredeAtras(estado, p, n, opcoes)      → a parede atrás do ponto p no sentido n (a face, o eixo, a espessura)
- *   HidEmbutido.encaixe(esp, de, opcoes)               → onde o eixo do tubo fica na parede e se cabe (DE + cobrimento dos dois lados)
- *   HidEmbutido.enchimento(w, de, opcoes)              → a solução quando não cabe: enchimento de alvenaria (bloco de 9 cm) ou shaft
- *                                                         de drywall (face simples), com a espessura calculada e a composição SINAPI
- *   HidEmbutido.opsEnchimento(...)                     → as ops (parede + orçamento) do enchimento — o Corrigir do cartão
- *   HidEmbutido.classificar(estado, avaliarFam, op?)   → por trecho, onde ele corre: parede, piso, forro, volume, ligação ou AR
- *   HidEmbutido.aparentes(estado, avaliarFam, op?)     → os trechos com pedaço no AR (dentro do cômodo, fora de parede/piso/forro),
- *                                                         sem a opção "instalação aparente" — o achado do auditor
- *   HidEmbutido.correcaoEmbutir(estado, avaliarFam, t) → as ops que embutem aquele trecho (vertical: vai ao eixo da parede atrás)
- *   HidEmbutido.rasgos(estado, avaliarFam)             → o rasgo e o chumbamento de cada trecho embutido em alvenaria (orçamento)
- *   HidEmbutido.aparente(fi)                           → a opção do aparelho ("Instalacao_aparente" na instância: área técnica, reforma)
- *
- * ⚠ NÚMEROS. Nenhum valor de norma aqui: a NBR 8160/5626 não dão o cobrimento do tubo embutido (sem texto na biblioteca: pendência
- *   declarada no memorial "conferir"). O cobrimento é o do critério de projetista (js/hidcriterios.js GEO.cobrimentoParede, a mesma
- *   régua do alerta "Parede fina"); o eixo embutido é o do traçado (js/hidrota.js GEO.embutir); a procura da parede atrás, a do
- *   js/hidambiente.js (paredeAtrasMax). Os códigos SINAPI foram conferidos na base local data/sinapi-SP-2026-06.json (descrição
- *   inteira em SINAPI_EMB) — tools/test-hid-n23-embutido.js confere código, unidade e descrição na base.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function BI() { return dep("BimInst", "./biminst.js"); }
-  function HR() { return dep("HidRota", "./hidrota.js"); }
-  function HC() { return dep("HidCriterios", "./hidcriterios.js"); }
-  function HK() { return dep("HidKit", "./hidkit.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function txt(v) { return v == null ? "" : String(v); }
-  var EPS = 1e-6;              // hid:ok tolerância numérica
-  var CASAS = 10000;           // hid:ok o biminst grava 4 casas (0,1 mm)
-  function r4(v) { return Math.round(v * CASAS) / CASAS; }
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function fcm(v) { return String(Math.round(v * 100)); }
-  function cmAcima(v) { return Math.ceil(v * 100 - EPS) / 100; }
-
-  /* ⚠ GEOMETRIA E CRITÉRIO DE PROJETO (não é norma) — o que não vier de outro motor fica aqui, trocável em `opcoes` */
-  var GEO = {
-    amostra: 0.05,       // hid:ok passo da amostragem ao longo do tubo (m)
-    tolFace: 0.005,      // hid:ok 5 mm: o eixo do tubo "na face" ainda conta como dentro da parede
-    alcanceCasa: 15,     // hid:ok raio de procura das paredes em volta (o tubo está DENTRO da casa quando há parede em 3 dos 4 lados)
-    ladosCasa: 3,        // hid:ok quantos dos 4 lados (±x, ±z) precisam de parede para o ponto estar dentro da casa
-    tolPonto: 0.02,      // hid:ok 2 cm: a ponta do tubo no ponto de ligação do aparelho
-    inclLigacao: 0.15,   // hid:ok |Δy|/L até isto = a ligação horizontal (o toco do sifão/engate até a parede)
-    blocoEnchimento: 0.09,   // hid:ok o bloco cerâmico de vedação de 9 cm (o menor da SINAPI 103329) — o enchimento de alvenaria
-    folgaEnchimento: 0.10,   // hid:ok o enchimento passa 10 cm de cada lado do aparelho e 10 cm acima do ponto mais alto
-    cosTravessia: 0.70,      // hid:ok o tubo com mais de 70 % da direção na normal da parede ATRAVESSA (furo), não corre nela (rasgo)
-    ligacaoEquip: 0.50,      // hid:ok a ligação do EQUIPAMENTO de parede (aquecedor, bomba): os tubos encadeados a partir do ponto dele até 50 cm (registro + flexível sob o aparelho) — aparente por natureza
-    ligacaoCurta: 0.30,      // hid:ok o toco de até 30 cm no ponto de um aparelho/equipamento é a ligação dele (o engate, a entrada do aquecedor)
-    cavidadeDrywall: 0.09    // hid:ok o montante de 90 mm (SINAPI 39423) — a maior cavidade do shaft de face simples
-  };
-  function g(op, k) {
-    if (op && op[k] != null && isFinite(Number(op[k]))) return Number(op[k]);
-    if (k === "cobrimento") { var C = HC(); return C && C.GEO && C.GEO.cobrimentoParede != null ? C.GEO.cobrimentoParede : 0.015; }   // hid:ok reserva = a do critério
-    if (k === "embutir") { var R = HR(); return R && R.GEO && R.GEO.embutir != null ? R.GEO.embutir : 0.05; }   // hid:ok reserva = a do traçado
-    if (k === "alcance") { var A = dep("HidAmbiente", "./hidambiente.js"); return A && A.GEO_AMB && A.GEO_AMB.paredeAtrasMax != null ? A.GEO_AMB.paredeAtrasMax : 0.60; }   // hid:ok reserva = a do ambiente
-    if (k === "alturaForro") { var C2 = HC(); return C2 && C2.GEO && C2.GEO.alturaForro != null ? C2.GEO.alturaForro : 2.0; }   // hid:ok reserva = a do critério
-    return GEO[k];
-  }
-
-  /* ------------------------------------------------------------ SINAPI (conferido na base local, 06/2026) */
-  var SINAPI_EMB = {
-    rasgo40: ["90443", "M", "RASGO LINEAR MANUAL EM ALVENARIA, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MENORES OU IGUAIS A 40 MM. AF_09/2023"],
-    rasgo75: ["91222", "M", "RASGO LINEAR MANUAL EM ALVENARIA, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MAIORES QUE 40 MM E MENORES OU IGUAIS A 75 MM. AF_09/2023"],
-    /* > 75 mm em alvenaria: a SINAPI 06/2026 não tem rasgo nem chumbamento — PROVISÓRIO pela de MAIOR custo entre as linhas de rasgo
-       e de chumbamento linear para o diâmetro (base SP 06/2026: rasgo em contrapiso > 75 ≤ 100 R$ 33,23 × em concreto R$ 16,04;
-       chumbamento em alvenaria até 75 R$ 32,14 × em contrapiso > 75 R$ 19,61) — regra RA: na dúvida, o preço mais alto; a observação
-       vai junto no orçamento (revisão adversarial, 26/10/2026) */
-    rasgo100: ["90446", "M", "RASGO LINEAR MECANIZADO EM CONTRAPISO, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MAIORES QUE 75 MM E MENORES OU IGUAIS A 100 MM. AF_09/2023_PS"],
-    chumb40: ["90466", "M", "CHUMBAMENTO LINEAR EM ALVENARIA PARA RAMAIS/DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS COM DIÂMETROS MENORES OU IGUAIS A 40 MM. AF_09/2023"],
-    chumb75: ["90467", "M", "CHUMBAMENTO LINEAR EM ALVENARIA PARA RAMAIS/DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS COM DIÂMETROS MAIORES QUE 40 MM E MENORES OU IGUAIS A 75 MM. AF_09/2023"],
-    alvenaria9: ["103329", "M2", "ALVENARIA DE VEDAÇÃO DE BLOCOS CERÂMICOS FURADOS NA HORIZONTAL DE 9X19X19 CM (ESPESSURA 9 CM) E ARGAMASSA DE ASSENTAMENTO COM PREPARO MANUAL. AF_12/2021"],
-    drywallFace: ["96370", "M2", "PAREDE COM SISTEMA EM CHAPAS DE GESSO PARA DRYWALL, USO INTERNO, COM UMA FACE SIMPLES E ESTRUTURA METÁLICA COM GUIAS SIMPLES, SEM VÃOS. AF_07/2023_PS"]
-  };   // hid:ok códigos e descrições da SINAPI conferidos (fonte acima)
-  var DN_RASGO = [40, 75, 100];   // hid:ok as faixas de diâmetro das composições (≤ 40, > 40 ≤ 75, > 75 ≤ 100 mm), da descrição da SINAPI
-  function linhaSinapi(k, extra) { var s = SINAPI_EMB[k], o = { status: "ok", chave: "embutido|" + k, codigo: s[0], unidade: s[1], descricao: s[2], rotulo: s[2].split(",")[0].replace(/\. AF_.*$/, "").toLowerCase(), alternativas: 0 }; Object.keys(extra || {}).forEach(function (x) { o[x] = extra[x]; }); return o; }
-  /* o rasgo e o chumbamento pelo DN do tubo (a SINAPI designa pelo diâmetro nominal) */
-  function rasgoDe(dn) {
-    var d = num(dn, 0);
-    if (d <= DN_RASGO[0] + EPS) return [linhaSinapi("rasgo40"), linhaSinapi("chumb40")];
-    if (d <= DN_RASGO[1] + EPS) return [linhaSinapi("rasgo75"), linhaSinapi("chumb75")];
-    var obs = "PROVISÓRIO: a SINAPI 06/2026 não tem rasgo/chumbamento em alvenaria para DN " + d + " — adotada a de maior custo entre as linhas de rasgo/chumbamento desse diâmetro na base SP 06/2026 (conferir; troque por composição própria)";
-    if (d <= DN_RASGO[2] + EPS) return [linhaSinapi("rasgo100", { provisorio: true, observacao: obs }), linhaSinapi("chumb75", { provisorio: true, observacao: obs })];
-    return [{ status: "pendente", chave: "embutido|rasgo|" + d, rotulo: "Rasgo e chumbamento em alvenaria DN " + d, motivo: "DN " + d + " embutido em alvenaria: a SINAPI 06/2026 não tem composição acima de 100 mm (tubo desse DN vai em shaft, não em rasgo)" }];
-  }
-
-  /* ------------------------------------------------------------ PAREDES */
-  function ehDrywall(c) {
-    var tp = c && c.tipoParede, nuc = tp && arr(tp.camadas).filter(function (k) { return k && k.face === "nucleo"; })[0];
-    return !!(c && c.drywall) || /drywall|gesso acartonado|steel ?frame/i.test(txt(tp && tp.rotulo) + " " + txt(nuc && (nuc.material + " " + nuc.rotulo)));
-  }
-  function paredes(estado) {
-    return arr(estado && estado.caixas).filter(function (c) { return c && c.tipo === "parede"; }).map(function (c) {
-      var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), h = num(c.comprimento, 0) / 2, alt = num(c.altura, 0);
-      var p1 = { x: num(c.cx, 0) - h * cs, z: num(c.cz, 0) + h * sn }, p2 = { x: num(c.cx, 0) + h * cs, z: num(c.cz, 0) - h * sn };
-      var L = 2 * h; if (!(L > EPS)) return null;
-      return { id: String(c.id), p1: p1, p2: p2, u: { x: (p2.x - p1.x) / L, z: (p2.z - p1.z) / L }, L: L, esp: num(c.espessura, 0), hw: num(c.espessura, 0) / 2,
-               base: num(c.cy, 0) - alt / 2, topo: num(c.cy, 0) + alt / 2, drywall: ehDrywall(c), enchimento: !!c.enchimento };
-    }).filter(Boolean);
-  }
-  /* o ponto em coordenadas da parede: s ao longo do eixo (0..L), v perpendicular (com sinal) */
-  function local(w, p) { var dx = p.x - w.p1.x, dz = p.z - w.p1.z; return { s: dx * w.u.x + dz * w.u.z, v: -dx * w.u.z + dz * w.u.x }; }
-  function dentroDe(w, p, folga) { var l = local(w, p); return l.s >= -EPS && l.s <= w.L + EPS && Math.abs(l.v) <= w.hw + num(folga, 0) + EPS && p.y >= w.base - EPS && p.y <= w.topo + EPS; }
-  /* a PAREDE ATRÁS do ponto p no sentido n (normal horizontal que entra na parede): a face mais perto à frente, até o alcance, numa
-     parede de frente para n (cos ≥ 0,9) que tem a cota do ponto. → { w, face (m do ponto até a face), eixo (até o eixo), esp } | null */
-  function paredeAtras(estado, p, n, opcoes) {
-    opcoes = opcoes || {};
-    var nx = num(n && n.x, 0), nz = num(n && n.z, 0), Ln = Math.sqrt(nx * nx + nz * nz); if (!(Ln > EPS)) return null;
-    nx /= Ln; nz /= Ln;
-    var alc = g(opcoes, "alcance"), melhor = null, Ws = opcoes.paredes || paredes(estado), y = num(p.y, 0);
-    Ws.forEach(function (w) {
-      if (y < w.base - EPS || y > w.topo + EPS) return;
-      var nw = { x: -w.u.z, z: w.u.x }, dn = nx * nw.x + nz * nw.z; if (Math.abs(dn) < 0.9) return;   // hid:ok a parede de frente para a normal (cos ≥ 0,9)
-      var l = local(w, p), t = -l.v / dn, face = t - w.hw / Math.abs(dn);   /* t: até o eixo da parede pelo raio */
-      if (face < -w.hw - EPS || t < -EPS || face > alc + EPS) return;   /* parede atrás de quem está à frente, ou longe demais */
-      var sAt = l.s + t * (nx * w.u.x + nz * w.u.z); if (sAt < -EPS || sAt > w.L + EPS) return;   /* o raio passa fora do vão dela */
-      var f0 = Math.max(0, face);
-      if (!melhor || f0 < melhor.face - EPS) melhor = { w: w, face: r4(f0), eixo: r4(Math.max(0, t)), esp: w.esp, n: { x: r4(nx), z: r4(nz) } };
-    });
-    /* o ENCHIMENTO já lançado na face (revisão 26/10): a espessura que recebe o tubo é a dele + a da parede encostada atrás */
-    if (melhor && melhor.w.enchimento && !opcoes._semSoma) {
-      var tras = { x: p.x + nx * (melhor.face + melhor.esp + 0.005), y: y, z: p.z + nz * (melhor.face + melhor.esp + 0.005) };   // hid:ok 5 mm além da face de trás do enchimento
-      var W2 = paredeAtras(estado, tras, { x: nx, z: nz }, { paredes: Ws, alcance: 0.01, _semSoma: true });   // hid:ok encostada (1 cm)
-      if (W2 && W2.w.id !== melhor.w.id) melhor.esp = r4(melhor.esp + W2.esp + W2.face);
-    }
-    return melhor;
-  }
-  /* ONDE O EIXO DO TUBO FICA NA PAREDE (da face): o eixo embutido do traçado, mas nunca com menos que o cobrimento + o raio de
-     cada lado. Cabe = a espessura comporta DE + cobrimento × 2 (a mesma régua do alerta "Parede fina" do critério de projetista). */
-  function encaixe(esp, de, opcoes) {
-    var c = g(opcoes, "cobrimento"), e = g(opcoes, "embutir"), r = num(de, 0) / 2, E = num(esp, 0), precisa = r4(2 * r + 2 * c);
-    var cabe = E + EPS >= precisa, prof = cabe ? Math.min(Math.max(e, c + r), E - c - r) : E / 2;
-    return { cabe: cabe, profundidade: r4(prof), precisa: precisa, esp: r4(E), falta: cabe ? 0 : r4(cmAcima(precisa - E)), cobrimento: c };
-  }
-  /* A SOLUÇÃO QUANDO NÃO CABE: até 9 cm a mais, enchimento de alvenaria com o bloco cerâmico de 9 cm na face da parede (SINAPI
-     103329); acima, shaft de drywall de face simples (SINAPI 96370) com a cavidade que o tubo pede (montante até 90 mm). */
-  function enchimento(w, de, opcoes) {
-    var E = encaixe(w ? w.esp : 0, de, opcoes); if (E.cabe) return { precisa: false, encaixe: E };
-    /* shaft: a cavidade é a que falta (o montante de 90 mm cobre até 9 cm; acima, o shaft cresce — conferir o montante) */
-    var Y = E.falta, alv = Y <= g(opcoes, "blocoEnchimento") + EPS, esp = alv ? g(opcoes, "blocoEnchimento") : Y;
-    var s = alv ? SINAPI_EMB.alvenaria9 : SINAPI_EMB.drywallFace;
-    return { precisa: true, encaixe: E, falta: Y, espessura: r4(esp), solucao: alv ? "enchimento" : "shaft",
-             rotulo: alv ? "enchimento de alvenaria (bloco cerâmico de 9 cm)" : "shaft de drywall (face simples)", sinapi: { codigo: s[0], unidade: s[1], descricao: s[2] } };
-  }
-  /* as ops do enchimento: a parede nova encostada na face (de `a` a `b`, em planta, já na face), da base até `topo`, com o
-     orçamento (op "orcar" — a área da face pela composição da solução). `marcas` = as marcas do projeto inteligente (amb/ambParte) */
-  function opsEnchimento(id, w, faceA, faceB, n, base, topo, sol, marcas) {
-    var BE = dep("BimEdit", "./bimedit.js"); if (!BE || !BE.parede || !sol || !sol.precisa) return [];
-    var e = sol.espessura, nx = num(n.x, 0), nz = num(n.z, 0);
-    /* o eixo do enchimento: meia espessura para FORA da face (contra a normal que entra na parede) */
-    var a = { x: r4(faceA.x - nx * e / 2), z: r4(faceA.z - nz * e / 2) }, b = { x: r4(faceB.x - nx * e / 2), z: r4(faceB.z - nz * e / 2) };
-    var cx = BE.parede(a, b, e, r4(topo - base), base); if (!cx) return [];
-    cx.enchimento = { de: w ? w.id : null, solucao: sol.solucao, falta: sol.falta };
-    /* o shaft de drywall: a face da frente + os dois retornos laterais (a espessura × a altura de cada lado); o enchimento de alvenaria: a face */
-    var Lf = Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.z - a.z, 2)), fator = sol.solucao === "shaft" && Lf > EPS ? r4((Lf + 2 * e) / Lf) : 1;
-    if (sol.solucao === "shaft") cx.drywall = true;
-    var o1 = { op: "criar", id: id, caixa: cx }, o2 = { op: "orcar", id: id, servicos: [{ codigo: sol.sinapi.codigo, medida: "area", fator: fator, rotulo: (sol.solucao === "shaft" ? "Shaft de drywall" : "Enchimento hidráulico") + " (" + fcm(e) + " cm)" }] };
-    Object.keys(marcas || {}).forEach(function (k) { o1[k] = marcas[k]; o2[k] = marcas[k]; });
-    return [o1, o2];
-  }
-
-  /* ------------------------------------------------------------ A OPÇÃO "INSTALAÇÃO APARENTE" */
-  /* Por APARELHO (o parâmetro da instância — o "Instalação aparente" do painel do aparelho; o do ambiente marca todos os dele): o
-     traçado não embute os pontos dele e os tubos que saem dele levam a marca `aparente` (o auditor não acusa). */
-  var CHAVE_APARENTE = "Instalacao_aparente";
-  function aparente(fi) { var v = fi && fi.inst ? fi.inst[CHAVE_APARENTE] : null; return v === true || v === 1 || v === "1" || v === "sim"; }
-
-  /* ------------------------------------------------------------ CLASSIFICAR (onde cada pedaço do tubo corre) */
-  var SISTEMAS_EMB = { esgoto: 1, ventilacao: 1, agua_fria: 1, agua_quente: 1 };
-  function contexto(estado, avaliarFam, opcoes) {
-    var B = BI(), Ws = paredes(estado), vols = [], pts = [];
-    try { vols = B && B.volumesFamilias ? B.volumesFamilias(estado, avaliarFam) : []; } catch (e) { vols = []; }
-    try { if (B && typeof avaliarFam === "function") B.conectoresDoEstado(estado, avaliarFam).forEach(function (k) { pts.push({ x: k.x, y: k.y, z: k.z, famInst: String(k.famInst), sistema: k.sistema }); }); } catch (e2) {}
-    var famPor = {}; arr(estado && estado.familias).forEach(function (f) { famPor[String(f.id)] = f; });
-    /* as peças do kit (válvula, torneira) também são pontos do aparelho */
-    var lajes = []; try { var O = HR() && HR().obstaculosDoBim ? HR().obstaculosDoBim(estado, avaliarFam) : null; lajes = O ? arr(O.lajes) : []; } catch (e3) {}
-    return { Ws: Ws, vols: vols, pts: pts, famPor: famPor, lajes: lajes, opcoes: opcoes || {} };
-  }
-  function noVolume(v, p, r) {
-    var dx = p.x - num(v.cx, 0), dz = p.z - num(v.cz, 0), u = dx * num(v.ux, 1) + dz * num(v.uz, 0), w = -dx * num(v.uz, 0) + dz * num(v.ux, 1);
-    return Math.abs(u) <= num(v.hl, 0) - r + EPS && Math.abs(w) <= num(v.hw, 0) - r + EPS && p.y >= num(v.y0, 0) + r - EPS && p.y <= num(v.y1, 0) - r + EPS;
-  }
-  /* o ponto está DENTRO da casa: parede (na cota dele) em 3 dos 4 lados; devolve o piso do pavimento = a base mais alta das que cercam */
-  function cercado(C, p) {
-    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], lados = 0, piso = -Infinity, alc = g(C.opcoes, "alcanceCasa");
-    dirs.forEach(function (d) {
-      var melhor = null;
-      C.Ws.forEach(function (w) {
-        if (p.y < w.base - EPS || p.y > w.topo + EPS) return;
-        var ex = w.p2.x - w.p1.x, ez = w.p2.z - w.p1.z, den = d[0] * ez - d[1] * ex; if (Math.abs(den) < EPS) return;
-        var qx = w.p1.x - p.x, qz = w.p1.z - p.z, t = (qx * ez - qz * ex) / den, s = (qx * d[1] - qz * d[0]) / den;
-        if (t < -EPS || t > alc || s < -EPS || s > 1 + EPS) return;
-        if (!melhor || t < melhor.t) melhor = { t: t, w: w };
-      });
-      if (melhor) { lados++; piso = Math.max(piso, melhor.w.base); }
-    });
-    return { dentro: lados >= g(C.opcoes, "ladosCasa"), piso: piso };
-  }
-  function pontoDeAparelho(C, q) { return C.pts.filter(function (k) { return Math.abs(k.x - q.x) <= g(C.opcoes, "tolPonto") && Math.abs(k.z - q.z) <= g(C.opcoes, "tolPonto") && Math.abs(k.y - q.y) <= g(C.opcoes, "tolPonto"); })[0] || null; }
-  function deTubo(t) {
-    var Gm = dep("HidGeo", "./biminstgeo.js");
-    try { var c = Gm && Gm.cotasTubo ? Gm.cotasTubo(t.material, t.dn) : null; if (c && c.de > 0) return c.de / 1000; } catch (e) {}
-    return num(t.dn, 0) / 1000;
-  }
-  /* um trecho → { id, sistema, dn, L, partes: { parede, piso, forro, volume, ligacao, fora, ar }, ar: [pontos], paredes: { id: m }, aparente } */
-  function classificarTrecho(C, t) {
-    var p1 = t.p1, p2 = t.p2, dx = p2.x - p1.x, dy = p2.y - p1.y, dz = p2.z - p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz), Lh = Math.sqrt(dx * dx + dz * dz);
-    var out = { id: String(t.id), sistema: t.sistema, dn: t.dn, material: t.material, L: r4(L), partes: { parede: 0, piso: 0, forro: 0, volume: 0, ligacao: 0, fora: 0, ar: 0 }, ar: [], paredes: {}, alvenaria: {}, aparente: t.aparente === true };
-    if (!(L > EPS)) return out;
-    var r = deTubo(t) / 2, N = Math.max(1, Math.ceil(L / g(C.opcoes, "amostra"))), dL = L / N;
-    /* a LIGAÇÃO do aparelho (o toco do sifão/engate da louça até a parede): horizontal, com uma ponta no ponto de um aparelho */
-    var noPonto = pontoDeAparelho(C, p1) || pontoDeAparelho(C, p2);
-    var ligacao = !!noPonto && ((Lh > EPS && Math.abs(dy) <= g(C.opcoes, "inclLigacao") * Lh + EPS && Lh <= g(C.opcoes, "alcance") + 0.30) ||   // hid:ok + a espessura de uma parede (30 cm) além do alcance
-      L <= g(C.opcoes, "ligacaoCurta"));   /* o toco curto no ponto do equipamento (a entrada do aquecedor de parede, o engate) */
-    for (var i = 0; i < N; i++) {
-      var s = (i + 0.5) / N, p = { x: p1.x + dx * s, y: p1.y + dy * s, z: p1.z + dz * s }, onde = null;   // hid:ok o meio de cada passo da amostra
-      var w = C.Ws.filter(function (x) { return dentroDe(x, p, g(C.opcoes, "tolFace")); })[0];
-      if (w) {
-        onde = "parede"; out.paredes[w.id] = r4((out.paredes[w.id] || 0) + dL);
-        /* o rasgo é do que CORRE dentro da parede (vertical, ou ao longo da face); o que só a atravessa (o toco do ponto até o eixo, o
-           ramal que passa de um cômodo ao outro) é furo/passagem — a componente do tubo na normal da parede manda (revisão 26/10) */
-        var atravessa = L > EPS && Math.abs((dx * -w.u.z + dz * w.u.x) / L) > g(C.opcoes, "cosTravessia");
-        if (!w.drywall && !atravessa) out.alvenaria[w.id] = r4((out.alvenaria[w.id] || 0) + dL);
-      }
-      else if (C.vols.some(function (v) { return noVolume(v, p, 0); })) onde = "volume";
-      else if (ligacao) onde = "ligacao";
-      else {
-        var cc = cercado(C, p);
-        if (!cc.dentro) onde = p.y < 0 ? "piso" : "fora";
-        else if (p.y + r <= cc.piso + EPS) onde = "piso";
-        else if (p.y - r >= cc.piso + g(C.opcoes, "alturaForro") - EPS) onde = "forro";
-        else if (C.lajes.some(function (l) { var tp = num(l.topo, NaN), e = num(l.espessura, 0); return isFinite(tp) && p.x >= Math.min(l.x0, l.x1) - EPS && p.x <= Math.max(l.x0, l.x1) + EPS && p.z >= Math.min(l.z0, l.z1) - EPS && p.z <= Math.max(l.z0, l.z1) + EPS && p.y <= tp + EPS && p.y >= tp - e - EPS; })) onde = "piso";   /* dentro da laje (rebaixo/enchimento) */
-        else onde = "ar";
-      }
-      out.partes[onde] = r4(out.partes[onde] + dL);
-      if (onde === "ar") out.ar.push({ x: r4(p.x), y: r4(p.y), z: r4(p.z) });
-    }
-    return out;
-  }
-  function trechosDe(estado, opcoes) {
-    var ids = opcoes && opcoes.ids ? {} : null; if (ids) arr(opcoes.ids).forEach(function (id) { ids[String(id)] = 1; });
-    return arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return t && t.p1 && t.p2 && (!ids || ids[String(t.id)]); });
-  }
-  function classificar(estado, avaliarFam, opcoes) {
-    var C = contexto(estado, avaliarFam, opcoes);
-    return trechosDe(estado, opcoes).map(function (t) { return classificarTrecho(C, t); });
-  }
-  /* OS APARENTES SEM MOTIVO: sistemas de água e esgoto, pedaço no AR maior que a amostra, sem a marca `aparente` (a opção do
-     aparelho/ambiente) — cada um com o ponto do meio do pedaço no ar e a correção (embutir o vertical; o resto pelo Traçar) */
-  /* a LIGAÇÃO DO EQUIPAMENTO (categoria "equipamento" do catálogo: o aquecedor de parede, a bomba): os trechos encadeados a partir do
-     ponto dele, do mesmo sistema, até ligacaoEquip de comprimento somado — o registro e o flexível sob o aparelho ficam à vista na obra */
-  function ligacoesEquip(C, trs) {
-    var HF = dep("HidFamilias", "./hidfamilias.js"), lim = g(C.opcoes, "ligacaoEquip"), tol = g(C.opcoes, "tolPonto"), out = {};
-    function perto(a, b) { return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol && Math.abs(a.z - b.z) <= tol; }
-    function Lt(t) { return Math.sqrt(Math.pow(t.p2.x - t.p1.x, 2) + Math.pow(t.p2.y - t.p1.y, 2) + Math.pow(t.p2.z - t.p1.z, 2)); }
-    C.pts.forEach(function (k) {
-      var fi = C.famPor[k.famInst], F = fi && HF && HF.porId ? HF.porId(fi.famId) : null; if (!F || F.categoria !== "equipamento") return;
-      var fila = [{ p: k, L: 0 }], vistos = {};
-      while (fila.length) {
-        var q = fila.shift();
-        trs.forEach(function (t) {
-          if (vistos[t.id] || t.sistema !== k.sistema) return;
-          var lado = perto(t.p1, q.p) ? t.p2 : (perto(t.p2, q.p) ? t.p1 : null); if (!lado) return;
-          var L = q.L + Lt(t); if (L > lim + EPS) return;
-          vistos[t.id] = 1; out[String(t.id)] = 1; fila.push({ p: lado, L: L });
-          /* o registro posto no trecho o divide em "X" e "Xb" (o corpo do registro entre os dois): a ligação segue pela outra metade */
-          var par2 = /b$/.test(String(t.id)) ? String(t.id).slice(0, -1) : String(t.id) + "b", tb = trs.filter(function (x) { return String(x.id) === par2; })[0];
-          if (tb && !vistos[tb.id]) { var Lb2 = L + Lt(tb); if (Lb2 <= lim + EPS) { vistos[tb.id] = 1; out[String(tb.id)] = 1; [tb.p1, tb.p2].forEach(function (pp) { fila.push({ p: pp, L: Lb2 }); }); } }
-        });
-      }
-    });
-    return out;
-  }
-  function aparentes(estado, avaliarFam, opcoes) {
-    var C = contexto(estado, avaliarFam, opcoes), out = [];
-    var apar = {}; arr(estado && estado.familias).forEach(function (f) { if (aparente(f)) apar[String(f.id)] = 1; });
-    var equip = ligacoesEquip(C, trechosDe(estado, {}));
-    trechosDe(estado, opcoes).forEach(function (t) {
-      if (!SISTEMAS_EMB[t.sistema] || t.aparente === true || equip[String(t.id)]) return;
-      /* o tubo que sai de um aparelho com a opção aparente */
-      if ([t.p1, t.p2].some(function (q) { var k = pontoDeAparelho(C, q); return k && apar[k.famInst]; })) return;
-      var c = classificarTrecho(C, t);
-      if (!(c.partes.ar > g(C.opcoes, "amostra") + EPS)) return;
-      var meio = c.ar[Math.floor(c.ar.length / 2)];
-      out.push({ id: c.id, sistema: c.sistema, dn: c.dn, comprimento: c.partes.ar, L: c.L, ponto: meio, vertical: Math.abs(t.p2.y - t.p1.y) >= 0.95 * c.L });   // hid:ok |Δy| ≥ 0,95 L = vertical
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------ O CORRIGIR (embutir aquele trecho) */
-  /* O VERTICAL NO AR: vai para o eixo embutido da parede mais perto (a procura em volta, até o alcance), com um toco horizontal em cada
-     ponta até onde ele estava (as pontas e o que liga nelas ficam). Esgoto: os tocos com a declividade mínima do DN (o de cima desce
-     para a parede, o de baixo desce para fora). O que não é vertical (ou sem parede perto) não se corrige aqui: volta null + o motivo. */
-  function correcaoEmbutir(estado, avaliarFam, t, opcoes) {
-    opcoes = opcoes || {};
-    var B = BI(); if (!t || !t.p1 || !t.p2) return { ok: false, motivo: "trecho não encontrado" };
-    var L = Math.sqrt(Math.pow(t.p2.x - t.p1.x, 2) + Math.pow(t.p2.y - t.p1.y, 2) + Math.pow(t.p2.z - t.p1.z, 2));
-    if (t.sistema === "ventilacao") return { ok: false, motivo: "a ventilação " + t.id + " sobe no ar: refaça pelo Traçar automaticamente (o ramal de ventilação tem o aclive da NBR 8160, não a descida do esgoto)" };
-    if (!(Math.abs(t.p2.y - t.p1.y) >= 0.95 * L)) return { ok: false, motivo: "o trecho " + t.id + " não é vertical: refaça pelo Traçar automaticamente (o traçado do aparelho é refeito embutido)" };   // hid:ok vertical
-    var Ws = paredes(estado), cima = t.p1.y >= t.p2.y ? t.p1 : t.p2, baixo = cima === t.p1 ? t.p2 : t.p1, meio = { x: (t.p1.x + t.p2.x) / 2, y: (t.p1.y + t.p2.y) / 2, z: (t.p1.z + t.p2.z) / 2 };
-    var melhor = null;
-    [[1, 0], [-1, 0], [0, 1], [0, -1]].concat(Ws.map(function (w) { return [-w.u.z, w.u.x]; }), Ws.map(function (w) { return [w.u.z, -w.u.x]; })).forEach(function (d) {
-      var P = paredeAtras(estado, meio, { x: d[0], z: d[1] }, { paredes: Ws, alcance: g(opcoes, "alcance") });
-      if (P && (!melhor || P.face < melhor.face)) melhor = P;
-    });
-    if (!melhor) return { ok: false, motivo: "nenhuma parede a até " + fcm(g(opcoes, "alcance")) + " cm do trecho " + t.id + ": leve o tubo à parede (ou faça um shaft) e trace de novo" };
-    var de = deTubo(t), E = encaixe(melhor.esp, de, opcoes), prof = melhor.face + E.profundidade;
-    var ax = r4(meio.x + melhor.n.x * prof), az = r4(meio.z + melhor.n.z * prof), i = t.sistema === "esgoto" && B && B.declMinDn ? B.declMinDn("esgoto", t.dn) / 100 : 0;
-    var yTop = Math.floor((cima.y - i * prof) * CASAS - EPS) / CASAS, yBot = Math.ceil((baixo.y + i * prof) * CASAS + EPS) / CASAS;
-    if (!(yTop > yBot + EPS)) return { ok: false, motivo: "o trecho " + t.id + " é curto demais para ir à parede com a declividade" };
-    var base = null; (function rec(Lo) { arr(Lo).forEach(function (o) { if (!o) return; if (o.op === "lote") rec(o.ops); else if (o.op === "trecho" && String(o.id) === String(t.id)) base = o; }); })(opcoes.ops);
-    function op(id, a, b, eh) {
-      var o = base ? JSON.parse(JSON.stringify(base)) : (B && B.opDoTrecho ? B.opDoTrecho(t) : { op: "trecho", sistema: t.sistema, material: t.material, dn: t.dn });
-      ["kit", "kitParte", "kitAss", "kitTipo", "amb", "ambInfo", "passantes"].forEach(function (k) { delete o[k]; });
-      if (!eh) delete o.continua;
-      o.op = "trecho"; o.id = id; o.p1 = { x: r4(a.x), y: r4(a.y), z: r4(a.z) }; o.p2 = { x: r4(b.x), y: r4(b.y), z: r4(b.z) }; return o;
-    }
-    var A1 = { x: ax, y: yTop, z: az }, A2 = { x: ax, y: yBot, z: az }, desceP1 = t.p1 === cima, ops;
-    /* o sentido do desenho é o do trecho original (p1 → p2): o escoamento do esgoto e o da água seguem os mesmos */
-    if (desceP1) ops = [op(t.id + "-e1", cima, A1), op(t.id, A1, A2, true), op(t.id + "-e2", A2, baixo)];
-    else ops = [op(t.id + "-e1", baixo, A2), op(t.id, A2, A1, true), op(t.id + "-e2", A1, cima)];
-    var cont = base && base.continua; if (cont) { ops[1].continua = undefined; delete ops[1].continua; if (cont === "p1" || cont === "ambos") ops[0].continua = "p1"; if (cont === "p2" || cont === "ambos") ops[2].continua = "p2"; }
-    return { ok: true, ops: ops, parede: melhor.w.id, texto: "o trecho " + t.id + " (" + fcm(L) + " cm) vai para dentro da parede " + melhor.w.id + " (eixo a " + fcm(E.profundidade) + " cm da face), com um toco em cada ponta até onde ele ligava" + (E.cabe ? "" : " — a parede tem " + fcm(melhor.esp) + " cm e o tubo pede " + fcm(E.precisa) + ": veja o enchimento") };
-  }
-
-  /* ------------------------------------------------------------ ORÇAMENTO: rasgo + chumbamento do trecho embutido em ALVENARIA */
-  function rasgos(estado, avaliarFam) {
-    var C = contexto(estado, avaliarFam, {}), out = [];
-    trechosDe(estado, {}).forEach(function (t) {
-      if (!SISTEMAS_EMB[t.sistema] && t.sistema !== "pluvial") return;
-      var c = classificarTrecho(C, t), m = 0;
-      Object.keys(c.alvenaria).forEach(function (k) {
-        var w = C.Ws.filter(function (x) { return x.id === k; })[0];
-        /* o enchimento hidráulico é levantado em volta do tubo (não se rasga) */
-        if (w && w.enchimento) return;
-        m += c.alvenaria[k];
-      });
-      if (!(m > g({}, "amostra") + EPS)) return;   /* menos que uma amostra: arredondamento (a travessia já ficou de fora acima) */
-      out.push({ id: c.id, sistema: t.sistema, material: t.material, dn: t.dn, metros: r4(m), linhas: rasgoDe(t.dn) });
-    });
-    return out;
-  }
-
-  var HidEmbutido = {
-    VERSAO: 1, GEO: GEO, SINAPI: SINAPI_EMB, CHAVE_APARENTE: CHAVE_APARENTE,
-    paredes: paredes, paredeAtras: paredeAtras, encaixe: encaixe, enchimento: enchimento, opsEnchimento: opsEnchimento,
-    classificar: classificar, aparentes: aparentes, correcaoEmbutir: correcaoEmbutir, rasgos: rasgos, rasgoDe: rasgoDe, aparente: aparente,
-    _int: { cercado: cercado, contexto: contexto, classificarTrecho: classificarTrecho, local: local, g: g }
-  };
-  global.HidEmbutido = HidEmbutido;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidEmbutido;
+/*RA:ce61737262be1ef8fe9d077fccadca63:ce27e96a511b927fdc5b08e463f5784f*/
+(function (a) {
+"use strict";
+function b(T, U) { if (a[T]) return a[T]; if (typeof require === "function") { try { return require(U); } catch (V) {} } return null; }
+function c() { return b("BimInst", "./biminst.js"); }
+function d() { return b("HidRota", "./hidrota.js"); }
+function e() { return b("HidCriterios", "./hidcriterios.js"); }
+function f() { return b("HidKit", "./hidkit.js"); }
+function g(T) { return Array.isArray(T) ? T : []; }
+function h(T, U) { if (T === null || T === undefined || T === "") return U; var V = Number(T); return isFinite(V) ? V : U; }
+function i(T) { return T == null ? "" : String(T); }
+var j = 1e-6;
+var k = 10000;
+function l(T) { return Math.round(T * k) / k; }
+function m(T) { return (Math.round(T * 100) / 100).toFixed(2).replace(".", ","); }
+function n(T) { return String(Math.round(T * 100)); }
+function o(T) { return Math.ceil(T * 100 - j) / 100; }
+var p = {
+amostra: 0.05,
+tolFace: 0.005,
+alcanceCasa: 15,
+ladosCasa: 3,
+tolPonto: 0.02,
+inclLigacao: 0.15,
+blocoEnchimento: 0.09,
+folgaEnchimento: 0.10,
+cosTravessia: 0.70,
+ligacaoEquip: 0.50,
+ligacaoCurta: 0.30,
+cavidadeDrywall: 0.09
+};
+function q(T, U) {
+if (T && T[U] != null && isFinite(Number(T[U]))) return Number(T[U]);
+if (U === "cobrimento") { var V = e(); return V && V.GEO && V.GEO.cobrimentoParede != null ? V.GEO.cobrimentoParede : 0.015; }
+if (U === "embutir") { var W = d(); return W && W.GEO && W.GEO.embutir != null ? W.GEO.embutir : 0.05; }
+if (U === "alcance") { var X = b("HidAmbiente", "./hidambiente.js"); return X && X.GEO_AMB && X.GEO_AMB.paredeAtrasMax != null ? X.GEO_AMB.paredeAtrasMax : 0.60; }
+if (U === "alturaForro") { var Y = e(); return Y && Y.GEO && Y.GEO.alturaForro != null ? Y.GEO.alturaForro : 2.0; }
+return p[U];
+}
+var r = {
+rasgo40: ["90443", "M", "RASGO LINEAR MANUAL EM ALVENARIA, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MENORES OU IGUAIS A 40 MM. AF_09/2023"],
+rasgo75: ["91222", "M", "RASGO LINEAR MANUAL EM ALVENARIA, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MAIORES QUE 40 MM E MENORES OU IGUAIS A 75 MM. AF_09/2023"],
+rasgo100: ["90446", "M", "RASGO LINEAR MECANIZADO EM CONTRAPISO, PARA RAMAIS/ DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS, DIÂMETROS MAIORES QUE 75 MM E MENORES OU IGUAIS A 100 MM. AF_09/2023_PS"],
+chumb40: ["90466", "M", "CHUMBAMENTO LINEAR EM ALVENARIA PARA RAMAIS/DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS COM DIÂMETROS MENORES OU IGUAIS A 40 MM. AF_09/2023"],
+chumb75: ["90467", "M", "CHUMBAMENTO LINEAR EM ALVENARIA PARA RAMAIS/DISTRIBUIÇÃO DE INSTALAÇÕES HIDRÁULICAS COM DIÂMETROS MAIORES QUE 40 MM E MENORES OU IGUAIS A 75 MM. AF_09/2023"],
+alvenaria9: ["103329", "M2", "ALVENARIA DE VEDAÇÃO DE BLOCOS CERÂMICOS FURADOS NA HORIZONTAL DE 9X19X19 CM (ESPESSURA 9 CM) E ARGAMASSA DE ASSENTAMENTO COM PREPARO MANUAL. AF_12/2021"],
+drywallFace: ["96370", "M2", "PAREDE COM SISTEMA EM CHAPAS DE GESSO PARA DRYWALL, USO INTERNO, COM UMA FACE SIMPLES E ESTRUTURA METÁLICA COM GUIAS SIMPLES, SEM VÃOS. AF_07/2023_PS"]
+};
+var s = [40, 75, 100];
+function t(T, U) { var V = r[T], W = { status: "ok", chave: "embutido|" + T, codigo: V[0], unidade: V[1], descricao: V[2], rotulo: V[2].split(",")[0].replace(/\. AF_.*$/, "").toLowerCase(), alternativas: 0 }; Object.keys(U || {}).forEach(function (X) { W[X] = U[X]; }); return W; }
+function u(T) {
+var U = h(T, 0);
+if (U <= s[0] + j) return [t("rasgo40"), t("chumb40")];
+if (U <= s[1] + j) return [t("rasgo75"), t("chumb75")];
+var V = "PROVISÓRIO: a SINAPI 06/2026 não tem rasgo/chumbamento em alvenaria para DN " + U + " — adotada a de maior custo entre as linhas de rasgo/chumbamento desse diâmetro na base SP 06/2026 (conferir; troque por composição própria)";
+if (U <= s[2] + j) return [t("rasgo100", { provisorio: true, observacao: V }), t("chumb75", { provisorio: true, observacao: V })];
+return [{ status: "pendente", chave: "embutido|rasgo|" + U, rotulo: "Rasgo e chumbamento em alvenaria DN " + U, motivo: "DN " + U + " embutido em alvenaria: a SINAPI 06/2026 não tem composição acima de 100 mm (tubo desse DN vai em shaft, não em rasgo)" }];
+}
+function v(T) {
+var U = T && T.tipoParede, V = U && g(U.camadas).filter(function (W) { return W && W.face === "nucleo"; })[0];
+return !!(T && T.drywall) || /drywall|gesso acartonado|steel ?frame/i.test(i(U && U.rotulo) + " " + i(V && (V.material + " " + V.rotulo)));
+}
+function w(T) {
+return g(T && T.caixas).filter(function (U) { return U && U.tipo === "parede"; }).map(function (U) {
+var V = Math.cos(h(U.rotY, 0)), W = Math.sin(h(U.rotY, 0)), X = h(U.comprimento, 0) / 2, Y = h(U.altura, 0);
+var Z = { x: h(U.cx, 0) - X * V, z: h(U.cz, 0) + X * W }, _ = { x: h(U.cx, 0) + X * V, z: h(U.cz, 0) - X * W };
+var $ = 2 * X; if (!($ > j)) return null;
+return { id: String(U.id), p1: Z, p2: _, u: { x: (_.x - Z.x) / $, z: (_.z - Z.z) / $ }, L: $, esp: h(U.espessura, 0), hw: h(U.espessura, 0) / 2,
+base: h(U.cy, 0) - Y / 2, topo: h(U.cy, 0) + Y / 2, drywall: v(U), enchimento: !!U.enchimento };
+}).filter(Boolean);
+}
+function x(T, U) { var V = U.x - T.p1.x, W = U.z - T.p1.z; return { s: V * T.u.x + W * T.u.z, v: -V * T.u.z + W * T.u.x }; }
+function y(T, U, V) { var W = x(T, U); return W.s >= -j && W.s <= T.L + j && Math.abs(W.v) <= T.hw + h(V, 0) + j && U.y >= T.base - j && U.y <= T.topo + j; }
+function z(T, U, V, W) {
+W = W || {};
+var X = h(V && V.x, 0), Y = h(V && V.z, 0), Z = Math.sqrt(X * X + Y * Y); if (!(Z > j)) return null;
+X /= Z; Y /= Z;
+var _ = q(W, "alcance"), $ = null, aa = W.paredes || w(T), ba = h(U.y, 0);
+aa.forEach(function (ea) {
+if (ba < ea.base - j || ba > ea.topo + j) return;
+var fa = { x: -ea.u.z, z: ea.u.x }, ga = X * fa.x + Y * fa.z; if (Math.abs(ga) < 0.9) return;
+var ha = x(ea, U), ia = -ha.v / ga, ja = ia - ea.hw / Math.abs(ga);
+if (ja < -ea.hw - j || ia < -j || ja > _ + j) return;
+var ka = ha.s + ia * (X * ea.u.x + Y * ea.u.z); if (ka < -j || ka > ea.L + j) return;
+var la = Math.max(0, ja);
+if (!$ || la < $.face - j) $ = { w: ea, face: l(la), eixo: l(Math.max(0, ia)), esp: ea.esp, n: { x: l(X), z: l(Y) } };
+});
+if ($ && $.w.enchimento && !W._semSoma) {
+var ca = { x: U.x + X * ($.face + $.esp + 0.005), y: ba, z: U.z + Y * ($.face + $.esp + 0.005) };
+var da = z(T, ca, { x: X, z: Y }, { paredes: aa, alcance: 0.01, _semSoma: true });
+if (da && da.w.id !== $.w.id) $.esp = l($.esp + da.esp + da.face);
+}
+return $;
+}
+function A(T, U, V) {
+var W = q(V, "cobrimento"), X = q(V, "embutir"), Y = h(U, 0) / 2, Z = h(T, 0), _ = l(2 * Y + 2 * W);
+var $ = Z + j >= _, aa = $ ? Math.min(Math.max(X, W + Y), Z - W - Y) : Z / 2;
+return { cabe: $, profundidade: l(aa), precisa: _, esp: l(Z), falta: $ ? 0 : l(o(_ - Z)), cobrimento: W };
+}
+function B(T, U, V) {
+var W = A(T ? T.esp : 0, U, V); if (W.cabe) return { precisa: false, encaixe: W };
+var X = W.falta, Y = X <= q(V, "blocoEnchimento") + j, Z = Y ? q(V, "blocoEnchimento") : X;
+var _ = Y ? r.alvenaria9 : r.drywallFace;
+return { precisa: true, encaixe: W, falta: X, espessura: l(Z), solucao: Y ? "enchimento" : "shaft",
+rotulo: Y ? "enchimento de alvenaria (bloco cerâmico de 9 cm)" : "shaft de drywall (face simples)", sinapi: { codigo: _[0], unidade: _[1], descricao: _[2] } };
+}
+function C(T, U, V, W, X, Y, Z, _, $) {
+var aa = b("BimEdit", "./bimedit.js"); if (!aa || !aa.parede || !_ || !_.precisa) return [];
+var ba = _.espessura, ca = h(X.x, 0), da = h(X.z, 0);
+var ea = { x: l(V.x - ca * ba / 2), z: l(V.z - da * ba / 2) }, fa = { x: l(W.x - ca * ba / 2), z: l(W.z - da * ba / 2) };
+var ga = aa.parede(ea, fa, ba, l(Z - Y), Y); if (!ga) return [];
+ga.enchimento = { de: U ? U.id : null, solucao: _.solucao, falta: _.falta };
+var ha = Math.sqrt(Math.pow(fa.x - ea.x, 2) + Math.pow(fa.z - ea.z, 2)), ia = _.solucao === "shaft" && ha > j ? l((ha + 2 * ba) / ha) : 1;
+if (_.solucao === "shaft") ga.drywall = true;
+var ja = { op: "criar", id: T, caixa: ga }, ka = { op: "orcar", id: T, servicos: [{ codigo: _.sinapi.codigo, medida: "area", fator: ia, rotulo: (_.solucao === "shaft" ? "Shaft de drywall" : "Enchimento hidráulico") + " (" + n(ba) + " cm)" }] };
+Object.keys($ || {}).forEach(function (la) { ja[la] = $[la]; ka[la] = $[la]; });
+return [ja, ka];
+}
+var D = "Instalacao_aparente";
+function E(T) { var U = T && T.inst ? T.inst[D] : null; return U === true || U === 1 || U === "1" || U === "sim"; }
+var F = { esgoto: 1, ventilacao: 1, agua_fria: 1, agua_quente: 1 };
+function G(T, U, V) {
+var W = c(), X = w(T), Y = [], Z = [];
+try { Y = W && W.volumesFamilias ? W.volumesFamilias(T, U) : []; } catch (ba) { Y = []; }
+try { if (W && typeof U === "function") W.conectoresDoEstado(T, U).forEach(function (ba) { Z.push({ x: ba.x, y: ba.y, z: ba.z, famInst: String(ba.famInst), sistema: ba.sistema }); }); } catch (ba) {}
+var _ = {}; g(T && T.familias).forEach(function (ba) { _[String(ba.id)] = ba; });
+var $ = []; try { var aa = d() && d().obstaculosDoBim ? d().obstaculosDoBim(T, U) : null; $ = aa ? g(aa.lajes) : []; } catch (ba) {}
+return { Ws: X, vols: Y, pts: Z, famPor: _, lajes: $, opcoes: V || {} };
+}
+function H(T, U, V) {
+var W = U.x - h(T.cx, 0), X = U.z - h(T.cz, 0), Y = W * h(T.ux, 1) + X * h(T.uz, 0), Z = -W * h(T.uz, 0) + X * h(T.ux, 1);
+return Math.abs(Y) <= h(T.hl, 0) - V + j && Math.abs(Z) <= h(T.hw, 0) - V + j && U.y >= h(T.y0, 0) + V - j && U.y <= h(T.y1, 0) - V + j;
+}
+function I(T, U) {
+var V = [[1, 0], [-1, 0], [0, 1], [0, -1]], W = 0, X = -Infinity, Y = q(T.opcoes, "alcanceCasa");
+V.forEach(function (Z) {
+var _ = null;
+T.Ws.forEach(function ($) {
+if (U.y < $.base - j || U.y > $.topo + j) return;
+var aa = $.p2.x - $.p1.x, ba = $.p2.z - $.p1.z, ca = Z[0] * ba - Z[1] * aa; if (Math.abs(ca) < j) return;
+var da = $.p1.x - U.x, ea = $.p1.z - U.z, fa = (da * ba - ea * aa) / ca, ga = (da * Z[1] - ea * Z[0]) / ca;
+if (fa < -j || fa > Y || ga < -j || ga > 1 + j) return;
+if (!_ || fa < _.t) _ = { t: fa, w: $ };
+});
+if (_) { W++; X = Math.max(X, _.w.base); }
+});
+return { dentro: W >= q(T.opcoes, "ladosCasa"), piso: X };
+}
+function J(T, U) { return T.pts.filter(function (V) { return Math.abs(V.x - U.x) <= q(T.opcoes, "tolPonto") && Math.abs(V.z - U.z) <= q(T.opcoes, "tolPonto") && Math.abs(V.y - U.y) <= q(T.opcoes, "tolPonto"); })[0] || null; }
+function K(T) {
+var U = b("HidGeo", "./biminstgeo.js");
+try { var V = U && U.cotasTubo ? U.cotasTubo(T.material, T.dn) : null; if (V && V.de > 0) return V.de / 1000; } catch (W) {}
+return h(T.dn, 0) / 1000;
+}
+function L(T, U) {
+var V = U.p1, W = U.p2, X = W.x - V.x, Y = W.y - V.y, Z = W.z - V.z, _ = Math.sqrt(X * X + Y * Y + Z * Z), $ = Math.sqrt(X * X + Z * Z);
+var aa = { id: String(U.id), sistema: U.sistema, dn: U.dn, material: U.material, L: l(_), partes: { parede: 0, piso: 0, forro: 0, volume: 0, ligacao: 0, fora: 0, ar: 0 }, ar: [], paredes: {}, alvenaria: {}, aparente: U.aparente === true };
+if (!(_ > j)) return aa;
+var ba = K(U) / 2, ca = Math.max(1, Math.ceil(_ / q(T.opcoes, "amostra"))), da = _ / ca;
+var ea = J(T, V) || J(T, W);
+var fa = !!ea && (($ > j && Math.abs(Y) <= q(T.opcoes, "inclLigacao") * $ + j && $ <= q(T.opcoes, "alcance") + 0.30) ||
+_ <= q(T.opcoes, "ligacaoCurta"));
+for (var ga = 0; ga < ca; ga++) {
+var ha = (ga + 0.5) / ca, ia = { x: V.x + X * ha, y: V.y + Y * ha, z: V.z + Z * ha }, ja = null;
+var ka = T.Ws.filter(function (na) { return y(na, ia, q(T.opcoes, "tolFace")); })[0];
+if (ka) {
+ja = "parede"; aa.paredes[ka.id] = l((aa.paredes[ka.id] || 0) + da);
+var la = _ > j && Math.abs((X * -ka.u.z + Z * ka.u.x) / _) > q(T.opcoes, "cosTravessia");
+if (!ka.drywall && !la) aa.alvenaria[ka.id] = l((aa.alvenaria[ka.id] || 0) + da);
+}
+else if (T.vols.some(function (na) { return H(na, ia, 0); })) ja = "volume";
+else if (fa) ja = "ligacao";
+else {
+var ma = I(T, ia);
+if (!ma.dentro) ja = ia.y < 0 ? "piso" : "fora";
+else if (ia.y + ba <= ma.piso + j) ja = "piso";
+else if (ia.y - ba >= ma.piso + q(T.opcoes, "alturaForro") - j) ja = "forro";
+else if (T.lajes.some(function (na) { var oa = h(na.topo, NaN), pa = h(na.espessura, 0); return isFinite(oa) && ia.x >= Math.min(na.x0, na.x1) - j && ia.x <= Math.max(na.x0, na.x1) + j && ia.z >= Math.min(na.z0, na.z1) - j && ia.z <= Math.max(na.z0, na.z1) + j && ia.y <= oa + j && ia.y >= oa - pa - j; })) ja = "piso";
+else ja = "ar";
+}
+aa.partes[ja] = l(aa.partes[ja] + da);
+if (ja === "ar") aa.ar.push({ x: l(ia.x), y: l(ia.y), z: l(ia.z) });
+}
+return aa;
+}
+function M(T, U) {
+var V = U && U.ids ? {} : null; if (V) g(U.ids).forEach(function (W) { V[String(W)] = 1; });
+return g(T && T.instalacoes && T.instalacoes.trechos).filter(function (W) { return W && W.p1 && W.p2 && (!V || V[String(W.id)]); });
+}
+function N(T, U, V) {
+var W = G(T, U, V);
+return M(T, V).map(function (X) { return L(W, X); });
+}
+function O(T, U) {
+var V = b("HidFamilias", "./hidfamilias.js"), W = q(T.opcoes, "ligacaoEquip"), X = q(T.opcoes, "tolPonto"), Y = {};
+function Z($, aa) { return Math.abs($.x - aa.x) <= X && Math.abs($.y - aa.y) <= X && Math.abs($.z - aa.z) <= X; }
+function _($) { return Math.sqrt(Math.pow($.p2.x - $.p1.x, 2) + Math.pow($.p2.y - $.p1.y, 2) + Math.pow($.p2.z - $.p1.z, 2)); }
+T.pts.forEach(function ($) {
+var aa = T.famPor[$.famInst], ba = aa && V && V.porId ? V.porId(aa.famId) : null; if (!ba || ba.categoria !== "equipamento") return;
+var ca = [{ p: $, L: 0 }], da = {};
+while (ca.length) {
+var ea = ca.shift();
+U.forEach(function (fa) {
+if (da[fa.id] || fa.sistema !== $.sistema) return;
+var ga = Z(fa.p1, ea.p) ? fa.p2 : (Z(fa.p2, ea.p) ? fa.p1 : null); if (!ga) return;
+var ha = ea.L + _(fa); if (ha > W + j) return;
+da[fa.id] = 1; Y[String(fa.id)] = 1; ca.push({ p: ga, L: ha });
+var ia = /b$/.test(String(fa.id)) ? String(fa.id).slice(0, -1) : String(fa.id) + "b", ja = U.filter(function (la) { return String(la.id) === ia; })[0];
+if (ja && !da[ja.id]) { var ka = ha + _(ja); if (ka <= W + j) { da[ja.id] = 1; Y[String(ja.id)] = 1; [ja.p1, ja.p2].forEach(function (la) { ca.push({ p: la, L: ka }); }); } }
+});
+}
+});
+return Y;
+}
+function P(T, U, V) {
+var W = G(T, U, V), X = [];
+var Y = {}; g(T && T.familias).forEach(function (_) { if (E(_)) Y[String(_.id)] = 1; });
+var Z = O(W, M(T, {}));
+M(T, V).forEach(function (_) {
+if (!F[_.sistema] || _.aparente === true || Z[String(_.id)]) return;
+if ([_.p1, _.p2].some(function (ba) { var ca = J(W, ba); return ca && Y[ca.famInst]; })) return;
+var $ = L(W, _);
+if (!($.partes.ar > q(W.opcoes, "amostra") + j)) return;
+var aa = $.ar[Math.floor($.ar.length / 2)];
+X.push({ id: $.id, sistema: $.sistema, dn: $.dn, comprimento: $.partes.ar, L: $.L, ponto: aa, vertical: Math.abs(_.p2.y - _.p1.y) >= 0.95 * $.L });
+});
+return X;
+}
+function Q(T, U, V, W) {
+W = W || {};
+var X = c(); if (!V || !V.p1 || !V.p2) return { ok: false, motivo: "trecho não encontrado" };
+var Y = Math.sqrt(Math.pow(V.p2.x - V.p1.x, 2) + Math.pow(V.p2.y - V.p1.y, 2) + Math.pow(V.p2.z - V.p1.z, 2));
+if (V.sistema === "ventilacao") return { ok: false, motivo: "a ventilação " + V.id + " sobe no ar: refaça pelo Traçar automaticamente (o ramal de ventilação tem o aclive da NBR 8160, não a descida do esgoto)" };
+if (!(Math.abs(V.p2.y - V.p1.y) >= 0.95 * Y)) return { ok: false, motivo: "o trecho " + V.id + " não é vertical: refaça pelo Traçar automaticamente (o traçado do aparelho é refeito embutido)" };
+var Z = w(T), _ = V.p1.y >= V.p2.y ? V.p1 : V.p2, $ = _ === V.p1 ? V.p2 : V.p1, aa = { x: (V.p1.x + V.p2.x) / 2, y: (V.p1.y + V.p2.y) / 2, z: (V.p1.z + V.p2.z) / 2 };
+var ba = null;
+[[1, 0], [-1, 0], [0, 1], [0, -1]].concat(Z.map(function (ra) { return [-ra.u.z, ra.u.x]; }), Z.map(function (ra) { return [ra.u.z, -ra.u.x]; })).forEach(function (ra) {
+var sa = z(T, aa, { x: ra[0], z: ra[1] }, { paredes: Z, alcance: q(W, "alcance") });
+if (sa && (!ba || sa.face < ba.face)) ba = sa;
+});
+if (!ba) return { ok: false, motivo: "nenhuma parede a até " + n(q(W, "alcance")) + " cm do trecho " + V.id + ": leve o tubo à parede (ou faça um shaft) e trace de novo" };
+var ca = K(V), da = A(ba.esp, ca, W), ea = ba.face + da.profundidade;
+var fa = l(aa.x + ba.n.x * ea), ga = l(aa.z + ba.n.z * ea), ha = V.sistema === "esgoto" && X && X.declMinDn ? X.declMinDn("esgoto", V.dn) / 100 : 0;
+var ia = Math.floor((_.y - ha * ea) * k - j) / k, ja = Math.ceil(($.y + ha * ea) * k + j) / k;
+if (!(ia > ja + j)) return { ok: false, motivo: "o trecho " + V.id + " é curto demais para ir à parede com a declividade" };
+var ka = null; (function ra(sa) { g(sa).forEach(function (ta) { if (!ta) return; if (ta.op === "lote") ra(ta.ops); else if (ta.op === "trecho" && String(ta.id) === String(V.id)) ka = ta; }); })(W.ops);
+function la(ra, sa, ta, ua) {
+var va = ka ? JSON.parse(JSON.stringify(ka)) : (X && X.opDoTrecho ? X.opDoTrecho(V) : { op: "trecho", sistema: V.sistema, material: V.material, dn: V.dn });
+["kit", "kitParte", "kitAss", "kitTipo", "amb", "ambInfo", "passantes"].forEach(function (wa) { delete va[wa]; });
+if (!ua) delete va.continua;
+va.op = "trecho"; va.id = ra; va.p1 = { x: l(sa.x), y: l(sa.y), z: l(sa.z) }; va.p2 = { x: l(ta.x), y: l(ta.y), z: l(ta.z) }; return va;
+}
+var ma = { x: fa, y: ia, z: ga }, na = { x: fa, y: ja, z: ga }, oa = V.p1 === _, pa;
+if (oa) pa = [la(V.id + "-e1", _, ma), la(V.id, ma, na, true), la(V.id + "-e2", na, $)];
+else pa = [la(V.id + "-e1", $, na), la(V.id, na, ma, true), la(V.id + "-e2", ma, _)];
+var qa = ka && ka.continua; if (qa) { pa[1].continua = undefined; delete pa[1].continua; if (qa === "p1" || qa === "ambos") pa[0].continua = "p1"; if (qa === "p2" || qa === "ambos") pa[2].continua = "p2"; }
+return { ok: true, ops: pa, parede: ba.w.id, texto: "o trecho " + V.id + " (" + n(Y) + " cm) vai para dentro da parede " + ba.w.id + " (eixo a " + n(da.profundidade) + " cm da face), com um toco em cada ponta até onde ele ligava" + (da.cabe ? "" : " — a parede tem " + n(ba.esp) + " cm e o tubo pede " + n(da.precisa) + ": veja o enchimento") };
+}
+function R(T, U) {
+var V = G(T, U, {}), W = [];
+M(T, {}).forEach(function (X) {
+if (!F[X.sistema] && X.sistema !== "pluvial") return;
+var Y = L(V, X), Z = 0;
+Object.keys(Y.alvenaria).forEach(function (_) {
+var $ = V.Ws.filter(function (aa) { return aa.id === _; })[0];
+if ($ && $.enchimento) return;
+Z += Y.alvenaria[_];
+});
+if (!(Z > q({}, "amostra") + j)) return;
+W.push({ id: Y.id, sistema: X.sistema, material: X.material, dn: X.dn, metros: l(Z), linhas: u(X.dn) });
+});
+return W;
+}
+var S = {
+VERSAO: 1, GEO: p, SINAPI: r, CHAVE_APARENTE: D,
+paredes: w, paredeAtras: z, encaixe: A, enchimento: B, opsEnchimento: C,
+classificar: N, aparentes: P, correcaoEmbutir: Q, rasgos: R, rasgoDe: u, aparente: E,
+_int: { cercado: I, contexto: G, classificarTrecho: L, local: x, g: q }
+};
+a.HidEmbutido = S;
+if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

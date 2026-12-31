@@ -1,374 +1,322 @@
-/* =====================================================================
- * concescadadesenho.js — desenhos (SVG) e o contorno da escada para o 3D. Motor PURO (ES5): recebe o resultado do
- * ConcEscada. Coordenadas em cm: x ao longo do vão (do eixo do apoio de baixo), y para cima a partir da face de baixo
- * do patamar (ou do apoio) de baixo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function nb(phi) { return fmt(phi, phi % 1 ? 1 : 0); }
-
-  /* face de baixo (no eixo da peça) e contorno completo da escada longitudinal */
-  function geometria(res) {
-    var a = res.a, b = res.b, p = res.p, e = res.e, n = res.n, h = res.h, L1 = (n - 1) * p, L = a + L1 + b, H = n * e, i;
-    var tg = e / p, hv = h / res.cos;                      /* espessura medida na vertical, no lance */
-    /* topo: patamar de baixo na cota 0 + h, degraus, patamar de cima em H + h */
-    var topo = [[0, h]];
-    if (a > 0) topo.push([a, h]);
-    for (i = 0; i < n - 1; i++) { topo.push([a + i * p, h + (i + 1) * e]); topo.push([a + (i + 1) * p, h + (i + 1) * e]); }
-    topo.push([a + L1, h + H]);
-    if (b > 0) topo.push([L, h + H]);
-    /* baixo: reta paralela à linha dos cantos internos, a h de espessura, quebrando nos patamares */
-    var y0 = h - hv;                                       /* cota da face inclinada em x = a */
-    var baixo = [], xq0 = a + (0 - y0) / tg, xq1 = a + (H - y0) / tg;
-    if (a > 0) { baixo.push([0, 0]); baixo.push([Math.min(L, xq0), 0]); } else baixo.push([0, y0]);
-    /* ⚠ o canto da face de baixo fica cerca de um piso DEPOIS do último degrau. Patamar de cima curto (o apoio logo depois do
-       degrau): o canto cairia em cima ou além do apoio, e a laje chega inclinada até ele. Cortar o canto em L afinava a laje no
-       desenho e punha as barras para fora do concreto */
-    var canto = b > 0 && xq1 <= L - 10;
-    if (canto) { baixo.push([xq1, H]); baixo.push([L, H]); } else baixo.push([L, y0 + (L - a) * tg]);
-    /* pontas das barras: até a face de fora do apoio menos o cobrimento (os eixos ficam em 0 e L) */
-    var meio = (res.apoio || 14) / 2, sobraA = Math.max(0, meio - res.cob);
-    return { cantoCima: canto, meioApoio: meio, xi: -sobraA, xf: L + sobraA, L: L, L1: L1, H: H, topo: topo, baixo: baixo, contorno: topo.concat(baixo.slice().reverse()), y0: y0, tg: tg };
-  }
-  /* cota da face de baixo em x */
-  function yBaixo(g, x) {
-    var q = g.baixo, i;
-    for (i = 1; i < q.length; i++) if (x <= q[i][0] + 1e-9) return q[i - 1][1] + (q[i][1] - q[i - 1][1]) * (x - q[i - 1][0]) / ((q[i][0] - q[i - 1][0]) || 1);
-    return q[q.length - 1][1];
-  }
-  /* barra paralela à face de baixo, a `c` cm dela, do começo ao fim */
-  function barraBaixo(g, c, cos, x0, x1) {
-    /* cada trecho corre c acima da face; no canto, o encontro das duas paralelas. ⚠ a ponta anda NA inclinação da barra. Sem x0 e x1, recua 2 cm dos eixos */
-    var q = g.baixo, i, r = [];
-    for (i = 1; i < q.length; i++) { var t = (q[i][1] - q[i - 1][1]) / ((q[i][0] - q[i - 1][0]) || 1); r.push({ t: t, k: q[i - 1][1] - t * q[i - 1][0] + c / (Math.abs(t) < 1e-9 ? 1 : cos) }); }
-    return q.map(function (p, j) {
-      var a = r[Math.max(0, j - 1)], b = r[Math.min(j, r.length - 1)], x = j === 0 ? (x0 != null ? x0 : p[0] + 2) : (j === q.length - 1 ? (x1 != null ? x1 : p[0] - 2) : (Math.abs(a.t - b.t) < 1e-9 ? p[0] : (b.k - a.k) / (a.t - b.t)));
-      return [x, a.t * x + a.k];
-    });
-  }
-
-  /* As barras de baixo e as de cima dos apoios, uma por trecho. ⚠ no canto REENTRANTE a barra dobrada junto da face é puxada para
-     fora e arranca o cobrimento (empuxo ao vazio): é a trinca que aparece no encontro do lance com o patamar. Isso acontece
-     embaixo, no encontro com o patamar de cima, e em cima, no encontro com o patamar de baixo. Ali são duas barras que se
-     cruzam: cada uma segue reta até a face oposta e corre junto dela até somar, depois do cruzamento, o comprimento de
-     ancoragem. Nos outros dois cantos a dobra empurra para dentro e a barra passa. */
-  function dep(nome, arq) { return global[nome] || (typeof require === "function" ? require(arq) : null); }
-  /* ancoragem reta (cm): lb básico (As,calc/As,ef = 1, a favor da segurança), boa aderência (laje fina), para cima de 5 em 5 */
-  function ancora(phi, res) { var V = dep("ConcViga", "./concviga.js"), b = V.ancoragemBasica(phi, V.material(res.fck || 25), { aderencia: "boa" }); return Math.ceil(b.lb / 5 - 1e-9) * 5; }
-  /* cotas das linhas no lance a c cm da face de baixo (cima = false) ou de cima do concreto liso, e o x onde cruzam a cota y */
-  function noLance(g, res, c, cima) { var k = g.y0 + (cima ? res.h - c : c) / res.cos; return { y: function (x) { return k + (x - res.a) * g.tg; }, x: function (y) { return res.a + (y - k) / g.tg; } }; }
-  /* ⚠ `falta` (cm): quanto do lb não coube dentro do concreto desenhado; o detalhamento avisa, não finge que coube */
-  /* ⚠ ponta de ancoragem nunca menor que PONTA cm: trecho de 2 ou 3 cm não se dobra na bancada */
-  var PONTA = 10;
-  function barrasBaixo(g, res, phi) {
-    var c = res.cob + phi / 20, l = barraBaixo(g, c, res.cos, g.xi, g.xf);
-    var bx = noLance(g, res, c, false), cm = noLance(g, res, c, true), lb = ancora(phi, res), yp = g.H + c, yt = g.H + res.h - c - (res.negativa ? res.negativa.phi / 10 : 0), xf = g.xf;   /* a ponta passa POR BAIXO da barra de cima */
-    var x1 = Math.min(bx.x(yt), xf), q = [x1, bx.y(x1)], reto1 = (x1 - bx.x(yp)) / res.cos, sobe = l.slice(0, l.length - 2).concat([q]);
-    if (!g.cantoCima) {                                                               /* patamar curto: corrida até o apoio, sem sair pela face de cima */
-      if (l[l.length - 1][1] > yt && bx.x(yt) > l[l.length - 2][0]) { var xt = bx.x(yt); l[l.length - 1] = [xt, yt]; if (xf - xt >= 5) l.push([xf, yt]); }
-      return [l];
-    }
-    if (lb > reto1) {
-      var x4 = Math.min(xf, x1 + Math.max(PONTA, lb - reto1)), sobra = lb - reto1 - (x4 - x1);
-      /* ⚠ menos de 5 cm entre duas dobras não se faz na bancada: fica reta e o que falta de lb vai para o aviso */
-      if (x4 - x1 >= 5) sobe.push([x4, yt]); else sobra = lb - reto1;
-      if (sobra > 0.5) {                                                              /* patamar curto: dobra para baixo, dentro do apoio */
-        var desce = x4 - x1 >= 5 ? Math.min(Math.max(5, sobra), yt - yp) : 0;
-        if (desce > 1) sobe.push([sobe[sobe.length - 1][0], yt - desce]);
-        if (sobra - desce > 0.5) sobe.falta = sobra - desce;
-      }
-    }
-    var cp = noLance(g, res, c + (res.negativa ? res.negativa.phi / 10 : 0), true);    /* a cauda passa por baixo da barra de cima */
-    var x2 = Math.max(cp.x(yp), res.a), reto2 = bx.x(yp) - x2, pat = [[x2, yp], [xf, yp]];
-    if (lb > reto2) { var x3 = Math.max(res.a, x2 - Math.max(PONTA, lb - reto2) * res.cos), r3 = lb - reto2 - (x2 - x3) / res.cos; pat.unshift([x3, cp.y(x3)]); if (r3 > 0.5) pat.falta = r3; }
-    return [sobe, pat];
-  }
-  /* de cima, nos apoios, até 1/4 do vão; na ponta do apoio a barra dobra 90° para baixo (perna h − 2 cobrimentos): ancora e
-     fica em pé na fôrma sem caranguejo */
-  function barrasCima(g, res, phi) {
-    var c = res.cob + phi / 20, lg = g.L / 4, bx = noLance(g, res, c + (res.armadura ? res.armadura.phi / 10 : 0), false), cm = noLance(g, res, c, true),   /* bx: por cima da barra de baixo */ lb = ancora(phi, res), yt = res.h - c, out = [], xl = g.xf;
-    var perna = res.h - 2 * c;
-    function pernaNoInicio(l) { if (perna > 1.5) l.unshift([l[0][0], l[0][1] - perna]); return l; }
-    function pernaNoFim(l) { var u = l[l.length - 1]; if (perna > 1.5) l.push([u[0], u[1] - perna]); return l; }
-    if (!(res.a > 0)) out.push(pernaNoInicio([[g.xi, cm.y(g.xi)], [lg, cm.y(lg)]]));
-    /* ⚠ parar junto do canto é parar onde ele trinca: a barra só fica reta no patamar se sobrar uma ancoragem até ele */
-    else if (lg <= cm.x(yt) - lb) out.push(pernaNoInicio([[g.xi, yt], [lg, yt]]));
-    else {
-      var xq = cm.x(yt), x1 = bx.x(yt), l1 = [[g.xi, yt], [x1, yt]];                      /* a do patamar entra reta no lance até embaixo */
-      if (lb > x1 - xq) { var xe = x1 + Math.max(PONTA, lb - (x1 - xq)) * res.cos; l1.push([xe, bx.y(xe)]); }
-      var cB = c + (res.armadura ? res.armadura.phi / 10 : 0), x0 = Math.max(g.xi, cm.x(cB)), fim = Math.max(lg, xq + lb * res.cos), l2 = [[x0, cm.y(x0)], [fim, cm.y(fim)]], r2 = (xq - x0) / res.cos;   /* a do lance desce reta no patamar */
-      if (lb > r2 && x0 - g.xi >= 5) { var x5 = Math.max(g.xi, x0 - Math.max(PONTA, lb - r2)); l2.unshift([x5, cB]); if (lb - r2 - (x0 - x5) > 0.5) l2.falta = lb - r2 - (x0 - x5); }
-      else if (lb > r2) l2.falta = lb - r2;
-      out.push(pernaNoInicio(l1), l2);
-    }
-    var yT = g.H + res.h - c, xk = cm.x(yT), xi = g.L - lg;
-    if (xi < xk && xk - xi < 10) xi = xk - 10;   /* ponta inclinada de 2 ou 3 cm não se dobra */
-    if (!(res.b > 0)) out.push(pernaNoFim([[xi, cm.y(xi)], [xl, cm.y(xl)]]));
-    else if (xk > g.xf - 5) out.push(pernaNoFim([[xi, cm.y(xi)], [xl, cm.y(xl)]]));   /* patamar curto: chega reta ao apoio */
-    else if (xi >= xk) out.push(pernaNoFim([[xi, yT], [xl, yT]]));
-    else out.push(pernaNoFim([[xi, cm.y(xi)], [xk, yT], [xl, yT]]));
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- barra por barra: posições, cotas e tabela de aço */
-  function dist2(a, b) { return Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2)); }
-  /* tira o ponto que não dobra (trecho < 1,5 cm): no papel do armador não existe cota de 1 cm */
-  function limpar(pts) { var o = [pts[0]], i; for (i = 1; i < pts.length; i++) if (dist2(o[o.length - 1], pts[i]) >= 1.5 || (i === pts.length - 1 && o.length === 1)) o.push(pts[i]); return o; }
-  function comprimentoDe(pts) { var s = 0, i; for (i = 1; i < pts.length; i++) s += dist2(pts[i - 1], pts[i]); return s; }
-  /* pontos igualmente espaçados (≤ s) ao longo de uma linha */
-  function aoLongo(pts, s) {
-    var L = comprimentoDe(pts), n = Math.max(2, Math.ceil(L / s - 1e-9) + 1), out = [], k, i, ac;
-    for (k = 0; k < n; k++) {
-      var alvo = L * k / (n - 1); ac = 0;
-      for (i = 1; i < pts.length; i++) { var d = dist2(pts[i - 1], pts[i]); if (ac + d >= alvo - 1e-9 || i === pts.length - 1) { var t = d ? (alvo - ac) / d : 0; out.push([pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1])]); break; } ac += d; }
-    }
-    return out;
-  }
-  function quantasNa(W, cob, s) { return Math.max(2, Math.ceil((W - 2 * cob) / s - 1e-9) + 1); }
-  /* face de cima a c cm, de x0 a x1, quebrando nos patamares */
-  function linhaCima(g, res, c, x0, x1) {
-    var cm = noLance(g, res, c, true), yb = res.h - c, yT = g.H + res.h - c;
-    function y(x) { var v = cm.y(x); if (res.a > 0) v = Math.max(v, yb); if (res.b > 0) v = Math.min(v, yT); return v; }
-    var xs = [x0], xq = cm.x(yb), xk = cm.x(yT);
-    if (res.a > 0 && xq > x0 && xq < x1) xs.push(xq);
-    if (res.b > 0 && xk > x0 && xk < x1) xs.push(xk);
-    xs.push(x1);
-    return xs.map(function (x) { return [x, y(x)]; });
-  }
-  function detalhar(res) {
-    var ar = res && res.armadura; if (!ar) return null;
-    var D = dep("ConcDetalhe", "./concdetalhe.js"), lista = [], avisos = [], lbs = {}, cob = res.cob;
-    function pos(nome, onde, phi, qtd, pts, extra) {
-      var f = limpar(pts), cotas = [], i, C = 0;
-      for (i = 1; i < f.length; i++) { var v = Math.max(1, Math.round(dist2(f[i - 1], f[i]))); cotas.push(v); C += v; }
-      var p = D.criarPos(lista, { elemento: "Escada", tipo: "escada", nome: nome, phi: phi, qtd: qtd, comprimentoCm: C });
-      p.onde = onde; p.forma = f; p.cotas = cotas; var k; for (k in extra || {}) p[k] = extra[k];
-      lbs[phi] = ancora(phi, res);
-      if (pts.falta) avisos.push(p.id + ": faltam " + fmt(pts.falta, 0) + " cm de ancoragem (lb = " + fmt(ancora(phi, res), 0) + " cm) dentro da escada: levar a barra para dentro da viga ou parede do apoio.");
-      return p;
-    }
-    var unidade = "por escada (um lance)", q = [], concreto = 0, forma = 0;
-    if (res.tipo === "longitudinal") {
-      var g = geometria(res), W = res.largura, nz = quantasNa(W, cob, ar.s), bb = barrasBaixo(g, res, ar.phi);
-      bb.forEach(function (l, i) { pos(i ? "embaixo, patamar de cima" : (g.cantoCima ? "embaixo, lance" : "embaixo, corrida"), "baixo", ar.phi, nz, l, { s: ar.s }); });
-      var neg = res.negativa, linhasCima = [];
-      if (neg) {
-        var nn = quantasNa(W, cob, neg.s); linhasCima = barrasCima(g, res, neg.phi);
-        linhasCima.forEach(function (l, i) { pos(i === linhasCima.length - 1 ? "em cima, apoio de cima" : (linhasCima.length === 2 ? "em cima, apoio de baixo" : (i ? "em cima, apoio de baixo (lance)" : "em cima, apoio de baixo (patamar)")), "cima", neg.phi, nn, l, { s: neg.s }); });
-      }
-      var di = res.distribuicao;
-      if (di) {
-        var pb = aoLongo(barraBaixo(g, cob + ar.phi / 10 + di.phi / 20, res.cos), di.s), pc = [];
-        if (neg) { var cc = cob + neg.phi / 10 + di.phi / 20, lg = g.L / 4; pc = aoLongo(linhaCima(g, res, cc, 4, lg), di.s).concat(aoLongo(linhaCima(g, res, cc, g.L - lg, g.L - 4), di.s)); }
-        var cd = Math.floor(W - 2 * cob);
-        pos("distribuição (atravessada)", "distribuicao", di.phi, pb.length + pc.length, [[0, 0], [cd, 0]], { s: di.s, pontos: pb.concat(pc), nBaixo: pb.length, nCima: pc.length });
-      }
-      var A = 0, ct = g.contorno, i; for (i = 0; i < ct.length; i++) { var u = ct[i], v = ct[(i + 1) % ct.length]; A += u[0] * v[1] - v[0] * u[1]; }
-      A = Math.abs(A) / 2; concreto = A * W / 1e6; forma = (comprimentoDe(g.baixo) * W + res.n * res.e * W + 2 * A) / 1e4;
-    } else if (res.tipo === "transversal") {
-      unidade = "por metro de escada (medido na rampa)";
-      var lv = Math.round(res.L), n1 = Math.ceil(100 / ar.s - 1e-9), dt = res.distribuicao;
-      pos("embaixo, na largura", "baixo", ar.phi, n1, [[-Math.max(0, (res.apoio || 14) / 2 - cob), 0], [lv + Math.max(0, (res.apoio || 14) / 2 - cob), 0]], { s: ar.s });
-      if (dt) pos("distribuição (ao longo da escada)", "distribuicao", dt.phi, quantasNa(lv, cob, dt.s), [[0, 0], [100, 0]], { s: dt.s });
-      concreto = (res.h + res.e * res.cos / 2) * 100 * lv / 1e6;
-    } else {
-      unidade = "por degrau";
-      var lb = ancora(ar.phi, res), livre = Math.round(res.L - cob), pe = Math.max(0, res.h - 2 * cob - ar.phi / 10);
-      pos("em cima do degrau, em balanço", "cima", ar.phi, ar.n, pe >= PONTA / 2 ? [[-lb, 0], [livre, 0], [livre, -pe]] : [[-lb, 0], [livre, 0]], { lbNoApoio: lb });
-      avisos.push("Cada barra entra " + fmt(lb, 0) + " cm retos dentro da viga ou parede; se o apoio for mais estreito, dobrar a ponta para baixo e completar os " + fmt(lb, 0) + " cm.");
-      concreto = res.p * res.h * res.L / 1e6;
-    }
-    var T = D.tabelaAco(lista), phis = [];
-    lista.forEach(function (p) { if (phis.indexOf(p.phi) < 0) phis.push(p.phi); });
-    q.push(["Quantidades", unidade], ["Concreto", fmt(concreto, 2) + " m³"]);
-    if (forma) q.push(["Fôrma (fundo, espelhos e lados)", fmt(forma, 1) + " m²"]);
-    q.push(["Aço sem perdas / com " + fmt(T.perda * 100, 0) + " % de perdas", fmt(T.totalKg, 1) + " / " + fmt(T.totalKgComPerda, 1) + " kg"],
-      ["Taxa de aço", fmt(concreto ? T.totalKg / concreto : 0, 0) + " kg/m³"],
-      ["Bitolas na obra", phis.sort(function (x, y) { return x - y; }).map(function (x) { return "Ø" + nb(x); }).join(" e ") + " (CA-50)"],
-      [res.tipo === "longitudinal" ? "Ancoragem lb (reta, depois do cruzamento)" : "Ancoragem lb (reta)", phis.map(function (x) { return "Ø" + nb(x) + ": " + fmt(ancora(x, res), 0) + " cm"; }).join(" · ")]);
-    if (res.entraNoApoio) q.push(["Barras de baixo dentro do apoio, desde a face", "pelo menos " + fmt(res.entraNoApoio, 0) + " cm (há " + fmt(res.apoio - cob, 0) + " cm no apoio de " + fmt(res.apoio, 0) + ")"]);
-    return { posicoes: lista, tabela: T, quantitativos: q, avisos: avisos, unidade: unidade, lb: lbs, anguloGraus: Math.acos(res.cos) * 180 / Math.PI };
-  }
-  function rotuloPos(p) { return p.id + " — " + p.qtd + " Ø" + nb(p.phi) + (p.s ? " c/ " + fmt(p.s, 1) : "") + " — C = " + fmt(p.comprimentoCm, 0); }
-
-  /* ---------------------------------------------------------------- corte com as barras */
-  function etiqueta(x, y, id, cor) { return '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="10" fill="#fff" stroke="' + cor + '" stroke-width="1.4"/>' + texto(x, y + 3.6, id, ' text-anchor="middle" font-weight="bold"'); }
-  function cota(x1, y1, x2, y2, s) {
-    var v = Math.abs(x1 - x2) < 0.5, c = '<path d="M' + r1(x1) + " " + r1(y1) + " L" + r1(x2) + " " + r1(y2) + '" stroke="#5b6773" stroke-width="0.8" fill="none"/>';
-    [[x1, y1], [x2, y2]].forEach(function (p) { c += '<path d="M' + r1(p[0] - 3) + " " + r1(p[1] + 3) + " l6 -6" + '" stroke="#5b6773" stroke-width="1" fill="none"/>'; });
-    var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    return c + (v ? '<text transform="translate(' + r1(mx - 5) + " " + r1(my) + ') rotate(-90)" font-family="Arial, sans-serif" font-size="11" fill="#1d2733" text-anchor="middle">' + s + "</text>" : texto(mx, my - 4, s));
-  }
-  function corPos(p) { return p.onde === "baixo" ? "#c0392b" : (p.onde === "cima" ? "#1b4f8a" : "#2e7d32"); }
-  function concretoSvg(g, pts) { return '<polygon points="' + pts(g.contorno) + '" fill="#e3e8ee" stroke="#1d2733" stroke-width="1.2"/>'; }
-
-  function corteLongitudinal(res) {
-    var g = geometria(res), det = detalhar(res), k = Math.min(820 / g.L, 480 / (g.H + res.h)), ML = 66, MR = 86, MT = 50;
-    var W = g.L * k + ML + MR, alt = (g.H + res.h) * k, legenda = det ? det.posicoes : [], Hh = MT + alt + 78 + legenda.length * 16 + 22;
-    function X(x) { return ML + x * k; }
-    function Y(y) { return MT + (g.H + res.h - y) * k; }
-    function pts(l) { return l.map(function (q) { return r1(X(q[0])) + "," + r1(Y(q[1])); }).join(" "); }
-    var c = concretoSvg(g, pts);
-    /* o apoio inteiro, para se ver a barra entrando nele */
-    [[0, g.baixo[0][1]], [g.L, g.baixo[g.baixo.length - 1][1]]].forEach(function (s) { var w = g.meioApoio; c = '<rect x="' + r1(X(s[0] - w)) + '" y="' + r1(Y(s[0] ? g.H + res.h : (res.a > 0 ? res.h : s[1] + res.h / res.cos))) + '" width="' + r1(2 * w * k) + '" height="' + r1(((s[0] ? g.H + res.h : (res.a > 0 ? res.h : s[1] + res.h / res.cos)) - s[1] + 16) * k) + '" fill="#b9c3ce" stroke="#1d2733" stroke-width="0.8"/>' + c; });
-    var tags = [];
-    (det ? det.posicoes : []).forEach(function (p) {
-      var cor = corPos(p);
-      if (p.onde === "distribuicao") {
-        p.pontos.forEach(function (q) { c += '<circle cx="' + r1(X(q[0])) + '" cy="' + r1(Y(q[1])) + '" r="2.6" fill="' + cor + '"/>'; });
-        var m = p.pontos[Math.floor(p.nBaixo / 2)]; tags.push({ de: [X(m[0]), Y(m[1])], x: X(m[0]) + 16, y: Y(m[1]) + 46, id: p.id, cor: cor });
-        return;
-      }
-      c += '<polyline fill="none" stroke="' + cor + '" stroke-width="2.2" stroke-linejoin="round" points="' + pts(p.forma) + '"/>';
-      var i, iM = 1, dM = 0; for (i = 1; i < p.forma.length; i++) { var d = dist2(p.forma[i - 1], p.forma[i]); if (d > dM) { dM = d; iM = i; } }
-      var a = p.forma[iM - 1], b = p.forma[iM], t = p.onde === "baixo" ? 0.62 : 0.5, mx = a[0] + (b[0] - a[0]) * t, my = a[1] + (b[1] - a[1]) * t;
-      tags.push({ de: [X(mx), Y(my)], x: X(mx) + (p.onde === "baixo" ? 14 : -10), y: Y(my) + (p.onde === "baixo" ? 34 : -32), id: p.id, cor: cor });
-    });
-    tags.sort(function (u, v) { return u.x - v.x; });
-    tags.forEach(function (t, i) {
-      var j; for (j = 0; j < i; j++) if (Math.abs(tags[j].x - t.x) < 24 && Math.abs(tags[j].y - t.y) < 22) t.x = tags[j].x + 25;
-      c += '<path d="M' + r1(t.de[0]) + " " + r1(t.de[1]) + " L" + r1(t.x) + " " + r1(t.y) + '" stroke="' + t.cor + '" stroke-width="0.8" fill="none"/>' + etiqueta(t.x, t.y, t.id, t.cor);
-    });
-    /* cotas: patamares e lance embaixo, altura e espessura do lado */
-    var yc = Y(0) + 46, xs = [0]; if (res.a > 0) xs.push(res.a); if (res.b > 0) xs.push(res.a + g.L1); xs.push(g.L);
-    var i; for (i = 1; i < xs.length; i++) c += cota(X(xs[i - 1]), yc, X(xs[i]), yc, fmt(xs[i] - xs[i - 1], 0));
-    if (xs.length > 2) c += cota(X(0), yc + 20, X(g.L), yc + 20, fmt(g.L, 0) + " (eixo a eixo dos apoios)");
-    c += cota(X(g.L + g.meioApoio) + 24, Y(g.H + res.h), X(g.L + g.meioApoio) + 24, Y(res.h), fmt(g.H, 0) + " (" + res.n + " × " + fmt(res.e, 1) + ")");
-    c += cota(X(-g.meioApoio) - 14, Y(res.h), X(-g.meioApoio) - 14, Y(0), "h " + fmt(res.h, 0));
-    c += texto(ML, 20, "Espelho " + fmt(res.e, 1) + " × piso " + fmt(res.p, 1) + " cm · largura " + fmt(res.largura, 0) + " cm · cobrimento " + fmt(res.cob, 1) + " cm · dobras no ângulo da escada, " + fmt(det ? det.anguloGraus : Math.acos(res.cos) * 180 / Math.PI, 0) + "°", ' text-anchor="start"');
-    var yl = yc + (xs.length > 2 ? 42 : 24);
-    legenda.forEach(function (p) { c += '<rect x="' + ML + '" y="' + r1(yl - 9) + '" width="10" height="10" fill="' + corPos(p) + '"/>' + texto(ML + 16, yl, rotuloPos(p) + " cm · " + p.nome, ' text-anchor="start"'); yl += 16; });
-    return svg(W, Math.max(Hh, yl + 6), c, "Corte da escada");
-  }
-
-  /* o ponto da barra a `lb` do cruzamento, andando para a ponta mais próxima; null se a barra não passa ali */
-  function depoisDoCruzamento(forma, x, lb) {
-    var i, melhor = null, ac = 0, total = comprimentoDe(forma);
-    for (i = 1; i < forma.length; i++) {
-      var a = forma[i - 1], b = forma[i], d = dist2(a, b), t = d ? Math.max(0, Math.min(1, ((x[0] - a[0]) * (b[0] - a[0]) + (x[1] - a[1]) * (b[1] - a[1])) / (d * d))) : 0;
-      var e = dist2(x, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
-      if (!melhor || e < melhor.e) melhor = { e: e, s: ac + t * d };
-      ac += d;
-    }
-    if (!melhor || melhor.e > 6) return null;
-    var alvo = melhor.s > total / 2 ? melhor.s + lb : melhor.s - lb; if (alvo < -1 || alvo > total + 1) return null;
-    alvo = Math.max(0, Math.min(total, alvo)); ac = 0;
-    for (i = 1; i < forma.length; i++) {
-      var p = forma[i - 1], q = forma[i], L = dist2(p, q);
-      if (ac + L >= alvo - 1e-9 || i === forma.length - 1) { var u = L ? (alvo - ac) / L : 0, dx = (q[0] - p[0]) / (L || 1), dy = (q[1] - p[1]) / (L || 1); return { p: [p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])], n: dy > 0 || (dy === 0 && dx < 0) ? [-dy, dx] : [dy, -dx] }; }
-      ac += L;
-    }
-    return null;
-  }
-
-  /* os dois cantos reentrantes, ampliados: é onde a escada trinca quando a barra é dobrada junto da face */
-  function encontros(res) {
-    var g = geometria(res), det = detalhar(res); if (!det) return null;
-    var c2 = res.cob + res.armadura.phi / 20, quadros = [];
-    var bx = noLance(g, res, c2, false);
-    if (g.cantoCima) quadros.push({ titulo: "Lance com o patamar de cima: barras de baixo cruzadas", x: bx.x(g.H + c2), y: g.H + c2, onde: "baixo", phi: res.armadura.phi });
-    if (res.a > 0 && res.negativa) {
-      var cn = res.cob + res.negativa.phi / 20, xq = noLance(g, res, cn, true).x(res.h - cn);
-      if (g.L / 4 > xq - ancora(res.negativa.phi, res)) quadros.push({ titulo: "Patamar de baixo com o lance: barras de cima cruzadas", x: xq, y: res.h - cn, onde: "cima", phi: res.negativa.phi });
-    }
-    if (!quadros.length) return null;
-    var LQ = 400, AQ = 300, c = "";
-    quadros.forEach(function (q, i) {
-      var lb = det.lb[q.phi] || ancora(q.phi, res), janela = Math.max(100, 2.4 * lb), k = LQ / janela, altJ = AQ / k;
-      var x0 = q.x - janela / 2, yTopo = q.y + altJ / 2, ox = 10 + i * (LQ + 20);
-      function X(x) { return r1((x - x0) * k); }
-      function Y(y) { return r1((yTopo - y) * k); }
-      function pts(l) { return l.map(function (p) { return X(p[0]) + "," + Y(p[1]); }).join(" "); }
-      var d = concretoSvg(g, pts);
-      det.posicoes.forEach(function (p) {
-        if (p.onde === "distribuicao") p.pontos.forEach(function (z) { d += '<circle cx="' + X(z[0]) + '" cy="' + Y(z[1]) + '" r="3.2" fill="#2e7d32"/>'; });
-        else d += '<polyline fill="none" stroke="' + corPos(p) + '" stroke-width="2.6" stroke-linejoin="round" points="' + pts(p.forma) + '"/>';
-      });
-      det.posicoes.forEach(function (p) {
-        if (p.onde !== q.onde) return;
-        var m = depoisDoCruzamento(p.forma, [q.x, q.y], lb); if (m) d += '<path d="M' + X(m.p[0] - m.n[0] * 6 / k) + " " + Y(m.p[1] - m.n[1] * 6 / k) + " L" + X(m.p[0] + m.n[0] * 6 / k) + " " + Y(m.p[1] + m.n[1] * 6 / k) + '" stroke="#1d2733" stroke-width="1.6"/>' + texto(+X(m.p[0]) + m.n[0] * 16, +Y(m.p[1]) - m.n[1] * 16 + 4, "lb " + fmt(lb, 0));
-      });
-      d += '<circle cx="' + X(q.x) + '" cy="' + Y(q.y) + '" r="7" fill="none" stroke="#1d2733" stroke-width="1.2" stroke-dasharray="3 2"/>';
-      c += '<svg x="' + ox + '" y="30" width="' + LQ + '" height="' + AQ + '" viewBox="0 0 ' + LQ + " " + AQ + '">' + d +
-        texto(LQ / 2, AQ - 26, "No círculo as duas se cruzam: cada uma segue reta") + texto(LQ / 2, AQ - 11, "pelo menos lb = " + fmt(lb, 0) + " cm além dele (Ø" + nb(q.phi) + ")") + "</svg>";
-      c += '<rect x="' + ox + '" y="30" width="' + LQ + '" height="' + AQ + '" fill="none" stroke="#c5cdd6"/>' + texto(ox + LQ / 2, 20, q.titulo, ' text-anchor="middle" font-weight="bold"');
-    });
-    return svg(20 + quadros.length * (LQ + 20) - 20, AQ + 40, c, "Encontros do lance com os patamares");
-  }
-
-  /* cada posição sozinha, com as cotas de dobra: é a folha que vai para a bancada do armador */
-  function ferros(res) {
-    var det = detalhar(res); if (!det) return null;
-    var larg = 0; det.posicoes.forEach(function (p) { var xs = p.forma.map(function (q) { return q[0]; }); larg = Math.max(larg, Math.max.apply(null, xs) - Math.min.apply(null, xs)); });
-    var k = Math.min(2.2, 560 / (larg || 1)), M = 40, W = 560 + 2 * M + 60, y = 10, c = "";
-    det.posicoes.forEach(function (p) {
-      var xs = p.forma.map(function (q) { return q[0]; }), ys = p.forma.map(function (q) { return q[1]; });
-      var x0 = Math.min.apply(null, xs), y1 = Math.max.apply(null, ys), y0 = Math.min.apply(null, ys), alt = Math.max(10, (y1 - y0) * k);
-      y += 16; c += etiqueta(16, y - 4, p.id, corPos(p)) + texto(32, y, p.qtd + " Ø" + nb(p.phi) + " mm " + p.aco + " · C = " + fmt(p.comprimentoCm, 0) + " cm cada · " + p.nome, ' text-anchor="start" font-weight="bold"');
-      y += 26;
-      var P = p.forma.map(function (q) { return [M + (q[0] - x0) * k, y + (y1 - q[1]) * k]; });
-      c += '<polyline fill="none" stroke="' + corPos(p) + '" stroke-width="2.6" stroke-linejoin="round" points="' + P.map(function (q) { return r1(q[0]) + "," + r1(q[1]); }).join(" ") + '"/>';
-      var i; for (i = 1; i < P.length; i++) {
-        var a = P[i - 1], b = P[i], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy) || 1;
-        if (Math.abs(dx) < 1) c += texto(mx + (i === 1 ? -5 : 5), my + 4, fmt(p.cotas[i - 1], 0), i === 1 ? ' text-anchor="end"' : ' text-anchor="start"');
-        else { var nx = dy / L, ny = -dx / L; if (ny > 0) { nx = -nx; ny = -ny; } c += texto(mx + nx * 10, my + ny * 10, fmt(p.cotas[i - 1], 0)); }
-      }
-      y += alt + 14;
-      c += '<line x1="4" y1="' + r1(y) + '" x2="' + r1(W - 4) + '" y2="' + r1(y) + '" stroke="#dde2e8"/>'; y += 4;
-    });
-    c += texto(8, y + 14, "Medidas em cm, no eixo da barra. Pino de dobramento: 5 vezes a bitola.", ' text-anchor="start"'); y += 22;
-    return svg(W, y, c, "Ferros dobrados, um por um");
-  }
-
-  /* corte na largura (transversal) ou o degrau em balanço */
-  function corteLargura(res) {
-    var balanco = res.tipo === "degraus", L = res.L, h = res.h, k = 420 / L, M = 50, W = 420 + 2 * M, Y0 = 50, esp = Math.max(14, h * k), Hh = Y0 + esp + 80;
-    var c = '<rect x="' + M + '" y="' + Y0 + '" width="420" height="' + r1(esp) + '" fill="#dbe2ea" stroke="#1d2733"/>';
-    c += '<rect x="' + (M - 18) + '" y="' + (Y0 - 14) + '" width="18" height="' + r1(esp + 40) + '" fill="#8b97a6"/>';
-    if (!balanco) c += '<rect x="' + (M + 420) + '" y="' + (Y0 - 14) + '" width="18" height="' + r1(esp + 40) + '" fill="#8b97a6"/>';
-    var ar = res.armadura, y = balanco ? Y0 + esp * res.cob / h : Y0 + esp - esp * res.cob / h;
-    if (ar) c += '<line x1="' + (M - (balanco ? 16 : 6)) + '" y1="' + r1(y) + '" x2="' + (M + 420 + (balanco ? -6 : 6)) + '" y2="' + r1(y) + '" stroke="#c0392b" stroke-width="2.5"/>' +
-      texto(M + 210, balanco ? Y0 - 8 : Y0 + esp + 18, balanco ? ar.n + " Ø" + nb(ar.phi) + " em cima, em cada degrau" : "Ø" + nb(ar.phi) + " c/ " + fmt(ar.s, 1) + " (embaixo, na largura)");
-    if (balanco) c += '<line x1="' + (M + 420) + '" y1="10" x2="' + (M + 420) + '" y2="' + (Y0 - 4) + '" stroke="#1d2733"/><polygon points="' + (M + 420) + "," + Y0 + " " + (M + 415) + "," + (Y0 - 10) + " " + (M + 425) + "," + (Y0 - 10) + '" fill="#1d2733"/>' + texto(M + 410, 20, "2,5 kN", ' text-anchor="end"');
-    c += texto(M + 210, Hh - 30, (balanco ? "Balanço " : "Vão ") + fmt(L / 100, 2) + " m · " + (balanco ? "degrau " + fmt(res.p, 0) + " × " + fmt(h, 0) + " cm" : "laje " + fmt(h, 0) + " cm"));
-    if (res.distribuicao) c += texto(M + 210, Hh - 12, "Distribuição (ao longo da escada): Ø" + nb(res.distribuicao.phi) + " c/ " + fmt(res.distribuicao.s, 1));
-    return svg(W, Hh, c, balanco ? "Degrau em balanço" : "Corte na largura");
-  }
-
-  /* diagrama de momento de cálculo */
-  function momento(res) {
-    var L = res.L / 100, pts = [], i, n = 60, max = res.M, balanco = res.tipo === "degraus";
-    var W = 520, Hh = 190, M0 = 40, k = (W - 2 * M0) / L, ky = 110 / (max || 1);
-    for (i = 0; i <= n; i++) {
-      var x = L * i / n, m;
-      if (balanco) m = max * Math.pow((L - x) / L, res.ponta ? 1 : 2);
-      else if (res.tipo === "transversal") m = 4 * max * x * (L - x) / (L * L);
-      else {
-        var Ra = 0, tot = 0; res.trechos.forEach(function (t) { var Q = 1.4 * t.p * (t.x1 - t.x0); tot += Q; Ra += Q * (L - (t.x0 + t.x1) / 2) / L; });
-        m = Ra * x; res.trechos.forEach(function (t) { var u = Math.min(t.x1, x) - t.x0; if (u > 0) m -= 1.4 * t.p * u * (x - t.x0 - u / 2); });
-      }
-      pts.push(r1(M0 + x * k) + "," + r1(40 + (balanco ? -m : m) * ky + (balanco ? 110 : 0)));
-    }
-    var eixo = balanco ? 150 : 40;
-    var c = '<polygon points="' + M0 + "," + eixo + " " + pts.join(" ") + " " + (W - M0) + "," + eixo + '" fill="#cfe0f3" stroke="#1b4f8a"/><line x1="' + M0 + '" y1="' + eixo + '" x2="' + (W - M0) + '" y2="' + eixo + '" stroke="#1d2733"/>';
-    c += texto(W / 2, 20, "Momento de cálculo: máximo " + fmt(max, 2) + (balanco ? " kN·m por degrau" : " kN·m por metro"));
-    return svg(W, Hh, c, "Momento fletor");
-  }
-
-  function figuras(res) {
-    var out = [res.tipo === "longitudinal" ? { titulo: "Corte com as barras", svg: corteLongitudinal(res) } : { titulo: res.tipo === "degraus" ? "Degrau engastado" : "Corte na largura", svg: corteLargura(res) }];
-    var f = ferros(res); if (f) out.push({ titulo: "Ferros dobrados, um por um", svg: f });
-    var e = res.tipo === "longitudinal" ? encontros(res) : null; if (e) out.push({ titulo: "Dobras nos encontros (contra a trinca)", svg: e });
-    out.push({ titulo: "Diagrama de momento", svg: momento(res) });
-    return out;
-  }
-
-  var ConcEscadaDesenho = { geometria: geometria, yBaixo: yBaixo, barraBaixo: barraBaixo, barrasBaixo: barrasBaixo, barrasCima: barrasCima, detalhar: detalhar, ancora: ancora, ferros: ferros, encontros: encontros, figuras: figuras, corteLongitudinal: corteLongitudinal, corteLargura: corteLargura, momento: momento };
-  global.ConcEscadaDesenho = ConcEscadaDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcEscadaDesenho;
+/*RA:5cc1467bac0b7ff43cbcdff5a3b86c79:05112035ac4fc0eced646eef7d5b5a9d*/
+(function (a) {
+"use strict";
+function b(J, K) { K = K == null ? 0 : K; return (Math.round(J * Math.pow(10, K)) / Math.pow(10, K)).toFixed(K).replace(".", ","); }
+function c(J) { return Math.round(J * 10) / 10; }
+function d(J, K, L, M) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(J) + " " + c(K) + '" width="' + c(J) + '" height="' + c(K) + '" role="img" aria-label="' + M + '" style="max-width:100%;height:auto;background:#fff">' + L + "</svg>"; }
+function e(J, K, L, M) { return '<text x="' + c(J) + '" y="' + c(K) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (M || ' text-anchor="middle"') + ">" + L + "</text>"; }
+function f(J) { return b(J, J % 1 ? 1 : 0); }
+function g(J) {
+var K = J.a, L = J.b, M = J.p, N = J.e, O = J.n, P = J.h, Q = (O - 1) * M, R = K + Q + L, S = O * N, T;
+var U = N / M, V = P / J.cos;
+var W = [[0, P]];
+if (K > 0) W.push([K, P]);
+for (T = 0; T < O - 1; T++) { W.push([K + T * M, P + (T + 1) * N]); W.push([K + (T + 1) * M, P + (T + 1) * N]); }
+W.push([K + Q, P + S]);
+if (L > 0) W.push([R, P + S]);
+var X = P - V;
+var Y = [], Z = K + (0 - X) / U, _ = K + (S - X) / U;
+if (K > 0) { Y.push([0, 0]); Y.push([Math.min(R, Z), 0]); } else Y.push([0, X]);
+var $ = L > 0 && _ <= R - 10;
+if ($) { Y.push([_, S]); Y.push([R, S]); } else Y.push([R, X + (R - K) * U]);
+var aa = (J.apoio || 14) / 2, ba = Math.max(0, aa - J.cob);
+return { cantoCima: $, meioApoio: aa, xi: -ba, xf: R + ba, L: R, L1: Q, H: S, topo: W, baixo: Y, contorno: W.concat(Y.slice().reverse()), y0: X, tg: U };
+}
+function h(J, K) {
+var L = J.baixo, M;
+for (M = 1; M < L.length; M++) if (K <= L[M][0] + 1e-9) return L[M - 1][1] + (L[M][1] - L[M - 1][1]) * (K - L[M - 1][0]) / ((L[M][0] - L[M - 1][0]) || 1);
+return L[L.length - 1][1];
+}
+function i(J, K, L, M, N) {
+var O = J.baixo, P, Q = [];
+for (P = 1; P < O.length; P++) { var R = (O[P][1] - O[P - 1][1]) / ((O[P][0] - O[P - 1][0]) || 1); Q.push({ t: R, k: O[P - 1][1] - R * O[P - 1][0] + K / (Math.abs(R) < 1e-9 ? 1 : L) }); }
+return O.map(function (S, T) {
+var U = Q[Math.max(0, T - 1)], V = Q[Math.min(T, Q.length - 1)], W = T === 0 ? (M != null ? M : S[0] + 2) : (T === O.length - 1 ? (N != null ? N : S[0] - 2) : (Math.abs(U.t - V.t) < 1e-9 ? S[0] : (V.k - U.k) / (U.t - V.t)));
+return [W, U.t * W + U.k];
+});
+}
+function j(J, K) { return a[J] || (typeof require === "function" ? require(K) : null); }
+function k(J, K) { var L = j("ConcViga", "./concviga.js"), M = L.ancoragemBasica(J, L.material(K.fck || 25), { aderencia: "boa" }); return Math.ceil(M.lb / 5 - 1e-9) * 5; }
+function l(J, K, L, M) { var N = J.y0 + (M ? K.h - L : L) / K.cos; return { y: function (O) { return N + (O - K.a) * J.tg; }, x: function (O) { return K.a + (O - N) / J.tg; } }; }
+var m = 10;
+function n(J, K, L) {
+var M = K.cob + L / 20, N = i(J, M, K.cos, J.xi, J.xf);
+var O = l(J, K, M, false), P = l(J, K, M, true), Q = k(L, K), R = J.H + M, S = J.H + K.h - M - (K.negativa ? K.negativa.phi / 10 : 0), T = J.xf;
+var U = Math.min(O.x(S), T), V = [U, O.y(U)], W = (U - O.x(R)) / K.cos, X = N.slice(0, N.length - 2).concat([V]);
+if (!J.cantoCima) {
+if (N[N.length - 1][1] > S && O.x(S) > N[N.length - 2][0]) { var Y = O.x(S); N[N.length - 1] = [Y, S]; if (T - Y >= 5) N.push([T, S]); }
+return [N];
+}
+if (Q > W) {
+var Z = Math.min(T, U + Math.max(m, Q - W)), _ = Q - W - (Z - U);
+if (Z - U >= 5) X.push([Z, S]); else _ = Q - W;
+if (_ > 0.5) {
+var $ = Z - U >= 5 ? Math.min(Math.max(5, _), S - R) : 0;
+if ($ > 1) X.push([X[X.length - 1][0], S - $]);
+if (_ - $ > 0.5) X.falta = _ - $;
+}
+}
+var aa = l(J, K, M + (K.negativa ? K.negativa.phi / 10 : 0), true);
+var ba = Math.max(aa.x(R), K.a), ca = O.x(R) - ba, da = [[ba, R], [T, R]];
+if (Q > ca) { var ea = Math.max(K.a, ba - Math.max(m, Q - ca) * K.cos), fa = Q - ca - (ba - ea) / K.cos; da.unshift([ea, aa.y(ea)]); if (fa > 0.5) da.falta = fa; }
+return [X, da];
+}
+function o(J, K, L) {
+var M = K.cob + L / 20, N = J.L / 4, O = l(J, K, M + (K.armadura ? K.armadura.phi / 10 : 0), false), P = l(J, K, M, true), Q = k(L, K), R = K.h - M, S = [], T = J.xf;
+var U = K.h - 2 * M;
+function V(ia) { if (U > 1.5) ia.unshift([ia[0][0], ia[0][1] - U]); return ia; }
+function W(ia) { var ja = ia[ia.length - 1]; if (U > 1.5) ia.push([ja[0], ja[1] - U]); return ia; }
+if (!(K.a > 0)) S.push(V([[J.xi, P.y(J.xi)], [N, P.y(N)]]));
+else if (N <= P.x(R) - Q) S.push(V([[J.xi, R], [N, R]]));
+else {
+var X = P.x(R), Y = O.x(R), Z = [[J.xi, R], [Y, R]];
+if (Q > Y - X) { var _ = Y + Math.max(m, Q - (Y - X)) * K.cos; Z.push([_, O.y(_)]); }
+var $ = M + (K.armadura ? K.armadura.phi / 10 : 0), aa = Math.max(J.xi, P.x($)), ba = Math.max(N, X + Q * K.cos), ca = [[aa, P.y(aa)], [ba, P.y(ba)]], da = (X - aa) / K.cos;
+if (Q > da && aa - J.xi >= 5) { var ea = Math.max(J.xi, aa - Math.max(m, Q - da)); ca.unshift([ea, $]); if (Q - da - (aa - ea) > 0.5) ca.falta = Q - da - (aa - ea); }
+else if (Q > da) ca.falta = Q - da;
+S.push(V(Z), ca);
+}
+var fa = J.H + K.h - M, ga = P.x(fa), ha = J.L - N;
+if (ha < ga && ga - ha < 10) ha = ga - 10;
+if (!(K.b > 0)) S.push(W([[ha, P.y(ha)], [T, P.y(T)]]));
+else if (ga > J.xf - 5) S.push(W([[ha, P.y(ha)], [T, P.y(T)]]));
+else if (ha >= ga) S.push(W([[ha, fa], [T, fa]]));
+else S.push(W([[ha, P.y(ha)], [ga, fa], [T, fa]]));
+return S;
+}
+function p(J, K) { return Math.sqrt(Math.pow(K[0] - J[0], 2) + Math.pow(K[1] - J[1], 2)); }
+function q(J) { var K = [J[0]], L; for (L = 1; L < J.length; L++) if (p(K[K.length - 1], J[L]) >= 1.5 || (L === J.length - 1 && K.length === 1)) K.push(J[L]); return K; }
+function r(J) { var K = 0, L; for (L = 1; L < J.length; L++) K += p(J[L - 1], J[L]); return K; }
+function s(J, K) {
+var L = r(J), M = Math.max(2, Math.ceil(L / K - 1e-9) + 1), N = [], O, P, Q;
+for (O = 0; O < M; O++) {
+var R = L * O / (M - 1); Q = 0;
+for (P = 1; P < J.length; P++) { var S = p(J[P - 1], J[P]); if (Q + S >= R - 1e-9 || P === J.length - 1) { var T = S ? (R - Q) / S : 0; N.push([J[P - 1][0] + T * (J[P][0] - J[P - 1][0]), J[P - 1][1] + T * (J[P][1] - J[P - 1][1])]); break; } Q += S; }
+}
+return N;
+}
+function t(J, K, L) { return Math.max(2, Math.ceil((J - 2 * K) / L - 1e-9) + 1); }
+function u(J, K, L, M, N) {
+var O = l(J, K, L, true), P = K.h - L, Q = J.H + K.h - L;
+function R(V) { var W = O.y(V); if (K.a > 0) W = Math.max(W, P); if (K.b > 0) W = Math.min(W, Q); return W; }
+var S = [M], T = O.x(P), U = O.x(Q);
+if (K.a > 0 && T > M && T < N) S.push(T);
+if (K.b > 0 && U > M && U < N) S.push(U);
+S.push(N);
+return S.map(function (V) { return [V, R(V)]; });
+}
+function v(J) {
+var K = J && J.armadura; if (!K) return null;
+var L = j("ConcDetalhe", "./concdetalhe.js"), M = [], N = [], O = {}, P = J.cob;
+function Q(ta, ua, va, wa, xa, ya) {
+var za = q(xa), Aa = [], Ba, Ca = 0;
+for (Ba = 1; Ba < za.length; Ba++) { var Da = Math.max(1, Math.round(p(za[Ba - 1], za[Ba]))); Aa.push(Da); Ca += Da; }
+var Ea = L.criarPos(M, { elemento: "Escada", tipo: "escada", nome: ta, phi: va, qtd: wa, comprimentoCm: Ca });
+Ea.onde = ua; Ea.forma = za; Ea.cotas = Aa; var Fa; for (Fa in ya || {}) Ea[Fa] = ya[Fa];
+O[va] = k(va, J);
+if (xa.falta) N.push(Ea.id + ": faltam " + b(xa.falta, 0) + " cm de ancoragem (lb = " + b(k(va, J), 0) + " cm) dentro da escada: levar a barra para dentro da viga ou parede do apoio.");
+return Ea;
+}
+var R = "por escada (um lance)", S = [], T = 0, U = 0;
+if (J.tipo === "longitudinal") {
+var V = g(J), W = J.largura, X = t(W, P, K.s), Y = n(V, J, K.phi);
+Y.forEach(function (ta, ua) { Q(ua ? "embaixo, patamar de cima" : (V.cantoCima ? "embaixo, lance" : "embaixo, corrida"), "baixo", K.phi, X, ta, { s: K.s }); });
+var Z = J.negativa, _ = [];
+if (Z) {
+var $ = t(W, P, Z.s); _ = o(V, J, Z.phi);
+_.forEach(function (ta, ua) { Q(ua === _.length - 1 ? "em cima, apoio de cima" : (_.length === 2 ? "em cima, apoio de baixo" : (ua ? "em cima, apoio de baixo (lance)" : "em cima, apoio de baixo (patamar)")), "cima", Z.phi, $, ta, { s: Z.s }); });
+}
+var aa = J.distribuicao;
+if (aa) {
+var ba = s(i(V, P + K.phi / 10 + aa.phi / 20, J.cos), aa.s), ca = [];
+if (Z) { var da = P + Z.phi / 10 + aa.phi / 20, ea = V.L / 4; ca = s(u(V, J, da, 4, ea), aa.s).concat(s(u(V, J, da, V.L - ea, V.L - 4), aa.s)); }
+var fa = Math.floor(W - 2 * P);
+Q("distribuição (atravessada)", "distribuicao", aa.phi, ba.length + ca.length, [[0, 0], [fa, 0]], { s: aa.s, pontos: ba.concat(ca), nBaixo: ba.length, nCima: ca.length });
+}
+var ga = 0, ha = V.contorno, ia; for (ia = 0; ia < ha.length; ia++) { var ja = ha[ia], ka = ha[(ia + 1) % ha.length]; ga += ja[0] * ka[1] - ka[0] * ja[1]; }
+ga = Math.abs(ga) / 2; T = ga * W / 1e6; U = (r(V.baixo) * W + J.n * J.e * W + 2 * ga) / 1e4;
+} else if (J.tipo === "transversal") {
+R = "por metro de escada (medido na rampa)";
+var la = Math.round(J.L), ma = Math.ceil(100 / K.s - 1e-9), na = J.distribuicao;
+Q("embaixo, na largura", "baixo", K.phi, ma, [[-Math.max(0, (J.apoio || 14) / 2 - P), 0], [la + Math.max(0, (J.apoio || 14) / 2 - P), 0]], { s: K.s });
+if (na) Q("distribuição (ao longo da escada)", "distribuicao", na.phi, t(la, P, na.s), [[0, 0], [100, 0]], { s: na.s });
+T = (J.h + J.e * J.cos / 2) * 100 * la / 1e6;
+} else {
+R = "por degrau";
+var oa = k(K.phi, J), pa = Math.round(J.L - P), qa = Math.max(0, J.h - 2 * P - K.phi / 10);
+Q("em cima do degrau, em balanço", "cima", K.phi, K.n, qa >= m / 2 ? [[-oa, 0], [pa, 0], [pa, -qa]] : [[-oa, 0], [pa, 0]], { lbNoApoio: oa });
+N.push("Cada barra entra " + b(oa, 0) + " cm retos dentro da viga ou parede; se o apoio for mais estreito, dobrar a ponta para baixo e completar os " + b(oa, 0) + " cm.");
+T = J.p * J.h * J.L / 1e6;
+}
+var ra = L.tabelaAco(M), sa = [];
+M.forEach(function (ta) { if (sa.indexOf(ta.phi) < 0) sa.push(ta.phi); });
+S.push(["Quantidades", R], ["Concreto", b(T, 2) + " m³"]);
+if (U) S.push(["Fôrma (fundo, espelhos e lados)", b(U, 1) + " m²"]);
+S.push(["Aço sem perdas / com " + b(ra.perda * 100, 0) + " % de perdas", b(ra.totalKg, 1) + " / " + b(ra.totalKgComPerda, 1) + " kg"],
+["Taxa de aço", b(T ? ra.totalKg / T : 0, 0) + " kg/m³"],
+["Bitolas na obra", sa.sort(function (ta, ua) { return ta - ua; }).map(function (ta) { return "Ø" + f(ta); }).join(" e ") + " (CA-50)"],
+[J.tipo === "longitudinal" ? "Ancoragem lb (reta, depois do cruzamento)" : "Ancoragem lb (reta)", sa.map(function (ta) { return "Ø" + f(ta) + ": " + b(k(ta, J), 0) + " cm"; }).join(" · ")]);
+if (J.entraNoApoio) S.push(["Barras de baixo dentro do apoio, desde a face", "pelo menos " + b(J.entraNoApoio, 0) + " cm (há " + b(J.apoio - P, 0) + " cm no apoio de " + b(J.apoio, 0) + ")"]);
+return { posicoes: M, tabela: ra, quantitativos: S, avisos: N, unidade: R, lb: O, anguloGraus: Math.acos(J.cos) * 180 / Math.PI };
+}
+function w(J) { return J.id + " — " + J.qtd + " Ø" + f(J.phi) + (J.s ? " c/ " + b(J.s, 1) : "") + " — C = " + b(J.comprimentoCm, 0); }
+function x(J, K, L, M) { return '<circle cx="' + c(J) + '" cy="' + c(K) + '" r="10" fill="#fff" stroke="' + M + '" stroke-width="1.4"/>' + e(J, K + 3.6, L, ' text-anchor="middle" font-weight="bold"'); }
+function y(J, K, L, M, N) {
+var O = Math.abs(J - L) < 0.5, P = '<path d="M' + c(J) + " " + c(K) + " L" + c(L) + " " + c(M) + '" stroke="#5b6773" stroke-width="0.8" fill="none"/>';
+[[J, K], [L, M]].forEach(function (S) { P += '<path d="M' + c(S[0] - 3) + " " + c(S[1] + 3) + " l6 -6" + '" stroke="#5b6773" stroke-width="1" fill="none"/>'; });
+var Q = (J + L) / 2, R = (K + M) / 2;
+return P + (O ? '<text transform="translate(' + c(Q - 5) + " " + c(R) + ') rotate(-90)" font-family="Arial, sans-serif" font-size="11" fill="#1d2733" text-anchor="middle">' + N + "</text>" : e(Q, R - 4, N));
+}
+function z(J) { return J.onde === "baixo" ? "#c0392b" : (J.onde === "cima" ? "#1b4f8a" : "#2e7d32"); }
+function A(J, K) { return '<polygon points="' + K(J.contorno) + '" fill="#e3e8ee" stroke="#1d2733" stroke-width="1.2"/>'; }
+function B(J) {
+var K = g(J), L = v(J), M = Math.min(820 / K.L, 480 / (K.H + J.h)), N = 66, O = 86, P = 50;
+var Q = K.L * M + N + O, R = (K.H + J.h) * M, S = L ? L.posicoes : [], T = P + R + 78 + S.length * 16 + 22;
+function U(ba) { return N + ba * M; }
+function V(ba) { return P + (K.H + J.h - ba) * M; }
+function W(ba) { return ba.map(function (ca) { return c(U(ca[0])) + "," + c(V(ca[1])); }).join(" "); }
+var X = A(K, W);
+[[0, K.baixo[0][1]], [K.L, K.baixo[K.baixo.length - 1][1]]].forEach(function (ba) { var ca = K.meioApoio; X = '<rect x="' + c(U(ba[0] - ca)) + '" y="' + c(V(ba[0] ? K.H + J.h : (J.a > 0 ? J.h : ba[1] + J.h / J.cos))) + '" width="' + c(2 * ca * M) + '" height="' + c(((ba[0] ? K.H + J.h : (J.a > 0 ? J.h : ba[1] + J.h / J.cos)) - ba[1] + 16) * M) + '" fill="#b9c3ce" stroke="#1d2733" stroke-width="0.8"/>' + X; });
+var Y = [];
+(L ? L.posicoes : []).forEach(function (ba) {
+var ca = z(ba);
+if (ba.onde === "distribuicao") {
+ba.pontos.forEach(function (na) { X += '<circle cx="' + c(U(na[0])) + '" cy="' + c(V(na[1])) + '" r="2.6" fill="' + ca + '"/>'; });
+var da = ba.pontos[Math.floor(ba.nBaixo / 2)]; Y.push({ de: [U(da[0]), V(da[1])], x: U(da[0]) + 16, y: V(da[1]) + 46, id: ba.id, cor: ca });
+return;
+}
+X += '<polyline fill="none" stroke="' + ca + '" stroke-width="2.2" stroke-linejoin="round" points="' + W(ba.forma) + '"/>';
+var ea, fa = 1, ga = 0; for (ea = 1; ea < ba.forma.length; ea++) { var ha = p(ba.forma[ea - 1], ba.forma[ea]); if (ha > ga) { ga = ha; fa = ea; } }
+var ia = ba.forma[fa - 1], ja = ba.forma[fa], ka = ba.onde === "baixo" ? 0.62 : 0.5, la = ia[0] + (ja[0] - ia[0]) * ka, ma = ia[1] + (ja[1] - ia[1]) * ka;
+Y.push({ de: [U(la), V(ma)], x: U(la) + (ba.onde === "baixo" ? 14 : -10), y: V(ma) + (ba.onde === "baixo" ? 34 : -32), id: ba.id, cor: ca });
+});
+Y.sort(function (ba, ca) { return ba.x - ca.x; });
+Y.forEach(function (ba, ca) {
+var da; for (da = 0; da < ca; da++) if (Math.abs(Y[da].x - ba.x) < 24 && Math.abs(Y[da].y - ba.y) < 22) ba.x = Y[da].x + 25;
+X += '<path d="M' + c(ba.de[0]) + " " + c(ba.de[1]) + " L" + c(ba.x) + " " + c(ba.y) + '" stroke="' + ba.cor + '" stroke-width="0.8" fill="none"/>' + x(ba.x, ba.y, ba.id, ba.cor);
+});
+var Z = V(0) + 46, _ = [0]; if (J.a > 0) _.push(J.a); if (J.b > 0) _.push(J.a + K.L1); _.push(K.L);
+var $; for ($ = 1; $ < _.length; $++) X += y(U(_[$ - 1]), Z, U(_[$]), Z, b(_[$] - _[$ - 1], 0));
+if (_.length > 2) X += y(U(0), Z + 20, U(K.L), Z + 20, b(K.L, 0) + " (eixo a eixo dos apoios)");
+X += y(U(K.L + K.meioApoio) + 24, V(K.H + J.h), U(K.L + K.meioApoio) + 24, V(J.h), b(K.H, 0) + " (" + J.n + " × " + b(J.e, 1) + ")");
+X += y(U(-K.meioApoio) - 14, V(J.h), U(-K.meioApoio) - 14, V(0), "h " + b(J.h, 0));
+X += e(N, 20, "Espelho " + b(J.e, 1) + " × piso " + b(J.p, 1) + " cm · largura " + b(J.largura, 0) + " cm · cobrimento " + b(J.cob, 1) + " cm · dobras no ângulo da escada, " + b(L ? L.anguloGraus : Math.acos(J.cos) * 180 / Math.PI, 0) + "°", ' text-anchor="start"');
+var aa = Z + (_.length > 2 ? 42 : 24);
+S.forEach(function (ba) { X += '<rect x="' + N + '" y="' + c(aa - 9) + '" width="10" height="10" fill="' + z(ba) + '"/>' + e(N + 16, aa, w(ba) + " cm · " + ba.nome, ' text-anchor="start"'); aa += 16; });
+return d(Q, Math.max(T, aa + 6), X, "Corte da escada");
+}
+function C(J, K, L) {
+var M, N = null, O = 0, P = r(J);
+for (M = 1; M < J.length; M++) {
+var Q = J[M - 1], R = J[M], S = p(Q, R), T = S ? Math.max(0, Math.min(1, ((K[0] - Q[0]) * (R[0] - Q[0]) + (K[1] - Q[1]) * (R[1] - Q[1])) / (S * S))) : 0;
+var U = p(K, [Q[0] + T * (R[0] - Q[0]), Q[1] + T * (R[1] - Q[1])]);
+if (!N || U < N.e) N = { e: U, s: O + T * S };
+O += S;
+}
+if (!N || N.e > 6) return null;
+var V = N.s > P / 2 ? N.s + L : N.s - L; if (V < -1 || V > P + 1) return null;
+V = Math.max(0, Math.min(P, V)); O = 0;
+for (M = 1; M < J.length; M++) {
+var W = J[M - 1], X = J[M], Y = p(W, X);
+if (O + Y >= V - 1e-9 || M === J.length - 1) { var Z = Y ? (V - O) / Y : 0, _ = (X[0] - W[0]) / (Y || 1), $ = (X[1] - W[1]) / (Y || 1); return { p: [W[0] + Z * (X[0] - W[0]), W[1] + Z * (X[1] - W[1])], n: $ > 0 || ($ === 0 && _ < 0) ? [-$, _] : [$, -_] }; }
+O += Y;
+}
+return null;
+}
+function D(J) {
+var K = g(J), L = v(J); if (!L) return null;
+var M = J.cob + J.armadura.phi / 20, N = [];
+var O = l(K, J, M, false);
+if (K.cantoCima) N.push({ titulo: "Lance com o patamar de cima: barras de baixo cruzadas", x: O.x(K.H + M), y: K.H + M, onde: "baixo", phi: J.armadura.phi });
+if (J.a > 0 && J.negativa) {
+var P = J.cob + J.negativa.phi / 20, Q = l(K, J, P, true).x(J.h - P);
+if (K.L / 4 > Q - k(J.negativa.phi, J)) N.push({ titulo: "Patamar de baixo com o lance: barras de cima cruzadas", x: Q, y: J.h - P, onde: "cima", phi: J.negativa.phi });
+}
+if (!N.length) return null;
+var R = 400, S = 300, T = "";
+N.forEach(function (U, V) {
+var W = L.lb[U.phi] || k(U.phi, J), X = Math.max(100, 2.4 * W), Y = R / X, Z = S / Y;
+var _ = U.x - X / 2, $ = U.y + Z / 2, aa = 10 + V * (R + 20);
+function ba(fa) { return c((fa - _) * Y); }
+function ca(fa) { return c(($ - fa) * Y); }
+function da(fa) { return fa.map(function (ga) { return ba(ga[0]) + "," + ca(ga[1]); }).join(" "); }
+var ea = A(K, da);
+L.posicoes.forEach(function (fa) {
+if (fa.onde === "distribuicao") fa.pontos.forEach(function (ga) { ea += '<circle cx="' + ba(ga[0]) + '" cy="' + ca(ga[1]) + '" r="3.2" fill="#2e7d32"/>'; });
+else ea += '<polyline fill="none" stroke="' + z(fa) + '" stroke-width="2.6" stroke-linejoin="round" points="' + da(fa.forma) + '"/>';
+});
+L.posicoes.forEach(function (fa) {
+if (fa.onde !== U.onde) return;
+var ga = C(fa.forma, [U.x, U.y], W); if (ga) ea += '<path d="M' + ba(ga.p[0] - ga.n[0] * 6 / Y) + " " + ca(ga.p[1] - ga.n[1] * 6 / Y) + " L" + ba(ga.p[0] + ga.n[0] * 6 / Y) + " " + ca(ga.p[1] + ga.n[1] * 6 / Y) + '" stroke="#1d2733" stroke-width="1.6"/>' + e(+ba(ga.p[0]) + ga.n[0] * 16, +ca(ga.p[1]) - ga.n[1] * 16 + 4, "lb " + b(W, 0));
+});
+ea += '<circle cx="' + ba(U.x) + '" cy="' + ca(U.y) + '" r="7" fill="none" stroke="#1d2733" stroke-width="1.2" stroke-dasharray="3 2"/>';
+T += '<svg x="' + aa + '" y="30" width="' + R + '" height="' + S + '" viewBox="0 0 ' + R + " " + S + '">' + ea +
+e(R / 2, S - 26, "No círculo as duas se cruzam: cada uma segue reta") + e(R / 2, S - 11, "pelo menos lb = " + b(W, 0) + " cm além dele (Ø" + f(U.phi) + ")") + "</svg>";
+T += '<rect x="' + aa + '" y="30" width="' + R + '" height="' + S + '" fill="none" stroke="#c5cdd6"/>' + e(aa + R / 2, 20, U.titulo, ' text-anchor="middle" font-weight="bold"');
+});
+return d(20 + N.length * (R + 20) - 20, S + 40, T, "Encontros do lance com os patamares");
+}
+function E(J) {
+var K = v(J); if (!K) return null;
+var L = 0; K.posicoes.forEach(function (R) { var S = R.forma.map(function (T) { return T[0]; }); L = Math.max(L, Math.max.apply(null, S) - Math.min.apply(null, S)); });
+var M = Math.min(2.2, 560 / (L || 1)), N = 40, O = 560 + 2 * N + 60, P = 10, Q = "";
+K.posicoes.forEach(function (R) {
+var S = R.forma.map(function (ha) { return ha[0]; }), T = R.forma.map(function (ha) { return ha[1]; });
+var U = Math.min.apply(null, S), V = Math.max.apply(null, T), W = Math.min.apply(null, T), X = Math.max(10, (V - W) * M);
+P += 16; Q += x(16, P - 4, R.id, z(R)) + e(32, P, R.qtd + " Ø" + f(R.phi) + " mm " + R.aco + " · C = " + b(R.comprimentoCm, 0) + " cm cada · " + R.nome, ' text-anchor="start" font-weight="bold"');
+P += 26;
+var Y = R.forma.map(function (ha) { return [N + (ha[0] - U) * M, P + (V - ha[1]) * M]; });
+Q += '<polyline fill="none" stroke="' + z(R) + '" stroke-width="2.6" stroke-linejoin="round" points="' + Y.map(function (ha) { return c(ha[0]) + "," + c(ha[1]); }).join(" ") + '"/>';
+var Z; for (Z = 1; Z < Y.length; Z++) {
+var _ = Y[Z - 1], $ = Y[Z], aa = (_[0] + $[0]) / 2, ba = (_[1] + $[1]) / 2, ca = $[0] - _[0], da = $[1] - _[1], ea = Math.sqrt(ca * ca + da * da) || 1;
+if (Math.abs(ca) < 1) Q += e(aa + (Z === 1 ? -5 : 5), ba + 4, b(R.cotas[Z - 1], 0), Z === 1 ? ' text-anchor="end"' : ' text-anchor="start"');
+else { var fa = da / ea, ga = -ca / ea; if (ga > 0) { fa = -fa; ga = -ga; } Q += e(aa + fa * 10, ba + ga * 10, b(R.cotas[Z - 1], 0)); }
+}
+P += X + 14;
+Q += '<line x1="4" y1="' + c(P) + '" x2="' + c(O - 4) + '" y2="' + c(P) + '" stroke="#dde2e8"/>'; P += 4;
+});
+Q += e(8, P + 14, "Medidas em cm, no eixo da barra. Pino de dobramento: 5 vezes a bitola.", ' text-anchor="start"'); P += 22;
+return d(O, P, Q, "Ferros dobrados, um por um");
+}
+function F(J) {
+var K = J.tipo === "degraus", L = J.L, M = J.h, N = 420 / L, O = 50, P = 420 + 2 * O, Q = 50, R = Math.max(14, M * N), S = Q + R + 80;
+var T = '<rect x="' + O + '" y="' + Q + '" width="420" height="' + c(R) + '" fill="#dbe2ea" stroke="#1d2733"/>';
+T += '<rect x="' + (O - 18) + '" y="' + (Q - 14) + '" width="18" height="' + c(R + 40) + '" fill="#8b97a6"/>';
+if (!K) T += '<rect x="' + (O + 420) + '" y="' + (Q - 14) + '" width="18" height="' + c(R + 40) + '" fill="#8b97a6"/>';
+var U = J.armadura, V = K ? Q + R * J.cob / M : Q + R - R * J.cob / M;
+if (U) T += '<line x1="' + (O - (K ? 16 : 6)) + '" y1="' + c(V) + '" x2="' + (O + 420 + (K ? -6 : 6)) + '" y2="' + c(V) + '" stroke="#c0392b" stroke-width="2.5"/>' +
+e(O + 210, K ? Q - 8 : Q + R + 18, K ? U.n + " Ø" + f(U.phi) + " em cima, em cada degrau" : "Ø" + f(U.phi) + " c/ " + b(U.s, 1) + " (embaixo, na largura)");
+if (K) T += '<line x1="' + (O + 420) + '" y1="10" x2="' + (O + 420) + '" y2="' + (Q - 4) + '" stroke="#1d2733"/><polygon points="' + (O + 420) + "," + Q + " " + (O + 415) + "," + (Q - 10) + " " + (O + 425) + "," + (Q - 10) + '" fill="#1d2733"/>' + e(O + 410, 20, "2,5 kN", ' text-anchor="end"');
+T += e(O + 210, S - 30, (K ? "Balanço " : "Vão ") + b(L / 100, 2) + " m · " + (K ? "degrau " + b(J.p, 0) + " × " + b(M, 0) + " cm" : "laje " + b(M, 0) + " cm"));
+if (J.distribuicao) T += e(O + 210, S - 12, "Distribuição (ao longo da escada): Ø" + f(J.distribuicao.phi) + " c/ " + b(J.distribuicao.s, 1));
+return d(P, S, T, K ? "Degrau em balanço" : "Corte na largura");
+}
+function G(J) {
+var K = J.L / 100, L = [], M, N = 60, O = J.M, P = J.tipo === "degraus";
+var Q = 520, R = 190, S = 40, T = (Q - 2 * S) / K, U = 110 / (O || 1);
+for (M = 0; M <= N; M++) {
+var V = K * M / N, W;
+if (P) W = O * Math.pow((K - V) / K, J.ponta ? 1 : 2);
+else if (J.tipo === "transversal") W = 4 * O * V * (K - V) / (K * K);
+else {
+var X = 0, Y = 0; J.trechos.forEach(function ($) { var aa = 1.4 * $.p * ($.x1 - $.x0); Y += aa; X += aa * (K - ($.x0 + $.x1) / 2) / K; });
+W = X * V; J.trechos.forEach(function ($) { var aa = Math.min($.x1, V) - $.x0; if (aa > 0) W -= 1.4 * $.p * aa * (V - $.x0 - aa / 2); });
+}
+L.push(c(S + V * T) + "," + c(40 + (P ? -W : W) * U + (P ? 110 : 0)));
+}
+var Z = P ? 150 : 40;
+var _ = '<polygon points="' + S + "," + Z + " " + L.join(" ") + " " + (Q - S) + "," + Z + '" fill="#cfe0f3" stroke="#1b4f8a"/><line x1="' + S + '" y1="' + Z + '" x2="' + (Q - S) + '" y2="' + Z + '" stroke="#1d2733"/>';
+_ += e(Q / 2, 20, "Momento de cálculo: máximo " + b(O, 2) + (P ? " kN·m por degrau" : " kN·m por metro"));
+return d(Q, R, _, "Momento fletor");
+}
+function H(J) {
+var K = [J.tipo === "longitudinal" ? { titulo: "Corte com as barras", svg: B(J) } : { titulo: J.tipo === "degraus" ? "Degrau engastado" : "Corte na largura", svg: F(J) }];
+var L = E(J); if (L) K.push({ titulo: "Ferros dobrados, um por um", svg: L });
+var M = J.tipo === "longitudinal" ? D(J) : null; if (M) K.push({ titulo: "Dobras nos encontros (contra a trinca)", svg: M });
+K.push({ titulo: "Diagrama de momento", svg: G(J) });
+return K;
+}
+var I = { geometria: g, yBaixo: h, barraBaixo: i, barrasBaixo: n, barrasCima: o, detalhar: v, ancora: k, ferros: E, encontros: D, figuras: H, corteLongitudinal: B, corteLargura: F, momento: G };
+a.ConcEscadaDesenho = I;
+if (typeof module !== "undefined" && module.exports) module.exports = I;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

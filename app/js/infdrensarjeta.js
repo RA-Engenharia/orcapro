@@ -1,235 +1,191 @@
-/* =====================================================================
- * infdrensarjeta.js — SARJETA E BOCA DE LOBO (INF-6, NativBIM Infra). Motor PURO, ES5, sem DOM, Node-testavel.
- *
- * FISICA (SI; Ku do HEC-22 em unidades SI; T = largura de alagamento = "spread", Sx = declividade transversal do pavimento, SL = longitudinal, n = Manning, W = largura da sarjeta rebaixada, a = rebaixo):
- *   SARJETA UNIFORME (Izzard):  Q = (Ku/n) Sx^(5/3) SL^(1/2) T^(8/3),  Ku = 0,376.            HEC-22 4a ed. eq. 5.2, p. 47 (os expoentes impressos 1,67 e 2,67 sao 5/3 e 8/3).
- *       O IPR-724 (eq. 6.01, p. 280) escreve o mesmo com Z = 1/Sx e y = Sx T:  Q = 0,375 y^(8/3) Z I^(1/2) / n  — identico (0,375 x 0,376).
- *   SARJETA COMPOSTA (rebaixada W, com Sw = Sx + a/W):  Q = Qs / (1 - Eo), Qs = Izzard com Ts = T - W, e a razao do fluxo na parte rebaixada
- *       Eo = 1 / (1 + (Sw/Sx) / ((1 + (Sw/Sx)/(T/W - 1))^(8/3) - 1)).       HEC-22 eq. 5.5 a 5.8, p. 48-49.  Aqui escrita na forma ESTAVEL (sem 0/0 em T = W):
- *       Q = c W^(8/3) [ (u + K)^(8/3) + (K - 1) u^(8/3) ] / K,   c = (Ku/n) Sx^(5/3) SL^(1/2),  K = Sw/Sx,  u = T/W - 1.    Em T <= W toda a agua esta no trecho rebaixado: Izzard com Sw.
- *   Profundidade no meio-fio: y = Sx T + a (T > W) ou Sw T (T <= W). Velocidade media: V = Q/A (A = area molhada; HEC-22 eq. 5.3, p. 47).
- *   BOCA DE LOBO EM DECLIVE (HEC-22 cap. 7, 4a ed.):
- *     grelha:  Eo = 1 - (1 - W/T)^(8/3) (eq. 7.3, p. 92; sarjeta composta usa a eq. 5.7);  Rf = 1 - Ku (V - Vo) <= 1, Ku = 0,295 (eq. 7.5, p. 92, SI);  Rs = 1/(1 + Ku V^1,8/(Sx L^2,3)), Ku = 0,0828 (eq. 7.6, p. 93, SI);
- *              E = Rf Eo + Rs (1 - Eo)  (eq. 7.7, p. 94).  Vo = velocidade de "splash-over" da grelha: Figura 7.8 (p. 93, GRAFICO): ENTRADA do projetista (js/infdrentabelas.js traz so os pontos conferidos nos exemplos).
- *     guia (abertura no meio-fio): LT = Ku Q^0,42 SL^0,3 (1/(n Se))^0,6, Ku = 0,817 (eq. 7.10-7.12, p. 96-97; Se = Sx + (a/W) Eo na sarjeta rebaixada, eq. 7.11);  E = 1 - (1 - L/LT)^1,8 se L < LT, senao 1 (eq. 7.13, p. 97).
- *     combinada de MESMO comprimento: capacidade da grelha sozinha (HEC-22 7.2.4, p. 100). A "sweeper" nao esta implementada.
- *     Capacidade adotada = eficiencia teorica x fator de reducao: IPR-724 Tabela 46 (p. 303): o fator e ENTRADA (padrao editavel em js/infdrentabelas.js).
- *   BOCA DE LOBO EM PONTO BAIXO (sag):  guia: vertedor Q/L = 1,703 y^1,5 para y/h <= 1 e orificio Q/L = 3,101 h^1,5 (y'/h)^0,5, y' = y - h/2, para y/h >= 2; entre 1 e 2 vale o MENOR dos dois (HEC-22 p. 105 e
- *       IPR-724 eq. 6.07-6.08, p. 285-287).  grelha: o menor entre vertedor Q = Cw raiz(2g) P d^1,5 (Cw 0,37; P = L + 2 W) e orificio Q = Co Ag raiz(2 g d) (Co 0,67) (HEC-22 eq. 7.14-7.15, p. 106).
- * ENTRADAS SEM FONTE LIDA (o motor recusa/pendencia): a IDF e o tempo de retorno, a largura de alagamento admissivel (Tabela 5.1 do HEC-22 e so exemplo), o Vo da grelha, o tempo de entrada (IPR-724 Tabela 48 e padrao editavel).
- * POSICIONAMENTO AUTOMATICO: caminha a sarjeta de montante para jusante acumulando a vazao (racional com a faixa de contribuicao), e SUGERE a boca onde o alagamento chega ao limite (a vazao e interpolada: a boca
- * fica EXATAMENTE onde T = limite). Nao aplica nada no desenho: devolve a lista. O desvio (vazao que passa) segue para a proxima boca; ponto baixo recebe boca obrigatoria.
- * SIMPLIFICACAO DECLARADA: a intensidade de chuva usa o tc de toda a sarjeta a montante (tc de entrada + tempo de percurso na sarjeta desde o topo do trecho) e a vazao de desvio entra congelada: e o lado conservador.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var KU = 0.376, G = 9.80665;
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function D() { return global.InfDren || (typeof require === "function" ? require("./infdren.js") : null); }
-  function TB() { return global.InfDrenTabelas || (typeof require === "function" ? require("./infdrentabelas.js") : null); }
-
-  /* ---------------------------------------------------------------- sarjeta */
-  /* g = { n, Sx, SL, W (m; 0 = uniforme), a (m; rebaixo) } */
-  function Sw(g) { return num(g.W, 0) > 0 ? g.Sx + num(g.a, 0) / g.W : g.Sx; }
-  function qUniforme(n, Sx, SL, T) { return KU / n * Math.pow(Sx, 5 / 3) * Math.sqrt(SL) * Math.pow(T, 8 / 3); }
-  function composta(g) { return num(g.W, 0) > 0 && num(g.a, 0) > 1e-9; }
-  function vazao(g, T) {
-    if (!(T > 0)) return 0;
-    if (!composta(g)) return qUniforme(g.n, g.Sx, g.SL, T);
-    var W = g.W, sw = Sw(g);
-    if (T <= W) return qUniforme(g.n, sw, g.SL, T);
-    var K = sw / g.Sx, u = T / W - 1, c = KU / g.n * Math.pow(g.Sx, 5 / 3) * Math.sqrt(g.SL);
-    return c * Math.pow(W, 8 / 3) * (Math.pow(u + K, 8 / 3) + (K - 1) * Math.pow(u, 8 / 3)) / K;
-  }
-  /* razao do fluxo na parte rebaixada (eq. 5.7 de HEC-22) */
-  function eoComposta(g, T) {
-    var W = g.W, K = Sw(g) / g.Sx; if (!(T > W)) return 1;
-    var u = T / W - 1; return 1 / (1 + K / (Math.pow(1 + K / u, 8 / 3) - 1));
-  }
-  /* largura de alagamento para a vazao Q (bissecao: Q cresce com T) */
-  function espalhamento(g, Q) {
-    if (!(Q > 0)) return 0;
-    var lo = 0, hi = 1, k; while (vazao(g, hi) < Q && hi < 1e4) hi *= 2;
-    for (k = 0; k < 200; k++) { var m = (lo + hi) / 2; if (vazao(g, m) < Q) lo = m; else hi = m; }
-    return (lo + hi) / 2;
-  }
-  function profundidade(g, T) { return composta(g) ? (T <= g.W ? Sw(g) * T : g.Sx * T + num(g.a, 0)) : g.Sx * T; }
-  function areaMolhada(g, T) {
-    if (!(T > 0)) return 0;
-    if (!composta(g)) return 0.5 * g.Sx * T * T;
-    var W = g.W, sw = Sw(g); if (T <= W) return 0.5 * sw * T * T;
-    var Ts = T - W, yj = g.Sx * Ts, yc = yj + sw * W; return 0.5 * Ts * yj + W * (yj + yc) / 2;
-  }
-  function estado(g, T) { var Q = vazao(g, T), A = areaMolhada(g, T); return { T: T, Q: Q, y: profundidade(g, T), A: A, V: A > 0 ? Q / A : 0 }; }
-  /* largura maxima admitida: o menor entre o limite informado e o que enche o meio-fio (altura h) */
-  function limiteT(g, Tadm, h) {
-    var T = Tadm;
-    if (num(h, null) != null && h > 0) {
-      var lo = 0, hi = Math.max(T, 1) * 4, k; if (profundidade(g, hi) < h) return T;
-      for (k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (profundidade(g, m) < h) lo = m; else hi = m; }
-      T = Math.min(T, (lo + hi) / 2);
-    }
-    return T;
-  }
-
-  /* ---------------------------------------------------------------- boca de lobo em declive */
-  function eoGrelha(g, T, Wg) {
-    if (composta(g) && Math.abs(Wg - g.W) < 1e-6) return eoComposta(g, T);
-    return 1 - Math.pow(Math.max(0, 1 - Wg / T), 8 / 3);
-  }
-  function vo(b) { return num(b.Vo, null); }
-  /* Retorna { E (teorica), fator (reducao), Ead (adotada), Qi, Qb, detalhe, pend } para a vazao Q na sarjeta g */
-  function captura(b, g, Q, local) {
-    var T = espalhamento(g, Q), e = estado(g, T), pend = [], E = 0, det = {}, tipo = b.tipo || "guia";
-    if (!(Q > 0)) return { E: 0, Ead: 0, fator: 1, Qi: 0, Qb: 0, T: 0, V: 0, y: 0, detalhe: {}, pend: [] };
-    if (tipo === "grelha" || tipo === "combinada") {
-      var Wg = num(b.Wg, num(g.W, 0.6)), L = num(b.L, NaN), v0 = vo(b);
-      if (!(L > 0)) pend.push("Informar o comprimento da grelha.");
-      if (v0 == null) pend.push("Informar a velocidade de splash-over Vo da grelha (HEC-22 Figura 7.8, p. 93): sem Vo a eficiencia de grelha nao e calculada.");
-      if (!pend.length) {
-        var Eo = Wg >= T ? 1 : eoGrelha(g, T, Wg), Rf = Math.min(1, 1 - 0.295 * (e.V - v0)), Rs = 1 / (1 + 0.0828 * Math.pow(e.V, 1.8) / (g.Sx * Math.pow(L, 2.3)));
-        if (Rf < 0) Rf = 0; E = Rf * Eo + Rs * (1 - Eo); det = { Eo: Eo, Rf: Rf, Rs: Rs, V: e.V, Vo: v0, L: L, Wg: Wg };
-      }
-    } else {
-      var Lg = num(b.L, NaN); if (!(Lg > 0)) pend.push("Informar o comprimento da abertura (guia).");
-      if (!pend.length) {
-        var Se = composta(g) ? g.Sx + num(g.a, 0) / g.W * eoComposta(g, T) : g.Sx, LT = 0.817 * Math.pow(Q, 0.42) * Math.pow(g.SL, 0.3) * Math.pow(1 / (g.n * Se), 0.6);
-        E = Lg >= LT ? 1 : 1 - Math.pow(1 - Lg / LT, 1.8); det = { LT: LT, Se: Se, L: Lg };
-      }
-    }
-    var fator = num(b.reducao, null); if (fator == null) { var t = TB(); fator = t ? t.reducaoBL(local === "baixo" ? "baixo" : "intermediario", tipo) : null; if (fator == null) fator = 1; }
-    var Ead = Math.min(1, E * fator);
-    return { E: E, fator: fator, Ead: Ead, Qi: Ead * Q, Qb: Q - Ead * Q, T: T, V: e.V, y: e.y, detalhe: det, pend: pend };
-  }
-
-  /* ---------------------------------------------------------------- boca de lobo em ponto baixo */
-  /* capacidade (m3/s) com a lamina y (m) no meio-fio / sobre a grelha */
-  function capacidadeSag(b, y) {
-    if (!(y > 0)) return 0; var tipo = b.tipo || "guia";
-    if (tipo === "grelha" || tipo === "combinada") {
-      var L = num(b.L, 0), Wg = num(b.Wg, 0.6), abert = num(b.abertura, 0.8), P = L + 2 * Wg, Ag = abert * L * Wg;
-      var qw = 0.37 * Math.sqrt(2 * G) * P * Math.pow(y, 1.5), qo = 0.67 * Ag * Math.sqrt(2 * G * y); return Math.min(qw, qo);
-    }
-    var Lg = num(b.L, 0), h = num(b.h, 0.15), r = y / h, qwv = 1.703 * Lg * Math.pow(y, 1.5), yp = y - h / 2, qov = yp > 0 ? 3.101 * Lg * Math.pow(h, 1.5) * Math.sqrt(yp / h) : 0;
-    if (r <= 1) return qwv; if (r >= 2) return qov; return Math.min(qwv, qov);
-  }
-  function profundidadeSag(b, Q) {
-    if (!(Q > 0)) return 0; var lo = 0, hi = 0.05, k; while (capacidadeSag(b, hi) < Q && hi < 50) hi *= 2;
-    for (k = 0; k < 200; k++) { var m = (lo + hi) / 2; if (capacidadeSag(b, m) < Q) lo = m; else hi = m; }
-    return (lo + hi) / 2;
-  }
-  /* largura de alagamento para a lamina y no ponto baixo */
-  function espalhamentoSag(g, y) {
-    if (composta(g)) { var yg = Sw(g) * g.W; return y <= yg ? y / Sw(g) : g.W + (y - yg) / g.Sx; }
-    return y / g.Sx;
-  }
-  function comprimentoSag(b, g, Q, Tlim) {   /* menor comprimento (m) que mantem o alagamento no limite no ponto baixo */
-    var yLim = profundidade(g, Tlim), lo = 0.1, hi = 40, k; var f = function (L) { var bb = Object.assign({}, b, { L: L }); return capacidadeSag(bb, yLim); };
-    if (f(hi) < Q) return null; for (k = 0; k < 100; k++) { var m = (lo + hi) / 2; if (f(m) < Q) lo = m; else hi = m; }
-    return (lo + hi) / 2;
-  }
-
-  /* ---------------------------------------------------------------- calha: caminho do fluxo ao longo da via */
-  /* calha = { id, lado, pts:[{s,x,z,y}] (greide na borda; y = cota), Sx, W, a, n, h, largContrib (m), C, tEntrada (min) } */
-  function posAt(pts, s) {
-    var i; for (i = 0; i + 1 < pts.length; i++) if (s <= pts[i + 1].s + 1e-9) { var f = pts[i + 1].s > pts[i].s ? (s - pts[i].s) / (pts[i + 1].s - pts[i].s) : 0; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * f, z: pts[i].z + (pts[i + 1].z - pts[i].z) * f, y: pts[i].y + (pts[i + 1].y - pts[i].y) * f }; }
-    var u = pts[pts.length - 1]; return { x: u.x, z: u.z, y: u.y };
-  }
-  function secoes(pts, slMin) {
-    var segs = [], i, avisos = [];
-    for (i = 0; i + 1 < pts.length; i++) {
-      var ds = pts[i + 1].s - pts[i].s; if (!(ds > 1e-9)) continue; var sl = (pts[i].y - pts[i + 1].y) / ds, dir = sl > 0 ? 1 : -1, baixa = Math.abs(sl) < slMin;
-      segs.push({ s0: pts[i].s, s1: pts[i + 1].s, SL: Math.max(Math.abs(sl), slMin), dir: dir, plana: baixa });
-    }
-    var out = [];
-    segs.forEach(function (sg) { var u = out[out.length - 1]; if (u && u.dir === sg.dir) { u.segs.push(sg); u.s1 = sg.s1; } else out.push({ dir: sg.dir, s0: sg.s0, s1: sg.s1, segs: [sg] }); });
-    return out;
-  }
-
-  /* varrer: percorre a calha. p = { idf, Tr, tcMin, Tadm, boca, bocasFixas:[{s,tipo,L,...}], colocar (true), passo (m, 0,5), slMin (0,0005), bocaNoFim (true), espMin (1) } */
-  function varrer(calha, p) {
-    p = p || {}; var avisos = [], pend = [], bocas = [], perfil = [], dren = D(), passo = Math.max(0.1, num(p.passo, 0.5)), slMin = num(p.slMin, 0.0005), espMin = num(p.espMin, 1);
-    var Tadm = num(p.Tadm, NaN), pts = arr(calha.pts);
-    if (pts.length < 2) return { ok: false, motivo: "Calha sem pontos.", avisos: avisos, pendencias: pend };
-    if (!fin(Tadm) || !(Tadm > 0)) pend.push("Informar a largura de alagamento admissivel (m) para a sarjeta (norma municipal; a Tabela 5.1 do HEC-22 e so exemplo).");
-    pend = pend.concat(dren.pendenciasChuva(p.idf, p.Tr));
-    ["n", "Sx"].forEach(function (k) { if (!(num(calha[k], 0) > 0)) pend.push("Calha " + calha.id + ": informar " + (k === "n" ? "o Manning da sarjeta (HEC-22 Tabela 5.3, p. 47)" : "a declividade transversal Sx") + "."); });
-    if (!(num(calha.largContrib, 0) > 0)) pend.push("Calha " + calha.id + ": informar a largura de contribuicao (m) ao longo da sarjeta.");
-    if (!fin(num(calha.C, NaN))) pend.push("Calha " + calha.id + ": informar o coeficiente de escoamento C da faixa de contribuicao.");
-    if (!fin(num(calha.tEntrada, NaN))) pend.push("Calha " + calha.id + ": informar o tempo de entrada (min) (IPR-724 Tabela 48, p. 303, e padrao editavel).");
-    if (pend.length) return { ok: false, motivo: pend[0], avisos: avisos, pendencias: pend };
-    var secs = secoes(pts, slMin), colocar = p.colocar !== false, tcMin = num(p.tcMin, 0), fixas = arr(p.bocasFixas).slice().sort(function (a, b) { return a.s - b.s; }), usadas = {};
-    var bocaPad = p.boca || { tipo: "guia", L: 1.0, h: 0.15 };
-    var sagQ = {};   /* vazao que chega a cada ponto baixo, por posicao */
-    var viol = [], nId = 0, passagemTot = 0;
-    function iEm(tc) { return dren.intensidade(p.idf, Number(p.Tr), Math.max(tc, tcMin, 0.01)); }
-    function Qdesvio(frozen, C, i, A) { return frozen + C * i * (A / 1e4) / 360; }
-    function gDe(sl) { return { n: calha.n, Sx: calha.Sx, SL: sl, W: num(calha.W, 0), a: num(calha.a, 0) }; }
-    function criar(s, boca, local, qApp, g, motivo, ref) {
-      var c = captura(boca, g, qApp, local), pos = posAt(pts, s);
-      var b = { id: calha.id + "-BL" + (++nId), calha: calha.id, lado: calha.lado, s: s, x: pos.x, z: pos.z, y: pos.y, tipo: boca.tipo || "guia", L: num(boca.L, null), Wg: num(boca.Wg, null), h: num(boca.h, null), local: local, Qapp: qApp, E: c.E, fator: c.fator, Ead: c.Ead, Qi: c.Qi, Qb: c.Qb,
-        T: c.T, V: c.V, y2: c.y, SL: g.SL, motivo: motivo, detalhe: c.detalhe, fixa: !!ref, pend: c.pend, g: { n: g.n, Sx: g.Sx, SL: g.SL, W: g.W, a: g.a } };   /* g: a sarjeta onde a boca fica, para a captacao em declive no acoplamento dinamico */
-      c.pend.forEach(function (q) { if (pend.indexOf(q) < 0) pend.push(q); });
-      bocas.push(b); return b;
-    }
-    secs.forEach(function (sec, si) {
-      var dir = sec.dir, ini = dir > 0 ? sec.s0 : sec.s1, fim = dir > 0 ? sec.s1 : sec.s0;
-      var Qb = 0, A = 0, tc = num(calha.tEntrada, 10), ult = -1e9, sa = ini, Qult = 0, guarda = 0;
-      var proxSeg = function (s) { var r = sec.segs[0], q; for (q = 0; q < sec.segs.length; q++) if (s >= sec.segs[q].s0 - 1e-9 && s <= sec.segs[q].s1 + 1e-9) { r = sec.segs[q]; break; } return r; };
-      while (Math.abs(fim - sa) > 1e-9 && guarda++ < 200000) {
-        var pl = Math.min(passo, Math.abs(fim - sa)), sb = sa + dir * pl;
-        var fx = fixas.filter(function (f) { return !usadas[f.s] && ((dir > 0 && f.s > sa + 1e-9 && f.s <= sb + 1e-9) || (dir < 0 && f.s < sa - 1e-9 && f.s >= sb - 1e-9)); })[0];
-        if (fx) { sb = fx.s; pl = Math.abs(sb - sa); }
-        var sm = (sa + sb) / 2, sg = proxSeg(sm), g = gDe(sg.SL), TL = limiteT(g, Tadm, calha.h), C = num(calha.C, 0.9);
-        var dA = num(calha.largContrib, 0) * pl, i = iEm(tc), Qcap = vazao(g, TL), Q0 = Qdesvio(Qb, C, i, A), Qfim = Qdesvio(Qb, C, i, A + dA);
-        function avancaTc(Qr) { tc += pl / Math.max(0.05, estado(g, espalhamento(g, Math.max(Qr, 1e-9))).V) / 60; }
-        if (fx) {
-          usadas[fx.s] = 1; var b0 = criar(fx.s, Object.assign({}, bocaPad, fx), "intermediario", Qfim, g, "boca existente (verificacao)", true);
-          avancaTc(Qfim); Qb = b0.Qb; A = 0; ult = fx.s; sa = sb; Qult = Qb; continue;
-        }
-        if (Qfim > Qcap * (1 + 1e-9) && colocar && Math.abs(sa - ult) >= espMin - 1e-9) {
-          /* a boca fica onde Q = Qcap (Q cresce linear com a area dentro do passo) */
-          var fr = Qfim > Q0 ? Math.max(0, Math.min(1, (Qcap - Q0) / (Qfim - Q0))) : 0, sx = sa + dir * pl * fr;
-          var bl = criar(sx, bocaPad, "intermediario", Qcap, g, "alagamento chegou ao limite de " + Tadm.toFixed(2) + " m", null);
-          if (bl.Qb >= Qcap * (1 - 1e-6)) avisos.push("Boca " + bl.id + ": a eficiencia e tao baixa que o desvio ja enche a sarjeta; aumentar a abertura/comprimento ou a depressao (a boca atual nao fecha sozinha).");
-          Qb = bl.Qb; A = num(calha.largContrib, 0) * Math.abs(sb - sx); ult = sx;
-          Qult = Qdesvio(Qb, C, i, A); avancaTc(Qult); perfil.push({ s: sb, Q: Qult, T: espalhamento(g, Qult), V: 0 }); sa = sb; continue;
-        }
-        A += dA; var Qc = Qdesvio(Qb, C, i, A), Tc = espalhamento(g, Qc), est = estado(g, Tc);
-        avancaTc(Qc); Qult = Qc;
-        if (Tc > TL + 1e-9) { var uv = viol[viol.length - 1]; if (uv && Math.abs(uv.s1 - sa) < 1e-6) { uv.s1 = sb; uv.Tmax = Math.max(uv.Tmax, Tc); } else viol.push({ s0: Math.min(sa, sb), s1: Math.max(sa, sb), Tmax: Tc, limite: TL }); }
-        perfil.push({ s: sb, Q: Qc, T: Tc, V: est.V }); sa = sb;
-      }
-      /* fim da secao: ponto baixo (a vizinha escoa para o mesmo ponto) ou fim do corredor */
-      var viz = secs[si + dir], gF = gDe(proxSeg(fim).SL);
-      if (viz && viz.dir === -dir) { var kq = fim.toFixed(3); sagQ[kq] = sagQ[kq] || { s: fim, Q: 0, g: gF }; sagQ[kq].Q += Qult; }
-      else if (!viz) {
-        if (Qult > 1e-6 && p.bocaNoFim !== false && colocar && Math.abs(fim - ult) >= espMin - 1e-9) { var bf = criar(fim, bocaPad, "fim", Qult, gF, "fim da sarjeta: ha vazao de passagem", null); Qult = bf.Qb; }
-        passagemTot += Qult;
-      }
-    });
-    /* pontos baixos */
-    Object.keys(sagQ).forEach(function (kk) {
-      var sq = sagQ[kk], boca = Object.assign({}, bocaPad); var fixa = fixas.filter(function (f) { return Math.abs(f.s - sq.s) < 1e-6; })[0]; if (fixa) boca = Object.assign(boca, fixa);
-      var y = profundidadeSag(boca, sq.Q), T = espalhamentoSag(sq.g, y), pos = posAt(pts, sq.s), TL = limiteT(sq.g, Tadm, calha.h);
-      var fatorSag = num(boca.reducao, null); if (fatorSag == null) { var tt = TB(); fatorSag = tt ? tt.reducaoBL("baixo", boca.tipo === "combinada" ? "combinada" : (boca.tipo || "guia")) : 1; if (fatorSag == null) fatorSag = 1; }
-      var qNec = sq.Q / fatorSag;   /* a capacidade teorica precisa ser Q / fator para sobrar a margem da Tabela 46 */
-      var ySag = profundidadeSag(boca, qNec), Tsag = espalhamentoSag(sq.g, ySag), Ln = comprimentoSag(boca, sq.g, qNec, TL);
-      var b = { id: calha.id + "-BL" + (++nId), calha: calha.id, lado: calha.lado, s: sq.s, x: pos.x, z: pos.z, y: pos.y, tipo: boca.tipo || "guia", L: num(boca.L, null), Wg: num(boca.Wg, null), h: num(boca.h, null), local: "baixo", Qapp: sq.Q, E: 1, fator: fatorSag, Ead: 1, Qi: sq.Q, Qb: 0,
-        T: Tsag, V: 0, y2: ySag, SL: sq.g.SL, motivo: "ponto baixo da sarjeta (boca obrigatoria)", detalhe: { y: ySag, yTeorica: y, T: Tsag, Lnecessario: Ln, yLimite: profundidade(sq.g, TL) }, fixa: !!fixa, pend: [] };
-      if (Tsag > TL + 1e-9) { b.excede = true; avisos.push("Ponto baixo em s = " + sq.s.toFixed(1) + " m (" + calha.id + "): alagamento " + Tsag.toFixed(2) + " m acima do limite de " + TL.toFixed(2) + " m" + (Ln ? "; comprimento necessario " + Ln.toFixed(2) + " m" : "; nenhuma abertura de ate 40 m fecha: dobrar a boca ou usar bocas flanqueadoras (HEC-22 7.4.3)") + "."); }
-      bocas.push(b);
-    });
-    bocas.sort(function (a, b2) { return a.s - b2.s; });
-    var res = { ok: true, calha: calha.id, bocas: bocas, perfil: perfil, violacoes: viol, passagem: passagemTot, avisos: avisos, pendencias: pend, limiteT: Tadm,
-      resumo: { n: bocas.length, nBaixo: bocas.filter(function (x) { return x.local === "baixo"; }).length, QcaptadoTotal: bocas.reduce(function (s, x) { return s + x.Qi; }, 0) } };
-    return res;
-  }
-
-  var Sar = { VERSAO: 1, KU: KU, vazao: vazao, espalhamento: espalhamento, profundidade: profundidade, areaMolhada: areaMolhada, estado: estado, eoComposta: eoComposta, limiteT: limiteT, qUniforme: qUniforme, Sw: Sw,
-    captura: captura, capacidadeSag: capacidadeSag, profundidadeSag: profundidadeSag, espalhamentoSag: espalhamentoSag, comprimentoSag: comprimentoSag, varrer: varrer, posAt: posAt, secoes: secoes };
-  global.InfDrenSarjeta = Sar;
-  if (typeof module !== "undefined" && module.exports) module.exports = Sar;
+/*RA:89634c361b899e12b33489f248be6562:67c9c0a562d311b7b102dc22e13c425a*/
+(function (a) {
+"use strict";
+var b = 0.376, c = 9.80665;
+function d(D) { return typeof D === "number" && isFinite(D); }
+function e(D, E) { if (D == null || D === "") return E; var F = Number(D); return isFinite(F) ? F : E; }
+function f(D) { return Array.isArray(D) ? D : []; }
+function g() { return a.InfDren || (typeof require === "function" ? require("./infdren.js") : null); }
+function h() { return a.InfDrenTabelas || (typeof require === "function" ? require("./infdrentabelas.js") : null); }
+function i(D) { return e(D.W, 0) > 0 ? D.Sx + e(D.a, 0) / D.W : D.Sx; }
+function j(D, E, F, G) { return b / D * Math.pow(E, 5 / 3) * Math.sqrt(F) * Math.pow(G, 8 / 3); }
+function k(D) { return e(D.W, 0) > 0 && e(D.a, 0) > 1e-9; }
+function l(D, E) {
+if (!(E > 0)) return 0;
+if (!k(D)) return j(D.n, D.Sx, D.SL, E);
+var F = D.W, G = i(D);
+if (E <= F) return j(D.n, G, D.SL, E);
+var H = G / D.Sx, I = E / F - 1, J = b / D.n * Math.pow(D.Sx, 5 / 3) * Math.sqrt(D.SL);
+return J * Math.pow(F, 8 / 3) * (Math.pow(I + H, 8 / 3) + (H - 1) * Math.pow(I, 8 / 3)) / H;
+}
+function m(D, E) {
+var F = D.W, G = i(D) / D.Sx; if (!(E > F)) return 1;
+var H = E / F - 1; return 1 / (1 + G / (Math.pow(1 + G / H, 8 / 3) - 1));
+}
+function n(D, E) {
+if (!(E > 0)) return 0;
+var F = 0, G = 1, H; while (l(D, G) < E && G < 1e4) G *= 2;
+for (H = 0; H < 200; H++) { var I = (F + G) / 2; if (l(D, I) < E) F = I; else G = I; }
+return (F + G) / 2;
+}
+function o(D, E) { return k(D) ? (E <= D.W ? i(D) * E : D.Sx * E + e(D.a, 0)) : D.Sx * E; }
+function p(D, E) {
+if (!(E > 0)) return 0;
+if (!k(D)) return 0.5 * D.Sx * E * E;
+var F = D.W, G = i(D); if (E <= F) return 0.5 * G * E * E;
+var H = E - F, I = D.Sx * H, J = I + G * F; return 0.5 * H * I + F * (I + J) / 2;
+}
+function q(D, E) { var F = l(D, E), G = p(D, E); return { T: E, Q: F, y: o(D, E), A: G, V: G > 0 ? F / G : 0 }; }
+function r(D, E, F) {
+var G = E;
+if (e(F, null) != null && F > 0) {
+var H = 0, I = Math.max(G, 1) * 4, J; if (o(D, I) < F) return G;
+for (J = 0; J < 100; J++) { var K = (H + I) / 2; if (o(D, K) < F) H = K; else I = K; }
+G = Math.min(G, (H + I) / 2);
+}
+return G;
+}
+function s(D, E, F) {
+if (k(D) && Math.abs(F - D.W) < 1e-6) return m(D, E);
+return 1 - Math.pow(Math.max(0, 1 - F / E), 8 / 3);
+}
+function t(D) { return e(D.Vo, null); }
+function u(D, E, F, G) {
+var H = n(E, F), I = q(E, H), J = [], K = 0, L = {}, M = D.tipo || "guia";
+if (!(F > 0)) return { E: 0, Ead: 0, fator: 1, Qi: 0, Qb: 0, T: 0, V: 0, y: 0, detalhe: {}, pend: [] };
+if (M === "grelha" || M === "combinada") {
+var N = e(D.Wg, e(E.W, 0.6)), O = e(D.L, NaN), P = t(D);
+if (!(O > 0)) J.push("Informar o comprimento da grelha.");
+if (P == null) J.push("Informar a velocidade de splash-over Vo da grelha (HEC-22 Figura 7.8, p. 93): sem Vo a eficiencia de grelha nao e calculada.");
+if (!J.length) {
+var Q = N >= H ? 1 : s(E, H, N), R = Math.min(1, 1 - 0.295 * (I.V - P)), S = 1 / (1 + 0.0828 * Math.pow(I.V, 1.8) / (E.Sx * Math.pow(O, 2.3)));
+if (R < 0) R = 0; K = R * Q + S * (1 - Q); L = { Eo: Q, Rf: R, Rs: S, V: I.V, Vo: P, L: O, Wg: N };
+}
+} else {
+var T = e(D.L, NaN); if (!(T > 0)) J.push("Informar o comprimento da abertura (guia).");
+if (!J.length) {
+var U = k(E) ? E.Sx + e(E.a, 0) / E.W * m(E, H) : E.Sx, V = 0.817 * Math.pow(F, 0.42) * Math.pow(E.SL, 0.3) * Math.pow(1 / (E.n * U), 0.6);
+K = T >= V ? 1 : 1 - Math.pow(1 - T / V, 1.8); L = { LT: V, Se: U, L: T };
+}
+}
+var W = e(D.reducao, null); if (W == null) { var X = h(); W = X ? X.reducaoBL(G === "baixo" ? "baixo" : "intermediario", M) : null; if (W == null) W = 1; }
+var Y = Math.min(1, K * W);
+return { E: K, fator: W, Ead: Y, Qi: Y * F, Qb: F - Y * F, T: H, V: I.V, y: I.y, detalhe: L, pend: J };
+}
+function v(D, E) {
+if (!(E > 0)) return 0; var F = D.tipo || "guia";
+if (F === "grelha" || F === "combinada") {
+var G = e(D.L, 0), H = e(D.Wg, 0.6), I = e(D.abertura, 0.8), J = G + 2 * H, K = I * G * H;
+var L = 0.37 * Math.sqrt(2 * c) * J * Math.pow(E, 1.5), M = 0.67 * K * Math.sqrt(2 * c * E); return Math.min(L, M);
+}
+var N = e(D.L, 0), O = e(D.h, 0.15), P = E / O, Q = 1.703 * N * Math.pow(E, 1.5), R = E - O / 2, S = R > 0 ? 3.101 * N * Math.pow(O, 1.5) * Math.sqrt(R / O) : 0;
+if (P <= 1) return Q; if (P >= 2) return S; return Math.min(Q, S);
+}
+function w(D, E) {
+if (!(E > 0)) return 0; var F = 0, G = 0.05, H; while (v(D, G) < E && G < 50) G *= 2;
+for (H = 0; H < 200; H++) { var I = (F + G) / 2; if (v(D, I) < E) F = I; else G = I; }
+return (F + G) / 2;
+}
+function x(D, E) {
+if (k(D)) { var F = i(D) * D.W; return E <= F ? E / i(D) : D.W + (E - F) / D.Sx; }
+return E / D.Sx;
+}
+function y(D, E, F, G) {
+var H = o(E, G), I = 0.1, J = 40, K; var L = function (N) { var O = Object.assign({}, D, { L: N }); return v(O, H); };
+if (L(J) < F) return null; for (K = 0; K < 100; K++) { var M = (I + J) / 2; if (L(M) < F) I = M; else J = M; }
+return (I + J) / 2;
+}
+function z(D, E) {
+var F; for (F = 0; F + 1 < D.length; F++) if (E <= D[F + 1].s + 1e-9) { var G = D[F + 1].s > D[F].s ? (E - D[F].s) / (D[F + 1].s - D[F].s) : 0; return { x: D[F].x + (D[F + 1].x - D[F].x) * G, z: D[F].z + (D[F + 1].z - D[F].z) * G, y: D[F].y + (D[F + 1].y - D[F].y) * G }; }
+var H = D[D.length - 1]; return { x: H.x, z: H.z, y: H.y };
+}
+function A(D, E) {
+var F = [], G, H = [];
+for (G = 0; G + 1 < D.length; G++) {
+var I = D[G + 1].s - D[G].s; if (!(I > 1e-9)) continue; var J = (D[G].y - D[G + 1].y) / I, K = J > 0 ? 1 : -1, L = Math.abs(J) < E;
+F.push({ s0: D[G].s, s1: D[G + 1].s, SL: Math.max(Math.abs(J), E), dir: K, plana: L });
+}
+var M = [];
+F.forEach(function (N) { var O = M[M.length - 1]; if (O && O.dir === N.dir) { O.segs.push(N); O.s1 = N.s1; } else M.push({ dir: N.dir, s0: N.s0, s1: N.s1, segs: [N] }); });
+return M;
+}
+function B(D, E) {
+E = E || {}; var F = [], G = [], H = [], I = [], J = g(), K = Math.max(0.1, e(E.passo, 0.5)), L = e(E.slMin, 0.0005), M = e(E.espMin, 1);
+var N = e(E.Tadm, NaN), O = f(D.pts);
+if (O.length < 2) return { ok: false, motivo: "Calha sem pontos.", avisos: F, pendencias: G };
+if (!d(N) || !(N > 0)) G.push("Informar a largura de alagamento admissivel (m) para a sarjeta (norma municipal; a Tabela 5.1 do HEC-22 e so exemplo).");
+G = G.concat(J.pendenciasChuva(E.idf, E.Tr));
+["n", "Sx"].forEach(function (ca) { if (!(e(D[ca], 0) > 0)) G.push("Calha " + D.id + ": informar " + (ca === "n" ? "o Manning da sarjeta (HEC-22 Tabela 5.3, p. 47)" : "a declividade transversal Sx") + "."); });
+if (!(e(D.largContrib, 0) > 0)) G.push("Calha " + D.id + ": informar a largura de contribuicao (m) ao longo da sarjeta.");
+if (!d(e(D.C, NaN))) G.push("Calha " + D.id + ": informar o coeficiente de escoamento C da faixa de contribuicao.");
+if (!d(e(D.tEntrada, NaN))) G.push("Calha " + D.id + ": informar o tempo de entrada (min) (IPR-724 Tabela 48, p. 303, e padrao editavel).");
+if (G.length) return { ok: false, motivo: G[0], avisos: F, pendencias: G };
+var P = A(O, L), Q = E.colocar !== false, R = e(E.tcMin, 0), S = f(E.bocasFixas).slice().sort(function (ca, da) { return ca.s - da.s; }), T = {};
+var U = E.boca || { tipo: "guia", L: 1.0, h: 0.15 };
+var V = {};
+var W = [], X = 0, Y = 0;
+function Z(ca) { return J.intensidade(E.idf, Number(E.Tr), Math.max(ca, R, 0.01)); }
+function _(ca, da, ea, fa) { return ca + da * ea * (fa / 1e4) / 360; }
+function $(ca) { return { n: D.n, Sx: D.Sx, SL: ca, W: e(D.W, 0), a: e(D.a, 0) }; }
+function aa(ca, da, ea, fa, ga, ha, ia) {
+var ja = u(da, ga, fa, ea), ka = z(O, ca);
+var la = { id: D.id + "-BL" + (++X), calha: D.id, lado: D.lado, s: ca, x: ka.x, z: ka.z, y: ka.y, tipo: da.tipo || "guia", L: e(da.L, null), Wg: e(da.Wg, null), h: e(da.h, null), local: ea, Qapp: fa, E: ja.E, fator: ja.fator, Ead: ja.Ead, Qi: ja.Qi, Qb: ja.Qb,
+T: ja.T, V: ja.V, y2: ja.y, SL: ga.SL, motivo: ha, detalhe: ja.detalhe, fixa: !!ia, pend: ja.pend, g: { n: ga.n, Sx: ga.Sx, SL: ga.SL, W: ga.W, a: ga.a } };
+ja.pend.forEach(function (ma) { if (G.indexOf(ma) < 0) G.push(ma); });
+H.push(la); return la;
+}
+P.forEach(function (ca, da) {
+var ea = ca.dir, fa = ea > 0 ? ca.s0 : ca.s1, ga = ea > 0 ? ca.s1 : ca.s0;
+var ha = 0, ia = 0, ja = e(D.tEntrada, 10), ka = -1e9, la = fa, ma = 0, na = 0;
+var oa = function (Oa) { var Pa = ca.segs[0], Qa; for (Qa = 0; Qa < ca.segs.length; Qa++) if (Oa >= ca.segs[Qa].s0 - 1e-9 && Oa <= ca.segs[Qa].s1 + 1e-9) { Pa = ca.segs[Qa]; break; } return Pa; };
+while (Math.abs(ga - la) > 1e-9 && na++ < 200000) {
+var pa = Math.min(K, Math.abs(ga - la)), qa = la + ea * pa;
+var ra = S.filter(function (Oa) { return !T[Oa.s] && ((ea > 0 && Oa.s > la + 1e-9 && Oa.s <= qa + 1e-9) || (ea < 0 && Oa.s < la - 1e-9 && Oa.s >= qa - 1e-9)); })[0];
+if (ra) { qa = ra.s; pa = Math.abs(qa - la); }
+var sa = (la + qa) / 2, ta = oa(sa), ua = $(ta.SL), va = r(ua, N, D.h), wa = e(D.C, 0.9);
+var xa = e(D.largContrib, 0) * pa, ya = Z(ja), za = l(ua, va), Aa = _(ha, wa, ya, ia), Ba = _(ha, wa, ya, ia + xa);
+function avancaTc(Oa) { ja += pa / Math.max(0.05, q(ua, n(ua, Math.max(Oa, 1e-9))).V) / 60; }
+if (ra) {
+T[ra.s] = 1; var Ca = aa(ra.s, Object.assign({}, U, ra), "intermediario", Ba, ua, "boca existente (verificacao)", true);
+avancaTc(Ba); ha = Ca.Qb; ia = 0; ka = ra.s; la = qa; ma = ha; continue;
+}
+if (Ba > za * (1 + 1e-9) && Q && Math.abs(la - ka) >= M - 1e-9) {
+var Da = Ba > Aa ? Math.max(0, Math.min(1, (za - Aa) / (Ba - Aa))) : 0, Ea = la + ea * pa * Da;
+var Fa = aa(Ea, U, "intermediario", za, ua, "alagamento chegou ao limite de " + N.toFixed(2) + " m", null);
+if (Fa.Qb >= za * (1 - 1e-6)) F.push("Boca " + Fa.id + ": a eficiencia e tao baixa que o desvio ja enche a sarjeta; aumentar a abertura/comprimento ou a depressao (a boca atual nao fecha sozinha).");
+ha = Fa.Qb; ia = e(D.largContrib, 0) * Math.abs(qa - Ea); ka = Ea;
+ma = _(ha, wa, ya, ia); avancaTc(ma); I.push({ s: qa, Q: ma, T: n(ua, ma), V: 0 }); la = qa; continue;
+}
+ia += xa; var Ga = _(ha, wa, ya, ia), Ha = n(ua, Ga), Ia = q(ua, Ha);
+avancaTc(Ga); ma = Ga;
+if (Ha > va + 1e-9) { var Ja = W[W.length - 1]; if (Ja && Math.abs(Ja.s1 - la) < 1e-6) { Ja.s1 = qa; Ja.Tmax = Math.max(Ja.Tmax, Ha); } else W.push({ s0: Math.min(la, qa), s1: Math.max(la, qa), Tmax: Ha, limite: va }); }
+I.push({ s: qa, Q: Ga, T: Ha, V: Ia.V }); la = qa;
+}
+var Ka = P[da + ea], La = $(oa(ga).SL);
+if (Ka && Ka.dir === -ea) { var Ma = ga.toFixed(3); V[Ma] = V[Ma] || { s: ga, Q: 0, g: La }; V[Ma].Q += ma; }
+else if (!Ka) {
+if (ma > 1e-6 && E.bocaNoFim !== false && Q && Math.abs(ga - ka) >= M - 1e-9) { var Na = aa(ga, U, "fim", ma, La, "fim da sarjeta: ha vazao de passagem", null); ma = Na.Qb; }
+Y += ma;
+}
+});
+Object.keys(V).forEach(function (ca) {
+var da = V[ca], ea = Object.assign({}, U); var fa = S.filter(function (ra) { return Math.abs(ra.s - da.s) < 1e-6; })[0]; if (fa) ea = Object.assign(ea, fa);
+var ga = w(ea, da.Q), ha = x(da.g, ga), ia = z(O, da.s), ja = r(da.g, N, D.h);
+var ka = e(ea.reducao, null); if (ka == null) { var la = h(); ka = la ? la.reducaoBL("baixo", ea.tipo === "combinada" ? "combinada" : (ea.tipo || "guia")) : 1; if (ka == null) ka = 1; }
+var ma = da.Q / ka;
+var na = w(ea, ma), oa = x(da.g, na), pa = y(ea, da.g, ma, ja);
+var qa = { id: D.id + "-BL" + (++X), calha: D.id, lado: D.lado, s: da.s, x: ia.x, z: ia.z, y: ia.y, tipo: ea.tipo || "guia", L: e(ea.L, null), Wg: e(ea.Wg, null), h: e(ea.h, null), local: "baixo", Qapp: da.Q, E: 1, fator: ka, Ead: 1, Qi: da.Q, Qb: 0,
+T: oa, V: 0, y2: na, SL: da.g.SL, motivo: "ponto baixo da sarjeta (boca obrigatoria)", detalhe: { y: na, yTeorica: ga, T: oa, Lnecessario: pa, yLimite: o(da.g, ja) }, fixa: !!fa, pend: [] };
+if (oa > ja + 1e-9) { qa.excede = true; F.push("Ponto baixo em s = " + da.s.toFixed(1) + " m (" + D.id + "): alagamento " + oa.toFixed(2) + " m acima do limite de " + ja.toFixed(2) + " m" + (pa ? "; comprimento necessario " + pa.toFixed(2) + " m" : "; nenhuma abertura de ate 40 m fecha: dobrar a boca ou usar bocas flanqueadoras (HEC-22 7.4.3)") + "."); }
+H.push(qa);
+});
+H.sort(function (ca, da) { return ca.s - da.s; });
+var ba = { ok: true, calha: D.id, bocas: H, perfil: I, violacoes: W, passagem: Y, avisos: F, pendencias: G, limiteT: N,
+resumo: { n: H.length, nBaixo: H.filter(function (ca) { return ca.local === "baixo"; }).length, QcaptadoTotal: H.reduce(function (ca, da) { return ca + da.Qi; }, 0) } };
+return ba;
+}
+var C = { VERSAO: 1, KU: b, vazao: l, espalhamento: n, profundidade: o, areaMolhada: p, estado: q, eoComposta: m, limiteT: r, qUniforme: j, Sw: i,
+captura: u, capacidadeSag: v, profundidadeSag: w, espalhamentoSag: x, comprimentoSag: y, varrer: B, posAt: z, secoes: A };
+a.InfDrenSarjeta = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

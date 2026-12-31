@@ -1,164 +1,119 @@
-/* =====================================================================
- * problemacard.js — o CARTÃO DE PROBLEMA único do OrçaPRO (BACKLOG #53)
- *
- * REGRA DO DONO (15/10/2026): todo problema mostrado ao usuário tem
- *   (a) o que é, em palavras simples;
- *   (b) botão "Corrigir: <o que faz>" com a(s) solução(ões) — quando é
- *       cálculo, testada e aplicada com desfazer, nunca em silêncio;
- *   (c) botão "Mostrar no 3D", que seleciona e enquadra a peça/nó/plano.
- * Motivo: um texto como "desenhe o X" (mecanismo com tirante, 15/10)
- * deixava a pessoa travada, sem saber o que fazer.
- *
- * SEM TELA PRÓPRIA: só monta o HTML e delega os cliques. Quem usa diz quais
- * soluções têm ação (opts.acoes). Solução SEM ação vira nota de texto,
- * NUNCA botão — botão que não faz nada é o defeito que este arquivo existe
- * para impedir (o teste tools/test-problemacard.js tem o controle negativo).
- *
- *   ProblemaCard.html(problema, opts)   → um cartão
- *   ProblemaCard.lista(problemas, opts) → vários num contêiner com título
- *   ProblemaCard.ligar(raiz, handlers)  → delega corrigir(solId, k, el) e
- *                                         mostrar(pecas, k, el)
- *   ProblemaCard.mostrarNo3D(pecas)     → seleciona e enquadra no 3D
- *   ProblemaCard.irPara(seletor, raiz)  → rola até o campo e foca
- *
- * problema = { tipo, titulo, texto, gravidade: "erro"|"aviso",
- *              solucoes: [{ id, texto, muda, pecas }], pecas: [ids], no }
- * opts     = { acoes: { id: true | "rótulo" } ou function (sol) → true|"rótulo"|false,
- *              indice (ou prefixoIndice na lista: "x:nv" → "x:nv0"…), pre: "ml" (repete os atributos data-ml-* da tela do cálculo),
- *              estilo: "ml" | "btn", antes(p,k), depois(p,k) → html extra }
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var doc = typeof document !== "undefined" ? document : null;
-
-  function arr(x) { return Array.isArray(x) ? x : []; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-
-  /* qual rótulo a solução ganha — false quando não há ação (aí NÃO sai botão) */
-  function rotulo(acoes, sol) {
-    if (!sol || sol.id == null || sol.id === "") return false;
-    var a = typeof acoes === "function" ? acoes(sol) : (acoes && Object.prototype.hasOwnProperty.call(acoes, sol.id) ? acoes[sol.id] : false);
-    if (!a) return false;
-    var t = a === true ? (sol.rotulo || sol.texto || "") : String(a);
-    t = String(t).replace(/^\s*corrigir\s*:\s*/i, "");
-    return t ? t : false;
-  }
-  /* as peças do problema e as das soluções, sem repetir */
-  function pecasDe(p) {
-    var ids = [];
-    function add(id) { if (id == null || id === "") return; id = String(id); if (ids.indexOf(id) < 0) ids.push(id); }
-    arr(p && p.pecas).forEach(add);
-    arr(p && p.solucoes).forEach(function (s) { arr(s && s.pecas).forEach(add); });
-    return ids;
-  }
-  /* "a × b" (rótulo de nó das ligações) → ["a", "b"] */
-  function pecasDoNo(rot) { return String(rot == null ? "" : rot).split(/\s*×\s*/).map(function (x) { return x.trim(); }).filter(Boolean); }
-
-  function classes(opts) {
-    var ml = (opts && (opts.estilo || opts.pre)) === "ml";
-    return {
-      cx: ml ? "ml-prob" : "pc-prob",
-      bt: ml ? "ml-bt mini" : "btn ghost sm",
-      pri: ml ? "ml-bt mini pri" : "btn primary sm",
-      nota: ml ? "ml-nota" : "pc-nota"
-    };
-  }
-
-  /* o MIOLO de um problema (título, texto, botões) — sem a caixa */
-  function miolo(p, opts) {
-    opts = opts || {}; p = p || {};
-    var k = opts.indice != null ? opts.indice : 0, pre = opts.pre === "ml", C = classes(opts);
-    var tit = p.titulo || p.texto || "", txt = p.titulo && p.texto && p.texto !== p.titulo ? p.texto : "";
-    var h = '<p class="pc-tit"' + (pre ? ' data-ml-prob="' + esc(p.tipo || "") + '"' : "") + "><b>" + esc(tit) + "</b></p>";
-    if (txt) h += '<p class="pc-txt">' + esc(txt) + "</p>";
-    var bts = [], notas = [], pcs = pecasDe(p);
-    if (pcs.length && opts.mostrar !== false)
-      bts.push('<button type="button" class="' + C.bt + '" data-pc-acao="mostrar" data-pc-p="' + k + '" data-pc-pecas="' + esc(pcs.join(",")) + '"' +
-        (pre ? ' data-ml-acao="mostrar3d" data-ml-p="' + k + '"' : "") + ' title="Seleciona e enquadra no 3D: ' + esc(pcs.slice(0, 8).join(", ") + (pcs.length > 8 ? "…" : "")) + '">Mostrar no 3D</button>');
-    if (opts.antes) { var a0 = opts.antes(p, k); if (a0) bts.push(a0); }
-    arr(p.solucoes).forEach(function (s) {
-      var r = rotulo(opts.acoes, s);
-      if (!r) { if (s && s.texto) notas.push(String(s.texto)); return; }
-      bts.push('<button type="button" class="' + C.pri + '" data-pc-acao="corrigir" data-pc-sol="' + esc(s.id) + '" data-pc-p="' + k + '"' +
-        (pre ? ' data-ml-acao="solucao" data-ml-v="' + esc(s.id) + '" data-ml-p="' + k + '"' : "") +
-        (s.muda ? ' title="' + esc((s.texto || r) + " — " + s.muda) + '"' : "") + ">Corrigir: " + esc(r) + "</button>");
-    });
-    if (bts.length) h += '<div class="pc-acoes">' + bts.join(" ") + "</div>";
-    if (notas.length) h += '<p class="' + C.nota + ' pc-sem-acao">Sem correção automática — ' + notas.map(esc).join(" · ") + "</p>";
-    if (opts.depois) { var d0 = opts.depois(p, k); if (d0) h += d0; }
-    return h;
-  }
-  function html(p, opts) {
-    opts = opts || {}; var C = classes(opts), av = p && p.gravidade === "aviso";
-    css();
-    return '<div class="' + C.cx + (av ? " pc-aviso" : "") + '" data-pc="problema" data-pc-tipo="' + esc((p && p.tipo) || "") + '"' + (opts.attrs ? " " + opts.attrs : "") +
-      (av && C.cx === "ml-prob" ? ' style="border-color:var(--ml-aviso);background:var(--ml-avbg)"' : "") + ">" + miolo(p, opts) + "</div>";
-  }
-  function lista(probs, opts) {
-    opts = opts || {}; var C = classes(opts), L = arr(probs);
-    if (!L.length && !opts.vazio) return "";
-    css();
-    var sep = C.cx === "ml-prob" ? "<hr style='border:0;border-top:1px solid var(--ml-linha)'>" : '<hr class="pc-sep">';
-    var av = opts.gravidade === "aviso";
-    return '<div class="' + C.cx + (av ? " pc-aviso" : "") + '" data-pc="lista"' + (opts.attrs ? " " + opts.attrs : "") +
-      (av && C.cx === "ml-prob" ? ' style="border-color:var(--ml-aviso);background:var(--ml-avbg)"' : "") + ">" +
-      (opts.titulo ? "<h3 style=\"margin:0 0 6px\">" + esc(opts.titulo) + "</h3>" : "") +
-      (L.length ? L.map(function (p, k) { var o = {}; Object.keys(opts).forEach(function (x) { o[x] = opts[x]; }); o.indice = opts.prefixoIndice ? opts.prefixoIndice + k : k; return '<div class="pc-item" data-pc="problema" data-pc-tipo="' + esc(p.tipo || "") + '">' + miolo(p, o) + "</div>"; }).join(sep) : "<p>" + esc(opts.vazio) + "</p>") +
-      "</div>";
-  }
-
-  /* delega os cliques; devolve a função que desliga */
-  function ligar(raiz, handlers) {
-    if (!raiz || !raiz.addEventListener) return function () {};
-    handlers = handlers || {};
-    if (raiz._pcDesligar) raiz._pcDesligar();
-    function clique(ev) {
-      var t = ev.target, b = t && t.closest ? t.closest("[data-pc-acao]") : null;
-      if (!b || !raiz.contains(b)) return;
-      var a = b.getAttribute("data-pc-acao"), k0 = b.getAttribute("data-pc-p"), k = /^-?\d+$/.test(String(k0)) ? +k0 : k0;
-      if (a === "corrigir" && typeof handlers.corrigir === "function") { ev.preventDefault(); handlers.corrigir(b.getAttribute("data-pc-sol"), k, b); }
-      else if (a === "mostrar") { ev.preventDefault(); var ids = String(b.getAttribute("data-pc-pecas") || "").split(",").filter(Boolean); origemClique = b; try { if (typeof handlers.mostrar === "function") handlers.mostrar(ids, k, b); else mostrarNo3D(ids, b); } finally { origemClique = null; } }
-    }
-    raiz.addEventListener("click", clique);
-    raiz._pcDesligar = function () { raiz.removeEventListener("click", clique); raiz._pcDesligar = null; };
-    return raiz._pcDesligar;
-  }
-
-  /* seleciona (no 3D e na seleção de precisão, que a Ligação inteligente lê) e enquadra */
-  /* o botão "Mostrar no 3D" do clique em curso: o handler do auditor chama mostrarNo3D(ids) sem ele, e a janela de origem é minimizada por ele */
-  var origemClique = null;
-  function mostrarNo3D(pecas, origem) {
-    origem = origem || origemClique;
-    var ids = arr(pecas).map(String).filter(Boolean), B = global.BIM, o = { ids: ids, selecionou: false, enquadrou: false };
-    if (!ids.length || !B) return o;
-    var uids = ids.map(function (id) { return /^edit:/.test(id) ? id : "edit:" + id; });
-    try { if (B.selecionar) { B.selecionar(uids, "trocar"); o.selecionou = true; } } catch (e1) {}
-    try { var P = B.precisao ? B.precisao() : null; if (P && P.selecionar) { P.selecionar(ids.map(function (id) { return String(id).replace(/^edit:/, ""); })); o.selecionou = true; } } catch (e2) {}
-    try { if (B.enquadrarUids) o.enquadrou = !!B.enquadrarUids(uids); } catch (e3) {}
-    ProblemaCard.ultimoMostrar = o;
-    /* JANELAS (16/11/2026): a janela de onde veio o "Mostrar no 3D" se minimiza e deixa o 3D livre (a pílula a traz de volta) */
-    try { if (global.JanelasFlut && JanelasFlut.aoLocalizar) JanelasFlut.aoLocalizar(origem); } catch (eJ) {}
-    return o;
-  }
-  /* "Ir para <campo>": rola até o campo e foca (tenta de novo depois do render da tela) */
-  function irPara(seletor, raiz) {
-    if (!doc || !seletor) return false;
-    function tenta() { var el = (raiz || doc).querySelector(seletor); if (!el) return false; try { el.scrollIntoView({ block: "center" }); } catch (e) {} try { if (el.focus) el.focus(); } catch (e2) {} return true; }
-    if (tenta()) return true;
-    setTimeout(tenta, 80); setTimeout(tenta, 300);
-    return false;
-  }
-
-  function css() {
-    if (!doc || !doc.head || doc.getElementById("pc-estilo")) return;
-    var st = doc.createElement("style"); st.id = "pc-estilo";
-    st.textContent = ".pc-prob{border:1px solid #c0392b;background:rgba(192,57,43,.07);border-radius:12px;padding:10px 12px;margin:0 0 10px}" +
-      ".pc-prob.pc-aviso{border-color:#b45309;background:rgba(180,83,9,.07)} .pc-prob p,.pc-item p{margin:0 0 6px}" +
-      ".pc-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px} .pc-nota{font-size:12px;opacity:.8} .pc-sep{border:0;border-top:1px solid rgba(127,127,127,.3);margin:8px 0}";
-    doc.head.appendChild(st);
-  }
-
-  var ProblemaCard = { html: html, lista: lista, miolo: miolo, ligar: ligar, mostrarNo3D: mostrarNo3D, irPara: irPara, pecasDe: pecasDe, pecasDoNo: pecasDoNo, rotulo: rotulo, ultimoMostrar: null };
-  global.ProblemaCard = ProblemaCard;
-  if (typeof module !== "undefined" && module.exports) module.exports = ProblemaCard;
+/*RA:4b3d2f0c99b09ea65144fddc1a66bd8c:ed0b6fb76947c979ffb4e02bb362378e*/
+(function (a) {
+"use strict";
+var b = typeof document !== "undefined" ? document : null;
+function c(r) { return Array.isArray(r) ? r : []; }
+function d(r) { return String(r == null ? "" : r).replace(/[&<>"']/g, function (s) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]; }); }
+function e(r, s) {
+if (!s || s.id == null || s.id === "") return false;
+var t = typeof r === "function" ? r(s) : (r && Object.prototype.hasOwnProperty.call(r, s.id) ? r[s.id] : false);
+if (!t) return false;
+var u = t === true ? (s.rotulo || s.texto || "") : String(t);
+u = String(u).replace(/^\s*corrigir\s*:\s*/i, "");
+return u ? u : false;
+}
+function f(r) {
+var s = [];
+function t(u) { if (u == null || u === "") return; u = String(u); if (s.indexOf(u) < 0) s.push(u); }
+c(r && r.pecas).forEach(t);
+c(r && r.solucoes).forEach(function (u) { c(u && u.pecas).forEach(t); });
+return s;
+}
+function g(r) { return String(r == null ? "" : r).split(/\s*×\s*/).map(function (s) { return s.trim(); }).filter(Boolean); }
+function h(r) {
+var s = (r && (r.estilo || r.pre)) === "ml";
+return {
+cx: s ? "ml-prob" : "pc-prob",
+bt: s ? "ml-bt mini" : "btn ghost sm",
+pri: s ? "ml-bt mini pri" : "btn primary sm",
+nota: s ? "ml-nota" : "pc-nota"
+};
+}
+function i(r, s) {
+s = s || {}; r = r || {};
+var t = s.indice != null ? s.indice : 0, u = s.pre === "ml", v = h(s);
+var w = r.titulo || r.texto || "", x = r.titulo && r.texto && r.texto !== r.titulo ? r.texto : "";
+var y = '<p class="pc-tit"' + (u ? ' data-ml-prob="' + d(r.tipo || "") + '"' : "") + "><b>" + d(w) + "</b></p>";
+if (x) y += '<p class="pc-txt">' + d(x) + "</p>";
+var z = [], A = [], B = f(r);
+if (B.length && s.mostrar !== false)
+z.push('<button type="button" class="' + v.bt + '" data-pc-acao="mostrar" data-pc-p="' + t + '" data-pc-pecas="' + d(B.join(",")) + '"' +
+(u ? ' data-ml-acao="mostrar3d" data-ml-p="' + t + '"' : "") + ' title="Seleciona e enquadra no 3D: ' + d(B.slice(0, 8).join(", ") + (B.length > 8 ? "…" : "")) + '">Mostrar no 3D</button>');
+if (s.antes) { var C = s.antes(r, t); if (C) z.push(C); }
+c(r.solucoes).forEach(function (E) {
+var F = e(s.acoes, E);
+if (!F) { if (E && E.texto) A.push(String(E.texto)); return; }
+z.push('<button type="button" class="' + v.pri + '" data-pc-acao="corrigir" data-pc-sol="' + d(E.id) + '" data-pc-p="' + t + '"' +
+(u ? ' data-ml-acao="solucao" data-ml-v="' + d(E.id) + '" data-ml-p="' + t + '"' : "") +
+(E.muda ? ' title="' + d((E.texto || F) + " — " + E.muda) + '"' : "") + ">Corrigir: " + d(F) + "</button>");
+});
+if (z.length) y += '<div class="pc-acoes">' + z.join(" ") + "</div>";
+if (A.length) y += '<p class="' + v.nota + ' pc-sem-acao">Sem correção automática — ' + A.map(d).join(" · ") + "</p>";
+if (s.depois) { var D = s.depois(r, t); if (D) y += D; }
+return y;
+}
+function j(r, s) {
+s = s || {}; var t = h(s), u = r && r.gravidade === "aviso";
+p();
+return '<div class="' + t.cx + (u ? " pc-aviso" : "") + '" data-pc="problema" data-pc-tipo="' + d((r && r.tipo) || "") + '"' + (s.attrs ? " " + s.attrs : "") +
+(u && t.cx === "ml-prob" ? ' style="border-color:var(--ml-aviso);background:var(--ml-avbg)"' : "") + ">" + i(r, s) + "</div>";
+}
+function k(r, s) {
+s = s || {}; var t = h(s), u = c(r);
+if (!u.length && !s.vazio) return "";
+p();
+var v = t.cx === "ml-prob" ? "<hr style='border:0;border-top:1px solid var(--ml-linha)'>" : '<hr class="pc-sep">';
+var w = s.gravidade === "aviso";
+return '<div class="' + t.cx + (w ? " pc-aviso" : "") + '" data-pc="lista"' + (s.attrs ? " " + s.attrs : "") +
+(w && t.cx === "ml-prob" ? ' style="border-color:var(--ml-aviso);background:var(--ml-avbg)"' : "") + ">" +
+(s.titulo ? "<h3 style=\"margin:0 0 6px\">" + d(s.titulo) + "</h3>" : "") +
+(u.length ? u.map(function (x, y) { var z = {}; Object.keys(s).forEach(function (A) { z[A] = s[A]; }); z.indice = s.prefixoIndice ? s.prefixoIndice + y : y; return '<div class="pc-item" data-pc="problema" data-pc-tipo="' + d(x.tipo || "") + '">' + i(x, z) + "</div>"; }).join(v) : "<p>" + d(s.vazio) + "</p>") +
+"</div>";
+}
+function l(r, s) {
+if (!r || !r.addEventListener) return function () {};
+s = s || {};
+if (r._pcDesligar) r._pcDesligar();
+function t(u) {
+var v = u.target, w = v && v.closest ? v.closest("[data-pc-acao]") : null;
+if (!w || !r.contains(w)) return;
+var x = w.getAttribute("data-pc-acao"), y = w.getAttribute("data-pc-p"), z = /^-?\d+$/.test(String(y)) ? +y : y;
+if (x === "corrigir" && typeof s.corrigir === "function") { u.preventDefault(); s.corrigir(w.getAttribute("data-pc-sol"), z, w); }
+else if (x === "mostrar") { u.preventDefault(); var A = String(w.getAttribute("data-pc-pecas") || "").split(",").filter(Boolean); m = w; try { if (typeof s.mostrar === "function") s.mostrar(A, z, w); else n(A, w); } finally { m = null; } }
+}
+r.addEventListener("click", t);
+r._pcDesligar = function () { r.removeEventListener("click", t); r._pcDesligar = null; };
+return r._pcDesligar;
+}
+var m = null;
+function n(r, s) {
+s = s || m;
+var t = c(r).map(String).filter(Boolean), u = a.BIM, v = { ids: t, selecionou: false, enquadrou: false };
+if (!t.length || !u) return v;
+var w = t.map(function (y) { return /^edit:/.test(y) ? y : "edit:" + y; });
+try { if (u.selecionar) { u.selecionar(w, "trocar"); v.selecionou = true; } } catch (y) {}
+try { var x = u.precisao ? u.precisao() : null; if (x && x.selecionar) { x.selecionar(t.map(function (y) { return String(y).replace(/^edit:/, ""); })); v.selecionou = true; } } catch (y) {}
+try { if (u.enquadrarUids) v.enquadrou = !!u.enquadrarUids(w); } catch (y) {}
+q.ultimoMostrar = v;
+try { if (a.JanelasFlut && JanelasFlut.aoLocalizar) JanelasFlut.aoLocalizar(s); } catch (y) {}
+return v;
+}
+function o(r, s) {
+if (!b || !r) return false;
+function t() { var u = (s || b).querySelector(r); if (!u) return false; try { u.scrollIntoView({ block: "center" }); } catch (v) {} try { if (u.focus) u.focus(); } catch (v) {} return true; }
+if (t()) return true;
+setTimeout(t, 80); setTimeout(t, 300);
+return false;
+}
+function p() {
+if (!b || !b.head || b.getElementById("pc-estilo")) return;
+var r = b.createElement("style"); r.id = "pc-estilo";
+r.textContent = ".pc-prob{border:1px solid #c0392b;background:rgba(192,57,43,.07);border-radius:12px;padding:10px 12px;margin:0 0 10px}" +
+".pc-prob.pc-aviso{border-color:#b45309;background:rgba(180,83,9,.07)} .pc-prob p,.pc-item p{margin:0 0 6px}" +
+".pc-acoes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px} .pc-nota{font-size:12px;opacity:.8} .pc-sep{border:0;border-top:1px solid rgba(127,127,127,.3);margin:8px 0}";
+b.head.appendChild(r);
+}
+var q = { html: j, lista: k, miolo: i, ligar: l, mostrarNo3D: n, irPara: o, pecasDe: f, pecasDoNo: g, rotulo: e, ultimoMostrar: null };
+a.ProblemaCard = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

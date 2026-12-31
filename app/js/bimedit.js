@@ -1,1391 +1,995 @@
-/* OrçaPRO — BIM Editor (motor puro, Node-testável)
- *
- * Criação e edição de volumetria SINTÉTICA dentro do viewer BIM: parede
- * (2 cliques), laje (retângulo), pilar (1 clique), anotações, apagar e
- * mover (pick & place) — como uma LISTA DE OPERAÇÕES serializável.
- *
- * Honestidade RA: tudo que nasce aqui é "sintético (criado no OrçaPRO)",
- * com QTO exato das primitivas (nada estimado). Elemento de IFC importado
- * NUNCA é alterado — "apagar" um IFC é ocultá-lo marcado como removido na
- * edição (o arquivo original não muda), e isso fica declarado na UI.
- *
- * Convenção geométrica = a do viewer (three.js Y-up) e do Planta3D.extrudar:
- * caixa {cx,cy,cz, comprimento (eixo X local), altura (Y), espessura (Z),
- * rotY} com rotY tal que R_y(rotY) leva o eixo X local à direção p1→p2 no
- * plano XZ do mundo: rotY = atan2(-(z2-z1), x2-x1)  [three: (1,0,0) →
- * (cos θ, 0, −sin θ)] — provado por teste (endpoints da caixa == cliques).
- */
-(function (global) {
-  "use strict";
-
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  /* INSTALAÇÕES (B5): tubos e peças moram no js/biminst.js — o BimEdit só
-     repassa as ops que não são dele (e mover/apagar de id que não é dele) */
-  function instMotor() {
-    if (global.BimInst) return global.BimInst;
-    if (typeof require === "function") { try { return require("./biminst.js"); } catch (e) {} }
-    return null;
-  }
-  /* o motor do volume livre (B4, js/bimvolume.js) — opcional: sem ele, as ops
-     de volume continuam válidas no replay, só não se conferem a fundo */
-  function depVolume() {
-    if (global.BimVolume) return global.BimVolume;
-    if (typeof require === "function") { try { return require("./bimvolume.js"); } catch (e) {} }
-    return null;
-  }
-  /* P1-A (registro de parâmetros, js/bimparam.js): tipos nomeados e a marca
-     da peça — as ops ajustarTipo e marcar são aplicadas por ele */
-  function depParam() {
-    if (global.BimParam) return global.BimParam;
-    if (typeof require === "function") { try { return require("./bimparam.js"); } catch (e) {} }
-    return null;
-  }
-  /* P2-A (ambiente, js/bimambiente.js): ambiente por ponto, separador de
-     ambiente, "Delimitação de ambientes" e a regra de cálculo da área — as
-     ops são aplicadas por ele e o contorno sai depois do derivar da B2 */
-  function depAmbiente() {
-    if (global.BimAmbiente) return global.BimAmbiente;
-    if (typeof require === "function") { try { return require("./bimambiente.js"); } catch (e) {} }
-    return null;
-  }
-  /* P2-B (forro, js/bimforro.js): a op forro e o mover/apagar/orcar de um
-     forro são aplicados por ele; o forro automático é refeito no fim do
-     replay, com as paredes já prontas */
-  /* P9 — GANCHO: o motor da estrutura (js/bimestrut.js — "Move com eixos") */
-  function depEstrut() {
-    if (global.BimEstrut) return global.BimEstrut;
-    if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (e) {} }
-    return null;
-  }
-  /* CURVA — GANCHO: a parede curva (js/bimcurva.js): caixa, vãos e a
-     família hospedada na tangente */
-  function depCurva() {
-    if (global.BimCurva) return global.BimCurva;
-    if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (e) {} }
-    return null;
-  }
-  /* OPÇÕES DE PROJETO (js/bimopcoes.js) — só quando o estado TEM conjuntos; senão null e nada muda */
-  function depOpcoes(estado) {
-    if (!estado || !estado.opcoes || !Array.isArray(estado.opcoes.conjuntos) || !estado.opcoes.conjuntos.length) return null;
-    if (global.BimOpcoes) return global.BimOpcoes;
-    if (typeof require === "function") { try { return require("./bimopcoes.js"); } catch (e) {} }
-    return null;
-  }
-  function depForro() {
-    if (global.BimForro) return global.BimForro;
-    if (typeof require === "function") { try { return require("./bimforro.js"); } catch (e) {} }
-    return null;
-  }
-  /* P3 — GANCHOS (telhado e bordas: js/bimtelhado.js; fundação:
-     js/bimfundacao.js). As ops telhado, borda e fundacao e o
-     mover/apagar/orcar de um id deles são aplicados por eles; o estado sai
-     ANTES do derivar da B2 (a parede "anexar topo" lê os telhados prontos). */
-  function depP3(qual) {
-    var nome = qual === "f" ? "BimFundacao" : "BimTelhado", arq = qual === "f" ? "./bimfundacao.js" : "./bimtelhado.js";
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  var P3_OPS = { telhado: "t", borda: "t", fundacao: "f" };
-  /* VOLUME LIVRE (B4, 08/10/2026): categoria → entidade IFC (o que o volume
-     vira no quantitativo, no orçamento e no IFC de saída) */
-  var VOL_IFC = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
-  var VOL_NOME = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
-
-  /* NICHO — o carimbo de uma parede. Vale quando o areaVaos pedido é EXATAMENTE o que o mesmo cálculo entregou (av guardado junto).
-     ⚠ 21/12/2026 (Codex, rodada 2): a cópia por JSON (bimedit duplicar/espelhar, bimarq) perde a propriedade não enumerável e a parede com
-     nicho passava a ser medida só pelo areaVaos equivalente (DN20: 11,1256 nas duas faces; o certo é 11,2000 na fechada e 11,3495 na aberta).
-     Por isso, além da propriedade, cada vaosDasParedes guarda o carimbo por id de parede, com a geometria (comprimento × altura × espessura):
-     a cópia com o mesmo id e a mesma geometria acha o carimbo; parede editada depois (outra geometria) ou areaVaos de outra origem não casa. */
-  var NICHO_REG = {};
-  function geoNicho(c) { return [num(c.comprimento, 0), num(c.altura, 0), num(c.espessura, 0)].join("|"); }
-  function nichoDe(el, av) {
-    if (!el) return null;
-    var z = el._nichos;
-    if (!z && el.id != null) { var rg = NICHO_REG[String(el.id)]; if (rg && rg.geo === geoNicho(el)) z = rg.z; }
-    return z && Math.abs(num(av, 0) - z.av) < 1e-9 ? z : null;
-  }
-  var BimEdit = {
-    nichoDe: nichoDe,
-
-    // ---------------- geometria das primitivas (cliques em MUNDO x/z) ----
-
-    /* parede de p1 a p2 (plano XZ), base = Y do piso. Retorna caixa ou null
-       (cliques coincidentes). area = 1 face (o que a Parede-Cebola consome). */
-    parede: function (p1, p2, espessura, altura, base) {
-      var dx = p2.x - p1.x, dz = p2.z - p1.z;
-      var L = Math.sqrt(dx * dx + dz * dz);
-      if (!(L > 0.01)) return null;
-      /* ⚠ PONTO NO HORIZONTE (24/10/2026, obra 176 teste): o clique quase paralelo ao plano de trabalho cruza o plano a
-         trilhões de metros e virava a parede "e28" com 39·10¹² m de comprimento e centro em x = −1,28·10¹⁴ — que ia
-         para o quantitativo e jogava o enquadrar para o espaço. Parede de mais de 10 km não é desenho: recusada. */
-      if (!(L <= 1e4) || !isFinite(p1.x + p1.z + p2.x + p2.z)) return null;
-      espessura = num(espessura, 0.15); altura = num(altura, 2.8); base = num(base, 0);
-      if (!(espessura > 0) || !(altura > 0)) return null; // dimensão negativa/zero não vira QTO silencioso
-      return {
-        tipo: "parede", ifc: "IFCWALL",
-        cx: r4((p1.x + p2.x) / 2), cy: r4(base + altura / 2), cz: r4((p1.z + p2.z) / 2),
-        comprimento: r4(L), altura: r4(altura), espessura: r4(espessura),
-        rotY: r4(Math.atan2(-dz, dx)),
-        area: r4(L * altura),
-        volume: r4(L * altura * espessura)
-      };
-    },
-
-    /* CURVA: parede CURVA de p1 a p2 passando por m (o arco do eixo). Mesma
-       caixa da parede reta (a da CORDA) + arco: { m } — js/bimcurva.js.
-       null se o arco não serve (BimCurva.motivoArco diz por quê). */
-    paredeCurva: function (p1, p2, m, espessura, altura, base) {
-      var BC = depCurva(); return BC ? BC.parede(p1, p2, m, espessura, altura, base) : null;
-    },
-
-    /* laje pelo retângulo da diagonal p1-p2 (alinhada aos eixos), espessura
-       p/ baixo a partir de base (topo da laje = base). */
-    laje: function (p1, p2, espessura, base) {
-      var dx = Math.abs(p2.x - p1.x), dz = Math.abs(p2.z - p1.z);
-      if (!(dx > 0.05) || !(dz > 0.05)) return null;
-      espessura = num(espessura, 0.10); base = num(base, 0);
-      if (!(espessura > 0)) return null;
-      return {
-        tipo: "laje", ifc: "IFCSLAB",
-        cx: r4((p1.x + p2.x) / 2), cy: r4(base - espessura / 2), cz: r4((p1.z + p2.z) / 2),
-        comprimento: r4(dx), altura: r4(espessura), espessura: r4(dz),
-        rotY: 0,
-        area: r4(dx * dz),
-        volume: r4(dx * dz * espessura)
-      };
-    },
-
-    /* pilar no ponto p, seção quadrada (m), da base ao topo. */
-    pilar: function (p, secao, altura, base) {
-      if (!p || !isFinite(Number(p.x)) || !isFinite(Number(p.z))) return null; // parede/laje já barram por L; pilar precisa barrar o ponto
-      secao = num(secao, 0.20); altura = num(altura, 2.8); base = num(base, 0);
-      if (!(secao > 0.02) || !(altura > 0)) return null;
-      return {
-        tipo: "pilar", ifc: "IFCCOLUMN",
-        cx: r4(p.x), cy: r4(base + altura / 2), cz: r4(p.z),
-        comprimento: r4(secao), altura: r4(altura), espessura: r4(secao),
-        rotY: 0,
-        area: r4(secao * secao),
-        volume: r4(secao * secao * altura),
-        comprimentoPilar: r4(altura)
-      };
-    },
-
-    /* endpoints do eixo da caixa no mundo (prova da convenção + gizmos):
-       centro ± R_y(rotY)·(L/2, 0, 0), com R_y do three: x'=x·cosθ+z·sinθ,
-       z'=−x·sinθ+z·cosθ. */
-    eixoDaCaixa: function (cx) {
-      var c = Math.cos(cx.rotY), s = Math.sin(cx.rotY), h = cx.comprimento / 2;
-      return [
-        { x: r4(cx.cx - h * c), z: r4(cx.cz + h * s) },
-        { x: r4(cx.cx + h * c), z: r4(cx.cz - h * s) }
-      ];
-    },
-
-    /* VIGA de p1 a p2 (07/10/2026): seção base × altura, com o TOPO na cota
-       dada (a viga "pendura" do nível de cima). Mesma caixa da
-       parede: comprimento no eixo, altura em Y, espessura = base. */
-    viga: function (p1, p2, base, altura, topo) {
-      var dx = p2.x - p1.x, dz = p2.z - p1.z;
-      var L = Math.sqrt(dx * dx + dz * dz);
-      if (!(L > 0.05)) return null;
-      base = num(base, 0.14); altura = num(altura, 0.40); topo = num(topo, 2.8);
-      if (!(base > 0.02) || !(altura > 0.02)) return null;
-      return {
-        tipo: "viga", ifc: "IFCBEAM",
-        cx: r4((p1.x + p2.x) / 2), cy: r4(topo - altura / 2), cz: r4((p1.z + p2.z) / 2),
-        comprimento: r4(L), altura: r4(altura), espessura: r4(base),
-        rotY: r4(Math.atan2(-dz, dx)),
-        area: r4(L * (2 * altura + base)),          /* forma: dois lados + fundo */
-        volume: r4(L * altura * base),
-        comprimentoViga: r4(L)
-      };
-    },
-
-    /* COBERTURA pelo retângulo da diagonal p1-p2 (alinhado aos eixos), uma ou
-       duas águas. o = { base: cota do apoio (topo da parede), inclinacao: %,
-       aguas: 1|2, beiral: m, espessura: m, cumeeira: 'x'|'z'|'auto' }.
-       Devolve os PLANOS como caixas inclinadas (rotX em torno do eixo da
-       cumeeira, rotY do eixo) — o viewer usa rotation.order 'YXZ' — e a área
-       INCLINADA exata (o que se compra de telha), a de projeção e o volume.
-       Duas águas: a cumeeira corre no lado MAIOR (auto). Uma água: a parte
-       alta fica no lado de −Z local. */
-    cobertura: function (p1, p2, o) {
-      o = o || {};
-      var x0 = Math.min(p1.x, p2.x), x1 = Math.max(p1.x, p2.x), z0 = Math.min(p1.z, p2.z), z1 = Math.max(p1.z, p2.z);
-      var lx = x1 - x0, lz = z1 - z0;
-      if (!(lx > 0.3) || !(lz > 0.3)) return null;
-      var aguas = o.aguas === 1 ? 1 : 2, i = num(o.inclinacao, 30) / 100, b = Math.max(0, num(o.beiral, 0.5)), t = num(o.espessura, 0.08), base = num(o.base, 2.8);
-      if (!(i > 0) || i > 3 || !(t > 0)) return null;
-      var eixo = o.cumeeira === "x" || o.cumeeira === "z" ? o.cumeeira : (lx >= lz ? "x" : "z");
-      var L = eixo === "x" ? lx : lz, W = eixo === "x" ? lz : lx, rotY = eixo === "x" ? 0 : Math.PI / 2;
-      var cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, a = Math.atan(i), planos = [];
-      function plano(dzLocal, yC, run, lado) {
-        var s = run / Math.cos(a);
-        /* centro local (0, yC, dzLocal) levado ao mundo por R_y(rotY): x' = z·sin, z' = z·cos */
-        planos.push({ cx: r4(cx + dzLocal * Math.sin(rotY)), cy: r4(yC), cz: r4(cz + dzLocal * Math.cos(rotY)),
-                      comprimento: r4(L + 2 * b), largura: r4(s), espessura: r4(t), rotY: r4(rotY), rotX: r4(lado * a), area: r4((L + 2 * b) * s) });
-      }
-      var cumeeira;
-      if (aguas === 2) {
-        var run = W / 2 + b; cumeeira = base + (W / 2) * i;
-        plano(+run / 2, cumeeira - (run / 2) * i, run, +1);
-        plano(-run / 2, cumeeira - (run / 2) * i, run, -1);
-      } else {
-        var run1 = W + 2 * b; cumeeira = base + W * i;
-        plano(0, base + (W / 2) * i, run1, +1);
-      }
-      var area = 0; planos.forEach(function (p) { area += p.area; });
-      return { tipo: "cobertura", ifc: "IFCROOF", aguas: aguas, inclinacao: r4(i * 100), beiral: r4(b), espessura: r4(t), base: r4(base),
-               eixo: eixo, x0: r4(x0), x1: r4(x1), z0: r4(z0), z1: r4(z1), cumeeira: r4(cumeeira), planos: planos,
-               area: r4(area), areaProjecao: r4((lx + 2 * b) * (lz + 2 * b)), volume: r4(area * t), comprimentoCumeeira: r4(aguas === 2 ? L + 2 * b : 0) };
-    },
-
-    /* onde fica uma família HOSPEDADA: o meio do vão a `t` metros do centro da
-       parede, ao longo do eixo dela, no pé da parede, girada como ela */
-    posicaoHospedada: function (parede, t) {
-      var BCh = parede && parede.arco ? depCurva() : null; if (BCh) { var ph = BCh.posicaoHospedada(parede, t); if (ph) return ph; }   /* CURVA: na tangente */
-      var c = Math.cos(parede.rotY), s = Math.sin(parede.rotY);
-      return { x: r4(parede.cx + t * c), y: r4(parede.cy - parede.altura / 2), z: r4(parede.cz - t * s), rotY: parede.rotY };
-    },
-    /* projeta um ponto do mundo no eixo da parede → t (distância ao centro, com sinal) */
-    tNaParede: function (parede, p) {
-      var BCt = parede && parede.arco ? depCurva() : null; if (BCt) return BCt.tNaParede(parede, p);   /* CURVA: ao longo do arco */
-      var c = Math.cos(parede.rotY), s = Math.sin(parede.rotY);
-      return r4((p.x - parede.cx) * c - (p.z - parede.cz) * s);
-    },
-
-    /* A PAREDE COM OS VÃOS: os pedaços de parede que sobram em volta das portas
-       e janelas, no sistema LOCAL da parede (x de −L/2 a +L/2 ao longo do eixo,
-       y de 0 à altura). Sem CSG: a parede é caixa, os vãos são retângulos, e o
-       que sobra é faixa vertical entre vãos + peitoril + verga. vaos = [{ id, t,
-       largura, altura, peitoril }]. Vão que sai da parede é cortado no limite;
-       vão que encavala em outro é recusado (fica em `conflitos`). */
-    vaosNaParede: function (parede, vaos) {
-      var BCv = parede && parede.arco ? depCurva() : null; if (BCv) return BCv.vaosNaParede(parede, vaos);   /* CURVA: o vão reto na parede curva */
-      var L = parede.comprimento, H = parede.altura, h2 = L / 2, ok = [], conflitos = [];
-      (vaos || []).map(function (v) {
-        var o = { id: v.id, x0: Math.max(-h2, v.t - v.largura / 2), x1: Math.min(h2, v.t + v.largura / 2),
-                 y0: Math.max(0, num(v.peitoril, 0)), y1: Math.min(H, num(v.peitoril, 0) + v.altura) };
-        if (v.prof != null) o.prof = v.prof;   /* NICHO: a profundidade que a família pediu (resolvida abaixo, contra a espessura da parede) */
-        return o;
-      }).filter(function (v) { return v.x1 - v.x0 > 0.01 && v.y1 - v.y0 > 0.01; })
-        .sort(function (a, b) { return a.x0 - b.x0; })
-        .forEach(function (v) {
-          var ult = ok[ok.length - 1];
-          if (ult && v.x0 < ult.x1 - 1e-6) { conflitos.push(v.id); return; }
-          ok.push(v);
-        });
-      var pedacos = [], cursor = -h2, areaVaos = 0, nichos = [], eqNicho = 0, latNicho = 0, E = num(parede.espessura, 0);
-      ok.forEach(function (v) {
-        if (v.x0 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(v.x0), y0: 0, y1: r4(H) });
-        if (v.y0 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: 0, y1: r4(v.y0) });
-        if (H - v.y1 > 1e-6) pedacos.push({ x0: r4(v.x0), x1: r4(v.x1), y0: r4(v.y1), y1: r4(H) });
-        var aV = (v.x1 - v.x0) * (v.y1 - v.y0);
-        /* NICHO (parcial): só vale com fundo >= FUNDO_MIN_NICHO; senão o vão atravessa como sempre. A GEOMETRIA segue furada de lado a lado
-           (pedaços, aceitos: todo o resto do motor continua igual) e o fundo é uma peça à parte (aceitos[i].nicho → bim.js desenha a laje do
-           fundo). A QUANTIDADE sai pela fração da espessura que o vão realmente tira: área equivalente = A × prof / espessura, de modo que
-           volume = (área − vãos) × espessura perde exatamente A × prof (m³). Regra e fonte: ver REGRA_NICHO abaixo. */
-        /* o fundo se compara pela DIFERENÇA REAL, só com tolerância de erro numérico (0,09 − 0,085 dá 0,00499999… em ponto flutuante). ⚠ 21/12/2026 (Codex, rodada 2):
-           antes cada medida era arredondada ao mm ANTES da subtração, e 90,0 − 85,4 = 4,6 mm virava 5 mm e passava como nicho; agora 85,4 em 90 é passante. */
-        if (v.prof != null && E > 0 && v.prof > 0 && E - v.prof >= BimEdit.FUNDO_MIN_NICHO - 1e-9) {
-          var pfN = v.prof, eq = aV * pfN / E, perN = 2 * (v.y1 - v.y0) + (v.y1 < H - 1e-6 ? v.x1 - v.x0 : 0) + (v.y0 > 1e-6 ? v.x1 - v.x0 : 0);
-          v.nicho = { prof: r4(pfN), fundo: r4(E - pfN), face: parede.inverterFaces ? "fora" : "dentro" };   /* a abertura é a FRENTE (+Z) da família; o clique em +Z devolve "dentro" (bimpintar.faceDoPonto), "fora" com Inverter faces */
-          nichos.push({ id: v.id, x0: v.x0, x1: v.x1, y0: v.y0, y1: v.y1, prof: v.nicho.prof, fundo: v.nicho.fundo, face: v.nicho.face, area: r4(aV), perimetro: r4(perN) });
-          eqNicho += eq; latNicho += perN * pfN; areaVaos += eq;
-        } else areaVaos += aV;
-        delete v.prof;
-        cursor = v.x1;
-      });
-      if (h2 - cursor > 1e-6) pedacos.push({ x0: r4(cursor), x1: r4(h2), y0: 0, y1: r4(H) });
-      /* aceitos: os vãos que valeram (local) — o modelador B2 (js/bimarq.js) fatia a parede unida por eles */
-      var res = { pedacos: pedacos, areaVaos: r4(areaVaos), areaLiquida: r4(L * H - areaVaos), conflitos: conflitos, aceitos: ok };
-      /* só quando há nicho: o resultado de quem não tem fica byte a byte o de antes. `eq` = a parte do areaVaos que é nicho (área equivalente);
-         `faceAberta` / `faceFechada` = o que somar às faces (m²) depois de descontar areaVaos: a fechada recupera `eq`; a aberta recupera `eq` e
-         ganha as laterais do nicho (perímetro × profundidade); o fundo da face aberta ocupa o lugar do vão (por isso volta inteiro). */
-      if (nichos.length) {
-        res.nichos = nichos;
-        res.nichoEq = r4(eqNicho);
-        /* `av` = o areaVaos deste MESMO resultado (arredondado): quem mede casa o carimbo pelo valor exato que este cálculo entregou, nunca por "maior que" */
-        res.nichoFaces = { eq: eqNicho, lat: latNicho, aberta: eqNicho + latNicho, fechada: eqNicho, faceAberta: nichos[0].face, av: res.areaVaos, passantes: areaVaos - eqNicho };
-      }
-      return res;
-    },
-    /* REGRA_NICHO — medição do nicho parcial (regra da casa aprovada pelo Rogério em 21/12/2026; nenhuma norma/SINAPI/TCPO lida a prescreve): a parede é um sólido
-       de espessura E; o nicho de profundidade p tira o prisma A × p. Logo: VOLUME = (área bruta − vãos passantes) × E − Σ A × p (exato, é a
-       geometria); ÁREA DO EIXO (alvenaria em m²) cai a fração p/E de A (área equivalente, a mesma que dá o volume certo); FACE FECHADA (a oposta
-       à abertura) não perde nada; FACE ABERTA troca o vão pelo fundo (mesma área) e ganha as quatro laterais (perímetro × p). O vão passante
-       (sem profundidade, ou fundo < FUNDO_MIN_NICHO) segue desconto cheio nas duas faces, como sempre. */
-    FUNDO_MIN_NICHO: 0.005,
-
-    // ---------------- operações (serializáveis; replay determinístico) --
-
-    /* aplica a lista de ops e devolve o ESTADO FINAL:
-       { caixas: [{...caixa, id}], anotacoes: [{id,x,y,z,texto}],
-         removidosIfc: [uid...], invalidas: n }
-       - criar:  {op:'criar', id, caixa}
-       - mover:  {op:'mover', id, cx, cz}          (só sintéticos)
-       - apagar: {op:'apagar', id}                 (sintético)
-       - apagarIfc: {op:'apagarIfc', uid}          (IFC: oculta, não altera)
-       - anotar: {op:'anotar', id, x, y, z, texto}
-       - desanotar: {op:'desanotar', id}
-       - volume (B4): {op:'volume', id, volume:{ receita, categoria, material, nome }}
-       - volBool:     {op:'volBool', id (alvo), ferramenta, tipo:'uniao'|'subtracao'|'intersecao'}
-       - volEmpurrar: {op:'volEmpurrar', id, ponto:[x,y,z], normal:[x,y,z], dist}
-       - volProps:    {op:'volProps', id, categoria?, material?, nome?}
-       - mover de volume: {op:'mover', id, dx, dz} (deslocamento)
-       B2 (js/bimarq.js, prévia do modelador):
-       - eixo: {op:'eixo', id, eixo:{x0,z0,x1,z1,nome}}   renomear: {op:'renomear', id, nome}
-       - furo: {op:'furo', id (laje por contorno), furo:[{x,z}…]}
-       - ajustar: {op:'ajustar', id, campos:{anexarTopo|unir|inverterFaces|juntaCanto|tipoParede|tipoLaje|perfil|material|escada|guarda|restricoes}}
-       P1-B (restrições por nível, js/bimarq.js): a caixa da op `criar` (e a
-       `cobertura`) em v:2 leva nivelBase, deslocBase, restricaoSuperior,
-       deslocSuperior, alturaNaoConectada; `aplicar(ops, {niveis})` põe cada
-       peça na altura dos níveis (sem `niveis`, os da fonteNiveis registrada).
-       P1-A (js/bimparam.js): ajustarTipo (tipo nomeado) e marcar (Marca, Comentários, fases) — ver opParamValida
-       P2-A (js/bimambiente.js): ambiente (por ponto), ajustarAmbiente, separador, delimitar, ambienteRegra — ver opAmbienteValida;
-       o estado ganha ambientes/separadores/ambienteRegra só quando há op de ambiente
-       P2-B (js/bimforro.js): forro por contorno ou automático (ponto) — ver opForroValida; a saída ganha `forros`
-       P10 (extensões: js/bimfases.js, js/bimgrupos.js, js/bimopcoes.js): fases, grupo, opcoes — ver opP10Valida;
-       a saída ganha `fases`, `grupos`, `opcoes` só quando há op delas
-       P4 (js/bimarq.js): unirGeometria / desunirGeometria / alternarUniao {op, a, b}; ajustar ganha linhaLoc,
-       virar e uniao. P4 (js/bimprecisao.js, extensão): fixar, dividir, escala; peça fixada não anda nem sai.
-       P4 (js/bimpintar.js, extensão): pintar, removerPintura, dividirFace — a saída ganha `pinturas`
-       Ordem importa; op sobre id inexistente é ignorada (contada). */
-    /* EXTENSÕES do replay (B3, 08/10/2026): uma fase nova do modelador (ex.:
-       js/bimprecisao.js — copiar, espelhar, girar, matriz, esticar, cota)
-       registra as ops dela aqui, em vez de cada fase mexer neste switch.
-       x = { nome, aplicar(o, ctx) → true se a op é dela e valeu,
-             fim(ctx, out) (acrescenta ao estado), valida(o) → true/false
-             para as ops dela, undefined para as dos outros }.
-       ctx dá acesso aos mapas do replay (caixas, fams, cobs, anot e ordens). */
-    _ext: [],
-    estender: function (x) {
-      if (!x || !x.nome) return false;
-      BimEdit._ext = BimEdit._ext.filter(function (y) { return y.nome !== x.nome; }).concat([x]);
-      return true;
-    },
-    /* P1-B — NÍVEIS DA OBRA no replay: quem tem a obra aberta (js/bimarqui.js)
-       registra de onde eles vêm; o teste passa `opcoes.niveis` direto. Sem
-       níveis, nada muda: cada peça fica na cota em que nasceu. */
-    _fonteNiveis: null,
-    fonteNiveis: function (fn) { BimEdit._fonteNiveis = typeof fn === "function" ? fn : null; return true; },
-    niveisAtuais: function () {
-      if (!BimEdit._fonteNiveis) return null;
-      try { var L = BimEdit._fonteNiveis(); return Array.isArray(L) ? L : null; } catch (eN) { return null; }
-    },
-    aplicar: function (ops, opcoes) {
-      ops = BimEdit.achatar(ops);   /* LOTE (B8): as ops de dentro valem como se estivessem soltas, na ordem */
-      var NIV = opcoes && Array.isArray(opcoes.niveis) ? opcoes.niveis : BimEdit.niveisAtuais();
-      var caixas = {}, ordem = [], anot = {}, ordemA = [], removidos = {}, invalidas = 0;
-      var fams = {}, ordemF = [], cobs = {}, ordemC = [], vols = {}, ordemV = [];
-      var eixos = {}, ordemE = [], ARQ = global.BimArq || null;   /* B2 (js/bimarq.js): eixos e o que se deriva */
-      var ctx = { caixas: caixas, ordem: ordem, fams: fams, ordemF: ordemF, cobs: cobs, ordemC: ordemC, anot: anot, ordemA: ordemA, vols: vols, ordemV: ordemV, eixos: eixos, ordemE: ordemE, ext: {}, niveis: NIV, _ops: ops };   /* P10: os níveis (o desagrupar do js/bimgrupos.js põe a cópia no nível dela); _ops: a lista achatada para as extensões (js/hidnivel.js lê as marcas da op) */
-      var BI = instMotor(), inst = BI ? BI.novoEstado() : null;
-      var BAm = depAmbiente();   /* P2-A */
-      (ops || []).forEach(function (o) {
-        if (!o || !o.op) { invalidas++; return; }
-        /* P4 — GANCHOS (plano do BIM, fase P4): peça FIXADA (op fixar,
-           js/bimprecisao.js) não anda nem é apagada; e as ops de
-           UNIR GEOMETRIA (js/bimarq.js: unirGeometria, desunirGeometria, alternarUniao) */
-        if ((o.op === "mover" || o.op === "apagar") && o.id != null && [caixas, fams, cobs, eixos].some(function (m) { return m[o.id] && m[o.id].fixo; })) { invalidas++; return; }
-        if (ARQ && ARQ.OPS_UNIAO && ARQ.OPS_UNIAO.indexOf(o.op) >= 0) { if (!ARQ.aplicarOpUniao(o, ctx)) invalidas++; return; }
-        if (o.op === "eixo" && o.id != null && o.eixo) {
-          /* EIXO da grade (B2): criar ou substituir; não tem quantitativo */
-          eixos[o.id] = { id: o.id, x0: num(o.eixo.x0, 0), z0: num(o.eixo.z0, 0), x1: num(o.eixo.x1, 0), z1: num(o.eixo.z1, 0), nome: String(o.eixo.nome || "?").slice(0, 12) };
-          if (ordemE.indexOf(o.id) < 0) ordemE.push(o.id);
-          return;
-        }
-        if (o.op === "renomear" && eixos[o.id]) { eixos[o.id].nome = String(o.nome || "").trim().slice(0, 12) || eixos[o.id].nome; return; }
-        if (o.op === "mover" && eixos[o.id]) {
-          var e0 = eixos[o.id], ddx = num(o.cx, 0) - (e0.x0 + e0.x1) / 2, ddz = num(o.cz, 0) - (e0.z0 + e0.z1) / 2;
-          /* P9 — GANCHO "Move com eixos": o pilar que está sobre o eixo anda com ele (na ordem das ops) */
-          var BE9 = depEstrut(); if (BE9) BE9.eixoMoveu(e0, ddx, ddz, caixas, ordem);
-          e0.x0 = r4(e0.x0 + ddx); e0.x1 = r4(e0.x1 + ddx); e0.z0 = r4(e0.z0 + ddz); e0.z1 = r4(e0.z1 + ddz); return;
-        }
-        if (o.op === "apagar" && eixos[o.id]) { delete eixos[o.id]; ordemE.splice(ordemE.indexOf(o.id), 1); return; }
-        if (o.op === "furo" && caixas[o.id] && caixas[o.id].contorno && Array.isArray(o.furo)) {
-          /* FURO na laje por contorno (B2): a validação e a área saem no derivar */
-          (caixas[o.id].furos = caixas[o.id].furos || []).push({ pts: JSON.parse(JSON.stringify(o.furo)) }); return;
-        }
-        if (o.op === "ajustar" && caixas[o.id] && o.campos) { if (ARQ) ARQ.ajustar(caixas[o.id], o.campos); return; }
-        /* P1-B: a cobertura também se prende a nível (Nível da base + Deslocamento da base) */
-        if (o.op === "ajustar" && cobs[o.id] && o.campos && o.campos.restricoes) { if (ARQ) ARQ.ajustar(cobs[o.id], { restricoes: o.campos.restricoes }); return; }
-        if (o.op === "criar" && o.caixa && o.id != null) {
-          caixas[o.id] = JSON.parse(JSON.stringify(o.caixa));
-          caixas[o.id].id = o.id;
-          if (ordem.indexOf(o.id) < 0) ordem.push(o.id);
-        } else if (o.op === "familia" && o.id != null && o.famId) {
-          /* instância de família: livre (x, y, z, rotY) ou HOSPEDADA ({ host: { id, t } }) */
-          fams[o.id] = { id: o.id, famId: String(o.famId), tipoId: o.tipoId != null ? String(o.tipoId) : "",
-                         x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0), rotY: num(o.rotY, 0),
-                         inst: JSON.parse(JSON.stringify(o.inst || {})), host: o.host && o.host.id != null ? { id: o.host.id, t: num(o.host.t, 0) } : null };
-          /* PAVIMENTO DA PEÇA (rodada 3 do Hidro): o nível do projeto onde a louça foi criada (opcional; sem ele o estado é byte a byte o de antes) */
-          if (o.nivelId != null && o.nivelId !== "") fams[o.id].nivelId = String(o.nivelId).slice(0, 80);
-          if (o.segue && o.segue.id != null) fams[o.id].segue = { id: String(o.segue.id), ponta: o.segue.ponta === "fim" ? "fim" : "ini", u: num(o.segue.u, 0), k: num(o.segue.k, 0) };   /* ESCADA: o piso tátil anda com ela (js/escadaformas.js seguir) */
-          if (ordemF.indexOf(o.id) < 0) ordemF.push(o.id);
-        } else if (o.op === "instancia" && fams[o.id]) {
-          /* troca de tipo / parâmetros de instância / giro — o resto fica */
-          /* TROCAR POR… (mobiliário do catálogo, 20/10/2026): outra FAMÍLIA no mesmo lugar — num passo só do desfazer; os parâmetros
-             de instância da família velha não valem na nova (começa limpa, com `inst` da op) e a posição pode vir acertada (encaixe) */
-          if (o.famId != null && String(o.famId) !== fams[o.id].famId) {
-            fams[o.id].famId = String(o.famId); fams[o.id].inst = {}; delete fams[o.id].tipoNomeado;
-            if (o.x != null) fams[o.id].x = num(o.x, fams[o.id].x);
-            if (o.z != null) fams[o.id].z = num(o.z, fams[o.id].z);
-          }
-          if (o.tipoId != null) { if (String(o.tipoId) !== fams[o.id].tipoId) delete fams[o.id].tipoNomeado; fams[o.id].tipoId = String(o.tipoId); }
-          if (o.inst) Object.keys(o.inst).forEach(function (k) { fams[o.id].inst[k] = o.inst[k]; });
-          if (o.rotY != null) fams[o.id].rotY = num(o.rotY, fams[o.id].rotY);
-          if (o.y != null) fams[o.id].y = num(o.y, fams[o.id].y);
-          if (o.nivelId !== undefined) { if (o.nivelId === null || o.nivelId === "") delete fams[o.id].nivelId; else fams[o.id].nivelId = String(o.nivelId).slice(0, 80); }   /* Atribuir pavimento: só grava o campo, nada se move */
-        } else if (o.op === "volume" && o.id != null && o.volume && o.volume.receita) {
-          /* VOLUME LIVRE (B4): a RECEITA (extrusão, revolução, varredura) — a
-             malha é refeita no replay por js/bimvolume.js, nunca guardada */
-          var vd = o.volume, cat = VOL_IFC[vd.categoria] ? vd.categoria : "generico";
-          vols[o.id] = { id: o.id, tipo: "volume", categoria: cat, ifc: VOL_IFC[cat], material: String(vd.material || "Concreto").slice(0, 60),
-                         nome: String(vd.nome || "").slice(0, 80), receita: JSON.parse(JSON.stringify(vd.receita)) };
-          if (vd.recortavel === true) vols[o.id].recortavel = true;   /* deck/terreno: a piscina recorta na hora (js/piscinaderiv.js) */
-          if (ordemV.indexOf(o.id) < 0) ordemV.push(o.id);
-        } else if (o.op === "volBool" && vols[o.id] && vols[o.ferramenta] && o.ferramenta !== o.id && (o.tipo === "uniao" || o.tipo === "subtracao" || o.tipo === "intersecao")) {
-          /* união/subtração: o ALVO fica com a receita combinada e a FERRAMENTA
-             é consumida (o recorte não sobra) */
-          vols[o.id].receita = { forma: "bool", tipo: o.tipo, a: vols[o.id].receita, b: vols[o.ferramenta].receita };
-          delete vols[o.ferramenta]; ordemV.splice(ordemV.indexOf(o.ferramenta), 1);
-        } else if (o.op === "volEmpurrar" && vols[o.id]) {
-          vols[o.id].receita = { forma: "empurrar", base: vols[o.id].receita, ponto: o.ponto, normal: o.normal, dist: num(o.dist, 0) };
-        } else if (o.op === "volProps" && vols[o.id]) {
-          if (o.categoria && VOL_IFC[o.categoria]) { vols[o.id].categoria = o.categoria; vols[o.id].ifc = VOL_IFC[o.categoria]; }
-          if (o.material != null) vols[o.id].material = String(o.material).slice(0, 60);
-          if (o.nome != null) vols[o.id].nome = String(o.nome).slice(0, 80);
-        } else if (o.op === "mover" && vols[o.id]) {
-          /* volume anda por DESLOCAMENTO (dx, dz): o centro dele só se sabe
-             depois de refazer a malha, e o replay aqui é puro */
-          var dxv = num(o.dx, 0), dzv = num(o.dz, 0);
-          if (dxv || dzv) vols[o.id].receita = { forma: "mover", base: vols[o.id].receita, dx: r4(dxv), dy: 0, dz: r4(dzv) };
-        } else if (o.op === "apagar" && vols[o.id]) {
-          delete vols[o.id]; ordemV.splice(ordemV.indexOf(o.id), 1);
-        } else if (o.op === "orcar" && o.id != null && (caixas[o.id] || cobs[o.id] || fams[o.id] || vols[o.id])) {
-          /* ORÇAMENTO do elemento (F1, 07/10/2026): a lista de serviços dele
-             SUBSTITUI a anterior — o que o modelo vira no orçamento. Só código e
-             a medida de onde sai a quantidade; o preço vem da base vigente. */
-          (caixas[o.id] || cobs[o.id] || fams[o.id] || vols[o.id]).servicos = BimEdit.limparServicos(o.servicos);
-        } else if (o.op === "cobertura" && o.id != null && o.cobertura) {
-          cobs[o.id] = JSON.parse(JSON.stringify(o.cobertura)); cobs[o.id].id = o.id;
-          if (ordemC.indexOf(o.id) < 0) ordemC.push(o.id);
-        } else if (o.op === "mover" && caixas[o.id]) {
-          var cm0 = caixas[o.id], mx0 = cm0.cx, mz0 = cm0.cz;
-          if (cm0.ima) delete cm0.ima;   /* ÍMÃ: mover a peça SOZINHA solta o vínculo dela com as paredes (a parede que anda leva a peça pelo próprio vínculo) */
-          caixas[o.id].cx = r4(num(o.cx, caixas[o.id].cx));
-          caixas[o.id].cz = r4(num(o.cz, caixas[o.id].cz));
-          /* B2: contorno, escada e caminho andam junto com a caixa */
-          if (cm0.b2 && ARQ) ARQ.transladar(cm0, cm0.cx - mx0, cm0.cz - mz0);
-        } else if (o.op === "mover" && fams[o.id]) {
-          var f0 = fams[o.id];
-          /* PORTAS E JANELAS (js/bimvaoarr.js, 18/10/2026): o arraste e a cota temporária gravam o host EXATO
-             ({ id, t }) — a boneca digitada fica exata e a abertura pode passar para a parede vizinha. Sem o
-             campo (ou parede que não existe), vale o de sempre: cx/cz projetado na parede atual. */
-          var hN = f0.host && o.host && o.host.id != null && caixas[o.host.id] && caixas[o.host.id].tipo === "parede" && isFinite(Number(o.host.t)) ? o.host : null;
-          if (hN) f0.host = { id: hN.id, t: Math.round(Number(hN.t) * 1e6) / 1e6 };
-          else if (f0.host && caixas[f0.host.id]) f0.host.t = BimEdit.tNaParede(caixas[f0.host.id], { x: num(o.cx, 0), z: num(o.cz, 0) });
-          else { delete f0.segue; f0.x = r4(num(o.cx, f0.x)); f0.z = r4(num(o.cz, f0.z)); }
-        } else if (o.op === "mover" && cobs[o.id]) {
-          var c0 = cobs[o.id], mx = (c0.x0 + c0.x1) / 2, mz = (c0.z0 + c0.z1) / 2, dxm = num(o.cx, mx) - mx, dzm = num(o.cz, mz) - mz;
-          c0.x0 = r4(c0.x0 + dxm); c0.x1 = r4(c0.x1 + dxm); c0.z0 = r4(c0.z0 + dzm); c0.z1 = r4(c0.z1 + dzm);
-          (c0.planos || []).forEach(function (p) { p.cx = r4(p.cx + dxm); p.cz = r4(p.cz + dzm); });
-        } else if (o.op === "apagar" && caixas[o.id]) {
-          delete caixas[o.id];
-          ordem.splice(ordem.indexOf(o.id), 1);
-        } else if (o.op === "apagar" && fams[o.id]) {
-          delete fams[o.id]; ordemF.splice(ordemF.indexOf(o.id), 1);
-        } else if (o.op === "apagar" && cobs[o.id]) {
-          delete cobs[o.id]; ordemC.splice(ordemC.indexOf(o.id), 1);
-        } else if (o.op === "apagarIfc" && o.uid) {
-          // arq+eid = identidade estável (o mid do uid muda com a ordem de abertura da sessão)
-          removidos[o.uid] = { uid: o.uid, arq: o.arq != null ? o.arq : null, eid: o.eid != null ? o.eid : null };
-        } else if (o.op === "anotar" && o.id != null && o.texto) {
-          anot[o.id] = { id: o.id, x: num(o.x, 0), y: num(o.y, 0), z: num(o.z, 0),
-                         texto: String(o.texto).slice(0, 200) };
-          if (ordemA.indexOf(o.id) < 0) ordemA.push(o.id);
-        } else if (o.op === "desanotar" && anot[o.id]) {
-          delete anot[o.id];
-          ordemA.splice(ordemA.indexOf(o.id), 1);
-        } else if (o.op === "forro" || (ctx.forros && ctx.forros[o.id] && (o.op === "mover" || o.op === "apagar" || o.op === "orcar"))) {
-          /* P2-B: forro (js/bimforro.js) — criar/alterar, mover, apagar, orçar */
-          var BFo = depForro(); if (!BFo || !BFo.aplicarOp(o, ctx)) invalidas++;
-        } else if (P3_OPS[o.op] || (ctx.p3 && ctx.p3[o.id] && (o.op === "mover" || o.op === "apagar" || o.op === "orcar"))) {
-          /* P3: telhado, borda e fundação — criar/alterar, mover, apagar, orçar */
-          var M3 = depP3(P3_OPS[o.op] || (ctx.p3[o.id] === "fundacao" ? "f" : "t")); if (!M3 || !M3.aplicarOp(o, ctx)) invalidas++;
-        } else if (BAm && (BAm.ehOp(o.op) || o.op === "mover" || o.op === "apagar") && BAm.aplicarOp(o, ctx)) {
-          /* P2-A: ambiente, ajustarAmbiente, separador, delimitar, ambienteRegra
-             e o mover/apagar de ambiente e de separador (js/bimambiente.js) */
-        } else if (BimEdit.opAmbiente(o.op)) {
-          invalidas++;   /* P2-A: op de ambiente sem o motor carregado (ou sobre id que não existe) */
-        } else if (o.op === "ajustarTipo" || o.op === "marcar") {
-          /* P1-A: tipo nomeado e identidade da peça (js/bimparam.js) */
-          var BPo = depParam(); if (BPo && !BPo.aplicarOp(o, ctx)) invalidas++;
-        } else if (inst && BI.aplicarOp(inst, o)) {
-          /* B5: trecho, peça, instAlterar e o mover/apagar delas */
-        } else if (!BimEdit._ext.some(function (x) { try { return !!(x.aplicar && x.aplicar(o, ctx)); } catch (eX) { return false; } })) {
-          invalidas++;
-        }
-      });
-      /* P10 (js/bimgrupos.js): as CÓPIAS das instâncias de grupo entram aqui,
-         ANTES dos níveis — a cópia colada no pavimento 2 vai para a altura
-         dele pelas restrições, como as outras peças */
-      BimEdit._ext.forEach(function (x) { try { if (x.antesNiveis) x.antesNiveis(ctx, NIV); } catch (eAN) {} });
-      /* P1-B: cada peça presa a nível vai para a altura dos níveis de AGORA
-         (op v:1 com nivelId migra aqui, sem mudar nada) — antes das
-         hospedadas, que pegam a base da parede, e do derivar da B2 */
-      var restr = (ARQ && ARQ.resolverNiveis) ? ARQ.resolverNiveis({ caixas: ordem.map(function (id) { return caixas[id]; }), coberturas: ordemC.map(function (id) { return cobs[id]; }) }, NIV) : null;
-      /* hospedadas: a posição vem da parede (que pode ter sido movida); parede
-         apagada leva junto o que estava nela */
-      var orfas = 0, familias = [];
-      ordemF.forEach(function (id) {
-        var f = fams[id];
-        if (f.host) {
-          var par = caixas[f.host.id];
-          if (!par || par.tipo !== "parede") { orfas++; return; }
-          var ps = BimEdit.posicaoHospedada(par, f.host.t);
-          f.x = ps.x; f.y = ps.y; f.z = ps.z; f.rotY = ps.rotY;
-          f.inst.Espessura_parede = par.espessura;
-          /* NICHO: o motor não faz nicho em parede CURVA (o vão sai passante) — a família sabe e não desenha fundo nem pede profundidade. Só quando a parede é curva: o projeto antigo não ganha o campo */
-          if (par.arco) f.inst.Parede_curva = 1;
-        }
-        familias.push(f);
-      });
-      var saida = {
-        caixas: ordem.map(function (id) { return caixas[id]; }),
-        familias: familias, orfas: orfas,
-        coberturas: ordemC.map(function (id) { return cobs[id]; }),
-        volumes: ordemV.map(function (id) { return vols[id]; }),
-        eixos: ordemE.map(function (id) { return eixos[id]; }),
-        anotacoes: ordemA.map(function (id) { return anot[id]; }),
-        removidosIfc: Object.keys(removidos),
-        removidosIfcInfo: Object.keys(removidos).map(function (k) { return removidos[k]; }),
-        instalacoes: inst ? BI.fechar(inst) : { trechos: [], pecas: [] },
-        invalidas: invalidas
-      };
-      /* P1-B: quantas peças estão presas a nível e com que níveis o replay rodou */
-      /* (só quando há peça presa a nível: o estado das ops antigas fica byte a byte o mesmo) */
-      if (restr && (restr.n || restr.avisos)) { saida.restricoes = restr; saida.niveisAssinatura = ARQ.assinaturaNiveis(NIV); }
-      /* B2: uniões de parede, topo recortado, lajes com furo, escadas — tudo
-         derivado da fonte a cada replay (só mexe no que nasceu no modelador) */
-      /* P1-A: os valores do TIPO valem para todas as instâncias (antes do derivar) */
-      var BPd = ctx.param ? depParam() : null; if (BPd) BPd.antesDerivar(ctx, saida);
-      /* P3: telhados (e as bordas deles) e fundações — antes do derivar: o topo da parede anexa ao telhado */
-      if (ctx.telhados || ctx.bordas) { var T3 = depP3("t"); if (T3) T3.fim(ctx, saida, NIV); }
-      /* TUDO SEGUE AS PAREDES (29/10/2026): forro por contorno e laje/piso por contorno com `pr` andam com as paredes de AGORA — no mesmo ponto
-         do telhado (paredes aplicadas, antes do derivar, que refaz área/volume/furos da laje). Sem `pr` nenhum nada roda. */
-      if (ctx.forros) { var BFv = depForro(); if (BFv && BFv.vincular) BFv.vincular(ctx, saida); }
-      var BCl = global.BimContorno || null; if (!BCl && typeof require === "function") { try { BCl = require("./bimcontorno.js"); } catch (eBC) {} } if (BCl && BCl.lajesAntes) BCl.lajesAntes(saida);
-      /* ÍMÃ DA ESTRUTURA (29/10/2026, js/bimima.js): vigas/perfis, chapas e pilares com `ima` andam com as paredes de AGORA (mesmo ponto das lajes) */
-      var BIm = global.BimIma || null; if (!BIm && typeof require === "function") { try { BIm = require("./bimima.js"); } catch (eIm) {} } if (BIm && BIm.antes) BIm.antes(saida);
-      if (ctx.fundacoes) { var F3 = depP3("f"); if (F3) F3.fim(ctx, saida, NIV); }
-      if (ARQ && ARQ.derivar) ARQ.derivar(saida);
-      if (BCl && BCl.lajesDepois) BCl.lajesDepois(saida);
-      if (BIm && BIm.depois) BIm.depois(saida);
-      /* P2-B: os forros (só quando houve op de forro: o estado das ops antigas fica igual) */
-      if (ctx.forros) { var BFf = depForro(); if (BFf) BFf.fim(ctx, saida, NIV); }
-      /* P2-A: o contorno de cada ambiente sai das paredes JÁ unidas (depois do
-         derivar) — só quando há op de ambiente: o estado das antigas não muda */
-      if (BAm && ctx.amb) BAm.fim(ctx, saida, NIV);
-      /* P2 integração: em que ambiente cada forro está (derivado — nunca vai para a op) */
-      if (saida.forros && saida.ambientes) { var BFa = depForro(); if (BFa && BFa.ligarAmbientes) BFa.ligarAmbientes(saida); }
-      BimEdit._ext.forEach(function (x) { try { if (x.fim) x.fim(ctx, saida, NIV); } catch (eF) {} });   /* P11: e os níveis do replay (o terreno: plataforma presa a nível) */
-      return saida;
-    },
-
-    /* resumo de QTO do estado (o que o painel/orçamento consomem):
-       por tipo: n, area, volume + metros de parede. Nada estimado. */
-    /* vãos de cada parede, a partir das famílias HOSPEDADAS (porta/janela).
-       avaliarFam(famId, tipoId, inst) → resultado de Familia.avaliar (ou null).
-       → { <paredeId>: resultado de vaosNaParede } (só paredes com vão) */
-    vaosDasParedes: function (estado, avaliarFam) {
-      var porParede = {}, out = {};
-      if (typeof avaliarFam !== "function") return out;
-      /* OPÇÃO DE PROJETO OCULTA NÃO FURA A PAREDE (29/10/2026): só a janela/porta VISÍVEL na escolha atual (a principal de cada
-         conjunto, ou a que a vista escolheu) abre vão. Peça sem opção de projeto = como sempre. */
-      var BOp = depOpcoes(estado), escOp = BOp && BOp.escolhaAtual ? BOp.escolhaAtual(estado) : null;
-      ((estado && estado.familias) || []).forEach(function (f) {
-        if (!f.host) return;
-        if (BOp && f.opcaoProjeto && !BOp.visivel(f, estado, escOp)) return;
-        var av = avaliarFam(f.famId, f.tipoId, f.inst);
-        if (!av || !av.abertura) return;
-        /* FAMIMPORT (js/familiamalha.js): vão fora do centro da família (deslocX, medido no recorte real da família importada) */
-        (porParede[f.host.id] = porParede[f.host.id] || []).push({ id: f.id, t: f.host.t + (Number(av.abertura.deslocX) || 0), largura: av.abertura.largura, altura: av.abertura.altura, peitoril: av.abertura.peitoril, prof: av.abertura.profundidade });
-      });
-      ((estado && estado.caixas) || []).forEach(function (c) {
-        if (c.tipo === "parede" && porParede[c.id]) out[c.id] = BimEdit.vaosNaParede(c, porParede[c.id]);
-        /* NICHO: o que medidasDe / camadasDe precisam para as FACES (a área do eixo e o volume já vêm no areaVaos). Propriedade NÃO enumerável
-           (como _exato): não entra em op, JSON nem nuvem, e é reposta a cada chamada — a última chamada manda. */
-        if (c.tipo === "parede") {
-          var nf = out[c.id] && out[c.id].nichoFaces ? out[c.id].nichoFaces : null;
-          if (c.id != null) { if (nf) NICHO_REG[String(c.id)] = { z: nf, geo: geoNicho(c) }; else delete NICHO_REG[String(c.id)]; }
-          if (nf || c._nichos) { try { Object.defineProperty(c, "_nichos", { value: nf, writable: true, configurable: true, enumerable: false }); } catch (eN) {} }
-        }
-      });
-      return out;
-    },
-
-    /* RALOS E CAIXAS SIFONADAS ESTÃO EMBUTIDOS NO PISO: cortam a laje, o contrapiso e o porcelanato (15/12/2026, pedido do dono).
-       Como os vãos das paredes (vaosDasParedes), o furo é DERIVADO do estado a cada desenho — nunca gravado na op nem em caixas[].furos:
-       mover o ralo move o furo, apagar o ralo fecha o piso, e o projeto salvo não ganha dado novo. O furo manual (op "furo") segue igual.
-       avaliarFam(famId, tipoId, inst) → resultado de Familia.avaliar (valores + caixa envolvente).
-       → [{ lajeId, ralo, x, z, y, pts:[{x,z}] }] — um por (ralo, laje cortada); o retângulo é a grelha (ou o comprimento × a largura do
-       ralo linear) girado por rotY + folga de 3 mm de cada lado. Só corta a laje que (1) contém o centro do ralo, (2) tem o intervalo
-       vertical cruzando o corpo do ralo (do fundo ao piso acabado) e (3) contém os 4 cantos: a triangulação do furo falha (e a laje
-       sumiria) com furo cruzando o contorno — ralo encostado na borda fica sem furo derivado em vez de apagar a laje. */
-    FAMILIAS_CORTA_PISO: { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1 },
-    FOLGA_RALO: 0.003,   // 3 mm de cada lado: a tolerância de assentamento da grelha
-    furosDosRalos: function (estado, avaliarFam) {
-      var out = [], FOLGA = BimEdit.FOLGA_RALO, EPS = 1e-6;
-      if (typeof avaliarFam !== "function" || !estado) return out;
-      function dentroP(px, pz, pts) {
-        var d = false, i, j, a, b;
-        for (i = 0, j = pts.length - 1; i < pts.length; j = i++) { a = pts[i]; b = pts[j]; if (((a.z > pz) !== (b.z > pz)) && (px < (b.x - a.x) * (pz - a.z) / (b.z - a.z) + a.x)) d = !d; }
-        return d;
-      }
-      function pos(v) { return typeof v === "number" && isFinite(v) && v > 0 ? v : 0; }
-      var lajes = (estado.caixas || []).filter(function (c) { return c && c.tipo === "laje" && c.contorno && c.contorno.length >= 3; });
-      if (!lajes.length) return out;
-      (estado.familias || []).forEach(function (f) {
-        var av = avaliarFam(f.famId, f.tipoId, f.inst);
-        if (!av || av.ok === false) return;
-        if (!BimEdit.FAMILIAS_CORTA_PISO[f.famId] && !av.cortaPiso) return;
-        var v = av.valores || {}, cx = av.caixa, W, D;
-        if (pos(v.Comprimento)) { W = pos(v.Comprimento); D = pos(v.Largura) || pos(v.Profundidade); }   /* ralo linear: comprimento × largura */
-        else { W = pos(v.Largura); D = pos(v.Profundidade) || W; }
-        if (!W || !D) { if (cx && isFinite(cx.x1 - cx.x0) && isFinite(cx.z1 - cx.z0)) { W = cx.x1 - cx.x0; D = cx.z1 - cx.z0; } }
-        if (!(W > 0) || !(D > 0)) return;
-        var hc = cx && isFinite(cx.y0) && cx.y0 < 0 ? -cx.y0 : (pos(v.Altura) || 0.05);   /* o corpo desce abaixo do piso acabado (a origem) */
-        var fx = Number(f.x) || 0, fz = Number(f.z) || 0, fy = Number(f.y) || 0, rot = Number(f.rotY) || 0, cs = Math.cos(rot), sn = Math.sin(rot);
-        var hx = W / 2 + FOLGA, hz = D / 2 + FOLGA;
-        var pts = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(function (q) { return { x: fx + q[0] * cs + q[1] * sn, z: fz - q[0] * sn + q[1] * cs }; });   /* a mesma rotação do dentroCaixa, ao contrário */
-        lajes.forEach(function (c) {
-          var lo = Number(c.cy) - Number(c.altura) / 2, hi = Number(c.cy) + Number(c.altura) / 2;
-          if (!(hi > fy - hc + EPS) || !(lo < fy + 0.001)) return;   /* a laje não cruza o corpo do ralo (acima da grelha ou abaixo do fundo) */
-          if (!dentroP(fx, fz, c.contorno)) return;
-          if (!pts.every(function (p) { return dentroP(p.x, p.z, c.contorno); })) return;
-          /* já furado à mão neste ponto: não soma outro furo por cima (dois furos sobrepostos quebram a triangulação) */
-          var jaFurado = (c.furos || []).some(function (fu) {
-            var pf = fu && fu.pts ? fu.pts : [];
-            if (pf.length < 3) return false;
-            return pts.some(function (p) { return dentroP(p.x, p.z, pf); }) || pf.some(function (q) { return dentroP(q.x, q.z, pts); });
-          });
-          if (jaFurado) return;
-          out.push({ lajeId: c.id, ralo: f.id, x: fx, z: fz, y: fy, pts: pts.map(function (p) { return { x: p.x, z: p.z }; }) });
-        });
-      });
-      return out;
-    },
-
-    /* ===== ORÇAMENTO PELO MODELO (F1, 07/10/2026) =====
-       De ONDE sai a quantidade de cada serviço de um elemento, e em que
-       unidade. A unidade é a da MEDIDA, e o motor (js/orcmodelo.js) exige que
-       a composição tenha a mesma — m² de parede nunca vira m³ calado.
-       `kgPorM3`: armação = volume × taxa (kg/m³) — a taxa é o `fator`, quem
-       informa é o engenheiro (o modelo não sabe a armadura).
-       `quantidade`: a do quantitativo da FAMÍLIA (só família colocada). */
-    MEDIDAS_ORC: { area: "m2", areaBruta: "m2", areaForma: "m2", areaProjecao: "m2", volume: "m3", comprimento: "m", un: "un", kgPorM3: "kg", quantidade: null,
-                   /* volume em FAIXA (rufo, chapim, testeira — js/bimvolume.js comprimentoEixo): o metro medido pelo eixo da base */
-                   comprimentoEixo: "m",
-                   /* B2 (js/bimarq.js): a área de CADA face da parede unida (o canto
-                      externo é mais comprido que o interno) e a massa do perfil de aço */
-                   areaFora: "m2", areaDentro: "m2", massa: "kg",
-                   /* P11 (js/bimterreno.js): o corte e o aterro da plataforma (terraplenagem) */
-                   corte: "m3", aterro: "m3",
-                   /* TERRAPLENAGEM etapa 2 (js/infterraplenagem.js, js/infterrabruckner.js): proteção do talude, limpeza, camada vegetal e o transporte (por m³ ou por m³·km, pela faixa de DMT) */
-                   areaTalude: "m2", areaLimpeza: "m2", vegetal: "m3", transporteVol: "m3", transporteMomento: "m3xkm",
-                   /* P9: revestimento do espelho da escada e os corrimãos do guarda-corpo */
-                   areaEspelho: "m2", comprimentoCorrimao: "m",
-                   /* P3 (js/bimtelhado.js, js/bimfundacao.js): as linhas do telhado e o que a fundação deriva */
-                   espigao: "m", rincao: "m", beiral: "m", empena: "m",
-                   escavacao: "m3", reaterro: "m3", lastro: "m3", lastroArea: "m2", aco: "kg", estacas: "m", volumeEstacas: "m3", acoEstacas: "kg" },
-    MEDIDAS_ROTULO: { area: "área (líquida de vãos)", areaBruta: "área bruta", areaForma: "área de fôrma", areaProjecao: "área em projeção", volume: "volume",
-                      comprimento: "comprimento", un: "unidade", kgPorM3: "volume × taxa (kg/m³)", quantidade: "quantidade da família",
-                      comprimentoEixo: "comprimento pelo eixo da faixa",
-                      areaFora: "área da face de fora", areaDentro: "área da face de dentro", massa: "massa do perfil",
-                      corte: "corte (escavação)", aterro: "aterro (preenchimento)", areaTalude: "área de talude (proteção)", areaLimpeza: "área de limpeza (dentro do pé)", vegetal: "camada vegetal (volume)", transporteVol: "transporte do corte (m³, DMT até 200 m)", transporteMomento: "transporte do corte (m³·km)",
-                      areaEspelho: "área de espelho", comprimentoCorrimao: "comprimento dos corrimãos",
-                      espigao: "espigões", rincao: "rincões", beiral: "beiral (bordas que definem inclinação)", empena: "empenas (bordas sem inclinação)",
-                      escavacao: "escavação", reaterro: "reaterro", lastro: "lastro (volume)", lastroArea: "lastro (área)", aco: "aço pela taxa (kg/m³)",
-                      estacas: "estacas (comprimento)", volumeEstacas: "estacas (volume)", acoEstacas: "aço das estacas pela taxa" },   /* P11, P9 */
-    /* medida conhecida, ou "servico:<id>" = a quantidade de um SERVIÇO da
-       família (a fôrma do pilar, que a família calcula e a peça orça) */
-    medidaValida: function (m) {
-      return typeof m === "string" && (Object.prototype.hasOwnProperty.call(BimEdit.MEDIDAS_ORC, m) || /^servico:[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(m));
-    },
-    limparServicos: function (lista) {
-      return (Array.isArray(lista) ? lista : []).filter(function (s) {
-        return s && BimEdit.medidaValida(s.medida) && (typeof s.codigo === "string" || typeof s.codigo === "number");
-      }).map(function (s) {
-        var f = Number(s.fator), o = { codigo: String(s.codigo).trim().slice(0, 24), medida: s.medida, fator: isFinite(f) && f > 0 ? f : 1 };
-        if (s.rotulo) o.rotulo = String(s.rotulo).slice(0, 80);
-        return o;
-      });
-    },
-    /* as medidas de um elemento criado aqui (caixa ou cobertura), já LÍQUIDAS
-       dos vãos das portas/janelas. areaVaos = o que as hospedadas abriram.
-       P1-acab (09/10/2026) — exato:
-         falso (padrão) = a RÉGUA DO ORÇAMENTO de sempre: 4 casas, cada passo
-           arredondado como antes (o orçamento multiplica quantidade × preço:
-           mudar esta régua mudaria o total de orçamentos existentes);
-         true = a medida SEM arredondar — a do REGISTRO (js/bimparam.js) e a
-           dos Qto do IFC. Por quê: na ida e volta real no Revit 2027 o pilar
-           ORC_edit_c5 mediu 0,004748 m³ e o IFC dizia 0,0047 (−1 %). O Revit
-           grava 6 casas; a régua de 4 casas é só de EXIBIÇÃO/orçamento.
-       De onde vem o exato: (1) el._exato — a medida que o BimArq calculou no
-       replay ANTES de arredondar (propriedade NÃO enumerável: não entra em
-       op, JSON nem nuvem; quem clona a peça perde e cai no item 3);
-       (2) a fórmula da caixa, quando o número gravado é ela com 4 casas;
-       (3) o número gravado. */
-    /* o carimbo do nicho (_nichos, posto por vaosDasParedes) VALE para este areaVaos? Sim só se o número é o que o MESMO cálculo entregou (av guardado
-       junto): peça clonada por JSON perde o carimbo (então mede só pelo areaVaos equivalente, o volume continua certo) e areaVaos de outra origem não casa */
-    medidasDe: function (el, areaVaos, exato) {
-      var m = {}, av = num(areaVaos, 0), R = exato ? function (v) { return v; } : r4;
-      if (!el) return m;
-      var X = exato && el._exato ? el._exato : null;
-      /* o valor de origem da medida k: o exato do replay, a fórmula (se o
-         gravado é ela arredondada) ou o gravado — sem `exato`, o de sempre */
-      function src(k, formula) {
-        if (X && typeof X[k] === "number" && isFinite(X[k])) return X[k];
-        var g = el[k];
-        if (exato && formula != null && isFinite(formula) && (g == null || Math.abs(r4(formula) - Number(g)) < 1e-9)) return formula;
-        return num(g, formula);
-      }
-      if (el.tipo === "volume") {
-        /* volume livre (B4): as medidas vêm da MALHA (BimEdit.medirVolumes),
-           não de fórmula de caixa. Sem malha avaliada, nenhuma medida — e o
-           orçamento diz "a medida não existe", em vez de orçar zero calado */
-        var mv = el.medidas; if (!mv) return m;
-        m.un = 1; m.volume = R(num(mv.volume, 0)); m.area = R(num(mv.area, 0)); m.areaBruta = m.area;
-        if (mv.areaProjecao != null) m.areaProjecao = R(mv.areaProjecao);
-        if (mv.comprimento != null) m.comprimento = R(mv.comprimento); else if (mv.altura != null) m.comprimento = R(mv.altura);
-        if (mv.comprimentoEixo != null) m.comprimentoEixo = R(mv.comprimentoEixo);   /* peça em faixa: o metro do rufo/chapim (bimvolume.js) */
-        return m;
-      }
-      if (el.tipo === "rodape") {   /* RODAPÉ 3D (js/bimrodape.js): comprimento, área da face e volume do trecho */
-        m.un = 1; m.comprimento = r4(num(el.comprimento, 0)); m.area = r4(num(el.area, 0)); m.areaBruta = m.area; m.volume = r4(num(el.volume, 0));
-        return m;
-      }
-      if (el.tipo === "forro") {   /* P2-B (js/bimforro.js): área líquida dos furos, área bruta, perímetro (tabica), volume */
-        m.un = 1; m.area = r4(num(el.area, 0)); m.areaBruta = r4(num(el.areaBruta, 0)); m.comprimento = r4(num(el.perimetro, 0)); m.volume = r4(num(el.volume, 0));
-        return m;
-      }
-      if (el.tipo === "telhado" || el.tipo === "borda" || el.tipo === "fundacao") {   /* P3 (js/bimtelhado.js, js/bimfundacao.js) */
-        var M3m = depP3(el.tipo === "fundacao" ? "f" : "t"); return M3m ? M3m.medidas(el, exato) : m;
-      }
-      if (el.planos) {  /* cobertura */
-        m.area = R(num(el.area, 0)); m.areaProjecao = R(num(el.areaProjecao, 0)); m.volume = R(num(el.volume, 0));
-        m.comprimento = R(num(el.comprimentoCumeeira, 0)); m.un = 1;
-        return m;
-      }
-      var L = num(el.comprimento, 0), H = num(el.altura, 0), E = num(el.espessura, 0);
-      /* B2: escada e guarda-corpo trazem as medidas prontas (js/bimarq.js) */
-      if (el.medidas && (el.tipo === "escada" || el.tipo === "guarda" || el.tipo === "rampa" || el.tipo === "metal")) {   /* P9: rampa; METÁLICA (js/metalpeca.js): chapa, perfil, parafuso */
-        var XM = X && X.medidas ? X.medidas : {};
-        Object.keys(el.medidas).forEach(function (k) { if (typeof el.medidas[k] === "number") m[k] = R(typeof XM[k] === "number" && isFinite(XM[k]) ? XM[k] : el.medidas[k]); });
-        if (m.area != null) m.areaBruta = m.area;
-        return m;
-      }
-      m.un = 1;
-      if (el.tipo === "parede") {
-        m.areaBruta = R(src("area", L * H)); m.area = R(m.areaBruta - av); m.volume = R(m.area * E);
-        m.comprimento = R(el.comprimentoLiq != null ? src("comprimentoLiq", L) : L); m.areaForma = R(2 * m.area);   /* parede de concreto: as duas faces */
-        /* NICHO: as duas faces expostas são 2 × (bruta − vãos passantes) e a fôrma ganha as laterais do nicho (perímetro × profundidade) — não 2 × a área equivalente do eixo */
-        var nzF2 = nichoDe(el, av);
-        /* só arredonda no FIM (Codex, rodada 2): 2 × (bruta − passantes) + laterais, tudo sem arredondar antes (22,54946 → 22,5495; com m.area já em 4 casas dava 22,5496) */
-        if (nzF2) m.areaForma = R(2 * (src("area", L * H) - nzF2.passantes) + nzF2.lat);
-        if (el.faces) {
-          var fx = X && X.faces ? X.faces : el.faces;
-          /* CURVA: na parede curva cada face perde o arco DELA na faixa do vão (js/bimcurva.js) */
-          var vc = el.arco && el._vaosCurva && Math.abs(el._vaosCurva.areaVaos - av) < 1e-9 ? el._vaosCurva : null;
-          /* NICHO (_nichos, posto por vaosDasParedes): a face fechada não perde o nicho; a aberta ganha também as laterais */
-          var nz = nichoDe(el, av), nzF = nz ? (nz.faceAberta === "fora" ? nz.aberta : nz.fechada) : 0, nzD = nz ? (nz.faceAberta === "dentro" ? nz.aberta : nz.fechada) : 0;
-          m.areaFora = R(Math.max(0, num(fx.fora, 0) - (vc ? vc.fora : av) + nzF)); m.areaDentro = R(Math.max(0, num(fx.dentro, 0) - (vc ? vc.dentro : av) + nzD));
-        }
-      } else if (el.tipo === "laje") {
-        m.area = R(src("area", L * E)); m.areaBruta = m.area; m.volume = R(src("volume", L * E * H));
-        m.comprimento = R(el.perimetro != null ? src("perimetro", 0) : 2 * (L + E));   /* perímetro (borda; B2: + bordas dos furos) */
-        m.areaForma = m.area;                                            /* fôrma de laje = área do fundo */
-      } else if (el.tipo === "pilar") {
-        m.volume = R(src("volume", L * E * H)); m.comprimento = R(src("comprimentoPilar", H));
-        /* B2: o perímetro da SEÇÃO (circular, I…) — não o da caixa */
-        m.areaForma = R((el.perimetroSecao != null ? src("perimetroSecao", 0) : 2 * (L + E)) * m.comprimento); m.area = m.areaForma; m.areaBruta = m.areaForma;
-        if (el.massa != null) m.massa = R(src("massa", 0));
-      } else if (el.tipo === "viga") {
-        m.volume = R(src("volume", L * E * H)); m.comprimento = R(src("comprimentoViga", L));
-        m.areaForma = R(src("area", m.comprimento * (2 * H + E))); m.area = m.areaForma; m.areaBruta = m.areaForma;
-        if (el.massa != null) m.massa = R(src("massa", 0));
-      } else {
-        m.volume = R(L * E * H); m.comprimento = R(L); m.area = R(L * H); m.areaBruta = m.area;
-      }
-      return m;
-    },
-
-    qto: function (estado, avaliarFam) {
-      var out = { parede: { n: 0, area: 0, volume: 0, comprimento: 0, areaVaos: 0 },
-                  laje: { n: 0, area: 0, volume: 0 },
-                  pilar: { n: 0, volume: 0, comprimento: 0 },
-                  viga: { n: 0, volume: 0, comprimento: 0, areaForma: 0 },
-                  cobertura: { n: 0, area: 0, areaProjecao: 0, volume: 0, cumeeira: 0 },
-                  volume: { n: 0, volume: 0, area: 0, semMedida: 0, porCategoria: {} },
-                  familias: {},
-                  /* B2 (js/bimarq.js): escada, guarda-corpo, perfis (madeira/aço por
-                     seção) e as camadas das paredes por tipo */
-                  escada: { n: 0, volume: 0, espelhos: 0, pisos: 0, areaPiso: 0 },
-                  guarda: { n: 0, comprimento: 0, montantes: 0 },
-                  perfis: {}, camadas: {} };
-      function nf(v) { v = Number(v); return isFinite(v) ? v : 0; } // NaN de caixa velha não contamina o agregado
-      var vaos = BimEdit.vaosDasParedes(estado, avaliarFam), ARQ = global.BimArq || null;
-      /* madeira e aço não somam no volume de CONCRETO de pilar e viga: vão para `perfis` */
-      function perfil(c) {
-        if (!c.perfil || !c.material || c.material === "concreto") return false;
-        var k = c.material + "|" + (c.perfilRotulo || c.perfil.forma), g = out.perfis[k] || (out.perfis[k] = { material: c.material, perfil: c.perfilRotulo || c.perfil.forma, tipo: c.tipo, n: 0, comprimento: 0, volume: 0, massa: 0 });
-        g.n++; g.comprimento = r4(g.comprimento + nf(c.tipo === "pilar" ? c.comprimentoPilar : c.comprimentoViga)); g.volume = r4(g.volume + nf(c.volume)); g.massa = r4(g.massa + nf(c.massa));
-        return true;
-      }
-      ((estado && estado.caixas) || []).forEach(function (c) {
-        if (c.tipo === "parede") {
-          /* a parede DESCONTA os vãos das portas e janelas hospedadas nela */
-          var dv = vaos[c.id] ? vaos[c.id].areaVaos : 0;
-          out.parede.n++; out.parede.area = r4(out.parede.area + nf(c.area) - dv);
-          out.parede.areaVaos = r4(out.parede.areaVaos + dv);
-          out.parede.volume = r4(out.parede.volume + nf(c.volume) - dv * nf(c.espessura));
-          /* B2: a parede unida mede o eixo LÍQUIDO (o canto não conta duas vezes) */
-          out.parede.comprimento = r4(out.parede.comprimento + nf(c.comprimentoLiq != null ? c.comprimentoLiq : c.comprimento));
-          if (c.tipoParede && ARQ) ARQ.camadasDe(c, dv, vaos[c.id] ? vaos[c.id].aceitos : null).forEach(function (k) {   /* P4: os vãos aceitos (virar camadas no requadro) */
-            var ch = k.face + "|" + k.rotulo, g = out.camadas[ch] || (out.camadas[ch] = { rotulo: k.rotulo, face: k.face, servico: k.servico, area: 0, volume: 0 });
-            g.area = r4(g.area + k.area); g.volume = r4(g.volume + k.volume);
-          });
-        } else if (c.tipo === "escada") {
-          var me = c.medidas || {};
-          out.escada.n++; out.escada.volume = r4(out.escada.volume + nf(me.volume)); out.escada.espelhos += nf(me.espelhos);
-          out.escada.pisos += nf(me.pisos); out.escada.areaPiso = r4(out.escada.areaPiso + nf(me.area));
-        } else if (c.tipo === "guarda") {
-          var mg = c.medidas || {};
-          out.guarda.n++; out.guarda.comprimento = r4(out.guarda.comprimento + nf(mg.comprimento)); out.guarda.montantes += nf(mg.montantes);
-        } else if (c.tipo === "viga") {
-          out.viga.n++;
-          if (perfil(c)) { out.viga.comprimento = r4(out.viga.comprimento + nf(c.comprimentoViga)); return; }
-          out.viga.volume = r4(out.viga.volume + nf(c.volume));
-          out.viga.comprimento = r4(out.viga.comprimento + nf(c.comprimentoViga != null ? c.comprimentoViga : c.comprimento));
-          out.viga.areaForma = r4(out.viga.areaForma + nf(c.area));
-        } else if (c.tipo === "laje") {
-          out.laje.n++; out.laje.area = r4(out.laje.area + nf(c.area));
-          out.laje.volume = r4(out.laje.volume + nf(c.volume));
-        } else if (c.tipo === "pilar") {
-          out.pilar.n++;
-          if (perfil(c)) { out.pilar.comprimento = r4(out.pilar.comprimento + nf(c.comprimentoPilar)); return; }
-          out.pilar.volume = r4(out.pilar.volume + nf(c.volume));
-          out.pilar.comprimento = r4(out.pilar.comprimento + nf(c.comprimentoPilar != null ? c.comprimentoPilar : c.altura));
-        }
-      });
-      ((estado && estado.coberturas) || []).forEach(function (c) {
-        out.cobertura.n++; out.cobertura.area = r4(out.cobertura.area + nf(c.area));
-        out.cobertura.areaProjecao = r4(out.cobertura.areaProjecao + nf(c.areaProjecao));
-        out.cobertura.volume = r4(out.cobertura.volume + nf(c.volume));
-        out.cobertura.cumeeira = r4(out.cobertura.cumeeira + nf(c.comprimentoCumeeira));
-      });
-      /* famílias: a quantidade é a do QUANTITATIVO da família (un, m, m², m³, kg),
-         somada por família + tipo — é o que vira linha de orçamento */
-      ((estado && estado.familias) || []).forEach(function (f) {
-        var av = typeof avaliarFam === "function" ? avaliarFam(f.famId, f.tipoId, f.inst) : null;
-        if (av && av.semQuantitativo) return;   /* o vão sem esquadria não é peça: o efeito dele é a área descontada da parede */
-        var k = f.famId + "|" + (av && av.tipo ? av.tipo.id : f.tipoId);
-        var g = out.familias[k] || (out.familias[k] = { famId: f.famId, tipoId: av && av.tipo ? av.tipo.id : f.tipoId, tipoNome: av && av.tipo ? av.tipo.nome : "",
-          descricao: av && av.quantitativo ? av.quantitativo.descricao : f.famId, unidade: av && av.quantitativo ? av.quantitativo.unidade : "un",
-          codigo: av && av.quantitativo ? av.quantitativo.codigo : "", n: 0, quantidade: 0, semFamilia: !av });
-        g.n++; g.quantidade = r4(g.quantidade + (av && av.quantitativo ? nf(av.quantitativo.quantidade) : 1));
-      });
-      /* VOLUME LIVRE (B4): volume e área pela MALHA (medidas anotadas por
-         BimEdit.medirVolumes). Entra também como FAMÍLIA GENÉRICA "Volume —
-         <categoria>" por material, em m³ — é a linha que o orçamento lê. O
-         volume cuja malha ainda não saiu (CSG carregando) é contado à parte,
-         nunca somado como zero. */
-      ((estado && estado.volumes) || []).forEach(function (v) {
-        out.volume.n++;
-        var cat = out.volume.porCategoria[v.categoria] || (out.volume.porCategoria[v.categoria] = { n: 0, volume: 0, area: 0 });
-        cat.n++;
-        if (!v.medidas) { out.volume.semMedida++; return; }
-        out.volume.volume = r4(out.volume.volume + nf(v.medidas.volume)); out.volume.area = r4(out.volume.area + nf(v.medidas.area));
-        cat.volume = r4(cat.volume + nf(v.medidas.volume)); cat.area = r4(cat.area + nf(v.medidas.area));
-        var k = "volume:" + v.categoria + "|" + v.material;
-        var g = out.familias[k] || (out.familias[k] = { famId: "volume:" + v.categoria, tipoId: v.material, tipoNome: v.material,
-          descricao: "Volume modelado — " + (VOL_NOME[v.categoria] || v.categoria) + " (" + v.material + ")", unidade: "m3",
-          codigo: (v.servicos && v.servicos[0] && v.servicos[0].codigo) || "", n: 0, quantidade: 0, semFamilia: false, volumeLivre: true });
-        g.n++; g.quantidade = r4(g.quantidade + nf(v.medidas.volume));
-      });
-      return out;
-    },
-
-    /* anota em cada volume do estado a MALHA e as MEDIDAS (B4). `csg` = a
-       função de BimVolume.csgCom (null enquanto o three-bvh-csg não carregou:
-       aí o volume que precisa dele volta `pendente`). `cache` = objeto que o
-       chamador guarda entre rodadas. Devolve { pendentes, erros:[{id,erro}] }. */
-    medirVolumes: function (estado, csg, cache) {
-      var BV = depVolume(), res = { pendentes: 0, erros: [] };
-      ((estado && estado.volumes) || []).forEach(function (v) {
-        v.malha = null; v.medidas = null; v.pendente = false; v.erro = null;
-        if (!BV) { v.erro = "motor de volume não carregado"; res.erros.push({ id: v.id, erro: v.erro }); return; }
-        var a = BV.avaliar(v.receita, csg, cache);
-        if (a.ok) { v.malha = a.malha; v.medidas = BV.medir(a.malha, v.receita, a.meta); return; }
-        if (a.pendente) { v.pendente = true; res.pendentes++; return; }
-        v.erro = a.erro; res.erros.push({ id: v.id, erro: a.erro });
-      });
-      return res;
-    },
-
-    /* LOTE (B8, 08/10/2026 — modelagem por comando): {op:'lote', id, origem,
-       pedido, ops:[...]} guarda VÁRIAS operações como UMA na lista. Por quê:
-       a casa que a IA modela tem dezenas de paredes, portas e janelas, e o
-       "desfazer" tira a última op da lista (js/bim.js) — sem o lote, desfazer
-       a casa seria apertar Ctrl+Z quarenta vezes. As ops de dentro são as
-       MESMAS do editor (o mesmo JSON); lote dentro de lote não existe.
-       achatar() devolve a lista com os lotes abertos, para quem varre ops
-       (ex.: as famílias usadas no .opbim). */
-    achatar: function (ops) {
-      var out = [];
-      (Array.isArray(ops) ? ops : []).forEach(function (o) {
-        if (o && o.op === "lote") { if (Array.isArray(o.ops)) o.ops.forEach(function (x) { if (!(x && x.op === "lote")) out.push(x); }); }
-        else out.push(o);
-      });
-      return out;
-    },
-
-    /* P1-A (js/bimparam.js) — a FORMA das ops do registro de parâmetros, aqui
-       para o sanear nunca jogar fora um tipo ou uma marca numa tela que não
-       carregou o registro. Sem lista dentro de lista (a nuvem recusa):
-       valores/marcas/params são mapas de valor simples; ids, lista de ids.
-       {op:'ajustarTipo', categoria, tipoId, nome?, valores?, ids?}
-       {op:'marcar', id, marca?|comentarios?|imagem?|faseCriada?|faseDemolida?|materialProj?|params?}
-       {op:'marcar', marcas:{id: marca}} */
-    /* VÍNCULOS (js/bimvinculos.js, 14/10/2026) — a FORMA das duas ops do motor dos vínculos, aqui para o sanear
-       nunca jogar fora a ponta desligada ou a marca de ligação desatualizada numa tela que não carregou o motor:
-       {op:'vinculoPonta', id, ponta:'a'|'b', solto:bool} e {op:'vinculoDesatualizar', ids:[...], motivo?, em?} */
-    opVinculoValida: function (o) {
-      function idOk(v) { return (typeof v === "string" && v.length > 0) || (typeof v === "number" && isFinite(v)); }
-      if (!o) return false;
-      if (o.op === "vinculoPonta") return idOk(o.id) && (o.ponta === "a" || o.ponta === "b") && typeof o.solto === "boolean";
-      if (o.op === "vinculoDesatualizar") return Array.isArray(o.ids) && o.ids.length > 0 && o.ids.length <= 500 && o.ids.every(idOk) &&
-        (o.motivo == null || (typeof o.motivo === "string" && o.motivo.length <= 300)) && (o.em == null || (typeof o.em === "string" && o.em.length <= 40));
-      return false;
-    },
-    /* ELEVAR (js/bimelevar.js, 15/10/2026) — a FORMA da op, aqui pelo mesmo motivo dos vínculos (a subida
-       não some numa tela sem o motor): {op:'elevar', ids:[...], dy (m, ≠ 0, até 200), so?:'topo'} */
-    opElevarValida: function (o) {
-      function idOk(v) { return (typeof v === "string" && v.length > 0 && v.length <= 120) || (typeof v === "number" && isFinite(v)); }
-      if (!o || o.op !== "elevar") return false;
-      return Array.isArray(o.ids) && o.ids.length > 0 && o.ids.length <= 5000 && o.ids.every(idOk) &&
-        typeof o.dy === "number" && isFinite(o.dy) && Math.abs(o.dy) > 1e-9 && Math.abs(o.dy) <= 200 &&
-        (o.so == null || o.so === "topo") &&
-        Object.keys(o).every(function (k) { return k === "op" || k === "ids" || k === "dy" || k === "so"; });
-    },
-    opParamValida: function (o) {
-      function esc(v) { return v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && isFinite(v)); }
-      function mapa(m) { return !!m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).length > 0 && Object.keys(m).every(function (k) { return esc(m[k]); }); }
-      function idOk(v) { return (typeof v === "string" && v.length > 0) || (typeof v === "number" && isFinite(v)); }
-      if (!o) return false;
-      if (o.op === "ajustarTipo") {
-        if (typeof o.categoria !== "string" || !o.categoria || !idOk(o.tipoId)) return false;
-        if (o.nome != null && typeof o.nome !== "string") return false;
-        if (o.valores != null && !mapa(o.valores)) return false;
-        if (o.ids != null && !(Array.isArray(o.ids) && o.ids.length > 0 && o.ids.every(idOk))) return false;
-        /* P10 (Limpar não utilizados): {op:'ajustarTipo', categoria, tipoId, apagar:true} tira o tipo SEM instância */
-        if (o.apagar != null) return o.apagar === true && o.nome == null && o.valores == null && o.ids == null;
-        return o.nome != null || o.valores != null || o.ids != null;
-      }
-      if (o.op === "marcar") {
-        if (o.marcas != null) return o.id == null && mapa(o.marcas) && Object.keys(o.marcas).every(function (k) { return typeof o.marcas[k] === "string"; });
-        if (!idOk(o.id)) return false;
-        var algum = false;
-        for (var i = 0, ks = ["marca", "comentarios", "imagem", "faseCriada", "faseDemolida", "materialProj"]; i < ks.length; i++) {   /* MATERIAIS: materialProj = id do material do projeto (js/bimmateriais.js) */
-          if (o[ks[i]] == null) continue;
-          if (typeof o[ks[i]] !== "string") return false;
-          algum = true;
-        }
-        if (o.params != null) { if (!mapa(o.params)) return false; algum = true; }
-        return algum;
-      }
-      return false;
-    },
-
-    /* P2-A (js/bimambiente.js) — a FORMA das ops do ambiente, aqui para o
-       sanear nunca jogar fora um ambiente numa tela que não carregou o motor.
-       Campo → [formato, limite]: texto (tamanho), medida (|valor| em m),
-       nivel (id de nível ou null), ponto ({x, z}), mapa (valores simples).
-       Sem lista dentro de lista (a nuvem recusa).
-       {op:'ambiente', id, ponto:{x,z}, <campos>}
-       {op:'ajustarAmbiente', id, campos:{<campos>}}   (null apaga o campo)
-       {op:'separador', id, x0, z0, x1, z1, nivelId?, acompanhar?}
-       {op:'delimitar', id, delimita: true|false}
-       {op:'ambienteRegra', regra: 'face'|'centro'|'nucleo'|'centroNucleo'} */
-    CAMPOS_AMBIENTE: {
-      nome: ["texto", 80], numero: ["texto", 24], acabPiso: ["texto", 120], acabBase: ["texto", 120], acabParede: ["texto", 120],
-      acabForro: ["texto", 120], ocupacao: ["texto", 80], ocupante: ["texto", 80], departamento: ["texto", 80], comentarios: ["texto", 300],
-      imagem: ["texto", 300], nivelId: ["nivel"], limiteSuperior: ["nivel"], deslocLimite: ["medida", 100], deslocBase: ["medida", 100],
-      ponto: ["ponto"], params: ["mapa"],
-      /* P2-C (acabamento por ambiente, js/bimacabamento.js): os SERVIÇOS do
-         ambiente — [{codigo, medida, fator, acab?, rotulo?}], como a op
-         "orcar" das peças. Lista de OBJETOS simples (nunca lista dentro de
-         lista: a nuvem recusa). Até 16 serviços por ambiente. */
-      servicos: ["servicos", 16],
-      /* PARTE DO PISO (25/12/2026, js/bimrevestcena.js): [{id, material, forma?, rev?, codigo?}] — lista de objetos só com texto
-         (a forma desenhada é UMA linha de texto, como na parede). Até 12 partes por ambiente. */
-      partesPiso: ["partes", 12]
-    },
-    /* P2-C: de onde sai a quantidade de cada serviço do ambiente, e em que
-       unidade (a composição tem de ser a mesma — regra 2 do js/orcmodelo.js) */
-    MEDIDAS_AMBIENTE: { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2", pecasPiso: "un", pecasParede: "un" },   /* pecas*: paginação no modelo (js/bimpaginacao.js) */
-    /* P2 integração: as medidas do PRÓPRIO ambiente, pelo REGISTRO (js/bimparam.js:
-       Área = ROOM_AREA, Perímetro = ROOM_PERIMETER, Volume = ROOM_VOLUME — na
-       regra de "Cálculos de área e volume" do projeto). A unidade da composição
-       tem de ser a do parâmetro (js/orcmodelo.js daAmbiente). */
-    MEDIDAS_AMBIENTE_REG: { area: "m2", comprimento: "m", volume: "m3" },
-    medidaAmbienteValida: function (m) {
-      return typeof m === "string" && (Object.prototype.hasOwnProperty.call(BimEdit.MEDIDAS_AMBIENTE, m) || Object.prototype.hasOwnProperty.call(BimEdit.MEDIDAS_AMBIENTE_REG, m));
-    },
-    ACABS_AMBIENTE: ["piso", "base", "parede", "forro"],
-    /* a lista de serviços do ambiente, limpa (o que não tem forma some) */
-    limparServicosAmbiente: function (lista) {
-      return (Array.isArray(lista) ? lista : []).filter(function (s) {
-        return s && typeof s === "object" && !Array.isArray(s) && (typeof s.codigo === "string" || typeof s.codigo === "number") &&
-          BimEdit.medidaAmbienteValida(s.medida);
-      }).slice(0, 16).map(function (s) {
-        var f = Number(s.fator), o = { codigo: String(s.codigo).trim().slice(0, 24), medida: s.medida, fator: isFinite(f) && f > 0 ? Math.round(f * 1e6) / 1e6 : 1 };
-        if (BimEdit.ACABS_AMBIENTE.indexOf(s.acab) >= 0) o.acab = s.acab;
-        if (s.rotulo) o.rotulo = String(s.rotulo).slice(0, 80);
-        return o;
-      }).filter(function (s) { return s.codigo.length > 0; });
-    },
-    /* a parte do piso tem forma? (id, material e a forma desenhada, todos texto, com limite) */
-    partePisoValida: function (p) {
-      function t(v, n, vazio) { return typeof v === "string" && v.length <= n && (vazio || v.trim().length > 0); }
-      return !!p && typeof p === "object" && !Array.isArray(p) && t(p.id, 24) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(p.id) && t(p.material, 120) &&
-        (p.forma == null || (t(p.forma, 6000, true) && /^[-+rcepLAS0-9 .;]*$/.test(p.forma))) && (p.rev == null || t(p.rev, 2000, true)) && (p.codigo == null || t(p.codigo, 24, true)) &&
-        Object.keys(p).every(function (k) { return k === "id" || k === "material" || k === "forma" || k === "rev" || k === "codigo"; });
-    },
-    REGRAS_AMBIENTE: ["face", "centro", "nucleo", "centroNucleo"],
-    opAmbiente: function (op) { return op === "ambiente" || op === "ajustarAmbiente" || op === "separador" || op === "delimitar" || op === "ambienteRegra"; },
-    opAmbienteValida: function (o) {
-      function fin(v) { return typeof v === "number" && isFinite(v); }
-      function esc(v) { return v === null || typeof v === "string" || typeof v === "boolean" || fin(v); }
-      function idOk(v) { return (typeof v === "string" && v.length > 0) || fin(v); }
-      function campoOk(k, v) {
-        var d = BimEdit.CAMPOS_AMBIENTE[k]; if (!d) return false;
-        if (v === null) return k !== "ponto";
-        if (d[0] === "texto") return typeof v === "string" && v.length <= 2000;
-        if (d[0] === "medida") return fin(v) && Math.abs(v) <= d[1];
-        if (d[0] === "nivel") return typeof v === "string" || fin(v);
-        if (d[0] === "ponto") return !!v && typeof v === "object" && !Array.isArray(v) && fin(v.x) && fin(v.z);
-        if (d[0] === "mapa") return !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).every(function (q) { return esc(v[q]); });
-        /* P2-C: lista de objetos simples, cada campo escalar (nada de lista dentro de lista) */
-        if (d[0] === "servicos") return Array.isArray(v) && v.length <= d[1] && v.every(function (s) {
-          return !!s && typeof s === "object" && !Array.isArray(s) && Object.keys(s).every(function (q) { return esc(s[q]); }) &&
-            (typeof s.codigo === "string" || fin(s.codigo)) && String(s.codigo).length <= 24 &&
-            BimEdit.medidaAmbienteValida(s.medida) && (s.fator == null || (fin(s.fator) && s.fator > 0)) &&
-            (s.acab == null || BimEdit.ACABS_AMBIENTE.indexOf(s.acab) >= 0);
-        });
-        if (d[0] === "partes") { var ids = {}; return Array.isArray(v) && v.length <= d[1] && v.every(function (p) { if (!BimEdit.partePisoValida(p) || ids[p.id]) return false; ids[p.id] = 1; return true; }); }
-        return false;
-      }
-      if (!o || !BimEdit.opAmbiente(o.op)) return false;
-      if (o.op === "ambienteRegra") return BimEdit.REGRAS_AMBIENTE.indexOf(o.regra) >= 0;
-      if (!idOk(o.id)) return false;
-      if (o.op === "delimitar") return typeof o.delimita === "boolean";
-      if (o.op === "separador") return fin(o.x0) && fin(o.z0) && fin(o.x1) && fin(o.z1) && Math.sqrt(Math.pow(o.x1 - o.x0, 2) + Math.pow(o.z1 - o.z0, 2)) > 0.05 &&
-        (o.nivelId == null || typeof o.nivelId === "string" || fin(o.nivelId)) && (o.acompanhar == null || typeof o.acompanhar === "boolean");
-      if (o.op === "ambiente") {
-        if (!campoOk("ponto", o.ponto)) return false;
-        return Object.keys(o).every(function (k) { return k === "op" || k === "id" || (k !== "params" && campoOk(k, o[k])); });
-      }
-      /* ajustarAmbiente */
-      var c = o.campos;
-      if (!c || typeof c !== "object" || Array.isArray(c) || !Object.keys(c).length) return false;
-      return Object.keys(c).every(function (k) { return campoOk(k, c[k]); });
-    },
-
-    /* P11 (js/bimterreno.js) — a FORMA das ops do terreno, aqui para o sanear
-       nunca jogar fora um terreno numa tela que não carregou o motor. Sem
-       lista dentro de lista: ponto {x, z, y}, contorno [{x, z}], a/b {x, z}.
-       null apaga o campo; o que falta para nascer o motor confere. */
-    opTerrenoValida: function (o) {
-      function fin(v) { return typeof v === "number" && isFinite(v); }
-      function obj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
-      function p2(p) { return obj(p) && fin(p.x) && fin(p.z) && Math.abs(p.x) <= 1e6 && Math.abs(p.z) <= 1e6; }
-      function p3(p) { return p2(p) && fin(p.y) && Math.abs(p.y) <= 1e4; }
-      function txt(v, n) { return typeof v === "string" && v.length <= (n || 80); }
-      var CAMPOS = { topossolido: { pontos: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 5000 && v.every(p3); }, nome: txt, material: txt,
-                       espessura: function (v) { return fin(v) && v >= 0.05 && v <= 100; }, passoCurvas: function (v) { return fin(v) && v >= 0.05 && v <= 50; },
-                       rotularMestras: function (v) { return typeof v === "boolean"; }, origem: function (v) { return v === "pontos" || v === "dxf" || v === "csv"; },
-                       /* INF-1 (js/infsuperficie.js): linhas de quebra, contorno e ilhas — listas de OBJETOS (sem lista dentro de lista) */
-                       quebras: function (v) { return Array.isArray(v) && v.length <= 200 && v.every(function (b) { return obj(b) && Array.isArray(b.pts) && b.pts.length >= 2 && b.pts.length <= 2000 && b.pts.every(p3) && (b.tipo == null || txt(b.tipo, 20)) && (b.id == null || txt(b.id, 80) || fin(b.id)); }); },
-                       limite: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 2000 && v.every(p2); },
-                       ilhas: function (v) { return Array.isArray(v) && v.length <= 100 && v.every(function (b) { return obj(b) && Array.isArray(b.pts) && b.pts.length >= 3 && b.pts.length <= 2000 && b.pts.every(p2); }); },
-                       papel: function (v) { return v === "existente" || v === "projeto" || v === "final" || v === "camada"; },
-                       /* TERRENO PELO MAPA (js/infmapa.js): fonte, resolução, data, aviso e a georreferência UTM — objeto PLANO de números, textos curtos e booleanos */
-                       geo: function (v) {
-                         if (!obj(v)) return false; var ks = Object.keys(v); if (ks.length > 40) return false;
-                         return ks.every(function (k) { var x = v[k]; return /^[A-Za-z0-9_]{1,40}$/.test(k) && (fin(x) || typeof x === "boolean" || txt(x, 800)); });
-                       } },
-                     subregiao: { topoId: function (v) { return txt(v, 120) || fin(v); }, contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); }, material: txt, nome: txt },
-                     plataforma: { topoId: function (v) { return txt(v, 120) || fin(v); }, contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); },
-                       nivelId: function (v) { return (typeof v === "string" && v.length > 0 && v.length <= 120) || fin(v); }, base: function (v) { return fin(v) && Math.abs(v) <= 1e4; },
-                       deslocNivel: function (v) { return fin(v) && Math.abs(v) <= 1000; }, nome: txt,
-                       /* TERRAPLENAGEM etapa 1 (js/infterraplenagem.js): talude por objeto PLANO (sem lista dentro de lista), Fh, camada vegetal, passo das seções */
-                       talude: function (v) { var K = { ativo: function (x) { return typeof x === "boolean"; }, corteH: function (x) { return fin(x) && x >= 0.1 && x <= 20; }, aterroH: function (x) { return fin(x) && x >= 0.1 && x <= 20; },
-                                                bAlturaH: function (x) { return fin(x) && (x === 0 || (x >= 0.5 && x <= 50)); }, bLargura: function (x) { return fin(x) && (x === 0 || (x >= 0.1 && x <= 20)); },
-                                                passoLeque: function (x) { return fin(x) && x >= 1 && x <= 45; }, espacamento: function (x) { return fin(x) && x >= 0.1 && x <= 10; } };
-                                         if (!obj(v)) return false; for (var kk in v) { if (!v.hasOwnProperty(kk) || !K.hasOwnProperty(kk) || !K[kk](v[kk])) return false; } return true; },
-                       fh: function (v) { return fin(v) && v >= 0.3 && v <= 3; }, espessuraVegetal: function (v) { return fin(v) && v >= 0 && v <= 2; }, passoSecao: function (v) { return fin(v) && v >= 1 && v <= 500; },
-                       /* etapa 2: a DMT (m) até o bota-fora e até a jazida de empréstimo — informadas pelo orçamentista; sem elas a parcela fica PENDENTE */
-                       dmtBotaFora: function (v) { return fin(v) && v >= 0 && v <= 1e6; }, dmtEmprestimo: function (v) { return fin(v) && v >= 0 && v <= 1e6; } },
-                     divisa: { contorno: function (v) { return Array.isArray(v) && v.length >= 3 && v.length <= 500 && v.every(p2); }, nome: txt },
-                     implantacao: { anguloNorte: function (v) { return fin(v) && Math.abs(v) <= 3600; }, lat: function (v) { return fin(v) && Math.abs(v) <= 90; }, lon: function (v) { return fin(v) && Math.abs(v) <= 180; },
-                       elevacao: function (v) { return fin(v) && Math.abs(v) <= 1e4; }, local: function (v) { return txt(v, 200); } },
-                     compTerreno: { tipoComp: function (v) { return txt(v, 40); }, x: function (v) { return fin(v) && Math.abs(v) <= 1e6; }, z: function (v) { return fin(v) && Math.abs(v) <= 1e6; },
-                       rotY: fin, altura: function (v) { return fin(v) && v > 0 && v <= 100; } },
-                     rotuloCurvas: { topoId: function (v) { return txt(v, 120) || fin(v); }, a: p2, b: p2 } };
-      if (!o || !CAMPOS[o.op] || o.id == null || (typeof o.id !== "string" && !fin(o.id))) return false;
-      var C = CAMPOS[o.op];
-      for (var k in o) {
-        if (!o.hasOwnProperty(k) || k === "op" || k === "id") continue;
-        if (!C.hasOwnProperty(k)) return false;
-        if (o[k] !== null && !C[k](o[k])) return false;
-      }
-      return true;
-    },
-
-    /* P2-B (js/bimforro.js) — a FORMA da op forro, aqui para o sanear nunca
-       jogar fora um forro numa tela que não carregou o motor. Sem lista
-       dentro de lista (a nuvem recusa): pontos {x, z}, furo {pts:[…]},
-       camada {rotulo, material, e}.
-       {op:'forro', id, nivelId?, base?, contorno?:[{x,z}] | ponto?:{x,z},
-        furos?:[{pts}], tipoId?, tipoForro?:{id, rotulo, camadas}, deslocNivel?,
-        inclinacao? (0–60°), dirInclinacao?}  (null apaga o campo) */
-    opForroValida: function (o) {
-      function fin(v) { return typeof v === "number" && isFinite(v); }
-      function obj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
-      function ponto(p) { return obj(p) && fin(p.x) && fin(p.z); }
-      function lista(l) { return Array.isArray(l) && l.length >= 3 && l.length <= 500 && l.every(ponto); }
-      /* TUDO SEGUE AS PAREDES: pr (id da parede), pf (face) e po (afastamento, m) da aresta que sai do ponto — opcionais */
-      function vincOk(p) { return (p.pr == null || (typeof p.pr === "string" && p.pr.length > 0 && p.pr.length <= 120) || fin(p.pr)) && (p.pf == null || p.pf === "externa" || p.pf === "eixo" || p.pf === "interna") && (p.po == null || (fin(p.po) && Math.abs(p.po) <= 10)); }
-      if (!o || o.op !== "forro" || o.id == null || (typeof o.id !== "string" && !fin(o.id))) return false;
-      if (o.contorno != null && o.ponto != null) return false;   /* um modo só */
-      var algum = false, LIMS = { base: [-10000, 10000], deslocNivel: [-200, 200], inclinacao: [0, 60], dirInclinacao: [-3600, 3600] };
-      if (o.contorno !== undefined) { if (o.contorno !== null && !(lista(o.contorno) && o.contorno.every(vincOk))) return false; algum = true; }
-      if (o.ponto !== undefined) { if (o.ponto !== null && !ponto(o.ponto)) return false; algum = true; }
-      if (o.furos !== undefined) {
-        if (o.furos !== null && !(Array.isArray(o.furos) && o.furos.length <= 100 && o.furos.every(function (f) { return obj(f) && lista(f.pts); }))) return false;
-        algum = true;
-      }
-      if (o.nivelId !== undefined) { if (o.nivelId !== null && !(typeof o.nivelId === "string" && o.nivelId.length > 0 && o.nivelId.length <= 120) && !fin(o.nivelId)) return false; algum = true; }
-      for (var k in LIMS) {
-        if (!LIMS.hasOwnProperty(k) || o[k] === undefined) continue;
-        if (o[k] !== null && !(fin(o[k]) && o[k] >= LIMS[k][0] && o[k] <= LIMS[k][1])) return false;
-        algum = true;
-      }
-      if (o.tipoId !== undefined) { if (o.tipoId !== null && !(typeof o.tipoId === "string" && o.tipoId.length > 0 && o.tipoId.length <= 60)) return false; algum = true; }
-      /* FORRO HOSPEDADO no telhado (conjunto do Telhado paramétrico): o id do telhado que ele segue (null solta) */
-      if (o.telhado !== undefined) { if (o.telhado !== null && !((typeof o.telhado === "string" && o.telhado.length > 0 && o.telhado.length <= 120) || fin(o.telhado))) return false; algum = true; }
-      /* "Delimitação de ambientes" do forro (corta o volume do ambiente): booleano ou null (volta ao padrão Sim) */
-      if (o.delimitaAmbiente !== undefined) { if (o.delimitaAmbiente !== null && typeof o.delimitaAmbiente !== "boolean") return false; algum = true; }
-      if (o.tipoForro !== undefined) {
-        if (o.tipoForro !== null) {
-          if (!obj(o.tipoForro) || !Array.isArray(o.tipoForro.camadas) || !o.tipoForro.camadas.length || o.tipoForro.camadas.length > 12) return false;
-          var soma = 0;
-          for (var i = 0; i < o.tipoForro.camadas.length; i++) {
-            var c = o.tipoForro.camadas[i];
-            if (!obj(c) || !fin(c.e) || !(c.e > 0 && c.e <= 0.5)) return false;
-            if ((c.rotulo != null && typeof c.rotulo !== "string") || (c.material != null && typeof c.material !== "string")) return false;
-            soma += c.e;
-          }
-          if (!(soma <= 0.6)) return false;
-          if ((o.tipoForro.id != null && typeof o.tipoForro.id !== "string") || (o.tipoForro.rotulo != null && typeof o.tipoForro.rotulo !== "string")) return false;
-        }
-        algum = true;
-      }
-      return algum;
-    },
-
-    /* P10 — a FORMA das ops de fases (js/bimfases.js), grupos (js/bimgrupos.js)
-       e opções de projeto (js/bimopcoes.js), aqui para o sanear nunca jogar
-       fora uma delas numa tela que não carregou o motor. Sem lista dentro de
-       lista (a nuvem recusa): lista de textos, lista de ids, mapas simples.
-       {op:'fases', lista:[nome…], renomear?:{de: para}, demolicao?:{categoria: código|null}, reforma?:boolean, pisoManter?:[idAmbiente…]}
-       {op:'grupo', acao:'criar', id, nome, membros:[id…], nivelId?}
-       {op:'grupo', acao:'colar', id, inst, dx?, dz?, dy?, nivelId?}
-       {op:'grupo', acao:'editar', id, nome?, membros?}  {op:'grupo', acao:'moverInst', id, inst, dx, dz}
-       {op:'grupo', acao:'desagrupar'|'apagarInst'|'apagar', id, inst?}
-       {op:'opcoes', acao:'conjunto', id, nome} {op:'opcoes', acao:'opcao', id, conjunto, nome, principal?}
-       {op:'opcoes', acao:'principal'|'apagar'|'aceitar', id} {op:'opcoes', acao:'incluir', id, ids} {op:'opcoes', acao:'retirar', ids} */
-    opP10Valida: function (o) {
-      function fin(v) { return typeof v === "number" && isFinite(v); }
-      function idOk(v) { return (typeof v === "string" && v.length > 0 && v.length <= 120) || fin(v); }
-      function nome(v, max) { return typeof v === "string" && v.trim().length > 0 && v.length <= (max || 80); }
-      function ids(l) { return Array.isArray(l) && l.length > 0 && l.length <= 2000 && l.every(idOk); }
-      function mapa(m, valOk) { return !!m && typeof m === "object" && !Array.isArray(m) && Object.keys(m).every(function (k) { return k.length > 0 && valOk(m[k]); }); }
-      if (!o) return false;
-      if (o.op === "fases") {
-        if (!Array.isArray(o.lista) || !o.lista.length || o.lista.length > 20) return false;
-        var vistos = {};
-        for (var i = 0; i < o.lista.length; i++) {
-          var f = o.lista[i];
-          if (!nome(f, 40) || f.trim() === "Nenhum" || vistos[f.trim()]) return false;
-          vistos[f.trim()] = 1;
-        }
-        if (o.renomear != null && !mapa(o.renomear, function (v) { return nome(v, 40); })) return false;
-        if (o.demolicao != null && !mapa(o.demolicao, function (v) { return v === null || (typeof v === "string" && v.length <= 24); })) return false;
-        if (o.reforma != null && typeof o.reforma !== "boolean") return false;
-        if (o.pisoManter != null && !(Array.isArray(o.pisoManter) && o.pisoManter.length <= 2000 && o.pisoManter.every(idOk))) return false;
-        return true;
-      }
-      if (o.op === "grupo") {
-        if (!idOk(o.id)) return false;
-        var a = o.acao, inst = o.inst == null || idOk(o.inst);
-        if (["dx", "dz", "dy"].some(function (k) { return o[k] != null && !fin(o[k]); })) return false;
-        if (o.nivelId != null && !idOk(o.nivelId)) return false;
-        if (a === "criar") return nome(o.nome) && ids(o.membros);
-        if (a === "colar") return idOk(o.inst);
-        if (a === "editar") return (o.nome == null || nome(o.nome)) && (o.membros == null || ids(o.membros)) && (o.nome != null || o.membros != null);
-        if (a === "moverInst") return idOk(o.inst) && fin(o.dx) && fin(o.dz);
-        if (a === "apagarInst") return idOk(o.inst);
-        if (a === "desagrupar" || a === "apagar") return inst;
-        return false;
-      }
-      if (o.op === "opcoes") {
-        var b = o.acao;
-        if (b === "retirar") return ids(o.ids);
-        if (!idOk(o.id)) return false;
-        if (b === "conjunto") return nome(o.nome);
-        if (b === "opcao") return idOk(o.conjunto) && nome(o.nome) && (o.principal == null || typeof o.principal === "boolean");
-        if (b === "incluir") return ids(o.ids);
-        return b === "principal" || b === "apagar" || b === "aceitar";
-      }
-      return false;
-    },
-
-    /* P3 — a FORMA das ops telhado, borda e fundacao: com o motor carregado,
-       a dele (js/bimtelhado.js, js/bimfundacao.js); sem o motor, só o id e
-       NADA de lista dentro de lista (a nuvem recusa) — a op não se perde numa
-       tela que não carregou o motor. */
-    opP3Valida: function (o) {
-      if (!o || !P3_OPS[o.op] || o.id == null || (typeof o.id !== "string" && !(typeof o.id === "number" && isFinite(o.id)))) return false;
-      var M = depP3(P3_OPS[o.op]);
-      if (M && M.opValida) return M.opValida(o);
-      function plano(v, prof) { if (Array.isArray(v)) return prof < 1 && v.every(function (x) { return !Array.isArray(x) && plano(x, prof + 1); }); if (v && typeof v === "object") return Object.keys(v).every(function (k) { return plano(v[k], prof); }); return true; }
-      return Object.keys(o).every(function (k) { return plano(o[k], 0); });
-    },
-
-    /* sanea uma lista vinda do storage: só ops conhecidas E com shape válido —
-       storage corrompido não pode derrubar aplicar() nem sujar o QTO (NaN). */
-    sanear: function (ops) {
-      /* lote: as de dentro passam pela MESMA peneira; lote vazio (ou só com lixo) cai inteiro */
-      ops = (Array.isArray(ops) ? ops : []).map(function (o) {
-        if (!o || o.op !== "lote") return o;
-        if (o.id == null || !Array.isArray(o.ops)) return null;
-        var dentro = BimEdit.sanear(o.ops.filter(function (x) { return !(x && x.op === "lote"); }));
-        if (!dentro.length) return null;
-        var l = { op: "lote", id: o.id, ops: dentro };
-        if (o.origem) l.origem = String(o.origem).slice(0, 20);
-        if (o.pedido) l.pedido = String(o.pedido).slice(0, 300);
-        /* MOVER NÍVEL SEM MEXER NA VOLUMETRIA (js/bimnivelmover.js): as elevações de antes e de depois (mapas id → m, sem lista
-           dentro de lista), para o Desfazer/Refazer devolverem também a cota do nível */
-        if (o.nivelMover && typeof o.nivelMover === "object" && o.nivelMover.antes && o.nivelMover.depois) {
-          var nm = { antes: {}, depois: {} };
-          ["antes", "depois"].forEach(function (q) { Object.keys(o.nivelMover[q] || {}).slice(0, 200).forEach(function (k) { var v = Number(o.nivelMover[q][k]); if (isFinite(v) && Math.abs(v) < 1e4) nm[q][String(k).slice(0, 120)] = v; }); });
-          if (Object.keys(nm.antes).length) l.nivelMover = nm;
-        }
-        /* DETALHE por retângulo (js/bimmodelovista.js criarDetalhe): a vista criada vai junto no lote das chamadas, para o
-           Desfazer/Refazer tirar e devolver as duas coisas de uma vez. Só estado de VISTA passa. */
-        if (Array.isArray(o.vistaMuda)) {
-          var vm = o.vistaMuda.filter(function (m) { return !!m && m.a === "vistas" && typeof m.k === "string" && /^d2v-/.test(m.k); }).slice(0, 4);
-          if (vm.length) l.vistaMuda = vm;
-        }
-        return l;
-      });
-      function fin(v) { return typeof v === "number" && isFinite(v); }
-      function caixaOk(c) {
-        return !!c && typeof c === "object" && typeof c.tipo === "string" &&
-          fin(c.cx) && fin(c.cy) && fin(c.cz) &&
-          fin(c.comprimento) && c.comprimento > 0 &&
-          fin(c.altura) && c.altura > 0 &&
-          fin(c.espessura) && c.espessura > 0 &&
-          fin(c.rotY) &&
-          /* CURVA: a parede curva precisa do meio do arco (e de um arco que exista) */
-          (c.arco == null || (!!c.arco.m && fin(c.arco.m.x) && fin(c.arco.m.z) && (!depCurva() || depCurva().validar(c).ok)));
-      }
-      var BI = instMotor(), copiasVistas = {};
-      return (Array.isArray(ops) ? ops : []).filter(function (o) {
-        if (!o) return false;
-        /* CÓPIA REPETIDA (19/10/2026): a mesma matriz/cópia, com os MESMOS ids novos, uma segunda vez não faz nada
-           no replay (as peças já existem) — só custa. Um laço da junção sem projeto gravou 1.049 vezes o mesmo
-           bloco na área de teste do Rogério e ela travava ao abrir. Sai aqui, e a lista limpa é a que se grava. */
-        if (o.id == null && o.novos && (o.op === "matriz" || (o.op === "transformar" && o.copia))) {
-          var kc = JSON.stringify(o);
-          if (copiasVistas[kc]) return false;
-          copiasVistas[kc] = 1;
-        }
-        if (o.op === "lote") return true;   /* já peneirado acima */
-        if (BI && BI.ehOp(o.op)) return BI.opValida(o);   /* B5: tubo e peça */
-        if (o.op === "criar") return o.id != null && caixaOk(o.caixa);
-        if (o.op === "mover" || o.op === "apagar" || o.op === "desanotar") return o.id != null;
-        if (o.op === "apagarIfc") return typeof o.uid === "string" && o.uid.length > 0;
-        if (o.op === "anotar") return o.id != null && o.texto != null && String(o.texto).length > 0;
-        if (o.op === "familia") return o.id != null && typeof o.famId === "string" && o.famId.length > 0 &&
-          (o.host ? (o.host.id != null && fin(o.host.t)) : (fin(o.x) && fin(o.z))) && (o.inst == null || typeof o.inst === "object");
-        if (o.op === "instancia") return o.id != null && (o.famId == null || (typeof o.famId === "string" && o.famId.length > 0)) && (o.x == null || fin(o.x)) && (o.z == null || fin(o.z)) &&
-          (o.tipoId != null || o.famId != null || (o.inst && typeof o.inst === "object") || fin(o.rotY) || fin(o.y) || o.nivelId !== undefined);
-        if (o.op === "orcar") return o.id != null && Array.isArray(o.servicos) && o.servicos.every(function (s) {
-          return !!s && (typeof s.codigo === "string" || typeof s.codigo === "number") && BimEdit.medidaValida(s.medida) &&
-            (s.fator == null || (fin(s.fator) && s.fator > 0));
-        });
-        /* volume livre (B4): receita conferida pelo motor quando ele está
-           carregado; sem ele, só a forma (o replay recusa o resto calado) */
-        if (o.op === "volume") {
-          if (o.id == null || !o.volume || typeof o.volume !== "object" || !o.volume.receita) return false;
-          var BV = depVolume();
-          return BV ? BV.receitaValida(o.volume.receita) : typeof o.volume.receita.forma === "string";
-        }
-        if (o.op === "volBool") return o.id != null && o.ferramenta != null && o.ferramenta !== o.id && (o.tipo === "uniao" || o.tipo === "subtracao" || o.tipo === "intersecao");
-        if (o.op === "volEmpurrar") return o.id != null && Array.isArray(o.ponto) && o.ponto.length === 3 && o.ponto.every(fin) &&
-          Array.isArray(o.normal) && o.normal.length === 3 && o.normal.every(fin) && fin(o.dist) && o.dist !== 0;
-        if (o.op === "volProps") return o.id != null && (o.categoria != null || o.material != null || o.nome != null);
-        /* B2 (js/bimarq.js): eixo, nome do eixo, furo na laje e ajuste de propriedade */
-        if (o.op === "eixo") return o.id != null && !!o.eixo && fin(o.eixo.x0) && fin(o.eixo.z0) && fin(o.eixo.x1) && fin(o.eixo.z1) &&
-          Math.sqrt(Math.pow(o.eixo.x1 - o.eixo.x0, 2) + Math.pow(o.eixo.z1 - o.eixo.z0, 2)) > 0.05;
-        if (o.op === "renomear") return o.id != null && typeof o.nome === "string" && o.nome.trim().length > 0;
-        if (o.op === "furo") return o.id != null && Array.isArray(o.furo) && o.furo.length >= 3 && o.furo.every(function (p) { return !!p && fin(p.x) && fin(p.z); });
-        if (o.op === "ajustar") return o.id != null && !!o.campos && typeof o.campos === "object" && !Array.isArray(o.campos) && Object.keys(o.campos).length > 0 &&
-          Object.keys(o.campos).every(function (k) { return ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes",
-            "linhaLoc", "virar", "uniao", "estrut", "rampa", "contorno", "tipoPiso", "blocosPlanta"].indexOf(k) >= 0; }) &&   /* P4: linha de localização, virar camadas, o canto com outra parede (js/bimarq.js); P9: estrut, rampa */
-          /* P1-B: restrições por nível — um objeto (nível = texto/null, medida = número/null) */
-          (o.campos.restricoes == null || (typeof o.campos.restricoes === "object" && !Array.isArray(o.campos.restricoes))) &&
-          (o.campos.contorno == null || (Array.isArray(o.campos.contorno) && o.campos.contorno.length >= 3 && o.campos.contorno.length <= 500 && o.campos.contorno.every(function (q) { return q && fin(q.x) && fin(q.z) && (q.pr == null || (typeof q.pr === "string" && q.pr.length > 0 && q.pr.length <= 120) || fin(q.pr)) && (q.pf == null || q.pf === "externa" || q.pf === "eixo" || q.pf === "interna") && (q.po == null || (fin(q.po) && Math.abs(q.po) <= 10)); })));   /* CONTORNO LIVRE: laje */
-        if (o.op === "ajustarTipo" || o.op === "marcar") return BimEdit.opParamValida(o);   /* P1-A */
-        /* P4: unir/desunir/alternar ordem de união de geometria — duas peças diferentes (a forma fica aqui: o sanear não perde a op sem o js/bimarq.js) */
-        if (o.op === "unirGeometria" || o.op === "desunirGeometria" || o.op === "alternarUniao") return ["a", "b"].every(function (k) { return (typeof o[k] === "string" && o[k].length > 0) || fin(o[k]); }) && String(o.a) !== String(o.b);
-        if (BimEdit.opAmbiente(o.op)) return BimEdit.opAmbienteValida(o);   /* P2-A */
-        if (o.op === "vinculoPonta" || o.op === "vinculoDesatualizar") return BimEdit.opVinculoValida(o);   /* VÍNCULOS (js/bimvinculos.js) */
-        if (o.op === "elevar") return BimEdit.opElevarValida(o);   /* ELEVAR (js/bimelevar.js) */
-        if (o.op === "forro") return BimEdit.opForroValida(o);   /* P2-B */
-        if (o.op === "fases" || o.op === "grupo" || o.op === "opcoes") return BimEdit.opP10Valida(o);   /* P10 */
-        if (/^(topossolido|subregiao|plataforma|divisa|implantacao|compTerreno|rotuloCurvas)$/.test(o.op)) return BimEdit.opTerrenoValida(o);   /* P11 */
-        if (P3_OPS[o.op]) return BimEdit.opP3Valida(o);   /* P3 */
-        if (o.op === "cobertura") return o.id != null && !!o.cobertura && Array.isArray(o.cobertura.planos) && o.cobertura.planos.length > 0 &&
-          o.cobertura.planos.every(function (p) { return fin(p.cx) && fin(p.cy) && fin(p.cz) && p.comprimento > 0 && p.largura > 0 && p.espessura > 0 && fin(p.rotX) && fin(p.rotY); });
-        /* ops das extensões: quem registrou diz se a op é válida */
-        for (var xi = 0; xi < BimEdit._ext.length; xi++) {
-          var vx; try { vx = BimEdit._ext[xi].valida ? BimEdit._ext[xi].valida(o) : undefined; } catch (eV) { vx = false; }
-          if (vx !== undefined) return !!vx;
-        }
-        return false;
-      });
-    }
-  };
-
-  global.BimEdit = BimEdit;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimEdit;
+/*RA:0f91bcc45302c8d911ed1e9b5c8546a7:4d3285bdc6dd0f9c7b8ab69da6301561*/
+(function (a) {
+"use strict";
+function b(t, u) { var v = Number(t); return isFinite(v) ? v : u; }
+function c(t) { return Math.round(t * 10000) / 10000; }
+function d() {
+if (a.BimInst) return a.BimInst;
+if (typeof require === "function") { try { return require("./biminst.js"); } catch (t) {} }
+return null;
+}
+function e() {
+if (a.BimVolume) return a.BimVolume;
+if (typeof require === "function") { try { return require("./bimvolume.js"); } catch (t) {} }
+return null;
+}
+function f() {
+if (a.BimParam) return a.BimParam;
+if (typeof require === "function") { try { return require("./bimparam.js"); } catch (t) {} }
+return null;
+}
+function g() {
+if (a.BimAmbiente) return a.BimAmbiente;
+if (typeof require === "function") { try { return require("./bimambiente.js"); } catch (t) {} }
+return null;
+}
+function h() {
+if (a.BimEstrut) return a.BimEstrut;
+if (typeof require === "function") { try { return require("./bimestrut.js"); } catch (t) {} }
+return null;
+}
+function i() {
+if (a.BimCurva) return a.BimCurva;
+if (typeof require === "function") { try { return require("./bimcurva.js"); } catch (t) {} }
+return null;
+}
+function j(t) {
+if (!t || !t.opcoes || !Array.isArray(t.opcoes.conjuntos) || !t.opcoes.conjuntos.length) return null;
+if (a.BimOpcoes) return a.BimOpcoes;
+if (typeof require === "function") { try { return require("./bimopcoes.js"); } catch (u) {} }
+return null;
+}
+function k() {
+if (a.BimForro) return a.BimForro;
+if (typeof require === "function") { try { return require("./bimforro.js"); } catch (t) {} }
+return null;
+}
+function l(t) {
+var u = t === "f" ? "BimFundacao" : "BimTelhado", v = t === "f" ? "./bimfundacao.js" : "./bimtelhado.js";
+if (a[u]) return a[u];
+if (typeof require === "function") { try { return require(v); } catch (w) {} }
+return null;
+}
+var m = { telhado: "t", borda: "t", fundacao: "f" };
+var n = { generico: "IFCBUILDINGELEMENTPROXY", parede: "IFCWALL", laje: "IFCSLAB", pilar: "IFCCOLUMN", viga: "IFCBEAM", cobertura: "IFCROOF" };
+var o = { generico: "Genérico", parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", cobertura: "Cobertura" };
+var p = {};
+function q(t) { return [b(t.comprimento, 0), b(t.altura, 0), b(t.espessura, 0)].join("|"); }
+function r(t, u) {
+if (!t) return null;
+var v = t._nichos;
+if (!v && t.id != null) { var w = p[String(t.id)]; if (w && w.geo === q(t)) v = w.z; }
+return v && Math.abs(b(u, 0) - v.av) < 1e-9 ? v : null;
+}
+var s = {
+nichoDe: r,
+parede: function (t, u, v, w, x) {
+var y = u.x - t.x, z = u.z - t.z;
+var A = Math.sqrt(y * y + z * z);
+if (!(A > 0.01)) return null;
+if (!(A <= 1e4) || !isFinite(t.x + t.z + u.x + u.z)) return null;
+v = b(v, 0.15); w = b(w, 2.8); x = b(x, 0);
+if (!(v > 0) || !(w > 0)) return null;
+return {
+tipo: "parede", ifc: "IFCWALL",
+cx: c((t.x + u.x) / 2), cy: c(x + w / 2), cz: c((t.z + u.z) / 2),
+comprimento: c(A), altura: c(w), espessura: c(v),
+rotY: c(Math.atan2(-z, y)),
+area: c(A * w),
+volume: c(A * w * v)
+};
+},
+paredeCurva: function (t, u, v, w, x, y) {
+var z = i(); return z ? z.parede(t, u, v, w, x, y) : null;
+},
+laje: function (t, u, v, w) {
+var x = Math.abs(u.x - t.x), y = Math.abs(u.z - t.z);
+if (!(x > 0.05) || !(y > 0.05)) return null;
+v = b(v, 0.10); w = b(w, 0);
+if (!(v > 0)) return null;
+return {
+tipo: "laje", ifc: "IFCSLAB",
+cx: c((t.x + u.x) / 2), cy: c(w - v / 2), cz: c((t.z + u.z) / 2),
+comprimento: c(x), altura: c(v), espessura: c(y),
+rotY: 0,
+area: c(x * y),
+volume: c(x * y * v)
+};
+},
+pilar: function (t, u, v, w) {
+if (!t || !isFinite(Number(t.x)) || !isFinite(Number(t.z))) return null;
+u = b(u, 0.20); v = b(v, 2.8); w = b(w, 0);
+if (!(u > 0.02) || !(v > 0)) return null;
+return {
+tipo: "pilar", ifc: "IFCCOLUMN",
+cx: c(t.x), cy: c(w + v / 2), cz: c(t.z),
+comprimento: c(u), altura: c(v), espessura: c(u),
+rotY: 0,
+area: c(u * u),
+volume: c(u * u * v),
+comprimentoPilar: c(v)
+};
+},
+eixoDaCaixa: function (t) {
+var u = Math.cos(t.rotY), v = Math.sin(t.rotY), w = t.comprimento / 2;
+return [
+{ x: c(t.cx - w * u), z: c(t.cz + w * v) },
+{ x: c(t.cx + w * u), z: c(t.cz - w * v) }
+];
+},
+viga: function (t, u, v, w, x) {
+var y = u.x - t.x, z = u.z - t.z;
+var A = Math.sqrt(y * y + z * z);
+if (!(A > 0.05)) return null;
+v = b(v, 0.14); w = b(w, 0.40); x = b(x, 2.8);
+if (!(v > 0.02) || !(w > 0.02)) return null;
+return {
+tipo: "viga", ifc: "IFCBEAM",
+cx: c((t.x + u.x) / 2), cy: c(x - w / 2), cz: c((t.z + u.z) / 2),
+comprimento: c(A), altura: c(w), espessura: c(v),
+rotY: c(Math.atan2(-z, y)),
+area: c(A * (2 * w + v)),
+volume: c(A * w * v),
+comprimentoViga: c(A)
+};
+},
+cobertura: function (t, u, v) {
+v = v || {};
+var w = Math.min(t.x, u.x), x = Math.max(t.x, u.x), y = Math.min(t.z, u.z), z = Math.max(t.z, u.z);
+var A = x - w, B = z - y;
+if (!(A > 0.3) || !(B > 0.3)) return null;
+var C = v.aguas === 1 ? 1 : 2, D = b(v.inclinacao, 30) / 100, E = Math.max(0, b(v.beiral, 0.5)), F = b(v.espessura, 0.08), G = b(v.base, 2.8);
+if (!(D > 0) || D > 3 || !(F > 0)) return null;
+var H = v.cumeeira === "x" || v.cumeeira === "z" ? v.cumeeira : (A >= B ? "x" : "z");
+var I = H === "x" ? A : B, J = H === "x" ? B : A, K = H === "x" ? 0 : Math.PI / 2;
+var L = (w + x) / 2, M = (y + z) / 2, N = Math.atan(D), O = [];
+function P(U, V, W, X) {
+var Y = W / Math.cos(N);
+O.push({ cx: c(L + U * Math.sin(K)), cy: c(V), cz: c(M + U * Math.cos(K)),
+comprimento: c(I + 2 * E), largura: c(Y), espessura: c(F), rotY: c(K), rotX: c(X * N), area: c((I + 2 * E) * Y) });
+}
+var Q;
+if (C === 2) {
+var R = J / 2 + E; Q = G + (J / 2) * D;
+P(+R / 2, Q - (R / 2) * D, R, +1);
+P(-R / 2, Q - (R / 2) * D, R, -1);
+} else {
+var S = J + 2 * E; Q = G + J * D;
+P(0, G + (J / 2) * D, S, +1);
+}
+var T = 0; O.forEach(function (U) { T += U.area; });
+return { tipo: "cobertura", ifc: "IFCROOF", aguas: C, inclinacao: c(D * 100), beiral: c(E), espessura: c(F), base: c(G),
+eixo: H, x0: c(w), x1: c(x), z0: c(y), z1: c(z), cumeeira: c(Q), planos: O,
+area: c(T), areaProjecao: c((A + 2 * E) * (B + 2 * E)), volume: c(T * F), comprimentoCumeeira: c(C === 2 ? I + 2 * E : 0) };
+},
+posicaoHospedada: function (t, u) {
+var v = t && t.arco ? i() : null; if (v) { var w = v.posicaoHospedada(t, u); if (w) return w; }
+var x = Math.cos(t.rotY), y = Math.sin(t.rotY);
+return { x: c(t.cx + u * x), y: c(t.cy - t.altura / 2), z: c(t.cz - u * y), rotY: t.rotY };
+},
+tNaParede: function (t, u) {
+var v = t && t.arco ? i() : null; if (v) return v.tNaParede(t, u);
+var w = Math.cos(t.rotY), x = Math.sin(t.rotY);
+return c((u.x - t.cx) * w - (u.z - t.cz) * x);
+},
+vaosNaParede: function (t, u) {
+var v = t && t.arco ? i() : null; if (v) return v.vaosNaParede(t, u);
+var w = t.comprimento, x = t.altura, y = w / 2, z = [], A = [];
+(u || []).map(function (J) {
+var K = { id: J.id, x0: Math.max(-y, J.t - J.largura / 2), x1: Math.min(y, J.t + J.largura / 2),
+y0: Math.max(0, b(J.peitoril, 0)), y1: Math.min(x, b(J.peitoril, 0) + J.altura) };
+if (J.prof != null) K.prof = J.prof;
+return K;
+}).filter(function (J) { return J.x1 - J.x0 > 0.01 && J.y1 - J.y0 > 0.01; })
+.sort(function (J, K) { return J.x0 - K.x0; })
+.forEach(function (J) {
+var K = z[z.length - 1];
+if (K && J.x0 < K.x1 - 1e-6) { A.push(J.id); return; }
+z.push(J);
+});
+var B = [], C = -y, D = 0, E = [], F = 0, G = 0, H = b(t.espessura, 0);
+z.forEach(function (J) {
+if (J.x0 - C > 1e-6) B.push({ x0: c(C), x1: c(J.x0), y0: 0, y1: c(x) });
+if (J.y0 > 1e-6) B.push({ x0: c(J.x0), x1: c(J.x1), y0: 0, y1: c(J.y0) });
+if (x - J.y1 > 1e-6) B.push({ x0: c(J.x0), x1: c(J.x1), y0: c(J.y1), y1: c(x) });
+var K = (J.x1 - J.x0) * (J.y1 - J.y0);
+if (J.prof != null && H > 0 && J.prof > 0 && H - J.prof >= s.FUNDO_MIN_NICHO - 1e-9) {
+var L = J.prof, M = K * L / H, N = 2 * (J.y1 - J.y0) + (J.y1 < x - 1e-6 ? J.x1 - J.x0 : 0) + (J.y0 > 1e-6 ? J.x1 - J.x0 : 0);
+J.nicho = { prof: c(L), fundo: c(H - L), face: t.inverterFaces ? "fora" : "dentro" };
+E.push({ id: J.id, x0: J.x0, x1: J.x1, y0: J.y0, y1: J.y1, prof: J.nicho.prof, fundo: J.nicho.fundo, face: J.nicho.face, area: c(K), perimetro: c(N) });
+F += M; G += N * L; D += M;
+} else D += K;
+delete J.prof;
+C = J.x1;
+});
+if (y - C > 1e-6) B.push({ x0: c(C), x1: c(y), y0: 0, y1: c(x) });
+var I = { pedacos: B, areaVaos: c(D), areaLiquida: c(w * x - D), conflitos: A, aceitos: z };
+if (E.length) {
+I.nichos = E;
+I.nichoEq = c(F);
+I.nichoFaces = { eq: F, lat: G, aberta: F + G, fechada: F, faceAberta: E[0].face, av: I.areaVaos, passantes: D - F };
+}
+return I;
+},
+FUNDO_MIN_NICHO: 0.005,
+_ext: [],
+estender: function (t) {
+if (!t || !t.nome) return false;
+s._ext = s._ext.filter(function (u) { return u.nome !== t.nome; }).concat([t]);
+return true;
+},
+_fonteNiveis: null,
+fonteNiveis: function (t) { s._fonteNiveis = typeof t === "function" ? t : null; return true; },
+niveisAtuais: function () {
+if (!s._fonteNiveis) return null;
+try { var t = s._fonteNiveis(); return Array.isArray(t) ? t : null; } catch (u) { return null; }
+},
+aplicar: function (t, u) {
+t = s.achatar(t);
+var v = u && Array.isArray(u.niveis) ? u.niveis : s.niveisAtuais();
+var w = {}, x = [], y = {}, z = [], A = {}, B = 0;
+var C = {}, D = [], E = {}, F = [], G = {}, H = [];
+var I = {}, J = [], K = a.BimArq || null;
+var L = { caixas: w, ordem: x, fams: C, ordemF: D, cobs: E, ordemC: F, anot: y, ordemA: z, vols: G, ordemV: H, eixos: I, ordemE: J, ext: {}, niveis: v, _ops: t };
+var M = d(), N = M ? M.novoEstado() : null;
+var O = g();
+(t || []).forEach(function ($) {
+if (!$ || !$.op) { B++; return; }
+if (($.op === "mover" || $.op === "apagar") && $.id != null && [w, C, E, I].some(function (va) { return va[$.id] && va[$.id].fixo; })) { B++; return; }
+if (K && K.OPS_UNIAO && K.OPS_UNIAO.indexOf($.op) >= 0) { if (!K.aplicarOpUniao($, L)) B++; return; }
+if ($.op === "eixo" && $.id != null && $.eixo) {
+I[$.id] = { id: $.id, x0: b($.eixo.x0, 0), z0: b($.eixo.z0, 0), x1: b($.eixo.x1, 0), z1: b($.eixo.z1, 0), nome: String($.eixo.nome || "?").slice(0, 12) };
+if (J.indexOf($.id) < 0) J.push($.id);
+return;
+}
+if ($.op === "renomear" && I[$.id]) { I[$.id].nome = String($.nome || "").trim().slice(0, 12) || I[$.id].nome; return; }
+if ($.op === "mover" && I[$.id]) {
+var aa = I[$.id], ba = b($.cx, 0) - (aa.x0 + aa.x1) / 2, ca = b($.cz, 0) - (aa.z0 + aa.z1) / 2;
+var da = h(); if (da) da.eixoMoveu(aa, ba, ca, w, x);
+aa.x0 = c(aa.x0 + ba); aa.x1 = c(aa.x1 + ba); aa.z0 = c(aa.z0 + ca); aa.z1 = c(aa.z1 + ca); return;
+}
+if ($.op === "apagar" && I[$.id]) { delete I[$.id]; J.splice(J.indexOf($.id), 1); return; }
+if ($.op === "furo" && w[$.id] && w[$.id].contorno && Array.isArray($.furo)) {
+(w[$.id].furos = w[$.id].furos || []).push({ pts: JSON.parse(JSON.stringify($.furo)) }); return;
+}
+if ($.op === "ajustar" && w[$.id] && $.campos) { if (K) K.ajustar(w[$.id], $.campos); return; }
+if ($.op === "ajustar" && E[$.id] && $.campos && $.campos.restricoes) { if (K) K.ajustar(E[$.id], { restricoes: $.campos.restricoes }); return; }
+if ($.op === "criar" && $.caixa && $.id != null) {
+w[$.id] = JSON.parse(JSON.stringify($.caixa));
+w[$.id].id = $.id;
+if (x.indexOf($.id) < 0) x.push($.id);
+} else if ($.op === "familia" && $.id != null && $.famId) {
+C[$.id] = { id: $.id, famId: String($.famId), tipoId: $.tipoId != null ? String($.tipoId) : "",
+x: b($.x, 0), y: b($.y, 0), z: b($.z, 0), rotY: b($.rotY, 0),
+inst: JSON.parse(JSON.stringify($.inst || {})), host: $.host && $.host.id != null ? { id: $.host.id, t: b($.host.t, 0) } : null };
+if ($.nivelId != null && $.nivelId !== "") C[$.id].nivelId = String($.nivelId).slice(0, 80);
+if ($.segue && $.segue.id != null) C[$.id].segue = { id: String($.segue.id), ponta: $.segue.ponta === "fim" ? "fim" : "ini", u: b($.segue.u, 0), k: b($.segue.k, 0) };
+if (D.indexOf($.id) < 0) D.push($.id);
+} else if ($.op === "instancia" && C[$.id]) {
+if ($.famId != null && String($.famId) !== C[$.id].famId) {
+C[$.id].famId = String($.famId); C[$.id].inst = {}; delete C[$.id].tipoNomeado;
+if ($.x != null) C[$.id].x = b($.x, C[$.id].x);
+if ($.z != null) C[$.id].z = b($.z, C[$.id].z);
+}
+if ($.tipoId != null) { if (String($.tipoId) !== C[$.id].tipoId) delete C[$.id].tipoNomeado; C[$.id].tipoId = String($.tipoId); }
+if ($.inst) Object.keys($.inst).forEach(function (va) { C[$.id].inst[va] = $.inst[va]; });
+if ($.rotY != null) C[$.id].rotY = b($.rotY, C[$.id].rotY);
+if ($.y != null) C[$.id].y = b($.y, C[$.id].y);
+if ($.nivelId !== undefined) { if ($.nivelId === null || $.nivelId === "") delete C[$.id].nivelId; else C[$.id].nivelId = String($.nivelId).slice(0, 80); }
+} else if ($.op === "volume" && $.id != null && $.volume && $.volume.receita) {
+var ea = $.volume, fa = n[ea.categoria] ? ea.categoria : "generico";
+G[$.id] = { id: $.id, tipo: "volume", categoria: fa, ifc: n[fa], material: String(ea.material || "Concreto").slice(0, 60),
+nome: String(ea.nome || "").slice(0, 80), receita: JSON.parse(JSON.stringify(ea.receita)) };
+if (ea.recortavel === true) G[$.id].recortavel = true;
+if (H.indexOf($.id) < 0) H.push($.id);
+} else if ($.op === "volBool" && G[$.id] && G[$.ferramenta] && $.ferramenta !== $.id && ($.tipo === "uniao" || $.tipo === "subtracao" || $.tipo === "intersecao")) {
+G[$.id].receita = { forma: "bool", tipo: $.tipo, a: G[$.id].receita, b: G[$.ferramenta].receita };
+delete G[$.ferramenta]; H.splice(H.indexOf($.ferramenta), 1);
+} else if ($.op === "volEmpurrar" && G[$.id]) {
+G[$.id].receita = { forma: "empurrar", base: G[$.id].receita, ponto: $.ponto, normal: $.normal, dist: b($.dist, 0) };
+} else if ($.op === "volProps" && G[$.id]) {
+if ($.categoria && n[$.categoria]) { G[$.id].categoria = $.categoria; G[$.id].ifc = n[$.categoria]; }
+if ($.material != null) G[$.id].material = String($.material).slice(0, 60);
+if ($.nome != null) G[$.id].nome = String($.nome).slice(0, 80);
+} else if ($.op === "mover" && G[$.id]) {
+var ga = b($.dx, 0), ha = b($.dz, 0);
+if (ga || ha) G[$.id].receita = { forma: "mover", base: G[$.id].receita, dx: c(ga), dy: 0, dz: c(ha) };
+} else if ($.op === "apagar" && G[$.id]) {
+delete G[$.id]; H.splice(H.indexOf($.id), 1);
+} else if ($.op === "orcar" && $.id != null && (w[$.id] || E[$.id] || C[$.id] || G[$.id])) {
+(w[$.id] || E[$.id] || C[$.id] || G[$.id]).servicos = s.limparServicos($.servicos);
+} else if ($.op === "cobertura" && $.id != null && $.cobertura) {
+E[$.id] = JSON.parse(JSON.stringify($.cobertura)); E[$.id].id = $.id;
+if (F.indexOf($.id) < 0) F.push($.id);
+} else if ($.op === "mover" && w[$.id]) {
+var ia = w[$.id], ja = ia.cx, ka = ia.cz;
+if (ia.ima) delete ia.ima;
+w[$.id].cx = c(b($.cx, w[$.id].cx));
+w[$.id].cz = c(b($.cz, w[$.id].cz));
+if (ia.b2 && K) K.transladar(ia, ia.cx - ja, ia.cz - ka);
+} else if ($.op === "mover" && C[$.id]) {
+var la = C[$.id];
+var ma = la.host && $.host && $.host.id != null && w[$.host.id] && w[$.host.id].tipo === "parede" && isFinite(Number($.host.t)) ? $.host : null;
+if (ma) la.host = { id: ma.id, t: Math.round(Number(ma.t) * 1e6) / 1e6 };
+else if (la.host && w[la.host.id]) la.host.t = s.tNaParede(w[la.host.id], { x: b($.cx, 0), z: b($.cz, 0) });
+else { delete la.segue; la.x = c(b($.cx, la.x)); la.z = c(b($.cz, la.z)); }
+} else if ($.op === "mover" && E[$.id]) {
+var na = E[$.id], oa = (na.x0 + na.x1) / 2, pa = (na.z0 + na.z1) / 2, qa = b($.cx, oa) - oa, ra = b($.cz, pa) - pa;
+na.x0 = c(na.x0 + qa); na.x1 = c(na.x1 + qa); na.z0 = c(na.z0 + ra); na.z1 = c(na.z1 + ra);
+(na.planos || []).forEach(function (va) { va.cx = c(va.cx + qa); va.cz = c(va.cz + ra); });
+} else if ($.op === "apagar" && w[$.id]) {
+delete w[$.id];
+x.splice(x.indexOf($.id), 1);
+} else if ($.op === "apagar" && C[$.id]) {
+delete C[$.id]; D.splice(D.indexOf($.id), 1);
+} else if ($.op === "apagar" && E[$.id]) {
+delete E[$.id]; F.splice(F.indexOf($.id), 1);
+} else if ($.op === "apagarIfc" && $.uid) {
+A[$.uid] = { uid: $.uid, arq: $.arq != null ? $.arq : null, eid: $.eid != null ? $.eid : null };
+} else if ($.op === "anotar" && $.id != null && $.texto) {
+y[$.id] = { id: $.id, x: b($.x, 0), y: b($.y, 0), z: b($.z, 0),
+texto: String($.texto).slice(0, 200) };
+if (z.indexOf($.id) < 0) z.push($.id);
+} else if ($.op === "desanotar" && y[$.id]) {
+delete y[$.id];
+z.splice(z.indexOf($.id), 1);
+} else if ($.op === "forro" || (L.forros && L.forros[$.id] && ($.op === "mover" || $.op === "apagar" || $.op === "orcar"))) {
+var sa = k(); if (!sa || !sa.aplicarOp($, L)) B++;
+} else if (m[$.op] || (L.p3 && L.p3[$.id] && ($.op === "mover" || $.op === "apagar" || $.op === "orcar"))) {
+var ta = l(m[$.op] || (L.p3[$.id] === "fundacao" ? "f" : "t")); if (!ta || !ta.aplicarOp($, L)) B++;
+} else if (O && (O.ehOp($.op) || $.op === "mover" || $.op === "apagar") && O.aplicarOp($, L)) {
+} else if (s.opAmbiente($.op)) {
+B++;
+} else if ($.op === "ajustarTipo" || $.op === "marcar") {
+var ua = f(); if (ua && !ua.aplicarOp($, L)) B++;
+} else if (N && M.aplicarOp(N, $)) {
+} else if (!s._ext.some(function (va) { try { return !!(va.aplicar && va.aplicar($, L)); } catch (wa) { return false; } })) {
+B++;
+}
+});
+s._ext.forEach(function ($) { try { if ($.antesNiveis) $.antesNiveis(L, v); } catch (aa) {} });
+var P = (K && K.resolverNiveis) ? K.resolverNiveis({ caixas: x.map(function ($) { return w[$]; }), coberturas: F.map(function ($) { return E[$]; }) }, v) : null;
+var Q = 0, R = [];
+D.forEach(function ($) {
+var aa = C[$];
+if (aa.host) {
+var ba = w[aa.host.id];
+if (!ba || ba.tipo !== "parede") { Q++; return; }
+var ca = s.posicaoHospedada(ba, aa.host.t);
+aa.x = ca.x; aa.y = ca.y; aa.z = ca.z; aa.rotY = ca.rotY;
+aa.inst.Espessura_parede = ba.espessura;
+if (ba.arco) aa.inst.Parede_curva = 1;
+}
+R.push(aa);
+});
+var S = {
+caixas: x.map(function ($) { return w[$]; }),
+familias: R, orfas: Q,
+coberturas: F.map(function ($) { return E[$]; }),
+volumes: H.map(function ($) { return G[$]; }),
+eixos: J.map(function ($) { return I[$]; }),
+anotacoes: z.map(function ($) { return y[$]; }),
+removidosIfc: Object.keys(A),
+removidosIfcInfo: Object.keys(A).map(function ($) { return A[$]; }),
+instalacoes: N ? M.fechar(N) : { trechos: [], pecas: [] },
+invalidas: B
+};
+if (P && (P.n || P.avisos)) { S.restricoes = P; S.niveisAssinatura = K.assinaturaNiveis(v); }
+var T = L.param ? f() : null; if (T) T.antesDerivar(L, S);
+if (L.telhados || L.bordas) { var U = l("t"); if (U) U.fim(L, S, v); }
+if (L.forros) { var V = k(); if (V && V.vincular) V.vincular(L, S); }
+var W = a.BimContorno || null; if (!W && typeof require === "function") { try { W = require("./bimcontorno.js"); } catch ($) {} } if (W && W.lajesAntes) W.lajesAntes(S);
+var X = a.BimIma || null; if (!X && typeof require === "function") { try { X = require("./bimima.js"); } catch ($) {} } if (X && X.antes) X.antes(S);
+if (L.fundacoes) { var Y = l("f"); if (Y) Y.fim(L, S, v); }
+if (K && K.derivar) K.derivar(S);
+if (W && W.lajesDepois) W.lajesDepois(S);
+if (X && X.depois) X.depois(S);
+if (L.forros) { var Z = k(); if (Z) Z.fim(L, S, v); }
+if (O && L.amb) O.fim(L, S, v);
+if (S.forros && S.ambientes) { var _ = k(); if (_ && _.ligarAmbientes) _.ligarAmbientes(S); }
+s._ext.forEach(function ($) { try { if ($.fim) $.fim(L, S, v); } catch (aa) {} });
+return S;
+},
+vaosDasParedes: function (t, u) {
+var v = {}, w = {};
+if (typeof u !== "function") return w;
+var x = j(t), y = x && x.escolhaAtual ? x.escolhaAtual(t) : null;
+((t && t.familias) || []).forEach(function (z) {
+if (!z.host) return;
+if (x && z.opcaoProjeto && !x.visivel(z, t, y)) return;
+var A = u(z.famId, z.tipoId, z.inst);
+if (!A || !A.abertura) return;
+(v[z.host.id] = v[z.host.id] || []).push({ id: z.id, t: z.host.t + (Number(A.abertura.deslocX) || 0), largura: A.abertura.largura, altura: A.abertura.altura, peitoril: A.abertura.peitoril, prof: A.abertura.profundidade });
+});
+((t && t.caixas) || []).forEach(function (z) {
+if (z.tipo === "parede" && v[z.id]) w[z.id] = s.vaosNaParede(z, v[z.id]);
+if (z.tipo === "parede") {
+var A = w[z.id] && w[z.id].nichoFaces ? w[z.id].nichoFaces : null;
+if (z.id != null) { if (A) p[String(z.id)] = { z: A, geo: q(z) }; else delete p[String(z.id)]; }
+if (A || z._nichos) { try { Object.defineProperty(z, "_nichos", { value: A, writable: true, configurable: true, enumerable: false }); } catch (B) {} }
+}
+});
+return w;
+},
+FAMILIAS_CORTA_PISO: { "hid-ralo": 1, "hid-ralo-linear": 1, "hid-caixa-sifonada": 1 },
+FOLGA_RALO: 0.003,
+furosDosRalos: function (t, u) {
+var v = [], w = s.FOLGA_RALO, x = 1e-6;
+if (typeof u !== "function" || !t) return v;
+function y(B, C, D) {
+var E = false, F, G, H, I;
+for (F = 0, G = D.length - 1; F < D.length; G = F++) { H = D[F]; I = D[G]; if (((H.z > C) !== (I.z > C)) && (B < (I.x - H.x) * (C - H.z) / (I.z - H.z) + H.x)) E = !E; }
+return E;
+}
+function z(B) { return typeof B === "number" && isFinite(B) && B > 0 ? B : 0; }
+var A = (t.caixas || []).filter(function (B) { return B && B.tipo === "laje" && B.contorno && B.contorno.length >= 3; });
+if (!A.length) return v;
+(t.familias || []).forEach(function (B) {
+var C = u(B.famId, B.tipoId, B.inst);
+if (!C || C.ok === false) return;
+if (!s.FAMILIAS_CORTA_PISO[B.famId] && !C.cortaPiso) return;
+var D = C.valores || {}, E = C.caixa, F, G;
+if (z(D.Comprimento)) { F = z(D.Comprimento); G = z(D.Largura) || z(D.Profundidade); }
+else { F = z(D.Largura); G = z(D.Profundidade) || F; }
+if (!F || !G) { if (E && isFinite(E.x1 - E.x0) && isFinite(E.z1 - E.z0)) { F = E.x1 - E.x0; G = E.z1 - E.z0; } }
+if (!(F > 0) || !(G > 0)) return;
+var H = E && isFinite(E.y0) && E.y0 < 0 ? -E.y0 : (z(D.Altura) || 0.05);
+var I = Number(B.x) || 0, J = Number(B.z) || 0, K = Number(B.y) || 0, L = Number(B.rotY) || 0, M = Math.cos(L), N = Math.sin(L);
+var O = F / 2 + w, P = G / 2 + w;
+var Q = [[-O, -P], [O, -P], [O, P], [-O, P]].map(function (R) { return { x: I + R[0] * M + R[1] * N, z: J - R[0] * N + R[1] * M }; });
+A.forEach(function (R) {
+var S = Number(R.cy) - Number(R.altura) / 2, T = Number(R.cy) + Number(R.altura) / 2;
+if (!(T > K - H + x) || !(S < K + 0.001)) return;
+if (!y(I, J, R.contorno)) return;
+if (!Q.every(function (V) { return y(V.x, V.z, R.contorno); })) return;
+var U = (R.furos || []).some(function (V) {
+var W = V && V.pts ? V.pts : [];
+if (W.length < 3) return false;
+return Q.some(function (X) { return y(X.x, X.z, W); }) || W.some(function (X) { return y(X.x, X.z, Q); });
+});
+if (U) return;
+v.push({ lajeId: R.id, ralo: B.id, x: I, z: J, y: K, pts: Q.map(function (V) { return { x: V.x, z: V.z }; }) });
+});
+});
+return v;
+},
+MEDIDAS_ORC: { area: "m2", areaBruta: "m2", areaForma: "m2", areaProjecao: "m2", volume: "m3", comprimento: "m", un: "un", kgPorM3: "kg", quantidade: null,
+comprimentoEixo: "m",
+areaFora: "m2", areaDentro: "m2", massa: "kg",
+corte: "m3", aterro: "m3",
+areaTalude: "m2", areaLimpeza: "m2", vegetal: "m3", transporteVol: "m3", transporteMomento: "m3xkm",
+areaEspelho: "m2", comprimentoCorrimao: "m",
+espigao: "m", rincao: "m", beiral: "m", empena: "m",
+escavacao: "m3", reaterro: "m3", lastro: "m3", lastroArea: "m2", aco: "kg", estacas: "m", volumeEstacas: "m3", acoEstacas: "kg" },
+MEDIDAS_ROTULO: { area: "área (líquida de vãos)", areaBruta: "área bruta", areaForma: "área de fôrma", areaProjecao: "área em projeção", volume: "volume",
+comprimento: "comprimento", un: "unidade", kgPorM3: "volume × taxa (kg/m³)", quantidade: "quantidade da família",
+comprimentoEixo: "comprimento pelo eixo da faixa",
+areaFora: "área da face de fora", areaDentro: "área da face de dentro", massa: "massa do perfil",
+corte: "corte (escavação)", aterro: "aterro (preenchimento)", areaTalude: "área de talude (proteção)", areaLimpeza: "área de limpeza (dentro do pé)", vegetal: "camada vegetal (volume)", transporteVol: "transporte do corte (m³, DMT até 200 m)", transporteMomento: "transporte do corte (m³·km)",
+areaEspelho: "área de espelho", comprimentoCorrimao: "comprimento dos corrimãos",
+espigao: "espigões", rincao: "rincões", beiral: "beiral (bordas que definem inclinação)", empena: "empenas (bordas sem inclinação)",
+escavacao: "escavação", reaterro: "reaterro", lastro: "lastro (volume)", lastroArea: "lastro (área)", aco: "aço pela taxa (kg/m³)",
+estacas: "estacas (comprimento)", volumeEstacas: "estacas (volume)", acoEstacas: "aço das estacas pela taxa" },
+medidaValida: function (t) {
+return typeof t === "string" && (Object.prototype.hasOwnProperty.call(s.MEDIDAS_ORC, t) || /^servico:[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(t));
+},
+limparServicos: function (t) {
+return (Array.isArray(t) ? t : []).filter(function (u) {
+return u && s.medidaValida(u.medida) && (typeof u.codigo === "string" || typeof u.codigo === "number");
+}).map(function (u) {
+var v = Number(u.fator), w = { codigo: String(u.codigo).trim().slice(0, 24), medida: u.medida, fator: isFinite(v) && v > 0 ? v : 1 };
+if (u.rotulo) w.rotulo = String(u.rotulo).slice(0, 80);
+return w;
+});
+},
+medidasDe: function (t, u, v) {
+var w = {}, x = b(u, 0), y = v ? function (N) { return N; } : c;
+if (!t) return w;
+var z = v && t._exato ? t._exato : null;
+function A(N, O) {
+if (z && typeof z[N] === "number" && isFinite(z[N])) return z[N];
+var P = t[N];
+if (v && O != null && isFinite(O) && (P == null || Math.abs(c(O) - Number(P)) < 1e-9)) return O;
+return b(P, O);
+}
+if (t.tipo === "volume") {
+var B = t.medidas; if (!B) return w;
+w.un = 1; w.volume = y(b(B.volume, 0)); w.area = y(b(B.area, 0)); w.areaBruta = w.area;
+if (B.areaProjecao != null) w.areaProjecao = y(B.areaProjecao);
+if (B.comprimento != null) w.comprimento = y(B.comprimento); else if (B.altura != null) w.comprimento = y(B.altura);
+if (B.comprimentoEixo != null) w.comprimentoEixo = y(B.comprimentoEixo);
+return w;
+}
+if (t.tipo === "rodape") {
+w.un = 1; w.comprimento = c(b(t.comprimento, 0)); w.area = c(b(t.area, 0)); w.areaBruta = w.area; w.volume = c(b(t.volume, 0));
+return w;
+}
+if (t.tipo === "forro") {
+w.un = 1; w.area = c(b(t.area, 0)); w.areaBruta = c(b(t.areaBruta, 0)); w.comprimento = c(b(t.perimetro, 0)); w.volume = c(b(t.volume, 0));
+return w;
+}
+if (t.tipo === "telhado" || t.tipo === "borda" || t.tipo === "fundacao") {
+var C = l(t.tipo === "fundacao" ? "f" : "t"); return C ? C.medidas(t, v) : w;
+}
+if (t.planos) {
+w.area = y(b(t.area, 0)); w.areaProjecao = y(b(t.areaProjecao, 0)); w.volume = y(b(t.volume, 0));
+w.comprimento = y(b(t.comprimentoCumeeira, 0)); w.un = 1;
+return w;
+}
+var D = b(t.comprimento, 0), E = b(t.altura, 0), F = b(t.espessura, 0);
+if (t.medidas && (t.tipo === "escada" || t.tipo === "guarda" || t.tipo === "rampa" || t.tipo === "metal")) {
+var G = z && z.medidas ? z.medidas : {};
+Object.keys(t.medidas).forEach(function (N) { if (typeof t.medidas[N] === "number") w[N] = y(typeof G[N] === "number" && isFinite(G[N]) ? G[N] : t.medidas[N]); });
+if (w.area != null) w.areaBruta = w.area;
+return w;
+}
+w.un = 1;
+if (t.tipo === "parede") {
+w.areaBruta = y(A("area", D * E)); w.area = y(w.areaBruta - x); w.volume = y(w.area * F);
+w.comprimento = y(t.comprimentoLiq != null ? A("comprimentoLiq", D) : D); w.areaForma = y(2 * w.area);
+var H = r(t, x);
+if (H) w.areaForma = y(2 * (A("area", D * E) - H.passantes) + H.lat);
+if (t.faces) {
+var I = z && z.faces ? z.faces : t.faces;
+var J = t.arco && t._vaosCurva && Math.abs(t._vaosCurva.areaVaos - x) < 1e-9 ? t._vaosCurva : null;
+var K = r(t, x), L = K ? (K.faceAberta === "fora" ? K.aberta : K.fechada) : 0, M = K ? (K.faceAberta === "dentro" ? K.aberta : K.fechada) : 0;
+w.areaFora = y(Math.max(0, b(I.fora, 0) - (J ? J.fora : x) + L)); w.areaDentro = y(Math.max(0, b(I.dentro, 0) - (J ? J.dentro : x) + M));
+}
+} else if (t.tipo === "laje") {
+w.area = y(A("area", D * F)); w.areaBruta = w.area; w.volume = y(A("volume", D * F * E));
+w.comprimento = y(t.perimetro != null ? A("perimetro", 0) : 2 * (D + F));
+w.areaForma = w.area;
+} else if (t.tipo === "pilar") {
+w.volume = y(A("volume", D * F * E)); w.comprimento = y(A("comprimentoPilar", E));
+w.areaForma = y((t.perimetroSecao != null ? A("perimetroSecao", 0) : 2 * (D + F)) * w.comprimento); w.area = w.areaForma; w.areaBruta = w.areaForma;
+if (t.massa != null) w.massa = y(A("massa", 0));
+} else if (t.tipo === "viga") {
+w.volume = y(A("volume", D * F * E)); w.comprimento = y(A("comprimentoViga", D));
+w.areaForma = y(A("area", w.comprimento * (2 * E + F))); w.area = w.areaForma; w.areaBruta = w.areaForma;
+if (t.massa != null) w.massa = y(A("massa", 0));
+} else {
+w.volume = y(D * F * E); w.comprimento = y(D); w.area = y(D * E); w.areaBruta = w.area;
+}
+return w;
+},
+qto: function (t, u) {
+var v = { parede: { n: 0, area: 0, volume: 0, comprimento: 0, areaVaos: 0 },
+laje: { n: 0, area: 0, volume: 0 },
+pilar: { n: 0, volume: 0, comprimento: 0 },
+viga: { n: 0, volume: 0, comprimento: 0, areaForma: 0 },
+cobertura: { n: 0, area: 0, areaProjecao: 0, volume: 0, cumeeira: 0 },
+volume: { n: 0, volume: 0, area: 0, semMedida: 0, porCategoria: {} },
+familias: {},
+escada: { n: 0, volume: 0, espelhos: 0, pisos: 0, areaPiso: 0 },
+guarda: { n: 0, comprimento: 0, montantes: 0 },
+perfis: {}, camadas: {} };
+function w(A) { A = Number(A); return isFinite(A) ? A : 0; }
+var x = s.vaosDasParedes(t, u), y = a.BimArq || null;
+function z(A) {
+if (!A.perfil || !A.material || A.material === "concreto") return false;
+var B = A.material + "|" + (A.perfilRotulo || A.perfil.forma), C = v.perfis[B] || (v.perfis[B] = { material: A.material, perfil: A.perfilRotulo || A.perfil.forma, tipo: A.tipo, n: 0, comprimento: 0, volume: 0, massa: 0 });
+C.n++; C.comprimento = c(C.comprimento + w(A.tipo === "pilar" ? A.comprimentoPilar : A.comprimentoViga)); C.volume = c(C.volume + w(A.volume)); C.massa = c(C.massa + w(A.massa));
+return true;
+}
+((t && t.caixas) || []).forEach(function (A) {
+if (A.tipo === "parede") {
+var B = x[A.id] ? x[A.id].areaVaos : 0;
+v.parede.n++; v.parede.area = c(v.parede.area + w(A.area) - B);
+v.parede.areaVaos = c(v.parede.areaVaos + B);
+v.parede.volume = c(v.parede.volume + w(A.volume) - B * w(A.espessura));
+v.parede.comprimento = c(v.parede.comprimento + w(A.comprimentoLiq != null ? A.comprimentoLiq : A.comprimento));
+if (A.tipoParede && y) y.camadasDe(A, B, x[A.id] ? x[A.id].aceitos : null).forEach(function (E) {
+var F = E.face + "|" + E.rotulo, G = v.camadas[F] || (v.camadas[F] = { rotulo: E.rotulo, face: E.face, servico: E.servico, area: 0, volume: 0 });
+G.area = c(G.area + E.area); G.volume = c(G.volume + E.volume);
+});
+} else if (A.tipo === "escada") {
+var C = A.medidas || {};
+v.escada.n++; v.escada.volume = c(v.escada.volume + w(C.volume)); v.escada.espelhos += w(C.espelhos);
+v.escada.pisos += w(C.pisos); v.escada.areaPiso = c(v.escada.areaPiso + w(C.area));
+} else if (A.tipo === "guarda") {
+var D = A.medidas || {};
+v.guarda.n++; v.guarda.comprimento = c(v.guarda.comprimento + w(D.comprimento)); v.guarda.montantes += w(D.montantes);
+} else if (A.tipo === "viga") {
+v.viga.n++;
+if (z(A)) { v.viga.comprimento = c(v.viga.comprimento + w(A.comprimentoViga)); return; }
+v.viga.volume = c(v.viga.volume + w(A.volume));
+v.viga.comprimento = c(v.viga.comprimento + w(A.comprimentoViga != null ? A.comprimentoViga : A.comprimento));
+v.viga.areaForma = c(v.viga.areaForma + w(A.area));
+} else if (A.tipo === "laje") {
+v.laje.n++; v.laje.area = c(v.laje.area + w(A.area));
+v.laje.volume = c(v.laje.volume + w(A.volume));
+} else if (A.tipo === "pilar") {
+v.pilar.n++;
+if (z(A)) { v.pilar.comprimento = c(v.pilar.comprimento + w(A.comprimentoPilar)); return; }
+v.pilar.volume = c(v.pilar.volume + w(A.volume));
+v.pilar.comprimento = c(v.pilar.comprimento + w(A.comprimentoPilar != null ? A.comprimentoPilar : A.altura));
+}
+});
+((t && t.coberturas) || []).forEach(function (A) {
+v.cobertura.n++; v.cobertura.area = c(v.cobertura.area + w(A.area));
+v.cobertura.areaProjecao = c(v.cobertura.areaProjecao + w(A.areaProjecao));
+v.cobertura.volume = c(v.cobertura.volume + w(A.volume));
+v.cobertura.cumeeira = c(v.cobertura.cumeeira + w(A.comprimentoCumeeira));
+});
+((t && t.familias) || []).forEach(function (A) {
+var B = typeof u === "function" ? u(A.famId, A.tipoId, A.inst) : null;
+if (B && B.semQuantitativo) return;
+var C = A.famId + "|" + (B && B.tipo ? B.tipo.id : A.tipoId);
+var D = v.familias[C] || (v.familias[C] = { famId: A.famId, tipoId: B && B.tipo ? B.tipo.id : A.tipoId, tipoNome: B && B.tipo ? B.tipo.nome : "",
+descricao: B && B.quantitativo ? B.quantitativo.descricao : A.famId, unidade: B && B.quantitativo ? B.quantitativo.unidade : "un",
+codigo: B && B.quantitativo ? B.quantitativo.codigo : "", n: 0, quantidade: 0, semFamilia: !B });
+D.n++; D.quantidade = c(D.quantidade + (B && B.quantitativo ? w(B.quantitativo.quantidade) : 1));
+});
+((t && t.volumes) || []).forEach(function (A) {
+v.volume.n++;
+var B = v.volume.porCategoria[A.categoria] || (v.volume.porCategoria[A.categoria] = { n: 0, volume: 0, area: 0 });
+B.n++;
+if (!A.medidas) { v.volume.semMedida++; return; }
+v.volume.volume = c(v.volume.volume + w(A.medidas.volume)); v.volume.area = c(v.volume.area + w(A.medidas.area));
+B.volume = c(B.volume + w(A.medidas.volume)); B.area = c(B.area + w(A.medidas.area));
+var C = "volume:" + A.categoria + "|" + A.material;
+var D = v.familias[C] || (v.familias[C] = { famId: "volume:" + A.categoria, tipoId: A.material, tipoNome: A.material,
+descricao: "Volume modelado — " + (o[A.categoria] || A.categoria) + " (" + A.material + ")", unidade: "m3",
+codigo: (A.servicos && A.servicos[0] && A.servicos[0].codigo) || "", n: 0, quantidade: 0, semFamilia: false, volumeLivre: true });
+D.n++; D.quantidade = c(D.quantidade + w(A.medidas.volume));
+});
+return v;
+},
+medirVolumes: function (t, u, v) {
+var w = e(), x = { pendentes: 0, erros: [] };
+((t && t.volumes) || []).forEach(function (y) {
+y.malha = null; y.medidas = null; y.pendente = false; y.erro = null;
+if (!w) { y.erro = "motor de volume não carregado"; x.erros.push({ id: y.id, erro: y.erro }); return; }
+var z = w.avaliar(y.receita, u, v);
+if (z.ok) { y.malha = z.malha; y.medidas = w.medir(z.malha, y.receita, z.meta); return; }
+if (z.pendente) { y.pendente = true; x.pendentes++; return; }
+y.erro = z.erro; x.erros.push({ id: y.id, erro: z.erro });
+});
+return x;
+},
+achatar: function (t) {
+var u = [];
+(Array.isArray(t) ? t : []).forEach(function (v) {
+if (v && v.op === "lote") { if (Array.isArray(v.ops)) v.ops.forEach(function (w) { if (!(w && w.op === "lote")) u.push(w); }); }
+else u.push(v);
+});
+return u;
+},
+opVinculoValida: function (t) {
+function u(v) { return (typeof v === "string" && v.length > 0) || (typeof v === "number" && isFinite(v)); }
+if (!t) return false;
+if (t.op === "vinculoPonta") return u(t.id) && (t.ponta === "a" || t.ponta === "b") && typeof t.solto === "boolean";
+if (t.op === "vinculoDesatualizar") return Array.isArray(t.ids) && t.ids.length > 0 && t.ids.length <= 500 && t.ids.every(u) &&
+(t.motivo == null || (typeof t.motivo === "string" && t.motivo.length <= 300)) && (t.em == null || (typeof t.em === "string" && t.em.length <= 40));
+return false;
+},
+opElevarValida: function (t) {
+function u(v) { return (typeof v === "string" && v.length > 0 && v.length <= 120) || (typeof v === "number" && isFinite(v)); }
+if (!t || t.op !== "elevar") return false;
+return Array.isArray(t.ids) && t.ids.length > 0 && t.ids.length <= 5000 && t.ids.every(u) &&
+typeof t.dy === "number" && isFinite(t.dy) && Math.abs(t.dy) > 1e-9 && Math.abs(t.dy) <= 200 &&
+(t.so == null || t.so === "topo") &&
+Object.keys(t).every(function (v) { return v === "op" || v === "ids" || v === "dy" || v === "so"; });
+},
+opParamValida: function (t) {
+function u(A) { return A === null || typeof A === "string" || typeof A === "boolean" || (typeof A === "number" && isFinite(A)); }
+function v(A) { return !!A && typeof A === "object" && !Array.isArray(A) && Object.keys(A).length > 0 && Object.keys(A).every(function (B) { return u(A[B]); }); }
+function w(A) { return (typeof A === "string" && A.length > 0) || (typeof A === "number" && isFinite(A)); }
+if (!t) return false;
+if (t.op === "ajustarTipo") {
+if (typeof t.categoria !== "string" || !t.categoria || !w(t.tipoId)) return false;
+if (t.nome != null && typeof t.nome !== "string") return false;
+if (t.valores != null && !v(t.valores)) return false;
+if (t.ids != null && !(Array.isArray(t.ids) && t.ids.length > 0 && t.ids.every(w))) return false;
+if (t.apagar != null) return t.apagar === true && t.nome == null && t.valores == null && t.ids == null;
+return t.nome != null || t.valores != null || t.ids != null;
+}
+if (t.op === "marcar") {
+if (t.marcas != null) return t.id == null && v(t.marcas) && Object.keys(t.marcas).every(function (A) { return typeof t.marcas[A] === "string"; });
+if (!w(t.id)) return false;
+var x = false;
+for (var y = 0, z = ["marca", "comentarios", "imagem", "faseCriada", "faseDemolida", "materialProj"]; y < z.length; y++) {
+if (t[z[y]] == null) continue;
+if (typeof t[z[y]] !== "string") return false;
+x = true;
+}
+if (t.params != null) { if (!v(t.params)) return false; x = true; }
+return x;
+}
+return false;
+},
+CAMPOS_AMBIENTE: {
+nome: ["texto", 80], numero: ["texto", 24], acabPiso: ["texto", 120], acabBase: ["texto", 120], acabParede: ["texto", 120],
+acabForro: ["texto", 120], ocupacao: ["texto", 80], ocupante: ["texto", 80], departamento: ["texto", 80], comentarios: ["texto", 300],
+imagem: ["texto", 300], nivelId: ["nivel"], limiteSuperior: ["nivel"], deslocLimite: ["medida", 100], deslocBase: ["medida", 100],
+ponto: ["ponto"], params: ["mapa"],
+servicos: ["servicos", 16],
+partesPiso: ["partes", 12]
+},
+MEDIDAS_AMBIENTE: { areaPiso: "m2", rodape: "m", areaParede: "m2", areaTeto: "m2", pecasPiso: "un", pecasParede: "un" },
+MEDIDAS_AMBIENTE_REG: { area: "m2", comprimento: "m", volume: "m3" },
+medidaAmbienteValida: function (t) {
+return typeof t === "string" && (Object.prototype.hasOwnProperty.call(s.MEDIDAS_AMBIENTE, t) || Object.prototype.hasOwnProperty.call(s.MEDIDAS_AMBIENTE_REG, t));
+},
+ACABS_AMBIENTE: ["piso", "base", "parede", "forro"],
+limparServicosAmbiente: function (t) {
+return (Array.isArray(t) ? t : []).filter(function (u) {
+return u && typeof u === "object" && !Array.isArray(u) && (typeof u.codigo === "string" || typeof u.codigo === "number") &&
+s.medidaAmbienteValida(u.medida);
+}).slice(0, 16).map(function (u) {
+var v = Number(u.fator), w = { codigo: String(u.codigo).trim().slice(0, 24), medida: u.medida, fator: isFinite(v) && v > 0 ? Math.round(v * 1e6) / 1e6 : 1 };
+if (s.ACABS_AMBIENTE.indexOf(u.acab) >= 0) w.acab = u.acab;
+if (u.rotulo) w.rotulo = String(u.rotulo).slice(0, 80);
+return w;
+}).filter(function (u) { return u.codigo.length > 0; });
+},
+partePisoValida: function (t) {
+function u(v, w, x) { return typeof v === "string" && v.length <= w && (x || v.trim().length > 0); }
+return !!t && typeof t === "object" && !Array.isArray(t) && u(t.id, 24) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(t.id) && u(t.material, 120) &&
+(t.forma == null || (u(t.forma, 6000, true) && /^[-+rcepLAS0-9 .;]*$/.test(t.forma))) && (t.rev == null || u(t.rev, 2000, true)) && (t.codigo == null || u(t.codigo, 24, true)) &&
+Object.keys(t).every(function (v) { return v === "id" || v === "material" || v === "forma" || v === "rev" || v === "codigo"; });
+},
+REGRAS_AMBIENTE: ["face", "centro", "nucleo", "centroNucleo"],
+opAmbiente: function (t) { return t === "ambiente" || t === "ajustarAmbiente" || t === "separador" || t === "delimitar" || t === "ambienteRegra"; },
+opAmbienteValida: function (t) {
+function u(z) { return typeof z === "number" && isFinite(z); }
+function v(z) { return z === null || typeof z === "string" || typeof z === "boolean" || u(z); }
+function w(z) { return (typeof z === "string" && z.length > 0) || u(z); }
+function x(z, A) {
+var B = s.CAMPOS_AMBIENTE[z]; if (!B) return false;
+if (A === null) return z !== "ponto";
+if (B[0] === "texto") return typeof A === "string" && A.length <= 2000;
+if (B[0] === "medida") return u(A) && Math.abs(A) <= B[1];
+if (B[0] === "nivel") return typeof A === "string" || u(A);
+if (B[0] === "ponto") return !!A && typeof A === "object" && !Array.isArray(A) && u(A.x) && u(A.z);
+if (B[0] === "mapa") return !!A && typeof A === "object" && !Array.isArray(A) && Object.keys(A).every(function (D) { return v(A[D]); });
+if (B[0] === "servicos") return Array.isArray(A) && A.length <= B[1] && A.every(function (D) {
+return !!D && typeof D === "object" && !Array.isArray(D) && Object.keys(D).every(function (E) { return v(D[E]); }) &&
+(typeof D.codigo === "string" || u(D.codigo)) && String(D.codigo).length <= 24 &&
+s.medidaAmbienteValida(D.medida) && (D.fator == null || (u(D.fator) && D.fator > 0)) &&
+(D.acab == null || s.ACABS_AMBIENTE.indexOf(D.acab) >= 0);
+});
+if (B[0] === "partes") { var C = {}; return Array.isArray(A) && A.length <= B[1] && A.every(function (D) { if (!s.partePisoValida(D) || C[D.id]) return false; C[D.id] = 1; return true; }); }
+return false;
+}
+if (!t || !s.opAmbiente(t.op)) return false;
+if (t.op === "ambienteRegra") return s.REGRAS_AMBIENTE.indexOf(t.regra) >= 0;
+if (!w(t.id)) return false;
+if (t.op === "delimitar") return typeof t.delimita === "boolean";
+if (t.op === "separador") return u(t.x0) && u(t.z0) && u(t.x1) && u(t.z1) && Math.sqrt(Math.pow(t.x1 - t.x0, 2) + Math.pow(t.z1 - t.z0, 2)) > 0.05 &&
+(t.nivelId == null || typeof t.nivelId === "string" || u(t.nivelId)) && (t.acompanhar == null || typeof t.acompanhar === "boolean");
+if (t.op === "ambiente") {
+if (!x("ponto", t.ponto)) return false;
+return Object.keys(t).every(function (z) { return z === "op" || z === "id" || (z !== "params" && x(z, t[z])); });
+}
+var y = t.campos;
+if (!y || typeof y !== "object" || Array.isArray(y) || !Object.keys(y).length) return false;
+return Object.keys(y).every(function (z) { return x(z, y[z]); });
+},
+opTerrenoValida: function (t) {
+function u(C) { return typeof C === "number" && isFinite(C); }
+function v(C) { return !!C && typeof C === "object" && !Array.isArray(C); }
+function w(C) { return v(C) && u(C.x) && u(C.z) && Math.abs(C.x) <= 1e6 && Math.abs(C.z) <= 1e6; }
+function x(C) { return w(C) && u(C.y) && Math.abs(C.y) <= 1e4; }
+function y(C, D) { return typeof C === "string" && C.length <= (D || 80); }
+var z = { topossolido: { pontos: function (C) { return Array.isArray(C) && C.length >= 3 && C.length <= 5000 && C.every(x); }, nome: y, material: y,
+espessura: function (C) { return u(C) && C >= 0.05 && C <= 100; }, passoCurvas: function (C) { return u(C) && C >= 0.05 && C <= 50; },
+rotularMestras: function (C) { return typeof C === "boolean"; }, origem: function (C) { return C === "pontos" || C === "dxf" || C === "csv"; },
+quebras: function (C) { return Array.isArray(C) && C.length <= 200 && C.every(function (D) { return v(D) && Array.isArray(D.pts) && D.pts.length >= 2 && D.pts.length <= 2000 && D.pts.every(x) && (D.tipo == null || y(D.tipo, 20)) && (D.id == null || y(D.id, 80) || u(D.id)); }); },
+limite: function (C) { return Array.isArray(C) && C.length >= 3 && C.length <= 2000 && C.every(w); },
+ilhas: function (C) { return Array.isArray(C) && C.length <= 100 && C.every(function (D) { return v(D) && Array.isArray(D.pts) && D.pts.length >= 3 && D.pts.length <= 2000 && D.pts.every(w); }); },
+papel: function (C) { return C === "existente" || C === "projeto" || C === "final" || C === "camada"; },
+geo: function (C) {
+if (!v(C)) return false; var D = Object.keys(C); if (D.length > 40) return false;
+return D.every(function (E) { var F = C[E]; return /^[A-Za-z0-9_]{1,40}$/.test(E) && (u(F) || typeof F === "boolean" || y(F, 800)); });
+} },
+subregiao: { topoId: function (C) { return y(C, 120) || u(C); }, contorno: function (C) { return Array.isArray(C) && C.length >= 3 && C.length <= 500 && C.every(w); }, material: y, nome: y },
+plataforma: { topoId: function (C) { return y(C, 120) || u(C); }, contorno: function (C) { return Array.isArray(C) && C.length >= 3 && C.length <= 500 && C.every(w); },
+nivelId: function (C) { return (typeof C === "string" && C.length > 0 && C.length <= 120) || u(C); }, base: function (C) { return u(C) && Math.abs(C) <= 1e4; },
+deslocNivel: function (C) { return u(C) && Math.abs(C) <= 1000; }, nome: y,
+talude: function (C) { var D = { ativo: function (F) { return typeof F === "boolean"; }, corteH: function (F) { return u(F) && F >= 0.1 && F <= 20; }, aterroH: function (F) { return u(F) && F >= 0.1 && F <= 20; },
+bAlturaH: function (F) { return u(F) && (F === 0 || (F >= 0.5 && F <= 50)); }, bLargura: function (F) { return u(F) && (F === 0 || (F >= 0.1 && F <= 20)); },
+passoLeque: function (F) { return u(F) && F >= 1 && F <= 45; }, espacamento: function (F) { return u(F) && F >= 0.1 && F <= 10; } };
+if (!v(C)) return false; for (var E in C) { if (!C.hasOwnProperty(E) || !D.hasOwnProperty(E) || !D[E](C[E])) return false; } return true; },
+fh: function (C) { return u(C) && C >= 0.3 && C <= 3; }, espessuraVegetal: function (C) { return u(C) && C >= 0 && C <= 2; }, passoSecao: function (C) { return u(C) && C >= 1 && C <= 500; },
+dmtBotaFora: function (C) { return u(C) && C >= 0 && C <= 1e6; }, dmtEmprestimo: function (C) { return u(C) && C >= 0 && C <= 1e6; } },
+divisa: { contorno: function (C) { return Array.isArray(C) && C.length >= 3 && C.length <= 500 && C.every(w); }, nome: y },
+implantacao: { anguloNorte: function (C) { return u(C) && Math.abs(C) <= 3600; }, lat: function (C) { return u(C) && Math.abs(C) <= 90; }, lon: function (C) { return u(C) && Math.abs(C) <= 180; },
+elevacao: function (C) { return u(C) && Math.abs(C) <= 1e4; }, local: function (C) { return y(C, 200); } },
+compTerreno: { tipoComp: function (C) { return y(C, 40); }, x: function (C) { return u(C) && Math.abs(C) <= 1e6; }, z: function (C) { return u(C) && Math.abs(C) <= 1e6; },
+rotY: u, altura: function (C) { return u(C) && C > 0 && C <= 100; } },
+rotuloCurvas: { topoId: function (C) { return y(C, 120) || u(C); }, a: w, b: w } };
+if (!t || !z[t.op] || t.id == null || (typeof t.id !== "string" && !u(t.id))) return false;
+var A = z[t.op];
+for (var B in t) {
+if (!t.hasOwnProperty(B) || B === "op" || B === "id") continue;
+if (!A.hasOwnProperty(B)) return false;
+if (t[B] !== null && !A[B](t[B])) return false;
+}
+return true;
+},
+opForroValida: function (t) {
+function u(F) { return typeof F === "number" && isFinite(F); }
+function v(F) { return !!F && typeof F === "object" && !Array.isArray(F); }
+function w(F) { return v(F) && u(F.x) && u(F.z); }
+function x(F) { return Array.isArray(F) && F.length >= 3 && F.length <= 500 && F.every(w); }
+function y(F) { return (F.pr == null || (typeof F.pr === "string" && F.pr.length > 0 && F.pr.length <= 120) || u(F.pr)) && (F.pf == null || F.pf === "externa" || F.pf === "eixo" || F.pf === "interna") && (F.po == null || (u(F.po) && Math.abs(F.po) <= 10)); }
+if (!t || t.op !== "forro" || t.id == null || (typeof t.id !== "string" && !u(t.id))) return false;
+if (t.contorno != null && t.ponto != null) return false;
+var z = false, A = { base: [-10000, 10000], deslocNivel: [-200, 200], inclinacao: [0, 60], dirInclinacao: [-3600, 3600] };
+if (t.contorno !== undefined) { if (t.contorno !== null && !(x(t.contorno) && t.contorno.every(y))) return false; z = true; }
+if (t.ponto !== undefined) { if (t.ponto !== null && !w(t.ponto)) return false; z = true; }
+if (t.furos !== undefined) {
+if (t.furos !== null && !(Array.isArray(t.furos) && t.furos.length <= 100 && t.furos.every(function (F) { return v(F) && x(F.pts); }))) return false;
+z = true;
+}
+if (t.nivelId !== undefined) { if (t.nivelId !== null && !(typeof t.nivelId === "string" && t.nivelId.length > 0 && t.nivelId.length <= 120) && !u(t.nivelId)) return false; z = true; }
+for (var B in A) {
+if (!A.hasOwnProperty(B) || t[B] === undefined) continue;
+if (t[B] !== null && !(u(t[B]) && t[B] >= A[B][0] && t[B] <= A[B][1])) return false;
+z = true;
+}
+if (t.tipoId !== undefined) { if (t.tipoId !== null && !(typeof t.tipoId === "string" && t.tipoId.length > 0 && t.tipoId.length <= 60)) return false; z = true; }
+if (t.telhado !== undefined) { if (t.telhado !== null && !((typeof t.telhado === "string" && t.telhado.length > 0 && t.telhado.length <= 120) || u(t.telhado))) return false; z = true; }
+if (t.delimitaAmbiente !== undefined) { if (t.delimitaAmbiente !== null && typeof t.delimitaAmbiente !== "boolean") return false; z = true; }
+if (t.tipoForro !== undefined) {
+if (t.tipoForro !== null) {
+if (!v(t.tipoForro) || !Array.isArray(t.tipoForro.camadas) || !t.tipoForro.camadas.length || t.tipoForro.camadas.length > 12) return false;
+var C = 0;
+for (var D = 0; D < t.tipoForro.camadas.length; D++) {
+var E = t.tipoForro.camadas[D];
+if (!v(E) || !u(E.e) || !(E.e > 0 && E.e <= 0.5)) return false;
+if ((E.rotulo != null && typeof E.rotulo !== "string") || (E.material != null && typeof E.material !== "string")) return false;
+C += E.e;
+}
+if (!(C <= 0.6)) return false;
+if ((t.tipoForro.id != null && typeof t.tipoForro.id !== "string") || (t.tipoForro.rotulo != null && typeof t.tipoForro.rotulo !== "string")) return false;
+}
+z = true;
+}
+return z;
+},
+opP10Valida: function (t) {
+function u(F) { return typeof F === "number" && isFinite(F); }
+function v(F) { return (typeof F === "string" && F.length > 0 && F.length <= 120) || u(F); }
+function w(F, G) { return typeof F === "string" && F.trim().length > 0 && F.length <= (G || 80); }
+function x(F) { return Array.isArray(F) && F.length > 0 && F.length <= 2000 && F.every(v); }
+function y(F, G) { return !!F && typeof F === "object" && !Array.isArray(F) && Object.keys(F).every(function (H) { return H.length > 0 && G(F[H]); }); }
+if (!t) return false;
+if (t.op === "fases") {
+if (!Array.isArray(t.lista) || !t.lista.length || t.lista.length > 20) return false;
+var z = {};
+for (var A = 0; A < t.lista.length; A++) {
+var B = t.lista[A];
+if (!w(B, 40) || B.trim() === "Nenhum" || z[B.trim()]) return false;
+z[B.trim()] = 1;
+}
+if (t.renomear != null && !y(t.renomear, function (F) { return w(F, 40); })) return false;
+if (t.demolicao != null && !y(t.demolicao, function (F) { return F === null || (typeof F === "string" && F.length <= 24); })) return false;
+if (t.reforma != null && typeof t.reforma !== "boolean") return false;
+if (t.pisoManter != null && !(Array.isArray(t.pisoManter) && t.pisoManter.length <= 2000 && t.pisoManter.every(v))) return false;
+return true;
+}
+if (t.op === "grupo") {
+if (!v(t.id)) return false;
+var C = t.acao, D = t.inst == null || v(t.inst);
+if (["dx", "dz", "dy"].some(function (F) { return t[F] != null && !u(t[F]); })) return false;
+if (t.nivelId != null && !v(t.nivelId)) return false;
+if (C === "criar") return w(t.nome) && x(t.membros);
+if (C === "colar") return v(t.inst);
+if (C === "editar") return (t.nome == null || w(t.nome)) && (t.membros == null || x(t.membros)) && (t.nome != null || t.membros != null);
+if (C === "moverInst") return v(t.inst) && u(t.dx) && u(t.dz);
+if (C === "apagarInst") return v(t.inst);
+if (C === "desagrupar" || C === "apagar") return D;
+return false;
+}
+if (t.op === "opcoes") {
+var E = t.acao;
+if (E === "retirar") return x(t.ids);
+if (!v(t.id)) return false;
+if (E === "conjunto") return w(t.nome);
+if (E === "opcao") return v(t.conjunto) && w(t.nome) && (t.principal == null || typeof t.principal === "boolean");
+if (E === "incluir") return x(t.ids);
+return E === "principal" || E === "apagar" || E === "aceitar";
+}
+return false;
+},
+opP3Valida: function (t) {
+if (!t || !m[t.op] || t.id == null || (typeof t.id !== "string" && !(typeof t.id === "number" && isFinite(t.id)))) return false;
+var u = l(m[t.op]);
+if (u && u.opValida) return u.opValida(t);
+function v(w, x) { if (Array.isArray(w)) return x < 1 && w.every(function (y) { return !Array.isArray(y) && v(y, x + 1); }); if (w && typeof w === "object") return Object.keys(w).every(function (y) { return v(w[y], x); }); return true; }
+return Object.keys(t).every(function (w) { return v(t[w], 0); });
+},
+sanear: function (t) {
+t = (Array.isArray(t) ? t : []).map(function (y) {
+if (!y || y.op !== "lote") return y;
+if (y.id == null || !Array.isArray(y.ops)) return null;
+var z = s.sanear(y.ops.filter(function (D) { return !(D && D.op === "lote"); }));
+if (!z.length) return null;
+var A = { op: "lote", id: y.id, ops: z };
+if (y.origem) A.origem = String(y.origem).slice(0, 20);
+if (y.pedido) A.pedido = String(y.pedido).slice(0, 300);
+if (y.nivelMover && typeof y.nivelMover === "object" && y.nivelMover.antes && y.nivelMover.depois) {
+var B = { antes: {}, depois: {} };
+["antes", "depois"].forEach(function (D) { Object.keys(y.nivelMover[D] || {}).slice(0, 200).forEach(function (E) { var F = Number(y.nivelMover[D][E]); if (isFinite(F) && Math.abs(F) < 1e4) B[D][String(E).slice(0, 120)] = F; }); });
+if (Object.keys(B.antes).length) A.nivelMover = B;
+}
+if (Array.isArray(y.vistaMuda)) {
+var C = y.vistaMuda.filter(function (D) { return !!D && D.a === "vistas" && typeof D.k === "string" && /^d2v-/.test(D.k); }).slice(0, 4);
+if (C.length) A.vistaMuda = C;
+}
+return A;
+});
+function u(y) { return typeof y === "number" && isFinite(y); }
+function v(y) {
+return !!y && typeof y === "object" && typeof y.tipo === "string" &&
+u(y.cx) && u(y.cy) && u(y.cz) &&
+u(y.comprimento) && y.comprimento > 0 &&
+u(y.altura) && y.altura > 0 &&
+u(y.espessura) && y.espessura > 0 &&
+u(y.rotY) &&
+(y.arco == null || (!!y.arco.m && u(y.arco.m.x) && u(y.arco.m.z) && (!i() || i().validar(y).ok)));
+}
+var w = d(), x = {};
+return (Array.isArray(t) ? t : []).filter(function (y) {
+if (!y) return false;
+if (y.id == null && y.novos && (y.op === "matriz" || (y.op === "transformar" && y.copia))) {
+var z = JSON.stringify(y);
+if (x[z]) return false;
+x[z] = 1;
+}
+if (y.op === "lote") return true;
+if (w && w.ehOp(y.op)) return w.opValida(y);
+if (y.op === "criar") return y.id != null && v(y.caixa);
+if (y.op === "mover" || y.op === "apagar" || y.op === "desanotar") return y.id != null;
+if (y.op === "apagarIfc") return typeof y.uid === "string" && y.uid.length > 0;
+if (y.op === "anotar") return y.id != null && y.texto != null && String(y.texto).length > 0;
+if (y.op === "familia") return y.id != null && typeof y.famId === "string" && y.famId.length > 0 &&
+(y.host ? (y.host.id != null && u(y.host.t)) : (u(y.x) && u(y.z))) && (y.inst == null || typeof y.inst === "object");
+if (y.op === "instancia") return y.id != null && (y.famId == null || (typeof y.famId === "string" && y.famId.length > 0)) && (y.x == null || u(y.x)) && (y.z == null || u(y.z)) &&
+(y.tipoId != null || y.famId != null || (y.inst && typeof y.inst === "object") || u(y.rotY) || u(y.y) || y.nivelId !== undefined);
+if (y.op === "orcar") return y.id != null && Array.isArray(y.servicos) && y.servicos.every(function (D) {
+return !!D && (typeof D.codigo === "string" || typeof D.codigo === "number") && s.medidaValida(D.medida) &&
+(D.fator == null || (u(D.fator) && D.fator > 0));
+});
+if (y.op === "volume") {
+if (y.id == null || !y.volume || typeof y.volume !== "object" || !y.volume.receita) return false;
+var A = e();
+return A ? A.receitaValida(y.volume.receita) : typeof y.volume.receita.forma === "string";
+}
+if (y.op === "volBool") return y.id != null && y.ferramenta != null && y.ferramenta !== y.id && (y.tipo === "uniao" || y.tipo === "subtracao" || y.tipo === "intersecao");
+if (y.op === "volEmpurrar") return y.id != null && Array.isArray(y.ponto) && y.ponto.length === 3 && y.ponto.every(u) &&
+Array.isArray(y.normal) && y.normal.length === 3 && y.normal.every(u) && u(y.dist) && y.dist !== 0;
+if (y.op === "volProps") return y.id != null && (y.categoria != null || y.material != null || y.nome != null);
+if (y.op === "eixo") return y.id != null && !!y.eixo && u(y.eixo.x0) && u(y.eixo.z0) && u(y.eixo.x1) && u(y.eixo.z1) &&
+Math.sqrt(Math.pow(y.eixo.x1 - y.eixo.x0, 2) + Math.pow(y.eixo.z1 - y.eixo.z0, 2)) > 0.05;
+if (y.op === "renomear") return y.id != null && typeof y.nome === "string" && y.nome.trim().length > 0;
+if (y.op === "furo") return y.id != null && Array.isArray(y.furo) && y.furo.length >= 3 && y.furo.every(function (D) { return !!D && u(D.x) && u(D.z); });
+if (y.op === "ajustar") return y.id != null && !!y.campos && typeof y.campos === "object" && !Array.isArray(y.campos) && Object.keys(y.campos).length > 0 &&
+Object.keys(y.campos).every(function (D) { return ["anexarTopo", "anexarTelhado", "unir", "inverterFaces", "juntaCanto", "tipoParede", "tipoLaje", "perfil", "material", "escada", "guarda", "restricoes",
+"linhaLoc", "virar", "uniao", "estrut", "rampa", "contorno", "tipoPiso", "blocosPlanta"].indexOf(D) >= 0; }) &&
+(y.campos.restricoes == null || (typeof y.campos.restricoes === "object" && !Array.isArray(y.campos.restricoes))) &&
+(y.campos.contorno == null || (Array.isArray(y.campos.contorno) && y.campos.contorno.length >= 3 && y.campos.contorno.length <= 500 && y.campos.contorno.every(function (D) { return D && u(D.x) && u(D.z) && (D.pr == null || (typeof D.pr === "string" && D.pr.length > 0 && D.pr.length <= 120) || u(D.pr)) && (D.pf == null || D.pf === "externa" || D.pf === "eixo" || D.pf === "interna") && (D.po == null || (u(D.po) && Math.abs(D.po) <= 10)); })));
+if (y.op === "ajustarTipo" || y.op === "marcar") return s.opParamValida(y);
+if (y.op === "unirGeometria" || y.op === "desunirGeometria" || y.op === "alternarUniao") return ["a", "b"].every(function (D) { return (typeof y[D] === "string" && y[D].length > 0) || u(y[D]); }) && String(y.a) !== String(y.b);
+if (s.opAmbiente(y.op)) return s.opAmbienteValida(y);
+if (y.op === "vinculoPonta" || y.op === "vinculoDesatualizar") return s.opVinculoValida(y);
+if (y.op === "elevar") return s.opElevarValida(y);
+if (y.op === "forro") return s.opForroValida(y);
+if (y.op === "fases" || y.op === "grupo" || y.op === "opcoes") return s.opP10Valida(y);
+if (/^(topossolido|subregiao|plataforma|divisa|implantacao|compTerreno|rotuloCurvas)$/.test(y.op)) return s.opTerrenoValida(y);
+if (m[y.op]) return s.opP3Valida(y);
+if (y.op === "cobertura") return y.id != null && !!y.cobertura && Array.isArray(y.cobertura.planos) && y.cobertura.planos.length > 0 &&
+y.cobertura.planos.every(function (D) { return u(D.cx) && u(D.cy) && u(D.cz) && D.comprimento > 0 && D.largura > 0 && D.espessura > 0 && u(D.rotX) && u(D.rotY); });
+for (var B = 0; B < s._ext.length; B++) {
+var C; try { C = s._ext[B].valida ? s._ext[B].valida(y) : undefined; } catch (D) { C = false; }
+if (C !== undefined) return !!C;
+}
+return false;
+});
+}
+};
+a.BimEdit = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : globalThis);

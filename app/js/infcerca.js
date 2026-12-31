@@ -1,422 +1,346 @@
-/* =====================================================================
- * infcerca.js — CERCA RURAL PARAMÉTRICA (mourão de eucalipto + arame farpado) (NativBIM Infra, 05/12/2026). Motor PURO (ES5, Node-testável), sem tela.
- * A tela (ferramenta, 3D com instancing, símbolo na planta, janela de parâmetros) é do js/infcercaui.js.
- *
- * A PEÇA: uma polilinha (aberta, ou fechada sobre a divisa) com mourões, esticadores e fiadas de arame que ACOMPANHAM O TERRENO.
- *   · mourões comuns a cada `espacamento` (padrão 3,00 m): em cada trecho entre vértices os mourões se repartem em partes IGUAIS de, no máximo, o espaçamento
- *     (30 m a 3,00 m = 11 mourões, os dois das pontas esticadores);
- *   · mourão esticador (mais grosso) em cada vértice e nos extremos; opcional a cada N m em reta longa (desligado por padrão); escora opcional, 1 por esticador;
- *   · cada mourão: comprimento total (padrão 2,00 m), enterrado (0,50 m) → altura livre = 1,50 m; diâmetro (0,12 m comum, 0,18 m esticador);
- *   · fiadas de arame farpado (padrão 5) em ALTURAS IGUAIS entre a de baixo (0,20 m do chão) e a de cima (0,05 m do topo): 0,20 · 0,5125 · 0,825 · 1,1375 · 1,45 m;
- *   · a base de cada mourão está na COTA DO TERRENO naquele ponto (superfície do projeto, INF-1/BimTerreno); o arame liga os mourões seguindo o desnível.
- *     Sem superfície no projeto (ou o ponto fora dela), usa o nível do plano e AVISA — nunca finge que mediu o terreno.
- * ⚠ OS VALORES PADRÃO SÃO "PADRÃO DO PROJETISTA (RA)": o dono os definiu; todos são editáveis; nenhum é citado de norma. As premissas de perda de arame (5 %) e de
- *   grampos por mourão e fiada (2) também são premissas editáveis, dadas como padrão da RA, não como regra de fabricante.
- * AS OPS (prefixo inf + id; a última op de cada id vale; "…Apagar" remove — o mesmo contrato do js/infviaops.js):
- *   infCerca        { id, nome?, pontos:[{x,z}], fechada?, divisaId?, espacamento?, comprimento?, enterrado?, diametro?, fiadas?, fiadaBaixo?, fiadaTopo?,
- *                     esticDiametro?, esticComprimento?, esticCadaM?, escora?, escoraDiametro?, escoraComprimento?, perdaArame?, grampos?, topoId? }
- *   infCercaApagar  { id, alvo }
- * ⚠ Este arquivo se registra no replay do BimEdit (BimEdit.estender) e depois põe o js/infops.js de novo no fim da fila: o infops aceita QUALQUER op inf* sem olhar
- *   dentro, então uma op de cerca malformada passaria por ele; aqui ela é descartada no sanear, e a bem formada é preservada intacta (um app mais antigo, sem este
- *   arquivo, ainda a preserva pelo infops — a op não se perde).
- * Teste: node tools/test-infcerca.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function BT() { return dep("BimTerreno", "./bimterreno.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function r3(v) { return Math.round(v * 1e3) / 1e3; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  var LIMITE = 256 * 1024;
-  var OPS = ["infCerca", "infCercaApagar"];
-  function ehCerca(o) { return !!o && typeof o.op === "string" && OPS.indexOf(o.op) >= 0; }
-
-  /* ---------- os valores padrão e as faixas ---------- */
-  var PADRAO = {
-    espacamento: 3.0,        // m entre mourões comuns (padrão do projetista RA)
-    comprimento: 2.0,        // m — comprimento total do mourão
-    enterrado: 0.5,          // m enterrados (altura livre = comprimento − enterrado = 1,50 m)
-    diametro: 0.12,          // m — premissa editável (eucalipto roliço)
-    fiadas: 5,               // fiadas de arame farpado
-    fiadaBaixo: 0.20,        // m do chão à fiada de baixo
-    fiadaTopo: 0.05,         // m da fiada de cima ao topo do mourão
-    esticDiametro: 0.18,     // m — mourão esticador (mais grosso)
-    esticComprimento: null,  // m — null = o mesmo do comum
-    esticCadaM: 0,           // 0 = só nas pontas e nos vértices; N m = também a cada N m em reta longa
-    escora: false,           // escora em cada esticador
-    escoraDiametro: 0.10, escoraComprimento: 1.6,
-    perdaArame: 0.05,        // 5 % de perda sobre o arame (premissa editável)
-    grampos: 2               // grampos por mourão e fiada (premissa editável)
-  };
-  var FAIXA = {
-    espacamento: [0.5, 10], comprimento: [1, 4], enterrado: [0.2, 1.5], diametro: [0.04, 0.4], fiadas: [1, 12], fiadaBaixo: [0.02, 1], fiadaTopo: [0, 0.5],
-    esticDiametro: [0.06, 0.6], esticComprimento: [1, 4.5], esticCadaM: [0, 500], escoraDiametro: [0.04, 0.3], escoraComprimento: [0.5, 4], perdaArame: [0, 0.5], grampos: [0, 6]
-  };
-  var ROTULO = {
-    espacamento: "Espaçamento dos mourões (m)", comprimento: "Comprimento do mourão (m)", enterrado: "Enterrado (m)", diametro: "Diâmetro do mourão (m)", fiadas: "Fiadas de arame",
-    fiadaBaixo: "Fiada de baixo, do chão (m)", fiadaTopo: "Fiada de cima, do topo (m)", esticDiametro: "Diâmetro do esticador (m)", esticComprimento: "Comprimento do esticador (m; vazio = o do comum)",
-    esticCadaM: "Esticador a cada N m em reta longa (0 = desligado)", escora: "Escora em cada esticador", escoraDiametro: "Diâmetro da escora (m)", escoraComprimento: "Comprimento da escora (m)",
-    perdaArame: "Perda de arame (fração)", grampos: "Grampos por mourão e fiada"
-  };
-  var NOME_PADRAO = "padrão do projetista (RA)";
-  function campoOk(k, v) {
-    if (k === "fiadas" || k === "grampos") return fin(v) && Math.floor(v) === v && v >= FAIXA[k][0] && v <= FAIXA[k][1];
-    if (k === "escora") return typeof v === "boolean";
-    if (k === "esticComprimento") return v === null || (fin(v) && v >= FAIXA[k][0] && v <= FAIXA[k][1]);
-    return FAIXA[k] ? fin(v) && v >= FAIXA[k][0] && v <= FAIXA[k][1] : false;
-  }
-  /* coerência entre campos: devolve o motivo (texto) ou null */
-  function incoerencia(p) {
-    var comp = fin(p.comprimento) ? p.comprimento : PADRAO.comprimento, ent = fin(p.enterrado) ? p.enterrado : PADRAO.enterrado, livre = comp - ent;
-    if (!(livre >= 0.3)) return "o mourão precisa sair do chão pelo menos 0,30 m (comprimento " + comp + " − enterrado " + ent + ")";
-    var bx = fin(p.fiadaBaixo) ? p.fiadaBaixo : PADRAO.fiadaBaixo, tp = fin(p.fiadaTopo) ? p.fiadaTopo : PADRAO.fiadaTopo, n = fin(p.fiadas) ? p.fiadas : PADRAO.fiadas;
-    if (n >= 2 && !(livre - tp > bx + 1e-9)) return "a fiada de baixo (" + bx + " m) tem de ficar abaixo da de cima (altura livre " + r3(livre) + " − " + tp + " m do topo)";
-    if (n === 1 && !(livre - tp >= 0.02)) return "a fiada única não cabe na altura livre";
-    var ec = p.esticComprimento == null ? comp : p.esticComprimento;
-    if (!(ec - ent >= 0.3)) return "o esticador precisa sair do chão pelo menos 0,30 m";
-    return null;
-  }
-
-  /* ---------- o motor das alturas e da distribuição ---------- */
-  /* alturas das fiadas (m acima do chão), IGUAIS entre a de baixo e a de cima. n = 1: uma só, a `topo` do topo. */
-  function alturasFiadas(livre, n, baixo, topo) {
-    n = Math.max(1, Math.round(n));
-    if (n === 1) return [r4(livre - topo)];
-    var top = livre - topo, passo = (top - baixo) / (n - 1), out = [];
-    for (var i = 0; i < n; i++) out.push(r4(baixo + passo * i));
-    return out;
-  }
-  function dist2(a, b) { var dx = b.x - a.x, dz = b.z - a.z; return Math.sqrt(dx * dx + dz * dz); }
-  /* a polilinha sem pontos repetidos (< 1 mm) */
-  function limpar(P, fechada) {
-    var out = [];
-    arr(P).forEach(function (q) { var p = { x: num(q && q.x, NaN), z: num(q && q.z, NaN) }; if (!fin(p.x) || !fin(p.z)) return; if (out.length && dist2(out[out.length - 1], p) < 1e-3) return; out.push(p); });
-    if (fechada && out.length > 1 && dist2(out[0], out[out.length - 1]) < 1e-3) out.pop();
-    return out;
-  }
-  /* distribui os mourões: cada trecho entre vértices em n partes iguais (n = ⌈comprimento/espaçamento⌉, no mínimo 1). Devolve { postes:[{x,z,tipo,s}], trechos:[{de,para,len}], compPlanta } */
-  function distribuir(pontos, fechada, esp, cadaM) {
-    var P = limpar(pontos, fechada), postes = [], trechos = [], total = 0, i;
-    if (P.length < 2) return { postes: [], trechos: [], compPlanta: 0, pontos: P };
-    var nT = fechada ? P.length : P.length - 1;
-    for (i = 0; i < nT; i++) {
-      var a = P[i], b = P[(i + 1) % P.length], L = dist2(a, b), n = Math.max(1, Math.ceil(L / esp - 1e-9)), k;
-      /* os mourões do trecho: o vértice de partida (esticador) e os n−1 do meio; o vértice final entra com o trecho seguinte (ou como a ponta) */
-      for (k = 0; k < n; k++) {
-        var f = k / n, tipo = k === 0 ? "esticador" : "comum";
-        if (k > 0 && cadaM > 0) { var sIn = L * f, antes = L * (k - 1) / n; if (Math.floor(sIn / cadaM + 1e-9) > Math.floor(antes / cadaM + 1e-9)) tipo = "esticador"; }
-        postes.push({ x: r4(a.x + (b.x - a.x) * f), z: r4(a.z + (b.z - a.z) * f), tipo: tipo, s: r4(total + L * f), trecho: i });
-      }
-      trechos.push({ de: i, para: (i + 1) % P.length, len: r4(L), n: n, passo: r4(L / n) });
-      total += L;
-    }
-    if (!fechada) { var u = P[P.length - 1]; postes.push({ x: r4(u.x), z: r4(u.z), tipo: "esticador", s: r4(total), trecho: nT - 1 }); }
-    return { postes: postes, trechos: trechos, compPlanta: r4(total), pontos: P };
-  }
-
-  /* ---------- parâmetros efetivos de uma op ---------- */
-  function parametros(op) {
-    var p = {}, k;
-    for (k in PADRAO) p[k] = PADRAO[k];
-    for (k in PADRAO) { if (op && op[k] !== undefined && op[k] !== null) p[k] = op[k]; }
-    if (op && op.esticComprimento === null) p.esticComprimento = null;
-    if (p.esticComprimento == null) p.esticComprimento = p.comprimento;
-    return p;
-  }
-
-  /* ---------- o resultado de uma cerca ----------
-     ctx = { cota: function (x, z) → y | null (a superfície do terreno), fonteSup: "texto", base: nível do plano (m), temSuperficie: bool }.
-     Devolve o elemento (números e textos — JSON barato) com a geometria pesada em `_g` (não enumerável: fora do JSON, como o `_sup` do terreno). */
-  function resolver(op, ctx) {
-    ctx = ctx || {};
-    var p = parametros(op), fechada = op.fechada === true, avisos = [], base = fin(ctx.base) ? ctx.base : 0;
-    var D = distribuir(op.pontos, fechada, p.espacamento, p.esticCadaM);
-    var el = { tipo: "cerca", id: String(op.id), nome: txt(op.nome) || "Cerca", fechada: fechada, ok: D.postes.length >= 2, divisaId: op.divisaId != null ? String(op.divisaId) : null, pontos: D.pontos.slice(), params: p, padrao: NOME_PADRAO, avisos: avisos };
-    var inc = incoerencia(p); if (inc) { el.ok = false; avisos.push("Parâmetros incoerentes: " + inc + "."); }
-    if (!el.ok) { if (!inc) avisos.push("A cerca precisa de 2 pontos diferentes ou mais."); return semNumeros(el); }
-    var livre = r4(p.comprimento - p.enterrado), alturas = alturasFiadas(livre, p.fiadas, p.fiadaBaixo, p.fiadaTopo);
-    el.alturaLivre = livre; el.alturas = alturas;
-    /* a cota da base de cada mourão: a do terreno ali; fora da superfície, a do nível do plano (e o aviso diz quantos) */
-    var fora = 0, comCota = 0;
-    D.postes.forEach(function (q) {
-      var y = ctx.cota ? ctx.cota(q.x, q.z) : null;
-      if (y == null || !fin(y)) { q.y0 = r4(base); q.semTerreno = true; fora++; } else { q.y0 = r4(y); comCota++; }
-    });
-    if (!ctx.cota || !ctx.temSuperficie) avisos.push("Sem superfície de terreno no projeto: a cerca ficou no nível do plano (cota " + String(r2(base)).replace(".", ",") + " m). Crie o terreno (Terreno pelo mapa ou Topossólido) para a cerca acompanhar o desnível.");
-    else if (fora) avisos.push(fora + " de " + D.postes.length + " mourões ficaram fora da superfície do terreno: usei o nível do plano (cota " + String(r2(base)).replace(".", ",") + " m) neles.");
-    el.fonteTerreno = ctx.temSuperficie ? txt(ctx.fonteSup) : "nível do plano";
-    el.mouroesForaDoTerreno = fora;
-    /* o arame: por fiada, de cada mourão ao seguinte, na altura da fiada acima da BASE DE CADA UM (segue o desnível) */
-    var N = D.postes.length, nLig = fechada ? N : N - 1, arame = [], compReal = 0, i, f;
-    for (i = 0; i < nLig; i++) {
-      var A = D.postes[i], B = D.postes[(i + 1) % N], dh = dist2(A, B), dy = B.y0 - A.y0; compReal += Math.sqrt(dh * dh + dy * dy);
-    }
-    for (f = 0; f < alturas.length; f++) {
-      var seg = [];
-      for (i = 0; i < nLig; i++) { var a2 = D.postes[i], b2 = D.postes[(i + 1) % N]; seg.push(r4(a2.x), r4(a2.y0 + alturas[f]), r4(a2.z), r4(b2.x), r4(b2.y0 + alturas[f]), r4(b2.z)); }
-      arame.push({ altura: alturas[f], seg: seg });
-    }
-    /* as quantidades */
-    var nEst = 0, nCom = 0; D.postes.forEach(function (q) { if (q.tipo === "esticador") nEst++; else nCom++; });
-    var vCom = Math.PI / 4 * p.diametro * p.diametro * p.comprimento * nCom, vEst = Math.PI / 4 * p.esticDiametro * p.esticDiametro * p.esticComprimento * nEst;
-    var nEsc = p.escora ? nEst : 0, vEsc = Math.PI / 4 * p.escoraDiametro * p.escoraDiametro * p.escoraComprimento * nEsc;
-    var arameBase = p.fiadas * compReal, arameTotal = arameBase * (1 + p.perdaArame);
-    el.nMouroesComuns = nCom; el.nEsticadores = nEst; el.nMouroes = nCom + nEst; el.nEscoras = nEsc;
-    el.comprimentoPlanta = r2(D.compPlanta); el.comprimentoReal = r2(compReal);
-    el.arameBase = r2(arameBase); el.arame = r2(arameTotal); el.fiadas = p.fiadas;
-    el.grampos = Math.round(p.grampos * p.fiadas * (nCom + nEst));
-    el.volumeMadeira = r4(vCom + vEst + vEsc); el.volumeComuns = r4(vCom); el.volumeEsticadores = r4(vEst); el.volumeEscoras = r4(vEsc);
-    el.trechos = D.trechos;
-    el.cotaMin = r2(Math.min.apply(null, D.postes.map(function (q) { return q.y0; }))); el.cotaMax = r2(Math.max.apply(null, D.postes.map(function (q) { return q.y0; })));
-    el.rotuloPlanta = "CERCA – arame farpado " + p.fiadas + " fio" + (p.fiadas === 1 ? "" : "s");
-    Object.defineProperty(el, "_g", { value: { postes: D.postes, arame: arame, alturas: alturas }, enumerable: false, configurable: true, writable: true });
-    return el;
-  }
-  function semNumeros(el) {
-    el.nMouroesComuns = 0; el.nEsticadores = 0; el.nMouroes = 0; el.nEscoras = 0; el.comprimentoPlanta = 0; el.comprimentoReal = 0; el.arame = 0; el.arameBase = 0; el.grampos = 0; el.volumeMadeira = 0; el.fiadas = el.params ? el.params.fiadas : 0; el.alturas = []; el.trechos = [];
-    Object.defineProperty(el, "_g", { value: { postes: [], arame: [], alturas: [] }, enumerable: false, configurable: true, writable: true });
-    return el;
-  }
-
-  /* ---------- a geometria para o 3D (pura: o three.js só monta os buffers com isto) ----------
-     malhaArame: UMA malha para todas as fiadas — cada trecho de arame são 2 faixas cruzadas (uma vertical, uma deitada) = 4 triângulos; a farpa vem da TEXTURA
-     (u = metros ÷ passo da farpa), nunca de geometria: 1 km de cerca (335 mourões, 1.670 trechos de arame × 4) = 6.680 triângulos, não centenas de milhares. */
-  var FARPA_M = 0.125;   // m entre as farpas na textura (arame farpado comum)
-  function malhaArame(el, opc) {
-    opc = opc || {}; var w = opc.largura > 0 ? opc.largura : 0.03, pos = [], uv = [], idx = [], nSeg = 0, n = 0;
-    if (!el || !el._g) return { pos: pos, uv: uv, idx: idx, nTri: 0, nSeg: 0 };
-    el._g.arame.forEach(function (f) {
-      var s = f.seg;
-      for (var i = 0; i + 5 < s.length; i += 6) {
-        var ax = s[i], ay = s[i + 1], az = s[i + 2], bx = s[i + 3], by = s[i + 4], bz = s[i + 5], dx = bx - ax, dz = bz - az, dh = Math.sqrt(dx * dx + dz * dz), L = Math.sqrt(dh * dh + (by - ay) * (by - ay));
-        if (!(L > 1e-6)) continue;
-        var nx = dh > 1e-9 ? -dz / dh : 0, nz = dh > 1e-9 ? dx / dh : 1, u1 = L / FARPA_M, h = w / 2;
-        /* faixa deitada (horizontal): a normal do plano é o "para cima"; vertical: o lado */
-        pos.push(ax + nx * h, ay, az + nz * h, bx + nx * h, by, bz + nz * h, bx - nx * h, by, bz - nz * h, ax - nx * h, ay, az - nz * h);
-        uv.push(0, 0, u1, 0, u1, 1, 0, 1); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
-        pos.push(ax, ay + h, az, bx, by + h, bz, bx, by - h, bz, ax, ay - h, az);
-        uv.push(0, 0, u1, 0, u1, 1, 0, 1); idx.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
-        nSeg++;
-      }
-    });
-    return { pos: pos, uv: uv, idx: idx, nTri: idx.length / 3, nSeg: nSeg };
-  }
-  /* as instâncias: mourões comuns e esticadores (centro, altura, diâmetro) e as escoras (do mourão, a 1,20 m do chão, até o chão a 1,20 m, na direção do trecho maior vizinho) */
-  function instancias(el) {
-    var out = { comuns: [], esticadores: [], escoras: [] };
-    if (!el || !el._g || !el.params) return out;
-    var p = el.params, P = el._g.postes, N = P.length;
-    P.forEach(function (q, i) {
-      var est = q.tipo === "esticador", comp = est ? p.esticComprimento : p.comprimento, d = est ? p.esticDiametro : p.diametro;
-      var it = { x: q.x, z: q.z, y0: q.y0, yc: r4(q.y0 - p.enterrado + comp / 2), h: comp, d: d, i: i };
-      (est ? out.esticadores : out.comuns).push(it);
-      if (est && p.escora) {
-        var A = P[(i - 1 + N) % N], B = P[(i + 1) % N], uA = el.fechada || i > 0 ? A : null, uB = el.fechada || i < N - 1 ? B : null, alvo = null, dA = uA ? dist2(q, uA) : -1, dB = uB ? dist2(q, uB) : -1;
-        alvo = dB >= dA ? uB : uA; if (!alvo) return;
-        var dl = dist2(q, alvo) || 1, ux = (alvo.x - q.x) / dl, uz = (alvo.z - q.z) / dl, run = 1.2, topo = Math.min(1.2, comp - p.enterrado - 0.1);
-        var bx = q.x + ux * run, bz = q.z + uz * run, by = q.y0, tx = q.x, ty = q.y0 + topo, tz = q.z, vx = bx - tx, vy = by - ty, vz = bz - tz, Lv = Math.sqrt(vx * vx + vy * vy + vz * vz);
-        out.escoras.push({ x: r4((tx + bx) / 2), y: r4((ty + by) / 2), z: r4((tz + bz) / 2), dx: r4(vx / Lv), dy: r4(vy / Lv), dz: r4(vz / Lv), comp: r4(Lv), d: p.escoraDiametro });
-      }
-    });
-    return out;
-  }
-
-  /* as medidas para o quantitativo/orçamento do modelo (as de BimTerreno.medidas) */
-  function medidas(el) {
-    if (!el || el.tipo !== "cerca") return {};
-    return { un: 1, comprimento: el.comprimentoReal || 0, comprimentoPlanta: el.comprimentoPlanta || 0, arame: el.arame || 0, volume: el.volumeMadeira || 0, mouroes: el.nMouroes || 0, esticadores: el.nEsticadores || 0, grampos: el.grampos || 0 };
-  }
-  /* a soma de várias cercas (o resumo da janela e do quantitativo) */
-  function somar(lista) {
-    var s = { n: 0, mouroes: 0, comuns: 0, esticadores: 0, escoras: 0, comprimentoPlanta: 0, comprimentoReal: 0, arame: 0, grampos: 0, volumeMadeira: 0 };
-    arr(lista).forEach(function (e) { if (!e || !e.ok) return; s.n++; s.mouroes += e.nMouroes; s.comuns += e.nMouroesComuns; s.esticadores += e.nEsticadores; s.escoras += e.nEscoras; s.comprimentoPlanta += e.comprimentoPlanta; s.comprimentoReal += e.comprimentoReal; s.arame += e.arame; s.grampos += e.grampos; s.volumeMadeira += e.volumeMadeira; });
-    ["comprimentoPlanta", "comprimentoReal", "arame"].forEach(function (k) { s[k] = r2(s[k]); }); s.volumeMadeira = r4(s.volumeMadeira);
-    return s;
-  }
-
-  /* ---------- construtores e validação das ops ---------- */
-  function clampar(k, v) { var f = FAIXA[k]; return Math.min(f[1], Math.max(f[0], v)); }
-  /* def → a op normalizada (null se faltar o que é obrigatório). Só grava o que difere do padrão? Não: grava o que foi dado (a op é a verdade do projetista). */
-  function opCerca(def) {
-    def = def || {}; if (def.id == null) return null;
-    var P = arr(def.pontos).map(function (q) { return { x: r4(num(q && q.x, NaN)), z: r4(num(q && q.z, NaN)) }; }).filter(function (q) { return fin(q.x) && fin(q.z); });
-    if (P.length < 2 || P.length > 2000) return null;
-    var o = { op: "infCerca", id: String(def.id), pontos: P };
-    if (txt(def.nome)) o.nome = txt(def.nome).slice(0, 80);
-    if (def.fechada === true) o.fechada = true;
-    if (def.divisaId != null && def.divisaId !== "") o.divisaId = String(def.divisaId).slice(0, 120);
-    if (def.topoId != null && def.topoId !== "") o.topoId = String(def.topoId).slice(0, 120);
-    Object.keys(FAIXA).forEach(function (k) {
-      if (def[k] === undefined || def[k] === null || def[k] === "") { if (k === "esticComprimento" && def[k] === null) o[k] = null; return; }
-      var v = num(def[k], NaN); if (!fin(v)) return;
-      o[k] = k === "fiadas" || k === "grampos" ? Math.round(clampar(k, v)) : r4(clampar(k, v));
-    });
-    if (def.escora === true || def.escora === false) o.escora = def.escora;
-    return o;
-  }
-  function opApagar(id) { return { op: "infCercaApagar", id: "ap" + String(id) + "-" + Date.now().toString(36), alvo: String(id) }; }
-  function valida(o) {
-    if (!ehCerca(o)) return undefined;
-    var n; try { n = JSON.stringify(o).length; } catch (e) { return false; }
-    if (n > LIMITE || o.id == null) return false;
-    if (o.op === "infCercaApagar") return o.alvo != null;
-    if (!Array.isArray(o.pontos) || o.pontos.length < 2 || o.pontos.length > 2000) return false;
-    for (var i = 0; i < o.pontos.length; i++) { var q = o.pontos[i]; if (!q || typeof q !== "object" || Array.isArray(q) || !fin(q.x) || !fin(q.z) || Math.abs(q.x) > 1e6 || Math.abs(q.z) > 1e6) return false; }
-    if (o.fechada != null && typeof o.fechada !== "boolean") return false;
-    var k;
-    for (k in FAIXA) { if (o[k] !== undefined && o[k] !== null && !campoOk(k, o[k])) return false; }
-    if (o.escora != null && typeof o.escora !== "boolean") return false;
-    if (o.nome != null && (typeof o.nome !== "string" || o.nome.length > 80)) return false;
-    if (o.divisaId != null && (typeof o.divisaId !== "string" || o.divisaId.length > 120)) return false;
-    return !incoerencia(parametros(o));
-  }
-  /* a última op de cada id vale; "Apagar" remove; na ordem de criação */
-  function ultimas(ops) {
-    var M = {}, ordem = [];
-    arr(ops).forEach(function (o) {
-      if (!o || typeof o.op !== "string") return;
-      if (o.op === "infCerca" && o.id != null) { if (!M[o.id]) ordem.push(String(o.id)); M[o.id] = o; }
-      else if (o.op === "infCercaApagar" && o.alvo != null) { delete M[o.alvo]; ordem = ordem.filter(function (k) { return k !== String(o.alvo); }); }
-    });
-    var v = {}; return ordem.filter(function (k) { if (v[k] || !M[k]) return false; v[k] = 1; return true; }).map(function (k) { return M[k]; });
-  }
-  /* uma op nova = a anterior com os campos mudados (a edição pela janela e pelas Propriedades) */
-  function ajustar(opAtual, campos) {
-    var d = {}, k; for (k in opAtual) d[k] = opAtual[k];
-    for (k in campos) d[k] = campos[k];
-    if (campos && campos.espacamento !== undefined && d.espacamento === "") delete d.espacamento;
-    return opCerca(d);
-  }
-  /* o que sobrou da op quando se volta ao padrão de um campo */
-  function aoPadrao(op, campo) { var d = {}, k; for (k in op) d[k] = op[k]; delete d[campo]; return opCerca(d); }
-
-  /* ---------- o terreno ---------- */
-  /* a superfície que a cerca segue: o topossólido pedido (op.topoId), senão o de papel "final"/"projeto", senão o 1º com superfície calculada. */
-  function superficieDaCerca(estado, op) {
-    var T = BT(), tr = estado && estado.terreno; if (!T || !tr || !arr(tr.topos).length) return null;
-    var cand = arr(tr.topos), escolhido = null, i;
-    function boa(t) { var S = T.superficieDe(estado, t.id); return S && S.ok ? S : null; }
-    if (op && op.topoId != null) { for (i = 0; i < cand.length; i++) if (String(cand[i].id) === String(op.topoId)) { var S0 = boa(cand[i]); if (S0) return { S: S0, topo: cand[i] }; } }
-    ["final", "projeto"].forEach(function (papel) { if (escolhido) return; for (var j = 0; j < cand.length; j++) if (cand[j].papel === papel) { var S1 = boa(cand[j]); if (S1) { escolhido = { S: S1, topo: cand[j] }; return; } } });
-    if (escolhido) return escolhido;
-    for (i = 0; i < cand.length; i++) { var S2 = boa(cand[i]); if (S2) return { S: S2, topo: cand[i] }; }
-    return null;
-  }
-  function nivelBase(niveis) {
-    var L = arr(niveis), m = null; L.forEach(function (n) { var e = fin(Number(n && n.elevacao)) ? Number(n.elevacao) : (fin(Number(n && n.y)) ? Number(n.y) : null); if (e != null && (m == null || e < m)) m = e; });
-    return m == null ? 0 : m;
-  }
-  /* o contexto de terreno para o resolver, a partir do estado do replay */
-  function contextoDe(estado, op, niveis) {
-    var T = BT(), sf = superficieDaCerca(estado, op), base = nivelBase(niveis);
-    if (sf) return { cota: function (x, z) { return T.cota(sf.S, x, z); }, temSuperficie: true, fonteSup: "superfície " + txt(sf.topo.nome || sf.topo.id) + (sf.topo.papel ? " (" + sf.topo.papel + ")" : ""), base: base };
-    return { cota: null, temSuperficie: false, fonteSup: "", base: base };
-  }
-  function resolverTodas(ops, estado, niveis) {
-    return ultimas(ops).map(function (op) { var r; try { r = resolver(op, contextoDe(estado, op, niveis)); } catch (e) { r = { tipo: "cerca", id: String(op.id), nome: txt(op.nome) || "Cerca", ok: false, avisos: ["Falha ao calcular a cerca: " + (e && e.message ? e.message : e)] }; semNumeros(r); } Object.defineProperty(r, "op", { value: op, enumerable: false, configurable: true, writable: true }); return r; });
-  }
-
-  /* ---------- orçamento (INF-4, mesma política das vias: js/infviaorc.js) ----------
-     ⚠ NUNCA se escolhe código SINAPI sozinho. Cada cerca ok vira UMA linha PENDENTE (chave estável "cerca:<id>", unidade m, quantidade = comprimento em planta,
-     que é como o SINAPI mede "M" de cerca) com os CANDIDATOS filtrados da base carregada — cerca de mourões de madeira. As composições SINAPI de cerca são
-     fechadas (mourão, espaçamento, altura livre e nº de fios fixos): nenhuma bate com os parâmetros do projetista RA (Ø0,12 m, 3,0 m de mourão, 1,50 m livre,
-     espaçamento 3,0 m), então o aviso diz o que difere e quem escolhe é o orçamentista. Base sem candidato → "sem composição SINAPI". */
-  var RE_CERCA_ORC = /^CERCA COM MOUR[ÕO]ES (DE )?MADEIRA/;
-  function candidatosOrc(base) {
-    return arr(base).filter(function (c) { return c && String(c.unidade || "").toUpperCase() === "M" && RE_CERCA_ORC.test(String(c.descricao || "").toUpperCase()); })
-      .map(function (c) { return { codigo: String(c.codigo), descricao: String(c.descricao || ""), unidade: String(c.unidade || ""), grupo: String(c.grupo || "") }; })
-      .sort(function (a, b) { return Number(a.codigo) - Number(b.codigo); });
-  }
-  function linhasOrc(cercas, base) {
-    var cands = candidatosOrc(base), out = [];
-    arr(cercas).forEach(function (e) {
-      if (!e || !e.ok || !(e.comprimentoPlanta > 0)) return;
-      var p = e.params || {}, av = [
-        "projeto: mourão Ø" + fmtBR(p.diametro, 2) + " m, " + fmtBR(p.espacamento, 2) + " m entre mourões, " + fmtBR(e.alturaLivre, 2) + " m livres, " + (e.fiadas || 0) + " fiada(s) de arame; as composições SINAPI de cerca têm mourão, espaçamento, altura e nº de fios próprios (ex.: Ø11 cm, 2,5 m, 1,7 m livres, 5 fios) — confira a diferença antes de escolher",
-        "escolha a composição entre os candidatos da base SINAPI carregada — sem composição, pendente"];
-      if (!cands.length) av.push("pendente: sem composição SINAPI na base carregada");
-      out.push({ codigo: "", medida: "cerca", chave: "cerca:" + e.id, atributos: { cerca: e.id }, descricao: "Cerca: " + (e.nome || "Cerca") + " (comprimento em planta)", unidade: "",
-        unidadeQto: "m", quantidade: Math.round(e.comprimentoPlanta * 10000) / 10000, avisos: av, status: "pendente", candidatos: cands.slice() });
-    });
-    return out;
-  }
-  function fmtBR(v, c) { v = Number(v); return isFinite(v) ? v.toFixed(c).replace(".", ",") : "?"; }
-
-  /* ---------- o replay ---------- */
-  var Ext = {
-    nome: "infCerca",
-    valida: valida,
-    aplicar: function (o, ctx) {
-      if (!ehCerca(o) || o.id == null || valida(o) !== true) return false;
-      if (ctx) (ctx.__cercaOps = ctx.__cercaOps || []).push(o);
-      return true;
-    },
-    /* depois do terreno (registrado antes): o `saida.terreno` já existe, com as superfícies */
-    fim: function (ctx, saida, niveis) {
-      if (!ctx || !saida || !ctx.__cercaOps || !ctx.__cercaOps.length) return;
-      var NIV = Array.isArray(niveis) ? niveis : (ctx.niveisP11 || null);
-      try { saida.cercas = resolverTodas(ctx.__cercaOps, saida, NIV); } catch (e) { saida.cercas = []; }
-    }
-  };
-  function registrar() {
-    var BE = global.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (e) { return null; } })() : null);
-    if (!BE || !BE.estender) return false;
-    BE.estender(Ext);
-    var IO = global.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (e) { return null; } })() : null);
-    if (IO && IO.registrar) IO.registrar();   /* o infops aceita qualquer op inf*: tem de vir DEPOIS deste */
-    return true;
-  }
-  registrar();
-
-  /* ---------- SELEÇÃO POR CLIQUE (06/12/2026): qual cerca está mais perto de um ponto? ---------- */
-  /* a polilinha da cerca na PLANTA (x, z do projeto): os mourões em ordem, mais o fecho quando é anel */
-  function polilinhaDe(el) {
-    var P = el && el.ok && el._g ? arr(el._g.postes) : [], pts = P.map(function (q) { return { x: q.x, z: q.z }; });
-    if (pts.length > 2 && el.fechada) pts.push({ x: pts[0].x, z: pts[0].z });
-    return pts;
-  }
-  function distSeg(px, pz, a, b) {
-    var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, u = L2 > 0 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / L2)) : 0, ex = a.x + u * dx - px, ez = a.z + u * dz - pz;
-    return Math.sqrt(ex * ex + ez * ez);
-  }
-  /* a cerca (elementos resolvidos, `estado.cercas`) cuja linha passa a no máximo `tol` m do ponto; a mais perto vence. null = nenhuma. */
-  function maisPerto(cercas, x, z, tol) {
-    var melhor = null, lim = fin(tol) && tol > 0 ? tol : 0.5;
-    if (!fin(x) || !fin(z)) return null;
-    arr(cercas).forEach(function (el) {
-      var L = polilinhaDe(el), i, d;
-      if (L.length === 1) { d = Math.sqrt((L[0].x - x) * (L[0].x - x) + (L[0].z - z) * (L[0].z - z)); if (d <= lim && (!melhor || d < melhor.d)) melhor = { id: String(el.id), d: d }; return; }
-      for (i = 0; i + 1 < L.length; i++) { d = distSeg(x, z, L[i], L[i + 1]); if (d <= lim && (!melhor || d < melhor.d)) melhor = { id: String(el.id), d: d }; }
-    });
-    return melhor;
-  }
-
-  /* o mesmo no 3D, em PIXELS: `proj(x, y, z)` leva um ponto do projeto à tela ({ x, y, atras }); a cerca é a linha do arame do MEIO (cota da base + metade da altura livre), de mourão a mourão.
-     ⚠ Não há raycast: as malhas da cerca são "sem raio" de propósito (mourão fino e arame de textura travavam o clique no terreno atrás); quem manda é a distância na tela. */
-  function maisPertoTela(cercas, proj, cx, cy, tolPx) {
-    var melhor = null, lim = fin(tolPx) && tolPx > 0 ? tolPx : 9;
-    if (typeof proj !== "function" || !fin(cx) || !fin(cy)) return null;
-    arr(cercas).forEach(function (el) {
-      var P = el && el.ok && el._g ? arr(el._g.postes) : [], n = P.length, m = el && el.fechada ? n : n - 1, h = fin(el && el.alturaLivre) ? el.alturaLivre / 2 : 0.7, i, a, b, A, B, d, dx, dy, L2, u, ex, ey;
-      for (i = 0; i < m; i++) {
-        a = P[i]; b = P[(i + 1) % n]; A = proj(a.x, (fin(a.y0) ? a.y0 : 0) + h, a.z); B = proj(b.x, (fin(b.y0) ? b.y0 : 0) + h, b.z);
-        if (!A || !B || A.atras || B.atras) continue;
-        dx = B.x - A.x; dy = B.y - A.y; L2 = dx * dx + dy * dy; u = L2 > 0 ? Math.max(0, Math.min(1, ((cx - A.x) * dx + (cy - A.y) * dy) / L2)) : 0;
-        ex = A.x + u * dx - cx; ey = A.y + u * dy - cy; d = Math.sqrt(ex * ex + ey * ey);
-        if (d <= lim && (!melhor || d < melhor.d)) melhor = { id: String(el.id), d: d };
-      }
-    });
-    return melhor;
-  }
-
-  var InfCerca = { VERSAO: 1, OPS: OPS, PADRAO: PADRAO, FAIXA: FAIXA, ROTULO: ROTULO, NOME_PADRAO: NOME_PADRAO, ehCerca: ehCerca, alturasFiadas: alturasFiadas, distribuir: distribuir, parametros: parametros, incoerencia: incoerencia,
-    resolver: resolver, resolverTodas: resolverTodas, malhaArame: malhaArame, instancias: instancias, FARPA_M: FARPA_M, medidas: medidas, somar: somar, opCerca: opCerca, opApagar: opApagar, valida: valida, ultimas: ultimas, ajustar: ajustar, aoPadrao: aoPadrao,
-    linhasOrc: linhasOrc, candidatosOrc: candidatosOrc, polilinhaDe: polilinhaDe, maisPerto: maisPerto, maisPertoTela: maisPertoTela, superficieDaCerca: superficieDaCerca, contextoDe: contextoDe, nivelBase: nivelBase, limpar: limpar, registrar: registrar, LIMITE: LIMITE };
-  global.InfCerca = InfCerca;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfCerca;
+/*RA:68e249fedf09718a37c4a774eb099ee5:1c29d541b11ac86fefbf2c0577740afa*/
+(function (a) {
+"use strict";
+function b($, aa) { if (a[$]) return a[$]; if (typeof require === "function") { try { return require(aa); } catch (ba) {} } return null; }
+function c() { return b("BimTerreno", "./bimterreno.js"); }
+function d($) { return Array.isArray($) ? $ : []; }
+function e($) { return $ == null ? "" : String($); }
+function f($) { return typeof $ === "number" && isFinite($); }
+function g($, aa) { if ($ == null || $ === "") return aa; var ba = Number(String($).replace(",", ".")); return isFinite(ba) ? ba : aa; }
+function h($) { return Math.round($ * 1e4) / 1e4; }
+function i($) { return Math.round($ * 1e3) / 1e3; }
+function j($) { return Math.round($ * 100) / 100; }
+var k = 256 * 1024;
+var l = ["infCerca", "infCercaApagar"];
+function m($) { return !!$ && typeof $.op === "string" && l.indexOf($.op) >= 0; }
+var n = {
+espacamento: 3.0,
+comprimento: 2.0,
+enterrado: 0.5,
+diametro: 0.12,
+fiadas: 5,
+fiadaBaixo: 0.20,
+fiadaTopo: 0.05,
+esticDiametro: 0.18,
+esticComprimento: null,
+esticCadaM: 0,
+escora: false,
+escoraDiametro: 0.10, escoraComprimento: 1.6,
+perdaArame: 0.05,
+grampos: 2
+};
+var o = {
+espacamento: [0.5, 10], comprimento: [1, 4], enterrado: [0.2, 1.5], diametro: [0.04, 0.4], fiadas: [1, 12], fiadaBaixo: [0.02, 1], fiadaTopo: [0, 0.5],
+esticDiametro: [0.06, 0.6], esticComprimento: [1, 4.5], esticCadaM: [0, 500], escoraDiametro: [0.04, 0.3], escoraComprimento: [0.5, 4], perdaArame: [0, 0.5], grampos: [0, 6]
+};
+var p = {
+espacamento: "Espaçamento dos mourões (m)", comprimento: "Comprimento do mourão (m)", enterrado: "Enterrado (m)", diametro: "Diâmetro do mourão (m)", fiadas: "Fiadas de arame",
+fiadaBaixo: "Fiada de baixo, do chão (m)", fiadaTopo: "Fiada de cima, do topo (m)", esticDiametro: "Diâmetro do esticador (m)", esticComprimento: "Comprimento do esticador (m; vazio = o do comum)",
+esticCadaM: "Esticador a cada N m em reta longa (0 = desligado)", escora: "Escora em cada esticador", escoraDiametro: "Diâmetro da escora (m)", escoraComprimento: "Comprimento da escora (m)",
+perdaArame: "Perda de arame (fração)", grampos: "Grampos por mourão e fiada"
+};
+var q = "padrão do projetista (RA)";
+function r($, aa) {
+if ($ === "fiadas" || $ === "grampos") return f(aa) && Math.floor(aa) === aa && aa >= o[$][0] && aa <= o[$][1];
+if ($ === "escora") return typeof aa === "boolean";
+if ($ === "esticComprimento") return aa === null || (f(aa) && aa >= o[$][0] && aa <= o[$][1]);
+return o[$] ? f(aa) && aa >= o[$][0] && aa <= o[$][1] : false;
+}
+function s($) {
+var aa = f($.comprimento) ? $.comprimento : n.comprimento, ba = f($.enterrado) ? $.enterrado : n.enterrado, ca = aa - ba;
+if (!(ca >= 0.3)) return "o mourão precisa sair do chão pelo menos 0,30 m (comprimento " + aa + " − enterrado " + ba + ")";
+var da = f($.fiadaBaixo) ? $.fiadaBaixo : n.fiadaBaixo, ea = f($.fiadaTopo) ? $.fiadaTopo : n.fiadaTopo, fa = f($.fiadas) ? $.fiadas : n.fiadas;
+if (fa >= 2 && !(ca - ea > da + 1e-9)) return "a fiada de baixo (" + da + " m) tem de ficar abaixo da de cima (altura livre " + i(ca) + " − " + ea + " m do topo)";
+if (fa === 1 && !(ca - ea >= 0.02)) return "a fiada única não cabe na altura livre";
+var ga = $.esticComprimento == null ? aa : $.esticComprimento;
+if (!(ga - ba >= 0.3)) return "o esticador precisa sair do chão pelo menos 0,30 m";
+return null;
+}
+function t($, aa, ba, ca) {
+aa = Math.max(1, Math.round(aa));
+if (aa === 1) return [h($ - ca)];
+var da = $ - ca, ea = (da - ba) / (aa - 1), fa = [];
+for (var ga = 0; ga < aa; ga++) fa.push(h(ba + ea * ga));
+return fa;
+}
+function u($, aa) { var ba = aa.x - $.x, ca = aa.z - $.z; return Math.sqrt(ba * ba + ca * ca); }
+function v($, aa) {
+var ba = [];
+d($).forEach(function (ca) { var da = { x: g(ca && ca.x, NaN), z: g(ca && ca.z, NaN) }; if (!f(da.x) || !f(da.z)) return; if (ba.length && u(ba[ba.length - 1], da) < 1e-3) return; ba.push(da); });
+if (aa && ba.length > 1 && u(ba[0], ba[ba.length - 1]) < 1e-3) ba.pop();
+return ba;
+}
+function w($, aa, ba, ca) {
+var da = v($, aa), ea = [], fa = [], ga = 0, ha;
+if (da.length < 2) return { postes: [], trechos: [], compPlanta: 0, pontos: da };
+var ia = aa ? da.length : da.length - 1;
+for (ha = 0; ha < ia; ha++) {
+var ja = da[ha], ka = da[(ha + 1) % da.length], la = u(ja, ka), ma = Math.max(1, Math.ceil(la / ba - 1e-9)), na;
+for (na = 0; na < ma; na++) {
+var oa = na / ma, pa = na === 0 ? "esticador" : "comum";
+if (na > 0 && ca > 0) { var qa = la * oa, ra = la * (na - 1) / ma; if (Math.floor(qa / ca + 1e-9) > Math.floor(ra / ca + 1e-9)) pa = "esticador"; }
+ea.push({ x: h(ja.x + (ka.x - ja.x) * oa), z: h(ja.z + (ka.z - ja.z) * oa), tipo: pa, s: h(ga + la * oa), trecho: ha });
+}
+fa.push({ de: ha, para: (ha + 1) % da.length, len: h(la), n: ma, passo: h(la / ma) });
+ga += la;
+}
+if (!aa) { var sa = da[da.length - 1]; ea.push({ x: h(sa.x), z: h(sa.z), tipo: "esticador", s: h(ga), trecho: ia - 1 }); }
+return { postes: ea, trechos: fa, compPlanta: h(ga), pontos: da };
+}
+function x($) {
+var aa = {}, ba;
+for (ba in n) aa[ba] = n[ba];
+for (ba in n) { if ($ && $[ba] !== undefined && $[ba] !== null) aa[ba] = $[ba]; }
+if ($ && $.esticComprimento === null) aa.esticComprimento = null;
+if (aa.esticComprimento == null) aa.esticComprimento = aa.comprimento;
+return aa;
+}
+function y($, aa) {
+aa = aa || {};
+var ba = x($), ca = $.fechada === true, da = [], ea = f(aa.base) ? aa.base : 0;
+var fa = w($.pontos, ca, ba.espacamento, ba.esticCadaM);
+var ga = { tipo: "cerca", id: String($.id), nome: e($.nome) || "Cerca", fechada: ca, ok: fa.postes.length >= 2, divisaId: $.divisaId != null ? String($.divisaId) : null, pontos: fa.pontos.slice(), params: ba, padrao: q, avisos: da };
+var ha = s(ba); if (ha) { ga.ok = false; da.push("Parâmetros incoerentes: " + ha + "."); }
+if (!ga.ok) { if (!ha) da.push("A cerca precisa de 2 pontos diferentes ou mais."); return z(ga); }
+var ia = h(ba.comprimento - ba.enterrado), ja = t(ia, ba.fiadas, ba.fiadaBaixo, ba.fiadaTopo);
+ga.alturaLivre = ia; ga.alturas = ja;
+var ka = 0, la = 0;
+fa.postes.forEach(function (Ha) {
+var Ia = aa.cota ? aa.cota(Ha.x, Ha.z) : null;
+if (Ia == null || !f(Ia)) { Ha.y0 = h(ea); Ha.semTerreno = true; ka++; } else { Ha.y0 = h(Ia); la++; }
+});
+if (!aa.cota || !aa.temSuperficie) da.push("Sem superfície de terreno no projeto: a cerca ficou no nível do plano (cota " + String(j(ea)).replace(".", ",") + " m). Crie o terreno (Terreno pelo mapa ou Topossólido) para a cerca acompanhar o desnível.");
+else if (ka) da.push(ka + " de " + fa.postes.length + " mourões ficaram fora da superfície do terreno: usei o nível do plano (cota " + String(j(ea)).replace(".", ",") + " m) neles.");
+ga.fonteTerreno = aa.temSuperficie ? e(aa.fonteSup) : "nível do plano";
+ga.mouroesForaDoTerreno = ka;
+var ma = fa.postes.length, na = ca ? ma : ma - 1, oa = [], pa = 0, qa, ra;
+for (qa = 0; qa < na; qa++) {
+var sa = fa.postes[qa], ta = fa.postes[(qa + 1) % ma], ua = u(sa, ta), va = ta.y0 - sa.y0; pa += Math.sqrt(ua * ua + va * va);
+}
+for (ra = 0; ra < ja.length; ra++) {
+var wa = [];
+for (qa = 0; qa < na; qa++) { var xa = fa.postes[qa], ya = fa.postes[(qa + 1) % ma]; wa.push(h(xa.x), h(xa.y0 + ja[ra]), h(xa.z), h(ya.x), h(ya.y0 + ja[ra]), h(ya.z)); }
+oa.push({ altura: ja[ra], seg: wa });
+}
+var za = 0, Aa = 0; fa.postes.forEach(function (Ha) { if (Ha.tipo === "esticador") za++; else Aa++; });
+var Ba = Math.PI / 4 * ba.diametro * ba.diametro * ba.comprimento * Aa, Ca = Math.PI / 4 * ba.esticDiametro * ba.esticDiametro * ba.esticComprimento * za;
+var Da = ba.escora ? za : 0, Ea = Math.PI / 4 * ba.escoraDiametro * ba.escoraDiametro * ba.escoraComprimento * Da;
+var Fa = ba.fiadas * pa, Ga = Fa * (1 + ba.perdaArame);
+ga.nMouroesComuns = Aa; ga.nEsticadores = za; ga.nMouroes = Aa + za; ga.nEscoras = Da;
+ga.comprimentoPlanta = j(fa.compPlanta); ga.comprimentoReal = j(pa);
+ga.arameBase = j(Fa); ga.arame = j(Ga); ga.fiadas = ba.fiadas;
+ga.grampos = Math.round(ba.grampos * ba.fiadas * (Aa + za));
+ga.volumeMadeira = h(Ba + Ca + Ea); ga.volumeComuns = h(Ba); ga.volumeEsticadores = h(Ca); ga.volumeEscoras = h(Ea);
+ga.trechos = fa.trechos;
+ga.cotaMin = j(Math.min.apply(null, fa.postes.map(function (Ha) { return Ha.y0; }))); ga.cotaMax = j(Math.max.apply(null, fa.postes.map(function (Ha) { return Ha.y0; })));
+ga.rotuloPlanta = "CERCA – arame farpado " + ba.fiadas + " fio" + (ba.fiadas === 1 ? "" : "s");
+Object.defineProperty(ga, "_g", { value: { postes: fa.postes, arame: oa, alturas: ja }, enumerable: false, configurable: true, writable: true });
+return ga;
+}
+function z($) {
+$.nMouroesComuns = 0; $.nEsticadores = 0; $.nMouroes = 0; $.nEscoras = 0; $.comprimentoPlanta = 0; $.comprimentoReal = 0; $.arame = 0; $.arameBase = 0; $.grampos = 0; $.volumeMadeira = 0; $.fiadas = $.params ? $.params.fiadas : 0; $.alturas = []; $.trechos = [];
+Object.defineProperty($, "_g", { value: { postes: [], arame: [], alturas: [] }, enumerable: false, configurable: true, writable: true });
+return $;
+}
+var A = 0.125;
+function B($, aa) {
+aa = aa || {}; var ba = aa.largura > 0 ? aa.largura : 0.03, ca = [], da = [], ea = [], fa = 0, ga = 0;
+if (!$ || !$._g) return { pos: ca, uv: da, idx: ea, nTri: 0, nSeg: 0 };
+$._g.arame.forEach(function (ha) {
+var ia = ha.seg;
+for (var ja = 0; ja + 5 < ia.length; ja += 6) {
+var ka = ia[ja], la = ia[ja + 1], ma = ia[ja + 2], na = ia[ja + 3], oa = ia[ja + 4], pa = ia[ja + 5], qa = na - ka, ra = pa - ma, sa = Math.sqrt(qa * qa + ra * ra), ta = Math.sqrt(sa * sa + (oa - la) * (oa - la));
+if (!(ta > 1e-6)) continue;
+var ua = sa > 1e-9 ? -ra / sa : 0, va = sa > 1e-9 ? qa / sa : 1, wa = ta / A, xa = ba / 2;
+ca.push(ka + ua * xa, la, ma + va * xa, na + ua * xa, oa, pa + va * xa, na - ua * xa, oa, pa - va * xa, ka - ua * xa, la, ma - va * xa);
+da.push(0, 0, wa, 0, wa, 1, 0, 1); ea.push(ga, ga + 1, ga + 2, ga, ga + 2, ga + 3); ga += 4;
+ca.push(ka, la + xa, ma, na, oa + xa, pa, na, oa - xa, pa, ka, la - xa, ma);
+da.push(0, 0, wa, 0, wa, 1, 0, 1); ea.push(ga, ga + 1, ga + 2, ga, ga + 2, ga + 3); ga += 4;
+fa++;
+}
+});
+return { pos: ca, uv: da, idx: ea, nTri: ea.length / 3, nSeg: fa };
+}
+function C($) {
+var aa = { comuns: [], esticadores: [], escoras: [] };
+if (!$ || !$._g || !$.params) return aa;
+var ba = $.params, ca = $._g.postes, da = ca.length;
+ca.forEach(function (ea, fa) {
+var ga = ea.tipo === "esticador", ha = ga ? ba.esticComprimento : ba.comprimento, ia = ga ? ba.esticDiametro : ba.diametro;
+var ja = { x: ea.x, z: ea.z, y0: ea.y0, yc: h(ea.y0 - ba.enterrado + ha / 2), h: ha, d: ia, i: fa };
+(ga ? aa.esticadores : aa.comuns).push(ja);
+if (ga && ba.escora) {
+var ka = ca[(fa - 1 + da) % da], la = ca[(fa + 1) % da], ma = $.fechada || fa > 0 ? ka : null, na = $.fechada || fa < da - 1 ? la : null, oa = null, pa = ma ? u(ea, ma) : -1, qa = na ? u(ea, na) : -1;
+oa = qa >= pa ? na : ma; if (!oa) return;
+var ra = u(ea, oa) || 1, sa = (oa.x - ea.x) / ra, ta = (oa.z - ea.z) / ra, ua = 1.2, va = Math.min(1.2, ha - ba.enterrado - 0.1);
+var wa = ea.x + sa * ua, xa = ea.z + ta * ua, ya = ea.y0, za = ea.x, Aa = ea.y0 + va, Ba = ea.z, Ca = wa - za, Da = ya - Aa, Ea = xa - Ba, Fa = Math.sqrt(Ca * Ca + Da * Da + Ea * Ea);
+aa.escoras.push({ x: h((za + wa) / 2), y: h((Aa + ya) / 2), z: h((Ba + xa) / 2), dx: h(Ca / Fa), dy: h(Da / Fa), dz: h(Ea / Fa), comp: h(Fa), d: ba.escoraDiametro });
+}
+});
+return aa;
+}
+function D($) {
+if (!$ || $.tipo !== "cerca") return {};
+return { un: 1, comprimento: $.comprimentoReal || 0, comprimentoPlanta: $.comprimentoPlanta || 0, arame: $.arame || 0, volume: $.volumeMadeira || 0, mouroes: $.nMouroes || 0, esticadores: $.nEsticadores || 0, grampos: $.grampos || 0 };
+}
+function E($) {
+var aa = { n: 0, mouroes: 0, comuns: 0, esticadores: 0, escoras: 0, comprimentoPlanta: 0, comprimentoReal: 0, arame: 0, grampos: 0, volumeMadeira: 0 };
+d($).forEach(function (ba) { if (!ba || !ba.ok) return; aa.n++; aa.mouroes += ba.nMouroes; aa.comuns += ba.nMouroesComuns; aa.esticadores += ba.nEsticadores; aa.escoras += ba.nEscoras; aa.comprimentoPlanta += ba.comprimentoPlanta; aa.comprimentoReal += ba.comprimentoReal; aa.arame += ba.arame; aa.grampos += ba.grampos; aa.volumeMadeira += ba.volumeMadeira; });
+["comprimentoPlanta", "comprimentoReal", "arame"].forEach(function (ba) { aa[ba] = j(aa[ba]); }); aa.volumeMadeira = h(aa.volumeMadeira);
+return aa;
+}
+function F($, aa) { var ba = o[$]; return Math.min(ba[1], Math.max(ba[0], aa)); }
+function G($) {
+$ = $ || {}; if ($.id == null) return null;
+var aa = d($.pontos).map(function (ca) { return { x: h(g(ca && ca.x, NaN)), z: h(g(ca && ca.z, NaN)) }; }).filter(function (ca) { return f(ca.x) && f(ca.z); });
+if (aa.length < 2 || aa.length > 2000) return null;
+var ba = { op: "infCerca", id: String($.id), pontos: aa };
+if (e($.nome)) ba.nome = e($.nome).slice(0, 80);
+if ($.fechada === true) ba.fechada = true;
+if ($.divisaId != null && $.divisaId !== "") ba.divisaId = String($.divisaId).slice(0, 120);
+if ($.topoId != null && $.topoId !== "") ba.topoId = String($.topoId).slice(0, 120);
+Object.keys(o).forEach(function (ca) {
+if ($[ca] === undefined || $[ca] === null || $[ca] === "") { if (ca === "esticComprimento" && $[ca] === null) ba[ca] = null; return; }
+var da = g($[ca], NaN); if (!f(da)) return;
+ba[ca] = ca === "fiadas" || ca === "grampos" ? Math.round(F(ca, da)) : h(F(ca, da));
+});
+if ($.escora === true || $.escora === false) ba.escora = $.escora;
+return ba;
+}
+function H($) { return { op: "infCercaApagar", id: "ap" + String($) + "-" + Date.now().toString(36), alvo: String($) }; }
+function I($) {
+if (!m($)) return undefined;
+var aa; try { aa = JSON.stringify($).length; } catch (ea) { return false; }
+if (aa > k || $.id == null) return false;
+if ($.op === "infCercaApagar") return $.alvo != null;
+if (!Array.isArray($.pontos) || $.pontos.length < 2 || $.pontos.length > 2000) return false;
+for (var ba = 0; ba < $.pontos.length; ba++) { var ca = $.pontos[ba]; if (!ca || typeof ca !== "object" || Array.isArray(ca) || !f(ca.x) || !f(ca.z) || Math.abs(ca.x) > 1e6 || Math.abs(ca.z) > 1e6) return false; }
+if ($.fechada != null && typeof $.fechada !== "boolean") return false;
+var da;
+for (da in o) { if ($[da] !== undefined && $[da] !== null && !r(da, $[da])) return false; }
+if ($.escora != null && typeof $.escora !== "boolean") return false;
+if ($.nome != null && (typeof $.nome !== "string" || $.nome.length > 80)) return false;
+if ($.divisaId != null && (typeof $.divisaId !== "string" || $.divisaId.length > 120)) return false;
+return !s(x($));
+}
+function J($) {
+var aa = {}, ba = [];
+d($).forEach(function (da) {
+if (!da || typeof da.op !== "string") return;
+if (da.op === "infCerca" && da.id != null) { if (!aa[da.id]) ba.push(String(da.id)); aa[da.id] = da; }
+else if (da.op === "infCercaApagar" && da.alvo != null) { delete aa[da.alvo]; ba = ba.filter(function (ea) { return ea !== String(da.alvo); }); }
+});
+var ca = {}; return ba.filter(function (da) { if (ca[da] || !aa[da]) return false; ca[da] = 1; return true; }).map(function (da) { return aa[da]; });
+}
+function K($, aa) {
+var ba = {}, ca; for (ca in $) ba[ca] = $[ca];
+for (ca in aa) ba[ca] = aa[ca];
+if (aa && aa.espacamento !== undefined && ba.espacamento === "") delete ba.espacamento;
+return G(ba);
+}
+function L($, aa) { var ba = {}, ca; for (ca in $) ba[ca] = $[ca]; delete ba[aa]; return G(ba); }
+function M($, aa) {
+var ba = c(), ca = $ && $.terreno; if (!ba || !ca || !d(ca.topos).length) return null;
+var da = d(ca.topos), ea = null, fa;
+function ga(ja) { var ka = ba.superficieDe($, ja.id); return ka && ka.ok ? ka : null; }
+if (aa && aa.topoId != null) { for (fa = 0; fa < da.length; fa++) if (String(da[fa].id) === String(aa.topoId)) { var ha = ga(da[fa]); if (ha) return { S: ha, topo: da[fa] }; } }
+["final", "projeto"].forEach(function (ja) { if (ea) return; for (var ka = 0; ka < da.length; ka++) if (da[ka].papel === ja) { var la = ga(da[ka]); if (la) { ea = { S: la, topo: da[ka] }; return; } } });
+if (ea) return ea;
+for (fa = 0; fa < da.length; fa++) { var ia = ga(da[fa]); if (ia) return { S: ia, topo: da[fa] }; }
+return null;
+}
+function N($) {
+var aa = d($), ba = null; aa.forEach(function (ca) { var da = f(Number(ca && ca.elevacao)) ? Number(ca.elevacao) : (f(Number(ca && ca.y)) ? Number(ca.y) : null); if (da != null && (ba == null || da < ba)) ba = da; });
+return ba == null ? 0 : ba;
+}
+function O($, aa, ba) {
+var ca = c(), da = M($, aa), ea = N(ba);
+if (da) return { cota: function (fa, ga) { return ca.cota(da.S, fa, ga); }, temSuperficie: true, fonteSup: "superfície " + e(da.topo.nome || da.topo.id) + (da.topo.papel ? " (" + da.topo.papel + ")" : ""), base: ea };
+return { cota: null, temSuperficie: false, fonteSup: "", base: ea };
+}
+function P($, aa, ba) {
+return J($).map(function (ca) { var da; try { da = y(ca, O(aa, ca, ba)); } catch (ea) { da = { tipo: "cerca", id: String(ca.id), nome: e(ca.nome) || "Cerca", ok: false, avisos: ["Falha ao calcular a cerca: " + (ea && ea.message ? ea.message : ea)] }; z(da); } Object.defineProperty(da, "op", { value: ca, enumerable: false, configurable: true, writable: true }); return da; });
+}
+var Q = /^CERCA COM MOUR[ÕO]ES (DE )?MADEIRA/;
+function R($) {
+return d($).filter(function (aa) { return aa && String(aa.unidade || "").toUpperCase() === "M" && Q.test(String(aa.descricao || "").toUpperCase()); })
+.map(function (aa) { return { codigo: String(aa.codigo), descricao: String(aa.descricao || ""), unidade: String(aa.unidade || ""), grupo: String(aa.grupo || "") }; })
+.sort(function (aa, ba) { return Number(aa.codigo) - Number(ba.codigo); });
+}
+function S($, aa) {
+var ba = R(aa), ca = [];
+d($).forEach(function (da) {
+if (!da || !da.ok || !(da.comprimentoPlanta > 0)) return;
+var ea = da.params || {}, fa = [
+"projeto: mourão Ø" + T(ea.diametro, 2) + " m, " + T(ea.espacamento, 2) + " m entre mourões, " + T(da.alturaLivre, 2) + " m livres, " + (da.fiadas || 0) + " fiada(s) de arame; as composições SINAPI de cerca têm mourão, espaçamento, altura e nº de fios próprios (ex.: Ø11 cm, 2,5 m, 1,7 m livres, 5 fios) — confira a diferença antes de escolher",
+"escolha a composição entre os candidatos da base SINAPI carregada — sem composição, pendente"];
+if (!ba.length) fa.push("pendente: sem composição SINAPI na base carregada");
+ca.push({ codigo: "", medida: "cerca", chave: "cerca:" + da.id, atributos: { cerca: da.id }, descricao: "Cerca: " + (da.nome || "Cerca") + " (comprimento em planta)", unidade: "",
+unidadeQto: "m", quantidade: Math.round(da.comprimentoPlanta * 10000) / 10000, avisos: fa, status: "pendente", candidatos: ba.slice() });
+});
+return ca;
+}
+function T($, aa) { $ = Number($); return isFinite($) ? $.toFixed(aa).replace(".", ",") : "?"; }
+var U = {
+nome: "infCerca",
+valida: I,
+aplicar: function ($, aa) {
+if (!m($) || $.id == null || I($) !== true) return false;
+if (aa) (aa.__cercaOps = aa.__cercaOps || []).push($);
+return true;
+},
+fim: function ($, aa, ba) {
+if (!$ || !aa || !$.__cercaOps || !$.__cercaOps.length) return;
+var ca = Array.isArray(ba) ? ba : ($.niveisP11 || null);
+try { aa.cercas = P($.__cercaOps, aa, ca); } catch (da) { aa.cercas = []; }
+}
+};
+function V() {
+var $ = a.BimEdit || (typeof require === "function" ? (function () { try { return require("./bimedit.js"); } catch (ba) { return null; } })() : null);
+if (!$ || !$.estender) return false;
+$.estender(U);
+var aa = a.InfOps || (typeof require === "function" ? (function () { try { return require("./infops.js"); } catch (ba) { return null; } })() : null);
+if (aa && aa.registrar) aa.registrar();
+return true;
+}
+V();
+function W($) {
+var aa = $ && $.ok && $._g ? d($._g.postes) : [], ba = aa.map(function (ca) { return { x: ca.x, z: ca.z }; });
+if (ba.length > 2 && $.fechada) ba.push({ x: ba[0].x, z: ba[0].z });
+return ba;
+}
+function X($, aa, ba, ca) {
+var da = ca.x - ba.x, ea = ca.z - ba.z, fa = da * da + ea * ea, ga = fa > 0 ? Math.max(0, Math.min(1, (($ - ba.x) * da + (aa - ba.z) * ea) / fa)) : 0, ha = ba.x + ga * da - $, ia = ba.z + ga * ea - aa;
+return Math.sqrt(ha * ha + ia * ia);
+}
+function Y($, aa, ba, ca) {
+var da = null, ea = f(ca) && ca > 0 ? ca : 0.5;
+if (!f(aa) || !f(ba)) return null;
+d($).forEach(function (fa) {
+var ga = W(fa), ha, ia;
+if (ga.length === 1) { ia = Math.sqrt((ga[0].x - aa) * (ga[0].x - aa) + (ga[0].z - ba) * (ga[0].z - ba)); if (ia <= ea && (!da || ia < da.d)) da = { id: String(fa.id), d: ia }; return; }
+for (ha = 0; ha + 1 < ga.length; ha++) { ia = X(aa, ba, ga[ha], ga[ha + 1]); if (ia <= ea && (!da || ia < da.d)) da = { id: String(fa.id), d: ia }; }
+});
+return da;
+}
+function Z($, aa, ba, ca, da) {
+var ea = null, fa = f(da) && da > 0 ? da : 9;
+if (typeof aa !== "function" || !f(ba) || !f(ca)) return null;
+d($).forEach(function (ga) {
+var ha = ga && ga.ok && ga._g ? d(ga._g.postes) : [], ia = ha.length, ja = ga && ga.fechada ? ia : ia - 1, ka = f(ga && ga.alturaLivre) ? ga.alturaLivre / 2 : 0.7, la, ma, na, oa, pa, qa, ra, sa, ta, ua, va, wa;
+for (la = 0; la < ja; la++) {
+ma = ha[la]; na = ha[(la + 1) % ia]; oa = aa(ma.x, (f(ma.y0) ? ma.y0 : 0) + ka, ma.z); pa = aa(na.x, (f(na.y0) ? na.y0 : 0) + ka, na.z);
+if (!oa || !pa || oa.atras || pa.atras) continue;
+ra = pa.x - oa.x; sa = pa.y - oa.y; ta = ra * ra + sa * sa; ua = ta > 0 ? Math.max(0, Math.min(1, ((ba - oa.x) * ra + (ca - oa.y) * sa) / ta)) : 0;
+va = oa.x + ua * ra - ba; wa = oa.y + ua * sa - ca; qa = Math.sqrt(va * va + wa * wa);
+if (qa <= fa && (!ea || qa < ea.d)) ea = { id: String(ga.id), d: qa };
+}
+});
+return ea;
+}
+var _ = { VERSAO: 1, OPS: l, PADRAO: n, FAIXA: o, ROTULO: p, NOME_PADRAO: q, ehCerca: m, alturasFiadas: t, distribuir: w, parametros: x, incoerencia: s,
+resolver: y, resolverTodas: P, malhaArame: B, instancias: C, FARPA_M: A, medidas: D, somar: E, opCerca: G, opApagar: H, valida: I, ultimas: J, ajustar: K, aoPadrao: L,
+linhasOrc: S, candidatosOrc: R, polilinhaDe: W, maisPerto: Y, maisPertoTela: Z, superficieDaCerca: M, contextoDe: O, nivelBase: N, limpar: v, registrar: V, LIMITE: k };
+a.InfCerca = _;
+if (typeof module !== "undefined" && module.exports) module.exports = _;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,721 +1,638 @@
-/* =====================================================================
- * saidasxls.js — A PLANILHA POR PERFIL (14/11/2026, prévia ?previa=motor)
- *
- * O Excel de sempre tem uma cara só. Aqui cada tipo de orçamento (js/saidas.js) ganha a planilha que ele pede:
- *   prefeitura  base do pacote de referência (js/orcrefxls.js: sintética, analítica, BDI, encargos, ABC, memória, cotações,
- *               fórmulas vivas) vestida de forma SÓBRIA (preto/cinza, Arial), cronograma OFICIAL com a assinatura do RT, total por extenso;
- *   edital      a de prefeitura + aba Carta-proposta na frente + validade/prazo no cabeçalho + aba Conferência (preço global × teto,
- *               itens obrigatórios, regra de arredondamento escolhida na própria planilha);
- *   residencial limpa, com o logo e as cores da empresa: resumo por etapa com barras, itens por etapa, pagamento, incluso/excluso;
- *   comercial   a residencial + custo por m² + Gantt;   industrial  técnica: critério de medição, mob/desmob, equipamentos, segurança, Gantt;
- *   condomínio  rateio por unidade, comparativo de opções, desembolso mensal;   reforma  itens avulsos, imprevistos destacados, opcionais.
- *
- * ⚠ NÃO CALCULA PREÇO. Os valores vêm de `dados` (OrcamentoReferencia.montar), que já fechou com o orçamento ao centavo; aqui só
- *   se reparte (centavos alocados, o último fecha) e se escreve. O cronograma vem de js/cronoestilo.js (que usa js/cronograma.js).
- * ⚠ NADA É INVENTADO: o que o orçamento não traz (área, teto do edital, unidades do condomínio, % de imprevistos, equipamentos) vira
- *   CÉLULA AMARELA a preencher, e a fórmula ao lado mostra "informe …" até a pessoa preencher.
- * ⚠ O GRÁFICO do resumo por etapa é a barra de dados do próprio Excel (formatação condicional): a biblioteca de planilha do
- *   sistema não grava gráfico. A barra acompanha o valor se a pessoa editar.
- * ⚠ Abas desligadas no modelo (`secoes[id] === false`) não saem. Sem escolha, vale o que o perfil liga.
- * Recebe o ExcelJS por parâmetro (testável em Node). ES5 de propósito.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ESTÉTICA POR PERFIL — dados, não código. cab = faixa de cabeçalho; zebra; fonte; logo = coloca o logo da empresa. */
-  var ESTETICA = {
-    prefeitura: { fonte: "Arial", cab: "FF262626", acento: "FF595959", faixa: "FFD9D9D9", zebra: "FFF2F2F2", borda: "FFA6A6A6", aba: "FF7F7F7F", logo: false, sobrio: true },
-    edital: { fonte: "Arial", cab: "FF262626", acento: "FF595959", faixa: "FFD9D9D9", zebra: "FFF2F2F2", borda: "FFA6A6A6", aba: "FF7F7F7F", logo: false, sobrio: true },
-    residencial: { fonte: "Calibri", cab: "FF0F2740", acento: "FF1858A8", faixa: "FFE2E8F0", zebra: "FFF8FAFC", borda: "FFCBD5E1", aba: "FF1858A8", logo: true, empresa: true },
-    comercial: { fonte: "Calibri", cab: "FF1F2937", acento: "FF0E7490", faixa: "FFE2E8F0", zebra: "FFF8FAFC", borda: "FFCBD5E1", aba: "FF0E7490", logo: true, empresa: true },
-    industrial: { fonte: "Arial", cab: "FF1F3864", acento: "FFC55A11", faixa: "FFD6DCE5", zebra: "FFF2F2F2", borda: "FFADB9CA", aba: "FFC55A11", logo: true, empresa: true },
-    condominio: { fonte: "Calibri", cab: "FF14532D", acento: "FF15803D", faixa: "FFDCFCE7", zebra: "FFF7FEF9", borda: "FFBBF7D0", aba: "FF15803D", logo: true, empresa: true },
-    reforma: { fonte: "Calibri", cab: "FF7C2D12", acento: "FFC2410C", faixa: "FFFFEDD5", zebra: "FFFFFAF5", borda: "FFFED7AA", aba: "FFC2410C", logo: true, empresa: true }
-  };
-  var AMARELO = "FFFFF2CC", VERM = "FFC00000", BRANCO = "FFFFFFFF";
-  var MOEDA = '"R$" #,##0.00', PCT = '0.00"%"', NUM = "#,##0.00";
-
-  function s(v) { return String(v == null ? "" : v); }
-  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
-  function arr2(v) { return Math.round(num(v) * 100 + (v < 0 ? -1e-9 : 1e-9)) / 100; }
-  function nomeAba(n) { return s(n).replace(/[:\\\/?*\[\]]/g, "-").slice(0, 31); }
-  function colL(n) { var r = ""; while (n > 0) { var q = (n - 1) % 26; r = String.fromCharCode(65 + q) + r; n = Math.floor((n - 1) / 26); } return r; }
-  function dep(nome) {
-    if (global[nome]) return global[nome];
-    var arq = { OrcamentoReferencia: "orcref", OrcamentoReferenciaXls: "orcrefxls", CronoEstilo: "cronoestilo", Saidas: "saidas" }[nome];
-    try { if (typeof require === "function" && arq) return require("./" + arq + ".js"); } catch (e) { /* módulo ausente */ }
-    return null;
-  }
-  function hex8(c) { c = s(c).replace("#", "").toUpperCase(); return /^[0-9A-F]{6}$/.test(c) ? "FF" + c : ""; }
-
-  /* ---------------------------------------------------------------------
-   * VALOR POR EXTENSO (R$) — "mil e cem reais", "dois milhões de reais e cinquenta centavos"
-   * --------------------------------------------------------------------- */
-  var U = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
-  var DZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
-  var CT = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
-  function ate999(n) {
-    if (n === 100) return "cem";
-    var c = Math.floor(n / 100), r = n % 100, p = [];
-    if (c) p.push(CT[c]);
-    if (r) { if (r < 20) p.push(U[r]); else { var d = Math.floor(r / 10), u = r % 10; p.push(DZ[d] + (u ? " e " + U[u] : "")); } }
-    return p.join(" e ");
-  }
-  function inteiroExtenso(n) {
-    if (n === 0) return "zero";
-    var grupos = [], esc = [["", ""], ["mil", "mil"], ["milhão", "milhões"], ["bilhão", "bilhões"]], i = 0, x = n;
-    while (x > 0 && i < 4) { grupos.push(x % 1000); x = Math.floor(x / 1000); i++; }
-    var out = [];
-    for (var k = grupos.length - 1; k >= 0; k--) {
-      var g = grupos[k]; if (!g) continue;
-      var t = k === 1 ? (g === 1 ? "mil" : ate999(g) + " mil") : (k === 0 ? ate999(g) : ate999(g) + " " + (g === 1 ? esc[k][0] : esc[k][1]));
-      out.push({ t: t, g: g, k: k });
-    }
-    var txt = "";
-    out.forEach(function (o, ix) {
-      if (ix === 0) { txt = o.t; return; }
-      /* "e" antes do último grupo quando ele é menor que 100 ou centena redonda; vírgula-espaço entre milhões e milhar */
-      var ultimo = ix === out.length - 1;
-      txt += (ultimo && (o.g < 100 || o.g % 100 === 0) ? " e " : " ") + o.t;
-    });
-    return txt;
-  }
-  function extenso(valor) {
-    var v = Math.round(num(valor) * 100), reais = Math.floor(v / 100), cent = v % 100, partes = [];
-    if (reais > 0) partes.push(inteiroExtenso(reais) + (reais % 1000000 === 0 ? " de reais" : (reais === 1 ? " real" : " reais")));
-    if (cent > 0) partes.push(inteiroExtenso(cent) + (cent === 1 ? " centavo" : " centavos"));
-    if (!partes.length) return "zero real";
-    return partes.join(" e ");
-  }
-
-  /* ---------------------------------------------------------------------
-   * AJUDANTES DE ESCRITA, ligados a uma estética
-   * --------------------------------------------------------------------- */
-  function kit(est) {
-    var K = {};
-    function fillS(argb) { return { type: "pattern", pattern: "solid", fgColor: { argb: argb } }; }
-    K.fillS = fillS;
-    K.borda = function () { var b = { style: "thin", color: { argb: est.borda } }; return { top: b, left: b, bottom: b, right: b }; };
-    K.put = function (ws, r, c, v, o) {
-      o = o || {};
-      var ce = ws.getCell(r, c); if (v !== undefined) ce.value = v;
-      ce.font = { name: est.fonte, size: o.size || 10, bold: !!o.bold, italic: !!o.italic, color: o.cor ? { argb: o.cor } : undefined };
-      if (o.fmt) ce.numFmt = o.fmt;
-      if (o.fill) ce.fill = fillS(o.fill);
-      if (o.borda !== false) ce.border = K.borda();
-      if (o.al || o.wrap) ce.alignment = { horizontal: o.al, vertical: o.wrap ? "top" : "middle", wrapText: !!o.wrap };
-      if (o.livre) ce.protection = { locked: false };
-      return ce;
-    };
-    K.head = function (ws, r, titulos, c0) {
-      titulos.forEach(function (t, i) { K.put(ws, r, (c0 || 1) + i, t, { bold: true, fill: est.cab, cor: BRANCO, al: "center", size: 9, wrap: false }).alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
-      ws.getRow(r).height = 26;
-    };
-    K.faixa = function (ws, r, n, texto, cor) {
-      ws.mergeCells(r, 1, r, n); K.put(ws, r, 1, texto, { bold: true, fill: cor || est.acento, cor: BRANCO });
-    };
-    K.largs = function (ws, ls) { ls.forEach(function (w, i) { ws.getColumn(i + 1).width = w; }); };
-    K.entrada = function (ws, r, c, v, fmt) { return K.put(ws, r, c, v, { fill: AMARELO, fmt: fmt, livre: true }); };
-    return K;
-  }
-
-  /* "Cidade/MG" + UF "MG" não vira "Cidade/MG/MG" */
-  function localUf(d) {
-    var l = s(d.cab.local) || "[PREENCHER: local]", uf = s(d.cab.uf);
-    var m = l.replace(/\s+$/, ""), termina = uf && m.slice(-uf.length).toUpperCase() === uf.toUpperCase() && /[\/-]\s*$/.test(m.slice(0, m.length - uf.length));
-    return uf && !termina ? l + "/" + uf : l;
-  }
-
-  /* cabeçalho comum das abas novas: logo (opcional), empresa, título, obra. Devolve a próxima linha livre. */
-  function cabecalho(wb, ws, K, est, d, ctx, titulo, ncol) {
-    var emp = (ctx && ctx.empresa) || d.emp || {}, r = 1;
-    ws.mergeCells(r, 1, r, ncol); K.put(ws, r, 1, s(emp.nome) || "[EMPRESA]", { bold: true, size: 13, cor: est.cab, borda: false });
-    if (est.logo && ctx && ctx.logo && /^data:image\/(png|jpeg);base64,/.test(ctx.logo)) {
-      try {
-        var id = wb.addImage({ base64: ctx.logo, extension: /jpeg/.test(ctx.logo.slice(0, 20)) ? "jpeg" : "png" });
-        ws.addImage(id, { tl: { col: Math.max(0, ncol - 1.6), row: 0 }, ext: { width: 90, height: 40 } });
-      } catch (e) { /* logo inválido: a planilha sai sem ele */ }
-    }
-    ws.getRow(1).height = 32;
-    ws.mergeCells(2, 1, 2, ncol); K.put(ws, 2, 1, titulo, { bold: true, size: 12, borda: false });
-    ws.mergeCells(3, 1, 3, ncol);
-    K.put(ws, 3, 1, "Obra: " + (d.cab.obra || "[PREENCHER: obra]") + "  ·  Local: " + localUf(d) + "  ·  Orçamento " + s(d.cab.numero), { size: 9, cor: "FF475569", borda: false });
-    ws.mergeCells(4, 1, 4, ncol); K.put(ws, 4, 1, "", { borda: false, size: 4 });
-    var ln = ws.getRow(4); ln.height = 4;
-    for (var c = 1; c <= ncol; c++) ws.getCell(4, c).fill = K.fillS(est.acento);
-    return 6;
-  }
-
-  /* ---------------------------------------------------------------------
-   * PREÇOS COM BDI EMBUTIDO — o preço de cada etapa e item já com o BDI, fechando ao centavo com o total
-   * (a mesma alocação por centavos do pacote de referência). Com BDI no preço unitário, é o que `dados` já traz.
-   * --------------------------------------------------------------------- */
-  function alocar(valores, total) {
-    var OR = dep("OrcamentoReferencia");
-    if (OR && OR.alocarCentavos) return OR.alocarCentavos(valores, total);
-    var soma = valores.reduce(function (a, b) { return a + b; }, 0), out = [], ac = 0;
-    valores.forEach(function (v, i) { var x = i === valores.length - 1 ? arr2(total - ac) : arr2(soma > 0 ? total * v / soma : 0); out.push(x); ac = arr2(ac + x); });
-    return out;
-  }
-  function precos(d) {
-    var etapas = [];
-    if (d.bdiNoPU) {
-      d.etapas.forEach(function (E) { etapas.push({ idx: E.idx, numero: E.numero, nome: E.nome, opcional: E.opcional, preco: E.total, itens: E.itens.map(function (I) { return { numero: I.numero, codigo: I.codigo, fonte: I.fonte, descricao: I.descricao, unidade: I.unidade, quantidade: I.quantidade, pu: I.pu, total: I.pt, opcional: I.opcional, id: I.id }; }) }); });
-    } else {
-      var pe = alocar(d.etapas.map(function (E) { return E.custo; }), d.tot.precoVenda);
-      d.etapas.forEach(function (E, k) {
-        var pi = alocar(E.itens.map(function (I) { return I.ct; }), pe[k]);
-        etapas.push({ idx: E.idx, numero: E.numero, nome: E.nome, opcional: E.opcional, preco: pe[k], itens: E.itens.map(function (I, j) { return { numero: I.numero, codigo: I.codigo, fonte: I.fonte, descricao: I.descricao, unidade: I.unidade, quantidade: I.quantidade, pu: I.quantidade > 0 ? arr2(pi[j] / I.quantidade) : 0, total: pi[j], opcional: I.opcional, id: I.id }; }) });
-      });
-    }
-    return etapas;
-  }
-
-  /* modelo de cronograma para o perfil (CronoEstilo + js/cronograma.js). { m, estilo } ou { erro } */
-  function cronoDe(d, ctx, estiloPadrao) {
-    var CE = dep("CronoEstilo"), estilo = (ctx && ctx.estiloCronograma) || estiloPadrao;
-    if (!CE || !CE.estiloValido(estilo)) return { erro: "Estilo de cronograma desconhecido." };
-    if (!ctx || !ctx.orc) return { erro: "O orçamento não foi passado ao gerador de cronograma." };
-    var valores = []; d.etapas.forEach(function (E) { valores[E.idx] = E.total; });
-    var m = CE.modelo(ctx.orc, { atividades: estilo === "gantt", hoje: ctx.hoje, avanco: ctx.avanco, valores: valores.some(function (v) { return v == null; }) ? undefined : valores });
-    if (!m.ok) return { erro: m.erro };
-    return { m: m, estilo: estilo };
-  }
-
-  function ligada(perfil, ctx, id) {
-    var Sd = dep("Saidas"), p = Sd ? Sd.perfil(perfil) : null;
-    if (ctx && ctx.secoes && ctx.secoes[id] === false) return false;
-    if (ctx && ctx.ligadas && ctx.ligadas[id] !== undefined) return ctx.ligadas[id] === true;
-    return !!(p && p.secoes.indexOf(id) >= 0);
-  }
-
-  function textoPerfil(perfil, ctx, id) {
-    var Sd = dep("Saidas"), p = Sd ? Sd.perfil(perfil) : null, t = ctx && ctx.textos && ctx.textos[id];
-    if (t != null && t !== "") return s(t);
-    if (p) for (var i = 0; i < p.parametros.length; i++) if (p.parametros[i].id === id) return p.parametros[i].padrao;
-    return "";
-  }
-  /* troca {chave} pelos dados do orçamento; o que não tem valor fica {chave} à vista (pendência, não texto inventado) */
-  function preencher(texto, mapa) {
-    return s(texto).replace(/\{([^}]+)\}/g, function (m0, k) { return mapa && mapa[k] != null && mapa[k] !== "" ? s(mapa[k]) : "[a informar: " + k + "]"; });
-  }
-  function mapaTexto(d, ctx) {
-    var rt = d.rt || {};
-    return { "data-base": d.cab.dataBase, regime: d.cab.regime, prazo: ctx && ctx.prazoTexto, validade: ctx && ctx.validadeDias, representante: ctx && ctx.representante, "criterio-arredondamento": d.cab.arredondamento,
-      "dias-pagamento": ctx && ctx.diasPagamento, "garantia-solidez": ctx && ctx.garantiaSolidez, "garantia-acabamentos": ctx && ctx.garantiaAcabamentos, horario: ctx && ctx.horario, antecedencia: ctx && ctx.antecedencia,
-      "criterio-rateio": ctx && ctx.rateio && (ctx.rateio.criterio === "igual" ? "partes iguais entre as unidades" : "fração ideal"), "data-visita": ctx && ctx.dataVisita, "rt.nome": rt.nome };
-  }
-
-  /* ============================ PREFEITURA / EDITAL ============================ */
-  function sobrio(wb, est) {
-    var MAPA = { "FF0F2740": est.cab, "FF1858A8": est.acento, "FFF1F5F9": est.zebra, "FFE2E8F0": est.faixa, "FFCBD5E1": est.borda };
-    wb.eachSheet(function (ws) {
-      if (ws.properties && ws.properties.tabColor && ws.properties.tabColor.argb !== VERM) ws.properties.tabColor = { argb: est.aba };
-      ws.eachRow({ includeEmpty: false }, function (row) {
-        row.eachCell({ includeEmpty: false }, function (c) {
-          var f = c.font || {}; c.font = Object.assign({}, f, { name: est.fonte });
-          if (c.fill && c.fill.fgColor && MAPA[c.fill.fgColor.argb]) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: MAPA[c.fill.fgColor.argb] } };
-          if (c.font.color && MAPA[c.font.color.argb]) c.font = Object.assign({}, c.font, { color: { argb: MAPA[c.font.color.argb] } });
-          if (c.border) { var b = {}; ["top", "left", "bottom", "right"].forEach(function (k) { var x = c.border[k]; if (x) b[k] = { style: x.style, color: { argb: x.color && MAPA[x.color.argb] ? MAPA[x.color.argb] : (x.color && x.color.argb) || est.borda } }; }); c.border = b; }
-        });
-      });
-    });
-  }
-
-  function acharLinhaTotal(wr) {   /* a linha "TOTAL GERAL" da aba Resumo do pacote de referência */
-    var achou = 0; wr.eachRow(function (row, rn) { if (s(row.getCell(1).value) === "TOTAL GERAL") achou = rn; });
-    return achou;
-  }
-  function trocarCronograma(wb, d, ctx, K, est, perfil) {
-    var vel = wb.getWorksheet("Cronograma"); if (!vel) return { aviso: "" };
-    var cr = cronoDe(d, ctx, "oficial");
-    if (cr.erro) return { aviso: cr.erro };
-    var ord = vel.orderNo; wb.removeWorksheet(vel.id);
-    var ws = wb.addWorksheet("Cronograma", { properties: { tabColor: { argb: est.aba } } });
-    ws.orderNo = ord;
-    var CE = dep("CronoEstilo"), rt = d.rt || {};
-    var ref = CE.xlsx(ws, cr.m, cr.estilo, { fonte: est.fonte, cabCor: est.cab, corBarra: "#595959", hoje: ctx && ctx.hoje, titulo: "Cronograma " + (cr.estilo === "oficial" ? "físico-financeiro" : cr.estilo) + " — " + (d.cab.obra || ""), rt: { nome: rt.nome, registro: rt.registro, art: d.art && d.art.numero, tipoArt: d.art && d.art.tipo } });
-    return { ws: ws, m: cr.m, estilo: cr.estilo, ref: ref };
-  }
-
-  function construirOficial(ExcelJS, perfil, d, ctx) {
-    var XLS = dep("OrcamentoReferenciaXls"), est = ESTETICA[perfil], K = kit(est), secoes = {};
-    ["bdi", "encargos", "curvaAbc", "cronograma", "memoriaCalculo", "cotacoes", "declaracoes", "pendencias"].forEach(function (id) { if (!ligada(perfil, ctx, id)) secoes[id] = false; });
-    var wb = XLS.construir(ExcelJS, d, secoes), wr = wb.getWorksheet("Resumo"), out = { wb: wb };
-    var rTot = acharLinhaTotal(wr);
-    /* total por extenso (e, no edital, validade e prazo no cabeçalho do Resumo) */
-    var rx = wr.rowCount + 2;
-    var tot = d.bdiNoPU ? d.tot.precoVenda : d.tot.precoVenda;
-    wr.getCell(rx, 1).value = "Valor total por extenso"; wr.getCell(rx, 1).font = { bold: true };
-    wr.mergeCells(rx, 2, rx, 2); wr.getCell(rx, 2).value = extenso(tot); wr.getCell(rx, 2).alignment = { wrapText: true, vertical: "top" }; wr.getRow(rx).height = 30;
-    out.extenso = extenso(tot); out.linhaTotal = rTot;
-    if (perfil === "edital") {
-      var vd = ctx && ctx.validadeDias, pz = ctx && ctx.prazoTexto, r2 = rx + 1;
-      wr.getCell(r2, 1).value = "Validade da proposta"; wr.getCell(r2, 1).font = { bold: true }; wr.getCell(r2, 2).value = vd ? vd + " dias" : "{validade}";
-      wr.getCell(r2 + 1, 1).value = "Prazo de execução"; wr.getCell(r2 + 1, 1).font = { bold: true }; wr.getCell(r2 + 1, 2).value = pz || "{prazo}";
-    }
-    var tr = ligada(perfil, ctx, "cronograma") ? trocarCronograma(wb, d, ctx, K, est, perfil) : { aviso: "" };
-    out.cronograma = tr; out.aviso = tr.aviso;
-    if (est.sobrio) sobrio(wb, est);
-    if (perfil === "edital") {
-      if (ligada(perfil, ctx, "carta")) cartaProposta(wb, d, ctx, K, est, perfil, out);
-      if (ligada(perfil, ctx, "conferencia")) conferencia(wb, d, ctx, K, est, perfil, out);
-    }
-    return out;
-  }
-
-  function cartaProposta(wb, d, ctx, K, est, perfil, out) {
-    var ws = wb.addWorksheet("Carta-proposta", { properties: { tabColor: { argb: est.aba } } }), emp = (ctx && ctx.empresa) || d.emp || {};
-    ws.orderNo = -1;   /* primeira aba */
-    K.largs(ws, [26, 80]);
-    var r = 1;
-    ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, s(emp.nome) || "[EMPRESA]", { bold: true, size: 13, borda: false }); r++;
-    ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, "CARTA-PROPOSTA", { bold: true, size: 12, borda: false }); r += 2;
-    var linhas = [["À", d.cab.orgao || "[PREENCHER: órgão]"], ["Processo", d.cab.processo || "—"], ["Objeto", d.cab.objeto || "[PREENCHER: objeto]"]];
-    linhas.forEach(function (x) { K.put(ws, r, 1, x[0], { bold: true, fill: est.faixa }); K.put(ws, r, 2, x[1], { wrap: true }); r++; });
-    r++;
-    var mapa = mapaTexto(d, ctx);
-    ws.mergeCells(r, 1, r, 2);
-    K.put(ws, r, 1, "Apresentamos nossa proposta para execução do objeto acima, pelo valor global de:", { borda: false, wrap: true }); ws.getRow(r).height = 30; r++;
-    K.put(ws, r, 1, "Valor global", { bold: true, fill: est.faixa });
-    K.put(ws, r, 2, { formula: "Resumo!B" + out.linhaTotal, result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, al: "left" }); r++;
-    K.put(ws, r, 1, "Por extenso", { bold: true, fill: est.faixa }); K.put(ws, r, 2, out.extenso, { wrap: true }); ws.getRow(r).height = 30; r++;
-    r++;
-    ["validade", "prazo", "representante"].forEach(function (id) {
-      var t = textoPerfil(perfil, ctx, id); if (!t) return;
-      ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, preencher(t, mapa), { borda: false, wrap: true }); ws.getRow(r).height = 32; r++;
-    });
-    r += 2;
-    ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, "_____________________________________", { borda: false }); r++;
-    ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, (ctx && ctx.representante) || "{representante}", { borda: false, bold: true }); r++;
-    ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, s(emp.nome) || "[EMPRESA]", { borda: false }); r++;
-    return ws;
-  }
-
-  function conferencia(wb, d, ctx, K, est, perfil, out) {
-    var ws = wb.addWorksheet("Conferência", { properties: { tabColor: { argb: est.aba } } }), wsi = wb.getWorksheet("Sintética"), r = 1;
-    K.largs(ws, [10, 50, 14, 16, 16, 16, 16]);
-    ws.mergeCells(r, 1, r, 7); K.put(ws, r, 1, "Conferência da proposta — preço global × teto do edital", { bold: true, size: 12, borda: false }); r += 2;
-    var modo = d.modo === "truncar2" || d.modo === "arred2truncpu" ? "TRUNCAR" : "ARREDONDAR";
-    K.put(ws, r, 1, "Regra", { bold: true, fill: est.faixa }); ws.mergeCells(r, 1, r, 2);
-    var rRegra = r; K.entrada(ws, r, 3, (ctx && ctx.regraArredondamento) || modo);
-    ws.getCell(r, 3).dataValidation = { type: "list", allowBlank: false, formulae: ['"TRUNCAR,ARREDONDAR"'] };
-    K.put(ws, r, 4, "Escolha TRUNCAR ou ARREDONDAR: o preço global da linha abaixo segue a regra do edital.", { borda: false, size: 9, italic: true }); r++;
-    K.put(ws, r, 1, "Teto do edital", { bold: true, fill: est.faixa }); ws.mergeCells(r, 1, r, 2);
-    var rTeto = r; K.entrada(ws, r, 3, ctx && ctx.teto != null ? num(ctx.teto) : null, MOEDA);
-    K.put(ws, r, 4, ctx && ctx.teto != null ? "" : "informe o valor máximo do edital", { borda: false, size: 9, italic: true, cor: VERM }); r++;
-    var rSomaT = r, rSomaA = r + 1, rGlob = r + 2, rDif = r + 3, rSit = r + 4, rSint = r + 5;
-    r += 7;
-    K.head(ws, r, ["ITEM", "DESCRIÇÃO", "QUANT.", "PREÇO UNIT.", "TRUNCADO", "ARREDONDADO", "OBRIGATÓRIO?"]); var rh = r; r++;
-    var linhaDe = {};
-    if (wsi) wsi.eachRow(function (row, rn) { linhaDe[s(row.getCell(1).value)] = rn; });
-    var obrig = (ctx && ctx.itensObrigatorios) || [], r1 = r;
-    d.itens.forEach(function (I) {
-      var rs = linhaDe[I.numero]; if (!rs) return;
-      K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao);
-      K.put(ws, r, 3, { formula: "Sintética!F" + rs, result: I.quantidade }, { fmt: NUM });
-      K.put(ws, r, 4, { formula: "Sintética!I" + rs, result: I.pu }, { fmt: MOEDA });
-      K.put(ws, r, 5, { formula: "TRUNC(C" + r + "*D" + r + ",2)", result: Math.trunc(I.quantidade * I.pu * 100 + 1e-7) / 100 }, { fmt: MOEDA });
-      K.put(ws, r, 6, { formula: "ROUND(C" + r + "*D" + r + ",2)", result: arr2(I.quantidade * I.pu) }, { fmt: MOEDA });
-      var ob = obrig.indexOf(I.codigo) >= 0 || obrig.indexOf(I.numero) >= 0;
-      K.put(ws, r, 7, ob ? "sim" : "", { al: "center" });
-      r++;
-    });
-    var rU = r - 1;
-    /* itens obrigatórios pedidos pelo edital que NÃO estão na planilha */
-    var faltam = obrig.filter(function (cd) { return !d.itens.some(function (I) { return I.codigo === cd || I.numero === cd; }); });
-    K.put(ws, rSomaT, 1, "Soma truncada", { bold: true, fill: est.faixa }); ws.mergeCells(rSomaT, 1, rSomaT, 2); K.put(ws, rSomaT, 3, { formula: "SUM(E" + r1 + ":E" + rU + ")", result: 0 }, { fmt: MOEDA });
-    K.put(ws, rSomaA, 1, "Soma arredondada", { bold: true, fill: est.faixa }); ws.mergeCells(rSomaA, 1, rSomaA, 2); K.put(ws, rSomaA, 3, { formula: "SUM(F" + r1 + ":F" + rU + ")", result: 0 }, { fmt: MOEDA });
-    K.put(ws, rGlob, 1, "Preço global pela regra", { bold: true, fill: est.faixa }); ws.mergeCells(rGlob, 1, rGlob, 2);
-    K.put(ws, rGlob, 3, { formula: 'IF(C' + rRegra + '="TRUNCAR",C' + rSomaT + ',C' + rSomaA + ')', result: d.tot.precoVenda }, { fmt: MOEDA, bold: true });
-    K.put(ws, rDif, 1, "Teto − preço global", { bold: true, fill: est.faixa }); ws.mergeCells(rDif, 1, rDif, 2);
-    K.put(ws, rDif, 3, { formula: 'IF(C' + rTeto + '="","informe o teto",C' + rTeto + '-C' + rGlob + ')', result: "informe o teto" }, { fmt: MOEDA });
-    K.put(ws, rSit, 1, "Situação", { bold: true, fill: est.faixa }); ws.mergeCells(rSit, 1, rSit, 2);
-    K.put(ws, rSit, 3, { formula: 'IF(C' + rTeto + '="","sem teto informado",IF(C' + rGlob + '<=C' + rTeto + ',"dentro do teto","ACIMA DO TETO"))', result: "sem teto informado" }, { bold: true });
-    K.put(ws, rSint, 1, "Total da Sintética", { bold: true, fill: est.faixa }); ws.mergeCells(rSint, 1, rSint, 2);
-    K.put(ws, rSint, 3, { formula: "Resumo!B" + out.linhaTotal, result: d.tot.precoVenda }, { fmt: MOEDA });
-    if (faltam.length) { r++; ws.mergeCells(r, 1, r, 7); K.put(ws, r, 1, "ITENS OBRIGATÓRIOS AUSENTES DA PLANILHA: " + faltam.join(", "), { bold: true, cor: VERM, borda: false }); }
-    ws.views = [{ state: "frozen", ySplit: rh }];
-    out.conferencia = { ws: ws, ausentes: faltam, linhaGlobal: rGlob, linhaTeto: rTeto, linhaRegra: rRegra, primeiraLinha: r1, ultimaLinha: rU };
-    return ws;
-  }
-
-  /* ============================ RESIDENCIAL, COMERCIAL, INDUSTRIAL, CONDOMÍNIO, REFORMA ============================ */
-  function abaResumo(wb, d, ctx, K, est, perfil, P, rotulo) {
-    var ws = wb.addWorksheet("Resumo", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [34, 60]);
-    r = cabecalho(wb, ws, K, est, d, ctx, rotulo, 2);
-    var cli = d.cab.orgao || "[PREENCHER: cliente]", linhas = [["Cliente", cli], ["Obra", d.cab.obra || "[PREENCHER: obra]"], ["Local", localUf(d)], ["Orçamento nº", d.cab.numero], ["Data-base", d.cab.dataBase || "não informada"],
-      ["Prazo de execução", (ctx && ctx.prazoTexto) || "{prazo}"], ["Validade da proposta", ctx && ctx.validadeDias ? ctx.validadeDias + " dias" : "{validade}"]];
-    linhas.forEach(function (x) { K.put(ws, r, 1, x[0], { bold: true, fill: est.faixa }); K.put(ws, r, 2, x[1], { al: "left" }); r++; });
-    r++;
-    K.put(ws, r, 1, "VALOR TOTAL", { bold: true, fill: est.cab, cor: BRANCO, size: 12 });
-    var rT = r; K.put(ws, r, 2, 0, { bold: true, size: 12, fmt: MOEDA, al: "left" }); r++;
-    if (ligada(perfil, ctx, "bdiOculto")) { ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, "Preço fechado: o BDI está embutido nos valores.", { borda: false, italic: true, size: 9 }); r++; }
-    return { ws: ws, linhaTotal: rT, prox: r + 1 };
-  }
-
-  function abaResumoEtapas(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Resumo por etapa", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 48, 18, 12, 40]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Resumo por etapa", 5);
-    K.head(ws, r, ["ETAPA", "DESCRIÇÃO", "VALOR (R$)", "PESO %", "PESO NO TOTAL"]); var rh = r; r++;
-    var r1 = r;
-    P.forEach(function (E, i) {
-      K.put(ws, r, 1, E.numero, { al: "center" }); K.put(ws, r, 2, E.nome + (E.opcional ? " (opcional)" : ""));
-      K.put(ws, r, 3, E.preco, { fmt: MOEDA });
-      r++;
-    });
-    var rU = r - 1, rT = r;
-    K.put(ws, rT, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, rT, 1, "", { fill: est.faixa });
-    K.put(ws, rT, 3, { formula: "SUM(C" + r1 + ":C" + rU + ")", result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    for (var q = r1; q <= rU; q++) {
-      K.put(ws, q, 4, { formula: "IFERROR(C" + q + "/C$" + rT + ",0)", result: d.tot.precoVenda ? P[q - r1].preco / d.tot.precoVenda : 0 }, { fmt: "0.00%" });
-      K.put(ws, q, 5, { formula: "C" + q, result: P[q - r1].preco }, { fmt: ";;;" });   /* a barra lê o valor; o número fica oculto */
-    }
-    K.put(ws, rT, 4, 1, { fmt: "0.00%", bold: true, fill: est.faixa }); K.put(ws, rT, 5, "", { fill: est.faixa });
-    ws.addConditionalFormatting({ ref: "E" + r1 + ":E" + rU, rules: [{ type: "dataBar", priority: 1, gradient: false, showValue: false, cfvo: [{ type: "num", value: 0 }, { type: "max" }], color: { argb: est.acento } }] });
-    return { ws: ws, linhaTotal: rT, primeira: r1, ultima: rU };
-  }
-
-  function abaItens(wb, d, ctx, K, est, perfil, P, o) {
-    o = o || {};
-    var ws = wb.addWorksheet(o.nome || "Itens por etapa", { properties: { tabColor: { argb: est.aba } } }), r;
-    var mostrarCriterio = !!o.criterio, ncol = mostrarCriterio ? 7 : 6;
-    K.largs(ws, mostrarCriterio ? [9, 54, 7, 12, 15, 16, 38] : [9, 56, 8, 12, 16, 18]);
-    r = cabecalho(wb, ws, K, est, d, ctx, o.titulo || "Itens por etapa", ncol);
-    var hd = ["ITEM", "DESCRIÇÃO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL"]; if (mostrarCriterio) hd.push("CRITÉRIO DE MEDIÇÃO");
-    K.head(ws, r, hd); var rh = r; r++;
-    var subs = [];
-    P.forEach(function (E) {
-      K.faixa(ws, r, ncol, E.numero + "  " + E.nome + (E.opcional ? "  (opcional)" : ""), est.acento); r++;
-      var f1 = r;
-      E.itens.forEach(function (I, k) {
-        K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao, { wrap: true }); K.put(ws, r, 3, I.unidade, { al: "center" });
-        K.put(ws, r, 4, I.quantidade, { fmt: NUM }); K.put(ws, r, 5, I.pu, { fmt: MOEDA }); K.put(ws, r, 6, I.total, { fmt: MOEDA });
-        if (mostrarCriterio) K.put(ws, r, 7, "Medição por " + (I.unidade || "unidade") + " executada e conferida em boletim.", { wrap: true, size: 9 });
-        if (k % 2) for (var c = 1; c <= ncol; c++) ws.getCell(r, c).fill = K.fillS(est.zebra);
-        r++;
-      });
-      K.put(ws, r, 1, "", { fill: est.faixa }); K.put(ws, r, 2, "Subtotal " + E.numero + " — " + E.nome, { bold: true, fill: est.faixa });
-      for (var c2 = 3; c2 <= ncol; c2++) K.put(ws, r, c2, "", { fill: est.faixa });
-      K.put(ws, r, 6, { formula: "SUM(F" + f1 + ":F" + (r - 1) + ")", result: E.preco }, { bold: true, fmt: MOEDA, fill: est.faixa });
-      subs.push(r); r++;
-    });
-    K.put(ws, r, 2, "TOTAL GERAL", { bold: true, fill: est.cab, cor: BRANCO });
-    K.put(ws, r, 6, { formula: subs.map(function (x) { return "F" + x; }).join("+"), result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, fill: est.cab, cor: BRANCO });
-    ws.views = [{ state: "frozen", ySplit: rh }];
-    return { ws: ws, linhaTotal: r, subtotais: subs };
-  }
-
-  function abaPagamento(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Pagamento por etapa", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 46, 18, 12, 46]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Pagamento por etapa", 5);
-    var mapa = mapaTexto(d, ctx), t = textoPerfil(perfil, ctx, "pagamento");
-    if (t) { ws.mergeCells(r, 1, r, 5); K.put(ws, r, 1, preencher(t, mapa), { borda: false, wrap: true }); ws.getRow(r).height = 34; r += 2; }
-    K.head(ws, r, ["ETAPA", "DESCRIÇÃO", "VALOR A PAGAR", "% DO TOTAL", "QUANDO"]); r++;
-    var r1 = r;
-    P.forEach(function (E) {
-      K.put(ws, r, 1, E.numero, { al: "center" }); K.put(ws, r, 2, E.nome); K.put(ws, r, 3, E.preco, { fmt: MOEDA });
-      K.put(ws, r, 4, { formula: "IFERROR(C" + r + "/C$" + (r1 + P.length) + ",0)", result: d.tot.precoVenda ? E.preco / d.tot.precoVenda : 0 }, { fmt: "0.00%" });
-      K.put(ws, r, 5, "Após a medição e a conferência da etapa concluída", { size: 9 });
-      r++;
-    });
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-    K.put(ws, r, 3, { formula: "SUM(C" + r1 + ":C" + (r - 1) + ")", result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    K.put(ws, r, 4, { formula: "SUM(D" + r1 + ":D" + (r - 1) + ")", result: 1 }, { bold: true, fmt: "0.00%", fill: est.faixa }); K.put(ws, r, 5, "", { fill: est.faixa });
-    return { ws: ws, linhaTotal: r };
-  }
-
-  function abaIncluso(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Incluso e excluso", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [60, 60]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Incluso, excluso, premissas e garantias", 2);
-    var mapa = mapaTexto(d, ctx);
-    K.head(ws, r, ["O QUE ESTÁ INCLUSO", "O QUE NÃO ESTÁ INCLUSO"]); r++;
-    var excl = textoPerfil(perfil, ctx, "excluso") || textoPerfil(perfil, ctx, "imprevistos") || "[a informar: o que não está incluso]";
-    var n = Math.max(P.length, 1), r1 = r;
-    P.forEach(function (E, i) { K.put(ws, r + i, 1, "• " + E.nome + (E.opcional ? " (opcional)" : ""), { wrap: true }); K.put(ws, r + i, 2, "", { wrap: true }); });
-    ws.mergeCells(r1, 2, r1 + n - 1, 2); K.put(ws, r1, 2, preencher(excl, mapa), { wrap: true });
-    r += n + 1;
-    [["Premissas", "premissas"], ["Garantias", "garantia"], ["Aviso aos moradores", "aviso"], ["Aprovação em assembleia", "assembleia"], ["Visita técnica", "visita"], ["Horário de execução", "horario"], ["Interferência no funcionamento", "interferencia"]].forEach(function (x) {
-      var t = textoPerfil(perfil, ctx, x[1]);
-      if (x[1] === "premissas" && !t) t = ctx && ctx.premissas ? ctx.premissas : "";
-      if (!t) return;
-      K.put(ws, r, 1, x[0], { bold: true, fill: est.faixa }); K.put(ws, r, 2, "", { fill: est.faixa }); r++;
-      ws.mergeCells(r, 1, r, 2); K.put(ws, r, 1, preencher(t, mapa), { wrap: true }); ws.getRow(r).height = 46; r += 2;
-    });
-    return { ws: ws };
-  }
-
-  function abaCronograma(wb, d, ctx, K, est, perfil, padrao) {
-    var ws = wb.addWorksheet("Cronograma", { properties: { tabColor: { argb: est.aba } } }), cr = cronoDe(d, ctx, padrao), CE = dep("CronoEstilo");
-    if (cr.erro) {
-      K.largs(ws, [90]); K.put(ws, 1, 1, "Cronograma — PENDÊNCIA", { bold: true, size: 12, borda: false }); K.put(ws, 3, 1, cr.erro + " O cronograma não foi inventado: elabore as durações e dependências das etapas e gere de novo.", { cor: VERM, bold: true, borda: false, wrap: true });
-      return { ws: ws, erro: cr.erro };
-    }
-    var rt = d.rt || {};
-    var ref = CE.xlsx(ws, cr.m, cr.estilo, { fonte: est.fonte, cabCor: est.cab, corBarra: est.acento, hoje: ctx && ctx.hoje, titulo: "Cronograma — " + (d.cab.obra || ""), rt: { nome: rt.nome, registro: rt.registro, art: d.art && d.art.numero, tipoArt: d.art && d.art.tipo } });
-    return { ws: ws, m: cr.m, estilo: cr.estilo, ref: ref };
-  }
-
-  function abaCustoM2(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Custo por m²", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 44, 18, 16, 20]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Custo por m² construído", 5);
-    K.put(ws, r, 2, "Área construída (m²)", { bold: true, fill: est.faixa }); var rA = r;
-    K.entrada(ws, r, 3, ctx && ctx.areaM2 ? num(ctx.areaM2) : null, NUM);
-    K.put(ws, r, 4, ctx && ctx.areaM2 ? "" : "informe a área", { borda: false, italic: true, cor: VERM, size: 9 }); r += 2;
-    K.head(ws, r, ["ETAPA", "DESCRIÇÃO", "VALOR (R$)", "R$/m²", "% DO TOTAL"]); r++;
-    var r1 = r;
-    P.forEach(function (E) {
-      K.put(ws, r, 1, E.numero, { al: "center" }); K.put(ws, r, 2, E.nome); K.put(ws, r, 3, E.preco, { fmt: MOEDA });
-      K.put(ws, r, 4, { formula: 'IF($C$' + rA + '>0,C' + r + '/$C$' + rA + ',"informe a área")', result: "informe a área" }, { fmt: MOEDA });
-      K.put(ws, r, 5, { formula: "IFERROR(C" + r + "/C$" + (r1 + P.length) + ",0)", result: d.tot.precoVenda ? E.preco / d.tot.precoVenda : 0 }, { fmt: "0.00%" });
-      r++;
-    });
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-    K.put(ws, r, 3, { formula: "SUM(C" + r1 + ":C" + (r - 1) + ")", result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    K.put(ws, r, 4, { formula: 'IF($C$' + rA + '>0,C' + r + '/$C$' + rA + ',"informe a área")', result: "informe a área" }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    K.put(ws, r, 5, { formula: "SUM(E" + r1 + ":E" + (r - 1) + ")", result: 1 }, { bold: true, fmt: "0.00%", fill: est.faixa });
-    return { ws: ws, linhaTotal: r };
-  }
-
-  function abaEquipamentos(wb, d, ctx, K, est, perfil) {
-    var ws = wb.addWorksheet("Equipamentos", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 50, 12, 16, 18]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Equipamentos com horas de uso", 5);
-    K.head(ws, r, ["Nº", "EQUIPAMENTO", "HORAS", "R$/HORA", "CUSTO (R$)"]); r++;
-    var lista = (ctx && ctx.equipamentos && ctx.equipamentos.length) ? ctx.equipamentos : null, r1 = r, n = lista ? lista.length : 3;
-    for (var i = 0; i < n; i++) {
-      var e = lista ? lista[i] : null;
-      K.put(ws, r, 1, i + 1, { al: "center" });
-      if (e) { K.put(ws, r, 2, e.descricao); K.put(ws, r, 3, num(e.horas), { fmt: NUM }); K.put(ws, r, 4, num(e.custoHora), { fmt: MOEDA }); }
-      else { K.entrada(ws, r, 2, null); K.entrada(ws, r, 3, null, NUM); K.entrada(ws, r, 4, null, MOEDA); }
-      K.put(ws, r, 5, { formula: "C" + r + "*D" + r, result: e ? arr2(num(e.horas) * num(e.custoHora)) : 0 }, { fmt: MOEDA });
-      r++;
-    }
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-    K.put(ws, r, 3, { formula: "SUM(C" + r1 + ":C" + (r - 1) + ")", result: 0 }, { bold: true, fmt: NUM, fill: est.faixa }); K.put(ws, r, 4, "", { fill: est.faixa });
-    K.put(ws, r, 5, { formula: "SUM(E" + r1 + ":E" + (r - 1) + ")", result: 0 }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    if (!lista) { ws.mergeCells(r + 2, 1, r + 2, 5); K.put(ws, r + 2, 1, "As linhas amarelas são para preencher: o orçamento não traz os equipamentos e as horas de cada um.", { borda: false, italic: true, cor: VERM, size: 9 }); }
-    return { ws: ws };
-  }
-
-  function abaMobilizacao(ws, d, K, est, P, r) {
-    /* itens de mobilização/desmobilização, destacados; se não há, a linha para preencher */
-    var achados = [];
-    P.forEach(function (E) { E.itens.forEach(function (I) { if (/mobiliza|desmobiliza/i.test(I.descricao)) achados.push(I); }); });
-    ws.mergeCells(r, 1, r, 6); K.put(ws, r, 1, "MOBILIZAÇÃO E DESMOBILIZAÇÃO", { bold: true, fill: est.acento, cor: BRANCO }); r++;
-    if (achados.length) achados.forEach(function (I) { K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao); K.put(ws, r, 3, I.unidade, { al: "center" }); K.put(ws, r, 4, I.quantidade, { fmt: NUM }); K.put(ws, r, 5, I.pu, { fmt: MOEDA }); K.put(ws, r, 6, I.total, { fmt: MOEDA }); r++; });
-    else { ws.mergeCells(r, 1, r, 6); K.put(ws, r, 1, "Nenhum item de mobilização ou desmobilização no orçamento: confira se estão previstos em outra etapa.", { italic: true, cor: VERM, size: 9 }); r++; }
-    return r + 1;
-  }
-
-  function abaSeguranca(wb, d, ctx, K, est, perfil) {
-    var ws = wb.addWorksheet("Segurança e medição", { properties: { tabColor: { argb: est.aba } } }), r, mapa = mapaTexto(d, ctx);
-    K.largs(ws, [32, 90]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Segurança do trabalho, responsabilidade técnica e medição", 2);
-    [["Segurança do trabalho (NR-18, NR-35, NR-10)", "seguranca"], ["ART / RRT", "art"], ["Paradas programadas", "paradas"], ["Medição", "medicao"]].forEach(function (x) {
-      var t = textoPerfil(perfil, ctx, x[1]); if (!t) return;
-      K.put(ws, r, 1, x[0], { bold: true, fill: est.faixa, wrap: true }); K.put(ws, r, 2, preencher(t, mapa), { wrap: true }); ws.getRow(r).height = 64; r++;
-    });
-    return { ws: ws };
-  }
-
-  function abaRateio(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Rateio por unidade", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 34, 16, 18, 22]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Rateio por unidade", 5);
-    var rt = (ctx && ctx.rateio) || { criterio: "fracao", unidades: [] }, igual = rt.criterio === "igual", un = rt.unidades && rt.unidades.length ? rt.unidades : null;
-    K.put(ws, r, 2, "Valor total da obra", { bold: true, fill: est.faixa }); var rV = r;
-    K.put(ws, r, 3, d.tot.precoVenda, { fmt: MOEDA, bold: true }); r++;
-    K.put(ws, r, 2, "Critério de rateio", { bold: true, fill: est.faixa }); K.put(ws, r, 3, igual ? "Partes iguais" : "Fração ideal", { bold: true }); r += 2;
-    K.head(ws, r, ["Nº", "UNIDADE", "FRAÇÃO IDEAL", "VALOR DA UNIDADE", ""]); var rh = r; r++;
-    var r1 = r, n = un ? un.length : 4;
-    for (var i = 0; i < n; i++) {
-      var u = un ? un[i] : null;
-      K.put(ws, r, 1, i + 1, { al: "center" });
-      if (u) K.put(ws, r, 2, u.nome); else K.entrada(ws, r, 2, null);
-      if (igual) K.put(ws, r, 3, { formula: "1/COUNTA($B$" + r1 + ":$B$" + (r1 + n - 1) + ")", result: u ? 1 / n : 0 }, { fmt: "0.0000%" });
-      else if (u) K.put(ws, r, 3, num(u.fracao), { fmt: "0.0000%" }); else K.entrada(ws, r, 3, null, "0.0000%");
-      K.put(ws, r, 4, { formula: "ROUND($C$" + rV + "*C" + r + ",2)", result: arr2(d.tot.precoVenda * (u ? (igual ? 1 / n : num(u.fracao)) : 0)) }, { fmt: MOEDA });
-      r++;
-    }
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-    K.put(ws, r, 3, { formula: "SUM(C" + r1 + ":C" + (r - 1) + ")", result: 1 }, { bold: true, fmt: "0.0000%", fill: est.faixa });
-    K.put(ws, r, 4, { formula: "SUM(D" + r1 + ":D" + (r - 1) + ")", result: 0 }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    K.put(ws, r + 1, 2, "Diferença de centavos", { italic: true, size: 9 }); K.put(ws, r + 1, 4, { formula: "$C$" + rV + "-D" + r, result: 0 }, { fmt: MOEDA, size: 9 });
-    K.put(ws, r + 2, 2, "Confere?", { italic: true, size: 9 }); K.put(ws, r + 2, 3, { formula: 'IF(ROUND(C' + r + ',6)=1,"a soma das frações fecha em 100%","AS FRAÇÕES NÃO SOMAM 100%")', result: "" }, { size: 9, bold: true });
-    if (!un) { ws.mergeCells(r + 4, 1, r + 4, 5); K.put(ws, r + 4, 1, "As unidades não foram informadas: preencha as linhas amarelas (nome e fração ideal). O rateio por unidade não vem do orçamento.", { borda: false, italic: true, cor: VERM, size: 9, wrap: true }); ws.getRow(r + 4).height = 30; }
-    return { ws: ws, linhaTotal: r, primeira: r1, ultima: r - 1 };
-  }
-
-  function abaComparativo(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Comparativo de opções", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 50, 18, 20, 18]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Comparativo de opções", 5);
-    var base = P.filter(function (E) { return !E.opcional; }), opc = P.filter(function (E) { return E.opcional; });
-    var totBase = arr2(base.reduce(function (a, E) { return a + E.preco; }, 0));
-    K.head(ws, r, ["Nº", "OPÇÃO", "VALOR DA OPÇÃO", "TOTAL COM A OPÇÃO", "DIFERENÇA"]); r++;
-    K.put(ws, r, 1, "", { al: "center" }); K.put(ws, r, 2, "Base (sem opcionais)", { bold: true }); K.put(ws, r, 3, totBase, { fmt: MOEDA });
-    K.put(ws, r, 4, totBase, { fmt: MOEDA, bold: true }); K.put(ws, r, 5, 0, { fmt: MOEDA }); var rB = r; r++;
-    if (!opc.length) { ws.mergeCells(r, 1, r, 5); K.put(ws, r, 1, "Este orçamento não tem etapas opcionais marcadas. Marque a etapa como opcional no orçamento para compará-la aqui.", { italic: true, borda: false, size: 9 }); r++; }
-    opc.forEach(function (E, i) {
-      K.put(ws, r, 1, i + 1, { al: "center" }); K.put(ws, r, 2, E.numero + " " + E.nome); K.put(ws, r, 3, E.preco, { fmt: MOEDA });
-      K.put(ws, r, 4, { formula: "$C$" + rB + "+C" + r, result: arr2(totBase + E.preco) }, { fmt: MOEDA }); K.put(ws, r, 5, { formula: "D" + r + "-$D$" + rB, result: E.preco }, { fmt: MOEDA }); r++;
-    });
-    if (opc.length > 1) {
-      var tOpc = arr2(opc.reduce(function (a, E) { return a + E.preco; }, 0));
-      K.put(ws, r, 2, "Todas as opções", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-      K.put(ws, r, 3, { formula: "SUM(C" + (rB + 1) + ":C" + (r - 1) + ")", result: tOpc }, { fmt: MOEDA, bold: true, fill: est.faixa });
-      K.put(ws, r, 4, { formula: "$C$" + rB + "+C" + r, result: arr2(totBase + tOpc) }, { fmt: MOEDA, bold: true, fill: est.faixa }); K.put(ws, r, 5, { formula: "D" + r + "-$D$" + rB, result: tOpc }, { fmt: MOEDA, bold: true, fill: est.faixa });
-    }
-    return { ws: ws };
-  }
-
-  function abaDesembolso(wb, d, ctx, K, est, perfil, cr) {
-    var ws = wb.addWorksheet("Desembolso mensal", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [8, 16, 18, 18, 14, 20]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Desembolso mensal", 6);
-    if (!cr || !cr.m) { ws.mergeCells(r, 1, r, 6); K.put(ws, r, 1, "PENDÊNCIA: sem cronograma elaborado não há desembolso mensal. " + ((cr && cr.erro) || ""), { cor: VERM, bold: true, borda: false, wrap: true }); return { ws: ws }; }
-    var f = cr.m.fin, rt = (ctx && ctx.rateio) || {}, nun = rt.unidades && rt.unidades.length ? rt.unidades.length : 0;
-    K.head(ws, r, ["Nº", "MÊS", "PARCELA (R$)", "ACUMULADO (R$)", "% ACUM.", nun && rt.criterio === "igual" ? "POR UNIDADE (PARTES IGUAIS)" : "% DO MÊS"]); var rh = r; r++;
-    var r1 = r, k;
-    for (k = 0; k < f.nMeses; k++) {
-      K.put(ws, r, 1, k + 1, { al: "center" }); K.put(ws, r, 2, f.rotulos[k] || (k + 1) + "º mês", { al: "center" }); K.put(ws, r, 3, f.totais[k].valor, { fmt: MOEDA });
-      K.put(ws, r, 4, { formula: "SUM($C$" + r1 + ":C" + r + ")", result: f.totais[k].acumValor }, { fmt: MOEDA });
-      K.put(ws, r, 5, { formula: "IFERROR(D" + r + "/$C$" + (r1 + f.nMeses) + ",0)", result: f.totais[k].acumPct / 100 }, { fmt: "0.00%" });
-      if (nun && rt.criterio === "igual") K.put(ws, r, 6, { formula: "ROUND(C" + r + "/" + nun + ",2)", result: arr2(f.totais[k].valor / nun) }, { fmt: MOEDA });
-      else K.put(ws, r, 6, { formula: "IFERROR(C" + r + "/$C$" + (r1 + f.nMeses) + ",0)", result: f.totais[k].pct / 100 }, { fmt: "0.00%" });
-      r++;
-    }
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa });
-    K.put(ws, r, 3, { formula: "SUM(C" + r1 + ":C" + (r - 1) + ")", result: f.total }, { bold: true, fmt: MOEDA, fill: est.faixa });
-    K.put(ws, r, 4, "", { fill: est.faixa }); K.put(ws, r, 5, "", { fill: est.faixa }); K.put(ws, r, 6, "", { fill: est.faixa });
-    ws.addConditionalFormatting({ ref: "C" + r1 + ":C" + (r - 1), rules: [{ type: "dataBar", priority: 1, gradient: false, showValue: true, cfvo: [{ type: "num", value: 0 }, { type: "max" }], color: { argb: est.acento } }] });
-    return { ws: ws, linhaTotal: r, primeira: r1 };
-  }
-
-  function abaImprevistos(wb, d, ctx, K, est, perfil) {
-    var ws = wb.addWorksheet("Imprevistos", { properties: { tabColor: { argb: VERM } } }), r;
-    K.largs(ws, [44, 20, 50]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Verba de imprevistos", 3);
-    var t = textoPerfil(perfil, ctx, "imprevistos");
-    if (t) { ws.mergeCells(r, 1, r, 3); K.put(ws, r, 1, preencher(t, mapaTexto(d, ctx)), { borda: false, wrap: true }); ws.getRow(r).height = 48; r += 2; }
-    K.put(ws, r, 1, "Total da obra (sem a verba)", { bold: true, fill: est.faixa }); K.put(ws, r, 2, d.tot.precoVenda, { fmt: MOEDA }); var rB = r; r++;
-    K.put(ws, r, 1, "Reserva para imprevistos (%)", { bold: true, fill: est.faixa });
-    K.entrada(ws, r, 2, ctx && ctx.imprevistosPct != null ? num(ctx.imprevistosPct) / 100 : null, "0.00%"); var rP = r;
-    K.put(ws, r, 3, ctx && ctx.imprevistosPct != null ? "" : "defina o percentual com o cliente", { borda: false, italic: true, cor: VERM, size: 9 }); r++;
-    K.put(ws, r, 1, "VERBA DE IMPREVISTOS (R$)", { bold: true, fill: "FFFEE2E2", cor: VERM, size: 11 });
-    K.put(ws, r, 2, { formula: "ROUND(B" + rB + "*N(B" + rP + "),2)", result: ctx && ctx.imprevistosPct != null ? arr2(d.tot.precoVenda * num(ctx.imprevistosPct) / 100) : 0 }, { fmt: MOEDA, bold: true, fill: "FFFEE2E2", cor: VERM, size: 11 }); var rV = r; r++;
-    K.put(ws, r, 1, "Total com a verba", { bold: true, fill: est.cab, cor: BRANCO }); K.put(ws, r, 2, { formula: "B" + rB + "+B" + rV, result: d.tot.precoVenda }, { fmt: MOEDA, bold: true, fill: est.cab, cor: BRANCO });
-    ws.mergeCells(r + 2, 1, r + 2, 3); K.put(ws, r + 2, 1, "A verba só é usada com a concordância do contratante, e o que não for gasto não é cobrado.", { borda: false, italic: true, size: 9 });
-    return { ws: ws, linhaVerba: rV };
-  }
-
-  function abaOpcionais(wb, d, ctx, K, est, perfil, P) {
-    var ws = wb.addWorksheet("Opcionais", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [9, 54, 8, 12, 16, 18]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Itens opcionais com subtotal", 6);
-    var opc = P.filter(function (E) { return E.opcional; }), avulsos = [];
-    P.forEach(function (E) { if (!E.opcional) E.itens.forEach(function (I) { if (I.opcional) avulsos.push(I); }); });
-    if (!opc.length && !avulsos.length) { ws.mergeCells(r, 1, r, 6); K.put(ws, r, 1, "Este orçamento não tem etapas nem itens opcionais marcados. Marque como opcional no orçamento para listá-los aqui, fora do preço-base.", { italic: true, borda: false, size: 9, wrap: true }); ws.getRow(r).height = 30; return { ws: ws }; }
-    K.head(ws, r, ["ITEM", "DESCRIÇÃO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL"]); r++;
-    var subs = [];
-    opc.forEach(function (E) {
-      K.faixa(ws, r, 6, E.numero + "  " + E.nome + "  (opcional)", est.acento); r++; var f1 = r;
-      E.itens.forEach(function (I) { K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao, { wrap: true }); K.put(ws, r, 3, I.unidade, { al: "center" }); K.put(ws, r, 4, I.quantidade, { fmt: NUM }); K.put(ws, r, 5, I.pu, { fmt: MOEDA }); K.put(ws, r, 6, I.total, { fmt: MOEDA }); r++; });
-      K.put(ws, r, 2, "Subtotal — " + E.nome, { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa }); for (var c = 3; c <= 5; c++) K.put(ws, r, c, "", { fill: est.faixa });
-      K.put(ws, r, 6, { formula: "SUM(F" + f1 + ":F" + (r - 1) + ")", result: E.preco }, { bold: true, fmt: MOEDA, fill: est.faixa }); subs.push(r); r++;
-    });
-    if (avulsos.length) {
-      K.faixa(ws, r, 6, "Itens opcionais dentro de etapas do preço-base", est.acento); r++; var f2 = r;
-      avulsos.forEach(function (I) { K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao, { wrap: true }); K.put(ws, r, 3, I.unidade, { al: "center" }); K.put(ws, r, 4, I.quantidade, { fmt: NUM }); K.put(ws, r, 5, I.pu, { fmt: MOEDA }); K.put(ws, r, 6, I.total, { fmt: MOEDA }); r++; });
-      K.put(ws, r, 2, "Subtotal — itens opcionais avulsos", { bold: true, fill: est.faixa }); K.put(ws, r, 1, "", { fill: est.faixa }); for (var c3 = 3; c3 <= 5; c3++) K.put(ws, r, c3, "", { fill: est.faixa });
-      K.put(ws, r, 6, { formula: "SUM(F" + f2 + ":F" + (r - 1) + ")", result: 0 }, { bold: true, fmt: MOEDA, fill: est.faixa }); subs.push(r); r++;
-    }
-    return { ws: ws, subtotais: subs };
-  }
-
-  function abaItensAvulsos(wb, d, ctx, K, est, perfil, P) {
-    /* reforma: a lista corrida de serviços, sem agrupar por etapa */
-    var ws = wb.addWorksheet("Itens avulsos", { properties: { tabColor: { argb: est.aba } } }), r;
-    K.largs(ws, [9, 54, 8, 12, 16, 18, 24]);
-    r = cabecalho(wb, ws, K, est, d, ctx, "Serviços da reforma (itens avulsos)", 7);
-    K.head(ws, r, ["ITEM", "SERVIÇO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL", "ETAPA"]); var rh = r; r++;
-    var r1 = r;
-    P.forEach(function (E) { E.itens.forEach(function (I, k) {
-      K.put(ws, r, 1, I.numero, { al: "center" }); K.put(ws, r, 2, I.descricao, { wrap: true }); K.put(ws, r, 3, I.unidade, { al: "center" }); K.put(ws, r, 4, I.quantidade, { fmt: NUM });
-      K.put(ws, r, 5, I.pu, { fmt: MOEDA }); K.put(ws, r, 6, I.total, { fmt: MOEDA }); K.put(ws, r, 7, E.nome + (I.opcional || E.opcional ? " (opcional)" : ""), { size: 9 }); r++;
-    }); });
-    K.put(ws, r, 2, "TOTAL", { bold: true, fill: est.cab, cor: BRANCO }); K.put(ws, r, 6, { formula: "SUM(F" + r1 + ":F" + (r - 1) + ")", result: d.tot.precoVenda }, { bold: true, fmt: MOEDA, fill: est.cab, cor: BRANCO });
-    ws.views = [{ state: "frozen", ySplit: rh }];
-    return { ws: ws, linhaTotal: r };
-  }
-
-  function construirPerfil(ExcelJS, perfil, d, ctx) {
-    var est0 = ESTETICA[perfil], est = Object.assign({}, est0);
-    if (est.empresa && ctx && ctx.empresa) {   /* residencial & cia.: as cores da empresa, quando ela as tem */
-      var c1 = hex8(ctx.empresa.corPrimaria), c2 = hex8(ctx.empresa.corSecundaria);
-      if (c1) est.cab = c1; if (c2) est.acento = c2;
-      if (c1 || c2) { est.faixa = "FFE2E8F0"; est.zebra = "FFF8FAFC"; est.borda = "FFCBD5E1"; }   /* cores da empresa: neutros no resto, sem brigar com o verde/laranja do perfil */
-    }
-    var K = kit(est), wb = new ExcelJS.Workbook(), out = { wb: wb, abas: {} }, P = precos(d), L = function (id) { return ligada(perfil, ctx, id); };
-    wb.creator = s((ctx && ctx.empresa && ctx.empresa.nome) || d.emp && d.emp.nome) || "OrçaPRO"; wb.created = new Date();
-    var rot = { residencial: "Proposta — obra residencial", comercial: "Proposta — obra comercial", industrial: "Proposta — obra industrial", condominio: "Proposta — condomínio", reforma: "Proposta — reforma" }[perfil];
-    var resumo = (L("resumo") || L("capa")) ? abaResumo(wb, d, ctx, K, est, perfil, P, rot) : null, resEt = null, itens = null;
-    if (L("resumoEtapas")) resEt = abaResumoEtapas(wb, d, ctx, K, est, perfil, P);
-    if (resumo) { resumo.ws.getCell(resumo.linhaTotal, 2).value = resEt ? { formula: "'Resumo por etapa'!C" + resEt.linhaTotal, result: d.tot.precoVenda } : d.tot.precoVenda; }
-    if (L("sintetico")) itens = abaItens(wb, d, ctx, K, est, perfil, P, perfil === "industrial" ? { nome: "Itens e medição", titulo: "Itens e critério de medição", criterio: L("criterioMedicao") } : (perfil === "reforma" ? { nome: "Itens por etapa" } : {}));
-    if (perfil === "industrial" && itens) {
-      /* mobilização/desmobilização logo abaixo do total dos itens */
-      abaMobilizacao(itens.ws, d, K, est, P, itens.linhaTotal + 2);
-    }
-    var cr = null;
-    if (perfil === "reforma" && L("sintetico")) out.abas.avulsos = abaItensAvulsos(wb, d, ctx, K, est, perfil, P);
-    if (perfil === "comercial" && L("custoM2")) out.abas.custoM2 = abaCustoM2(wb, d, ctx, K, est, perfil, P);
-    if (perfil === "industrial" && L("equipamentos")) out.abas.equipamentos = abaEquipamentos(wb, d, ctx, K, est, perfil);
-    if (perfil === "industrial" && L("seguranca")) out.abas.seguranca = abaSeguranca(wb, d, ctx, K, est, perfil);
-    if (L("condicoesPagamento")) out.abas.pagamento = abaPagamento(wb, d, ctx, K, est, perfil, P);
-    if (L("incluso") || L("premissas") || L("garantias")) out.abas.incluso = abaIncluso(wb, d, ctx, K, est, perfil, P);
-    if (perfil === "condominio" && L("rateio")) out.abas.rateio = abaRateio(wb, d, ctx, K, est, perfil, P);
-    if (perfil === "condominio" && L("comparativo")) out.abas.comparativo = abaComparativo(wb, d, ctx, K, est, perfil, P);
-    if (perfil === "reforma" && L("imprevistos")) out.abas.imprevistos = abaImprevistos(wb, d, ctx, K, est, perfil);
-    if (perfil === "reforma" && L("opcionais")) out.abas.opcionais = abaOpcionais(wb, d, ctx, K, est, perfil, P);
-    if (L("cronograma") || (perfil === "condominio" && L("desembolso"))) {
-      var padrao = (dep("CronoEstilo").PADRAO_PERFIL || {})[perfil] || "simples";
-      if (L("cronograma")) { out.abas.cronograma = abaCronograma(wb, d, ctx, K, est, perfil, padrao); cr = out.abas.cronograma; }
-      if (perfil === "condominio" && L("desembolso")) out.abas.desembolso = abaDesembolso(wb, d, ctx, K, est, perfil, cr || cronoDe(d, Object.assign({}, ctx, { estiloCronograma: "simples" }), "simples"));
-    }
-    out.abas.resumo = resumo; out.abas.resumoEtapas = resEt; out.abas.itens = itens; out.precos = P;
-    return out;
-  }
-
-  /* ---------------------------------------------------------------------
-   * API
-   * ctx: { orc, secoes:{id:false}, ligadas:{id:bool}, estiloCronograma, textos, empresa, logo, hoje, avanco, prazoTexto, validadeDias, representante,
-   *        teto, regraArredondamento, itensObrigatorios, areaM2, equipamentos, rateio:{criterio,unidades}, imprevistosPct, ... }
-   * construir devolve { wb, ... } (testável); gerar devolve Promise<Blob|Buffer>.
-   * --------------------------------------------------------------------- */
-  function construir(ExcelJS, perfil, d, ctx) {
-    if (!ESTETICA[perfil]) throw new Error("Perfil sem planilha: " + s(perfil));
-    ctx = ctx || {};
-    var o = (perfil === "prefeitura" || perfil === "edital") ? construirOficial(ExcelJS, perfil, d, ctx) : construirPerfil(ExcelJS, perfil, d, ctx);
-    o.perfil = perfil;
-    return o;
-  }
-  function abas(wb) { var a = []; wb.eachSheet(function (ws) { a.push(ws.name); }); return a; }
-  function gerar(ExcelJS, perfil, d, ctx) {
-    var o = construir(ExcelJS, perfil, d, ctx);
-    o.wb.calcProperties = { fullCalcOnLoad: true };
-    return Promise.resolve(o.wb.xlsx.writeBuffer()).then(function (buf) {
-      return typeof Blob !== "undefined" ? new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }) : buf;
-    });
-  }
-
-  var SaidasXls = { ESTETICA: ESTETICA, construir: construir, gerar: gerar, abas: abas, extenso: extenso, precos: precos, nomeAba: nomeAba, preencher: preencher };
-  global.SaidasXls = SaidasXls;
-  if (typeof module !== "undefined" && module.exports) module.exports = SaidasXls;
+/*RA:81a7225d602e2e34975bef2ef2387bc1:f7c3fe47d766b0bb175fe2259c6b6341*/
+(function (a) {
+"use strict";
+var b = {
+prefeitura: { fonte: "Arial", cab: "FF262626", acento: "FF595959", faixa: "FFD9D9D9", zebra: "FFF2F2F2", borda: "FFA6A6A6", aba: "FF7F7F7F", logo: false, sobrio: true },
+edital: { fonte: "Arial", cab: "FF262626", acento: "FF595959", faixa: "FFD9D9D9", zebra: "FFF2F2F2", borda: "FFA6A6A6", aba: "FF7F7F7F", logo: false, sobrio: true },
+residencial: { fonte: "Calibri", cab: "FF0F2740", acento: "FF1858A8", faixa: "FFE2E8F0", zebra: "FFF8FAFC", borda: "FFCBD5E1", aba: "FF1858A8", logo: true, empresa: true },
+comercial: { fonte: "Calibri", cab: "FF1F2937", acento: "FF0E7490", faixa: "FFE2E8F0", zebra: "FFF8FAFC", borda: "FFCBD5E1", aba: "FF0E7490", logo: true, empresa: true },
+industrial: { fonte: "Arial", cab: "FF1F3864", acento: "FFC55A11", faixa: "FFD6DCE5", zebra: "FFF2F2F2", borda: "FFADB9CA", aba: "FFC55A11", logo: true, empresa: true },
+condominio: { fonte: "Calibri", cab: "FF14532D", acento: "FF15803D", faixa: "FFDCFCE7", zebra: "FFF7FEF9", borda: "FFBBF7D0", aba: "FF15803D", logo: true, empresa: true },
+reforma: { fonte: "Calibri", cab: "FF7C2D12", acento: "FFC2410C", faixa: "FFFFEDD5", zebra: "FFFFFAF5", borda: "FFFED7AA", aba: "FFC2410C", logo: true, empresa: true }
+};
+var c = "FFFFF2CC", d = "FFC00000", e = "FFFFFFFF";
+var f = '"R$" #,##0.00', g = '0.00"%"', h = "#,##0.00";
+function i(ea) { return String(ea == null ? "" : ea); }
+function j(ea) { var fa = Number(ea); return isFinite(fa) ? fa : 0; }
+function k(ea) { return Math.round(j(ea) * 100 + (ea < 0 ? -1e-9 : 1e-9)) / 100; }
+function l(ea) { return i(ea).replace(/[:\\\/?*\[\]]/g, "-").slice(0, 31); }
+function m(ea) { var fa = ""; while (ea > 0) { var ga = (ea - 1) % 26; fa = String.fromCharCode(65 + ga) + fa; ea = Math.floor((ea - 1) / 26); } return fa; }
+function n(ea) {
+if (a[ea]) return a[ea];
+var fa = { OrcamentoReferencia: "orcref", OrcamentoReferenciaXls: "orcrefxls", CronoEstilo: "cronoestilo", Saidas: "saidas" }[ea];
+try { if (typeof require === "function" && fa) return require("./" + fa + ".js"); } catch (ga) { }
+return null;
+}
+function o(ea) { ea = i(ea).replace("#", "").toUpperCase(); return /^[0-9A-F]{6}$/.test(ea) ? "FF" + ea : ""; }
+var p = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+var q = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+var r = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+function s(ea) {
+if (ea === 100) return "cem";
+var fa = Math.floor(ea / 100), ga = ea % 100, ha = [];
+if (fa) ha.push(r[fa]);
+if (ga) { if (ga < 20) ha.push(p[ga]); else { var ia = Math.floor(ga / 10), ja = ga % 10; ha.push(q[ia] + (ja ? " e " + p[ja] : "")); } }
+return ha.join(" e ");
+}
+function t(ea) {
+if (ea === 0) return "zero";
+var fa = [], ga = [["", ""], ["mil", "mil"], ["milhão", "milhões"], ["bilhão", "bilhões"]], ha = 0, ia = ea;
+while (ia > 0 && ha < 4) { fa.push(ia % 1000); ia = Math.floor(ia / 1000); ha++; }
+var ja = [];
+for (var ka = fa.length - 1; ka >= 0; ka--) {
+var la = fa[ka]; if (!la) continue;
+var ma = ka === 1 ? (la === 1 ? "mil" : s(la) + " mil") : (ka === 0 ? s(la) : s(la) + " " + (la === 1 ? ga[ka][0] : ga[ka][1]));
+ja.push({ t: ma, g: la, k: ka });
+}
+var na = "";
+ja.forEach(function (oa, pa) {
+if (pa === 0) { na = oa.t; return; }
+var qa = pa === ja.length - 1;
+na += (qa && (oa.g < 100 || oa.g % 100 === 0) ? " e " : " ") + oa.t;
+});
+return na;
+}
+function u(ea) {
+var fa = Math.round(j(ea) * 100), ga = Math.floor(fa / 100), ha = fa % 100, ia = [];
+if (ga > 0) ia.push(t(ga) + (ga % 1000000 === 0 ? " de reais" : (ga === 1 ? " real" : " reais")));
+if (ha > 0) ia.push(t(ha) + (ha === 1 ? " centavo" : " centavos"));
+if (!ia.length) return "zero real";
+return ia.join(" e ");
+}
+function v(ea) {
+var fa = {};
+function ga(ha) { return { type: "pattern", pattern: "solid", fgColor: { argb: ha } }; }
+fa.fillS = ga;
+fa.borda = function () { var ha = { style: "thin", color: { argb: ea.borda } }; return { top: ha, left: ha, bottom: ha, right: ha }; };
+fa.put = function (ha, ia, ja, ka, la) {
+la = la || {};
+var ma = ha.getCell(ia, ja); if (ka !== undefined) ma.value = ka;
+ma.font = { name: ea.fonte, size: la.size || 10, bold: !!la.bold, italic: !!la.italic, color: la.cor ? { argb: la.cor } : undefined };
+if (la.fmt) ma.numFmt = la.fmt;
+if (la.fill) ma.fill = ga(la.fill);
+if (la.borda !== false) ma.border = fa.borda();
+if (la.al || la.wrap) ma.alignment = { horizontal: la.al, vertical: la.wrap ? "top" : "middle", wrapText: !!la.wrap };
+if (la.livre) ma.protection = { locked: false };
+return ma;
+};
+fa.head = function (ha, ia, ja, ka) {
+ja.forEach(function (la, ma) { fa.put(ha, ia, (ka || 1) + ma, la, { bold: true, fill: ea.cab, cor: e, al: "center", size: 9, wrap: false }).alignment = { horizontal: "center", vertical: "middle", wrapText: true }; });
+ha.getRow(ia).height = 26;
+};
+fa.faixa = function (ha, ia, ja, ka, la) {
+ha.mergeCells(ia, 1, ia, ja); fa.put(ha, ia, 1, ka, { bold: true, fill: la || ea.acento, cor: e });
+};
+fa.largs = function (ha, ia) { ia.forEach(function (ja, ka) { ha.getColumn(ka + 1).width = ja; }); };
+fa.entrada = function (ha, ia, ja, ka, la) { return fa.put(ha, ia, ja, ka, { fill: c, fmt: la, livre: true }); };
+return fa;
+}
+function w(ea) {
+var fa = i(ea.cab.local) || "[PREENCHER: local]", ga = i(ea.cab.uf);
+var ha = fa.replace(/\s+$/, ""), ia = ga && ha.slice(-ga.length).toUpperCase() === ga.toUpperCase() && /[\/-]\s*$/.test(ha.slice(0, ha.length - ga.length));
+return ga && !ia ? fa + "/" + ga : fa;
+}
+function x(ea, fa, ga, ha, ia, ja, ka, la) {
+var ma = (ja && ja.empresa) || ia.emp || {}, na = 1;
+fa.mergeCells(na, 1, na, la); ga.put(fa, na, 1, i(ma.nome) || "[EMPRESA]", { bold: true, size: 13, cor: ha.cab, borda: false });
+if (ha.logo && ja && ja.logo && /^data:image\/(png|jpeg);base64,/.test(ja.logo)) {
+try {
+var oa = ea.addImage({ base64: ja.logo, extension: /jpeg/.test(ja.logo.slice(0, 20)) ? "jpeg" : "png" });
+fa.addImage(oa, { tl: { col: Math.max(0, la - 1.6), row: 0 }, ext: { width: 90, height: 40 } });
+} catch (ra) { }
+}
+fa.getRow(1).height = 32;
+fa.mergeCells(2, 1, 2, la); ga.put(fa, 2, 1, ka, { bold: true, size: 12, borda: false });
+fa.mergeCells(3, 1, 3, la);
+ga.put(fa, 3, 1, "Obra: " + (ia.cab.obra || "[PREENCHER: obra]") + "  ·  Local: " + w(ia) + "  ·  Orçamento " + i(ia.cab.numero), { size: 9, cor: "FF475569", borda: false });
+fa.mergeCells(4, 1, 4, la); ga.put(fa, 4, 1, "", { borda: false, size: 4 });
+var pa = fa.getRow(4); pa.height = 4;
+for (var qa = 1; qa <= la; qa++) fa.getCell(4, qa).fill = ga.fillS(ha.acento);
+return 6;
+}
+function y(ea, fa) {
+var ga = n("OrcamentoReferencia");
+if (ga && ga.alocarCentavos) return ga.alocarCentavos(ea, fa);
+var ha = ea.reduce(function (ka, la) { return ka + la; }, 0), ia = [], ja = 0;
+ea.forEach(function (ka, la) { var ma = la === ea.length - 1 ? k(fa - ja) : k(ha > 0 ? fa * ka / ha : 0); ia.push(ma); ja = k(ja + ma); });
+return ia;
+}
+function z(ea) {
+var fa = [];
+if (ea.bdiNoPU) {
+ea.etapas.forEach(function (ha) { fa.push({ idx: ha.idx, numero: ha.numero, nome: ha.nome, opcional: ha.opcional, preco: ha.total, itens: ha.itens.map(function (ia) { return { numero: ia.numero, codigo: ia.codigo, fonte: ia.fonte, descricao: ia.descricao, unidade: ia.unidade, quantidade: ia.quantidade, pu: ia.pu, total: ia.pt, opcional: ia.opcional, id: ia.id }; }) }); });
+} else {
+var ga = y(ea.etapas.map(function (ha) { return ha.custo; }), ea.tot.precoVenda);
+ea.etapas.forEach(function (ha, ia) {
+var ja = y(ha.itens.map(function (ka) { return ka.ct; }), ga[ia]);
+fa.push({ idx: ha.idx, numero: ha.numero, nome: ha.nome, opcional: ha.opcional, preco: ga[ia], itens: ha.itens.map(function (ka, la) { return { numero: ka.numero, codigo: ka.codigo, fonte: ka.fonte, descricao: ka.descricao, unidade: ka.unidade, quantidade: ka.quantidade, pu: ka.quantidade > 0 ? k(ja[la] / ka.quantidade) : 0, total: ja[la], opcional: ka.opcional, id: ka.id }; }) });
+});
+}
+return fa;
+}
+function A(ea, fa, ga) {
+var ha = n("CronoEstilo"), ia = (fa && fa.estiloCronograma) || ga;
+if (!ha || !ha.estiloValido(ia)) return { erro: "Estilo de cronograma desconhecido." };
+if (!fa || !fa.orc) return { erro: "O orçamento não foi passado ao gerador de cronograma." };
+var ja = []; ea.etapas.forEach(function (la) { ja[la.idx] = la.total; });
+var ka = ha.modelo(fa.orc, { atividades: ia === "gantt", hoje: fa.hoje, avanco: fa.avanco, valores: ja.some(function (la) { return la == null; }) ? undefined : ja });
+if (!ka.ok) return { erro: ka.erro };
+return { m: ka, estilo: ia };
+}
+function B(ea, fa, ga) {
+var ha = n("Saidas"), ia = ha ? ha.perfil(ea) : null;
+if (fa && fa.secoes && fa.secoes[ga] === false) return false;
+if (fa && fa.ligadas && fa.ligadas[ga] !== undefined) return fa.ligadas[ga] === true;
+return !!(ia && ia.secoes.indexOf(ga) >= 0);
+}
+function C(ea, fa, ga) {
+var ha = n("Saidas"), ia = ha ? ha.perfil(ea) : null, ja = fa && fa.textos && fa.textos[ga];
+if (ja != null && ja !== "") return i(ja);
+if (ia) for (var ka = 0; ka < ia.parametros.length; ka++) if (ia.parametros[ka].id === ga) return ia.parametros[ka].padrao;
+return "";
+}
+function D(ea, fa) {
+return i(ea).replace(/\{([^}]+)\}/g, function (ga, ha) { return fa && fa[ha] != null && fa[ha] !== "" ? i(fa[ha]) : "[a informar: " + ha + "]"; });
+}
+function E(ea, fa) {
+var ga = ea.rt || {};
+return { "data-base": ea.cab.dataBase, regime: ea.cab.regime, prazo: fa && fa.prazoTexto, validade: fa && fa.validadeDias, representante: fa && fa.representante, "criterio-arredondamento": ea.cab.arredondamento,
+"dias-pagamento": fa && fa.diasPagamento, "garantia-solidez": fa && fa.garantiaSolidez, "garantia-acabamentos": fa && fa.garantiaAcabamentos, horario: fa && fa.horario, antecedencia: fa && fa.antecedencia,
+"criterio-rateio": fa && fa.rateio && (fa.rateio.criterio === "igual" ? "partes iguais entre as unidades" : "fração ideal"), "data-visita": fa && fa.dataVisita, "rt.nome": ga.nome };
+}
+function F(ea, fa) {
+var ga = { "FF0F2740": fa.cab, "FF1858A8": fa.acento, "FFF1F5F9": fa.zebra, "FFE2E8F0": fa.faixa, "FFCBD5E1": fa.borda };
+ea.eachSheet(function (ha) {
+if (ha.properties && ha.properties.tabColor && ha.properties.tabColor.argb !== d) ha.properties.tabColor = { argb: fa.aba };
+ha.eachRow({ includeEmpty: false }, function (ia) {
+ia.eachCell({ includeEmpty: false }, function (ja) {
+var ka = ja.font || {}; ja.font = Object.assign({}, ka, { name: fa.fonte });
+if (ja.fill && ja.fill.fgColor && ga[ja.fill.fgColor.argb]) ja.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ga[ja.fill.fgColor.argb] } };
+if (ja.font.color && ga[ja.font.color.argb]) ja.font = Object.assign({}, ja.font, { color: { argb: ga[ja.font.color.argb] } });
+if (ja.border) { var la = {}; ["top", "left", "bottom", "right"].forEach(function (ma) { var na = ja.border[ma]; if (na) la[ma] = { style: na.style, color: { argb: na.color && ga[na.color.argb] ? ga[na.color.argb] : (na.color && na.color.argb) || fa.borda } }; }); ja.border = la; }
+});
+});
+});
+}
+function G(ea) {
+var fa = 0; ea.eachRow(function (ga, ha) { if (i(ga.getCell(1).value) === "TOTAL GERAL") fa = ha; });
+return fa;
+}
+function H(ea, fa, ga, ha, ia, ja) {
+var ka = ea.getWorksheet("Cronograma"); if (!ka) return { aviso: "" };
+var la = A(fa, ga, "oficial");
+if (la.erro) return { aviso: la.erro };
+var ma = ka.orderNo; ea.removeWorksheet(ka.id);
+var na = ea.addWorksheet("Cronograma", { properties: { tabColor: { argb: ia.aba } } });
+na.orderNo = ma;
+var oa = n("CronoEstilo"), pa = fa.rt || {};
+var qa = oa.xlsx(na, la.m, la.estilo, { fonte: ia.fonte, cabCor: ia.cab, corBarra: "#595959", hoje: ga && ga.hoje, titulo: "Cronograma " + (la.estilo === "oficial" ? "físico-financeiro" : la.estilo) + " — " + (fa.cab.obra || ""), rt: { nome: pa.nome, registro: pa.registro, art: fa.art && fa.art.numero, tipoArt: fa.art && fa.art.tipo } });
+return { ws: na, m: la.m, estilo: la.estilo, ref: qa };
+}
+function I(ea, fa, ga, ha) {
+var ia = n("OrcamentoReferenciaXls"), ja = b[fa], ka = v(ja), la = {};
+["bdi", "encargos", "curvaAbc", "cronograma", "memoriaCalculo", "cotacoes", "declaracoes", "pendencias"].forEach(function (wa) { if (!B(fa, ha, wa)) la[wa] = false; });
+var ma = ia.construir(ea, ga, la), na = ma.getWorksheet("Resumo"), oa = { wb: ma };
+var pa = G(na);
+var qa = na.rowCount + 2;
+var ra = ga.bdiNoPU ? ga.tot.precoVenda : ga.tot.precoVenda;
+na.getCell(qa, 1).value = "Valor total por extenso"; na.getCell(qa, 1).font = { bold: true };
+na.mergeCells(qa, 2, qa, 2); na.getCell(qa, 2).value = u(ra); na.getCell(qa, 2).alignment = { wrapText: true, vertical: "top" }; na.getRow(qa).height = 30;
+oa.extenso = u(ra); oa.linhaTotal = pa;
+if (fa === "edital") {
+var sa = ha && ha.validadeDias, ta = ha && ha.prazoTexto, ua = qa + 1;
+na.getCell(ua, 1).value = "Validade da proposta"; na.getCell(ua, 1).font = { bold: true }; na.getCell(ua, 2).value = sa ? sa + " dias" : "{validade}";
+na.getCell(ua + 1, 1).value = "Prazo de execução"; na.getCell(ua + 1, 1).font = { bold: true }; na.getCell(ua + 1, 2).value = ta || "{prazo}";
+}
+var va = B(fa, ha, "cronograma") ? H(ma, ga, ha, ka, ja, fa) : { aviso: "" };
+oa.cronograma = va; oa.aviso = va.aviso;
+if (ja.sobrio) F(ma, ja);
+if (fa === "edital") {
+if (B(fa, ha, "carta")) J(ma, ga, ha, ka, ja, fa, oa);
+if (B(fa, ha, "conferencia")) K(ma, ga, ha, ka, ja, fa, oa);
+}
+return oa;
+}
+function J(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Carta-proposta", { properties: { tabColor: { argb: ia.aba } } }), ma = (ga && ga.empresa) || fa.emp || {};
+la.orderNo = -1;
+ha.largs(la, [26, 80]);
+var na = 1;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, i(ma.nome) || "[EMPRESA]", { bold: true, size: 13, borda: false }); na++;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, "CARTA-PROPOSTA", { bold: true, size: 12, borda: false }); na += 2;
+var oa = [["À", fa.cab.orgao || "[PREENCHER: órgão]"], ["Processo", fa.cab.processo || "—"], ["Objeto", fa.cab.objeto || "[PREENCHER: objeto]"]];
+oa.forEach(function (qa) { ha.put(la, na, 1, qa[0], { bold: true, fill: ia.faixa }); ha.put(la, na, 2, qa[1], { wrap: true }); na++; });
+na++;
+var pa = E(fa, ga);
+la.mergeCells(na, 1, na, 2);
+ha.put(la, na, 1, "Apresentamos nossa proposta para execução do objeto acima, pelo valor global de:", { borda: false, wrap: true }); la.getRow(na).height = 30; na++;
+ha.put(la, na, 1, "Valor global", { bold: true, fill: ia.faixa });
+ha.put(la, na, 2, { formula: "Resumo!B" + ka.linhaTotal, result: fa.tot.precoVenda }, { bold: true, fmt: f, al: "left" }); na++;
+ha.put(la, na, 1, "Por extenso", { bold: true, fill: ia.faixa }); ha.put(la, na, 2, ka.extenso, { wrap: true }); la.getRow(na).height = 30; na++;
+na++;
+["validade", "prazo", "representante"].forEach(function (qa) {
+var ra = C(ja, ga, qa); if (!ra) return;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, D(ra, pa), { borda: false, wrap: true }); la.getRow(na).height = 32; na++;
+});
+na += 2;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, "_____________________________________", { borda: false }); na++;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, (ga && ga.representante) || "{representante}", { borda: false, bold: true }); na++;
+la.mergeCells(na, 1, na, 2); ha.put(la, na, 1, i(ma.nome) || "[EMPRESA]", { borda: false }); na++;
+return la;
+}
+function K(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Conferência", { properties: { tabColor: { argb: ia.aba } } }), ma = ea.getWorksheet("Sintética"), na = 1;
+ha.largs(la, [10, 50, 14, 16, 16, 16, 16]);
+la.mergeCells(na, 1, na, 7); ha.put(la, na, 1, "Conferência da proposta — preço global × teto do edital", { bold: true, size: 12, borda: false }); na += 2;
+var oa = fa.modo === "truncar2" || fa.modo === "arred2truncpu" ? "TRUNCAR" : "ARREDONDAR";
+ha.put(la, na, 1, "Regra", { bold: true, fill: ia.faixa }); la.mergeCells(na, 1, na, 2);
+var pa = na; ha.entrada(la, na, 3, (ga && ga.regraArredondamento) || oa);
+la.getCell(na, 3).dataValidation = { type: "list", allowBlank: false, formulae: ['"TRUNCAR,ARREDONDAR"'] };
+ha.put(la, na, 4, "Escolha TRUNCAR ou ARREDONDAR: o preço global da linha abaixo segue a regra do edital.", { borda: false, size: 9, italic: true }); na++;
+ha.put(la, na, 1, "Teto do edital", { bold: true, fill: ia.faixa }); la.mergeCells(na, 1, na, 2);
+var qa = na; ha.entrada(la, na, 3, ga && ga.teto != null ? j(ga.teto) : null, f);
+ha.put(la, na, 4, ga && ga.teto != null ? "" : "informe o valor máximo do edital", { borda: false, size: 9, italic: true, cor: d }); na++;
+var ra = na, sa = na + 1, ta = na + 2, ua = na + 3, va = na + 4, wa = na + 5;
+na += 7;
+ha.head(la, na, ["ITEM", "DESCRIÇÃO", "QUANT.", "PREÇO UNIT.", "TRUNCADO", "ARREDONDADO", "OBRIGATÓRIO?"]); var xa = na; na++;
+var ya = {};
+if (ma) ma.eachRow(function (Da, Ea) { ya[i(Da.getCell(1).value)] = Ea; });
+var za = (ga && ga.itensObrigatorios) || [], Aa = na;
+fa.itens.forEach(function (Da) {
+var Ea = ya[Da.numero]; if (!Ea) return;
+ha.put(la, na, 1, Da.numero, { al: "center" }); ha.put(la, na, 2, Da.descricao);
+ha.put(la, na, 3, { formula: "Sintética!F" + Ea, result: Da.quantidade }, { fmt: h });
+ha.put(la, na, 4, { formula: "Sintética!I" + Ea, result: Da.pu }, { fmt: f });
+ha.put(la, na, 5, { formula: "TRUNC(C" + na + "*D" + na + ",2)", result: Math.trunc(Da.quantidade * Da.pu * 100 + 1e-7) / 100 }, { fmt: f });
+ha.put(la, na, 6, { formula: "ROUND(C" + na + "*D" + na + ",2)", result: k(Da.quantidade * Da.pu) }, { fmt: f });
+var Fa = za.indexOf(Da.codigo) >= 0 || za.indexOf(Da.numero) >= 0;
+ha.put(la, na, 7, Fa ? "sim" : "", { al: "center" });
+na++;
+});
+var Ba = na - 1;
+var Ca = za.filter(function (Da) { return !fa.itens.some(function (Ea) { return Ea.codigo === Da || Ea.numero === Da; }); });
+ha.put(la, ra, 1, "Soma truncada", { bold: true, fill: ia.faixa }); la.mergeCells(ra, 1, ra, 2); ha.put(la, ra, 3, { formula: "SUM(E" + Aa + ":E" + Ba + ")", result: 0 }, { fmt: f });
+ha.put(la, sa, 1, "Soma arredondada", { bold: true, fill: ia.faixa }); la.mergeCells(sa, 1, sa, 2); ha.put(la, sa, 3, { formula: "SUM(F" + Aa + ":F" + Ba + ")", result: 0 }, { fmt: f });
+ha.put(la, ta, 1, "Preço global pela regra", { bold: true, fill: ia.faixa }); la.mergeCells(ta, 1, ta, 2);
+ha.put(la, ta, 3, { formula: 'IF(C' + pa + '="TRUNCAR",C' + ra + ',C' + sa + ')', result: fa.tot.precoVenda }, { fmt: f, bold: true });
+ha.put(la, ua, 1, "Teto − preço global", { bold: true, fill: ia.faixa }); la.mergeCells(ua, 1, ua, 2);
+ha.put(la, ua, 3, { formula: 'IF(C' + qa + '="","informe o teto",C' + qa + '-C' + ta + ')', result: "informe o teto" }, { fmt: f });
+ha.put(la, va, 1, "Situação", { bold: true, fill: ia.faixa }); la.mergeCells(va, 1, va, 2);
+ha.put(la, va, 3, { formula: 'IF(C' + qa + '="","sem teto informado",IF(C' + ta + '<=C' + qa + ',"dentro do teto","ACIMA DO TETO"))', result: "sem teto informado" }, { bold: true });
+ha.put(la, wa, 1, "Total da Sintética", { bold: true, fill: ia.faixa }); la.mergeCells(wa, 1, wa, 2);
+ha.put(la, wa, 3, { formula: "Resumo!B" + ka.linhaTotal, result: fa.tot.precoVenda }, { fmt: f });
+if (Ca.length) { na++; la.mergeCells(na, 1, na, 7); ha.put(la, na, 1, "ITENS OBRIGATÓRIOS AUSENTES DA PLANILHA: " + Ca.join(", "), { bold: true, cor: d, borda: false }); }
+la.views = [{ state: "frozen", ySplit: xa }];
+ka.conferencia = { ws: la, ausentes: Ca, linhaGlobal: ta, linhaTeto: qa, linhaRegra: pa, primeiraLinha: Aa, ultimaLinha: Ba };
+return la;
+}
+function L(ea, fa, ga, ha, ia, ja, ka, la) {
+var ma = ea.addWorksheet("Resumo", { properties: { tabColor: { argb: ia.aba } } }), na;
+ha.largs(ma, [34, 60]);
+na = x(ea, ma, ha, ia, fa, ga, la, 2);
+var oa = fa.cab.orgao || "[PREENCHER: cliente]", pa = [["Cliente", oa], ["Obra", fa.cab.obra || "[PREENCHER: obra]"], ["Local", w(fa)], ["Orçamento nº", fa.cab.numero], ["Data-base", fa.cab.dataBase || "não informada"],
+["Prazo de execução", (ga && ga.prazoTexto) || "{prazo}"], ["Validade da proposta", ga && ga.validadeDias ? ga.validadeDias + " dias" : "{validade}"]];
+pa.forEach(function (ra) { ha.put(ma, na, 1, ra[0], { bold: true, fill: ia.faixa }); ha.put(ma, na, 2, ra[1], { al: "left" }); na++; });
+na++;
+ha.put(ma, na, 1, "VALOR TOTAL", { bold: true, fill: ia.cab, cor: e, size: 12 });
+var qa = na; ha.put(ma, na, 2, 0, { bold: true, size: 12, fmt: f, al: "left" }); na++;
+if (B(ja, ga, "bdiOculto")) { ma.mergeCells(na, 1, na, 2); ha.put(ma, na, 1, "Preço fechado: o BDI está embutido nos valores.", { borda: false, italic: true, size: 9 }); na++; }
+return { ws: ma, linhaTotal: qa, prox: na + 1 };
+}
+function M(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Resumo por etapa", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 48, 18, 12, 40]);
+ma = x(ea, la, ha, ia, fa, ga, "Resumo por etapa", 5);
+ha.head(la, ma, ["ETAPA", "DESCRIÇÃO", "VALOR (R$)", "PESO %", "PESO NO TOTAL"]); var na = ma; ma++;
+var oa = ma;
+ka.forEach(function (sa, ta) {
+ha.put(la, ma, 1, sa.numero, { al: "center" }); ha.put(la, ma, 2, sa.nome + (sa.opcional ? " (opcional)" : ""));
+ha.put(la, ma, 3, sa.preco, { fmt: f });
+ma++;
+});
+var pa = ma - 1, qa = ma;
+ha.put(la, qa, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(la, qa, 1, "", { fill: ia.faixa });
+ha.put(la, qa, 3, { formula: "SUM(C" + oa + ":C" + pa + ")", result: fa.tot.precoVenda }, { bold: true, fmt: f, fill: ia.faixa });
+for (var ra = oa; ra <= pa; ra++) {
+ha.put(la, ra, 4, { formula: "IFERROR(C" + ra + "/C$" + qa + ",0)", result: fa.tot.precoVenda ? ka[ra - oa].preco / fa.tot.precoVenda : 0 }, { fmt: "0.00%" });
+ha.put(la, ra, 5, { formula: "C" + ra, result: ka[ra - oa].preco }, { fmt: ";;;" });
+}
+ha.put(la, qa, 4, 1, { fmt: "0.00%", bold: true, fill: ia.faixa }); ha.put(la, qa, 5, "", { fill: ia.faixa });
+la.addConditionalFormatting({ ref: "E" + oa + ":E" + pa, rules: [{ type: "dataBar", priority: 1, gradient: false, showValue: false, cfvo: [{ type: "num", value: 0 }, { type: "max" }], color: { argb: ia.acento } }] });
+return { ws: la, linhaTotal: qa, primeira: oa, ultima: pa };
+}
+function N(ea, fa, ga, ha, ia, ja, ka, la) {
+la = la || {};
+var ma = ea.addWorksheet(la.nome || "Itens por etapa", { properties: { tabColor: { argb: ia.aba } } }), na;
+var oa = !!la.criterio, pa = oa ? 7 : 6;
+ha.largs(ma, oa ? [9, 54, 7, 12, 15, 16, 38] : [9, 56, 8, 12, 16, 18]);
+na = x(ea, ma, ha, ia, fa, ga, la.titulo || "Itens por etapa", pa);
+var qa = ["ITEM", "DESCRIÇÃO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL"]; if (oa) qa.push("CRITÉRIO DE MEDIÇÃO");
+ha.head(ma, na, qa); var ra = na; na++;
+var sa = [];
+ka.forEach(function (ta) {
+ha.faixa(ma, na, pa, ta.numero + "  " + ta.nome + (ta.opcional ? "  (opcional)" : ""), ia.acento); na++;
+var ua = na;
+ta.itens.forEach(function (wa, xa) {
+ha.put(ma, na, 1, wa.numero, { al: "center" }); ha.put(ma, na, 2, wa.descricao, { wrap: true }); ha.put(ma, na, 3, wa.unidade, { al: "center" });
+ha.put(ma, na, 4, wa.quantidade, { fmt: h }); ha.put(ma, na, 5, wa.pu, { fmt: f }); ha.put(ma, na, 6, wa.total, { fmt: f });
+if (oa) ha.put(ma, na, 7, "Medição por " + (wa.unidade || "unidade") + " executada e conferida em boletim.", { wrap: true, size: 9 });
+if (xa % 2) for (var ya = 1; ya <= pa; ya++) ma.getCell(na, ya).fill = ha.fillS(ia.zebra);
+na++;
+});
+ha.put(ma, na, 1, "", { fill: ia.faixa }); ha.put(ma, na, 2, "Subtotal " + ta.numero + " — " + ta.nome, { bold: true, fill: ia.faixa });
+for (var va = 3; va <= pa; va++) ha.put(ma, na, va, "", { fill: ia.faixa });
+ha.put(ma, na, 6, { formula: "SUM(F" + ua + ":F" + (na - 1) + ")", result: ta.preco }, { bold: true, fmt: f, fill: ia.faixa });
+sa.push(na); na++;
+});
+ha.put(ma, na, 2, "TOTAL GERAL", { bold: true, fill: ia.cab, cor: e });
+ha.put(ma, na, 6, { formula: sa.map(function (ta) { return "F" + ta; }).join("+"), result: fa.tot.precoVenda }, { bold: true, fmt: f, fill: ia.cab, cor: e });
+ma.views = [{ state: "frozen", ySplit: ra }];
+return { ws: ma, linhaTotal: na, subtotais: sa };
+}
+function O(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Pagamento por etapa", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 46, 18, 12, 46]);
+ma = x(ea, la, ha, ia, fa, ga, "Pagamento por etapa", 5);
+var na = E(fa, ga), oa = C(ja, ga, "pagamento");
+if (oa) { la.mergeCells(ma, 1, ma, 5); ha.put(la, ma, 1, D(oa, na), { borda: false, wrap: true }); la.getRow(ma).height = 34; ma += 2; }
+ha.head(la, ma, ["ETAPA", "DESCRIÇÃO", "VALOR A PAGAR", "% DO TOTAL", "QUANDO"]); ma++;
+var pa = ma;
+ka.forEach(function (qa) {
+ha.put(la, ma, 1, qa.numero, { al: "center" }); ha.put(la, ma, 2, qa.nome); ha.put(la, ma, 3, qa.preco, { fmt: f });
+ha.put(la, ma, 4, { formula: "IFERROR(C" + ma + "/C$" + (pa + ka.length) + ",0)", result: fa.tot.precoVenda ? qa.preco / fa.tot.precoVenda : 0 }, { fmt: "0.00%" });
+ha.put(la, ma, 5, "Após a medição e a conferência da etapa concluída", { size: 9 });
+ma++;
+});
+ha.put(la, ma, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa });
+ha.put(la, ma, 3, { formula: "SUM(C" + pa + ":C" + (ma - 1) + ")", result: fa.tot.precoVenda }, { bold: true, fmt: f, fill: ia.faixa });
+ha.put(la, ma, 4, { formula: "SUM(D" + pa + ":D" + (ma - 1) + ")", result: 1 }, { bold: true, fmt: "0.00%", fill: ia.faixa }); ha.put(la, ma, 5, "", { fill: ia.faixa });
+return { ws: la, linhaTotal: ma };
+}
+function P(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Incluso e excluso", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [60, 60]);
+ma = x(ea, la, ha, ia, fa, ga, "Incluso, excluso, premissas e garantias", 2);
+var na = E(fa, ga);
+ha.head(la, ma, ["O QUE ESTÁ INCLUSO", "O QUE NÃO ESTÁ INCLUSO"]); ma++;
+var oa = C(ja, ga, "excluso") || C(ja, ga, "imprevistos") || "[a informar: o que não está incluso]";
+var pa = Math.max(ka.length, 1), qa = ma;
+ka.forEach(function (ra, sa) { ha.put(la, ma + sa, 1, "• " + ra.nome + (ra.opcional ? " (opcional)" : ""), { wrap: true }); ha.put(la, ma + sa, 2, "", { wrap: true }); });
+la.mergeCells(qa, 2, qa + pa - 1, 2); ha.put(la, qa, 2, D(oa, na), { wrap: true });
+ma += pa + 1;
+[["Premissas", "premissas"], ["Garantias", "garantia"], ["Aviso aos moradores", "aviso"], ["Aprovação em assembleia", "assembleia"], ["Visita técnica", "visita"], ["Horário de execução", "horario"], ["Interferência no funcionamento", "interferencia"]].forEach(function (ra) {
+var sa = C(ja, ga, ra[1]);
+if (ra[1] === "premissas" && !sa) sa = ga && ga.premissas ? ga.premissas : "";
+if (!sa) return;
+ha.put(la, ma, 1, ra[0], { bold: true, fill: ia.faixa }); ha.put(la, ma, 2, "", { fill: ia.faixa }); ma++;
+la.mergeCells(ma, 1, ma, 2); ha.put(la, ma, 1, D(sa, na), { wrap: true }); la.getRow(ma).height = 46; ma += 2;
+});
+return { ws: la };
+}
+function Q(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Cronograma", { properties: { tabColor: { argb: ia.aba } } }), ma = A(fa, ga, ka), na = n("CronoEstilo");
+if (ma.erro) {
+ha.largs(la, [90]); ha.put(la, 1, 1, "Cronograma — PENDÊNCIA", { bold: true, size: 12, borda: false }); ha.put(la, 3, 1, ma.erro + " O cronograma não foi inventado: elabore as durações e dependências das etapas e gere de novo.", { cor: d, bold: true, borda: false, wrap: true });
+return { ws: la, erro: ma.erro };
+}
+var oa = fa.rt || {};
+var pa = na.xlsx(la, ma.m, ma.estilo, { fonte: ia.fonte, cabCor: ia.cab, corBarra: ia.acento, hoje: ga && ga.hoje, titulo: "Cronograma — " + (fa.cab.obra || ""), rt: { nome: oa.nome, registro: oa.registro, art: fa.art && fa.art.numero, tipoArt: fa.art && fa.art.tipo } });
+return { ws: la, m: ma.m, estilo: ma.estilo, ref: pa };
+}
+function R(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Custo por m²", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 44, 18, 16, 20]);
+ma = x(ea, la, ha, ia, fa, ga, "Custo por m² construído", 5);
+ha.put(la, ma, 2, "Área construída (m²)", { bold: true, fill: ia.faixa }); var na = ma;
+ha.entrada(la, ma, 3, ga && ga.areaM2 ? j(ga.areaM2) : null, h);
+ha.put(la, ma, 4, ga && ga.areaM2 ? "" : "informe a área", { borda: false, italic: true, cor: d, size: 9 }); ma += 2;
+ha.head(la, ma, ["ETAPA", "DESCRIÇÃO", "VALOR (R$)", "R$/m²", "% DO TOTAL"]); ma++;
+var oa = ma;
+ka.forEach(function (pa) {
+ha.put(la, ma, 1, pa.numero, { al: "center" }); ha.put(la, ma, 2, pa.nome); ha.put(la, ma, 3, pa.preco, { fmt: f });
+ha.put(la, ma, 4, { formula: 'IF($C$' + na + '>0,C' + ma + '/$C$' + na + ',"informe a área")', result: "informe a área" }, { fmt: f });
+ha.put(la, ma, 5, { formula: "IFERROR(C" + ma + "/C$" + (oa + ka.length) + ",0)", result: fa.tot.precoVenda ? pa.preco / fa.tot.precoVenda : 0 }, { fmt: "0.00%" });
+ma++;
+});
+ha.put(la, ma, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa });
+ha.put(la, ma, 3, { formula: "SUM(C" + oa + ":C" + (ma - 1) + ")", result: fa.tot.precoVenda }, { bold: true, fmt: f, fill: ia.faixa });
+ha.put(la, ma, 4, { formula: 'IF($C$' + na + '>0,C' + ma + '/$C$' + na + ',"informe a área")', result: "informe a área" }, { bold: true, fmt: f, fill: ia.faixa });
+ha.put(la, ma, 5, { formula: "SUM(E" + oa + ":E" + (ma - 1) + ")", result: 1 }, { bold: true, fmt: "0.00%", fill: ia.faixa });
+return { ws: la, linhaTotal: ma };
+}
+function S(ea, fa, ga, ha, ia, ja) {
+var ka = ea.addWorksheet("Equipamentos", { properties: { tabColor: { argb: ia.aba } } }), la;
+ha.largs(ka, [8, 50, 12, 16, 18]);
+la = x(ea, ka, ha, ia, fa, ga, "Equipamentos com horas de uso", 5);
+ha.head(ka, la, ["Nº", "EQUIPAMENTO", "HORAS", "R$/HORA", "CUSTO (R$)"]); la++;
+var ma = (ga && ga.equipamentos && ga.equipamentos.length) ? ga.equipamentos : null, na = la, oa = ma ? ma.length : 3;
+for (var pa = 0; pa < oa; pa++) {
+var qa = ma ? ma[pa] : null;
+ha.put(ka, la, 1, pa + 1, { al: "center" });
+if (qa) { ha.put(ka, la, 2, qa.descricao); ha.put(ka, la, 3, j(qa.horas), { fmt: h }); ha.put(ka, la, 4, j(qa.custoHora), { fmt: f }); }
+else { ha.entrada(ka, la, 2, null); ha.entrada(ka, la, 3, null, h); ha.entrada(ka, la, 4, null, f); }
+ha.put(ka, la, 5, { formula: "C" + la + "*D" + la, result: qa ? k(j(qa.horas) * j(qa.custoHora)) : 0 }, { fmt: f });
+la++;
+}
+ha.put(ka, la, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(ka, la, 1, "", { fill: ia.faixa });
+ha.put(ka, la, 3, { formula: "SUM(C" + na + ":C" + (la - 1) + ")", result: 0 }, { bold: true, fmt: h, fill: ia.faixa }); ha.put(ka, la, 4, "", { fill: ia.faixa });
+ha.put(ka, la, 5, { formula: "SUM(E" + na + ":E" + (la - 1) + ")", result: 0 }, { bold: true, fmt: f, fill: ia.faixa });
+if (!ma) { ka.mergeCells(la + 2, 1, la + 2, 5); ha.put(ka, la + 2, 1, "As linhas amarelas são para preencher: o orçamento não traz os equipamentos e as horas de cada um.", { borda: false, italic: true, cor: d, size: 9 }); }
+return { ws: ka };
+}
+function T(ea, fa, ga, ha, ia, ja) {
+var ka = [];
+ia.forEach(function (la) { la.itens.forEach(function (ma) { if (/mobiliza|desmobiliza/i.test(ma.descricao)) ka.push(ma); }); });
+ea.mergeCells(ja, 1, ja, 6); ga.put(ea, ja, 1, "MOBILIZAÇÃO E DESMOBILIZAÇÃO", { bold: true, fill: ha.acento, cor: e }); ja++;
+if (ka.length) ka.forEach(function (la) { ga.put(ea, ja, 1, la.numero, { al: "center" }); ga.put(ea, ja, 2, la.descricao); ga.put(ea, ja, 3, la.unidade, { al: "center" }); ga.put(ea, ja, 4, la.quantidade, { fmt: h }); ga.put(ea, ja, 5, la.pu, { fmt: f }); ga.put(ea, ja, 6, la.total, { fmt: f }); ja++; });
+else { ea.mergeCells(ja, 1, ja, 6); ga.put(ea, ja, 1, "Nenhum item de mobilização ou desmobilização no orçamento: confira se estão previstos em outra etapa.", { italic: true, cor: d, size: 9 }); ja++; }
+return ja + 1;
+}
+function U(ea, fa, ga, ha, ia, ja) {
+var ka = ea.addWorksheet("Segurança e medição", { properties: { tabColor: { argb: ia.aba } } }), la, ma = E(fa, ga);
+ha.largs(ka, [32, 90]);
+la = x(ea, ka, ha, ia, fa, ga, "Segurança do trabalho, responsabilidade técnica e medição", 2);
+[["Segurança do trabalho (NR-18, NR-35, NR-10)", "seguranca"], ["ART / RRT", "art"], ["Paradas programadas", "paradas"], ["Medição", "medicao"]].forEach(function (na) {
+var oa = C(ja, ga, na[1]); if (!oa) return;
+ha.put(ka, la, 1, na[0], { bold: true, fill: ia.faixa, wrap: true }); ha.put(ka, la, 2, D(oa, ma), { wrap: true }); ka.getRow(la).height = 64; la++;
+});
+return { ws: ka };
+}
+function V(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Rateio por unidade", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 34, 16, 18, 22]);
+ma = x(ea, la, ha, ia, fa, ga, "Rateio por unidade", 5);
+var na = (ga && ga.rateio) || { criterio: "fracao", unidades: [] }, oa = na.criterio === "igual", pa = na.unidades && na.unidades.length ? na.unidades : null;
+ha.put(la, ma, 2, "Valor total da obra", { bold: true, fill: ia.faixa }); var qa = ma;
+ha.put(la, ma, 3, fa.tot.precoVenda, { fmt: f, bold: true }); ma++;
+ha.put(la, ma, 2, "Critério de rateio", { bold: true, fill: ia.faixa }); ha.put(la, ma, 3, oa ? "Partes iguais" : "Fração ideal", { bold: true }); ma += 2;
+ha.head(la, ma, ["Nº", "UNIDADE", "FRAÇÃO IDEAL", "VALOR DA UNIDADE", ""]); var ra = ma; ma++;
+var sa = ma, ta = pa ? pa.length : 4;
+for (var ua = 0; ua < ta; ua++) {
+var va = pa ? pa[ua] : null;
+ha.put(la, ma, 1, ua + 1, { al: "center" });
+if (va) ha.put(la, ma, 2, va.nome); else ha.entrada(la, ma, 2, null);
+if (oa) ha.put(la, ma, 3, { formula: "1/COUNTA($B$" + sa + ":$B$" + (sa + ta - 1) + ")", result: va ? 1 / ta : 0 }, { fmt: "0.0000%" });
+else if (va) ha.put(la, ma, 3, j(va.fracao), { fmt: "0.0000%" }); else ha.entrada(la, ma, 3, null, "0.0000%");
+ha.put(la, ma, 4, { formula: "ROUND($C$" + qa + "*C" + ma + ",2)", result: k(fa.tot.precoVenda * (va ? (oa ? 1 / ta : j(va.fracao)) : 0)) }, { fmt: f });
+ma++;
+}
+ha.put(la, ma, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa });
+ha.put(la, ma, 3, { formula: "SUM(C" + sa + ":C" + (ma - 1) + ")", result: 1 }, { bold: true, fmt: "0.0000%", fill: ia.faixa });
+ha.put(la, ma, 4, { formula: "SUM(D" + sa + ":D" + (ma - 1) + ")", result: 0 }, { bold: true, fmt: f, fill: ia.faixa });
+ha.put(la, ma + 1, 2, "Diferença de centavos", { italic: true, size: 9 }); ha.put(la, ma + 1, 4, { formula: "$C$" + qa + "-D" + ma, result: 0 }, { fmt: f, size: 9 });
+ha.put(la, ma + 2, 2, "Confere?", { italic: true, size: 9 }); ha.put(la, ma + 2, 3, { formula: 'IF(ROUND(C' + ma + ',6)=1,"a soma das frações fecha em 100%","AS FRAÇÕES NÃO SOMAM 100%")', result: "" }, { size: 9, bold: true });
+if (!pa) { la.mergeCells(ma + 4, 1, ma + 4, 5); ha.put(la, ma + 4, 1, "As unidades não foram informadas: preencha as linhas amarelas (nome e fração ideal). O rateio por unidade não vem do orçamento.", { borda: false, italic: true, cor: d, size: 9, wrap: true }); la.getRow(ma + 4).height = 30; }
+return { ws: la, linhaTotal: ma, primeira: sa, ultima: ma - 1 };
+}
+function W(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Comparativo de opções", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 50, 18, 20, 18]);
+ma = x(ea, la, ha, ia, fa, ga, "Comparativo de opções", 5);
+var na = ka.filter(function (sa) { return !sa.opcional; }), oa = ka.filter(function (sa) { return sa.opcional; });
+var pa = k(na.reduce(function (sa, ta) { return sa + ta.preco; }, 0));
+ha.head(la, ma, ["Nº", "OPÇÃO", "VALOR DA OPÇÃO", "TOTAL COM A OPÇÃO", "DIFERENÇA"]); ma++;
+ha.put(la, ma, 1, "", { al: "center" }); ha.put(la, ma, 2, "Base (sem opcionais)", { bold: true }); ha.put(la, ma, 3, pa, { fmt: f });
+ha.put(la, ma, 4, pa, { fmt: f, bold: true }); ha.put(la, ma, 5, 0, { fmt: f }); var qa = ma; ma++;
+if (!oa.length) { la.mergeCells(ma, 1, ma, 5); ha.put(la, ma, 1, "Este orçamento não tem etapas opcionais marcadas. Marque a etapa como opcional no orçamento para compará-la aqui.", { italic: true, borda: false, size: 9 }); ma++; }
+oa.forEach(function (sa, ta) {
+ha.put(la, ma, 1, ta + 1, { al: "center" }); ha.put(la, ma, 2, sa.numero + " " + sa.nome); ha.put(la, ma, 3, sa.preco, { fmt: f });
+ha.put(la, ma, 4, { formula: "$C$" + qa + "+C" + ma, result: k(pa + sa.preco) }, { fmt: f }); ha.put(la, ma, 5, { formula: "D" + ma + "-$D$" + qa, result: sa.preco }, { fmt: f }); ma++;
+});
+if (oa.length > 1) {
+var ra = k(oa.reduce(function (sa, ta) { return sa + ta.preco; }, 0));
+ha.put(la, ma, 2, "Todas as opções", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa });
+ha.put(la, ma, 3, { formula: "SUM(C" + (qa + 1) + ":C" + (ma - 1) + ")", result: ra }, { fmt: f, bold: true, fill: ia.faixa });
+ha.put(la, ma, 4, { formula: "$C$" + qa + "+C" + ma, result: k(pa + ra) }, { fmt: f, bold: true, fill: ia.faixa }); ha.put(la, ma, 5, { formula: "D" + ma + "-$D$" + qa, result: ra }, { fmt: f, bold: true, fill: ia.faixa });
+}
+return { ws: la };
+}
+function X(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Desembolso mensal", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [8, 16, 18, 18, 14, 20]);
+ma = x(ea, la, ha, ia, fa, ga, "Desembolso mensal", 6);
+if (!ka || !ka.m) { la.mergeCells(ma, 1, ma, 6); ha.put(la, ma, 1, "PENDÊNCIA: sem cronograma elaborado não há desembolso mensal. " + ((ka && ka.erro) || ""), { cor: d, bold: true, borda: false, wrap: true }); return { ws: la }; }
+var na = ka.m.fin, oa = (ga && ga.rateio) || {}, pa = oa.unidades && oa.unidades.length ? oa.unidades.length : 0;
+ha.head(la, ma, ["Nº", "MÊS", "PARCELA (R$)", "ACUMULADO (R$)", "% ACUM.", pa && oa.criterio === "igual" ? "POR UNIDADE (PARTES IGUAIS)" : "% DO MÊS"]); var qa = ma; ma++;
+var ra = ma, sa;
+for (sa = 0; sa < na.nMeses; sa++) {
+ha.put(la, ma, 1, sa + 1, { al: "center" }); ha.put(la, ma, 2, na.rotulos[sa] || (sa + 1) + "º mês", { al: "center" }); ha.put(la, ma, 3, na.totais[sa].valor, { fmt: f });
+ha.put(la, ma, 4, { formula: "SUM($C$" + ra + ":C" + ma + ")", result: na.totais[sa].acumValor }, { fmt: f });
+ha.put(la, ma, 5, { formula: "IFERROR(D" + ma + "/$C$" + (ra + na.nMeses) + ",0)", result: na.totais[sa].acumPct / 100 }, { fmt: "0.00%" });
+if (pa && oa.criterio === "igual") ha.put(la, ma, 6, { formula: "ROUND(C" + ma + "/" + pa + ",2)", result: k(na.totais[sa].valor / pa) }, { fmt: f });
+else ha.put(la, ma, 6, { formula: "IFERROR(C" + ma + "/$C$" + (ra + na.nMeses) + ",0)", result: na.totais[sa].pct / 100 }, { fmt: "0.00%" });
+ma++;
+}
+ha.put(la, ma, 2, "TOTAL", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa });
+ha.put(la, ma, 3, { formula: "SUM(C" + ra + ":C" + (ma - 1) + ")", result: na.total }, { bold: true, fmt: f, fill: ia.faixa });
+ha.put(la, ma, 4, "", { fill: ia.faixa }); ha.put(la, ma, 5, "", { fill: ia.faixa }); ha.put(la, ma, 6, "", { fill: ia.faixa });
+la.addConditionalFormatting({ ref: "C" + ra + ":C" + (ma - 1), rules: [{ type: "dataBar", priority: 1, gradient: false, showValue: true, cfvo: [{ type: "num", value: 0 }, { type: "max" }], color: { argb: ia.acento } }] });
+return { ws: la, linhaTotal: ma, primeira: ra };
+}
+function Y(ea, fa, ga, ha, ia, ja) {
+var ka = ea.addWorksheet("Imprevistos", { properties: { tabColor: { argb: d } } }), la;
+ha.largs(ka, [44, 20, 50]);
+la = x(ea, ka, ha, ia, fa, ga, "Verba de imprevistos", 3);
+var ma = C(ja, ga, "imprevistos");
+if (ma) { ka.mergeCells(la, 1, la, 3); ha.put(ka, la, 1, D(ma, E(fa, ga)), { borda: false, wrap: true }); ka.getRow(la).height = 48; la += 2; }
+ha.put(ka, la, 1, "Total da obra (sem a verba)", { bold: true, fill: ia.faixa }); ha.put(ka, la, 2, fa.tot.precoVenda, { fmt: f }); var na = la; la++;
+ha.put(ka, la, 1, "Reserva para imprevistos (%)", { bold: true, fill: ia.faixa });
+ha.entrada(ka, la, 2, ga && ga.imprevistosPct != null ? j(ga.imprevistosPct) / 100 : null, "0.00%"); var oa = la;
+ha.put(ka, la, 3, ga && ga.imprevistosPct != null ? "" : "defina o percentual com o cliente", { borda: false, italic: true, cor: d, size: 9 }); la++;
+ha.put(ka, la, 1, "VERBA DE IMPREVISTOS (R$)", { bold: true, fill: "FFFEE2E2", cor: d, size: 11 });
+ha.put(ka, la, 2, { formula: "ROUND(B" + na + "*N(B" + oa + "),2)", result: ga && ga.imprevistosPct != null ? k(fa.tot.precoVenda * j(ga.imprevistosPct) / 100) : 0 }, { fmt: f, bold: true, fill: "FFFEE2E2", cor: d, size: 11 }); var pa = la; la++;
+ha.put(ka, la, 1, "Total com a verba", { bold: true, fill: ia.cab, cor: e }); ha.put(ka, la, 2, { formula: "B" + na + "+B" + pa, result: fa.tot.precoVenda }, { fmt: f, bold: true, fill: ia.cab, cor: e });
+ka.mergeCells(la + 2, 1, la + 2, 3); ha.put(ka, la + 2, 1, "A verba só é usada com a concordância do contratante, e o que não for gasto não é cobrado.", { borda: false, italic: true, size: 9 });
+return { ws: ka, linhaVerba: pa };
+}
+function Z(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Opcionais", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [9, 54, 8, 12, 16, 18]);
+ma = x(ea, la, ha, ia, fa, ga, "Itens opcionais com subtotal", 6);
+var na = ka.filter(function (sa) { return sa.opcional; }), oa = [];
+ka.forEach(function (sa) { if (!sa.opcional) sa.itens.forEach(function (ta) { if (ta.opcional) oa.push(ta); }); });
+if (!na.length && !oa.length) { la.mergeCells(ma, 1, ma, 6); ha.put(la, ma, 1, "Este orçamento não tem etapas nem itens opcionais marcados. Marque como opcional no orçamento para listá-los aqui, fora do preço-base.", { italic: true, borda: false, size: 9, wrap: true }); la.getRow(ma).height = 30; return { ws: la }; }
+ha.head(la, ma, ["ITEM", "DESCRIÇÃO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL"]); ma++;
+var pa = [];
+na.forEach(function (sa) {
+ha.faixa(la, ma, 6, sa.numero + "  " + sa.nome + "  (opcional)", ia.acento); ma++; var ta = ma;
+sa.itens.forEach(function (va) { ha.put(la, ma, 1, va.numero, { al: "center" }); ha.put(la, ma, 2, va.descricao, { wrap: true }); ha.put(la, ma, 3, va.unidade, { al: "center" }); ha.put(la, ma, 4, va.quantidade, { fmt: h }); ha.put(la, ma, 5, va.pu, { fmt: f }); ha.put(la, ma, 6, va.total, { fmt: f }); ma++; });
+ha.put(la, ma, 2, "Subtotal — " + sa.nome, { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa }); for (var ua = 3; ua <= 5; ua++) ha.put(la, ma, ua, "", { fill: ia.faixa });
+ha.put(la, ma, 6, { formula: "SUM(F" + ta + ":F" + (ma - 1) + ")", result: sa.preco }, { bold: true, fmt: f, fill: ia.faixa }); pa.push(ma); ma++;
+});
+if (oa.length) {
+ha.faixa(la, ma, 6, "Itens opcionais dentro de etapas do preço-base", ia.acento); ma++; var qa = ma;
+oa.forEach(function (sa) { ha.put(la, ma, 1, sa.numero, { al: "center" }); ha.put(la, ma, 2, sa.descricao, { wrap: true }); ha.put(la, ma, 3, sa.unidade, { al: "center" }); ha.put(la, ma, 4, sa.quantidade, { fmt: h }); ha.put(la, ma, 5, sa.pu, { fmt: f }); ha.put(la, ma, 6, sa.total, { fmt: f }); ma++; });
+ha.put(la, ma, 2, "Subtotal — itens opcionais avulsos", { bold: true, fill: ia.faixa }); ha.put(la, ma, 1, "", { fill: ia.faixa }); for (var ra = 3; ra <= 5; ra++) ha.put(la, ma, ra, "", { fill: ia.faixa });
+ha.put(la, ma, 6, { formula: "SUM(F" + qa + ":F" + (ma - 1) + ")", result: 0 }, { bold: true, fmt: f, fill: ia.faixa }); pa.push(ma); ma++;
+}
+return { ws: la, subtotais: pa };
+}
+function _(ea, fa, ga, ha, ia, ja, ka) {
+var la = ea.addWorksheet("Itens avulsos", { properties: { tabColor: { argb: ia.aba } } }), ma;
+ha.largs(la, [9, 54, 8, 12, 16, 18, 24]);
+ma = x(ea, la, ha, ia, fa, ga, "Serviços da reforma (itens avulsos)", 7);
+ha.head(la, ma, ["ITEM", "SERVIÇO", "UN.", "QUANT.", "PREÇO UNIT.", "TOTAL", "ETAPA"]); var na = ma; ma++;
+var oa = ma;
+ka.forEach(function (pa) { pa.itens.forEach(function (qa, ra) {
+ha.put(la, ma, 1, qa.numero, { al: "center" }); ha.put(la, ma, 2, qa.descricao, { wrap: true }); ha.put(la, ma, 3, qa.unidade, { al: "center" }); ha.put(la, ma, 4, qa.quantidade, { fmt: h });
+ha.put(la, ma, 5, qa.pu, { fmt: f }); ha.put(la, ma, 6, qa.total, { fmt: f }); ha.put(la, ma, 7, pa.nome + (qa.opcional || pa.opcional ? " (opcional)" : ""), { size: 9 }); ma++;
+}); });
+ha.put(la, ma, 2, "TOTAL", { bold: true, fill: ia.cab, cor: e }); ha.put(la, ma, 6, { formula: "SUM(F" + oa + ":F" + (ma - 1) + ")", result: fa.tot.precoVenda }, { bold: true, fmt: f, fill: ia.cab, cor: e });
+la.views = [{ state: "frozen", ySplit: na }];
+return { ws: la, linhaTotal: ma };
+}
+function $(ea, fa, ga, ha) {
+var ia = b[fa], ja = Object.assign({}, ia);
+if (ja.empresa && ha && ha.empresa) {
+var ka = o(ha.empresa.corPrimaria), la = o(ha.empresa.corSecundaria);
+if (ka) ja.cab = ka; if (la) ja.acento = la;
+if (ka || la) { ja.faixa = "FFE2E8F0"; ja.zebra = "FFF8FAFC"; ja.borda = "FFCBD5E1"; }
+}
+var ma = v(ja), na = new ea.Workbook(), oa = { wb: na, abas: {} }, pa = z(ga), qa = function (xa) { return B(fa, ha, xa); };
+na.creator = i((ha && ha.empresa && ha.empresa.nome) || ga.emp && ga.emp.nome) || "OrçaPRO"; na.created = new Date();
+var ra = { residencial: "Proposta — obra residencial", comercial: "Proposta — obra comercial", industrial: "Proposta — obra industrial", condominio: "Proposta — condomínio", reforma: "Proposta — reforma" }[fa];
+var sa = (qa("resumo") || qa("capa")) ? L(na, ga, ha, ma, ja, fa, pa, ra) : null, ta = null, ua = null;
+if (qa("resumoEtapas")) ta = M(na, ga, ha, ma, ja, fa, pa);
+if (sa) { sa.ws.getCell(sa.linhaTotal, 2).value = ta ? { formula: "'Resumo por etapa'!C" + ta.linhaTotal, result: ga.tot.precoVenda } : ga.tot.precoVenda; }
+if (qa("sintetico")) ua = N(na, ga, ha, ma, ja, fa, pa, fa === "industrial" ? { nome: "Itens e medição", titulo: "Itens e critério de medição", criterio: qa("criterioMedicao") } : (fa === "reforma" ? { nome: "Itens por etapa" } : {}));
+if (fa === "industrial" && ua) {
+T(ua.ws, ga, ma, ja, pa, ua.linhaTotal + 2);
+}
+var va = null;
+if (fa === "reforma" && qa("sintetico")) oa.abas.avulsos = _(na, ga, ha, ma, ja, fa, pa);
+if (fa === "comercial" && qa("custoM2")) oa.abas.custoM2 = R(na, ga, ha, ma, ja, fa, pa);
+if (fa === "industrial" && qa("equipamentos")) oa.abas.equipamentos = S(na, ga, ha, ma, ja, fa);
+if (fa === "industrial" && qa("seguranca")) oa.abas.seguranca = U(na, ga, ha, ma, ja, fa);
+if (qa("condicoesPagamento")) oa.abas.pagamento = O(na, ga, ha, ma, ja, fa, pa);
+if (qa("incluso") || qa("premissas") || qa("garantias")) oa.abas.incluso = P(na, ga, ha, ma, ja, fa, pa);
+if (fa === "condominio" && qa("rateio")) oa.abas.rateio = V(na, ga, ha, ma, ja, fa, pa);
+if (fa === "condominio" && qa("comparativo")) oa.abas.comparativo = W(na, ga, ha, ma, ja, fa, pa);
+if (fa === "reforma" && qa("imprevistos")) oa.abas.imprevistos = Y(na, ga, ha, ma, ja, fa);
+if (fa === "reforma" && qa("opcionais")) oa.abas.opcionais = Z(na, ga, ha, ma, ja, fa, pa);
+if (qa("cronograma") || (fa === "condominio" && qa("desembolso"))) {
+var wa = (n("CronoEstilo").PADRAO_PERFIL || {})[fa] || "simples";
+if (qa("cronograma")) { oa.abas.cronograma = Q(na, ga, ha, ma, ja, fa, wa); va = oa.abas.cronograma; }
+if (fa === "condominio" && qa("desembolso")) oa.abas.desembolso = X(na, ga, ha, ma, ja, fa, va || A(ga, Object.assign({}, ha, { estiloCronograma: "simples" }), "simples"));
+}
+oa.abas.resumo = sa; oa.abas.resumoEtapas = ta; oa.abas.itens = ua; oa.precos = pa;
+return oa;
+}
+function aa(ea, fa, ga, ha) {
+if (!b[fa]) throw new Error("Perfil sem planilha: " + i(fa));
+ha = ha || {};
+var ia = (fa === "prefeitura" || fa === "edital") ? I(ea, fa, ga, ha) : $(ea, fa, ga, ha);
+ia.perfil = fa;
+return ia;
+}
+function ba(ea) { var fa = []; ea.eachSheet(function (ga) { fa.push(ga.name); }); return fa; }
+function ca(ea, fa, ga, ha) {
+var ia = aa(ea, fa, ga, ha);
+ia.wb.calcProperties = { fullCalcOnLoad: true };
+return Promise.resolve(ia.wb.xlsx.writeBuffer()).then(function (ja) {
+return typeof Blob !== "undefined" ? new Blob([ja], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }) : ja;
+});
+}
+var da = { ESTETICA: b, construir: aa, gerar: ca, abas: ba, extenso: u, precos: z, nomeAba: l, preencher: D };
+a.SaidasXls = da;
+if (typeof module !== "undefined" && module.exports) module.exports = da;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

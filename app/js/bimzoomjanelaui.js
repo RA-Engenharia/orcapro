@@ -1,207 +1,173 @@
-/* =====================================================================
- * bimzoomjanelaui.js — ZOOM POR JANELA (ZR) e ZOOM ANTERIOR (ZP): a tela.
- *
- * As contas estão no js/bimzoomjanela.js. Vale na vista que está na frente:
- * planta, corte, elevação, folha e 3D.
- *
- * A janela é desenhada numa lâmina por cima da vista, e não dentro dela: a
- * ferramenta que estiver armada (parede, cota...) continua armada com os
- * pontos já clicados, e nada do que o mouse faz aqui chega ao desenho.
- * Uma janela por vez: depois de ampliar, o comando termina.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var ID = "zoom-janela", ID_ANT = "zoom-anterior";
-  var armado = null;          /* { v, lamina, caixa, p1, arrastou } */
-  var hist = null, relogio = 0, G = null, ligado = false;
-
-  function Z() { return global.BimZoomJanela; }
-  function R() { return global.BimRibbon; }
-  function B() { return global.BIM; }
-  function D2() { return global.Bim2D; }
-  function F() { return global.BimFolhaUI; }
-  function doc() { return global.document; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function H() { return hist || (hist = Z().historico()); }
-
-  function caixaDe(el) { var r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.width > 40 && r.height > 40 ? r : null; }
-
-  /* a vista na frente: { tipo: "2d"|"folha"|"3d", id, el } */
-  function vista() {
-    var id = "3d";
-    try { id = (G && G._bimVxEst ? G._bimVxEst().ativa : "3d") || "3d"; } catch (e) {}
-    var f = F(), d = D2(), b = B();
-    if (f && f._telas && f._telas[id] && caixaDe(f._telas[id].el)) return { tipo: "folha", id: id, el: f._telas[id].el };
-    if (d && d._cache && d._cache[id] && caixaDe(d._cache[id].svg)) return { tipo: "2d", id: id, el: d._cache[id].svg };
-    var el = b && b.elemento3d ? b.elemento3d(id) : null;
-    return el && caixaDe(el) ? { tipo: "3d", id: id, el: el } : null;
-  }
-
-  /* o zoom suave da roda (js/bimzoomsuave.js) entra aos poucos: num computador carregado ele ainda está andando quando o
-     botão é apertado, e o que faltava caía POR CIMA da vista reposta (o "anterior" ampliava mais) */
-  function animador(v) {
-    var o = v.tipo === "2d" ? D2()._cache[v.id] : (v.tipo === "folha" ? F()._telas[v.id] : null);
-    return o && o._zs ? o._zs : null;
-  }
-  function assentar(v) { var z = animador(v); if (z && z.concluir) { try { z.concluir(); } catch (e) {} } }
-  function andando(v) {
-    var z = animador(v); return !!(z && z.ativo && z.ativo());
-    /* o 3D não entra aqui: parado ele não redesenha, e um voo de câmera pela metade ficaria "andando" para sempre — a
-       espera para assentar do histórico já basta */
-  }
-
-  function ler(v) {
-    try {
-      if (v.tipo === "2d") { var c = D2()._cache[v.id]; if (!c || !c.vb) { var vb = v.el.viewBox && v.el.viewBox.baseVal; return vb && vb.width ? { x: vb.x, y: vb.y, w: vb.width, h: vb.height } : null; } return { x: c.vb.x, y: c.vb.y, w: c.vb.w, h: c.vb.h }; }
-      if (v.tipo === "folha") { var t = F()._telas[v.id]; return t ? { z: t.zoom || 0, l: Math.round(t.el.scrollLeft), t: Math.round(t.el.scrollTop) } : null; }
-      var cam = B().camera3d(v.id); return cam ? { pos: cam.pos, alvo: cam.alvo, _near: cam.near } : null;
-    } catch (e) { return null; }
-  }
-  function por(v, e) {
-    if (v.tipo === "2d") { D2()._aplicarVb(v.id, e); return true; }
-    if (v.tipo === "folha") {
-      var f = F(), t = f._telas[v.id]; if (!t) return false;
-      t.zoom = e.z || null; f._ajustar(v.id); t.el.scrollLeft = e.l; t.el.scrollTop = e.t; return true;
-    }
-    return !!B().camera3dPor(v.id, { pos: e.pos, alvo: e.alvo, near: e._near });
-  }
-
-  /* a janela (px da tela) vira o enquadramento novo; devolve false se não deu */
-  function ampliar(v, r) {
-    assentar(v);
-    var antes = ler(v); if (!antes) return false;
-    var cx = caixaDe(v.el); if (!cx) return false;
-    if (v.tipo === "2d") {
-      var d = D2(), a = d._ptSvg(v.id, { clientX: r.x, clientY: r.y }), b = d._ptSvg(v.id, { clientX: r.x + r.w, clientY: r.y + r.h });
-      var vb = a && b ? Z().vbDaJanela({ x: a[0], y: a[1] }, { x: b[0], y: b[1] }, cx.width / cx.height) : null;
-      if (!vb) return false;
-      d._aplicarVb(v.id, vb);
-    } else if (v.tipo === "folha") {
-      var f = F(), t = f._telas[v.id];
-      var mx = r.x + r.w / 2, my = r.y + r.h / 2;
-      f.zoomTela(v.id, Z().fatorFolha(r, { w: cx.width, h: cx.height }), mx, my);
-      /* o meio da janela vai para o meio do quadro */
-      v.el.scrollLeft += mx - (cx.left + cx.width / 2); v.el.scrollTop += my - (cx.top + cx.height / 2);
-    } else {
-      var cam = B().camera3d(v.id);
-      if (!cam) return false;
-      if (cam.travada) { status("A vista está travada (cadeado): destrave para ampliar."); return null; }
-      var prof = B().profundidade3d ? B().profundidade3d(v.id, r.x + r.w / 2, r.y + r.h / 2) : null;
-      var n = Z().camera3d(cam, { w: cx.width, h: cx.height }, { x: r.x - cx.left, y: r.y - cx.top, w: r.w, h: r.h }, prof);
-      if (!n || !B().camera3dPor(v.id, { pos: n.pos, alvo: n.alvo, near: Math.min(cam.near, Math.max(0.01, n.dist * 0.2)) })) return false;
-    }
-    var depois = ler(v); if (depois) H().registrar(v.id, antes, depois);
-    return true;
-  }
-
-  function marcar(on) { var r = R(); if (!r) return; try { r.setAtivo(ID, on); if (global.BimShell && global.BimShell.pintarFita) global.BimShell.pintarFita(); } catch (e) {} }
-
-  function cancelar(msg) {
-    if (!armado) return false;
-    var a = armado; armado = null;
-    if (a.lamina && a.lamina.parentNode) a.lamina.parentNode.removeChild(a.lamina);
-    doc().removeEventListener("keydown", tecla, true);
-    doc().removeEventListener("pointerdown", fora, true);
-    marcar(false);
-    if (msg !== null) status(msg || "Zoom por janela cancelado.");
-    return true;
-  }
-  function tecla(e) {
-    if (!armado || e.key !== "Escape") return;
-    /* só o zoom termina: a ferramenta armada por baixo não perde o que já tinha */
-    e.preventDefault(); e.stopImmediatePropagation(); cancelar();
-  }
-  function fora(e) {
-    if (!armado || e.target === armado.lamina || armado.lamina.contains(e.target)) return;
-    var bt = e.target && e.target.closest ? e.target.closest("[data-rv-cmd=\"" + ID + "\"]") : null;
-    if (!bt) cancelar(null);
-  }
-  function pintar(a, p) {
-    var r = Z().retangulo(a.p1, p), base = a.lamina.getBoundingClientRect(), s = a.caixa.style;
-    s.display = "block"; s.left = (r.x - base.left) + "px"; s.top = (r.y - base.top) + "px"; s.width = r.w + "px"; s.height = r.h + "px";
-  }
-  function concluir(p2) {
-    var a = armado, r = Z().retangulo(a.p1, p2);
-    if (!Z().janelaValida(r)) return;
-    var v = a.v, ok;
-    cancelar(null);
-    ok = ampliar(v, r);
-    if (ok) status("Ampliado. ZP volta ao zoom anterior.");
-    else if (ok === false) status("Não consegui ampliar esta vista.");
-  }
-
-  function iniciar() {
-    var d = doc(); if (!d) return false;
-    if (armado) { cancelar(); return true; }
-    var v = vista();
-    if (!v) { status("Zoom por janela: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
-    var cx = caixaDe(v.el);
-    var lamina = d.createElement("div"); lamina.id = "bim-zoom-janela";
-    lamina.style.cssText = "position:fixed;z-index:99990;cursor:crosshair;touch-action:none;left:" + cx.left + "px;top:" + cx.top + "px;width:" + cx.width + "px;height:" + cx.height + "px";
-    var caixa = d.createElement("div");
-    caixa.style.cssText = "position:absolute;display:none;pointer-events:none;border:1.5px dashed #1f6fb2;background:rgba(31,111,178,.10)";
-    lamina.appendChild(caixa); d.body.appendChild(lamina);
-    armado = { v: v, lamina: lamina, caixa: caixa, p1: null };
-    lamina.addEventListener("pointerdown", function (e) {
-      e.preventDefault(); e.stopPropagation();
-      if (e.button === 2) { cancelar(); return; }
-      if (e.button !== 0 || !armado) return;
-      var p = { x: e.clientX, y: e.clientY };
-      if (!armado.p1) { armado.p1 = p; armado.novo = true; try { lamina.setPointerCapture(e.pointerId); } catch (x) {} status("Zoom por janela: arraste até o canto oposto, ou solte e clique nele. Esc cancela."); }
-      else concluir(p);
-    });
-    lamina.addEventListener("pointermove", function (e) { if (armado && armado.p1) pintar(armado, { x: e.clientX, y: e.clientY }); });
-    lamina.addEventListener("pointerup", function (e) {
-      if (!armado || !armado.p1 || !armado.novo) return;
-      armado.novo = false;
-      concluir({ x: e.clientX, y: e.clientY });   /* janela pequena demais = foi um clique: espera o segundo canto */
-    });
-    lamina.addEventListener("contextmenu", function (e) { e.preventDefault(); cancelar(); });
-    lamina.addEventListener("wheel", function (e) { e.preventDefault(); e.stopPropagation(); }, { passive: false });
-    d.addEventListener("keydown", tecla, true);
-    d.addEventListener("pointerdown", fora, true);
-    marcar(true);
-    status("Zoom por janela: arraste (ou clique dois cantos) sobre a área a ampliar. Esc cancela.");
-    return true;
-  }
-
-  function anterior() {
-    var v = vista();
-    if (!v) { status("Zoom anterior: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
-    assentar(v);
-    var atual = ler(v), alvo = H().anterior(v.id, atual);
-    if (!alvo) { status("Não há zoom anterior nesta vista."); return false; }
-    if (!por(v, alvo)) { status("Não consegui voltar o zoom desta vista."); return false; }
-    status("Zoom anterior.");
-    return true;
-  }
-
-  /* amostra o enquadramento da vista na frente (ver historico() no motor) */
-  function amostrar() {
-    if (armado) { var a = vista(); if (!a || a.id !== armado.v.id) cancelar(null); return; }
-    var v = vista(); if (!v || andando(v)) return;   /* no meio do movimento não há enquadramento para guardar */
-    var e = ler(v); if (e) H().amostrar(v.id, e, Date.now());
-  }
-
-  function registrar(reg, Gest) {
-    var r = R(); G = Gest || G;
-    if (!r || !reg || !Z()) return false;
-    r.acrescentar("exibir", "Exibir", "Navegar", [
-      { id: "zoom-janela", rotulo: "Zoom por\njanela", icone: "lupa", tipo: "alterna", dica: "Amplia a área que você arrastar, na planta, no corte, na folha ou no 3D (ZR)." },
-      { id: "zoom-anterior", rotulo: "Zoom\nanterior", icone: "lupa", dica: "Volta ao enquadramento de antes, na vista que está na frente (ZP)." }
-    ]);
-    reg[ID] = function () { iniciar(); return true; };
-    reg[ID_ANT] = function () { anterior(); return true; };
-    if (!ligado && global.setInterval && doc()) { ligado = true; relogio = global.setInterval(amostrar, 250); }
-    return true;
-  }
-
-  var BimZoomJanelaUI = {
-    registrar: registrar, iniciar: iniciar, anterior: anterior, cancelar: cancelar,
-    /* gancho de teste */
-    _estado: function () { var v = vista(); return { armado: !!armado, p1: !!(armado && armado.p1), vista: v ? { tipo: v.tipo, id: v.id } : null, enquadramento: v ? ler(v) : null, passos: v ? H().passos(v.id) : 0, relogio: relogio }; }
-  };
-  global.BimZoomJanelaUI = BimZoomJanelaUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimZoomJanelaUI;
+/*RA:b487f6bc20b0e8c8e8eb1b1498faf972:176eb43c4759204cbf803b6293a944b2*/
+(function (a) {
+"use strict";
+var b = "zoom-janela", c = "zoom-anterior";
+var d = null;
+var e = null, f = 0, g = null, h = false;
+function i() { return a.BimZoomJanela; }
+function j() { return a.BimRibbon; }
+function k() { return a.BIM; }
+function l() { return a.Bim2D; }
+function m() { return a.BimFolhaUI; }
+function n() { return a.document; }
+function o(J) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(J); } catch (K) {} }
+function p() { return e || (e = i().historico()); }
+function q(J) { var K = J && J.getBoundingClientRect ? J.getBoundingClientRect() : null; return K && K.width > 40 && K.height > 40 ? K : null; }
+function r() {
+var J = "3d";
+try { J = (g && g._bimVxEst ? g._bimVxEst().ativa : "3d") || "3d"; } catch (O) {}
+var K = m(), L = l(), M = k();
+if (K && K._telas && K._telas[J] && q(K._telas[J].el)) return { tipo: "folha", id: J, el: K._telas[J].el };
+if (L && L._cache && L._cache[J] && q(L._cache[J].svg)) return { tipo: "2d", id: J, el: L._cache[J].svg };
+var N = M && M.elemento3d ? M.elemento3d(J) : null;
+return N && q(N) ? { tipo: "3d", id: J, el: N } : null;
+}
+function s(J) {
+var K = J.tipo === "2d" ? l()._cache[J.id] : (J.tipo === "folha" ? m()._telas[J.id] : null);
+return K && K._zs ? K._zs : null;
+}
+function t(J) { var K = s(J); if (K && K.concluir) { try { K.concluir(); } catch (L) {} } }
+function u(J) {
+var K = s(J); return !!(K && K.ativo && K.ativo());
+}
+function v(J) {
+try {
+if (J.tipo === "2d") { var K = l()._cache[J.id]; if (!K || !K.vb) { var L = J.el.viewBox && J.el.viewBox.baseVal; return L && L.width ? { x: L.x, y: L.y, w: L.width, h: L.height } : null; } return { x: K.vb.x, y: K.vb.y, w: K.vb.w, h: K.vb.h }; }
+if (J.tipo === "folha") { var M = m()._telas[J.id]; return M ? { z: M.zoom || 0, l: Math.round(M.el.scrollLeft), t: Math.round(M.el.scrollTop) } : null; }
+var N = k().camera3d(J.id); return N ? { pos: N.pos, alvo: N.alvo, _near: N.near } : null;
+} catch (O) { return null; }
+}
+function w(J, K) {
+if (J.tipo === "2d") { l()._aplicarVb(J.id, K); return true; }
+if (J.tipo === "folha") {
+var L = m(), M = L._telas[J.id]; if (!M) return false;
+M.zoom = K.z || null; L._ajustar(J.id); M.el.scrollLeft = K.l; M.el.scrollTop = K.t; return true;
+}
+return !!k().camera3dPor(J.id, { pos: K.pos, alvo: K.alvo, near: K._near });
+}
+function x(J, K) {
+t(J);
+var L = v(J); if (!L) return false;
+var M = q(J.el); if (!M) return false;
+if (J.tipo === "2d") {
+var N = l(), O = N._ptSvg(J.id, { clientX: K.x, clientY: K.y }), P = N._ptSvg(J.id, { clientX: K.x + K.w, clientY: K.y + K.h });
+var Q = O && P ? i().vbDaJanela({ x: O[0], y: O[1] }, { x: P[0], y: P[1] }, M.width / M.height) : null;
+if (!Q) return false;
+N._aplicarVb(J.id, Q);
+} else if (J.tipo === "folha") {
+var R = m(), S = R._telas[J.id];
+var T = K.x + K.w / 2, U = K.y + K.h / 2;
+R.zoomTela(J.id, i().fatorFolha(K, { w: M.width, h: M.height }), T, U);
+J.el.scrollLeft += T - (M.left + M.width / 2); J.el.scrollTop += U - (M.top + M.height / 2);
+} else {
+var V = k().camera3d(J.id);
+if (!V) return false;
+if (V.travada) { o("A vista está travada (cadeado): destrave para ampliar."); return null; }
+var W = k().profundidade3d ? k().profundidade3d(J.id, K.x + K.w / 2, K.y + K.h / 2) : null;
+var X = i().camera3d(V, { w: M.width, h: M.height }, { x: K.x - M.left, y: K.y - M.top, w: K.w, h: K.h }, W);
+if (!X || !k().camera3dPor(J.id, { pos: X.pos, alvo: X.alvo, near: Math.min(V.near, Math.max(0.01, X.dist * 0.2)) })) return false;
+}
+var Y = v(J); if (Y) p().registrar(J.id, L, Y);
+return true;
+}
+function y(J) { var K = j(); if (!K) return; try { K.setAtivo(b, J); if (a.BimShell && a.BimShell.pintarFita) a.BimShell.pintarFita(); } catch (L) {} }
+function z(J) {
+if (!d) return false;
+var K = d; d = null;
+if (K.lamina && K.lamina.parentNode) K.lamina.parentNode.removeChild(K.lamina);
+n().removeEventListener("keydown", A, true);
+n().removeEventListener("pointerdown", B, true);
+y(false);
+if (J !== null) o(J || "Zoom por janela cancelado.");
+return true;
+}
+function A(J) {
+if (!d || J.key !== "Escape") return;
+J.preventDefault(); J.stopImmediatePropagation(); z();
+}
+function B(J) {
+if (!d || J.target === d.lamina || d.lamina.contains(J.target)) return;
+var K = J.target && J.target.closest ? J.target.closest("[data-rv-cmd=\"" + b + "\"]") : null;
+if (!K) z(null);
+}
+function C(J, K) {
+var L = i().retangulo(J.p1, K), M = J.lamina.getBoundingClientRect(), N = J.caixa.style;
+N.display = "block"; N.left = (L.x - M.left) + "px"; N.top = (L.y - M.top) + "px"; N.width = L.w + "px"; N.height = L.h + "px";
+}
+function D(J) {
+var K = d, L = i().retangulo(K.p1, J);
+if (!i().janelaValida(L)) return;
+var M = K.v, N;
+z(null);
+N = x(M, L);
+if (N) o("Ampliado. ZP volta ao zoom anterior.");
+else if (N === false) o("Não consegui ampliar esta vista.");
+}
+function E() {
+var J = n(); if (!J) return false;
+if (d) { z(); return true; }
+var K = r();
+if (!K) { o("Zoom por janela: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
+var L = q(K.el);
+var M = J.createElement("div"); M.id = "bim-zoom-janela";
+M.style.cssText = "position:fixed;z-index:99990;cursor:crosshair;touch-action:none;left:" + L.left + "px;top:" + L.top + "px;width:" + L.width + "px;height:" + L.height + "px";
+var N = J.createElement("div");
+N.style.cssText = "position:absolute;display:none;pointer-events:none;border:1.5px dashed #1f6fb2;background:rgba(31,111,178,.10)";
+M.appendChild(N); J.body.appendChild(M);
+d = { v: K, lamina: M, caixa: N, p1: null };
+M.addEventListener("pointerdown", function (O) {
+O.preventDefault(); O.stopPropagation();
+if (O.button === 2) { z(); return; }
+if (O.button !== 0 || !d) return;
+var P = { x: O.clientX, y: O.clientY };
+if (!d.p1) { d.p1 = P; d.novo = true; try { M.setPointerCapture(O.pointerId); } catch (Q) {} o("Zoom por janela: arraste até o canto oposto, ou solte e clique nele. Esc cancela."); }
+else D(P);
+});
+M.addEventListener("pointermove", function (O) { if (d && d.p1) C(d, { x: O.clientX, y: O.clientY }); });
+M.addEventListener("pointerup", function (O) {
+if (!d || !d.p1 || !d.novo) return;
+d.novo = false;
+D({ x: O.clientX, y: O.clientY });
+});
+M.addEventListener("contextmenu", function (O) { O.preventDefault(); z(); });
+M.addEventListener("wheel", function (O) { O.preventDefault(); O.stopPropagation(); }, { passive: false });
+J.addEventListener("keydown", A, true);
+J.addEventListener("pointerdown", B, true);
+y(true);
+o("Zoom por janela: arraste (ou clique dois cantos) sobre a área a ampliar. Esc cancela.");
+return true;
+}
+function F() {
+var J = r();
+if (!J) { o("Zoom anterior: deixe na frente uma planta, um corte, uma folha ou o 3D."); return false; }
+t(J);
+var K = v(J), L = p().anterior(J.id, K);
+if (!L) { o("Não há zoom anterior nesta vista."); return false; }
+if (!w(J, L)) { o("Não consegui voltar o zoom desta vista."); return false; }
+o("Zoom anterior.");
+return true;
+}
+function G() {
+if (d) { var J = r(); if (!J || J.id !== d.v.id) z(null); return; }
+var K = r(); if (!K || u(K)) return;
+var L = v(K); if (L) p().amostrar(K.id, L, Date.now());
+}
+function H(J, K) {
+var L = j(); g = K || g;
+if (!L || !J || !i()) return false;
+L.acrescentar("exibir", "Exibir", "Navegar", [
+{ id: "zoom-janela", rotulo: "Zoom por\njanela", icone: "lupa", tipo: "alterna", dica: "Amplia a área que você arrastar, na planta, no corte, na folha ou no 3D (ZR)." },
+{ id: "zoom-anterior", rotulo: "Zoom\nanterior", icone: "lupa", dica: "Volta ao enquadramento de antes, na vista que está na frente (ZP)." }
+]);
+J[b] = function () { E(); return true; };
+J[c] = function () { F(); return true; };
+if (!h && a.setInterval && n()) { h = true; f = a.setInterval(G, 250); }
+return true;
+}
+var I = {
+registrar: H, iniciar: E, anterior: F, cancelar: z,
+_estado: function () { var J = r(); return { armado: !!d, p1: !!(d && d.p1), vista: J ? { tipo: J.tipo, id: J.id } : null, enquadramento: J ? v(J) : null, passos: J ? p().passos(J.id) : 0, relogio: f }; }
+};
+a.BimZoomJanelaUI = I;
+if (typeof module !== "undefined" && module.exports) module.exports = I;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,108 +1,92 @@
-/* =====================================================================
- * infesgotoaud.js — AUDITOR DE INTERFERENCIA da rede de esgoto (INF-7, NativBIM Infra). Motor puro ES5, Node-testavel.
- * Cruza as tubulacoes da rede de esgoto com a rede de agua (js/infrede.js) e com o eixo das ruas (js/infeixo.js) — e com qualquer outra rede que entregue a mesma lista de tubulacoes.
- *   TUBULACAO = { rede, id, a:{x,z,fundo}, b:{x,z,fundo}, dExt (m) }   (fundo = cota da geratriz INFERIOR externa; o topo e fundo + dExt; x,z em planta)
- *   CRUZAMENTO (as duas retas se cruzam em planta): no ponto do cruzamento le-se a cota dos dois tubos (interpolada pelo comprimento em planta);
- *      folga vertical = menor distancia entre a parede de um e a do outro (negativa = os tubos se ocupam: COLISAO).
- *   PROXIMIDADE (nao se cruzam): afastamento horizontal = distancia em planta menos os dois raios (parede a parede).
- * Os afastamentos minimos (vertical e horizontal) sao ENTRADAS do projetista (NBR 9649 / concessionaria): sem numero informado, so a colisao fisica e acusada e a pendencia aparece.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-
-  /* a partir do resultado de InfEsgoto.calcular: o fundo e a geratriz inferior INTERNA; espParede (m) soma na parede para a face externa */
-  function tubulacoesEsgoto(res, nos, opc) {
-    opc = opc || {}; var esp = num(opc.espParede, 0), pos = {}; arr(nos).forEach(function (n) { pos[String(n.id)] = n; });
-    return arr(res && res.listaTrechos).map(function (r) {
-      var a = pos[r.de], b = pos[r.para];
-      return { rede: "esgoto", id: r.id, a: { x: a.x, z: a.z, fundo: r.cotaFundoMont - esp }, b: { x: b.x, z: b.z, fundo: r.cotaFundoJus - esp }, dExt: r.diam / 1000 + 2 * esp };
-    });
-  }
-  /* rede de agua (js/infrede.js): tubo enterrado com a geratriz inferior em cota do terreno - prof */
-  function tubulacoesAgua(m, prof, opc) {
-    opc = opc || {}; var esp = num(opc.espParede, 0), ix = {}, p = num(prof, NaN);
-    if (!isFinite(p)) return [];
-    arr(m && m.nos).forEach(function (n) { ix[n.id] = n; });
-    return arr(m && m.trechos).filter(function (t) { return t.tipo === "tubo" && ix[t.de] && ix[t.para]; }).map(function (t) {
-      var a = ix[t.de], b = ix[t.para];
-      return { rede: "agua", id: t.id, a: { x: a.x, z: a.z, fundo: a.cota - p }, b: { x: b.x, z: b.z, fundo: b.cota - p }, dExt: num(t.diam, 0) / 1000 + 2 * esp };
-    });
-  }
-  /* interseccao de segmentos em planta: {t,u,x,z} ou null (inclui toque nas pontas) */
-  function cruza(A, B) {
-    var rx = A.b.x - A.a.x, rz = A.b.z - A.a.z, sx = B.b.x - B.a.x, sz = B.b.z - B.a.z, den = rx * sz - rz * sx;
-    if (Math.abs(den) < 1e-12) return null;
-    var qx = B.a.x - A.a.x, qz = B.a.z - A.a.z, t = (qx * sz - qz * sx) / den, u = (qx * rz - qz * rx) / den;
-    if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
-    return { t: Math.max(0, Math.min(1, t)), u: Math.max(0, Math.min(1, u)), x: A.a.x + rx * t, z: A.a.z + rz * t };
-  }
-  function ptSeg(px, pz, a, b) {
-    var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? ((px - a.x) * dx + (pz - a.z) * dz) / L2 : 0; t = Math.max(0, Math.min(1, t));
-    var qx = a.x + dx * t, qz = a.z + dz * t; return { d: Math.sqrt((px - qx) * (px - qx) + (pz - qz) * (pz - qz)), t: t, x: qx, z: qz };
-  }
-  /* par mais proximo (nao cruzado): entre os 4 pontos das pontas */
-  function maisProximo(A, B) {
-    var c = [], q;
-    q = ptSeg(A.a.x, A.a.z, B.a, B.b); c.push({ d: q.d, ta: 0, tb: q.t, x: (A.a.x + q.x) / 2, z: (A.a.z + q.z) / 2 });
-    q = ptSeg(A.b.x, A.b.z, B.a, B.b); c.push({ d: q.d, ta: 1, tb: q.t, x: (A.b.x + q.x) / 2, z: (A.b.z + q.z) / 2 });
-    q = ptSeg(B.a.x, B.a.z, A.a, A.b); c.push({ d: q.d, ta: q.t, tb: 0, x: (B.a.x + q.x) / 2, z: (B.a.z + q.z) / 2 });
-    q = ptSeg(B.b.x, B.b.z, A.a, A.b); c.push({ d: q.d, ta: q.t, tb: 1, x: (B.b.x + q.x) / 2, z: (B.b.z + q.z) / 2 });
-    c.sort(function (p, r) { return p.d - r.d; }); return c[0];
-  }
-  function fundoEm(T, t) { return T.a.fundo + (T.b.fundo - T.a.fundo) * t; }
-  function dist(a, b) { return Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)); }
-
-  /* conjA x conjB (listas de tubulacoes); crit = { distVert, distHor, distEixoMin }; opc.eixos = [{id, pol:[{x,z}]}] para medir o afastamento do eixo (so em conjA) */
-  function auditar(conjA, conjB, crit, opc) {
-    crit = crit || {}; opc = opc || {};
-    var dv = num(crit.distVert, null), dh = num(crit.distHor, null), de = num(crit.distEixoMin, null), conf = [], pend = [], i, j, pares = 0, cruz = 0;
-    if (dv == null) pend.push("Informar o afastamento VERTICAL minimo entre redes (NBR 9649 / concessionaria): so a colisao fisica foi acusada.");
-    if (dh == null) pend.push("Informar o afastamento HORIZONTAL minimo entre redes (NBR 9649 / concessionaria): a proximidade nao foi avaliada.");
-    arr(conjA).forEach(function (A) {
-      arr(conjB).forEach(function (B) {
-        pares++;
-        var c = cruza(A, B), DA = A.dExt, DB = B.dExt;
-        if (c) {
-          cruz++;
-          var fa = fundoEm(A, c.t), fb = fundoEm(B, c.u), ta = fa + DA, tb = fb + DB, gap, pos;
-          if (fa >= tb) { gap = fa - tb; pos = A.rede + " acima"; } else if (fb >= ta) { gap = fb - ta; pos = A.rede + " abaixo"; } else { gap = -(Math.min(ta, tb) - Math.max(fa, fb)); pos = "ocupam o mesmo nivel"; }
-          var colide = gap < 0, abaixo = dv != null && gap < dv - 1e-9;
-          conf.push({ tipo: colide ? "colisao" : "cruzamento", a: A.rede + ":" + A.id, b: B.rede + ":" + B.id, x: r3(c.x), z: r3(c.z), vertical: r3(gap), horizontal: 0, posicao: pos, cotaA: r3(fa), cotaB: r3(fb), conflito: colide || abaixo,
-            mensagem: "Cruzamento " + A.rede + " " + A.id + " x " + B.rede + " " + B.id + " em (" + r3(c.x) + "; " + r3(c.z) + "): " + pos + ", folga vertical " + r3(gap) + " m" + (colide ? " (COLISAO)" : (abaixo ? " (abaixo do minimo " + dv + " m)" : "")) });
-        } else {
-          var p = maisProximo(A, B), clr = p.d - (DA + DB) / 2;
-          if (dh != null && clr < dh - 1e-9) {
-            var fa2 = fundoEm(A, p.ta), fb2 = fundoEm(B, p.tb);
-            conf.push({ tipo: "proximidade", a: A.rede + ":" + A.id, b: B.rede + ":" + B.id, x: r3(p.x), z: r3(p.z), vertical: r3(Math.abs(fa2 - fb2)), horizontal: r3(clr), conflito: true,
-              mensagem: "Proximidade " + A.rede + " " + A.id + " e " + B.rede + " " + B.id + " perto de (" + r3(p.x) + "; " + r3(p.z) + "): afastamento horizontal " + r3(clr) + " m (parede a parede) abaixo do minimo " + dh + " m" });
-          }
-        }
-      });
-    });
-    /* afastamento do eixo (informativo; conflito so com o minimo informado) */
-    var eixo = [];
-    arr(opc.eixos).forEach(function (E) {
-      arr(conjA).forEach(function (A) {
-        var L = dist(A.a, A.b), n = Math.max(2, Math.ceil(L)), k, mn = Infinity, mx = -Infinity, lado = 0;
-        for (k = 0; k <= n; k++) {
-          var f = k / n, x = A.a.x + (A.b.x - A.a.x) * f, z = A.a.z + (A.b.z - A.a.z) * f, best = Infinity, sg = 0, q;
-          for (q = 0; q + 1 < arr(E.pol).length; q++) { var s = ptSeg(x, z, E.pol[q], E.pol[q + 1]); if (s.d < best) { best = s.d; var tx = E.pol[q + 1].x - E.pol[q].x, tz = E.pol[q + 1].z - E.pol[q].z; sg = (tx * (z - s.z) - tz * (x - s.x)) >= 0 ? 1 : -1; } }
-          if (best < mn) mn = best; if (best > mx) mx = best; lado += sg;
-        }
-        if (!isFinite(mn)) return;
-        var viol = de != null && mn - A.dExt / 2 < de - 1e-9;
-        eixo.push({ tubo: A.rede + ":" + A.id, eixo: E.id, min: r3(mn), max: r3(mx), lado: lado > 0 ? "esquerda" : (lado < 0 ? "direita" : "sobre o eixo"), conflito: viol });
-        if (viol) conf.push({ tipo: "eixo", a: A.rede + ":" + A.id, b: "eixo:" + E.id, x: null, z: null, vertical: null, horizontal: r3(mn - A.dExt / 2), conflito: true, mensagem: "Tubo " + A.id + " a " + r3(mn - A.dExt / 2) + " m do eixo " + E.id + " (minimo informado " + de + " m)" });
-      });
-    });
-    if (arr(opc.eixos).length && de == null) pend.push("Informar o afastamento minimo ao eixo da rua (concessionaria / projeto de vias) para acusar conflito com o eixo: o afastamento medido e so informativo.");
-    var conflitos = conf.filter(function (c) { return c.conflito; });
-    return { ok: true, conflitos: conflitos, todos: conf, eixo: eixo, pendencias: pend, resumo: { pares: pares, cruzamentos: cruz, conflitos: conflitos.length, colisoes: conf.filter(function (c) { return c.tipo === "colisao"; }).length } };
-  }
-  var Aud = { VERSAO: 1, tubulacoesEsgoto: tubulacoesEsgoto, tubulacoesAgua: tubulacoesAgua, auditar: auditar, cruza: cruza };
-  global.InfEsgotoAud = Aud;
-  if (typeof module !== "undefined" && module.exports) module.exports = Aud;
+/*RA:a2af78aa3bc177479a71f12ed61179ab:316d0b2bb872cc473410617043a11895*/
+(function (a) {
+"use strict";
+function b(n, o) { if (n == null || n === "") return o; var p = Number(n); return isFinite(p) ? p : o; }
+function c(n) { return Array.isArray(n) ? n : []; }
+function d(n) { return Math.round(n * 1000) / 1000; }
+function e(n, o, p) {
+p = p || {}; var q = b(p.espParede, 0), r = {}; c(o).forEach(function (s) { r[String(s.id)] = s; });
+return c(n && n.listaTrechos).map(function (s) {
+var t = r[s.de], u = r[s.para];
+return { rede: "esgoto", id: s.id, a: { x: t.x, z: t.z, fundo: s.cotaFundoMont - q }, b: { x: u.x, z: u.z, fundo: s.cotaFundoJus - q }, dExt: s.diam / 1000 + 2 * q };
+});
+}
+function f(n, o, p) {
+p = p || {}; var q = b(p.espParede, 0), r = {}, s = b(o, NaN);
+if (!isFinite(s)) return [];
+c(n && n.nos).forEach(function (t) { r[t.id] = t; });
+return c(n && n.trechos).filter(function (t) { return t.tipo === "tubo" && r[t.de] && r[t.para]; }).map(function (t) {
+var u = r[t.de], v = r[t.para];
+return { rede: "agua", id: t.id, a: { x: u.x, z: u.z, fundo: u.cota - s }, b: { x: v.x, z: v.z, fundo: v.cota - s }, dExt: b(t.diam, 0) / 1000 + 2 * q };
+});
+}
+function g(n, o) {
+var p = n.b.x - n.a.x, q = n.b.z - n.a.z, r = o.b.x - o.a.x, s = o.b.z - o.a.z, t = p * s - q * r;
+if (Math.abs(t) < 1e-12) return null;
+var u = o.a.x - n.a.x, v = o.a.z - n.a.z, w = (u * s - v * r) / t, x = (u * q - v * p) / t;
+if (w < -1e-9 || w > 1 + 1e-9 || x < -1e-9 || x > 1 + 1e-9) return null;
+return { t: Math.max(0, Math.min(1, w)), u: Math.max(0, Math.min(1, x)), x: n.a.x + p * w, z: n.a.z + q * w };
+}
+function h(n, o, p, q) {
+var r = q.x - p.x, s = q.z - p.z, t = r * r + s * s, u = t > 0 ? ((n - p.x) * r + (o - p.z) * s) / t : 0; u = Math.max(0, Math.min(1, u));
+var v = p.x + r * u, w = p.z + s * u; return { d: Math.sqrt((n - v) * (n - v) + (o - w) * (o - w)), t: u, x: v, z: w };
+}
+function i(n, o) {
+var p = [], q;
+q = h(n.a.x, n.a.z, o.a, o.b); p.push({ d: q.d, ta: 0, tb: q.t, x: (n.a.x + q.x) / 2, z: (n.a.z + q.z) / 2 });
+q = h(n.b.x, n.b.z, o.a, o.b); p.push({ d: q.d, ta: 1, tb: q.t, x: (n.b.x + q.x) / 2, z: (n.b.z + q.z) / 2 });
+q = h(o.a.x, o.a.z, n.a, n.b); p.push({ d: q.d, ta: q.t, tb: 0, x: (o.a.x + q.x) / 2, z: (o.a.z + q.z) / 2 });
+q = h(o.b.x, o.b.z, n.a, n.b); p.push({ d: q.d, ta: q.t, tb: 1, x: (o.b.x + q.x) / 2, z: (o.b.z + q.z) / 2 });
+p.sort(function (r, s) { return r.d - s.d; }); return p[0];
+}
+function j(n, o) { return n.a.fundo + (n.b.fundo - n.a.fundo) * o; }
+function k(n, o) { return Math.sqrt((o.x - n.x) * (o.x - n.x) + (o.z - n.z) * (o.z - n.z)); }
+function l(n, o, p, q) {
+p = p || {}; q = q || {};
+var r = b(p.distVert, null), s = b(p.distHor, null), t = b(p.distEixoMin, null), u = [], v = [], w, x, y = 0, z = 0;
+if (r == null) v.push("Informar o afastamento VERTICAL minimo entre redes (NBR 9649 / concessionaria): so a colisao fisica foi acusada.");
+if (s == null) v.push("Informar o afastamento HORIZONTAL minimo entre redes (NBR 9649 / concessionaria): a proximidade nao foi avaliada.");
+c(n).forEach(function (C) {
+c(o).forEach(function (D) {
+y++;
+var E = g(C, D), F = C.dExt, G = D.dExt;
+if (E) {
+z++;
+var H = j(C, E.t), I = j(D, E.u), J = H + F, K = I + G, L, M;
+if (H >= K) { L = H - K; M = C.rede + " acima"; } else if (I >= J) { L = I - J; M = C.rede + " abaixo"; } else { L = -(Math.min(J, K) - Math.max(H, I)); M = "ocupam o mesmo nivel"; }
+var N = L < 0, O = r != null && L < r - 1e-9;
+u.push({ tipo: N ? "colisao" : "cruzamento", a: C.rede + ":" + C.id, b: D.rede + ":" + D.id, x: d(E.x), z: d(E.z), vertical: d(L), horizontal: 0, posicao: M, cotaA: d(H), cotaB: d(I), conflito: N || O,
+mensagem: "Cruzamento " + C.rede + " " + C.id + " x " + D.rede + " " + D.id + " em (" + d(E.x) + "; " + d(E.z) + "): " + M + ", folga vertical " + d(L) + " m" + (N ? " (COLISAO)" : (O ? " (abaixo do minimo " + r + " m)" : "")) });
+} else {
+var P = i(C, D), Q = P.d - (F + G) / 2;
+if (s != null && Q < s - 1e-9) {
+var R = j(C, P.ta), S = j(D, P.tb);
+u.push({ tipo: "proximidade", a: C.rede + ":" + C.id, b: D.rede + ":" + D.id, x: d(P.x), z: d(P.z), vertical: d(Math.abs(R - S)), horizontal: d(Q), conflito: true,
+mensagem: "Proximidade " + C.rede + " " + C.id + " e " + D.rede + " " + D.id + " perto de (" + d(P.x) + "; " + d(P.z) + "): afastamento horizontal " + d(Q) + " m (parede a parede) abaixo do minimo " + s + " m" });
+}
+}
+});
+});
+var A = [];
+c(q.eixos).forEach(function (C) {
+c(n).forEach(function (D) {
+var E = k(D.a, D.b), F = Math.max(2, Math.ceil(E)), G, H = Infinity, I = -Infinity, J = 0;
+for (G = 0; G <= F; G++) {
+var K = G / F, L = D.a.x + (D.b.x - D.a.x) * K, M = D.a.z + (D.b.z - D.a.z) * K, N = Infinity, O = 0, P;
+for (P = 0; P + 1 < c(C.pol).length; P++) { var Q = h(L, M, C.pol[P], C.pol[P + 1]); if (Q.d < N) { N = Q.d; var R = C.pol[P + 1].x - C.pol[P].x, S = C.pol[P + 1].z - C.pol[P].z; O = (R * (M - Q.z) - S * (L - Q.x)) >= 0 ? 1 : -1; } }
+if (N < H) H = N; if (N > I) I = N; J += O;
+}
+if (!isFinite(H)) return;
+var T = t != null && H - D.dExt / 2 < t - 1e-9;
+A.push({ tubo: D.rede + ":" + D.id, eixo: C.id, min: d(H), max: d(I), lado: J > 0 ? "esquerda" : (J < 0 ? "direita" : "sobre o eixo"), conflito: T });
+if (T) u.push({ tipo: "eixo", a: D.rede + ":" + D.id, b: "eixo:" + C.id, x: null, z: null, vertical: null, horizontal: d(H - D.dExt / 2), conflito: true, mensagem: "Tubo " + D.id + " a " + d(H - D.dExt / 2) + " m do eixo " + C.id + " (minimo informado " + t + " m)" });
+});
+});
+if (c(q.eixos).length && t == null) v.push("Informar o afastamento minimo ao eixo da rua (concessionaria / projeto de vias) para acusar conflito com o eixo: o afastamento medido e so informativo.");
+var B = u.filter(function (C) { return C.conflito; });
+return { ok: true, conflitos: B, todos: u, eixo: A, pendencias: v, resumo: { pares: y, cruzamentos: z, conflitos: B.length, colisoes: u.filter(function (C) { return C.tipo === "colisao"; }).length } };
+}
+var m = { VERSAO: 1, tubulacoesEsgoto: e, tubulacoesAgua: f, auditar: l, cruza: g };
+a.InfEsgotoAud = m;
+if (typeof module !== "undefined" && module.exports) module.exports = m;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

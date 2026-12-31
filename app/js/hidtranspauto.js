@@ -1,107 +1,83 @@
-/* =====================================================================
- * hidtranspauto.js (HidTranspAuto) — a CURVA DE TRANSPOSIÇÃO que entra sozinha no cruzamento de dois tubos de água, e o Espaço que a troca de tubo e de lado. ES5, puro. 26/12/2026.
- *
- * Pedido do Rogério (161): "toda vez que a gente passar com um tubo que ele vai sobrepor em cima do outro, vai ter interferência, ele já lança essa curva de transposição automático (…)
- * eu apertar no espaço, aí ele já pula para o outro tubo. E se eu apertar espaço de novo, ele meio que coloca ela para cima ou para baixo".
- *
- *   auto(estado, aval, ops, criados, o)   as ops da curva em cada cruzamento dos tubos `criados` com os que já existem → { ops, postas:[{P, novo, outro, i, rotulo}], recusas:[{novo, outro, motivo}], estado }
- *   ciclo(estado, aval, ops, P, o)        tira a curva que está em P e a põe na posição seguinte → { ok, ops, P, i, rotulo, novo, outro } · o.primeiro = o tubo que estava sendo desenhado
- *   curvaEm(estado, P)                    os dois trechos emendados pela curva que está em P
- * As posições, na ordem do Espaço: 0 = no tubo novo, para cima · 1 = no outro, para cima · 2 = no outro, para baixo · 3 = no novo, para baixo (na parede, um lado e o outro). A que não cabe é pulada.
- * O QUE CABE é do js/biminsttransp.js; quem põe a peça é o js/biminstcolocar.js. Aqui só se escolhe onde.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var FAM = "cx:curva_transposicao", PECA = "curva_transposicao";
-  /* folga da peça até o nó vizinho no traço à mão: a peça inteira mais 4 cm (as bolsas dos dois não se encostam). O Traçar usa a dele, maior. */
-  var MARGEM = 0.04, LIMITE = 40, TOL_P = 0.03;   // hid:ok folga de montagem, trava de repetição e tolerância de geometria (m)
-  function dep(g, a) { if (global[g]) return global[g]; if (typeof require === "function") { try { return require(a); } catch (e) { return null; } } return null; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function cp(o) { return JSON.parse(JSON.stringify(o)); }
-  function trechos(e) { return arr(e && e.instalacoes && e.instalacoes.trechos); }
-  function trecho(e, id) { return trechos(e).filter(function (t) { return String(t.id) === String(id); })[0] || null; }
-  function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
-  function agua(t) { return !!t && (t.sistema === "agua_fria" || t.sistema === "agua_quente"); }
-  function simular(e, ops) { return dep("HidSelecao", "./hidselecao.js").simular(e, ops); }
-
-  /* a posição i (0 a 3) → em que tubo e para que lado */
-  function posicao(i, novo, outro) { i = ((i % 4) + 4) % 4; return { i: i, no: i === 1 || i === 2 ? outro : novo, por: i === 1 || i === 2 ? novo : outro, lado: i < 2 ? 1 : -1, qual: i === 1 || i === 2 ? "outro" : "novo" }; }
-  function rotuloLado(dir) { return dir && Math.abs(dir.y) > 0.5 ? (dir.y > 0 ? "para cima" : "para baixo") : "para o lado"; }   // hid:ok cosseno com a vertical
-  function por(e, aval, ops, p) {
-    var C = dep("BimInstColocar", "./biminstcolocar.js"), HT = dep("HidTransp", "./biminsttransp.js"), t = trecho(e, p.no), x = trecho(e, p.por);
-    if (!C || !HT || !t || !x) return { ok: false, motivo: "o tubo não está mais no modelo." };
-    var r = C.inserir(e, aval, ops, { trecho: t.id }, { famId: FAM, outro: x.id, lado: p.lado, margem: MARGEM });
-    if (!r.ok) return r;
-    var v = HT.par(trechos(e), t, x, { lado: p.lado, margem: MARGEM });
-    r.rotulo = (p.qual === "outro" ? "no outro tubo, " : "no tubo novo, ") + rotuloLado(v.dir);
-    return r;
-  }
-
-  function auto(estado, aval, ops, criados, o) {
-    o = o || {}; var HT = dep("HidTransp", "./biminsttransp.js"), out = { ops: [], postas: [], recusas: [], estado: estado };
-    if (!HT || !arr(criados).length) return out;
-    var pre = arr(o.antes), novos = arr(criados).map(function (c) { return String(c.id); }), fora = {}; novos.concat(arr(o.traco).map(String)).forEach(function (id) { fora[id] = 1; });
-    /* barato primeiro: sem tubo de água novo não há o que conferir (o estado simulado custa) */
-    if (!arr(criados).some(function (c) { return agua(c); })) return out;
-    var e = simular(estado, pre.concat(criados)), hist = arr(ops).concat(pre, criados), fila = novos.slice(), n = 0, recusado = {};
-    while (fila.length && n++ < LIMITE) {
-      var id = fila.shift(), t = trecho(e, id); if (!agua(t)) continue;
-      var alvo = trechos(e).map(function (x) { var c = !fora[String(x.id)] && agua(x) ? HT.cruzamento3(t, x) : null; return c && c.toca && !recusado[id + "|" + x.id] ? { x: x, c: c } : null; }).filter(Boolean).sort(function (a, b) { return a.c.sa - b.c.sa; })[0];
-      if (!alvo) continue;
-      var feita = null, motivo = null;
-      for (var i = 0; i < 4 && !feita; i++) { var p = posicao(i, id, alvo.x.id), r = por(e, aval, hist, p); if (r.ok) feita = { r: r, p: p }; else if (!motivo) motivo = r.motivo; }
-      if (!feita) { recusado[id + "|" + alvo.x.id] = 1; out.recusas.push({ novo: id, outro: String(alvo.x.id), motivo: motivo }); fila.unshift(id); continue; }
-      var lote = feita.r.op.ops; out.ops = out.ops.concat(lote); hist = hist.concat(lote); e = simular(e, lote);
-      out.postas.push({ P: feita.r.q, novo: id, outro: String(alvo.x.id), i: feita.p.i, rotulo: feita.r.rotulo });
-      /* o tubo partido pela peça continua na conferência: os dois pedaços podem cruzar mais tubos */
-      if (feita.p.qual === "novo") { fora[feita.r.novoTrecho] = 1; fila.unshift(id, feita.r.novoTrecho); } else fila.unshift(id);
-    }
-    out.estado = e; return out;
-  }
-
-  function curvaEm(estado, P) {
-    var a = null, la = null;
-    trechos(estado).forEach(function (t) { ["p1", "p2"].forEach(function (k) { if (!a && t[k === "p1" ? "pecaIni" : "pecaFim"] === PECA && d3(t[k], P) <= TOL_P) { a = t; la = k; } }); });
-    if (!a) return null;
-    var b = trechos(estado).filter(function (t) { return t.id !== a.id && t.sistema === a.sistema && (d3(t.p1, a[la]) <= TOL_P || d3(t.p2, a[la]) <= TOL_P); })[0];
-    return b ? { a: a, la: la, b: b, P: a[la] } : null;
-  }
-
-  /* tira a curva e emenda o tubo: as mesmas travas do Unir, num modelo sem a marca da peça e sem o tubo que passa sob o arco (ele não é ramal deste nó) */
-  function desfazer(estado, aval, ops, k, cruzados) {
-    var HE = dep("HidEditar", "./hideditar.js"), C = dep("BimInstColocar", "./biminstcolocar.js"); if (!HE || !HE.unir) return { ok: false, motivo: "O motor de unir tubos não carregou." };
-    var tira = {}; cruzados.forEach(function (id) { tira[id] = 1; });
-    var e = {}; Object.keys(estado).forEach(function (q) { e[q] = estado[q]; }); e.instalacoes = {}; Object.keys(estado.instalacoes).forEach(function (q) { e.instalacoes[q] = estado.instalacoes[q]; });
-    e.instalacoes.trechos = trechos(estado).filter(function (t) { return !tira[t.id]; }).map(function (t) {
-      if (t.id !== k.a.id) return t; var c = cp(t); delete c[k.la === "p1" ? "pecaIni" : "pecaFim"]; if (k.la === "p2") delete c.transpLado; return c;
-    });
-    var r = HE.unir(e, k.a.id, k.b.id, { avaliarFam: aval }); if (!r.ok) return { ok: false, motivo: r.motivo || r.erro || "os dois lados da curva não se unem." };
-    var lista = cp(r.ops || (r.op && r.op.ops) || (r.op ? [r.op] : [])), m = C.marcasDe(ops, r.idMantido);
-    lista.forEach(function (o) { if (o.op !== "trecho" || String(o.id) !== String(r.idMantido)) return; Object.keys(m).forEach(function (q) { if (o[q] === undefined && !/^(peca(Ini|Fim)|transpLado|junta(Ini|Fim)|passantes)$/.test(q)) o[q] = m[q]; }); });
-    return { ok: true, ops: lista, id: String(r.idMantido) };
-  }
-
-  function ciclo(estado, aval, ops, P, o) {
-    o = o || {}; var HT = dep("HidTransp", "./biminsttransp.js"), k = curvaEm(estado, P); if (!k || !HT) return { ok: false, motivo: "Não há curva de transposição neste ponto." };
-    /* o tubo que passa sob o arco: o que cruza o eixo emendado perto do nó */
-    var A = k.a[k.la === "p1" ? "p2" : "p1"], Bp = d3(k.b.p1, k.P) <= d3(k.b.p2, k.P) ? k.b.p2 : k.b.p1, eixo = { id: "eixo", p1: A, p2: Bp, sistema: k.a.sistema, material: k.a.material, dn: k.a.dn };
-    var passa = trechos(estado).filter(function (t) { if (t.id === k.a.id || t.id === k.b.id || !agua(t)) return false; var c = HT.cruzamento3(eixo, t); return !!c && c.toca && d3(c.P, k.P) <= TOL_P; });
-    if (!passa.length) return { ok: false, motivo: "Não há outro tubo passando sob esta curva." };
-    var sob = String(passa[0].id), un = desfazer(estado, aval, ops, k, passa.map(function (t) { return t.id; })); if (!un.ok) return un;
-    var e = simular(estado, un.ops), hist = arr(ops).concat(un.ops), t = trecho(e, un.id), c0 = HT.cruzamento3(t, trecho(e, sob));
-    if (!c0) return { ok: false, motivo: "Não há outro tubo passando sob esta curva." };
-    /* em que posição ela está agora, contada a partir do tubo que a pessoa desenhava (sem essa memória, o tubo que tem a curva) */
-    var naqui = !(o.primeiro != null && String(o.primeiro) === sob), l = k.a.transpLado, lado = l ? (l.x * c0.n.x + (l.y || 0) * c0.n.y + l.z * c0.n.z < 0 ? -1 : 1) : 1, i = naqui ? (lado > 0 ? 0 : 3) : (lado > 0 ? 1 : 2);
-    var novo = naqui ? un.id : sob, outro = naqui ? sob : un.id, motivo = null;
-    for (var n = 1; n < 4; n++) {
-      var p = posicao(i + n, novo, outro), r = por(e, aval, hist, p);
-      if (!r.ok) { motivo = motivo || r.motivo; continue; }
-      return { ok: true, ops: un.ops.concat(r.op.ops), P: r.q, i: p.i, rotulo: r.rotulo, novo: novo, outro: outro };
-    }
-    return { ok: false, motivo: "A curva só cabe onde está. " + (motivo || "") };
-  }
-
-  var HidTranspAuto = { VERSAO: 1, FAM: FAM, MARGEM: MARGEM, auto: auto, ciclo: ciclo, curvaEm: curvaEm, _int: { posicao: posicao, desfazer: desfazer } };
-  global.HidTranspAuto = HidTranspAuto;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidTranspAuto;
+/*RA:dcd9490962ff1e8d9142db3c2da9d442:dbe95338630717b5e59d74073c537be1*/
+(function (a) {
+"use strict";
+var b = "cx:curva_transposicao", c = "curva_transposicao";
+var d = 0.04, e = 40, f = 0.03;
+function g(w, x) { if (a[w]) return a[w]; if (typeof require === "function") { try { return require(x); } catch (y) { return null; } } return null; }
+function h(w) { return Array.isArray(w) ? w : []; }
+function i(w) { return JSON.parse(JSON.stringify(w)); }
+function j(w) { return h(w && w.instalacoes && w.instalacoes.trechos); }
+function k(w, x) { return j(w).filter(function (y) { return String(y.id) === String(x); })[0] || null; }
+function l(w, x) { return Math.sqrt((w.x - x.x) * (w.x - x.x) + (w.y - x.y) * (w.y - x.y) + (w.z - x.z) * (w.z - x.z)); }
+function m(w) { return !!w && (w.sistema === "agua_fria" || w.sistema === "agua_quente"); }
+function n(w, x) { return g("HidSelecao", "./hidselecao.js").simular(w, x); }
+function o(w, x, y) { w = ((w % 4) + 4) % 4; return { i: w, no: w === 1 || w === 2 ? y : x, por: w === 1 || w === 2 ? x : y, lado: w < 2 ? 1 : -1, qual: w === 1 || w === 2 ? "outro" : "novo" }; }
+function p(w) { return w && Math.abs(w.y) > 0.5 ? (w.y > 0 ? "para cima" : "para baixo") : "para o lado"; }
+function q(w, x, y, z) {
+var A = g("BimInstColocar", "./biminstcolocar.js"), B = g("HidTransp", "./biminsttransp.js"), C = k(w, z.no), D = k(w, z.por);
+if (!A || !B || !C || !D) return { ok: false, motivo: "o tubo não está mais no modelo." };
+var E = A.inserir(w, x, y, { trecho: C.id }, { famId: b, outro: D.id, lado: z.lado, margem: d });
+if (!E.ok) return E;
+var F = B.par(j(w), C, D, { lado: z.lado, margem: d });
+E.rotulo = (z.qual === "outro" ? "no outro tubo, " : "no tubo novo, ") + p(F.dir);
+return E;
+}
+function r(w, x, y, z, A) {
+A = A || {}; var B = g("HidTransp", "./biminsttransp.js"), C = { ops: [], postas: [], recusas: [], estado: w };
+if (!B || !h(z).length) return C;
+var D = h(A.antes), E = h(z).map(function (U) { return String(U.id); }), F = {}; E.concat(h(A.traco).map(String)).forEach(function (U) { F[U] = 1; });
+if (!h(z).some(function (U) { return m(U); })) return C;
+var G = n(w, D.concat(z)), H = h(y).concat(D, z), I = E.slice(), J = 0, K = {};
+while (I.length && J++ < e) {
+var L = I.shift(), M = k(G, L); if (!m(M)) continue;
+var N = j(G).map(function (U) { var V = !F[String(U.id)] && m(U) ? B.cruzamento3(M, U) : null; return V && V.toca && !K[L + "|" + U.id] ? { x: U, c: V } : null; }).filter(Boolean).sort(function (U, V) { return U.c.sa - V.c.sa; })[0];
+if (!N) continue;
+var O = null, P = null;
+for (var Q = 0; Q < 4 && !O; Q++) { var R = o(Q, L, N.x.id), S = q(G, x, H, R); if (S.ok) O = { r: S, p: R }; else if (!P) P = S.motivo; }
+if (!O) { K[L + "|" + N.x.id] = 1; C.recusas.push({ novo: L, outro: String(N.x.id), motivo: P }); I.unshift(L); continue; }
+var T = O.r.op.ops; C.ops = C.ops.concat(T); H = H.concat(T); G = n(G, T);
+C.postas.push({ P: O.r.q, novo: L, outro: String(N.x.id), i: O.p.i, rotulo: O.r.rotulo });
+if (O.p.qual === "novo") { F[O.r.novoTrecho] = 1; I.unshift(L, O.r.novoTrecho); } else I.unshift(L);
+}
+C.estado = G; return C;
+}
+function s(w, x) {
+var y = null, z = null;
+j(w).forEach(function (B) { ["p1", "p2"].forEach(function (C) { if (!y && B[C === "p1" ? "pecaIni" : "pecaFim"] === c && l(B[C], x) <= f) { y = B; z = C; } }); });
+if (!y) return null;
+var A = j(w).filter(function (B) { return B.id !== y.id && B.sistema === y.sistema && (l(B.p1, y[z]) <= f || l(B.p2, y[z]) <= f); })[0];
+return A ? { a: y, la: z, b: A, P: y[z] } : null;
+}
+function t(w, x, y, z, A) {
+var B = g("HidEditar", "./hideditar.js"), C = g("BimInstColocar", "./biminstcolocar.js"); if (!B || !B.unir) return { ok: false, motivo: "O motor de unir tubos não carregou." };
+var D = {}; A.forEach(function (I) { D[I] = 1; });
+var E = {}; Object.keys(w).forEach(function (I) { E[I] = w[I]; }); E.instalacoes = {}; Object.keys(w.instalacoes).forEach(function (I) { E.instalacoes[I] = w.instalacoes[I]; });
+E.instalacoes.trechos = j(w).filter(function (I) { return !D[I.id]; }).map(function (I) {
+if (I.id !== z.a.id) return I; var J = i(I); delete J[z.la === "p1" ? "pecaIni" : "pecaFim"]; if (z.la === "p2") delete J.transpLado; return J;
+});
+var F = B.unir(E, z.a.id, z.b.id, { avaliarFam: x }); if (!F.ok) return { ok: false, motivo: F.motivo || F.erro || "os dois lados da curva não se unem." };
+var G = i(F.ops || (F.op && F.op.ops) || (F.op ? [F.op] : [])), H = C.marcasDe(y, F.idMantido);
+G.forEach(function (I) { if (I.op !== "trecho" || String(I.id) !== String(F.idMantido)) return; Object.keys(H).forEach(function (J) { if (I[J] === undefined && !/^(peca(Ini|Fim)|transpLado|junta(Ini|Fim)|passantes)$/.test(J)) I[J] = H[J]; }); });
+return { ok: true, ops: G, id: String(F.idMantido) };
+}
+function u(w, x, y, z, A) {
+A = A || {}; var B = g("HidTransp", "./biminsttransp.js"), C = s(w, z); if (!C || !B) return { ok: false, motivo: "Não há curva de transposição neste ponto." };
+var D = C.a[C.la === "p1" ? "p2" : "p1"], E = l(C.b.p1, C.P) <= l(C.b.p2, C.P) ? C.b.p2 : C.b.p1, F = { id: "eixo", p1: D, p2: E, sistema: C.a.sistema, material: C.a.material, dn: C.a.dn };
+var G = j(w).filter(function (X) { if (X.id === C.a.id || X.id === C.b.id || !m(X)) return false; var Y = B.cruzamento3(F, X); return !!Y && Y.toca && l(Y.P, C.P) <= f; });
+if (!G.length) return { ok: false, motivo: "Não há outro tubo passando sob esta curva." };
+var H = String(G[0].id), I = t(w, x, y, C, G.map(function (X) { return X.id; })); if (!I.ok) return I;
+var J = n(w, I.ops), K = h(y).concat(I.ops), L = k(J, I.id), M = B.cruzamento3(L, k(J, H));
+if (!M) return { ok: false, motivo: "Não há outro tubo passando sob esta curva." };
+var N = !(A.primeiro != null && String(A.primeiro) === H), O = C.a.transpLado, P = O ? (O.x * M.n.x + (O.y || 0) * M.n.y + O.z * M.n.z < 0 ? -1 : 1) : 1, Q = N ? (P > 0 ? 0 : 3) : (P > 0 ? 1 : 2);
+var R = N ? I.id : H, S = N ? H : I.id, T = null;
+for (var U = 1; U < 4; U++) {
+var V = o(Q + U, R, S), W = q(J, x, K, V);
+if (!W.ok) { T = T || W.motivo; continue; }
+return { ok: true, ops: I.ops.concat(W.op.ops), P: W.q, i: V.i, rotulo: W.rotulo, novo: R, outro: S };
+}
+return { ok: false, motivo: "A curva só cabe onde está. " + (T || "") };
+}
+var v = { VERSAO: 1, FAM: b, MARGEM: d, auto: r, ciclo: u, curvaEm: s, _int: { posicao: o, desfazer: t } };
+a.HidTranspAuto = v;
+if (typeof module !== "undefined" && module.exports) module.exports = v;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

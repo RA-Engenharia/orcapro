@@ -1,343 +1,302 @@
-/* =====================================================================
- * infcontui.js — TELA DAS CONTENÇÕES E TALUDES (INF-10, NativBIM Infra). Fiação fina sobre os motores js/infcont.js (op, quantitativos), js/infcontestab.js, js/infcontempuxo.js,
- * js/infcontmuro.js, js/infcontsug.js, js/infcontmemorial.js e js/infcontpranchas.js. Nada é calculado aqui.
- *
- * O QUE ESTÁ AQUI
- *   · O BOTÃO "Contenção" (aba Infraestrutura › Contenções) abre a JANELA "Contenções e taludes" (js/infjanela.js: arrastar, ampliar, minimizar, abrir em outra janela; o desenho
- *     da seção REDESENHA ao redimensionar).
- *   · A SEÇÃO: uma linha na planta (dois pontos) ou uma estaca do eixo (corte transversal de ± a meia-largura informada); o perfil do terreno EXISTENTE é amostrado da superfície do projeto.
- *   · As CAMADAS (nome e topo vêm da sondagem do projeto, se houver; γ, γsat, c' e φ' são digitados — campo vazio = pendente), a ÁGUA (ru ou linha piezométrica), a SOBRECARGA e as PREMISSAS
- *     do projetista (FS mínimos com fonte, γ do muro, δ da base, σ adm).
- *   · ANALISAR (Fellenius e Bishop, círculo crítico desenhado), SUGESTÕES (abatimento, banqueta, muro: cada uma com o FS resultante e o custo; "Aplicar" grava no perfil de projeto/muro),
- *     CRIAR / ATUALIZAR / APAGAR (op infContencao), MEMORIAL (HTML) e PRANCHAS (PDF A1).
- *   · O 3D: o muro (gravidade, flexão, gabião) em prismas e o perfil de projeto (talude/banqueta) como faixa; a PLANTA ganha a linha da seção e a pegada do muro.
- * ⚠ O programa NÃO assume γ, c', φ', FS mínimo, γ do muro, δ da base, σ adm nem preço: campo vazio vira "pendente". A NBR 11682 não está na biblioteca (FS mínimo = premissa, fonte não conferida).
- * ES5 (js/): a conta toda é dos motores (rodam no Node: tools/test-infcont*.js).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function CT() { return dep("InfCont", "./infcont.js"); }
-  function SG() { return dep("InfContSug", "./infcontsug.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function fm(v, c) { return v != null && v !== "" && fin(Number(v)) ? (Math.round(Number(v) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ",") : "—"; }
-  function sv(v) { return v == null || (typeof v === "number" && !isFinite(v)) ? "" : String(v).replace(".", ","); }
-  function toast(m, t) { try { if (global.UI && global.UI.toast) global.UI.toast(m, t || "ok"); } catch (e) {} }
-  function estado() { var b = global.BIM, e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; }
-  function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-  function parPares(t) { var o = [], p = txt(t).split(/[;\n]/), i; for (i = 0; i < p.length; i++) { var m = p[i].split(":"); if (m.length === 2) { var a = num(m[0], NaN), b = num(m[1], NaN); if (fin(a) && fin(b)) o.push(a, b); } } return o; }
-  function paresTxt(a) { var o = [], i; for (i = 0; i + 1 < arr(a).length; i += 2) o.push(sv(a[i]) + ":" + sv(a[i + 1])); return o.join("; "); }
-  function degTxt(a) { return arr(a).map(function (d) { return sv(d.w) + ":" + sv(d.h); }).join("; "); }
-  function degPar(t) { var p = parPares(t), o = [], i; for (i = 0; i + 1 < p.length; i += 2) o.push({ w: p[i], h: p[i + 1] }); return o; }
-  function formVazio() {
-    return { nome: "", modo: "linha", eixoId: "", estaca: "", semiLargura: "30", x0: "", z0: "", x1: "", z1: "", perfilExist: "", perfilProj: "", fundo: "", metodo: "bishop", comprimento: "", furo: "", cotaBoca: "", trinca: "",
-      aguaModo: "nenhum", ru: "", piezo: "", sq: "", sx0: "", sx1: "",
-      fsTalude: "", fonteFS: "", fsTomb: "", fsDesliz: "", fsGlobal: "", gammaConcreto: "", gammaGabiao: "", deltaBase: "", adesaoBase: "", sigAdm: "", delta: "", teoria: "rankine",
-      mTipo: "", mXPe: "", mSentido: "1", mCotaBase: "", mH: "", mB: "", mTc: "", mAr: "", mBp: "", mTb: "", mTs: "", mTsb: "", mDeg: "", mAlinhar: "tardoz", mD: "", mBeta: "", mQ: "", mPassivo: "nao", mPassFator: "", mPassTomb: "nao", mDespC: "nao",
-      pCorte: "", pAterro: "", pConcreto: "", pGabiao: "" };
-  }
-
-  var InfContUI = {
-    _ui: null, _painel: null, _id: null, _f: formVazio(), _cam: [], _an: null, _sug: null, _msg: [], _T3: null, _grp0: null,
-    ativo: previa,
-    _doc: function () { return (this._painel && this._painel.ownerDocument) || (typeof document !== "undefined" ? document : null); },
-    _el: function (tag, at, filhos) {
-      var d = this._doc(), e = d.createElement(tag), k;
-      if (at) for (k in at) { if (k === "style") e.style.cssText = at[k]; else if (k === "texto") e.textContent = at[k]; else if (k.indexOf("on") === 0) e[k] = at[k]; else e.setAttribute(k, at[k]); }
-      arr(filhos).forEach(function (f) { if (f == null) return; e.appendChild(typeof f === "string" ? d.createTextNode(f) : f); });
-      return e;
-    },
-    _ops: function () { var b = global.BIM; try { return b && b.editarOps ? b.editarOps() : []; } catch (e) { return []; } },
-    _enviar: function (o) { var b = global.BIM; if (this._ui && this._ui._enviar) return this._ui._enviar(o); return !!(b && b.instOp && b.instOp(o)); },
-    _baixar: function (nome, dados, mime) { if (this._ui && this._ui._baixarArq) return this._ui._baixarArq(nome, dados, mime); return false; },
-    novoId: function () { return "cnt" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); },
-    contar: function (st) { return arr(st && st.contencoes).filter(function (e) { return e && e.ok; }).length; },
-
-    /* ---------------- fita */
-    registrar: function (reg, ui) {
-      this._ui = ui; var self = this, Rb = global.BimRibbon;
-      if (!reg || !previa() || !CT()) return false;
-      if (Rb && Rb.acrescentar) /* ⚠ a lista vai escrita aqui: o tools/test-bimdisciplinas.js lê os `acrescentar(` do código-fonte para saber que o comando existe */ Rb.acrescentar("massa-terreno", "Massa e terreno", "Contenções", [{ id: "inf-cont-abrir", rotulo: "Contenção", icone: "tabela", grande: true, dica: "Contenção e talude: seção do terreno com camadas e água, estabilidade por Fellenius e Bishop com o círculo crítico, empuxo de Rankine e Coulomb, muros de gravidade, flexão e gabião, sugestão de abatimento, banqueta ou muro quando o FS fica abaixo do mínimo, e quantitativos, memorial e pranchas." }], "anotar");
-      reg["inf-cont-abrir"] = function () { self.abrirPainel(); return true; };
-      return true;
-    },
-
-    /* ---------------- terreno e eixos */
-    eixos: function () { var X = global.InfEixoUI, st = estado(); if (!X || !X.eixosDasOps) return []; return X.eixosDasOps(this._ops()).map(function (p) { return X.dadosDe(p, st); }).filter(function (d) { return d && d.A && d.A.ok; }); },
-    _superficie: function () { var B = global.InfBueiro, r = B && B.superficieExistente ? B.superficieExistente(estado()) : null; if (r) return r; var L = this.eixos(); return L[0] && L[0].S ? { S: L[0].S, papel: "do eixo", fallback: true } : null; },
-    _terrenoFn: function () { var r = this._superficie(), BT = global.BimTerreno; if (r && r.S && BT && BT.cota) return function (x, z) { var y = BT.cota(r.S, x, z); return y == null || !isFinite(y) ? null : y; }; return null; },
-    /* a linha da seção a partir do formulário (linha na planta, ou o corte transversal do eixo na estaca) */
-    _linha: function () {
-      var f = this._f;
-      if (f.modo === "eixo") {
-        var X = global.InfEixo, d = this.eixos().filter(function (q) { return String(q.eixo.id) === String(f.eixoId); })[0] || this.eixos()[0], s = num(f.estaca, NaN), w = num(f.semiLargura, 30);
-        if (!X || !d || !fin(s)) return null; var a = X.coordenada(d.A, s, -w), b = X.coordenada(d.A, s, w); if (!a || !b) return null; return { p0: [a.x, a.z], p1: [b.x, b.z], eixoId: d.eixo.id, estaca: s };
-      }
-      var x0 = num(f.x0, NaN), z0 = num(f.z0, NaN), x1 = num(f.x1, NaN), z1 = num(f.z1, NaN); if (![x0, z0, x1, z1].every(fin)) return null; return { p0: [x0, z0], p1: [x1, z1] };
-    },
-    amostrarPerfil: function () {
-      var C = CT(), T = this._terrenoFn(), ln = this._linha(); if (!T || !ln) { this._aviso(["Sem superfície de terreno ou sem a linha da seção (dois pontos, ou eixo e estaca)."]); return false; }
-      var pf = C.perfilDoTerreno(T, ln.p0, ln.p1, 1); if (pf.length < 6) { this._aviso(["O terreno cobre menos de 3 pontos ao longo da seção: ela cai fora da superfície."]); return false; }
-      this._f.perfilExist = paresTxt(pf); this._msg = ["Perfil do terreno existente: " + pf.length / 2 + " pontos amostrados."]; this.render(); return true;
-    },
-    camadasDoFuro: function () {
-      var f = this._f, BT = global.BimTerreno, sd = null; try { sd = BT && BT._fonteSondagem ? BT._fonteSondagem() : null; } catch (e) { sd = null; }
-      var furos = arr(sd && sd.furos), fu = furos.filter(function (q) { return String(q.id) === String(f.furo); })[0] || furos[0];
-      if (!fu) { this._aviso(["Não há sondagem no projeto: digite as camadas à mão."]); return false; }
-      var zb = num(f.cotaBoca, fin(fu.posicao && fu.posicao.zBoca) ? fu.posicao.zBoca : NaN); if (!fin(zb)) { this._aviso(["Informe a cota da boca do furo " + fu.id + " (a sondagem dá profundidades, não cotas)."]); return false; }
-      f.furo = fu.id; f.cotaBoca = sv(zb);
-      this._cam = arr(fu.camadas).map(function (c, i) { return { nome: txt(c.descricao || c.tipo), topo: i === 0 ? "" : sv(Math.round((zb - c.de) * 100) / 100), gamma: "", gsat: "", c: "", phi: "" }; });
-      this._msg = ["Camadas do furo " + fu.id + ": nome e profundidade vieram da sondagem; γ, c' e φ' são seus (campos vazios = pendente)."]; this.render(); return true;
-    },
-
-    /* ---------------- formulário -> op */
-    _opDoForm: function (id) {
-      var C = CT(), f = this._f, ln = this._linha(); if (!C || !ln) return null;
-      var def = { id: id || this._id || this.novoId(), nome: f.nome || "Contenção", p0: ln.p0, p1: ln.p1, eixoId: ln.eixoId, estaca: ln.estaca, perfilExist: parPares(f.perfilExist), perfilProj: parPares(f.perfilProj), fundo: num(f.fundo, null), metodo: f.metodo, comprimento: num(f.comprimento, null), sondagemFuro: f.furo };
-      def.camadas = this._cam.map(function (c) { return { nome: c.nome, topo: num(c.topo, null), gamma: num(c.gamma, null), gsat: num(c.gsat, null), c: num(c.c, null), phi: num(c.phi, null) }; });
-      if (f.aguaModo === "ru") def.agua = { modo: "ru", ru: num(f.ru, null) }; else if (f.aguaModo === "piezo") def.agua = { modo: "piezo", pts: parPares(f.piezo) }; else def.agua = { modo: "nenhum" };
-      if (fin(num(f.sq, NaN)) && fin(num(f.sx0, NaN)) && fin(num(f.sx1, NaN))) def.sobrecarga = [{ q: num(f.sq, 0), x0: num(f.sx0, 0), x1: num(f.sx1, 0) }];
-      def.premissas = { fonteFS: f.fonteFS, teoria: f.teoria === "coulomb" ? "coulomb" : "rankine", trinca: f.trinca };
-      ["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta"].forEach(function (k) { var v = num(f[k], NaN); if (fin(v)) def.premissas[k] = v; });
-      if (f.mTipo) { var m = { tipo: f.mTipo, sentido: num(f.mSentido, 1), alinhar: f.mAlinhar, passivo: f.mPassivo === "sim", passivoNoTombamento: f.mPassTomb === "sim", desprezarCoesao: f.mDespC === "sim", degraus: degPar(f.mDeg) };
-        [["mXPe", "xPe"], ["mCotaBase", "cotaBase"], ["mH", "H"], ["mB", "B"], ["mTc", "tc"], ["mAr", "ar"], ["mBp", "bp"], ["mTb", "tb"], ["mTs", "ts"], ["mTsb", "tsb"], ["mD", "D"], ["mBeta", "beta"], ["mQ", "q"], ["mPassFator", "passivoFator"]].forEach(function (p) { var v = num(f[p[0]], NaN); if (fin(v)) m[p[1]] = v; });
-        def.muro = m; }
-      def.precos = {}; [["pCorte", "corte"], ["pAterro", "aterro"], ["pConcreto", "concreto"], ["pGabiao", "gabiao"]].forEach(function (p) { var v = num(f[p[0]], NaN); if (fin(v)) def.precos[p[1]] = v; });
-      return C.opContencao(def);
-    },
-    _formDaOp: function (op) {
-      var f = formVazio(), pr = op.premissas || {}, m = op.muro || {}, ag = op.agua || {}, sb = arr(op.sobrecarga)[0], pc = op.precos || {};
-      f.nome = op.nome || ""; f.modo = op.eixoId != null && op.estaca != null ? "eixo" : "linha"; f.eixoId = op.eixoId || ""; f.estaca = sv(op.estaca); f.x0 = sv(op.p0[0]); f.z0 = sv(op.p0[1]); f.x1 = sv(op.p1[0]); f.z1 = sv(op.p1[1]);
-      f.perfilExist = paresTxt(op.perfilExist); f.perfilProj = paresTxt(op.perfilProj); f.fundo = sv(op.fundo); f.metodo = op.metodo || "bishop"; f.comprimento = sv(op.comprimento); f.furo = op.sondagemFuro || "";
-      f.aguaModo = ag.modo || "nenhum"; f.ru = sv(ag.ru); f.piezo = paresTxt(ag.pts); if (sb) { f.sq = sv(sb.q); f.sx0 = sv(sb.x0); f.sx1 = sv(sb.x1); }
-      ["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta"].forEach(function (k) { f[k] = sv(pr[k]); }); f.fonteFS = pr.fonteFS || ""; f.teoria = pr.teoria || "rankine"; f.trinca = pr.trinca || "";
-      if (op.muro) { f.mTipo = m.tipo; f.mSentido = String(m.sentido || 1); f.mAlinhar = m.alinhar || "tardoz"; f.mPassivo = m.passivo ? "sim" : "nao"; f.mPassTomb = m.passivoNoTombamento ? "sim" : "nao"; f.mDespC = m.desprezarCoesao ? "sim" : "nao"; f.mPassFator = m.passivoFator != null ? String(m.passivoFator) : ""; f.mDeg = degTxt(m.degraus);
-        [["mXPe", "xPe"], ["mCotaBase", "cotaBase"], ["mH", "H"], ["mB", "B"], ["mTc", "tc"], ["mAr", "ar"], ["mBp", "bp"], ["mTb", "tb"], ["mTs", "ts"], ["mTsb", "tsb"], ["mD", "D"], ["mBeta", "beta"], ["mQ", "q"]].forEach(function (p) { f[p[0]] = sv(m[p[1]]); }); }
-      f.pCorte = sv(pc.corte); f.pAterro = sv(pc.aterro); f.pConcreto = sv(pc.concreto); f.pGabiao = sv(pc.gabiao);
-      this._cam = arr(op.camadas).map(function (c) { return { nome: c.nome, topo: sv(c.topo), gamma: sv(c.gamma), gsat: sv(c.gsat), c: sv(c.c), phi: sv(c.phi) }; });
-      return f;
-    },
-    lista: function () { var C = CT(); if (!C) return []; var st = estado(), res = {}; arr(st && st.contencoes).forEach(function (e) { res[String(e.id)] = e; }); return C.ultimas(this._ops()).map(function (op) { return { op: op, el: res[String(op.id)] || null }; }); },
-    previa: function () { var C = CT(), op = this._opDoForm(this._id || "previa"); if (!C || !op) return null; return C.resolver(op); },
-
-    /* ---------------- ações */
-    analisar: function () {
-      var C = CT(), op = this._opDoForm(this._id || "previa"); if (!C || !op) { this._aviso(["Defina a linha da seção (dois pontos, ou eixo e estaca) e o perfil do terreno."]); return false; }
-      this._an = C.analisar(op); this._sug = null;
-      if (this._an.ok) this._msg = ["FS " + (op.metodo === "fellenius" ? "Fellenius" : "Bishop simplificado") + " = " + fm(this._an.FS, 3) + (this._an.status === "atende" ? " — atende o mínimo informado." : (this._an.status === "abaixo" ? " — ABAIXO do mínimo informado." : " — sem FS mínimo informado (pendente)."))];
-      else this._msg = arr(this._an.pendencias).length ? this._an.pendencias : ["Análise sem resultado."];
-      this.render(); return this._an;
-    },
-    sugestoes: function () {
-      var S = SG(), op = this._opDoForm(this._id || "previa"); if (!S || !op) { this._aviso(["Defina a seção antes de pedir sugestões."]); return false; }
-      var r = S.sugerir(op); this._sug = r; this._an = CT().analisar(op);
-      this._msg = r.ok ? (arr(r.opcoes).length ? ["Sugestões calculadas (" + r.opcoes.length + " opções)."] : arr(r.avisos)) : arr(r.pendencias); if (r.ok && !arr(r.opcoes).length) this._msg = arr(r.avisos);
-      this.render(); return r;
-    },
-    aplicarSugestao: function (id) {
-      var S = SG(), o = arr(this._sug && this._sug.opcoes).filter(function (x) { return x.id === id; })[0]; if (!o || !o.atende) return false;
-      if (o.perfil) this._f.perfilProj = paresTxt(o.perfil);
-      if (o.muro) { var m = o.muro, f = this._f; f.mTipo = m.tipo; f.mXPe = sv(m.xPe); f.mSentido = String(m.sentido); f.mCotaBase = sv(m.cotaBase); f.mH = sv(m.H); f.mB = sv(m.B); f.mTc = sv(m.tc); f.mAr = sv(m.ar || 0); f.mDeg = degTxt(m.degraus); f.mAlinhar = m.alinhar || "tardoz"; f.mD = ""; f.mBeta = "0"; }
-      this._sug = null; this._msg = ["Sugestão \"" + o.titulo + "\" aplicada ao formulário: confira e clique em " + (this._id ? "Atualizar" : "Criar") + "."]; this.analisar(); return true;
-    },
-    salvar: function () {
-      var C = CT(), op = this._opDoForm(this._id); if (!op || C.valida(op) !== true) { this._aviso(["Faltam dados da seção (linha, perfil do terreno) ou há valor fora da faixa: nada foi criado."]); return false; }
-      this._enviar(op); this._id = op.id; this._msg = ["Contenção " + txt(op.nome) + " gravada (Ctrl+Z desfaz)."]; this._refrescar(); return true;
-    },
-    apagar: function (id) { var C = CT(); this._enviar(C.opApagar(id)); if (String(this._id) === String(id)) this._id = null; this._refrescar(); },
-    editar: function (id) {
-      var at = this.lista().filter(function (x) { return String(x.op.id) === String(id); })[0]; if (!at) return false;
-      this._id = at.op.id; this._f = this._formDaOp(at.op); this._an = null; this._sug = null; this.render(); return true;
-    },
-    novo: function () { this._id = null; this._f = formVazio(); this._cam = []; this._an = null; this._sug = null; this._msg = []; this.render(); },
-    memorial: function (abrir) {
-      var M = global.InfContMemorial, p = this.previa(); if (!M || !p || !p.op) { this._aviso(["Complete a seção para gerar o memorial."]); return false; }
-      var r = M.gerar({ cont: p, analise: this._an && this._an.ok ? this._an : null, sug: this._sug && this._sug.ok ? this._sug : null }, {}); if (!r.ok) { this._aviso([r.motivo]); return false; }
-      this._ultimoMemorial = r;
-      if (abrir !== false) { try { var w = global.open("", "_blank"); if (w) { w.document.write(r.html); w.document.close(); } else this._baixar("memorial-contencao.html", r.html, "text/html"); } catch (e) { this._baixar("memorial-contencao.html", r.html, "text/html"); } }
-      this._msg = ["Memorial gerado: " + r.pendencias.length + " pendência(s) listada(s)."]; this.render(); return r;
-    },
-    pranchas: function () {
-      var P = global.InfContPranchas, p = this.previa(); if (!P || !p || !p.op) { this._aviso(["Complete a seção para gerar as pranchas."]); return false; }
-      var r = P.gerar({ cont: p, analise: this._an && this._an.ok ? this._an : null, sug: this._sug && this._sug.ok ? this._sug : null }, { codigo: "CNT-" + txt(this._id || "NOVO").slice(-4).toUpperCase(), revisao: "R00" });
-      if (!r.ok) { this._aviso(r.avisos); return false; }
-      this._ultimasPranchas = r;
-      var PDF = global.SvgPdf; if (!PDF) { this._aviso(["O gerador de PDF (js/svgpdf.js) não carregou."]); return false; }
-      this._baixar("pranchas-contencao-" + txt(this._id || "novo") + ".pdf", PDF.pdf(r.folhas.map(function (q) { return q.svg; }), { titulo: "Contenção" }), "application/pdf");
-      this._msg = ["Pranchas geradas: " + r.folhas.length + " folha(s)."].concat(arr(r.avisos)); this.render(); return r;
-    },
-    _aviso: function (m) { this._msg = arr(m); toast(arr(m)[0] || "", "erro"); this.render(); },
-    _refrescar: function () { var self = this; if (this._painel) { this.render(); setTimeout(function () { if (self._painel) self.render(); }, 80); } },
-
-    /* ---------------- planta 2D: a linha da seção e a pegada do muro */
-    anotarPlanta: function () {
-      var out = [], st = estado();
-      try {
-        arr(st && st.contencoes).forEach(function (el) {
-          if (!el || !el.op || !el.op.p0) return; var o = el.op, dx = o.p1[0] - o.p0[0], dz = o.p1[1] - o.p0[1], L = Math.sqrt(dx * dx + dz * dz) || 1, ux = dx / L, uz = dz / L, nx = -uz, nz = ux, seg = [o.p0[0], o.p0[1], o.p1[0], o.p1[1]], rot = txt(el.nome);
-          if (el._g && el._g.muro) { var mu = el._g.muro, a = mu.xPe, b = mu.xPe + mu.sentido * mu.B, w = (el.op.comprimento || 10) / 2;
-            [[a, -w, a, w], [b, -w, b, w], [a, -w, b, -w], [a, w, b, w]].forEach(function (q) { seg.push(o.p0[0] + ux * q[0] + nx * q[1], o.p0[1] + uz * q[0] + nz * q[1], o.p0[0] + ux * q[2] + nx * q[3], o.p0[1] + uz * q[2] + nz * q[3]); }); rot += " — muro " + txt(mu.tipo); }
-          out.push({ id: "inf-cont-" + el.id, seg: seg, tx: [[(o.p0[0] + o.p1[0]) / 2 + nx * 1.5, (o.p0[1] + o.p1[1]) / 2 + nz * 1.5, rot]] });
-        });
-      } catch (e) { /* o desenho nunca derruba a planta */ }
-      return out;
-    },
-    registrarQto: function (st, mo) {
-      var n = 0; if (!st || !mo) return n;
-      arr(st.contencoes).forEach(function (el) {
-        if (!el || !el.ok) return; var q = el.quantitativos || {}, m = q.muro || {}, tipo = "IFCBUILDINGELEMENTPROXY";
-        var qto = { comprimento: el.op.comprimento || 0, corte: q.corte || q.corteM2 || 0, aterro: q.aterro || q.aterroM2 || 0, concreto: m.concreto || m.concretoM3m || 0, gabiao: m.gabiao || m.gabiaoM3m || 0, forma: m.forma || m.formaM2m || 0, contagem: 1 };
-        mo.tipos[tipo] = (mo.tipos[tipo] || 0) + 1; mo.qto[el.id] = qto;
-        mo.elementos.push({ id: el.id, uid: "edit:" + el.id, mid: "edit", arquivo: mo.nome, tipo: tipo, nome: "Contenção — " + txt(el.nome) + " (" + el.id + ")", etapa: null, codOrc: null, qto: qto, disciplina: "arquitetura" });
-        mo.nEl++; n++;
-      });
-      return n;
-    },
-
-    /* ---------------- 3D: o muro em prismas e o perfil de projeto em faixa */
-    desenhar3d: function (grp0, T3, st) {
-      var L = arr(st && st.contencoes).filter(function (e) { return e && e.op && e._g; }); this._T3 = T3; this._grp0 = grp0; if (!L.length || !T3 || !grp0) return;
-      var grp = new T3.Group(); grp.name = "inf-contencoes"; grp.userData.infContencoes = true; grp0.add(grp);
-      var matM = new T3.MeshLambertMaterial({ color: 0xa8a49a, side: T3.DoubleSide }), matG = new T3.MeshLambertMaterial({ color: 0x8b7d5a, side: T3.DoubleSide }), matP = new T3.MeshLambertMaterial({ color: 0x6f9a52, side: T3.DoubleSide, transparent: true, opacity: 0.55 });
-      function semRaio(o) { o.raycast = function () {}; return o; }
-      /* triangulação por recorte de orelhas (polígono simples, qualquer orientação) */
-      function orelhas(P) {
-        var n = P.length, idx = [], i, s = 0; for (i = 0; i < n; i++) idx.push(i); for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; } if (s < 0) idx.reverse();
-        var tri = [], g = 0;
-        function dentro(p, a, b, c) { function cr(u, v, w) { return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]); } return cr(a, b, p) >= 0 && cr(b, c, p) >= 0 && cr(c, a, p) >= 0; }
-        while (idx.length > 3 && g++ < 500) {
-          var cortou = false;
-          for (i = 0; i < idx.length; i++) {
-            var i0 = idx[(i + idx.length - 1) % idx.length], i1 = idx[i], i2 = idx[(i + 1) % idx.length], A = P[i0], B = P[i1], Cc = P[i2];
-            if ((B[0] - A[0]) * (Cc[1] - A[1]) - (B[1] - A[1]) * (Cc[0] - A[0]) <= 1e-12) continue;
-            var ok = true, j; for (j = 0; j < idx.length; j++) { var k = idx[j]; if (k === i0 || k === i1 || k === i2) continue; if (dentro(P[k], A, B, Cc)) { ok = false; break; } }
-            if (ok) { tri.push([i0, i1, i2]); idx.splice(i, 1); cortou = true; break; }
-          }
-          if (!cortou) break;
-        }
-        if (idx.length === 3) tri.push([idx[0], idx[1], idx[2]]); return tri;
-      }
-      function prismaPoly(poly, o, w, mat) {
-        var dx = o.p1[0] - o.p0[0], dz = o.p1[1] - o.p0[1], Ls = Math.sqrt(dx * dx + dz * dz) || 1, ux = dx / Ls, uz = dz / Ls, nx = -uz, nz = ux, n = poly.length, pos = [], idx = [], i;
-        [-w, w].forEach(function (off) { poly.forEach(function (q) { pos.push(o.p0[0] + ux * q[0] + nx * off, q[1], o.p0[1] + uz * q[0] + nz * off); }); });
-        orelhas(poly).forEach(function (t) { idx.push(t[0], t[1], t[2], n + t[0], n + t[2], n + t[1]); });
-        for (i = 0; i < n; i++) { var j = (i + 1) % n; idx.push(i, j, n + j, i, n + j, n + i); }
-        var g = new T3.BufferGeometry(); g.setAttribute("position", new T3.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return semRaio(new T3.Mesh(g, mat));
-      }
-      try {
-        L.forEach(function (el) {
-          var o = el.op, g = el._g, w = (o.comprimento || 10) / 2;
-          arr(g.partes).forEach(function (p) { if (p.poly && p.poly.length >= 3) grp.add(prismaPoly(p.poly, o, w, o.muro && o.muro.tipo === "gabiao" ? matG : matM)); });
-          if (g.perfilProj) { var pp = g.perfilProj, i, pos = [], idx = []; for (i = 0; i + 1 < pp.length; i += 2) { [-w, w].forEach(function (off) { var dx = o.p1[0] - o.p0[0], dz = o.p1[1] - o.p0[1], Ls = Math.sqrt(dx * dx + dz * dz) || 1; pos.push(o.p0[0] + dx / Ls * pp[i] - dz / Ls * off, pp[i + 1] + 0.02, o.p0[1] + dz / Ls * pp[i] + dx / Ls * off); }); }
-            for (i = 0; i + 3 < pos.length / 3; i += 2) idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2);
-            var gg = new T3.BufferGeometry(); gg.setAttribute("position", new T3.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals(); var me = semRaio(new T3.Mesh(gg, matP)); me.name = "cont-perfil-projeto"; grp.add(me); }
-        });
-      } catch (e) { /* o desenho nunca derruba o 3D */ }
-    },
-
-    /* ---------------- o desenho da seção na janela (canvas: redesenha ao redimensionar) */
-    desenharSecao: function () {
-      var cv = this._canvas; if (!cv) return; var C = CT(), op = this._opDoForm(this._id || "previa"), W = Math.max(280, (cv.parentNode && cv.parentNode.clientWidth) - 4 || 640), H = 280; cv.width = W; cv.height = H; var g = cv.getContext && cv.getContext("2d"); if (!g) return;
-      g.fillStyle = "#fafafa"; g.fillRect(0, 0, W, H); if (!C || !op) { g.fillStyle = "#6b7280"; g.font = "12px sans-serif"; g.fillText("Defina a linha da seção e amostre o perfil do terreno.", 12, 24); return; }
-      var Es = global.InfContEstab || dep("InfContEstab", "./infcontestab.js"), P = Es.perfilDe(C.perfilAnalise(op)), Pe = Es.perfilDe(op.perfilExist); if (P.n < 2) { g.fillStyle = "#6b7280"; g.font = "12px sans-serif"; g.fillText("Sem perfil do terreno: clique em \"Amostrar perfil\".", 12, 24); return; }
-      var an = this._an && this._an.ok ? this._an : null, met = op.metodo === "fellenius" ? "fellenius" : "bishop", r = an ? an[met] : null, cir = r && r.circulo, el = null; try { el = C.resolver(op); } catch (e) { el = null; }
-      var vv = C.janelaVista(op, an, el) || { x0: P.xmin, x1: P.xmax, y0: Math.min.apply(null, P.Y), y1: Math.max.apply(null, P.Y) }, xmin = vv.x0, xmax = vv.x1, ymin = vv.y0, ymax = vv.y1;
-      var pad = 14, k = Math.min((W - 2 * pad) / Math.max(xmax - xmin, 1), (H - 2 * pad - 14) / Math.max(ymax - ymin, 1)); function X(x) { return pad + (x - xmin) * k; } function Y(y) { return H - pad - 10 - (y - ymin) * k; }
-      g.lineWidth = 1; g.strokeStyle = "#9ca3af"; arr(op.camadas).forEach(function (c, i) { if (i > 0 && fin(c.topo)) { g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(xmin), Y(c.topo)); g.lineTo(X(xmax), Y(c.topo)); g.stroke(); g.setLineDash([]); g.fillStyle = "#6b7280"; g.font = "10px sans-serif"; g.fillText(txt(c.nome), X(xmax) - 6 - g.measureText(txt(c.nome)).width, Y(c.topo) - 2); } });
-      function linha(Pp, cor, lw) { g.strokeStyle = cor; g.lineWidth = lw; g.beginPath(); var i; for (i = 0; i < Pp.n; i++) { if (i) g.lineTo(X(Pp.X[i]), Y(Pp.Y[i])); else g.moveTo(X(Pp.X[i]), Y(Pp.Y[i])); } g.stroke(); }
-      if (Pe.n > 1) linha(Pe, "#9ca3af", 1.2); linha(P, "#7c4a14", 2.2);
-      if (el && el._g) arr(el._g.partes).forEach(function (p) { g.fillStyle = "rgba(120,120,120,.55)"; g.strokeStyle = "#374151"; g.lineWidth = 1.5; g.beginPath(); p.poly.forEach(function (q, i) { if (i) g.lineTo(X(q[0]), Y(q[1])); else g.moveTo(X(q[0]), Y(q[1])); }); g.closePath(); g.fill(); g.stroke(); });
-      if (cir) { g.strokeStyle = "#b91c1c"; g.lineWidth = 2; g.beginPath(); Es.superficie(r, 80).forEach(function (q, i2) { if (i2) g.lineTo(X(q[0]), Y(q[1])); else g.moveTo(X(q[0]), Y(q[1])); }); g.stroke();
-        g.fillStyle = "#b91c1c"; g.font = "bold 12px sans-serif"; g.fillText("FS " + (met === "bishop" ? "Bishop" : "Fellenius") + " = " + fm(r.FS, 3) + (an.fsMin != null ? "  (mín. " + fm(an.fsMin, 2) + " — " + (an.status === "atende" ? "atende" : "NÃO atende") + ")" : "  (FS mínimo pendente)"), 12, 16); if (r.trinca) { g.font = "11px sans-serif"; g.fillText("trinca de tração no topo: " + fm(r.trinca.z, 2) + " m", 12, 30); } }
-    },
-
-    /* ---------------- janela */
-    fechar: function () { if (global.InfJanela && this._painel) global.InfJanela.voltar(this._painel); if (this._painel && this._painel.parentNode) this._painel.parentNode.removeChild(this._painel); this._painel = null; this._canvas = null; },
-    abrirPainel: function (id) {
-      var d = typeof document !== "undefined" ? document : null; if (!d) return false; if (id != null) this.editar(id);
-      if (this._painel && global.InfJanela && global.InfJanela.destacada(this._painel)) { this.render(); return true; }
-      if (!this._painel) { var p = d.createElement("div"); p.id = "inf-cont-painel"; p.style.cssText = "position:fixed;right:14px;top:96px;width:760px;max-width:96vw;max-height:84vh;overflow:auto;background:#fff;color:#1f2937;border:1px solid #9ca3af;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.35);z-index:1000;font-size:12px"; d.body.appendChild(p); this._painel = p; }
-      this.render(); return true;
-    },
-    _campo: function (rot, chave, larg, dica, lista) {
-      var self = this, E = this._el.bind(this), f = this._f, inp;
-      if (lista) { inp = E("select", { "data-cont-campo": chave, style: "min-width:74px;padding:2px 3px;border:1px solid #9ca3af;border-radius:3px" }, lista.map(function (o) { var op = E("option", { value: o[0], texto: o[1] }); if (String(f[chave]) === String(o[0])) op.setAttribute("selected", "selected"); return op; })); }
-      else inp = E("input", { type: "text", "data-cont-campo": chave, value: f[chave], style: "width:" + (larg || 70) + "px;padding:2px 4px;border:1px solid #9ca3af;border-radius:3px;text-align:right" });
-      inp.onchange = function () { f[chave] = inp.value; self.render(); };
-      return E("label", { title: dica || "", style: "display:inline-flex;flex-direction:column;gap:1px;margin:3px 8px 3px 0;color:#374151" }, [E("span", { texto: rot }), inp]);
-    },
-    _botao: function (rot, attr, fn, estilo) { var b = this._el("button", { type: "button", style: "padding:4px 10px;cursor:pointer;" + (estilo || ""), texto: rot, onclick: fn }); b.setAttribute(attr, "1"); return b; },
-    render: function () {
-      var self = this, p = this._painel, C = CT(); if (!p || !C) return;
-      var rolagem = p.scrollTop, f = this._f, E = this._el.bind(this); p.innerHTML = "";
-      try { if (global.InfJanela) global.InfJanela.adotar(p, { tipo: "inf-cont", titulo: "Contenções e taludes", rolar: true, aoFechar: function () { self.fechar(); }, aoRedimensionar: function () { self.desenharSecao(); } }); } catch (eJan) {}
-      var cab = E("div", { style: "display:flex;align-items:center;gap:6px;padding:8px 10px;background:#0f2a43;color:#fff;flex-wrap:wrap" }); cab.appendChild(E("b", { texto: "Contenções e taludes" }));
-      var L = this.lista(), sel = E("select", { "data-cont-sel": "1", style: "max-width:240px", onchange: function () { if (sel.value === "") self.novo(); else self.editar(sel.value); } }, [E("option", { value: "", texto: "— nova seção —" })].concat(L.map(function (x) { var o = E("option", { value: x.op.id, texto: txt(x.op.nome) || x.op.id }); if (String(x.op.id) === String(self._id)) o.setAttribute("selected", "selected"); return o; })));
-      cab.appendChild(sel); p.appendChild(cab);
-      var corpo = E("div", { style: "padding:10px 12px" }); p.appendChild(corpo);
-      corpo.appendChild(E("div", { style: "color:#6b7280;margin-bottom:6px", texto: "γ, γsat, c' e φ' das camadas, os FS mínimos (com a fonte), γ do muro, δ da base, σ adm e os preços são DADOS DO PROJETISTA: o campo vazio vira \"pendente\", nunca um valor assumido. A NBR 11682 não está na biblioteca: o FS mínimo é premissa, fonte não conferida." }));
-      var cvBox = E("div", { style: "border:1px solid #d1d5db;border-radius:4px;margin:4px 0;background:#fafafa" }), cv = E("canvas", { "data-cont-canvas": "1", style: "display:block;width:100%;height:280px" }); cvBox.appendChild(cv); corpo.appendChild(cvBox); this._canvas = cv;
-      /* 1. seção */
-      corpo.appendChild(E("h4", { style: "margin:8px 0 2px", texto: "1. Seção de análise" }));
-      var l1 = E("div", null); l1.appendChild(this._campo("Nome", "nome", 120)); l1.appendChild(this._campo("Definida por", "modo", 90, "", [["linha", "linha na planta"], ["eixo", "estaca do eixo"]]));
-      if (f.modo === "eixo") { var ex = this.eixos(); l1.appendChild(this._campo("Eixo", "eixoId", 90, "", [["", "(primeiro)"]].concat(ex.map(function (d) { return [d.eixo.id, txt(d.eixo.nome) || d.eixo.id]; })))); l1.appendChild(this._campo("Estaca (m)", "estaca", 70)); l1.appendChild(this._campo("Meia-largura (m)", "semiLargura", 70, "A seção é o corte transversal do eixo, de −L a +L.")); }
-      else { l1.appendChild(this._campo("x inicial", "x0", 64)); l1.appendChild(this._campo("z inicial", "z0", 64)); l1.appendChild(this._campo("x final", "x1", 64)); l1.appendChild(this._campo("z final", "z1", 64)); }
-      l1.appendChild(this._botao("Amostrar perfil", "data-cont-amostrar", function () { self.amostrarPerfil(); })); corpo.appendChild(l1);
-      var l1b = E("div", null); l1b.appendChild(this._campo("Perfil existente (x:cota; …)", "perfilExist", 360, "Distância ao longo da linha e cota. Amostrado do terreno ou digitado.")); l1b.appendChild(this._campo("Perfil de PROJETO (opcional)", "perfilProj", 360, "Vazio = analisa-se o terreno existente.")); corpo.appendChild(l1b);
-      var l1c = E("div", null); l1c.appendChild(this._campo("Cota do fundo do modelo (m)", "fundo", 80, "Premissa de modelo: limite inferior da busca (ex.: cota da base − H).")); l1c.appendChild(this._campo("Método", "metodo", 110, "", [["bishop", "Bishop simplificado"], ["fellenius", "Fellenius"]])); l1c.appendChild(this._campo("Trinca de tração no topo", "trinca", 150, "Em solo com coesão o topo do corte trinca. A profundidade sai de Rankine: 2c'/(γ·√Ka), até a metade da altura do círculo e sem passar do nível d'água.", [["", "automática, seca"], ["agua", "automática, cheia d'água"], ["nao", "sem trinca"]])); l1c.appendChild(this._campo("Comprimento do trecho (m)", "comprimento", 70)); corpo.appendChild(l1c);
-      /* 2. camadas */
-      corpo.appendChild(E("h4", { style: "margin:10px 0 2px", texto: "2. Camadas do solo (horizontais, do topo para baixo)" }));
-      var lf = E("div", null); lf.appendChild(this._campo("Furo da sondagem", "furo", 70)); lf.appendChild(this._campo("Cota da boca (m)", "cotaBoca", 70)); lf.appendChild(this._botao("Camadas do furo", "data-cont-furo", function () { self.camadasDoFuro(); })); corpo.appendChild(lf);
-      var tb = E("table", { style: "border-collapse:collapse;margin:4px 0" }, [E("tr", null, ["Camada", "Topo (cota)", "γ kN/m³", "γsat kN/m³", "c' kPa", "φ' °", ""].map(function (t) { return E("th", { style: "border:1px solid #d1d5db;padding:2px 6px;background:#f3f4f6;font-weight:600", texto: t }); }))]);
-      this._cam.forEach(function (c, i) { var tr = E("tr", null); ["nome", "topo", "gamma", "gsat", "c", "phi"].forEach(function (k) { var inp = E("input", { type: "text", "data-cont-cam": i + ":" + k, value: c[k], style: "width:" + (k === "nome" ? 110 : 62) + "px;padding:2px 4px;border:1px solid #9ca3af;border-radius:3px" }); if (k === "topo" && i === 0) { inp.disabled = true; inp.title = "A 1ª camada começa no terreno."; } inp.onchange = function () { c[k] = inp.value; self.desenharSecao(); }; tr.appendChild(E("td", { style: "border:1px solid #e5e7eb;padding:1px 3px" }, [inp])); });
-        tr.appendChild(E("td", { style: "border:1px solid #e5e7eb;padding:1px 3px" }, [E("button", { type: "button", "data-cont-cam-del": i, title: "Remover camada", style: "cursor:pointer", texto: "×", onclick: function () { self._cam.splice(i, 1); self.render(); } })])); tb.appendChild(tr); });
-      corpo.appendChild(tb); corpo.appendChild(this._botao("+ camada", "data-cont-cam-add", function () { self._cam.push({ nome: "", topo: "", gamma: "", gsat: "", c: "", phi: "" }); self.render(); }));
-      /* 3. água e sobrecarga */
-      corpo.appendChild(E("h4", { style: "margin:10px 0 2px", texto: "3. Água e sobrecarga" }));
-      var l3 = E("div", null); l3.appendChild(this._campo("Água", "aguaModo", 130, "", [["nenhum", "sem nível d'água"], ["ru", "razão de poropressão ru"], ["piezo", "linha piezométrica"]]));
-      if (f.aguaModo === "ru") l3.appendChild(this._campo("ru", "ru", 60)); if (f.aguaModo === "piezo") l3.appendChild(this._campo("Linha piezométrica (x:cota; …)", "piezo", 300));
-      l3.appendChild(this._campo("Sobrecarga q (kPa)", "sq", 64)); l3.appendChild(this._campo("de x", "sx0", 56)); l3.appendChild(this._campo("até x", "sx1", 56)); corpo.appendChild(l3);
-      /* 4. premissas */
-      corpo.appendChild(E("h4", { style: "margin:10px 0 2px", texto: "4. Premissas do projetista (campo vazio = pendente)" }));
-      var l4 = E("div", null); [["FS mín. talude", "fsTalude"], ["FS mín. tombamento", "fsTomb"], ["FS mín. deslizamento", "fsDesliz"], ["FS mín. global", "fsGlobal"]].forEach(function (c) { l4.appendChild(self._campo(c[0], c[1], 64)); }); l4.appendChild(this._campo("Fonte dos FS mínimos", "fonteFS", 220, "Documento e página; sem fonte, fica \"fonte não informada\".")); corpo.appendChild(l4);
-      var l4b = E("div", null); [["γ concreto kN/m³", "gammaConcreto"], ["γ gabião kN/m³ (= γ pedra·(1−n))", "gammaGabiao"], ["δ da base °", "deltaBase"], ["adesão da base kPa", "adesaoBase"], ["σ adm kPa", "sigAdm"], ["δ solo-muro ° (Coulomb)", "delta"]].forEach(function (c) { l4b.appendChild(self._campo(c[0], c[1], 64, c[1] === "gammaGabiao" ? "Peso específico do GABIÃO (pedra + vazios) = γ da pedra × (1 − porosidade); típico 16 a 19 kN/m³. Não digite o γ da pedra (26 a 27)." : "")); }); l4b.appendChild(this._campo("Teoria de empuxo", "teoria", 90, "", [["rankine", "Rankine"], ["coulomb", "Coulomb"]])); corpo.appendChild(l4b);
-      /* 5. muro */
-      corpo.appendChild(E("h4", { style: "margin:10px 0 2px", texto: "5. Muro de contenção (opcional)" }));
-      var l5 = E("div", null); l5.appendChild(this._campo("Tipo", "mTipo", 100, "", [["", "sem muro"], ["gravidade", "gravidade"], ["flexao", "flexão (L/T)"], ["gabiao", "gabião"]]));
-      if (f.mTipo) { l5.appendChild(this._campo("x do pé (m)", "mXPe", 60)); l5.appendChild(this._campo("sentido (1 ou −1)", "mSentido", 50, "Sentido do pé para o aterro, ao longo de x.")); l5.appendChild(this._campo("cota da base (m)", "mCotaBase", 70)); l5.appendChild(this._campo("H (m)", "mH", 50)); l5.appendChild(this._campo("B (m)", "mB", 50));
-        if (f.mTipo === "gravidade") { l5.appendChild(this._campo("topo tc (m)", "mTc", 50)); l5.appendChild(this._campo("recuo do tardoz (m)", "mAr", 50)); }
-        if (f.mTipo === "flexao") { [["ponta bp", "mBp"], ["sapata tb", "mTb"], ["fuste topo ts", "mTs"], ["fuste base tsb", "mTsb"]].forEach(function (c) { l5.appendChild(self._campo(c[0] + " (m)", c[1], 50)); }); }
-        if (f.mTipo === "gabiao") { l5.appendChild(this._campo("degraus (largura:altura; … de baixo para cima)", "mDeg", 240)); l5.appendChild(this._campo("alinhamento", "mAlinhar", 70, "", [["tardoz", "pelo tardoz"], ["frente", "pela frente"]])); }
-        l5.appendChild(this._campo("embutimento D (m)", "mD", 50)); l5.appendChild(this._campo("β do aterro °", "mBeta", 50)); l5.appendChild(this._campo("q no aterro kPa", "mQ", 50)); l5.appendChild(this._campo("passivo na frente", "mPassivo", 60, "O empuxo passivo só entra com o fator de redução abaixo (dado do projetista).", [["nao", "não"], ["sim", "sim"]]));
-        if (f.mPassivo === "sim") { l5.appendChild(this._campo("fator do passivo (0 a 1)", "mPassFator", 60, "Redução do empuxo passivo (risco de remoção/erosão do solo da frente). Sem fator, o passivo NÃO entra.")); l5.appendChild(this._campo("passivo no tombamento", "mPassTomb", 60, "Por padrão o passivo ajuda só o deslizamento.", [["nao", "não"], ["sim", "sim"]])); }
-        l5.appendChild(this._campo("desprezar c' no empuxo", "mDespC", 60, "A coesão reduz o empuxo ativo, mas a fenda de tração no topo pode encher de água e a coesão do aterro pode não se manter.", [["nao", "não"], ["sim", "sim"]])); }
-      corpo.appendChild(l5);
-      corpo.appendChild(E("h4", { style: "margin:10px 0 2px", texto: "6. Preços unitários (R$) — vazios = custo pendente" }));
-      var l6 = E("div", null); [["corte R$/m³", "pCorte"], ["aterro R$/m³", "pAterro"], ["concreto R$/m³", "pConcreto"], ["gabião R$/m³", "pGabiao"]].forEach(function (c) { l6.appendChild(self._campo(c[0], c[1], 70)); }); corpo.appendChild(l6);
-      /* resultado, sugestões */
-      var an = this._an;
-      if (an && an.ok) corpo.appendChild(E("div", { "data-cont-resultado": "1", style: "padding:6px 8px;background:#f3f6fa;border-radius:4px;margin:8px 0" }, [E("div", { texto: "Bishop simplificado: FS " + fm(an.bishop.FS, 3) + " · Fellenius: FS " + fm(an.fellenius.FS, 3) + " · método de destaque: " + (an.metodo === "fellenius" ? "Fellenius" : "Bishop simplificado") + " · círculos avaliados: " + txt(an[an.metodo].avaliados) }), E("div", { style: an.status === "abaixo" ? "color:#b00020;font-weight:600" : "", texto: an.status === "atende" ? "Atende o FS mínimo informado (" + fm(an.fsMin, 2) + ")." : (an.status === "abaixo" ? "ABAIXO do FS mínimo informado (" + fm(an.fsMin, 2) + ")." : "FS mínimo não informado: sem veredito.") })].concat(arr(an.avisos).filter(function (a) { return a.indexOf("Trinca de tração") === 0; }).map(function (a) { return E("div", { "data-cont-trinca": "1", texto: a }); }))));
-      var sg = this._sug;
-      if (sg && sg.ok && arr(sg.opcoes).length) {
-        var ts = E("table", { "data-cont-sug": "1", style: "border-collapse:collapse;margin:6px 0;width:100%" }, [E("tr", null, ["Opção", "Parâmetro", "FS resultante", "Atende", "Volume m³/m", "Custo", ""].map(function (t) { return E("th", { style: "border:1px solid #d1d5db;padding:2px 6px;background:#f3f4f6;text-align:left", texto: t }); }))]);
-        sg.opcoes.forEach(function (o) { var par = o.atende ? (o.parametros.inclinacao || (o.parametros.largura != null ? "banqueta " + fm(o.parametros.largura, 1) + " m" : o.parametros.rotulo) || "") : "—";
-          var tr = E("tr", { style: o.id === sg.sugerida ? "background:#ecfdf5" : (o.atende ? "" : "color:#6b7280") }); [o.titulo + (o.id === sg.sugerida ? (sg.ordem === "custo" ? "  (mais econômica)" : "  (menor volume; sem preços, não é custo)") : ""), par, o.FS != null ? fm(o.FS, 3) : "—", o.atende ? "sim" : (o.pendente ? "pendente (critério)" : "não"), fm(o.volume, 2), o.custo && o.custo.total != null ? "R$ " + fm(o.custo.total, 2) : "pendente (preço)"].forEach(function (t) { tr.appendChild(E("td", { style: "border:1px solid #e5e7eb;padding:2px 6px", texto: t })); });
-          tr.appendChild(E("td", { style: "border:1px solid #e5e7eb;padding:2px 6px" }, [o.atende ? E("button", { type: "button", "data-cont-aplicar": o.id, style: "cursor:pointer", texto: "Aplicar", onclick: function () { self.aplicarSugestao(o.id); } }) : E("span", { texto: "" })])); ts.appendChild(tr); });
-        corpo.appendChild(ts); corpo.appendChild(E("div", { style: "color:#6b7280", texto: "Larguras, inclinações, razões B/H e degraus são TENTATIVAS de pré-dimensionamento; códigos SINAPI ficam pendentes. " + (sg.ordem === "volume" ? "Sem preços unitários: ordenado pelo volume movimentado." : "") }));
-      }
-      var barra = E("div", { style: "margin-top:10px;display:flex;gap:6px;flex-wrap:wrap" });
-      barra.appendChild(this._botao("Analisar", "data-cont-analisar", function () { self.analisar(); })); barra.appendChild(this._botao("Sugestões", "data-cont-sugestoes", function () { self.sugestoes(); }));
-      barra.appendChild(this._botao(this._id ? "Atualizar contenção" : "Criar contenção", "data-cont-salvar", function () { self.salvar(); })); barra.appendChild(this._botao("Memorial", "data-cont-memorial", function () { self.memorial(); })); barra.appendChild(this._botao("Pranchas (PDF)", "data-cont-pranchas", function () { self.pranchas(); }));
-      if (this._id) barra.appendChild(this._botao("Apagar", "data-cont-apagar", function () { if (!global.confirm || global.confirm("Apagar a contenção?")) self.apagar(self._id); }, "background:#7f1d1d;color:#fff;border:0;border-radius:4px"));
-      barra.appendChild(this._botao("Fechar", "data-fechar", function () { self.fechar(); })); corpo.appendChild(barra);
-      this._msg.forEach(function (m) { corpo.appendChild(E("div", { style: "color:#374151;margin-top:4px", texto: m })); });
-      p.scrollTop = rolagem; this.desenharSecao();
-    }
-  };
-
-  global.InfContUI = InfContUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfContUI;
+/*RA:529866e06c64a215d4c05270e46a0637:5033098bc8f8abc07c0501f3045e2be7*/
+(function (a) {
+"use strict";
+function b(t, u) { if (a[t]) return a[t]; if (typeof require === "function") { try { return require(u); } catch (v) {} } return null; }
+function c() { return b("InfCont", "./infcont.js"); }
+function d() { return b("InfContSug", "./infcontsug.js"); }
+function e(t) { return Array.isArray(t) ? t : []; }
+function f(t) { return t == null ? "" : String(t); }
+function g(t) { return typeof t === "number" && isFinite(t); }
+function h(t, u) { if (t == null || t === "") return u; var v = Number(String(t).replace(",", ".")); return isFinite(v) ? v : u; }
+function i(t, u) { return t != null && t !== "" && g(Number(t)) ? (Math.round(Number(t) * Math.pow(10, u)) / Math.pow(10, u)).toFixed(u).replace(".", ",") : "—"; }
+function j(t) { return t == null || (typeof t === "number" && !isFinite(t)) ? "" : String(t).replace(".", ","); }
+function k(t, u) { try { if (a.UI && a.UI.toast) a.UI.toast(t, u || "ok"); } catch (v) {} }
+function l() { var t = a.BIM, u = t && t.editarEstado ? t.editarEstado() : null; return u ? u.estado : null; }
+function m() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (t) { return false; } }
+function n(t) { var u = [], v = f(t).split(/[;\n]/), w; for (w = 0; w < v.length; w++) { var x = v[w].split(":"); if (x.length === 2) { var y = h(x[0], NaN), z = h(x[1], NaN); if (g(y) && g(z)) u.push(y, z); } } return u; }
+function o(t) { var u = [], v; for (v = 0; v + 1 < e(t).length; v += 2) u.push(j(t[v]) + ":" + j(t[v + 1])); return u.join("; "); }
+function p(t) { return e(t).map(function (u) { return j(u.w) + ":" + j(u.h); }).join("; "); }
+function q(t) { var u = n(t), v = [], w; for (w = 0; w + 1 < u.length; w += 2) v.push({ w: u[w], h: u[w + 1] }); return v; }
+function r() {
+return { nome: "", modo: "linha", eixoId: "", estaca: "", semiLargura: "30", x0: "", z0: "", x1: "", z1: "", perfilExist: "", perfilProj: "", fundo: "", metodo: "bishop", comprimento: "", furo: "", cotaBoca: "", trinca: "",
+aguaModo: "nenhum", ru: "", piezo: "", sq: "", sx0: "", sx1: "",
+fsTalude: "", fonteFS: "", fsTomb: "", fsDesliz: "", fsGlobal: "", gammaConcreto: "", gammaGabiao: "", deltaBase: "", adesaoBase: "", sigAdm: "", delta: "", teoria: "rankine",
+mTipo: "", mXPe: "", mSentido: "1", mCotaBase: "", mH: "", mB: "", mTc: "", mAr: "", mBp: "", mTb: "", mTs: "", mTsb: "", mDeg: "", mAlinhar: "tardoz", mD: "", mBeta: "", mQ: "", mPassivo: "nao", mPassFator: "", mPassTomb: "nao", mDespC: "nao",
+pCorte: "", pAterro: "", pConcreto: "", pGabiao: "" };
+}
+var s = {
+_ui: null, _painel: null, _id: null, _f: r(), _cam: [], _an: null, _sug: null, _msg: [], _T3: null, _grp0: null,
+ativo: m,
+_doc: function () { return (this._painel && this._painel.ownerDocument) || (typeof document !== "undefined" ? document : null); },
+_el: function (t, u, v) {
+var w = this._doc(), x = w.createElement(t), y;
+if (u) for (y in u) { if (y === "style") x.style.cssText = u[y]; else if (y === "texto") x.textContent = u[y]; else if (y.indexOf("on") === 0) x[y] = u[y]; else x.setAttribute(y, u[y]); }
+e(v).forEach(function (z) { if (z == null) return; x.appendChild(typeof z === "string" ? w.createTextNode(z) : z); });
+return x;
+},
+_ops: function () { var t = a.BIM; try { return t && t.editarOps ? t.editarOps() : []; } catch (u) { return []; } },
+_enviar: function (t) { var u = a.BIM; if (this._ui && this._ui._enviar) return this._ui._enviar(t); return !!(u && u.instOp && u.instOp(t)); },
+_baixar: function (t, u, v) { if (this._ui && this._ui._baixarArq) return this._ui._baixarArq(t, u, v); return false; },
+novoId: function () { return "cnt" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36); },
+contar: function (t) { return e(t && t.contencoes).filter(function (u) { return u && u.ok; }).length; },
+registrar: function (t, u) {
+this._ui = u; var v = this, w = a.BimRibbon;
+if (!t || !m() || !c()) return false;
+if (w && w.acrescentar) w.acrescentar("massa-terreno", "Massa e terreno", "Contenções", [{ id: "inf-cont-abrir", rotulo: "Contenção", icone: "tabela", grande: true, dica: "Contenção e talude: seção do terreno com camadas e água, estabilidade por Fellenius e Bishop com o círculo crítico, empuxo de Rankine e Coulomb, muros de gravidade, flexão e gabião, sugestão de abatimento, banqueta ou muro quando o FS fica abaixo do mínimo, e quantitativos, memorial e pranchas." }], "anotar");
+t["inf-cont-abrir"] = function () { v.abrirPainel(); return true; };
+return true;
+},
+eixos: function () { var t = a.InfEixoUI, u = l(); if (!t || !t.eixosDasOps) return []; return t.eixosDasOps(this._ops()).map(function (v) { return t.dadosDe(v, u); }).filter(function (v) { return v && v.A && v.A.ok; }); },
+_superficie: function () { var t = a.InfBueiro, u = t && t.superficieExistente ? t.superficieExistente(l()) : null; if (u) return u; var v = this.eixos(); return v[0] && v[0].S ? { S: v[0].S, papel: "do eixo", fallback: true } : null; },
+_terrenoFn: function () { var t = this._superficie(), u = a.BimTerreno; if (t && t.S && u && u.cota) return function (v, w) { var x = u.cota(t.S, v, w); return x == null || !isFinite(x) ? null : x; }; return null; },
+_linha: function () {
+var t = this._f;
+if (t.modo === "eixo") {
+var u = a.InfEixo, v = this.eixos().filter(function (E) { return String(E.eixo.id) === String(t.eixoId); })[0] || this.eixos()[0], w = h(t.estaca, NaN), x = h(t.semiLargura, 30);
+if (!u || !v || !g(w)) return null; var y = u.coordenada(v.A, w, -x), z = u.coordenada(v.A, w, x); if (!y || !z) return null; return { p0: [y.x, y.z], p1: [z.x, z.z], eixoId: v.eixo.id, estaca: w };
+}
+var A = h(t.x0, NaN), B = h(t.z0, NaN), C = h(t.x1, NaN), D = h(t.z1, NaN); if (![A, B, C, D].every(g)) return null; return { p0: [A, B], p1: [C, D] };
+},
+amostrarPerfil: function () {
+var t = c(), u = this._terrenoFn(), v = this._linha(); if (!u || !v) { this._aviso(["Sem superfície de terreno ou sem a linha da seção (dois pontos, ou eixo e estaca)."]); return false; }
+var w = t.perfilDoTerreno(u, v.p0, v.p1, 1); if (w.length < 6) { this._aviso(["O terreno cobre menos de 3 pontos ao longo da seção: ela cai fora da superfície."]); return false; }
+this._f.perfilExist = o(w); this._msg = ["Perfil do terreno existente: " + w.length / 2 + " pontos amostrados."]; this.render(); return true;
+},
+camadasDoFuro: function () {
+var t = this._f, u = a.BimTerreno, v = null; try { v = u && u._fonteSondagem ? u._fonteSondagem() : null; } catch (z) { v = null; }
+var w = e(v && v.furos), x = w.filter(function (z) { return String(z.id) === String(t.furo); })[0] || w[0];
+if (!x) { this._aviso(["Não há sondagem no projeto: digite as camadas à mão."]); return false; }
+var y = h(t.cotaBoca, g(x.posicao && x.posicao.zBoca) ? x.posicao.zBoca : NaN); if (!g(y)) { this._aviso(["Informe a cota da boca do furo " + x.id + " (a sondagem dá profundidades, não cotas)."]); return false; }
+t.furo = x.id; t.cotaBoca = j(y);
+this._cam = e(x.camadas).map(function (z, A) { return { nome: f(z.descricao || z.tipo), topo: A === 0 ? "" : j(Math.round((y - z.de) * 100) / 100), gamma: "", gsat: "", c: "", phi: "" }; });
+this._msg = ["Camadas do furo " + x.id + ": nome e profundidade vieram da sondagem; γ, c' e φ' são seus (campos vazios = pendente)."]; this.render(); return true;
+},
+_opDoForm: function (t) {
+var u = c(), v = this._f, w = this._linha(); if (!u || !w) return null;
+var x = { id: t || this._id || this.novoId(), nome: v.nome || "Contenção", p0: w.p0, p1: w.p1, eixoId: w.eixoId, estaca: w.estaca, perfilExist: n(v.perfilExist), perfilProj: n(v.perfilProj), fundo: h(v.fundo, null), metodo: v.metodo, comprimento: h(v.comprimento, null), sondagemFuro: v.furo };
+x.camadas = this._cam.map(function (z) { return { nome: z.nome, topo: h(z.topo, null), gamma: h(z.gamma, null), gsat: h(z.gsat, null), c: h(z.c, null), phi: h(z.phi, null) }; });
+if (v.aguaModo === "ru") x.agua = { modo: "ru", ru: h(v.ru, null) }; else if (v.aguaModo === "piezo") x.agua = { modo: "piezo", pts: n(v.piezo) }; else x.agua = { modo: "nenhum" };
+if (g(h(v.sq, NaN)) && g(h(v.sx0, NaN)) && g(h(v.sx1, NaN))) x.sobrecarga = [{ q: h(v.sq, 0), x0: h(v.sx0, 0), x1: h(v.sx1, 0) }];
+x.premissas = { fonteFS: v.fonteFS, teoria: v.teoria === "coulomb" ? "coulomb" : "rankine", trinca: v.trinca };
+["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta"].forEach(function (z) { var A = h(v[z], NaN); if (g(A)) x.premissas[z] = A; });
+if (v.mTipo) { var y = { tipo: v.mTipo, sentido: h(v.mSentido, 1), alinhar: v.mAlinhar, passivo: v.mPassivo === "sim", passivoNoTombamento: v.mPassTomb === "sim", desprezarCoesao: v.mDespC === "sim", degraus: q(v.mDeg) };
+[["mXPe", "xPe"], ["mCotaBase", "cotaBase"], ["mH", "H"], ["mB", "B"], ["mTc", "tc"], ["mAr", "ar"], ["mBp", "bp"], ["mTb", "tb"], ["mTs", "ts"], ["mTsb", "tsb"], ["mD", "D"], ["mBeta", "beta"], ["mQ", "q"], ["mPassFator", "passivoFator"]].forEach(function (z) { var A = h(v[z[0]], NaN); if (g(A)) y[z[1]] = A; });
+x.muro = y; }
+x.precos = {}; [["pCorte", "corte"], ["pAterro", "aterro"], ["pConcreto", "concreto"], ["pGabiao", "gabiao"]].forEach(function (z) { var A = h(v[z[0]], NaN); if (g(A)) x.precos[z[1]] = A; });
+return u.opContencao(x);
+},
+_formDaOp: function (t) {
+var u = r(), v = t.premissas || {}, w = t.muro || {}, x = t.agua || {}, y = e(t.sobrecarga)[0], z = t.precos || {};
+u.nome = t.nome || ""; u.modo = t.eixoId != null && t.estaca != null ? "eixo" : "linha"; u.eixoId = t.eixoId || ""; u.estaca = j(t.estaca); u.x0 = j(t.p0[0]); u.z0 = j(t.p0[1]); u.x1 = j(t.p1[0]); u.z1 = j(t.p1[1]);
+u.perfilExist = o(t.perfilExist); u.perfilProj = o(t.perfilProj); u.fundo = j(t.fundo); u.metodo = t.metodo || "bishop"; u.comprimento = j(t.comprimento); u.furo = t.sondagemFuro || "";
+u.aguaModo = x.modo || "nenhum"; u.ru = j(x.ru); u.piezo = o(x.pts); if (y) { u.sq = j(y.q); u.sx0 = j(y.x0); u.sx1 = j(y.x1); }
+["fsTalude", "fsTomb", "fsDesliz", "fsGlobal", "gammaConcreto", "gammaGabiao", "deltaBase", "adesaoBase", "sigAdm", "delta"].forEach(function (A) { u[A] = j(v[A]); }); u.fonteFS = v.fonteFS || ""; u.teoria = v.teoria || "rankine"; u.trinca = v.trinca || "";
+if (t.muro) { u.mTipo = w.tipo; u.mSentido = String(w.sentido || 1); u.mAlinhar = w.alinhar || "tardoz"; u.mPassivo = w.passivo ? "sim" : "nao"; u.mPassTomb = w.passivoNoTombamento ? "sim" : "nao"; u.mDespC = w.desprezarCoesao ? "sim" : "nao"; u.mPassFator = w.passivoFator != null ? String(w.passivoFator) : ""; u.mDeg = p(w.degraus);
+[["mXPe", "xPe"], ["mCotaBase", "cotaBase"], ["mH", "H"], ["mB", "B"], ["mTc", "tc"], ["mAr", "ar"], ["mBp", "bp"], ["mTb", "tb"], ["mTs", "ts"], ["mTsb", "tsb"], ["mD", "D"], ["mBeta", "beta"], ["mQ", "q"]].forEach(function (A) { u[A[0]] = j(w[A[1]]); }); }
+u.pCorte = j(z.corte); u.pAterro = j(z.aterro); u.pConcreto = j(z.concreto); u.pGabiao = j(z.gabiao);
+this._cam = e(t.camadas).map(function (A) { return { nome: A.nome, topo: j(A.topo), gamma: j(A.gamma), gsat: j(A.gsat), c: j(A.c), phi: j(A.phi) }; });
+return u;
+},
+lista: function () { var t = c(); if (!t) return []; var u = l(), v = {}; e(u && u.contencoes).forEach(function (w) { v[String(w.id)] = w; }); return t.ultimas(this._ops()).map(function (w) { return { op: w, el: v[String(w.id)] || null }; }); },
+previa: function () { var t = c(), u = this._opDoForm(this._id || "previa"); if (!t || !u) return null; return t.resolver(u); },
+analisar: function () {
+var t = c(), u = this._opDoForm(this._id || "previa"); if (!t || !u) { this._aviso(["Defina a linha da seção (dois pontos, ou eixo e estaca) e o perfil do terreno."]); return false; }
+this._an = t.analisar(u); this._sug = null;
+if (this._an.ok) this._msg = ["FS " + (u.metodo === "fellenius" ? "Fellenius" : "Bishop simplificado") + " = " + i(this._an.FS, 3) + (this._an.status === "atende" ? " — atende o mínimo informado." : (this._an.status === "abaixo" ? " — ABAIXO do mínimo informado." : " — sem FS mínimo informado (pendente)."))];
+else this._msg = e(this._an.pendencias).length ? this._an.pendencias : ["Análise sem resultado."];
+this.render(); return this._an;
+},
+sugestoes: function () {
+var t = d(), u = this._opDoForm(this._id || "previa"); if (!t || !u) { this._aviso(["Defina a seção antes de pedir sugestões."]); return false; }
+var v = t.sugerir(u); this._sug = v; this._an = c().analisar(u);
+this._msg = v.ok ? (e(v.opcoes).length ? ["Sugestões calculadas (" + v.opcoes.length + " opções)."] : e(v.avisos)) : e(v.pendencias); if (v.ok && !e(v.opcoes).length) this._msg = e(v.avisos);
+this.render(); return v;
+},
+aplicarSugestao: function (t) {
+var u = d(), v = e(this._sug && this._sug.opcoes).filter(function (y) { return y.id === t; })[0]; if (!v || !v.atende) return false;
+if (v.perfil) this._f.perfilProj = o(v.perfil);
+if (v.muro) { var w = v.muro, x = this._f; x.mTipo = w.tipo; x.mXPe = j(w.xPe); x.mSentido = String(w.sentido); x.mCotaBase = j(w.cotaBase); x.mH = j(w.H); x.mB = j(w.B); x.mTc = j(w.tc); x.mAr = j(w.ar || 0); x.mDeg = p(w.degraus); x.mAlinhar = w.alinhar || "tardoz"; x.mD = ""; x.mBeta = "0"; }
+this._sug = null; this._msg = ["Sugestão \"" + v.titulo + "\" aplicada ao formulário: confira e clique em " + (this._id ? "Atualizar" : "Criar") + "."]; this.analisar(); return true;
+},
+salvar: function () {
+var t = c(), u = this._opDoForm(this._id); if (!u || t.valida(u) !== true) { this._aviso(["Faltam dados da seção (linha, perfil do terreno) ou há valor fora da faixa: nada foi criado."]); return false; }
+this._enviar(u); this._id = u.id; this._msg = ["Contenção " + f(u.nome) + " gravada (Ctrl+Z desfaz)."]; this._refrescar(); return true;
+},
+apagar: function (t) { var u = c(); this._enviar(u.opApagar(t)); if (String(this._id) === String(t)) this._id = null; this._refrescar(); },
+editar: function (t) {
+var u = this.lista().filter(function (v) { return String(v.op.id) === String(t); })[0]; if (!u) return false;
+this._id = u.op.id; this._f = this._formDaOp(u.op); this._an = null; this._sug = null; this.render(); return true;
+},
+novo: function () { this._id = null; this._f = r(); this._cam = []; this._an = null; this._sug = null; this._msg = []; this.render(); },
+memorial: function (t) {
+var u = a.InfContMemorial, v = this.previa(); if (!u || !v || !v.op) { this._aviso(["Complete a seção para gerar o memorial."]); return false; }
+var w = u.gerar({ cont: v, analise: this._an && this._an.ok ? this._an : null, sug: this._sug && this._sug.ok ? this._sug : null }, {}); if (!w.ok) { this._aviso([w.motivo]); return false; }
+this._ultimoMemorial = w;
+if (t !== false) { try { var x = a.open("", "_blank"); if (x) { x.document.write(w.html); x.document.close(); } else this._baixar("memorial-contencao.html", w.html, "text/html"); } catch (y) { this._baixar("memorial-contencao.html", w.html, "text/html"); } }
+this._msg = ["Memorial gerado: " + w.pendencias.length + " pendência(s) listada(s)."]; this.render(); return w;
+},
+pranchas: function () {
+var t = a.InfContPranchas, u = this.previa(); if (!t || !u || !u.op) { this._aviso(["Complete a seção para gerar as pranchas."]); return false; }
+var v = t.gerar({ cont: u, analise: this._an && this._an.ok ? this._an : null, sug: this._sug && this._sug.ok ? this._sug : null }, { codigo: "CNT-" + f(this._id || "NOVO").slice(-4).toUpperCase(), revisao: "R00" });
+if (!v.ok) { this._aviso(v.avisos); return false; }
+this._ultimasPranchas = v;
+var w = a.SvgPdf; if (!w) { this._aviso(["O gerador de PDF (js/svgpdf.js) não carregou."]); return false; }
+this._baixar("pranchas-contencao-" + f(this._id || "novo") + ".pdf", w.pdf(v.folhas.map(function (x) { return x.svg; }), { titulo: "Contenção" }), "application/pdf");
+this._msg = ["Pranchas geradas: " + v.folhas.length + " folha(s)."].concat(e(v.avisos)); this.render(); return v;
+},
+_aviso: function (t) { this._msg = e(t); k(e(t)[0] || "", "erro"); this.render(); },
+_refrescar: function () { var t = this; if (this._painel) { this.render(); setTimeout(function () { if (t._painel) t.render(); }, 80); } },
+anotarPlanta: function () {
+var t = [], u = l();
+try {
+e(u && u.contencoes).forEach(function (v) {
+if (!v || !v.op || !v.op.p0) return; var w = v.op, x = w.p1[0] - w.p0[0], y = w.p1[1] - w.p0[1], z = Math.sqrt(x * x + y * y) || 1, A = x / z, B = y / z, C = -B, D = A, E = [w.p0[0], w.p0[1], w.p1[0], w.p1[1]], F = f(v.nome);
+if (v._g && v._g.muro) { var G = v._g.muro, H = G.xPe, I = G.xPe + G.sentido * G.B, J = (v.op.comprimento || 10) / 2;
+[[H, -J, H, J], [I, -J, I, J], [H, -J, I, -J], [H, J, I, J]].forEach(function (K) { E.push(w.p0[0] + A * K[0] + C * K[1], w.p0[1] + B * K[0] + D * K[1], w.p0[0] + A * K[2] + C * K[3], w.p0[1] + B * K[2] + D * K[3]); }); F += " — muro " + f(G.tipo); }
+t.push({ id: "inf-cont-" + v.id, seg: E, tx: [[(w.p0[0] + w.p1[0]) / 2 + C * 1.5, (w.p0[1] + w.p1[1]) / 2 + D * 1.5, F]] });
+});
+} catch (v) { }
+return t;
+},
+registrarQto: function (t, u) {
+var v = 0; if (!t || !u) return v;
+e(t.contencoes).forEach(function (w) {
+if (!w || !w.ok) return; var x = w.quantitativos || {}, y = x.muro || {}, z = "IFCBUILDINGELEMENTPROXY";
+var A = { comprimento: w.op.comprimento || 0, corte: x.corte || x.corteM2 || 0, aterro: x.aterro || x.aterroM2 || 0, concreto: y.concreto || y.concretoM3m || 0, gabiao: y.gabiao || y.gabiaoM3m || 0, forma: y.forma || y.formaM2m || 0, contagem: 1 };
+u.tipos[z] = (u.tipos[z] || 0) + 1; u.qto[w.id] = A;
+u.elementos.push({ id: w.id, uid: "edit:" + w.id, mid: "edit", arquivo: u.nome, tipo: z, nome: "Contenção — " + f(w.nome) + " (" + w.id + ")", etapa: null, codOrc: null, qto: A, disciplina: "arquitetura" });
+u.nEl++; v++;
+});
+return v;
+},
+desenhar3d: function (t, u, v) {
+var w = e(v && v.contencoes).filter(function (E) { return E && E.op && E._g; }); this._T3 = u; this._grp0 = t; if (!w.length || !u || !t) return;
+var x = new u.Group(); x.name = "inf-contencoes"; x.userData.infContencoes = true; t.add(x);
+var y = new u.MeshLambertMaterial({ color: 0xa8a49a, side: u.DoubleSide }), z = new u.MeshLambertMaterial({ color: 0x8b7d5a, side: u.DoubleSide }), A = new u.MeshLambertMaterial({ color: 0x6f9a52, side: u.DoubleSide, transparent: true, opacity: 0.55 });
+function B(E) { E.raycast = function () {}; return E; }
+function C(E) {
+var F = E.length, G = [], H, I = 0; for (H = 0; H < F; H++) G.push(H); for (H = 0; H < F; H++) { var J = E[H], K = E[(H + 1) % F]; I += J[0] * K[1] - K[0] * J[1]; } if (I < 0) G.reverse();
+var L = [], M = 0;
+function N(Y, Z, _, $) { function aa(ba, ca, da) { return (ca[0] - ba[0]) * (da[1] - ba[1]) - (ca[1] - ba[1]) * (da[0] - ba[0]); } return aa(Z, _, Y) >= 0 && aa(_, $, Y) >= 0 && aa($, Z, Y) >= 0; }
+while (G.length > 3 && M++ < 500) {
+var O = false;
+for (H = 0; H < G.length; H++) {
+var P = G[(H + G.length - 1) % G.length], Q = G[H], R = G[(H + 1) % G.length], S = E[P], T = E[Q], U = E[R];
+if ((T[0] - S[0]) * (U[1] - S[1]) - (T[1] - S[1]) * (U[0] - S[0]) <= 1e-12) continue;
+var V = true, W; for (W = 0; W < G.length; W++) { var X = G[W]; if (X === P || X === Q || X === R) continue; if (N(E[X], S, T, U)) { V = false; break; } }
+if (V) { L.push([P, Q, R]); G.splice(H, 1); O = true; break; }
+}
+if (!O) break;
+}
+if (G.length === 3) L.push([G[0], G[1], G[2]]); return L;
+}
+function D(E, F, G, H) {
+var I = F.p1[0] - F.p0[0], J = F.p1[1] - F.p0[1], K = Math.sqrt(I * I + J * J) || 1, L = I / K, M = J / K, N = -M, O = L, P = E.length, Q = [], R = [], S;
+[-G, G].forEach(function (V) { E.forEach(function (W) { Q.push(F.p0[0] + L * W[0] + N * V, W[1], F.p0[1] + M * W[0] + O * V); }); });
+C(E).forEach(function (V) { R.push(V[0], V[1], V[2], P + V[0], P + V[2], P + V[1]); });
+for (S = 0; S < P; S++) { var T = (S + 1) % P; R.push(S, T, P + T, S, P + T, P + S); }
+var U = new u.BufferGeometry(); U.setAttribute("position", new u.Float32BufferAttribute(Q, 3)); U.setIndex(R); U.computeVertexNormals(); return B(new u.Mesh(U, H));
+}
+try {
+w.forEach(function (E) {
+var F = E.op, G = E._g, H = (F.comprimento || 10) / 2;
+e(G.partes).forEach(function (O) { if (O.poly && O.poly.length >= 3) x.add(D(O.poly, F, H, F.muro && F.muro.tipo === "gabiao" ? z : y)); });
+if (G.perfilProj) { var I = G.perfilProj, J, K = [], L = []; for (J = 0; J + 1 < I.length; J += 2) { [-H, H].forEach(function (O) { var P = F.p1[0] - F.p0[0], Q = F.p1[1] - F.p0[1], R = Math.sqrt(P * P + Q * Q) || 1; K.push(F.p0[0] + P / R * I[J] - Q / R * O, I[J + 1] + 0.02, F.p0[1] + Q / R * I[J] + P / R * O); }); }
+for (J = 0; J + 3 < K.length / 3; J += 2) L.push(J, J + 1, J + 2, J + 1, J + 3, J + 2);
+var M = new u.BufferGeometry(); M.setAttribute("position", new u.Float32BufferAttribute(K, 3)); M.setIndex(L); M.computeVertexNormals(); var N = B(new u.Mesh(M, A)); N.name = "cont-perfil-projeto"; x.add(N); }
+});
+} catch (E) { }
+},
+desenharSecao: function () {
+var t = this._canvas; if (!t) return; var u = c(), v = this._opDoForm(this._id || "previa"), w = Math.max(280, (t.parentNode && t.parentNode.clientWidth) - 4 || 640), x = 280; t.width = w; t.height = x; var y = t.getContext && t.getContext("2d"); if (!y) return;
+y.fillStyle = "#fafafa"; y.fillRect(0, 0, w, x); if (!u || !v) { y.fillStyle = "#6b7280"; y.font = "12px sans-serif"; y.fillText("Defina a linha da seção e amostre o perfil do terreno.", 12, 24); return; }
+var z = a.InfContEstab || b("InfContEstab", "./infcontestab.js"), A = z.perfilDe(u.perfilAnalise(v)), B = z.perfilDe(v.perfilExist); if (A.n < 2) { y.fillStyle = "#6b7280"; y.font = "12px sans-serif"; y.fillText("Sem perfil do terreno: clique em \"Amostrar perfil\".", 12, 24); return; }
+var C = this._an && this._an.ok ? this._an : null, D = v.metodo === "fellenius" ? "fellenius" : "bishop", E = C ? C[D] : null, F = E && E.circulo, G = null; try { G = u.resolver(v); } catch (R) { G = null; }
+var H = u.janelaVista(v, C, G) || { x0: A.xmin, x1: A.xmax, y0: Math.min.apply(null, A.Y), y1: Math.max.apply(null, A.Y) }, I = H.x0, J = H.x1, K = H.y0, L = H.y1;
+var M = 14, N = Math.min((w - 2 * M) / Math.max(J - I, 1), (x - 2 * M - 14) / Math.max(L - K, 1)); function O(R) { return M + (R - I) * N; } function P(R) { return x - M - 10 - (R - K) * N; }
+y.lineWidth = 1; y.strokeStyle = "#9ca3af"; e(v.camadas).forEach(function (R, S) { if (S > 0 && g(R.topo)) { y.setLineDash([4, 3]); y.beginPath(); y.moveTo(O(I), P(R.topo)); y.lineTo(O(J), P(R.topo)); y.stroke(); y.setLineDash([]); y.fillStyle = "#6b7280"; y.font = "10px sans-serif"; y.fillText(f(R.nome), O(J) - 6 - y.measureText(f(R.nome)).width, P(R.topo) - 2); } });
+function Q(R, S, T) { y.strokeStyle = S; y.lineWidth = T; y.beginPath(); var U; for (U = 0; U < R.n; U++) { if (U) y.lineTo(O(R.X[U]), P(R.Y[U])); else y.moveTo(O(R.X[U]), P(R.Y[U])); } y.stroke(); }
+if (B.n > 1) Q(B, "#9ca3af", 1.2); Q(A, "#7c4a14", 2.2);
+if (G && G._g) e(G._g.partes).forEach(function (R) { y.fillStyle = "rgba(120,120,120,.55)"; y.strokeStyle = "#374151"; y.lineWidth = 1.5; y.beginPath(); R.poly.forEach(function (S, T) { if (T) y.lineTo(O(S[0]), P(S[1])); else y.moveTo(O(S[0]), P(S[1])); }); y.closePath(); y.fill(); y.stroke(); });
+if (F) { y.strokeStyle = "#b91c1c"; y.lineWidth = 2; y.beginPath(); z.superficie(E, 80).forEach(function (R, S) { if (S) y.lineTo(O(R[0]), P(R[1])); else y.moveTo(O(R[0]), P(R[1])); }); y.stroke();
+y.fillStyle = "#b91c1c"; y.font = "bold 12px sans-serif"; y.fillText("FS " + (D === "bishop" ? "Bishop" : "Fellenius") + " = " + i(E.FS, 3) + (C.fsMin != null ? "  (mín. " + i(C.fsMin, 2) + " — " + (C.status === "atende" ? "atende" : "NÃO atende") + ")" : "  (FS mínimo pendente)"), 12, 16); if (E.trinca) { y.font = "11px sans-serif"; y.fillText("trinca de tração no topo: " + i(E.trinca.z, 2) + " m", 12, 30); } }
+},
+fechar: function () { if (a.InfJanela && this._painel) a.InfJanela.voltar(this._painel); if (this._painel && this._painel.parentNode) this._painel.parentNode.removeChild(this._painel); this._painel = null; this._canvas = null; },
+abrirPainel: function (t) {
+var u = typeof document !== "undefined" ? document : null; if (!u) return false; if (t != null) this.editar(t);
+if (this._painel && a.InfJanela && a.InfJanela.destacada(this._painel)) { this.render(); return true; }
+if (!this._painel) { var v = u.createElement("div"); v.id = "inf-cont-painel"; v.style.cssText = "position:fixed;right:14px;top:96px;width:760px;max-width:96vw;max-height:84vh;overflow:auto;background:#fff;color:#1f2937;border:1px solid #9ca3af;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.35);z-index:1000;font-size:12px"; u.body.appendChild(v); this._painel = v; }
+this.render(); return true;
+},
+_campo: function (t, u, v, w, x) {
+var y = this, z = this._el.bind(this), A = this._f, B;
+if (x) { B = z("select", { "data-cont-campo": u, style: "min-width:74px;padding:2px 3px;border:1px solid #9ca3af;border-radius:3px" }, x.map(function (C) { var D = z("option", { value: C[0], texto: C[1] }); if (String(A[u]) === String(C[0])) D.setAttribute("selected", "selected"); return D; })); }
+else B = z("input", { type: "text", "data-cont-campo": u, value: A[u], style: "width:" + (v || 70) + "px;padding:2px 4px;border:1px solid #9ca3af;border-radius:3px;text-align:right" });
+B.onchange = function () { A[u] = B.value; y.render(); };
+return z("label", { title: w || "", style: "display:inline-flex;flex-direction:column;gap:1px;margin:3px 8px 3px 0;color:#374151" }, [z("span", { texto: t }), B]);
+},
+_botao: function (t, u, v, w) { var x = this._el("button", { type: "button", style: "padding:4px 10px;cursor:pointer;" + (w || ""), texto: t, onclick: v }); x.setAttribute(u, "1"); return x; },
+render: function () {
+var t = this, u = this._painel, v = c(); if (!u || !v) return;
+var w = u.scrollTop, x = this._f, y = this._el.bind(this); u.innerHTML = "";
+try { if (a.InfJanela) a.InfJanela.adotar(u, { tipo: "inf-cont", titulo: "Contenções e taludes", rolar: true, aoFechar: function () { t.fechar(); }, aoRedimensionar: function () { t.desenharSecao(); } }); } catch (U) {}
+var z = y("div", { style: "display:flex;align-items:center;gap:6px;padding:8px 10px;background:#0f2a43;color:#fff;flex-wrap:wrap" }); z.appendChild(y("b", { texto: "Contenções e taludes" }));
+var A = this.lista(), B = y("select", { "data-cont-sel": "1", style: "max-width:240px", onchange: function () { if (B.value === "") t.novo(); else t.editar(B.value); } }, [y("option", { value: "", texto: "— nova seção —" })].concat(A.map(function (U) { var V = y("option", { value: U.op.id, texto: f(U.op.nome) || U.op.id }); if (String(U.op.id) === String(t._id)) V.setAttribute("selected", "selected"); return V; })));
+z.appendChild(B); u.appendChild(z);
+var C = y("div", { style: "padding:10px 12px" }); u.appendChild(C);
+C.appendChild(y("div", { style: "color:#6b7280;margin-bottom:6px", texto: "γ, γsat, c' e φ' das camadas, os FS mínimos (com a fonte), γ do muro, δ da base, σ adm e os preços são DADOS DO PROJETISTA: o campo vazio vira \"pendente\", nunca um valor assumido. A NBR 11682 não está na biblioteca: o FS mínimo é premissa, fonte não conferida." }));
+var D = y("div", { style: "border:1px solid #d1d5db;border-radius:4px;margin:4px 0;background:#fafafa" }), E = y("canvas", { "data-cont-canvas": "1", style: "display:block;width:100%;height:280px" }); D.appendChild(E); C.appendChild(D); this._canvas = E;
+C.appendChild(y("h4", { style: "margin:8px 0 2px", texto: "1. Seção de análise" }));
+var F = y("div", null); F.appendChild(this._campo("Nome", "nome", 120)); F.appendChild(this._campo("Definida por", "modo", 90, "", [["linha", "linha na planta"], ["eixo", "estaca do eixo"]]));
+if (x.modo === "eixo") { var G = this.eixos(); F.appendChild(this._campo("Eixo", "eixoId", 90, "", [["", "(primeiro)"]].concat(G.map(function (U) { return [U.eixo.id, f(U.eixo.nome) || U.eixo.id]; })))); F.appendChild(this._campo("Estaca (m)", "estaca", 70)); F.appendChild(this._campo("Meia-largura (m)", "semiLargura", 70, "A seção é o corte transversal do eixo, de −L a +L.")); }
+else { F.appendChild(this._campo("x inicial", "x0", 64)); F.appendChild(this._campo("z inicial", "z0", 64)); F.appendChild(this._campo("x final", "x1", 64)); F.appendChild(this._campo("z final", "z1", 64)); }
+F.appendChild(this._botao("Amostrar perfil", "data-cont-amostrar", function () { t.amostrarPerfil(); })); C.appendChild(F);
+var H = y("div", null); H.appendChild(this._campo("Perfil existente (x:cota; …)", "perfilExist", 360, "Distância ao longo da linha e cota. Amostrado do terreno ou digitado.")); H.appendChild(this._campo("Perfil de PROJETO (opcional)", "perfilProj", 360, "Vazio = analisa-se o terreno existente.")); C.appendChild(H);
+var I = y("div", null); I.appendChild(this._campo("Cota do fundo do modelo (m)", "fundo", 80, "Premissa de modelo: limite inferior da busca (ex.: cota da base − H).")); I.appendChild(this._campo("Método", "metodo", 110, "", [["bishop", "Bishop simplificado"], ["fellenius", "Fellenius"]])); I.appendChild(this._campo("Trinca de tração no topo", "trinca", 150, "Em solo com coesão o topo do corte trinca. A profundidade sai de Rankine: 2c'/(γ·√Ka), até a metade da altura do círculo e sem passar do nível d'água.", [["", "automática, seca"], ["agua", "automática, cheia d'água"], ["nao", "sem trinca"]])); I.appendChild(this._campo("Comprimento do trecho (m)", "comprimento", 70)); C.appendChild(I);
+C.appendChild(y("h4", { style: "margin:10px 0 2px", texto: "2. Camadas do solo (horizontais, do topo para baixo)" }));
+var J = y("div", null); J.appendChild(this._campo("Furo da sondagem", "furo", 70)); J.appendChild(this._campo("Cota da boca (m)", "cotaBoca", 70)); J.appendChild(this._botao("Camadas do furo", "data-cont-furo", function () { t.camadasDoFuro(); })); C.appendChild(J);
+var K = y("table", { style: "border-collapse:collapse;margin:4px 0" }, [y("tr", null, ["Camada", "Topo (cota)", "γ kN/m³", "γsat kN/m³", "c' kPa", "φ' °", ""].map(function (U) { return y("th", { style: "border:1px solid #d1d5db;padding:2px 6px;background:#f3f4f6;font-weight:600", texto: U }); }))]);
+this._cam.forEach(function (U, V) { var W = y("tr", null); ["nome", "topo", "gamma", "gsat", "c", "phi"].forEach(function (X) { var Y = y("input", { type: "text", "data-cont-cam": V + ":" + X, value: U[X], style: "width:" + (X === "nome" ? 110 : 62) + "px;padding:2px 4px;border:1px solid #9ca3af;border-radius:3px" }); if (X === "topo" && V === 0) { Y.disabled = true; Y.title = "A 1ª camada começa no terreno."; } Y.onchange = function () { U[X] = Y.value; t.desenharSecao(); }; W.appendChild(y("td", { style: "border:1px solid #e5e7eb;padding:1px 3px" }, [Y])); });
+W.appendChild(y("td", { style: "border:1px solid #e5e7eb;padding:1px 3px" }, [y("button", { type: "button", "data-cont-cam-del": V, title: "Remover camada", style: "cursor:pointer", texto: "×", onclick: function () { t._cam.splice(V, 1); t.render(); } })])); K.appendChild(W); });
+C.appendChild(K); C.appendChild(this._botao("+ camada", "data-cont-cam-add", function () { t._cam.push({ nome: "", topo: "", gamma: "", gsat: "", c: "", phi: "" }); t.render(); }));
+C.appendChild(y("h4", { style: "margin:10px 0 2px", texto: "3. Água e sobrecarga" }));
+var L = y("div", null); L.appendChild(this._campo("Água", "aguaModo", 130, "", [["nenhum", "sem nível d'água"], ["ru", "razão de poropressão ru"], ["piezo", "linha piezométrica"]]));
+if (x.aguaModo === "ru") L.appendChild(this._campo("ru", "ru", 60)); if (x.aguaModo === "piezo") L.appendChild(this._campo("Linha piezométrica (x:cota; …)", "piezo", 300));
+L.appendChild(this._campo("Sobrecarga q (kPa)", "sq", 64)); L.appendChild(this._campo("de x", "sx0", 56)); L.appendChild(this._campo("até x", "sx1", 56)); C.appendChild(L);
+C.appendChild(y("h4", { style: "margin:10px 0 2px", texto: "4. Premissas do projetista (campo vazio = pendente)" }));
+var M = y("div", null); [["FS mín. talude", "fsTalude"], ["FS mín. tombamento", "fsTomb"], ["FS mín. deslizamento", "fsDesliz"], ["FS mín. global", "fsGlobal"]].forEach(function (U) { M.appendChild(t._campo(U[0], U[1], 64)); }); M.appendChild(this._campo("Fonte dos FS mínimos", "fonteFS", 220, "Documento e página; sem fonte, fica \"fonte não informada\".")); C.appendChild(M);
+var N = y("div", null); [["γ concreto kN/m³", "gammaConcreto"], ["γ gabião kN/m³ (= γ pedra·(1−n))", "gammaGabiao"], ["δ da base °", "deltaBase"], ["adesão da base kPa", "adesaoBase"], ["σ adm kPa", "sigAdm"], ["δ solo-muro ° (Coulomb)", "delta"]].forEach(function (U) { N.appendChild(t._campo(U[0], U[1], 64, U[1] === "gammaGabiao" ? "Peso específico do GABIÃO (pedra + vazios) = γ da pedra × (1 − porosidade); típico 16 a 19 kN/m³. Não digite o γ da pedra (26 a 27)." : "")); }); N.appendChild(this._campo("Teoria de empuxo", "teoria", 90, "", [["rankine", "Rankine"], ["coulomb", "Coulomb"]])); C.appendChild(N);
+C.appendChild(y("h4", { style: "margin:10px 0 2px", texto: "5. Muro de contenção (opcional)" }));
+var O = y("div", null); O.appendChild(this._campo("Tipo", "mTipo", 100, "", [["", "sem muro"], ["gravidade", "gravidade"], ["flexao", "flexão (L/T)"], ["gabiao", "gabião"]]));
+if (x.mTipo) { O.appendChild(this._campo("x do pé (m)", "mXPe", 60)); O.appendChild(this._campo("sentido (1 ou −1)", "mSentido", 50, "Sentido do pé para o aterro, ao longo de x.")); O.appendChild(this._campo("cota da base (m)", "mCotaBase", 70)); O.appendChild(this._campo("H (m)", "mH", 50)); O.appendChild(this._campo("B (m)", "mB", 50));
+if (x.mTipo === "gravidade") { O.appendChild(this._campo("topo tc (m)", "mTc", 50)); O.appendChild(this._campo("recuo do tardoz (m)", "mAr", 50)); }
+if (x.mTipo === "flexao") { [["ponta bp", "mBp"], ["sapata tb", "mTb"], ["fuste topo ts", "mTs"], ["fuste base tsb", "mTsb"]].forEach(function (U) { O.appendChild(t._campo(U[0] + " (m)", U[1], 50)); }); }
+if (x.mTipo === "gabiao") { O.appendChild(this._campo("degraus (largura:altura; … de baixo para cima)", "mDeg", 240)); O.appendChild(this._campo("alinhamento", "mAlinhar", 70, "", [["tardoz", "pelo tardoz"], ["frente", "pela frente"]])); }
+O.appendChild(this._campo("embutimento D (m)", "mD", 50)); O.appendChild(this._campo("β do aterro °", "mBeta", 50)); O.appendChild(this._campo("q no aterro kPa", "mQ", 50)); O.appendChild(this._campo("passivo na frente", "mPassivo", 60, "O empuxo passivo só entra com o fator de redução abaixo (dado do projetista).", [["nao", "não"], ["sim", "sim"]]));
+if (x.mPassivo === "sim") { O.appendChild(this._campo("fator do passivo (0 a 1)", "mPassFator", 60, "Redução do empuxo passivo (risco de remoção/erosão do solo da frente). Sem fator, o passivo NÃO entra.")); O.appendChild(this._campo("passivo no tombamento", "mPassTomb", 60, "Por padrão o passivo ajuda só o deslizamento.", [["nao", "não"], ["sim", "sim"]])); }
+O.appendChild(this._campo("desprezar c' no empuxo", "mDespC", 60, "A coesão reduz o empuxo ativo, mas a fenda de tração no topo pode encher de água e a coesão do aterro pode não se manter.", [["nao", "não"], ["sim", "sim"]])); }
+C.appendChild(O);
+C.appendChild(y("h4", { style: "margin:10px 0 2px", texto: "6. Preços unitários (R$) — vazios = custo pendente" }));
+var P = y("div", null); [["corte R$/m³", "pCorte"], ["aterro R$/m³", "pAterro"], ["concreto R$/m³", "pConcreto"], ["gabião R$/m³", "pGabiao"]].forEach(function (U) { P.appendChild(t._campo(U[0], U[1], 70)); }); C.appendChild(P);
+var Q = this._an;
+if (Q && Q.ok) C.appendChild(y("div", { "data-cont-resultado": "1", style: "padding:6px 8px;background:#f3f6fa;border-radius:4px;margin:8px 0" }, [y("div", { texto: "Bishop simplificado: FS " + i(Q.bishop.FS, 3) + " · Fellenius: FS " + i(Q.fellenius.FS, 3) + " · método de destaque: " + (Q.metodo === "fellenius" ? "Fellenius" : "Bishop simplificado") + " · círculos avaliados: " + f(Q[Q.metodo].avaliados) }), y("div", { style: Q.status === "abaixo" ? "color:#b00020;font-weight:600" : "", texto: Q.status === "atende" ? "Atende o FS mínimo informado (" + i(Q.fsMin, 2) + ")." : (Q.status === "abaixo" ? "ABAIXO do FS mínimo informado (" + i(Q.fsMin, 2) + ")." : "FS mínimo não informado: sem veredito.") })].concat(e(Q.avisos).filter(function (U) { return U.indexOf("Trinca de tração") === 0; }).map(function (U) { return y("div", { "data-cont-trinca": "1", texto: U }); }))));
+var R = this._sug;
+if (R && R.ok && e(R.opcoes).length) {
+var S = y("table", { "data-cont-sug": "1", style: "border-collapse:collapse;margin:6px 0;width:100%" }, [y("tr", null, ["Opção", "Parâmetro", "FS resultante", "Atende", "Volume m³/m", "Custo", ""].map(function (U) { return y("th", { style: "border:1px solid #d1d5db;padding:2px 6px;background:#f3f4f6;text-align:left", texto: U }); }))]);
+R.opcoes.forEach(function (U) { var V = U.atende ? (U.parametros.inclinacao || (U.parametros.largura != null ? "banqueta " + i(U.parametros.largura, 1) + " m" : U.parametros.rotulo) || "") : "—";
+var W = y("tr", { style: U.id === R.sugerida ? "background:#ecfdf5" : (U.atende ? "" : "color:#6b7280") }); [U.titulo + (U.id === R.sugerida ? (R.ordem === "custo" ? "  (mais econômica)" : "  (menor volume; sem preços, não é custo)") : ""), V, U.FS != null ? i(U.FS, 3) : "—", U.atende ? "sim" : (U.pendente ? "pendente (critério)" : "não"), i(U.volume, 2), U.custo && U.custo.total != null ? "R$ " + i(U.custo.total, 2) : "pendente (preço)"].forEach(function (X) { W.appendChild(y("td", { style: "border:1px solid #e5e7eb;padding:2px 6px", texto: X })); });
+W.appendChild(y("td", { style: "border:1px solid #e5e7eb;padding:2px 6px" }, [U.atende ? y("button", { type: "button", "data-cont-aplicar": U.id, style: "cursor:pointer", texto: "Aplicar", onclick: function () { t.aplicarSugestao(U.id); } }) : y("span", { texto: "" })])); S.appendChild(W); });
+C.appendChild(S); C.appendChild(y("div", { style: "color:#6b7280", texto: "Larguras, inclinações, razões B/H e degraus são TENTATIVAS de pré-dimensionamento; códigos SINAPI ficam pendentes. " + (R.ordem === "volume" ? "Sem preços unitários: ordenado pelo volume movimentado." : "") }));
+}
+var T = y("div", { style: "margin-top:10px;display:flex;gap:6px;flex-wrap:wrap" });
+T.appendChild(this._botao("Analisar", "data-cont-analisar", function () { t.analisar(); })); T.appendChild(this._botao("Sugestões", "data-cont-sugestoes", function () { t.sugestoes(); }));
+T.appendChild(this._botao(this._id ? "Atualizar contenção" : "Criar contenção", "data-cont-salvar", function () { t.salvar(); })); T.appendChild(this._botao("Memorial", "data-cont-memorial", function () { t.memorial(); })); T.appendChild(this._botao("Pranchas (PDF)", "data-cont-pranchas", function () { t.pranchas(); }));
+if (this._id) T.appendChild(this._botao("Apagar", "data-cont-apagar", function () { if (!a.confirm || a.confirm("Apagar a contenção?")) t.apagar(t._id); }, "background:#7f1d1d;color:#fff;border:0;border-radius:4px"));
+T.appendChild(this._botao("Fechar", "data-fechar", function () { t.fechar(); })); C.appendChild(T);
+this._msg.forEach(function (U) { C.appendChild(y("div", { style: "color:#374151;margin-top:4px", texto: U })); });
+u.scrollTop = w; this.desenharSecao();
+}
+};
+a.InfContUI = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

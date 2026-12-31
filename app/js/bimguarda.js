@@ -1,102 +1,74 @@
-/* =====================================================================
- * bimguarda.js — A MODELAGEM APAGADA TEM VOLTA (26/12/2026).
- *
- * ⚠ Roteiro do defeito que este arquivo impede de custar trabalho: da 1.2.617 à 1.2.621 a marca de corte chamava a
- * LIXEIRA do editor (`BIM.limpar`) achando que só soltava a seleção. A cena zerava, o editor avisava "edição: []" e a
- * gravação punha a lista VAZIA por cima de 2.084 operações. O defeito foi corrigido; a porta continuava aberta para o
- * próximo. Aqui a regra vale para QUALQUER causa (defeito, lixeira, "Não salvar", projeto novo por cima): antes de a
- * lista vazia (ou muito menor) entrar no lugar da cheia, a cheia vai para o banco DESTE aparelho e a tela oferece trazê-la.
- *
- *  • Nunca impede a gravação: apagar de propósito continua funcionando. Só guarda antes.
- *  • Fica no IndexedDB, fora do Store: não sincroniza, não pesa na nuvem e não entra no backup.
- *  • Motor puro (sem tela). Quem chama: Gestao._bimEdGravarUma e BimProjetosUI (faixa e tela inicial).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var PREFIXO = "bimguarda:", MAX_OBRA = 4, MAX_TUDO = 12, MIN_APAGOU = 3, MIN_ENCOLHEU = 40;
-
-  function txt(v) { return String(v == null ? "" : v); }
-  function chaveIndice(emp) { return PREFIXO + txt(emp) + ":indice"; }
-  function chaveCopia(emp, id) { return PREFIXO + txt(emp) + ":c:" + txt(id); }
-
-  /* "apagou" | "encolheu" | "" — o que esta gravação faz com o que está guardado.
-     ⚠ "encolheu" é a metade ou menos: o desfazer tira uma operação por vez e não pode encher o banco de cópias. */
-  function julgar(antes, depois) {
-    var a = Array.isArray(antes) ? antes.length : 0, d = Array.isArray(depois) ? depois.length : 0;
-    if (a >= MIN_APAGOU && d === 0) return "apagou";
-    if (a >= MIN_ENCOLHEU && d <= a / 2) return "encolheu";
-    return "";
-  }
-
-  /* o índice com a entrada nova na frente e o que passou do limite; devolve { indice, sair: [ids] }.
-     A mesma modelagem guardada de novo (apagou, trouxe de volta, apagou) troca a antiga em vez de empilhar. */
-  function incluir(indice, entrada) {
-    var l = (Array.isArray(indice) ? indice : []).filter(function (x) { return x && x.id; }), sair = [], fica = [], porObra = {};
-    l = [entrada].concat(l);
-    l.forEach(function (x, i) {
-      var ob = txt(x.obraId), n = porObra[ob] || 0;
-      var igual = i > 0 && ob === txt(entrada.obraId) && x.marca && x.marca === entrada.marca;
-      if (igual || n >= MAX_OBRA || fica.length >= MAX_TUDO) { sair.push(x.id); return; }
-      porObra[ob] = n + 1; fica.push(x);
-    });
-    return { indice: fica, sair: sair };
-  }
-
-  /* impressão digital barata da lista (tamanho + pontas): 2 mil operações não podem custar um JSON inteiro só para comparar */
-  function marca(ops) {
-    var l = Array.isArray(ops) ? ops : [], s = l.length + "|";
-    [0, Math.floor(l.length / 2), l.length - 1].forEach(function (i) { if (l[i]) s += JSON.stringify(l[i]).slice(0, 400) + "|"; });
-    var h = 5381;
-    for (var k = 0; k < s.length; k++) h = ((h * 33) ^ s.charCodeAt(k)) >>> 0;
-    return l.length + "-" + h.toString(36);
-  }
-
-  function banco() { var I = global.Idb; return (I && I.get && I.set) ? I : null; }
-
-  var BimGuarda = {
-    julgar: julgar, incluir: incluir, marca: marca, chaveIndice: chaveIndice, chaveCopia: chaveCopia,
-    MAX_OBRA: MAX_OBRA, MAX_TUDO: MAX_TUDO,
-
-    listar: function (emp) {
-      var I = banco();
-      if (!I) return Promise.resolve([]);
-      return I.get(chaveIndice(emp)).then(function (l) { return Array.isArray(l) ? l : []; }, function () { return []; });
-    },
-    obter: function (emp, id) {
-      var I = banco();
-      if (!I) return Promise.resolve(null);
-      return I.get(chaveCopia(emp, id)).then(function (v) { return v || null; }, function () { return null; });
-    },
-
-    /* guarda { ops, niveis, d2 }. A cópia entra ANTES do índice: índice sem cópia prometeria o que não existe.
-       Em FILA: duas gravações seguidas liam o mesmo índice e uma apagava a entrada da outra.
-       Devolve a entrada guardada, ou null quando o banco recusou (quem chama não pode dizer que guardou). */
-    guardar: function (emp, dados) {
-      var self = this, I = banco();
-      if (!I || !dados || !dados.foto || !(dados.foto.ops || []).length) return Promise.resolve(null);
-      var em = dados.em || new Date().toISOString();
-      var ent = { id: "g" + Date.parse(em).toString(36) + Math.random().toString(36).slice(2, 7), obraId: txt(dados.obraId || "geral"), obraNome: txt(dados.obraNome), em: em, n: dados.foto.ops.length, motivo: txt(dados.motivo || "apagou"), marca: marca(dados.foto.ops) };
-      this._fila = (this._fila || Promise.resolve()).then(function () {
-        return I.set(chaveCopia(emp, ent.id), dados.foto).then(function () { return self.listar(emp); }).then(function (ix) {
-          var r = incluir(ix, ent);
-          return I.set(chaveIndice(emp), r.indice).then(function () {
-            r.sair.forEach(function (x) { if (I.del) I.del(chaveCopia(emp, x))["catch"](function () {}); });
-            return ent;
-          });
-        });
-      }).then(null, function () { return null; });
-      return this._fila;
-    },
-    tirar: function (emp, id) {
-      var self = this, I = banco();
-      if (!I) return Promise.resolve(false);
-      this._fila = (this._fila || Promise.resolve()).then(function () {
-        return self.listar(emp).then(function (ix) { return I.set(chaveIndice(emp), ix.filter(function (x) { return x && x.id !== id; })); })
-          .then(function () { return I.del ? I.del(chaveCopia(emp, id)) : null; }).then(function () { return true; });
-      }).then(null, function () { return false; });
-      return this._fila;
-    }
-  };
-  global.BimGuarda = BimGuarda;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimGuarda;
+/*RA:8c7aba3964440ba3d9fafa8d911f32c8:fdbf9d30036db32480ad2ba235c4bfc5*/
+(function (a) {
+"use strict";
+var b = "bimguarda:", c = 4, d = 12, e = 3, f = 40;
+function g(o) { return String(o == null ? "" : o); }
+function h(o) { return b + g(o) + ":indice"; }
+function i(o, p) { return b + g(o) + ":c:" + g(p); }
+function j(o, p) {
+var q = Array.isArray(o) ? o.length : 0, r = Array.isArray(p) ? p.length : 0;
+if (q >= e && r === 0) return "apagou";
+if (q >= f && r <= q / 2) return "encolheu";
+return "";
+}
+function k(o, p) {
+var q = (Array.isArray(o) ? o : []).filter(function (u) { return u && u.id; }), r = [], s = [], t = {};
+q = [p].concat(q);
+q.forEach(function (u, v) {
+var w = g(u.obraId), x = t[w] || 0;
+var y = v > 0 && w === g(p.obraId) && u.marca && u.marca === p.marca;
+if (y || x >= c || s.length >= d) { r.push(u.id); return; }
+t[w] = x + 1; s.push(u);
+});
+return { indice: s, sair: r };
+}
+function l(o) {
+var p = Array.isArray(o) ? o : [], q = p.length + "|";
+[0, Math.floor(p.length / 2), p.length - 1].forEach(function (t) { if (p[t]) q += JSON.stringify(p[t]).slice(0, 400) + "|"; });
+var r = 5381;
+for (var s = 0; s < q.length; s++) r = ((r * 33) ^ q.charCodeAt(s)) >>> 0;
+return p.length + "-" + r.toString(36);
+}
+function m() { var o = a.Idb; return (o && o.get && o.set) ? o : null; }
+var n = {
+julgar: j, incluir: k, marca: l, chaveIndice: h, chaveCopia: i,
+MAX_OBRA: c, MAX_TUDO: d,
+listar: function (o) {
+var p = m();
+if (!p) return Promise.resolve([]);
+return p.get(h(o)).then(function (q) { return Array.isArray(q) ? q : []; }, function () { return []; });
+},
+obter: function (o, p) {
+var q = m();
+if (!q) return Promise.resolve(null);
+return q.get(i(o, p)).then(function (r) { return r || null; }, function () { return null; });
+},
+guardar: function (o, p) {
+var q = this, r = m();
+if (!r || !p || !p.foto || !(p.foto.ops || []).length) return Promise.resolve(null);
+var s = p.em || new Date().toISOString();
+var t = { id: "g" + Date.parse(s).toString(36) + Math.random().toString(36).slice(2, 7), obraId: g(p.obraId || "geral"), obraNome: g(p.obraNome), em: s, n: p.foto.ops.length, motivo: g(p.motivo || "apagou"), marca: l(p.foto.ops) };
+this._fila = (this._fila || Promise.resolve()).then(function () {
+return r.set(i(o, t.id), p.foto).then(function () { return q.listar(o); }).then(function (u) {
+var v = k(u, t);
+return r.set(h(o), v.indice).then(function () {
+v.sair.forEach(function (w) { if (r.del) r.del(i(o, w))["catch"](function () {}); });
+return t;
+});
+});
+}).then(null, function () { return null; });
+return this._fila;
+},
+tirar: function (o, p) {
+var q = this, r = m();
+if (!r) return Promise.resolve(false);
+this._fila = (this._fila || Promise.resolve()).then(function () {
+return q.listar(o).then(function (s) { return r.set(h(o), s.filter(function (t) { return t && t.id !== p; })); })
+.then(function () { return r.del ? r.del(i(o, p)) : null; }).then(function () { return true; });
+}).then(null, function () { return false; });
+return this._fila;
+}
+};
+a.BimGuarda = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : globalThis);

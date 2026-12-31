@@ -1,146 +1,128 @@
-/* =====================================================================
- * folhacota.js — COTA E CHAMADA NA FOLHA (26/12/2026), registradas no FolhaDesenho.
- * COTA: linear, alinhada ou em cadeia. Guarda os pontos medidos, onde passa a linha (`pos`), a direção e a ESCALA usada
- * (a da vista que estava embaixo do 1º ponto; 0 = mm de papel). O número é CALCULADO do desenho, nunca digitado, a não
- * ser que a pessoa escreva um texto por cima (e aí ela o escreveu sabendo). Vírgula decimal.
- * CHAMADA: texto com uma dobra e quantas setas quiser (pts = [apoio do texto, dobra, ponta, ponta…]).
- * Teste: node tools/test-folha-cota.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var G = global.FolhaGeom, FF = global.FolhaFormas;
-  if (!G || !FF) return;
-  var r3 = G.r3, TETO_PTS = 60;
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var n = +v; return isFinite(n) ? n : d; }
-  function lim(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function cor(v, d) { v = txt(v); return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : d; }
-  function lerPts(a, x, y) {
-    var out = [];
-    (a && a.length ? a : []).forEach(function (p) { if (out.length < TETO_PTS && p && isFinite(+p[0]) && isFinite(+p[1])) out.push([x + +p[0], y + +p[1]]); });
-    return out;
-  }
-  /* largura estimada de um texto (mm) — a mesma tabela do PDF quando ela está carregada */
-  function largura(s, h, negrito) { var SP = global.SvgPdf; return SP && SP.largura ? SP.largura(txt(s), h, !!negrito) : txt(s).length * h * (negrito ? 0.6 : 0.55); }
-
-  /* ------------------------------------------------------------ cota */
-  var UNID = { m: { f: 1, casas: 2 }, cm: { f: 100, casas: 0 }, mm: { f: 1000, casas: 0 } };
-  /* os pontos absolutos → { q: pontos na linha de cota (em ordem), u (direção), t (ângulo do texto), up (normal para cima) } */
-  function geometria(P, pos, dir) {
-    var a = dir * Math.PI / 180, u = [Math.cos(a), -Math.sin(a)];
-    var q = P.map(function (p, i) { var t = (p[0] - pos[0]) * u[0] + (p[1] - pos[1]) * u[1]; return { t: t, p: p, q: [pos[0] + u[0] * t, pos[1] + u[1] * t], i: i }; });
-    q.sort(function (x, y) { return x.t - y.t; });
-    var ta = G.volta(dir); if (ta > 90 && ta <= 270) ta -= 180; else if (ta > 270) ta -= 360;
-    var r = ta * Math.PI / 180;
-    return { q: q, u: u, ang: r3(ta), up: [-Math.sin(r), -Math.cos(r)] };
-  }
-  function valorTexto(b, mmPapel) {
-    var s;
-    if (b.escala > 0) { var U = UNID[b.un] || UNID.m; s = G.fmt(mmPapel * b.escala / 1000 * U.f, b.casas != null ? b.casas : U.casas); }
-    else s = G.fmt(mmPapel, b.casas != null ? b.casas : 1) + " mm";
-    s = txt(b.prefixo) + s + txt(b.sufixo);
-    return b.texto ? txt(b.texto).replace(/<>/g, s) : s;
-  }
-  function primCota(b) {
-    var P = (b.pts || []).map(function (p) { return [b.x + p[0], b.y + p[1]]; }); if (P.length < 2) return [];
-    var pos = [b.x + b.pos[0], b.y + b.pos[1]], g = geometria(P, pos, b.dir), out = [], h = b.alt, tk = h * 0.55;
-    var q = g.q, cheia = b.cor || "#000000", usados = null;
-    function lin(a, c) { out.push({ t: "linha", p: [r3(a[0]), r3(a[1]), r3(c[0]), r3(c[1])] }); }
-    q.forEach(function (e) {   /* linhas de chamada: folga de 1 mm no ponto e 1,5 mm além da linha de cota */
-      var dx = e.q[0] - e.p[0], dy = e.q[1] - e.p[1], d = Math.sqrt(dx * dx + dy * dy); if (d < 1.2) return;
-      lin([e.p[0] + dx / d, e.p[1] + dy / d], [e.q[0] + dx / d * 1.5, e.q[1] + dy / d * 1.5]);
-    });
-    lin(q[0].q, q[q.length - 1].q);
-    q.forEach(function (e, i) {
-      if (b.ponta === "seta") {
-        var alvo = i === 0 ? q[1] : q[i - 1], k = FF.cabeca(alvo.q, e.q, h * 0.9, cheia); if (k) out.push(k);
-      } else {   /* traço inclinado a 45°, mais grosso */
-        var c = Math.cos((b.dir + 45) * Math.PI / 180) * tk, s = -Math.sin((b.dir + 45) * Math.PI / 180) * tk;
-        out.push({ t: "linha", p: [r3(e.q[0] - c), r3(e.q[1] - s), r3(e.q[0] + c), r3(e.q[1] + s)], esp: Math.max(0.35, (b.esp || 0.18) * 2) });
-      }
-    });
-    for (var i = 0; i + 1 < q.length; i++) {
-      var d0 = q[i + 1].t - q[i].t; if (d0 < 0.05) continue;
-      var s = valorTexto(b, d0), mx = (q[i].q[0] + q[i + 1].q[0]) / 2, my = (q[i].q[1] + q[i + 1].q[1]) / 2;
-      /* trecho menor que o número: sobe o texto para não cobrir o vizinho (alternado) */
-      var sobe = 0.8; if (largura(s, h) > d0 - 0.6 && usados === false) { sobe = 0.8 + h * 1.25; usados = true; } else usados = false;
-      out.push({ t: "texto", x: r3(mx + g.up[0] * sobe), y: r3(my + g.up[1] * sobe), h: h, s: s, ang: g.ang, ancora: "middle" });
-    }
-    return out;
-  }
-  FF.registrar("cota", {
-    rotulo: "Cota",
-    normalizar: function (b, o) {
-      var x = num(b.x, 0), y = num(b.y, 0), P = lerPts(b.pts, x, y), pos = b.pos ? [x + num(b.pos[0], 0), y + num(b.pos[1], 0)] : null;
-      if (P.length < 2 || !pos) return null;
-      o.modo = b.modo === "alinhada" || b.modo === "cadeia" ? b.modo : "linear";
-      o.dir = r3(G.volta(num(b.dir, 0)));
-      o.escala = Math.max(0, Math.min(100000, num(b.escala, 0))); o.un = UNID[b.un] ? b.un : "m";
-      if (b.casas != null && isFinite(+b.casas)) o.casas = Math.round(lim(+b.casas, 0, 4));
-      if (b.prefixo) o.prefixo = txt(b.prefixo).slice(0, 20); if (b.sufixo) o.sufixo = txt(b.sufixo).slice(0, 20); if (b.texto) o.texto = txt(b.texto).slice(0, 60);
-      o.alt = r3(lim(num(b.alt, 2.2), 1, 10)); o.ponta = b.ponta === "seta" ? "seta" : "traco";
-      o.esp = r3(lim(num(b.esp, 0.18), 0.05, 2)); o.cor = cor(b.cor, "#000000"); o.trac = false;
-      var g = geometria(P, pos, o.dir), soma = P.concat(g.q.map(function (e) { return e.q; }), [pos]), c = G.caixa(soma);
-      if (g.q[g.q.length - 1].t - g.q[0].t < 0.05) return null;   /* os pontos coincidem nessa direção: não há o que medir */
-      o.x = r3(c.x); o.y = r3(c.y); o.w = r3(c.w); o.h = r3(c.h);
-      o.pts = P.map(function (p) { return [r3(p[0] - c.x), r3(p[1] - c.y)]; }); o.pos = [r3(pos[0] - c.x), r3(pos[1] - c.y)];
-      return o;
-    },
-    primitivas: primCota
-  });
-
-  /* a direção de uma cota nova: alinhada segue o par; linear/cadeia é horizontal ou vertical conforme o lado onde se clicou a linha */
-  function direcao(modo, P, pos) {
-    var a = P[0], z = P[P.length - 1];
-    if (modo === "alinhada") return G.angulo(a, z);
-    var c = G.caixa(P), fx = pos[0] < c.x ? c.x - pos[0] : pos[0] > c.x + c.w ? pos[0] - c.x - c.w : 0, fy = pos[1] < c.y ? c.y - pos[1] : pos[1] > c.y + c.h ? pos[1] - c.y - c.h : 0;
-    var dir = fy >= fx ? 0 : 90;
-    if (!fx && !fy) dir = c.w >= c.h ? 0 : 90;
-    if (dir === 0 && c.w < 0.05) dir = 90; else if (dir === 90 && c.h < 0.05) dir = 0;
-    return dir;
-  }
-
-  /* ------------------------------------------------------------ chamada */
-  function linhasDe(b) { return (b.linhas && b.linhas.length ? b.linhas : [""]); }
-  function caixaTexto(shoulder, dobra, linhas, alt, negrito) {
-    var fs = alt / 0.716, w = 4;
-    linhas.forEach(function (l) { w = Math.max(w, largura(l, fs, negrito) + 1); });
-    var direita = dobra[0] <= shoulder[0] + 1e-6;   /* a dobra à esquerda: o texto corre para a direita */
-    return { x0: direita ? shoulder[0] : shoulder[0] - w, w: w, direita: direita, fs: fs, topo: shoulder[1] - 0.8 - linhas.length * fs * 1.2 };
-  }
-  function primChamada(b) {
-    var P = (b.pts || []).map(function (p) { return [b.x + p[0], b.y + p[1]]; }); if (P.length < 3) return [];
-    var sh = P[0], db = P[1], L = linhasDe(b), c = caixaTexto(sh, db, L, b.alt, b.negrito), out = [], corB = b.cor || "#000000";
-    out.push({ t: "linha", p: [r3(sh[0] + (c.direita ? c.w : -c.w)), sh[1], sh[0], sh[1]] });   /* apoio sob o texto */
-    out.push({ t: "linha", p: [sh[0], sh[1], db[0], db[1]] });
-    for (var i = 2; i < P.length; i++) {
-      out.push({ t: "linha", p: [db[0], db[1], P[i][0], P[i][1]] });
-      if (b.ponta === "ponto") out.push({ t: "circulo", x: P[i][0], y: P[i][1], r: r3(b.cab * 0.22), cheio: true });
-      else if (b.ponta !== "nada") { var k = FF.cabeca(db, P[i], b.cab, corB); if (k) out.push(k); }
-    }
-    L.forEach(function (l, i) {
-      if (!l) return;
-      out.push({ t: "texto", x: r3(c.direita ? sh[0] + 0.5 : sh[0] - 0.5), y: r3(sh[1] - 0.8 - (L.length - 1 - i) * c.fs * 1.2), h: r3(c.fs), s: l, ancora: c.direita ? "start" : "end", negrito: b.negrito, italico: b.italico });
-    });
-    return out;
-  }
-  FF.registrar("chamada", {
-    rotulo: "Chamada",
-    normalizar: function (b, o) {
-      var x = num(b.x, 0), y = num(b.y, 0), P = lerPts(b.pts, x, y); if (P.length < 3) return null;
-      o.linhas = (b.linhas && b.linhas.length ? b.linhas : ["Texto"]).slice(0, 12).map(function (l) { return txt(l).slice(0, 200); });
-      o.alt = r3(lim(num(b.alt, 2.5), 1, 20)); if (b.negrito) o.negrito = true; if (b.italico) o.italico = true;
-      o.cab = r3(lim(num(b.cab, 2.5), 0.8, 10)); o.ponta = b.ponta === "ponto" || b.ponta === "nada" ? b.ponta : "seta";
-      o.esp = r3(lim(num(b.esp, 0.25), 0.05, 2)); o.cor = cor(b.cor, "#000000"); o.trac = false;
-      var t = caixaTexto(P[0], P[1], o.linhas, o.alt, o.negrito), c = G.caixa(P.concat([[t.x0, t.topo], [t.x0 + t.w, P[0][1]]]));
-      o.x = r3(c.x); o.y = r3(c.y); o.w = r3(c.w); o.h = r3(c.h); o.pts = P.map(function (p) { return [r3(p[0] - c.x), r3(p[1] - c.y)]; });
-      return o;
-    },
-    primitivas: primChamada
-  });
-
-  var API = { geometria: geometria, valorTexto: valorTexto, direcao: direcao, UNIDADES: UNID };
-  global.FolhaCota = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:2c8a98a914dc2129eb437d00401297d7:93814d17ff1bbcbc8a3330f9d9e305db*/
+(function (a) {
+"use strict";
+var b = a.FolhaGeom, c = a.FolhaFormas;
+if (!b || !c) return;
+var d = b.r3, e = 60;
+function f(u) { return u == null ? "" : String(u); }
+function g(u, v) { var w = +u; return isFinite(w) ? w : v; }
+function h(u, v, w) { return Math.max(v, Math.min(w, u)); }
+function i(u, v) { u = f(u); return /^#[0-9a-fA-F]{6}$/.test(u) ? u.toLowerCase() : v; }
+function j(u, v, w) {
+var x = [];
+(u && u.length ? u : []).forEach(function (y) { if (x.length < e && y && isFinite(+y[0]) && isFinite(+y[1])) x.push([v + +y[0], w + +y[1]]); });
+return x;
+}
+function k(u, v, w) { var x = a.SvgPdf; return x && x.largura ? x.largura(f(u), v, !!w) : f(u).length * v * (w ? 0.6 : 0.55); }
+var l = { m: { f: 1, casas: 2 }, cm: { f: 100, casas: 0 }, mm: { f: 1000, casas: 0 } };
+function m(u, v, w) {
+var x = w * Math.PI / 180, y = [Math.cos(x), -Math.sin(x)];
+var z = u.map(function (C, D) { var E = (C[0] - v[0]) * y[0] + (C[1] - v[1]) * y[1]; return { t: E, p: C, q: [v[0] + y[0] * E, v[1] + y[1] * E], i: D }; });
+z.sort(function (C, D) { return C.t - D.t; });
+var A = b.volta(w); if (A > 90 && A <= 270) A -= 180; else if (A > 270) A -= 360;
+var B = A * Math.PI / 180;
+return { q: z, u: y, ang: d(A), up: [-Math.sin(B), -Math.cos(B)] };
+}
+function n(u, v) {
+var w;
+if (u.escala > 0) { var x = l[u.un] || l.m; w = b.fmt(v * u.escala / 1000 * x.f, u.casas != null ? u.casas : x.casas); }
+else w = b.fmt(v, u.casas != null ? u.casas : 1) + " mm";
+w = f(u.prefixo) + w + f(u.sufixo);
+return u.texto ? f(u.texto).replace(/<>/g, w) : w;
+}
+function o(u) {
+var v = (u.pts || []).map(function (L) { return [u.x + L[0], u.y + L[1]]; }); if (v.length < 2) return [];
+var w = [u.x + u.pos[0], u.y + u.pos[1]], x = m(v, w, u.dir), y = [], z = u.alt, A = z * 0.55;
+var B = x.q, C = u.cor || "#000000", D = null;
+function E(L, M) { y.push({ t: "linha", p: [d(L[0]), d(L[1]), d(M[0]), d(M[1])] }); }
+B.forEach(function (L) {
+var M = L.q[0] - L.p[0], N = L.q[1] - L.p[1], O = Math.sqrt(M * M + N * N); if (O < 1.2) return;
+E([L.p[0] + M / O, L.p[1] + N / O], [L.q[0] + M / O * 1.5, L.q[1] + N / O * 1.5]);
+});
+E(B[0].q, B[B.length - 1].q);
+B.forEach(function (L, M) {
+if (u.ponta === "seta") {
+var N = M === 0 ? B[1] : B[M - 1], O = c.cabeca(N.q, L.q, z * 0.9, C); if (O) y.push(O);
+} else {
+var P = Math.cos((u.dir + 45) * Math.PI / 180) * A, Q = -Math.sin((u.dir + 45) * Math.PI / 180) * A;
+y.push({ t: "linha", p: [d(L.q[0] - P), d(L.q[1] - Q), d(L.q[0] + P), d(L.q[1] + Q)], esp: Math.max(0.35, (u.esp || 0.18) * 2) });
+}
+});
+for (var F = 0; F + 1 < B.length; F++) {
+var G = B[F + 1].t - B[F].t; if (G < 0.05) continue;
+var H = n(u, G), I = (B[F].q[0] + B[F + 1].q[0]) / 2, J = (B[F].q[1] + B[F + 1].q[1]) / 2;
+var K = 0.8; if (k(H, z) > G - 0.6 && D === false) { K = 0.8 + z * 1.25; D = true; } else D = false;
+y.push({ t: "texto", x: d(I + x.up[0] * K), y: d(J + x.up[1] * K), h: z, s: H, ang: x.ang, ancora: "middle" });
+}
+return y;
+}
+c.registrar("cota", {
+rotulo: "Cota",
+normalizar: function (u, v) {
+var w = g(u.x, 0), x = g(u.y, 0), y = j(u.pts, w, x), z = u.pos ? [w + g(u.pos[0], 0), x + g(u.pos[1], 0)] : null;
+if (y.length < 2 || !z) return null;
+v.modo = u.modo === "alinhada" || u.modo === "cadeia" ? u.modo : "linear";
+v.dir = d(b.volta(g(u.dir, 0)));
+v.escala = Math.max(0, Math.min(100000, g(u.escala, 0))); v.un = l[u.un] ? u.un : "m";
+if (u.casas != null && isFinite(+u.casas)) v.casas = Math.round(h(+u.casas, 0, 4));
+if (u.prefixo) v.prefixo = f(u.prefixo).slice(0, 20); if (u.sufixo) v.sufixo = f(u.sufixo).slice(0, 20); if (u.texto) v.texto = f(u.texto).slice(0, 60);
+v.alt = d(h(g(u.alt, 2.2), 1, 10)); v.ponta = u.ponta === "seta" ? "seta" : "traco";
+v.esp = d(h(g(u.esp, 0.18), 0.05, 2)); v.cor = i(u.cor, "#000000"); v.trac = false;
+var A = m(y, z, v.dir), B = y.concat(A.q.map(function (D) { return D.q; }), [z]), C = b.caixa(B);
+if (A.q[A.q.length - 1].t - A.q[0].t < 0.05) return null;
+v.x = d(C.x); v.y = d(C.y); v.w = d(C.w); v.h = d(C.h);
+v.pts = y.map(function (D) { return [d(D[0] - C.x), d(D[1] - C.y)]; }); v.pos = [d(z[0] - C.x), d(z[1] - C.y)];
+return v;
+},
+primitivas: o
+});
+function p(u, v, w) {
+var x = v[0], y = v[v.length - 1];
+if (u === "alinhada") return b.angulo(x, y);
+var z = b.caixa(v), A = w[0] < z.x ? z.x - w[0] : w[0] > z.x + z.w ? w[0] - z.x - z.w : 0, B = w[1] < z.y ? z.y - w[1] : w[1] > z.y + z.h ? w[1] - z.y - z.h : 0;
+var C = B >= A ? 0 : 90;
+if (!A && !B) C = z.w >= z.h ? 0 : 90;
+if (C === 0 && z.w < 0.05) C = 90; else if (C === 90 && z.h < 0.05) C = 0;
+return C;
+}
+function q(u) { return (u.linhas && u.linhas.length ? u.linhas : [""]); }
+function r(u, v, w, x, y) {
+var z = x / 0.716, A = 4;
+w.forEach(function (C) { A = Math.max(A, k(C, z, y) + 1); });
+var B = v[0] <= u[0] + 1e-6;
+return { x0: B ? u[0] : u[0] - A, w: A, direita: B, fs: z, topo: u[1] - 0.8 - w.length * z * 1.2 };
+}
+function s(u) {
+var v = (u.pts || []).map(function (E) { return [u.x + E[0], u.y + E[1]]; }); if (v.length < 3) return [];
+var w = v[0], x = v[1], y = q(u), z = r(w, x, y, u.alt, u.negrito), A = [], B = u.cor || "#000000";
+A.push({ t: "linha", p: [d(w[0] + (z.direita ? z.w : -z.w)), w[1], w[0], w[1]] });
+A.push({ t: "linha", p: [w[0], w[1], x[0], x[1]] });
+for (var C = 2; C < v.length; C++) {
+A.push({ t: "linha", p: [x[0], x[1], v[C][0], v[C][1]] });
+if (u.ponta === "ponto") A.push({ t: "circulo", x: v[C][0], y: v[C][1], r: d(u.cab * 0.22), cheio: true });
+else if (u.ponta !== "nada") { var D = c.cabeca(x, v[C], u.cab, B); if (D) A.push(D); }
+}
+y.forEach(function (E, F) {
+if (!E) return;
+A.push({ t: "texto", x: d(z.direita ? w[0] + 0.5 : w[0] - 0.5), y: d(w[1] - 0.8 - (y.length - 1 - F) * z.fs * 1.2), h: d(z.fs), s: E, ancora: z.direita ? "start" : "end", negrito: u.negrito, italico: u.italico });
+});
+return A;
+}
+c.registrar("chamada", {
+rotulo: "Chamada",
+normalizar: function (u, v) {
+var w = g(u.x, 0), x = g(u.y, 0), y = j(u.pts, w, x); if (y.length < 3) return null;
+v.linhas = (u.linhas && u.linhas.length ? u.linhas : ["Texto"]).slice(0, 12).map(function (B) { return f(B).slice(0, 200); });
+v.alt = d(h(g(u.alt, 2.5), 1, 20)); if (u.negrito) v.negrito = true; if (u.italico) v.italico = true;
+v.cab = d(h(g(u.cab, 2.5), 0.8, 10)); v.ponta = u.ponta === "ponto" || u.ponta === "nada" ? u.ponta : "seta";
+v.esp = d(h(g(u.esp, 0.25), 0.05, 2)); v.cor = i(u.cor, "#000000"); v.trac = false;
+var z = r(y[0], y[1], v.linhas, v.alt, v.negrito), A = b.caixa(y.concat([[z.x0, z.topo], [z.x0 + z.w, y[0][1]]]));
+v.x = d(A.x); v.y = d(A.y); v.w = d(A.w); v.h = d(A.h); v.pts = y.map(function (B) { return [d(B[0] - A.x), d(B[1] - A.y)]; });
+return v;
+},
+primitivas: s
+});
+var t = { geometria: m, valorTexto: n, direcao: p, UNIDADES: l };
+a.FolhaCota = t;
+if (typeof module !== "undefined" && module.exports) module.exports = t;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

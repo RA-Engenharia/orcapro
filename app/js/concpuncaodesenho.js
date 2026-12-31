@@ -1,92 +1,78 @@
-/* =====================================================================
- * concpuncaodesenho.js — onde vão as barras de punção e os desenhos (SVG). Motor PURO (ES5): recebe o resultado do
- * ConcPuncao. Coordenadas em cm com origem no eixo do pilar; x é a direção de c1 (na borda, para dentro da laje).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  var PI = Math.PI;
-
-  /* o contorno a `r` cm do pilar, como lista de pontos; na borda e no canto ele é aberto (começa e termina na borda livre) */
-  function caminho(g, r) {
-    var p = [], i, a = g.c1 / 2, b = g.c2 / 2;
-    function arco(cx, cz, de) { for (i = 0; i <= 12; i++) { var w = de - i * PI / 24; p.push([cx + r * Math.cos(w), cz + r * Math.sin(w)]); } }
-    if (g.forma === "circ") { for (i = 0; i <= 72; i++) p.push([(g.D / 2 + r) * Math.cos(i * PI / 36), (g.D / 2 + r) * Math.sin(i * PI / 36)]); return { pontos: p, fechado: true }; }
-    if (g.posicao === "interno") { arco(a, b, PI / 2); arco(a, -b, 0); arco(-a, -b, -PI / 2); arco(-a, b, -PI); p.push(p[0].slice()); return { pontos: p, fechado: true }; }
-    p.push([-a, b + r]); arco(a, b, PI / 2);
-    if (g.posicao === "borda") { arco(a, -b, 0); p.push([-a, -b - r]); }
-    else p.push([a + r, -b]);
-    return { pontos: p, fechado: false };
-  }
-  /* n pontos igualmente espaçados no caminho */
-  function repartir(c, n) {
-    var p = c.pontos, L = [0], i, out = [], k = 0;
-    for (i = 1; i < p.length; i++) L.push(L[i - 1] + Math.sqrt(Math.pow(p[i][0] - p[i - 1][0], 2) + Math.pow(p[i][1] - p[i - 1][1], 2)));
-    var tot = L[L.length - 1];
-    for (i = 0; i < n; i++) {
-      var s = tot * (i + 0.5) / n;
-      while (L[k + 1] < s && k < p.length - 2) k++;
-      var t = (s - L[k]) / ((L[k + 1] - L[k]) || 1);
-      out.push([p[k][0] + (p[k + 1][0] - p[k][0]) * t, p[k][1] + (p[k + 1][1] - p[k][1]) * t]);
-    }
-    return out;
-  }
-  function pinos(res) {
-    var a = res.armadura, out = [], i;
-    if (!a) return out;
-    for (i = 0; i < a.linhas; i++) repartir(caminho(res.geo, a.s0 + i * a.sr), a.porLinha).forEach(function (q) { out.push([q[0], q[1], i]); });
-    return out;
-  }
-  /* o trecho de laje que o desenho mostra: {x0, x1, z0, z1} */
-  function moldura(res) {
-    var g = res.geo, a = (g.forma === "circ" ? g.D : g.c1) / 2, b = (g.forma === "circ" ? g.D : g.c2) / 2, m = (res.armadura ? res.armadura.rUltima : 0) + 2 * res.d + 15;
-    return { x0: g.posicao === "interno" ? -a - m : -a, x1: a + m, z0: g.posicao === "canto" ? -b : -b - m, z1: b + m };
-  }
-
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-
-  function planta(res) {
-    var m = moldura(res), g = res.geo, k = Math.min(520 / (m.x1 - m.x0), 420 / (m.z1 - m.z0)), M = 30;
-    function X(x) { return M + (x - m.x0) * k; }
-    function Y(z) { return M + (m.z1 - z) * k; }
-    function linha(c, cor, extra) { return '<polyline fill="none" stroke="' + cor + '" stroke-width="1.5" points="' + c.pontos.map(function (q) { return r1(X(q[0])) + "," + r1(Y(q[1])); }).join(" ") + '"' + (extra || "") + "/>"; }
-    var c = '<rect x="' + M + '" y="' + M + '" width="' + r1((m.x1 - m.x0) * k) + '" height="' + r1((m.z1 - m.z0) * k) + '" fill="#eef1f4"/>';
-    if (g.posicao !== "interno") c += '<line x1="' + r1(X(m.x0)) + '" y1="' + r1(Y(m.z0)) + '" x2="' + r1(X(m.x0)) + '" y2="' + r1(Y(m.z1)) + '" stroke="#1d2733" stroke-width="2.5"/>' + texto(X(m.x0) + 4, Y(m.z1) + 12, "borda livre", ' text-anchor="start"');
-    if (g.posicao === "canto") c += '<line x1="' + r1(X(m.x0)) + '" y1="' + r1(Y(m.z0)) + '" x2="' + r1(X(m.x1)) + '" y2="' + r1(Y(m.z0)) + '" stroke="#1d2733" stroke-width="2.5"/>';
-    c += g.forma === "circ" ? '<circle cx="' + r1(X(0)) + '" cy="' + r1(Y(0)) + '" r="' + r1(g.D / 2 * k) + '" fill="#8b97a6"/>' : '<rect x="' + r1(X(-g.c1 / 2)) + '" y="' + r1(Y(g.c2 / 2)) + '" width="' + r1(g.c1 * k) + '" height="' + r1(g.c2 * k) + '" fill="#8b97a6"/>';
-    c += linha(caminho(g, 2 * res.d), "#1b4f8a", ' stroke-dasharray="7 4"');
-    var c2d = caminho(g, 2 * res.d).pontos[0];
-    c += texto(X(c2d[0]) + 4, Y(c2d[1]) - 4, "C' (2d)", ' text-anchor="start"');
-    if (res.armadura) {
-      var u = res.armadura.rUltima + 2 * res.d, cu = caminho(g, u);
-      c += linha(cu, "#c0392b", ' stroke-dasharray="3 3"') + texto(X(cu.pontos[0][0]) + 4, Y(cu.pontos[0][1]) - 4, "C''", ' text-anchor="start"');
-      pinos(res).forEach(function (q) { c += '<circle cx="' + r1(X(q[0])) + '" cy="' + r1(Y(q[1])) + '" r="' + r1(Math.max(1.8, res.armadura.phi / 20 * k)) + '" fill="#c0392b"/>'; });
-    }
-    var H = (m.z1 - m.z0) * k + 2 * M;
-    c += texto(M + (m.x1 - m.x0) * k / 2, H - 8, res.armadura ? "PLANTA — " + res.armadura.linhas + " linhas de " + res.armadura.porLinha + " Ø" + fmt(res.armadura.phi, res.armadura.phi % 1 ? 1 : 0) + " (s0 " + fmt(res.armadura.s0, 1) + ", sr " + fmt(res.armadura.sr, 1) + " cm)" : "PLANTA — sem armadura de punção");
-    return svg((m.x1 - m.x0) * k + 2 * M, H, c, "Planta da punção");
-  }
-
-  /* barras: tensão solicitante × resistente em cada contorno */
-  function tensoes(res) {
-    var l = [["C (face)", res.C.tau * 10, res.tauRd2]];
-    l.push(res.armadura ? ["C' com armadura", res.Cl.tau * 10, res.armadura.tauRd3] : ["C' (2d)", res.Cl.tau * 10, res.tauRd1]);
-    if (res.armadura && res.Cll) l.push(["C''", res.Cll.tau * 10, res.tauRd1]);
-    var max = 0, c = "", y = 16; l.forEach(function (q) { max = Math.max(max, q[1], q[2]); });
-    l.forEach(function (q) {
-      var ws = 360 * q[1] / max, wr = 360 * q[2] / max;
-      c += texto(10, y + 17, q[0], ' text-anchor="start"') + '<rect x="130" y="' + y + '" width="' + r1(wr) + '" height="24" fill="#dbe2ea"/><rect x="130" y="' + (y + 5) + '" width="' + r1(ws) + '" height="14" fill="' + (q[1] <= q[2] + 1e-9 ? "#1b4f8a" : "#c0392b") + '"/>';
-      c += texto(136 + Math.max(ws, wr), y + 17, fmt(q[1], 2) + " / " + fmt(q[2], 2) + " MPa", ' text-anchor="start"'); y += 34;
-    });
-    return svg(640, y + 6, c + "", "Tensões por contorno");
-  }
-
-  function figuras(res) { return [{ titulo: "Planta com os contornos e a armadura", svg: planta(res) }, { titulo: "Tensão solicitante (barra estreita) e resistente", svg: tensoes(res) }]; }
-
-  var ConcPuncaoDesenho = { caminho: caminho, repartir: repartir, pinos: pinos, moldura: moldura, figuras: figuras, planta: planta, tensoes: tensoes };
-  global.ConcPuncaoDesenho = ConcPuncaoDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcPuncaoDesenho;
+/*RA:2d206e67115736bf92f31eaa529c82c3:1cb2b142cf9e283a2c16d13e535bb42b*/
+(function (a) {
+"use strict";
+function b(o, p) { p = p == null ? 0 : p; return (Math.round(o * Math.pow(10, p)) / Math.pow(10, p)).toFixed(p).replace(".", ","); }
+function c(o) { return Math.round(o * 10) / 10; }
+var d = Math.PI;
+function e(o, p) {
+var q = [], r, s = o.c1 / 2, t = o.c2 / 2;
+function u(v, w, x) { for (r = 0; r <= 12; r++) { var y = x - r * d / 24; q.push([v + p * Math.cos(y), w + p * Math.sin(y)]); } }
+if (o.forma === "circ") { for (r = 0; r <= 72; r++) q.push([(o.D / 2 + p) * Math.cos(r * d / 36), (o.D / 2 + p) * Math.sin(r * d / 36)]); return { pontos: q, fechado: true }; }
+if (o.posicao === "interno") { u(s, t, d / 2); u(s, -t, 0); u(-s, -t, -d / 2); u(-s, t, -d); q.push(q[0].slice()); return { pontos: q, fechado: true }; }
+q.push([-s, t + p]); u(s, t, d / 2);
+if (o.posicao === "borda") { u(s, -t, 0); q.push([-s, -t - p]); }
+else q.push([s + p, -t]);
+return { pontos: q, fechado: false };
+}
+function f(o, p) {
+var q = o.pontos, r = [0], s, t = [], u = 0;
+for (s = 1; s < q.length; s++) r.push(r[s - 1] + Math.sqrt(Math.pow(q[s][0] - q[s - 1][0], 2) + Math.pow(q[s][1] - q[s - 1][1], 2)));
+var v = r[r.length - 1];
+for (s = 0; s < p; s++) {
+var w = v * (s + 0.5) / p;
+while (r[u + 1] < w && u < q.length - 2) u++;
+var x = (w - r[u]) / ((r[u + 1] - r[u]) || 1);
+t.push([q[u][0] + (q[u + 1][0] - q[u][0]) * x, q[u][1] + (q[u + 1][1] - q[u][1]) * x]);
+}
+return t;
+}
+function g(o) {
+var p = o.armadura, q = [], r;
+if (!p) return q;
+for (r = 0; r < p.linhas; r++) f(e(o.geo, p.s0 + r * p.sr), p.porLinha).forEach(function (s) { q.push([s[0], s[1], r]); });
+return q;
+}
+function h(o) {
+var p = o.geo, q = (p.forma === "circ" ? p.D : p.c1) / 2, r = (p.forma === "circ" ? p.D : p.c2) / 2, s = (o.armadura ? o.armadura.rUltima : 0) + 2 * o.d + 15;
+return { x0: p.posicao === "interno" ? -q - s : -q, x1: q + s, z0: p.posicao === "canto" ? -r : -r - s, z1: r + s };
+}
+function i(o, p, q, r) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(o) + " " + c(p) + '" width="' + c(o) + '" height="' + c(p) + '" role="img" aria-label="' + r + '" style="max-width:100%;height:auto;background:#fff">' + q + "</svg>"; }
+function j(o, p, q, r) { return '<text x="' + c(o) + '" y="' + c(p) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (r || ' text-anchor="middle"') + ">" + q + "</text>"; }
+function k(o) {
+var p = h(o), q = o.geo, r = Math.min(520 / (p.x1 - p.x0), 420 / (p.z1 - p.z0)), s = 30;
+function t(B) { return s + (B - p.x0) * r; }
+function u(B) { return s + (p.z1 - B) * r; }
+function v(B, C, D) { return '<polyline fill="none" stroke="' + C + '" stroke-width="1.5" points="' + B.pontos.map(function (E) { return c(t(E[0])) + "," + c(u(E[1])); }).join(" ") + '"' + (D || "") + "/>"; }
+var w = '<rect x="' + s + '" y="' + s + '" width="' + c((p.x1 - p.x0) * r) + '" height="' + c((p.z1 - p.z0) * r) + '" fill="#eef1f4"/>';
+if (q.posicao !== "interno") w += '<line x1="' + c(t(p.x0)) + '" y1="' + c(u(p.z0)) + '" x2="' + c(t(p.x0)) + '" y2="' + c(u(p.z1)) + '" stroke="#1d2733" stroke-width="2.5"/>' + j(t(p.x0) + 4, u(p.z1) + 12, "borda livre", ' text-anchor="start"');
+if (q.posicao === "canto") w += '<line x1="' + c(t(p.x0)) + '" y1="' + c(u(p.z0)) + '" x2="' + c(t(p.x1)) + '" y2="' + c(u(p.z0)) + '" stroke="#1d2733" stroke-width="2.5"/>';
+w += q.forma === "circ" ? '<circle cx="' + c(t(0)) + '" cy="' + c(u(0)) + '" r="' + c(q.D / 2 * r) + '" fill="#8b97a6"/>' : '<rect x="' + c(t(-q.c1 / 2)) + '" y="' + c(u(q.c2 / 2)) + '" width="' + c(q.c1 * r) + '" height="' + c(q.c2 * r) + '" fill="#8b97a6"/>';
+w += v(e(q, 2 * o.d), "#1b4f8a", ' stroke-dasharray="7 4"');
+var x = e(q, 2 * o.d).pontos[0];
+w += j(t(x[0]) + 4, u(x[1]) - 4, "C' (2d)", ' text-anchor="start"');
+if (o.armadura) {
+var y = o.armadura.rUltima + 2 * o.d, z = e(q, y);
+w += v(z, "#c0392b", ' stroke-dasharray="3 3"') + j(t(z.pontos[0][0]) + 4, u(z.pontos[0][1]) - 4, "C''", ' text-anchor="start"');
+g(o).forEach(function (B) { w += '<circle cx="' + c(t(B[0])) + '" cy="' + c(u(B[1])) + '" r="' + c(Math.max(1.8, o.armadura.phi / 20 * r)) + '" fill="#c0392b"/>'; });
+}
+var A = (p.z1 - p.z0) * r + 2 * s;
+w += j(s + (p.x1 - p.x0) * r / 2, A - 8, o.armadura ? "PLANTA — " + o.armadura.linhas + " linhas de " + o.armadura.porLinha + " Ø" + b(o.armadura.phi, o.armadura.phi % 1 ? 1 : 0) + " (s0 " + b(o.armadura.s0, 1) + ", sr " + b(o.armadura.sr, 1) + " cm)" : "PLANTA — sem armadura de punção");
+return i((p.x1 - p.x0) * r + 2 * s, A, w, "Planta da punção");
+}
+function l(o) {
+var p = [["C (face)", o.C.tau * 10, o.tauRd2]];
+p.push(o.armadura ? ["C' com armadura", o.Cl.tau * 10, o.armadura.tauRd3] : ["C' (2d)", o.Cl.tau * 10, o.tauRd1]);
+if (o.armadura && o.Cll) p.push(["C''", o.Cll.tau * 10, o.tauRd1]);
+var q = 0, r = "", s = 16; p.forEach(function (t) { q = Math.max(q, t[1], t[2]); });
+p.forEach(function (t) {
+var u = 360 * t[1] / q, v = 360 * t[2] / q;
+r += j(10, s + 17, t[0], ' text-anchor="start"') + '<rect x="130" y="' + s + '" width="' + c(v) + '" height="24" fill="#dbe2ea"/><rect x="130" y="' + (s + 5) + '" width="' + c(u) + '" height="14" fill="' + (t[1] <= t[2] + 1e-9 ? "#1b4f8a" : "#c0392b") + '"/>';
+r += j(136 + Math.max(u, v), s + 17, b(t[1], 2) + " / " + b(t[2], 2) + " MPa", ' text-anchor="start"'); s += 34;
+});
+return i(640, s + 6, r + "", "Tensões por contorno");
+}
+function m(o) { return [{ titulo: "Planta com os contornos e a armadura", svg: k(o) }, { titulo: "Tensão solicitante (barra estreita) e resistente", svg: l(o) }]; }
+var n = { caminho: e, repartir: f, pinos: g, moldura: h, figuras: m, planta: k, tensoes: l };
+a.ConcPuncaoDesenho = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

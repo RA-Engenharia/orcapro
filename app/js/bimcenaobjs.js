@@ -1,266 +1,212 @@
-/* =====================================================================
- * bimcenaobjs.js — a BIBLIOTECA DE OBJETOS do NativBIM Cena (Entrega 1, 23/10/2026)
- *
- * O que a pessoa ARRASTA para dentro da cena de render ao vivo: móveis, luminárias e vegetação.
- * ⚠ SÃO OBJETOS DA CENA, NÃO DO PROJETO: não entram no BIM, não entram no quantitativo nem no
- * orçamento (a árvore que o cliente pediu para a apresentação não vira linha de custo). Moram no
- * JSON da cena (`objetos`), que a Cena grava junto da obra.
- *
- * MÓDULO PURO (ES5, sem DOM, sem three): o catálogo, a geometria já transformada e a luz saem como
- * DADOS — a mesma forma que o BimRender.extrair entrega ao render ao vivo (grupos pos/nor/uv/idx +
- * parâmetros de material). Quem desenha é o js/bimcenaobjsmotor.js (WebGPU). Assim tudo aqui roda em
- * node e é provado por tools/test-bimcenaobjs.js.
- *
- * DE ONDE VÊM OS ITENS (nada inventado):
- *  · MOBILIÁRIO = as 64 famílias por categoria do js/familiascat.js, um item por TIPO (peça comercial
- *    do js/mobcatalogodados.js, com a fonte). A geometria é a do gerador (js/mobgeo.js) via Familia.avaliar.
- *  · LUMINÁRIAS = as 8 famílias do js/familiasluz.js (números do catálogo I1). Peça sem fluxo (lm) ou
- *    sem temperatura de cor desenha, mas NÃO acende: o item traz `falta` dizendo o que o catálogo não publica.
- *  · VEGETAÇÃO = as espécies do Entorno (EZ-Tree, MIT) — a tabela VEGETACAO abaixo repete id e
- *    altura do ESPECIES de js/bimentorno.js e o tools/test-bimcenaobjs.js LÊ aquele arquivo e
- *    reprova se divergirem (o entorno é módulo ES de three e não dá para importá-lo daqui).
- *  · PESSOAS: nenhuma. Ver pendencias().
- *
- * COORDENADAS: `pos` do objeto está nas coordenadas do BIM (metros, y para cima); o motor do render
- * trabalha em BIM − origem (ctx.origem). rotY em radianos, mesma convenção da luz das famílias
- * (js/familiasluz.js: x' = x·cos + z·sin; z' = −x·sin + z·cos).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var MAX_OBJ = 300, MAX_TRI = 150000, TETO_TRI_INST = 12000;
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require("./" + arq); } catch (e) { return null; } }
-    return null;
-  }
-  function num(v, d) { var n = typeof v === "number" ? v : parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function semAcento(s) { var t = txt(s).toLowerCase(); return t.normalize ? t.normalize("NFD").replace(/[̀-ͯ]/g, "") : t; }
-
-  /* ------------------------------------------------------------ VEGETAÇÃO (espelho de ESPECIES, js/bimentorno.js) */
-  var VEGETACAO = [
-    { id: "carvalho", nome: "Carvalho", tipo: "arvore", alt: [7.5, 10.5] },
-    { id: "freixo", nome: "Freixo", tipo: "arvore", alt: [8.5, 12.0] },
-    { id: "choupo", nome: "Choupo", tipo: "arvore", alt: [6.5, 9.0] },
-    { id: "palmeira", nome: "Palmeira", tipo: "arvore", alt: [5.0, 7.5] },
-    { id: "arbusto1", nome: "Arbusto 1", tipo: "arbusto", alt: [1.0, 1.7] },
-    { id: "arbusto2", nome: "Arbusto 2", tipo: "arbusto", alt: [0.9, 1.5] }
-  ];
-  var ROTULO_CAT = { mobiliario: "Mobiliário", luminaria: "Luminárias de decoração", equipamento: "Equipamentos", cozinha: "Cozinha", lazer: "Lazer e jardim", iluminacao: "Iluminação (com luz)", vegetacao: "Vegetação" };
-
-  /* ------------------------------------------------------------ CATÁLOGO */
-  var _cat = null, _porId = null, _famLuz = null;
-  function famLuzLista() {
-    if (!_famLuz) { var FL = dep("FamiliasLuz", "familiasluz.js"); _famLuz = FL ? FL.lista() : []; }
-    return _famLuz;
-  }
-  function montarCatalogo() {
-    var itens = [], FC = dep("FamiliasCat", "familiascat.js"), FL = dep("FamiliasLuz", "familiasluz.js");
-    /* a busca também acha pelo id da família/espécie ("arbusto1", "ra-cat-poltrona"): quem monta uma cena por roteiro usa o id */
-    function item(o) { o.busca = semAcento([o.nome, o.catNome, o.fabricante, o.ref && (o.ref.fam || o.ref.sp)].join(" ")); itens.push(o); }
-    if (FC) {
-      FC.familias().forEach(function (f) {
-        (f.tipos || []).forEach(function (t) {
-          var v = t.valores || {};
-          item({ id: "fam:" + f.id + "/" + t.id, cat: f.categoria || "mobiliario", catNome: f.nome, nome: txt(t.nome).replace(/\s+—\s+[\d,. ×x]+\s*cm\s*$/, "") || f.nome, tipo: "familia",
-                 ref: { fam: f.id, tipo: t.id }, dim: [num(v.Largura, 0), num(v.Profundidade, 0), num(v.Altura, 0)], alt: num(v.Altura, 0),
-                 fabricante: txt(v.Fabricante), fonte: txt(t.fonte) || txt(v.Url_ficha) || txt(v.Fonte_preco), falta: "" });
-        });
-      });
-    }
-    if (FL) {
-      famLuzLista().forEach(function (f) {
-        (f.tipos || []).forEach(function (t) {
-          /* ⚠ a pendência vem dos valores AVALIADOS: a lâmpada do soquete (E27/G9/GU10) é escolhida no tipo e só o avaliar traz o lm dela —
-             pelo valor cru do tipo 13 das 39 luminárias pareciam "sem fluxo" e acendem de verdade */
-          var v = t.valores || {}, falta = "", F = dep("Familia", "familia.js");
-          if (F && FL.pendenteDe) { var av0 = F.avaliar(f, t.id, {}); falta = av0 && av0.ok ? FL.pendenteDe(av0.valores) : "não avaliou: " + ((av0 && av0.erros) || []).join("; "); }
-          else falta = pendenciaLuz(v);
-          item({ id: "luz:" + f.id + "/" + t.id, cat: "iluminacao", catNome: f.nome, nome: txt(t.nome) || f.nome, tipo: "luz", ref: { fam: f.id, tipo: t.id },
-                 dim: [num(v.Largura, num(v.Diametro, 0)), num(v.Lado, num(v.Largura, num(v.Diametro, 0))), num(v.Altura_corpo, num(v.Comprimento_corpo, num(v.Diametro, 0)))], alt: Math.max(0.02, num(v.Altura_corpo, num(v.Comprimento_corpo, num(v.Diametro, 0)))), fabricante: txt(v.Produto),
-                 fonte: txt(t.fonte) || txt(v.Fonte), falta: falta, acende: !falta });
-        });
-      });
-    }
-    VEGETACAO.forEach(function (e) {
-      var h = (e.alt[0] + e.alt[1]) / 2;
-      item({ id: "veg:" + e.id, cat: "vegetacao", catNome: e.tipo === "arvore" ? "Árvores" : "Arbustos", nome: e.nome, tipo: "arvore", ref: { sp: e.id, tipoVeg: e.tipo },
-             dim: [h * 0.6, h * 0.6, h], alt: h, fabricante: "EZ-Tree (MIT)", fonte: "EZ-Tree, licença MIT (bim/vendor/jsm/ez-tree); folha e casca do próprio OrçaPRO", falta: "" });
-    });
-    return itens;
-  }
-  /* o que falta para a luz acender (a mesma regra do FamiliasLuz.luzes: sem lm ou sem K nunca acende com número inventado) */
-  function pendenciaLuz(v) {
-    var p = [];
-    if (!(num(v.Fluxo_lm, 0) > 0) && !(num(v.Fluxo_lm_m, 0) > 0)) p.push("fluxo (lm)");
-    if (!(num(v.Temperatura_K, 0) >= 1800)) p.push("temperatura de cor (K)");
-    return p.length ? "sem " + p.join(" e ") + " no catálogo" : "";
-  }
-  function catalogo() {
-    if (!_cat) { _cat = montarCatalogo(); _porId = {}; _cat.forEach(function (i) { _porId[i.id] = i; }); }
-    return _cat.slice();
-  }
-  function item(id) { catalogo(); return _porId[id] || null; }
-  /* categorias para a lista da tela: [{cat, nome, n}] na ordem de interesse */
-  function categorias() {
-    var c = catalogo(), cont = {}, ordem = [];
-    c.forEach(function (i) { if (!cont[i.cat]) { cont[i.cat] = 0; ordem.push(i.cat); } cont[i.cat]++; });
-    var pref = ["mobiliario", "iluminacao", "luminaria", "cozinha", "equipamento", "lazer", "vegetacao"];
-    ordem.sort(function (a, b) { var x = pref.indexOf(a), y = pref.indexOf(b); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y); });
-    return ordem.map(function (k) { return { cat: k, nome: ROTULO_CAT[k] || k, n: cont[k] }; });
-  }
-  function buscar(q, cat) {
-    var t = semAcento(q).split(/\s+/).filter(Boolean);
-    return catalogo().filter(function (i) { return (!cat || i.cat === cat) && t.every(function (w) { return i.busca.indexOf(w) >= 0; }); });
-  }
-  function pendencias() {
-    return [
-      "PESSOAS: nenhuma figura humana entrou. Figura realista só de fonte com licença (CC0 ou comprada) e com a fonte anotada no próprio item; nada baixado de site sem licença clara.",
-      "Candidatas a AVALIAR (não baixadas): bibliotecas CC0 de personagens low-poly (ex.: Quaternius, KayKit) servem só para escala e estilo de maquete, não para realismo.",
-      "Realismo exige scan licenciado (compra): fica para a Entrega 2, com decisão de preço do Rogério.",
-      "Árvores: as espécies são as do EZ-Tree (carvalho, freixo, choupo, palmeira, arbustos); espécies brasileiras próprias (ipê, jabuticabeira, coqueiro-anão…) ficam para a Entrega 2."
-    ];
-  }
-
-  /* ------------------------------------------------------------ OBJETOS DA CENA */
-  var _seq = 0;
-  function novo(itemId, pos, rotY, opc) {
-    var o = opc || {}, p = pos && pos.length >= 3 ? [num(pos[0], 0), num(pos[1], 0), num(pos[2], 0)] : [0, 0, 0];
-    var id = o.id || ("obj-" + Date.now().toString(36) + "-" + (++_seq).toString(36) + Math.floor(Math.random() * 46656).toString(36));
-    return { id: id, item: txt(itemId), pos: p, rotY: num(rotY, 0), esc: num(o.esc, 1), par: o.par || {}, comando: txt(o.comando) };
-  }
-  function normalizar(obj) {
-    var o = obj || {};
-    var esc = Math.min(5, Math.max(0.2, num(o.esc, 1)));
-    var par = {}; if (o.par && typeof o.par === "object") Object.keys(o.par).forEach(function (k) { var v = o.par[k]; if (typeof v === "number" ? isFinite(v) : typeof v === "string") par[k] = v; });
-    return { id: txt(o.id) || novo("").id, item: txt(o.item), pos: [num(o.pos && o.pos[0], 0), num(o.pos && o.pos[1], 0), num(o.pos && o.pos[2], 0)],
-             rotY: num(o.rotY, 0), esc: esc, par: par, comando: txt(o.comando) };
-  }
-  function ancorar(obj, y) { var c = normalizar(obj); c.pos[1] = num(y, c.pos[1]); return c; }
-
-  function famDoItem(it) {
-    var FC = dep("FamiliasCat", "familiascat.js");
-    if (it.tipo === "familia") return FC ? FC.obter(it.ref.fam) : null;
-    if (it.tipo === "luz") { var L = famLuzLista(); for (var i = 0; i < L.length; i++) if (L[i].id === it.ref.fam) return L[i]; }
-    return null;
-  }
-  /* avalia a família do item na instância (os parâmetros da instância — acabamento, altura de montagem — vêm de obj.par) */
-  function avaliarItem(it, obj) {
-    var F = dep("Familia", "familia.js"), fam = famDoItem(it);
-    if (!F || !fam) return { ok: false, erros: ["a família do item não carregou"] };
-    var inst = {}; Object.keys(obj.par || {}).forEach(function (k) { inst[k] = obj.par[k]; });
-    return F.avaliar(fam, it.ref.tipo, inst);
-  }
-
-  /* ctx: { origem:[x,y,z], mapear(peca)→{id}, params(id, peca, nome)→parâmetros de material (BimRender._params no navegador) } */
-  function ctxPadrao(ctx) {
-    var c = ctx || {}, RM = c.RM || dep("RenderMat", "rendermat.js");
-    return {
-      origem: c.origem && c.origem.length >= 3 ? c.origem : [0, 0, 0],
-      mapear: c.mapear || function (pc) { return RM ? RM.mapear(pc, {}) : { id: "" }; },
-      params: c.params || function (id, peca, nome) { return RM ? RM.parametros(id, { cor: peca && peca.cor, nome: nome }) : null; },
-      RM: RM
-    };
-  }
-
-  /* a peça pronta: grupos por material, já escalada, girada e levada para a posição (BIM − origem).
-     Normais: suaves onde o gerador diz `suave` (copa de almofada, tubo), chatas no resto. UV: projeção por caixa na face dominante,
-     em METROS (o material do render repete a textura por metro: p.textura.escala). Triângulos sem área ficam de fora. */
-  function grupos(objeto, ctx) {
-    var obj = normalizar(objeto), it = item(obj.item), c = ctxPadrao(ctx);
-    if (!it || it.tipo === "arvore") return { grupos: [], materiais: [], triangulos: 0, caixa: null, erros: it ? ["vegetação é do Entorno, não tem malha aqui"] : ["item desconhecido: " + obj.item] };
-    var av = avaliarItem(it, obj);
-    if (!av.ok || !av.solidos) return { grupos: [], materiais: [], triangulos: 0, caixa: null, erros: av.erros || ["não avaliou"] };
-    var cs = Math.cos(obj.rotY), sn = Math.sin(obj.rotY), E = obj.esc, O = c.origem, P = obj.pos;
-    var porMat = {}, ordem = [], materiais = [], idxMat = {}, tri = 0;
-    var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-    av.solidos.forEach(function (s) {
-      if (s.forma !== "malha" || !s.v || !s.f) return;
-      var nv = Math.floor(s.v.length / 3), nt = Math.floor(s.f.length / 3);
-      var L = new Array(nv * 3), i, k;
-      for (i = 0; i < nv; i++) { L[i * 3] = (s.x || 0) + s.v[i * 3]; L[i * 3 + 1] = (s.y || 0) + s.v[i * 3 + 1]; L[i * 3 + 2] = (s.z || 0) + s.v[i * 3 + 2]; }
-      var nome = txt(s.material) || "pintura";
-      if (!idxMat.hasOwnProperty(nome)) {
-        var peca = { materiais: [nome], ifc: "IFCFURNISHINGELEMENT", alfa: 1, cor: null, n: 1 }, m = c.mapear(peca), p = m && m.id ? c.params(m.id, peca, nome) : null;
-        if (!p) { idxMat[nome] = -1; } else { idxMat[nome] = materiais.length; materiais.push(p); }
-      }
-      if (idxMat[nome] < 0) return;
-      var g = porMat[nome]; if (!g) { g = porMat[nome] = { mat: idxMat[nome], pos: [], nor: [], uv: [], idx: [] }; ordem.push(nome); }
-      /* normais suaves por vértice (área ponderada) — só se o gerador marcou a malha como suave */
-      var sm = null;
-      if (s.suave) {
-        sm = new Array(nv * 3); for (i = 0; i < sm.length; i++) sm[i] = 0;
-        for (k = 0; k < nt; k++) {
-          var a = s.f[k * 3], b = s.f[k * 3 + 1], d = s.f[k * 3 + 2], n = normalTri(L, a, b, d);
-          for (var q = 0; q < 3; q++) { var vi = s.f[k * 3 + q]; sm[vi * 3] += n[0]; sm[vi * 3 + 1] += n[1]; sm[vi * 3 + 2] += n[2]; }
-        }
-      }
-      for (k = 0; k < nt; k++) {
-        var ia = s.f[k * 3], ib = s.f[k * 3 + 1], ic = s.f[k * 3 + 2];
-        if (!(ia < nv && ib < nv && ic < nv)) continue;
-        var fn = normalTri(L, ia, ib, ic), area = Math.sqrt(fn[0] * fn[0] + fn[1] * fn[1] + fn[2] * fn[2]);
-        if (!(area > 1e-12)) continue;
-        var base = g.pos.length / 3, fl = [fn[0] / area, fn[1] / area, fn[2] / area];
-        [ia, ib, ic].forEach(function (vi) {
-          var lx = L[vi * 3] * E, ly = L[vi * 3 + 1] * E, lz = L[vi * 3 + 2] * E;
-          var wx = lx * cs + lz * sn + P[0] - O[0], wy = ly + P[1] - O[1], wz = -lx * sn + lz * cs + P[2] - O[2];
-          g.pos.push(wx, wy, wz);
-          if (wx < mn[0]) mn[0] = wx; if (wy < mn[1]) mn[1] = wy; if (wz < mn[2]) mn[2] = wz;
-          if (wx > mx[0]) mx[0] = wx; if (wy > mx[1]) mx[1] = wy; if (wz > mx[2]) mx[2] = wz;
-          var nl = fl;
-          if (sm) { var ln = Math.sqrt(sm[vi * 3] * sm[vi * 3] + sm[vi * 3 + 1] * sm[vi * 3 + 1] + sm[vi * 3 + 2] * sm[vi * 3 + 2]); if (ln > 1e-12) nl = [sm[vi * 3] / ln, sm[vi * 3 + 1] / ln, sm[vi * 3 + 2] / ln]; }
-          g.nor.push(nl[0] * cs + nl[2] * sn, nl[1], -nl[0] * sn + nl[2] * cs);
-          /* UV pela face dominante da NORMAL CHATA do triângulo (não da suave): a costura cai na aresta, não no meio da curva */
-          var ax = Math.abs(fl[0]), ay = Math.abs(fl[1]), az = Math.abs(fl[2]);
-          if (ay >= ax && ay >= az) g.uv.push(lx, lz); else if (ax >= az) g.uv.push(lz, ly); else g.uv.push(lx, ly);
-        });
-        g.idx.push(base, base + 1, base + 2); tri++;
-      }
-    });
-    var out = ordem.map(function (n) { var g = porMat[n]; return { mat: g.mat, pos: new Float32Array(g.pos), nor: new Float32Array(g.nor), uv: new Float32Array(g.uv), idx: new Uint32Array(g.idx) }; });
-    return { grupos: out, materiais: materiais, triangulos: tri, caixa: tri ? { min: mn, max: mx } : null, erros: [] };
-  }
-  function normalTri(L, a, b, c) {
-    var ux = L[b * 3] - L[a * 3], uy = L[b * 3 + 1] - L[a * 3 + 1], uz = L[b * 3 + 2] - L[a * 3 + 2];
-    var vx = L[c * 3] - L[a * 3], vy = L[c * 3 + 1] - L[a * 3 + 1], vz = L[c * 3 + 2] - L[a * 3 + 2];
-    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-  }
-
-  /* as luzes do objeto (item de LUZ) no formato de cena.luzes — { luzes:[…], motivo:"" }; sem fotometria publicada: luzes [] e o motivo */
-  function luz(objeto, ctx) {
-    var obj = normalizar(objeto), it = item(obj.item), c = ctxPadrao(ctx), FL = dep("FamiliasLuz", "familiasluz.js");
-    if (!it || it.tipo !== "luz") return { luzes: [], motivo: "o item não é uma luminária" };
-    if (it.falta) return { luzes: [], motivo: it.falta };
-    var av = avaliarItem(it, obj);
-    if (!av.ok) return { luzes: [], motivo: (av.erros || ["não avaliou"]).join("; ") };
-    var P = obj.pos, O = c.origem;
-    var r = FL.luzes(av.valores, { x: P[0] - O[0], y: P[1] - O[1], z: P[2] - O[2], rotY: obj.rotY }, { id: obj.id, nome: it.nome, comando: obj.comando }, c.RM);
-    return { luzes: r.luzes, motivo: r.pendente || "" };
-  }
-
-  function orcamento(objetos) {
-    var l = objetos || [], tri = 0, n = l.length, motivo = "";
-    l.forEach(function (o) { var it = item(o && o.item); if (it && it.tipo !== "arvore") tri += estimaTri(it); else tri += 0; });
-    if (n > MAX_OBJ) motivo = "a cena aceita até " + MAX_OBJ + " objetos (tem " + n + ")";
-    else if (tri > MAX_TRI) motivo = "a cena aceita até " + MAX_TRI + " triângulos de objetos (tem " + tri + ")";
-    return { n: n, triangulos: tri, ok: !motivo, motivo: motivo, maxObjetos: MAX_OBJ, maxTriangulos: MAX_TRI };
-  }
-  /* triângulos de um item: medido uma vez (avaliar) e guardado; o teto por instância é o das famílias */
-  var _triItem = {};
-  function estimaTri(it) {
-    if (_triItem[it.id] != null) return _triItem[it.id];
-    var av = avaliarItem(it, { par: {} }), t = av && av.ok ? (av.mob && av.mob.triangulos || (av.solidos || []).reduce(function (s, q) { return s + (q.f ? q.f.length / 3 : 0); }, 0)) : TETO_TRI_INST;
-    return (_triItem[it.id] = t);
-  }
-
-  var BimCenaObjs = {
-    MAX_OBJ: MAX_OBJ, MAX_TRI: MAX_TRI, TETO_TRI_INST: TETO_TRI_INST, VEGETACAO: VEGETACAO,
-    catalogo: catalogo, item: item, categorias: categorias, buscar: buscar, pendencias: pendencias,
-    novo: novo, normalizar: normalizar, ancorar: ancorar, grupos: grupos, luz: luz, orcamento: orcamento,
-    triangulosDoItem: function (id) { var it = item(id); return it && it.tipo !== "arvore" ? estimaTri(it) : 0; }
-  };
-  global.BimCenaObjs = BimCenaObjs;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCenaObjs;
+/*RA:3f5573eb442d2a0e2e806ded75cdae66:019539d37245e1e60cca6e54857ed12e*/
+(function (a) {
+"use strict";
+var b = 300, c = 150000, d = 12000;
+function e(J, K) {
+if (a[J]) return a[J];
+if (typeof require === "function") { try { return require("./" + K); } catch (L) { return null; } }
+return null;
+}
+function f(J, K) { var L = typeof J === "number" ? J : parseFloat(String(J == null ? "" : J).replace(",", ".")); return isFinite(L) ? L : K; }
+function g(J) { return J == null ? "" : String(J); }
+function h(J) { var K = g(J).toLowerCase(); return K.normalize ? K.normalize("NFD").replace(/[̀-ͯ]/g, "") : K; }
+var i = [
+{ id: "carvalho", nome: "Carvalho", tipo: "arvore", alt: [7.5, 10.5] },
+{ id: "freixo", nome: "Freixo", tipo: "arvore", alt: [8.5, 12.0] },
+{ id: "choupo", nome: "Choupo", tipo: "arvore", alt: [6.5, 9.0] },
+{ id: "palmeira", nome: "Palmeira", tipo: "arvore", alt: [5.0, 7.5] },
+{ id: "arbusto1", nome: "Arbusto 1", tipo: "arbusto", alt: [1.0, 1.7] },
+{ id: "arbusto2", nome: "Arbusto 2", tipo: "arbusto", alt: [0.9, 1.5] }
+];
+var j = { mobiliario: "Mobiliário", luminaria: "Luminárias de decoração", equipamento: "Equipamentos", cozinha: "Cozinha", lazer: "Lazer e jardim", iluminacao: "Iluminação (com luz)", vegetacao: "Vegetação" };
+var k = null, l = null, m = null;
+function n() {
+if (!m) { var J = e("FamiliasLuz", "familiasluz.js"); m = J ? J.lista() : []; }
+return m;
+}
+function o() {
+var J = [], K = e("FamiliasCat", "familiascat.js"), L = e("FamiliasLuz", "familiasluz.js");
+function M(N) { N.busca = h([N.nome, N.catNome, N.fabricante, N.ref && (N.ref.fam || N.ref.sp)].join(" ")); J.push(N); }
+if (K) {
+K.familias().forEach(function (N) {
+(N.tipos || []).forEach(function (O) {
+var P = O.valores || {};
+M({ id: "fam:" + N.id + "/" + O.id, cat: N.categoria || "mobiliario", catNome: N.nome, nome: g(O.nome).replace(/\s+—\s+[\d,. ×x]+\s*cm\s*$/, "") || N.nome, tipo: "familia",
+ref: { fam: N.id, tipo: O.id }, dim: [f(P.Largura, 0), f(P.Profundidade, 0), f(P.Altura, 0)], alt: f(P.Altura, 0),
+fabricante: g(P.Fabricante), fonte: g(O.fonte) || g(P.Url_ficha) || g(P.Fonte_preco), falta: "" });
+});
+});
+}
+if (L) {
+n().forEach(function (N) {
+(N.tipos || []).forEach(function (O) {
+var P = O.valores || {}, Q = "", R = e("Familia", "familia.js");
+if (R && L.pendenteDe) { var S = R.avaliar(N, O.id, {}); Q = S && S.ok ? L.pendenteDe(S.valores) : "não avaliou: " + ((S && S.erros) || []).join("; "); }
+else Q = p(P);
+M({ id: "luz:" + N.id + "/" + O.id, cat: "iluminacao", catNome: N.nome, nome: g(O.nome) || N.nome, tipo: "luz", ref: { fam: N.id, tipo: O.id },
+dim: [f(P.Largura, f(P.Diametro, 0)), f(P.Lado, f(P.Largura, f(P.Diametro, 0))), f(P.Altura_corpo, f(P.Comprimento_corpo, f(P.Diametro, 0)))], alt: Math.max(0.02, f(P.Altura_corpo, f(P.Comprimento_corpo, f(P.Diametro, 0)))), fabricante: g(P.Produto),
+fonte: g(O.fonte) || g(P.Fonte), falta: Q, acende: !Q });
+});
+});
+}
+i.forEach(function (N) {
+var O = (N.alt[0] + N.alt[1]) / 2;
+M({ id: "veg:" + N.id, cat: "vegetacao", catNome: N.tipo === "arvore" ? "Árvores" : "Arbustos", nome: N.nome, tipo: "arvore", ref: { sp: N.id, tipoVeg: N.tipo },
+dim: [O * 0.6, O * 0.6, O], alt: O, fabricante: "EZ-Tree (MIT)", fonte: "EZ-Tree, licença MIT (bim/vendor/jsm/ez-tree); folha e casca do próprio OrçaPRO", falta: "" });
+});
+return J;
+}
+function p(J) {
+var K = [];
+if (!(f(J.Fluxo_lm, 0) > 0) && !(f(J.Fluxo_lm_m, 0) > 0)) K.push("fluxo (lm)");
+if (!(f(J.Temperatura_K, 0) >= 1800)) K.push("temperatura de cor (K)");
+return K.length ? "sem " + K.join(" e ") + " no catálogo" : "";
+}
+function q() {
+if (!k) { k = o(); l = {}; k.forEach(function (J) { l[J.id] = J; }); }
+return k.slice();
+}
+function r(J) { q(); return l[J] || null; }
+function s() {
+var J = q(), K = {}, L = [];
+J.forEach(function (N) { if (!K[N.cat]) { K[N.cat] = 0; L.push(N.cat); } K[N.cat]++; });
+var M = ["mobiliario", "iluminacao", "luminaria", "cozinha", "equipamento", "lazer", "vegetacao"];
+L.sort(function (N, O) { var P = M.indexOf(N), Q = M.indexOf(O); return (P < 0 ? 99 : P) - (Q < 0 ? 99 : Q); });
+return L.map(function (N) { return { cat: N, nome: j[N] || N, n: K[N] }; });
+}
+function t(J, K) {
+var L = h(J).split(/\s+/).filter(Boolean);
+return q().filter(function (M) { return (!K || M.cat === K) && L.every(function (N) { return M.busca.indexOf(N) >= 0; }); });
+}
+function u() {
+return [
+"PESSOAS: nenhuma figura humana entrou. Figura realista só de fonte com licença (CC0 ou comprada) e com a fonte anotada no próprio item; nada baixado de site sem licença clara.",
+"Candidatas a AVALIAR (não baixadas): bibliotecas CC0 de personagens low-poly (ex.: Quaternius, KayKit) servem só para escala e estilo de maquete, não para realismo.",
+"Realismo exige scan licenciado (compra): fica para a Entrega 2, com decisão de preço do Rogério.",
+"Árvores: as espécies são as do EZ-Tree (carvalho, freixo, choupo, palmeira, arbustos); espécies brasileiras próprias (ipê, jabuticabeira, coqueiro-anão…) ficam para a Entrega 2."
+];
+}
+var v = 0;
+function w(J, K, L, M) {
+var N = M || {}, O = K && K.length >= 3 ? [f(K[0], 0), f(K[1], 0), f(K[2], 0)] : [0, 0, 0];
+var P = N.id || ("obj-" + Date.now().toString(36) + "-" + (++v).toString(36) + Math.floor(Math.random() * 46656).toString(36));
+return { id: P, item: g(J), pos: O, rotY: f(L, 0), esc: f(N.esc, 1), par: N.par || {}, comando: g(N.comando) };
+}
+function x(J) {
+var K = J || {};
+var L = Math.min(5, Math.max(0.2, f(K.esc, 1)));
+var M = {}; if (K.par && typeof K.par === "object") Object.keys(K.par).forEach(function (N) { var O = K.par[N]; if (typeof O === "number" ? isFinite(O) : typeof O === "string") M[N] = O; });
+return { id: g(K.id) || w("").id, item: g(K.item), pos: [f(K.pos && K.pos[0], 0), f(K.pos && K.pos[1], 0), f(K.pos && K.pos[2], 0)],
+rotY: f(K.rotY, 0), esc: L, par: M, comando: g(K.comando) };
+}
+function y(J, K) { var L = x(J); L.pos[1] = f(K, L.pos[1]); return L; }
+function z(J) {
+var K = e("FamiliasCat", "familiascat.js");
+if (J.tipo === "familia") return K ? K.obter(J.ref.fam) : null;
+if (J.tipo === "luz") { var L = n(); for (var M = 0; M < L.length; M++) if (L[M].id === J.ref.fam) return L[M]; }
+return null;
+}
+function A(J, K) {
+var L = e("Familia", "familia.js"), M = z(J);
+if (!L || !M) return { ok: false, erros: ["a família do item não carregou"] };
+var N = {}; Object.keys(K.par || {}).forEach(function (O) { N[O] = K.par[O]; });
+return L.avaliar(M, J.ref.tipo, N);
+}
+function B(J) {
+var K = J || {}, L = K.RM || e("RenderMat", "rendermat.js");
+return {
+origem: K.origem && K.origem.length >= 3 ? K.origem : [0, 0, 0],
+mapear: K.mapear || function (M) { return L ? L.mapear(M, {}) : { id: "" }; },
+params: K.params || function (M, N, O) { return L ? L.parametros(M, { cor: N && N.cor, nome: O }) : null; },
+RM: L
+};
+}
+function C(J, K) {
+var L = x(J), M = r(L.item), N = B(K);
+if (!M || M.tipo === "arvore") return { grupos: [], materiais: [], triangulos: 0, caixa: null, erros: M ? ["vegetação é do Entorno, não tem malha aqui"] : ["item desconhecido: " + L.item] };
+var O = A(M, L);
+if (!O.ok || !O.solidos) return { grupos: [], materiais: [], triangulos: 0, caixa: null, erros: O.erros || ["não avaliou"] };
+var P = Math.cos(L.rotY), Q = Math.sin(L.rotY), R = L.esc, S = N.origem, T = L.pos;
+var U = {}, V = [], W = [], X = {}, Y = 0;
+var Z = [Infinity, Infinity, Infinity], _ = [-Infinity, -Infinity, -Infinity];
+O.solidos.forEach(function (aa) {
+if (aa.forma !== "malha" || !aa.v || !aa.f) return;
+var ba = Math.floor(aa.v.length / 3), ca = Math.floor(aa.f.length / 3);
+var da = new Array(ba * 3), ea, fa;
+for (ea = 0; ea < ba; ea++) { da[ea * 3] = (aa.x || 0) + aa.v[ea * 3]; da[ea * 3 + 1] = (aa.y || 0) + aa.v[ea * 3 + 1]; da[ea * 3 + 2] = (aa.z || 0) + aa.v[ea * 3 + 2]; }
+var ga = g(aa.material) || "pintura";
+if (!X.hasOwnProperty(ga)) {
+var ha = { materiais: [ga], ifc: "IFCFURNISHINGELEMENT", alfa: 1, cor: null, n: 1 }, ia = N.mapear(ha), ja = ia && ia.id ? N.params(ia.id, ha, ga) : null;
+if (!ja) { X[ga] = -1; } else { X[ga] = W.length; W.push(ja); }
+}
+if (X[ga] < 0) return;
+var ka = U[ga]; if (!ka) { ka = U[ga] = { mat: X[ga], pos: [], nor: [], uv: [], idx: [] }; V.push(ga); }
+var la = null;
+if (aa.suave) {
+la = new Array(ba * 3); for (ea = 0; ea < la.length; ea++) la[ea] = 0;
+for (fa = 0; fa < ca; fa++) {
+var ma = aa.f[fa * 3], na = aa.f[fa * 3 + 1], oa = aa.f[fa * 3 + 2], pa = D(da, ma, na, oa);
+for (var qa = 0; qa < 3; qa++) { var ra = aa.f[fa * 3 + qa]; la[ra * 3] += pa[0]; la[ra * 3 + 1] += pa[1]; la[ra * 3 + 2] += pa[2]; }
+}
+}
+for (fa = 0; fa < ca; fa++) {
+var sa = aa.f[fa * 3], ta = aa.f[fa * 3 + 1], ua = aa.f[fa * 3 + 2];
+if (!(sa < ba && ta < ba && ua < ba)) continue;
+var va = D(da, sa, ta, ua), wa = Math.sqrt(va[0] * va[0] + va[1] * va[1] + va[2] * va[2]);
+if (!(wa > 1e-12)) continue;
+var xa = ka.pos.length / 3, ya = [va[0] / wa, va[1] / wa, va[2] / wa];
+[sa, ta, ua].forEach(function (za) {
+var Aa = da[za * 3] * R, Ba = da[za * 3 + 1] * R, Ca = da[za * 3 + 2] * R;
+var Da = Aa * P + Ca * Q + T[0] - S[0], Ea = Ba + T[1] - S[1], Fa = -Aa * Q + Ca * P + T[2] - S[2];
+ka.pos.push(Da, Ea, Fa);
+if (Da < Z[0]) Z[0] = Da; if (Ea < Z[1]) Z[1] = Ea; if (Fa < Z[2]) Z[2] = Fa;
+if (Da > _[0]) _[0] = Da; if (Ea > _[1]) _[1] = Ea; if (Fa > _[2]) _[2] = Fa;
+var Ga = ya;
+if (la) { var Ha = Math.sqrt(la[za * 3] * la[za * 3] + la[za * 3 + 1] * la[za * 3 + 1] + la[za * 3 + 2] * la[za * 3 + 2]); if (Ha > 1e-12) Ga = [la[za * 3] / Ha, la[za * 3 + 1] / Ha, la[za * 3 + 2] / Ha]; }
+ka.nor.push(Ga[0] * P + Ga[2] * Q, Ga[1], -Ga[0] * Q + Ga[2] * P);
+var Ia = Math.abs(ya[0]), Ja = Math.abs(ya[1]), Ka = Math.abs(ya[2]);
+if (Ja >= Ia && Ja >= Ka) ka.uv.push(Aa, Ca); else if (Ia >= Ka) ka.uv.push(Ca, Ba); else ka.uv.push(Aa, Ba);
+});
+ka.idx.push(xa, xa + 1, xa + 2); Y++;
+}
+});
+var $ = V.map(function (aa) { var ba = U[aa]; return { mat: ba.mat, pos: new Float32Array(ba.pos), nor: new Float32Array(ba.nor), uv: new Float32Array(ba.uv), idx: new Uint32Array(ba.idx) }; });
+return { grupos: $, materiais: W, triangulos: Y, caixa: Y ? { min: Z, max: _ } : null, erros: [] };
+}
+function D(J, K, L, M) {
+var N = J[L * 3] - J[K * 3], O = J[L * 3 + 1] - J[K * 3 + 1], P = J[L * 3 + 2] - J[K * 3 + 2];
+var Q = J[M * 3] - J[K * 3], R = J[M * 3 + 1] - J[K * 3 + 1], S = J[M * 3 + 2] - J[K * 3 + 2];
+return [O * S - P * R, P * Q - N * S, N * R - O * Q];
+}
+function E(J, K) {
+var L = x(J), M = r(L.item), N = B(K), O = e("FamiliasLuz", "familiasluz.js");
+if (!M || M.tipo !== "luz") return { luzes: [], motivo: "o item não é uma luminária" };
+if (M.falta) return { luzes: [], motivo: M.falta };
+var P = A(M, L);
+if (!P.ok) return { luzes: [], motivo: (P.erros || ["não avaliou"]).join("; ") };
+var Q = L.pos, R = N.origem;
+var S = O.luzes(P.valores, { x: Q[0] - R[0], y: Q[1] - R[1], z: Q[2] - R[2], rotY: L.rotY }, { id: L.id, nome: M.nome, comando: L.comando }, N.RM);
+return { luzes: S.luzes, motivo: S.pendente || "" };
+}
+function F(J) {
+var K = J || [], L = 0, M = K.length, N = "";
+K.forEach(function (O) { var P = r(O && O.item); if (P && P.tipo !== "arvore") L += H(P); else L += 0; });
+if (M > b) N = "a cena aceita até " + b + " objetos (tem " + M + ")";
+else if (L > c) N = "a cena aceita até " + c + " triângulos de objetos (tem " + L + ")";
+return { n: M, triangulos: L, ok: !N, motivo: N, maxObjetos: b, maxTriangulos: c };
+}
+var G = {};
+function H(J) {
+if (G[J.id] != null) return G[J.id];
+var K = A(J, { par: {} }), L = K && K.ok ? (K.mob && K.mob.triangulos || (K.solidos || []).reduce(function (M, N) { return M + (N.f ? N.f.length / 3 : 0); }, 0)) : d;
+return (G[J.id] = L);
+}
+var I = {
+MAX_OBJ: b, MAX_TRI: c, TETO_TRI_INST: d, VEGETACAO: i,
+catalogo: q, item: r, categorias: s, buscar: t, pendencias: u,
+novo: w, normalizar: x, ancorar: y, grupos: C, luz: E, orcamento: F,
+triangulosDoItem: function (J) { var K = r(J); return K && K.tipo !== "arvore" ? H(K) : 0; }
+};
+a.BimCenaObjs = I;
+if (typeof module !== "undefined" && module.exports) module.exports = I;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

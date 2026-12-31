@@ -1,500 +1,416 @@
-/* =====================================================================
- * janflut.js — GERENCIADOR ÚNICO de janelas flutuantes do OrçaPRO (16/11/2026)
- *
- * Pedido do Rogério: os auditores ("Auditar estrutura (concreto)" e os outros)
- * abriam no meio da tela, com véu escuro, e tapavam o 3D. Toda janela flutuante
- * passa a ter, num componente só:
- *   1. arrastar pela barra de título, sem sair da tela;
- *   2. minimizar (pílula na borda inferior), maximizar/restaurar e fechar —
- *      três botões no canto direito, padrão Windows;
- *   3. "abrir em janela separada" (window.open; no Electron o mesmo window.open
- *      vira BrowserWindow própria). A destacada é um ESPELHO: o conteúdo
- *      original continua no app, escondido, e cada clique/digitação lá é
- *      repassado ao original — por isso "Mostrar no 3D" lá continua enquadrando
- *      o 3D desta janela, sem reescrever handler de ninguém. Fechar a destacada
- *      devolve a janela ao app;
- *   4. "Mostrar no 3D"/localizar disparado de dentro da janela a minimiza
- *      (JanelasFlut.aoLocalizar), e a pílula a traz de volta;
- *   5. posição, tamanho e estado lembrados POR TIPO (localStorage, try/catch),
- *      sempre trazidos para dentro da tela visível;
- *   6. Esc fecha a janela do topo. Janela flutuante NÃO prende foco nem tem
- *      véu; os modais de verdade (UI.modal: confirmar/excluir/formulário)
- *      continuam modais — ganham só a barra (arrastar + maximizar).
- *
- * Motor puro (limitar/estado/chave) separado da fiação de DOM: o teste de
- * unidade (tools/test-janflut.js) roda o motor sem navegador; a e2e
- * (tools/e2e-janflut.js) prova a fiação no Chrome.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var PREFIXO = "raerp:janelas:";
-  var BARRA_MIN = 34;      // o que da barra precisa ficar à vista para ainda dar para pegar
-  var Z0 = 100000;
-
-  /* ---------------- motor puro ---------------- */
-  function num(v, d) { v = +v; return isFinite(v) ? v : d; }
-  /* põe o retângulo dentro da tela: a largura/altura nunca passam da tela e a barra fica sempre pegável */
-  function limitar(r, vw, vh) {
-    vw = Math.max(200, num(vw, 1200)); vh = Math.max(160, num(vh, 800));
-    var w = Math.max(220, Math.min(num(r && r.w, 560), vw - 8));
-    var h = r && r.h != null ? Math.max(120, Math.min(num(r.h, 400), vh - 8)) : null;
-    var x = Math.max(0, Math.min(num(r && r.x, vw - w - 16), vw - w));
-    var y = Math.max(0, Math.min(num(r && r.y, 64), vh - BARRA_MIN));
-    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: h == null ? null : Math.round(h) };
-  }
-  /* posição de nascer: encostada à DIREITA, abaixo da fita — o centro (onde está o modelo) fica livre */
-  function posInicial(largura, vw, vh, n) {
-    var w = Math.min(num(largura, 560), Math.max(220, vw - 8)), off = (num(n, 0) % 6) * 24;
-    return limitar({ x: vw - w - 16 - off, y: 96 + off, w: w, h: null }, vw, vh);
-  }
-  /* o y que o posInicial dá a uma janela que ninguém arrastou (96, 120, … 216) */
-  function yDoPadrao(y) { y = num(y, -1); for (var k = 0; k < 6; k++) if (Math.abs(y - (96 + k * 24)) < 0.5) return true; return false; }
-  /* DENTRO DA VISTA DO BIM (rodada 9, 12/12/2026): no modelador, a janela nasce no canto direito do PALCO (a área do
-     desenho), abaixo da barra de título, da fita e das abas de vista, e a altura não passa do palco. Por quê: o resumo do
-     "Telhado paramétrico lançado" nascia em y = 96 — em cima da fita — e descia até cobrir a barra de status.
-     p = { left, top, right, bottom } do palco (getBoundingClientRect). Sem palco útil → null (vale o posInicial). */
-  function posNoPalco(largura, p, n) {
-    if (!p) return null;
-    var pw = num(p.right, 0) - num(p.left, 0), ph = num(p.bottom, 0) - num(p.top, 0);
-    if (!(pw >= 320 && ph >= 200)) return null;
-    var off = (num(n, 0) % 6) * 24, w = Math.max(220, Math.min(num(largura, 560), pw - 24));
-    var x = Math.max(num(p.left, 0) + 8, p.right - w - 12 - off), y = p.top + 12 + off;
-    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: null, hMax: Math.round(Math.max(160, p.bottom - y - 12)) };
-  }
-  /* a janela sai do palco pelos lados ou por cima? (1 px de folga do arredondamento) */
-  function foraDoPalco(r, p) { return !!(r && p && r.width > 0 && (r.left < p.left - 1 || r.right > p.right + 1 || r.top < p.top - 1)); }
-  function chave(tipo) { return PREFIXO + String(tipo || "geral").replace(/[^a-z0-9_-]+/gi, "-").toLowerCase(); }
-  function lerEstado(tipo, ls) {
-    try { var s = (ls || global.localStorage).getItem(chave(tipo)); if (!s) return null; var o = JSON.parse(s); return o && typeof o === "object" ? o : null; } catch (e) { return null; }
-  }
-  function gravarEstado(tipo, o, ls) {
-    try { (ls || global.localStorage).setItem(chave(tipo), JSON.stringify(o.arrastada ? { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal", arrastada: 1 } : { x: o.x, y: o.y, w: o.w, h: o.h, estado: o.estado === "max" ? "max" : "normal" })); return true; } catch (e) { return false; }
-  }
-  /* o estado guardado volta só como normal/max: minimizado ao reabrir esconderia a janela que a pessoa acabou de pedir */
-  function estadoAoAbrir(salvo) { return salvo && salvo.estado === "max" ? "max" : "normal"; }
-
-  /* ---------------- fiação de DOM ---------------- */
-  var doc = global.document || null;
-  var lista = [];          // { el, tipo, titulo, estado, pilula, ext, aoFechar }
-  var zTopo = Z0, ultima = null, instalado = false;
-
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function vw() { return global.innerWidth || (doc && doc.documentElement && doc.documentElement.clientWidth) || 1200; }
-  function vh() { return global.innerHeight || (doc && doc.documentElement && doc.documentElement.clientHeight) || 800; }
-  function reg(el) { for (var i = 0; i < lista.length; i++) if (lista[i].el === el) return lista[i]; return null; }
-  function vivo(j) { return j && j.el && j.el.parentNode; }
-  function limpar() { lista = lista.filter(function (j) { if (vivo(j)) return true; if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); fecharExt(j); return false; }); }
-
-  function css() {
-    if (!doc || !doc.head || doc.getElementById("jn-estilo")) return;
-    var st = doc.createElement("style"); st.id = "jn-estilo";
-    st.textContent =
-      ".jn-janela{position:fixed;display:flex;flex-direction:column;box-sizing:border-box;min-width:220px;min-height:120px;max-height:calc(100vh - 8px);background:var(--surface,var(--card,#fff));color:var(--text,var(--texto,#16202a));border:1px solid var(--rv-linha-forte,var(--linha,rgba(0,0,0,.25)));border-radius:8px;box-shadow:0 10px 32px rgba(0,0,0,.32);font:13px/1.45 system-ui,sans-serif;overflow:hidden;resize:both}" +
-      ".jn-janela.jn-max{left:4px!important;top:4px!important;width:calc(100vw - 8px)!important;height:calc(100vh - 8px)!important;max-height:none!important;resize:none}" +
-      ".jn-janela.jn-min,.jn-janela.jn-fora,.modal-bg.jn-min,.modal-bg-min.jn-min,.modal-bg-min.jn-fora{display:none!important}" +
-      ".jn-barra{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:4px 4px 4px 12px;background:var(--rv-painel-cab,rgba(127,127,127,.12));border-bottom:1px solid rgba(127,127,127,.25);cursor:move;user-select:none;touch-action:none}" +
-      ".jn-titulo{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-      ".jn-botoes{display:flex;gap:2px;flex:0 0 auto}" +
-      ".jn-bt{width:32px;height:26px;border:0;border-radius:4px;background:transparent;color:inherit;font:15px/1 system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}" +
-      ".jn-bt:hover{background:rgba(127,127,127,.22)} .jn-bt[data-jn-acao=fechar]:hover{background:#c42b1c;color:#fff}" +
-      ".jn-bt:focus-visible,.jn-pilula:focus-visible{outline:2px solid var(--accent,#1a73e8);outline-offset:1px}" +
-      ".jn-corpo{flex:1 1 auto;overflow:auto;padding:12px 16px}" +
-      "#jn-doca{position:fixed;left:8px;right:8px;bottom:6px;z-index:" + (Z0 + 5000) + ";display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}" +
-      ".jn-pilula{pointer-events:auto;max-width:260px;display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(127,127,127,.4);background:var(--surface,var(--card,#fff));color:var(--text,var(--texto,#16202a));box-shadow:0 4px 14px rgba(0,0,0,.25);font:12.5px/1.2 system-ui,sans-serif;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-      ".modal .jn-mbar{cursor:move;touch-action:none}" +
-      ".jn-janela.jn-adotada{display:block;overflow:auto} .jn-adotada>.jn-barra{position:sticky;top:0;z-index:1;margin:-8px -8px 6px;border-radius:8px 8px 0 0}";
-    doc.head.appendChild(st);
-  }
-  function doca() {
-    var d = doc.getElementById("jn-doca");
-    if (!d) { d = doc.createElement("div"); d.id = "jn-doca"; d.setAttribute("aria-label", "JanelasFlut minimizadas"); doc.body.appendChild(d); }
-    return d;
-  }
-  /* o palco do modelador (js/bimshell.js › .rv-palco) visível agora, ou null fora do BIM */
-  function palcoBim() {
-    try {
-      var p = doc && doc.querySelector ? doc.querySelector(".bim-revit .rv-palco") : null; if (!p || !p.getClientRects().length) return null;
-      var r = p.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
-    } catch (e) { return null; }
-  }
-  function frente(j) { if (!j || !j.el) return; zTopo += 1; j.el.style.zIndex = String(zTopo); ultima = j; }
-  function retAtual(j) {
-    var r = j.el.getBoundingClientRect ? j.el.getBoundingClientRect() : { left: 0, top: 0, width: 560, height: 400 };
-    return { x: r.left, y: r.top, w: r.width, h: j.temAltura ? r.height : null };
-  }
-  function aplicarRet(j, r) {
-    var l = limitar(r, vw(), vh());
-    j.el.style.left = l.x + "px"; j.el.style.top = l.y + "px"; j.el.style.width = l.w + "px";
-    if (l.h != null) { j.el.style.height = l.h + "px"; j.temAltura = true; }
-    return l;
-  }
-  function salvar(j) {
-    if (!j || !j.tipo || j.estado === "min" || j.estado === "fora") return;
-    var r = j.estado === "max" && j.normal ? j.normal : retAtual(j);
-    if (!(r && r.w > 0)) return;   /* oculta mede 0: não grava um tamanho que a encolheria a 220 px na próxima abertura */
-    gravarEstado(j.tipo, { x: r.x, y: r.y, w: r.w, h: r.h, estado: j.estado, arrastada: j.arrastada });
-  }
-
-  function minimizar(j) {
-    j = j && j.el ? j : reg(j); if (!vivo(j) || j.estado === "min" || j.estado === "fora") return false;
-    j.antesMin = j.estado; j.estado = "min"; j.el.classList.add("jn-min");
-    var p = doc.createElement("button"); p.type = "button"; p.className = "jn-pilula"; p.setAttribute("data-jn-pilula", j.tipo || "");
-    p.title = "Reabrir: " + j.titulo; p.textContent = "▢ " + j.titulo;
-    p.addEventListener("click", function () { restaurar(j); });
-    doca().appendChild(p); j.pilula = p;
-    return true;
-  }
-  function restaurar(j) {
-    j = j && j.el ? j : reg(j); if (!vivo(j)) return false;
-    if (j.estado === "min") { j.el.classList.remove("jn-min"); j.estado = j.antesMin === "max" ? "max" : "normal"; }
-    else if (j.estado === "max") { j.el.classList.remove("jn-max"); j.estado = "normal"; if (j.normal) aplicarRet(j, j.normal); }
-    if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null;
-    if (j.estado === "normal" && !j.modal) aplicarRet(j, retAtual(j));
-    frente(j); salvar(j); botaoMax(j);
-    return true;
-  }
-  function maximizar(j) {
-    j = j && j.el ? j : reg(j); if (!vivo(j)) return false;
-    if (j.estado === "max") return restaurar(j);
-    if (j.estado === "min") restaurar(j);
-    j.normal = retAtual(j); j.estado = "max"; j.el.classList.add("jn-max"); frente(j); salvar(j); botaoMax(j);
-    return true;
-  }
-  function botaoMax(j) {
-    var b = j.el.querySelector('[data-jn-acao="maximizar"]'); if (!b) return;
-    var mx = j.estado === "max"; b.textContent = mx ? "❐" : "□"; b.title = mx ? "Restaurar" : "Maximizar"; b.setAttribute("aria-label", b.title);
-  }
-  function fechar(j) {
-    j = j && j.el ? j : reg(j); if (!j) return false;
-    /* janela ADOTADA (o elemento é do módulo e é reaproveitado): fechar = o "cancelar" do dono; o elemento fica */
-    if (j.adotada) {
-      salvar(j); if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null;
-      j.el.classList.remove("jn-min"); j.el.classList.remove("jn-max"); j.estado = "normal";
-      if (typeof j.aoFechar === "function") { try { j.aoFechar(); } catch (eA) {} }
-      return true;
-    }
-    salvar(j);
-    if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula);
-    fecharExt(j);
-    lista = lista.filter(function (x) { return x !== j; });
-    if (j.modal && j.el.id === "modal-bg") { try { if (global.UI && UI.fecharModal) UI.fecharModal(); } catch (e) {} }
-    else if (j.modal) { if (j.el.parentNode) j.el.parentNode.removeChild(j.el); }
-    else if (j.el.parentNode) j.el.parentNode.removeChild(j.el);
-    if (typeof j.aoFechar === "function") { try { j.aoFechar(); } catch (e2) {} }
-    if (ultima === j) ultima = null;
-    return true;
-  }
-
-  /* arrastar pela barra (pointer events; o botão da barra não arrasta) */
-  function ligarArrasto(j, barra, mover) {
-    /* ⚠ QUALQUER controle do cabeçalho fica de fora do arrasto, não só os botões da janela (.jn-bt). A captura do ponteiro entregava o clique ao
-       cabeçalho, e o "Abrir em outra janela" da Configuração das ligações não fazia nada (27/12/2026). */
-    function noControle(e) { return !!(e.target && e.target.closest && e.target.closest(".jn-bt,button,a,input,select,textarea,label,[role=button],[role=tab]")); }
-    barra.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || noControle(e)) return;
-      if (j.estado === "max") return;
-      var r = mover.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, andou = false;
-      frente(j);
-      try { barra.setPointerCapture(e.pointerId); } catch (eC) {}
-      function mv(ev) {
-        andou = true;
-        var l = limitar({ x: ev.clientX - dx, y: ev.clientY - dy, w: r.width, h: null }, vw(), vh());
-        if (j.modal) { mover.style.position = "fixed"; mover.style.margin = "0"; mover.style.width = r.width + "px"; }
-        mover.style.left = l.x + "px"; mover.style.top = l.y + "px";
-      }
-      function up() { barra.removeEventListener("pointermove", mv); barra.removeEventListener("pointerup", up); barra.removeEventListener("pointercancel", up); if (!j.modal) { if (andou) j.arrastada = true; salvar(j); } }
-      barra.addEventListener("pointermove", mv); barra.addEventListener("pointerup", up); barra.addEventListener("pointercancel", up);
-      e.preventDefault();
-    });
-    barra.addEventListener("dblclick", function (e) { if (noControle(e)) return; maximizar(j); });
-  }
-  function botoes(destacar) {
-    return '<span class="jn-botoes">' +
-      (destacar ? '<button type="button" class="jn-bt" data-jn-acao="destacar" title="Abrir em janela separada" aria-label="Abrir em janela separada">⧉</button>' : "") +
-      '<button type="button" class="jn-bt" data-jn-acao="minimizar" title="Minimizar" aria-label="Minimizar">–</button>' +
-      '<button type="button" class="jn-bt" data-jn-acao="maximizar" title="Maximizar" aria-label="Maximizar">□</button>' +
-      '<button type="button" class="jn-bt" data-jn-acao="fechar" data-jn-fechar title="Fechar (Esc)" aria-label="Fechar">✕</button></span>';
-  }
-  function ligarBotoes(j, raiz) {
-    raiz.addEventListener("click", function (e) {
-      var b = e.target && e.target.closest ? e.target.closest("[data-jn-acao]") : null; if (!b) return;
-      var a = b.getAttribute("data-jn-acao");
-      if (a === "fechar") fechar(j); else if (a === "minimizar") minimizar(j); else if (a === "maximizar") maximizar(j); else if (a === "destacar") destacar(j);
-    });
-  }
-
-  /* abre (ou troca) uma janela flutuante NÃO modal. opts: tipo, titulo, html | elemento, id, attrCorpo, attrFechar,
-     largura, aoFechar, destacavel (padrão true). Devolve o elemento raiz (com o id pedido). */
-  function abrir(o) {
-    if (!doc || !doc.body) return null;
-    o = o || {}; instalar(); css(); limpar();
-    var velho = o.id ? doc.getElementById(o.id) : null; if (velho) { var jv = reg(velho); if (jv) fechar(jv); else if (velho.parentNode) velho.parentNode.removeChild(velho); }
-    var tipo = String(o.tipo || o.id || "geral"), titulo = String(o.titulo || "");
-    var el = doc.createElement("div"); if (o.id) el.id = o.id;
-    el.className = "jn-janela"; el.setAttribute("data-jn-tipo", tipo); el.setAttribute("role", "dialog"); el.setAttribute("aria-label", titulo);
-    var fecharAttr = o.attrFechar ? " " + o.attrFechar : "";
-    el.innerHTML = '<div class="jn-barra" data-jn-barra><span class="jn-titulo">' + esc(titulo) + "</span>" + botoes(o.destacavel !== false).replace(" data-jn-fechar", " data-jn-fechar" + fecharAttr) + "</div>" +
-      '<div class="jn-corpo"' + (o.attrCorpo ? " " + o.attrCorpo : "") + "></div>";
-    var corpo = el.querySelector(".jn-corpo");
-    if (o.elemento) corpo.appendChild(o.elemento); else corpo.innerHTML = o.html == null ? "" : String(o.html);
-    doc.body.appendChild(el);
-    var j = { el: el, corpo: corpo, tipo: tipo, titulo: titulo, estado: "normal", aoFechar: o.aoFechar, modal: false };
-    lista.push(j);
-    var salvo = lerEstado(tipo);
-    var pp = palcoBim(), noP = pp ? posNoPalco(o.largura || 560, pp, lista.length - 1) : null;
-    if (salvo) {
-      /* no BIM, a posição guardada que é só o PADRÃO antigo (y = 96 + 24·k, ninguém arrastou) não volta por cima da barra de
-         título/fita; a que o usuário arrastou (qualquer outro y) é respeitada — e2e-janflut [i] "volta na posição lembrada" */
-      var sy = noP && num(salvo.y, 0) < pp.top && yDoPadrao(salvo.y) ? pp.top + 12 : salvo.y;
-      aplicarRet(j, { x: salvo.x, y: sy, w: salvo.w, h: salvo.h });
-    } else aplicarRet(j, noP || posInicial(o.largura || 560, vw(), vh(), lista.length - 1));
-    if (noP && !salvo) el.style.maxHeight = noP.hMax + "px";
-    if (estadoAoAbrir(salvo) === "max") { j.normal = retAtual(j); j.estado = "max"; el.classList.add("jn-max"); }
-    ligarArrasto(j, el.querySelector(".jn-barra"), el); ligarBotoes(j, el.querySelector(".jn-barra"));
-    el.addEventListener("pointerdown", function () { frente(j); }, true);
-    /* o botão "Fechar" que o próprio conteúdo trouxer (data-xxx-fechar) continua fechando */
-    if (o.attrFechar && /^[a-z][a-z0-9-]*$/i.test(o.attrFechar)) corpo.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest("[" + o.attrFechar + "]") : null; if (b) fechar(j); });
-    /* ⚠ altura só é "da pessoa" quando ela puxou o canto (o navegador grava style.height). Conteúdo que muda de tamanho também
-       dispara o observador: trocar para uma aba curta gravava 168 px, e a janela seguinte abria cortada. */
-    if (global.ResizeObserver) { try { var t = null; new global.ResizeObserver(function () { if (j.estado !== "normal") return; j.temAltura = !!el.style.height; clearTimeout(t); t = setTimeout(function () { salvar(j); }, 250); }).observe(el); } catch (eR) {} }
-    frente(j); botaoMax(j);
-    return el;
-  }
-
-  /* UI.modal (modal de verdade, com véu e foco): ganha a barra padrão — arrastar e maximizar/restaurar.
-     Minimiza só por aoLocalizar ("Mostrar no 3D" de dentro dele): o véu some junto e a pílula o devolve. */
-  /* MINIMIZAR o modal de verdade (1.2.361): o véu e a caixa somem, o 3D por trás fica livre, mas o DOM, os campos e a
-     promessa do chamador continuam vivos. Para as ~80 checagens "tem modal aberto?" (getElementById("modal-bg"),
-     .modal-bg) o minimizado conta como SEM modal: o id e a classe trocam para modal-bg-min — atalhos, teclado do 3D e
-     Esc deixam de ser barrados por ele, e o Esc não o fecha. Restaurar devolve id, classe e o foco. */
-  function modalEsconder(j) {
-    var bg = j.el; j.focoAntes = doc.activeElement && bg.contains(doc.activeElement) ? doc.activeElement : null;
-    try { if (j.focoAntes && j.focoAntes.blur) j.focoAntes.blur(); } catch (eB) {}
-    bg.id = "modal-bg-min"; bg.classList.remove("modal-bg"); bg.classList.add("modal-bg-min"); bg.classList.add("jn-min");
-  }
-  function modalMostrar(j) {
-    var bg = j.el; if (doc.getElementById("modal-bg") && doc.getElementById("modal-bg") !== bg) return false;
-    /* ⚠ a restaurada vai para a frente das outras minimizadas (js/ui.js, UI.modal): duas janelas da mesma tela, a que está à vista responde */
-    var min1 = doc.querySelector(".modal-bg-min");
-    if (min1 && min1 !== bg && min1.parentNode === bg.parentNode) { var cR = bg.querySelector(".body"), tR = cR ? cR.scrollTop : 0; bg.parentNode.insertBefore(bg, min1); if (cR) cR.scrollTop = tR; }
-    bg.id = "modal-bg"; bg.classList.remove("modal-bg-min"); bg.classList.remove("jn-min"); bg.classList.add("modal-bg");
-    var f = j.focoAntes && bg.contains(j.focoAntes) ? j.focoAntes : bg.querySelector(".body input,.body select,.body textarea,footer button,[data-fechar]");
-    try { if (f && f.focus) f.focus(); } catch (eF) {}
-    return true;
-  }
-  function modalMinimizar(j) {
-    if (!vivo(j) || j.estado === "min" || j.estado === "fora") return false;
-    modalEsconder(j); j.estado = "min";
-    var p = doc.createElement("button"); p.type = "button"; p.className = "jn-pilula"; p.setAttribute("data-jn-pilula", "modal"); p.textContent = "▢ " + j.titulo; p.title = "Reabrir: " + j.titulo;
-    p.addEventListener("click", function () { modalRestaurar(j); });
-    doca().appendChild(p); j.pilula = p; return true;
-  }
-  function modalRestaurar(j) {
-    if (!vivo(j)) { limpar(); return false; }
-    if (!modalMostrar(j)) return false;
-    j.estado = "normal"; if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null; return true;
-  }
-  function decorarModal(bg, titulo, opts) {
-    opts = opts || {};
-    if (!doc || !bg || !bg.querySelector) return null;
-    instalar(); css(); limpar();
-    var m = bg.querySelector(".modal"), cab = m && m.querySelector("header"); if (!cab) return null;
-    var j = { el: bg, caixa: m, corpo: m, tipo: "modal", destacavel: opts.destacavel === true, titulo: String(titulo || "").replace(/<[^>]*>/g, "").trim() || "Janela", estado: "normal", modal: true };
-    var hT = cab.querySelector("h2"); if (hT && hT.textContent) j.titulo = hT.textContent.trim() || j.titulo;
-    cab.classList.add("jn-mbar");
-    var fx = cab.querySelector("[data-fechar]");
-    var bx = doc.createElement("button"); bx.type = "button"; bx.className = "btn ghost sm jn-bt"; bx.setAttribute("data-jn-acao", "maximizar"); bx.title = "Maximizar"; bx.setAttribute("aria-label", "Maximizar"); bx.textContent = "□";
-    if (fx) cab.insertBefore(bx, fx); else cab.appendChild(bx);
-    var bn = doc.createElement("button"); bn.type = "button"; bn.className = "btn ghost sm jn-bt"; bn.setAttribute("data-jn-acao", "minimizar"); bn.title = "Minimizar"; bn.setAttribute("aria-label", "Minimizar"); bn.textContent = "–";
-    cab.insertBefore(bn, bx);
-    bn.addEventListener("click", function () { modalMinimizar(j); });
-    /* destacar só quando o chamador garante que o conteúdo não tem estado preso em closure (leitura) */
-    if (opts.destacavel === true) {
-      var bd = doc.createElement("button"); bd.type = "button"; bd.className = "btn ghost sm jn-bt"; bd.setAttribute("data-jn-acao", "destacar"); bd.title = "Abrir em janela separada"; bd.setAttribute("aria-label", "Abrir em janela separada"); bd.textContent = "⧉";
-      cab.insertBefore(bd, bn); bd.addEventListener("click", function () { destacar(j); });
-    }
-    if (fx) { fx.title = fx.title || "Fechar (Esc)"; if (!fx.getAttribute("aria-label")) fx.setAttribute("aria-label", "Fechar"); }
-    bx.addEventListener("click", function () {
-      var mx = m.classList.toggle("jn-max"); j.estado = mx ? "max" : "normal";
-      if (mx) { m.style.cssText += ";position:fixed;left:4px;top:4px;width:calc(100vw - 8px);max-width:none;height:calc(100vh - 8px);max-height:none;margin:0"; }
-      else { m.style.position = ""; m.style.left = ""; m.style.top = ""; m.style.width = ""; m.style.maxWidth = ""; m.style.height = ""; m.style.maxHeight = ""; m.style.margin = ""; }
-      bx.textContent = mx ? "❐" : "□"; bx.title = mx ? "Restaurar" : "Maximizar";
-    });
-    ligarArrasto(j, cab, m);
-    lista.push(j);
-    return j;
-  }
-
-  /* ---------------- destacar (janela separada) ---------------- */
-  function caminho(raiz, n) { var p = []; while (n && n !== raiz) { var pai = n.parentNode; if (!pai) return null; p.unshift(Array.prototype.indexOf.call(pai.childNodes, n)); n = pai; } return n === raiz ? p : null; }
-  function porCaminho(raiz, p) { var n = raiz; for (var i = 0; p && i < p.length && n; i++) n = n.childNodes[p[i]]; return n; }
-  function campos(raiz) { return raiz.querySelectorAll("input,select,textarea"); }
-  function copiarCampos(de, para) {
-    var a = campos(de), b = campos(para);
-    for (var i = 0; i < a.length && i < b.length; i++) { if (a[i].type === "checkbox" || a[i].type === "radio") b[i].checked = a[i].checked; else if (b[i].value !== a[i].value) b[i].value = a[i].value; }
-  }
-  function fecharExt(j) {
-    if (!j || !j.ext) return;
-    var w = j.ext; j.ext = null;
-    try { if (j.obs) j.obs.disconnect(); } catch (e0) {} j.obs = null;
-    try { clearInterval(j.vigia); } catch (e1) {}
-    try { if (!w.closed) w.close(); } catch (e2) {}
-  }
-  function devolver(j) {
-    if (!j || !j.ext) return;
-    fecharExt(j);
-    if (vivo(j) && j.modal) { j.el.classList.remove("jn-fora"); j.estado = "normal"; modalMostrar(j); return; }
-    if (vivo(j)) { j.estado = "normal"; j.el.classList.remove("jn-fora"); aplicarRet(j, retAtual(j)); frente(j); }
-  }
-  function destacar(j) {
-    j = j && j.el ? j : reg(j); if (!vivo(j) || (j.modal && !j.destacavel)) return null;
-    if (j.ext && !j.ext.closed) { try { j.ext.focus(); } catch (e) {} return j.ext; }
-    var r = retAtual(j), sx = (global.screenX || 0) + Math.round(r.x) + 40, sy = (global.screenY || 0) + Math.round(r.y) + 40;
-    /* sem "noopener": a destacada precisa do opener (mesma origem) para o espelho funcionar. No Electron o window.open
-       da página vira BrowserWindow própria pelo nativeWindowOpen — sem nodeIntegration, sem ponte nova. */
-    var w = null;
-    try { w = global.open("", "jn-" + j.tipo + "-" + Date.now().toString(36), "popup=yes,width=" + Math.round(Math.max(420, r.w)) + ",height=" + Math.round(Math.max(360, r.h || j.el.offsetHeight || 520)) + ",left=" + sx + ",top=" + sy); } catch (eO) { w = null; }
-    if (!w || !w.document) { try { if (global.UI && UI.toast) UI.toast("O navegador bloqueou a janela separada. Libere pop-ups para este endereço.", "warn"); } catch (eT) {} return null; }
-    var d = w.document, cab = "";
-    var ls = doc.querySelectorAll('link[rel="stylesheet"],style'), base = doc.baseURI || (global.location && global.location.href) || "";
-    d.open();
-    d.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><base href="' + esc(base) + '"><title>' + esc(j.titulo) + " — OrçaPRO</title></head><body class=\"jn-destacada-body\" style=\"margin:0\"></body></html>");
-    d.close();
-    for (var i = 0; i < ls.length; i++) { try { d.head.appendChild(d.importNode(ls[i], true)); } catch (eS) {} }
-    try { if (doc.documentElement.getAttribute("data-theme")) d.documentElement.setAttribute("data-theme", doc.documentElement.getAttribute("data-theme")); d.body.className += " " + (doc.body.className || ""); } catch (eTh) {}
-    var box = d.createElement("div"); box.className = "jn-corpo"; box.setAttribute("data-jn-espelho", j.tipo); box.style.cssText = "padding:12px 16px;font:13px/1.45 system-ui,sans-serif";
-    d.body.appendChild(box);
-    function pinta() { var st = box.scrollTop; box.innerHTML = j.corpo.innerHTML; copiarCampos(j.corpo, box); box.scrollTop = st; }
-    pinta();
-    var trava = false;
-    function repassa(ev) {
-      if (trava) return;
-      var p = caminho(box, ev.target), alvo = p ? porCaminho(j.corpo, p) : null;
-      if (!alvo) return;
-      copiarCampos(box, j.corpo);
-      if (ev.type === "click") {
-        var a = ev.target.closest ? ev.target.closest("a[href]") : null;
-        if (a && !/^#|^javascript:/i.test(a.getAttribute("href") || "")) return;   // link de verdade segue na destacada
-        ev.preventDefault();
-        ultima = j;
-        trava = true; try { if (alvo.click) alvo.click(); else alvo.dispatchEvent(new global.MouseEvent("click", { bubbles: true })); } finally { trava = false; }
-      } else {
-        try { alvo.dispatchEvent(new global.Event(ev.type, { bubbles: true })); } catch (eE) {}
-      }
-    }
-    box.addEventListener("click", repassa, true);
-    box.addEventListener("change", repassa, true);
-    box.addEventListener("input", function (ev) { var p = caminho(box, ev.target), alvo = p ? porCaminho(j.corpo, p) : null; if (alvo && "value" in alvo) { alvo.value = ev.target.value; try { alvo.dispatchEvent(new global.Event("input", { bubbles: true })); } catch (eI) {} } }, true);
-    d.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { try { w.close(); } catch (eK) {} } });
-    if (global.MutationObserver) {
-      var t = null; j.obs = new global.MutationObserver(function () { if (trava) return; clearTimeout(t); t = setTimeout(pinta, 30); });
-      j.obs.observe(j.corpo, { childList: true, subtree: true, characterData: true, attributes: true });
-    }
-    try { var stE = d.createElement("style"); stE.textContent = "[data-jn-espelho] .jn-bt{display:none!important}"; d.head.appendChild(stE); } catch (eSE) {}
-    if (j.modal) { if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null; if (j.estado !== "min") modalEsconder(j); }
-    j.ext = w; j.estado = "fora"; j.el.classList.add("jn-fora");
-    if (j.pilula && j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null;
-    try { w.addEventListener("beforeunload", function () { setTimeout(function () { devolver(j); }, 0); }); } catch (eU) {}
-    j.vigia = setInterval(function () { if (!vivo(j)) { clearInterval(j.vigia); fecharExt(j); return; } if (!j.ext || j.ext.closed) { clearInterval(j.vigia); if (j.ext) devolver(j); } }, 500);
-    return w;
-  }
-
-  /* "Mostrar no 3D" / localizar / selecionar disparado de dentro de uma janela: ela se minimiza e o 3D fica livre.
-     `origem` (opcional) = elemento clicado; sem ele vale a última janela tocada. A destacada não minimiza (já está fora). */
-  function aoLocalizar(origem) {
-    limpar();
-    var j = null;
-    if (origem && origem.closest) { var raiz = origem.closest(".jn-janela,.modal-bg"); if (raiz) j = reg(raiz); }
-    if (!j) { var bgA = doc.getElementById("modal-bg"); if (bgA) j = reg(bgA); }   // modal aberto por cima de tudo: é dele o clique
-    if (!j) j = ultima && vivo(ultima) ? ultima : null;
-    if (!j || j.estado === "fora" || j.estado === "min") return false;
-    if (j.modal) return modalMinimizar(j);
-    return minimizar(j);
-  }
-
-  function topo() {
-    limpar(); var m = null;
-    lista.forEach(function (j) { if (j.modal || j.semEsc || j.estado === "min" || j.estado === "fora" || (j.el.style && j.el.style.display === "none")) return; if (!m || (+j.el.style.zIndex || 0) > (+m.el.style.zIndex || 0)) m = j; });
-    return m;
-  }
-  function instalar() {
-    if (instalado || !doc) return; instalado = true;
-    /* Esc: com modal de verdade aberto quem responde é ele; senão fecha a flutuante do topo */
-    doc.addEventListener("keydown", function (e) {
-      if (!(e.key === "Escape" || e.keyCode === 27)) return;
-      var bg = doc.getElementById("modal-bg"); if (bg && !bg.classList.contains("jn-min")) return;
-      var j = topo(); if (j) fechar(j);
-    }, true);
-    /* "Mostrar no 3D"/"Localizar"/"Ver no 3D" de QUALQUER UI.modal (não só os do ProblemaCard): depois do clique, se o
-       modal ainda está à vista, ele se minimiza e o 3D fica livre */
-    doc.addEventListener("click", function (e) {
-      var b = e.target && e.target.closest ? e.target.closest("button,a,[role=button]") : null; if (!b) return;
-      var bg = b.closest("#modal-bg"); if (!bg || b.closest("header")) return;
-      var t = (b.getAttribute("data-pc-acao") === "mostrar") ? "mostrar" : String(b.textContent || "") + " " + String(b.title || "");
-      if (t !== "mostrar" && !/mostrar no 3d|ver no 3d|localizar|selecionar no 3d|enquadrar/i.test(t)) return;
-      setTimeout(function () { var j = reg(bg); if (j && j.estado === "normal" && bg.id === "modal-bg") modalMinimizar(j); }, 0);
-    }, false);
-    global.addEventListener && /* ⚠ 12/12/2026: janela OCULTA (display:none) mede 0 de largura — reaplicar o retângulo dela a encolhia a 220 px encostada à esquerda, e ao
-       reabrir a planta da drenagem saía espremida (e2e-infui07 a 1280 px). Só reaplica a quem está na tela; a oculta é posta dentro dela ao reaparecer. */
-    global.addEventListener("resize", function () { limpar(); lista.forEach(function (j) { if (!j.modal && j.estado === "normal") { var ra = retAtual(j); if (ra.w > 0) aplicarRet(j, ra); } }); });
-    global.addEventListener && global.addEventListener("beforeunload", function () { lista.forEach(function (j) { if (!j.modal) salvar(j); fecharExt(j); }); });
-  }
-  /* ADOTAR um elemento flutuante que o módulo já cria e reaproveita (ex.: o cartão #hid-tracar do Traçar automaticamente,
-     que reescreve o próprio innerHTML a cada prévia): o id, o HTML e os ouvintes do dono ficam; ganha a barra padrão
-     (re-inserida se o dono reescrever o conteúdo), arrastar, pílula, maximizar, fechar (= opts.aoFechar), posição por
-     tipo e "Mostrar no 3D" (opts.localizar = seletor dos botões que localizam) minimizando. Idempotente: chame a cada
-     vez que o dono redesenhar. Sem destacar: o estado e o teclado do dono vivem nesta janela. */
-  function adotar(el, o) {
-    if (!doc || !el) return null;
-    o = o || {}; instalar(); css(); limpar();
-    var j = reg(el);
-    if (!j) {
-      j = { el: el, corpo: el, tipo: String(o.tipo || el.id || "adotada"), titulo: String(o.titulo || ""), estado: "normal", aoFechar: o.aoFechar, adotada: true, semEsc: o.semEsc !== false, modal: false };
-      el.classList.add("jn-janela"); el.classList.add("jn-adotada"); el.setAttribute("data-jn-tipo", j.tipo);
-      /* ⚠ mede ANTES de soltar o "right" (26/12/2026): solto primeiro, o elemento preso só pela direita voltava para x = 0 e o cartão do Traçar nascia em cima das
-         Propriedades e da fita. Quem ficou com esse canto gravado (x = 0 sem nunca ter arrastado, com o y de nascer) volta para o lugar certo. */
-      var salvo = lerEstado(j.tipo), r = el.getBoundingClientRect ? el.getBoundingClientRect() : null, pal = o.palco ? posNoPalco(r && r.width ? r.width : 360, palcoBim(), 0) : null;
-      if (salvo && salvo.x === 0 && r && Math.abs(salvo.y - r.top) < 1) salvo = null;
-      if (salvo && salvo.arrastada) j.arrastada = true;
-      else if (salvo && pal && foraDoPalco({ left: salvo.x, top: salvo.y, right: salvo.x + num(salvo.w, 0), width: num(salvo.w, 0) }, palcoBim())) salvo = null;   /* gravada com o desenho mais largo */
-      el.style.right = "auto"; el.style.resize = "both";   /* a altura máxima é a do dono (o cartão tem a sua) */
-      aplicarRet(j, salvo ? { x: salvo.x, y: salvo.y, w: salvo.w, h: salvo.h } : pal || { x: r ? r.left : vw() - 380, y: r ? r.top : 120, w: r && r.width ? r.width : 360, h: null });
-      if (pal && !salvo) el.style.maxHeight = pal.hMax + "px";
-      el.addEventListener("pointerdown", function () { frente(j); }, true);
-      if (o.localizar) el.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest(o.localizar) : null; if (b) setTimeout(function () { if (j.estado === "normal" || j.estado === "max") minimizar(j); }, 0); });
-      /* o dono escondeu o cartão (aplicou/cancelou): a pílula sai junto */
-      if (global.MutationObserver) { try { new global.MutationObserver(function () { if (el.style.display === "none" && j.pilula) { if (j.pilula.parentNode) j.pilula.parentNode.removeChild(j.pilula); j.pilula = null; el.classList.remove("jn-min"); j.estado = "normal"; } }).observe(el, { attributes: true, attributeFilter: ["style"] }); } catch (eM) {} }
-      lista.push(j);
-    } else if (o.palco && j.estado === "normal" && !j.arrastada) {
-      /* ⚠ o desenho mudou de tamanho desde a última vez (abriu um painel ao lado, a aba, ou o próprio cartão alargou): sem isto o cartão ficava no canto de
-         antes, em cima do painel (26/12/2026). Só para quem NINGUÉM arrastou: posição escolhida pela pessoa fica. A gravação também acontece ao minimizar e ao fechar: ela sozinha não diz que houve arrasto. */
-      var pc = palcoBim(), rc = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-      if (foraDoPalco(rc, pc)) { var pn = posNoPalco(rc.width, pc, 0); if (pn) { aplicarRet(j, pn); el.style.maxHeight = pn.hMax + "px"; } }
-    }
-    if (o.titulo) j.titulo = String(o.titulo);
-    var bar = el.firstElementChild && el.firstElementChild.classList && el.firstElementChild.classList.contains("jn-barra") ? el.firstElementChild : null;
-    if (!bar) {
-      var tmp = doc.createElement("div");
-      tmp.innerHTML = '<div class="jn-barra" data-jn-barra><span class="jn-titulo">' + esc(j.titulo) + "</span>" + botoes(false) + "</div>";
-      bar = tmp.firstChild; el.insertBefore(bar, el.firstChild);
-      ligarArrasto(j, bar, el); ligarBotoes(j, bar); botaoMax(j);
-    }
-    if (j.estado !== "min") frente(j);
-    return el;
-  }
-  function abertas() { limpar(); return lista.map(function (j) { return { tipo: j.tipo, titulo: j.titulo, estado: j.estado, modal: !!j.modal, id: j.el.id || "" }; }); }
-  function achar(x) { limpar(); for (var i = 0; i < lista.length; i++) { var j = lista[i]; if (j.el === x || j.tipo === x || (x && j.el.id === x)) return j; } return null; }
-  function api(fn) { return function (x) { var j = x && x.el ? x : achar(x); return j ? fn(j) : false; }; }
-
-  var JanelasFlut = {
-    abrir: abrir, adotar: adotar, decorarModal: decorarModal, aoLocalizar: aoLocalizar, abertas: abertas,
-    minimizar: api(function (j) { return j.modal ? modalMinimizar(j) : minimizar(j); }), restaurar: api(function (j) { return j.modal ? modalRestaurar(j) : restaurar(j); }),
-    modal: function () { limpar(); for (var i = lista.length - 1; i >= 0; i--) if (lista[i].modal) return lista[i]; return null; },
-    /* "há modal VISÍVEL?" — minimizado conta como não */
-    modalVisivel: function () { return !!(doc && doc.getElementById("modal-bg")); }, maximizar: api(maximizar), fechar: api(fechar), destacar: api(destacar),
-    /* motor puro (teste de unidade) */
-    _limitar: limitar, _posInicial: posInicial, _posNoPalco: posNoPalco, _foraDoPalco: foraDoPalco, _yDoPadrao: yDoPadrao, _chave: chave, _lerEstado: lerEstado, _gravarEstado: gravarEstado, _estadoAoAbrir: estadoAoAbrir
-  };
-  global.JanelasFlut = JanelasFlut;
-  if (typeof module !== "undefined" && module.exports) module.exports = JanelasFlut;
+/*RA:66a34698b11c84c4a0a19f705dbde6ab:6582a7b505f8140acfd23afb8fe32a7c*/
+(function (a) {
+"use strict";
+var b = "raerp:janelas:";
+var c = 34;
+var d = 100000;
+function e(ja, ka) { ja = +ja; return isFinite(ja) ? ja : ka; }
+function f(ja, ka, la) {
+ka = Math.max(200, e(ka, 1200)); la = Math.max(160, e(la, 800));
+var ma = Math.max(220, Math.min(e(ja && ja.w, 560), ka - 8));
+var na = ja && ja.h != null ? Math.max(120, Math.min(e(ja.h, 400), la - 8)) : null;
+var oa = Math.max(0, Math.min(e(ja && ja.x, ka - ma - 16), ka - ma));
+var pa = Math.max(0, Math.min(e(ja && ja.y, 64), la - c));
+return { x: Math.round(oa), y: Math.round(pa), w: Math.round(ma), h: na == null ? null : Math.round(na) };
+}
+function g(ja, ka, la, ma) {
+var na = Math.min(e(ja, 560), Math.max(220, ka - 8)), oa = (e(ma, 0) % 6) * 24;
+return f({ x: ka - na - 16 - oa, y: 96 + oa, w: na, h: null }, ka, la);
+}
+function h(ja) { ja = e(ja, -1); for (var ka = 0; ka < 6; ka++) if (Math.abs(ja - (96 + ka * 24)) < 0.5) return true; return false; }
+function i(ja, ka, la) {
+if (!ka) return null;
+var ma = e(ka.right, 0) - e(ka.left, 0), na = e(ka.bottom, 0) - e(ka.top, 0);
+if (!(ma >= 320 && na >= 200)) return null;
+var oa = (e(la, 0) % 6) * 24, pa = Math.max(220, Math.min(e(ja, 560), ma - 24));
+var qa = Math.max(e(ka.left, 0) + 8, ka.right - pa - 12 - oa), ra = ka.top + 12 + oa;
+return { x: Math.round(qa), y: Math.round(ra), w: Math.round(pa), h: null, hMax: Math.round(Math.max(160, ka.bottom - ra - 12)) };
+}
+function j(ja, ka) { return Math.round(Math.max(160, e(ka, 800) - e(ja, 0) - 12)); }
+function k(ja, ka) { return !!(ja && ka && ja.width > 0 && (ja.left < ka.left - 1 || ja.right > ka.right + 1 || ja.top < ka.top - 1)); }
+function l(ja) { return b + String(ja || "geral").replace(/[^a-z0-9_-]+/gi, "-").toLowerCase(); }
+function m(ja, ka) {
+try { var la = (ka || a.localStorage).getItem(l(ja)); if (!la) return null; var ma = JSON.parse(la); return ma && typeof ma === "object" ? ma : null; } catch (na) { return null; }
+}
+function n(ja, ka, la) {
+try { (la || a.localStorage).setItem(l(ja), JSON.stringify(ka.arrastada ? { x: ka.x, y: ka.y, w: ka.w, h: ka.h, estado: ka.estado === "max" ? "max" : "normal", arrastada: 1 } : { x: ka.x, y: ka.y, w: ka.w, h: ka.h, estado: ka.estado === "max" ? "max" : "normal" })); return true; } catch (ma) { return false; }
+}
+function o(ja) { return ja && ja.estado === "max" ? "max" : "normal"; }
+var p = a.document || null;
+var q = [];
+var r = d, s = null, t = false;
+function u(ja) { return String(ja == null ? "" : ja).replace(/[&<>"]/g, function (ka) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ka]; }); }
+function v() { return a.innerWidth || (p && p.documentElement && p.documentElement.clientWidth) || 1200; }
+function w() { return a.innerHeight || (p && p.documentElement && p.documentElement.clientHeight) || 800; }
+function x(ja) { for (var ka = 0; ka < q.length; ka++) if (q[ka].el === ja) return q[ka]; return null; }
+function y(ja) { return ja && ja.el && ja.el.parentNode; }
+function z() { q = q.filter(function (ja) { if (y(ja)) return true; if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); _(ja); return false; }); }
+function A() {
+if (!p || !p.head || p.getElementById("jn-estilo")) return;
+var ja = p.createElement("style"); ja.id = "jn-estilo";
+ja.textContent =
+".jn-janela{position:fixed;display:flex;flex-direction:column;box-sizing:border-box;min-width:220px;min-height:120px;max-height:calc(100vh - 8px);background:var(--surface,var(--card,#fff));color:var(--text,var(--texto,#16202a));border:1px solid var(--rv-linha-forte,var(--linha,rgba(0,0,0,.25)));border-radius:8px;box-shadow:0 10px 32px rgba(0,0,0,.32);font:13px/1.45 system-ui,sans-serif;overflow:hidden;resize:both}" +
+".jn-janela.jn-max{left:4px!important;top:4px!important;width:calc(100vw - 8px)!important;height:calc(100vh - 8px)!important;max-height:none!important;resize:none}" +
+".jn-janela.jn-min,.jn-janela.jn-fora,.modal-bg.jn-min,.modal-bg-min.jn-min,.modal-bg-min.jn-fora{display:none!important}" +
+".jn-barra{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:4px 4px 4px 12px;background:var(--rv-painel-cab,rgba(127,127,127,.12));border-bottom:1px solid rgba(127,127,127,.25);cursor:move;user-select:none;touch-action:none}" +
+".jn-titulo{flex:1;min-width:0;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+".jn-botoes{display:flex;gap:2px;flex:0 0 auto}" +
+".jn-bt{width:32px;height:26px;border:0;border-radius:4px;background:transparent;color:inherit;font:15px/1 system-ui,sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}" +
+".jn-bt:hover{background:rgba(127,127,127,.22)} .jn-bt[data-jn-acao=fechar]:hover{background:#c42b1c;color:#fff}" +
+".jn-bt:focus-visible,.jn-pilula:focus-visible{outline:2px solid var(--accent,#1a73e8);outline-offset:1px}" +
+".jn-corpo{flex:1 1 auto;overflow:auto;padding:12px 16px}" +
+"#jn-doca{position:fixed;left:8px;right:8px;bottom:6px;z-index:" + (d + 5000) + ";display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}" +
+".jn-pilula{pointer-events:auto;max-width:260px;display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(127,127,127,.4);background:var(--surface,var(--card,#fff));color:var(--text,var(--texto,#16202a));box-shadow:0 4px 14px rgba(0,0,0,.25);font:12.5px/1.2 system-ui,sans-serif;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+".modal .jn-mbar{cursor:move;touch-action:none}" +
+".jn-janela.jn-adotada{display:block;overflow:auto} .jn-adotada>.jn-barra{position:sticky;top:0;z-index:1;margin:-8px -8px 6px;border-radius:8px 8px 0 0}";
+p.head.appendChild(ja);
+}
+function B() {
+var ja = p.getElementById("jn-doca");
+if (!ja) { ja = p.createElement("div"); ja.id = "jn-doca"; ja.setAttribute("aria-label", "JanelasFlut minimizadas"); p.body.appendChild(ja); }
+return ja;
+}
+function C() {
+try {
+var ja = p && p.querySelector ? p.querySelector(".bim-revit .rv-palco") : null; if (!ja || !ja.getClientRects().length) return null;
+var ka = ja.getBoundingClientRect(); return ka.width > 0 && ka.height > 0 ? { left: ka.left, top: ka.top, right: ka.right, bottom: ka.bottom } : null;
+} catch (la) { return null; }
+}
+function D(ja) { if (!ja || !ja.el) return; r += 1; ja.el.style.zIndex = String(r); s = ja; }
+function E(ja) {
+var ka = ja.el.getBoundingClientRect ? ja.el.getBoundingClientRect() : { left: 0, top: 0, width: 560, height: 400 };
+return { x: ka.left, y: ka.top, w: ka.width, h: ja.temAltura ? ka.height : null };
+}
+function F(ja, ka) {
+var la = f(ka, v(), w());
+ja.el.style.left = la.x + "px"; ja.el.style.top = la.y + "px"; ja.el.style.width = la.w + "px";
+if (la.h != null) { ja.el.style.height = la.h + "px"; ja.temAltura = true; }
+return la;
+}
+function G(ja) {
+if (!ja || ja.modal || ja.adotada || ja.estado !== "normal") return;
+var ka = e(parseFloat(ja.el.style.top), 0), la = C(), ma = la && ka >= la.top - 1 && ka < la.bottom - 172 ? la.bottom : w();
+ja.el.style.maxHeight = j(ka, ma) + "px";
+}
+function H(ja) {
+if (!ja || !ja.tipo || ja.estado === "min" || ja.estado === "fora") return;
+var ka = ja.estado === "max" && ja.normal ? ja.normal : E(ja);
+if (!(ka && ka.w > 0)) return;
+n(ja.tipo, { x: ka.x, y: ka.y, w: ka.w, h: ka.h, estado: ja.estado, arrastada: ja.arrastada });
+}
+function I(ja) {
+ja = ja && ja.el ? ja : x(ja); if (!y(ja) || ja.estado === "min" || ja.estado === "fora") return false;
+ja.antesMin = ja.estado; ja.estado = "min"; ja.el.classList.add("jn-min");
+var ka = p.createElement("button"); ka.type = "button"; ka.className = "jn-pilula"; ka.setAttribute("data-jn-pilula", ja.tipo || "");
+ka.title = "Reabrir: " + ja.titulo; ka.textContent = "▢ " + ja.titulo;
+ka.addEventListener("click", function () { J(ja); });
+B().appendChild(ka); ja.pilula = ka;
+return true;
+}
+function J(ja) {
+ja = ja && ja.el ? ja : x(ja); if (!y(ja)) return false;
+if (ja.estado === "min") { ja.el.classList.remove("jn-min"); ja.estado = ja.antesMin === "max" ? "max" : "normal"; }
+else if (ja.estado === "max") { ja.el.classList.remove("jn-max"); ja.estado = "normal"; if (ja.normal) F(ja, ja.normal); }
+if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); ja.pilula = null;
+if (ja.estado === "normal" && !ja.modal) F(ja, E(ja));
+D(ja); H(ja); L(ja);
+return true;
+}
+function K(ja) {
+ja = ja && ja.el ? ja : x(ja); if (!y(ja)) return false;
+if (ja.estado === "max") return J(ja);
+if (ja.estado === "min") J(ja);
+ja.normal = E(ja); ja.estado = "max"; ja.el.classList.add("jn-max"); D(ja); H(ja); L(ja);
+return true;
+}
+function L(ja) {
+var ka = ja.el.querySelector('[data-jn-acao="maximizar"]'); if (!ka) return;
+var la = ja.estado === "max"; ka.textContent = la ? "❐" : "□"; ka.title = la ? "Restaurar" : "Maximizar"; ka.setAttribute("aria-label", ka.title);
+}
+function M(ja) {
+ja = ja && ja.el ? ja : x(ja); if (!ja) return false;
+if (ja.adotada) {
+H(ja); if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); ja.pilula = null;
+ja.el.classList.remove("jn-min"); ja.el.classList.remove("jn-max"); ja.estado = "normal";
+if (typeof ja.aoFechar === "function") { try { ja.aoFechar(); } catch (ka) {} }
+return true;
+}
+H(ja);
+if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula);
+_(ja);
+q = q.filter(function (ka) { return ka !== ja; });
+if (ja.modal && ja.el.id === "modal-bg") { try { if (a.UI && UI.fecharModal) UI.fecharModal(); } catch (ka) {} }
+else if (ja.modal) { if (ja.el.parentNode) ja.el.parentNode.removeChild(ja.el); }
+else if (ja.el.parentNode) ja.el.parentNode.removeChild(ja.el);
+if (typeof ja.aoFechar === "function") { try { ja.aoFechar(); } catch (ka) {} }
+if (s === ja) s = null;
+return true;
+}
+function N(ja, ka, la) {
+function ma(na) { return !!(na.target && na.target.closest && na.target.closest(".jn-bt,button,a,input,select,textarea,label,[role=button],[role=tab]")); }
+ka.addEventListener("pointerdown", function (na) {
+if (na.button !== 0 || ma(na)) return;
+if (ja.estado === "max") return;
+var oa = la.getBoundingClientRect(), pa = na.clientX - oa.left, qa = na.clientY - oa.top, ra = false;
+D(ja);
+try { ka.setPointerCapture(na.pointerId); } catch (ua) {}
+function sa(ua) {
+ra = true;
+var va = f({ x: ua.clientX - pa, y: ua.clientY - qa, w: oa.width, h: null }, v(), w());
+if (ja.modal) { la.style.position = "fixed"; la.style.margin = "0"; la.style.width = oa.width + "px"; }
+la.style.left = va.x + "px"; la.style.top = va.y + "px"; G(ja);
+}
+function ta() { ka.removeEventListener("pointermove", sa); ka.removeEventListener("pointerup", ta); ka.removeEventListener("pointercancel", ta); if (!ja.modal) { if (ra) ja.arrastada = true; H(ja); } }
+ka.addEventListener("pointermove", sa); ka.addEventListener("pointerup", ta); ka.addEventListener("pointercancel", ta);
+na.preventDefault();
+});
+ka.addEventListener("dblclick", function (na) { if (ma(na)) return; K(ja); });
+}
+function O(ja) {
+return '<span class="jn-botoes">' +
+(ja ? '<button type="button" class="jn-bt" data-jn-acao="destacar" title="Abrir em janela separada" aria-label="Abrir em janela separada">⧉</button>' : "") +
+'<button type="button" class="jn-bt" data-jn-acao="minimizar" title="Minimizar" aria-label="Minimizar">–</button>' +
+'<button type="button" class="jn-bt" data-jn-acao="maximizar" title="Maximizar" aria-label="Maximizar">□</button>' +
+'<button type="button" class="jn-bt" data-jn-acao="fechar" data-jn-fechar title="Fechar (Esc)" aria-label="Fechar">✕</button></span>';
+}
+function P(ja, ka) {
+ka.addEventListener("click", function (la) {
+var ma = la.target && la.target.closest ? la.target.closest("[data-jn-acao]") : null; if (!ma) return;
+var na = ma.getAttribute("data-jn-acao");
+if (na === "fechar") M(ja); else if (na === "minimizar") I(ja); else if (na === "maximizar") K(ja); else if (na === "destacar") aa(ja);
+});
+}
+function Q(ja) {
+if (!p || !p.body) return null;
+ja = ja || {}; da(); A(); z();
+var ka = ja.id ? p.getElementById(ja.id) : null; if (ka) { var la = x(ka); if (la) M(la); else if (ka.parentNode) ka.parentNode.removeChild(ka); }
+var ma = String(ja.tipo || ja.id || "geral"), na = String(ja.titulo || "");
+var oa = p.createElement("div"); if (ja.id) oa.id = ja.id;
+oa.className = "jn-janela"; oa.setAttribute("data-jn-tipo", ma); oa.setAttribute("role", "dialog"); oa.setAttribute("aria-label", na);
+var pa = ja.attrFechar ? " " + ja.attrFechar : "";
+oa.innerHTML = '<div class="jn-barra" data-jn-barra><span class="jn-titulo">' + u(na) + "</span>" + O(ja.destacavel !== false).replace(" data-jn-fechar", " data-jn-fechar" + pa) + "</div>" +
+'<div class="jn-corpo"' + (ja.attrCorpo ? " " + ja.attrCorpo : "") + "></div>";
+var qa = oa.querySelector(".jn-corpo");
+if (ja.elemento) qa.appendChild(ja.elemento); else qa.innerHTML = ja.html == null ? "" : String(ja.html);
+p.body.appendChild(oa);
+var ra = { el: oa, corpo: qa, tipo: ma, titulo: na, estado: "normal", aoFechar: ja.aoFechar, modal: false };
+q.push(ra);
+var sa = m(ma);
+var ta = C(), ua = ta ? i(ja.largura || 560, ta, q.length - 1) : null;
+if (sa) {
+var va = ua && e(sa.y, 0) < ta.top && h(sa.y) ? ta.top + 12 : sa.y;
+F(ra, { x: sa.x, y: va, w: sa.w, h: sa.h });
+} else F(ra, ua || g(ja.largura || 560, v(), w(), q.length - 1));
+G(ra);
+if (o(sa) === "max") { ra.normal = E(ra); ra.estado = "max"; oa.classList.add("jn-max"); }
+N(ra, oa.querySelector(".jn-barra"), oa); P(ra, oa.querySelector(".jn-barra"));
+oa.addEventListener("pointerdown", function () { D(ra); }, true);
+if (ja.attrFechar && /^[a-z][a-z0-9-]*$/i.test(ja.attrFechar)) qa.addEventListener("click", function (xa) { var ya = xa.target && xa.target.closest ? xa.target.closest("[" + ja.attrFechar + "]") : null; if (ya) M(ra); });
+if (a.ResizeObserver) { try { var wa = null; new a.ResizeObserver(function () { if (ra.estado !== "normal") return; ra.temAltura = !!oa.style.height; clearTimeout(wa); wa = setTimeout(function () { H(ra); }, 250); }).observe(oa); } catch (xa) {} }
+D(ra); L(ra);
+return oa;
+}
+function R(ja) {
+var ka = ja.el; ja.focoAntes = p.activeElement && ka.contains(p.activeElement) ? p.activeElement : null;
+try { if (ja.focoAntes && ja.focoAntes.blur) ja.focoAntes.blur(); } catch (la) {}
+ka.id = "modal-bg-min"; ka.classList.remove("modal-bg"); ka.classList.add("modal-bg-min"); ka.classList.add("jn-min");
+}
+function S(ja) {
+var ka = ja.el; if (p.getElementById("modal-bg") && p.getElementById("modal-bg") !== ka) return false;
+var la = p.querySelector(".modal-bg-min");
+if (la && la !== ka && la.parentNode === ka.parentNode) { var ma = ka.querySelector(".body"), na = ma ? ma.scrollTop : 0; ka.parentNode.insertBefore(ka, la); if (ma) ma.scrollTop = na; }
+ka.id = "modal-bg"; ka.classList.remove("modal-bg-min"); ka.classList.remove("jn-min"); ka.classList.add("modal-bg");
+var oa = ja.focoAntes && ka.contains(ja.focoAntes) ? ja.focoAntes : ka.querySelector(".body input,.body select,.body textarea,footer button,[data-fechar]");
+try { if (oa && oa.focus) oa.focus(); } catch (pa) {}
+return true;
+}
+function T(ja) {
+if (!y(ja) || ja.estado === "min" || ja.estado === "fora") return false;
+R(ja); ja.estado = "min";
+var ka = p.createElement("button"); ka.type = "button"; ka.className = "jn-pilula"; ka.setAttribute("data-jn-pilula", "modal"); ka.textContent = "▢ " + ja.titulo; ka.title = "Reabrir: " + ja.titulo;
+ka.addEventListener("click", function () { U(ja); });
+B().appendChild(ka); ja.pilula = ka; return true;
+}
+function U(ja) {
+if (!y(ja)) { z(); return false; }
+if (!S(ja)) return false;
+ja.estado = "normal"; if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); ja.pilula = null; return true;
+}
+function V(ja, ka, la) {
+la = la || {};
+if (!p || !ja || !ja.querySelector) return null;
+da(); A(); z();
+var ma = ja.querySelector(".modal"), na = ma && ma.querySelector("header"); if (!na) return null;
+var oa = { el: ja, caixa: ma, corpo: ma, tipo: "modal", destacavel: la.destacavel === true, titulo: String(ka || "").replace(/<[^>]*>/g, "").trim() || "Janela", estado: "normal", modal: true };
+var pa = na.querySelector("h2"); if (pa && pa.textContent) oa.titulo = pa.textContent.trim() || oa.titulo;
+na.classList.add("jn-mbar");
+var qa = na.querySelector("[data-fechar]");
+var ra = p.createElement("button"); ra.type = "button"; ra.className = "btn ghost sm jn-bt"; ra.setAttribute("data-jn-acao", "maximizar"); ra.title = "Maximizar"; ra.setAttribute("aria-label", "Maximizar"); ra.textContent = "□";
+if (qa) na.insertBefore(ra, qa); else na.appendChild(ra);
+var sa = p.createElement("button"); sa.type = "button"; sa.className = "btn ghost sm jn-bt"; sa.setAttribute("data-jn-acao", "minimizar"); sa.title = "Minimizar"; sa.setAttribute("aria-label", "Minimizar"); sa.textContent = "–";
+na.insertBefore(sa, ra);
+sa.addEventListener("click", function () { T(oa); });
+if (la.destacavel === true) {
+var ta = p.createElement("button"); ta.type = "button"; ta.className = "btn ghost sm jn-bt"; ta.setAttribute("data-jn-acao", "destacar"); ta.title = "Abrir em janela separada"; ta.setAttribute("aria-label", "Abrir em janela separada"); ta.textContent = "⧉";
+na.insertBefore(ta, sa); ta.addEventListener("click", function () { aa(oa); });
+}
+if (qa) { qa.title = qa.title || "Fechar (Esc)"; if (!qa.getAttribute("aria-label")) qa.setAttribute("aria-label", "Fechar"); }
+ra.addEventListener("click", function () {
+var ua = ma.classList.toggle("jn-max"); oa.estado = ua ? "max" : "normal";
+if (ua) { ma.style.cssText += ";position:fixed;left:4px;top:4px;width:calc(100vw - 8px);max-width:none;height:calc(100vh - 8px);max-height:none;margin:0"; }
+else { ma.style.position = ""; ma.style.left = ""; ma.style.top = ""; ma.style.width = ""; ma.style.maxWidth = ""; ma.style.height = ""; ma.style.maxHeight = ""; ma.style.margin = ""; }
+ra.textContent = ua ? "❐" : "□"; ra.title = ua ? "Restaurar" : "Maximizar";
+});
+N(oa, na, ma);
+q.push(oa);
+return oa;
+}
+function W(ja, ka) { var la = []; while (ka && ka !== ja) { var ma = ka.parentNode; if (!ma) return null; la.unshift(Array.prototype.indexOf.call(ma.childNodes, ka)); ka = ma; } return ka === ja ? la : null; }
+function X(ja, ka) { var la = ja; for (var ma = 0; ka && ma < ka.length && la; ma++) la = la.childNodes[ka[ma]]; return la; }
+function Y(ja) { return ja.querySelectorAll("input,select,textarea"); }
+function Z(ja, ka) {
+var la = Y(ja), ma = Y(ka);
+for (var na = 0; na < la.length && na < ma.length; na++) { if (la[na].type === "checkbox" || la[na].type === "radio") ma[na].checked = la[na].checked; else if (ma[na].value !== la[na].value) ma[na].value = la[na].value; }
+}
+function _(ja) {
+if (!ja || !ja.ext) return;
+var ka = ja.ext; ja.ext = null;
+try { if (ja.obs) ja.obs.disconnect(); } catch (la) {} ja.obs = null;
+try { clearInterval(ja.vigia); } catch (la) {}
+try { if (!ka.closed) ka.close(); } catch (la) {}
+}
+function $(ja) {
+if (!ja || !ja.ext) return;
+_(ja);
+if (y(ja) && ja.modal) { ja.el.classList.remove("jn-fora"); ja.estado = "normal"; S(ja); return; }
+if (y(ja)) { ja.estado = "normal"; ja.el.classList.remove("jn-fora"); F(ja, E(ja)); D(ja); }
+}
+function aa(ja) {
+ja = ja && ja.el ? ja : x(ja); if (!y(ja) || (ja.modal && !ja.destacavel)) return null;
+if (ja.ext && !ja.ext.closed) { try { ja.ext.focus(); } catch (za) {} return ja.ext; }
+var ka = E(ja), la = (a.screenX || 0) + Math.round(ka.x) + 40, ma = (a.screenY || 0) + Math.round(ka.y) + 40;
+var na = null;
+try { na = a.open("", "jn-" + ja.tipo + "-" + Date.now().toString(36), "popup=yes,width=" + Math.round(Math.max(420, ka.w)) + ",height=" + Math.round(Math.max(360, ka.h || ja.el.offsetHeight || 520)) + ",left=" + la + ",top=" + ma); } catch (za) { na = null; }
+if (!na || !na.document) { try { if (a.UI && UI.toast) UI.toast("O navegador bloqueou a janela separada. Libere pop-ups para este endereço.", "warn"); } catch (za) {} return null; }
+var oa = na.document, pa = "";
+var qa = p.querySelectorAll('link[rel="stylesheet"],style'), ra = p.baseURI || (a.location && a.location.href) || "";
+oa.open();
+oa.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><base href="' + u(ra) + '"><title>' + u(ja.titulo) + " — OrçaPRO</title></head><body class=\"jn-destacada-body\" style=\"margin:0\"></body></html>");
+oa.close();
+for (var sa = 0; sa < qa.length; sa++) { try { oa.head.appendChild(oa.importNode(qa[sa], true)); } catch (za) {} }
+try { if (p.documentElement.getAttribute("data-theme")) oa.documentElement.setAttribute("data-theme", p.documentElement.getAttribute("data-theme")); oa.body.className += " " + (p.body.className || ""); } catch (za) {}
+var ta = oa.createElement("div"); ta.className = "jn-corpo"; ta.setAttribute("data-jn-espelho", ja.tipo); ta.style.cssText = "padding:12px 16px;font:13px/1.45 system-ui,sans-serif";
+oa.body.appendChild(ta);
+function ua() { var za = ta.scrollTop; ta.innerHTML = ja.corpo.innerHTML; Z(ja.corpo, ta); ta.scrollTop = za; }
+ua();
+var va = false;
+function wa(za) {
+if (va) return;
+var Aa = W(ta, za.target), Ba = Aa ? X(ja.corpo, Aa) : null;
+if (!Ba) return;
+Z(ta, ja.corpo);
+if (za.type === "click") {
+var Ca = za.target.closest ? za.target.closest("a[href]") : null;
+if (Ca && !/^#|^javascript:/i.test(Ca.getAttribute("href") || "")) return;
+za.preventDefault();
+s = ja;
+va = true; try { if (Ba.click) Ba.click(); else Ba.dispatchEvent(new a.MouseEvent("click", { bubbles: true })); } finally { va = false; }
+} else {
+try { Ba.dispatchEvent(new a.Event(za.type, { bubbles: true })); } catch (Da) {}
+}
+}
+ta.addEventListener("click", wa, true);
+ta.addEventListener("change", wa, true);
+ta.addEventListener("input", function (za) { var Aa = W(ta, za.target), Ba = Aa ? X(ja.corpo, Aa) : null; if (Ba && "value" in Ba) { Ba.value = za.target.value; try { Ba.dispatchEvent(new a.Event("input", { bubbles: true })); } catch (Ca) {} } }, true);
+oa.addEventListener("keydown", function (za) { if (za.key === "Escape") { try { na.close(); } catch (Aa) {} } });
+if (a.MutationObserver) {
+var xa = null; ja.obs = new a.MutationObserver(function () { if (va) return; clearTimeout(xa); xa = setTimeout(ua, 30); });
+ja.obs.observe(ja.corpo, { childList: true, subtree: true, characterData: true, attributes: true });
+}
+try { var ya = oa.createElement("style"); ya.textContent = "[data-jn-espelho] .jn-bt{display:none!important}"; oa.head.appendChild(ya); } catch (za) {}
+if (ja.modal) { if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); ja.pilula = null; if (ja.estado !== "min") R(ja); }
+ja.ext = na; ja.estado = "fora"; ja.el.classList.add("jn-fora");
+if (ja.pilula && ja.pilula.parentNode) ja.pilula.parentNode.removeChild(ja.pilula); ja.pilula = null;
+try { na.addEventListener("beforeunload", function () { setTimeout(function () { $(ja); }, 0); }); } catch (za) {}
+ja.vigia = setInterval(function () { if (!y(ja)) { clearInterval(ja.vigia); _(ja); return; } if (!ja.ext || ja.ext.closed) { clearInterval(ja.vigia); if (ja.ext) $(ja); } }, 500);
+return na;
+}
+function ba(ja) {
+z();
+var ka = null;
+if (ja && ja.closest) { var la = ja.closest(".jn-janela,.modal-bg"); if (la) ka = x(la); }
+if (!ka) { var ma = p.getElementById("modal-bg"); if (ma) ka = x(ma); }
+if (!ka) ka = s && y(s) ? s : null;
+if (!ka || ka.estado === "fora" || ka.estado === "min") return false;
+if (ka.modal) return T(ka);
+return I(ka);
+}
+function ca() {
+z(); var ja = null;
+q.forEach(function (ka) { if (ka.modal || ka.semEsc || ka.estado === "min" || ka.estado === "fora" || (ka.el.style && ka.el.style.display === "none")) return; if (!ja || (+ka.el.style.zIndex || 0) > (+ja.el.style.zIndex || 0)) ja = ka; });
+return ja;
+}
+function da() {
+if (t || !p) return; t = true;
+p.addEventListener("keydown", function (ja) {
+if (!(ja.key === "Escape" || ja.keyCode === 27)) return;
+var ka = p.getElementById("modal-bg"); if (ka && !ka.classList.contains("jn-min")) return;
+var la = ca(); if (la) M(la);
+}, true);
+p.addEventListener("click", function (ja) {
+var ka = ja.target && ja.target.closest ? ja.target.closest("button,a,[role=button]") : null; if (!ka) return;
+var la = ka.closest("#modal-bg"); if (!la || ka.closest("header")) return;
+var ma = (ka.getAttribute("data-pc-acao") === "mostrar") ? "mostrar" : String(ka.textContent || "") + " " + String(ka.title || "");
+if (ma !== "mostrar" && !/mostrar no 3d|ver no 3d|localizar|selecionar no 3d|enquadrar/i.test(ma)) return;
+setTimeout(function () { var na = x(la); if (na && na.estado === "normal" && la.id === "modal-bg") T(na); }, 0);
+}, false);
+a.addEventListener &&
+a.addEventListener("resize", function () { z(); q.forEach(function (ja) { if (!ja.modal && ja.estado === "normal") { var ka = E(ja); if (ka.w > 0) { F(ja, ka); G(ja); } } }); });
+a.addEventListener && a.addEventListener("beforeunload", function () { q.forEach(function (ja) { if (!ja.modal) H(ja); _(ja); }); });
+}
+function ea(ja, ka) {
+if (!p || !ja) return null;
+ka = ka || {}; da(); A(); z();
+var la = x(ja);
+if (!la) {
+la = { el: ja, corpo: ja, tipo: String(ka.tipo || ja.id || "adotada"), titulo: String(ka.titulo || ""), estado: "normal", aoFechar: ka.aoFechar, adotada: true, semEsc: ka.semEsc !== false, modal: false };
+ja.classList.add("jn-janela"); ja.classList.add("jn-adotada"); ja.setAttribute("data-jn-tipo", la.tipo);
+var ma = m(la.tipo), na = ja.getBoundingClientRect ? ja.getBoundingClientRect() : null, oa = ka.palco ? i(na && na.width ? na.width : 360, C(), 0) : null;
+if (ma && ma.x === 0 && na && Math.abs(ma.y - na.top) < 1) ma = null;
+if (ma && ma.arrastada) la.arrastada = true;
+else if (ma && oa && k({ left: ma.x, top: ma.y, right: ma.x + e(ma.w, 0), width: e(ma.w, 0) }, C())) ma = null;
+ja.style.right = "auto"; ja.style.resize = "both";
+F(la, ma ? { x: ma.x, y: ma.y, w: ma.w, h: ma.h } : oa || { x: na ? na.left : v() - 380, y: na ? na.top : 120, w: na && na.width ? na.width : 360, h: null });
+if (oa && !ma) ja.style.maxHeight = oa.hMax + "px";
+ja.addEventListener("pointerdown", function () { D(la); }, true);
+if (ka.localizar) ja.addEventListener("click", function (ua) { var va = ua.target && ua.target.closest ? ua.target.closest(ka.localizar) : null; if (va) setTimeout(function () { if (la.estado === "normal" || la.estado === "max") I(la); }, 0); });
+if (a.MutationObserver) { try { new a.MutationObserver(function () { if (ja.style.display === "none" && la.pilula) { if (la.pilula.parentNode) la.pilula.parentNode.removeChild(la.pilula); la.pilula = null; ja.classList.remove("jn-min"); la.estado = "normal"; } }).observe(ja, { attributes: true, attributeFilter: ["style"] }); } catch (ua) {} }
+q.push(la);
+} else if (ka.palco && la.estado === "normal" && !la.arrastada) {
+var pa = C(), qa = ja.getBoundingClientRect ? ja.getBoundingClientRect() : null;
+if (k(qa, pa)) { var ra = i(qa.width, pa, 0); if (ra) { F(la, ra); ja.style.maxHeight = ra.hMax + "px"; } }
+}
+if (ka.titulo) la.titulo = String(ka.titulo);
+var sa = ja.firstElementChild && ja.firstElementChild.classList && ja.firstElementChild.classList.contains("jn-barra") ? ja.firstElementChild : null;
+if (!sa) {
+var ta = p.createElement("div");
+ta.innerHTML = '<div class="jn-barra" data-jn-barra><span class="jn-titulo">' + u(la.titulo) + "</span>" + O(false) + "</div>";
+sa = ta.firstChild; ja.insertBefore(sa, ja.firstChild);
+N(la, sa, ja); P(la, sa); L(la);
+}
+if (la.estado !== "min") D(la);
+return ja;
+}
+function fa() { z(); return q.map(function (ja) { return { tipo: ja.tipo, titulo: ja.titulo, estado: ja.estado, modal: !!ja.modal, id: ja.el.id || "" }; }); }
+function ga(ja) { z(); for (var ka = 0; ka < q.length; ka++) { var la = q[ka]; if (la.el === ja || la.tipo === ja || (ja && la.el.id === ja)) return la; } return null; }
+function ha(ja) { return function (ka) { var la = ka && ka.el ? ka : ga(ka); return la ? ja(la) : false; }; }
+var ia = {
+abrir: Q, adotar: ea, decorarModal: V, aoLocalizar: ba, abertas: fa,
+minimizar: ha(function (ja) { return ja.modal ? T(ja) : I(ja); }), restaurar: ha(function (ja) { return ja.modal ? U(ja) : J(ja); }),
+modal: function () { z(); for (var ja = q.length - 1; ja >= 0; ja--) if (q[ja].modal) return q[ja]; return null; },
+modalVisivel: function () { return !!(p && p.getElementById("modal-bg")); }, maximizar: ha(K), fechar: ha(M), destacar: ha(aa),
+_limitar: f, _posInicial: g, _posNoPalco: i, _foraDoPalco: k, _alturaAte: j, _yDoPadrao: h, _chave: l, _lerEstado: m, _gravarEstado: n, _estadoAoAbrir: o
+};
+a.JanelasFlut = ia;
+if (typeof module !== "undefined" && module.exports) module.exports = ia;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

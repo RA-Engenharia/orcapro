@@ -1,512 +1,400 @@
-/* =====================================================================
- * bimconstruirdemolir.js — PRANCHA "CONSTRUIR E DEMOLIR" (motor PURO, ES5, Node-testável).
- *
- * Pedido do Rogério (19/11/2026): um botão no BIM que gera a prancha de reforma pronta — hachura por fase, legenda, notas
- * padrão e tabela de demolição —, para qualquer projeto. A FASE de cada peça NÃO é um parâmetro novo: o BIM já tem fase
- * (js/bimfases.js — "Fase criada" / "Fase demolida", editáveis nas Propriedades). Aqui ela é lida em três nomes de obra:
- *
- *   Existente   criada antes da fase de agora e não demolida
- *   Nova        criada na fase de agora
- *   A demolir   existente, com "Fase demolida" = a fase de agora
- *
- * PROJETO DE REFORMA = a op `fases` com `reforma:true` (js/bimfases.js): peça SEM fase marcada vale Existente (nos demais
- * projetos vale Nova, como sempre). Na reforma o piso de cada ambiente vira "remover piso existente + piso novo" (o piso
- * novo é o acabamento do ambiente, que o orçamento já mede); `pisoManter` lista os ambientes que NÃO removem o piso.
- *
- *   BimConstruirDemolir.faseDe(estado, peca)                 "Existente" | "Nova" | "A demolir" | null (futuro/passado)
- *   BimConstruirDemolir.opFase(estado, ids, fase)            a op `marcar` que põe a peça nessa fase (lote = um Ctrl+Z)
- *   BimConstruirDemolir.estiloDe(item)                       a chave de estilo (hachura/cor) por categoria e fase
- *   BimConstruirDemolir.legenda(estado, opc)                 SÓ as categorias presentes no modelo
- *   BimConstruirDemolir.tabelaDemolicao / tabelaConstrucao / tabelaEsquadrias (estado, opc)   → { titulo, cabecalho, linhas, dados }
- *   BimConstruirDemolir.servicosOrc(estado, opc)             remoção de piso por ambiente (código SINAPI CONFERIDO ou PENDENTE)
- *   BimConstruirDemolir.blocosDaFolha(estado, area, opc)     legenda + notas + tabela de demolição prontas para a folha
- *
- * ⚠ NUNCA se inventa código SINAPI: a remoção de piso só ganha composição quando o acabamento do ambiente diz o material
- *   (cerâmica/porcelanato → 97633; madeira → 97643); o resto sai PENDENTE com o motivo. O teste confere código, unidade e
- *   descrição na base local (data/sinapi-MG-2026-06.json).
- * Teste: node tools/test-construir-demolir.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function br(v) { return r2(v).toFixed(2).replace(".", ","); }
-
-  var FASES = ["Existente", "Nova", "A demolir"];
-  var FONTE = "SINAPI 06/2026 (data/sinapi-MG-2026-06.json) — conferido em tools/test-construir-demolir.js";
-
-  /* o ESTILO por categoria: cor em hex, preenchimento, tracejado (mm de papel) e hachura ("diagonal" | "azul" | "drywall").
-     `desenha` = a planta 2D (js/desenho2d.js) já desenha esta chave (a hachura de drywall precisa do material da peça no corte, que a vista ainda não leva). */
-  var ESTILOS = {
-    existente:            { rotulo: "Existente a manter", cor: "#6b6b6b", fill: "#bdbdbd", hachura: null, tracejado: null, desenha: true },
-    demolir_parede:       { rotulo: "Parede a demolir", cor: "#1f8a3b", fill: "none", hachura: null, tracejado: [1.5, 1], desenha: true },
-    nova_alvenaria:       { rotulo: "Alvenaria nova", cor: "#d00000", fill: "#d00000", hachura: null, tracejado: null, desenha: true },
-    nova_drywall:         { rotulo: "Drywall novo", cor: "#d00000", fill: "none", hachura: "drywall", tracejado: null, desenha: false },
-    piso_remover:         { rotulo: "Piso a remover", cor: "#333333", fill: "none", hachura: "diagonal", tracejado: null, desenha: true },
-    revestimento_remover: { rotulo: "Revestimento / louça a remover", cor: "#0b5fff", fill: "none", hachura: "azul", tracejado: null, desenha: false }
-  };
-  var ORDEM_LEGENDA = ["existente", "demolir_parede", "nova_alvenaria", "nova_drywall", "piso_remover", "revestimento_remover"];
-
-  var NOTAS_PADRAO = [
-    "Impermeabilizar todas as áreas molhadas.",
-    "Conferir todas as medidas no local antes da execução.",
-    "Os elementos a demolir só serão retirados após a verificação de que não são estruturais.",
-    "O entulho da demolição será removido e destinado conforme a legislação local."
-  ];
-
-  /* o serviço de REMOÇÃO DE PISO por material do acabamento (código, unidade e descrição LIDOS da base local; o teste confere) */
-  var MAPA_PISO = [
-    { re: /cer[aâ]mic|porcelanat|azulej/i, codigo: "97633", unidade: "M2", descricao: "DEMOLIÇÃO DE REVESTIMENTO CERÂMICO, DE FORMA MANUAL, SEM REAPROVEITAMENTO. AF_09/2023" },
-    { re: /madeira|assoalho|tabua|taco/i, codigo: "97643", unidade: "M2", descricao: "REMOÇÃO DE PISO DE MADEIRA (ASSOALHO E BARROTE), DE FORMA MANUAL, SEM REAPROVEITAMENTO. AF_09/2023" }
-  ];
-
-  /* ------------------------------------------------------------ a fase em três nomes */
-  function nomeFase(status) {
-    if (status === "existente") return "Existente";
-    if (status === "demolido") return "A demolir";
-    if (status === "novo" || status === "temporario") return "Nova";
-    return null;   /* futuro e passado não aparecem */
-  }
-  /* as peças do estado com a fase em três nomes: [{ id, origem, categoria, el, status, fase }] */
-  function pecasDaFase(estado, deps) {
-    var BF = dep("BimFases", "./bimfases.js"); if (!BF) return [];
-    deps = comCategoria(deps);
-    var cls = BF.classificar(estado || {}, undefined, deps);
-    return BF.pecas(estado || {}, deps).map(function (p) {
-      var st = cls.porId[p.id];
-      return { id: p.id, origem: p.origem, categoria: categoriaDe(p), el: p.el, status: st, fase: nomeFase(st) };
-    });
-  }
-  /* sem o gancho da tela, a categoria da família sai do catálogo RA (porta, janela…) */
-  function comCategoria(deps) {
-    if (deps && typeof deps.categoriaFam === "function") return deps;
-    var RA = dep("FamiliasRA", "./familiasra.js"), o = {}, cat = {};   /* RA.obter copia a família inteira: uma vez por família, não por peça */
-    Object.keys(deps || {}).forEach(function (k) { o[k] = deps[k]; });
-    o.categoriaFam = function (id) { if (!cat.hasOwnProperty(id)) { var f = RA && RA.obter ? RA.obter(id, true) : null; cat[id] = f ? f.categoria : null; } return cat[id]; };
-    return o;
-  }
-  var RE_LOUCA = /bacia|vaso|lavat[oó]rio|\bpia\b|cuba|tanque|bidet|mict[oó]rio|chuveiro|loucas?\b/i;
-  var RE_DRYWALL = /drywall|dry-wall|gesso acartonado|placa de gesso|steel ?frame/i;
-  /* categoria desta lib: parede | porta | janela | louca | outro */
-  function categoriaDe(p) {
-    var el = p.el || {};
-    if (p.origem === "caixa" && (p.categoria === "parede" || el.tipo === "parede")) return "parede";
-    if (p.origem === "familia") {
-      if (p.categoria === "porta" || p.categoria === "janela") return p.categoria;
-      if (RE_LOUCA.test(txt(el.famId) + " " + txt(el.tipoId))) return "louca";
-    }
-    return "outro";
-  }
-  function ehDrywall(el) { return RE_DRYWALL.test(JSON.stringify((el && el.tipoParede) || "") + " " + txt(el && el.material)); }
-
-  /* a chave de estilo de uma peça (null = sem convenção na prancha: categoria que a prancha não pinta) */
-  function estiloDe(item) {
-    var c = item && item.categoria, f = item && item.fase;
-    if (!f) return null;
-    if (c === "parede" || c === "porta" || c === "janela") {
-      if (f === "Existente") return "existente";
-      if (f === "A demolir") return "demolir_parede";
-      return c === "parede" && ehDrywall(item.el) ? "nova_drywall" : "nova_alvenaria";
-    }
-    if (c === "louca") return f === "A demolir" ? "revestimento_remover" : null;
-    return null;
-  }
-
-  /* ------------------------------------------------------------ projeto de reforma e piso */
-  function reforma(estado) { return !!(estado && estado.fases && estado.fases.reforma === true); }
-  function pisoRemove(estado, ambId) {
-    if (!reforma(estado)) return false;
-    return arr(estado.fases.pisoManter).map(String).indexOf(String(ambId)) < 0;
-  }
-  function ambientesPiso(estado) {
-    return arr(estado && estado.ambientes).filter(function (a) { return a && a.id != null; })
-      .map(function (a) { return { id: String(a.id), nome: txt(a.nome) || "Ambiente", remover: pisoRemove(estado, a.id), piso: txt(a.acabPiso) }; });
-  }
-  /* a op que liga/desliga a reforma e os ambientes que mantêm o piso (BimFases.opFases) */
-  function opReforma(estado, ligada, manter) {
-    var BF = dep("BimFases", "./bimfases.js"); if (!BF) return { ok: false, motivo: "Motor de fases não carregado." };
-    var o = { reforma: !!ligada };
-    if (Array.isArray(manter)) o.pisoManter = manter;
-    return BF.opFases(BF.lista(estado), o);
-  }
-
-  /* a op que põe as peças numa das três fases (Existente | Nova | A demolir) */
-  function opFase(estado, ids, fase, deps) {
-    var BF = dep("BimFases", "./bimfases.js"); if (!BF) return { ok: false, motivo: "Motor de fases não carregado." };
-    var l = BF.lista(estado);
-    if (FASES.indexOf(fase) < 0) return { ok: false, motivo: "Fase inválida: " + fase + "." };
-    if (l.length < 2) return { ok: false, motivo: "O projeto tem uma fase só: crie a fase \"Construção nova\" em Gerenciar › Fases." };
-    var nova = BF.faseNova(l), exist = l[0], porId = {};
-    BF.pecas(estado, deps).forEach(function (p) { porId[p.id] = p; });
-    var alvo = arr(ids).map(String).filter(function (id) { return porId[id]; });
-    if (!alvo.length) return { ok: false, motivo: "Selecione peças que tenham fase (parede, porta, janela, louça…)." };
-    var campos = fase === "Existente" ? { faseCriada: exist, faseDemolida: BF.NENHUM } : (fase === "Nova" ? { faseCriada: nova, faseDemolida: BF.NENHUM } : { faseCriada: exist, faseDemolida: nova });
-    var ops = alvo.map(function (id) { return { op: "marcar", id: id, faseCriada: campos.faseCriada, faseDemolida: campos.faseDemolida }; });
-    return { ok: true, op: ops.length === 1 ? ops[0] : { op: "lote", id: "fase-" + alvo.join("-").slice(0, 40), origem: "fase", ops: ops }, ids: alvo };
-  }
-
-  /* ------------------------------------------------------------ legenda: só o que existe no modelo */
-  function legenda(estado, opc) {
-    opc = opc || {};
-    var pecas = pecasDaFase(estado, opc.deps), tem = {};
-    pecas.forEach(function (p) { var k = estiloDe(p); if (k) tem[k] = (tem[k] || 0) + 1; });
-    arr(estado && estado.ambientes).forEach(function (a) { if (a && a.id != null && pisoRemove(estado, a.id)) tem.piso_remover = (tem.piso_remover || 0) + 1; });
-    var itens = ORDEM_LEGENDA.filter(function (k) { return tem[k] && (opc.incluirDrywall !== false || k !== "nova_drywall"); }).map(function (k) {
-      var e = ESTILOS[k]; return { chave: k, rotulo: e.rotulo, cor: e.cor, fill: e.fill, hachura: e.hachura, tracejado: !!e.tracejado, n: tem[k] };
-    });
-    return { itens: itens, presentes: itens.map(function (i) { return i.chave; }) };
-  }
-
-  /* ------------------------------------------------------------ tabelas (as áreas vêm da geometria: BimAcabamento / BimParam) */
-  function quantidadesAmb(estado, opc) {
-    var BA = dep("BimAcabamento", "./bimacabamento.js"); if (!BA) return { porId: {} };
-    opc = opc || {};
-    return BA.quantidades(estado, { avaliarFam: opc.avaliarFam, vaos: opc.vaos, forroDe: opc.forroDe, niveis: opc.niveis });
-  }
-  /* PAREDE A DEMOLIR (17/12/2026, Reforma Casa 487): ela NÃO é borda de ambiente nenhum — os ambientes são delimitados
-     pelas paredes que FICAM, e a parede tirada entre a cozinha e a sala cai no meio do ambiente novo. O quadro somava as
-     faces das bordas e dava 0,00 com 14 paredes a demolir no modelo. Agora cada parede demolida conta UMA vez (área de
-     um plano, já sem os vãos) no ambiente onde ela está; a que não cai em nenhum (muro, fachada) vai em "Fora dos ambientes". */
-  function dentroPol(pol, x, z) {
-    var d = false;
-    for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) {
-      var a = pol[i], b = pol[j];
-      if (((a.z > z) !== (b.z > z)) && (x < (b.x - a.x) * (z - a.z) / ((b.z - a.z) || 1e-12) + a.x)) d = !d;
-    }
-    return d;
-  }
-  function noAmbiente(a, x, z) {
-    var k = a && a.calc; if (!k || k.estado !== "delimitado" || arr(k.contorno).length < 3) return false;
-    if (!dentroPol(k.contorno, x, z)) return false;
-    return !arr(k.furos).some(function (f) { return arr(f).length >= 3 && dentroPol(f, x, z); });
-  }
-  function demolidasPorAmbiente(estado, opc, pecas) {
-    var E = dep("BimEdit", "./bimedit.js"), vaos = {};
-    try { vaos = E && E.vaosDasParedes && opc && opc.avaliarFam ? E.vaosDasParedes(estado, opc.avaliarFam) : {}; } catch (eV) { vaos = {}; }
-    var amb = arr(estado && estado.ambientes), por = {}, fora = 0, nFora = 0;
-    pecas.forEach(function (p) {
-      if (p.categoria !== "parede" || p.fase !== "A demolir" || !p.el) return;
-      var c = p.el, L = +c.comprimento, h = +c.altura;
-      if (!(L > 0) || !(h > 0)) return;
-      var area = L * h;
-      try { var m = E && E.medidasDe ? E.medidasDe(c, vaos[c.id] ? vaos[c.id].areaVaos : 0, true) : null; if (m && fin(m.area) && m.area >= 0) area = m.area; } catch (eM) {}
-      var r = +c.rotY || 0, ux = Math.cos(r), uz = -Math.sin(r), nx = -uz, nz = ux, cx = +c.cx || 0, cz = +c.cz || 0;
-      var off = (+c.espessura || 0.15) / 2 + 0.1, base = (+c.cy || 0) - h / 2;
-      var pts = [[cx, cz], [cx + nx * off, cz + nz * off], [cx - nx * off, cz - nz * off]];
-      var noNivel = amb.filter(function (a) { var k = a && a.calc; return k && (!fin(k.base) || (base > k.base - 0.6 && base < (fin(k.topo) ? k.topo : k.base + 3) - 0.1)); });
-      var alvo = null;
-      for (var i = 0; i < pts.length && !alvo; i++) alvo = noNivel.filter(function (a) { return noAmbiente(a, pts[i][0], pts[i][1]); })[0] || null;
-      if (alvo) por[String(alvo.id)] = (por[String(alvo.id)] || 0) + area; else { fora += area; nFora++; }
-    });
-    return { por: por, fora: fora, nFora: nFora };
-  }
-  /* m² de parede por face voltada para o ambiente, por fase da parede: a face de cada lado já desconta os vãos */
-  function porAmbiente(estado, opc) {
-    var Q = quantidadesAmb(estado, opc), st = {}, el = {}, drywall = {};
-    var pecasF = pecasDaFase(estado, opc && opc.deps), DEM = demolidasPorAmbiente(estado, opc, pecasF);
-    pecasF.forEach(function (p) { if (p.categoria === "parede") { st[p.id] = p.fase; el[p.id] = p.el; drywall[p.id] = ehDrywall(p.el); } });
-    var out = [], avisos = [];
-    arr(estado && estado.ambientes).forEach(function (a) {
-      if (!a || a.id == null) return;
-      var q = Q.porId[String(a.id)];
-      var o = { id: String(a.id), nome: txt(a.nome) || "Ambiente", delimitado: !!(q && q.estado === "delimitado"), demolirParede: 0, novaAlvenaria: 0, novaDrywall: 0, pisoRemover: 0, areaPiso: 0 };
-      if (!o.delimitado) { avisos.push("Ambiente \"" + o.nome + "\" não delimitado: sem quantidade (feche a região com paredes)."); out.push(o); return; }
-      arr(q.lados).forEach(function (ld) {
-        if (ld.tipo !== "parede" || !fin(ld.area) || ld.duplicado) return;
-        var f = st[String(ld.id)];
-        if (f === "Nova") { if (drywall[String(ld.id)]) o.novaDrywall += ld.area; else o.novaAlvenaria += ld.area; }
-      });
-      o.demolirParede = DEM.por[o.id] || 0;
-      o.areaPiso = fin(q.areaPiso) ? q.areaPiso : 0;
-      if (pisoRemove(estado, a.id)) o.pisoRemover = o.areaPiso;
-      out.push(o);
-    });
-    return { ambientes: out, avisos: avisos, demolirFora: DEM.fora, demolirForaN: DEM.nFora };
-  }
-  function soma(l, k) { return l.reduce(function (s, x) { return s + (x[k] || 0); }, 0); }
-
-  /* DEMOLIÇÃO: m² de parede a demolir (face voltada ao ambiente) e de piso a remover, por ambiente */
-  function tabelaDemolicao(estado, opc) {
-    var r = porAmbiente(estado, opc), l = r.ambientes.filter(function (a) { return a.delimitado && (a.demolirParede > 0 || a.pisoRemover > 0); });
-    var linhas = l.map(function (a) { return [a.nome, br(a.demolirParede), br(a.pisoRemover)]; });
-    var fora = r.demolirFora > 0.005 ? r.demolirFora : 0;
-    if (fora) linhas.push(["Fora dos ambientes (muro, fachada)", br(fora), "0,00"]);
-    var tp = soma(l, "demolirParede") + fora, ts = soma(l, "pisoRemover");
-    if (!linhas.length) linhas.push(["Nada a demolir", "0,00", "0,00"]); else linhas.push(["TOTAL", br(tp), br(ts)]);
-    return { titulo: "QUADRO DE DEMOLIÇÃO", cabecalho: ["Ambiente", "Parede a demolir (m²)", "Piso a remover (m²)"], linhas: linhas,
-             dados: { ambientes: l, foraParede: r2(fora), totalParede: r2(tp), totalPiso: r2(ts) }, avisos: r.avisos };
-  }
-  /* CONSTRUÇÃO: m² de parede nova por ambiente (alvenaria e drywall separados) */
-  function tabelaConstrucao(estado, opc) {
-    var r = porAmbiente(estado, opc), l = r.ambientes.filter(function (a) { return a.delimitado && (a.novaAlvenaria > 0 || a.novaDrywall > 0); });
-    var linhas = l.map(function (a) { return [a.nome, br(a.novaAlvenaria), br(a.novaDrywall)]; });
-    var ta = soma(l, "novaAlvenaria"), td = soma(l, "novaDrywall");
-    if (!linhas.length) linhas.push(["Nada a construir", "0,00", "0,00"]); else linhas.push(["TOTAL", br(ta), br(td)]);
-    return { titulo: "QUADRO DE CONSTRUÇÃO", cabecalho: ["Ambiente", "Alvenaria nova (m²)", "Drywall novo (m²)"], linhas: linhas,
-             dados: { ambientes: l, totalAlvenaria: r2(ta), totalDrywall: r2(td) }, avisos: r.avisos };
-  }
-  /* MARCA DAS ESQUADRIAS (19/11/2026): P01, P02… e J01, J02… (dois dígitos: o padrão de escritório pedido para as pranchas em 15/11/2026) — um número por TIPO de vão (família + tipo +
-     largura + altura + peitoril), na ordem em que o vão aparece no modelo (ordem estável). A mesma peça em outro ACABAMENTO leva o mesmo número com letra: P05 e P05A.
-     ⚠ CÓDIGO JÁ IMPRESSO NÃO TROCA DE DONO (24/12/2026). A folha está na mão de quem compra e de quem assenta: a P02 de ontem não pode ser outra porta hoje. Por isso
-       · o número é o da ordem do modelo, a mesma conta das pranchas até a 1.2.611; o acabamento entra só como letra (contá-lo na chave empurrava P06 para P07 em diante);
-       · batizar uma porta à mão não mexe no número das outras: o número dela fica vago;
-       · quem perde o número para uma marca digitada ("P1" escrito na porta de 90) vai para o fim da fila, e não para o número de outra;
-       · a peça livre (pele de vidro entre pilares) numera depois das que ficam em parede: ela não entra no quadro das pranchas e roubava o J01 da primeira janela;
-       · a marca que o "Renumerar" antigo gravou peça a peça (até a 1.2.611) não é digitada (js/bimparam.js, marcaLote);
-       · o número próprio de cada peça ("T-P02-01", "T-P02-02"…) não é código de modelo (numeradaPorPeca).
-     ⚠ É A ÚNICA NUMERAÇÃO DE ESQUADRIA DO SISTEMA (24/12/2026): a planta 2D, o quadro "Portas e janelas", as pranchas executivas (js/arqmodelo.js) e o campo Marca de
-     Propriedades (js/bimparam.js) leem daqui. Eram três contas, e a mesma porta saía P1 na planta, P01 na prancha e P03 em Propriedades.
-     [{ id, tipo, marca, auto (o código sem a marca digitada), chave, famId, tipoId, nome, material, larg, alt, peit (m, o VÃO; null = sem medida avaliada), folha ({larg, alt} | null),
-        fase, x, z, nx, nz, esp, texto }]
-     (x, z) = o vão no plano; (nx, nz) = a normal da parede voltada PARA FORA da obra (lado oposto ao centro das paredes); texto = "80×210" ou "120×120/110" (cm). */
-  function cmTxt(v) { return String(Math.round(v * 100)); }
-  function textoMedidas(tipo, larg, alt, peit) {
-    if (!fin(larg) || !fin(alt)) return "";   /* sem medida: só a marca (nada de "s/ medida" no desenho) */
-    return cmTxt(larg) + "×" + cmTxt(alt) + (tipo === "janela" ? "/" + cmTxt(fin(peit) ? peit : 0) : "");
-  }
-  /* A MEDIDA DA PORTA É A DA FOLHA (24/12/2026). O vão da parede leva o batente (a porta de 80×210 pede um vão de 90×215), e era o vão que saía na planta e no quadro. Quem
-     orça, compra e assenta chama a porta pela folha; o vão continua escrito no quadro, para quem levanta a parede. null = a folha é o próprio vão (correr, vidro temperado,
-     alumínio) ou a família não diz a medida dela. Janela se mede pelo vão. */
-  function medidaFolha(tipo, av, larg, alt) {
-    var v = av && av.valores, l = v ? +v.Largura : NaN, a = v ? +v.Altura : NaN;
-    if (tipo !== "porta" || !fin(l) || !fin(a) || !fin(larg) || !fin(alt) || l <= 0 || a <= 0) return null;
-    if (l > larg + 0.001 || a > alt + 0.001 || larg - l > 0.3 || alt - a > 0.3) return null;   /* a Largura e a Altura desta família não são as de uma folha dentro deste vão */
-    return larg - l < 0.001 && alt - a < 0.001 ? null : { larg: l, alt: a };
-  }
-  /* O MATERIAL DA ESQUADRIA, por extenso: "Madeira", "Alumínio branco e vidro fumê", "Laca branca, batente em madeira". É o da peça do modelo (o da família, ou o que a pessoa
-     trocou no tipo). ⚠ Antes (até 24/12/2026) só se lia a instância, e o material de porta e janela é do TIPO: o quadro dizia "informe" até para o que já estava escolhido.
-     O vidro só entra se a peça DESENHADA tem uma parte dele (js/esquadriareal.js: a porta de correr aparente traz o parâmetro mesmo no modelo de folha cheia). Família sem
-     material = "" (o quadro pede "informe"). */
-  function materialDe(av, inst) {
-    var v = {}, ins = inst || {}, ER = dep("EsquadriaReal", "./esquadriareal.js"), sol = null;
-    try { sol = av && av.esquadria && ER && ER.solidos ? ER.solidos(av) : null; } catch (e) { sol = null; }
-    if (!sol && av && Array.isArray(av.solidos)) sol = av.solidos;
-    [(av && av.valores) || {}, ins.$tipo || {}, ins].forEach(function (o, i) { if (i !== 1 || !(av && av.valores)) Object.keys(o).forEach(function (k) { if (/^Material_/.test(k) && typeof o[k] === "string" && o[k].trim()) v[k] = o[k].trim(); }); });
-    function min(s) { return s.charAt(0).toLowerCase() + s.slice(1); }
-    var folha = v.Material_folha || "", vidro = v.Material_vidro || "", corpo;
-    if (/^vidro/i.test(folha)) { vidro = folha; folha = ""; }
-    if (vidro && sol && !sol.some(function (s) { return s && s.material === vidro; })) vidro = "";
-    corpo = folha || v.Material_marco || v.Material_batente || "";
-    if (!corpo) return vidro;
-    return corpo + (folha && v.Material_batente && v.Material_batente !== folha ? ", batente em " + min(v.Material_batente) : "") + (vidro ? " e " + min(vidro) : "");
-  }
-  /* a "Marca de tipo" que a pessoa escreveu no tipo da família: vale para todas as peças dele (é o jeito de rebatizar P01 de uma vez só) */
-  function marcaDoTipo(estado, cat, el, av) {
-    var l = arr(estado && estado.projeto && estado.projeto.tipos && estado.projeto.tipos[cat]); if (!l.length) return "";
-    var BP = dep("BimParam", "./bimparam.js"), id = BP && BP.tipoIdDe ? BP.tipoIdDe(el, cat, av) : null, i;
-    for (i = 0; i < l.length; i++) if (l[i] && String(l[i].id) === String(id)) return txt(l[i].valores && l[i].valores.marcaTipo).trim();
-    return "";
-  }
-  /* CADA PEÇA COM O SEU NÚMERO (24/12/2026). Há obra em que toda porta e janela leva número próprio na Marca ("T-P02-01", "T-P02-02": pavimento, modelo e a vez), para entrega
-     e vistoria. O quadro compra por MODELO: lido como código, um prédio de 266 vãos virava um quadro de 266 linhas de uma unidade e uma folha de caderno por porta. Entre as
-     iguais (mesmo modelo, medida e acabamento), a maioria com número diferente = o número é da peça: ele continua em Propriedades e na etiqueta, e o código da planta, do quadro
-     e das pranchas segue o do modelo. Todas as iguais com a mesma marca = a pessoa rebatizou o código, e vale o que ela escreveu. */
-  function numeradaPorPeca(l) {
-    var g = {}, diferentes = 0, repetidas = 0;
-    l.forEach(function (q) { if (q.propria) { var k = q.tipo + "|" + q.chave; (g[k] = g[k] || []).push(q.propria.toUpperCase()); } });
-    Object.keys(g).forEach(function (k) { var v = {}, d = 0; g[k].forEach(function (m) { if (!v[m]) { v[m] = 1; d++; } }); diferentes += d - 1; repetidas += g[k].length - d; });
-    return diferentes > repetidas;
-  }
-  /* o recado do quadro e das pranchas quando a obra numera peça a peça ("" = não é o caso) */
-  function recadoPorPeca(l) {
-    var c = l.filter(function (q) { return q.daPeca; }); if (!c.length) return "";
-    return "As portas e janelas têm número próprio (" + c[0].daPeca + (c.length > 1 ? ", " + c[1].daPeca + (c.length > 2 ? "…" : "") : "") + "): o quadro junta as iguais pelo código do modelo (" + c[0].marca + "), e o número de cada uma continua em Propriedades e na etiqueta.";
-  }
-  function esquadriasMarcadas(estado, opc) {
-    opc = opc || {};
-    var av = opc.avaliarFam || (opc.deps && opc.deps.avaliarFam) || null;
-    var pecas = pecasDaFase(estado, opc.deps), paredes = {}, nPar = 0, mx = 0, mz = 0;
-    pecas.forEach(function (p) { if (p.categoria === "parede" && fin(p.el.cx) && fin(p.el.cz)) { paredes[p.id] = p.el; nPar++; mx += p.el.cx; mz += p.el.cz; } });
-    if (nPar) { mx /= nPar; mz /= nPar; }
-    var n = { porta: 0, janela: 0 }, out = [], nomes = {}, RA = dep("FamiliasRA", "./familiasra.js");
-    function nomeDe(id) {   /* RA.obter devolve uma CÓPIA da família (45 µs): num prédio de 1.200 vãos era um terço desta conta, que o painel de Propriedades refaz a cada clique */
-      if (!nomes.hasOwnProperty(id)) { var reg = null; try { reg = RA && RA.obter ? RA.obter(id, true) : null; } catch (e2) { reg = null; } nomes[id] = txt(reg && reg.nome) || txt(id); }
-      return nomes[id];
-    }
-    pecas.forEach(function (p) {
-      if (p.categoria !== "porta" && p.categoria !== "janela") return;
-      var el = p.el || {}, tipo = p.categoria, ab = null, par = el.host ? paredes[String(el.host.id)] : null;
-      /* só os vãos do pavimento da vista: a base da parede cai na faixa [yMin, yMax]. ⚠ A NUMERAÇÃO É DA OBRA INTEIRA (24/12/2026): o vão de outro
-         pavimento conta e sai só no fim. Antes ele nem entrava, a planta do 2º pavimento recomeçava em P1 e a mesma porta tinha um código na planta
-         e outro no quadro "Portas e janelas". */
-      var fora = opc.yMin != null && opc.yMax != null && par && fin(par.cy) && fin(par.altura) && (par.cy - par.altura / 2 < opc.yMin || par.cy - par.altura / 2 > opc.yMax);
-      try {
-        var r = typeof av === "function" ? av(el.famId, el.tipoId, el.inst) : null; ab = r && r.abertura && r.abertura.largura > 0 ? r.abertura : null;
-        /* FAMÍLIA LIVRE (pele de vidro entre pilares): sem vão de parede — a largura é o comprimento da caixa da peça, a altura é a altura dela, o peitoril é a base (nunca abaixo de 0) */
-        if (!ab && r && r.caixa && fin(r.caixa.x0) && fin(r.caixa.x1) && fin(r.caixa.y0) && fin(r.caixa.y1)) {
-          var cw = Math.max(r.caixa.x1 - r.caixa.x0, fin(r.caixa.z0) && fin(r.caixa.z1) ? r.caixa.z1 - r.caixa.z0 : 0), pb = Math.max(0, r.caixa.y0), ch = r.caixa.y1 - pb;   /* a base abaixo do piso (trilho embutido) não conta */
-          if (cw > 0 && ch > 0) ab = { largura: cw, altura: ch, peitoril: pb };
-        }
-      } catch (e) { ab = null; }
-      var larg = ab ? ab.largura : null, alt = ab ? ab.altura : null, peit = ab ? (fin(ab.peitoril) ? ab.peitoril : 0) : null, folha = medidaFolha(tipo, r, larg, alt);
-      /* o vão não passa da parede que o hospeda: peitoril + altura maior que a parede = altura lida errada (a da extremidade/nível, não a do vão) → corta na altura da parede */
-      if (ab && par && fin(par.altura) && par.altura > 0 && peit + alt > par.altura + 0.02) { alt = Math.max(0.05, par.altura - peit); if (folha && folha.alt > alt) folha = null; }
-      var mat = materialDe(r, el.inst), base = [txt(el.famId), txt(el.tipoId), larg, alt, peit].join("|"), chave = base + "|" + mat;   /* porta branca e porta de madeira são dois códigos (P05 e P05A): o quadro tem uma linha por código, com o material */
-      var nrm = { x: 0, z: 0 }, esp = par && fin(par.espessura) ? par.espessura : 0.15;
-      if (par && fin(par.rotY)) {
-        nrm = { x: Math.sin(par.rotY), z: Math.cos(par.rotY) };   /* normal da parede (a parede vai de (cos, −sin)) */
-        if ((el.x - mx) * nrm.x + (el.z - mz) * nrm.z < 0) { nrm.x = -nrm.x; nrm.z = -nrm.z; }   /* para o lado oposto ao centro da obra */
-      }
-      out.push({ id: p.id, tipo: tipo, chave: chave, base: base, marca: "", famId: txt(el.famId), tipoId: txt(el.tipoId), nome: nomeDe(el.famId),
-                 material: mat, larg: larg, alt: alt, peit: tipo === "janela" ? peit : null, base0: peit, folha: folha, fase: p.fase,
-                 x: fin(el.x) ? el.x : null, z: fin(el.z) ? el.z : null, nx: nrm.x, nz: nrm.z, esp: esp, hostId: el.host ? String(el.host.id) : "", texto: textoMedidas(tipo, folha ? folha.larg : larg, folha ? folha.alt : alt, peit),
-                 fora: !!fora, propria: el.marcaLote ? "" : txt(el.marca).trim(), doTipo: marcaDoTipo(estado, tipo, el, r) });
-    });
-    var porPeca = numeradaPorPeca(out);
-    out.forEach(function (q) { q.daPeca = porPeca ? q.propria : ""; q.digitada = (porPeca ? "" : q.propria) || q.doTipo; });   /* daPeca = o número só dela: Propriedades e etiqueta, nunca o quadro */
-    /* UM RÓTULO POR VÃO: duas esquadrias da mesma categoria no mesmo ponto da mesma parede (a janela e a peça por cima dela) saem como um vão só — fica a de maior área.
-       ⚠ Uma SOBRE a outra (a janela do térreo e a do 2º pavimento, numa parede de dois andares) são dois vãos (24/12/2026): a de cima sumia do quadro e ninguém a comprava.
-       Na planta sai a mais baixa, que é a que o corte pega. */
-    function mesmaAltura(a, b) {
-      if (!fin(a.alt) || !fin(b.alt)) return true;   /* sem medida avaliada não dá para dizer que são duas */
-      return Math.min(a.base0 + a.alt, b.base0 + b.alt) - Math.max(a.base0, b.base0) > 0.5 * Math.min(a.alt, b.alt);
-    }
-    var res = [], resto = [], naPlanta = opc.yMin != null && opc.yMax != null;
-    out.forEach(function (q, i) { q.ord = i; });
-    out.forEach(function (q) {
-      if (!q.fase) { resto.push(q); return; }
-      var dup = -1;
-      res.forEach(function (o, i) {
-        if (dup >= 0 || o.tipo !== q.tipo || o.x == null || q.x == null || Math.abs(o.x - q.x) >= 0.1 || Math.abs(o.z - q.z) >= 0.1 || o.hostId !== q.hostId) return;
-        if (mesmaAltura(o, q)) dup = i; else if (naPlanta) (o.base0 > q.base0 ? o : q).fora = true;
-      });
-      if (dup < 0) res.push(q); else if ((q.larg || 0) * (q.alt || 0) > (res[dup].larg || 0) * (res[dup].alt || 0)) { resto.push(res[dup]); res[dup] = q; } else resto.push(q);
-    });
-    /* a marca só depois de tirar o vão repetido: P01, J01… A Marca DIGITADA em Propriedades vale como está (24/12/2026): com um código só por esquadria na planta, ignorar o que
-       a pessoa escreveu sumiria com ele. `resto` = o que não sai na planta: a peça por cima do mesmo vão numera na vez dela (a folha já impressa a conta), a de fase que não é a
-       de agora numera por último, sem abrir buraco. */
-    function semZero(s) { return s.toUpperCase().replace(/^(\D+)0+(\d)/, "$1$2"); }   /* a "P1" digitada e a P01 automática são o mesmo código para quem lê a planta */
-    function dois(v) { return (v < 10 ? "0" : "") + v; }
-    function vez(q) { return !q.fase ? 2 : q.hostId ? 0 : 1; }   /* em parede; solta; fora da fase de agora */
-    var fila = out.slice().sort(function (a, b) { return vez(a) - vez(b) || a.ord - b.ord; }), nBase = {}, acab = {}, donoDig = {}, codDe = {};
-    fila.forEach(function (q) {
-      var kb = q.tipo + "|" + q.base, kc = q.tipo + "|" + q.chave;
-      if (!nBase[kb]) { nBase[kb] = ++n[q.tipo]; acab[kb] = []; }
-      if (acab[kb].indexOf(kc) < 0) acab[kb].push(kc);
-      if (q.digitada) { var sz = semZero(q.digitada); if (!donoDig[sz]) donoDig[sz] = { de: {}, como: q.digitada }; donoDig[sz].de[kc] = 1; }
-    });
-    /* livre = ninguém digitou este código em OUTRA esquadria; digitado nela mesma ("P1" na porta que já era a P01), a grafia da pessoa vale para todas as iguais */
-    function livre(cod, kc) { var d = donoDig[semZero(cod)]; return !d || !!d.de[kc]; }
-    Object.keys(nBase).forEach(function (kb) {
-      var pf = kb.charAt(0) === "p" ? "P" : "J", tp = kb.slice(0, kb.indexOf("|")), num = nBase[kb], letra = 0;
-      acab[kb].forEach(function (kc, i) {
-        var cod;
-        if (i === 0) { cod = pf + dois(num); while (!livre(cod, kc)) { num = ++n[tp]; cod = pf + dois(num); } }
-        else do { cod = pf + dois(num) + (letra < 26 ? "" : String.fromCharCode(64 + Math.floor(letra / 26))) + String.fromCharCode(65 + letra % 26); letra++; } while (!livre(cod, kc));
-        var d = donoDig[semZero(cod)]; codDe[kc] = d ? d.como : cod;
-      });
-    });
-    function numerar(q) { q.auto = codDe[q.tipo + "|" + q.chave] || ""; q.marca = q.digitada && semZero(q.digitada) !== semZero(q.auto) ? q.digitada : q.auto; }
-    res.forEach(numerar);
-    if (opc.todas) { resto.forEach(numerar); return res.concat(resto); }
-    return res.filter(function (q) { return !q.fora; });
-  }
-  /* O CÓDIGO DE CADA PORTA E JANELA, por id: { id: { marca, auto, daPeca, chave, folha } } — para o campo Marca (js/bimparam.js) e as pranchas executivas (js/arqmodelo.js) */
-  function codigos(estado, opc) {
-    var o = {}, r = {}; Object.keys(opc || {}).forEach(function (k) { if (k !== "yMin" && k !== "yMax") o[k] = opc[k]; }); o.todas = true;
-    esquadriasMarcadas(estado, o).forEach(function (q) { r[q.id] = { marca: q.marca, auto: q.auto, daPeca: q.daPeca, chave: q.tipo + "|" + q.chave, folha: q.folha }; });
-    return r;
-  }
-  /* P02 antes de P10; o código digitado ("PM-3") entra pela letra e depois pelo número */
-  function ordemMarca(a, b) {
-    var x = /^(\D*)(\d*)(.*)$/.exec(a), y = /^(\D*)(\d*)(.*)$/.exec(b);
-    if (x[1] !== y[1]) return x[1] < y[1] ? -1 : 1;
-    return (+x[2] || 0) - (+y[2] || 0) || (x[3] < y[3] ? -1 : x[3] > y[3] ? 1 : 0);
-  }
-  /* o que a planta 2D desenha: [{ marca, texto, centro: {x, z} em m do desenho, tipo }] — uma marca por vão, fora da parede; some o vão a demolir? não: A demolir também leva a marca */
-  function marcasPlanta(estado, opc) {
-    return esquadriasMarcadas(estado, opc).filter(function (q) { return q.x != null && q.z != null; }).map(function (q) {
-      return { id: q.id, marca: q.marca, daPeca: q.daPeca, texto: q.texto, tipo: q.tipo, centro: { x: q.x, z: q.z }, normal: { x: q.nx, z: q.nz }, esp: q.esp };
-    });
-  }
-  /* PORTAS E JANELAS (quadro de esquadrias): uma linha por marca — Marca, Tipo/descrição, Largura, Altura, Peitoril (janela), Quantidade e Material (cm). Largura e altura da porta: as
-     da folha, com o vão da parede escrito na descrição quando ele é maior. */
-  function tabelaEsquadrias(estado, opc) {
-    var l = esquadriasMarcadas(estado, opc), por = {}, ordem = [], medidas = {}, avisos = [];
-    l.forEach(function (q) {
-      /* a mesma marca digitada em duas medidas não vira uma linha só: o quadro diria que as duas são iguais */
-      var kq = [q.tipo, q.marca, q.chave].join("|"), km = q.marca.toUpperCase();
-      if (!por[kq]) { por[kq] = { marca: q.marca, tipo: q.tipo, nome: q.nome, larg: q.larg, alt: q.alt, peit: q.peit, folha: q.folha, material: q.material, qtd: 0, ids: [] }; ordem.push(kq); }
-      por[kq].qtd++; por[kq].ids.push(q.id);
-      if (medidas[km] == null) medidas[km] = q.chave;
-      else if (medidas[km] !== q.chave && medidas[km] !== true) { medidas[km] = true; avisos.push("A marca \"" + q.marca + "\" está em esquadrias diferentes: confira o campo Marca em Propriedades."); }
-    });
-    ordem.sort(function (a, b) { return por[a].tipo === por[b].tipo ? ordemMarca(por[a].marca, por[b].marca) : (por[a].tipo === "porta" ? -1 : 1); });   /* portas antes das janelas */
-    var grupos = ordem.map(function (m) { return por[m]; });
-    var linhas = grupos.map(function (g) {
-      var l = g.folha ? g.folha.larg : g.larg, a = g.folha ? g.folha.alt : g.alt, tipo = g.tipo === "porta" ? "Porta" : "Janela";
-      return [g.marca, (g.nome.toLowerCase().indexOf(tipo.toLowerCase()) === 0 ? "" : tipo + " ") + g.nome + (g.folha ? " (vão " + cmTxt(g.larg) + "×" + cmTxt(g.alt) + ")" : ""),
-              fin(l) ? cmTxt(l) : "s/ medida", fin(a) ? cmTxt(a) : "s/ medida", g.tipo === "janela" && fin(g.peit) ? cmTxt(g.peit) : "-", String(g.qtd), g.material || "informe"];
-    });
-    if (!linhas.length) linhas.push(["Nenhuma esquadria", "", "", "", "", "", ""]);
-    var n = { Existente: 0, Nova: 0, "A demolir": 0 }; l.forEach(function (p) { n[p.fase]++; });
-    var rec = recadoPorPeca(l); if (rec) avisos.push(rec);
-    return { titulo: "PORTAS E JANELAS", cabecalho: ["Marca", "Tipo / descrição", "Largura (cm)", "Altura (cm)", "Peitoril (cm)", "Quantidade", "Material"], linhas: linhas,
-             dados: { n: n, total: l.length, grupos: grupos, esquadrias: l }, avisos: avisos };
-  }
-  var TABELAS = { demolicao: tabelaDemolicao, construcao: tabelaConstrucao, esquadrias: tabelaEsquadrias };
-
-  /* ------------------------------------------------------------ orçamento: remoção do piso da reforma */
-  function servicoPiso(piso) {
-    var s = txt(piso).trim();
-    if (!s) return { codigo: null, motivo: "o ambiente não tem o acabamento do piso preenchido: sem o material não há composição de remoção — pendente" };
-    for (var i = 0; i < MAPA_PISO.length; i++) if (MAPA_PISO[i].re.test(s)) return { codigo: MAPA_PISO[i].codigo, unidade: MAPA_PISO[i].unidade, descricao: MAPA_PISO[i].descricao, fonte: "mapa" };
-    return { codigo: null, motivo: "piso \"" + s + "\": o mapa de remoção cobre cerâmica/porcelanato e madeira — escolha a composição à mão — pendente" };
-  }
-  /* o que o orçamento ganha na reforma: [{ id, rotulo, ambId, quantidade, unidade, codigo|null, descricao, motivo? }] */
-  function servicosOrc(estado, opc) {
-    if (!reforma(estado)) return [];
-    var Q = quantidadesAmb(estado, opc), out = [];
-    arr(estado.ambientes).forEach(function (a) {
-      if (!a || a.id == null || !pisoRemove(estado, a.id)) return;
-      var q = Q.porId[String(a.id)], nome = txt(a.nome) || "Ambiente", sv = servicoPiso(a.acabPiso);
-      var s = { id: "remover-piso:" + a.id, ambId: String(a.id), rotulo: "Remoção de piso existente — " + nome, quantidade: q && fin(q.areaPiso) ? q.areaPiso : 0, unidade: sv.unidade || "M2" };
-      if (!(q && q.estado === "delimitado" && fin(q.areaPiso))) { s.codigo = null; s.motivo = "ambiente não delimitado: sem área de piso — pendente"; }
-      else if (!sv.codigo) { s.codigo = null; s.motivo = sv.motivo; }
-      else { s.codigo = sv.codigo; s.descricao = sv.descricao; }
-      out.push(s);
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------ a folha */
-  /* legenda + notas + tabela de demolição, na coluna da direita da área de desenho (mm do canto da folha). Devolve blocos para o Prancha.normalizar. */
-  function blocosDaFolha(estado, area, opc) {
-    opc = opc || {};
-    var lg = legenda(estado, { incluirDrywall: opc.incluirDrywall, deps: opc.deps }), W = Math.max(40, Math.min(75, area.w * 0.22)), x = area.x + area.w - W, y = area.y + 4, blocos = [];
-    if (lg.itens.length) {
-      blocos.push({ tipo: "tabela", x: x, y: y, w: W, h: (lg.itens.length + 1) * 5, titulo: "LEGENDA", cabecalho: ["Convenção"],
-                    linhas: lg.itens.map(function (i) { return [i.rotulo]; }),
-                    amostras: lg.itens.map(function (i) { return { cor: i.cor, fill: i.fill, hachura: i.hachura, tracejado: i.tracejado }; }) });
-      y += (lg.itens.length + 1) * 5 + 10;
-    }
-    var notas = arr(opc.notas).length ? arr(opc.notas) : NOTAS_PADRAO, linhasN = ["NOTAS"];
-    notas.forEach(function (n, i) { linhasN.push((i + 1) + ". " + n); });
-    var alt = 2.2, hN = linhasN.length * 3.6 + 4;
-    blocos.push({ tipo: "texto", x: x, y: y, w: W, h: hN, alt: alt, linhas: linhasN });
-    y += hN + 6;
-    var td = tabelaDemolicao(estado, opc);
-    blocos.push({ tipo: "tabela", x: x, y: y, w: W, h: Math.max(10, (td.linhas.length + 1) * 5), titulo: td.titulo, cabecalho: td.cabecalho, linhas: td.linhas });
-    return { blocos: blocos, legenda: lg, demolicao: td };
-  }
-
-  var BimConstruirDemolir = {
-    FASES: FASES, ESTILOS: ESTILOS, ORDEM_LEGENDA: ORDEM_LEGENDA, NOTAS_PADRAO: NOTAS_PADRAO, MAPA_PISO: MAPA_PISO, FONTE: FONTE, TABELAS: TABELAS,
-    nomeFase: nomeFase, categoriaDe: categoriaDe, ehDrywall: ehDrywall, reforma: reforma, pisoRemove: pisoRemove, ambientesPiso: ambientesPiso,
-    pecasDaFase: pecasDaFase, estiloDe: estiloDe, opFase: opFase, opReforma: opReforma,
-    faseDe: function (estado, id, deps) { var p = pecasDaFase(estado, deps).filter(function (x) { return x.id === String(id); })[0]; return p ? p.fase : null; },
-    legenda: legenda, porAmbiente: porAmbiente, tabelaDemolicao: tabelaDemolicao, tabelaConstrucao: tabelaConstrucao, tabelaEsquadrias: tabelaEsquadrias, esquadriasMarcadas: esquadriasMarcadas, codigos: codigos, recadoPorPeca: recadoPorPeca, medidaFolha: medidaFolha, materialDe: materialDe, ordemMarca: ordemMarca, marcasPlanta: marcasPlanta, textoMedidas: textoMedidas,
-    servicoPiso: servicoPiso, servicosOrc: servicosOrc, blocosDaFolha: blocosDaFolha
-  };
-
-  global.BimConstruirDemolir = BimConstruirDemolir;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimConstruirDemolir;
+/*RA:31b8dcf25b96ff742c08cd13cff92802:d7182e2115004b916d4443a8d4cbad2d*/
+(function (a) {
+"use strict";
+function b(_, $) {
+if (a[_]) return a[_];
+if (typeof require === "function") { try { return require($); } catch (aa) {} }
+return null;
+}
+function c(_) { return Array.isArray(_) ? _ : []; }
+function d(_) { return _ == null ? "" : String(_); }
+function e(_) { return typeof _ === "number" && isFinite(_); }
+function f(_) { return Math.round(_ * 100) / 100; }
+function g(_) { return f(_).toFixed(2).replace(".", ","); }
+var h = ["Existente", "Nova", "A demolir"];
+var i = "SINAPI 06/2026 (data/sinapi-MG-2026-06.json) — conferido em tools/test-construir-demolir.js";
+var j = {
+existente: { rotulo: "Existente a manter", cor: "#6b6b6b", fill: "#bdbdbd", hachura: null, tracejado: null, desenha: true },
+demolir_parede: { rotulo: "Parede a demolir", cor: "#1f8a3b", fill: "none", hachura: null, tracejado: [1.5, 1], desenha: true },
+nova_alvenaria: { rotulo: "Alvenaria nova", cor: "#d00000", fill: "#d00000", hachura: null, tracejado: null, desenha: true },
+nova_drywall: { rotulo: "Drywall novo", cor: "#d00000", fill: "none", hachura: "drywall", tracejado: null, desenha: false },
+piso_remover: { rotulo: "Piso a remover", cor: "#333333", fill: "none", hachura: "diagonal", tracejado: null, desenha: true },
+revestimento_remover: { rotulo: "Revestimento / louça a remover", cor: "#0b5fff", fill: "none", hachura: "azul", tracejado: null, desenha: false }
+};
+var k = ["existente", "demolir_parede", "nova_alvenaria", "nova_drywall", "piso_remover", "revestimento_remover"];
+var l = [
+"Impermeabilizar todas as áreas molhadas.",
+"Conferir todas as medidas no local antes da execução.",
+"Os elementos a demolir só serão retirados após a verificação de que não são estruturais.",
+"O entulho da demolição será removido e destinado conforme a legislação local."
+];
+var m = [
+{ re: /cer[aâ]mic|porcelanat|azulej/i, codigo: "97633", unidade: "M2", descricao: "DEMOLIÇÃO DE REVESTIMENTO CERÂMICO, DE FORMA MANUAL, SEM REAPROVEITAMENTO. AF_09/2023" },
+{ re: /madeira|assoalho|tabua|taco/i, codigo: "97643", unidade: "M2", descricao: "REMOÇÃO DE PISO DE MADEIRA (ASSOALHO E BARROTE), DE FORMA MANUAL, SEM REAPROVEITAMENTO. AF_09/2023" }
+];
+function n(_) {
+if (_ === "existente") return "Existente";
+if (_ === "demolido") return "A demolir";
+if (_ === "novo" || _ === "temporario") return "Nova";
+return null;
+}
+function o(_, $) {
+var aa = b("BimFases", "./bimfases.js"); if (!aa) return [];
+$ = p($);
+var ba = aa.classificar(_ || {}, undefined, $);
+return aa.pecas(_ || {}, $).map(function (ca) {
+var da = ba.porId[ca.id];
+return { id: ca.id, origem: ca.origem, categoria: s(ca), el: ca.el, status: da, fase: n(da) };
+});
+}
+function p(_) {
+if (_ && typeof _.categoriaFam === "function") return _;
+var $ = b("FamiliasRA", "./familiasra.js"), aa = {}, ba = {};
+Object.keys(_ || {}).forEach(function (ca) { aa[ca] = _[ca]; });
+aa.categoriaFam = function (ca) { if (!ba.hasOwnProperty(ca)) { var da = $ && $.obter ? $.obter(ca, true) : null; ba[ca] = da ? da.categoria : null; } return ba[ca]; };
+return aa;
+}
+var q = /bacia|vaso|lavat[oó]rio|\bpia\b|cuba|tanque|bidet|mict[oó]rio|chuveiro|loucas?\b/i;
+var r = /drywall|dry-wall|gesso acartonado|placa de gesso|steel ?frame/i;
+function s(_) {
+var $ = _.el || {};
+if (_.origem === "caixa" && (_.categoria === "parede" || $.tipo === "parede")) return "parede";
+if (_.origem === "familia") {
+if (_.categoria === "porta" || _.categoria === "janela") return _.categoria;
+if (q.test(d($.famId) + " " + d($.tipoId))) return "louca";
+}
+return "outro";
+}
+function t(_) { return r.test(JSON.stringify((_ && _.tipoParede) || "") + " " + d(_ && _.material)); }
+function u(_) {
+var $ = _ && _.categoria, aa = _ && _.fase;
+if (!aa) return null;
+if ($ === "parede" || $ === "porta" || $ === "janela") {
+if (aa === "Existente") return "existente";
+if (aa === "A demolir") return "demolir_parede";
+return $ === "parede" && t(_.el) ? "nova_drywall" : "nova_alvenaria";
+}
+if ($ === "louca") return aa === "A demolir" ? "revestimento_remover" : null;
+return null;
+}
+function v(_) { return !!(_ && _.fases && _.fases.reforma === true); }
+function w(_, $) {
+if (!v(_)) return false;
+return c(_.fases.pisoManter).map(String).indexOf(String($)) < 0;
+}
+function x(_) {
+return c(_ && _.ambientes).filter(function ($) { return $ && $.id != null; })
+.map(function ($) { return { id: String($.id), nome: d($.nome) || "Ambiente", remover: w(_, $.id), piso: d($.acabPiso) }; });
+}
+function y(_, $, aa) {
+var ba = b("BimFases", "./bimfases.js"); if (!ba) return { ok: false, motivo: "Motor de fases não carregado." };
+var ca = { reforma: !!$ };
+if (Array.isArray(aa)) ca.pisoManter = aa;
+return ba.opFases(ba.lista(_), ca);
+}
+function z(_, $, aa, ba) {
+var ca = b("BimFases", "./bimfases.js"); if (!ca) return { ok: false, motivo: "Motor de fases não carregado." };
+var da = ca.lista(_);
+if (h.indexOf(aa) < 0) return { ok: false, motivo: "Fase inválida: " + aa + "." };
+if (da.length < 2) return { ok: false, motivo: "O projeto tem uma fase só: crie a fase \"Construção nova\" em Gerenciar › Fases." };
+var ea = ca.faseNova(da), fa = da[0], ga = {};
+ca.pecas(_, ba).forEach(function (ka) { ga[ka.id] = ka; });
+var ha = c($).map(String).filter(function (ka) { return ga[ka]; });
+if (!ha.length) return { ok: false, motivo: "Selecione peças que tenham fase (parede, porta, janela, louça…)." };
+var ia = aa === "Existente" ? { faseCriada: fa, faseDemolida: ca.NENHUM } : (aa === "Nova" ? { faseCriada: ea, faseDemolida: ca.NENHUM } : { faseCriada: fa, faseDemolida: ea });
+var ja = ha.map(function (ka) { return { op: "marcar", id: ka, faseCriada: ia.faseCriada, faseDemolida: ia.faseDemolida }; });
+return { ok: true, op: ja.length === 1 ? ja[0] : { op: "lote", id: "fase-" + ha.join("-").slice(0, 40), origem: "fase", ops: ja }, ids: ha };
+}
+function A(_, $) {
+$ = $ || {};
+var aa = o(_, $.deps), ba = {};
+aa.forEach(function (da) { var ea = u(da); if (ea) ba[ea] = (ba[ea] || 0) + 1; });
+c(_ && _.ambientes).forEach(function (da) { if (da && da.id != null && w(_, da.id)) ba.piso_remover = (ba.piso_remover || 0) + 1; });
+var ca = k.filter(function (da) { return ba[da] && ($.incluirDrywall !== false || da !== "nova_drywall"); }).map(function (da) {
+var ea = j[da]; return { chave: da, rotulo: ea.rotulo, cor: ea.cor, fill: ea.fill, hachura: ea.hachura, tracejado: !!ea.tracejado, n: ba[da] };
+});
+return { itens: ca, presentes: ca.map(function (da) { return da.chave; }) };
+}
+function B(_, $) {
+var aa = b("BimAcabamento", "./bimacabamento.js"); if (!aa) return { porId: {} };
+$ = $ || {};
+return aa.quantidades(_, { avaliarFam: $.avaliarFam, vaos: $.vaos, forroDe: $.forroDe, niveis: $.niveis });
+}
+function C(_, $, aa) {
+var ba = false;
+for (var ca = 0, da = _.length - 1; ca < _.length; da = ca++) {
+var ea = _[ca], fa = _[da];
+if (((ea.z > aa) !== (fa.z > aa)) && ($ < (fa.x - ea.x) * (aa - ea.z) / ((fa.z - ea.z) || 1e-12) + ea.x)) ba = !ba;
+}
+return ba;
+}
+function D(_, $, aa) {
+var ba = _ && _.calc; if (!ba || ba.estado !== "delimitado" || c(ba.contorno).length < 3) return false;
+if (!C(ba.contorno, $, aa)) return false;
+return !c(ba.furos).some(function (ca) { return c(ca).length >= 3 && C(ca, $, aa); });
+}
+function E(_, $, aa) {
+var ba = b("BimEdit", "./bimedit.js"), ca = {};
+try { ca = ba && ba.vaosDasParedes && $ && $.avaliarFam ? ba.vaosDasParedes(_, $.avaliarFam) : {}; } catch (ha) { ca = {}; }
+var da = c(_ && _.ambientes), ea = {}, fa = 0, ga = 0;
+aa.forEach(function (ha) {
+if (ha.categoria !== "parede" || ha.fase !== "A demolir" || !ha.el) return;
+var ia = ha.el, ja = +ia.comprimento, ka = +ia.altura;
+if (!(ja > 0) || !(ka > 0)) return;
+var la = ja * ka;
+try { var ma = ba && ba.medidasDe ? ba.medidasDe(ia, ca[ia.id] ? ca[ia.id].areaVaos : 0, true) : null; if (ma && e(ma.area) && ma.area >= 0) la = ma.area; } catch (Aa) {}
+var na = +ia.rotY || 0, oa = Math.cos(na), pa = -Math.sin(na), qa = -pa, ra = oa, sa = +ia.cx || 0, ta = +ia.cz || 0;
+var ua = (+ia.espessura || 0.15) / 2 + 0.1, va = (+ia.cy || 0) - ka / 2;
+var wa = [[sa, ta], [sa + qa * ua, ta + ra * ua], [sa - qa * ua, ta - ra * ua]];
+var xa = da.filter(function (Aa) { var Ba = Aa && Aa.calc; return Ba && (!e(Ba.base) || (va > Ba.base - 0.6 && va < (e(Ba.topo) ? Ba.topo : Ba.base + 3) - 0.1)); });
+var ya = null;
+for (var za = 0; za < wa.length && !ya; za++) ya = xa.filter(function (Aa) { return D(Aa, wa[za][0], wa[za][1]); })[0] || null;
+if (ya) ea[String(ya.id)] = (ea[String(ya.id)] || 0) + la; else { fa += la; ga++; }
+});
+return { por: ea, fora: fa, nFora: ga };
+}
+function F(_, $) {
+var aa = B(_, $), ba = {}, ca = {}, da = {};
+var ea = o(_, $ && $.deps), fa = E(_, $, ea);
+ea.forEach(function (ia) { if (ia.categoria === "parede") { ba[ia.id] = ia.fase; ca[ia.id] = ia.el; da[ia.id] = t(ia.el); } });
+var ga = [], ha = [];
+c(_ && _.ambientes).forEach(function (ia) {
+if (!ia || ia.id == null) return;
+var ja = aa.porId[String(ia.id)];
+var ka = { id: String(ia.id), nome: d(ia.nome) || "Ambiente", delimitado: !!(ja && ja.estado === "delimitado"), demolirParede: 0, novaAlvenaria: 0, novaDrywall: 0, pisoRemover: 0, areaPiso: 0 };
+if (!ka.delimitado) { ha.push("Ambiente \"" + ka.nome + "\" não delimitado: sem quantidade (feche a região com paredes)."); ga.push(ka); return; }
+c(ja.lados).forEach(function (la) {
+if (la.tipo !== "parede" || !e(la.area) || la.duplicado) return;
+var ma = ba[String(la.id)];
+if (ma === "Nova") { if (da[String(la.id)]) ka.novaDrywall += la.area; else ka.novaAlvenaria += la.area; }
+});
+ka.demolirParede = fa.por[ka.id] || 0;
+ka.areaPiso = e(ja.areaPiso) ? ja.areaPiso : 0;
+if (w(_, ia.id)) ka.pisoRemover = ka.areaPiso;
+ga.push(ka);
+});
+return { ambientes: ga, avisos: ha, demolirFora: fa.fora, demolirForaN: fa.nFora };
+}
+function G(_, $) { return _.reduce(function (aa, ba) { return aa + (ba[$] || 0); }, 0); }
+function H(_, $) {
+var aa = F(_, $), ba = aa.ambientes.filter(function (ga) { return ga.delimitado && (ga.demolirParede > 0 || ga.pisoRemover > 0); });
+var ca = ba.map(function (ga) { return [ga.nome, g(ga.demolirParede), g(ga.pisoRemover)]; });
+var da = aa.demolirFora > 0.005 ? aa.demolirFora : 0;
+if (da) ca.push(["Fora dos ambientes (muro, fachada)", g(da), "0,00"]);
+var ea = G(ba, "demolirParede") + da, fa = G(ba, "pisoRemover");
+if (!ca.length) ca.push(["Nada a demolir", "0,00", "0,00"]); else ca.push(["TOTAL", g(ea), g(fa)]);
+return { titulo: "QUADRO DE DEMOLIÇÃO", cabecalho: ["Ambiente", "Parede a demolir (m²)", "Piso a remover (m²)"], linhas: ca,
+dados: { ambientes: ba, foraParede: f(da), totalParede: f(ea), totalPiso: f(fa) }, avisos: aa.avisos };
+}
+function I(_, $) {
+var aa = F(_, $), ba = aa.ambientes.filter(function (fa) { return fa.delimitado && (fa.novaAlvenaria > 0 || fa.novaDrywall > 0); });
+var ca = ba.map(function (fa) { return [fa.nome, g(fa.novaAlvenaria), g(fa.novaDrywall)]; });
+var da = G(ba, "novaAlvenaria"), ea = G(ba, "novaDrywall");
+if (!ca.length) ca.push(["Nada a construir", "0,00", "0,00"]); else ca.push(["TOTAL", g(da), g(ea)]);
+return { titulo: "QUADRO DE CONSTRUÇÃO", cabecalho: ["Ambiente", "Alvenaria nova (m²)", "Drywall novo (m²)"], linhas: ca,
+dados: { ambientes: ba, totalAlvenaria: f(da), totalDrywall: f(ea) }, avisos: aa.avisos };
+}
+function J(_) { return String(Math.round(_ * 100)); }
+function K(_, $, aa, ba) {
+if (!e($) || !e(aa)) return "";
+return J($) + "×" + J(aa) + (_ === "janela" ? "/" + J(e(ba) ? ba : 0) : "");
+}
+function L(_, $, aa, ba) {
+var ca = $ && $.valores, da = ca ? +ca.Largura : NaN, ea = ca ? +ca.Altura : NaN;
+if (_ !== "porta" || !e(da) || !e(ea) || !e(aa) || !e(ba) || da <= 0 || ea <= 0) return null;
+if (da > aa + 0.001 || ea > ba + 0.001 || aa - da > 0.3 || ba - ea > 0.3) return null;
+return aa - da < 0.001 && ba - ea < 0.001 ? null : { larg: da, alt: ea };
+}
+function M(_, $) {
+var aa = {}, ba = $ || {}, ca = b("EsquadriaReal", "./esquadriareal.js"), da = null;
+try { da = _ && _.esquadria && ca && ca.solidos ? ca.solidos(_) : null; } catch (ia) { da = null; }
+if (!da && _ && Array.isArray(_.solidos)) da = _.solidos;
+[(_ && _.valores) || {}, ba.$tipo || {}, ba].forEach(function (ia, ja) { if (ja !== 1 || !(_ && _.valores)) Object.keys(ia).forEach(function (ka) { if (/^Material_/.test(ka) && typeof ia[ka] === "string" && ia[ka].trim()) aa[ka] = ia[ka].trim(); }); });
+function ea(ia) { return ia.charAt(0).toLowerCase() + ia.slice(1); }
+var fa = aa.Material_folha || "", ga = aa.Material_vidro || "", ha;
+if (/^vidro/i.test(fa)) { ga = fa; fa = ""; }
+if (ga && da && !da.some(function (ia) { return ia && ia.material === ga; })) ga = "";
+ha = fa || aa.Material_marco || aa.Material_batente || "";
+if (!ha) return ga;
+return ha + (fa && aa.Material_batente && aa.Material_batente !== fa ? ", batente em " + ea(aa.Material_batente) : "") + (ga ? " e " + ea(ga) : "");
+}
+function N(_, $, aa, ba) {
+var ca = c(_ && _.projeto && _.projeto.tipos && _.projeto.tipos[$]); if (!ca.length) return "";
+var da = b("BimParam", "./bimparam.js"), ea = da && da.tipoIdDe ? da.tipoIdDe(aa, $, ba) : null, fa;
+for (fa = 0; fa < ca.length; fa++) if (ca[fa] && String(ca[fa].id) === String(ea)) return d(ca[fa].valores && ca[fa].valores.marcaTipo).trim();
+return "";
+}
+function O(_) {
+var $ = {}, aa = 0, ba = 0;
+_.forEach(function (ca) { if (ca.propria) { var da = ca.tipo + "|" + ca.chave; ($[da] = $[da] || []).push(ca.propria.toUpperCase()); } });
+Object.keys($).forEach(function (ca) { var da = {}, ea = 0; $[ca].forEach(function (fa) { if (!da[fa]) { da[fa] = 1; ea++; } }); aa += ea - 1; ba += $[ca].length - ea; });
+return aa > ba;
+}
+function P(_) {
+var $ = _.filter(function (aa) { return aa.daPeca; }); if (!$.length) return "";
+return "As portas e janelas têm número próprio (" + $[0].daPeca + ($.length > 1 ? ", " + $[1].daPeca + ($.length > 2 ? "…" : "") : "") + "): o quadro junta as iguais pelo código do modelo (" + $[0].marca + "), e o número de cada uma continua em Propriedades e na etiqueta.";
+}
+function Q(_, $) {
+$ = $ || {};
+var aa = $.avaliarFam || ($.deps && $.deps.avaliarFam) || null;
+var ba = o(_, $.deps), ca = {}, da = 0, ea = 0, fa = 0;
+ba.forEach(function (Aa) { if (Aa.categoria === "parede" && e(Aa.el.cx) && e(Aa.el.cz)) { ca[Aa.id] = Aa.el; da++; ea += Aa.el.cx; fa += Aa.el.cz; } });
+if (da) { ea /= da; fa /= da; }
+var ga = { porta: 0, janela: 0 }, ha = [], ia = {}, ja = b("FamiliasRA", "./familiasra.js");
+function ka(Aa) {
+if (!ia.hasOwnProperty(Aa)) { var Ba = null; try { Ba = ja && ja.obter ? ja.obter(Aa, true) : null; } catch (Ca) { Ba = null; } ia[Aa] = d(Ba && Ba.nome) || d(Aa); }
+return ia[Aa];
+}
+ba.forEach(function (Aa) {
+if (Aa.categoria !== "porta" && Aa.categoria !== "janela") return;
+var Ba = Aa.el || {}, Ca = Aa.categoria, Da = null, Ea = Ba.host ? ca[String(Ba.host.id)] : null;
+var Fa = $.yMin != null && $.yMax != null && Ea && e(Ea.cy) && e(Ea.altura) && (Ea.cy - Ea.altura / 2 < $.yMin || Ea.cy - Ea.altura / 2 > $.yMax);
+try {
+var Ga = typeof aa === "function" ? aa(Ba.famId, Ba.tipoId, Ba.inst) : null; Da = Ga && Ga.abertura && Ga.abertura.largura > 0 ? Ga.abertura : null;
+if (!Da && Ga && Ga.caixa && e(Ga.caixa.x0) && e(Ga.caixa.x1) && e(Ga.caixa.y0) && e(Ga.caixa.y1)) {
+var Ha = Math.max(Ga.caixa.x1 - Ga.caixa.x0, e(Ga.caixa.z0) && e(Ga.caixa.z1) ? Ga.caixa.z1 - Ga.caixa.z0 : 0), Ia = Math.max(0, Ga.caixa.y0), Ja = Ga.caixa.y1 - Ia;
+if (Ha > 0 && Ja > 0) Da = { largura: Ha, altura: Ja, peitoril: Ia };
+}
+} catch (Ta) { Da = null; }
+var Ka = Da ? Da.largura : null, La = Da ? Da.altura : null, Ma = Da ? (e(Da.peitoril) ? Da.peitoril : 0) : null, Na = L(Ca, Ga, Ka, La);
+if (Da && Ea && e(Ea.altura) && Ea.altura > 0 && Ma + La > Ea.altura + 0.02) { La = Math.max(0.05, Ea.altura - Ma); if (Na && Na.alt > La) Na = null; }
+var Oa = M(Ga, Ba.inst), Pa = [d(Ba.famId), d(Ba.tipoId), Ka, La, Ma].join("|"), Qa = Pa + "|" + Oa;
+var Ra = { x: 0, z: 0 }, Sa = Ea && e(Ea.espessura) ? Ea.espessura : 0.15;
+if (Ea && e(Ea.rotY)) {
+Ra = { x: Math.sin(Ea.rotY), z: Math.cos(Ea.rotY) };
+if ((Ba.x - ea) * Ra.x + (Ba.z - fa) * Ra.z < 0) { Ra.x = -Ra.x; Ra.z = -Ra.z; }
+}
+ha.push({ id: Aa.id, tipo: Ca, chave: Qa, base: Pa, marca: "", famId: d(Ba.famId), tipoId: d(Ba.tipoId), nome: ka(Ba.famId),
+material: Oa, larg: Ka, alt: La, peit: Ca === "janela" ? Ma : null, base0: Ma, folha: Na, fase: Aa.fase,
+x: e(Ba.x) ? Ba.x : null, z: e(Ba.z) ? Ba.z : null, nx: Ra.x, nz: Ra.z, esp: Sa, hostId: Ba.host ? String(Ba.host.id) : "", texto: K(Ca, Na ? Na.larg : Ka, Na ? Na.alt : La, Ma),
+fora: !!Fa, propria: Ba.marcaLote ? "" : d(Ba.marca).trim(), doTipo: N(_, Ca, Ba, Ga) });
+});
+var la = O(ha);
+ha.forEach(function (Aa) { Aa.daPeca = la ? Aa.propria : ""; Aa.digitada = (la ? "" : Aa.propria) || Aa.doTipo; });
+function ma(Aa, Ba) {
+if (!e(Aa.alt) || !e(Ba.alt)) return true;
+return Math.min(Aa.base0 + Aa.alt, Ba.base0 + Ba.alt) - Math.max(Aa.base0, Ba.base0) > 0.5 * Math.min(Aa.alt, Ba.alt);
+}
+var na = [], oa = [], pa = $.yMin != null && $.yMax != null;
+ha.forEach(function (Aa, Ba) { Aa.ord = Ba; });
+ha.forEach(function (Aa) {
+if (!Aa.fase) { oa.push(Aa); return; }
+var Ba = -1;
+na.forEach(function (Ca, Da) {
+if (Ba >= 0 || Ca.tipo !== Aa.tipo || Ca.x == null || Aa.x == null || Math.abs(Ca.x - Aa.x) >= 0.1 || Math.abs(Ca.z - Aa.z) >= 0.1 || Ca.hostId !== Aa.hostId) return;
+if (ma(Ca, Aa)) Ba = Da; else if (pa) (Ca.base0 > Aa.base0 ? Ca : Aa).fora = true;
+});
+if (Ba < 0) na.push(Aa); else if ((Aa.larg || 0) * (Aa.alt || 0) > (na[Ba].larg || 0) * (na[Ba].alt || 0)) { oa.push(na[Ba]); na[Ba] = Aa; } else oa.push(Aa);
+});
+function qa(Aa) { return Aa.toUpperCase().replace(/^(\D+)0+(\d)/, "$1$2"); }
+function ra(Aa) { return (Aa < 10 ? "0" : "") + Aa; }
+function sa(Aa) { return !Aa.fase ? 2 : Aa.hostId ? 0 : 1; }
+var ta = ha.slice().sort(function (Aa, Ba) { return sa(Aa) - sa(Ba) || Aa.ord - Ba.ord; }), ua = {}, va = {}, wa = {}, xa = {};
+ta.forEach(function (Aa) {
+var Ba = Aa.tipo + "|" + Aa.base, Ca = Aa.tipo + "|" + Aa.chave;
+if (!ua[Ba]) { ua[Ba] = ++ga[Aa.tipo]; va[Ba] = []; }
+if (va[Ba].indexOf(Ca) < 0) va[Ba].push(Ca);
+if (Aa.digitada) { var Da = qa(Aa.digitada); if (!wa[Da]) wa[Da] = { de: {}, como: Aa.digitada }; wa[Da].de[Ca] = 1; }
+});
+function ya(Aa, Ba) { var Ca = wa[qa(Aa)]; return !Ca || !!Ca.de[Ba]; }
+Object.keys(ua).forEach(function (Aa) {
+var Ba = Aa.charAt(0) === "p" ? "P" : "J", Ca = Aa.slice(0, Aa.indexOf("|")), Da = ua[Aa], Ea = 0;
+va[Aa].forEach(function (Fa, Ga) {
+var Ha;
+if (Ga === 0) { Ha = Ba + ra(Da); while (!ya(Ha, Fa)) { Da = ++ga[Ca]; Ha = Ba + ra(Da); } }
+else do { Ha = Ba + ra(Da) + (Ea < 26 ? "" : String.fromCharCode(64 + Math.floor(Ea / 26))) + String.fromCharCode(65 + Ea % 26); Ea++; } while (!ya(Ha, Fa));
+var Ia = wa[qa(Ha)]; xa[Fa] = Ia ? Ia.como : Ha;
+});
+});
+function za(Aa) { Aa.auto = xa[Aa.tipo + "|" + Aa.chave] || ""; Aa.marca = Aa.digitada && qa(Aa.digitada) !== qa(Aa.auto) ? Aa.digitada : Aa.auto; }
+na.forEach(za);
+if ($.todas) { oa.forEach(za); return na.concat(oa); }
+return na.filter(function (Aa) { return !Aa.fora; });
+}
+function R(_, $) {
+var aa = {}, ba = {}; Object.keys($ || {}).forEach(function (ca) { if (ca !== "yMin" && ca !== "yMax") aa[ca] = $[ca]; }); aa.todas = true;
+Q(_, aa).forEach(function (ca) { ba[ca.id] = { marca: ca.marca, auto: ca.auto, daPeca: ca.daPeca, chave: ca.tipo + "|" + ca.chave, folha: ca.folha }; });
+return ba;
+}
+function S(_, $) {
+var aa = /^(\D*)(\d*)(.*)$/.exec(_), ba = /^(\D*)(\d*)(.*)$/.exec($);
+if (aa[1] !== ba[1]) return aa[1] < ba[1] ? -1 : 1;
+return (+aa[2] || 0) - (+ba[2] || 0) || (aa[3] < ba[3] ? -1 : aa[3] > ba[3] ? 1 : 0);
+}
+function T(_, $) {
+return Q(_, $).filter(function (aa) { return aa.x != null && aa.z != null; }).map(function (aa) {
+return { id: aa.id, marca: aa.marca, daPeca: aa.daPeca, texto: aa.texto, tipo: aa.tipo, centro: { x: aa.x, z: aa.z }, normal: { x: aa.nx, z: aa.nz }, esp: aa.esp };
+});
+}
+function U(_, $) {
+var aa = Q(_, $), ba = {}, ca = [], da = {}, ea = [];
+aa.forEach(function (ja) {
+var ka = [ja.tipo, ja.marca, ja.chave].join("|"), la = ja.marca.toUpperCase();
+if (!ba[ka]) { ba[ka] = { marca: ja.marca, tipo: ja.tipo, nome: ja.nome, larg: ja.larg, alt: ja.alt, peit: ja.peit, folha: ja.folha, material: ja.material, qtd: 0, ids: [] }; ca.push(ka); }
+ba[ka].qtd++; ba[ka].ids.push(ja.id);
+if (da[la] == null) da[la] = ja.chave;
+else if (da[la] !== ja.chave && da[la] !== true) { da[la] = true; ea.push("A marca \"" + ja.marca + "\" está em esquadrias diferentes: confira o campo Marca em Propriedades."); }
+});
+ca.sort(function (ja, ka) { return ba[ja].tipo === ba[ka].tipo ? S(ba[ja].marca, ba[ka].marca) : (ba[ja].tipo === "porta" ? -1 : 1); });
+var fa = ca.map(function (ja) { return ba[ja]; });
+var ga = fa.map(function (ja) {
+var ka = ja.folha ? ja.folha.larg : ja.larg, la = ja.folha ? ja.folha.alt : ja.alt, ma = ja.tipo === "porta" ? "Porta" : "Janela";
+return [ja.marca, (ja.nome.toLowerCase().indexOf(ma.toLowerCase()) === 0 ? "" : ma + " ") + ja.nome + (ja.folha ? " (vão " + J(ja.larg) + "×" + J(ja.alt) + ")" : ""),
+e(ka) ? J(ka) : "s/ medida", e(la) ? J(la) : "s/ medida", ja.tipo === "janela" && e(ja.peit) ? J(ja.peit) : "-", String(ja.qtd), ja.material || "informe"];
+});
+if (!ga.length) ga.push(["Nenhuma esquadria", "", "", "", "", "", ""]);
+var ha = { Existente: 0, Nova: 0, "A demolir": 0 }; aa.forEach(function (ja) { ha[ja.fase]++; });
+var ia = P(aa); if (ia) ea.push(ia);
+return { titulo: "PORTAS E JANELAS", cabecalho: ["Marca", "Tipo / descrição", "Largura (cm)", "Altura (cm)", "Peitoril (cm)", "Quantidade", "Material"], linhas: ga,
+dados: { n: ha, total: aa.length, grupos: fa, esquadrias: aa }, avisos: ea };
+}
+var V = { demolicao: H, construcao: I, esquadrias: U };
+function W(_) {
+var $ = d(_).trim();
+if (!$) return { codigo: null, motivo: "o ambiente não tem o acabamento do piso preenchido: sem o material não há composição de remoção — pendente" };
+for (var aa = 0; aa < m.length; aa++) if (m[aa].re.test($)) return { codigo: m[aa].codigo, unidade: m[aa].unidade, descricao: m[aa].descricao, fonte: "mapa" };
+return { codigo: null, motivo: "piso \"" + $ + "\": o mapa de remoção cobre cerâmica/porcelanato e madeira — escolha a composição à mão — pendente" };
+}
+function X(_, $) {
+if (!v(_)) return [];
+var aa = B(_, $), ba = [];
+c(_.ambientes).forEach(function (ca) {
+if (!ca || ca.id == null || !w(_, ca.id)) return;
+var da = aa.porId[String(ca.id)], ea = d(ca.nome) || "Ambiente", fa = W(ca.acabPiso);
+var ga = { id: "remover-piso:" + ca.id, ambId: String(ca.id), rotulo: "Remoção de piso existente — " + ea, quantidade: da && e(da.areaPiso) ? da.areaPiso : 0, unidade: fa.unidade || "M2" };
+if (!(da && da.estado === "delimitado" && e(da.areaPiso))) { ga.codigo = null; ga.motivo = "ambiente não delimitado: sem área de piso — pendente"; }
+else if (!fa.codigo) { ga.codigo = null; ga.motivo = fa.motivo; }
+else { ga.codigo = fa.codigo; ga.descricao = fa.descricao; }
+ba.push(ga);
+});
+return ba;
+}
+function Y(_, $, aa) {
+aa = aa || {};
+var ba = A(_, { incluirDrywall: aa.incluirDrywall, deps: aa.deps }), ca = Math.max(40, Math.min(75, $.w * 0.22)), da = $.x + $.w - ca, ea = $.y + 4, fa = [];
+if (ba.itens.length) {
+fa.push({ tipo: "tabela", x: da, y: ea, w: ca, h: (ba.itens.length + 1) * 5, titulo: "LEGENDA", cabecalho: ["Convenção"],
+linhas: ba.itens.map(function (la) { return [la.rotulo]; }),
+amostras: ba.itens.map(function (la) { return { cor: la.cor, fill: la.fill, hachura: la.hachura, tracejado: la.tracejado }; }) });
+ea += (ba.itens.length + 1) * 5 + 10;
+}
+var ga = c(aa.notas).length ? c(aa.notas) : l, ha = ["NOTAS"];
+ga.forEach(function (la, ma) { ha.push((ma + 1) + ". " + la); });
+var ia = 2.2, ja = ha.length * 3.6 + 4;
+fa.push({ tipo: "texto", x: da, y: ea, w: ca, h: ja, alt: ia, linhas: ha });
+ea += ja + 6;
+var ka = H(_, aa);
+fa.push({ tipo: "tabela", x: da, y: ea, w: ca, h: Math.max(10, (ka.linhas.length + 1) * 5), titulo: ka.titulo, cabecalho: ka.cabecalho, linhas: ka.linhas });
+return { blocos: fa, legenda: ba, demolicao: ka };
+}
+var Z = {
+FASES: h, ESTILOS: j, ORDEM_LEGENDA: k, NOTAS_PADRAO: l, MAPA_PISO: m, FONTE: i, TABELAS: V,
+nomeFase: n, categoriaDe: s, ehDrywall: t, reforma: v, pisoRemove: w, ambientesPiso: x,
+pecasDaFase: o, estiloDe: u, opFase: z, opReforma: y,
+faseDe: function (_, $, aa) { var ba = o(_, aa).filter(function (ca) { return ca.id === String($); })[0]; return ba ? ba.fase : null; },
+legenda: A, porAmbiente: F, tabelaDemolicao: H, tabelaConstrucao: I, tabelaEsquadrias: U, esquadriasMarcadas: Q, codigos: R, recadoPorPeca: P, medidaFolha: L, materialDe: M, ordemMarca: S, marcasPlanta: T, textoMedidas: K,
+servicoPiso: W, servicosOrc: X, blocosDaFolha: Y
+};
+a.BimConstruirDemolir = Z;
+if (typeof module !== "undefined" && module.exports) module.exports = Z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

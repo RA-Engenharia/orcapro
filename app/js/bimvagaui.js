@@ -1,71 +1,60 @@
-/* =====================================================================
- * bimvagaui.js — a ferramenta VAGA DE ESTACIONAMENTO na tela (motor:
- * js/bimvaga.js). Armada pelo js/bimsubferramenta.js: a barra de opções tem
- * largura, comprimento, ângulo e o próximo número; cada clique na planta ou no
- * piso (3D) põe uma vaga e o número anda sozinho. Um Ctrl+Z por vaga.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var SUB = "vaga", CMD = "vaga-estacionamento";
-  var barra = { largura: 2.5, comprimento: 5, angulo: 0 }, numeroDigitado = null, seq = 0;
-
-  function A() { return global.BimVaga; }
-  function B() { return global.BIM; }
-  function estado() { try { return B().editarEstado().estado; } catch (e) { return null; } }
-  function status(t) { if (global.BimSubFerr) global.BimSubFerr.status(t); }
-  function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function proximo() { return numeroDigitado != null ? numeroDigitado : A().proximoNumero(estado()); }
-  function base() { var y = B().baseEdicao ? B().baseEdicao() : 0; return isFinite(y) && y != null ? y : 0; }
-
-  function dica() { return "Vaga " + proximo() + ": clique onde fica o centro dela (medidas e ângulo na barra de opções). Esc sai."; }
-  function ponto(e, p) {
-    if (e && e._planta) return p ? { x: p.x, z: p.z } : null;
-    var q = e && B().pontoPlanoY ? B().pontoPlanoY(e.clientX, e.clientY, base()) : null;
-    return q ? { x: q.x, z: q.z } : null;
-  }
-  function clique(e, hit, p) {
-    var q = ponto(e, p); if (!q) { status("Vaga: clique no piso, na planta ou no 3D."); return; }
-    var n = proximo(), id = "vg" + Date.now().toString(36) + (++seq);
-    if (!global.BimSubFerr.gravar(id, [A().op(id, q, base(), barra, n)])) { status("Não foi possível colocar a vaga."); return; }
-    /* número digitado vale de onde a pessoa mandou: a sequência segue dele */
-    if (numeroDigitado != null) numeroDigitado = Math.min(9999, n + 1);
-    status("Vaga " + n + " colocada. " + dica());
-  }
-  function mover3d(e) {
-    if (!B().previa3d) return;
-    var q = ponto(e, null);
-    B().previa3d(q ? A().contorno3d(q, base(), barra) : null);
-  }
-  function previaPlanta(p) { return p ? [{ pts: A().cantos(p, barra), cls: "pm-elastico", fechar: true }] : []; }
-  function campos(campoNum) {
-    return campoNum("ex:largura", "Largura", fmt(barra.largura), "m", "Largura da vaga (valor inicial editável)", "3.4em") +
-      campoNum("ex:comprimento", "Comprimento", fmt(barra.comprimento), "m", "Comprimento da vaga (valor inicial editável)", "3.4em") +
-      campoNum("ex:angulo", "Ângulo", String(barra.angulo).replace(".", ","), "°", "Giro da vaga na planta, anti-horário", "3.4em") +
-      campoNum("ex:numero", "Nº", String(proximo()), "", "Número da próxima vaga (0 = sem número)", "3.4em");
-  }
-  function mudar(k, valor) {
-    var v = Number(String(valor).replace(",", "."));
-    if (!isFinite(v)) { status("Vaga: digite um número."); return; }
-    if (k === "largura" || k === "comprimento") { if (v >= 1 && v <= 20) barra[k] = v; else status("Largura e comprimento da vaga entre 1 e 20 m."); }
-    else if (k === "angulo") barra.angulo = Math.max(-180, Math.min(180, v));
-    else if (k === "numero") numeroDigitado = Math.max(0, Math.min(9999, Math.round(v)));
-  }
-
-  function registrar(reg) {
-    var R = global.BimRibbon, F = global.BimSubFerr;
-    if (!R || !reg || !F || !A()) return false;
-    F.registrar(SUB, { comando: CMD, rotulo: "Vaga", dica: dica, clique: clique, mover3d: mover3d, previaPlanta: previaPlanta, campos: campos, mudar: mudar,
-      aoSub: function (sub) { if (sub !== SUB) { numeroDigitado = null; if (B() && B().previa3d) B().previa3d(null); } } });
-    R.acrescentar("massa-terreno", "Massa e terreno", "Implantação", [
-      { id: "vaga-estacionamento", rotulo: "Vaga de\nestacionamento", icone: "planta", grande: true, tipo: "alterna", dica: "Coloca vagas com o número no piso: medidas e ângulo na barra, numeração em sequência, na planta e no 3D." }
-    ]);
-    if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
-    reg[CMD] = function () { if (F.armar(SUB)) status(dica()); return true; };
-    return true;
-  }
-
-  var BimVagaUI = { SUB: SUB, registrar: registrar, clique: clique, dica: dica, mudar: mudar, _estado: function () { return { barra: barra, proximo: proximo() }; } };
-  global.BimVagaUI = BimVagaUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimVagaUI;
+/*RA:b03e890282f4772adeeced7a40c0ada1:eed82a5042cef7d2c4ead5466e191e3d*/
+(function (a) {
+"use strict";
+var b = "vaga", c = "vaga-estacionamento";
+var d = { largura: 2.5, comprimento: 5, angulo: 0 }, e = null, f = 0;
+function g() { return a.BimVaga; }
+function h() { return a.BIM; }
+function i() { try { return h().editarEstado().estado; } catch (w) { return null; } }
+function j(w) { if (a.BimSubFerr) a.BimSubFerr.status(w); }
+function k(w) { return (Math.round(w * 100) / 100).toFixed(2).replace(".", ","); }
+function l() { return e != null ? e : g().proximoNumero(i()); }
+function m() { var w = h().baseEdicao ? h().baseEdicao() : 0; return isFinite(w) && w != null ? w : 0; }
+function n() { return "Vaga " + l() + ": clique onde fica o centro dela (medidas e ângulo na barra de opções). Esc sai."; }
+function o(w, x) {
+if (w && w._planta) return x ? { x: x.x, z: x.z } : null;
+var y = w && h().pontoPlanoY ? h().pontoPlanoY(w.clientX, w.clientY, m()) : null;
+return y ? { x: y.x, z: y.z } : null;
+}
+function p(w, x, y) {
+var z = o(w, y); if (!z) { j("Vaga: clique no piso, na planta ou no 3D."); return; }
+var A = l(), B = "vg" + Date.now().toString(36) + (++f);
+if (!a.BimSubFerr.gravar(B, [g().op(B, z, m(), d, A)])) { j("Não foi possível colocar a vaga."); return; }
+if (e != null) e = Math.min(9999, A + 1);
+j("Vaga " + A + " colocada. " + n());
+}
+function q(w) {
+if (!h().previa3d) return;
+var x = o(w, null);
+h().previa3d(x ? g().contorno3d(x, m(), d) : null);
+}
+function r(w) { return w ? [{ pts: g().cantos(w, d), cls: "pm-elastico", fechar: true }] : []; }
+function s(w) {
+return w("ex:largura", "Largura", k(d.largura), "m", "Largura da vaga (valor inicial editável)", "3.4em") +
+w("ex:comprimento", "Comprimento", k(d.comprimento), "m", "Comprimento da vaga (valor inicial editável)", "3.4em") +
+w("ex:angulo", "Ângulo", String(d.angulo).replace(".", ","), "°", "Giro da vaga na planta, anti-horário", "3.4em") +
+w("ex:numero", "Nº", String(l()), "", "Número da próxima vaga (0 = sem número)", "3.4em");
+}
+function t(w, x) {
+var y = Number(String(x).replace(",", "."));
+if (!isFinite(y)) { j("Vaga: digite um número."); return; }
+if (w === "largura" || w === "comprimento") { if (y >= 1 && y <= 20) d[w] = y; else j("Largura e comprimento da vaga entre 1 e 20 m."); }
+else if (w === "angulo") d.angulo = Math.max(-180, Math.min(180, y));
+else if (w === "numero") e = Math.max(0, Math.min(9999, Math.round(y)));
+}
+function u(w) {
+var x = a.BimRibbon, y = a.BimSubFerr;
+if (!x || !w || !y || !g()) return false;
+y.registrar(b, { comando: c, rotulo: "Vaga", dica: n, clique: p, mover3d: q, previaPlanta: r, campos: s, mudar: t,
+aoSub: function (z) { if (z !== b) { e = null; if (h() && h().previa3d) h().previa3d(null); } } });
+x.acrescentar("massa-terreno", "Massa e terreno", "Implantação", [
+{ id: "vaga-estacionamento", rotulo: "Vaga de\nestacionamento", icone: "planta", grande: true, tipo: "alterna", dica: "Coloca vagas com o número no piso: medidas e ângulo na barra, numeração em sequência, na planta e no 3D." }
+]);
+if (x._EXCLUSIVOS && x._EXCLUSIVOS.indexOf(c) < 0) x._EXCLUSIVOS.push(c);
+w[c] = function () { if (y.armar(b)) j(n()); return true; };
+return true;
+}
+var v = { SUB: b, registrar: u, clique: p, dica: n, mudar: t, _estado: function () { return { barra: d, proximo: l() }; } };
+a.BimVagaUI = v;
+if (typeof module !== "undefined" && module.exports) module.exports = v;
 })(typeof window !== "undefined" ? window : globalThis);

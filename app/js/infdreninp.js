@@ -1,54 +1,46 @@
-/* =====================================================================
- * infdreninp.js - EXPORTACAO DA GALERIA PARA O EPA SWMM 5.x (.inp)  (INF-6, NativBIM Infra).   Motor PURO, ES5, sem DOM, Node-testavel.   global InfDrenInp
- * Escreve o texto do arquivo de entrada do SWMM a partir do resultado de InfDrenGaleria.calcular: um JUNCTION por PV (cota de fundo = a menor entre o fundo de saida e os fundos de chegada),
- * um OUTFALL livre por exutorio, um CONDUIT por trecho (CIRCULAR ou RECT_CLOSED, Manning n do trecho, offsets de fundo em relacao ao PV) e a vazao de projeto de cada trecho como
- * vazao CONSTANTE (baseline) nos PVs: inflow do PV = Q do trecho de saida - soma dos Q dos trechos que chegam (a rede em regime permanente devolve, no SWMM, o mesmo Q de cada trecho).
- * ⚠ Onde o Q de saida for MENOR que a soma das chegadas (o tc maior do trecho de jusante baixa i), o inflow negativo seria truncado em zero: o arquivo avisa e o Q do SWMM nesse trecho
- *   passa a ser a soma das chegadas (maior que o do projeto). Nada e inventado: sem calculo, nao exporta.
- * FLOW_ROUTING KINWAVE com vazao constante (a lamina de cada trecho e a normal de Manning, o que o teste de paridade compara com o motor); o arquivo roda no SWMM 5.2 sem hietograma.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function f(v, c) { return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c); }
-  function nome(id) { return String(id).replace(/[\s;]/g, "_"); }
-  function exportar(res, op) {
-    op = op || {}; var av = [];
-    if (!res || !res.ok || !arr(res.listaTrechos).length) return { ok: false, motivo: "Sem calculo da galeria: calcule antes de exportar para o SWMM.", avisos: av };
-    var tr = res.listaTrechos, nos = res.listaNos, elev = {}, sai = {}, ent = {};
-    nos.forEach(function (n) { ent[n.id] = []; });
-    tr.forEach(function (t) { sai[t.de] = t; ent[t.para].push(t); });
-    nos.forEach(function (n) {
-      var c = [], t = sai[n.id]; if (t) c.push(t.cotaFundoMont); ent[n.id].forEach(function (e) { c.push(e.cotaFundoJus); });
-      if (!c.length) c.push(n.cotaFundoSaida); elev[n.id] = Math.min.apply(null, c);
-    });
-    var L = [];
-    L.push("[TITLE]", ";;Galeria de aguas pluviais exportada pelo NativBIM Infra (INF-6): " + nome(op.nome || "galeria"), ";;Vazao de projeto de cada trecho aplicada como vazao constante; escoamento permanente por onda cinematica.", "");
-    L.push("[OPTIONS]", "FLOW_UNITS             CMS", "INFILTRATION           HORTON", "FLOW_ROUTING           KINWAVE", "LINK_OFFSETS           DEPTH", "START_DATE             01/01/2026", "START_TIME             00:00:00", "REPORT_START_DATE      01/01/2026", "REPORT_START_TIME      00:00:00",
-      "END_DATE               01/01/2026", "END_TIME               06:00:00", "SWEEP_START            01/01", "SWEEP_END              12/31", "DRY_DAYS               0", "REPORT_STEP            00:15:00", "WET_STEP               00:05:00", "DRY_STEP               01:00:00", "ROUTING_STEP           0:00:30", "ALLOW_PONDING          NO", "MIN_SLOPE              0", "");
-    L.push("[JUNCTIONS]", ";;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded");
-    nos.forEach(function (n) { if (n.tipo === "exutorio") return; var prof = Math.max(0.01, n.cota - elev[n.id]); L.push(nome(n.id) + "  " + f(elev[n.id], 4) + "  " + f(prof, 4) + "  0  0  0"); });
-    L.push("", "[OUTFALLS]", ";;Name           Elevation  Type       Stage Data       Gated");
-    nos.forEach(function (n) { if (n.tipo === "exutorio") L.push(nome(n.id) + "  " + f(elev[n.id], 4) + "  FREE  " + "  NO"); });
-    L.push("", "[CONDUITS]", ";;Name           From Node  To Node    Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow");
-    tr.forEach(function (t) { L.push(nome(t.id) + "  " + nome(t.de) + "  " + nome(t.para) + "  " + f(t.comp, 3) + "  " + f(t.n, 4) + "  " + f(t.cotaFundoMont - elev[t.de], 4) + "  " + f(t.cotaFundoJus - elev[t.para], 4) + "  0  0"); });
-    L.push("", "[XSECTIONS]", ";;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels");
-    tr.forEach(function (t) { if (t.forma === "retangular") L.push(nome(t.id) + "  RECT_CLOSED  " + f(t.diam / 1000, 4) + "  " + f(t.B, 4) + "  0  0  1"); else L.push(nome(t.id) + "  CIRCULAR  " + f(t.diam / 1000, 4) + "  0  0  0  1"); });
-    L.push("", "[INFLOWS]", ";;Node           Constituent  Time Series  Type  Mfactor  Sfactor  Baseline  Pattern");
-    var n0 = 0;
-    nos.forEach(function (n) {
-      if (n.tipo === "exutorio") return; var t = sai[n.id]; if (!t) return;
-      var q = t.qIni != null ? t.qIni : t.qFim; ent[n.id].forEach(function (e) { q -= e.qFim; });
-      if (q < -1e-9) { av.push("PV " + n.id + ": a vazao de projeto do trecho " + t.id + " (" + f(t.qIni != null ? t.qIni : t.qFim, 4) + " m3/s) e menor que a soma das chegadas: inflow truncado em zero, o SWMM leva a soma das chegadas."); q = 0; }
-      if (q > 0) { L.push(nome(n.id) + "  FLOW  \"\"  FLOW  1.0  1.0  " + f(q, 6)); n0++; }
-    });
-    L.push("", "[REPORT]", "INPUT      NO", "CONTROLS   NO", "SUBCATCHMENTS NONE", "NODES ALL", "LINKS ALL", "", "[COORDINATES]", ";;Node           X-Coord            Y-Coord");
-    nos.forEach(function (n) { L.push(nome(n.id) + "  " + f(n.x, 3) + "  " + f(n.z, 3)); });
-    L.push("");   /* o SWMM nao tem secao [END]: com ela o arquivo e recusado (ERROR 205) */
-    return { ok: true, inp: L.join("\r\n"), avisos: av, resumo: { nos: nos.length, trechos: tr.length, inflows: n0 } };
-  }
-  var API = { VERSAO: 1, exportar: exportar };
-  global.InfDrenInp = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:09dc6df62af351a11d20e87c526aff5c:6416d2d79ff1da6a67969fa129c41c4c*/
+(function (a) {
+"use strict";
+function b(h) { return Array.isArray(h) ? h : []; }
+function c(h) { return typeof h === "number" && isFinite(h); }
+function d(h, i) { return (Math.round(h * Math.pow(10, i)) / Math.pow(10, i)).toFixed(i); }
+function e(h) { return String(h).replace(/[\s;]/g, "_"); }
+function f(h, i) {
+i = i || {}; var j = [];
+if (!h || !h.ok || !b(h.listaTrechos).length) return { ok: false, motivo: "Sem calculo da galeria: calcule antes de exportar para o SWMM.", avisos: j };
+var k = h.listaTrechos, l = h.listaNos, m = {}, n = {}, o = {};
+l.forEach(function (r) { o[r.id] = []; });
+k.forEach(function (r) { n[r.de] = r; o[r.para].push(r); });
+l.forEach(function (r) {
+var s = [], t = n[r.id]; if (t) s.push(t.cotaFundoMont); o[r.id].forEach(function (u) { s.push(u.cotaFundoJus); });
+if (!s.length) s.push(r.cotaFundoSaida); m[r.id] = Math.min.apply(null, s);
+});
+var p = [];
+p.push("[TITLE]", ";;Galeria de aguas pluviais exportada pelo NativBIM Infra (INF-6): " + e(i.nome || "galeria"), ";;Vazao de projeto de cada trecho aplicada como vazao constante; escoamento permanente por onda cinematica.", "");
+p.push("[OPTIONS]", "FLOW_UNITS             CMS", "INFILTRATION           HORTON", "FLOW_ROUTING           KINWAVE", "LINK_OFFSETS           DEPTH", "START_DATE             01/01/2026", "START_TIME             00:00:00", "REPORT_START_DATE      01/01/2026", "REPORT_START_TIME      00:00:00",
+"END_DATE               01/01/2026", "END_TIME               06:00:00", "SWEEP_START            01/01", "SWEEP_END              12/31", "DRY_DAYS               0", "REPORT_STEP            00:15:00", "WET_STEP               00:05:00", "DRY_STEP               01:00:00", "ROUTING_STEP           0:00:30", "ALLOW_PONDING          NO", "MIN_SLOPE              0", "");
+p.push("[JUNCTIONS]", ";;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded");
+l.forEach(function (r) { if (r.tipo === "exutorio") return; var s = Math.max(0.01, r.cota - m[r.id]); p.push(e(r.id) + "  " + d(m[r.id], 4) + "  " + d(s, 4) + "  0  0  0"); });
+p.push("", "[OUTFALLS]", ";;Name           Elevation  Type       Stage Data       Gated");
+l.forEach(function (r) { if (r.tipo === "exutorio") p.push(e(r.id) + "  " + d(m[r.id], 4) + "  FREE  " + "  NO"); });
+p.push("", "[CONDUITS]", ";;Name           From Node  To Node    Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow");
+k.forEach(function (r) { p.push(e(r.id) + "  " + e(r.de) + "  " + e(r.para) + "  " + d(r.comp, 3) + "  " + d(r.n, 4) + "  " + d(r.cotaFundoMont - m[r.de], 4) + "  " + d(r.cotaFundoJus - m[r.para], 4) + "  0  0"); });
+p.push("", "[XSECTIONS]", ";;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels");
+k.forEach(function (r) { if (r.forma === "retangular") p.push(e(r.id) + "  RECT_CLOSED  " + d(r.diam / 1000, 4) + "  " + d(r.B, 4) + "  0  0  1"); else p.push(e(r.id) + "  CIRCULAR  " + d(r.diam / 1000, 4) + "  0  0  0  1"); });
+p.push("", "[INFLOWS]", ";;Node           Constituent  Time Series  Type  Mfactor  Sfactor  Baseline  Pattern");
+var q = 0;
+l.forEach(function (r) {
+if (r.tipo === "exutorio") return; var s = n[r.id]; if (!s) return;
+var t = s.qIni != null ? s.qIni : s.qFim; o[r.id].forEach(function (u) { t -= u.qFim; });
+if (t < -1e-9) { j.push("PV " + r.id + ": a vazao de projeto do trecho " + s.id + " (" + d(s.qIni != null ? s.qIni : s.qFim, 4) + " m3/s) e menor que a soma das chegadas: inflow truncado em zero, o SWMM leva a soma das chegadas."); t = 0; }
+if (t > 0) { p.push(e(r.id) + "  FLOW  \"\"  FLOW  1.0  1.0  " + d(t, 6)); q++; }
+});
+p.push("", "[REPORT]", "INPUT      NO", "CONTROLS   NO", "SUBCATCHMENTS NONE", "NODES ALL", "LINKS ALL", "", "[COORDINATES]", ";;Node           X-Coord            Y-Coord");
+l.forEach(function (r) { p.push(e(r.id) + "  " + d(r.x, 3) + "  " + d(r.z, 3)); });
+p.push("");
+return { ok: true, inp: p.join("\r\n"), avisos: j, resumo: { nos: l.length, trechos: k.length, inflows: q } };
+}
+var g = { VERSAO: 1, exportar: f };
+a.InfDrenInp = g;
+if (typeof module !== "undefined" && module.exports) module.exports = g;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,10 +1,4 @@
-/* =====================================================================
- * biminicio-claro.css — a tela inicial do NativBIM no TEMA CLARO (27/12/2026,
- * pedido do dono do produto: o claro é o principal). O tema é o do botão da
- * barra do BIM (data-rv-tema na casca; o padrão é "claro"). Aqui só há COR:
- * a forma e o tema escuro continuam no css/biminicio.css, sem mudança.
- * Os seletores repetem o prefixo de lá; o atributo de tema é o que os faz vencer.
- * ===================================================================== */
+/*RA:87de5988222ef9f834d8e850bdc41783:534858122779748906a6b24af2ac7c36*/
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bp-inicio { background: #f4f7fb; color: #0a1d39; color-scheme: light; scrollbar-color: #a9bbd2 #f4f7fb; --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-tela: #ffffff; --rv-tela-2: #f4f7fb; --rv-painel-cab: #f1f5f9; --rv-linha: #d9e2ec; --rv-linha-forte: #c3d0df; --rv-campo: #7a8ca5; --rv-hover: #eaf1f9; --rv-ativo: #dce9f9; --rv-foco: #1463c6; --rv-tx-fraco: #44546a; --rv-tx-off: #8695ab; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao h3 { color: #0a1d39; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit[data-rv-tema="claro"] .bi-cartao a { color: #0f54ab; }

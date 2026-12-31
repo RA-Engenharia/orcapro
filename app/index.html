@@ -34,20 +34,13 @@
      não vê botão de compra. Fica gravado porque a navegação interna perde a URL. */
   try { if (/[?&]origem=play\b/i.test(location.search)) localStorage.setItem("orcapro:origem", "play");
         if (localStorage.getItem("orcapro:origem") === "play") document.documentElement.setAttribute("data-origem", "play"); } catch (e) {}</script>
-  <!-- viewport-fit=cover: sem isto o env(safe-area-inset-*) devolve 0 e o
-       app instalado no iPhone com notch desenha por baixo da ilha e da barra
-       de gestos. So tem efeito com o PWA instalado — que e justamente o que o
-       botao "Instalar app" passou a oferecer em todo aparelho. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>OrçaPRO — Do orçamento à entrega da obra</title>
-  <!-- BIM: resolve os specifiers dos módulos ES do visualizador (js/bim.js + OrbitControls) -->
   <script type="importmap">
   { "imports": { "three": "./bim/vendor/three.module.js", "web-ifc": "./bim/vendor/web-ifc-api.js", "three/examples/jsm/": "./bim/vendor/jsm/" } }
   </script>
   <link rel="icon" type="image/svg+xml" href="img/logo-icon.svg">
   <link rel="manifest" href="manifest.webmanifest">
-  <!-- ⚠ O PROGRAMA NATIVBIM (?app=bim) É A MESMA PÁGINA (30/12/2026, pedido 298): a janela e a barra de tarefas pegam o ícone e o nome daqui, e saíam com os
-       do OrçaPRO. Tem de ser aqui no alto, antes de o navegador ler o ícone. O manifest sai porque o ícone dele também é o do OrçaPRO. -->
   <script data-janela-bim>(function () { if (!/[?&]app=bim(&|$)/.test(location.search || "") || /[?&]demo=1/.test(location.search || "")) return;
     var i = document.querySelector('link[rel="icon"]'), m = document.querySelector('link[rel="manifest"]'); if (i) i.setAttribute("href", "img/nativbim.svg"); if (m) m.parentNode.removeChild(m); document.title = "NativBIM 2027"; })();</script>
   <meta name="theme-color" content="#0a1d39">
@@ -56,16 +49,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="OrçaPRO IA">
   <link rel="apple-touch-icon" href="img/app-icon-192.png">
-  <!-- As familias dos temas vao embutidas em base64 no css/fontes.css: offline-first, sem CDN.
-       Ordem importa: fontes.css primeiro, porque o app.css referencia as familias nos tokens. -->
-  <!-- as duas familias dos temas, embutidas em base64 (offline-first, sem CDN) -->
   <link rel="stylesheet" href="css/fontes.css">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/cplpro.css">
   <link rel="stylesheet" href="css/bim-revit.css">
   <link rel="stylesheet" href="css/bimprecisao.css">
   <link rel="stylesheet" href="css/bim-revest.css">
-  <!-- PLANTA: barra de opções da ferramenta (sob a fita) e a prévia de modelar na planta baixa — só com a prévia do modelador -->
   <link rel="stylesheet" href="css/bimbarraopcoes.css">
   <link rel="stylesheet" href="css/metalcriar.css">
   <link rel="stylesheet" href="css/bimanot.css">
@@ -76,19 +65,14 @@
   <link rel="stylesheet" href="css/bimcorescat.css">
   <link rel="stylesheet" href="css/tour360.css">
   <link rel="stylesheet" href="css/visual.css">
-  <!-- BIM com linhas finas: DEPOIS da cara nova (css/visual.css), que ela refina -->
   <link rel="stylesheet" href="css/bim-fino.css">
   <link rel="stylesheet" href="css/biminicio.css">
   <link rel="stylesheet" href="css/biminicio-claro.css">
   <link rel="stylesheet" href="css/nativmenu.css">
   <link rel="stylesheet" href="css/nativcalc.css">
-  <!-- camada do especialista de interface do BIM (medida por tools/auditar-visual-bim.js): a ÚLTIMA do BIM -->
   <link rel="stylesheet" href="css/bim-estudio.css">
-  <!-- a árvore do Navegador de projeto (linhas, [+]/[−], cores da situação): depois da pele, que define as cores de base -->
   <link rel="stylesheet" href="css/bimnavegador.css">
-  <!-- a identidade do NativBIM na casca (cor, letra e medida): por último, porque manda nas de antes -->
   <link rel="stylesheet" href="css/bim-padrao.css">
-  <!-- as cores da família de ícones do modelador (js/iconesbim.js): sem ela o tema claro mostra os tons do escuro -->
   <link rel="stylesheet" href="css/bim-icones.css">
 </head>
 <body>
@@ -98,74 +82,32 @@
     <main class="main" id="main"></main>
   </div>
   <div class="toasts silencioso" id="toasts"></div>
-
-  <!-- ⚠ CARREGAMENTO EM GRUPOS (10/10/2026). Os <script> deste arquivo moram
-       em <template data-grupo="...">, que o navegador NÃO executa sozinho:
-       - "nucleo": tudo que a abertura precisa. Roda pelos dois
-         js/pacotes/nucleo-*.js lá embaixo, NA ORDEM em que aparece aqui.
-       - "bim": o BIM e o modelador (motores, fitas, famílias, içamento e o
-         js/bim.js com o three e o web-ifc), mais de um terço do que o app
-         baixava para abrir. Roda inteiro, nesta ordem, quando a tela do BIM
-         (ou o visor do link, a placa, a janela do 3D) pede
-         `Carregar.grupo("bim")` (js/carregar.js).
-       Arquivo NOVO entra no bloco do seu grupo, na posição de sempre. Arquivo
-       que o núcleo usa fora da tela do BIM fica no "nucleo" mesmo sendo
-       bim-alguma-coisa (ex.: js/dxf.js, js/icarlanca.js — o escopo e o RDO os
-       usam): no "bim" ele só existiria depois que alguém abrisse o BIM. -->
   <template data-grupo="nucleo">
-  <!-- Camadas: config -> util -> store/auth -> motores -> ui -> app -->
   <script src="js/config.js"></script>
   <script src="js/util.js"></script>
-  <!-- carregamento sob demanda dos grupos: antes de todo mundo que pergunta por ele -->
   <script src="js/carregar.js"></script>
-  <!-- qual cara o núcleo veste (OrçaPRO ou CPLPRO): logo depois do config/util, antes de perfis e app -->
   <script src="js/produto.js"></script>
-  <!-- marcas data-mk-* que o CSS lê no lugar de :has() no topo da página (era o estilo da página inteira a cada movimento do mouse) -->
   <script src="js/marcascss.js"></script>
-  <!-- ⚠ ANTES do store.js: a migração do financeiro (v1→v2) converte o valor
-       para centavos e precisa do Dinheiro já definido. Ele não depende de
-       ninguém — só usa Util.num, resolvido na hora da chamada.
-       Não substitui o arredondamento.js, que é do ORÇAMENTO e TRUNCA por
-       regra do TCU: são dois domínios com regras diferentes de propósito. -->
   <script src="js/dinheiro.js"></script>
-  <!-- finstatus.js: o ciclo de vida do lançamento financeiro. Cedo na ordem
-       porque gestao.js, porobra.js e o Portal perguntam por ele. -->
   <script src="js/finstatus.js"></script>
   <script src="js/icones.js"></script>
   <script src="js/modulo.js"></script>
-  <!-- modela.js: o direito ao NativBIM (teste de 7 dias, disciplinas compradas, vitalícia). Antes do bimprevia.js, que pergunta a ele se o modelador aparece -->
-  <!-- testemodulo.js: o teste de 1 hora por módulo (licença paga; o tempo e a regra vêm do servidor). O modela.js, o gestao.js, o app.js e o bimcmd.js perguntam a ele -->
   <script src="js/testemodulo.js"></script>
   <script src="js/modela.js"></script>
   <script src="js/bimprevia.js"></script>
-  <!-- MARMORARIA (módulo à parte): a licença e a área enxuta do marmorista. No núcleo: o BimPrevia e a fita perguntam a ele -->
   <script src="js/marmmodulo.js"></script>
-  <!-- PRANCHA VIVA (módulo à parte): a licença. No núcleo, como a da Marmoraria (a fita e o link perguntam a ela) -->
   <script src="js/pranchavivamodulo.js"></script>
   <script src="js/idb.js"></script>
   <script src="js/store.js"></script>
-  <!-- paineis.js: o tamanho dos painéis (Gantt, histograma, macrofluxo,
-       índice) e a preferência de cada pessoa — motor puro, sem DOM. ⚠ Motor
-       sem esta linha é recurso inerte: o ui.js e o app.js procuram `Paineis`
-       na hora da chamada e, sem ele, ficam no padrão calados. -->
   <script src="js/paineis.js"></script>
-  <!-- motor do Painel de Gestão NOVO (puro, sem DOM) — a tela é renderPainelNovo em gestao.js; sem esta linha a chave ?painel=novo cai no Painel antigo em silêncio -->
   <script src="js/painel.js"></script>
-  <!-- as peças visuais do Painel v2 (HTML dos blocos; puro, sem DOM). Sem esta linha o Painel fica sem blocos: renderPainelNovo devolve o aviso de módulo não carregado -->
   <script src="js/painelui.js"></script>
-  <!-- janela destacada para o 2º monitor (motor sem esta linha é recurso inerte) -->
   <script src="js/janelas.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/perfis.js"></script>
-  <!-- o menu de dois niveis: motor puro, sem DOM (ver o cabecalho do arquivo) -->
   <script src="js/menuarvore.js"></script>
-  <!-- a lista de compras da obra e a curva ABC: motor puro, sem DOM -->
   <script src="js/insumosorc.js"></script>
   <script src="js/previewcli.js"></script>
-  <!-- ⚠ CATÁLOGO DE PERFIS DE CLIENTE — só existe na máquina da RA.
-       No pacote do cliente este arquivo NÃO vem, e o 404 é esperado: o perfil
-       dele já está resolvido dentro do registro `perfil_impl` da conta.
-       Ver o cabeçalho de venda/perfis-clientes.js. -->
   <script src="venda/perfis-clientes.js"></script>
   <script src="js/sinapi.js"></script>
   <script src="js/bases.js"></script>
@@ -173,14 +115,12 @@
   <script src="js/basesui.js"></script>
   <script src="js/basesassinatura.js"></script>
   <script src="js/baseexigida.js"></script>
-  <!-- orçamento guiado (prévia ?previa=orcamento): o motor do roteiro e a fiação. Depois do baseexigida.js, que o motor consulta -->
   <script src="js/orcguia.js"></script>
   <script src="js/orcguiaui.js"></script>
-  <!-- "O que sai no documento": catálogo de seções, perfis por tipo de obra e meus modelos (prévia ?previa=motor) -->
   <script src="js/saidas.js"></script>
   <script src="js/saidasui.js"></script>
-  <script src="js/cronoestilo.js"></script>   <!-- estilos de cronograma: oficial, simples, Gantt (usa js/cronograma.js) -->
-  <script src="js/saidasxls.js"></script>   <!-- planilha por perfil (usa orcrefxls.js e cronoestilo.js, que carregam depois) -->
+  <script src="js/cronoestilo.js"></script>
+  <script src="js/saidasxls.js"></script>
   <script src="js/propriasync.js"></script>
   <script src="js/atualizacao.js"></script>
   <script src="js/escopo.js"></script>
@@ -195,22 +135,18 @@
   <script src="js/orcwizard.js"></script>
   <script src="js/proposta.js"></script>
   <script src="js/docx.js"></script>
-  <!-- JANELAS (16/11/2026): gerenciador único de janela flutuante — arrastar, minimizar, maximizar, destacar (js/janflut.js) -->
   <script src="js/janflut.js"></script>
   <script src="js/ui.js"></script>
-  <!-- o motivo do botão apagado aparece no clique (24/12/2026), no sistema inteiro -->
   <script src="js/indisponivel.js"></script>
-  <!-- 21/11/2026: fundo decorativo de estrutura metálica atrás da barra de progresso do cálculo (SVG + CSS, sem animação com reduzir movimento) -->
   <script src="js/fundometal.js"></script>
-  <script src="js/progresso.js"></script>   <!-- BARRA DE PROGRESSO GLOBAL (UI.progresso): toda espera mostra progresso -->
+  <script src="js/progresso.js"></script>
   <script src="js/excel.js"></script>
   <script src="js/roundtrip.js"></script>
   <script src="js/planilhacompleta.js"></script>
   <script src="js/importador.js"></script>
-  <script src="js/planilhapdf.js"></script>   <!-- LER PLANILHA ORÇAMENTÁRIA EM PDF (colunas pela posição, descrição inteira, conferência pelo total) -->
+  <script src="js/planilhapdf.js"></script>
   <script src="js/orcamentista.js"></script>
-  <script src="js/orcparam.js"></script>   <!-- ORÇAMENTO PELOS PARÂMETROS DA OBRA (20/10/2026): motor puro do Escopo -->
-  <!-- MOTOR DE ORÇAMENTO POR REGRAS (prévia ?previa=motor, 13/11/2026): avaliador, geometria, catálogo (dados) e fiação. Ordem importa: o catálogo lê o avaliador, o motor lê o catálogo -->
+  <script src="js/orcparam.js"></script>
   <script src="js/mor/regras.js"></script>
   <script src="js/mor/geometria.js"></script>
   <script src="js/mor/catalogo-dados/codigos.js"></script>
@@ -255,25 +191,12 @@
   <script src="js/analiticobases.js"></script>
   <script src="js/insumos.js"></script>
   <script src="js/epi.js"></script>
-  <script src="js/caepi.js"></script>   <!-- valida o CA do EPI contra a base do MTE (data/caepi-indice.json) -->
+  <script src="js/caepi.js"></script>
   <script src="js/nfitens.js"></script>
   <script src="js/feriados.js"></script>
   <script src="js/cronograma.js"></script>
-  <!-- planejamento da obra (linha de base, realizado por nó, previsto × realizado):
-       motor puro; lê Cronograma já carregado e Fisico/Avanco na hora da chamada -->
   <script src="js/cronoplan.js"></script>
-  <!-- a entidade crono_obra (linhas de base e plano de execução da obra):
-       motor puro; usa a régua de bytes e o resumo do cronoplan.js acima -->
   <script src="js/cronobase.js"></script>
-  <!-- PLANEJADOR (Onda 0, T11): os módulos das funções novas do cronograma —
-       rede TT/IT, calendários, tarefas sem preço, avanço, linhas de base
-       seladas, comparação, filtro, pilha do desfazer, histórico e alertas.
-       Nascem como esqueleto (`pronto: false`) e cada fatia preenche o seu;
-       as tags ficam aqui, uma vez, para nenhuma fatia tocar este arquivo.
-       Motores puros, resolvidos NA HORA da chamada — a posição é livre, e
-       fica logo depois do cronobase.js só por leitura. ⚠ o js/nuvem.js (bem
-       abaixo) consulta CronoSelo/CronoAlt na hora de cada merge; nenhum deles
-       registra nada no Nuvem. -->
   <script src="js/cronorede.js"></script>
   <script src="js/cronocal.js"></script>
   <script src="js/cronoextras.js"></script>
@@ -284,110 +207,48 @@
   <script src="js/cronopilha.js"></script>
   <script src="js/cronoalt.js"></script>
   <script src="js/cronoalertas.js"></script>
-  <!-- a TELA do cronograma executivo (aba Cronograma): desenho puro; o ui.js
-       delega o renderCronograma para ele e o cronPDF usa o Gantt hierárquico -->
   <script src="js/cronoexecui.js"></script>
-  <!-- o MOTOR do Gantt interativo (zoom, rolagem, virtualização e arrastar):
-       geometria e estado puros, sem DOM. Vem depois do cronograma.js porque o
-       arrasto casa em dia ÚTIL pelo calendário do motor (nunca reimplementa
-       feriado) — e antes do app.js, que liga a tela. ⚠ motor sem esta linha é
-       recurso inerte: passa no gate e não existe no navegador -->
   <script src="js/ganttui.js"></script>
-  <!-- paineisui.js: as alças de redimensionar com o mouse (altura do Gantt,
-       coluna de nomes, histograma, macrofluxo, índice da Planilha). Instala-se
-       sozinho por delegação no document. ⚠ Motor sem esta linha é recurso
-       inerte: sem o global PaineisUI o desenho não emite nenhuma alça e o
-       tamanho escolhido não vale — a tela fica a da 1.2.77, calada. -->
   <script src="js/paineisui.js"></script>
-  <!-- a IA que edita o orçamento ([Editar com IA]): motor puro que valida o que
-       a IA propõe antes de qualquer gravação. Lê Orcamento, Cronograma e
-       Proposta na hora da chamada, por isso vem depois deles; e antes do
-       app.js, que liga a tela (sem esta linha o recurso não existe no navegador) -->
   <script src="js/iaedit.js"></script>
-  <!-- ganttgradeui.js: as colunas Dur./Depende de do Gantt (digitar a duração
-       e o "Depende de" ao lado da barra), o duplo clique na barra, o teclado e
-       o cartão. Fiação da tela: o app.js e o cronoexecui.js procuram
-       `GanttGradeUI` NA HORA DA CHAMADA, então a posição entre eles é livre.
-       ⚠ motor sem esta linha é recurso inerte: sem ela o Gantt é o da 1.2.77 -->
   <script src="js/ganttgradeui.js"></script>
-  <!-- os QUATRO PAPÉIS do cronograma (físico-financeiro, relatório mensal,
-       lookahead, resumo executivo): motor puro. ⚠ A POSIÇÃO AQUI É LIVRE de
-       propósito — ele resolve Cronograma, Orcamento, LastPlanner (que só
-       carrega na linha 145!), RDO e Util por dep() NA HORA DA CHAMADA, nunca
-       no carregamento. Fica antes do cronopdf.js só por leitura: motor → papel. -->
   <script src="js/cronodocs.js"></script>
   <script src="js/cronopdf.js"></script>
   <script src="js/msproject.js"></script>
   <script src="js/execucao.js"></script>
-  <!-- ==================================================================
-       OS MOTORES DO CRONOGRAMA PRO. ⚠ SEM ESTAS LINHAS ELES SÃO RECURSO
-       INERTE: 6.105 linhas que passam no gate em Node, viajam nos três
-       pipelines que copiam js/ inteira (o pacote dos 38 clientes, o
-       tools/sync-pwa.js para a URL pública e o catálogo) — e NÃO EXECUTAM no
-       navegador. Medido por sonda CDP em 12/09/2026: os seis saíam
-       `undefined` em window. É o mesmo preço que esta base já pagou com 52
-       asserts verdes e o recurso inexistente na tela.
-       ================================================================== -->
-  <!-- histograma de mão de obra e de equipamento. DEPOIS do execucao.js: o
-       dono do provedor de hora-homem (Execucao.hhDoItem) e do Analitico é
-       ele. ⚠ O provedor vai por ARGUMENTO (opc.hhDoItem), resolvido dentro do
-       handler — quem o resolver no topo de um IIFE quebra. -->
   <script src="js/histograma.js"></script>
-  <!-- linha de balanço (obra repetitiva): motor puro, não lê módulo nenhum -->
   <script src="js/lob.js"></script>
-  <!-- ⚠ cronoseq.js TEM de vir ANTES do cronosaude.js: a 18ª checagem da saúde
-       (sequenciaConstrutiva) é a única que depende de outro módulo, e sem ele
-       sai NÃO AVALIADA com a ressalva "esta nota NÃO diz que a rede respeita a
-       ordem da obra" (está escrito no cabeçalho do cronosaude.js). -->
   <script src="js/cronoseq.js"></script>
   <script src="js/cronosaude.js"></script>
-  <!-- o MACROFLUXO (a rede desenhada como rede): motor puro de GEOMETRIA — ele
-       recebe o resultado pronto de Cronograma.estimar e devolve caixas e
-       arestas com x/y/w/h, sem recalcular CPM. Posição livre (não lê módulo
-       nenhum no carregamento); fica aqui, junto dos outros motores do
-       cronograma pro, porque quem o desenha é a mesma aba.
-       ⚠ ELE FICOU DE FORA DA PRIMEIRA FIAÇÃO e era o SÉTIMO motor inerte: 52 KB
-       que viajavam nos três pipelines (pacote dos 38 clientes, sync-pwa para a
-       URL pública e catálogo) com `typeof window.Fluxograma === "undefined"`
-       (medido por sonda CDP em 12/09/2026), tendo suíte própria verde — que é
-       exatamente o que dá a impressão de pronto. -->
   <script src="js/fluxograma.js"></script>
-  <!-- por ÚLTIMO do bloco: o contexto da IA lê Cronograma, CronoSeq,
-       CronoSaude e CronoPlan na hora da chamada — os quatro já carregados. -->
   <script src="js/cronoia.js"></script>
   <script src="js/revit.js"></script>
   <script src="js/paredecebola.js"></script>
   </template>
   <template data-grupo="bim">
-  <!-- B0: identidade duravel do elemento BIM. Antes de TODO bim*, e antes do
-       modulo ES js/bim.js (que so executa depois do parse) -->
   <script src="js/bimid.js"></script>
   <script src="js/bimcache.js"></script>
   <script src="js/bimfed.js"></script>
-  <!-- RA do iPhone (AR Quick Look): monta o .usdz no próprio aparelho -->
   <script src="js/bimusdz.js"></script>
-  <!-- o link da RA/RV no celular: regras (rvnuvem) e o visor do visitante (rvvisor) -->
   <script src="js/rvnuvem.js"></script>
-  <script src="js/rvrevisao.js"></script>   <!-- pedidos de revisão do cliente: o que "Aceitar" faz e o relatório -->
-  <script src="js/rvnativo.js"></script>   <!-- o modelo nativo do link, por lista branca (o visor desenha com o mesmo motor) -->
-  <script src="js/rvver.js"></script>   <!-- o "Ver como" do link: a aparência de cada peça -->
-  <script src="js/rvisometrico.js"></script>   <!-- o isométrico detalhado do link: etiquetas e cotas (motor puro) -->
+  <script src="js/rvrevisao.js"></script>
+  <script src="js/rvnativo.js"></script>
+  <script src="js/rvver.js"></script>
+  <script src="js/rvisometrico.js"></script>
   <script src="js/rvvisor.js"></script>
   <script src="js/bimagreg.js"></script>
-  <script src="js/bimexplodir.js"></script>   <!-- VISTA EXPLODIDA (03/11/2026): carimbos, deslocamento, animação (motor puro) -->
-  <script src="js/bimcotaviva.js"></script>   <!-- COTAS VIVAS (03/11/2026): qual aresta cotar, onde pôr o texto, o número em geometria para a RA (motor puro) -->
-  <!-- materiais realistas (textura por material) e portas/janelas que abrem:
-       motores puros lidos pelo js/bim.js -->
+  <script src="js/bimexplodir.js"></script>
+  <script src="js/bimcotaviva.js"></script>
   <script src="js/bimtextura.js"></script>
   <script src="js/bimabrir.js"></script>
-  <script src="js/bimtwinmotion.js"></script>   <!-- Sincronizar com Twinmotion: câmera e modelo do 3D seguem para o OrçaPRO Direct Link (só com o app local) -->
-  <script src="js/bimabrirui.js"></script>   <!-- portas, portões e gavetas que abrem no clique do 3D (modo Abrir portas, Alt+clique, passeio) e o freio do passeio -->
+  <script src="js/bimtwinmotion.js"></script>
+  <script src="js/bimabrirui.js"></script>
   <script src="js/bimtrenamapa.js"></script>
-  <script src="js/ferramao.js"></script>   <!-- FERRAMENTA NA MÃO: motor, mapa das fotos (gerado) e desenho; quem mede é a trena de sempre -->
+  <script src="js/ferramao.js"></script>
   <script src="js/ferramaoatlas.js"></script>
-  <script src="js/laserauto.js"></script>   <!-- a trena a laser como a de verdade: vão da janela e parede de quina a quina, com um clique (297) -->
+  <script src="js/laserauto.js"></script>
   <script src="js/ferramaoui.js"></script>
-  <script src="js/ferramaogeral.js"></script>   <!-- as outras doze: colher, chave grifo, rolo… acompanham o cursor do comando em uso -->
+  <script src="js/ferramaogeral.js"></script>
   <script src="js/bimset.js"></script>
   <script src="js/bimvista.js"></script>
   <script src="js/bimclashx.js"></script>
@@ -395,28 +256,15 @@
   <script src="js/bimavanco.js"></script>
   </template>
   <template data-grupo="nucleo">
-  <!-- ⚠ NO NÚCLEO, não no "bim": o Tour 360 (js/tour360rel.js) grava o vídeo
-       do passeio com o BimVideo. No grupo do BIM, "Gerar vídeo" recusava com
-       "o gravador de vídeo não carregou" para quem não tinha aberto o BIM
-       antes na sessão (medido em 10/10/2026, junção do app leve). -->
   <script src="js/bimvideo.js"></script>
   </template>
   <template data-grupo="bim">
   <script src="js/bimbcf.js"></script>
   <script src="js/bim4d.js"></script>
-  <!-- o ELO peça ↔ tarefa do plano ↔ prazo ↔ custo (OrcaPRO_Tarefa): motor puro,
-       lido pela Simulação 4D e pelo Exportar p/ Revit -->
   <script src="js/bimelo.js"></script>
-  <!-- a simulação 4D por DATA (estilo TimeLiner): motor puro, depois do bim4d.js
-       (usa BIM4D.nomeCat) e do cronograma.js (o calendário é o dele) -->
   <script src="js/bim4dsim.js"></script>
-  <!-- o projeto estrutural em PDF vira vista por peça + armação + lista de material
-       (motor puro) e o filtro por disciplina/etapa construtiva do 3D (motor puro);
-       estrutui.js é só o desenho dos dois painéis — a fiação é do gestao.js -->
   <script src="js/estrutpdf.js"></script>
   <script src="js/bimdisc.js"></script>
-  <!-- o PESO de cada peça (IFC → volume × NBR 6120 → sem peso): motor puro da
-       aba Içamento; a fiação é do gestao.js -->
   <script src="js/bimpeso.js"></script>
   </template>
   <template data-grupo="nucleo">
@@ -442,23 +290,20 @@
   <script src="js/icarrelevo.js"></script>
   <script src="js/bimabertura.js"></script>
   <script src="js/estrutui.js"></script>
-  <!-- sondagem SPT (motor puro + desenho do boletim/perfil/simulador), pranchas
-       do projeto (motor + folha para imprimir) e o pacote da obra que traz os
-       três de uma vez — a fiação é do gestao.js, o solo 3D é do bim.js -->
   <script src="js/sondagem.js"></script>
   <script src="js/sondagemui.js"></script>
   <script src="js/folhadesenho.js"></script>
-  <script src="js/folhageom.js"></script>   <!-- FOLHA MANUAL: arco, hachura, encaixe, orto e medida digitada (motor puro) -->
-  <script src="js/folhaeditar.js"></script>   <!-- FOLHA MANUAL: girar, espelhar, repetir, alinhar, distribuir, grupo e ordem (motor puro) -->
-  <script src="js/folhaformas.js"></script>   <!-- FOLHA MANUAL: polilinha, arco, elipse, polígono, seta e hachura -->
-  <script src="js/folhacota.js"></script>   <!-- FOLHA MANUAL: cota (linear, alinhada, cadeia) e chamada com várias setas (motor puro) -->
-  <script src="js/folhabiblioteca.js"></script>   <!-- FOLHA MANUAL: detalhes típicos, símbolos hidráulicos e blocos próprios -->
-  <script src="js/folhaquadro.js"></script>   <!-- FOLHA MANUAL: tabela na folha (livre, Excel e quantitativos do modelo) -->
-  <script src="js/folhanormadados.js"></script>   <!-- FOLHA NAS NORMAS NOVAS: os números, com fonte e nível -->
-  <script src="js/folhaletra.js"></script>   <!-- letra mínima de 2,5 mm dentro do desenho, só na norma nova -->
-  <script src="js/folhanorma.js"></script>   <!-- FOLHA NAS NORMAS NOVAS: margens, dobras, malha, carimbo de 180 mm e assinatura (motor puro) -->
+  <script src="js/folhageom.js"></script>
+  <script src="js/folhaeditar.js"></script>
+  <script src="js/folhaformas.js"></script>
+  <script src="js/folhacota.js"></script>
+  <script src="js/folhabiblioteca.js"></script>
+  <script src="js/folhaquadro.js"></script>
+  <script src="js/folhanormadados.js"></script>
+  <script src="js/folhaletra.js"></script>
+  <script src="js/folhanorma.js"></script>
   <script src="js/prancha.js"></script>
-  <script src="js/qibcarimbo.js"></script>   <!-- carimbo do escritório lido da folha do QiBuilder; a prancha.js usa quando gravado na empresa -->
+  <script src="js/qibcarimbo.js"></script>
   <script src="js/pranchaui.js"></script>
   <script src="js/pacoteobra.js"></script>
   <script src="js/bimclash.js"></script>
@@ -470,43 +315,34 @@
   </template>
   <template data-grupo="bim">
   <script src="js/planta3d.js"></script>
-  <script src="js/cadambientes.js"></script>   <!-- DWG vinculado → paredes de referência, ambientes com nome, louças (motor) -->
+  <script src="js/cadambientes.js"></script>
   <script src="js/cadambientesui.js"></script>
   <script src="js/bimvolume.js"></script>
   <script src="js/bimedit.js"></script>
-  <script src="js/biminstrede.js"></script>   <!-- PROJETO INTELIGENTE: a op hidRede (linha da rede de esgoto) no replay — no grupo bim para o sanear não descartar a linha -->
-  <script src="js/infops.js"></script>   <!-- INF-0: preserva no sanear as ops inf* (infraestrutura) mesmo sem motor que as entenda; o replay as ignora -->
-  <!-- B3: desenho de precisão do modelador (motor puro + tela; só com a prévia do modelador) -->
+  <script src="js/biminstrede.js"></script>
+  <script src="js/infops.js"></script>
   <script src="js/bimprecisao.js"></script>
   <script src="js/bimcotarapida.js"></script>
-  <!-- MOVER NÍVEL SEM MEXER NA VOLUMETRIA (16/11/2026): o deslocamento compensatório das peças presas ao nível (motor puro; a opção "Manter os elementos onde estão" da tela de Níveis) -->
   <script src="js/bimnivelmover.js"></script>
   <script src="js/bimprecisaoui.js"></script>
-  <!-- ACABAMENTO VISUAL (19/10/2026): catálogo de cor e textura por nome de acabamento (fachada e pisos); lido pelo js/bimpintar.js e pelo js/bim.js -->
   <script src="js/bimacabvis.js"></script>
-  <!-- REVESTIMENTO COM VOLUME (24/12/2026): pedra por pedra, ripado, tijolinho, placas 3D e grama de muro como aplicação da face, com altura e contorno próprios
-       (motores puros): o desenho das peças, o contorno delimitado e onde cada aplicação vai no modelo; lidos pelo js/bimpintar.js, js/bim.js e js/orcmodelo.js -->
   <script src="js/bimrevest.js"></script>
   <script src="js/bimdelimita.js"></script>
   <script src="js/bimrevestcena.js"></script>
-  <script src="js/bimrevest3d.js"></script>   <!-- a malha pronta na cena do 3D: material, cache e a fila que monta sem travar a tela -->
-  <script src="js/bimaplicar.js"></script>   <!-- onde o revestimento vai (face da parede, piso do cômodo), quantos m² cobre e a op que grava: a ferramenta Pintar, a bola arrastada e a barrinha usam esta conta -->
-  <script src="js/bimrevestui.js"></script>   <!-- a aba Revestimentos: as texturas em bolas que se puxam até a parede -->
-  <script src="js/bimdelimitaui.js"></script>   <!-- a aba de delimitar: a parede de frente com a textura e as ferramentas de desenho (retas, arco, curva, círculo, altura) -->
-  <!-- P4: pintar e dividir face (motor puro; aplica as ops pintar/removerPintura/dividirFace no replay do js/bimedit.js) -->
+  <script src="js/bimrevest3d.js"></script>
+  <script src="js/bimaplicar.js"></script>
+  <script src="js/bimrevestui.js"></script>
+  <script src="js/bimdelimitaui.js"></script>
   <script src="js/bimpintar.js"></script>
-  <!-- EMBREVE (09/10/2026): plano de trabalho e graute/armadura da alvenaria estrutural (motores puros; o graute é extensão do replay do js/bimedit.js) e a tela dos três comandos que saíram do "em breve" -->
   <script src="js/bimplano.js"></script>
   <script src="js/bimgraute.js"></script>
-  <!-- ARMADURA DIMENSIONADA: o formato e a op (motor puro) e as barras no 3D -->
   <script src="js/bimarmadura.js"></script>
   <script src="js/ferrocores.js"></script>
   <script src="js/bimarmadura3d.js"></script>
   <script src="js/bimembreveui.js"></script>
-  <!-- ALVENARIA ESTRUTURAL (24/12/2026): cálculo, memorial, caderno de montagem e a tela -->
   <script src="js/alvestrutural.js"></script>
   <script src="js/alvestruturalmem.js"></script>
-  <script src="js/alvvergaconc.js"></script>   <!-- a verga que a canaleta não vence vira viga de concreto -->
+  <script src="js/alvvergaconc.js"></script>
   <script src="js/alvdetlaje.js"></script>
   <script src="js/alvteladet.js"></script>
   <script src="js/alvcaderno.js"></script>
@@ -516,14 +352,13 @@
   <script src="js/alvmapaui.js"></script>
   <script src="js/placaelastica.js"></script>
   <script src="js/solosprontos.js"></script>
-  <script src="js/estacagaiola.js"></script>   <!-- a gaiola da estaca: espiral, circular ou hexagonal -->
+  <script src="js/estacagaiola.js"></script>
   <script src="js/alvfundacao.js"></script>
   <script src="js/alvfundacaodes.js"></script>
-  <script src="js/alvfundacaodet.js"></script>   <!-- a fundação barra a barra: folha, lista de ferros e 3D -->
+  <script src="js/alvfundacaodet.js"></script>
   <script src="js/alvfundacaomem.js"></script>
-  <script src="js/alvarmacao.js"></script>   <!-- os desenhos de armação da fundação e das vergas -->
+  <script src="js/alvarmacao.js"></script>
   <script src="js/alvfundacaoui.js"></script>
-  <!-- a laje sobre as paredes: painéis, folha de armação, texto do memorial e a aba -->
   <script src="js/alvlaje.js"></script>
   <script src="js/alvlajedes.js"></script>
   <script src="js/alvlajemem.js"></script>
@@ -531,42 +366,31 @@
   <script src="js/alvfogo.js"></script>
   <script src="js/alvfogoui.js"></script>
   <script src="js/alvestruturalui.js"></script>
-  <script src="js/alvarrimo.js"></script>   <!-- contenção e reservatório em bloco estrutural -->
+  <script src="js/alvarrimo.js"></script>
   <script src="js/alvarrimodes.js"></script>
   <script src="js/alvarrimomem.js"></script>
   <script src="js/alvarrimoui.js"></script>
   <script src="js/alvmodulo.js"></script>
-  <!-- IFC 4.3: o que vem posicionado pelo eixo da via é calculado antes de o leitor abrir — motor puro -->
   <script src="js/ifclinear.js"></script>
   <script src="js/idsesquema.js"></script>
   <script src="js/ids.js"></script>
   <script src="js/idsui.js"></script>
   <script src="js/ifcsaida.js"></script>
-  <!-- ENVIAR PARA O SKETCHUP (S1, 29/10/2026): o modelado vira .orcapro-su.json com os atributos de cada peça — motor puro -->
   <script src="js/bimenviarsu.js"></script>
-  <!-- B2: motor puro do modelador (eixos, parede por tipo, laje por contorno, perfis, escada, guarda-corpo) — js/bimarq.js -->
-  <!-- catálogo de perfis de aço (AISC v15.0) — gerado por tools/gerar-perfisaco.js -->
   <script src="js/perfisaco.js"></script>
-  <script src="js/escadaformas.js"></script>   <!-- geometria das escadas (patamar, três lances, leque, caracol, helicoidal), vão na laje -->
+  <script src="js/escadaformas.js"></script>
   <script src="js/bimarq.js"></script>
-  <!-- CURVA: o painel Desenhar (formas: retângulo, polígono, círculo, arcos — motor puro) e a parede curva / aresta em arco (motor puro, ganchos CURVA no bimarq/bimedit/bimambiente/ifcsaida) -->
   <script src="js/bimdesenho.js"></script>
   <script src="js/bimcurva.js"></script>
-  <!-- UNIÃO DE PAREDES (09/10/2026): o canto pela proximidade, o contorno único na planta (sem a linha cortando o encontro) e os pares do IfcRelConnectsPathElements — motor puro -->
   <script src="js/bimuniao.js"></script>
-  <!-- P9: estrutura (viga justificada/inclinada, pilar inclinado, marca da localização, treliça, rampa NBR 9050, propriedades de seção) — motor puro -->
   <script src="js/bimestrut.js"></script>
-  <!-- METÁLICA & MECÂNICA (09/10/2026): regras de furo/parafuso (NBR 8800), peças (chapa, perfil cortado, parafuso, mecânica — extensão do replay do js/bimedit.js), ligações, galpão e fabricação (marcas, DSTV, DXF, listas) — motores puros -->
   <script src="js/metalnorma.js"></script>
   <script src="js/metalpeca.js"></script>
   <script src="js/metalligacao.js"></script>
   <script src="js/metalgalpao.js"></script>
-  <!-- METÁLICA — VEDAÇÃO (14/10/2026): telhas da cobertura, fechamento lateral e dos oitões, alvenaria do misto, cumeeira, rufos, contra-rufos, arremates e calha como peças do modelo (tipo "vedacao"; área e peso pelo catálogo, sem entrar no cálculo nem na fabricação) — motor puro -->
   <script src="js/acovedacao.js"></script>
   <script src="js/metalfab.js"></script>
-  <!-- METÁLICA — FERRAMENTAS DE FABRICAÇÃO (13/10/2026): chapa dobrada e planificação (fator K), lista de corte com aproveitamento de barras e nesting de chapas, área de pintura e peso, folhas de fabricação no Padrão RA e o PDF vetorial delas — motores puros -->
   <script src="js/metalplanif.js"></script>
-  <!-- METÁLICA — PEÇAS 3D DO CATÁLOGO BR (28/10/2026): telha de aço (trapezoidal e ondulada pela seção cotada da ficha do fabricante) e apoio de neoprene (placa da ficha) — motor puro -->
   <script src="js/metalcatpecas.js"></script>
   <script src="js/metalcorte.js"></script>
   <script src="js/metalfixacao.js"></script>
@@ -576,133 +400,92 @@
   <script src="js/metalvistaportico.js"></script>
   <script src="js/metalpintura.js"></script>
   <script src="js/metalacab.js"></script>
-  <!-- METÁLICA — ORÇAMENTO 100 % DA ESTRUTURA POR PESO (frente F2, 21/10/2026): aço por kg, ligações, pintura por demão SINAPI, içamento e frete; composições próprias PROP-MET-90xx -->
   <script src="js/metalorc.js"></script>
-  <!-- METÁLICA — ORÇAMENTO DE FÁBRICA POR KG E HORA (20/11/2026): aço por família, horas por posto, consumíveis e BDI; tabela de parâmetros da metalúrgica salva por empresa (vazia = pendente) -->
   <script src="js/metalorcfab.js"></script>
-  <!-- METÁLICA — PLANO DE MONTAGEM AUTOMÁTICO (23/10/2026): a estrutura desenhada vira os içamentos do plano, na ordem de montagem (vão contraventado primeiro) — motor puro -->
   <script src="js/metalmontagem.js"></script>
   <script src="js/svgpdf.js"></script>
   <script src="js/pdfinterativo.js"></script>
   <script src="js/folhapdf.js"></script>
   <script src="js/metalfabdes.js"></script>
-  <!-- METÁLICA — CRIAR CLICANDO (12/10/2026): pilar, viga, diagonal, terça e chapa pelos pontos clicados, encaixe 3D, editar pelas Propriedades (op metalAjustar), grade e cotas de eixos — motor puro -->
   <script src="js/metalcriar.js"></script>
-  <!-- METÁLICA — PEÇAS PRONTAS (13/10/2026): treliça, escada, mezanino, viga de rolamento, rack e skid paramétricos (motor puro) -->
   <script src="js/metalprontas.js"></script>
-  <!-- METÁLICA › PÓRTICOS (14/10/2026, frente M4, js/metalporticos.js): biblioteca de pórticos industriais paramétricos — alma cheia, mísula, atirantado, treliçados, shed, multivão, ponte rolante, mezanino e coluna treliçada; gera o BIM e a entrada do cálculo (motor do galpão ou estrutura desenhada) -->
   <script src="js/metalporticos.js"></script>
-  <!-- 20/11/2026: telhas, fechamento, ligações padrão e cor do aço dos pórticos da estrutura desenhada (js/metalporticosacab.js) -->
   <script src="js/metalporticosacab.js"></script>
-  <!-- 21/11/2026: parafusos, porcas e arruelas das ligações parafusadas e a lista de montagem (js/metalparafusos.js, js/metalmontlista.js) -->
   <script src="js/metalparafusos.js"></script>
   <script src="js/metalmontlista.js"></script>
   <script src="js/bimparafusosver.js"></script>
-  <!-- METÁLICA › S10 (14/10/2026, js/metaldetalhe.js): ACABAMENTO DE FABRICAÇÃO do guarda-corpo — meia-esquadria nos cantos, terminais boleados, encontros sem atravessar, rodapé a topo, interferências e a folha de detalhe típico — motor puro (o guardaCorpo do js/metalprontas.js chama) -->
   <script src="js/metaldetalhe.js"></script>
-  <!-- METÁLICA › T — TANQUES (14/10/2026): motor (API 650, vento NBR 6123, Zick, torre), geometria no BIM e memorial — motores puros -->
   <script src="js/acotanque.js"></script>
   <script src="js/metaltanque.js"></script>
   <script src="js/acotanquememorial.js"></script>
-  <!-- METÁLICA › ACESSOS (14/10/2026, js/acoacessos.js + js/metalacessos.js): regras de norma (NR-12 Anexo III, NBR 9050, NPT/IT, NBR 14718, NBR 6120), verificador, dimensionamento e memorial; marinheiro, plataforma, anelar, passarela, guarda-corpo e piso — motores puros -->
   <script src="js/acoacessos.js"></script>
   <script src="js/metalacessos.js"></script>
-  <!-- ANDAIME (26/10/2026, js/andaime.js): andaime tubo-roll paramétrico — motor puro + o tipo "andaime" das Peças prontas + o botão da fita; as peças levam caixa.andaime e ficam FORA do orçamento e das folhas do aço -->
   <script src="js/andaime.js"></script>
-  <!-- ANDAIME MULTIDIRECIONAL › M1 (27/10/2026, js/andaimemulti.js): catálogo (linhas roseta e estribo), motor, lista de locação e 3D provisório; o despacho sai de Andaime.* quando sistema = "multidirecional" — carregar logo depois de andaime.js -->
   <script src="js/andaimemulti.js"></script>
-  <!-- ANDAIME › E3 (27/10/2026, js/andaimedocs.js): lista de locação (+ .xlsx), plano de montagem, checklist, aprovação/liberação (prontaInfo.aprovacao), cartão A5 e esqueleto do memorial — motor puro -->
   <script src="js/andaimedocs.js"></script>
-  <!-- ANDAIME › E4 (27/10/2026, js/andaimecalc.js): cálculo de segurança (montante NBR 8800, travessa, transversal, pranchão, guarda-corpo NR-18, abraçadeira, base, apoio, ancoragem NBR 6123, estabilidade) e simulação por peça — motor puro; reaproveita acodim8800/acovento/acoisopletas -->
   <script src="js/andaimecalc.js"></script>
-  <!-- ANDAIME MULTIDIRECIONAL › M3 (27/10/2026, js/andaimemulticalc.js): cálculo e simulação do multidirecional (piso, transversal, ligação, poste, espigão, diagonal, ancoragem, guarda-corpo, base) — chamado pelo AndaimeCalc quando sistema = "multidirecional" -->
   <script src="js/andaimemulticalc.js"></script>
-  <!-- ANDAIME › E5 (27/10/2026, js/andaimetela.js + js/andaimeui.js): a TELA — modo de traçado com prévia subindo até a altura, Montar inteligente, painel com abas (resumo, cálculo, simulação pintada, locação, montagem, checklist, aprovação, documentos); lógica pura em andaimetela.js -->
   <script src="js/andaimetela.js"></script>
-  <!-- ANDAIME › E11 (27/10/2026, js/andaimeajuda.js): o dicionário único de textos — ajuda de cada campo, explicação de cada verificação e frases do diagnóstico com correção guiada -->
   <script src="js/andaimeajuda.js"></script>
   <script src="js/andaimeui.js"></script>
-  <!-- METÁLICA › S6 (14/10/2026, js/metalescadalinha.js): escada puxada por linha com a altura a vencer, abertura no piso de chegada e fixação dimensionada nas pontas — motor puro -->
   <script src="js/metalescadalinha.js"></script>
-  <!-- METÁLICA › M5 (14/10/2026): MODELOS PARAMÉTRICOS de guarda-corpo (preenchimento: barras, tela, chapa perfurada, vidro; cancela; corrimão duplo) e de escada (js/metalguardas.js), a GALERIA (js/metalmodelos.js) e o COMPONENTE único — seleção, Tab, alças, fixação por montante (js/metalcomponente.js) — motores puros -->
   <script src="js/metalguardas.js"></script>
   <script src="js/metalmodelos.js"></script>
   <script src="js/metalcomponente.js"></script>
   <script src="js/metalelemento.js"></script>
-  <!-- METÁLICA › L — LIGAÇÕES (14/10/2026): catálogo de tipologias, dimensionamento das novas (NBR 8800) e a ligação inteligente (motores puros) -->
   <script src="js/acoligtipos.js"></script>
   <script src="js/acoligcalc2.js"></script>
-  <!-- AUDITORIA A3 (20/11/2026): nós soldados tubo-tubo das treliças (NBR 16239 / EN 1993-1-8 cap. 7) com os esforços do cálculo -->
   <script src="js/metalnostubo.js"></script>
   <script src="js/metaltubou.js"></script>
   <script src="js/metalchapano.js"></script>
   <script src="js/metalligdim.js"></script>
-  <!-- SIMULAÇÃO S1 (14/10/2026, js/acoligfundacao.js): a placa de base ancorada na fundação do modelo -->
   <script src="js/acoligfundacao.js"></script>
-  <!-- F3b (15/10/2026): configuração das ligações da obra e o lote com todas as combinações + Tipos (motores puros) -->
   <script src="js/acoligconfig.js"></script>
   <script src="js/acoligsugere.js"></script>
   <script src="js/acoliglote.js"></script>
-  <!-- 1.2.148: configuração das ligações e biblioteca NO DADO DA OBRA (extensão do replay do js/bimedit.js) -->
   <script src="js/acoligobra.js"></script>
-  <!-- VIGAS ENTRE PILARES (15/10/2026): a linha de fora a fora vira uma viga por vão (ou contínua, no comprimento máximo da barra, com emenda) e a grade de pilares selecionada ganha as vigas em X e Y, com a ligação parafusada da sugestão — motor puro -->
   <script src="js/metalvigaspilares.js"></script>
-  <!-- LIGAÇÃO AO LANÇAR (15/10/2026, BACKLOG #43): a viga que encosta num pilar ou noutra viga já sai com a ligação (pré-dimensionada pelo peso próprio, A CONFIRMAR NO CÁLCULO); viga em balanço com 3 soluções; o cálculo confirma ou troca — motor puro -->
   <script src="js/metalligauto.js"></script>
-  <script src="js/partesmoveis.js"></script>   <!-- porta, folha e gaveta que abrem: o movimento da parte móvel da família (motor puro) -->
-  <script src="js/bimgrupomovel.js"></script>   <!-- grupo móvel: o portão feito de volumes soltos abre como porta (op movel; extensão do replay do js/bimedit.js) -->
-  <script src="js/famautoria.js"></script>   <!-- quem criou a família: a de fábrica sai "Criada no NativBIM. Criador: Rogério Souza" (cartão, editor, Dados de identidade, IFC e .opfam) -->
+  <script src="js/partesmoveis.js"></script>
+  <script src="js/bimgrupomovel.js"></script>
+  <script src="js/famautoria.js"></script>
   <script src="js/familia.js"></script>
-  <script src="js/famhidmigradados.js"></script>   <!-- MIGRAÇÃO DE FAMÍLIAS DO HIDRO: tabela id antigo -> canônico (GERADO por tools/gerar-fam-hidro-migracao.js) -->
-  <script src="js/famhidmigra.js"></script>   <!-- ... e o motor: reescreve as ops do projeto antigo ao abrir (idempotente, com log) -->
-  <!-- FAMIMPORT: família importada (malha por tipo, .opfam v2 do plugin) e o leitor do .rfa (CFB/PartAtom) -->
+  <script src="js/famhidmigradados.js"></script>
+  <script src="js/famhidmigra.js"></script>
   <script src="js/cfb.js"></script>
   <script src="js/familiamalha.js"></script>
-  <!-- BIBLIOTECA DO ESCRITÓRIO (17/10/2026): as famílias Tigre/DarivaBIM do escritório reconhecidas como peça do motor (puro; o cálculo do grupo hidro lê pelo famId). Era js/hidbiblioteca.js: renomeado para biminst* na junção de 18/10/2026 (J11) porque o BIM usa sem a prévia hidro — importar a família do escritório (lembrar no replay), os textos por DN e o botão da biblioteca; o grupo hidro sob demanda chegaria depois do replay e o famId ficaria sem registro -->
   <script src="js/biminstbiblioteca.js"></script>
-  <!-- P1-A: registro único de parâmetros (motor puro; aplica as ops ajustarTipo/marcar no replay do js/bimedit.js) -->
   <script src="js/bimparam.js"></script>
-  <!-- PROPRIEDADES FÍSICAS DO CONCRETO (16/11/2026): γ da NBR 6120, volume real, peso, áreas e aço (real do Calcular ou estimativa marcada) para viga, pilar, laje e fundação -->
   <script src="js/concprops.js"></script>
-  <!-- P2-A: ambiente (o ambiente/sala; motor puro — contorno pelas paredes no replay do js/bimedit.js) -->
   <script src="js/bimambiente.js"></script>
-  <!-- GERAR AMBIENTES (16/11/2026): região fechada → ambiente com nome sugerido pelas peças; motor puro -->
   <script src="js/bimambauto.js"></script>
-  <!-- P2-B: forro (motor puro; aplica a op forro no replay do js/bimedit.js — forro por contorno e automático pelas paredes) -->
   <script src="js/bimforro.js"></script>
   <script src="js/bimcontorno.js"></script>
-  <!-- ÍMÃ DA ESTRUTURA (29/10/2026): vigas/perfis, chapas e pilares seguem as paredes (op ima; extensão do replay do js/bimedit.js) -->
   <script src="js/bimima.js"></script>
-  <!-- P11: terreno e implantação (motor puro: topossólido por Delaunay, curvas de nível, corte/aterro da plataforma, divisa, implantação) -->
-  <!-- TERRAPLENAGEM etapa 1 (NativBIM Infra): talude até o terreno, volumes exatos, cota de equilíbrio, seções e notas de serviço (motor puro; o bimterreno usa se existir) -->
-  <script src="js/infnbrsolo.js"></script>   <!-- INF-NBR: especificacao de aterro (NBR 5681), corte > 5 m (NBR 9061) -->
+  <script src="js/infnbrsolo.js"></script>
   <script src="js/infterraplenagem.js"></script>
   <script src="js/infterrabruckner.js"></script>
   <script src="js/infterramemorial.js"></script>
   <script src="js/infterrapranchas.js"></script>
-  <!-- INF-1 SUPERFÍCIES (NativBIM Infra): triangulação com restrição (quebras, contorno, ilhas), volume entre superfícies, análises, edição e LandXML (motores puros; o bimterreno usa se existirem) -->
-  <script src="js/vendor/delaunator.js"></script>   <!-- Delaunator 4.0.1 (ISC): triangulacao rapida acima de 20 mil pontos -->
+  <script src="js/vendor/delaunator.js"></script>
   <script src="js/infsuperficie.js"></script>
-  <script src="js/infsuperficieworker.js"></script>   <!-- INF-1: triangulacao pesada num Web Worker (a mesma funcao roda na pagina como reserva) -->
+  <script src="js/infsuperficieworker.js"></script>
   <script src="js/inflandxml.js"></script>
-  <!-- TERRENO PELO MAPA (NativBIM Infra): Web Mercator, área em hectares, relevo do servidor local → superfície georreferenciada (UTM) com aviso; motor puro -->
-  <script src="js/infjanela.js"></script>   <!-- JANELA PADRAO das telas da Infraestrutura: barra do gerenciador (arrastar, minimizar, ampliar, fechar) -->
-  <script src="js/infentorno.js"></script>   <!-- ENTORNO 3D (mapa do Google): enquadramento, recorte, georreferencia, proporcao da area -->
-  <script src="js/infentornolivre.js"></script>   <!-- ENTORNO 3D LIVRE (sem Google): niveis de foto, relevo bicubico, malha, predios e matas do OSM, creditos -->
-  <script src="js/infrelevomata.js"></script>   <!-- REMOVER VEGETAÇÃO E MARCAR CURSO D'ÁGUA (DSM → terreno): máscara, reinterpolação laplaciana, leito decrescente (motor puro) -->
-  <script src="js/infvegetacao.js"></script>   <!-- VEGETAÇÃO 3D DO ENTORNO (INF-R2): onde nasce árvore (máscara WorldCover, mata do mapa, marcas), semente, densidade, sem via/lote/prédio/água (motor puro) -->
-  <script src="js/infvegetacaocena.js"></script>   <!-- VEGETAÇÃO 3D DO ENTORNO (INF-R2): InstancedMesh em 3 níveis (sólida, impostor, só a foto), sombra de mancha, botão e qualidade -->
-  <script type="module" src="js/infarvoresmodelo.js"></script>   <!-- ÁRVORES DO CERRADO (INF-R2 r3): as 6 espécies (EZ-Tree MIT, gerador de malha) com galhos e cartões de folha; ES module, sem ?v= -->
-  <script type="module" src="js/infarvorestex.js"></script>   <!-- ÁRVORES DO CERRADO (INF-R2 r3): folha desenhada em código + normal map (sem textura de terceiros) -->
-  <script src="js/infaguaentorno.js"></script>   <!-- ÁGUA DO ENTORNO 3D LIVRE (INF-R2): lago do mapa com cor por profundidade, reflexo do céu e brilho do sol -->
+  <script src="js/infjanela.js"></script>
+  <script src="js/infentorno.js"></script>
+  <script src="js/infentornolivre.js"></script>
+  <script src="js/infrelevomata.js"></script>
+  <script src="js/infvegetacao.js"></script>
+  <script src="js/infvegetacaocena.js"></script>
+  <script type="module" src="js/infarvoresmodelo.js"></script>
+  <script type="module" src="js/infarvorestex.js"></script>
+  <script src="js/infaguaentorno.js"></script>
   <script src="js/infmapa.js"></script>
-  <script src="js/infmapaedit.js"></script>   <!-- EDICAO DO CONTORNO do Terreno pelo mapa: vertices, meio do lado, mover, desfazer (motor puro) -->
-  <!-- INF-3 EIXOS E GREIDES (NativBIM Infra): eixo por PIs (reta, circular, clotoide), perfil e greide, superelevação, notas de serviço, prancha planta-perfil (motores puros) -->
+  <script src="js/infmapaedit.js"></script>
   <script src="js/infeixo.js"></script>
   <script src="js/infeixoperfil.js"></script>
   <script src="js/infeixosecao.js"></script>
   <script src="js/infeixopranchas.js"></script>
-  <!-- INF-4 VIAS (NativBIM Infra): seção-tipo da via, corredor (eixo + greide + seção sobre o terreno), famílias realistas (meio-fio, rampa, piso tátil, boca de lobo, PV), interseção T e cruz, orçamento da via e as ops (infviaops: valida no sanear ANTES do infops) -->
   <script src="js/infviasecao.js"></script>
   <script src="js/infviacorredor.js"></script>
   <script src="js/inffamilias.js"></script>
@@ -710,160 +493,135 @@
   <script src="js/infviaorc.js"></script>
   <script src="js/infviaops.js"></script>
   <script src="js/bimterreno.js"></script>
-  <script src="js/infcerca.js"></script>   <!-- CERCA PARAMETRICA (motor puro): mourões, fiadas, esticadores, terreno e quantitativos; registra a op infCerca e re-registra o infops -->
-  <script src="js/infbueirodados.js"></script>   <!-- INF-13 BUEIROS: dados com fonte (IPR-715/724/736, HDS-5) -->
-  <script src="js/infbueirohid.js"></script>   <!-- INF-13: tc, racional, hidrograma unitario, controle de entrada e saida, alternativas -->
-  <script src="js/infbueirobacia.js"></script>   <!-- INF-13: bacia de contribuicao (D8 no TIN) -->
-  <script src="js/infcontdados.js"></script>   <!-- INF-10 CONTENCOES: dados com fonte (ACADS, Yamagami, Gerscovich) -->
-  <script src="js/infcontestab.js"></script>   <!-- INF-10: estabilidade por fatias (Fellenius, Bishop simplificado), busca do circulo critico -->
-  <script src="js/infcontempuxo.js"></script>   <!-- INF-10: empuxo de Rankine e Coulomb -->
-  <script src="js/infcontmuro.js"></script>   <!-- INF-10: muros (gravidade, flexao, gabiao) -->
-  <script src="js/infcont.js"></script>   <!-- INF-10: a op infContencao, quantitativos; registra a op e re-registra o infops -->
-  <script src="js/infpontedados.js"></script>   <!-- INF-14 PONTES: dados com fonte (trem-tipo, coeficientes, NBR 8681) -->
-  <script src="js/infpontecarga.js"></script>   <!-- INF-14: trem-tipo, Courbon, linhas de influencia e envoltorias -->
-  <script src="js/infponte.js"></script>   <!-- INF-14: a op infPonte, geometria, quantitativos; registra a op e re-registra o infops -->
-  <script src="js/infpontever.js"></script>   <!-- INF-14 parte 2 (14C): verificacao ELU/ELS/fadiga das longarinas e da laje (usa o motor de concreto armado) -->
-  <script src="js/infpontearm.js"></script>   <!-- INF-14 parte 2 (14A): armadura, tabela de aco e barras 3D -->
-  <script src="js/infponte4d.js"></script>   <!-- INF-14 parte 2 (14O): canteiro 4D (cronograma por produtividade informada) -->
-  <script src="js/infcontsug.js"></script>   <!-- INF-10: sugestao (abatimento, banqueta, muro) quando o FS fica abaixo do minimo -->
-  <script src="js/infbueiro.js"></script>   <!-- INF-13: a peca bueiro (op infBueiro), geometria, quantitativos; registra a op e re-registra o infops -->
-  <script src="js/infilumies.js"></script>   <!-- INF-11 ILUMINACAO: leitor IES (LM-63) e LDT -->
-  <script src="js/infilumcalc.js"></script>   <!-- INF-11: postes, fotometria ponto a ponto, rede -->
-  <script src="js/infilum.js"></script>   <!-- INF-11: a op infIluminacao e o resultado; registra a op e re-registra o infops -->
-  <script src="js/infsinaldados.js"></script>   <!-- INF-12 SINALIZACAO: medidas do MBST do CONTRAN com a pagina -->
-  <script src="js/infsinal.js"></script>   <!-- INF-12: a op infSinalizacao, pintura, placas e dispositivos; registra a op e re-registra o infops -->
-  <script src="js/infmapaplanta.js"></script>   <!-- MAPA DE FUNDO DA PLANTA (motor puro): georreferência tile<->obra, zoom e lotes -->
-  <!-- P3: telhado (+ bordas) e fundação (motores puros; aplicam as ops telhado/borda/fundacao no replay do js/bimedit.js) e o escritor IFC deles -->
-  <!-- TIPOS DE TELHADO PELA FORMA (17/12/2026): arco, abóbada, cúpula, cone, shed, lanternim, borboleta, mansarda, ondulado, beiral calandrado; a estrutura que segue a curva e a cor da telha (motor puro) -->
+  <script src="js/infcerca.js"></script>
+  <script src="js/infbueirodados.js"></script>
+  <script src="js/infbueirohid.js"></script>
+  <script src="js/infbueirobacia.js"></script>
+  <script src="js/infcontdados.js"></script>
+  <script src="js/infcontestab.js"></script>
+  <script src="js/infcontempuxo.js"></script>
+  <script src="js/infcontmuro.js"></script>
+  <script src="js/infcont.js"></script>
+  <script src="js/infpontedados.js"></script>
+  <script src="js/infpontecarga.js"></script>
+  <script src="js/infponte.js"></script>
+  <script src="js/infpontever.js"></script>
+  <script src="js/infpontearm.js"></script>
+  <script src="js/infponte4d.js"></script>
+  <script src="js/infcontsug.js"></script>
+  <script src="js/infbueiro.js"></script>
+  <script src="js/infilumies.js"></script>
+  <script src="js/infilumcalc.js"></script>
+  <script src="js/infilum.js"></script>
+  <script src="js/infsinaldados.js"></script>
+  <script src="js/infsinal.js"></script>
+  <script src="js/infmapaplanta.js"></script>
   <script src="js/bimtelhasfab.js"></script>
   <script src="js/bimtelhadoforma.js"></script>
   <script src="js/bimtelhado.js"></script>
-  <!-- COBERTURA COMPLETA (frente cob): platibanda, rufos, calha embutida, condutores e NBR 10844; estrutura do telhado (metálica e de madeira); forro de drywall, sanca e luminárias (motores puros; registram as ops no replay do js/bimedit.js) -->
   <script src="js/bimcobertura.js"></script>
   <script src="js/bimdescida.js"></script>
   <script src="js/bimtelhadoestrut.js"></script>
-  <!-- TELHADO PARAMÉTRICO (o conjunto): lê a altura e a inclinação da obra, verifica a terça (NBR 14762) e lança telhado + forro + calha + rufo + testeira num lote (motor puro) -->
   <script src="js/bimtelhadoparam.js"></script>
   <script src="js/bimforrodrywall.js"></script>
-  <!-- WOOD FRAME (20/11/2026): o quadro de madeira da parede (motor puro) e o botão do raio-X do quadro -->
   <script src="js/woodframequadro.js"></script>
   <script src="js/woodframeui.js"></script>
-  <!-- PAREDE EM CAMADAS (29/11/2026): cada camada do tipo (reboco, bloco, chapa de gesso, pintura...) vira a faixa dela no 3D e na planta; canto como a referência (motor puro) -->
   <script src="js/paredecamadas.js"></script>
   <script src="js/paredecamadasui.js"></script>
-  <!-- PRANCHA DE PAGINAÇÃO DA PAREDE (30/11/2026): a elevação numerada (blocos ou chapas) + a tabela de peças, para imprimir — motor puro -->
   <script src="js/paredepaginacao.js"></script>
   <script src="js/bimfundacao.js"></script>
-  <!-- PEÇA EMBUTIDA (Casa 487, 27/10/2026): o pilar dentro da parede some da arquitetura e aparece na estrutura (motor puro; o gancho no desenho está descrito no cabeçalho) -->
   <script src="js/bimembutido.js"></script>
   <script src="js/ifcp3.js"></script>
-  <!-- P2-C: acabamento por ambiente (motor puro: piso, rodapé sem as portas, parede por face sem os vãos, teto) -->
   <script src="js/bimacabamento.js"></script>
-  <!-- RODAPÉ 3D (29/10/2026): peça paramétrica derivada das paredes (op rodape; extensão do replay do js/bimedit.js); a quantidade do ambiente passa a sair dela -->
   <script src="js/bimrodape.js"></script>
-  <!-- PAGINAÇÃO NO MODELO (14/10/2026): do ambiente à paginação de piso e revestimento — motor puro (contorno na face, opções, receita gravada, herança piso → parede) -->
   <script src="js/bimpaginacao.js"></script>
-  <!-- P5: tabela/quantidades (motor puro; a op tabela no replay do js/bimedit.js) e anotação parte 1 (identificadores) -->
   <script src="js/bimtabela.js"></script>
   <script src="js/bimanot.js"></script>
-  <!-- COTAS (13/10/2026): o motor das cotas associativas (referência presa à peça, cadeias, cota 3D; extensão do replay do js/bimedit.js) -->
   <script src="js/bimcotas.js"></script>
-  <!-- P10: fases (existente / demolido / novo), grupos, opções de projeto e utilidades de Gerenciar (motores puros; as ops entram no replay do js/bimedit.js por extensão) -->
   <script src="js/bimfases.js"></script>
-  <script src="js/bimconstruirdemolir.js"></script>   <!-- prancha Construir e Demolir: fase em três nomes, legenda, tabelas e remoção de piso da reforma (motor puro) -->
-  <script src="js/bimapresentacao.js"></script>   <!-- … antes/obra/depois e a linha do tempo da apresentação da reforma (motor puro) -->
+  <script src="js/bimconstruirdemolir.js"></script>
+  <script src="js/bimapresentacao.js"></script>
   <script src="js/bimgrupos.js"></script>
   <script src="js/bimopcoes.js"></script>
   <script src="js/bimgerenciar.js"></script>
-  <script src="js/piscinageo.js"></script>   <!-- malha paramétrica da piscina pronta e da Dry Pump (lida pelo familiaspiscina.js) -->
-  <script src="js/piscinaderiv.js"></script>   <!-- recorte do deck e tubos da piscina: derivados no replay do js/bimedit.js -->
-  <script src="js/bimgirar90.js"></script>   <!-- girar 90° a peça solta selecionada (Espaço, aba contextual, clique direito) -->
-  <script src="js/familiaspiscina.js"></script>   <!-- piscina de fibra, casa de máquinas e pele de vidro recolhível (lidas pelo familiasra.js) -->
-  <script src="js/guardacorpo.js"></script>   <!-- GUARDA-CORPO pela NBR 14718:2019: valores da norma, cargas, preço, auditoria (lida pelas famílias e pelo auditor de esquadrias) -->
-  <script src="js/familiasesq.js"></script>   <!-- AS PORTAS E JANELAS MAIS USADAS (24/12/2026): lisa, frisada, almofadada, pivotante, alumínio, temperado, corta-fogo, veneziana, persiana, maxim-ar… (somadas pelo familiasra.js) -->
+  <script src="js/piscinageo.js"></script>
+  <script src="js/piscinaderiv.js"></script>
+  <script src="js/bimgirar90.js"></script>
+  <script src="js/familiaspiscina.js"></script>
+  <script src="js/guardacorpo.js"></script>
+  <script src="js/familiasesq.js"></script>
   <script src="js/familiasra.js"></script>
-  <script src="js/familiasguarda.js"></script>   <!-- … a família paramétrica ra-guarda-corpo -->
-  <script src="js/familiasinc.js"></script>   <!-- … INCÊNDIO: placa de sinalização, luminária de emergência e extintor (IT 15, 13 e 16 do CBMMG), com preço -->
-  <script src="js/familiasalv.js"></script>   <!-- peças soltas de alvenaria estrutural (bloco, canaletas U e J, compensadoras) -->
-  <!-- MOBILIÁRIO E PAISAGISMO (19/10/2026): ferramentas de geometria, biblioteca de mobiliário, cozinha/banho/lazer e paisagismo (famílias de geometria "mob") -->
+  <script src="js/familiasguarda.js"></script>
+  <script src="js/familiasinc.js"></script>
+  <script src="js/familiasalv.js"></script>
   <script src="js/mobgeo.js"></script>
   <script src="js/familiasmob.js"></script>
   <script src="js/familiasmobcoz.js"></script>
-  <!-- ANDAIME (E7, 27/10/2026): as 15 famílias ra-andaime-* (cotas geradas de docs/andaime/familias-cotas.json; tools/gerar-familiasandaime-dados.js) e o InstancedMesh por tipo de peça no 3D -->
   <script src="js/familiasandaimedados.js"></script>
   <script src="js/familiasandaime.js"></script>
-  <!-- ANDAIME MULTIDIRECIONAL (M2, 27/10/2026): as 13 famílias ra-andaime-m-* (cotas geradas de docs/andaime-multi/familias-m-cotas.json; tools/gerar-familiasandaimem-dados.js) -->
   <script src="js/familiasandaimemdados.js"></script>
   <script src="js/familiasandaimem.js"></script>
   <script src="js/andaime3d.js"></script>
-  <!-- ANDAIME › E8 (27/10/2026, js/andaimepranchas.js + js/andaimememorial.js): template de prancha (A3 única ou 4 A1: planta, elevações, isométrico com linhas ocultas removidas, detalhes, relação de materiais, memorial resumido) e memorial completo — motores puros; usam AcoPranchas/Prancha (carimbo RA) e PranchasDxf -->
   <script src="js/andaimepranchas.js"></script>
   <script src="js/andaimememorial.js"></script>
-  <script src="js/marmorariadados.js"></script>   <!-- MARMORARIA: catálogo de cubas, torneiras, pedras e chapas (GERADO por tools/gerar-marmoraria-dados.js) -->
-  <script src="js/marmoraria.js"></script>   <!-- MARMORARIA: bancada de pedra + cuba + torneira (família geometria "marmoraria") -->
-  <script src="js/marmprecos.js"></script>   <!-- MARMORARIA: tabela de preços do marmorista e o orçamento dele -->
-  <script src="js/marmproposta.js"></script>   <!-- MARMORARIA: proposta comercial em PDF com a marca da empresa -->
+  <script src="js/marmorariadados.js"></script>
+  <script src="js/marmoraria.js"></script>
+  <script src="js/marmprecos.js"></script>
+  <script src="js/marmproposta.js"></script>
   <script src="js/familiaspais.js"></script>
-  <script src="js/familiasluz.js"></script>   <!-- ILUMINAÇÃO (frente I2, 21/10/2026): plafon, spot, pendente, lustre, fita de sanca, arandela, ventilador — fotometria do catálogo -->
-  <script src="js/iluminacaosugerir.js"></script>   <!-- "Sugerir iluminação" por ambiente (método dos lúmens, NBR 15575-1) -->
+  <script src="js/familiasluz.js"></script>
+  <script src="js/iluminacaosugerir.js"></script>
   <script src="js/familiaschurras.js"></script>
   <script src="js/familiasveic.js"></script>
-  <script src="js/familiasluxo.js"></script>   <!-- ACERVO E3 (05/12/2026): linha de alto padrão, desenho próprio RA (sofá curvo, mesa oval, aparador, poltrona, luminária em arco) -->   <!-- ACERVO E3 (05/12/2026): carro de ambientação por segmento (hatch, sedã, SUV, picape); fora do orçamento -->
-  <script src="js/familiascasa.js"></script>   <!-- marcenaria e marmoraria sob medida (29/12/2026): painel ripado, painel de TV, cristaleira, bancada, ilha, cabeceira, escrivaninha, prateleiras em L, lavanderia -->
-  <!-- MOBILIÁRIO DO CATÁLOGO (20/10/2026): 64 famílias por categoria, cada peça comercial um tipo com preço e fonte; armário planejado inteligente; composições próprias RA de fábrica (somente leitura) -->
+  <script src="js/familiasluxo.js"></script>
+  <script src="js/familiascasa.js"></script>
   <script src="js/mobcatalogodados.js"></script>
   <script src="js/familiascat.js"></script>
   <script src="js/familiasplanejado.js"></script>
-  <script src="js/familiasagua.js"></script>   <!-- FRENTE H7: toda peça que recebe água (cuba, lavatório, tanque, pia) com o ponto de água e o de esgoto -->
+  <script src="js/familiasagua.js"></script>
   <script src="js/propriasra.js"></script>
   <script src="js/mobtrocaui.js"></script>
-  <!-- CARPINTARIA & MARCENARIA (09/10/2026): módulos em chapa, plano de corte, arquivos para a empresa de corte (motores puros) -->
   <script src="js/marcenaria.js"></script>
   <script src="js/marcenariasaida.js"></script>
-  <!-- B6/B8 (08/10/2026): família -> fonte JSON, templates RA e o validador da modelagem por comando (motores puros) -->
   <script src="js/familiarevit.js"></script>
   <script src="js/templatesra.js"></script>
   <script src="js/bimmodelar.js"></script>
-  <!-- F1: orçamento pelo modelo (motor puro, índice SINAPI→classes e famílias orçáveis, todos gerados/testados em tools/) -->
   <script src="js/sinapimapa.js"></script>
   <script src="js/familiasorc.js"></script>
   <script src="js/familiastelhado.js"></script>
   <script src="js/orcmodelo.js"></script>
-  <!-- B5: instalações do modelador (tabela SINAPI gerada por tools/gerar-biminst-sinapi.js + motor puro) -->
   <script src="js/biminstsinapi.js"></script>
-  <!-- PADRÃO DE APRESENTAÇÃO DE INSTALAÇÕES (17/10/2026): cor, pena e traço por sistema, filtros, modelos de vista e rótulos (dados GERADOS por tools/gerar-biminst-padrao.js) -->
-  <script src="js/bimcoreshid.js"></script>   <!-- AS CORES DO HIDRÁULICO numa tabela só (tela e prancha, 25/12/2026) -->
+  <script src="js/instmontagemdados.js"></script>
+  <script src="js/instmontagem.js"></script>
+  <script src="js/bimcoreshid.js"></script>
   <script src="js/biminstpadraodados.js"></script>
   <script src="js/biminst.js"></script>
-  <!-- LIGAÇÃO ELÉTRICA DA ILUMINAÇÃO (21/10/2026): colocou a luminária, nascem o ponto de luz, os interruptores, o eletroduto e a fiação (motor puro; números da pesquisa NBR 5410 em eletilumdados; contrato com o render em docs/eletrica/CONTRATO-ILUMINACAO.md) -->
   <script src="js/eletilumdados.js"></script>
   <script src="js/eletilum.js"></script>
-  <script src="js/biminstpiscina.js"></script>   <!-- PISCINA: a op hidPiscina e os sistemas de tubo da piscina no replay — no grupo bim para o sanear não descartar a piscina e os tubos -->
-  <!-- QUALIDADE VISUAL 1 (17/10/2026): geometria paramétrica de tubos, conexões, caixas e registros com as cotas da norma/ficha (cotas GERADAS por tools/gerar-hidgeo-dados.js + motor puro) -->
+  <script src="js/biminstpiscina.js"></script>
   <script src="js/biminstgeodados.js"></script>
-  <script src="js/biminstportas.js"></script>   <!-- 27/10/2026: as PORTAS (entrada/saída, papel e junta) de cada conexão do hidro (motor puro) -->
-  <script src="js/biminsttransp.js"></script>   <!-- 06/11/2026: a CURVA DE TRANSPOSIÇÃO soldável — a regra de "cabe" (motor puro; o A* do traçado e a inserção à mão) -->
-  <script src="js/biminstprodutodados.js"></script>   <!-- PARIDADE (18/10/2026): a medida do PRODUTO das conexões de esgoto (GERADO por tools/gerar-hid-produto.js) -->
-  <script src="js/biminstgeoreal.js"></script>   <!-- ESGOTO REAL (06/11/2026): marcação do fabricante e utilitários comuns da peça de loja -->
-  <script src="js/hidpecafoto.js"></script>   <!-- PEÇA COMO NA FOTO (27/12/2026): núcleo de malha soldada com vinco e o registro de esfera monobloco (motor puro) -->
-  <script src="js/elefoto.js"></script>   <!-- PEÇA ELÉTRICA COMO NA FOTO (28/12/2026): tomada 2P+T e interruptor pelas fichas do fabricante (motor puro; usa o hidpecafoto) -->
-  <script src="js/elefotochao.js"></script>   <!-- A ELÉTRICA NO CHÃO (28/12/2026): caixa enterrada, caixa de PVC para piso, haste e caixa do aterramento (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotopadrao.js"></script>   <!-- O PADRÃO DE ENTRADA (28/12/2026): poste, mureta, parede ou pontalete, com a caixa de medição, a saída e o aterramento (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotodin.js"></script>   <!-- DISJUNTOR, DR E DPS COMO NA FOTO (28/12/2026): perfil, alavanca, parafusos e gravação da ficha do fabricante (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotoquadro.js"></script>   <!-- O QUADRO COMO NO CATÁLOGO (28/12/2026): caixa, frente, porta, etiquetas, diagrama e a barra de neutro ou de terra (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotolum.js"></script>   <!-- LUMINÁRIAS COMO NO CATÁLOGO (28/12/2026): plafon, painel, spot, arandela, bocal, calha, linear, emergência, refletor, balizador e trilho (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotocaixa.js"></script>   <!-- CAIXAS DE LUZ COMO NO CATÁLOGO (28/12/2026): 4×2, 4×4 e octogonal com a medalha cortada na parede (motor puro; o elefoto.js chama) -->
-  <script src="js/elefotoplaca.js"></script>   <!-- PLACA AVULSA E BARRAMENTO PENTE COMO NO CATÁLOGO (28/12/2026): placa curva com módulo cego e pente com um canal por fase (motor puro; o elefoto.js chama) -->
-  <script src="js/elefototerminal.js"></script>   <!-- TERMINAL, ANILHA, ETIQUETA, ABRAÇADEIRA E BLOCO DE DISTRIBUIÇÃO como no catálogo (motor puro; o elefoto.js chama) -->
-  <script src="js/hidacabamento.js"></script>   <!-- a pele do plástico (granulado, brilho, sombra) gerada por código -->
-  <script src="js/hidpecamotor.js"></script>   <!-- MOTOR DAS PEÇAS (27/12/2026): perfil + bocas + filetes + acabamento das conexões e dos registros (motor puro; antes do biminstgeo, que o usa) -->
+  <script src="js/biminstportas.js"></script>
+  <script src="js/biminsttransp.js"></script>
+  <script src="js/biminstprodutodados.js"></script>
+  <script src="js/biminstgeoreal.js"></script>
+  <script src="js/hidpecafoto.js"></script>
+  <script src="js/elefoto.js"></script>
+  <script src="js/elefotochao.js"></script>
+  <script src="js/elefotopadrao.js"></script>
+  <script src="js/elefotodin.js"></script>
+  <script src="js/elefotoquadro.js"></script>
+  <script src="js/elefotolum.js"></script>
+  <script src="js/elefotocaixa.js"></script>
+  <script src="js/elefotoplaca.js"></script>
+  <script src="js/elefototerminal.js"></script>
+  <script src="js/hidacabamento.js"></script>
+  <script src="js/hidpecamotor.js"></script>
   <script src="js/biminstgeo.js"></script>
-  <script src="js/biminstgeoreal-agua.js"></script>   <!-- ÁGUA FRIA REAL (06/11/2026): conexões de PVC soldável e azuis com a volumetria do produto -->
-  <script src="js/biminstgeoreal-quente.js"></script>   <!-- ÁGUA QUENTE (26/12/2026): bucha, transição rosca fêmea, tê de transição e luva de correr com a forma da ficha -->
-  <script src="js/biminstgeoreal-linhas.js"></script>   <!-- ESGOTO E ÁGUA FRIA (26/12/2026): peças com a forma da ficha Amanco -->
-  <script src="js/biminstembutido.js"></script>   <!-- N23 EMBUTIDO (26/10/2026): o tubo do ambiente embutido (parede, piso, forro, shaft) — a régua única do traçado, do auditor, do Corrigir e do rasgo/chumbamento no orçamento (motor puro; no grupo do biminst, que orça o rasgo) -->
-  <!-- NÍVEL DE DETALHE (17/10/2026): Baixo / Médio / Alto das instalações por vista — unifilar, símbolos e contornos (motor puro) -->
-  <script src="js/elesimbolos.js"></script>   <!-- símbolos elétricos de planta: uma fonte só (legenda, prancha, vista e planta sem projeto) -->
+  <script src="js/biminstgeoreal-agua.js"></script>
+  <script src="js/biminstgeoreal-quente.js"></script>
+  <script src="js/biminstgeoreal-linhas.js"></script>
+  <script src="js/biminstembutido.js"></script>
+  <script src="js/elesimbolos.js"></script>
   <script src="js/biminstnivel.js"></script>
   <script src="js/biminstsombra.js"></script>
   <script src="js/biminstpadrao.js"></script>
@@ -871,16 +629,14 @@
   <script src="js/bimqto.js"></script>
   <script src="js/bimorc.js"></script>
   </template>
-  <!-- HIDROSSANITÁRIO e CLIMATIZAÇÃO — grupo "hidro", SOB DEMANDA (J4/J11 da revisão da junção, 17/10/2026): só carrega com a prévia ?previa=hidro, ao abrir o painel Instalações ou a biblioteca de famílias (Carregar.grupo("hidro")). Abrir o BIM sem a prévia não baixa nada disto (~3,7 MB de JS, ~14 MB de heap). -->
   <template data-grupo="hidro">
-  <!-- HIDROSSANITÁRIO (16/10/2026, docs/hidro/CONTRATO.md): tabelas de norma (GERADAS) + motores puros na ordem de dependência, depois o memorial, as planilhas, o isométrico e as pranchas; a tela é o js/hidcalcui.js (aba Instalações) -->
   <script src="js/hidnormasdados.js"></script>
   <script src="js/hidnormas.js"></script>
-  <script src="js/hidpecasdados.js"></script>   <!-- PEÇA COMPLETA: ficha técnica das peças (GERADO por tools/gerar-hid-pecas.js) -->
-  <script src="js/hidfotosprod.js"></script>   <!-- foto de catálogo por código de produto (GERADO por tools/gerar-hid-fotos-lote.py) -->
-  <script src="js/hidfotosdados.js"></script>   <!-- foto, medidas e código do catálogo do fabricante (GERADO por tools/gerar-hid-fotos.py) -->
+  <script src="js/hidpecasdados.js"></script>
+  <script src="js/hidfotosprod.js"></script>
+  <script src="js/hidfotosdados.js"></script>
   <script src="js/hidfotos.js"></script>
-  <script src="js/hidgaleria.js"></script>   <!-- GALERIA DE ESCOLHA do hidro: a foto do catálogo, as prateleiras e os filtros (motor puro, 23/12/2026) -->
+  <script src="js/hidgaleria.js"></script>
   <script src="js/hidpecas.js"></script>
   <script src="js/hidhidraulica.js"></script>
   <script src="js/hidperda.js"></script>
@@ -890,68 +646,66 @@
   <script src="js/hides.js"></script>
   <script src="js/hidrota.js"></script>
   <script src="js/hidencaixe.js"></script>
-  <script src="js/hidcriterios.js"></script>   <!-- CRITÉRIO DE PROJETISTA: o auditor de todo o traçado (docs/hidro/CRITERIOS-DE-PROJETISTA.md) -->
+  <script src="js/hidcriterios.js"></script>
   <script src="js/hidbocas.js"></script>
   <script src="js/hidcaixaficha.js"></script>
-  <script src="js/hidfambocas.js"></script>   <!-- LIMITES DAS BOCAS das famílias de caixa/ralo: Entrada_prof dentro do corpo, aviso e correção do dado fora da faixa (18/12/2026) -->
+  <script src="js/hidfambocas.js"></script>
   <script src="js/hidligar.js"></script>
-  <script src="js/hidmao.js"></script>   <!-- DESENHO À MÃO: rota da água pela parede, renivelar o traço, entrada da caixa na altura da chegada (26/11/2026) -->
-  <script src="js/hidsugestao.js"></script>   <!-- O ÍMÃ DO TRAÇO À MÃO (19/12/2026): destino provável do esgoto em curso e a rota sugerida tracejada (motor puro) -->
-  <script src="js/hidperfil.js"></script>   <!-- PERFIL LONGITUDINAL pelo caminho riscado na planta (motor puro, 28/12/2026) -->
-  <script src="js/hidlinharef.js"></script>   <!-- LINHA DE REFERÊNCIA (RP): qual linha tracejada guia o Ligar A → B e quais vértices (29/11/2026) -->
-  <script src="js/hidkitdados.js"></script>   <!-- PROJETO INTELIGENTE: alturas dos pontos (Tigre p.40) e kits por aparelho (GERADO por tools/gerar-hid-kits.js) -->
+  <script src="js/hidmao.js"></script>
+  <script src="js/hidsugestao.js"></script>
+  <script src="js/hidperfil.js"></script>
+  <script src="js/hidlinharef.js"></script>
+  <script src="js/hidkitdados.js"></script>
   <script src="js/hidkit.js"></script>
-  <script src="js/hidcaimento.js"></script>   <!-- O CAIMENTO CABE? a conta do esgoto antes de traçar e o que mudar (motor puro, 26/12/2026) -->
+  <script src="js/hidcaimento.js"></script>
   <script src="js/hidambiente.js"></script>
   <script src="js/hidtracoinv.js"></script>
   <script src="js/hidventprimario.js"></script>
   <script src="js/hidjaligado.js"></script>
-  <script src="js/hidopcoes.js"></script>   <!-- AS OPÇÕES DO TRAÇADO LADO A LADO: comprimento, conexões, choques, custo do orçamento e pior pressão (motor puro, 26/12/2026) -->
-  <script src="js/hidmanter.js"></script>   <!-- O QUE A PESSOA AJUSTOU À MÃO FICA: o Traçar completa só o que falta (motor puro, 26/12/2026) -->
-  <script src="js/hidsemsubir.js"></script>   <!-- pressão baixa sem subir a caixa: tubo maior, depois pressurizador (motor puro, pedido 261) -->
-  <script src="js/hidreligar.js"></script>   <!-- o tubo feito à mão acompanha a rede refeita (motor puro, pedido 261) -->
-  <script src="js/hidimplantacao.js"></script>   <!-- PROJETO INTELIGENTE: caixas na ÁREA EXTERNA e a rede pelo recuo (docs/hidro/PADRAO-IMPLANTACAO-ESGOTO.md) -->
-  <script src="js/hidnivel.js"></script>   <!-- PROJETO INTELIGENTE: nível automático de caixas, ralos e grelhas (piso acabado, IFC, terreno) -->
-  <script src="js/hidcidados.js"></script>   <!-- PENDÊNCIAS FINAIS: a caixa de inspeção de 0,60 m — composições SINAPI por tipo e profundidade (GERADO por tools/gerar-hid-ci.js) -->
-  <script src="js/hidcigeo.js"></script>   <!-- PROJETO INTELIGENTE: a caixa de inspeção (0,60 m de alvenaria/pré-moldada; o dispositivo de PVC Ø 300 da ficha como opção) -->
-  <script src="js/hidventgeo.js"></script>   <!-- PROJETO INTELIGENTE: o terminal de ventilação como o produto da ficha -->
-  <script src="js/hidprecomercadodados.js"></script>   <!-- PENDÊNCIAS FINAIS: preço de referência de mercado do que não tem SINAPI (GERADO por tools/gerar-hid-precos-mercado.js) -->
+  <script src="js/hidopcoes.js"></script>
+  <script src="js/hidmanter.js"></script>
+  <script src="js/hidsemsubir.js"></script>
+  <script src="js/hidreligar.js"></script>
+  <script src="js/hidimplantacao.js"></script>
+  <script src="js/hidnivel.js"></script>
+  <script src="js/hidcidados.js"></script>
+  <script src="js/hidcigeo.js"></script>
+  <script src="js/hidventgeo.js"></script>
+  <script src="js/hidprecomercadodados.js"></script>
   <script src="js/hidprecomercado.js"></script>
-  <script src="js/hidrede.js"></script>   <!-- PROJETO INTELIGENTE etapa 2: linha da rede, caixas de inspeção, viga baldrame -->
-  <script src="js/hidpredio.js"></script>   <!-- PROJETO INTELIGENTE etapa 3: replicar unidade (pavimento-tipo, espelho) e prumadas no shaft -->
+  <script src="js/hidrede.js"></script>
+  <script src="js/hidpredio.js"></script>
   <script src="js/hidbombas.js"></script>
-  <script src="js/hidpressaodados.js"></script>   <!-- PRESSURIZAÇÃO: pressurizadores do catálogo (curva, cotas, bocais, tensão; GERADO por tools/gerar-hidpressao.js) -->
-  <script src="js/hidpressao.js"></script>   <!-- PRESSURIZAÇÃO: seleção na curva, Corrigir (a)–(d), famílias e instalação (motor puro) -->
-  <script src="js/hidhidrometro.js"></script>   <!-- HIDRÔMETRO: família paramétrica hospedada na parede (kit do cavalete, abrigo, modelos Qn 0,75 a 15, altura de concessionária) -->
+  <script src="js/hidpressaodados.js"></script>
+  <script src="js/hidpressao.js"></script>
+  <script src="js/hidhidrometro.js"></script>
   <script src="js/hidaq.js"></script>
   <script src="js/hidap.js"></script>
-  <script src="js/hidpluvial.js"></script>   <!-- F2 Casa 487: pluvial completo até a rua (descida embutida/shaft, ralos, caixas CP, rede, saída) -->
-  <script src="js/hidcaixas.js"></script>   <!-- F2 Casa 487: caixas CI/CG/CP nomeadas e em ordem de montante para jusante; liga CI-n em CI-n+1 -->
-  <script src="js/hidcaixa90.js"></script>   <!-- CAIXA NO LUGAR DA CONEXÃO: o canto de 90° enterrado, o aviso do Verificar e a troca por área (motor puro, pedido 273) -->
-  <script src="js/hidligacaixa.js"></script>   <!-- A CAIXA POSTA À MÃO ENTRA LIGADA: o ímã na boca, o prolongador, o segundo tubo e as saídas para alinhar (motor puro, pedidos 274 e 275) -->
-  <script src="js/hidautocorrige.js"></script>   <!-- F2 Casa 487: autocorreção do dimensionamento (DN pelo cálculo, Corrigir automático, 2ª linha) -->
+  <script src="js/hidpluvial.js"></script>
+  <script src="js/hidcaixas.js"></script>
+  <script src="js/hidcaixa90.js"></script>
+  <script src="js/hidligacaixa.js"></script>
+  <script src="js/hidautocorrige.js"></script>
   <script src="js/hidinc.js"></script>
   <script src="js/hiddimensionar.js"></script>
-  <script src="js/hiddncoerente.js"></script>   <!-- #87: desenho = cálculo (o Traçar sai dimensionado; a trava do memorial) -->
+  <script src="js/hiddncoerente.js"></script>
   <script src="js/hidcatalogo.js"></script>
-  <script src="js/hidralofoto.js"></script>   <!-- ralos, grelhas e acessórios de caixa como na foto do catálogo (motor puro; antes da louça, que o usa) -->
-  <script src="js/hidcaixafoto.js"></script>   <!-- caixas de gordura e de inspeção como na foto do catálogo (motor puro; antes da louça, que o usa) -->
-  <script src="js/hidloucaforma.js"></script>   <!-- a forma de cada louça, lida no desenho cotado do próprio código (só dados; antes da louça, que a usa) -->
-  <script src="js/hidlouca.js"></script>   <!-- QUALIDADE VISUAL 3: geometria real das louças, metais e equipamentos (antes das famílias) -->
-  <script src="js/hidcatalogosn.js"></script>   <!-- cotas da ficha Tigre Esgoto Série Normal (luva DN 40 soldável etc.) -->
-  <script src="js/hidcatalogotg.js"></script>   <!-- cotas das páginas de produto Tigre (bucha longa, luva de correr, adaptadores de caixa d'água) -->
-  <script src="js/hidcatalogoam.js"></script>   <!-- cotas dos acessórios DN 300 da caixa Amanco (tampa, prolongador, cesto, sifonagem) -->
-  <script src="js/hidfichadesenho.js"></script>   <!-- cotas do desenho do próprio código (torneiras, misturadores, louças); antes das famílias -->
-  <script src="js/hidmistfam.js"></script>   <!-- misturador de embutir, bruto e acabamento (depois da louça, que recebe a forma; antes das famílias, que o juntam ao catálogo) -->
+  <script src="js/hidralofoto.js"></script>
+  <script src="js/hidcaixafoto.js"></script>
+  <script src="js/hidloucaforma.js"></script>
+  <script src="js/hidlouca.js"></script>
+  <script src="js/hidcatalogosn.js"></script>
+  <script src="js/hidcatalogotg.js"></script>
+  <script src="js/hidcatalogoam.js"></script>
+  <script src="js/hidfichadesenho.js"></script>
+  <script src="js/hidmistfam.js"></script>
   <script src="js/hidfamilias.js"></script>
-  <!-- TRATAMENTO e FLUIDOS INDUSTRIAIS (17/10/2026, docs/hidro/CONTRATO-TRATAMENTO.md e CONTRATO-INDUSTRIAL.md) -->
   <script src="js/hidtrat.js"></script>
   <script src="js/hidete.js"></script>
   <script src="js/hideta.js"></script>
   <script src="js/hidtanques.js"></script>
   <script src="js/hidind.js"></script>
-  <script src="js/hidchuva.js"></script>   <!-- V9: aproveitamento de água de chuva (NBR 15527:2019) e encaminhamento do reúso (motor puro) -->
-  <!-- CLIMATIZAÇÃO (17/10/2026, docs/hidro/CONTRATO-CLIMA.md): motores puros na ordem de dependência, as famílias ra-clim-* e a tela (painel Climatização da aba Instalações) -->
+  <script src="js/hidchuva.js"></script>
   <script src="js/climclima.js"></script>
   <script src="js/climsolar.js"></script>
   <script src="js/climcarga.js"></script>
@@ -962,111 +716,109 @@
   <script src="js/climfamilias.js"></script>
   <script src="js/climmemorial.js"></script>
   <script src="js/climcalcui.js"></script>
-  <script src="js/hidtextodoc.js"></script>   <!-- 28/12/2026 (241): português e rótulo dos documentos do hidro (plural, acento, id interno) — antes do memorial -->
+  <script src="js/hidtextodoc.js"></script>
   <script src="js/hidmemorial.js"></script>
   <script src="js/hidplanilhas.js"></script>
-  <script src="js/hidprumadas.js"></script>   <!-- PRUMADAS: nome único (AF, AQ, TQ, TV, AP) em planta, isométrico e pranchas (motor puro) -->
+  <script src="js/hidprumadas.js"></script>
   <script src="js/hidisometrico.js"></script>
-  <script src="js/hidpranchasedit.js"></script>   <!-- ETAPA 3: o ajuste manual por vista das pranchas do hidro (motor puro): regerar não o apaga -->
-  <script src="js/hidpranchasanalista.js"></script>   <!-- V10 (P13): nós críticos, UHC por TQ, quadro de pressões e rede externa das pranchas do hidro (motor puro) -->
-  <script src="js/hidquadro.js"></script>   <!-- o QUADRO DE MATERIAIS das pranchas em cartões: foto do catálogo + bitolas (motor puro) -->
-  <script src="js/hidpecareal.js"></script>   <!-- a projeção da malha real da peça (vista e corte, linhas ocultas removidas) para os detalhes das pranchas -->
-  <script src="js/hiddetreal.js"></script>   <!-- os detalhes feitos com a peça do modelo: reservatório, caixa de inspeção -->
-  <script src="js/hidparedes.js"></script>   <!-- a parede das pranchas do hidro: quina fechada, vão aberto, contorno único (motor puro) -->
+  <script src="js/hidpranchasedit.js"></script>
+  <script src="js/hidpranchasanalista.js"></script>
+  <script src="js/hidquadro.js"></script>
+  <script src="js/hidpecareal.js"></script>
+  <script src="js/hiddetreal.js"></script>
+  <script src="js/hidparedes.js"></script>
   <script src="js/hidpranchas.js"></script>
-  <script src="js/hidpranchaseditui.js"></script>   <!-- ETAPA 3: a camada de edição por cima da folha hidro (viewport, rótulos, câmera, crop, o que se esconde) -->
-  <script src="js/hidpranchasui.js"></script>   <!-- GERAR PRANCHAS: a tela de configuração (um clique, memorizada por obra) -->
-  <script src="js/hidrender3d.js"></script>   <!-- HIDRO-3D: o render do isométrico do ambiente (malhas da rede modelada, o three do BIM) -->
-  <script src="js/hidcaderno.js"></script>   <!-- HIDRO-3D: a folha do ambiente (planta + vista + tabelas + carimbo): só ORGANIZA as vistas salvas -->
-  <script src="js/hidvistaiso.js"></script>   <!-- HIDRO-3D: a VISTA "Isométrico do ambiente" salva no sistema (visibilidade gráfica, balões ligados à peça) -->
-  <script src="js/hidvistaisoui.js"></script>   <!-- HIDRO-3D: os comandos e a tela da vista (balões arrastáveis) -->
+  <script src="js/hidpranchaseditui.js"></script>
+  <script src="js/hidpranchasui.js"></script>
+  <script src="js/hidrender3d.js"></script>
+  <script src="js/hidcaderno.js"></script>
+  <script src="js/hidvistaiso.js"></script>
+  <script src="js/hidvistaisoui.js"></script>
   <script src="js/climpranchas.js"></script>
   <script src="js/hidtemplates.js"></script>
   <script src="js/hidmanual.js"></script>
-  <script src="js/hiddoclinks.js"></script>   <!-- GERAR DOCUMENTOS: links externos CONFERIDOS (GERADO por tools/hid-doc-links.js) -->
-  <script src="js/hiddocumentos.js"></script>   <!-- GERAR DOCUMENTOS: memorial único, descritivo e manual com links (motor puro) -->
-  <script src="js/hiddocumentosui.js"></script>   <!-- GERAR DOCUMENTOS: a tela (um clique) -->
-  <script src="js/hidbanheira.js"></script>   <!-- HIDROMASSAGEM: o que o Traçar não liga sozinho (AQ em espera sem aquecedor, bomba da ficha, ponto de força) — F3 Casa 487 -->
-  <script src="js/hidgas.js"></script>   <!-- APARELHO A GÁS: conferência da NBR 13103:2020 (local, ventilação, exaustão, posição, pontos), motor puro (FRENTE H6) -->
-  <script src="js/hidgasfam.js"></script>   <!-- GÁS GLP: abrigo de 2 botijões P13, regulador, registro e ponto de consumo (F3 Casa 487) -->
-  <script src="js/hidgasrede.js"></script>   <!-- REDE DE GÁS GLP: abrigo de 2 botijões, rede embutida até o cooktop e dimensionamento (NBR 15526) — F3 Casa 487 -->
-  <script src="js/hidaqtraco.js"></script>   <!-- ÁGUA QUENTE no Traçar automaticamente (aquecedor → pontos), motor puro (FRENTE H5) -->
-  <script src="js/hidpressaocores.js"></script>   <!-- PRESSÃO EM CORES da água fria (verde/amarelo/vermelho por ponto e trecho) e sugestões VRP / cota do fundo / pressurizador, motor puro -->
-  <script src="js/hidbarrilete.js"></script>   <!-- BARRILETE e colunas a partir da caixa d'água no Traçar automaticamente, motor puro (FRENTE H8) -->
-  <script src="js/madviga.js"></script>   <!-- N23: viga contínua da madeira (a base de apoio da caixa d'água verifica tablado, barrote e viga) -->
-  <script src="js/maddim7190.js"></script>   <!-- N23: verificações da NBR 7190 (a base de madeira; o cálculo de madeira completo segue no Worker) -->
-  <script src="js/hidbaseapoio.js"></script>   <!-- N23: BASE DE APOIO da caixa d'água elevada (madeira ou metálica), motor puro -->
-  <script src="js/hidlimpar.js"></script>   <!-- APAGAR O TRAÇADO e refazer do zero: tira tubo e conexão, deixa louça, metal e caixa da pessoa (motor puro, 28/12/2026) -->
-  <script src="js/hidloucapresa.js"></script>   <!-- LOUÇAS E METAIS PRESOS: o clique pega só os pontos de ligação (28/12/2026) -->
-  <script src="js/hidperfilui.js"></script>   <!-- A VISTA do perfil longitudinal: duplo clique na linha (28/12/2026) -->
-  <script src="js/hidtracofora.js"></script>   <!-- o Traçar calculado fora da tela (processo paralelo) -->
-  <script src="js/hidkitui.js"></script>   <!-- PROJETO INTELIGENTE: kit ao posicionar, Ligar ambiente (fiação fina) -->
-  <script src="js/hidequipar.js"></script>   <!-- FRENTE H7: "Equipar ambiente" — as peças sanitárias pelo nome do ambiente + o auditor (motor puro) -->
-  <script src="js/hidequiparui.js"></script>   <!-- FRENTE H7: a tela do Equipar ambiente (Instalações › Projeto inteligente; fiação fina) -->
-  <script src="js/hidsubirtubo.js"></script>   <!-- SUBIR/DESCER TRECHO: o tubo clicado + o restante que precisa subir junto (motor puro) -->
-  <script src="js/hidsubirtuboui.js"></script>   <!-- SUBIR/DESCER TRECHO: Propriedades do tubo e botão direito, com a prévia do Traçar -->
-  <script src="js/hideditar.js"></script>   <!-- EDITAR TUBO: dividir sem luva, unir, estender até, desvio de 45°, alinhar cota, ponto de inspeção (motor puro, 01/12/2026) -->
-  <script src="js/hidcanto.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: o encontro de dois eixos (motor puro, 22/12/2026) -->
-  <script src="js/hidlados.js"></script>   <!-- ABRIR E FECHAR SAÍDA NA CONEXÃO: joelho → tê → cruzeta e a medida da saída (motor puro, 24/12/2026) -->
-  <script src="js/hidguias.js"></script>   <!-- ALINHAMENTO COM LINHA-GUIA ao traçar e ao puxar o tubo (25/12/2026) -->
-  <script src="js/bimtuboarraste.js"></script>   <!-- O TUBO DE VERDADE enquanto se arrasta ou puxa: planta, corte e 3D (25/12/2026) -->
-  <script src="js/hidpontas.js"></script>   <!-- PONTAS SOLTAS: o ímã que fecha a conta (comprimento, altura, desvio curto) e "Ligar pontas soltas" (motor puro, pedido 276) -->
-  <script src="js/hidcantoui.js"></script>   <!-- APARAR, ESTENDER E PUXAR TUBO: tracejado e clique na planta, no corte e no 3D -->
-  <script src="js/hideditarui.js"></script>   <!-- EDITAR TUBO: painel Editar da aba do tubo e botão direito, com a prévia do Traçar -->
-  <script src="js/hidcadtubo.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: junta pontas, endireita 45°/90°, esgoto escoa para a saída (motor puro, 01/12/2026) -->
-  <script src="js/hidparede.js"></script>   <!-- MODELAR NA PAREDE: a parede vira o plano de trabalho no 3D (25/12/2026) -->
-  <script src="js/hidcadtuboui.js"></script>   <!-- TUBOS PELAS LINHAS DO DWG: diálogo, escolher linhas na planta e a prévia do Traçar (aba Hidrossanitário) -->
-  <script src="js/hidcaixareligar.js"></script>   <!-- RELIGAR A CAIXA D'ÁGUA do projeto antigo: a ponta e o barrilete vão ao ponto certo, com a prévia (motor puro, 26/12/2026) -->
-  <script src="js/hidconflito.js"></script>   <!-- AVISO DE CONFLITO AO DESENHAR: pilar, viga, louça e esgoto subindo na prévia do tubo (motor puro, 01/12/2026) -->
-  <script src="js/hidtransformar.js"></script>   <!-- COPIAR / ESPELHAR / GIRAR / MATRIZ / MOVER levando os tubos, as peças e os registros (motor puro, F2 de 01/12/2026) -->
-  <script src="js/hidpavimentos.js"></script>   <!-- COPIAR PARA PAVIMENTOS: a seleção vai para os outros níveis com dy = cota destino − origem, ligando o ramal na prumada que passa (motor puro, rodada 2 do Hidro) -->
-  <script src="js/hidpavimentosui.js"></script>   <!-- COPIAR PARA PAVIMENTOS: diálogo com os pavimentos, botão da aba contextual e do botão direito -->
-  <script src="js/hidpiscinadados.js"></script>   <!-- PISCINA: catálogos de equipamentos de piscina com página (GERADO por tools/gerar-hid-piscina.js) -->
-  <script src="js/hidpiscina.js"></script>   <!-- PISCINA: reconhecer e dimensionar (NBR 10339 + fabricante) -->
-  <script src="js/hidpiscinafam.js"></script>   <!-- PISCINA: famílias com a volumetria do produto -->
-  <script src="js/hidpiscinarede.js"></script>   <!-- PISCINA: lançamento (dispositivos, casa de máquinas, tubos pelo A* do HidRota) -->
-  <script src="js/hidpiscinadoc.js"></script>   <!-- PISCINA: memorial, manual, planilha, quantitativo e pranchas -->
-  <script src="js/hidpiscinaui.js"></script>   <!-- PISCINA: o bloco do painel Instalações, a casa de máquinas associativa e os ganchos dos geradores -->
-  <script src="js/hidpressaoui.js"></script>   <!-- PRESSURIZAÇÃO: opções no cartão e aplicar o conjunto (fiação fina) -->
-  <script src="js/hidcalcvivo.js"></script>   <!-- CÁLCULO VIVO: situação, montante/jusante, onde perde pressão e soluções (motor puro) -->
-  <!-- 11/12/2026: estes 7 saíram do grupo bim (J11 do test-hid-integracao: nenhum hid* fora do grupo hidro): seleção/edição do BIM de 14/11, seleção da rede e etiquetas de 01/12, trava de direção de 29/11. O bim.js e o biminstui chamam por global, com guarda. -->
+  <script src="js/hiddoclinks.js"></script>
+  <script src="js/hiddocumentos.js"></script>
+  <script src="js/hiddocumentosui.js"></script>
+  <script src="js/hidbanheira.js"></script>
+  <script src="js/hidgas.js"></script>
+  <script src="js/hidgasfam.js"></script>
+  <script src="js/hidgasrede.js"></script>
+  <script src="js/hidaqtraco.js"></script>
+  <script src="js/hidpressaocores.js"></script>
+  <script src="js/hidbarrilete.js"></script>
+  <script src="js/madviga.js"></script>
+  <script src="js/maddim7190.js"></script>
+  <script src="js/hidbaseapoio.js"></script>
+  <script src="js/hidlimpar.js"></script>
+  <script src="js/hidloucapresa.js"></script>
+  <script src="js/hidperfilui.js"></script>
+  <script src="js/hidtracofora.js"></script>
+  <script src="js/hidkitui.js"></script>
+  <script src="js/bimmarcas.js"></script>
+  <script src="js/hidprepararui.js"></script>
+  <script src="js/hidequipar.js"></script>
+  <script src="js/hidequiparui.js"></script>
+  <script src="js/hidsubirtubo.js"></script>
+  <script src="js/hidsubirtuboui.js"></script>
+  <script src="js/hideditar.js"></script>
+  <script src="js/hidcanto.js"></script>
+  <script src="js/hidlados.js"></script>
+  <script src="js/hidguias.js"></script>
+  <script src="js/bimtuboarraste.js"></script>
+  <script src="js/hidpontas.js"></script>
+  <script src="js/hidcantoui.js"></script>
+  <script src="js/hideditarui.js"></script>
+  <script src="js/hidcadtubo.js"></script>
+  <script src="js/hidparede.js"></script>
+  <script src="js/hidcadtuboui.js"></script>
+  <script src="js/hidcaixareligar.js"></script>
+  <script src="js/hidconflito.js"></script>
+  <script src="js/hidtransformar.js"></script>
+  <script src="js/hidpavimentos.js"></script>
+  <script src="js/hidpavimentosui.js"></script>
+  <script src="js/hidpiscinadados.js"></script>
+  <script src="js/hidpiscina.js"></script>
+  <script src="js/hidpiscinafam.js"></script>
+  <script src="js/hidpiscinarede.js"></script>
+  <script src="js/hidpiscinadoc.js"></script>
+  <script src="js/hidpiscinaui.js"></script>
+  <script src="js/hidpressaoui.js"></script>
+  <script src="js/hidcalcvivo.js"></script>
   <script src="js/hidselecao.js"></script>
   <script src="js/hidselecaoui.js"></script>
-  <script src="js/hidfichapeca.js"></script>   <!-- DETALHAMENTO DA PEÇA: foto, medidas, coeficiente e o cálculo daquele nó (motor puro, 24/12/2026) -->
-  <script src="js/hidfichapecaui.js"></script>   <!-- DETALHAMENTO DA PEÇA: a janela e o botão direito -->
-  <script src="js/hidsubstituir.js"></script>   <!-- SUBSTITUIR A CONEXÃO: as peças que servem no nó, o tê que vira Y, joelho com visita (motor puro, 26/12/2026) -->
-  <script src="js/hidsubstituirui.js"></script>   <!-- SUBSTITUIR A CONEXÃO: a janela com as fotos e o botão direito -->
-  <script src="js/hidcaixa90ui.js"></script>   <!-- TROCAR CONEXÃO POR CAIXA: a janela com as fotos, a fita e o botão direito (pedido 273) -->
-  <script src="js/hidligacaixaui.js"></script>   <!-- A CAIXA LIGADA NA TELA: o lote único do clique, a barra curta e "Alinhar com a caixa vizinha" (pedidos 274 e 275) -->
-  <script src="js/hidpontasui.js"></script>   <!-- PONTAS SOLTAS NA TELA: a marca em cada ponta sem ligação, "Ligar pontas soltas" e a barra do ímã (pedido 276) -->
-  <script src="js/hidselrede.js"></script>   <!-- SELECIONAR A REDE: trecho, sistema, mesmo DN, Tab, trocar sistema (motor puro) -->
-  <script src="js/hidselredeui.js"></script>   <!-- SELECIONAR A REDE: aba contextual, botão direito, Tab e atalhos ST/SS -->
-  <script src="js/hidetiquetas.js"></script>   <!-- ETIQUETAS DE TUBO E PRUMADA, seta de escoamento e cota de fundo na planta (motor puro) -->
-  <script src="js/hidetiquetasui.js"></script>   <!-- ETIQUETAS: Etiquetar a vista (todos, faltam, arrumar), nome da prumada, setas e CF -->
-  <script src="js/hidtrava.js"></script>   <!-- TRAVA DE DIREÇÃO DO TUBO no 3D e nos cortes: teclas X, Z, Y, N, B com o traço aberto (29/11/2026) -->
-  <script src="js/hidsetas.js"></script>   <!-- JOELHO EM UM CLIQUE: setas na ponta do traço que travam a direção (26/12/2026) -->
-  <script src="js/hidvistacalc.js"></script>   <!-- VISTA DE CÁLCULO: situação e cor de cada tubo (motor puro, 26/12/2026) -->
-  <script src="js/hidvistacalcui.js"></script>   <!-- VISTA DE CÁLCULO: botão, quadro, 3D e planta -->
-  <script src="js/hidmistura.js"></script>   <!-- MISTURADOR em todo ponto com água fria e quente: monta a peça, as duas redes chegando nela e a curva de transposição no cruzamento (motor puro, 29/12/2026) -->
-  <script src="js/hidtranspauto.js"></script>   <!-- CURVA DE TRANSPOSIÇÃO sozinha no cruzamento de dois tubos de água, e o Espaço que a troca de tubo e de lado (motor puro, 26/12/2026) -->
+  <script src="js/hidfichapeca.js"></script>
+  <script src="js/hidfichapecaui.js"></script>
+  <script src="js/hidsubstituir.js"></script>
+  <script src="js/hidsubstituirui.js"></script>
+  <script src="js/hidcaixa90ui.js"></script>
+  <script src="js/hidligacaixaui.js"></script>
+  <script src="js/hidpontasui.js"></script>
+  <script src="js/hidselrede.js"></script>
+  <script src="js/hidselredeui.js"></script>
+  <script src="js/hidetiquetas.js"></script>
+  <script src="js/hidetiquetasui.js"></script>
+  <script src="js/hidtrava.js"></script>
+  <script src="js/hidsetas.js"></script>
+  <script src="js/hidvistacalc.js"></script>
+  <script src="js/hidvistacalcui.js"></script>
+  <script src="js/hidmistura.js"></script>
+  <script src="js/hidtranspauto.js"></script>
   <script src="js/hidcalcui.js"></script>
   </template>
-  <!-- PROPRIEDADES DAS PEÇAS DO HIDRO (28/12/2026): só baixa quando a ficha da peça ou da família abre (js/hidfichapecaui.js → propriedades) ou quando o painel Peso pede a carga das instalações (js/gestao.js → _pesoHid) -->
   <template data-grupo="hidficha">
-  <script src="js/hidpropsdados.js"></script>   <!-- material, peso por código e massa do tubo, com fonte e página (GERADO por tools/gerar-hid-props.js) -->
-  <script src="js/hidpeso.js"></script>   <!-- quanto pesam as peças e as instalações, vazias e cheias de água (motor puro) -->
-  <script src="js/hidmanualpecas.js"></script>   <!-- como montar e como usar cada peça, com a folha do fabricante e a página (dados; ficha da peça e manual da obra) -->
-  <script src="js/hidprops.js"></script>   <!-- PROPRIEDADES: física, química, peso, custo, cor e luz da peça (motor puro) -->
+  <script src="js/hidpropsdados.js"></script>
+  <script src="js/hidpeso.js"></script>
+  <script src="js/hidmanualpecas.js"></script>
+  <script src="js/hidprops.js"></script>
   </template>
-  <!-- PESO DA CARGA DO PEDIDO DE COMPRA (28/12/2026): só baixa quando um pedido com itens abre ou vai para o papel (js/gestao.js → _comPesoDaCarga) -->
   <template data-grupo="pesocarga">
-  <script src="js/pesocargadados.js"></script>   <!-- peso das peças, dos tubos e dos materiais, com a fonte (GERADO por tools/gerar-pesocarga.js) -->
-  <script src="js/pesocarga.js"></script>   <!-- quanto pesa e quanto ocupa cada item, em kg e kN (motor puro) -->
+  <script src="js/pesocargadados.js"></script>
+  <script src="js/pesocarga.js"></script>
   </template>
   <template data-grupo="nucleo">
   <script src="js/lastplanner.js"></script>
   <script src="js/fotos.js"></script>
-  <!-- palco da lista de Obras: motor puro, sem DOM (a fiação mora no gestao.js) -->
   <script src="js/obravitrine.js"></script>
   <script src="js/rdo.js"></script>
   <script src="js/pleito.js"></script>
@@ -1077,45 +829,32 @@
   <script src="js/atencao.js"></script>
 <script src="js/reconciliacao.js"></script>
   <script src="js/avancoservico.js"></script>
-  <!-- fisico.js DEPOIS de avancoservico.js: ele exige a identidade de serviço
-       de lá e quebra alto no carregamento se vier antes (de propósito — o
-       fallback local que existia era código morto duplicando a mesma regra). -->
   <script src="js/fisico.js"></script>
   <script src="js/ajustes.js"></script>
   <script src="js/fechamento.js"></script>
-  <script src="js/margem.js"></script>   <!-- margem de lucro: lucro do preço e meta de lucro pelo BDI (motor puro; tela atrás de ?previa=motor) -->
+  <script src="js/margem.js"></script>
   <script src="js/margemui.js"></script>
   <script src="js/licitacao.js"></script>
-  <script src="js/plfixa.js"></script>   <!-- planilha: cabeçalho e TOTAL GERAL fixos ao rolar -->
-  <script src="js/basesauto.js"></script>   <!-- todos os bancos de composições instalados sozinhos (plano; quem instala é App._basesAuto) -->
-  <script src="js/lancrapido.js"></script>   <!-- lançamento rápido: busca de composição/insumo aberta na própria linha da planilha (modo leitura) -->
-  <script src="js/planilhant.js"></script>   <!-- planilha em modo leitura (desenho do NT): uma coluna para cada coisa, barra de botões no item apontado -->
-  <script src="js/colunas.js"></script>   <!-- colunas extras da planilha: preço c/ BDI, custo MO/MAT/EQ, preço de referência (licitação) -->
-  <script src="js/encargostab.js"></script>   <!-- tabelas de encargos sociais por UF/regime (a proposta de licitação usa quando o órgão publica só os totais) -->
-  <script src="js/pdfdireto.js"></script>   <!-- PDF DIRETO da proposta de licitação (A4 em pé, texto selecionável), sem o diálogo de impressão -->
-  <script src="js/licitacaodocs.js"></script>   <!-- PACOTE da proposta de licitação (carta, planilha, analítico, curva ABC, cronograma, BDI, encargos) -->
-  <script src="js/orcref.js"></script>   <!-- PACOTE do orçamento de referência no padrão da prefeitura (sintética, analítica, BDI, encargos, ABC, cronograma, memória, cotação, CAIXA, declarações) -->
-  <script src="js/orcrefxls.js"></script>   <!-- XLSX com fórmulas vivas do pacote do orçamento de referência -->
-  <script src="js/orcrefui.js"></script>   <!-- botão/diálogo do pacote do orçamento de referência -->
-  <script src="js/reajusteindice.js"></script>   <!-- reajuste por índice (IPCA/INCC-M/IGP-M, Banco Central SGS): motor puro -->
-  <script src="js/reajusteui.js"></script>   <!-- "Reajustar por índice" no orçamento e no contrato -->
-  <script src="js/cep.js"></script>   <!-- endereço pelo CEP (ViaCEP) e municípios/UF (IBGE): motor puro -->
-  <script src="js/cepui.js"></script>   <!-- liga CEP/cidade/UF nos formulários de cliente, obra e fornecedor por delegação -->
-  <script src="js/licitacaoauto.js"></script>   <!-- ORÇAMENTO DE LICITAÇÃO AUTOMÁTICO: presets, orçar pelas bases exigidas, marca de "não conferido" (contrato CertamePRO v1) -->
-  <script src="js/licitacaofila.js"></script>   <!-- FILA DO CERTAMEPRO SEM POP-UP: pareamento, consulta, reserva, tentativas (motor puro; contrato INTEGRACAO-ORCAPRO.md) -->
+  <script src="js/plfixa.js"></script>
+  <script src="js/basesauto.js"></script>
+  <script src="js/lancrapido.js"></script>
+  <script src="js/planilhant.js"></script>
+  <script src="js/colunas.js"></script>
+  <script src="js/encargostab.js"></script>
+  <script src="js/pdfdireto.js"></script>
+  <script src="js/licitacaodocs.js"></script>
+  <script src="js/orcref.js"></script>
+  <script src="js/orcrefxls.js"></script>
+  <script src="js/orcrefui.js"></script>
+  <script src="js/reajusteindice.js"></script>
+  <script src="js/reajusteui.js"></script>
+  <script src="js/cep.js"></script>
+  <script src="js/cepui.js"></script>
+  <script src="js/licitacaoauto.js"></script>
+  <script src="js/licitacaofila.js"></script>
   <script src="js/porobra.js"></script>
   <script src="js/custoetapa.js"></script>
-  <!-- ⚠ LOGO DEPOIS do custoetapa.js: o motor dos centros de custo usa a
-       régua de previsto DELE (CustoEtapa._montarLinhas) quando a tela não
-       passa as linhas. Carregado antes, o orçado do centro sairia pela foto
-       e a tela mostraria o valor da geração, não o do orçamento de hoje. -->
   <script src="js/centrocusto.js"></script>
-  <!-- ⚠ LOGO DEPOIS do centrocusto.js: o agente usa a identidade, o modo da
-       obra, o índice nó→centro e a régua de divisão DELE. Carregado antes,
-       `temCC()` devolveria nulo no boot e o agente diria que o cadastro não
-       está neste aparelho — com o arquivo ali do lado. E carregado DEPOIS do
-       gestao.js não haveria problema, mas aqui a ordem fica junta com a do
-       irmão, que é onde alguém vai procurar. -->
   <script src="js/ccagente.js"></script>
   <script src="js/aditivo.js"></script>
   <script src="js/medicaoseguinte.js"></script>
@@ -1126,24 +865,17 @@
   <script src="js/portalsync.js"></script>
   <script src="js/producao.js"></script>
   <script src="js/aprovacao.js"></script>
-  <!-- Motores dos modulos SOB DEMANDA (js/perfis.js): puros, sem DOM.
-       m2.js depende de producao.js e fisico.js, ja carregados acima. -->
   <script src="js/m2.js"></script>
   <script src="js/carpintaria.js"></script>
   <script src="js/remunvar.js"></script>
-  <!-- Produtividade e prêmio por meta (módulo sob demanda): motor puro -->
   <script src="js/prodpremio.js"></script>
-  <!-- Bonificação por função e por metas de etapa (mesmo módulo): motor puro -->
   <script src="js/bonificacao.js"></script>
   <script src="js/parceiro.js"></script>
   <script src="js/carpproposta.js"></script>
   <script src="js/proptpl.js"></script>
   <script src="js/cotacoes.js"></script>
-  <!-- requisições geradas do orçamento, com trava de saldo: motor puro, sem DOM (a tela é Gestao.reqDoOrcamento) -->
   <script src="js/reqorcamento.js"></script>
-  <!-- catálogo do fornecedor: leitura de catálogo, conferência de preço, plano de aplicação no banco próprio e lembrete de atualização — puro, sem DOM (a tela é Gestao.catalogoFornecedor) -->
   <script src="js/catalogoforn.js"></script>
-  <!-- Revisões e preços do orçamento: preço de cotação no item, revisões R00/R01, atualizar para outra base e comparar bases (motores puros + a tela) -->
   <script src="js/cotpreco.js"></script>
   <script src="js/orcrevisao.js"></script>
   <script src="js/orcbases.js"></script>
@@ -1158,41 +890,31 @@
   <template data-grupo="nucleo">
   <script src="js/blocok.js"></script>
   <script src="js/blocokxls.js"></script>
-  <!-- Vínculo compra x nota fiscal: decide o que substituir, sem adivinhar.
-       Puro, sem DOM — roda no gate sem navegador. -->
   <script src="js/compranota.js"></script>
   </template>
   <template data-grupo="bim">
-  <!-- Cotar rede: motor da numeração por encadeamento + a planilha dela.
-       O motor NÃO depende de three.js nem de web-ifc — é lógica pura, e por
-       isso roda no gate sem navegador. -->
   <script src="js/bimtubo.js"></script>
   <script src="js/bimpeca.js"></script>
   <script src="js/bimtuboxls.js"></script>
   </template>
   <template data-grupo="nucleo">
-  <!-- alvenaria em bloco de concreto: catálogo/modulação e regras de projeto -->
   <script src="js/blocos.js"></script>
   <script src="js/alvenaria.js"></script>
   <script src="js/alvgeo.js"></script>
   <script src="js/niveis.js"></script>
-  <!-- PAREDE SECA (29/11/2026): catálogo de chapas/perfis com fonte e o quadro de drywall/steel frame (motor puro). ANTES do alvtipos: ele lê as chapas daqui -->
   <script src="js/paredeseca.js"></script>
-  <!-- ALVENARIA COMO É ASSENTADA (20/10/2026): catálogo das unidades (furos na orientação real, SINAPI, fonte), o assentamento da parede (fiadas, amarração, verga) e a parede crua no 3D (instancing + nível de detalhe).
-       30/11/2026: as unidades vêm ANTES do alvtipos — cada família de assentamento vira núcleo e tipos de parede lá -->
   <script src="js/alvunidades.js"></script>
   <script src="js/alvtipos.js"></script>
   <script src="js/alvpaginador.js"></script>
   <script src="js/alvtela.js"></script>
   <script src="js/alvassentamento.js"></script>
   <script src="js/alvassentamento3d.js"></script>
-  <script src="js/alvplanta.js"></script>   <!-- a fiada vista de cima: blocos e alvéolos na planta 2D (motor puro) -->
+  <script src="js/alvplanta.js"></script>
   <script src="js/alvprevia.js"></script>
   <script src="js/paginacao.js"></script>
   <script src="js/elevacao.js"></script>
   <script src="js/imgplanta.js"></script>
   <script src="js/pdfvetor.js"></script>
-  <!-- projeto (DXF/PDF) → orçamento: motores puros; a fiação é o js/mor/ifcui.js (prévia ?previa=motor) -->
   <script src="js/projclass-dados.js"></script>
   <script src="js/projclass.js"></script>
   <script src="js/projler.js"></script>
@@ -1203,29 +925,23 @@
   <script src="js/projmodelar.js"></script>
   </template>
   <template data-grupo="bim">
-  <!-- DISCIPLINAS do modelador (09/10/2026): registro, cor e o mapa comando → disciplina; a fita pergunta aqui o que mostrar -->
   <script src="js/bimdisciplinas.js"></script>
-  <!-- QUANDO A FERRAMENTA NÃO DÁ PARA USAR e por quê (24/12/2026): motor puro que a fita consulta -->
   <script src="js/bimdisponivel.js"></script>
   <script src="js/bimribbon.js"></script>
-  <!-- P6: registro de ramos do Navegador de projeto (cada módulo registra o seu; o gestao.js só aplica) — antes de quem registra -->
   <script src="js/bimnavegador.js"></script>
-  <script src="js/bimnavegadorui.js"></script>   <!-- a ÁRVORE do Navegador (24/12/2026): linhas de ligação, [+]/[−], cores por situação, fechar e ocultar -->
+  <script src="js/bimnavegadorui.js"></script>
   <script src="js/bimcmd.js"></script>
-  <script src="js/icones27.js"></script>   <!-- os desenhos da família única de ícones do modelador -->
-  <script src="js/iconesbim.js"></script>   <!-- os ícones COLORIDOS do modelador e a marca NativBIM (23/12/2026): antes da casca, que já desenha com eles -->
-  <script src="js/iconesreais.js"></script>   <!-- a peça de verdade no botão grande que cria objeto (img/icones-reais/): depois do iconesbim.js, que diz o desenho de cada comando -->
+  <script src="js/icones27.js"></script>
+  <script src="js/iconesbim.js"></script>
+  <script src="js/iconesreais.js"></script>
   <script src="js/bimshell.js"></script>
-  <!-- CAIXA DE FERRAMENTAS lateral (16/12/2026): o motor (grupos, caminho na fita) e a tela — clique = o mesmo id da fita -->
   <script src="js/bimcaixa.js"></script>
   <script src="js/bimcaixaui.js"></script>
   <script src="js/bimfavoritos.js"></script>
   <script src="js/bimfavoritosui.js"></script>
   <script src="js/bimmarcaauto.js"></script>
   <script src="js/bimcontagotas.js"></script>
-  <!-- MINI-BARRA junto da seleção (Fase 3, 17/12/2026): clique na alça/ombreira = alongar, mover vértice, girar, espelhar… (os comandos que já existem) -->
   <script src="js/bimpaleta.js"></script>
-  <!-- PAINÉIS ENCAIXÁVEIS (25/10/2026): o modelo (puro) e a tela — arrastar, empilhar em abas, recolher, soltar como janela, layouts prontos -->
   <script src="js/bimdoca.js"></script>
   <script src="js/bimdocaui.js"></script>
   <script src="js/bimestilo.js"></script>
@@ -1234,82 +950,74 @@
   <script src="js/padraodet.js"></script>
   </template>
   <template data-grupo="bim">
-  <!-- PORTA: o símbolo de abertura na planta (folha aberta + arco do giro) — motor puro -->
   <script src="js/simboloporta.js"></script>
-  <script src="js/bimuniao3d.js"></script>   <!-- CONTORNO DA PAREDE NO 3D (24/12/2026): as linhas saem da parede inteira (canto, vão, topo), não de cada pedaço em volta da porta e da janela (motor puro) -->
-  <script src="js/esquadriareal.js"></script>   <!-- PORTA E JANELA DE VERDADE (24/12/2026): batente com encosto, guarnição, folha, dobradiça, maçaneta, perfil de alumínio, borracha, vidro e peitoril — só o desenho; vão, orçamento e IFC seguem nos sólidos da família -->
-  <script src="js/esquadriamodelos.js"></script>   <!-- o desenho dos modelos mais usados (js/familiasesq.js), na mesma tabela de peças do esquadriareal.js -->
+  <script src="js/bimuniao3d.js"></script>
+  <script src="js/esquadriareal.js"></script>
+  <script src="js/esquadriamodelos.js"></script>
   <script src="js/desenho2d.js"></script>
-  <!-- FLUIDEZ (25/10/2026): assinatura barata da cena, memória por assinatura e a fila de segundo plano das vistas 2D — motor puro -->
   <script src="js/bimfluidez.js"></script>
-  <!-- a qualidade do 3D segue a máquina + não desenhar 60×/s parado (js/bim.js, criarRenderer e tick) -->
   <script src="js/bimdesempenho.js"></script>
   <script src="js/bimpenaszoom.js"></script>
-  <script src="js/bimgrafico.js"></script>   <!-- PADRÃO GRÁFICO (29/12/2026): cor por importância, parede cinza limpa e a volta ao "tudo preto"; motor puro, antes do bimmodelovista e do bim2dui -->
+  <script src="js/bimgrafico.js"></script>
   <script src="js/bim2dui.js"></script>
-  <!-- P6: vista como objeto — modelo de vista, V/G, estilos de objeto RA, vistas novas no Navegador (só com a prévia do modelador) -->
-  <script src="js/bimvg3d.js"></script>   <!-- V/G NA VISTA 3D (02/12/2026): o motor puro (categoria do V/G de uma peça, tabela de equivalência com o 3D, cor/meio-tom/opacidade finais); aplicado em js/bim.js, guardado em js/bimmodelovista.js, tela em js/bimvistasui.js -->
-  <script src="js/bimvistasmotor.js"></script>   <!-- frente C (01/12/2026): o motor puro da gerência de vistas (duplicar em 3 modos, excluir com regras, modelos, estilos de objeto, fase por vista) -->
-  <script src="js/bimvistasdisc.js"></script>   <!-- PLANTAS POR DISCIPLINA (02/12/2026): os presets de cada nível e a folha Construir e Demolir (motor puro; antes do bimmodelovista) -->
-  <script src="js/bimvisual.js"></script>   <!-- MODELOS DE VISTA PRONTOS (29/12/2026): cada visual com nome (humanizado, técnico em cinza...) muda planta, corte, fachada, 3D e folha; a ficha de cada um é só dado -->
-  <script src="js/bimvisualinst.js"></script>   <!-- os modelos de vista prontos de hidrossanitário e de elétrica: cor, pena e traço de cada sistema, na vista e na folha gerada -->
-  <script src="js/bimvisualfundo.js"></script>   <!-- a cor, o vidro e a sombra que vão por baixo das linhas da vista -->
-  <script src="js/bimestilovista.js"></script>   <!-- ESTILO DA VISTA (20/12/2026): o seletor da barra de baixo — modelo de vista, disciplina, V/G e o jeito de desenhar (caderno executivo); motor puro, antes do bimmodelovista -->
-  <script src="js/detalhecorte.js"></script>   <!-- DETALHE por retângulo na planta (motor puro; antes do bimmodelovista) -->
-  <script src="js/detalheiso.js"></script>   <!-- DETALHE ISOMÉTRICO livre: giro, sistemas, corte de parede e anotações (motor puro) -->
-  <script src="js/detalheisoui.js"></script>   <!-- DETALHE ISOMÉTRICO livre: criar, plano por vista e anotações automáticas -->
+  <script src="js/bimvg3d.js"></script>
+  <script src="js/bimvistasmotor.js"></script>
+  <script src="js/bimvistasdisc.js"></script>
+  <script src="js/bimvisual.js"></script>
+  <script src="js/bimvisualinst.js"></script>
+  <script src="js/bimvisualfundo.js"></script>
+  <script src="js/bimestilovista.js"></script>
+  <script src="js/detalhecorte.js"></script>
+  <script src="js/detalheiso.js"></script>
+  <script src="js/detalheisoui.js"></script>
   <script src="js/bimmodelovista.js"></script>
-  <script src="js/bimvisualui.js"></script>   <!-- a galeria dos modelos de vista prontos, o seletor da barra de status e o 3D -->
-  <script src="js/bimvistasui.js"></script>   <!-- frente C: a tela — menu do Navegador, V/G completo, editor de modelos de vista, estilos de objeto e a barra de baixo sensível à vista -->
-  <script src="js/bimvistacab.js"></script>   <!-- O QUADRO DE CADA VISTA lado a lado (23/12/2026): cabeçalho com o nome, escala e controles por vista, distribuição sem vão -->
-  <!-- FOTO DE CATÁLOGO das famílias (27/12/2026): origem de cada foto e a regra "só no produto dela" (img/fam-fotos) -->
+  <script src="js/bimvisualui.js"></script>
+  <script src="js/bimvistasui.js"></script>
+  <script src="js/bimvistacab.js"></script>
   <script src="js/famfotosdados.js"></script>
   <script src="js/famfotos.js"></script>
-  <script src="js/famdesenho.js"></script>   <!-- DESENHO COTADO da família: frente, lado e planta da geometria (motor puro, 28/12/2026) -->
-  <script src="js/famficha.js"></script>   <!-- FICHA da família: foto, descrição, medidas e propriedades (motor puro, 28/12/2026) -->
+  <script src="js/famdesenho.js"></script>
+  <script src="js/famficha.js"></script>
   <script src="js/familiaui.js"></script>
   <script src="js/familiaimportui.js"></script>
   <script src="js/orcmodeloui.js"></script>
   <script src="js/biminstui.js"></script>
-  <script src="js/eletilumui.js"></script>   <!-- LIGAÇÃO ELÉTRICA DA ILUMINAÇÃO: o gancho da colocação da luminária e o painel (caminho, regra dos interruptores, comandos, problemas) -->
-  <!-- SELETOR DE TIPOS em Propriedades + ATALHOS de duas letras das instalações (17/10/2026) -->
+  <script src="js/eletilumui.js"></script>
   <script src="js/biminsttipos.js"></script>
-  <!-- COMPONENTES (frente 3, 27/10/2026): catálogo único do hidrossanitário (motor) + painel e conexão manual (tela) -->
   <script src="js/biminstcomponentes.js"></script>
   <script src="js/biminstcomponentesui.js"></script>
-  <script src="js/ativosbim.js"></script>   <!-- Equipamentos no 3D: ficha da peça, cor da garantia, criar do modelo (?previa=ativos) -->
-  <script src="js/bimpintarcat.js"></script>   <!-- PINTAR com mais escolhas: catálogo por grupo (tintas, cerâmicos, pedras, madeira, metais, outros) no seletor fino (27/10/2026) -->
-  <script src="js/acervoui.js"></script>   <!-- NativBIM Acervo (E1, 04/12/2026): painel de peças para arrastar ao BIM; índice em data/acervo-indice.json -->
-  <script src="js/bimarqtipos.js"></script>   <!-- SELETOR FINO de Porta, Janela e Componente em Propriedades, no molde das instalações (27/10/2026) -->
+  <script src="js/ativosbim.js"></script>
+  <script src="js/bimpintarcat.js"></script>
+  <script src="js/acervoui.js"></script>
+  <script src="js/bimarqtipos.js"></script>
   <script src="js/biminstcon.js"></script>
-  <script src="js/biminstarr.js"></script>   <!-- ARRASTAR O TUBO com a rede acompanhando (18/10/2026) -->
-  <script src="js/vaoinverter.js"></script>   <!-- PORTAS E JANELAS: inverter dentro/fora e espelhar a mão (20/10/2026) -->
-  <script src="js/bimvaoarr.js"></script>   <!-- PORTAS E JANELAS: arrastar na parede + cotas temporárias editáveis (18/10/2026) -->
-  <script src="js/bimalinharinst.js"></script>   <!-- ALINHAR (AL) nas instalações: tubo, caixa, louça; a rede acompanha (18/10/2026) -->
+  <script src="js/biminstarr.js"></script>
+  <script src="js/vaoinverter.js"></script>
+  <script src="js/bimvaoarr.js"></script>
+  <script src="js/bimalinharinst.js"></script>
   <script src="js/bimforroui.js"></script>
-  <script src="js/bimrodapeui.js"></script>   <!-- RODAPÉ: botão Rodapé na fita (Arquitetura e Acabamentos), Propriedades da ferramenta e a op que ela manda (29/10/2026) -->
+  <script src="js/bimrodapeui.js"></script>
   <script src="js/infeixoui.js"></script>
-  <script src="js/infviaui.js"></script>   <!-- INF-4: tela das vias (seção-tipo, corredor, interseção, famílias de via) -->
-  <script src="js/infcercaui.js"></script>   <!-- CERCA: ferramenta, janela Cercas, 3D em instancing e quantitativos -->
-  <script src="js/infterrenomouse.js"></script>   <!-- COTA DO TERRENO sob o mouse no 3D (dica + botao da barra) -->
-  <script src="js/infmapaplantaui.js"></script>   <!-- MAPA DE FUNDO (satélite Esri) na planta baixa: barra de baixo, Propriedades da vista -->
+  <script src="js/infviaui.js"></script>
+  <script src="js/infcercaui.js"></script>
+  <script src="js/infterrenomouse.js"></script>
+  <script src="js/infmapaplantaui.js"></script>
   <script src="js/bimterrenoui.js"></script>
-  <script src="js/infsuperficieui.js"></script>   <!-- INF-1: janela das superficies (quebras, contorno, analises, comparacao, LandXML) -->
-  <script src="js/infmapaui.js"></script>   <!-- TERRENO PELO MAPA: busca, mapa em canvas, area, extrair topografia (aba Terreno) -->
-  <script src="js/infagua.js"></script>   <!-- INF-H1: agua correndo na superficie (motor de aguas rasas) -->
+  <script src="js/infsuperficieui.js"></script>
+  <script src="js/infmapaui.js"></script>
+  <script src="js/infagua.js"></script>
   <script src="js/infaguaworker.js"></script>
   <script src="js/infaguaviz.js"></script>
-  <script src="js/infaguacena.js"></script>   <!-- INF-H1: a agua dentro da cena 3D do BIM -->
-  <script src="js/infcena.js"></script>   <!-- INF-R2: a cena de infraestrutura (terreno, curvas, vegetacao por area, agua) no NativBIM Cena -->
-  <script src="js/infaguatabelas.js"></script>   <!-- INF-H1: n de Manning e CN com fonte (TR-55/USDA-NRCS 1986) -->
+  <script src="js/infaguacena.js"></script>
+  <script src="js/infcena.js"></script>
+  <script src="js/infaguatabelas.js"></script>
   <script src="js/infaguamemorial.js"></script>
   <script src="js/infaguaui.js"></script>
-  <script src="js/infquim.js"></script>   <!-- INF-H3: quimica e sedimento da agua que corre (acumulo/lavagem SWMM, MUSLE, LS) -->
+  <script src="js/infquim.js"></script>
   <script src="js/infquimmemorial.js"></script>
   <script src="js/infquimpranchas.js"></script>
   <script src="js/infquimcena.js"></script>
   <script src="js/infquimui.js"></script>
-  <!-- INF-8 REDE DE AGUA (NativBIM Infra): motor hidraulico (gradiente global, paridade EPANET), .inp, dimensionamento, quantitativos, memorial, pranchas e a tela -->
   <script src="js/infrede.js"></script>
   <script src="js/infredeinp.js"></script>
   <script src="js/infredetabelas.js"></script>
@@ -1319,19 +1027,17 @@
   <script src="js/infredememorial.js"></script>
   <script src="js/infredeviz.js"></script>
   <script src="js/infredeui.js"></script>
-  <!-- INF-7 ESGOTO SANITARIO (NativBIM Infra): motor (secao circular parcial, tensao trativa, cotas de fundo), tabelas, dimensionamento, auditor de interferencia, quantitativos, pranchas com perfis, memorial, vistas e a tela -->
   <script src="js/infesgoto.js"></script>
   <script src="js/infesgototabelas.js"></script>
   <script src="js/infesgotodim.js"></script>
   <script src="js/infesgotoaud.js"></script>
-  <script src="js/infvaladados.js"></script>   <!-- INF-NBR: larguras de vala (NBR 17015 Anexo B), escoramento 1,25 m, reaterro -->
+  <script src="js/infvaladados.js"></script>
   <script src="js/infesgotoqto.js"></script>
   <script src="js/infesgotopranchas.js"></script>
   <script src="js/infesgotomemorial.js"></script>
   <script src="js/infesgotoviz.js"></script>
-  <script src="js/infcenasolidos.js"></script>   <!-- INF-R2: sólidos da infraestrutura na cena 3D (tubo oco, PV, tampão, boca de lobo, galeria celular, tanque, corte do terreno) -->
+  <script src="js/infcenasolidos.js"></script>
   <script src="js/infesgotoui.js"></script>
-  <!-- INF-6 DRENAGEM URBANA (NativBIM Infra): hidrologia (racional e SCS), sarjeta e boca de lobo, galeria (secao circular e celular), dimensionamento, detencao (Puls), acoplamento, quantitativos, exportacao SWMM, vistas, memorial, pranchas e a tela -->
   <script src="js/infdrentabelas.js"></script>
   <script src="js/infdren.js"></script>
   <script src="js/infdrensarjeta.js"></script>
@@ -1346,7 +1052,6 @@
   <script src="js/infdrenmemorial.js"></script>
   <script src="js/infdrenpranchas.js"></script>
   <script src="js/infdrenui.js"></script>
-  <!-- INF-9 PAVIMENTAÇÃO (NativBIM Infra): tráfego N (IPR-723), flexível pelo DNER (IPR-719), intertravado/permeável como premissa, aplicação às vias, sólido 3D, memorial e prancha -->
   <script src="js/infpavtrafego.js"></script>
   <script src="js/infpavflex.js"></script>
   <script src="js/infpavalt.js"></script>
@@ -1368,33 +1073,25 @@
   <script src="js/infloterelatorio.js"></script>
   <script src="js/inflotepranchas.js"></script>
   <script src="js/inflotesui.js"></script>
-  <script src="js/infbueiromemorial.js"></script>   <!-- INF-13: memorial do bueiro -->
-  <script src="js/infbueiropranchas.js"></script>   <!-- INF-13: pranchas do bueiro (planta, perfil, boca-tipo) -->
+  <script src="js/infbueiromemorial.js"></script>
+  <script src="js/infbueiropranchas.js"></script>
   <script src="js/infbueiroui.js"></script>
-  <script src="js/infcontmemorial.js"></script>   <!-- INF-10: memorial da contencao -->
-  <script src="js/infcontpranchas.js"></script>   <!-- INF-10: pranchas da contencao -->
-  <script src="js/infpontememorial.js"></script>   <!-- INF-14: memorial da ponte -->
-  <script src="js/infpontepranchas.js"></script>   <!-- INF-14: pranchas da ponte -->
-  <script src="js/infponteui.js"></script>   <!-- INF-14: janela Pontes, 3D, planta -->
-  <script src="js/infcontui.js"></script>   <!-- INF-10: janela Contencoes, 3D do muro, planta -->   <!-- INF-13: janela Bueiros, 3D, planta e perfil do eixo -->
-  <script src="js/infilummemorial.js"></script>   <!-- INF-11: memorial da iluminacao -->
-  <script src="js/infilumpranchas.js"></script>   <!-- INF-11: pranchas da iluminacao (planta geral, fotometrica, quadro) -->
-  <script src="js/infilumui.js"></script>   <!-- INF-11: janela Iluminacao viaria, 3D e planta -->
-  <script src="js/infsinalmemorial.js"></script>   <!-- INF-12: memorial da sinalizacao -->
-  <script src="js/infsinalpranchas.js"></script>   <!-- INF-12: pranchas da sinalizacao -->
-  <script src="js/infsinalui.js"></script>   <!-- INF-12: janela Sinalizacao viaria, 3D e planta -->
-  <script src="js/bimpegarentorno.js"></script>   <!-- BIM › Massa e terreno › Pegar entorno / Remover entorno: o mapa em volta da obra, com prévia (01/11/2026) -->
-  <!-- P9: Rampa, Escada em U e Treliça na fita (só com a prévia do modelador) -->
+  <script src="js/infcontmemorial.js"></script>
+  <script src="js/infcontpranchas.js"></script>
+  <script src="js/infpontememorial.js"></script>
+  <script src="js/infpontepranchas.js"></script>
+  <script src="js/infponteui.js"></script>
+  <script src="js/infcontui.js"></script>
+  <script src="js/infilummemorial.js"></script>
+  <script src="js/infilumpranchas.js"></script>
+  <script src="js/infilumui.js"></script>
+  <script src="js/infsinalmemorial.js"></script>
+  <script src="js/infsinalpranchas.js"></script>
+  <script src="js/infsinalui.js"></script>
+  <script src="js/bimpegarentorno.js"></script>
   <script src="js/bimestrutui.js"></script>
-  <!-- METÁLICA — CÁLCULO DO GALPÃO (12/10/2026): os motores puros do cálculo na ordem do docs/metalica/CONTRATO.md
-       (materiais, seção, formados a frio, terças e travessas, análise, ações, modelo, NBR 8800, vento, ligações,
-       orquestrador — o js/perfisaco.js já carregou acima), memorial, pranchas, CYPE, as telhas e paredes dos catálogos,
-       as normas, as dicas ilustradas e a tela do cálculo. O js/acocalcworker.js é o mesmo arquivo que roda no Web
-       Worker: aqui ele só dá a prévia do vento (V0, q, vão da telha) e o cálculo sem Worker. -->
   <script src="js/acomateriais.js"></script>
-  <!-- METÁLICA › CATÁLOGO INDUSTRIAL (14/10/2026): aços, chapas, grade de piso, pintura, galvanização e cores, cada dado com a fonte (motor puro; dados gerados de dados-fonte/metalica/catalogo-industrial) -->
   <script src="js/acocatalogoind.js"></script>
-  <!-- METÁLICA › CATÁLOGO BR (frente M1, 1.2.145): perfis com o aço de cada família, chapas, placas, chumbadores, parafusos e telhas fabricados ou vendidos no Brasil, cada item com a fonte (motor puro; dados gerados de dados-fonte/metalica/catalogo-br) -->
   <script src="js/acocatalogobr.js"></script>
   <script src="js/acosecao.js"></script>
   <script src="js/acofsm.js"></script>
@@ -1408,18 +1105,14 @@
   <script src="js/acovento.js"></script>
   <script src="js/acoligcalc.js"></script>
   <script src="js/acodimensionar.js"></script>
-  <!-- METÁLICA — ESTRUTURA DESENHADA (13/10/2026): qualquer estrutura de aço desenhada à mão (mezanino, passarela, pórtico avulso) — leitor das peças → modelo, cálculo e memorial; a tela é o js/metalcalclivreui.js -->
   <script src="js/acomodelolivre.js"></script>
   <script src="js/acodimlivre.js"></script>
   <script src="js/acoresolverlivre.js"></script>
-  <!-- METÁLICA (21/11/2026): "Calcular e corrigir" — a autocorreção (barra, nó de tubo, nó com chapa, mecanismo, ligações) até 5 voltas; a tela é o js/metalcalclivreui.js -->
   <script src="js/acoautocorrige.js"></script>
-  <!-- METÁLICA › S5 (14/10/2026, js/acoenvoltorio.js): o que o sistema entende da estrutura desenhada — eixos, níveis, FACES do envoltório e o fechamento de cada uma → vento -->
   <script src="js/acoenvoltorio.js"></script>
   <script src="js/acomemorial.js"></script>
   <script src="js/acomemoriallivre.js"></script>
   <script src="js/acopranchas.js"></script>
-  <!-- METÁLICA › S5 (14/10/2026, js/acopranchaslivre.js): as pranchas (e o DXF) da estrutura desenhada -->
   <script src="js/acopranchastrelica.js"></script>
   <script src="js/acopranchaslivre.js"></script>
   <script src="js/acocype.js"></script>
@@ -1429,80 +1122,50 @@
   <script src="js/dicarica.js"></script>
   <script src="js/acocalcworker.js"></script>
   <script src="js/acolivreworker.js"></script>
-  <!-- UNIDADES DE MEDIDA (14/10/2026): o motor de conversão (kN ↔ kgf/tf, g = 9,80665), o campo com seletor de unidade (data-grandeza) e a aba SI | Técnica dos memoriais — o cálculo continua em kN -->
   <script src="js/unidades.js"></script>
   <script src="js/unidadesui.js"></script>
   <script src="js/unidadesmemorial.js"></script>
-  <!-- PROBLEMA COM SOLUÇÃO (16/10/2026, BACKLOG #53): o cartão único de problema — o que é, "Corrigir: …" e "Mostrar no 3D" (js/problemacard.js) -->
   <script src="js/problemacard.js"></script>
   <script src="js/metalcalcui.js"></script>
-  <!-- OUTRA JANELA (16/10/2026, BACKLOG #54): move uma tela (o cálculo) para outra janela/monitor e devolve sem perder estado -->
   <script src="js/janeladestacavel.js"></script>
   <script src="js/metalcalclivreui.js"></script>
-  <!-- METÁLICA & MECÂNICA: a aba da disciplina (Peças, Ligações, Galpão, Cálculo, Fabricação) — só com a prévia do modelador -->
-  <!-- METÁLICA — a tela das ferramentas de fabricação (grupo Fabricação: lista de corte, chapa dobrada, planificação, nesting, pintura, desenho no Padrão RA) -->
   <script src="js/metalfabui.js"></script>
   <script src="js/metalorcfabui.js"></script>
   <script src="js/metalui.js"></script>
-  <!-- METÁLICA — CRIAR CLICANDO: a tela (ferramentas no 3D e na planta, plano de trabalho visível, níveis no 3D, cotas dos eixos, Propriedades da ferramenta e da peça) — só com a prévia do modelador -->
-  <!-- METÁLICA — DESENHO COTADO DA SEÇÃO do perfil (BACKLOG #61): na lista do Perfil do Criar, nas Propriedades e no Catálogo BR -->
   <script src="js/perfildesenho.js"></script>
   <script src="js/metalcriarui.js"></script>
-  <!-- METÁLICA — PEÇAS PRONTAS: a tela (diálogos com prévia, posicionar por clique no 3D e na planta, editar no lugar) — só com a prévia do modelador -->
   <script src="js/metalprontasui.js"></script>
   <script src="js/metalcomparativo.js"></script>
-  <!-- 21/11/2026: ajuda por campo da tela de pórticos (cartão com desenho e texto simples; os textos são dados, separados da tela) -->
   <script src="js/metalporticosajuda.js"></script>
   <script src="js/metalporticosui.js"></script>
-  <!-- METÁLICA › T — TANQUES: a tela (assistente com prévia, modelos prontos, posicionar por clique, editar no lugar, calcular e memorial) -->
   <script src="js/metaltanqueui.js"></script>
-  <!-- METÁLICA › ACESSOS (14/10/2026, js/metalacessosui.js): grupo Acessos da fita — escolher o acesso, escada industrial, marinheiro, plataformas, passarela, guarda-corpo, piso, verificar acesso — só com a prévia do modelador -->
   <script src="js/metalacessosui.js"></script>
-  <!-- METÁLICA › S6 (14/10/2026, js/metalescadalinhaui.js): o modo "puxar a linha" da escada (vermelho/verde), a abertura e a fixação automática -->
   <script src="js/metalescadalinhaui.js"></script>
-  <!-- METÁLICA › M5 (14/10/2026): a GALERIA de modelos (js/metalmodelosui.js) e o COMPONENTE (js/metalcomponenteui.js: clique seleciona tudo, Tab entra na peça, duplo clique edita, alças esticam e tudo se refaz, fixação automática por montante) — só com a prévia do modelador -->
   <script src="js/metalmodelosui.js"></script>
   <script src="js/metalcomponenteui.js"></script>
   <script src="js/metalelementoui.js"></script>
-  <!-- METÁLICA › CATÁLOGO INDUSTRIAL: o painel de consulta (abas Aços, Chapas e pisos, Pintura e proteção, Cores) com a calculadora de peso de chapa e de consumo de tinta — só com a prévia do modelador -->
-  <!-- METÁLICA › CATÁLOGO BR: a aba "Catálogo BR" do painel (busca por família, nome e propriedade; filtro por aço e fabricante; a escolha vai para o criar, as ligações e a cobertura) -->
   <script src="js/metalcatalogobrui.js"></script>
   <script src="js/metalcatalogoui.js"></script>
-  <!-- METÁLICA › L — LIGAÇÃO INTELIGENTE: a tela (sugestões por clique no pilar e na viga, catálogo de ligações, memorial, ligar todos os nós) — só com a prévia do modelador -->
   <script src="js/metalligsugui.js"></script>
-  <!-- VIGAS ENTRE PILARES: a tela (diálogo com prévia, botão direito com pilares selecionados) -->
   <script src="js/metalvigaspilaresui.js"></script>
-  <!-- LIGAÇÃO AO LANÇAR: a tela (configuração por obra, pergunta e painel do balanço, quadro das ligações ajustadas pelo cálculo) -->
   <script src="js/metalligautoui.js"></script>
-  <!-- COBERTURA COMPLETA: a fita (Cobertura completa, Forro completo) e o 3D da platibanda, calha, condutores e sanca -->
   <script src="js/bimdescidaui.js"></script>
   <script src="js/bimcoberturaui.js"></script>
-  <!-- TELHADO PARAMÉTRICO: o comando da fita, a planta de cobertura, o resumo com as pendências -->
   <script src="js/bimtelhadoparamui.js"></script>
-  <!-- TIPOS DE TELHADO PELA FORMA: as Propriedades (parâmetros da forma, cor da telha, estrutura e resumo) -->
   <script src="js/bimtelhadoformaui.js"></script>
   <script src="js/bimp3ui.js"></script>
   <script src="js/bimcontornoui.js"></script>
   <script src="js/bimtelhadoauto.js"></script>
-  <!-- CARPINTARIA & MARCENARIA: a tela (aba da disciplina; só com o modelador) -->
   <script src="js/marcenariaui.js"></script>
-  <!-- MADEIRA — CÁLCULO DA ESTRUTURA (12/10/2026): a tela (aba Carpintaria & Marcenaria › Cálculo estrutural, ao lado
-       da Metálica; só com o modelador). Aqui entram só os motores LEVES que a tela lê (materiais, espécies, o orquestrador
-       para as premissas padrão) e o js/madcalcworker.js (pacote da obra + o mesmo arquivo que roda no Web Worker). Os
-       motores pesados (catálogo, modelo, análise, piso, memorial, pranchas, manual, CYPE: ~1,4 MB) o Worker carrega por
-       importScripts quando a pessoa calcula — e a tela os injeta só se o navegador recusar o Worker. -->
   <script src="js/madmateriais.js"></script>
   <script src="js/madespecie.js"></script>
   <script src="js/maddimensionar.js"></script>
   <script src="js/madcalcworker.js"></script>
   <script src="js/madcalcui.js"></script>
-  <!-- ESTRUTURAS DE MADEIRA (E2, prévia ?previa=madeng): a tela em 5 passos, a entrada, as saídas e o orçamento (leves). Os motores pesados
-       (madtipologias, madligacoes, madauditor, maddimensionar2) o js/madengworker.js carrega por importScripts() no Worker quando a pessoa calcula. -->
   <script src="js/madengentrada.js"></script>
   <script src="js/madorcamento.js"></script>
   <script src="js/madengsaidas.js"></script>
   <script src="js/madengworker.js"></script>
-  <!-- E3: pranchas, memorial, manual, SketchUp e CYPE da madeira engenharada (prévia ?previa=madeng) -->
   <script src="js/madpranchas.js"></script>
   <script src="js/madmemorial.js"></script>
   <script src="js/madengpranchas.js"></script>
@@ -1512,16 +1175,16 @@
   <script src="js/madengmanual.js"></script>
   <script src="js/madengexport.js"></script>
   <script src="js/madengt2doc.js"></script>
-  <script src="js/madtipologias.js"></script>   <!-- geometria dos membros T2/T3 (o telhado desenhado no BIM refaz a estrutura do motor na página: js/madtelhadodesenhado.js) -->
+  <script src="js/madtipologias.js"></script>
   <script src="js/madencaixe.js"></script>
   <script src="js/madt3.js"></script>
   <script src="js/madencaixetip.js"></script>
   <script src="js/madt3saidas.js"></script>
   <script src="js/madt3pranchas.js"></script>
-  <script src="js/madt3l.js"></script>   <!-- T3L: telhado de 4 águas em L com rincão (geometria, saídas e pranchas na página; o cálculo roda no worker) -->
+  <script src="js/madt3l.js"></script>
   <script src="js/madt3lsaidas.js"></script>
   <script src="js/madt3lpranchas.js"></script>
-  <script src="js/madt3tu.js"></script>   <!-- T3TU: telhado de 4 águas em T/U ortogonal, com rincão por canto côncavo (geometria, membros e saídas na página; o cálculo roda no worker; pranchas em js/madt3tupranchas.js) -->
+  <script src="js/madt3tu.js"></script>
   <script src="js/madt3tumembros.js"></script>
   <script src="js/madt3tusaidas.js"></script>
   <script src="js/madt3tupranchas.js"></script>
@@ -1529,19 +1192,16 @@
   <script src="js/madt5saidas.js"></script>
   <script src="js/madt5pranchas.js"></script>
   <script src="js/madt4.js"></script>
-  <script src="js/madt3lig.js"></script>   <!-- caixas e distâncias do aparo (T4 no telhado desenhado) -->
+  <script src="js/madt3lig.js"></script>
   <script src="js/madt4lig.js"></script>
   <script src="js/madt4saidas.js"></script>
   <script src="js/madt4pranchas.js"></script>
   <script src="js/madencaixepranchas.js"></script>
-  <!-- WOOD FRAME, FASE 2A (20/11/2026): pranchas de montagem (elevação por painel, lista de corte, planta de painéis) e detalhes típicos — motores puros; usam o motor de folhas da madeira (acima) e o quadro (js/woodframequadro.js); o botão fica em woodframeui.js -->
   <script src="js/woodframepranchas.js"></script>
   <script src="js/woodframedetalhes.js"></script>
-  <!-- WOOD FRAME, FASE 2B (20/11/2026): o cálculo estrutural das paredes (NBR 7190-1:2022) roda no Worker (js/madengworker.js, mensagem "woodframe"); aqui só a leitura do resultado para as pranchas e o memorial (usa js/madmemorial.js, carregado adiante) -->
   <script src="js/woodframecalc.js"></script>
   <script src="js/woodframememorial.js"></script>
   <script src="js/madengui.js"></script>
-  <!-- MADEIRA CALCULADA NA COBERTURA DO BIM: a ponte (js/madcobertura.js, motor puro) e a tela (js/madcoberturaui.js; só com o modelador) -->
   <script src="js/madcobertura.js"></script>
   <script src="js/madtelhadodesenhado.js"></script>
   <script src="js/madcoberturaui.js"></script>
@@ -1549,10 +1209,10 @@
   <script src="js/blocokensaio.js"></script>
   <script src="js/blocokcalc.js"></script>
   <script src="js/blocokmodelo.js"></script>
-  <script src="js/blocokmarca.js"></script>   <!-- 20/12/2026: logos da franquia Blocok (marca d'água e carimbo) -->
-  <script src="js/blocokfabrica.js"></script>   <!-- peças F (fôrma removível) e E (elétrica embutida) -->
+  <script src="js/blocokmarca.js"></script>
+  <script src="js/blocokfabrica.js"></script>
   <script src="js/blocokorc.js"></script>
-  <script src="js/blocokorcdoc.js"></script>   <!-- documento do orçamento (resumo por etapa, ABC, F/E, prazo, condições) -->
+  <script src="js/blocokorcdoc.js"></script>
   <script src="js/blocokref.js"></script>
   <script src="js/blocokexecxls.js"></script>
   <script src="js/blocokmemorial.js"></script>
@@ -1560,127 +1220,99 @@
   <script src="js/blocokpranchas.js"></script>
   <script src="js/blocokexecui.js"></script>
   <script src="js/bimarqui.js"></script>
-  <script src="js/bimtipocartoes.js"></script>   <!-- trocar o tipo da peça colocada em cartões com miniatura (26/12/2026) -->
+  <script src="js/bimtipocartoes.js"></script>
   <script src="js/bimpropsui.js"></script>
-  <script src="js/eletrocaluz.js"></script>   <!-- ELÉTRICA: "Trocar luminária" por foto nas Propriedades -->
-  <!-- P2-D: ambientes na tela (comando Ambiente, identificador na planta, esquema de cores, Navegador) — só com a prévia do modelador -->
+  <script src="js/eletrocaluz.js"></script>
   <script src="js/bimambienteui.js"></script>
-  <!-- PAGINAÇÃO NO MODELO: a tela (Paginar piso / revestimento pelo ambiente, planta baixa, 3D, botão direito, pranchas) -->
   <script src="js/bimpaginacaoui.js"></script>
-  <script src="js/bimcodacab.js"></script>   <!-- CÓDIGO DE ACABAMENTO por especificação (20/12/2026): PT1, RV1, PS1, FG1… — motor puro; o quadro de revestimentos da prancha usa o mesmo -->
-  <script src="js/bimcodacabui.js"></script>   <!-- a fiação: etiqueta do ambiente (piso | teto) e o triângulo de revestimento na planta -->
-
-  <!-- P7: anotação nas vistas 2D (cotas por referência, texto, nuvem de revisão, linhas e regiões) — só com a prévia do modelador -->
+  <script src="js/bimcodacab.js"></script>
+  <script src="js/bimcodacabui.js"></script>
   <script src="js/bimanot2dui.js"></script>
-  <!-- COTAS (13/10/2026): cotar fácil — a cota no 3D, na planta e no corte (encaixe, valor antes do clique, Tab face/eixo), Cotar seleção, Cotar a vista, coordenada, nível TOS/TOL, inclinação, furação de chapa; cotas associativas (órfã em vermelho) — só com a prévia do modelador -->
   <script src="js/bimcotasui.js"></script>
-  <!-- PLANTA: modelar na planta baixa (parede, porta, laje, pilar… clicando na planta 2D) e a barra de opções da ferramenta (ortogonal, incrementos, snaps, formas) — só com a prévia do modelador -->
   <script src="js/bimbarraopcoes.js"></script>
-  <!-- PRECISÃO na barra de baixo (14/10/2026): Snap (F3) e Orto (F8) — um estado só (js/bimbarraopcoes.js), para toda ferramenta de criar -->
   <script src="js/bimbarrasnaps.js"></script>
-  <script src="js/bimtuboprevia.js"></script>   <!-- PRÉVIA REAL DO TUBO (16/11/2026): largura do DE, cor do sistema, joelho/tê previstos (motor puro) -->
-  <script src="js/retratopeca.js"></script>   <!-- O RETRATO DA PEÇA: Propriedades, listas, biblioteca e favoritos mostram a própria peça renderizada (24/12/2026) -->
-  <script src="js/vaoprevia3d.js"></script>   <!-- A MESMA PRÉVIA NO 3D: a peça que vai ficar, com o vão já aberto na parede (24/12/2026) -->
-  <script src="js/recortepeca3d.js"></script>   <!-- 29/12/2026: a parede sai da frente do quadro elétrico aberto, só no desenho -->
-  <script src="js/vaoprevia.js"></script>   <!-- PORTA E JANELA ANTES DO CLIQUE: o desenho da peça na planta, no corte e na elevação ao passar o mouse na parede (24/12/2026) -->
+  <script src="js/bimtuboprevia.js"></script>
+  <script src="js/retratopeca.js"></script>
+  <script src="js/vaoprevia3d.js"></script>
+  <script src="js/recortepeca3d.js"></script>
+  <script src="js/vaoprevia.js"></script>
   <script src="js/bimplantamodelar.js"></script>
-  <!-- MODELAR EM QUALQUER VISTA (23/10/2026): o plano de cada vista (planta, corte, elevação, 3D) e a matriz comando × vista — motor puro; a tela de modelar no corte e na elevação -->
   <script src="js/bimvistaplano.js"></script>
   <script src="js/bimvistamodelar.js"></script>
-  <!-- COLOCAÇÃO DE PEÇAS (18/10/2026): prévia translúcida antes do clique, inserir registro/conexão no tubo existente, Espaço gira -->
-  <script src="js/biminstprevia.js"></script>   <!-- A PRÓPRIA PEÇA NA PRÉVIA da planta e do corte: a malha projetada, sem as linhas escondidas (motor puro, pedido 274) -->
+  <script src="js/biminstprevia.js"></script>
   <script src="js/biminstcolocar.js"></script>
-  <!-- N23: CONECTAR PELA ALTURA DE REFERÊNCIA (rota ortogonal na cota do tubo de destino, encaixe conferido) e o alinhamento pelo prolongamento do tubo -->
   <script src="js/biminstconectar.js"></script>
-  <!-- PARTIR O TUBO NAS CONEXÕES (15/11/2026): o tubo parte onde entra uma conexão/ramal; parâmetro do modelo e comando para modelos antigos -->
   <script src="js/biminstpartir.js"></script>
   <script src="js/bimselecao.js"></script>
-  <script src="js/bimeixo.js"></script>   <!-- ARRASTE ORTOGONAL NO 3D (27/10/2026) -->
-  <script src="js/bimsetas.js"></script>   <!-- AS SETAS DO TECLADO MOVEM A SELEÇÃO (27/10/2026) -->
-  <!-- CONTROLE DE VIDEOGAME (15/10/2026): Xbox 360 com fio no BIM (Gamepad API) — a parte pura (zona morta, mapa de botões, integração por dt) e o gancho do laço de quadro -->
+  <script src="js/bimeixo.js"></script>
+  <script src="js/bimsetas.js"></script>
   <script src="js/bimcontrole.js"></script>
-  <script src="js/bimexplodirui.js"></script>   <!-- VISTA EXPLODIDA, COTAS VIVAS E FOCO NA PEÇA (03/11/2026): a fiação do js/bimexplodir.js e do js/bimcotaviva.js -->
-  <!-- MOUSE E TECLADO (16/10/2026, BACKLOG #56): girar em torno do ponto sob o cursor, roda no cursor sem travar, teclas F/H/I/C/M/1-6, botões laterais = abas, duplo clique no vazio enquadra tudo -->
+  <script src="js/bimexplodirui.js"></script>
   <script src="js/bimmouse.js"></script>
-  <script src="js/bimzoomsuave.js"></script>   <!-- ZOOM SUAVE (29/11/2026): a roda do mouse amplia aos poucos (3D, planta, corte, elevação e folha), na velocidade do giro -->
-  <!-- ATALHOS (16/10/2026, BACKLOG #63): tecla ? e Vista › Navegar › Atalhos — teclado, duas letras, mouse, controle e botões novos, gerado dos mapas (bimmouse, bimcontrole, bimprecisao); Baixar PDF -->
+  <script src="js/bimzoomsuave.js"></script>
   <script src="js/bimatalhos.js"></script>
   <script src="js/bimfita.js"></script>
-  <script src="js/bimzoomjanela.js"></script>   <!-- ZOOM POR JANELA (ZR) e ZOOM ANTERIOR (ZP): motor puro -->
+  <script src="js/bimzoomjanela.js"></script>
   <script src="js/bimzoomjanelaui.js"></script>
-  <script src="js/bimsubferramenta.js"></script>   <!-- encaixe das ferramentas de clique novas -->
-  <script src="js/bimvaoparede.js"></script>   <!-- ABERTURA NA PAREDE sem esquadria: a família do vão e a conta dos cantos -->
+  <script src="js/bimsubferramenta.js"></script>
+  <script src="js/bimvaoparede.js"></script>
   <script src="js/bimvaoparedeui.js"></script>
   <script src="js/bimrecortearr.js"></script>
   <script src="js/bimunidades.js"></script>
-  <script src="js/bimvaga.js"></script>   <!-- VAGA DE ESTACIONAMENTO comum: a família com o número pintado -->
+  <script src="js/bimvaga.js"></script>
   <script src="js/bimvagaui.js"></script>
   <script src="js/bimmarcacorte.js"></script>
-  <!-- VÍNCULOS (14/10/2026): mover ou esticar uma parede/barra leva junto o que está amarrado (canto L, T, emenda, nó da metálica, sapata, ligação desenhada); Alt segurado move só a peça — motor puro + a fiação da tela -->
   <script src="js/bimvinculos.js"></script>
-  <script src="js/hidseguirparede.js"></script>   <!-- a parede puxada leva as louças e os tubos (27/12/2026) -->
-  <script src="js/hidligado.js"></script>   <!-- mexer numa peça leva o que está ligado nela: a rede acompanha qualquer comando, num lote só (motor puro, pedido 276) -->
+  <script src="js/hidseguirparede.js"></script>
+  <script src="js/hidligado.js"></script>
   <script src="js/bimvinculosui.js"></script>
-  <!-- UNIÃO DE CANTO (20/10/2026): encaixe da ponta ao soltar e "Fechar cantos abertos" (Modificar › Geometria) — motor puro + o diálogo -->
   <script src="js/bimfechar.js"></script>
   <script src="js/bimfecharui.js"></script>
-  <!-- CONVERTER O IFC GENÉRICO (23/10/2026): o que o SketchUp exporta sem classe vira parede, laje, pilar, viga, porta, janela e telhado do modelador, pela geometria — motor puro + o diálogo com prévia -->
   <script src="js/bimifcconv.js"></script>
   <script src="js/bimifcconvui.js"></script>
-  <!-- ELEVAR (15/10/2026): subir/descer a seleção, levar a base/topo a um nível, alinhar a viga ao topo do pilar; a seção Elevação das Propriedades — motor puro + a tela -->
   <script src="js/bimelevar.js"></script>
   <script src="js/bimelevarui.js"></script>
-  <!-- ALINHAR NO CORTE (12/12/2026): AL pega o topo/base da parede (ou nível, laje, viga) no corte/elevação e as setas do topo e da base arrastam — motor puro + a tela -->
   <script src="js/bimcortealinhar.js"></script>
   <script src="js/bimcortealinharui.js"></script>
   <script src="js/bimalinhar3dui.js"></script>
   <script src="js/bimapoiar.js"></script>
   <script src="js/bimapoiarui.js"></script>
-  <!-- SELECIONAR TODAS AS INSTÂNCIAS (14/10/2026): o clique direito na peça (3D, planta, corte) — mesmo tipo, descrição, peça pronta, categoria; nesta vista × no projeto; apagar/ocultar/isolar em lote -->
   <script src="js/bimselinst.js"></script>
-  <!-- SELEÇÃO POR JANELA → 3D DO AMBIENTE (item 8 do hidro, 18/10/2026): a janela que pega peças das instalações oferece a vista 3D recortada nelas — só com a prévia ?previa=hidro -->
   <script src="js/biminstjanela.js"></script>
-  <!-- P5: a tabela numa aba de vista, o editor (Propriedades da tabela) e o .xlsx — só com a prévia do modelador -->
   <script src="js/bimtabelaui.js"></script>
-  <!-- P8: folhas no BIM (vista em escala, carimbo parametrizado, listas, revisões) e o DXF da vista e da folha — só com a prévia do modelador -->
   <script src="js/dxfraster.js"></script>
   <script src="js/bimdxf.js"></script>
-  <!-- PRANCHAS DO GALPÃO E DA MADEIRA EM DXF (21/10/2026): o SVG das pranchas vira DXF no Padrão RA (layers com pena, textos e cotas como entidades, carimbo RA); e a TRAVA DE LICENÇA NA FUNÇÃO da Metálica e da Marcenaria (teste de 1 hora) -->
   <script src="js/pranchasdxf.js"></script>
   <script src="js/licencafuncao.js"></script>
   <script src="js/blocokdxf.js"></script>
-  <script src="js/marmorariapranchas.js"></script>   <!-- MARMORARIA: executivo (folhas com carimbo RA, SVG/PDF/DXF) -->
+  <script src="js/marmorariapranchas.js"></script>
   <script src="js/marmorariaui.js"></script>
   <script src="js/bimfolhaui.js"></script>
-  <script src="js/folhaferramentasui.js"></script>   <!-- FOLHA MANUAL: desenhar clicando (orto, encaixe, medida digitada, alças) -->
-  <script src="js/folhaquadroui.js"></script>   <!-- FOLHA MANUAL: tabela na folha, a fiação -->
-  <script src="js/folhaextras.js"></script>   <!-- FOLHA MANUAL: formato digitado, margens, notas gerais, legenda e PNG -->
-  <script src="js/folhaeditarui.js"></script>   <!-- FOLHA MANUAL: seleção múltipla e o menu Editar -->
-  <script src="js/pranchaviva.js"></script>   <!-- PRANCHA VIVA: a matriz folha ↔ modelo (viewport, ponto de vista, folha com matriz), câmeras, corte, a peça com orçamento e etapa -->
-  <script src="js/pranchavivaui.js"></script>   <!-- PRANCHA VIVA: a tela (folha → 3D no ponto tocado → folha), o pacote do link e a importação das pranchas ligadas -->
-  <script src="js/arqgeo.js"></script>   <!-- PRANCHAS DE ARQUITETURA (reforma/ampliação): geometria plana (união exata de áreas) -->
-  <script src="js/arqmodelo.js"></script>   <!-- … o modelo lido: paredes, lajes, ambientes, vãos, telhado, forro, terreno, por fase -->
-  <!-- PORTAS E JANELAS AUTOMÁTICAS (20/10/2026): classificador de ambiente + critérios com nível de fonte, o lançador de um clique, o auditor e a tela -->
-  <script src="js/esqcodigo.js"></script>   <!-- … o CÓDIGO DE OBRAS por município, em dados (Uberlândia LC 524/2011; padrão nacional conservador) -->
-  <script src="js/esqabertura.js"></script>   <!-- … a área que ABRE de uma esquadria, pela geometria da família -->
+  <script src="js/folhaferramentasui.js"></script>
+  <script src="js/folhaquadroui.js"></script>
+  <script src="js/folhaextras.js"></script>
+  <script src="js/folhaeditarui.js"></script>
+  <script src="js/pranchaviva.js"></script>
+  <script src="js/pranchavivaui.js"></script>
+  <script src="js/arqgeo.js"></script>
+  <script src="js/arqmodelo.js"></script>
+  <script src="js/esqcodigo.js"></script>
+  <script src="js/esqabertura.js"></script>
   <script src="js/esqregras.js"></script>
   <script src="js/esqauto.js"></script>
   <script src="js/esqauditor.js"></script>
   <script src="js/esqautoui.js"></script>
-  <!-- PONTOS ELÉTRICOS POR AMBIENTE (21/10/2026): regras com nível de fonte (NBR 5410 por fonte secundária), o lançador de um clique, o auditor e a tela -->
   <script src="js/eleregras.js"></script>
   <script src="js/eleauto.js"></script>
   <script src="js/eleauditor.js"></script>
   <script src="js/eleautoui.js"></script>
-  <!-- ELÉTRICA V2 L3 (06/11/2026): o aparelho pede o próprio ponto (tabela com fonte e nível, gerada de dados-fonte/eletrica) e o lançamento pelo mobiliário -->
   <script src="js/eleaparelhosdados.js"></script>
   <script src="js/elepadraodados.js"></script>
   <script src="js/elemobiliario.js"></script>
   <script src="js/eleaparelhos.js"></script>
-  <!-- INCÊNDIO (CBMMG) E ACESSIBILIDADE (NBR 9050) (21/10/2026): dados da pesquisa (gerado por tools/gerar-incdados.js), regras com fonte, rede de caminhamento, lançador, auditores e a tela -->
-  <script src="js/incsimbolos.js"></script>   <!-- símbolos do Bombeiro: planta (IT 03, Anexo D) e placas (IT 15) -->
-  <script src="js/familiasincsis.js"></script>   <!-- famílias de incêndio que faltavam: todas as placas da IT 15, hidrante, alarme, detecção, GLP -->
-  <script src="js/familiasacs.js"></script>   <!-- famílias de acessibilidade: cadeira de rodas, alarme, banco, placas, piso tátil, vaga, plataforma -->
+  <script src="js/incsimbolos.js"></script>
+  <script src="js/familiasincsis.js"></script>
+  <script src="js/familiasacs.js"></script>
   <script src="js/incdados.js"></script>
   <script src="js/incregras.js"></script>
   <script src="js/incgeo.js"></script>
@@ -1688,55 +1320,41 @@
   <script src="js/incalarme.js"></script>
   <script src="js/incauditor.js"></script>
   <script src="js/acsauditor.js"></script>
-  <script src="js/familiasexaust.js"></script>   <!-- exaustor de banheiro: parede, forro, em linha, com luminária, veneziana, terminal e grelha de porta -->
-  <script src="js/exaustauto.js"></script>   <!-- banheiro sem janela: vazão, aparelho e o caminho do duto sem furar viga -->
-  <script src="js/acsbanheiro.js"></script>   <!-- banheiro acessível: acha onde cabe cada peça pela NBR 9050 -->
+  <script src="js/familiasexaust.js"></script>
+  <script src="js/exaustauto.js"></script>
+  <script src="js/acsbanheiro.js"></script>
   <script src="js/incacsui.js"></script>
-  <script src="js/escauto.js"></script>   <!-- escadas e rampas colocadas pelo programa -->
-  <script src="js/exaustui.js"></script>   <!-- … a tela do exaustor e o lançamento sozinho -->
-  <script src="js/escautoui.js"></script>   <!-- … a tela -->
-
-  <!-- PRÉ-LANÇAR ESTRUTURA DE CONCRETO (21/10/2026): critérios com fonte (gerado de dados-fonte/concreto), o lançador, o auditor e a tela — PRÉ-DIMENSIONAMENTO, A CALCULAR -->
+  <script src="js/escauto.js"></script>
+  <script src="js/exaustui.js"></script>
+  <script src="js/escautoui.js"></script>
   <script src="js/concdados.js"></script>
   <script src="js/conclanc.js"></script>
   <script src="js/concauditor.js"></script>
   <script src="js/concui.js"></script>
-  <!-- VISTA DE ESTRUTURA (S2, 14/11/2026): planta de fôrma por nível (estrutura em cor sobre a arquitetura em meio-tom), eixos cotados, cortes e tabelas; usa o carimbo RA, o estilo e a conferência de sobreposição das pranchas de arquitetura -->
   <script src="js/concvista.js"></script>
-  <!-- CALCULAR A ESTRUTURA LANÇADA (S2, 14/11/2026): roda C1–C4 (concanalise, concviga, conclaje, concpilar) e diz verde / vermelho / laranja por peça, com a seção sugerida; cálculo de apoio -->
   <script src="js/conccalcular.js"></script>
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C1 (14/11/2026): números com fonte (gerado de dados-fonte/concreto/calculo.json), modelo analítico, cargas, combinações e análise sobre o AcoAnalise -->
   <script src="js/concdadoscalc.js"></script>
   <script src="js/concmodelo.js"></script>
   <script src="js/conccargas.js"></script>
   <script src="js/conccombina.js"></script>
   <script src="js/concanalise.js"></script>
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C2 (14/11/2026): dimensionamento de VIGAS (flexão, cortante, ancoragem, flecha, fissuração) com cada passo registrado para o memorial -->
   <script src="js/concviga.js"></script>
-  <!-- LAJES PRÉ-FABRICADAS (14/11/2026): catálogo de fabricantes com fonte (gerado de dados-fonte/concreto/lajes-pre), motor da escolha da altura, geometria (vigota, enchimento, nervura, capa) e a família ra-laje-pre — o conclaje.js (C3, laje treliçada) lê o catálogo para a tabela do fabricante; ligação na geometria do BIM (bim.js) NÃO está feita -->
   <script src="js/lajespredados.js"></script>
   <script src="js/lajespre.js"></script>
   <script src="js/lajespregeo.js"></script>
   <script src="js/familiaslajepre.js"></script>
-  <!-- LAJES MISTAS E SECAS (14/11/2026): steel deck (Perfilor, Metform) e Painel Wall (Decorlit, Eternit), catálogo com fonte, motor escolher/quantitativos, geometria e famílias; o conclaje.js lê o catálogo para steel-deck e painel-wall -->
   <script src="js/lajesmistadados.js"></script>
   <script src="js/lajesmista.js"></script>
   <script src="js/lajesmistageo.js"></script>
   <script src="js/familiaslajemista.js"></script>
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C3 (14/11/2026): dimensionamento de LAJES (tabelas de Bares, uma direção, balanço, compatibilização, flecha, fissuração, treliçada) -->
   <script src="js/conclaje.js"></script>
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C4 (14/11/2026): dimensionamento de PILARES (λ, 2ª ordem local, flexão composta normal e oblíqua por integração da seção, armadura e estribos) -->
   <script src="js/concpilar.js"></script>
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C5 (16/11/2026): DETALHAMENTO das armaduras (barras N1…, cobertura do diagrama, ancoragem, emendas, estribos, grampos, tabela de aço); só o motor, sem desenho (pranchas = C8) -->
   <script src="js/concdetalhe.js"></script>
-  <script src="js/concarm3d.js"></script>   <!-- o detalhamento do Calcular vira a armadura de cada peça no 3D -->
-  <!-- MOTOR DE CÁLCULO DE CONCRETO, fase C6 (16/11/2026): MEMORIAL DE CÁLCULO (C1–C5) no documento técnico padrão RA e tabela de aço em .xlsx; botão "Memorial de cálculo" na fita Estrutura (concui.js) -->
+  <script src="js/concarm3d.js"></script>
   <script src="js/concmemorial.js"></script>
-  <script src="js/concedita.js"></script>   <!-- ferros escolhidos pela pessoa nas vigas e pilares do último Calcular (motor puro) -->
-  <script src="js/concpranchas.js"></script>   <!-- … o PROJETO EXECUTIVO da superestrutura: pranchas de fôrma, vigas, lajes e pilares saídas do cálculo (C8) -->
-  <!-- SIMULAÇÃO VISUAL DO CÁLCULO, fase C7 (16/11/2026): deformada ampliada, diagramas N/V/M, mapa de utilização e flecha das lajes no 3D do BIM; botões na fita Estrutura (concui.js chama o registrar) -->
+  <script src="js/concedita.js"></script>
+  <script src="js/concpranchas.js"></script>
   <script src="js/concvisual.js"></script>
-  <!-- NATIV: motores de fundação e armadura (27/12/2026): contrato único, famílias paramétricas, sapata isolada, ponte com o modelo, janela única e visor 3D (js/nativ3d.js é módulo ES, o mesmo three do BIM) -->
   <script src="js/funddados.js"></script>
   <script src="js/nativcalc.js"></script>
   <script src="js/nativarmadura.js"></script>
@@ -1773,7 +1391,6 @@
   <script src="js/nativmemorial.js"></script>
   <script src="js/nativcalcui.js"></script>
   <script src="js/fundui.js"></script>
-  <!-- CONTENÇÃO no padrão NATIV (27/12/2026): muros com o mesmo motor da janela de taludes, armadura, 3D e memorial -->
   <script src="js/contmuro.js"></script>
 <script src="js/contcortina.js"></script>
 <script src="js/conttirante.js"></script>
@@ -1785,26 +1402,19 @@
 <script src="js/ferrovia.js"></script>
 <script src="js/tunel.js"></script>
   <script src="js/contui.js"></script>
-  <script src="js/terraui.js"></script>   <!-- NATIV: terraplenagem na janela única -->
-  <!-- NATIV › METÁLICA (27/12/2026): os cálculos de aço que já existem, na janela, nas cores, no 3D e no memorial únicos (motor puro + tela) -->
+  <script src="js/terraui.js"></script>
   <script src="js/metalnativ.js"></script>
   <script src="js/metalnativui.js"></script>
-  <!-- Metálica NATIV: viga mista aço-concreto (27/12/2026) -->
   <script src="js/misto.js"></script>
   <script src="js/mistoui.js"></script>
-  <!-- Metálica NATIV: torre treliçada autoportante (27/12/2026) -->
   <script src="js/torre.js"></script>
   <script src="js/torreui.js"></script>
-  <!-- Steel frame NATIV: parede de perfis leves (27/12/2026) -->
   <script src="js/steelframe.js"></script>
   <script src="js/steelframeui.js"></script>
-  <!-- Metálica NATIV: perfil de aço em incêndio, NBR 14323 (27/12/2026) -->
   <script src="js/incendio.js"></script>
   <script src="js/incendioui.js"></script>
-  <!-- Metálica NATIV: ligação parafusada avulsa, sem modelo (27/12/2026) -->
   <script src="js/ligavulsa.js"></script>
   <script src="js/ligavulsaui.js"></script>
-  <!-- ELÉTRICA NATIV (27/12/2026): circuitos e alimentadores BT, subestação de média e malha de aterramento (motores puros + telas) -->
   <script src="js/elealim.js"></script>
   <script src="js/elealimdesenho.js"></script>
   <script src="js/elealimui.js"></script>
@@ -1814,7 +1424,6 @@
   <script src="js/eleaterr.js"></script>
   <script src="js/eleaterrdesenho.js"></script>
   <script src="js/eleaterrui.js"></script>
-  <!-- SPDA (28/12/2026): projeto e triagem do risco -->
   <script src="js/elespda.js"></script>
   <script src="js/elerisco.js"></script>
   <script src="js/elespdadesenho.js"></script>
@@ -1825,144 +1434,133 @@
   <script src="js/elecab.js"></script>
   <script src="js/elecabdesenho.js"></script>
   <script src="js/elecabui.js"></script>
-  <!-- CLIMATIZAÇÃO NATIV (27/12/2026): renovação de ar, exaustão e coifa (motores puros + telas na janela única) -->
   <script src="js/ventdados.js"></script>
   <script src="js/ventar.js"></script>
   <script src="js/ventcoifa.js"></script>
-  <!-- climrede.js saiu do grupo hidro para cá: a rede de dutos usa o atrito dele (ClimRede.fisica); o painel Climatização segue achando, o bim carrega antes -->
   <script src="js/climrede.js"></script>
   <script src="js/ventdutos.js"></script>
   <script src="js/ventpiso.js"></script>
   <script src="js/ventdesenho.js"></script>
   <script src="js/ventui.js"></script>
   <script type="module" src="js/nativ3d.js"></script>
-  <!-- CIRCUITOS, QUADRO, CONDUTORES E ELETRODUTOS (frente E2, 21/10/2026): tabelas da NBR 5410 conferidas na imagem (cópia não licenciada), traçado, dimensionamento, auditor, pranchas e a tela -->
   <script src="js/eletabelas.js"></script>
-  <script src="js/elecatalogodados.js"></script>   <!-- eletrica-v2 L1: catálogo real dos produtos elétricos (cotas + fonte), gerado por tools/gerar-elecatalogo.js -->
-  <script src="js/eleterminais.js"></script>   <!-- 29/12/2026: terminal tubular e anilha por seção do fio (fichas dos fabricantes) -->
-  <script src="js/elequadrofios.js"></script>   <!-- 29/12/2026: quem liga em quem dentro do quadro e por onde o fio passa (3D e folha do quadro) -->
-  <script src="js/elefamiliasgeo.js"></script>   <!-- eletrica-v2 L2a: a geometria das caixas, placas, dispositivos DIN e quadro (igual ao produto de loja) -->
-  <script src="js/elefamilias.js"></script>   <!-- eletrica-v2 L2a: as famílias ele-* (cotas do catálogo L1) e o quadro montado pelo projeto -->
-  <script src="js/elefamilias2geo.js"></script>   <!-- eletrica-v2 L2b: a geometria das luminárias (painel, tubular, refletor, balizador, tartaruga, bocal, trilho…) e dos eletrodomésticos com ponto elétrico -->
-  <script src="js/elefamilias2.js"></script>   <!-- eletrica-v2 L2b: as famílias ele-lum-* e ele-eq-* (cotas do catálogo L1; o aparelho pede o próprio ponto pelo aparelhos.json) -->
-  <script src="js/elefamilias3.js"></script>   <!-- as famílias da elétrica no chão: medidas, bocas, propriedades e código SINAPI por tamanho -->
-  <script src="js/elefamilias4.js"></script>   <!-- o padrão de entrada de energia: tipos por fases, montagem e ramal, pontos de ligação e composição SINAPI -->
-  <script src="js/elegeo.js"></script>   <!-- eletrica-v2 L4: eletroduto real (corrugado ondulado com curva contínua, rígido com luva, flexível metálico em espiral); o HidGeo.tubo delega a ele -->
-  <script src="js/elefiacao3d.js"></script>   <!-- eletrica-v2 L4: fios 3D com bitola e cor dentro do eletroduto (chave "Mostrar fiação", padrão desligada) -->
-  <script src="js/elefamilias5.js"></script>   <!-- as famílias avulsas de terminal e identificação do cabo, bloco de distribuição e barra de neutro (lê o eleterminais.js e o elefiacao3d.js) -->
-  <script src="js/eleparede.js"></script>   <!-- 29/12/2026: o eletroduto na horizontal pela parede de vedação, de tomada a tomada (pedido 244) -->
-  <script src="js/elemanual.js"></script>   <!-- 29/12/2026: o ímã da parede e o eletroduto à mão (por cima / pela parede) -->
+  <script src="js/elecatalogodados.js"></script>
+  <script src="js/eleterminais.js"></script>
+  <script src="js/elequadrofios.js"></script>
+  <script src="js/elefamiliasgeo.js"></script>
+  <script src="js/elefamilias.js"></script>
+  <script src="js/elefamilias2geo.js"></script>
+  <script src="js/elefamilias2.js"></script>
+  <script src="js/elefamilias3.js"></script>
+  <script src="js/elefamilias4.js"></script>
+  <script src="js/elegeo.js"></script>
+  <script src="js/elefiacao3d.js"></script>
+  <script src="js/elefamilias5.js"></script>
+  <script src="js/eleparede.js"></script>
+  <script src="js/elemanual.js"></script>
   <script src="js/eletracado.js"></script>
-  <script src="js/elepadrao.js"></script>   <!-- 28/12/2026: do padrão de entrada ao quadro (comprimento do alimentador medido no modelo e sugestão do tipo) -->
+  <script src="js/elepadrao.js"></script>
   <script src="js/elecircuitos.js"></script>
   <script src="js/elecircauditor.js"></script>
-  <script src="js/elecaboest.js"></script>   <!-- 18/12/2026: cabo ESTIMADO dos pontos sem eletroduto pela árvore mínima (não um cabo do quadro a cada ponto) -->
-  <script src="js/eletabela.js"></script>   <!-- a tabela única das pranchas elétricas (pedido 244) -->
+  <script src="js/elecaboest.js"></script>
+  <script src="js/eletabela.js"></script>
   <script src="js/elepranchas.js"></script>
-  <script src="js/elememorial.js"></script>   <!-- eletrica-v2 L5: memorial descritivo e de cálculo completo (14 seções); o ElePranchas.memorial delega a ele -->
-  <script src="js/eleplanilhas.js"></script>   <!-- eletrica-v2 L5: planilhas .xlsx (quadro de cargas, circuitos, demanda, eletrodutos e fiação, lista de materiais, pendências) -->
+  <script src="js/elememorial.js"></script>
+  <script src="js/eleplanilhas.js"></script>
   <script src="js/elecircuitosui.js"></script>
-  <script src="js/elequadroabre.js"></script>   <!-- 29/12/2026: o quadro elétrico que abre no clique do 3D (tampa, por dentro, de perto) -->
-  <script src="js/eledocumentos.js"></script>   <!-- eletrica-v2 L5: Gerar documentos elétricos (memorial + planilha + pranchas + LEIA-ME num pacote) -->
-  <script src="js/eledocumentosui.js"></script>   <!-- eletrica-v2 L5: a tela do clique único -->
-  <script src="js/eleopcoes.js"></script>   <!-- 29/12/2026: as duas opções de traçado (pelo teto e pela parede) medidas lado a lado (pedido 244) -->
-  <script src="js/eleprojeto.js"></script>   <!-- eletrica-v2 L6: Projeto elétrico completo num clique (pontos + ligação da iluminação + circuitos + quadro + auditoria, UM lote) -->
-  <script src="js/eleprojetoui.js"></script>   <!-- eletrica-v2 L6: o botão, o relatório e a fita Instalações › Elétrica -->
-  <script src="js/qibleitor.js"></script>   <!-- importar QiBuilder: leitor do formato .QIB/.cad e do .qibzip -->
-  <script src="js/qibeletrica.js"></script>   <!-- importar QiBuilder: projeto elétrico → modelo, quadro de cargas e conferência -->
-  <script src="js/qibdocs.js"></script>   <!-- importar QiBuilder: memorial de cálculo -->
-  <script src="js/eleenterrada.js"></script>   <!-- linha elétrica ENTERRADA: perfil, profundidade, cruzamentos e a conferência da NBR 5410 6.2.11.6 (motor puro) -->
-  <script src="js/elepranchasdet.js"></script>   <!-- folhas de detalhes com a peça do modelo, perfil longitudinal e vala das pranchas elétricas -->
-  <script src="js/elepainel.js"></script>   <!-- PAINEL DO QUADRO (28/12/2026): folha do painel, etiquetas 1:1, bloco com QR na prancha (motor puro; a página do QR usa cópia dele) -->
-  <script src="js/eleprancharef.js"></script>   <!-- prancha elétrica no padrão da referência (planta com paredes, quadro de cargas, unifilar, legendas, notas e detalhes) -->
-  <script src="js/qibimportui.js"></script>   <!-- importar QiBuilder: Instalações › Projeto elétrico › Importar QiBuilder -->
-  <script src="js/bimifcinst.js"></script>   <!-- instalações do IFC → peças nativas: motor puro -->
-  <script src="js/bimifcinstui.js"></script>   <!-- instalações do IFC: Instalações › Projeto elétrico › Instalações do IFC -->
-  <!-- MOBILIAR AMBIENTE (21/10/2026): regras de layout com fonte (gerado de docs/arquitetura/interiores), o motor de um clique, o auditor e a tela -->
+  <script src="js/elequadroabre.js"></script>
+  <script src="js/eledocumentos.js"></script>
+  <script src="js/eledocumentosui.js"></script>
+  <script src="js/eleopcoes.js"></script>
+  <script src="js/eleprojeto.js"></script>
+  <script src="js/eleprojetoui.js"></script>
+  <script src="js/qibleitor.js"></script>
+  <script src="js/qibeletrica.js"></script>
+  <script src="js/qibdocs.js"></script>
+  <script src="js/eleenterrada.js"></script>
+  <script src="js/eleramal.js"></script>
+  <script src="js/eleramalui.js"></script>
+  <script src="js/eleisogeral.js"></script>
+  <script src="js/elepranchasdet.js"></script>
+  <script src="js/elepainel.js"></script>
+  <script src="js/eleprancharef.js"></script>
+  <script src="js/qibimportui.js"></script>
+  <script src="js/bimifcinst.js"></script>
+  <script src="js/bimifcinstui.js"></script>
   <script src="js/mobregrasdados.js"></script>
   <script src="js/mobregras.js"></script>
   <script src="js/mobauto.js"></script>
   <script src="js/mobauditor.js"></script>
   <script src="js/mobautoui.js"></script>
-  <script src="js/arqindices.js"></script>   <!-- … índices urbanísticos: ocupação, permeabilidade, aproveitamento × limites do município -->
-  <script src="js/arqestilo.js"></script>   <!-- … o estilo do padrão arquitetura_interiores (penas, fonte, cota, título) -->
-  <script src="js/arqvista.js"></script>   <!-- … a vista real do modelo (planta, corte e fachada) em mm de papel, para a folha -->
-  <script src="js/arqdesenho.js"></script>   <!-- … primitivas de desenho e a conferência de sobreposição -->
-  <script src="js/arqplantas.js"></script>   <!-- … situação, plantas, cobertura, forro, paginação, humanizada -->
-  <script src="js/arqcortes.js"></script>   <!-- … cortes e fachadas -->
-  <script src="js/arqexecutiva.js"></script>   <!-- … folha executiva de cortes (cortes completos, detalhe 1:25, quadros, legenda) -->
-  <script src="js/arqquadros.js"></script>   <!-- … quadros de áreas, índices, recuos, esquadrias, acabamentos -->
-  <script src="js/arqintextras.js"></script>   <!-- … interiores 2b: cortes 1:20, elétrico, luminotécnico, pedras, imagens -->
-  <script src="js/arqinteriores.js"></script>   <!-- … o caderno de interiores por ambiente (planta de móveis + vistas) -->
-  <script src="js/arqcad.js"></script>   <!-- … o ARQUIVO CAD ÚNICO (DXF com layouts + CTB) das pranchas -->
-  <script src="js/arqdiagrama.js"></script>   <!-- … o motor de diagramação: blocos em folhas (menos folhas, menos branco) -->
-  <script src="js/arqpranchas.js"></script>   <!-- … o gerador da série ARQ-01…11 (PDF/DXF) -->
-  <script src="js/legalmundados.js"></script>   <!-- … perfis de prefeitura: selo, escalas, documentos (só dados) -->
-  <script src="js/legalmun.js"></script>   <!-- … projeto legal no padrão da prefeitura -->
-  <script src="js/legalmunui.js"></script>   <!-- … os campos da prefeitura na tela das pranchas -->
-  <script src="js/pscipdados.js"></script>   <!-- … folhas do Corpo de Bombeiros: perfis por estado (só dados) -->
-  <script src="js/escadaplanta.js"></script>   <!-- … escada e rampa desenhadas em planta -->
-  <script src="js/pscipdetalhes.js"></script>   <!-- … detalhes de instalação das peças de incêndio -->
-  <script src="js/pscip.js"></script>   <!-- … folhas do Corpo de Bombeiros (IT 03) -->
-  <script src="js/incestados.js"></script>   <!-- … o que já foi lido do Corpo de Bombeiros de cada estado, com a fonte -->
-  <script src="js/pscipui.js"></script>   <!-- … os campos do Bombeiro na tela das pranchas -->
-  <script src="js/acsrota.js"></script>   <!-- … a cadeira de rodas anda pela planta: rota acessível, apertos e giros -->
-  <script src="js/acsfolhas.js"></script>   <!-- … folhas do projeto de acessibilidade -->
-  <script src="js/acsfolhasui.js"></script>   <!-- … os campos da acessibilidade na tela das pranchas -->
-  <script src="js/projlegal.js"></script>   <!-- PROJETO LEGAL E SEGURANÇA (29/12/2026): a conferência única dos 4 cartões -->
-  <script src="js/projlegalui.js"></script>   <!-- … o painel: conferir, corrigir, mostrar no 3D e gerar tudo -->
-  <script src="js/escfolhas.js"></script>   <!-- … folhas de escadas e rampas: plantas, cortes da peça real, guarda-corpo, quantitativo -->
-  <script src="js/escfolhasui.js"></script>   <!-- … os campos das escadas na tela das pranchas -->
-  <script src="js/arqdetalhes.js"></script>   <!-- … planta e corte de sacada, casa do gás, lareira e churrasqueira (geometria do modelo) -->
-  <script src="js/arqcadcarimbo.js"></script>   <!-- … o CARIMBO em faixa do caderno executivo (rodapé de toda folha) -->
-  <script src="js/arqcadplantas.js"></script>   <!-- … as folhas de PLANTA do caderno executivo (construtiva, construir e demolir, piso, instalações) e a página inicial -->
-  <script src="js/arqcadplantasinst.js"></script>   <!-- … … luminotécnico, elétrico, hidráulico, ar-condicionado e forro do caderno -->
-  <script src="js/arqcadambientes.js"></script>   <!-- … as vistas internas por ambiente e as áreas molhadas do caderno (sobre o motor de elevação interna) -->
-  <script src="js/arqcadesquadrias.js"></script>   <!-- … o detalhamento de esquadrias por item (quadro, planta, corte AA e vista 1:25) -->
-  <script src="js/arqcadmarmoraria.js"></script>   <!-- … a folha de marmoraria por peça do caderno (3D, planta, vista, borda, quadro) -->
-  <script src="js/arqcadmarcenaria.js"></script>   <!-- … a folha de marcenaria por móvel do caderno (vistas, corte, planta, quadros) -->
-  <script src="js/arqcadparedes.js"></script>   <!-- … o detalhamento de paredes do caderno (corte por camada, hachura, cotas, quadro de tipos) -->
-  <script src="js/arqcaderno.js"></script>   <!-- … o CADERNO EXECUTIVO de arquitetura (A3, uma página por assunto) sobre os mesmos desenhos -->
-  <script src="js/folhaseditor.js"></script>   <!-- … EDITOR DE FOLHAS (motor puro): formato por folha, mover bloco, validar; serve a todas as disciplinas -->
-  <script src="js/folhaseditorui.js"></script>   <!-- … a tela do editor de folhas (folha grande, miniaturas, arrastar) -->
-  <script src="js/arqpranchasui.js"></script>   <!-- … a tela "Gerar pranchas de arquitetura" -->
-  <script src="js/bimcad.js"></script>   <!-- … o CAD ÚNICO de qualquer folha do BIM (hidro, folhas do BIM): CTB por disciplina -->
-  <script src="js/bimcadui.js"></script>   <!-- … as saídas "Arquivo CAD único" e "DWG" (hidro e Gerar pranchas) + instalar os CTB RA -->
-  <!-- P10: fases, grupos, opções de projeto e utilidades na tela (fita, diálogos, gráficos de fase no 3D) — só com a prévia do modelador -->
+  <script src="js/arqindices.js"></script>
+  <script src="js/arqestilo.js"></script>
+  <script src="js/arqvista.js"></script>
+  <script src="js/arqdesenho.js"></script>
+  <script src="js/arqplantas.js"></script>
+  <script src="js/arqcortes.js"></script>
+  <script src="js/arqexecutiva.js"></script>
+  <script src="js/arqquadros.js"></script>
+  <script src="js/arqintextras.js"></script>
+  <script src="js/arqinteriores.js"></script>
+  <script src="js/arqcad.js"></script>
+  <script src="js/arqdiagrama.js"></script>
+  <script src="js/arqpranchas.js"></script>
+  <script src="js/legalmundados.js"></script>
+  <script src="js/legalmun.js"></script>
+  <script src="js/legalmunui.js"></script>
+  <script src="js/pscipdados.js"></script>
+  <script src="js/escadaplanta.js"></script>
+  <script src="js/pscipdetalhes.js"></script>
+  <script src="js/pscip.js"></script>
+  <script src="js/incestados.js"></script>
+  <script src="js/pscipui.js"></script>
+  <script src="js/acsrota.js"></script>
+  <script src="js/acsfolhas.js"></script>
+  <script src="js/acsfolhasui.js"></script>
+  <script src="js/projlegal.js"></script>
+  <script src="js/projlegalui.js"></script>
+  <script src="js/escfolhas.js"></script>
+  <script src="js/escfolhasui.js"></script>
+  <script src="js/arqdetalhes.js"></script>
+  <script src="js/arqcadcarimbo.js"></script>
+  <script src="js/arqcadplantas.js"></script>
+  <script src="js/arqcadplantasinst.js"></script>
+  <script src="js/arqcadambientes.js"></script>
+  <script src="js/arqcadesquadrias.js"></script>
+  <script src="js/arqcadmarmoraria.js"></script>
+  <script src="js/arqcadmarcenaria.js"></script>
+  <script src="js/arqcadparedes.js"></script>
+  <script src="js/arqcaderno.js"></script>
+  <script src="js/folhaseditor.js"></script>
+  <script src="js/folhaseditorui.js"></script>
+  <script src="js/arqpranchasui.js"></script>
+  <script src="js/bimcad.js"></script>
+  <script src="js/bimcadui.js"></script>
   <script src="js/bimp10ui.js"></script>
-  <script src="js/bimapresentacaoui.js"></script>   <!-- … o controle Antes · Obra · Depois · Comparar, a apresentação da reforma e o vídeo -->
+  <script src="js/bimapresentacaoui.js"></script>
   <script src="js/iafamilia.js"></script>
   <script src="js/iarender.js"></script>
-  <!-- RENDER (09/10/2026): render físico a partir do modelo — números em js/rendermat.js, tela em js/bimrender.js; o motor (js/bimrendermotor.js) só carrega quando o render abre -->
   <script src="js/rendermat.js"></script>
   <script src="js/bimrender.js"></script>
-  <!-- RENDER AO VIVO (protótipo 20/10/2026, prévia ?previa=rendervivo): tela em js/bimrendervivoui.js; o motor WebGPU (js/bimrendervivo.js) só carrega quando a aba abre -->
-  <script src="js/bimcenaarm.js"></script>   <!-- NATIVBIM CENA: onde a cena mora (entidade bim_cenas, salva no projeto da obra) -->
-  <script src="js/bimcenaobjs.js"></script>   <!-- NATIVBIM CENA: biblioteca de objetos (móveis, luminárias, vegetação) arrastados para a cena; puro, o motor é js/bimcenaobjsmotor.js -->
-  <script src="js/bimcena.js"></script>   <!-- NATIVBIM CENA: o estado da cena (puro): validação, desfazer, câmeras, qualidade pelo aparelho -->
-  <script src="js/bimcenaui.js"></script>   <!-- NATIVBIM CENA: a tela do módulo (Vista › Apresentação › NativBIM Cena e a barra de título do BIM) -->
+  <script src="js/bimcenaarm.js"></script>
+  <script src="js/bimcenaobjs.js"></script>
+  <script src="js/bimcena.js"></script>
+  <script src="js/bimcenaui.js"></script>
   <script src="js/bimrendervivoui.js"></script>
-  <!-- EXPORTAR PARA UNREAL (27/12/2026): o pacote GLB + roteiro que monta o projeto na Unreal — motor puro em js/unrealexport.js, botão em js/unrealexportui.js -->
   <script src="js/unrealexport.js"></script>
   <script src="js/unrealexportui.js"></script>
-  <!-- MATERIAIS (09/10/2026): materiais do projeto (Gerenciar › Biblioteca) — motor puro em js/bimmateriais.js, tela e ganchos em js/bimmateriaisui.js -->
   <script src="js/bimmateriais.js"></script>
   <script src="js/bimmateriaisui.js"></script>
-  <!-- CORES POR CATEGORIA (14/10/2026): cada tipo de peça numa cor (pilares, vigas, componentes, pisos…), por vista, só gráfico — motor puro em js/bimcorescat.js, tela em js/bimcorescatui.js -->
   <script src="js/bimcorescat.js"></script>
-  <!-- FUNDO E GRADE DO 3D (27/10/2026): Padrão | Branco | Preto e grade liga/desliga, guardados por pessoa e aparelho — motor puro em js/bimfundo.js, aplicado em js/bim.js -->
   <script src="js/bimfundo.js"></script>
-  <script src="js/bimcorviva.js"></script>   <!-- LUZ E COR DO 3D (24/12/2026): ambiente neutro e curva de tom que devolve a cor cadastrada (a parede creme saía cinza) -->
-  <script src="js/bimrealce.js"></script>   <!-- NATIVRENDER, passo 1: sombra nos cantos do estilo Realista -->
-  <!-- DISCIPLINA ATIVA E VISIBILIDADE POR CATEGORIA (13/11/2026): a disciplina em foco esmaece e trava as outras; categoria liga/desliga com transparência — motor puro em js/bimfoco.js, tela em js/bimfocoui.js, aplicado em js/bim.js -->
+  <script src="js/bimcorviva.js"></script>
+  <script src="js/bimrealce.js"></script>
   <script src="js/bimfoco.js"></script>
   <script src="js/bimfocoui.js"></script>
   <script src="js/bimcorescatui.js"></script>
-  <!-- PROJETOS BIM (12/10/2026): o BIM abre na tela inicial (nada carrega sozinho); projeto com nome e obra, salvo no sistema (IndexedDB) e na pasta do computador, recentes — motor puro em js/bimprojetos.js, tela e ganchos em js/bimprojetosui.js -->
   <script src="js/bimprojetos.js"></script>
-  <script src="js/bimguarda.js"></script>   <!-- a modelagem apagada tem volta: cópia no banco do aparelho antes de gravar vazio por cima de cheio -->
+  <script src="js/bimguarda.js"></script>
   <script src="js/bimprojetosui.js"></script>
-  <!-- TEMPLATE DE INÍCIO (20/10/2026): o projeto do zero escolhe o template (Universal, Arquitetura, Estrutura, Hidrossanitário, Elétrica, Climatização) e abre na planta baixa — motor puro em js/bimtplinicio.js -->
   <script src="js/bimtplinicio.js"></script>
   </template>
   <template data-grupo="nucleo">
@@ -1970,33 +1568,26 @@
   </template>
   <template data-grupo="bim">
   <script src="js/iamodelar.js"></script>
-  <script src="js/bimmundogeo.js"></script>   <!-- contornos do globo (gerado por tools/gerar-bimmundogeo.js) -->
-  <script src="js/bimmundodados.js"></script>   <!-- países, estados, cidades, notícias e eventos de fábrica, com a fonte de cada um -->
-  <script src="js/bimmundo.js"></script>   <!-- O GLOBO da tela inicial -->
-  <script src="js/bimradar.js"></script>   <!-- notícias e eventos que chegam sozinhos, e o leitor na mesma tela -->
-  <script src="js/biminicio.js"></script>   <!-- TELA INICIAL DO NATIVBIM (26/12/2026): fases do BIM, datas do decreto, notícias e o palco do cubo; quem abre projeto é o bimprojetosui.js -->
-  <script src="js/nativmenu.js"></script>   <!-- NATIV MENU (27/12/2026): catálogo de todas as disciplinas e ferramentas, com o id de licença de cada uma -->
-  <script src="js/nativmenuui.js"></script>   <!-- a tela do NATIV Menu, na tela inicial do BIM -->
-  <script src="js/bimcubologo.js"></script>   <!-- CUBO DE VISTAS COM O LOGO DO NATIVBIM (24/12/2026): o motor do desenho (pilar de vidro, viga colorida, pilar branco; FRENTE/DIREITA/FUNDOS/ESQUERDA/TOPO/BASE); as zonas de clique e o giro ficam no criarViewCube do js/bim.js -->
+  <script src="js/bimmundogeo.js"></script>
+  <script src="js/bimmundodados.js"></script>
+  <script src="js/bimmundo.js"></script>
+  <script src="js/bimradar.js"></script>
+  <script src="js/biminicio.js"></script>
+  <script src="js/nativmenu.js"></script>
+  <script src="js/nativmenuui.js"></script>
+  <script src="js/bimcubologo.js"></script>
   <script src="js/bimmesa.js"></script>
   </template>
   <template data-grupo="nucleo">
   <script src="js/folhasemanal.js"></script>
   <script src="js/vendor/qrcode.min.js"></script>
   <script src="js/qr.js"></script>
-  <!-- METÁLICA — CONTROLE DE PRODUÇÃO POR QR (20/11/2026): etiqueta com QR por marca, etapas corte→campo, acompanhamento por % do peso. No NÚCLEO: o celular do pátio abre o QR (#metalprod=) sem carregar o modelador -->
   <script src="js/metalproducao.js"></script>
   <script src="js/metalproducaoui.js"></script>
   <script src="js/busca.js"></script>
   <script src="js/busca-ui.js"></script>
   <script src="js/avisos.js"></script>
-  <!-- compraslinha.js: linha do tempo do pedido de compra (atraso, parado, data
-       vigente) — motor puro; gestao.js, avisos e o Portal leem dele. -->
   <script src="js/compraslinha.js"></script>
-  <!-- ⚠ medavanco.js DEPOIS de cronoplan.js, cronoavanco.js, cronograma.js e
-       avancoservico.js: ele resolve os três NA CHAMADA (nunca no carregamento),
-       mas a ordem do index é o que o `e2e-medcc-boot` mede. Motor puro da
-       medição como origem do avanço lançado (ESPEC-medicao-cc §3). -->
   <script src="js/medavanco.js"></script>
   <script src="js/avisos-ui.js"></script>
   <script src="js/tour.js"></script>
@@ -2013,26 +1604,18 @@
   <script src="js/obrademo.js"></script>
   <script src="js/empresa.js"></script>
   <script src="js/licenca.js"></script>
-  <!-- modelaui.js: selo do Modela na barra do BIM e o aviso de teste terminado / disciplina não contratada -->
   <script src="js/modelaui.js"></script>
-  <!-- testemoduloui.js: selo "Teste: 42 min", avisos, faixa, oferta e a preferência "Mostrar só o que comprei" -->
   <script src="js/testemoduloui.js"></script>
   <script src="js/cobranca.js"></script>
   <script src="js/assinatura.js"></script>
   <script src="js/laudo.js"></script>
   <script src="js/gestao.js"></script>
-  <!-- Telas dos modulos sob demanda: dependem de Gestao.ui e
-       Gestao.registrarAcoes, entao vem DEPOIS do gestao.js. -->
   <script src="js/carpintariaui.js"></script>
   <script src="js/proptplui.js"></script>
-  <!-- Cotacao online: fiacao do Mapa de Cotacao. Usa Gestao._cotDoForm,
-       _urlLoja e _upsell, entao DEPOIS do gestao.js. -->
   <script src="js/cotonlineui.js"></script>
   <script src="js/remunvarui.js"></script>
   <script src="js/prodpremioui.js"></script>
   <script src="js/bonificacaoui.js"></script>
-  <!-- CPLPRO (licitação do órgão público, módulo sob demanda): motor puro das regras (leva A), fluxo
-       e documentos (leva B) e a tela. Os motores usam Arred e Feriados, carregados lá em cima. -->
   <script src="js/cplproregras.js"></script>
   <script src="js/cplpro.js"></script>
   <script src="js/cplprofluxo.js"></script>
@@ -2042,64 +1625,38 @@
   <script src="js/cplproorgao.js"></script>
   <script src="js/cplpropreparo.js"></script>
   <script src="js/cplproui.js"></script>
-  <script src="js/precospub.js"></script>   <!-- pesquisa de preços públicos (CertamePRO): motor puro -->
-  <script src="js/precospubui.js"></script>   <!-- aba «Preços públicos» do CPLPRO + «Comparar com preços públicos» no orçamento -->
-  <!-- Tour virtual 360. Ordem obrigatoria e' esta: o motor (tour360.js) nao
-       depende de ninguem; o viewer usa o motor; o relatorio usa os dois mais
-       o BimVideo (carregado la em cima); e a tela usa todos, entao vem por
-       ultimo e DEPOIS do gestao.js, de quem ela pendura renderTour360.
-       Nao ha bundler: aqui a ordem do arquivo E a dependencia. -->
+  <script src="js/precospub.js"></script>
+  <script src="js/precospubui.js"></script>
   <script src="js/tour360.js"></script>
   <script src="js/tour360view.js"></script>
   <script src="js/tour360cap.js"></script>
   <script src="js/tour360rel.js"></script>
   <script src="js/tour360ui.js"></script>
-  <!-- Documentos da obra: motor puro + tela (depois do gestao.js, como o tour) -->
   <script src="js/docobra.js"></script>
   <script src="js/arquivosnuvem.js"></script>
   <script src="js/docobraui.js"></script>
-  <!-- Ficha do equipamento instalado (Gêmeo da Obra): no núcleo porque a obra e o sino a usam sem abrir o BIM -->
   <script src="js/ativos.js"></script>
   <script src="js/ativosui.js"></script>
-  <!-- Agenda de manutenção do equipamento: motor + tela, depois da ficha -->
   <script src="js/manutencao.js"></script>
   <script src="js/manutencaoui.js"></script>
-  <!-- Etiquetas com QR do equipamento: usa a ficha, a placa da obra e o js/qr.js -->
   <script src="js/ativosqr.js"></script>
   <script src="js/autoupdate.js"></script>
   <script src="js/nuvem.js"></script>
   <script src="js/pacote.js"></script>
-  <script src="js/retomar.js"></script>   <!-- VOLTAR ONDE ESTAVA (03/12/2026): repõe a tela depois de qualquer recarga, fecha as saídas sem querer, anota por que fechou -->
+  <script src="js/retomar.js"></script>
   <script src="js/app.js"></script>
-  <script src="js/memvigia.js"></script>   <!-- VIGIA DA MEMÓRIA (19/10/2026): mede, grava no diag/ do PC e recarrega antes do "Out of Memory" -->
+  <script src="js/memvigia.js"></script>
   <script src="js/orcamentistaui.js"></script>
-  <script src="js/licitacaoautoui.js"></script>   <!-- fluxo automático da licitação: progresso, devolução sozinha, "conferido" -->
-  <script src="js/licitacaofilaui.js"></script>   <!-- fila do CertamePRO: temporizador, confirmação do pareamento, interruptor -->
-  <script src="js/orccompletoui.js"></script>   <!-- Escopo → orçamento completo, sem pendente (20/10/2026) -->
+  <script src="js/licitacaoautoui.js"></script>
+  <script src="js/licitacaofilaui.js"></script>
+  <script src="js/orccompletoui.js"></script>
   </template>
-  <!-- o módulo ES do visualizador também é do grupo: o Carregar o injeta
-       depois do último clássico do BIM, como o navegador fazia com ele aqui -->
   <template data-grupo="bim">
   <script type="module" src="js/bim.js"></script>
-  <!-- METÁLICA: a vista 3D dos resultados do cálculo (deformada, esforços, flambagem, aproveitamento) — módulo ES; window.MetalCalcVista -->
   <script type="module" src="js/metalcalcvista.js"></script>
   </template>
-
-  <!-- ⚠ QUEM RODA O NÚCLEO SÃO ESTES DOIS (10/10/2026). Os <script> acima
-       estão dentro de <template> — inertes — e a ordem deles É o contrato.
-       NESTE REPOSITÓRIO os dois arquivos de js/pacotes/ são carregadores: o
-       primeiro escreve, na ordem, cada <script> dos blocos
-       <template data-grupo="nucleo"> (document.write, para continuar
-       bloqueando o parse como antes: o App.iniciar espera o DOMContentLoaded);
-       o segundo é vazio. NA PUBLICAÇÃO (pacote do cliente, PWA, visor da
-       nuvem) o tools/construir-pacotes-js.js troca os dois pelo núcleo
-       concatenado em duas metades, e este index.html continua o MESMO.
-       O grupo "bim" não roda aqui: é o js/carregar.js que o puxa quando a tela
-       pede. -->
   <script src="js/pacotes/nucleo-1.js"></script>
   <script src="js/pacotes/nucleo-2.js"></script>
-
-  <!-- PWA: instala o OrçaPRO como aplicativo (ícone + tela cheia + abre offline) -->
   <script>
   (function () {
     if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }
@@ -2134,3 +1691,4 @@
   </script>
 </body>
 </html>
+<!--RA:ec7a13adb2560d4902d8107964edc3a6:db46927eb2f4c2f85ac1c23bb25ca16f-->

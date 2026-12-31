@@ -1,253 +1,205 @@
-/* =====================================================================
- * icargeo.js — GEOGRAFIA DO PLANO DE IÇAMENTO (ESPEC-ICAMENTO-CENARIO.md §II.7). Motor PURO (ES5, testável em Node).
- *  - local ↔ geográfico: deslocamento em metros (leste, norte) pelos RAIOS DO ELIPSOIDE (GRS80 = SIRGAS 2000) no ponto;
- *  - UTM (Krüger, série em n até n⁴ — milímetro dentro do fuso), ida e volta, com o fuso e o EPSG do SIRGAS 2000/WGS 84;
- *  - Web Mercator (tile e resolução);
- *  - SOL: posição e nascer/pôr pelo algoritmo da NOAA (Meeus), para a luz da cena e a janela do clima;
- *  - georreferência do MODELO: { lat, lon (do ponto x0,y0 do motor), x0, y0, norte (graus: o norte verdadeiro girado a partir do
- *    +Y do modelo, anti-horário) } — vinda do IFC (IfcSite + TrueNorth, ou IfcMapConversion + IfcProjectedCRS) ou marcada;
- *  - leitura de coordenada colada: link do Google Maps (@lat,lon / !3d…!4d… / q=lat,lon), "lat, lon", graus-minutos-segundos.
- * ⚠ As coordenadas do motor são as do IFC (o bim.js abre sem deslocar para a origem): a conversão do IfcMapConversion vale direto.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var A = 6378137, F = 1 / 298.257222101, E2 = F * (2 - F);   // GRS80 (SIRGAS 2000); WGS 84 difere em décimos de mm aqui
-  var RAD = Math.PI / 180;
-
-  /* ---------- local (metros) ↔ geográfico ---------- */
-  function raios(lat) { var s = Math.sin(lat * RAD), w = Math.sqrt(1 - E2 * s * s); return { M: A * (1 - E2) / (w * w * w), N: A / w }; }
-  function deslocar(lat, lon, leste, norte) { var r = raios(lat); return { lat: lat + norte / r.M / RAD, lon: lon + leste / (r.N * Math.cos(lat * RAD)) / RAD }; }
-  function enu(lat0, lon0, lat, lon) { var r = raios(lat0); return { e: (lon - lon0) * RAD * r.N * Math.cos(lat0 * RAD), n: (lat - lat0) * RAD * r.M }; }
-
-  /* ---------- UTM (Krüger) ---------- */
-  var n_ = F / (2 - F), n2 = n_ * n_, n3 = n2 * n_, n4 = n3 * n_;
-  var AA = A / (1 + n_) * (1 + n2 / 4 + n4 / 64);
-  var ALF = [n_ / 2 - 2 * n2 / 3 + 5 * n3 / 16 + 41 * n4 / 180, 13 * n2 / 48 - 3 * n3 / 5 + 557 * n4 / 1440, 61 * n3 / 240 - 103 * n4 / 140, 49561 * n4 / 161280];
-  var BET = [n_ / 2 - 2 * n2 / 3 + 37 * n3 / 96 - n4 / 360, n2 / 48 + n3 / 15 - 437 * n4 / 1440, 17 * n3 / 480 - 37 * n4 / 840, 4397 * n4 / 161280];
-  var DEL = [2 * n_ - 2 * n2 / 3 - 2 * n3 + 116 * n4 / 45, 7 * n2 / 3 - 8 * n3 / 5 - 227 * n4 / 45, 56 * n3 / 15 - 136 * n4 / 35, 4279 * n4 / 630];
-  var K0 = 0.9996;
-  function atanh(x) { return 0.5 * Math.log((1 + x) / (1 - x)); }
-  function sinh(x) { return (Math.exp(x) - Math.exp(-x)) / 2; }
-  function cosh(x) { return (Math.exp(x) + Math.exp(-x)) / 2; }
-  function fusoDe(lon) { return Math.floor((lon + 180) / 6) + 1; }
-  function utm(lat, lon, fuso) {
-    fuso = fuso || fusoDe(lon);
-    var l0 = ((fuso - 1) * 6 - 180 + 3) * RAD, phi = lat * RAD, dl = lon * RAD - l0, c = 2 * Math.sqrt(n_) / (1 + n_);
-    var t = sinh(atanh(Math.sin(phi)) - c * atanh(c * Math.sin(phi))), xi = Math.atan(t / Math.cos(dl)), eta = atanh(Math.sin(dl) / Math.sqrt(1 + t * t));
-    var e = eta, nn = xi;
-    for (var j = 1; j <= 4; j++) { e += ALF[j - 1] * Math.cos(2 * j * xi) * sinh(2 * j * eta); nn += ALF[j - 1] * Math.sin(2 * j * xi) * cosh(2 * j * eta); }
-    return { fuso: fuso, sul: lat < 0, e: 500000 + K0 * AA * e, n: (lat < 0 ? 10000000 : 0) + K0 * AA * nn };
-  }
-  function deUtm(e, n, fuso, sul) {
-    var xi = (n - (sul ? 10000000 : 0)) / (K0 * AA), eta = (e - 500000) / (K0 * AA), xp = xi, ep = eta;
-    for (var j = 1; j <= 4; j++) { xp -= BET[j - 1] * Math.sin(2 * j * xi) * cosh(2 * j * eta); ep -= BET[j - 1] * Math.cos(2 * j * xi) * sinh(2 * j * eta); }
-    var chi = Math.asin(Math.sin(xp) / cosh(ep)), phi = chi;
-    for (var k = 1; k <= 4; k++) phi += DEL[k - 1] * Math.sin(2 * k * chi);
-    var l0 = ((fuso - 1) * 6 - 180 + 3) * RAD;
-    return { lat: phi / RAD, lon: (l0 + Math.atan(sinh(ep) / Math.cos(xp))) / RAD };
-  }
-  /* EPSG → fuso UTM: SIRGAS 2000 (31965–31985: 11N…25S do Brasil), WGS 84 (326NN norte, 327NN sul) */
-  function fusoDoEpsg(cod) {
-    var c = +String(cod || "").replace(/[^0-9]/g, "");
-    if (c >= 31978 && c <= 31985) return { fuso: c - 31960, sul: true, nome: "SIRGAS 2000 / UTM " + (c - 31960) + "S" };
-    if (c === 31977) return { fuso: 17, sul: true, nome: "SIRGAS 2000 / UTM 17S" };
-    /* ⚠ norte: 31965 = 11N … 31976 = 22N (registro EPSG). Com 31955 no lugar de 31954, Roraima e Amapá iam para o fuso vizinho (centenas de km). */
-    if (c >= 31965 && c <= 31976) return { fuso: c - 31954, sul: false, nome: "SIRGAS 2000 / UTM " + (c - 31954) + "N" };
-    if (c >= 32601 && c <= 32660) return { fuso: c - 32600, sul: false, nome: "WGS 84 / UTM " + (c - 32600) + "N" };
-    if (c >= 32701 && c <= 32760) return { fuso: c - 32700, sul: true, nome: "WGS 84 / UTM " + (c - 32700) + "S" };
-    return null;
-  }
-
-  /* ---------- Web Mercator ---------- */
-  function tileDe(lat, lon, z) { var nz = Math.pow(2, z), la = lat * RAD; return { x: (lon + 180) / 360 * nz, y: (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * nz }; }
-  function resolucao(lat, z) { return 156543.03392 * Math.cos(lat * RAD) / Math.pow(2, z); }
-
-  /* ---------- SOL (NOAA / Meeus) ---------- */
-  function diaJuliano(ms) { return ms / 86400000 + 2440587.5; }
-  function solNoInstante(jd) {
-    var T = (jd - 2451545) / 36525;
-    var L0 = (280.46646 + T * (36000.76983 + T * 0.0003032)) % 360, M = 357.52911 + T * (35999.05029 - 0.0001537 * T), e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
-    var C = Math.sin(M * RAD) * (1.914602 - T * (0.004817 + 0.000014 * T)) + Math.sin(2 * M * RAD) * (0.019993 - 0.000101 * T) + Math.sin(3 * M * RAD) * 0.000289;
-    var lamb = L0 + C - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * T) * RAD);
-    var eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60, eps = eps0 + 0.00256 * Math.cos((125.04 - 1934.136 * T) * RAD);
-    var dec = Math.asin(Math.sin(eps * RAD) * Math.sin(lamb * RAD)) / RAD;
-    var y = Math.tan(eps / 2 * RAD); y *= y;
-    var eqt = 4 / RAD * (y * Math.sin(2 * L0 * RAD) - 2 * e * Math.sin(M * RAD) + 4 * e * y * Math.sin(M * RAD) * Math.cos(2 * L0 * RAD) - 0.5 * y * y * Math.sin(4 * L0 * RAD) - 1.25 * e * e * Math.sin(2 * M * RAD));
-    return { dec: dec, eqt: eqt };
-  }
-  /* posição do sol: elevação (graus acima do horizonte) e azimute (graus a partir do NORTE, horário) */
-  function sol(lat, lon, ms) {
-    var s = solNoInstante(diaJuliano(ms)), d = new Date(ms), minUtc = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
-    var tst = minUtc + s.eqt + 4 * lon, ha = tst / 4 - 180;
-    var cz = Math.sin(lat * RAD) * Math.sin(s.dec * RAD) + Math.cos(lat * RAD) * Math.cos(s.dec * RAD) * Math.cos(ha * RAD);
-    cz = Math.max(-1, Math.min(1, cz));
-    var zen = Math.acos(cz) / RAD, az;
-    var den = Math.cos(lat * RAD) * Math.sin(zen * RAD);
-    if (Math.abs(den) < 1e-9) az = 0;
-    else { var ca = (Math.sin(lat * RAD) * Math.cos(zen * RAD) - Math.sin(s.dec * RAD)) / den; ca = Math.max(-1, Math.min(1, ca)); az = Math.acos(ca) / RAD; az = ha > 0 ? (az + 180) % 360 : (540 - az) % 360; }
-    return { elevacao: 90 - zen, azimute: az };
-  }
-  /* nascer e pôr (instantes em ms UTC) do dia civil `dia` (AAAA-MM-DD) — duas passadas (a segunda com o sol do próprio instante) */
-  function nascerPor(lat, lon, dia) {
-    var b = Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10));
-    function evento(sinal) {
-      var t = b + 12 * 3600000 - lon / 15 * 3600000;
-      for (var k = 0; k < 2; k++) {
-        var s = solNoInstante(diaJuliano(t));
-        var cH = Math.cos(90.833 * RAD) / (Math.cos(lat * RAD) * Math.cos(s.dec * RAD)) - Math.tan(lat * RAD) * Math.tan(s.dec * RAD);
-        if (cH > 1 || cH < -1) return null;   // sol da meia-noite / noite polar
-        var H = Math.acos(cH) / RAD, minUtc = 720 - 4 * (lon + sinal * H) - s.eqt;
-        t = b + minUtc * 60000;
-      }
-      return t;
-    }
-    var noon = b + (720 - 4 * lon - solNoInstante(diaJuliano(b + 12 * 3600000)).eqt) * 60000;
-    return { nascer: evento(1), por: evento(-1), meioDia: noon };
-  }
-
-
-  /* ---------- PLUS CODE (Open Location Code, algoritmo aberto do Google — github.com/google/open-location-code, Apache 2.0) ----------
-     Completo ("58HHXJXP+38W") ou curto ("XJXP+38W", que só vale com uma referência perto: a localidade, buscada pelo mapa). Aritmética
-     inteira, como as implementações de referência (nada de acumular erro de ponto flutuante dígito a dígito). */
-  var OLC_A = "23456789CFGHJMPQRVWX", OLC_PAR = 8000, OLC_FLAT = 8000 * 3125, OLC_FLNG = 8000 * 1024;
-  function olcValido(c) {
-    var s = String(c || "").toUpperCase(), i = s.indexOf("+");
-    if (!s || i < 0 || i !== s.lastIndexOf("+") || i > 8 || i % 2 === 1) return false;
-    if (s.length - i - 1 === 1) return false;
-    var pad = s.indexOf("0");
-    if (pad >= 0) { if (i < 8 || pad === 0 || pad % 2 === 1 || s.length > i + 1) return false; if (!/^[^0]*0+\+$/.test(s)) return false; }
-    for (var k = 0; k < s.length; k++) { var ch = s.charAt(k); if (ch !== "+" && ch !== "0" && OLC_A.indexOf(ch) < 0) return false; }
-    return true;
-  }
-  function olcCompleto(c) { var s = String(c || "").toUpperCase(); if (!olcValido(s) || s.indexOf("+") !== 8) return false; return OLC_A.indexOf(s.charAt(0)) <= 8 && (OLC_A.indexOf(s.charAt(1)) <= 17); }
-  function olcCurto(c) { var s = String(c || "").toUpperCase(), i = s.indexOf("+"); return olcValido(s) && i >= 0 && i < 8; }
-  function olcEncode(lat, lon, tam) {
-    tam = tam || 10; if (tam < 2 || (tam < 10 && tam % 2 === 1)) tam = 10; if (tam > 15) tam = 15;
-    lat = Math.min(90, Math.max(-90, +lat)); lon = +lon; while (lon < -180) lon += 360; while (lon >= 180) lon -= 360;
-    if (lat === 90) lat -= Math.pow(20, 2 - Math.min(tam, 10) / 2);
-    var la = Math.floor(Math.round((lat + 90) * OLC_FLAT * 1e6) / 1e6), lo = Math.floor(Math.round((lon + 180) * OLC_FLNG * 1e6) / 1e6), grade = "", pares = "", i;
-    if (tam > 10) { for (i = 0; i < 5; i++) { grade = OLC_A.charAt((la % 5) * 4 + (lo % 4)) + grade; la = Math.floor(la / 5); lo = Math.floor(lo / 4); } }
-    else { la = Math.floor(la / 3125); lo = Math.floor(lo / 1024); }
-    for (i = 0; i < 5; i++) { pares = OLC_A.charAt(la % 20) + OLC_A.charAt(lo % 20) + pares; la = Math.floor(la / 20); lo = Math.floor(lo / 20); }
-    /* acima: cada passo põe (lat, lon) NA FRENTE do que já existe, o que inverte a ordem dentro do par — corrige aqui */
-    var fix = ""; for (i = 0; i < 10; i += 2) fix += pares.charAt(i) + pares.charAt(i + 1);
-    var code = fix + grade;
-    code = code.slice(0, 8) + "+" + code.slice(8);
-    return tam >= 8 ? code.slice(0, tam + 1) : code.slice(0, tam) + new Array(8 - tam + 1).join("0") + "+";
-  }
-  function olcDecodifica(c) {
-    var s = String(c || "").toUpperCase().replace("+", "").replace(/0+$/, "");
-    if (!olcCompleto(String(c).toUpperCase())) return null;
-    var nl = -90 * OLC_PAR, ng = -180 * OLC_PAR, gl = 0, gg = 0, n = Math.min(s.length, 10), pv = 160000, i;
-    for (i = 0; i < n; i += 2) { nl += OLC_A.indexOf(s.charAt(i)) * pv; ng += OLC_A.indexOf(s.charAt(i + 1)) * pv; if (i < n - 2) pv /= 20; }
-    var pl = pv / OLC_PAR, pg = pv / OLC_PAR;
-    if (s.length > 10) {
-      var rv = 625, cv = 256, m = Math.min(s.length, 15);
-      for (i = 10; i < m; i++) { var d = OLC_A.indexOf(s.charAt(i)); gl += Math.floor(d / 4) * rv; gg += (d % 4) * cv; if (i < m - 1) { rv /= 5; cv /= 4; } }
-      pl = rv / OLC_FLAT; pg = cv / OLC_FLNG;
-    }
-    var la = nl / OLC_PAR + gl / OLC_FLAT, lo = ng / OLC_PAR + gg / OLC_FLNG;
-    return { sul: la, oeste: lo, norte: la + pl, leste: lo + pg, lat: la + pl / 2, lon: lo + pg / 2, tamanho: s.length };
-  }
-  /* o código curto → o completo mais perto da referência (recoverNearest do algoritmo aberto) */
-  function olcRecuperar(curto, refLat, refLon) {
-    var s = String(curto || "").toUpperCase();
-    if (!olcCurto(s)) return null;
-    var pad = 8 - s.indexOf("+"), res = Math.pow(20, 2 - pad / 2), meio = res / 2;
-    refLat = Math.min(90, Math.max(-90, +refLat)); refLon = +refLon;
-    var area = olcDecodifica(olcEncode(refLat, refLon).slice(0, pad) + s);
-    if (!area) return null;
-    var la = area.lat, lo = area.lon;
-    if (refLat + meio < la && la - res >= -90) la -= res; else if (refLat - meio > la && la + res <= 90) la += res;
-    if (refLon + meio < lo) lo -= res; else if (refLon - meio > lo) lo += res;
-    var cod = olcEncode(la, lo, area.tamanho), dec = olcDecodifica(cod);
-    return { lat: dec.lat, lon: dec.lon, codigo: cod };
-  }
-  /* texto digitado → { tipo:"completo", lat, lon, codigo } | { tipo:"curto", codigo, localidade } | null. "XJXP+38W Miraporanga, Uberlândia" = curto + localidade */
-  function lerPlusCode(txt) {
-    var s = String(txt || "").trim(), m = /(^|\s)([23456789CFGHJMPQRVWXcfghjmpqrvwx0]{2,8}\+[23456789CFGHJMPQRVWXcfghjmpqrvwx]{0,7})(?=$|[\s,;])/.exec(s);
-    if (!m) return null;
-    var cod = m[2].toUpperCase(); if (!olcValido(cod)) return null;
-    var resto = (s.slice(0, m.index) + " " + s.slice(m.index + m[0].length)).replace(/^[\s,;]+|[\s,;]+$/g, "").replace(/\s+/g, " ");
-    if (olcCompleto(cod)) { var d = olcDecodifica(cod); return d ? { tipo: "completo", lat: d.lat, lon: d.lon, codigo: cod } : null; }
-    return olcCurto(cod) ? { tipo: "curto", codigo: cod, localidade: resto } : null;
-  }
-
-  /* ---------- coordenada colada ---------- */
-  function lerCoordenada(txt) {
-    var s = String(txt || "").trim(), m;
-    if (!s) return null;
-    if ((m = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(s))) return valida(+m[1], +m[2], "link do Google Maps");
-    if ((m = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(s))) return valida(+m[1], +m[2], "link do Google Maps");
-    if ((m = /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i.exec(s))) return valida(+m[1], +m[2], "link de mapa");
-    var dms = /(\d+)\s*[°º]\s*(\d+)\s*['′]\s*(\d+(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([NSns])\W+(\d+)\s*[°º]\s*(\d+)\s*['′]\s*(\d+(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([EWOLewol])/.exec(s);
-    if (dms) {
-      var la = (+dms[1] + +dms[2] / 60 + +dms[3].replace(",", ".") / 3600) * (/[Ss]/.test(dms[4]) ? -1 : 1);
-      var lo = (+dms[5] + +dms[6] / 60 + +dms[7].replace(",", ".") / 3600) * (/[WwOo]/.test(dms[8]) ? -1 : 1);
-      return valida(la, lo, "graus, minutos e segundos");
-    }
-    if ((m = /^(-?\d+(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d+(?:[.,]\d+)?)$/.exec(s.replace(/\s+/g, " ")))) return valida(+m[1].replace(",", "."), +m[2].replace(",", "."), "coordenadas");
-    return null;
-  }
-  function valida(lat, lon, fonte) { return isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat: lat, lon: lon, fonte: fonte } : null; }
-  /* IfcCompoundPlaneAngleMeasure: [graus, minutos, segundos, milionésimos de segundo] — todos com o mesmo sinal */
-  function anguloIfc(v) {
-    if (!v || !v.length) return null;
-    var g = +v[0] || 0, mi = +v[1] || 0, se = +v[2] || 0, mic = +v[3] || 0;
-    return g + mi / 60 + (se + mic / 1e6) / 3600;
-  }
-
-  /* ---------- georreferência do modelo ---------- */
-  function norteDeTrueNorth(x, y) { return Math.atan2(-(+x || 0), +y || 1) / RAD; }   // TrueNorth (0,1) → 0°; (-0,5; 0,866) → 30°
-  /* lat/lon → motor (x, y) */
-  function paraMotor(geo, lat, lon) {
-    var d = enu(geo.lat, geo.lon, lat, lon), t = (+geo.norte || 0) * RAD, c = Math.cos(t), s = Math.sin(t);
-    /* o eixo norte (0,1) vira (−sen θ, cos θ); o leste (1,0) vira (cos θ, sen θ) */
-    return { x: (+geo.x0 || 0) + d.e * c - d.n * s, y: (+geo.y0 || 0) + d.e * s + d.n * c };
-  }
-  function deMotor(geo, x, y) {
-    var t = (+geo.norte || 0) * RAD, c = Math.cos(t), s = Math.sin(t), dx = x - (+geo.x0 || 0), dy = y - (+geo.y0 || 0);
-    var e = dx * c + dy * s, n = -dx * s + dy * c, r = deslocar(geo.lat, geo.lon, e, n);
-    return r;
-  }
-  /* ---------- 3D FOTORREALISTA DO GOOGLE: ECEF (WGS 84) → MOTOR ----------
-     Os blocos do Google chegam em ECEF (centro da Terra, metros, elipsoide WGS 84 — não o GRS80 de cima: a diferença é de décimos
-     de milímetro, mas aqui vale a constante do provedor). A matriz leva ECEF ao motor: leste/norte/cima (ENU) no ponto lat/lon da
-     obra, na altura 0 do elipsoide, girado pelo norte do modelo e posto em (x0, y0) — a MESMA conta do paraMotor — e a altura
-     deslocada de `zDesloc` (a tela acha o chão do Google no ponto da obra e põe na cota do chão do modelo: zDesloc = zChão − hChão).
-     Coluna a coluna, como o three guarda (elements[col * 4 + lin]). */
-  var WA = 6378137, WF = 1 / 298.257223563, WE2 = WF * (2 - WF);
-  function ecef(lat, lon, h) {
-    var fi = lat * RAD, la = lon * RAD, sf = Math.sin(fi), cf = Math.cos(fi), N = WA / Math.sqrt(1 - WE2 * sf * sf), hh = +h || 0;
-    return [(N + hh) * cf * Math.cos(la), (N + hh) * cf * Math.sin(la), (N * (1 - WE2) + hh) * sf];
-  }
-  function matrizEcefMotor(geo, zDesloc) {
-    var fi = geo.lat * RAD, la = geo.lon * RAD, sf = Math.sin(fi), cf = Math.cos(fi), sl = Math.sin(la), cl = Math.cos(la);
-    var E = [-sl, cl, 0], N = [-sf * cl, -sf * sl, cf], U = [cf * cl, cf * sl, sf], O = ecef(geo.lat, geo.lon, 0);
-    var t = (+geo.norte || 0) * RAD, c = Math.cos(t), s = Math.sin(t);
-    /* motor x = x0 + e·cos θ − n·sen θ ; y = y0 + e·sen θ + n·cos θ ; z = u + zDesloc  (e, n, u = linhas E, N, U aplicadas a P − O) */
-    var rx = [E[0] * c - N[0] * s, E[1] * c - N[1] * s, E[2] * c - N[2] * s], ry = [E[0] * s + N[0] * c, E[1] * s + N[1] * c, E[2] * s + N[2] * c], rz = U;
-    function pe(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-    var tx = (+geo.x0 || 0) - pe(rx, O), ty = (+geo.y0 || 0) - pe(ry, O), tz = (+zDesloc || 0) - pe(rz, O);
-    return [rx[0], ry[0], rz[0], 0, rx[1], ry[1], rz[1], 0, rx[2], ry[2], rz[2], 0, tx, ty, tz, 1];
-  }
-  /* aplica a matriz (coluna a coluna) a um ponto */
-  function aplicarMatriz(m, p) { return [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]]; }
-  /* IfcMapConversion (Eastings, Northings, XAxisAbscissa, XAxisOrdinate, Scale) + EPSG → georreferência do motor */
-  function geoDoMapConversion(mc, epsg) {
-    var fz = fusoDoEpsg(epsg); if (!fz || !mc) return null;
-    var sc = +mc.Scale || 1, ax = +mc.XAxisAbscissa, ay = +mc.XAxisOrdinate;
-    if (!isFinite(ax) || !isFinite(ay) || (ax === 0 && ay === 0)) { ax = 1; ay = 0; }
-    var nrm = Math.sqrt(ax * ax + ay * ay), ca = ax / nrm, sa = ay / nrm;
-    function ll(x, y) { return deUtm(+mc.Eastings + sc * (x * ca - y * sa), +mc.Northings + sc * (x * sa + y * ca), fz.fuso, fz.sul); }
-    var o = ll(0, 0), p = ll(0, 100), d = enu(o.lat, o.lon, p.lat, p.lon);
-    /* o +Y do modelo aponta para o azimute de d; o norte, girado dele: θ = atan2(e, n) do +Y */
-    return { lat: o.lat, lon: o.lon, x0: 0, y0: 0, norte: Math.atan2(d.e, d.n) / RAD, fonte: "IfcMapConversion (" + fz.nome + ")", escala: sc };
-  }
-
-  var IcarGeo = { deslocar: deslocar, enu: enu, raios: raios, utm: utm, deUtm: deUtm, fusoDe: fusoDe, fusoDoEpsg: fusoDoEpsg, tileDe: tileDe, resolucao: resolucao,
-    sol: sol, nascerPor: nascerPor, lerCoordenada: lerCoordenada, anguloIfc: anguloIfc, norteDeTrueNorth: norteDeTrueNorth, paraMotor: paraMotor, deMotor: deMotor,
-    geoDoMapConversion: geoDoMapConversion, olcValido: olcValido, olcEncode: olcEncode, olcDecodifica: olcDecodifica, olcRecuperar: olcRecuperar, lerPlusCode: lerPlusCode, ecef: ecef, matrizEcefMotor: matrizEcefMotor, aplicarMatriz: aplicarMatriz };
-  global.IcarGeo = IcarGeo;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarGeo;
+/*RA:17b0776aa909574ae91f76d0d13f7351:6c01a5da62df95e6f29e0b9a0ef4ac98*/
+(function (a) {
+"use strict";
+var b = 6378137, c = 1 / 298.257222101, d = c * (2 - c);
+var e = Math.PI / 180;
+function f(ba) { var ca = Math.sin(ba * e), da = Math.sqrt(1 - d * ca * ca); return { M: b * (1 - d) / (da * da * da), N: b / da }; }
+function g(ba, ca, da, ea) { var fa = f(ba); return { lat: ba + ea / fa.M / e, lon: ca + da / (fa.N * Math.cos(ba * e)) / e }; }
+function h(ba, ca, da, ea) { var fa = f(ba); return { e: (ea - ca) * e * fa.N * Math.cos(ba * e), n: (da - ba) * e * fa.M }; }
+var i = c / (2 - c), j = i * i, k = j * i, l = k * i;
+var m = b / (1 + i) * (1 + j / 4 + l / 64);
+var n = [i / 2 - 2 * j / 3 + 5 * k / 16 + 41 * l / 180, 13 * j / 48 - 3 * k / 5 + 557 * l / 1440, 61 * k / 240 - 103 * l / 140, 49561 * l / 161280];
+var o = [i / 2 - 2 * j / 3 + 37 * k / 96 - l / 360, j / 48 + k / 15 - 437 * l / 1440, 17 * k / 480 - 37 * l / 840, 4397 * l / 161280];
+var p = [2 * i - 2 * j / 3 - 2 * k + 116 * l / 45, 7 * j / 3 - 8 * k / 5 - 227 * l / 45, 56 * k / 15 - 136 * l / 35, 4279 * l / 630];
+var q = 0.9996;
+function r(ba) { return 0.5 * Math.log((1 + ba) / (1 - ba)); }
+function s(ba) { return (Math.exp(ba) - Math.exp(-ba)) / 2; }
+function t(ba) { return (Math.exp(ba) + Math.exp(-ba)) / 2; }
+function u(ba) { return Math.floor((ba + 180) / 6) + 1; }
+function v(ba, ca, da) {
+da = da || u(ca);
+var ea = ((da - 1) * 6 - 180 + 3) * e, fa = ba * e, ga = ca * e - ea, ha = 2 * Math.sqrt(i) / (1 + i);
+var ia = s(r(Math.sin(fa)) - ha * r(ha * Math.sin(fa))), ja = Math.atan(ia / Math.cos(ga)), ka = r(Math.sin(ga) / Math.sqrt(1 + ia * ia));
+var la = ka, ma = ja;
+for (var na = 1; na <= 4; na++) { la += n[na - 1] * Math.cos(2 * na * ja) * s(2 * na * ka); ma += n[na - 1] * Math.sin(2 * na * ja) * t(2 * na * ka); }
+return { fuso: da, sul: ba < 0, e: 500000 + q * m * la, n: (ba < 0 ? 10000000 : 0) + q * m * ma };
+}
+function w(ba, ca, da, ea) {
+var fa = (ca - (ea ? 10000000 : 0)) / (q * m), ga = (ba - 500000) / (q * m), ha = fa, ia = ga;
+for (var ja = 1; ja <= 4; ja++) { ha -= o[ja - 1] * Math.sin(2 * ja * fa) * t(2 * ja * ga); ia -= o[ja - 1] * Math.cos(2 * ja * fa) * s(2 * ja * ga); }
+var ka = Math.asin(Math.sin(ha) / t(ia)), la = ka;
+for (var ma = 1; ma <= 4; ma++) la += p[ma - 1] * Math.sin(2 * ma * ka);
+var na = ((da - 1) * 6 - 180 + 3) * e;
+return { lat: la / e, lon: (na + Math.atan(s(ia) / Math.cos(ha))) / e };
+}
+function x(ba) {
+var ca = +String(ba || "").replace(/[^0-9]/g, "");
+if (ca >= 31978 && ca <= 31985) return { fuso: ca - 31960, sul: true, nome: "SIRGAS 2000 / UTM " + (ca - 31960) + "S" };
+if (ca === 31977) return { fuso: 17, sul: true, nome: "SIRGAS 2000 / UTM 17S" };
+if (ca >= 31965 && ca <= 31976) return { fuso: ca - 31954, sul: false, nome: "SIRGAS 2000 / UTM " + (ca - 31954) + "N" };
+if (ca >= 32601 && ca <= 32660) return { fuso: ca - 32600, sul: false, nome: "WGS 84 / UTM " + (ca - 32600) + "N" };
+if (ca >= 32701 && ca <= 32760) return { fuso: ca - 32700, sul: true, nome: "WGS 84 / UTM " + (ca - 32700) + "S" };
+return null;
+}
+function y(ba, ca, da) { var ea = Math.pow(2, da), fa = ba * e; return { x: (ca + 180) / 360 * ea, y: (1 - Math.log(Math.tan(fa) + 1 / Math.cos(fa)) / Math.PI) / 2 * ea }; }
+function z(ba, ca) { return 156543.03392 * Math.cos(ba * e) / Math.pow(2, ca); }
+function A(ba) { return ba / 86400000 + 2440587.5; }
+function B(ba) {
+var ca = (ba - 2451545) / 36525;
+var da = (280.46646 + ca * (36000.76983 + ca * 0.0003032)) % 360, ea = 357.52911 + ca * (35999.05029 - 0.0001537 * ca), fa = 0.016708634 - ca * (0.000042037 + 0.0000001267 * ca);
+var ga = Math.sin(ea * e) * (1.914602 - ca * (0.004817 + 0.000014 * ca)) + Math.sin(2 * ea * e) * (0.019993 - 0.000101 * ca) + Math.sin(3 * ea * e) * 0.000289;
+var ha = da + ga - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * ca) * e);
+var ia = 23 + (26 + (21.448 - ca * (46.815 + ca * (0.00059 - ca * 0.001813))) / 60) / 60, ja = ia + 0.00256 * Math.cos((125.04 - 1934.136 * ca) * e);
+var ka = Math.asin(Math.sin(ja * e) * Math.sin(ha * e)) / e;
+var la = Math.tan(ja / 2 * e); la *= la;
+var ma = 4 / e * (la * Math.sin(2 * da * e) - 2 * fa * Math.sin(ea * e) + 4 * fa * la * Math.sin(ea * e) * Math.cos(2 * da * e) - 0.5 * la * la * Math.sin(4 * da * e) - 1.25 * fa * fa * Math.sin(2 * ea * e));
+return { dec: ka, eqt: ma };
+}
+function C(ba, ca, da) {
+var ea = B(A(da)), fa = new Date(da), ga = fa.getUTCHours() * 60 + fa.getUTCMinutes() + fa.getUTCSeconds() / 60;
+var ha = ga + ea.eqt + 4 * ca, ia = ha / 4 - 180;
+var ja = Math.sin(ba * e) * Math.sin(ea.dec * e) + Math.cos(ba * e) * Math.cos(ea.dec * e) * Math.cos(ia * e);
+ja = Math.max(-1, Math.min(1, ja));
+var ka = Math.acos(ja) / e, la;
+var ma = Math.cos(ba * e) * Math.sin(ka * e);
+if (Math.abs(ma) < 1e-9) la = 0;
+else { var na = (Math.sin(ba * e) * Math.cos(ka * e) - Math.sin(ea.dec * e)) / ma; na = Math.max(-1, Math.min(1, na)); la = Math.acos(na) / e; la = ia > 0 ? (la + 180) % 360 : (540 - la) % 360; }
+return { elevacao: 90 - ka, azimute: la };
+}
+function D(ba, ca, da) {
+var ea = Date.UTC(+da.slice(0, 4), +da.slice(5, 7) - 1, +da.slice(8, 10));
+function fa(ha) {
+var ia = ea + 12 * 3600000 - ca / 15 * 3600000;
+for (var ja = 0; ja < 2; ja++) {
+var ka = B(A(ia));
+var la = Math.cos(90.833 * e) / (Math.cos(ba * e) * Math.cos(ka.dec * e)) - Math.tan(ba * e) * Math.tan(ka.dec * e);
+if (la > 1 || la < -1) return null;
+var ma = Math.acos(la) / e, na = 720 - 4 * (ca + ha * ma) - ka.eqt;
+ia = ea + na * 60000;
+}
+return ia;
+}
+var ga = ea + (720 - 4 * ca - B(A(ea + 12 * 3600000)).eqt) * 60000;
+return { nascer: fa(1), por: fa(-1), meioDia: ga };
+}
+var E = "23456789CFGHJMPQRVWX", F = 8000, G = 8000 * 3125, H = 8000 * 1024;
+function I(ba) {
+var ca = String(ba || "").toUpperCase(), da = ca.indexOf("+");
+if (!ca || da < 0 || da !== ca.lastIndexOf("+") || da > 8 || da % 2 === 1) return false;
+if (ca.length - da - 1 === 1) return false;
+var ea = ca.indexOf("0");
+if (ea >= 0) { if (da < 8 || ea === 0 || ea % 2 === 1 || ca.length > da + 1) return false; if (!/^[^0]*0+\+$/.test(ca)) return false; }
+for (var fa = 0; fa < ca.length; fa++) { var ga = ca.charAt(fa); if (ga !== "+" && ga !== "0" && E.indexOf(ga) < 0) return false; }
+return true;
+}
+function J(ba) { var ca = String(ba || "").toUpperCase(); if (!I(ca) || ca.indexOf("+") !== 8) return false; return E.indexOf(ca.charAt(0)) <= 8 && (E.indexOf(ca.charAt(1)) <= 17); }
+function K(ba) { var ca = String(ba || "").toUpperCase(), da = ca.indexOf("+"); return I(ca) && da >= 0 && da < 8; }
+function L(ba, ca, da) {
+da = da || 10; if (da < 2 || (da < 10 && da % 2 === 1)) da = 10; if (da > 15) da = 15;
+ba = Math.min(90, Math.max(-90, +ba)); ca = +ca; while (ca < -180) ca += 360; while (ca >= 180) ca -= 360;
+if (ba === 90) ba -= Math.pow(20, 2 - Math.min(da, 10) / 2);
+var ea = Math.floor(Math.round((ba + 90) * G * 1e6) / 1e6), fa = Math.floor(Math.round((ca + 180) * H * 1e6) / 1e6), ga = "", ha = "", ia;
+if (da > 10) { for (ia = 0; ia < 5; ia++) { ga = E.charAt((ea % 5) * 4 + (fa % 4)) + ga; ea = Math.floor(ea / 5); fa = Math.floor(fa / 4); } }
+else { ea = Math.floor(ea / 3125); fa = Math.floor(fa / 1024); }
+for (ia = 0; ia < 5; ia++) { ha = E.charAt(ea % 20) + E.charAt(fa % 20) + ha; ea = Math.floor(ea / 20); fa = Math.floor(fa / 20); }
+var ja = ""; for (ia = 0; ia < 10; ia += 2) ja += ha.charAt(ia) + ha.charAt(ia + 1);
+var ka = ja + ga;
+ka = ka.slice(0, 8) + "+" + ka.slice(8);
+return da >= 8 ? ka.slice(0, da + 1) : ka.slice(0, da) + new Array(8 - da + 1).join("0") + "+";
+}
+function M(ba) {
+var ca = String(ba || "").toUpperCase().replace("+", "").replace(/0+$/, "");
+if (!J(String(ba).toUpperCase())) return null;
+var da = -90 * F, ea = -180 * F, fa = 0, ga = 0, ha = Math.min(ca.length, 10), ia = 160000, ja;
+for (ja = 0; ja < ha; ja += 2) { da += E.indexOf(ca.charAt(ja)) * ia; ea += E.indexOf(ca.charAt(ja + 1)) * ia; if (ja < ha - 2) ia /= 20; }
+var ka = ia / F, la = ia / F;
+if (ca.length > 10) {
+var ma = 625, na = 256, oa = Math.min(ca.length, 15);
+for (ja = 10; ja < oa; ja++) { var pa = E.indexOf(ca.charAt(ja)); fa += Math.floor(pa / 4) * ma; ga += (pa % 4) * na; if (ja < oa - 1) { ma /= 5; na /= 4; } }
+ka = ma / G; la = na / H;
+}
+var qa = da / F + fa / G, ra = ea / F + ga / H;
+return { sul: qa, oeste: ra, norte: qa + ka, leste: ra + la, lat: qa + ka / 2, lon: ra + la / 2, tamanho: ca.length };
+}
+function N(ba, ca, da) {
+var ea = String(ba || "").toUpperCase();
+if (!K(ea)) return null;
+var fa = 8 - ea.indexOf("+"), ga = Math.pow(20, 2 - fa / 2), ha = ga / 2;
+ca = Math.min(90, Math.max(-90, +ca)); da = +da;
+var ia = M(L(ca, da).slice(0, fa) + ea);
+if (!ia) return null;
+var ja = ia.lat, ka = ia.lon;
+if (ca + ha < ja && ja - ga >= -90) ja -= ga; else if (ca - ha > ja && ja + ga <= 90) ja += ga;
+if (da + ha < ka) ka -= ga; else if (da - ha > ka) ka += ga;
+var la = L(ja, ka, ia.tamanho), ma = M(la);
+return { lat: ma.lat, lon: ma.lon, codigo: la };
+}
+function O(ba) {
+var ca = String(ba || "").trim(), da = /(^|\s)([23456789CFGHJMPQRVWXcfghjmpqrvwx0]{2,8}\+[23456789CFGHJMPQRVWXcfghjmpqrvwx]{0,7})(?=$|[\s,;])/.exec(ca);
+if (!da) return null;
+var ea = da[2].toUpperCase(); if (!I(ea)) return null;
+var fa = (ca.slice(0, da.index) + " " + ca.slice(da.index + da[0].length)).replace(/^[\s,;]+|[\s,;]+$/g, "").replace(/\s+/g, " ");
+if (J(ea)) { var ga = M(ea); return ga ? { tipo: "completo", lat: ga.lat, lon: ga.lon, codigo: ea } : null; }
+return K(ea) ? { tipo: "curto", codigo: ea, localidade: fa } : null;
+}
+function P(ba) {
+var ca = String(ba || "").trim(), da;
+if (!ca) return null;
+if ((da = /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/.exec(ca))) return Q(+da[1], +da[2], "link do Google Maps");
+if ((da = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/.exec(ca))) return Q(+da[1], +da[2], "link do Google Maps");
+if ((da = /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i.exec(ca))) return Q(+da[1], +da[2], "link de mapa");
+var ea = /(\d+)\s*[°º]\s*(\d+)\s*['′]\s*(\d+(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([NSns])\W+(\d+)\s*[°º]\s*(\d+)\s*['′]\s*(\d+(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([EWOLewol])/.exec(ca);
+if (ea) {
+var fa = (+ea[1] + +ea[2] / 60 + +ea[3].replace(",", ".") / 3600) * (/[Ss]/.test(ea[4]) ? -1 : 1);
+var ga = (+ea[5] + +ea[6] / 60 + +ea[7].replace(",", ".") / 3600) * (/[WwOo]/.test(ea[8]) ? -1 : 1);
+return Q(fa, ga, "graus, minutos e segundos");
+}
+if ((da = /^(-?\d+(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d+(?:[.,]\d+)?)$/.exec(ca.replace(/\s+/g, " ")))) return Q(+da[1].replace(",", "."), +da[2].replace(",", "."), "coordenadas");
+return null;
+}
+function Q(ba, ca, da) { return isFinite(ba) && isFinite(ca) && Math.abs(ba) <= 90 && Math.abs(ca) <= 180 ? { lat: ba, lon: ca, fonte: da } : null; }
+function R(ba) {
+if (!ba || !ba.length) return null;
+var ca = +ba[0] || 0, da = +ba[1] || 0, ea = +ba[2] || 0, fa = +ba[3] || 0;
+return ca + da / 60 + (ea + fa / 1e6) / 3600;
+}
+function S(ba, ca) { return Math.atan2(-(+ba || 0), +ca || 1) / e; }
+function T(ba, ca, da) {
+var ea = h(ba.lat, ba.lon, ca, da), fa = (+ba.norte || 0) * e, ga = Math.cos(fa), ha = Math.sin(fa);
+return { x: (+ba.x0 || 0) + ea.e * ga - ea.n * ha, y: (+ba.y0 || 0) + ea.e * ha + ea.n * ga };
+}
+function U(ba, ca, da) {
+var ea = (+ba.norte || 0) * e, fa = Math.cos(ea), ga = Math.sin(ea), ha = ca - (+ba.x0 || 0), ia = da - (+ba.y0 || 0);
+var ja = ha * fa + ia * ga, ka = -ha * ga + ia * fa, la = g(ba.lat, ba.lon, ja, ka);
+return la;
+}
+var V = 6378137, W = 1 / 298.257223563, X = W * (2 - W);
+function Y(ba, ca, da) {
+var ea = ba * e, fa = ca * e, ga = Math.sin(ea), ha = Math.cos(ea), ia = V / Math.sqrt(1 - X * ga * ga), ja = +da || 0;
+return [(ia + ja) * ha * Math.cos(fa), (ia + ja) * ha * Math.sin(fa), (ia * (1 - X) + ja) * ga];
+}
+function Z(ba, ca) {
+var da = ba.lat * e, ea = ba.lon * e, fa = Math.sin(da), ga = Math.cos(da), ha = Math.sin(ea), ia = Math.cos(ea);
+var ja = [-ha, ia, 0], ka = [-fa * ia, -fa * ha, ga], la = [ga * ia, ga * ha, fa], ma = Y(ba.lat, ba.lon, 0);
+var na = (+ba.norte || 0) * e, oa = Math.cos(na), pa = Math.sin(na);
+var qa = [ja[0] * oa - ka[0] * pa, ja[1] * oa - ka[1] * pa, ja[2] * oa - ka[2] * pa], ra = [ja[0] * pa + ka[0] * oa, ja[1] * pa + ka[1] * oa, ja[2] * pa + ka[2] * oa], sa = la;
+function ta(xa, ya) { return xa[0] * ya[0] + xa[1] * ya[1] + xa[2] * ya[2]; }
+var ua = (+ba.x0 || 0) - ta(qa, ma), va = (+ba.y0 || 0) - ta(ra, ma), wa = (+ca || 0) - ta(sa, ma);
+return [qa[0], ra[0], sa[0], 0, qa[1], ra[1], sa[1], 0, qa[2], ra[2], sa[2], 0, ua, va, wa, 1];
+}
+function _(ba, ca) { return [ba[0] * ca[0] + ba[4] * ca[1] + ba[8] * ca[2] + ba[12], ba[1] * ca[0] + ba[5] * ca[1] + ba[9] * ca[2] + ba[13], ba[2] * ca[0] + ba[6] * ca[1] + ba[10] * ca[2] + ba[14]]; }
+function $(ba, ca) {
+var da = x(ca); if (!da || !ba) return null;
+var ea = +ba.Scale || 1, fa = +ba.XAxisAbscissa, ga = +ba.XAxisOrdinate;
+if (!isFinite(fa) || !isFinite(ga) || (fa === 0 && ga === 0)) { fa = 1; ga = 0; }
+var ha = Math.sqrt(fa * fa + ga * ga), ia = fa / ha, ja = ga / ha;
+function ka(oa, pa) { return w(+ba.Eastings + ea * (oa * ia - pa * ja), +ba.Northings + ea * (oa * ja + pa * ia), da.fuso, da.sul); }
+var la = ka(0, 0), ma = ka(0, 100), na = h(la.lat, la.lon, ma.lat, ma.lon);
+return { lat: la.lat, lon: la.lon, x0: 0, y0: 0, norte: Math.atan2(na.e, na.n) / e, fonte: "IfcMapConversion (" + da.nome + ")", escala: ea };
+}
+var aa = { deslocar: g, enu: h, raios: f, utm: v, deUtm: w, fusoDe: u, fusoDoEpsg: x, tileDe: y, resolucao: z,
+sol: C, nascerPor: D, lerCoordenada: P, anguloIfc: R, norteDeTrueNorth: S, paraMotor: T, deMotor: U,
+geoDoMapConversion: $, olcValido: I, olcEncode: L, olcDecodifica: M, olcRecuperar: N, lerPlusCode: O, ecef: Y, matrizEcefMotor: Z, aplicarMatriz: _ };
+a.IcarGeo = aa;
+if (typeof module !== "undefined" && module.exports) module.exports = aa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,172 +1,150 @@
-/* =====================================================================
- * bimtelhadoparamui.js — TELHADO PARAMÉTRICO (o conjunto): a fiação da tela.
- * Frente telhado-param (09/11/2026). O motor puro é o js/bimtelhadoparam.js; o desenho (retângulo, contorno, paredes, edificação,
- * selecionar linhas) e a prévia em tracejado vêm da ferramenta de Telhado de sempre (js/bimp3ui.js, com `cfg.telhado.conjunto`).
- *
- *   Fita › Arquitetura › Telhado › "Telhado paramétrico" (id telhado-param)
- *     1) abre a PLANTA DE COBERTURA do nível mais alto (js/bim2dui.js criarPlantaCobertura);
- *     2) arma a ferramenta de Telhado no modo conjunto (1 água, telha sanduíche do catálogo);
- *     3) o usuário desenha/puxa o contorno; a ferramenta pergunta a ARESTA DA QUEDA (clique, com a seta ao vivo; Enter aceita a sugerida);
- *     4) o lote nasce (um Ctrl+Z desfaz tudo) e abre o RESUMO com as pendências — cada uma com a leitura da obra e as saídas.
- *
- * Sem a prévia do modelador NADA daqui roda: `registrar` sai na hora.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; }); }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-  function PP() { return global.BimTelhadoParam || null; }
-  function B() { return global.BIM || null; }
-  function estado() { try { var b = B(); return b && b.editarEstado ? b.editarEstado().estado : null; } catch (e) { return null; } }
-  function obraECliente() {
-    var o = null, c = null;
-    try {
-      var G = global.Gestao, S = global.Store, A = global.Auth;
-      if (G && G._bimSel && S && A) { o = S.obter(A.empresaId(), "obras", G._bimSel) || null; if (o && o.clienteId) c = S.obter(A.empresaId(), "clientes", o.clienteId) || null; }
-    } catch (e) { /* sem obra aberta */ }
-    return { obra: o, cliente: c };
-  }
-  function niveis() { try { var G = global.Gestao; return G && G._nivLer ? (global.Niveis && global.Niveis.listar ? global.Niveis.listar(G._nivLer()) : G._nivLer()) || [] : []; } catch (e) { return []; } }
-  /* o nível mais alto da obra (a cobertura fica nele) */
-  function nivelMaisAlto() {
-    var L = arr(niveis()).filter(function (n) { return n && fin(Number(n.elevacao)); });
-    L.sort(function (a, b) { return Number(b.elevacao) - Number(a.elevacao); });
-    return L[0] || null;
-  }
-  function topoDoModelo(st) {
-    var topo = -Infinity;
-    arr(st && st.caixas).forEach(function (c) { var t = (+c.cy || 0) + (+c.altura || 0) / 2; if (t > topo) topo = t; });
-    arr(st && st.telhados).forEach(function (t) { if (t && t.ok && fin(+t.cotaCumeeira)) topo = Math.max(topo, +t.cotaCumeeira); });
-    return isFinite(topo) ? topo : null;
-  }
-
-  /* as saídas do cartão que têm ação de verdade (as demais viram nota de texto: botão que não faz nada é defeito) */
-  var ACOES_PEND = { "refazer-verificacao": "Refazer a verificação das terças", "inverter-queda": "Inverter queda", "informar-v0": "Informar V0 (campo abaixo)" };
-  var UI = {
-    ativo: previa,
-    /* o campo V0 das Propriedades do telhado (js/bimp3ui.js secoesTelhado → gestao aoMudarExtra) */
-    mudar: function (uid, pid, valor) {
-      var tid = String(uid || "").replace(/^edit:/, "");
-      if (pid === "tpc:v0") return this.refazer(tid, valor);
-      return false;
-    },
-    /* abre a planta de cobertura do nível mais alto (cria se não houver) e a mostra; devolve o nome ou null (sem planta 2D, fica no que está) */
-    abrirPlantaCobertura: function () {
-      var nv = nivelMaisAlto(), D = global.Bim2D, M = global.BimModeloVista;
-      if (!nv || !D || !D.criarPlantaCobertura) return null;
-      var est = M && M.estado ? M.estado() : null, existente = null;
-      if (est && est.vistas) Object.keys(est.vistas).forEach(function (k) { var v = est.vistas[k]; if (v && v.modeloId === "ra-planta-cobertura" && String(v.nivelId) === String(nv.id)) existente = v; });
-      try {
-        if (existente && D._p6Depois) { D._p6Depois(existente, true, "Planta de cobertura aberta."); return existente.nome; }
-        var v2 = D.criarPlantaCobertura(nv, topoDoModelo(estado()));
-        return v2 && v2.nome ? v2.nome : "Planta de cobertura — " + nv.nome;
-      } catch (e) { return null; }
-    },
-    iniciar: function (armar, e) {
-      var P3 = global.BimP3UI;
-      if (e && e.ligado === false) { if (P3 && P3.conjuntoLigar) P3.conjuntoLigar(false); var b = B(); if (b && b.editarArmar) b.editarArmar(null); return true; }
-      if (!P3 || !P3.conjuntoLigar || !PP()) { status("O Telhado paramétrico não carregou."); return false; }
-      var nome = this.abrirPlantaCobertura();
-      P3.conjuntoLigar(true);
-      var ok = armar ? armar("telhado")(e) : false;
-      status("Telhado paramétrico" + (nome ? " — " + nome : "") + ": desenhe o contorno (retângulo, contorno, paredes, edificação ou linhas) e clique a aresta onde cai a água.");
-      return ok !== false;
-    },
-    /* a fita (Arquitetura › Telhado) */
-    registrar: function (reg, arqui, opts, armar) {
-      var pv = opts && opts.previa != null ? !!opts.previa : previa();
-      var R = global.BimRibbon;
-      if (!pv || !R || !reg || !PP()) return false;
-      R.acrescentar("arquitetura", "Arquitetura", "Telhado", [
-        { id: "telhado-param", rotulo: "Telhado\nparamétrico", icone: "telhado", grande: true, tipo: "alterna",
-          dica: "Telhado paramétrico (uma água, aço): abre a planta de cobertura, você desenha o contorno e clica a aresta onde cai a água. Sai o CONJUNTO vinculado — telhado sanduíche, forro, terças com X e correntes, rufos, calha (sem tubo de queda) e testeira — com a altura e a inclinação lidas da obra, num Ctrl+Z. Só a terça é verificada (NBR 14762); o resto fica a conferir pelo cálculo." }
-      ]);
-      if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf("telhado-param") < 0) R._EXCLUSIVOS.push("telhado-param");
-      var self = this;
-      reg["telhado-param"] = function (e) { return self.iniciar(armar, e); };
-      return true;
-    },
-    /* a entrada do motor a partir da ferramenta: o contorno, a telha, o forro, o V0, a inclinação digitada/seguida e a obra */
-    entrada: function (c, conj, k, st, b) {
-      var oc = obraECliente(), nv = conj.nivel || {}, ts = arr(st && st.telhados).filter(function (t) { return t && t.ok && !t.conjunto && fin(Number(t.inclinacao)); }).map(function (t) { return Number(t.inclinacao); }).sort(function (x, y) { return x - y; });
-      var med = ts.length ? ts[Math.floor((ts.length - 1) / 2)] : null;
-      var P3 = global.BimP3UI, e = {
-        contorno: conj.contorno, arestaQueda: k, tipoId: c.tipoId, forroTipoId: c.forroTipoId, amostras: conj.amostras || [], nivel: { id: nv.id != null ? nv.id : null, elevacao: +nv.elevacao || +conj.base || 0, peDireito: +nv.peDireito > 0 ? +nv.peDireito : undefined },
-        beiral: P3 && P3.beiralEf ? P3.beiralEf(c) : c.beiral, v0: c.v0, medianaTelhados: med, obra: oc.obra, cliente: oc.cliente, ops: b && b.editarOps ? b.editarOps() : []
-      };
-      /* a altura do vento é do CHÃO da obra: o nível mais baixo cadastrado (a ferramenta abre no nível mais alto) */
-      var elevs = arr(niveis()).map(function (n) { return Number(n && n.elevacao); }).filter(fin);
-      if (elevs.length) e.cotaBase = Math.min.apply(null, elevs);
-      if (c.seguir && c.seguir.ok) e.inclinacaoPeca = c.seguir.inclinacao;
-      if (c.inclMexida && fin(c.inclinacao) && c.inclinacao > 0) e.inclinacao = c.inclinacao;
-      return e;
-    },
-    /* o RESUMO: o que foi lido da obra, o que saiu e cada pendência (com a saída que dá para aplicar) */
-    html: function (r, k) {
-      var cor = { alta: "#c0392b", aviso: "#b9770e", info: "#2471a3" };
-      var h = '<div data-tp-resumo="1"><p style="margin:0 0 8px"><b>' + esc(r.resumo.titulo) + "</b> — " + esc(r.id) + ".</p>";
-      h += '<ul style="margin:0 0 10px 18px;padding:0">' + r.resumo.linhas.map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + "</ul>";
-      var lg = r.leitura || {};
-      h += '<div style="font-size:12px;opacity:.85;margin-bottom:8px">Lido da obra — <b>altura necessária no pé da água: ' + esc(String(lg.alturaNecessaria).replace(".", ",")) + ' m</b> (' + esc(lg.fonteAltura) + "). Inclinação: <b>" + esc(String(lg.inclinacaoPct).replace(".", ",")) + " %</b> (" + esc(lg.fonteInclinacao) + "). Apoios: " + esc(lg.apoios) + " linha(s) (" + esc(lg.fonteApoios) + ").</div>";
-      var pend = arr(r.pendencias).filter(function (p) { return p.gravidade !== "info"; }), info = arr(r.pendencias).filter(function (p) { return p.gravidade === "info"; });
-      h += '<h4 style="margin:8px 0 4px">Pendências (' + pend.length + ')</h4>';
-      if (!pend.length) h += "<p>Nenhuma.</p>";
-      var PC = global.ProblemaCard;
-      pend.forEach(function (p, i) {
-        if (PC) {   /* o CARTÃO DE PROBLEMA da casa (js/problemacard.js): o que é, "Corrigir" com ação de verdade e "Mostrar no 3D" */
-          var v0h = p.campo === "v0" ? '<div style="margin-top:4px"><label>V0 (m/s) <input data-tp-v0 inputmode="decimal" style="width:70px" placeholder="35"></label> <button type="button" data-tp-acao="v0">Refazer a verificação com este V0</button></div>' : "";
-          h += PC.html({ tipo: p.tipo, titulo: p.titulo, texto: p.texto, gravidade: p.gravidade === "alta" ? "erro" : "aviso", pecas: [r.id], solucoes: arr(p.solucoes).map(function (s) { return { id: s.id, texto: s.texto, muda: s.muda }; }) },
-            { attrs: 'data-tp-pend="' + esc(p.tipo) + '"', indice: i, acoes: ACOES_PEND, depois: function () { return v0h; } });
-          return;
-        }
-        h += '<div data-tp-pend="' + esc(p.tipo) + '" style="border-left:4px solid ' + (cor[p.gravidade] || "#888") + ';padding:4px 8px;margin:6px 0;background:rgba(127,127,127,.08)"><b>' + esc(p.titulo) + "</b><br><span>" + esc(p.texto) + "</span>";
-        if (p.campo === "v0") h += '<div style="margin-top:4px"><label>V0 (m/s) <input data-tp-v0 inputmode="decimal" style="width:70px" placeholder="35"></label> <button type="button" data-tp-acao="v0">Refazer a verificação com este V0</button></div>';
-        arr(p.solucoes).forEach(function (s) { if (s.id === "inverter-queda") h += ' <button type="button" data-tp-acao="inverter">Inverter queda</button> <small>' + esc(s.muda) + "</small>"; else if (s.id !== "informar-v0") h += '<div style="font-size:12px;opacity:.85">› ' + esc(s.texto) + (s.muda ? " — " + esc(s.muda) : "") + "</div>"; });
-        h += "</div>"; void i;
-      });
-      if (info.length) h += '<details style="margin-top:6px"><summary>Notas (' + info.length + ")</summary>" + info.map(function (p) { return "<p style=\"margin:4px 0\"><b>" + esc(p.titulo) + ":</b> " + esc(p.texto) + "</p>"; }).join("") + "</details>";
-      return h + "</div>";
-    },
-    mostrarResumo: function (r, k) {
-      var CU = global.BimCoberturaUI, html = this.html(r, k), self = this;
-      self._ultimo = { r: r, k: k };
-      if (typeof document === "undefined") return null;
-      var ov = CU && CU.janela ? CU.janela("Telhado paramétrico — resumo", html) : null;
-      if (!ov) { ov = document.createElement("div"); ov.id = "cob-modal"; ov.innerHTML = html; document.body.appendChild(ov); }
-      if (global.ProblemaCard) global.ProblemaCard.ligar(ov, { corrigir: function (solId) {
-        if (solId === "refazer-verificacao") { var i0 = ov.querySelector("[data-tp-v0]"); self.refazer(r.id, i0 ? i0.value : ""); }
-        else if (solId === "inverter-queda") self.inverter(r.id);
-        else if (solId === "informar-v0") { var i1 = ov.querySelector("[data-tp-v0]"); if (i1 && i1.focus) i1.focus(); }
-      } });
-      ov.addEventListener("click", function (ev) {
-        var a = ev.target && ev.target.getAttribute ? ev.target.getAttribute("data-tp-acao") : null; if (!a) return;
-        if (a === "v0") { var inp = ov.querySelector("[data-tp-v0]"); self.refazer(r.id, inp ? inp.value : ""); }
-        if (a === "inverter") self.inverter(r.id);
-      });
-      return ov;
-    },
-    /* "Refazer a verificação": V0 novo (ou a geometria mudou) — grava conjunto.calc novo, num Ctrl+Z */
-    refazer: function (idTelhado, v0txt) {
-      var b = B(), st = estado(), P = PP(); if (!b || !st || !P) return false;
-      var v = parseFloat(String(v0txt == null ? "" : v0txt).replace(",", "."));
-      var r = P.refazerVerificacao(st, idTelhado, fin(v) && v > 0 ? { v0: v } : {});
-      if (!r.op) { status(r.motivo || "Não deu para refazer a verificação."); return false; }
-      var ok = !!b.editarLote({ op: "lote", id: "tp-verif-" + idTelhado + "-" + new Date().getTime(), origem: "telhado-param", ops: [r.op] });
-      status((r.texto || "") + (ok ? "" : " (não gravou)"));
-      var ov = typeof document !== "undefined" ? document.getElementById("cob-modal") : null; if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
-      return ok;
-    },
-    inverter: function (idTelhado) {
-      var T = global.BimTelhado, b = B(); if (!T || !T.inverterNoModelo || !b) return false;
-      var r = T.inverterNoModelo(idTelhado);
-      status(r.ok ? "Queda invertida: calha, rufo e testeira foram para a aresta " + (r.para + 1) + ". Refaça a verificação das terças." : (r.erro || "Não deu para inverter."));
-      var ov = typeof document !== "undefined" ? document.getElementById("cob-modal") : null; if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
-      return !!r.ok;
-    }
-  };
-  global.BimTelhadoParamUI = UI;
-  if (typeof module !== "undefined" && module.exports) module.exports = UI;
+/*RA:c1c64a3353dfc5a7c5b830b7cf3ff90a:09d81aa91ed90df9eb2e2be1f3670ebb*/
+(function (a) {
+"use strict";
+function b(p) { return Array.isArray(p) ? p : []; }
+function c(p) { return typeof p === "number" && isFinite(p); }
+function d(p) { return String(p == null ? "" : p).replace(/[&<>"]/g, function (q) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[q]; }); }
+function e(p) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(p); } catch (q) {} }
+function f() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (p) { return false; } }
+function g() { return a.BimTelhadoParam || null; }
+function h() { return a.BIM || null; }
+function i() { try { var p = h(); return p && p.editarEstado ? p.editarEstado().estado : null; } catch (q) { return null; } }
+function j() {
+var p = null, q = null;
+try {
+var r = a.Gestao, s = a.Store, t = a.Auth;
+if (r && r._bimSel && s && t) { p = s.obter(t.empresaId(), "obras", r._bimSel) || null; if (p && p.clienteId) q = s.obter(t.empresaId(), "clientes", p.clienteId) || null; }
+} catch (u) { }
+return { obra: p, cliente: q };
+}
+function k() { try { var p = a.Gestao; return p && p._nivLer ? (a.Niveis && a.Niveis.listar ? a.Niveis.listar(p._nivLer()) : p._nivLer()) || [] : []; } catch (q) { return []; } }
+function l() {
+var p = b(k()).filter(function (q) { return q && c(Number(q.elevacao)); });
+p.sort(function (q, r) { return Number(r.elevacao) - Number(q.elevacao); });
+return p[0] || null;
+}
+function m(p) {
+var q = -Infinity;
+b(p && p.caixas).forEach(function (r) { var s = (+r.cy || 0) + (+r.altura || 0) / 2; if (s > q) q = s; });
+b(p && p.telhados).forEach(function (r) { if (r && r.ok && c(+r.cotaCumeeira)) q = Math.max(q, +r.cotaCumeeira); });
+return isFinite(q) ? q : null;
+}
+var n = { "refazer-verificacao": "Refazer a verificação das terças", "inverter-queda": "Inverter queda", "informar-v0": "Informar V0 (campo abaixo)" };
+var o = {
+ativo: f,
+mudar: function (p, q, r) {
+var s = String(p || "").replace(/^edit:/, "");
+if (q === "tpc:v0") return this.refazer(s, r);
+return false;
+},
+abrirPlantaCobertura: function () {
+var p = l(), q = a.Bim2D, r = a.BimModeloVista;
+if (!p || !q || !q.criarPlantaCobertura) return null;
+var s = r && r.estado ? r.estado() : null, t = null;
+if (s && s.vistas) Object.keys(s.vistas).forEach(function (v) { var w = s.vistas[v]; if (w && w.modeloId === "ra-planta-cobertura" && String(w.nivelId) === String(p.id)) t = w; });
+try {
+if (t && q._p6Depois) { q._p6Depois(t, true, "Planta de cobertura aberta."); return t.nome; }
+var u = q.criarPlantaCobertura(p, m(i()));
+return u && u.nome ? u.nome : "Planta de cobertura — " + p.nome;
+} catch (v) { return null; }
+},
+iniciar: function (p, q) {
+var r = a.BimP3UI;
+if (q && q.ligado === false) { if (r && r.conjuntoLigar) r.conjuntoLigar(false); var s = h(); if (s && s.editarArmar) s.editarArmar(null); return true; }
+if (!r || !r.conjuntoLigar || !g()) { e("O Telhado paramétrico não carregou."); return false; }
+var t = this.abrirPlantaCobertura();
+r.conjuntoLigar(true);
+var u = p ? p("telhado")(q) : false;
+e("Telhado paramétrico" + (t ? " — " + t : "") + ": desenhe o contorno (retângulo, contorno, paredes, edificação ou linhas) e clique a aresta onde cai a água.");
+return u !== false;
+},
+registrar: function (p, q, r, s) {
+var t = r && r.previa != null ? !!r.previa : f();
+var u = a.BimRibbon;
+if (!t || !u || !p || !g()) return false;
+u.acrescentar("arquitetura", "Arquitetura", "Telhado", [
+{ id: "telhado-param", rotulo: "Telhado\nparamétrico", icone: "telhado", grande: true, tipo: "alterna",
+dica: "Telhado paramétrico (uma água, aço): abre a planta de cobertura, você desenha o contorno e clica a aresta onde cai a água. Sai o CONJUNTO vinculado — telhado sanduíche, forro, terças com X e correntes, rufos, calha (sem tubo de queda) e testeira — com a altura e a inclinação lidas da obra, num Ctrl+Z. Só a terça é verificada (NBR 14762); o resto fica a conferir pelo cálculo." }
+]);
+if (u._EXCLUSIVOS && u._EXCLUSIVOS.indexOf("telhado-param") < 0) u._EXCLUSIVOS.push("telhado-param");
+var v = this;
+p["telhado-param"] = function (w) { return v.iniciar(s, w); };
+return true;
+},
+entrada: function (p, q, r, s, t) {
+var u = j(), v = q.nivel || {}, w = b(s && s.telhados).filter(function (B) { return B && B.ok && !B.conjunto && c(Number(B.inclinacao)); }).map(function (B) { return Number(B.inclinacao); }).sort(function (B, C) { return B - C; });
+var x = w.length ? w[Math.floor((w.length - 1) / 2)] : null;
+var y = a.BimP3UI, z = {
+contorno: q.contorno, arestaQueda: r, tipoId: p.tipoId, forroTipoId: p.forroTipoId, amostras: q.amostras || [], nivel: { id: v.id != null ? v.id : null, elevacao: +v.elevacao || +q.base || 0, peDireito: +v.peDireito > 0 ? +v.peDireito : undefined },
+beiral: y && y.beiralEf ? y.beiralEf(p) : p.beiral, v0: p.v0, medianaTelhados: x, obra: u.obra, cliente: u.cliente, ops: t && t.editarOps ? t.editarOps() : []
+};
+var A = b(k()).map(function (B) { return Number(B && B.elevacao); }).filter(c);
+if (A.length) z.cotaBase = Math.min.apply(null, A);
+if (p.seguir && p.seguir.ok) z.inclinacaoPeca = p.seguir.inclinacao;
+if (p.inclMexida && c(p.inclinacao) && p.inclinacao > 0) z.inclinacao = p.inclinacao;
+return z;
+},
+html: function (p, q) {
+var r = { alta: "#c0392b", aviso: "#b9770e", info: "#2471a3" };
+var s = '<div data-tp-resumo="1"><p style="margin:0 0 8px"><b>' + d(p.resumo.titulo) + "</b> — " + d(p.id) + ".</p>";
+s += '<ul style="margin:0 0 10px 18px;padding:0">' + p.resumo.linhas.map(function (x) { return "<li>" + d(x) + "</li>"; }).join("") + "</ul>";
+var t = p.leitura || {};
+s += '<div style="font-size:12px;opacity:.85;margin-bottom:8px">Lido da obra — <b>altura necessária no pé da água: ' + d(String(t.alturaNecessaria).replace(".", ",")) + ' m</b> (' + d(t.fonteAltura) + "). Inclinação: <b>" + d(String(t.inclinacaoPct).replace(".", ",")) + " %</b> (" + d(t.fonteInclinacao) + "). Apoios: " + d(t.apoios) + " linha(s) (" + d(t.fonteApoios) + ").</div>";
+var u = b(p.pendencias).filter(function (x) { return x.gravidade !== "info"; }), v = b(p.pendencias).filter(function (x) { return x.gravidade === "info"; });
+s += '<h4 style="margin:8px 0 4px">Pendências (' + u.length + ')</h4>';
+if (!u.length) s += "<p>Nenhuma.</p>";
+var w = a.ProblemaCard;
+u.forEach(function (x, y) {
+if (w) {
+var z = x.campo === "v0" ? '<div style="margin-top:4px"><label>V0 (m/s) <input data-tp-v0 inputmode="decimal" style="width:70px" placeholder="35"></label> <button type="button" data-tp-acao="v0">Refazer a verificação com este V0</button></div>' : "";
+s += w.html({ tipo: x.tipo, titulo: x.titulo, texto: x.texto, gravidade: x.gravidade === "alta" ? "erro" : "aviso", pecas: [p.id], solucoes: b(x.solucoes).map(function (A) { return { id: A.id, texto: A.texto, muda: A.muda }; }) },
+{ attrs: 'data-tp-pend="' + d(x.tipo) + '"', indice: y, acoes: n, depois: function () { return z; } });
+return;
+}
+s += '<div data-tp-pend="' + d(x.tipo) + '" style="border-left:4px solid ' + (r[x.gravidade] || "#888") + ';padding:4px 8px;margin:6px 0;background:rgba(127,127,127,.08)"><b>' + d(x.titulo) + "</b><br><span>" + d(x.texto) + "</span>";
+if (x.campo === "v0") s += '<div style="margin-top:4px"><label>V0 (m/s) <input data-tp-v0 inputmode="decimal" style="width:70px" placeholder="35"></label> <button type="button" data-tp-acao="v0">Refazer a verificação com este V0</button></div>';
+b(x.solucoes).forEach(function (A) { if (A.id === "inverter-queda") s += ' <button type="button" data-tp-acao="inverter">Inverter queda</button> <small>' + d(A.muda) + "</small>"; else if (A.id !== "informar-v0") s += '<div style="font-size:12px;opacity:.85">› ' + d(A.texto) + (A.muda ? " — " + d(A.muda) : "") + "</div>"; });
+s += "</div>"; void y;
+});
+if (v.length) s += '<details style="margin-top:6px"><summary>Notas (' + v.length + ")</summary>" + v.map(function (x) { return "<p style=\"margin:4px 0\"><b>" + d(x.titulo) + ":</b> " + d(x.texto) + "</p>"; }).join("") + "</details>";
+return s + "</div>";
+},
+mostrarResumo: function (p, q) {
+var r = a.BimCoberturaUI, s = this.html(p, q), t = this;
+t._ultimo = { r: p, k: q };
+if (typeof document === "undefined") return null;
+var u = r && r.janela ? r.janela("Telhado paramétrico — resumo", s) : null;
+if (!u) { u = document.createElement("div"); u.id = "cob-modal"; u.innerHTML = s; document.body.appendChild(u); }
+if (a.ProblemaCard) a.ProblemaCard.ligar(u, { corrigir: function (v) {
+if (v === "refazer-verificacao") { var w = u.querySelector("[data-tp-v0]"); t.refazer(p.id, w ? w.value : ""); }
+else if (v === "inverter-queda") t.inverter(p.id);
+else if (v === "informar-v0") { var x = u.querySelector("[data-tp-v0]"); if (x && x.focus) x.focus(); }
+} });
+u.addEventListener("click", function (v) {
+var w = v.target && v.target.getAttribute ? v.target.getAttribute("data-tp-acao") : null; if (!w) return;
+if (w === "v0") { var x = u.querySelector("[data-tp-v0]"); t.refazer(p.id, x ? x.value : ""); }
+if (w === "inverter") t.inverter(p.id);
+});
+return u;
+},
+refazer: function (p, q) {
+var r = h(), s = i(), t = g(); if (!r || !s || !t) return false;
+var u = parseFloat(String(q == null ? "" : q).replace(",", "."));
+var v = t.refazerVerificacao(s, p, c(u) && u > 0 ? { v0: u } : {});
+if (!v.op) { e(v.motivo || "Não deu para refazer a verificação."); return false; }
+var w = !!r.editarLote({ op: "lote", id: "tp-verif-" + p + "-" + new Date().getTime(), origem: "telhado-param", ops: [v.op] });
+e((v.texto || "") + (w ? "" : " (não gravou)"));
+var x = typeof document !== "undefined" ? document.getElementById("cob-modal") : null; if (x && x.parentNode) x.parentNode.removeChild(x);
+return w;
+},
+inverter: function (p) {
+var q = a.BimTelhado, r = h(); if (!q || !q.inverterNoModelo || !r) return false;
+var s = q.inverterNoModelo(p);
+e(s.ok ? "Queda invertida: calha, rufo e testeira foram para a aresta " + (s.para + 1) + ". Refaça a verificação das terças." : (s.erro || "Não deu para inverter."));
+var t = typeof document !== "undefined" ? document.getElementById("cob-modal") : null; if (t && t.parentNode) t.parentNode.removeChild(t);
+return !!s.ok;
+}
+};
+a.BimTelhadoParamUI = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

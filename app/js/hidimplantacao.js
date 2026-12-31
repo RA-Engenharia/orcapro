@@ -1,447 +1,360 @@
-/* =====================================================================
- * hidimplantacao.js — IMPLANTAÇÃO DA REDE DE ESGOTO no lote (motor PURO, ES5, Node-testável). 18/10/2026.
- *
- * Correção do Rogério no "Traçar automaticamente" (prints 21/22): a caixa de inspeção caiu DENTRO do banheiro, a caixa de
- * gordura ao lado da pia, DENTRO da cozinha, e o DN 100 atravessava a parede para dentro. "Caixas de passagem, de inspeção,
- * tudo é feito do lado de fora." O padrão está em docs/hidro/PADRAO-IMPLANTACAO-ESGOTO.md (NBR 8160 4.2.6 e 5.1.5,
- * manuais e livros-texto). Este motor responde, só com a geometria do modelo:
- *
- *   HidImplantacao.dentro(estado, p, o)          → { dentro, ambiente?, motivo }  — o ponto está em ambiente FECHADO da
- *       edificação? (dentro de um ambiente do BIM, ou cercado por paredes nas 4 direções)
- *   HidImplantacao.posicaoExterna(estado, p, o)  → { x, z, parede, normal:{x,z}, afast, origem, motivo } | null — o lugar da
- *       caixa do LADO DE FORA, junto à parede externa mais perto de p, a o.afast da face (padrão afastamentoCaixa = 1,0 m;
- *       com lote/divisa, recua para caber nele)
- *   HidImplantacao.caminhoExterno(estado, a, b, o) → [{x,z}...] — de a até b pela área externa (reto, em L ou contornando a
- *       edificação pelo corredor), nunca por baixo dos cômodos
- *   HidImplantacao.linhaRede(estado, pontos, o)  → { pontos:[{x,z}] (montante → SAÍDA), saida, lado, origemSaida, pendencias }
- *       — o eixo do coletor pelo recuo, paralelo às paredes externas, passando pelos pontos dados e terminando na frente
- *   HidImplantacao.contorno(estado)              → { x0, x1, z0, z1, paredes } a caixa envolvente da edificação
- *
- * ⚠ Nenhum número de norma aqui: GEO_IMP é geometria/critério de projeto (hid:ok), declarado e trocável em parametros.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function HR() { return dep("HidRota", "./hidrota.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  var CASAS = 10000;   // hid:ok 4 casas do biminst
-  function r4(v) { return Math.round(v * CASAS) / CASAS; }
-  var EPS = 1e-6;   // hid:ok
-  function d2(a, b) { var dx = a.x - b.x, dz = a.z - b.z; return Math.sqrt(dx * dx + dz * dz); }
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-
-  /* ⚠ GEOMETRIA / CRITÉRIO DE PROJETO (não é norma) — trocável em parametros */
-  var GEO_IMP = {
-    afastamentoCaixaGordura: 0.45,   // hid:ok (23/12/2026: era 0,35, medido para a caixa de 300 mm; a da ficha Tigre tem 392 mm nos bocais e o ramal da pia ficava com 13 mm para duas bolsas de 20) a caixa de gordura junto à parede da cozinha: eixo a 0,45 m da face (a de inspeção, no eixo do corredor, fica mais longe — a saída da gordura chega nela fora da parede dela)
-    afastamentoCaixa: 1.0,   // hid:ok Rogério/coordenação (18/10/2026): sem lote, a caixa fica 1,0 m para fora da face da parede externa (eixo da caixa); editável
-    margemLote: 0.30,        // hid:ok com lote: a borda da caixa fica a pelo menos isto da divisa
-    folgaParede: 0.10,       // hid:ok a borda da caixa a pelo menos isto da face da parede (fundação/baldrame não comprometida — confirmar com o estrutural)
-    sonda: 0.30,             // hid:ok o ponto de prova do "lado de fora" de uma face
-    alcance: 80.0,           // hid:ok até onde o raio procura parede (cercado = parede nas 4 direções)
-    pontaParede: 0.20,       // hid:ok a caixa não fica na ponta da parede (canto)
-    tolDivisa: 0.05,         // hid:ok B2 (05/11/2026): o eixo do muro a até meia espessura + 5 cm da linha da divisa = muro de divisa
-    /* B2b (06/11/2026) — a PASSAGEM LATERAL (casa que ocupa o lote): a busca do eixo da faixa livre junto à divisa lateral */
-    faixaMax: 3.0,           // hid:ok até onde (da divisa lateral para dentro) a busca procura o eixo da passagem
-    passoFaixa: 0.05,        // hid:ok passo da busca do eixo (5 cm)
-    amostraFaixa: 0.10,      // hid:ok amostragem ao longo da faixa (10 cm)
-    passagemMin: 1.50,       // hid:ok a faixa livre mais curta que isto não é passagem (é recanto/jardim)
-    portaNaDivisa: 0.6,      // hid:ok critério de projeto (17/11/2026): porta a até 0,60 m da linha do lote = porta na divisa (voltada para a via)
-    loteProfundo: 1.3        // hid:ok critério de projeto (17/11/2026): lado maior do lote ≥ 1,3 × o menor = lote profundo (a rua fica numa das testadas)
-  };
-  function geo(par, k) { return par && par[k] != null && isFinite(Number(par[k])) ? Number(par[k]) : GEO_IMP[k]; }
-
-  function dentroPoli(p, poli) {
-    var dentro = false;
-    for (var i = 0, j = poli.length - 1; i < poli.length; j = i++) {
-      var a = poli[i], b = poli[j];
-      if (((a.z > p.z) !== (b.z > p.z)) && (p.x < (b.x - a.x) * (p.z - a.z) / ((b.z - a.z) || EPS) + a.x)) dentro = !dentro;
-    }
-    return dentro;
-  }
-  function distSeg(p, a, b) { var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2 : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + dx * t, qz = a.z + dz * t; return Math.sqrt((p.x - qx) * (p.x - qx) + (p.z - qz) * (p.z - qz)); }
-
-  /* B2 (05/11/2026, Casa 487) — o MURO DA DIVISA não é parede da edificação. A casa do lote estreito tem muro nas quatro divisas: o raio do
-     "cercado" batia nele em toda direção e o lote INTEIRO virava "cômodo fechado" — nenhuma face externa (posicaoExterna = null), nenhuma rede
-     proposta, a espera do esgoto ia para fora do lote. Critério de projetista (PADRAO-IMPLANTACAO-ESGOTO.md: as caixas ficam "do lado de fora",
-     na área externa do LOTE): a parede cujo eixo corre sobre a linha da divisa (as duas pontas a até meia espessura + tolDivisa de um mesmo lado
-     do contorno) é o limite do lote, não de um cômodo — fica fora do cercado e da caixa envolvente. */
-  function naDivisa(w, L, par) {
-    if (!L) return false;
-    var tol = w.esp / 2 + geo(par, "tolDivisa"), c = L.contorno;
-    for (var i = 0; i < c.length; i++) { var a = c[i], b = c[(i + 1) % c.length]; if (distSeg(w.p1, a, b) <= tol && distSeg(w.p2, a, b) <= tol) return true; }
-    return false;
-  }
-  /* as paredes da edificação (eixo em planta + espessura). Cache por estado (o mesmo objeto do replay) */
-  function paredes(estado, o) {
-    if (o && o.paredes) return o.paredes;
-    if (estado && estado._impParedes) return estado._impParedes;
-    var H = HR(), ws = H ? arr(H.obstaculosDoBim(estado, null).paredes) : [], Ld = lote(estado), parD = o && o.parametros;
-    var out = ws.map(function (w) { return { id: w.id, p1: { x: num(w.p1.x, 0), z: num(w.p1.z, 0) }, p2: { x: num(w.p2.x, 0), z: num(w.p2.z, 0) }, esp: num(w.espessura, 0), base: num(w.base, 0), altura: num(w.altura, 0) }; })
-      .filter(function (w) { return d2(w.p1, w.p2) > EPS && !naDivisa(w, Ld, parD); });
-    try { Object.defineProperty(estado, "_impParedes", { value: out, enumerable: false, configurable: true }); } catch (e) {}
-    return out;
-  }
-  /* o raio a partir de p na direção (dx,dz) bate numa parede? (o eixo da parede, até o alcance) */
-  function bate(p, dx, dz, ws, alc) {
-    for (var i = 0; i < ws.length; i++) {
-      var w = ws[i], ex = w.p2.x - w.p1.x, ez = w.p2.z - w.p1.z, den = dx * ez - dz * ex;
-      if (Math.abs(den) < EPS) continue;
-      var qx = w.p1.x - p.x, qz = w.p1.z - p.z, t = (qx * ez - qz * ex) / den, u = (qx * dz - qz * dx) / den;
-      if (t > EPS && t <= alc && u >= -EPS && u <= 1 + EPS) return true;
-    }
-    return false;
-  }
-  /* o ponto está em AMBIENTE FECHADO da edificação? */
-  function dentro(estado, p, o) {
-    o = o || {};
-    var amb = arr(estado && estado.ambientes).filter(function (a) { return a && a.calc && arr(a.calc.contorno).length >= 3 && dentroPoli(p, a.calc.contorno); })[0];   // hid:ok polígono tem 3+ vértices
-    if (amb) return { dentro: true, ambiente: amb.id, motivo: "dentro do ambiente " + (amb.nome || amb.id) };
-    var ws = paredes(estado, o), alc = geo(o.parametros, "alcance");
-    var naParede = ws.filter(function (w) { return distSeg(p, w.p1, w.p2) < w.esp / 2 - EPS; })[0];
-    if (naParede) return { dentro: true, parede: naParede.id, motivo: "dentro da parede " + naParede.id };
-    var cercado = bate(p, 1, 0, ws, alc) && bate(p, -1, 0, ws, alc) && bate(p, 0, 1, ws, alc) && bate(p, 0, -1, ws, alc);
-    return cercado ? { dentro: true, motivo: "cercado por paredes nas quatro direções (cômodo fechado)" } : { dentro: false, motivo: "área externa" };
-  }
-
-  /* o LOTE (linha de propriedade/divisa do js/bimterreno.js), se houver */
-  function lote(estado) {
-    var T = estado && estado.terreno, d = T ? arr(T.divisas).filter(function (q) { return arr(q.contorno).length >= 3; })[0] : null;   // hid:ok polígono tem 3+ vértices
-    return d ? { id: d.id, contorno: d.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) } : null;
-  }
-  function distBordaPoli(p, poli) { var m = Infinity; for (var i = 0; i < poli.length; i++) m = Math.min(m, distSeg(p, poli[i], poli[(i + 1) % poli.length])); return m; }
-
-  /* a caixa envolvente da edificação (faces externas das paredes) */
-  function contorno(estado, o) {
-    var ws = paredes(estado, o), xs = [], zs = [];
-    ws.forEach(function (w) { var h = w.esp / 2; [w.p1, w.p2].forEach(function (q) { xs.push(q.x - h, q.x + h); zs.push(q.z - h, q.z + h); }); });
-    if (!xs.length) return null;
-    return { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs), paredes: ws };
-  }
-
-  /* o LUGAR DA CAIXA do lado de fora: junto à parede externa mais perto de p */
-  function posicaoExterna(estado, p, o) {
-    o = o || {};
-    var par = o.parametros || {}, ws = paredes(estado, o), raio = num(o.raio, 0), afast = num(o.afast, geo(par, "afastamentoCaixa"));
-    var L = lote(estado), mg = geo(par, "margemLote"), fp = geo(par, "folgaParede"), sd = geo(par, "sonda"), best = null, todos = [];
-    ws.forEach(function (w) {
-      var ex = w.p2.x - w.p1.x, ez = w.p2.z - w.p1.z, Lw = Math.sqrt(ex * ex + ez * ez), u = { x: ex / Lw, z: ez / Lw };
-      [1, -1].forEach(function (s) {
-        var n = { x: -u.z * s, z: u.x * s };
-        var t = (p.x - w.p1.x) * u.x + (p.z - w.p1.z) * u.z, tMin = raio + geo(par, "pontaParede"), tMax = Lw - tMin;
-        if (tMax < tMin) return;
-        /* ⚠ 27/12/2026: o tubo de queda a 2,5 cm da folga do canto fazia a caixa sair 2,5 cm para o lado: o pé dele corria torto até ela. Até 10 cm, a caixa fica no prumo do ponto */
-        var tc = Math.max(tMin, Math.min(tMax, t)); if (Math.abs(t - tc) < 0.10 && t > 0 && t < Lw) tc = t;   // hid:ok 10 cm: menos que um desvio de 45° com as duas curvas
-        var pe = { x: w.p1.x + u.x * tc, z: w.p1.z + u.z * tc };
-        var sonda = { x: pe.x + n.x * (w.esp / 2 + sd), z: pe.z + n.z * (w.esp / 2 + sd) };
-        if (dentro(estado, sonda, { paredes: ws, parametros: par }).dentro) return;   /* a face que olha para DENTRO não serve */
-        var a = Math.max(afast, raio + fp), origem = "padrão: " + afast.toFixed(2).replace(".", ",") + " m da face externa";
-        if (L) {
-          /* recua para caber no lote (a borda da caixa a margemLote da divisa) */
-          var a0 = a;
-          while (a > raio + fp + EPS) { var c0 = { x: pe.x + n.x * (w.esp / 2 + a), z: pe.z + n.z * (w.esp / 2 + a) }; if (dentroPoli(c0, L.contorno) && distBordaPoli(c0, L.contorno) >= raio + mg - EPS) break; a = r4(a - 0.05); }   // hid:ok passo de 5 cm na busca
-          var cL = { x: pe.x + n.x * (w.esp / 2 + a), z: pe.z + n.z * (w.esp / 2 + a) };
-          if (!dentroPoli(cL, L.contorno)) return;
-          origem = a < a0 - EPS ? "lote " + L.id + ": recuada para caber (" + a.toFixed(2).replace(".", ",") + " m da face)" : "dentro do lote " + L.id;
-        }
-        /* corredor ESTREITO (a parede do bloco vizinho perto): a caixa chega mais perto da face, até a folga mínima */
-        var c = null, aMin = raio + fp;
-        for (var aa = a; aa >= aMin - EPS; aa = r4(aa - 0.05)) {   // hid:ok passo de 5 cm na busca
-          var cc = { x: r4(pe.x + n.x * (w.esp / 2 + aa)), z: r4(pe.z + n.z * (w.esp / 2 + aa)) };
-          if (dentro(estado, cc, { paredes: ws, parametros: par }).dentro) continue;
-          if (ws.some(function (w2) { return distSeg(cc, w2.p1, w2.p2) < w2.esp / 2 + raio + fp - EPS; })) continue;   /* não encosta em outra parede */
-          if (arr(o.evitar).some(function (q) { return d2(q, cc) < num(q.r, 0) + raio + fp - EPS; })) continue;   /* nem em outra caixa */
-          c = cc; if (aa < a - EPS) origem = "corredor estreito: " + aa.toFixed(2).replace(".", ",") + " m da face"; a = aa; break;
-        }
-        if (!c) return;
-        /* B2 (05/11/2026): com lote, a caixa (o corpo dela, raio) e a espera (a folga da parede) têm de CABER do lado de dentro da divisa — a
-           fresta de 13 cm entre a parede e o muro da divisa (Casa 487) não é área externa utilizável */
-        if (L && distBordaPoli(c, L.contorno) < Math.max(raio, fp) - EPS) return;
-        var custo = d2(p, pe) + Math.abs(t - tc) + a * 0.1;   // hid:ok desempate: a parede mais perto, sem correr ao longo dela
-        /* ⚠ 27/12/2026: a parede da edícula tem área externa dos DOIS lados e as duas faces empatavam: valia a primeira da lista, que dependia do sentido em que a parede foi
-           desenhada. O tanque ganhava caixa do outro lado da parede e a rede dava a volta na casa. No empate vale a face do lado do aparelho. */
-        if ((p.x - pe.x) * n.x + (p.z - pe.z) * n.z < -EPS) custo += 0.001;   // hid:ok 1 mm: só desempata
-        var cand = { x: c.x, z: c.z, parede: w.id, normal: { x: r4(n.x), z: r4(n.z) }, pe: { x: r4(pe.x), z: r4(pe.z) }, afast: r4(a), origem: origem, custo: custo, motivo: "junto à parede externa " + w.id + " (" + origem + ")" };
-        todos.push(cand);
-        if (!best || custo < best.custo - EPS) best = cand;
-      });
-    });
-    if (o.todos) return todos.sort(function (x, y) { return x.custo - y.custo; });
-    return best;
-  }
-
-  /* o segmento a→b passa por DENTRO da edificação? (amostra a cada 10 cm) */
-  function cruzaDentro(estado, a, b, o) {
-    var n = Math.max(2, Math.ceil(d2(a, b) / 0.10));   // hid:ok amostragem de 10 cm
-    for (var i = 1; i < n; i++) { var f = i / n, q = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }; if (dentro(estado, q, o).dentro) return true; }
-    return false;
-  }
-  function comp(pts) { var s = 0; for (var i = 1; i < pts.length; i++) s += d2(pts[i - 1], pts[i]); return s; }
-  /* o anel do corredor: a caixa envolvente afastada d (os 4 cantos, sentido anti-horário) */
-  function anel(C, d) { return [{ x: C.x0 - d, z: C.z0 - d }, { x: C.x1 + d, z: C.z0 - d }, { x: C.x1 + d, z: C.z1 + d }, { x: C.x0 - d, z: C.z1 + d }]; }
-  function projAnel(R, p) {
-    var best = null, s = 0;
-    for (var i = 0; i < 4; i++) {   // hid:ok 4 lados do anel (retângulo)
-      var a = R[i], b = R[(i + 1) % 4], L = d2(a, b), t = L > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (L * L))) : 0;   // hid:ok 4 lados do anel (retângulo)
-      var q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, dd = d2(p, q);
-      if (!best || dd < best.d - EPS) best = { d: dd, s: s + t * L, q: q, lado: i };
-      s += L;
-    }
-    return best;
-  }
-  function projAnelExterno(estado, R, p, op) {
-    var cands = [], s = 0;
-    for (var i = 0; i < 4; i++) {   // hid:ok 4 lados do anel (retângulo)
-      var a = R[i], b = R[(i + 1) % 4], L = d2(a, b), t = L > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (L * L))) : 0;   // hid:ok 4 lados do anel (retângulo)
-      var q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-      cands.push({ d: d2(p, q), s: s + t * L, q: q, lado: i, cruza: cruzaDentro(estado, p, q, op) });
-      s += L;
-    }
-    cands.sort(function (x, y) { return (x.cruza ? 1 : 0) - (y.cruza ? 1 : 0) || x.d - y.d; });
-    return cands[0];
-  }
-  function pesAnel(estado, R, p, op) {
-    var out = [], s = 0;
-    for (var i = 0; i < 4; i++) {   // hid:ok 4 lados do anel (retângulo)
-      var a = R[i], b = R[(i + 1) % 4], L = d2(a, b), t = L > 0 ? ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (L * L) : 0;   // hid:ok 4 lados do anel (retângulo)
-      /* só o pé PERPENDICULAR (o ramal da espera desce perpendicular à linha — js/hidrede.js); o canto não é pé */
-      if (t * L > 0.05 && (1 - t) * L > 0.05) {   // hid:ok 5 cm: o canto não é pé
-        var q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }; if (!cruzaDentro(estado, p, q, op)) out.push({ s: s + t * L, q: q, lado: i, d: d2(p, q) }); }
-      s += L;
-    }
-    if (!out.length) { var m = projAnel(R, p); out.push({ s: m.s, q: m.q, lado: m.lado, d: m.d }); }
-    return out;
-  }
-  function trechoAnel(R, s0, s1, sentido) {
-    var P = 0, cum = [0]; for (var i = 0; i < 4; i++) { P += d2(R[i], R[(i + 1) % 4]); cum.push(P); }   // hid:ok 4 lados do anel (retângulo)
-    function ponto(s) { s = ((s % P) + P) % P; for (var k = 0; k < 4; k++) if (s <= cum[k + 1] + EPS) { var f = (s - cum[k]) / ((cum[k + 1] - cum[k]) || 1); return { x: R[k].x + (R[(k + 1) % 4].x - R[k].x) * f, z: R[k].z + (R[(k + 1) % 4].z - R[k].z) * f }; } return R[0]; }   // hid:ok índices dos 4 lados do anel / geometria
-    var L = sentido > 0 ? ((s1 - s0) % P + P) % P : ((s0 - s1) % P + P) % P, out = [ponto(s0)];
-    var cantos = cum.slice(0, 4).map(function (c) { return c; });   // hid:ok índices dos 4 lados do anel / geometria
-    var lista = cantos.map(function (c) { return { c: c, k: sentido > 0 ? ((c - s0) % P + P) % P : ((s0 - c) % P + P) % P }; }).filter(function (q) { return q.k > EPS && q.k < L - EPS; }).sort(function (a, b) { return a.k - b.k; });
-    lista.forEach(function (q) { out.push(ponto(q.c)); });
-    out.push(ponto(s1));
-    return { pontos: out, L: L, P: P };
-  }
-  /* de a até b PELA ÁREA EXTERNA: reto; em L (o canto que fica fora); senão contornando pelo corredor */
-  function caminhoExterno(estado, a, b, o) {
-    o = o || {};
-    var op = { paredes: paredes(estado, o), parametros: o.parametros };
-    var alinhado = Math.abs(a.x - b.x) < 0.01 || Math.abs(a.z - b.z) < 0.01;   // hid:ok 1 cm
-    /* o LADO CERTO de entrar na caixa: a última perna não chega pela mesma direção de um tubo que já entra nela (o.ocupadas:
-       direções unitárias de chegada) — penalidade em metros */
-    function ocupado(P) { var n = P.length, ux = P[n - 1].x - P[n - 2].x, uz = P[n - 1].z - P[n - 2].z, L = Math.sqrt(ux * ux + uz * uz) || 1; return arr(o.ocupadas).some(function (d) { return (ux * d.x + uz * d.z) / L > 0.85; }) ? 50 : 0; }   // hid:ok cos 30° e a penalidade
-    if (alinhado && !cruzaDentro(estado, a, b, op)) return [a, b];
-    /* tubo enterrado anda em linhas retas paralelas às paredes (curvas nas caixas): em L antes da diagonal */
-    var Ls = [{ x: b.x, z: a.z }, { x: a.x, z: b.z }].map(function (c) { return [a, c, b]; })
-      .filter(function (P) { return !dentro(estado, P[1], op).dentro && !cruzaDentro(estado, P[0], P[1], op) && !cruzaDentro(estado, P[1], P[2], op); })
-      .sort(function (x, y) { return comp(x) + ocupado(x) - comp(y) - ocupado(y); });
-    if (Ls.length) return Ls[0];
-    if (!cruzaDentro(estado, a, b, op)) return [a, b];
-    var C = contorno(estado, op); if (!C) return [a, b];
-    var R = anel(C, num(o.afast, geo(o.parametros, "afastamentoCaixa"))), pa = projAnel(R, a), pb = projAnel(R, b);
-    var c1 = trechoAnel(R, pa.s, pb.s, 1), c2 = trechoAnel(R, pa.s, pb.s, -1), m = c1.L <= c2.L ? c1 : c2;
-    return [a].concat(m.pontos).concat([b]).filter(function (q, i, L) { return i === 0 || d2(q, L[i - 1]) > 0.01; });   // hid:ok 1 cm: pontos repetidos saem
-  }
-
-  /* o lado da FRENTE (saída para o coletor público): a porta numa parede externa; senão o lado mais perto dos pontos (pendência) */
-  function ladoFrente(estado, C, pontos, o) {
-    var par = o.parametros || {}, LADOS = ["z0", "x1", "z1", "x0"];
-    if (par.ladoSaida && LADOS.indexOf(par.ladoSaida) >= 0) return { lado: par.ladoSaida, origem: "parâmetro \"lado da rua / saída do esgoto\"" };
-    /* B2b (06/11/2026): as PORTAS só saem do obstaculosDoBim com o avaliador de família (os vãos são das famílias de porta) — sem ele a
-       lista vinha sempre vazia e a "porta de entrada na parede externa" nunca era lida (o lado da rua caía no "lado com mais saídas") */
-    var H = HR(), abs = H ? arr(H.obstaculosDoBim(estado, typeof o.avaliarFam === "function" ? o.avaliarFam : null).aberturas).filter(function (a) { return a.tipo === "porta"; }) : [], ws = paredes(estado, o);
-    var portas = abs.map(function (a) {
-      var m = { x: (a.p1.x + a.p2.x) / 2, z: (a.p1.z + a.p2.z) / 2 }, ex = a.p2.x - a.p1.x, ez = a.p2.z - a.p1.z, L = Math.sqrt(ex * ex + ez * ez) || 1, n = { x: -ez / L, z: ex / L }, e = num(a.espessura, 0.15) / 2 + geo(par, "sonda");   // hid:ok espessura padrão se a abertura não disser
-      var f1 = !dentro(estado, { x: m.x + n.x * e, z: m.z + n.z * e }, { paredes: ws }).dentro, f2 = !dentro(estado, { x: m.x - n.x * e, z: m.z - n.z * e }, { paredes: ws }).dentro;
-      return f1 !== f2 ? m : null;
-    }).filter(Boolean);
-    function ladoDe(p) { var ds = { z0: Math.abs(p.z - C.z0), x1: Math.abs(p.x - C.x1), z1: Math.abs(p.z - C.z1), x0: Math.abs(p.x - C.x0) }; return LADOS.slice().sort(function (a, b) { return ds[a] - ds[b]; })[0]; }
-    /* B2b (06/11/2026): o PORTÃO no muro da divisa é a rua (Casa 487: os portões XD1/XD2 no muro da frente). A "porta externa" da casa podia
-       ser a do corredor lateral (a 1ª da lista) e a rede saía para a divisa lateral */
-    var Ld = lote(estado);
-    var portoes = Ld ? abs.filter(function (a) { var m = { x: (a.p1.x + a.p2.x) / 2, z: (a.p1.z + a.p2.z) / 2 }; return distBordaPoli(m, Ld.contorno) <= num(a.espessura, 0.15) / 2 + geo(par, "tolDivisa"); }) : [];   // hid:ok espessura padrão se a abertura não disser
-    if (portoes.length) return { lado: ladoDe({ x: (portoes[0].p1.x + portoes[0].p2.x) / 2, z: (portoes[0].p1.z + portoes[0].p2.z) / 2 }), origem: "portão no muro da divisa (" + portoes[0].id + ")" };
-    /* TESTADA (17/11/2026, prova no projeto real copiado): a "porta na parede externa" é indício FRACO — a de um corredor/recuo interno do lote (a 1ª da lista)
-       mandava a rua para a divisa LATERAL e o coletor corria 22 m pelo fundo da casa, com banheiros a 23 m da caixa de inspeção (NBR 8160 4.2.6.2: 10 m da
-       bacia/caixa sifonada; 25 m entre dispositivos). Lote profundo (lado maior ≥ loteProfundo × o menor) tem a rua numa das duas TESTADAS (lados menores):
-       a porta só vale se estiver numa testada; senão a convenção RA — rua embaixo na planta, z1, a mesma que js/hidbarrilete.js usa sem o parâmetro. Segue
-       "pendente": o cartão do Traçar pede o "lado da rua" (parâmetro ladoSaida). */
-    if (Ld) {
-      var lxT = Ld.contorno.map(function (q) { return q.x; }), lzT = Ld.contorno.map(function (q) { return q.z; });
-      var largT = Math.max.apply(null, lxT) - Math.min.apply(null, lxT), profT = Math.max.apply(null, lzT) - Math.min.apply(null, lzT);
-      var curto = Math.min(largT, profT), longo = Math.max(largT, profT), ladosT = profT >= largT ? ["z0", "z1"] : ["x0", "x1"];
-      if (curto > EPS && longo >= geo(par, "loteProfundo") * curto) {
-        /* REVISÃO (17/11/2026): porta NA DIVISA (a até portaNaDivisa da linha do lote) numa lateral é a rua de um lote de esquina — o lado antigo fica e só marca pendência; a regra
-           da testada só entra quando nenhuma porta está na divisa (a porta do corredor interno do lote, a 1 m ou mais dela, é indício fraco). */
-        var naDivisa = portas.filter(function (q) { return ladosT.indexOf(ladoDe(q)) < 0 && distBordaPoli(q, Ld.contorno) <= geo(par, "portaNaDivisa") + EPS; });   /* porta NA DIVISA de uma LATERAL */
-        if (!naDivisa.length) {
-          var lP0 = portas.length ? ladoDe(portas[0]) : null;   /* a 1ª porta, como sempre (as outras são indício fraco: partições vistas como "externas") */
-          if (lP0 && ladosT.indexOf(lP0) >= 0) return { lado: lP0, origem: "porta de entrada na testada do lote", pendente: true };
-          if (ladosT.indexOf("z1") >= 0) return { lado: "z1", origem: "lote profundo: a rua na testada, embaixo na planta (convenção RA)", pendente: true };
-        } else return { lado: ladoDe(naDivisa[0]), origem: "porta de entrada na divisa lateral (lote de esquina?): confirme o lado da rua", pendente: true };
-      }
-    }
-    if (portas.length) return { lado: ladoDe(portas[0]), origem: "porta de entrada na parede externa" };
-    var cont = {}; pontos.forEach(function (p) { var l = ladoDe(p); cont[l] = (cont[l] || 0) + 1; });
-    var l0 = LADOS.slice().sort(function (a, b) { return (cont[b] || 0) - (cont[a] || 0); })[0];
-    return { lado: l0, origem: "sem porta externa nem frente informada: o lado com mais saídas", pendente: true };
-  }
-  /* B2b (06/11/2026, Casa 487) — a PASSAGEM LATERAL. Ordem do Rogério (28/10/2026): na casa que ocupa o lote, "o esgoto vai pela passagem
-     lateral até a frente; o banheiro do fundo NUNCA sai para o fundo". Critério de projetista (PADRAO-IMPLANTACAO-ESGOTO.md, NBR 8160 4.2.6.2):
-     o coletor corre reto, paralelo à divisa LATERAL (as duas perpendiculares ao lado da rua), pela faixa livre entre a casa e a divisa.
-       - livre = dentro do lote, fora de cômodo e de parede, com folga para a caixa de inspeção (raio + folgaParede da face das paredes);
-       - a faixa livre que encosta na divisa do FUNDO e não chega à frente é o quintal, não passagem (o esgoto não sai para o fundo);
-       - vale a passagem mais comprida (≥ passagemMin); empate no comprimento → o eixo no meio da faixa (a caixa longe da parede e da divisa).
-     A linha é a reta inteira, do fundo à frente: onde a casa ocupa a largura do lote ela passa sob o piso (premissa declarada na pendência).
-     → { lado, eixo (coordenada lateral), recuo (da divisa), comprimento, de, ate } | null */
-  function passagemLateral(estado, F, o) {
-    o = o || {};
-    var par = o.parametros || {}, L = lote(estado); if (!L) return null;
-    var ws = o.paredes || paredes(estado, o), raio = num(o.raio, 0), fp = geo(par, "folgaParede"), cMin = raio + geo(par, "margemLote");
-    var lx = L.contorno.map(function (q) { return q.x; }), lz = L.contorno.map(function (q) { return q.z; });
-    var B = { x0: Math.min.apply(null, lx), x1: Math.max.apply(null, lx), z0: Math.min.apply(null, lz), z1: Math.max.apply(null, lz) };
-    var porZ = F === "z0" || F === "z1";   /* rua em z: a linha corre em z e a coordenada lateral é x (e vice-versa) */
-    var tF = B[F], tB = porZ ? (F === "z1" ? B.z0 : B.z1) : (F === "x1" ? B.x0 : B.x1), sT = tF > tB ? 1 : -1;
-    var laterais = porZ ? [{ lado: "x0", div: B.x0, s: 1 }, { lado: "x1", div: B.x1, s: -1 }] : [{ lado: "z0", div: B.z0, s: 1 }, { lado: "z1", div: B.z1, s: -1 }];
-    var larg = porZ ? B.x1 - B.x0 : B.z1 - B.z0, passo = geo(par, "passoFaixa"), am = geo(par, "amostraFaixa");
-    var t0 = tB + sT * cMin, t1 = tF - sT * cMin, nA = Math.floor(Math.abs(t1 - t0) / am + EPS);
-    if (nA < 2) return null;
-    function ponto(u, t) { return porZ ? { x: u, z: t } : { x: t, z: u }; }
-    /* a passagem é LATERAL: só conta o trecho ao lado da casa (dentro da extensão dela ao longo da profundidade) — o recuo da frente ou do fundo
-       não é passagem lateral (no lote estreito com quintal na frente, a reta a 1,80 m da divisa "achava" o quintal) */
-    var Cc = contorno(estado, { paredes: ws }); if (!Cc) return null;
-    var eLo = porZ ? Cc.z0 : Cc.x0, eHi = porZ ? Cc.z1 : Cc.x1, iLo = -1, iHi = -1;
-    for (var ii = 0; ii <= nA; ii++) { var tt = t0 + sT * am * ii; if (tt >= eLo - EPS && tt <= eHi + EPS) { if (iLo < 0) iLo = ii; iHi = ii; } }
-    if (iLo < 0) return null;
-    function livre(q) {
-      if (!dentroPoli(q, L.contorno)) return false;
-      if (ws.some(function (w) { return distSeg(q, w.p1, w.p2) < w.esp / 2 + raio + fp - EPS; })) return false;
-      return !dentro(estado, q, { paredes: ws, parametros: par }).dentro;
-    }
-    var melhor = null, porLado = {};
-    laterais.forEach(function (Lt) {
-      for (var c = cMin; c <= Math.min(geo(par, "faixaMax"), larg / 2) + EPS; c = r4(c + passo)) {
-        var u = Lt.div + Lt.s * c, run = 0, ini = -1, best = null;
-        for (var i = 0; i <= nA + 1; i++) {
-          var ok = i >= iLo && i <= iHi && livre(ponto(u, t0 + sT * am * i));
-          if (ok) { if (ini < 0) ini = i; continue; }
-          if (ini >= 0) {
-            var fim = i - 1, tocaFundo = ini <= iLo, tocaFrente = fim >= iHi, comp = (fim - ini) * am;
-            if ((!tocaFundo || tocaFrente) && (!best || comp > best.comp + EPS)) best = { comp: comp, de: t0 + sT * am * ini, ate: t0 + sT * am * fim };
-            ini = -1;
-          }
-        }
-        if (!best || best.comp < geo(par, "passagemMin") - EPS) continue;
-        (porLado[Lt.lado] = porLado[Lt.lado] || []).push({ c: c, u: r4(u), comp: best.comp, de: best.de, ate: best.ate });
-        if (!melhor || best.comp > melhor.comp + EPS) melhor = { lado: Lt.lado, comp: best.comp };
-      }
-    });
-    if (!melhor) return null;
-    var cs = porLado[melhor.lado].filter(function (k) { return k.comp >= melhor.comp - EPS; }), k0 = cs[Math.floor((cs.length - 1) / 2)];
-    return { lado: melhor.lado, eixo: k0.u, recuo: r4(k0.c), comprimento: r4(k0.comp), de: r4(k0.de), ate: r4(k0.ate), porZ: porZ, tFrente: r4(t1), tFundo: r4(t0), sT: sT };
-  }
-  /* os cômodos que a reta a→b cruza (o coletor sob o piso deles) */
-  function comodosNoCaminho(estado, a, b) {
-    var n = Math.max(2, Math.ceil(d2(a, b) / 0.10)), vistos = {}, out = [];   // hid:ok amostragem de 10 cm
-    for (var i = 0; i <= n; i++) {
-      var q = { x: a.x + (b.x - a.x) * i / n, z: a.z + (b.z - a.z) * i / n };
-      arr(estado && estado.ambientes).forEach(function (A) { if (A && A.calc && arr(A.calc.contorno).length >= 3 && !vistos[A.id] && dentroPoli(q, A.calc.contorno)) { vistos[A.id] = 1; out.push(A.nome || A.id); } });   // hid:ok polígono tem 3+ vértices
-    }
-    return out;
-  }
-
-  /* o EIXO DO COLETOR pelo recuo: anel da caixa envolvente afastado; do ponto mais a montante até a saída na frente */
-  function linhaRede(estado, pontos, o) {
-    o = o || {};
-    var par = o.parametros || {}, op = { paredes: paredes(estado, o), parametros: par }, C = contorno(estado, op), pend = [];
-    if (!C || !arr(pontos).length) return null;
-    var d = num(o.afast, geo(par, "afastamentoCaixa")), L = lote(estado);
-    if (L) {
-      /* com lote: o anel recua para caber (a caixa de 0,60 m dentro, com a margem da divisa) */
-      var raio = num(o.raio, 0);
-      var foraLote = function (q) { return !dentroPoli(q, L.contorno) || distBordaPoli(q, L.contorno) < raio + geo(par, "margemLote") - EPS; };
-      while (d > raio + geo(par, "folgaParede") + EPS && anel(C, d).some(foraLote)) d = r4(d - 0.05);   // hid:ok passo de 5 cm
-      /* B2 (05/11/2026, Casa 487): a casa que ocupa o lote de divisa a divisa não tem recuo em volta — o anel recuado ao mínimo ainda saía do
-         lote (o coletor proposto passava FORA do terreno, em x < 0). Critério RA (decisão do Rogério, 28/10/2026: "nada fora do lote"): sem
-         recuo que caiba, NÃO propõe o anel; o TA deixa o esgoto em espera dentro do lote e pede a linha da rede (avisar e seguir). */
-      if (anel(C, d).some(foraLote)) {
-        /* B2b (06/11/2026): sem anel, a rede vai pela PASSAGEM LATERAL até a frente (ordem do Rogério, 28/10/2026) — passagemLateral */
-        var Fl = ladoFrente(estado, C, pontos, o), PL = passagemLateral(estado, Fl.lado, { parametros: par, raio: raio, paredes: op.paredes });
-        if (PL) {
-          var aps = arr(o.aparelhos).length ? arr(o.aparelhos) : arr(pontos);
-          var tAp = aps.map(function (q) { return PL.porZ ? num(q.z, 0) : num(q.x, 0); });
-          /* do aparelho mais ao FUNDO (a reta começa na altura dele — a rede só liga a partir da 1ª junção) até a frente, dentro do lote */
-          var tIni = tAp.length ? (PL.sT > 0 ? Math.min.apply(null, tAp) : Math.max.apply(null, tAp)) : PL.tFundo;
-          tIni = PL.sT > 0 ? Math.max(PL.tFundo, Math.min(tIni, PL.tFrente - 1)) : Math.min(PL.tFundo, Math.max(tIni, PL.tFrente + 1));   // hid:ok 1 m: a linha mínima
-          var pa = PL.porZ ? { x: PL.eixo, z: r4(tIni) } : { x: r4(tIni), z: PL.eixo }, pb = PL.porZ ? { x: PL.eixo, z: PL.tFrente } : { x: PL.tFrente, z: PL.eixo };
-          var sob = comodosNoCaminho(estado, pa, pb);
-          var pdl = [{ chave: "implantacao.passagem_lateral", motivo: "a edificação ocupa o lote: o coletor vai pela passagem lateral (lado " + PL.lado + ", eixo a " + f2(PL.recuo) + " m da divisa; faixa livre de " + f2(PL.comprimento) + " m) até a frente" +
-            (sob.length ? " e passa SOB O PISO de " + sob.join(", ") + " — tubo enterrado sob o contrapiso, caixas de inspeção com tampa no piso acabado desses cômodos (NBR 8160 4.2.6.2): confirme com o projetista" : "") }];
-          if (Fl.pendente) pdl.push({ chave: "implantacao.saida", motivo: "saída da rede: " + Fl.origem + " — informe o \"lado da rua / saída do esgoto\" no Traçar automaticamente" });
-          return { pontos: [pa, pb], saida: pb, lado: Fl.lado, origemSaida: Fl.origem, afast: PL.recuo, lateral: true, passagem: PL, sobComodos: sob, pendencias: pdl };
-        }
-        return { pontos: null, semRecuo: true, pendencias: [{ chave: "implantacao.sem_recuo", motivo: "a edificação ocupa o lote de divisa a divisa: não há recuo em volta para o coletor proposto nem passagem lateral livre — desenhe a linha da rede (Instalações › Linha da rede) pelo caminho da obra (corredor lateral até a frente)" }] };
-      }
-    }
-    var R = anel(C, d), F = ladoFrente(estado, C, pontos, o);
-    var ixLado = { z0: 0, x1: 1, z1: 2, x0: 3 }[F.lado], a = R[ixLado], b = R[(ixLado + 1) % 4];   // hid:ok índices dos 4 lados do anel / geometria
-    /* o pé de cada ponto no anel PELA ÁREA EXTERNA: o ponto do corredor entre blocos vai ao lado do anel que ele alcança
-       sem atravessar a edificação (a perpendicular mais curta podia cruzar um cômodo) */
-    /* os PÉS de cada ponto no anel pela área externa (todos os lados que ele alcança sem atravessar a edificação — o ponto do
-       corredor entre blocos alcança os dois lados do corredor) */
-    var P0 = trechoAnel(R, 0, 0, 1).P, pes = pontos.map(function (p) { return pesAnel(estado, R, p, op); });
-    /* a SAÍDA no lado da frente: os cantos, os pés no lado e o meio; o eixo é o arco que termina nela e cobre um pé de cada
-       ponto — vale o mais curto (os dois sentidos) */
-    var cands = [a, b, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }].map(function (q) { return projAnel(R, q).s; });
-    pes.forEach(function (lst) { lst.forEach(function (f) { if (f.lado === ixLado) cands.push(f.s); }); });
-    var melhor = null;
-    cands.forEach(function (sOut) {
-      [1, -1].forEach(function (sent) {
-        var L = 0, ok = true;
-        pes.forEach(function (lst) { var m = null; lst.forEach(function (f) { var k = sent > 0 ? ((sOut - f.s) % P0 + P0) % P0 : ((f.s - sOut) % P0 + P0) % P0; if (m == null || k < m) m = k; }); if (m == null) ok = false; else L = Math.max(L, m); });
-        if (!ok) return;
-        var s0 = sent > 0 ? sOut - L : sOut + L, t1 = trechoAnel(R, s0, sOut, sent);
-        if (!melhor || L < melhor.Lc - 0.01) { t1.Lc = L; melhor = t1; }   // hid:ok 1 cm = empate (fica o primeiro)
-      });
-    });
-    var Pm = melhor.pontos[melhor.pontos.length - 1];
-    var pts = melhor.pontos.map(function (q) { return { x: r4(q.x), z: r4(q.z) }; }).filter(function (q, i, Lp) { return i === 0 || d2(q, Lp[i - 1]) > 0.01; });   // hid:ok 1 cm
-    if (pts.length < 2) pts = [{ x: r4(Pm.x), z: r4(Pm.z) }, { x: r4(Pm.x + (b.x - a.x) * 0.05), z: r4(Pm.z + (b.z - a.z) * 0.05) }];   // hid:ok linha mínima de um ponto só
-    if (F.pendente) pend.push({ chave: "implantacao.saida", motivo: "saída da rede: " + F.origem + " — confirme o lado da rua (frente do lote) e a posição do coletor público (a caixa de inspeção geral fica perto da frente; NBR 8160 4.2.6.2)" });
-    return { pontos: pts, saida: pts[pts.length - 1], lado: F.lado, origemSaida: F.origem, afast: d, pendencias: pend };
-  }
-
-  /* assinatura (djb2) dos pontos da linha proposta: identifica "ainda é a que o Traçar propôs" */
-  function assinaturaLinha(pontos) { var t = JSON.stringify(arr(pontos).map(function (q) { return [Math.round(num(q.x, 0) * 10000), Math.round(num(q.z, 0) * 10000)]; })), h = 5381, i; for (i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h); }   // hid:ok hash djb2 (identificação, não norma)
-
-  /* A REDE EXTERNA PROPOSTA (o "Traçar automaticamente" sem linha da rede): o eixo do coletor pelo recuo, passando atrás de
-     cada aparelho (onde fica a caixa dele do lado de fora) e saindo na frente. Não propõe se o modelo já tem linha da rede
-     ou caixa de inspeção do usuário (aí a caixa dele manda). → { op (hidRede), linha, motivo } | { op: null, motivo } */
-  function redeProposta(estado, aparelhos, o) {
-    o = o || {};
-    var par = o.parametros || {};
-    if (par.redeAutomatica === false) return { op: null, motivo: "rede automática desligada" };
-    if (arr(estado && estado.hidRedes).length) return { op: null, motivo: "o modelo já tem linha da rede" };
-    var temCI = arr(estado && estado.instalacoes && estado.instalacoes.pecas).some(function (k) { return k.peca === "caixa_inspecao"; }) ||
-      arr(estado && estado.familias).some(function (f) { return /caixa-inspecao/.test(String(f.famId)); });
-    if (temCI) return { op: null, motivo: "o modelo já tem caixa de inspeção do usuário" };
-    var raio = num(o.raio, 0), pts = arr(aparelhos).map(function (f) { var pe = posicaoExterna(estado, { x: num(f.x, 0), z: num(f.z, 0) }, { raio: raio, parametros: par }); return pe ? { x: pe.x, z: pe.z } : null; }).filter(Boolean);
-    /* B2b: sem face externa que caiba (a casa que ocupa o lote), a passagem lateral ainda pode levar o esgoto — só desiste sem lote */
-    if (!pts.length && !lote(estado)) return { op: null, motivo: "sem parede externa perto dos aparelhos" };
-    var aps = arr(aparelhos).map(function (f) { return { x: num(f.x, 0), z: num(f.z, 0) }; });
-    var L = linhaRede(estado, pts.length ? pts : aps, { raio: raio, parametros: par, aparelhos: aps, avaliarFam: o.avaliarFam });
-    if (!L) return { op: null, motivo: "sem paredes para achar o recuo" };
-    if (L.semRecuo) return { op: null, motivo: L.pendencias[0].motivo, linha: L };
-    var opR = { op: "hidRede", id: o.id || "rede-auto", pontos: L.pontos, baldrame: o.baldrame || "por_baixo", auto: true };
-    opR.autoSig = assinaturaLinha(opR.pontos);   /* a assinatura da proposta: o Traçar só refaz a linha que continua IGUAL a ela (editada = do usuário) */
-    if (L.lateral) opR.lateral = true;
-    return { op: opR, linha: L,
-             motivo: L.lateral ? "eixo do coletor pela passagem lateral (lado " + L.passagem.lado + ", a " + f2(L.afast) + " m da divisa), reto até a frente, saída no lado " + L.lado + " (" + L.origemSaida + ")"
-               : "eixo do coletor pela área externa, a " + L.afast.toFixed(2).replace(".", ",") + " m das paredes externas, saída no lado " + L.lado + " (" + L.origemSaida + ")" };
-  }
-
-  var HidImplantacao = { VERSAO: 1, redeProposta: redeProposta, assinaturaLinha: assinaturaLinha, GEO_IMP: GEO_IMP, dentro: dentro, posicaoExterna: posicaoExterna, caminhoExterno: caminhoExterno, linhaRede: linhaRede, contorno: contorno, lote: lote,
-    _int: { passagemLateral: passagemLateral, comodosNoCaminho: comodosNoCaminho, projAnelExterno: projAnelExterno, dentroPoli: dentroPoli, paredes: paredes, anel: anel, trechoAnel: trechoAnel, projAnel: projAnel, cruzaDentro: cruzaDentro, ladoFrente: ladoFrente } };
-  global.HidImplantacao = HidImplantacao;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidImplantacao;
+/*RA:eb14b8ef95b1b7a52e41ff3e88268d28:10c4859140ec914b3295d88e8013c49c*/
+(function (a) {
+"use strict";
+function b(O, P) { if (a[O]) return a[O]; if (typeof require === "function") { try { return require(P); } catch (Q) {} } return null; }
+function c() { return b("HidRota", "./hidrota.js"); }
+function d(O) { return Array.isArray(O) ? O : []; }
+function e(O, P) { if (O === null || O === undefined || O === "") return P; var Q = Number(O); return isFinite(Q) ? Q : P; }
+var f = 10000;
+function g(O) { return Math.round(O * f) / f; }
+var h = 1e-6;
+function i(O, P) { var Q = O.x - P.x, R = O.z - P.z; return Math.sqrt(Q * Q + R * R); }
+function j(O) { return (Math.round(O * 100) / 100).toFixed(2).replace(".", ","); }
+var k = {
+afastamentoCaixaGordura: 0.45,
+afastamentoCaixa: 1.0,
+margemLote: 0.30,
+folgaParede: 0.10,
+sonda: 0.30,
+alcance: 80.0,
+pontaParede: 0.20,
+tolDivisa: 0.05,
+faixaMax: 3.0,
+passoFaixa: 0.05,
+amostraFaixa: 0.10,
+passagemMin: 1.50,
+portaNaDivisa: 0.6,
+loteProfundo: 1.3
+};
+function l(O, P) { return O && O[P] != null && isFinite(Number(O[P])) ? Number(O[P]) : k[P]; }
+function m(O, P) {
+var Q = false;
+for (var R = 0, S = P.length - 1; R < P.length; S = R++) {
+var T = P[R], U = P[S];
+if (((T.z > O.z) !== (U.z > O.z)) && (O.x < (U.x - T.x) * (O.z - T.z) / ((U.z - T.z) || h) + T.x)) Q = !Q;
+}
+return Q;
+}
+function n(O, P, Q) { var R = Q.x - P.x, S = Q.z - P.z, T = R * R + S * S, U = T > 0 ? ((O.x - P.x) * R + (O.z - P.z) * S) / T : 0; U = Math.max(0, Math.min(1, U)); var V = P.x + R * U, W = P.z + S * U; return Math.sqrt((O.x - V) * (O.x - V) + (O.z - W) * (O.z - W)); }
+function o(O, P, Q) {
+if (!P) return false;
+var R = O.esp / 2 + l(Q, "tolDivisa"), S = P.contorno;
+for (var T = 0; T < S.length; T++) { var U = S[T], V = S[(T + 1) % S.length]; if (n(O.p1, U, V) <= R && n(O.p2, U, V) <= R) return true; }
+return false;
+}
+function p(O, P) {
+if (P && P.paredes) return P.paredes;
+if (O && O._impParedes) return O._impParedes;
+var Q = c(), R = Q ? d(Q.obstaculosDoBim(O, null).paredes) : [], S = s(O), T = P && P.parametros;
+var U = R.map(function (V) { return { id: V.id, p1: { x: e(V.p1.x, 0), z: e(V.p1.z, 0) }, p2: { x: e(V.p2.x, 0), z: e(V.p2.z, 0) }, esp: e(V.espessura, 0), base: e(V.base, 0), altura: e(V.altura, 0) }; })
+.filter(function (V) { return i(V.p1, V.p2) > h && !o(V, S, T); });
+try { Object.defineProperty(O, "_impParedes", { value: U, enumerable: false, configurable: true }); } catch (V) {}
+return U;
+}
+function q(O, P, Q, R, S) {
+for (var T = 0; T < R.length; T++) {
+var U = R[T], V = U.p2.x - U.p1.x, W = U.p2.z - U.p1.z, X = P * W - Q * V;
+if (Math.abs(X) < h) continue;
+var Y = U.p1.x - O.x, Z = U.p1.z - O.z, _ = (Y * W - Z * V) / X, $ = (Y * Q - Z * P) / X;
+if (_ > h && _ <= S && $ >= -h && $ <= 1 + h) return true;
+}
+return false;
+}
+function r(O, P, Q) {
+Q = Q || {};
+var R = d(O && O.ambientes).filter(function (W) { return W && W.calc && d(W.calc.contorno).length >= 3 && m(P, W.calc.contorno); })[0];
+if (R) return { dentro: true, ambiente: R.id, motivo: "dentro do ambiente " + (R.nome || R.id) };
+var S = p(O, Q), T = l(Q.parametros, "alcance");
+var U = S.filter(function (W) { return n(P, W.p1, W.p2) < W.esp / 2 - h; })[0];
+if (U) return { dentro: true, parede: U.id, motivo: "dentro da parede " + U.id };
+var V = q(P, 1, 0, S, T) && q(P, -1, 0, S, T) && q(P, 0, 1, S, T) && q(P, 0, -1, S, T);
+return V ? { dentro: true, motivo: "cercado por paredes nas quatro direções (cômodo fechado)" } : { dentro: false, motivo: "área externa" };
+}
+function s(O) {
+var P = O && O.terreno, Q = P ? d(P.divisas).filter(function (R) { return d(R.contorno).length >= 3; })[0] : null;
+return Q ? { id: Q.id, contorno: Q.contorno.map(function (R) { return { x: e(R.x, 0), z: e(R.z, 0) }; }) } : null;
+}
+function t(O, P) { var Q = Infinity; for (var R = 0; R < P.length; R++) Q = Math.min(Q, n(O, P[R], P[(R + 1) % P.length])); return Q; }
+function u(O, P) {
+var Q = p(O, P), R = [], S = [];
+Q.forEach(function (T) { var U = T.esp / 2; [T.p1, T.p2].forEach(function (V) { R.push(V.x - U, V.x + U); S.push(V.z - U, V.z + U); }); });
+if (!R.length) return null;
+return { x0: Math.min.apply(null, R), x1: Math.max.apply(null, R), z0: Math.min.apply(null, S), z1: Math.max.apply(null, S), paredes: Q };
+}
+function v(O, P, Q) {
+Q = Q || {};
+var R = Q.parametros || {}, S = p(O, Q), T = e(Q.raio, 0), U = e(Q.afast, l(R, "afastamentoCaixa"));
+var V = s(O), W = l(R, "margemLote"), X = l(R, "folgaParede"), Y = l(R, "sonda"), Z = null, _ = [];
+S.forEach(function ($) {
+var aa = $.p2.x - $.p1.x, ba = $.p2.z - $.p1.z, ca = Math.sqrt(aa * aa + ba * ba), da = { x: aa / ca, z: ba / ca };
+[1, -1].forEach(function (ea) {
+var fa = { x: -da.z * ea, z: da.x * ea };
+var ga = (P.x - $.p1.x) * da.x + (P.z - $.p1.z) * da.z, ha = T + l(R, "pontaParede"), ia = ca - ha;
+if (ia < ha) return;
+var ja = Math.max(ha, Math.min(ia, ga)); if (Math.abs(ga - ja) < 0.10 && ga > 0 && ga < ca) ja = ga;
+var ka = { x: $.p1.x + da.x * ja, z: $.p1.z + da.z * ja };
+var la = { x: ka.x + fa.x * ($.esp / 2 + Y), z: ka.z + fa.z * ($.esp / 2 + Y) };
+if (r(O, la, { paredes: S, parametros: R }).dentro) return;
+var ma = Math.max(U, T + X), na = "padrão: " + U.toFixed(2).replace(".", ",") + " m da face externa";
+if (V) {
+var oa = ma;
+while (ma > T + X + h) { var pa = { x: ka.x + fa.x * ($.esp / 2 + ma), z: ka.z + fa.z * ($.esp / 2 + ma) }; if (m(pa, V.contorno) && t(pa, V.contorno) >= T + W - h) break; ma = g(ma - 0.05); }
+var qa = { x: ka.x + fa.x * ($.esp / 2 + ma), z: ka.z + fa.z * ($.esp / 2 + ma) };
+if (!m(qa, V.contorno)) return;
+na = ma < oa - h ? "lote " + V.id + ": recuada para caber (" + ma.toFixed(2).replace(".", ",") + " m da face)" : "dentro do lote " + V.id;
+}
+var ra = null, sa = T + X;
+for (var ta = ma; ta >= sa - h; ta = g(ta - 0.05)) {
+var ua = { x: g(ka.x + fa.x * ($.esp / 2 + ta)), z: g(ka.z + fa.z * ($.esp / 2 + ta)) };
+if (r(O, ua, { paredes: S, parametros: R }).dentro) continue;
+if (S.some(function (xa) { return n(ua, xa.p1, xa.p2) < xa.esp / 2 + T + X - h; })) continue;
+if (d(Q.evitar).some(function (xa) { return i(xa, ua) < e(xa.r, 0) + T + X - h; })) continue;
+ra = ua; if (ta < ma - h) na = "corredor estreito: " + ta.toFixed(2).replace(".", ",") + " m da face"; ma = ta; break;
+}
+if (!ra) return;
+if (V && t(ra, V.contorno) < Math.max(T, X) - h) return;
+var va = i(P, ka) + Math.abs(ga - ja) + ma * 0.1;
+if ((P.x - ka.x) * fa.x + (P.z - ka.z) * fa.z < -h) va += 0.001;
+var wa = { x: ra.x, z: ra.z, parede: $.id, normal: { x: g(fa.x), z: g(fa.z) }, pe: { x: g(ka.x), z: g(ka.z) }, afast: g(ma), origem: na, custo: va, motivo: "junto à parede externa " + $.id + " (" + na + ")" };
+_.push(wa);
+if (!Z || va < Z.custo - h) Z = wa;
+});
+});
+if (Q.todos) return _.sort(function ($, aa) { return $.custo - aa.custo; });
+return Z;
+}
+function w(O, P, Q, R) {
+var S = Math.max(2, Math.ceil(i(P, Q) / 0.10));
+for (var T = 1; T < S; T++) { var U = T / S, V = { x: P.x + (Q.x - P.x) * U, z: P.z + (Q.z - P.z) * U }; if (r(O, V, R).dentro) return true; }
+return false;
+}
+function x(O) { var P = 0; for (var Q = 1; Q < O.length; Q++) P += i(O[Q - 1], O[Q]); return P; }
+function y(O, P) { return [{ x: O.x0 - P, z: O.z0 - P }, { x: O.x1 + P, z: O.z0 - P }, { x: O.x1 + P, z: O.z1 + P }, { x: O.x0 - P, z: O.z1 + P }]; }
+function z(O, P) {
+var Q = null, R = 0;
+for (var S = 0; S < 4; S++) {
+var T = O[S], U = O[(S + 1) % 4], V = i(T, U), W = V > 0 ? Math.max(0, Math.min(1, ((P.x - T.x) * (U.x - T.x) + (P.z - T.z) * (U.z - T.z)) / (V * V))) : 0;
+var X = { x: T.x + (U.x - T.x) * W, z: T.z + (U.z - T.z) * W }, Y = i(P, X);
+if (!Q || Y < Q.d - h) Q = { d: Y, s: R + W * V, q: X, lado: S };
+R += V;
+}
+return Q;
+}
+function A(O, P, Q, R) {
+var S = [], T = 0;
+for (var U = 0; U < 4; U++) {
+var V = P[U], W = P[(U + 1) % 4], X = i(V, W), Y = X > 0 ? Math.max(0, Math.min(1, ((Q.x - V.x) * (W.x - V.x) + (Q.z - V.z) * (W.z - V.z)) / (X * X))) : 0;
+var Z = { x: V.x + (W.x - V.x) * Y, z: V.z + (W.z - V.z) * Y };
+S.push({ d: i(Q, Z), s: T + Y * X, q: Z, lado: U, cruza: w(O, Q, Z, R) });
+T += X;
+}
+S.sort(function (_, $) { return (_.cruza ? 1 : 0) - ($.cruza ? 1 : 0) || _.d - $.d; });
+return S[0];
+}
+function B(O, P, Q, R) {
+var S = [], T = 0;
+for (var U = 0; U < 4; U++) {
+var V = P[U], W = P[(U + 1) % 4], X = i(V, W), Y = X > 0 ? ((Q.x - V.x) * (W.x - V.x) + (Q.z - V.z) * (W.z - V.z)) / (X * X) : 0;
+if (Y * X > 0.05 && (1 - Y) * X > 0.05) {
+var Z = { x: V.x + (W.x - V.x) * Y, z: V.z + (W.z - V.z) * Y }; if (!w(O, Q, Z, R)) S.push({ s: T + Y * X, q: Z, lado: U, d: i(Q, Z) }); }
+T += X;
+}
+if (!S.length) { var _ = z(P, Q); S.push({ s: _.s, q: _.q, lado: _.lado, d: _.d }); }
+return S;
+}
+function C(O, P, Q, R) {
+var S = 0, T = [0]; for (var U = 0; U < 4; U++) { S += i(O[U], O[(U + 1) % 4]); T.push(S); }
+function V(_) { _ = ((_ % S) + S) % S; for (var $ = 0; $ < 4; $++) if (_ <= T[$ + 1] + h) { var aa = (_ - T[$]) / ((T[$ + 1] - T[$]) || 1); return { x: O[$].x + (O[($ + 1) % 4].x - O[$].x) * aa, z: O[$].z + (O[($ + 1) % 4].z - O[$].z) * aa }; } return O[0]; }
+var W = R > 0 ? ((Q - P) % S + S) % S : ((P - Q) % S + S) % S, X = [V(P)];
+var Y = T.slice(0, 4).map(function (_) { return _; });
+var Z = Y.map(function (_) { return { c: _, k: R > 0 ? ((_ - P) % S + S) % S : ((P - _) % S + S) % S }; }).filter(function (_) { return _.k > h && _.k < W - h; }).sort(function (_, $) { return _.k - $.k; });
+Z.forEach(function (_) { X.push(V(_.c)); });
+X.push(V(Q));
+return { pontos: X, L: W, P: S };
+}
+function D(O, P, Q, R) {
+R = R || {};
+var S = { paredes: p(O, R), parametros: R.parametros };
+var T = Math.abs(P.x - Q.x) < 0.01 || Math.abs(P.z - Q.z) < 0.01;
+function U(ba) { var ca = ba.length, da = ba[ca - 1].x - ba[ca - 2].x, ea = ba[ca - 1].z - ba[ca - 2].z, fa = Math.sqrt(da * da + ea * ea) || 1; return d(R.ocupadas).some(function (ga) { return (da * ga.x + ea * ga.z) / fa > 0.85; }) ? 50 : 0; }
+if (T && !w(O, P, Q, S)) return [P, Q];
+var V = [{ x: Q.x, z: P.z }, { x: P.x, z: Q.z }].map(function (ba) { return [P, ba, Q]; })
+.filter(function (ba) { return !r(O, ba[1], S).dentro && !w(O, ba[0], ba[1], S) && !w(O, ba[1], ba[2], S); })
+.sort(function (ba, ca) { return x(ba) + U(ba) - x(ca) - U(ca); });
+if (V.length) return V[0];
+if (!w(O, P, Q, S)) return [P, Q];
+var W = u(O, S); if (!W) return [P, Q];
+var X = y(W, e(R.afast, l(R.parametros, "afastamentoCaixa"))), Y = z(X, P), Z = z(X, Q);
+var _ = C(X, Y.s, Z.s, 1), $ = C(X, Y.s, Z.s, -1), aa = _.L <= $.L ? _ : $;
+return [P].concat(aa.pontos).concat([Q]).filter(function (ba, ca, da) { return ca === 0 || i(ba, da[ca - 1]) > 0.01; });
+}
+function E(O) { var P = O && O.saidaPonto; return !!P && isFinite(e(P.x, NaN)) && isFinite(e(P.z, NaN)); }
+var F = 0.60;
+function G(O, P) {
+if (!E(P) || O.length < 2) return O;
+var Q = { x: g(e(P.saidaPonto.x, 0)), z: g(e(P.saidaPonto.z, 0)) }, R = O[O.length - 1], S = O[O.length - 2], T = i(R, Q);
+if (T < 0.01) return O;
+var U = i(R, S) || 1, V = Math.abs((Q.x - S.x) * (R.z - S.z) - (Q.z - S.z) * (R.x - S.x)) / U, W = (Q.x - S.x) * (R.x - S.x) + (Q.z - S.z) * (R.z - S.z) > 0;
+if (T < F || (V < 0.05 && W)) { var X = O.slice(0, -1); if (V < 0.05 && W) X.push(Q); else X.push(R); return X; }
+return O.concat([Q]);
+}
+function H(O, P, Q, R) {
+var S = R.parametros || {}, T = ["z0", "x1", "z1", "x0"];
+if (E(S)) return { lado: Y(S.saidaPonto), origem: "a última caixa no lugar que você marcou" };
+if (S.ladoSaida && T.indexOf(S.ladoSaida) >= 0) return { lado: S.ladoSaida, origem: "parâmetro \"lado da rua / saída do esgoto\"" };
+var U = c(), V = U ? d(U.obstaculosDoBim(O, typeof R.avaliarFam === "function" ? R.avaliarFam : null).aberturas).filter(function (ka) { return ka.tipo === "porta"; }) : [], W = p(O, R);
+var X = V.map(function (ka) {
+var la = { x: (ka.p1.x + ka.p2.x) / 2, z: (ka.p1.z + ka.p2.z) / 2 }, ma = ka.p2.x - ka.p1.x, na = ka.p2.z - ka.p1.z, oa = Math.sqrt(ma * ma + na * na) || 1, pa = { x: -na / oa, z: ma / oa }, qa = e(ka.espessura, 0.15) / 2 + l(S, "sonda");
+var ra = !r(O, { x: la.x + pa.x * qa, z: la.z + pa.z * qa }, { paredes: W }).dentro, sa = !r(O, { x: la.x - pa.x * qa, z: la.z - pa.z * qa }, { paredes: W }).dentro;
+return ra !== sa ? la : null;
+}).filter(Boolean);
+function Y(ka) { var la = { z0: Math.abs(ka.z - P.z0), x1: Math.abs(ka.x - P.x1), z1: Math.abs(ka.z - P.z1), x0: Math.abs(ka.x - P.x0) }; return T.slice().sort(function (ma, na) { return la[ma] - la[na]; })[0]; }
+var Z = s(O);
+var _ = Z ? V.filter(function (ka) { var la = { x: (ka.p1.x + ka.p2.x) / 2, z: (ka.p1.z + ka.p2.z) / 2 }; return t(la, Z.contorno) <= e(ka.espessura, 0.15) / 2 + l(S, "tolDivisa"); }) : [];
+if (_.length) return { lado: Y({ x: (_[0].p1.x + _[0].p2.x) / 2, z: (_[0].p1.z + _[0].p2.z) / 2 }), origem: "portão no muro da divisa (" + _[0].id + ")" };
+if (Z) {
+var $ = Z.contorno.map(function (ka) { return ka.x; }), aa = Z.contorno.map(function (ka) { return ka.z; });
+var ba = Math.max.apply(null, $) - Math.min.apply(null, $), ca = Math.max.apply(null, aa) - Math.min.apply(null, aa);
+var da = Math.min(ba, ca), ea = Math.max(ba, ca), fa = ca >= ba ? ["z0", "z1"] : ["x0", "x1"];
+if (da > h && ea >= l(S, "loteProfundo") * da) {
+var ga = X.filter(function (ka) { return fa.indexOf(Y(ka)) < 0 && t(ka, Z.contorno) <= l(S, "portaNaDivisa") + h; });
+if (!ga.length) {
+var ha = X.length ? Y(X[0]) : null;
+if (ha && fa.indexOf(ha) >= 0) return { lado: ha, origem: "porta de entrada na testada do lote", pendente: true };
+if (fa.indexOf("z1") >= 0) return { lado: "z1", origem: "lote profundo: a rua na testada, embaixo na planta (convenção RA)", pendente: true };
+} else return { lado: Y(ga[0]), origem: "porta de entrada na divisa lateral (lote de esquina?): confirme o lado da rua", pendente: true };
+}
+}
+if (X.length) return { lado: Y(X[0]), origem: "porta de entrada na parede externa" };
+var ia = {}; Q.forEach(function (ka) { var la = Y(ka); ia[la] = (ia[la] || 0) + 1; });
+var ja = T.slice().sort(function (ka, la) { return (ia[la] || 0) - (ia[ka] || 0); })[0];
+return { lado: ja, origem: "sem porta externa nem frente informada: o lado com mais saídas", pendente: true };
+}
+function I(O, P, Q) {
+Q = Q || {};
+var R = Q.parametros || {}, S = s(O); if (!S) return null;
+var T = Q.paredes || p(O, Q), U = e(Q.raio, 0), V = l(R, "folgaParede"), W = U + l(R, "margemLote");
+var X = S.contorno.map(function (wa) { return wa.x; }), Y = S.contorno.map(function (wa) { return wa.z; });
+var Z = { x0: Math.min.apply(null, X), x1: Math.max.apply(null, X), z0: Math.min.apply(null, Y), z1: Math.max.apply(null, Y) };
+var _ = P === "z0" || P === "z1";
+var $ = Z[P], aa = _ ? (P === "z1" ? Z.z0 : Z.z1) : (P === "x1" ? Z.x0 : Z.x1), ba = $ > aa ? 1 : -1;
+var ca = _ ? [{ lado: "x0", div: Z.x0, s: 1 }, { lado: "x1", div: Z.x1, s: -1 }] : [{ lado: "z0", div: Z.z0, s: 1 }, { lado: "z1", div: Z.z1, s: -1 }];
+var da = _ ? Z.x1 - Z.x0 : Z.z1 - Z.z0, ea = l(R, "passoFaixa"), fa = l(R, "amostraFaixa");
+var ga = aa + ba * W, ha = $ - ba * W, ia = Math.floor(Math.abs(ha - ga) / fa + h);
+if (ia < 2) return null;
+function ja(wa, xa) { return _ ? { x: wa, z: xa } : { x: xa, z: wa }; }
+var ka = u(O, { paredes: T }); if (!ka) return null;
+var la = _ ? ka.z0 : ka.x0, ma = _ ? ka.z1 : ka.x1, na = -1, oa = -1;
+for (var pa = 0; pa <= ia; pa++) { var qa = ga + ba * fa * pa; if (qa >= la - h && qa <= ma + h) { if (na < 0) na = pa; oa = pa; } }
+if (na < 0) return null;
+function ra(wa) {
+if (!m(wa, S.contorno)) return false;
+if (T.some(function (xa) { return n(wa, xa.p1, xa.p2) < xa.esp / 2 + U + V - h; })) return false;
+return !r(O, wa, { paredes: T, parametros: R }).dentro;
+}
+var sa = null, ta = {};
+ca.forEach(function (wa) {
+for (var xa = W; xa <= Math.min(l(R, "faixaMax"), da / 2) + h; xa = g(xa + ea)) {
+var ya = wa.div + wa.s * xa, za = 0, Aa = -1, Ba = null;
+for (var Ca = 0; Ca <= ia + 1; Ca++) {
+var Da = Ca >= na && Ca <= oa && ra(ja(ya, ga + ba * fa * Ca));
+if (Da) { if (Aa < 0) Aa = Ca; continue; }
+if (Aa >= 0) {
+var Ea = Ca - 1, Fa = Aa <= na, Ga = Ea >= oa, Ha = (Ea - Aa) * fa;
+if ((!Fa || Ga) && (!Ba || Ha > Ba.comp + h)) Ba = { comp: Ha, de: ga + ba * fa * Aa, ate: ga + ba * fa * Ea };
+Aa = -1;
+}
+}
+if (!Ba || Ba.comp < l(R, "passagemMin") - h) continue;
+(ta[wa.lado] = ta[wa.lado] || []).push({ c: xa, u: g(ya), comp: Ba.comp, de: Ba.de, ate: Ba.ate });
+if (!sa || Ba.comp > sa.comp + h) sa = { lado: wa.lado, comp: Ba.comp };
+}
+});
+if (!sa) return null;
+var ua = ta[sa.lado].filter(function (wa) { return wa.comp >= sa.comp - h; }), va = ua[Math.floor((ua.length - 1) / 2)];
+return { lado: sa.lado, eixo: va.u, recuo: g(va.c), comprimento: g(va.comp), de: g(va.de), ate: g(va.ate), porZ: _, tFrente: g(ha), tFundo: g(ga), sT: ba };
+}
+function J(O, P, Q) {
+var R = Math.max(2, Math.ceil(i(P, Q) / 0.10)), S = {}, T = [];
+for (var U = 0; U <= R; U++) {
+var V = { x: P.x + (Q.x - P.x) * U / R, z: P.z + (Q.z - P.z) * U / R };
+d(O && O.ambientes).forEach(function (W) { if (W && W.calc && d(W.calc.contorno).length >= 3 && !S[W.id] && m(V, W.calc.contorno)) { S[W.id] = 1; T.push(W.nome || W.id); } });
+}
+return T;
+}
+function K(O, P, Q) {
+Q = Q || {};
+var R = Q.parametros || {}, S = { paredes: p(O, Q), parametros: R }, T = u(O, S), U = [];
+if (!T || !d(P).length) return null;
+var V = e(Q.afast, l(R, "afastamentoCaixa")), W = s(O);
+if (W) {
+var X = e(Q.raio, 0);
+var Y = function (sa) { return !m(sa, W.contorno) || t(sa, W.contorno) < X + l(R, "margemLote") - h; };
+while (V > X + l(R, "folgaParede") + h && y(T, V).some(Y)) V = g(V - 0.05);
+if (y(T, V).some(Y)) {
+var Z = H(O, T, P, Q), _ = I(O, Z.lado, { parametros: R, raio: X, paredes: S.paredes });
+if (_) {
+var $ = d(Q.aparelhos).length ? d(Q.aparelhos) : d(P);
+var aa = $.map(function (sa) { return _.porZ ? e(sa.z, 0) : e(sa.x, 0); });
+var ba = aa.length ? (_.sT > 0 ? Math.min.apply(null, aa) : Math.max.apply(null, aa)) : _.tFundo;
+ba = _.sT > 0 ? Math.max(_.tFundo, Math.min(ba, _.tFrente - 1)) : Math.min(_.tFundo, Math.max(ba, _.tFrente + 1));
+var ca = _.porZ ? { x: _.eixo, z: g(ba) } : { x: g(ba), z: _.eixo }, da = _.porZ ? { x: _.eixo, z: _.tFrente } : { x: _.tFrente, z: _.eixo };
+var ea = J(O, ca, da);
+var fa = [{ chave: "implantacao.passagem_lateral", motivo: "a edificação ocupa o lote: o coletor vai pela passagem lateral (lado " + _.lado + ", eixo a " + j(_.recuo) + " m da divisa; faixa livre de " + j(_.comprimento) + " m) até a frente" +
+(ea.length ? " e passa SOB O PISO de " + ea.join(", ") + " — tubo enterrado sob o contrapiso, caixas de inspeção com tampa no piso acabado desses cômodos (NBR 8160 4.2.6.2): confirme com o projetista" : "") }];
+if (Z.pendente) fa.push({ chave: "implantacao.saida", motivo: "saída da rede: " + Z.origem + " — informe o \"lado da rua / saída do esgoto\" no Traçar automaticamente" });
+var ga = G([ca, da], R); return { pontos: ga, saida: ga[ga.length - 1], lado: Z.lado, origemSaida: Z.origem, afast: _.recuo, lateral: true, passagem: _, sobComodos: ea, pendencias: fa };
+}
+return { pontos: null, semRecuo: true, pendencias: [{ chave: "implantacao.sem_recuo", motivo: "a edificação ocupa o lote de divisa a divisa: não há recuo em volta para o coletor proposto nem passagem lateral livre — desenhe a linha da rede (Instalações › Linha da rede) pelo caminho da obra (corredor lateral até a frente)" }] };
+}
+}
+var ha = y(T, V), ia = H(O, T, P, Q);
+var ja = { z0: 0, x1: 1, z1: 2, x0: 3 }[ia.lado], ka = ha[ja], la = ha[(ja + 1) % 4];
+var ma = C(ha, 0, 0, 1).P, na = P.map(function (sa) { return B(O, ha, sa, S); });
+var oa = [ka, la, { x: (ka.x + la.x) / 2, z: (ka.z + la.z) / 2 }].map(function (sa) { return z(ha, sa).s; });
+if (E(R)) oa = [z(ha, R.saidaPonto).s];
+else na.forEach(function (sa) { sa.forEach(function (ta) { if (ta.lado === ja) oa.push(ta.s); }); });
+var pa = null;
+oa.forEach(function (sa) {
+[1, -1].forEach(function (ta) {
+var ua = 0, va = true;
+na.forEach(function (ya) { var za = null; ya.forEach(function (Aa) { var Ba = ta > 0 ? ((sa - Aa.s) % ma + ma) % ma : ((Aa.s - sa) % ma + ma) % ma; if (za == null || Ba < za) za = Ba; }); if (za == null) va = false; else ua = Math.max(ua, za); });
+if (!va) return;
+var wa = ta > 0 ? sa - ua : sa + ua, xa = C(ha, wa, sa, ta);
+if (!pa || ua < pa.Lc - 0.01) { xa.Lc = ua; pa = xa; }
+});
+});
+var qa = pa.pontos[pa.pontos.length - 1];
+var ra = pa.pontos.map(function (sa) { return { x: g(sa.x), z: g(sa.z) }; }).filter(function (sa, ta, ua) { return ta === 0 || i(sa, ua[ta - 1]) > 0.01; });
+if (ra.length < 2) ra = [{ x: g(qa.x), z: g(qa.z) }, { x: g(qa.x + (la.x - ka.x) * 0.05), z: g(qa.z + (la.z - ka.z) * 0.05) }];
+ra = G(ra, R);
+if (ia.pendente) U.push({ chave: "implantacao.saida", motivo: "saída da rede: " + ia.origem + " — confirme o lado da rua (frente do lote) e a posição do coletor público (a caixa de inspeção geral fica perto da frente; NBR 8160 4.2.6.2)" });
+return { pontos: ra, saida: ra[ra.length - 1], lado: ia.lado, origemSaida: ia.origem, afast: V, pendencias: U };
+}
+function L(O) { var P = JSON.stringify(d(O).map(function (S) { return [Math.round(e(S.x, 0) * 10000), Math.round(e(S.z, 0) * 10000)]; })), Q = 5381, R; for (R = 0; R < P.length; R++) Q = ((Q << 5) + Q + P.charCodeAt(R)) | 0; return String(Q); }
+function M(O, P, Q) {
+Q = Q || {};
+var R = Q.parametros || {};
+if (R.redeAutomatica === false) return { op: null, motivo: "rede automática desligada" };
+if (d(O && O.hidRedes).length) return { op: null, motivo: "o modelo já tem linha da rede" };
+var S = d(O && O.instalacoes && O.instalacoes.pecas).some(function (Y) { return Y.peca === "caixa_inspecao"; }) ||
+d(O && O.familias).some(function (Y) { return /caixa-inspecao/.test(String(Y.famId)); });
+if (S) return { op: null, motivo: "o modelo já tem caixa de inspeção do usuário" };
+var T = e(Q.raio, 0), U = d(P).map(function (Y) { var Z = v(O, { x: e(Y.x, 0), z: e(Y.z, 0) }, { raio: T, parametros: R }); return Z ? { x: Z.x, z: Z.z } : null; }).filter(Boolean);
+if (!U.length && !s(O)) return { op: null, motivo: "sem parede externa perto dos aparelhos" };
+var V = d(P).map(function (Y) { return { x: e(Y.x, 0), z: e(Y.z, 0) }; });
+var W = K(O, U.length ? U : V, { raio: T, parametros: R, aparelhos: V, avaliarFam: Q.avaliarFam });
+if (!W) return { op: null, motivo: "sem paredes para achar o recuo" };
+if (W.semRecuo) return { op: null, motivo: W.pendencias[0].motivo, linha: W };
+var X = { op: "hidRede", id: Q.id || "rede-auto", pontos: W.pontos, baldrame: Q.baldrame || "por_baixo", auto: true };
+X.autoSig = L(X.pontos);
+if (W.lateral) X.lateral = true;
+return { op: X, linha: W,
+motivo: W.lateral ? "eixo do coletor pela passagem lateral (lado " + W.passagem.lado + ", a " + j(W.afast) + " m da divisa), reto até a frente, saída no lado " + W.lado + " (" + W.origemSaida + ")"
+: "eixo do coletor pela área externa, a " + W.afast.toFixed(2).replace(".", ",") + " m das paredes externas, saída no lado " + W.lado + " (" + W.origemSaida + ")" };
+}
+var N = { VERSAO: 1, redeProposta: M, assinaturaLinha: L, GEO_IMP: k, dentro: r, posicaoExterna: v, caminhoExterno: D, linhaRede: K, contorno: u, lote: s,
+_int: { passagemLateral: I, comodosNoCaminho: J, projAnelExterno: A, dentroPoli: m, paredes: p, anel: y, trechoAnel: C, projAnel: z, cruzaDentro: w, ladoFrente: H } };
+a.HidImplantacao = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

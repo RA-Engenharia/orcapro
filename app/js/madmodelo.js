@@ -1,1322 +1,1151 @@
-/* =====================================================================
- * madmodelo.js — MODELO ANALÍTICO da estrutura de madeira para o CYPE 3D
- * (motor PURO, ES5, sem DOM, Node-testável). É o port de
- * gerar_modelo_V18.py (quiosque de referência, emissão R03, 12/10/2026): a mesma
- * fonte de peças que gera o Revit e o IFC gera nós, barras, apoios, placas,
- * cargas e os arquivos de texto de importação do CYPE 3D. Nada se modela à
- * mão no CYPE. O teste tools/test-mad-modelo.js roda o JS sobre as MESMAS
- * entradas do Python e exige os mesmos números — se mudar algo aqui, a
- * prova diz o que mudou.
- *
- * REGRAS DE MODELAGEM (cada uma com o porquê — texto idêntico ao campo
- * "regras" do modelo_V18.json, ver MadModelo.REGRAS):
- *  1. Peça horizontal = barra no EIXO da peça; pilar composto 4×(7×7) = uma
- *     barra no centro, S-140×140 (mesma área); peças "dupla" lado a lado =
- *     uma barra com b somado.
- *  2. Peça apoiada EM CIMA de outra (folga entre faces ≤ 5 cm) = barra
- *     vertical curta LIG_ROT, rotulada do lado da de baixo (o barrote é
- *     contínuo sobre a VP mas não torce a VP: tirefond inclinado não
- *     transmite momento).
- *  3. Ponta de peça na LATERAL de outra no mesmo nível = conector curto
- *     LIG_ROT do eixo da que recebe até a ponta, rotulado do lado dela.
- *  4. Cobertura no pilar composto = ligação RÍGIDA (nó comum; a favor do
- *     pilar). Barrote da fila no pilar = rotulado (regra 3).
- *  5. Apoio no pilarete: nó engastado no topo do concreto (cota ÚNICA, para
- *     o CYPECAD importar) e barra curta até o eixo da VP em GARFO (só o
- *     giro de flexão da VP livre; torção presa — rótula nos 2 planos fazia
- *     a viga rolar no R02). Pé do pilar = rótula.
- *  6. Parede de wood frame = PLACA por trecho cheio (sem vão de porta,
- *     b ≥ h/4), entre o dormente e a guia superior, com o E da rigidez da
- *     chapa pregada; peso ≈ 0 (o peso da parede vai como CP no dormente).
- *  7. Nós a menos de 1 cm viram um (barras de 4–17 mm não se clicam no CYPE).
- *
- * DIFERENÇAS PYTHON × JS que este port trata de propósito (cada uma foi
- * a causa possível de um número diferente):
- *  · round() do Python 3 é meio-para-o-par sobre o valor exato do double
- *    (pyRound/pyFixed); toFixed do JS arredonda o empate para cima.
- *  · "%g" e "%.nf" do Python (pyG/pyFixed), inclusive "-0.0000".
- *  · np.mean/np.sum fazem soma pairwise em blocos de 8 (npSoma).
- *  · np.linspace, // de float (pyFloorDiv), ordenação de tuplas.
- *  · dict em ordem de inserção: aqui, objetos com chaves não numéricas
- *    ou Map; "ordena igual" onde o Python usa sorted().
- *  · nenhuma entrada é modificada (o Python marca grupo_cype nas peças).
- *
- * ENTRADAS (objetos já carregados):
- *   fonte  = madeira_quiosque.json  (pecas[], piso_pw.niveis)
- *   opcoes.sobreposicao = v18_sobreposicao.json (pilaretes_v18[])
- *   opcoes.calcPiso     = calc_piso_v18.json (cargas_area_barrotes, paredes)
- *   opcoes.cargasCype   = cargas_cype.json  (cobertura_g_kN_m2, parede_kN_por_parcela)
- *   opcoes.ventoParedes = vento_paredes.json (q_kPa, Ca)
- *   opcoes.obra         = MadModelo.QUIOSQUE (o que é específico da obra)
- *   + tolerâncias com o default do Python: tolNo, tolSeg, folgaApoio,
- *     hParede, rPilar, scCob, ventoBorda, ventoPilar, prefixoArquivo.
- * SAÍDA: { modelo, placas, ops, balanco, hipoteses, textosCype, log, resumo }
- *   modelo = o modelo_V18.json; placas = lista do placas_V18.json;
- *   ops = ops_cargas_V18.json.ops; balanco = balanco_kN;
- *   textosCype = { "c3d_V18_<ETIQ>.txt": texto (CRLF, para gravar em latin-1) }.
- *
- * UNIDADES: m, kN, kPa. z = 0 no piso acabado.
- * Teste: node tools/test-mad-modelo.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var MadModelo = {};
-
-  /* ==================== BLOCO QUIOSQUE ====================
-   * Tudo o que é específico da obra quiosque de referência (nomes, eixos, exceções
-   * de painel, premissas do travamento). Para outra obra vira parâmetro:
-   * passe outro objeto em opcoes.obra. O que está fora deste bloco é regra
-   * geral de geometria. */
-  MadModelo.QUIOSQUE = {
-    sistema: "madeira V18 (revit_madeira): x ao longo do quiosque, y transversal, z = 0 no piso acabado (+17,5)",
-    fonte: "madeira_quiosque.json + v18_sobreposicao.json + calc_piso_v18.json (08/10/2026)",
-    chaveNivelApoio: "topo_concreto",          // piso_pw.niveis: −0,66 — cota única dos apoios
-    chavePilaretes: "pilaretes_v18",           // sobreposição: lista dos pilaretes de concreto
-    // verga 2×5×20 da frente do bar (V18): vence o vão do balcão -> família VERGA
-    vergaFrenteBar: { grupo: "WF_VERGA", nomeContem: "frente do bar", grupoCype: "VERGA" },
-    // painéis que não travam (nome da peça tem de bater em PN-nn ou "painel de wood frame nn")
-    semTravar: { "14": "frente do bar aberta acima do peitoril (V18)" },
-    // 08/10/2026: cobertura de baixo (z < 3,0) e de cima caem uma sobre a outra em planta; o motor de cargas
-    // seleciona por clique EM PLANTA — nível de baixo = etiqueta própria (COBINF), como no R02
-    cotaCobInf: 3.0,
-    chaveCobInterna: "coberturas internas dos blocos (apoiadas nas paredes)",   // cargas_cype.parede_kN_por_parcela
-    hipoteses: { CP: 1, SCpiso: 2, SCcob: 3, V1: 4, V2: 5, V3: 6, V4: 7 },
-    // grupo da fonte -> família da etiqueta (grupo ausente = não é barra: o peso vai como carga)
-    familia: { PISO_VIGA: "VP", PISO_BARROTE: "BAR", PISO_REQUADRO: "BAR", PISO_TESTEIRA: "TEST", PISO_DORMENTE: "DORM",
-               COB_INF_VIGA: "COB", COB_INF_BLOQ: "COB", COB_SUP_VIGA: "COB", FORRO_BARROTE: "FORRO", WF_GUIA_SUP: "GUIA", VERGA: "VERGA" },
-    material: { Tatajuba: ["Dicotiledônea C40, 2ª categoria", 1000.0], Pinus: ["Conífera C25", 600.0] },
-    // quem recebe num encontro de topo (08/10/2026: "maior seção recebe" pendurou a guia do PN-12 na verga da frente do bar)
-    prioridade: { VP: 6, GUIA: 5, DORM: 5, BAR: 4, COB: 4, VERGA: 3, FORRO: 3, TEST: 2 },
-    // premissas do travamento por painel de wood frame (port de paineis_travamento.py; Johansen só entra pelo Kser)
-    travamento: {
-      S: 0.16, B_CHAPA: 1.20, T_CHAPA: 11.0, G_CHAPA: 500.0, D: 2.4, LP: 38.1, RHO_M_MAD: 420.0, RED_RIGIDEZ: 0.50,
-      PREGO_REF: [2.7, 48.3],
-      // painel: [faces, s_perímetro_m, (prego d, l)?]
-      REFORCO: {
-        "01": [2, 0.050],
-        "11": [2, 0.040, [3.4, 55.2]],
-        "09": [2, 0.075],
-        "02": [2, 0.075],
-        "10": [2, 0.075]
-      }
-    }
-  };
-
-  /* texto do campo "regras" do modelo_V18.json */
-  MadModelo.REGRAS = [
-    "(cada uma com o porquê):",
-    " 1. Peça horizontal = barra no EIXO da peça (z do eixo); pilar composto 4×(7×7) = uma barra no centro do conjunto, S-140×140",
-    "    (mesma área, como no R01). Peças \"dupla\" lado a lado (mesmo grupo, paralelas, encostadas) = uma barra com b somado.",
-    " 2. Peça apoiada EM CIMA de outra (folga entre faces ≤ 5 cm — o Painel Wall de 4 cm fica entre o dormente e o barrote) = barra",
-    "    vertical curta (etiqueta LIG_ROT) do eixo da de baixo ao eixo da de cima, rotulada do lado da de baixo: o barrote é contínuo",
-    "    sobre a VP mas não torce a VP (tirefond inclinado L10 não transmite momento).",
-    " 3. Ponta de peça encostada na LATERAL de outra no mesmo nível (cantoneira L08/L14/L15, tirefond L04, requadro, testeira) =",
-    "    conector curto (LIG_ROT) do eixo da que recebe até a ponta, rotulado do lado da que recebe.",
-    " 4. Cobertura no pilar composto (L03: viga no vão do pilar, barras M10 atravessando) = ligação RÍGIDA (LIG_RIG) — mesma premissa",
-    "    do R01/R02 (pórtico; a favor do pilar). Barrote da fila no pilar (L15, cantoneiras) = rotulado (regra 3).",
-    " 5. Apoio da madeira no pilarete: nó engastado no topo do concreto (−0,66, cota ÚNICA para o CYPECAD importar) e barra curta até o",
-    "    eixo da VP em GARFO (só o giro de flexão da VP livre; torção presa — rótula nos 2 planos fazia a viga rolar no R02).",
-    "    Pé do pilar (L01, uma barra M16 colada) = rótula (LIG_ROT do apoio até −0,62).",
-    " 6. Parede de wood frame = PLACA por trecho cheio (sem vão de porta, b ≥ h/4), entre o eixo do dormente e o da guia superior,",
-    "    material genérico com E da rigidez da chapa pregada (paineis_travamento.k_trecho, mesma fórmula do R01: placas_travamento.py);",
-    "    peso ≈ 0 (o peso da parede vai como CP no dormente — calc_piso_v18 \"paredes\").",
-    " 7. Nós a menos de 1 cm viram um (barras de 4–17 mm do R02 não se clicam no CYPE)."
-  ].join("\n");
-
-  var DEFAULTS = {
-    tolNo: 0.01,                 // nós a menos de 1 cm viram um
-    tolSeg: 0.04,                // nós da mesma barra a menos de 4 cm = um (barra curta não se clica)
-    folgaApoio: 0.05,            // face a face (Painel Wall 40 mm entre dormente e barrote)
-    hParede: 2.45,               // guia inferior (0,025) ao topo da guia superior (2,475)
-    rPilar: 0.105,               // meia seção do pilar composto (raio de captura da cobertura)
-    scCob: 0.50,                 // kN/m² — NBR 6120:2019 6.4
-    ventoBorda: 0.725,           // kN/m (R00/R01)
-    ventoPilar: 0.343,           // kN/m (R00/R01)
-    prefixoArquivo: "c3d_V18_",
-    /* Lado da rótula da LIG_ROT VERTICAL (peça apoiada em cima de outra). A regra 2 manda "do lado da de BAIXO" (o barrote
-     * é contínuo sobre a VP mas não a torce). O gerar_modelo_V18.py criava a ligação com i = peça de CIMA e rotulava o nó i
-     * — contra a própria regra. Achado em 12/10/2026 pela casca do madanalise: com a rótula embaixo os 73 pilaretes ficam a
-     * < 10 % do CYPE 3D; com ela em cima, 46 de 73. "cima" só existe para a regressão contra o Python emitido. */
-    rotulaVertical: "baixo",
-    /* Barrote do piso apoiado em cima de VP: GARFO no barrote (só o giro de flexão livre, torção travada) no lugar da rótula
-     * nos 2 planos. Com a rótula, o barrote que só se apoia em VPs (ducha, 16×20) girava solto em torno do próprio eixo:
-     * mecanismo no autovalor com Kg de todas as barras e 42 rótulas trocadas à mão no CYPE 3D R04. Na obra o Painel Wall
-     * parafusado e os bloqueadores travam essa torção. Decisão do RT 13/10/2026. Só vale com rotulaVertical "baixo". */
-    garfoBarrote: true
-  };
-
-  /* ==================== helpers Python × JS ==================== */
-
-  /** "%.nf" do Python (meio-para-o-par no valor exato do double; "-0.0000" para -0) */
-  function pyFixed(x, n) {
-    if (!isFinite(x)) { return String(x); }
-    var neg = x < 0 || (x === 0 && 1 / x < 0);
-    var ax = Math.abs(x);
-    var s = ax.toFixed(n);                       // exato; o empate vai para cima
-    var ext = ax.toFixed(Math.min(100, n + 40));
-    var ponto = ext.indexOf(".");
-    var frac = ext.slice(ponto + 1);
-    var cauda = frac.slice(n);
-    if (cauda.length && cauda.charAt(0) === "5" && /^50*$/.test(cauda)) {     // empate exato: par
-      var t = ext.slice(0, ponto + 1 + n);
-      if (n === 0) { t = ext.slice(0, ponto); }
-      var ult = t.charAt(t.length - 1);
-      if ((parseInt(ult, 10) % 2) === 0) { s = t; }
-    }
-    return (neg ? "-" : "") + s;
-  }
-  /** round(x, n) do Python 3 */
-  function pyRound(x, n) {
-    if (x === 0) { return x; }
-    return parseFloat(pyFixed(x, n));
-  }
-  /** "%g" do Python (6 algarismos significativos; faixa usual de dimensões em cm) */
-  function pyG(x) {
-    if (x === 0) { return "0"; }
-    var e = parseInt(x.toExponential(5).split("e")[1], 10);
-    if (e < -4 || e >= 6) {
-      var m = x.toExponential(5).split("e");
-      var mant = m[0].indexOf(".") >= 0 ? m[0].replace(/0+$/, "").replace(/\.$/, "") : m[0];
-      var ee = parseInt(m[1], 10);
-      return mant + "e" + (ee < 0 ? "-" : "+") + (Math.abs(ee) < 10 ? "0" : "") + Math.abs(ee);
-    }
-    var s = x.toPrecision(6);
-    if (s.indexOf(".") >= 0) { s = s.replace(/0+$/, "").replace(/\.$/, ""); }
-    return s;
-  }
-  /** a // b de float do Python */
-  function pyFloorDiv(vx, wx) {
-    var mod = vx % wx;
-    var div = (vx - mod) / wx;
-    if (mod !== 0 && ((wx < 0) !== (mod < 0))) { div -= 1; }
-    var fl;
-    if (div !== 0) {
-      fl = Math.floor(div);
-      if (div - fl > 0.5) { fl += 1; }
-    } else {
-      fl = 0;
-    }
-    return fl;
-  }
-  /** soma de np.add.reduce em float64 contíguo (pairwise com 8 acumuladores; n < 8 = laço simples) */
-  function npSoma(a) {
-    var n = a.length, i, j, res;
-    if (n < 8) {
-      res = 0;
-      for (i = 0; i < n; i++) { res += a[i]; }
-      return res;
-    }
-    if (n <= 128) {
-      var r = [];
-      for (j = 0; j < 8; j++) { r[j] = a[j]; }
-      for (i = 8; i < n - (n % 8); i += 8) {
-        for (j = 0; j < 8; j++) { r[j] += a[i + j]; }
-      }
-      res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-      for (; i < n; i++) { res += a[i]; }
-      return res;
-    }
-    var n2 = n >> 1; n2 -= n2 % 8;
-    return npSoma(a.slice(0, n2)) + npSoma(a.slice(n2));
-  }
-  function npMedia(a) { return npSoma(a) / a.length; }
-  /** np.linspace(lo, hi, num) */
-  function npLinspace(lo, hi, num) {
-    var div = num - 1, delta = hi - lo, step = delta / div, y = [], i;
-    for (i = 0; i < num; i++) { y.push(step === 0 ? (i / div) * delta + lo : i * step + lo); }
-    y[num - 1] = hi;
-    return y;
-  }
-  function soma(a) { var s = 0, i; for (i = 0; i < a.length; i++) { s += a[i]; } return s; }   // sum() do Python
-  function minimo(a) { var m = a[0], i; for (i = 1; i < a.length; i++) { if (a[i] < m) { m = a[i]; } } return m; }
-  function maximo(a) { var m = a[0], i; for (i = 1; i < a.length; i++) { if (a[i] > m) { m = a[i]; } } return m; }
-  function clamp(x, a, b) { return Math.min(Math.max(x, a), b); }   // min(max(x, a), b)
-  function ceil(x) { return Math.ceil(x); }
-  function ordNum(a) { return a.slice().sort(function (p, q) { return p - q; }); }
-  function pyRepr(s) {
-    if (typeof s === "number") { return String(s); }
-    var asp = s.indexOf("'") >= 0 && s.indexOf("\"") < 0 ? "\"" : "'";
-    return asp + s.replace(/\\/g, "\\\\").replace(new RegExp(asp, "g"), "\\" + asp) + asp;
-  }
-  function reprDict(ob) {
-    var ps = [], k;
-    for (k in ob) { if (Object.prototype.hasOwnProperty.call(ob, k)) { ps.push(pyRepr(k) + ": " + ob[k]); } }
-    return "{" + ps.join(", ") + "}";
-  }
-
-  /* ---- vetores 3D / 2D (como np.array float) ---- */
-  function sub(a, b) { var r = [], i; for (i = 0; i < a.length; i++) { r.push(a[i] - b[i]); } return r; }
-  function add(a, b) { var r = [], i; for (i = 0; i < a.length; i++) { r.push(a[i] + b[i]); } return r; }
-  function mul(a, k) { var r = [], i; for (i = 0; i < a.length; i++) { r.push(a[i] * k); } return r; }
-  function dot(a, b) { var s = 0, i; for (i = 0; i < a.length; i++) { s += a[i] * b[i]; } return s; }
-  function norm(a) { return Math.sqrt(dot(a, a)); }
-  function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function cross2(a, b) { return a[0] * b[1] - a[1] * b[0]; }
-  function r4(x) { var r = [], i; for (i = 0; i < x.length; i++) { r.push(pyRound(x[i], 4)); } return r; }
-  function xy(a) { return [a[0], a[1]]; }
-
-  /* ---- travamento (port de paineis_travamento.py: só o que o modelo usa) ---- */
-  function criarTravamento(T) {
-    var KSER = Math.pow(T.RHO_M_MAD, 1.5) * Math.pow(T.D, 0.8) / 30.0;
-    function kserPrego(d) { return Math.pow(T.RHO_M_MAD, 1.5) * Math.pow(d, 0.8) / 30.0; }
-    var KSER_REF = kserPrego(T.PREGO_REF[0]);
-    function kChapa(b, h, s, kser) {
-      var sx2 = b * b / s * (b / 6 + h / 2);
-      var sy2 = h * h / s * (b / 2 + h / 6);
-      var kp = kser * sx2 * sy2 / ((sx2 + sy2) * h * h);
-      var kg = T.G_CHAPA * T.T_CHAPA * (b * 1000) / (h * 1000);
-      return 1.0 / (1.0 / kp + 1.0 / kg);
-    }
-    function kTrecho(b, h, s, faces, kser) {
-      var n = pyFloorDiv(b, T.B_CHAPA), resto = b - n * T.B_CHAPA;
-      var k = n * kChapa(T.B_CHAPA, h, s, kser);
-      if (resto > 0.05) { k += kChapa(resto, h, s, kser); }
-      return k * T.RED_RIGIDEZ * faces;
-    }
-    return { S: T.S, REFORCO: T.REFORCO, KSER: KSER, KSER_REF: KSER_REF, kserPrego: kserPrego, kTrecho: kTrecho };
-  }
-
-  /* ==================== o gerador ==================== */
-  MadModelo.gerar = function (fonte, opcoes) {
-    opcoes = opcoes || {};
-    var k0, O = {};
-    for (k0 in DEFAULTS) { O[k0] = (opcoes[k0] !== undefined) ? opcoes[k0] : DEFAULTS[k0]; }
-    var Q = opcoes.obra || MadModelo.QUIOSQUE;
-    var SOB = opcoes.sobreposicao, CALC = opcoes.calcPiso, CC = opcoes.cargasCype, VPAR = opcoes.ventoParedes;
-    if (!fonte || !fonte.pecas || !SOB || !CALC || !CC || !VPAR) {
-      throw new Error("MadModelo.gerar: faltam fonte.pecas, opcoes.sobreposicao, calcPiso, cargasCype ou ventoParedes");
-    }
-    if (O.rotulaVertical !== "baixo" && O.rotulaVertical !== "cima") throw new Error("MadModelo.gerar: rotulaVertical deve ser \"baixo\" ou \"cima\"");
-    var PT = criarTravamento(Q.travamento);
-    var TOL_NO = O.tolNo, TOL_SEG = O.tolSeg, FOLGA_APOIO = O.folgaApoio, H_PAREDE = O.hParede, R_PIL = O.rPilar;
-    var Z_APOIO = fonte.piso_pw.niveis[Q.chaveNivelApoio];
-    var Q_VENTO = VPAR.q_kPa, CA_PAREDE = VPAR.Ca;
-    var G_COB = CC.cobertura_g_kN_m2, SC_COB = O.scCob;
-    var G_COB_INTERNA = CC.parede_kN_por_parcela[Q.chaveCobInterna];
-    var VENTO_BORDA = O.ventoBorda, VENTO_PILAR = O.ventoPilar;
-    var HIP = Q.hipoteses;
-    var VENTOS = [["V1", [1.0, 0, 0]], ["V2", [-1.0, 0, 0]], ["V3", [0, 1.0, 0]], ["V4", [0, -1.0, 0]]];
-    var FAMILIA = Q.familia, MATERIAL = Q.material, PRIO = Q.prioridade;
-    var avisos = [];
-    var log = [];
-
-    /* ---------------------------------------------- 1. barras-peça */
-    function Membro(mid, grupo, fam, a, b, larg, alt, esp, ids, nome) {
-      this.id = mid; this.grupo = grupo; this.fam = fam;
-      this.a = a.slice(); this.b = b.slice();
-      this.L = norm(sub(this.b, this.a));
-      this.u = [(this.b[0] - this.a[0]) / this.L, (this.b[1] - this.a[1]) / this.L, (this.b[2] - this.a[2]) / this.L];
-      this.hw = larg / 2.0; this.hv = alt / 2.0;
-      this.larg = larg; this.alt = alt; this.esp = esp; this.ids = ids; this.nome = nome;
-      this.pts = [0.0, this.L];
-    }
-    Membro.prototype.P = function (s) { return [this.a[0] + this.u[0] * s, this.a[1] + this.u[1] * s, this.a[2] + this.u[2] * s]; };
-    Membro.prototype.s_de = function (p) { return dot(sub(p, this.a), this.u); };
-    Membro.prototype.z = function (s) { return this.P(s)[2]; };
-    Membro.prototype.horizontal = function () { return Math.abs(this.u[2]) < 0.3; };
-    Membro.prototype.etiq = function () {
-      if (this.fam === "PILAR") { return "PILAR"; }
-      if (this.fam === "COB" && (this.a[2] + this.u[2] * this.L / 2) < Q.cotaCobInf) {
-        return "COBINF_" + pyG(pyRound(this.larg * 100, 1)) + "x" + pyG(pyRound(this.alt * 100, 1));
-      }
-      return this.fam + "_" + pyG(pyRound(this.larg * 100, 1)) + "x" + pyG(pyRound(this.alt * 100, 1));
-    };
-
-    /** largura horizontal e altura vertical da seção pela caixa da fonte */
-    function caixa(p) {
-      var a = p.p0, b = p.p1;
-      var ab = sub(b, a), nab = norm(ab);
-      var d0 = [ab[0] / nab, ab[1] / nab, ab[2] / nab];
-      var d1 = p.dir_largura.slice();
-      var pd = dot(d1, d0);
-      d1 = sub(d1, mul(d0, pd));
-      var nd1 = norm(d1);
-      d1 = [d1[0] / nd1, d1[1] / nd1, d1[2] / nd1];
-      var d2 = cross3(d0, d1);
-      var W = p.extensoes_m[1], T = p.extensoes_m[2];
-      var alt = Math.abs(d1[2]) * W + Math.abs(d2[2]) * T;
-      // seção NOMINAL (a caixa de uma peça inclinada dá 7,4×20,2 e multiplicava as etiquetas): em pé = b × h, deitada = h × b
-      var b_ = p.secao_cm[0] / 100.0, h_ = p.secao_cm[1] / 100.0;
-      return (Math.abs(alt - h_) <= Math.abs(alt - b_)) ? [b_, h_] : [h_, b_];
-    }
-
-    function grupoCype(p) {
-      if (Object.prototype.hasOwnProperty.call(p, "grupo_cype")) { return p.grupo_cype; }
-      var vf = Q.vergaFrenteBar;
-      if (vf && p.grupo === vf.grupo && p.nome.indexOf(vf.nomeContem) >= 0) { return vf.grupoCype; }
-      return p.grupo;
-    }
-    var pecas = [], i, j, p, q;
-    for (i = 0; i < fonte.pecas.length; i++) {
-      if (Object.prototype.hasOwnProperty.call(FAMILIA, grupoCype(fonte.pecas[i]))) { pecas.push(fonte.pecas[i]); }
-    }
-    var membros = [];
-    var usadas = {};
-    var par, larg, alt, a, b, qa, qb, ql, qh, esp, cx, cq;
-    // 1a. dupla: mesma família, paralelas, mesmo comprimento, encostadas lado a lado -> uma barra (b somado)
-    for (i = 0; i < pecas.length; i++) {
-      p = pecas[i];
-      if (usadas[p.id]) { continue; }
-      cx = caixa(p); larg = cx[0]; alt = cx[1];
-      a = p.p0; b = p.p1;
-      par = null;
-      for (j = i + 1; j < pecas.length; j++) {
-        q = pecas[j];
-        if (usadas[q.id] || grupoCype(q) !== grupoCype(p)) { continue; }
-        qa = q.p0; qb = q.p1;
-        if (Math.min(norm(sub(qa, a)) + norm(sub(qb, b)), norm(sub(qa, b)) + norm(sub(qb, a))) < 2 * (larg + 0.02)) {
-          cq = caixa(q); ql = cq[0]; qh = cq[1];
-          var mq = [((qa[0] + qb[0]) - (a[0] + b[0])) / 2, ((qa[1] + qb[1]) - (a[1] + b[1])) / 2, ((qa[2] + qb[2]) - (a[2] + b[2])) / 2];
-          if (Math.abs(qh - alt) < 0.005 && norm(mq) <= (larg + ql) / 2 + 0.01) { par = q; break; }
-        }
-      }
-      esp = ((p.especie || "").indexOf("Pinus") >= 0) ? "Pinus" : "Tatajuba";
-      if (par !== null) {
-        usadas[par.id] = true;
-        ql = caixa(par)[0];
-        qa = par.p0; qb = par.p1;
-        if (norm(sub(qa, a)) > norm(sub(qa, b))) { var tmp = qa; qa = qb; qb = tmp; }
-        membros.push(new Membro("M" + membros.length, p.grupo, FAMILIA[grupoCype(p)],
-          [(a[0] + qa[0]) / 2, (a[1] + qa[1]) / 2, (a[2] + qa[2]) / 2], [(b[0] + qb[0]) / 2, (b[1] + qb[1]) / 2, (b[2] + qb[2]) / 2],
-          larg + ql, alt, esp, [p.id, par.id], p.nome + " (dupla)"));
-      } else {
-        membros.push(new Membro("M" + membros.length, p.grupo, FAMILIA[grupoCype(p)], a, b, larg, alt, esp, [p.id], p.nome));
-      }
-      usadas[p.id] = true;
-    }
-
-    // 1b. pilar composto: centro das peças, do pé ao topo; aparado na última ligação depois
-    var pilPecas = {}, pilNomes = [];
-    for (i = 0; i < fonte.pecas.length; i++) {
-      p = fonte.pecas[i];
-      if (p.grupo === "PILAR_PECA") {
-        if (!pilPecas[p.pilar]) { pilPecas[p.pilar] = []; pilNomes.push(p.pilar); }
-        pilPecas[p.pilar].push(p);
-      }
-    }
-    pilNomes.sort(function (x, y) { return parseInt(x.slice(1), 10) - parseInt(y.slice(1), 10); });
-    var pilares = [];
-    for (i = 0; i < pilNomes.length; i++) {
-      var nome = pilNomes[i], ps = pilPecas[nome];
-      var cxs = [], cys = [], z0s = [], z1s = [];
-      for (j = 0; j < ps.length; j++) {
-        cxs.push(ps[j].p0[0]); cys.push(ps[j].p0[1]);
-        z0s.push(Math.min(ps[j].p0[2], ps[j].p1[2])); z1s.push(Math.max(ps[j].p0[2], ps[j].p1[2]));
-      }
-      var cxm = soma(cxs) / ps.length, cym = soma(cys) / ps.length;
-      var ids = [];
-      for (j = 0; j < ps.length; j++) { ids.push(ps[j].id); }
-      var mp = new Membro("M" + membros.length, "PILAR_PECA", "PILAR", [cxm, cym, minimo(z0s)], [cxm, cym, maximo(z1s)],
-        0.21, 0.21, "Tatajuba", ids, "Pilar composto " + nome + " 4x(7x7)");
-      mp.pilar = nome;
-      membros.push(mp); pilares.push(mp);
-    }
-    var horiz = [];
-    for (i = 0; i < membros.length; i++) { if (membros[i].fam !== "PILAR") { horiz.push(membros[i]); } }
-    var nDuplas = 0;
-    for (i = 0; i < horiz.length; i++) { if (horiz[i].ids.length > 1) { nDuplas++; } }
-    log.push("barras-peça: " + horiz.length + " horizontais (" + nDuplas + " duplas fundidas) + " + pilares.length + " pilares");
-
-    /* ---------------------------------------------- 2. ligações */
-    var ligs = [];   // {tipo, i:[membro,s]|["apoio",xyz,id], j, origem, rot_livre}
-
-    function planoCruz(A, B) {
-      var d = cross2(xy(A.u), xy(B.u));
-      if (Math.abs(d) < 1e-6) { return null; }
-      var w = [B.a[0] - A.a[0], B.a[1] - A.a[1]];
-      var sA = cross2(w, xy(B.u)) / d;
-      var sB = cross2(w, xy(A.u)) / d;
-      return [sA / Math.hypot(A.u[0], A.u[1]), sB / Math.hypot(B.u[0], B.u[1])];
-    }
-    /** quem recebe: viga do piso > guia/dormente > barrote/cobertura > verga/forro > testeira; empate: maior seção */
-    function prioGE(A, B) {
-      var pa = PRIO[A.fam] !== undefined ? PRIO[A.fam] : 1, pb = PRIO[B.fam] !== undefined ? PRIO[B.fam] : 1;
-      if (pa !== pb) { return pa > pb; }
-      return A.larg * A.alt >= B.larg * B.alt;
-    }
-    function ponta(M, s, tol) { return s < tol || s > M.L - tol; }
-    function addLig(tipo, pi, pj, origem, rotLivre) {
-      ligs.push({ tipo: tipo, i: pi, j: pj, origem: origem, rot_livre: rotLivre === undefined ? null : rotLivre });
-      var ms = [pi, pj], k;
-      for (k = 0; k < 2; k++) {
-        if (ms[k][0] instanceof Membro) { ms[k][0].pts.push(Math.min(Math.max(ms[k][1], 0.0), ms[k][0].L)); }
-      }
-    }
-
-    /** LIG_ROT vertical: a rótula fica no nó i → i = peça de BAIXO (regra 2); "cima" = como o Python emitido */
-    function ligVertical(pCima, pBaixo, origem) {
-      if (O.rotulaVertical === "cima") { addLig("LIG_ROT", pCima, pBaixo, origem); return; }
-      addLig("LIG_ROT", pBaixo, pCima, origem);
-      ligs[ligs.length - 1].vertical = true;
-    }
-    /** barrote do piso que SÓ se apoia em cima de VPs (nenhuma outra ligação o segura): as rótulas viram GARFO no barrote —
-     *  giro livre só em torno de cross(Z, u), torção presa (o Painel Wall e os bloqueadores travam). Os outros barrotes já têm a
-     *  torção presa por uma ligação de ponta e ficam como estavam (o vento das paredes não muda de caminho). */
-    function garfosDosBarrotes() {
-      if (O.rotulaVertical !== "baixo" || !O.garfoBarrote) return 0;
-      var porM = {}, q, n = 0;
-      for (q = 0; q < ligs.length; q++) {
-        [ligs[q].i[0], ligs[q].j[0]].forEach(function (mm, lado) {
-          if (!(mm instanceof Membro)) return;
-          var x = porM[mm.id] || (porM[mm.id] = { M: mm, ok: true, ligs: [] });
-          if (ligs[q].tipo === "LIG_ROT" && ligs[q].vertical && lado === 1) x.ligs.push(ligs[q]); else x.ok = false;
-        });
-      }
-      Object.keys(porM).forEach(function (k) {
-        var x = porM[k], Mc = x.M;
-        if (!x.ok || Mc.grupo !== "PISO_BARROTE" || !x.ligs.length) return;
-        var rl = cross3([0, 0, 1.0], Mc.u), nrl = norm(rl); rl = r4([rl[0] / nrl, rl[1] / nrl, rl[2] / nrl]);
-        x.ligs.forEach(function (l) { l.tipo = Math.abs(Mc.u[0]) >= Math.abs(Mc.u[1]) ? "GARFO_X" : "GARFO_Y"; l.rot_livre = rl; l.origem += " (garfo)"; n++; });
-      });
-      return n;
-    }
-
-    var cont = {};
-    function conta(k, n) { cont[k] = (cont[k] || 0) + (n === undefined ? 1 : n); }
-    var ia, ib, A, B, cr, dl, s0, s1, ss, ea, eb, rec, car, sr, sc, sa_, sb_, sm, dz, toque, baixo, cima, n, k, pp, sA, sB, tA, tB, sA_, sB_, eA, eB, sb, pe, pr, pa, pb;
-    var ordPar;
-    for (ia = 0; ia < horiz.length; ia++) {
-      A = horiz[ia];
-      for (ib = ia + 1; ib < horiz.length; ib++) {
-        B = horiz[ib];
-        if (!(A.horizontal() && B.horizontal())) { continue; }
-        cr = planoCruz(A, B);
-        if (cr === null) {
-          // paralelas: uma em cima da outra (dormente sobre barrote sob parede) -> ligações ao longo da sobreposição
-          dl = Math.abs(cross2(xy(A.u), [B.a[0] - A.a[0], B.a[1] - A.a[1]]));
-          if (dl > A.hw + B.hw + 0.01) { continue; }
-          ordPar = [A.s_de(B.a), A.s_de(B.b)];
-          s0 = Math.min(ordPar[0], ordPar[1]); s1 = Math.max(ordPar[0], ordPar[1]);
-          if (s1 < 0.06 || s0 > A.L - 0.06) {                 // de topo (testeira com testeira, peça partida): conector rotulado
-            var ptsA = [[A.a, 0.0], [A.b, A.L]], ptsB = [[B.a, 0.0], [B.b, B.L]], x1, x2;
-            for (x1 = 0; x1 < 2; x1++) {
-              for (x2 = 0; x2 < 2; x2++) {
-                ea = ptsA[x1][0]; sa_ = ptsA[x1][1]; eb = ptsB[x2][0]; sb_ = ptsB[x2][1];
-                if (norm(sub(ea, eb)) < 0.08 && Math.abs(ea[2] - eb[2]) < A.hv + B.hv) {
-                  if (prioGE(A, B)) { rec = A; car = B; sr = sa_; sc = sb_; } else { rec = B; car = A; sr = sb_; sc = sa_; }
-                  addLig("LIG_ROT", [rec, sr], [car, sc], "topo de " + car.etiq() + " com " + rec.etiq());
-                  conta("de topo");
-                }
-              }
-            }
-            continue;
-          }
-          s0 = Math.max(s0, 0.0); s1 = Math.min(s1, A.L);
-          if (s1 - s0 < 0.10) { continue; }
-          sm = (s0 + s1) / 2;
-          dz = B.z(B.s_de(A.P(sm))) - A.z(sm);
-          toque = A.hv + B.hv;
-          if (Math.abs(dz) < toque - 0.02) {                   // lado a lado no mesmo nível (requadro pregado no barrote)
-            if (prioGE(A, B)) { rec = A; car = B; } else { rec = B; car = A; }
-            var ses = [s0 + 0.05, s1 - 0.05], t;
-            for (t = 0; t < 2; t++) {
-              pp = A.P(ses[t]);
-              addLig("LIG_ROT", [rec, rec.s_de(pp)], [car, car.s_de(pp)], car.etiq() + " encostada em " + rec.etiq());
-            }
-            conta("lado a lado", 2);
-            continue;
-          }
-          if (!(toque - 0.02 <= Math.abs(dz) && Math.abs(dz) <= toque + FOLGA_APOIO)) { continue; }
-          if (dz > 0) { baixo = A; cima = B; } else { baixo = B; cima = A; }
-          n = Math.max(2, Math.ceil((s1 - s0 - 0.10) / 0.60) + 1);
-          for (k = 0; k < n; k++) {
-            var s = s0 + 0.05 + (s1 - s0 - 0.10) * k / (n - 1);
-            pp = A.P(s);
-            ligVertical([cima, cima.s_de(pp)], [baixo, baixo.s_de(pp)], "apoio paralelo " + cima.etiq() + " sobre " + baixo.etiq());
-          }
-          conta("paralelo", n);
-          continue;
-        }
-        sA = cr[0]; sB = cr[1];
-        tA = B.hw + (A.fam === "VERGA" ? 0.20 : 0.06); tB = A.hw + (B.fam === "VERGA" ? 0.20 : 0.06);
-        if (!(-tA <= sA && sA <= A.L + tA && -tB <= sB && sB <= B.L + tB)) { continue; }
-        sA_ = Math.min(Math.max(sA, 0.0), A.L); sB_ = Math.min(Math.max(sB, 0.0), B.L);
-        dz = B.z(sB_) - A.z(sA_);
-        toque = A.hv + B.hv;
-        if (toque - 0.02 <= Math.abs(dz) && Math.abs(dz) <= toque + FOLGA_APOIO) {         // regra 2: uma em cima da outra
-          if (dz > 0) { baixo = A; cima = B; sb = sA_; sc = sB_; } else { baixo = B; cima = A; sb = sB_; sc = sA_; }
-          pp = cima.P(sc);                                // mesmo ponto em planta: o da peça de cima
-          sb = Math.min(Math.max(baixo.s_de(pp), 0.0), baixo.L);
-          ligVertical([cima, sc], [baixo, sb], cima.etiq() + " sobre " + baixo.etiq());
-          conta("em cima");
-        } else if (Math.abs(dz) < toque - 0.02) {                                        // mesmo nível: encontro de lado
-          eA = ponta(A, sA, tA); eB = ponta(B, sB, tB);
-          if (eA && !eB) {
-            rec = B; car = A; sr = sB_; sc = (sA < A.L / 2 ? 0.0 : A.L);
-          } else if (eB && !eA) {
-            rec = A; car = B; sr = sA_; sc = (sB < B.L / 2 ? 0.0 : B.L);
-          } else if (eA && eB) {                                                           // canto: quem recebe é a peça de maior função
-            if (prioGE(A, B)) { rec = A; car = B; sr = sA_; sc = (sB < B.L / 2 ? 0.0 : B.L); }
-            else { rec = B; car = A; sr = sB_; sc = (sA < A.L / 2 ? 0.0 : A.L); }
-          } else {                                                                         // cruzamento no mesmo nível (as duas passam)
-            pa = A.P(sA_); pb = B.P(sB_);
-            if (norm(sub(pa, pb)) < TOL_NO) {
-              addLig("UNIR", [A, sA_], [B, sB_], "cruzamento no mesmo nível");
-            } else {
-              if (pb[2] > pa[2]) { baixo = A; cima = B; sb = sA_; sc = sB_; } else { baixo = B; cima = A; sb = sB_; sc = sA_; }
-              ligVertical([cima, sc], [baixo, sb], "cruzamento " + A.etiq() + " × " + B.etiq());
-            }
-            conta("cruzamento");
-            continue;
-          }
-          // conector da ponta até o eixo de quem recebe (mínimo 2 cm: encurta a ponta se ela chega no eixo)
-          pe = car.P(sc);
-          sr = Math.min(Math.max(rec.s_de(pe), 0.0), rec.L);
-          pr = rec.P(sr);
-          if (norm(sub(pe, pr)) < TOL_SEG) {
-            sc = sc + (sc === 0.0 ? (TOL_SEG + 0.005) : -(TOL_SEG + 0.005));
-            car.pts.push(sc);
-          }
-          addLig("LIG_ROT", [rec, sr], [car, sc], "ponta de " + car.etiq() + " na lateral de " + rec.etiq());
-          conta("ponta na lateral");
-        }
-      }
-    }
-
-    // pilares: cobertura rígida (regra 4), barrote da fila rotulado (regra 3)
-    var P_, M, c, d, pm, zp, sp, se;
-    for (i = 0; i < pilares.length; i++) {
-      P_ = pilares[i];
-      c = xy(P_.a);
-      for (j = 0; j < horiz.length; j++) {
-        M = horiz[j];
-        if (!M.horizontal()) { continue; }
-        var cm = [c[0] - M.a[0], c[1] - M.a[1]];
-        var uu = M.u[0] * M.u[0] + M.u[1] * M.u[1];
-        s = Math.min(Math.max(dot(cm, xy(M.u)) / Math.max(uu, 1e-9), 0.0), M.L);
-        pm = M.P(s);
-        d = norm([pm[0] - c[0], pm[1] - c[1]]);
-        if (!(P_.a[2] - 0.01 <= pm[2] && pm[2] <= P_.b[2] + 0.12)) { continue; }
-        if (M.fam === "COB" && d <= R_PIL + M.hw + 0.03) {
-          zp = Math.min(pm[2], P_.b[2]);
-          sp = zp - P_.a[2];
-          if (d < TOL_NO && Math.abs(pm[2] - zp) < TOL_NO) {
-            addLig("UNIR", [P_, sp], [M, s], M.etiq() + " no pilar " + P_.pilar + " (L03)");
-          } else {
-            addLig("UNIR", [P_, sp], [M, s], M.etiq() + " no pilar " + P_.pilar + " (L03, rígida: nó comum, excentricidade " + pyFixed(d * 1000, 0) + " mm)");
-          }
-          conta("cobertura no pilar");
-        } else if (M.grupo === "PISO_BARROTE" && d <= R_PIL + 0.10 && ponta(M, s, 0.25)) {
-          sp = pm[2] - P_.a[2];
-          se = s < M.L / 2 ? 0.0 : M.L;
-          addLig("LIG_ROT", [P_, sp], [M, se], "barrote da fila no pilar " + P_.pilar + " (L15)");
-          conta("barrote no pilar");
-        }
-      }
-    }
-
-    // apoios nos pilaretes (regra 5)
-    var pilaretes = SOB[Q.chavePilaretes];
-    var apoios = [], pt, rx0, ry0, rx1, ry1, achou, it, mm, rl, tipo, nrl, ang;
-    for (i = 0; i < pilaretes.length; i++) {
-      pt = pilaretes[i];
-      rx0 = pt.xt - pt.dx_t / 2 - 0.02; ry0 = pt.yt - pt.dy_t / 2 - 0.02;
-      rx1 = pt.xt + pt.dx_t / 2 + 0.02; ry1 = pt.yt + pt.dy_t / 2 + 0.02;
-      achou = 0;
-      for (j = 0; j < horiz.length; j++) {
-        M = horiz[j];
-        if (M.grupo !== "PISO_VIGA") { continue; }
-        it = clipSegmentoCaixa(M.a[0], M.a[1], M.b[0], M.b[1], rx0, ry0, rx1, ry1);
-        if (it === null || it.comprimento < 0.02) { continue; }
-        s = M.s_de([it.mx, it.my, M.a[2]]);
-        s = Math.min(Math.max(s, 0.0), M.L);
-        pp = M.P(s);
-        rl = cross3([0, 0, 1.0], M.u); nrl = norm(rl); rl = [rl[0] / nrl, rl[1] / nrl, rl[2] / nrl];
-        tipo = Math.abs(M.u[0]) >= Math.abs(M.u[1]) ? "APOIO_X" : "APOIO_Y";
-        if (Math.min(Math.abs(M.u[0]), Math.abs(M.u[1])) > 0.1) {
-          ang = Math.atan2(Math.abs(M.u[1]), Math.abs(M.u[0])) * (180.0 / Math.PI);
-          avisos.push(M.etiq() + " (" + M.nome.slice(0, 30) + ") inclinada " + pyFixed(ang, 0) + "° em planta: garfo no plano " + tipo + " mais próximo (aproximação)");
-          rl = tipo === "APOIO_X" ? [0, 1.0, 0] : [1.0, 0, 0];
-        }
-        // nó i = apoio (embaixo), j = VP: garfo no nó j, como as ligações provadas do R02 — engastamento APOIO_Y (1,1,1,0), APOIO_X (1,1,0,1)
-        addLig(tipo, ["apoio", [pp[0], pp[1], Z_APOIO], pt.id], [M, s], "VP no pilarete " + pt.id + " (L09)", r4(rl));
-        achou++;
-      }
-      for (j = 0; j < pilares.length; j++) {
-        P_ = pilares[j];
-        if (rx0 < P_.a[0] && P_.a[0] < rx1 && ry0 < P_.a[1] && P_.a[1] < ry1) {
-          addLig("PE_PILAR", [P_, 0.0], ["apoio", [P_.a[0], P_.a[1], Z_APOIO], pt.id], "pé do pilar " + P_.pilar + " no pilarete " + pt.id + " (L01)");
-          achou++;
-        }
-      }
-      if (!achou) { avisos.push("pilarete " + pt.id + " sem madeira em cima"); }
-      apoios.push(pt.id);
-    }
-    for (i = 0; i < pilares.length; i++) {
-      P_ = pilares[i];
-      var tem = false;
-      for (j = 0; j < ligs.length; j++) { if (ligs[j].i[0] === P_ && ligs[j].j[0] === "apoio") { tem = true; break; } }
-      if (!tem) { avisos.push("pilar " + P_.pilar + " fora de pilarete"); }
-    }
-    var nApoio = 0, nPe = 0;
-    for (i = 0; i < ligs.length; i++) {
-      if (ligs[i].tipo.indexOf("APOIO") === 0) { nApoio++; }
-      if (ligs[i].tipo === "PE_PILAR") { nPe++; }
-    }
-    var nGarfo = garfosDosBarrotes();
-    log.push("ligações: " + reprDict(cont) + " | apoios VP " + nApoio + ", pés de pilar " + nPe + (nGarfo ? " | garfos em barrotes só apoiados em VP " + nGarfo : ""));
-
-    // pilar aparado na ligação mais alta (o toco acima não tem função no modelo)
-    for (i = 0; i < pilares.length; i++) {
-      P_ = pilares[i];
-      var zs = [];
-      for (j = 0; j < ligs.length; j++) { if (ligs[j].i[0] === P_) { zs.push(ligs[j].i[1]); } }
-      for (j = 0; j < ligs.length; j++) { if (ligs[j].j[0] === P_) { zs.push(ligs[j].j[1]); } }
-      var topo = zs.length ? maximo(zs) : P_.L;
-      if (topo < P_.L - 0.01) {
-        P_.b = add(P_.a, mul(P_.u, topo)); P_.L = topo;
-        P_.pts = P_.pts.filter(function (x) { return x <= topo + 1e-6; });
-      }
-    }
-
-    /* ---------------------------------------------- 3. paredes (placas) */
-    var dorm = {}, guia = {}, mt, kp;
-    for (i = 0; i < horiz.length; i++) {
-      M = horiz[i];
-      mt = /PN-(\d+)/.exec(M.nome) || /painel de wood frame (\d+)/.exec(M.nome);
-      if (!mt) { continue; }
-      kp = ("0" + parseInt(mt[1], 10)).slice(-2);
-      if (parseInt(mt[1], 10) >= 100) { kp = String(parseInt(mt[1], 10)); }
-      if (M.fam === "DORM") { (dorm[kp] = dorm[kp] || []).push(M); }
-      else if (M.fam === "GUIA") { (guia[kp] = guia[kp] || []).push(M); }
-    }
-    var vergas = {};
-    for (i = 0; i < fonte.pecas.length; i++) {
-      p = fonte.pecas[i];
-      if (p.grupo === "WF_VERGA" && p.painel && p.nome.indexOf("Peitoril") < 0) {
-        kp = p.painel.slice(3);
-        (vergas[kp] = vergas[kp] || []).push([p.p0, p.p1]);
-      }
-    }
-    var SEM_TRAVAR = Q.semTravar;
-    var placas = [];
-    var kdorm = Object.keys(dorm).sort();
-    var D_, G, gs, g0, g1, lo, hi, vaos, trechos, cur, bb, a_, b_, ga, gb, fac, s_r, kser, Hm, k_tr, K_mod, rr, E_kPa, ref, tr, gi, di, vi, ab;
-    for (i = 0; i < kdorm.length; i++) {
-      k = kdorm[i];
-      if (Object.prototype.hasOwnProperty.call(SEM_TRAVAR, k)) {
-        avisos.push("painel " + k + " não trava: " + SEM_TRAVAR[k]);
-        continue;
-      }
-      for (di = 0; di < dorm[k].length; di++) {
-        D_ = dorm[k][di];
-        gs = [];
-        var gl = guia[k] || [];
-        for (gi = 0; gi < gl.length; gi++) {
-          G = gl[gi];
-          if (Math.abs(Math.abs(dot(xy(G.u), xy(D_.u))) - 1) < 0.02 &&
-              Math.abs(cross2(xy(D_.u), [G.a[0] - D_.a[0], G.a[1] - D_.a[1]])) < 0.03) { gs.push(G); }
-        }
-        if (!gs.length) {
-          avisos.push("painel " + k + ": sem guia superior no plano do dormente — sem placa");
-          continue;
-        }
-        G = gs[0];
-        for (gi = 1; gi < gs.length; gi++) { if ((gs[gi].a[2] + gs[gi].b[2]) > (G.a[2] + G.b[2])) { G = gs[gi]; } }
-        // trecho do dormente coberto pela guia, menos os vãos das vergas (± 5 cm de ombreira)
-        ordPar = [D_.s_de(G.a), D_.s_de(G.b)];
-        g0 = Math.min(ordPar[0], ordPar[1]); g1 = Math.max(ordPar[0], ordPar[1]);
-        lo = Math.max(0.0, g0); hi = Math.min(D_.L, g1);
-        vaos = [];
-        var vl = vergas[k] || [];
-        for (vi = 0; vi < vl.length; vi++) {
-          var va0 = D_.s_de(vl[vi][0]) - 0.05, va1 = D_.s_de(vl[vi][1]) + 0.05;
-          vaos.push(va0 <= va1 ? [va0, va1] : [va1, va0]);
-        }
-        vaos.sort(function (x, y) { return x[0] !== y[0] ? x[0] - y[0] : x[1] - y[1]; });
-        trechos = []; cur = lo;
-        for (vi = 0; vi < vaos.length; vi++) {
-          if (vaos[vi][1] < lo || vaos[vi][0] > hi) { continue; }
-          if (vaos[vi][0] - cur > 0.05) { trechos.push([cur, vaos[vi][0]]); }
-          cur = Math.max(cur, vaos[vi][1]);
-        }
-        if (hi - cur > 0.05) { trechos.push([cur, hi]); }
-        for (vi = 0; vi < trechos.length; vi++) {
-          a_ = trechos[vi][0]; b_ = trechos[vi][1];
-          bb = b_ - a_;
-          if (bb < 0.20) { continue; }
-          if (bb < H_PAREDE / 4) {
-            avisos.push("painel " + k + ": trecho " + pyFixed(bb, 2) + " m < h/4 — placa só para sustentar a guia (não conta no travamento)");
-          }
-          D_.pts.push(a_, b_);
-          ga = G.s_de(D_.P(a_)); gb = G.s_de(D_.P(b_));
-          G.pts.push(Math.min(Math.max(ga, 0), G.L), Math.min(Math.max(gb, 0), G.L));
-          ref = PT.REFORCO[k];
-          if (ref) { fac = ref[0]; s_r = ref[1]; } else { fac = 1; s_r = PT.S; }
-          kser = ref ? (ref.length > 2 ? PT.kserPrego(ref[2][0]) : PT.KSER_REF) : PT.KSER;
-          Hm = npMedia([G.z(Math.min(Math.max(ga, 0), G.L)), G.z(Math.min(Math.max(gb, 0), G.L))]) - D_.z(a_);
-          k_tr = PT.kTrecho(bb, H_PAREDE, s_r, fac, kser);                 // N/mm = kN/m
-          K_mod = k_tr * H_PAREDE / Hm;
-          rr = Hm / bb;
-          E_kPa = K_mod * (2.6 * rr + Math.pow(rr, 3)) / 0.10;
-          placas.push({ painel: k, dormente: D_, guia: G, trecho: [a_, b_], b_m: pyRound(bb, 3), H_m: pyRound(Hm, 3),
-            conta_travamento: bb >= H_PAREDE / 4, faces: fac, s_m: s_r, reforco: !!ref,
-            K_trecho_kN_m: pyRound(k_tr, 1), K_modelo_kN_m: pyRound(K_mod, 1), E_MPa: pyRound(E_kPa / 1000.0, 1), t_m: 0.10, nu: 0.30 });
-        }
-      }
-    }
-    log.push("placas (paredes que travam): " + placas.length);
-
-    /* ---------------------------------------------- 4. nós e barras */
-    var nos = [];            // [x, y, z]
-    var grade = {};
-    function no(pt3) {
-      var kx = Math.floor(pt3[0] / TOL_NO), ky = Math.floor(pt3[1] / TOL_NO), kz = Math.floor(pt3[2] / TOL_NO);
-      var dx, dy, dz2, lst, ii, ch;
-      for (dx = -1; dx <= 1; dx++) {
-        for (dy = -1; dy <= 1; dy++) {
-          for (dz2 = -1; dz2 <= 1; dz2++) {
-            lst = grade[(kx + dx) + "," + (ky + dy) + "," + (kz + dz2)];
-            if (!lst) { continue; }
-            for (ii = 0; ii < lst.length; ii++) {
-              if (norm(sub(nos[lst[ii]], pt3)) < TOL_NO) { return lst[ii] + 1; }
-            }
-          }
-        }
-      }
-      nos.push(r4(pt3));
-      ch = kx + "," + ky + "," + kz;
-      (grade[ch] = grade[ch] || []).push(nos.length - 1);
-      return nos.length;
-    }
-
-    for (i = 0; i < membros.length; i++) {
-      M = membros[i];
-      ss = ordNum(M.pts);
-      var junt = [ss[0]];
-      for (j = 1; j < ss.length; j++) {
-        s = ss[j];
-        if (s - junt[junt.length - 1] >= TOL_SEG) { junt.push(s); }
-        else if (s >= M.L - 1e-9) { junt[junt.length - 1] = M.L; }      // a ponta da peça fica; o ponto vizinho vai para ela
-      }
-      if (junt.length > 1 && junt[junt.length - 1] - junt[junt.length - 2] < TOL_SEG) { junt.splice(junt.length - 2, 1); }
-      M.nos_s = junt;
-      M.nos = junt.map(function (sv) { return no(this.P(sv)); }, M);
-    }
-
-    function noMembro(Mx, sv) {
-      var im = 0, best = Math.abs(Mx.nos_s[0] - sv), jj, dd;
-      for (jj = 1; jj < Mx.nos_s.length; jj++) {
-        dd = Math.abs(Mx.nos_s[jj] - sv);
-        if (dd < best) { best = dd; im = jj; }
-      }
-      if (Math.abs(Mx.nos_s[im] - sv) > TOL_SEG + 1e-6) {
-        throw new Error("ponto " + pyFixed(sv, 3) + " fora dos nós de " + Mx.id + " (" + Mx.nome + ")");
-      }
-      return Mx.nos[im];
-    }
-
-    var barras = [];
-    function barra(ni, nj, etiq, kw) {
-      if (ni === nj) { return null; }
-      var bo = { id: barras.length + 1, i: ni, j: nj, grupo: etiq }, kk;
-      for (kk in kw) { if (Object.prototype.hasOwnProperty.call(kw, kk) && kw[kk] !== null && kw[kk] !== undefined) { bo[kk] = kw[kk]; } }
-      barras.push(bo);
-      return bo.id;
-    }
-
-    var segDe = {};          // membro.id -> [[s0, s1, id da barra]]
-    for (i = 0; i < membros.length; i++) {
-      M = membros[i];
-      segDe[M.id] = [];
-      for (k = 0; k < M.nos.length - 1; k++) {
-        var bid = barra(M.nos[k], M.nos[k + 1], M.etiq(), {
-          desc: M.nome.slice(0, 60) + " " + (M.fam !== "PILAR" ? M.ids.join("/").slice(0, 40) : M.pilar), membro: M.id, seg: k });
-        if (bid) { segDe[M.id].push([M.nos_s[k], M.nos_s[k + 1], bid]); }
-      }
-    }
-    var apoioNos = {};       // nó -> id do pilarete
-    var unir = [];
-    function noLig(e) {
-      if (e[0] === "apoio") {
-        var n_ = no(e[1]); apoioNos[n_] = e[2];
-        return n_;
-      }
-      return noMembro(e[0], e[1]);
-    }
-    for (i = 0; i < ligs.length; i++) {
-      var l = ligs[i];
-      var ni = noLig(l.i), nj = noLig(l.j);
-      if (l.tipo === "UNIR") {
-        if (ni !== nj) { unir.push([ni, nj]); }
-        continue;
-      }
-      var kw = { desc: l.origem };
-      if (l.tipo === "LIG_ROT" || l.tipo === "PE_PILAR") { kw.art_ini = true; }   // rótula nos 2 planos no nó i
-      else if (l.tipo.indexOf("APOIO") === 0 || l.tipo.indexOf("GARFO") === 0) { kw.garfo_fim = true; kw.rot_livre = l.rot_livre; }
-      barra(ni, nj, l.tipo, kw);
-    }
-
-    // nós unidos (cobertura no pilar, cruzamento no mesmo nível): o nó da peça vira o do pilar/da outra peça
-    var pai = {};
-    function raiz(nn) {
-      while (pai[nn] !== undefined && pai[nn] !== nn) { nn = pai[nn]; }
-      return nn;
-    }
-    for (i = 0; i < unir.length; i++) {
-      var ra = raiz(unir[i][0]), rb = raiz(unir[i][1]);
-      if (ra !== rb) { pai[rb] = ra; }
-    }
-    for (i = 0; i < barras.length; i++) { barras[i].i = raiz(barras[i].i); barras[i].j = raiz(barras[i].j); }
-    barras = barras.filter(function (bx) { return bx.i !== bx.j; });
-    // 08/10/2026: duas barras no MESMO par de nós -> o CYPE 3D recusa o arquivo de importação ("erro 280"). Fica UMA barra por par:
-    //   a peça de maior seção; ligação só se não houver peça. A barra retirada empresta o trecho para a mantida (cargas).
-    var MB = {};
-    for (i = 0; i < membros.length; i++) { MB[membros[i].id] = membros[i]; }
-    function ehLig(g) { return g === "LIG_ROT" || g === "PE_PILAR" || g === "APOIO_X" || g === "APOIO_Y" || g === "GARFO_X" || g === "GARFO_Y"; }
-    function pesoSecao(bx) {
-      if (ehLig(bx.grupo)) { return -1.0; }
-      var M_ = MB[bx.membro];
-      return ((M_ && M_.larg) || 0.14) * ((M_ && M_.alt) || 0.14);
-    }
-    var porPar = {}, ordemPar = [];
-    for (i = 0; i < barras.length; i++) {
-      var kpar = Math.min(barras[i].i, barras[i].j) + "," + Math.max(barras[i].i, barras[i].j);
-      if (!porPar[kpar]) { porPar[kpar] = []; ordemPar.push(kpar); }
-      porPar[kpar].push(barras[i]);
-    }
-    var removidas = [], manter = [];
-    for (i = 0; i < ordemPar.length; i++) {
-      var bs = porPar[ordemPar[i]], kb = bs[0];
-      for (j = 1; j < bs.length; j++) { if (pesoSecao(bs[j]) > pesoSecao(kb)) { kb = bs[j]; } }   // max estável: empate fica a 1ª
-      manter.push(kb);
-      for (j = 0; j < bs.length; j++) { if (bs[j] !== kb) { removidas.push([bs[j], kb]); } }
-    }
-    if (removidas.length) {
-      var cnt = {};
-      for (i = 0; i < removidas.length; i++) { var ck = removidas[i][0].grupo + " sob " + removidas[i][1].grupo; cnt[ck] = (cnt[ck] || 0) + 1; }
-      avisos.push(removidas.length + " barras repetidas no mesmo par de nós retiradas (CYPE recusa): " + reprDict(cnt));
-    }
-    barras = barras.filter(function (bx) { return manter.indexOf(bx) >= 0; });
-    for (i = 0; i < barras.length; i++) { barras[i].id = i + 1; }
-    for (i = 0; i < membros.length; i++) { membros[i].nos = membros[i].nos.map(raiz); }
-    segDe = {};
-    for (i = 0; i < membros.length; i++) { segDe[membros[i].id] = []; }
-    for (i = 0; i < barras.length; i++) {
-      if (barras[i].membro !== undefined) {
-        M = MB[barras[i].membro]; k = barras[i].seg;
-        segDe[M.id].push([M.nos_s[k], M.nos_s[k + 1], barras[i].id]);
-      }
-    }
-    for (i = 0; i < removidas.length; i++) {         // trecho da peça retirada -> carga na barra mantida (mesmos nós)
-      if (removidas[i][0].membro !== undefined) {
-        M = MB[removidas[i][0].membro]; k = removidas[i][0].seg;
-        segDe[M.id].push([M.nos_s[k], M.nos_s[k + 1], removidas[i][1].id]);
-      }
-    }
-    var apoioNos2 = {};
-    for (k in apoioNos) { if (Object.prototype.hasOwnProperty.call(apoioNos, k)) { apoioNos2[raiz(parseInt(k, 10))] = apoioNos[k]; } }
-    apoioNos = apoioNos2;
-    var gr = {}, etiqs = [];
-    for (i = 0; i < barras.length; i++) { if (!gr[barras[i].grupo]) { gr[barras[i].grupo] = true; etiqs.push(barras[i].grupo); } }
-    function ehLigApoio(g) { return g.indexOf("LIG") === 0 || g.indexOf("APOIO") === 0 || g.indexOf("GARFO") === 0; }
-    var ETIQS = etiqs.sort(function (x, y) {
-      var bx = ehLigApoio(x), by = ehLigApoio(y);
-      if (bx !== by) { return bx ? 1 : -1; }
-      return x < y ? -1 : (x > y ? 1 : 0);
-    });
-    log.push("nós " + nos.length + " | barras " + barras.length + " | etiquetas " + ETIQS.length + ": " + ETIQS.join(", "));
-    var curtas = [];
-    for (i = 0; i < barras.length; i++) {
-      if (norm(sub(nos[barras[i].i - 1], nos[barras[i].j - 1])) < 0.03) { curtas.push(barras[i]); }
-    }
-    if (curtas.length) {
-      avisos.push(curtas.length + " barras com menos de 3 cm (CYPE não clica): [" + curtas.slice(0, 10).map(function (bx) {
-        return "(" + bx.id + ", " + pyRepr(bx.grupo) + ", " + pyRepr(bx.desc.slice(0, 40)) + ")"; }).join(", ") + "]");
-    }
-
-    // seções por etiqueta (série "RA Quiosque"; perfil = largura x altura em cm; pilar = S-140x140 maciça de mesma área)
-    var secoes = {}, e;
-    for (i = 0; i < membros.length; i++) {
-      M = membros[i];
-      e = M.etiq();
-      if (secoes[e]) { continue; }
-      if (M.fam === "PILAR") {
-        secoes[e] = { serie: "Maciça h140", perfil: "S-140x140", b_cm: 14, h_cm: 14, material: MATERIAL.Tatajuba[0] };
-      } else {
-        secoes[e] = { serie: "RA Quiosque", perfil: pyG(pyRound(M.larg * 100, 1)) + "x" + pyG(pyRound(M.alt * 100, 1)),
-          b_cm: pyRound(M.larg * 100, 1), h_cm: pyRound(M.alt * 100, 1), material: MATERIAL[M.esp][0], especie: M.esp };
-      }
-    }
-    var LIBERACAO = { LIG_ROT: "rótula nos 2 planos no nó i", PE_PILAR: "rótula nos 2 planos no nó i (pé do pilar)",
-      APOIO_X: "garfo no nó j (VP): giro livre em torno de Y global — engastamento (1,1,0,1)",
-      APOIO_Y: "garfo no nó j (VP): giro livre em torno de X global — engastamento (1,1,1,0)",
-      GARFO_X: "garfo no nó j (barrote sobre VP): giro livre em torno de Y global — engastamento (1,1,0,1)",
-      GARFO_Y: "garfo no nó j (barrote sobre VP): giro livre em torno de X global — engastamento (1,1,1,0)" };
-    var ge = ["LIG_ROT", "PE_PILAR", "APOIO_X", "APOIO_Y"];
-    if (gr.GARFO_X) ge.push("GARFO_X");
-    if (gr.GARFO_Y) ge.push("GARFO_Y");
-    for (i = 0; i < ge.length; i++) {
-      secoes[ge[i]] = { serie: "genérico", perfil: "aço 10x10", b_cm: 10, h_cm: 10, E_MPa: 200000.0, nu: 0.25, gama_kN_m3: 0.01, liberacao: LIBERACAO[ge[i]] };
-    }
-
-    /* ---------------------------------------------- 5. cargas */
-    var ops = [];
-    var balanco = {};
-    function balAdd(hip, v) { balanco[hip] = (balanco[hip] || 0) + v; }
-
-    function segsDe(Mx, s0_, s1_) {
-      return segDe[Mx.id].filter(function (t) { return t[1] > s0_ + 1e-6 && t[0] < s1_ - 1e-6; });
-    }
-    /** carga uniforme q (kN/m) no trecho [s0, s1] do membro -> uniforme por barra (trecho inteiro) ou faixa (parcial) */
-    function cargaLinha(Mx, s0_, s1_, qq, hip, direc, origem) {
-      var sg = segsDe(Mx, s0_, s1_), t, aa, bb_;
-      for (t = 0; t < sg.length; t++) {
-        aa = Math.max(sg[t][0], s0_); bb_ = Math.min(sg[t][1], s1_);
-        if (bb_ - aa < 1e-4) { continue; }
-        balAdd(hip, qq * (bb_ - aa));
-        if (aa - sg[t][0] < 0.005 && sg[t][1] - bb_ < 0.005) {
-          ops.push({ tipo: "uniforme", hip: HIP[hip], dir: direc, q: qq, barras: [sg[t][2]], origem: origem });
-        } else {
-          ops.push({ tipo: "faixa", hip: HIP[hip], dir: direc, q: qq, a: pyRound(aa - sg[t][0], 4), b: pyRound(bb_ - sg[t][0], 4),
-            barras: [sg[t][2]], origem: origem });
-        }
-      }
-    }
-    function dirTxt(vec) {
-      var kk = 0, m = Math.abs(vec[0]);
-      if (Math.abs(vec[1]) > m) { kk = 1; m = Math.abs(vec[1]); }
-      if (Math.abs(vec[2]) > m) { kk = 2; }
-      return (vec[kk] > 0 ? "+" : "-") + "XYZ".charAt(kk);
-    }
-
-    var porId = {};
-    for (i = 0; i < membros.length; i++) { for (j = 0; j < membros[i].ids.length; j++) { porId[membros[i].ids[j]] = membros[i]; } }
-    var pecaPorId = {};
-    for (i = 0; i < fonte.pecas.length; i++) { if (pecaPorId[fonte.pecas[i].id] === undefined) { pecaPorId[fonte.pecas[i].id] = fonte.pecas[i]; } }
-
-    // 5a. piso: faixas de área dos barrotes (calc_piso_v18), média por barra (soma conservada)
-    var pids = Object.keys(CALC.cargas_area_barrotes), ca, p0, up, hips = [["CP", "G"], ["SCpiso", "Q"]], hh, faixas, f, tot, x0, x1_, qv, sg2, sgi;
-    for (i = 0; i < pids.length; i++) {
-      var pid = pids[i];
-      M = porId[pid];
-      if (M === undefined) { avisos.push("barrote " + pid + " do cálculo não está no modelo"); continue; }
-      ca = CALC.cargas_area_barrotes[pid];
-      p = pecaPorId[pid];
-      if (p === undefined) { throw new Error("peça " + pid + " não encontrada na fonte"); }
-      p0 = p.p0;
-      var dpp = sub(p.p1, p0), ndp = norm(dpp);
-      up = [dpp[0] / ndp, dpp[1] / ndp, dpp[2] / ndp];            // o cálculo mede s a partir do p0 da peça
-      for (hh = 0; hh < 2; hh++) {
-        faixas = [];
-        var cl = ca[hips[hh][1]];
-        for (f = 0; f < cl.length; f++) {
-          var sa1 = M.s_de(add(p0, mul(up, cl[f][0]))), sa2 = M.s_de(add(p0, mul(up, cl[f][1])));
-          faixas.push([Math.min(sa1, sa2), Math.max(sa1, sa2), cl[f][2]]);
-        }
-        sg2 = segDe[M.id];
-        for (sgi = 0; sgi < sg2.length; sgi++) {
-          tot = 0.0;
-          for (f = 0; f < faixas.length; f++) {
-            x0 = Math.max(sg2[sgi][0], faixas[f][0]); x1_ = Math.min(sg2[sgi][1], faixas[f][1]);
-            if (x1_ > x0) { tot += faixas[f][2] * (x1_ - x0); }
-          }
-          if (tot > 1e-6) {
-            qv = ceil(tot / (sg2[sgi][1] - sg2[sgi][0]) * 100) / 100.0;
-            ops.push({ tipo: "uniforme", hip: HIP[hips[hh][0]], dir: "-Z", q: qv, barras: [sg2[sgi][2]], origem: "piso (calc_piso_v18)" });
-            balAdd(hips[hh][0], qv * (sg2[sgi][1] - sg2[sgi][0]));
-          }
-        }
-      }
-    }
-    // 5b. paredes: peso no dormente (CP); vento metade no dormente e metade na guia superior
-    var pw, aw, bw, dd2, kk2;
-    for (i = 0; i < CALC.paredes.length; i++) {
-      pw = CALC.paredes[i];
-      kk2 = pw.painel.slice(3);
-      aw = [pw.a[0], pw.a[1], 0]; bw = [pw.b[0], pw.b[1], 0];
-      var dl_ = dorm[kk2] || [];
-      for (di = 0; di < dl_.length; di++) {
-        D_ = dl_[di];
-        var s0s1 = [D_.s_de([aw[0], aw[1], D_.a[2]]), D_.s_de([bw[0], bw[1], D_.a[2]])];
-        s0 = Math.min(s0s1[0], s0s1[1]); s1 = Math.max(s0s1[0], s0s1[1]);
-        if (Math.abs(cross2(xy(D_.u), [aw[0] - D_.a[0], aw[1] - D_.a[1]])) > 0.05) { continue; }
-        cargaLinha(D_, Math.max(s0, 0), Math.min(s1, D_.L), pyRound(pw.g_kN_m, 3), "CP", "-Z", "parede " + pw.painel + " (peso)");
-      }
-    }
-    // vento nas paredes: Ca·q·h na fachada fechada projetada; onde n paredes se sobrepõem na projeção, cada uma leva 1/n
-    var vi2, hv_, vec, perp, eixo, w, xs, nn, qw, Ml, fr, lstM, ix, o_, wi, oi, c0, c1;
-    for (vi2 = 0; vi2 < VENTOS.length; vi2++) {
-      hv_ = VENTOS[vi2][0]; vec = VENTOS[vi2][1];
-      perp = [];
-      for (wi = 0; wi < CALC.paredes.length; wi++) {
-        w = CALC.paredes[wi];
-        var dwx = w.b[0] - w.a[0], dwy = w.b[1] - w.a[1], nw = Math.sqrt(dwx * dwx + dwy * dwy);
-        if (Math.abs((dwx / nw) * vec[0] + (dwy / nw) * vec[1]) < 0.1) { perp.push(w); }
-      }
-      eixo = Math.abs(vec[0]) > 0 ? 1 : 0;                         // coordenada da projeção
-      for (wi = 0; wi < perp.length; wi++) {
-        w = perp[wi];
-        lo = Math.min(w.a[eixo], w.b[eixo]); hi = Math.max(w.a[eixo], w.b[eixo]);
-        xs = npLinspace(lo, hi, 21);
-        nn = [];
-        for (ix = 0; ix < xs.length; ix++) {
-          c0 = 0;
-          for (oi = 0; oi < perp.length; oi++) {
-            o_ = perp[oi];
-            if (Math.min(o_.a[eixo], o_.b[eixo]) - 1e-3 <= xs[ix] && xs[ix] <= Math.max(o_.a[eixo], o_.b[eixo]) + 1e-3) { c0++; }
-          }
-          nn.push(c0);
-        }
-        qw = CA_PAREDE * Q_VENTO * H_PAREDE * npMedia(nn.map(function (nv) { return 1.0 / nv; }));
-        k = w.painel.slice(3);
-        lstM = [];
-        var dl2 = dorm[k] || [], gl2 = guia[k] || [];
-        for (di = 0; di < dl2.length; di++) { lstM.push([dl2[di], 0.5]); }
-        for (gi = 0; gi < gl2.length; gi++) { lstM.push([gl2[gi], 0.5]); }
-        for (ix = 0; ix < lstM.length; ix++) {
-          Ml = lstM[ix][0]; fr = lstM[ix][1];
-          if (Math.abs(cross2(xy(Ml.u), [w.a[0] - Ml.a[0], w.a[1] - Ml.a[1]])) > 0.06) { continue; }
-          var sw = [Ml.s_de([w.a[0], w.a[1], Ml.a[2]]), Ml.s_de([w.b[0], w.b[1], Ml.a[2]])];
-          s0 = Math.max(Math.min(sw[0], sw[1]), 0); s1 = Math.min(Math.max(sw[0], sw[1]), Ml.L);
-          if (s1 - s0 > 0.05) {
-            var divg = (Ml.fam === "GUIA" && gl2.length > 1 && fr) ? gl2.length : 1;
-            cargaLinha(Ml, s0, s1, pyRound(qw * fr / divg, 3), hv_, dirTxt(vec), "vento na parede " + w.painel);
-          }
-        }
-      }
-    }
-    // 5c. cobertura superior: longarinas (paralelas ao comprimento, X) por faixa de influência em Y
-    var sup = horiz.filter(function (m_) { return m_.grupo === "COB_SUP_VIGA"; });
-    var long_ = sup.filter(function (m_) { return Math.abs(m_.u[0]) > 0.9; });
-    var transv = sup.filter(function (m_) { return Math.abs(m_.u[1]) > 0.9; });
-    var ysSet = {}, ys = [];
-    for (i = 0; i < long_.length; i++) {
-      var yy = pyRound((long_[i].a[1] + long_[i].b[1]) / 2, 2);
-      if (!ysSet[yy]) { ysSet[yy] = true; ys.push(yy); }
-    }
-    ys = ordNum(ys);
-    var y_lo = minimo(sup.map(function (m_) { return Math.min(m_.a[1], m_.b[1]) - m_.hw; }));
-    var y_hi = maximo(sup.map(function (m_) { return Math.max(m_.a[1], m_.b[1]) + m_.hw; }));
-    var x_lo = minimo(sup.map(function (m_) { return Math.min(m_.a[0], m_.b[0]) - m_.hw; }));
-    var x_hi = maximo(sup.map(function (m_) { return Math.max(m_.a[0], m_.b[0]) + m_.hw; }));
-    var trib = {}, y0, y1;
-    for (k = 0; k < ys.length; k++) {
-      y0 = k === 0 ? y_lo : (ys[k - 1] + ys[k]) / 2;
-      y1 = k === ys.length - 1 ? y_hi : (ys[k + 1] + ys[k]) / 2;
-      trib[ys[k]] = y1 - y0;
-    }
-    var area_cob = (x_hi - x_lo) * (y_hi - y_lo);
-    var cobHip = [["CP", G_COB], ["SCcob", SC_COB]], t_;
-    for (i = 0; i < long_.length; i++) {
-      M = long_[i];
-      t_ = trib[pyRound((M.a[1] + M.b[1]) / 2, 2)];
-      // a longarina da ponta cobre até a borda em X
-      for (j = 0; j < cobHip.length; j++) {
-        cargaLinha(M, 0, M.L, pyRound(cobHip[j][1] * t_, 3), cobHip[j][0], "-Z", "cobertura superior (" + cobHip[j][0] + "), faixa " + pyFixed(t_, 2) + " m");
-      }
-      for (vi2 = 0; vi2 < VENTOS.length; vi2++) {
-        cargaLinha(M, 0, M.L, pyRound(1.0 * Q_VENTO * t_, 3), VENTOS[vi2][0], "+Z", "sucção na cobertura, faixa " + pyFixed(t_, 2) + " m");
-      }
-    }
-    // borda da cobertura e pilares (vento lateral)
-    var alvo_, borda;
-    for (vi2 = 0; vi2 < VENTOS.length; vi2++) {
-      hv_ = VENTOS[vi2][0]; vec = VENTOS[vi2][1];
-      if (Math.abs(vec[1]) > 0) {                        // vento em Y: longarina de borda do lado de barlavento
-        alvo_ = long_[0];
-        for (i = 1; i < long_.length; i++) { if (vec[1] > 0 ? long_[i].a[1] < alvo_.a[1] : long_[i].a[1] > alvo_.a[1]) { alvo_ = long_[i]; } }
-        borda = long_.filter(function (m_) { return Math.abs(m_.a[1] - alvo_.a[1]) < 0.02; });
-      } else {
-        alvo_ = transv[0];
-        for (i = 1; i < transv.length; i++) { if (vec[0] > 0 ? transv[i].a[0] < alvo_.a[0] : transv[i].a[0] > alvo_.a[0]) { alvo_ = transv[i]; } }
-        borda = transv.filter(function (m_) { return Math.abs(m_.a[0] - alvo_.a[0]) < 0.02; });
-      }
-      for (i = 0; i < borda.length; i++) { cargaLinha(borda[i], 0, borda[i].L, VENTO_BORDA, hv_, dirTxt(vec), "vento na borda da cobertura"); }
-      for (i = 0; i < pilares.length; i++) {     // etiqueta PILAR inteira (o motor seleciona por janela): pilar todo, a favor
-        cargaLinha(pilares[i], 0.0, pilares[i].L, VENTO_PILAR, hv_, dirTxt(vec), "vento no pilar (pilar inteiro)");
-      }
-    }
-    // 5d. cobertura interna dos blocos: nas vigas do forro (paralelas a Y), faixa de influência em X, total conservado
-    var forro = horiz.filter(function (m_) { return m_.fam === "FORRO" && Math.abs(m_.u[1]) > 0.9; });
-    var pesoForro = 0;
-    for (i = 0; i < fonte.pecas.length; i++) { if (fonte.pecas[i].grupo === "FORRO_BARROTE") { pesoForro += (fonte.pecas[i].massa_kg || 0); } }
-    pesoForro = pesoForro * 9.80665e-3;
-    var alvoCi = G_COB_INTERNA - pesoForro;
-    var tf = {}, viz, o2;
-    for (i = 0; i < forro.length; i++) {
-      M = forro[i];
-      viz = [];
-      for (j = 0; j < forro.length; j++) {
-        o2 = forro[j];
-        if (o2 !== M && Math.abs(o2.a[0] - M.a[0]) > 0.05 &&
-            Math.min(o2.a[1], o2.b[1]) < Math.max(M.a[1], M.b[1]) && Math.max(o2.a[1], o2.b[1]) > Math.min(M.a[1], M.b[1])) {
-          viz.push(Math.abs(o2.a[0] - M.a[0]));
-        }
-      }
-      viz = ordNum(viz);
-      tf[M.id] = viz.length ? Math.min(viz[0], 1.2) / 2 * 2 : 0.6;
-    }
-    var totCi = 0;
-    for (i = 0; i < forro.length; i++) { totCi += tf[forro[i].id] * forro[i].L; }
-    for (i = 0; i < forro.length; i++) {
-      cargaLinha(forro[i], 0, forro[i].L, pyRound(alvoCi * tf[forro[i].id] / totCi, 3), "CP", "-Z", "cobertura interna do bloco (vidro + forro ripado)");
-    }
-    // 5e. bloqueadores do pilar (não modelados): peso total por metro de pilar, uniforme na etiqueta PILAR inteira (soma conservada)
-    var pesoBloq = 0;
-    for (i = 0; i < fonte.pecas.length; i++) { if (fonte.pecas[i].grupo === "PILAR_BLOQ") { pesoBloq += (fonte.pecas[i].massa_kg || 0); } }
-    pesoBloq = pesoBloq * 9.80665e-3;
-    var Lpil = 0;
-    for (i = 0; i < pilares.length; i++) { Lpil += pilares[i].L; }
-    var qBloq = ceil(pesoBloq / Lpil * 1000) / 1000.0;
-    for (i = 0; i < pilares.length; i++) {
-      cargaLinha(pilares[i], 0.0, pilares[i].L, qBloq, "CP", "-Z", "bloqueadores do pilar (" + pyFixed(pesoBloq, 2) + " kN no total)");
-    }
-    // agrupa: mesma operação (tipo, hip, dir, valor, a, b) em várias barras = uma operação só
-    var grp = {}, ordemGrp = [], o, key, copia;
-    function aNone(x) { return x === undefined ? "None" : String(x); }
-    for (i = 0; i < ops.length; i++) {
-      o = ops[i];
-      key = [o.tipo, o.hip, o.dir, aNone(o.q), aNone(o.F), aNone(o.a), aNone(o.b)].join("|");
-      if (grp[key]) {
-        grp[key].barras = grp[key].barras.concat(o.barras);
-      } else {
-        copia = {};
-        for (k in o) { if (Object.prototype.hasOwnProperty.call(o, k)) { copia[k] = o[k]; } }
-        copia.barras = o.barras.slice();
-        grp[key] = copia; ordemGrp.push(key);
-      }
-    }
-    var opsFinal = [], fim = [], porG, ordG, g_, bsg, gk, oo;
-    function comGrupo(ob, g, bsx) {
-      var r = {}, kk;
-      for (kk in ob) { if (Object.prototype.hasOwnProperty.call(ob, kk)) { r[kk] = ob[kk]; } }
-      r.grupo = g; r.barras = bsx;
-      return r;
-    }
-    for (i = 0; i < ordemGrp.length; i++) {
-      oo = grp[ordemGrp[i]];
-      porG = {}; ordG = [];
-      for (j = 0; j < oo.barras.length; j++) {            // o motor seleciona por ETIQUETA: uma operação por etiqueta
-        gk = barras[oo.barras[j] - 1].grupo;
-        if (!porG[gk]) { porG[gk] = []; ordG.push(gk); }
-        porG[gk].push(oo.barras[j]);
-      }
-      for (j = 0; j < ordG.length; j++) {
-        g_ = ordG[j]; bsg = porG[g_];
-        if (g_.indexOf("COBINF") === 0 && ordG.length > 1) { fim.push(comGrupo(oo, g_, bsg)); }   // parte COBINF vai para o FIM: a numeração das outras não muda
-        else { opsFinal.push(comGrupo(oo, g_, bsg)); }
-      }
-    }
-    ops = opsFinal.concat(fim);
-
-    /* ---------------------------------------------- 6. saída */
-    var lam = [], pl, baixoN, cimaN;
-    for (i = 0; i < placas.length; i++) {
-      pl = placas[i];
-      D_ = pl.dormente; G = pl.guia; a_ = pl.trecho[0]; b_ = pl.trecho[1];
-      baixoN = []; cimaN = [];
-      for (j = 0; j < D_.nos_s.length; j++) { if (a_ - TOL_NO <= D_.nos_s[j] && D_.nos_s[j] <= b_ + TOL_NO) { baixoN.push(D_.nos[j]); } }
-      var gg = [G.s_de(D_.P(a_)), G.s_de(D_.P(b_))];
-      ga = Math.min(gg[0], gg[1]); gb = Math.max(gg[0], gg[1]);
-      for (j = 0; j < G.nos_s.length; j++) { if (ga - TOL_NO <= G.nos_s[j] && G.nos_s[j] <= gb + TOL_NO) { cimaN.push(G.nos[j]); } }
-      if (dot(G.u, D_.u) > 0) { cimaN.reverse(); }
-      pl.vertices = baixoN.concat(cimaN);
-      lam.push([i + 1].concat(pl.vertices));
-    }
-    // nós sem barra (sobras das uniões) saem; numeração compacta
-    var usSet = {}, usados = [];
-    function usa(nv) { if (!usSet[nv]) { usSet[nv] = true; usados.push(nv); } }
-    for (i = 0; i < barras.length; i++) { usa(barras[i].i); }
-    for (i = 0; i < barras.length; i++) { usa(barras[i].j); }
-    for (i = 0; i < lam.length; i++) { for (j = 1; j < lam[i].length; j++) { usa(lam[i][j]); } }
-    usados = ordNum(usados);
-    var novo = {}, outNos = [], nosN = [];
-    for (i = 0; i < usados.length; i++) { novo[usados[i]] = i + 1; }
-    for (i = 0; i < usados.length; i++) {
-      outNos.push({ id: i + 1, x: nos[usados[i] - 1][0], y: nos[usados[i] - 1][1], z: nos[usados[i] - 1][2] });
-      nosN.push(nos[usados[i] - 1]);
-    }
-    nos = nosN;
-    for (i = 0; i < barras.length; i++) { barras[i].i = novo[barras[i].i]; barras[i].j = novo[barras[i].j]; }
-    lam = lam.map(function (lx) { return [lx[0]].concat(lx.slice(1).map(function (nv) { return novo[nv]; })); });
-    for (i = 0; i < placas.length; i++) { placas[i].vertices = lam[i].slice(1); }
-    var apNos = [];
-    for (k in apoioNos) { if (Object.prototype.hasOwnProperty.call(apoioNos, k)) { apNos.push([novo[parseInt(k, 10)], apoioNos[k]]); } }
-    apNos.sort(function (x, y) { return x[0] - y[0]; });
-
-    var mod = {
-      sistema: Q.sistema, fonte: Q.fonte, z_apoios: Z_APOIO, nos: outNos, barras: barras,
-      apoios: apNos.map(function (x) { return { no: x[0], pilarete: x[1] }; }),
-      etiquetas: ETIQS, secoes: secoes, avisos: avisos, regras: MadModelo.REGRAS
-    };
-    var placasOut = placas.map(function (pl2) {
-      var r = {}, kk;
-      for (kk in pl2) {
-        if (Object.prototype.hasOwnProperty.call(pl2, kk) && kk !== "dormente" && kk !== "guia") { r[kk] = pl2[kk]; }
-      }
-      r.dormente = pl2.dormente.id; r.guia = pl2.guia.id;
-      return r;
-    });
-    var balOut = {};
-    for (k in balanco) { if (Object.prototype.hasOwnProperty.call(balanco, k)) { balOut[k] = pyRound(balanco[k], 2); } }
-    var hipOut = {};
-    for (k in HIP) { if (Object.prototype.hasOwnProperty.call(HIP, k)) { hipOut[String(HIP[k])] = k; } }
-
-    // arquivos de importação do CYPE 3D (NUDOS + BARRAS por etiqueta; NUDOS + LAMINAS para as placas)
-    var textos = {}, pref = O.prefixoArquivo, lines, bsE, nsE, ns2, nid, coord;
-    function linhaNo(nid_) {
-      var cc = nos[nid_ - 1];
-      return nid_ + " X=" + pyFixed(cc[0], 4) + " Y=" + pyFixed(cc[1], 4) + " Z=" + pyFixed(cc[2], 4);
-    }
-    for (i = 0; i < ETIQS.length; i++) {
-      e = ETIQS[i];
-      bsE = barras.filter(function (bx) { return bx.grupo === e; });
-      nsE = {}; ns2 = [];
-      bsE.forEach(function (bx) { nsE[bx.i] = true; nsE[bx.j] = true; });
-      for (nid in nsE) { if (Object.prototype.hasOwnProperty.call(nsE, nid)) { ns2.push(parseInt(nid, 10)); } }
-      ns2 = ordNum(ns2);
-      lines = ["NUDOS"];
-      for (j = 0; j < ns2.length; j++) { lines.push(linhaNo(ns2[j])); }
-      lines.push("BARRAS");
-      for (j = 0; j < bsE.length; j++) { lines.push(bsE[j].id + " " + bsE[j].i + " " + bsE[j].j); }
-      textos[pref + e + ".txt"] = lines.join("\r\n") + "\r\n";
-    }
-    if (lam.length) {
-      nsE = {}; ns2 = [];
-      lam.forEach(function (lx) { lx.slice(1).forEach(function (nv) { nsE[nv] = true; }); });
-      for (nid in nsE) { if (Object.prototype.hasOwnProperty.call(nsE, nid)) { ns2.push(parseInt(nid, 10)); } }
-      ns2 = ordNum(ns2);
-      lines = ["NUDOS"];
-      for (j = 0; j < ns2.length; j++) { lines.push(linhaNo(ns2[j])); }
-      lines.push("LAMINAS");
-      for (j = 0; j < lam.length; j++) { lines.push(lam[j].join(" ")); }
-      textos[pref + "PAINEL.txt"] = lines.join("\r\n") + "\r\n";
-    }
-
-    log.push("cargas: " + ops.length + " operações | balanço (kN): " + JSON.stringify(balOut));
-    log.push("avisos (" + avisos.length + ")");
-    return {
-      modelo: mod, placas: placasOut, ops: ops, balanco: balOut, hipoteses: hipOut, textosCype: textos, log: log,
-      /* peças da fonte em cada etiqueta (quem chama descobre a espécie do grupo pelas peças — 13/10/2026) */
-      idsPorEtiqueta: (function () { var o = {}; membros.forEach(function (Mx) { var k = Mx.etiq(); (o[k] = o[k] || []).push.apply(o[k], Mx.ids); }); return o; })(),
-      resumo: { nos: outNos.length, barras: barras.length, etiquetas: ETIQS.length, placas: placasOut.length, ops: ops.length,
-        avisos: avisos.length, areaCoberturaM2: area_cob }
-    };
-  };
-
-  /** recorta o segmento (x0,y0)-(x1,y1) pela caixa [bx0,bx1]×[by0,by1] (Liang-Barsky); devolve o comprimento
-   *  e o ponto médio do trecho dentro (como LineString.intersection(box).interpolate(0.5, normalized=True)) */
-  function clipSegmentoCaixa(x0, y0, x1, y1, bx0, by0, bx1, by1) {
-    var dx = x1 - x0, dy = y1 - y0, t0 = 0.0, t1 = 1.0;
-    var ps = [-dx, dx, -dy, dy], qs = [x0 - bx0, bx1 - x0, y0 - by0, by1 - y0], i, r;
-    for (i = 0; i < 4; i++) {
-      if (ps[i] === 0) {
-        if (qs[i] < 0) { return null; }
-      } else {
-        r = qs[i] / ps[i];
-        if (ps[i] < 0) { if (r > t1) { return null; } if (r > t0) { t0 = r; } }
-        else { if (r < t0) { return null; } if (r < t1) { t1 = r; } }
-      }
-    }
-    if (t1 < t0) { return null; }
-    var ax = x0 + dx * t0, ay = y0 + dy * t0, cx = x0 + dx * t1, cy = y0 + dy * t1;
-    return { comprimento: Math.sqrt((cx - ax) * (cx - ax) + (cy - ay) * (cy - ay)), mx: (ax + cx) / 2, my: (ay + cy) / 2 };
-  }
-
-  MadModelo._util = { pyRound: pyRound, pyFixed: pyFixed, pyG: pyG, pyFloorDiv: pyFloorDiv, npSoma: npSoma, npLinspace: npLinspace };
-
-  if (typeof module !== "undefined" && module.exports) { module.exports = MadModelo; }
-  global.MadModelo = MadModelo;
+/*RA:763de9e079b13ca79ca8d617aca53628:6eb3c198cd5e80e60647dab8f6ca567b*/
+(function (a) {
+"use strict";
+var b = {};
+b.QUIOSQUE = {
+sistema: "madeira V18 (revit_madeira): x ao longo do quiosque, y transversal, z = 0 no piso acabado (+17,5)",
+fonte: "madeira_quiosque.json + v18_sobreposicao.json + calc_piso_v18.json (08/10/2026)",
+chaveNivelApoio: "topo_concreto",
+chavePilaretes: "pilaretes_v18",
+vergaFrenteBar: { grupo: "WF_VERGA", nomeContem: "frente do bar", grupoCype: "VERGA" },
+semTravar: { "14": "frente do bar aberta acima do peitoril (V18)" },
+cotaCobInf: 3.0,
+chaveCobInterna: "coberturas internas dos blocos (apoiadas nas paredes)",
+hipoteses: { CP: 1, SCpiso: 2, SCcob: 3, V1: 4, V2: 5, V3: 6, V4: 7 },
+familia: { PISO_VIGA: "VP", PISO_BARROTE: "BAR", PISO_REQUADRO: "BAR", PISO_TESTEIRA: "TEST", PISO_DORMENTE: "DORM",
+COB_INF_VIGA: "COB", COB_INF_BLOQ: "COB", COB_SUP_VIGA: "COB", FORRO_BARROTE: "FORRO", WF_GUIA_SUP: "GUIA", VERGA: "VERGA" },
+material: { Tatajuba: ["Dicotiledônea C40, 2ª categoria", 1000.0], Pinus: ["Conífera C25", 600.0] },
+prioridade: { VP: 6, GUIA: 5, DORM: 5, BAR: 4, COB: 4, VERGA: 3, FORRO: 3, TEST: 2 },
+travamento: {
+S: 0.16, B_CHAPA: 1.20, T_CHAPA: 11.0, G_CHAPA: 500.0, D: 2.4, LP: 38.1, RHO_M_MAD: 420.0, RED_RIGIDEZ: 0.50,
+PREGO_REF: [2.7, 48.3],
+REFORCO: {
+"01": [2, 0.050],
+"11": [2, 0.040, [3.4, 55.2]],
+"09": [2, 0.075],
+"02": [2, 0.075],
+"10": [2, 0.075]
+}
+}
+};
+b.REGRAS = [
+"(cada uma com o porquê):",
+" 1. Peça horizontal = barra no EIXO da peça (z do eixo); pilar composto 4×(7×7) = uma barra no centro do conjunto, S-140×140",
+"    (mesma área, como no R01). Peças \"dupla\" lado a lado (mesmo grupo, paralelas, encostadas) = uma barra com b somado.",
+" 2. Peça apoiada EM CIMA de outra (folga entre faces ≤ 5 cm — o Painel Wall de 4 cm fica entre o dormente e o barrote) = barra",
+"    vertical curta (etiqueta LIG_ROT) do eixo da de baixo ao eixo da de cima, rotulada do lado da de baixo: o barrote é contínuo",
+"    sobre a VP mas não torce a VP (tirefond inclinado L10 não transmite momento).",
+" 3. Ponta de peça encostada na LATERAL de outra no mesmo nível (cantoneira L08/L14/L15, tirefond L04, requadro, testeira) =",
+"    conector curto (LIG_ROT) do eixo da que recebe até a ponta, rotulado do lado da que recebe.",
+" 4. Cobertura no pilar composto (L03: viga no vão do pilar, barras M10 atravessando) = ligação RÍGIDA (LIG_RIG) — mesma premissa",
+"    do R01/R02 (pórtico; a favor do pilar). Barrote da fila no pilar (L15, cantoneiras) = rotulado (regra 3).",
+" 5. Apoio da madeira no pilarete: nó engastado no topo do concreto (−0,66, cota ÚNICA para o CYPECAD importar) e barra curta até o",
+"    eixo da VP em GARFO (só o giro de flexão da VP livre; torção presa — rótula nos 2 planos fazia a viga rolar no R02).",
+"    Pé do pilar (L01, uma barra M16 colada) = rótula (LIG_ROT do apoio até −0,62).",
+" 6. Parede de wood frame = PLACA por trecho cheio (sem vão de porta, b ≥ h/4), entre o eixo do dormente e o da guia superior,",
+"    material genérico com E da rigidez da chapa pregada (paineis_travamento.k_trecho, mesma fórmula do R01: placas_travamento.py);",
+"    peso ≈ 0 (o peso da parede vai como CP no dormente — calc_piso_v18 \"paredes\").",
+" 7. Nós a menos de 1 cm viram um (barras de 4–17 mm do R02 não se clicam no CYPE)."
+].join("\n");
+var c = {
+tolNo: 0.01,
+tolSeg: 0.04,
+folgaApoio: 0.05,
+hParede: 2.45,
+rPilar: 0.105,
+scCob: 0.50,
+ventoBorda: 0.725,
+ventoPilar: 0.343,
+prefixoArquivo: "c3d_V18_",
+rotulaVertical: "baixo",
+garfoBarrote: true
+};
+function d(D, E) {
+if (!isFinite(D)) { return String(D); }
+var F = D < 0 || (D === 0 && 1 / D < 0);
+var G = Math.abs(D);
+var H = G.toFixed(E);
+var I = G.toFixed(Math.min(100, E + 40));
+var J = I.indexOf(".");
+var K = I.slice(J + 1);
+var L = K.slice(E);
+if (L.length && L.charAt(0) === "5" && /^50*$/.test(L)) {
+var M = I.slice(0, J + 1 + E);
+if (E === 0) { M = I.slice(0, J); }
+var N = M.charAt(M.length - 1);
+if ((parseInt(N, 10) % 2) === 0) { H = M; }
+}
+return (F ? "-" : "") + H;
+}
+function e(D, E) {
+if (D === 0) { return D; }
+return parseFloat(d(D, E));
+}
+function f(D) {
+if (D === 0) { return "0"; }
+var E = parseInt(D.toExponential(5).split("e")[1], 10);
+if (E < -4 || E >= 6) {
+var F = D.toExponential(5).split("e");
+var G = F[0].indexOf(".") >= 0 ? F[0].replace(/0+$/, "").replace(/\.$/, "") : F[0];
+var H = parseInt(F[1], 10);
+return G + "e" + (H < 0 ? "-" : "+") + (Math.abs(H) < 10 ? "0" : "") + Math.abs(H);
+}
+var I = D.toPrecision(6);
+if (I.indexOf(".") >= 0) { I = I.replace(/0+$/, "").replace(/\.$/, ""); }
+return I;
+}
+function g(D, E) {
+var F = D % E;
+var G = (D - F) / E;
+if (F !== 0 && ((E < 0) !== (F < 0))) { G -= 1; }
+var H;
+if (G !== 0) {
+H = Math.floor(G);
+if (G - H > 0.5) { H += 1; }
+} else {
+H = 0;
+}
+return H;
+}
+function h(D) {
+var E = D.length, F, G, H;
+if (E < 8) {
+H = 0;
+for (F = 0; F < E; F++) { H += D[F]; }
+return H;
+}
+if (E <= 128) {
+var I = [];
+for (G = 0; G < 8; G++) { I[G] = D[G]; }
+for (F = 8; F < E - (E % 8); F += 8) {
+for (G = 0; G < 8; G++) { I[G] += D[F + G]; }
+}
+H = ((I[0] + I[1]) + (I[2] + I[3])) + ((I[4] + I[5]) + (I[6] + I[7]));
+for (; F < E; F++) { H += D[F]; }
+return H;
+}
+var J = E >> 1; J -= J % 8;
+return h(D.slice(0, J)) + h(D.slice(J));
+}
+function i(D) { return h(D) / D.length; }
+function j(D, E, F) {
+var G = F - 1, H = E - D, I = H / G, J = [], K;
+for (K = 0; K < F; K++) { J.push(I === 0 ? (K / G) * H + D : K * I + D); }
+J[F - 1] = E;
+return J;
+}
+function k(D) { var E = 0, F; for (F = 0; F < D.length; F++) { E += D[F]; } return E; }
+function l(D) { var E = D[0], F; for (F = 1; F < D.length; F++) { if (D[F] < E) { E = D[F]; } } return E; }
+function m(D) { var E = D[0], F; for (F = 1; F < D.length; F++) { if (D[F] > E) { E = D[F]; } } return E; }
+function n(D, E, F) { return Math.min(Math.max(D, E), F); }
+function o(D) { return Math.ceil(D); }
+function p(D) { return D.slice().sort(function (E, F) { return E - F; }); }
+function q(D) {
+if (typeof D === "number") { return String(D); }
+var E = D.indexOf("'") >= 0 && D.indexOf("\"") < 0 ? "\"" : "'";
+return E + D.replace(/\\/g, "\\\\").replace(new RegExp(E, "g"), "\\" + E) + E;
+}
+function r(D) {
+var E = [], F;
+for (F in D) { if (Object.prototype.hasOwnProperty.call(D, F)) { E.push(q(F) + ": " + D[F]); } }
+return "{" + E.join(", ") + "}";
+}
+function s(D, E) { var F = [], G; for (G = 0; G < D.length; G++) { F.push(D[G] - E[G]); } return F; }
+function t(D, E) { var F = [], G; for (G = 0; G < D.length; G++) { F.push(D[G] + E[G]); } return F; }
+function u(D, E) { var F = [], G; for (G = 0; G < D.length; G++) { F.push(D[G] * E); } return F; }
+function v(D, E) { var F = 0, G; for (G = 0; G < D.length; G++) { F += D[G] * E[G]; } return F; }
+function w(D) { return Math.sqrt(v(D, D)); }
+function x(D, E) { return [D[1] * E[2] - D[2] * E[1], D[2] * E[0] - D[0] * E[2], D[0] * E[1] - D[1] * E[0]]; }
+function y(D, E) { return D[0] * E[1] - D[1] * E[0]; }
+function z(D) { var E = [], F; for (F = 0; F < D.length; F++) { E.push(e(D[F], 4)); } return E; }
+function A(D) { return [D[0], D[1]]; }
+function B(D) {
+var E = Math.pow(D.RHO_M_MAD, 1.5) * Math.pow(D.D, 0.8) / 30.0;
+function F(J) { return Math.pow(D.RHO_M_MAD, 1.5) * Math.pow(J, 0.8) / 30.0; }
+var G = F(D.PREGO_REF[0]);
+function H(J, K, L, M) {
+var N = J * J / L * (J / 6 + K / 2);
+var O = K * K / L * (J / 2 + K / 6);
+var P = M * N * O / ((N + O) * K * K);
+var Q = D.G_CHAPA * D.T_CHAPA * (J * 1000) / (K * 1000);
+return 1.0 / (1.0 / P + 1.0 / Q);
+}
+function I(J, K, L, M, N) {
+var O = g(J, D.B_CHAPA), P = J - O * D.B_CHAPA;
+var Q = O * H(D.B_CHAPA, K, L, N);
+if (P > 0.05) { Q += H(P, K, L, N); }
+return Q * D.RED_RIGIDEZ * M;
+}
+return { S: D.S, REFORCO: D.REFORCO, KSER: E, KSER_REF: G, kserPrego: F, kTrecho: I };
+}
+b.gerar = function (D, E) {
+E = E || {};
+var F, G = {};
+for (F in c) { G[F] = (E[F] !== undefined) ? E[F] : c[F]; }
+var H = E.obra || b.QUIOSQUE;
+var I = E.sobreposicao, J = E.calcPiso, K = E.cargasCype, L = E.ventoParedes;
+if (!D || !D.pecas || !I || !J || !K || !L) {
+throw new Error("MadModelo.gerar: faltam fonte.pecas, opcoes.sobreposicao, calcPiso, cargasCype ou ventoParedes");
+}
+if (G.rotulaVertical !== "baixo" && G.rotulaVertical !== "cima") throw new Error("MadModelo.gerar: rotulaVertical deve ser \"baixo\" ou \"cima\"");
+var M = B(H.travamento);
+var N = G.tolNo, O = G.tolSeg, P = G.folgaApoio, Q = G.hParede, R = G.rPilar;
+var S = D.piso_pw.niveis[H.chaveNivelApoio];
+var T = L.q_kPa, U = L.Ca;
+var V = K.cobertura_g_kN_m2, W = G.scCob;
+var X = K.parede_kN_por_parcela[H.chaveCobInterna];
+var Y = G.ventoBorda, Z = G.ventoPilar;
+var _ = H.hipoteses;
+var $ = [["V1", [1.0, 0, 0]], ["V2", [-1.0, 0, 0]], ["V3", [0, 1.0, 0]], ["V4", [0, -1.0, 0]]];
+var aa = H.familia, ba = H.material, ca = H.prioridade;
+var da = [];
+var ea = [];
+function fa(sg, tg, ug, vg, wg, xg, yg, zg, Ag, Bg) {
+this.id = sg; this.grupo = tg; this.fam = ug;
+this.a = vg.slice(); this.b = wg.slice();
+this.L = w(s(this.b, this.a));
+this.u = [(this.b[0] - this.a[0]) / this.L, (this.b[1] - this.a[1]) / this.L, (this.b[2] - this.a[2]) / this.L];
+this.hw = xg / 2.0; this.hv = yg / 2.0;
+this.larg = xg; this.alt = yg; this.esp = zg; this.ids = Ag; this.nome = Bg;
+this.pts = [0.0, this.L];
+}
+fa.prototype.P = function (sg) { return [this.a[0] + this.u[0] * sg, this.a[1] + this.u[1] * sg, this.a[2] + this.u[2] * sg]; };
+fa.prototype.s_de = function (sg) { return v(s(sg, this.a), this.u); };
+fa.prototype.z = function (sg) { return this.P(sg)[2]; };
+fa.prototype.horizontal = function () { return Math.abs(this.u[2]) < 0.3; };
+fa.prototype.etiq = function () {
+if (this.fam === "PILAR") { return "PILAR"; }
+if (this.fam === "COB" && (this.a[2] + this.u[2] * this.L / 2) < H.cotaCobInf) {
+return "COBINF_" + f(e(this.larg * 100, 1)) + "x" + f(e(this.alt * 100, 1));
+}
+return this.fam + "_" + f(e(this.larg * 100, 1)) + "x" + f(e(this.alt * 100, 1));
+};
+function ga(sg) {
+var tg = sg.p0, ug = sg.p1;
+var vg = s(ug, tg), wg = w(vg);
+var xg = [vg[0] / wg, vg[1] / wg, vg[2] / wg];
+var yg = sg.dir_largura.slice();
+var zg = v(yg, xg);
+yg = s(yg, u(xg, zg));
+var Ag = w(yg);
+yg = [yg[0] / Ag, yg[1] / Ag, yg[2] / Ag];
+var Bg = x(xg, yg);
+var Cg = sg.extensoes_m[1], Dg = sg.extensoes_m[2];
+var Eg = Math.abs(yg[2]) * Cg + Math.abs(Bg[2]) * Dg;
+var Fg = sg.secao_cm[0] / 100.0, Gg = sg.secao_cm[1] / 100.0;
+return (Math.abs(Eg - Gg) <= Math.abs(Eg - Fg)) ? [Fg, Gg] : [Gg, Fg];
+}
+function ha(sg) {
+if (Object.prototype.hasOwnProperty.call(sg, "grupo_cype")) { return sg.grupo_cype; }
+var tg = H.vergaFrenteBar;
+if (tg && sg.grupo === tg.grupo && sg.nome.indexOf(tg.nomeContem) >= 0) { return tg.grupoCype; }
+return sg.grupo;
+}
+var ia = [], ja, ka, la, ma;
+for (ja = 0; ja < D.pecas.length; ja++) {
+if (Object.prototype.hasOwnProperty.call(aa, ha(D.pecas[ja]))) { ia.push(D.pecas[ja]); }
+}
+var na = [];
+var oa = {};
+var pa, qa, ra, sa, ta, ua, va, wa, xa, ya, za, Aa;
+for (ja = 0; ja < ia.length; ja++) {
+la = ia[ja];
+if (oa[la.id]) { continue; }
+za = ga(la); qa = za[0]; ra = za[1];
+sa = la.p0; ta = la.p1;
+pa = null;
+for (ka = ja + 1; ka < ia.length; ka++) {
+ma = ia[ka];
+if (oa[ma.id] || ha(ma) !== ha(la)) { continue; }
+ua = ma.p0; va = ma.p1;
+if (Math.min(w(s(ua, sa)) + w(s(va, ta)), w(s(ua, ta)) + w(s(va, sa))) < 2 * (qa + 0.02)) {
+Aa = ga(ma); wa = Aa[0]; xa = Aa[1];
+var Ba = [((ua[0] + va[0]) - (sa[0] + ta[0])) / 2, ((ua[1] + va[1]) - (sa[1] + ta[1])) / 2, ((ua[2] + va[2]) - (sa[2] + ta[2])) / 2];
+if (Math.abs(xa - ra) < 0.005 && w(Ba) <= (qa + wa) / 2 + 0.01) { pa = ma; break; }
+}
+}
+ya = ((la.especie || "").indexOf("Pinus") >= 0) ? "Pinus" : "Tatajuba";
+if (pa !== null) {
+oa[pa.id] = true;
+wa = ga(pa)[0];
+ua = pa.p0; va = pa.p1;
+if (w(s(ua, sa)) > w(s(ua, ta))) { var Ca = ua; ua = va; va = Ca; }
+na.push(new fa("M" + na.length, la.grupo, aa[ha(la)],
+[(sa[0] + ua[0]) / 2, (sa[1] + ua[1]) / 2, (sa[2] + ua[2]) / 2], [(ta[0] + va[0]) / 2, (ta[1] + va[1]) / 2, (ta[2] + va[2]) / 2],
+qa + wa, ra, ya, [la.id, pa.id], la.nome + " (dupla)"));
+} else {
+na.push(new fa("M" + na.length, la.grupo, aa[ha(la)], sa, ta, qa, ra, ya, [la.id], la.nome));
+}
+oa[la.id] = true;
+}
+var Da = {}, Ea = [];
+for (ja = 0; ja < D.pecas.length; ja++) {
+la = D.pecas[ja];
+if (la.grupo === "PILAR_PECA") {
+if (!Da[la.pilar]) { Da[la.pilar] = []; Ea.push(la.pilar); }
+Da[la.pilar].push(la);
+}
+}
+Ea.sort(function (sg, tg) { return parseInt(sg.slice(1), 10) - parseInt(tg.slice(1), 10); });
+var Fa = [];
+for (ja = 0; ja < Ea.length; ja++) {
+var Ga = Ea[ja], Ha = Da[Ga];
+var Ia = [], Ja = [], Ka = [], La = [];
+for (ka = 0; ka < Ha.length; ka++) {
+Ia.push(Ha[ka].p0[0]); Ja.push(Ha[ka].p0[1]);
+Ka.push(Math.min(Ha[ka].p0[2], Ha[ka].p1[2])); La.push(Math.max(Ha[ka].p0[2], Ha[ka].p1[2]));
+}
+var Ma = k(Ia) / Ha.length, Na = k(Ja) / Ha.length;
+var Oa = [];
+for (ka = 0; ka < Ha.length; ka++) { Oa.push(Ha[ka].id); }
+var Pa = new fa("M" + na.length, "PILAR_PECA", "PILAR", [Ma, Na, l(Ka)], [Ma, Na, m(La)],
+0.21, 0.21, "Tatajuba", Oa, "Pilar composto " + Ga + " 4x(7x7)");
+Pa.pilar = Ga;
+na.push(Pa); Fa.push(Pa);
+}
+var Qa = [];
+for (ja = 0; ja < na.length; ja++) { if (na[ja].fam !== "PILAR") { Qa.push(na[ja]); } }
+var Ra = 0;
+for (ja = 0; ja < Qa.length; ja++) { if (Qa[ja].ids.length > 1) { Ra++; } }
+ea.push("barras-peça: " + Qa.length + " horizontais (" + Ra + " duplas fundidas) + " + Fa.length + " pilares");
+var Sa = [];
+function Ta(sg, tg) {
+var ug = y(A(sg.u), A(tg.u));
+if (Math.abs(ug) < 1e-6) { return null; }
+var vg = [tg.a[0] - sg.a[0], tg.a[1] - sg.a[1]];
+var wg = y(vg, A(tg.u)) / ug;
+var xg = y(vg, A(sg.u)) / ug;
+return [wg / Math.hypot(sg.u[0], sg.u[1]), xg / Math.hypot(tg.u[0], tg.u[1])];
+}
+function Ua(sg, tg) {
+var ug = ca[sg.fam] !== undefined ? ca[sg.fam] : 1, vg = ca[tg.fam] !== undefined ? ca[tg.fam] : 1;
+if (ug !== vg) { return ug > vg; }
+return sg.larg * sg.alt >= tg.larg * tg.alt;
+}
+function Va(sg, tg, ug) { return tg < ug || tg > sg.L - ug; }
+function Wa(sg, tg, ug, vg, wg) {
+Sa.push({ tipo: sg, i: tg, j: ug, origem: vg, rot_livre: wg === undefined ? null : wg });
+var xg = [tg, ug], yg;
+for (yg = 0; yg < 2; yg++) {
+if (xg[yg][0] instanceof fa) { xg[yg][0].pts.push(Math.min(Math.max(xg[yg][1], 0.0), xg[yg][0].L)); }
+}
+}
+function Xa(sg, tg, ug) {
+if (G.rotulaVertical === "cima") { Wa("LIG_ROT", sg, tg, ug); return; }
+Wa("LIG_ROT", tg, sg, ug);
+Sa[Sa.length - 1].vertical = true;
+}
+function Ya() {
+if (G.rotulaVertical !== "baixo" || !G.garfoBarrote) return 0;
+var sg = {}, tg, ug = 0;
+for (tg = 0; tg < Sa.length; tg++) {
+[Sa[tg].i[0], Sa[tg].j[0]].forEach(function (vg, wg) {
+if (!(vg instanceof fa)) return;
+var xg = sg[vg.id] || (sg[vg.id] = { M: vg, ok: true, ligs: [] });
+if (Sa[tg].tipo === "LIG_ROT" && Sa[tg].vertical && wg === 1) xg.ligs.push(Sa[tg]); else xg.ok = false;
+});
+}
+Object.keys(sg).forEach(function (vg) {
+var wg = sg[vg], xg = wg.M;
+if (!wg.ok || xg.grupo !== "PISO_BARROTE" || !wg.ligs.length) return;
+var yg = x([0, 0, 1.0], xg.u), zg = w(yg); yg = z([yg[0] / zg, yg[1] / zg, yg[2] / zg]);
+wg.ligs.forEach(function (Ag) { Ag.tipo = Math.abs(xg.u[0]) >= Math.abs(xg.u[1]) ? "GARFO_X" : "GARFO_Y"; Ag.rot_livre = yg; Ag.origem += " (garfo)"; ug++; });
+});
+return ug;
+}
+var Za = {};
+function _a(sg, tg) { Za[sg] = (Za[sg] || 0) + (tg === undefined ? 1 : tg); }
+var $a, ab, bb, cb, db, eb, fb, gb, hb, ib, jb, kb, lb, mb, nb, ob, pb, qb, rb, sb, tb, ub, vb, wb, xb, yb, zb, Ab, Bb, Cb, Db, Eb, Fb, Gb, Hb, Ib, Jb, Kb;
+var Lb;
+for ($a = 0; $a < Qa.length; $a++) {
+bb = Qa[$a];
+for (ab = $a + 1; ab < Qa.length; ab++) {
+cb = Qa[ab];
+if (!(bb.horizontal() && cb.horizontal())) { continue; }
+db = Ta(bb, cb);
+if (db === null) {
+eb = Math.abs(y(A(bb.u), [cb.a[0] - bb.a[0], cb.a[1] - bb.a[1]]));
+if (eb > bb.hw + cb.hw + 0.01) { continue; }
+Lb = [bb.s_de(cb.a), bb.s_de(cb.b)];
+fb = Math.min(Lb[0], Lb[1]); gb = Math.max(Lb[0], Lb[1]);
+if (gb < 0.06 || fb > bb.L - 0.06) {
+var Mb = [[bb.a, 0.0], [bb.b, bb.L]], Nb = [[cb.a, 0.0], [cb.b, cb.L]], Ob, Pb;
+for (Ob = 0; Ob < 2; Ob++) {
+for (Pb = 0; Pb < 2; Pb++) {
+ib = Mb[Ob][0]; ob = Mb[Ob][1]; jb = Nb[Pb][0]; pb = Nb[Pb][1];
+if (w(s(ib, jb)) < 0.08 && Math.abs(ib[2] - jb[2]) < bb.hv + cb.hv) {
+if (Ua(bb, cb)) { kb = bb; lb = cb; mb = ob; nb = pb; } else { kb = cb; lb = bb; mb = pb; nb = ob; }
+Wa("LIG_ROT", [kb, mb], [lb, nb], "topo de " + lb.etiq() + " com " + kb.etiq());
+_a("de topo");
+}
+}
+}
+continue;
+}
+fb = Math.max(fb, 0.0); gb = Math.min(gb, bb.L);
+if (gb - fb < 0.10) { continue; }
+qb = (fb + gb) / 2;
+rb = cb.z(cb.s_de(bb.P(qb))) - bb.z(qb);
+sb = bb.hv + cb.hv;
+if (Math.abs(rb) < sb - 0.02) {
+if (Ua(bb, cb)) { kb = bb; lb = cb; } else { kb = cb; lb = bb; }
+var Qb = [fb + 0.05, gb - 0.05], Rb;
+for (Rb = 0; Rb < 2; Rb++) {
+xb = bb.P(Qb[Rb]);
+Wa("LIG_ROT", [kb, kb.s_de(xb)], [lb, lb.s_de(xb)], lb.etiq() + " encostada em " + kb.etiq());
+}
+_a("lado a lado", 2);
+continue;
+}
+if (!(sb - 0.02 <= Math.abs(rb) && Math.abs(rb) <= sb + P)) { continue; }
+if (rb > 0) { tb = bb; ub = cb; } else { tb = cb; ub = bb; }
+vb = Math.max(2, Math.ceil((gb - fb - 0.10) / 0.60) + 1);
+for (wb = 0; wb < vb; wb++) {
+var Sb = fb + 0.05 + (gb - fb - 0.10) * wb / (vb - 1);
+xb = bb.P(Sb);
+Xa([ub, ub.s_de(xb)], [tb, tb.s_de(xb)], "apoio paralelo " + ub.etiq() + " sobre " + tb.etiq());
+}
+_a("paralelo", vb);
+continue;
+}
+yb = db[0]; zb = db[1];
+Ab = cb.hw + (bb.fam === "VERGA" ? 0.20 : 0.06); Bb = bb.hw + (cb.fam === "VERGA" ? 0.20 : 0.06);
+if (!(-Ab <= yb && yb <= bb.L + Ab && -Bb <= zb && zb <= cb.L + Bb)) { continue; }
+Cb = Math.min(Math.max(yb, 0.0), bb.L); Db = Math.min(Math.max(zb, 0.0), cb.L);
+rb = cb.z(Db) - bb.z(Cb);
+sb = bb.hv + cb.hv;
+if (sb - 0.02 <= Math.abs(rb) && Math.abs(rb) <= sb + P) {
+if (rb > 0) { tb = bb; ub = cb; Gb = Cb; nb = Db; } else { tb = cb; ub = bb; Gb = Db; nb = Cb; }
+xb = ub.P(nb);
+Gb = Math.min(Math.max(tb.s_de(xb), 0.0), tb.L);
+Xa([ub, nb], [tb, Gb], ub.etiq() + " sobre " + tb.etiq());
+_a("em cima");
+} else if (Math.abs(rb) < sb - 0.02) {
+Eb = Va(bb, yb, Ab); Fb = Va(cb, zb, Bb);
+if (Eb && !Fb) {
+kb = cb; lb = bb; mb = Db; nb = (yb < bb.L / 2 ? 0.0 : bb.L);
+} else if (Fb && !Eb) {
+kb = bb; lb = cb; mb = Cb; nb = (zb < cb.L / 2 ? 0.0 : cb.L);
+} else if (Eb && Fb) {
+if (Ua(bb, cb)) { kb = bb; lb = cb; mb = Cb; nb = (zb < cb.L / 2 ? 0.0 : cb.L); }
+else { kb = cb; lb = bb; mb = Db; nb = (yb < bb.L / 2 ? 0.0 : bb.L); }
+} else {
+Jb = bb.P(Cb); Kb = cb.P(Db);
+if (w(s(Jb, Kb)) < N) {
+Wa("UNIR", [bb, Cb], [cb, Db], "cruzamento no mesmo nível");
+} else {
+if (Kb[2] > Jb[2]) { tb = bb; ub = cb; Gb = Cb; nb = Db; } else { tb = cb; ub = bb; Gb = Db; nb = Cb; }
+Xa([ub, nb], [tb, Gb], "cruzamento " + bb.etiq() + " × " + cb.etiq());
+}
+_a("cruzamento");
+continue;
+}
+Hb = lb.P(nb);
+mb = Math.min(Math.max(kb.s_de(Hb), 0.0), kb.L);
+Ib = kb.P(mb);
+if (w(s(Hb, Ib)) < O) {
+nb = nb + (nb === 0.0 ? (O + 0.005) : -(O + 0.005));
+lb.pts.push(nb);
+}
+Wa("LIG_ROT", [kb, mb], [lb, nb], "ponta de " + lb.etiq() + " na lateral de " + kb.etiq());
+_a("ponta na lateral");
+}
+}
+}
+var Tb, Ub, Vb, Wb, Xb, Yb, Zb, _b;
+for (ja = 0; ja < Fa.length; ja++) {
+Tb = Fa[ja];
+Vb = A(Tb.a);
+for (ka = 0; ka < Qa.length; ka++) {
+Ub = Qa[ka];
+if (!Ub.horizontal()) { continue; }
+var $b = [Vb[0] - Ub.a[0], Vb[1] - Ub.a[1]];
+var ac = Ub.u[0] * Ub.u[0] + Ub.u[1] * Ub.u[1];
+Sb = Math.min(Math.max(v($b, A(Ub.u)) / Math.max(ac, 1e-9), 0.0), Ub.L);
+Xb = Ub.P(Sb);
+Wb = w([Xb[0] - Vb[0], Xb[1] - Vb[1]]);
+if (!(Tb.a[2] - 0.01 <= Xb[2] && Xb[2] <= Tb.b[2] + 0.12)) { continue; }
+if (Ub.fam === "COB" && Wb <= R + Ub.hw + 0.03) {
+Yb = Math.min(Xb[2], Tb.b[2]);
+Zb = Yb - Tb.a[2];
+if (Wb < N && Math.abs(Xb[2] - Yb) < N) {
+Wa("UNIR", [Tb, Zb], [Ub, Sb], Ub.etiq() + " no pilar " + Tb.pilar + " (L03)");
+} else {
+Wa("UNIR", [Tb, Zb], [Ub, Sb], Ub.etiq() + " no pilar " + Tb.pilar + " (L03, rígida: nó comum, excentricidade " + d(Wb * 1000, 0) + " mm)");
+}
+_a("cobertura no pilar");
+} else if (Ub.grupo === "PISO_BARROTE" && Wb <= R + 0.10 && Va(Ub, Sb, 0.25)) {
+Zb = Xb[2] - Tb.a[2];
+_b = Sb < Ub.L / 2 ? 0.0 : Ub.L;
+Wa("LIG_ROT", [Tb, Zb], [Ub, _b], "barrote da fila no pilar " + Tb.pilar + " (L15)");
+_a("barrote no pilar");
+}
+}
+}
+var bc = I[H.chavePilaretes];
+var cc = [], dc, ec, fc, gc, hc, ic, jc, kc, lc, mc, nc, oc;
+for (ja = 0; ja < bc.length; ja++) {
+dc = bc[ja];
+ec = dc.xt - dc.dx_t / 2 - 0.02; fc = dc.yt - dc.dy_t / 2 - 0.02;
+gc = dc.xt + dc.dx_t / 2 + 0.02; hc = dc.yt + dc.dy_t / 2 + 0.02;
+ic = 0;
+for (ka = 0; ka < Qa.length; ka++) {
+Ub = Qa[ka];
+if (Ub.grupo !== "PISO_VIGA") { continue; }
+jc = C(Ub.a[0], Ub.a[1], Ub.b[0], Ub.b[1], ec, fc, gc, hc);
+if (jc === null || jc.comprimento < 0.02) { continue; }
+Sb = Ub.s_de([jc.mx, jc.my, Ub.a[2]]);
+Sb = Math.min(Math.max(Sb, 0.0), Ub.L);
+xb = Ub.P(Sb);
+lc = x([0, 0, 1.0], Ub.u); nc = w(lc); lc = [lc[0] / nc, lc[1] / nc, lc[2] / nc];
+mc = Math.abs(Ub.u[0]) >= Math.abs(Ub.u[1]) ? "APOIO_X" : "APOIO_Y";
+if (Math.min(Math.abs(Ub.u[0]), Math.abs(Ub.u[1])) > 0.1) {
+oc = Math.atan2(Math.abs(Ub.u[1]), Math.abs(Ub.u[0])) * (180.0 / Math.PI);
+da.push(Ub.etiq() + " (" + Ub.nome.slice(0, 30) + ") inclinada " + d(oc, 0) + "° em planta: garfo no plano " + mc + " mais próximo (aproximação)");
+lc = mc === "APOIO_X" ? [0, 1.0, 0] : [1.0, 0, 0];
+}
+Wa(mc, ["apoio", [xb[0], xb[1], S], dc.id], [Ub, Sb], "VP no pilarete " + dc.id + " (L09)", z(lc));
+ic++;
+}
+for (ka = 0; ka < Fa.length; ka++) {
+Tb = Fa[ka];
+if (ec < Tb.a[0] && Tb.a[0] < gc && fc < Tb.a[1] && Tb.a[1] < hc) {
+Wa("PE_PILAR", [Tb, 0.0], ["apoio", [Tb.a[0], Tb.a[1], S], dc.id], "pé do pilar " + Tb.pilar + " no pilarete " + dc.id + " (L01)");
+ic++;
+}
+}
+if (!ic) { da.push("pilarete " + dc.id + " sem madeira em cima"); }
+cc.push(dc.id);
+}
+for (ja = 0; ja < Fa.length; ja++) {
+Tb = Fa[ja];
+var pc = false;
+for (ka = 0; ka < Sa.length; ka++) { if (Sa[ka].i[0] === Tb && Sa[ka].j[0] === "apoio") { pc = true; break; } }
+if (!pc) { da.push("pilar " + Tb.pilar + " fora de pilarete"); }
+}
+var qc = 0, rc = 0;
+for (ja = 0; ja < Sa.length; ja++) {
+if (Sa[ja].tipo.indexOf("APOIO") === 0) { qc++; }
+if (Sa[ja].tipo === "PE_PILAR") { rc++; }
+}
+var sc = Ya();
+ea.push("ligações: " + r(Za) + " | apoios VP " + qc + ", pés de pilar " + rc + (sc ? " | garfos em barrotes só apoiados em VP " + sc : ""));
+for (ja = 0; ja < Fa.length; ja++) {
+Tb = Fa[ja];
+var tc = [];
+for (ka = 0; ka < Sa.length; ka++) { if (Sa[ka].i[0] === Tb) { tc.push(Sa[ka].i[1]); } }
+for (ka = 0; ka < Sa.length; ka++) { if (Sa[ka].j[0] === Tb) { tc.push(Sa[ka].j[1]); } }
+var uc = tc.length ? m(tc) : Tb.L;
+if (uc < Tb.L - 0.01) {
+Tb.b = t(Tb.a, u(Tb.u, uc)); Tb.L = uc;
+Tb.pts = Tb.pts.filter(function (sg) { return sg <= uc + 1e-6; });
+}
+}
+var vc = {}, wc = {}, xc, yc;
+for (ja = 0; ja < Qa.length; ja++) {
+Ub = Qa[ja];
+xc = /PN-(\d+)/.exec(Ub.nome) || /painel de wood frame (\d+)/.exec(Ub.nome);
+if (!xc) { continue; }
+yc = ("0" + parseInt(xc[1], 10)).slice(-2);
+if (parseInt(xc[1], 10) >= 100) { yc = String(parseInt(xc[1], 10)); }
+if (Ub.fam === "DORM") { (vc[yc] = vc[yc] || []).push(Ub); }
+else if (Ub.fam === "GUIA") { (wc[yc] = wc[yc] || []).push(Ub); }
+}
+var zc = {};
+for (ja = 0; ja < D.pecas.length; ja++) {
+la = D.pecas[ja];
+if (la.grupo === "WF_VERGA" && la.painel && la.nome.indexOf("Peitoril") < 0) {
+yc = la.painel.slice(3);
+(zc[yc] = zc[yc] || []).push([la.p0, la.p1]);
+}
+}
+var Ac = H.semTravar;
+var Bc = [];
+var Cc = Object.keys(vc).sort();
+var Dc, Ec, Fc, Gc, Hc, Ic, Jc, Kc, Lc, Mc, Nc, Oc, Pc, Qc, Rc, Sc, Tc, Uc, Vc, Wc, Xc, Yc, Zc, _c, $c, ad, bd, cd, dd;
+for (ja = 0; ja < Cc.length; ja++) {
+wb = Cc[ja];
+if (Object.prototype.hasOwnProperty.call(Ac, wb)) {
+da.push("painel " + wb + " não trava: " + Ac[wb]);
+continue;
+}
+for (bd = 0; bd < vc[wb].length; bd++) {
+Dc = vc[wb][bd];
+Fc = [];
+var ed = wc[wb] || [];
+for (ad = 0; ad < ed.length; ad++) {
+Ec = ed[ad];
+if (Math.abs(Math.abs(v(A(Ec.u), A(Dc.u))) - 1) < 0.02 &&
+Math.abs(y(A(Dc.u), [Ec.a[0] - Dc.a[0], Ec.a[1] - Dc.a[1]])) < 0.03) { Fc.push(Ec); }
+}
+if (!Fc.length) {
+da.push("painel " + wb + ": sem guia superior no plano do dormente — sem placa");
+continue;
+}
+Ec = Fc[0];
+for (ad = 1; ad < Fc.length; ad++) { if ((Fc[ad].a[2] + Fc[ad].b[2]) > (Ec.a[2] + Ec.b[2])) { Ec = Fc[ad]; } }
+Lb = [Dc.s_de(Ec.a), Dc.s_de(Ec.b)];
+Gc = Math.min(Lb[0], Lb[1]); Hc = Math.max(Lb[0], Lb[1]);
+Ic = Math.max(0.0, Gc); Jc = Math.min(Dc.L, Hc);
+Kc = [];
+var fd = zc[wb] || [];
+for (cd = 0; cd < fd.length; cd++) {
+var gd = Dc.s_de(fd[cd][0]) - 0.05, hd = Dc.s_de(fd[cd][1]) + 0.05;
+Kc.push(gd <= hd ? [gd, hd] : [hd, gd]);
+}
+Kc.sort(function (sg, tg) { return sg[0] !== tg[0] ? sg[0] - tg[0] : sg[1] - tg[1]; });
+Lc = []; Mc = Ic;
+for (cd = 0; cd < Kc.length; cd++) {
+if (Kc[cd][1] < Ic || Kc[cd][0] > Jc) { continue; }
+if (Kc[cd][0] - Mc > 0.05) { Lc.push([Mc, Kc[cd][0]]); }
+Mc = Math.max(Mc, Kc[cd][1]);
+}
+if (Jc - Mc > 0.05) { Lc.push([Mc, Jc]); }
+for (cd = 0; cd < Lc.length; cd++) {
+Oc = Lc[cd][0]; Pc = Lc[cd][1];
+Nc = Pc - Oc;
+if (Nc < 0.20) { continue; }
+if (Nc < Q / 4) {
+da.push("painel " + wb + ": trecho " + d(Nc, 2) + " m < h/4 — placa só para sustentar a guia (não conta no travamento)");
+}
+Dc.pts.push(Oc, Pc);
+Qc = Ec.s_de(Dc.P(Oc)); Rc = Ec.s_de(Dc.P(Pc));
+Ec.pts.push(Math.min(Math.max(Qc, 0), Ec.L), Math.min(Math.max(Rc, 0), Ec.L));
+_c = M.REFORCO[wb];
+if (_c) { Sc = _c[0]; Tc = _c[1]; } else { Sc = 1; Tc = M.S; }
+Uc = _c ? (_c.length > 2 ? M.kserPrego(_c[2][0]) : M.KSER_REF) : M.KSER;
+Vc = i([Ec.z(Math.min(Math.max(Qc, 0), Ec.L)), Ec.z(Math.min(Math.max(Rc, 0), Ec.L))]) - Dc.z(Oc);
+Wc = M.kTrecho(Nc, Q, Tc, Sc, Uc);
+Xc = Wc * Q / Vc;
+Yc = Vc / Nc;
+Zc = Xc * (2.6 * Yc + Math.pow(Yc, 3)) / 0.10;
+Bc.push({ painel: wb, dormente: Dc, guia: Ec, trecho: [Oc, Pc], b_m: e(Nc, 3), H_m: e(Vc, 3),
+conta_travamento: Nc >= Q / 4, faces: Sc, s_m: Tc, reforco: !!_c,
+K_trecho_kN_m: e(Wc, 1), K_modelo_kN_m: e(Xc, 1), E_MPa: e(Zc / 1000.0, 1), t_m: 0.10, nu: 0.30 });
+}
+}
+}
+ea.push("placas (paredes que travam): " + Bc.length);
+var id = [];
+var jd = {};
+function kd(sg) {
+var tg = Math.floor(sg[0] / N), ug = Math.floor(sg[1] / N), vg = Math.floor(sg[2] / N);
+var wg, xg, yg, zg, Ag, Bg;
+for (wg = -1; wg <= 1; wg++) {
+for (xg = -1; xg <= 1; xg++) {
+for (yg = -1; yg <= 1; yg++) {
+zg = jd[(tg + wg) + "," + (ug + xg) + "," + (vg + yg)];
+if (!zg) { continue; }
+for (Ag = 0; Ag < zg.length; Ag++) {
+if (w(s(id[zg[Ag]], sg)) < N) { return zg[Ag] + 1; }
+}
+}
+}
+}
+id.push(z(sg));
+Bg = tg + "," + ug + "," + vg;
+(jd[Bg] = jd[Bg] || []).push(id.length - 1);
+return id.length;
+}
+for (ja = 0; ja < na.length; ja++) {
+Ub = na[ja];
+hb = p(Ub.pts);
+var ld = [hb[0]];
+for (ka = 1; ka < hb.length; ka++) {
+Sb = hb[ka];
+if (Sb - ld[ld.length - 1] >= O) { ld.push(Sb); }
+else if (Sb >= Ub.L - 1e-9) { ld[ld.length - 1] = Ub.L; }
+}
+if (ld.length > 1 && ld[ld.length - 1] - ld[ld.length - 2] < O) { ld.splice(ld.length - 2, 1); }
+Ub.nos_s = ld;
+Ub.nos = ld.map(function (sg) { return kd(this.P(sg)); }, Ub);
+}
+function md(sg, tg) {
+var ug = 0, vg = Math.abs(sg.nos_s[0] - tg), wg, xg;
+for (wg = 1; wg < sg.nos_s.length; wg++) {
+xg = Math.abs(sg.nos_s[wg] - tg);
+if (xg < vg) { vg = xg; ug = wg; }
+}
+if (Math.abs(sg.nos_s[ug] - tg) > O + 1e-6) {
+throw new Error("ponto " + d(tg, 3) + " fora dos nós de " + sg.id + " (" + sg.nome + ")");
+}
+return sg.nos[ug];
+}
+var nd = [];
+function od(sg, tg, ug, vg) {
+if (sg === tg) { return null; }
+var wg = { id: nd.length + 1, i: sg, j: tg, grupo: ug }, xg;
+for (xg in vg) { if (Object.prototype.hasOwnProperty.call(vg, xg) && vg[xg] !== null && vg[xg] !== undefined) { wg[xg] = vg[xg]; } }
+nd.push(wg);
+return wg.id;
+}
+var pd = {};
+for (ja = 0; ja < na.length; ja++) {
+Ub = na[ja];
+pd[Ub.id] = [];
+for (wb = 0; wb < Ub.nos.length - 1; wb++) {
+var qd = od(Ub.nos[wb], Ub.nos[wb + 1], Ub.etiq(), {
+desc: Ub.nome.slice(0, 60) + " " + (Ub.fam !== "PILAR" ? Ub.ids.join("/").slice(0, 40) : Ub.pilar), membro: Ub.id, seg: wb });
+if (qd) { pd[Ub.id].push([Ub.nos_s[wb], Ub.nos_s[wb + 1], qd]); }
+}
+}
+var rd = {};
+var sd = [];
+function td(sg) {
+if (sg[0] === "apoio") {
+var tg = kd(sg[1]); rd[tg] = sg[2];
+return tg;
+}
+return md(sg[0], sg[1]);
+}
+for (ja = 0; ja < Sa.length; ja++) {
+var ud = Sa[ja];
+var vd = td(ud.i), wd = td(ud.j);
+if (ud.tipo === "UNIR") {
+if (vd !== wd) { sd.push([vd, wd]); }
+continue;
+}
+var xd = { desc: ud.origem };
+if (ud.tipo === "LIG_ROT" || ud.tipo === "PE_PILAR") { xd.art_ini = true; }
+else if (ud.tipo.indexOf("APOIO") === 0 || ud.tipo.indexOf("GARFO") === 0) { xd.garfo_fim = true; xd.rot_livre = ud.rot_livre; }
+od(vd, wd, ud.tipo, xd);
+}
+var yd = {};
+function zd(sg) {
+while (yd[sg] !== undefined && yd[sg] !== sg) { sg = yd[sg]; }
+return sg;
+}
+for (ja = 0; ja < sd.length; ja++) {
+var Ad = zd(sd[ja][0]), Bd = zd(sd[ja][1]);
+if (Ad !== Bd) { yd[Bd] = Ad; }
+}
+for (ja = 0; ja < nd.length; ja++) { nd[ja].i = zd(nd[ja].i); nd[ja].j = zd(nd[ja].j); }
+nd = nd.filter(function (sg) { return sg.i !== sg.j; });
+var Cd = {};
+for (ja = 0; ja < na.length; ja++) { Cd[na[ja].id] = na[ja]; }
+function Dd(sg) { return sg === "LIG_ROT" || sg === "PE_PILAR" || sg === "APOIO_X" || sg === "APOIO_Y" || sg === "GARFO_X" || sg === "GARFO_Y"; }
+function Ed(sg) {
+if (Dd(sg.grupo)) { return -1.0; }
+var tg = Cd[sg.membro];
+return ((tg && tg.larg) || 0.14) * ((tg && tg.alt) || 0.14);
+}
+var Fd = {}, Gd = [];
+for (ja = 0; ja < nd.length; ja++) {
+var Hd = Math.min(nd[ja].i, nd[ja].j) + "," + Math.max(nd[ja].i, nd[ja].j);
+if (!Fd[Hd]) { Fd[Hd] = []; Gd.push(Hd); }
+Fd[Hd].push(nd[ja]);
+}
+var Id = [], Jd = [];
+for (ja = 0; ja < Gd.length; ja++) {
+var Kd = Fd[Gd[ja]], Ld = Kd[0];
+for (ka = 1; ka < Kd.length; ka++) { if (Ed(Kd[ka]) > Ed(Ld)) { Ld = Kd[ka]; } }
+Jd.push(Ld);
+for (ka = 0; ka < Kd.length; ka++) { if (Kd[ka] !== Ld) { Id.push([Kd[ka], Ld]); } }
+}
+if (Id.length) {
+var Md = {};
+for (ja = 0; ja < Id.length; ja++) { var Nd = Id[ja][0].grupo + " sob " + Id[ja][1].grupo; Md[Nd] = (Md[Nd] || 0) + 1; }
+da.push(Id.length + " barras repetidas no mesmo par de nós retiradas (CYPE recusa): " + r(Md));
+}
+nd = nd.filter(function (sg) { return Jd.indexOf(sg) >= 0; });
+for (ja = 0; ja < nd.length; ja++) { nd[ja].id = ja + 1; }
+for (ja = 0; ja < na.length; ja++) { na[ja].nos = na[ja].nos.map(zd); }
+pd = {};
+for (ja = 0; ja < na.length; ja++) { pd[na[ja].id] = []; }
+for (ja = 0; ja < nd.length; ja++) {
+if (nd[ja].membro !== undefined) {
+Ub = Cd[nd[ja].membro]; wb = nd[ja].seg;
+pd[Ub.id].push([Ub.nos_s[wb], Ub.nos_s[wb + 1], nd[ja].id]);
+}
+}
+for (ja = 0; ja < Id.length; ja++) {
+if (Id[ja][0].membro !== undefined) {
+Ub = Cd[Id[ja][0].membro]; wb = Id[ja][0].seg;
+pd[Ub.id].push([Ub.nos_s[wb], Ub.nos_s[wb + 1], Id[ja][1].id]);
+}
+}
+var Od = {};
+for (wb in rd) { if (Object.prototype.hasOwnProperty.call(rd, wb)) { Od[zd(parseInt(wb, 10))] = rd[wb]; } }
+rd = Od;
+var Pd = {}, Qd = [];
+for (ja = 0; ja < nd.length; ja++) { if (!Pd[nd[ja].grupo]) { Pd[nd[ja].grupo] = true; Qd.push(nd[ja].grupo); } }
+function Rd(sg) { return sg.indexOf("LIG") === 0 || sg.indexOf("APOIO") === 0 || sg.indexOf("GARFO") === 0; }
+var Sd = Qd.sort(function (sg, tg) {
+var ug = Rd(sg), vg = Rd(tg);
+if (ug !== vg) { return ug ? 1 : -1; }
+return sg < tg ? -1 : (sg > tg ? 1 : 0);
+});
+ea.push("nós " + id.length + " | barras " + nd.length + " | etiquetas " + Sd.length + ": " + Sd.join(", "));
+var Td = [];
+for (ja = 0; ja < nd.length; ja++) {
+if (w(s(id[nd[ja].i - 1], id[nd[ja].j - 1])) < 0.03) { Td.push(nd[ja]); }
+}
+if (Td.length) {
+da.push(Td.length + " barras com menos de 3 cm (CYPE não clica): [" + Td.slice(0, 10).map(function (sg) {
+return "(" + sg.id + ", " + q(sg.grupo) + ", " + q(sg.desc.slice(0, 40)) + ")"; }).join(", ") + "]");
+}
+var Ud = {}, Vd;
+for (ja = 0; ja < na.length; ja++) {
+Ub = na[ja];
+Vd = Ub.etiq();
+if (Ud[Vd]) { continue; }
+if (Ub.fam === "PILAR") {
+Ud[Vd] = { serie: "Maciça h140", perfil: "S-140x140", b_cm: 14, h_cm: 14, material: ba.Tatajuba[0] };
+} else {
+Ud[Vd] = { serie: "RA Quiosque", perfil: f(e(Ub.larg * 100, 1)) + "x" + f(e(Ub.alt * 100, 1)),
+b_cm: e(Ub.larg * 100, 1), h_cm: e(Ub.alt * 100, 1), material: ba[Ub.esp][0], especie: Ub.esp };
+}
+}
+var Wd = { LIG_ROT: "rótula nos 2 planos no nó i", PE_PILAR: "rótula nos 2 planos no nó i (pé do pilar)",
+APOIO_X: "garfo no nó j (VP): giro livre em torno de Y global — engastamento (1,1,0,1)",
+APOIO_Y: "garfo no nó j (VP): giro livre em torno de X global — engastamento (1,1,1,0)",
+GARFO_X: "garfo no nó j (barrote sobre VP): giro livre em torno de Y global — engastamento (1,1,0,1)",
+GARFO_Y: "garfo no nó j (barrote sobre VP): giro livre em torno de X global — engastamento (1,1,1,0)" };
+var Xd = ["LIG_ROT", "PE_PILAR", "APOIO_X", "APOIO_Y"];
+if (Pd.GARFO_X) Xd.push("GARFO_X");
+if (Pd.GARFO_Y) Xd.push("GARFO_Y");
+for (ja = 0; ja < Xd.length; ja++) {
+Ud[Xd[ja]] = { serie: "genérico", perfil: "aço 10x10", b_cm: 10, h_cm: 10, E_MPa: 200000.0, nu: 0.25, gama_kN_m3: 0.01, liberacao: Wd[Xd[ja]] };
+}
+var Yd = [];
+var Zd = {};
+function _d(sg, tg) { Zd[sg] = (Zd[sg] || 0) + tg; }
+function $d(sg, tg, ug) {
+return pd[sg.id].filter(function (vg) { return vg[1] > tg + 1e-6 && vg[0] < ug - 1e-6; });
+}
+function ae(sg, tg, ug, vg, wg, xg, yg) {
+var zg = $d(sg, tg, ug), Ag, Bg, Cg;
+for (Ag = 0; Ag < zg.length; Ag++) {
+Bg = Math.max(zg[Ag][0], tg); Cg = Math.min(zg[Ag][1], ug);
+if (Cg - Bg < 1e-4) { continue; }
+_d(wg, vg * (Cg - Bg));
+if (Bg - zg[Ag][0] < 0.005 && zg[Ag][1] - Cg < 0.005) {
+Yd.push({ tipo: "uniforme", hip: _[wg], dir: xg, q: vg, barras: [zg[Ag][2]], origem: yg });
+} else {
+Yd.push({ tipo: "faixa", hip: _[wg], dir: xg, q: vg, a: e(Bg - zg[Ag][0], 4), b: e(Cg - zg[Ag][0], 4),
+barras: [zg[Ag][2]], origem: yg });
+}
+}
+}
+function be(sg) {
+var tg = 0, ug = Math.abs(sg[0]);
+if (Math.abs(sg[1]) > ug) { tg = 1; ug = Math.abs(sg[1]); }
+if (Math.abs(sg[2]) > ug) { tg = 2; }
+return (sg[tg] > 0 ? "+" : "-") + "XYZ".charAt(tg);
+}
+var ce = {};
+for (ja = 0; ja < na.length; ja++) { for (ka = 0; ka < na[ja].ids.length; ka++) { ce[na[ja].ids[ka]] = na[ja]; } }
+var de = {};
+for (ja = 0; ja < D.pecas.length; ja++) { if (de[D.pecas[ja].id] === undefined) { de[D.pecas[ja].id] = D.pecas[ja]; } }
+var ee = Object.keys(J.cargas_area_barrotes), fe, ge, he, ie = [["CP", "G"], ["SCpiso", "Q"]], je, ke, le, me, ne, oe, pe, qe, re;
+for (ja = 0; ja < ee.length; ja++) {
+var se = ee[ja];
+Ub = ce[se];
+if (Ub === undefined) { da.push("barrote " + se + " do cálculo não está no modelo"); continue; }
+fe = J.cargas_area_barrotes[se];
+la = de[se];
+if (la === undefined) { throw new Error("peça " + se + " não encontrada na fonte"); }
+ge = la.p0;
+var te = s(la.p1, ge), ue = w(te);
+he = [te[0] / ue, te[1] / ue, te[2] / ue];
+for (je = 0; je < 2; je++) {
+ke = [];
+var ve = fe[ie[je][1]];
+for (le = 0; le < ve.length; le++) {
+var we = Ub.s_de(t(ge, u(he, ve[le][0]))), xe = Ub.s_de(t(ge, u(he, ve[le][1])));
+ke.push([Math.min(we, xe), Math.max(we, xe), ve[le][2]]);
+}
+qe = pd[Ub.id];
+for (re = 0; re < qe.length; re++) {
+me = 0.0;
+for (le = 0; le < ke.length; le++) {
+ne = Math.max(qe[re][0], ke[le][0]); oe = Math.min(qe[re][1], ke[le][1]);
+if (oe > ne) { me += ke[le][2] * (oe - ne); }
+}
+if (me > 1e-6) {
+pe = o(me / (qe[re][1] - qe[re][0]) * 100) / 100.0;
+Yd.push({ tipo: "uniforme", hip: _[ie[je][0]], dir: "-Z", q: pe, barras: [qe[re][2]], origem: "piso (calc_piso_v18)" });
+_d(ie[je][0], pe * (qe[re][1] - qe[re][0]));
+}
+}
+}
+}
+var ye, ze, Ae, Be, Ce;
+for (ja = 0; ja < J.paredes.length; ja++) {
+ye = J.paredes[ja];
+Ce = ye.painel.slice(3);
+ze = [ye.a[0], ye.a[1], 0]; Ae = [ye.b[0], ye.b[1], 0];
+var De = vc[Ce] || [];
+for (bd = 0; bd < De.length; bd++) {
+Dc = De[bd];
+var Ee = [Dc.s_de([ze[0], ze[1], Dc.a[2]]), Dc.s_de([Ae[0], Ae[1], Dc.a[2]])];
+fb = Math.min(Ee[0], Ee[1]); gb = Math.max(Ee[0], Ee[1]);
+if (Math.abs(y(A(Dc.u), [ze[0] - Dc.a[0], ze[1] - Dc.a[1]])) > 0.05) { continue; }
+ae(Dc, Math.max(fb, 0), Math.min(gb, Dc.L), e(ye.g_kN_m, 3), "CP", "-Z", "parede " + ye.painel + " (peso)");
+}
+}
+var Fe, Ge, He, Ie, Je, Ke, Le, Me, Ne, Oe, Pe, Qe, Re, Se, Te, Ue, Ve, We;
+for (Fe = 0; Fe < $.length; Fe++) {
+Ge = $[Fe][0]; He = $[Fe][1];
+Ie = [];
+for (Te = 0; Te < J.paredes.length; Te++) {
+Ke = J.paredes[Te];
+var Xe = Ke.b[0] - Ke.a[0], Ye = Ke.b[1] - Ke.a[1], Ze = Math.sqrt(Xe * Xe + Ye * Ye);
+if (Math.abs((Xe / Ze) * He[0] + (Ye / Ze) * He[1]) < 0.1) { Ie.push(Ke); }
+}
+Je = Math.abs(He[0]) > 0 ? 1 : 0;
+for (Te = 0; Te < Ie.length; Te++) {
+Ke = Ie[Te];
+Ic = Math.min(Ke.a[Je], Ke.b[Je]); Jc = Math.max(Ke.a[Je], Ke.b[Je]);
+Le = j(Ic, Jc, 21);
+Me = [];
+for (Re = 0; Re < Le.length; Re++) {
+Ve = 0;
+for (Ue = 0; Ue < Ie.length; Ue++) {
+Se = Ie[Ue];
+if (Math.min(Se.a[Je], Se.b[Je]) - 1e-3 <= Le[Re] && Le[Re] <= Math.max(Se.a[Je], Se.b[Je]) + 1e-3) { Ve++; }
+}
+Me.push(Ve);
+}
+Ne = U * T * Q * i(Me.map(function (sg) { return 1.0 / sg; }));
+wb = Ke.painel.slice(3);
+Qe = [];
+var _e = vc[wb] || [], $e = wc[wb] || [];
+for (bd = 0; bd < _e.length; bd++) { Qe.push([_e[bd], 0.5]); }
+for (ad = 0; ad < $e.length; ad++) { Qe.push([$e[ad], 0.5]); }
+for (Re = 0; Re < Qe.length; Re++) {
+Oe = Qe[Re][0]; Pe = Qe[Re][1];
+if (Math.abs(y(A(Oe.u), [Ke.a[0] - Oe.a[0], Ke.a[1] - Oe.a[1]])) > 0.06) { continue; }
+var af = [Oe.s_de([Ke.a[0], Ke.a[1], Oe.a[2]]), Oe.s_de([Ke.b[0], Ke.b[1], Oe.a[2]])];
+fb = Math.max(Math.min(af[0], af[1]), 0); gb = Math.min(Math.max(af[0], af[1]), Oe.L);
+if (gb - fb > 0.05) {
+var bf = (Oe.fam === "GUIA" && $e.length > 1 && Pe) ? $e.length : 1;
+ae(Oe, fb, gb, e(Ne * Pe / bf, 3), Ge, be(He), "vento na parede " + Ke.painel);
+}
+}
+}
+}
+var cf = Qa.filter(function (sg) { return sg.grupo === "COB_SUP_VIGA"; });
+var df = cf.filter(function (sg) { return Math.abs(sg.u[0]) > 0.9; });
+var ef = cf.filter(function (sg) { return Math.abs(sg.u[1]) > 0.9; });
+var ff = {}, gf = [];
+for (ja = 0; ja < df.length; ja++) {
+var hf = e((df[ja].a[1] + df[ja].b[1]) / 2, 2);
+if (!ff[hf]) { ff[hf] = true; gf.push(hf); }
+}
+gf = p(gf);
+var jf = l(cf.map(function (sg) { return Math.min(sg.a[1], sg.b[1]) - sg.hw; }));
+var kf = m(cf.map(function (sg) { return Math.max(sg.a[1], sg.b[1]) + sg.hw; }));
+var lf = l(cf.map(function (sg) { return Math.min(sg.a[0], sg.b[0]) - sg.hw; }));
+var mf = m(cf.map(function (sg) { return Math.max(sg.a[0], sg.b[0]) + sg.hw; }));
+var nf = {}, pf, qf;
+for (wb = 0; wb < gf.length; wb++) {
+pf = wb === 0 ? jf : (gf[wb - 1] + gf[wb]) / 2;
+qf = wb === gf.length - 1 ? kf : (gf[wb + 1] + gf[wb]) / 2;
+nf[gf[wb]] = qf - pf;
+}
+var rf = (mf - lf) * (kf - jf);
+var sf = [["CP", V], ["SCcob", W]], tf;
+for (ja = 0; ja < df.length; ja++) {
+Ub = df[ja];
+tf = nf[e((Ub.a[1] + Ub.b[1]) / 2, 2)];
+for (ka = 0; ka < sf.length; ka++) {
+ae(Ub, 0, Ub.L, e(sf[ka][1] * tf, 3), sf[ka][0], "-Z", "cobertura superior (" + sf[ka][0] + "), faixa " + d(tf, 2) + " m");
+}
+for (Fe = 0; Fe < $.length; Fe++) {
+ae(Ub, 0, Ub.L, e(1.0 * T * tf, 3), $[Fe][0], "+Z", "sucção na cobertura, faixa " + d(tf, 2) + " m");
+}
+}
+var uf, vf;
+for (Fe = 0; Fe < $.length; Fe++) {
+Ge = $[Fe][0]; He = $[Fe][1];
+if (Math.abs(He[1]) > 0) {
+uf = df[0];
+for (ja = 1; ja < df.length; ja++) { if (He[1] > 0 ? df[ja].a[1] < uf.a[1] : df[ja].a[1] > uf.a[1]) { uf = df[ja]; } }
+vf = df.filter(function (sg) { return Math.abs(sg.a[1] - uf.a[1]) < 0.02; });
+} else {
+uf = ef[0];
+for (ja = 1; ja < ef.length; ja++) { if (He[0] > 0 ? ef[ja].a[0] < uf.a[0] : ef[ja].a[0] > uf.a[0]) { uf = ef[ja]; } }
+vf = ef.filter(function (sg) { return Math.abs(sg.a[0] - uf.a[0]) < 0.02; });
+}
+for (ja = 0; ja < vf.length; ja++) { ae(vf[ja], 0, vf[ja].L, Y, Ge, be(He), "vento na borda da cobertura"); }
+for (ja = 0; ja < Fa.length; ja++) {
+ae(Fa[ja], 0.0, Fa[ja].L, Z, Ge, be(He), "vento no pilar (pilar inteiro)");
+}
+}
+var wf = Qa.filter(function (sg) { return sg.fam === "FORRO" && Math.abs(sg.u[1]) > 0.9; });
+var xf = 0;
+for (ja = 0; ja < D.pecas.length; ja++) { if (D.pecas[ja].grupo === "FORRO_BARROTE") { xf += (D.pecas[ja].massa_kg || 0); } }
+xf = xf * 9.80665e-3;
+var yf = X - xf;
+var zf = {}, Af, Bf;
+for (ja = 0; ja < wf.length; ja++) {
+Ub = wf[ja];
+Af = [];
+for (ka = 0; ka < wf.length; ka++) {
+Bf = wf[ka];
+if (Bf !== Ub && Math.abs(Bf.a[0] - Ub.a[0]) > 0.05 &&
+Math.min(Bf.a[1], Bf.b[1]) < Math.max(Ub.a[1], Ub.b[1]) && Math.max(Bf.a[1], Bf.b[1]) > Math.min(Ub.a[1], Ub.b[1])) {
+Af.push(Math.abs(Bf.a[0] - Ub.a[0]));
+}
+}
+Af = p(Af);
+zf[Ub.id] = Af.length ? Math.min(Af[0], 1.2) / 2 * 2 : 0.6;
+}
+var Cf = 0;
+for (ja = 0; ja < wf.length; ja++) { Cf += zf[wf[ja].id] * wf[ja].L; }
+for (ja = 0; ja < wf.length; ja++) {
+ae(wf[ja], 0, wf[ja].L, e(yf * zf[wf[ja].id] / Cf, 3), "CP", "-Z", "cobertura interna do bloco (vidro + forro ripado)");
+}
+var Df = 0;
+for (ja = 0; ja < D.pecas.length; ja++) { if (D.pecas[ja].grupo === "PILAR_BLOQ") { Df += (D.pecas[ja].massa_kg || 0); } }
+Df = Df * 9.80665e-3;
+var Ef = 0;
+for (ja = 0; ja < Fa.length; ja++) { Ef += Fa[ja].L; }
+var Ff = o(Df / Ef * 1000) / 1000.0;
+for (ja = 0; ja < Fa.length; ja++) {
+ae(Fa[ja], 0.0, Fa[ja].L, Ff, "CP", "-Z", "bloqueadores do pilar (" + d(Df, 2) + " kN no total)");
+}
+var Gf = {}, Hf = [], If, Jf, Kf;
+function Lf(sg) { return sg === undefined ? "None" : String(sg); }
+for (ja = 0; ja < Yd.length; ja++) {
+If = Yd[ja];
+Jf = [If.tipo, If.hip, If.dir, Lf(If.q), Lf(If.F), Lf(If.a), Lf(If.b)].join("|");
+if (Gf[Jf]) {
+Gf[Jf].barras = Gf[Jf].barras.concat(If.barras);
+} else {
+Kf = {};
+for (wb in If) { if (Object.prototype.hasOwnProperty.call(If, wb)) { Kf[wb] = If[wb]; } }
+Kf.barras = If.barras.slice();
+Gf[Jf] = Kf; Hf.push(Jf);
+}
+}
+var Mf = [], Nf = [], Of, Pf, Qf, Rf, Sf, Tf;
+function Uf(sg, tg, ug) {
+var vg = {}, wg;
+for (wg in sg) { if (Object.prototype.hasOwnProperty.call(sg, wg)) { vg[wg] = sg[wg]; } }
+vg.grupo = tg; vg.barras = ug;
+return vg;
+}
+for (ja = 0; ja < Hf.length; ja++) {
+Tf = Gf[Hf[ja]];
+Of = {}; Pf = [];
+for (ka = 0; ka < Tf.barras.length; ka++) {
+Sf = nd[Tf.barras[ka] - 1].grupo;
+if (!Of[Sf]) { Of[Sf] = []; Pf.push(Sf); }
+Of[Sf].push(Tf.barras[ka]);
+}
+for (ka = 0; ka < Pf.length; ka++) {
+Qf = Pf[ka]; Rf = Of[Qf];
+if (Qf.indexOf("COBINF") === 0 && Pf.length > 1) { Nf.push(Uf(Tf, Qf, Rf)); }
+else { Mf.push(Uf(Tf, Qf, Rf)); }
+}
+}
+Yd = Mf.concat(Nf);
+var Vf = [], Wf, Xf, Yf;
+for (ja = 0; ja < Bc.length; ja++) {
+Wf = Bc[ja];
+Dc = Wf.dormente; Ec = Wf.guia; Oc = Wf.trecho[0]; Pc = Wf.trecho[1];
+Xf = []; Yf = [];
+for (ka = 0; ka < Dc.nos_s.length; ka++) { if (Oc - N <= Dc.nos_s[ka] && Dc.nos_s[ka] <= Pc + N) { Xf.push(Dc.nos[ka]); } }
+var Zf = [Ec.s_de(Dc.P(Oc)), Ec.s_de(Dc.P(Pc))];
+Qc = Math.min(Zf[0], Zf[1]); Rc = Math.max(Zf[0], Zf[1]);
+for (ka = 0; ka < Ec.nos_s.length; ka++) { if (Qc - N <= Ec.nos_s[ka] && Ec.nos_s[ka] <= Rc + N) { Yf.push(Ec.nos[ka]); } }
+if (v(Ec.u, Dc.u) > 0) { Yf.reverse(); }
+Wf.vertices = Xf.concat(Yf);
+Vf.push([ja + 1].concat(Wf.vertices));
+}
+var _f = {}, $f = [];
+function ag(sg) { if (!_f[sg]) { _f[sg] = true; $f.push(sg); } }
+for (ja = 0; ja < nd.length; ja++) { ag(nd[ja].i); }
+for (ja = 0; ja < nd.length; ja++) { ag(nd[ja].j); }
+for (ja = 0; ja < Vf.length; ja++) { for (ka = 1; ka < Vf[ja].length; ka++) { ag(Vf[ja][ka]); } }
+$f = p($f);
+var bg = {}, cg = [], dg = [];
+for (ja = 0; ja < $f.length; ja++) { bg[$f[ja]] = ja + 1; }
+for (ja = 0; ja < $f.length; ja++) {
+cg.push({ id: ja + 1, x: id[$f[ja] - 1][0], y: id[$f[ja] - 1][1], z: id[$f[ja] - 1][2] });
+dg.push(id[$f[ja] - 1]);
+}
+id = dg;
+for (ja = 0; ja < nd.length; ja++) { nd[ja].i = bg[nd[ja].i]; nd[ja].j = bg[nd[ja].j]; }
+Vf = Vf.map(function (sg) { return [sg[0]].concat(sg.slice(1).map(function (tg) { return bg[tg]; })); });
+for (ja = 0; ja < Bc.length; ja++) { Bc[ja].vertices = Vf[ja].slice(1); }
+var eg = [];
+for (wb in rd) { if (Object.prototype.hasOwnProperty.call(rd, wb)) { eg.push([bg[parseInt(wb, 10)], rd[wb]]); } }
+eg.sort(function (sg, tg) { return sg[0] - tg[0]; });
+var fg = {
+sistema: H.sistema, fonte: H.fonte, z_apoios: S, nos: cg, barras: nd,
+apoios: eg.map(function (sg) { return { no: sg[0], pilarete: sg[1] }; }),
+etiquetas: Sd, secoes: Ud, avisos: da, regras: b.REGRAS
+};
+var gg = Bc.map(function (sg) {
+var tg = {}, ug;
+for (ug in sg) {
+if (Object.prototype.hasOwnProperty.call(sg, ug) && ug !== "dormente" && ug !== "guia") { tg[ug] = sg[ug]; }
+}
+tg.dormente = sg.dormente.id; tg.guia = sg.guia.id;
+return tg;
+});
+var hg = {};
+for (wb in Zd) { if (Object.prototype.hasOwnProperty.call(Zd, wb)) { hg[wb] = e(Zd[wb], 2); } }
+var ig = {};
+for (wb in _) { if (Object.prototype.hasOwnProperty.call(_, wb)) { ig[String(_[wb])] = wb; } }
+var jg = {}, kg = G.prefixoArquivo, lg, mg, ng, og, pg, qg;
+function rg(sg) {
+var tg = id[sg - 1];
+return sg + " X=" + d(tg[0], 4) + " Y=" + d(tg[1], 4) + " Z=" + d(tg[2], 4);
+}
+for (ja = 0; ja < Sd.length; ja++) {
+Vd = Sd[ja];
+mg = nd.filter(function (sg) { return sg.grupo === Vd; });
+ng = {}; og = [];
+mg.forEach(function (sg) { ng[sg.i] = true; ng[sg.j] = true; });
+for (pg in ng) { if (Object.prototype.hasOwnProperty.call(ng, pg)) { og.push(parseInt(pg, 10)); } }
+og = p(og);
+lg = ["NUDOS"];
+for (ka = 0; ka < og.length; ka++) { lg.push(rg(og[ka])); }
+lg.push("BARRAS");
+for (ka = 0; ka < mg.length; ka++) { lg.push(mg[ka].id + " " + mg[ka].i + " " + mg[ka].j); }
+jg[kg + Vd + ".txt"] = lg.join("\r\n") + "\r\n";
+}
+if (Vf.length) {
+ng = {}; og = [];
+Vf.forEach(function (sg) { sg.slice(1).forEach(function (tg) { ng[tg] = true; }); });
+for (pg in ng) { if (Object.prototype.hasOwnProperty.call(ng, pg)) { og.push(parseInt(pg, 10)); } }
+og = p(og);
+lg = ["NUDOS"];
+for (ka = 0; ka < og.length; ka++) { lg.push(rg(og[ka])); }
+lg.push("LAMINAS");
+for (ka = 0; ka < Vf.length; ka++) { lg.push(Vf[ka].join(" ")); }
+jg[kg + "PAINEL.txt"] = lg.join("\r\n") + "\r\n";
+}
+ea.push("cargas: " + Yd.length + " operações | balanço (kN): " + JSON.stringify(hg));
+ea.push("avisos (" + da.length + ")");
+return {
+modelo: fg, placas: gg, ops: Yd, balanco: hg, hipoteses: ig, textosCype: jg, log: ea,
+idsPorEtiqueta: (function () { var sg = {}; na.forEach(function (tg) { var ug = tg.etiq(); (sg[ug] = sg[ug] || []).push.apply(sg[ug], tg.ids); }); return sg; })(),
+resumo: { nos: cg.length, barras: nd.length, etiquetas: Sd.length, placas: gg.length, ops: Yd.length,
+avisos: da.length, areaCoberturaM2: rf }
+};
+};
+function C(D, E, F, G, H, I, J, K) {
+var L = F - D, M = G - E, N = 0.0, O = 1.0;
+var P = [-L, L, -M, M], Q = [D - H, J - D, E - I, K - E], R, S;
+for (R = 0; R < 4; R++) {
+if (P[R] === 0) {
+if (Q[R] < 0) { return null; }
+} else {
+S = Q[R] / P[R];
+if (P[R] < 0) { if (S > O) { return null; } if (S > N) { N = S; } }
+else { if (S < N) { return null; } if (S < O) { O = S; } }
+}
+}
+if (O < N) { return null; }
+var T = D + L * N, U = E + M * N, V = D + L * O, W = E + M * O;
+return { comprimento: Math.sqrt((V - T) * (V - T) + (W - U) * (W - U)), mx: (T + V) / 2, my: (U + W) / 2 };
+}
+b._util = { pyRound: e, pyFixed: d, pyG: f, pyFloorDiv: g, npSoma: h, npLinspace: j };
+if (typeof module !== "undefined" && module.exports) { module.exports = b; }
+a.MadModelo = b;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

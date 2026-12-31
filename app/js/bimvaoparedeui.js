@@ -1,114 +1,98 @@
-/* =====================================================================
- * bimvaoparedeui.js — ABERTURA NA PAREDE: a tela. Dois cantos sobre a
- * mesma parede abrem o vão, na planta (largura pelos cantos; altura e
- * peitoril na barra de opções) ou no 3D (largura e altura pelos cantos).
- * As contas estão no js/bimvaoparede.js.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var SUB = "vao-parede", CMD = "abertura-parede";
-  var canto = null;                 /* { par (id), p: {x,z,y?}, em3d } — o primeiro canto */
-  var barra = { altura: 2.10, peitoril: 0 };
-  var seq = 0;
-
-  function A() { return global.BimVaoParede; }
-  function B() { return global.BIM; }
-  function status(t) { if (global.BimSubFerr) global.BimSubFerr.status(t); }
-  function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function estado() { try { return B().editarEstado().estado; } catch (e) { return null; } }
-  function paredeDe(id) { var e = estado(); return ((e && e.caixas) || []).filter(function (c) { return c.id === id; })[0] || null; }
-  function vaos(parId) {
-    var BE = global.BimEdit; if (!BE || !BE.vaosDasParedes) return null;
-    try { return BE.vaosDasParedes(estado(), function (f, t, i) { return B().familiaAvaliar(f, t, i); })[parId] || null; } catch (e) { return null; }
-  }
-  function limpar() { canto = null; if (B() && B().previa3d) B().previa3d(null); }
-
-  function dica() {
-    if (!canto) return "Abertura: clique o 1º canto do vão sobre uma parede (no 3D, um canto de baixo ou de cima). Esc sai.";
-    return canto.em3d ? "Abertura: clique o canto OPOSTO na mesma parede. Esc sai." : "Abertura: clique o 2º canto, ao longo da mesma parede (altura e peitoril na barra de opções). Esc sai.";
-  }
-
-  /* o ponto do clique: na planta já vem pronto (e._planta); no 3D, a face da parede ou, no 2º canto, o plano dela */
-  function pontoDoClique(e, p) {
-    if (e && e._planta) return p ? { em3d: false, p: { x: p.x, z: p.z } } : null;
-    var h = e && B().paredeSob ? B().paredeSob(e.clientX, e.clientY) : null;
-    if (h && (!canto || h.parede.id === canto.par)) return { em3d: true, par: h.parede.id, p: { x: h.ponto[0], y: h.ponto[1], z: h.ponto[2] } };
-    if (canto && canto.em3d) {   /* o 2º canto pode cair no ar (acima da parede, num vão): vale o plano da face do 1º */
-      var par = paredeDe(canto.par), r = par && B().raioEm ? B().raioEm(e.clientX, e.clientY) : null;
-      if (r) {
-        var nx = Math.sin(par.rotY), nz = Math.cos(par.rotY), den = r.direcao[0] * nx + r.direcao[2] * nz;
-        if (Math.abs(den) > 1e-6) {
-          var k = ((canto.p.x - r.origem[0]) * nx + (canto.p.z - r.origem[2]) * nz) / den;
-          if (k > 0) return { em3d: true, par: canto.par, p: { x: r.origem[0] + r.direcao[0] * k, y: r.origem[1] + r.direcao[1] * k, z: r.origem[2] + r.direcao[2] * k } };
-        }
-      }
-    }
-    return null;
-  }
-
-  function clique(e, hit, p) {
-    var q = pontoDoClique(e, p);
-    if (!canto) {
-      var par0 = q && (q.em3d ? paredeDe(q.par) : A().paredeNoPonto(estado(), q.p, { y: B().baseEdicao ? B().baseEdicao() : null }));
-      if (!par0 || !A().paredeReta(par0)) { status("Abertura: clique sobre uma parede reta criada no modelador."); return; }
-      canto = { par: par0.id, p: q.p, em3d: q.em3d };
-      status(dica());
-      return;
-    }
-    var par = paredeDe(canto.par);
-    if (!par || !q) { status("Abertura: o 2º canto precisa ficar na mesma parede."); return; }
-    var a = canto.p, b = q.p;
-    if (!canto.em3d || !q.em3d) { a = { x: a.x, z: a.z }; b = { x: b.x, z: b.z }; }
-    var m = A().medir(par, a, b, barra);
-    if (!m.ok) { status(m.erro + " Nada foi aberto."); return; }
-    if (A().ocupado(vaos(par.id), m.t, m.largura)) { status("Já há uma porta, janela ou abertura neste trecho da parede. Nada foi aberto."); return; }
-    var id = "ab" + Date.now().toString(36) + (++seq);
-    var ok = global.BimSubFerr.gravar(id, [A().op(id, par, m)]);
-    limpar();
-    status(!ok ? "Não foi possível abrir o vão." : "Abertura de " + fmt(m.largura) + " × " + fmt(m.altura) + " m" + (m.peitoril > 0 ? ", peitoril " + fmt(m.peitoril) + " m" : "") + ". Clique o 1º canto da próxima, ou Esc.");
-  }
-
-  function mover3d(e) {
-    if (!B().previa3d) return;
-    if (!canto || !canto.em3d) { B().previa3d(null); return; }
-    var par = paredeDe(canto.par), q = pontoDoClique(e, null);
-    var m = par && q ? A().medir(par, canto.p, q.p, barra) : null;
-    B().previa3d(m && m.largura > 0.005 && m.altura > 0.005 ? A().contorno3d(par, m) : null);
-    /* depois dos avisos de encaixe do próprio editor, que saem no mesmo movimento e cobririam a medida */
-    if (m) setTimeout(function () { if (canto) status("Abertura: " + fmt(m.largura) + " × " + fmt(m.altura) + " m" + (m.peitoril > 0 ? ", peitoril " + fmt(m.peitoril) + " m" : "") + " — clique para abrir."); }, 60);
-  }
-  function previaPlanta(p) {
-    if (!canto || !p) return [];
-    var par = paredeDe(canto.par); if (!par) return [];
-    var m = A().medir(par, { x: canto.p.x, z: canto.p.z }, { x: p.x, z: p.z }, barra);
-    return m.largura > 0.005 && m.altura > 0 ? [{ pts: A().contornoPlanta(par, m), cls: "pm-elastico", fechar: true }] : [];
-  }
-
-  function campos(campoNum) {
-    return campoNum("ex:altura", "Altura", fmt(barra.altura), "m", "Altura do vão desenhado na planta (no 3D ela sai dos dois cantos)", "3.4em") +
-      campoNum("ex:peitoril", "Peitoril", fmt(barra.peitoril), "m", "Altura do piso até a base do vão (planta)", "3.4em");
-  }
-  function mudar(k, valor) {
-    var v = Number(String(valor).replace(",", "."));
-    if (k === "altura") { if (v >= A().MIN && v <= 20) barra.altura = v; else status("Altura do vão entre 0,10 e 20 m."); }
-    else if (k === "peitoril") { if (v >= 0 && v <= 10) barra.peitoril = v; else status("Peitoril entre 0 e 10 m."); }
-  }
-
-  function registrar(reg) {
-    var R = global.BimRibbon, F = global.BimSubFerr;
-    if (!R || !reg || !F || !A()) return false;
-    F.registrar(SUB, { comando: CMD, rotulo: "Abertura", dica: dica, clique: clique, mover3d: mover3d, previaPlanta: previaPlanta, campos: campos, mudar: mudar,
-      aoSub: function (sub) { if (sub !== SUB) limpar(); } });
-    R.acrescentar("arquitetura", "Arquitetura", "Abertura", [
-      { id: "abertura-parede", rotulo: "Abertura\nna parede", icone: "parede", grande: true, tipo: "alterna", dica: "Abre um vão sem porta nem janela: clique dois cantos sobre a parede. A área sai da alvenaria e do revestimento." }
-    ]);
-    if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
-    reg[CMD] = function () { if (F.armar(SUB)) status(dica()); return true; };
-    return true;
-  }
-
-  var BimVaoParedeUI = { SUB: SUB, registrar: registrar, clique: clique, dica: dica, limpar: limpar, _estado: function () { return { canto: canto, altura: barra.altura, peitoril: barra.peitoril }; } };
-  global.BimVaoParedeUI = BimVaoParedeUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimVaoParedeUI;
+/*RA:9df264099003868411faa6a944716ab2:037d1283ec0fea62110cdc6ca52a2097*/
+(function (a) {
+"use strict";
+var b = "vao-parede", c = "abertura-parede";
+var d = null;
+var e = { altura: 2.10, peitoril: 0 };
+var f = 0;
+function g() { return a.BimVaoParede; }
+function h() { return a.BIM; }
+function i(x) { if (a.BimSubFerr) a.BimSubFerr.status(x); }
+function j(x) { return (Math.round(x * 100) / 100).toFixed(2).replace(".", ","); }
+function k() { try { return h().editarEstado().estado; } catch (x) { return null; } }
+function l(x) { var y = k(); return ((y && y.caixas) || []).filter(function (z) { return z.id === x; })[0] || null; }
+function m(x) {
+var y = a.BimEdit; if (!y || !y.vaosDasParedes) return null;
+try { return y.vaosDasParedes(k(), function (z, A, B) { return h().familiaAvaliar(z, A, B); })[x] || null; } catch (z) { return null; }
+}
+function n() { d = null; if (h() && h().previa3d) h().previa3d(null); }
+function o() {
+if (!d) return "Abertura: clique o 1º canto do vão sobre uma parede (no 3D, um canto de baixo ou de cima). Esc sai.";
+return d.em3d ? "Abertura: clique o canto OPOSTO na mesma parede. Esc sai." : "Abertura: clique o 2º canto, ao longo da mesma parede (altura e peitoril na barra de opções). Esc sai.";
+}
+function p(x, y) {
+if (x && x._planta) return y ? { em3d: false, p: { x: y.x, z: y.z } } : null;
+var z = x && h().paredeSob ? h().paredeSob(x.clientX, x.clientY) : null;
+if (z && (!d || z.parede.id === d.par)) return { em3d: true, par: z.parede.id, p: { x: z.ponto[0], y: z.ponto[1], z: z.ponto[2] } };
+if (d && d.em3d) {
+var A = l(d.par), B = A && h().raioEm ? h().raioEm(x.clientX, x.clientY) : null;
+if (B) {
+var C = Math.sin(A.rotY), D = Math.cos(A.rotY), E = B.direcao[0] * C + B.direcao[2] * D;
+if (Math.abs(E) > 1e-6) {
+var F = ((d.p.x - B.origem[0]) * C + (d.p.z - B.origem[2]) * D) / E;
+if (F > 0) return { em3d: true, par: d.par, p: { x: B.origem[0] + B.direcao[0] * F, y: B.origem[1] + B.direcao[1] * F, z: B.origem[2] + B.direcao[2] * F } };
+}
+}
+}
+return null;
+}
+function q(x, y, z) {
+var A = p(x, z);
+if (!d) {
+var B = A && (A.em3d ? l(A.par) : g().paredeNoPonto(k(), A.p, { y: h().baseEdicao ? h().baseEdicao() : null }));
+if (!B || !g().paredeReta(B)) { i("Abertura: clique sobre uma parede reta criada no modelador."); return; }
+d = { par: B.id, p: A.p, em3d: A.em3d };
+i(o());
+return;
+}
+var C = l(d.par);
+if (!C || !A) { i("Abertura: o 2º canto precisa ficar na mesma parede."); return; }
+var D = d.p, E = A.p;
+if (!d.em3d || !A.em3d) { D = { x: D.x, z: D.z }; E = { x: E.x, z: E.z }; }
+var F = g().medir(C, D, E, e);
+if (!F.ok) { i(F.erro + " Nada foi aberto."); return; }
+if (g().ocupado(m(C.id), F.t, F.largura)) { i("Já há uma porta, janela ou abertura neste trecho da parede. Nada foi aberto."); return; }
+var G = "ab" + Date.now().toString(36) + (++f);
+var H = a.BimSubFerr.gravar(G, [g().op(G, C, F)]);
+n();
+i(!H ? "Não foi possível abrir o vão." : "Abertura de " + j(F.largura) + " × " + j(F.altura) + " m" + (F.peitoril > 0 ? ", peitoril " + j(F.peitoril) + " m" : "") + ". Clique o 1º canto da próxima, ou Esc.");
+}
+function r(x) {
+if (!h().previa3d) return;
+if (!d || !d.em3d) { h().previa3d(null); return; }
+var y = l(d.par), z = p(x, null);
+var A = y && z ? g().medir(y, d.p, z.p, e) : null;
+h().previa3d(A && A.largura > 0.005 && A.altura > 0.005 ? g().contorno3d(y, A) : null);
+if (A) setTimeout(function () { if (d) i("Abertura: " + j(A.largura) + " × " + j(A.altura) + " m" + (A.peitoril > 0 ? ", peitoril " + j(A.peitoril) + " m" : "") + " — clique para abrir."); }, 60);
+}
+function s(x) {
+if (!d || !x) return [];
+var y = l(d.par); if (!y) return [];
+var z = g().medir(y, { x: d.p.x, z: d.p.z }, { x: x.x, z: x.z }, e);
+return z.largura > 0.005 && z.altura > 0 ? [{ pts: g().contornoPlanta(y, z), cls: "pm-elastico", fechar: true }] : [];
+}
+function t(x) {
+return x("ex:altura", "Altura", j(e.altura), "m", "Altura do vão desenhado na planta (no 3D ela sai dos dois cantos)", "3.4em") +
+x("ex:peitoril", "Peitoril", j(e.peitoril), "m", "Altura do piso até a base do vão (planta)", "3.4em");
+}
+function u(x, y) {
+var z = Number(String(y).replace(",", "."));
+if (x === "altura") { if (z >= g().MIN && z <= 20) e.altura = z; else i("Altura do vão entre 0,10 e 20 m."); }
+else if (x === "peitoril") { if (z >= 0 && z <= 10) e.peitoril = z; else i("Peitoril entre 0 e 10 m."); }
+}
+function v(x) {
+var y = a.BimRibbon, z = a.BimSubFerr;
+if (!y || !x || !z || !g()) return false;
+z.registrar(b, { comando: c, rotulo: "Abertura", dica: o, clique: q, mover3d: r, previaPlanta: s, campos: t, mudar: u,
+aoSub: function (A) { if (A !== b) n(); } });
+y.acrescentar("arquitetura", "Arquitetura", "Abertura", [
+{ id: "abertura-parede", rotulo: "Abertura\nna parede", icone: "parede", grande: true, tipo: "alterna", dica: "Abre um vão sem porta nem janela: clique dois cantos sobre a parede. A área sai da alvenaria e do revestimento." }
+]);
+if (y._EXCLUSIVOS && y._EXCLUSIVOS.indexOf(c) < 0) y._EXCLUSIVOS.push(c);
+x[c] = function () { if (z.armar(b)) i(o()); return true; };
+return true;
+}
+var w = { SUB: b, registrar: v, clique: q, dica: o, limpar: n, _estado: function () { return { canto: d, altura: e.altura, peitoril: e.peitoril }; } };
+a.BimVaoParedeUI = w;
+if (typeof module !== "undefined" && module.exports) module.exports = w;
 })(typeof window !== "undefined" ? window : globalThis);

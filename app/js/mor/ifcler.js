@@ -1,687 +1,611 @@
-/* =====================================================================
- * mor/ifcler.js — LEITURA COMPLETA DO IFC (F13 do MOR, ESPEC §16.1)
- *
- * O QUE FAZ. Lê o arquivo IFC (texto STEP) e devolve TODOS os elementos, com Psets/Qto, material e
- * camadas (IfcMaterialLayerSet), ambiente (IfcSpace que o contém) e classificação — e CLASSIFICA cada
- * um em um «papel» construtivo (parede-alvenaria, sapata, tubo, louça…) que o resto do MOR entende.
- *
- * ⚠ NADA É DESCARTADO EM SILÊNCIO. O relatório de cobertura diz: N elementos lidos → N classificados,
- *   N «sem regra» (LISTADOS, com classe IFC, tipo, material e Pset), e o que não é elemento
- *   (relações, geometria, propriedades, tipos) CONTADO por categoria. Classe que não conhecemos vira
- *   «sem regra» com o motivo — nunca some.
- * ⚠ Este arquivo NÃO decide preço, código nem quantidade de item implícito. Só lê e classifica.
- *   A quantidade lida vem do Qto do arquivo (fonte «ifc»); quando o arquivo não traz, uma estimativa
- *   pela geometria simples (extrusão retangular/circular/polilinha) sai marcada «estimado» — e a
- *   regra 3 do bimorc vale: estimado ≠ medido, a fonte aparece na tela.
- * ⚠ Tamanho: lê o texto inteiro na memória (a aba trava com IFC de 300 MB). Para modelos grandes o
- *   caminho é o do viewer (`deElementosViewer`), que recebe as peças que o BIM já abriu.
- * Puro, ES5, Node-testável: tools/test-mor-ifc.js.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
-  function tem(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
-  function r4(x) { return Math.round(x * 10000) / 10000; }
-  function sa(s) {
-    var t = String(s == null ? "" : s);
-    try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { /* sem normalize */ }
-    return t.toLowerCase();
-  }
-
-  /* ---------------------------------------------------------------- STEP: texto → entidades */
-  function decodificar(s) {
-    if (s.indexOf("\\") < 0) return s;
-    s = s.replace(/\\X2\\([0-9A-Fa-f]+)\\X0\\/g, function (m, h) {
-      var o = ""; for (var i = 0; i + 3 < h.length + 1; i += 4) o += String.fromCharCode(parseInt(h.substr(i, 4), 16)); return o;
-    });
-    s = s.replace(/\\X\\([0-9A-Fa-f]{2})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); });
-    s = s.replace(/\\S\\(.)/g, function (m, c) { return String.fromCharCode(c.charCodeAt(0) + 128); });
-    return s.replace(/\\\\/g, "\\");
-  }
-
-  /* lista de argumentos «(a,b,(c,d),#1,.ENUM.,$,*,IFCLABEL('x'),'texto',1.5)» → valores JS.
-     ref → {r:n} · enum → {e:"X"} · tipado → {t:"IFCLABEL", v:valor} · $ → null · * → "*" */
-  function parseArgs(raw) {
-    var i = 0, n = raw.length;
-    function ws() { while (i < n && raw.charCodeAt(i) <= 32) i++; }
-    function valor() {
-      ws();
-      var c = raw.charAt(i), m, j;
-      if (c === "$") { i++; return null; }
-      if (c === "*") { i++; return "*"; }
-      if (c === "'") {
-        j = i + 1; var s = "";
-        while (j < n) {
-          if (raw.charAt(j) === "'") { if (raw.charAt(j + 1) === "'") { s += "'"; j += 2; continue; } break; }
-          s += raw.charAt(j); j++;
-        }
-        i = j + 1; return decodificar(s);
-      }
-      if (c === "#") { m = /^#(\d+)/.exec(raw.substr(i, 14)); i += m[0].length; return { r: parseInt(m[1], 10) }; }
-      if (c === ".") { m = /^\.([A-Za-z0-9_]*)\./.exec(raw.substr(i, 80)); if (m) { i += m[0].length; return { e: m[1].toUpperCase() }; } }
-      if (c === "(") { i++; var l = []; ws(); if (raw.charAt(i) === ")") { i++; return l; } while (i < n) { l.push(valor()); ws(); if (raw.charAt(i) === ",") { i++; continue; } if (raw.charAt(i) === ")") { i++; break; } i++; } return l; }
-      m = /^[-+]?[0-9]*\.?[0-9]*(?:[eE][-+]?[0-9]+)?/.exec(raw.substr(i, 40));
-      if (m && m[0] !== "" && m[0] !== "-" && m[0] !== "+") { i += m[0].length; return parseFloat(m[0]); }
-      m = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(raw.substr(i, 60));
-      if (m) { i += m[0].length; var v = []; ws(); if (raw.charAt(i) === ")") { i++; } else { while (i < n) { v.push(valor()); ws(); if (raw.charAt(i) === ",") { i++; continue; } if (raw.charAt(i) === ")") { i++; break; } i++; } } return { t: m[1].toUpperCase(), v: v.length === 1 ? v[0] : v }; }
-      i++; return null;
-    }
-    ws();
-    var out = [];
-    while (i < n) { out.push(valor()); ws(); if (raw.charAt(i) === ",") i++; else break; }
-    return out;
-  }
-
-  /* ⚠ O varredor é PARTIDO em passos (passo(limite) anda `limite` caracteres) para a leitura em fatias: com IFC de dezenas de MB a tela
-     ficava parada em «Lendo…» sem mostrar nada. varrer() faz tudo de uma vez (o de sempre); lerAsync() fatia e informa a fração. */
-  function varredor(texto) {
-    var ents = {}, total = 0, complexas = 0, esquema = "", p = texto.indexOf("FILE_SCHEMA");
-    if (p >= 0) { var mm = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(texto.substr(p, 200)); if (mm) esquema = mm[1]; }
-    var ini = texto.indexOf("DATA;");
-    if (ini < 0) { var r0 = { ents: ents, total: 0, complexas: 0, esquema: esquema, erro: "O arquivo não tem a seção DATA; — não parece um IFC." }; return { passo: function () { return true; }, frac: function () { return 1; }, resultado: function () { return r0; } }; }
-    ini += 5;
-    var fim = texto.indexOf("ENDSEC;", ini); if (fim < 0) fim = texto.length;
-    var i = ini, dentro = false, cs = ini, c;
-    function passo(limite) {
-      var teto = i + limite; if (!(teto < fim)) teto = fim;
-      while (i < teto) {
-        c = texto.charCodeAt(i);
-        if (c === 39) { if (dentro && texto.charCodeAt(i + 1) === 39) { i += 2; continue; } dentro = !dentro; }
-        else if (!dentro) {
-          if (c === 47 && texto.charCodeAt(i + 1) === 42) { var e = texto.indexOf("*/", i + 2); i = e < 0 ? fim : e + 2; continue; }
-          if (c === 59) {
-            var st = texto.substring(cs, i), m = /^\s*#(\d+)\s*=\s*([A-Za-z0-9_]+)\s*\(([\s\S]*)\)\s*$/.exec(st);
-            if (m) { ents[m[1]] = { t: m[2].toUpperCase(), raw: m[3] }; total++; }
-            else if (/^\s*#\d+\s*=\s*\(/.test(st)) complexas++;
-            cs = i + 1;
-          }
-        }
-        i++;
-      }
-      return i >= fim;
-    }
-    return {
-      passo: passo,
-      frac: function () { return fim > ini ? Math.min(1, (i - ini) / (fim - ini)) : 1; },
-      resultado: function () { return { ents: ents, total: total, complexas: complexas, esquema: esquema, erro: "" }; }
-    };
-  }
-  function varrer(texto) { var v = varredor(texto); while (!v.passo(1e9)) { /* até o ENDSEC */ } return v.resultado(); }
-
-  /* ---------------------------------------------------------------- classes: o que é o quê */
-  var ESPACIAL = { IFCPROJECT: 1, IFCSITE: 1, IFCBUILDING: 1, IFCBUILDINGSTOREY: 1 };
-  /* entidades que NÃO são elemento: contadas por categoria no relatório */
-  function categoriaNaoElemento(t) {
-    if (t.indexOf("IFCREL") === 0) return "relação";
-    if (/TYPE$/.test(t)) return "tipo";
-    if (/^IFC(PROPERTY|QUANTITY|ELEMENTQUANTITY|COMPLEXPROPERTY|PHYSICALCOMPLEXQUANTITY|PROPERTYSET)/.test(t)) return "propriedade/quantidade";
-    if (/^IFC(MATERIAL|CLASSIFICATION)/.test(t)) return "material/classificação";
-    if (/^IFC(CARTESIAN|DIRECTION|AXIS|LOCALPLACEMENT|POLYLINE|POLYLOOP|FACE|EXTRUDED|SHAPE|PRODUCTDEFINITION|REPRESENTATION|MAPPED|ARBITRARY|RECTANGLE|CIRCLE|ISHAPE|BOUNDINGBOX|TRIMMED|COMPOSITECURVE|GEOMETRIC|STYLED|SURFACESTYLE|PRESENTATION|COLOUR|INDEXED|POLYGONAL|TRIANGULATED|FACETED|CLOSEDSHELL|OPENSHELL|BSPLINE|LINE|VECTOR|CURVE|PLANE|HALFSPACE|BOOLEAN|REVOLVED|SWEPT|SURFACE|CONNECTED|ADVANCED|SWEPTDISKSOLID|GRID|CARTESIANPOINTLIST|CARTESIANTRANSFORMATION|ELLIPSE|PCURVE|DERIVEDPROFILE|COMPOSITEPROFILE|TSHAPE|LSHAPE|USHAPE|CSHAPE|ZSHAPE|CENTERLINE|ASYMMETRIC|PARAMETERIZED|TRAPEZIUM|OFFSETCURVE)/.test(t)) return "geometria";
-    if (/^IFC(SIUNIT|UNITASSIGNMENT|DERIVEDUNIT|CONVERSIONBASEDUNIT|MEASUREWITHUNIT|NAMEDUNIT|DIMENSIONALEXPONENTS|MONETARYUNIT)/.test(t)) return "unidade";
-    if (/^IFC(OWNERHISTORY|PERSON|ORGANIZATION|APPLICATION|ACTOR|PERSONANDORGANIZATION|TELECOMADDRESS|POSTALADDRESS|CALENDAR|DOCUMENT|LIBRARY|TIME|DATE|LOCALTIME|COORDINATEDUNIVERSALTIME|APPROVAL|COST|PROJECTLIBRARY|SPATIALZONE|ANNOTATION)/.test(t)) return "metadado";
-    if (/^IFC(PRESENTATIONLAYER|ANNOTATION|DRAUGHTING|TEXT|FILLAREA|SYMBOL)/.test(t)) return "apresentação";
-    if (/^IFC(GROUP|SYSTEM|DISTRIBUTIONSYSTEM|ZONE|BUILDINGSYSTEM|DISTRIBUTIONCIRCUIT|PERMIT|WORKPLAN|TASK|PROCEDURE|STRUCTURALANALYSIS)/.test(t)) return "grupo/sistema";
-    if (/^IFC(DISTRIBUTIONPORT|PORT)/.test(t)) return "porta de conexão";
-    return null;
-  }
-
-  /* ---------------------------------------------------------------- material → classe */
-  function materialClasse(txt) {
-    var t = sa(txt); if (!t) return "";
-    if (/drywall|gesso acartonado|placa de gesso|steel ?frame/.test(t)) return "drywall";
-    if (/concreto celular|siporex|autoclavad|celular/.test(t)) return "celular";
-    if (/bloco.*(de )?concreto|bloco estrutural|bloco vazado/.test(t)) return "bloco-concreto";
-    if (/bloco|tijolo/.test(t) && /ceram|furado|baiano|vazado|furo/.test(t)) return "bloco-ceramico";
-    if (/bloco|tijolo/.test(t)) return "bloco-ceramico";
-    if (/chapisco/.test(t)) return "chapisco";
-    if (/reboco|emboco|massa unica|argamassa|massa corrida/.test(t)) return "argamassa";
-    if (/pintura|tinta|latex|acrilic|esmalte|verniz/.test(t)) return "pintura";
-    if (/porcelanato/.test(t)) return "porcelanato";
-    if (/vinilic/.test(t)) return "vinilico";
-    if (/ceram|azulejo|pastilha|revestimento ceram/.test(t)) return "ceramica";
-    if (/granito|marmore|pedra|quartzo/.test(t)) return "pedra";
-    if (/concreto|fck|c\d{2}\b|cimento armado|armado/.test(t)) return "concreto";
-    if (/madeira|pinus|eucalipto|cedrinho|angelim|cumaru|ipe|peroba|compensado|osb|mdf/.test(t)) return "madeira";
-    if (/aluminio|alumínio/.test(t)) return "aluminio";
-    if (/inox|aco|steel|metal|galvaniz|ferro|chapa/.test(t)) return "aco";
-    if (/vidro|glass/.test(t)) return "vidro";
-    if (/cpvc|ppr|pex|cobre|ferro fundido|pead|polietileno/.test(t)) return t.match(/cpvc|ppr|pex|cobre|ferro fundido|pead|polietileno/)[0].replace(/\s/g, "-");
-    if (/pvc|plastic/.test(t)) return "pvc";
-    if (/telha/.test(t)) return "telha";
-    if (/manta|asfalt|impermeabil/.test(t)) return "imperm";
-    if (/gesso/.test(t)) return "gesso";
-    if (/alvenaria/.test(t)) return "alvenaria";
-    if (/isolante|la de|poliestireno|eps|xps/.test(t)) return "isolante";
-    return "";
-  }
-
-  function ambienteCat(nome) {
-    var t = sa(nome); if (!t) return "";
-    if (/varanda|sacada|terraco|quintal|jardim|garagem|area externa|externo|externa|calcada|pergola|deck|piscina/.test(t)) return "externo";
-    if (/banheiro|wc|lavabo|sanitari|bwc|chuveiro|cozinha|copa\b|lavanderia|area de servico|a\. ?serv|servico|suite/.test(t) && !/^suite$/.test(t)) {
-      if (/suite/.test(t) && !/banheiro|wc|bwc/.test(t)) return "seco";
-      return "molhado";
-    }
-    return "seco";
-  }
-
-  /* ---------------------------------------------------------------- unidades */
-  var PREFIXO = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10, DECI: 0.1, CENTI: 0.01, MILLI: 0.001, MICRO: 1e-6, NANO: 1e-9 };
-  function lerUnidades(ctx) {
-    var U = { comprimento: 1, area: null, volume: null, massa: 1, avisos: [] }, id, e;
-    var unidades = [];
-    Object.keys(ctx.ents).forEach(function (k) { if (ctx.ents[k].t === "IFCUNITASSIGNMENT") { var a = ctx.args(+k); arr(a[0]).forEach(function (r) { if (r && r.r) unidades.push(r.r); }); } });
-    function fator(uid) {
-      var e2 = ctx.ents[uid]; if (!e2) return null;
-      var a = ctx.args(uid);
-      if (e2.t === "IFCSIUNIT") { var pre = a[2] && a[2].e ? PREFIXO[a[2].e] || 1 : 1; return { tipo: a[1] && a[1].e, f: pre, nome: a[3] && a[3].e }; }
-      if (e2.t === "IFCCONVERSIONBASEDUNIT") {
-        var mu = a[3] && a[3].r ? ctx.args(a[3].r) : null, comp = mu ? (mu[0] && mu[0].v !== undefined ? mu[0].v : mu[0]) : 1, base = mu && mu[1] && mu[1].r ? fator(mu[1].r) : { f: 1 };
-        return { tipo: a[1] && a[1].e, f: (typeof comp === "number" ? comp : 1) * (base ? base.f : 1), nome: String(a[2] || "") };
-      }
-      return null;
-    }
-    unidades.forEach(function (uid) {
-      var f = fator(uid); if (!f) return;
-      if (f.tipo === "LENGTHUNIT") U.comprimento = f.f;
-      else if (f.tipo === "AREAUNIT") U.area = f.f;
-      else if (f.tipo === "VOLUMEUNIT") U.volume = f.f;
-      else if (f.tipo === "MASSUNIT") U.massa = f.nome === "GRAM" ? f.f / 1000 : f.f;
-    });
-    if (U.area === null) U.area = U.comprimento * U.comprimento;
-    if (U.volume === null) U.volume = U.comprimento * U.comprimento * U.comprimento;
-    if (U.comprimento !== 1) U.avisos.push("unidade de comprimento do arquivo: fator " + U.comprimento + " para metro (convertido).");
-    return U;
-  }
-
-  /* quantidade canônica a partir do nome do Qto/propriedade */
-  var NOMEQ = [
-    ["comprimento", /^(length|comprimento|netlength|grosslength)$/], ["largura", /^(width|largura|espessura|thickness)$/], ["altura", /^(height|altura|overallheight|nominalheight)$/],
-    ["profundidade", /^(depth|profundidade)$/],
-    ["areaLateral", /^(netsidearea|area lateral)$/], ["areaLateralBruta", /^(grosssidearea|area lateral bruta)$/], ["areaBruta", /^(grossarea|grossfootprintarea|grossfloorarea|area bruta)$/],
-    ["area", /^(netarea|area|netfootprintarea|netfloorarea|projectedarea|area liquida)$/],
-    ["volume", /^(netvolume|volume)$/], ["volumeBruto", /^(grossvolume)$/], ["perimetro", /^(perimeter|perimetro|netperimeter|grossperimeter|crosssectionperimeter)$/],
-    ["areaSecao", /^(crosssectionarea)$/], ["peso", /^(netweight|grossweight|weight|peso)$/], ["altura", /^(nominalheight)$/]
-  ];
-  function chaveQ(nome) { var t = sa(nome).replace(/\s+/g, " ").trim(); for (var i = 0; i < NOMEQ.length; i++) if (NOMEQ[i][1].test(t)) return NOMEQ[i][0]; return ""; }
-
-  /* ---------------------------------------------------------------- o leitor */
-  function ler(texto, opts) {
-    opts = opts || {};
-    var v = opts.varrido || varrer(String(texto || ""));   /* varrido: o resultado do lerAsync (a varredura já foi feita em fatias) */
-    var res = { ok: false, erro: v.erro || "", esquema: v.esquema, elementos: [], espacos: [], avisos: [], cobertura: null, unidades: null, modelo: { projeto: "", pavimentos: [] } };
-    if (v.erro) return res;
-    var ents = v.ents, cacheArgs = {};
-    function args(id) { var c = cacheArgs[id]; if (c) return c; var e = ents[id]; if (!e) return []; c = cacheArgs[id] = parseArgs(e.raw); return c; }
-    function tipoDe(id) { return ents[id] ? ents[id].t : ""; }
-    var ctx = { ents: ents, args: args };
-    var U = lerUnidades(ctx); res.unidades = U; U.avisos.forEach(function (a) { res.avisos.push(a); });
-    var ids = Object.keys(ents).map(Number);
-
-    /* ---- relações (uma passada) */
-    var porProps = {}, porTipo = {}, porMat = {}, porClass = {}, contido = {}, agregado = {}, bordas = {}, vazios = {}, preenche = {}, grupos = {}, vaoDe = {};
-    function lista(v2) { return arr(v2).map(function (r) { return r && r.r; }).filter(Boolean); }
-    function push(o, k, val) { (o[k] = o[k] || []).push(val); }
-    ids.forEach(function (id) {
-      var t = ents[id].t; if (t.indexOf("IFCREL") !== 0) return;
-      var a = args(id), k;
-      if (t === "IFCRELDEFINESBYPROPERTIES") { lista(a[4]).forEach(function (o) { if (a[5] && a[5].r) push(porProps, o, a[5].r); }); }
-      else if (t === "IFCRELDEFINESBYTYPE") { lista(a[4]).forEach(function (o) { if (a[5] && a[5].r) porTipo[o] = a[5].r; }); }
-      else if (t === "IFCRELASSOCIATESMATERIAL") { lista(a[4]).forEach(function (o) { if (a[5] && a[5].r) porMat[o] = a[5].r; }); }
-      else if (t === "IFCRELASSOCIATESCLASSIFICATION") { lista(a[4]).forEach(function (o) { if (a[5] && a[5].r) push(porClass, o, a[5].r); }); }
-      else if (t === "IFCRELCONTAINEDINSPATIALSTRUCTURE") { lista(a[4]).forEach(function (o) { if (a[5] && a[5].r) contido[o] = a[5].r; }); }
-      else if (t === "IFCRELAGGREGATES") { lista(a[5]).forEach(function (o) { if (a[4] && a[4].r) agregado[o] = a[4].r; }); }
-      else if (t.indexOf("IFCRELSPACEBOUNDARY") === 0) { if (a[4] && a[4].r && a[5] && a[5].r) { push(bordas, a[5].r, a[4].r); } }
-      else if (t === "IFCRELVOIDSELEMENT") { if (a[4] && a[4].r && a[5] && a[5].r) { push(vazios, a[4].r, a[5].r); } }
-      else if (t === "IFCRELFILLSELEMENT") { if (a[4] && a[4].r && a[5] && a[5].r) preenche[a[4].r] = a[5].r; }
-      else if (t === "IFCRELASSIGNSTOGROUP") { lista(a[4]).forEach(function (o) { if (a[6] && a[6].r) push(grupos, o, a[6].r); }); }
-      else if (t === "IFCRELSPACEBOUNDARY") { /* coberto acima */ }
-      k = 0;
-    });
-
-    /* ---- propriedades e quantidades */
-    function valorProp(x) {
-      if (x === null || x === undefined) return null;
-      if (typeof x === "object" && x.t !== undefined) return valorProp(x.v);
-      if (typeof x === "object" && x.e !== undefined) return x.e === "T" ? true : (x.e === "F" ? false : x.e);
-      if (arr(x).length) return valorProp(x[0]);
-      return x;
-    }
-    function lerDef(did, psets, qto, dimQ) {
-      var t = tipoDe(did), a = args(did);
-      if (t === "IFCPROPERTYSET") {
-        var nome = String(a[2] || "Pset"), o = psets[nome] = psets[nome] || {};
-        lista(a[4]).forEach(function (pid) {
-          var pt = tipoDe(pid), pa = args(pid);
-          if (pt === "IFCPROPERTYSINGLEVALUE") o[String(pa[0])] = valorProp(pa[2]);
-          else if (pt === "IFCPROPERTYENUMERATEDVALUE") o[String(pa[0])] = valorProp(pa[2]);
-          else if (pt === "IFCPROPERTYLISTVALUE") o[String(pa[0])] = valorProp(pa[2]);
-          else if (pt === "IFCCOMPLEXPROPERTY") { /* aninhada: aplaina */ lista(pa[3]).forEach(function (q) { var qa = args(q); o[String(pa[0]) + "." + String(qa[0])] = valorProp(qa[2]); }); }
-        });
-      } else if (t === "IFCELEMENTQUANTITY") {
-        var nq = String(a[2] || "Qto"), oq = psets[nq] = psets[nq] || {};
-        lista(a[5]).forEach(function (qid) {
-          var qt = tipoDe(qid), qa = args(qid), nm = String(qa[0] || ""), val = qa[3], k = chaveQ(nm), f;
-          if (typeof val !== "number") return;
-          if (qt === "IFCQUANTITYLENGTH") f = U.comprimento; else if (qt === "IFCQUANTITYAREA") f = U.area; else if (qt === "IFCQUANTITYVOLUME") f = U.volume; else if (qt === "IFCQUANTITYWEIGHT") f = U.massa; else { oq[nm] = val; if (qt === "IFCQUANTITYCOUNT" && /count|quantidade/i.test(nm)) qto._contagem = val; return; }
-          oq[nm] = val * f;
-          if (k && !(k in qto)) qto[k] = val * f;
-        });
-      }
-    }
-
-    /* ---- materiais */
-    function lerMaterial(mid) {
-      var t = tipoDe(mid), a = args(mid), out = { nomes: [], camadas: [], conj: false };
-      function mat(rid) { var m = rid && rid.r ? args(rid.r) : []; return rid && rid.r && tipoDe(rid.r) === "IFCMATERIAL" ? String(m[0] || "") : ""; }
-      if (t === "IFCMATERIAL") out.nomes.push(String(a[0] || ""));
-      else if (t === "IFCMATERIALLAYERSETUSAGE") { var ls = a[0] && a[0].r; if (ls) { var sub = lerMaterial(ls); out.camadas = sub.camadas; out.nomes = sub.nomes; out.conjuntoNome = sub.conjuntoNome; } }
-      else if (t === "IFCMATERIALLAYERSET") {
-        out.conjuntoNome = String(a[1] || "");
-        lista(a[0]).forEach(function (lid) { var la = args(lid), nm = mat(la[0]), esp = typeof la[1] === "number" ? la[1] * U.comprimento : null; out.camadas.push({ material: nm, espessura: esp, nome: String(la[3] || "") }); if (nm) out.nomes.push(nm); });
-        if (out.conjuntoNome) out.nomes.push(out.conjuntoNome);
-      } else if (t === "IFCMATERIALLAYER") { var nm2 = mat(a[0]); out.camadas.push({ material: nm2, espessura: typeof a[1] === "number" ? a[1] * U.comprimento : null, nome: String(a[3] || "") }); if (nm2) out.nomes.push(nm2); }
-      else if (t === "IFCMATERIALCONSTITUENTSET") { out.conj = true; lista(a[2]).forEach(function (cid) { var ca = args(cid), nm3 = mat(ca[2]); if (nm3) out.nomes.push(nm3); if (ca[0]) out.nomes.push(String(ca[0])); }); }
-      else if (t === "IFCMATERIALCONSTITUENT") { var nm4 = mat(a[2]); if (nm4) out.nomes.push(nm4); }
-      else if (t === "IFCMATERIALLIST") { lista(a[0]).forEach(function (m2) { var ma = args(m2); if (ma[0]) out.nomes.push(String(ma[0])); }); }
-      else if (t === "IFCMATERIALPROFILESETUSAGE" || t === "IFCMATERIALPROFILESET") { var ps = t === "IFCMATERIALPROFILESETUSAGE" ? (a[0] && a[0].r) : mid; if (ps) { lista(args(ps)[2]).forEach(function (pid2) { var pa2 = args(pid2), nm5 = mat(pa2[1]); if (nm5) out.nomes.push(nm5); if (pa2[0]) out.nomes.push(String(pa2[0])); }); } }
-      return out;
-    }
-
-    /* ---- geometria simples (estimativa) */
-    function ponto(pid) { var a = args(pid); return arr(a[0]).map(function (n) { return typeof n === "number" ? n * U.comprimento : 0; }); }
-    function perfil(sid) {
-      var t = tipoDe(sid), a = args(sid);
-      if (t === "IFCRECTANGLEPROFILEDEF") { var x = a[3] * U.comprimento, y = a[4] * U.comprimento; if (!(x > 0 && y > 0)) return null; return { forma: "ret", x: x, y: y, area: x * y, perimetro: 2 * (x + y) }; }
-      if (t === "IFCCIRCLEPROFILEDEF") { var r = a[3] * U.comprimento; if (!(r > 0)) return null; return { forma: "circ", r: r, x: 2 * r, y: 2 * r, area: Math.PI * r * r, perimetro: 2 * Math.PI * r }; }
-      if (t === "IFCARBITRARYCLOSEDPROFILEDEF" || t === "IFCARBITRARYPROFILEDEFWITHVOIDS") {
-        var cv = a[2] && a[2].r, pts = [];
-        if (cv && tipoDe(cv) === "IFCPOLYLINE") pts = lista(args(cv)[0]).map(ponto);
-        if (pts.length < 3) return null;
-        var s = 0, p = 0, i, xs = [], ys = [];
-        for (i = 0; i < pts.length; i++) { var q = pts[i], w = pts[(i + 1) % pts.length]; s += q[0] * w[1] - w[0] * q[1]; p += Math.sqrt(Math.pow(w[0] - q[0], 2) + Math.pow(w[1] - q[1], 2)); xs.push(q[0]); ys.push(q[1]); }
-        var bx = Math.max.apply(null, xs) - Math.min.apply(null, xs), by = Math.max.apply(null, ys) - Math.min.apply(null, ys);
-        return { forma: "poli", x: bx, y: by, area: Math.abs(s / 2), perimetro: p };
-      }
-      return null;
-    }
-    function itensCorpo(rid, prof) {
-      var out = [];
-      if (prof > 4) return out;
-      var ps = args(rid), reps = tipoDe(rid) === "IFCPRODUCTDEFINITIONSHAPE" ? lista(ps[2]) : [rid];
-      var escolhida = null;
-      reps.forEach(function (r) { var ra = args(r); if (!escolhida && /body|corpo/i.test(String(ra[1] || ""))) escolhida = r; });
-      if (!escolhida) escolhida = reps[0];
-      if (!escolhida) return out;
-      lista(args(escolhida)[3]).forEach(function (it) {
-        var t = tipoDe(it), a = args(it);
-        if (t === "IFCEXTRUDEDAREASOLID") { var pf = a[0] && a[0].r ? perfil(a[0].r) : null; if (pf && typeof a[3] === "number") out.push({ perfil: pf, profundidade: a[3] * U.comprimento }); }
-        else if (t === "IFCMAPPEDITEM") { var src = a[0] && a[0].r, rm = src ? args(src) : []; if (rm[1] && rm[1].r) { var sub = [{ r: 0 }]; var rr = rm[1].r; var sa2 = args(rr); lista(sa2[3]).forEach(function (it2) { var a2 = args(it2); if (tipoDe(it2) === "IFCEXTRUDEDAREASOLID") { var pf2 = a2[0] && a2[0].r ? perfil(a2[0].r) : null; if (pf2 && typeof a2[3] === "number") out.push({ perfil: pf2, profundidade: a2[3] * U.comprimento }); } }); sub = null; } }
-      });
-      return out;
-    }
-    function geometria(id) {
-      var a = args(id), rid = a[6] && a[6].r; if (!rid) return null;
-      var its = itensCorpo(rid, 0); if (!its.length) return null;
-      var it = its[0];
-      return { perfil: it.perfil, profundidade: it.profundidade, nSolidos: its.length };
-    }
-
-    /* ---- elementos */
-    function ehProduto(t, a) {
-      if (ESPACIAL[t] || categoriaNaoElemento(t)) return false;
-      if (typeof a[0] === "string" && a[0].length === 22) return true;
-      return false;
-    }
-    var estat = { entidades: v.total, complexas: v.complexas, naoElemento: {}, espacial: 0, tiposVistos: 0, produtos: 0, desconhecidas: {} };
-    var produtos = [], espacos = [], opens = {};
-    ids.forEach(function (id) {
-      var t = ents[id].t;
-      if (ESPACIAL[t]) { estat.espacial++; if (t === "IFCPROJECT") res.modelo.projeto = String(args(id)[2] || ""); if (t === "IFCBUILDINGSTOREY") res.modelo.pavimentos.push({ id: id, nome: String(args(id)[2] || ""), cota: typeof args(id)[9] === "number" ? args(id)[9] * U.comprimento : null }); return; }
-      var cat = categoriaNaoElemento(t);
-      if (cat) { estat.naoElemento[cat] = (estat.naoElemento[cat] || 0) + 1; if (cat === "tipo") estat.tiposVistos++; return; }
-      var a = args(id);
-      if (!ehProduto(t, a)) { estat.desconhecidas[t] = (estat.desconhecidas[t] || 0) + 1; return; }
-      if (t === "IFCSPACE") espacos.push(id); else if (t === "IFCOPENINGELEMENT" || t === "IFCOPENINGSTANDARDCASE") opens[id] = 1; else produtos.push(id);
-    });
-    estat.produtos = produtos.length;
-
-    function psetsDe(id, tipoId) {
-      var psets = {}, qto = {};
-      if (tipoId && ents[tipoId]) { var ta = args(tipoId); lista(ta[5]).forEach(function (d) { lerDef(d, psets, {}, false); }); }
-      (porProps[id] || []).forEach(function (d) { lerDef(d, psets, qto, true); });
-      return { psets: psets, qto: qto };
-    }
-    function pavimentoDe(id) {
-      var c = contido[id], guard = 0;
-      while (c && guard++ < 8) { if (tipoDe(c) === "IFCBUILDINGSTOREY") return String(args(c)[2] || ""); var pai = agregado[c] || contido[c]; if (tipoDe(c) === "IFCSPACE" && contido[c]) { c = contido[c]; continue; } c = pai; }
-      var p2 = agregado[id]; guard = 0; while (p2 && guard++ < 8) { if (tipoDe(p2) === "IFCBUILDINGSTOREY") return String(args(p2)[2] || ""); p2 = agregado[p2]; }
-      return "";
-    }
-    function predefDe(a, tipoId) {
-      var i, p = null;
-      for (i = 8; i < a.length; i++) { if (a[i] && typeof a[i] === "object" && a[i].e) { p = a[i].e; break; } }
-      if ((!p || p === "NOTDEFINED" || p === "USERDEFINED") && tipoId) { var ta = args(tipoId); for (i = 9; i < ta.length; i++) { if (ta[i] && typeof ta[i] === "object" && ta[i].e && ta[i].e !== "NOTDEFINED") { p = ta[i].e; break; } } }
-      return p || "";
-    }
-
-    function montar(id, ehEspaco) {
-      var t = ents[id].t, a = args(id), tipoId = porTipo[id] || null;
-      var pq = psetsDe(id, tipoId), qto = pq.qto, psets = pq.psets;
-      var mat = porMat[id] ? lerMaterial(porMat[id]) : (tipoId && porMat[tipoId] ? lerMaterial(porMat[tipoId]) : { nomes: [], camadas: [] });
-      var tipoNome = tipoId ? String(args(tipoId)[2] || "") : "";
-      var el = {
-        id: id, globalId: String(a[0] || ""), classe: t, predef: predefDe(a, tipoId), nome: String(a[2] || ""), objetoTipo: typeof a[4] === "string" ? a[4] : "", tipoNome: tipoNome,
-        tag: typeof a[7] === "string" ? a[7] : "", pavimento: pavimentoDe(id), psets: psets, qto: {}, qtoFonte: {}, materiais: mat.nomes.filter(function (x, i, l) { return x && l.indexOf(x) === i; }),
-        camadas: mat.camadas, conjuntoNome: mat.conjuntoNome || "", ambientes: [], ambienteCat: "", externo: null, classificacao: [], vaos: [], sistema: "", chave: String(a[0] || "") ? "ifc::" + a[0] : ""
-      };
-      var k; for (k in qto) if (tem(qto, k) && k !== "_contagem") { el.qto[k] = qto[k]; el.qtoFonte[k] = "ifc"; }
-      /* porta/janela: dimensões de cadastro (a[8] altura, a[9] largura) */
-      if ((t === "IFCDOOR" || t === "IFCWINDOW") && typeof a[8] === "number" && typeof a[9] === "number") {
-        if (!el.qto.altura) { el.qto.altura = a[8] * U.comprimento; el.qtoFonte.altura = "ifc"; }
-        if (!el.qto.largura) { el.qto.largura = a[9] * U.comprimento; el.qtoFonte.largura = "ifc"; }
-      }
-      /* IsExternal */
-      Object.keys(psets).forEach(function (pn) { var p = psets[pn]; if (p && p.IsExternal !== undefined && p.IsExternal !== null) el.externo = (p.IsExternal === true || p.IsExternal === "T"); });
-      /* classificação (referência + propriedades) */
-      (porClass[id] || (tipoId && porClass[tipoId]) || []).forEach(function (cid) {
-        var ca = args(cid), fonte = ca[3] && ca[3].r ? args(ca[3].r) : [];
-        el.classificacao.push({ sistema: String(fonte[3] || fonte[0] || ""), codigo: String(ca[1] || ""), nome: String(ca[2] || "") });
-      });
-      Object.keys(psets).forEach(function (pn) { var p = psets[pn]; Object.keys(p).forEach(function (pk) { if (/sinapi|omniclass|uniformat|classifica|codigo de servi|c[oó]digo sinapi/i.test(sa(pk)) && p[pk] !== null && String(p[pk]) !== "") el.classificacao.push({ sistema: pk, codigo: String(p[pk]), nome: pn }); }); });
-      /* sistema (IfcSystem a que pertence) */
-      (grupos[id] || []).forEach(function (g) { var ga = args(g); if (ga[2] || (ga[5] && ga[5].e)) el.sistema += (el.sistema ? " | " : "") + String(ga[2] || "") + (ga[5] && ga[5].e ? " [" + ga[5].e + "]" : ""); });
-      /* geometria simples: só onde o arquivo não trouxe o Qto */
-      var g = geometria(id);
-      if (g) {
-        el._geo = { forma: g.perfil.forma, x: r4(g.perfil.x), y: r4(g.perfil.y), areaSecao: r4(g.perfil.area), perimetroSecao: r4(g.perfil.perimetro), profundidade: r4(g.profundidade), n: g.nSolidos };
-      }
-      return el;
-    }
-
-    produtos.forEach(function (id) { res.elementos.push(montar(id, false)); });
-    var porId = {}; res.elementos.forEach(function (e) { porId[e.id] = e; });
-
-    /* ---- ambientes (IfcSpace) */
-    espacos.forEach(function (id) {
-      var e = montar(id, true), a = args(id); completarQto(e);
-      var nome = e.nome || String(a[7] || ""), longo = typeof a[7] === "string" ? a[7] : "";
-      e.longNome = longo; e.nomeCompleto = (nome + " " + longo).trim();
-      var cat = ambienteCat(e.nomeCompleto);
-      Object.keys(e.psets).forEach(function (pn) { var p = e.psets[pn]; if (p && p.IsExternal === true) cat = "externo"; });
-      e.categoria = cat;
-      e.areaPiso = e.qto.area || e.qto.areaBruta || 0; e.perimetroPiso = e.qto.perimetro || 0; e.altura = e.qto.altura || 0;
-      res.espacos.push(e);
-    });
-    var espPorId = {}; res.espacos.forEach(function (e) { espPorId[e.id] = e; });
-    /* elemento → ambientes: fronteira de espaço, ou contido no espaço */
-    var contidoEmEspaco = {}; Object.keys(contido).forEach(function (o) { if (espPorId[contido[o]]) push(contidoEmEspaco, o, contido[o]); });
-    res.elementos.forEach(function (e) {
-      var sp = (bordas[e.id] || []).concat(contidoEmEspaco[e.id] || []);
-      sp.forEach(function (s) { if (espPorId[s] && e.ambientes.indexOf(s) < 0) e.ambientes.push(s); });
-      e.ambientesNome = e.ambientes.map(function (s) { return espPorId[s].nomeCompleto; });
-      e.ambientesCat = e.ambientes.map(function (s) { return espPorId[s].categoria; });
-      e.ambienteCat = e.ambientesCat.indexOf("molhado") >= 0 ? "molhado" : (e.ambientesCat.indexOf("externo") >= 0 ? "externo" : (e.ambientesCat.length ? "seco" : ""));
-    });
-
-    /* ---- vãos: parede → aberturas → esquadria que as preenche */
-    Object.keys(vazios).forEach(function (wid) {
-      var w = porId[wid]; if (!w) return;
-      vazios[wid].forEach(function (oid) {
-        var fill = preenche[oid], f = fill ? porId[fill] : null;
-        var largura = f ? f.qto.largura : 0, altura = f ? f.qto.altura : 0, area = 0, fonte = f ? "ifc" : "";
-        if (!(largura > 0 && altura > 0)) { var op = montar(oid, false); largura = op.qto.largura || (op._geo ? Math.max(op._geo.x, op._geo.y) : 0); altura = op.qto.altura || op.qto.profundidade || 0; if (op._geo && !(altura > 0)) altura = op._geo.profundidade; fonte = (op.qto.largura && op.qto.altura) ? "ifc" : "estimado"; }
-        area = largura * altura;
-        w.vaos.push({ abertura: oid, esquadria: fill || null, classe: f ? f.classe : "IFCOPENINGELEMENT", largura: largura, altura: altura, area: area, fonte: fonte });
-        vaoDe[fill || oid] = wid;
-      });
-    });
-
-    /* ---- classificar */
-    var sem = [], por = {}, classificados = 0, semQto = 0, porDisc = {};
-    res.elementos.forEach(function (e) {
-      completarQto(e);
-      var c = classificar(e);
-      e.papel = c.papel; e.disciplina = c.disciplina; e.regra = c.regra; e.sub = c.sub || ""; e.semRegra = !c.papel; e.motivo = c.motivo || "";
-      if (c.dn !== undefined) e.dn = c.dn; if (c.mat) e.matTubo = c.mat; if (c.tipoConexao !== undefined) { e.tipoConexao = c.tipoConexao; e.angulo = c.angulo; }
-      if (c.papel) { classificados++; por[c.papel] = (por[c.papel] || 0) + 1; } else sem.push({ id: e.id, globalId: e.globalId, classe: e.classe, predef: e.predef, nome: e.nome, tipo: e.tipoNome, material: e.materiais.join(" / "), psets: Object.keys(e.psets), motivo: c.motivo });
-      porDisc[e.disciplina || "indefinida"] = (porDisc[e.disciplina || "indefinida"] || 0) + 1;
-      if (!(e.qto.comprimento > 0 || e.qto.area > 0 || e.qto.volume > 0 || e.qto.volumeBruto > 0 || e.qto.areaLateral > 0 || e.qto.peso > 0) && /^(parede|laje|piso|pilar|viga|sapata|baldrame|bloco|estaca|radier|tubo|cobertura|forro)/.test(e.papel || "")) semQto++;
-    });
-    res.cobertura = {
-      entidades: estat.entidades, estruturaEspacial: estat.espacial, ambientes: res.espacos.length, tipos: estat.tiposVistos,
-      lidos: res.elementos.length, classificados: classificados, semRegra: sem, porPapel: por, porDisciplina: porDisc,
-      naoElemento: estat.naoElemento, naoReconhecidas: estat.desconhecidas, complexas: estat.complexas, semQuantidade: semQto,
-      completa: sem.length + classificados === res.elementos.length
-    };
-    res.ok = true;
-    return res;
-  }
-
-  /* quantidade pela geometria quando o arquivo não trouxe — sempre marcada «estimado» */
-  function completarQto(e) {
-    var g = e._geo; if (!g) return;
-    function poe(k, v2) { if (k === "volume" && e.qto.volumeBruto > 0) return; if (!(e.qto[k] > 0) && v2 > 0) { e.qto[k] = r4(v2); e.qtoFonte[k] = "estimado"; } }
-    var c = e.classe;
-    if (/^IFC(COLUMN|PILE)/.test(c)) { poe("comprimento", g.profundidade); poe("areaSecao", g.areaSecao); poe("perimetro", g.perimetroSecao); poe("volume", g.areaSecao * g.profundidade); if (g.forma === "ret") { poe("largura", Math.min(g.x, g.y)); poe("altura", Math.max(g.x, g.y)); } }
-    else if (/^IFC(BEAM|MEMBER)/.test(c)) { poe("comprimento", g.profundidade); poe("areaSecao", g.areaSecao); poe("perimetro", g.perimetroSecao); poe("volume", g.areaSecao * g.profundidade); if (g.forma === "ret") { poe("largura", Math.min(g.x, g.y)); poe("altura", Math.max(g.x, g.y)); } }
-    else if (/^IFC(FOOTING)/.test(c)) { poe("volume", g.areaSecao * g.profundidade); poe("area", g.areaSecao); poe("perimetro", g.perimetroSecao); poe("altura", g.profundidade); if (g.forma === "ret") { poe("comprimento", Math.max(g.x, g.y)); poe("largura", Math.min(g.x, g.y)); } }
-    else if (/^IFC(SLAB|COVERING|ROOF|PLATE)/.test(c)) { poe("area", g.areaSecao); poe("volume", g.areaSecao * g.profundidade); poe("perimetro", g.perimetroSecao); poe("largura", g.profundidade); }
-    else if (/^IFC(WALL)/.test(c) && g.forma === "ret") { var L = Math.max(g.x, g.y), esp = Math.min(g.x, g.y); poe("comprimento", L); poe("largura", esp); poe("altura", g.profundidade); poe("areaLateral", L * g.profundidade); poe("volume", L * esp * g.profundidade); }
-    else if (/^IFC(PIPESEGMENT|CABLE|DUCT|FLOWSEGMENT)/.test(c)) { poe("comprimento", g.profundidade); if (g.forma === "circ") poe("diametro", g.x); }
-    else if (/^IFC(DOOR|WINDOW)/.test(c)) { /* dimensões vêm do cadastro */ }
-    else if (c === "IFCSPACE") { poe("area", g.areaSecao); poe("perimetro", g.perimetroSecao); poe("altura", g.profundidade); }
-    else if (/^IFC(STAIR|RAMP)/.test(c)) { /* sem estimativa */ }
-  }
-
-  /* ---------------------------------------------------------------- classificação (papel construtivo) */
-  function txtEl(e) { return sa([e.nome, e.tipoNome, e.objetoTipo, e.conjuntoNome, e.materiais.join(" "), e.sistema].join(" ")); }
-  function matEl(e) {
-    /* material do NÚCLEO: a camada mais espessa (ou a única); senão o primeiro material */
-    var c = e.camadas || [], best = null, i;
-    for (i = 0; i < c.length; i++) { if (c[i].material && (!best || (c[i].espessura || 0) > (best.espessura || 0))) best = c[i]; }
-    var m = best ? materialClasse(best.material) : "";
-    if (!m) { for (i = 0; i < e.materiais.length && !m; i++) m = materialClasse(e.materiais[i]); }
-    if (!m) m = materialClasse(e.nome + " " + e.tipoNome);
-    return m;
-  }
-  function sistemaTubo(e) {
-    var t = txtEl(e), p = e.psets, k, x = "";
-    Object.keys(p).forEach(function (pn) { Object.keys(p[pn]).forEach(function (pk) { if (/system|sistema|classification/i.test(sa(pk)) && typeof p[pn][pk] === "string") x += " " + sa(p[pn][pk]); }); });
-    t += " " + x;
-    if (/esgoto|sanitari|sewage|waste|vent(ilacao)?\b|residual|cloaca/.test(t)) return "esgoto";
-    if (/pluvial|stormwater|drenag|chuva|calha|gutter|rainwater/.test(t) || e.predef === "GUTTER") return "pluvial";
-    if (/incendio|fire|hidrante|sprinkler/.test(t)) return "incendio";
-    if (/gas|glp/.test(t) && !/agua/.test(t)) return "gas";
-    if (/quente|hotwater|domestichotwater|aquecid/.test(t)) return "agua-quente";
-    if (/fria|coldwater|domesticcoldwater|agua|potavel|abastec|hidraul/.test(t)) return "agua-fria";
-    if (/ar condicionado|refriger|climatiz|condensad|dreno/.test(t)) return "climatizacao";
-    return "";
-  }
-  function diametroMm(e) {
-    var p = e.psets, v2 = 0;
-    Object.keys(p).forEach(function (pn) { Object.keys(p[pn]).forEach(function (pk) { var k2 = sa(pk); if (/nominaldiameter|diametro nominal|diameter|diametro|dn$|^dn/.test(k2) && typeof p[pn][pk] === "number" && !(v2 > 0)) v2 = p[pn][pk]; }); });
-    if (!(v2 > 0)) { var mm = /(?:dn|d|ø|diam(?:etro)?)\s*[=:]?\s*(\d{2,3})(?!\d)/i.exec(e.nome + " " + e.tipoNome); if (mm) v2 = +mm[1]; }
-    if (!(v2 > 0) && e.qto.diametro > 0) v2 = e.qto.diametro;
-    if (v2 > 0 && v2 < 1) v2 = v2 * 1000;          /* veio em metros */
-    else if (v2 > 0 && v2 < 3 && /pol|inch|"/.test(sa(JSON.stringify(p)))) v2 = v2 * 25.4;
-    return v2 > 0 ? Math.round(v2) : 0;
-  }
-  function classificar(e) {
-    var c = e.classe, pd = e.predef, t = txtEl(e), m = matEl(e), R;
-    function ok(papel, disc, regra, sub) { return { papel: papel, disciplina: disc, regra: regra, sub: sub || "" }; }
-    function nao(motivo, disc) { return { papel: null, disciplina: disc || "", regra: "", motivo: motivo }; }
-    if (/^IFCWALL/.test(c) || c === "IFCCURTAINWALL") {
-      if (c === "IFCCURTAINWALL") return nao("pele de vidro/fachada cortina: sem composição de catálogo na F13 (sob cotação)", "arquitetura");
-      if (pd === "PARAPET" || /platibanda|parapeito/.test(t)) return ok("parede-alvenaria", "arquitetura", "classe IFCWALL + PARAPET/nome «platibanda»", "platibanda");
-      if (/arrimo|contencao|retaining/.test(t) || pd === "RETAININGWALL") return ok("muro-arrimo", "estrutura", "IFCWALL arrimo/contenção");
-      if (m === "drywall" || pd === "PARTITIONING" && m === "gesso") return ok("parede-drywall", "arquitetura", "IFCWALL + material de gesso acartonado");
-      if (m === "concreto") return ok("parede-concreto", "estrutura", "IFCWALL + material concreto");
-      if (m === "bloco-ceramico" || m === "alvenaria" || m === "bloco-concreto" || m === "celular" || m === "") return ok("parede-alvenaria", "arquitetura", "IFCWALL" + (m ? " + material " + m : " (material não informado: assumida alvenaria de vedação)"), m === "" ? "material-assumido" : "");
-      if (m === "madeira") return ok("parede-madeira", "arquitetura", "IFCWALL + madeira");
-      return ok("parede-alvenaria", "arquitetura", "IFCWALL + material «" + m + "» tratado como vedação (confirmar)", "material-assumido");
-    }
-    if (c === "IFCSLAB" || c === "IFCSLABSTANDARDCASE" || c === "IFCSLABELEMENTEDCASE") {
-      if (pd === "BASESLAB" || /radier/.test(t)) return ok("radier", "estrutura", "IFCSLAB BASESLAB/«radier»");
-      if (pd === "ROOF") return ok(m === "concreto" || m === "" ? "laje-cobertura" : "cobertura-telhado", "arquitetura", "IFCSLAB ROOF");
-      if (pd === "LANDING") return ok("laje", "estrutura", "IFCSLAB LANDING (patamar)");
-      if (/piso|contrapiso|acabamento/.test(sa(e.nome + e.tipoNome)) && m !== "concreto") return ok("piso-laje", "arquitetura", "IFCSLAB modelado como piso (nome/camadas)");
-      return ok("laje", "estrutura", "IFCSLAB " + (pd || "FLOOR"));
-    }
-    if (c === "IFCCOVERING") {
-      if (pd === "FLOORING") return ok("piso-acabamento", "arquitetura", "IFCCOVERING FLOORING");
-      if (pd === "CEILING") return ok("forro", "arquitetura", "IFCCOVERING CEILING");
-      if (pd === "CLADDING") return ok("revestimento-parede", "arquitetura", "IFCCOVERING CLADDING");
-      if (pd === "ROOFING") return ok("cobertura-telhado", "arquitetura", "IFCCOVERING ROOFING");
-      if (pd === "MOLDING" || pd === "SKIRTINGBOARD" || /rodape/.test(t)) return ok("rodape", "arquitetura", "IFCCOVERING MOLDING/SKIRTINGBOARD");
-      if (/forro/.test(t)) return ok("forro", "arquitetura", "IFCCOVERING «forro»");
-      if (/piso/.test(t)) return ok("piso-acabamento", "arquitetura", "IFCCOVERING «piso»");
-      if (/revest|ceramic|azulejo/.test(t)) return ok("revestimento-parede", "arquitetura", "IFCCOVERING «revestimento»");
-      return nao("IFCCOVERING sem PredefinedType nem nome que diga o que é (piso, forro, revestimento…): informe o tipo no modelo", "arquitetura");
-    }
-    if (c === "IFCROOF") return ok("cobertura-telhado", "arquitetura", "IFCROOF");
-    if (c === "IFCBEAM" || c === "IFCBEAMSTANDARDCASE") {
-      if (pd === "LINTEL") return ok("verga-modelada", "estrutura", "IFCBEAM LINTEL (verga já modelada)");
-      if (m === "aco") return nao("viga de aço: o orçamento da estrutura metálica é do módulo Metálica (peso e perfil), fora das regras da F13", "estrutura");
-      if (m === "madeira") return nao("viga de madeira: sem composição de catálogo na F13 (módulo Madeira)", "estrutura");
-      return ok("viga-concreto", "estrutura", "IFCBEAM" + (m ? " + " + m : " (material não informado: assumido concreto)"), m ? "" : "material-assumido");
-    }
-    if (c === "IFCCOLUMN" || c === "IFCCOLUMNSTANDARDCASE") {
-      if (m === "aco") return nao("pilar de aço: o orçamento da estrutura metálica é do módulo Metálica, fora das regras da F13", "estrutura");
-      if (m === "madeira") return nao("pilar de madeira: sem composição de catálogo na F13 (módulo Madeira)", "estrutura");
-      return ok("pilar-concreto", "estrutura", "IFCCOLUMN" + (m ? " + " + m : " (material não informado: assumido concreto)"), m ? "" : "material-assumido");
-    }
-    if (c === "IFCFOOTING") {
-      if (pd === "PILE_CAP" || /bloco/.test(t)) return ok("bloco", "estrutura", "IFCFOOTING PILE_CAP");
-      if (pd === "FOOTING_BEAM" || /baldrame/.test(t)) return ok("baldrame", "estrutura", "IFCFOOTING FOOTING_BEAM/«baldrame»");
-      if (pd === "STRIP_FOOTING" || /corrida/.test(t)) return ok("sapata-corrida", "estrutura", "IFCFOOTING STRIP_FOOTING");
-      return ok("sapata", "estrutura", "IFCFOOTING " + (pd || "PAD_FOOTING"));
-    }
-    if (c === "IFCPILE") return ok("estaca", "estrutura", "IFCPILE");
-    if (c === "IFCREINFORCINGBAR" || c === "IFCREINFORCINGMESH") return ok("armadura-modelada", "estrutura", c + " (armação modelada: a taxa sugerida deixa de valer)");
-    if (c === "IFCDOOR") return ok("porta", "arquitetura", "IFCDOOR" + (m ? " + " + m : ""));
-    if (c === "IFCWINDOW") return ok("janela", "arquitetura", "IFCWINDOW" + (m ? " + " + m : ""));
-    if (c === "IFCSTAIR" || c === "IFCSTAIRFLIGHT") return nao("escada: sem composição de catálogo na F13 (a medida do modelo não define o tipo: concreto, metálica ou madeira)", "arquitetura");
-    if (c === "IFCRAMP" || c === "IFCRAMPFLIGHT") return nao("rampa: sem composição de catálogo na F13", "arquitetura");
-    if (c === "IFCRAILING") return ok("guarda-corpo", "arquitetura", "IFCRAILING");
-    if (c === "IFCPLATE") return nao("chapa/placa (IfcPlate): sem regra — informe o uso (forro, tampo, chapa de aço…)", "arquitetura");
-    if (c === "IFCMEMBER") { if (/terca|caibro|ripa|tesoura|trama|rafter|purlin/.test(t) || pd === "RAFTER" || pd === "PURLIN" || pd === "CHORD" || pd === "BRACE" || pd === "POST" || pd === "STRUT") return ok("estrutura-telhado", "arquitetura", "IFCMEMBER de telhado (" + (pd || "nome") + ")"); return nao("IfcMember sem papel claro (estrutura de telhado, perfil metálico…): sem regra", "estrutura"); }
-    if (c === "IFCFURNISHINGELEMENT" || c === "IFCFURNITURE" || c === "IFCSYSTEMFURNITUREELEMENT") return nao("mobiliário: fora do escopo do orçamento de obra (sem regra; entra só por decisão do engenheiro)", "arquitetura");
-    if (c === "IFCBUILDINGELEMENTPROXY") return nao("elemento genérico (IfcBuildingElementProxy): sem classe — o conversor do BIM (bimifcconv) pode reclassificar; aqui fica «sem regra»", "indefinida");
-    if (c === "IFCCHIMNEY" || c === "IFCSHADINGDEVICE" || c === "IFCBUILDINGELEMENTPART") return nao(c + ": sem regra", "arquitetura");
-    if (c === "IFCPIPESEGMENT" || c === "IFCFLOWSEGMENT") {
-      var s = sistemaTubo(e); var dn = diametroMm(e);
-      var mt = m === "cpvc" || m === "ppr" || m === "pex" || m === "cobre" || m === "aco" || m === "pead" || m === "ferro-fundido" ? m : (m === "pvc" || m === "" ? "pvc" : m);
-      var disc = s === "esgoto" ? "esgoto" : (s === "pluvial" ? "pluvial" : (s === "incendio" ? "incendio" : (s === "climatizacao" ? "climatizacao" : "hidraulica")));
-      var r2 = ok("tubo", disc, "IFCPIPESEGMENT" + (s ? " + sistema " + s : " (sistema não informado)") + (dn ? " DN " + dn : ""), s);
-      r2.mat = mt; r2.dn = dn; return r2;
-    }
-    if (c === "IFCPIPEFITTING" || c === "IFCFLOWFITTING") {
-      var s2 = sistemaTubo(e), dn2 = diametroMm(e), disc2 = s2 === "esgoto" ? "esgoto" : (s2 === "pluvial" ? "pluvial" : (s2 === "incendio" ? "incendio" : "hidraulica"));
-      var tp = /joelho|elbow|bend|curva/.test(t) || pd === "BEND" ? "joelho" : (/\bte\b|tee|\bt\b/.test(t) || pd === "JUNCTION" ? "te" : (/luva|coupling|connector/.test(t) || pd === "CONNECTOR" ? "luva" : (/juncao|y\b/.test(t) ? "juncao" : (pd === "TRANSITION" || /reducao|redutor/.test(t) ? "reducao" : ""))));
-      var ang = /45/.test(t) ? 45 : 90;
-      var r3 = ok("conexao", disc2, "IFCPIPEFITTING" + (tp ? " " + tp : " (tipo não identificado)"), s2); r3.dn = dn2; r3.tipoConexao = tp; r3.angulo = ang; return r3;
-    }
-    if (c === "IFCSANITARYTERMINAL") {
-      var tl = pd === "WC" || pd === "TOILETPAN" || /bacia|vaso|wc\b|sanitaria|toilet/.test(t) ? "bacia" : (pd === "WASHHANDBASIN" || /lavatorio|lavabo|washbasin|handbasin/.test(t) ? "lavatorio" : (pd === "SHOWER" || /chuveiro|ducha|shower|box/.test(t) ? "chuveiro" : (pd === "SINK" || /pia|cuba|sink/.test(t) ? "pia" : (/tanque|laundry/.test(t) ? "tanque" : (pd === "URINAL" || /mictorio/.test(t) ? "mictorio" : (pd === "BATH" || /banheira/.test(t) ? "banheira" : (pd === "BIDET" || /bide/.test(t) ? "bide" : "")))))));
-      if (!tl) return nao("IfcSanitaryTerminal sem tipo identificável (bacia, lavatório, chuveiro, pia…): informe o PredefinedType", "hidraulica");
-      var r4_ = ok("louca", "hidraulica", "IFCSANITARYTERMINAL " + tl); r4_.sub = tl; return r4_;
-    }
-    if (c === "IFCWASTETERMINAL") return ok("ralo", "esgoto", "IFCWASTETERMINAL " + (pd || ""));
-    if (c === "IFCVALVE") return ok("registro", "hidraulica", "IFCVALVE" + (pd ? " " + pd : ""));
-    if (c === "IFCTANK") return ok("reservatorio", "hidraulica", "IFCTANK");
-    if (c === "IFCPUMP") return nao("bomba: equipamento sob cotação (sem composição no catálogo da F13)", "hidraulica");
-    if (c === "IFCBOILER" || c === "IFCWATERHEATER") return nao("aquecedor: equipamento sob cotação/projeto (sem composição fechada no catálogo da F13)", "hidraulica");
-    if (c === "IFCFIRESUPPRESSIONTERMINAL") { var ex = /co2/.test(t) ? "co2" : (/pqs|po quimico|\bbc\b|abc/.test(t) ? "pqs" : ""); var r5 = ok("incendio-terminal", "incendio", "IFCFIRESUPPRESSIONTERMINAL " + (pd || "")); r5.sub = ex || (pd === "FIREEXTINGUISHER" || /extintor/.test(t) ? "extintor" : (pd === "HOSEREEL" || /hidrante|mangueira/.test(t) ? "hidrante" : "outro")); return r5; }
-    if (c === "IFCOUTLET" || c === "IFCELECTRICAPPLIANCE" && /tomada/.test(t)) { var r6 = ok("tomada", "eletrica", "IFCOUTLET " + (pd || "")); r6.sub = /20 ?a|uso especifico|tue/.test(t) ? "20A" : "10A"; return r6; }
-    if (c === "IFCSWITCHINGDEVICE") return ok("interruptor", "eletrica", "IFCSWITCHINGDEVICE " + (pd || ""));
-    if (c === "IFCLIGHTFIXTURE") return ok("luminaria", "eletrica", "IFCLIGHTFIXTURE");
-    if (c === "IFCLAMP") return nao("lâmpada avulsa: sem regra (a luminária já inclui a lâmpada nas composições LED)", "eletrica");
-    if (c === "IFCELECTRICDISTRIBUTIONBOARD" || c === "IFCELECTRICDISTRIBUTIONPOINT") return ok("quadro-eletrico", "eletrica", c);
-    if (c === "IFCJUNCTIONBOX") return ok("caixa-passagem", "eletrica", "IFCJUNCTIONBOX");
-    if (c === "IFCCABLESEGMENT") return ok("cabo", "eletrica", "IFCCABLESEGMENT");
-    if (c === "IFCCABLECARRIERSEGMENT" || c === "IFCCABLECARRIERFITTING") { var eld = diametroMm(e), r7 = ok(c === "IFCCABLECARRIERFITTING" ? "eletroduto-conexao" : "eletroduto", "eletrica", c + (pd ? " " + pd : "")); r7.dn = eld; return r7; }
-    if (c === "IFCPROTECTIVEDEVICE") return ok("disjuntor", "eletrica", "IFCPROTECTIVEDEVICE");
-    if (c === "IFCLIGHTNINGPROTECTION" || /spda|para-?raio|captor/.test(t)) return nao("SPDA modelado: o catálogo trata SPDA por quantidade de captores/hastes do projeto — sem regra automática da F13", "spda");
-    if (/^IFC(AIRTERMINAL|DUCT|UNITARYEQUIPMENT|FAN|CHILLER|COIL|COMPRESSOR|CONDENSER|EVAPORATOR|COOLED|HEATEXCHANGER|AIRTOAIR|DAMPER|FILTER)/.test(c)) return nao("climatização/ventilação (" + c + "): equipamento e rede sob projeto/cotação — sem composição no catálogo da F13", "climatizacao");
-    if (/^IFC(COMMUNICATIONSAPPLIANCE|AUDIOVISUAL|SENSOR|ACTUATOR|ALARM|CONTROLLER|FLOWMETER|FLOWINSTRUMENT|TRANSFORMER|MOTORCONNECTION|GENERATOR|ELECTRICFLOWSTORAGE|SOLARDEVICE|ELECTRICGENERATOR|ELECTRICMOTOR|ELECTRICTIMECONTROL|TELECOM)/.test(c)) return nao("elétrica/telecom/automação (" + c + "): sem regra na F13 (SPDA, CFTV, alarme etc. entram por projeto)", "eletrica");
-    if (c === "IFCGEOGRAPHICELEMENT" || c === "IFCCIVILELEMENT" || c === "IFCTRANSPORTELEMENT" || c === "IFCSOLARDEVICE") return nao(c + ": terreno/obra civil/transporte vertical — sem regra na F13 (movimento de terra e elevador entram por projeto)", "terreno");
-    if (c === "IFCDISTRIBUTIONCHAMBERELEMENT") return nao("caixa/câmara de inspeção: sem composição fechada no catálogo da F13", "esgoto");
-    if (c === "IFCPLATE" || c === "IFCOPENINGELEMENT") return nao(c + ": sem regra", "");
-    return nao("classe " + c + " sem regra na F13 (não reconhecida): listada para decisão do engenheiro", "indefinida");
-  }
-
-  /* ---------------------------------------------------------------- adaptador: peças do viewer do BIM */
-  function deElementosViewer(els) {
-    var res = { ok: true, erro: "", esquema: "viewer", elementos: [], espacos: [], avisos: ["Leitura pelas peças já abertas no BIM: o viewer não traz Psets, camadas nem ambientes — o que depende disso fica «sem regra» ou sugerido. Para a leitura completa, escolha o arquivo .ifc."], cobertura: null, unidades: { comprimento: 1 }, modelo: { projeto: "", pavimentos: [] } };
-    var sem = [], por = {}, cl = 0, porDisc = {}, naoEl = {};
-    arr(els).forEach(function (x, i) {
-      if (!x || !x.tipo) return;
-      var q = x.qto || {};
-      var e = {
-        id: x.uid || x.id || i, globalId: x.globalId || "", classe: String(x.tipo).toUpperCase().replace(/[^A-Z0-9]/g, ""), predef: "", nome: x.nomeIfc || x.nome || "", objetoTipo: "", tipoNome: x.familia || "", tag: x.tag || "", pavimento: x.pavimento || "",
-        psets: {}, qto: {}, qtoFonte: {}, materiais: arr(x.materiais).map(function (m) { return typeof m === "string" ? m : (m && (m.nome || m.material)) || ""; }).filter(Boolean), camadas: [], conjuntoNome: "", ambientes: [], ambienteCat: "", externo: null,
-        classificacao: [], vaos: [], sistema: x.sistemaIfc || "", chave: x.chave || ""
-      };
-      var mapa = { comprimento: "comprimento", area: "area", volume: "volume", peso: "peso", largura: "largura", altura: "altura" }, k;
-      for (k in mapa) if (q[k] > 0) { e.qto[mapa[k]] = q[k]; e.qtoFonte[mapa[k]] = "ifc"; }
-      if (x.aabb && x.aabb.min && x.aabb.max) {
-        var d = [Math.abs(x.aabb.max[0] - x.aabb.min[0]), Math.abs(x.aabb.max[1] - x.aabb.min[1]), Math.abs(x.aabb.max[2] - x.aabb.min[2])].sort(function (a, b) { return b - a; });
-        if (!(e.qto.comprimento > 0)) { e.qto.comprimento = d[0]; e.qtoFonte.comprimento = "estimado"; }
-        if (!(e.qto.area > 0)) { e.qto.area = d[0] * d[1]; e.qtoFonte.area = "estimado"; }
-        if (!(e.qto.volume > 0)) { e.qto.volume = d[0] * d[1] * d[2]; e.qtoFonte.volume = "estimado"; }
-      }
-      if (/^IFC(SPACE|SITE|BUILDING|BUILDINGSTOREY|PROJECT|GRID|ANNOTATION)$|^IFC(OPENING|VIRTUAL)/.test(e.classe)) { naoEl.espacialOuVazio = (naoEl.espacialOuVazio || 0) + 1; return; }
-      var c = classificar(e);
-      e.papel = c.papel; e.disciplina = c.disciplina; e.regra = c.regra; e.sub = c.sub || ""; e.semRegra = !c.papel; e.motivo = c.motivo || "";
-      if (c.dn !== undefined) e.dn = c.dn; if (c.mat) e.matTubo = c.mat; if (c.tipoConexao !== undefined) { e.tipoConexao = c.tipoConexao; e.angulo = c.angulo; }
-      if (c.papel) { cl++; por[c.papel] = (por[c.papel] || 0) + 1; } else sem.push({ id: e.id, classe: e.classe, nome: e.nome, tipo: e.tipoNome, material: e.materiais.join(" / "), motivo: c.motivo });
-      porDisc[e.disciplina || "indefinida"] = (porDisc[e.disciplina || "indefinida"] || 0) + 1;
-      res.elementos.push(e);
-    });
-    res.cobertura = { entidades: res.elementos.length, estruturaEspacial: 0, ambientes: 0, tipos: 0, lidos: res.elementos.length, classificados: cl, semRegra: sem, porPapel: por, porDisciplina: porDisc, naoElemento: naoEl, naoReconhecidas: {}, complexas: 0, semQuantidade: 0, completa: sem.length + cl === res.elementos.length };
-    return res;
-  }
-
-  function textoCobertura(res) {
-    var c = res && res.cobertura; if (!c) return "";
-    var l = [c.lidos + " elemento(s) lido(s) → " + c.classificados + " classificado(s), " + c.semRegra.length + " sem regra" + (c.completa ? " (cobertura 100 %: nada descartado)" : " — ATENÇÃO: contagem não fecha")];
-    c.semRegra.forEach(function (s) { l.push("  sem regra: " + s.classe + (s.predef ? " " + s.predef : "") + " «" + s.nome + "»" + (s.material ? " [" + s.material + "]" : "") + " — " + s.motivo); });
-    return l.join("\n");
-  }
-
-  /* leitura em fatias: aoProg(fase, fracao|null, rotulo) — «entidades» com fração real (caracteres varridos); «medir» não tem medida contínua (fracao null).
-     cancelado() → cb(null, "cancelado"). cb(modelo, erro) com o mesmo modelo que ler() devolve. */
-  function lerAsync(texto, opts, aoProg, cb, cancelado) {
-    var tx = String(texto || ""), v, ult = -1;
-    try { v = varredor(tx); } catch (e) { cb(null, "Não consegui ler o IFC: " + (e && e.message || e)); return; }
-    function tique() {
-      try {
-        if (cancelado && cancelado()) { cb(null, "cancelado"); return; }
-        var fim = v.passo(3000000);
-        if (aoProg) aoProg("entidades", v.frac());
-        if (!fim) { setTimeout(tique, 0); return; }
-        if (aoProg) aoProg("medir", null);
-        setTimeout(function () {
-          try {
-            if (cancelado && cancelado()) { cb(null, "cancelado"); return; }
-            var o = {}; for (var k in (opts || {})) o[k] = opts[k]; o.varrido = v.resultado();
-            var m = ler(tx, o);
-            if (!m.ok) { cb(null, m.erro); return; }
-            cb(m, null);
-          } catch (e2) { cb(null, "Não consegui ler o IFC: " + (e2 && e2.message || e2)); }
-        }, 20);
-      } catch (e1) { cb(null, "Não consegui ler o IFC: " + (e1 && e1.message || e1)); }
-    }
-    tique();
-  }
-
-  var MorIfcLer = {
-    ler: ler, lerAsync: lerAsync, deElementosViewer: deElementosViewer, textoCobertura: textoCobertura,
-    classificar: classificar, materialClasse: materialClasse, ambienteCat: ambienteCat, sistemaTubo: sistemaTubo,
-    _parseArgs: parseArgs, _varrer: varrer, _decodificar: decodificar, _diametroMm: diametroMm, _matEl: matEl, _txtEl: txtEl
-  };
-  if (typeof module !== "undefined" && module.exports) module.exports = MorIfcLer;
-  global.MorIfcLer = MorIfcLer;
+/*RA:e98aff8439f833eab0a4d1ce2a5ca9d4:05af08adb4698d564c3090ff3155be00*/
+(function (a) {
+"use strict";
+function b(C) { return Object.prototype.toString.call(C) === "[object Array]" ? C : []; }
+function c(C, D) { return Object.prototype.hasOwnProperty.call(C, D); }
+function d(C) { return Math.round(C * 10000) / 10000; }
+function e(C) {
+var D = String(C == null ? "" : C);
+try { D = D.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (E) { }
+return D.toLowerCase();
+}
+function f(C) {
+if (C.indexOf("\\") < 0) return C;
+C = C.replace(/\\X2\\([0-9A-Fa-f]+)\\X0\\/g, function (D, E) {
+var F = ""; for (var G = 0; G + 3 < E.length + 1; G += 4) F += String.fromCharCode(parseInt(E.substr(G, 4), 16)); return F;
+});
+C = C.replace(/\\X\\([0-9A-Fa-f]{2})/g, function (D, E) { return String.fromCharCode(parseInt(E, 16)); });
+C = C.replace(/\\S\\(.)/g, function (D, E) { return String.fromCharCode(E.charCodeAt(0) + 128); });
+return C.replace(/\\\\/g, "\\");
+}
+function g(C) {
+var D = 0, E = C.length;
+function F() { while (D < E && C.charCodeAt(D) <= 32) D++; }
+function G() {
+F();
+var I = C.charAt(D), J, K;
+if (I === "$") { D++; return null; }
+if (I === "*") { D++; return "*"; }
+if (I === "'") {
+K = D + 1; var L = "";
+while (K < E) {
+if (C.charAt(K) === "'") { if (C.charAt(K + 1) === "'") { L += "'"; K += 2; continue; } break; }
+L += C.charAt(K); K++;
+}
+D = K + 1; return f(L);
+}
+if (I === "#") { J = /^#(\d+)/.exec(C.substr(D, 14)); D += J[0].length; return { r: parseInt(J[1], 10) }; }
+if (I === ".") { J = /^\.([A-Za-z0-9_]*)\./.exec(C.substr(D, 80)); if (J) { D += J[0].length; return { e: J[1].toUpperCase() }; } }
+if (I === "(") { D++; var M = []; F(); if (C.charAt(D) === ")") { D++; return M; } while (D < E) { M.push(G()); F(); if (C.charAt(D) === ",") { D++; continue; } if (C.charAt(D) === ")") { D++; break; } D++; } return M; }
+J = /^[-+]?[0-9]*\.?[0-9]*(?:[eE][-+]?[0-9]+)?/.exec(C.substr(D, 40));
+if (J && J[0] !== "" && J[0] !== "-" && J[0] !== "+") { D += J[0].length; return parseFloat(J[0]); }
+J = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(C.substr(D, 60));
+if (J) { D += J[0].length; var N = []; F(); if (C.charAt(D) === ")") { D++; } else { while (D < E) { N.push(G()); F(); if (C.charAt(D) === ",") { D++; continue; } if (C.charAt(D) === ")") { D++; break; } D++; } } return { t: J[1].toUpperCase(), v: N.length === 1 ? N[0] : N }; }
+D++; return null;
+}
+F();
+var H = [];
+while (D < E) { H.push(G()); F(); if (C.charAt(D) === ",") D++; else break; }
+return H;
+}
+function h(C) {
+var D = {}, E = 0, F = 0, G = "", H = C.indexOf("FILE_SCHEMA");
+if (H >= 0) { var I = /FILE_SCHEMA\s*\(\s*\(\s*'([^']*)'/.exec(C.substr(H, 200)); if (I) G = I[1]; }
+var J = C.indexOf("DATA;");
+if (J < 0) { var K = { ents: D, total: 0, complexas: 0, esquema: G, erro: "O arquivo não tem a seção DATA; — não parece um IFC." }; return { passo: function () { return true; }, frac: function () { return 1; }, resultado: function () { return K; } }; }
+J += 5;
+var L = C.indexOf("ENDSEC;", J); if (L < 0) L = C.length;
+var M = J, N = false, O = J, P;
+function Q(R) {
+var S = M + R; if (!(S < L)) S = L;
+while (M < S) {
+P = C.charCodeAt(M);
+if (P === 39) { if (N && C.charCodeAt(M + 1) === 39) { M += 2; continue; } N = !N; }
+else if (!N) {
+if (P === 47 && C.charCodeAt(M + 1) === 42) { var T = C.indexOf("*/", M + 2); M = T < 0 ? L : T + 2; continue; }
+if (P === 59) {
+var U = C.substring(O, M), V = /^\s*#(\d+)\s*=\s*([A-Za-z0-9_]+)\s*\(([\s\S]*)\)\s*$/.exec(U);
+if (V) { D[V[1]] = { t: V[2].toUpperCase(), raw: V[3] }; E++; }
+else if (/^\s*#\d+\s*=\s*\(/.test(U)) F++;
+O = M + 1;
+}
+}
+M++;
+}
+return M >= L;
+}
+return {
+passo: Q,
+frac: function () { return L > J ? Math.min(1, (M - J) / (L - J)) : 1; },
+resultado: function () { return { ents: D, total: E, complexas: F, esquema: G, erro: "" }; }
+};
+}
+function i(C) { var D = h(C); while (!D.passo(1e9)) { } return D.resultado(); }
+var j = { IFCPROJECT: 1, IFCSITE: 1, IFCBUILDING: 1, IFCBUILDINGSTOREY: 1 };
+function k(C) {
+if (C.indexOf("IFCREL") === 0) return "relação";
+if (/TYPE$/.test(C)) return "tipo";
+if (/^IFC(PROPERTY|QUANTITY|ELEMENTQUANTITY|COMPLEXPROPERTY|PHYSICALCOMPLEXQUANTITY|PROPERTYSET)/.test(C)) return "propriedade/quantidade";
+if (/^IFC(MATERIAL|CLASSIFICATION)/.test(C)) return "material/classificação";
+if (/^IFC(CARTESIAN|DIRECTION|AXIS|LOCALPLACEMENT|POLYLINE|POLYLOOP|FACE|EXTRUDED|SHAPE|PRODUCTDEFINITION|REPRESENTATION|MAPPED|ARBITRARY|RECTANGLE|CIRCLE|ISHAPE|BOUNDINGBOX|TRIMMED|COMPOSITECURVE|GEOMETRIC|STYLED|SURFACESTYLE|PRESENTATION|COLOUR|INDEXED|POLYGONAL|TRIANGULATED|FACETED|CLOSEDSHELL|OPENSHELL|BSPLINE|LINE|VECTOR|CURVE|PLANE|HALFSPACE|BOOLEAN|REVOLVED|SWEPT|SURFACE|CONNECTED|ADVANCED|SWEPTDISKSOLID|GRID|CARTESIANPOINTLIST|CARTESIANTRANSFORMATION|ELLIPSE|PCURVE|DERIVEDPROFILE|COMPOSITEPROFILE|TSHAPE|LSHAPE|USHAPE|CSHAPE|ZSHAPE|CENTERLINE|ASYMMETRIC|PARAMETERIZED|TRAPEZIUM|OFFSETCURVE)/.test(C)) return "geometria";
+if (/^IFC(SIUNIT|UNITASSIGNMENT|DERIVEDUNIT|CONVERSIONBASEDUNIT|MEASUREWITHUNIT|NAMEDUNIT|DIMENSIONALEXPONENTS|MONETARYUNIT)/.test(C)) return "unidade";
+if (/^IFC(OWNERHISTORY|PERSON|ORGANIZATION|APPLICATION|ACTOR|PERSONANDORGANIZATION|TELECOMADDRESS|POSTALADDRESS|CALENDAR|DOCUMENT|LIBRARY|TIME|DATE|LOCALTIME|COORDINATEDUNIVERSALTIME|APPROVAL|COST|PROJECTLIBRARY|SPATIALZONE|ANNOTATION)/.test(C)) return "metadado";
+if (/^IFC(PRESENTATIONLAYER|ANNOTATION|DRAUGHTING|TEXT|FILLAREA|SYMBOL)/.test(C)) return "apresentação";
+if (/^IFC(GROUP|SYSTEM|DISTRIBUTIONSYSTEM|ZONE|BUILDINGSYSTEM|DISTRIBUTIONCIRCUIT|PERMIT|WORKPLAN|TASK|PROCEDURE|STRUCTURALANALYSIS)/.test(C)) return "grupo/sistema";
+if (/^IFC(DISTRIBUTIONPORT|PORT)/.test(C)) return "porta de conexão";
+return null;
+}
+function l(C) {
+var D = e(C); if (!D) return "";
+if (/drywall|gesso acartonado|placa de gesso|steel ?frame/.test(D)) return "drywall";
+if (/concreto celular|siporex|autoclavad|celular/.test(D)) return "celular";
+if (/bloco.*(de )?concreto|bloco estrutural|bloco vazado/.test(D)) return "bloco-concreto";
+if (/bloco|tijolo/.test(D) && /ceram|furado|baiano|vazado|furo/.test(D)) return "bloco-ceramico";
+if (/bloco|tijolo/.test(D)) return "bloco-ceramico";
+if (/chapisco/.test(D)) return "chapisco";
+if (/reboco|emboco|massa unica|argamassa|massa corrida/.test(D)) return "argamassa";
+if (/pintura|tinta|latex|acrilic|esmalte|verniz/.test(D)) return "pintura";
+if (/porcelanato/.test(D)) return "porcelanato";
+if (/vinilic/.test(D)) return "vinilico";
+if (/ceram|azulejo|pastilha|revestimento ceram/.test(D)) return "ceramica";
+if (/granito|marmore|pedra|quartzo/.test(D)) return "pedra";
+if (/concreto|fck|c\d{2}\b|cimento armado|armado/.test(D)) return "concreto";
+if (/madeira|pinus|eucalipto|cedrinho|angelim|cumaru|ipe|peroba|compensado|osb|mdf/.test(D)) return "madeira";
+if (/aluminio|alumínio/.test(D)) return "aluminio";
+if (/inox|aco|steel|metal|galvaniz|ferro|chapa/.test(D)) return "aco";
+if (/vidro|glass/.test(D)) return "vidro";
+if (/cpvc|ppr|pex|cobre|ferro fundido|pead|polietileno/.test(D)) return D.match(/cpvc|ppr|pex|cobre|ferro fundido|pead|polietileno/)[0].replace(/\s/g, "-");
+if (/pvc|plastic/.test(D)) return "pvc";
+if (/telha/.test(D)) return "telha";
+if (/manta|asfalt|impermeabil/.test(D)) return "imperm";
+if (/gesso/.test(D)) return "gesso";
+if (/alvenaria/.test(D)) return "alvenaria";
+if (/isolante|la de|poliestireno|eps|xps/.test(D)) return "isolante";
+return "";
+}
+function m(C) {
+var D = e(C); if (!D) return "";
+if (/varanda|sacada|terraco|quintal|jardim|garagem|area externa|externo|externa|calcada|pergola|deck|piscina/.test(D)) return "externo";
+if (/banheiro|wc|lavabo|sanitari|bwc|chuveiro|cozinha|copa\b|lavanderia|area de servico|a\. ?serv|servico|suite/.test(D) && !/^suite$/.test(D)) {
+if (/suite/.test(D) && !/banheiro|wc|bwc/.test(D)) return "seco";
+return "molhado";
+}
+return "seco";
+}
+var n = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 1e2, DECA: 10, DECI: 0.1, CENTI: 0.01, MILLI: 0.001, MICRO: 1e-6, NANO: 1e-9 };
+function o(C) {
+var D = { comprimento: 1, area: null, volume: null, massa: 1, avisos: [] }, E, F;
+var G = [];
+Object.keys(C.ents).forEach(function (I) { if (C.ents[I].t === "IFCUNITASSIGNMENT") { var J = C.args(+I); b(J[0]).forEach(function (K) { if (K && K.r) G.push(K.r); }); } });
+function H(I) {
+var J = C.ents[I]; if (!J) return null;
+var K = C.args(I);
+if (J.t === "IFCSIUNIT") { var L = K[2] && K[2].e ? n[K[2].e] || 1 : 1; return { tipo: K[1] && K[1].e, f: L, nome: K[3] && K[3].e }; }
+if (J.t === "IFCCONVERSIONBASEDUNIT") {
+var M = K[3] && K[3].r ? C.args(K[3].r) : null, N = M ? (M[0] && M[0].v !== undefined ? M[0].v : M[0]) : 1, O = M && M[1] && M[1].r ? H(M[1].r) : { f: 1 };
+return { tipo: K[1] && K[1].e, f: (typeof N === "number" ? N : 1) * (O ? O.f : 1), nome: String(K[2] || "") };
+}
+return null;
+}
+G.forEach(function (I) {
+var J = H(I); if (!J) return;
+if (J.tipo === "LENGTHUNIT") D.comprimento = J.f;
+else if (J.tipo === "AREAUNIT") D.area = J.f;
+else if (J.tipo === "VOLUMEUNIT") D.volume = J.f;
+else if (J.tipo === "MASSUNIT") D.massa = J.nome === "GRAM" ? J.f / 1000 : J.f;
+});
+if (D.area === null) D.area = D.comprimento * D.comprimento;
+if (D.volume === null) D.volume = D.comprimento * D.comprimento * D.comprimento;
+if (D.comprimento !== 1) D.avisos.push("unidade de comprimento do arquivo: fator " + D.comprimento + " para metro (convertido).");
+return D;
+}
+var p = [
+["comprimento", /^(length|comprimento|netlength|grosslength)$/], ["largura", /^(width|largura|espessura|thickness)$/], ["altura", /^(height|altura|overallheight|nominalheight)$/],
+["profundidade", /^(depth|profundidade)$/],
+["areaLateral", /^(netsidearea|area lateral)$/], ["areaLateralBruta", /^(grosssidearea|area lateral bruta)$/], ["areaBruta", /^(grossarea|grossfootprintarea|grossfloorarea|area bruta)$/],
+["area", /^(netarea|area|netfootprintarea|netfloorarea|projectedarea|area liquida)$/],
+["volume", /^(netvolume|volume)$/], ["volumeBruto", /^(grossvolume)$/], ["perimetro", /^(perimeter|perimetro|netperimeter|grossperimeter|crosssectionperimeter)$/],
+["areaSecao", /^(crosssectionarea)$/], ["peso", /^(netweight|grossweight|weight|peso)$/], ["altura", /^(nominalheight)$/]
+];
+function q(C) { var D = e(C).replace(/\s+/g, " ").trim(); for (var E = 0; E < p.length; E++) if (p[E][1].test(D)) return p[E][0]; return ""; }
+function r(C, D) {
+D = D || {};
+var E = D.varrido || i(String(C || ""));
+var F = { ok: false, erro: E.erro || "", esquema: E.esquema, elementos: [], espacos: [], avisos: [], cobertura: null, unidades: null, modelo: { projeto: "", pavimentos: [] } };
+if (E.erro) return F;
+var G = E.ents, H = {};
+function I(wa) { var xa = H[wa]; if (xa) return xa; var ya = G[wa]; if (!ya) return []; xa = H[wa] = g(ya.raw); return xa; }
+function J(wa) { return G[wa] ? G[wa].t : ""; }
+var K = { ents: G, args: I };
+var L = o(K); F.unidades = L; L.avisos.forEach(function (wa) { F.avisos.push(wa); });
+var M = Object.keys(G).map(Number);
+var N = {}, O = {}, P = {}, Q = {}, R = {}, S = {}, T = {}, U = {}, V = {}, W = {}, X = {};
+function Y(wa) { return b(wa).map(function (xa) { return xa && xa.r; }).filter(Boolean); }
+function Z(wa, xa, ya) { (wa[xa] = wa[xa] || []).push(ya); }
+M.forEach(function (wa) {
+var xa = G[wa].t; if (xa.indexOf("IFCREL") !== 0) return;
+var ya = I(wa), za;
+if (xa === "IFCRELDEFINESBYPROPERTIES") { Y(ya[4]).forEach(function (Aa) { if (ya[5] && ya[5].r) Z(N, Aa, ya[5].r); }); }
+else if (xa === "IFCRELDEFINESBYTYPE") { Y(ya[4]).forEach(function (Aa) { if (ya[5] && ya[5].r) O[Aa] = ya[5].r; }); }
+else if (xa === "IFCRELASSOCIATESMATERIAL") { Y(ya[4]).forEach(function (Aa) { if (ya[5] && ya[5].r) P[Aa] = ya[5].r; }); }
+else if (xa === "IFCRELASSOCIATESCLASSIFICATION") { Y(ya[4]).forEach(function (Aa) { if (ya[5] && ya[5].r) Z(Q, Aa, ya[5].r); }); }
+else if (xa === "IFCRELCONTAINEDINSPATIALSTRUCTURE") { Y(ya[4]).forEach(function (Aa) { if (ya[5] && ya[5].r) R[Aa] = ya[5].r; }); }
+else if (xa === "IFCRELAGGREGATES") { Y(ya[5]).forEach(function (Aa) { if (ya[4] && ya[4].r) S[Aa] = ya[4].r; }); }
+else if (xa.indexOf("IFCRELSPACEBOUNDARY") === 0) { if (ya[4] && ya[4].r && ya[5] && ya[5].r) { Z(T, ya[5].r, ya[4].r); } }
+else if (xa === "IFCRELVOIDSELEMENT") { if (ya[4] && ya[4].r && ya[5] && ya[5].r) { Z(U, ya[4].r, ya[5].r); } }
+else if (xa === "IFCRELFILLSELEMENT") { if (ya[4] && ya[4].r && ya[5] && ya[5].r) V[ya[4].r] = ya[5].r; }
+else if (xa === "IFCRELASSIGNSTOGROUP") { Y(ya[4]).forEach(function (Aa) { if (ya[6] && ya[6].r) Z(W, Aa, ya[6].r); }); }
+else if (xa === "IFCRELSPACEBOUNDARY") { }
+za = 0;
+});
+function _(wa) {
+if (wa === null || wa === undefined) return null;
+if (typeof wa === "object" && wa.t !== undefined) return _(wa.v);
+if (typeof wa === "object" && wa.e !== undefined) return wa.e === "T" ? true : (wa.e === "F" ? false : wa.e);
+if (b(wa).length) return _(wa[0]);
+return wa;
+}
+function $(wa, xa, ya, za) {
+var Aa = J(wa), Ba = I(wa);
+if (Aa === "IFCPROPERTYSET") {
+var Ca = String(Ba[2] || "Pset"), Da = xa[Ca] = xa[Ca] || {};
+Y(Ba[4]).forEach(function (Ga) {
+var Ha = J(Ga), Ia = I(Ga);
+if (Ha === "IFCPROPERTYSINGLEVALUE") Da[String(Ia[0])] = _(Ia[2]);
+else if (Ha === "IFCPROPERTYENUMERATEDVALUE") Da[String(Ia[0])] = _(Ia[2]);
+else if (Ha === "IFCPROPERTYLISTVALUE") Da[String(Ia[0])] = _(Ia[2]);
+else if (Ha === "IFCCOMPLEXPROPERTY") { Y(Ia[3]).forEach(function (Ja) { var Ka = I(Ja); Da[String(Ia[0]) + "." + String(Ka[0])] = _(Ka[2]); }); }
+});
+} else if (Aa === "IFCELEMENTQUANTITY") {
+var Ea = String(Ba[2] || "Qto"), Fa = xa[Ea] = xa[Ea] || {};
+Y(Ba[5]).forEach(function (Ga) {
+var Ha = J(Ga), Ia = I(Ga), Ja = String(Ia[0] || ""), Ka = Ia[3], La = q(Ja), Ma;
+if (typeof Ka !== "number") return;
+if (Ha === "IFCQUANTITYLENGTH") Ma = L.comprimento; else if (Ha === "IFCQUANTITYAREA") Ma = L.area; else if (Ha === "IFCQUANTITYVOLUME") Ma = L.volume; else if (Ha === "IFCQUANTITYWEIGHT") Ma = L.massa; else { Fa[Ja] = Ka; if (Ha === "IFCQUANTITYCOUNT" && /count|quantidade/i.test(Ja)) ya._contagem = Ka; return; }
+Fa[Ja] = Ka * Ma;
+if (La && !(La in ya)) ya[La] = Ka * Ma;
+});
+}
+}
+function aa(wa) {
+var xa = J(wa), ya = I(wa), za = { nomes: [], camadas: [], conj: false };
+function Aa(Ga) { var Ha = Ga && Ga.r ? I(Ga.r) : []; return Ga && Ga.r && J(Ga.r) === "IFCMATERIAL" ? String(Ha[0] || "") : ""; }
+if (xa === "IFCMATERIAL") za.nomes.push(String(ya[0] || ""));
+else if (xa === "IFCMATERIALLAYERSETUSAGE") { var Ba = ya[0] && ya[0].r; if (Ba) { var Ca = aa(Ba); za.camadas = Ca.camadas; za.nomes = Ca.nomes; za.conjuntoNome = Ca.conjuntoNome; } }
+else if (xa === "IFCMATERIALLAYERSET") {
+za.conjuntoNome = String(ya[1] || "");
+Y(ya[0]).forEach(function (Ga) { var Ha = I(Ga), Ia = Aa(Ha[0]), Ja = typeof Ha[1] === "number" ? Ha[1] * L.comprimento : null; za.camadas.push({ material: Ia, espessura: Ja, nome: String(Ha[3] || "") }); if (Ia) za.nomes.push(Ia); });
+if (za.conjuntoNome) za.nomes.push(za.conjuntoNome);
+} else if (xa === "IFCMATERIALLAYER") { var Da = Aa(ya[0]); za.camadas.push({ material: Da, espessura: typeof ya[1] === "number" ? ya[1] * L.comprimento : null, nome: String(ya[3] || "") }); if (Da) za.nomes.push(Da); }
+else if (xa === "IFCMATERIALCONSTITUENTSET") { za.conj = true; Y(ya[2]).forEach(function (Ga) { var Ha = I(Ga), Ia = Aa(Ha[2]); if (Ia) za.nomes.push(Ia); if (Ha[0]) za.nomes.push(String(Ha[0])); }); }
+else if (xa === "IFCMATERIALCONSTITUENT") { var Ea = Aa(ya[2]); if (Ea) za.nomes.push(Ea); }
+else if (xa === "IFCMATERIALLIST") { Y(ya[0]).forEach(function (Ga) { var Ha = I(Ga); if (Ha[0]) za.nomes.push(String(Ha[0])); }); }
+else if (xa === "IFCMATERIALPROFILESETUSAGE" || xa === "IFCMATERIALPROFILESET") { var Fa = xa === "IFCMATERIALPROFILESETUSAGE" ? (ya[0] && ya[0].r) : wa; if (Fa) { Y(I(Fa)[2]).forEach(function (Ga) { var Ha = I(Ga), Ia = Aa(Ha[1]); if (Ia) za.nomes.push(Ia); if (Ha[0]) za.nomes.push(String(Ha[0])); }); } }
+return za;
+}
+function ba(wa) { var xa = I(wa); return b(xa[0]).map(function (ya) { return typeof ya === "number" ? ya * L.comprimento : 0; }); }
+function ca(wa) {
+var xa = J(wa), ya = I(wa);
+if (xa === "IFCRECTANGLEPROFILEDEF") { var za = ya[3] * L.comprimento, Aa = ya[4] * L.comprimento; if (!(za > 0 && Aa > 0)) return null; return { forma: "ret", x: za, y: Aa, area: za * Aa, perimetro: 2 * (za + Aa) }; }
+if (xa === "IFCCIRCLEPROFILEDEF") { var Ba = ya[3] * L.comprimento; if (!(Ba > 0)) return null; return { forma: "circ", r: Ba, x: 2 * Ba, y: 2 * Ba, area: Math.PI * Ba * Ba, perimetro: 2 * Math.PI * Ba }; }
+if (xa === "IFCARBITRARYCLOSEDPROFILEDEF" || xa === "IFCARBITRARYPROFILEDEFWITHVOIDS") {
+var Ca = ya[2] && ya[2].r, Da = [];
+if (Ca && J(Ca) === "IFCPOLYLINE") Da = Y(I(Ca)[0]).map(ba);
+if (Da.length < 3) return null;
+var Ea = 0, Fa = 0, Ga, Ha = [], Ia = [];
+for (Ga = 0; Ga < Da.length; Ga++) { var Ja = Da[Ga], Ka = Da[(Ga + 1) % Da.length]; Ea += Ja[0] * Ka[1] - Ka[0] * Ja[1]; Fa += Math.sqrt(Math.pow(Ka[0] - Ja[0], 2) + Math.pow(Ka[1] - Ja[1], 2)); Ha.push(Ja[0]); Ia.push(Ja[1]); }
+var La = Math.max.apply(null, Ha) - Math.min.apply(null, Ha), Ma = Math.max.apply(null, Ia) - Math.min.apply(null, Ia);
+return { forma: "poli", x: La, y: Ma, area: Math.abs(Ea / 2), perimetro: Fa };
+}
+return null;
+}
+function da(wa, xa) {
+var ya = [];
+if (xa > 4) return ya;
+var za = I(wa), Aa = J(wa) === "IFCPRODUCTDEFINITIONSHAPE" ? Y(za[2]) : [wa];
+var Ba = null;
+Aa.forEach(function (Ca) { var Da = I(Ca); if (!Ba && /body|corpo/i.test(String(Da[1] || ""))) Ba = Ca; });
+if (!Ba) Ba = Aa[0];
+if (!Ba) return ya;
+Y(I(Ba)[3]).forEach(function (Ca) {
+var Da = J(Ca), Ea = I(Ca);
+if (Da === "IFCEXTRUDEDAREASOLID") { var Fa = Ea[0] && Ea[0].r ? ca(Ea[0].r) : null; if (Fa && typeof Ea[3] === "number") ya.push({ perfil: Fa, profundidade: Ea[3] * L.comprimento }); }
+else if (Da === "IFCMAPPEDITEM") { var Ga = Ea[0] && Ea[0].r, Ha = Ga ? I(Ga) : []; if (Ha[1] && Ha[1].r) { var Ia = [{ r: 0 }]; var Ja = Ha[1].r; var Ka = I(Ja); Y(Ka[3]).forEach(function (La) { var Ma = I(La); if (J(La) === "IFCEXTRUDEDAREASOLID") { var Na = Ma[0] && Ma[0].r ? ca(Ma[0].r) : null; if (Na && typeof Ma[3] === "number") ya.push({ perfil: Na, profundidade: Ma[3] * L.comprimento }); } }); Ia = null; } }
+});
+return ya;
+}
+function ea(wa) {
+var xa = I(wa), ya = xa[6] && xa[6].r; if (!ya) return null;
+var za = da(ya, 0); if (!za.length) return null;
+var Aa = za[0];
+return { perfil: Aa.perfil, profundidade: Aa.profundidade, nSolidos: za.length };
+}
+function fa(wa, xa) {
+if (j[wa] || k(wa)) return false;
+if (typeof xa[0] === "string" && xa[0].length === 22) return true;
+return false;
+}
+var ga = { entidades: E.total, complexas: E.complexas, naoElemento: {}, espacial: 0, tiposVistos: 0, produtos: 0, desconhecidas: {} };
+var ha = [], ia = [], ja = {};
+M.forEach(function (wa) {
+var xa = G[wa].t;
+if (j[xa]) { ga.espacial++; if (xa === "IFCPROJECT") F.modelo.projeto = String(I(wa)[2] || ""); if (xa === "IFCBUILDINGSTOREY") F.modelo.pavimentos.push({ id: wa, nome: String(I(wa)[2] || ""), cota: typeof I(wa)[9] === "number" ? I(wa)[9] * L.comprimento : null }); return; }
+var ya = k(xa);
+if (ya) { ga.naoElemento[ya] = (ga.naoElemento[ya] || 0) + 1; if (ya === "tipo") ga.tiposVistos++; return; }
+var za = I(wa);
+if (!fa(xa, za)) { ga.desconhecidas[xa] = (ga.desconhecidas[xa] || 0) + 1; return; }
+if (xa === "IFCSPACE") ia.push(wa); else if (xa === "IFCOPENINGELEMENT" || xa === "IFCOPENINGSTANDARDCASE") ja[wa] = 1; else ha.push(wa);
+});
+ga.produtos = ha.length;
+function ka(wa, xa) {
+var ya = {}, za = {};
+if (xa && G[xa]) { var Aa = I(xa); Y(Aa[5]).forEach(function (Ba) { $(Ba, ya, {}, false); }); }
+(N[wa] || []).forEach(function (Ba) { $(Ba, ya, za, true); });
+return { psets: ya, qto: za };
+}
+function la(wa) {
+var xa = R[wa], ya = 0;
+while (xa && ya++ < 8) { if (J(xa) === "IFCBUILDINGSTOREY") return String(I(xa)[2] || ""); var za = S[xa] || R[xa]; if (J(xa) === "IFCSPACE" && R[xa]) { xa = R[xa]; continue; } xa = za; }
+var Aa = S[wa]; ya = 0; while (Aa && ya++ < 8) { if (J(Aa) === "IFCBUILDINGSTOREY") return String(I(Aa)[2] || ""); Aa = S[Aa]; }
+return "";
+}
+function ma(wa, xa) {
+var ya, za = null;
+for (ya = 8; ya < wa.length; ya++) { if (wa[ya] && typeof wa[ya] === "object" && wa[ya].e) { za = wa[ya].e; break; } }
+if ((!za || za === "NOTDEFINED" || za === "USERDEFINED") && xa) { var Aa = I(xa); for (ya = 9; ya < Aa.length; ya++) { if (Aa[ya] && typeof Aa[ya] === "object" && Aa[ya].e && Aa[ya].e !== "NOTDEFINED") { za = Aa[ya].e; break; } } }
+return za || "";
+}
+function na(wa, xa) {
+var ya = G[wa].t, za = I(wa), Aa = O[wa] || null;
+var Ba = ka(wa, Aa), Ca = Ba.qto, Da = Ba.psets;
+var Ea = P[wa] ? aa(P[wa]) : (Aa && P[Aa] ? aa(P[Aa]) : { nomes: [], camadas: [] });
+var Fa = Aa ? String(I(Aa)[2] || "") : "";
+var Ga = {
+id: wa, globalId: String(za[0] || ""), classe: ya, predef: ma(za, Aa), nome: String(za[2] || ""), objetoTipo: typeof za[4] === "string" ? za[4] : "", tipoNome: Fa,
+tag: typeof za[7] === "string" ? za[7] : "", pavimento: la(wa), psets: Da, qto: {}, qtoFonte: {}, materiais: Ea.nomes.filter(function (Ja, Ka, La) { return Ja && La.indexOf(Ja) === Ka; }),
+camadas: Ea.camadas, conjuntoNome: Ea.conjuntoNome || "", ambientes: [], ambienteCat: "", externo: null, classificacao: [], vaos: [], sistema: "", chave: String(za[0] || "") ? "ifc::" + za[0] : ""
+};
+var Ha; for (Ha in Ca) if (c(Ca, Ha) && Ha !== "_contagem") { Ga.qto[Ha] = Ca[Ha]; Ga.qtoFonte[Ha] = "ifc"; }
+if ((ya === "IFCDOOR" || ya === "IFCWINDOW") && typeof za[8] === "number" && typeof za[9] === "number") {
+if (!Ga.qto.altura) { Ga.qto.altura = za[8] * L.comprimento; Ga.qtoFonte.altura = "ifc"; }
+if (!Ga.qto.largura) { Ga.qto.largura = za[9] * L.comprimento; Ga.qtoFonte.largura = "ifc"; }
+}
+Object.keys(Da).forEach(function (Ja) { var Ka = Da[Ja]; if (Ka && Ka.IsExternal !== undefined && Ka.IsExternal !== null) Ga.externo = (Ka.IsExternal === true || Ka.IsExternal === "T"); });
+(Q[wa] || (Aa && Q[Aa]) || []).forEach(function (Ja) {
+var Ka = I(Ja), La = Ka[3] && Ka[3].r ? I(Ka[3].r) : [];
+Ga.classificacao.push({ sistema: String(La[3] || La[0] || ""), codigo: String(Ka[1] || ""), nome: String(Ka[2] || "") });
+});
+Object.keys(Da).forEach(function (Ja) { var Ka = Da[Ja]; Object.keys(Ka).forEach(function (La) { if (/sinapi|omniclass|uniformat|classifica|codigo de servi|c[oó]digo sinapi/i.test(e(La)) && Ka[La] !== null && String(Ka[La]) !== "") Ga.classificacao.push({ sistema: La, codigo: String(Ka[La]), nome: Ja }); }); });
+(W[wa] || []).forEach(function (Ja) { var Ka = I(Ja); if (Ka[2] || (Ka[5] && Ka[5].e)) Ga.sistema += (Ga.sistema ? " | " : "") + String(Ka[2] || "") + (Ka[5] && Ka[5].e ? " [" + Ka[5].e + "]" : ""); });
+var Ia = ea(wa);
+if (Ia) {
+Ga._geo = { forma: Ia.perfil.forma, x: d(Ia.perfil.x), y: d(Ia.perfil.y), areaSecao: d(Ia.perfil.area), perimetroSecao: d(Ia.perfil.perimetro), profundidade: d(Ia.profundidade), n: Ia.nSolidos };
+}
+return Ga;
+}
+ha.forEach(function (wa) { F.elementos.push(na(wa, false)); });
+var oa = {}; F.elementos.forEach(function (wa) { oa[wa.id] = wa; });
+ia.forEach(function (wa) {
+var xa = na(wa, true), ya = I(wa); s(xa);
+var za = xa.nome || String(ya[7] || ""), Aa = typeof ya[7] === "string" ? ya[7] : "";
+xa.longNome = Aa; xa.nomeCompleto = (za + " " + Aa).trim();
+var Ba = m(xa.nomeCompleto);
+Object.keys(xa.psets).forEach(function (Ca) { var Da = xa.psets[Ca]; if (Da && Da.IsExternal === true) Ba = "externo"; });
+xa.categoria = Ba;
+xa.areaPiso = xa.qto.area || xa.qto.areaBruta || 0; xa.perimetroPiso = xa.qto.perimetro || 0; xa.altura = xa.qto.altura || 0;
+F.espacos.push(xa);
+});
+var pa = {}; F.espacos.forEach(function (wa) { pa[wa.id] = wa; });
+var qa = {}; Object.keys(R).forEach(function (wa) { if (pa[R[wa]]) Z(qa, wa, R[wa]); });
+F.elementos.forEach(function (wa) {
+var xa = (T[wa.id] || []).concat(qa[wa.id] || []);
+xa.forEach(function (ya) { if (pa[ya] && wa.ambientes.indexOf(ya) < 0) wa.ambientes.push(ya); });
+wa.ambientesNome = wa.ambientes.map(function (ya) { return pa[ya].nomeCompleto; });
+wa.ambientesCat = wa.ambientes.map(function (ya) { return pa[ya].categoria; });
+wa.ambienteCat = wa.ambientesCat.indexOf("molhado") >= 0 ? "molhado" : (wa.ambientesCat.indexOf("externo") >= 0 ? "externo" : (wa.ambientesCat.length ? "seco" : ""));
+});
+Object.keys(U).forEach(function (wa) {
+var xa = oa[wa]; if (!xa) return;
+U[wa].forEach(function (ya) {
+var za = V[ya], Aa = za ? oa[za] : null;
+var Ba = Aa ? Aa.qto.largura : 0, Ca = Aa ? Aa.qto.altura : 0, Da = 0, Ea = Aa ? "ifc" : "";
+if (!(Ba > 0 && Ca > 0)) { var Fa = na(ya, false); Ba = Fa.qto.largura || (Fa._geo ? Math.max(Fa._geo.x, Fa._geo.y) : 0); Ca = Fa.qto.altura || Fa.qto.profundidade || 0; if (Fa._geo && !(Ca > 0)) Ca = Fa._geo.profundidade; Ea = (Fa.qto.largura && Fa.qto.altura) ? "ifc" : "estimado"; }
+Da = Ba * Ca;
+xa.vaos.push({ abertura: ya, esquadria: za || null, classe: Aa ? Aa.classe : "IFCOPENINGELEMENT", largura: Ba, altura: Ca, area: Da, fonte: Ea });
+X[za || ya] = wa;
+});
+});
+var ra = [], sa = {}, ta = 0, ua = 0, va = {};
+F.elementos.forEach(function (wa) {
+s(wa);
+var xa = x(wa);
+wa.papel = xa.papel; wa.disciplina = xa.disciplina; wa.regra = xa.regra; wa.sub = xa.sub || ""; wa.semRegra = !xa.papel; wa.motivo = xa.motivo || "";
+if (xa.dn !== undefined) wa.dn = xa.dn; if (xa.mat) wa.matTubo = xa.mat; if (xa.tipoConexao !== undefined) { wa.tipoConexao = xa.tipoConexao; wa.angulo = xa.angulo; }
+if (xa.papel) { ta++; sa[xa.papel] = (sa[xa.papel] || 0) + 1; } else ra.push({ id: wa.id, globalId: wa.globalId, classe: wa.classe, predef: wa.predef, nome: wa.nome, tipo: wa.tipoNome, material: wa.materiais.join(" / "), psets: Object.keys(wa.psets), motivo: xa.motivo });
+va[wa.disciplina || "indefinida"] = (va[wa.disciplina || "indefinida"] || 0) + 1;
+if (!(wa.qto.comprimento > 0 || wa.qto.area > 0 || wa.qto.volume > 0 || wa.qto.volumeBruto > 0 || wa.qto.areaLateral > 0 || wa.qto.peso > 0) && /^(parede|laje|piso|pilar|viga|sapata|baldrame|bloco|estaca|radier|tubo|cobertura|forro)/.test(wa.papel || "")) ua++;
+});
+F.cobertura = {
+entidades: ga.entidades, estruturaEspacial: ga.espacial, ambientes: F.espacos.length, tipos: ga.tiposVistos,
+lidos: F.elementos.length, classificados: ta, semRegra: ra, porPapel: sa, porDisciplina: va,
+naoElemento: ga.naoElemento, naoReconhecidas: ga.desconhecidas, complexas: ga.complexas, semQuantidade: ua,
+completa: ra.length + ta === F.elementos.length
+};
+F.ok = true;
+return F;
+}
+function s(C) {
+var D = C._geo; if (!D) return;
+function E(I, J) { if (I === "volume" && C.qto.volumeBruto > 0) return; if (!(C.qto[I] > 0) && J > 0) { C.qto[I] = d(J); C.qtoFonte[I] = "estimado"; } }
+var F = C.classe;
+if (/^IFC(COLUMN|PILE)/.test(F)) { E("comprimento", D.profundidade); E("areaSecao", D.areaSecao); E("perimetro", D.perimetroSecao); E("volume", D.areaSecao * D.profundidade); if (D.forma === "ret") { E("largura", Math.min(D.x, D.y)); E("altura", Math.max(D.x, D.y)); } }
+else if (/^IFC(BEAM|MEMBER)/.test(F)) { E("comprimento", D.profundidade); E("areaSecao", D.areaSecao); E("perimetro", D.perimetroSecao); E("volume", D.areaSecao * D.profundidade); if (D.forma === "ret") { E("largura", Math.min(D.x, D.y)); E("altura", Math.max(D.x, D.y)); } }
+else if (/^IFC(FOOTING)/.test(F)) { E("volume", D.areaSecao * D.profundidade); E("area", D.areaSecao); E("perimetro", D.perimetroSecao); E("altura", D.profundidade); if (D.forma === "ret") { E("comprimento", Math.max(D.x, D.y)); E("largura", Math.min(D.x, D.y)); } }
+else if (/^IFC(SLAB|COVERING|ROOF|PLATE)/.test(F)) { E("area", D.areaSecao); E("volume", D.areaSecao * D.profundidade); E("perimetro", D.perimetroSecao); E("largura", D.profundidade); }
+else if (/^IFC(WALL)/.test(F) && D.forma === "ret") { var G = Math.max(D.x, D.y), H = Math.min(D.x, D.y); E("comprimento", G); E("largura", H); E("altura", D.profundidade); E("areaLateral", G * D.profundidade); E("volume", G * H * D.profundidade); }
+else if (/^IFC(PIPESEGMENT|CABLE|DUCT|FLOWSEGMENT)/.test(F)) { E("comprimento", D.profundidade); if (D.forma === "circ") E("diametro", D.x); }
+else if (/^IFC(DOOR|WINDOW)/.test(F)) { }
+else if (F === "IFCSPACE") { E("area", D.areaSecao); E("perimetro", D.perimetroSecao); E("altura", D.profundidade); }
+else if (/^IFC(STAIR|RAMP)/.test(F)) { }
+}
+function t(C) { return e([C.nome, C.tipoNome, C.objetoTipo, C.conjuntoNome, C.materiais.join(" "), C.sistema].join(" ")); }
+function u(C) {
+var D = C.camadas || [], E = null, F;
+for (F = 0; F < D.length; F++) { if (D[F].material && (!E || (D[F].espessura || 0) > (E.espessura || 0))) E = D[F]; }
+var G = E ? l(E.material) : "";
+if (!G) { for (F = 0; F < C.materiais.length && !G; F++) G = l(C.materiais[F]); }
+if (!G) G = l(C.nome + " " + C.tipoNome);
+return G;
+}
+function v(C) {
+var D = t(C), E = C.psets, F, G = "";
+Object.keys(E).forEach(function (H) { Object.keys(E[H]).forEach(function (I) { if (/system|sistema|classification/i.test(e(I)) && typeof E[H][I] === "string") G += " " + e(E[H][I]); }); });
+D += " " + G;
+if (/esgoto|sanitari|sewage|waste|vent(ilacao)?\b|residual|cloaca/.test(D)) return "esgoto";
+if (/pluvial|stormwater|drenag|chuva|calha|gutter|rainwater/.test(D) || C.predef === "GUTTER") return "pluvial";
+if (/incendio|fire|hidrante|sprinkler/.test(D)) return "incendio";
+if (/gas|glp/.test(D) && !/agua/.test(D)) return "gas";
+if (/quente|hotwater|domestichotwater|aquecid/.test(D)) return "agua-quente";
+if (/fria|coldwater|domesticcoldwater|agua|potavel|abastec|hidraul/.test(D)) return "agua-fria";
+if (/ar condicionado|refriger|climatiz|condensad|dreno/.test(D)) return "climatizacao";
+return "";
+}
+function w(C) {
+var D = C.psets, E = 0;
+Object.keys(D).forEach(function (G) { Object.keys(D[G]).forEach(function (H) { var I = e(H); if (/nominaldiameter|diametro nominal|diameter|diametro|dn$|^dn/.test(I) && typeof D[G][H] === "number" && !(E > 0)) E = D[G][H]; }); });
+if (!(E > 0)) { var F = /(?:dn|d|ø|diam(?:etro)?)\s*[=:]?\s*(\d{2,3})(?!\d)/i.exec(C.nome + " " + C.tipoNome); if (F) E = +F[1]; }
+if (!(E > 0) && C.qto.diametro > 0) E = C.qto.diametro;
+if (E > 0 && E < 1) E = E * 1000;
+else if (E > 0 && E < 3 && /pol|inch|"/.test(e(JSON.stringify(D)))) E = E * 25.4;
+return E > 0 ? Math.round(E) : 0;
+}
+function x(C) {
+var D = C.classe, E = C.predef, F = t(C), G = u(C), H;
+function I(aa, ba, ca, da) { return { papel: aa, disciplina: ba, regra: ca, sub: da || "" }; }
+function J(aa, ba) { return { papel: null, disciplina: ba || "", regra: "", motivo: aa }; }
+if (/^IFCWALL/.test(D) || D === "IFCCURTAINWALL") {
+if (D === "IFCCURTAINWALL") return J("pele de vidro/fachada cortina: sem composição de catálogo na F13 (sob cotação)", "arquitetura");
+if (E === "PARAPET" || /platibanda|parapeito/.test(F)) return I("parede-alvenaria", "arquitetura", "classe IFCWALL + PARAPET/nome «platibanda»", "platibanda");
+if (/arrimo|contencao|retaining/.test(F) || E === "RETAININGWALL") return I("muro-arrimo", "estrutura", "IFCWALL arrimo/contenção");
+if (G === "drywall" || E === "PARTITIONING" && G === "gesso") return I("parede-drywall", "arquitetura", "IFCWALL + material de gesso acartonado");
+if (G === "concreto") return I("parede-concreto", "estrutura", "IFCWALL + material concreto");
+if (G === "bloco-ceramico" || G === "alvenaria" || G === "bloco-concreto" || G === "celular" || G === "") return I("parede-alvenaria", "arquitetura", "IFCWALL" + (G ? " + material " + G : " (material não informado: assumida alvenaria de vedação)"), G === "" ? "material-assumido" : "");
+if (G === "madeira") return I("parede-madeira", "arquitetura", "IFCWALL + madeira");
+return I("parede-alvenaria", "arquitetura", "IFCWALL + material «" + G + "» tratado como vedação (confirmar)", "material-assumido");
+}
+if (D === "IFCSLAB" || D === "IFCSLABSTANDARDCASE" || D === "IFCSLABELEMENTEDCASE") {
+if (E === "BASESLAB" || /radier/.test(F)) return I("radier", "estrutura", "IFCSLAB BASESLAB/«radier»");
+if (E === "ROOF") return I(G === "concreto" || G === "" ? "laje-cobertura" : "cobertura-telhado", "arquitetura", "IFCSLAB ROOF");
+if (E === "LANDING") return I("laje", "estrutura", "IFCSLAB LANDING (patamar)");
+if (/piso|contrapiso|acabamento/.test(e(C.nome + C.tipoNome)) && G !== "concreto") return I("piso-laje", "arquitetura", "IFCSLAB modelado como piso (nome/camadas)");
+return I("laje", "estrutura", "IFCSLAB " + (E || "FLOOR"));
+}
+if (D === "IFCCOVERING") {
+if (E === "FLOORING") return I("piso-acabamento", "arquitetura", "IFCCOVERING FLOORING");
+if (E === "CEILING") return I("forro", "arquitetura", "IFCCOVERING CEILING");
+if (E === "CLADDING") return I("revestimento-parede", "arquitetura", "IFCCOVERING CLADDING");
+if (E === "ROOFING") return I("cobertura-telhado", "arquitetura", "IFCCOVERING ROOFING");
+if (E === "MOLDING" || E === "SKIRTINGBOARD" || /rodape/.test(F)) return I("rodape", "arquitetura", "IFCCOVERING MOLDING/SKIRTINGBOARD");
+if (/forro/.test(F)) return I("forro", "arquitetura", "IFCCOVERING «forro»");
+if (/piso/.test(F)) return I("piso-acabamento", "arquitetura", "IFCCOVERING «piso»");
+if (/revest|ceramic|azulejo/.test(F)) return I("revestimento-parede", "arquitetura", "IFCCOVERING «revestimento»");
+return J("IFCCOVERING sem PredefinedType nem nome que diga o que é (piso, forro, revestimento…): informe o tipo no modelo", "arquitetura");
+}
+if (D === "IFCROOF") return I("cobertura-telhado", "arquitetura", "IFCROOF");
+if (D === "IFCBEAM" || D === "IFCBEAMSTANDARDCASE") {
+if (E === "LINTEL") return I("verga-modelada", "estrutura", "IFCBEAM LINTEL (verga já modelada)");
+if (G === "aco") return J("viga de aço: o orçamento da estrutura metálica é do módulo Metálica (peso e perfil), fora das regras da F13", "estrutura");
+if (G === "madeira") return J("viga de madeira: sem composição de catálogo na F13 (módulo Madeira)", "estrutura");
+return I("viga-concreto", "estrutura", "IFCBEAM" + (G ? " + " + G : " (material não informado: assumido concreto)"), G ? "" : "material-assumido");
+}
+if (D === "IFCCOLUMN" || D === "IFCCOLUMNSTANDARDCASE") {
+if (G === "aco") return J("pilar de aço: o orçamento da estrutura metálica é do módulo Metálica, fora das regras da F13", "estrutura");
+if (G === "madeira") return J("pilar de madeira: sem composição de catálogo na F13 (módulo Madeira)", "estrutura");
+return I("pilar-concreto", "estrutura", "IFCCOLUMN" + (G ? " + " + G : " (material não informado: assumido concreto)"), G ? "" : "material-assumido");
+}
+if (D === "IFCFOOTING") {
+if (E === "PILE_CAP" || /bloco/.test(F)) return I("bloco", "estrutura", "IFCFOOTING PILE_CAP");
+if (E === "FOOTING_BEAM" || /baldrame/.test(F)) return I("baldrame", "estrutura", "IFCFOOTING FOOTING_BEAM/«baldrame»");
+if (E === "STRIP_FOOTING" || /corrida/.test(F)) return I("sapata-corrida", "estrutura", "IFCFOOTING STRIP_FOOTING");
+return I("sapata", "estrutura", "IFCFOOTING " + (E || "PAD_FOOTING"));
+}
+if (D === "IFCPILE") return I("estaca", "estrutura", "IFCPILE");
+if (D === "IFCREINFORCINGBAR" || D === "IFCREINFORCINGMESH") return I("armadura-modelada", "estrutura", D + " (armação modelada: a taxa sugerida deixa de valer)");
+if (D === "IFCDOOR") return I("porta", "arquitetura", "IFCDOOR" + (G ? " + " + G : ""));
+if (D === "IFCWINDOW") return I("janela", "arquitetura", "IFCWINDOW" + (G ? " + " + G : ""));
+if (D === "IFCSTAIR" || D === "IFCSTAIRFLIGHT") return J("escada: sem composição de catálogo na F13 (a medida do modelo não define o tipo: concreto, metálica ou madeira)", "arquitetura");
+if (D === "IFCRAMP" || D === "IFCRAMPFLIGHT") return J("rampa: sem composição de catálogo na F13", "arquitetura");
+if (D === "IFCRAILING") return I("guarda-corpo", "arquitetura", "IFCRAILING");
+if (D === "IFCPLATE") return J("chapa/placa (IfcPlate): sem regra — informe o uso (forro, tampo, chapa de aço…)", "arquitetura");
+if (D === "IFCMEMBER") { if (/terca|caibro|ripa|tesoura|trama|rafter|purlin/.test(F) || E === "RAFTER" || E === "PURLIN" || E === "CHORD" || E === "BRACE" || E === "POST" || E === "STRUT") return I("estrutura-telhado", "arquitetura", "IFCMEMBER de telhado (" + (E || "nome") + ")"); return J("IfcMember sem papel claro (estrutura de telhado, perfil metálico…): sem regra", "estrutura"); }
+if (D === "IFCFURNISHINGELEMENT" || D === "IFCFURNITURE" || D === "IFCSYSTEMFURNITUREELEMENT") return J("mobiliário: fora do escopo do orçamento de obra (sem regra; entra só por decisão do engenheiro)", "arquitetura");
+if (D === "IFCBUILDINGELEMENTPROXY") return J("elemento genérico (IfcBuildingElementProxy): sem classe — o conversor do BIM (bimifcconv) pode reclassificar; aqui fica «sem regra»", "indefinida");
+if (D === "IFCCHIMNEY" || D === "IFCSHADINGDEVICE" || D === "IFCBUILDINGELEMENTPART") return J(D + ": sem regra", "arquitetura");
+if (D === "IFCPIPESEGMENT" || D === "IFCFLOWSEGMENT") {
+var K = v(C); var L = w(C);
+var M = G === "cpvc" || G === "ppr" || G === "pex" || G === "cobre" || G === "aco" || G === "pead" || G === "ferro-fundido" ? G : (G === "pvc" || G === "" ? "pvc" : G);
+var N = K === "esgoto" ? "esgoto" : (K === "pluvial" ? "pluvial" : (K === "incendio" ? "incendio" : (K === "climatizacao" ? "climatizacao" : "hidraulica")));
+var O = I("tubo", N, "IFCPIPESEGMENT" + (K ? " + sistema " + K : " (sistema não informado)") + (L ? " DN " + L : ""), K);
+O.mat = M; O.dn = L; return O;
+}
+if (D === "IFCPIPEFITTING" || D === "IFCFLOWFITTING") {
+var P = v(C), Q = w(C), R = P === "esgoto" ? "esgoto" : (P === "pluvial" ? "pluvial" : (P === "incendio" ? "incendio" : "hidraulica"));
+var S = /joelho|elbow|bend|curva/.test(F) || E === "BEND" ? "joelho" : (/\bte\b|tee|\bt\b/.test(F) || E === "JUNCTION" ? "te" : (/luva|coupling|connector/.test(F) || E === "CONNECTOR" ? "luva" : (/juncao|y\b/.test(F) ? "juncao" : (E === "TRANSITION" || /reducao|redutor/.test(F) ? "reducao" : ""))));
+var T = /45/.test(F) ? 45 : 90;
+var U = I("conexao", R, "IFCPIPEFITTING" + (S ? " " + S : " (tipo não identificado)"), P); U.dn = Q; U.tipoConexao = S; U.angulo = T; return U;
+}
+if (D === "IFCSANITARYTERMINAL") {
+var V = E === "WC" || E === "TOILETPAN" || /bacia|vaso|wc\b|sanitaria|toilet/.test(F) ? "bacia" : (E === "WASHHANDBASIN" || /lavatorio|lavabo|washbasin|handbasin/.test(F) ? "lavatorio" : (E === "SHOWER" || /chuveiro|ducha|shower|box/.test(F) ? "chuveiro" : (E === "SINK" || /pia|cuba|sink/.test(F) ? "pia" : (/tanque|laundry/.test(F) ? "tanque" : (E === "URINAL" || /mictorio/.test(F) ? "mictorio" : (E === "BATH" || /banheira/.test(F) ? "banheira" : (E === "BIDET" || /bide/.test(F) ? "bide" : "")))))));
+if (!V) return J("IfcSanitaryTerminal sem tipo identificável (bacia, lavatório, chuveiro, pia…): informe o PredefinedType", "hidraulica");
+var W = I("louca", "hidraulica", "IFCSANITARYTERMINAL " + V); W.sub = V; return W;
+}
+if (D === "IFCWASTETERMINAL") return I("ralo", "esgoto", "IFCWASTETERMINAL " + (E || ""));
+if (D === "IFCVALVE") return I("registro", "hidraulica", "IFCVALVE" + (E ? " " + E : ""));
+if (D === "IFCTANK") return I("reservatorio", "hidraulica", "IFCTANK");
+if (D === "IFCPUMP") return J("bomba: equipamento sob cotação (sem composição no catálogo da F13)", "hidraulica");
+if (D === "IFCBOILER" || D === "IFCWATERHEATER") return J("aquecedor: equipamento sob cotação/projeto (sem composição fechada no catálogo da F13)", "hidraulica");
+if (D === "IFCFIRESUPPRESSIONTERMINAL") { var X = /co2/.test(F) ? "co2" : (/pqs|po quimico|\bbc\b|abc/.test(F) ? "pqs" : ""); var Y = I("incendio-terminal", "incendio", "IFCFIRESUPPRESSIONTERMINAL " + (E || "")); Y.sub = X || (E === "FIREEXTINGUISHER" || /extintor/.test(F) ? "extintor" : (E === "HOSEREEL" || /hidrante|mangueira/.test(F) ? "hidrante" : "outro")); return Y; }
+if (D === "IFCOUTLET" || D === "IFCELECTRICAPPLIANCE" && /tomada/.test(F)) { var Z = I("tomada", "eletrica", "IFCOUTLET " + (E || "")); Z.sub = /20 ?a|uso especifico|tue/.test(F) ? "20A" : "10A"; return Z; }
+if (D === "IFCSWITCHINGDEVICE") return I("interruptor", "eletrica", "IFCSWITCHINGDEVICE " + (E || ""));
+if (D === "IFCLIGHTFIXTURE") return I("luminaria", "eletrica", "IFCLIGHTFIXTURE");
+if (D === "IFCLAMP") return J("lâmpada avulsa: sem regra (a luminária já inclui a lâmpada nas composições LED)", "eletrica");
+if (D === "IFCELECTRICDISTRIBUTIONBOARD" || D === "IFCELECTRICDISTRIBUTIONPOINT") return I("quadro-eletrico", "eletrica", D);
+if (D === "IFCJUNCTIONBOX") return I("caixa-passagem", "eletrica", "IFCJUNCTIONBOX");
+if (D === "IFCCABLESEGMENT") return I("cabo", "eletrica", "IFCCABLESEGMENT");
+if (D === "IFCCABLECARRIERSEGMENT" || D === "IFCCABLECARRIERFITTING") { var _ = w(C), $ = I(D === "IFCCABLECARRIERFITTING" ? "eletroduto-conexao" : "eletroduto", "eletrica", D + (E ? " " + E : "")); $.dn = _; return $; }
+if (D === "IFCPROTECTIVEDEVICE") return I("disjuntor", "eletrica", "IFCPROTECTIVEDEVICE");
+if (D === "IFCLIGHTNINGPROTECTION" || /spda|para-?raio|captor/.test(F)) return J("SPDA modelado: o catálogo trata SPDA por quantidade de captores/hastes do projeto — sem regra automática da F13", "spda");
+if (/^IFC(AIRTERMINAL|DUCT|UNITARYEQUIPMENT|FAN|CHILLER|COIL|COMPRESSOR|CONDENSER|EVAPORATOR|COOLED|HEATEXCHANGER|AIRTOAIR|DAMPER|FILTER)/.test(D)) return J("climatização/ventilação (" + D + "): equipamento e rede sob projeto/cotação — sem composição no catálogo da F13", "climatizacao");
+if (/^IFC(COMMUNICATIONSAPPLIANCE|AUDIOVISUAL|SENSOR|ACTUATOR|ALARM|CONTROLLER|FLOWMETER|FLOWINSTRUMENT|TRANSFORMER|MOTORCONNECTION|GENERATOR|ELECTRICFLOWSTORAGE|SOLARDEVICE|ELECTRICGENERATOR|ELECTRICMOTOR|ELECTRICTIMECONTROL|TELECOM)/.test(D)) return J("elétrica/telecom/automação (" + D + "): sem regra na F13 (SPDA, CFTV, alarme etc. entram por projeto)", "eletrica");
+if (D === "IFCGEOGRAPHICELEMENT" || D === "IFCCIVILELEMENT" || D === "IFCTRANSPORTELEMENT" || D === "IFCSOLARDEVICE") return J(D + ": terreno/obra civil/transporte vertical — sem regra na F13 (movimento de terra e elevador entram por projeto)", "terreno");
+if (D === "IFCDISTRIBUTIONCHAMBERELEMENT") return J("caixa/câmara de inspeção: sem composição fechada no catálogo da F13", "esgoto");
+if (D === "IFCPLATE" || D === "IFCOPENINGELEMENT") return J(D + ": sem regra", "");
+return J("classe " + D + " sem regra na F13 (não reconhecida): listada para decisão do engenheiro", "indefinida");
+}
+function y(C) {
+var D = { ok: true, erro: "", esquema: "viewer", elementos: [], espacos: [], avisos: ["Leitura pelas peças já abertas no BIM: o viewer não traz Psets, camadas nem ambientes — o que depende disso fica «sem regra» ou sugerido. Para a leitura completa, escolha o arquivo .ifc."], cobertura: null, unidades: { comprimento: 1 }, modelo: { projeto: "", pavimentos: [] } };
+var E = [], F = {}, G = 0, H = {}, I = {};
+b(C).forEach(function (J, K) {
+if (!J || !J.tipo) return;
+var L = J.qto || {};
+var M = {
+id: J.uid || J.id || K, globalId: J.globalId || "", classe: String(J.tipo).toUpperCase().replace(/[^A-Z0-9]/g, ""), predef: "", nome: J.nomeIfc || J.nome || "", objetoTipo: "", tipoNome: J.familia || "", tag: J.tag || "", pavimento: J.pavimento || "",
+psets: {}, qto: {}, qtoFonte: {}, materiais: b(J.materiais).map(function (R) { return typeof R === "string" ? R : (R && (R.nome || R.material)) || ""; }).filter(Boolean), camadas: [], conjuntoNome: "", ambientes: [], ambienteCat: "", externo: null,
+classificacao: [], vaos: [], sistema: J.sistemaIfc || "", chave: J.chave || ""
+};
+var N = { comprimento: "comprimento", area: "area", volume: "volume", peso: "peso", largura: "largura", altura: "altura" }, O;
+for (O in N) if (L[O] > 0) { M.qto[N[O]] = L[O]; M.qtoFonte[N[O]] = "ifc"; }
+if (J.aabb && J.aabb.min && J.aabb.max) {
+var P = [Math.abs(J.aabb.max[0] - J.aabb.min[0]), Math.abs(J.aabb.max[1] - J.aabb.min[1]), Math.abs(J.aabb.max[2] - J.aabb.min[2])].sort(function (R, S) { return S - R; });
+if (!(M.qto.comprimento > 0)) { M.qto.comprimento = P[0]; M.qtoFonte.comprimento = "estimado"; }
+if (!(M.qto.area > 0)) { M.qto.area = P[0] * P[1]; M.qtoFonte.area = "estimado"; }
+if (!(M.qto.volume > 0)) { M.qto.volume = P[0] * P[1] * P[2]; M.qtoFonte.volume = "estimado"; }
+}
+if (/^IFC(SPACE|SITE|BUILDING|BUILDINGSTOREY|PROJECT|GRID|ANNOTATION)$|^IFC(OPENING|VIRTUAL)/.test(M.classe)) { I.espacialOuVazio = (I.espacialOuVazio || 0) + 1; return; }
+var Q = x(M);
+M.papel = Q.papel; M.disciplina = Q.disciplina; M.regra = Q.regra; M.sub = Q.sub || ""; M.semRegra = !Q.papel; M.motivo = Q.motivo || "";
+if (Q.dn !== undefined) M.dn = Q.dn; if (Q.mat) M.matTubo = Q.mat; if (Q.tipoConexao !== undefined) { M.tipoConexao = Q.tipoConexao; M.angulo = Q.angulo; }
+if (Q.papel) { G++; F[Q.papel] = (F[Q.papel] || 0) + 1; } else E.push({ id: M.id, classe: M.classe, nome: M.nome, tipo: M.tipoNome, material: M.materiais.join(" / "), motivo: Q.motivo });
+H[M.disciplina || "indefinida"] = (H[M.disciplina || "indefinida"] || 0) + 1;
+D.elementos.push(M);
+});
+D.cobertura = { entidades: D.elementos.length, estruturaEspacial: 0, ambientes: 0, tipos: 0, lidos: D.elementos.length, classificados: G, semRegra: E, porPapel: F, porDisciplina: H, naoElemento: I, naoReconhecidas: {}, complexas: 0, semQuantidade: 0, completa: E.length + G === D.elementos.length };
+return D;
+}
+function z(C) {
+var D = C && C.cobertura; if (!D) return "";
+var E = [D.lidos + " elemento(s) lido(s) → " + D.classificados + " classificado(s), " + D.semRegra.length + " sem regra" + (D.completa ? " (cobertura 100 %: nada descartado)" : " — ATENÇÃO: contagem não fecha")];
+D.semRegra.forEach(function (F) { E.push("  sem regra: " + F.classe + (F.predef ? " " + F.predef : "") + " «" + F.nome + "»" + (F.material ? " [" + F.material + "]" : "") + " — " + F.motivo); });
+return E.join("\n");
+}
+function A(C, D, E, F, G) {
+var H = String(C || ""), I, J = -1;
+try { I = h(H); } catch (L) { F(null, "Não consegui ler o IFC: " + (L && L.message || L)); return; }
+function K() {
+try {
+if (G && G()) { F(null, "cancelado"); return; }
+var L = I.passo(3000000);
+if (E) E("entidades", I.frac());
+if (!L) { setTimeout(K, 0); return; }
+if (E) E("medir", null);
+setTimeout(function () {
+try {
+if (G && G()) { F(null, "cancelado"); return; }
+var M = {}; for (var N in (D || {})) M[N] = D[N]; M.varrido = I.resultado();
+var O = r(H, M);
+if (!O.ok) { F(null, O.erro); return; }
+F(O, null);
+} catch (P) { F(null, "Não consegui ler o IFC: " + (P && P.message || P)); }
+}, 20);
+} catch (M) { F(null, "Não consegui ler o IFC: " + (M && M.message || M)); }
+}
+K();
+}
+var B = {
+ler: r, lerAsync: A, deElementosViewer: y, textoCobertura: z,
+classificar: x, materialClasse: l, ambienteCat: m, sistemaTubo: v,
+_parseArgs: g, _varrer: i, _decodificar: f, _diametroMm: w, _matEl: u, _txtEl: t
+};
+if (typeof module !== "undefined" && module.exports) module.exports = B;
+a.MorIfcLer = B;
 })(typeof window !== "undefined" ? window : globalThis);

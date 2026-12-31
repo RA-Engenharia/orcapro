@@ -1,273 +1,229 @@
-/* =====================================================================
- * aterromole.js — ATERRO SOBRE SOLO MOLE (NativBIM Terraplenagem). Motor PURO (ES5, Node-testável).
- *   AterroMole.calcular(e) → resultado NativCalc + { S, curva, U, estab, etapas, ... }
- *
- * MÉTODO:
- *  - acréscimo de tensão no eixo do aterro trapezoidal: Osterberg (1957), meio espaço elástico;
- *  - adensamento primário por fatias: Cr até a pré-adensamento, Cc depois; adensamento secundário opcional (Cα);
- *  - grau de adensamento vertical: série de Terzaghi; radial com drenos: Barron/Hansbo, com amolgamento opcional;
- *    os dois juntos por Carrillo (1942): 1 − U = (1 − Uv)(1 − Uh);
- *  - carregamento em rampa: o tempo conta do MEIO da construção do aterro;
- *  - estabilidade: busca do círculo crítico (Bishop, js/infcontestab.js) com a argila em tensões totais (φ = 0,
- *    Su corrigido por Bjerrum), e a altura crítica (π + 2)·Su/γ como conferência;
- *  - construção por etapas (se informado o ganho m): ΔSu = m · U · Δσ.
- *
- * Critérios do DNIT 381/2022-PRO (aterros sobre solos moles): FS mínimo 1,2 na construção, 1,3 no final de
- * construção e 1,5 no longo prazo; sobrecarga 10 kPa na construção e 20 kPa na operação.
- * ⚠ Parâmetros da argila (Cc, Cr, e0, σ'p, cv, ch, Su, μ) vêm de ensaio: nada é estimado aqui.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var GW = 10, NC_PHI0 = Math.PI + 2;
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } } return null; }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function ES() { return dep("InfContEstab", "./infcontestab.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function br(v, n) { if (v == null || !isFinite(v)) return "-"; return v.toFixed(n == null ? 2 : n).replace(".", ","); }
-
-  /* Osterberg: fator de influência de MEIO aterro (crista b, projeção do talude a) no eixo, na profundidade z */
-  function osterberg(b, a, z) {
-    if (!(z > 0)) return 0.5;
-    var a2 = Math.atan(b / z), a1 = Math.atan((a + b) / z) - a2;
-    if (!(a > 1e-9)) { return (a2 + Math.sin(a2) * Math.cos(a2)) / Math.PI; }   /* faixa uniforme (talude vertical) */
-    return (((a + b) / a) * (a1 + a2) - (b / a) * a2) / Math.PI;
-  }
-  function sigmaAterro(q, b, a, z) { return 2 * q * osterberg(b, a, z); }
-
-  /* Terzaghi: grau médio de adensamento vertical */
-  function Uv(Tv) {
-    if (!(Tv > 0)) return 0;
-    if (Tv < 0.05) return Math.sqrt(4 * Tv / Math.PI);
-    var s = 0, m;
-    for (m = 0; m < 60; m++) { var M = Math.PI / 2 * (2 * m + 1), t = 2 / (M * M) * Math.exp(-M * M * Tv); s += t; if (t < 1e-10) break; }
-    return Math.min(1, Math.max(0, 1 - s));
-  }
-  /* dreno vertical: F(n) de Barron/Hansbo; com amolgamento (s = ds/dw, kr = kh/ks) usa a forma de Hansbo */
-  function Fn(n, s, kr) {
-    if (s > 1 && kr > 1) return Math.log(n / s) + kr * Math.log(s) - 0.75;
-    return n * n / (n * n - 1) * Math.log(n) - (3 * n * n - 1) / (4 * n * n);
-  }
-  function Uh(t, ch, de, F) { return t > 0 ? 1 - Math.exp(-8 * ch * t / (de * de) / F) : 0; }
-  function Utotal(t, p) {
-    var uv = Uv(p.cv * t / (p.Hd * p.Hd));
-    if (!p.dreno) return uv;
-    return 1 - (1 - uv) * (1 - Uh(t, p.ch, p.de, p.F));
-  }
-  function tempoPara(U, p) {
-    var a = 0, b = 1, i;
-    while (Utotal(b, p) < U && b < 1e5) b *= 2;
-    for (i = 0; i < 80; i++) { var m = (a + b) / 2; if (Utotal(m, p) < U) a = m; else b = m; }
-    return b;
-  }
-
-  /* recalque primário por fatias de no máximo 0,5 m */
-  function primario(p, q) {
-    var n = Math.max(2, Math.ceil(p.Hs / 0.5)), dz = p.Hs / n, S = 0, fat = [], i;
-    for (i = 0; i < n; i++) {
-      var z = (i + 0.5) * dz, s0 = p.gsat * z - GW * Math.max(0, z - p.na), dS = sigmaAterro(q, p.b, p.a, z);
-      var sp = p.sp != null ? Math.max(s0, p.sp) : (p.ocr != null ? Math.max(1, p.ocr) * s0 : s0), sf = s0 + dS, e;
-      if (sf <= sp) e = p.Cr * Math.log(sf / s0) / Math.LN10;
-      else e = (sp > s0 ? p.Cr * Math.log(sp / s0) / Math.LN10 : 0) + p.Cc * Math.log(sf / sp) / Math.LN10;
-      var dh = e * dz / (1 + p.e0);
-      S += dh; fat.push({ z: z, s0: s0, ds: dS, sp: sp, dh: dh });
-    }
-    return { S: S, fatias: fat };
-  }
-
-  function suEm(p, z) { return p.su0 + p.suk * z; }
-
-  /* círculo crítico: aterro (metade) sobre a argila dividida em faixas, cada uma com o Su corrigido do meio */
-  function estabilidade(p, H, q, qsob, ganho) {
-    var E = ES(); if (!E) return null;
-    var B = p.bc / 2, A = p.m * H, ext = Math.max(2.5 * (A + p.Hs), 3 * H);
-    var perfil = [0, H, B, H, B + A, 0, B + A + ext, 0];
-    var cam = [{ nome: "aterro", topo: null, gamma: p.ga, gsat: p.ga, c: p.ca, phi: p.fa }];
-    var nf = Math.max(2, Math.min(8, Math.ceil(p.Hs / 1.5))), dz = p.Hs / nf, i;
-    for (i = 0; i < nf; i++) cam.push({ nome: "argila " + (i + 1), topo: -i * dz, gamma: p.gsat, gsat: p.gsat, c: p.mu * suEm(p, (i + 0.5) * dz) + (ganho || 0), phi: 0 });
-    var M = E.modelo({ perfil: perfil, camadas: cam, fundo: -p.Hs, trinca: "auto", sobrecarga: qsob > 0 ? [{ q: qsob, x0: 0, x1: B }] : [] });
-    var r = E.buscar(M, "bishop", { malha: { x0: B * 0.5, x1: B + A + Math.max(H, p.Hs), nx: 16, ny: 12, y0: H + 0.2 * H + 0.3, y1: H + 2.5 * (H + p.Hs) }, nRaios: 16 });
-    if (r && r.ok) r.perfil = perfil;
-    return r;
-  }
-
-  function calcular(e) {
-    e = e || {};
-    var falha = function (m) { return { ok: false, motivo: m }; };
-    if (!NC()) return falha("módulos de cálculo não carregados");
-    var H = num(e.H, NaN), bc = num(e.crista, NaN), m = num(e.talude, NaN), ga = num(e.gamaAterro, NaN), ca = num(e.cAterro, 0), fa = num(e.phiAterro, NaN);
-    var Hs = num(e.Hs, NaN), na = num(e.na, NaN), gsat = num(e.gsat, NaN), e0 = num(e.e0, NaN), Cc = num(e.Cc, NaN), Cr = num(e.Cr, NaN), sp = num(e.sp, null), ocr = num(e.ocr, null);
-    var cv = num(e.cv, NaN), ch = num(e.ch, null), dupla = !!e.duplaDrenagem, su0 = num(e.su, NaN), suk = num(e.suk, 0), mu = num(e.mu, NaN);
-    var q = num(e.q, 20), qc = num(e.qc, 10), tc = num(e.tc, NaN) / 12, tpav = num(e.tpav, NaN) / 12, anos = num(e.anos, 10), adm = num(e.adm, null), Ca = num(e.Ca, null);
-    if (!(H > 0 && H <= 40)) return falha("Informe a altura do aterro (m).");
-    if (!(bc > 0)) return falha("Informe a largura da plataforma no topo (m).");
-    if (!(m >= 0)) return falha("Informe o talude do aterro (metros na horizontal para 1 na vertical).");
-    if (!(ga > 10 && ga < 30)) return falha("Informe o peso específico do aterro (kN/m³).");
-    if (!(fa >= 0 && fa < 60)) return falha("Informe o ângulo de atrito do aterro (°).");
-    if (!(Hs > 0 && Hs <= 60)) return falha("Informe a espessura da camada mole (m).");
-    if (!(na >= 0)) return falha("Informe a profundidade do nível d'água (m).");
-    if (!(gsat > 10 && gsat < 25)) return falha("Informe o peso específico saturado da argila (kN/m³).");
-    if (!(e0 > 0)) return falha("Informe o índice de vazios inicial e0.");
-    if (!(Cc > 0 && Cr > 0 && Cr <= Cc)) return falha("Informe Cc e Cr do ensaio de adensamento (Cr menor ou igual a Cc).");
-    if (!(cv > 0)) return falha("Informe o coeficiente de adensamento vertical cv (m²/ano).");
-    if (!(su0 > 0)) return falha("Informe a resistência não drenada Su no topo da argila (kPa).");
-    if (!(mu > 0 && mu <= 1.3)) return falha("Informe o fator de correção de Bjerrum μ para o Su (o DNIT 381/2022 manda aplicar ao Su da palheta; use 1 se o Su já for corrigido).");
-    if (!(tc >= 0)) return falha("Informe o tempo de construção do aterro (meses).");
-    if (!(tpav >= tc)) return falha("A pavimentação não pode ser antes do fim do aterro.");
-    var dreno = !!e.dreno, de = null, F = null, dw = null, s = null, n = null;
-    if (dreno) {
-      s = num(e.esp, NaN);
-      var larg = num(e.drenoL, NaN), esp = num(e.drenoE, NaN), diam = num(e.drenoD, null);
-      dw = diam > 0 ? diam / 1000 : (larg > 0 && esp > 0 ? 2 * (larg + esp) / 1000 / Math.PI : null);
-      if (!(s > 0)) return falha("Informe o espaçamento dos drenos (m).");
-      if (!(dw > 0)) return falha("Informe o diâmetro do dreno de areia, ou a largura e a espessura do geodreno (mm).");
-      if (!(ch > 0)) return falha("Com drenos, informe o coeficiente de adensamento horizontal ch (m²/ano).");
-      de = (e.malha === "quadrada" ? 1.13 : 1.05) * s; n = de / dw;
-      if (!(n > 3)) return falha("Os drenos estão tão próximos que a fórmula não vale: aumente o espaçamento.");
-      F = Fn(n, num(e.ds, null), num(e.kr, null));
-    }
-    var p = { b: bc / 2, a: m * H, bc: bc, m: m, ga: ga, ca: ca, fa: fa, Hs: Hs, na: na, gsat: gsat, e0: e0, Cc: Cc, Cr: Cr, sp: sp, ocr: ocr,
-      cv: cv, ch: ch, Hd: dupla ? Hs / 2 : Hs, dreno: dreno, de: de, F: F, su0: su0, suk: suk, mu: mu };
-    var qa = ga * H, pr = primario(p, qa), Sinf = pr.S;
-    var tm = tc / 2, U = function (t) { return Utotal(Math.max(0, t - Math.min(tm, t / 2)), p); };
-    var tsec = tm + tempoPara(0.95, p);
-    var sec = function (t) { return Ca > 0 && t > tsec ? Ca / (1 + e0) * Hs * Math.log(t / tsec) / Math.LN10 : 0; };
-    /* durante o aterro só parte da carga existe (rampa, regra de Terzaghi: metade do tempo × fração da carga) */
-    var St = function (t) { return Sinf * U(t) * (tc > 0 ? Math.min(1, t / tc) : 1) + sec(t); };
-    var tFim = tpav + anos, residual = St(tFim) - St(tpav);
-    var t90 = tm + tempoPara(0.9, p);
-
-    var qEst = qa, est = estabilidade(p, H, q, qc, 0);
-    var zRef = Math.min(Hs, Math.max(0.5, Hs / 3)), suRef = mu * suEm(p, Math.min(Hs / 2, zRef));
-    var Hcrit = NC_PHI0 * mu * su0 / ga, FScap = NC_PHI0 * suRef / (qa + qc);
-    var estFim = est && est.ok ? est : null;
-
-    /* etapas: altura segura com o Su do momento, adensa até U alvo, ganha resistência, sobe de novo */
-    var etapas = [], gm = num(e.ganho, null), Ualvo = num(e.Ualvo, 80) / 100, FSe = num(e.fsConstr, 1.3);
-    var s0Ref = gsat * zRef - GW * Math.max(0, zRef - na), spRef = sp != null ? Math.max(s0Ref, sp) : (ocr != null ? Math.max(1, ocr) * s0Ref : s0Ref);
-    if (gm > 0 && Ualvo > 0 && Ualvo < 1) {
-      var hAc = 0, ganho = 0, k;
-      for (k = 1; k <= 8 && hAc < H - 1e-6; k++) {
-        var hMax = NC_PHI0 * (mu * su0 + ganho) / (FSe * ga) - qc / ga;
-        var hNova = Math.min(H, Math.floor(hMax * 20 + 1e-9) / 20);
-        if (!(hNova > hAc + 0.05)) break;
-        hAc = hNova;
-        var espera = hAc < H - 1e-6 ? tempoPara(Ualvo, p) * 12 : 0;
-        etapas.push({ n: k, H: hAc, su: mu * su0 + ganho, meses: espera });
-        /* ⚠ a argila só ganha resistência quando a tensão efetiva passa da de pré-adensamento: até lá ela já "conhecia" a carga. Contar o ganho desde o primeiro centímetro
-           liberava etapas mais altas que o seguro em argila pré-adensada (27/12/2026) */
-        ganho = gm * Math.max(0, s0Ref + Ualvo * sigmaAterro(ga * hAc, p.b, m * hAc, zRef) - spRef);
-      }
-      if (hAc < H - 1e-6) { etapas.falta = H - hAc; etapas.semGanho = etapas.length > 0 && !(ganho > 0); }
-    }
-
-    var B = NC().novo("aterromole");
-    B.premissa("Aterro", "H = " + br(H) + " m, topo " + br(bc) + " m, talude 1:" + br(m, 1) + ", γ = " + br(ga, 1) + " kN/m³, φ' = " + br(fa, 0) + "°", "projetista");
-    B.premissa("Camada mole", br(Hs) + " m, γsat = " + br(gsat, 1) + " kN/m³, nível d'água a " + br(na) + " m; e0 = " + br(e0) + ", Cc = " + br(Cc, 3) + ", Cr = " + br(Cr, 3) + (sp != null ? ", σ'p = " + br(sp, 0) + " kPa" : (ocr != null ? ", OCR = " + br(ocr) : ", normalmente adensada")), "ensaios");
-    B.premissa("Resistência não drenada", "Su = " + br(su0, 1) + " kPa no topo" + (suk ? " + " + br(suk, 2) + " kPa/m" : "") + ", μ = " + br(mu), "palheta / piezocone");
-    B.premissa("Adensamento", "cv = " + br(cv) + " m²/ano, drenagem " + (dupla ? "pelas duas faces" : "só pelo topo") + (dreno ? "; drenos a cada " + br(s) + " m em malha " + (e.malha === "quadrada" ? "quadrada" : "triangular") + " (de = " + br(de) + " m, n = " + br(n, 1) + ", F = " + br(F) + "), ch = " + br(ch) + " m²/ano" : "; sem drenos"), "ensaios / projetista");
-    B.premissa("Prazos", "aterro em " + br(tc * 12, 0) + " meses, pavimento aos " + br(tpav * 12, 0) + " meses, horizonte " + br(anos, 0) + " anos", "projetista");
-    B.premissa("Sobrecarga", br(qc, 0) + " kPa na construção e " + br(q, 0) + " kPa na operação", "DNIT 381/2022-PRO, item 4.3.4");
-
-    if (adm > 0) B.ver("Recalque depois de pavimentar (" + br(anos, 0) + " anos) ≤ admissível", residual * 100, adm, "cm", { norma: "DNIT 381/2022-PRO", item: "4.4.2" });
-    else B.pendencia("Informe o recalque admissível depois de pavimentar. DNIT 381/2022, Classe I, longitudinal: 2 cm em 10 anos e 5 cm em 25 anos.");
-    if (estFim) {
-      B.ver("Ruptura no final de construção (círculo crítico, Bishop): FS ≥ 1,3", 1.3, estFim.FS, "", { norma: "DNIT 381/2022-PRO", item: "4.3.2", obs: "aterro em uma etapa só, sem ganho de resistência" });
-      B.premissa("Trinca de tração no aterro", ES().textoTrinca("", estFim), "Rankine");
-      (estFim.avisos || []).forEach(function (a) { B.aviso(a); });
-    } else B.pendencia("Círculo crítico não encontrado: confira os dados da argila e do aterro.");
-    B.ver("Capacidade de carga da argila, (π+2)·Su/(γH + q): FS ≥ 1,3", 1.3, FScap, "", { soAviso: true, obs: "conferência simplificada com o Su a " + br(Math.min(Hs / 2, zRef), 1) + " m" });
-    B.pendencia("Longo prazo (tensões efetivas, FS ≥ 1,5), ruptura de extremidade e deslocamentos laterais não calculados.");
-    if (etapas.semGanho) B.aviso("Etapas: a primeira altura não passa da tensão de pré-adensamento (σ'p), então a argila não ganha resistência ao esperar e não há segunda etapa.");
-    if (!(Ca > 0)) B.pendencia("Recalque secundário não calculado: informe Cα do ensaio.");
-    if (dreno && !(num(e.ds, null) > 1 && num(e.kr, null) > 1)) B.pendencia("Drenos sem amolgamento (ds/dw e kh/ks): o adensamento real tende a ser mais lento.");
-    if (!(sp != null || ocr != null)) B.aviso("Sem σ'p nem OCR: a argila foi tratada como normalmente adensada (recalque maior).");
-    B.aviso("O recalque é no eixo, com a carga do aterro na altura final; o volume extra para compensar o recalque não entra no cálculo da tensão.");
-
-    var res = B.fechar();
-    res.nome = "Aterro sobre solo mole";
-    res.H = H; res.bc = bc; res.m = m; res.Hs = Hs; res.na = na; res.S = Sinf; res.fatias = pr.fatias; res.qa = qa; res.residual = residual; res.tpav = tpav; res.anos = anos; res.tc = tc; res.t90 = t90;
-    res.Upav = U(tpav); res.estab = estFim; res.Hcrit = Hcrit; res.FScap = FScap; res.etapas = etapas; res.dreno = dreno; res.esp = s; res.de = de; res.dw = dw; res.F = F; res.malha = e.malha === "quadrada" ? "quadrada" : "triangular";
-    res.comprimento = num(e.comprimento, null); res.params = p;
-    res.volAterro = (bc + m * H) * H; res.volRecalque = Sinf * (bc + m * H);
-    res.drenoM = dreno ? (bc + 2 * m * H) / (de * de * Math.PI / 4) * (Hs + 0.5) : 0;   /* metros de dreno por metro de aterro */
-    res.curva = [];
-    var tmax = Math.max(tFim, t90 * 1.2), i;
-    for (i = 0; i <= 60; i++) { var t = tmax * i / 60; res.curva.push([t, St(t), dreno ? Sinf * Uv(cv * Math.max(0, t - Math.min(tm, t / 2)) / (p.Hd * p.Hd)) * (tc > 0 ? Math.min(1, t / tc) : 1) + sec(t) : null]); }
-    return res;
-  }
-
-  /* ---------- 3D (cm) ---------- */
-  function cena(res) {
-    var H = res.H * 100, B = res.bc * 50, A = res.m * res.H * 100, Hs = res.Hs * 100, S = [], rot = [], ext = Math.max(400, 0.8 * (A + B)), Z = Math.max(300, B * 0.7), Xm = B + A + ext;
-    var rec = res.S * 100;
-    function pf(pts, cor, op, grupo, z0, z1) { S.push({ tipo: "perfil", pontos: pts, z0: z0 == null ? -Z : z0, z1: z1 == null ? Z : z1, grupo: grupo || "solo", cor: cor, opacidade: op }); }
-    pf([[-Xm, -Hs], [Xm, -Hs], [Xm, 0], [-Xm, 0]], "#6f7f6a", res.dreno ? 0.45 : 0.85);
-    pf([[-Xm, -Hs - 100], [Xm, -Hs - 100], [Xm, -Hs], [-Xm, -Hs]], "#8d8983", 1);
-    /* base recalcada: o aterro afunda na argila (sem exagero) */
-    var base = [], i, N = 24;
-    for (i = 0; i <= N; i++) { var x = -(B + A) + 2 * (B + A) * i / N, f = Math.abs(x) <= B ? 1 : Math.max(0, 1 - (Math.abs(x) - B) / Math.max(1, A)); base.push([x, -rec * Math.pow(f, 0.8)]); }
-    var camadas = Math.max(2, Math.min(8, Math.round(res.H / 0.5)));
-    for (i = 0; i < camadas; i++) {
-      var y0 = H * i / camadas, y1 = H * (i + 1) / camadas, w0 = B + A * (1 - y0 / H), w1 = B + A * (1 - y1 / H);
-      var pts = i === 0 ? base.concat([[w1, y1], [-w1, y1]]) : [[-w0, y0], [w0, y0], [w1, y1], [-w1, y1]];
-      pf(pts, i % 2 ? "#b88f5e" : "#c9a272", 1, "concreto");
-    }
-    if (res.na < res.Hs) pf([[-Xm, -res.na * 100 - 6], [-(B + A), -res.na * 100 - 6], [-(B + A), -res.na * 100], [-Xm, -res.na * 100]], "#2e7dd1", 0.8, "pressao");
-    if (res.na < res.Hs) pf([[B + A, -res.na * 100 - 6], [Xm, -res.na * 100 - 6], [Xm, -res.na * 100], [B + A, -res.na * 100]], "#2e7dd1", 0.8, "pressao");
-    if (res.dreno) {
-      var sx = res.esp * 100, nx = Math.min(30, Math.floor(2 * (B + A) / sx) + 1), nz = Math.min(8, Math.floor(2 * Z / sx) + 1), j;
-      for (i = 0; i < nx; i++) for (j = 0; j < nz; j++) {
-        var cx = -(nx - 1) * sx / 2 + i * sx + (res.malha === "triangular" && j % 2 ? sx / 2 : 0);
-        S.push({ tipo: "cilindro", cx: cx, cz: -(nz - 1) * sx / 2 + j * sx, r: Math.max(3, res.dw * 50), y0: -Hs, y1: 25, grupo: "pilar", cor: "#f2e9c9", opacidade: 1 });
-      }
-    }
-    var est = res.estab;
-    if (est) {
-      var pa = ES().superficie(est, 30).map(function (q) { return [q[0] * 100, q[1] * 100]; });
-      var faixa = pa.concat(pa.slice().reverse().map(function (q) { return [q[0], q[1] + 12]; }));
-      pf(faixa, "#d93025", 0.95, "pressao", Z + 2, Z + 10);
-      rot.push({ x: B + A, y: H + 130, z: Z, texto: "FS " + br(est.FS) });
-    }
-    rot.push({ x: 0, y: H + 80, z: 0, texto: "recalque " + br(res.S * 100, 0) + " cm" });   /* ⚠ o rótulo do 3D corta texto longo (~19 letras) */
-    rot.push({ x: -Xm * 0.75, y: -Hs / 2, z: Z, texto: "argila " + br(res.Hs) + " m" });
-    return { solidos: S, barras: [], cargas: [], rotulos: rot, alturaPeca: H };
-  }
-
-  /* ---------- figuras ---------- */
-  function svgTempo(res) {
-    var W = 640, alt = 300, x0 = 60, y0 = 24, w = W - x0 - 20, h = alt - y0 - 50, tmax = res.curva[res.curva.length - 1][0], smax = Math.max(res.curva[res.curva.length - 1][1], res.S) * 1.05 || 1, o = [];
-    var X = function (t) { return x0 + w * t / tmax; }, Y = function (s) { return y0 + h * s / smax; };
-    o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + alt + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
-    var i; for (i = 0; i <= 4; i++) { var s = smax * i / 4; o.push('<line x1="' + x0 + '" x2="' + (W - 20) + '" y1="' + Y(s) + '" y2="' + Y(s) + '" stroke="#dde2e8"/><text x="' + (x0 - 6) + '" y="' + (Y(s) + 4) + '" text-anchor="end">' + br(s * 100, 0) + " cm</text>"); }
-    for (i = 0; i <= 5; i++) { var t = tmax * i / 5; o.push('<text x="' + X(t) + '" y="' + (y0 + h + 16) + '" text-anchor="middle">' + br(t, tmax < 5 ? 1 : 0) + " anos</text>"); }
-    o.push('<line x1="' + X(res.tpav) + '" x2="' + X(res.tpav) + '" y1="' + y0 + '" y2="' + (y0 + h) + '" stroke="#e07b2a" stroke-dasharray="5 4"/><text x="' + (X(res.tpav) + 4) + '" y="' + (y0 + 12) + '" fill="#a35a12">pavimento</text>');
-    if (res.dreno) o.push('<polyline fill="none" stroke="#8a8f98" stroke-width="2" stroke-dasharray="6 4" points="' + res.curva.map(function (p) { return X(p[0]).toFixed(1) + "," + Y(p[2]).toFixed(1); }).join(" ") + '"/>');
-    o.push('<polyline fill="none" stroke="#1b4f8a" stroke-width="2.5" points="' + res.curva.map(function (p) { return X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1); }).join(" ") + '"/>');
-    o.push('<text x="' + x0 + '" y="' + (alt - 8) + '">recalque final ' + br(res.S * 100, 1) + " cm · 90 % em " + br(res.t90, 1) + " anos" + (res.dreno ? " · tracejado cinza: sem os drenos" : "") + "</text></svg>");
-    return o.join("");
-  }
-  function svgSecao(res) {
-    var W = 640, alt = 330, B = res.bc / 2, A = res.m * res.H, ext = Math.max(A + B, res.Hs), tot = 2 * (B + A) + ext * 1.2, kx = (W - 30) / tot, hTot = res.H + res.Hs, ky = Math.min(kx * 2, (alt - 70) / hTot);
-    var cx = 15 + (B + A + ext * 0.3) * kx, X = function (x) { return cx + x * kx; }, Y = function (y) { return 30 + (res.H - y) * ky; }, o = [];
-    o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + alt + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
-    o.push('<rect x="15" y="' + Y(0) + '" width="' + (W - 30) + '" height="' + (res.Hs * ky) + '" fill="#cfd8c6"/>');
-    o.push('<polygon points="' + [X(-B - A) + "," + Y(0), X(-B) + "," + Y(res.H), X(B) + "," + Y(res.H), X(B + A) + "," + Y(0)].join(" ") + '" fill="#d9b98c" stroke="#6b4f2f"/>');
-    if (res.na < res.Hs) o.push('<line x1="15" x2="' + (W - 15) + '" y1="' + Y(-res.na) + '" y2="' + Y(-res.na) + '" stroke="#2e7dd1" stroke-dasharray="6 4"/>');
-    if (res.dreno) { var n = Math.min(60, Math.floor(2 * (B + A) / res.esp) + 1), i; for (i = 0; i < n; i++) { var x = X(-(n - 1) * res.esp / 2 + i * res.esp); o.push('<line x1="' + x + '" x2="' + x + '" y1="' + Y(0.2) + '" y2="' + Y(-res.Hs) + '" stroke="#9a8a4a" stroke-width="1.5"/>'); } }
-    var est = res.estab;
-    if (est) {
-      var pts = ES().superficie(est, 40).map(function (q) { return X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1); });
-      o.push('<polyline points="' + pts.join(" ") + '" fill="none" stroke="#d93025" stroke-width="2.5"/>');
-      o.push('<text x="' + (W - 20) + '" y="18" text-anchor="end" fill="#a3201a">círculo crítico: FS = ' + br(est.FS) + "</text>");
-    }
-    o.push('<text x="20" y="18">aterro ' + br(res.H) + " m sobre " + br(res.Hs) + " m de argila mole</text>");
-    o.push('<text x="20" y="' + (alt - 8) + '">escala vertical diferente da horizontal</text></svg>');
-    return o.join("");
-  }
-  function figuras(res) { return [{ titulo: "Seção com o círculo crítico", svg: svgSecao(res) }, { titulo: "Recalque no eixo ao longo do tempo", svg: svgTempo(res) }]; }
-
-  var AterroMole = { VERSAO: 1, calcular: calcular, osterberg: osterberg, sigmaAterro: sigmaAterro, Uv: Uv, Uh: Uh, Fn: Fn, Utotal: Utotal, tempoPara: tempoPara, primario: primario, cena: cena, figuras: figuras };
-  global.AterroMole = AterroMole;
-  if (typeof module !== "undefined" && module.exports) module.exports = AterroMole;
+/*RA:8fda3753393b1f5e65293f6b450c1629:f6ebddc1c89c1783b3b56a21fb8d7ee3*/
+(function (a) {
+"use strict";
+var b = 10, c = Math.PI + 2;
+function d(y, z) { if (a[y]) return a[y]; if (typeof require === "function") { try { return require(z); } catch (A) { return null; } } return null; }
+function e() { return d("NativCalc", "./nativcalc.js"); }
+function f() { return d("InfContEstab", "./infcontestab.js"); }
+function g(y, z) { if (y == null || y === "") return z; var A = Number(String(y).replace(",", ".")); return isFinite(A) ? A : z; }
+function h(y, z) { if (y == null || !isFinite(y)) return "-"; return y.toFixed(z == null ? 2 : z).replace(".", ","); }
+function i(y, z, A) {
+if (!(A > 0)) return 0.5;
+var B = Math.atan(y / A), C = Math.atan((z + y) / A) - B;
+if (!(z > 1e-9)) { return (B + Math.sin(B) * Math.cos(B)) / Math.PI; }
+return (((z + y) / z) * (C + B) - (y / z) * B) / Math.PI;
+}
+function j(y, z, A, B) { return 2 * y * i(z, A, B); }
+function k(y) {
+if (!(y > 0)) return 0;
+if (y < 0.05) return Math.sqrt(4 * y / Math.PI);
+var z = 0, A;
+for (A = 0; A < 60; A++) { var B = Math.PI / 2 * (2 * A + 1), C = 2 / (B * B) * Math.exp(-B * B * y); z += C; if (C < 1e-10) break; }
+return Math.min(1, Math.max(0, 1 - z));
+}
+function l(y, z, A) {
+if (z > 1 && A > 1) return Math.log(y / z) + A * Math.log(z) - 0.75;
+return y * y / (y * y - 1) * Math.log(y) - (3 * y * y - 1) / (4 * y * y);
+}
+function m(y, z, A, B) { return y > 0 ? 1 - Math.exp(-8 * z * y / (A * A) / B) : 0; }
+function n(y, z) {
+var A = k(z.cv * y / (z.Hd * z.Hd));
+if (!z.dreno) return A;
+return 1 - (1 - A) * (1 - m(y, z.ch, z.de, z.F));
+}
+function o(y, z) {
+var A = 0, B = 1, C;
+while (n(B, z) < y && B < 1e5) B *= 2;
+for (C = 0; C < 80; C++) { var D = (A + B) / 2; if (n(D, z) < y) A = D; else B = D; }
+return B;
+}
+function p(y, z) {
+var A = Math.max(2, Math.ceil(y.Hs / 0.5)), B = y.Hs / A, C = 0, D = [], E;
+for (E = 0; E < A; E++) {
+var F = (E + 0.5) * B, G = y.gsat * F - b * Math.max(0, F - y.na), H = j(z, y.b, y.a, F);
+var I = y.sp != null ? Math.max(G, y.sp) : (y.ocr != null ? Math.max(1, y.ocr) * G : G), J = G + H, K;
+if (J <= I) K = y.Cr * Math.log(J / G) / Math.LN10;
+else K = (I > G ? y.Cr * Math.log(I / G) / Math.LN10 : 0) + y.Cc * Math.log(J / I) / Math.LN10;
+var L = K * B / (1 + y.e0);
+C += L; D.push({ z: F, s0: G, ds: H, sp: I, dh: L });
+}
+return { S: C, fatias: D };
+}
+function q(y, z) { return y.su0 + y.suk * z; }
+function r(y, z, A, B, C) {
+var D = f(); if (!D) return null;
+var E = y.bc / 2, F = y.m * z, G = Math.max(2.5 * (F + y.Hs), 3 * z);
+var H = [0, z, E, z, E + F, 0, E + F + G, 0];
+var I = [{ nome: "aterro", topo: null, gamma: y.ga, gsat: y.ga, c: y.ca, phi: y.fa }];
+var J = Math.max(2, Math.min(8, Math.ceil(y.Hs / 1.5))), K = y.Hs / J, L;
+for (L = 0; L < J; L++) I.push({ nome: "argila " + (L + 1), topo: -L * K, gamma: y.gsat, gsat: y.gsat, c: y.mu * q(y, (L + 0.5) * K) + (C || 0), phi: 0 });
+var M = D.modelo({ perfil: H, camadas: I, fundo: -y.Hs, trinca: "auto", sobrecarga: B > 0 ? [{ q: B, x0: 0, x1: E }] : [] });
+var N = D.buscar(M, "bishop", { malha: { x0: E * 0.5, x1: E + F + Math.max(z, y.Hs), nx: 16, ny: 12, y0: z + 0.2 * z + 0.3, y1: z + 2.5 * (z + y.Hs) }, nRaios: 16 });
+if (N && N.ok) N.perfil = H;
+return N;
+}
+function s(y) {
+y = y || {};
+var z = function (Sa) { return { ok: false, motivo: Sa }; };
+if (!e()) return z("módulos de cálculo não carregados");
+var A = g(y.H, NaN), B = g(y.crista, NaN), C = g(y.talude, NaN), D = g(y.gamaAterro, NaN), E = g(y.cAterro, 0), F = g(y.phiAterro, NaN);
+var G = g(y.Hs, NaN), H = g(y.na, NaN), I = g(y.gsat, NaN), J = g(y.e0, NaN), K = g(y.Cc, NaN), L = g(y.Cr, NaN), M = g(y.sp, null), N = g(y.ocr, null);
+var O = g(y.cv, NaN), P = g(y.ch, null), Q = !!y.duplaDrenagem, R = g(y.su, NaN), S = g(y.suk, 0), T = g(y.mu, NaN);
+var U = g(y.q, 20), V = g(y.qc, 10), W = g(y.tc, NaN) / 12, X = g(y.tpav, NaN) / 12, Y = g(y.anos, 10), Z = g(y.adm, null), _ = g(y.Ca, null);
+if (!(A > 0 && A <= 40)) return z("Informe a altura do aterro (m).");
+if (!(B > 0)) return z("Informe a largura da plataforma no topo (m).");
+if (!(C >= 0)) return z("Informe o talude do aterro (metros na horizontal para 1 na vertical).");
+if (!(D > 10 && D < 30)) return z("Informe o peso específico do aterro (kN/m³).");
+if (!(F >= 0 && F < 60)) return z("Informe o ângulo de atrito do aterro (°).");
+if (!(G > 0 && G <= 60)) return z("Informe a espessura da camada mole (m).");
+if (!(H >= 0)) return z("Informe a profundidade do nível d'água (m).");
+if (!(I > 10 && I < 25)) return z("Informe o peso específico saturado da argila (kN/m³).");
+if (!(J > 0)) return z("Informe o índice de vazios inicial e0.");
+if (!(K > 0 && L > 0 && L <= K)) return z("Informe Cc e Cr do ensaio de adensamento (Cr menor ou igual a Cc).");
+if (!(O > 0)) return z("Informe o coeficiente de adensamento vertical cv (m²/ano).");
+if (!(R > 0)) return z("Informe a resistência não drenada Su no topo da argila (kPa).");
+if (!(T > 0 && T <= 1.3)) return z("Informe o fator de correção de Bjerrum μ para o Su (o DNIT 381/2022 manda aplicar ao Su da palheta; use 1 se o Su já for corrigido).");
+if (!(W >= 0)) return z("Informe o tempo de construção do aterro (meses).");
+if (!(X >= W)) return z("A pavimentação não pode ser antes do fim do aterro.");
+var $ = !!y.dreno, aa = null, ba = null, ca = null, da = null, ea = null;
+if ($) {
+da = g(y.esp, NaN);
+var fa = g(y.drenoL, NaN), ga = g(y.drenoE, NaN), ha = g(y.drenoD, null);
+ca = ha > 0 ? ha / 1000 : (fa > 0 && ga > 0 ? 2 * (fa + ga) / 1000 / Math.PI : null);
+if (!(da > 0)) return z("Informe o espaçamento dos drenos (m).");
+if (!(ca > 0)) return z("Informe o diâmetro do dreno de areia, ou a largura e a espessura do geodreno (mm).");
+if (!(P > 0)) return z("Com drenos, informe o coeficiente de adensamento horizontal ch (m²/ano).");
+aa = (y.malha === "quadrada" ? 1.13 : 1.05) * da; ea = aa / ca;
+if (!(ea > 3)) return z("Os drenos estão tão próximos que a fórmula não vale: aumente o espaçamento.");
+ba = l(ea, g(y.ds, null), g(y.kr, null));
+}
+var ia = { b: B / 2, a: C * A, bc: B, m: C, ga: D, ca: E, fa: F, Hs: G, na: H, gsat: I, e0: J, Cc: K, Cr: L, sp: M, ocr: N,
+cv: O, ch: P, Hd: Q ? G / 2 : G, dreno: $, de: aa, F: ba, su0: R, suk: S, mu: T };
+var ja = D * A, ka = p(ia, ja), la = ka.S;
+var ma = W / 2, na = function (Sa) { return n(Math.max(0, Sa - Math.min(ma, Sa / 2)), ia); };
+var oa = ma + o(0.95, ia);
+var pa = function (Sa) { return _ > 0 && Sa > oa ? _ / (1 + J) * G * Math.log(Sa / oa) / Math.LN10 : 0; };
+var qa = function (Sa) { return la * na(Sa) * (W > 0 ? Math.min(1, Sa / W) : 1) + pa(Sa); };
+var ra = X + Y, sa = qa(ra) - qa(X);
+var ta = ma + o(0.9, ia);
+var ua = ja, va = r(ia, A, U, V, 0);
+var wa = Math.min(G, Math.max(0.5, G / 3)), xa = T * q(ia, Math.min(G / 2, wa));
+var ya = c * T * R / D, za = c * xa / (ja + V);
+var Aa = va && va.ok ? va : null;
+var Ba = [], Ca = g(y.ganho, null), Da = g(y.Ualvo, 80) / 100, Ea = g(y.fsConstr, 1.3);
+var Fa = I * wa - b * Math.max(0, wa - H), Ga = M != null ? Math.max(Fa, M) : (N != null ? Math.max(1, N) * Fa : Fa);
+if (Ca > 0 && Da > 0 && Da < 1) {
+var Ha = 0, Ia = 0, Ja;
+for (Ja = 1; Ja <= 8 && Ha < A - 1e-6; Ja++) {
+var Ka = c * (T * R + Ia) / (Ea * D) - V / D;
+var La = Math.min(A, Math.floor(Ka * 20 + 1e-9) / 20);
+if (!(La > Ha + 0.05)) break;
+Ha = La;
+var Ma = Ha < A - 1e-6 ? o(Da, ia) * 12 : 0;
+Ba.push({ n: Ja, H: Ha, su: T * R + Ia, meses: Ma });
+Ia = Ca * Math.max(0, Fa + Da * j(D * Ha, ia.b, C * Ha, wa) - Ga);
+}
+if (Ha < A - 1e-6) { Ba.falta = A - Ha; Ba.semGanho = Ba.length > 0 && !(Ia > 0); }
+}
+var Na = e().novo("aterromole");
+Na.premissa("Aterro", "H = " + h(A) + " m, topo " + h(B) + " m, talude 1:" + h(C, 1) + ", γ = " + h(D, 1) + " kN/m³, φ' = " + h(F, 0) + "°", "projetista");
+Na.premissa("Camada mole", h(G) + " m, γsat = " + h(I, 1) + " kN/m³, nível d'água a " + h(H) + " m; e0 = " + h(J) + ", Cc = " + h(K, 3) + ", Cr = " + h(L, 3) + (M != null ? ", σ'p = " + h(M, 0) + " kPa" : (N != null ? ", OCR = " + h(N) : ", normalmente adensada")), "ensaios");
+Na.premissa("Resistência não drenada", "Su = " + h(R, 1) + " kPa no topo" + (S ? " + " + h(S, 2) + " kPa/m" : "") + ", μ = " + h(T), "palheta / piezocone");
+Na.premissa("Adensamento", "cv = " + h(O) + " m²/ano, drenagem " + (Q ? "pelas duas faces" : "só pelo topo") + ($ ? "; drenos a cada " + h(da) + " m em malha " + (y.malha === "quadrada" ? "quadrada" : "triangular") + " (de = " + h(aa) + " m, n = " + h(ea, 1) + ", F = " + h(ba) + "), ch = " + h(P) + " m²/ano" : "; sem drenos"), "ensaios / projetista");
+Na.premissa("Prazos", "aterro em " + h(W * 12, 0) + " meses, pavimento aos " + h(X * 12, 0) + " meses, horizonte " + h(Y, 0) + " anos", "projetista");
+Na.premissa("Sobrecarga", h(V, 0) + " kPa na construção e " + h(U, 0) + " kPa na operação", "DNIT 381/2022-PRO, item 4.3.4");
+if (Z > 0) Na.ver("Recalque depois de pavimentar (" + h(Y, 0) + " anos) ≤ admissível", sa * 100, Z, "cm", { norma: "DNIT 381/2022-PRO", item: "4.4.2" });
+else Na.pendencia("Informe o recalque admissível depois de pavimentar. DNIT 381/2022, Classe I, longitudinal: 2 cm em 10 anos e 5 cm em 25 anos.");
+if (Aa) {
+Na.ver("Ruptura no final de construção (círculo crítico, Bishop): FS ≥ 1,3", 1.3, Aa.FS, "", { norma: "DNIT 381/2022-PRO", item: "4.3.2", obs: "aterro em uma etapa só, sem ganho de resistência" });
+Na.premissa("Trinca de tração no aterro", f().textoTrinca("", Aa), "Rankine");
+(Aa.avisos || []).forEach(function (Sa) { Na.aviso(Sa); });
+} else Na.pendencia("Círculo crítico não encontrado: confira os dados da argila e do aterro.");
+Na.ver("Capacidade de carga da argila, (π+2)·Su/(γH + q): FS ≥ 1,3", 1.3, za, "", { soAviso: true, obs: "conferência simplificada com o Su a " + h(Math.min(G / 2, wa), 1) + " m" });
+Na.pendencia("Longo prazo (tensões efetivas, FS ≥ 1,5), ruptura de extremidade e deslocamentos laterais não calculados.");
+if (Ba.semGanho) Na.aviso("Etapas: a primeira altura não passa da tensão de pré-adensamento (σ'p), então a argila não ganha resistência ao esperar e não há segunda etapa.");
+if (!(_ > 0)) Na.pendencia("Recalque secundário não calculado: informe Cα do ensaio.");
+if ($ && !(g(y.ds, null) > 1 && g(y.kr, null) > 1)) Na.pendencia("Drenos sem amolgamento (ds/dw e kh/ks): o adensamento real tende a ser mais lento.");
+if (!(M != null || N != null)) Na.aviso("Sem σ'p nem OCR: a argila foi tratada como normalmente adensada (recalque maior).");
+Na.aviso("O recalque é no eixo, com a carga do aterro na altura final; o volume extra para compensar o recalque não entra no cálculo da tensão.");
+var Oa = Na.fechar();
+Oa.nome = "Aterro sobre solo mole";
+Oa.H = A; Oa.bc = B; Oa.m = C; Oa.Hs = G; Oa.na = H; Oa.S = la; Oa.fatias = ka.fatias; Oa.qa = ja; Oa.residual = sa; Oa.tpav = X; Oa.anos = Y; Oa.tc = W; Oa.t90 = ta;
+Oa.Upav = na(X); Oa.estab = Aa; Oa.Hcrit = ya; Oa.FScap = za; Oa.etapas = Ba; Oa.dreno = $; Oa.esp = da; Oa.de = aa; Oa.dw = ca; Oa.F = ba; Oa.malha = y.malha === "quadrada" ? "quadrada" : "triangular";
+Oa.comprimento = g(y.comprimento, null); Oa.params = ia;
+Oa.volAterro = (B + C * A) * A; Oa.volRecalque = la * (B + C * A);
+Oa.drenoM = $ ? (B + 2 * C * A) / (aa * aa * Math.PI / 4) * (G + 0.5) : 0;
+Oa.curva = [];
+var Pa = Math.max(ra, ta * 1.2), Qa;
+for (Qa = 0; Qa <= 60; Qa++) { var Ra = Pa * Qa / 60; Oa.curva.push([Ra, qa(Ra), $ ? la * k(O * Math.max(0, Ra - Math.min(ma, Ra / 2)) / (ia.Hd * ia.Hd)) * (W > 0 ? Math.min(1, Ra / W) : 1) + pa(Ra) : null]); }
+return Oa;
+}
+function t(y) {
+var z = y.H * 100, A = y.bc * 50, B = y.m * y.H * 100, C = y.Hs * 100, D = [], E = [], F = Math.max(400, 0.8 * (B + A)), G = Math.max(300, A * 0.7), H = A + B + F;
+var I = y.S * 100;
+function J(ba, ca, da, ea, fa, ga) { D.push({ tipo: "perfil", pontos: ba, z0: fa == null ? -G : fa, z1: ga == null ? G : ga, grupo: ea || "solo", cor: ca, opacidade: da }); }
+J([[-H, -C], [H, -C], [H, 0], [-H, 0]], "#6f7f6a", y.dreno ? 0.45 : 0.85);
+J([[-H, -C - 100], [H, -C - 100], [H, -C], [-H, -C]], "#8d8983", 1);
+var K = [], L, M = 24;
+for (L = 0; L <= M; L++) { var N = -(A + B) + 2 * (A + B) * L / M, O = Math.abs(N) <= A ? 1 : Math.max(0, 1 - (Math.abs(N) - A) / Math.max(1, B)); K.push([N, -I * Math.pow(O, 0.8)]); }
+var P = Math.max(2, Math.min(8, Math.round(y.H / 0.5)));
+for (L = 0; L < P; L++) {
+var Q = z * L / P, R = z * (L + 1) / P, S = A + B * (1 - Q / z), T = A + B * (1 - R / z);
+var U = L === 0 ? K.concat([[T, R], [-T, R]]) : [[-S, Q], [S, Q], [T, R], [-T, R]];
+J(U, L % 2 ? "#b88f5e" : "#c9a272", 1, "concreto");
+}
+if (y.na < y.Hs) J([[-H, -y.na * 100 - 6], [-(A + B), -y.na * 100 - 6], [-(A + B), -y.na * 100], [-H, -y.na * 100]], "#2e7dd1", 0.8, "pressao");
+if (y.na < y.Hs) J([[A + B, -y.na * 100 - 6], [H, -y.na * 100 - 6], [H, -y.na * 100], [A + B, -y.na * 100]], "#2e7dd1", 0.8, "pressao");
+if (y.dreno) {
+var V = y.esp * 100, W = Math.min(30, Math.floor(2 * (A + B) / V) + 1), X = Math.min(8, Math.floor(2 * G / V) + 1), Y;
+for (L = 0; L < W; L++) for (Y = 0; Y < X; Y++) {
+var Z = -(W - 1) * V / 2 + L * V + (y.malha === "triangular" && Y % 2 ? V / 2 : 0);
+D.push({ tipo: "cilindro", cx: Z, cz: -(X - 1) * V / 2 + Y * V, r: Math.max(3, y.dw * 50), y0: -C, y1: 25, grupo: "pilar", cor: "#f2e9c9", opacidade: 1 });
+}
+}
+var _ = y.estab;
+if (_) {
+var $ = f().superficie(_, 30).map(function (ba) { return [ba[0] * 100, ba[1] * 100]; });
+var aa = $.concat($.slice().reverse().map(function (ba) { return [ba[0], ba[1] + 12]; }));
+J(aa, "#d93025", 0.95, "pressao", G + 2, G + 10);
+E.push({ x: A + B, y: z + 130, z: G, texto: "FS " + h(_.FS) });
+}
+E.push({ x: 0, y: z + 80, z: 0, texto: "recalque " + h(y.S * 100, 0) + " cm" });
+E.push({ x: -H * 0.75, y: -C / 2, z: G, texto: "argila " + h(y.Hs) + " m" });
+return { solidos: D, barras: [], cargas: [], rotulos: E, alturaPeca: z };
+}
+function u(y) {
+var z = 640, A = 300, B = 60, C = 24, D = z - B - 20, E = A - C - 50, F = y.curva[y.curva.length - 1][0], G = Math.max(y.curva[y.curva.length - 1][1], y.S) * 1.05 || 1, H = [];
+var I = function (N) { return B + D * N / F; }, J = function (N) { return C + E * N / G; };
+H.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + z + " " + A + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
+var K; for (K = 0; K <= 4; K++) { var L = G * K / 4; H.push('<line x1="' + B + '" x2="' + (z - 20) + '" y1="' + J(L) + '" y2="' + J(L) + '" stroke="#dde2e8"/><text x="' + (B - 6) + '" y="' + (J(L) + 4) + '" text-anchor="end">' + h(L * 100, 0) + " cm</text>"); }
+for (K = 0; K <= 5; K++) { var M = F * K / 5; H.push('<text x="' + I(M) + '" y="' + (C + E + 16) + '" text-anchor="middle">' + h(M, F < 5 ? 1 : 0) + " anos</text>"); }
+H.push('<line x1="' + I(y.tpav) + '" x2="' + I(y.tpav) + '" y1="' + C + '" y2="' + (C + E) + '" stroke="#e07b2a" stroke-dasharray="5 4"/><text x="' + (I(y.tpav) + 4) + '" y="' + (C + 12) + '" fill="#a35a12">pavimento</text>');
+if (y.dreno) H.push('<polyline fill="none" stroke="#8a8f98" stroke-width="2" stroke-dasharray="6 4" points="' + y.curva.map(function (N) { return I(N[0]).toFixed(1) + "," + J(N[2]).toFixed(1); }).join(" ") + '"/>');
+H.push('<polyline fill="none" stroke="#1b4f8a" stroke-width="2.5" points="' + y.curva.map(function (N) { return I(N[0]).toFixed(1) + "," + J(N[1]).toFixed(1); }).join(" ") + '"/>');
+H.push('<text x="' + B + '" y="' + (A - 8) + '">recalque final ' + h(y.S * 100, 1) + " cm · 90 % em " + h(y.t90, 1) + " anos" + (y.dreno ? " · tracejado cinza: sem os drenos" : "") + "</text></svg>");
+return H.join("");
+}
+function v(y) {
+var z = 640, A = 330, B = y.bc / 2, C = y.m * y.H, D = Math.max(C + B, y.Hs), E = 2 * (B + C) + D * 1.2, F = (z - 30) / E, G = y.H + y.Hs, H = Math.min(F * 2, (A - 70) / G);
+var I = 15 + (B + C + D * 0.3) * F, J = function (R) { return I + R * F; }, K = function (R) { return 30 + (y.H - R) * H; }, L = [];
+L.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + z + " " + A + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
+L.push('<rect x="15" y="' + K(0) + '" width="' + (z - 30) + '" height="' + (y.Hs * H) + '" fill="#cfd8c6"/>');
+L.push('<polygon points="' + [J(-B - C) + "," + K(0), J(-B) + "," + K(y.H), J(B) + "," + K(y.H), J(B + C) + "," + K(0)].join(" ") + '" fill="#d9b98c" stroke="#6b4f2f"/>');
+if (y.na < y.Hs) L.push('<line x1="15" x2="' + (z - 15) + '" y1="' + K(-y.na) + '" y2="' + K(-y.na) + '" stroke="#2e7dd1" stroke-dasharray="6 4"/>');
+if (y.dreno) { var M = Math.min(60, Math.floor(2 * (B + C) / y.esp) + 1), N; for (N = 0; N < M; N++) { var O = J(-(M - 1) * y.esp / 2 + N * y.esp); L.push('<line x1="' + O + '" x2="' + O + '" y1="' + K(0.2) + '" y2="' + K(-y.Hs) + '" stroke="#9a8a4a" stroke-width="1.5"/>'); } }
+var P = y.estab;
+if (P) {
+var Q = f().superficie(P, 40).map(function (R) { return J(R[0]).toFixed(1) + "," + K(R[1]).toFixed(1); });
+L.push('<polyline points="' + Q.join(" ") + '" fill="none" stroke="#d93025" stroke-width="2.5"/>');
+L.push('<text x="' + (z - 20) + '" y="18" text-anchor="end" fill="#a3201a">círculo crítico: FS = ' + h(P.FS) + "</text>");
+}
+L.push('<text x="20" y="18">aterro ' + h(y.H) + " m sobre " + h(y.Hs) + " m de argila mole</text>");
+L.push('<text x="20" y="' + (A - 8) + '">escala vertical diferente da horizontal</text></svg>');
+return L.join("");
+}
+function w(y) { return [{ titulo: "Seção com o círculo crítico", svg: v(y) }, { titulo: "Recalque no eixo ao longo do tempo", svg: u(y) }]; }
+var x = { VERSAO: 1, calcular: s, osterberg: i, sigmaAterro: j, Uv: k, Uh: m, Fn: l, Utotal: n, tempoPara: o, primario: p, cena: t, figuras: w };
+a.AterroMole = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

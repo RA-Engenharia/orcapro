@@ -1,162 +1,130 @@
-/* =====================================================================
- * hidvistacalc.js — VISTA DE CÁLCULO do hidrossanitário: a situação de CADA TUBO (motor PURO, ES5, Node-testável).
- * Pedido do Rogério (26/12/2026): "uma vista que vai chamar vista de cálculo (…) os tubos que não estiver passando em vermelho,
- * os que estiver passando em verde, os que estiver em amarelo porque está no limite".
- *
- *   HidVistaCalc.classificar({ resultado, estado, avaliarFam, rede? }) → {
- *       trechos: { id: { estado:"passa"|"limite"|"falha"|"sem", sistema, motivos:[texto], pm_kpa, pj_kpa, v_ms } },
- *       cores: { id: hex }, contagem: { passa, limite, falha, sem }, pontos: [ponto da pressão, js/hidpressaocores.js] }
- *   HidVistaCalc.pintar2D(dados, estilos, C) → { dados, estilos }     (cópias; o desenho da folha fica intacto)
- *
- * NÃO CALCULA NADA: lê o resultado do js/hiddimensionar.js (que tem as normas) e as cores de pressão do js/hidpressaocores.js.
- *   vermelho  o cálculo reprovou alguma verificação deste tubo (ou a pressão do aparelho ligado nele)
- *   amarelo   passou usando mais de 90 % do limite, ou com a pressão a menos de 25 % acima da mínima (a faixa do HidPressaoCores)
- *   verde     passou com folga
- *   cinza     ainda não verificado, com o motivo. ⚠ NUNCA verde por falta de conta.
- * O tubo sem vazão de consumo (extravasor, limpeza) não tem pressão a verificar: cinza, com esse motivo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function PC() { return dep("HidPressaoCores", "./hidpressaocores.js"); }
-  function BI() { return dep("BimInst", "./biminst.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-
-  var SISTEMAS = ["agua_fria", "agua_quente", "esgoto", "pluvial"];
-  var DO_HIDRO = { agua_fria: 1, agua_quente: 1, esgoto: 1, ventilacao: 1, pluvial: 1 };   /* eletroduto, gás e piscina têm cálculo próprio: ficam fora da contagem */
-  var AGUA = { agua_fria: 1, agua_quente: 1 };
-  var PESO = { passa: 0, sem: 1, limite: 2, falha: 3 };        // hid:ok ordem de gravidade
-  var USO_LIMITE = 0.90;                                       // hid:ok decisão RA (cabeçalho): acima de 90 % do limite = "no limite"
-  /* exigências de MÍNIMO CONSTRUTIVO: cumprir exatamente (caimento de 2 %, DN pedido) é o projeto normal, não é "raspando" */
-  var SEM_FAIXA = /declividade|aclive|^DN |DN da|di[âa]metro|terminal|ventilador ≥|inspe[çc][ãa]o/i;
-  /* o tubo que não leva água a ninguém: o motivo diz o que ele é, em vez de "ligue as duas pontas" */
-  function semConsumo(t) {
-    var s = String((t && t.saidaLivre) || ""), p = String((t && t.barParte) || "");
-    if (/ventila/i.test(s + p)) return "ventilação da caixa ou do barrilete: não leva água, não há pressão a verificar";
-    if (p === "alimentacao") return "entrada da caixa pela rua: a conta é a do alimentador predial, no memorial";
-    if (/extravasor|limpeza/i.test(s + p)) return "extravasor ou limpeza da caixa: não há pressão de uso a verificar";
-    return t && t.sistema === "agua_fria" && t.material === "pvc_descarga" ? "tubo de descarga da bacia: verificado junto com a válvula" : null;
-  }
-  var DE_PRESSAO = { verde: "passa", amarelo: "limite", vermelho: "falha" };
-
-  function hex() { var H = PC() ? PC().HEX : {}; return { passa: H.verde, limite: H.amarelo, falha: H.vermelho, sem: H.pendente }; }
-  function fmt(v) { v = num(v, null); return v == null ? "" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }   // hid:ok formatação
-  function frase(v) {
-    var s = String(v.nome || "verificação"), u = v.unidade ? " " + v.unidade : "";
-    if (num(v.valor, null) != null && num(v.limite, null) != null) s += ": " + fmt(v.valor) + u + " (limite " + fmt(v.limite) + u + ")";
-    return s;
-  }
-
-  function classificar(o) {
-    o = o || {};
-    var R = o.resultado, est = o.estado || {}, HX = hex(), out = { trechos: {}, cores: {}, contagem: { passa: 0, limite: 0, falha: 0, sem: 0 }, pontos: [], geral: [] }, geralDe = {};
-    var lista = arr(est.instalacoes && est.instalacoes.trechos).filter(function (t) { return t && DO_HIDRO[t.sistema]; }), doModelo = {};
-    lista.forEach(function (t) { if (t && t.id != null) doModelo[String(t.id)] = t; });
-    function T(id) { return out.trechos[id] || (out.trechos[id] = { estado: null, sistema: doModelo[id] ? doModelo[id].sistema : null, motivos: [], pm_kpa: null, pj_kpa: null, v_ms: null }); }
-    function sobe(id, e, motivo) {
-      id = String(id); if (!doModelo[id] || !e) return;
-      var t = T(id);
-      if (t.estado == null || PESO[e] > PESO[t.estado]) { t.estado = e; t.motivos = []; }
-      if (motivo && t.estado === e && t.motivos.indexOf(motivo) < 0) t.motivos.push(motivo);
-    }
-
-    if (R && R.sistemas) {
-      var rede = o.rede || null, doAparelho = {};
-      if (!rede && BI()) { try { rede = BI().rede(est, o.avaliarFam); } catch (e) { rede = null; } }
-      arr(rede && rede.ligacoes).forEach(function (l) {
-        if (!l || l.trecho == null) return;
-        [l.famInst, l.alvo].forEach(function (k) { if (k != null) (doAparelho[String(k)] = doAparelho[String(k)] || []).push(String(l.trecho)); });
-      });
-
-      /* 1) o que o cálculo disse do próprio tubo */
-      SISTEMAS.forEach(function (s) {
-        var S = R.sistemas[s]; if (!S) return;
-        /* a rede inteira parou (ex.: água fria sem caixa ligada): o motivo de verdade, uma vez só, e não "ligue as duas pontas" em cada tubo */
-        if (!arr(S.trechos).length) arr(S.avisos).forEach(function (a) { if (!geralDe[s] && a && a.gravidade === "erro" && !arr(a.elementos).length && lista.some(function (t) { return t.sistema === s; })) { geralDe[s] = String(a.texto || ""); out.geral.push({ sistema: s, texto: geralDe[s] }); } });
-        arr(S.trechos).concat(arr(S.ventilacao)).forEach(function (t) {
-          if (!t || t.id == null || !doModelo[String(t.id)]) return;
-          var x = T(String(t.id));
-          x.pm_kpa = num(t.pressaoMontante_kpa, null); x.pj_kpa = num(t.pressaoJusante_kpa, null); x.v_ms = num(t.velocidade_ms, null);
-          if (t.status === "reprovado") sobe(t.id, "falha", null);
-          else if (t.status === "ok") sobe(t.id, "passa", null);
-          else sobe(t.id, "sem", arr(t.pendencias).length ? "falta dado para verificar: " + arr(t.pendencias).slice(0, 2).join(", ") : "ainda não verificado");   // hid:ok quantas pendências cabem na frase
-        });
-        /* 2) a pressão, nos dois sistemas de água: a mesma cor do painel do dimensionamento */
-        if (AGUA[s] && PC()) {
-          var m = PC().mapa(S, est, o.avaliarFam, rede);
-          arr(m.pontos).forEach(function (p) { out.pontos.push(p); });
-          var porAp = {}; arr(m.pontos).forEach(function (p) { porAp[String(p.famInst)] = p; });
-          Object.keys(m.trechos).forEach(function (id) {
-            var e = DE_PRESSAO[m.trechos[id]]; if (!e || !doModelo[id] || doModelo[id].sistema !== s) return;
-            var mot = null;
-            Object.keys(porAp).forEach(function (f) { if (!mot && DE_PRESSAO[porAp[f].cor] === e && arr(doAparelho[f]).indexOf(id) >= 0) mot = "pressão no aparelho: " + porAp[f].motivo; });
-            sobe(id, e, e === "passa" ? null : (mot || "pressão no tubo: " + fmt(T(id).pj_kpa) + " kPa (mínima da rede " + fmt(m.limites.redeMin) + " kPa)"));
-          });
-          arr(S.trechos).forEach(function (t) {
-            if (t && t.id != null && doModelo[String(t.id)] && !(num(t.vazao_ls, 0) > 0)) { var x = T(String(t.id)); if (x.estado !== "falha") { x.estado = "sem"; x.motivos = [semConsumo(doModelo[String(t.id)]) || "nenhum aparelho com vazão conhecida depois deste tubo: não há pressão a verificar"]; } }
-          });
-        }
-      });
-
-      /* 3) as verificações: a que aponta o tubo, ou o aparelho/peça ligado nele, só no MESMO sistema */
-      arr(R.verificacoes).forEach(function (v) {
-        if (!v || v.alvo == null || !v.sistema) return;
-        var k = String(v.alvo), alvos = doModelo[k] ? [k] : arr(doAparelho[k]), eta = num(v.eta, null), e = null, m = frase(v);
-        if (v.status === "reprovado") e = "falha";
-        else if (v.status === "pendente") { e = "sem"; m = "não verificado: " + String(v.nome || ""); }
-        else if (eta != null && eta > USO_LIMITE && eta <= 1 && v.unidade !== "mm" && !SEM_FAIXA.test(String(v.nome || "")) && !/press[ãa]o din[âa]mica/i.test(String(v.nome || ""))) e = "limite";   /* a dinâmica já tem faixa própria */
-        if (!e) return;
-        alvos.forEach(function (id) {
-          if (!doModelo[id] || !mesmoSistema(v.sistema, doModelo[id].sistema)) return;
-          if (e === "falha" && /press[ãa]o din[âa]mica no ponto/i.test(String(v.nome || "")) && out.trechos[id] && out.trechos[id].motivos.some(function (q) { return /^pressão no aparelho/.test(q); })) return;   /* já dito, com o nome certo */
-          if (e === "sem" && out.trechos[id] && out.trechos[id].estado) { if (out.trechos[id].estado === "passa") sobe(id, "sem", m); return; }
-          sobe(id, e, m);
-        });
-      });
-      arr(R.avisos).forEach(function (a) {
-        if (!a || a.gravidade !== "erro") return;
-        arr(a.elementos).forEach(function (id) { if (doModelo[String(id)] && (!a.sistema || mesmoSistema(a.sistema, doModelo[String(id)].sistema))) {
-          var x = out.trechos[id]; if (x && x.estado === "falha" && x.motivos.length) return;   /* a verificação já disse, com o número */
-          sobe(id, "falha", String(a.texto || "").replace(/^trecho \S+:\s*/i, "").replace(/\s*\(trecho travado\)/i, "").slice(0, 200));   // hid:ok tamanho da frase
-        } });
-      });
-    }
-
-    lista.forEach(function (t) {
-      if (!t || t.id == null) return;
-      var x = T(String(t.id));
-      if (x.estado == null) { x.estado = "sem"; x.motivos = [R ? semConsumo(t) || geralDe[t.sistema] || "este tubo não entrou no cálculo (ligue as duas pontas)" : "o projeto ainda não foi calculado"]; }
-      if (x.estado === "falha" && !x.motivos.length) x.motivos.push("o cálculo reprovou este tubo (veja o memorial)");
-      out.cores[String(t.id)] = HX[x.estado]; out.contagem[x.estado]++;
-    });
-    return out;
-  }
-  function mesmoSistema(a, b) { return a === b || (a === "esgoto" && b === "ventilacao") || (a === "ventilacao" && b === "esgoto"); }
-
-  /* PLANTA: só o tubo (e a conexão, pela cor do tubo dela) muda de cor; a chave nova mantém o "|inst:" para seguir desenhado por cima da parede. */
-  function pintar2D(dados, estilos, C) {
-    var d = dados || {}, est = {}, out = {}, HX = hex(), cores = (C && C.trechos) || {};
-    Object.keys(estilos || {}).forEach(function (k) { est[k] = estilos[k]; });
-    Object.keys(d).forEach(function (k) { out[k] = d[k]; });
-    function idDe(u) { u = String(u == null ? "" : u); return u.indexOf("edit:") === 0 ? u.slice(5) : u; }   // hid:ok tamanho do prefixo "edit:"
-    function chave(u, k) {
-      var c = cores[idDe(u)]; if (!c || !k) return k;
-      var nova = String(k).replace("|inst:", "|vc" + c.estado + "|inst:"); if (nova === k) nova = k + "|vc" + c.estado;
-      if (!est[nova]) {
-        var b = est[k] || est._ || {}, s = {}; Object.keys(b).forEach(function (q) { s[q] = b[q]; });
-        s.cor = HX[c.estado]; s.meioTom = false; if (s.preench && s.preench !== "vazio") { s.preench = "solido"; s.corPreench = HX[c.estado]; s.corCat = HX[c.estado]; }
-        est[nova] = s;
-      }
-      return nova;
-    }
-    out.cortes = arr(d.cortes).map(function (c) { var k = chave(c && c.u, c && c.k); if (!c || k === c.k) return c; var n = {}; Object.keys(c).forEach(function (q) { n[q] = c[q]; }); n.k = k; return n; });
-    var ud = arr(d.linhasUd); if (d.linhasK) out.linhasK = arr(d.linhasK).map(function (k, i) { return chave(ud[i] && ud[i].u, k); });
-    return { dados: out, estilos: est };
-  }
-
-  var HidVistaCalc = { classificar: classificar, pintar2D: pintar2D, HEX: hex, USO_LIMITE: USO_LIMITE,
-    ROTULO: { passa: "Passa", limite: "No limite", falha: "Não passa", sem: "Não verificado" } };
-  if (typeof module !== "undefined" && module.exports) module.exports = HidVistaCalc;
-  global.HidVistaCalc = HidVistaCalc;
+/*RA:a2738585a07c1a6dea2b9da84a28fc2c:b20a31c30b4fcc2c0483b004a6135d08*/
+(function (a) {
+"use strict";
+function b(v, w) { if (a[v]) return a[v]; if (typeof require === "function") { try { return require(w); } catch (x) {} } return null; }
+function c() { return b("HidPressaoCores", "./hidpressaocores.js"); }
+function d() { return b("BimInst", "./biminst.js"); }
+function e(v) { return Array.isArray(v) ? v : []; }
+function f(v, w) { if (v === null || v === undefined || v === "") return w; var x = Number(v); return isFinite(x) ? x : w; }
+var g = ["agua_fria", "agua_quente", "esgoto", "pluvial"];
+var h = { agua_fria: 1, agua_quente: 1, esgoto: 1, ventilacao: 1, pluvial: 1 };
+var i = { agua_fria: 1, agua_quente: 1 };
+var j = { passa: 0, sem: 1, limite: 2, falha: 3 };
+var k = 0.90;
+var l = /declividade|aclive|^DN |DN da|di[âa]metro|terminal|ventilador ≥|inspe[çc][ãa]o/i;
+function m(v) {
+var w = String((v && v.saidaLivre) || ""), x = String((v && v.barParte) || "");
+if (/ventila/i.test(w + x)) return "ventilação da caixa ou do barrilete: não leva água, não há pressão a verificar";
+if (x === "alimentacao") return "entrada da caixa pela rua: a conta é a do alimentador predial, no memorial";
+if (/extravasor|limpeza/i.test(w + x)) return "extravasor ou limpeza da caixa: não há pressão de uso a verificar";
+return v && v.sistema === "agua_fria" && v.material === "pvc_descarga" ? "tubo de descarga da bacia: verificado junto com a válvula" : null;
+}
+var n = { verde: "passa", amarelo: "limite", vermelho: "falha" };
+function o() { var v = c() ? c().HEX : {}; return { passa: v.verde, limite: v.amarelo, falha: v.vermelho, sem: v.pendente }; }
+function p(v) { v = f(v, null); return v == null ? "" : (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
+function q(v) {
+var w = String(v.nome || "verificação"), x = v.unidade ? " " + v.unidade : "";
+if (f(v.valor, null) != null && f(v.limite, null) != null) w += ": " + p(v.valor) + x + " (limite " + p(v.limite) + x + ")";
+return w;
+}
+function r(v) {
+v = v || {};
+var w = v.resultado, x = v.estado || {}, y = o(), z = { trechos: {}, cores: {}, contagem: { passa: 0, limite: 0, falha: 0, sem: 0 }, pontos: [], geral: [] }, A = {};
+var B = e(x.instalacoes && x.instalacoes.trechos).filter(function (H) { return H && h[H.sistema]; }), C = {};
+B.forEach(function (H) { if (H && H.id != null) C[String(H.id)] = H; });
+function D(H) { return z.trechos[H] || (z.trechos[H] = { estado: null, sistema: C[H] ? C[H].sistema : null, motivos: [], pm_kpa: null, pj_kpa: null, v_ms: null }); }
+function E(H, I, J) {
+H = String(H); if (!C[H] || !I) return;
+var K = D(H);
+if (K.estado == null || j[I] > j[K.estado]) { K.estado = I; K.motivos = []; }
+if (J && K.estado === I && K.motivos.indexOf(J) < 0) K.motivos.push(J);
+}
+if (w && w.sistemas) {
+var F = v.rede || null, G = {};
+if (!F && d()) { try { F = d().rede(x, v.avaliarFam); } catch (H) { F = null; } }
+e(F && F.ligacoes).forEach(function (H) {
+if (!H || H.trecho == null) return;
+[H.famInst, H.alvo].forEach(function (I) { if (I != null) (G[String(I)] = G[String(I)] || []).push(String(H.trecho)); });
+});
+g.forEach(function (H) {
+var I = w.sistemas[H]; if (!I) return;
+if (!e(I.trechos).length) e(I.avisos).forEach(function (L) { if (!A[H] && L && L.gravidade === "erro" && !e(L.elementos).length && B.some(function (M) { return M.sistema === H; })) { A[H] = String(L.texto || ""); z.geral.push({ sistema: H, texto: A[H] }); } });
+e(I.trechos).concat(e(I.ventilacao)).forEach(function (L) {
+if (!L || L.id == null || !C[String(L.id)]) return;
+var M = D(String(L.id));
+M.pm_kpa = f(L.pressaoMontante_kpa, null); M.pj_kpa = f(L.pressaoJusante_kpa, null); M.v_ms = f(L.velocidade_ms, null);
+if (L.status === "reprovado") E(L.id, "falha", null);
+else if (L.status === "ok") E(L.id, "passa", null);
+else E(L.id, "sem", e(L.pendencias).length ? "falta dado para verificar: " + e(L.pendencias).slice(0, 2).join(", ") : "ainda não verificado");
+});
+if (i[H] && c()) {
+var J = c().mapa(I, x, v.avaliarFam, F);
+e(J.pontos).forEach(function (L) { z.pontos.push(L); });
+var K = {}; e(J.pontos).forEach(function (L) { K[String(L.famInst)] = L; });
+Object.keys(J.trechos).forEach(function (L) {
+var M = n[J.trechos[L]]; if (!M || !C[L] || C[L].sistema !== H) return;
+var N = null;
+Object.keys(K).forEach(function (O) { if (!N && n[K[O].cor] === M && e(G[O]).indexOf(L) >= 0) N = "pressão no aparelho: " + K[O].motivo; });
+E(L, M, M === "passa" ? null : (N || "pressão no tubo: " + p(D(L).pj_kpa) + " kPa (mínima da rede " + p(J.limites.redeMin) + " kPa)"));
+});
+e(I.trechos).forEach(function (L) {
+if (L && L.id != null && C[String(L.id)] && !(f(L.vazao_ls, 0) > 0)) { var M = D(String(L.id)); if (M.estado !== "falha") { M.estado = "sem"; M.motivos = [m(C[String(L.id)]) || "nenhum aparelho com vazão conhecida depois deste tubo: não há pressão a verificar"]; } }
+});
+}
+});
+e(w.verificacoes).forEach(function (H) {
+if (!H || H.alvo == null || !H.sistema) return;
+var I = String(H.alvo), J = C[I] ? [I] : e(G[I]), K = f(H.eta, null), L = null, M = q(H);
+if (H.status === "reprovado") L = "falha";
+else if (H.status === "pendente") { L = "sem"; M = "não verificado: " + String(H.nome || ""); }
+else if (K != null && K > k && K <= 1 && H.unidade !== "mm" && !l.test(String(H.nome || "")) && !/press[ãa]o din[âa]mica/i.test(String(H.nome || ""))) L = "limite";
+if (!L) return;
+J.forEach(function (N) {
+if (!C[N] || !s(H.sistema, C[N].sistema)) return;
+if (L === "falha" && /press[ãa]o din[âa]mica no ponto/i.test(String(H.nome || "")) && z.trechos[N] && z.trechos[N].motivos.some(function (O) { return /^pressão no aparelho/.test(O); })) return;
+if (L === "sem" && z.trechos[N] && z.trechos[N].estado) { if (z.trechos[N].estado === "passa") E(N, "sem", M); return; }
+E(N, L, M);
+});
+});
+e(w.avisos).forEach(function (H) {
+if (!H || H.gravidade !== "erro") return;
+e(H.elementos).forEach(function (I) { if (C[String(I)] && (!H.sistema || s(H.sistema, C[String(I)].sistema))) {
+var J = z.trechos[I]; if (J && J.estado === "falha" && J.motivos.length) return;
+E(I, "falha", String(H.texto || "").replace(/^trecho \S+:\s*/i, "").replace(/\s*\(trecho travado\)/i, "").slice(0, 200));
+} });
+});
+}
+B.forEach(function (H) {
+if (!H || H.id == null) return;
+var I = D(String(H.id));
+if (I.estado == null) { I.estado = "sem"; I.motivos = [w ? m(H) || A[H.sistema] || "este tubo não entrou no cálculo (ligue as duas pontas)" : "o projeto ainda não foi calculado"]; }
+if (I.estado === "falha" && !I.motivos.length) I.motivos.push("o cálculo reprovou este tubo (veja o memorial)");
+z.cores[String(H.id)] = y[I.estado]; z.contagem[I.estado]++;
+});
+return z;
+}
+function s(v, w) { return v === w || (v === "esgoto" && w === "ventilacao") || (v === "ventilacao" && w === "esgoto"); }
+function t(v, w, x) {
+var y = v || {}, z = {}, A = {}, B = o(), C = (x && x.trechos) || {};
+Object.keys(w || {}).forEach(function (G) { z[G] = w[G]; });
+Object.keys(y).forEach(function (G) { A[G] = y[G]; });
+function D(G) { G = String(G == null ? "" : G); return G.indexOf("edit:") === 0 ? G.slice(5) : G; }
+function E(G, H) {
+var I = C[D(G)]; if (!I || !H) return H;
+var J = String(H).replace("|inst:", "|vc" + I.estado + "|inst:"); if (J === H) J = H + "|vc" + I.estado;
+if (!z[J]) {
+var K = z[H] || z._ || {}, L = {}; Object.keys(K).forEach(function (M) { L[M] = K[M]; });
+L.cor = B[I.estado]; L.meioTom = false; if (L.preench && L.preench !== "vazio") { L.preench = "solido"; L.corPreench = B[I.estado]; L.corCat = B[I.estado]; }
+z[J] = L;
+}
+return J;
+}
+A.cortes = e(y.cortes).map(function (G) { var H = E(G && G.u, G && G.k); if (!G || H === G.k) return G; var I = {}; Object.keys(G).forEach(function (J) { I[J] = G[J]; }); I.k = H; return I; });
+var F = e(y.linhasUd); if (y.linhasK) A.linhasK = e(y.linhasK).map(function (G, H) { return E(F[H] && F[H].u, G); });
+return { dados: A, estilos: z };
+}
+var u = { classificar: r, pintar2D: t, HEX: o, USO_LIMITE: k,
+ROTULO: { passa: "Passa", limite: "No limite", falha: "Não passa", sem: "Não verificado" } };
+if (typeof module !== "undefined" && module.exports) module.exports = u;
+a.HidVistaCalc = u;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

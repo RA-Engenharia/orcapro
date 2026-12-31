@@ -1,361 +1,260 @@
-/* =====================================================================
- * icarfisica.js — A FÍSICA DO IÇAMENTO: o "nunca visto num içamento".
- * Motor PURO (ES5, testável em Node). Especificação: ESPEC-ICAMENTO-CENARIO.md, §C e §II.4.
- *
- * O que calcula, componente por componente, com a UTILIZAÇÃO de trabalho e (quando existe) a de RUPTURA:
- *   tabela do equipamento · reação em cada patola · solo/pranchão sob cada sapata · escoras · tombamento ·
- *   cabo do guincho · moitão · cada perna da linga · manilhas · a peça içada.
- * E o "além do limite": com a carga multiplicada por k, em que k cada componente passa do limite de trabalho e
- * em que k ele rompe / descola / tomba — o RANKING DE FALHA.
- *
- * ⚠ NÃO INVENTA NÚMERO. Tudo o que falta (massa da superestrutura, raio do contrapeso, força máxima da patola, tração
- *   do cabo, σ adm do solo, f_y do aço…) deixa o componente CINZA e diz o que falta. A tabela do fabricante continua
- *   sendo o critério de aceite: a margem de estabilidade daqui é INFORMAÇÃO, não substitui a tabela (ver §II.4.2).
- * ⚠ CONVENÇÃO: forças verticais em kN, positivas para BAIXO. Referencial do equipamento: u ao longo do chassi (+u =
- *   para a cabine, "dianteira"), v transversal (+v = esquerda de quem olha para a frente). ORIGEM no centro do
- *   retângulo das patolas. Patolas na ordem DE, DD, TE, TD (dianteira/traseira, esquerda/direita).
- * ⚠ As FAIXAS de cor são premissa do plano (editáveis), não norma: o padrão é o da especificação (§II.4.6).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var G = 9.80665;
-  /* faixas da utilização de TRABALHO; acima de 1 = vermelho; utilização de RUPTURA ≥ 1 = ruptura (pulsa) */
-  var FAIXAS_PADRAO = { atencao: 0.5, critico: 0.8 };
-  var CORES = {
-    cinza: { cor: "#9ca3af", rotulo: "sem dado" },
-    verde: { cor: "#16a34a", rotulo: "ok" },
-    amarelo: { cor: "#eab308", rotulo: "atenção" },
-    laranja: { cor: "#f97316", rotulo: "crítico" },
-    vermelho: { cor: "#dc2626", rotulo: "acima do limite de trabalho" },
-    ruptura: { cor: "#dc2626", rotulo: "ruptura", pulsa: true }
-  };
-  var NOMES_PATOLA = ["dianteira esquerda", "dianteira direita", "traseira esquerda", "traseira direita"];
-  var SIGLAS_PATOLA = ["DE", "DD", "TE", "TD"];
-  /* FS de ruptura dos acessórios (os mesmos do icarplano.js, com a fonte lá) */
-  var FS_RUPTURA = { cabo: 5, cinta: 7, corrente: 4, manilha: 6 };
-
-  function num(v) { var n = +v; return v !== null && v !== "" && v !== undefined && isFinite(n) ? n : null; }
-  function juntar(l) { return l.filter(Boolean).join("; "); }
-  function r(v, c) { if (v == null || !isFinite(v)) return v; var f = Math.pow(10, c == null ? 2 : c); return Math.round(v * f) / f; }
-
-  /* ======================= utilização e cor ======================= */
-  function faixa(uTrab, uRup, faixas) {
-    var f = faixas || FAIXAS_PADRAO;
-    var k;
-    if (uRup != null && uRup >= 1 - 1e-12) k = "ruptura";
-    else if (uTrab == null) k = "cinza";
-    else if (uTrab > 1 + 1e-12) k = "vermelho";
-    else if (uTrab >= f.critico) k = "laranja";
-    else if (uTrab >= f.atencao) k = "amarelo";
-    else k = "verde";
-    return { chave: k, cor: CORES[k].cor, rotulo: CORES[k].rotulo, pulsa: !!CORES[k].pulsa };
-  }
-  /* esforço × limite de trabalho × limite de ruptura → utilizações + faixa (limite ausente = null, nunca 0) */
-  function utilizacao(esforco, limTrab, limRup, faixas) {
-    var e = num(esforco), lt = num(limTrab), lr = num(limRup);
-    var o = { esforco: e, limTrab: lt > 0 ? lt : null, limRup: lr > 0 ? lr : null, uTrab: null, uRup: null };
-    if (e != null && o.limTrab) o.uTrab = e / o.limTrab;
-    if (e != null && o.limRup) o.uRup = e / o.limRup;
-    o.faixa = faixa(o.uTrab, o.uRup, faixas);
-    return o;
-  }
-
-  /* ======================= reações nas patolas (§II.4.2) ======================= */
-  /* forcas: [{ nome, P (kN, +baixo), u, v }]; apoios: { a (base longitudinal), b (transversal) } — retângulo centrado na origem.
-     Distribuição linear (chassi rígido, apoios de mesma rigidez): R_k = V/4 + Mv·u_k/a² + Mu·v_k/b². */
-  function posApoios(a, b) { return [{ u: a / 2, v: b / 2 }, { u: a / 2, v: -b / 2 }, { u: -a / 2, v: b / 2 }, { u: -a / 2, v: -b / 2 }]; }
-  function resolver3(ap, V, Mv, Mu) {
-    /* 3 apoios: ΣR = V, ΣR·u = Mv, ΣR·v = Mu (sistema 3×3, Cramer) */
-    var A = [[1, 1, 1], [ap[0].u, ap[1].u, ap[2].u], [ap[0].v, ap[1].v, ap[2].v]], B = [V, Mv, Mu];
-    function det(m) { return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); }
-    var D = det(A); if (Math.abs(D) < 1e-12) return null;
-    return [0, 1, 2].map(function (c) { var m = A.map(function (l, i) { var x = l.slice(); x[c] = B[i]; return x; }); return det(m) / D; });
-  }
-  function reacoes(forcas, apoios) {
-    var a = num(apoios && apoios.a), b = num(apoios && apoios.b);
-    var o = { ok: false, R: [null, null, null, null], descola: [], tomba: false, faltas: [] };
-    if (!(a > 0) || !(b > 0)) { o.faltas.push("base das patolas (longitudinal × transversal)"); return o; }
-    var V = 0, Mv = 0, Mu = 0;
-    (forcas || []).forEach(function (f) {
-      var P = num(f && f.P), u = num(f && f.u), v = num(f && f.v);
-      if (P == null || u == null || v == null) { o.faltas.push((f && f.falta) || ("posição/peso: " + ((f && f.nome) || "?"))); return; }
-      V += P; Mv += P * u; Mu += P * v;
-    });
-    if (o.faltas.length) return o;
-    if (!(V > 0)) { o.faltas.push("nenhuma força vertical"); return o; }
-    var ap = posApoios(a, b);
-    o.V = V; o.Mv = Mv; o.Mu = Mu; o.a = a; o.b = b;
-    o.resultante = { u: Mv / V, v: Mu / V };
-    o.R = ap.map(function (p) { return V / 4 + Mv * p.u / (a * a) + Mu * p.v / (b * b); });
-    o.apoiosAtivos = [0, 1, 2, 3];
-    /* tombamento: a resultante fora do polígono de apoio (o retângulo) */
-    o.margem_m = Math.min(a / 2 - Math.abs(o.resultante.u), b / 2 - Math.abs(o.resultante.v));
-    o.tomba = o.margem_m < -1e-9;
-    /* a linha de tombamento mais próxima e Me/Mt em torno dela */
-    var dU = a / 2 - Math.abs(o.resultante.u), dV = b / 2 - Math.abs(o.resultante.v), eixo, sinal;
-    if (dU <= dV) { eixo = "u"; sinal = o.resultante.u >= 0 ? 1 : -1; } else { eixo = "v"; sinal = o.resultante.v >= 0 ? 1 : -1; }
-    var borda = (eixo === "u" ? a : b) / 2 * sinal, Me = 0, Mt = 0;
-    (forcas || []).forEach(function (f) { var x = +f[eixo], d = (borda - x) * sinal; if (d >= 0) Me += f.P * d; else Mt += f.P * -d; });
-    o.linha = { eixo: eixo, valor: borda, rotulo: eixo === "u" ? (sinal > 0 ? "dianteira" : "traseira") : (sinal > 0 ? "esquerda" : "direita") };
-    o.Me = Me; o.Mt = Mt; o.MeMt = Mt > 1e-9 ? Me / Mt : null;
-    /* tombando: o equipamento gira sobre a linha de tombamento — as patolas DELA levam tudo (V/2 cada, o limite) e as do
-       lado oposto descolam. ⚠ Com momento num eixo só, as duas do lado oposto chegam a zero JUNTAS, exatamente quando a
-       resultante alcança a linha (R = V/4 − M/(2a) = 0 ⇔ M/V = a/2): "descolar" e "tombar" são o mesmo instante. */
-    function naLinha(k) { var p = ap[k]; return eixo === "u" ? p.u * sinal > 0 : p.v * sinal > 0; }
-    if (o.tomba) { o.R = [0, 1, 2, 3].map(function (k) { return naLinha(k) ? V / 2 : 0; }); o.ok = true; o.descola = [0, 1, 2, 3].filter(function (k) { return !naLinha(k); }); return o; }
-    /* patola que descola (R < 0): refaz com 3 apoios — a mais negativa sai */
-    var menor = 0; for (var k = 1; k < 4; k++) if (o.R[k] < o.R[menor]) menor = k;
-    if (o.R[menor] < -1e-9) {
-      var ativos = [0, 1, 2, 3].filter(function (x) { return x !== menor; });
-      var R3 = resolver3(ativos.map(function (x) { return ap[x]; }), V, Mv, Mu);
-      o.descola = [menor];
-      var R = [0, 0, 0, 0]; ativos.forEach(function (x, i) { R[x] = R3 ? R3[i] : null; });
-      o.R4 = o.R; o.R = R; o.apoiosAtivos = ativos;
-      /* com 3 apoios, outra reação negativa = só sobra a diagonal: a resultante fora do triângulo → tomba */
-      if (R3 && R3.some(function (x) { return x < -1e-9; })) { o.tomba = true; o.R = [0, 1, 2, 3].map(function (k) { return naLinha(k) ? V / 2 : 0; }); o.descola = [0, 1, 2, 3].filter(function (k) { return !naLinha(k); }); }
-    }
-    o.ok = true;
-    return o;
-  }
-
-  /* ======================= solo, pranchão, escoras (§II.4.3) ======================= */
-  function pressao(R_kN, area_m2) { var R = num(R_kN), A = num(area_m2); return R != null && A > 0 ? R / A : null; }
-  /* A_min = R / σ adm → lado arredondado para cima ao múltiplo de 0,1 m */
-  function pranchaoMin(R_kN, sigma_kPa) {
-    var R = num(R_kN), s = num(sigma_kPa); if (R == null || !(s > 0)) return null;
-    var A = R / s, lado = Math.ceil(Math.sqrt(A) * 10 - 1e-9) / 10;
-    return { area_m2: A, lado_m: lado };
-  }
-
-  /* ======================= cabo e moitão (§II.4.4) ======================= */
-  function cabo(Q_kN, nPernas, TmaxPerna_kN, ruptura_kN, eta) {
-    var Q = num(Q_kN), n = num(nPernas), e = num(eta) || 1;
-    var o = { Q: Q, n: n, eta: e, T: null, faltas: [] };
-    if (!(n >= 1)) { o.faltas.push("número de pernas do moitão"); o.u = utilizacao(null, null, null); return o; }
-    o.T = Q != null ? Q / n / e : null;
-    if (!(num(TmaxPerna_kN) > 0)) o.faltas.push("tração máxima por perna do cabo (ficha)");
-    if (!(num(ruptura_kN) > 0)) o.faltas.push("carga de ruptura mínima do cabo (certificado)");
-    o.u = utilizacao(o.T, TmaxPerna_kN, ruptura_kN);
-    o.nMin = num(TmaxPerna_kN) > 0 && Q != null ? Math.ceil(Q / TmaxPerna_kN - 1e-9) : null;
-    return o;
-  }
-
-  /* ======================= a peça içada (§II.4.5) ======================= */
-  /* perfil I: h (altura), b (largura da mesa), tw (alma), tf (mesa) — em metros → I (m⁴) e W (m³) pela geometria */
-  function pecaI(perfil) {
-    var h = num(perfil && perfil.h), b = num(perfil && perfil.b), tw = num(perfil && perfil.tw), tf = num(perfil && perfil.tf);
-    if (!(h > 0 && b > 0 && tw > 0 && tf > 0) || 2 * tf >= h) return null;
-    var hw = h - 2 * tf, I = (b * h * h * h - (b - tw) * hw * hw * hw) / 12;
-    return { I: I, W: I / (h / 2) };
-  }
-  /* momento máximo: 2 pontos a 0,207·L (apoio = meio do vão) ou 1 ponto no meio, carga distribuída q = P/L */
-  function momentoPeca(P_kN, L_m, pontos) {
-    var P = num(P_kN), L = num(L_m); if (P == null || !(L > 0)) return null;
-    var q = P / L;
-    return pontos === 1 ? q * L * L / 8 : 0.0214 * q * L * L;
-  }
-
-  /* ======================= as forças do equipamento a partir da ficha ======================= */
-  /* f = ficha montada (IcarFicha.montar): números com fonte ou null. estado = { theta (rad, 0 = lança para a dianteira), R (raio do
-     gancho a partir do eixo de giro, m), Q_kN (carga suspensa total), contrapeso_t (configuração) }.
-     Origem = centro do retângulo das patolas; o eixo de giro em (giroU, 0). */
-  function forcasGuindaste(f, est) {
-    f = f || {}; est = est || {};
-    var th = +est.theta || 0, cs = Math.cos(th), sn = Math.sin(th), gU = num(f.giroU), out = [];
-    function ponto(raio) { return gU == null || raio == null ? { u: null, v: null } : { u: gU + raio * cs, v: raio * sn }; }
-    function kN(t) { return t == null ? null : t * 1000 * G / 1000; }
-    /* chassi (o que não gira) */
-    out.push({ nome: "chassi", P: kN(f.chassiMassa_t), u: num(f.chassiCgU), v: num(f.chassiCgU) == null ? null : 0, falta: "massa e CG do chassi (o que não gira)" });
-    /* superestrutura (gira) */
-    var ps = ponto(num(f.superCgR));
-    out.push({ nome: "superestrutura", P: kN(f.superMassa_t), u: ps.u, v: ps.v, falta: "massa e CG da superestrutura (giro, cabine, guincho)" });
-    /* contrapeso: OPOSTO à lança */
-    var cpR = num(f.contrapesoRaio), cp = ponto(cpR == null ? null : -cpR);
-    var cpT = est.contrapeso_t != null ? num(est.contrapeso_t) : num(f.contrapeso_t);
-    out.push({ nome: "contrapeso", P: kN(cpT), u: cp.u, v: cp.v, falta: "massa e raio do contrapeso" });
-    /* lança: CG em fração do alcance horizontal até a ponta */
-    var Lcg = num(f.lancaCgR);
-    var pl = ponto(Lcg);
-    out.push({ nome: "lança", P: kN(f.lancaMassa_t), u: pl.u, v: pl.v, falta: "massa e CG da lança" });
-    /* a carga no raio */
-    var pq = ponto(num(est.R));
-    out.push({ nome: "carga", P: num(est.Q_kN), u: pq.u, v: pq.v, falta: "carga e raio" });
-    return out;
-  }
-  /* munck: o caminhão (tara do CRLV) + o guindaste articulado + a carga */
-  function forcasMunck(f, est) {
-    f = f || {}; est = est || {};
-    var th = +est.theta || 0, cs = Math.cos(th), sn = Math.sin(th), gU = num(f.giroU), out = [];
-    function kN(kg) { return kg == null ? null : kg * G / 1000; }
-    out.push({ nome: "caminhão (tara)", P: kN(f.taraCaminhao_kg), u: num(f.caminhaoCgU), v: num(f.caminhaoCgU) == null ? null : 0, falta: "tara e CG do caminhão (CRLV / ficha do veículo)" });
-    out.push({ nome: "guindaste articulado", P: kN(f.guindasteMassa_kg), u: gU, v: gU == null ? null : 0, falta: "posição do guindaste no chassi" });
-    out.push({ nome: "carga", P: num(est.Q_kN), u: gU == null || est.R == null ? null : gU + est.R * cs, v: gU == null || est.R == null ? null : est.R * sn, falta: "carga e raio" });
-    return out;
-  }
-
-  /* ======================= os componentes (a tabela da aba "Física") ======================= */
-  /* entrada = {
-       ficha,                       — IcarFicha.montar(...) (números com fonte ou null)
-       theta, R, Q_kN,              — estado do içamento
-       tabela: { carga_kg, cap_kg },— do icarplano.avaliar (já com contingência, acessórios, moitão)
-       solo: { sigmaAdm_kPa, fonte }, pranchao: { lado_m }, sapataLado_m,
-       escoras: [{ capacidade_kN, patola (0..3) }],
-       cabo: { pernas, TmaxPerna_kN, ruptura_kN, eta },
-       moitao: { capacidade_kN },
-       lingas: [{ nome, T_kg, cmtEfetiva_kg, cmt_kg, tipo }], manilhas: [{ nome, T_kg, cmt_kg }],
-       peca: { perfil, L_m, P_kN, pontos, fy_MPa, phi, concreto },
-       coefTombamento,              — Me/Mt mínimo INFORMADO (manual/norma do fabricante); sem ele, só se mostra
-       k                            — sobrecarga do "além do limite" (multiplica tudo o que vem da carga)
-     } */
-  function componentes(e) {
-    e = e || {};
-    var k = num(e.k) || 1, f = e.ficha || {}, out = [], faixas = e.faixas;
-    var Q = num(e.Q_kN) != null ? e.Q_kN * k : null;
-    function add(c) { c.u = utilizacao(c.esforco, c.limTrab, c.limRup, faixas); out.push(c); return c; }
-
-    /* 1. tabela do equipamento */
-    var tb = e.tabela || {};
-    add({ id: "tabela", nome: "Tabela do equipamento", grandeza: "carga × capacidade no raio", unidade: "kg",
-      esforco: num(tb.carga_kg) != null ? tb.carga_kg * k : null, limTrab: tb.cap_kg, limRup: null,
-      falta: num(tb.cap_kg) > 0 ? "" : "capacidade da tabela no raio" });
-
-    /* 2. reações nas patolas */
-    var forcas = f.tipo === "munck" ? forcasMunck(f, { theta: e.theta, R: e.R, Q_kN: Q }) : forcasGuindaste(f, { theta: e.theta, R: e.R, Q_kN: Q, contrapeso_t: e.contrapeso_t });
-    var rea = reacoes(forcas, { a: f.patolaA, b: f.patolaB });
-    var fmax = num(f.forcaPatolaMax_kN);
-    var faltaRea = rea.faltas.length ? rea.faltas.join("; ") : "";
-    for (var i = 0; i < 4; i++) {
-      var Rk = rea.ok ? rea.R[i] : null, desc = rea.ok && rea.descola.indexOf(i) >= 0;
-      var c = add({ id: "patola-" + SIGLAS_PATOLA[i], nome: "Patola " + NOMES_PATOLA[i], grandeza: "reação", unidade: "kN", patola: i,
-        esforco: Rk, limTrab: fmax, limRup: null, descola: desc, tomba: rea.tomba,
-        falta: faltaRea || (fmax > 0 ? "" : "força máxima por patola (ficha)") });
-      /* patola que descola é a "ruptura" do apoio */
-      if (desc) { c.u.uRup = 1; c.u.faixa = faixa(c.u.uTrab, 1, faixas); }
-      /* sapata em ÁREA PROIBIDA (fossa, galeria…): vermelho com o motivo, qualquer que seja a carga */
-      var pr = (e.proibidas || []).filter(function (x) { return x.k === i; })[0];
-      if (pr) { c.proibida = pr.motivo; c.u.faixa = { chave: "vermelho", cor: CORES.vermelho.cor, rotulo: "proibido apoiar: " + pr.motivo, pulsa: false }; }
-    }
-
-    /* 3. solo sob cada sapata (pranchão se houver) */
-    var lado = num(e.pranchao && e.pranchao.lado_m) || num(e.sapataLado_m) || num(f.sapataLado_m), sig = num(e.solo && e.solo.sigmaAdm_kPa);
-    for (var j = 0; j < 4; j++) {
-      var Rj = rea.ok ? rea.R[j] : null, p = Rj != null && lado > 0 ? pressao(Rj, lado * lado) : null;
-      add({ id: "solo-" + SIGLAS_PATOLA[j], nome: "Solo sob a " + SIGLAS_PATOLA[j] + (num(e.pranchao && e.pranchao.lado_m) ? " (pranchão " + String(e.pranchao.lado_m).replace(".", ",") + " m)" : ""),
-        grandeza: "pressão", unidade: "kPa", patola: j, esforco: p, limTrab: sig, limRup: null,
-        pranchaoSugerido: Rj != null && sig > 0 ? pranchaoMin(Rj, sig) : null,
-        falta: faltaRea || juntar([lado > 0 ? "" : "lado da sapata ou do pranchão", sig > 0 ? "" : "σ adm do solo (laudo/sondagem)"]) });
-    }
-
-    /* 3b. solo pelo PIOR CASO DO FABRICANTE: Fmax (a maior força que UMA patola descarrega no chão, publicada) ÷ área.
-       ⚠ Não depende das massas que o fabricante NÃO publica — é a conta de pranchão que se faz sem o cálculo detalhado, e
-       por isso existe mesmo quando as reações acima estão cinza. Fmax não cresce com a sobrecarga k (é o máximo DENTRO da
-       tabela): passar da tabela já aparece na linha da tabela. */
-    if (fmax > 0) {
-      var pMx = lado > 0 ? pressao(fmax, lado * lado) : null;
-      add({ id: "solo-fmax", nome: "Solo — pior caso do fabricante (Fmax " + r(fmax, 0) + " kN" + (lado > 0 ? " em " + String(r(lado, 2)).replace(".", ",") + " × " + String(r(lado, 2)).replace(".", ",") + " m" : "") + ")",
-        grandeza: "pressão", unidade: "kPa", esforco: pMx, limTrab: sig, limRup: null, fmax: fmax,
-        pranchaoSugerido: sig > 0 ? pranchaoMin(fmax, sig) : null,
-        falta: juntar([lado > 0 ? "" : "lado da sapata ou do pranchão", sig > 0 ? "" : "σ adm do solo (laudo/sondagem)"]) });
-    }
-
-    /* 4. escoras (v1: dividem a reação da patola igualmente) */
-    (e.escoras || []).forEach(function (es, n) {
-      var pt = num(es && es.patola), mesmas = (e.escoras || []).filter(function (x) { return num(x && x.patola) === pt; }).length;
-      var Rz = rea.ok && pt != null ? rea.R[pt] : null;
-      add({ id: "escora-" + (n + 1), nome: "Escora " + (n + 1) + " (sob a " + (pt != null ? SIGLAS_PATOLA[pt] : "?") + ")", grandeza: "carga", unidade: "kN", patola: pt,
-        esforco: Rz != null && mesmas ? Rz / mesmas : null, limTrab: es && es.capacidade_kN, limRup: null,
-        falta: faltaRea || (num(es && es.capacidade_kN) > 0 ? "" : "capacidade da escora") });
-    });
-
-    /* 5. tombamento: Me/Mt contra o coeficiente INFORMADO; descolar todas = ruptura */
-    var coef = num(e.coefTombamento);
-    var tomb = add({ id: "tombamento", nome: "Estabilidade (tombamento)", grandeza: "Me/Mt", unidade: "",
-      esforco: rea.ok && coef && rea.MeMt ? coef / rea.MeMt : null, limTrab: coef ? 1 : null, limRup: null,
-      margem_m: rea.ok ? rea.margem_m : null, MeMt: rea.ok ? rea.MeMt : null, linha: rea.ok ? rea.linha : null, tomba: rea.tomba,
-      falta: faltaRea || (coef ? "" : "coeficiente de estabilidade do fabricante (só se mostra a margem)") });
-    if (rea.ok && rea.tomba) { tomb.u.uRup = 1; tomb.u.faixa = faixa(tomb.u.uTrab, 1, faixas); }
-
-    /* 6. cabo do guincho */
-    var cb = e.cabo || {}, cab = cabo(Q, cb.pernas, cb.TmaxPerna_kN, cb.ruptura_kN, cb.eta);
-    var cC = add({ id: "cabo", nome: "Cabo do guincho" + (num(cb.pernas) ? " (" + cb.pernas + " pernas)" : ""), grandeza: "tração por perna", unidade: "kN",
-      esforco: cab.T, limTrab: cb.TmaxPerna_kN, limRup: cb.ruptura_kN, nMin: cab.nMin, falta: cab.faltas.join("; ") });
-
-    /* 7. moitão */
-    add({ id: "moitao", nome: "Moitão / gancho", grandeza: "carga", unidade: "kN", esforco: Q, limTrab: e.moitao && e.moitao.capacidade_kN, limRup: null,
-      falta: num(e.moitao && e.moitao.capacidade_kN) > 0 ? "" : "capacidade do moitão (placa)" });
-
-    /* 8. lingas (cada perna) e manilhas */
-    (e.lingas || []).forEach(function (lg, n) {
-      var T = num(lg.T_kg) != null ? lg.T_kg * k : null, fs = FS_RUPTURA[lg.tipo] || null, cmt = num(lg.cmt_kg);
-      add({ id: "linga-" + (n + 1), nome: lg.nome || ("Linga P" + (n + 1)), grandeza: "tração", unidade: "kg", esforco: T,
-        limTrab: lg.cmtEfetiva_kg, limRup: cmt && fs ? cmt * fs : null, fs: fs, falta: cmt > 0 ? "" : "CMT da linga (etiqueta)" });
-    });
-    (e.manilhas || []).forEach(function (mn, n) {
-      var T = num(mn.T_kg) != null ? mn.T_kg * k : null, cmt = num(mn.cmt_kg);
-      add({ id: "manilha-" + (n + 1), nome: mn.nome || ("Manilha " + (n + 1)), grandeza: "tração", unidade: "kg", esforco: T,
-        limTrab: cmt, limRup: cmt ? cmt * FS_RUPTURA.manilha : null, fs: FS_RUPTURA.manilha, falta: cmt > 0 ? "" : "CMT da manilha (marcação)" });
-    });
-
-    /* 9. a peça içada */
-    if (e.peca) {
-      var pc = e.peca, M = momentoPeca(num(pc.P_kN) != null ? pc.P_kN * k : null, pc.L_m, pc.pontos), phi = num(pc.phi) || 1;
-      if (pc.concreto) add({ id: "peca", nome: "Peça (concreto)", grandeza: "momento", unidade: "kN·m", esforco: M == null ? null : M * phi, limTrab: null, limRup: null,
-        aviso: "verificar armadura de içamento e resistência na idade do içamento", falta: "armadura de içamento (projeto da peça)" });
-      else {
-        var sec = pecaI(pc.perfil), sigma = M != null && sec ? M * phi / sec.W / 1000 : null; // kN·m / m³ = kPa → /1000 = MPa
-        add({ id: "peca", nome: "Peça (aço)", grandeza: "tensão de flexão", unidade: "MPa", esforco: sigma, limTrab: pc.fy_MPa, limRup: null, W: sec ? sec.W : null, M: M,
-          falta: juntar([sec ? "" : "perfil da peça (IFC)", num(pc.fy_MPa) > 0 ? "" : "f_y do aço (norma do material ou informado) — compare com o limite do aço"]) });
-      }
-    }
-    return { componentes: out, reacoes: rea, forcas: forcas, cabo: cab, k: k };
-  }
-
-  /* ======================= "além do limite" (§II.4.8) ======================= */
-  /* para cada componente, o k em que u_trab = 1 e o k em que u_rup = 1 (patola: R = 0; conjunto: tomba).
-     Bisseção em [1, kMax] — as utilizações crescem com k. Fora da faixa → null ("acima de ×kMax"). */
-  function bissecao(f, kMax) {
-    var lo = 1, hi = kMax;
-    if (f(lo)) return 1;
-    if (!f(hi)) return null;
-    for (var it = 0; it < 60; it++) { var mid = (lo + hi) / 2; if (f(mid)) hi = mid; else lo = mid; }
-    return hi;
-  }
-  function alemDoLimite(entrada, opts) {
-    opts = opts || {};
-    var kMax = num(opts.kMax) || 50;
-    function comp(k, id) { var x = {}; for (var c in entrada) x[c] = entrada[c]; x.k = k; var r0 = componentes(x); return { c: r0.componentes.filter(function (y) { return y.id === id; })[0], rea: r0.reacoes }; }
-    var base = componentes(entrada), eventos = [];
-    base.componentes.forEach(function (c) {
-      if (c.u.uTrab == null && c.u.uRup == null && c.id.indexOf("patola-") !== 0 && c.id !== "tombamento") return;
-      var kT = c.u.uTrab != null ? bissecao(function (k) { var z = comp(k, c.id).c; return z && z.u.uTrab != null && z.u.uTrab >= 1 - 1e-12; }, kMax) : null;
-      var kR = c.u.limRup ? bissecao(function (k) { var z = comp(k, c.id).c; return z && z.u.uRup != null && z.u.uRup >= 1 - 1e-12; }, kMax) : null;
-      var kD = null;
-      if (c.id.indexOf("patola-") === 0 && base.reacoes.ok) kD = bissecao(function (k) { var z = comp(k, c.id).c; return z && z.descola; }, kMax);
-      if (c.id === "tombamento" && base.reacoes.ok) kD = bissecao(function (k) { return comp(k, c.id).rea.tomba; }, kMax);
-      if (kT == null && kR == null && kD == null) return;
-      eventos.push({ id: c.id, nome: c.nome, kTrab: kT, kRup: kR, kDescola: c.id.indexOf("patola-") === 0 ? kD : null, kTomba: c.id === "tombamento" ? kD : null,
-        primeiro: Math.min(kT == null ? 1e9 : kT, kR == null ? 1e9 : kR, kD == null ? 1e9 : kD) });
-    });
-    eventos.sort(function (x, y) { return x.primeiro - y.primeiro; });
-    eventos.forEach(function (ev, i) { ev.ordem = i + 1; ev.frase = fraseFalha(ev); });
-    return { ranking: eventos, kMax: kMax };
-  }
-  function brk(k) { return "×" + r(k, 2).toFixed(2).replace(".", ","); }
-  function fraseFalha(ev) {
-    var p = [];
-    if (ev.kTomba != null) p.push("o equipamento tomba com " + brk(ev.kTomba));
-    if (ev.kDescola != null) p.push("a " + ev.nome.toLowerCase() + " descola com " + brk(ev.kDescola));
-    if (ev.kRup != null) p.push(ev.nome + " rompe com " + brk(ev.kRup));
-    if (ev.kTrab != null) p.push(ev.nome + " passa do limite de trabalho com " + brk(ev.kTrab));
-    return p.join(" · ");
-  }
-
-  var IcarFisica = {
-    G: G, CORES: CORES, FAIXAS_PADRAO: FAIXAS_PADRAO, NOMES_PATOLA: NOMES_PATOLA, SIGLAS_PATOLA: SIGLAS_PATOLA, FS_RUPTURA: FS_RUPTURA,
-    faixa: faixa, utilizacao: utilizacao, reacoes: reacoes, pressao: pressao, pranchaoMin: pranchaoMin, cabo: cabo, pecaI: pecaI, momentoPeca: momentoPeca,
-    forcasGuindaste: forcasGuindaste, forcasMunck: forcasMunck, componentes: componentes, alemDoLimite: alemDoLimite, bissecao: bissecao
-  };
-  global.IcarFisica = IcarFisica;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarFisica;
+/*RA:5efacd10b6130dee26455f6c10b2a47d:6a0ebad877726680b9cb1ccb58949ec1*/
+(function (a) {
+"use strict";
+var b = 9.80665;
+var c = { atencao: 0.5, critico: 0.8 };
+var d = {
+cinza: { cor: "#9ca3af", rotulo: "sem dado" },
+verde: { cor: "#16a34a", rotulo: "ok" },
+amarelo: { cor: "#eab308", rotulo: "atenção" },
+laranja: { cor: "#f97316", rotulo: "crítico" },
+vermelho: { cor: "#dc2626", rotulo: "acima do limite de trabalho" },
+ruptura: { cor: "#dc2626", rotulo: "ruptura", pulsa: true }
+};
+var e = ["dianteira esquerda", "dianteira direita", "traseira esquerda", "traseira direita"];
+var f = ["DE", "DD", "TE", "TD"];
+var g = { cabo: 5, cinta: 7, corrente: 4, manilha: 6 };
+function h(C) { var D = +C; return C !== null && C !== "" && C !== undefined && isFinite(D) ? D : null; }
+function i(C) { return C.filter(Boolean).join("; "); }
+function j(C, D) { if (C == null || !isFinite(C)) return C; var E = Math.pow(10, D == null ? 2 : D); return Math.round(C * E) / E; }
+function k(C, D, E) {
+var F = E || c;
+var G;
+if (D != null && D >= 1 - 1e-12) G = "ruptura";
+else if (C == null) G = "cinza";
+else if (C > 1 + 1e-12) G = "vermelho";
+else if (C >= F.critico) G = "laranja";
+else if (C >= F.atencao) G = "amarelo";
+else G = "verde";
+return { chave: G, cor: d[G].cor, rotulo: d[G].rotulo, pulsa: !!d[G].pulsa };
+}
+function l(C, D, E, F) {
+var G = h(C), H = h(D), I = h(E);
+var J = { esforco: G, limTrab: H > 0 ? H : null, limRup: I > 0 ? I : null, uTrab: null, uRup: null };
+if (G != null && J.limTrab) J.uTrab = G / J.limTrab;
+if (G != null && J.limRup) J.uRup = G / J.limRup;
+J.faixa = k(J.uTrab, J.uRup, F);
+return J;
+}
+function m(C, D) { return [{ u: C / 2, v: D / 2 }, { u: C / 2, v: -D / 2 }, { u: -C / 2, v: D / 2 }, { u: -C / 2, v: -D / 2 }]; }
+function n(C, D, E, F) {
+var G = [[1, 1, 1], [C[0].u, C[1].u, C[2].u], [C[0].v, C[1].v, C[2].v]], H = [D, E, F];
+function I(K) { return K[0][0] * (K[1][1] * K[2][2] - K[1][2] * K[2][1]) - K[0][1] * (K[1][0] * K[2][2] - K[1][2] * K[2][0]) + K[0][2] * (K[1][0] * K[2][1] - K[1][1] * K[2][0]); }
+var J = I(G); if (Math.abs(J) < 1e-12) return null;
+return [0, 1, 2].map(function (K) { var L = G.map(function (M, N) { var O = M.slice(); O[K] = H[N]; return O; }); return I(L) / J; });
+}
+function o(C, D) {
+var E = h(D && D.a), F = h(D && D.b);
+var G = { ok: false, R: [null, null, null, null], descola: [], tomba: false, faltas: [] };
+if (!(E > 0) || !(F > 0)) { G.faltas.push("base das patolas (longitudinal × transversal)"); return G; }
+var H = 0, I = 0, J = 0;
+(C || []).forEach(function (Y) {
+var Z = h(Y && Y.P), _ = h(Y && Y.u), $ = h(Y && Y.v);
+if (Z == null || _ == null || $ == null) { G.faltas.push((Y && Y.falta) || ("posição/peso: " + ((Y && Y.nome) || "?"))); return; }
+H += Z; I += Z * _; J += Z * $;
+});
+if (G.faltas.length) return G;
+if (!(H > 0)) { G.faltas.push("nenhuma força vertical"); return G; }
+var K = m(E, F);
+G.V = H; G.Mv = I; G.Mu = J; G.a = E; G.b = F;
+G.resultante = { u: I / H, v: J / H };
+G.R = K.map(function (Y) { return H / 4 + I * Y.u / (E * E) + J * Y.v / (F * F); });
+G.apoiosAtivos = [0, 1, 2, 3];
+G.margem_m = Math.min(E / 2 - Math.abs(G.resultante.u), F / 2 - Math.abs(G.resultante.v));
+G.tomba = G.margem_m < -1e-9;
+var L = E / 2 - Math.abs(G.resultante.u), M = F / 2 - Math.abs(G.resultante.v), N, O;
+if (L <= M) { N = "u"; O = G.resultante.u >= 0 ? 1 : -1; } else { N = "v"; O = G.resultante.v >= 0 ? 1 : -1; }
+var P = (N === "u" ? E : F) / 2 * O, Q = 0, R = 0;
+(C || []).forEach(function (Y) { var Z = +Y[N], _ = (P - Z) * O; if (_ >= 0) Q += Y.P * _; else R += Y.P * -_; });
+G.linha = { eixo: N, valor: P, rotulo: N === "u" ? (O > 0 ? "dianteira" : "traseira") : (O > 0 ? "esquerda" : "direita") };
+G.Me = Q; G.Mt = R; G.MeMt = R > 1e-9 ? Q / R : null;
+function S(Y) { var Z = K[Y]; return N === "u" ? Z.u * O > 0 : Z.v * O > 0; }
+if (G.tomba) { G.R = [0, 1, 2, 3].map(function (Y) { return S(Y) ? H / 2 : 0; }); G.ok = true; G.descola = [0, 1, 2, 3].filter(function (Y) { return !S(Y); }); return G; }
+var T = 0; for (var U = 1; U < 4; U++) if (G.R[U] < G.R[T]) T = U;
+if (G.R[T] < -1e-9) {
+var V = [0, 1, 2, 3].filter(function (Y) { return Y !== T; });
+var W = n(V.map(function (Y) { return K[Y]; }), H, I, J);
+G.descola = [T];
+var X = [0, 0, 0, 0]; V.forEach(function (Y, Z) { X[Y] = W ? W[Z] : null; });
+G.R4 = G.R; G.R = X; G.apoiosAtivos = V;
+if (W && W.some(function (Y) { return Y < -1e-9; })) { G.tomba = true; G.R = [0, 1, 2, 3].map(function (Y) { return S(Y) ? H / 2 : 0; }); G.descola = [0, 1, 2, 3].filter(function (Y) { return !S(Y); }); }
+}
+G.ok = true;
+return G;
+}
+function p(C, D) { var E = h(C), F = h(D); return E != null && F > 0 ? E / F : null; }
+function q(C, D) {
+var E = h(C), F = h(D); if (E == null || !(F > 0)) return null;
+var G = E / F, H = Math.ceil(Math.sqrt(G) * 10 - 1e-9) / 10;
+return { area_m2: G, lado_m: H };
+}
+function r(C, D, E, F, G) {
+var H = h(C), I = h(D), J = h(G) || 1;
+var K = { Q: H, n: I, eta: J, T: null, faltas: [] };
+if (!(I >= 1)) { K.faltas.push("número de pernas do moitão"); K.u = l(null, null, null); return K; }
+K.T = H != null ? H / I / J : null;
+if (!(h(E) > 0)) K.faltas.push("tração máxima por perna do cabo (ficha)");
+if (!(h(F) > 0)) K.faltas.push("carga de ruptura mínima do cabo (certificado)");
+K.u = l(K.T, E, F);
+K.nMin = h(E) > 0 && H != null ? Math.ceil(H / E - 1e-9) : null;
+return K;
+}
+function s(C) {
+var D = h(C && C.h), E = h(C && C.b), F = h(C && C.tw), G = h(C && C.tf);
+if (!(D > 0 && E > 0 && F > 0 && G > 0) || 2 * G >= D) return null;
+var H = D - 2 * G, I = (E * D * D * D - (E - F) * H * H * H) / 12;
+return { I: I, W: I / (D / 2) };
+}
+function t(C, D, E) {
+var F = h(C), G = h(D); if (F == null || !(G > 0)) return null;
+var H = F / G;
+return E === 1 ? H * G * G / 8 : 0.0214 * H * G * G;
+}
+function u(C, D) {
+C = C || {}; D = D || {};
+var E = +D.theta || 0, F = Math.cos(E), G = Math.sin(E), H = h(C.giroU), I = [];
+function J(S) { return H == null || S == null ? { u: null, v: null } : { u: H + S * F, v: S * G }; }
+function K(S) { return S == null ? null : S * 1000 * b / 1000; }
+I.push({ nome: "chassi", P: K(C.chassiMassa_t), u: h(C.chassiCgU), v: h(C.chassiCgU) == null ? null : 0, falta: "massa e CG do chassi (o que não gira)" });
+var L = J(h(C.superCgR));
+I.push({ nome: "superestrutura", P: K(C.superMassa_t), u: L.u, v: L.v, falta: "massa e CG da superestrutura (giro, cabine, guincho)" });
+var M = h(C.contrapesoRaio), N = J(M == null ? null : -M);
+var O = D.contrapeso_t != null ? h(D.contrapeso_t) : h(C.contrapeso_t);
+I.push({ nome: "contrapeso", P: K(O), u: N.u, v: N.v, falta: "massa e raio do contrapeso" });
+var P = h(C.lancaCgR);
+var Q = J(P);
+I.push({ nome: "lança", P: K(C.lancaMassa_t), u: Q.u, v: Q.v, falta: "massa e CG da lança" });
+var R = J(h(D.R));
+I.push({ nome: "carga", P: h(D.Q_kN), u: R.u, v: R.v, falta: "carga e raio" });
+return I;
+}
+function v(C, D) {
+C = C || {}; D = D || {};
+var E = +D.theta || 0, F = Math.cos(E), G = Math.sin(E), H = h(C.giroU), I = [];
+function J(K) { return K == null ? null : K * b / 1000; }
+I.push({ nome: "caminhão (tara)", P: J(C.taraCaminhao_kg), u: h(C.caminhaoCgU), v: h(C.caminhaoCgU) == null ? null : 0, falta: "tara e CG do caminhão (CRLV / ficha do veículo)" });
+I.push({ nome: "guindaste articulado", P: J(C.guindasteMassa_kg), u: H, v: H == null ? null : 0, falta: "posição do guindaste no chassi" });
+I.push({ nome: "carga", P: h(D.Q_kN), u: H == null || D.R == null ? null : H + D.R * F, v: H == null || D.R == null ? null : D.R * G, falta: "carga e raio" });
+return I;
+}
+function w(C) {
+C = C || {};
+var D = h(C.k) || 1, E = C.ficha || {}, F = [], G = C.faixas;
+var H = h(C.Q_kN) != null ? C.Q_kN * D : null;
+function I(ha) { ha.u = l(ha.esforco, ha.limTrab, ha.limRup, G); F.push(ha); return ha; }
+var J = C.tabela || {};
+I({ id: "tabela", nome: "Tabela do equipamento", grandeza: "carga × capacidade no raio", unidade: "kg",
+esforco: h(J.carga_kg) != null ? J.carga_kg * D : null, limTrab: J.cap_kg, limRup: null,
+falta: h(J.cap_kg) > 0 ? "" : "capacidade da tabela no raio" });
+var K = E.tipo === "munck" ? v(E, { theta: C.theta, R: C.R, Q_kN: H }) : u(E, { theta: C.theta, R: C.R, Q_kN: H, contrapeso_t: C.contrapeso_t });
+var L = o(K, { a: E.patolaA, b: E.patolaB });
+var M = h(E.forcaPatolaMax_kN);
+var N = L.faltas.length ? L.faltas.join("; ") : "";
+for (var O = 0; O < 4; O++) {
+var P = L.ok ? L.R[O] : null, Q = L.ok && L.descola.indexOf(O) >= 0;
+var R = I({ id: "patola-" + f[O], nome: "Patola " + e[O], grandeza: "reação", unidade: "kN", patola: O,
+esforco: P, limTrab: M, limRup: null, descola: Q, tomba: L.tomba,
+falta: N || (M > 0 ? "" : "força máxima por patola (ficha)") });
+if (Q) { R.u.uRup = 1; R.u.faixa = k(R.u.uTrab, 1, G); }
+var S = (C.proibidas || []).filter(function (ha) { return ha.k === O; })[0];
+if (S) { R.proibida = S.motivo; R.u.faixa = { chave: "vermelho", cor: d.vermelho.cor, rotulo: "proibido apoiar: " + S.motivo, pulsa: false }; }
+}
+var T = h(C.pranchao && C.pranchao.lado_m) || h(C.sapataLado_m) || h(E.sapataLado_m), U = h(C.solo && C.solo.sigmaAdm_kPa);
+for (var V = 0; V < 4; V++) {
+var W = L.ok ? L.R[V] : null, X = W != null && T > 0 ? p(W, T * T) : null;
+I({ id: "solo-" + f[V], nome: "Solo sob a " + f[V] + (h(C.pranchao && C.pranchao.lado_m) ? " (pranchão " + String(C.pranchao.lado_m).replace(".", ",") + " m)" : ""),
+grandeza: "pressão", unidade: "kPa", patola: V, esforco: X, limTrab: U, limRup: null,
+pranchaoSugerido: W != null && U > 0 ? q(W, U) : null,
+falta: N || i([T > 0 ? "" : "lado da sapata ou do pranchão", U > 0 ? "" : "σ adm do solo (laudo/sondagem)"]) });
+}
+if (M > 0) {
+var Y = T > 0 ? p(M, T * T) : null;
+I({ id: "solo-fmax", nome: "Solo — pior caso do fabricante (Fmax " + j(M, 0) + " kN" + (T > 0 ? " em " + String(j(T, 2)).replace(".", ",") + " × " + String(j(T, 2)).replace(".", ",") + " m" : "") + ")",
+grandeza: "pressão", unidade: "kPa", esforco: Y, limTrab: U, limRup: null, fmax: M,
+pranchaoSugerido: U > 0 ? q(M, U) : null,
+falta: i([T > 0 ? "" : "lado da sapata ou do pranchão", U > 0 ? "" : "σ adm do solo (laudo/sondagem)"]) });
+}
+(C.escoras || []).forEach(function (ha, ia) {
+var ja = h(ha && ha.patola), ka = (C.escoras || []).filter(function (ma) { return h(ma && ma.patola) === ja; }).length;
+var la = L.ok && ja != null ? L.R[ja] : null;
+I({ id: "escora-" + (ia + 1), nome: "Escora " + (ia + 1) + " (sob a " + (ja != null ? f[ja] : "?") + ")", grandeza: "carga", unidade: "kN", patola: ja,
+esforco: la != null && ka ? la / ka : null, limTrab: ha && ha.capacidade_kN, limRup: null,
+falta: N || (h(ha && ha.capacidade_kN) > 0 ? "" : "capacidade da escora") });
+});
+var Z = h(C.coefTombamento);
+var _ = I({ id: "tombamento", nome: "Estabilidade (tombamento)", grandeza: "Me/Mt", unidade: "",
+esforco: L.ok && Z && L.MeMt ? Z / L.MeMt : null, limTrab: Z ? 1 : null, limRup: null,
+margem_m: L.ok ? L.margem_m : null, MeMt: L.ok ? L.MeMt : null, linha: L.ok ? L.linha : null, tomba: L.tomba,
+falta: N || (Z ? "" : "coeficiente de estabilidade do fabricante (só se mostra a margem)") });
+if (L.ok && L.tomba) { _.u.uRup = 1; _.u.faixa = k(_.u.uTrab, 1, G); }
+var $ = C.cabo || {}, aa = r(H, $.pernas, $.TmaxPerna_kN, $.ruptura_kN, $.eta);
+var ba = I({ id: "cabo", nome: "Cabo do guincho" + (h($.pernas) ? " (" + $.pernas + " pernas)" : ""), grandeza: "tração por perna", unidade: "kN",
+esforco: aa.T, limTrab: $.TmaxPerna_kN, limRup: $.ruptura_kN, nMin: aa.nMin, falta: aa.faltas.join("; ") });
+I({ id: "moitao", nome: "Moitão / gancho", grandeza: "carga", unidade: "kN", esforco: H, limTrab: C.moitao && C.moitao.capacidade_kN, limRup: null,
+falta: h(C.moitao && C.moitao.capacidade_kN) > 0 ? "" : "capacidade do moitão (placa)" });
+(C.lingas || []).forEach(function (ha, ia) {
+var ja = h(ha.T_kg) != null ? ha.T_kg * D : null, ka = g[ha.tipo] || null, la = h(ha.cmt_kg);
+I({ id: "linga-" + (ia + 1), nome: ha.nome || ("Linga P" + (ia + 1)), grandeza: "tração", unidade: "kg", esforco: ja,
+limTrab: ha.cmtEfetiva_kg, limRup: la && ka ? la * ka : null, fs: ka, falta: la > 0 ? "" : "CMT da linga (etiqueta)" });
+});
+(C.manilhas || []).forEach(function (ha, ia) {
+var ja = h(ha.T_kg) != null ? ha.T_kg * D : null, ka = h(ha.cmt_kg);
+I({ id: "manilha-" + (ia + 1), nome: ha.nome || ("Manilha " + (ia + 1)), grandeza: "tração", unidade: "kg", esforco: ja,
+limTrab: ka, limRup: ka ? ka * g.manilha : null, fs: g.manilha, falta: ka > 0 ? "" : "CMT da manilha (marcação)" });
+});
+if (C.peca) {
+var ca = C.peca, da = t(h(ca.P_kN) != null ? ca.P_kN * D : null, ca.L_m, ca.pontos), ea = h(ca.phi) || 1;
+if (ca.concreto) I({ id: "peca", nome: "Peça (concreto)", grandeza: "momento", unidade: "kN·m", esforco: da == null ? null : da * ea, limTrab: null, limRup: null,
+aviso: "verificar armadura de içamento e resistência na idade do içamento", falta: "armadura de içamento (projeto da peça)" });
+else {
+var fa = s(ca.perfil), ga = da != null && fa ? da * ea / fa.W / 1000 : null;
+I({ id: "peca", nome: "Peça (aço)", grandeza: "tensão de flexão", unidade: "MPa", esforco: ga, limTrab: ca.fy_MPa, limRup: null, W: fa ? fa.W : null, M: da,
+falta: i([fa ? "" : "perfil da peça (IFC)", h(ca.fy_MPa) > 0 ? "" : "f_y do aço (norma do material ou informado) — compare com o limite do aço"]) });
+}
+}
+return { componentes: F, reacoes: L, forcas: K, cabo: aa, k: D };
+}
+function x(C, D) {
+var E = 1, F = D;
+if (C(E)) return 1;
+if (!C(F)) return null;
+for (var G = 0; G < 60; G++) { var H = (E + F) / 2; if (C(H)) F = H; else E = H; }
+return F;
+}
+function y(C, D) {
+D = D || {};
+var E = h(D.kMax) || 50;
+function F(I, J) { var K = {}; for (var L in C) K[L] = C[L]; K.k = I; var M = w(K); return { c: M.componentes.filter(function (N) { return N.id === J; })[0], rea: M.reacoes }; }
+var G = w(C), H = [];
+G.componentes.forEach(function (I) {
+if (I.u.uTrab == null && I.u.uRup == null && I.id.indexOf("patola-") !== 0 && I.id !== "tombamento") return;
+var J = I.u.uTrab != null ? x(function (M) { var N = F(M, I.id).c; return N && N.u.uTrab != null && N.u.uTrab >= 1 - 1e-12; }, E) : null;
+var K = I.u.limRup ? x(function (M) { var N = F(M, I.id).c; return N && N.u.uRup != null && N.u.uRup >= 1 - 1e-12; }, E) : null;
+var L = null;
+if (I.id.indexOf("patola-") === 0 && G.reacoes.ok) L = x(function (M) { var N = F(M, I.id).c; return N && N.descola; }, E);
+if (I.id === "tombamento" && G.reacoes.ok) L = x(function (M) { return F(M, I.id).rea.tomba; }, E);
+if (J == null && K == null && L == null) return;
+H.push({ id: I.id, nome: I.nome, kTrab: J, kRup: K, kDescola: I.id.indexOf("patola-") === 0 ? L : null, kTomba: I.id === "tombamento" ? L : null,
+primeiro: Math.min(J == null ? 1e9 : J, K == null ? 1e9 : K, L == null ? 1e9 : L) });
+});
+H.sort(function (I, J) { return I.primeiro - J.primeiro; });
+H.forEach(function (I, J) { I.ordem = J + 1; I.frase = A(I); });
+return { ranking: H, kMax: E };
+}
+function z(C) { return "×" + j(C, 2).toFixed(2).replace(".", ","); }
+function A(C) {
+var D = [];
+if (C.kTomba != null) D.push("o equipamento tomba com " + z(C.kTomba));
+if (C.kDescola != null) D.push("a " + C.nome.toLowerCase() + " descola com " + z(C.kDescola));
+if (C.kRup != null) D.push(C.nome + " rompe com " + z(C.kRup));
+if (C.kTrab != null) D.push(C.nome + " passa do limite de trabalho com " + z(C.kTrab));
+return D.join(" · ");
+}
+var B = {
+G: b, CORES: d, FAIXAS_PADRAO: c, NOMES_PATOLA: e, SIGLAS_PATOLA: f, FS_RUPTURA: g,
+faixa: k, utilizacao: l, reacoes: o, pressao: p, pranchaoMin: q, cabo: r, pecaI: s, momentoPeca: t,
+forcasGuindaste: u, forcasMunck: v, componentes: w, alemDoLimite: y, bissecao: x
+};
+a.IcarFisica = B;
+if (typeof module !== "undefined" && module.exports) module.exports = B;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

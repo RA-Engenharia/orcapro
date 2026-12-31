@@ -1,1476 +1,1131 @@
-/* =====================================================================
- * acovento.js — AÇÃO DO VENTO EM GALPÕES pela ABNT NBR 6123 (motor PURO,
- * ES5, sem DOM, Node-testável).
- *
- * O usuário dá o endereço (ou V0), o terreno e o galpão; o motor devolve
- * a pressão dinâmica, os coeficientes de pressão externa de paredes e
- * cobertura POR ZONA (com a geometria de cada zona em metros), os
- * coeficientes de pressão interna com o motivo, os CASOS de vento prontos
- * para o montador do modelo (pressão em kN/m² por zona e por face) e a
- * MEMÓRIA DE CÁLCULO passo a passo (fórmula, valores, resultado, item e
- * tabela da norma, edição).
- *
- *   AcoVento.calcular(entrada, opcoes) → resultado     (contrato abaixo)
- *   AcoVento.fatorS1 / fatorS2 / fatorS3 / cpiAnexoD    (partes, testáveis)
- *   AcoVento.TABELAS                                    (dados transcritos)
- *
- * EDIÇÃO. A vigente é a NBR 6123:2023, mas a biblioteca só tem o texto de
- * 1988 (_ÍNDICE/texto/ABNT NBR 6123-1988.txt e o PDF). TODA tabela daqui
- * veio desse texto: cada valor leva a linha do .txt (Tabelas 1, 2, 3, 4 e
- * os itens de texto) ou a página do PDF quando a tabela é imagem no PDF
- * (Tabelas 5, 6, 17 e 18 — não há camada de texto nelas). Tudo sai marcado
- * "1988 (conferir na 2023)" e o memorial mostra isso. O mapa de isopletas
- * é o mesmo nas duas edições (js/acoisopletas.js, quando existir).
- *
- * CONVENÇÕES (o montador depende disto)
- *   planta: x de 0 a b ao longo do VÃO, z de 0 a a ao longo do COMPRIMENTO;
- *     a cumeeira corre em z, em x = b/2.
- *   faces: frente = oitão em z = 0; fundo = oitão em z = a;
- *     esquerda = lateral em x = 0; direita = lateral em x = b.
- *     Coordenada ao longo da face (s): frente/fundo → s = x; laterais → s = z.
- *   vento: 0° sopra no sentido +z (bate na frente); 90° no sentido +x (bate
- *     na esquerda); 180° bate no fundo; 270° bate na direita.
- *   uma água: a água cai de uma lateral para a outra (ao longo de x); o
- *     beiral ALTO fica em geometria.ladoAlto ("esquerda" é o padrão);
- *     h = beiral BAIXO e hCumeeira = beiral ALTO (Tabela 6, corte AA).
- *   sinais (4.2.1 e 4.2.2): coeficiente e pressão POSITIVOS = sobrepressão,
- *     a força empurra a face PARA DENTRO (parede) ou PARA BAIXO (cobertura);
- *     negativos = sucção. Pressão p = q·(Cpe − Cpi), em kN/m².
- *   zonas da cobertura: retângulos em planta {x0, x1, z0, z1}; zonas das
- *     paredes: trechos {s0, s1} ao longo da face, na altura toda da face.
- *   aberturas: { area (m²), dominante, s0, s1 (opcionais: trecho ocupado ao
- *     longo da face, na coordenada s) }. Face com fechada: false = face toda
- *     aberta (abertura dominante permanente). vedacao: "telha" (padrão,
- *     permeável), "alvenaria"/"bloco"/"concreto"/"pré-moldado" (impermeável
- *     se não tiver abertura — 6.2.2), "misto" (permeável).
- *
- * CONTRATO
- *   entrada = {
- *     local: { lat, lon, v0 (opcional, sobrescreve o mapa), descricao },
- *     s1: { tipo: "plano"|"talude"|"morro"|"vale", theta, d, z (opcional), valor (opcional) },
- *     categoria: "I".."V", grupoS3: 1..5 (Tabela 3 de 1988) ou 20231..20235 (Tabela 4 de 2023), classe (opcional: "A"|"B"|"C" fixa),
- *     geometria: { a, b, h, hCumeeira, inclinacaoGraus, cobertura: "duas-aguas"|"uma-agua",
- *                  aberta (cobertura isolada), ladoAlto, nervuras: "lisa"|"onduladas"|"retangulares",
- *                  obstrucoes (cobertura isolada com obstrução embaixo) },
- *     faces: { frente, fundo, esquerda, direita: { fechada, aberturas: [...], area, vedacao, permeavel } },
- *     estanque (opcional, 6.2.6)
- *   }
- *   opcoes = { isopletas (módulo a usar; null = não procurar), todasDirecoes (casos 180°/270° sempre) }
- *   resultado = { ok, erros, avisos, v0, v0Info, s1, s2 {valor, z, classe, b, p, Fr, f(z, classe),
- *     porDirecao}, s3, vk, q (kN/m², a maior das direções), qLocal (classe A), qVedacao (classe A,
- *     S3 do grupo 4), porDirecao {0, 90, 180, 270: classe, s1, s2, vk, q},
- *     cpe {paredes[dir]{zona: Ce}, cobertura[dir]{zona: Ce}, locais, fonte},
- *     zonas {paredes[dir][face]: [{zona, s0, s1, cpe}], cobertura[dir]: [{zona, agua, x0, x1, z0,
- *     z1, cpe}], locais {paredes[face], cobertura, regra}, medidas},
- *     cpi: [{direcao, valor, cenario, item, motivo, referencia}],
- *     casos: [{id "V0_cpi+0,8", nome, direcao, cpi, cpiMotivo, q, classe, coef {paredes{zona},
- *     cobertura{zona}}, pressao {paredes[face]: [{zona, s0, s1, cpe, coef, p}], cobertura:
- *     [{zona, agua, x0, x1, z0, z1, cpe, coef, p}]}, atrito (6.4/8.2.5, quando houver)}],
- *     simetria {z, x, direcoes}, excentricidade (6.6), memoria: [{n, passo, formula, valores,
- *     resultado, resultadoTexto, unidade, referencia, edicao, interpolado}], tabelasUsadas }
- *   Cobertura isolada de uma água (Tabela 17): a pressão varia linear em x — o item traz coef0/p0
- *   (em x0) e coef1/p1 (em x1) além da média.
- *
- * O QUE O MOTOR FAZ (e o item da norma)
- *   V0 (5.1, Figura 1) · S1 (5.2: plano, talude/morro no ponto B, vale) ·
- *   S2 (5.3: categoria I–V, classe A/B/C pela superfície frontal de cada
- *   direção, S2 = b·Fr·(z/10)^p, Tabela 1, piso da Tabela 2) · S3 (5.4,
- *   Tabela 3 de 1988 ou Tabela 4 de 2023, ver TAB3_23) · Vk e q (4.2) · paredes (Tabela 4) · telhado de duas águas
- *   (Tabela 5) e de uma água (Tabela 6), com os cpe médios das zonas de
- *   borda · Cpi (6.2.5-a/b/c, 6.2.6 e Anexo D, que é o caminho da norma para
- *   os casos que 6.2.5 não cobre — 6.2.11) · atrito (6.4) · coberturas
- *   isoladas (8.2, Tabelas 17 e 18; 8.2.4 quando h < 0,5·l2).
- *
- * O QUE NÃO FAZ (e avisa): efeitos dinâmicos (cap. 9, relevantes só com
- *   T1 > 1 s), vizinhança (Anexo G), reduções de alta turbulência (6.5 — o
- *   motor fica a favor da segurança), torção por excentricidade (6.6 — dá
- *   ea e eb, não monta o caso), vento oblíquo da Tabela 6 (45° e −45°),
- *   telhados múltiplos (Tabelas 7 e 8), coberturas curvas (Anexo E), abas
- *   (8.2.8), lanternim e aberturas na cobertura.
- *
- * Teste: node tools/test-aco-vento.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var NORMA = "NBR 6123:1988";
-  var ED = "1988 (conferir na 2023)";
-  var RAD = Math.PI / 180;
-  var FACES = ["frente", "fundo", "esquerda", "direita"];
-  var DIRS = [0, 90, 180, 270];
-  var CATS = ["I", "II", "III", "IV", "V"];
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function arred(v, n) { var k = Math.pow(10, n == null ? 4 : n); return Math.round(v * k) / k; }
-  /* número no padrão brasileiro: vírgula decimal, menos tipográfico */
-  function br(v, n) {
-    if (!fin(v)) return v === Infinity ? "∞" : String(v);
-    var s = Math.abs(v).toFixed(n == null ? 2 : n).replace(".", ",");
-    return (v < 0 && Number(s.replace(",", ".")) !== 0 ? "−" : "") + s;
-  }
-  /* idem, sem zeros à direita (0,80 → 0,8) */
-  function bt(v, n) { var s = br(v, n == null ? 2 : n); if (s.indexOf(",") >= 0) s = s.replace(/0+$/, "").replace(/,$/, ""); return s; }
-  function bts(v, n) { return (v > 0 ? "+" : "") + bt(v, n); }
-  /* coeficiente com sinal e ao menos uma casa (−1 → "−1,0"; 0,7 → "+0,7") */
-  function fc(v) { if (!fin(v)) return String(v); var s = bts(v, 3); return (s.indexOf(",") < 0 && v !== 0) ? s + ",0" : s; }
-  /* número de tabela com a grafia da norma: ao menos duas casas (0,10; 0,105) */
-  function ft(v) { var s = bt(v, 3); if (s.indexOf(",") < 0) return s + ",00"; return s.split(",")[1].length < 2 ? s + "0" : s; }
-  /* número para o id do caso: "+0,8", "-0,3", "0" */
-  function idNum(v) { var s = bt(Math.abs(v), 2); return (v > 0 ? "+" : (v < 0 && s !== "0" ? "-" : "")) + s; }
-  function interp(x, x0, x1, y0, y1) { return x1 === x0 ? y0 : y0 + (y1 - y0) * (x - x0) / (x1 - x0); }
-  function soma(lista) { var s = 0; lista.forEach(function (o) { s += o.area; }); return s; }
-  function ref(item, extra) { return NORMA + ", " + item + (extra ? " — " + extra : ""); }
-  /* AUDITORIA A1/A10 (20/11/2026): o Cpi foi conferido no texto da 2023 (_ÍNDICE/texto/ABNT NBR 6123-2023.txt, linhas 3835–3922,
-     p. 43–44): 6.3.2.1-a/b/c, 6.3.2.2 e 6.3.3 têm os MESMOS valores do 6.2.5/6.2.6/Anexo D da 1988 — cita a 2023, guarda a linha da 1988 */
-  function ref23(item, extra) { return "NBR 6123:2023, " + item + " (texto da 2023 conferido, mesmos valores; " + NORMA + (extra ? ", " + extra : "") + ")"; }
-  function linhaTxt(l) { return fin(l) ? "linha " + l : "linha " + l[0] + " (" + (l[1] + 1) + "º número)"; }
-
-  /* ====================================================== TABELAS (texto)
-   * Linha (l) = linha do arquivo "ABNT NBR 6123-1988.txt" da biblioteca.
-   * Quando um valor divide a linha com outro, a referência é [linha, i]
-   * (i = posição do número na linha, a partir de 0).
-   * --------------------------------------------------------------------- */
-
-  /* TABELA 1 — Parâmetros meteorológicos (5.3.3; linhas 803–865).
-   * b e p por categoria e classe (A, B, C); Fr só aparece na categoria II
-   * porque "o fator de rajada Fr é sempre o correspondente à categoria II"
-   * (linhas 782–783). zg = altura do gradiente (até onde vale a fórmula). */
-  var TAB1 = {
-    I:   { zg: 250, lzg: 817, b: [1.10, 1.11, 1.12], lb: [813, 814, 815], p: [0.06, 0.065, 0.07], lp: [819, 820, 821] },
-    II:  { zg: 300, lzg: 827, b: [1.00, 1.00, 1.00], lb: [823, 824, 825], p: [0.085, 0.09, 0.10], lp: [833, 834, 835] },
-    III: { zg: 350, lzg: 841, b: [0.94, 0.94, 0.93], lb: [837, 838, 839], p: [0.10, 0.105, 0.115], lp: [843, 844, 845] },
-    IV:  { zg: 420, lzg: 851, b: [0.86, 0.85, 0.84], lb: [847, 848, 849], p: [0.12, 0.125, 0.135], lp: [853, 854, 855] },
-    V:   { zg: 500, lzg: 861, b: [0.74, 0.73, 0.71], lb: [857, 858, 859], p: [0.15, 0.16, 0.175], lp: [863, 864, 865] },
-    Fr:  [1.00, 0.98, 0.95], lFr: [829, 830, 831]
-  };
-
-  /* TABELA 2 — Fator S2 (linhas 898–1278). Cada linha da tabela começa na
-   * linha "linha" do .txt (o rótulo z) e os 15 valores vêm nas 15 linhas
-   * seguintes, na ordem I(A,B,C), II(A,B,C), III, IV, V. null = "-".
-   * O motor CALCULA S2 pela fórmula (5.3.3); a Tabela 2 serve de conferência
-   * no memorial e no teste. "≤ 5" = piso de 5 m (abaixo de 5 m vale 5 m). */
-  var TAB2 = [
-    { z: 5, linha: 927, v: [1.06, 1.04, 1.01, 0.94, 0.92, 0.89, 0.88, 0.86, 0.82, 0.79, 0.76, 0.73, 0.74, 0.72, 0.67] },
-    { z: 10, linha: 943, v: [1.10, 1.09, 1.06, 1.00, 0.98, 0.95, 0.94, 0.92, 0.88, 0.86, 0.83, 0.80, 0.74, 0.72, 0.67] },
-    { z: 15, linha: 959, v: [1.13, 1.12, 1.09, 1.04, 1.02, 0.99, 0.98, 0.96, 0.93, 0.90, 0.88, 0.84, 0.79, 0.76, 0.72] },
-    { z: 20, linha: 975, v: [1.15, 1.14, 1.12, 1.06, 1.04, 1.02, 1.01, 0.99, 0.96, 0.93, 0.91, 0.88, 0.82, 0.80, 0.76] },
-    { z: 30, linha: 991, v: [1.17, 1.17, 1.15, 1.10, 1.08, 1.06, 1.05, 1.03, 1.00, 0.98, 0.96, 0.93, 0.87, 0.85, 0.82] },
-    { z: 40, linha: 1007, v: [1.20, 1.19, 1.17, 1.13, 1.11, 1.09, 1.08, 1.06, 1.04, 1.01, 0.99, 0.96, 0.91, 0.89, 0.86] },
-    { z: 50, linha: 1023, v: [1.21, 1.21, 1.19, 1.15, 1.13, 1.12, 1.10, 1.09, 1.06, 1.04, 1.02, 0.99, 0.94, 0.93, 0.89] },
-    { z: 60, linha: 1039, v: [1.22, 1.22, 1.21, 1.16, 1.15, 1.14, 1.12, 1.11, 1.09, 1.07, 1.04, 1.02, 0.97, 0.95, 0.92] },
-    { z: 80, linha: 1055, v: [1.25, 1.24, 1.23, 1.19, 1.18, 1.17, 1.16, 1.14, 1.12, 1.10, 1.08, 1.06, 1.01, 1.00, 0.97] },
-    { z: 100, linha: 1071, v: [1.26, 1.26, 1.25, 1.22, 1.21, 1.20, 1.18, 1.17, 1.15, 1.13, 1.11, 1.09, 1.05, 1.03, 1.01] },
-    { z: 120, linha: 1087, v: [1.28, 1.28, 1.27, 1.24, 1.23, 1.22, 1.20, 1.20, 1.18, 1.16, 1.14, 1.12, 1.07, 1.06, 1.04] },
-    { z: 140, linha: 1103, v: [1.29, 1.29, 1.28, 1.25, 1.24, 1.24, 1.22, 1.22, 1.20, 1.18, 1.16, 1.14, 1.10, 1.09, 1.07] },
-    { z: 160, linha: 1119, v: [1.30, 1.30, 1.29, 1.27, 1.26, 1.25, 1.24, 1.23, 1.22, 1.20, 1.18, 1.16, 1.12, 1.11, 1.10] },
-    { z: 180, linha: 1135, v: [1.31, 1.31, 1.31, 1.28, 1.27, 1.27, 1.26, 1.25, 1.23, 1.22, 1.20, 1.18, 1.14, 1.14, 1.12] },
-    { z: 200, linha: 1151, v: [1.32, 1.32, 1.32, 1.29, 1.28, 1.28, 1.27, 1.26, 1.25, 1.23, 1.21, 1.20, 1.16, 1.16, 1.14] },
-    { z: 250, linha: 1167, v: [1.34, 1.34, 1.33, 1.31, 1.31, 1.31, 1.30, 1.29, 1.28, 1.27, 1.25, 1.23, 1.20, 1.20, 1.18] },
-    { z: 300, linha: 1183, v: [null, null, null, 1.34, 1.33, 1.33, 1.32, 1.32, 1.31, 1.29, 1.27, 1.26, 1.23, 1.23, 1.22] },
-    { z: 350, linha: 1199, v: [null, null, null, null, null, null, 1.34, 1.34, 1.33, 1.32, 1.30, 1.29, 1.26, 1.26, 1.26] },
-    { z: 400, linha: 1215, v: [null, null, null, null, null, null, null, null, null, 1.34, 1.32, 1.32, 1.29, 1.29, 1.29] },
-    { z: 420, linha: 1231, v: [null, null, null, null, null, null, null, null, null, 1.35, 1.35, 1.33, 1.30, 1.30, 1.30] },
-    { z: 450, linha: 1247, v: [null, null, null, null, null, null, null, null, null, null, null, null, 1.32, 1.32, 1.32] },
-    { z: 500, linha: 1263, v: [null, null, null, null, null, null, null, null, null, null, null, null, 1.34, 1.34, 1.34] }
-  ];
-
-  /* TABELA 3 — Valores mínimos do fator estatístico S3 (5.4; linhas 872–897) */
-  var TAB3 = {
-    1: { s3: 1.10, l: 880, desc: "edificações cuja ruína total ou parcial pode afetar a segurança ou possibilidade de socorro a pessoas após uma tempestade destrutiva (hospitais, quartéis de bombeiros e de forças de segurança, centrais de comunicação etc.)" },
-    2: { s3: 1.00, l: 885, desc: "edificações para hotéis e residências; edificações para comércio e indústria com alto fator de ocupação" },
-    3: { s3: 0.95, l: 890, desc: "edificações e instalações industriais com baixo fator de ocupação (depósitos, silos, construções rurais etc.)" },
-    4: { s3: 0.88, l: 893, desc: "vedações (telhas, vidros, painéis de vedação etc.)" },
-    5: { s3: 0.83, l: 896, desc: "edificações temporárias; estruturas dos grupos 1 a 3 durante a construção" }
-  };
-
-  /* S3 da NBR 6123:2023 (5.4, Tabela 4).
-   * ⚠ OS NÚMEROS DOS GRUPOS MUDARAM: o antigo 2 (moradia, comércio, indústria) virou 3, o antigo 3 (depósitos) virou 4 e o
-   * novo 2 é aglomeração de pessoas. Por isso o grupo da 2023 tem CÓDIGO próprio (20231 a 20235): um projeto salvo com
-   * "2" ou "3" foi escolhido pela tabela de 1988 e tem de continuar valendo o que valia. Nunca trocar 3 por 20233 no
-   * carregamento: 0,95 viraria 1,00 sem ninguém pedir.
-   * Fontes (o texto oficial não está neste repositório): exemplo publicado com a Tabela 4 inteira
-   * (calculacivil.com/en/blog/wind-loads-nbr-6123-2023), artigos da ISQ Brasil e da CAW Telecom sobre a revisão, e a leitura
-   * do exemplar da RA já usada em js/icarplano.js e js/andaimecalc.js: as cinco coincidem.
-   * Vedações: o antigo grupo 4 (0,88) deixou de existir; a 2023 admite 0,92·S3 do grupo da edificação. No grupo 5 as fontes
-   * não dizem se a redução se soma à da obra temporária: não se reduz. */
-  var COD23 = 20230, RED_VEDACAO_23 = 0.92;
-  var TAB3_23 = {
-    1: { s3: 1.11, curto: "Socorro, pontes, inflamáveis", desc: "ruína que prejudica o socorro (hospitais, bombeiros, centrais de comunicação e controle), pontes, estruturas com substâncias inflamáveis, tóxicas ou explosivas" },
-    2: { s3: 1.06, curto: "Aglomeração de pessoas", desc: "locais com mais de 300 pessoas, creches com mais de 150 e escolas com mais de 250" },
-    3: { s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" },
-    4: { s3: 0.95, curto: "Sem ocupação humana", desc: "depósitos, silos e construções rurais sem ocupação humana" },
-    5: { s3: 0.83, curto: "Temporária (até 2 anos)", desc: "edificações temporárias e estruturas em construção, por até 2 anos" }
-  };
-
-  /* TABELA 4 — Ce e cpe externos para PAREDES de planta retangular (6.1;
-   * valores nas linhas 1616–1720 do .txt, conferidos com a imagem do PDF
-   * p. 14; zonas pela figura da mesma página). a = maior dimensão em planta,
-   * b = menor, h = altura. Colunas: α = 0° (vento paralelo a a): A1/B1,
-   * A2/B2, C (barlavento), D (sotavento); α = 90°: A (barlavento), B
-   * (sotavento), C1/D1, C2/D2; e o cpe médio (faixa de alta sucção).
-   *   nota a (linha 1586): 3/2 < a/b < 2 → interpolar linearmente;
-   *   nota b (linhas 1587–1591): vento 0°, A3 e B3: a/b = 1 → igual a A2/B2;
-   *     a/b ≥ 2 → Ce = −0,2; entre 1 e 2 → interpolar;
-   *   nota c (linhas 1738–1742): cpe médio na parte de barlavento das paredes
-   *     paralelas ao vento, numa distância 0,2·b ou h (o menor);
-   *   figura (PDF p. 14): A1/B1 até b/3 ou a/4 (o maior, porém ≤ 2h); A2/B2
-   *     até a/2; C1/D1 com 2h ou b/2 (o menor). */
-  var TAB4 = {
-    col: ["A1B1", "A2B2", "C", "D", "A", "B", "C1D1", "C2D2", "cpeMedio"],
-    linhas: [
-      { faixaHb: 1, faixaAb: 1, rot: "h/b ≤ 1/2 e 1 ≤ a/b ≤ 3/2", v: [-0.8, -0.5, 0.7, -0.4, 0.7, -0.4, -0.8, -0.4, -0.9], l: [1616, 1617, 1618, 1619, 1620, 1621, 1622, 1623, 1624] },
-      { faixaHb: 1, faixaAb: 2, rot: "h/b ≤ 1/2 e 2 ≤ a/b ≤ 4", v: [-0.8, -0.4, 0.7, -0.3, 0.7, -0.5, -0.9, -0.5, -1.0], l: [1628, 1629, 1630, 1631, [1632, 0], [1632, 1], 1633, 1634, 1635] },
-      { faixaHb: 2, faixaAb: 1, rot: "1/2 < h/b ≤ 3/2 e 1 ≤ a/b ≤ 3/2", v: [-0.9, -0.5, 0.7, -0.5, 0.7, -0.5, -0.9, -0.5, -1.1], l: [1653, 1654, 1655, 1656, [1657, 0], [1657, 1], 1658, 1659, 1660] },
-      { faixaHb: 2, faixaAb: 2, rot: "1/2 < h/b ≤ 3/2 e 2 ≤ a/b ≤ 4", v: [-0.9, -0.4, 0.7, -0.3, 0.7, -0.6, -0.9, -0.5, -1.1], l: [1680, 1681, 1682, 1683, [1684, 0], [1684, 1], 1685, 1686, 1687] },
-      { faixaHb: 3, faixaAb: 1, rot: "3/2 < h/b ≤ 6 e 1 ≤ a/b ≤ 3/2", v: [-1.0, -0.6, 0.8, -0.6, 0.8, -0.6, -1.0, -0.6, -1.2], l: [1698, 1699, 1700, 1701, [1702, 0], [1702, 1], 1703, 1704, 1705] },
-      { faixaHb: 3, faixaAb: 2, rot: "3/2 < h/b ≤ 6 e 2 ≤ a/b ≤ 4", v: [-1.0, -0.5, 0.8, -0.3, 0.8, -0.6, -1.0, -0.6, -1.2], l: [1713, 1714, 1715, 1716, [1717, 0], [1717, 1], 1718, 1719, 1720] }
-    ],
-    a3b3: -0.2, la3b3: 1590
-  };
-
-  /* TABELA 5 — Ce e cpe externos para TELHADOS DE DUAS ÁGUAS simétricos,
-   * planta retangular (6.1). A tabela é IMAGEM no PDF (p. 15): o .txt só
-   * tem o título (linha 1764) e as notas (linhas 1752–1763); os valores
-   * foram transcritos da imagem da p. 15 e conferidos célula a célula.
-   * h = altura até o beiral (Detalhe 1), b = vão, a ≥ b (cumeeira ao longo
-   * de a), θ = inclinação. α = 90°: EF = água de barlavento, GH = sotavento;
-   * α = 0°: EG = faixa junto ao oitão de barlavento até b/3 ou a/4 (o maior,
-   * porém ≤ 2h), FH = dali até a/2, IJ = metade de sotavento (nota d).
-   * cpe médio (zonas de borda da figura da p. 15; y = h ou 0,15·b, o menor):
-   *   oitao    (hachura em diagonal "/"):  faixa y ao longo da borda do oitão;
-   *   beiral1  (hachura em diagonal "\"):  faixa y ao longo do beiral, de y
-   *            até b/3 ou a/4;
-   *   beiral2  (hachura horizontal):       faixa y ao longo do beiral, de
-   *            b/3 ou a/4 até a/2;
-   *   cumeeira (pontilhado):               faixa y junto à cumeeira.
-   * null = célula em branco; "--" = traço impresso (θ = 0°, sem cumeeira). */
-  var TAB5 = {
-    pdf: 15, ltitulo: 1764, lnotas: "1752–1763",
-    blocos: [
-      { rot: "h/b ≤ 1/2", hbMax: 0.5,
-        th: [0, 5, 10, 15, 20, 30, 45, 60],
-        EF: [-0.8, -0.9, -1.2, -1.0, -0.4, 0, 0.3, 0.7],
-        GH: [-0.4, -0.4, -0.4, -0.4, -0.4, -0.4, -0.5, -0.6],
-        EG: [-0.8, -0.8, -0.8, -0.8, -0.7, -0.7, -0.7, -0.7],
-        FH: [-0.4, -0.4, -0.6, -0.6, -0.6, -0.6, -0.6, -0.6],
-        oitao:    [-2.0, -1.4, -1.4, -1.4, -1.0, -0.8, null, null],
-        beiral1:  [-2.0, -1.2, -1.4, -1.2, null, null, null, null],
-        beiral2:  [-2.0, -1.2, null, null, null, null, null, null],
-        cumeeira: ["--", -1.0, -1.2, -1.2, -1.2, -1.1, -1.1, -1.1] },
-      { rot: "1/2 < h/b ≤ 3/2", hbMax: 1.5,
-        th: [0, 5, 10, 15, 20, 30, 45, 60],
-        EF: [-0.8, -0.9, -1.1, -1.0, -0.7, -0.2, 0.2, 0.6],
-        GH: [-0.6, -0.6, -0.6, -0.6, -0.5, -0.5, -0.5, -0.5],
-        EG: [-1.0, -0.9, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8],
-        FH: [-0.6, -0.6, -0.6, -0.6, -0.6, -0.8, -0.8, -0.8],
-        oitao:    [-2.0, -2.0, -2.0, -1.8, -1.5, -1.0, null, null],
-        beiral1:  [-2.0, -2.0, -2.0, -1.5, -1.5, null, null, null],
-        beiral2:  [-2.0, -1.5, -1.5, -1.5, -1.5, null, null, null],
-        cumeeira: ["--", -1.0, -1.2, -1.2, -1.0, -1.0, null, null] },
-      { rot: "3/2 < h/b ≤ 6", hbMax: 6,
-        th: [0, 5, 10, 15, 20, 30, 40, 50, 60],
-        EF: [-0.8, -0.8, -0.8, -0.8, -0.8, -1.0, -0.2, 0.2, 0.5],
-        GH: [-0.6, -0.6, -0.6, -0.6, -0.6, -0.5, -0.5, -0.5, -0.5],
-        EG: [-0.9, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8],
-        FH: [-0.7, -0.8, -0.8, -0.8, -0.8, -0.7, -0.7, -0.7, -0.7],
-        oitao:    [-2.0, -2.0, -2.0, -1.8, -1.5, -1.5, -1.0, null, null],
-        beiral1:  [-2.0, -2.0, -2.0, -1.8, -1.5, null, null, null, null],
-        beiral2:  [-2.0, -1.5, -1.5, -1.5, -1.5, null, null, null, null],
-        cumeeira: ["--", -1.0, -1.2, -1.2, -1.2, null, null, null, null] }
-    ],
-    /* nota d (linhas 1760–1763): vento 0°, partes I e J: a/b = 1 → igual a F
-     * e H; a/b ≥ 2 → Ce = −0,2; interpolar entre os dois. */
-    ij: -0.2, lij: 1762
-  };
-
-  /* TABELA 6 — Ce e cpe externos para TELHADOS DE UMA ÁGUA, planta
-   * retangular, h/b < 2 (6.1). IMAGEM no PDF (p. 16); no .txt só o título
-   * (linhas 1772–1773) e as notas (1774–1779). H = metade do lado do beiral
-   * ALTO, L = metade do lado do beiral BAIXO (no corte AA o h é medido no
-   * beiral baixo). α: 90° = vento perpendicular aos beirais chegando pelo
-   * lado alto (H); −90° = chegando pelo lado baixo (L); 0° = vento paralelo
-   * aos beirais (bate no oitão); 45° e −45° = oblíquos (não montados).
-   * 0°: (A) até a profundidade b/2, (B) de b/2 até a/2; nota: I e J (metade
-   * de sotavento) a/b = 1 → "mesmo valor das partes H e L", a/b = 2 → −0,2.
-   * cpe médio: y = h ou 0,15·b (o menor); He/Le = faixa y ao longo do oitão
-   * (metade alta/baixa); H1/L1 = faixa y ao longo do beiral alto/baixo, de y
-   * até a distância b do oitão; H2/L2 = de b até a/2. */
-  var TAB6 = {
-    pdf: 16, ltitulo: 1772, lnotas: "1774–1779",
-    th: [5, 10, 15, 20, 25, 30],
-    a90:  { H: [-1.0, -1.0, -0.9, -0.8, -0.7, -0.5], L: [-0.5, -0.5, -0.5, -0.5, -0.5, -0.5] },
-    a45:  { H: [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0], L: [-0.9, -0.8, -0.7, -0.6, -0.6, -0.6] },
-    a0:   { A: [-1.0, -1.0, -1.0, -0.9, -0.8, -0.8], B: [-0.5, -0.5, -0.5, -0.5, -0.5, -0.5] },
-    am45: { H: [-0.9, -0.8, -0.6, -0.5, -0.3, -0.1], L: [-1.0, -1.0, -1.0, -1.0, -0.9, -0.6] },
-    am90: { H: [-0.5, -0.4, -0.3, -0.2, -0.1, 0], L: [-1.0, -1.0, -1.0, -1.0, -0.9, -0.6] },
-    medio: {
-      H1: [-2.0, -2.0, -1.8, -1.8, -1.8, -1.8],
-      H2: [-1.5, -1.5, -0.9, -0.8, -0.7, -0.5],
-      L1: [-2.0, -2.0, -1.8, -1.8, -0.9, -0.5],
-      L2: [-1.5, -1.5, -1.4, -1.4, -0.9, -0.5],
-      He: [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0],
-      Le: [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0] },
-    ij: -0.2, lij: 1779
-  };
-
-  /* TABELA 17 — cobertura isolada a UMA ÁGUA plana (8.2; imagem no PDF
-   * p. 34; condições de 8.2.3 nas linhas 2519–2529). Coeficientes de pressão
-   * LÍQUIDOS (as duas faces juntas, 8.2.2), variando LINEARMENTE do bordo de
-   * barlavento ao de sotavento. Sentido pelas setas da tabela:
-   *   vento chegando pelo lado ALTO (a água desce no sentido do vento):
-   *     1º carregamento PARA CIMA, 2º PARA BAIXO;
-   *   vento chegando pelo lado BAIXO: 1º PARA BAIXO, 2º PARA CIMA.
-   * 1º carregamento, 0 ≤ tg θ ≤ 0,7: 2,0 no bordo de barlavento, tg θ no de
-   *   sotavento. 2º carregamento, 0 ≤ tg θ ≤ 0,2: os mesmos 2,0 e tg θ;
-   *   0,2 ≤ tg θ ≤ 0,3: 6 − 20·tg θ e 0,6 − 2·tg θ; acima de 0,3 a tabela
-   *   não traz 2º carregamento. */
-  var T17 = {
-    pdf: 34, ltitulo: 2604, faixa: [0, 0.7],
-    c1: function (tg) { return { barl: 2.0, sota: tg }; },
-    c2: function (tg) {
-      if (tg <= 0.2) return { barl: 2.0, sota: tg };
-      if (tg <= 0.3) return { barl: 6 - 20 * tg, sota: 0.6 - 2 * tg };
-      return null;
-    }
-  };
-  /* TABELA 18 — cobertura isolada a DUAS ÁGUAS planas simétricas (imagem no
-   * PDF p. 34). cpb = água de barlavento, cps = água de sotavento; positivo
-   * = para baixo na cobertura com cumeeira para cima (croqui "sentidos
-   * positivos"). Uniforme em cada água. Vale para 0,07 ≤ tg θ ≤ 0,6.
-   *   1º: 0,07–0,4: cpb = 2,4 tg θ + 0,6; cps = 3,0 tg θ − 0,5
-   *       0,4–0,6:  cpb = 2,4 tg θ + 0,6 ≤ 2,0; cps = +0,7
-   *   2º: 0,07–0,4: cpb = 0,6 tg θ − 0,74; cps = −1,0
-   *       0,4–0,6:  cpb = 6,5 tg θ − 3,1; cps = 5,0 tg θ − 3,0 */
-  var T18 = {
-    pdf: 34, ltitulo: "2605–2606", faixa: [0.07, 0.6],
-    c1: function (tg) { return tg <= 0.4 ? { cpb: 2.4 * tg + 0.6, cps: 3.0 * tg - 0.5 } : { cpb: Math.min(2.4 * tg + 0.6, 2.0), cps: 0.7 }; },
-    c2: function (tg) { return tg <= 0.4 ? { cpb: 0.6 * tg - 0.74, cps: -1.0 } : { cpb: 6.5 * tg - 3.1, cps: 5.0 * tg - 3.0 }; }
-  };
-
-  /* 6.2.5 e 6.2.6 — Cpi (linhas 1476–1540) */
-  var CPI = {
-    duasOpostas: { perm: 0.2, lperm: 1483, imperm: -0.3, limperm: 1485 },          /* 6.2.5-a */
-    quatro: [-0.3, 0], lquatro: "1492–1493",                                     /* 6.2.5-b */
-    estanque: [-0.2, 0], lestanque: "1536–1540",                                 /* 6.2.6 */
-    /* 6.2.5-c, abertura dominante a barlavento: razão (aberturas na face de
-     * barlavento / aberturas nas faces em sucção) → cpi (linhas 1501–1505) */
-    barl: { razao: [1, 1.5, 2, 3, 6], cpi: [0.1, 0.3, 0.5, 0.6, 0.8], l: [1501, 1502, 1503, 1504, 1505] },
-    /* 6.2.5-c, abertura dominante em zona de alta sucção externa: razão
-     * (área na zona / outras aberturas nas faces em sucção) → cpi
-     * (linhas 1522–1533; o valor fica na linha seguinte à da razão) */
-    succao: { razao: [0.25, 0.5, 0.75, 1.0, 1.5, 3], cpi: [-0.4, -0.5, -0.6, -0.7, -0.8, -0.9], l: [1523, 1525, 1527, 1529, 1531, 1533] }
-  };
-
-  /* 6.4.3 — coeficiente de atrito Cf (linhas 1886–1892) */
-  var CF = {
-    lisa: { cf: 0.01, l: 1886, desc: "superfícies sem nervuras transversais à direção do vento" },
-    onduladas: { cf: 0.02, l: 1888, desc: "superfícies com nervuras arredondadas (ondulações) transversais à direção do vento" },
-    retangulares: { cf: 0.04, l: 1891, desc: "superfícies com nervuras retangulares transversais à direção do vento" }
-  };
-
-  /* ====================================================== INTERPOLAÇÃO */
-  function indices(ths, th) {
-    var n = ths.length;
-    if (th <= ths[0]) return { i0: 0, i1: 0, fora: th < ths[0] };
-    if (th >= ths[n - 1]) return { i0: n - 1, i1: n - 1, fora: th > ths[n - 1] };
-    for (var i = 0; i < n - 1; i++) {
-      if (th === ths[i]) return { i0: i, i1: i };
-      if (th > ths[i] && th < ths[i + 1]) return { i0: i, i1: i + 1 };
-    }
-    return { i0: n - 1, i1: n - 1 };
-  }
-  /* valor da tabela em θ: na linha, ou interpolado entre as duas vizinhas */
-  function emTheta(ths, arr, th) {
-    var k = indices(ths, th);
-    if (k.i0 === k.i1) return { v: arr[k.i0], interpolado: false, th0: ths[k.i0], th1: ths[k.i1] };
-    return { v: interp(th, ths[k.i0], ths[k.i1], arr[k.i0], arr[k.i1]), interpolado: true, th0: ths[k.i0], th1: ths[k.i1], v0: arr[k.i0], v1: arr[k.i1] };
-  }
-  /* cpe médio em θ, com as células em branco: no ângulo exato da linha vale
-   * a célula (em branco = a zona não tem cpe médio próprio); entre uma célula
-   * cheia e uma em branco o motor MANTÉM o valor da cheia (a favor da
-   * segurança — a tabela não diz como passar para "nada"; fica no memorial). */
-  function localEmTheta(ths, arr, th) {
-    var k = indices(ths, th);
-    function ok(x) { return typeof x === "number" && isFinite(x); }
-    if (k.i0 === k.i1) return ok(arr[k.i0]) ? { v: arr[k.i0], interpolado: false } : null;
-    var a0 = arr[k.i0], a1 = arr[k.i1];
-    if (ok(a0) && ok(a1)) return { v: interp(th, ths[k.i0], ths[k.i1], a0, a1), interpolado: true, th0: ths[k.i0], th1: ths[k.i1] };
-    if (ok(a0)) return { v: a0, mantido: true, thCheio: ths[k.i0], thVazio: ths[k.i1] };
-    if (ok(a1)) return { v: a1, mantido: true, thCheio: ths[k.i1], thVazio: ths[k.i0] };
-    return null;
-  }
-
-  /* ====================================================== FATORES S1 S2 S3 */
-  /* S1 (5.2). Talude e morro: valor no ponto B (topo), o mais desfavorável
-   * da Figura 2 — entre A e B e entre B e C a norma interpola (nota). */
-  function fatorS1(s1, z) {
-    s1 = s1 || {};
-    var tipo = String(s1.tipo || "plano").toLowerCase();
-    if (fin(num(s1.valor, NaN))) return { valor: num(s1.valor), tipo: tipo, informado: true, formula: "S1 informado pelo usuário (estudo específico)", referencia: ref("5.2") };
-    if (tipo === "plano") return { valor: 1, tipo: tipo, formula: "terreno plano ou fracamente acidentado: S1 = 1,0", referencia: ref("5.2-a", "linha 567") };
-    if (tipo === "vale") return { valor: 0.9, tipo: tipo, formula: "vale profundo, protegido de ventos de qualquer direção: S1 = 0,9", referencia: ref("5.2-c", "linhas 627–628") };
-    if (tipo !== "talude" && tipo !== "morro") return { erro: "s1.tipo deve ser plano, talude, morro ou vale" };
-    var th = num(s1.theta, NaN), d = num(s1.d, NaN);
-    if (!(th >= 0) || !(d > 0)) return { erro: "talude/morro: informe s1.theta (inclinação média, graus) e s1.d (desnível entre base e topo, m)" };
-    var zd = z / d, k = 2.5 - zd;
-    var f = function (t) { return Math.max(1, 1 + k * Math.tan((t - 3) * RAD)); };
-    var f45 = Math.max(1, 1 + k * 0.31), v, formula, interpolado = false;
-    if (th <= 3) { v = 1; formula = "θ = " + bt(th, 2) + "° ≤ 3°: S1 = 1,0"; }
-    else if (th < 6) {
-      v = interp(th, 3, 6, 1, f(6)); interpolado = true;
-      formula = "3° < θ < 6°: interpolação linear entre S1(3°) = 1,0 e S1(6°) = 1,0 + (2,5 − z/d)·tg 3° = " + br(f(6), 4);
-    } else if (th <= 17) {
-      v = f(th);
-      formula = "6° ≤ θ ≤ 17°: S1(z) = 1,0 + (2,5 − z/d)·tg(θ − 3°) ≥ 1 = 1,0 + (2,5 − " + br(zd, 3) + ")·tg " + bt(th - 3, 2) + "°";
-    } else if (th < 45) {
-      v = interp(th, 17, 45, f(17), f45); interpolado = true;
-      formula = "17° < θ < 45°: interpolação linear entre S1(17°) = 1,0 + (2,5 − z/d)·tg 14° = " + br(f(17), 4) + " e S1(45°) = 1,0 + (2,5 − z/d)·0,31 = " + br(f45, 4);
-    } else { v = f45; formula = "θ ≥ 45°: S1(z) = 1,0 + (2,5 − z/d)·0,31 ≥ 1 = 1,0 + (2,5 − " + br(zd, 3) + ")·0,31"; }
-    return { valor: v, tipo: tipo, theta: th, d: d, z: z, ponto: "B (topo do " + tipo + ")", formula: formula, interpolado: interpolado,
-             referencia: ref("5.2-b", "linhas 568–626 (fórmulas na p. 5 do PDF; Figura 2, p. 7)") };
-  }
-
-  /* classe pela maior dimensão horizontal ou vertical da superfície frontal
-   * (5.3.2, linhas 758–776): A ≤ 20 m; B de 20 a 50 m; C > 50 m */
-  function classePorDimensao(dim) { return dim <= 20 ? "A" : (dim <= 50 ? "B" : "C"); }
-
-  /* S2 = b·Fr·(z/10)^p (5.3.3, linha 781), Fr da categoria II; piso de 5 m
-   * (Tabela 2, linha "≤ 5") e, na categoria V, S2 constante até 10 m (linhas
-   * 797–799); vale até zg (linhas 783–785). */
-  function fatorS2(cat, classe, z) {
-    var t = TAB1[cat], i = "ABC".indexOf(classe);
-    if (CATS.indexOf(cat) < 0 || !t || i < 0) return null;
-    var zmin = cat === "V" ? 10 : 5;
-    var zz = Math.min(Math.max(z, zmin), t.zg);
-    var v = t.b[i] * TAB1.Fr[i] * Math.pow(zz / 10, t.p[i]);
-    return { valor: v, categoria: cat, classe: classe, b: t.b[i], p: t.p[i], Fr: TAB1.Fr[i], zg: t.zg, zmin: zmin, z: z, zUsado: zz,
-             linhas: { b: t.lb[i], p: t.lp[i], Fr: TAB1.lFr[i], zg: t.lzg } };
-  }
-  /* Tabela 2 nas alturas que cercam z (só para CONFERÊNCIA da fórmula; o
-   * motor não interpola a Tabela 2): [{z, v, linha}] — uma ou duas linhas */
-  function s2Tabela2(cat, classe, z) {
-    var j = CATS.indexOf(cat) * 3 + "ABC".indexOf(classe);
-    if (CATS.indexOf(cat) < 0 || "ABC".indexOf(classe) < 0) return null;
-    var rows = TAB2.filter(function (r) { return r.v[j] != null; });
-    function it(r) { return { z: r.z, v: r.v[j], linha: r.linha + 1 + j }; }
-    if (z <= rows[0].z) return [it(rows[0])];
-    for (var i = 0; i < rows.length - 1; i++) {
-      if (z === rows[i + 1].z) return [it(rows[i + 1])];
-      if (z < rows[i + 1].z) return [it(rows[i]), it(rows[i + 1])];
-    }
-    return [it(rows[rows.length - 1])];
-  }
-
-  /* S3 (5.4, Tabela 3) */
-  function fatorS3(grupo) {
-    var g = Number(grupo) - COD23, n = TAB3_23[g];
-    if (n) return { valor: n.s3, grupo: g, codigo: Number(grupo), edicao: "2023", desc: n.desc, vedacao: g === 5 ? n.s3 : n.s3 * RED_VEDACAO_23,
-                    referencia: "NBR 6123:2023, 5.4 / Tabela 4" };
-    var t = TAB3[grupo];
-    return t ? { valor: t.s3, grupo: Number(grupo), codigo: Number(grupo), edicao: "1988", desc: t.desc, linha: t.l, vedacao: TAB3[4].s3, referencia: ref("5.4 / Tabela 3", "linha " + t.l) } : null;
-  }
-  /* quanto a pressão muda quando o S3 vai de a para b (q cresce com o quadrado) */
-  function pctQ(a, b) { return "+" + br((b * b / (a * a) - 1) * 100, 0) + " %"; }
-  /* projeto salvo com o grupo de 1988: o que ele daria na 2023. "" quando já está na 2023. */
-  function avisoS3(grupo) {
-    var s = fatorS3(grupo); if (!s || s.edicao === "2023") return "";
-    var T = TAB3_23, v = s.valor, o = {
-      1: "na 2023 o mesmo grupo vale " + br(T[1].s3) + " (pressão " + pctQ(v, T[1].s3) + ")",
-      2: "na 2023, moradia, comércio e indústria continuam com 1,00 (grupo 3); com aglomeração de pessoas (mais de 300, escola com mais de 250, creche com mais de 150) é " + br(T[2].s3) + " (pressão " + pctQ(v, T[2].s3) + ")",
-      3: "na 2023 o " + br(T[4].s3) + " só vale sem ocupação humana (grupo 4); com pessoas é " + br(T[3].s3) + " (pressão " + pctQ(v, T[3].s3) + ") e com inflamáveis é " + br(T[1].s3) + " (" + pctQ(v, T[1].s3) + ")",
-      4: "na 2023 não existe mais grupo de vedações: vale 0,92 × S3 da edificação, no mínimo 0,92 para moradia, comércio e indústria (pressão " + pctQ(v, 0.92) + ")",
-      5: "na 2023 o 0,83 vale para uso de até 2 anos"
-    };
-    return "S3 = " + br(v) + " é do grupo " + s.grupo + " da NBR 6123:1988; " + o[s.grupo] + ". Escolha o grupo da edição de 2023 e calcule de novo.";
-  }
-  /* opções para as telas: os cinco grupos da 2023 e, se o projeto salvo usa um de 1988, ele também (para não trocar calado) */
-  function opcoesS3(atual) {
-    var l = [1, 2, 3, 4, 5].map(function (g) { return [String(COD23 + g), g + " — " + TAB3_23[g].curto + " (" + br(TAB3_23[g].s3) + ")"]; });
-    var s = atual == null || atual === "" ? null : fatorS3(atual);
-    if (s && s.edicao === "1988") l.push([String(s.codigo), "Edição de 1988, grupo " + s.grupo + " (" + br(s.valor) + ") — rever"]);
-    return l;
-  }
-  /* o que o memorial diz sobre as edições realmente usadas no galpão e na estrutura desenhada */
-  function textoEdicoes(s3) {
-    return "Edições usadas: S3 pela NBR 6123:" + (s3 && s3.edicao || "1988") + (s3 && s3.edicao === "2023" ? " (Tabela 4)" : " (Tabela 3)") + " e pressão interna pela NBR 6123:2023; V0, S1, S2 e coeficientes de pressão externa pelas tabelas da NBR 6123:1988. " +
-      "O mapa, o S1, o S2 e os coeficientes de paredes e de telhado de duas águas têm os mesmos valores na edição de 2023; telhado de uma água, cobertura isolada e atrito não foram comparados com ela.";
-  }
-
-  /* ====================================================== GEOMETRIA */
-  var BARL = { 0: "frente", 90: "esquerda", 180: "fundo", 270: "direita" };
-  var SOTA = { 0: "fundo", 90: "direita", 180: "frente", 270: "esquerda" };
-  var PARAL = { 0: ["esquerda", "direita"], 90: ["frente", "fundo"], 180: ["esquerda", "direita"], 270: ["frente", "fundo"] };
-  var OPOSTA = { frente: "fundo", fundo: "frente", esquerda: "direita", direita: "esquerda" };
-  function papel(f, d) { return BARL[d] === f ? "barlavento" : (SOTA[d] === f ? "sotavento" : "paralela"); }
-
-  function compFace(G, f) { return (f === "frente" || f === "fundo") ? G.b : G.a; }
-  function areaFace(G, f) {
-    if (f === "frente" || f === "fundo") return G.cob === "duas-aguas" ? G.b * G.h + G.b * (G.hc - G.h) / 2 : G.b * (G.h + G.hc) / 2;
-    if (G.cob === "uma-agua") return G.a * (f === G.ladoAlto ? G.hc : G.h);
-    return G.a * G.h;
-  }
-  /* coordenada s, numa face paralela ao vento, a uma distância "dist" da
-   * borda de barlavento */
-  function sDist(G, d, dist) {
-    if (d === 0) return dist;
-    if (d === 180) return G.a - dist;
-    if (d === 90) return dist;
-    return G.b - dist;
-  }
-  function sobreposicao(a0, a1, b0, b1) { return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)); }
-
-  function lerGeometria(g, aviso, erro) {
-    g = g || {};
-    var a = num(g.a, NaN), b = num(g.b, NaN), h = num(g.h, NaN);
-    if (!(a > 0) || !(b > 0) || !(h > 0)) { erro("geometria: informe a (comprimento), b (vão) e h (altura até o beiral), em metros, maiores que zero"); return null; }
-    if (g.cobertura && g.cobertura !== "uma-agua" && g.cobertura !== "duas-aguas") aviso("cobertura \"" + g.cobertura + "\" não reconhecida: adotada duas águas");
-    var cob = g.cobertura === "uma-agua" ? "uma-agua" : "duas-aguas";
-    var proj = cob === "duas-aguas" ? b / 2 : b;
-    var th = num(g.inclinacaoGraus, NaN), hc = num(g.hCumeeira, NaN);
-    if (!fin(th) && fin(hc)) th = Math.atan(Math.max(0, hc - h) / proj) / RAD;
-    if (!fin(th)) { erro("geometria: informe inclinacaoGraus ou hCumeeira"); return null; }
-    if (th < 0 || th >= 90) { erro("geometria: inclinação fora de 0° a 90°"); return null; }
-    var hcCalc = h + proj * Math.tan(th * RAD);
-    if (!fin(hc)) hc = hcCalc;
-    else if (Math.abs(hc - hcCalc) > 0.02 * hc + 0.01) aviso("hCumeeira informada (" + br(hc) + " m) difere da calculada pela inclinação (" + br(hcCalc) + " m): usada a informada como altura de referência");
-    var ladoAlto = g.ladoAlto === "direita" ? "direita" : "esquerda";
-    return { a: a, b: b, h: h, hc: Math.max(hc, h), th: th, tg: Math.tan(th * RAD), cob: cob, ladoAlto: ladoAlto,
-             aberta: !!g.aberta, obstrucoes: !!g.obstrucoes,
-             nervuras: CF[g.nervuras] ? g.nervuras : "retangulares", nervurasInformadas: !!CF[g.nervuras],
-             /* altura das paredes para a Tabela 4: o beiral; na uma água, o beiral
-              * alto (a parede mais alta — a favor da segurança, fica no memorial) */
-             hParede: cob === "uma-agua" ? Math.max(h, hc) : h };
-  }
-
-  /* ====================================================== PAREDES (Tab. 4) */
-  function linhaT4(fh, fa) { for (var i = 0; i < TAB4.linhas.length; i++) { var L = TAB4.linhas[i]; if (L.faixaHb === fh && L.faixaAb === fa) return L; } return null; }
-
-  function cpeParedesTab4(G) {
-    var aT = Math.max(G.a, G.b), bT = Math.min(G.a, G.b), hT = G.hParede;
-    var hb = hT / bT, ab = aT / bT;
-    var out = { aT: aT, bT: bT, hT: hT, hb: hb, ab: ab, avisos: [], erro: null };
-    var fh = hb <= 0.5 ? 1 : (hb <= 1.5 ? 2 : (hb <= 6 ? 3 : 0));
-    if (!fh) { out.erro = "paredes: h/b = " + br(hb, 2) + " > 6, fora da Tabela 4"; return out; }
-    var L1 = linhaT4(fh, 1), L2 = linhaT4(fh, 2), v;
-    if (ab <= 1.5) { v = L1.v.slice(); out.usadas = [L1]; out.interpolado = false; }
-    else if (ab < 2) {
-      v = L1.v.map(function (x, k) { return interp(ab, 1.5, 2, x, L2.v[k]); });
-      out.usadas = [L1, L2]; out.interpolado = true;
-    } else {
-      v = L2.v.slice(); out.usadas = [L2]; out.interpolado = false;
-      if (ab > 4) out.avisos.push("paredes: a/b = " + br(ab, 2) + " > 4, além da última linha da Tabela 4 — adotados os valores de 2 ≤ a/b ≤ 4 (conferir)");
-    }
-    var c = {}; TAB4.col.forEach(function (nm, k) { c[nm] = arred(v[k], 6); });
-    /* nota b: A3 e B3 a 0° */
-    c.A3B3 = arred(ab >= 2 ? TAB4.a3b3 : interp(ab, 1, 2, L1.v[1], TAB4.a3b3), 6);
-    out.a3Interpolado = ab > 1 && ab < 2;
-    out.c = c;
-    out.x1 = Math.min(Math.max(bT / 3, aT / 4), 2 * hT);   /* A1/B1 */
-    out.x2 = Math.min(2 * hT, bT / 2);                        /* C1/D1 */
-    out.e = Math.min(0.2 * bT, hT);                           /* faixa do cpe médio */
-    return out;
-  }
-
-  /* zonas das paredes numa direção do vento (trechos s0–s1 por face) */
-  function zonasParedes(G, T, d) {
-    var aLongoZ = G.a >= G.b;
-    var aoLongo = (d === 0 || d === 180) ? aLongoZ : !aLongoZ;   /* vento ao longo da maior dimensão = α 0° da tabela */
-    var fw = BARL[d], fl = SOTA[d], par = PARAL[d];
-    var Z = { frente: [], fundo: [], esquerda: [], direita: [] };
-    var Lw = compFace(G, fw), Lp = compFace(G, par[0]);
-    function seg(face, zona, d0, d1, cpe) {
-      var s0 = sDist(G, d, d0), s1 = sDist(G, d, d1);
-      if (s0 > s1) { var t = s0; s0 = s1; s1 = t; }
-      if (s1 - s0 > 1e-9) Z[face].push({ zona: zona, s0: arred(s0, 6), s1: arred(s1, 6), cpe: cpe });
-    }
-    if (aoLongo) {
-      Z[fw].push({ zona: "C", s0: 0, s1: Lw, cpe: T.c.C });
-      Z[fl].push({ zona: "D", s0: 0, s1: Lw, cpe: T.c.D });
-      [["A", par[0]], ["B", par[1]]].forEach(function (pp) {
-        seg(pp[1], pp[0] + "1", 0, T.x1, T.c.A1B1);
-        seg(pp[1], pp[0] + "2", T.x1, Lp / 2, T.c.A2B2);
-        seg(pp[1], pp[0] + "3", Lp / 2, Lp, T.c.A3B3);
-      });
-    } else {
-      Z[fw].push({ zona: "A", s0: 0, s1: Lw, cpe: T.c.A });
-      Z[fl].push({ zona: "B", s0: 0, s1: Lw, cpe: T.c.B });
-      [["C", par[0]], ["D", par[1]]].forEach(function (pp) {
-        seg(pp[1], pp[0] + "1", 0, T.x2, T.c.C1D1);
-        seg(pp[1], pp[0] + "2", T.x2, Lp, T.c.C2D2);
-      });
-    }
-    FACES.forEach(function (f) { Z[f].sort(function (p, q) { return p.s0 - q.s0; }); });
-    var e0 = sDist(G, d, 0), e1 = sDist(G, d, T.e);
-    return { d: d, alfaTabela: aoLongo ? 0 : 90, zonas: Z, faixaAltaSuccao: { faces: par.slice(), s0: Math.min(e0, e1), s1: Math.max(e0, e1), cpe: T.c.cpeMedio } };
-  }
-  function ceMedioFace(zf) { var s = 0, L = 0; zf.forEach(function (z) { s += z.cpe * (z.s1 - z.s0); L += z.s1 - z.s0; }); return L > 0 ? s / L : NaN; }
-  function ceTrecho(zf, s0, s1) {
-    var s = 0, L = 0;
-    zf.forEach(function (z) { var o = sobreposicao(s0, s1, z.s0, z.s1); s += z.cpe * o; L += o; });
-    return L > 0 ? s / L : ceMedioFace(zf);
-  }
-  function zonasNoTrecho(zf, s0, s1) { return zf.filter(function (z) { return sobreposicao(s0, s1, z.s0, z.s1) > 1e-9; }); }
-
-  /* ====================================================== TELHADO (Tab. 5) */
-  function cpeTelhado5(G) {
-    var hb = G.h / G.b, ab = G.a / G.b, th = G.th, out = { tabela: 5, hb: hb, ab: ab, avisos: [], erro: null };
-    if (G.a < G.b) { out.erro = "cobertura: a Tabela 5 pede a ≥ b, com a cumeeira ao longo do lado maior (comprimento " + br(G.a) + " m < vão " + br(G.b) + " m)"; return out; }
-    var bl = hb <= 0.5 ? TAB5.blocos[0] : (hb <= 1.5 ? TAB5.blocos[1] : (hb <= 6 ? TAB5.blocos[2] : null));
-    if (!bl) { out.erro = "cobertura: h/b = " + br(hb, 2) + " > 6, fora da Tabela 5"; return out; }
-    if (th > bl.th[bl.th.length - 1]) { out.erro = "cobertura: θ = " + bt(th, 2) + "° > 60°, fora da Tabela 5"; return out; }
-    var c = {}, info = {};
-    ["EF", "GH", "EG", "FH"].forEach(function (k) { var r = emTheta(bl.th, bl[k], th); c[k] = arred(r.v, 6); info[k] = r; });
-    c.IJ = arred(ab >= 2 ? TAB5.ij : interp(ab, 1, 2, c.FH, TAB5.ij), 6);
-    var loc = {};
-    ["oitao", "beiral1", "beiral2", "cumeeira"].forEach(function (k) { loc[k] = localEmTheta(bl.th, bl[k], th); if (loc[k]) loc[k].v = arred(loc[k].v, 6); });
-    out.c = c; out.info = info; out.loc = loc; out.bloco = bl; out.ijInterpolado = ab > 1 && ab < 2;
-    out.y = Math.min(G.h, 0.15 * G.b);
-    out.y1 = Math.min(Math.max(G.b / 3, G.a / 4), 2 * G.h);
-    return out;
-  }
-  function zonasTelhado5(G, T, d) {
-    var b = G.b, a = G.a, m = b / 2, Z = [];
-    function ret(zona, agua, x0, x1, z0, z1, cpe) { if (x1 - x0 > 1e-9 && z1 - z0 > 1e-9) Z.push({ zona: zona, agua: agua, x0: arred(x0, 6), x1: arred(x1, 6), z0: arred(z0, 6), z1: arred(z1, 6), cpe: cpe }); }
-    if (d === 90 || d === 270) {
-      var esq = d === 90;
-      ret("EF", esq ? "esquerda" : "direita", esq ? 0 : m, esq ? m : b, 0, a, T.c.EF);
-      ret("GH", esq ? "direita" : "esquerda", esq ? m : 0, esq ? b : m, 0, a, T.c.GH);
-    } else {
-      var bands = d === 0 ? [["EG", 0, T.y1], ["FH", T.y1, a / 2], ["IJ", a / 2, a]] : [["EG", a - T.y1, a], ["FH", a / 2, a - T.y1], ["IJ", 0, a / 2]];
-      bands.forEach(function (bd) { ret(bd[0], "esquerda", 0, m, bd[1], bd[2], T.c[bd[0]]); ret(bd[0], "direita", m, b, bd[1], bd[2], T.c[bd[0]]); });
-    }
-    Z.sort(function (p, q) { return (p.z0 - q.z0) || (p.x0 - q.x0); });
-    return Z;
-  }
-  function locaisTelhado5(G, T) {
-    var a = G.a, b = G.b, y = T.y, y1 = T.y1, L = [];
-    function ret(zona, x0, x1, z0, z1) { var v = T.loc[zona]; if (v && x1 - x0 > 1e-9 && z1 - z0 > 1e-9) L.push({ zona: zona, x0: arred(x0, 6), x1: arred(x1, 6), z0: arred(z0, 6), z1: arred(z1, 6), cpe: v.v }); }
-    ret("oitao", 0, b, 0, y); ret("oitao", 0, b, a - y, a);
-    [[0, y], [b - y, b]].forEach(function (xs) {
-      ret("beiral1", xs[0], xs[1], y, y1); ret("beiral1", xs[0], xs[1], a - y1, a - y);
-      ret("beiral2", xs[0], xs[1], y1, a - y1);
-    });
-    ret("cumeeira", b / 2 - y, b / 2 + y, 0, a);
-    return L;
-  }
-
-  /* ====================================================== TELHADO (Tab. 6) */
-  function cpeTelhado6(G) {
-    var hb = G.h / G.b, ab = G.a / G.b, th = G.th, out = { tabela: 6, hb: hb, ab: ab, avisos: [], erro: null };
-    if (G.a < G.b) { out.erro = "cobertura: a Tabela 6 pede a ≥ b, com os beirais ao longo do lado maior (comprimento " + br(G.a) + " m < vão " + br(G.b) + " m)"; return out; }
-    if (hb >= 2) { out.erro = "cobertura: h/b = " + br(hb, 2) + " ≥ 2, fora da Tabela 6"; return out; }
-    if (th > 30) { out.erro = "cobertura: θ = " + bt(th, 2) + "° > 30°, fora da Tabela 6"; return out; }
-    var thU = th;
-    if (th < 5) { thU = 5; out.avisos.push("cobertura de uma água: θ = " + bt(th, 2) + "° < 5°, abaixo da primeira linha da Tabela 6 — adotados os valores de θ = 5° (conferir)"); }
-    out.thUsado = thU;
-    var c = {}, info = {};
-    function pega(nome, arr) { var r = emTheta(TAB6.th, arr, thU); c[nome] = arred(r.v, 6); info[nome] = r; }
-    pega("H90", TAB6.a90.H); pega("L90", TAB6.a90.L);
-    pega("Hm90", TAB6.am90.H); pega("Lm90", TAB6.am90.L);
-    pega("A0", TAB6.a0.A); pega("B0", TAB6.a0.B);
-    pega("H45", TAB6.a45.H); pega("L45", TAB6.a45.L); pega("Hm45", TAB6.am45.H); pega("Lm45", TAB6.am45.L);
-    /* nota: I e J a 0° — a/b = 1 → "mesmo valor das partes H e L": a 0° H e L
-     * têm dois valores, (A) e (B); o motor usa o (B), a faixa vizinha de I/J
-     * (como F/H na Tabela 5 e A2/B2 na Tabela 4). Interpretação — no memorial. */
-    c.IJ = arred(ab >= 2 ? TAB6.ij : interp(ab, 1, 2, c.B0, TAB6.ij), 6);
-    var loc = {};
-    Object.keys(TAB6.medio).forEach(function (k) { loc[k] = localEmTheta(TAB6.th, TAB6.medio[k], thU); if (loc[k]) loc[k].v = arred(loc[k].v, 6); });
-    out.c = c; out.info = info; out.loc = loc; out.ijInterpolado = ab > 1 && ab < 2;
-    out.y = Math.min(G.h, 0.15 * G.b);
-    return out;
-  }
-  function metades6(G) {
-    var m = G.b / 2, altoEsq = G.ladoAlto === "esquerda";
-    return { H: altoEsq ? [0, m] : [m, G.b], L: altoEsq ? [m, G.b] : [0, m], altoEsq: altoEsq };
-  }
-  /* vento 90° (bate na esquerda) chega pelo lado alto quando o alto é a esquerda */
-  function chegaPeloAlto(G, d) { return (d === 90) === (G.ladoAlto === "esquerda"); }
-  function zonasTelhado6(G, T, d) {
-    var b = G.b, a = G.a, M = metades6(G), Z = [];
-    function ret(zona, agua, x0, x1, z0, z1, cpe) { if (x1 - x0 > 1e-9 && z1 - z0 > 1e-9) Z.push({ zona: zona, agua: agua, x0: arred(x0, 6), x1: arred(x1, 6), z0: arred(z0, 6), z1: arred(z1, 6), cpe: cpe }); }
-    if (d === 90 || d === 270) {
-      var alto = chegaPeloAlto(G, d);
-      ret("H", "metade alta", M.H[0], M.H[1], 0, a, alto ? T.c.H90 : T.c.Hm90);
-      ret("L", "metade baixa", M.L[0], M.L[1], 0, a, alto ? T.c.L90 : T.c.Lm90);
-    } else {
-      var bands = d === 0 ? [["HL(A)", 0, b / 2, T.c.A0], ["HL(B)", b / 2, a / 2, T.c.B0], ["IJ", a / 2, a, T.c.IJ]]
-                          : [["HL(A)", a - b / 2, a, T.c.A0], ["HL(B)", a / 2, a - b / 2, T.c.B0], ["IJ", 0, a / 2, T.c.IJ]];
-      bands.forEach(function (bd) { ret(bd[0], "água única", 0, b, bd[1], bd[2], bd[3]); });
-    }
-    Z.sort(function (p, q) { return (p.z0 - q.z0) || (p.x0 - q.x0); });
-    return Z;
-  }
-  function locaisTelhado6(G, T) {
-    var a = G.a, b = G.b, y = T.y, M = metades6(G), L = [];
-    var xHs = M.altoEsq ? [0, y] : [b - y, b], xLs = M.altoEsq ? [b - y, b] : [0, y], zb = Math.min(b, a / 2);
-    function ret(zona, xs, z0, z1) { var v = T.loc[zona]; if (v && xs[1] - xs[0] > 1e-9 && z1 - z0 > 1e-9) L.push({ zona: zona, x0: arred(xs[0], 6), x1: arred(xs[1], 6), z0: arred(z0, 6), z1: arred(z1, 6), cpe: v.v }); }
-    ret("He", M.H, 0, y); ret("He", M.H, a - y, a);
-    ret("Le", M.L, 0, y); ret("Le", M.L, a - y, a);
-    ret("H1", xHs, y, zb); ret("H1", xHs, a - zb, a - y);
-    ret("L1", xLs, y, zb); ret("L1", xLs, a - zb, a - y);
-    ret("H2", xHs, zb, a - zb); ret("L2", xLs, zb, a - zb);
-    return L;
-  }
-
-  /* ====================================================== Cpi */
-  function cpiBarlavento(R) {
-    var t = CPI.barl;
-    if (!(R < Infinity) || R >= t.razao[t.razao.length - 1]) return { v: t.cpi[t.cpi.length - 1], faixa: "6 ou mais", interpolado: false, linha: t.l[t.l.length - 1] };
-    if (R < t.razao[0]) return null;
-    for (var i = 0; i < t.razao.length - 1; i++) {
-      if (R === t.razao[i]) return { v: t.cpi[i], interpolado: false, linha: t.l[i] };
-      if (R > t.razao[i] && R < t.razao[i + 1]) return { v: interp(R, t.razao[i], t.razao[i + 1], t.cpi[i], t.cpi[i + 1]), interpolado: true, linha: [t.l[i], t.l[i + 1]] };
-    }
-    return { v: t.cpi[t.cpi.length - 1], interpolado: false };
-  }
-  function cpiSuccao(R) {
-    var t = CPI.succao;
-    if (!(R < Infinity) || R >= t.razao[t.razao.length - 1]) return { v: t.cpi[t.cpi.length - 1], faixa: "3 ou mais", interpolado: false, linha: t.l[t.l.length - 1] };
-    if (R < t.razao[0]) return null;
-    for (var i = 0; i < t.razao.length - 1; i++) {
-      if (R === t.razao[i]) return { v: t.cpi[i], interpolado: false, linha: t.l[i] };
-      if (R > t.razao[i] && R < t.razao[i + 1]) return { v: interp(R, t.razao[i], t.razao[i + 1], t.cpi[i], t.cpi[i + 1]), interpolado: true, linha: [t.l[i], t.l[i + 1]] };
-    }
-    return { v: t.cpi[t.cpi.length - 1], interpolado: false };
-  }
-
-  /* ANEXO D (D.5): Σ ±A·√|Ce − cpi| = 0, sinal de (Ce − cpi). A soma cai
-   * monotonamente com cpi: bissecção entre o menor e o maior Ce. O adotado
-   * é o valor com uma casa decimal, como nos quatro exemplos do Anexo D
-   * (p. 47–49), que este solver reproduz (tools/test-aco-vento.js). */
-  function cpiAnexoD(aberturas) {
-    var L = (aberturas || []).filter(function (o) { return o && o.A > 0 && fin(o.ce); });
-    if (!L.length) return null;
-    function f(ci) { var s = 0; L.forEach(function (o) { var d = o.ce - ci; s += (d >= 0 ? 1 : -1) * o.A * Math.sqrt(Math.abs(d)); }); return s; }
-    var lo = Infinity, hi = -Infinity;
-    L.forEach(function (o) { lo = Math.min(lo, o.ce); hi = Math.max(hi, o.ce); });
-    var x;
-    if (hi - lo < 1e-12) x = lo;
-    else { for (var i = 0; i < 80; i++) { x = (lo + hi) / 2; if (f(x) > 0) lo = x; else hi = x; } x = (lo + hi) / 2; }
-    return { exato: x, adotado: Math.round(x * 10) / 10, soma: f, aberturas: L };
-  }
-
-  function lerFaces(G, faces) {
-    faces = faces || {};
-    var F = {};
-    FACES.forEach(function (k) {
-      var f = faces[k] || {}, L = compFace(G, k);
-      var A = num(f.area, NaN) > 0 ? num(f.area) : areaFace(G, k);
-      var lista = [];
-      (f.aberturas || []).forEach(function (o, i) {
-        if (!o) return;
-        var ar = num(o.area, NaN); if (!(ar > 0)) return;
-        var s0 = num(o.s0, NaN), s1 = num(o.s1, NaN), pos = fin(s0) && fin(s1) && s1 > s0;
-        lista.push({ nome: o.nome || (k + " — abertura " + (i + 1)), area: ar, dominante: !!o.dominante, s0: pos ? Math.max(0, s0) : null, s1: pos ? Math.min(L, s1) : null });
-      });
-      var aberta = f.fechada === false;
-      if (aberta) lista = [{ nome: k + " (face aberta)", area: A, dominante: true, s0: 0, s1: L, faceAberta: true }];
-      var ved = String(f.vedacao || "telha").toLowerCase();
-      var vedImperm = /alvenaria|bloco|tijolo|pedra|concreto|moldado/.test(ved) && ved.indexOf("misto") < 0;
-      var perm = f.permeavel != null ? !!f.permeavel : (aberta || lista.length > 0 || !vedImperm);
-      F[k] = { face: k, comp: L, area: A, aberta: aberta, aberturas: lista, permeavel: perm, vedacao: ved };
-    });
-    return F;
-  }
-
-  /* envoltória dos candidatos: valores iguais se juntam; mais de dois → o
-   * menor e o maior (os extremos governam) */
-  function reduzir(cand, referencia, item) {
-    var u = [];
-    cand.forEach(function (c) {
-      var ex = u.filter(function (x) { return Math.abs(x.valor - c.valor) < 1e-9; })[0];
-      if (ex) ex.motivos.push(c.motivo); else u.push({ valor: c.valor, motivos: [c.motivo], interpolado: !!c.interpolado });
-    });
-    u.sort(function (p, q) { return p.valor - q.valor; });
-    if (u.length > 2) {
-      var meio = u.slice(1, u.length - 1).map(function (x) { return bts(x.valor, 2); }).join(", ");
-      u = [u[0], u[u.length - 1]];
-      u[1].motivos.push("valores intermediários (" + meio + ") ficam entre os extremos");
-    }
-    return u.map(function (x) { return { valor: x.valor, item: item, interpolado: x.interpolado, motivo: x.motivos.join("; ") + (u.length > 1 ? " — envoltória: considerados os extremos" : ""), referencia: referencia }; });
-  }
-
-  function cpiAnexoDFaces(ZP, d, itens) {
-    var Z = ZP[d].zonas, ab = [];
-    itens.forEach(function (x) {
-      var o = x.o, zf = Z[x.face];
-      var ce = o.s0 != null ? ceTrecho(zf, o.s0, o.s1) : ceMedioFace(zf);
-      ab.push({ nome: o.nome, face: x.face, A: o.area, ce: ce });
-    });
-    var r = cpiAnexoD(ab);
-    if (!r) return [];
-    return [{ valor: r.adotado, exato: r.exato, item: "6.3.3",
-              motivo: "6.3.3 (Anexo D da 1988): Σ ±A·√|Ce − cpi| = 0 com " + ab.map(function (o) { return o.nome + " (A = " + bt(o.A, 2) + " m², Ce = " + bts(o.ce, 3) + ")"; }).join("; ") +
-                      " → cpi = " + bts(r.exato, 3) + ", adotado " + bts(r.adotado, 1) + " (uma casa decimal, como nos exemplos do Anexo D)",
-              referencia: ref23("6.3.3 (método detalhado; Anexo D da 1988)", "linhas 1577–1579 e 3234–3356; exemplos nas p. 47–49 do PDF") }];
-  }
-
-  function cpiSemDominante(G, F, ZP, d, entrada, aviso) {
-    if (entrada.estanque) return CPI.estanque.map(function (v) { return { valor: v, item: "6.3.2.2", motivo: "edificação efetivamente estanque, janelas fixas: cpi = −0,2 ou 0 (o mais nocivo)", referencia: ref23("6.3.2.2", "linhas " + CPI.lestanque) }; });
-    var P = FACES.filter(function (k) { return F[k].permeavel; });
-    if (P.length === 4) {
-      /* só as aberturas não dominantes (a dominante fechada vale como fresta) */
-      var ar = FACES.map(function (k) { return soma(F[k].aberturas.filter(function (o) { return !o.dominante; })); });
-      if (Math.max.apply(null, ar) - Math.min.apply(null, ar) > 1e-9) aviso("Cpi 6.3.2.1-b supõe as quatro faces igualmente permeáveis; as aberturas informadas diferem entre as faces — se as áreas reais forem conhecidas, o método detalhado (6.3.3) dá o valor exato");
-      return CPI.quatro.map(function (v) { return { valor: v, item: "6.3.2.1-b", motivo: "quatro faces igualmente permeáveis: cpi = −0,3 ou 0 (considerar o mais nocivo)", referencia: ref23("6.3.2.1-b", "linhas " + CPI.lquatro) }; });
-    }
-    if (P.length === 2 && OPOSTA[P[0]] === P[1]) {
-      var perp = P.indexOf(BARL[d]) >= 0;
-      return [{ valor: perp ? CPI.duasOpostas.perm : CPI.duasOpostas.imperm, item: "6.3.2.1-a",
-                motivo: "duas faces opostas permeáveis (" + P.join(" e ") + "), as outras impermeáveis; vento perpendicular a uma face " + (perp ? "permeável: cpi = +0,2" : "impermeável: cpi = −0,3"),
-                referencia: ref23("6.3.2.1-a", "linha " + (perp ? CPI.duasOpostas.lperm : CPI.duasOpostas.limperm)) }];
-    }
-    if (P.length === 0) {
-      aviso("nenhuma parede permeável (alvenaria/concreto sem aberturas, 6.3.1): adotado 6.3.2.2, cpi = −0,2 ou 0 — confira se a edificação é de fato estanque");
-      return CPI.estanque.map(function (v) { return { valor: v, item: "6.3.2.2", motivo: "paredes impermeáveis (6.3.1), edificação tratada como estanque: cpi = −0,2 ou 0", referencia: ref23("6.3.2.2", "linhas " + CPI.lestanque) }; });
-    }
-    var listadas = P.every(function (k) { return F[k].aberturas.length > 0; }), itens = [];
-    P.forEach(function (k) {
-      if (listadas) F[k].aberturas.forEach(function (o) { itens.push({ face: k, o: o }); });
-      else itens.push({ face: k, o: { nome: k + " (permeabilidade da face)", area: F[k].area, s0: null, s1: null } });
-    });
-    aviso("faces permeáveis: " + P.join(", ") + " — combinação fora de 6.3.2.1-a/b; Cpi pelo método detalhado (6.3.3) " + (listadas ? "com as aberturas informadas" : "supondo permeabilidade igual por m² nas faces permeáveis"));
-    return cpiAnexoDFaces(ZP, d, itens);
-  }
-
-  function cpiDominante(G, F, ZP, d, face, doms, outras, aviso) {
-    var Z = ZP[d].zonas, pf = papel(face, d);
-    var suc = FACES.filter(function (k) { return ceMedioFace(Z[k]) < 0; });
-    var outrasSuc = soma(outras.filter(function (x) { return suc.indexOf(x.face) >= 0; }).map(function (x) { return x.o; }));
-    if (pf === "barlavento") {
-      var nb = soma(doms.map(function (x) { return x.o; })) + soma(outras.filter(function (x) { return x.face === face; }).map(function (x) { return x.o; }));
-      var R = outrasSuc > 0 ? nb / outrasSuc : Infinity, r = cpiBarlavento(R);
-      if (!r) { aviso("abertura dominante a barlavento com razão " + br(R, 2) + " < 1 (abaixo de 6.3.2.1-c): Cpi pelo método detalhado (6.3.3)"); return cpiAnexoDFaces(ZP, d, doms.concat(outras)); }
-      return [{ valor: r.v, item: "6.3.2.1-c", interpolado: r.interpolado,
-                motivo: "abertura dominante na face de barlavento (" + face + "); razão aberturas na face de barlavento / aberturas nas faces em sucção = " +
-                        (R === Infinity ? "∞ (nenhuma outra abertura informada nas faces em sucção → \"6 ou mais\")" : bt(nb, 2) + " / " + bt(outrasSuc, 2) + " = " + br(R, 2)) +
-                        " → cpi = " + bts(r.v, 3) + (r.interpolado ? " (interpolado linearmente entre os valores de 6.3.2.1-c)" : ""),
-                referencia: ref23("6.3.2.1-c", "linhas 1494–1505") }];
-    }
-    if (pf === "sotavento") {
-      var ce = ceMedioFace(Z[face]);
-      return [{ valor: ce, item: "6.3.2.1-c", motivo: "abertura dominante na face de sotavento (" + face + "): cpi = Ce da face (zona " + Z[face][0].zona + ", Tabela 4) = " + bts(ce, 2),
-                referencia: ref23("6.3.2.1-c", "linhas 1506–1508 e Tabela 4") }];
-    }
-    /* face paralela ao vento */
-    var fx = ZP[d].faixaAltaSuccao, temFaixa = fx.faces.indexOf(face) >= 0;
-    var cand = [], areaZona = 0, desconhecida = false;
-    doms.forEach(function (x) {
-      var o = x.o;
-      if (o.s0 != null) {
-        if (temFaixa) { var ov = sobreposicao(o.s0, o.s1, fx.s0, fx.s1); if (ov > 1e-9) areaZona += o.area * ov / (o.s1 - o.s0); }
-        zonasNoTrecho(Z[face], o.s0, o.s1).forEach(function (z) {
-          cand.push({ valor: z.cpe, motivo: "abertura dominante na face paralela ao vento (" + face + ", s = " + bt(o.s0, 2) + " a " + bt(o.s1, 2) + " m), na zona " + z.zona + ", fora da zona de alta sucção: cpi = Ce = " + bts(z.cpe, 2) });
-        });
-      } else {
-        desconhecida = true; areaZona += temFaixa ? o.area : 0;
-        Z[face].forEach(function (z) { cand.push({ valor: z.cpe, motivo: "posição da abertura dominante na face " + face + " não informada — pode estar na zona " + z.zona + " (Ce = " + bts(z.cpe, 2) + ")" }); });
-      }
-    });
-    if (areaZona > 1e-9) {
-      var Rz = outrasSuc > 0 ? areaZona / outrasSuc : Infinity, rz = cpiSuccao(Rz);
-      if (rz) {
-        if (!desconhecida) cand = [];
-        cand.push({ valor: rz.v, interpolado: rz.interpolado,
-                    motivo: "abertura dominante" + (desconhecida ? " (se estiver)" : "") + " na zona de alta sucção externa da face " + face + " (faixa s = " + bt(fx.s0, 2) + " a " + bt(fx.s1, 2) + " m); razão área na zona / outras aberturas nas faces em sucção = " +
-                            (Rz === Infinity ? "∞ (nenhuma outra abertura informada → \"3 ou mais\")" : br(Rz, 2)) + " → cpi = " + bts(rz.v, 3) + (rz.interpolado ? " (interpolado)" : "") });
-      } else aviso("a parte da abertura dominante dentro da zona de alta sucção é pequena (razão < 0,25, abaixo do primeiro valor de 6.3.2.1-c): adotado o Ce do local");
-    }
-    return reduzir(cand, ref23("6.3.2.1-c", "linhas 1509–1535 e Tabela 4"), "6.3.2.1-c");
-  }
-
-  function analisarCpi(G, F, ZP, entrada, aviso) {
-    var lista = [];
-    var flag = [], abertas = [];
-    FACES.forEach(function (k) { F[k].aberturas.forEach(function (o) { if (o.faceAberta) abertas.push(k); else if (o.dominante) flag.push(k); }); });
-    var outras = [];
-    FACES.forEach(function (k) { F[k].aberturas.forEach(function (o) { if (!o.dominante) outras.push({ face: k, o: o }); }); });
-    var cen = [];
-    if (flag.length) cen.push({ id: "dominante-fechada", nome: "abertura dominante fechada", comFlag: false });
-    cen.push({ id: flag.length ? "dominante-aberta" : (abertas.length ? "face-aberta" : "sem-dominante"),
-               nome: flag.length ? "abertura dominante aberta" : (abertas.length ? "face aberta" : "sem abertura dominante"), comFlag: true });
-    /* AUDITORIA A1 (20/11/2026): edificação FECHADA sem abertura dominante informada. Galpão tem portão, e com ele aberto num
-       temporal vale a NBR 6123:2023 6.3.2.1-c (cpi até +0,8 com a abertura a barlavento; Ce da face a sotavento; Ce do local
-       ou −0,4 a −0,9 em zona de alta sucção na face paralela). O motor decide sozinho: um cenário "portão aberto" em CADA face
-       fechada (posição ao longo da face desconhecida → todas as zonas e a faixa de alta sucção), envoltória com o 6.3.2.1-b.
-       Só não monta isso quando quem chama declara entrada.semAberturasDominantes === true (aviso forte). Antes: só −0,3/0 e a
-       sucção na cobertura do Pedido Gabriel saía −0,511 kN/m² em vez de −0,945 (+85 %). */
-    var semDomDeclarado = entrada.semAberturasDominantes === true;
-    if (!flag.length && !abertas.length && !entrada.estanque && entrada.aberturaDominantePropria !== true) {
-      if (semDomDeclarado) aviso("ATENÇÃO — declarado \"sem aberturas dominantes\" (portas e portões fechados e dimensionados para o vento, NBR 6123:2023 6.3.2.1): o cálculo NÃO considera portão aberto em temporal. Se a obra tiver portão, porta de enrolar ou janela grande que possa ficar aberta, desmarque — a sucção na cobertura pode passar de 1,8× a do caso sem abertura");
-      else FACES.forEach(function (k) {
-        if (F[k].aberta) return;
-        cen.push({ id: "portao-" + k, nome: "portão aberto na face " + k + " (abertura dominante suposta — 6.3.2.1-c)", comFlag: true, portao: k });
-      });
-    }
-    var envPortao = cen.some(function (c) { return c.portao; });
-    cen.forEach(function (c) {
-      var doms = [];
-      if (c.portao) doms.push({ face: c.portao, o: { nome: "portão suposto na face " + c.portao, area: Math.max(F[c.portao].area, soma(outras.map(function (x) { return x.o; })) + 1e-6), dominante: true, s0: null, s1: null, suposto: true } });
-      else FACES.forEach(function (k) { F[k].aberturas.forEach(function (o) { if (o.faceAberta || (o.dominante && c.comFlag)) doms.push({ face: k, o: o }); }); });
-      var fd = [];
-      doms.forEach(function (x) { if (fd.indexOf(x.face) < 0) fd.push(x.face); });
-      var aDom = soma(doms.map(function (x) { return x.o; })), aOut = soma(outras.map(function (x) { return x.o; }));
-      if (fd.length === 1 && aDom < aOut) aviso("a abertura marcada como dominante (" + fd[0] + ", " + bt(aDom, 2) + " m²) é menor que a soma das demais (" + bt(aOut, 2) + " m²) — não atende a definição de abertura dominante (6.3.1); Cpi desse cenário pelo método detalhado (6.3.3)");
-      if (fd.length > 1) aviso("aberturas dominantes em mais de uma face (" + fd.join(", ") + "): fora de 6.3.2.1-c, Cpi pelo método detalhado (6.3.3)");
-      DIRS.forEach(function (d) {
-        var res;
-        if (!fd.length) res = cpiSemDominante(G, F, ZP, d, entrada, aviso);
-        else if (fd.length === 1 && aDom >= aOut) res = cpiDominante(G, F, ZP, d, fd[0], doms, outras, aviso);
-        else res = cpiAnexoDFaces(ZP, d, doms.concat(outras));
-        res.forEach(function (r) { r.direcao = d; r.cenario = c.id; r.cenarioNome = c.nome; if (c.portao) r.portao = c.portao; lista.push(r); });
-      });
-    });
-    lista.envoltoriaPortao = envPortao;
-    return lista;
-  }
-
-  /* simetria das aberturas: decide se 180° e 270° precisam de casos próprios */
-  function assinatura(F, k, espelho, L) {
-    var f = F[k];
-    var s = f.aberturas.map(function (o) {
-      var s0 = o.s0, s1 = o.s1;
-      if (s0 != null && espelho) { var t = L - s1; s1 = L - s0; s0 = t; }
-      return [arred(o.area, 3), o.dominante ? 1 : 0, s0 == null ? "?" : arred(s0, 3), s1 == null ? "?" : arred(s1, 3)].join("|");
-    }).sort().join(";");
-    return (f.permeavel ? "P" : "I") + (f.aberta ? "A" : "") + ":" + s;
-  }
-  function simetrias(G, F) {
-    var sz = assinatura(F, "frente") === assinatura(F, "fundo")
-      && assinatura(F, "esquerda") === assinatura(F, "esquerda", true, G.a)
-      && assinatura(F, "direita") === assinatura(F, "direita", true, G.a);
-    var sx = G.cob === "duas-aguas"
-      && assinatura(F, "esquerda") === assinatura(F, "direita")
-      && assinatura(F, "frente") === assinatura(F, "frente", true, G.b)
-      && assinatura(F, "fundo") === assinatura(F, "fundo", true, G.b);
-    return { z: sz, x: sx };
-  }
-
-  /* ====================================================== ATRITO (6.4) */
-  function atrito64(G, d, q) {
-    var ao0 = d === 0 || d === 180;
-    var l1 = ao0 ? G.b : G.a, l2 = ao0 ? G.a : G.b, h = G.h;
-    if (!(l2 / h > 4 || l2 / l1 > 4)) return null;
-    var cf = CF[G.nervuras], lim = h <= l1 ? 4 * h : 4 * l1, comp = Math.max(0, l2 - lim);
-    if (comp <= 0) return null;
-    var Ft = cf.cf * q * l1 * comp, Fp = cf.cf * q * 2 * h * comp;
-    var ini = (d === 0 || d === 90) ? lim : 0, fim = (d === 0 || d === 90) ? l2 : l2 - lim;
-    return { cf: cf.cf, nervuras: G.nervuras, l1: l1, l2: l2, h: h, inicio: arred(ini, 6), fim: arred(fim, 6), eixo: ao0 ? "z" : "x",
-             sentido: d === 0 ? "+z" : (d === 180 ? "−z" : (d === 90 ? "+x" : "−x")),
-             porArea: arred(cf.cf * q, 6), telhado: arred(Ft, 4), paredes: arred(Fp, 4), total: arred(Ft + Fp, 4),
-             formula: h <= l1 ? "F' = Cf·q·l1·(l2 − 4h) + Cf·q·2h·(l2 − 4h)" : "F' = Cf·q·l1·(l2 − 4l1) + Cf·q·2h·(l2 − 4l1)",
-             referencia: ref("6.4.2 e 6.4.3", "linhas 1873–1892") };
-  }
-
-  /* ====================================================== V0 */
-  function obterIsopletas(opcoes) {
-    if (opcoes && Object.prototype.hasOwnProperty.call(opcoes, "isopletas")) return opcoes.isopletas;
-    if (global && global.AcoIsopletas) return global.AcoIsopletas;
-    if (typeof module !== "undefined" && module.exports && typeof require === "function") { try { return require("./acoisopletas.js"); } catch (e) { return null; } }
-    return null;
-  }
-
-  /* ====================================================== CÁLCULO */
-  function calcular(entrada, opcoes) {
-    entrada = entrada || {}; opcoes = opcoes || {};
-    var R = { ok: true, norma: NORMA, edicao: ED, edicaoVigente: "NBR 6123:2023", avisos: [], erros: [], memoria: [], tabelasUsadas: [] };
-    var nPasso = 0;
-    function mem(o) {
-      nPasso++; o.n = nPasso; if (!o.edicao) o.edicao = ED;
-      o.resultadoTexto = (typeof o.resultado === "number" ? (o.unidade === "m/s" ? br(o.resultado, 2) : (o.unidade === "kN/m²" ? br(o.resultado, 4) : bt(o.resultado, 4))) : String(o.resultado)) + (o.unidade ? " " + o.unidade : "");
-      R.memoria.push(o);
-    }
-    function aviso(t) { if (R.avisos.indexOf(t) < 0) R.avisos.push(t); }
-    function erro(t) { if (R.erros.indexOf(t) < 0) R.erros.push(t); R.ok = false; }
-    function tabela(t, fonte) { if (!R.tabelasUsadas.filter(function (x) { return x.tabela === t; }).length) R.tabelasUsadas.push({ tabela: t, fonte: fonte, edicao: ED }); }
-
-    var G = lerGeometria(entrada.geometria, aviso, erro);
-    var cat = String(entrada.categoria || "").toUpperCase();
-    if (CATS.indexOf(cat) < 0) erro("categoria de rugosidade deve ser I, II, III, IV ou V (5.3.1)");
-    var S3 = fatorS3(num(entrada.grupoS3, NaN));
-    if (!S3) erro("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3 de 1988) ou 20231 a 20235 (Tabela 4 de 2023)");
-    if (!G || !R.ok) return R;
-    R.geometria = { a: G.a, b: G.b, h: G.h, hCumeeira: G.hc, inclinacaoGraus: G.th, tgTheta: G.tg, cobertura: G.cob, aberta: G.aberta,
-                    ladoAlto: G.cob === "uma-agua" ? G.ladoAlto : undefined, zRef: G.hc };
-
-    /* ---------- V0 */
-    var loc = entrada.local || {}, iso = obterIsopletas(opcoes), v0 = num(loc.v0, NaN), mapa = null, origem = "";
-    var lat = num(loc.lat, NaN), lon = num(loc.lon, NaN);
-    if (iso && typeof iso.v0 === "function" && fin(lat) && fin(lon)) { try { mapa = iso.v0(lat, lon); } catch (e) { mapa = null; aviso("isopletas: " + (e && e.message)); } }
-    if (fin(v0)) {
-      origem = "informado";
-      if (mapa && fin(mapa.v0Adotado) && Math.abs(mapa.v0Adotado - v0) > 0.01) aviso("V0 informado (" + bt(v0, 1) + " m/s) difere do mapa de isopletas (" + bt(mapa.v0Adotado, 1) + " m/s): usado o informado");
-    } else if (mapa && fin(mapa.v0Adotado)) { v0 = mapa.v0Adotado; origem = "isopletas"; }
-    else { erro("V0 não definido: informe local.v0 (m/s) ou lat/lon com o js/acoisopletas.js carregado"); return R; }
-    if (v0 < 25 || v0 > 55) aviso("V0 = " + bt(v0, 1) + " m/s fora da faixa do mapa de isopletas do Brasil (30 a 50 m/s) — conferir");
-    R.v0 = v0;
-    R.v0Info = { origem: origem, lat: fin(lat) ? lat : null, lon: fin(lon) ? lon : null, descricao: loc.descricao || "", mapa: mapa };
-    mem({ passo: "Velocidade básica do vento", formula: "V0 = rajada de 3 s, excedida em média uma vez em 50 anos, a 10 m do terreno em campo aberto e plano",
-          valores: origem === "isopletas" ? (mapa.texto || ("isopleta no ponto " + bt(lat, 5) + ", " + bt(lon, 5))) : ("informado" + (loc.descricao ? " — " + loc.descricao : "") + (mapa && fin(mapa.v0Adotado) ? " (o mapa dá " + bt(mapa.v0Adotado, 1) + " m/s)" : "")),
-          resultado: v0, unidade: "m/s", referencia: ref("5.1 / Figura 1", "linhas 551–563; isopletas — o mapa é o mesmo na 2023") });
-
-    /* ---------- S1 */
-    var s1c = entrada.s1 || {}, tipoS1 = String(s1c.tipo || "plano").toLowerCase();
-    var s1Var = (tipoS1 === "talude" || tipoS1 === "morro") && !fin(num(s1c.valor, NaN));
-    var s1Teste = fatorS1(s1c, 0);
-    if (s1Teste.erro) { erro(s1Teste.erro); return R; }
-    if (s1Var) aviso("S1 de talude/morro calculado no ponto B (topo), o mais desfavorável da Figura 2; entre A e B e entre B e C a norma interpola linearmente (5.2, nota) — os valores de 5.2-b são primeira aproximação e devem ser usados com precaução");
-    function produtoS1S2(classe) {
-      var zr = G.hc, s2r = fatorS2(cat, classe, zr);
-      if (!s1Var) { var s1 = fatorS1(s1c, zr); return { z: zr, zS1: zr, s1: s1, s2: s2r, prod: s1.valor * s2r.valor, varrido: false }; }
-      if (fin(num(s1c.z, NaN))) { var s1z = fatorS1(s1c, num(s1c.z)); return { z: zr, zS1: num(s1c.z), s1: s1z, s2: s2r, prod: s1z.valor * s2r.valor, varrido: false }; }
-      var best = null, n = 400;
-      for (var i = 0; i <= n; i++) {
-        var z = zr * i / n, a1 = fatorS1(s1c, z), a2 = fatorS2(cat, classe, z), p = a1.valor * a2.valor;
-        if (!best || p > best.prod + 1e-12) best = { z: z, zS1: z, s1: a1, s2: a2, prod: p, varrido: true };
-      }
-      return best;
-    }
-
-    /* ---------- classe, S2, Vk e q por direção */
-    var classeFixa = entrada.classe && "ABC".indexOf(String(entrada.classe)) >= 0 && String(entrada.classe).length === 1 ? String(entrada.classe) : null;
-    var porDir = {}, cache = {};
-    DIRS.forEach(function (d) {
-      var ao0 = d === 0 || d === 180;
-      var largura = ao0 ? G.b : G.a, dim = Math.max(largura, G.hc);
-      var classe = classeFixa || classePorDimensao(dim);
-      var ps = cache[classe] || (cache[classe] = produtoS1S2(classe));
-      var vk = v0 * ps.s1.valor * ps.s2.valor * S3.valor, q = 0.613 * vk * vk / 1000;
-      porDir[d] = { classe: classe, larguraFrontal: largura, alturaFrontal: G.hc, dimFrontal: dim, z: ps.z, zS1: ps.zS1, s1: ps.s1.valor, s2: ps.s2.valor, s2Info: ps.s2, s1Info: ps.s1, vk: vk, q: q, varrido: ps.varrido };
-      if (dim > 80) aviso("superfície frontal com mais de 80 m (direção " + d + "°): a norma permite o intervalo de tempo do Anexo A (5.3.2) — o motor ficou na classe C");
-    });
-    var dGov = 0; DIRS.forEach(function (d) { if (porDir[d].q > porDir[dGov].q + 1e-12) dGov = d; });
-    var gov = porDir[dGov];
-    var psA = cache.A || (cache.A = produtoS1S2("A"));
-    var vkA = v0 * psA.s1.valor * psA.s2.valor * S3.valor, qLocal = 0.613 * vkA * vkA / 1000;
-    var S3v = S3.vedacao, vkV = v0 * psA.s1.valor * psA.s2.valor * S3v, qVed = 0.613 * vkV * vkV / 1000;
-
-    R.s1 = { valor: gov.s1, tipo: tipoS1, z: gov.zS1, formula: gov.s1Info.formula, referencia: gov.s1Info.referencia };
-    R.s3 = S3.valor; R.s3Info = S3; R.s3Vedacao = S3v; R.edicoes = textoEdicoes(S3);
-    if (S3.edicao === "1988") aviso(avisoS3(S3.codigo));   /* projeto salvo com o grupo antigo: todo módulo que calcula aqui recebe o aviso */
-    R.s2 = { valor: gov.s2, z: gov.z, classe: gov.classe, categoria: cat, b: gov.s2Info.b, p: gov.s2Info.p, Fr: gov.s2Info.Fr, zg: gov.s2Info.zg, zmin: gov.s2Info.zmin, direcao: dGov,
-             f: function (z, classe) { var r = fatorS2(cat, classe || gov.classe, z); return r ? r.valor : NaN; },
-             porDirecao: {} };
-    DIRS.forEach(function (d) { var p = porDir[d]; R.s2.porDirecao[d] = { classe: p.classe, dimFrontal: p.dimFrontal, valor: p.s2, b: p.s2Info.b, p: p.s2Info.p, Fr: p.s2Info.Fr, s1: p.s1, vk: p.vk, q: p.q }; });
-    R.vk = gov.vk; R.q = gov.q;
-    R.qLocal = qLocal; R.qVedacao = qVed;
-    R.porDirecao = porDir;
-
-    /* memória: S1, categoria, classe, S2, S3, Vk, q */
-    mem({ passo: "Fator topográfico S1", formula: gov.s1Info.formula,
-          valores: s1Var ? ("θ = " + bt(s1c.theta, 2) + "°, d = " + bt(s1c.d, 2) + " m, ponto B" + (gov.varrido ? "; S1(z)·S2(z) varrido de 0 a " + br(G.hc) + " m, máximo em z = " + br(gov.zS1) + " m (q único, a favor da segurança)" : ", z = " + br(gov.zS1) + " m")) : "—",
-          resultado: arred(gov.s1, 4), unidade: "", referencia: gov.s1Info.referencia, interpolado: !!gov.s1Info.interpolado });
-    var descCat = { I: "superfícies lisas de grandes dimensões (mar calmo, lagos e rios, pântanos sem vegetação)", II: "terrenos abertos em nível, poucos obstáculos isolados; cota média do topo dos obstáculos ≤ 1,0 m", III: "terrenos planos ou ondulados com obstáculos (sebes, muros, edificações baixas e esparsas); cota média dos obstáculos 3,0 m", IV: "obstáculos numerosos e pouco espaçados (zona florestal, industrial ou urbanizada); cota média 10 m", V: "obstáculos numerosos, grandes, altos e pouco espaçados (centros de grandes cidades, complexos industriais); cota média ≥ 25 m" };
-    var lCat = { I: "682–687", II: "688–697", III: "698–707", IV: "708–721", V: "722–728" };
-    mem({ passo: "Rugosidade do terreno", formula: "categoria " + cat, valores: descCat[cat], resultado: cat, unidade: "", referencia: ref("5.3.1", "linhas " + lCat[cat]) });
-    var txtClasse = [];
-    [[0, "0° e 180°"], [90, "90° e 270°"]].forEach(function (par) { var p = porDir[par[0]]; txtClasse.push(par[1] + ": superfície frontal " + br(p.larguraFrontal) + " × " + br(p.alturaFrontal) + " m → maior dimensão " + br(p.dimFrontal) + " m → classe " + p.classe); });
-    mem({ passo: "Classe da edificação (dimensões)", formula: classeFixa ? "classe informada: " + classeFixa : "classe A: maior dimensão ≤ 20 m; B: 20 a 50 m; C: > 50 m (superfície frontal de cada direção)",
-          valores: txtClasse.join("; "), resultado: classeFixa || (porDir[0].classe + " / " + porDir[90].classe), unidade: "", referencia: ref("5.3.2", "linhas 758–776") });
-    var classesFeitas = {};
-    [0, 90].forEach(function (d) {
-      var p = porDir[d], s = p.s2Info; if (classesFeitas[p.classe]) return; classesFeitas[p.classe] = true;
-      tabela("Tabela 1", "linhas 803–865");
-      mem({ passo: "Parâmetros de S2 — categoria " + cat + ", classe " + p.classe, formula: "b, p (Tabela 1) e Fr (sempre o da categoria II)",
-            valores: "b = " + ft(s.b) + " (linha " + s.linhas.b + "); p = " + ft(s.p) + " (linha " + s.linhas.p + "); Fr = " + ft(s.Fr) + " (linha " + s.linhas.Fr + "); zg = " + s.zg + " m (linha " + s.linhas.zg + ")",
-            resultado: "b = " + ft(s.b) + "; p = " + ft(s.p) + "; Fr = " + ft(s.Fr), unidade: "", referencia: ref("5.3.3 / Tabela 1", "linhas 781–788 e 803–865") });
-      var t2 = s2Tabela2(cat, p.classe, s.zUsado);
-      mem({ passo: "Fator S2 — classe " + p.classe, formula: "S2 = b·Fr·(z/10)^p, " + (p.varrido ? "z = " + br(p.z) + " m (altura do maior S1·S2, ver S1)" : "z = altura de referência (topo, " + br(G.hc) + " m)") + (s.zUsado !== s.z ? " — z abaixo de " + s.zmin + " m usa " + s.zmin + " m (" + (cat === "V" ? "5.3.3, categoria V constante até 10 m" : "Tabela 2, linha \"≤ 5\"") + ")" : ""),
-            valores: ft(s.b) + " × " + ft(s.Fr) + " × (" + br(s.zUsado, 2) + "/10)^" + ft(s.p) +
-                     (t2 ? " — conferência na Tabela 2: " + t2.map(function (x) { return "z = " + x.z + " m → " + ft(x.v) + " (linha " + x.linha + ")"; }).join("; ") : ""),
-            resultado: arred(s.valor, 4), unidade: "", referencia: ref("5.3.3", "linha 781; Tabela 2, linhas 898–1278") });
-    });
-    var s23 = S3.edicao === "2023";
-    if (s23) { tabela("Tabela 4 (S3)", "valores conferidos em publicações sobre a revisão"); R.tabelasUsadas[R.tabelasUsadas.length - 1].norma = "NBR 6123:2023"; }
-    else tabela("Tabela 3", "linhas 872–897");
-    var mS3 = { passo: "Fator estatístico S3", formula: "grupo " + S3.grupo + ": " + S3.desc, valores: s23 ? "Tabela 4 da edição de 2023" : "Tabela 3, linha " + S3.linha, resultado: S3.valor, unidade: "", referencia: S3.referencia };
-    if (s23) mS3.edicao = "2023";
-    mem(mS3);
-    [0, 90].forEach(function (d) {
-      var p = porDir[d];
-      if (d === 90 && p.classe === porDir[0].classe) return;
-      mem({ passo: "Velocidade característica — classe " + p.classe + (porDir[0].classe !== porDir[90].classe ? " (vento " + (d === 0 ? "0°/180°" : "90°/270°") + ")" : ""), formula: "Vk = V0·S1·S2·S3",
-            valores: bt(v0, 2) + " × " + br(p.s1, 4) + " × " + br(p.s2, 4) + " × " + ft(S3.valor), resultado: arred(p.vk, 3), unidade: "m/s", referencia: ref("4.2-b", "linha 458") });
-      mem({ passo: "Pressão dinâmica — classe " + p.classe, formula: "q = 0,613·Vk² (q em N/m², Vk em m/s)",
-            valores: "0,613 × " + br(p.vk, 3) + "² = " + br(p.q * 1000, 1) + " N/m²", resultado: arred(p.q, 4), unidade: "kN/m²", referencia: ref("4.2-c", "linhas 459–470") });
-    });
-    mem({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com " + (s23 ? (S3.grupo === 5 ? "o S3 do grupo 5, sem redução" : "0,92 × S3 da edificação (NBR 6123:2023, 5.4)") : "S3 do grupo 4 (Tabela 3)"),
-          valores: "q (estrutura secundária, S3 = " + bt(S3.valor, 2) + ") = " + br(qLocal, 4) + " kN/m²; q (vedações, S3 = " + bt(S3v, 2) + ") = " + br(qVed, 4) + " kN/m²",
-          resultado: arred(qLocal, 4), unidade: "kN/m²", referencia: s23 ? ref("6.1.3", "linhas 1393–1400") + "; NBR 6123:2023, 5.4" : ref("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
-
-    /* ---------- direções que viram caso */
-    var F = lerFaces(G, entrada.faces);
-    var sim = simetrias(G, F), dirs;
-    if (opcoes.todasDirecoes) dirs = DIRS.slice();
-    else { dirs = [0, 90]; if (!sim.z) dirs.push(180); if (!sim.x) dirs.push(270); dirs.sort(function (p, q) { return p - q; }); }
-    R.simetria = { z: sim.z, x: sim.x, direcoes: dirs.slice(),
-                   nota: (sim.z ? "0° e 180° são espelho (z ↔ a − z)" : "0° e 180° diferem") + "; " + (sim.x ? "90° e 270° são espelho (x ↔ b − x)" : "90° e 270° diferem") };
-
-    R.excentricidade = { ea: 0.075 * G.a, eb: 0.075 * G.b, eaVizinhanca: 0.15 * G.a, ebVizinhanca: 0.15 * G.b, aplicada: false,
-                         nota: "torção por vento oblíquo ou vizinhança (6.6.2): forças de arrasto com excentricidade ea (direção do comprimento) e eb (direção do vão) — o motor não monta esse caso",
-                         referencia: ref("6.6.2", "linhas 1934–1950") };
-    aviso("efeitos dinâmicos (cap. 9) não verificados: para período fundamental T1 ≤ 1 s a resposta flutuante já está no S2 (9.1) — caso dos galpões usuais");
-
-    if (G.aberta) { R._coefAtrito = (opcoes && opcoes.coefAtrito > 0) ? opcoes.coefAtrito : 0.05; coberturaIsolada(R, G, porDir, dirs, qLocal, qVed, aviso, erro, mem, tabela); return finalizar(R); }
-
-    /* ---------- edificação fechada: paredes */
-    var T4 = cpeParedesTab4(G);
-    if (T4.erro) { erro(T4.erro); return finalizar(R); }
-    T4.avisos.forEach(aviso);
-    tabela("Tabela 4", "linhas 1586–1742 (valores 1616–1720); figura no PDF p. 14");
-    var ZP = {}; DIRS.forEach(function (d) { ZP[d] = zonasParedes(G, T4, d); });
-    var L4 = T4.usadas;
-    mem({ passo: "Coeficientes externos das paredes", formula: "h/b e a/b da edificação → linha da Tabela 4" + (G.cob === "uma-agua" ? " (uma água: h = parede mais alta, a favor da segurança)" : ""),
-          valores: "h/b = " + br(T4.hT) + "/" + br(T4.bT) + " = " + br(T4.hb, 3) + "; a/b = " + br(T4.aT) + "/" + br(T4.bT) + " = " + br(T4.ab, 3) + " → " + L4.map(function (L) { return "\"" + L.rot + "\" (linhas " + linhaTxt(L.l[0]).replace("linha ", "") + "–" + linhaTxt(L.l[8]).replace("linha ", "") + ")"; }).join(" e ") + (T4.interpolado ? " — interpolação linear em a/b (nota a)" : ""),
-          resultado: "α 0°: A1/B1 = " + fc(T4.c.A1B1) + "; A2/B2 = " + fc(T4.c.A2B2) + "; A3/B3 = " + fc(T4.c.A3B3) + "; C = " + fc(T4.c.C) + "; D = " + fc(T4.c.D) +
-                     " | α 90°: A = " + fc(T4.c.A) + "; B = " + fc(T4.c.B) + "; C1/D1 = " + fc(T4.c.C1D1) + "; C2/D2 = " + fc(T4.c.C2D2) + " | cpe médio = " + fc(T4.c.cpeMedio),
-          unidade: "", referencia: ref("6.1 / Tabela 4", "PDF p. 14"), interpolado: T4.interpolado });
-    mem({ passo: "A3 e B3 com vento a 0°", formula: "nota b da Tabela 4: a/b = 1 → igual a A2/B2; a/b ≥ 2 → −0,2; entre 1 e 2, interpolar",
-          valores: "a/b = " + br(T4.ab, 3) + (T4.a3Interpolado ? " → interpolado entre " + fc(L4[0].v[1]) + " (a/b = 1) e −0,2 (a/b = 2)" : ""),
-          resultado: arred(T4.c.A3B3, 4), unidade: "", referencia: ref("Tabela 4, nota b", "linhas 1587–1591"), interpolado: T4.a3Interpolado });
-    mem({ passo: "Zonas das paredes", formula: "A1/B1: b/3 ou a/4 (o maior), porém ≤ 2h; A2/B2: até a/2; C1/D1: 2h ou b/2 (o menor); cpe médio: 0,2·b ou h (o menor), na borda de barlavento das paredes paralelas ao vento",
-          valores: "A1 = min(max(" + br(T4.bT) + "/3; " + br(T4.aT) + "/4); 2 × " + br(T4.hT) + ") = " + br(T4.x1) + " m; C1 = min(2 × " + br(T4.hT) + "; " + br(T4.bT) + "/2) = " + br(T4.x2) + " m; faixa do cpe médio = min(0,2 × " + br(T4.bT) + "; " + br(T4.hT) + ") = " + br(T4.e) + " m",
-          resultado: "A1 = " + br(T4.x1) + " m; C1 = " + br(T4.x2) + " m; faixa = " + br(T4.e) + " m", unidade: "", referencia: ref("Tabela 4 (figura e nota c)", "PDF p. 14; linhas 1738–1742") });
-
-    /* ---------- telhado */
-    var TR = G.cob === "duas-aguas" ? cpeTelhado5(G) : cpeTelhado6(G);
-    if (TR.erro) { erro(TR.erro); return finalizar(R); }
-    TR.avisos.forEach(aviso);
-    var ZR = {}; DIRS.forEach(function (d) { ZR[d] = G.cob === "duas-aguas" ? zonasTelhado5(G, TR, d) : zonasTelhado6(G, TR, d); });
-    var LR = G.cob === "duas-aguas" ? locaisTelhado5(G, TR) : locaisTelhado6(G, TR);
-    memoriaTelhado(R, G, TR, mem, tabela, aviso);
-
-    /* ---------- Cpi */
-    /* quem já trata a abertura dominante como caso EXCEPCIONAL próprio (madeira engenharada E1: obliquos + DCPI/DCPIS) não leva a
-       envoltória do portão — senão contaria a mesma abertura duas vezes */
-    var entCpi = entrada; if (opcoes.obliquos || opcoes.aberturaDominantePropria === true || entrada.aberturaDominantePropria === true) { entCpi = {}; Object.keys(entrada).forEach(function (k) { entCpi[k] = entrada[k]; }); entCpi.aberturaDominantePropria = true; }
-    var CPL = analisarCpi(G, F, ZP, entCpi, aviso);
-    R.aberturaDominante = CPL.envoltoriaPortao ? "envoltoria-portao" : (entrada.semAberturasDominantes === true ? "declarado-sem" : entCpi.aberturaDominantePropria ? "caso-excepcional-proprio" : "informada");
-    R.cpi = CPL.filter(function (c) { return dirs.indexOf(c.direcao) >= 0; }).map(function (c) {
-      return { direcao: c.direcao, valor: arred(c.valor, 4), cenario: c.cenario, cenarioNome: c.cenarioNome, item: c.item, motivo: c.motivo, interpolado: !!c.interpolado, referencia: c.referencia };
-    });
-    tabela("6.3.2.1 (Cpi) — NBR 6123:2023", "texto da 2023, linhas 3835–3922; 1988, linhas 1476–1540");
-    dirs.forEach(function (d) {
-      var l = R.cpi.filter(function (c) { return c.direcao === d; });
-      mem({ passo: "Pressão interna — vento " + d + "°", formula: "NBR 6123:2023 6.3.2.1 (permeabilidade das faces e abertura dominante; portão aberto suposto em cada face fechada salvo declaração)",
-            valores: l.map(function (c) { return "[" + c.cenarioNome + "] " + c.motivo; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).join(" | "),
-            resultado: l.map(function (c) { return fc(c.valor); }).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).join(" ou "), unidade: "",
-            referencia: l.map(function (c) { return c.referencia; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).join("; "),
-            interpolado: l.some(function (c) { return c.interpolado; }) });
-    });
-
-    /* ---------- cpe (resumo por direção) e zonas */
-    R.cpe = { paredes: {}, cobertura: {}, locais: {}, fonte: "" };
-    DIRS.forEach(function (d) {
-      var mp = {}; FACES.forEach(function (k) { ZP[d].zonas[k].forEach(function (z) { mp[z.zona] = z.cpe; }); }); R.cpe.paredes[d] = mp;
-      var mc = {}; ZR[d].forEach(function (z) { mc[z.zona] = z.cpe; }); R.cpe.cobertura[d] = mc;
-    });
-    if (G.cob === "uma-agua") R.cpe.coberturaObliquo = { "45": { H: TR.c.H45, L: TR.c.L45 }, "-45": { H: TR.c.Hm45, L: TR.c.Lm45 },
-      nota: "Tabela 6, vento oblíquo (quadrantes de barlavento) — valores informativos, o motor não monta esses casos" };
-    R.cpe.locais = { paredes: T4.c.cpeMedio, cobertura: {} };
-    Object.keys(TR.loc).forEach(function (k) { if (TR.loc[k]) R.cpe.locais.cobertura[k] = TR.loc[k].v; });
-    R.cpe.fonte = "Tabela 4 (.txt linhas 1616–1720; PDF p. 14) e " + (G.cob === "duas-aguas" ? "Tabela 5 (PDF p. 15; notas nas linhas 1752–1763)" : "Tabela 6 (PDF p. 16; notas nas linhas 1774–1779)") + " — " + ED;
-
-    var cpis = R.cpi.map(function (c) { return c.valor; });
-    var cpiMax = Math.max.apply(null, cpis);
-    var locP = {};
-    FACES.forEach(function (k) {
-      /* a faixa de alta sucção fica nas paredes paralelas ao vento: laterais com
-       * vento 0°/180°, oitões com 90°/270° — nas duas pontas de cada face */
-      var L = compFace(G, k), faixas = [];
-      faixas.push({ zona: "cpe médio", s0: 0, s1: arred(Math.min(T4.e, L), 6) });
-      faixas.push({ zona: "cpe médio", s0: arred(Math.max(0, L - T4.e), 6), s1: L });
-      locP[k] = faixas.map(function (f) { var c = T4.c.cpeMedio - cpiMax; return { zona: f.zona, s0: f.s0, s1: f.s1, cpe: T4.c.cpeMedio, cpi: cpiMax, coef: arred(c, 4), p: arred(qLocal * c, 4), pVedacao: arred(qVed * c, 4) }; });
-    });
-    R.zonas = {
-      paredes: {}, cobertura: {},
-      locais: { paredes: locP, cobertura: LR.map(function (z) { var c = z.cpe - cpiMax; return { zona: z.zona, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1, cpe: z.cpe, cpi: cpiMax, coef: arred(c, 4), p: arred(qLocal * c, 4), pVedacao: arred(qVed * c, 4) }; }),
-                regra: "cpe médio só para vedações, suas fixações e estrutura secundária (6.1.2), com q da classe A (6.1.3); onde duas zonas locais se sobrepõem vale a mais negativa; p com o cpi mais desfavorável (" + bts(cpiMax, 2) + ")" },
-      medidas: { A1: T4.x1, C1: T4.x2, faixaParedes: T4.e, y: TR.y, y1: TR.y1 }
-    };
-    DIRS.forEach(function (d) { R.zonas.paredes[d] = ZP[d].zonas; R.zonas.cobertura[d] = ZR[d]; });
-
-    /* ---------- atrito (6.4) */
-    var atr = {};
-    DIRS.forEach(function (d) { atr[d] = atrito64(G, d, porDir[d].q); });
-    [0, 90].forEach(function (d) {
-      var a = atr[d]; if (!a) return;
-      mem({ passo: "Força de atrito — vento " + (d === 0 ? "0°/180°" : "90°/270°"), formula: a.formula + " (só quando l2/h ou l2/l1 > 4)",
-            valores: "l1 = " + br(a.l1) + " m; l2 = " + br(a.l2) + " m; h = " + br(a.h) + " m; Cf = " + bt(a.cf, 2) + " (" + CF[a.nervuras].desc + (G.nervurasInformadas ? "" : " — adotado por falta de informação, a favor da segurança") + ", linha " + CF[a.nervuras].l + "); q = " + br(porDir[d].q, 4) + " kN/m²",
-            resultado: "telhado " + br(a.telhado, 2) + " kN + paredes " + br(a.paredes, 2) + " kN = " + br(a.total, 2) + " kN (a partir de " + br(a.l2 - (a.fim - a.inicio)) + " m da borda de barlavento)", unidade: "", referencia: a.referencia });
-    });
-
-    /* ---------- casos */
-    var casos = [];
-    dirs.forEach(function (d) {
-      var pd = porDir[d], vals = [];
-      CPL.filter(function (c) { return c.direcao === d; }).forEach(function (c) {
-        var ex = vals.filter(function (v) { return Math.abs(v.valor - c.valor) < 1e-9; })[0];
-        var mot = "[" + c.cenarioNome + "] " + c.motivo;
-        if (ex) { if (ex.motivos.indexOf(mot) < 0) ex.motivos.push(mot); } else vals.push({ valor: c.valor, motivos: [mot] });
-      });
-      vals.sort(function (p, q) { return p.valor - q.valor; });
-      /* AUDITORIA A1: com a envoltória do portão, p = q·(cpe − cpi) é linear em cpi e a análise é linear em p — os valores
-         intermediários ficam entre os extremos. Vão ao modelo só o menor e o maior cpi da direção (os outros ficam no memorial). */
-      if (CPL.envoltoriaPortao && vals.length > 2) {
-        var meio = vals.slice(1, vals.length - 1);
-        vals[vals.length - 1].motivos.push("cpi intermediários desta direção (" + meio.map(function (v) { return bts(v.valor, 2); }).join("; ") + ") ficam entre os extremos (pressão linear em cpi) — não geram caso próprio");
-        vals = [vals[0], vals[vals.length - 1]];
-      }
-      vals.forEach(function (v) {
-        var caso = { id: "V" + d + "_cpi" + idNum(v.valor), nome: "Vento " + d + "° — Cpi = " + bts(v.valor, 2), direcao: d, cpi: arred(v.valor, 4), cpiMotivo: v.motivos,
-                     q: arred(pd.q, 6), classe: pd.classe, coef: { paredes: {}, cobertura: {} }, pressao: { paredes: {}, cobertura: [] } };
-        FACES.forEach(function (k) {
-          caso.pressao.paredes[k] = ZP[d].zonas[k].map(function (z) { var c = z.cpe - v.valor; caso.coef.paredes[z.zona] = arred(c, 4); return { zona: z.zona, s0: z.s0, s1: z.s1, cpe: z.cpe, coef: arred(c, 4), p: arred(pd.q * c, 4) }; });
-        });
-        ZR[d].forEach(function (z) {
-          var c = z.cpe - v.valor; caso.coef.cobertura[z.zona] = arred(c, 4);
-          caso.pressao.cobertura.push({ zona: z.zona, agua: z.agua, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1, cpe: z.cpe, coef: arred(c, 4), p: arred(pd.q * c, 4) });
-        });
-        if (atr[d]) caso.atrito = atr[d];
-        casos.push(caso);
-      });
-    });
-    R.casos = casos;
-    if (opcoes.obliquos) { var ob = casosObliquos(R, opcoes); R.casos = casos.concat(ob.casos); ob.avisos.forEach(aviso); casos = R.casos; }
-    mem({ passo: "Casos de vento", formula: "p = q·(Cpe − Cpi) por zona (positivo empurra a face para dentro / a cobertura para baixo)",
-          valores: casos.map(function (c) { return c.id; }).join(", ") + (dirs.length < 4 ? " — " + R.simetria.nota : ""),
-          resultado: casos.length, unidade: "casos", referencia: ref("4.2.1", "linhas 471–493") });
-    return finalizar(R);
-  }
-
-  function memoriaTelhado(R, G, TR, mem, tabela, aviso) {
-    if (TR.tabela === 5) {
-      var bl = TR.bloco, inf = TR.info, txtI = [];
-      ["EF", "GH", "EG", "FH"].forEach(function (k) { var r = inf[k]; if (r.interpolado) txtI.push(k + ": " + fc(r.v0) + " (θ = " + r.th0 + "°) e " + fc(r.v1) + " (θ = " + r.th1 + "°)"); });
-      tabela("Tabela 5", "PDF p. 15 (imagem); título linha 1764; notas 1752–1763");
-      mem({ passo: "Coeficientes externos do telhado (duas águas)", formula: "h/b e θ → bloco e linha da Tabela 5" + (txtI.length ? "; θ entre linhas: interpolação linear (a tabela não traz regra para θ; adotada a interpolação)" : ""),
-            valores: "h/b = " + br(G.h) + "/" + br(G.b) + " = " + br(TR.hb, 3) + " → bloco \"" + bl.rot + "\"; θ = " + bt(G.th, 2) + "°" + (txtI.length ? " — " + txtI.join("; ") : ""),
-            resultado: "α 90°: EF = " + fc(TR.c.EF, 3) + "; GH = " + fc(TR.c.GH, 3) + " | α 0°: EG = " + fc(TR.c.EG, 3) + "; FH = " + fc(TR.c.FH, 3) + "; IJ = " + fc(TR.c.IJ, 3),
-            unidade: "", referencia: ref("6.1 / Tabela 5", "PDF p. 15"), interpolado: txtI.length > 0 });
-      mem({ passo: "I e J com vento a 0°", formula: "nota d da Tabela 5: a/b = 1 → igual a F e H; a/b ≥ 2 → −0,2; interpolar",
-            valores: "a/b = " + br(TR.ab, 3), resultado: arred(TR.c.IJ, 4), unidade: "", referencia: ref("Tabela 5, nota d", "linhas 1760–1763"), interpolado: TR.ijInterpolado });
-      var lt = [];
-      [["oitao", "faixa do oitão"], ["beiral1", "beiral junto ao oitão"], ["beiral2", "beiral, trecho central"], ["cumeeira", "cumeeira"]].forEach(function (p) {
-        var v = TR.loc[p[0]];
-        lt.push(p[1] + ": " + (v ? fc(v.v, 3) + (v.interpolado ? " (interpolado)" : "") + (v.mantido ? " (θ entre " + v.thCheio + "° e " + v.thVazio + "°, célula vizinha em branco — mantido o valor de " + v.thCheio + "°, a favor da segurança)" : "") : "sem cpe médio (célula em branco)"));
-        if (v && v.mantido) aviso("Tabela 5, cpe médio \"" + p[1] + "\": θ entre uma célula cheia e uma em branco — mantido o valor de " + v.thCheio + "° (a favor da segurança)");
-      });
-      mem({ passo: "cpe médio do telhado (zonas de borda)", formula: "y = h ou 0,15·b (o menor); faixa EG = b/3 ou a/4 (o maior), porém ≤ 2h",
-            valores: "y = min(" + br(G.h) + "; 0,15 × " + br(G.b) + ") = " + br(TR.y) + " m; b/3 ou a/4 = " + br(TR.y1) + " m — " + lt.join("; "),
-            resultado: lt.join("; "), unidade: "", referencia: ref("Tabela 5 (figura) e 6.1.2", "PDF p. 15; linhas 1383–1392") });
-      aviso("beiral: a face inferior do beiral tem o mesmo Ce da parede correspondente (Tabela 5, nota a); a Tabela 5 vale para beiral até 0,1·b (Detalhe 1)");
-    } else {
-      tabela("Tabela 6", "PDF p. 16 (imagem); título linhas 1772–1773; notas 1774–1779");
-      var alto90 = chegaPeloAlto(G, 90);
-      mem({ passo: "Coeficientes externos do telhado (uma água)", formula: "θ → linha da Tabela 6 (h/b < 2); H = metade do beiral alto, L = metade do beiral baixo",
-            valores: "h/b = " + br(G.h) + "/" + br(G.b) + " = " + br(TR.hb, 3) + "; θ = " + bt(G.th, 2) + "°" + (TR.thUsado !== G.th ? " (usado " + TR.thUsado + "°)" : "") + "; beiral alto na " + G.ladoAlto,
-            resultado: "vento chegando pelo lado alto (α 90°): H = " + fc(TR.c.H90, 3) + ", L = " + fc(TR.c.L90, 3) + " | pelo lado baixo (α −90°): H = " + fc(TR.c.Hm90, 3) + ", L = " + fc(TR.c.Lm90, 3) +
-                       " | α 0°: (A) = " + fc(TR.c.A0, 3) + ", (B) = " + fc(TR.c.B0, 3) + ", I/J = " + fc(TR.c.IJ, 3) + " — o vento 90° chega pelo lado " + (alto90 ? "alto" : "baixo"),
-            unidade: "", referencia: ref("6.1 / Tabela 6", "PDF p. 16"), interpolado: Object.keys(TR.info).some(function (k) { return TR.info[k].interpolado; }) });
-      mem({ passo: "I e J com vento a 0° (uma água)", formula: "nota da Tabela 6: a/b = 1 → \"mesmo valor das partes H e L\" (adotado o valor (B), a faixa vizinha); a/b = 2 → −0,2; interpolar",
-            valores: "a/b = " + br(TR.ab, 3), resultado: arred(TR.c.IJ, 4), unidade: "", referencia: ref("Tabela 6, nota", "linhas 1777–1779"), interpolado: TR.ijInterpolado });
-      var l6 = Object.keys(TR.loc).map(function (k) { var v = TR.loc[k]; return k + " = " + (v ? fc(v.v, 3) : "—"); });
-      mem({ passo: "cpe médio do telhado de uma água", formula: "y = h ou 0,15·b (o menor); H1/L1 até a distância b do oitão; H2/L2 de b até a/2",
-            valores: "y = " + br(TR.y) + " m", resultado: l6.join("; "), unidade: "", referencia: ref("Tabela 6 (figura)", "PDF p. 16") });
-      aviso("Tabela 6: o vento oblíquo (45° e −45°) tem valores próprios para os quadrantes de barlavento, às vezes mais severos que 90°/−90° — o motor não monta esses casos (valores em cpe.coberturaObliquo)");
-    }
-  }
-
-  /* ====================================================== COBERTURA ISOLADA (8.2) */
-  function coberturaIsolada(R, G, porDir, dirs, qLocal, qVed, aviso, erro, mem, tabela) {
-    var l2 = G.b, tg = G.tg, a = G.a, b = G.b, m = b / 2;
-    var cond = G.cob === "uma-agua" ? (tg >= 0 && tg <= 0.7 && G.h >= 0.5 * l2) : (tg >= 0.07 && tg <= 0.6 && G.h >= 0.5 * l2);
-    var condTxt = G.cob === "uma-agua" ? "0 ≤ tg θ ≤ 0,7 e h ≥ 0,5·l2" : "0,07 ≤ tg θ ≤ 0,6 e h ≥ 0,5·l2";
-    mem({ passo: "Cobertura isolada — campo das Tabelas 17/18", formula: condTxt + " (h = altura livre até a aresta horizontal mais baixa; l2 = profundidade da cobertura)",
-          valores: "tg θ = " + br(tg, 4) + "; h = " + br(G.h) + " m; 0,5·l2 = 0,5 × " + br(l2) + " = " + br(0.5 * l2) + " m",
-          resultado: cond ? "atende 8.2.3" : "não atende 8.2.3 → 8.2.4", unidade: "", referencia: ref("8.2.3", "linhas 2519–2529") });
-    R.cpi = []; R.cpe = { paredes: {}, cobertura: {}, locais: { vedacao: [2.0, -2.0] }, fonte: "" };
-    R.zonas = { paredes: {}, cobertura: {}, locais: { paredes: {}, cobertura: [], regra: "cada elemento de vedação com cp = ±2,0 (8.2.10)" }, medidas: {} };
-    var casos = [];
-    function q(d) { return porDir[d].q; }
-    if (cond) {
-      tabela(G.cob === "uma-agua" ? "Tabela 17" : "Tabela 18", "PDF p. 34 (imagem); 8.2, linhas 2501–2572");
-      dirs.forEach(function (d) {
-        if (d === 0 || d === 180) {
-          var CAT = R._coefAtrito || 0.05, Fat = CAT * q(d) * a * b;
-          casos.push({ id: "V" + d + "_atrito", nome: "Vento " + d + "° — atrito na cobertura (8.2.5)", direcao: d, cpi: null, q: arred(q(d), 6), coef: { paredes: {}, cobertura: {} },
-                       pressao: { paredes: {}, cobertura: [] },
-                       atrito: { coef: CAT, porArea: arred(CAT * q(d), 6), total: arred(Fat, 4), eixo: "z", sentido: d === 0 ? "+z" : "−z", formula: "Fat = " + br(CAT, CAT < 0.1 ? 2 : 1) + "·q·a·b", referencia: ref("8.2.5", "linhas 2537–2543") } });
-          return;
-        }
-        var xw = d === 90 ? 0 : b;   /* bordo de barlavento */
-        if (G.cob === "uma-agua") {
-          var alto = chegaPeloAlto(G, d);
-          [[1, T17.c1(tg)], [2, T17.c2(tg)]].forEach(function (cc) {
-            var c = cc[1]; if (!c) return;
-            var sentido = (cc[0] === 1) === alto ? -1 : 1;   /* 1º com vento pelo alto: para cima */
-            var cw = sentido * c.barl, cl = sentido * c.sota;
-            var c0 = xw === 0 ? cw : cl, c1 = xw === 0 ? cl : cw;
-            casos.push({ id: "V" + d + "_c" + cc[0], nome: "Vento " + d + "° — " + cc[0] + "º carregamento (Tabela 17)", direcao: d, cpi: null, q: arred(q(d), 6),
-                         coef: { paredes: {}, cobertura: { cobertura: arred((c0 + c1) / 2, 4) } },
-                         pressao: { paredes: {}, cobertura: [{ zona: "cobertura", agua: "água única", x0: 0, x1: b, z0: 0, z1: a, variacao: "linear em x", coef0: arred(c0, 4), coef1: arred(c1, 4), p0: arred(q(d) * c0, 4), p1: arred(q(d) * c1, 4), coef: arred((c0 + c1) / 2, 4), p: arred(q(d) * (c0 + c1) / 2, 4) }] },
-                         nota: "coeficiente líquido (as duas faces), " + (sentido < 0 ? "para cima" : "para baixo") + "; " + fc(c.barl).replace("+", "") + " no bordo de barlavento e " + fc(c.sota).replace("+", "") + " no de sotavento, variação linear; vento chegando pelo lado " + (alto ? "alto" : "baixo") });
-          });
-        } else {
-          [[1, T18.c1(tg)], [2, T18.c2(tg)]].forEach(function (cc) {
-            var c = cc[1];
-            var esqBarl = d === 90;
-            var itens = [{ zona: "cpb", agua: esqBarl ? "esquerda" : "direita", x0: esqBarl ? 0 : m, x1: esqBarl ? m : b, v: c.cpb },
-                         { zona: "cps", agua: esqBarl ? "direita" : "esquerda", x0: esqBarl ? m : 0, x1: esqBarl ? b : m, v: c.cps }];
-            casos.push({ id: "V" + d + "_c" + cc[0], nome: "Vento " + d + "° — " + cc[0] + "º carregamento (Tabela 18)", direcao: d, cpi: null, q: arred(q(d), 6),
-                         coef: { paredes: {}, cobertura: { cpb: arred(c.cpb, 4), cps: arred(c.cps, 4) } },
-                         pressao: { paredes: {}, cobertura: itens.map(function (it) { return { zona: it.zona, agua: it.agua, x0: it.x0, x1: it.x1, z0: 0, z1: a, coef: arred(it.v, 4), p: arred(q(d) * it.v, 4) }; }) },
-                         nota: "coeficientes líquidos (as duas faces); positivo = para baixo" });
-          });
-        }
-      });
-      if (G.cob === "uma-agua") {
-        mem({ passo: "Coeficientes da cobertura isolada de uma água", formula: "Tabela 17: 1º carregamento 2,0 (barlavento) → tg θ (sotavento); 2º " + (tg <= 0.2 ? "2,0 → tg θ" : (tg <= 0.3 ? "(6 − 20·tg θ) → (0,6 − 2·tg θ)" : "não existe para tg θ > 0,3")),
-              valores: "tg θ = " + br(tg, 4), resultado: "1º: 2,0 e " + br(tg, 3) + (T17.c2(tg) ? "; 2º: " + br(T17.c2(tg).barl, 3) + " e " + br(T17.c2(tg).sota, 3) : ""), unidade: "", referencia: ref("8.2 / Tabela 17", "PDF p. 34") });
-      } else {
-        var c1 = T18.c1(tg), c2 = T18.c2(tg);
-        mem({ passo: "Coeficientes da cobertura isolada de duas águas", formula: tg <= 0.4 ? "1º: cpb = 2,4 tg θ + 0,6; cps = 3,0 tg θ − 0,5 | 2º: cpb = 0,6 tg θ − 0,74; cps = −1,0" : "1º: cpb = 2,4 tg θ + 0,6 ≤ 2,0; cps = +0,7 | 2º: cpb = 6,5 tg θ − 3,1; cps = 5,0 tg θ − 3,0",
-              valores: "tg θ = " + br(tg, 4), resultado: "1º: cpb = " + fc(c1.cpb, 3) + ", cps = " + fc(c1.cps, 3) + " | 2º: cpb = " + fc(c2.cpb, 3) + ", cps = " + fc(c2.cps, 3), unidade: "", referencia: ref("8.2 / Tabela 18", "PDF p. 34") });
-      }
-    }
-    if (!cond || G.obstrucoes) {
-      aviso(!cond ? "cobertura isolada fora de 8.2.3 (" + condTxt + "): calculada como edificação fechada de mesma cobertura com cpi = +0,8 e −0,3 (8.2.4), na cobertura toda"
-                  : "obstruções sob a cobertura: acrescentados os casos de 8.2.4 (edificação fechada de mesma cobertura, cpi = +0,8 e −0,3)");
-      var TR = G.cob === "duas-aguas" ? cpeTelhado5(G) : cpeTelhado6(G);
-      if (TR.erro) { erro(TR.erro); }
-      else {
-        TR.avisos.forEach(aviso);
-        memoriaTelhado(R, G, TR, mem, tabela, aviso);
-        dirs.forEach(function (d) {
-          var Z = G.cob === "duas-aguas" ? zonasTelhado5(G, TR, d) : zonasTelhado6(G, TR, d);
-          R.zonas.cobertura[d] = Z;
-          var mc = {}; Z.forEach(function (z) { mc[z.zona] = z.cpe; }); R.cpe.cobertura[d] = mc;
-          [[0.8, "obstrução na borda de sotavento"], [-0.3, "obstrução na borda de barlavento"]].forEach(function (ci) {
-            R.cpi.push({ direcao: d, valor: ci[0], cenario: "8.2.4", cenarioNome: "cobertura isolada com obstrução", item: "8.2.4", motivo: ci[1] + ": cpi = " + fc(ci[0], 1), referencia: ref("8.2.4", "linhas 2530–2536") });
-            var caso = { id: "V" + d + "_cpi" + idNum(ci[0]), nome: "Vento " + d + "° — 8.2.4, cpi = " + fc(ci[0], 1), direcao: d, cpi: ci[0], cpiMotivo: [ci[1]], q: arred(q(d), 6), coef: { paredes: {}, cobertura: {} }, pressao: { paredes: {}, cobertura: [] } };
-            Z.forEach(function (z) { var c = z.cpe - ci[0]; caso.coef.cobertura[z.zona] = arred(c, 4); caso.pressao.cobertura.push({ zona: z.zona, agua: z.agua, x0: z.x0, x1: z.x1, z0: z.z0, z1: z.z1, cpe: z.cpe, coef: arred(c, 4), p: arred(q(d) * c, 4) }); });
-            casos.push(caso);
-          });
-        });
-        R.zonas.medidas = { y: TR.y, y1: TR.y1 };
-      }
-    }
-    R.casos = casos;
-    R.cpe.fonte = (cond ? (G.cob === "uma-agua" ? "Tabela 17" : "Tabela 18") + " (PDF p. 34)" : "") + (!cond || G.obstrucoes ? (cond ? " e " : "") + (G.cob === "duas-aguas" ? "Tabela 5 (PDF p. 15)" : "Tabela 6 (PDF p. 16)") + " com 8.2.4" : "") + " — " + ED;
-    R.zonas.locais.vedacao = { cp: 2.0, p: arred(qVed * 2.0, 4), pEstruturaSecundaria: arred(qLocal * 2.0, 4), sinal: "±" };
-    mem({ passo: "Vedações da cobertura isolada", formula: "cada elemento de vedação: cp = ±2,0", valores: "q (vedações) = " + br(qVed, 4) + " kN/m²",
-          resultado: "± " + br(qVed * 2, 4), unidade: "kN/m²", referencia: ref("8.2.10", "linhas 2571–2572") });
-    mem({ passo: "Casos de vento (cobertura isolada)", formula: cond ? "vento perpendicular à geratriz: Tabelas 17/18 (dois carregamentos independentes, 8.2.2); paralelo: atrito 8.2.5" : "8.2.4",
-          valores: casos.map(function (c) { return c.id; }).join(", "), resultado: casos.length, unidade: "casos", referencia: ref("8.2", "linhas 2501–2572") });
-  }
-
-  function finalizar(R) {
-    R.tabelasUsadas.forEach(function (t) { t.edicao = t.norma === "NBR 6123:2023" ? "2023" : ED; });
-    if (!R.casos) R.casos = [];
-    return R;
-  }
-
-  /* ====================================================== E1 (madeira engenharada): oblíquos, beiral, abertura dominante */
-  var COEF_BEIRAL_BAIXO = 0.8;   // pressão POR BAIXO do beiral a barlavento = Ce de barlavento da parede (Tabela 5 nota a; 0,7 a 0,8) — adotado 0,8, a favor da segurança (Casa Mar R02)
-  var DELTA_CPI_DOMINANTE = 0.8; // 6.2.5: abertura dominante a barlavento, cpi até +0,8 (valor-limite usado como caso EXCEPCIONAL)
-
-  /**
-   * Casos de vento OBLÍQUOS (45/135/225/315) da cobertura — opção `obliquos:true` do calcular (padrão desligado: não muda quem já usa).
-   * Cobertura: pressão UNIFORME q·(cpe mais severo de H e L) com cpi 0 — as duas metades do quadrante com o MESMO valor, a favor da
-   * segurança (adoção da R02: Tabela 6 dá H −1,0 / L −0,9 e −0,9 / −1,0). Uma água: cpe de `cpe.coberturaObliquo` (45 → 45° e 135°;
-   * −45 → 225° e 315°; troque com opcoes.mapaObliquo). Duas águas: a Tabela 5 NÃO traz oblíquo → sem caso e com aviso; só com
-   * opcoes.envoltoriaDuasAguas:true usa o cpe mais severo das 4 direções ortogonais (ENVOLTÓRIA adotada, não é valor de tabela).
-   * Paredes: 0,707 × (soma dos dois casos ortogonais vizinhos com cpi mais próximo de 0) — ESTIMATIVA (revisão C3/N5), não é da norma.
-   * Cada caso traz `barlavento: [dir, dir]` (as duas faces a barlavento, para o beiral) e `obliquo: true`.
-   */
-  function casosObliquos(R, opcoes) {
-    opcoes = opcoes || {};
-    var avisos = [], out = [], casos = R.casos || [];
-    /* M3: o mapa depende do lado alto (espelho em x: d → 360° − d troca 45 ↔ −45) */
-    var altoDir = R.geometria && R.geometria.ladoAlto === "direita";
-    var mapa = opcoes.mapaObliquo || (altoDir ? { "45": "-45", "135": "-45", "225": "45", "315": "45" } : { "45": "45", "135": "45", "225": "-45", "315": "-45" });
-    function cpiZero(d) {
-      var c = casos.filter(function (k) { return k.direcao === d && !k.obliquo && k.cpi != null; });
-      c.sort(function (a, b) { return Math.abs(a.cpi) - Math.abs(b.cpi); });
-      return c[0] || null;
-    }
-    var tem = [0, 90, 180, 270].every(function (d) { return cpiZero(d); });
-    if (!tem) { avisos.push("vento oblíquo: faltam os casos ortogonais das 4 direções (use todasDirecoes:true) — oblíquos não montados"); return { casos: out, avisos: avisos }; }
-    var cpe;
-    function cpeCob(chave) {
-      if (R.cpe && R.cpe.coberturaObliquo && R.cpe.coberturaObliquo[chave]) { var o = R.cpe.coberturaObliquo[chave]; return Math.min(o.H, o.L); }
-      return null;
-    }
-    var duas = !(R.cpe && R.cpe.coberturaObliquo);
-    if (duas && !opcoes.envoltoriaDuasAguas) {
-      avisos.push("vento oblíquo na cobertura de duas águas: a Tabela 5 não traz valores oblíquos — caso NÃO montado (opcoes.envoltoriaDuasAguas:true adota o cpe mais severo das 4 direções, envoltória fora de tabela)");
-      return { casos: out, avisos: avisos };
-    }
-    var env = null;
-    if (duas) {
-      env = 0; [0, 90, 180, 270].forEach(function (d) { var m = R.cpe.cobertura[d] || {}; Object.keys(m).forEach(function (z) { if (typeof m[z] === "number" && m[z] < env) env = m[z]; }); });
-      avisos.push("vento oblíquo na cobertura de duas águas: ENVOLTÓRIA do cpe mais severo das 4 direções ortogonais (" + env + ") — adoção, não valor da Tabela 5");
-    }
-    [[45, 0, 90], [135, 90, 180], [225, 180, 270], [315, 270, 0]].forEach(function (t) {
-      var d = t[0], ca = cpiZero(t[1]), cb = cpiZero(t[2]);
-      var cp = duas ? env : cpeCob(mapa[String(d)]);
-      if (cp == null) { avisos.push("vento oblíquo " + d + "°: sem cpe na Tabela 6 — não montado"); return; }
-      var q = Math.max(ca.q, cb.q), paredes = {};
-      ["frente", "fundo", "esquerda", "direita"].forEach(function (f) {
-        var za = ca.pressao.paredes[f] || [], zb = cb.pressao.paredes[f] || [];
-        var pts = []; za.concat(zb).forEach(function (z) { pts.push(z.s0, z.s1); });
-        pts.sort(function (x, y) { return x - y; }); pts = pts.filter(function (v, i) { return i === 0 || v - pts[i - 1] > 1e-9; });
-        function pn(L, s) { for (var i = 0; i < L.length; i++) if (s >= L[i].s0 - 1e-6 && s <= L[i].s1 + 1e-6) return L[i].p; return 0; }
-        var L = [];
-        for (var i = 0; i + 1 < pts.length; i++) { var m = (pts[i] + pts[i + 1]) / 2; L.push({ zona: "obliquo", s0: pts[i], s1: pts[i + 1], p: 0.707 * (pn(za, m) + pn(zb, m)) }); }
-        paredes[f] = L;
-      });
-      out.push({ id: "V" + d + "_obliquo", nome: "Vento " + d + "° oblíquo (cpi 0)", direcao: d, obliquo: true, cpi: 0, q: q, barlavento: [t[1], t[2]],
-        coef: { cobertura: { obliquo: cp } }, cpeCobertura: cp,
-        pressao: { paredes: paredes, cobertura: [{ zona: "obliquo", agua: 1, x0: 0, x1: 1e9, z0: 0, z1: 1e9, cpe: cp, coef: cp, p: q * cp }] },
-        fonte: duas ? "envoltória adotada (Tabela 5 sem oblíquo)" : "Tabela 6, cpe.coberturaObliquo (cpe mais severo de H e L); paredes 0,707 × soma dos ortogonais" });
-    });
-    return { casos: out, avisos: avisos };
-  }
-
-  /** BEIRAL: pressão da cobertura no ponto (já negativa = sucção) mais a pressão POR BAIXO do beiral a barlavento (0,8·q, empurra para cima → soma sucção) */
-  function pressaoBeiral(pCobertura, q, aBarlavento, coef) { return aBarlavento ? pCobertura - (coef == null ? COEF_BEIRAL_BAIXO : coef) * q : pCobertura; }
-
-  /** ABERTURA DOMINANTE como caso EXCEPCIONAL (γ = 1): Δcpi = +0,8 → pressão interna 0,8·q (telhado para cima, paredes para fora) */
-  function casoAberturaDominante(q, dcpi) {
-    var d = dcpi == null ? DELTA_CPI_DOMINANTE : dcpi;
-    return { id: "DCPI", tipo: "E", nome: "abertura dominante (Δcpi +" + String(d).replace(".", ",") + ")", dcpi: d, q: q, p: d * q,
-      nota: "combinação excepcional: G 1,0 + vento (cpi 0) 1,0 + este caso 1,0 (NBR 8681); NBR 6123 6.2.5" };
-  }
-
-  /**
-   * M4 — ABERTURA DOMINANTE EM FACE DE SUCÇÃO (6.2.5): a pressão interna passa a ser cpi = Ce da zona onde está a abertura (negativo). Sem saber onde ela está, o motor adota o Ce MAIS NEGATIVO
-   * das zonas de parede (resultado `r` do calcular, todas as direções) — conservador. O incremento sobre o caso cpi = 0 é +|cpi|·q: sobrepressão PARA DENTRO nas fachadas de barlavento
-   * (Ce 0,7 + |cpi|) e para baixo na cobertura. Caso EXCEPCIONAL (γ = 1) como o DCPI. Devolve null se não houver Ce de parede negativo.
-   */
-  function casoAberturaDominanteSuccao(r, q) {
-    var m = 0;
-    if (r && r.cpe && r.cpe.paredes) Object.keys(r.cpe.paredes).forEach(function (d) { var z = r.cpe.paredes[d]; Object.keys(z).forEach(function (k) { if (typeof z[k] === "number" && z[k] < m) m = z[k]; }); });
-    if (!(m < 0)) return null;
-    var dc = -m;
-    return { id: "DCPIS", tipo: "E", nome: "abertura dominante em face de sucção (cpi " + String(m).replace(".", ",") + ")", dcpi: dc, cpi: m, q: q, p: dc * q,
-      nota: "combinação excepcional: G 1,0 + vento (cpi 0) 1,0 + este caso 1,0; NBR 6123 6.2.5 — cpi = Ce da zona de sucção onde a abertura se encontra (adotado o mais negativo das paredes)" };
-  }
-
-  var AcoVento = {
-    casoAberturaDominanteSuccao: casoAberturaDominanteSuccao,
-    calcular: calcular, casosObliquos: casosObliquos, pressaoBeiral: pressaoBeiral, casoAberturaDominante: casoAberturaDominante,
-    COEF_BEIRAL_BAIXO: COEF_BEIRAL_BAIXO, DELTA_CPI_DOMINANTE: DELTA_CPI_DOMINANTE,
-    fatorS1: fatorS1, fatorS2: fatorS2, fatorS3: fatorS3, avisoS3: avisoS3, opcoesS3: opcoesS3, textoEdicoes: textoEdicoes, s2Tabela2: s2Tabela2, classePorDimensao: classePorDimensao,
-    cpiAnexoD: cpiAnexoD, cpiBarlavento: cpiBarlavento, cpiSuccao: cpiSuccao,
-    TABELAS: { TAB1: TAB1, TAB2: TAB2, TAB3: TAB3, TAB3_23: TAB3_23, TAB4: TAB4, TAB5: TAB5, TAB6: TAB6, T17: T17, T18: T18, CPI: CPI, CF: CF },
-    _interno: { cpeParedesTab4: cpeParedesTab4, zonasParedes: zonasParedes, cpeTelhado5: cpeTelhado5, cpeTelhado6: cpeTelhado6,
-                zonasTelhado5: zonasTelhado5, zonasTelhado6: zonasTelhado6, locaisTelhado5: locaisTelhado5, locaisTelhado6: locaisTelhado6,
-                emTheta: emTheta, localEmTheta: localEmTheta, lerGeometria: lerGeometria },
-    NORMA: NORMA, EDICAO: ED
-  };
-  global.AcoVento = AcoVento;
-  if (typeof module !== "undefined" && module.exports) module.exports = AcoVento;
+/*RA:bc0b9015860c3393dc5669bac3d40ff3:5e3d9cafc7a114b1780ead564202348c*/
+(function (a) {
+"use strict";
+var b = "NBR 6123:1988";
+var c = "1988 (conferir na 2023)";
+var d = Math.PI / 180;
+var e = ["frente", "fundo", "esquerda", "direita"];
+var f = [0, 90, 180, 270];
+var g = ["I", "II", "III", "IV", "V"];
+function h(Oa, Pa) { if (Oa == null || Oa === "") return Pa; var Qa = Number(Oa); return isFinite(Qa) ? Qa : Pa; }
+function i(Oa) { return typeof Oa === "number" && isFinite(Oa); }
+function j(Oa, Pa) { var Qa = Math.pow(10, Pa == null ? 4 : Pa); return Math.round(Oa * Qa) / Qa; }
+function k(Oa, Pa) {
+if (!i(Oa)) return Oa === Infinity ? "∞" : String(Oa);
+var Qa = Math.abs(Oa).toFixed(Pa == null ? 2 : Pa).replace(".", ",");
+return (Oa < 0 && Number(Qa.replace(",", ".")) !== 0 ? "−" : "") + Qa;
+}
+function l(Oa, Pa) { var Qa = k(Oa, Pa == null ? 2 : Pa); if (Qa.indexOf(",") >= 0) Qa = Qa.replace(/0+$/, "").replace(/,$/, ""); return Qa; }
+function m(Oa, Pa) { return (Oa > 0 ? "+" : "") + l(Oa, Pa); }
+function n(Oa) { if (!i(Oa)) return String(Oa); var Pa = m(Oa, 3); return (Pa.indexOf(",") < 0 && Oa !== 0) ? Pa + ",0" : Pa; }
+function o(Oa) { var Pa = l(Oa, 3); if (Pa.indexOf(",") < 0) return Pa + ",00"; return Pa.split(",")[1].length < 2 ? Pa + "0" : Pa; }
+function p(Oa) { var Pa = l(Math.abs(Oa), 2); return (Oa > 0 ? "+" : (Oa < 0 && Pa !== "0" ? "-" : "")) + Pa; }
+function q(Oa, Pa, Qa, Ra, Sa) { return Qa === Pa ? Ra : Ra + (Sa - Ra) * (Oa - Pa) / (Qa - Pa); }
+function r(Oa) { var Pa = 0; Oa.forEach(function (Qa) { Pa += Qa.area; }); return Pa; }
+function s(Oa, Pa) { return b + ", " + Oa + (Pa ? " — " + Pa : ""); }
+function t(Oa, Pa) { return "NBR 6123:2023, " + Oa + " (texto da 2023 conferido, mesmos valores; " + b + (Pa ? ", " + Pa : "") + ")"; }
+function u(Oa) { return i(Oa) ? "linha " + Oa : "linha " + Oa[0] + " (" + (Oa[1] + 1) + "º número)"; }
+var v = {
+I: { zg: 250, lzg: 817, b: [1.10, 1.11, 1.12], lb: [813, 814, 815], p: [0.06, 0.065, 0.07], lp: [819, 820, 821] },
+II: { zg: 300, lzg: 827, b: [1.00, 1.00, 1.00], lb: [823, 824, 825], p: [0.085, 0.09, 0.10], lp: [833, 834, 835] },
+III: { zg: 350, lzg: 841, b: [0.94, 0.94, 0.93], lb: [837, 838, 839], p: [0.10, 0.105, 0.115], lp: [843, 844, 845] },
+IV: { zg: 420, lzg: 851, b: [0.86, 0.85, 0.84], lb: [847, 848, 849], p: [0.12, 0.125, 0.135], lp: [853, 854, 855] },
+V: { zg: 500, lzg: 861, b: [0.74, 0.73, 0.71], lb: [857, 858, 859], p: [0.15, 0.16, 0.175], lp: [863, 864, 865] },
+Fr: [1.00, 0.98, 0.95], lFr: [829, 830, 831]
+};
+var w = [
+{ z: 5, linha: 927, v: [1.06, 1.04, 1.01, 0.94, 0.92, 0.89, 0.88, 0.86, 0.82, 0.79, 0.76, 0.73, 0.74, 0.72, 0.67] },
+{ z: 10, linha: 943, v: [1.10, 1.09, 1.06, 1.00, 0.98, 0.95, 0.94, 0.92, 0.88, 0.86, 0.83, 0.80, 0.74, 0.72, 0.67] },
+{ z: 15, linha: 959, v: [1.13, 1.12, 1.09, 1.04, 1.02, 0.99, 0.98, 0.96, 0.93, 0.90, 0.88, 0.84, 0.79, 0.76, 0.72] },
+{ z: 20, linha: 975, v: [1.15, 1.14, 1.12, 1.06, 1.04, 1.02, 1.01, 0.99, 0.96, 0.93, 0.91, 0.88, 0.82, 0.80, 0.76] },
+{ z: 30, linha: 991, v: [1.17, 1.17, 1.15, 1.10, 1.08, 1.06, 1.05, 1.03, 1.00, 0.98, 0.96, 0.93, 0.87, 0.85, 0.82] },
+{ z: 40, linha: 1007, v: [1.20, 1.19, 1.17, 1.13, 1.11, 1.09, 1.08, 1.06, 1.04, 1.01, 0.99, 0.96, 0.91, 0.89, 0.86] },
+{ z: 50, linha: 1023, v: [1.21, 1.21, 1.19, 1.15, 1.13, 1.12, 1.10, 1.09, 1.06, 1.04, 1.02, 0.99, 0.94, 0.93, 0.89] },
+{ z: 60, linha: 1039, v: [1.22, 1.22, 1.21, 1.16, 1.15, 1.14, 1.12, 1.11, 1.09, 1.07, 1.04, 1.02, 0.97, 0.95, 0.92] },
+{ z: 80, linha: 1055, v: [1.25, 1.24, 1.23, 1.19, 1.18, 1.17, 1.16, 1.14, 1.12, 1.10, 1.08, 1.06, 1.01, 1.00, 0.97] },
+{ z: 100, linha: 1071, v: [1.26, 1.26, 1.25, 1.22, 1.21, 1.20, 1.18, 1.17, 1.15, 1.13, 1.11, 1.09, 1.05, 1.03, 1.01] },
+{ z: 120, linha: 1087, v: [1.28, 1.28, 1.27, 1.24, 1.23, 1.22, 1.20, 1.20, 1.18, 1.16, 1.14, 1.12, 1.07, 1.06, 1.04] },
+{ z: 140, linha: 1103, v: [1.29, 1.29, 1.28, 1.25, 1.24, 1.24, 1.22, 1.22, 1.20, 1.18, 1.16, 1.14, 1.10, 1.09, 1.07] },
+{ z: 160, linha: 1119, v: [1.30, 1.30, 1.29, 1.27, 1.26, 1.25, 1.24, 1.23, 1.22, 1.20, 1.18, 1.16, 1.12, 1.11, 1.10] },
+{ z: 180, linha: 1135, v: [1.31, 1.31, 1.31, 1.28, 1.27, 1.27, 1.26, 1.25, 1.23, 1.22, 1.20, 1.18, 1.14, 1.14, 1.12] },
+{ z: 200, linha: 1151, v: [1.32, 1.32, 1.32, 1.29, 1.28, 1.28, 1.27, 1.26, 1.25, 1.23, 1.21, 1.20, 1.16, 1.16, 1.14] },
+{ z: 250, linha: 1167, v: [1.34, 1.34, 1.33, 1.31, 1.31, 1.31, 1.30, 1.29, 1.28, 1.27, 1.25, 1.23, 1.20, 1.20, 1.18] },
+{ z: 300, linha: 1183, v: [null, null, null, 1.34, 1.33, 1.33, 1.32, 1.32, 1.31, 1.29, 1.27, 1.26, 1.23, 1.23, 1.22] },
+{ z: 350, linha: 1199, v: [null, null, null, null, null, null, 1.34, 1.34, 1.33, 1.32, 1.30, 1.29, 1.26, 1.26, 1.26] },
+{ z: 400, linha: 1215, v: [null, null, null, null, null, null, null, null, null, 1.34, 1.32, 1.32, 1.29, 1.29, 1.29] },
+{ z: 420, linha: 1231, v: [null, null, null, null, null, null, null, null, null, 1.35, 1.35, 1.33, 1.30, 1.30, 1.30] },
+{ z: 450, linha: 1247, v: [null, null, null, null, null, null, null, null, null, null, null, null, 1.32, 1.32, 1.32] },
+{ z: 500, linha: 1263, v: [null, null, null, null, null, null, null, null, null, null, null, null, 1.34, 1.34, 1.34] }
+];
+var x = {
+1: { s3: 1.10, l: 880, desc: "edificações cuja ruína total ou parcial pode afetar a segurança ou possibilidade de socorro a pessoas após uma tempestade destrutiva (hospitais, quartéis de bombeiros e de forças de segurança, centrais de comunicação etc.)" },
+2: { s3: 1.00, l: 885, desc: "edificações para hotéis e residências; edificações para comércio e indústria com alto fator de ocupação" },
+3: { s3: 0.95, l: 890, desc: "edificações e instalações industriais com baixo fator de ocupação (depósitos, silos, construções rurais etc.)" },
+4: { s3: 0.88, l: 893, desc: "vedações (telhas, vidros, painéis de vedação etc.)" },
+5: { s3: 0.83, l: 896, desc: "edificações temporárias; estruturas dos grupos 1 a 3 durante a construção" }
+};
+var y = 20230, z = 0.92;
+var A = {
+1: { s3: 1.11, curto: "Socorro, pontes, inflamáveis", desc: "ruína que prejudica o socorro (hospitais, bombeiros, centrais de comunicação e controle), pontes, estruturas com substâncias inflamáveis, tóxicas ou explosivas" },
+2: { s3: 1.06, curto: "Aglomeração de pessoas", desc: "locais com mais de 300 pessoas, creches com mais de 150 e escolas com mais de 250" },
+3: { s3: 1.00, curto: "Moradia, comércio, indústria", desc: "residências, hotéis, comércio e indústrias" },
+4: { s3: 0.95, curto: "Sem ocupação humana", desc: "depósitos, silos e construções rurais sem ocupação humana" },
+5: { s3: 0.83, curto: "Temporária (até 2 anos)", desc: "edificações temporárias e estruturas em construção, por até 2 anos" }
+};
+var B = {
+col: ["A1B1", "A2B2", "C", "D", "A", "B", "C1D1", "C2D2", "cpeMedio"],
+linhas: [
+{ faixaHb: 1, faixaAb: 1, rot: "h/b ≤ 1/2 e 1 ≤ a/b ≤ 3/2", v: [-0.8, -0.5, 0.7, -0.4, 0.7, -0.4, -0.8, -0.4, -0.9], l: [1616, 1617, 1618, 1619, 1620, 1621, 1622, 1623, 1624] },
+{ faixaHb: 1, faixaAb: 2, rot: "h/b ≤ 1/2 e 2 ≤ a/b ≤ 4", v: [-0.8, -0.4, 0.7, -0.3, 0.7, -0.5, -0.9, -0.5, -1.0], l: [1628, 1629, 1630, 1631, [1632, 0], [1632, 1], 1633, 1634, 1635] },
+{ faixaHb: 2, faixaAb: 1, rot: "1/2 < h/b ≤ 3/2 e 1 ≤ a/b ≤ 3/2", v: [-0.9, -0.5, 0.7, -0.5, 0.7, -0.5, -0.9, -0.5, -1.1], l: [1653, 1654, 1655, 1656, [1657, 0], [1657, 1], 1658, 1659, 1660] },
+{ faixaHb: 2, faixaAb: 2, rot: "1/2 < h/b ≤ 3/2 e 2 ≤ a/b ≤ 4", v: [-0.9, -0.4, 0.7, -0.3, 0.7, -0.6, -0.9, -0.5, -1.1], l: [1680, 1681, 1682, 1683, [1684, 0], [1684, 1], 1685, 1686, 1687] },
+{ faixaHb: 3, faixaAb: 1, rot: "3/2 < h/b ≤ 6 e 1 ≤ a/b ≤ 3/2", v: [-1.0, -0.6, 0.8, -0.6, 0.8, -0.6, -1.0, -0.6, -1.2], l: [1698, 1699, 1700, 1701, [1702, 0], [1702, 1], 1703, 1704, 1705] },
+{ faixaHb: 3, faixaAb: 2, rot: "3/2 < h/b ≤ 6 e 2 ≤ a/b ≤ 4", v: [-1.0, -0.5, 0.8, -0.3, 0.8, -0.6, -1.0, -0.6, -1.2], l: [1713, 1714, 1715, 1716, [1717, 0], [1717, 1], 1718, 1719, 1720] }
+],
+a3b3: -0.2, la3b3: 1590
+};
+var C = {
+pdf: 15, ltitulo: 1764, lnotas: "1752–1763",
+blocos: [
+{ rot: "h/b ≤ 1/2", hbMax: 0.5,
+th: [0, 5, 10, 15, 20, 30, 45, 60],
+EF: [-0.8, -0.9, -1.2, -1.0, -0.4, 0, 0.3, 0.7],
+GH: [-0.4, -0.4, -0.4, -0.4, -0.4, -0.4, -0.5, -0.6],
+EG: [-0.8, -0.8, -0.8, -0.8, -0.7, -0.7, -0.7, -0.7],
+FH: [-0.4, -0.4, -0.6, -0.6, -0.6, -0.6, -0.6, -0.6],
+oitao: [-2.0, -1.4, -1.4, -1.4, -1.0, -0.8, null, null],
+beiral1: [-2.0, -1.2, -1.4, -1.2, null, null, null, null],
+beiral2: [-2.0, -1.2, null, null, null, null, null, null],
+cumeeira: ["--", -1.0, -1.2, -1.2, -1.2, -1.1, -1.1, -1.1] },
+{ rot: "1/2 < h/b ≤ 3/2", hbMax: 1.5,
+th: [0, 5, 10, 15, 20, 30, 45, 60],
+EF: [-0.8, -0.9, -1.1, -1.0, -0.7, -0.2, 0.2, 0.6],
+GH: [-0.6, -0.6, -0.6, -0.6, -0.5, -0.5, -0.5, -0.5],
+EG: [-1.0, -0.9, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8],
+FH: [-0.6, -0.6, -0.6, -0.6, -0.6, -0.8, -0.8, -0.8],
+oitao: [-2.0, -2.0, -2.0, -1.8, -1.5, -1.0, null, null],
+beiral1: [-2.0, -2.0, -2.0, -1.5, -1.5, null, null, null],
+beiral2: [-2.0, -1.5, -1.5, -1.5, -1.5, null, null, null],
+cumeeira: ["--", -1.0, -1.2, -1.2, -1.0, -1.0, null, null] },
+{ rot: "3/2 < h/b ≤ 6", hbMax: 6,
+th: [0, 5, 10, 15, 20, 30, 40, 50, 60],
+EF: [-0.8, -0.8, -0.8, -0.8, -0.8, -1.0, -0.2, 0.2, 0.5],
+GH: [-0.6, -0.6, -0.6, -0.6, -0.6, -0.5, -0.5, -0.5, -0.5],
+EG: [-0.9, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8, -0.8],
+FH: [-0.7, -0.8, -0.8, -0.8, -0.8, -0.7, -0.7, -0.7, -0.7],
+oitao: [-2.0, -2.0, -2.0, -1.8, -1.5, -1.5, -1.0, null, null],
+beiral1: [-2.0, -2.0, -2.0, -1.8, -1.5, null, null, null, null],
+beiral2: [-2.0, -1.5, -1.5, -1.5, -1.5, null, null, null, null],
+cumeeira: ["--", -1.0, -1.2, -1.2, -1.2, null, null, null, null] }
+],
+ij: -0.2, lij: 1762
+};
+var D = {
+pdf: 16, ltitulo: 1772, lnotas: "1774–1779",
+th: [5, 10, 15, 20, 25, 30],
+a90: { H: [-1.0, -1.0, -0.9, -0.8, -0.7, -0.5], L: [-0.5, -0.5, -0.5, -0.5, -0.5, -0.5] },
+a45: { H: [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0], L: [-0.9, -0.8, -0.7, -0.6, -0.6, -0.6] },
+a0: { A: [-1.0, -1.0, -1.0, -0.9, -0.8, -0.8], B: [-0.5, -0.5, -0.5, -0.5, -0.5, -0.5] },
+am45: { H: [-0.9, -0.8, -0.6, -0.5, -0.3, -0.1], L: [-1.0, -1.0, -1.0, -1.0, -0.9, -0.6] },
+am90: { H: [-0.5, -0.4, -0.3, -0.2, -0.1, 0], L: [-1.0, -1.0, -1.0, -1.0, -0.9, -0.6] },
+medio: {
+H1: [-2.0, -2.0, -1.8, -1.8, -1.8, -1.8],
+H2: [-1.5, -1.5, -0.9, -0.8, -0.7, -0.5],
+L1: [-2.0, -2.0, -1.8, -1.8, -0.9, -0.5],
+L2: [-1.5, -1.5, -1.4, -1.4, -0.9, -0.5],
+He: [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0],
+Le: [-2.0, -2.0, -2.0, -2.0, -2.0, -2.0] },
+ij: -0.2, lij: 1779
+};
+var E = {
+pdf: 34, ltitulo: 2604, faixa: [0, 0.7],
+c1: function (Oa) { return { barl: 2.0, sota: Oa }; },
+c2: function (Oa) {
+if (Oa <= 0.2) return { barl: 2.0, sota: Oa };
+if (Oa <= 0.3) return { barl: 6 - 20 * Oa, sota: 0.6 - 2 * Oa };
+return null;
+}
+};
+var F = {
+pdf: 34, ltitulo: "2605–2606", faixa: [0.07, 0.6],
+c1: function (Oa) { return Oa <= 0.4 ? { cpb: 2.4 * Oa + 0.6, cps: 3.0 * Oa - 0.5 } : { cpb: Math.min(2.4 * Oa + 0.6, 2.0), cps: 0.7 }; },
+c2: function (Oa) { return Oa <= 0.4 ? { cpb: 0.6 * Oa - 0.74, cps: -1.0 } : { cpb: 6.5 * Oa - 3.1, cps: 5.0 * Oa - 3.0 }; }
+};
+var G = {
+duasOpostas: { perm: 0.2, lperm: 1483, imperm: -0.3, limperm: 1485 },
+quatro: [-0.3, 0], lquatro: "1492–1493",
+estanque: [-0.2, 0], lestanque: "1536–1540",
+barl: { razao: [1, 1.5, 2, 3, 6], cpi: [0.1, 0.3, 0.5, 0.6, 0.8], l: [1501, 1502, 1503, 1504, 1505] },
+succao: { razao: [0.25, 0.5, 0.75, 1.0, 1.5, 3], cpi: [-0.4, -0.5, -0.6, -0.7, -0.8, -0.9], l: [1523, 1525, 1527, 1529, 1531, 1533] }
+};
+var H = {
+lisa: { cf: 0.01, l: 1886, desc: "superfícies sem nervuras transversais à direção do vento" },
+onduladas: { cf: 0.02, l: 1888, desc: "superfícies com nervuras arredondadas (ondulações) transversais à direção do vento" },
+retangulares: { cf: 0.04, l: 1891, desc: "superfícies com nervuras retangulares transversais à direção do vento" }
+};
+function I(Oa, Pa) {
+var Qa = Oa.length;
+if (Pa <= Oa[0]) return { i0: 0, i1: 0, fora: Pa < Oa[0] };
+if (Pa >= Oa[Qa - 1]) return { i0: Qa - 1, i1: Qa - 1, fora: Pa > Oa[Qa - 1] };
+for (var Ra = 0; Ra < Qa - 1; Ra++) {
+if (Pa === Oa[Ra]) return { i0: Ra, i1: Ra };
+if (Pa > Oa[Ra] && Pa < Oa[Ra + 1]) return { i0: Ra, i1: Ra + 1 };
+}
+return { i0: Qa - 1, i1: Qa - 1 };
+}
+function J(Oa, Pa, Qa) {
+var Ra = I(Oa, Qa);
+if (Ra.i0 === Ra.i1) return { v: Pa[Ra.i0], interpolado: false, th0: Oa[Ra.i0], th1: Oa[Ra.i1] };
+return { v: q(Qa, Oa[Ra.i0], Oa[Ra.i1], Pa[Ra.i0], Pa[Ra.i1]), interpolado: true, th0: Oa[Ra.i0], th1: Oa[Ra.i1], v0: Pa[Ra.i0], v1: Pa[Ra.i1] };
+}
+function K(Oa, Pa, Qa) {
+var Ra = I(Oa, Qa);
+function Sa(Va) { return typeof Va === "number" && isFinite(Va); }
+if (Ra.i0 === Ra.i1) return Sa(Pa[Ra.i0]) ? { v: Pa[Ra.i0], interpolado: false } : null;
+var Ta = Pa[Ra.i0], Ua = Pa[Ra.i1];
+if (Sa(Ta) && Sa(Ua)) return { v: q(Qa, Oa[Ra.i0], Oa[Ra.i1], Ta, Ua), interpolado: true, th0: Oa[Ra.i0], th1: Oa[Ra.i1] };
+if (Sa(Ta)) return { v: Ta, mantido: true, thCheio: Oa[Ra.i0], thVazio: Oa[Ra.i1] };
+if (Sa(Ua)) return { v: Ua, mantido: true, thCheio: Oa[Ra.i1], thVazio: Oa[Ra.i0] };
+return null;
+}
+function L(Oa, Pa) {
+Oa = Oa || {};
+var Qa = String(Oa.tipo || "plano").toLowerCase();
+if (i(h(Oa.valor, NaN))) return { valor: h(Oa.valor), tipo: Qa, informado: true, formula: "S1 informado pelo usuário (estudo específico)", referencia: s("5.2") };
+if (Qa === "plano") return { valor: 1, tipo: Qa, formula: "terreno plano ou fracamente acidentado: S1 = 1,0", referencia: s("5.2-a", "linha 567") };
+if (Qa === "vale") return { valor: 0.9, tipo: Qa, formula: "vale profundo, protegido de ventos de qualquer direção: S1 = 0,9", referencia: s("5.2-c", "linhas 627–628") };
+if (Qa !== "talude" && Qa !== "morro") return { erro: "s1.tipo deve ser plano, talude, morro ou vale" };
+var Ra = h(Oa.theta, NaN), Sa = h(Oa.d, NaN);
+if (!(Ra >= 0) || !(Sa > 0)) return { erro: "talude/morro: informe s1.theta (inclinação média, graus) e s1.d (desnível entre base e topo, m)" };
+var Ta = Pa / Sa, Ua = 2.5 - Ta;
+var Va = function (_a) { return Math.max(1, 1 + Ua * Math.tan((_a - 3) * d)); };
+var Wa = Math.max(1, 1 + Ua * 0.31), Xa, Ya, Za = false;
+if (Ra <= 3) { Xa = 1; Ya = "θ = " + l(Ra, 2) + "° ≤ 3°: S1 = 1,0"; }
+else if (Ra < 6) {
+Xa = q(Ra, 3, 6, 1, Va(6)); Za = true;
+Ya = "3° < θ < 6°: interpolação linear entre S1(3°) = 1,0 e S1(6°) = 1,0 + (2,5 − z/d)·tg 3° = " + k(Va(6), 4);
+} else if (Ra <= 17) {
+Xa = Va(Ra);
+Ya = "6° ≤ θ ≤ 17°: S1(z) = 1,0 + (2,5 − z/d)·tg(θ − 3°) ≥ 1 = 1,0 + (2,5 − " + k(Ta, 3) + ")·tg " + l(Ra - 3, 2) + "°";
+} else if (Ra < 45) {
+Xa = q(Ra, 17, 45, Va(17), Wa); Za = true;
+Ya = "17° < θ < 45°: interpolação linear entre S1(17°) = 1,0 + (2,5 − z/d)·tg 14° = " + k(Va(17), 4) + " e S1(45°) = 1,0 + (2,5 − z/d)·0,31 = " + k(Wa, 4);
+} else { Xa = Wa; Ya = "θ ≥ 45°: S1(z) = 1,0 + (2,5 − z/d)·0,31 ≥ 1 = 1,0 + (2,5 − " + k(Ta, 3) + ")·0,31"; }
+return { valor: Xa, tipo: Qa, theta: Ra, d: Sa, z: Pa, ponto: "B (topo do " + Qa + ")", formula: Ya, interpolado: Za,
+referencia: s("5.2-b", "linhas 568–626 (fórmulas na p. 5 do PDF; Figura 2, p. 7)") };
+}
+function M(Oa) { return Oa <= 20 ? "A" : (Oa <= 50 ? "B" : "C"); }
+function N(Oa, Pa, Qa) {
+var Ra = v[Oa], Sa = "ABC".indexOf(Pa);
+if (g.indexOf(Oa) < 0 || !Ra || Sa < 0) return null;
+var Ta = Oa === "V" ? 10 : 5;
+var Ua = Math.min(Math.max(Qa, Ta), Ra.zg);
+var Va = Ra.b[Sa] * v.Fr[Sa] * Math.pow(Ua / 10, Ra.p[Sa]);
+return { valor: Va, categoria: Oa, classe: Pa, b: Ra.b[Sa], p: Ra.p[Sa], Fr: v.Fr[Sa], zg: Ra.zg, zmin: Ta, z: Qa, zUsado: Ua,
+linhas: { b: Ra.lb[Sa], p: Ra.lp[Sa], Fr: v.lFr[Sa], zg: Ra.lzg } };
+}
+function O(Oa, Pa, Qa) {
+var Ra = g.indexOf(Oa) * 3 + "ABC".indexOf(Pa);
+if (g.indexOf(Oa) < 0 || "ABC".indexOf(Pa) < 0) return null;
+var Sa = w.filter(function (Va) { return Va.v[Ra] != null; });
+function Ta(Va) { return { z: Va.z, v: Va.v[Ra], linha: Va.linha + 1 + Ra }; }
+if (Qa <= Sa[0].z) return [Ta(Sa[0])];
+for (var Ua = 0; Ua < Sa.length - 1; Ua++) {
+if (Qa === Sa[Ua + 1].z) return [Ta(Sa[Ua + 1])];
+if (Qa < Sa[Ua + 1].z) return [Ta(Sa[Ua]), Ta(Sa[Ua + 1])];
+}
+return [Ta(Sa[Sa.length - 1])];
+}
+function P(Oa) {
+var Pa = Number(Oa) - y, Qa = A[Pa];
+if (Qa) return { valor: Qa.s3, grupo: Pa, codigo: Number(Oa), edicao: "2023", desc: Qa.desc, vedacao: Pa === 5 ? Qa.s3 : Qa.s3 * z,
+referencia: "NBR 6123:2023, 5.4 / Tabela 4" };
+var Ra = x[Oa];
+return Ra ? { valor: Ra.s3, grupo: Number(Oa), codigo: Number(Oa), edicao: "1988", desc: Ra.desc, linha: Ra.l, vedacao: x[4].s3, referencia: s("5.4 / Tabela 3", "linha " + Ra.l) } : null;
+}
+function Q(Oa, Pa) { return "+" + k((Pa * Pa / (Oa * Oa) - 1) * 100, 0) + " %"; }
+function R(Oa) {
+var Pa = P(Oa); if (!Pa || Pa.edicao === "2023") return "";
+var Qa = A, Ra = Pa.valor, Sa = {
+1: "na 2023 o mesmo grupo vale " + k(Qa[1].s3) + " (pressão " + Q(Ra, Qa[1].s3) + ")",
+2: "na 2023, moradia, comércio e indústria continuam com 1,00 (grupo 3); com aglomeração de pessoas (mais de 300, escola com mais de 250, creche com mais de 150) é " + k(Qa[2].s3) + " (pressão " + Q(Ra, Qa[2].s3) + ")",
+3: "na 2023 o " + k(Qa[4].s3) + " só vale sem ocupação humana (grupo 4); com pessoas é " + k(Qa[3].s3) + " (pressão " + Q(Ra, Qa[3].s3) + ") e com inflamáveis é " + k(Qa[1].s3) + " (" + Q(Ra, Qa[1].s3) + ")",
+4: "na 2023 não existe mais grupo de vedações: vale 0,92 × S3 da edificação, no mínimo 0,92 para moradia, comércio e indústria (pressão " + Q(Ra, 0.92) + ")",
+5: "na 2023 o 0,83 vale para uso de até 2 anos"
+};
+return "S3 = " + k(Ra) + " é do grupo " + Pa.grupo + " da NBR 6123:1988; " + Sa[Pa.grupo] + ". Escolha o grupo da edição de 2023 e calcule de novo.";
+}
+function S(Oa) {
+var Pa = [1, 2, 3, 4, 5].map(function (Ra) { return [String(y + Ra), Ra + " — " + A[Ra].curto + " (" + k(A[Ra].s3) + ")"]; });
+var Qa = Oa == null || Oa === "" ? null : P(Oa);
+if (Qa && Qa.edicao === "1988") Pa.push([String(Qa.codigo), "Edição de 1988, grupo " + Qa.grupo + " (" + k(Qa.valor) + ") — rever"]);
+return Pa;
+}
+function T(Oa) {
+return "Edições usadas: S3 pela NBR 6123:" + (Oa && Oa.edicao || "1988") + (Oa && Oa.edicao === "2023" ? " (Tabela 4)" : " (Tabela 3)") + " e pressão interna pela NBR 6123:2023; V0, S1, S2 e coeficientes de pressão externa pelas tabelas da NBR 6123:1988. " +
+"O mapa, o S1, o S2 e os coeficientes de paredes e de telhado de duas águas têm os mesmos valores na edição de 2023; telhado de uma água, cobertura isolada e atrito não foram comparados com ela.";
+}
+var U = { 0: "frente", 90: "esquerda", 180: "fundo", 270: "direita" };
+var V = { 0: "fundo", 90: "direita", 180: "frente", 270: "esquerda" };
+var W = { 0: ["esquerda", "direita"], 90: ["frente", "fundo"], 180: ["esquerda", "direita"], 270: ["frente", "fundo"] };
+var X = { frente: "fundo", fundo: "frente", esquerda: "direita", direita: "esquerda" };
+function Y(Oa, Pa) { return U[Pa] === Oa ? "barlavento" : (V[Pa] === Oa ? "sotavento" : "paralela"); }
+function Z(Oa, Pa) { return (Pa === "frente" || Pa === "fundo") ? Oa.b : Oa.a; }
+function _(Oa, Pa) {
+if (Pa === "frente" || Pa === "fundo") return Oa.cob === "duas-aguas" ? Oa.b * Oa.h + Oa.b * (Oa.hc - Oa.h) / 2 : Oa.b * (Oa.h + Oa.hc) / 2;
+if (Oa.cob === "uma-agua") return Oa.a * (Pa === Oa.ladoAlto ? Oa.hc : Oa.h);
+return Oa.a * Oa.h;
+}
+function $(Oa, Pa, Qa) {
+if (Pa === 0) return Qa;
+if (Pa === 180) return Oa.a - Qa;
+if (Pa === 90) return Qa;
+return Oa.b - Qa;
+}
+function aa(Oa, Pa, Qa, Ra) { return Math.max(0, Math.min(Pa, Ra) - Math.max(Oa, Qa)); }
+function ba(Oa, Pa, Qa) {
+Oa = Oa || {};
+var Ra = h(Oa.a, NaN), Sa = h(Oa.b, NaN), Ta = h(Oa.h, NaN);
+if (!(Ra > 0) || !(Sa > 0) || !(Ta > 0)) { Qa("geometria: informe a (comprimento), b (vão) e h (altura até o beiral), em metros, maiores que zero"); return null; }
+if (Oa.cobertura && Oa.cobertura !== "uma-agua" && Oa.cobertura !== "duas-aguas") Pa("cobertura \"" + Oa.cobertura + "\" não reconhecida: adotada duas águas");
+var Ua = Oa.cobertura === "uma-agua" ? "uma-agua" : "duas-aguas";
+var Va = Ua === "duas-aguas" ? Sa / 2 : Sa;
+var Wa = h(Oa.inclinacaoGraus, NaN), Xa = h(Oa.hCumeeira, NaN);
+if (!i(Wa) && i(Xa)) Wa = Math.atan(Math.max(0, Xa - Ta) / Va) / d;
+if (!i(Wa)) { Qa("geometria: informe inclinacaoGraus ou hCumeeira"); return null; }
+if (Wa < 0 || Wa >= 90) { Qa("geometria: inclinação fora de 0° a 90°"); return null; }
+var Ya = Ta + Va * Math.tan(Wa * d);
+if (!i(Xa)) Xa = Ya;
+else if (Math.abs(Xa - Ya) > 0.02 * Xa + 0.01) Pa("hCumeeira informada (" + k(Xa) + " m) difere da calculada pela inclinação (" + k(Ya) + " m): usada a informada como altura de referência");
+var Za = Oa.ladoAlto === "direita" ? "direita" : "esquerda";
+return { a: Ra, b: Sa, h: Ta, hc: Math.max(Xa, Ta), th: Wa, tg: Math.tan(Wa * d), cob: Ua, ladoAlto: Za,
+aberta: !!Oa.aberta, obstrucoes: !!Oa.obstrucoes,
+nervuras: H[Oa.nervuras] ? Oa.nervuras : "retangulares", nervurasInformadas: !!H[Oa.nervuras],
+hParede: Ua === "uma-agua" ? Math.max(Ta, Xa) : Ta };
+}
+function ca(Oa, Pa) { for (var Qa = 0; Qa < B.linhas.length; Qa++) { var Ra = B.linhas[Qa]; if (Ra.faixaHb === Oa && Ra.faixaAb === Pa) return Ra; } return null; }
+function da(Oa) {
+var Pa = Math.max(Oa.a, Oa.b), Qa = Math.min(Oa.a, Oa.b), Ra = Oa.hParede;
+var Sa = Ra / Qa, Ta = Pa / Qa;
+var Ua = { aT: Pa, bT: Qa, hT: Ra, hb: Sa, ab: Ta, avisos: [], erro: null };
+var Va = Sa <= 0.5 ? 1 : (Sa <= 1.5 ? 2 : (Sa <= 6 ? 3 : 0));
+if (!Va) { Ua.erro = "paredes: h/b = " + k(Sa, 2) + " > 6, fora da Tabela 4"; return Ua; }
+var Wa = ca(Va, 1), Xa = ca(Va, 2), Ya;
+if (Ta <= 1.5) { Ya = Wa.v.slice(); Ua.usadas = [Wa]; Ua.interpolado = false; }
+else if (Ta < 2) {
+Ya = Wa.v.map(function (_a, $a) { return q(Ta, 1.5, 2, _a, Xa.v[$a]); });
+Ua.usadas = [Wa, Xa]; Ua.interpolado = true;
+} else {
+Ya = Xa.v.slice(); Ua.usadas = [Xa]; Ua.interpolado = false;
+if (Ta > 4) Ua.avisos.push("paredes: a/b = " + k(Ta, 2) + " > 4, além da última linha da Tabela 4 — adotados os valores de 2 ≤ a/b ≤ 4 (conferir)");
+}
+var Za = {}; B.col.forEach(function (_a, $a) { Za[_a] = j(Ya[$a], 6); });
+Za.A3B3 = j(Ta >= 2 ? B.a3b3 : q(Ta, 1, 2, Wa.v[1], B.a3b3), 6);
+Ua.a3Interpolado = Ta > 1 && Ta < 2;
+Ua.c = Za;
+Ua.x1 = Math.min(Math.max(Qa / 3, Pa / 4), 2 * Ra);
+Ua.x2 = Math.min(2 * Ra, Qa / 2);
+Ua.e = Math.min(0.2 * Qa, Ra);
+return Ua;
+}
+function ea(Oa, Pa, Qa) {
+var Ra = Oa.a >= Oa.b;
+var Sa = (Qa === 0 || Qa === 180) ? Ra : !Ra;
+var Ta = U[Qa], Ua = V[Qa], Va = W[Qa];
+var Wa = { frente: [], fundo: [], esquerda: [], direita: [] };
+var Xa = Z(Oa, Ta), Ya = Z(Oa, Va[0]);
+function Za(ab, bb, cb, db, eb) {
+var fb = $(Oa, Qa, cb), gb = $(Oa, Qa, db);
+if (fb > gb) { var hb = fb; fb = gb; gb = hb; }
+if (gb - fb > 1e-9) Wa[ab].push({ zona: bb, s0: j(fb, 6), s1: j(gb, 6), cpe: eb });
+}
+if (Sa) {
+Wa[Ta].push({ zona: "C", s0: 0, s1: Xa, cpe: Pa.c.C });
+Wa[Ua].push({ zona: "D", s0: 0, s1: Xa, cpe: Pa.c.D });
+[["A", Va[0]], ["B", Va[1]]].forEach(function (ab) {
+Za(ab[1], ab[0] + "1", 0, Pa.x1, Pa.c.A1B1);
+Za(ab[1], ab[0] + "2", Pa.x1, Ya / 2, Pa.c.A2B2);
+Za(ab[1], ab[0] + "3", Ya / 2, Ya, Pa.c.A3B3);
+});
+} else {
+Wa[Ta].push({ zona: "A", s0: 0, s1: Xa, cpe: Pa.c.A });
+Wa[Ua].push({ zona: "B", s0: 0, s1: Xa, cpe: Pa.c.B });
+[["C", Va[0]], ["D", Va[1]]].forEach(function (ab) {
+Za(ab[1], ab[0] + "1", 0, Pa.x2, Pa.c.C1D1);
+Za(ab[1], ab[0] + "2", Pa.x2, Ya, Pa.c.C2D2);
+});
+}
+e.forEach(function (ab) { Wa[ab].sort(function (bb, cb) { return bb.s0 - cb.s0; }); });
+var _a = $(Oa, Qa, 0), $a = $(Oa, Qa, Pa.e);
+return { d: Qa, alfaTabela: Sa ? 0 : 90, zonas: Wa, faixaAltaSuccao: { faces: Va.slice(), s0: Math.min(_a, $a), s1: Math.max(_a, $a), cpe: Pa.c.cpeMedio } };
+}
+function fa(Oa) { var Pa = 0, Qa = 0; Oa.forEach(function (Ra) { Pa += Ra.cpe * (Ra.s1 - Ra.s0); Qa += Ra.s1 - Ra.s0; }); return Qa > 0 ? Pa / Qa : NaN; }
+function ga(Oa, Pa, Qa) {
+var Ra = 0, Sa = 0;
+Oa.forEach(function (Ta) { var Ua = aa(Pa, Qa, Ta.s0, Ta.s1); Ra += Ta.cpe * Ua; Sa += Ua; });
+return Sa > 0 ? Ra / Sa : fa(Oa);
+}
+function ha(Oa, Pa, Qa) { return Oa.filter(function (Ra) { return aa(Pa, Qa, Ra.s0, Ra.s1) > 1e-9; }); }
+function ia(Oa) {
+var Pa = Oa.h / Oa.b, Qa = Oa.a / Oa.b, Ra = Oa.th, Sa = { tabela: 5, hb: Pa, ab: Qa, avisos: [], erro: null };
+if (Oa.a < Oa.b) { Sa.erro = "cobertura: a Tabela 5 pede a ≥ b, com a cumeeira ao longo do lado maior (comprimento " + k(Oa.a) + " m < vão " + k(Oa.b) + " m)"; return Sa; }
+var Ta = Pa <= 0.5 ? C.blocos[0] : (Pa <= 1.5 ? C.blocos[1] : (Pa <= 6 ? C.blocos[2] : null));
+if (!Ta) { Sa.erro = "cobertura: h/b = " + k(Pa, 2) + " > 6, fora da Tabela 5"; return Sa; }
+if (Ra > Ta.th[Ta.th.length - 1]) { Sa.erro = "cobertura: θ = " + l(Ra, 2) + "° > 60°, fora da Tabela 5"; return Sa; }
+var Ua = {}, Va = {};
+["EF", "GH", "EG", "FH"].forEach(function (Xa) { var Ya = J(Ta.th, Ta[Xa], Ra); Ua[Xa] = j(Ya.v, 6); Va[Xa] = Ya; });
+Ua.IJ = j(Qa >= 2 ? C.ij : q(Qa, 1, 2, Ua.FH, C.ij), 6);
+var Wa = {};
+["oitao", "beiral1", "beiral2", "cumeeira"].forEach(function (Xa) { Wa[Xa] = K(Ta.th, Ta[Xa], Ra); if (Wa[Xa]) Wa[Xa].v = j(Wa[Xa].v, 6); });
+Sa.c = Ua; Sa.info = Va; Sa.loc = Wa; Sa.bloco = Ta; Sa.ijInterpolado = Qa > 1 && Qa < 2;
+Sa.y = Math.min(Oa.h, 0.15 * Oa.b);
+Sa.y1 = Math.min(Math.max(Oa.b / 3, Oa.a / 4), 2 * Oa.h);
+return Sa;
+}
+function ja(Oa, Pa, Qa) {
+var Ra = Oa.b, Sa = Oa.a, Ta = Ra / 2, Ua = [];
+function Va(Ya, Za, _a, $a, ab, bb, cb) { if ($a - _a > 1e-9 && bb - ab > 1e-9) Ua.push({ zona: Ya, agua: Za, x0: j(_a, 6), x1: j($a, 6), z0: j(ab, 6), z1: j(bb, 6), cpe: cb }); }
+if (Qa === 90 || Qa === 270) {
+var Wa = Qa === 90;
+Va("EF", Wa ? "esquerda" : "direita", Wa ? 0 : Ta, Wa ? Ta : Ra, 0, Sa, Pa.c.EF);
+Va("GH", Wa ? "direita" : "esquerda", Wa ? Ta : 0, Wa ? Ra : Ta, 0, Sa, Pa.c.GH);
+} else {
+var Xa = Qa === 0 ? [["EG", 0, Pa.y1], ["FH", Pa.y1, Sa / 2], ["IJ", Sa / 2, Sa]] : [["EG", Sa - Pa.y1, Sa], ["FH", Sa / 2, Sa - Pa.y1], ["IJ", 0, Sa / 2]];
+Xa.forEach(function (Ya) { Va(Ya[0], "esquerda", 0, Ta, Ya[1], Ya[2], Pa.c[Ya[0]]); Va(Ya[0], "direita", Ta, Ra, Ya[1], Ya[2], Pa.c[Ya[0]]); });
+}
+Ua.sort(function (Ya, Za) { return (Ya.z0 - Za.z0) || (Ya.x0 - Za.x0); });
+return Ua;
+}
+function ka(Oa, Pa) {
+var Qa = Oa.a, Ra = Oa.b, Sa = Pa.y, Ta = Pa.y1, Ua = [];
+function Va(Wa, Xa, Ya, Za, _a) { var $a = Pa.loc[Wa]; if ($a && Ya - Xa > 1e-9 && _a - Za > 1e-9) Ua.push({ zona: Wa, x0: j(Xa, 6), x1: j(Ya, 6), z0: j(Za, 6), z1: j(_a, 6), cpe: $a.v }); }
+Va("oitao", 0, Ra, 0, Sa); Va("oitao", 0, Ra, Qa - Sa, Qa);
+[[0, Sa], [Ra - Sa, Ra]].forEach(function (Wa) {
+Va("beiral1", Wa[0], Wa[1], Sa, Ta); Va("beiral1", Wa[0], Wa[1], Qa - Ta, Qa - Sa);
+Va("beiral2", Wa[0], Wa[1], Ta, Qa - Ta);
+});
+Va("cumeeira", Ra / 2 - Sa, Ra / 2 + Sa, 0, Qa);
+return Ua;
+}
+function la(Oa) {
+var Pa = Oa.h / Oa.b, Qa = Oa.a / Oa.b, Ra = Oa.th, Sa = { tabela: 6, hb: Pa, ab: Qa, avisos: [], erro: null };
+if (Oa.a < Oa.b) { Sa.erro = "cobertura: a Tabela 6 pede a ≥ b, com os beirais ao longo do lado maior (comprimento " + k(Oa.a) + " m < vão " + k(Oa.b) + " m)"; return Sa; }
+if (Pa >= 2) { Sa.erro = "cobertura: h/b = " + k(Pa, 2) + " ≥ 2, fora da Tabela 6"; return Sa; }
+if (Ra > 30) { Sa.erro = "cobertura: θ = " + l(Ra, 2) + "° > 30°, fora da Tabela 6"; return Sa; }
+var Ta = Ra;
+if (Ra < 5) { Ta = 5; Sa.avisos.push("cobertura de uma água: θ = " + l(Ra, 2) + "° < 5°, abaixo da primeira linha da Tabela 6 — adotados os valores de θ = 5° (conferir)"); }
+Sa.thUsado = Ta;
+var Ua = {}, Va = {};
+function Wa(Ya, Za) { var _a = J(D.th, Za, Ta); Ua[Ya] = j(_a.v, 6); Va[Ya] = _a; }
+Wa("H90", D.a90.H); Wa("L90", D.a90.L);
+Wa("Hm90", D.am90.H); Wa("Lm90", D.am90.L);
+Wa("A0", D.a0.A); Wa("B0", D.a0.B);
+Wa("H45", D.a45.H); Wa("L45", D.a45.L); Wa("Hm45", D.am45.H); Wa("Lm45", D.am45.L);
+Ua.IJ = j(Qa >= 2 ? D.ij : q(Qa, 1, 2, Ua.B0, D.ij), 6);
+var Xa = {};
+Object.keys(D.medio).forEach(function (Ya) { Xa[Ya] = K(D.th, D.medio[Ya], Ta); if (Xa[Ya]) Xa[Ya].v = j(Xa[Ya].v, 6); });
+Sa.c = Ua; Sa.info = Va; Sa.loc = Xa; Sa.ijInterpolado = Qa > 1 && Qa < 2;
+Sa.y = Math.min(Oa.h, 0.15 * Oa.b);
+return Sa;
+}
+function ma(Oa) {
+var Pa = Oa.b / 2, Qa = Oa.ladoAlto === "esquerda";
+return { H: Qa ? [0, Pa] : [Pa, Oa.b], L: Qa ? [Pa, Oa.b] : [0, Pa], altoEsq: Qa };
+}
+function na(Oa, Pa) { return (Pa === 90) === (Oa.ladoAlto === "esquerda"); }
+function oa(Oa, Pa, Qa) {
+var Ra = Oa.b, Sa = Oa.a, Ta = ma(Oa), Ua = [];
+function Va(Ya, Za, _a, $a, ab, bb, cb) { if ($a - _a > 1e-9 && bb - ab > 1e-9) Ua.push({ zona: Ya, agua: Za, x0: j(_a, 6), x1: j($a, 6), z0: j(ab, 6), z1: j(bb, 6), cpe: cb }); }
+if (Qa === 90 || Qa === 270) {
+var Wa = na(Oa, Qa);
+Va("H", "metade alta", Ta.H[0], Ta.H[1], 0, Sa, Wa ? Pa.c.H90 : Pa.c.Hm90);
+Va("L", "metade baixa", Ta.L[0], Ta.L[1], 0, Sa, Wa ? Pa.c.L90 : Pa.c.Lm90);
+} else {
+var Xa = Qa === 0 ? [["HL(A)", 0, Ra / 2, Pa.c.A0], ["HL(B)", Ra / 2, Sa / 2, Pa.c.B0], ["IJ", Sa / 2, Sa, Pa.c.IJ]]
+: [["HL(A)", Sa - Ra / 2, Sa, Pa.c.A0], ["HL(B)", Sa / 2, Sa - Ra / 2, Pa.c.B0], ["IJ", 0, Sa / 2, Pa.c.IJ]];
+Xa.forEach(function (Ya) { Va(Ya[0], "água única", 0, Ra, Ya[1], Ya[2], Ya[3]); });
+}
+Ua.sort(function (Ya, Za) { return (Ya.z0 - Za.z0) || (Ya.x0 - Za.x0); });
+return Ua;
+}
+function pa(Oa, Pa) {
+var Qa = Oa.a, Ra = Oa.b, Sa = Pa.y, Ta = ma(Oa), Ua = [];
+var Va = Ta.altoEsq ? [0, Sa] : [Ra - Sa, Ra], Wa = Ta.altoEsq ? [Ra - Sa, Ra] : [0, Sa], Xa = Math.min(Ra, Qa / 2);
+function Ya(Za, _a, $a, ab) { var bb = Pa.loc[Za]; if (bb && _a[1] - _a[0] > 1e-9 && ab - $a > 1e-9) Ua.push({ zona: Za, x0: j(_a[0], 6), x1: j(_a[1], 6), z0: j($a, 6), z1: j(ab, 6), cpe: bb.v }); }
+Ya("He", Ta.H, 0, Sa); Ya("He", Ta.H, Qa - Sa, Qa);
+Ya("Le", Ta.L, 0, Sa); Ya("Le", Ta.L, Qa - Sa, Qa);
+Ya("H1", Va, Sa, Xa); Ya("H1", Va, Qa - Xa, Qa - Sa);
+Ya("L1", Wa, Sa, Xa); Ya("L1", Wa, Qa - Xa, Qa - Sa);
+Ya("H2", Va, Xa, Qa - Xa); Ya("L2", Wa, Xa, Qa - Xa);
+return Ua;
+}
+function qa(Oa) {
+var Pa = G.barl;
+if (!(Oa < Infinity) || Oa >= Pa.razao[Pa.razao.length - 1]) return { v: Pa.cpi[Pa.cpi.length - 1], faixa: "6 ou mais", interpolado: false, linha: Pa.l[Pa.l.length - 1] };
+if (Oa < Pa.razao[0]) return null;
+for (var Qa = 0; Qa < Pa.razao.length - 1; Qa++) {
+if (Oa === Pa.razao[Qa]) return { v: Pa.cpi[Qa], interpolado: false, linha: Pa.l[Qa] };
+if (Oa > Pa.razao[Qa] && Oa < Pa.razao[Qa + 1]) return { v: q(Oa, Pa.razao[Qa], Pa.razao[Qa + 1], Pa.cpi[Qa], Pa.cpi[Qa + 1]), interpolado: true, linha: [Pa.l[Qa], Pa.l[Qa + 1]] };
+}
+return { v: Pa.cpi[Pa.cpi.length - 1], interpolado: false };
+}
+function ra(Oa) {
+var Pa = G.succao;
+if (!(Oa < Infinity) || Oa >= Pa.razao[Pa.razao.length - 1]) return { v: Pa.cpi[Pa.cpi.length - 1], faixa: "3 ou mais", interpolado: false, linha: Pa.l[Pa.l.length - 1] };
+if (Oa < Pa.razao[0]) return null;
+for (var Qa = 0; Qa < Pa.razao.length - 1; Qa++) {
+if (Oa === Pa.razao[Qa]) return { v: Pa.cpi[Qa], interpolado: false, linha: Pa.l[Qa] };
+if (Oa > Pa.razao[Qa] && Oa < Pa.razao[Qa + 1]) return { v: q(Oa, Pa.razao[Qa], Pa.razao[Qa + 1], Pa.cpi[Qa], Pa.cpi[Qa + 1]), interpolado: true, linha: [Pa.l[Qa], Pa.l[Qa + 1]] };
+}
+return { v: Pa.cpi[Pa.cpi.length - 1], interpolado: false };
+}
+function sa(Oa) {
+var Pa = (Oa || []).filter(function (Va) { return Va && Va.A > 0 && i(Va.ce); });
+if (!Pa.length) return null;
+function Qa(Va) { var Wa = 0; Pa.forEach(function (Xa) { var Ya = Xa.ce - Va; Wa += (Ya >= 0 ? 1 : -1) * Xa.A * Math.sqrt(Math.abs(Ya)); }); return Wa; }
+var Ra = Infinity, Sa = -Infinity;
+Pa.forEach(function (Va) { Ra = Math.min(Ra, Va.ce); Sa = Math.max(Sa, Va.ce); });
+var Ta;
+if (Sa - Ra < 1e-12) Ta = Ra;
+else { for (var Ua = 0; Ua < 80; Ua++) { Ta = (Ra + Sa) / 2; if (Qa(Ta) > 0) Ra = Ta; else Sa = Ta; } Ta = (Ra + Sa) / 2; }
+return { exato: Ta, adotado: Math.round(Ta * 10) / 10, soma: Qa, aberturas: Pa };
+}
+function ta(Oa, Pa) {
+Pa = Pa || {};
+var Qa = {};
+e.forEach(function (Ra) {
+var Sa = Pa[Ra] || {}, Ta = Z(Oa, Ra);
+var Ua = h(Sa.area, NaN) > 0 ? h(Sa.area) : _(Oa, Ra);
+var Va = [];
+(Sa.aberturas || []).forEach(function (_a, $a) {
+if (!_a) return;
+var ab = h(_a.area, NaN); if (!(ab > 0)) return;
+var bb = h(_a.s0, NaN), cb = h(_a.s1, NaN), db = i(bb) && i(cb) && cb > bb;
+Va.push({ nome: _a.nome || (Ra + " — abertura " + ($a + 1)), area: ab, dominante: !!_a.dominante, s0: db ? Math.max(0, bb) : null, s1: db ? Math.min(Ta, cb) : null });
+});
+var Wa = Sa.fechada === false;
+if (Wa) Va = [{ nome: Ra + " (face aberta)", area: Ua, dominante: true, s0: 0, s1: Ta, faceAberta: true }];
+var Xa = String(Sa.vedacao || "telha").toLowerCase();
+var Ya = /alvenaria|bloco|tijolo|pedra|concreto|moldado/.test(Xa) && Xa.indexOf("misto") < 0;
+var Za = Sa.permeavel != null ? !!Sa.permeavel : (Wa || Va.length > 0 || !Ya);
+Qa[Ra] = { face: Ra, comp: Ta, area: Ua, aberta: Wa, aberturas: Va, permeavel: Za, vedacao: Xa };
+});
+return Qa;
+}
+function ua(Oa, Pa, Qa) {
+var Ra = [];
+Oa.forEach(function (Ta) {
+var Ua = Ra.filter(function (Va) { return Math.abs(Va.valor - Ta.valor) < 1e-9; })[0];
+if (Ua) Ua.motivos.push(Ta.motivo); else Ra.push({ valor: Ta.valor, motivos: [Ta.motivo], interpolado: !!Ta.interpolado });
+});
+Ra.sort(function (Ta, Ua) { return Ta.valor - Ua.valor; });
+if (Ra.length > 2) {
+var Sa = Ra.slice(1, Ra.length - 1).map(function (Ta) { return m(Ta.valor, 2); }).join(", ");
+Ra = [Ra[0], Ra[Ra.length - 1]];
+Ra[1].motivos.push("valores intermediários (" + Sa + ") ficam entre os extremos");
+}
+return Ra.map(function (Ta) { return { valor: Ta.valor, item: Qa, interpolado: Ta.interpolado, motivo: Ta.motivos.join("; ") + (Ra.length > 1 ? " — envoltória: considerados os extremos" : ""), referencia: Pa }; });
+}
+function va(Oa, Pa, Qa) {
+var Ra = Oa[Pa].zonas, Sa = [];
+Qa.forEach(function (Ua) {
+var Va = Ua.o, Wa = Ra[Ua.face];
+var Xa = Va.s0 != null ? ga(Wa, Va.s0, Va.s1) : fa(Wa);
+Sa.push({ nome: Va.nome, face: Ua.face, A: Va.area, ce: Xa });
+});
+var Ta = sa(Sa);
+if (!Ta) return [];
+return [{ valor: Ta.adotado, exato: Ta.exato, item: "6.3.3",
+motivo: "6.3.3 (Anexo D da 1988): Σ ±A·√|Ce − cpi| = 0 com " + Sa.map(function (Ua) { return Ua.nome + " (A = " + l(Ua.A, 2) + " m², Ce = " + m(Ua.ce, 3) + ")"; }).join("; ") +
+" → cpi = " + m(Ta.exato, 3) + ", adotado " + m(Ta.adotado, 1) + " (uma casa decimal, como nos exemplos do Anexo D)",
+referencia: t("6.3.3 (método detalhado; Anexo D da 1988)", "linhas 1577–1579 e 3234–3356; exemplos nas p. 47–49 do PDF") }];
+}
+function wa(Oa, Pa, Qa, Ra, Sa, Ta) {
+if (Sa.estanque) return G.estanque.map(function (Za) { return { valor: Za, item: "6.3.2.2", motivo: "edificação efetivamente estanque, janelas fixas: cpi = −0,2 ou 0 (o mais nocivo)", referencia: t("6.3.2.2", "linhas " + G.lestanque) }; });
+var Ua = e.filter(function (Za) { return Pa[Za].permeavel; });
+if (Ua.length === 4) {
+var Va = e.map(function (Za) { return r(Pa[Za].aberturas.filter(function (_a) { return !_a.dominante; })); });
+if (Math.max.apply(null, Va) - Math.min.apply(null, Va) > 1e-9) Ta("Cpi 6.3.2.1-b supõe as quatro faces igualmente permeáveis; as aberturas informadas diferem entre as faces — se as áreas reais forem conhecidas, o método detalhado (6.3.3) dá o valor exato");
+return G.quatro.map(function (Za) { return { valor: Za, item: "6.3.2.1-b", motivo: "quatro faces igualmente permeáveis: cpi = −0,3 ou 0 (considerar o mais nocivo)", referencia: t("6.3.2.1-b", "linhas " + G.lquatro) }; });
+}
+if (Ua.length === 2 && X[Ua[0]] === Ua[1]) {
+var Wa = Ua.indexOf(U[Ra]) >= 0;
+return [{ valor: Wa ? G.duasOpostas.perm : G.duasOpostas.imperm, item: "6.3.2.1-a",
+motivo: "duas faces opostas permeáveis (" + Ua.join(" e ") + "), as outras impermeáveis; vento perpendicular a uma face " + (Wa ? "permeável: cpi = +0,2" : "impermeável: cpi = −0,3"),
+referencia: t("6.3.2.1-a", "linha " + (Wa ? G.duasOpostas.lperm : G.duasOpostas.limperm)) }];
+}
+if (Ua.length === 0) {
+Ta("nenhuma parede permeável (alvenaria/concreto sem aberturas, 6.3.1): adotado 6.3.2.2, cpi = −0,2 ou 0 — confira se a edificação é de fato estanque");
+return G.estanque.map(function (Za) { return { valor: Za, item: "6.3.2.2", motivo: "paredes impermeáveis (6.3.1), edificação tratada como estanque: cpi = −0,2 ou 0", referencia: t("6.3.2.2", "linhas " + G.lestanque) }; });
+}
+var Xa = Ua.every(function (Za) { return Pa[Za].aberturas.length > 0; }), Ya = [];
+Ua.forEach(function (Za) {
+if (Xa) Pa[Za].aberturas.forEach(function (_a) { Ya.push({ face: Za, o: _a }); });
+else Ya.push({ face: Za, o: { nome: Za + " (permeabilidade da face)", area: Pa[Za].area, s0: null, s1: null } });
+});
+Ta("faces permeáveis: " + Ua.join(", ") + " — combinação fora de 6.3.2.1-a/b; Cpi pelo método detalhado (6.3.3) " + (Xa ? "com as aberturas informadas" : "supondo permeabilidade igual por m² nas faces permeáveis"));
+return va(Qa, Ra, Ya);
+}
+function xa(Oa, Pa, Qa, Ra, Sa, Ta, Ua, Va) {
+var Wa = Qa[Ra].zonas, Xa = Y(Sa, Ra);
+var Ya = e.filter(function (jb) { return fa(Wa[jb]) < 0; });
+var Za = r(Ua.filter(function (jb) { return Ya.indexOf(jb.face) >= 0; }).map(function (jb) { return jb.o; }));
+if (Xa === "barlavento") {
+var _a = r(Ta.map(function (jb) { return jb.o; })) + r(Ua.filter(function (jb) { return jb.face === Sa; }).map(function (jb) { return jb.o; }));
+var $a = Za > 0 ? _a / Za : Infinity, ab = qa($a);
+if (!ab) { Va("abertura dominante a barlavento com razão " + k($a, 2) + " < 1 (abaixo de 6.3.2.1-c): Cpi pelo método detalhado (6.3.3)"); return va(Qa, Ra, Ta.concat(Ua)); }
+return [{ valor: ab.v, item: "6.3.2.1-c", interpolado: ab.interpolado,
+motivo: "abertura dominante na face de barlavento (" + Sa + "); razão aberturas na face de barlavento / aberturas nas faces em sucção = " +
+($a === Infinity ? "∞ (nenhuma outra abertura informada nas faces em sucção → \"6 ou mais\")" : l(_a, 2) + " / " + l(Za, 2) + " = " + k($a, 2)) +
+" → cpi = " + m(ab.v, 3) + (ab.interpolado ? " (interpolado linearmente entre os valores de 6.3.2.1-c)" : ""),
+referencia: t("6.3.2.1-c", "linhas 1494–1505") }];
+}
+if (Xa === "sotavento") {
+var bb = fa(Wa[Sa]);
+return [{ valor: bb, item: "6.3.2.1-c", motivo: "abertura dominante na face de sotavento (" + Sa + "): cpi = Ce da face (zona " + Wa[Sa][0].zona + ", Tabela 4) = " + m(bb, 2),
+referencia: t("6.3.2.1-c", "linhas 1506–1508 e Tabela 4") }];
+}
+var cb = Qa[Ra].faixaAltaSuccao, db = cb.faces.indexOf(Sa) >= 0;
+var eb = [], fb = 0, gb = false;
+Ta.forEach(function (jb) {
+var kb = jb.o;
+if (kb.s0 != null) {
+if (db) { var lb = aa(kb.s0, kb.s1, cb.s0, cb.s1); if (lb > 1e-9) fb += kb.area * lb / (kb.s1 - kb.s0); }
+ha(Wa[Sa], kb.s0, kb.s1).forEach(function (mb) {
+eb.push({ valor: mb.cpe, motivo: "abertura dominante na face paralela ao vento (" + Sa + ", s = " + l(kb.s0, 2) + " a " + l(kb.s1, 2) + " m), na zona " + mb.zona + ", fora da zona de alta sucção: cpi = Ce = " + m(mb.cpe, 2) });
+});
+} else {
+gb = true; fb += db ? kb.area : 0;
+Wa[Sa].forEach(function (mb) { eb.push({ valor: mb.cpe, motivo: "posição da abertura dominante na face " + Sa + " não informada — pode estar na zona " + mb.zona + " (Ce = " + m(mb.cpe, 2) + ")" }); });
+}
+});
+if (fb > 1e-9) {
+var hb = Za > 0 ? fb / Za : Infinity, ib = ra(hb);
+if (ib) {
+if (!gb) eb = [];
+eb.push({ valor: ib.v, interpolado: ib.interpolado,
+motivo: "abertura dominante" + (gb ? " (se estiver)" : "") + " na zona de alta sucção externa da face " + Sa + " (faixa s = " + l(cb.s0, 2) + " a " + l(cb.s1, 2) + " m); razão área na zona / outras aberturas nas faces em sucção = " +
+(hb === Infinity ? "∞ (nenhuma outra abertura informada → \"3 ou mais\")" : k(hb, 2)) + " → cpi = " + m(ib.v, 3) + (ib.interpolado ? " (interpolado)" : "") });
+} else Va("a parte da abertura dominante dentro da zona de alta sucção é pequena (razão < 0,25, abaixo do primeiro valor de 6.3.2.1-c): adotado o Ce do local");
+}
+return ua(eb, t("6.3.2.1-c", "linhas 1509–1535 e Tabela 4"), "6.3.2.1-c");
+}
+function ya(Oa, Pa, Qa, Ra, Sa) {
+var Ta = [];
+var Ua = [], Va = [];
+e.forEach(function (_a) { Pa[_a].aberturas.forEach(function ($a) { if ($a.faceAberta) Va.push(_a); else if ($a.dominante) Ua.push(_a); }); });
+var Wa = [];
+e.forEach(function (_a) { Pa[_a].aberturas.forEach(function ($a) { if (!$a.dominante) Wa.push({ face: _a, o: $a }); }); });
+var Xa = [];
+if (Ua.length) Xa.push({ id: "dominante-fechada", nome: "abertura dominante fechada", comFlag: false });
+Xa.push({ id: Ua.length ? "dominante-aberta" : (Va.length ? "face-aberta" : "sem-dominante"),
+nome: Ua.length ? "abertura dominante aberta" : (Va.length ? "face aberta" : "sem abertura dominante"), comFlag: true });
+var Ya = Ra.semAberturasDominantes === true;
+if (!Ua.length && !Va.length && !Ra.estanque && Ra.aberturaDominantePropria !== true) {
+if (Ya) Sa("ATENÇÃO — declarado \"sem aberturas dominantes\" (portas e portões fechados e dimensionados para o vento, NBR 6123:2023 6.3.2.1): o cálculo NÃO considera portão aberto em temporal. Se a obra tiver portão, porta de enrolar ou janela grande que possa ficar aberta, desmarque — a sucção na cobertura pode passar de 1,8× a do caso sem abertura");
+else e.forEach(function (_a) {
+if (Pa[_a].aberta) return;
+Xa.push({ id: "portao-" + _a, nome: "portão aberto na face " + _a + " (abertura dominante suposta — 6.3.2.1-c)", comFlag: true, portao: _a });
+});
+}
+var Za = Xa.some(function (_a) { return _a.portao; });
+Xa.forEach(function (_a) {
+var $a = [];
+if (_a.portao) $a.push({ face: _a.portao, o: { nome: "portão suposto na face " + _a.portao, area: Math.max(Pa[_a.portao].area, r(Wa.map(function (db) { return db.o; })) + 1e-6), dominante: true, s0: null, s1: null, suposto: true } });
+else e.forEach(function (db) { Pa[db].aberturas.forEach(function (eb) { if (eb.faceAberta || (eb.dominante && _a.comFlag)) $a.push({ face: db, o: eb }); }); });
+var ab = [];
+$a.forEach(function (db) { if (ab.indexOf(db.face) < 0) ab.push(db.face); });
+var bb = r($a.map(function (db) { return db.o; })), cb = r(Wa.map(function (db) { return db.o; }));
+if (ab.length === 1 && bb < cb) Sa("a abertura marcada como dominante (" + ab[0] + ", " + l(bb, 2) + " m²) é menor que a soma das demais (" + l(cb, 2) + " m²) — não atende a definição de abertura dominante (6.3.1); Cpi desse cenário pelo método detalhado (6.3.3)");
+if (ab.length > 1) Sa("aberturas dominantes em mais de uma face (" + ab.join(", ") + "): fora de 6.3.2.1-c, Cpi pelo método detalhado (6.3.3)");
+f.forEach(function (db) {
+var eb;
+if (!ab.length) eb = wa(Oa, Pa, Qa, db, Ra, Sa);
+else if (ab.length === 1 && bb >= cb) eb = xa(Oa, Pa, Qa, db, ab[0], $a, Wa, Sa);
+else eb = va(Qa, db, $a.concat(Wa));
+eb.forEach(function (fb) { fb.direcao = db; fb.cenario = _a.id; fb.cenarioNome = _a.nome; if (_a.portao) fb.portao = _a.portao; Ta.push(fb); });
+});
+});
+Ta.envoltoriaPortao = Za;
+return Ta;
+}
+function za(Oa, Pa, Qa, Ra) {
+var Sa = Oa[Pa];
+var Ta = Sa.aberturas.map(function (Ua) {
+var Va = Ua.s0, Wa = Ua.s1;
+if (Va != null && Qa) { var Xa = Ra - Wa; Wa = Ra - Va; Va = Xa; }
+return [j(Ua.area, 3), Ua.dominante ? 1 : 0, Va == null ? "?" : j(Va, 3), Wa == null ? "?" : j(Wa, 3)].join("|");
+}).sort().join(";");
+return (Sa.permeavel ? "P" : "I") + (Sa.aberta ? "A" : "") + ":" + Ta;
+}
+function Aa(Oa, Pa) {
+var Qa = za(Pa, "frente") === za(Pa, "fundo")
+&& za(Pa, "esquerda") === za(Pa, "esquerda", true, Oa.a)
+&& za(Pa, "direita") === za(Pa, "direita", true, Oa.a);
+var Ra = Oa.cob === "duas-aguas"
+&& za(Pa, "esquerda") === za(Pa, "direita")
+&& za(Pa, "frente") === za(Pa, "frente", true, Oa.b)
+&& za(Pa, "fundo") === za(Pa, "fundo", true, Oa.b);
+return { z: Qa, x: Ra };
+}
+function Ba(Oa, Pa, Qa) {
+var Ra = Pa === 0 || Pa === 180;
+var Sa = Ra ? Oa.b : Oa.a, Ta = Ra ? Oa.a : Oa.b, Ua = Oa.h;
+if (!(Ta / Ua > 4 || Ta / Sa > 4)) return null;
+var Va = H[Oa.nervuras], Wa = Ua <= Sa ? 4 * Ua : 4 * Sa, Xa = Math.max(0, Ta - Wa);
+if (Xa <= 0) return null;
+var Ya = Va.cf * Qa * Sa * Xa, Za = Va.cf * Qa * 2 * Ua * Xa;
+var _a = (Pa === 0 || Pa === 90) ? Wa : 0, $a = (Pa === 0 || Pa === 90) ? Ta : Ta - Wa;
+return { cf: Va.cf, nervuras: Oa.nervuras, l1: Sa, l2: Ta, h: Ua, inicio: j(_a, 6), fim: j($a, 6), eixo: Ra ? "z" : "x",
+sentido: Pa === 0 ? "+z" : (Pa === 180 ? "−z" : (Pa === 90 ? "+x" : "−x")),
+porArea: j(Va.cf * Qa, 6), telhado: j(Ya, 4), paredes: j(Za, 4), total: j(Ya + Za, 4),
+formula: Ua <= Sa ? "F' = Cf·q·l1·(l2 − 4h) + Cf·q·2h·(l2 − 4h)" : "F' = Cf·q·l1·(l2 − 4l1) + Cf·q·2h·(l2 − 4l1)",
+referencia: s("6.4.2 e 6.4.3", "linhas 1873–1892") };
+}
+function Ca(Oa) {
+if (Oa && Object.prototype.hasOwnProperty.call(Oa, "isopletas")) return Oa.isopletas;
+if (a && a.AcoIsopletas) return a.AcoIsopletas;
+if (typeof module !== "undefined" && module.exports && typeof require === "function") { try { return require("./acoisopletas.js"); } catch (Pa) { return null; } }
+return null;
+}
+function Da(Oa, Pa) {
+Oa = Oa || {}; Pa = Pa || {};
+var Qa = { ok: true, norma: b, edicao: c, edicaoVigente: "NBR 6123:2023", avisos: [], erros: [], memoria: [], tabelasUsadas: [] };
+var Ra = 0;
+function Sa(Rb) {
+Ra++; Rb.n = Ra; if (!Rb.edicao) Rb.edicao = c;
+Rb.resultadoTexto = (typeof Rb.resultado === "number" ? (Rb.unidade === "m/s" ? k(Rb.resultado, 2) : (Rb.unidade === "kN/m²" ? k(Rb.resultado, 4) : l(Rb.resultado, 4))) : String(Rb.resultado)) + (Rb.unidade ? " " + Rb.unidade : "");
+Qa.memoria.push(Rb);
+}
+function Ta(Rb) { if (Qa.avisos.indexOf(Rb) < 0) Qa.avisos.push(Rb); }
+function Ua(Rb) { if (Qa.erros.indexOf(Rb) < 0) Qa.erros.push(Rb); Qa.ok = false; }
+function Va(Rb, Sb) { if (!Qa.tabelasUsadas.filter(function (Tb) { return Tb.tabela === Rb; }).length) Qa.tabelasUsadas.push({ tabela: Rb, fonte: Sb, edicao: c }); }
+var Wa = ba(Oa.geometria, Ta, Ua);
+var Xa = String(Oa.categoria || "").toUpperCase();
+if (g.indexOf(Xa) < 0) Ua("categoria de rugosidade deve ser I, II, III, IV ou V (5.3.1)");
+var Ya = P(h(Oa.grupoS3, NaN));
+if (!Ya) Ua("grupoS3 deve ser 1, 2, 3, 4 ou 5 (Tabela 3 de 1988) ou 20231 a 20235 (Tabela 4 de 2023)");
+if (!Wa || !Qa.ok) return Qa;
+Qa.geometria = { a: Wa.a, b: Wa.b, h: Wa.h, hCumeeira: Wa.hc, inclinacaoGraus: Wa.th, tgTheta: Wa.tg, cobertura: Wa.cob, aberta: Wa.aberta,
+ladoAlto: Wa.cob === "uma-agua" ? Wa.ladoAlto : undefined, zRef: Wa.hc };
+var Za = Oa.local || {}, _a = Ca(Pa), $a = h(Za.v0, NaN), ab = null, bb = "";
+var cb = h(Za.lat, NaN), db = h(Za.lon, NaN);
+if (_a && typeof _a.v0 === "function" && i(cb) && i(db)) { try { ab = _a.v0(cb, db); } catch (Rb) { ab = null; Ta("isopletas: " + (Rb && Rb.message)); } }
+if (i($a)) {
+bb = "informado";
+if (ab && i(ab.v0Adotado) && Math.abs(ab.v0Adotado - $a) > 0.01) Ta("V0 informado (" + l($a, 1) + " m/s) difere do mapa de isopletas (" + l(ab.v0Adotado, 1) + " m/s): usado o informado");
+} else if (ab && i(ab.v0Adotado)) { $a = ab.v0Adotado; bb = "isopletas"; }
+else { Ua("V0 não definido: informe local.v0 (m/s) ou lat/lon com o js/acoisopletas.js carregado"); return Qa; }
+if ($a < 25 || $a > 55) Ta("V0 = " + l($a, 1) + " m/s fora da faixa do mapa de isopletas do Brasil (30 a 50 m/s) — conferir");
+Qa.v0 = $a;
+Qa.v0Info = { origem: bb, lat: i(cb) ? cb : null, lon: i(db) ? db : null, descricao: Za.descricao || "", mapa: ab };
+Sa({ passo: "Velocidade básica do vento", formula: "V0 = rajada de 3 s, excedida em média uma vez em 50 anos, a 10 m do terreno em campo aberto e plano",
+valores: bb === "isopletas" ? (ab.texto || ("isopleta no ponto " + l(cb, 5) + ", " + l(db, 5))) : ("informado" + (Za.descricao ? " — " + Za.descricao : "") + (ab && i(ab.v0Adotado) ? " (o mapa dá " + l(ab.v0Adotado, 1) + " m/s)" : "")),
+resultado: $a, unidade: "m/s", referencia: s("5.1 / Figura 1", "linhas 551–563; isopletas — o mapa é o mesmo na 2023") });
+var eb = Oa.s1 || {}, fb = String(eb.tipo || "plano").toLowerCase();
+var gb = (fb === "talude" || fb === "morro") && !i(h(eb.valor, NaN));
+var hb = L(eb, 0);
+if (hb.erro) { Ua(hb.erro); return Qa; }
+if (gb) Ta("S1 de talude/morro calculado no ponto B (topo), o mais desfavorável da Figura 2; entre A e B e entre B e C a norma interpola linearmente (5.2, nota) — os valores de 5.2-b são primeira aproximação e devem ser usados com precaução");
+function ib(Rb) {
+var Sb = Wa.hc, Tb = N(Xa, Rb, Sb);
+if (!gb) { var Ub = L(eb, Sb); return { z: Sb, zS1: Sb, s1: Ub, s2: Tb, prod: Ub.valor * Tb.valor, varrido: false }; }
+if (i(h(eb.z, NaN))) { var Vb = L(eb, h(eb.z)); return { z: Sb, zS1: h(eb.z), s1: Vb, s2: Tb, prod: Vb.valor * Tb.valor, varrido: false }; }
+var Wb = null, Xb = 400;
+for (var Yb = 0; Yb <= Xb; Yb++) {
+var Zb = Sb * Yb / Xb, _b = L(eb, Zb), $b = N(Xa, Rb, Zb), ac = _b.valor * $b.valor;
+if (!Wb || ac > Wb.prod + 1e-12) Wb = { z: Zb, zS1: Zb, s1: _b, s2: $b, prod: ac, varrido: true };
+}
+return Wb;
+}
+var jb = Oa.classe && "ABC".indexOf(String(Oa.classe)) >= 0 && String(Oa.classe).length === 1 ? String(Oa.classe) : null;
+var kb = {}, lb = {};
+f.forEach(function (Rb) {
+var Sb = Rb === 0 || Rb === 180;
+var Tb = Sb ? Wa.b : Wa.a, Ub = Math.max(Tb, Wa.hc);
+var Vb = jb || M(Ub);
+var Wb = lb[Vb] || (lb[Vb] = ib(Vb));
+var Xb = $a * Wb.s1.valor * Wb.s2.valor * Ya.valor, Yb = 0.613 * Xb * Xb / 1000;
+kb[Rb] = { classe: Vb, larguraFrontal: Tb, alturaFrontal: Wa.hc, dimFrontal: Ub, z: Wb.z, zS1: Wb.zS1, s1: Wb.s1.valor, s2: Wb.s2.valor, s2Info: Wb.s2, s1Info: Wb.s1, vk: Xb, q: Yb, varrido: Wb.varrido };
+if (Ub > 80) Ta("superfície frontal com mais de 80 m (direção " + Rb + "°): a norma permite o intervalo de tempo do Anexo A (5.3.2) — o motor ficou na classe C");
+});
+var mb = 0; f.forEach(function (Rb) { if (kb[Rb].q > kb[mb].q + 1e-12) mb = Rb; });
+var nb = kb[mb];
+var ob = lb.A || (lb.A = ib("A"));
+var pb = $a * ob.s1.valor * ob.s2.valor * Ya.valor, qb = 0.613 * pb * pb / 1000;
+var rb = Ya.vedacao, sb = $a * ob.s1.valor * ob.s2.valor * rb, tb = 0.613 * sb * sb / 1000;
+Qa.s1 = { valor: nb.s1, tipo: fb, z: nb.zS1, formula: nb.s1Info.formula, referencia: nb.s1Info.referencia };
+Qa.s3 = Ya.valor; Qa.s3Info = Ya; Qa.s3Vedacao = rb; Qa.edicoes = T(Ya);
+if (Ya.edicao === "1988") Ta(R(Ya.codigo));
+Qa.s2 = { valor: nb.s2, z: nb.z, classe: nb.classe, categoria: Xa, b: nb.s2Info.b, p: nb.s2Info.p, Fr: nb.s2Info.Fr, zg: nb.s2Info.zg, zmin: nb.s2Info.zmin, direcao: mb,
+f: function (Rb, Sb) { var Tb = N(Xa, Sb || nb.classe, Rb); return Tb ? Tb.valor : NaN; },
+porDirecao: {} };
+f.forEach(function (Rb) { var Sb = kb[Rb]; Qa.s2.porDirecao[Rb] = { classe: Sb.classe, dimFrontal: Sb.dimFrontal, valor: Sb.s2, b: Sb.s2Info.b, p: Sb.s2Info.p, Fr: Sb.s2Info.Fr, s1: Sb.s1, vk: Sb.vk, q: Sb.q }; });
+Qa.vk = nb.vk; Qa.q = nb.q;
+Qa.qLocal = qb; Qa.qVedacao = tb;
+Qa.porDirecao = kb;
+Sa({ passo: "Fator topográfico S1", formula: nb.s1Info.formula,
+valores: gb ? ("θ = " + l(eb.theta, 2) + "°, d = " + l(eb.d, 2) + " m, ponto B" + (nb.varrido ? "; S1(z)·S2(z) varrido de 0 a " + k(Wa.hc) + " m, máximo em z = " + k(nb.zS1) + " m (q único, a favor da segurança)" : ", z = " + k(nb.zS1) + " m")) : "—",
+resultado: j(nb.s1, 4), unidade: "", referencia: nb.s1Info.referencia, interpolado: !!nb.s1Info.interpolado });
+var ub = { I: "superfícies lisas de grandes dimensões (mar calmo, lagos e rios, pântanos sem vegetação)", II: "terrenos abertos em nível, poucos obstáculos isolados; cota média do topo dos obstáculos ≤ 1,0 m", III: "terrenos planos ou ondulados com obstáculos (sebes, muros, edificações baixas e esparsas); cota média dos obstáculos 3,0 m", IV: "obstáculos numerosos e pouco espaçados (zona florestal, industrial ou urbanizada); cota média 10 m", V: "obstáculos numerosos, grandes, altos e pouco espaçados (centros de grandes cidades, complexos industriais); cota média ≥ 25 m" };
+var vb = { I: "682–687", II: "688–697", III: "698–707", IV: "708–721", V: "722–728" };
+Sa({ passo: "Rugosidade do terreno", formula: "categoria " + Xa, valores: ub[Xa], resultado: Xa, unidade: "", referencia: s("5.3.1", "linhas " + vb[Xa]) });
+var wb = [];
+[[0, "0° e 180°"], [90, "90° e 270°"]].forEach(function (Rb) { var Sb = kb[Rb[0]]; wb.push(Rb[1] + ": superfície frontal " + k(Sb.larguraFrontal) + " × " + k(Sb.alturaFrontal) + " m → maior dimensão " + k(Sb.dimFrontal) + " m → classe " + Sb.classe); });
+Sa({ passo: "Classe da edificação (dimensões)", formula: jb ? "classe informada: " + jb : "classe A: maior dimensão ≤ 20 m; B: 20 a 50 m; C: > 50 m (superfície frontal de cada direção)",
+valores: wb.join("; "), resultado: jb || (kb[0].classe + " / " + kb[90].classe), unidade: "", referencia: s("5.3.2", "linhas 758–776") });
+var xb = {};
+[0, 90].forEach(function (Rb) {
+var Sb = kb[Rb], Tb = Sb.s2Info; if (xb[Sb.classe]) return; xb[Sb.classe] = true;
+Va("Tabela 1", "linhas 803–865");
+Sa({ passo: "Parâmetros de S2 — categoria " + Xa + ", classe " + Sb.classe, formula: "b, p (Tabela 1) e Fr (sempre o da categoria II)",
+valores: "b = " + o(Tb.b) + " (linha " + Tb.linhas.b + "); p = " + o(Tb.p) + " (linha " + Tb.linhas.p + "); Fr = " + o(Tb.Fr) + " (linha " + Tb.linhas.Fr + "); zg = " + Tb.zg + " m (linha " + Tb.linhas.zg + ")",
+resultado: "b = " + o(Tb.b) + "; p = " + o(Tb.p) + "; Fr = " + o(Tb.Fr), unidade: "", referencia: s("5.3.3 / Tabela 1", "linhas 781–788 e 803–865") });
+var Ub = O(Xa, Sb.classe, Tb.zUsado);
+Sa({ passo: "Fator S2 — classe " + Sb.classe, formula: "S2 = b·Fr·(z/10)^p, " + (Sb.varrido ? "z = " + k(Sb.z) + " m (altura do maior S1·S2, ver S1)" : "z = altura de referência (topo, " + k(Wa.hc) + " m)") + (Tb.zUsado !== Tb.z ? " — z abaixo de " + Tb.zmin + " m usa " + Tb.zmin + " m (" + (Xa === "V" ? "5.3.3, categoria V constante até 10 m" : "Tabela 2, linha \"≤ 5\"") + ")" : ""),
+valores: o(Tb.b) + " × " + o(Tb.Fr) + " × (" + k(Tb.zUsado, 2) + "/10)^" + o(Tb.p) +
+(Ub ? " — conferência na Tabela 2: " + Ub.map(function (Vb) { return "z = " + Vb.z + " m → " + o(Vb.v) + " (linha " + Vb.linha + ")"; }).join("; ") : ""),
+resultado: j(Tb.valor, 4), unidade: "", referencia: s("5.3.3", "linha 781; Tabela 2, linhas 898–1278") });
+});
+var yb = Ya.edicao === "2023";
+if (yb) { Va("Tabela 4 (S3)", "valores conferidos em publicações sobre a revisão"); Qa.tabelasUsadas[Qa.tabelasUsadas.length - 1].norma = "NBR 6123:2023"; }
+else Va("Tabela 3", "linhas 872–897");
+var zb = { passo: "Fator estatístico S3", formula: "grupo " + Ya.grupo + ": " + Ya.desc, valores: yb ? "Tabela 4 da edição de 2023" : "Tabela 3, linha " + Ya.linha, resultado: Ya.valor, unidade: "", referencia: Ya.referencia };
+if (yb) zb.edicao = "2023";
+Sa(zb);
+[0, 90].forEach(function (Rb) {
+var Sb = kb[Rb];
+if (Rb === 90 && Sb.classe === kb[0].classe) return;
+Sa({ passo: "Velocidade característica — classe " + Sb.classe + (kb[0].classe !== kb[90].classe ? " (vento " + (Rb === 0 ? "0°/180°" : "90°/270°") + ")" : ""), formula: "Vk = V0·S1·S2·S3",
+valores: l($a, 2) + " × " + k(Sb.s1, 4) + " × " + k(Sb.s2, 4) + " × " + o(Ya.valor), resultado: j(Sb.vk, 3), unidade: "m/s", referencia: s("4.2-b", "linha 458") });
+Sa({ passo: "Pressão dinâmica — classe " + Sb.classe, formula: "q = 0,613·Vk² (q em N/m², Vk em m/s)",
+valores: "0,613 × " + k(Sb.vk, 3) + "² = " + k(Sb.q * 1000, 1) + " N/m²", resultado: j(Sb.q, 4), unidade: "kN/m²", referencia: s("4.2-c", "linhas 459–470") });
+});
+Sa({ passo: "Pressão dinâmica para vedações e estrutura secundária", formula: "S2 da classe A (6.1.3); telhas e painéis com " + (yb ? (Ya.grupo === 5 ? "o S3 do grupo 5, sem redução" : "0,92 × S3 da edificação (NBR 6123:2023, 5.4)") : "S3 do grupo 4 (Tabela 3)"),
+valores: "q (estrutura secundária, S3 = " + l(Ya.valor, 2) + ") = " + k(qb, 4) + " kN/m²; q (vedações, S3 = " + l(rb, 2) + ") = " + k(tb, 4) + " kN/m²",
+resultado: j(qb, 4), unidade: "kN/m²", referencia: yb ? s("6.1.3", "linhas 1393–1400") + "; NBR 6123:2023, 5.4" : s("6.1.3 e Tabela 3", "linhas 1393–1400 e 893") });
+var Ab = ta(Wa, Oa.faces);
+var Bb = Aa(Wa, Ab), Cb;
+if (Pa.todasDirecoes) Cb = f.slice();
+else { Cb = [0, 90]; if (!Bb.z) Cb.push(180); if (!Bb.x) Cb.push(270); Cb.sort(function (Rb, Sb) { return Rb - Sb; }); }
+Qa.simetria = { z: Bb.z, x: Bb.x, direcoes: Cb.slice(),
+nota: (Bb.z ? "0° e 180° são espelho (z ↔ a − z)" : "0° e 180° diferem") + "; " + (Bb.x ? "90° e 270° são espelho (x ↔ b − x)" : "90° e 270° diferem") };
+Qa.excentricidade = { ea: 0.075 * Wa.a, eb: 0.075 * Wa.b, eaVizinhanca: 0.15 * Wa.a, ebVizinhanca: 0.15 * Wa.b, aplicada: false,
+nota: "torção por vento oblíquo ou vizinhança (6.6.2): forças de arrasto com excentricidade ea (direção do comprimento) e eb (direção do vão) — o motor não monta esse caso",
+referencia: s("6.6.2", "linhas 1934–1950") };
+Ta("efeitos dinâmicos (cap. 9) não verificados: para período fundamental T1 ≤ 1 s a resposta flutuante já está no S2 (9.1) — caso dos galpões usuais");
+if (Wa.aberta) { Qa._coefAtrito = (Pa && Pa.coefAtrito > 0) ? Pa.coefAtrito : 0.05; Fa(Qa, Wa, kb, Cb, qb, tb, Ta, Ua, Sa, Va); return Ga(Qa); }
+var Db = da(Wa);
+if (Db.erro) { Ua(Db.erro); return Ga(Qa); }
+Db.avisos.forEach(Ta);
+Va("Tabela 4", "linhas 1586–1742 (valores 1616–1720); figura no PDF p. 14");
+var Eb = {}; f.forEach(function (Rb) { Eb[Rb] = ea(Wa, Db, Rb); });
+var Fb = Db.usadas;
+Sa({ passo: "Coeficientes externos das paredes", formula: "h/b e a/b da edificação → linha da Tabela 4" + (Wa.cob === "uma-agua" ? " (uma água: h = parede mais alta, a favor da segurança)" : ""),
+valores: "h/b = " + k(Db.hT) + "/" + k(Db.bT) + " = " + k(Db.hb, 3) + "; a/b = " + k(Db.aT) + "/" + k(Db.bT) + " = " + k(Db.ab, 3) + " → " + Fb.map(function (Rb) { return "\"" + Rb.rot + "\" (linhas " + u(Rb.l[0]).replace("linha ", "") + "–" + u(Rb.l[8]).replace("linha ", "") + ")"; }).join(" e ") + (Db.interpolado ? " — interpolação linear em a/b (nota a)" : ""),
+resultado: "α 0°: A1/B1 = " + n(Db.c.A1B1) + "; A2/B2 = " + n(Db.c.A2B2) + "; A3/B3 = " + n(Db.c.A3B3) + "; C = " + n(Db.c.C) + "; D = " + n(Db.c.D) +
+" | α 90°: A = " + n(Db.c.A) + "; B = " + n(Db.c.B) + "; C1/D1 = " + n(Db.c.C1D1) + "; C2/D2 = " + n(Db.c.C2D2) + " | cpe médio = " + n(Db.c.cpeMedio),
+unidade: "", referencia: s("6.1 / Tabela 4", "PDF p. 14"), interpolado: Db.interpolado });
+Sa({ passo: "A3 e B3 com vento a 0°", formula: "nota b da Tabela 4: a/b = 1 → igual a A2/B2; a/b ≥ 2 → −0,2; entre 1 e 2, interpolar",
+valores: "a/b = " + k(Db.ab, 3) + (Db.a3Interpolado ? " → interpolado entre " + n(Fb[0].v[1]) + " (a/b = 1) e −0,2 (a/b = 2)" : ""),
+resultado: j(Db.c.A3B3, 4), unidade: "", referencia: s("Tabela 4, nota b", "linhas 1587–1591"), interpolado: Db.a3Interpolado });
+Sa({ passo: "Zonas das paredes", formula: "A1/B1: b/3 ou a/4 (o maior), porém ≤ 2h; A2/B2: até a/2; C1/D1: 2h ou b/2 (o menor); cpe médio: 0,2·b ou h (o menor), na borda de barlavento das paredes paralelas ao vento",
+valores: "A1 = min(max(" + k(Db.bT) + "/3; " + k(Db.aT) + "/4); 2 × " + k(Db.hT) + ") = " + k(Db.x1) + " m; C1 = min(2 × " + k(Db.hT) + "; " + k(Db.bT) + "/2) = " + k(Db.x2) + " m; faixa do cpe médio = min(0,2 × " + k(Db.bT) + "; " + k(Db.hT) + ") = " + k(Db.e) + " m",
+resultado: "A1 = " + k(Db.x1) + " m; C1 = " + k(Db.x2) + " m; faixa = " + k(Db.e) + " m", unidade: "", referencia: s("Tabela 4 (figura e nota c)", "PDF p. 14; linhas 1738–1742") });
+var Gb = Wa.cob === "duas-aguas" ? ia(Wa) : la(Wa);
+if (Gb.erro) { Ua(Gb.erro); return Ga(Qa); }
+Gb.avisos.forEach(Ta);
+var Hb = {}; f.forEach(function (Rb) { Hb[Rb] = Wa.cob === "duas-aguas" ? ja(Wa, Gb, Rb) : oa(Wa, Gb, Rb); });
+var Ib = Wa.cob === "duas-aguas" ? ka(Wa, Gb) : pa(Wa, Gb);
+Ea(Qa, Wa, Gb, Sa, Va, Ta);
+var Jb = Oa; if (Pa.obliquos || Pa.aberturaDominantePropria === true || Oa.aberturaDominantePropria === true) { Jb = {}; Object.keys(Oa).forEach(function (Rb) { Jb[Rb] = Oa[Rb]; }); Jb.aberturaDominantePropria = true; }
+var Kb = ya(Wa, Ab, Eb, Jb, Ta);
+Qa.aberturaDominante = Kb.envoltoriaPortao ? "envoltoria-portao" : (Oa.semAberturasDominantes === true ? "declarado-sem" : Jb.aberturaDominantePropria ? "caso-excepcional-proprio" : "informada");
+Qa.cpi = Kb.filter(function (Rb) { return Cb.indexOf(Rb.direcao) >= 0; }).map(function (Rb) {
+return { direcao: Rb.direcao, valor: j(Rb.valor, 4), cenario: Rb.cenario, cenarioNome: Rb.cenarioNome, item: Rb.item, motivo: Rb.motivo, interpolado: !!Rb.interpolado, referencia: Rb.referencia };
+});
+Va("6.3.2.1 (Cpi) — NBR 6123:2023", "texto da 2023, linhas 3835–3922; 1988, linhas 1476–1540");
+Cb.forEach(function (Rb) {
+var Sb = Qa.cpi.filter(function (Tb) { return Tb.direcao === Rb; });
+Sa({ passo: "Pressão interna — vento " + Rb + "°", formula: "NBR 6123:2023 6.3.2.1 (permeabilidade das faces e abertura dominante; portão aberto suposto em cada face fechada salvo declaração)",
+valores: Sb.map(function (Tb) { return "[" + Tb.cenarioNome + "] " + Tb.motivo; }).filter(function (Tb, Ub, Vb) { return Vb.indexOf(Tb) === Ub; }).join(" | "),
+resultado: Sb.map(function (Tb) { return n(Tb.valor); }).filter(function (Tb, Ub, Vb) { return Vb.indexOf(Tb) === Ub; }).join(" ou "), unidade: "",
+referencia: Sb.map(function (Tb) { return Tb.referencia; }).filter(function (Tb, Ub, Vb) { return Vb.indexOf(Tb) === Ub; }).join("; "),
+interpolado: Sb.some(function (Tb) { return Tb.interpolado; }) });
+});
+Qa.cpe = { paredes: {}, cobertura: {}, locais: {}, fonte: "" };
+f.forEach(function (Rb) {
+var Sb = {}; e.forEach(function (Ub) { Eb[Rb].zonas[Ub].forEach(function (Vb) { Sb[Vb.zona] = Vb.cpe; }); }); Qa.cpe.paredes[Rb] = Sb;
+var Tb = {}; Hb[Rb].forEach(function (Ub) { Tb[Ub.zona] = Ub.cpe; }); Qa.cpe.cobertura[Rb] = Tb;
+});
+if (Wa.cob === "uma-agua") Qa.cpe.coberturaObliquo = { "45": { H: Gb.c.H45, L: Gb.c.L45 }, "-45": { H: Gb.c.Hm45, L: Gb.c.Lm45 },
+nota: "Tabela 6, vento oblíquo (quadrantes de barlavento) — valores informativos, o motor não monta esses casos" };
+Qa.cpe.locais = { paredes: Db.c.cpeMedio, cobertura: {} };
+Object.keys(Gb.loc).forEach(function (Rb) { if (Gb.loc[Rb]) Qa.cpe.locais.cobertura[Rb] = Gb.loc[Rb].v; });
+Qa.cpe.fonte = "Tabela 4 (.txt linhas 1616–1720; PDF p. 14) e " + (Wa.cob === "duas-aguas" ? "Tabela 5 (PDF p. 15; notas nas linhas 1752–1763)" : "Tabela 6 (PDF p. 16; notas nas linhas 1774–1779)") + " — " + c;
+var Lb = Qa.cpi.map(function (Rb) { return Rb.valor; });
+var Mb = Math.max.apply(null, Lb);
+var Nb = {};
+e.forEach(function (Rb) {
+var Sb = Z(Wa, Rb), Tb = [];
+Tb.push({ zona: "cpe médio", s0: 0, s1: j(Math.min(Db.e, Sb), 6) });
+Tb.push({ zona: "cpe médio", s0: j(Math.max(0, Sb - Db.e), 6), s1: Sb });
+Nb[Rb] = Tb.map(function (Ub) { var Vb = Db.c.cpeMedio - Mb; return { zona: Ub.zona, s0: Ub.s0, s1: Ub.s1, cpe: Db.c.cpeMedio, cpi: Mb, coef: j(Vb, 4), p: j(qb * Vb, 4), pVedacao: j(tb * Vb, 4) }; });
+});
+Qa.zonas = {
+paredes: {}, cobertura: {},
+locais: { paredes: Nb, cobertura: Ib.map(function (Rb) { var Sb = Rb.cpe - Mb; return { zona: Rb.zona, x0: Rb.x0, x1: Rb.x1, z0: Rb.z0, z1: Rb.z1, cpe: Rb.cpe, cpi: Mb, coef: j(Sb, 4), p: j(qb * Sb, 4), pVedacao: j(tb * Sb, 4) }; }),
+regra: "cpe médio só para vedações, suas fixações e estrutura secundária (6.1.2), com q da classe A (6.1.3); onde duas zonas locais se sobrepõem vale a mais negativa; p com o cpi mais desfavorável (" + m(Mb, 2) + ")" },
+medidas: { A1: Db.x1, C1: Db.x2, faixaParedes: Db.e, y: Gb.y, y1: Gb.y1 }
+};
+f.forEach(function (Rb) { Qa.zonas.paredes[Rb] = Eb[Rb].zonas; Qa.zonas.cobertura[Rb] = Hb[Rb]; });
+var Ob = {};
+f.forEach(function (Rb) { Ob[Rb] = Ba(Wa, Rb, kb[Rb].q); });
+[0, 90].forEach(function (Rb) {
+var Sb = Ob[Rb]; if (!Sb) return;
+Sa({ passo: "Força de atrito — vento " + (Rb === 0 ? "0°/180°" : "90°/270°"), formula: Sb.formula + " (só quando l2/h ou l2/l1 > 4)",
+valores: "l1 = " + k(Sb.l1) + " m; l2 = " + k(Sb.l2) + " m; h = " + k(Sb.h) + " m; Cf = " + l(Sb.cf, 2) + " (" + H[Sb.nervuras].desc + (Wa.nervurasInformadas ? "" : " — adotado por falta de informação, a favor da segurança") + ", linha " + H[Sb.nervuras].l + "); q = " + k(kb[Rb].q, 4) + " kN/m²",
+resultado: "telhado " + k(Sb.telhado, 2) + " kN + paredes " + k(Sb.paredes, 2) + " kN = " + k(Sb.total, 2) + " kN (a partir de " + k(Sb.l2 - (Sb.fim - Sb.inicio)) + " m da borda de barlavento)", unidade: "", referencia: Sb.referencia });
+});
+var Pb = [];
+Cb.forEach(function (Rb) {
+var Sb = kb[Rb], Tb = [];
+Kb.filter(function (Vb) { return Vb.direcao === Rb; }).forEach(function (Vb) {
+var Wb = Tb.filter(function (Yb) { return Math.abs(Yb.valor - Vb.valor) < 1e-9; })[0];
+var Xb = "[" + Vb.cenarioNome + "] " + Vb.motivo;
+if (Wb) { if (Wb.motivos.indexOf(Xb) < 0) Wb.motivos.push(Xb); } else Tb.push({ valor: Vb.valor, motivos: [Xb] });
+});
+Tb.sort(function (Vb, Wb) { return Vb.valor - Wb.valor; });
+if (Kb.envoltoriaPortao && Tb.length > 2) {
+var Ub = Tb.slice(1, Tb.length - 1);
+Tb[Tb.length - 1].motivos.push("cpi intermediários desta direção (" + Ub.map(function (Vb) { return m(Vb.valor, 2); }).join("; ") + ") ficam entre os extremos (pressão linear em cpi) — não geram caso próprio");
+Tb = [Tb[0], Tb[Tb.length - 1]];
+}
+Tb.forEach(function (Vb) {
+var Wb = { id: "V" + Rb + "_cpi" + p(Vb.valor), nome: "Vento " + Rb + "° — Cpi = " + m(Vb.valor, 2), direcao: Rb, cpi: j(Vb.valor, 4), cpiMotivo: Vb.motivos,
+q: j(Sb.q, 6), classe: Sb.classe, coef: { paredes: {}, cobertura: {} }, pressao: { paredes: {}, cobertura: [] } };
+e.forEach(function (Xb) {
+Wb.pressao.paredes[Xb] = Eb[Rb].zonas[Xb].map(function (Yb) { var Zb = Yb.cpe - Vb.valor; Wb.coef.paredes[Yb.zona] = j(Zb, 4); return { zona: Yb.zona, s0: Yb.s0, s1: Yb.s1, cpe: Yb.cpe, coef: j(Zb, 4), p: j(Sb.q * Zb, 4) }; });
+});
+Hb[Rb].forEach(function (Xb) {
+var Yb = Xb.cpe - Vb.valor; Wb.coef.cobertura[Xb.zona] = j(Yb, 4);
+Wb.pressao.cobertura.push({ zona: Xb.zona, agua: Xb.agua, x0: Xb.x0, x1: Xb.x1, z0: Xb.z0, z1: Xb.z1, cpe: Xb.cpe, coef: j(Yb, 4), p: j(Sb.q * Yb, 4) });
+});
+if (Ob[Rb]) Wb.atrito = Ob[Rb];
+Pb.push(Wb);
+});
+});
+Qa.casos = Pb;
+if (Pa.obliquos) { var Qb = Ja(Qa, Pa); Qa.casos = Pb.concat(Qb.casos); Qb.avisos.forEach(Ta); Pb = Qa.casos; }
+Sa({ passo: "Casos de vento", formula: "p = q·(Cpe − Cpi) por zona (positivo empurra a face para dentro / a cobertura para baixo)",
+valores: Pb.map(function (Rb) { return Rb.id; }).join(", ") + (Cb.length < 4 ? " — " + Qa.simetria.nota : ""),
+resultado: Pb.length, unidade: "casos", referencia: s("4.2.1", "linhas 471–493") });
+return Ga(Qa);
+}
+function Ea(Oa, Pa, Qa, Ra, Sa, Ta) {
+if (Qa.tabela === 5) {
+var Ua = Qa.bloco, Va = Qa.info, Wa = [];
+["EF", "GH", "EG", "FH"].forEach(function (_a) { var $a = Va[_a]; if ($a.interpolado) Wa.push(_a + ": " + n($a.v0) + " (θ = " + $a.th0 + "°) e " + n($a.v1) + " (θ = " + $a.th1 + "°)"); });
+Sa("Tabela 5", "PDF p. 15 (imagem); título linha 1764; notas 1752–1763");
+Ra({ passo: "Coeficientes externos do telhado (duas águas)", formula: "h/b e θ → bloco e linha da Tabela 5" + (Wa.length ? "; θ entre linhas: interpolação linear (a tabela não traz regra para θ; adotada a interpolação)" : ""),
+valores: "h/b = " + k(Pa.h) + "/" + k(Pa.b) + " = " + k(Qa.hb, 3) + " → bloco \"" + Ua.rot + "\"; θ = " + l(Pa.th, 2) + "°" + (Wa.length ? " — " + Wa.join("; ") : ""),
+resultado: "α 90°: EF = " + n(Qa.c.EF, 3) + "; GH = " + n(Qa.c.GH, 3) + " | α 0°: EG = " + n(Qa.c.EG, 3) + "; FH = " + n(Qa.c.FH, 3) + "; IJ = " + n(Qa.c.IJ, 3),
+unidade: "", referencia: s("6.1 / Tabela 5", "PDF p. 15"), interpolado: Wa.length > 0 });
+Ra({ passo: "I e J com vento a 0°", formula: "nota d da Tabela 5: a/b = 1 → igual a F e H; a/b ≥ 2 → −0,2; interpolar",
+valores: "a/b = " + k(Qa.ab, 3), resultado: j(Qa.c.IJ, 4), unidade: "", referencia: s("Tabela 5, nota d", "linhas 1760–1763"), interpolado: Qa.ijInterpolado });
+var Xa = [];
+[["oitao", "faixa do oitão"], ["beiral1", "beiral junto ao oitão"], ["beiral2", "beiral, trecho central"], ["cumeeira", "cumeeira"]].forEach(function (_a) {
+var $a = Qa.loc[_a[0]];
+Xa.push(_a[1] + ": " + ($a ? n($a.v, 3) + ($a.interpolado ? " (interpolado)" : "") + ($a.mantido ? " (θ entre " + $a.thCheio + "° e " + $a.thVazio + "°, célula vizinha em branco — mantido o valor de " + $a.thCheio + "°, a favor da segurança)" : "") : "sem cpe médio (célula em branco)"));
+if ($a && $a.mantido) Ta("Tabela 5, cpe médio \"" + _a[1] + "\": θ entre uma célula cheia e uma em branco — mantido o valor de " + $a.thCheio + "° (a favor da segurança)");
+});
+Ra({ passo: "cpe médio do telhado (zonas de borda)", formula: "y = h ou 0,15·b (o menor); faixa EG = b/3 ou a/4 (o maior), porém ≤ 2h",
+valores: "y = min(" + k(Pa.h) + "; 0,15 × " + k(Pa.b) + ") = " + k(Qa.y) + " m; b/3 ou a/4 = " + k(Qa.y1) + " m — " + Xa.join("; "),
+resultado: Xa.join("; "), unidade: "", referencia: s("Tabela 5 (figura) e 6.1.2", "PDF p. 15; linhas 1383–1392") });
+Ta("beiral: a face inferior do beiral tem o mesmo Ce da parede correspondente (Tabela 5, nota a); a Tabela 5 vale para beiral até 0,1·b (Detalhe 1)");
+} else {
+Sa("Tabela 6", "PDF p. 16 (imagem); título linhas 1772–1773; notas 1774–1779");
+var Ya = na(Pa, 90);
+Ra({ passo: "Coeficientes externos do telhado (uma água)", formula: "θ → linha da Tabela 6 (h/b < 2); H = metade do beiral alto, L = metade do beiral baixo",
+valores: "h/b = " + k(Pa.h) + "/" + k(Pa.b) + " = " + k(Qa.hb, 3) + "; θ = " + l(Pa.th, 2) + "°" + (Qa.thUsado !== Pa.th ? " (usado " + Qa.thUsado + "°)" : "") + "; beiral alto na " + Pa.ladoAlto,
+resultado: "vento chegando pelo lado alto (α 90°): H = " + n(Qa.c.H90, 3) + ", L = " + n(Qa.c.L90, 3) + " | pelo lado baixo (α −90°): H = " + n(Qa.c.Hm90, 3) + ", L = " + n(Qa.c.Lm90, 3) +
+" | α 0°: (A) = " + n(Qa.c.A0, 3) + ", (B) = " + n(Qa.c.B0, 3) + ", I/J = " + n(Qa.c.IJ, 3) + " — o vento 90° chega pelo lado " + (Ya ? "alto" : "baixo"),
+unidade: "", referencia: s("6.1 / Tabela 6", "PDF p. 16"), interpolado: Object.keys(Qa.info).some(function (_a) { return Qa.info[_a].interpolado; }) });
+Ra({ passo: "I e J com vento a 0° (uma água)", formula: "nota da Tabela 6: a/b = 1 → \"mesmo valor das partes H e L\" (adotado o valor (B), a faixa vizinha); a/b = 2 → −0,2; interpolar",
+valores: "a/b = " + k(Qa.ab, 3), resultado: j(Qa.c.IJ, 4), unidade: "", referencia: s("Tabela 6, nota", "linhas 1777–1779"), interpolado: Qa.ijInterpolado });
+var Za = Object.keys(Qa.loc).map(function (_a) { var $a = Qa.loc[_a]; return _a + " = " + ($a ? n($a.v, 3) : "—"); });
+Ra({ passo: "cpe médio do telhado de uma água", formula: "y = h ou 0,15·b (o menor); H1/L1 até a distância b do oitão; H2/L2 de b até a/2",
+valores: "y = " + k(Qa.y) + " m", resultado: Za.join("; "), unidade: "", referencia: s("Tabela 6 (figura)", "PDF p. 16") });
+Ta("Tabela 6: o vento oblíquo (45° e −45°) tem valores próprios para os quadrantes de barlavento, às vezes mais severos que 90°/−90° — o motor não monta esses casos (valores em cpe.coberturaObliquo)");
+}
+}
+function Fa(Oa, Pa, Qa, Ra, Sa, Ta, Ua, Va, Wa, Xa) {
+var Ya = Pa.b, Za = Pa.tg, _a = Pa.a, $a = Pa.b, ab = $a / 2;
+var bb = Pa.cob === "uma-agua" ? (Za >= 0 && Za <= 0.7 && Pa.h >= 0.5 * Ya) : (Za >= 0.07 && Za <= 0.6 && Pa.h >= 0.5 * Ya);
+var cb = Pa.cob === "uma-agua" ? "0 ≤ tg θ ≤ 0,7 e h ≥ 0,5·l2" : "0,07 ≤ tg θ ≤ 0,6 e h ≥ 0,5·l2";
+Wa({ passo: "Cobertura isolada — campo das Tabelas 17/18", formula: cb + " (h = altura livre até a aresta horizontal mais baixa; l2 = profundidade da cobertura)",
+valores: "tg θ = " + k(Za, 4) + "; h = " + k(Pa.h) + " m; 0,5·l2 = 0,5 × " + k(Ya) + " = " + k(0.5 * Ya) + " m",
+resultado: bb ? "atende 8.2.3" : "não atende 8.2.3 → 8.2.4", unidade: "", referencia: s("8.2.3", "linhas 2519–2529") });
+Oa.cpi = []; Oa.cpe = { paredes: {}, cobertura: {}, locais: { vedacao: [2.0, -2.0] }, fonte: "" };
+Oa.zonas = { paredes: {}, cobertura: {}, locais: { paredes: {}, cobertura: [], regra: "cada elemento de vedação com cp = ±2,0 (8.2.10)" }, medidas: {} };
+var db = [];
+function eb(ib) { return Qa[ib].q; }
+if (bb) {
+Xa(Pa.cob === "uma-agua" ? "Tabela 17" : "Tabela 18", "PDF p. 34 (imagem); 8.2, linhas 2501–2572");
+Ra.forEach(function (ib) {
+if (ib === 0 || ib === 180) {
+var jb = Oa._coefAtrito || 0.05, kb = jb * eb(ib) * _a * $a;
+db.push({ id: "V" + ib + "_atrito", nome: "Vento " + ib + "° — atrito na cobertura (8.2.5)", direcao: ib, cpi: null, q: j(eb(ib), 6), coef: { paredes: {}, cobertura: {} },
+pressao: { paredes: {}, cobertura: [] },
+atrito: { coef: jb, porArea: j(jb * eb(ib), 6), total: j(kb, 4), eixo: "z", sentido: ib === 0 ? "+z" : "−z", formula: "Fat = " + k(jb, jb < 0.1 ? 2 : 1) + "·q·a·b", referencia: s("8.2.5", "linhas 2537–2543") } });
+return;
+}
+var lb = ib === 90 ? 0 : $a;
+if (Pa.cob === "uma-agua") {
+var mb = na(Pa, ib);
+[[1, E.c1(Za)], [2, E.c2(Za)]].forEach(function (nb) {
+var ob = nb[1]; if (!ob) return;
+var pb = (nb[0] === 1) === mb ? -1 : 1;
+var qb = pb * ob.barl, rb = pb * ob.sota;
+var sb = lb === 0 ? qb : rb, tb = lb === 0 ? rb : qb;
+db.push({ id: "V" + ib + "_c" + nb[0], nome: "Vento " + ib + "° — " + nb[0] + "º carregamento (Tabela 17)", direcao: ib, cpi: null, q: j(eb(ib), 6),
+coef: { paredes: {}, cobertura: { cobertura: j((sb + tb) / 2, 4) } },
+pressao: { paredes: {}, cobertura: [{ zona: "cobertura", agua: "água única", x0: 0, x1: $a, z0: 0, z1: _a, variacao: "linear em x", coef0: j(sb, 4), coef1: j(tb, 4), p0: j(eb(ib) * sb, 4), p1: j(eb(ib) * tb, 4), coef: j((sb + tb) / 2, 4), p: j(eb(ib) * (sb + tb) / 2, 4) }] },
+nota: "coeficiente líquido (as duas faces), " + (pb < 0 ? "para cima" : "para baixo") + "; " + n(ob.barl).replace("+", "") + " no bordo de barlavento e " + n(ob.sota).replace("+", "") + " no de sotavento, variação linear; vento chegando pelo lado " + (mb ? "alto" : "baixo") });
+});
+} else {
+[[1, F.c1(Za)], [2, F.c2(Za)]].forEach(function (nb) {
+var ob = nb[1];
+var pb = ib === 90;
+var qb = [{ zona: "cpb", agua: pb ? "esquerda" : "direita", x0: pb ? 0 : ab, x1: pb ? ab : $a, v: ob.cpb },
+{ zona: "cps", agua: pb ? "direita" : "esquerda", x0: pb ? ab : 0, x1: pb ? $a : ab, v: ob.cps }];
+db.push({ id: "V" + ib + "_c" + nb[0], nome: "Vento " + ib + "° — " + nb[0] + "º carregamento (Tabela 18)", direcao: ib, cpi: null, q: j(eb(ib), 6),
+coef: { paredes: {}, cobertura: { cpb: j(ob.cpb, 4), cps: j(ob.cps, 4) } },
+pressao: { paredes: {}, cobertura: qb.map(function (rb) { return { zona: rb.zona, agua: rb.agua, x0: rb.x0, x1: rb.x1, z0: 0, z1: _a, coef: j(rb.v, 4), p: j(eb(ib) * rb.v, 4) }; }) },
+nota: "coeficientes líquidos (as duas faces); positivo = para baixo" });
+});
+}
+});
+if (Pa.cob === "uma-agua") {
+Wa({ passo: "Coeficientes da cobertura isolada de uma água", formula: "Tabela 17: 1º carregamento 2,0 (barlavento) → tg θ (sotavento); 2º " + (Za <= 0.2 ? "2,0 → tg θ" : (Za <= 0.3 ? "(6 − 20·tg θ) → (0,6 − 2·tg θ)" : "não existe para tg θ > 0,3")),
+valores: "tg θ = " + k(Za, 4), resultado: "1º: 2,0 e " + k(Za, 3) + (E.c2(Za) ? "; 2º: " + k(E.c2(Za).barl, 3) + " e " + k(E.c2(Za).sota, 3) : ""), unidade: "", referencia: s("8.2 / Tabela 17", "PDF p. 34") });
+} else {
+var fb = F.c1(Za), gb = F.c2(Za);
+Wa({ passo: "Coeficientes da cobertura isolada de duas águas", formula: Za <= 0.4 ? "1º: cpb = 2,4 tg θ + 0,6; cps = 3,0 tg θ − 0,5 | 2º: cpb = 0,6 tg θ − 0,74; cps = −1,0" : "1º: cpb = 2,4 tg θ + 0,6 ≤ 2,0; cps = +0,7 | 2º: cpb = 6,5 tg θ − 3,1; cps = 5,0 tg θ − 3,0",
+valores: "tg θ = " + k(Za, 4), resultado: "1º: cpb = " + n(fb.cpb, 3) + ", cps = " + n(fb.cps, 3) + " | 2º: cpb = " + n(gb.cpb, 3) + ", cps = " + n(gb.cps, 3), unidade: "", referencia: s("8.2 / Tabela 18", "PDF p. 34") });
+}
+}
+if (!bb || Pa.obstrucoes) {
+Ua(!bb ? "cobertura isolada fora de 8.2.3 (" + cb + "): calculada como edificação fechada de mesma cobertura com cpi = +0,8 e −0,3 (8.2.4), na cobertura toda"
+: "obstruções sob a cobertura: acrescentados os casos de 8.2.4 (edificação fechada de mesma cobertura, cpi = +0,8 e −0,3)");
+var hb = Pa.cob === "duas-aguas" ? ia(Pa) : la(Pa);
+if (hb.erro) { Va(hb.erro); }
+else {
+hb.avisos.forEach(Ua);
+Ea(Oa, Pa, hb, Wa, Xa, Ua);
+Ra.forEach(function (ib) {
+var jb = Pa.cob === "duas-aguas" ? ja(Pa, hb, ib) : oa(Pa, hb, ib);
+Oa.zonas.cobertura[ib] = jb;
+var kb = {}; jb.forEach(function (lb) { kb[lb.zona] = lb.cpe; }); Oa.cpe.cobertura[ib] = kb;
+[[0.8, "obstrução na borda de sotavento"], [-0.3, "obstrução na borda de barlavento"]].forEach(function (lb) {
+Oa.cpi.push({ direcao: ib, valor: lb[0], cenario: "8.2.4", cenarioNome: "cobertura isolada com obstrução", item: "8.2.4", motivo: lb[1] + ": cpi = " + n(lb[0], 1), referencia: s("8.2.4", "linhas 2530–2536") });
+var mb = { id: "V" + ib + "_cpi" + p(lb[0]), nome: "Vento " + ib + "° — 8.2.4, cpi = " + n(lb[0], 1), direcao: ib, cpi: lb[0], cpiMotivo: [lb[1]], q: j(eb(ib), 6), coef: { paredes: {}, cobertura: {} }, pressao: { paredes: {}, cobertura: [] } };
+jb.forEach(function (nb) { var ob = nb.cpe - lb[0]; mb.coef.cobertura[nb.zona] = j(ob, 4); mb.pressao.cobertura.push({ zona: nb.zona, agua: nb.agua, x0: nb.x0, x1: nb.x1, z0: nb.z0, z1: nb.z1, cpe: nb.cpe, coef: j(ob, 4), p: j(eb(ib) * ob, 4) }); });
+db.push(mb);
+});
+});
+Oa.zonas.medidas = { y: hb.y, y1: hb.y1 };
+}
+}
+Oa.casos = db;
+Oa.cpe.fonte = (bb ? (Pa.cob === "uma-agua" ? "Tabela 17" : "Tabela 18") + " (PDF p. 34)" : "") + (!bb || Pa.obstrucoes ? (bb ? " e " : "") + (Pa.cob === "duas-aguas" ? "Tabela 5 (PDF p. 15)" : "Tabela 6 (PDF p. 16)") + " com 8.2.4" : "") + " — " + c;
+Oa.zonas.locais.vedacao = { cp: 2.0, p: j(Ta * 2.0, 4), pEstruturaSecundaria: j(Sa * 2.0, 4), sinal: "±" };
+Wa({ passo: "Vedações da cobertura isolada", formula: "cada elemento de vedação: cp = ±2,0", valores: "q (vedações) = " + k(Ta, 4) + " kN/m²",
+resultado: "± " + k(Ta * 2, 4), unidade: "kN/m²", referencia: s("8.2.10", "linhas 2571–2572") });
+Wa({ passo: "Casos de vento (cobertura isolada)", formula: bb ? "vento perpendicular à geratriz: Tabelas 17/18 (dois carregamentos independentes, 8.2.2); paralelo: atrito 8.2.5" : "8.2.4",
+valores: db.map(function (ib) { return ib.id; }).join(", "), resultado: db.length, unidade: "casos", referencia: s("8.2", "linhas 2501–2572") });
+}
+function Ga(Oa) {
+Oa.tabelasUsadas.forEach(function (Pa) { Pa.edicao = Pa.norma === "NBR 6123:2023" ? "2023" : c; });
+if (!Oa.casos) Oa.casos = [];
+return Oa;
+}
+var Ha = 0.8;
+var Ia = 0.8;
+function Ja(Oa, Pa) {
+Pa = Pa || {};
+var Qa = [], Ra = [], Sa = Oa.casos || [];
+var Ta = Oa.geometria && Oa.geometria.ladoAlto === "direita";
+var Ua = Pa.mapaObliquo || (Ta ? { "45": "-45", "135": "-45", "225": "45", "315": "45" } : { "45": "45", "135": "45", "225": "-45", "315": "-45" });
+function Va($a) {
+var ab = Sa.filter(function (bb) { return bb.direcao === $a && !bb.obliquo && bb.cpi != null; });
+ab.sort(function (bb, cb) { return Math.abs(bb.cpi) - Math.abs(cb.cpi); });
+return ab[0] || null;
+}
+var Wa = [0, 90, 180, 270].every(function ($a) { return Va($a); });
+if (!Wa) { Qa.push("vento oblíquo: faltam os casos ortogonais das 4 direções (use todasDirecoes:true) — oblíquos não montados"); return { casos: Ra, avisos: Qa }; }
+var Xa;
+function Ya($a) {
+if (Oa.cpe && Oa.cpe.coberturaObliquo && Oa.cpe.coberturaObliquo[$a]) { var ab = Oa.cpe.coberturaObliquo[$a]; return Math.min(ab.H, ab.L); }
+return null;
+}
+var Za = !(Oa.cpe && Oa.cpe.coberturaObliquo);
+if (Za && !Pa.envoltoriaDuasAguas) {
+Qa.push("vento oblíquo na cobertura de duas águas: a Tabela 5 não traz valores oblíquos — caso NÃO montado (opcoes.envoltoriaDuasAguas:true adota o cpe mais severo das 4 direções, envoltória fora de tabela)");
+return { casos: Ra, avisos: Qa };
+}
+var _a = null;
+if (Za) {
+_a = 0; [0, 90, 180, 270].forEach(function ($a) { var ab = Oa.cpe.cobertura[$a] || {}; Object.keys(ab).forEach(function (bb) { if (typeof ab[bb] === "number" && ab[bb] < _a) _a = ab[bb]; }); });
+Qa.push("vento oblíquo na cobertura de duas águas: ENVOLTÓRIA do cpe mais severo das 4 direções ortogonais (" + _a + ") — adoção, não valor da Tabela 5");
+}
+[[45, 0, 90], [135, 90, 180], [225, 180, 270], [315, 270, 0]].forEach(function ($a) {
+var ab = $a[0], bb = Va($a[1]), cb = Va($a[2]);
+var db = Za ? _a : Ya(Ua[String(ab)]);
+if (db == null) { Qa.push("vento oblíquo " + ab + "°: sem cpe na Tabela 6 — não montado"); return; }
+var eb = Math.max(bb.q, cb.q), fb = {};
+["frente", "fundo", "esquerda", "direita"].forEach(function (gb) {
+var hb = bb.pressao.paredes[gb] || [], ib = cb.pressao.paredes[gb] || [];
+var jb = []; hb.concat(ib).forEach(function (ob) { jb.push(ob.s0, ob.s1); });
+jb.sort(function (ob, pb) { return ob - pb; }); jb = jb.filter(function (ob, pb) { return pb === 0 || ob - jb[pb - 1] > 1e-9; });
+function kb(ob, pb) { for (var qb = 0; qb < ob.length; qb++) if (pb >= ob[qb].s0 - 1e-6 && pb <= ob[qb].s1 + 1e-6) return ob[qb].p; return 0; }
+var lb = [];
+for (var mb = 0; mb + 1 < jb.length; mb++) { var nb = (jb[mb] + jb[mb + 1]) / 2; lb.push({ zona: "obliquo", s0: jb[mb], s1: jb[mb + 1], p: 0.707 * (kb(hb, nb) + kb(ib, nb)) }); }
+fb[gb] = lb;
+});
+Ra.push({ id: "V" + ab + "_obliquo", nome: "Vento " + ab + "° oblíquo (cpi 0)", direcao: ab, obliquo: true, cpi: 0, q: eb, barlavento: [$a[1], $a[2]],
+coef: { cobertura: { obliquo: db } }, cpeCobertura: db,
+pressao: { paredes: fb, cobertura: [{ zona: "obliquo", agua: 1, x0: 0, x1: 1e9, z0: 0, z1: 1e9, cpe: db, coef: db, p: eb * db }] },
+fonte: Za ? "envoltória adotada (Tabela 5 sem oblíquo)" : "Tabela 6, cpe.coberturaObliquo (cpe mais severo de H e L); paredes 0,707 × soma dos ortogonais" });
+});
+return { casos: Ra, avisos: Qa };
+}
+function Ka(Oa, Pa, Qa, Ra) { return Qa ? Oa - (Ra == null ? Ha : Ra) * Pa : Oa; }
+function La(Oa, Pa) {
+var Qa = Pa == null ? Ia : Pa;
+return { id: "DCPI", tipo: "E", nome: "abertura dominante (Δcpi +" + String(Qa).replace(".", ",") + ")", dcpi: Qa, q: Oa, p: Qa * Oa,
+nota: "combinação excepcional: G 1,0 + vento (cpi 0) 1,0 + este caso 1,0 (NBR 8681); NBR 6123 6.2.5" };
+}
+function Ma(Oa, Pa) {
+var Qa = 0;
+if (Oa && Oa.cpe && Oa.cpe.paredes) Object.keys(Oa.cpe.paredes).forEach(function (Sa) { var Ta = Oa.cpe.paredes[Sa]; Object.keys(Ta).forEach(function (Ua) { if (typeof Ta[Ua] === "number" && Ta[Ua] < Qa) Qa = Ta[Ua]; }); });
+if (!(Qa < 0)) return null;
+var Ra = -Qa;
+return { id: "DCPIS", tipo: "E", nome: "abertura dominante em face de sucção (cpi " + String(Qa).replace(".", ",") + ")", dcpi: Ra, cpi: Qa, q: Pa, p: Ra * Pa,
+nota: "combinação excepcional: G 1,0 + vento (cpi 0) 1,0 + este caso 1,0; NBR 6123 6.2.5 — cpi = Ce da zona de sucção onde a abertura se encontra (adotado o mais negativo das paredes)" };
+}
+var Na = {
+casoAberturaDominanteSuccao: Ma,
+calcular: Da, casosObliquos: Ja, pressaoBeiral: Ka, casoAberturaDominante: La,
+COEF_BEIRAL_BAIXO: Ha, DELTA_CPI_DOMINANTE: Ia,
+fatorS1: L, fatorS2: N, fatorS3: P, avisoS3: R, opcoesS3: S, textoEdicoes: T, s2Tabela2: O, classePorDimensao: M,
+cpiAnexoD: sa, cpiBarlavento: qa, cpiSuccao: ra,
+TABELAS: { TAB1: v, TAB2: w, TAB3: x, TAB3_23: A, TAB4: B, TAB5: C, TAB6: D, T17: E, T18: F, CPI: G, CF: H },
+_interno: { cpeParedesTab4: da, zonasParedes: ea, cpeTelhado5: ia, cpeTelhado6: la,
+zonasTelhado5: ja, zonasTelhado6: oa, locaisTelhado5: ka, locaisTelhado6: pa,
+emTheta: J, localEmTheta: K, lerGeometria: ba },
+NORMA: b, EDICAO: c
+};
+a.AcoVento = Na;
+if (typeof module !== "undefined" && module.exports) module.exports = Na;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

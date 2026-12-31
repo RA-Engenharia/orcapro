@@ -1,270 +1,221 @@
-/* =====================================================================
- * icarentorno.js — O ENTORNO DA OBRA PELO MAPA (ESPEC §II.10.8). Motor PURO, sem rede e sem DOM.
- * Entra a resposta do /ia/geo/entorno (OpenStreetMap pelo Overpass, já filtrada no servidor) e a georreferência do
- * modelo ({ lat, lon, x0, y0, norte } — js/icargeo.js); sai, em METROS DO MODELO:
- *  - propostas no MESMO formato das da planta (js/icarplanta.js volumetria): edificação, muro, água — a tela aceita,
- *    ajusta a altura ou descarta do mesmo jeito, e o aceito vira p.entorno (obstáculo do caminho e do agente);
- *  - redes: trechos de linha elétrica para a tela pedir a ALTURA (o mapa não tem) e conferir a tensão;
- *  - ruas e áreas verdes: só para desenhar e avisar (gramado = solo de patola a conferir).
- *
- * ⚠ ALTURA NUNCA INVENTADA. Ordem: tag height do mapa (medida) → building:levels × alturaPav_m (premissa, ESTIMADA)
- *   → alturaPadrao_m (premissa, ESTIMADA). Linha elétrica sem altura no mapa fica SEM altura: a tela não deixa aceitar
- *   sem a pessoa informar — uma rede desenhada a 0 m some do caminho do içamento e a zona da NR-10 fica errada.
- * ⚠ TENSÃO: só a tag voltage do mapa (em volts; "13800;220" = a MAIOR). Sem ela, kV = null e a tela pede: sem tensão
- *   não há raio da NR-10, e chutar a faixa baixa encolheria a zona de risco.
- * ⚠ O prédio do mapa SOBRE o terreno da obra pode ser a casa que está sendo demolida ou a própria obra mapeada:
- *   vem marcado (sobreModelo) e fora do "aceitar todas".
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var PREMISSAS = {
-    alturaPav_m: 3.0,           // 1 pavimento = 3,00 m (a mesma premissa da planta)
-    alturaPadrao_m: 3.0,        // edificação sem altura nem pavimentos no mapa (ESTIMADA)
-    alturaMuroPadrao_m: 2.0,    // muro sem altura no mapa (ESTIMADA)
-    espessuraMuro_m: 0.20,      // o mapa traz o muro como LINHA: vira faixa desta espessura
-    larguraCorrego_m: 3.0,      // córrego/vala sem width no mapa (ESTIMADA) — só para o caminhão não estacionar em cima
-    larguraRio_m: 15.0,         // rio sem width no mapa (ESTIMADA)
-    larguraFaixa_m: 3.5,        // faixa de rua (lanes × isto quando não há width)
-    areaMinEdif_m2: 4,          // abaixo disto é abrigo de medidor, guarita mapeada como ponto…
-    maxPropostas: 300,          // o mesmo teto do p.entorno do plano
-    arvorePorM2: 60,            // DECORATIVO: 1 árvore a cada 60 m² de praça/gramado (só aparência — nunca obstáculo)
-    maxArvores: 300
-  };
-  function prem(p) { var o = {}, k; for (k in PREMISSAS) o[k] = PREMISSAS[k]; if (p) for (k in p) if (p[k] != null && p[k] !== "") o[k] = +p[k]; return o; }
-  function br(v, c) { var x = +v; if (!isFinite(x)) return "—"; var f = Math.pow(10, c == null ? 2 : c); return String(Math.round(x * f) / f).replace(".", ","); }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-
-  /* "12", "12 m", "12.5m", "12,5" → 12.5; "40'" (pés) → 12,19; o resto (texto, faixa) → null */
-  function metros(v) {
-    if (v == null) return null;
-    var s = String(v).trim().toLowerCase().replace(",", "."), m;
-    if ((m = /^(\d+(?:\.\d+)?)\s*(?:m|meters?|metros?)?$/.exec(s))) return +m[1];
-    if ((m = /^(\d+(?:\.\d+)?)\s*(?:'|ft|feet)$/.exec(s))) return +m[1] * 0.3048;
-    return null;
-  }
-  /* voltage do OSM: volts, vários circuitos separados por ";" → a MAIOR, em kV */
-  function kVdo(tag) {
-    if (tag == null || tag === "") return null;
-    var vs = String(tag).split(/[;,]/).map(function (x) { return +String(x).trim(); }).filter(function (x) { return x > 0 && isFinite(x); });
-    if (!vs.length) return null;
-    return Math.max.apply(null, vs) / 1000;
-  }
-
-  function area(pol) { var a = 0; for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) a += (pol[j][0] * pol[i][1] - pol[i][0] * pol[j][1]); return a / 2; }
-  function dentro(pt, pol) {
-    var c = false; for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) {
-      var xi = pol[i][0], yi = pol[i][1], xj = pol[j][0], yj = pol[j][1];
-      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c;
-    }
-    return c;
-  }
-  function distSeg(px, py, ax, ay, bx, by) { var dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l)) : 0, ex = ax + t * dx - px, ey = ay + t * dy - py; return Math.sqrt(ex * ex + ey * ey); }
-  function distLinha(pt, pts, fechada) { var m = Infinity, n = pts.length; for (var i = fechada ? 0 : 1, j = fechada ? n - 1 : 0; i < n; j = i++) m = Math.min(m, distSeg(pt[0], pt[1], pts[j][0], pts[j][1], pts[i][0], pts[i][1])); return m; }
-  /* polígono × caixa (retângulo alinhado): algum vértice dentro, algum canto da caixa dentro do polígono, ou aresta cruzando */
-  function tocaCaixa(pol, cx) {
-    if (!cx) return false;
-    var x0 = cx.min[0], y0 = cx.min[1], x1 = cx.max[0], y1 = cx.max[1], i;
-    for (i = 0; i < pol.length; i++) if (pol[i][0] >= x0 && pol[i][0] <= x1 && pol[i][1] >= y0 && pol[i][1] <= y1) return true;
-    var cantos = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-    for (i = 0; i < 4; i++) if (dentro(cantos[i], pol)) return true;
-    for (var a = 0, b = pol.length - 1; a < pol.length; b = a++) for (var k = 0, m = 3; k < 4; m = k++) if (cruza(pol[b], pol[a], cantos[m], cantos[k])) return true;
-    return false;
-  }
-  function cruza(p, q, r, s) {
-    function o(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
-    var d1 = o(r, s, p), d2 = o(r, s, q), d3 = o(p, q, r), d4 = o(p, q, s);
-    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
-  }
-  /* linha → faixa fechada de largura w (offset dos dois lados com a normal média no vértice; esquina limitada a 2× para não estourar) */
-  function faixa(pts, w) {
-    var n = pts.length, esq = [], dir = [], h = w / 2;
-    for (var i = 0; i < n; i++) {
-      var a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy) || 1;
-      var nx = -dy / l, ny = dx / l, f = 1;
-      if (i > 0 && i < n - 1) {
-        var ux = pts[i][0] - pts[i - 1][0], uy = pts[i][1] - pts[i - 1][1], lu = Math.sqrt(ux * ux + uy * uy) || 1, cs = (nx * -uy / lu + ny * ux / lu);
-        f = cs > 0.5 ? 1 / cs : 2;
-      }
-      esq.push([r3(pts[i][0] + nx * h * f), r3(pts[i][1] + ny * h * f)]); dir.push([r3(pts[i][0] - nx * h * f), r3(pts[i][1] - ny * h * f)]);
-    }
-    return esq.concat(dir.reverse());
-  }
-  function comprimento(pts) { var c = 0; for (var i = 1; i < pts.length; i++) { var dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1]; c += Math.sqrt(dx * dx + dy * dy); } return c; }
-
-  /* resp = { elementos:[{ id, tags, g:[[lat,lon],…] } | { id, tags, p:[lat,lon] }], atribuicao }
-     geo  = { lat, lon, x0, y0, norte } (js/icargeo.js paraMotor)
-     opts = { premissas, caixaModelo:{min:[x,y],max:[x,y]}, raio (m, a partir de x0,y0), jaAceitos:['osm:w1',…] } */
-  function propostas(resp, geo, opts) {
-    opts = opts || {};
-    var G = global.IcarGeo; if (!G || !G.paraMotor) return { ok: false, motivo: "falta js/icargeo.js" };
-    if (!geo || !isFinite(+geo.lat) || !isFinite(+geo.lon)) return { ok: false, motivo: "a obra ainda não está no mapa: informe a localização antes de buscar o entorno" };
-    var pp = prem(opts.premissas), els = (resp && resp.elementos) || [], ja = {};
-    (opts.jaAceitos || []).forEach(function (k) { ja[k] = true; });
-    var o0 = [+geo.x0 || 0, +geo.y0 || 0], raio = +opts.raio > 0 ? +opts.raio : Infinity, cx = opts.caixaModelo || null;
-    function xy(ll) { var q = G.paraMotor(geo, +ll[0], +ll[1]); return [r3(q.x), r3(q.y)]; }
-    var props = [], redes = [], ruas = [], verdes = [], postes = [], fora = 0, ignorados = 0;
-
-    els.forEach(function (e) {
-      var t = e.tags || {}, fonte = "osm:" + e.id;
-      if (e.p) {   // nó: só poste/torre interessa
-        if (t.power === "pole" || t.power === "tower") { var q = xy(e.p); if (distLinha(q, [o0, o0], false) <= raio) postes.push({ fonte: fonte, tipo: t.power === "tower" ? "torre" : "poste", x: q[0], y: q[1] }); else fora++; }
-        else ignorados++;
-        return;
-      }
-      var g = (e.g || []).map(xy); if (g.length < 2) { ignorados++; return; }
-      var fechada = g.length >= 4 && g[0][0] === g[g.length - 1][0] && g[0][1] === g[g.length - 1][1];
-      var pol = fechada ? g.slice(0, -1) : null, dist = pol && dentro(o0, pol) ? 0 : distLinha(o0, pol || g, !!pol);
-      if (dist > raio) { fora++; return; }
-      var nome = t.name ? String(t.name) : "";
-
-      if (t.building && pol) {
-        var A = Math.abs(area(pol)); if (A < pp.areaMinEdif_m2) { ignorados++; return; }
-        var h = metros(t.height), est = false, mot = ["contorno do mapa (" + br(A, 0) + " m²)"];
-        if (h != null) mot.push("altura no mapa: " + br(h, 1) + " m");
-        else if (+t["building:levels"] > 0) { h = +t["building:levels"] * pp.alturaPav_m; est = true; mot.push(t["building:levels"] + " pavimento(s) no mapa × " + br(pp.alturaPav_m, 2) + " m = " + br(h, 1) + " m (ESTIMADA)"); }
-        else { h = pp.alturaPadrao_m; est = true; mot.push("sem altura nem pavimentos no mapa: " + br(h, 2) + " m (premissa, ESTIMADA)"); }
-        var sobre = dist === 0 || tocaCaixa(pol, cx);
-        if (sobre) mot.push("⚠ sobre o terreno da obra: pode ser a construção que está sendo demolida ou a própria obra no mapa");
-        props.push({ tipo: "edificacao", poligono: pol, area: Math.round(A * 100) / 100, espessura: null, altura: r3(h), alturaEstimada: est, origem: "OpenStreetMap" + (nome ? " · " + nome : ""),
-          confianca: h != null && !est ? 0.85 : (est && +t["building:levels"] > 0 ? 0.7 : 0.5), motivos: mot, fonte: fonte, distancia: Math.round(dist * 10) / 10, sobreModelo: sobre, jaAceita: !!ja[fonte] });
-        return;
-      }
-      if (t.barrier === "wall") {
-        var hm = metros(t.height), estm = hm == null, linha = pol ? pol.concat([pol[0]]) : g;
-        props.push({ tipo: "muro", poligono: faixa(linha, pp.espessuraMuro_m), area: Math.round(comprimento(linha) * pp.espessuraMuro_m * 100) / 100, espessura: pp.espessuraMuro_m,
-          altura: estm ? pp.alturaMuroPadrao_m : r3(hm), alturaEstimada: estm, origem: "OpenStreetMap" + (nome ? " · " + nome : ""), confianca: estm ? 0.6 : 0.8,
-          motivos: ["muro no mapa, " + br(comprimento(linha), 1) + " m (linha → faixa de " + br(pp.espessuraMuro_m, 2) + " m)", estm ? "sem altura no mapa: " + br(pp.alturaMuroPadrao_m, 2) + " m (premissa, ESTIMADA)" : "altura no mapa: " + br(hm, 2) + " m"],
-          fonte: fonte, distancia: Math.round(dist * 10) / 10, sobreModelo: false, jaAceita: !!ja[fonte] });
-        return;
-      }
-      if ((t.natural === "water" && pol) || t.waterway) {
-        var pa, ma;
-        if (pol && t.natural === "water") { pa = pol; ma = ["espelho d'água no mapa (" + br(Math.abs(area(pol)), 0) + " m²)"]; }
-        else if (pol && t.waterway === "riverbank") { pa = pol; ma = ["margem de rio no mapa"]; }
-        else {
-          var wl = metros(t.width), wEst = wl == null, larg = wEst ? (t.waterway === "river" ? pp.larguraRio_m : pp.larguraCorrego_m) : wl;
-          pa = faixa(g, larg); ma = [(t.waterway === "river" ? "rio" : t.waterway === "canal" ? "canal" : "córrego/vala") + " no mapa (linha → faixa de " + br(larg, 1) + " m" + (wEst ? ", largura ESTIMADA" : "") + ")"];
-        }
-        props.push({ tipo: "agua", poligono: pa, area: Math.round(Math.abs(area(pa)) * 100) / 100, espessura: null, altura: null, alturaEstimada: false, origem: "OpenStreetMap" + (nome ? " · " + nome : ""),
-          confianca: 0.8, motivos: ma, fonte: fonte, distancia: Math.round(dist * 10) / 10, sobreModelo: false, jaAceita: !!ja[fonte] });
-        return;
-      }
-      if (t.power === "line" || t.power === "minor_line" || t.power === "cable") {
-        var kV = kVdo(t.voltage), subterranea = t.power === "cable";
-        if (subterranea) { ignorados++; return; }   // cabo enterrado não encosta na lança (a escavação é outro assunto)
-        for (var i = 1; i < g.length; i++) {
-          var dI = distSeg(o0[0], o0[1], g[i - 1][0], g[i - 1][1], g[i][0], g[i][1]); if (dI > raio) continue;
-          redes.push({ fonte: fonte + ":" + i, nome: (t.power === "line" ? "linha de transmissão" : "rede de distribuição") + (nome ? " " + nome : ""), a: g[i - 1], b: g[i],
-            kV: kV, kVDoMapa: kV != null, altura: null, distancia: Math.round(dI * 10) / 10, cabos: t.cables ? +t.cables || null : null, jaAceita: !!ja[fonte + ":" + i] });
-        }
-        return;
-      }
-      if (t.highway) {
-        var lw = metros(t.width), lanes = +t.lanes > 0 ? +t.lanes : null;
-        ruas.push({ fonte: fonte, nome: nome || "", tipo: String(t.highway), pontos: g, largura: lw != null ? lw : (lanes ? lanes * pp.larguraFaixa_m : null), larguraEstimada: lw == null && !!lanes, distancia: Math.round(dist * 10) / 10 });
-        return;
-      }
-      if ((t.leisure === "park" || t.landuse === "grass") && pol) { verdes.push({ fonte: fonte, nome: nome || (t.leisure === "park" ? "praça/parque" : "gramado"), poligono: pol, distancia: Math.round(dist * 10) / 10 }); return; }
-      ignorados++;
-    });
-
-    /* mais perto primeiro: o teto de 300 corta o longe, nunca o vizinho de muro */
-    props.sort(function (a, b) { return a.distancia - b.distancia; });
-    var cortadas = props.length > pp.maxPropostas ? props.length - pp.maxPropostas : 0; if (cortadas) props = props.slice(0, pp.maxPropostas);
-    redes.sort(function (a, b) { return a.distancia - b.distancia; });
-    props.forEach(function (q, i) { q.n = i; });
-    var por = {}; props.forEach(function (q) { por[q.tipo] = (por[q.tipo] || 0) + 1; });
-    var avisos = [];
-    if (redes.some(function (r) { return r.kV == null; })) avisos.push("rede elétrica sem tensão no mapa: informe a tensão (pergunte à concessionária ou leia a placa do poste) — sem ela não há raio da NR-10");
-    if (redes.length) avisos.push("o mapa não traz a altura dos cabos: meça ou pergunte à concessionária antes de aceitar a rede");
-    if (verdes.some(function (v) { return v.distancia <= 30; })) avisos.push("gramado/praça a menos de 30 m: se a patola for apoiar nele, confira o solo e use placa de apoio");
-    if (!els.length) avisos.push("o mapa não tem nada mapeado neste raio — use a planta ou desenhe o entorno à mão");
-    return { ok: true, propostas: props, porTipo: por, redes: redes, ruas: ruas, verdes: verdes, postes: postes,
-      conta: { elementos: els.length, fora: fora, ignorados: ignorados, cortadas: cortadas }, avisos: avisos, atribuicao: (resp && resp.atribuicao) || "© OpenStreetMap contributors (ODbL)", premissas: pp };
-  }
-
-  /* rede aceita no formato do plano (p.redes do js/gestao.js → js/icarcolisao.js): a altura é OBRIGATÓRIA, a tensão também */
-  function redeParaPlano(r, altura, kV, base) {
-    var h = +altura, v = kV != null && kV !== "" ? +kV : null, b = +base || 0;
-    if (!(h > 0)) return { ok: false, motivo: "informe a altura dos cabos (m) — o mapa não traz" };
-    if (!(v > 0)) return { ok: false, motivo: "informe a tensão da rede (kV) — sem ela não há raio da NR-10" };
-    return { ok: true, rede: { id: "rede" + String(r.fonte || "").replace(/[^a-z0-9]/gi, ""), nome: r.nome || "rede elétrica", kV: v, altura: h, a: [r.a[0], r.a[1], b + h], b: [r.b[0], r.b[1], b + h], fonte: r.fonte || "" } };
-  }
-
-  /* ---------- RELEVO (/ia/geo/relevo: cotas[j·n + i], i para LESTE, j para NORTE, grade centrada em rel.lat/rel.lon) ----------
-     ⚠ A grade é centrada no ponto que o SERVIDOR arredondou (4 casas, ~11 m): o centro vem da resposta, nunca da obra — senão
-       o relevo inteiro escorrega até 11 m em relação ao modelo. */
-  function cotaRelevo(rel, geo, x, y) {
-    var G = global.IcarGeo; if (!rel || !rel.cotas || !(rel.n >= 2) || !G) return null;
-    var q = G.deMotor(geo, x, y), d = G.enu(+rel.lat, +rel.lon, q.lat, q.lon), n = rel.n, p = 2 * rel.raio / (n - 1);
-    var fi = (d.e + rel.raio) / p, fj = (d.n + rel.raio) / p;
-    if (fi < 0 || fj < 0 || fi > n - 1 || fj > n - 1) return null;
-    var i0 = Math.min(n - 2, Math.floor(fi)), j0 = Math.min(n - 2, Math.floor(fj)), u = fi - i0, v = fj - j0, c = rel.cotas;
-    return c[j0 * n + i0] * (1 - u) * (1 - v) + c[j0 * n + i0 + 1] * u * (1 - v) + c[(j0 + 1) * n + i0] * (1 - u) * v + c[(j0 + 1) * n + i0 + 1] * u * v;
-  }
-  /* malha no MOTOR, com z relativo à cota do ponto da obra (x0, y0) + base (a cota do terreno no modelo) */
-  function malhaRelevo(rel, geo, base) {
-    var G = global.IcarGeo; if (!rel || !rel.cotas || !(rel.n >= 2) || !G) return null;
-    var n = rel.n, p = 2 * rel.raio / (n - 1), z0 = cotaRelevo(rel, geo, +geo.x0 || 0, +geo.y0 || 0), b = +base || 0, pos = [], idx = [], mn = Infinity, mx = -Infinity;
-    if (z0 == null) return null;
-    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) {
-      var ll = G.deslocar(+rel.lat, +rel.lon, -rel.raio + i * p, -rel.raio + j * p), m = G.paraMotor(geo, ll.lat, ll.lon), z = rel.cotas[j * n + i];
-      if (z < mn) mn = z; if (z > mx) mx = z;
-      pos.push(r3(m.x), r3(m.y), r3(z - z0 + b));
-    }
-    for (j = 0; j < n - 1; j++) for (i = 0; i < n - 1; i++) { var a = j * n + i; idx.push(a, a + 1, a + n + 1, a, a + n + 1, a + n); }
-    return { pos: pos, idx: idx, n: n, cotaObra: Math.round(z0 * 10) / 10, desnivel: Math.round((mx - mn) * 10) / 10, min: mn, max: mx, passo: Math.round(p * 10) / 10 };
-  }
-
-  /* ---------- IMAGEM DE SATÉLITE NO CHÃO (tiles Web Mercator do /ia/geo/imagem) ----------
-     O maior zoom (16–18) cujo quadrado de tiles cobre o raio com até `max` tiles. Dentro de algumas centenas de metros o
-     Mercator é plano o bastante: a imagem vira um quadrilátero pelos 4 cantos levados ao motor (paraMotor de cada canto).
-     ⚠ Teto no 18 (0,5 m/px): no 19 a Esri não tem foto em boa parte do interior e devolve o quadro "sem dados" — e o pedido
-       quadruplica. Para ver a obra, 0,5 m/px basta; o detalhe é o modelo. */
-  function latLonDoTile(x, y, z) { var nz = Math.pow(2, z), n = Math.PI * (1 - 2 * y / nz); return { lat: Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))) * 180 / Math.PI, lon: x / nz * 360 - 180 }; }
-  function planoImagem(geo, raio, max) {
-    var G = global.IcarGeo; if (!G || !geo) return null;
-    max = max || 36; raio = Math.max(30, +raio || 150);
-    for (var z = 18; z >= 16; z--) {
-      var no = G.deslocar(+geo.lat, +geo.lon, -raio, raio), se = G.deslocar(+geo.lat, +geo.lon, raio, -raio);
-      var a = G.tileDe(no.lat, no.lon, z), b = G.tileDe(se.lat, se.lon, z), x0 = Math.floor(a.x), y0 = Math.floor(a.y), x1 = Math.floor(b.x), y1 = Math.floor(b.y);
-      var nx = x1 - x0 + 1, ny = y1 - y0 + 1;
-      if (nx * ny > max && z > 16) continue;
-      var tiles = []; for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) tiles.push({ z: z, x: x0 + i, y: y0 + j });
-      return { z: z, x0: x0, y0: y0, nx: nx, ny: ny, tiles: tiles, resolucao_m: Math.round(G.resolucao(+geo.lat, z) * 100) / 100 };
-    }
-    return null;
-  }
-  /* cantos do mosaico no motor, na ordem NO, NE, SE, SO (a imagem: canto superior esquerdo = NO) */
-  function cantosImagem(geo, pl) {
-    var G = global.IcarGeo; if (!G || !pl) return null;
-    return [[pl.x0, pl.y0], [pl.x0 + pl.nx, pl.y0], [pl.x0 + pl.nx, pl.y0 + pl.ny], [pl.x0, pl.y0 + pl.ny]].map(function (t) {
-      var ll = latLonDoTile(t[0], t[1], pl.z), m = G.paraMotor(geo, ll.lat, ll.lon); return [r3(m.x), r3(m.y)];
-    });
-  }
-
-  /* ÁRVORES DECORATIVAS nas áreas verdes do mapa (ESPEC §II.9.1): pontos dentro do polígono por amostragem com semente fixa
-     (a mesma praça ganha as mesmas árvores a cada redesenho). ⚠ Só aparência: não entram em colisão nem no agente. */
-  function arvores(verdes, opts) {
-    var pp = prem(opts && opts.premissas), out = [], s = 12345;
-    function rnd() { s = (s * 16807) % 2147483647; return s / 2147483647; }
-    (verdes || []).forEach(function (v) {
-      var pol = v.poligono; if (!pol || pol.length < 3 || out.length >= pp.maxArvores) return;
-      var A = Math.abs(area(pol)), n = Math.min(Math.floor(A / pp.arvorePorM2), pp.maxArvores - out.length);
-      if (n < 1) return;
-      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      pol.forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
-      for (var t = 0, k = 0; k < n && t < n * 20; t++) {
-        var x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
-        if (dentro([x, y], pol)) { out.push({ x: r3(x), y: r3(y), escala: r3(0.8 + 0.5 * rnd()) }); k++; }
-      }
-    });
-    return out;
-  }
-
-  var IcarEntorno = { PREMISSAS: PREMISSAS, arvores: arvores, propostas: propostas, redeParaPlano: redeParaPlano, metros: metros, kVdo: kVdo, faixa: faixa, tocaCaixa: tocaCaixa, cotaRelevo: cotaRelevo, malhaRelevo: malhaRelevo,
-    latLonDoTile: latLonDoTile, planoImagem: planoImagem, cantosImagem: cantosImagem };
-  global.IcarEntorno = IcarEntorno;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarEntorno;
+/*RA:71252c3fcd9ce9d7e62353bdb78c64fa:c7d437e75b29f3a0fe75477b743f72db*/
+(function (a) {
+"use strict";
+var b = {
+alturaPav_m: 3.0,
+alturaPadrao_m: 3.0,
+alturaMuroPadrao_m: 2.0,
+espessuraMuro_m: 0.20,
+larguraCorrego_m: 3.0,
+larguraRio_m: 15.0,
+larguraFaixa_m: 3.5,
+areaMinEdif_m2: 4,
+maxPropostas: 300,
+arvorePorM2: 60,
+maxArvores: 300
+};
+function c(y) { var z = {}, A; for (A in b) z[A] = b[A]; if (y) for (A in y) if (y[A] != null && y[A] !== "") z[A] = +y[A]; return z; }
+function d(y, z) { var A = +y; if (!isFinite(A)) return "—"; var B = Math.pow(10, z == null ? 2 : z); return String(Math.round(A * B) / B).replace(".", ","); }
+function e(y) { return Math.round(y * 1000) / 1000; }
+function f(y) {
+if (y == null) return null;
+var z = String(y).trim().toLowerCase().replace(",", "."), A;
+if ((A = /^(\d+(?:\.\d+)?)\s*(?:m|meters?|metros?)?$/.exec(z))) return +A[1];
+if ((A = /^(\d+(?:\.\d+)?)\s*(?:'|ft|feet)$/.exec(z))) return +A[1] * 0.3048;
+return null;
+}
+function g(y) {
+if (y == null || y === "") return null;
+var z = String(y).split(/[;,]/).map(function (A) { return +String(A).trim(); }).filter(function (A) { return A > 0 && isFinite(A); });
+if (!z.length) return null;
+return Math.max.apply(null, z) / 1000;
+}
+function h(y) { var z = 0; for (var A = 0, B = y.length - 1; A < y.length; B = A++) z += (y[B][0] * y[A][1] - y[A][0] * y[B][1]); return z / 2; }
+function i(y, z) {
+var A = false; for (var B = 0, C = z.length - 1; B < z.length; C = B++) {
+var D = z[B][0], E = z[B][1], F = z[C][0], G = z[C][1];
+if ((E > y[1]) !== (G > y[1]) && y[0] < (F - D) * (y[1] - E) / (G - E) + D) A = !A;
+}
+return A;
+}
+function j(y, z, A, B, C, D) { var E = C - A, F = D - B, G = E * E + F * F, H = G > 0 ? Math.max(0, Math.min(1, ((y - A) * E + (z - B) * F) / G)) : 0, I = A + H * E - y, J = B + H * F - z; return Math.sqrt(I * I + J * J); }
+function k(y, z, A) { var B = Infinity, C = z.length; for (var D = A ? 0 : 1, E = A ? C - 1 : 0; D < C; E = D++) B = Math.min(B, j(y[0], y[1], z[E][0], z[E][1], z[D][0], z[D][1])); return B; }
+function l(y, z) {
+if (!z) return false;
+var A = z.min[0], B = z.min[1], C = z.max[0], D = z.max[1], E;
+for (E = 0; E < y.length; E++) if (y[E][0] >= A && y[E][0] <= C && y[E][1] >= B && y[E][1] <= D) return true;
+var F = [[A, B], [C, B], [C, D], [A, D]];
+for (E = 0; E < 4; E++) if (i(F[E], y)) return true;
+for (var G = 0, H = y.length - 1; G < y.length; H = G++) for (var I = 0, J = 3; I < 4; J = I++) if (m(y[H], y[G], F[J], F[I])) return true;
+return false;
+}
+function m(y, z, A, B) {
+function C(H, I, J) { return (I[0] - H[0]) * (J[1] - H[1]) - (I[1] - H[1]) * (J[0] - H[0]); }
+var D = C(A, B, y), E = C(A, B, z), F = C(y, z, A), G = C(y, z, B);
+return ((D > 0) !== (E > 0)) && ((F > 0) !== (G > 0));
+}
+function n(y, z) {
+var A = y.length, B = [], C = [], D = z / 2;
+for (var E = 0; E < A; E++) {
+var F = y[Math.max(0, E - 1)], G = y[Math.min(A - 1, E + 1)], H = G[0] - F[0], I = G[1] - F[1], J = Math.sqrt(H * H + I * I) || 1;
+var K = -I / J, L = H / J, M = 1;
+if (E > 0 && E < A - 1) {
+var N = y[E][0] - y[E - 1][0], O = y[E][1] - y[E - 1][1], P = Math.sqrt(N * N + O * O) || 1, Q = (K * -O / P + L * N / P);
+M = Q > 0.5 ? 1 / Q : 2;
+}
+B.push([e(y[E][0] + K * D * M), e(y[E][1] + L * D * M)]); C.push([e(y[E][0] - K * D * M), e(y[E][1] - L * D * M)]);
+}
+return B.concat(C.reverse());
+}
+function o(y) { var z = 0; for (var A = 1; A < y.length; A++) { var B = y[A][0] - y[A - 1][0], C = y[A][1] - y[A - 1][1]; z += Math.sqrt(B * B + C * C); } return z; }
+function p(y, z, A) {
+A = A || {};
+var B = a.IcarGeo; if (!B || !B.paraMotor) return { ok: false, motivo: "falta js/icargeo.js" };
+if (!z || !isFinite(+z.lat) || !isFinite(+z.lon)) return { ok: false, motivo: "a obra ainda não está no mapa: informe a localização antes de buscar o entorno" };
+var C = c(A.premissas), D = (y && y.elementos) || [], E = {};
+(A.jaAceitos || []).forEach(function (T) { E[T] = true; });
+var F = [+z.x0 || 0, +z.y0 || 0], G = +A.raio > 0 ? +A.raio : Infinity, H = A.caixaModelo || null;
+function I(T) { var U = B.paraMotor(z, +T[0], +T[1]); return [e(U.x), e(U.y)]; }
+var J = [], K = [], L = [], M = [], N = [], O = 0, P = 0;
+D.forEach(function (T) {
+var U = T.tags || {}, V = "osm:" + T.id;
+if (T.p) {
+if (U.power === "pole" || U.power === "tower") { var W = I(T.p); if (k(W, [F, F], false) <= G) N.push({ fonte: V, tipo: U.power === "tower" ? "torre" : "poste", x: W[0], y: W[1] }); else O++; }
+else P++;
+return;
+}
+var X = (T.g || []).map(I); if (X.length < 2) { P++; return; }
+var Y = X.length >= 4 && X[0][0] === X[X.length - 1][0] && X[0][1] === X[X.length - 1][1];
+var Z = Y ? X.slice(0, -1) : null, _ = Z && i(F, Z) ? 0 : k(F, Z || X, !!Z);
+if (_ > G) { O++; return; }
+var $ = U.name ? String(U.name) : "";
+if (U.building && Z) {
+var aa = Math.abs(h(Z)); if (aa < C.areaMinEdif_m2) { P++; return; }
+var ba = f(U.height), ca = false, da = ["contorno do mapa (" + d(aa, 0) + " m²)"];
+if (ba != null) da.push("altura no mapa: " + d(ba, 1) + " m");
+else if (+U["building:levels"] > 0) { ba = +U["building:levels"] * C.alturaPav_m; ca = true; da.push(U["building:levels"] + " pavimento(s) no mapa × " + d(C.alturaPav_m, 2) + " m = " + d(ba, 1) + " m (ESTIMADA)"); }
+else { ba = C.alturaPadrao_m; ca = true; da.push("sem altura nem pavimentos no mapa: " + d(ba, 2) + " m (premissa, ESTIMADA)"); }
+var ea = _ === 0 || l(Z, H);
+if (ea) da.push("⚠ sobre o terreno da obra: pode ser a construção que está sendo demolida ou a própria obra no mapa");
+J.push({ tipo: "edificacao", poligono: Z, area: Math.round(aa * 100) / 100, espessura: null, altura: e(ba), alturaEstimada: ca, origem: "OpenStreetMap" + ($ ? " · " + $ : ""),
+confianca: ba != null && !ca ? 0.85 : (ca && +U["building:levels"] > 0 ? 0.7 : 0.5), motivos: da, fonte: V, distancia: Math.round(_ * 10) / 10, sobreModelo: ea, jaAceita: !!E[V] });
+return;
+}
+if (U.barrier === "wall") {
+var fa = f(U.height), ga = fa == null, ha = Z ? Z.concat([Z[0]]) : X;
+J.push({ tipo: "muro", poligono: n(ha, C.espessuraMuro_m), area: Math.round(o(ha) * C.espessuraMuro_m * 100) / 100, espessura: C.espessuraMuro_m,
+altura: ga ? C.alturaMuroPadrao_m : e(fa), alturaEstimada: ga, origem: "OpenStreetMap" + ($ ? " · " + $ : ""), confianca: ga ? 0.6 : 0.8,
+motivos: ["muro no mapa, " + d(o(ha), 1) + " m (linha → faixa de " + d(C.espessuraMuro_m, 2) + " m)", ga ? "sem altura no mapa: " + d(C.alturaMuroPadrao_m, 2) + " m (premissa, ESTIMADA)" : "altura no mapa: " + d(fa, 2) + " m"],
+fonte: V, distancia: Math.round(_ * 10) / 10, sobreModelo: false, jaAceita: !!E[V] });
+return;
+}
+if ((U.natural === "water" && Z) || U.waterway) {
+var ia, ja;
+if (Z && U.natural === "water") { ia = Z; ja = ["espelho d'água no mapa (" + d(Math.abs(h(Z)), 0) + " m²)"]; }
+else if (Z && U.waterway === "riverbank") { ia = Z; ja = ["margem de rio no mapa"]; }
+else {
+var ka = f(U.width), la = ka == null, ma = la ? (U.waterway === "river" ? C.larguraRio_m : C.larguraCorrego_m) : ka;
+ia = n(X, ma); ja = [(U.waterway === "river" ? "rio" : U.waterway === "canal" ? "canal" : "córrego/vala") + " no mapa (linha → faixa de " + d(ma, 1) + " m" + (la ? ", largura ESTIMADA" : "") + ")"];
+}
+J.push({ tipo: "agua", poligono: ia, area: Math.round(Math.abs(h(ia)) * 100) / 100, espessura: null, altura: null, alturaEstimada: false, origem: "OpenStreetMap" + ($ ? " · " + $ : ""),
+confianca: 0.8, motivos: ja, fonte: V, distancia: Math.round(_ * 10) / 10, sobreModelo: false, jaAceita: !!E[V] });
+return;
+}
+if (U.power === "line" || U.power === "minor_line" || U.power === "cable") {
+var na = g(U.voltage), oa = U.power === "cable";
+if (oa) { P++; return; }
+for (var pa = 1; pa < X.length; pa++) {
+var qa = j(F[0], F[1], X[pa - 1][0], X[pa - 1][1], X[pa][0], X[pa][1]); if (qa > G) continue;
+K.push({ fonte: V + ":" + pa, nome: (U.power === "line" ? "linha de transmissão" : "rede de distribuição") + ($ ? " " + $ : ""), a: X[pa - 1], b: X[pa],
+kV: na, kVDoMapa: na != null, altura: null, distancia: Math.round(qa * 10) / 10, cabos: U.cables ? +U.cables || null : null, jaAceita: !!E[V + ":" + pa] });
+}
+return;
+}
+if (U.highway) {
+var ra = f(U.width), sa = +U.lanes > 0 ? +U.lanes : null;
+L.push({ fonte: V, nome: $ || "", tipo: String(U.highway), pontos: X, largura: ra != null ? ra : (sa ? sa * C.larguraFaixa_m : null), larguraEstimada: ra == null && !!sa, distancia: Math.round(_ * 10) / 10 });
+return;
+}
+if ((U.leisure === "park" || U.landuse === "grass") && Z) { M.push({ fonte: V, nome: $ || (U.leisure === "park" ? "praça/parque" : "gramado"), poligono: Z, distancia: Math.round(_ * 10) / 10 }); return; }
+P++;
+});
+J.sort(function (T, U) { return T.distancia - U.distancia; });
+var Q = J.length > C.maxPropostas ? J.length - C.maxPropostas : 0; if (Q) J = J.slice(0, C.maxPropostas);
+K.sort(function (T, U) { return T.distancia - U.distancia; });
+J.forEach(function (T, U) { T.n = U; });
+var R = {}; J.forEach(function (T) { R[T.tipo] = (R[T.tipo] || 0) + 1; });
+var S = [];
+if (K.some(function (T) { return T.kV == null; })) S.push("rede elétrica sem tensão no mapa: informe a tensão (pergunte à concessionária ou leia a placa do poste) — sem ela não há raio da NR-10");
+if (K.length) S.push("o mapa não traz a altura dos cabos: meça ou pergunte à concessionária antes de aceitar a rede");
+if (M.some(function (T) { return T.distancia <= 30; })) S.push("gramado/praça a menos de 30 m: se a patola for apoiar nele, confira o solo e use placa de apoio");
+if (!D.length) S.push("o mapa não tem nada mapeado neste raio — use a planta ou desenhe o entorno à mão");
+return { ok: true, propostas: J, porTipo: R, redes: K, ruas: L, verdes: M, postes: N,
+conta: { elementos: D.length, fora: O, ignorados: P, cortadas: Q }, avisos: S, atribuicao: (y && y.atribuicao) || "© OpenStreetMap contributors (ODbL)", premissas: C };
+}
+function q(y, z, A, B) {
+var C = +z, D = A != null && A !== "" ? +A : null, E = +B || 0;
+if (!(C > 0)) return { ok: false, motivo: "informe a altura dos cabos (m) — o mapa não traz" };
+if (!(D > 0)) return { ok: false, motivo: "informe a tensão da rede (kV) — sem ela não há raio da NR-10" };
+return { ok: true, rede: { id: "rede" + String(y.fonte || "").replace(/[^a-z0-9]/gi, ""), nome: y.nome || "rede elétrica", kV: D, altura: C, a: [y.a[0], y.a[1], E + C], b: [y.b[0], y.b[1], E + C], fonte: y.fonte || "" } };
+}
+function r(y, z, A, B) {
+var C = a.IcarGeo; if (!y || !y.cotas || !(y.n >= 2) || !C) return null;
+var D = C.deMotor(z, A, B), E = C.enu(+y.lat, +y.lon, D.lat, D.lon), F = y.n, G = 2 * y.raio / (F - 1);
+var H = (E.e + y.raio) / G, I = (E.n + y.raio) / G;
+if (H < 0 || I < 0 || H > F - 1 || I > F - 1) return null;
+var J = Math.min(F - 2, Math.floor(H)), K = Math.min(F - 2, Math.floor(I)), L = H - J, M = I - K, N = y.cotas;
+return N[K * F + J] * (1 - L) * (1 - M) + N[K * F + J + 1] * L * (1 - M) + N[(K + 1) * F + J] * (1 - L) * M + N[(K + 1) * F + J + 1] * L * M;
+}
+function s(y, z, A) {
+var B = a.IcarGeo; if (!y || !y.cotas || !(y.n >= 2) || !B) return null;
+var C = y.n, D = 2 * y.raio / (C - 1), E = r(y, z, +z.x0 || 0, +z.y0 || 0), F = +A || 0, G = [], H = [], I = Infinity, J = -Infinity;
+if (E == null) return null;
+for (var K = 0; K < C; K++) for (var L = 0; L < C; L++) {
+var M = B.deslocar(+y.lat, +y.lon, -y.raio + L * D, -y.raio + K * D), N = B.paraMotor(z, M.lat, M.lon), O = y.cotas[K * C + L];
+if (O < I) I = O; if (O > J) J = O;
+G.push(e(N.x), e(N.y), e(O - E + F));
+}
+for (K = 0; K < C - 1; K++) for (L = 0; L < C - 1; L++) { var P = K * C + L; H.push(P, P + 1, P + C + 1, P, P + C + 1, P + C); }
+return { pos: G, idx: H, n: C, cotaObra: Math.round(E * 10) / 10, desnivel: Math.round((J - I) * 10) / 10, min: I, max: J, passo: Math.round(D * 10) / 10 };
+}
+function t(y, z, A) { var B = Math.pow(2, A), C = Math.PI * (1 - 2 * z / B); return { lat: Math.atan(0.5 * (Math.exp(C) - Math.exp(-C))) * 180 / Math.PI, lon: y / B * 360 - 180 }; }
+function u(y, z, A) {
+var B = a.IcarGeo; if (!B || !y) return null;
+A = A || 36; z = Math.max(30, +z || 150);
+for (var C = 18; C >= 16; C--) {
+var D = B.deslocar(+y.lat, +y.lon, -z, z), E = B.deslocar(+y.lat, +y.lon, z, -z);
+var F = B.tileDe(D.lat, D.lon, C), G = B.tileDe(E.lat, E.lon, C), H = Math.floor(F.x), I = Math.floor(F.y), J = Math.floor(G.x), K = Math.floor(G.y);
+var L = J - H + 1, M = K - I + 1;
+if (L * M > A && C > 16) continue;
+var N = []; for (var O = 0; O < M; O++) for (var P = 0; P < L; P++) N.push({ z: C, x: H + P, y: I + O });
+return { z: C, x0: H, y0: I, nx: L, ny: M, tiles: N, resolucao_m: Math.round(B.resolucao(+y.lat, C) * 100) / 100 };
+}
+return null;
+}
+function v(y, z) {
+var A = a.IcarGeo; if (!A || !z) return null;
+return [[z.x0, z.y0], [z.x0 + z.nx, z.y0], [z.x0 + z.nx, z.y0 + z.ny], [z.x0, z.y0 + z.ny]].map(function (B) {
+var C = t(B[0], B[1], z.z), D = A.paraMotor(y, C.lat, C.lon); return [e(D.x), e(D.y)];
+});
+}
+function w(y, z) {
+var A = c(z && z.premissas), B = [], C = 12345;
+function D() { C = (C * 16807) % 2147483647; return C / 2147483647; }
+(y || []).forEach(function (E) {
+var F = E.poligono; if (!F || F.length < 3 || B.length >= A.maxArvores) return;
+var G = Math.abs(h(F)), H = Math.min(Math.floor(G / A.arvorePorM2), A.maxArvores - B.length);
+if (H < 1) return;
+var I = Infinity, J = Infinity, K = -Infinity, L = -Infinity;
+F.forEach(function (Q) { I = Math.min(I, Q[0]); J = Math.min(J, Q[1]); K = Math.max(K, Q[0]); L = Math.max(L, Q[1]); });
+for (var M = 0, N = 0; N < H && M < H * 20; M++) {
+var O = I + D() * (K - I), P = J + D() * (L - J);
+if (i([O, P], F)) { B.push({ x: e(O), y: e(P), escala: e(0.8 + 0.5 * D()) }); N++; }
+}
+});
+return B;
+}
+var x = { PREMISSAS: b, arvores: w, propostas: p, redeParaPlano: q, metros: f, kVdo: g, faixa: n, tocaCaixa: l, cotaRelevo: r, malhaRelevo: s,
+latLonDoTile: t, planoImagem: u, cantosImagem: v };
+a.IcarEntorno = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : this);

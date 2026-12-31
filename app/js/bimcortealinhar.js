@@ -1,272 +1,186 @@
-/* =====================================================================
- * bimcortealinhar.js — ALINHAR E ARRASTAR O TOPO/A BASE DA PAREDE NO CORTE
- * (motor PURO, ES5, sem DOM, Node-testável). 12/12/2026.
- *
- * Pedido do Rogério (num Corte, com uma parede alta selecionada, setas no
- * topo e na base e "AL" escrito à mão): "Quando eu selecionar uma parede, ter
- * a opção de alinhar o topo dela no topo de uma parede que eu selecionar
- * depois, clicando no comando AL. Clico na parede que eu quero primeiro como
- * referência, depois clico na outra que vai subir ou baixar. E tem a opção
- * também de clicar na parede e subir ou descer pelo próprio mouse — o topo
- * ou a parte de baixo dela."
- *
- * O QUE ACONTECIA: o Alinhar (js/bimprecisao.js opAlinhar) é de PLANTA — ele
- * encosta linhas em x/z. No corte o clique com o AL armado caía no vazio, e a
- * parede selecionada no corte não tinha alça nenhuma (as alças de
- * js/bimselecao.js só existem na planta, onde esticam a PONTA).
- *
- * AS LINHAS DE REFERÊNCIA DO CORTE (`linhas`): as horizontais que a vista
- * mostra — topo e base de cada parede, pilar, laje e viga do editor que
- * aparece no corte (a silhueta e a profundidade são as do
- * js/bimvistaplano.js, a MESMA conta do desenho) e cada nível, por toda a
- * largura. `pegar` acha a linha mais perto do clique (a horizontal; a
- * coordenada ao longo do corte só filtra a peça que está ali).
- *
- * A REGRA (`plano`) — reaproveita a op `elevar` (js/bimelevar.js), que já
- * conhece todas as restrições da parede:
- *   TOPO → {op:"elevar", ids:[id], dy, so:"topo"}: a base fica; restrição
- *          superior num NÍVEL mantém o nível e muda o Deslocamento superior;
- *          não conectada muda a Altura não conectada; sem nível, a altura.
- *   BASE → lote [{elevar dy}, {elevar −dy, so:"topo"}]: a parede inteira anda
- *          dy (Deslocamento da base + dy) e o topo volta para onde estava (a
- *          altura compensa). Ops que JÁ existem: uma instalação de versão
- *          anterior que receba o projeto pela nuvem lê igual — uma op nova
- *          (`so:"base"`) seria descartada pelo sanear dela e a parede ficaria
- *          diferente nas duas máquinas.
- *   Recusa (nada gravado, a mensagem diz por quê): altura final abaixo de
- *   0,10 m (o mínimo do BimArq.normRestr — abaixo disso a restrição seria
- *   descartada calada), parede fixada, topo ANEXADO (à laje/telhado: o topo é
- *   do anexo, mudar a altura não apareceria), peça que não é parede.
- *
- * O ARRASTE DA ALÇA (`arraste`): a cota do mouse vira a cota da face; perto de
- * uma linha de referência (dentro da tolerância da tela) ela agarra; longe,
- * vai no passo (1 cm, ou o passo da grade); nunca passa da outra face menos
- * 0,10 m.
- *
- * Um Ctrl+Z por alinhamento/arraste: a tela grava UM lote (BIM.editarLote).
- * Teste: node tools/test-bim-corte-alinhar.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function VP() { return dep("BimVistaPlano", "./bimvistaplano.js"); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function br(v, casas) { var c = casas == null ? 2 : casas; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function sinal(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + br(Math.abs(v)); }
-
-  /* ⚠ 0,10 m = o mínimo do BimArq.normRestr (alturaNaoConectada < 0,1 é descartada) e do elevar: abaixo disso a op
-     gravaria e o replay devolveria a altura antiga, sem aviso */
-  var MIN_ALTURA = 0.1;
-  var CATS_REF = { parede: "parede", pilar: "pilar", laje: "laje", viga: "viga" };
-  var NOME_FACE = { topo: "topo", base: "base", nivel: "nível" };
-
-  /* a vista de corte/elevação (o def do js/bim2dui.js: { corte:{ax,az,bx,bz,inv,prof} }) → o quadro do js/bimvistaplano.js */
-  function quadro(def) {
-    var V = VP(); if (!V || !def) return null;
-    var q = V.quadro(def.corte || def.linha ? { tipo: "corte", corte: def.corte || def.linha, p6: def.p6 } : def);
-    return q && q.tipo === "corte" ? q : null;
-  }
-  function faixaV(c) {
-    if (!c || !fin(c.cy) || !fin(c.altura) || !(c.altura > 0)) return null;
-    return { base: r6(c.cy - c.altura / 2), topo: r6(c.cy + c.altura / 2) };
-  }
-  function caixaDe(estado, id) { var s = String(id); return arr(estado && estado.caixas).filter(function (c) { return c && String(c.id) === s; })[0] || null; }
-
-  /* As linhas horizontais da vista. o = { niveis:[{id, nome, y}], visiveis:{id:1} (as peças que o desenho mostra; sem ele,
-     a silhueta e a profundidade decidem) } → [{ id, tipo, face, y, u0, u1, prof, nome }] (y = cota do mundo; u = ao longo
-     do corte, a mesma coordenada x do desenho) */
-  function linhas(estado, def, o) {
-    o = o || {};
-    var q = quadro(def), V = VP(), out = [];
-    if (!q || !V) return out;
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || !CATS_REF[c.tipo]) return;
-      if (o.visiveis && !o.visiveis[String(c.id)]) return;
-      var fv = faixaV(c); if (!fv) return;
-      var pr = V.projetarCaixa(c, q); if (!pr || !V.naVista(pr, q)) return;
-      var xs = pr.poli.map(function (v) { return v[0]; }), u0 = Math.min.apply(null, xs), u1 = Math.max.apply(null, xs);
-      /* a profundidade: 0 = cortada pelo plano; senão a distância até ela (o desempate prefere a de frente) */
-      var prof = pr.dmin <= 0 && pr.dmax >= 0 ? 0 : (pr.dmin > 0 ? pr.dmin : -pr.dmax);
-      out.push({ id: String(c.id), tipo: c.tipo, face: "topo", y: fv.topo, u0: u0, u1: u1, prof: prof });
-      out.push({ id: String(c.id), tipo: c.tipo, face: "base", y: fv.base, u0: u0, u1: u1, prof: prof });
-    });
-    arr(o.niveis).forEach(function (n, i) {
-      if (!n || !fin(+n.y)) return;
-      out.push({ id: "nivel:" + (n.id != null ? n.id : i), tipo: "nivel", face: "nivel", y: r6(+n.y), u0: -Infinity, u1: Infinity, prof: 1e6, nome: n.nome || "" });
-    });
-    return out;
-  }
-
-  /* A linha mais perto do clique (u ao longo do corte, y = cota do mundo do clique), dentro de tol (m).
-     o = { soParede, excluir:id, preferir:id (a peça sob o cursor ganha o empate) } → a linha | null */
-  function pegar(lista, u, y, tol, o) {
-    o = o || {};
-    if (!fin(u) || !fin(y) || !(tol > 0)) return null;
-    var melhor = null, nota = Infinity, pref = o.preferir != null ? String(o.preferir) : null, fora = o.excluir != null ? String(o.excluir) : null;
-    arr(lista).forEach(function (l) {
-      if (!l || (o.soParede && l.tipo !== "parede") || (fora && l.id === fora)) return;
-      if (u < l.u0 - tol || u > l.u1 + tol) return;
-      var d = Math.abs(l.y - y); if (d > tol) return;
-      /* a peça sob o cursor (a que o clique pegou) passa na frente da de trás com o topo na mesma altura */
-      var n = d - (pref && l.id === pref ? tol * 0.5 : 0) + Math.min(l.prof || 0, 1e3) * 1e-6;
-      if (n < nota) { nota = n; melhor = l; }
-    });
-    return melhor;
-  }
-  function rotulo(l) {
-    if (!l) return "";
-    if (l.tipo === "nivel") return "nível " + (l.nome || l.id.replace(/^nivel:/, "")) + " (" + br(l.y) + " m)";
-    var nomes = { parede: "da parede", pilar: "do pilar", laje: "da laje", viga: "da viga" };
-    return NOME_FACE[l.face] + " " + (nomes[l.tipo] || "da peça") + " (" + br(l.y) + " m)";
-  }
-
-  /* O PLANO: a face (topo|base) da parede `id` vai para a cota yNovo.
-     → { ok, ops, dy, face, id, antes:{base, topo, altura}, depois:{…}, avisos:[], resumo } | { ok:false, erro, nada? } */
-  function plano(estado, id, face, yNovo) {
-    var c = caixaDe(estado, id);
-    if (!c) return { ok: false, erro: "Peça não encontrada no modelo (só a parede criada no OrçaPRO se ajusta)." };
-    if (c.tipo !== "parede") return { ok: false, erro: "Só a parede sobe ou desce o topo e a base por aqui: clique o topo ou a base de uma parede." };
-    if (face !== "topo" && face !== "base") return { ok: false, erro: "Clique o topo ou a base da parede." };
-    if (!fin(yNovo)) return { ok: false, erro: "Cota inválida." };
-    if (c.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes (a peça fixada não muda)." };
-    var fv = faixaV(c); if (!fv) return { ok: false, erro: "A parede não tem altura válida." };
-    if (face === "topo" && (c.anexarTopo || c.anexarTelhado === "sim"))
-      return { ok: false, erro: "O topo desta parede está ANEXADO (à laje ou ao telhado): a altura dele vem do anexo. Desmarque \"Anexar topo\" nas Propriedades para alinhar o topo." };
-    var dy = r6(yNovo - fv[face]), H0 = r6(fv.topo - fv.base), H = r6(face === "topo" ? H0 + dy : H0 - dy);
-    if (Math.abs(dy) < 1e-4) return { ok: false, nada: true, erro: (face === "topo" ? "O topo" : "A base") + " desta parede já está em " + br(yNovo) + " m." };
-    if (Math.abs(dy) > 200) return { ok: false, erro: "Deslocamento fora do limite (200 m)." };
-    if (!(H >= MIN_ALTURA - 1e-9))
-      return { ok: false, erro: "A parede ficaria com " + br(H) + " m de altura (mínimo " + br(MIN_ALTURA) + " m): a referência está " + (face === "topo" ? "abaixo da base" : "acima do topo") + " desta parede. Nada foi alterado." };
-    var ids = [String(c.id)], ops = face === "topo" ? [{ op: "elevar", ids: ids, dy: dy, so: "topo" }]
-                                                : [{ op: "elevar", ids: ids, dy: dy }, { op: "elevar", ids: ids.slice(), dy: r6(-dy), so: "topo" }];
-    var depois = face === "topo" ? { base: fv.base, topo: r6(fv.topo + dy), altura: H } : { base: r6(fv.base + dy), topo: fv.topo, altura: H };
-    var avisos = [];
-    if (face === "base") {
-      var nh = arr(estado && estado.familias).filter(function (f) { return f && f.host && String(f.host.id) === String(c.id); }).length;
-      if (nh) avisos.push(nh === 1 ? "A porta/janela desta parede acompanha a base (o peitoril conta da base)." : "As " + nh + " portas/janelas desta parede acompanham a base (o peitoril conta da base).");
-    }
-    var presa = (c.nivelBase != null || c.nivelId != null) && fin(c.deslocBase), nivelSup = presa && c.restricaoSuperior != null && c.restricaoSuperior !== "";
-    var param = face === "topo" ? (nivelSup ? "Deslocamento superior " + sinal(dy) + " m (a restrição superior continua no nível)" : (presa ? "Altura não conectada " + br(H) + " m" : "altura " + br(H) + " m"))
-                                : (presa ? "Deslocamento da base " + sinal(dy) + " m, altura " + br(H) + " m" : "base " + sinal(dy) + " m, altura " + br(H) + " m");
-    return { ok: true, ops: ops, dy: dy, face: face, id: String(c.id), antes: { base: fv.base, topo: fv.topo, altura: H0 }, depois: depois, avisos: avisos,
-             resumo: (face === "topo" ? "Topo" : "Base") + " da parede em " + br(face === "topo" ? depois.topo : depois.base) + " m (" + sinal(dy) + ") · " + param };
-  }
-
-  /* O ARRASTE da alça: a cota do mouse → a cota da face. o = { tol (m), passo (m, padrão 0,01) }. Agarra em QUALQUER linha
-     da vista (a parede vizinha pode estar a metros de distância: é ela que se quer alcançar), menos as da própria parede
-     → { y, linha|null, limitado } */
-  function arraste(estado, id, face, yMouse, lista, o) {
-    o = o || {};
-    var c = caixaDe(estado, id), fv = faixaV(c); if (!fv || !fin(yMouse)) return null;
-    var tol = o.tol > 0 ? o.tol : 0.05, passo = o.passo > 0 ? o.passo : 0.01, me = String(id);
-    var l = null, d0 = Infinity;
-    arr(lista).forEach(function (x) {
-      if (!x || x.id === me) return;
-      var d = Math.abs(x.y - yMouse); if (d <= tol && d < d0) { d0 = d; l = x; }
-    });
-    var y = l ? l.y : r6(Math.round(yMouse / passo) * passo), lim = false;
-    if (face === "topo" && y < fv.base + MIN_ALTURA) { y = r6(fv.base + MIN_ALTURA); l = null; lim = true; }
-    if (face === "base" && y > fv.topo - MIN_ALTURA) { y = r6(fv.topo - MIN_ALTURA); l = null; lim = true; }
-    return { y: y, linha: l, limitado: lim };
-  }
-
-  /* as alças da parede na vista: o meio da silhueta, no topo e na base → [{ k:"topo"|"base", u, y }] */
-  function alcas(estado, def, id) {
-    var c = caixaDe(estado, id), q = quadro(def), V = VP();
-    if (!c || c.tipo !== "parede" || !q || !V) return [];
-    var fv = faixaV(c), pr = V.projetarCaixa(c, q); if (!fv || !pr || !V.naVista(pr, q)) return [];
-    var xs = pr.poli.map(function (v) { return v[0]; }), u = r6((Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2);
-    return [{ k: "topo", u: u, y: fv.topo, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }, { k: "base", u: u, y: fv.base, u0: Math.min.apply(null, xs), u1: Math.max.apply(null, xs) }];
-  }
-
-
-  /* ================================================================ NO 3D (12/12/2026)
-     O mesmo AL e as mesmas setas, com o mouse no 3D. As linhas de referência são as ARESTAS horizontais do topo e da base
-     de cada parede, pilar, laje e viga (o contorno em planta da peça, na cota da face); a tela entrega a projeção
-     (mundo → pixel) e o motor escolhe a aresta mais perto do cursor. O plano e o arraste são os de cima (`plano`, `arraste`). */
-  /* o contorno em planta da peça: a laje por contorno, senão o retângulo da caixa (eixo X local = (cos r, −sin r)) */
-  function cantosPlanta(c) {
-    if (!c) return null;
-    if (Array.isArray(c.contorno) && c.contorno.length >= 3) {
-      var cp = c.contorno.map(function (q) { return Array.isArray(q) ? { x: +q[0], z: +q[1] } : { x: +q.x, z: +q.z }; });
-      return cp.every(function (q) { return fin(q.x) && fin(q.z); }) ? cp : null;
-    }
-    if (!fin(c.cx) || !fin(c.cz) || !fin(c.comprimento) || !fin(c.espessura)) return null;
-    var r = fin(c.rotY) ? c.rotY : 0, co = Math.cos(r), si = Math.sin(r), hx = c.comprimento / 2, hz = c.espessura / 2;
-    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (s) {
-      var lx = s[0] * hx, lz = s[1] * hz;
-      return { x: r6(c.cx + lx * co + lz * si), z: r6(c.cz - lx * si + lz * co) };
-    });
-  }
-  /* as arestas horizontais do 3D. o = { visiveis:{id:1} (as peças que a cena mostra) } → [{ id, tipo, face, y, a:{x,z}, b:{x,z} }] */
-  function arestas3d(estado, o) {
-    o = o || {};
-    var out = [];
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || !CATS_REF[c.tipo]) return;
-      if (o.visiveis && !o.visiveis[String(c.id)]) return;
-      var fv = faixaV(c), cp = fv && cantosPlanta(c); if (!cp) return;
-      ["topo", "base"].forEach(function (face) {
-        for (var i = 0; i < cp.length; i++) {
-          var a = cp[i], b = cp[(i + 1) % cp.length];
-          if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) < 1e-6) continue;
-          out.push({ id: String(c.id), tipo: c.tipo, face: face, y: fv[face], a: a, b: b });
-        }
-      });
-    });
-    return out;
-  }
-  /* a aresta mais perto do cursor (mx, my em px), dentro de tolPx. proj(x, y, z) → { x, y (px), d (distância à câmera, m), atras }.
-     o = { soParede, excluir:id, preferir:id (a peça sob o cursor ganha o empate), distHit (m: o que o raio acertou primeiro —
-     aresta mais longe que isso está ESCONDIDA atrás da peça da frente e não vale) } → { linha, px, p:{x,y,z} } | null */
-  function pegar3d(lista, proj, mx, my, tolPx, o) {
-    o = o || {};
-    if (typeof proj !== "function" || !fin(mx) || !fin(my) || !(tolPx > 0)) return null;
-    var pref = o.preferir != null ? String(o.preferir) : null, fora = o.excluir != null ? String(o.excluir) : null, melhor = null, nota = Infinity;
-    var folga = fin(o.distHit) ? Math.max(0.1, o.distHit * 0.03) : 0;
-    arr(lista).forEach(function (l) {
-      if (!l || (o.soParede && l.tipo !== "parede") || (fora && l.id === fora)) return;
-      var pa = proj(l.a.x, l.y, l.a.z), pb = proj(l.b.x, l.y, l.b.z);
-      if (!pa || !pb || pa.atras || pb.atras || !fin(pa.x) || !fin(pb.x)) return;
-      var vx = pb.x - pa.x, vy = pb.y - pa.y, L2 = vx * vx + vy * vy, t = L2 > 1e-9 ? ((mx - pa.x) * vx + (my - pa.y) * vy) / L2 : 0;
-      t = Math.max(0, Math.min(1, t));
-      var qx = pa.x + vx * t, qy = pa.y + vy * t, d = Math.sqrt((mx - qx) * (mx - qx) + (my - qy) * (my - qy));
-      if (d > tolPx) return;
-      var prof = fin(pa.d) && fin(pb.d) ? pa.d + (pb.d - pa.d) * t : 0;
-      if (fin(o.distHit) && prof > o.distHit + folga) return;   /* atrás da peça da frente: não se vê, não se pega */
-      var n = d - (pref && l.id === pref ? tolPx * 0.5 : 0) + prof * 1e-6;
-      if (n < nota) { nota = n; melhor = { linha: l, px: d, p: { x: r6(l.a.x + (l.b.x - l.a.x) * t), y: l.y, z: r6(l.a.z + (l.b.z - l.a.z) * t) } }; }
-    });
-    return melhor;
-  }
-  /* as setas da parede no 3D: no meio do eixo, na cota do topo e da base → [{ k, p:{x,y,z} }] */
-  function alcas3d(estado, id) {
-    var c = caixaDe(estado, id); if (!c || c.tipo !== "parede" || !fin(c.cx) || !fin(c.cz)) return [];
-    var fv = faixaV(c); if (!fv) return [];
-    return [{ k: "topo", p: { x: c.cx, y: fv.topo, z: c.cz } }, { k: "base", p: { x: c.cx, y: fv.base, z: c.cz } }];
-  }
-  /* o ARRASTE no 3D: a cota do ponto da VERTICAL que passa por p (x, z) mais perto do raio do mouse (origem, direção).
-     Raio quase vertical (câmera olhando de cima) → null: a vertical some na tela e o mouse não diz altura nenhuma */
-  function yNaVertical(origem, direcao, p) {
-    if (!origem || !direcao || !p) return null;
-    var ux = +direcao[0], uy = +direcao[1], uz = +direcao[2], wx = +origem[0] - p.x, wy = +origem[1], wz = +origem[2] - p.z;
-    var a = ux * ux + uy * uy + uz * uz; if (!(a > 0)) return null;
-    var den = a - uy * uy; if (den / a < 0.01) return null;   /* menos de ~6° da vertical */
-    var d = ux * wx + uy * wy + uz * wz, y = (a * wy - uy * d) / den;
-    return fin(y) ? r6(y) : null;
-  }
-
-  var BimCorteAlinhar = {
-    MIN_ALTURA: MIN_ALTURA, quadro: quadro, faixaV: faixaV, linhas: linhas, pegar: pegar, rotulo: rotulo, plano: plano, arraste: arraste, alcas: alcas, br: br, sinal: sinal,
-    cantosPlanta: cantosPlanta, arestas3d: arestas3d, pegar3d: pegar3d, alcas3d: alcas3d, yNaVertical: yNaVertical
-  };
-  global.BimCorteAlinhar = BimCorteAlinhar;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCorteAlinhar;
+/*RA:049381d644b69525572de5b4b6e336f3:664722f16e37413e11d16fc1069a3619*/
+(function (a) {
+"use strict";
+function b(A, B) {
+if (a[A]) return a[A];
+if (typeof require === "function") { try { return require(B); } catch (C) {} }
+return null;
+}
+function c() { return b("BimVistaPlano", "./bimvistaplano.js"); }
+function d(A) { return typeof A === "number" && isFinite(A); }
+function e(A) { return Math.round(A * 1e6) / 1e6; }
+function f(A) { return Array.isArray(A) ? A : []; }
+function g(A, B) { var C = B == null ? 2 : B; return (Math.round(A * Math.pow(10, C)) / Math.pow(10, C)).toFixed(C).replace(".", ","); }
+function h(A) { return (A > 0 ? "+" : A < 0 ? "−" : "") + g(Math.abs(A)); }
+var i = 0.1;
+var j = { parede: "parede", pilar: "pilar", laje: "laje", viga: "viga" };
+var k = { topo: "topo", base: "base", nivel: "nível" };
+function l(A) {
+var B = c(); if (!B || !A) return null;
+var C = B.quadro(A.corte || A.linha ? { tipo: "corte", corte: A.corte || A.linha, p6: A.p6 } : A);
+return C && C.tipo === "corte" ? C : null;
+}
+function m(A) {
+if (!A || !d(A.cy) || !d(A.altura) || !(A.altura > 0)) return null;
+return { base: e(A.cy - A.altura / 2), topo: e(A.cy + A.altura / 2) };
+}
+function n(A, B) { var C = String(B); return f(A && A.caixas).filter(function (D) { return D && String(D.id) === C; })[0] || null; }
+function o(A, B, C) {
+C = C || {};
+var D = l(B), E = c(), F = [];
+if (!D || !E) return F;
+f(A && A.caixas).forEach(function (G) {
+if (!G || !j[G.tipo]) return;
+if (C.visiveis && !C.visiveis[String(G.id)]) return;
+var H = m(G); if (!H) return;
+var I = E.projetarCaixa(G, D); if (!I || !E.naVista(I, D)) return;
+var J = I.poli.map(function (N) { return N[0]; }), K = Math.min.apply(null, J), L = Math.max.apply(null, J);
+var M = I.dmin <= 0 && I.dmax >= 0 ? 0 : (I.dmin > 0 ? I.dmin : -I.dmax);
+F.push({ id: String(G.id), tipo: G.tipo, face: "topo", y: H.topo, u0: K, u1: L, prof: M });
+F.push({ id: String(G.id), tipo: G.tipo, face: "base", y: H.base, u0: K, u1: L, prof: M });
+});
+f(C.niveis).forEach(function (G, H) {
+if (!G || !d(+G.y)) return;
+F.push({ id: "nivel:" + (G.id != null ? G.id : H), tipo: "nivel", face: "nivel", y: e(+G.y), u0: -Infinity, u1: Infinity, prof: 1e6, nome: G.nome || "" });
+});
+return F;
+}
+function p(A, B, C, D, E) {
+E = E || {};
+if (!d(B) || !d(C) || !(D > 0)) return null;
+var F = null, G = Infinity, H = E.preferir != null ? String(E.preferir) : null, I = E.excluir != null ? String(E.excluir) : null;
+f(A).forEach(function (J) {
+if (!J || (E.soParede && J.tipo !== "parede") || (I && J.id === I)) return;
+if (B < J.u0 - D || B > J.u1 + D) return;
+var K = Math.abs(J.y - C); if (K > D) return;
+var L = K - (H && J.id === H ? D * 0.5 : 0) + Math.min(J.prof || 0, 1e3) * 1e-6;
+if (L < G) { G = L; F = J; }
+});
+return F;
+}
+function q(A) {
+if (!A) return "";
+if (A.tipo === "nivel") return "nível " + (A.nome || A.id.replace(/^nivel:/, "")) + " (" + g(A.y) + " m)";
+var B = { parede: "da parede", pilar: "do pilar", laje: "da laje", viga: "da viga" };
+return k[A.face] + " " + (B[A.tipo] || "da peça") + " (" + g(A.y) + " m)";
+}
+function r(A, B, C, D) {
+var E = n(A, B);
+if (!E) return { ok: false, erro: "Peça não encontrada no modelo (só a parede criada no OrçaPRO se ajusta)." };
+if (E.tipo !== "parede") return { ok: false, erro: "Só a parede sobe ou desce o topo e a base por aqui: clique o topo ou a base de uma parede." };
+if (C !== "topo" && C !== "base") return { ok: false, erro: "Clique o topo ou a base da parede." };
+if (!d(D)) return { ok: false, erro: "Cota inválida." };
+if (E.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes (a peça fixada não muda)." };
+var F = m(E); if (!F) return { ok: false, erro: "A parede não tem altura válida." };
+if (C === "topo" && (E.anexarTopo || E.anexarTelhado === "sim"))
+return { ok: false, erro: "O topo desta parede está ANEXADO (à laje ou ao telhado): a altura dele vem do anexo. Desmarque \"Anexar topo\" nas Propriedades para alinhar o topo." };
+var G = e(D - F[C]), H = e(F.topo - F.base), I = e(C === "topo" ? H + G : H - G);
+if (Math.abs(G) < 1e-4) return { ok: false, nada: true, erro: (C === "topo" ? "O topo" : "A base") + " desta parede já está em " + g(D) + " m." };
+if (Math.abs(G) > 200) return { ok: false, erro: "Deslocamento fora do limite (200 m)." };
+if (!(I >= i - 1e-9))
+return { ok: false, erro: "A parede ficaria com " + g(I) + " m de altura (mínimo " + g(i) + " m): a referência está " + (C === "topo" ? "abaixo da base" : "acima do topo") + " desta parede. Nada foi alterado." };
+var J = [String(E.id)], K = C === "topo" ? [{ op: "elevar", ids: J, dy: G, so: "topo" }]
+: [{ op: "elevar", ids: J, dy: G }, { op: "elevar", ids: J.slice(), dy: e(-G), so: "topo" }];
+var L = C === "topo" ? { base: F.base, topo: e(F.topo + G), altura: I } : { base: e(F.base + G), topo: F.topo, altura: I };
+var M = [];
+if (C === "base") {
+var N = f(A && A.familias).filter(function (R) { return R && R.host && String(R.host.id) === String(E.id); }).length;
+if (N) M.push(N === 1 ? "A porta/janela desta parede acompanha a base (o peitoril conta da base)." : "As " + N + " portas/janelas desta parede acompanham a base (o peitoril conta da base).");
+}
+var O = (E.nivelBase != null || E.nivelId != null) && d(E.deslocBase), P = O && E.restricaoSuperior != null && E.restricaoSuperior !== "";
+var Q = C === "topo" ? (P ? "Deslocamento superior " + h(G) + " m (a restrição superior continua no nível)" : (O ? "Altura não conectada " + g(I) + " m" : "altura " + g(I) + " m"))
+: (O ? "Deslocamento da base " + h(G) + " m, altura " + g(I) + " m" : "base " + h(G) + " m, altura " + g(I) + " m");
+return { ok: true, ops: K, dy: G, face: C, id: String(E.id), antes: { base: F.base, topo: F.topo, altura: H }, depois: L, avisos: M,
+resumo: (C === "topo" ? "Topo" : "Base") + " da parede em " + g(C === "topo" ? L.topo : L.base) + " m (" + h(G) + ") · " + Q };
+}
+function s(A, B, C, D, E, F) {
+F = F || {};
+var G = n(A, B), H = m(G); if (!H || !d(D)) return null;
+var I = F.tol > 0 ? F.tol : 0.05, J = F.passo > 0 ? F.passo : 0.01, K = String(B);
+var L = null, M = Infinity;
+f(E).forEach(function (P) {
+if (!P || P.id === K) return;
+var Q = Math.abs(P.y - D); if (Q <= I && Q < M) { M = Q; L = P; }
+});
+var N = L ? L.y : e(Math.round(D / J) * J), O = false;
+if (C === "topo" && N < H.base + i) { N = e(H.base + i); L = null; O = true; }
+if (C === "base" && N > H.topo - i) { N = e(H.topo - i); L = null; O = true; }
+return { y: N, linha: L, limitado: O };
+}
+function t(A, B, C) {
+var D = n(A, C), E = l(B), F = c();
+if (!D || D.tipo !== "parede" || !E || !F) return [];
+var G = m(D), H = F.projetarCaixa(D, E); if (!G || !H || !F.naVista(H, E)) return [];
+var I = H.poli.map(function (K) { return K[0]; }), J = e((Math.min.apply(null, I) + Math.max.apply(null, I)) / 2);
+return [{ k: "topo", u: J, y: G.topo, u0: Math.min.apply(null, I), u1: Math.max.apply(null, I) }, { k: "base", u: J, y: G.base, u0: Math.min.apply(null, I), u1: Math.max.apply(null, I) }];
+}
+function u(A) {
+if (!A) return null;
+if (Array.isArray(A.contorno) && A.contorno.length >= 3) {
+var B = A.contorno.map(function (H) { return Array.isArray(H) ? { x: +H[0], z: +H[1] } : { x: +H.x, z: +H.z }; });
+return B.every(function (H) { return d(H.x) && d(H.z); }) ? B : null;
+}
+if (!d(A.cx) || !d(A.cz) || !d(A.comprimento) || !d(A.espessura)) return null;
+var C = d(A.rotY) ? A.rotY : 0, D = Math.cos(C), E = Math.sin(C), F = A.comprimento / 2, G = A.espessura / 2;
+return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (H) {
+var I = H[0] * F, J = H[1] * G;
+return { x: e(A.cx + I * D + J * E), z: e(A.cz - I * E + J * D) };
+});
+}
+function v(A, B) {
+B = B || {};
+var C = [];
+f(A && A.caixas).forEach(function (D) {
+if (!D || !j[D.tipo]) return;
+if (B.visiveis && !B.visiveis[String(D.id)]) return;
+var E = m(D), F = E && u(D); if (!F) return;
+["topo", "base"].forEach(function (G) {
+for (var H = 0; H < F.length; H++) {
+var I = F[H], J = F[(H + 1) % F.length];
+if (Math.abs(I.x - J.x) + Math.abs(I.z - J.z) < 1e-6) continue;
+C.push({ id: String(D.id), tipo: D.tipo, face: G, y: E[G], a: I, b: J });
+}
+});
+});
+return C;
+}
+function w(A, B, C, D, E, F) {
+F = F || {};
+if (typeof B !== "function" || !d(C) || !d(D) || !(E > 0)) return null;
+var G = F.preferir != null ? String(F.preferir) : null, H = F.excluir != null ? String(F.excluir) : null, I = null, J = Infinity;
+var K = d(F.distHit) ? Math.max(0.1, F.distHit * 0.03) : 0;
+f(A).forEach(function (L) {
+if (!L || (F.soParede && L.tipo !== "parede") || (H && L.id === H)) return;
+var M = B(L.a.x, L.y, L.a.z), N = B(L.b.x, L.y, L.b.z);
+if (!M || !N || M.atras || N.atras || !d(M.x) || !d(N.x)) return;
+var O = N.x - M.x, P = N.y - M.y, Q = O * O + P * P, R = Q > 1e-9 ? ((C - M.x) * O + (D - M.y) * P) / Q : 0;
+R = Math.max(0, Math.min(1, R));
+var S = M.x + O * R, T = M.y + P * R, U = Math.sqrt((C - S) * (C - S) + (D - T) * (D - T));
+if (U > E) return;
+var V = d(M.d) && d(N.d) ? M.d + (N.d - M.d) * R : 0;
+if (d(F.distHit) && V > F.distHit + K) return;
+var W = U - (G && L.id === G ? E * 0.5 : 0) + V * 1e-6;
+if (W < J) { J = W; I = { linha: L, px: U, p: { x: e(L.a.x + (L.b.x - L.a.x) * R), y: L.y, z: e(L.a.z + (L.b.z - L.a.z) * R) } }; }
+});
+return I;
+}
+function x(A, B) {
+var C = n(A, B); if (!C || C.tipo !== "parede" || !d(C.cx) || !d(C.cz)) return [];
+var D = m(C); if (!D) return [];
+return [{ k: "topo", p: { x: C.cx, y: D.topo, z: C.cz } }, { k: "base", p: { x: C.cx, y: D.base, z: C.cz } }];
+}
+function y(A, B, C) {
+if (!A || !B || !C) return null;
+var D = +B[0], E = +B[1], F = +B[2], G = +A[0] - C.x, H = +A[1], I = +A[2] - C.z;
+var J = D * D + E * E + F * F; if (!(J > 0)) return null;
+var K = J - E * E; if (K / J < 0.01) return null;
+var L = D * G + E * H + F * I, M = (J * H - E * L) / K;
+return d(M) ? e(M) : null;
+}
+var z = {
+MIN_ALTURA: i, quadro: l, faixaV: m, linhas: o, pegar: p, rotulo: q, plano: r, arraste: s, alcas: t, br: g, sinal: h,
+cantosPlanta: u, arestas3d: v, pegar3d: w, alcas3d: x, yNaVertical: y
+};
+a.BimCorteAlinhar = z;
+if (typeof module !== "undefined" && module.exports) module.exports = z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

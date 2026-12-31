@@ -1,688 +1,608 @@
-/* =====================================================================
- * woodframepranchas.js — PRANCHAS DE MONTAGEM E DETALHES DO WOOD FRAME (fase 2A, 20/11/2026). Motor PURO, ES5, sem DOM, Node-testável.
- * Padrão RA de detalhamento (skill padrao-detalhamento, v2.0 = visual do TQS, carimbo RA INTOCADO): mesmo motor de folhas, mesmo carimbo e mesmo formato A1 das
- * pranchas da madeira engenharada (js/madt3pranchas.js, js/madengpranchas.js, js/madpranchas.js, js/prancha.js). Nada é redesenhado aqui: reaproveita o
- * Desenho (cota, tabela, rótulo sem sobreposição) e o carimbo; a geometria vem do MESMO quadro que o BIM mostra (js/woodframequadro.js).
- *
- *   WoodFramePranchas.gerar(estado, opcoes) → { ok, folhas, avisos, paineis, corte, consolidado, detalhes, marcas }
- *     estado = { caixas: [...] } do BIM (as paredes de quadro: tipo "wf-*");  opcoes.vaos = { <paredeId>: { aceitos } } (como no quantitativo) ou o BimEdit as calcula.
- *     opcoes = { obra, proprietario, contratante, local, empresa, responsavel, registro, tituloProfissional, codigo, revisao, data, formato ("A1"), logo, padrao, depurar }
- *
- * O JOGO DE FOLHAS
- *   WF01 planta de painéis (cada painel numerado P01, P02… + sentido de montagem + quadro de painéis)
- *   WF02… uma ELEVAÇÃO por painel (parede de quadro, do canto ao canto): montantes com eixo e cotas acumuladas, guias, vãos com verga/ombreiras/cripples, bloqueadores,
- *         modulação do OSB com as juntas, chumbadores e hold-downs, cotas gerais e a LISTA DE CORTE do painel
- *   WFnn  lista de corte CONSOLIDADA da obra (m³ e peças por seção, OSB)
- *   WFnn  DETALHES TÍPICOS desenhados do tipo de parede real (camadas e espessuras do tipo): canto L, encontro T, junta de OSB, esquadria; base e topo/verga
- *
- * CONVENÇÕES (escritas aqui para a conferência)
- *   · Cotas em centímetros, níveis em metros, seções e comprimentos de corte em milímetros (a madeira de 2" é pedida em 38×89 e a 400 mm de eixo).
- *   · A elevação é vista PELO LADO INTERNO (onde o quadro aparece, com o OSB atrás); o espelhamento por `inverterFaces` é feito para a vista ser sempre a do lado de dentro.
- *     Ponta A = início da parede no modelador, ponta B = fim. As cotas acumuladas partem da ponta de ORIGEM do alinhamento dos montantes e do OSB (parâmetro `origem` do tipo).
- *   · Marca da peça = <painel>-<tipo><n> (P01-M3): peças iguais (tipo, seção e comprimento) no painel têm a mesma marca.
- *   · Hold-down e chumbador são ESQUEMA: modelo, diâmetro e capacidade ficam para o cálculo (nada inventado — mesma regra do quantitativo da fase 1).
- *   · Nenhum código SINAPI aqui (o orçamento do quadro, js/woodframequadro.js, é quem traz os códigos que EXISTEM na base; OSB, membrana, hold-down e fita vão como cotação, sem código).
- * Teste: node tools/test-woodframe-pranchas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } } return null; }
-  /* resolvidos NA HORA DE USAR (no BIM do navegador os motores de pranchas da madeira vêm no mesmo grupo, depois deste arquivo) */
-  var W = null, EP = null, Q = null, I = null;
-  function resolver() {
-    W = W || dep("WoodFrameQuadro", "./woodframequadro.js");
-    EP = EP || dep("MadEngPranchas", "./madengpranchas.js"); Q = EP && EP._p; I = Q && Q.I;
-    return !!(W && EP && Q && I);
-  }
-  var VERMELHO = "#c00000";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function mmI(v) { return Math.round(v * 1000); }
-  function pad2(k) { return (k < 10 ? "0" : "") + k; }
-  function br(v, c) { return I.br(v, c); }
-  /* m → cota em cm ("40", "2,5") */
-  function cmT(vm) { var v = Math.round(vm * 1000) / 10; return Math.abs(v - Math.round(v)) < 1e-6 ? String(Math.round(v)) : br(v, 1); }
-  function nivelDe(c) { return String(c.nivelBase || c.nivelId || c.nivel || "n0"); }
-  /* o topo (m, a partir da base) no u ABSOLUTO da parede, pelos trechos da empena */
-  function topoEm(segs, u) {
-    var S = arr(segs), k; if (!S.length) return 0;
-    for (k = 0; k < S.length; k++) if (u >= S[k].u0 - 1e-9 && u <= S[k].u1 + 1e-9) return S[k].a + S[k].b * u;
-    var g = S[u < S[0].u0 ? 0 : S.length - 1]; return g.a + g.b * u;
-  }
-
-  var NOME = { "guia-inferior": "Guia inferior", "guia-superior": "Guia superior (dupla)", "montante": "Montante", "montante-extremo": "Montante de extremidade",
-    "montante-canto": "Montante de canto", "montante-encontro": "Montante de encontro T/X", "ombreira-rei": "Ombreira rei (king)", "ombreira-jack": "Ombreira jack (trimmer)",
-    "verga": "Verga", "cripple-superior": "Cripple superior", "cripple-inferior": "Cripple inferior", "peitoril": "Peitoril", "bloco": "Bloco de pregação",
-    "bloqueador": "Bloqueador", "espacador-verga": "Espaçador da verga (OSB/compensado)" };
-  var PREF = { "guia-inferior": "GI", "guia-superior": "GS", "montante": "M", "montante-extremo": "ME", "montante-canto": "MC", "montante-encontro": "MT", "ombreira-rei": "OR",
-    "ombreira-jack": "OJ", "verga": "V", "cripple-superior": "CS", "cripple-inferior": "CI", "peitoril": "PT", "bloco": "BL", "bloqueador": "BQ", "espacador-verga": "EV" };
-  var ORDEM_TIPO = ["guia-inferior", "guia-superior", "montante", "montante-extremo", "montante-canto", "montante-encontro", "ombreira-rei", "ombreira-jack", "verga", "espacador-verga",
-    "cripple-superior", "cripple-inferior", "peitoril", "bloco", "bloqueador"];
-  function tipoBase(t) { return /^guia-superior/.test(t) ? "guia-superior" : t; }
-
-  /* ================================================================== PAINÉIS */
-  /* Um painel por parede de quadro (a parede do modelador vai de canto a canto / de encontro a encontro). Numeração P01, P02… na ORDEM DO MODELO (a da criação das paredes):
-     esticar, editar ou apagar outra parede não renumera (ver c.wfPainel). */
-  function paineis(estado, opc) {
-    resolver();
-    var avisos = [], lista = [], vz = {};
-    if (!W) return { lista: [], avisos: ["js/woodframequadro.js não carregou."] };
-    vz = W.vaosDasParedes(estado, opc || {}) || {};
-    /* NUMERAÇÃO ESTÁVEL: o número do painel é gravado na parede na 1ª geração (c.wfPainel) e também em opc.numeracao {paredeId: n} (o que o chamador guarda:
-       o estado do BIM é refeito das operações a cada leitura). Parede nova recebe max+1; apagar uma parede NÃO renumera as outras. */
-    var numer = (opc && opc.numeracao) || {}, usados = {}, maxN = 0, wfs = arr(estado && estado.caixas).filter(function (c) { return W.ehWf(c); });
-    wfs.forEach(function (c) { var n = Math.round(num(c.wfPainel != null ? c.wfPainel : numer[c.id], 0)); if (n > 0 && !usados[n]) { usados[n] = 1; c._wfN = n; if (n > maxN) maxN = n; } else c._wfN = 0; });
-    wfs.forEach(function (c) { if (!c._wfN) { c._wfN = ++maxN; usados[c._wfN] = 1; } c.wfPainel = c._wfN; if (opc) { opc.numeracao = opc.numeracao || {}; opc.numeracao[c.id] = c._wfN; } });
-    wfs.slice().sort(function (a, b2) { return a._wfN - b2._wfN; }).forEach(function (c) {
-      var v = vz[c.id] ? arr(vz[c.id].aceitos) : [];
-      var r = W.paraParede(c, v);
-      if (!r || !r.ok) { avisos.push("Wood Frame " + c.id + ": " + (r && r.motivo ? r.motivo : "quadro não gerado")); return; }
-      var k = c._wfN;
-      lista.push({ marca: "P" + pad2(k), n: k, parede: String(c.id), nivel: nivelDe(c), c: c, vaos: v, res: r, espelho: !!c.inverterFaces,
-        tipo: String((c.tipoParede && (c.tipoParede.rotulo || c.tipoParede.id)) || "Wood Frame") });
-    });
-    lista.forEach(function (P) { P.res.avisos.forEach(function (a) { avisos.push(P.marca + " (" + P.parede + "): " + a); }); });
-    return { lista: lista, avisos: avisos };
-  }
-
-  /* volume BRUTO = seção de COMPRA (catálogo, ex. 50x100) × comprimento da peça; sem seção de compra no catálogo vale o volume final (a tabela diz "-") */
-  function brutaDe(q) {
-    var m = /^(\d+)x(\d+)$/.exec(String(q.compra || ""));
-    return m ? (+m[1] / 1000) * (+m[2] / 1000) * q.comp : q.vol;
-  }
-  /* ================================================================== LISTA DE CORTE DO PAINEL */
-  function corteDe(P) {
-    resolver();
-    var res = P.res, gr = {}, ordem = [], osb = {}, ordemO = [], marcaDe = {};
-    res.pecas.forEach(function (q) {
-      if (q.grupo === "osb") {
-        var w = mmI(q.u1 - q.u0), h = mmI(q.y1 - q.y0), ko = w + "x" + h + (q.pol ? "|" + q.pol.map(function (pp) { return mmI(pp[0] - q.u0) + "," + mmI(pp[1] - q.y0); }).join(";") : "");
-        if (!osb[ko]) { osb[ko] = { w: w, h: h, qtd: 0, ids: [], rec: !!q.pol }; ordemO.push(ko); }
-        osb[ko].qtd++; osb[ko].ids.push(q.id); return;
-      }
-      /* EMPENA (fase 2C): a peça cortada no ângulo leva comprimento MAIOR (ponta alta), MENOR (ponta baixa) e o ângulo do corte na lista */
-      var tb = tipoBase(q.tipo), comp = mmI(q.comp), cmin = q.pol ? mmI(q.compMin != null ? q.compMin : q.comp) : comp, ang = q.pol && q.ang ? q.ang : 0, k = tb + "|" + q.secao + "|" + comp + (q.pol ? "|" + cmin + "|" + ang + (q.duplo ? "|bico" : "") : "");
-      if (!gr[k]) { gr[k] = { tipo: tb, nome: NOME[tb] || tb, secao: q.secao, compra: q.compra || null, comp_mm: comp, comp_min_mm: cmin, ang: ang || null, bico: !!q.duplo, qtd: 0, vol_m3: 0, vol_bruta_m3: 0, ids: [], grupo: q.grupo, vao: q.vao || null }; ordem.push(k); }
-      gr[k].qtd++; gr[k].vol_m3 += q.vol; gr[k].ids.push(q.id);
-      gr[k].vol_bruta_m3 += brutaDe(q);
-    });
-    var linhas = ordem.map(function (k) { return gr[k]; });
-    linhas.sort(function (a, b) {
-      var ia = ORDEM_TIPO.indexOf(a.tipo), ib = ORDEM_TIPO.indexOf(b.tipo); if (ia < 0) ia = 99; if (ib < 0) ib = 99;
-      return ia !== ib ? ia - ib : (b.comp_mm - a.comp_mm || (a.secao < b.secao ? -1 : 1));
-    });
-    /* SEÇÃO CALCULADA (fase 2B, NBR 7190-1:2022): ao lado da seção do modelo; sem cálculo a lista sai igual à da fase 2A */
-    if (P.calc) {
-      var cmS = P.calc.montante ? P.calc.montante.secao[0] + "x" + P.calc.montante.secao[1] : null, vgS = {};
-      arr(P.calc.vergas).forEach(function (v) { vgS[String(v.vao)] = v.secao[0] + "x" + v.secao[1]; });
-      linhas.forEach(function (l) {
-        if (/^(montante|montante-extremo|montante-canto|montante-encontro|ombreira-rei|ombreira-jack)$/.test(l.tipo) && cmS) l.secaoCalc = cmS;
-        else if (l.tipo === "verga" && l.vao != null && vgS[String(l.vao)]) l.secaoCalc = vgS[String(l.vao)];
-      });
-    }
-    var cont = {};
-    linhas.forEach(function (l) {
-      var pf = PREF[l.tipo] || "X"; cont[pf] = (cont[pf] || 0) + 1;
-      l.marca = P.marca + "-" + pf + cont[pf]; l.vol_m3 = r6(l.vol_m3); l.vol_bruta_m3 = r6(l.vol_bruta_m3);
-      l.ids.forEach(function (id) { marcaDe[id] = l.marca; });
-    });
-    var linhasO = ordemO.map(function (k) { return osb[k]; });
-    linhasO.sort(function (a, b) { return (b.w * b.h) - (a.w * a.h); });
-    linhasO.forEach(function (o, i) { o.marca = P.marca + "-O" + (i + 1); o.nome = o.rec ? "Chapa de OSB (recorte inclinado)" : "Chapa de OSB (recorte)"; o.secao = "OSB " + br(num(res.osb.e, 0), 1) + " mm"; o.comp_mm = Math.max(o.w, o.h); o.dim = o.w + "×" + o.h + (o.rec ? " (inclin.)" : ""); o.ids.forEach(function (id) { marcaDe[id] = o.marca; }); });
-    var tot = { pecas: 0, espacadores: 0, vol_m3: 0, vol_bruta_m3: 0 };
-    linhas.forEach(function (l) { if (l.grupo === "madeira") { tot.pecas += l.qtd; tot.vol_m3 += l.vol_m3; tot.vol_bruta_m3 += l.vol_bruta_m3; } else tot.espacadores += l.qtd; });
-    tot.vol_m3 = r6(tot.vol_m3); tot.vol_bruta_m3 = r6(tot.vol_bruta_m3);
-    tot.osbChapas = res.osb.chapas; tot.osbRecortes = res.pecas.filter(function (q) { return q.grupo === "osb"; }).length; tot.osbArea_m2 = res.osb.area;
-    return { painel: P.marca, modulo: arr(res.params.osbModulo).join("×"), linhas: linhas, osb: linhasO, totais: tot, marcaDe: marcaDe, temCalc: !!P.calc, temEmpena: !!res.empena };
-  }
-
-  /* ================================================================== CONSOLIDADO DA OBRA */
-  function consolidar(lista) {
-    var chave = {}, ordem = [], sec = {}, ordS = [], osb = { chapas: 0, recortes: 0, area_m2: 0, itens: [] }, esp = { qtd: 0 };
-    var tot = { pecas: 0, vol_m3: 0, vol_bruta_m3: 0, comp_m: 0 };
-    lista.forEach(function (P) {
-      var ct = P.corte;
-      ct.linhas.forEach(function (l) {
-        if (l.grupo !== "madeira") { esp.qtd += l.qtd; return; }
-        var k = l.tipo + "|" + l.secao + "|" + l.comp_mm + (l.ang ? "|" + l.comp_min_mm + "|" + l.ang + (l.bico ? "|bico" : "") : "");
-        if (!chave[k]) { chave[k] = { tipo: l.tipo, nome: l.nome, secao: l.secao, compra: l.compra, comp_mm: l.comp_mm, comp_min_mm: l.comp_min_mm, ang: l.ang || null, bico: !!l.bico, qtd: 0, vol_m3: 0, vol_bruta_m3: 0, paineis: [] }; ordem.push(k); }
-        var x = chave[k]; x.qtd += l.qtd; x.vol_m3 += l.vol_m3; x.vol_bruta_m3 += l.vol_bruta_m3; if (x.paineis.indexOf(P.marca) < 0) x.paineis.push(P.marca);
-        var ks = l.secao;
-        if (!sec[ks]) { sec[ks] = { secao: l.secao, compra: l.compra, pecas: 0, comp_m: 0, vol_m3: 0, vol_bruta_m3: 0 }; ordS.push(ks); }
-        if (!sec[ks].compra && l.compra) sec[ks].compra = l.compra;
-        sec[ks].pecas += l.qtd; sec[ks].comp_m += l.qtd * l.comp_mm / 1000; sec[ks].vol_m3 += l.vol_m3; sec[ks].vol_bruta_m3 += l.vol_bruta_m3;
-        tot.pecas += l.qtd; tot.vol_m3 += l.vol_m3; tot.vol_bruta_m3 += l.vol_bruta_m3; tot.comp_m += l.qtd * l.comp_mm / 1000;
-      });
-      osb.chapas += ct.totais.osbChapas; osb.recortes += ct.totais.osbRecortes; osb.area_m2 += ct.totais.osbArea_m2;
-      if (ct.totais.osbChapas > 0) {
-        var ee = P.res.osb.e == null ? null : P.res.osb.e, it = osb.itens.filter(function (z) { return z.e === ee && z.modulo === ct.modulo; })[0];
-        if (!it) osb.itens.push(it = { e: ee, modulo: ct.modulo, chapas: 0 }); it.chapas += ct.totais.osbChapas;
-      }
-    });
-    var linhas = ordem.map(function (k) { var x = chave[k]; x.vol_m3 = r6(x.vol_m3); x.vol_bruta_m3 = r6(x.vol_bruta_m3); return x; });
-    linhas.sort(function (a, b) {
-      if (a.secao !== b.secao) { var pa = parseSec(a.secao), pb = parseSec(b.secao); return pa[1] !== pb[1] ? pa[1] - pb[1] : pa[0] - pb[0]; }
-      var ia = ORDEM_TIPO.indexOf(a.tipo), ib = ORDEM_TIPO.indexOf(b.tipo); if (ia < 0) ia = 99; if (ib < 0) ib = 99;
-      return ia !== ib ? ia - ib : b.comp_mm - a.comp_mm;
-    });
-    var secoes = ordS.map(function (k) { var s = sec[k]; s.comp_m = r4(s.comp_m); s.vol_m3 = r6(s.vol_m3); s.vol_bruta_m3 = r6(s.vol_bruta_m3); return s; });
-    secoes.sort(function (a, b) { var pa = parseSec(a.secao), pb = parseSec(b.secao); return pa[1] !== pb[1] ? pa[1] - pb[1] : pa[0] - pb[0]; });
-    osb.area_m2 = r4(osb.area_m2); tot.vol_m3 = r6(tot.vol_m3); tot.vol_bruta_m3 = r6(tot.vol_bruta_m3); tot.comp_m = r4(tot.comp_m);
-    return { linhas: linhas, secoes: secoes, totais: tot, osb: osb, espacadores: esp.qtd };
-  }
-  function parseSec(s) { var m = /(\d+)x(\d+)/.exec(String(s)); return m ? [+m[1], +m[2]] : [0, 0]; }
-  function secTxt(s) { return String(s).replace("x", "×"); }
-
-  /* ================================================================== AJUDAS DE DESENHO */
-  function lg(D, s, h) { return Q.MP.largTexto(s, h); }
-  /* acha um lugar livre perto de (ax,ay) para uma caixa w×h: anéis de raio crescente; a linha de chamada até a âncora não pode cortar outro texto */
-  function acharLugar(D, ax, ay, w, h, area, raioMax) {
-    var dx, passo = 1.4, ang, r, k, N = 24, melhor = null;
-    for (r = 1.5; r <= raioMax; r += passo) {
-      for (k = 0; k < N; k++) {
-        ang = (k * 2 * Math.PI) / N + (r * 0.37);
-        var cx = ax + r * Math.cos(ang), cy = ay + r * Math.sin(ang), bx = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
-        if (bx[0] < area[0] || bx[2] > area[2] || bx[1] < area[1] || bx[3] > area[3]) continue;
-        if (!D.livre(bx, 0.5)) continue;
-        var sx = Math.max(bx[0], Math.min(ax, bx[2])), sy = Math.max(bx[1], Math.min(ay, bx[3]));
-        if (D.cortaTexto(sx, sy, ax, ay)) continue;
-        melhor = [cx, cy, sx, sy]; return melhor;
-      }
-    }
-    return melhor;
-  }
-  /* rótulo com linha de chamada até a âncora (marca da peça) */
-  function rotular(D, ax, ay, texto, area, raio) {
-    var h = D.E.T.nota, w = lg(D, texto, h) + 1.0, p = acharLugar(D, ax, ay, w, h + 0.6, area, raio || 40);
-    if (!p) return false;
-    D.texto(p[0], p[1], texto, h, { al: "C", meio: true });
-    var dd = Math.sqrt((p[2] - ax) * (p[2] - ax) + (p[3] - ay) * (p[3] - ay));
-    if (dd > 0.6) D.linha(p[2], p[3], ax, ay, "MAD-FINA");
-    D.ponto(ax, ay, 0.4);
-    return true;
-  }
-  /* texto curto num lugar livre perto de (cx,cy) (sem linha de chamada) */
-  function colocar(D, cx, cy, t, h, raio) {
-    var w = lg(D, t, h) + 0.8, r, k, N = 16;
-    for (r = 0; r <= raio; r += 1.2) for (k = 0; k < (r === 0 ? 1 : N); k++) {
-      var a = k * 2 * Math.PI / N, x = cx + r * Math.cos(a), y = cy + r * Math.sin(a), bx = [x - w / 2, y - h * 0.76, x + w / 2, y + h * 0.18];
-      if (D.livre(bx, 0.4)) { D.texto(x, y, t, h, { al: "C" }); return true; }
-    }
-    return false;
-  }
-  function tracoRuptura(D, x, y0, y1, vertical) {
-    var N = 4, k, pts = [];
-    for (k = 0; k <= N; k++) { var t = k / N, off = (k % 2 ? 1.2 : -1.2); pts.push(vertical ? [x + (k === 0 || k === N ? 0 : off), y0 + (y1 - y0) * t] : [y0 + (y1 - y0) * t, x + (k === 0 || k === N ? 0 : off)]); }
-    D.poli(pts, "MAD-FINA", false);
-  }
-
-  /* ================================================================== FOLHA DA ELEVAÇÃO DO PAINEL */
-  var ESCALAS_EL = [20, 25, 50, 100];
-  function colunasTabela(ct) {
-    var c = [{ t: "MARCA", al: "E" }, { t: "PEÇA", al: "E" }, { t: ["SEÇÃO", "mm"] }, { t: ["COMPRA", "bruta mm"] }, { t: ["COMP.", "mm"] }, { t: "QTD" }, { t: ["VOL. final / bruta", "m³"] }];
-    if (ct && ct.temCalc) c.splice(3, 0, { t: ["SEÇÃO CALC.", "mm"] });
-    if (ct && ct.temEmpena) c.splice(ct.temCalc ? 6 : 5, 0, { t: ["COMP. MÍN.", "mm"] }, { t: ["CORTE", "graus"] });
-    return c;
-  }
-  function linhasTabela(ct) {
-    var out = [], tc = !!(ct && ct.temCalc), te = !!(ct && ct.temEmpena);
-    function ins(row, v, vMin, vAng) {
-      if (tc && Array.isArray(row)) row.splice(3, 0, v);
-      if (te && Array.isArray(row)) row.splice(tc ? 6 : 5, 0, vMin == null ? "-" : vMin, vAng == null ? "-" : vAng);
-      return row;
-    }
-    ct.linhas.forEach(function (l) { out.push(ins([l.marca, l.nome, l.secao.replace("x", "×"), l.compra ? l.compra.replace("x", "×") : "-", String(l.comp_mm), String(l.qtd), l.grupo === "madeira" ? br(l.vol_m3, 4) + " / " + br(l.vol_bruta_m3, 4) : "-"],
-      l.secaoCalc ? l.secaoCalc.replace("x", "×") + (l.secaoCalc !== l.secao ? " *" : "") : "-",
-      l.ang ? String(l.comp_min_mm) : "-", l.ang ? br(l.ang, 1) + (l.bico ? " (bico)" : "") : "-")); });
-    if (ct.osb.length) {
-      out.push({ titulo: "CHAPAS DE OSB (recortes dos módulos de " + ct.modulo + " mm)" });
-      ct.osb.forEach(function (o) { out.push(ins([o.marca, o.nome, o.secao.replace("OSB ", "") , "-", o.dim, String(o.qtd), "-"], "-", "-", "-")); });
-    }
-    var t = ct.totais, tot = ["QTD (madeira)", String(t.pecas) + " peças de madeira" + (t.espacadores ? " + " + t.espacadores + " espaçador(es)" : "") + " · " + t.osbChapas + " chapa(s) de OSB", "", "", "", String(t.pecas), br(t.vol_m3, 4) + " / " + br(t.vol_bruta_m3, 4)];
-    out.push({ total: ins(tot, "", "", "") });
-    return out;
-  }
-
-  /* as linhas do CÁLCULO sob a lista de corte do painel (texto em maiúsculas, como o resto da prancha); vermelho = reprova no modelo */
-  function linhasCalc(P) {
-    var c = P.calc, out = [], mc = c.montante, pb = c.pregoBorda, hd = c.hd, fmt = function (v, n) { return br(v, n); };
-    if (mc) out.push({ t: "CÁLCULO NBR 7190-1:2022 (MEMORIAL): MONTANTE 38×" + mc.secao[1] + " C/ " + mc.espac + " MM, η = " + fmt(mc.eta, 2) + (mc.modelo[1] !== mc.secao[1] || mc.espacModelo !== mc.espac ? " - MODELO 38×" + mc.modelo[1] + " C/ " + mc.espacModelo + " MM REPROVA (η = " + fmt(mc.etaModelo, 2) + "): ATUALIZAR O TIPO" : " - MODELO ATENDE"), verm: !!(mc.modelo[1] !== mc.secao[1] || mc.espacModelo !== mc.espac) });
-    else out.push({ t: "CÁLCULO NBR 7190-1:2022: NENHUM MONTANTE DO CATÁLOGO ATENDE (VER MEMORIAL)", verm: true });
-    c.vergas.forEach(function (v) { out.push({ t: "VERGA " + String(v.vao).toUpperCase() + ": 2×38×" + v.secao[1] + " (COMPRA " + String(v.compra || "-").replace("x", "×") + "), η = " + fmt(v.eta, 2) + ", " + v.jacks + " JACK(S) POR LADO" + (v.mudou ? " - TABELA DO MODELO 38×" + v.tabela[1] + " NÃO ATENDE" : ""), verm: !v.ok || !!v.mudou }); });
-    if (pb) out.push({ t: "PREGO DE BORDA DO OSB (" + pb.prego.toUpperCase() + ") A " + pb.s + " MM" + (pb.s !== pb.modelo ? " (MODELO " + pb.modelo + " MM NÃO ATENDE)" : "") + ", η = " + fmt(pb.eta, 2) + (hd ? " - HOLD-DOWN Td = " + fmt(hd.ini, 1) + " kN (PONTA A) / " + fmt(hd.fim, 1) + " kN (PONTA B); MÁX. " + fmt(hd.max, 1) + " kN" : ""), verm: !pb.atende || pb.s !== pb.modelo });
-    if (c.preliminar) out.push({ t: "PRELIMINAR: HÁ PREMISSA A CONFIRMAR PELO RT E/OU VERIFICAÇÃO DO MODELO QUE REPROVA (MEMORIAL, SEÇÃO DE PREMISSAS).", verm: true });
-    return out;
-  }
-  function folhaPainel(P, esc) {
-    return function (c) {
-      var D = c.D, a = c.geo.area, T = D.E.T, res = P.res, Le = res.L, H = res.H, des = res.deslocU, s = 1000 / esc, esp = P.espelho, ct = P.corte, par = res.params;
-      var guia = res.b;
-      function X(u) { var r = u - des; return fx0 + (esp ? Le - r : r) * s; }
-      function Y(y) { return fy1 - y * s; }
-      function rx(u0, u1) { var x0 = X(u0), x1 = X(u1); return [Math.min(x0, x1), Math.max(x0, x1)]; }
-      var tit = I.tituloVista(D, a.x + 2, a.y + 2, "PAINEL " + P.marca + " - ELEVAÇÃO DO QUADRO E MODULAÇÃO DO OSB", "ESC. 1:" + esc + "  -  PAREDE " + P.parede + "  -  " + P.tipo.toUpperCase() + "  -  VISTA PELO LADO INTERNO", P.marca);
-      var tab = I.medirTabela(D, colunasTabela(ct), linhasTabela(ct), { fs: T.tabela });
-      var fx0 = a.x + 30, fw = Le * s, fx1 = fx0 + fw;
-      var fy0 = a.y + 2 + tit + 36, fy1 = fy0 + H * s;
-      var direita = fx1 + 24 + tab.w <= a.x + a.w - 1;
-      /* ---- guias, montantes e demais peças (a elevação é o quadro; o OSB fica na faixa de baixo) */
-      var vistas = {}, i;
-      var camPeca = { "verga": "MAD-PRINCIPAL", "peitoril": "MAD-PRINCIPAL", "bloco": "MAD-FINA", "bloqueador": "MAD-FINA" };
-      res.pecas.forEach(function (q) {
-        if (q.grupo !== "madeira") return;
-        var xs = rx(q.u0, q.u1), y0 = Y(q.y1), y1 = Y(q.y0), ch = q.tipo + "|" + xs[0].toFixed(2) + "|" + xs[1].toFixed(2) + "|" + y0.toFixed(2) + "|" + y1.toFixed(2) + (q.pol ? "|p" : "");
-        if (vistas[ch]) return; vistas[ch] = 1;
-        if (q.pol) D.poli(q.pol.map(function (pp) { return [X(pp[0]), Y(pp[1])]; }), camPeca[q.tipo] || "MAD-PECA", true);       /* EMPENA: o contorno real da peça cortada */
-        else D.ret(xs[0], y0, xs[1] - xs[0], y1 - y0, camPeca[q.tipo] || "MAD-PECA");
-      });
-      /* ---- eixos dos montantes + cotas acumuladas a partir da ponta de origem */
-      var origemU = par.origem === "fim" ? Le : 0, cands = [];
-      res.pecas.forEach(function (q) {
-        if (q.grupo !== "madeira" || !/^(montante|montante-extremo)$/.test(q.tipo)) return;
-        cands.push({ u: (q.u0 + q.u1) / 2 - des, prio: 1, eixo: true });
-      });
-      res.vaos.forEach(function (v) { cands.push({ u: v.x0 - des, prio: 0 }); cands.push({ u: v.x1 - des, prio: 0 }); });
-      function xr(u) { return fx0 + (esp ? Le - u : u) * s; }
-      var aceitos = [];
-      cands.filter(function (k) { return xr(k.u) - fx0 > 3.6 && fx1 - xr(k.u) > 3.6; }).sort(function (p, q2) { return p.prio - q2.prio || p.u - q2.u; }).forEach(function (k) {
-        var x = xr(k.u); if (aceitos.every(function (o) { return Math.abs(o.x - x) >= 3.6; })) aceitos.push({ u: k.u, x: x, eixo: k.eixo });
-      });
-      aceitos.sort(function (p, q2) { return p.x - q2.x; });
-      var yB = fy0 - 12, yTot = yB - 11;
-      res.pecas.forEach(function (q) {
-        if (q.grupo !== "madeira" || !/^(montante|montante-extremo)$/.test(q.tipo)) return;
-        var xc = X((q.u0 + q.u1) / 2); D.linha(xc, fy0 - 3, xc, fy1 + 2, "MAD-EIXO");
-      });
-      D.linha(fx0, yB, fx1, yB, "MAD-COTA");
-      aceitos.forEach(function (k) {
-        if (!k.eixo) D.linha(k.x, fy0 - 0.5, k.x, yB, "MAD-FINA");
-        else D.linha(k.x, fy0 - 3, k.x, yB, "MAD-EIXO");
-        D.linha(k.x - 0.9, yB + 0.9, k.x + 0.9, yB - 0.9, "MAD-FINA");
-        D.texto(k.x + T.cota * 0.29, yB - 1.3, cmT(Math.abs(k.u - origemU)), T.cota, { rot: -90 });
-      });
-      D.linha(fx0 - 0.9, yB + 0.9, fx0 + 0.9, yB - 0.9, "MAD-FINA"); D.linha(fx1 - 0.9, yB + 0.9, fx1 + 0.9, yB - 0.9, "MAD-FINA");
-      D.texto(fx0 - 3.6, yB - 1.6, "COTAS ACUM. cm", T.nota * 0.84, { al: "D", cor: "#555" });
-      /* cota geral */
-      D.linha(fx0, fy0 - 1, fx0, yTot - 1.5, "MAD-COTA"); D.linha(fx1, fy0 - 1, fx1, yTot - 1.5, "MAD-COTA");
-      D.cadeia([[fx0, yTot], [fx1, yTot]], 0, [cmT(Le)], { semExt: true });
-      var ax = esp ? fx1 : fx0, bx = esp ? fx0 : fx1;
-      D.balao(ax + (esp ? 6 : -6), yTot, "A"); D.balao(bx + (esp ? -6 : 6), yTot, "B");
-      /* cotas verticais: níveis dos vãos e total à esquerda; guias e montante à direita */
-      var niveis = [0]; res.vaos.forEach(function (v) { [v.y0, v.y1].forEach(function (yv) { if (yv > 0.001 && yv < H - 0.001 && niveis.every(function (z) { return Math.abs(z - yv) > 0.004; })) niveis.push(yv); }); });
-      /* EMPENA (fase 2C): a altura de cada ponta vem do topo inclinado (a da esquerda e a da direita do desenho); sem empena é a H de sempre */
-      var emp = res.empena, hEsq = H, hDir = H;
-      if (emp) { var uEsq = esp ? des + Le : des, uDir = esp ? des : des + Le; hEsq = topoEm(emp.topo, uEsq); hDir = topoEm(emp.topo, uDir); niveis = niveis.filter(function (yv) { return yv < hEsq - 0.001; }); }
-      niveis.push(hEsq); niveis.sort(function (p, q2) { return p - q2; });
-      if (niveis.length > 2) D.cadeia(niveis.map(function (yv) { return [fx0, Y(yv)]; }), 9, niveis.slice(1).map(function (yv, k) { return cmT(yv - niveis[k]); }));
-      D.cadeia([[fx0, Y(0)], [fx0, Y(hEsq)]], niveis.length > 2 ? 21 : 9, [cmT(hEsq)]);
-      var yMont = hDir - 2 * guia;
-      D.cadeia([[fx1, Y(0)], [fx1, Y(guia)], [fx1, Y(yMont)], [fx1, Y(hDir)]], -11, [cmT(guia), cmT(yMont - guia), cmT(2 * guia)].map(function (t) { return t; }));
-      if (emp) {
-        /* a linha do topo (telhado) e a altura máxima / ângulo, em texto */
-        arr(emp.topo).forEach(function (sg) {
-          var ua = Math.max(sg.u0, des), uc = Math.min(sg.u1, des + Le); if (uc <= ua) return;
-          D.linha(xr(ua - des), Y(sg.a + sg.b * ua), xr(uc - des), Y(sg.a + sg.b * uc), "MAD-OCULTA");
-        });
-        var uMax = des, hM = -1; arr(emp.topo).forEach(function (sg) { [Math.max(sg.u0, des), Math.min(sg.u1, des + Le)].forEach(function (u) { var yv = sg.a + sg.b * u; if (yv > hM + 1e-6) { hM = yv; uMax = u; } }); });
-        D.texto(xr(uMax - des), Y(hM) - 2.6, "TOPO DO TELHADO - ALT. MÁX. " + cmT(hM) + " cm - INCL. " + emp.angulos.map(function (an) { return br(an, 1); }).join(" / ") + "°", T.nota * 0.92, { al: "C" });
-      }
-      /* vãos: largura e altura livres dentro do vão + marca */
-      res.vaos.forEach(function (v) {
-        var xs = rx(v.x0, v.x1), ym = (Y(v.y0) + Y(v.y1)) / 2;
-        D.cadeia([[xs[0], ym], [xs[1], ym]], 0, [cmT(v.x1 - v.x0)], { semExt: true });
-        var xv = (xs[0] + xs[1]) / 2 + 0;
-        var idv = String(v.id).toUpperCase(); D.texto(xv, Y(v.y1) + 4.6, /^(PORTA|JANELA)/.test(idv) ? idv : (v.porta ? "PORTA " : "JANELA ") + idv, T.nota * 0.92, { al: "C" });
-        D.texto(xv, ym + 7.2, "H = " + cmT(v.y1 - v.y0) + (v.porta ? "" : "  PEIT. " + cmT(v.y0)), T.nota * 0.92, { al: "C" });
-      });
-      /* fundação, chumbadores e hold-downs */
-      var bandaH = 5;
-      D.ret(fx0 - 5, fy1, fw + 10, bandaH, "MAD-FINA");
-      D.hachura(fx0 - 5, fy1, fw + 10, bandaH, 1.8, "MAD-HACHURA");
-      var posCh = W.posChumbadores(res);       /* a MESMA função do quantitativo */
-      posCh.forEach(function (u) {
-        var x = xr(u); D.linha(x, Y(guia) - 2.0, x, fy1 + bandaH - 0.8, "MAD-FERRAGEM"); D.ret(x - 1.0, Y(guia) - 2.8, 2.0, 0.8, "MAD-FERRAGEM");
-      });
-      var cadCh = [fx0].concat(posCh.map(xr).sort(function (p, q2) { return p - q2; })).concat([fx1]).filter(function (x, k, A) { return k === 0 || x - A[k - 1] > 3.6; });
-      var yCh = fy1 + bandaH + 7;
-      if (cadCh.length > 2) D.cadeia(cadCh.map(function (x) { return [x, fy1 + bandaH]; }), -7, cadCh.slice(1).map(function (x, k) { return cmT((x - cadCh[k]) / s); }), { semExt: false });
-      function hdPonta(t) { return t === "L" || t === "Lb" ? 0.5 : (t === "T" ? 0 : 1); }
-      var hds = [];
-      [["ini", res.pontas.ini], ["fim", res.pontas.fim]].forEach(function (pp) {
-        if (!hdPonta(pp[1])) return;
-        var xe = pp[0] === "ini" ? X(des) : X(des + Le), sgn = (pp[0] === "ini") === !esp ? 1 : -1, xh = xe + sgn * (guia * s + 0.4);
-        var x0h = Math.min(xh, xh + sgn * 3.4), x1h = Math.max(xh, xh + sgn * 3.4);
-        D.ret(x0h, Y(guia) - 10, x1h - x0h, 10, "MAD-FERRAGEM"); D.hachura(x0h, Y(guia) - 10, x1h - x0h, 10, 1.2, "MAD-FERRAGEM");
-        hds.push([(x0h + x1h) / 2, Y(guia) - 5, pp[1], pp[0]]);
-      });
-      /* faixa do OSB */
-      var oTit = yCh + 11 + (cadCh.length > 2 ? 7 : 0), oy0 = oTit + 7, oy1 = oy0 + H * s;
-      var temOsb = res.pecas.some(function (q) { return q.grupo === "osb"; });
-      if (temOsb) {
-      D.texto(fx0, oTit, "MODULAÇÃO DO OSB (CHAPA " + br(num(res.osb.e, 0), 1) + " mm, MÓDULO " + par.osbModulo[0] + "×" + par.osbModulo[1] + " mm) - MESMA ORIENTAÇÃO DO QUADRO", T.nota * 1.1, { peso: 0.06 });
-      var osbPcs = res.pecas.filter(function (q) { return q.grupo === "osb"; });
-      osbPcs.forEach(function (q) {
-        var xs = rx(q.u0, q.u1), yy0 = oy1 - q.y1 * s, yy1 = oy1 - q.y0 * s;
-        if (q.pol) D.poli(q.pol.map(function (pp) { return [X(pp[0]), oy1 - pp[1] * s]; }), "MAD-PECA", true);       /* EMPENA: chapa recortada pela inclinação */
-        else D.ret(xs[0], yy0, xs[1] - xs[0], yy1 - yy0, "MAD-PECA");
-        var mk = ct.marcaDe[q.id], tl = mk ? mk.replace(P.marca + "-", "") : "";
-        if (tl && xs[1] - xs[0] > lg(D, tl, T.nota) + 2 && yy1 - yy0 > T.nota + 2) D.texto((xs[0] + xs[1]) / 2, (yy0 + yy1) / 2, tl, T.nota, { al: "C", meio: true });
-      });
-      /* vãos no OSB (contorno tracejado) */
-      res.vaos.forEach(function (v) { var xs = rx(v.x0, v.x1); D.ret(xs[0], oy1 - v.y1 * s, xs[1] - xs[0], (v.y1 - v.y0) * s, "MAD-OCULTA"); });
-      var yJ = oy1 + 7;
-      D.linha(fx0, yJ, fx1, yJ, "MAD-COTA");
-      var juntas = arr(res.juntasOsb).map(function (j) { return { u: j.u - des, apoio: j.apoio }; });
-      juntas.forEach(function (j) {
-        var x = xr(j.u), cor = j.apoio ? null : VERMELHO;
-        D.linha(x, oy1 + 0.5, x, yJ + 1.2, j.apoio ? "MAD-FINA" : "MAD-PEND");
-        D.texto(x, yJ + 4.4, cmT(Math.abs(j.u - origemU)) + (j.apoio ? "" : " (FORA DO MONTANTE)"), T.cota, { al: "C", cor: cor });
-      });
-      D.texto(fx0, yJ + 9.4, "JUNTAS VERTICAIS DO OSB (cm, a partir da origem" + (par.origem === "fim" ? ": ponta B" : ": ponta A") + ")  -  FIXAÇÃO: BORDA A " + par.espOsbBorda + " mm, CAMPO A " + par.espOsbCampo + " mm", T.nota * 0.92);
-      var hJ = par.osbModulo[1] / 1000;
-      if (H > hJ + 0.05) D.texto(fx1 + 2, oy1 - hJ * s - 0.8, "junta horizontal " + cmT(hJ), T.nota * 0.84);
-      } else { oy1 = oTit - 10; D.texto(fx0, oTit - 4, "SEM OSB NESTE PAINEL (PAREDE INTERNA SEM CONTRAVENTAMENTO DE CHAPA).", T.nota * 1.1, { peso: 0.06 }); }
-      /* ---- rótulos das marcas (uma por marca, com linha de chamada) — depois de tudo desenhado */
-      var areaQ = [fx0 + 0.6, fy0 + 0.6, fx1 - 0.6, fy1 - 0.6], feitos = {}, falhou = 0;
-      var repres = {};
-      res.pecas.forEach(function (q) { if (q.grupo === "madeira") { var mk = ct.marcaDe[q.id]; if (mk && !repres[mk]) repres[mk] = q; } });
-      hds.forEach(function (h2) {
-        var Tn = P.calc && P.calc.hd ? P.calc.hd[h2[3]] : null;
-        if (!rotular(D, h2[0], h2[1], "HD", areaQ, 30)) falhou++;
-        /* a força de cálculo do hold-down (kN) logo ao lado da marca, em texto curto num lugar livre */
-        if (Tn != null && !colocar(D, h2[0], h2[1] - 3, (Tn > 0.05 ? "Td " + br(Tn, 1) + " kN" : "ancor. mín."), T.nota * 0.92, 60)) falhou++;
-      });
-      if (posCh.length) { var x1c = xr(posCh[Math.floor(posCh.length / 2)]); if (!rotular(D, x1c, Y(guia) - 1.2, "CH", areaQ, 30)) falhou++; }
-      ct.linhas.forEach(function (l) {
-        var q = repres[l.marca]; if (!q) return;
-        var xs = rx(q.u0, q.u1), ys = [Y(q.y1), Y(q.y0)], ax2 = (xs[0] + xs[1]) / 2, ay2 = (ys[0] + ys[1]) / 2;
-        if (/^(montante|ombreira|cripple|montante-)/.test(q.tipo)) ay2 = ys[0] + (ys[1] - ys[0]) * 0.32;
-        if (q.tipo === "bloqueador" || q.tipo === "bloco") ay2 = (ys[0] + ys[1]) / 2;
-        if (!rotular(D, ax2, ay2, l.marca.replace(P.marca + "-", ""), areaQ, 46)) falhou++;
-      });
-      if (falhou) c.avisos.push("Painel " + P.marca + ": " + falhou + " rótulo(s) de marca sem lugar livre na elevação (a marca consta da lista de corte).");
-      /* ---- tabela de corte */
-      var tx, ty;
-      if (direita) { tx = fx1 + 24; ty = fy0 - 8; } else { tx = a.x + 2; ty = oy1 + 24 + 6; }
-      D.texto(tx, ty - 3.2, "LISTA DE CORTE DO PAINEL " + P.marca, T.nota * 1.1, { peso: 0.06 });
-      D.tabela(tx, ty, colunasTabela(ct), linhasTabela(ct), { fs: T.tabela });
-      var yFim = Math.max(ty + tab.h + extra, oy1 + 24);
-      if (res.empena) D.texto(tx, ty + tab.h + 8.6, "EMPENA: guias superiores inclinadas (corte de prumo); montantes cortados no ângulo da água - COMP. = ponta alta, COMP. MÍN. = ponta baixa; OSB recortado pelo topo.", T.nota * 0.92);
-      D.texto(tx, ty + tab.h + 5.4, "Marcas iguais = peças iguais (mesma seção e corte). CH = chumbador na guia inferior; HD = hold-down (esquema: modelo " + (P.calc ? "pelo fabricante; Td = força de cálculo, kN" : "e capacidade pelo cálculo") + ").", T.nota * 0.92);
-      var extra = 0;
-      if (P.calc) {
-        extra = linhasCalc(P).length * 3.6 + 1;
-        linhasCalc(P).forEach(function (ln, i) { D.texto(tx, ty + tab.h + 9.4 + i * 3.6, ln.t, T.nota * 0.92, ln.verm ? { cor: VERMELHO } : undefined); });
-      }
-      colocar(D, fx1 + 20, fy1 + 3.2, "FUNDAÇÃO", T.nota * 0.84, 16);
-      if (yFim > a.y + a.h + 0.01 || (!direita && ty + tab.h + 8 + extra > a.y + a.h)) c.avisos.push("Painel " + P.marca + ": o desenho passa da área da folha na escala 1:" + esc + ".");
-      return { escala: "1:" + esc };
-    };
-  }
-  /* a escala que cabe: 1:25 → 1:50 → 1:100 (largura da elevação + tabela, altura das duas faixas) */
-  function escalaDoPainel(P, geo, E) {
-    var a = geo.area, Le = P.res.L, H = P.res.H, D = new I.Desenho(E, null), tab = I.medirTabela(D, colunasTabela(P.corte), linhasTabela(P.corte), { fs: E.T.tabela }), i;
-    for (i = 0; i < ESCALAS_EL.length; i++) {
-      var s = 1000 / ESCALAS_EL[i], fw = Le * s, wTot = 30 + fw + 24 + 16, hFaixas = 12 + 36 + H * s + 5 + 18 + 18 + H * s + 16;
-      var direita = 30 + fw + 24 + tab.w <= a.w - 3, hTot = (direita ? hFaixas : hFaixas + 30 + tab.h) + (P.calc ? linhasCalc(P).length * 3.6 + 1 : 0);
-      if (wTot <= a.w - 3 && hTot <= a.h - 4) return ESCALAS_EL[i];
-    }
-    return ESCALAS_EL[ESCALAS_EL.length - 1];
-  }
-
-  /* ================================================================== FOLHA: PLANTA DE PAINÉIS */
-  var ESCALAS_PL = [25, 50, 75, 100, 125, 150, 200, 250, 300];
-  function colunasQuadro() { return [{ t: "PAINEL" }, { t: "PAREDE" }, { t: "TIPO", al: "E" }, { t: ["COMP.", "cm"] }, { t: ["ALT.", "cm"] }, { t: ["ESP.", "mm"] }, { t: "VÃOS" }, { t: "PEÇAS" }, { t: ["MADEIRA", "m³"] }, { t: ["OSB", "chapas"] }]; }
-  function linhasQuadro(lista) {
-    return lista.map(function (P) {
-      return [P.marca, P.parede, P.tipo, cmT(P.res.L), cmT(P.res.H), br(P.res.t * 1000, 1), String(P.res.vaos.length), String(P.corte.totais.pecas), br(P.corte.totais.vol_m3, 3), String(P.corte.totais.osbChapas)];
-    });
-  }
-  function caixaMundo(lista) {
-    var xs = [], zs = [];
-    lista.forEach(function (P) { var pose = P.res.parede, co = Math.cos(pose.rotY), si = Math.sin(pose.rotY), L = pose.comprimento, hw = P.res.t / 2;
-      [[0, -hw], [L, -hw], [L, hw], [0, hw]].forEach(function (p) { var u = p[0] - L / 2, w = p[1]; xs.push(pose.cx + u * co + w * si); zs.push(pose.cz - u * si + w * co); }); });
-    return { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) };
-  }
-  function folhaPlanta(lista, nivel, nTotal) {
-    return function (c) {
-      var D = c.D, a = c.geo.area, T = D.E.T, cx = caixaMundo(lista), ww = cx.x1 - cx.x0, hh = cx.z1 - cx.z0, i;
-      var quadro = linhasQuadro(nTotal), tab = I.medirTabela(D, colunasQuadro(), quadro, { fs: T.tabela });
-      var tit = 12, esc = null, tabAbaixo = false, k;
-      var margem = 34;
-      for (k = 0; k < ESCALAS_PL.length && !esc; k++) { var s = 1000 / ESCALAS_PL[k]; if (ww * s + 2 * margem <= a.w - tab.w - 30 && hh * s + 2 * margem + tit <= a.h - 4) esc = ESCALAS_PL[k]; }
-      if (!esc) { tabAbaixo = true; for (k = 0; k < ESCALAS_PL.length && !esc; k++) { var s2 = 1000 / ESCALAS_PL[k]; if (ww * s2 + 2 * margem <= a.w - 4 && hh * s2 + 2 * margem + tit + tab.h + 14 <= a.h - 4) esc = ESCALAS_PL[k]; } }
-      if (!esc) { esc = ESCALAS_PL[ESCALAS_PL.length - 1]; c.avisos.push("Planta de painéis: não coube em nenhuma escala padrão."); }
-      tit = I.tituloVista(D, a.x + 2, a.y + 2, "PLANTA DE PAINÉIS - " + (nivel === "n0" ? "NÍVEL TÉRREO" : "NÍVEL " + String(nivel).toUpperCase()), "ESCALA 1:" + esc + "  -  CORTE A 1,00 m DO PISO", null);
-      var s3 = 1000 / esc, ox = a.x + margem - cx.x0 * s3, oy = a.y + tit + margem - cx.z0 * s3;
-      function PT(x, z) { return [ox + x * s3, oy + z * s3]; }
-      lista.forEach(function (P) {
-        var pl = W.planta(P.c, P.vaos, 1.0); if (!pl) return;
-        var camadas = pl.itens.filter(function (it) { return it.k === "camada"; }), ids = [];
-        camadas.forEach(function (it) { D.poli(it.pts.map(function (p) { return PT(p[0], p[1]); }), "MAD-FINA", true); });
-        camadas.forEach(function (it) { if (ids.indexOf(it.camada) < 0) ids.push(it.camada); });
-        var nSeg = camadas.filter(function (it) { return it.camada === ids[0]; }).length, sg;
-        for (sg = 0; sg < nSeg; sg++) {
-          var xs = [], zs = [];
-          ids.forEach(function (idc, j) { var it = camadas[j * nSeg + sg]; if (it) it.pts.forEach(function (p) { xs.push(p[0]); zs.push(p[1]); }); });
-          var q0 = PT(Math.min.apply(null, xs), Math.min.apply(null, zs)), q1 = PT(Math.max.apply(null, xs), Math.max.apply(null, zs));
-          D.poli([[q0[0], q0[1]], [q1[0], q0[1]], [q1[0], q1[1]], [q0[0], q1[1]]], "MAD-PECA", true);
-        }
-        pl.itens.filter(function (it) { return it.k === "montante"; }).forEach(function (it) { D.poli(it.pts.map(function (p) { return PT(p[0], p[1]); }), "MAD-FINA", true); });
-      });
-      /* número do painel (fora da parede) e sentido de montagem (dentro) */
-      var legendas = [];
-      lista.forEach(function (P) {
-        var pose = P.res.parede, co = Math.cos(pose.rotY), si = Math.sin(pose.rotY), sgn = pose.inverterFaces ? -1 : 1, hw = P.res.t / 2;
-        var dU = [co, -si], nIn = [sgn * si, sgn * co], nOut = [-nIn[0], -nIn[1]];
-        var cen = PT(pose.cx, pose.cz), br0 = D.raioBalao(P.marca);
-        function lado(n, dist, desl) { return [cen[0] + n[0] * dist + dU[0] * desl, cen[1] + n[1] * dist + dU[1] * desl]; }
-        var okB = false, dist = hw * s3 + br0 + 3.6, tent = [0, 12, -12, 24, -24, 36, -36, 48, -48];
-        for (var ti = 0; ti < tent.length && !okB; ti++) for (var dj = 0; dj < 3 && !okB; dj++) {
-          var pp = lado(nOut, dist + dj * 5, tent[ti]);
-          if (D.livre([pp[0] - br0 - 0.6, pp[1] - br0 - 0.6, pp[0] + br0 + 0.6, pp[1] + br0 + 0.6], 0.3)) { D.balao(pp[0], pp[1], P.marca, ' data-painel="' + P.marca + '"'); okB = true; }
-        }
-        if (!okB) c.avisos.push("Planta de painéis: o número " + P.marca + " ficou sem lugar livre.");
-        var Lw = pose.comprimento * s3, aL = Math.min(Lw * 0.30, 28), p0 = lado(nIn, hw * s3 + 4.0, -aL / 2), p1 = lado(nIn, hw * s3 + 4.0, aL / 2);
-        if (D.livre([Math.min(p0[0], p1[0]) - 0.5, Math.min(p0[1], p1[1]) - 0.5, Math.max(p0[0], p1[0]) + 0.5, Math.max(p0[1], p1[1]) + 0.5], 0.1)) {
-          D.linha(p0[0], p0[1], p1[0], p1[1], "MAD-PRINCIPAL"); D.seta(p1[0], p1[1], dU[0], dU[1], 2.4);
-          colocar(D, p0[0] - dU[0] * 3.0, p0[1] - dU[1] * 3.0, "A", T.nota * 0.92, 7);
-          colocar(D, p1[0] + dU[0] * 5.6, p1[1] + dU[1] * 5.6, "B", T.nota * 0.92, 7);
-        }
-      });
-      /* vãos: marcação no corte (porta e janela) */
-      lista.forEach(function (P) {
-        var pose = P.res.parede, co = Math.cos(pose.rotY), si = Math.sin(pose.rotY), sgn = pose.inverterFaces ? -1 : 1, L = pose.comprimento;
-        P.res.vaos.forEach(function (v) {
-          var um = (v.x0 + v.x1) / 2 - L / 2 + 0; um = (v.x0 + v.x1) / 2 - L / 2;
-          var wx = pose.cx + um * co, wz = pose.cz - um * si, p = PT(wx, wz), tx = (v.porta ? "P" : "J") + String(v.id).replace(/^.*-/, "");
-          var nIn = [sgn * si, sgn * co], q = [p[0] + nIn[0] * (P.res.t / 2 * s3 + 8.4), p[1] + nIn[1] * (P.res.t / 2 * s3 + 8.4)];
-          var w = lg(D, tx, T.nota * 0.92) + 0.8;
-          if (D.livre([q[0] - w / 2, q[1] - 2, q[0] + w / 2, q[1] + 1.4], 0.3)) D.texto(q[0], q[1], tx, T.nota * 0.92, { al: "C" });
-        });
-      });
-      /* quadro de painéis */
-      var tx = tabAbaixo ? a.x + 2 : a.x + a.w - tab.w - 2, ty = tabAbaixo ? a.y + a.h - tab.h - 4 : a.y + tit + 12;
-      D.texto(tx, ty - 3.2, "QUADRO DE PAINÉIS", T.nota * 1.1, { peso: 0.06 });
-      D.tabela(tx, ty, colunasQuadro(), quadro, { fs: T.tabela });
-      var yl = ty + tab.h + 8;
-      ["Seta = sentido de montagem: ponta A (início da parede no modelador) para a ponta B.", "Ordem de montagem: P01, P02, … (a ordem do modelo). Elevação de cada painel na sua folha.", "Número do painel no balão, fora da parede; P e J = porta e janela.", "Planta cortada a 1,00 m do piso: camadas do tipo de parede e montantes na posição real."].forEach(function (t, k2) { D.texto(tx, yl + k2 * 4.4, t, T.nota * 0.92); });
-      return { escala: "1:" + esc, _esc: esc };
-    };
-  }
-
-  /* ================================================================== FOLHAS: LISTA DE CORTE CONSOLIDADA */
-  function colunasSecao() { return [{ t: ["SEÇÃO FINAL", "mm"] }, { t: ["COMPRA", "bruta mm"] }, { t: "PEÇAS" }, { t: ["COMPRIMENTO", "total m"] }, { t: ["VOLUME final / bruta", "m³"] }]; }
-  function colunasConsol() { return [{ t: "PEÇA", al: "E" }, { t: ["SEÇÃO", "mm"] }, { t: ["COMP.", "mm"] }, { t: "QTD" }, { t: ["VOL. final / bruta", "m³"] }, { t: "PAINÉIS", al: "E" }]; }
-  function linhasConsol(cs) { return cs.linhas.map(function (l) { return [l.nome, secTxt(l.secao), String(l.comp_mm), String(l.qtd), br(l.vol_m3, 4) + " / " + br(l.vol_bruta_m3, 4), l.paineis.join(", ")]; }); }
-  function folhasConsolidado(cs, nTotal) {
-    var out = [], cols = colunasConsol(), linhas = linhasConsol(cs);
-    return { linhas: linhas, cols: cols };
-  }
-  function defsConsolidado(cs, estilo, geo) {
-    var D0 = new I.Desenho(estilo, null), T = estilo.T, hl = Math.max(4.4, T.tabela * 1.85), a = geo.area;
-    var secL = cs.secoes.map(function (s) { return [secTxt(s.secao), s.compra ? secTxt(s.compra) : "-", String(s.pecas), br(s.comp_m, 2), br(s.vol_m3, 4) + " / " + br(s.vol_bruta_m3, 4)]; });
-    secL.push({ total: ["TOTAL", "", String(cs.totais.pecas), br(cs.totais.comp_m, 2), br(cs.totais.vol_m3, 4) + " / " + br(cs.totais.vol_bruta_m3, 4)] });
-    var secT = I.medirTabela(D0, colunasSecao(), secL, { fs: T.tabela });
-    var linhas = linhasConsol(cs), cab = I.medirTabela(D0, colunasConsol(), [], { fs: T.tabela }).h;
-    var topo = 14 + secT.h + 14, cap1 = Math.max(1, Math.floor((a.h - topo - cab - 6) / hl)), capN = Math.max(1, Math.floor((a.h - 24 - cab - 6) / hl));
-    var paginas = [], rest = linhas.slice();
-    paginas.push(rest.splice(0, cap1));
-    while (rest.length) paginas.push(rest.splice(0, capN));
-    return { secL: secL, secT: secT, paginas: paginas, tit: "LISTA DE CORTE CONSOLIDADA DA OBRA" };
-  }
-  function folhaConsol(cs, def, k) {
-    return function (c) {
-      var D = c.D, a = c.geo.area, T = D.E.T, nP = def.paginas.length;
-      var th = I.tituloVista(D, a.x + 2, a.y + 2, def.tit + (nP > 1 ? " (" + (k + 1) + "/" + nP + ")" : ""), "TODOS OS PAINÉIS - MADEIRA DO QUADRO E OSB", null);
-      var y = a.y + 2 + th + 4;
-      if (k === 0) {
-        D.texto(a.x + 2, y, "TOTAL POR SEÇÃO", T.nota * 1.1, { peso: 0.06 });
-        D.tabela(a.x + 2, y + 3.2, colunasSecao(), def.secL, { fs: T.tabela });
-        var osb = cs.osb, ex = a.x + 2 + def.secT.w + 16, linhasO = [];
-        osb.itens.forEach(function (it) { linhasO.push(["OSB " + br(num(it.e, 0), 1) + " mm (" + it.modulo + ")", String(it.chapas) + " chapas"]); });
-        linhasO.push({ total: ["RECORTES (peças de OSB)", String(osb.recortes)] }); linhasO.push(["ÁREA LÍQUIDA DE OSB", br(osb.area_m2, 2) + " m²"]);
-        if (cs.espacadores) linhasO.push(["ESPAÇADORES DE VERGA", String(cs.espacadores) + " un"]);
-        D.texto(ex, y, "OSB E ESPAÇADORES", T.nota * 1.1, { peso: 0.06 });
-        D.tabela(ex, y + 3.2, [{ t: "ITEM", al: "E" }, { t: "TOTAL" }], linhasO, { fs: T.tabela });
-        y += 3.2 + def.secT.h + 12;
-      }
-      D.texto(a.x + 2, y, "PEÇAS DE MADEIRA POR TIPO, SEÇÃO E COMPRIMENTO DE CORTE", T.nota * 1.1, { peso: 0.06 });
-      D.tabela(a.x + 2, y + 3.2, colunasConsol(), def.paginas[k], { fs: T.tabela });
-      return { escala: "S/ESC." };
-    };
-  }
-
-  /* ================================================================== FOLHA: RESUMO DO CÁLCULO ESTRUTURAL (fase 2B) */
-  function colunasCalculo() {
-    return [{ t: "PAINEL" }, { t: "PAREDE" }, { t: ["MONTANTE", "MODELO"], al: "E" }, { t: ["MONTANTE", "CALCULADO"], al: "E" }, { t: "VERGAS (CALCULADAS)", al: "E" }, { t: ["PREGO BORDA", "OSB mm"] },
-      { t: ["HOLD-DOWN", "Td kN"] }, { t: "CHUMBADOR" }, { t: ["η", "MÁX."] }, { t: "SITUAÇÃO", al: "E" }];
-  }
-  function linhasCalculo(lista, calc) {
-    return lista.map(function (P) {
-      var c = P.calc, R = calc.paredes[P.parede]; if (!c || !R) return [P.marca, P.parede, "-", "-", "-", "-", "-", "-", "-", "NÃO CALCULADA"];
-      var m = c.montante, vg = c.vergas.map(function (v) { return String(v.vao).replace(/^.*-/, "") + ": 2×38×" + v.secao[1] + " η " + br(v.eta, 2); }).join("; ") || "-";
-      var sit = R.reprovaModelo ? "MODELO REPROVA - ATUALIZAR" : (R.semSolucao ? "SEM SOLUÇÃO NO CATÁLOGO" : "ATENDE");
-      return [P.marca, P.parede, m ? "38×" + m.modelo[1] + " c/ " + m.espacModelo + " η " + br(m.etaModelo, 2) : "-", m ? "38×" + m.secao[1] + " c/ " + m.espac + " η " + br(m.eta, 2) : "SEM SOLUÇÃO", vg,
-        c.pregoBorda ? c.pregoBorda.s + (c.pregoBorda.s !== c.pregoBorda.modelo ? " (mod. " + c.pregoBorda.modelo + ")" : "") : "-", c.hd ? br(c.hd.max, 1) : "-", c.chumbador ? "ø" + c.chumbador.d + " η " + br(c.chumbador.eta, 2) : "-", br(c.eta, 2), sit];
-    });
-  }
-  function defsCalculo(lista, calc, estilo, geo) {
-    var D0 = new I.Desenho(estilo, null), T = estilo.T, hl = Math.max(4.4, T.tabela * 1.85), a = geo.area, linhas = linhasCalculo(lista, calc), cab = I.medirTabela(D0, colunasCalculo(), [], { fs: T.tabela }).h;
-    var cap1 = Math.max(1, Math.floor((a.h - 30 - cab - 40) / hl)), capN = Math.max(1, Math.floor((a.h - 24 - cab - 40) / hl)), paginas = [], rest = linhas.slice();
-    paginas.push(rest.splice(0, cap1)); while (rest.length) paginas.push(rest.splice(0, capN));
-    return { paginas: paginas };
-  }
-  function folhaCalculo(lista, calc, def, k) {
-    return function (c) {
-      var D = c.D, a = c.geo.area, T = D.E.T, nP = def.paginas.length;
-      var th = I.tituloVista(D, a.x + 2, a.y + 2, "RESUMO DO CÁLCULO ESTRUTURAL - NBR 7190-1:2022" + (nP > 1 ? " (" + (k + 1) + "/" + nP + ")" : ""), "MONTANTE, VERGAS, PREGO DE BORDA DO OSB, HOLD-DOWN E CHUMBADOR POR PAINEL - DETALHE NO MEMORIAL", null);
-      var y = a.y + 2 + th + 4;
-      D.tabela(a.x + 2, y, colunasCalculo(), def.paginas[k], { fs: T.tabela });
-      if (k === nP - 1) {
-        var tab = I.medirTabela(D, colunasCalculo(), def.paginas[k], { fs: T.tabela }), yn = y + tab.h + 6, rs = calc.resumo;
-        var ln = [
-          { t: "η = taxa de utilização (esforço de cálculo ÷ resistência de cálculo); atende com η ≤ 1,00. Seção calculada vale sobre a do modelo: onde diferem, atualizar o tipo de parede (Editar tipo) e o espaçamento." },
-          { t: "Combinações NBR 8681:2003 (γ 1,4; ψ0 0,7 sobrecarga, 0,6 vento); kmod, γw e flecha da NBR 7190-1:2022 (itens 5.8.4, 5.8.5, 6.3, 6.5, 8.2); vento NBR 6123 (V0 " + (calc.vento && calc.vento.ok ? br(calc.vento.v0, 0) + " m/s" : "NÃO CALCULADO") + ")." },
-          { t: "Hold-down: só a FORÇA de cálculo (kN); o modelo comercial e a ancoragem na fundação são do fabricante e do projeto de fundação (NÃO verificados aqui)." },
-          { t: rs.nParedes + " parede(s) calculada(s); " + rs.nReprovadas + " reprova(m) no modelo; " + rs.nSemSolucao + " sem solução; η máx. = " + br(rs.etaMax, 2) + ". " + calc.premissas.filter(function (p) { return !p.confirmada; }).length + " premissa(s) a confirmar pelo RT (memorial, seção Premissas).", verm: !!calc.preliminar },
-          { t: calc.preliminar ? "PRELIMINAR: " + calc.motivosPreliminar.join("; ") + "." : "Premissas confirmadas pelo RT e todas as verificações atendem.", verm: !!calc.preliminar }
-        ];
-        ln.forEach(function (l, i) { D.texto(a.x + 2, yn + i * 4.2, l.t, T.nota * 0.95, l.verm ? { cor: VERMELHO } : undefined); });
-      }
-      return { escala: "S/ESC." };
-    };
-  }
-
-  /* ================================================================== ORQUESTRAÇÃO */
-  var DET = null;      /* detalhes típicos: js/woodframedetalhes.js (preenchido abaixo, por dep) */
-  function gerar(estado, opcoes) {
-    opcoes = opcoes || {}; var avisos = [];
-    resolver();
-    if (!W || !EP || !Q || !I) return { ok: false, folhas: [], avisos: ["js/woodframequadro.js ou js/madengpranchas.js não carregou."] };
-    var P0 = Q.PR(); if (!P0 || !P0.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js) não carregado."] };
-    var pn = paineis(estado, opcoes);
-    avisos = avisos.concat(pn.avisos);
-    if (!pn.lista.length) return { ok: false, folhas: [], avisos: avisos.concat(["Não há parede de Wood Frame no modelo: nada para as pranchas."]), paineis: [] };
-    /* CÁLCULO ESTRUTURAL (fase 2B): opcoes.calculo (resultado do WoodFrameCalc) ou opcoes.calcular = true (roda aqui, com opcoes.calcOpc). Sem nenhum dos dois a saída é a da fase 2A. */
-    var calc = opcoes.calculo || null, WC = dep("WoodFrameCalc", "./woodframecalc.js");
-    if (!calc && opcoes.calcular && WC) {
-      try { calc = WC.calcular({ estado: estado, vaos: W.vaosDasParedes(estado, opcoes) || {}, opc: opcoes.calcOpc || {} }); } catch (eC) { avisos.push("Cálculo estrutural: " + (eC && eC.message ? eC.message : eC)); calc = null; }
-    }
-    if (calc && !calc.ok) { avisos.push("Cálculo estrutural: " + (calc.motivo || "sem resultado")); calc = null; }
-    if (calc && WC) pn.lista.forEach(function (P) { P.calc = WC.paraPainel(calc, P.parede); });
-    var prelim = !!(opcoes.preliminar || (calc && calc.preliminar));
-    var prelTxt = opcoes.preliminarTexto || ((opcoes.preliminar || (calc && calc.resumo && (calc.resumo.nReprovadas || calc.resumo.nSemSolucao))) ? "PRELIMINAR — NÃO ATENDE — " : "PRELIMINAR — PREMISSAS A CONFIRMAR — ");
-    pn.lista.forEach(function (P) { P.corte = corteDe(P); });
-    var cs = consolidar(pn.lista);
-    var E = I.estilo(opcoes.padrao);
-    Object.keys(Q.PADRAO_ENG.base).forEach(function (k) { var b = E.camadas[Q.PADRAO_ENG.base[k]]; E.camadas[k] = { mm: b.mm, dash: b.dash, cor: b.cor }; });
-    var formato = P0.FORMATOS[opcoes.formato] ? opcoes.formato : "A1", geo = P0.geometria(formato, "paisagem", "RA");
-    var codigo = Q.txt(opcoes.codigo).trim() || "EST-MAD-WF", rev = (Q.txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = Q.txt(opcoes.data).trim() || Q.hoje();
-    var ctx0 = { E: E, geo: geo, op: opcoes, rev: rev, avisos: avisos, paineis: pn.lista, consolidado: cs };
-    var ORDEM = [], niveis = [];
-    pn.lista.forEach(function (P) { if (niveis.indexOf(P.nivel) < 0) niveis.push(P.nivel); });
-    niveis.forEach(function (nv, i) {
-      var sub = pn.lista.filter(function (P) { return P.nivel === nv; });
-      ORDEM.push(["WF" + pad2(ORDEM.length + 1), "planta" + (niveis.length > 1 ? "-" + (i + 1) : ""), folhaPlanta(sub, nv, pn.lista), null, "PLANTA DE PAINÉIS" + (niveis.length > 1 ? " - NÍVEL " + String(nv).toUpperCase() : "") + " - NUMERAÇÃO E SENTIDO DE MONTAGEM"]);
-    });
-    pn.lista.forEach(function (P) {
-      var esc = escalaDoPainel(P, geo, E); P.escala = esc;
-      ORDEM.push(["WF" + pad2(ORDEM.length + 1), "painel-" + P.marca.toLowerCase(), folhaPainel(P, esc), null, "PAINEL " + P.marca + " - ELEVAÇÃO, OSB E LISTA DE CORTE"]);
-    });
-    var defC = defsConsolidado(cs, E, geo);
-    defC.paginas.forEach(function (p, k) { ORDEM.push(["WF" + pad2(ORDEM.length + 1), "consolidado" + (defC.paginas.length > 1 ? "-" + (k + 1) : ""), folhaConsol(cs, defC, k), null, "LISTA DE CORTE CONSOLIDADA DA OBRA" + (defC.paginas.length > 1 ? " (" + (k + 1) + "/" + defC.paginas.length + ")" : "")]); });
-    if (calc) {
-      var defK = defsCalculo(pn.lista, calc, E, geo);
-      defK.paginas.forEach(function (p, k) { ORDEM.push(["WF" + pad2(ORDEM.length + 1), "calculo" + (defK.paginas.length > 1 ? "-" + (k + 1) : ""), folhaCalculo(pn.lista, calc, defK, k), null, "RESUMO DO CÁLCULO ESTRUTURAL - NBR 7190-1:2022" + (defK.paginas.length > 1 ? " (" + (k + 1) + "/" + defK.paginas.length + ")" : "")]); });
-    }
-    var DETm = dep("WoodFrameDetalhes", "./woodframedetalhes.js"), detRes = null;
-    if (DETm) {
-      try { detRes = DETm.defs(estado, pn.lista, opcoes); detRes.defs.forEach(function (d) { ORDEM.push(["WF" + pad2(ORDEM.length + 1), d[0], d[1], null, d[2]]); }); avisos = avisos.concat(detRes.avisos || []); }
-      catch (e) { avisos.push("Detalhes típicos: " + e.message); }
-    } else avisos.push("Detalhes típicos: js/woodframedetalhes.js não carregou.");
-    var feitas = [];
-    ORDEM.forEach(function (def, i) {
-      var D = new I.Desenho(E, opcoes.depurar ? [] : null), c = {}, resF = {}; Object.keys(ctx0).forEach(function (k) { c[k] = ctx0[k]; }); c.D = D; c.rotulo = pad2(i + 1);
-      try { resF = def[2](c) || {}; } catch (e) { avisos.push("Folha " + def[0] + ": " + (e && e.message ? e.message : String(e)) + (e && e.stack ? " @ " + String(e.stack).split("\n")[1] : "")); D.texto(geo.area.x + 10, geo.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: VERMELHO }); }
-      feitas.push({ def: def, D: D, escala: resF.escala || "INDICADA", rotulo: c.rotulo, titulo: def[4] });
-    });
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
-    var pr = P0.normalizar({ id: "woodframepranchas", nome: "Wood Frame - painéis, lista de corte e detalhes típicos", formato: formato, orientacao: "paisagem", origem: "madeira",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : Q.txt(emp), responsavel: Q.txt(opcoes.responsavel), registro: Q.txt(opcoes.registro), titulo: Q.txt(opcoes.tituloProfissional), obra: Q.txt((prelim ? prelTxt : "") + (opcoes.obra || "")), proprietario: Q.txt(opcoes.proprietario),
-        contratante: Q.txt(opcoes.contratante), local: Q.txt(opcoes.local), codigo: codigo, data: data, revisoes: [[revNum, Q.txt(opcoes.descricaoRevisao) || "EMISSÃO INICIAL - PAINÉIS E DETALHES", data]] },
-      folhas: feitas.map(function (f, i) { return { id: f.def[1], n: i + 1, conteudo: f.titulo, escala: f.escala, numero: codigo + " " + rev }; }) });
-    var notas = [
-      { t: "Wood Frame (quadro leve de madeira). Cotas em centímetros, níveis em metros; seções e comprimentos de corte em milímetros. Não medir no desenho." },
-      { t: "Elevação vista pelo lado interno (quadro à vista, OSB atrás). Ponta A = início da parede no modelo; B = fim. Cotas acumuladas a partir da ponta de origem do alinhamento." },
-      { t: "Marca da peça: <painel>-<tipo><n>. Peças de mesma marca são iguais (seção e corte). Bruta = seção de compra do catálogo; final = beneficiada, premissa a confirmar com o fornecedor." },
-      { t: calc ? "Montantes, vergas, prego de borda do OSB, hold-down (força Td) e chumbador CALCULADOS pela NBR 7190-1:2022 (memorial de cálculo). Seção calculada vale sobre a do modelo; modelo comercial do hold-down pelo fabricante." : "Vergas pré-dimensionadas por tabela RA (a confirmar no cálculo: NBR 7190-1:2022 e Diretriz SINAT nº 005). Chumbador e hold-down: esquema; diâmetro, modelo e capacidade pelo cálculo." },
-      { t: "Orçamento: os itens com código SINAPI vão ao orçamento (madeira, pregos, gesso, cimentícia, lã, selante e espuma); OSB, membrana, hold-down e fita de vedação entram como COTAÇÃO (sem código, só a quantidade). Nenhum código é inventado." },
-      { t: "VERMELHO = o que impede emitir: junta de OSB fora do montante, vão fora da tabela" + (calc ? ", verificação do modelo que reprova e premissa a confirmar (situação do cálculo)." : ".") }];
-    var blocos = [{ titulo: "NOTAS GERAIS", itens: notas }];
-    var camadas = {}; Object.keys(Q.MP.PADRAO_MAD.camadas).forEach(function (k) { camadas[k] = Q.MP.PADRAO_MAD.camadas[k]; }); Object.keys(Q.PADRAO_ENG.layers).forEach(function (k) { camadas[k] = Q.PADRAO_ENG.layers[k]; });
-    var folhas = feitas.map(function (f, i) {
-      var D = f.D, fl = pr.folhas[i], Wp = geo.papel.w, Hp = geo.papel.h, M = geo.moldura, Fd = new I.Desenho(E, null);
-      Fd.ret(M.x, M.y, M.w, M.h, "MAD-MOLDURA");
-      try { I.colunaNotas(Fd, geo, blocos); } catch (e) { avisos.push("Notas: " + e.message); }
-      var rotuloFolha = f.rotulo + "/" + pad2(feitas.length); I.carimbo(Fd, pr, fl, geo, empObj, opcoes.logo || null, rotuloFolha);
-      var numero = codigo + "-" + f.def[0];
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + I.n(Wp) + 'mm" height="' + I.n(Hp) + 'mm" viewBox="0 0 ' + I.n(Wp) + " " + I.n(Hp) + '" font-family="' + I.FONTE + '" data-folha="' + f.def[1] + '" data-numero="' + I.esc(numero) + '">' +
-        "<title>" + I.esc(numero + " - " + f.titulo + " - " + rev) + "</title>" + '<rect x="0" y="0" width="' + I.n(Wp) + '" height="' + I.n(Hp) + '" fill="#fff"/>' + '<g data-corpo="1">' + D.svg() + "</g>" + Fd.svg() + '<text x="' + I.n(Wp / 2) + '" y="7" font-size="3" text-anchor="middle" fill="#c00000" data-faixa="1">' + I.esc((prelim ? prelTxt : "") + Q.FAIXA) + "</text></svg>";
-      var o = { id: f.def[1], rotulo: f.rotulo, numero: numero, titulo: f.titulo, formato: formato, escala: f.escala, svg: svg, rotuloCarimbo: rotuloFolha };
-      o.dxf = { familia: "madeira", pr: pr, folha: fl, geo: geo, empresa: empObj, rotulo: rotuloFolha, logo: !!opcoes.logo, padrao: opcoes.padrao || null, camadas: camadas, tituloH: E.T.titulo, codigo: codigo };
-      if (opcoes.depurar) o.caixasTexto = D.caixas;
-      return o;
-    });
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-    var marcas = {}; pn.lista.forEach(function (P) { marcas[P.parede] = P.marca; });
-    return { ok: true, folhas: folhas, avisos: avisos, paineis: pn.lista.map(function (P) { return { marca: P.marca, parede: P.parede, nivel: P.nivel, escala: P.escala, espelho: P.espelho }; }),
-      corte: pn.lista.map(function (P) { return P.corte; }), consolidado: cs, calculo: calc, preliminar: prelim, detalhes: detRes ? detRes.info : null, marcas: marcas, _lista: pn.lista };
-  }
-
-  var WoodFramePranchas = { gerar: gerar, linhasCalc: linhasCalc, paineis: paineis, corteDe: corteDe, consolidar: consolidar, NOME: NOME, PREF: PREF, _i: { acharLugar: acharLugar, rotular: rotular, colocar: colocar, tracoRuptura: tracoRuptura, cmT: cmT, lg: lg } };
-  if (typeof module !== "undefined" && module.exports) module.exports = WoodFramePranchas; else global.WoodFramePranchas = WoodFramePranchas;
+/*RA:0eb4d6da4802d5795cd75d971cc34fa3:50d566b98e749efabea8cf496e46941e*/
+(function (a) {
+"use strict";
+function b(da, ea) { if (a[da]) return a[da]; if (typeof require === "function") { try { return require(ea); } catch (fa) { } } return null; }
+var c = null, d = null, e = null, f = null;
+function g() {
+c = c || b("WoodFrameQuadro", "./woodframequadro.js");
+d = d || b("MadEngPranchas", "./madengpranchas.js"); e = d && d._p; f = e && e.I;
+return !!(c && d && e && f);
+}
+var h = "#c00000";
+function i(da) { return Array.isArray(da) ? da : []; }
+function j(da, ea) { if (da == null || da === "") return ea; var fa = Number(da); return isFinite(fa) ? fa : ea; }
+function k(da) { return Math.round(da * 1e6) / 1e6; }
+function l(da) { return Math.round(da * 1e4) / 1e4; }
+function m(da) { return Math.round(da * 1000); }
+function n(da) { return (da < 10 ? "0" : "") + da; }
+function o(da, ea) { return f.br(da, ea); }
+function p(da) { var ea = Math.round(da * 1000) / 10; return Math.abs(ea - Math.round(ea)) < 1e-6 ? String(Math.round(ea)) : o(ea, 1); }
+function q(da) { return String(da.nivelBase || da.nivelId || da.nivel || "n0"); }
+function r(da, ea) {
+var fa = i(da), ga; if (!fa.length) return 0;
+for (ga = 0; ga < fa.length; ga++) if (ea >= fa[ga].u0 - 1e-9 && ea <= fa[ga].u1 + 1e-9) return fa[ga].a + fa[ga].b * ea;
+var ha = fa[ea < fa[0].u0 ? 0 : fa.length - 1]; return ha.a + ha.b * ea;
+}
+var s = { "guia-inferior": "Guia inferior", "guia-superior": "Guia superior (dupla)", "montante": "Montante", "montante-extremo": "Montante de extremidade",
+"montante-canto": "Montante de canto", "montante-encontro": "Montante de encontro T/X", "ombreira-rei": "Ombreira rei (king)", "ombreira-jack": "Ombreira jack (trimmer)",
+"verga": "Verga", "cripple-superior": "Cripple superior", "cripple-inferior": "Cripple inferior", "peitoril": "Peitoril", "bloco": "Bloco de pregação",
+"bloqueador": "Bloqueador", "espacador-verga": "Espaçador da verga (OSB/compensado)" };
+var t = { "guia-inferior": "GI", "guia-superior": "GS", "montante": "M", "montante-extremo": "ME", "montante-canto": "MC", "montante-encontro": "MT", "ombreira-rei": "OR",
+"ombreira-jack": "OJ", "verga": "V", "cripple-superior": "CS", "cripple-inferior": "CI", "peitoril": "PT", "bloco": "BL", "bloqueador": "BQ", "espacador-verga": "EV" };
+var u = ["guia-inferior", "guia-superior", "montante", "montante-extremo", "montante-canto", "montante-encontro", "ombreira-rei", "ombreira-jack", "verga", "espacador-verga",
+"cripple-superior", "cripple-inferior", "peitoril", "bloco", "bloqueador"];
+function v(da) { return /^guia-superior/.test(da) ? "guia-superior" : da; }
+function w(da, ea) {
+g();
+var fa = [], ga = [], ha = {};
+if (!c) return { lista: [], avisos: ["js/woodframequadro.js não carregou."] };
+ha = c.vaosDasParedes(da, ea || {}) || {};
+var ia = (ea && ea.numeracao) || {}, ja = {}, ka = 0, la = i(da && da.caixas).filter(function (ma) { return c.ehWf(ma); });
+la.forEach(function (ma) { var na = Math.round(j(ma.wfPainel != null ? ma.wfPainel : ia[ma.id], 0)); if (na > 0 && !ja[na]) { ja[na] = 1; ma._wfN = na; if (na > ka) ka = na; } else ma._wfN = 0; });
+la.forEach(function (ma) { if (!ma._wfN) { ma._wfN = ++ka; ja[ma._wfN] = 1; } ma.wfPainel = ma._wfN; if (ea) { ea.numeracao = ea.numeracao || {}; ea.numeracao[ma.id] = ma._wfN; } });
+la.slice().sort(function (ma, na) { return ma._wfN - na._wfN; }).forEach(function (ma) {
+var na = ha[ma.id] ? i(ha[ma.id].aceitos) : [];
+var oa = c.paraParede(ma, na);
+if (!oa || !oa.ok) { fa.push("Wood Frame " + ma.id + ": " + (oa && oa.motivo ? oa.motivo : "quadro não gerado")); return; }
+var pa = ma._wfN;
+ga.push({ marca: "P" + n(pa), n: pa, parede: String(ma.id), nivel: q(ma), c: ma, vaos: na, res: oa, espelho: !!ma.inverterFaces,
+tipo: String((ma.tipoParede && (ma.tipoParede.rotulo || ma.tipoParede.id)) || "Wood Frame") });
+});
+ga.forEach(function (ma) { ma.res.avisos.forEach(function (na) { fa.push(ma.marca + " (" + ma.parede + "): " + na); }); });
+return { lista: ga, avisos: fa };
+}
+function x(da) {
+var ea = /^(\d+)x(\d+)$/.exec(String(da.compra || ""));
+return ea ? (+ea[1] / 1000) * (+ea[2] / 1000) * da.comp : da.vol;
+}
+function y(da) {
+g();
+var ea = da.res, fa = {}, ga = [], ha = {}, ia = [], ja = {};
+ea.pecas.forEach(function (qa) {
+if (qa.grupo === "osb") {
+var ra = m(qa.u1 - qa.u0), sa = m(qa.y1 - qa.y0), ta = ra + "x" + sa + (qa.pol ? "|" + qa.pol.map(function (za) { return m(za[0] - qa.u0) + "," + m(za[1] - qa.y0); }).join(";") : "");
+if (!ha[ta]) { ha[ta] = { w: ra, h: sa, qtd: 0, ids: [], rec: !!qa.pol }; ia.push(ta); }
+ha[ta].qtd++; ha[ta].ids.push(qa.id); return;
+}
+var ua = v(qa.tipo), va = m(qa.comp), wa = qa.pol ? m(qa.compMin != null ? qa.compMin : qa.comp) : va, xa = qa.pol && qa.ang ? qa.ang : 0, ya = ua + "|" + qa.secao + "|" + va + (qa.pol ? "|" + wa + "|" + xa + (qa.duplo ? "|bico" : "") : "");
+if (!fa[ya]) { fa[ya] = { tipo: ua, nome: s[ua] || ua, secao: qa.secao, compra: qa.compra || null, comp_mm: va, comp_min_mm: wa, ang: xa || null, bico: !!qa.duplo, qtd: 0, vol_m3: 0, vol_bruta_m3: 0, ids: [], grupo: qa.grupo, vao: qa.vao || null }; ga.push(ya); }
+fa[ya].qtd++; fa[ya].vol_m3 += qa.vol; fa[ya].ids.push(qa.id);
+fa[ya].vol_bruta_m3 += x(qa);
+});
+var ka = ga.map(function (qa) { return fa[qa]; });
+ka.sort(function (qa, ra) {
+var sa = u.indexOf(qa.tipo), ta = u.indexOf(ra.tipo); if (sa < 0) sa = 99; if (ta < 0) ta = 99;
+return sa !== ta ? sa - ta : (ra.comp_mm - qa.comp_mm || (qa.secao < ra.secao ? -1 : 1));
+});
+if (da.calc) {
+var la = da.calc.montante ? da.calc.montante.secao[0] + "x" + da.calc.montante.secao[1] : null, ma = {};
+i(da.calc.vergas).forEach(function (qa) { ma[String(qa.vao)] = qa.secao[0] + "x" + qa.secao[1]; });
+ka.forEach(function (qa) {
+if (/^(montante|montante-extremo|montante-canto|montante-encontro|ombreira-rei|ombreira-jack)$/.test(qa.tipo) && la) qa.secaoCalc = la;
+else if (qa.tipo === "verga" && qa.vao != null && ma[String(qa.vao)]) qa.secaoCalc = ma[String(qa.vao)];
+});
+}
+var na = {};
+ka.forEach(function (qa) {
+var ra = t[qa.tipo] || "X"; na[ra] = (na[ra] || 0) + 1;
+qa.marca = da.marca + "-" + ra + na[ra]; qa.vol_m3 = k(qa.vol_m3); qa.vol_bruta_m3 = k(qa.vol_bruta_m3);
+qa.ids.forEach(function (sa) { ja[sa] = qa.marca; });
+});
+var oa = ia.map(function (qa) { return ha[qa]; });
+oa.sort(function (qa, ra) { return (ra.w * ra.h) - (qa.w * qa.h); });
+oa.forEach(function (qa, ra) { qa.marca = da.marca + "-O" + (ra + 1); qa.nome = qa.rec ? "Chapa de OSB (recorte inclinado)" : "Chapa de OSB (recorte)"; qa.secao = "OSB " + o(j(ea.osb.e, 0), 1) + " mm"; qa.comp_mm = Math.max(qa.w, qa.h); qa.dim = qa.w + "×" + qa.h + (qa.rec ? " (inclin.)" : ""); qa.ids.forEach(function (sa) { ja[sa] = qa.marca; }); });
+var pa = { pecas: 0, espacadores: 0, vol_m3: 0, vol_bruta_m3: 0 };
+ka.forEach(function (qa) { if (qa.grupo === "madeira") { pa.pecas += qa.qtd; pa.vol_m3 += qa.vol_m3; pa.vol_bruta_m3 += qa.vol_bruta_m3; } else pa.espacadores += qa.qtd; });
+pa.vol_m3 = k(pa.vol_m3); pa.vol_bruta_m3 = k(pa.vol_bruta_m3);
+pa.osbChapas = ea.osb.chapas; pa.osbRecortes = ea.pecas.filter(function (qa) { return qa.grupo === "osb"; }).length; pa.osbArea_m2 = ea.osb.area;
+return { painel: da.marca, modulo: i(ea.params.osbModulo).join("×"), linhas: ka, osb: oa, totais: pa, marcaDe: ja, temCalc: !!da.calc, temEmpena: !!ea.empena };
+}
+function z(da) {
+var ea = {}, fa = [], ga = {}, ha = [], ia = { chapas: 0, recortes: 0, area_m2: 0, itens: [] }, ja = { qtd: 0 };
+var ka = { pecas: 0, vol_m3: 0, vol_bruta_m3: 0, comp_m: 0 };
+da.forEach(function (na) {
+var oa = na.corte;
+oa.linhas.forEach(function (ra) {
+if (ra.grupo !== "madeira") { ja.qtd += ra.qtd; return; }
+var sa = ra.tipo + "|" + ra.secao + "|" + ra.comp_mm + (ra.ang ? "|" + ra.comp_min_mm + "|" + ra.ang + (ra.bico ? "|bico" : "") : "");
+if (!ea[sa]) { ea[sa] = { tipo: ra.tipo, nome: ra.nome, secao: ra.secao, compra: ra.compra, comp_mm: ra.comp_mm, comp_min_mm: ra.comp_min_mm, ang: ra.ang || null, bico: !!ra.bico, qtd: 0, vol_m3: 0, vol_bruta_m3: 0, paineis: [] }; fa.push(sa); }
+var ta = ea[sa]; ta.qtd += ra.qtd; ta.vol_m3 += ra.vol_m3; ta.vol_bruta_m3 += ra.vol_bruta_m3; if (ta.paineis.indexOf(na.marca) < 0) ta.paineis.push(na.marca);
+var ua = ra.secao;
+if (!ga[ua]) { ga[ua] = { secao: ra.secao, compra: ra.compra, pecas: 0, comp_m: 0, vol_m3: 0, vol_bruta_m3: 0 }; ha.push(ua); }
+if (!ga[ua].compra && ra.compra) ga[ua].compra = ra.compra;
+ga[ua].pecas += ra.qtd; ga[ua].comp_m += ra.qtd * ra.comp_mm / 1000; ga[ua].vol_m3 += ra.vol_m3; ga[ua].vol_bruta_m3 += ra.vol_bruta_m3;
+ka.pecas += ra.qtd; ka.vol_m3 += ra.vol_m3; ka.vol_bruta_m3 += ra.vol_bruta_m3; ka.comp_m += ra.qtd * ra.comp_mm / 1000;
+});
+ia.chapas += oa.totais.osbChapas; ia.recortes += oa.totais.osbRecortes; ia.area_m2 += oa.totais.osbArea_m2;
+if (oa.totais.osbChapas > 0) {
+var pa = na.res.osb.e == null ? null : na.res.osb.e, qa = ia.itens.filter(function (ra) { return ra.e === pa && ra.modulo === oa.modulo; })[0];
+if (!qa) ia.itens.push(qa = { e: pa, modulo: oa.modulo, chapas: 0 }); qa.chapas += oa.totais.osbChapas;
+}
+});
+var la = fa.map(function (na) { var oa = ea[na]; oa.vol_m3 = k(oa.vol_m3); oa.vol_bruta_m3 = k(oa.vol_bruta_m3); return oa; });
+la.sort(function (na, oa) {
+if (na.secao !== oa.secao) { var pa = A(na.secao), qa = A(oa.secao); return pa[1] !== qa[1] ? pa[1] - qa[1] : pa[0] - qa[0]; }
+var ra = u.indexOf(na.tipo), sa = u.indexOf(oa.tipo); if (ra < 0) ra = 99; if (sa < 0) sa = 99;
+return ra !== sa ? ra - sa : oa.comp_mm - na.comp_mm;
+});
+var ma = ha.map(function (na) { var oa = ga[na]; oa.comp_m = l(oa.comp_m); oa.vol_m3 = k(oa.vol_m3); oa.vol_bruta_m3 = k(oa.vol_bruta_m3); return oa; });
+ma.sort(function (na, oa) { var pa = A(na.secao), qa = A(oa.secao); return pa[1] !== qa[1] ? pa[1] - qa[1] : pa[0] - qa[0]; });
+ia.area_m2 = l(ia.area_m2); ka.vol_m3 = k(ka.vol_m3); ka.vol_bruta_m3 = k(ka.vol_bruta_m3); ka.comp_m = l(ka.comp_m);
+return { linhas: la, secoes: ma, totais: ka, osb: ia, espacadores: ja.qtd };
+}
+function A(da) { var ea = /(\d+)x(\d+)/.exec(String(da)); return ea ? [+ea[1], +ea[2]] : [0, 0]; }
+function B(da) { return String(da).replace("x", "×"); }
+function C(da, ea, fa) { return e.MP.largTexto(ea, fa); }
+function D(da, ea, fa, ga, ha, ia, ja) {
+var ka, la = 1.4, ma, na, oa, pa = 24, qa = null;
+for (na = 1.5; na <= ja; na += la) {
+for (oa = 0; oa < pa; oa++) {
+ma = (oa * 2 * Math.PI) / pa + (na * 0.37);
+var ra = ea + na * Math.cos(ma), sa = fa + na * Math.sin(ma), ta = [ra - ga / 2, sa - ha / 2, ra + ga / 2, sa + ha / 2];
+if (ta[0] < ia[0] || ta[2] > ia[2] || ta[1] < ia[1] || ta[3] > ia[3]) continue;
+if (!da.livre(ta, 0.5)) continue;
+var ua = Math.max(ta[0], Math.min(ea, ta[2])), va = Math.max(ta[1], Math.min(fa, ta[3]));
+if (da.cortaTexto(ua, va, ea, fa)) continue;
+qa = [ra, sa, ua, va]; return qa;
+}
+}
+return qa;
+}
+function E(da, ea, fa, ga, ha, ia) {
+var ja = da.E.T.nota, ka = C(da, ga, ja) + 1.0, la = D(da, ea, fa, ka, ja + 0.6, ha, ia || 40);
+if (!la) return false;
+da.texto(la[0], la[1], ga, ja, { al: "C", meio: true });
+var ma = Math.sqrt((la[2] - ea) * (la[2] - ea) + (la[3] - fa) * (la[3] - fa));
+if (ma > 0.6) da.linha(la[2], la[3], ea, fa, "MAD-FINA");
+da.ponto(ea, fa, 0.4);
+return true;
+}
+function F(da, ea, fa, ga, ha, ia) {
+var ja = C(da, ga, ha) + 0.8, ka, la, ma = 16;
+for (ka = 0; ka <= ia; ka += 1.2) for (la = 0; la < (ka === 0 ? 1 : ma); la++) {
+var na = la * 2 * Math.PI / ma, oa = ea + ka * Math.cos(na), pa = fa + ka * Math.sin(na), qa = [oa - ja / 2, pa - ha * 0.76, oa + ja / 2, pa + ha * 0.18];
+if (da.livre(qa, 0.4)) { da.texto(oa, pa, ga, ha, { al: "C" }); return true; }
+}
+return false;
+}
+function G(da, ea, fa, ga, ha) {
+var ia = 4, ja, ka = [];
+for (ja = 0; ja <= ia; ja++) { var la = ja / ia, ma = (ja % 2 ? 1.2 : -1.2); ka.push(ha ? [ea + (ja === 0 || ja === ia ? 0 : ma), fa + (ga - fa) * la] : [fa + (ga - fa) * la, ea + (ja === 0 || ja === ia ? 0 : ma)]); }
+da.poli(ka, "MAD-FINA", false);
+}
+var H = [20, 25, 50, 100];
+function I(da) {
+var ea = [{ t: "MARCA", al: "E" }, { t: "PEÇA", al: "E" }, { t: ["SEÇÃO", "mm"] }, { t: ["COMPRA", "bruta mm"] }, { t: ["COMP.", "mm"] }, { t: "QTD" }, { t: ["VOL. final / bruta", "m³"] }];
+if (da && da.temCalc) ea.splice(3, 0, { t: ["SEÇÃO CALC.", "mm"] });
+if (da && da.temEmpena) ea.splice(da.temCalc ? 6 : 5, 0, { t: ["COMP. MÍN.", "mm"] }, { t: ["CORTE", "graus"] });
+return ea;
+}
+function J(da) {
+var ea = [], fa = !!(da && da.temCalc), ga = !!(da && da.temEmpena);
+function ha(ka, la, ma, na) {
+if (fa && Array.isArray(ka)) ka.splice(3, 0, la);
+if (ga && Array.isArray(ka)) ka.splice(fa ? 6 : 5, 0, ma == null ? "-" : ma, na == null ? "-" : na);
+return ka;
+}
+da.linhas.forEach(function (ka) { ea.push(ha([ka.marca, ka.nome, ka.secao.replace("x", "×"), ka.compra ? ka.compra.replace("x", "×") : "-", String(ka.comp_mm), String(ka.qtd), ka.grupo === "madeira" ? o(ka.vol_m3, 4) + " / " + o(ka.vol_bruta_m3, 4) : "-"],
+ka.secaoCalc ? ka.secaoCalc.replace("x", "×") + (ka.secaoCalc !== ka.secao ? " *" : "") : "-",
+ka.ang ? String(ka.comp_min_mm) : "-", ka.ang ? o(ka.ang, 1) + (ka.bico ? " (bico)" : "") : "-")); });
+if (da.osb.length) {
+ea.push({ titulo: "CHAPAS DE OSB (recortes dos módulos de " + da.modulo + " mm)" });
+da.osb.forEach(function (ka) { ea.push(ha([ka.marca, ka.nome, ka.secao.replace("OSB ", "") , "-", ka.dim, String(ka.qtd), "-"], "-", "-", "-")); });
+}
+var ia = da.totais, ja = ["QTD (madeira)", String(ia.pecas) + " peças de madeira" + (ia.espacadores ? " + " + ia.espacadores + " espaçador(es)" : "") + " · " + ia.osbChapas + " chapa(s) de OSB", "", "", "", String(ia.pecas), o(ia.vol_m3, 4) + " / " + o(ia.vol_bruta_m3, 4)];
+ea.push({ total: ha(ja, "", "", "") });
+return ea;
+}
+function K(da) {
+var ea = da.calc, fa = [], ga = ea.montante, ha = ea.pregoBorda, ia = ea.hd, ja = function (ka, la) { return o(ka, la); };
+if (ga) fa.push({ t: "CÁLCULO NBR 7190-1:2022 (MEMORIAL): MONTANTE 38×" + ga.secao[1] + " C/ " + ga.espac + " MM, η = " + ja(ga.eta, 2) + (ga.modelo[1] !== ga.secao[1] || ga.espacModelo !== ga.espac ? " - MODELO 38×" + ga.modelo[1] + " C/ " + ga.espacModelo + " MM REPROVA (η = " + ja(ga.etaModelo, 2) + "): ATUALIZAR O TIPO" : " - MODELO ATENDE"), verm: !!(ga.modelo[1] !== ga.secao[1] || ga.espacModelo !== ga.espac) });
+else fa.push({ t: "CÁLCULO NBR 7190-1:2022: NENHUM MONTANTE DO CATÁLOGO ATENDE (VER MEMORIAL)", verm: true });
+ea.vergas.forEach(function (ka) { fa.push({ t: "VERGA " + String(ka.vao).toUpperCase() + ": 2×38×" + ka.secao[1] + " (COMPRA " + String(ka.compra || "-").replace("x", "×") + "), η = " + ja(ka.eta, 2) + ", " + ka.jacks + " JACK(S) POR LADO" + (ka.mudou ? " - TABELA DO MODELO 38×" + ka.tabela[1] + " NÃO ATENDE" : ""), verm: !ka.ok || !!ka.mudou }); });
+if (ha) fa.push({ t: "PREGO DE BORDA DO OSB (" + ha.prego.toUpperCase() + ") A " + ha.s + " MM" + (ha.s !== ha.modelo ? " (MODELO " + ha.modelo + " MM NÃO ATENDE)" : "") + ", η = " + ja(ha.eta, 2) + (ia ? " - HOLD-DOWN Td = " + ja(ia.ini, 1) + " kN (PONTA A) / " + ja(ia.fim, 1) + " kN (PONTA B); MÁX. " + ja(ia.max, 1) + " kN" : ""), verm: !ha.atende || ha.s !== ha.modelo });
+if (ea.preliminar) fa.push({ t: "PRELIMINAR: HÁ PREMISSA A CONFIRMAR PELO RT E/OU VERIFICAÇÃO DO MODELO QUE REPROVA (MEMORIAL, SEÇÃO DE PREMISSAS).", verm: true });
+return fa;
+}
+function L(da, ea) {
+return function (fa) {
+var ga = fa.D, ha = fa.geo.area, ia = ga.E.T, ja = da.res, ka = ja.L, la = ja.H, ma = ja.deslocU, na = 1000 / ea, oa = da.espelho, pa = da.corte, qa = ja.params;
+var ra = ja.b;
+function sa(sb) { var tb = sb - ma; return xa + (oa ? ka - tb : tb) * na; }
+function ta(sb) { return Ba - sb * na; }
+function ua(sb, tb) { var ub = sa(sb), vb = sa(tb); return [Math.min(ub, vb), Math.max(ub, vb)]; }
+var va = f.tituloVista(ga, ha.x + 2, ha.y + 2, "PAINEL " + da.marca + " - ELEVAÇÃO DO QUADRO E MODULAÇÃO DO OSB", "ESC. 1:" + ea + "  -  PAREDE " + da.parede + "  -  " + da.tipo.toUpperCase() + "  -  VISTA PELO LADO INTERNO", da.marca);
+var wa = f.medirTabela(ga, I(pa), J(pa), { fs: ia.tabela });
+var xa = ha.x + 30, ya = ka * na, za = xa + ya;
+var Aa = ha.y + 2 + va + 36, Ba = Aa + la * na;
+var Ca = za + 24 + wa.w <= ha.x + ha.w - 1;
+var Da = {}, Ea;
+var Fa = { "verga": "MAD-PRINCIPAL", "peitoril": "MAD-PRINCIPAL", "bloco": "MAD-FINA", "bloqueador": "MAD-FINA" };
+ja.pecas.forEach(function (sb) {
+if (sb.grupo !== "madeira") return;
+var tb = ua(sb.u0, sb.u1), ub = ta(sb.y1), vb = ta(sb.y0), wb = sb.tipo + "|" + tb[0].toFixed(2) + "|" + tb[1].toFixed(2) + "|" + ub.toFixed(2) + "|" + vb.toFixed(2) + (sb.pol ? "|p" : "");
+if (Da[wb]) return; Da[wb] = 1;
+if (sb.pol) ga.poli(sb.pol.map(function (xb) { return [sa(xb[0]), ta(xb[1])]; }), Fa[sb.tipo] || "MAD-PECA", true);
+else ga.ret(tb[0], ub, tb[1] - tb[0], vb - ub, Fa[sb.tipo] || "MAD-PECA");
+});
+var Ga = qa.origem === "fim" ? ka : 0, Ha = [];
+ja.pecas.forEach(function (sb) {
+if (sb.grupo !== "madeira" || !/^(montante|montante-extremo)$/.test(sb.tipo)) return;
+Ha.push({ u: (sb.u0 + sb.u1) / 2 - ma, prio: 1, eixo: true });
+});
+ja.vaos.forEach(function (sb) { Ha.push({ u: sb.x0 - ma, prio: 0 }); Ha.push({ u: sb.x1 - ma, prio: 0 }); });
+function Ia(sb) { return xa + (oa ? ka - sb : sb) * na; }
+var Ja = [];
+Ha.filter(function (sb) { return Ia(sb.u) - xa > 3.6 && za - Ia(sb.u) > 3.6; }).sort(function (sb, tb) { return sb.prio - tb.prio || sb.u - tb.u; }).forEach(function (sb) {
+var tb = Ia(sb.u); if (Ja.every(function (ub) { return Math.abs(ub.x - tb) >= 3.6; })) Ja.push({ u: sb.u, x: tb, eixo: sb.eixo });
+});
+Ja.sort(function (sb, tb) { return sb.x - tb.x; });
+var Ka = Aa - 12, La = Ka - 11;
+ja.pecas.forEach(function (sb) {
+if (sb.grupo !== "madeira" || !/^(montante|montante-extremo)$/.test(sb.tipo)) return;
+var tb = sa((sb.u0 + sb.u1) / 2); ga.linha(tb, Aa - 3, tb, Ba + 2, "MAD-EIXO");
+});
+ga.linha(xa, Ka, za, Ka, "MAD-COTA");
+Ja.forEach(function (sb) {
+if (!sb.eixo) ga.linha(sb.x, Aa - 0.5, sb.x, Ka, "MAD-FINA");
+else ga.linha(sb.x, Aa - 3, sb.x, Ka, "MAD-EIXO");
+ga.linha(sb.x - 0.9, Ka + 0.9, sb.x + 0.9, Ka - 0.9, "MAD-FINA");
+ga.texto(sb.x + ia.cota * 0.29, Ka - 1.3, p(Math.abs(sb.u - Ga)), ia.cota, { rot: -90 });
+});
+ga.linha(xa - 0.9, Ka + 0.9, xa + 0.9, Ka - 0.9, "MAD-FINA"); ga.linha(za - 0.9, Ka + 0.9, za + 0.9, Ka - 0.9, "MAD-FINA");
+ga.texto(xa - 3.6, Ka - 1.6, "COTAS ACUM. cm", ia.nota * 0.84, { al: "D", cor: "#555" });
+ga.linha(xa, Aa - 1, xa, La - 1.5, "MAD-COTA"); ga.linha(za, Aa - 1, za, La - 1.5, "MAD-COTA");
+ga.cadeia([[xa, La], [za, La]], 0, [p(ka)], { semExt: true });
+var Ma = oa ? za : xa, Na = oa ? xa : za;
+ga.balao(Ma + (oa ? 6 : -6), La, "A"); ga.balao(Na + (oa ? -6 : 6), La, "B");
+var Oa = [0]; ja.vaos.forEach(function (sb) { [sb.y0, sb.y1].forEach(function (tb) { if (tb > 0.001 && tb < la - 0.001 && Oa.every(function (ub) { return Math.abs(ub - tb) > 0.004; })) Oa.push(tb); }); });
+var Pa = ja.empena, Qa = la, Ra = la;
+if (Pa) { var Sa = oa ? ma + ka : ma, Ta = oa ? ma : ma + ka; Qa = r(Pa.topo, Sa); Ra = r(Pa.topo, Ta); Oa = Oa.filter(function (sb) { return sb < Qa - 0.001; }); }
+Oa.push(Qa); Oa.sort(function (sb, tb) { return sb - tb; });
+if (Oa.length > 2) ga.cadeia(Oa.map(function (sb) { return [xa, ta(sb)]; }), 9, Oa.slice(1).map(function (sb, tb) { return p(sb - Oa[tb]); }));
+ga.cadeia([[xa, ta(0)], [xa, ta(Qa)]], Oa.length > 2 ? 21 : 9, [p(Qa)]);
+var Ua = Ra - 2 * ra;
+ga.cadeia([[za, ta(0)], [za, ta(ra)], [za, ta(Ua)], [za, ta(Ra)]], -11, [p(ra), p(Ua - ra), p(2 * ra)].map(function (sb) { return sb; }));
+if (Pa) {
+i(Pa.topo).forEach(function (sb) {
+var tb = Math.max(sb.u0, ma), ub = Math.min(sb.u1, ma + ka); if (ub <= tb) return;
+ga.linha(Ia(tb - ma), ta(sb.a + sb.b * tb), Ia(ub - ma), ta(sb.a + sb.b * ub), "MAD-OCULTA");
+});
+var Va = ma, Wa = -1; i(Pa.topo).forEach(function (sb) { [Math.max(sb.u0, ma), Math.min(sb.u1, ma + ka)].forEach(function (tb) { var ub = sb.a + sb.b * tb; if (ub > Wa + 1e-6) { Wa = ub; Va = tb; } }); });
+ga.texto(Ia(Va - ma), ta(Wa) - 2.6, "TOPO DO TELHADO - ALT. MÁX. " + p(Wa) + " cm - INCL. " + Pa.angulos.map(function (sb) { return o(sb, 1); }).join(" / ") + "°", ia.nota * 0.92, { al: "C" });
+}
+ja.vaos.forEach(function (sb) {
+var tb = ua(sb.x0, sb.x1), ub = (ta(sb.y0) + ta(sb.y1)) / 2;
+ga.cadeia([[tb[0], ub], [tb[1], ub]], 0, [p(sb.x1 - sb.x0)], { semExt: true });
+var vb = (tb[0] + tb[1]) / 2 + 0;
+var wb = String(sb.id).toUpperCase(); ga.texto(vb, ta(sb.y1) + 4.6, /^(PORTA|JANELA)/.test(wb) ? wb : (sb.porta ? "PORTA " : "JANELA ") + wb, ia.nota * 0.92, { al: "C" });
+ga.texto(vb, ub + 7.2, "H = " + p(sb.y1 - sb.y0) + (sb.porta ? "" : "  PEIT. " + p(sb.y0)), ia.nota * 0.92, { al: "C" });
+});
+var Xa = 5;
+ga.ret(xa - 5, Ba, ya + 10, Xa, "MAD-FINA");
+ga.hachura(xa - 5, Ba, ya + 10, Xa, 1.8, "MAD-HACHURA");
+var Ya = c.posChumbadores(ja);
+Ya.forEach(function (sb) {
+var tb = Ia(sb); ga.linha(tb, ta(ra) - 2.0, tb, Ba + Xa - 0.8, "MAD-FERRAGEM"); ga.ret(tb - 1.0, ta(ra) - 2.8, 2.0, 0.8, "MAD-FERRAGEM");
+});
+var Za = [xa].concat(Ya.map(Ia).sort(function (sb, tb) { return sb - tb; })).concat([za]).filter(function (sb, tb, ub) { return tb === 0 || sb - ub[tb - 1] > 3.6; });
+var _a = Ba + Xa + 7;
+if (Za.length > 2) ga.cadeia(Za.map(function (sb) { return [sb, Ba + Xa]; }), -7, Za.slice(1).map(function (sb, tb) { return p((sb - Za[tb]) / na); }), { semExt: false });
+function $a(sb) { return sb === "L" || sb === "Lb" ? 0.5 : (sb === "T" ? 0 : 1); }
+var ab = [];
+[["ini", ja.pontas.ini], ["fim", ja.pontas.fim]].forEach(function (sb) {
+if (!$a(sb[1])) return;
+var tb = sb[0] === "ini" ? sa(ma) : sa(ma + ka), ub = (sb[0] === "ini") === !oa ? 1 : -1, vb = tb + ub * (ra * na + 0.4);
+var wb = Math.min(vb, vb + ub * 3.4), xb = Math.max(vb, vb + ub * 3.4);
+ga.ret(wb, ta(ra) - 10, xb - wb, 10, "MAD-FERRAGEM"); ga.hachura(wb, ta(ra) - 10, xb - wb, 10, 1.2, "MAD-FERRAGEM");
+ab.push([(wb + xb) / 2, ta(ra) - 5, sb[1], sb[0]]);
+});
+var bb = _a + 11 + (Za.length > 2 ? 7 : 0), cb = bb + 7, db = cb + la * na;
+var eb = ja.pecas.some(function (sb) { return sb.grupo === "osb"; });
+if (eb) {
+ga.texto(xa, bb, "MODULAÇÃO DO OSB (CHAPA " + o(j(ja.osb.e, 0), 1) + " mm, MÓDULO " + qa.osbModulo[0] + "×" + qa.osbModulo[1] + " mm) - MESMA ORIENTAÇÃO DO QUADRO", ia.nota * 1.1, { peso: 0.06 });
+var fb = ja.pecas.filter(function (sb) { return sb.grupo === "osb"; });
+fb.forEach(function (sb) {
+var tb = ua(sb.u0, sb.u1), ub = db - sb.y1 * na, vb = db - sb.y0 * na;
+if (sb.pol) ga.poli(sb.pol.map(function (yb) { return [sa(yb[0]), db - yb[1] * na]; }), "MAD-PECA", true);
+else ga.ret(tb[0], ub, tb[1] - tb[0], vb - ub, "MAD-PECA");
+var wb = pa.marcaDe[sb.id], xb = wb ? wb.replace(da.marca + "-", "") : "";
+if (xb && tb[1] - tb[0] > C(ga, xb, ia.nota) + 2 && vb - ub > ia.nota + 2) ga.texto((tb[0] + tb[1]) / 2, (ub + vb) / 2, xb, ia.nota, { al: "C", meio: true });
+});
+ja.vaos.forEach(function (sb) { var tb = ua(sb.x0, sb.x1); ga.ret(tb[0], db - sb.y1 * na, tb[1] - tb[0], (sb.y1 - sb.y0) * na, "MAD-OCULTA"); });
+var gb = db + 7;
+ga.linha(xa, gb, za, gb, "MAD-COTA");
+var hb = i(ja.juntasOsb).map(function (sb) { return { u: sb.u - ma, apoio: sb.apoio }; });
+hb.forEach(function (sb) {
+var tb = Ia(sb.u), ub = sb.apoio ? null : h;
+ga.linha(tb, db + 0.5, tb, gb + 1.2, sb.apoio ? "MAD-FINA" : "MAD-PEND");
+ga.texto(tb, gb + 4.4, p(Math.abs(sb.u - Ga)) + (sb.apoio ? "" : " (FORA DO MONTANTE)"), ia.cota, { al: "C", cor: ub });
+});
+ga.texto(xa, gb + 9.4, "JUNTAS VERTICAIS DO OSB (cm, a partir da origem" + (qa.origem === "fim" ? ": ponta B" : ": ponta A") + ")  -  FIXAÇÃO: BORDA A " + qa.espOsbBorda + " mm, CAMPO A " + qa.espOsbCampo + " mm", ia.nota * 0.92);
+var ib = qa.osbModulo[1] / 1000;
+if (la > ib + 0.05) ga.texto(za + 2, db - ib * na - 0.8, "junta horizontal " + p(ib), ia.nota * 0.84);
+} else { db = bb - 10; ga.texto(xa, bb - 4, "SEM OSB NESTE PAINEL (PAREDE INTERNA SEM CONTRAVENTAMENTO DE CHAPA).", ia.nota * 1.1, { peso: 0.06 }); }
+var jb = [xa + 0.6, Aa + 0.6, za - 0.6, Ba - 0.6], kb = {}, lb = 0;
+var mb = {};
+ja.pecas.forEach(function (sb) { if (sb.grupo === "madeira") { var tb = pa.marcaDe[sb.id]; if (tb && !mb[tb]) mb[tb] = sb; } });
+ab.forEach(function (sb) {
+var tb = da.calc && da.calc.hd ? da.calc.hd[sb[3]] : null;
+if (!E(ga, sb[0], sb[1], "HD", jb, 30)) lb++;
+if (tb != null && !F(ga, sb[0], sb[1] - 3, (tb > 0.05 ? "Td " + o(tb, 1) + " kN" : "ancor. mín."), ia.nota * 0.92, 60)) lb++;
+});
+if (Ya.length) { var nb = Ia(Ya[Math.floor(Ya.length / 2)]); if (!E(ga, nb, ta(ra) - 1.2, "CH", jb, 30)) lb++; }
+pa.linhas.forEach(function (sb) {
+var tb = mb[sb.marca]; if (!tb) return;
+var ub = ua(tb.u0, tb.u1), vb = [ta(tb.y1), ta(tb.y0)], wb = (ub[0] + ub[1]) / 2, xb = (vb[0] + vb[1]) / 2;
+if (/^(montante|ombreira|cripple|montante-)/.test(tb.tipo)) xb = vb[0] + (vb[1] - vb[0]) * 0.32;
+if (tb.tipo === "bloqueador" || tb.tipo === "bloco") xb = (vb[0] + vb[1]) / 2;
+if (!E(ga, wb, xb, sb.marca.replace(da.marca + "-", ""), jb, 46)) lb++;
+});
+if (lb) fa.avisos.push("Painel " + da.marca + ": " + lb + " rótulo(s) de marca sem lugar livre na elevação (a marca consta da lista de corte).");
+var ob, pb;
+if (Ca) { ob = za + 24; pb = Aa - 8; } else { ob = ha.x + 2; pb = db + 24 + 6; }
+ga.texto(ob, pb - 3.2, "LISTA DE CORTE DO PAINEL " + da.marca, ia.nota * 1.1, { peso: 0.06 });
+ga.tabela(ob, pb, I(pa), J(pa), { fs: ia.tabela });
+var qb = Math.max(pb + wa.h + rb, db + 24);
+if (ja.empena) ga.texto(ob, pb + wa.h + 8.6, "EMPENA: guias superiores inclinadas (corte de prumo); montantes cortados no ângulo da água - COMP. = ponta alta, COMP. MÍN. = ponta baixa; OSB recortado pelo topo.", ia.nota * 0.92);
+ga.texto(ob, pb + wa.h + 5.4, "Marcas iguais = peças iguais (mesma seção e corte). CH = chumbador na guia inferior; HD = hold-down (esquema: modelo " + (da.calc ? "pelo fabricante; Td = força de cálculo, kN" : "e capacidade pelo cálculo") + ").", ia.nota * 0.92);
+var rb = 0;
+if (da.calc) {
+rb = K(da).length * 3.6 + 1;
+K(da).forEach(function (sb, tb) { ga.texto(ob, pb + wa.h + 9.4 + tb * 3.6, sb.t, ia.nota * 0.92, sb.verm ? { cor: h } : undefined); });
+}
+F(ga, za + 20, Ba + 3.2, "FUNDAÇÃO", ia.nota * 0.84, 16);
+if (qb > ha.y + ha.h + 0.01 || (!Ca && pb + wa.h + 8 + rb > ha.y + ha.h)) fa.avisos.push("Painel " + da.marca + ": o desenho passa da área da folha na escala 1:" + ea + ".");
+return { escala: "1:" + ea };
+};
+}
+function M(da, ea, fa) {
+var ga = ea.area, ha = da.res.L, ia = da.res.H, ja = new f.Desenho(fa, null), ka = f.medirTabela(ja, I(da.corte), J(da.corte), { fs: fa.T.tabela }), la;
+for (la = 0; la < H.length; la++) {
+var ma = 1000 / H[la], na = ha * ma, oa = 30 + na + 24 + 16, pa = 12 + 36 + ia * ma + 5 + 18 + 18 + ia * ma + 16;
+var qa = 30 + na + 24 + ka.w <= ga.w - 3, ra = (qa ? pa : pa + 30 + ka.h) + (da.calc ? K(da).length * 3.6 + 1 : 0);
+if (oa <= ga.w - 3 && ra <= ga.h - 4) return H[la];
+}
+return H[H.length - 1];
+}
+var N = [25, 50, 75, 100, 125, 150, 200, 250, 300];
+function O() { return [{ t: "PAINEL" }, { t: "PAREDE" }, { t: "TIPO", al: "E" }, { t: ["COMP.", "cm"] }, { t: ["ALT.", "cm"] }, { t: ["ESP.", "mm"] }, { t: "VÃOS" }, { t: "PEÇAS" }, { t: ["MADEIRA", "m³"] }, { t: ["OSB", "chapas"] }]; }
+function P(da) {
+return da.map(function (ea) {
+return [ea.marca, ea.parede, ea.tipo, p(ea.res.L), p(ea.res.H), o(ea.res.t * 1000, 1), String(ea.res.vaos.length), String(ea.corte.totais.pecas), o(ea.corte.totais.vol_m3, 3), String(ea.corte.totais.osbChapas)];
+});
+}
+function Q(da) {
+var ea = [], fa = [];
+da.forEach(function (ga) { var ha = ga.res.parede, ia = Math.cos(ha.rotY), ja = Math.sin(ha.rotY), ka = ha.comprimento, la = ga.res.t / 2;
+[[0, -la], [ka, -la], [ka, la], [0, la]].forEach(function (ma) { var na = ma[0] - ka / 2, oa = ma[1]; ea.push(ha.cx + na * ia + oa * ja); fa.push(ha.cz - na * ja + oa * ia); }); });
+return { x0: Math.min.apply(null, ea), x1: Math.max.apply(null, ea), z0: Math.min.apply(null, fa), z1: Math.max.apply(null, fa) };
+}
+function R(da, ea, fa) {
+return function (ga) {
+var ha = ga.D, ia = ga.geo.area, ja = ha.E.T, ka = Q(da), la = ka.x1 - ka.x0, ma = ka.z1 - ka.z0, na;
+var oa = P(fa), pa = f.medirTabela(ha, O(), oa, { fs: ja.tabela });
+var qa = 12, ra = null, sa = false, ta;
+var ua = 34;
+for (ta = 0; ta < N.length && !ra; ta++) { var va = 1000 / N[ta]; if (la * va + 2 * ua <= ia.w - pa.w - 30 && ma * va + 2 * ua + qa <= ia.h - 4) ra = N[ta]; }
+if (!ra) { sa = true; for (ta = 0; ta < N.length && !ra; ta++) { var wa = 1000 / N[ta]; if (la * wa + 2 * ua <= ia.w - 4 && ma * wa + 2 * ua + qa + pa.h + 14 <= ia.h - 4) ra = N[ta]; } }
+if (!ra) { ra = N[N.length - 1]; ga.avisos.push("Planta de painéis: não coube em nenhuma escala padrão."); }
+qa = f.tituloVista(ha, ia.x + 2, ia.y + 2, "PLANTA DE PAINÉIS - " + (ea === "n0" ? "NÍVEL TÉRREO" : "NÍVEL " + String(ea).toUpperCase()), "ESCALA 1:" + ra + "  -  CORTE A 1,00 m DO PISO", null);
+var xa = 1000 / ra, ya = ia.x + ua - ka.x0 * xa, za = ia.y + qa + ua - ka.z0 * xa;
+function Aa(Fa, Ga) { return [ya + Fa * xa, za + Ga * xa]; }
+da.forEach(function (Fa) {
+var Ga = c.planta(Fa.c, Fa.vaos, 1.0); if (!Ga) return;
+var Ha = Ga.itens.filter(function (Pa) { return Pa.k === "camada"; }), Ia = [];
+Ha.forEach(function (Pa) { ha.poli(Pa.pts.map(function (Qa) { return Aa(Qa[0], Qa[1]); }), "MAD-FINA", true); });
+Ha.forEach(function (Pa) { if (Ia.indexOf(Pa.camada) < 0) Ia.push(Pa.camada); });
+var Ja = Ha.filter(function (Pa) { return Pa.camada === Ia[0]; }).length, Ka;
+for (Ka = 0; Ka < Ja; Ka++) {
+var La = [], Ma = [];
+Ia.forEach(function (Pa, Qa) { var Ra = Ha[Qa * Ja + Ka]; if (Ra) Ra.pts.forEach(function (Sa) { La.push(Sa[0]); Ma.push(Sa[1]); }); });
+var Na = Aa(Math.min.apply(null, La), Math.min.apply(null, Ma)), Oa = Aa(Math.max.apply(null, La), Math.max.apply(null, Ma));
+ha.poli([[Na[0], Na[1]], [Oa[0], Na[1]], [Oa[0], Oa[1]], [Na[0], Oa[1]]], "MAD-PECA", true);
+}
+Ga.itens.filter(function (Pa) { return Pa.k === "montante"; }).forEach(function (Pa) { ha.poli(Pa.pts.map(function (Qa) { return Aa(Qa[0], Qa[1]); }), "MAD-FINA", true); });
+});
+var Ba = [];
+da.forEach(function (Fa) {
+var Ga = Fa.res.parede, Ha = Math.cos(Ga.rotY), Ia = Math.sin(Ga.rotY), Ja = Ga.inverterFaces ? -1 : 1, Ka = Fa.res.t / 2;
+var La = [Ha, -Ia], Ma = [Ja * Ia, Ja * Ha], Na = [-Ma[0], -Ma[1]];
+var Oa = Aa(Ga.cx, Ga.cz), Pa = ha.raioBalao(Fa.marca);
+function Qa($a, ab, bb) { return [Oa[0] + $a[0] * ab + La[0] * bb, Oa[1] + $a[1] * ab + La[1] * bb]; }
+var Ra = false, Sa = Ka * xa + Pa + 3.6, Ta = [0, 12, -12, 24, -24, 36, -36, 48, -48];
+for (var Ua = 0; Ua < Ta.length && !Ra; Ua++) for (var Va = 0; Va < 3 && !Ra; Va++) {
+var Wa = Qa(Na, Sa + Va * 5, Ta[Ua]);
+if (ha.livre([Wa[0] - Pa - 0.6, Wa[1] - Pa - 0.6, Wa[0] + Pa + 0.6, Wa[1] + Pa + 0.6], 0.3)) { ha.balao(Wa[0], Wa[1], Fa.marca, ' data-painel="' + Fa.marca + '"'); Ra = true; }
+}
+if (!Ra) ga.avisos.push("Planta de painéis: o número " + Fa.marca + " ficou sem lugar livre.");
+var Xa = Ga.comprimento * xa, Ya = Math.min(Xa * 0.30, 28), Za = Qa(Ma, Ka * xa + 4.0, -Ya / 2), _a = Qa(Ma, Ka * xa + 4.0, Ya / 2);
+if (ha.livre([Math.min(Za[0], _a[0]) - 0.5, Math.min(Za[1], _a[1]) - 0.5, Math.max(Za[0], _a[0]) + 0.5, Math.max(Za[1], _a[1]) + 0.5], 0.1)) {
+ha.linha(Za[0], Za[1], _a[0], _a[1], "MAD-PRINCIPAL"); ha.seta(_a[0], _a[1], La[0], La[1], 2.4);
+F(ha, Za[0] - La[0] * 3.0, Za[1] - La[1] * 3.0, "A", ja.nota * 0.92, 7);
+F(ha, _a[0] + La[0] * 5.6, _a[1] + La[1] * 5.6, "B", ja.nota * 0.92, 7);
+}
+});
+da.forEach(function (Fa) {
+var Ga = Fa.res.parede, Ha = Math.cos(Ga.rotY), Ia = Math.sin(Ga.rotY), Ja = Ga.inverterFaces ? -1 : 1, Ka = Ga.comprimento;
+Fa.res.vaos.forEach(function (La) {
+var Ma = (La.x0 + La.x1) / 2 - Ka / 2 + 0; Ma = (La.x0 + La.x1) / 2 - Ka / 2;
+var Na = Ga.cx + Ma * Ha, Oa = Ga.cz - Ma * Ia, Pa = Aa(Na, Oa), Qa = (La.porta ? "P" : "J") + String(La.id).replace(/^.*-/, "");
+var Ra = [Ja * Ia, Ja * Ha], Sa = [Pa[0] + Ra[0] * (Fa.res.t / 2 * xa + 8.4), Pa[1] + Ra[1] * (Fa.res.t / 2 * xa + 8.4)];
+var Ta = C(ha, Qa, ja.nota * 0.92) + 0.8;
+if (ha.livre([Sa[0] - Ta / 2, Sa[1] - 2, Sa[0] + Ta / 2, Sa[1] + 1.4], 0.3)) ha.texto(Sa[0], Sa[1], Qa, ja.nota * 0.92, { al: "C" });
+});
+});
+var Ca = sa ? ia.x + 2 : ia.x + ia.w - pa.w - 2, Da = sa ? ia.y + ia.h - pa.h - 4 : ia.y + qa + 12;
+ha.texto(Ca, Da - 3.2, "QUADRO DE PAINÉIS", ja.nota * 1.1, { peso: 0.06 });
+ha.tabela(Ca, Da, O(), oa, { fs: ja.tabela });
+var Ea = Da + pa.h + 8;
+["Seta = sentido de montagem: ponta A (início da parede no modelador) para a ponta B.", "Ordem de montagem: P01, P02, … (a ordem do modelo). Elevação de cada painel na sua folha.", "Número do painel no balão, fora da parede; P e J = porta e janela.", "Planta cortada a 1,00 m do piso: camadas do tipo de parede e montantes na posição real."].forEach(function (Fa, Ga) { ha.texto(Ca, Ea + Ga * 4.4, Fa, ja.nota * 0.92); });
+return { escala: "1:" + ra, _esc: ra };
+};
+}
+function S() { return [{ t: ["SEÇÃO FINAL", "mm"] }, { t: ["COMPRA", "bruta mm"] }, { t: "PEÇAS" }, { t: ["COMPRIMENTO", "total m"] }, { t: ["VOLUME final / bruta", "m³"] }]; }
+function T() { return [{ t: "PEÇA", al: "E" }, { t: ["SEÇÃO", "mm"] }, { t: ["COMP.", "mm"] }, { t: "QTD" }, { t: ["VOL. final / bruta", "m³"] }, { t: "PAINÉIS", al: "E" }]; }
+function U(da) { return da.linhas.map(function (ea) { return [ea.nome, B(ea.secao), String(ea.comp_mm), String(ea.qtd), o(ea.vol_m3, 4) + " / " + o(ea.vol_bruta_m3, 4), ea.paineis.join(", ")]; }); }
+function V(da, ea) {
+var fa = [], ga = T(), ha = U(da);
+return { linhas: ha, cols: ga };
+}
+function W(da, ea, fa) {
+var ga = new f.Desenho(ea, null), ha = ea.T, ia = Math.max(4.4, ha.tabela * 1.85), ja = fa.area;
+var ka = da.secoes.map(function (ta) { return [B(ta.secao), ta.compra ? B(ta.compra) : "-", String(ta.pecas), o(ta.comp_m, 2), o(ta.vol_m3, 4) + " / " + o(ta.vol_bruta_m3, 4)]; });
+ka.push({ total: ["TOTAL", "", String(da.totais.pecas), o(da.totais.comp_m, 2), o(da.totais.vol_m3, 4) + " / " + o(da.totais.vol_bruta_m3, 4)] });
+var la = f.medirTabela(ga, S(), ka, { fs: ha.tabela });
+var ma = U(da), na = f.medirTabela(ga, T(), [], { fs: ha.tabela }).h;
+var oa = 14 + la.h + 14, pa = Math.max(1, Math.floor((ja.h - oa - na - 6) / ia)), qa = Math.max(1, Math.floor((ja.h - 24 - na - 6) / ia));
+var ra = [], sa = ma.slice();
+ra.push(sa.splice(0, pa));
+while (sa.length) ra.push(sa.splice(0, qa));
+return { secL: ka, secT: la, paginas: ra, tit: "LISTA DE CORTE CONSOLIDADA DA OBRA" };
+}
+function X(da, ea, fa) {
+return function (ga) {
+var ha = ga.D, ia = ga.geo.area, ja = ha.E.T, ka = ea.paginas.length;
+var la = f.tituloVista(ha, ia.x + 2, ia.y + 2, ea.tit + (ka > 1 ? " (" + (fa + 1) + "/" + ka + ")" : ""), "TODOS OS PAINÉIS - MADEIRA DO QUADRO E OSB", null);
+var ma = ia.y + 2 + la + 4;
+if (fa === 0) {
+ha.texto(ia.x + 2, ma, "TOTAL POR SEÇÃO", ja.nota * 1.1, { peso: 0.06 });
+ha.tabela(ia.x + 2, ma + 3.2, S(), ea.secL, { fs: ja.tabela });
+var na = da.osb, oa = ia.x + 2 + ea.secT.w + 16, pa = [];
+na.itens.forEach(function (qa) { pa.push(["OSB " + o(j(qa.e, 0), 1) + " mm (" + qa.modulo + ")", String(qa.chapas) + " chapas"]); });
+pa.push({ total: ["RECORTES (peças de OSB)", String(na.recortes)] }); pa.push(["ÁREA LÍQUIDA DE OSB", o(na.area_m2, 2) + " m²"]);
+if (da.espacadores) pa.push(["ESPAÇADORES DE VERGA", String(da.espacadores) + " un"]);
+ha.texto(oa, ma, "OSB E ESPAÇADORES", ja.nota * 1.1, { peso: 0.06 });
+ha.tabela(oa, ma + 3.2, [{ t: "ITEM", al: "E" }, { t: "TOTAL" }], pa, { fs: ja.tabela });
+ma += 3.2 + ea.secT.h + 12;
+}
+ha.texto(ia.x + 2, ma, "PEÇAS DE MADEIRA POR TIPO, SEÇÃO E COMPRIMENTO DE CORTE", ja.nota * 1.1, { peso: 0.06 });
+ha.tabela(ia.x + 2, ma + 3.2, T(), ea.paginas[fa], { fs: ja.tabela });
+return { escala: "S/ESC." };
+};
+}
+function Y() {
+return [{ t: "PAINEL" }, { t: "PAREDE" }, { t: ["MONTANTE", "MODELO"], al: "E" }, { t: ["MONTANTE", "CALCULADO"], al: "E" }, { t: "VERGAS (CALCULADAS)", al: "E" }, { t: ["PREGO BORDA", "OSB mm"] },
+{ t: ["HOLD-DOWN", "Td kN"] }, { t: "CHUMBADOR" }, { t: ["η", "MÁX."] }, { t: "SITUAÇÃO", al: "E" }];
+}
+function Z(da, ea) {
+return da.map(function (fa) {
+var ga = fa.calc, ha = ea.paredes[fa.parede]; if (!ga || !ha) return [fa.marca, fa.parede, "-", "-", "-", "-", "-", "-", "-", "NÃO CALCULADA"];
+var ia = ga.montante, ja = ga.vergas.map(function (la) { return String(la.vao).replace(/^.*-/, "") + ": 2×38×" + la.secao[1] + " η " + o(la.eta, 2); }).join("; ") || "-";
+var ka = ha.reprovaModelo ? "MODELO REPROVA - ATUALIZAR" : (ha.semSolucao ? "SEM SOLUÇÃO NO CATÁLOGO" : "ATENDE");
+return [fa.marca, fa.parede, ia ? "38×" + ia.modelo[1] + " c/ " + ia.espacModelo + " η " + o(ia.etaModelo, 2) : "-", ia ? "38×" + ia.secao[1] + " c/ " + ia.espac + " η " + o(ia.eta, 2) : "SEM SOLUÇÃO", ja,
+ga.pregoBorda ? ga.pregoBorda.s + (ga.pregoBorda.s !== ga.pregoBorda.modelo ? " (mod. " + ga.pregoBorda.modelo + ")" : "") : "-", ga.hd ? o(ga.hd.max, 1) : "-", ga.chumbador ? "ø" + ga.chumbador.d + " η " + o(ga.chumbador.eta, 2) : "-", o(ga.eta, 2), ka];
+});
+}
+function _(da, ea, fa, ga) {
+var ha = new f.Desenho(fa, null), ia = fa.T, ja = Math.max(4.4, ia.tabela * 1.85), ka = ga.area, la = Z(da, ea), ma = f.medirTabela(ha, Y(), [], { fs: ia.tabela }).h;
+var na = Math.max(1, Math.floor((ka.h - 30 - ma - 40) / ja)), oa = Math.max(1, Math.floor((ka.h - 24 - ma - 40) / ja)), pa = [], qa = la.slice();
+pa.push(qa.splice(0, na)); while (qa.length) pa.push(qa.splice(0, oa));
+return { paginas: pa };
+}
+function $(da, ea, fa, ga) {
+return function (ha) {
+var ia = ha.D, ja = ha.geo.area, ka = ia.E.T, la = fa.paginas.length;
+var ma = f.tituloVista(ia, ja.x + 2, ja.y + 2, "RESUMO DO CÁLCULO ESTRUTURAL - NBR 7190-1:2022" + (la > 1 ? " (" + (ga + 1) + "/" + la + ")" : ""), "MONTANTE, VERGAS, PREGO DE BORDA DO OSB, HOLD-DOWN E CHUMBADOR POR PAINEL - DETALHE NO MEMORIAL", null);
+var na = ja.y + 2 + ma + 4;
+ia.tabela(ja.x + 2, na, Y(), fa.paginas[ga], { fs: ka.tabela });
+if (ga === la - 1) {
+var oa = f.medirTabela(ia, Y(), fa.paginas[ga], { fs: ka.tabela }), pa = na + oa.h + 6, qa = ea.resumo;
+var ra = [
+{ t: "η = taxa de utilização (esforço de cálculo ÷ resistência de cálculo); atende com η ≤ 1,00. Seção calculada vale sobre a do modelo: onde diferem, atualizar o tipo de parede (Editar tipo) e o espaçamento." },
+{ t: "Combinações NBR 8681:2003 (γ 1,4; ψ0 0,7 sobrecarga, 0,6 vento); kmod, γw e flecha da NBR 7190-1:2022 (itens 5.8.4, 5.8.5, 6.3, 6.5, 8.2); vento NBR 6123 (V0 " + (ea.vento && ea.vento.ok ? o(ea.vento.v0, 0) + " m/s" : "NÃO CALCULADO") + ")." },
+{ t: "Hold-down: só a FORÇA de cálculo (kN); o modelo comercial e a ancoragem na fundação são do fabricante e do projeto de fundação (NÃO verificados aqui)." },
+{ t: qa.nParedes + " parede(s) calculada(s); " + qa.nReprovadas + " reprova(m) no modelo; " + qa.nSemSolucao + " sem solução; η máx. = " + o(qa.etaMax, 2) + ". " + ea.premissas.filter(function (sa) { return !sa.confirmada; }).length + " premissa(s) a confirmar pelo RT (memorial, seção Premissas).", verm: !!ea.preliminar },
+{ t: ea.preliminar ? "PRELIMINAR: " + ea.motivosPreliminar.join("; ") + "." : "Premissas confirmadas pelo RT e todas as verificações atendem.", verm: !!ea.preliminar }
+];
+ra.forEach(function (sa, ta) { ia.texto(ja.x + 2, pa + ta * 4.2, sa.t, ka.nota * 0.95, sa.verm ? { cor: h } : undefined); });
+}
+return { escala: "S/ESC." };
+};
+}
+var aa = null;
+function ba(da, ea) {
+ea = ea || {}; var fa = [];
+g();
+if (!c || !d || !e || !f) return { ok: false, folhas: [], avisos: ["js/woodframequadro.js ou js/madengpranchas.js não carregou."] };
+var ga = e.PR(); if (!ga || !ga.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js) não carregado."] };
+var ha = w(da, ea);
+fa = fa.concat(ha.avisos);
+if (!ha.lista.length) return { ok: false, folhas: [], avisos: fa.concat(["Não há parede de Wood Frame no modelo: nada para as pranchas."]), paineis: [] };
+var ia = ea.calculo || null, ja = b("WoodFrameCalc", "./woodframecalc.js");
+if (!ia && ea.calcular && ja) {
+try { ia = ja.calcular({ estado: da, vaos: c.vaosDasParedes(da, ea) || {}, opc: ea.calcOpc || {} }); } catch (Ka) { fa.push("Cálculo estrutural: " + (Ka && Ka.message ? Ka.message : Ka)); ia = null; }
+}
+if (ia && !ia.ok) { fa.push("Cálculo estrutural: " + (ia.motivo || "sem resultado")); ia = null; }
+if (ia && ja) ha.lista.forEach(function (Ka) { Ka.calc = ja.paraPainel(ia, Ka.parede); });
+var ka = !!(ea.preliminar || (ia && ia.preliminar));
+var la = ea.preliminarTexto || ((ea.preliminar || (ia && ia.resumo && (ia.resumo.nReprovadas || ia.resumo.nSemSolucao))) ? "PRELIMINAR — NÃO ATENDE — " : "PRELIMINAR — PREMISSAS A CONFIRMAR — ");
+ha.lista.forEach(function (Ka) { Ka.corte = y(Ka); });
+var ma = z(ha.lista);
+var na = f.estilo(ea.padrao);
+Object.keys(e.PADRAO_ENG.base).forEach(function (Ka) { var La = na.camadas[e.PADRAO_ENG.base[Ka]]; na.camadas[Ka] = { mm: La.mm, dash: La.dash, cor: La.cor }; });
+var oa = ga.FORMATOS[ea.formato] ? ea.formato : "A1", pa = ga.geometria(oa, "paisagem", "RA");
+var qa = e.txt(ea.codigo).trim() || "EST-MAD-WF", ra = (e.txt(ea.revisao).trim() || "R00").toUpperCase(), sa = e.txt(ea.data).trim() || e.hoje();
+var ta = { E: na, geo: pa, op: ea, rev: ra, avisos: fa, paineis: ha.lista, consolidado: ma };
+var ua = [], va = [];
+ha.lista.forEach(function (Ka) { if (va.indexOf(Ka.nivel) < 0) va.push(Ka.nivel); });
+va.forEach(function (Ka, La) {
+var Ma = ha.lista.filter(function (Na) { return Na.nivel === Ka; });
+ua.push(["WF" + n(ua.length + 1), "planta" + (va.length > 1 ? "-" + (La + 1) : ""), R(Ma, Ka, ha.lista), null, "PLANTA DE PAINÉIS" + (va.length > 1 ? " - NÍVEL " + String(Ka).toUpperCase() : "") + " - NUMERAÇÃO E SENTIDO DE MONTAGEM"]);
+});
+ha.lista.forEach(function (Ka) {
+var La = M(Ka, pa, na); Ka.escala = La;
+ua.push(["WF" + n(ua.length + 1), "painel-" + Ka.marca.toLowerCase(), L(Ka, La), null, "PAINEL " + Ka.marca + " - ELEVAÇÃO, OSB E LISTA DE CORTE"]);
+});
+var wa = W(ma, na, pa);
+wa.paginas.forEach(function (Ka, La) { ua.push(["WF" + n(ua.length + 1), "consolidado" + (wa.paginas.length > 1 ? "-" + (La + 1) : ""), X(ma, wa, La), null, "LISTA DE CORTE CONSOLIDADA DA OBRA" + (wa.paginas.length > 1 ? " (" + (La + 1) + "/" + wa.paginas.length + ")" : "")]); });
+if (ia) {
+var xa = _(ha.lista, ia, na, pa);
+xa.paginas.forEach(function (Ka, La) { ua.push(["WF" + n(ua.length + 1), "calculo" + (xa.paginas.length > 1 ? "-" + (La + 1) : ""), $(ha.lista, ia, xa, La), null, "RESUMO DO CÁLCULO ESTRUTURAL - NBR 7190-1:2022" + (xa.paginas.length > 1 ? " (" + (La + 1) + "/" + xa.paginas.length + ")" : "")]); });
+}
+var ya = b("WoodFrameDetalhes", "./woodframedetalhes.js"), za = null;
+if (ya) {
+try { za = ya.defs(da, ha.lista, ea); za.defs.forEach(function (Ka) { ua.push(["WF" + n(ua.length + 1), Ka[0], Ka[1], null, Ka[2]]); }); fa = fa.concat(za.avisos || []); }
+catch (Ka) { fa.push("Detalhes típicos: " + Ka.message); }
+} else fa.push("Detalhes típicos: js/woodframedetalhes.js não carregou.");
+var Aa = [];
+ua.forEach(function (Ka, La) {
+var Ma = new f.Desenho(na, ea.depurar ? [] : null), Na = {}, Oa = {}; Object.keys(ta).forEach(function (Pa) { Na[Pa] = ta[Pa]; }); Na.D = Ma; Na.rotulo = n(La + 1);
+try { Oa = Ka[2](Na) || {}; } catch (Pa) { fa.push("Folha " + Ka[0] + ": " + (Pa && Pa.message ? Pa.message : String(Pa)) + (Pa && Pa.stack ? " @ " + String(Pa.stack).split("\n")[1] : "")); Ma.texto(pa.area.x + 10, pa.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", na.T.titulo, { cor: h }); }
+Aa.push({ def: Ka, D: Ma, escala: Oa.escala || "INDICADA", rotulo: Na.rotulo, titulo: Ka[4] });
+});
+var Ba = ea.empresa, Ca = Ba && typeof Ba === "object" ? Ba : null, Da = ra.replace(/^R/i, "") || "00";
+var Ea = ga.normalizar({ id: "woodframepranchas", nome: "Wood Frame - painéis, lista de corte e detalhes típicos", formato: oa, orientacao: "paisagem", origem: "madeira",
+carimbo: { modelo: "RA", empresa: Ca ? "" : e.txt(Ba), responsavel: e.txt(ea.responsavel), registro: e.txt(ea.registro), titulo: e.txt(ea.tituloProfissional), obra: e.txt((ka ? la : "") + (ea.obra || "")), proprietario: e.txt(ea.proprietario),
+contratante: e.txt(ea.contratante), local: e.txt(ea.local), codigo: qa, data: sa, revisoes: [[Da, e.txt(ea.descricaoRevisao) || "EMISSÃO INICIAL - PAINÉIS E DETALHES", sa]] },
+folhas: Aa.map(function (Ka, La) { return { id: Ka.def[1], n: La + 1, conteudo: Ka.titulo, escala: Ka.escala, numero: qa + " " + ra }; }) });
+var Fa = [
+{ t: "Wood Frame (quadro leve de madeira). Cotas em centímetros, níveis em metros; seções e comprimentos de corte em milímetros. Não medir no desenho." },
+{ t: "Elevação vista pelo lado interno (quadro à vista, OSB atrás). Ponta A = início da parede no modelo; B = fim. Cotas acumuladas a partir da ponta de origem do alinhamento." },
+{ t: "Marca da peça: <painel>-<tipo><n>. Peças de mesma marca são iguais (seção e corte). Bruta = seção de compra do catálogo; final = beneficiada, premissa a confirmar com o fornecedor." },
+{ t: ia ? "Montantes, vergas, prego de borda do OSB, hold-down (força Td) e chumbador CALCULADOS pela NBR 7190-1:2022 (memorial de cálculo). Seção calculada vale sobre a do modelo; modelo comercial do hold-down pelo fabricante." : "Vergas pré-dimensionadas por tabela RA (a confirmar no cálculo: NBR 7190-1:2022 e Diretriz SINAT nº 005). Chumbador e hold-down: esquema; diâmetro, modelo e capacidade pelo cálculo." },
+{ t: "Orçamento: os itens com código SINAPI vão ao orçamento (madeira, pregos, gesso, cimentícia, lã, selante e espuma); OSB, membrana, hold-down e fita de vedação entram como COTAÇÃO (sem código, só a quantidade). Nenhum código é inventado." },
+{ t: "VERMELHO = o que impede emitir: junta de OSB fora do montante, vão fora da tabela" + (ia ? ", verificação do modelo que reprova e premissa a confirmar (situação do cálculo)." : ".") }];
+var Ga = [{ titulo: "NOTAS GERAIS", itens: Fa }];
+var Ha = {}; Object.keys(e.MP.PADRAO_MAD.camadas).forEach(function (Ka) { Ha[Ka] = e.MP.PADRAO_MAD.camadas[Ka]; }); Object.keys(e.PADRAO_ENG.layers).forEach(function (Ka) { Ha[Ka] = e.PADRAO_ENG.layers[Ka]; });
+var Ia = Aa.map(function (Ka, La) {
+var Ma = Ka.D, Na = Ea.folhas[La], Oa = pa.papel.w, Pa = pa.papel.h, Qa = pa.moldura, Ra = new f.Desenho(na, null);
+Ra.ret(Qa.x, Qa.y, Qa.w, Qa.h, "MAD-MOLDURA");
+try { f.colunaNotas(Ra, pa, Ga); } catch (Wa) { fa.push("Notas: " + Wa.message); }
+var Sa = Ka.rotulo + "/" + n(Aa.length); f.carimbo(Ra, Ea, Na, pa, Ca, ea.logo || null, Sa);
+var Ta = qa + "-" + Ka.def[0];
+var Ua = '<svg xmlns="http://www.w3.org/2000/svg" width="' + f.n(Oa) + 'mm" height="' + f.n(Pa) + 'mm" viewBox="0 0 ' + f.n(Oa) + " " + f.n(Pa) + '" font-family="' + f.FONTE + '" data-folha="' + Ka.def[1] + '" data-numero="' + f.esc(Ta) + '">' +
+"<title>" + f.esc(Ta + " - " + Ka.titulo + " - " + ra) + "</title>" + '<rect x="0" y="0" width="' + f.n(Oa) + '" height="' + f.n(Pa) + '" fill="#fff"/>' + '<g data-corpo="1">' + Ma.svg() + "</g>" + Ra.svg() + '<text x="' + f.n(Oa / 2) + '" y="7" font-size="3" text-anchor="middle" fill="#c00000" data-faixa="1">' + f.esc((ka ? la : "") + e.FAIXA) + "</text></svg>";
+var Va = { id: Ka.def[1], rotulo: Ka.rotulo, numero: Ta, titulo: Ka.titulo, formato: oa, escala: Ka.escala, svg: Ua, rotuloCarimbo: Sa };
+Va.dxf = { familia: "madeira", pr: Ea, folha: Na, geo: pa, empresa: Ca, rotulo: Sa, logo: !!ea.logo, padrao: ea.padrao || null, camadas: Ha, tituloH: na.T.titulo, codigo: qa };
+if (ea.depurar) Va.caixasTexto = Ma.caixas;
+return Va;
+});
+Ia.forEach(function (Ka) { if (/NaN|undefined/.test(Ka.svg)) fa.push("Folha " + Ka.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+var Ja = {}; ha.lista.forEach(function (Ka) { Ja[Ka.parede] = Ka.marca; });
+return { ok: true, folhas: Ia, avisos: fa, paineis: ha.lista.map(function (Ka) { return { marca: Ka.marca, parede: Ka.parede, nivel: Ka.nivel, escala: Ka.escala, espelho: Ka.espelho }; }),
+corte: ha.lista.map(function (Ka) { return Ka.corte; }), consolidado: ma, calculo: ia, preliminar: ka, detalhes: za ? za.info : null, marcas: Ja, _lista: ha.lista };
+}
+var ca = { gerar: ba, linhasCalc: K, paineis: w, corteDe: y, consolidar: z, NOME: s, PREF: t, _i: { acharLugar: D, rotular: E, colocar: F, tracoRuptura: G, cmT: p, lg: C } };
+if (typeof module !== "undefined" && module.exports) module.exports = ca; else a.WoodFramePranchas = ca;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,163 +1,136 @@
-/* =====================================================================
- * hidpavimentosui.js — COPIAR PARA PAVIMENTOS na tela (fiação FINA do js/hidpavimentos.js; rodada 2 do Hidro, frente 3, 02/12/2026). ES5. Global: HidPavimentosUI.
- *
- *  · aba contextual de tubos e de peças (js/bimfita.js, painel "Copiar", ctx-hid-pavimentos);
- *  · botão direito no tubo, na conexão, no registro e na louça (js/gestao.js → itensMenu): "Copiar para pavimentos…";
- *  · o diálogo lista os pavimentos do projeto (BimEdit.niveisAtuais) com caixas de marcar, já SEM o pavimento de origem (que sai da seleção; dá para trocar);
- *  · copia a seleção (tubos, conexões, registros, caixas e louças) para cada pavimento marcado, com dy = cota do destino − cota da origem, e liga o ramal
- *    nas prumadas que já passam; o que não liga vira aviso na barra de estado e no balão. TUDO num LOTE só (BIM.editarLote): um Ctrl+Z desfaz todos os pavimentos.
- * ⚠ Nunca mexe no estado direto.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  /* hid:geometria-inicio — texto e tela: nenhum valor de norma */
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function B() { return global.BIM || null; }
-  function HV() { return global.HidPavimentos || null; }
-  function HT() { return global.HidTransformar || null; }
-  function status(t) { try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} }
-  function toast(t, tipo) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "info"); } catch (e) {} }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function cotaTxt(v) { return (v >= 0 ? "+" : "") + String(Math.round(v * 100) / 100).replace(".", ",") + " m"; }   // hid:ok m com 2 casas
-
-  var U = {
-    VERSAO: 1,
-    /* só com a prévia hidro — o mesmo critério dos outros menus do hidro */
-    _ativo: function () { var P = global.BimPrevia; if (!P || typeof P.hidro !== "function") return true; try { return !!P.hidro(); } catch (e) { return true; } },
-    _estado: function () { var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; } return e && e.estado ? e.estado : null; },
-    _selecao: function () { var b = B(); try { return (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { return []; } },
-    _niveis: function () { var E = global.BimEdit, L = []; try { L = E && E.niveisAtuais ? E.niveisAtuais() : []; } catch (e) { L = []; } return HV() ? HV().niveisDe(L) : []; },
-    /* o que da seleção pode ser copiado: tubo, peça, registro (instalações) e louça (família não hospedada) */
-    _ids: function (estado) {
-      var uids = U._selecao(), H = HT(); if (!H || !estado) return [];
-      var sem = uids.map(function (u) { return String(u).replace(/^edit:/, ""); }), inst = H.idsInstalacao(estado, sem), fam = [];
-      arr(estado.familias).forEach(function (f) { if (f && !f.host && sem.indexOf(String(f.id)) >= 0) fam.push(String(f.id)); });
-      return inst.concat(fam);
-    },
-    /* dá para oferecer o comando? (o botão direito) */
-    pode: function () { var e = U._estado(); return !!(e && U._ids(e).length); },
-
-    /* o gesto inteiro: UM lote */
-    copiar: function (destinos, origem, ids) {
-      var V = HV(), b = B(), estado = U._estado(); if (!V || !b || !estado) return { ok: false };
-      ids = ids || U._ids(estado);
-      var hist = []; try { hist = b.editarOps ? b.editarOps() : []; } catch (eH) { hist = []; }
-      var r = V.opsCopiar(estado, ids, destinos, { origem: origem, avaliarFam: b.familiaAvaliar, ops: hist });
-      if (!r.ok) { status(r.motivo); toast(r.motivo, "aviso"); return r; }
-      if (r.vazio || !r.lote) { var t0 = r.motivo || "Nada foi copiado."; status(t0); toast(t0, "aviso"); return r; }
-      var ok = false; try { ok = !!b.editarLote(r.lote); } catch (e) { ok = false; }
-      if (!ok) { status("Copiar para pavimentos: não foi possível gravar."); return { ok: false, erro: "não gravou" }; }
-      try { var P2 = global.Bim2D; if (P2 && P2._cache) Object.keys(P2._cache).forEach(function (k) { if (P2.ehPlanta && P2.ehPlanta(k)) P2.redesenhar(k, false); }); } catch (eD) {}
-      var av = r.avisos.length ? " Atenção: " + r.avisos.slice(0, 3).join(" ") + (r.avisos.length > 3 ? " (+" + (r.avisos.length - 3) + " avisos)" : "") : "";
-      status(r.resumo + av + " Um Ctrl+Z desfaz todos os pavimentos.");
-      if (r.avisos.length) toast(r.avisos.slice(0, 2).join(" "), "aviso");
-      return r;
-    },
-
-    /* o diálogo */
-    abrir: function () {
-      var V = HV(), estado = U._estado();
-      if (!V || !estado) return false;
-      var ids = U._ids(estado);
-      if (!ids.length) { var t = "Selecione tubos, conexões, registros ou louças do hidrossanitário para copiar."; status(t); toast(t, "aviso"); return false; }
-      var niveis = U._niveis();
-      if (niveis.length < 2) { var t2 = "O projeto tem menos de dois pavimentos (níveis): crie os níveis em Gerenciar › Níveis antes de copiar."; status(t2); toast(t2, "aviso"); return false; }
-      if (!global.UI || !UI.modal) return false;
-      var infoO = V.origemInfo ? V.origemInfo(estado, ids, global.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []) : { origem: null, aviso: null };
-      var ori = infoO.origem || niveis[0];
-      if (infoO.aviso) { status(infoO.aviso); toast(infoO.aviso, "aviso"); }   /* RODADA 3: a seleção tem peças de pavimentos diferentes — o mais citado é a origem */
-      function linhas(oriNome) {
-        return niveis.map(function (n, i) {
-          var eh = n.nome === oriNome;
-          return '<label style="display:block;margin:2px 0;' + (eh ? "opacity:.5" : "") + '"><input type="checkbox" data-hpv-dest="' + i + '"' + (eh ? " disabled" : "") + "> " + esc(n.nome) + ' <span class="muted">(' + cotaTxt(n.cota) + ")</span>" + (eh ? ' <span class="muted">— origem</span>' : "") + "</label>";
-        }).join("");
-      }
-      var h = '<div data-hpv="dlg"><p style="margin:0 0 8px">Copia a seleção (' + ids.length + (ids.length === 1 ? " item" : " itens") + ': tubos, conexões, registros e louças) para os pavimentos marcados. O ramal copiado liga na prumada que já passa em cada pavimento; o que não ligar vira aviso. A prumada que já passa não é duplicada.</p>' +
-        '<div style="margin:0 0 6px"><label><b>Pavimento de origem</b> <select data-hpv="origem">' + niveis.map(function (n, i) { return '<option value="' + i + '"' + (n.nome === ori.nome ? " selected" : "") + ">" + esc(n.nome) + " (" + cotaTxt(n.cota) + ")</option>"; }).join("") + "</select></label></div>" +
-        (infoO.aviso ? '<p data-hpv="aviso" style="margin:0 0 6px;color:#b45309">' + esc(infoO.aviso) + "</p>" : "") +
-        '<div style="margin:0 0 6px"><b>Copiar para</b><div data-hpv="lista">' + linhas(ori.nome) + "</div></div>" +
-        '<p class="muted" style="margin:8px 0 0">A cota de cada cópia = cota do pavimento de destino − cota do de origem (a elevação do nível). Um Ctrl+Z desfaz todos os pavimentos de uma vez.</p></div>';
-      UI.modal("Copiar para pavimentos", h, [
-        { texto: "Copiar", classe: "primary", onClick: function () {
-          var o = document.querySelector('[data-hpv="origem"]'), io = o ? +o.value : 0, dest = [];
-          Array.prototype.forEach.call(document.querySelectorAll("[data-hpv-dest]"), function (c) { if (c.checked && !c.disabled) dest.push(niveis[+c.getAttribute("data-hpv-dest")]); });
-          UI.fecharModal();
-          if (!dest.length) { status("Nenhum pavimento marcado: nada foi copiado."); return; }
-          U.copiar(dest, niveis[io] || ori, ids);
-        } },
-        { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); status("Nada foi copiado."); } }
-      ]);
-      /* trocar a origem refaz a lista (a origem sai das caixas) */
-      try {
-        var sel = document.querySelector('[data-hpv="origem"]');
-        if (sel) sel.onchange = function () { var l = document.querySelector('[data-hpv="lista"]'); if (l) l.innerHTML = linhas(niveis[+sel.value].nome); };
-      } catch (eS) {}
-      return true;
-    },
-
-    /* ---------------------------------------------------------------- O PAVIMENTO DA PEÇA (rodada 3, 02/12/2026) */
-    /* o nível da PLANTA ativa (id) — só aqui há "nível claro": no 3D, no corte, no forro e numa planta de nível que não é pavimento (terreno, fundação, cobertura) devolve null */
-    nivelAtivo: function () {
-      try {
-        var I = global.BimInstUI, a = I && I._vistaAtiva ? I._vistaAtiva() : null; if (!a || a.tipo !== "2d") return null;
-        var b2 = global.Bim2D, d = b2 && b2.def ? b2.def(a.id) : null;
-        if (!d || d.tipo !== "planta" || d.p6 === "forro" || d.p6base === "forro" || !d.nivel || d.nivel.id == null) return null;
-        return U._niveis().some(function (n) { return String(n.id) === String(d.nivel.id); }) ? String(d.nivel.id) : null;
-      } catch (e) { return null; }
-    },
-    /* o ponto único de entrada das ops novas (js/bim.js editOp) chama isto: grava o nivelId da planta ativa nas peças NOVAS (ver HidPavimentos.carimbar) */
-    carimbar: function (op) {
-      var V = HV(); if (!V || !V.carimbar) return 0;
-      var id = U.nivelAtivo(); if (!id) return 0;
-      var L = []; try { L = global.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []; } catch (e) { L = []; }   /* a lista crua: o motor confere a cota da peça na faixa do pavimento */
-      return V.carimbar(op, id, U._estado(), L);
-    },
-    /* ATRIBUIR PAVIMENTO: grava o nivelId escolhido na seleção, sem mover nada; UM lote (um Ctrl+Z). `nivel` = { id, nome, cota } de _niveis(). */
-    atribuir: function (nivel, ids) {
-      var V = HV(), b = B(), estado = U._estado(); if (!V || !b || !estado) return { ok: false };
-      ids = ids || U._ids(estado);
-      var L = []; try { L = global.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []; } catch (e) { L = []; }
-      var r = V.opsAtribuir(estado, ids, nivel, { niveis: L });
-      if (!r.ok) { status(r.motivo); toast(r.motivo, "aviso"); return r; }
-      if (r.vazio || !r.lote) { status(r.motivo); toast(r.motivo, "aviso"); return r; }
-      var ok = false; try { ok = !!b.editarLote(r.lote); } catch (eL) { ok = false; }
-      if (!ok) { status("Atribuir pavimento: não foi possível gravar."); return { ok: false, erro: "não gravou" }; }
-      status(r.resumo + " Um Ctrl+Z desfaz.");
-      return r;
-    },
-    abrirAtribuir: function () {
-      var V = HV(), estado = U._estado(); if (!V || !estado) return false;
-      var ids = U._ids(estado);
-      if (!ids.length) { var t = "Selecione tubos, conexões, peças ou louças do hidrossanitário para atribuir a um pavimento."; status(t); toast(t, "aviso"); return false; }
-      var niveis = U._niveis();
-      if (!niveis.length) { var t2 = "O projeto não tem pavimentos (níveis): crie os níveis em Gerenciar › Níveis antes de atribuir."; status(t2); toast(t2, "aviso"); return false; }
-      if (!global.UI || !UI.modal) return false;
-      var infoO = V.origemInfo ? V.origemInfo(estado, ids, global.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []) : { origem: null, aviso: null };
-      var atual = infoO.origem || niveis[0], ativo = U.nivelAtivo(), pre = niveis.filter(function (n) { return String(n.id) === String(ativo); })[0] || atual;
-      if (infoO.aviso) { status(infoO.aviso); toast(infoO.aviso, "aviso"); }
-      var cnt = V.contarAtribuivel ? V.contarAtribuivel(estado, ids) : { gravaveis: ids.length, registros: 0 };
-      var h = '<div data-hpv="dlgatr"><p style="margin:0 0 8px">Marca a seleção (' + cnt.gravaveis + (cnt.gravaveis === 1 ? " item" : " itens") + (cnt.registros ? "; " + cnt.registros + (cnt.registros === 1 ? " registro não tem" : " registros não têm") + " pavimento próprio e acompanha" + (cnt.registros === 1 ? "" : "m") + " os tubos" : "") + ') como parte do pavimento escolhido. <b>Nada muda de lugar</b>: só o pavimento a que cada peça pertence é gravado (a cópia para outro pavimento usa essa marca como origem). Um Ctrl+Z desfaz.</p>' +
-        (infoO.aviso ? '<p data-hpv="aviso" style="margin:0 0 6px;color:#b45309">' + esc(infoO.aviso) + "</p>" : "") +
-        '<label><b>Pavimento</b> <select data-hpv="pav">' + niveis.map(function (n) { return '<option value="' + esc(n.id) + '"' + (String(n.id) === String(pre.id) ? " selected" : "") + ">" + esc(n.nome) + " (" + cotaTxt(n.cota) + ")</option>"; }).join("") + "</select></label></div>";
-      UI.modal("Atribuir pavimento", h, [
-        { texto: "Atribuir", classe: "primary", onClick: function () {
-          var s = document.querySelector('[data-hpv="pav"]'), n = s ? (niveis.filter(function (q) { return String(q.id) === String(s.value); })[0] || null) : null;   /* por id: o nível não vira outro se a lista mudar */
-          UI.fecharModal(); if (!n) return; U.atribuir(n, ids);
-        } },
-        { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); status("Nada foi atribuído."); } }
-      ]);
-      return true;
-    },
-
-    /* ---------------------------------------------------------------- BOTÃO DIREITO */
-    itensMenu: function (o) {
-      o = o || {}; if (!U._ativo() || !o.uid) return [];
-      var sel = U._selecao(); if (sel.indexOf(o.uid) < 0) return [];   /* só com a peça sob o cursor dentro da seleção */
-      if (!U.pode()) return [];
-      return [{ id: "hid-copiar-pavimentos", rotulo: "Copiar para pavimentos…", fn: function () { U.abrir(); } }];
-    }
-  };
-  /* hid:geometria-fim */
-  global.HidPavimentosUI = U;
-  if (typeof module !== "undefined" && module.exports) module.exports = U;
+/*RA:5ba16a33c3e95cc833977e4c6d418564:5b082ea8b26ac95ac622885214b307f4*/
+(function (a) {
+"use strict";
+function b(k) { return Array.isArray(k) ? k : []; }
+function c() { return a.BIM || null; }
+function d() { return a.HidPavimentos || null; }
+function e() { return a.HidTransformar || null; }
+function f(k) { try { if (a.BimShell && BimShell.status) BimShell.status(k); } catch (l) {} }
+function g(k, l) { try { if (a.UI && UI.toast) UI.toast(k, l || "info"); } catch (m) {} }
+function h(k) { return String(k == null ? "" : k).replace(/[&<>"]/g, function (l) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[l]; }); }
+function i(k) { return (k >= 0 ? "+" : "") + String(Math.round(k * 100) / 100).replace(".", ",") + " m"; }
+var j = {
+VERSAO: 1,
+_ativo: function () { var k = a.BimPrevia; if (!k || typeof k.hidro !== "function") return true; try { return !!k.hidro(); } catch (l) { return true; } },
+_estado: function () { var k = c(), l = null; try { l = k && k.editarEstado ? k.editarEstado() : null; } catch (m) { l = null; } return l && l.estado ? l.estado : null; },
+_selecao: function () { var k = c(); try { return (k && k.selecao ? k.selecao().uids : []) || []; } catch (l) { return []; } },
+_niveis: function () { var k = a.BimEdit, l = []; try { l = k && k.niveisAtuais ? k.niveisAtuais() : []; } catch (m) { l = []; } return d() ? d().niveisDe(l) : []; },
+_ids: function (k) {
+var l = j._selecao(), m = e(); if (!m || !k) return [];
+var n = l.map(function (q) { return String(q).replace(/^edit:/, ""); }), o = m.idsInstalacao(k, n), p = [];
+b(k.familias).forEach(function (q) { if (q && !q.host && n.indexOf(String(q.id)) >= 0) p.push(String(q.id)); });
+return o.concat(p);
+},
+pode: function () { var k = j._estado(); return !!(k && j._ids(k).length); },
+copiar: function (k, l, m) {
+var n = d(), o = c(), p = j._estado(); if (!n || !o || !p) return { ok: false };
+m = m || j._ids(p);
+var q = []; try { q = o.editarOps ? o.editarOps() : []; } catch (w) { q = []; }
+var r = n.opsCopiar(p, m, k, { origem: l, avaliarFam: o.familiaAvaliar, ops: q });
+if (!r.ok) { f(r.motivo); g(r.motivo, "aviso"); return r; }
+if (r.vazio || !r.lote) { var s = r.motivo || "Nada foi copiado."; f(s); g(s, "aviso"); return r; }
+var t = false; try { t = !!o.editarLote(r.lote); } catch (w) { t = false; }
+if (!t) { f("Copiar para pavimentos: não foi possível gravar."); return { ok: false, erro: "não gravou" }; }
+try { var u = a.Bim2D; if (u && u._cache) Object.keys(u._cache).forEach(function (w) { if (u.ehPlanta && u.ehPlanta(w)) u.redesenhar(w, false); }); } catch (w) {}
+var v = r.avisos.length ? " Atenção: " + r.avisos.slice(0, 3).join(" ") + (r.avisos.length > 3 ? " (+" + (r.avisos.length - 3) + " avisos)" : "") : "";
+f(r.resumo + v + " Um Ctrl+Z desfaz todos os pavimentos.");
+if (r.avisos.length) g(r.avisos.slice(0, 2).join(" "), "aviso");
+return r;
+},
+abrir: function () {
+var k = d(), l = j._estado();
+if (!k || !l) return false;
+var m = j._ids(l);
+if (!m.length) { var n = "Selecione tubos, conexões, registros ou louças do hidrossanitário para copiar."; f(n); g(n, "aviso"); return false; }
+var o = j._niveis();
+if (o.length < 2) { var p = "O projeto tem menos de dois pavimentos (níveis): crie os níveis em Gerenciar › Níveis antes de copiar."; f(p); g(p, "aviso"); return false; }
+if (!a.UI || !UI.modal) return false;
+var q = k.origemInfo ? k.origemInfo(l, m, a.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []) : { origem: null, aviso: null };
+var r = q.origem || o[0];
+if (q.aviso) { f(q.aviso); g(q.aviso, "aviso"); }
+function s(v) {
+return o.map(function (w, x) {
+var y = w.nome === v;
+return '<label style="display:block;margin:2px 0;' + (y ? "opacity:.5" : "") + '"><input type="checkbox" data-hpv-dest="' + x + '"' + (y ? " disabled" : "") + "> " + h(w.nome) + ' <span class="muted">(' + i(w.cota) + ")</span>" + (y ? ' <span class="muted">— origem</span>' : "") + "</label>";
+}).join("");
+}
+var t = '<div data-hpv="dlg"><p style="margin:0 0 8px">Copia a seleção (' + m.length + (m.length === 1 ? " item" : " itens") + ': tubos, conexões, registros e louças) para os pavimentos marcados. O ramal copiado liga na prumada que já passa em cada pavimento; o que não ligar vira aviso. A prumada que já passa não é duplicada.</p>' +
+'<div style="margin:0 0 6px"><label><b>Pavimento de origem</b> <select data-hpv="origem">' + o.map(function (v, w) { return '<option value="' + w + '"' + (v.nome === r.nome ? " selected" : "") + ">" + h(v.nome) + " (" + i(v.cota) + ")</option>"; }).join("") + "</select></label></div>" +
+(q.aviso ? '<p data-hpv="aviso" style="margin:0 0 6px;color:#b45309">' + h(q.aviso) + "</p>" : "") +
+'<div style="margin:0 0 6px"><b>Copiar para</b><div data-hpv="lista">' + s(r.nome) + "</div></div>" +
+'<p class="muted" style="margin:8px 0 0">A cota de cada cópia = cota do pavimento de destino − cota do de origem (a elevação do nível). Um Ctrl+Z desfaz todos os pavimentos de uma vez.</p></div>';
+UI.modal("Copiar para pavimentos", t, [
+{ texto: "Copiar", classe: "primary", onClick: function () {
+var v = document.querySelector('[data-hpv="origem"]'), w = v ? +v.value : 0, x = [];
+Array.prototype.forEach.call(document.querySelectorAll("[data-hpv-dest]"), function (y) { if (y.checked && !y.disabled) x.push(o[+y.getAttribute("data-hpv-dest")]); });
+UI.fecharModal();
+if (!x.length) { f("Nenhum pavimento marcado: nada foi copiado."); return; }
+j.copiar(x, o[w] || r, m);
+} },
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); f("Nada foi copiado."); } }
+]);
+try {
+var u = document.querySelector('[data-hpv="origem"]');
+if (u) u.onchange = function () { var v = document.querySelector('[data-hpv="lista"]'); if (v) v.innerHTML = s(o[+u.value].nome); };
+} catch (v) {}
+return true;
+},
+nivelAtivo: function () {
+try {
+var k = a.BimInstUI, l = k && k._vistaAtiva ? k._vistaAtiva() : null; if (!l || l.tipo !== "2d") return null;
+var m = a.Bim2D, n = m && m.def ? m.def(l.id) : null;
+if (!n || n.tipo !== "planta" || n.p6 === "forro" || n.p6base === "forro" || !n.nivel || n.nivel.id == null) return null;
+return j._niveis().some(function (o) { return String(o.id) === String(n.nivel.id); }) ? String(n.nivel.id) : null;
+} catch (o) { return null; }
+},
+carimbar: function (k) {
+var l = d(); if (!l || !l.carimbar) return 0;
+var m = j.nivelAtivo(); if (!m) return 0;
+var n = []; try { n = a.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []; } catch (o) { n = []; }
+return l.carimbar(k, m, j._estado(), n);
+},
+atribuir: function (k, l) {
+var m = d(), n = c(), o = j._estado(); if (!m || !n || !o) return { ok: false };
+l = l || j._ids(o);
+var p = []; try { p = a.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []; } catch (s) { p = []; }
+var q = m.opsAtribuir(o, l, k, { niveis: p });
+if (!q.ok) { f(q.motivo); g(q.motivo, "aviso"); return q; }
+if (q.vazio || !q.lote) { f(q.motivo); g(q.motivo, "aviso"); return q; }
+var r = false; try { r = !!n.editarLote(q.lote); } catch (s) { r = false; }
+if (!r) { f("Atribuir pavimento: não foi possível gravar."); return { ok: false, erro: "não gravou" }; }
+f(q.resumo + " Um Ctrl+Z desfaz.");
+return q;
+},
+abrirAtribuir: function () {
+var k = d(), l = j._estado(); if (!k || !l) return false;
+var m = j._ids(l);
+if (!m.length) { var n = "Selecione tubos, conexões, peças ou louças do hidrossanitário para atribuir a um pavimento."; f(n); g(n, "aviso"); return false; }
+var o = j._niveis();
+if (!o.length) { var p = "O projeto não tem pavimentos (níveis): crie os níveis em Gerenciar › Níveis antes de atribuir."; f(p); g(p, "aviso"); return false; }
+if (!a.UI || !UI.modal) return false;
+var q = k.origemInfo ? k.origemInfo(l, m, a.BimEdit && BimEdit.niveisAtuais ? BimEdit.niveisAtuais() : []) : { origem: null, aviso: null };
+var r = q.origem || o[0], s = j.nivelAtivo(), t = o.filter(function (w) { return String(w.id) === String(s); })[0] || r;
+if (q.aviso) { f(q.aviso); g(q.aviso, "aviso"); }
+var u = k.contarAtribuivel ? k.contarAtribuivel(l, m) : { gravaveis: m.length, registros: 0 };
+var v = '<div data-hpv="dlgatr"><p style="margin:0 0 8px">Marca a seleção (' + u.gravaveis + (u.gravaveis === 1 ? " item" : " itens") + (u.registros ? "; " + u.registros + (u.registros === 1 ? " registro não tem" : " registros não têm") + " pavimento próprio e acompanha" + (u.registros === 1 ? "" : "m") + " os tubos" : "") + ') como parte do pavimento escolhido. <b>Nada muda de lugar</b>: só o pavimento a que cada peça pertence é gravado (a cópia para outro pavimento usa essa marca como origem). Um Ctrl+Z desfaz.</p>' +
+(q.aviso ? '<p data-hpv="aviso" style="margin:0 0 6px;color:#b45309">' + h(q.aviso) + "</p>" : "") +
+'<label><b>Pavimento</b> <select data-hpv="pav">' + o.map(function (w) { return '<option value="' + h(w.id) + '"' + (String(w.id) === String(t.id) ? " selected" : "") + ">" + h(w.nome) + " (" + i(w.cota) + ")</option>"; }).join("") + "</select></label></div>";
+UI.modal("Atribuir pavimento", v, [
+{ texto: "Atribuir", classe: "primary", onClick: function () {
+var w = document.querySelector('[data-hpv="pav"]'), x = w ? (o.filter(function (y) { return String(y.id) === String(w.value); })[0] || null) : null;
+UI.fecharModal(); if (!x) return; j.atribuir(x, m);
+} },
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); f("Nada foi atribuído."); } }
+]);
+return true;
+},
+itensMenu: function (k) {
+k = k || {}; if (!j._ativo() || !k.uid) return [];
+var l = j._selecao(); if (l.indexOf(k.uid) < 0) return [];
+if (!j.pode()) return [];
+return [{ id: "hid-copiar-pavimentos", rotulo: "Copiar para pavimentos…", fn: function () { j.abrir(); } }];
+}
+};
+a.HidPavimentosUI = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,700 +1,593 @@
-/* =====================================================================
- * metalfab.js — METÁLICA & MECÂNICA: MARCAÇÃO E ARQUIVOS DE FABRICAÇÃO
- * (motor PURO, ES5, sem DOM, Node-testável).
- *
- *   pecasFab(estado)   as peças de aço do modelo no formato da fábrica (mm):
- *                      chapas (js/metalpeca.js), perfis (daqui e os pilares/
- *                      vigas de aço do modelador, com os furos das ligações),
- *                      peças mecânicas; os parafusos à parte.
- *   numerar(estado)    MARCAS: peças iguais = mesma marca (P1, CH1, M1) e
- *                      CONJUNTOS de montagem (peça principal + o que é
- *                      soldado nela = A1…). Determinístico: o mesmo modelo dá
- *                      sempre as mesmas marcas (idempotente). opNumerar → a
- *                      op `marcar` (vai para a Marca da peça e a Tag do IFC).
- *   dstv(peca)         DSTV NC1 (.nc1), um arquivo por marca: blocos ST
- *                      (cabeçalho), BO (furos), AK (contorno externo), IK
- *                      (contorno interno), SI (marcação), EN. lerDstv lê de
- *                      volta (o teste confere bloco a bloco).
- *   dxfChapa(peca)     DXF de corte (laser/plasma) 1:1 em mm, um por marca:
- *                      CUT_OUTSIDE (contorno), CUT_INSIDE (furos e recortes),
- *                      ETCH (marcação). nesting(chapas) = aproveitamento
- *                      simples numa chapa padrão.
- *   listas(estado)     peças, conjuntos, parafusos/porcas/arruelas, chapas,
- *                      resumo de peso por material (o mesmo peso que o
- *                      js/bimpeso.js lê: a massa do quantitativo).
- *   desenho(...)       o desenho de fabricação (SVG) da peça e do conjunto:
- *                      vistas, furação cotada a partir da origem, lista de
- *                      furos — vai para a prancha (js/prancha.js).
- *
- * FORMATO DSTV — conferido na descrição oficial "Standard Description for
- * Steel Structure Pieces for the Numerical Controls", DSTV, 7ª edição,
- * julho/1998: ordem dos 24 campos do cabeçalho ST, códigos de perfil (I, L,
- * U, B, RU, RO, M, C, T, SO), faces o/u/v/h, comentário "**", contorno
- * fechado (o 1º ponto repetido no fim, nenhum outro repetido), mm e graus.
- * ⚠ VALOR DE PARTIDA a conferir no pós-processador da máquina de cada
- *   fábrica (o DSTV deixa margem): o SENTIDO do ângulo de corte, o
- *   cabeçalho de chapa (comprimento, largura e a espessura nos três campos
- *   de espessura) e o furo oblongo (bloco BO com "l").
- * Teste: node tools/test-metal-fab.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function M() { return dep("BimMetal", "./metalpeca.js"); }
-  function N() { return dep("BimMetalNorma", "./metalnorma.js"); }
-  function Aco() { return dep("PerfisAco", "./perfisaco.js"); }
-  function Peso() { return dep("BimPeso", "./bimpeso.js"); }
-  function Planif() { return dep("BimMetalPlanif", "./metalplanif.js"); }
-  function Corte() { return dep("BimMetalCorte", "./metalcorte.js"); }
-  function AC() { return dep("BimMetalAcab", "./metalacab.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function mm(v) { return Math.round(num(v, 0) * 10000) / 10; }
-  function f2(v) { return (Math.round(num(v, 0) * 100) / 100).toFixed(2); }
-  function txt(v) { return v == null ? "" : String(v); }
-  function br(v, c) { return (Math.round(num(v, 0) * Math.pow(10, c == null ? 2 : c)) / Math.pow(10, c == null ? 2 : c)).toFixed(c == null ? 2 : c).replace(".", ","); }
-
-  /* ================================================== PEÇAS DA FÁBRICA */
-  var COD_DSTV = { I: "I", U: "U", L: "L", "tubo-ret": "M", "tubo-circ": "RO", ret: "B", circ: "RU" };
-  function ehAcoArq(c) { return (c.tipo === "viga" || c.tipo === "pilar") && c.perfil && (c.material === "aco" || /^(I|U|L|tubo-ret|tubo-circ)$/.test(c.perfil.forma)); }
-  function cortesDe(mb) { var o = {}; ["almaIni", "almaFim", "abaIni", "abaFim"].forEach(function (k) { o[k] = r2(num(mb.cortes && mb.cortes[k], 0)); }); return o; }
-  function perfilFab(c) {
-    var mb = M().membro(c); if (!mb) return null;
-    var p = mb.perfil, cat = p.cat && Aco() ? Aco().obter(p.cat) : null, s = mb.s, xo = mb.xOff;
-    var furos = M().furosDe(c).map(function (f) {
-      var h = { face: f.face, x: mm(num(f.x, 0) - xo), y: mm(f.y), d: num(f.d, num(f.db, 0) + 1.5), l: num(f.l, num(f.d, 0)), db: num(f.db, 0), tipo: f.tipo || "padrao" };
-      if (f.ang != null) h.ang = num(f.ang, 0);
-      return h;
-    }).filter(function (h) { return h.x >= -0.5 && h.x <= mm(mb.L) + 0.5; });
-    var massa = c.tipo === "metal" ? num(c.massa, 0) : num(c.massa, s.area * mb.L * 7850);
-    furos.sort(function (a, b) { return a.face < b.face ? -1 : a.face > b.face ? 1 : (a.x - b.x) || (a.y - b.y); });
-    var g = function (k) { return mm(p[k]); };
-    var dims = p.forma === "I" || p.forma === "U" ? { h: g("d"), b: g("bf"), tf: g("tf"), tw: g("tw"), r: g("r") }
-             : p.forma === "L" ? { h: g("a"), b: g("b"), tf: g("t"), tw: g("t"), r: g("r") }
-             : p.forma === "tubo-ret" ? { h: g("h"), b: g("b"), tf: g("t"), tw: g("t"), r: g("ro") }
-             : p.forma === "tubo-circ" ? { h: g("D"), b: g("D"), tf: g("t"), tw: g("t"), r: 0 }
-             : p.forma === "ret" ? { h: g("h"), b: g("b"), tf: g("b"), tw: g("b"), r: 0 }
-             : { h: mm(s.alt), b: mm(s.larg), tf: mm(s.larg), tw: mm(s.larg), r: 0 };
-    return { id: c.id, kind: "perfil", papel: c.tipo === "metal" ? c.metal.papel : (c.tipo === "pilar" ? "Pilar" : "Viga"), perfil: p, nomePerfil: p.cat || s.rotulo, codigo: COD_DSTV[p.forma] || "SO",
-             L: mm(mb.L), cortes: cortesDe(mb), furos: furos, dims: dims, kgm: cat && cat.massa ? cat.massa : r3(s.area * 7850), m2m: cat && cat.per ? cat.per : r3(s.perimetro),
-             aco: c.tipo === "metal" ? c.metal.aco : (c.aco || "ASTM A572 Gr.50"), massa: massa, area: num(c.area, s.perimetro * mb.L), soldadaEm: c.metal ? c.metal.soldadaEm || null : null,
-             solda: c.metal ? c.metal.solda || null : null, ifc: c.ifc, marcaAtual: c.marca || "", nome: c.metal ? M().nome(c) : (c.tipo === "pilar" ? "Pilar " : "Viga ") + c.id,
-             /* ACABAMENTO (js/metaldetalhe.js, S10): comprimentos externo/interno e o tipo de cada ponta, a CURVA (raio e
-                desenvolvimento) e a BOCA DE LOBO — vão para o desenho de fabricação e para a lista de corte */
-             fab: c.metal && c.metal.fab ? JSON.parse(JSON.stringify(c.metal.fab)) : null, curva: c.metal && c.metal.curva ? JSON.parse(JSON.stringify(c.metal.curva)) : null, bocas: !!(c.metal && c.metal.bocas) };
-  }
-  function chapaFab(c) {
-    var m = c.metal, C = M().pol.uv(m.contorno).map(function (q) { return [mm(q[0]), mm(q[1])]; });
-    var furos = arr(m.furos).map(function (f) { var h = { x: mm(f.u), y: mm(f.v), d: num(f.d, 0), l: num(f.l, num(f.d, 0)), db: num(f.db, 0), tipo: f.tipo || "padrao" }; if (f.ang != null) h.ang = num(f.ang, 0); return h; });
-    furos.sort(function (a, b) { return (a.x - b.x) || (a.y - b.y); });
-    var rec = arr(m.recortes).map(function (r) { return M().pol.uv(r.pts).map(function (q) { return [mm(q[0]), mm(q[1])]; }); });
-    var xs = C.map(function (q) { return q[0]; }), ys = C.map(function (q) { return q[1]; });
-    return { id: c.id, kind: "chapa", papel: m.papel, t: mm(m.t), contorno: C, furos: furos, recortes: rec, aco: m.aco, massa: num(c.massa, 0), area: num(c.area, 0),
-             L: r1(Math.max.apply(null, xs) - Math.min.apply(null, xs)), B: r1(Math.max.apply(null, ys) - Math.min.apply(null, ys)), areaLiq: num(m.dim && m.dim.areaLiq, 0),
-             soldadaEm: m.soldadaEm || null, solda: m.solda || null, ifc: c.ifc, marcaAtual: c.marca || "", nome: M().nome(c), borda: m.borda || "laminada" };
-  }
-  /* CHAPA DOBRADA (js/metalplanif.js): na fábrica é a CHAPA PLANIFICADA — retângulo Ld × L com as
-     linhas de dobra (dobras: x a partir da borda, ângulo, sentido, raio); a peça dobrada fica em `dobrada` */
-  function chapaDobradaFab(c) {
-    var PL = Planif(), m = c.metal; if (!PL) return null;
-    var pl = PL.planificar(m.perfil, m.L, PL.config); if (!pl.ok) return null;
-    var Ld = pl.Ld, B = pl.Lpeca;
-    return { id: c.id, kind: "chapa", papel: m.papel, t: pl.t, contorno: [[0, 0], [Ld, 0], [Ld, B], [0, B]], furos: [], recortes: [], aco: m.aco, massa: num(c.massa, 0), area: num(c.area, 0),
-             L: r1(Ld), B: r1(B), areaLiq: r3(Ld * B / 1e6), soldadaEm: m.soldadaEm || null, solda: m.solda || null, ifc: c.ifc, marcaAtual: c.marca || "", nome: M().nome(c), borda: "laminada",
-             dobras: pl.dobras, dobrada: { pts: pl.pts, t: pl.t, ri: pl.ri, K: pl.K, kModo: pl.kModo, fonteK: pl.fonteK, conferir: pl.conferir, rot: m.perfil.rot || "", Ld: Ld, abas: pl.abas, avisos: pl.avisos } };
-  }
-  function pecasFab(estado) {
-    var pecas = [], parafusos = [], avisos = [];
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c) return;
-      /* ⚠ ANDAIME (js/andaime.js, 26/10/2026): o tubo de locação NÃO é aço fabricado — não se numera, não se corta, não vai para a folha
-         de fabricação nem para o orçamento por kg. Roteiro do defeito que isto impede: sem o pulo, cada tubo do andaime entrava aqui como
-         "perfil HSS48.3X3.0" e o andaime aparecia no orçamento do aço como COMPRA de estrutura por kg (dinheiro errado). A marca é
-         `caixa.andaime`, posta pelo gerador do tipo. O orçamento (metalorc), as folhas (metalfabdes) e o plano de corte (metalcorte) leem
-         daqui — este é o ponto único; os três ainda conferem a marca por conta própria. */
-      if (c.andaime) return;
-      var n0 = pecas.length;
-      pecaFab1(c, pecas, parafusos, avisos);
-      /* ACABAMENTO POR PEÇA (js/metalacab.js): a peça leva o dela (cor e tipo); sem acab próprio, nada muda */
-      if (c.acab && AC() && AC().ehPecaMetal(c)) { var an = AC().normalizar(c.acab, AC().acoDe(c)); if (an) for (var i0 = n0; i0 < pecas.length; i0++) pecas[i0].acab = an; }
-    });
-    return { pecas: pecas, parafusos: parafusos, avisos: avisos };
-  }
-  function pecaFab1(c, pecas, parafusos, avisos) {
-    {
-      if (c.tipo === "metal" && c.metal) {
-        var k = c.metal.kind;
-        if (k === "chapa") pecas.push(chapaFab(c));
-        else if (k === "perfil" && c.metal.perfil && c.metal.perfil.forma === "dobrada") { var cd = chapaDobradaFab(c); if (cd) pecas.push(cd); }
-        else if (k === "perfil") { var pf = perfilFab(c); if (pf) pecas.push(pf); else avisos.push("peça " + c.id + " (" + txt(c.metal.papel) + "): perfil não reconhecido — ficou de fora da fabricação (sem marca, sem .nc1)"); }
-        else if (k === "parafuso") parafusos.push({ id: c.id, papel: c.metal.papel, idP: c.metal.id, Lmm: c.metal.Lmm, classe: c.metal.classe, sistema: c.metal.sistema, arruelas: num(c.metal.arrCabeca, 0) + num(c.metal.arrPorca, 0), porcas: c.metal.soPorca ? num(c.metal.soPorca, 1) : 1 + num(c.metal.porcaNivel, 0), qtd: c.metal.soPorca ? 0 : 1, massa: num(c.massa, 0), lig: c.metal.lig || c.metal.ligMont || "", el: c.elemMetal ? c.elemMetal.el : "", slot: c.elemMetal ? c.elemMetal.slot : "", marcaEl: c.elemMetal ? c.elemMetal.tipo : "" });
-        else if (k === "mecanica") pecas.push({ id: c.id, kind: "mec", papel: c.metal.papel, tipoMec: c.metal.tipoMec, D: mm(c.metal.D), d: mm(c.metal.d), L: mm(c.metal.L), aco: c.metal.aco, massa: num(c.massa, 0), area: num(c.area, 0), soldadaEm: c.metal.soldadaEm || null, ifc: c.ifc, marcaAtual: c.marca || "", nome: M().nome(c) });
-      } else if (ehAcoArq(c)) { var pa = perfilFab(c); if (pa) pecas.push(pa); else avisos.push("peça " + c.id + " (" + (c.tipo === "pilar" ? "pilar" : "viga") + " de aço): perfil não reconhecido — ficou de fora da fabricação (sem marca, sem .nc1)"); }
-    }
-  }
-
-  /* ======================================================= ASSINATURA
-   * o que faz duas peças serem a MESMA peça na fábrica (tolerância 0,5 mm) */
-  function q5(v) { return Math.round(num(v, 0) * 2) / 2; }
-  /* a MESMA barra descrita de outro jeito: as rotações de 180° que levam a seção nela mesma
-     (I e tubo: em volta do eixo, da altura e da largura; U: só em volta da largura — a alma
-     continua do mesmo lado; L de abas iguais: troca as abas, de ponta-cabeça). Cada uma
-     muda o x, o y da face, troca face e o sinal dos ângulos de corte. */
-  function variantes(p) {
-    var f = p.perfil.forma, h = p.dims.h, b = p.dims.b, L = p.L, V0 = [{ x: false, face: {}, y: {}, ct: [0, 1, 2, 3], sg: [1, 1, 1, 1] }];
-    var rA = { x: true, face: { o: "u", u: "o" }, y: { v: h }, ct: [1, 0, 3, 2], sg: [1, 1, -1, -1] };      /* em volta da largura (A) */
-    var tubo = f === "tubo-ret", rB = { x: true, face: tubo ? { v: "h", h: "v" } : {}, y: { o: b, u: b }, ct: [1, 0, 3, 2], sg: [-1, -1, 1, 1] }; /* em volta da altura (B) */
-    var rX = { x: false, face: tubo ? { o: "u", u: "o", v: "h", h: "v" } : { o: "u", u: "o" }, y: { o: b, u: b, v: h, h: h }, ct: [0, 1, 2, 3], sg: [-1, -1, -1, -1] };   /* em volta do eixo */
-    if (f === "I" || f === "tubo-ret" || f === "ret" || f === "circ" || f === "tubo-circ") return V0.concat([rA, rB, rX]);
-    if (f === "U") return V0.concat([rA]);
-    if (f === "L" && Math.abs(h - b) < 0.05) return V0.concat([{ x: true, face: { v: "u", u: "v" }, y: {}, ct: [1, 0, 3, 2], sg: [1, 1, 1, 1], troca: true }]);
-    return V0;
-  }
-  function assinaturaPerfil(p, vt) {
-    var L = p.L, ct = p.cortes, c0 = [ct.almaIni, ct.almaFim, ct.abaIni, ct.abaFim];
-    var fs = p.furos.map(function (f) {
-      var x = vt.x ? L - f.x : f.x, face = vt.face[f.face] || f.face, y = vt.y[f.face] != null ? vt.y[f.face] - f.y : f.y;
-      return face + q5(x) + "," + q5(y) + "," + q5(f.d) + "," + q5(f.l);
-    }).sort();
-    var cc = vt.ct.map(function (i, k) { var g = c0[vt.troca ? (i < 2 ? i + 2 : i - 2) : i] * vt.sg[k]; return Math.round(g * 10) / 10; });
-    /* a curva e a boca de lobo também separam marcas (mesmo eixo, ponta diferente = outra peça na fábrica) */
-    var fb = p.fab ? [q5(p.fab.externo), q5(p.fab.interno), [txt(p.fab.ini), txt(p.fab.fim)].sort().join("/")].join(",") : "";
-    var cv = p.curva ? "C" + q5(num(p.curva.R, 0) * 1000) + "/" + q5(p.curva.ang) : "";
-    return ["P", p.nomePerfil, q5(L), cc.join("/"), p.aco, fs.join(";")].join("|") + (fb || cv ? "|" + fb + cv : "");
-  }
-  function canonChapa(C, furos, rec) {
-    /* 8 posições (4 giros × espelho); cada uma levada para a origem; vale a menor como texto */
-    var melhor = null;
-    for (var e = 0; e < 2; e++) for (var g = 0; g < 4; g++) {
-      var tf = function (q) { var x = e ? -q[0] : q[0], y = q[1]; for (var k = 0; k < g; k++) { var t = x; x = -y; y = t; } return [x, y]; };
-      var Ct = C.map(tf), xs = Ct.map(function (q) { return q[0]; }), ys = Ct.map(function (q) { return q[1]; }), x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
-      var pts = Ct.map(function (q) { return q5(q[0] - x0) + "," + q5(q[1] - y0); }).sort();
-      var hs = furos.map(function (f) { var q = tf([f.x, f.y]); return q5(q[0] - x0) + "," + q5(q[1] - y0) + "," + q5(f.d) + "," + q5(f.l); }).sort();
-      var rs = rec.map(function (r) { return r.map(function (q) { var w = tf(q); return q5(w[0] - x0) + "," + q5(w[1] - y0); }).sort().join(" "); }).sort();
-      var s = pts.join(" ") + "#" + hs.join(";") + "#" + rs.join("/");
-      if (melhor === null || s < melhor) melhor = s;
-    }
-    return melhor;
-  }
-  /* as dobras sem depender do lado de onde se olha: a sequência (posição, ângulo, sentido) ou a de trás para a frente, com ou sem o sentido trocado — vale a menor */
-  function assinDobras(ds) {
-    var L = 0; ds.forEach(function (d) { L = Math.max(L, d.fim); });
-    var v = [];
-    [false, true].forEach(function (rev) { [false, true].forEach(function (inv) {
-      var s = (rev ? ds.slice().reverse() : ds).map(function (d) { var sn = (d.sentido === "cima") !== inv ? "c" : "b"; return q5(rev ? L - d.x : d.x) + "/" + q5(d.ang) + sn + "/" + q5(d.ri); }).join(";");
-      v.push(s);
-    }); });
-    return v.sort()[0];
-  }
-  function assinatura(p) {
-    /* o acabamento próprio separa a marca (duas vigas iguais, uma galvanizada e outra pintada, são marcas diferentes na fábrica) */
-    var base = assinatura0(p);
-    return p.acab && AC() ? base + "|AC:" + AC().chave(p.acab) : base;
-  }
-  function assinatura0(p) {
-    if (p.kind === "perfil") return variantes(p).map(function (vt) { return assinaturaPerfil(p, vt); }).sort()[0];
-    if (p.kind === "chapa") return ["CH", q5(p.t), p.aco, canonChapa(p.contorno, p.furos, p.recortes)].join("|") + (p.dobras ? "|D" + assinDobras(p.dobras) : "");
-    return ["M", p.tipoMec, q5(p.D), q5(p.d), q5(p.L), p.aco].join("|");
-  }
-
-  /* ========================================================= NUMERAR */
-  var PREF = { perfil: "P", chapa: "CH", mec: "M" };
-  function numerar(estado, opts) {
-    opts = opts || {};
-    var pf = pecasFab(estado), grupos = {}, ordem = [];
-    pf.pecas.forEach(function (p) { var s = assinatura(p); p.assin = s; if (!grupos[s]) { grupos[s] = { assin: s, kind: p.kind, ids: [], rep: p }; ordem.push(s); } grupos[s].ids.push(p.id); });
-    /* ordem: tipo; perfil/espessura; maior primeiro; depois a assinatura (texto) — o mesmo modelo, a mesma ordem */
-    var K = { perfil: 0, chapa: 1, mec: 2 };
-    ordem.sort(function (a, b) {
-      var A = grupos[a], B = grupos[b];
-      if (K[A.kind] !== K[B.kind]) return K[A.kind] - K[B.kind];
-      var ka = A.kind === "perfil" ? A.rep.nomePerfil : (A.kind === "chapa" ? ("000000" + Math.round(A.rep.t * 10)).slice(-6) : A.rep.tipoMec), kb = B.kind === "perfil" ? B.rep.nomePerfil : (B.kind === "chapa" ? ("000000" + Math.round(B.rep.t * 10)).slice(-6) : B.rep.tipoMec);
-      if (ka !== kb) return ka < kb ? -1 : 1;
-      var la = num(A.rep.L, 0) * (A.rep.B || 1), lb = num(B.rep.L, 0) * (B.rep.B || 1);
-      if (la !== lb) return lb - la;
-      return a < b ? -1 : a > b ? 1 : 0;
-    });
-    var cont = { perfil: 0, chapa: 0, mec: 0 }, marcaDe = {}, lista = [];
-    ordem.forEach(function (s) {
-      var g = grupos[s]; cont[g.kind]++; g.marca = (opts.prefixos && opts.prefixos[g.kind] || PREF[g.kind]) + cont[g.kind];
-      g.ids.forEach(function (id) { marcaDe[id] = g.marca; });
-      lista.push(g);
-    });
-    /* CONJUNTOS: a raiz de cada peça segue o "soldada em" até uma peça solta */
-    var porId = {}; pf.pecas.forEach(function (p) { porId[p.id] = p; });
-    function raiz(p, n) { if (!p || n > 20) return p; var s = p.soldadaEm; return s != null && porId[s] ? raiz(porId[s], n + 1) : p; }
-    var cj = {}, ordC = [];
-    pf.pecas.forEach(function (p) { var r = raiz(p, 0); if (!cj[r.id]) { cj[r.id] = { principal: r.id, ids: [] }; ordC.push(r.id); } cj[r.id].ids.push(p.id); });
-    var gC = {}, ordG = [];
-    ordC.forEach(function (rid) {
-      var c = cj[rid], partes = c.ids.filter(function (id) { return id !== rid; }).map(function (id) { return marcaDe[id]; }).sort();
-      var s = marcaDe[rid] + "<" + partes.join(",");
-      if (!gC[s]) { gC[s] = { assin: s, principal: marcaDe[rid], partes: partes, conjuntos: [], massa: 0 }; ordG.push(s); }
-      var m = 0; c.ids.forEach(function (id) { m += num(porId[id].massa, 0); });
-      gC[s].massa = m; gC[s].conjuntos.push({ principal: rid, ids: c.ids });
-    });
-    ordG.sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
-    var conjuntoDe = {}, conjuntos = [];
-    ordG.forEach(function (s, i) {
-      var g = gC[s]; g.marca = "A" + (i + 1);
-      g.conjuntos.forEach(function (k) { k.ids.forEach(function (id) { conjuntoDe[id] = g.marca; }); });
-      conjuntos.push(g);
-    });
-    return { grupos: lista, marcaDe: marcaDe, conjuntos: conjuntos, conjuntoDe: conjuntoDe, pecas: pf.pecas, parafusos: pf.parafusos, avisos: pf.avisos };
-  }
-  function opNumerar(estado) {
-    var n = numerar(estado), marcas = {};
-    Object.keys(n.marcaDe).forEach(function (id) { marcas[id] = n.marcaDe[id]; });
-    return Object.keys(marcas).length ? { op: "marcar", marcas: marcas } : null;
-  }
-
-  /* ============================================================ DSTV NC1 */
-  function lin(v) { return "  " + v; }
-  function fx(v) { var s = f2(v); while (s.length < 10) s = " " + s; return s; }
-  function linhaPonto(face, x, y, extra) { return "  " + face + fx(x) + " " + fx(y) + (extra || ""); }
-  function dstv(p, info) {
-    info = info || {};
-    var L = [], marca = info.marca || p.marcaAtual || ("ID" + p.id), qtd = Math.max(1, Math.round(num(info.qtd, 1)));
-    L.push("ST");
-    L.push("** " + marca + ".nc1 — NativBIM (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (c) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[c] || "?"; }));
-    L.push(lin(info.pedido || "1")); L.push(lin(info.desenho || marca)); L.push(lin(info.fase || "1")); L.push(lin(marca));
-    L.push(lin(ascii(p.aco || "")));
-    L.push(lin(qtd));
-    if (p.kind === "chapa") {
-      L.push(lin("PL" + r1(p.t) + "*" + Math.round(p.B))); L.push(lin("B"));
-      [p.L, p.B, p.t, p.t, p.t, 0].forEach(function (v) { L.push(lin(f2(v))); });
-      L.push(lin(f2(7850 * p.t / 1000 * p.B / 1000))); L.push(lin(f2(2 * (p.B + p.t) / 1000)));   /* kg/m = 7850 × t × B; m²/m = o perímetro da seção t × B */
-      [0, 0, 0, 0].forEach(function (v) { L.push(lin(f2(v))); });
-    } else {
-      var d = p.dims, ct = p.cortes;
-      L.push(lin(ascii(p.nomePerfil))); L.push(lin(p.codigo));
-      [p.L, d.h, d.b, d.tf, d.tw, d.r].forEach(function (v) { L.push(lin(f2(v))); });
-      L.push(lin(f2(p.kgm))); L.push(lin(f2(p.m2m)));
-      [ct.almaIni, ct.almaFim, ct.abaIni, ct.abaFim].forEach(function (v) { L.push(lin(f2(v))); });
-    }
-    L.push(lin(ascii(info.texto1 || p.papel || ""))); L.push(lin(ascii(info.texto2 || ""))); L.push(lin(ascii(info.texto3 || ""))); L.push(lin(ascii(info.texto4 || "")));
-    /* contorno externo e furos */
-    var faces = p.kind === "chapa" ? [{ face: "v", poli: p.contorno }] : contornosFaces(p);
-    if (faces.length) {
-      L.push("AK");
-      faces.forEach(function (fc) {
-        var pts = semRepetidos(fc.poli);
-        pts.concat([pts[0]]).forEach(function (q) { L.push(linhaPonto(fc.face, q[0], q[1], " " + fx(0))); });
-      });
-    }
-    if (p.kind === "chapa" && p.recortes.length) {
-      L.push("IK");
-      p.recortes.forEach(function (r) { var pts = semRepetidos(r); pts.concat([pts[0]]).forEach(function (q) { L.push(linhaPonto("v", q[0], q[1], " " + fx(0))); }); });
-    }
-    var fs = p.kind === "chapa" ? p.furos.map(function (f) { var h = JSON.parse(JSON.stringify(f)); h.face = "v"; return h; }) : p.furos;
-    if (fs.length) {
-      L.push("BO");
-      fs.forEach(function (f) {
-        var ext = " " + fx(f.d) + " " + fx(0);
-        if (num(f.l, f.d) > num(f.d, 0) + 0.05) ext += "l" + fx(num(f.l, 0) - num(f.d, 0)) + " " + fx(0) + " " + fx(num(f.ang, 0));   /* oblongo — PARTIDA, conferir no pós-processador */
-        L.push(linhaPonto(f.face, f.x, f.y, ext));
-      });
-    }
-    /* marcação: na alma (perfil) ou na chapa, perto da origem */
-    L.push("SI");
-    var sx = p.kind === "chapa" ? Math.min(30, p.L / 4) : Math.min(100, p.L / 4), sy = p.kind === "chapa" ? Math.min(20, p.B / 4) : (p.dims ? p.dims.h / 2 : 20);
-    L.push(linhaPonto("v", sx, sy, " " + fx(0) + " 10 " + ascii(marca)));
-    L.push("EN");
-    return L.join("\r\n") + "\r\n";
-  }
-  function ascii(s) { return txt(s).normalize ? txt(s).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]/g, "?") : txt(s).replace(/[^\x20-\x7e]/g, "?"); }
-  function semRepetidos(pts) {
-    var o = [];
-    pts.forEach(function (q) { var a = [r2(q[0]), r2(q[1])]; if (!o.length || Math.abs(o[o.length - 1][0] - a[0]) > 0.005 || Math.abs(o[o.length - 1][1] - a[1]) > 0.005) o.push(a); });
-    while (o.length > 1 && Math.abs(o[0][0] - o[o.length - 1][0]) < 0.005 && Math.abs(o[0][1] - o[o.length - 1][1]) < 0.005) o.pop();
-    return o;
-  }
-  /* o contorno de cada face planificada (x ao longo da barra, y na face), com o corte inclinado */
-  function contornosFaces(p) {
-    var d = p.dims, ct = p.cortes, tg = function (g) { return Math.tan(num(g, 0) * Math.PI / 180); }, L = p.L, out = [];
-    var fsP = M().faces(p.perfil);
-    fsP.forEach(function (fc) {
-      var larg = mm(fc.larg), y0m = mm(fc.y0), meio = mm(fc.meio);
-      /* posição (a, b) da seção em cada ponta da face → x do corte */
-      function xc(y, fim) {
-        var ab = fc.eixoY === "b" ? { a: meio, b: y + y0m } : { a: y + y0m, b: meio };
-        return (fim ? L + tg(ct.almaFim) * ab.b + tg(ct.abaFim) * ab.a : tg(ct.almaIni) * ab.b + tg(ct.abaIni) * ab.a);
-      }
-      out.push({ face: fc.face, poli: [[xc(0, false), 0], [xc(0, true), 0], [xc(larg, true), larg], [xc(larg, false), larg]] });
-    });
-    void d;
-    return out;
-  }
-  /* LEITOR DSTV (o teste lê o que o escritor escreveu; serve para conferir arquivo de terceiro) */
-  var CAMPOS_ST = ["pedido", "desenho", "fase", "peca", "aco", "quantidade", "perfil", "codigo", "comprimento", "altura", "larguraAba", "espAba", "espAlma", "raio", "kgm", "m2m",
-                   "corteAlmaIni", "corteAlmaFim", "corteAbaIni", "corteAbaFim", "texto1", "texto2", "texto3", "texto4"];
-  function lerDstv(texto) {
-    var ls = txt(texto).split(/\r?\n/), bloco = null, cab = [], blocos = {}, erros = [], ordem = [];
-    ls.forEach(function (l, i) {
-      if (/^\*\*/.test(l)) return;
-      if (bloco === "ST" && /^\s/.test(l)) { cab.push(l.trim()); return; }   /* campo de texto vazio também é campo */
-      if (!l.trim()) return;
-      var m = /^([A-Z]{2})\s*$/.exec(l);
-      if (m) { bloco = m[1]; if (bloco !== "ST" && bloco !== "EN") { blocos[bloco] = blocos[bloco] || []; ordem.push(bloco); } return; }
-      if (!/^\s/.test(l)) { erros.push("linha " + (i + 1) + ": fora de bloco: " + l); return; }
-      if (bloco === "ST") { cab.push(l.trim()); return; }
-      if (!bloco || bloco === "EN") { erros.push("linha " + (i + 1) + ": dado depois do EN"); return; }
-      var tk = l.trim().split(/\s+/), face = tk.shift();
-      if (!/^[ouvh]$/.test(face)) { erros.push("linha " + (i + 1) + ": face inválida " + face); return; }
-      var nums = [], marcas = [];
-      tk.forEach(function (t) { var mm2 = /^(-?\d+(?:\.\d+)?)([a-z]?)$/.exec(t); if (mm2) { nums.push(Number(mm2[1])); marcas.push(mm2[2]); } else nums.push(t); });
-      var reg = { face: face, x: nums[0], y: nums[1] };
-      if (bloco === "BO") { reg.d = nums[2]; reg.prof = nums[3]; if (marcas[3] === "l") { reg.oblongo = { ext: nums[4], larg: nums[5], ang: nums[6] }; } }
-      else if (bloco === "AK" || bloco === "IK") reg.raio = nums[2];
-      else if (bloco === "SI") { reg.ang = nums[2]; reg.alt = nums[3]; reg.texto = tk.slice(4).join(" "); }
-      blocos[bloco].push(reg);
-    });
-    var c = {};
-    CAMPOS_ST.forEach(function (k, i) { var v = cab[i]; c[k] = v == null ? null : (/^(comprimento|altura|larguraAba|espAba|espAlma|raio|kgm|m2m|corte)/.test(k) || k === "quantidade" ? Number(v) : v); });
-    if (cab.length < 24) erros.push("cabeçalho ST com " + cab.length + " linhas (são 24)");
-    if (!/\bEN\s*$/m.test(txt(texto))) erros.push("sem o bloco EN");
-    /* contorno fechado e sem ponto repetido no meio */
-    ["AK", "IK"].forEach(function (b) {
-      var porFace = {}; arr(blocos[b]).forEach(function (r) { (porFace[r.face] = porFace[r.face] || []).push(r); });
-      Object.keys(porFace).forEach(function (f) {
-        var p = porFace[f]; if (p.length < 4) { erros.push(b + " face " + f + ": contorno com menos de 3 pontos"); return; }
-      });
-    });
-    return { ok: !erros.length, cabecalho: c, blocos: blocos, ordem: ordem, erros: erros };
-  }
-
-  /* ===== DSTV SEGURO: valida a peça, tira o furo inválido, relê o arquivo escrito e DEVOLVE AVISOS =====
-   * Nunca grava um ST que a máquina leria errado: peça sem código de perfil reconhecido, sem dimensão da seção,
-   * sem comprimento ou com contorno degenerado não gera .nc1 — gera um aviso com o motivo. Furo fora da peça
-   * ou sem diâmetro sai do BO (com aviso). Furo oblongo segue como VALOR DE PARTIDA (aviso em cada arquivo). */
-  var CODIGOS_PERFIL = { I: 1, U: 1, L: 1, M: 1, RO: 1, RU: 1, B: 1 };
-  function positivo(v) { return typeof v === "number" && isFinite(v) && v > 0; }
-  function dstvSeguro(p, info) {
-    info = info || {};
-    var marca = info.marca || p.marcaAtual || ("ID" + p.id), av = [], pre = "marca " + marca + ": ";
-    function falha(m) { av.push(pre + m + " — .nc1 NÃO gerado"); return { ok: false, texto: null, avisos: av, marca: marca }; }
-    if (!p || (p.kind !== "perfil" && p.kind !== "chapa")) return falha("peça sem forma de perfil ou chapa");
-    if (!positivo(p.L)) return falha("comprimento ausente ou inválido");
-    var box, q = {}; Object.keys(p).forEach(function (k) { q[k] = p[k]; });   /* cópia rasa: só os furos mudam */
-    if (p.kind === "perfil") {
-      var d = p.dims || {};
-      if (!CODIGOS_PERFIL[p.codigo]) return falha("perfil \"" + txt(p.nomePerfil) + "\" sem código DSTV reconhecido (I, U, L, M, RO, RU ou B)");
-      if (!txt(p.nomePerfil).trim()) return falha("perfil sem nome");
-      var obrig = p.codigo === "I" || p.codigo === "U" || p.codigo === "L" || p.codigo === "M" ? ["h", "b", "tf", "tw"] : (p.codigo === "RO" ? ["h", "tf"] : (p.codigo === "RU" ? ["h"] : ["h", "b"]));
-      var faltam = obrig.filter(function (k) { return !positivo(d[k]); });
-      if (faltam.length) return falha("perfil \"" + txt(p.nomePerfil) + "\" sem a dimensão da seção (" + faltam.join(", ") + ")");
-      if (!positivo(p.kgm)) return falha("perfil \"" + txt(p.nomePerfil) + "\" sem massa por metro");
-      box = { x0: -0.5, x1: p.L + 0.5, y0: -0.5, y1: Math.max(d.h || 0, d.b || 0) + 0.5 };
-    } else {
-      var C = arr(p.contorno);
-      if (C.length < 3 || semRepetidos(C).length < 3) return falha("contorno da chapa com menos de 3 pontos");
-      if (!positivo(p.t)) return falha("chapa sem espessura");
-      if (!positivo(p.B)) return falha("chapa sem largura");
-      var xs = C.map(function (r) { return r[0]; }), ys = C.map(function (r) { return r[1]; });
-      box = { x0: Math.min.apply(null, xs) - 0.5, x1: Math.max.apply(null, xs) + 0.5, y0: Math.min.apply(null, ys) - 0.5, y1: Math.max.apply(null, ys) + 0.5 };
-      for (var i = 0; i < C.length; i++) if (!isFinite(C[i][0]) || !isFinite(C[i][1])) return falha("contorno com coordenada inválida");
-    }
-    var validos = [];
-    arr(p.furos).forEach(function (f, i) {
-      var n = i + 1;
-      if (!positivo(f.d)) { av.push(pre + "furo " + n + " sem diâmetro — fora do BO"); return; }
-      if (!isFinite(f.x) || !isFinite(f.y)) { av.push(pre + "furo " + n + " sem posição — fora do BO"); return; }
-      if (f.x < box.x0 || f.x > box.x1 || (p.kind === "chapa" && (f.y < box.y0 || f.y > box.y1))) { av.push(pre + "furo " + n + " (x " + f2(f.x) + ", y " + f2(f.y) + ") fora da peça — fora do BO"); return; }
-      validos.push(f);
-    });
-    q.furos = validos;
-    if (validos.some(function (f) { return num(f.l, f.d) > num(f.d, 0) + 0.05; })) av.push(pre + "furo oblongo gravado em BO com \"l\" (valor de partida; conferir no pós-processador)");
-    var texto = dstv(q, info), lido = lerDstv(texto);
-    if (!lido.ok) return falha("o arquivo escrito não passou na releitura (" + lido.erros[0] + ")");
-    if (lido.cabecalho.codigo !== (p.kind === "chapa" ? "B" : p.codigo) || (lido.blocos.BO || []).length !== validos.length || (p.kind === "chapa" && (lido.blocos.IK || []).length !== arr(p.recortes).reduce(function (s, r) { return s + semRepetidos(r).length + 1; }, 0))) return falha("releitura divergente do que foi pedido");
-    return { ok: true, texto: texto, avisos: av, marca: marca };
-  }
-
-  /* ============================================================ DXF (corte) */
-  function dxfNum(v) { var n = Math.round(num(v, 0) * 1e4) / 1e4; return String(Math.abs(n) < 1e-9 ? 0 : n); }
-  function DxfDoc() { this.e = []; this.ext = [Infinity, Infinity, -Infinity, -Infinity]; }
-  DxfDoc.prototype.pt = function (x, y) { if (x < this.ext[0]) this.ext[0] = x; if (y < this.ext[1]) this.ext[1] = y; if (x > this.ext[2]) this.ext[2] = x; if (y > this.ext[3]) this.ext[3] = y; };
-  DxfDoc.prototype.poli = function (camada, pts, bulges) {
-    var self = this, e = ["0", "POLYLINE", "8", camada, "66", "1", "10", "0", "20", "0", "30", "0", "70", "1"];
-    pts.forEach(function (q, i) { self.pt(q[0], q[1]); e.push("0", "VERTEX", "8", camada, "10", dxfNum(q[0]), "20", dxfNum(q[1]), "30", "0"); if (bulges && bulges[i]) e.push("42", dxfNum(bulges[i])); });
-    e.push("0", "SEQEND", "8", camada);
-    this.e.push(e.join("\n"));
-  };
-  DxfDoc.prototype.linha = function (camada, a, b) { this.pt(a[0], a[1]); this.pt(b[0], b[1]); this.e.push(["0", "LINE", "8", camada, "10", dxfNum(a[0]), "20", dxfNum(a[1]), "30", "0", "11", dxfNum(b[0]), "21", dxfNum(b[1]), "31", "0"].join("\n")); };
-  DxfDoc.prototype.circulo = function (camada, x, y, r) { this.pt(x - r, y - r); this.pt(x + r, y + r); this.e.push(["0", "CIRCLE", "8", camada, "10", dxfNum(x), "20", dxfNum(y), "30", "0", "40", dxfNum(r)].join("\n")); };
-  DxfDoc.prototype.texto = function (camada, x, y, h, t) { this.e.push(["0", "TEXT", "8", camada, "10", dxfNum(x), "20", dxfNum(y), "30", "0", "40", dxfNum(h), "1", ascii(t)].join("\n")); };
-  DxfDoc.prototype.escrever = function (camadas) {
-    var ext = this.ext[0] === Infinity ? [0, 0, 0, 0] : this.ext;
-    var H = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSBASE", "10", "0", "20", "0", "30", "0",
-             "9", "$EXTMIN", "10", dxfNum(ext[0]), "20", dxfNum(ext[1]), "30", "0", "9", "$EXTMAX", "10", dxfNum(ext[2]), "20", dxfNum(ext[3]), "30", "0", "0", "ENDSEC"];
-    var T = ["0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", String(camadas.length)];
-    camadas.forEach(function (c) { T.push("0", "LAYER", "2", c[0], "70", "0", "62", String(c[1]), "6", "CONTINUOUS"); });
-    T.push("0", "ENDTAB", "0", "ENDSEC");
-    return H.concat(T).concat(["0", "SECTION", "2", "ENTITIES"]).join("\n") + "\n" + this.e.join("\n") + "\n0\nENDSEC\n0\nEOF\n";
-  };
-  var CAMADAS_DXF = [["CUT_OUTSIDE", 7], ["CUT_INSIDE", 1], ["ETCH", 3], ["CHAPA_PADRAO", 8], ["BEND", 5], ["BEND_TEXT", 3]];
-  /* oblongo com arco (bulge 1 = meia-volta) */
-  function oblongoDxf(f) {
-    var w = num(f.d, 0), l = num(f.l, w), r = w / 2, h = (l - w) / 2, a = num(f.ang, 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-    var P = [[h, -r], [h, r], [-h, r], [-h, -r]].map(function (q) { return [f.x + q[0] * ca - q[1] * sa, f.y + q[0] * sa + q[1] * ca]; });
-    return { pts: P, bulges: [1, 0, 1, 0] };
-  }
-  function desenharChapa(doc, p, dx, dy, girar, marca) {
-    function T(q) { var x = q[0], y = q[1]; if (girar) { var t = x; x = -y; y = t; } return [x + dx, y + dy]; }
-    doc.poli("CUT_OUTSIDE", semRepetidos(p.contorno).map(T));
-    p.furos.forEach(function (f) {
-      if (num(f.l, f.d) > num(f.d, 0) + 0.05) { var ob = oblongoDxf(f); doc.poli("CUT_INSIDE", ob.pts.map(T), ob.bulges); }
-      else { var c = T([f.x, f.y]); doc.circulo("CUT_INSIDE", c[0], c[1], num(f.d, 0) / 2); }
-    });
-    p.recortes.forEach(function (r) { doc.poli("CUT_INSIDE", semRepetidos(r).map(T)); });
-    /* chapa dobrada: as linhas de dobra (BEND) e o ângulo/sentido/raio (BEND_TEXT, não corta) */
-    if (p.dobras && p.dobras.length && Planif()) Planif().dxfDobras(doc, { dobras: p.dobras }, T, p.B);
-    /* a marca gravada perto do canto (dentro da chapa, fora dos furos) */
-    var pos = T([Math.min(15, p.L / 5), Math.min(10, p.B / 5)]);
-    doc.texto("ETCH", pos[0], pos[1], Math.max(4, Math.min(10, Math.min(p.L, p.B) / 8)), marca || p.marcaAtual || ("ID" + p.id));
-  }
-  function dxfChapa(p, marca) { var d = new DxfDoc(); desenharChapa(d, p, 0, 0, false, marca); return d.escrever(p.dobras && p.dobras.length ? CAMADAS_DXF.slice(0, 3).concat(CAMADAS_DXF.slice(4)) : CAMADAS_DXF.slice(0, 3)); }
-  /* NESTING: as chapas da mesma espessura e aço arrumadas nas chapas COMERCIAIS pelo retângulo envolvente —
-     o arranjo é o do js/metalcorte.js (MaxRects, várias medidas de chapa, folga e borda); aqui ele vira DXF com o
-     contorno de verdade de cada peça (girada 90° quando o arranjo pediu). o = { chapas: [[1200,3000]…] | L, B (uma
-     chapa só, como antes), folga, borda }. Não é otimização de contorno: é o aproveitamento para orçar e cortar lote pequeno. */
-  function nesting(itens, o) {
-    o = o || {};
-    var C = Corte(); if (!C) return { chapas: 0, pecas: 0, fora: itens.map(function (it) { return it.marca; }), aproveitamento: 0, chapaPadrao: [0, 0], texto: "", compra: [] };
-    var cfg = { chapas: o.chapas || (o.L || o.B ? [[num(o.B, 1200), num(o.L, 3000)]] : null), folga: o.folga, borda: o.borda };
-    var porMarca = {};
-    var lista = itens.map(function (it) { var p = it.p; porMarca[it.marca] = p; return { marca: it.marca, w: p.L, h: p.B, qtd: it.qtd, area: num(p.areaLiq, 0) > 0 ? p.areaLiq * 1e6 : p.L * p.B, t: p.t, aco: p.aco }; });
-    var r = C.nestingChapas(lista, cfg), doc = new DxfDoc(), ox = 0, nCh = 0, nPc = 0, fora = [], areaCh = 0, areaPc = 0, compra = [];
-    r.grupos.forEach(function (g) {
-      g.chapas.forEach(function (ch) {
-        doc.poli("CHAPA_PADRAO", [[ox, 0], [ox + ch.W, 0], [ox + ch.W, ch.H], [ox, ch.H]]);
-        ch.pecas.forEach(function (pc) {
-          var p = porMarca[pc.marca], xs = p.contorno.map(function (q) { return q[0]; }), ys = p.contorno.map(function (q) { return q[1]; }), x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
-          /* girar 90°: (x, y) → (−y, x); o canto da peça vai para (pc.x, pc.y) */
-          if (pc.girada) desenharChapa(doc, p, ox + pc.x + Math.max.apply(null, ys), pc.y - x0, true, pc.marca);
-          else desenharChapa(doc, p, ox + pc.x - x0, pc.y - y0, false, pc.marca);
-          nPc++;
-        });
-        ox += ch.W + 200; nCh++;
-      });
-      fora = fora.concat(g.fora.map(function (x) { return x.marca; }));
-      areaCh += g.areaChapasM2; areaPc += g.areaPecasM2; compra = compra.concat(g.compra);
-    });
-    var c0 = r.config.chapas[0];
-    return { chapas: nCh, pecas: nPc, fora: fora, aproveitamento: areaCh ? r1(100 * areaPc / areaCh) : 0, chapaPadrao: [c0[1], c0[0]], compra: compra, detalhe: r, texto: doc.escrever(CAMADAS_DXF) };
-  }
-
-  /* =============================================================== LISTAS */
-  function descricao(p) {
-    if (p.kind === "perfil") return p.nomePerfil + " × " + Math.round(p.L) + " mm";
-    if (p.kind === "chapa" && p.dobras) return "Chapa dobrada #" + br(p.t, 1) + (p.dobrada && p.dobrada.rot ? " " + p.dobrada.rot : "") + " — planificada " + Math.round(p.L) + " × " + Math.round(p.B) + " mm (" + p.dobras.length + " dobra" + (p.dobras.length > 1 ? "s" : "") + ")";
-    if (p.kind === "chapa") return "Chapa #" + br(p.t, 1) + " × " + Math.round(p.L) + " × " + Math.round(p.B) + " mm";
-    return p.papel + " Ø" + br(p.D, 1) + (p.d ? "/Ø" + br(p.d, 1) : "") + " × " + Math.round(p.L) + " mm";
-  }
-  function listas(estado, num0) {
-    var n = num0 || numerar(estado), porId = {}; n.pecas.forEach(function (p) { porId[p.id] = p; });
-    var PS = Peso();
-    function pesoKg(p) {
-      /* o MESMO número do js/bimpeso.js (a massa do quantitativo da peça): o içamento parte dele */
-      if (PS && PS.pesoDe) { var r = PS.pesoDe({ tipo: p.ifc || "IFCPLATE", nome: p.nome, qto: { massa: p.massa } }, {}); if (r && r.ok) return r.kg; }
-      return num(p.massa, 0);
-    }
-    var pecas = n.grupos.map(function (g) {
-      var p = g.rep, kg = pesoKg(p), area = num(p.area, 0);
-      return { marca: g.marca, tipo: p.kind === "perfil" ? "Perfil" : (p.kind === "chapa" ? "Chapa" : "Mecânica"), papel: p.papel, descricao: descricao(p), perfil: p.kind === "perfil" ? p.nomePerfil : (p.kind === "chapa" ? "Chapa " + br(p.t, 1) + " mm" : p.tipoMec),
-               comprimento: Math.round(num(p.L, 0)), quantidade: g.ids.length, aco: p.aco, pesoUnit: r2(kg), pesoTotal: r2(kg * g.ids.length), pinturaUnit: r3(area), pinturaTotal: r3(area * g.ids.length), furos: arr(p.furos).length, conjunto: n.conjuntoDe[g.ids[0]] || "",
-               acabamento: p.acab && AC() ? AC().tipoNome(p.acab.tipo) : "", cor: p.acab && AC() ? AC().corCodigo(p.acab) : "" };
-    });
-    var conjuntos = n.conjuntos.map(function (c) {
-      var rep = c.conjuntos[0], kg = 0, area = 0;
-      rep.ids.forEach(function (id) { kg += pesoKg(porId[id]); area += num(porId[id].area, 0); });
-      var cnt = {}; c.partes.forEach(function (m) { cnt[m] = (cnt[m] || 0) + 1; });
-      return { marca: c.marca, principal: c.principal, descricao: descricao(porId[rep.principal]), partes: Object.keys(cnt).sort().map(function (m) { return cnt[m] + "× " + m; }).join(", "), quantidade: c.conjuntos.length,
-               pesoUnit: r2(kg), pesoTotal: r2(kg * c.conjuntos.length), pinturaTotal: r3(area * c.conjuntos.length), ids: c.conjuntos.map(function (k) { return k.principal; }) };
-    });
-    /* PARAFUSOS por tipo × diâmetro × comprimento × classe (+ porcas e arruelas) */
-    var pg = {};
-    n.parafusos.forEach(function (b) {
-      var k = b.papel + "|" + b.idP + "|" + b.Lmm + "|" + b.classe;
-      if (!pg[k]) pg[k] = { tipo: b.papel, diametro: b.idP, comprimento: b.Lmm, classe: b.classe, norma: ((N() && N().CLASSES[b.classe]) || {}).norma || b.classe, quantidade: 0, porcas: 0, arruelas: 0, pesoTotal: 0 };
-      pg[k].quantidade += b.qtd == null ? 1 : b.qtd; pg[k].porcas += b.porcas; pg[k].arruelas += b.arruelas; pg[k].pesoTotal += b.massa;
-    });
-    /* tirante: barra rosqueada nas pontas — 2 porcas e 2 arruelas por ponta (valor de partida) */
-    n.pecas.filter(function (p) { return p.papel === "Tirante"; }).forEach(function (p) {
-      var d = Math.round(p.dims.h * 10) / 10, k = "Tirante|" + d;
-      if (!pg[k]) pg[k] = { tipo: "Porca e arruela do tirante", diametro: "Ø" + br(d, 1) + " mm", comprimento: "", classe: "", norma: "2 porcas e 2 arruelas por ponta (valor de partida)", quantidade: 0, porcas: 0, arruelas: 0, pesoTotal: 0 };
-      pg[k].porcas += 4; pg[k].arruelas += 4;
-    });
-    var parafusos = Object.keys(pg).sort().map(function (k) { var x = pg[k]; x.pesoTotal = r2(x.pesoTotal); return x; });
-    /* CHAPAS por espessura × aço */
-    var cg = {};
-    n.pecas.filter(function (p) { return p.kind === "chapa"; }).forEach(function (p) {
-      var k = ("000000" + Math.round(p.t * 10)).slice(-6) + "|" + p.aco;
-      if (!cg[k]) cg[k] = { espessura: p.t, aco: p.aco, pecas: 0, area: 0, peso: 0, marcas: [] };
-      cg[k].pecas++; cg[k].area += num(p.areaLiq, 0) > 0 ? p.areaLiq : p.L * p.B / 1e6; cg[k].peso += pesoKg(p);
-      var mk = n.marcaDe[p.id]; if (cg[k].marcas.indexOf(mk) < 0) cg[k].marcas.push(mk);
-    });
-    var chapas = Object.keys(cg).sort().map(function (k) { var x = cg[k]; x.area = r3(x.area); x.peso = r2(x.peso); x.marcas = x.marcas.sort().join(", "); return x; });
-    /* RESUMO por material */
-    var rm = {};
-    n.pecas.forEach(function (p) { var k = (p.kind === "perfil" ? "Perfis" : (p.kind === "chapa" ? "Chapas" : "Peças mecânicas")) + " — " + p.aco; rm[k] = rm[k] || { material: k, peso: 0, pecas: 0, pintura: 0 }; rm[k].peso += pesoKg(p); rm[k].pecas++; rm[k].pintura += num(p.area, 0); });
-    var pesoPar = 0; n.parafusos.forEach(function (b) { pesoPar += b.massa; });
-    if (n.parafusos.length) rm.par = { material: "Parafusos, porcas e arruelas (massa pela geometria — estimada)", peso: pesoPar, pecas: n.parafusos.length, pintura: 0 };
-    var resumo = Object.keys(rm).sort().map(function (k) { var x = rm[k]; x.peso = r2(x.peso); x.pintura = r3(x.pintura); return x; });
-    var tot = { peso: 0, pecas: 0, pintura: 0, parafusos: n.parafusos.length };
-    resumo.forEach(function (x) { tot.peso += x.peso; tot.pintura += x.pintura; if (x !== rm.par) tot.pecas += x.pecas; });
-    tot.peso = r2(tot.peso); tot.pintura = r3(tot.pintura); tot.kN = r2(tot.peso * 9.80665 / 1000);
-    return { pecas: pecas, conjuntos: conjuntos, parafusos: parafusos, chapas: chapas, resumo: resumo, totais: tot, numeracao: n };
-  }
-
-  /* ExcelJS (js/vendor/exceljs.min.js): uma aba por lista, cabeçalho em negrito, total no pé */
-  function xlsx(L, ExcelJS, info) {
-    info = info || {};
-    var wb = new ExcelJS.Workbook(); wb.creator = "OrçaPRO"; wb.created = info.data ? new Date(info.data) : new Date(0);
-    function aba(nome, cols, linhas, totais) {
-      var ws = wb.addWorksheet(nome);
-      ws.columns = cols.map(function (c) { return { header: c[1], key: c[0], width: c[2] || 14 }; });
-      linhas.forEach(function (l) { ws.addRow(l); });
-      ws.getRow(1).font = { bold: true }; ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDDE5EE" } };
-      ws.views = [{ state: "frozen", ySplit: 1 }];
-      if (totais) { var r = ws.addRow(totais); r.font = { bold: true }; }
-      cols.forEach(function (c, i) { if (c[3]) ws.getColumn(i + 1).numFmt = c[3]; });
-      return ws;
-    }
-    var somaP = 0; L.pecas.forEach(function (p) { somaP += p.pesoTotal; });
-    aba("Peças", [["marca", "Marca", 8], ["tipo", "Tipo", 10], ["papel", "Função", 24], ["perfil", "Perfil / chapa", 22], ["comprimento", "Comprimento (mm)", 16, "0"], ["quantidade", "Qtd", 6, "0"], ["aco", "Aço", 18],
-      ["pesoUnit", "Peso unit. (kg)", 14, "#,##0.00"], ["pesoTotal", "Peso total (kg)", 14, "#,##0.00"], ["pinturaUnit", "Pintura unit. (m²)", 16, "#,##0.000"], ["pinturaTotal", "Pintura total (m²)", 16, "#,##0.000"], ["furos", "Furos", 7], ["conjunto", "Conjunto", 10], ["acabamento", "Acabamento", 24], ["cor", "Cor (RAL)", 14]],
-      L.pecas, { marca: "TOTAL", pesoTotal: r2(somaP), pinturaTotal: r3(L.pecas.reduce(function (s, p) { return s + p.pinturaTotal; }, 0)) });
-    aba("Conjuntos", [["marca", "Conjunto", 10], ["principal", "Peça principal", 14], ["descricao", "Descrição", 30], ["partes", "Partes soldadas", 34], ["quantidade", "Qtd", 6, "0"], ["pesoUnit", "Peso unit. (kg)", 14, "#,##0.00"], ["pesoTotal", "Peso total (kg)", 14, "#,##0.00"], ["pinturaTotal", "Pintura (m²)", 14, "#,##0.000"]],
-      L.conjuntos.map(function (c) { var o = {}; Object.keys(c).forEach(function (k) { if (k !== "ids") o[k] = c[k]; }); return o; }), { marca: "TOTAL", pesoTotal: r2(L.conjuntos.reduce(function (s, c) { return s + c.pesoTotal; }, 0)) });
-    aba("Parafusos", [["tipo", "Tipo", 22], ["diametro", "Diâmetro", 10], ["comprimento", "Comprimento (mm)", 16], ["classe", "Classe", 10], ["norma", "Norma", 36], ["quantidade", "Qtd", 7, "0"], ["porcas", "Porcas", 8, "0"], ["arruelas", "Arruelas", 9, "0"], ["pesoTotal", "Peso (kg, estimado)", 16, "#,##0.00"]],
-      L.parafusos, { tipo: "TOTAL", quantidade: L.parafusos.reduce(function (s, p) { return s + p.quantidade; }, 0), porcas: L.parafusos.reduce(function (s, p) { return s + p.porcas; }, 0), arruelas: L.parafusos.reduce(function (s, p) { return s + p.arruelas; }, 0) });
-    aba("Chapas", [["espessura", "Espessura (mm)", 14, "0.0"], ["aco", "Aço", 16], ["pecas", "Peças", 8, "0"], ["area", "Área líquida (m²)", 16, "#,##0.000"], ["peso", "Peso (kg)", 12, "#,##0.00"], ["marcas", "Marcas", 40]], L.chapas,
-      { aco: "TOTAL", pecas: L.chapas.reduce(function (s, c) { return s + c.pecas; }, 0), area: r3(L.chapas.reduce(function (s, c) { return s + c.area; }, 0)), peso: r2(L.chapas.reduce(function (s, c) { return s + c.peso; }, 0)) });
-    aba("Resumo", [["material", "Material", 50], ["pecas", "Peças", 8, "0"], ["peso", "Peso (kg)", 14, "#,##0.00"], ["pintura", "Pintura (m²)", 14, "#,##0.000"]], L.resumo, { material: "TOTAL (" + br(L.totais.kN) + " kN)", pecas: L.totais.pecas, peso: L.totais.peso, pintura: L.totais.pintura });
-    var ws = wb.addWorksheet("Leia-me");
-    ["NativBIM — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
-     "Peso das peças = geometria modelada × 7 850 kg/m³ (furos descontados). Parafusos: massa estimada pela geometria.",
-     "Distâncias de furo conferidas pela ABNT NBR 8800:2008 (6.3.9 a 6.3.12); valores marcados \"de partida\" estão na tela \"De onde vem cada número\"."].forEach(function (t) { ws.addRow([t]); });
-    ws.getColumn(1).width = 140;
-    return wb;
-  }
-
-  /* ======================================================= DESENHO (SVG)
-   * Folha simples em mm de papel: a peça em escala, a furação cotada a
-   * partir da ORIGEM (cotas acumuladas, como a máquina lê), a lista de
-   * furos e o título. Devolve { svg, w, h, escala, tabela:{cabecalho, linhas} }. */
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function escalaPara(w, h, W, H) { var e = Math.max(w / W, h / H); var pad = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200]; for (var i = 0; i < pad.length; i++) if (pad[i] >= e) return pad[i]; return Math.ceil(e / 100) * 100; }
-  function desenhoChapa(p, marca, qtd) {
-    var W = 260, H = 150, e = escalaPara(p.L, p.B, W - 40, H - 50), ox = 30, oy = 25 + p.B / e, s = [];
-    function X(x) { return ox + x / e; } function Y(y) { return oy - y / e; }
-    s.push('<polygon points="' + p.contorno.map(function (q) { return X(q[0]).toFixed(2) + "," + Y(q[1]).toFixed(2); }).join(" ") + '" fill="#eef2f6" stroke="#111" stroke-width="0.5"/>');
-    p.recortes.forEach(function (r) { s.push('<polygon points="' + r.map(function (q) { return X(q[0]).toFixed(2) + "," + Y(q[1]).toFixed(2); }).join(" ") + '" fill="#fff" stroke="#111" stroke-width="0.35"/>'); });
-    p.furos.forEach(function (f, i) {
-      var r = num(f.d, 0) / 2 / e;
-      if (num(f.l, f.d) > num(f.d, 0) + 0.05) s.push('<rect x="' + (X(f.x) - num(f.l, 0) / 2 / e).toFixed(2) + '" y="' + (Y(f.y) - r).toFixed(2) + '" width="' + (num(f.l, 0) / e).toFixed(2) + '" height="' + (2 * r).toFixed(2) + '" rx="' + r.toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.35" transform="rotate(' + (-num(f.ang, 0)) + ' ' + X(f.x).toFixed(2) + ' ' + Y(f.y).toFixed(2) + ')"/>');
-      else s.push('<circle cx="' + X(f.x).toFixed(2) + '" cy="' + Y(f.y).toFixed(2) + '" r="' + Math.max(0.4, r).toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.35"/>');
-      s.push('<text x="' + (X(f.x) + r + 0.6).toFixed(2) + '" y="' + (Y(f.y) - r - 0.4).toFixed(2) + '" font-size="2.2" fill="#b3261e">' + (i + 1) + '</text>');
-    });
-    cotasAcumuladas(s, p.furos.map(function (f) { return f.x; }), X, Y(0) + 6, "x", p.L, X(0));
-    cotasAcumuladas(s, p.furos.map(function (f) { return f.y; }), Y, X(0) - 6, "y", p.B, Y(0));
-    var tab = { cabecalho: ["Furo", "x (mm)", "y (mm)", "Ø (mm)", "Tipo"], linhas: p.furos.map(function (f, i) { return [String(i + 1), br(f.x, 1), br(f.y, 1), br(f.d, 1) + (num(f.l, f.d) > num(f.d, 0) + 0.05 ? " × " + br(f.l, 1) : ""), f.tipo]; }) };
-    var tit = (marca || "") + " — " + p.papel + " · chapa #" + br(p.t, 1) + " mm · " + Math.round(p.L) + " × " + Math.round(p.B) + " mm · " + p.aco + " · " + br(p.massa, 2) + " kg" + (qtd ? " · " + qtd + " peça(s)" : "");
-    return folhaSvg(s, W, H, e, tit, tab);
-  }
-  function desenhoPerfil(p, marca, qtd) {
-    var W = 280, H = 170, fcs = contornosFaces(p), e = escalaPara(p.L, (p.dims.h + p.dims.b) * 1.6, W - 50, H - 60), s = [], ox = 34, oy = 22, gap = 10;
-    var y0 = oy;
-    fcs.forEach(function (fc) {
-      var larg = Math.max.apply(null, fc.poli.map(function (q) { return q[1]; }));
-      var base = y0 + larg / e;
-      function X(x) { return ox + x / e; } function Y(y) { return base - y / e; }
-      s.push('<polygon points="' + fc.poli.map(function (q) { return X(q[0]).toFixed(2) + "," + Y(q[1]).toFixed(2); }).join(" ") + '" fill="#eef2f6" stroke="#111" stroke-width="0.45"/>');
-      s.push('<text x="' + (ox - 12) + '" y="' + (base - larg / e / 2 + 1).toFixed(2) + '" font-size="3" fill="#333">face ' + fc.face + '</text>');
-      var fs = p.furos.filter(function (f) { return f.face === fc.face; });
-      fs.forEach(function (f) { s.push('<circle cx="' + X(f.x).toFixed(2) + '" cy="' + Y(f.y).toFixed(2) + '" r="' + Math.max(0.4, f.d / 2 / e).toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.3"/>'); });
-      if (fs.length) cotasAcumuladas(s, fs.map(function (f) { return f.x; }), X, base + 4, "x", p.L, X(0));
-      y0 = base + gap;
-    });
-    var ct = p.cortes, tc = [ct.almaIni, ct.almaFim, ct.abaIni, ct.abaFim].some(function (g) { return Math.abs(g) > 0.01; }) ? " · corte alma " + br(ct.almaIni, 1) + "°/" + br(ct.almaFim, 1) + "°, aba " + br(ct.abaIni, 1) + "°/" + br(ct.abaFim, 1) + "°" : " · corte reto";
-    var tab = { cabecalho: ["Furo", "Face", "x (mm)", "y (mm)", "Ø (mm)"], linhas: p.furos.map(function (f, i) { return [String(i + 1), f.face, br(f.x, 1), br(f.y, 1), br(f.d, 1)]; }) };
-    var tit = (marca || "") + " — " + p.papel + " · " + p.nomePerfil + " × " + Math.round(p.L) + " mm" + tc + " · " + p.aco + " · " + br(p.massa, 2) + " kg" + (qtd ? " · " + qtd + " peça(s)" : "");
-    return folhaSvg(s, W, Math.max(H, y0 + 30), e, tit, tab);
-  }
-  /* cotas acumuladas a partir da origem (como a máquina mede): uma linha de cota, os valores em pé */
-  function cotasAcumuladas(s, vals, T, pos, eixo, total, origem) {
-    var vs = vals.concat([total]).map(function (v) { return Math.round(v * 10) / 10; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
-    if (eixo === "x") {
-      s.push('<line x1="' + origem.toFixed(2) + '" y1="' + pos.toFixed(2) + '" x2="' + T(total).toFixed(2) + '" y2="' + pos.toFixed(2) + '" stroke="#555" stroke-width="0.2"/>');
-      vs.forEach(function (v) { var x = T(v); s.push('<line x1="' + x.toFixed(2) + '" y1="' + (pos - 1).toFixed(2) + '" x2="' + x.toFixed(2) + '" y2="' + (pos + 1).toFixed(2) + '" stroke="#555" stroke-width="0.25"/><text x="' + (x + 0.7).toFixed(2) + '" y="' + (pos + 1.5).toFixed(2) + '" font-size="2" fill="#333" transform="rotate(90 ' + (x + 0.7).toFixed(2) + ' ' + (pos + 1.5).toFixed(2) + ')">' + br(v, 1) + '</text>'); });
-    } else {
-      s.push('<line x1="' + pos.toFixed(2) + '" y1="' + origem.toFixed(2) + '" x2="' + pos.toFixed(2) + '" y2="' + T(total).toFixed(2) + '" stroke="#555" stroke-width="0.2"/>');
-      vs.forEach(function (v) { var y = T(v); s.push('<line x1="' + (pos - 1).toFixed(2) + '" y1="' + y.toFixed(2) + '" x2="' + (pos + 1).toFixed(2) + '" y2="' + y.toFixed(2) + '" stroke="#555" stroke-width="0.25"/><text x="' + (pos - 1.5).toFixed(2) + '" y="' + (y + 0.7).toFixed(2) + '" font-size="2" fill="#333" text-anchor="end">' + br(v, 1) + '</text>'); });
-    }
-  }
-  function folhaSvg(corpo, W, H, e, titulo, tab) {
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + 'mm" height="' + H + 'mm" viewBox="0 0 ' + W + ' ' + H + '" font-family="Arial, Helvetica, sans-serif">' +
-      '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fff"/>' + corpo.join("") +
-      '<text x="4" y="' + (H - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + esc(titulo) + '</text>' +
-      '<text x="4" y="' + (H - 2) + '" font-size="2.4" fill="#555">Escala 1:' + e + ' · medidas em mm a partir da origem (canto inferior esquerdo) · NativBIM — detalhamento, não é cálculo estrutural</text></svg>';
-    return { svg: svg, w: W, h: H, escala: e, titulo: titulo, tabela: tab };
-  }
-  function desenhoConjunto(estado, conj, n) {
-    n = n || numerar(estado);
-    var porId = {}; n.pecas.forEach(function (p) { porId[p.id] = p; });
-    var rep = conj.conjuntos[0], princ = porId[rep.principal];
-    var base = princ.kind === "perfil" ? desenhoPerfil(princ, conj.principal) : (princ.kind === "chapa" ? desenhoChapa(princ, conj.principal) : null);
-    var cnt = {}; rep.ids.forEach(function (id) { if (id === rep.principal) return; var mk = n.marcaDe[id]; cnt[mk] = cnt[mk] || { n: 0, p: porId[id] }; cnt[mk].n++; });
-    var tab = { cabecalho: ["Marca", "Qtd", "Descrição", "Solda"], linhas: [[conj.principal, "1", descricao(princ), "—"]].concat(Object.keys(cnt).sort().map(function (mk) { var q = cnt[mk].p; return [mk, String(cnt[mk].n), descricao(q), q.solda ? N().soldaRotulo(q.solda) : "—"]; })) };
-    var tit = conj.marca + " — conjunto: " + descricao(princ) + " + " + (Object.keys(cnt).length ? Object.keys(cnt).map(function (mk) { return cnt[mk].n + "× " + mk; }).join(", ") : "sem partes soldadas") + " · " + conj.conjuntos.length + " conjunto(s) · " + br(conj.massa, 2) + " kg cada";
-    if (!base) return { svg: "", tabela: tab, titulo: tit };
-    base.svg = base.svg.replace(/<text x="4" y="[^"]+" font-size="3.4"[^>]*>[^<]*<\/text>/, '<text x="4" y="' + (base.h - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + esc(tit) + '</text>');
-    base.titulo = tit; base.tabela = tab;
-    return base;
-  }
-
-  /* =========================================== ARQUIVOS DA FÁBRICA (pacote) */
-  function arquivos(estado, o) {
-    o = o || {};
-    var n = numerar(estado), L = listas(estado, n), out = {}, chapasNest = {}, avisos = arr(n.avisos).slice();
-    n.grupos.forEach(function (g) {
-      var p = g.rep, qtd = g.ids.length;
-      if (p.kind === "perfil" || p.kind === "chapa") {
-        var ds = dstvSeguro(p, { marca: g.marca, qtd: qtd, pedido: o.pedido, desenho: o.desenho });
-        avisos = avisos.concat(ds.avisos);
-        if (ds.ok) out["DSTV/" + g.marca + ".nc1"] = ds.texto;
-      }
-      if (p.kind === "chapa") {
-        out["DXF/" + g.marca + ".dxf"] = dxfChapa(p, g.marca);
-        var k = "#" + br(p.t, 1).replace(",", "_") + "_" + ascii(p.aco).replace(/[^A-Za-z0-9]+/g, "-");
-        (chapasNest[k] = chapasNest[k] || []).push({ p: p, qtd: qtd, marca: g.marca });
-      }
-    });
-    var resumoNest = [];
-    if (o.nesting !== false) Object.keys(chapasNest).sort().forEach(function (k) {
-      var r = nesting(chapasNest[k], o.chapaPadrao || {});
-      out["DXF/nesting_" + k.replace("#", "chapa") + ".dxf"] = r.texto;
-      resumoNest.push({ grupo: k, chapas: r.chapas, aproveitamento: r.aproveitamento, fora: r.fora, compra: r.compra });
-    });
-    return { arquivos: out, numeracao: n, listas: L, nesting: resumoNest, avisos: avisos };
-  }
-
-  var BimMetalFab = {
-    COD_DSTV: COD_DSTV, CAMPOS_ST: CAMPOS_ST, CAMADAS_DXF: CAMADAS_DXF,
-    pecasFab: pecasFab, assinatura: assinatura, numerar: numerar, opNumerar: opNumerar,
-    dstv: dstv, dstvSeguro: dstvSeguro, lerDstv: lerDstv, contornosFaces: contornosFaces, dxfChapa: dxfChapa, nesting: nesting,
-    listas: listas, xlsx: xlsx, desenhoChapa: desenhoChapa, desenhoPerfil: desenhoPerfil, desenhoConjunto: desenhoConjunto, descricao: descricao,
-    arquivos: arquivos, ascii: ascii, DxfDoc: DxfDoc, assinDobras: assinDobras
-  };
-  global.BimMetalFab = BimMetalFab;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimMetalFab;
+/*RA:8b9a2f5ac25d4e55edbc599a763a146d:ea4b0c798685af79b8fa252b4881f667*/
+(function (a) {
+"use strict";
+function b(na, oa) {
+if (a[na]) return a[na];
+if (typeof require === "function") { try { return require(oa); } catch (pa) {} }
+return null;
+}
+function c() { return b("BimMetal", "./metalpeca.js"); }
+function d() { return b("BimMetalNorma", "./metalnorma.js"); }
+function e() { return b("PerfisAco", "./perfisaco.js"); }
+function f() { return b("BimPeso", "./bimpeso.js"); }
+function g() { return b("BimMetalPlanif", "./metalplanif.js"); }
+function h() { return b("BimMetalCorte", "./metalcorte.js"); }
+function i() { return b("BimMetalAcab", "./metalacab.js"); }
+function j(na, oa) { if (na == null || na === "") return oa; var pa = Number(na); return isFinite(pa) ? pa : oa; }
+function k(na) { return Array.isArray(na) ? na : []; }
+function l(na) { return Math.round(na * 10) / 10; }
+function m(na) { return Math.round(na * 100) / 100; }
+function n(na) { return Math.round(na * 1000) / 1000; }
+function o(na) { return Math.round(j(na, 0) * 10000) / 10; }
+function p(na) { return (Math.round(j(na, 0) * 100) / 100).toFixed(2); }
+function q(na) { return na == null ? "" : String(na); }
+function r(na, oa) { return (Math.round(j(na, 0) * Math.pow(10, oa == null ? 2 : oa)) / Math.pow(10, oa == null ? 2 : oa)).toFixed(oa == null ? 2 : oa).replace(".", ","); }
+var s = { I: "I", U: "U", L: "L", "tubo-ret": "M", "tubo-circ": "RO", ret: "B", circ: "RU" };
+function t(na) { return (na.tipo === "viga" || na.tipo === "pilar") && na.perfil && (na.material === "aco" || /^(I|U|L|tubo-ret|tubo-circ)$/.test(na.perfil.forma)); }
+function u(na) { var oa = {}; ["almaIni", "almaFim", "abaIni", "abaFim"].forEach(function (pa) { oa[pa] = m(j(na.cortes && na.cortes[pa], 0)); }); return oa; }
+function v(na) {
+var oa = c().membro(na); if (!oa) return null;
+var pa = oa.perfil, qa = pa.cat && e() ? e().obter(pa.cat) : null, ra = oa.s, sa = oa.xOff;
+var ta = c().furosDe(na).map(function (xa) {
+var ya = { face: xa.face, x: o(j(xa.x, 0) - sa), y: o(xa.y), d: j(xa.d, j(xa.db, 0) + 1.5), l: j(xa.l, j(xa.d, 0)), db: j(xa.db, 0), tipo: xa.tipo || "padrao" };
+if (xa.ang != null) ya.ang = j(xa.ang, 0);
+return ya;
+}).filter(function (xa) { return xa.x >= -0.5 && xa.x <= o(oa.L) + 0.5; });
+var ua = na.tipo === "metal" ? j(na.massa, 0) : j(na.massa, ra.area * oa.L * 7850);
+ta.sort(function (xa, ya) { return xa.face < ya.face ? -1 : xa.face > ya.face ? 1 : (xa.x - ya.x) || (xa.y - ya.y); });
+var va = function (xa) { return o(pa[xa]); };
+var wa = pa.forma === "I" || pa.forma === "U" ? { h: va("d"), b: va("bf"), tf: va("tf"), tw: va("tw"), r: va("r") }
+: pa.forma === "L" ? { h: va("a"), b: va("b"), tf: va("t"), tw: va("t"), r: va("r") }
+: pa.forma === "tubo-ret" ? { h: va("h"), b: va("b"), tf: va("t"), tw: va("t"), r: va("ro") }
+: pa.forma === "tubo-circ" ? { h: va("D"), b: va("D"), tf: va("t"), tw: va("t"), r: 0 }
+: pa.forma === "ret" ? { h: va("h"), b: va("b"), tf: va("b"), tw: va("b"), r: 0 }
+: { h: o(ra.alt), b: o(ra.larg), tf: o(ra.larg), tw: o(ra.larg), r: 0 };
+return { id: na.id, kind: "perfil", papel: na.tipo === "metal" ? na.metal.papel : (na.tipo === "pilar" ? "Pilar" : "Viga"), perfil: pa, nomePerfil: pa.cat || ra.rotulo, codigo: s[pa.forma] || "SO",
+L: o(oa.L), cortes: u(oa), furos: ta, dims: wa, kgm: qa && qa.massa ? qa.massa : n(ra.area * 7850), m2m: qa && qa.per ? qa.per : n(ra.perimetro),
+aco: na.tipo === "metal" ? na.metal.aco : (na.aco || "ASTM A572 Gr.50"), massa: ua, area: j(na.area, ra.perimetro * oa.L), soldadaEm: na.metal ? na.metal.soldadaEm || null : null,
+solda: na.metal ? na.metal.solda || null : null, ifc: na.ifc, marcaAtual: na.marca || "", nome: na.metal ? c().nome(na) : (na.tipo === "pilar" ? "Pilar " : "Viga ") + na.id,
+fab: na.metal && na.metal.fab ? JSON.parse(JSON.stringify(na.metal.fab)) : null, curva: na.metal && na.metal.curva ? JSON.parse(JSON.stringify(na.metal.curva)) : null, bocas: !!(na.metal && na.metal.bocas) };
+}
+function w(na) {
+var oa = na.metal, pa = c().pol.uv(oa.contorno).map(function (ua) { return [o(ua[0]), o(ua[1])]; });
+var qa = k(oa.furos).map(function (ua) { var va = { x: o(ua.u), y: o(ua.v), d: j(ua.d, 0), l: j(ua.l, j(ua.d, 0)), db: j(ua.db, 0), tipo: ua.tipo || "padrao" }; if (ua.ang != null) va.ang = j(ua.ang, 0); return va; });
+qa.sort(function (ua, va) { return (ua.x - va.x) || (ua.y - va.y); });
+var ra = k(oa.recortes).map(function (ua) { return c().pol.uv(ua.pts).map(function (va) { return [o(va[0]), o(va[1])]; }); });
+var sa = pa.map(function (ua) { return ua[0]; }), ta = pa.map(function (ua) { return ua[1]; });
+return { id: na.id, kind: "chapa", papel: oa.papel, t: o(oa.t), contorno: pa, furos: qa, recortes: ra, aco: oa.aco, massa: j(na.massa, 0), area: j(na.area, 0),
+L: l(Math.max.apply(null, sa) - Math.min.apply(null, sa)), B: l(Math.max.apply(null, ta) - Math.min.apply(null, ta)), areaLiq: j(oa.dim && oa.dim.areaLiq, 0),
+soldadaEm: oa.soldadaEm || null, solda: oa.solda || null, ifc: na.ifc, marcaAtual: na.marca || "", nome: c().nome(na), borda: oa.borda || "laminada" };
+}
+function x(na) {
+var oa = g(), pa = na.metal; if (!oa) return null;
+var qa = oa.planificar(pa.perfil, pa.L, oa.config); if (!qa.ok) return null;
+var ra = qa.Ld, sa = qa.Lpeca;
+return { id: na.id, kind: "chapa", papel: pa.papel, t: qa.t, contorno: [[0, 0], [ra, 0], [ra, sa], [0, sa]], furos: [], recortes: [], aco: pa.aco, massa: j(na.massa, 0), area: j(na.area, 0),
+L: l(ra), B: l(sa), areaLiq: n(ra * sa / 1e6), soldadaEm: pa.soldadaEm || null, solda: pa.solda || null, ifc: na.ifc, marcaAtual: na.marca || "", nome: c().nome(na), borda: "laminada",
+dobras: qa.dobras, dobrada: { pts: qa.pts, t: qa.t, ri: qa.ri, K: qa.K, kModo: qa.kModo, fonteK: qa.fonteK, conferir: qa.conferir, rot: pa.perfil.rot || "", Ld: ra, abas: qa.abas, avisos: qa.avisos } };
+}
+function y(na) {
+var oa = [], pa = [], qa = [];
+k(na && na.caixas).forEach(function (ra) {
+if (!ra) return;
+if (ra.andaime) return;
+var sa = oa.length;
+z(ra, oa, pa, qa);
+if (ra.acab && i() && i().ehPecaMetal(ra)) { var ta = i().normalizar(ra.acab, i().acoDe(ra)); if (ta) for (var ua = sa; ua < oa.length; ua++) oa[ua].acab = ta; }
+});
+return { pecas: oa, parafusos: pa, avisos: qa };
+}
+function z(na, oa, pa, qa) {
+{
+if (na.tipo === "metal" && na.metal) {
+var ra = na.metal.kind;
+if (ra === "chapa") oa.push(w(na));
+else if (ra === "perfil" && na.metal.perfil && na.metal.perfil.forma === "dobrada") { var sa = x(na); if (sa) oa.push(sa); }
+else if (ra === "perfil") { var ta = v(na); if (ta) oa.push(ta); else qa.push("peça " + na.id + " (" + q(na.metal.papel) + "): perfil não reconhecido — ficou de fora da fabricação (sem marca, sem .nc1)"); }
+else if (ra === "parafuso") pa.push({ id: na.id, papel: na.metal.papel, idP: na.metal.id, Lmm: na.metal.Lmm, classe: na.metal.classe, sistema: na.metal.sistema, arruelas: j(na.metal.arrCabeca, 0) + j(na.metal.arrPorca, 0), porcas: na.metal.soPorca ? j(na.metal.soPorca, 1) : 1 + j(na.metal.porcaNivel, 0), qtd: na.metal.soPorca ? 0 : 1, massa: j(na.massa, 0), lig: na.metal.lig || na.metal.ligMont || "", el: na.elemMetal ? na.elemMetal.el : "", slot: na.elemMetal ? na.elemMetal.slot : "", marcaEl: na.elemMetal ? na.elemMetal.tipo : "" });
+else if (ra === "mecanica") oa.push({ id: na.id, kind: "mec", papel: na.metal.papel, tipoMec: na.metal.tipoMec, D: o(na.metal.D), d: o(na.metal.d), L: o(na.metal.L), aco: na.metal.aco, massa: j(na.massa, 0), area: j(na.area, 0), soldadaEm: na.metal.soldadaEm || null, ifc: na.ifc, marcaAtual: na.marca || "", nome: c().nome(na) });
+} else if (t(na)) { var ua = v(na); if (ua) oa.push(ua); else qa.push("peça " + na.id + " (" + (na.tipo === "pilar" ? "pilar" : "viga") + " de aço): perfil não reconhecido — ficou de fora da fabricação (sem marca, sem .nc1)"); }
+}
+}
+function A(na) { return Math.round(j(na, 0) * 2) / 2; }
+function B(na) {
+var oa = na.perfil.forma, pa = na.dims.h, qa = na.dims.b, ra = na.L, sa = [{ x: false, face: {}, y: {}, ct: [0, 1, 2, 3], sg: [1, 1, 1, 1] }];
+var ta = { x: true, face: { o: "u", u: "o" }, y: { v: pa }, ct: [1, 0, 3, 2], sg: [1, 1, -1, -1] };
+var ua = oa === "tubo-ret", va = { x: true, face: ua ? { v: "h", h: "v" } : {}, y: { o: qa, u: qa }, ct: [1, 0, 3, 2], sg: [-1, -1, 1, 1] };
+var wa = { x: false, face: ua ? { o: "u", u: "o", v: "h", h: "v" } : { o: "u", u: "o" }, y: { o: qa, u: qa, v: pa, h: pa }, ct: [0, 1, 2, 3], sg: [-1, -1, -1, -1] };
+if (oa === "I" || oa === "tubo-ret" || oa === "ret" || oa === "circ" || oa === "tubo-circ") return sa.concat([ta, va, wa]);
+if (oa === "U") return sa.concat([ta]);
+if (oa === "L" && Math.abs(pa - qa) < 0.05) return sa.concat([{ x: true, face: { v: "u", u: "v" }, y: {}, ct: [1, 0, 3, 2], sg: [1, 1, 1, 1], troca: true }]);
+return sa;
+}
+function C(na, oa) {
+var pa = na.L, qa = na.cortes, ra = [qa.almaIni, qa.almaFim, qa.abaIni, qa.abaFim];
+var sa = na.furos.map(function (wa) {
+var xa = oa.x ? pa - wa.x : wa.x, ya = oa.face[wa.face] || wa.face, za = oa.y[wa.face] != null ? oa.y[wa.face] - wa.y : wa.y;
+return ya + A(xa) + "," + A(za) + "," + A(wa.d) + "," + A(wa.l);
+}).sort();
+var ta = oa.ct.map(function (wa, xa) { var ya = ra[oa.troca ? (wa < 2 ? wa + 2 : wa - 2) : wa] * oa.sg[xa]; return Math.round(ya * 10) / 10; });
+var ua = na.fab ? [A(na.fab.externo), A(na.fab.interno), [q(na.fab.ini), q(na.fab.fim)].sort().join("/")].join(",") : "";
+var va = na.curva ? "C" + A(j(na.curva.R, 0) * 1000) + "/" + A(na.curva.ang) : "";
+return ["P", na.nomePerfil, A(pa), ta.join("/"), na.aco, sa.join(";")].join("|") + (ua || va ? "|" + ua + va : "");
+}
+function D(na, oa, pa) {
+var qa = null;
+for (var ra = 0; ra < 2; ra++) for (var sa = 0; sa < 4; sa++) {
+var ta = function (Da) { var Ea = ra ? -Da[0] : Da[0], Fa = Da[1]; for (var Ga = 0; Ga < sa; Ga++) { var Ha = Ea; Ea = -Fa; Fa = Ha; } return [Ea, Fa]; };
+var ua = na.map(ta), va = ua.map(function (Da) { return Da[0]; }), wa = ua.map(function (Da) { return Da[1]; }), xa = Math.min.apply(null, va), ya = Math.min.apply(null, wa);
+var za = ua.map(function (Da) { return A(Da[0] - xa) + "," + A(Da[1] - ya); }).sort();
+var Aa = oa.map(function (Da) { var Ea = ta([Da.x, Da.y]); return A(Ea[0] - xa) + "," + A(Ea[1] - ya) + "," + A(Da.d) + "," + A(Da.l); }).sort();
+var Ba = pa.map(function (Da) { return Da.map(function (Ea) { var Fa = ta(Ea); return A(Fa[0] - xa) + "," + A(Fa[1] - ya); }).sort().join(" "); }).sort();
+var Ca = za.join(" ") + "#" + Aa.join(";") + "#" + Ba.join("/");
+if (qa === null || Ca < qa) qa = Ca;
+}
+return qa;
+}
+function E(na) {
+var oa = 0; na.forEach(function (qa) { oa = Math.max(oa, qa.fim); });
+var pa = [];
+[false, true].forEach(function (qa) { [false, true].forEach(function (ra) {
+var sa = (qa ? na.slice().reverse() : na).map(function (ta) { var ua = (ta.sentido === "cima") !== ra ? "c" : "b"; return A(qa ? oa - ta.x : ta.x) + "/" + A(ta.ang) + ua + "/" + A(ta.ri); }).join(";");
+pa.push(sa);
+}); });
+return pa.sort()[0];
+}
+function F(na) {
+var oa = G(na);
+return na.acab && i() ? oa + "|AC:" + i().chave(na.acab) : oa;
+}
+function G(na) {
+if (na.kind === "perfil") return B(na).map(function (oa) { return C(na, oa); }).sort()[0];
+if (na.kind === "chapa") return ["CH", A(na.t), na.aco, D(na.contorno, na.furos, na.recortes)].join("|") + (na.dobras ? "|D" + E(na.dobras) : "");
+return ["M", na.tipoMec, A(na.D), A(na.d), A(na.L), na.aco].join("|");
+}
+var H = { perfil: "P", chapa: "CH", mec: "M" };
+function I(na, oa) {
+oa = oa || {};
+var pa = y(na), qa = {}, ra = [];
+pa.pecas.forEach(function (Ea) { var Fa = F(Ea); Ea.assin = Fa; if (!qa[Fa]) { qa[Fa] = { assin: Fa, kind: Ea.kind, ids: [], rep: Ea }; ra.push(Fa); } qa[Fa].ids.push(Ea.id); });
+var sa = { perfil: 0, chapa: 1, mec: 2 };
+ra.sort(function (Ea, Fa) {
+var Ga = qa[Ea], Ha = qa[Fa];
+if (sa[Ga.kind] !== sa[Ha.kind]) return sa[Ga.kind] - sa[Ha.kind];
+var Ia = Ga.kind === "perfil" ? Ga.rep.nomePerfil : (Ga.kind === "chapa" ? ("000000" + Math.round(Ga.rep.t * 10)).slice(-6) : Ga.rep.tipoMec), Ja = Ha.kind === "perfil" ? Ha.rep.nomePerfil : (Ha.kind === "chapa" ? ("000000" + Math.round(Ha.rep.t * 10)).slice(-6) : Ha.rep.tipoMec);
+if (Ia !== Ja) return Ia < Ja ? -1 : 1;
+var Ka = j(Ga.rep.L, 0) * (Ga.rep.B || 1), La = j(Ha.rep.L, 0) * (Ha.rep.B || 1);
+if (Ka !== La) return La - Ka;
+return Ea < Fa ? -1 : Ea > Fa ? 1 : 0;
+});
+var ta = { perfil: 0, chapa: 0, mec: 0 }, ua = {}, va = [];
+ra.forEach(function (Ea) {
+var Fa = qa[Ea]; ta[Fa.kind]++; Fa.marca = (oa.prefixos && oa.prefixos[Fa.kind] || H[Fa.kind]) + ta[Fa.kind];
+Fa.ids.forEach(function (Ga) { ua[Ga] = Fa.marca; });
+va.push(Fa);
+});
+var wa = {}; pa.pecas.forEach(function (Ea) { wa[Ea.id] = Ea; });
+function xa(Ea, Fa) { if (!Ea || Fa > 20) return Ea; var Ga = Ea.soldadaEm; return Ga != null && wa[Ga] ? xa(wa[Ga], Fa + 1) : Ea; }
+var ya = {}, za = [];
+pa.pecas.forEach(function (Ea) { var Fa = xa(Ea, 0); if (!ya[Fa.id]) { ya[Fa.id] = { principal: Fa.id, ids: [] }; za.push(Fa.id); } ya[Fa.id].ids.push(Ea.id); });
+var Aa = {}, Ba = [];
+za.forEach(function (Ea) {
+var Fa = ya[Ea], Ga = Fa.ids.filter(function (Ja) { return Ja !== Ea; }).map(function (Ja) { return ua[Ja]; }).sort();
+var Ha = ua[Ea] + "<" + Ga.join(",");
+if (!Aa[Ha]) { Aa[Ha] = { assin: Ha, principal: ua[Ea], partes: Ga, conjuntos: [], massa: 0 }; Ba.push(Ha); }
+var Ia = 0; Fa.ids.forEach(function (Ja) { Ia += j(wa[Ja].massa, 0); });
+Aa[Ha].massa = Ia; Aa[Ha].conjuntos.push({ principal: Ea, ids: Fa.ids });
+});
+Ba.sort(function (Ea, Fa) { return Ea < Fa ? -1 : Ea > Fa ? 1 : 0; });
+var Ca = {}, Da = [];
+Ba.forEach(function (Ea, Fa) {
+var Ga = Aa[Ea]; Ga.marca = "A" + (Fa + 1);
+Ga.conjuntos.forEach(function (Ha) { Ha.ids.forEach(function (Ia) { Ca[Ia] = Ga.marca; }); });
+Da.push(Ga);
+});
+return { grupos: va, marcaDe: ua, conjuntos: Da, conjuntoDe: Ca, pecas: pa.pecas, parafusos: pa.parafusos, avisos: pa.avisos };
+}
+function J(na) {
+var oa = I(na), pa = {};
+Object.keys(oa.marcaDe).forEach(function (qa) { pa[qa] = oa.marcaDe[qa]; });
+return Object.keys(pa).length ? { op: "marcar", marcas: pa } : null;
+}
+function K(na) { return "  " + na; }
+function L(na) { var oa = p(na); while (oa.length < 10) oa = " " + oa; return oa; }
+function M(na, oa, pa, qa) { return "  " + na + L(oa) + " " + L(pa) + (qa || ""); }
+function N(na, oa) {
+oa = oa || {};
+var pa = [], qa = oa.marca || na.marcaAtual || ("ID" + na.id), ra = Math.max(1, Math.round(j(oa.qtd, 1)));
+pa.push("ST");
+pa.push("** " + qa + ".nc1 — NativBIM (DSTV NC1, 7ª ed. jul/1998)".replace(/[^\x20-\x7e]/g, function (ya) { return { "ç": "c", "Ç": "C", "—": "-", "ª": "a" }[ya] || "?"; }));
+pa.push(K(oa.pedido || "1")); pa.push(K(oa.desenho || qa)); pa.push(K(oa.fase || "1")); pa.push(K(qa));
+pa.push(K(O(na.aco || "")));
+pa.push(K(ra));
+if (na.kind === "chapa") {
+pa.push(K("PL" + l(na.t) + "*" + Math.round(na.B))); pa.push(K("B"));
+[na.L, na.B, na.t, na.t, na.t, 0].forEach(function (ya) { pa.push(K(p(ya))); });
+pa.push(K(p(7850 * na.t / 1000 * na.B / 1000))); pa.push(K(p(2 * (na.B + na.t) / 1000)));
+[0, 0, 0, 0].forEach(function (ya) { pa.push(K(p(ya))); });
+} else {
+var sa = na.dims, ta = na.cortes;
+pa.push(K(O(na.nomePerfil))); pa.push(K(na.codigo));
+[na.L, sa.h, sa.b, sa.tf, sa.tw, sa.r].forEach(function (ya) { pa.push(K(p(ya))); });
+pa.push(K(p(na.kgm))); pa.push(K(p(na.m2m)));
+[ta.almaIni, ta.almaFim, ta.abaIni, ta.abaFim].forEach(function (ya) { pa.push(K(p(ya))); });
+}
+pa.push(K(O(oa.texto1 || na.papel || ""))); pa.push(K(O(oa.texto2 || ""))); pa.push(K(O(oa.texto3 || ""))); pa.push(K(O(oa.texto4 || "")));
+var ua = na.kind === "chapa" ? [{ face: "v", poli: na.contorno }] : Q(na);
+if (ua.length) {
+pa.push("AK");
+ua.forEach(function (ya) {
+var za = P(ya.poli);
+za.concat([za[0]]).forEach(function (Aa) { pa.push(M(ya.face, Aa[0], Aa[1], " " + L(0))); });
+});
+}
+if (na.kind === "chapa" && na.recortes.length) {
+pa.push("IK");
+na.recortes.forEach(function (ya) { var za = P(ya); za.concat([za[0]]).forEach(function (Aa) { pa.push(M("v", Aa[0], Aa[1], " " + L(0))); }); });
+}
+var va = na.kind === "chapa" ? na.furos.map(function (ya) { var za = JSON.parse(JSON.stringify(ya)); za.face = "v"; return za; }) : na.furos;
+if (va.length) {
+pa.push("BO");
+va.forEach(function (ya) {
+var za = " " + L(ya.d) + " " + L(0);
+if (j(ya.l, ya.d) > j(ya.d, 0) + 0.05) za += "l" + L(j(ya.l, 0) - j(ya.d, 0)) + " " + L(0) + " " + L(j(ya.ang, 0));
+pa.push(M(ya.face, ya.x, ya.y, za));
+});
+}
+pa.push("SI");
+var wa = na.kind === "chapa" ? Math.min(30, na.L / 4) : Math.min(100, na.L / 4), xa = na.kind === "chapa" ? Math.min(20, na.B / 4) : (na.dims ? na.dims.h / 2 : 20);
+pa.push(M("v", wa, xa, " " + L(0) + " 10 " + O(qa)));
+pa.push("EN");
+return pa.join("\r\n") + "\r\n";
+}
+function O(na) { return q(na).normalize ? q(na).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e]/g, "?") : q(na).replace(/[^\x20-\x7e]/g, "?"); }
+function P(na) {
+var oa = [];
+na.forEach(function (pa) { var qa = [m(pa[0]), m(pa[1])]; if (!oa.length || Math.abs(oa[oa.length - 1][0] - qa[0]) > 0.005 || Math.abs(oa[oa.length - 1][1] - qa[1]) > 0.005) oa.push(qa); });
+while (oa.length > 1 && Math.abs(oa[0][0] - oa[oa.length - 1][0]) < 0.005 && Math.abs(oa[0][1] - oa[oa.length - 1][1]) < 0.005) oa.pop();
+return oa;
+}
+function Q(na) {
+var oa = na.dims, pa = na.cortes, qa = function (ua) { return Math.tan(j(ua, 0) * Math.PI / 180); }, ra = na.L, sa = [];
+var ta = c().faces(na.perfil);
+ta.forEach(function (ua) {
+var va = o(ua.larg), wa = o(ua.y0), xa = o(ua.meio);
+function ya(za, Aa) {
+var Ba = ua.eixoY === "b" ? { a: xa, b: za + wa } : { a: za + wa, b: xa };
+return (Aa ? ra + qa(pa.almaFim) * Ba.b + qa(pa.abaFim) * Ba.a : qa(pa.almaIni) * Ba.b + qa(pa.abaIni) * Ba.a);
+}
+sa.push({ face: ua.face, poli: [[ya(0, false), 0], [ya(0, true), 0], [ya(va, true), va], [ya(va, false), va]] });
+});
+void oa;
+return sa;
+}
+var R = ["pedido", "desenho", "fase", "peca", "aco", "quantidade", "perfil", "codigo", "comprimento", "altura", "larguraAba", "espAba", "espAlma", "raio", "kgm", "m2m",
+"corteAlmaIni", "corteAlmaFim", "corteAbaIni", "corteAbaFim", "texto1", "texto2", "texto3", "texto4"];
+function S(na) {
+var oa = q(na).split(/\r?\n/), pa = null, qa = [], ra = {}, sa = [], ta = [];
+oa.forEach(function (va, wa) {
+if (/^\*\*/.test(va)) return;
+if (pa === "ST" && /^\s/.test(va)) { qa.push(va.trim()); return; }
+if (!va.trim()) return;
+var xa = /^([A-Z]{2})\s*$/.exec(va);
+if (xa) { pa = xa[1]; if (pa !== "ST" && pa !== "EN") { ra[pa] = ra[pa] || []; ta.push(pa); } return; }
+if (!/^\s/.test(va)) { sa.push("linha " + (wa + 1) + ": fora de bloco: " + va); return; }
+if (pa === "ST") { qa.push(va.trim()); return; }
+if (!pa || pa === "EN") { sa.push("linha " + (wa + 1) + ": dado depois do EN"); return; }
+var ya = va.trim().split(/\s+/), za = ya.shift();
+if (!/^[ouvh]$/.test(za)) { sa.push("linha " + (wa + 1) + ": face inválida " + za); return; }
+var Aa = [], Ba = [];
+ya.forEach(function (Da) { var Ea = /^(-?\d+(?:\.\d+)?)([a-z]?)$/.exec(Da); if (Ea) { Aa.push(Number(Ea[1])); Ba.push(Ea[2]); } else Aa.push(Da); });
+var Ca = { face: za, x: Aa[0], y: Aa[1] };
+if (pa === "BO") { Ca.d = Aa[2]; Ca.prof = Aa[3]; if (Ba[3] === "l") { Ca.oblongo = { ext: Aa[4], larg: Aa[5], ang: Aa[6] }; } }
+else if (pa === "AK" || pa === "IK") Ca.raio = Aa[2];
+else if (pa === "SI") { Ca.ang = Aa[2]; Ca.alt = Aa[3]; Ca.texto = ya.slice(4).join(" "); }
+ra[pa].push(Ca);
+});
+var ua = {};
+R.forEach(function (va, wa) { var xa = qa[wa]; ua[va] = xa == null ? null : (/^(comprimento|altura|larguraAba|espAba|espAlma|raio|kgm|m2m|corte)/.test(va) || va === "quantidade" ? Number(xa) : xa); });
+if (qa.length < 24) sa.push("cabeçalho ST com " + qa.length + " linhas (são 24)");
+if (!/\bEN\s*$/m.test(q(na))) sa.push("sem o bloco EN");
+["AK", "IK"].forEach(function (va) {
+var wa = {}; k(ra[va]).forEach(function (xa) { (wa[xa.face] = wa[xa.face] || []).push(xa); });
+Object.keys(wa).forEach(function (xa) {
+var ya = wa[xa]; if (ya.length < 4) { sa.push(va + " face " + xa + ": contorno com menos de 3 pontos"); return; }
+});
+});
+return { ok: !sa.length, cabecalho: ua, blocos: ra, ordem: ta, erros: sa };
+}
+var T = { I: 1, U: 1, L: 1, M: 1, RO: 1, RU: 1, B: 1 };
+function U(na) { return typeof na === "number" && isFinite(na) && na > 0; }
+function V(na, oa) {
+oa = oa || {};
+var pa = oa.marca || na.marcaAtual || ("ID" + na.id), qa = [], ra = "marca " + pa + ": ";
+function sa(Fa) { qa.push(ra + Fa + " — .nc1 NÃO gerado"); return { ok: false, texto: null, avisos: qa, marca: pa }; }
+if (!na || (na.kind !== "perfil" && na.kind !== "chapa")) return sa("peça sem forma de perfil ou chapa");
+if (!U(na.L)) return sa("comprimento ausente ou inválido");
+var ta, ua = {}; Object.keys(na).forEach(function (Fa) { ua[Fa] = na[Fa]; });
+if (na.kind === "perfil") {
+var va = na.dims || {};
+if (!T[na.codigo]) return sa("perfil \"" + q(na.nomePerfil) + "\" sem código DSTV reconhecido (I, U, L, M, RO, RU ou B)");
+if (!q(na.nomePerfil).trim()) return sa("perfil sem nome");
+var wa = na.codigo === "I" || na.codigo === "U" || na.codigo === "L" || na.codigo === "M" ? ["h", "b", "tf", "tw"] : (na.codigo === "RO" ? ["h", "tf"] : (na.codigo === "RU" ? ["h"] : ["h", "b"]));
+var xa = wa.filter(function (Fa) { return !U(va[Fa]); });
+if (xa.length) return sa("perfil \"" + q(na.nomePerfil) + "\" sem a dimensão da seção (" + xa.join(", ") + ")");
+if (!U(na.kgm)) return sa("perfil \"" + q(na.nomePerfil) + "\" sem massa por metro");
+ta = { x0: -0.5, x1: na.L + 0.5, y0: -0.5, y1: Math.max(va.h || 0, va.b || 0) + 0.5 };
+} else {
+var ya = k(na.contorno);
+if (ya.length < 3 || P(ya).length < 3) return sa("contorno da chapa com menos de 3 pontos");
+if (!U(na.t)) return sa("chapa sem espessura");
+if (!U(na.B)) return sa("chapa sem largura");
+var za = ya.map(function (Fa) { return Fa[0]; }), Aa = ya.map(function (Fa) { return Fa[1]; });
+ta = { x0: Math.min.apply(null, za) - 0.5, x1: Math.max.apply(null, za) + 0.5, y0: Math.min.apply(null, Aa) - 0.5, y1: Math.max.apply(null, Aa) + 0.5 };
+for (var Ba = 0; Ba < ya.length; Ba++) if (!isFinite(ya[Ba][0]) || !isFinite(ya[Ba][1])) return sa("contorno com coordenada inválida");
+}
+var Ca = [];
+k(na.furos).forEach(function (Fa, Ga) {
+var Ha = Ga + 1;
+if (!U(Fa.d)) { qa.push(ra + "furo " + Ha + " sem diâmetro — fora do BO"); return; }
+if (!isFinite(Fa.x) || !isFinite(Fa.y)) { qa.push(ra + "furo " + Ha + " sem posição — fora do BO"); return; }
+if (Fa.x < ta.x0 || Fa.x > ta.x1 || (na.kind === "chapa" && (Fa.y < ta.y0 || Fa.y > ta.y1))) { qa.push(ra + "furo " + Ha + " (x " + p(Fa.x) + ", y " + p(Fa.y) + ") fora da peça — fora do BO"); return; }
+Ca.push(Fa);
+});
+ua.furos = Ca;
+if (Ca.some(function (Fa) { return j(Fa.l, Fa.d) > j(Fa.d, 0) + 0.05; })) qa.push(ra + "furo oblongo gravado em BO com \"l\" (valor de partida; conferir no pós-processador)");
+var Da = N(ua, oa), Ea = S(Da);
+if (!Ea.ok) return sa("o arquivo escrito não passou na releitura (" + Ea.erros[0] + ")");
+if (Ea.cabecalho.codigo !== (na.kind === "chapa" ? "B" : na.codigo) || (Ea.blocos.BO || []).length !== Ca.length || (na.kind === "chapa" && (Ea.blocos.IK || []).length !== k(na.recortes).reduce(function (Fa, Ga) { return Fa + P(Ga).length + 1; }, 0))) return sa("releitura divergente do que foi pedido");
+return { ok: true, texto: Da, avisos: qa, marca: pa };
+}
+function W(na) { var oa = Math.round(j(na, 0) * 1e4) / 1e4; return String(Math.abs(oa) < 1e-9 ? 0 : oa); }
+function X() { this.e = []; this.ext = [Infinity, Infinity, -Infinity, -Infinity]; }
+X.prototype.pt = function (na, oa) { if (na < this.ext[0]) this.ext[0] = na; if (oa < this.ext[1]) this.ext[1] = oa; if (na > this.ext[2]) this.ext[2] = na; if (oa > this.ext[3]) this.ext[3] = oa; };
+X.prototype.poli = function (na, oa, pa) {
+var qa = this, ra = ["0", "POLYLINE", "8", na, "66", "1", "10", "0", "20", "0", "30", "0", "70", "1"];
+oa.forEach(function (sa, ta) { qa.pt(sa[0], sa[1]); ra.push("0", "VERTEX", "8", na, "10", W(sa[0]), "20", W(sa[1]), "30", "0"); if (pa && pa[ta]) ra.push("42", W(pa[ta])); });
+ra.push("0", "SEQEND", "8", na);
+this.e.push(ra.join("\n"));
+};
+X.prototype.linha = function (na, oa, pa) { this.pt(oa[0], oa[1]); this.pt(pa[0], pa[1]); this.e.push(["0", "LINE", "8", na, "10", W(oa[0]), "20", W(oa[1]), "30", "0", "11", W(pa[0]), "21", W(pa[1]), "31", "0"].join("\n")); };
+X.prototype.circulo = function (na, oa, pa, qa) { this.pt(oa - qa, pa - qa); this.pt(oa + qa, pa + qa); this.e.push(["0", "CIRCLE", "8", na, "10", W(oa), "20", W(pa), "30", "0", "40", W(qa)].join("\n")); };
+X.prototype.texto = function (na, oa, pa, qa, ra) { this.e.push(["0", "TEXT", "8", na, "10", W(oa), "20", W(pa), "30", "0", "40", W(qa), "1", O(ra)].join("\n")); };
+X.prototype.escrever = function (na) {
+var oa = this.ext[0] === Infinity ? [0, 0, 0, 0] : this.ext;
+var pa = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSBASE", "10", "0", "20", "0", "30", "0",
+"9", "$EXTMIN", "10", W(oa[0]), "20", W(oa[1]), "30", "0", "9", "$EXTMAX", "10", W(oa[2]), "20", W(oa[3]), "30", "0", "0", "ENDSEC"];
+var qa = ["0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", String(na.length)];
+na.forEach(function (ra) { qa.push("0", "LAYER", "2", ra[0], "70", "0", "62", String(ra[1]), "6", "CONTINUOUS"); });
+qa.push("0", "ENDTAB", "0", "ENDSEC");
+return pa.concat(qa).concat(["0", "SECTION", "2", "ENTITIES"]).join("\n") + "\n" + this.e.join("\n") + "\n0\nENDSEC\n0\nEOF\n";
+};
+var Y = [["CUT_OUTSIDE", 7], ["CUT_INSIDE", 1], ["ETCH", 3], ["CHAPA_PADRAO", 8], ["BEND", 5], ["BEND_TEXT", 3]];
+function Z(na) {
+var oa = j(na.d, 0), pa = j(na.l, oa), qa = oa / 2, ra = (pa - oa) / 2, sa = j(na.ang, 0) * Math.PI / 180, ta = Math.cos(sa), ua = Math.sin(sa);
+var va = [[ra, -qa], [ra, qa], [-ra, qa], [-ra, -qa]].map(function (wa) { return [na.x + wa[0] * ta - wa[1] * ua, na.y + wa[0] * ua + wa[1] * ta]; });
+return { pts: va, bulges: [1, 0, 1, 0] };
+}
+function _(na, oa, pa, qa, ra, sa) {
+function ta(va) { var wa = va[0], xa = va[1]; if (ra) { var ya = wa; wa = -xa; xa = ya; } return [wa + pa, xa + qa]; }
+na.poli("CUT_OUTSIDE", P(oa.contorno).map(ta));
+oa.furos.forEach(function (va) {
+if (j(va.l, va.d) > j(va.d, 0) + 0.05) { var wa = Z(va); na.poli("CUT_INSIDE", wa.pts.map(ta), wa.bulges); }
+else { var xa = ta([va.x, va.y]); na.circulo("CUT_INSIDE", xa[0], xa[1], j(va.d, 0) / 2); }
+});
+oa.recortes.forEach(function (va) { na.poli("CUT_INSIDE", P(va).map(ta)); });
+if (oa.dobras && oa.dobras.length && g()) g().dxfDobras(na, { dobras: oa.dobras }, ta, oa.B);
+var ua = ta([Math.min(15, oa.L / 5), Math.min(10, oa.B / 5)]);
+na.texto("ETCH", ua[0], ua[1], Math.max(4, Math.min(10, Math.min(oa.L, oa.B) / 8)), sa || oa.marcaAtual || ("ID" + oa.id));
+}
+function $(na, oa) { var pa = new X(); _(pa, na, 0, 0, false, oa); return pa.escrever(na.dobras && na.dobras.length ? Y.slice(0, 3).concat(Y.slice(4)) : Y.slice(0, 3)); }
+function aa(na, oa) {
+oa = oa || {};
+var pa = h(); if (!pa) return { chapas: 0, pecas: 0, fora: na.map(function (Da) { return Da.marca; }), aproveitamento: 0, chapaPadrao: [0, 0], texto: "", compra: [] };
+var qa = { chapas: oa.chapas || (oa.L || oa.B ? [[j(oa.B, 1200), j(oa.L, 3000)]] : null), folga: oa.folga, borda: oa.borda };
+var ra = {};
+var sa = na.map(function (Da) { var Ea = Da.p; ra[Da.marca] = Ea; return { marca: Da.marca, w: Ea.L, h: Ea.B, qtd: Da.qtd, area: j(Ea.areaLiq, 0) > 0 ? Ea.areaLiq * 1e6 : Ea.L * Ea.B, t: Ea.t, aco: Ea.aco }; });
+var ta = pa.nestingChapas(sa, qa), ua = new X(), va = 0, wa = 0, xa = 0, ya = [], za = 0, Aa = 0, Ba = [];
+ta.grupos.forEach(function (Da) {
+Da.chapas.forEach(function (Ea) {
+ua.poli("CHAPA_PADRAO", [[va, 0], [va + Ea.W, 0], [va + Ea.W, Ea.H], [va, Ea.H]]);
+Ea.pecas.forEach(function (Fa) {
+var Ga = ra[Fa.marca], Ha = Ga.contorno.map(function (La) { return La[0]; }), Ia = Ga.contorno.map(function (La) { return La[1]; }), Ja = Math.min.apply(null, Ha), Ka = Math.min.apply(null, Ia);
+if (Fa.girada) _(ua, Ga, va + Fa.x + Math.max.apply(null, Ia), Fa.y - Ja, true, Fa.marca);
+else _(ua, Ga, va + Fa.x - Ja, Fa.y - Ka, false, Fa.marca);
+xa++;
+});
+va += Ea.W + 200; wa++;
+});
+ya = ya.concat(Da.fora.map(function (Ea) { return Ea.marca; }));
+za += Da.areaChapasM2; Aa += Da.areaPecasM2; Ba = Ba.concat(Da.compra);
+});
+var Ca = ta.config.chapas[0];
+return { chapas: wa, pecas: xa, fora: ya, aproveitamento: za ? l(100 * Aa / za) : 0, chapaPadrao: [Ca[1], Ca[0]], compra: Ba, detalhe: ta, texto: ua.escrever(Y) };
+}
+function ba(na) {
+if (na.kind === "perfil") return na.nomePerfil + " × " + Math.round(na.L) + " mm";
+if (na.kind === "chapa" && na.dobras) return "Chapa dobrada #" + r(na.t, 1) + (na.dobrada && na.dobrada.rot ? " " + na.dobrada.rot : "") + " — planificada " + Math.round(na.L) + " × " + Math.round(na.B) + " mm (" + na.dobras.length + " dobra" + (na.dobras.length > 1 ? "s" : "") + ")";
+if (na.kind === "chapa") return "Chapa #" + r(na.t, 1) + " × " + Math.round(na.L) + " × " + Math.round(na.B) + " mm";
+return na.papel + " Ø" + r(na.D, 1) + (na.d ? "/Ø" + r(na.d, 1) : "") + " × " + Math.round(na.L) + " mm";
+}
+function ca(na, oa) {
+var pa = oa || I(na), qa = {}; pa.pecas.forEach(function (Da) { qa[Da.id] = Da; });
+var ra = f();
+function sa(Da) {
+if (ra && ra.pesoDe) { var Ea = ra.pesoDe({ tipo: Da.ifc || "IFCPLATE", nome: Da.nome, qto: { massa: Da.massa } }, {}); if (Ea && Ea.ok) return Ea.kg; }
+return j(Da.massa, 0);
+}
+var ta = pa.grupos.map(function (Da) {
+var Ea = Da.rep, Fa = sa(Ea), Ga = j(Ea.area, 0);
+return { marca: Da.marca, tipo: Ea.kind === "perfil" ? "Perfil" : (Ea.kind === "chapa" ? "Chapa" : "Mecânica"), papel: Ea.papel, descricao: ba(Ea), perfil: Ea.kind === "perfil" ? Ea.nomePerfil : (Ea.kind === "chapa" ? "Chapa " + r(Ea.t, 1) + " mm" : Ea.tipoMec),
+comprimento: Math.round(j(Ea.L, 0)), quantidade: Da.ids.length, aco: Ea.aco, pesoUnit: m(Fa), pesoTotal: m(Fa * Da.ids.length), pinturaUnit: n(Ga), pinturaTotal: n(Ga * Da.ids.length), furos: k(Ea.furos).length, conjunto: pa.conjuntoDe[Da.ids[0]] || "",
+acabamento: Ea.acab && i() ? i().tipoNome(Ea.acab.tipo) : "", cor: Ea.acab && i() ? i().corCodigo(Ea.acab) : "" };
+});
+var ua = pa.conjuntos.map(function (Da) {
+var Ea = Da.conjuntos[0], Fa = 0, Ga = 0;
+Ea.ids.forEach(function (Ia) { Fa += sa(qa[Ia]); Ga += j(qa[Ia].area, 0); });
+var Ha = {}; Da.partes.forEach(function (Ia) { Ha[Ia] = (Ha[Ia] || 0) + 1; });
+return { marca: Da.marca, principal: Da.principal, descricao: ba(qa[Ea.principal]), partes: Object.keys(Ha).sort().map(function (Ia) { return Ha[Ia] + "× " + Ia; }).join(", "), quantidade: Da.conjuntos.length,
+pesoUnit: m(Fa), pesoTotal: m(Fa * Da.conjuntos.length), pinturaTotal: n(Ga * Da.conjuntos.length), ids: Da.conjuntos.map(function (Ia) { return Ia.principal; }) };
+});
+var va = {};
+pa.parafusos.forEach(function (Da) {
+var Ea = Da.papel + "|" + Da.idP + "|" + Da.Lmm + "|" + Da.classe;
+if (!va[Ea]) va[Ea] = { tipo: Da.papel, diametro: Da.idP, comprimento: Da.Lmm, classe: Da.classe, norma: ((d() && d().CLASSES[Da.classe]) || {}).norma || Da.classe, quantidade: 0, porcas: 0, arruelas: 0, pesoTotal: 0 };
+va[Ea].quantidade += Da.qtd == null ? 1 : Da.qtd; va[Ea].porcas += Da.porcas; va[Ea].arruelas += Da.arruelas; va[Ea].pesoTotal += Da.massa;
+});
+pa.pecas.filter(function (Da) { return Da.papel === "Tirante"; }).forEach(function (Da) {
+var Ea = Math.round(Da.dims.h * 10) / 10, Fa = "Tirante|" + Ea;
+if (!va[Fa]) va[Fa] = { tipo: "Porca e arruela do tirante", diametro: "Ø" + r(Ea, 1) + " mm", comprimento: "", classe: "", norma: "2 porcas e 2 arruelas por ponta (valor de partida)", quantidade: 0, porcas: 0, arruelas: 0, pesoTotal: 0 };
+va[Fa].porcas += 4; va[Fa].arruelas += 4;
+});
+var wa = Object.keys(va).sort().map(function (Da) { var Ea = va[Da]; Ea.pesoTotal = m(Ea.pesoTotal); return Ea; });
+var xa = {};
+pa.pecas.filter(function (Da) { return Da.kind === "chapa"; }).forEach(function (Da) {
+var Ea = ("000000" + Math.round(Da.t * 10)).slice(-6) + "|" + Da.aco;
+if (!xa[Ea]) xa[Ea] = { espessura: Da.t, aco: Da.aco, pecas: 0, area: 0, peso: 0, marcas: [] };
+xa[Ea].pecas++; xa[Ea].area += j(Da.areaLiq, 0) > 0 ? Da.areaLiq : Da.L * Da.B / 1e6; xa[Ea].peso += sa(Da);
+var Fa = pa.marcaDe[Da.id]; if (xa[Ea].marcas.indexOf(Fa) < 0) xa[Ea].marcas.push(Fa);
+});
+var ya = Object.keys(xa).sort().map(function (Da) { var Ea = xa[Da]; Ea.area = n(Ea.area); Ea.peso = m(Ea.peso); Ea.marcas = Ea.marcas.sort().join(", "); return Ea; });
+var za = {};
+pa.pecas.forEach(function (Da) { var Ea = (Da.kind === "perfil" ? "Perfis" : (Da.kind === "chapa" ? "Chapas" : "Peças mecânicas")) + " — " + Da.aco; za[Ea] = za[Ea] || { material: Ea, peso: 0, pecas: 0, pintura: 0 }; za[Ea].peso += sa(Da); za[Ea].pecas++; za[Ea].pintura += j(Da.area, 0); });
+var Aa = 0; pa.parafusos.forEach(function (Da) { Aa += Da.massa; });
+if (pa.parafusos.length) za.par = { material: "Parafusos, porcas e arruelas (massa pela geometria — estimada)", peso: Aa, pecas: pa.parafusos.length, pintura: 0 };
+var Ba = Object.keys(za).sort().map(function (Da) { var Ea = za[Da]; Ea.peso = m(Ea.peso); Ea.pintura = n(Ea.pintura); return Ea; });
+var Ca = { peso: 0, pecas: 0, pintura: 0, parafusos: pa.parafusos.length };
+Ba.forEach(function (Da) { Ca.peso += Da.peso; Ca.pintura += Da.pintura; if (Da !== za.par) Ca.pecas += Da.pecas; });
+Ca.peso = m(Ca.peso); Ca.pintura = n(Ca.pintura); Ca.kN = m(Ca.peso * 9.80665 / 1000);
+return { pecas: ta, conjuntos: ua, parafusos: wa, chapas: ya, resumo: Ba, totais: Ca, numeracao: pa };
+}
+function da(na, oa, pa) {
+pa = pa || {};
+var qa = new oa.Workbook(); qa.creator = "OrçaPRO"; qa.created = pa.data ? new Date(pa.data) : new Date(0);
+function ra(ua, va, wa, xa) {
+var ya = qa.addWorksheet(ua);
+ya.columns = va.map(function (Aa) { return { header: Aa[1], key: Aa[0], width: Aa[2] || 14 }; });
+wa.forEach(function (Aa) { ya.addRow(Aa); });
+ya.getRow(1).font = { bold: true }; ya.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFDDE5EE" } };
+ya.views = [{ state: "frozen", ySplit: 1 }];
+if (xa) { var za = ya.addRow(xa); za.font = { bold: true }; }
+va.forEach(function (Aa, Ba) { if (Aa[3]) ya.getColumn(Ba + 1).numFmt = Aa[3]; });
+return ya;
+}
+var sa = 0; na.pecas.forEach(function (ua) { sa += ua.pesoTotal; });
+ra("Peças", [["marca", "Marca", 8], ["tipo", "Tipo", 10], ["papel", "Função", 24], ["perfil", "Perfil / chapa", 22], ["comprimento", "Comprimento (mm)", 16, "0"], ["quantidade", "Qtd", 6, "0"], ["aco", "Aço", 18],
+["pesoUnit", "Peso unit. (kg)", 14, "#,##0.00"], ["pesoTotal", "Peso total (kg)", 14, "#,##0.00"], ["pinturaUnit", "Pintura unit. (m²)", 16, "#,##0.000"], ["pinturaTotal", "Pintura total (m²)", 16, "#,##0.000"], ["furos", "Furos", 7], ["conjunto", "Conjunto", 10], ["acabamento", "Acabamento", 24], ["cor", "Cor (RAL)", 14]],
+na.pecas, { marca: "TOTAL", pesoTotal: m(sa), pinturaTotal: n(na.pecas.reduce(function (ua, va) { return ua + va.pinturaTotal; }, 0)) });
+ra("Conjuntos", [["marca", "Conjunto", 10], ["principal", "Peça principal", 14], ["descricao", "Descrição", 30], ["partes", "Partes soldadas", 34], ["quantidade", "Qtd", 6, "0"], ["pesoUnit", "Peso unit. (kg)", 14, "#,##0.00"], ["pesoTotal", "Peso total (kg)", 14, "#,##0.00"], ["pinturaTotal", "Pintura (m²)", 14, "#,##0.000"]],
+na.conjuntos.map(function (ua) { var va = {}; Object.keys(ua).forEach(function (wa) { if (wa !== "ids") va[wa] = ua[wa]; }); return va; }), { marca: "TOTAL", pesoTotal: m(na.conjuntos.reduce(function (ua, va) { return ua + va.pesoTotal; }, 0)) });
+ra("Parafusos", [["tipo", "Tipo", 22], ["diametro", "Diâmetro", 10], ["comprimento", "Comprimento (mm)", 16], ["classe", "Classe", 10], ["norma", "Norma", 36], ["quantidade", "Qtd", 7, "0"], ["porcas", "Porcas", 8, "0"], ["arruelas", "Arruelas", 9, "0"], ["pesoTotal", "Peso (kg, estimado)", 16, "#,##0.00"]],
+na.parafusos, { tipo: "TOTAL", quantidade: na.parafusos.reduce(function (ua, va) { return ua + va.quantidade; }, 0), porcas: na.parafusos.reduce(function (ua, va) { return ua + va.porcas; }, 0), arruelas: na.parafusos.reduce(function (ua, va) { return ua + va.arruelas; }, 0) });
+ra("Chapas", [["espessura", "Espessura (mm)", 14, "0.0"], ["aco", "Aço", 16], ["pecas", "Peças", 8, "0"], ["area", "Área líquida (m²)", 16, "#,##0.000"], ["peso", "Peso (kg)", 12, "#,##0.00"], ["marcas", "Marcas", 40]], na.chapas,
+{ aco: "TOTAL", pecas: na.chapas.reduce(function (ua, va) { return ua + va.pecas; }, 0), area: n(na.chapas.reduce(function (ua, va) { return ua + va.area; }, 0)), peso: m(na.chapas.reduce(function (ua, va) { return ua + va.peso; }, 0)) });
+ra("Resumo", [["material", "Material", 50], ["pecas", "Peças", 8, "0"], ["peso", "Peso (kg)", 14, "#,##0.00"], ["pintura", "Pintura (m²)", 14, "#,##0.000"]], na.resumo, { material: "TOTAL (" + r(na.totais.kN) + " kN)", pecas: na.totais.pecas, peso: na.totais.peso, pintura: na.totais.pintura });
+var ta = qa.addWorksheet("Leia-me");
+["NativBIM — Metálica & Mecânica: listas de fabricação.", "Modelagem, detalhamento e fabricação — NÃO é cálculo estrutural: perfis, parafusos e chapas de partida devem ser conferidos pelo projeto estrutural.",
+"Peso das peças = geometria modelada × 7 850 kg/m³ (furos descontados). Parafusos: massa estimada pela geometria.",
+"Distâncias de furo conferidas pela ABNT NBR 8800:2008 (6.3.9 a 6.3.12); valores marcados \"de partida\" estão na tela \"De onde vem cada número\"."].forEach(function (ua) { ta.addRow([ua]); });
+ta.getColumn(1).width = 140;
+return qa;
+}
+function ea(na) { return q(na).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function fa(na, oa, pa, qa) { var ra = Math.max(na / pa, oa / qa); var sa = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200]; for (var ta = 0; ta < sa.length; ta++) if (sa[ta] >= ra) return sa[ta]; return Math.ceil(ra / 100) * 100; }
+function ga(na, oa, pa) {
+var qa = 260, ra = 150, sa = fa(na.L, na.B, qa - 40, ra - 50), ta = 30, ua = 25 + na.B / sa, va = [];
+function wa(Aa) { return ta + Aa / sa; } function xa(Aa) { return ua - Aa / sa; }
+va.push('<polygon points="' + na.contorno.map(function (Aa) { return wa(Aa[0]).toFixed(2) + "," + xa(Aa[1]).toFixed(2); }).join(" ") + '" fill="#eef2f6" stroke="#111" stroke-width="0.5"/>');
+na.recortes.forEach(function (Aa) { va.push('<polygon points="' + Aa.map(function (Ba) { return wa(Ba[0]).toFixed(2) + "," + xa(Ba[1]).toFixed(2); }).join(" ") + '" fill="#fff" stroke="#111" stroke-width="0.35"/>'); });
+na.furos.forEach(function (Aa, Ba) {
+var Ca = j(Aa.d, 0) / 2 / sa;
+if (j(Aa.l, Aa.d) > j(Aa.d, 0) + 0.05) va.push('<rect x="' + (wa(Aa.x) - j(Aa.l, 0) / 2 / sa).toFixed(2) + '" y="' + (xa(Aa.y) - Ca).toFixed(2) + '" width="' + (j(Aa.l, 0) / sa).toFixed(2) + '" height="' + (2 * Ca).toFixed(2) + '" rx="' + Ca.toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.35" transform="rotate(' + (-j(Aa.ang, 0)) + ' ' + wa(Aa.x).toFixed(2) + ' ' + xa(Aa.y).toFixed(2) + ')"/>');
+else va.push('<circle cx="' + wa(Aa.x).toFixed(2) + '" cy="' + xa(Aa.y).toFixed(2) + '" r="' + Math.max(0.4, Ca).toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.35"/>');
+va.push('<text x="' + (wa(Aa.x) + Ca + 0.6).toFixed(2) + '" y="' + (xa(Aa.y) - Ca - 0.4).toFixed(2) + '" font-size="2.2" fill="#b3261e">' + (Ba + 1) + '</text>');
+});
+ia(va, na.furos.map(function (Aa) { return Aa.x; }), wa, xa(0) + 6, "x", na.L, wa(0));
+ia(va, na.furos.map(function (Aa) { return Aa.y; }), xa, wa(0) - 6, "y", na.B, xa(0));
+var ya = { cabecalho: ["Furo", "x (mm)", "y (mm)", "Ø (mm)", "Tipo"], linhas: na.furos.map(function (Aa, Ba) { return [String(Ba + 1), r(Aa.x, 1), r(Aa.y, 1), r(Aa.d, 1) + (j(Aa.l, Aa.d) > j(Aa.d, 0) + 0.05 ? " × " + r(Aa.l, 1) : ""), Aa.tipo]; }) };
+var za = (oa || "") + " — " + na.papel + " · chapa #" + r(na.t, 1) + " mm · " + Math.round(na.L) + " × " + Math.round(na.B) + " mm · " + na.aco + " · " + r(na.massa, 2) + " kg" + (pa ? " · " + pa + " peça(s)" : "");
+return ja(va, qa, ra, sa, za, ya);
+}
+function ha(na, oa, pa) {
+var qa = 280, ra = 170, sa = Q(na), ta = fa(na.L, (na.dims.h + na.dims.b) * 1.6, qa - 50, ra - 60), ua = [], va = 34, wa = 22, xa = 10;
+var ya = wa;
+sa.forEach(function (Da) {
+var Ea = Math.max.apply(null, Da.poli.map(function (Ja) { return Ja[1]; }));
+var Fa = ya + Ea / ta;
+function Ga(Ja) { return va + Ja / ta; } function Ha(Ja) { return Fa - Ja / ta; }
+ua.push('<polygon points="' + Da.poli.map(function (Ja) { return Ga(Ja[0]).toFixed(2) + "," + Ha(Ja[1]).toFixed(2); }).join(" ") + '" fill="#eef2f6" stroke="#111" stroke-width="0.45"/>');
+ua.push('<text x="' + (va - 12) + '" y="' + (Fa - Ea / ta / 2 + 1).toFixed(2) + '" font-size="3" fill="#333">face ' + Da.face + '</text>');
+var Ia = na.furos.filter(function (Ja) { return Ja.face === Da.face; });
+Ia.forEach(function (Ja) { ua.push('<circle cx="' + Ga(Ja.x).toFixed(2) + '" cy="' + Ha(Ja.y).toFixed(2) + '" r="' + Math.max(0.4, Ja.d / 2 / ta).toFixed(2) + '" fill="#fff" stroke="#111" stroke-width="0.3"/>'); });
+if (Ia.length) ia(ua, Ia.map(function (Ja) { return Ja.x; }), Ga, Fa + 4, "x", na.L, Ga(0));
+ya = Fa + xa;
+});
+var za = na.cortes, Aa = [za.almaIni, za.almaFim, za.abaIni, za.abaFim].some(function (Da) { return Math.abs(Da) > 0.01; }) ? " · corte alma " + r(za.almaIni, 1) + "°/" + r(za.almaFim, 1) + "°, aba " + r(za.abaIni, 1) + "°/" + r(za.abaFim, 1) + "°" : " · corte reto";
+var Ba = { cabecalho: ["Furo", "Face", "x (mm)", "y (mm)", "Ø (mm)"], linhas: na.furos.map(function (Da, Ea) { return [String(Ea + 1), Da.face, r(Da.x, 1), r(Da.y, 1), r(Da.d, 1)]; }) };
+var Ca = (oa || "") + " — " + na.papel + " · " + na.nomePerfil + " × " + Math.round(na.L) + " mm" + Aa + " · " + na.aco + " · " + r(na.massa, 2) + " kg" + (pa ? " · " + pa + " peça(s)" : "");
+return ja(ua, qa, Math.max(ra, ya + 30), ta, Ca, Ba);
+}
+function ia(na, oa, pa, qa, ra, sa, ta) {
+var ua = oa.concat([sa]).map(function (va) { return Math.round(va * 10) / 10; }).filter(function (va, wa, xa) { return xa.indexOf(va) === wa; }).sort(function (va, wa) { return va - wa; });
+if (ra === "x") {
+na.push('<line x1="' + ta.toFixed(2) + '" y1="' + qa.toFixed(2) + '" x2="' + pa(sa).toFixed(2) + '" y2="' + qa.toFixed(2) + '" stroke="#555" stroke-width="0.2"/>');
+ua.forEach(function (va) { var wa = pa(va); na.push('<line x1="' + wa.toFixed(2) + '" y1="' + (qa - 1).toFixed(2) + '" x2="' + wa.toFixed(2) + '" y2="' + (qa + 1).toFixed(2) + '" stroke="#555" stroke-width="0.25"/><text x="' + (wa + 0.7).toFixed(2) + '" y="' + (qa + 1.5).toFixed(2) + '" font-size="2" fill="#333" transform="rotate(90 ' + (wa + 0.7).toFixed(2) + ' ' + (qa + 1.5).toFixed(2) + ')">' + r(va, 1) + '</text>'); });
+} else {
+na.push('<line x1="' + qa.toFixed(2) + '" y1="' + ta.toFixed(2) + '" x2="' + qa.toFixed(2) + '" y2="' + pa(sa).toFixed(2) + '" stroke="#555" stroke-width="0.2"/>');
+ua.forEach(function (va) { var wa = pa(va); na.push('<line x1="' + (qa - 1).toFixed(2) + '" y1="' + wa.toFixed(2) + '" x2="' + (qa + 1).toFixed(2) + '" y2="' + wa.toFixed(2) + '" stroke="#555" stroke-width="0.25"/><text x="' + (qa - 1.5).toFixed(2) + '" y="' + (wa + 0.7).toFixed(2) + '" font-size="2" fill="#333" text-anchor="end">' + r(va, 1) + '</text>'); });
+}
+}
+function ja(na, oa, pa, qa, ra, sa) {
+var ta = '<svg xmlns="http://www.w3.org/2000/svg" width="' + oa + 'mm" height="' + pa + 'mm" viewBox="0 0 ' + oa + ' ' + pa + '" font-family="Arial, Helvetica, sans-serif">' +
+'<rect x="0" y="0" width="' + oa + '" height="' + pa + '" fill="#fff"/>' + na.join("") +
+'<text x="4" y="' + (pa - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + ea(ra) + '</text>' +
+'<text x="4" y="' + (pa - 2) + '" font-size="2.4" fill="#555">Escala 1:' + qa + ' · medidas em mm a partir da origem (canto inferior esquerdo) · NativBIM — detalhamento, não é cálculo estrutural</text></svg>';
+return { svg: ta, w: oa, h: pa, escala: qa, titulo: ra, tabela: sa };
+}
+function ka(na, oa, pa) {
+pa = pa || I(na);
+var qa = {}; pa.pecas.forEach(function (xa) { qa[xa.id] = xa; });
+var ra = oa.conjuntos[0], sa = qa[ra.principal];
+var ta = sa.kind === "perfil" ? ha(sa, oa.principal) : (sa.kind === "chapa" ? ga(sa, oa.principal) : null);
+var ua = {}; ra.ids.forEach(function (xa) { if (xa === ra.principal) return; var ya = pa.marcaDe[xa]; ua[ya] = ua[ya] || { n: 0, p: qa[xa] }; ua[ya].n++; });
+var va = { cabecalho: ["Marca", "Qtd", "Descrição", "Solda"], linhas: [[oa.principal, "1", ba(sa), "—"]].concat(Object.keys(ua).sort().map(function (xa) { var ya = ua[xa].p; return [xa, String(ua[xa].n), ba(ya), ya.solda ? d().soldaRotulo(ya.solda) : "—"]; })) };
+var wa = oa.marca + " — conjunto: " + ba(sa) + " + " + (Object.keys(ua).length ? Object.keys(ua).map(function (xa) { return ua[xa].n + "× " + xa; }).join(", ") : "sem partes soldadas") + " · " + oa.conjuntos.length + " conjunto(s) · " + r(oa.massa, 2) + " kg cada";
+if (!ta) return { svg: "", tabela: va, titulo: wa };
+ta.svg = ta.svg.replace(/<text x="4" y="[^"]+" font-size="3.4"[^>]*>[^<]*<\/text>/, '<text x="4" y="' + (ta.h - 6) + '" font-size="3.4" font-weight="bold" fill="#111">' + ea(wa) + '</text>');
+ta.titulo = wa; ta.tabela = va;
+return ta;
+}
+function la(na, oa) {
+oa = oa || {};
+var pa = I(na), qa = ca(na, pa), ra = {}, sa = {}, ta = k(pa.avisos).slice();
+pa.grupos.forEach(function (va) {
+var wa = va.rep, xa = va.ids.length;
+if (wa.kind === "perfil" || wa.kind === "chapa") {
+var ya = V(wa, { marca: va.marca, qtd: xa, pedido: oa.pedido, desenho: oa.desenho });
+ta = ta.concat(ya.avisos);
+if (ya.ok) ra["DSTV/" + va.marca + ".nc1"] = ya.texto;
+}
+if (wa.kind === "chapa") {
+ra["DXF/" + va.marca + ".dxf"] = $(wa, va.marca);
+var za = "#" + r(wa.t, 1).replace(",", "_") + "_" + O(wa.aco).replace(/[^A-Za-z0-9]+/g, "-");
+(sa[za] = sa[za] || []).push({ p: wa, qtd: xa, marca: va.marca });
+}
+});
+var ua = [];
+if (oa.nesting !== false) Object.keys(sa).sort().forEach(function (va) {
+var wa = aa(sa[va], oa.chapaPadrao || {});
+ra["DXF/nesting_" + va.replace("#", "chapa") + ".dxf"] = wa.texto;
+ua.push({ grupo: va, chapas: wa.chapas, aproveitamento: wa.aproveitamento, fora: wa.fora, compra: wa.compra });
+});
+return { arquivos: ra, numeracao: pa, listas: qa, nesting: ua, avisos: ta };
+}
+var ma = {
+COD_DSTV: s, CAMPOS_ST: R, CAMADAS_DXF: Y,
+pecasFab: y, assinatura: F, numerar: I, opNumerar: J,
+dstv: N, dstvSeguro: V, lerDstv: S, contornosFaces: Q, dxfChapa: $, nesting: aa,
+listas: ca, xlsx: da, desenhoChapa: ga, desenhoPerfil: ha, desenhoConjunto: ka, descricao: ba,
+arquivos: la, ascii: O, DxfDoc: X, assinDobras: E
+};
+a.BimMetalFab = ma;
+if (typeof module !== "undefined" && module.exports) module.exports = ma;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

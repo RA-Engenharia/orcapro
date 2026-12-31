@@ -1,95 +1,51 @@
-/* =====================================================================
- * bimluzluminarias.js — AS LUMINÁRIAS NA LUZ ASSADA (módulo ES, frente E
- * do render ao vivo, 20/10/2026; usado pelo js/bimluzassada.js na placa e
- * pelo js/bimluzobra.js nas sondas)
- *
- * O que resolve: no tempo real cada luminária ligada entra no shader de
- * TODO material — no quiosque de ensaio (38 luminárias) a placa ficou minutos
- * compilando e andava a 2 qps. A obra é estática: a luz das luminárias
- * (direta, com sombra, e o rebote dela) é calculada UMA vez junto com a
- * luz assada e o tempo real anda sem luz nenhuma no shader.
- *
- * AS MESMAS GRANDEZAS E A MESMA GEOMETRIA DA FOTO FÍSICA (o path tracer do
- * three-gpu-pathtracer 0.0.27, js/bimrendermotor.js), conferidas no código
- * dele (randomAreaLightSample / randomSpotLightSample / randomLightSample):
- *  · painel retangular (cd/m², um lado só, para baixo): E = L·A·cosθl·cosθs/d²,
- *    ponto uniforme no retângulo u × v (u = largura no x local, v =
- *    profundidade no y local; giro YXZ: y = rotY, x = −90°);
- *  · painel circular: disco de DIÂMETRO = largura (raio 0,5 em u/v),
- *    área = |u × v| · π/4;
- *  · spot (cd): disco de raio 3 cm cujo centro fica r/tan(ângulo) ABAIXO
- *    da luminária (o path tracer desloca o disco pelo −"normal" do lookAt,
- *    que aponta para cima) e E = I·smoothstep(cos cone, cos penumbra, cosθ)
- *    ·cosθs/max(d², ε); penumbra 0,3, cone = ângulo de facho / 2;
- *  · pontual (cd): 5 cm abaixo da posição, E = I·cosθs/max(d², 0,01).
- * Cor = a cor linear da temperatura (kelvinRGB) × intensidade.
- *
- * Na placa: 4 texels RGBA32F por luz, numa linha:
- *   t0 = (ponto de referência xyz, tipo)  tipo 0 retângulo, 1 disco, 2 spot, 3 pontual
- *   t1 = (emissão rgb = cor × intensidade, área do painel | raio do spot)
- *   t2 = (u do painel | eixo do spot, para CIMA; w = cos do cone)
- *   t3 = (v do painel | 1º eixo do disco do spot; w = cos da penumbra)
- * ===================================================================== */
-
+/*RA:ceea2a2222906bb6635d855f26905739:25df23b6031c23b79f04c533e7fbbf6a*/
 export const TIPO = { retangulo: 0, disco: 1, spot: 2, pontual: 3 };
-
-/* as luminárias LIGADAS da cena (BimRender._cenaDe → cena.luzes) no formato da placa */
-export function luzesParaPlaca(luzes) {
-  const L = (luzes || []).filter((l) => l && l.ligada !== false && +l.intensidade > 0 && Array.isArray(l.posicao));
-  const n = L.length, d = new Float32Array(Math.max(1, n) * 16);
-  L.forEach((l, i) => {
-    const o = i * 16, c = l.cor || [1, 1, 1], I = +l.intensidade, p = l.posicao;
-    d[o + 4] = c[0] * I; d[o + 5] = c[1] * I; d[o + 6] = c[2] * I;
-    if (l.tipo === 'painel') {
-      const w = +l.largura || 0.2, h = +l.profundidade || w, r = +l.rotY || 0, cs = Math.cos(r), sn = Math.sin(r);
-      d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2]; d[o + 3] = l.circular ? TIPO.disco : TIPO.retangulo;
-      d[o + 7] = w * h * (l.circular ? Math.PI / 4 : 1);
-      /* u = R·(w,0,0), v = R·(0,h,0) com R = Ry(rotY)·Rx(rotX) (ordem YXZ do three); rotX = −π/2 (o padrão): u × v = (0, w·h, 0) —
-         normal para cima, emite para baixo (o ponto iluminado está do lado −normal). [frente I] rotX = +π/2 emite para cima (sanca),
-         0 para o lado (v = (h·sen rotX·sen rotY, h·cos rotX, h·sen rotX·cos rotY)) */
-      const ax = l.rotX == null ? -Math.PI / 2 : +l.rotX, ca = Math.cos(ax), sa = Math.sin(ax);
-      d[o + 8] = w * cs; d[o + 9] = 0; d[o + 10] = -w * sn;
-      d[o + 12] = h * sa * sn; d[o + 13] = h * ca; d[o + 14] = h * sa * cs;
-    } else if (l.tipo === 'spot') {
-      const ang = Math.max(1e-3, (+l.angulo || 36) / 2 * Math.PI / 180), raio = 0.03, ini = raio / Math.max(Math.tan(ang), 1e-6);
-      /* [frente I] o facho aponta para l.dir (spot dirigível); sem dir, para baixo. Eixo = −dir; 1º eixo do disco ⟂ ao eixo */
-      const dv = Array.isArray(l.dir) ? l.dir : [0, -1, 0], dn = Math.hypot(dv[0], dv[1], dv[2]) || 1, ex = -dv[0] / dn, ey = -dv[1] / dn, ez = -dv[2] / dn;
-      let e1x = 1, e1y = 0, e1z = 0; if (Math.abs(ex) > 0.9) { e1x = 0; e1z = 1; }
-      const pr = e1x * ex + e1y * ey + e1z * ez; e1x -= pr * ex; e1y -= pr * ey; e1z -= pr * ez; const e1n = Math.hypot(e1x, e1y, e1z) || 1;
-      d[o] = p[0] - ex * ini; d[o + 1] = p[1] - ey * ini; d[o + 2] = p[2] - ez * ini; d[o + 3] = TIPO.spot;
-      d[o + 7] = raio;
-      d[o + 8] = ex; d[o + 9] = ey; d[o + 10] = ez; d[o + 11] = Math.cos(ang);
-      d[o + 12] = e1x / e1n; d[o + 13] = e1y / e1n; d[o + 14] = e1z / e1n; d[o + 15] = Math.cos(ang * (1 - 0.3));
-    } else {
-      d[o] = p[0]; d[o + 1] = p[1] - 0.05; d[o + 2] = p[2]; d[o + 3] = TIPO.pontual;
-    }
-  });
-  return { dados: d, n, largura: Math.max(1, n) * 4 };
+export function luzesParaPlaca(a) {
+const b = (a || []).filter((e) => e && e.ligada !== false && +e.intensidade > 0 && Array.isArray(e.posicao));
+const c = b.length, d = new Float32Array(Math.max(1, c) * 16);
+b.forEach((e, f) => {
+const g = f * 16, h = e.cor || [1, 1, 1], i = +e.intensidade, j = e.posicao;
+d[g + 4] = h[0] * i; d[g + 5] = h[1] * i; d[g + 6] = h[2] * i;
+if (e.tipo === 'painel') {
+const k = +e.largura || 0.2, l = +e.profundidade || k, m = +e.rotY || 0, n = Math.cos(m), o = Math.sin(m);
+d[g] = j[0]; d[g + 1] = j[1]; d[g + 2] = j[2]; d[g + 3] = e.circular ? TIPO.disco : TIPO.retangulo;
+d[g + 7] = k * l * (e.circular ? Math.PI / 4 : 1);
+const p = e.rotX == null ? -Math.PI / 2 : +e.rotX, q = Math.cos(p), r = Math.sin(p);
+d[g + 8] = k * n; d[g + 9] = 0; d[g + 10] = -k * o;
+d[g + 12] = l * r * o; d[g + 13] = l * q; d[g + 14] = l * r * n;
+} else if (e.tipo === 'spot') {
+const k = Math.max(1e-3, (+e.angulo || 36) / 2 * Math.PI / 180), l = 0.03, m = l / Math.max(Math.tan(k), 1e-6);
+const n = Array.isArray(e.dir) ? e.dir : [0, -1, 0], o = Math.hypot(n[0], n[1], n[2]) || 1, p = -n[0] / o, q = -n[1] / o, r = -n[2] / o;
+let s = 1, t = 0, u = 0; if (Math.abs(p) > 0.9) { s = 0; u = 1; }
+const v = s * p + t * q + u * r; s -= v * p; t -= v * q; u -= v * r; const w = Math.hypot(s, t, u) || 1;
+d[g] = j[0] - p * m; d[g + 1] = j[1] - q * m; d[g + 2] = j[2] - r * m; d[g + 3] = TIPO.spot;
+d[g + 7] = l;
+d[g + 8] = p; d[g + 9] = q; d[g + 10] = r; d[g + 11] = Math.cos(k);
+d[g + 12] = s / w; d[g + 13] = t / w; d[g + 14] = u / w; d[g + 15] = Math.cos(k * (1 - 0.3));
+} else {
+d[g] = j[0]; d[g + 1] = j[1] - 0.05; d[g + 2] = j[2]; d[g + 3] = TIPO.pontual;
 }
-
-/* a luz i num ponto (sem sombra), no CENTRO da luminária: E (lux) numa superfície virada PARA a luz e a direção.
-   As sondas usam isto (o cubo de luz pesa E pela direção); a placa faz a mesma conta com o ponto sorteado. */
-export function luzNoPonto(pac, i, x, y, z, o) {
-  const d = pac.dados, k = i * 16, tipo = d[k + 3];
-  const tx = d[k] - x, ty = d[k + 1] - y, tz = d[k + 2] - z, d2 = tx * tx + ty * ty + tz * tz, dist = Math.sqrt(d2) || 1e-6;
-  const lx = tx / dist, ly = ty / dist, lz = tz / dist;
-  let f = 0;
-  if (tipo <= 1) {
-    const ux = d[k + 8], uy = d[k + 9], uz = d[k + 10], vx = d[k + 12], vy = d[k + 13], vz = d[k + 14];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
-    const cl = lx * nx + ly * ny + lz * nz;
-    f = cl > 0 ? d[k + 7] * cl / Math.max(d2, 1e-8) : 0;
-  } else if (tipo === 2) {
-    const ct = lx * d[k + 8] + ly * d[k + 9] + lz * d[k + 10], a = d[k + 11], b = d[k + 15];
-    const t = Math.max(0, Math.min(1, (ct - a) / Math.max(1e-6, b - a))), sm = t * t * (3 - 2 * t);
-    f = sm / Math.max(d2, 1e-6);
-  } else f = 1 / Math.max(d2, 0.01);
-  o[0] = d[k + 4] * f; o[1] = d[k + 5] * f; o[2] = d[k + 6] * f; o[3] = lx; o[4] = ly; o[5] = lz; o[6] = dist;
-  return o;
+});
+return { dados: d, n:c, largura: Math.max(1, c) * 4 };
 }
-
-/* GLSL (WebGL2): a mesma conta na placa. Precisa de PI e é incluído DEPOIS do GLSL_RAIO no shader das luminárias.
-   ref = ponto da luz usado (para o raio de sombra). centro = sem sorteio (o peso da escolha da luz). */
+export function luzNoPonto(a, b, c, d, e, f) {
+const g = a.dados, h = b * 16, i = g[h + 3];
+const j = g[h] - c, k = g[h + 1] - d, l = g[h + 2] - e, m = j * j + k * k + l * l, n = Math.sqrt(m) || 1e-6;
+const o = j / n, p = k / n, q = l / n;
+let r = 0;
+if (i <= 1) {
+const s = g[h + 8], t = g[h + 9], u = g[h + 10], v = g[h + 12], w = g[h + 13], x = g[h + 14];
+let y = t * x - u * w, z = u * v - s * x, A = s * w - t * v; const B = Math.hypot(y, z, A) || 1; y /= B; z /= B; A /= B;
+const C = o * y + p * z + q * A;
+r = C > 0 ? g[h + 7] * C / Math.max(m, 1e-8) : 0;
+} else if (i === 2) {
+const s = o * g[h + 8] + p * g[h + 9] + q * g[h + 10], t = g[h + 11], u = g[h + 15];
+const v = Math.max(0, Math.min(1, (s - t) / Math.max(1e-6, u - t))), w = v * v * (3 - 2 * v);
+r = w / Math.max(m, 1e-6);
+} else r = 1 / Math.max(m, 0.01);
+f[0] = g[h + 4] * r; f[1] = g[h + 5] * r; f[2] = g[h + 6] * r; f[3] = o; f[4] = p; f[5] = q; f[6] = n;
+return f;
+}
 export const GLSL_LUMINARIAS = `
 uniform highp sampler2D uLuz;
 uniform int uNLuz;

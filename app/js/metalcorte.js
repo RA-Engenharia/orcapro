@@ -1,465 +1,387 @@
-/* =====================================================================
- * metalcorte.js — METÁLICA: LISTA DE CORTE COM APROVEITAMENTO DE BARRAS e
- * NESTING DE CHAPAS (motor PURO, ES5, sem DOM, Node-testável).
- *
- *   planoBarras(numeracao, cfg)   as peças de perfil (js/metalfab.js numerar)
- *                    agrupadas por PERFIL × AÇO e encaixadas nas barras
- *                    comerciais (6 m e 12 m, configurável) com a perda da
- *                    serra (mm) entre os cortes. Diz quantas barras comprar,
- *                    o plano de corte barra a barra, as SOBRAS reaproveitáveis
- *                    (acima de um mínimo) e a perda em kg e %.
- *   otimizarBarras(itens, cfg)    o empacotamento de UM grupo (o teste usa).
- *   nestingChapas(itens, cfg)     chapas planas (e as planificadas da chapa
- *                    dobrada) arrumadas em chapas comerciais (1200 × 3000,
- *                    1500 × 3000, 1500 × 6000 — configurável) pelos
- *                    RETÂNGULOS ENVOLVENTES, com o aproveitamento %.
- *   xlsxCorte / xlsxNesting       as planilhas formatadas (ExcelJS) — nunca CSV.
- *
- * O ALGORITMO DAS BARRAS (determinístico: o mesmo modelo dá sempre o mesmo
- * plano). Cada peça vira um "tamanho" L + serra e a barra vira uma caixa de
- * B + serra − refilo — assim a regra "n peças cabem se ΣL + serra·(n−1) +
- * refilo ≤ B" fica a do empacotamento comum.
- *   1. FIRST-FIT DECREASING: peças da maior para a menor (empate: a marca),
- *      cada uma na primeira barra aberta onde cabe; senão abre outra.
- *   2. MELHORIA LOCAL: as barras menos cheias são tomadas de 2 em 2 e de 3 em
- *      3; se as peças delas cabem em uma barra a menos (busca exata, com
- *      limite de nós), troca. Repete até não melhorar. É o que conserta os
- *      casos em que o FFD sozinho erra (ex.: 3,3,2,2,2,2 em barras de 7 —
- *      o FFD usa 3 barras, o ótimo é 2).
- *   3. Com mais de um comprimento comercial: roda com o maior (e depois cada
- *      barra desce para o MENOR comprimento que ainda leva o que tem nela) e
- *      com cada comprimento sozinho; fica o plano de MENOR comprimento
- *      comprado (empate: menos barras; depois a sobra mais concentrada).
- * Sobra = o que resta depois do último corte; reaproveitável se ≥ sobraMin.
- * Perda = comprado − peças − sobras reaproveitáveis (serra + pontas curtas).
- *
- * ⚠ VALORES DE PARTIDA (editáveis na tela): barras de 6 e 12 m, serra 3 mm,
- *   sobra reaproveitável a partir de 1 000 mm, refilo 0 — conferir com o
- *   fornecedor (barra de 12 m nem sempre existe em toda bitola) e a serra.
- * Teste: node tools/test-metal-corte.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function br(v, c) { c = c == null ? 2 : c; var s = (Math.round(num(v, 0) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c), neg = s.charAt(0) === "-"; if (neg) s = s.slice(1); var p = s.split("."); return (neg ? "-" : "") + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (p[1] ? "," + p[1] : ""); }
-  var EPS = 1e-6;
-  var RHO = 7850;
-
-  var CONFIG_BARRAS = { barras: [6000, 12000], serra: 3, sobraMin: 1000, refilo: 0, limiteNos: 40000 };
-  var CONFIG_CHAPAS = { chapas: [[1200, 3000], [1500, 3000], [1500, 6000]], folga: 10, borda: 10, girar: true };
-
-  function cfgBarras(c) {
-    c = c || {};
-    var b = arr(c.barras).map(function (x) { return Math.round(num(x, 0)); }).filter(function (x) { return x > 0; });
-    if (!b.length) b = CONFIG_BARRAS.barras.slice();
-    b = b.filter(function (x, i, a) { return a.indexOf(x) === i; }).sort(function (p, q) { return p - q; });
-    return { barras: b, serra: Math.max(0, num(c.serra, CONFIG_BARRAS.serra)), sobraMin: Math.max(0, num(c.sobraMin, CONFIG_BARRAS.sobraMin)),
-             refilo: Math.max(0, num(c.refilo, CONFIG_BARRAS.refilo)), limiteNos: Math.max(1000, num(c.limiteNos, CONFIG_BARRAS.limiteNos)),
-             barrasPorPerfil: c.barrasPorPerfil || null };
-  }
-  /* "6000; 12000" | "6 m, 12 m" → [6000, 12000] (mm). Número pequeno (< 100) = metro. */
-  function lerLista(s) {
-    return txt(s).split(/[;\s/]+|,(?=\s)/).map(function (p) { var v = num(p.replace(/[^\d.,]/g, "").replace(",", "."), NaN); return isFinite(v) ? (v < 100 ? v * 1000 : v) : NaN; })
-      .filter(function (v) { return v > 0; }).map(function (v) { return Math.round(v); });
-  }
-  /* "1200x3000; 1500 × 3000" → [[1200,3000],[1500,3000]] */
-  function lerChapas(s) {
-    var out = [];
-    txt(s).split(/[;\n]+/).forEach(function (p) {
-      var m = /(\d+(?:[.,]\d+)?)\s*[x×X*]\s*(\d+(?:[.,]\d+)?)/.exec(p);
-      if (m) { var a = num(m[1], 0), b = num(m[2], 0); if (a > 0 && b > 0) out.push([Math.min(a, b), Math.max(a, b)]); }
-    });
-    return out;
-  }
-
-  /* ================================================================ BARRAS
-   * itens: [{ marca, L (mm), qtd }]  →  plano de um grupo */
-  function expandir(itens) {
-    var p = [], k = 0;
-    arr(itens).forEach(function (it) { var q = Math.max(0, Math.round(num(it.qtd, 1))); for (var i = 0; i < q; i++) p.push({ marca: txt(it.marca), L: num(it.L, 0), k: k++ }); });
-    p.sort(function (a, b) { return (b.L - a.L) || (a.marca < b.marca ? -1 : a.marca > b.marca ? 1 : 0) || (a.k - b.k); });
-    return p;
-  }
-  function carga(bin, serra) { var s = 0; bin.forEach(function (p) { s += p.L + serra; }); return s; }
-  function ffd(pecas, C, serra) {
-    var bins = [], cargas = [];
-    pecas.forEach(function (p) {
-      var s = p.L + serra, i;
-      for (i = 0; i < bins.length; i++) if (cargas[i] + s <= C + EPS) { bins[i].push(p); cargas[i] += s; return; }
-      bins.push([p]); cargas.push(s);
-    });
-    return bins;
-  }
-  /* cabe tudo em nb barras de capacidade C? Busca exata com corte de simetria (cargas iguais) e limite de nós */
-  function caber(pecas, nb, C, serra, limite) {
-    var s = pecas.map(function (p) { return p.L + serra; }), tot = 0; s.forEach(function (v) { tot += v; });
-    if (tot > nb * C + EPS) return null;
-    var ordem = pecas.map(function (p, i) { return i; }).sort(function (a, b) { return (s[b] - s[a]) || (pecas[a].marca < pecas[b].marca ? -1 : 1) || (a - b); });
-    var cargas = []; for (var b = 0; b < nb; b++) cargas.push(0);
-    var atrib = new Array(pecas.length), nos = 0, estourou = false;
-    function dfs(j) {
-      if (j === ordem.length) return true;
-      if (++nos > limite) { estourou = true; return false; }
-      var i = ordem[j], vistos = {};
-      for (var b2 = 0; b2 < nb; b2++) {
-        var c = cargas[b2], ch = Math.round(c * 1000);
-        if (vistos[ch] || c + s[i] > C + EPS) continue;
-        vistos[ch] = 1;
-        cargas[b2] += s[i]; atrib[i] = b2;
-        if (dfs(j + 1)) return true;
-        cargas[b2] -= s[i];
-        if (estourou) return false;
-      }
-      return false;
-    }
-    if (!dfs(0)) return null;
-    var out = []; for (var b3 = 0; b3 < nb; b3++) out.push([]);
-    ordem.forEach(function (i) { out[atrib[i]].push(pecas[i]); });
-    out.forEach(function (bin) { bin.sort(function (a, c) { return (c.L - a.L) || (a.marca < c.marca ? -1 : 1) || (a.k - c.k); }); });
-    return out;
-  }
-  function combinacoes(n, k, fn) {
-    var idx = []; for (var i = 0; i < k; i++) idx.push(i);
-    while (true) {
-      if (fn(idx.slice())) return true;
-      var p = k - 1; while (p >= 0 && idx[p] === n - k + p) p--;
-      if (p < 0) return false;
-      idx[p]++; for (var q = p + 1; q < k; q++) idx[q] = idx[q - 1] + 1;
-    }
-  }
-  function melhorar(bins, C, serra, limite) {
-    var voltas = 0;
-    while (voltas++ < 200) {
-      var ord = bins.map(function (b, i) { return { i: i, c: carga(b, serra) }; }).sort(function (a, b) { return (a.c - b.c) || (a.i - b.i); });
-      var achou = false;
-      [2, 3].forEach(function (k) {
-        if (achou || bins.length < k) return;
-        var cand = ord.slice(0, Math.min(ord.length, k === 2 ? 16 : 11));
-        combinacoes(cand.length, k, function (ix) {
-          var sel = ix.map(function (j) { return cand[j].i; }), pecas = [];
-          sel.forEach(function (bi) { pecas = pecas.concat(bins[bi]); });
-          var tot = 0; pecas.forEach(function (p) { tot += p.L + serra; });
-          if (tot > (k - 1) * C + EPS) return false;
-          var r = caber(pecas, k - 1, C, serra, limite);
-          if (!r) return false;
-          var nov = bins.filter(function (b, i) { return sel.indexOf(i) < 0; }).concat(r);
-          bins.length = 0; nov.forEach(function (b) { bins.push(b); });
-          achou = true; return true;
-        });
-      });
-      if (!achou) break;
-    }
-    return bins;
-  }
-  /* o resultado de uma barra (posições dos cortes, sobra e perda) */
-  function barraInfo(bin, B, c) {
-    var ordenadas = bin.slice().sort(function (a, b) { return (b.L - a.L) || (a.marca < b.marca ? -1 : 1) || (a.k - b.k); });
-    var x = c.refilo, somaL = 0, cortes = [];
-    ordenadas.forEach(function (p, i) { cortes.push({ marca: p.marca, L: r1(p.L), de: r1(x), ate: r1(x + p.L) }); somaL += p.L; x += p.L + (i < ordenadas.length - 1 ? c.serra : 0); });
-    var uso = c.refilo + somaL + c.serra * Math.max(0, ordenadas.length - 1), resto = B - uso, sobra = resto >= c.serra - EPS ? resto - c.serra : 0;
-    if (sobra < 0) sobra = 0;
-    var reap = sobra >= c.sobraMin - EPS && sobra > 0;
-    return { comprimento: B, pecas: cortes, somaL: r1(somaL), sobra: r1(sobra), reaproveitavel: reap, perda: r1(B - somaL - (reap ? sobra : 0)) };
-  }
-  function avaliar(bins, cfg) {
-    var barras = bins.map(function (bin) {
-      var C0 = carga(bin, cfg.serra), B = null;
-      for (var i = 0; i < cfg.barras.length; i++) { var Bi = cfg.barras[i]; if (C0 <= Bi + cfg.serra - cfg.refilo + EPS) { B = Bi; break; } }
-      return barraInfo(bin, B, cfg);
-    });
-    var comprado = 0, s2 = 0; barras.forEach(function (b) { comprado += b.comprimento; if (b.reaproveitavel) s2 += b.sobra * b.sobra; });
-    return { barras: barras, comprado: comprado, n: barras.length, conc: s2 };
-  }
-  function melhorQue(a, b) {
-    if (!b) return true;
-    if (Math.abs(a.comprado - b.comprado) > EPS) return a.comprado < b.comprado;
-    if (a.n !== b.n) return a.n < b.n;
-    return a.conc > b.conc + EPS;
-  }
-  /* UM grupo: itens [{marca, L (mm), qtd}], cfg (barras, serra, sobraMin, refilo) */
-  function otimizarBarras(itens, cfg0) {
-    var cfg = cfgBarras(cfg0), pecas = expandir(itens), Lmax = cfg.barras[cfg.barras.length - 1];
-    var fora = pecas.filter(function (p) { return p.L + cfg.refilo > Lmax + EPS; }), dentro = pecas.filter(function (p) { return p.L + cfg.refilo <= Lmax + EPS; });
-    var melhor = null, politica = "", melhorar0 = cfg0 && cfg0.semMelhoria ? function (bins) { return bins; } : melhorar;   /* semMelhoria: só o FFD (o teste prova que a melhoria conserta) */
-    if (dentro.length) {
-      /* a) com a maior barra; cada barra desce para o menor comprimento que leva o que tem nela */
-      var C = Lmax + cfg.serra - cfg.refilo;
-      var binsMax = melhorar0(ffd(dentro, C, cfg.serra), C, cfg.serra, cfg.limiteNos);
-      var aMax = avaliar(binsMax, cfg); melhor = aMax; politica = "maior barra (" + Lmax + " mm), cada uma reduzida ao menor comprimento comercial que leva o corte";
-      /* b) com cada comprimento sozinho (só se todas as peças cabem nele) */
-      cfg.barras.slice(0, -1).forEach(function (Bc) {
-        if (dentro.some(function (p) { return p.L + cfg.refilo > Bc + EPS; })) return;
-        var Cc = Bc + cfg.serra - cfg.refilo, bins = melhorar0(ffd(dentro, Cc, cfg.serra), Cc, cfg.serra, cfg.limiteNos), a = avaliar(bins, cfg);
-        if (melhorQue(a, melhor)) { melhor = a; politica = "só barras de " + Bc + " mm"; }
-      });
-    }
-    var barras = melhor ? melhor.barras : [];
-    /* ordem de apresentação: comprimento da barra (maior primeiro), depois a mais cheia */
-    barras.sort(function (a, b) { return (b.comprimento - a.comprimento) || (b.somaL - a.somaL) || (a.pecas[0].marca < b.pecas[0].marca ? -1 : 1); });
-    barras.forEach(function (b, i) { b.n = i + 1; });
-    var compra = {}, pecasMm = 0, sobrasMm = 0, perdaMm = 0, comprado = 0;
-    barras.forEach(function (b) { compra[b.comprimento] = (compra[b.comprimento] || 0) + 1; pecasMm += b.somaL; comprado += b.comprimento; if (b.reaproveitavel) sobrasMm += b.sobra; perdaMm += b.perda; });
-    /* o mínimo teórico (limite inferior pela soma) com a maior barra — para conferir o plano */
-    var somaS = 0; dentro.forEach(function (p) { somaS += p.L + cfg.serra; });
-    var minimo = dentro.length ? Math.ceil(somaS / (Lmax + cfg.serra - cfg.refilo) - 1e-9) : 0;
-    return { barras: barras, compra: Object.keys(compra).map(Number).sort(function (a, b) { return b - a; }).map(function (k) { return { comprimento: k, quantidade: compra[k] }; }),
-             pecasMm: r1(pecasMm), compradoMm: comprado, sobrasMm: r1(sobrasMm), perdaMm: r1(perdaMm), perdaPct: comprado ? r2(100 * perdaMm / comprado) : 0,
-             fora: fora.map(function (p) { return { marca: p.marca, L: r1(p.L) }; }), minimoTeorico: minimo, politica: politica, nPecas: pecas.length, config: cfg };
-  }
-
-  /* comprimento de CORTE da barra: o eixo + a projeção do corte inclinado (alma: meia altura; aba: meia largura) */
-  function comprimentoCorte(p) {
-    /* peça com o ACABAMENTO medido (js/metaldetalhe.js: meia-esquadria, boca de lobo, curva): o externo medido nas
-       geratrizes do sólido é o comprimento de corte — a fórmula abaixo não conhece a boca de lobo */
-    if (p.fab && num(p.fab.externo, 0) > 0) return r1(num(p.fab.externo, 0));
-    var ct = p.cortes || {}, d = p.dims || {}, tg = function (g) { return Math.abs(Math.tan(num(g, 0) * Math.PI / 180)); };
-    var ext = (tg(ct.almaIni) + tg(ct.almaFim)) * num(d.h, 0) / 2 + (tg(ct.abaIni) + tg(ct.abaFim)) * num(d.b, 0) / 2;
-    return r1(num(p.L, 0) + ext);
-  }
-  /* o ACABAMENTO das pontas para a lista: ângulo do corte com o eixo, comprimento interno, curva (raio e
-     desenvolvimento), boca de lobo — texto curto "45°/45°", "R 97 · desenv. 303", "boca de lobo" */
-  function acabamento(p) {
-    var f = p.fab; if (!f && !p.curva) return null;
-    var tp = function (t, a) { return t === "meia-esquadria" || t === "inclinado" ? br(a, 1).replace(/,0$/, "") + "°" : (t === "boca" ? "boca de lobo" : (t === "topo" ? "reto (topo)" : "reto")); };
-    if (f && f.curva) return { texto: "curva " + br(f.ang, 0) + "° R " + br(f.R, 0) + " - desenv. " + br(f.desenvolvimento, 0), interno: null, curva: { R: f.R, ang: f.ang, desenvolvimento: f.desenvolvimento } };
-    if (!f) return null;
-    return { texto: tp(f.ini, f.angIni) + " / " + tp(f.fim, f.angFim), interno: num(f.interno, 0), angIni: f.angIni, angFim: f.angFim, ini: f.ini, fim: f.fim };
-  }
-  /* o PLANO DE CORTE do modelo: numeracao = BimMetalFab.numerar(estado) */
-  function planoBarras(n, cfg0) {
-    var cfg = cfgBarras(cfg0), grupos = {}, ordem = [];
-    arr(n && n.grupos).forEach(function (g) {
-      /* ⚠ ANDAIME: tubo de locação não se corta (vem em barra comercial) — fora do plano de corte; o pulo principal é BimMetalFab.pecasFab */
-      var p = g.rep; if (!p || p.kind !== "perfil" || p.andaime) return;
-      var k = p.nomePerfil + "|" + p.aco;
-      if (!grupos[k]) { grupos[k] = { perfil: p.nomePerfil, aco: p.aco, kgm: num(p.kgm, 0), itens: [] }; ordem.push(k); }
-      grupos[k].itens.push({ marca: g.marca, L: comprimentoCorte(p), Leixo: r1(num(p.L, 0)), qtd: g.ids.length, acab: acabamento(p) });
-    });
-    ordem.sort();
-    var out = ordem.map(function (k) {
-      var G = grupos[k], c2 = cfg;
-      if (cfg.barrasPorPerfil && cfg.barrasPorPerfil[G.perfil]) { c2 = JSON.parse(JSON.stringify(cfg)); c2.barras = cfgBarras({ barras: cfg.barrasPorPerfil[G.perfil] }).barras; }
-      var r = otimizarBarras(G.itens, c2), kg = function (mm) { return r2(mm / 1000 * G.kgm); };
-      r.perfil = G.perfil; r.aco = G.aco; r.kgm = G.kgm; r.itens = G.itens;
-      r.pecasKg = kg(r.pecasMm); r.compradoKg = kg(r.compradoMm); r.sobrasKg = kg(r.sobrasMm); r.perdaKg = kg(r.perdaMm);
-      r.barras.forEach(function (b) { b.kg = kg(b.comprimento); b.perdaKg = kg(b.perda); b.sobraKg = b.reaproveitavel ? kg(b.sobra) : 0; });
-      return r;
-    });
-    var T = { barras: 0, pecasKg: 0, compradoKg: 0, sobrasKg: 0, perdaKg: 0, pecas: 0, fora: 0 };
-    out.forEach(function (g) { T.barras += g.barras.length; T.pecasKg += g.pecasKg; T.compradoKg += g.compradoKg; T.sobrasKg += g.sobrasKg; T.perdaKg += g.perdaKg; T.pecas += g.nPecas; T.fora += g.fora.length; });
-    ["pecasKg", "compradoKg", "sobrasKg", "perdaKg"].forEach(function (k) { T[k] = r2(T[k]); });
-    T.perdaPct = T.compradoKg ? r2(100 * T.perdaKg / T.compradoKg) : 0;
-    return { grupos: out, totais: T, config: cfg };
-  }
-
-  /* ================================================================ NESTING DE CHAPAS
-   * MaxRects (encaixe pelo lado curto que sobra), determinístico; folga entre peças e borda da chapa. */
-  /* regra do encaixe: "bssf" (menor sobra no lado curto), "blsf" (no lado longo), "baf" (menor área que sobra),
-     "bl" (mais embaixo, mais à esquerda). Nenhuma ganha sempre (ex.: 6 peças 980 × 580 numa 1200 × 3000: o BSSF
-     gira a 1ª peça e cabem 5; o "bl" põe 3 × 2) — a chapa é arrumada pelas quatro e fica a que aproveita mais. */
-  var REGRAS = ["bssf", "bl", "baf", "blsf"];
-  function maxrects(W, H, itens, girar, regra) {
-    var livres = [{ x: 0, y: 0, w: W, h: H }], postas = [], fora = [];
-    function cabeEm(f, w, h) { return w <= f.w + EPS && h <= f.h + EPS; }
-    function dividir(f, r) {
-      if (r.x >= f.x + f.w - EPS || r.x + r.w <= f.x + EPS || r.y >= f.y + f.h - EPS || r.y + r.h <= f.y + EPS) return [f];
-      var o = [];
-      if (r.x > f.x + EPS) o.push({ x: f.x, y: f.y, w: r.x - f.x, h: f.h });
-      if (r.x + r.w < f.x + f.w - EPS) o.push({ x: r.x + r.w, y: f.y, w: f.x + f.w - r.x - r.w, h: f.h });
-      if (r.y > f.y + EPS) o.push({ x: f.x, y: f.y, w: f.w, h: r.y - f.y });
-      if (r.y + r.h < f.y + f.h - EPS) o.push({ x: f.x, y: r.y + r.h, w: f.w, h: f.y + f.h - r.y - r.h });
-      return o;
-    }
-    function contido(a, b) { return a.x >= b.x - EPS && a.y >= b.y - EPS && a.x + a.w <= b.x + b.w + EPS && a.y + a.h <= b.y + b.h + EPS; }
-    itens.forEach(function (it) {
-      var melhor = null;
-      livres.forEach(function (f, fi) {
-        [[it.w, it.h, false], [it.h, it.w, true]].forEach(function (o, oi) {
-          if (oi === 1 && (!girar || Math.abs(it.w - it.h) < EPS)) return;
-          if (!cabeEm(f, o[0], o[1])) return;
-          var lh = f.w - o[0], lv = f.h - o[1], sc;
-          if (regra === "bl") sc = [f.y, f.x, oi, fi];
-          else if (regra === "baf") sc = [f.w * f.h - o[0] * o[1], Math.min(lh, lv), f.y, f.x, oi, fi];
-          else if (regra === "blsf") sc = [Math.max(lh, lv), Math.min(lh, lv), f.y, f.x, oi, fi];
-          else sc = [Math.min(lh, lv), Math.max(lh, lv), f.y, f.x, oi, fi];
-          if (!melhor || menorLex(sc, melhor.sc)) melhor = { sc: sc, x: f.x, y: f.y, w: o[0], h: o[1], girada: o[2] };
-        });
-      });
-      if (!melhor) { fora.push(it); return; }
-      var r = { x: melhor.x, y: melhor.y, w: melhor.w, h: melhor.h };
-      postas.push({ it: it, x: r.x, y: r.y, w: r.w, h: r.h, girada: melhor.girada });
-      var nov = []; livres.forEach(function (f) { nov = nov.concat(dividir(f, r)); });
-      livres = nov.filter(function (a, i) { return !nov.some(function (b, j) { return j !== i && contido(a, b) && (!contido(b, a) || j < i); }); });
-    });
-    return { postas: postas, fora: fora };
-  }
-  function menorLex(a, b) { for (var i = 0; i < a.length; i++) { if (a[i] < b[i] - EPS) return true; if (a[i] > b[i] + EPS) return false; } return false; }
-  function cfgChapas(c) {
-    c = c || {};
-    var ch = arr(c.chapas).map(function (q) { return Array.isArray(q) ? [num(q[0], 0), num(q[1], 0)] : [num(q.w || q.L, 0), num(q.h || q.B, 0)]; }).filter(function (q) { return q[0] > 0 && q[1] > 0; });
-    if (!ch.length) ch = CONFIG_CHAPAS.chapas.map(function (q) { return q.slice(); });
-    ch = ch.map(function (q) { return [Math.min(q[0], q[1]), Math.max(q[0], q[1])]; }).sort(function (a, b) { return (a[0] * a[1] - b[0] * b[1]) || (a[0] - b[0]); });
-    return { chapas: ch, folga: Math.max(0, num(c.folga, CONFIG_CHAPAS.folga)), borda: Math.max(0, num(c.borda, CONFIG_CHAPAS.borda)), girar: c.girar !== false };
-  }
-  /* itens: [{ marca, w, h (mm, retângulo envolvente), qtd, area (mm², a real; padrão w·h), t (mm), aco }] → por grupo t × aço */
-  function nestingChapas(itens, cfg0) {
-    var cfg = cfgChapas(cfg0), grupos = {}, ordem = [];
-    arr(itens).forEach(function (it) {
-      var t = num(it.t, 0), k = ("000000" + Math.round(t * 10)).slice(-6) + "|" + txt(it.aco);
-      if (!grupos[k]) { grupos[k] = { t: t, aco: txt(it.aco), lista: [] }; ordem.push(k); }
-      var q = Math.max(0, Math.round(num(it.qtd, 1)));
-      for (var i = 0; i < q; i++) grupos[k].lista.push({ marca: txt(it.marca), w0: num(it.w, 0), h0: num(it.h, 0), area: num(it.area, num(it.w, 0) * num(it.h, 0)), k: grupos[k].lista.length });
-    });
-    ordem.sort();
-    var g = cfg.folga, b = cfg.borda;
-    var res = ordem.map(function (key) {
-      var G = grupos[key];
-      var lista = G.lista.map(function (x) { return { marca: x.marca, w: x.w0 + g, h: x.h0 + g, w0: x.w0, h0: x.h0, area: x.area, k: x.k }; });
-      lista.sort(function (p, q) { return (q.w0 * q.h0 - p.w0 * p.h0) || (Math.max(q.w0, q.h0) - Math.max(p.w0, p.h0)) || (p.marca < q.marca ? -1 : p.marca > q.marca ? 1 : 0) || (p.k - q.k); });
-      var fora = lista.filter(function (x) { return !cfg.chapas.some(function (c) { var W = c[1] - 2 * b + g, H = c[0] - 2 * b + g; return (x.w <= W + EPS && x.h <= H + EPS) || (cfg.girar && x.h <= W + EPS && x.w <= H + EPS); }); });
-      var rest = lista.filter(function (x) { return fora.indexOf(x) < 0; }), chapas = [];
-      while (rest.length) {
-        var melhor = null;
-        cfg.chapas.forEach(function (c, ci) {
-          REGRAS.forEach(function (rg, ri) {
-            var W = c[1] - 2 * b + g, H = c[0] - 2 * b + g, r = maxrects(W, H, rest, cfg.girar, rg);
-            if (!r.postas.length) return;
-            var ap = 0; r.postas.forEach(function (p) { ap += p.it.area; });
-            var util = ap / (c[0] * c[1]), sc = [-Math.round(util * 1e6) / 1e6, r.fora.length ? 1 : 0, c[0] * c[1], ci, ri];
-            if (!melhor || menorLex(sc, melhor.sc)) melhor = { sc: sc, c: c, r: r, area: ap };
-          });
-        });
-        if (!melhor) { fora = fora.concat(rest); break; }
-        chapas.push({ W: melhor.c[1], H: melhor.c[0], pecas: melhor.r.postas.map(function (p) { return { marca: p.it.marca, x: r1(b + p.x), y: r1(b + p.y), w: r1(p.girada ? p.it.h0 : p.it.w0), h: r1(p.girada ? p.it.w0 : p.it.h0), girada: p.girada, area: p.it.area }; }),
-                      aproveitamento: r1(100 * melhor.area / (melhor.c[0] * melhor.c[1])) });
-        rest = melhor.r.fora;
-      }
-      var areaCh = 0, areaPc = 0, areaRet = 0, compra = {};
-      chapas.forEach(function (c, i) { c.n = i + 1; areaCh += c.W * c.H; c.pecas.forEach(function (p) { areaPc += p.area; areaRet += p.w * p.h; }); var kf = c.H + " × " + c.W; compra[kf] = (compra[kf] || 0) + 1; });
-      var kg = function (mm2) { return r2(mm2 * G.t * RHO * 1e-9); };
-      return { t: G.t, aco: G.aco, chapas: chapas, compra: Object.keys(compra).map(function (k) { return { formato: k, quantidade: compra[k] }; }),
-               areaChapasM2: r2(areaCh / 1e6), areaPecasM2: r2(areaPc / 1e6), aproveitamento: areaCh ? r1(100 * areaPc / areaCh) : 0, ocupacaoRet: areaCh ? r1(100 * areaRet / areaCh) : 0,
-               kgChapas: kg(areaCh), kgPecas: kg(areaPc), perdaKg: r2(kg(areaCh) - kg(areaPc)), fora: fora.map(function (x) { return { marca: x.marca, w: x.w0, h: x.h0 }; }) };
-    });
-    var T = { chapas: 0, areaChapasM2: 0, areaPecasM2: 0, kgChapas: 0, kgPecas: 0, fora: 0 };
-    res.forEach(function (r) { T.chapas += r.chapas.length; T.areaChapasM2 += r.areaChapasM2; T.areaPecasM2 += r.areaPecasM2; T.kgChapas += r.kgChapas; T.kgPecas += r.kgPecas; T.fora += r.fora.length; });
-    ["areaChapasM2", "areaPecasM2", "kgChapas", "kgPecas"].forEach(function (k) { T[k] = r2(T[k]); });
-    T.aproveitamento = T.areaChapasM2 ? r1(100 * T.areaPecasM2 / T.areaChapasM2) : 0; T.perdaKg = r2(T.kgChapas - T.kgPecas);
-    return { grupos: res, totais: T, config: cfg };
-  }
-  /* as chapas do modelo (numeração do js/metalfab.js): planas e planificadas, pelo retângulo envolvente */
-  function itensChapas(n) {
-    return arr(n && n.grupos).filter(function (g) { return g.rep && g.rep.kind === "chapa"; }).map(function (g) {
-      var p = g.rep, area = num(p.areaLiq, 0) > 0 ? p.areaLiq * 1e6 : p.L * p.B;
-      return { marca: g.marca, w: num(p.L, 0), h: num(p.B, 0), qtd: g.ids.length, area: area, t: num(p.t, 0), aco: txt(p.aco), dobrada: !!p.dobras };
-    });
-  }
-
-  /* ================================================================ PLANILHAS (ExcelJS) */
-  var AZUL = "FF00406A", CINZA = "FFDDE5EE", CLARO = "FFF4F7FA";
-  function estilizar(ws, ncols, linhaCab) {
-    var cab = ws.getRow(linhaCab);
-    cab.font = { bold: true, color: { argb: "FFFFFFFF" } }; cab.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; cab.height = 30;
-    for (var c = 1; c <= ncols; c++) cab.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: AZUL } };
-    ws.eachRow(function (row, i) {
-      if (i < linhaCab) return;
-      for (var c2 = 1; c2 <= ncols; c2++) row.getCell(c2).border = { top: { style: "thin", color: { argb: "FFB8C4D0" } }, bottom: { style: "thin", color: { argb: "FFB8C4D0" } }, left: { style: "thin", color: { argb: "FFB8C4D0" } }, right: { style: "thin", color: { argb: "FFB8C4D0" } } };
-      if (i > linhaCab && (i - linhaCab) % 2 === 0) for (var c3 = 1; c3 <= ncols; c3++) if (!row.getCell(c3).fill || !row.getCell(c3).fill.fgColor) row.getCell(c3).fill = { type: "pattern", pattern: "solid", fgColor: { argb: CLARO } };
-    });
-    ws.views = [{ state: "frozen", ySplit: linhaCab }];
-  }
-  function titulo(ws, t, sub, ncols) {
-    ws.mergeCells(1, 1, 1, ncols); ws.getCell(1, 1).value = t; ws.getCell(1, 1).font = { bold: true, size: 14, color: { argb: AZUL } };
-    ws.mergeCells(2, 1, 2, ncols); ws.getCell(2, 1).value = sub; ws.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF555555" } };
-    ws.getRow(1).height = 22;
-  }
-  function tabela(ws, cols, linhas, totais, l0) {
-    cols.forEach(function (c, i) { ws.getColumn(i + 1).width = c[2] || 14; });
-    var cab = ws.getRow(l0); cols.forEach(function (c, i) { cab.getCell(i + 1).value = c[1]; });
-    linhas.forEach(function (l, k) { var row = ws.getRow(l0 + 1 + k); cols.forEach(function (c, i) { var v = l[c[0]]; row.getCell(i + 1).value = v == null ? "" : v; if (c[3]) row.getCell(i + 1).numFmt = c[3]; }); });
-    var fim = l0 + linhas.length;
-    if (totais) { var rt = ws.getRow(fim + 1); cols.forEach(function (c, i) { var v = totais[c[0]]; if (v != null) { rt.getCell(i + 1).value = v; if (c[3]) rt.getCell(i + 1).numFmt = c[3]; } rt.getCell(i + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: CINZA } }; }); rt.font = { bold: true }; fim++; }
-    estilizar(ws, cols.length, l0);
-    return fim;
-  }
-  function xlsxCorte(plano, ExcelJS, info) {
-    info = info || {};
-    var wb = new ExcelJS.Workbook(); wb.creator = "OrçaPRO"; wb.created = info.data ? new Date(info.data) : new Date(0);
-    var c = plano.config, sub = (info.obra ? info.obra + " · " : "") + "barras " + c.barras.map(function (b) { return br(b / 1000, 0) + " m"; }).join(" e ") + " · serra " + br(c.serra, 1) + " mm · sobra reaproveitável ≥ " + br(c.sobraMin, 0) + " mm" + (c.refilo ? " · refilo " + br(c.refilo, 0) + " mm" : "");
-    /* COMPRA */
-    var ws = wb.addWorksheet("Compra", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
-    titulo(ws, "Lista de corte — barras a comprar", sub, 9);
-    var lc = [];
-    plano.grupos.forEach(function (g) { g.compra.forEach(function (x) { lc.push({ perfil: g.perfil, aco: g.aco, barra: x.comprimento, qtd: x.quantidade, kgm: g.kgm, kg: r2(x.comprimento / 1000 * g.kgm * x.quantidade), pecas: g.nPecas, perda: g.perdaPct / 100, sobras: g.sobrasKg }); }); });
-    tabela(ws, [["perfil", "Perfil", 22], ["aco", "Aço", 18], ["barra", "Barra (mm)", 12, "#,##0"], ["qtd", "Barras", 9, "0"], ["kgm", "Massa (kg/m)", 12, "#,##0.00"], ["kg", "Peso comprado (kg)", 16, "#,##0.0"], ["pecas", "Peças do perfil", 12, "0"], ["sobras", "Sobras reaprov. (kg)", 16, "#,##0.0"], ["perda", "Perda do perfil", 12, "0.0%"]],
-      lc, { perfil: "TOTAL", qtd: plano.totais.barras, kg: plano.totais.compradoKg, sobras: plano.totais.sobrasKg, perda: plano.totais.perdaPct / 100 }, 4);
-    /* PLANO DE CORTE (barra a barra) */
-    var wp = wb.addWorksheet("Plano de corte", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
-    titulo(wp, "Plano de corte barra a barra", "Cortes na ordem, a partir da ponta da barra (mm). Serra entre cortes: " + br(c.serra, 1) + " mm.", 8);
-    var lp = [];
-    plano.grupos.forEach(function (g) { g.barras.forEach(function (b) { lp.push({ perfil: g.perfil, aco: g.aco, n: b.n, barra: b.comprimento, cortes: b.pecas.map(function (p) { return p.marca + " " + br(p.L, 0); }).join(" + "), npc: b.pecas.length, sobra: b.sobra, destino: b.sobra > 0 ? (b.reaproveitavel ? "reaproveitar" : "sucata") : "—" }); }); });
-    tabela(wp, [["perfil", "Perfil", 20], ["aco", "Aço", 16], ["n", "Barra nº", 8, "0"], ["barra", "Comprimento (mm)", 14, "#,##0"], ["cortes", "Cortes (marca comprimento)", 70], ["npc", "Peças", 7, "0"], ["sobra", "Sobra (mm)", 11, "#,##0"], ["destino", "Sobra", 13]], lp, null, 4);
-    wp.getColumn(5).alignment = { wrapText: true, vertical: "top" };
-    /* PEÇAS */
-    var wq = wb.addWorksheet("Peças");
-    titulo(wq, "Peças de perfil a cortar", "Comprimento de corte = comprimento pelo eixo + projeção do corte inclinado nas pontas.", 6);
-    var lq = []; plano.grupos.forEach(function (g) { g.itens.forEach(function (it) { lq.push({ marca: it.marca, perfil: g.perfil, aco: g.aco, eixo: it.Leixo, corte: it.L, interno: it.acab && it.acab.interno ? it.acab.interno : null, pontas: it.acab ? it.acab.texto : "reto / reto", qtd: it.qtd }); }); });
-    tabela(wq, [["marca", "Marca", 9], ["perfil", "Perfil", 22], ["aco", "Aço", 18], ["eixo", "Compr. pelo eixo (mm)", 16, "#,##0"], ["corte", "Compr. de corte - externo (mm)", 18, "#,##0"], ["interno", "Compr. interno (mm)", 14, "#,##0"], ["pontas", "Pontas (corte com o eixo)", 26], ["qtd", "Qtd", 7, "0"]], lq, { marca: "TOTAL", qtd: plano.totais.pecas }, 4);
-    /* SOBRAS */
-    var wr = wb.addWorksheet("Sobras");
-    titulo(wr, "Sobras reaproveitáveis", "Pontas a partir de " + br(c.sobraMin, 0) + " mm: identificar e estocar (perfil, aço e comprimento).", 5);
-    var lr = []; plano.grupos.forEach(function (g) { g.barras.forEach(function (b) { if (b.reaproveitavel) lr.push({ perfil: g.perfil, aco: g.aco, n: b.n, sobra: b.sobra, kg: b.sobraKg }); }); });
-    tabela(wr, [["perfil", "Perfil", 22], ["aco", "Aço", 18], ["n", "Da barra nº", 11, "0"], ["sobra", "Comprimento (mm)", 16, "#,##0"], ["kg", "Peso (kg)", 12, "#,##0.0"]], lr, { perfil: "TOTAL", kg: plano.totais.sobrasKg }, 4);
-    /* RESUMO e LEIA-ME */
-    var wz = wb.addWorksheet("Resumo");
-    titulo(wz, "Resumo do aproveitamento", sub, 2);
-    var T = plano.totais;
-    tabela(wz, [["k", "Item", 44], ["v", "Valor", 18]], [
-      { k: "Barras a comprar", v: T.barras }, { k: "Peso comprado (kg)", v: T.compradoKg }, { k: "Peso das peças (kg)", v: T.pecasKg }, { k: "Sobras reaproveitáveis (kg)", v: T.sobrasKg },
-      { k: "Perda (serra + pontas curtas) (kg)", v: T.perdaKg }, { k: "Perda (%)", v: T.perdaPct / 100 }, { k: "Peças maiores que a barra comercial (emenda)", v: T.fora }], null, 4);
-    wz.getCell("B10").numFmt = "0.00%";
-    var wl = wb.addWorksheet("Leia-me");
-    ["NativBIM — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
-     "Algoritmo: first-fit decreasing + melhoria local (barras menos cheias reagrupadas por busca exata), determinístico.",
-     "Valores de partida, editáveis: barras comerciais, perda de corte da serra, sobra mínima reaproveitável e refilo — conferir com o fornecedor e a serra.",
-     "Perda = peso comprado − peso das peças − sobras reaproveitáveis. A perda é do orçamento, não do desenho (lista de materiais sem +10 %).",
-     "Modelagem, detalhamento e fabricação — não é cálculo estrutural."].forEach(function (t) { wl.addRow([t]); });
-    wl.getColumn(1).width = 130;
-    return wb;
-  }
-  function xlsxNesting(res, ExcelJS, info) {
-    info = info || {};
-    var wb = new ExcelJS.Workbook(); wb.creator = "OrçaPRO"; wb.created = info.data ? new Date(info.data) : new Date(0);
-    var c = res.config, sub = (info.obra ? info.obra + " · " : "") + "chapas " + c.chapas.map(function (q) { return q[0] + " × " + q[1]; }).join("; ") + " mm · folga " + br(c.folga, 0) + " mm · borda " + br(c.borda, 0) + " mm";
-    var ws = wb.addWorksheet("Compra", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
-    titulo(ws, "Nesting de chapas — chapas a comprar", sub, 7);
-    var l = []; res.grupos.forEach(function (g) { g.compra.forEach(function (x) { l.push({ t: g.t, aco: g.aco, formato: x.formato, qtd: x.quantidade, ap: g.aproveitamento / 100, kg: g.kgChapas, perda: g.perdaKg }); }); });
-    tabela(ws, [["t", "Espessura (mm)", 12, "0.0"], ["aco", "Aço", 18], ["formato", "Chapa (mm)", 16], ["qtd", "Chapas", 9, "0"], ["ap", "Aproveitamento do grupo", 14, "0.0%"], ["kg", "Peso comprado do grupo (kg)", 16, "#,##0.0"], ["perda", "Perda do grupo (kg)", 14, "#,##0.0"]],
-      l, { t: null, aco: "TOTAL", qtd: res.totais.chapas, ap: res.totais.aproveitamento / 100, kg: res.totais.kgChapas, perda: res.totais.perdaKg }, 4);
-    var wp = wb.addWorksheet("Chapas");
-    titulo(wp, "Peças em cada chapa", "Posição do canto da peça a partir do canto da chapa (mm); \"girada\" = peça a 90°.", 8);
-    var lp = []; res.grupos.forEach(function (g) { g.chapas.forEach(function (ch) { ch.pecas.forEach(function (p) { lp.push({ t: g.t, n: ch.n, chapa: ch.H + " × " + ch.W, marca: p.marca, x: p.x, y: p.y, dim: Math.round(p.w) + " × " + Math.round(p.h), gir: p.girada ? "sim" : "" }); }); }); });
-    tabela(wp, [["t", "Espessura (mm)", 12, "0.0"], ["n", "Chapa nº", 9, "0"], ["chapa", "Formato", 14], ["marca", "Marca", 9], ["x", "x (mm)", 10, "#,##0"], ["y", "y (mm)", 10, "#,##0"], ["dim", "Peça (mm)", 14], ["gir", "Girada", 8]], lp, null, 4);
-    var wl = wb.addWorksheet("Leia-me");
-    ["Nesting simples por retângulo envolvente (MaxRects, determinístico): não encaixa uma peça no recorte da outra.",
-     "Aproveitamento = área real das peças (furos descontados) ÷ área das chapas compradas.",
-     "Formatos de chapa, folga entre peças e borda: valores de partida, editáveis — conferir com o fornecedor e o processo (laser, plasma, oxicorte)."].forEach(function (t) { wl.addRow([t]); });
-    wl.getColumn(1).width = 120;
-    return wb;
-  }
-
-  var BimMetalCorte = {
-    CONFIG_BARRAS: CONFIG_BARRAS, CONFIG_CHAPAS: CONFIG_CHAPAS,
-    cfgBarras: cfgBarras, cfgChapas: cfgChapas, lerLista: lerLista, lerChapas: lerChapas,
-    otimizarBarras: otimizarBarras, planoBarras: planoBarras, comprimentoCorte: comprimentoCorte, acabamento: acabamento,
-    nestingChapas: nestingChapas, itensChapas: itensChapas, maxrects: maxrects,
-    xlsxCorte: xlsxCorte, xlsxNesting: xlsxNesting, br: br
-  };
-  global.BimMetalCorte = BimMetalCorte;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimMetalCorte;
+/*RA:0065f027c5f6851e98fe92a22e9d82cc:daf6586f1fdb0a8f40728b5793e2917f*/
+(function (a) {
+"use strict";
+function b(Q, R) { if (Q == null || Q === "") return R; var S = Number(String(Q).replace(",", ".")); return isFinite(S) ? S : R; }
+function c(Q) { return Array.isArray(Q) ? Q : []; }
+function d(Q) { return Q == null ? "" : String(Q); }
+function e(Q) { return Math.round(Q * 10) / 10; }
+function f(Q) { return Math.round(Q * 100) / 100; }
+function g(Q, R) { R = R == null ? 2 : R; var S = (Math.round(b(Q, 0) * Math.pow(10, R)) / Math.pow(10, R)).toFixed(R), T = S.charAt(0) === "-"; if (T) S = S.slice(1); var U = S.split("."); return (T ? "-" : "") + U[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (U[1] ? "," + U[1] : ""); }
+var h = 1e-6;
+var i = 7850;
+var j = { barras: [6000, 12000], serra: 3, sobraMin: 1000, refilo: 0, limiteNos: 40000 };
+var k = { chapas: [[1200, 3000], [1500, 3000], [1500, 6000]], folga: 10, borda: 10, girar: true };
+function l(Q) {
+Q = Q || {};
+var R = c(Q.barras).map(function (S) { return Math.round(b(S, 0)); }).filter(function (S) { return S > 0; });
+if (!R.length) R = j.barras.slice();
+R = R.filter(function (S, T, U) { return U.indexOf(S) === T; }).sort(function (S, T) { return S - T; });
+return { barras: R, serra: Math.max(0, b(Q.serra, j.serra)), sobraMin: Math.max(0, b(Q.sobraMin, j.sobraMin)),
+refilo: Math.max(0, b(Q.refilo, j.refilo)), limiteNos: Math.max(1000, b(Q.limiteNos, j.limiteNos)),
+barrasPorPerfil: Q.barrasPorPerfil || null };
+}
+function m(Q) {
+return d(Q).split(/[;\s/]+|,(?=\s)/).map(function (R) { var S = b(R.replace(/[^\d.,]/g, "").replace(",", "."), NaN); return isFinite(S) ? (S < 100 ? S * 1000 : S) : NaN; })
+.filter(function (R) { return R > 0; }).map(function (R) { return Math.round(R); });
+}
+function n(Q) {
+var R = [];
+d(Q).split(/[;\n]+/).forEach(function (S) {
+var T = /(\d+(?:[.,]\d+)?)\s*[x×X*]\s*(\d+(?:[.,]\d+)?)/.exec(S);
+if (T) { var U = b(T[1], 0), V = b(T[2], 0); if (U > 0 && V > 0) R.push([Math.min(U, V), Math.max(U, V)]); }
+});
+return R;
+}
+function o(Q) {
+var R = [], S = 0;
+c(Q).forEach(function (T) { var U = Math.max(0, Math.round(b(T.qtd, 1))); for (var V = 0; V < U; V++) R.push({ marca: d(T.marca), L: b(T.L, 0), k: S++ }); });
+R.sort(function (T, U) { return (U.L - T.L) || (T.marca < U.marca ? -1 : T.marca > U.marca ? 1 : 0) || (T.k - U.k); });
+return R;
+}
+function p(Q, R) { var S = 0; Q.forEach(function (T) { S += T.L + R; }); return S; }
+function q(Q, R, S) {
+var T = [], U = [];
+Q.forEach(function (V) {
+var W = V.L + S, X;
+for (X = 0; X < T.length; X++) if (U[X] + W <= R + h) { T[X].push(V); U[X] += W; return; }
+T.push([V]); U.push(W);
+});
+return T;
+}
+function r(Q, R, S, T, U) {
+var V = Q.map(function (ea) { return ea.L + T; }), W = 0; V.forEach(function (ea) { W += ea; });
+if (W > R * S + h) return null;
+var X = Q.map(function (ea, fa) { return fa; }).sort(function (ea, fa) { return (V[fa] - V[ea]) || (Q[ea].marca < Q[fa].marca ? -1 : 1) || (ea - fa); });
+var Y = []; for (var Z = 0; Z < R; Z++) Y.push(0);
+var _ = new Array(Q.length), $ = 0, aa = false;
+function ba(ea) {
+if (ea === X.length) return true;
+if (++$ > U) { aa = true; return false; }
+var fa = X[ea], ga = {};
+for (var ha = 0; ha < R; ha++) {
+var ia = Y[ha], ja = Math.round(ia * 1000);
+if (ga[ja] || ia + V[fa] > S + h) continue;
+ga[ja] = 1;
+Y[ha] += V[fa]; _[fa] = ha;
+if (ba(ea + 1)) return true;
+Y[ha] -= V[fa];
+if (aa) return false;
+}
+return false;
+}
+if (!ba(0)) return null;
+var ca = []; for (var da = 0; da < R; da++) ca.push([]);
+X.forEach(function (ea) { ca[_[ea]].push(Q[ea]); });
+ca.forEach(function (ea) { ea.sort(function (fa, ga) { return (ga.L - fa.L) || (fa.marca < ga.marca ? -1 : 1) || (fa.k - ga.k); }); });
+return ca;
+}
+function s(Q, R, S) {
+var T = []; for (var U = 0; U < R; U++) T.push(U);
+while (true) {
+if (S(T.slice())) return true;
+var V = R - 1; while (V >= 0 && T[V] === Q - R + V) V--;
+if (V < 0) return false;
+T[V]++; for (var W = V + 1; W < R; W++) T[W] = T[W - 1] + 1;
+}
+}
+function t(Q, R, S, T) {
+var U = 0;
+while (U++ < 200) {
+var V = Q.map(function (X, Y) { return { i: Y, c: p(X, S) }; }).sort(function (X, Y) { return (X.c - Y.c) || (X.i - Y.i); });
+var W = false;
+[2, 3].forEach(function (X) {
+if (W || Q.length < X) return;
+var Y = V.slice(0, Math.min(V.length, X === 2 ? 16 : 11));
+s(Y.length, X, function (Z) {
+var _ = Z.map(function (da) { return Y[da].i; }), $ = [];
+_.forEach(function (da) { $ = $.concat(Q[da]); });
+var aa = 0; $.forEach(function (da) { aa += da.L + S; });
+if (aa > (X - 1) * R + h) return false;
+var ba = r($, X - 1, R, S, T);
+if (!ba) return false;
+var ca = Q.filter(function (da, ea) { return _.indexOf(ea) < 0; }).concat(ba);
+Q.length = 0; ca.forEach(function (da) { Q.push(da); });
+W = true; return true;
+});
+});
+if (!W) break;
+}
+return Q;
+}
+function u(Q, R, S) {
+var T = Q.slice().sort(function ($, aa) { return (aa.L - $.L) || ($.marca < aa.marca ? -1 : 1) || ($.k - aa.k); });
+var U = S.refilo, V = 0, W = [];
+T.forEach(function ($, aa) { W.push({ marca: $.marca, L: e($.L), de: e(U), ate: e(U + $.L) }); V += $.L; U += $.L + (aa < T.length - 1 ? S.serra : 0); });
+var X = S.refilo + V + S.serra * Math.max(0, T.length - 1), Y = R - X, Z = Y >= S.serra - h ? Y - S.serra : 0;
+if (Z < 0) Z = 0;
+var _ = Z >= S.sobraMin - h && Z > 0;
+return { comprimento: R, pecas: W, somaL: e(V), sobra: e(Z), reaproveitavel: _, perda: e(R - V - (_ ? Z : 0)) };
+}
+function v(Q, R) {
+var S = Q.map(function (V) {
+var W = p(V, R.serra), X = null;
+for (var Y = 0; Y < R.barras.length; Y++) { var Z = R.barras[Y]; if (W <= Z + R.serra - R.refilo + h) { X = Z; break; } }
+return u(V, X, R);
+});
+var T = 0, U = 0; S.forEach(function (V) { T += V.comprimento; if (V.reaproveitavel) U += V.sobra * V.sobra; });
+return { barras: S, comprado: T, n: S.length, conc: U };
+}
+function w(Q, R) {
+if (!R) return true;
+if (Math.abs(Q.comprado - R.comprado) > h) return Q.comprado < R.comprado;
+if (Q.n !== R.n) return Q.n < R.n;
+return Q.conc > R.conc + h;
+}
+function x(Q, R) {
+var S = l(R), T = o(Q), U = S.barras[S.barras.length - 1];
+var V = T.filter(function (ja) { return ja.L + S.refilo > U + h; }), W = T.filter(function (ja) { return ja.L + S.refilo <= U + h; });
+var X = null, Y = "", Z = R && R.semMelhoria ? function (ja) { return ja; } : t;
+if (W.length) {
+var _ = U + S.serra - S.refilo;
+var $ = Z(q(W, _, S.serra), _, S.serra, S.limiteNos);
+var aa = v($, S); X = aa; Y = "maior barra (" + U + " mm), cada uma reduzida ao menor comprimento comercial que leva o corte";
+S.barras.slice(0, -1).forEach(function (ja) {
+if (W.some(function (na) { return na.L + S.refilo > ja + h; })) return;
+var ka = ja + S.serra - S.refilo, la = Z(q(W, ka, S.serra), ka, S.serra, S.limiteNos), ma = v(la, S);
+if (w(ma, X)) { X = ma; Y = "só barras de " + ja + " mm"; }
+});
+}
+var ba = X ? X.barras : [];
+ba.sort(function (ja, ka) { return (ka.comprimento - ja.comprimento) || (ka.somaL - ja.somaL) || (ja.pecas[0].marca < ka.pecas[0].marca ? -1 : 1); });
+ba.forEach(function (ja, ka) { ja.n = ka + 1; });
+var ca = {}, da = 0, ea = 0, fa = 0, ga = 0;
+ba.forEach(function (ja) { ca[ja.comprimento] = (ca[ja.comprimento] || 0) + 1; da += ja.somaL; ga += ja.comprimento; if (ja.reaproveitavel) ea += ja.sobra; fa += ja.perda; });
+var ha = 0; W.forEach(function (ja) { ha += ja.L + S.serra; });
+var ia = W.length ? Math.ceil(ha / (U + S.serra - S.refilo) - 1e-9) : 0;
+return { barras: ba, compra: Object.keys(ca).map(Number).sort(function (ja, ka) { return ka - ja; }).map(function (ja) { return { comprimento: ja, quantidade: ca[ja] }; }),
+pecasMm: e(da), compradoMm: ga, sobrasMm: e(ea), perdaMm: e(fa), perdaPct: ga ? f(100 * fa / ga) : 0,
+fora: V.map(function (ja) { return { marca: ja.marca, L: e(ja.L) }; }), minimoTeorico: ia, politica: Y, nPecas: T.length, config: S };
+}
+function y(Q) {
+if (Q.fab && b(Q.fab.externo, 0) > 0) return e(b(Q.fab.externo, 0));
+var R = Q.cortes || {}, S = Q.dims || {}, T = function (V) { return Math.abs(Math.tan(b(V, 0) * Math.PI / 180)); };
+var U = (T(R.almaIni) + T(R.almaFim)) * b(S.h, 0) / 2 + (T(R.abaIni) + T(R.abaFim)) * b(S.b, 0) / 2;
+return e(b(Q.L, 0) + U);
+}
+function z(Q) {
+var R = Q.fab; if (!R && !Q.curva) return null;
+var S = function (T, U) { return T === "meia-esquadria" || T === "inclinado" ? g(U, 1).replace(/,0$/, "") + "°" : (T === "boca" ? "boca de lobo" : (T === "topo" ? "reto (topo)" : "reto")); };
+if (R && R.curva) return { texto: "curva " + g(R.ang, 0) + "° R " + g(R.R, 0) + " - desenv. " + g(R.desenvolvimento, 0), interno: null, curva: { R: R.R, ang: R.ang, desenvolvimento: R.desenvolvimento } };
+if (!R) return null;
+return { texto: S(R.ini, R.angIni) + " / " + S(R.fim, R.angFim), interno: b(R.interno, 0), angIni: R.angIni, angFim: R.angFim, ini: R.ini, fim: R.fim };
+}
+function A(Q, R) {
+var S = l(R), T = {}, U = [];
+c(Q && Q.grupos).forEach(function (X) {
+var Y = X.rep; if (!Y || Y.kind !== "perfil" || Y.andaime) return;
+var Z = Y.nomePerfil + "|" + Y.aco;
+if (!T[Z]) { T[Z] = { perfil: Y.nomePerfil, aco: Y.aco, kgm: b(Y.kgm, 0), itens: [] }; U.push(Z); }
+T[Z].itens.push({ marca: X.marca, L: y(Y), Leixo: e(b(Y.L, 0)), qtd: X.ids.length, acab: z(Y) });
+});
+U.sort();
+var V = U.map(function (X) {
+var Y = T[X], Z = S;
+if (S.barrasPorPerfil && S.barrasPorPerfil[Y.perfil]) { Z = JSON.parse(JSON.stringify(S)); Z.barras = l({ barras: S.barrasPorPerfil[Y.perfil] }).barras; }
+var _ = x(Y.itens, Z), $ = function (aa) { return f(aa / 1000 * Y.kgm); };
+_.perfil = Y.perfil; _.aco = Y.aco; _.kgm = Y.kgm; _.itens = Y.itens;
+_.pecasKg = $(_.pecasMm); _.compradoKg = $(_.compradoMm); _.sobrasKg = $(_.sobrasMm); _.perdaKg = $(_.perdaMm);
+_.barras.forEach(function (aa) { aa.kg = $(aa.comprimento); aa.perdaKg = $(aa.perda); aa.sobraKg = aa.reaproveitavel ? $(aa.sobra) : 0; });
+return _;
+});
+var W = { barras: 0, pecasKg: 0, compradoKg: 0, sobrasKg: 0, perdaKg: 0, pecas: 0, fora: 0 };
+V.forEach(function (X) { W.barras += X.barras.length; W.pecasKg += X.pecasKg; W.compradoKg += X.compradoKg; W.sobrasKg += X.sobrasKg; W.perdaKg += X.perdaKg; W.pecas += X.nPecas; W.fora += X.fora.length; });
+["pecasKg", "compradoKg", "sobrasKg", "perdaKg"].forEach(function (X) { W[X] = f(W[X]); });
+W.perdaPct = W.compradoKg ? f(100 * W.perdaKg / W.compradoKg) : 0;
+return { grupos: V, totais: W, config: S };
+}
+var B = ["bssf", "bl", "baf", "blsf"];
+function C(Q, R, S, T, U) {
+var V = [{ x: 0, y: 0, w: Q, h: R }], W = [], X = [];
+function Y($, aa, ba) { return aa <= $.w + h && ba <= $.h + h; }
+function Z($, aa) {
+if (aa.x >= $.x + $.w - h || aa.x + aa.w <= $.x + h || aa.y >= $.y + $.h - h || aa.y + aa.h <= $.y + h) return [$];
+var ba = [];
+if (aa.x > $.x + h) ba.push({ x: $.x, y: $.y, w: aa.x - $.x, h: $.h });
+if (aa.x + aa.w < $.x + $.w - h) ba.push({ x: aa.x + aa.w, y: $.y, w: $.x + $.w - aa.x - aa.w, h: $.h });
+if (aa.y > $.y + h) ba.push({ x: $.x, y: $.y, w: $.w, h: aa.y - $.y });
+if (aa.y + aa.h < $.y + $.h - h) ba.push({ x: $.x, y: aa.y + aa.h, w: $.w, h: $.y + $.h - aa.y - aa.h });
+return ba;
+}
+function _($, aa) { return $.x >= aa.x - h && $.y >= aa.y - h && $.x + $.w <= aa.x + aa.w + h && $.y + $.h <= aa.y + aa.h + h; }
+S.forEach(function ($) {
+var aa = null;
+V.forEach(function (da, ea) {
+[[$.w, $.h, false], [$.h, $.w, true]].forEach(function (fa, ga) {
+if (ga === 1 && (!T || Math.abs($.w - $.h) < h)) return;
+if (!Y(da, fa[0], fa[1])) return;
+var ha = da.w - fa[0], ia = da.h - fa[1], ja;
+if (U === "bl") ja = [da.y, da.x, ga, ea];
+else if (U === "baf") ja = [da.w * da.h - fa[0] * fa[1], Math.min(ha, ia), da.y, da.x, ga, ea];
+else if (U === "blsf") ja = [Math.max(ha, ia), Math.min(ha, ia), da.y, da.x, ga, ea];
+else ja = [Math.min(ha, ia), Math.max(ha, ia), da.y, da.x, ga, ea];
+if (!aa || D(ja, aa.sc)) aa = { sc: ja, x: da.x, y: da.y, w: fa[0], h: fa[1], girada: fa[2] };
+});
+});
+if (!aa) { X.push($); return; }
+var ba = { x: aa.x, y: aa.y, w: aa.w, h: aa.h };
+W.push({ it: $, x: ba.x, y: ba.y, w: ba.w, h: ba.h, girada: aa.girada });
+var ca = []; V.forEach(function (da) { ca = ca.concat(Z(da, ba)); });
+V = ca.filter(function (da, ea) { return !ca.some(function (fa, ga) { return ga !== ea && _(da, fa) && (!_(fa, da) || ga < ea); }); });
+});
+return { postas: W, fora: X };
+}
+function D(Q, R) { for (var S = 0; S < Q.length; S++) { if (Q[S] < R[S] - h) return true; if (Q[S] > R[S] + h) return false; } return false; }
+function E(Q) {
+Q = Q || {};
+var R = c(Q.chapas).map(function (S) { return Array.isArray(S) ? [b(S[0], 0), b(S[1], 0)] : [b(S.w || S.L, 0), b(S.h || S.B, 0)]; }).filter(function (S) { return S[0] > 0 && S[1] > 0; });
+if (!R.length) R = k.chapas.map(function (S) { return S.slice(); });
+R = R.map(function (S) { return [Math.min(S[0], S[1]), Math.max(S[0], S[1])]; }).sort(function (S, T) { return (S[0] * S[1] - T[0] * T[1]) || (S[0] - T[0]); });
+return { chapas: R, folga: Math.max(0, b(Q.folga, k.folga)), borda: Math.max(0, b(Q.borda, k.borda)), girar: Q.girar !== false };
+}
+function F(Q, R) {
+var S = E(R), T = {}, U = [];
+c(Q).forEach(function (Z) {
+var _ = b(Z.t, 0), $ = ("000000" + Math.round(_ * 10)).slice(-6) + "|" + d(Z.aco);
+if (!T[$]) { T[$] = { t: _, aco: d(Z.aco), lista: [] }; U.push($); }
+var aa = Math.max(0, Math.round(b(Z.qtd, 1)));
+for (var ba = 0; ba < aa; ba++) T[$].lista.push({ marca: d(Z.marca), w0: b(Z.w, 0), h0: b(Z.h, 0), area: b(Z.area, b(Z.w, 0) * b(Z.h, 0)), k: T[$].lista.length });
+});
+U.sort();
+var V = S.folga, W = S.borda;
+var X = U.map(function (Z) {
+var _ = T[Z];
+var $ = _.lista.map(function (ja) { return { marca: ja.marca, w: ja.w0 + V, h: ja.h0 + V, w0: ja.w0, h0: ja.h0, area: ja.area, k: ja.k }; });
+$.sort(function (ja, ka) { return (ka.w0 * ka.h0 - ja.w0 * ja.h0) || (Math.max(ka.w0, ka.h0) - Math.max(ja.w0, ja.h0)) || (ja.marca < ka.marca ? -1 : ja.marca > ka.marca ? 1 : 0) || (ja.k - ka.k); });
+var aa = $.filter(function (ja) { return !S.chapas.some(function (ka) { var la = ka[1] - 2 * W + V, ma = ka[0] - 2 * W + V; return (ja.w <= la + h && ja.h <= ma + h) || (S.girar && ja.h <= la + h && ja.w <= ma + h); }); });
+var ba = $.filter(function (ja) { return aa.indexOf(ja) < 0; }), ca = [];
+while (ba.length) {
+var da = null;
+S.chapas.forEach(function (ja, ka) {
+B.forEach(function (la, ma) {
+var na = ja[1] - 2 * W + V, oa = ja[0] - 2 * W + V, pa = C(na, oa, ba, S.girar, la);
+if (!pa.postas.length) return;
+var qa = 0; pa.postas.forEach(function (ta) { qa += ta.it.area; });
+var ra = qa / (ja[0] * ja[1]), sa = [-Math.round(ra * 1e6) / 1e6, pa.fora.length ? 1 : 0, ja[0] * ja[1], ka, ma];
+if (!da || D(sa, da.sc)) da = { sc: sa, c: ja, r: pa, area: qa };
+});
+});
+if (!da) { aa = aa.concat(ba); break; }
+ca.push({ W: da.c[1], H: da.c[0], pecas: da.r.postas.map(function (ja) { return { marca: ja.it.marca, x: e(W + ja.x), y: e(W + ja.y), w: e(ja.girada ? ja.it.h0 : ja.it.w0), h: e(ja.girada ? ja.it.w0 : ja.it.h0), girada: ja.girada, area: ja.it.area }; }),
+aproveitamento: e(100 * da.area / (da.c[0] * da.c[1])) });
+ba = da.r.fora;
+}
+var ea = 0, fa = 0, ga = 0, ha = {};
+ca.forEach(function (ja, ka) { ja.n = ka + 1; ea += ja.W * ja.H; ja.pecas.forEach(function (ma) { fa += ma.area; ga += ma.w * ma.h; }); var la = ja.H + " × " + ja.W; ha[la] = (ha[la] || 0) + 1; });
+var ia = function (ja) { return f(ja * _.t * i * 1e-9); };
+return { t: _.t, aco: _.aco, chapas: ca, compra: Object.keys(ha).map(function (ja) { return { formato: ja, quantidade: ha[ja] }; }),
+areaChapasM2: f(ea / 1e6), areaPecasM2: f(fa / 1e6), aproveitamento: ea ? e(100 * fa / ea) : 0, ocupacaoRet: ea ? e(100 * ga / ea) : 0,
+kgChapas: ia(ea), kgPecas: ia(fa), perdaKg: f(ia(ea) - ia(fa)), fora: aa.map(function (ja) { return { marca: ja.marca, w: ja.w0, h: ja.h0 }; }) };
+});
+var Y = { chapas: 0, areaChapasM2: 0, areaPecasM2: 0, kgChapas: 0, kgPecas: 0, fora: 0 };
+X.forEach(function (Z) { Y.chapas += Z.chapas.length; Y.areaChapasM2 += Z.areaChapasM2; Y.areaPecasM2 += Z.areaPecasM2; Y.kgChapas += Z.kgChapas; Y.kgPecas += Z.kgPecas; Y.fora += Z.fora.length; });
+["areaChapasM2", "areaPecasM2", "kgChapas", "kgPecas"].forEach(function (Z) { Y[Z] = f(Y[Z]); });
+Y.aproveitamento = Y.areaChapasM2 ? e(100 * Y.areaPecasM2 / Y.areaChapasM2) : 0; Y.perdaKg = f(Y.kgChapas - Y.kgPecas);
+return { grupos: X, totais: Y, config: S };
+}
+function G(Q) {
+return c(Q && Q.grupos).filter(function (R) { return R.rep && R.rep.kind === "chapa"; }).map(function (R) {
+var S = R.rep, T = b(S.areaLiq, 0) > 0 ? S.areaLiq * 1e6 : S.L * S.B;
+return { marca: R.marca, w: b(S.L, 0), h: b(S.B, 0), qtd: R.ids.length, area: T, t: b(S.t, 0), aco: d(S.aco), dobrada: !!S.dobras };
+});
+}
+var H = "FF00406A", I = "FFDDE5EE", J = "FFF4F7FA";
+function K(Q, R, S) {
+var T = Q.getRow(S);
+T.font = { bold: true, color: { argb: "FFFFFFFF" } }; T.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; T.height = 30;
+for (var U = 1; U <= R; U++) T.getCell(U).fill = { type: "pattern", pattern: "solid", fgColor: { argb: H } };
+Q.eachRow(function (V, W) {
+if (W < S) return;
+for (var X = 1; X <= R; X++) V.getCell(X).border = { top: { style: "thin", color: { argb: "FFB8C4D0" } }, bottom: { style: "thin", color: { argb: "FFB8C4D0" } }, left: { style: "thin", color: { argb: "FFB8C4D0" } }, right: { style: "thin", color: { argb: "FFB8C4D0" } } };
+if (W > S && (W - S) % 2 === 0) for (var Y = 1; Y <= R; Y++) if (!V.getCell(Y).fill || !V.getCell(Y).fill.fgColor) V.getCell(Y).fill = { type: "pattern", pattern: "solid", fgColor: { argb: J } };
+});
+Q.views = [{ state: "frozen", ySplit: S }];
+}
+function L(Q, R, S, T) {
+Q.mergeCells(1, 1, 1, T); Q.getCell(1, 1).value = R; Q.getCell(1, 1).font = { bold: true, size: 14, color: { argb: H } };
+Q.mergeCells(2, 1, 2, T); Q.getCell(2, 1).value = S; Q.getCell(2, 1).font = { italic: true, size: 9, color: { argb: "FF555555" } };
+Q.getRow(1).height = 22;
+}
+function M(Q, R, S, T, U) {
+R.forEach(function (Y, Z) { Q.getColumn(Z + 1).width = Y[2] || 14; });
+var V = Q.getRow(U); R.forEach(function (Y, Z) { V.getCell(Z + 1).value = Y[1]; });
+S.forEach(function (Y, Z) { var _ = Q.getRow(U + 1 + Z); R.forEach(function ($, aa) { var ba = Y[$[0]]; _.getCell(aa + 1).value = ba == null ? "" : ba; if ($[3]) _.getCell(aa + 1).numFmt = $[3]; }); });
+var W = U + S.length;
+if (T) { var X = Q.getRow(W + 1); R.forEach(function (Y, Z) { var _ = T[Y[0]]; if (_ != null) { X.getCell(Z + 1).value = _; if (Y[3]) X.getCell(Z + 1).numFmt = Y[3]; } X.getCell(Z + 1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: I } }; }); X.font = { bold: true }; W++; }
+K(Q, R.length, U);
+return W;
+}
+function N(Q, R, S) {
+S = S || {};
+var T = new R.Workbook(); T.creator = "OrçaPRO"; T.created = S.data ? new Date(S.data) : new Date(0);
+var U = Q.config, V = (S.obra ? S.obra + " · " : "") + "barras " + U.barras.map(function (fa) { return g(fa / 1000, 0) + " m"; }).join(" e ") + " · serra " + g(U.serra, 1) + " mm · sobra reaproveitável ≥ " + g(U.sobraMin, 0) + " mm" + (U.refilo ? " · refilo " + g(U.refilo, 0) + " mm" : "");
+var W = T.addWorksheet("Compra", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
+L(W, "Lista de corte — barras a comprar", V, 9);
+var X = [];
+Q.grupos.forEach(function (fa) { fa.compra.forEach(function (ga) { X.push({ perfil: fa.perfil, aco: fa.aco, barra: ga.comprimento, qtd: ga.quantidade, kgm: fa.kgm, kg: f(ga.comprimento / 1000 * fa.kgm * ga.quantidade), pecas: fa.nPecas, perda: fa.perdaPct / 100, sobras: fa.sobrasKg }); }); });
+M(W, [["perfil", "Perfil", 22], ["aco", "Aço", 18], ["barra", "Barra (mm)", 12, "#,##0"], ["qtd", "Barras", 9, "0"], ["kgm", "Massa (kg/m)", 12, "#,##0.00"], ["kg", "Peso comprado (kg)", 16, "#,##0.0"], ["pecas", "Peças do perfil", 12, "0"], ["sobras", "Sobras reaprov. (kg)", 16, "#,##0.0"], ["perda", "Perda do perfil", 12, "0.0%"]],
+X, { perfil: "TOTAL", qtd: Q.totais.barras, kg: Q.totais.compradoKg, sobras: Q.totais.sobrasKg, perda: Q.totais.perdaPct / 100 }, 4);
+var Y = T.addWorksheet("Plano de corte", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
+L(Y, "Plano de corte barra a barra", "Cortes na ordem, a partir da ponta da barra (mm). Serra entre cortes: " + g(U.serra, 1) + " mm.", 8);
+var Z = [];
+Q.grupos.forEach(function (fa) { fa.barras.forEach(function (ga) { Z.push({ perfil: fa.perfil, aco: fa.aco, n: ga.n, barra: ga.comprimento, cortes: ga.pecas.map(function (ha) { return ha.marca + " " + g(ha.L, 0); }).join(" + "), npc: ga.pecas.length, sobra: ga.sobra, destino: ga.sobra > 0 ? (ga.reaproveitavel ? "reaproveitar" : "sucata") : "—" }); }); });
+M(Y, [["perfil", "Perfil", 20], ["aco", "Aço", 16], ["n", "Barra nº", 8, "0"], ["barra", "Comprimento (mm)", 14, "#,##0"], ["cortes", "Cortes (marca comprimento)", 70], ["npc", "Peças", 7, "0"], ["sobra", "Sobra (mm)", 11, "#,##0"], ["destino", "Sobra", 13]], Z, null, 4);
+Y.getColumn(5).alignment = { wrapText: true, vertical: "top" };
+var _ = T.addWorksheet("Peças");
+L(_, "Peças de perfil a cortar", "Comprimento de corte = comprimento pelo eixo + projeção do corte inclinado nas pontas.", 6);
+var $ = []; Q.grupos.forEach(function (fa) { fa.itens.forEach(function (ga) { $.push({ marca: ga.marca, perfil: fa.perfil, aco: fa.aco, eixo: ga.Leixo, corte: ga.L, interno: ga.acab && ga.acab.interno ? ga.acab.interno : null, pontas: ga.acab ? ga.acab.texto : "reto / reto", qtd: ga.qtd }); }); });
+M(_, [["marca", "Marca", 9], ["perfil", "Perfil", 22], ["aco", "Aço", 18], ["eixo", "Compr. pelo eixo (mm)", 16, "#,##0"], ["corte", "Compr. de corte - externo (mm)", 18, "#,##0"], ["interno", "Compr. interno (mm)", 14, "#,##0"], ["pontas", "Pontas (corte com o eixo)", 26], ["qtd", "Qtd", 7, "0"]], $, { marca: "TOTAL", qtd: Q.totais.pecas }, 4);
+var aa = T.addWorksheet("Sobras");
+L(aa, "Sobras reaproveitáveis", "Pontas a partir de " + g(U.sobraMin, 0) + " mm: identificar e estocar (perfil, aço e comprimento).", 5);
+var ba = []; Q.grupos.forEach(function (fa) { fa.barras.forEach(function (ga) { if (ga.reaproveitavel) ba.push({ perfil: fa.perfil, aco: fa.aco, n: ga.n, sobra: ga.sobra, kg: ga.sobraKg }); }); });
+M(aa, [["perfil", "Perfil", 22], ["aco", "Aço", 18], ["n", "Da barra nº", 11, "0"], ["sobra", "Comprimento (mm)", 16, "#,##0"], ["kg", "Peso (kg)", 12, "#,##0.0"]], ba, { perfil: "TOTAL", kg: Q.totais.sobrasKg }, 4);
+var ca = T.addWorksheet("Resumo");
+L(ca, "Resumo do aproveitamento", V, 2);
+var da = Q.totais;
+M(ca, [["k", "Item", 44], ["v", "Valor", 18]], [
+{ k: "Barras a comprar", v: da.barras }, { k: "Peso comprado (kg)", v: da.compradoKg }, { k: "Peso das peças (kg)", v: da.pecasKg }, { k: "Sobras reaproveitáveis (kg)", v: da.sobrasKg },
+{ k: "Perda (serra + pontas curtas) (kg)", v: da.perdaKg }, { k: "Perda (%)", v: da.perdaPct / 100 }, { k: "Peças maiores que a barra comercial (emenda)", v: da.fora }], null, 4);
+ca.getCell("B10").numFmt = "0.00%";
+var ea = T.addWorksheet("Leia-me");
+["NativBIM — Metálica & Mecânica: lista de corte com aproveitamento de barras.",
+"Algoritmo: first-fit decreasing + melhoria local (barras menos cheias reagrupadas por busca exata), determinístico.",
+"Valores de partida, editáveis: barras comerciais, perda de corte da serra, sobra mínima reaproveitável e refilo — conferir com o fornecedor e a serra.",
+"Perda = peso comprado − peso das peças − sobras reaproveitáveis. A perda é do orçamento, não do desenho (lista de materiais sem +10 %).",
+"Modelagem, detalhamento e fabricação — não é cálculo estrutural."].forEach(function (fa) { ea.addRow([fa]); });
+ea.getColumn(1).width = 130;
+return T;
+}
+function O(Q, R, S) {
+S = S || {};
+var T = new R.Workbook(); T.creator = "OrçaPRO"; T.created = S.data ? new Date(S.data) : new Date(0);
+var U = Q.config, V = (S.obra ? S.obra + " · " : "") + "chapas " + U.chapas.map(function ($) { return $[0] + " × " + $[1]; }).join("; ") + " mm · folga " + g(U.folga, 0) + " mm · borda " + g(U.borda, 0) + " mm";
+var W = T.addWorksheet("Compra", { pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 } });
+L(W, "Nesting de chapas — chapas a comprar", V, 7);
+var X = []; Q.grupos.forEach(function ($) { $.compra.forEach(function (aa) { X.push({ t: $.t, aco: $.aco, formato: aa.formato, qtd: aa.quantidade, ap: $.aproveitamento / 100, kg: $.kgChapas, perda: $.perdaKg }); }); });
+M(W, [["t", "Espessura (mm)", 12, "0.0"], ["aco", "Aço", 18], ["formato", "Chapa (mm)", 16], ["qtd", "Chapas", 9, "0"], ["ap", "Aproveitamento do grupo", 14, "0.0%"], ["kg", "Peso comprado do grupo (kg)", 16, "#,##0.0"], ["perda", "Perda do grupo (kg)", 14, "#,##0.0"]],
+X, { t: null, aco: "TOTAL", qtd: Q.totais.chapas, ap: Q.totais.aproveitamento / 100, kg: Q.totais.kgChapas, perda: Q.totais.perdaKg }, 4);
+var Y = T.addWorksheet("Chapas");
+L(Y, "Peças em cada chapa", "Posição do canto da peça a partir do canto da chapa (mm); \"girada\" = peça a 90°.", 8);
+var Z = []; Q.grupos.forEach(function ($) { $.chapas.forEach(function (aa) { aa.pecas.forEach(function (ba) { Z.push({ t: $.t, n: aa.n, chapa: aa.H + " × " + aa.W, marca: ba.marca, x: ba.x, y: ba.y, dim: Math.round(ba.w) + " × " + Math.round(ba.h), gir: ba.girada ? "sim" : "" }); }); }); });
+M(Y, [["t", "Espessura (mm)", 12, "0.0"], ["n", "Chapa nº", 9, "0"], ["chapa", "Formato", 14], ["marca", "Marca", 9], ["x", "x (mm)", 10, "#,##0"], ["y", "y (mm)", 10, "#,##0"], ["dim", "Peça (mm)", 14], ["gir", "Girada", 8]], Z, null, 4);
+var _ = T.addWorksheet("Leia-me");
+["Nesting simples por retângulo envolvente (MaxRects, determinístico): não encaixa uma peça no recorte da outra.",
+"Aproveitamento = área real das peças (furos descontados) ÷ área das chapas compradas.",
+"Formatos de chapa, folga entre peças e borda: valores de partida, editáveis — conferir com o fornecedor e o processo (laser, plasma, oxicorte)."].forEach(function ($) { _.addRow([$]); });
+_.getColumn(1).width = 120;
+return T;
+}
+var P = {
+CONFIG_BARRAS: j, CONFIG_CHAPAS: k,
+cfgBarras: l, cfgChapas: E, lerLista: m, lerChapas: n,
+otimizarBarras: x, planoBarras: A, comprimentoCorte: y, acabamento: z,
+nestingChapas: F, itensChapas: G, maxrects: C,
+xlsxCorte: N, xlsxNesting: O, br: g
+};
+a.BimMetalCorte = P;
+if (typeof module !== "undefined" && module.exports) module.exports = P;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

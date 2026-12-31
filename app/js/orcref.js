@@ -1,812 +1,684 @@
-/* =====================================================================
- * orcref.js — PACOTE DO ORÇAMENTO DE REFERÊNCIA NO PADRÃO DA PREFEITURA (leva G2, 10/11/2026)
- *
- * É o mesmo conjunto de peças que o licitante entrega (js/licitacaodocs.js), visto do outro lado: o ÓRGÃO que
- * orça. Sintética, analítica, composição do BDI, encargos, curva ABC de serviços e de insumos, cronograma
- * físico-financeiro, memória de cálculo, mapa de cotação, padrão CAIXA (repasse federal) e declarações.
- * Saída em PDF (A4, timbrado da conta) e XLSX com fórmulas vivas (js/orcrefxls.js).
- *
- * ⚠ UMA FONTE DE VALORES. Todo número de dinheiro sai de `Orcamento.calcular(orc)`. O módulo refaz a conta de
- *   cada linha pela MESMA régua (`Arred`) que as fórmulas do XLSX usam e COMPARA com o motor; se o total do
- *   pacote não for o total do orçamento ao centavo, `montar` RECUSA com o motivo. Pacote com dois totais é
- *   o defeito que gera impugnação.
- * ⚠ NADA É INVENTADO. Composição que a base não detalha vira aviso; cronograma que não existe vira pendência
- *   (a distribuição "proporcional" do motor NÃO é cronograma); BDI manual (sem parcelas) não é decomposto;
- *   encargo sem tabela oficial da base não é estimado; campo do responsável sem dado sai [PREENCHER: ...].
- * ⚠ Sem nome de programa de mercado em lugar nenhum (pedido do Rogério, 10/11/2026).
- *
- * Módulo PURO até `paginar` (usa o DOM, reaproveitando LicitacaoDocs.paginar). ES5 de propósito (CLAUDE.md).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function _dep(nome) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") {
-      var arq = { Orcamento: "orcamento", Arred: "arredondamento", Bdi: "bdi", Util: "util", EncargosTab: "encargostab", LicitacaoDocs: "licitacaodocs", Bases: "bases", Analitico: "analitico", Licitacao: "licitacao", CronoEstilo: "cronoestilo" }[nome];
-      if (arq) { try { var m = require("./" + arq + ".js"); if (m) return m; } catch (e) {} }
-    }
-    return null;
-  }
-  function s(v) { return String(v == null ? "" : v).trim(); }
-  function nm(v) { var u = _dep("Util"); return u && u.num ? u.num(v) : (Number(v) || 0); }
-  function esc(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function arr(x, c) { var f = Math.pow(10, c), sg = x < 0 ? -1 : 1; return sg * Math.round(Math.abs(x) * f + 1e-9) / f; }
-  function fmt(n, c) {
-    n = Number(n) || 0;
-    var t = arr(n, c).toFixed(c), neg = t.charAt(0) === "-";
-    if (neg) t = t.slice(1);
-    var p = t.split(".");
-    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return (neg ? "-" : "") + p.join(",");
-  }
-  function R(n) { return "R$ " + fmt(n, 2); }
-  function P(n) { return fmt(n, 2) + "%"; }
-  function cent(x) { return Math.round(x * 100 + (x < 0 ? -1e-9 : 1e-9)); }
-  function norm(t) {
-    var x = String(t == null ? "" : t).toUpperCase();
-    try { x = x.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {}
-    return x.replace(/[^A-Z0-9]/g, "");
-  }
-  function lista(a) { return Array.isArray(a) ? a : []; }
-  /* campo obrigatório que falta: nunca preenchido por palpite */
-  function pr(rotulo) { return "[PREENCHER: " + rotulo + "]"; }
-  function campo(v, rotulo) { return s(v) ? esc(v) : '<span class="ld-p0">' + esc(pr(rotulo)) + '</span>'; }
-
-  var CATS = ["MO", "MAT", "EQ", "OUTROS"];
-  var CAT_ROT = { MO: "Mão de obra", MAT: "Material", EQ: "Equipamento", OUTROS: "Serviço/auxiliar" };
-  function catDe(i) {
-    if (i && String(i.tipo || "").toUpperCase() === "COMPOSICAO") return "OUTROS";
-    var c = String((i && i.categoria) || "").toUpperCase();
-    return (c === "MO" || c === "MAT" || c === "EQ") ? c : "OUTROS";
-  }
-
-  var CLASSES = { A: 80, B: 95 };   // mesma régua de Orcamento.curvaABC: A até 80%, B até 95%, C o resto (80/15/5)
-
-  /* ---------------------------------------------------------------- *
-   * helpers de domínio
-   * ---------------------------------------------------------------- */
-  function fonteChave(it) {
-    var f = s(it.baseFonte || it.origem).toUpperCase();
-    return (!f || f === "PROPRIO" || f === "PROPRIA") ? "PROPRIA" : f;
-  }
-  function rotuloFonte(chave) {
-    if (chave === "PROPRIA") return "Própria";
-    var B = _dep("Bases");
-    return (B && B.rotuloCurto) ? B.rotuloCurto(chave) : chave;
-  }
-  /* item com código de base OFICIAL do catálogo (SINAPI, SIURB, SEINFRA...). Outro caso = própria/cotação. */
-  function temBaseOficial(it) {
-    var chave = fonteChave(it), B = _dep("Bases");
-    if (chave === "PROPRIA" || chave === "OUTRA" || !s(it.codigo)) return false;
-    if (B && B.META) return !!B.META[chave];
-    return /^(SINAPI|SICRO|SIURB|SEINFRA|SETOP|SUDECAP|ORSE|IOPES|AGESUL|DERPR|SEDOP|CAERN|AGETOP|CDHU|CPOS|SCO|FDE|EMOP|DEINFRA|DER)/.test(chave);
-  }
-  function ehSinapi(chave) { return chave === "SINAPI" || chave === "SINAPI_DES"; }
-  function compTexto(c) {
-    var t = s(c), m = /^(\d{4})-(\d{2})/.exec(t);
-    if (m) return m[2] + "/" + m[1];
-    return t;
-  }
-
-  /* centavos pelo método do maior resto: reparte `alvo` entre as fatias sem perder nem criar centavo */
-  function alocarCentavos(raws, alvo) {
-    var n = raws.length, base = [], soma = 0, i;
-    for (i = 0; i < n; i++) { base.push(cent(raws[i])); soma += base[i]; }
-    var dif = cent(alvo) - soma;
-    if (dif !== 0 && n) {
-      var ord = raws.map(function (x, k) { return { k: k, r: x * 100 - base[k] }; });
-      ord.sort(function (a, b) { return dif > 0 ? (b.r - a.r) : (a.r - b.r); });
-      for (i = 0; i < Math.abs(dif); i++) base[ord[i % n].k] += dif > 0 ? 1 : -1;
-    }
-    return base.map(function (c) { return c / 100; });
-  }
-
-  /* ---------------------------------------------------------------- *
-   * CURVA ABC (pura): itens [{valor, ...}] -> ordenados por valor desc (estável), % e acumulado, classe A/B/C.
-   * O item cuja soma acumulada ainda cabe em 80% é A, até 95% é B, o resto C (a mesma regra de Orcamento.curvaABC).
-   * ---------------------------------------------------------------- */
-  function curvaABC(itens, total) {
-    var lst = itens.map(function (x, k) { return { x: x, k: k }; });
-    lst.sort(function (a, b) { return (b.x.valor - a.x.valor) || (a.k - b.k); });
-    var t = total > 0 ? total : lst.reduce(function (a, o) { return a + o.x.valor; }, 0);
-    var acum = 0, resumo = { A: { qtd: 0, valor: 0, pct: 0 }, B: { qtd: 0, valor: 0, pct: 0 }, C: { qtd: 0, valor: 0, pct: 0 } };
-    var linhas = lst.map(function (o) {
-      acum += o.x.valor;
-      var pct = t > 0 ? o.x.valor / t * 100 : 0, ac = t > 0 ? acum / t * 100 : 0;
-      var cl = ac <= CLASSES.A + 1e-9 ? "A" : (ac <= CLASSES.B + 1e-9 ? "B" : "C");
-      resumo[cl].qtd++; resumo[cl].valor += o.x.valor;
-      var r = {}; for (var k in o.x) r[k] = o.x[k];
-      r.pct = pct; r.acum = ac; r.classe = cl;
-      return r;
-    });
-    ["A", "B", "C"].forEach(function (c) { resumo[c].valor = arr(resumo[c].valor, 2); resumo[c].pct = t > 0 ? resumo[c].valor / t * 100 : 0; });
-    return { linhas: linhas, total: arr(t, 2), resumo: resumo };
-  }
-
-  /* ---------------------------------------------------------------- *
-   * COMPOSIÇÃO do item: do próprio item; senão, opcoes.composicoes (mapa código -> {insumos, fonte}); senão, a base
-   * analítica SINAPI carregada, se for da UF do orçamento. Nunca inventa.
-   * ---------------------------------------------------------------- */
-  function composicaoDe(it, orc, opcoes) {
-    var lst = null, origem = "";
-    if (Array.isArray(it.insumos) && it.insumos.length) { lst = it.insumos; origem = "composição gravada no item"; }
-    else if (opcoes.composicoes && opcoes.composicoes[String(it.codigo)] && Array.isArray(opcoes.composicoes[String(it.codigo)].insumos)) {
-      lst = opcoes.composicoes[String(it.codigo)].insumos; origem = s(opcoes.composicoes[String(it.codigo)].fonte) || "composição informada";
-    } else if (ehSinapi(fonteChave(it))) {
-      var An = _dep("Analitico");
-      if (An && An.carregado && typeof An.obter === "function" && s(An.uf).toUpperCase() === s(orc.uf).toUpperCase()) {
-        var reg = An.obter(it.codigo);
-        if (reg && Array.isArray(reg.insumos) && reg.insumos.length) { lst = reg.insumos; origem = "analítico SINAPI " + s(An.uf) + " " + compTexto(An.competencia); }
-      }
-    }
-    if (!lst) return null;
-    var ins = lst.map(function (x) {
-      var co = nm(x.coeficiente), cu = nm(x.custoUnitario);
-      return { codigo: s(x.codigo), descricao: s(x.descricao), unidade: s(x.unidade), fonte: s(x.fonte), coef: co, cu: cu, ct: co * cu, cat: catDe(x), auxiliar: String(x.tipo || "").toUpperCase() === "COMPOSICAO" };
-    });
-    return { insumos: ins, origem: origem };
-  }
-
-  /* ---------------------------------------------------------------- *
-   * BDI: parcelas do orçamento (Acórdão TCU 2.622/2013). BDI manual (sem parcelas) NÃO é decomposto.
-   * ---------------------------------------------------------------- */
-  var BDI_PARCELAS = [["AC", "Administração central"], ["S", "Seguros"], ["R", "Riscos"], ["G", "Garantias"], ["DF", "Despesas financeiras"], ["L", "Lucro"], ["I", "Tributos sobre o faturamento (PIS, COFINS, ISS, CPRB)"]];
-  function bdiQuadro(params, pctAplicado, tipoObra, tipoInformado) {
-    var B = _dep("Bdi"), fx = B && B.FAIXAS_TCU ? B.FAIXAS_TCU[tipoObra] : null;
-    var q = { pct: pctAplicado, tipoObra: tipoObra, tipoObraRotulo: fx ? fx.label : tipoObra, tipoInformado: !!tipoInformado, faixa: fx ? { min: fx.min, max: fx.max } : null,
-      aviso: B && B.avisoFaixa ? B.avisoFaixa(pctAplicado, tipoObra) : null, parcelas: null, calculado: null, incoerente: false, formula: "BDI = [ (1 + AC + S + R + G) × (1 + DF) × (1 + L) / (1 − I) ] − 1" };
-    if (params && typeof params === "object" && BDI_PARCELAS.some(function (p) { return nm(params[p[0]]) > 0; })) {
-      q.parcelas = BDI_PARCELAS.map(function (p) { return { sigla: p[0], nome: p[1], pct: nm(params[p[0]]) }; });
-      q.calculado = B.calcular(params);
-      q.incoerente = Math.abs(q.calculado - pctAplicado) > 0.05;
-    }
-    return q;
-  }
-
-  /* ---------------------------------------------------------------- *
-   * ENCARGOS: tabela da base oficial (CAIXA/SINAPI, por UF e regime). Fora da SINAPI não há tabela aqui: pendência.
-   * ---------------------------------------------------------------- */
-  function encargosDe(orc, cfg, usaSinapi, opcoes, pend) {
-    var ET = _dep("EncargosTab"), LD = _dep("LicitacaoDocs");
-    var tipo = s(cfg.encargos && cfg.encargos.tipo) === "nao_desonerado" ? "nao_desonerado" : "desonerado";
-    if (typeof orc.desonerado === "boolean") tipo = orc.desonerado ? "desonerado" : "nao_desonerado";
-    var out = { ok: false, regime: tipo, regimeRotulo: tipo === "desonerado" ? "desonerado" : "não desonerado", uf: s(orc.uf).toUpperCase(), declarado: null, avisos: [], outroRegime: null };
-    var decH = nm(cfg.encargos && cfg.encargos.horista), decM = nm(cfg.encargos && cfg.encargos.mensalista);
-    if (decH > 0 || decM > 0) out.declarado = { horista: decH, mensalista: decM };
-    var tabela = opcoes.encargos || null;   // tabela oficial da base do órgão, no formato de EncargosTab
-    if (!tabela && usaSinapi && ET && ET.todas) {
-      var cand = ET.todas().filter(function (t) { return t && ET.regimeDe(t.regime) === tipo && s(t.uf).toUpperCase() === out.uf; });
-      cand.sort(function (a, b) { return s(b.competencia) < s(a.competencia) ? -1 : (s(b.competencia) > s(a.competencia) ? 1 : 0); });
-      tabela = cand[0] || null;
-      var outro = ET.todas().filter(function (t) { return t && ET.regimeDe(t.regime) !== tipo && s(t.uf).toUpperCase() === out.uf; })[0];
-      if (outro) { var ot = ET.totaisDe(outro); out.outroRegime = { regime: ET.regimeDe(outro.regime) === "desonerado" ? "desonerado" : "não desonerado", horista: ot.horista, mensalista: ot.mensalista }; }
-    }
-    if (!tabela || !LD || !LD.parseEncargos) {
-      out.motivo = !usaSinapi && !opcoes.encargos
-        ? "As bases usadas (fora da SINAPI) publicam encargos próprios que o OrçaPRO ainda não tem em tabela: informe a tabela oficial da base. Nenhum valor foi estimado."
-        : "Não há tabela de encargos da base para a UF " + (out.uf || "(não informada)") + " no regime " + out.regimeRotulo + ". Nenhum valor foi estimado.";
-      pend.bloqueios.push("Encargos sociais: " + out.motivo);
-      return out;
-    }
-    var pe = LD.parseEncargos({ encargos: { linhas: tabela.linhas }, tabelas: { desonerado: ET.regimeDe(tabela.regime) === "desonerado" }, regimeConfirmado: true });
-    if (!pe.ok) { out.motivo = pe.motivo; pend.bloqueios.push("Encargos sociais: " + pe.motivo); return out; }
-    out.ok = true; out.grupos = pe.grupos; out.total = pe.total; out.avisos = pe.avisos || [];
-    out.fonte = s(tabela.fonte); out.rotulo = s(tabela.rotulo); out.competencia = s(tabela.competencia); out.url = s(tabela.url);
-    if (out.declarado && (Math.abs(out.declarado.horista - pe.total.horista) > 0.015 || Math.abs(out.declarado.mensalista - pe.total.mensalista) > 0.015)) {
-      out.divergeDeclarado = true;
-      pend.conferir.push("Encargos: o orçamento declara horista " + P(out.declarado.horista) + " / mensalista " + P(out.declarado.mensalista) + " e a tabela da base dá " + P(pe.total.horista) + " / " + P(pe.total.mensalista) + ". Conferir qual vale.");
-    }
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- *
-   * MONTAR
-   * opcoes: { orgao:{nome,uf}, obra, local, objeto, processo, data (ISO), dataBase, tipoObra (chave de Bdi.FAIXAS_TCU),
-   *   recursoFederal (bool), bases:[{fonte,uf,competencia,regime}], responsavel:{nome,titulo,registro}, art:{tipo,numero},
-   *   composicoes:{cod:{insumos,fonte}}, encargos (tabela), bdiDiferenciado:{percentual,params}, cronograma (formato
-   *   de Orcamento.cronograma), pesquisa:{avaliacoes,fontes,regulamento}, totalEsperado, empresa }
-   * ---------------------------------------------------------------- */
-  function montar(orc, opcoes) {
-    opcoes = opcoes || {};
-    var Orc = _dep("Orcamento"), A = _dep("Arred"), B = _dep("Bdi");
-    if (!orc || !Orc || !A) return { ok: false, erro: "Orçamento ou módulos de cálculo indisponíveis." };
-    var calc = Orc.calcular(orc), cfg = calc.cfg;
-    var linhas = calc.linhas || [];
-    if (!linhas.length) return { ok: false, erro: "O orçamento não tem itens." };
-    var modo = calc.modo, pct = calc.pct, bdiNoPU = calc.bdiNoPU;
-    var pend = { bloqueios: [], conferir: [], avisos: [] };
-    var tolTot = modo === "nenhum" ? 1e-6 : 0.004;
-
-    /* ---- itens: a conta de cada linha refeita pela régua das fórmulas do XLSX e comparada com o motor ---- */
-    var itens = [], etapas = [], eIdx = {}, divergencias = [];
-    linhas.forEach(function (Ln) {
-      var it = Ln.item || {}, q = Ln.quantidade, raw = nm(it.custoUnitario);
-      var cu = A.unitario(raw, modo), ct = A.valor(q * cu, modo);
-      /* BDI DA LINHA (geral ou diferenciado): vem do motor, nunca de `pct` — senão o
-         item de fornecimento seria refeito com o BDI geral e a conferência
-         reprovaria o pacote (ou, pior, passaria com preço 12% acima do teto) */
-      var pctL = (Ln.bdiPct != null) ? nm(Ln.bdiPct) : pct;
-      var pu = bdiNoPU ? A.unitario(raw * (1 + pctL / 100), modo) : cu;
-      var pt = A.valor(q * pu, modo);
-      if (Math.abs(ct - Ln.custoTotal) > tolTot || Math.abs(pt - Ln.precoTotal) > tolTot || Math.abs(pu - Ln.precoUnit) > tolTot) {
-        divergencias.push("item " + Ln.numero + ": o pacote calcularia custo " + R(ct) + " / preço " + R(pt) + " e o orçamento tem " + R(Ln.custoTotal) + " / " + R(Ln.precoTotal));
-      }
-      var chave = fonteChave(it), comBase = temBaseOficial(it);
-      var comp = composicaoDe(it, orc, opcoes);
-      var linhaI = {
-        numero: Ln.numero, etapaIdx: Ln.etapaIdx, codigo: s(Ln.codigo), fonteChave: chave, fonte: rotuloFonte(chave), comBaseOficial: comBase,
-        descricao: s(Ln.descricao), unidade: s(Ln.unidade), quantidade: q, custoBase: raw, cu: cu, bdiPct: bdiNoPU ? pctL : 0, bdiDiferenciado: !!Ln.bdiDiferenciado, pu: pu, ct: ct, pt: pt,
-        opcional: !!Ln.opcional, memoria: s(it.memoriaCalculo), composicao: comp, id: Ln.itemId
-      };
-      if (!(raw > 0)) pend.bloqueios.push("Item " + Ln.numero + " sem preço unitário.");
-      if (!(q > 0)) pend.bloqueios.push("Item " + Ln.numero + " sem quantidade.");
-      itens.push(linhaI);
-      if (!eIdx[Ln.etapaIdx]) {
-        eIdx[Ln.etapaIdx] = { idx: Ln.etapaIdx, codigo: s(Ln.etapaCodigo), numero: String(Ln.etapaIdx + 1), nome: s(Ln.etapaNome).replace(/^[^A-Za-z0-9À-ÿ]+/, ""), opcional: !!Ln.opcional, itens: [], custo: 0, total: 0, peso: 0 };
-        etapas.push(eIdx[Ln.etapaIdx]);
-      }
-      var E = eIdx[Ln.etapaIdx]; E.itens.push(linhaI); E.custo += ct; E.total += pt;
-    });
-
-    /* ---- totais: do pacote × do orçamento ---- */
-    var somaCt = 0, somaPt = 0;
-    itens.forEach(function (I) { somaCt += I.ct; somaPt += I.pt; });
-    var custoDireto = A.valor(somaCt, modo);
-    var totalPacote = bdiNoPU ? A.valor(somaPt, modo) : A.valor(B.aplicar(custoDireto, pct), modo);
-    if (Math.abs(custoDireto - calc.custoDireto) > tolTot) divergencias.push("o custo direto do pacote (" + R(custoDireto) + ") difere do do orçamento (" + R(calc.custoDireto) + ")");
-    if (Math.abs(totalPacote - calc.precoVenda) > tolTot) divergencias.push("o total do pacote (" + R(totalPacote) + ") difere do total do orçamento (" + R(calc.precoVenda) + ")");
-    if (opcoes.totalEsperado != null && Math.abs(totalPacote - nm(opcoes.totalEsperado)) > tolTot) divergencias.push("o total do pacote (" + R(totalPacote) + ") difere do total esperado pelo processo (" + R(nm(opcoes.totalEsperado)) + ")");
-    if (divergencias.length) return { ok: false, erro: "O pacote teria valores diferentes do orçamento: " + divergencias.slice(0, 4).join("; ") + (divergencias.length > 4 ? " e mais " + (divergencias.length - 4) : "") + ". Corrija o orçamento antes de gerar o pacote.", divergencias: divergencias };
-
-    var bdiValor = arr(totalPacote - custoDireto, 2);
-    /* etapas: centavo a centavo, fechando com o total (na incidência "final" só o custo é por etapa) */
-    var porEtapaPt = alocarCentavos(etapas.map(function (E) { return bdiNoPU ? E.total : E.custo; }), bdiNoPU ? totalPacote : custoDireto);
-    etapas.forEach(function (E, k) {
-      E.custo = bdiNoPU ? arr(E.custo, 2) : porEtapaPt[k]; E.total = bdiNoPU ? porEtapaPt[k] : E.custo;
-      E.peso = (bdiNoPU ? totalPacote : custoDireto) > 0 ? E.total / (bdiNoPU ? totalPacote : custoDireto) * 100 : 0;
-    });
-    var baseTot = bdiNoPU ? totalPacote : custoDireto;
-    itens.forEach(function (I) { I.peso = baseTot > 0 ? (bdiNoPU ? I.pt : I.ct) / baseTot * 100 : 0; });
-
-    /* ---- cabeçalho ---- */
-    var lic = (cfg && cfg.licitacao) || {}, org = (cfg && cfg.orgao && typeof cfg.orgao === "object") ? cfg.orgao : {};
-    var clienteNome = s(orc.cliente && typeof orc.cliente === "object" ? orc.cliente.nome : orc.cliente);
-    var cab = {
-      orgao: s(opcoes.orgao && opcoes.orgao.nome) || s(org.nome) || s(lic.orgao && lic.orgao.nome) || clienteNome,
-      obra: s(opcoes.obra) || s(orc.obra && orc.obra.nome) || s(orc.nome),
-      objeto: s(opcoes.objeto) || s(lic.objeto) || s(orc.obra && orc.obra.nome),
-      local: s(opcoes.local) || s(orc.obra && orc.obra.local),
-      uf: s(orc.uf).toUpperCase(), numero: s(orc.numero), processo: s(opcoes.processo) || s(org.processoId) || s(lic.processo),
-      data: s(opcoes.data) || s(orc.atualizadoEm) || s(orc.criadoEm),
-      recursoFederal: opcoes.recursoFederal === true,
-      arredondamento: A.rotulo ? A.rotulo(modo) : modo, incidencia: bdiNoPU ? "BDI no preço unitário" : "BDI sobre o preço final (parcela única)"
-    };
-    if (!cab.orgao) pend.conferir.push("Órgão contratante não informado: preencha o cliente do orçamento.");
-    if (!cab.local) pend.conferir.push("Local da obra não informado.");
-
-    /* ---- bases e competências ---- */
-    var porBase = {}, ordemBases = [];
-    itens.forEach(function (I) {
-      if (!porBase[I.fonteChave]) { porBase[I.fonteChave] = { chave: I.fonteChave, rotulo: I.fonte, itens: 0, valor: 0 }; ordemBases.push(I.fonteChave); }
-      porBase[I.fonteChave].itens++; porBase[I.fonteChave].valor += I.pt;
-    });
-    var Lc = _dep("Licitacao"), exig = [];
-    try { exig = Lc && Lc.basesExigidas ? Lc.basesExigidas(orc) : []; } catch (eL) { exig = []; }
-    var declaradas = lista(opcoes.bases).concat(exig);
-    var bases = ordemBases.map(function (k) {
-      var b = porBase[k], comp = "", uf = "", regime = "";
-      if (ehSinapi(k)) { comp = compTexto(orc.competenciaSinapi); uf = cab.uf; regime = k === "SINAPI_DES" ? "desonerado" : ""; }
-      else {
-        var d0 = declaradas.filter(function (x) { return x && (s(x.fonte).toUpperCase() === k || s(x.catId).toUpperCase() === k); })[0];
-        if (d0) { comp = compTexto(d0.competencia); uf = s(d0.uf).toUpperCase(); regime = s(d0.regime); }
-      }
-      if (k !== "PROPRIA" && k !== "OUTRA" && !comp) pend.conferir.push("Base " + b.rotulo + ": a competência não está registrada no orçamento; informe a data-base.");
-      return { chave: k, rotulo: b.rotulo, itens: b.itens, valor: arr(b.valor, 2), competencia: comp, uf: uf, regime: regime, oficial: k !== "PROPRIA" && k !== "OUTRA" };
-    });
-    cab.bases = bases;
-    cab.dataBase = s(opcoes.dataBase) || bases.filter(function (b) { return b.oficial && b.competencia; }).map(function (b) { return b.rotulo + " " + b.competencia; }).join(" · ");
-    var usaSinapi = bases.some(function (b) { return ehSinapi(b.chave); });
-    var encTipo = (typeof orc.desonerado === "boolean") ? (orc.desonerado ? "desonerado" : "nao_desonerado") : (s(cfg.encargos && cfg.encargos.tipo) === "nao_desonerado" ? "nao_desonerado" : "desonerado");
-    cab.regime = encTipo === "desonerado" ? "desonerado" : "não desonerado";
-    cab.bdiPct = pct;
-
-    /* ---- BDI ---- */
-    var tipoInf = s(opcoes.tipoObra) || s(org.tipoBdi);
-    var bdi = bdiQuadro(orc.bdi && orc.bdi.params, pct, tipoInf || "edificacoes", !!tipoInf);
-    if (!tipoInf) pend.conferir.push("Tipo de obra para a faixa do BDI não informado: foi usada a faixa de edificações do Acórdão TCU 2.622/2013. Informe o tipo de obra.");
-    if (!bdi.parcelas) pend.bloqueios.push("Composição do BDI não informada (BDI digitado direto, " + P(pct) + "): o Acórdão TCU 2.622/2013 pede as parcelas. Nada foi decomposto.");
-    if (bdi.incoerente) pend.conferir.push("BDI: as parcelas dão " + P(bdi.calculado) + " e o orçamento aplica " + P(pct) + ".");
-    if (bdi.aviso) pend.conferir.push(bdi.aviso);
-    bdi.diferenciado = null;
-    /* sem `opcoes.bdiDiferenciado`, vale o do orçamento (`orc.bdiDiferenciado`) e a
-       lista dos itens que o usam sai das linhas marcadas — a MESMA fonte do preço */
-    var bdOpc = opcoes.bdiDiferenciado || null;
-    if (!bdOpc && calc.pctDiferenciado > 0 && !calc.bdiDiferenciadoIgnorado) {
-      bdOpc = { percentual: calc.pctDiferenciado, params: orc.bdiDiferenciado && orc.bdiDiferenciado.params,
-        itens: itens.filter(function (I) { return I.bdiDiferenciado; }).map(function (I) { return I.numero; }) };
-    }
-    if (calc.bdiDiferenciadoIgnorado) pend.conferir.push("Há item marcado com BDI diferenciado, mas o BDI incide sobre o preço final: o diferenciado não se aplica nessa incidência e foi ignorado.");
-    if (bdOpc && (nm(bdOpc.percentual) > 0 || bdOpc.params)) {
-      var bd = bdOpc, pctD = nm(bd.percentual) > 0 ? nm(bd.percentual) : B.calcular(bd.params);
-      bdi.diferenciado = bdiQuadro(bd.params, pctD, "fornecimento", true);
-      bdi.diferenciado.itens = lista(bd.itens);
-      if (bdi.diferenciado.aviso) pend.conferir.push("BDI diferenciado: " + bdi.diferenciado.aviso);
-    }
-
-    /* ---- encargos ---- */
-    var enc = encargosDe(orc, cfg, usaSinapi, opcoes, pend);
-    cab.encargos = enc.ok ? { horista: enc.total.horista, mensalista: enc.total.mensalista } : (enc.declarado || null);
-
-    /* ---- composições: o que a base detalha e o que não ---- */
-    var semComp = itens.filter(function (I) { return !I.composicao; });
-    if (semComp.length) pend.conferir.push(semComp.length + " item(ns) sem composição detalhada na base carregada (a analítica mostra o custo unitário, sem inventar insumos): " + semComp.slice(0, 8).map(function (I) { return I.numero; }).join(", ") + (semComp.length > 8 ? " e mais " + (semComp.length - 8) : "") + ".");
-    itens.forEach(function (I) {
-      if (!I.composicao) return;
-      var so = 0; I.composicao.insumos.forEach(function (x) { so += x.ct; });
-      I.composicao.soma = so;
-      I.composicao.confere = Math.abs(so - I.cu) <= Math.max(0.02, I.cu * 0.01);
-      if (!I.composicao.confere) pend.conferir.push("Item " + I.numero + " (" + I.codigo + "): a composição soma " + R(so) + " e o custo unitário é " + R(I.cu) + ".");
-    });
-
-    /* ---- curvas ABC ---- */
-    var abcServ = curvaABC(itens.map(function (I) { return { numero: I.numero, codigo: I.codigo, descricao: I.descricao, fonte: I.fonte, unidade: I.unidade, quantidade: I.quantidade, pu: bdiNoPU ? I.pu : I.cu, valor: bdiNoPU ? I.pt : I.ct }; }), baseTot);
-    var mIns = {}, lIns = [], detalhado = 0;
-    itens.forEach(function (I) {
-      if (!I.composicao) return;
-      I.composicao.insumos.forEach(function (x) {
-        var k = x.cat + "|" + (x.codigo || norm(x.descricao)) + "|" + norm(x.unidade);
-        if (!mIns[k]) { mIns[k] = { codigo: x.codigo, descricao: x.descricao, unidade: x.unidade, cat: x.cat, auxiliar: x.auxiliar, quantidade: 0, valor: 0, cu: x.cu }; lIns.push(mIns[k]); }
-        mIns[k].quantidade += I.quantidade * x.coef; mIns[k].valor += I.quantidade * x.coef * x.cu;
-      });
-    });
-    lIns.forEach(function (x) { x.valor = arr(x.valor, 2); detalhado += x.valor; });
-    detalhado = arr(detalhado, 2);
-    var resto = arr(custoDireto - detalhado, 2);
-    var linhasIns = lIns.slice();
-    if (Math.abs(resto) >= 0.005) linhasIns.push({ codigo: "", descricao: "Itens sem composição na base e diferença de arredondamento dos coeficientes", unidade: "vb", cat: "OUTROS", auxiliar: false, quantidade: 1, valor: resto, cu: resto, residuo: true });
-    var abcIns = curvaABC(linhasIns.filter(function (x) { return x.valor > 0; }), custoDireto);
-    abcIns.detalhado = detalhado; abcIns.resto = resto; abcIns.semComposicao = semComp.length;
-    if (semComp.length) pend.avisos.push("Curva ABC de insumos: " + semComp.length + " item(ns) sem composição entram na linha de resíduo (" + R(resto) + ").");
-
-    /* ---- cronograma físico-financeiro ---- */
-    var crono = null, cr = opcoes.cronograma || null, cronoMotivo = "";
-    if (!cr) { try { cr = Orc.cronograma ? Orc.cronograma(orc) : null; } catch (eC) { cr = null; } }
-    if (cr && (cr.base === "gantt" || opcoes.cronograma) && lista(cr.etapas).length === lista(orc.etapas).length) {
-      var nM = cr.meses || (cr.etapas[0] && cr.etapas[0].meses ? cr.etapas[0].meses.length : 0);
-      var linhasC = [], okC = true;
-      etapas.forEach(function (E) {
-        var ce = cr.etapas[E.idx] || {}, ms = lista(ce.meses).slice(0, nM);
-        var soma = ms.reduce(function (a, v) { return a + (Number(v) || 0); }, 0);
-        if (!(soma > 0) || !(E.total > 0)) { okC = false; return; }
-        var pcts = ms.map(function (v) { return (Number(v) || 0) / soma; });
-        /* meses 1..n-1 arredondados, o ÚLTIMO fecha a etapa: é a mesma fórmula do XLSX (ROUND nos primeiros, total menos a soma no último) */
-        var vals = [], acE = 0;
-        pcts.forEach(function (p, ix) { var v = ix === pcts.length - 1 ? arr(E.total - acE, 2) : arr(E.total * p, 2); vals.push(v); acE = arr(acE + v, 2); });
-        linhasC.push({ numero: E.numero, nome: E.nome, total: E.total, pcts: pcts, valores: vals });
-      });
-      if (okC && linhasC.length === etapas.length) {
-        var totM = [], ac = 0, mm;
-        for (mm = 0; mm < nM; mm++) { var sv = 0; linhasC.forEach(function (l) { sv += l.valores[mm] || 0; }); sv = arr(sv, 2); ac = arr(ac + sv, 2); totM.push({ valor: sv, pct: baseTot > 0 ? sv / baseTot * 100 : 0, acumValor: ac, acumPct: baseTot > 0 ? ac / baseTot * 100 : 0 }); }
-        if (Math.abs(ac - baseTot) > 0.005) return { ok: false, erro: "O cronograma físico-financeiro fecharia em " + R(ac) + " e o total do orçamento é " + R(baseTot) + ".", divergencias: ["cronograma"] };
-        crono = { nMeses: nM, linhas: linhasC, totais: totM, total: ac, rotulos: lista(cr.rotulos), origem: opcoes.cronograma ? "informado pelo processo" : "Gantt do orçamento" };
-      } else cronoMotivo = "Há etapa sem valor ou sem distribuição no cronograma.";
-    } else {
-      cronoMotivo = "O orçamento não tem cronograma elaborado (durações e dependências das etapas). A distribuição proporcional ao valor não é cronograma e não foi usada.";
-    }
-    /* ESTILO DO CRONOGRAMA (js/cronoestilo.js, prévia ?previa=motor): só quando a pessoa escolheu "simples" ou "gantt". Sem a opção, nada muda.
-       O modelo usa o MESMO valor por etapa do pacote (total fechado ao centavo) e as datas do js/cronograma.js. */
-    var cronoEstilo = null;
-    if (crono && (opcoes.estiloCronograma === "simples" || opcoes.estiloCronograma === "gantt") && _dep("CronoEstilo")) {
-      var valsE = []; etapas.forEach(function (E) { valsE[E.idx] = E.total; });
-      var mE = _dep("CronoEstilo").modelo(orc, { atividades: opcoes.estiloCronograma === "gantt", hoje: opcoes.hoje, avanco: opcoes.avanco, valores: valsE.some(function (v) { return v == null; }) ? undefined : valsE });
-      if (mE.ok) cronoEstilo = { estilo: opcoes.estiloCronograma, modelo: mE };
-      else pend.conferir.push("Estilo de cronograma \"" + opcoes.estiloCronograma + "\" indisponível (" + mE.erro + "); saiu o físico-financeiro oficial.");
-    }
-    if (!crono) pend.bloqueios.push("Cronograma físico-financeiro: " + cronoMotivo);
-
-    /* ---- memória de cálculo ---- */
-    var semMem = itens.filter(function (I) { return !I.memoria; });
-    if (semMem.length) pend.conferir.push(semMem.length + " item(ns) sem memória de cálculo da quantidade (saem marcados na peça).");
-
-    /* ---- mapa de cotação ---- */
-    var cot = mapaCotacao(itens, opcoes.pesquisa, pend);
-
-    /* ---- padrão Caixa (repasse federal) ---- */
-    var caixa = null;
-    if (cab.recursoFederal) {
-      var foraSinapi = bases.filter(function (b) { return b.oficial && !ehSinapi(b.chave) && b.chave !== "SICRO"; });
-      caixa = {
-        aviso: "Aba montada pelos campos exigidos pelo Decreto 7.983/2013; arquivo-modelo oficial da CAIXA não localizado em fonte pública — conferir com o leiaute da CAIXA antes de enviar.",
-        sinapiObrigatoria: true, foraSinapi: foraSinapi.map(function (b) { return b.rotulo; }), proprias: itens.filter(function (I) { return !I.comBaseOficial; }).length
-      };
-      if (foraSinapi.length) pend.bloqueios.push("Recurso federal: o Decreto 7.983/2013 (art. 3º) manda a SINAPI como referência (SICRO em infraestrutura de transportes, art. 4º). O orçamento usa também " + foraSinapi.map(function (b) { return b.rotulo; }).join(", ") + ": justifique pelo art. 6º ou troque a base.");
-      if (!bases.some(function (b) { return ehSinapi(b.chave); }) && !bases.some(function (b) { return b.chave === "SICRO"; })) pend.bloqueios.push("Recurso federal sem SINAPI nem SICRO no orçamento (Decreto 7.983/2013, arts. 3º e 4º).");
-      if (caixa.proprias) pend.conferir.push("Recurso federal: " + caixa.proprias + " item(ns) sem código de base oficial precisam de composição própria justificada (art. 8º) ou pesquisa de mercado (art. 6º).");
-    }
-
-    /* ---- responsável técnico, ART/RRT, declarações ---- */
-    var emp = opcoes.empresa || {};
-    var rt = {
-      nome: s(opcoes.responsavel && opcoes.responsavel.nome) || s(emp.rtNome) || s(emp.responsavel),
-      titulo: s(opcoes.responsavel && opcoes.responsavel.titulo) || s(emp.titulo),
-      registro: s(opcoes.responsavel && opcoes.responsavel.registro) || s(emp.rtCrea) || s(emp.crea)
-    };
-    var art = { tipo: s(opcoes.art && opcoes.art.tipo) || "ART/RRT", numero: s(opcoes.art && opcoes.art.numero) };
-    if (!rt.nome) pend.bloqueios.push("Responsável técnico pelo orçamento não informado.");
-    if (!rt.registro) pend.bloqueios.push("Registro profissional (CREA/CAU) do responsável técnico não informado.");
-    if (!art.numero) pend.bloqueios.push("Número da ART/RRT do orçamento não informado.");
-
-    var d = {
-      versao: 1, cab: cab, emp: emp, rt: rt, art: art,
-      modo: modo, bdiNoPU: bdiNoPU, bdiPct: pct,
-      bdiPctDif: (bdiNoPU && bdi.diferenciado && itens.some(function (I) { return I.bdiDiferenciado; })) ? nm(calc.pctDiferenciado) : 0,
-      etapas: etapas, itens: itens,
-      tot: { custoDireto: custoDireto, bdi: bdiValor, precoVenda: totalPacote, qtdItens: itens.length, qtdEtapas: etapas.length },
-      bdi: bdi, enc: enc, abcServ: abcServ, abcIns: abcIns, crono: crono, cronoMotivo: cronoMotivo, cronoEstilo: cronoEstilo, cot: cot, caixa: caixa,
-      bases: bases, pend: pend, pronto: pend.bloqueios.length === 0,
-      declaracoes: declaracoes(cab, rt, art, bases, pct, cot)
-    };
-    return { ok: true, dados: d, pendencias: pend };
-  }
-
-  /* ---------------------------------------------------------------- *
-   * MAPA DE COTAÇÃO: itens sem base oficial. Só LÊ a pesquisa (resultado de Cplpro.pesquisaPrecos / Fluxo.pesquisar).
-   * ---------------------------------------------------------------- */
-  function mapaCotacao(itens, pesquisa, pend) {
-    var sem = itens.filter(function (I) { return !I.comBaseOficial; });
-    var av = lista(pesquisa && pesquisa.avaliacoes), fontesBrutas = (pesquisa && pesquisa.fontes) || {};
-    var linhas = sem.map(function (I) {
-      var a = av.filter(function (x) { return x && String(x.item) === String(I.numero); })[0] || null;
-      var usadas = a ? lista(a.fontesUsadas) : [];
-      var vals = usadas.map(function (f) { return nm(f.valor); }).filter(function (v) { return v > 0; });
-      var srt = vals.slice().sort(function (x, y) { return x - y; });
-      var med = srt.length ? (srt.length % 2 ? srt[(srt.length - 1) / 2] : (srt[srt.length / 2 - 1] + srt[srt.length / 2]) / 2) : null;
-      var media = vals.length ? vals.reduce(function (x, y) { return x + y; }, 0) / vals.length : null;
-      var brutas = lista(fontesBrutas[String(I.numero)]);
-      var fontes = usadas.map(function (f) {
-        var b = brutas[f.indice] || {};
-        return { tipo: s(f.tipo), base: s(f.base || b.base), fornecedor: s(f.fornecedor || b.fornecedor), valor: nm(f.valor), data: s(b.dataColeta || b.dataAcesso || b.dataConclusao), hora: s(b.horaAcesso), link: s(f.link || b.link) };
-      });
-      var sit = !a ? "sem_pesquisa" : s(a.situacao);
-      var l = { numero: I.numero, codigo: I.codigo, descricao: I.descricao, unidade: I.unidade, quantidade: I.quantidade, custoItem: I.cu, fontes: fontes,
-        descartadas: a ? lista(a.descartadas).length : 0, media: media, mediana: med, menor: srt.length ? srt[0] : null, metodo: a ? s(a.metodo) : "", adotado: a && a.valor != null ? nm(a.valor) : null,
-        situacao: sit, justificativa: a ? s(a.justificativa) : "", pendencias: a ? lista(a.pendencias) : ["Sem pesquisa de preços anexada para este item."] };
-      l.diverge = l.adotado != null && Math.abs(l.adotado - I.cu) > 0.005;
-      return l;
-    });
-    var semPesq = linhas.filter(function (l) { return l.adotado == null; }).length;
-    if (linhas.length && semPesq) pend.bloqueios.push("Mapa de cotação: " + semPesq + " de " + linhas.length + " item(ns) sem base oficial ainda sem preço de referência pesquisado.");
-    var divg = linhas.filter(function (l) { return l.diverge; });
-    if (divg.length) pend.conferir.push("Mapa de cotação: o custo do orçamento difere do preço pesquisado nos itens " + divg.slice(0, 8).map(function (l) { return l.numero; }).join(", ") + ".");
-    return { linhas: linhas, regulamento: pesquisa && pesquisa.regulamento ? s(pesquisa.regulamento.id) : "", semPesquisa: semPesq };
-  }
-
-  /* ---------------------------------------------------------------- *
-   * DECLARAÇÕES do responsável (minuta curta; o que não há dado sai [PREENCHER])
-   * ---------------------------------------------------------------- */
-  function declaracoes(cab, rt, art, bases, pct, cot) {
-    var bs = bases.filter(function (b) { return b.oficial; }).map(function (b) { return b.rotulo + (b.competencia ? " (" + b.competencia + ")" : ""); }).join(", ") || pr("bases de preços utilizadas");
-    return [
-      { id: "projeto", titulo: "Compatibilidade com o projeto", texto: "Declaro que as quantidades, os serviços e as especificações deste orçamento são compatíveis com o projeto " + pr("identificação do projeto básico/executivo e revisão") + ", relativo a " + (cab.obra || pr("obra")) + "." },
-      { id: "bases", titulo: "Compatibilidade com as bases de preços", texto: "Declaro que os custos unitários foram obtidos das bases " + bs + ", no regime " + cab.regime + ", e que os itens sem código de base oficial tiveram o preço de referência pesquisado conforme o mapa de cotação anexo (" + cot.linhas.length + " item(ns))." },
-      { id: "bdi", titulo: "BDI e encargos sociais", texto: "Declaro que o BDI de " + P(pct) + " foi composto conforme o Acórdão TCU 2.622/2013 e que os encargos sociais adotados são os da tabela oficial da base, conforme as peças anexas." },
-      { id: "art", titulo: "Responsabilidade técnica", texto: "Responsável técnico: " + (rt.nome || pr("nome")) + (rt.registro ? ", registro " + rt.registro : ", " + pr("registro CREA/CAU")) + ". " + art.tipo + " nº " + (art.numero || pr("número da ART/RRT do orçamento")) + "." }
-    ];
-  }
-
-  /* =====================================================================
-   * HTML (reaproveita as classes e a paginação de LicitacaoDocs)
-   * ===================================================================== */
-  function td(v) { return '<td>' + v + '</td>'; }
-  function tdN(v) { return '<td class="n">' + v + '</td>'; }
-  function tdC(v) { return '<td class="c">' + v + '</td>'; }
-  function sec(titulo, h) { return '<section class="ld-sec" data-tipo="corpo" data-titulo="' + esc(titulo) + '">' + h + '</section>'; }
-  function col(ws) { return '<colgroup>' + ws.map(function (w) { return '<col style="width:' + w + 'mm">'; }).join("") + '</colgroup>'; }
-  function pend0(t) { return '<div class="ld-pend">PENDÊNCIA: ' + esc(t) + '</div>'; }
-  function faixaRascunho(d) {
-    return d.pronto ? "" : '<div class="ld-pend" style="font-size:8pt;margin:0 0 3mm">COM PENDÊNCIAS — NÃO PUBLICAR. ' + esc(d.pend.bloqueios.length) + ' ponto(s) em aberto (listados na aba/folha de pendências do arquivo de trabalho).</div>';
-  }
-
-  function secSintetica(d) {
-    var h = faixaRascunho(d) + '<div class="ld-tit">Planilha orçamentária sintética</div>';
-    var t = '<table class="ld-t ld-split">' + col([11, 15, 14, 53, 8, 15, 16, 9, 16, 20, 9]) +
-      '<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>FONTE</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>CUSTO UNIT. S/ BDI</th><th>BDI %</th><th>PREÇO UNIT. C/ BDI</th><th>TOTAL</th><th>PESO %</th></tr></thead><tbody>';
-    d.etapas.forEach(function (E) {
-      t += '<tr class="et kn"><td colspan="11">' + esc(E.numero) + '  ' + esc(E.nome) + (E.opcional ? ' (opcional)' : '') + '</td></tr>';
-      E.itens.forEach(function (I) {
-        t += '<tr>' + tdC(esc(I.numero)) + td(esc(I.codigo)) + tdC(esc(I.fonte)) + td(esc(I.descricao)) + tdC(esc(I.unidade)) + tdN(fmt(I.quantidade, 2)) + tdN(fmt(I.cu, 2)) +
-          tdN(d.bdiNoPU ? fmt(I.bdiPct, 2) : "—") + tdN(fmt(I.pu, 2)) + tdN(fmt(d.bdiNoPU ? I.pt : I.ct, 2)) + tdN(fmt(I.peso, 2)) + '</tr>';
-      });
-      t += '<tr class="gr"><td colspan="9" style="text-align:right">Subtotal da etapa ' + esc(E.numero) + '</td>' + tdN(fmt(E.total, 2)) + tdN(fmt(E.peso, 2)) + '</tr>';
-    });
-    if (!d.bdiNoPU) {
-      t += '<tr class="tt"><td colspan="9" style="text-align:right">Custo direto</td>' + tdN(fmt(d.tot.custoDireto, 2)) + tdN("") + '</tr>' +
-        '<tr class="gr"><td colspan="9" style="text-align:right">BDI (' + esc(P(d.bdiPct)) + ') sobre o preço final</td>' + tdN(fmt(d.tot.bdi, 2)) + tdN("") + '</tr>';
-    }
-    t += '<tr class="tt"><td colspan="9" style="text-align:right">TOTAL GERAL</td>' + tdN(fmt(d.tot.precoVenda, 2)) + tdN("100,00") + '</tr></tbody></table>';
-    h += t + '<p class="ld-nota">Custo direto ' + esc(R(d.tot.custoDireto)) + ' + BDI ' + esc(R(d.tot.bdi)) + ' = ' + esc(R(d.tot.precoVenda)) + '. Critério: ' + esc(d.cab.arredondamento) + '. ' + esc(d.cab.incidencia) + '.</p>';
-    return sec("Sintética", h);
-  }
-
-  function secAnalitica(d) {
-    var h = '<div class="ld-tit">Planilha orçamentária analítica (composições)</div>';
-    d.itens.forEach(function (I) {
-      var b = '<div class="ld-it" data-cont="' + esc(I.numero + " " + I.codigo) + '"><div class="ld-itt">' + esc(I.numero) + '  ' + esc(I.codigo) + '  [' + esc(I.fonte) + ']  ' + esc(I.descricao) + '  (' + esc(I.unidade) + ')</div>';
-      if (I.composicao) {
-        b += '<table class="ld-t">' + col([16, 16, 78, 9, 20, 22, 25]) + '<thead><tr><th>TIPO</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>COEF.</th><th>PREÇO UNIT.</th><th>CUSTO</th></tr></thead><tbody>';
-        I.composicao.insumos.forEach(function (x) {
-          b += '<tr>' + tdC(esc(CAT_ROT[x.cat])) + td(esc(x.codigo)) + td(esc(x.descricao)) + tdC(esc(x.unidade)) + tdN(fmt(x.coef, 5)) + tdN(fmt(x.cu, 4)) + tdN(fmt(x.ct, 4)) + '</tr>';
-        });
-        b += '<tr class="tt"><td colspan="6" style="text-align:right">Custo unitário da composição (' + esc(I.composicao.origem) + ')</td>' + tdN(fmt(I.composicao.soma, 4)) + '</tr></tbody></table>';
-        if (!I.composicao.confere) b += '<div class="ld-nota" style="color:#c00000">Conferir: a composição soma ' + esc(R(I.composicao.soma)) + ' e o custo unitário do orçamento é ' + esc(R(I.cu)) + '.</div>';
-      } else {
-        b += '<div class="ld-nota"><b>Composição sem detalhamento na base carregada</b>' + (I.comBaseOficial ? '' : ' (item sem base oficial: ver o mapa de cotação)') + '. O custo unitário do orçamento é ' + esc(R(I.cu)) + '; nenhum insumo foi inventado.</div>';
-      }
-      b += '<div class="ld-itv"><b>CUSTO UNITÁRIO</b> ' + esc(R(I.cu)) + '</div>';
-      if (d.bdiNoPU) b += '<div class="ld-itv"><b>BDI ' + esc(P(I.bdiPct)) + '</b> ' + esc(R(I.pu - I.cu)) + '</div><div class="ld-itv"><b>PREÇO UNIT. C/ BDI</b> ' + esc(R(I.pu)) + '</div>';
-      b += '</div>';
-      h += b;
-    });
-    return sec("Analítica", h);
-  }
-
-  function secBdi(d) {
-    var h = '<div class="ld-tit">Composição do BDI</div>';
-    var q = d.bdi;
-    function quadro(qq, titulo) {
-      var o = '';
-      if (titulo) o += '<div class="ld-sub"><b>' + esc(titulo) + '</b></div>';
-      if (!qq.parcelas) return o + pend0("composição do BDI não informada (BDI de " + P(qq.pct) + " digitado direto). Nenhuma parcela foi inventada.");
-      o += '<table class="ld-t" style="width:150mm;margin:0 auto">' + col([20, 100, 30]) + '<thead><tr><th>SIGLA</th><th>DESCRIÇÃO</th><th>%</th></tr></thead><tbody>';
-      qq.parcelas.forEach(function (p) { o += '<tr>' + tdC(esc(p.sigla)) + td(esc(p.nome)) + tdN(fmt(p.pct, 2)) + '</tr>'; });
-      o += '<tr class="tt"><td colspan="2">BDI calculado pela fórmula</td>' + tdN(P(qq.calculado)) + '</tr><tr class="gr"><td colspan="2">BDI aplicado no orçamento</td>' + tdN(P(qq.pct)) + '</tr></tbody></table>';
-      o += '<p class="ld-ext" style="font-style:normal">' + esc(qq.formula) + '</p>';
-      o += '<p class="ld-nota">Tipo de obra: ' + esc(qq.tipoObraRotulo) + (qq.tipoInformado ? '' : ' (assumido; conferir)') + (qq.faixa ? '. Faixa referencial do Acórdão TCU 2.622/2013 (1º e 3º quartis): ' + esc(P(qq.faixa.min)) + ' a ' + esc(P(qq.faixa.max)) + '.' : '.') + '</p>';
-      if (qq.aviso) o += '<div class="ld-pend" style="font-size:8pt">' + esc(qq.aviso) + '</div>';
-      if (qq.incoerente) o += '<div class="ld-pend" style="font-size:8pt">As parcelas dão ' + esc(P(qq.calculado)) + ' e o orçamento aplica ' + esc(P(qq.pct)) + '. Conferir.</div>';
-      return o;
-    }
-    h += quadro(q, "");
-    if (q.diferenciado) h += quadro(q.diferenciado, "BDI diferenciado — fornecimento de materiais e equipamentos" + (q.diferenciado.itens.length ? " (itens " + q.diferenciado.itens.join(", ") + ")" : ""));
-    else h += '<p class="ld-nota">O orçamento aplica um único BDI a todos os itens; não há BDI diferenciado informado para fornecimento de materiais e equipamentos.</p>';
-    return sec("BDI", h);
-  }
-
-  function secEncargos(d) {
-    var e = d.enc, h = '<div class="ld-tit">Encargos sociais</div>';
-    if (!e.ok) {
-      h += pend0(e.motivo);
-      if (e.declarado) h += '<p class="ld-nota">Declarado no orçamento (sem tabela da base para conferir): horista ' + esc(P(e.declarado.horista)) + ', mensalista ' + esc(P(e.declarado.mensalista)) + '.</p>';
-      return sec("Encargos sociais", h);
-    }
-    var t = '<table class="ld-t ld-split" style="width:150mm;margin:0 auto">' + col([14, 96, 20, 20]) + '<thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>HORISTA %</th><th>MENSALISTA %</th></tr></thead><tbody>';
-    e.grupos.forEach(function (g) {
-      t += '<tr class="et kn"><td colspan="4">GRUPO ' + g.grupo + '</td></tr>';
-      g.linhas.forEach(function (l) { t += '<tr>' + td(esc(l.codigo)) + td(esc(l.descricao)) + tdN(P(l.horista)) + tdN(l.mensalistaNI ? "Não incide" : P(l.mensalista)) + '</tr>'; });
-      t += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + g.grupo + '</td>' + tdN(P(g.horista)) + tdN(P(g.mensalista)) + '</tr>';
-    });
-    t += '</tbody></table>';
-    h += '<p class="ld-nota" style="text-align:center">Regime: <b>' + esc(e.regimeRotulo) + '</b> · UF ' + esc(e.uf) + '</p>' + t;
-    h += '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + esc(P(e.total.horista)) + ' (horista)  /  ' + esc(P(e.total.mensalista)) + ' (mensalista)</b></p>';
-    if (e.outroRegime) h += '<p class="ld-nota" style="text-align:center">Para comparação, no regime ' + esc(e.outroRegime.regime) + ': horista ' + esc(P(e.outroRegime.horista)) + ', mensalista ' + esc(P(e.outroRegime.mensalista)) + '.</p>';
-    h += '<p class="ld-nota">Fonte: ' + esc(e.rotulo || e.fonte) + '.' + (e.declarado ? ' Declarado no orçamento: horista ' + esc(P(e.declarado.horista)) + ', mensalista ' + esc(P(e.declarado.mensalista)) + (e.divergeDeclarado ? ' (DIVERGE da tabela; conferir)' : ' (confere)') + '.' : '') + '</p>';
-    return sec("Encargos sociais", h);
-  }
-
-  function secAbc(d, tipo) {
-    var ab = tipo === "serv" ? d.abcServ : d.abcIns;
-    var h = '<div class="ld-tit">Curva ABC de ' + (tipo === "serv" ? "serviços" : "insumos") + '</div>';
-    var t = '<table class="ld-t ld-split">' + (tipo === "serv"
-      ? col([13, 17, 62, 9, 17, 22, 18, 14, 14]) + '<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>VALOR</th><th>%</th><th>ACUM. %</th><th>CL.</th></tr></thead>'
-      : col([13, 17, 62, 9, 17, 22, 18, 14, 14]) + '<thead><tr><th>TIPO</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>VALOR</th><th>%</th><th>ACUM. %</th><th>CL.</th></tr></thead>') + '<tbody>';
-    ab.linhas.forEach(function (c) {
-      t += '<tr>' + (tipo === "serv" ? tdC(esc(c.numero)) : tdC(esc(CAT_ROT[c.cat]))) + td(esc(c.codigo)) + td(esc(c.descricao)) + tdC(esc(c.unidade)) + tdN(fmt(c.quantidade, 2)) + tdN(fmt(c.valor, 2)) + tdN(fmt(c.pct, 2)) + tdN(fmt(c.acum, 2)) + tdC(c.classe) + '</tr>';
-    });
-    t += '<tr class="tt"><td colspan="5" style="text-align:right">TOTAL</td>' + tdN(fmt(ab.total, 2)) + '<td colspan="3"></td></tr></tbody></table>';
-    h += t + '<table class="ld-t" style="width:110mm;margin:3mm auto 0">' + col([20, 25, 35, 30]) + '<thead><tr><th>CLASSE</th><th>ITENS</th><th>VALOR</th><th>%</th></tr></thead><tbody>' +
-      ["A", "B", "C"].map(function (c) { return '<tr>' + tdC(c) + tdN(String(ab.resumo[c].qtd)) + tdN(fmt(ab.resumo[c].valor, 2)) + tdN(fmt(ab.resumo[c].pct, 2)) + '</tr>'; }).join("") + '</tbody></table>';
-    h += '<p class="ld-nota">Classe A: até 80% do valor acumulado; B: de 80% a 95%; C: acima de 95%. ' + (tipo === "serv" ? 'Valores ' + (d.bdiNoPU ? 'com BDI.' : 'de custo direto.') : 'Valores de custo direto (coeficiente × quantidade × preço do insumo).' + (ab.resto ? ' Resíduo de itens sem composição/arredondamento: ' + esc(R(ab.resto)) + '.' : '')) + '</p>';
-    return sec(tipo === "serv" ? "Curva ABC de serviços" : "Curva ABC de insumos", h);
-  }
-
-  function secCronograma(d) {
-    var h = '<div class="ld-tit">Cronograma físico-financeiro</div>';
-    if (!d.crono) return sec("Cronograma", h + pend0(d.cronoMotivo));
-    var c = d.crono, POR = 6, k, blocos = [];
-    for (k = 0; k < c.nMeses; k += POR) blocos.push([k, Math.min(c.nMeses, k + POR)]);
-    function rot(i) { return c.rotulos[i] ? esc(c.rotulos[i]) : (i + 1) + 'º MÊS'; }
-    blocos.forEach(function (bl, bi) {
-      var ult = bi === blocos.length - 1, n2 = bl[1] - bl[0], wM = ult ? 19 : 26, i;
-      var ws = [8, ult ? 36 : 44, 22]; for (i = 0; i < n2; i++) ws.push(wM); if (ult) ws.push(22);
-      var t = '<table class="ld-t ld-split" style="font-size:6.6pt">' + col(ws) + '<thead><tr><th>ITEM</th><th>ETAPA</th><th>VALOR (R$)</th>';
-      for (i = bl[0]; i < bl[1]; i++) t += '<th>' + rot(i) + '</th>';
-      if (ult) t += '<th>TOTAL</th>';
-      t += '</tr></thead><tbody>';
-      c.linhas.forEach(function (l) {
-        t += '<tr>' + tdC(esc(l.numero)) + td(esc(l.nome)) + tdN(fmt(l.total, 2));
-        for (i = bl[0]; i < bl[1]; i++) t += '<td class="n" style="font-size:6.2pt">' + fmt(l.pcts[i] * 100, 2) + '%<br>' + fmt(l.valores[i], 2) + '</td>';
-        if (ult) t += tdN(fmt(l.total, 2));
-        t += '</tr>';
-      });
-      t += '<tr class="tt"><td></td><td>TOTAL</td>' + tdN(fmt(c.total, 2));
-      for (i = bl[0]; i < bl[1]; i++) t += '<td class="n" style="font-size:6.2pt">' + fmt(c.totais[i].pct, 2) + '%<br>' + fmt(c.totais[i].valor, 2) + '</td>';
-      if (ult) t += tdN(fmt(c.total, 2));
-      t += '</tr><tr class="gr"><td></td><td>Acumulado</td><td></td>';
-      for (i = bl[0]; i < bl[1]; i++) t += '<td class="n" style="font-size:6.2pt">' + fmt(c.totais[i].acumPct, 2) + '%<br>' + fmt(c.totais[i].acumValor, 2) + '</td>';
-      if (ult) t += '<td></td>';
-      t += '</tr></tbody></table>' + (ult ? '' : '<div style="height:4mm"></div>');
-      h += t;
-    });
-    h += '<p class="ld-nota">Origem: ' + esc(c.origem) + '. Em cada mês: percentual físico da etapa e valor financeiro. A diferença de centavos fica no mês de maior resto de cada etapa; o total fecha com a sintética.</p>';
-    return sec("Cronograma", h);
-  }
-
-  /* cronograma em outro estilo (simples ou Gantt): o fragmento vem de js/cronoestilo.js */
-  function secCronoEstilo(d) {
-    var ce = d.cronoEstilo, rt = d.rt || {};
-    return sec("Cronograma", _dep("CronoEstilo").html(ce.modelo, ce.estilo, { rt: { nome: rt.nome, registro: rt.registro, art: d.art && d.art.numero, tipoArt: d.art && d.art.tipo } }));
-  }
-
-  function secMemoria(d) {
-    var h = '<div class="ld-tit">Memória de cálculo dos quantitativos</div>';
-    var t = '<table class="ld-t ld-split">' + col([13, 17, 52, 9, 17, 78]) + '<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>MEMÓRIA DE CÁLCULO</th></tr></thead><tbody>';
-    d.itens.forEach(function (I) {
-      t += '<tr>' + tdC(esc(I.numero)) + td(esc(I.codigo)) + td(esc(I.descricao)) + tdC(esc(I.unidade)) + tdN(fmt(I.quantidade, 2)) +
-        td(I.memoria ? esc(I.memoria).replace(/\n/g, "<br>") : '<span class="ld-p0">SEM MEMÓRIA DE CÁLCULO INFORMADA</span>') + '</tr>';
-    });
-    return sec("Memória de cálculo", h + t + '</tbody></table>');
-  }
-
-  function secCotacao(d) {
-    var h = '<div class="ld-tit">Mapa de cotação — itens sem base oficial</div>', c = d.cot;
-    if (!c.linhas.length) return sec("Mapa de cotação", h + '<p class="ld-nota">Todos os itens têm código de base oficial; não há composição própria nem item a cotar.</p>');
-    var t = '<table class="ld-t ld-split">' + col([11, 50, 8, 14, 14, 14, 14, 14, 47]) + '<thead><tr><th>ITEM</th><th>DESCRIÇÃO / FONTES</th><th>UN.</th><th>MÉDIA</th><th>MEDIANA</th><th>MENOR</th><th>ADOTADO</th><th>CUSTO NO ORÇ.</th><th>SITUAÇÃO</th></tr></thead><tbody>';
-    c.linhas.forEach(function (l) {
-      var fs = l.fontes.map(function (f) { return esc((f.fornecedor || f.base || f.tipo) + ' — ' + R(f.valor) + (f.data ? ' em ' + f.data : '') + (f.hora ? ' ' + f.hora : '')); }).join("<br>");
-      t += '<tr>' + tdC(esc(l.numero)) + td('<b>' + esc(l.descricao) + '</b>' + (fs ? '<br>' + fs : '')) + tdC(esc(l.unidade)) +
-        tdN(l.media != null ? fmt(l.media, 2) : "—") + tdN(l.mediana != null ? fmt(l.mediana, 2) : "—") + tdN(l.menor != null ? fmt(l.menor, 2) : "—") +
-        tdN(l.adotado != null ? fmt(l.adotado, 2) + (l.metodo ? '<br>(' + esc(l.metodo) + ')' : '') : '<span class="ld-p0">PENDENTE</span>') + tdN(fmt(l.custoItem, 2)) +
-        td(esc(l.situacao) + (l.diverge ? '<br><span class="ld-p0">custo do orçamento ≠ adotado</span>' : '') + (l.pendencias.length ? '<br>' + esc(l.pendencias.join(" ")) : '') + (l.justificativa ? '<br>Justificativa: ' + esc(l.justificativa) : '')) + '</tr>';
-    });
-    return sec("Mapa de cotação", h + t + '</tbody></table><p class="ld-nota">Pesquisa lida do processo' + (c.regulamento ? ' (regulamento ' + esc(c.regulamento) + ')' : '') + '. Descartes e justificativas constam da pesquisa; nenhum preço foi criado aqui.</p>');
-  }
-
-  function secCaixa(d) {
-    var c = d.caixa, h = '<div class="ld-tit">Padrão CAIXA — repasse federal</div>';
-    h += '<div class="ld-pend" style="font-size:8pt">' + esc(c.aviso) + '</div>';
-    h += '<table class="ld-t" style="width:170mm;margin:3mm auto">' + col([60, 110]) + '<tbody>' +
-      [["Proponente / órgão", campo(d.cab.orgao, "órgão")], ["Objeto", campo(d.cab.objeto, "objeto")], ["Local / UF", campo(d.cab.local, "local") + ' / ' + esc(d.cab.uf)],
-        ["Base de referência", esc(d.cab.dataBase || "—")], ["Regime de encargos", esc(d.cab.regime)], ["Custo direto", esc(R(d.tot.custoDireto))], ["BDI", esc(P(d.bdiPct)) + ' (' + esc(R(d.tot.bdi)) + ')'],
-        ["Valor total do investimento (QCI)", '<b>' + esc(R(d.tot.precoVenda)) + '</b>'], ["Itens sem código de base oficial", String(c.proprias)]]
-        .map(function (r) { return '<tr><td class="et"><b>' + r[0] + '</b></td>' + td(r[1]) + '</tr>'; }).join("") + '</tbody></table>';
-    h += '<p class="ld-nota">Quadro de resumo por etapa (QCI/PO) — SINAPI como referência (Decreto 7.983/2013, art. 3º; SICRO em infraestrutura de transportes, art. 4º).</p>';
-    h += '<table class="ld-t">' + col([14, 110, 28, 18]) + '<thead><tr><th>ITEM</th><th>ETAPA / SERVIÇO</th><th>VALOR</th><th>%</th></tr></thead><tbody>' +
-      d.etapas.map(function (E) { return '<tr>' + tdC(esc(E.numero)) + td(esc(E.nome)) + tdN(fmt(E.total, 2)) + tdN(fmt(E.peso, 2)) + '</tr>'; }).join("") +
-      '<tr class="tt"><td></td><td>TOTAL</td>' + tdN(fmt(baseTotal(d), 2)) + tdN("100,00") + '</tr></tbody></table>';
-    if (c.foraSinapi.length) h += '<div class="ld-pend" style="font-size:8pt">Bases fora da SINAPI neste orçamento: ' + esc(c.foraSinapi.join(", ")) + '. Com recurso da União a SINAPI é a referência (art. 3º); justificar pelo art. 6º.</div>';
-    return sec("Padrão CAIXA", h);
-  }
-  function baseTotal(d) { return d.bdiNoPU ? d.tot.precoVenda : d.tot.custoDireto; }
-
-  function secDeclaracoes(d) {
-    var h = '<div class="ld-tit">Declarações do responsável pelo orçamento</div>';
-    d.declaracoes.forEach(function (x) {
-      h += '<p class="ld-p"><b>' + esc(x.titulo) + '.</b> ' + esc(x.texto).replace(/\[PREENCHER: ([^\]]*)\]/g, '<span class="ld-p0">[PREENCHER: $1]</span>') + '</p>';
-    });
-    h += '<table class="ld-t" style="width:150mm;margin:5mm auto">' + col([50, 100]) + '<tbody>' +
-      '<tr><td class="et"><b>Responsável técnico</b></td>' + td(campo(d.rt.nome, "nome")) + '</tr>' +
-      '<tr><td class="et"><b>Registro (CREA/CAU)</b></td>' + td(campo(d.rt.registro, "registro")) + '</tr>' +
-      '<tr><td class="et"><b>' + esc(d.art.tipo) + ' do orçamento</b></td>' + td(campo(d.art.numero, "número da ART/RRT")) + '</tr>' +
-      '<tr><td class="et"><b>Data</b></td>' + td(campo(d.cab.data ? d.cab.data.slice(0, 10).split("-").reverse().join("/") : "", "data")) + '</tr></tbody></table>';
-    h += '<p class="ld-nota">Texto-base da RA Engenharia, em minuta: revisar com o jurídico do órgão antes de assinar.</p>';
-    return sec("Declarações", h);
-  }
-
-  function secPendencias(d) {
-    if (d.pronto && !d.pend.conferir.length) return "";
-    var h = '<div class="ld-tit">Pendências e pontos a conferir</div>';
-    if (d.pend.bloqueios.length) h += '<div class="ld-sub"><b>Em aberto (impedem publicar)</b></div><ul class="ld-nota" style="font-size:8pt">' + d.pend.bloqueios.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ul>';
-    if (d.pend.conferir.length) h += '<div class="ld-sub"><b>Conferir</b></div><ul class="ld-nota" style="font-size:8pt">' + d.pend.conferir.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join("") + '</ul>';
-    return sec("Pendências", h);
-  }
-
-  function tplTimbrado(d) {
-    var e = d.emp || {}, cb = d.cab;
-    function urlCss(v) { v = s(v); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(v) ? v : ""; }
-    var topo = s(e.timbradoTopo) || s(e.logo), fundo = s(e.timbradoFundo);
-    var logo = !topo ? '' : (urlCss(topo) ? '<div class="ld-logo ld-logo-bg orcref-logo"></div>' : '<img class="ld-logo" src="' + esc(topo) + '" alt="">');
-    var wm = !fundo ? '' : (urlCss(fundo) ? '<div class="ld-wm ld-wm-bg orcref-fundo"></div>' : '<img class="ld-wm" src="' + esc(fundo) + '" alt="">');
-    var bs = cb.bases.filter(function (b) { return b.oficial; }).map(function (b) { return esc(b.rotulo) + (b.competencia ? ' ' + esc(b.competencia) : '') + (b.uf ? '-' + esc(b.uf) : ''); }).join(" · ") || "bases não informadas";
-    var id = '<div class="ld-id"><b>ÓRGÃO:</b> ' + campo(cb.orgao, "órgão") + '<br><b>OBRA:</b> ' + campo(cb.obra, "obra") + '<br><b>LOCAL:</b> ' + campo(cb.local, "local") + (cb.uf ? ' / ' + esc(cb.uf) : '') +
-      '<br><b>DATA-BASE / BASES:</b> ' + bs + '<br><b>REGIME:</b> ' + esc(cb.regime) + ' · <b>BDI:</b> ' + esc(P(cb.bdiPct)) +
-      (cb.encargos && cb.encargos.horista != null ? ' · <b>ENCARGOS:</b> ' + esc(P(cb.encargos.horista)) + ' h / ' + esc(P(cb.encargos.mensalista)) + ' m' : ' · <b>ENCARGOS:</b> pendente') + '</div>';
-    var rt = d.rt;
-    var ass = '<div><b>' + campo(rt.nome, "responsável técnico") + '</b>Responsável pelo orçamento<br>' + campo(rt.registro, "registro") + ' · ' + esc(d.art.tipo) + ' ' + campo(d.art.numero, "nº") + '</div>';
-    var rod = '<div>' + (s(e.nome) ? esc(e.nome) + (s(e.cnpj) ? ' · CNPJ ' + esc(e.cnpj) : '') + '<br>' : '') + 'Orçamento ' + esc(cb.numero) + ' · RT: ' + campo(rt.nome, "responsável técnico") + ' · ' + campo(rt.registro, "registro") +
-      '</div><div class="pag">Página {{pag}} de <span class="orcref-tot">{{tot}}</span></div>';
-    return '<template class="ld-tpl" data-n="hd-std"><div class="ld-hd">' + id + logo + '</div></template>' +
-      '<template class="ld-tpl" data-n="ass"><div class="ld-ass">' + ass + '</div></template>' +
-      '<template class="ld-tpl" data-n="rod"><div class="ld-rod">' + rod + '</div></template>' +
-      '<template class="ld-tpl" data-n="wm">' + wm + '</template>';
-  }
-  function cssImagens(d) {
-    var e = d.emp || {}, c = "";
-    function u(v) { v = s(v); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(v) ? v : ""; }
-    var a = u(e.timbradoTopo) || u(e.logo), b = u(e.timbradoFundo);
-    if (a) c += '.orcref-logo{background-image:url("' + a + '")}';
-    if (b) c += '.orcref-fundo{background-image:url("' + b + '")}';
-    return c;
-  }
-
-  function html(d, secoes) {
-    var LD = _dep("LicitacaoDocs");
-    /* `secoes` (js/saidas.js): { id: false } pula a seção; sem ele o corpo é o de sempre. O repasse CAIXA não tem id: sai sempre que existe. */
-    var lig = function (id) { return !(secoes && secoes[id] === false); };
-    var corpo = (lig("sintetico") ? secSintetica(d) : "") + (lig("analitico") ? secAnalitica(d) : "") + (lig("bdi") ? secBdi(d) : "") + (lig("encargos") ? secEncargos(d) : "") +
-      (lig("curvaAbc") ? secAbc(d, "serv") + secAbc(d, "ins") : "") + (lig("cronograma") ? (d.cronoEstilo ? secCronoEstilo(d) : secCronograma(d)) : "") + (lig("memoriaCalculo") ? secMemoria(d) : "") +
-      (lig("cotacoes") ? secCotacao(d) : "") + (d.caixa ? secCaixa(d) : "") + (lig("declaracoes") ? secDeclaracoes(d) : "") + (lig("pendencias") ? secPendencias(d) : "");
-    return '<div class="ld-raiz rel-doc orcref"><style>' + (LD ? LD.css : "") + cssImagens(d) + '</style><div class="ld-fonte">' + corpo + '</div>' + tplTimbrado(d) + '<div class="ld-paginas"></div></div>';
-  }
-
-  /* paginar: LicitacaoDocs.paginar mede a folha real; depois troca {{tot}} pelo total de folhas ("Página N de M") */
-  function paginar(raiz) {
-    var LD = _dep("LicitacaoDocs");
-    if (!LD || !LD.paginar) throw new Error("O paginador de documentos não carregou.");
-    var n = LD.paginar(raiz);
-    [].slice.call(raiz.querySelectorAll(".orcref-tot")).forEach(function (el) { el.textContent = String(n); });
-    return n;
-  }
-
-  /* PDF direto (browser): monta, pagina fora da tela, grava e devolve { blob, paginas } */
-  function pdf(d, secoes) {
-    var PD = global.PdfDireto, doc = global.document;
-    if (!PD || !doc) return Promise.reject(new Error("O gerador de PDF não carregou nesta página."));
-    var host = doc.createElement("div");
-    host.setAttribute("style", "position:absolute;left:-99999px;top:0;width:210mm");
-    host.innerHTML = html(d, secoes);
-    doc.body.appendChild(host);
-    var limpar = function () { try { doc.body.removeChild(host); } catch (e) {} };
-    try { paginar(host.querySelector(".ld-raiz")); } catch (e) { limpar(); return Promise.reject(e); }
-    var folhas = host.querySelectorAll(".ld-pg");
-    return PD.gerar(folhas, { titulo: "Orçamento de referência — " + (d.cab.obra || d.cab.numero), produtor: "OrçaPRO" }).then(function (res) { limpar(); return res; }, function (e) { limpar(); throw e; });
-  }
-
-  /* baixar: PDF e/ou XLSX. opcoes.formatos = ["pdf","xlsx"] (padrão os dois); opcoes.aoBlob(blob, nome) em vez de baixar */
-  function baixar(orc, opcoes) {
-    opcoes = opcoes || {};
-    var r = montar(orc, opcoes);
-    if (!r.ok) return Promise.reject(new Error(r.erro));
-    var d = r.dados, formatos = opcoes.formatos || ["pdf", "xlsx"], nome = "Orcamento_referencia_" + String(orc.numero || "orcamento").replace(/[^A-Za-z0-9._-]+/g, "_");
-    function entrega(blob, arq) {
-      if (typeof opcoes.aoBlob === "function") { opcoes.aoBlob(blob, arq); return; }
-      var PD = global.PdfDireto;
-      if (PD && PD.baixar) PD.baixar(blob, arq);
-    }
-    var tarefas = [];
-    if (formatos.indexOf("pdf") >= 0) tarefas.push(pdf(d, opcoes.secoes).then(function (res) { entrega(res.blob, nome + ".pdf"); return { formato: "pdf", paginas: res.paginas }; }));
-    if (formatos.indexOf("xlsx") >= 0) {
-      tarefas.push(new Promise(function (ok) {
-        var X = global.OrcamentoReferenciaXls, Ex = global.ExcelOrc;
-        if (!X || !Ex) throw new Error("O gerador de Excel não carregou.");
-        Ex.ensureExcelJS(function () { ok(); });
-      }).then(function () {
-        /* planilha por perfil (js/saidasxls.js, prévia ?previa=motor): só quando o modelo escolheu um perfil; sem ele, a de sempre */
-        if (opcoes.perfil && global.SaidasXls) {
-          var logo = null; try { logo = global.Empresa && global.Empresa.logo ? global.Empresa.logo() : null; } catch (eL) { logo = null; }
-          return global.SaidasXls.gerar(global.ExcelJS, opcoes.perfil, d, { orc: orc, secoes: opcoes.secoes, ligadas: opcoes.ligadas, textos: opcoes.textos, estiloCronograma: opcoes.estiloCronograma, empresa: opcoes.empresa || d.emp, logo: logo, hoje: opcoes.hoje });
-        }
-        return global.OrcamentoReferenciaXls.gerar(global.ExcelJS, d, opcoes.secoes);
-      }).then(function (blob) { entrega(blob, nome + ".xlsx"); return { formato: "xlsx" }; }));
-    }
-    return Promise.all(tarefas).then(function (saidas) { return { ok: true, dados: d, saidas: saidas, pendencias: r.pendencias }; });
-  }
-
-  var OrcamentoReferencia = {
-    montar: montar, html: html, paginar: paginar, pdf: pdf, baixar: baixar,
-    curvaABC: curvaABC, alocarCentavos: alocarCentavos, CLASSES: CLASSES,
-    _util: { fmt: fmt, R: R, P: P, norm: norm, cent: cent }
-  };
-  global.OrcamentoReferencia = OrcamentoReferencia;
-  if (typeof module !== "undefined" && module.exports) module.exports = OrcamentoReferencia;
+/*RA:33e49cd7dea0e4d910b345239e769e29:1ed7b2f11796f2d69f34efd15b794ee6*/
+(function (a) {
+"use strict";
+function b(fa) {
+if (a[fa]) return a[fa];
+if (typeof require === "function") {
+var ga = { Orcamento: "orcamento", Arred: "arredondamento", Bdi: "bdi", Util: "util", EncargosTab: "encargostab", LicitacaoDocs: "licitacaodocs", Bases: "bases", Analitico: "analitico", Licitacao: "licitacao", CronoEstilo: "cronoestilo" }[fa];
+if (ga) { try { var ha = require("./" + ga + ".js"); if (ha) return ha; } catch (ia) {} }
+}
+return null;
+}
+function c(fa) { return String(fa == null ? "" : fa).trim(); }
+function d(fa) { var ga = b("Util"); return ga && ga.num ? ga.num(fa) : (Number(fa) || 0); }
+function e(fa) { return String(fa == null ? "" : fa).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f(fa, ga) { var ha = Math.pow(10, ga), ia = fa < 0 ? -1 : 1; return ia * Math.round(Math.abs(fa) * ha + 1e-9) / ha; }
+function g(fa, ga) {
+fa = Number(fa) || 0;
+var ha = f(fa, ga).toFixed(ga), ia = ha.charAt(0) === "-";
+if (ia) ha = ha.slice(1);
+var ja = ha.split(".");
+ja[0] = ja[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+return (ia ? "-" : "") + ja.join(",");
+}
+function h(fa) { return "R$ " + g(fa, 2); }
+function i(fa) { return g(fa, 2) + "%"; }
+function j(fa) { return Math.round(fa * 100 + (fa < 0 ? -1e-9 : 1e-9)); }
+function k(fa) {
+var ga = String(fa == null ? "" : fa).toUpperCase();
+try { ga = ga.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (ha) {}
+return ga.replace(/[^A-Z0-9]/g, "");
+}
+function l(fa) { return Array.isArray(fa) ? fa : []; }
+function m(fa) { return "[PREENCHER: " + fa + "]"; }
+function n(fa, ga) { return c(fa) ? e(fa) : '<span class="ld-p0">' + e(m(ga)) + '</span>'; }
+var o = ["MO", "MAT", "EQ", "OUTROS"];
+var p = { MO: "Mão de obra", MAT: "Material", EQ: "Equipamento", OUTROS: "Serviço/auxiliar" };
+function q(fa) {
+if (fa && String(fa.tipo || "").toUpperCase() === "COMPOSICAO") return "OUTROS";
+var ga = String((fa && fa.categoria) || "").toUpperCase();
+return (ga === "MO" || ga === "MAT" || ga === "EQ") ? ga : "OUTROS";
+}
+var r = { A: 80, B: 95 };
+function s(fa) {
+var ga = c(fa.baseFonte || fa.origem).toUpperCase();
+return (!ga || ga === "PROPRIO" || ga === "PROPRIA") ? "PROPRIA" : ga;
+}
+function t(fa) {
+if (fa === "PROPRIA") return "Própria";
+var ga = b("Bases");
+return (ga && ga.rotuloCurto) ? ga.rotuloCurto(fa) : fa;
+}
+function u(fa) {
+var ga = s(fa), ha = b("Bases");
+if (ga === "PROPRIA" || ga === "OUTRA" || !c(fa.codigo)) return false;
+if (ha && ha.META) return !!ha.META[ga];
+return /^(SINAPI|SICRO|SIURB|SEINFRA|SETOP|SUDECAP|ORSE|IOPES|AGESUL|DERPR|SEDOP|CAERN|AGETOP|CDHU|CPOS|SCO|FDE|EMOP|DEINFRA|DER)/.test(ga);
+}
+function v(fa) { return fa === "SINAPI" || fa === "SINAPI_DES"; }
+function w(fa) {
+var ga = c(fa), ha = /^(\d{4})-(\d{2})/.exec(ga);
+if (ha) return ha[2] + "/" + ha[1];
+return ga;
+}
+function x(fa, ga) {
+var ha = fa.length, ia = [], ja = 0, ka;
+for (ka = 0; ka < ha; ka++) { ia.push(j(fa[ka])); ja += ia[ka]; }
+var la = j(ga) - ja;
+if (la !== 0 && ha) {
+var ma = fa.map(function (na, oa) { return { k: oa, r: na * 100 - ia[oa] }; });
+ma.sort(function (na, oa) { return la > 0 ? (oa.r - na.r) : (na.r - oa.r); });
+for (ka = 0; ka < Math.abs(la); ka++) ia[ma[ka % ha].k] += la > 0 ? 1 : -1;
+}
+return ia.map(function (na) { return na / 100; });
+}
+function y(fa, ga) {
+var ha = fa.map(function (ma, na) { return { x: ma, k: na }; });
+ha.sort(function (ma, na) { return (na.x.valor - ma.x.valor) || (ma.k - na.k); });
+var ia = ga > 0 ? ga : ha.reduce(function (ma, na) { return ma + na.x.valor; }, 0);
+var ja = 0, ka = { A: { qtd: 0, valor: 0, pct: 0 }, B: { qtd: 0, valor: 0, pct: 0 }, C: { qtd: 0, valor: 0, pct: 0 } };
+var la = ha.map(function (ma) {
+ja += ma.x.valor;
+var na = ia > 0 ? ma.x.valor / ia * 100 : 0, oa = ia > 0 ? ja / ia * 100 : 0;
+var pa = oa <= r.A + 1e-9 ? "A" : (oa <= r.B + 1e-9 ? "B" : "C");
+ka[pa].qtd++; ka[pa].valor += ma.x.valor;
+var qa = {}; for (var ra in ma.x) qa[ra] = ma.x[ra];
+qa.pct = na; qa.acum = oa; qa.classe = pa;
+return qa;
+});
+["A", "B", "C"].forEach(function (ma) { ka[ma].valor = f(ka[ma].valor, 2); ka[ma].pct = ia > 0 ? ka[ma].valor / ia * 100 : 0; });
+return { linhas: la, total: f(ia, 2), resumo: ka };
+}
+function z(fa, ga, ha) {
+var ia = null, ja = "";
+if (Array.isArray(fa.insumos) && fa.insumos.length) { ia = fa.insumos; ja = "composição gravada no item"; }
+else if (ha.composicoes && ha.composicoes[String(fa.codigo)] && Array.isArray(ha.composicoes[String(fa.codigo)].insumos)) {
+ia = ha.composicoes[String(fa.codigo)].insumos; ja = c(ha.composicoes[String(fa.codigo)].fonte) || "composição informada";
+} else if (v(s(fa))) {
+var ka = b("Analitico");
+if (ka && ka.carregado && typeof ka.obter === "function" && c(ka.uf).toUpperCase() === c(ga.uf).toUpperCase()) {
+var la = ka.obter(fa.codigo);
+if (la && Array.isArray(la.insumos) && la.insumos.length) { ia = la.insumos; ja = "analítico SINAPI " + c(ka.uf) + " " + w(ka.competencia); }
+}
+}
+if (!ia) return null;
+var ma = ia.map(function (na) {
+var oa = d(na.coeficiente), pa = d(na.custoUnitario);
+return { codigo: c(na.codigo), descricao: c(na.descricao), unidade: c(na.unidade), fonte: c(na.fonte), coef: oa, cu: pa, ct: oa * pa, cat: q(na), auxiliar: String(na.tipo || "").toUpperCase() === "COMPOSICAO" };
+});
+return { insumos: ma, origem: ja };
+}
+var A = [["AC", "Administração central"], ["S", "Seguros"], ["R", "Riscos"], ["G", "Garantias"], ["DF", "Despesas financeiras"], ["L", "Lucro"], ["I", "Tributos sobre o faturamento (PIS, COFINS, ISS, CPRB)"]];
+function B(fa, ga, ha, ia) {
+var ja = b("Bdi"), ka = ja && ja.FAIXAS_TCU ? ja.FAIXAS_TCU[ha] : null;
+var la = { pct: ga, tipoObra: ha, tipoObraRotulo: ka ? ka.label : ha, tipoInformado: !!ia, faixa: ka ? { min: ka.min, max: ka.max } : null,
+aviso: ja && ja.avisoFaixa ? ja.avisoFaixa(ga, ha) : null, parcelas: null, calculado: null, incoerente: false, formula: "BDI = [ (1 + AC + S + R + G) × (1 + DF) × (1 + L) / (1 − I) ] − 1" };
+if (fa && typeof fa === "object" && A.some(function (ma) { return d(fa[ma[0]]) > 0; })) {
+la.parcelas = A.map(function (ma) { return { sigla: ma[0], nome: ma[1], pct: d(fa[ma[0]]) }; });
+la.calculado = ja.calcular(fa);
+la.incoerente = Math.abs(la.calculado - ga) > 0.05;
+}
+return la;
+}
+function C(fa, ga, ha, ia, ja) {
+var ka = b("EncargosTab"), la = b("LicitacaoDocs");
+var ma = c(ga.encargos && ga.encargos.tipo) === "nao_desonerado" ? "nao_desonerado" : "desonerado";
+if (typeof fa.desonerado === "boolean") ma = fa.desonerado ? "desonerado" : "nao_desonerado";
+var na = { ok: false, regime: ma, regimeRotulo: ma === "desonerado" ? "desonerado" : "não desonerado", uf: c(fa.uf).toUpperCase(), declarado: null, avisos: [], outroRegime: null };
+var oa = d(ga.encargos && ga.encargos.horista), pa = d(ga.encargos && ga.encargos.mensalista);
+if (oa > 0 || pa > 0) na.declarado = { horista: oa, mensalista: pa };
+var qa = ia.encargos || null;
+if (!qa && ha && ka && ka.todas) {
+var ra = ka.todas().filter(function (va) { return va && ka.regimeDe(va.regime) === ma && c(va.uf).toUpperCase() === na.uf; });
+ra.sort(function (va, wa) { return c(wa.competencia) < c(va.competencia) ? -1 : (c(wa.competencia) > c(va.competencia) ? 1 : 0); });
+qa = ra[0] || null;
+var sa = ka.todas().filter(function (va) { return va && ka.regimeDe(va.regime) !== ma && c(va.uf).toUpperCase() === na.uf; })[0];
+if (sa) { var ta = ka.totaisDe(sa); na.outroRegime = { regime: ka.regimeDe(sa.regime) === "desonerado" ? "desonerado" : "não desonerado", horista: ta.horista, mensalista: ta.mensalista }; }
+}
+if (!qa || !la || !la.parseEncargos) {
+na.motivo = !ha && !ia.encargos
+? "As bases usadas (fora da SINAPI) publicam encargos próprios que o OrçaPRO ainda não tem em tabela: informe a tabela oficial da base. Nenhum valor foi estimado."
+: "Não há tabela de encargos da base para a UF " + (na.uf || "(não informada)") + " no regime " + na.regimeRotulo + ". Nenhum valor foi estimado.";
+ja.bloqueios.push("Encargos sociais: " + na.motivo);
+return na;
+}
+var ua = la.parseEncargos({ encargos: { linhas: qa.linhas }, tabelas: { desonerado: ka.regimeDe(qa.regime) === "desonerado" }, regimeConfirmado: true });
+if (!ua.ok) { na.motivo = ua.motivo; ja.bloqueios.push("Encargos sociais: " + ua.motivo); return na; }
+na.ok = true; na.grupos = ua.grupos; na.total = ua.total; na.avisos = ua.avisos || [];
+na.fonte = c(qa.fonte); na.rotulo = c(qa.rotulo); na.competencia = c(qa.competencia); na.url = c(qa.url);
+if (na.declarado && (Math.abs(na.declarado.horista - ua.total.horista) > 0.015 || Math.abs(na.declarado.mensalista - ua.total.mensalista) > 0.015)) {
+na.divergeDeclarado = true;
+ja.conferir.push("Encargos: o orçamento declara horista " + i(na.declarado.horista) + " / mensalista " + i(na.declarado.mensalista) + " e a tabela da base dá " + i(ua.total.horista) + " / " + i(ua.total.mensalista) + ". Conferir qual vale.");
+}
+return na;
+}
+function D(fa, ga) {
+ga = ga || {};
+var ha = b("Orcamento"), ia = b("Arred"), ja = b("Bdi");
+if (!fa || !ha || !ia) return { ok: false, erro: "Orçamento ou módulos de cálculo indisponíveis." };
+var ka = ha.calcular(fa), la = ka.cfg;
+var ma = ka.linhas || [];
+if (!ma.length) return { ok: false, erro: "O orçamento não tem itens." };
+var na = ka.modo, oa = ka.pct, pa = ka.bdiNoPU;
+var qa = { bloqueios: [], conferir: [], avisos: [] };
+var ra = na === "nenhum" ? 1e-6 : 0.004;
+var sa = [], ta = [], ua = {}, va = [];
+ma.forEach(function (wb) {
+var xb = wb.item || {}, yb = wb.quantidade, zb = d(xb.custoUnitario);
+var Ab = ia.unitario(zb, na), Bb = ia.valor(yb * Ab, na);
+var Cb = (wb.bdiPct != null) ? d(wb.bdiPct) : oa;
+var Db = pa ? ia.unitario(zb * (1 + Cb / 100), na) : Ab;
+var Eb = ia.valor(yb * Db, na);
+if (Math.abs(Bb - wb.custoTotal) > ra || Math.abs(Eb - wb.precoTotal) > ra || Math.abs(Db - wb.precoUnit) > ra) {
+va.push("item " + wb.numero + ": o pacote calcularia custo " + h(Bb) + " / preço " + h(Eb) + " e o orçamento tem " + h(wb.custoTotal) + " / " + h(wb.precoTotal));
+}
+var Fb = s(xb), Gb = u(xb);
+var Hb = z(xb, fa, ga);
+var Ib = {
+numero: wb.numero, etapaIdx: wb.etapaIdx, codigo: c(wb.codigo), fonteChave: Fb, fonte: t(Fb), comBaseOficial: Gb,
+descricao: c(wb.descricao), unidade: c(wb.unidade), quantidade: yb, custoBase: zb, cu: Ab, bdiPct: pa ? Cb : 0, bdiDiferenciado: !!wb.bdiDiferenciado, pu: Db, ct: Bb, pt: Eb,
+opcional: !!wb.opcional, memoria: c(xb.memoriaCalculo), composicao: Hb, id: wb.itemId
+};
+if (!(zb > 0)) qa.bloqueios.push("Item " + wb.numero + " sem preço unitário.");
+if (!(yb > 0)) qa.bloqueios.push("Item " + wb.numero + " sem quantidade.");
+sa.push(Ib);
+if (!ua[wb.etapaIdx]) {
+ua[wb.etapaIdx] = { idx: wb.etapaIdx, codigo: c(wb.etapaCodigo), numero: String(wb.etapaIdx + 1), nome: c(wb.etapaNome).replace(/^[^A-Za-z0-9À-ÿ]+/, ""), opcional: !!wb.opcional, itens: [], custo: 0, total: 0, peso: 0 };
+ta.push(ua[wb.etapaIdx]);
+}
+var Jb = ua[wb.etapaIdx]; Jb.itens.push(Ib); Jb.custo += Bb; Jb.total += Eb;
+});
+var wa = 0, xa = 0;
+sa.forEach(function (wb) { wa += wb.ct; xa += wb.pt; });
+var ya = ia.valor(wa, na);
+var za = pa ? ia.valor(xa, na) : ia.valor(ja.aplicar(ya, oa), na);
+if (Math.abs(ya - ka.custoDireto) > ra) va.push("o custo direto do pacote (" + h(ya) + ") difere do do orçamento (" + h(ka.custoDireto) + ")");
+if (Math.abs(za - ka.precoVenda) > ra) va.push("o total do pacote (" + h(za) + ") difere do total do orçamento (" + h(ka.precoVenda) + ")");
+if (ga.totalEsperado != null && Math.abs(za - d(ga.totalEsperado)) > ra) va.push("o total do pacote (" + h(za) + ") difere do total esperado pelo processo (" + h(d(ga.totalEsperado)) + ")");
+if (va.length) return { ok: false, erro: "O pacote teria valores diferentes do orçamento: " + va.slice(0, 4).join("; ") + (va.length > 4 ? " e mais " + (va.length - 4) : "") + ". Corrija o orçamento antes de gerar o pacote.", divergencias: va };
+var Aa = f(za - ya, 2);
+var Ba = x(ta.map(function (wb) { return pa ? wb.total : wb.custo; }), pa ? za : ya);
+ta.forEach(function (wb, xb) {
+wb.custo = pa ? f(wb.custo, 2) : Ba[xb]; wb.total = pa ? Ba[xb] : wb.custo;
+wb.peso = (pa ? za : ya) > 0 ? wb.total / (pa ? za : ya) * 100 : 0;
+});
+var Ca = pa ? za : ya;
+sa.forEach(function (wb) { wb.peso = Ca > 0 ? (pa ? wb.pt : wb.ct) / Ca * 100 : 0; });
+var Da = (la && la.licitacao) || {}, Ea = (la && la.orgao && typeof la.orgao === "object") ? la.orgao : {};
+var Fa = c(fa.cliente && typeof fa.cliente === "object" ? fa.cliente.nome : fa.cliente);
+var Ga = {
+orgao: c(ga.orgao && ga.orgao.nome) || c(Ea.nome) || c(Da.orgao && Da.orgao.nome) || Fa,
+obra: c(ga.obra) || c(fa.obra && fa.obra.nome) || c(fa.nome),
+objeto: c(ga.objeto) || c(Da.objeto) || c(fa.obra && fa.obra.nome),
+local: c(ga.local) || c(fa.obra && fa.obra.local),
+uf: c(fa.uf).toUpperCase(), numero: c(fa.numero), processo: c(ga.processo) || c(Ea.processoId) || c(Da.processo),
+data: c(ga.data) || c(fa.atualizadoEm) || c(fa.criadoEm),
+recursoFederal: ga.recursoFederal === true,
+arredondamento: ia.rotulo ? ia.rotulo(na) : na, incidencia: pa ? "BDI no preço unitário" : "BDI sobre o preço final (parcela única)"
+};
+if (!Ga.orgao) qa.conferir.push("Órgão contratante não informado: preencha o cliente do orçamento.");
+if (!Ga.local) qa.conferir.push("Local da obra não informado.");
+var Ha = {}, Ia = [];
+sa.forEach(function (wb) {
+if (!Ha[wb.fonteChave]) { Ha[wb.fonteChave] = { chave: wb.fonteChave, rotulo: wb.fonte, itens: 0, valor: 0 }; Ia.push(wb.fonteChave); }
+Ha[wb.fonteChave].itens++; Ha[wb.fonteChave].valor += wb.pt;
+});
+var Ja = b("Licitacao"), Ka = [];
+try { Ka = Ja && Ja.basesExigidas ? Ja.basesExigidas(fa) : []; } catch (wb) { Ka = []; }
+var La = l(ga.bases).concat(Ka);
+var Ma = Ia.map(function (wb) {
+var xb = Ha[wb], yb = "", zb = "", Ab = "";
+if (v(wb)) { yb = w(fa.competenciaSinapi); zb = Ga.uf; Ab = wb === "SINAPI_DES" ? "desonerado" : ""; }
+else {
+var Bb = La.filter(function (Cb) { return Cb && (c(Cb.fonte).toUpperCase() === wb || c(Cb.catId).toUpperCase() === wb); })[0];
+if (Bb) { yb = w(Bb.competencia); zb = c(Bb.uf).toUpperCase(); Ab = c(Bb.regime); }
+}
+if (wb !== "PROPRIA" && wb !== "OUTRA" && !yb) qa.conferir.push("Base " + xb.rotulo + ": a competência não está registrada no orçamento; informe a data-base.");
+return { chave: wb, rotulo: xb.rotulo, itens: xb.itens, valor: f(xb.valor, 2), competencia: yb, uf: zb, regime: Ab, oficial: wb !== "PROPRIA" && wb !== "OUTRA" };
+});
+Ga.bases = Ma;
+Ga.dataBase = c(ga.dataBase) || Ma.filter(function (wb) { return wb.oficial && wb.competencia; }).map(function (wb) { return wb.rotulo + " " + wb.competencia; }).join(" · ");
+var Na = Ma.some(function (wb) { return v(wb.chave); });
+var Oa = (typeof fa.desonerado === "boolean") ? (fa.desonerado ? "desonerado" : "nao_desonerado") : (c(la.encargos && la.encargos.tipo) === "nao_desonerado" ? "nao_desonerado" : "desonerado");
+Ga.regime = Oa === "desonerado" ? "desonerado" : "não desonerado";
+Ga.bdiPct = oa;
+var Pa = c(ga.tipoObra) || c(Ea.tipoBdi);
+var Qa = B(fa.bdi && fa.bdi.params, oa, Pa || "edificacoes", !!Pa);
+if (!Pa) qa.conferir.push("Tipo de obra para a faixa do BDI não informado: foi usada a faixa de edificações do Acórdão TCU 2.622/2013. Informe o tipo de obra.");
+if (!Qa.parcelas) qa.bloqueios.push("Composição do BDI não informada (BDI digitado direto, " + i(oa) + "): o Acórdão TCU 2.622/2013 pede as parcelas. Nada foi decomposto.");
+if (Qa.incoerente) qa.conferir.push("BDI: as parcelas dão " + i(Qa.calculado) + " e o orçamento aplica " + i(oa) + ".");
+if (Qa.aviso) qa.conferir.push(Qa.aviso);
+Qa.diferenciado = null;
+var Ra = ga.bdiDiferenciado || null;
+if (!Ra && ka.pctDiferenciado > 0 && !ka.bdiDiferenciadoIgnorado) {
+Ra = { percentual: ka.pctDiferenciado, params: fa.bdiDiferenciado && fa.bdiDiferenciado.params,
+itens: sa.filter(function (wb) { return wb.bdiDiferenciado; }).map(function (wb) { return wb.numero; }) };
+}
+if (ka.bdiDiferenciadoIgnorado) qa.conferir.push("Há item marcado com BDI diferenciado, mas o BDI incide sobre o preço final: o diferenciado não se aplica nessa incidência e foi ignorado.");
+if (Ra && (d(Ra.percentual) > 0 || Ra.params)) {
+var Sa = Ra, Ta = d(Sa.percentual) > 0 ? d(Sa.percentual) : ja.calcular(Sa.params);
+Qa.diferenciado = B(Sa.params, Ta, "fornecimento", true);
+Qa.diferenciado.itens = l(Sa.itens);
+if (Qa.diferenciado.aviso) qa.conferir.push("BDI diferenciado: " + Qa.diferenciado.aviso);
+}
+var Ua = C(fa, la, Na, ga, qa);
+Ga.encargos = Ua.ok ? { horista: Ua.total.horista, mensalista: Ua.total.mensalista } : (Ua.declarado || null);
+var Va = sa.filter(function (wb) { return !wb.composicao; });
+if (Va.length) qa.conferir.push(Va.length + " item(ns) sem composição detalhada na base carregada (a analítica mostra o custo unitário, sem inventar insumos): " + Va.slice(0, 8).map(function (wb) { return wb.numero; }).join(", ") + (Va.length > 8 ? " e mais " + (Va.length - 8) : "") + ".");
+sa.forEach(function (wb) {
+if (!wb.composicao) return;
+var xb = 0; wb.composicao.insumos.forEach(function (yb) { xb += yb.ct; });
+wb.composicao.soma = xb;
+wb.composicao.confere = Math.abs(xb - wb.cu) <= Math.max(0.02, wb.cu * 0.01);
+if (!wb.composicao.confere) qa.conferir.push("Item " + wb.numero + " (" + wb.codigo + "): a composição soma " + h(xb) + " e o custo unitário é " + h(wb.cu) + ".");
+});
+var Wa = y(sa.map(function (wb) { return { numero: wb.numero, codigo: wb.codigo, descricao: wb.descricao, fonte: wb.fonte, unidade: wb.unidade, quantidade: wb.quantidade, pu: pa ? wb.pu : wb.cu, valor: pa ? wb.pt : wb.ct }; }), Ca);
+var Xa = {}, Ya = [], Za = 0;
+sa.forEach(function (wb) {
+if (!wb.composicao) return;
+wb.composicao.insumos.forEach(function (xb) {
+var yb = xb.cat + "|" + (xb.codigo || k(xb.descricao)) + "|" + k(xb.unidade);
+if (!Xa[yb]) { Xa[yb] = { codigo: xb.codigo, descricao: xb.descricao, unidade: xb.unidade, cat: xb.cat, auxiliar: xb.auxiliar, quantidade: 0, valor: 0, cu: xb.cu }; Ya.push(Xa[yb]); }
+Xa[yb].quantidade += wb.quantidade * xb.coef; Xa[yb].valor += wb.quantidade * xb.coef * xb.cu;
+});
+});
+Ya.forEach(function (wb) { wb.valor = f(wb.valor, 2); Za += wb.valor; });
+Za = f(Za, 2);
+var _a = f(ya - Za, 2);
+var $a = Ya.slice();
+if (Math.abs(_a) >= 0.005) $a.push({ codigo: "", descricao: "Itens sem composição na base e diferença de arredondamento dos coeficientes", unidade: "vb", cat: "OUTROS", auxiliar: false, quantidade: 1, valor: _a, cu: _a, residuo: true });
+var ab = y($a.filter(function (wb) { return wb.valor > 0; }), ya);
+ab.detalhado = Za; ab.resto = _a; ab.semComposicao = Va.length;
+if (Va.length) qa.avisos.push("Curva ABC de insumos: " + Va.length + " item(ns) sem composição entram na linha de resíduo (" + h(_a) + ").");
+var bb = null, cb = ga.cronograma || null, db = "";
+if (!cb) { try { cb = ha.cronograma ? ha.cronograma(fa) : null; } catch (wb) { cb = null; } }
+if (cb && (cb.base === "gantt" || ga.cronograma) && l(cb.etapas).length === l(fa.etapas).length) {
+var eb = cb.meses || (cb.etapas[0] && cb.etapas[0].meses ? cb.etapas[0].meses.length : 0);
+var fb = [], gb = true;
+ta.forEach(function (wb) {
+var xb = cb.etapas[wb.idx] || {}, yb = l(xb.meses).slice(0, eb);
+var zb = yb.reduce(function (Db, Eb) { return Db + (Number(Eb) || 0); }, 0);
+if (!(zb > 0) || !(wb.total > 0)) { gb = false; return; }
+var Ab = yb.map(function (Db) { return (Number(Db) || 0) / zb; });
+var Bb = [], Cb = 0;
+Ab.forEach(function (Db, Eb) { var Fb = Eb === Ab.length - 1 ? f(wb.total - Cb, 2) : f(wb.total * Db, 2); Bb.push(Fb); Cb = f(Cb + Fb, 2); });
+fb.push({ numero: wb.numero, nome: wb.nome, total: wb.total, pcts: Ab, valores: Bb });
+});
+if (gb && fb.length === ta.length) {
+var hb = [], ib = 0, jb;
+for (jb = 0; jb < eb; jb++) { var kb = 0; fb.forEach(function (wb) { kb += wb.valores[jb] || 0; }); kb = f(kb, 2); ib = f(ib + kb, 2); hb.push({ valor: kb, pct: Ca > 0 ? kb / Ca * 100 : 0, acumValor: ib, acumPct: Ca > 0 ? ib / Ca * 100 : 0 }); }
+if (Math.abs(ib - Ca) > 0.005) return { ok: false, erro: "O cronograma físico-financeiro fecharia em " + h(ib) + " e o total do orçamento é " + h(Ca) + ".", divergencias: ["cronograma"] };
+bb = { nMeses: eb, linhas: fb, totais: hb, total: ib, rotulos: l(cb.rotulos), origem: ga.cronograma ? "informado pelo processo" : "Gantt do orçamento" };
+} else db = "Há etapa sem valor ou sem distribuição no cronograma.";
+} else {
+db = "O orçamento não tem cronograma elaborado (durações e dependências das etapas). A distribuição proporcional ao valor não é cronograma e não foi usada.";
+}
+var lb = null;
+if (bb && (ga.estiloCronograma === "simples" || ga.estiloCronograma === "gantt") && b("CronoEstilo")) {
+var mb = []; ta.forEach(function (wb) { mb[wb.idx] = wb.total; });
+var nb = b("CronoEstilo").modelo(fa, { atividades: ga.estiloCronograma === "gantt", hoje: ga.hoje, avanco: ga.avanco, valores: mb.some(function (wb) { return wb == null; }) ? undefined : mb });
+if (nb.ok) lb = { estilo: ga.estiloCronograma, modelo: nb };
+else qa.conferir.push("Estilo de cronograma \"" + ga.estiloCronograma + "\" indisponível (" + nb.erro + "); saiu o físico-financeiro oficial.");
+}
+if (!bb) qa.bloqueios.push("Cronograma físico-financeiro: " + db);
+var ob = sa.filter(function (wb) { return !wb.memoria; });
+if (ob.length) qa.conferir.push(ob.length + " item(ns) sem memória de cálculo da quantidade (saem marcados na peça).");
+var pb = E(sa, ga.pesquisa, qa);
+var qb = null;
+if (Ga.recursoFederal) {
+var rb = Ma.filter(function (wb) { return wb.oficial && !v(wb.chave) && wb.chave !== "SICRO"; });
+qb = {
+aviso: "Aba montada pelos campos exigidos pelo Decreto 7.983/2013; arquivo-modelo oficial da CAIXA não localizado em fonte pública — conferir com o leiaute da CAIXA antes de enviar.",
+sinapiObrigatoria: true, foraSinapi: rb.map(function (wb) { return wb.rotulo; }), proprias: sa.filter(function (wb) { return !wb.comBaseOficial; }).length
+};
+if (rb.length) qa.bloqueios.push("Recurso federal: o Decreto 7.983/2013 (art. 3º) manda a SINAPI como referência (SICRO em infraestrutura de transportes, art. 4º). O orçamento usa também " + rb.map(function (wb) { return wb.rotulo; }).join(", ") + ": justifique pelo art. 6º ou troque a base.");
+if (!Ma.some(function (wb) { return v(wb.chave); }) && !Ma.some(function (wb) { return wb.chave === "SICRO"; })) qa.bloqueios.push("Recurso federal sem SINAPI nem SICRO no orçamento (Decreto 7.983/2013, arts. 3º e 4º).");
+if (qb.proprias) qa.conferir.push("Recurso federal: " + qb.proprias + " item(ns) sem código de base oficial precisam de composição própria justificada (art. 8º) ou pesquisa de mercado (art. 6º).");
+}
+var sb = ga.empresa || {};
+var tb = {
+nome: c(ga.responsavel && ga.responsavel.nome) || c(sb.rtNome) || c(sb.responsavel),
+titulo: c(ga.responsavel && ga.responsavel.titulo) || c(sb.titulo),
+registro: c(ga.responsavel && ga.responsavel.registro) || c(sb.rtCrea) || c(sb.crea)
+};
+var ub = { tipo: c(ga.art && ga.art.tipo) || "ART/RRT", numero: c(ga.art && ga.art.numero) };
+if (!tb.nome) qa.bloqueios.push("Responsável técnico pelo orçamento não informado.");
+if (!tb.registro) qa.bloqueios.push("Registro profissional (CREA/CAU) do responsável técnico não informado.");
+if (!ub.numero) qa.bloqueios.push("Número da ART/RRT do orçamento não informado.");
+var vb = {
+versao: 1, cab: Ga, emp: sb, rt: tb, art: ub,
+modo: na, bdiNoPU: pa, bdiPct: oa,
+bdiPctDif: (pa && Qa.diferenciado && sa.some(function (wb) { return wb.bdiDiferenciado; })) ? d(ka.pctDiferenciado) : 0,
+etapas: ta, itens: sa,
+tot: { custoDireto: ya, bdi: Aa, precoVenda: za, qtdItens: sa.length, qtdEtapas: ta.length },
+bdi: Qa, enc: Ua, abcServ: Wa, abcIns: ab, crono: bb, cronoMotivo: db, cronoEstilo: lb, cot: pb, caixa: qb,
+bases: Ma, pend: qa, pronto: qa.bloqueios.length === 0,
+declaracoes: F(Ga, tb, ub, Ma, oa, pb)
+};
+return { ok: true, dados: vb, pendencias: qa };
+}
+function E(fa, ga, ha) {
+var ia = fa.filter(function (oa) { return !oa.comBaseOficial; });
+var ja = l(ga && ga.avaliacoes), ka = (ga && ga.fontes) || {};
+var la = ia.map(function (oa) {
+var pa = ja.filter(function (za) { return za && String(za.item) === String(oa.numero); })[0] || null;
+var qa = pa ? l(pa.fontesUsadas) : [];
+var ra = qa.map(function (za) { return d(za.valor); }).filter(function (za) { return za > 0; });
+var sa = ra.slice().sort(function (za, Aa) { return za - Aa; });
+var ta = sa.length ? (sa.length % 2 ? sa[(sa.length - 1) / 2] : (sa[sa.length / 2 - 1] + sa[sa.length / 2]) / 2) : null;
+var ua = ra.length ? ra.reduce(function (za, Aa) { return za + Aa; }, 0) / ra.length : null;
+var va = l(ka[String(oa.numero)]);
+var wa = qa.map(function (za) {
+var Aa = va[za.indice] || {};
+return { tipo: c(za.tipo), base: c(za.base || Aa.base), fornecedor: c(za.fornecedor || Aa.fornecedor), valor: d(za.valor), data: c(Aa.dataColeta || Aa.dataAcesso || Aa.dataConclusao), hora: c(Aa.horaAcesso), link: c(za.link || Aa.link) };
+});
+var xa = !pa ? "sem_pesquisa" : c(pa.situacao);
+var ya = { numero: oa.numero, codigo: oa.codigo, descricao: oa.descricao, unidade: oa.unidade, quantidade: oa.quantidade, custoItem: oa.cu, fontes: wa,
+descartadas: pa ? l(pa.descartadas).length : 0, media: ua, mediana: ta, menor: sa.length ? sa[0] : null, metodo: pa ? c(pa.metodo) : "", adotado: pa && pa.valor != null ? d(pa.valor) : null,
+situacao: xa, justificativa: pa ? c(pa.justificativa) : "", pendencias: pa ? l(pa.pendencias) : ["Sem pesquisa de preços anexada para este item."] };
+ya.diverge = ya.adotado != null && Math.abs(ya.adotado - oa.cu) > 0.005;
+return ya;
+});
+var ma = la.filter(function (oa) { return oa.adotado == null; }).length;
+if (la.length && ma) ha.bloqueios.push("Mapa de cotação: " + ma + " de " + la.length + " item(ns) sem base oficial ainda sem preço de referência pesquisado.");
+var na = la.filter(function (oa) { return oa.diverge; });
+if (na.length) ha.conferir.push("Mapa de cotação: o custo do orçamento difere do preço pesquisado nos itens " + na.slice(0, 8).map(function (oa) { return oa.numero; }).join(", ") + ".");
+return { linhas: la, regulamento: ga && ga.regulamento ? c(ga.regulamento.id) : "", semPesquisa: ma };
+}
+function F(fa, ga, ha, ia, ja, ka) {
+var la = ia.filter(function (ma) { return ma.oficial; }).map(function (ma) { return ma.rotulo + (ma.competencia ? " (" + ma.competencia + ")" : ""); }).join(", ") || m("bases de preços utilizadas");
+return [
+{ id: "projeto", titulo: "Compatibilidade com o projeto", texto: "Declaro que as quantidades, os serviços e as especificações deste orçamento são compatíveis com o projeto " + m("identificação do projeto básico/executivo e revisão") + ", relativo a " + (fa.obra || m("obra")) + "." },
+{ id: "bases", titulo: "Compatibilidade com as bases de preços", texto: "Declaro que os custos unitários foram obtidos das bases " + la + ", no regime " + fa.regime + ", e que os itens sem código de base oficial tiveram o preço de referência pesquisado conforme o mapa de cotação anexo (" + ka.linhas.length + " item(ns))." },
+{ id: "bdi", titulo: "BDI e encargos sociais", texto: "Declaro que o BDI de " + i(ja) + " foi composto conforme o Acórdão TCU 2.622/2013 e que os encargos sociais adotados são os da tabela oficial da base, conforme as peças anexas." },
+{ id: "art", titulo: "Responsabilidade técnica", texto: "Responsável técnico: " + (ga.nome || m("nome")) + (ga.registro ? ", registro " + ga.registro : ", " + m("registro CREA/CAU")) + ". " + ha.tipo + " nº " + (ha.numero || m("número da ART/RRT do orçamento")) + "." }
+];
+}
+function G(fa) { return '<td>' + fa + '</td>'; }
+function H(fa) { return '<td class="n">' + fa + '</td>'; }
+function I(fa) { return '<td class="c">' + fa + '</td>'; }
+function J(fa, ga) { return '<section class="ld-sec" data-tipo="corpo" data-titulo="' + e(fa) + '">' + ga + '</section>'; }
+function K(fa) { return '<colgroup>' + fa.map(function (ga) { return '<col style="width:' + ga + 'mm">'; }).join("") + '</colgroup>'; }
+function L(fa) { return '<div class="ld-pend">PENDÊNCIA: ' + e(fa) + '</div>'; }
+function M(fa) {
+return fa.pronto ? "" : '<div class="ld-pend" style="font-size:8pt;margin:0 0 3mm">COM PENDÊNCIAS — NÃO PUBLICAR. ' + e(fa.pend.bloqueios.length) + ' ponto(s) em aberto (listados na aba/folha de pendências do arquivo de trabalho).</div>';
+}
+function N(fa) {
+var ga = M(fa) + '<div class="ld-tit">Planilha orçamentária sintética</div>';
+var ha = '<table class="ld-t ld-split">' + K([11, 15, 14, 53, 8, 15, 16, 9, 16, 20, 9]) +
+'<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>FONTE</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>CUSTO UNIT. S/ BDI</th><th>BDI %</th><th>PREÇO UNIT. C/ BDI</th><th>TOTAL</th><th>PESO %</th></tr></thead><tbody>';
+fa.etapas.forEach(function (ia) {
+ha += '<tr class="et kn"><td colspan="11">' + e(ia.numero) + '  ' + e(ia.nome) + (ia.opcional ? ' (opcional)' : '') + '</td></tr>';
+ia.itens.forEach(function (ja) {
+ha += '<tr>' + I(e(ja.numero)) + G(e(ja.codigo)) + I(e(ja.fonte)) + G(e(ja.descricao)) + I(e(ja.unidade)) + H(g(ja.quantidade, 2)) + H(g(ja.cu, 2)) +
+H(fa.bdiNoPU ? g(ja.bdiPct, 2) : "—") + H(g(ja.pu, 2)) + H(g(fa.bdiNoPU ? ja.pt : ja.ct, 2)) + H(g(ja.peso, 2)) + '</tr>';
+});
+ha += '<tr class="gr"><td colspan="9" style="text-align:right">Subtotal da etapa ' + e(ia.numero) + '</td>' + H(g(ia.total, 2)) + H(g(ia.peso, 2)) + '</tr>';
+});
+if (!fa.bdiNoPU) {
+ha += '<tr class="tt"><td colspan="9" style="text-align:right">Custo direto</td>' + H(g(fa.tot.custoDireto, 2)) + H("") + '</tr>' +
+'<tr class="gr"><td colspan="9" style="text-align:right">BDI (' + e(i(fa.bdiPct)) + ') sobre o preço final</td>' + H(g(fa.tot.bdi, 2)) + H("") + '</tr>';
+}
+ha += '<tr class="tt"><td colspan="9" style="text-align:right">TOTAL GERAL</td>' + H(g(fa.tot.precoVenda, 2)) + H("100,00") + '</tr></tbody></table>';
+ga += ha + '<p class="ld-nota">Custo direto ' + e(h(fa.tot.custoDireto)) + ' + BDI ' + e(h(fa.tot.bdi)) + ' = ' + e(h(fa.tot.precoVenda)) + '. Critério: ' + e(fa.cab.arredondamento) + '. ' + e(fa.cab.incidencia) + '.</p>';
+return J("Sintética", ga);
+}
+function O(fa) {
+var ga = '<div class="ld-tit">Planilha orçamentária analítica (composições)</div>';
+fa.itens.forEach(function (ha) {
+var ia = '<div class="ld-it" data-cont="' + e(ha.numero + " " + ha.codigo) + '"><div class="ld-itt">' + e(ha.numero) + '  ' + e(ha.codigo) + '  [' + e(ha.fonte) + ']  ' + e(ha.descricao) + '  (' + e(ha.unidade) + ')</div>';
+if (ha.composicao) {
+ia += '<table class="ld-t">' + K([16, 16, 78, 9, 20, 22, 25]) + '<thead><tr><th>TIPO</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>COEF.</th><th>PREÇO UNIT.</th><th>CUSTO</th></tr></thead><tbody>';
+ha.composicao.insumos.forEach(function (ja) {
+ia += '<tr>' + I(e(p[ja.cat])) + G(e(ja.codigo)) + G(e(ja.descricao)) + I(e(ja.unidade)) + H(g(ja.coef, 5)) + H(g(ja.cu, 4)) + H(g(ja.ct, 4)) + '</tr>';
+});
+ia += '<tr class="tt"><td colspan="6" style="text-align:right">Custo unitário da composição (' + e(ha.composicao.origem) + ')</td>' + H(g(ha.composicao.soma, 4)) + '</tr></tbody></table>';
+if (!ha.composicao.confere) ia += '<div class="ld-nota" style="color:#c00000">Conferir: a composição soma ' + e(h(ha.composicao.soma)) + ' e o custo unitário do orçamento é ' + e(h(ha.cu)) + '.</div>';
+} else {
+ia += '<div class="ld-nota"><b>Composição sem detalhamento na base carregada</b>' + (ha.comBaseOficial ? '' : ' (item sem base oficial: ver o mapa de cotação)') + '. O custo unitário do orçamento é ' + e(h(ha.cu)) + '; nenhum insumo foi inventado.</div>';
+}
+ia += '<div class="ld-itv"><b>CUSTO UNITÁRIO</b> ' + e(h(ha.cu)) + '</div>';
+if (fa.bdiNoPU) ia += '<div class="ld-itv"><b>BDI ' + e(i(ha.bdiPct)) + '</b> ' + e(h(ha.pu - ha.cu)) + '</div><div class="ld-itv"><b>PREÇO UNIT. C/ BDI</b> ' + e(h(ha.pu)) + '</div>';
+ia += '</div>';
+ga += ia;
+});
+return J("Analítica", ga);
+}
+function P(fa) {
+var ga = '<div class="ld-tit">Composição do BDI</div>';
+var ha = fa.bdi;
+function ia(ja, ka) {
+var la = '';
+if (ka) la += '<div class="ld-sub"><b>' + e(ka) + '</b></div>';
+if (!ja.parcelas) return la + L("composição do BDI não informada (BDI de " + i(ja.pct) + " digitado direto). Nenhuma parcela foi inventada.");
+la += '<table class="ld-t" style="width:150mm;margin:0 auto">' + K([20, 100, 30]) + '<thead><tr><th>SIGLA</th><th>DESCRIÇÃO</th><th>%</th></tr></thead><tbody>';
+ja.parcelas.forEach(function (ma) { la += '<tr>' + I(e(ma.sigla)) + G(e(ma.nome)) + H(g(ma.pct, 2)) + '</tr>'; });
+la += '<tr class="tt"><td colspan="2">BDI calculado pela fórmula</td>' + H(i(ja.calculado)) + '</tr><tr class="gr"><td colspan="2">BDI aplicado no orçamento</td>' + H(i(ja.pct)) + '</tr></tbody></table>';
+la += '<p class="ld-ext" style="font-style:normal">' + e(ja.formula) + '</p>';
+la += '<p class="ld-nota">Tipo de obra: ' + e(ja.tipoObraRotulo) + (ja.tipoInformado ? '' : ' (assumido; conferir)') + (ja.faixa ? '. Faixa referencial do Acórdão TCU 2.622/2013 (1º e 3º quartis): ' + e(i(ja.faixa.min)) + ' a ' + e(i(ja.faixa.max)) + '.' : '.') + '</p>';
+if (ja.aviso) la += '<div class="ld-pend" style="font-size:8pt">' + e(ja.aviso) + '</div>';
+if (ja.incoerente) la += '<div class="ld-pend" style="font-size:8pt">As parcelas dão ' + e(i(ja.calculado)) + ' e o orçamento aplica ' + e(i(ja.pct)) + '. Conferir.</div>';
+return la;
+}
+ga += ia(ha, "");
+if (ha.diferenciado) ga += ia(ha.diferenciado, "BDI diferenciado — fornecimento de materiais e equipamentos" + (ha.diferenciado.itens.length ? " (itens " + ha.diferenciado.itens.join(", ") + ")" : ""));
+else ga += '<p class="ld-nota">O orçamento aplica um único BDI a todos os itens; não há BDI diferenciado informado para fornecimento de materiais e equipamentos.</p>';
+return J("BDI", ga);
+}
+function Q(fa) {
+var ga = fa.enc, ha = '<div class="ld-tit">Encargos sociais</div>';
+if (!ga.ok) {
+ha += L(ga.motivo);
+if (ga.declarado) ha += '<p class="ld-nota">Declarado no orçamento (sem tabela da base para conferir): horista ' + e(i(ga.declarado.horista)) + ', mensalista ' + e(i(ga.declarado.mensalista)) + '.</p>';
+return J("Encargos sociais", ha);
+}
+var ia = '<table class="ld-t ld-split" style="width:150mm;margin:0 auto">' + K([14, 96, 20, 20]) + '<thead><tr><th>COD</th><th>DESCRIÇÃO</th><th>HORISTA %</th><th>MENSALISTA %</th></tr></thead><tbody>';
+ga.grupos.forEach(function (ja) {
+ia += '<tr class="et kn"><td colspan="4">GRUPO ' + ja.grupo + '</td></tr>';
+ja.linhas.forEach(function (ka) { ia += '<tr>' + G(e(ka.codigo)) + G(e(ka.descricao)) + H(i(ka.horista)) + H(ka.mensalistaNI ? "Não incide" : i(ka.mensalista)) + '</tr>'; });
+ia += '<tr class="gr"><td></td><td>TOTAL GRUPO ' + ja.grupo + '</td>' + H(i(ja.horista)) + H(i(ja.mensalista)) + '</tr>';
+});
+ia += '</tbody></table>';
+ha += '<p class="ld-nota" style="text-align:center">Regime: <b>' + e(ga.regimeRotulo) + '</b> · UF ' + e(ga.uf) + '</p>' + ia;
+ha += '<p class="ld-ext" style="font-style:normal"><b>A + B + C + D = ' + e(i(ga.total.horista)) + ' (horista)  /  ' + e(i(ga.total.mensalista)) + ' (mensalista)</b></p>';
+if (ga.outroRegime) ha += '<p class="ld-nota" style="text-align:center">Para comparação, no regime ' + e(ga.outroRegime.regime) + ': horista ' + e(i(ga.outroRegime.horista)) + ', mensalista ' + e(i(ga.outroRegime.mensalista)) + '.</p>';
+ha += '<p class="ld-nota">Fonte: ' + e(ga.rotulo || ga.fonte) + '.' + (ga.declarado ? ' Declarado no orçamento: horista ' + e(i(ga.declarado.horista)) + ', mensalista ' + e(i(ga.declarado.mensalista)) + (ga.divergeDeclarado ? ' (DIVERGE da tabela; conferir)' : ' (confere)') + '.' : '') + '</p>';
+return J("Encargos sociais", ha);
+}
+function R(fa, ga) {
+var ha = ga === "serv" ? fa.abcServ : fa.abcIns;
+var ia = '<div class="ld-tit">Curva ABC de ' + (ga === "serv" ? "serviços" : "insumos") + '</div>';
+var ja = '<table class="ld-t ld-split">' + (ga === "serv"
+? K([13, 17, 62, 9, 17, 22, 18, 14, 14]) + '<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>VALOR</th><th>%</th><th>ACUM. %</th><th>CL.</th></tr></thead>'
+: K([13, 17, 62, 9, 17, 22, 18, 14, 14]) + '<thead><tr><th>TIPO</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>VALOR</th><th>%</th><th>ACUM. %</th><th>CL.</th></tr></thead>') + '<tbody>';
+ha.linhas.forEach(function (ka) {
+ja += '<tr>' + (ga === "serv" ? I(e(ka.numero)) : I(e(p[ka.cat]))) + G(e(ka.codigo)) + G(e(ka.descricao)) + I(e(ka.unidade)) + H(g(ka.quantidade, 2)) + H(g(ka.valor, 2)) + H(g(ka.pct, 2)) + H(g(ka.acum, 2)) + I(ka.classe) + '</tr>';
+});
+ja += '<tr class="tt"><td colspan="5" style="text-align:right">TOTAL</td>' + H(g(ha.total, 2)) + '<td colspan="3"></td></tr></tbody></table>';
+ia += ja + '<table class="ld-t" style="width:110mm;margin:3mm auto 0">' + K([20, 25, 35, 30]) + '<thead><tr><th>CLASSE</th><th>ITENS</th><th>VALOR</th><th>%</th></tr></thead><tbody>' +
+["A", "B", "C"].map(function (ka) { return '<tr>' + I(ka) + H(String(ha.resumo[ka].qtd)) + H(g(ha.resumo[ka].valor, 2)) + H(g(ha.resumo[ka].pct, 2)) + '</tr>'; }).join("") + '</tbody></table>';
+ia += '<p class="ld-nota">Classe A: até 80% do valor acumulado; B: de 80% a 95%; C: acima de 95%. ' + (ga === "serv" ? 'Valores ' + (fa.bdiNoPU ? 'com BDI.' : 'de custo direto.') : 'Valores de custo direto (coeficiente × quantidade × preço do insumo).' + (ha.resto ? ' Resíduo de itens sem composição/arredondamento: ' + e(h(ha.resto)) + '.' : '')) + '</p>';
+return J(ga === "serv" ? "Curva ABC de serviços" : "Curva ABC de insumos", ia);
+}
+function S(fa) {
+var ga = '<div class="ld-tit">Cronograma físico-financeiro</div>';
+if (!fa.crono) return J("Cronograma", ga + L(fa.cronoMotivo));
+var ha = fa.crono, ia = 6, ja, ka = [];
+for (ja = 0; ja < ha.nMeses; ja += ia) ka.push([ja, Math.min(ha.nMeses, ja + ia)]);
+function la(ma) { return ha.rotulos[ma] ? e(ha.rotulos[ma]) : (ma + 1) + 'º MÊS'; }
+ka.forEach(function (ma, na) {
+var oa = na === ka.length - 1, pa = ma[1] - ma[0], qa = oa ? 19 : 26, ra;
+var sa = [8, oa ? 36 : 44, 22]; for (ra = 0; ra < pa; ra++) sa.push(qa); if (oa) sa.push(22);
+var ta = '<table class="ld-t ld-split" style="font-size:6.6pt">' + K(sa) + '<thead><tr><th>ITEM</th><th>ETAPA</th><th>VALOR (R$)</th>';
+for (ra = ma[0]; ra < ma[1]; ra++) ta += '<th>' + la(ra) + '</th>';
+if (oa) ta += '<th>TOTAL</th>';
+ta += '</tr></thead><tbody>';
+ha.linhas.forEach(function (ua) {
+ta += '<tr>' + I(e(ua.numero)) + G(e(ua.nome)) + H(g(ua.total, 2));
+for (ra = ma[0]; ra < ma[1]; ra++) ta += '<td class="n" style="font-size:6.2pt">' + g(ua.pcts[ra] * 100, 2) + '%<br>' + g(ua.valores[ra], 2) + '</td>';
+if (oa) ta += H(g(ua.total, 2));
+ta += '</tr>';
+});
+ta += '<tr class="tt"><td></td><td>TOTAL</td>' + H(g(ha.total, 2));
+for (ra = ma[0]; ra < ma[1]; ra++) ta += '<td class="n" style="font-size:6.2pt">' + g(ha.totais[ra].pct, 2) + '%<br>' + g(ha.totais[ra].valor, 2) + '</td>';
+if (oa) ta += H(g(ha.total, 2));
+ta += '</tr><tr class="gr"><td></td><td>Acumulado</td><td></td>';
+for (ra = ma[0]; ra < ma[1]; ra++) ta += '<td class="n" style="font-size:6.2pt">' + g(ha.totais[ra].acumPct, 2) + '%<br>' + g(ha.totais[ra].acumValor, 2) + '</td>';
+if (oa) ta += '<td></td>';
+ta += '</tr></tbody></table>' + (oa ? '' : '<div style="height:4mm"></div>');
+ga += ta;
+});
+ga += '<p class="ld-nota">Origem: ' + e(ha.origem) + '. Em cada mês: percentual físico da etapa e valor financeiro. A diferença de centavos fica no mês de maior resto de cada etapa; o total fecha com a sintética.</p>';
+return J("Cronograma", ga);
+}
+function T(fa) {
+var ga = fa.cronoEstilo, ha = fa.rt || {};
+return J("Cronograma", b("CronoEstilo").html(ga.modelo, ga.estilo, { rt: { nome: ha.nome, registro: ha.registro, art: fa.art && fa.art.numero, tipoArt: fa.art && fa.art.tipo } }));
+}
+function U(fa) {
+var ga = '<div class="ld-tit">Memória de cálculo dos quantitativos</div>';
+var ha = '<table class="ld-t ld-split">' + K([13, 17, 52, 9, 17, 78]) + '<thead><tr><th>ITEM</th><th>CÓDIGO</th><th>DESCRIÇÃO</th><th>UN.</th><th>QUANT.</th><th>MEMÓRIA DE CÁLCULO</th></tr></thead><tbody>';
+fa.itens.forEach(function (ia) {
+ha += '<tr>' + I(e(ia.numero)) + G(e(ia.codigo)) + G(e(ia.descricao)) + I(e(ia.unidade)) + H(g(ia.quantidade, 2)) +
+G(ia.memoria ? e(ia.memoria).replace(/\n/g, "<br>") : '<span class="ld-p0">SEM MEMÓRIA DE CÁLCULO INFORMADA</span>') + '</tr>';
+});
+return J("Memória de cálculo", ga + ha + '</tbody></table>');
+}
+function V(fa) {
+var ga = '<div class="ld-tit">Mapa de cotação — itens sem base oficial</div>', ha = fa.cot;
+if (!ha.linhas.length) return J("Mapa de cotação", ga + '<p class="ld-nota">Todos os itens têm código de base oficial; não há composição própria nem item a cotar.</p>');
+var ia = '<table class="ld-t ld-split">' + K([11, 50, 8, 14, 14, 14, 14, 14, 47]) + '<thead><tr><th>ITEM</th><th>DESCRIÇÃO / FONTES</th><th>UN.</th><th>MÉDIA</th><th>MEDIANA</th><th>MENOR</th><th>ADOTADO</th><th>CUSTO NO ORÇ.</th><th>SITUAÇÃO</th></tr></thead><tbody>';
+ha.linhas.forEach(function (ja) {
+var ka = ja.fontes.map(function (la) { return e((la.fornecedor || la.base || la.tipo) + ' — ' + h(la.valor) + (la.data ? ' em ' + la.data : '') + (la.hora ? ' ' + la.hora : '')); }).join("<br>");
+ia += '<tr>' + I(e(ja.numero)) + G('<b>' + e(ja.descricao) + '</b>' + (ka ? '<br>' + ka : '')) + I(e(ja.unidade)) +
+H(ja.media != null ? g(ja.media, 2) : "—") + H(ja.mediana != null ? g(ja.mediana, 2) : "—") + H(ja.menor != null ? g(ja.menor, 2) : "—") +
+H(ja.adotado != null ? g(ja.adotado, 2) + (ja.metodo ? '<br>(' + e(ja.metodo) + ')' : '') : '<span class="ld-p0">PENDENTE</span>') + H(g(ja.custoItem, 2)) +
+G(e(ja.situacao) + (ja.diverge ? '<br><span class="ld-p0">custo do orçamento ≠ adotado</span>' : '') + (ja.pendencias.length ? '<br>' + e(ja.pendencias.join(" ")) : '') + (ja.justificativa ? '<br>Justificativa: ' + e(ja.justificativa) : '')) + '</tr>';
+});
+return J("Mapa de cotação", ga + ia + '</tbody></table><p class="ld-nota">Pesquisa lida do processo' + (ha.regulamento ? ' (regulamento ' + e(ha.regulamento) + ')' : '') + '. Descartes e justificativas constam da pesquisa; nenhum preço foi criado aqui.</p>');
+}
+function W(fa) {
+var ga = fa.caixa, ha = '<div class="ld-tit">Padrão CAIXA — repasse federal</div>';
+ha += '<div class="ld-pend" style="font-size:8pt">' + e(ga.aviso) + '</div>';
+ha += '<table class="ld-t" style="width:170mm;margin:3mm auto">' + K([60, 110]) + '<tbody>' +
+[["Proponente / órgão", n(fa.cab.orgao, "órgão")], ["Objeto", n(fa.cab.objeto, "objeto")], ["Local / UF", n(fa.cab.local, "local") + ' / ' + e(fa.cab.uf)],
+["Base de referência", e(fa.cab.dataBase || "—")], ["Regime de encargos", e(fa.cab.regime)], ["Custo direto", e(h(fa.tot.custoDireto))], ["BDI", e(i(fa.bdiPct)) + ' (' + e(h(fa.tot.bdi)) + ')'],
+["Valor total do investimento (QCI)", '<b>' + e(h(fa.tot.precoVenda)) + '</b>'], ["Itens sem código de base oficial", String(ga.proprias)]]
+.map(function (ia) { return '<tr><td class="et"><b>' + ia[0] + '</b></td>' + G(ia[1]) + '</tr>'; }).join("") + '</tbody></table>';
+ha += '<p class="ld-nota">Quadro de resumo por etapa (QCI/PO) — SINAPI como referência (Decreto 7.983/2013, art. 3º; SICRO em infraestrutura de transportes, art. 4º).</p>';
+ha += '<table class="ld-t">' + K([14, 110, 28, 18]) + '<thead><tr><th>ITEM</th><th>ETAPA / SERVIÇO</th><th>VALOR</th><th>%</th></tr></thead><tbody>' +
+fa.etapas.map(function (ia) { return '<tr>' + I(e(ia.numero)) + G(e(ia.nome)) + H(g(ia.total, 2)) + H(g(ia.peso, 2)) + '</tr>'; }).join("") +
+'<tr class="tt"><td></td><td>TOTAL</td>' + H(g(X(fa), 2)) + H("100,00") + '</tr></tbody></table>';
+if (ga.foraSinapi.length) ha += '<div class="ld-pend" style="font-size:8pt">Bases fora da SINAPI neste orçamento: ' + e(ga.foraSinapi.join(", ")) + '. Com recurso da União a SINAPI é a referência (art. 3º); justificar pelo art. 6º.</div>';
+return J("Padrão CAIXA", ha);
+}
+function X(fa) { return fa.bdiNoPU ? fa.tot.precoVenda : fa.tot.custoDireto; }
+function Y(fa) {
+var ga = '<div class="ld-tit">Declarações do responsável pelo orçamento</div>';
+fa.declaracoes.forEach(function (ha) {
+ga += '<p class="ld-p"><b>' + e(ha.titulo) + '.</b> ' + e(ha.texto).replace(/\[PREENCHER: ([^\]]*)\]/g, '<span class="ld-p0">[PREENCHER: $1]</span>') + '</p>';
+});
+ga += '<table class="ld-t" style="width:150mm;margin:5mm auto">' + K([50, 100]) + '<tbody>' +
+'<tr><td class="et"><b>Responsável técnico</b></td>' + G(n(fa.rt.nome, "nome")) + '</tr>' +
+'<tr><td class="et"><b>Registro (CREA/CAU)</b></td>' + G(n(fa.rt.registro, "registro")) + '</tr>' +
+'<tr><td class="et"><b>' + e(fa.art.tipo) + ' do orçamento</b></td>' + G(n(fa.art.numero, "número da ART/RRT")) + '</tr>' +
+'<tr><td class="et"><b>Data</b></td>' + G(n(fa.cab.data ? fa.cab.data.slice(0, 10).split("-").reverse().join("/") : "", "data")) + '</tr></tbody></table>';
+ga += '<p class="ld-nota">Texto-base da RA Engenharia, em minuta: revisar com o jurídico do órgão antes de assinar.</p>';
+return J("Declarações", ga);
+}
+function Z(fa) {
+if (fa.pronto && !fa.pend.conferir.length) return "";
+var ga = '<div class="ld-tit">Pendências e pontos a conferir</div>';
+if (fa.pend.bloqueios.length) ga += '<div class="ld-sub"><b>Em aberto (impedem publicar)</b></div><ul class="ld-nota" style="font-size:8pt">' + fa.pend.bloqueios.map(function (ha) { return '<li>' + e(ha) + '</li>'; }).join("") + '</ul>';
+if (fa.pend.conferir.length) ga += '<div class="ld-sub"><b>Conferir</b></div><ul class="ld-nota" style="font-size:8pt">' + fa.pend.conferir.map(function (ha) { return '<li>' + e(ha) + '</li>'; }).join("") + '</ul>';
+return J("Pendências", ga);
+}
+function _(fa) {
+var ga = fa.emp || {}, ha = fa.cab;
+function ia(sa) { sa = c(sa); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(sa) ? sa : ""; }
+var ja = c(ga.timbradoTopo) || c(ga.logo), ka = c(ga.timbradoFundo);
+var la = !ja ? '' : (ia(ja) ? '<div class="ld-logo ld-logo-bg orcref-logo"></div>' : '<img class="ld-logo" src="' + e(ja) + '" alt="">');
+var ma = !ka ? '' : (ia(ka) ? '<div class="ld-wm ld-wm-bg orcref-fundo"></div>' : '<img class="ld-wm" src="' + e(ka) + '" alt="">');
+var na = ha.bases.filter(function (sa) { return sa.oficial; }).map(function (sa) { return e(sa.rotulo) + (sa.competencia ? ' ' + e(sa.competencia) : '') + (sa.uf ? '-' + e(sa.uf) : ''); }).join(" · ") || "bases não informadas";
+var oa = '<div class="ld-id"><b>ÓRGÃO:</b> ' + n(ha.orgao, "órgão") + '<br><b>OBRA:</b> ' + n(ha.obra, "obra") + '<br><b>LOCAL:</b> ' + n(ha.local, "local") + (ha.uf ? ' / ' + e(ha.uf) : '') +
+'<br><b>DATA-BASE / BASES:</b> ' + na + '<br><b>REGIME:</b> ' + e(ha.regime) + ' · <b>BDI:</b> ' + e(i(ha.bdiPct)) +
+(ha.encargos && ha.encargos.horista != null ? ' · <b>ENCARGOS:</b> ' + e(i(ha.encargos.horista)) + ' h / ' + e(i(ha.encargos.mensalista)) + ' m' : ' · <b>ENCARGOS:</b> pendente') + '</div>';
+var pa = fa.rt;
+var qa = '<div><b>' + n(pa.nome, "responsável técnico") + '</b>Responsável pelo orçamento<br>' + n(pa.registro, "registro") + ' · ' + e(fa.art.tipo) + ' ' + n(fa.art.numero, "nº") + '</div>';
+var ra = '<div>' + (c(ga.nome) ? e(ga.nome) + (c(ga.cnpj) ? ' · CNPJ ' + e(ga.cnpj) : '') + '<br>' : '') + 'Orçamento ' + e(ha.numero) + ' · RT: ' + n(pa.nome, "responsável técnico") + ' · ' + n(pa.registro, "registro") +
+'</div><div class="pag">Página {{pag}} de <span class="orcref-tot">{{tot}}</span></div>';
+return '<template class="ld-tpl" data-n="hd-std"><div class="ld-hd">' + oa + la + '</div></template>' +
+'<template class="ld-tpl" data-n="ass"><div class="ld-ass">' + qa + '</div></template>' +
+'<template class="ld-tpl" data-n="rod"><div class="ld-rod">' + ra + '</div></template>' +
+'<template class="ld-tpl" data-n="wm">' + ma + '</template>';
+}
+function $(fa) {
+var ga = fa.emp || {}, ha = "";
+function ia(la) { la = c(la); return /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(la) ? la : ""; }
+var ja = ia(ga.timbradoTopo) || ia(ga.logo), ka = ia(ga.timbradoFundo);
+if (ja) ha += '.orcref-logo{background-image:url("' + ja + '")}';
+if (ka) ha += '.orcref-fundo{background-image:url("' + ka + '")}';
+return ha;
+}
+function aa(fa, ga) {
+var ha = b("LicitacaoDocs");
+var ia = function (ka) { return !(ga && ga[ka] === false); };
+var ja = (ia("sintetico") ? N(fa) : "") + (ia("analitico") ? O(fa) : "") + (ia("bdi") ? P(fa) : "") + (ia("encargos") ? Q(fa) : "") +
+(ia("curvaAbc") ? R(fa, "serv") + R(fa, "ins") : "") + (ia("cronograma") ? (fa.cronoEstilo ? T(fa) : S(fa)) : "") + (ia("memoriaCalculo") ? U(fa) : "") +
+(ia("cotacoes") ? V(fa) : "") + (fa.caixa ? W(fa) : "") + (ia("declaracoes") ? Y(fa) : "") + (ia("pendencias") ? Z(fa) : "");
+return '<div class="ld-raiz rel-doc orcref"><style>' + (ha ? ha.css : "") + $(fa) + '</style><div class="ld-fonte">' + ja + '</div>' + _(fa) + '<div class="ld-paginas"></div></div>';
+}
+function ba(fa) {
+var ga = b("LicitacaoDocs");
+if (!ga || !ga.paginar) throw new Error("O paginador de documentos não carregou.");
+var ha = ga.paginar(fa);
+[].slice.call(fa.querySelectorAll(".orcref-tot")).forEach(function (ia) { ia.textContent = String(ha); });
+return ha;
+}
+function ca(fa, ga) {
+var ha = a.PdfDireto, ia = a.document;
+if (!ha || !ia) return Promise.reject(new Error("O gerador de PDF não carregou nesta página."));
+var ja = ia.createElement("div");
+ja.setAttribute("style", "position:absolute;left:-99999px;top:0;width:210mm");
+ja.innerHTML = aa(fa, ga);
+ia.body.appendChild(ja);
+var ka = function () { try { ia.body.removeChild(ja); } catch (ma) {} };
+try { ba(ja.querySelector(".ld-raiz")); } catch (ma) { ka(); return Promise.reject(ma); }
+var la = ja.querySelectorAll(".ld-pg");
+return ha.gerar(la, { titulo: "Orçamento de referência — " + (fa.cab.obra || fa.cab.numero), produtor: "OrçaPRO" }).then(function (ma) { ka(); return ma; }, function (ma) { ka(); throw ma; });
+}
+function da(fa, ga) {
+ga = ga || {};
+var ha = D(fa, ga);
+if (!ha.ok) return Promise.reject(new Error(ha.erro));
+var ia = ha.dados, ja = ga.formatos || ["pdf", "xlsx"], ka = "Orcamento_referencia_" + String(fa.numero || "orcamento").replace(/[^A-Za-z0-9._-]+/g, "_");
+function la(na, oa) {
+if (typeof ga.aoBlob === "function") { ga.aoBlob(na, oa); return; }
+var pa = a.PdfDireto;
+if (pa && pa.baixar) pa.baixar(na, oa);
+}
+var ma = [];
+if (ja.indexOf("pdf") >= 0) ma.push(ca(ia, ga.secoes).then(function (na) { la(na.blob, ka + ".pdf"); return { formato: "pdf", paginas: na.paginas }; }));
+if (ja.indexOf("xlsx") >= 0) {
+ma.push(new Promise(function (na) {
+var oa = a.OrcamentoReferenciaXls, pa = a.ExcelOrc;
+if (!oa || !pa) throw new Error("O gerador de Excel não carregou.");
+pa.ensureExcelJS(function () { na(); });
+}).then(function () {
+if (ga.perfil && a.SaidasXls) {
+var na = null; try { na = a.Empresa && a.Empresa.logo ? a.Empresa.logo() : null; } catch (oa) { na = null; }
+return a.SaidasXls.gerar(a.ExcelJS, ga.perfil, ia, { orc: fa, secoes: ga.secoes, ligadas: ga.ligadas, textos: ga.textos, estiloCronograma: ga.estiloCronograma, empresa: ga.empresa || ia.emp, logo: na, hoje: ga.hoje });
+}
+return a.OrcamentoReferenciaXls.gerar(a.ExcelJS, ia, ga.secoes);
+}).then(function (na) { la(na, ka + ".xlsx"); return { formato: "xlsx" }; }));
+}
+return Promise.all(ma).then(function (na) { return { ok: true, dados: ia, saidas: na, pendencias: ha.pendencias }; });
+}
+var ea = {
+montar: D, html: aa, paginar: ba, pdf: ca, baixar: da,
+curvaABC: y, alocarCentavos: x, CLASSES: r,
+_util: { fmt: g, R: h, P: i, norm: k, cent: j }
+};
+a.OrcamentoReferencia = ea;
+if (typeof module !== "undefined" && module.exports) module.exports = ea;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

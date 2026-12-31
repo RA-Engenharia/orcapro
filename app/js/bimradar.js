@@ -1,124 +1,91 @@
-/* =====================================================================
- * BimRadar — notícias e eventos de BIM na tela inicial do NativBIM, e o
- * LEITOR que abre tudo na mesma tela (pedido do RT da RA, 26/12/2026)
- * ---------------------------------------------------------------------
- * Pedido: "os links, seria bom se pudesse abrir daí mesmo, nessa mesma tela"
- * e "coloca uma API para ela ficar trazendo as informações e os eventos".
- *
- * De onde vem: um robô diário no repositório público do site lê as fontes
- * oficiais e grava bim-radar.json, servido com CORS aberto. O programa traz
- * uma cópia de fábrica (js/bimmundodados.js) e soma o que chegou de novo:
- * sem internet a tela continua cheia, só não fica mais nova.
- *
- * ⚠ O QUE VEM DE FORA É TEXTO, NUNCA HTML. limpar() só deixa passar texto,
- *   data e endereço https de fonte conhecida; a tela escapa tudo de novo.
- *   Um arquivo adulterado no meio do caminho não vira código aqui dentro.
- * ⚠ gov.br e o CertamePRO mandam o navegador recusar a página dentro de outra
- *   (X-Frame-Options). Não há jeito honesto de furar isso: a notícia do
- *   governo abre com o texto que o robô trouxe, com a fonte e o botão para o
- *   original; o nosso site, que é nosso, abre embutido.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var URL_RADAR = "https://ra-engenharia.github.io/orcapro/bim-radar.json", CHAVE = "orcapro:bimradar:v1", VALE = 12 * 3600 * 1000;
-  /* só fonte oficial ou de entidade do setor. O robô usa a mesma lista (ferramentas/bim-radar.js, no repositório do site) */
-  var FONTES = ["gov.br", "planalto.gov.br", "bimforum.org.br", "cbic.org.br", "abdi.com.br", "caubr.gov.br", "confea.org.br", "buildingsmart.org", "ibge.gov.br", "orcaprogestao.com.br", "certamepro.com.br"];
-  var EMBUTE = ["orcaprogestao.com.br", "bimforum.org.br", "cbic.org.br"];      /* conferido em 26/12/2026: não mandam X-Frame-Options nem frame-ancestors */
-
-  /* ==================================================== PURO */
-  function hostDe(u) { var m = /^https:\/\/([a-z0-9.-]+)(?::\d+)?(?:[\/?#]|$)/i.exec(String(u || "")); return m ? m[1].toLowerCase() : ""; }
-  function ehDe(u, lista) { var h = hostDe(u); return !!h && lista.some(function (d) { return h === d || h.slice(-(d.length + 1)) === "." + d; }); }
-  function txt(s, n) { return typeof s === "string" ? s.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, n) : ""; }
-  function dia(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); if (!m) return ""; var d = new Date(+m[1], +m[2] - 1, +m[3]); return d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? m[0] : ""; }
-  function limpar(j) {
-    var o = { em: dia(j && j.em), noticias: [], eventos: [] };
-    if (!j || typeof j !== "object") return o;
-    (Array.isArray(j.noticias) ? j.noticias : []).slice(0, 60).forEach(function (n) {
-      if (!n || !ehDe(n.url, FONTES)) return;
-      var t = txt(n.t, 180); if (t.length < 8) return;
-      o.noticias.push({ t: t, f: txt(n.f, 60), data: dia(n.data), url: String(n.url), resumo: txt(n.resumo, 320), corpo: (Array.isArray(n.corpo) ? n.corpo : []).slice(0, 40).map(function (p) { return txt(p, 1800); }).filter(function (p) { return p; }), licenca: txt(n.licenca, 160) });
-    });
-    (Array.isArray(j.eventos) ? j.eventos : []).slice(0, 60).forEach(function (e) {
-      /* evento pode ser de qualquer organizador; por isso aqui só exige https, e o endereço aparece escrito no cartão */
-      if (!e || !hostDe(e.url) || !dia(e.inicio)) return;
-      var t = txt(e.nome, 140); if (t.length < 4) return;
-      o.eventos.push({ nome: t, inicio: dia(e.inicio), fim: dia(e.fim) || dia(e.inicio), local: txt(e.local, 90), organizador: txt(e.organizador, 90), url: String(e.url) });
-    });
-    return o;
-  }
-  /* o que chegou soma com o de fábrica, sem repetir endereço; o mais novo primeiro */
-  function juntar(base, novo) {
-    var v = {}, n = [], e = [];
-    (novo.noticias || []).concat(base.noticias || []).forEach(function (x) { if (v[x.url]) return; v[x.url] = 1; n.push(x); });
-    v = {}; (novo.eventos || []).concat(base.eventos || []).forEach(function (x) { var k = x.nome.toLowerCase() + x.inicio; if (v[k]) return; v[k] = 1; e.push(x); });
-    n.sort(function (a, b) { return String(b.data || "").localeCompare(String(a.data || "")); });
-    e.sort(function (a, b) { return a.inicio.localeCompare(b.inicio); });
-    return { em: novo.em || base.em || "", noticias: n, eventos: e };
-  }
-  function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-  /* evento que já acabou sai sozinho, mesmo que o robô pare */
-  function proximos(l, hoje) { var h = iso(hoje); return (l || []).filter(function (e) { return (e.fim || e.inicio) >= h; }); }
-  var MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-  function partes(s) { return s.split("-").map(Number); }
-  function porExtenso(s) { if (!dia(s)) return ""; var p = partes(s); return p[2] + (p[2] === 1 ? "º" : "") + " de " + MES[p[1] - 1] + " de " + p[0]; }
-  function periodo(a, b) {
-    var p = partes(a), q = partes(b || a);
-    if (a === b || !b) return porExtenso(a);
-    if (p[0] === q[0] && p[1] === q[1]) return p[2] + " a " + q[2] + " de " + MES[p[1] - 1] + " de " + p[0];
-    return p[2] + " de " + MES[p[1] - 1] + " a " + porExtenso(b);
-  }
-
-  /* ==================================================== BUSCAR */
-  function guardado() { try { var g = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); return g && g.quando ? g : null; } catch (e) { return null; } }
-  /* devolve na hora o que já se tem e chama `depois` se chegar coisa nova */
-  function carregar(base, depois) {
-    var g = guardado(), tem = juntar(base, g ? limpar(g.dados) : { noticias: [], eventos: [] });
-    if (g && Date.now() - g.quando < VALE) return tem;
-    if (!global.fetch || (global.navigator && global.navigator.onLine === false)) return tem;
-    var ctl = global.AbortController ? new global.AbortController() : null, t = setTimeout(function () { if (ctl) ctl.abort(); }, 9000);
-    global.fetch(URL_RADAR, { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer", signal: ctl ? ctl.signal : undefined }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (j) {
-      clearTimeout(t); var n = limpar(j); if (!n.noticias.length && !n.eventos.length) return;
-      try { global.localStorage.setItem(CHAVE, JSON.stringify({ quando: Date.now(), dados: n })); } catch (e) {}
-      if (depois) depois(juntar(base, n));
-    })["catch"](function () { clearTimeout(t); });       /* sem rede ou fora do ar: a tela fica com o que tem */
-    return tem;
-  }
-
-  /* ==================================================== O LEITOR */
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  var aberto = null;
-  function fechar() {
-    if (!aberto) return; var a = aberto; aberto = null;
-    document.removeEventListener("keydown", a.tecla, true); global.removeEventListener("resize", a.mede);
-    if (a.no.parentNode) a.no.parentNode.removeChild(a.no);
-    try { if (a.volta && document.contains(a.volta)) a.volta.focus({ preventScroll: true }); } catch (e) {}
-  }
-  /* o = { titulo, fonte, url, corpo:[parágrafos], html, licenca }. `sobre` = a tela inicial, que o leitor cobre */
-  function ler(sobre, o) {
-    fechar();
-    var no = document.createElement("div"), emb = !o.corpo && !o.html && ehDe(o.url, EMBUTE), volta = document.activeElement;
-    no.className = "bi-leitor"; no.setAttribute("role", "dialog"); no.setAttribute("aria-modal", "true"); no.setAttribute("aria-label", o.titulo);
-    no.innerHTML = '<div class="bi-l-folha' + (emb ? " bi-l-larga" : "") + '"><header><button type="button" class="bi-l-volta" data-bi-fecha>Voltar</button><p>' + esc(o.fonte || "") + "</p>" +
-      (o.url ? '<a href="' + esc(o.url) + '" target="_blank" rel="noopener noreferrer">Abrir no navegador</a>' : "") + '</header><div class="bi-l-corpo" tabindex="0">' +
-      (emb ? '<iframe title="' + esc(o.titulo) + '" src="' + esc(o.url) + '" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe><p class="bi-l-espera">Carregando a página. Sem internet ela não aparece.</p>'
-        : "<article><h2>" + esc(o.titulo) + "</h2>" + (o.html || (o.corpo || []).map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("")) + (o.licenca ? '<p class="bi-l-licenca">' + esc(o.licenca) + "</p>" : "") + "</article>") + "</div></div>";
-    function mede() { var r = sobre.getBoundingClientRect(); no.style.left = r.left + "px"; no.style.top = r.top + "px"; no.style.width = r.width + "px"; no.style.height = r.height + "px"; }
-    function tecla(e) {
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fechar(); return; }
-      if (e.key !== "Tab") return;
-      var f = [].slice.call(no.querySelectorAll("button,a[href],iframe,[tabindex='0']")), i = f.indexOf(document.activeElement);      /* o Tab não sai do leitor */
-      if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
-    }
-    no.addEventListener("click", function (e) { if (e.target === no || (e.target.closest && e.target.closest("[data-bi-fecha]"))) fechar(); });
-    sobre.parentNode.appendChild(no); mede(); document.addEventListener("keydown", tecla, true); global.addEventListener("resize", mede);
-    aberto = { no: no, volta: volta, tecla: tecla, mede: mede };
-    var fr = no.querySelector("iframe"); if (fr) fr.addEventListener("load", function () { no.classList.add("bi-l-pronto"); });
-    no.querySelector("[data-bi-fecha]").focus();
-    return no;
-  }
-
-  var BimRadar = { URL: URL_RADAR, FONTES: FONTES, hostDe: hostDe, ehDe: ehDe, limpar: limpar, juntar: juntar, proximos: proximos, porExtenso: porExtenso, periodo: periodo, carregar: carregar, ler: ler, fechar: fechar, embute: function (u) { return ehDe(u, EMBUTE); }, aberto: function () { return !!aberto; } };
-  global.BimRadar = BimRadar;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimRadar;
+/*RA:5e657abdab7c812e03552c8406c89ca7:3475f8f543c9b6f515506ac41eb9e994*/
+(function (a) {
+"use strict";
+var b = "https://ra-engenharia.github.io/orcapro/bim-radar.json", c = "orcapro:bimradar:v1", d = 12 * 3600 * 1000;
+var e = ["gov.br", "planalto.gov.br", "bimforum.org.br", "cbic.org.br", "abdi.com.br", "caubr.gov.br", "confea.org.br", "buildingsmart.org", "ibge.gov.br", "orcaprogestao.com.br", "certamepro.com.br"];
+var f = ["orcaprogestao.com.br", "bimforum.org.br", "cbic.org.br"];
+function g(z) { var A = /^https:\/\/([a-z0-9.-]+)(?::\d+)?(?:[\/?#]|$)/i.exec(String(z || "")); return A ? A[1].toLowerCase() : ""; }
+function h(z, A) { var B = g(z); return !!B && A.some(function (C) { return B === C || B.slice(-(C.length + 1)) === "." + C; }); }
+function i(z, A) { return typeof z === "string" ? z.replace(/<[^>]*>/g, " ").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, A) : ""; }
+function j(z) { var A = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(z || "")); if (!A) return ""; var B = new Date(+A[1], +A[2] - 1, +A[3]); return B.getMonth() === +A[2] - 1 && B.getDate() === +A[3] ? A[0] : ""; }
+function k(z) {
+var A = { em: j(z && z.em), noticias: [], eventos: [] };
+if (!z || typeof z !== "object") return A;
+(Array.isArray(z.noticias) ? z.noticias : []).slice(0, 60).forEach(function (B) {
+if (!B || !h(B.url, e)) return;
+var C = i(B.t, 180); if (C.length < 8) return;
+A.noticias.push({ t: C, f: i(B.f, 60), data: j(B.data), url: String(B.url), resumo: i(B.resumo, 320), corpo: (Array.isArray(B.corpo) ? B.corpo : []).slice(0, 40).map(function (D) { return i(D, 1800); }).filter(function (D) { return D; }), licenca: i(B.licenca, 160) });
+});
+(Array.isArray(z.eventos) ? z.eventos : []).slice(0, 60).forEach(function (B) {
+if (!B || !g(B.url) || !j(B.inicio)) return;
+var C = i(B.nome, 140); if (C.length < 4) return;
+A.eventos.push({ nome: C, inicio: j(B.inicio), fim: j(B.fim) || j(B.inicio), local: i(B.local, 90), organizador: i(B.organizador, 90), url: String(B.url) });
+});
+return A;
+}
+function l(z, A) {
+var B = {}, C = [], D = [];
+(A.noticias || []).concat(z.noticias || []).forEach(function (E) { if (B[E.url]) return; B[E.url] = 1; C.push(E); });
+B = {}; (A.eventos || []).concat(z.eventos || []).forEach(function (E) { var F = E.nome.toLowerCase() + E.inicio; if (B[F]) return; B[F] = 1; D.push(E); });
+C.sort(function (E, F) { return String(F.data || "").localeCompare(String(E.data || "")); });
+D.sort(function (E, F) { return E.inicio.localeCompare(F.inicio); });
+return { em: A.em || z.em || "", noticias: C, eventos: D };
+}
+function m(z) { return z.getFullYear() + "-" + ("0" + (z.getMonth() + 1)).slice(-2) + "-" + ("0" + z.getDate()).slice(-2); }
+function n(z, A) { var B = m(A); return (z || []).filter(function (C) { return (C.fim || C.inicio) >= B; }); }
+var o = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function p(z) { return z.split("-").map(Number); }
+function q(z) { if (!j(z)) return ""; var A = p(z); return A[2] + (A[2] === 1 ? "º" : "") + " de " + o[A[1] - 1] + " de " + A[0]; }
+function r(z, A) {
+var B = p(z), C = p(A || z);
+if (z === A || !A) return q(z);
+if (B[0] === C[0] && B[1] === C[1]) return B[2] + " a " + C[2] + " de " + o[B[1] - 1] + " de " + B[0];
+return B[2] + " de " + o[B[1] - 1] + " a " + q(A);
+}
+function s() { try { var z = JSON.parse(a.localStorage.getItem(c) || "null"); return z && z.quando ? z : null; } catch (A) { return null; } }
+function t(z, A) {
+var B = s(), C = l(z, B ? k(B.dados) : { noticias: [], eventos: [] });
+if (B && Date.now() - B.quando < d) return C;
+if (!a.fetch || (a.navigator && a.navigator.onLine === false)) return C;
+var D = a.AbortController ? new a.AbortController() : null, E = setTimeout(function () { if (D) D.abort(); }, 9000);
+a.fetch(b, { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer", signal: D ? D.signal : undefined }).then(function (F) { if (!F.ok) throw new Error(F.status); return F.json(); }).then(function (F) {
+clearTimeout(E); var G = k(F); if (!G.noticias.length && !G.eventos.length) return;
+try { a.localStorage.setItem(c, JSON.stringify({ quando: Date.now(), dados: G })); } catch (H) {}
+if (A) A(l(z, G));
+})["catch"](function () { clearTimeout(E); });
+return C;
+}
+function u(z) { return String(z == null ? "" : z).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+var v = null;
+function w() {
+if (!v) return; var z = v; v = null;
+document.removeEventListener("keydown", z.tecla, true); a.removeEventListener("resize", z.mede);
+if (z.no.parentNode) z.no.parentNode.removeChild(z.no);
+try { if (z.volta && document.contains(z.volta)) z.volta.focus({ preventScroll: true }); } catch (A) {}
+}
+function x(z, A) {
+w();
+var B = document.createElement("div"), C = !A.corpo && !A.html && h(A.url, f), D = document.activeElement;
+B.className = "bi-leitor"; B.setAttribute("role", "dialog"); B.setAttribute("aria-modal", "true"); B.setAttribute("aria-label", A.titulo);
+B.innerHTML = '<div class="bi-l-folha' + (C ? " bi-l-larga" : "") + '"><header><button type="button" class="bi-l-volta" data-bi-fecha>Voltar</button><p>' + u(A.fonte || "") + "</p>" +
+(A.url ? '<a href="' + u(A.url) + '" target="_blank" rel="noopener noreferrer">Abrir no navegador</a>' : "") + '</header><div class="bi-l-corpo" tabindex="0">' +
+(C ? '<iframe title="' + u(A.titulo) + '" src="' + u(A.url) + '" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe><p class="bi-l-espera">Carregando a página. Sem internet ela não aparece.</p>'
+: "<article><h2>" + u(A.titulo) + "</h2>" + (A.html || (A.corpo || []).map(function (H) { return "<p>" + u(H) + "</p>"; }).join("")) + (A.licenca ? '<p class="bi-l-licenca">' + u(A.licenca) + "</p>" : "") + "</article>") + "</div></div>";
+function E() { var H = z.getBoundingClientRect(); B.style.left = H.left + "px"; B.style.top = H.top + "px"; B.style.width = H.width + "px"; B.style.height = H.height + "px"; }
+function F(H) {
+if (H.key === "Escape") { H.preventDefault(); H.stopPropagation(); w(); return; }
+if (H.key !== "Tab") return;
+var I = [].slice.call(B.querySelectorAll("button,a[href],iframe,[tabindex='0']")), J = I.indexOf(document.activeElement);
+if (H.shiftKey ? J <= 0 : J === I.length - 1) { H.preventDefault(); I[H.shiftKey ? I.length - 1 : 0].focus(); }
+}
+B.addEventListener("click", function (H) { if (H.target === B || (H.target.closest && H.target.closest("[data-bi-fecha]"))) w(); });
+z.parentNode.appendChild(B); E(); document.addEventListener("keydown", F, true); a.addEventListener("resize", E);
+v = { no: B, volta: D, tecla: F, mede: E };
+var G = B.querySelector("iframe"); if (G) G.addEventListener("load", function () { B.classList.add("bi-l-pronto"); });
+B.querySelector("[data-bi-fecha]").focus();
+return B;
+}
+var y = { URL: b, FONTES: e, hostDe: g, ehDe: h, limpar: k, juntar: l, proximos: n, porExtenso: q, periodo: r, carregar: t, ler: x, fechar: w, embute: function (z) { return h(z, f); }, aberto: function () { return !!v; } };
+a.BimRadar = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

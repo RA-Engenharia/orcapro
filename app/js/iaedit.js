@@ -1,1828 +1,1387 @@
-/* =====================================================================
- * iaedit.js — A IA QUE EDITA O ORÇAMENTO (motor puro, universo fechado)
- *
- * O padrão da casa (espec v2, I9): a IA PROPÕE → este motor VALIDA num
- * universo fechado → a tela mostra o diff com checkbox → a PESSOA aplica →
- * desfazer de 1 nível. Nunca preço, código, custo, BDI, coeficiente, dado do
- * cliente nem número novo em texto. Quantidade = FORMA + MEDIDAS, e quem
- * calcula é Orcamento.calcularMemoria — nunca um número pronto do modelo.
- *
- * API (global.IAEdit, também module.exports):
- *   contexto(orc, alvo, pedido, opts) → o que vai ao servidor (enxuto) e o
- *       RETRATO (snapshot) que fica NO CLIENTE, guardado por reqId.
- *   validar(orc, ops, snapshot, opts) → aceitas (com o `de` tirado do
- *       retrato), recusadas (com motivo), efeito antes → depois, avisos.
- *       ⚠ toda op aceita `op.dependeDe = [posição, …]` — posições da PRÓPRIA
- *       lista, MENORES que a da op, sem repetir. Quem monta a lista (CronoSeq)
- *       declara assim "a 5 só vale depois da 1", e desmarcar a 1 desmarca a 5
- *       junto (fechoDesmarcar). Fora do contrato a op é recusada, não ignorada.
- *   efeito(orc, aceitasMarcadas, opts) → totalProposta (o obrigatório),
- *       totalOpcional, totalComOpcionais (o que a proposta clássica imprime),
- *       prazo e término, antes → depois.
- *   aplicar(orc, aceitasMarcadas, carimbo, opts) → escreve pelos mutadores
- *       do Orcamento e pelos mapas do cronograma/comercial; guarda o desfazer.
- *       ⚠ com opts.cronAlvo (plano da obra) exige opts.destinoDesfazer — sem
- *       ele devolve {erro} e não escreve nada (o aprovado não é tocado nem
- *       em memória). O desfazer tem a mesma regra.
- *   desfazer(orc, opts) / limparDesfazer(orc) / fechoDesmarcar(aceitas, idx)
- *   deCronogramaAntigo(resposta, pedidoCapturado) → a resposta da rota velha
- *       /ia/cronograma vira ops definir_duracao e passa pelo MESMO validar.
- *
- * ⚠ POR QUE O `de` NÃO VEM DA IA (crítica ia-seguranca, item 2). Ao repetir
- *   um texto longo o modelo normaliza espaços, acentos e quebras de linha: toda
- *   op de texto seria recusada como "ficou velho" sem ter ficado, e ecoar o
- *   texto dobraria o custo da resposta. O `de` sai do RETRATO que o próprio
- *   cliente tirou ao montar o contexto; "ficou velho" = valor atual ≠ retrato.
- *
- * ⚠ POR QUE UM CATÁLOGO TÃO CURTO. Ficaram de fora (e são recusados com o
- *   motivo, nunca descartados calados): remover_item e marcar_opcional (um
- *   clique na planilha; pela IA, um mexe no total da proposta com diff que
- *   mente e o outro exige reinserir o MESMO item), adicionar_servico (código
- *   e preço vêm da base), alterar_pagina_modelo (entidade da empresa, links
- *   de contato que vão ao cliente), definir_parametro (data de início vinda
- *   de um modelo que não sabe o dia de hoje) e condições de pagamento, prazo
- *   e validade (dinheiro e promessa).
- *
- * ⚠ OS TETOS (TETOS abaixo) SÃO PENDÊNCIA DO ROGÉRIO: os números são valores
- *   iniciais CONSERVADORES, escritos como constantes nomeadas para serem
- *   trocados num lugar só.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var own = function (o, k) { return o != null && Object.prototype.hasOwnProperty.call(o, k); };
-  var J = function (x) { return JSON.stringify(x); };
-  function copia(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function str(v) { return v == null ? "" : String(v).trim(); }
-  function O() { return global.Orcamento; }
-  function C() { return global.Cronograma; }
-  function P() { return global.Proposta; }
-  function num(v) {
-    var U = global.Util;
-    if (U && U.num) return U.num(v);
-    var n = Number(v); return isFinite(n) ? n : 0;
-  }
-  function norm(s) {
-    s = String(s == null ? "" : s).toLowerCase();
-    try { s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
-    return s.replace(/\s+/g, " ").trim();
-  }
-  function agora() { try { return global.Util.agoraISO(); } catch (e) { return new Date().toISOString(); } }
-  function fmtN(v, c) {
-    try { return global.Util.fmtNum(v, c == null ? 2 : c); } catch (e) { return String(v); }
-  }
-  function un(u) {
-    try { return global.Util.unidadeExibir(u); } catch (e) { return String(u == null ? "" : u); }
-  }
-  function kb(bytes) { return Math.ceil(bytes / 1024); }
-  /* tamanho em BYTES UTF-8 (o teto do servidor é em bytes; acento vale 2) */
-  function bytesUtf8(s) {
-    try { return unescape(encodeURIComponent(String(s))).length; } catch (e) { return String(s).length * 3; }
-  }
-  /* ⚠ O QUE ENGANA A CONTAGEM (revisão 4A) — a MESMA régua de
-     server/ia-editar.js (o roteiro inteiro está lá). O modelo escreveu
-     "３０%" (largura cheia), "𝟑𝟎" (dígito matemático), "trint" + um "a"
-     cirílico, e "5" + espaço de largura zero + "5" (na tela, 55): `\d` só vê
-     0-9 e a lista de palavras compara letra a letra — os quatro foram
-     aceitos, marcados, gravados e impressos na proposta. Por isso: o
-     invisível sai do texto GRAVADO (limparTexto); os números se contam no
-     texto em NFKC (paraContar); e caractere fora do alfabeto de uma proposta
-     em português, que não estava no texto atual nem no pedido, recusa a op
-     (problemaDeTexto). Sem String.prototype.normalize (WebView antiga) a
-     régua do alfabeto continua segurando largura cheia e dígito matemático. */
-  var RE_INVISIVEL = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
-  var RE_FORA_ALFABETO = /[^\t\n\x20-\x7e\u00a0-\u00ff\u2010-\u2015\u2018-\u201f\u2022\u2026\u2030\u2032\u2033\u2044\u20ac\u2122\u2190-\u2193\u2212\u2248\u2264\u2265]/g;
-  /* "<" seguido de letra, "/", "!" ou "?" é marcação; "h < 3 m" não é */
-  var RE_MARCACAO = /<\s*[A-Za-z\/!?]/;
-  function semMarcacao(s) { return String(s).replace(/</g, "\u2039").replace(/>/g, "\u203a"); }
-  /* o texto em que se CONTAM números: sem invisível, sem o expoente de
-     unidade (m², cm³ é unidade, não número) e em NFKC */
-  function paraContar(s) {
-    s = String(s == null ? "" : s).replace(RE_INVISIVEL, "").replace(/([A-Za-z\u00c0-\u00ff])[\u00b2\u00b3\u00b9]/g, "$1");
-    try { s = s.normalize("NFKC"); } catch (e) {}
-    return s;
-  }
-  function hex4(ch) { var h = ch.charCodeAt(0).toString(16).toUpperCase(); while (h.length < 4) h = "0" + h; return "U+" + h; }
-  /* os caracteres fora do alfabeto do texto novo que NÃO estão nas fontes
-     (texto atual, pedido) — por unidade UTF-16, dos dois lados */
-  function foraDoAlfabeto(t, fontes) {
-    var ok = {}, fora = [], i;
-    arr(fontes).forEach(function (f) { f = String(f == null ? "" : f); for (var j = 0; j < f.length; j++) ok[f.charAt(j)] = 1; });
-    var achados = String(t == null ? "" : t).match(RE_FORA_ALFABETO) || [];
-    for (i = 0; i < achados.length; i++) { var h = hex4(achados[i]); if (!own(ok, achados[i]) && fora.indexOf(h) < 0) fora.push(h); }
-    return fora;
-  }
-  /* texto que vai ao cliente (nome, texto da proposta, memória): marcação e
-     caractere de fora recusam a op. ⚠ A tela escapa tudo (Util.esc); isto
-     é a segunda camada — cada consumidor de e.nome passa a ter um escritor
-     remoto. */
-  function problemaDeTexto(para, de, pedido) {
-    if (RE_MARCACAO.test(para)) return "traz marcação HTML (<…>) — não entra em texto que vai ao cliente";
-    var fa = foraDoAlfabeto(para, [de, pedido]);
-    if (fa.length) return "caractere fora do alfabeto (" + fa.slice(0, 3).join(", ") + ") — letra de outro alfabeto ou dígito que imita número não entra; peça de novo";
-    return "";
-  }
-
-  /* texto de UMA linha (nomes) ou de várias (textos da proposta, memória):
-     sem caractere de controle, sem invisível, sem CRLF, sem espaço nas pontas */
-  function limparTexto(s, multi) {
-    s = String(s == null ? "" : s).replace(RE_INVISIVEL, "").replace(/\r\n?/g, "\n");
-    s = s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-    if (!multi) s = s.replace(/\s+/g, " ");
-    else s = s.replace(/[ \t]+\n/g, "\n");
-    return s.trim();
-  }
-  function cortar(s, n) {
-    s = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
-    return s.length > n ? s.slice(0, n - 1) + "…" : s;
-  }
-
-  /* ================= TETOS — ⚠ PENDÊNCIA DO ROGÉRIO =================
-     Valores iniciais conservadores. O de contexto saiu da medição num backup
-     real (crítica ia-seguranca, item 8): ~150 caracteres por serviço no
-     formato enxuto → ~160 serviços por pedido, ~6 mil tokens de entrada. */
-  /* ⚠ contexto, pedido, corpo e ops são os MESMOS números do servidor
-     (server/ia-editar.js, LIMITES_PADRAO): cliente com teto maior que o do
-     servidor mandaria o pedido para voltar 413 depois de a pessoa esperar. */
-  var TETOS = {
-    contextoCaracteres: 20000,  // JSON do contexto (o servidor mede o mesmo); acima: "escolha as etapas"
-    corpoBytes: 64 * 1024,      // corpo inteiro em bytes UTF-8 (teto do servidor)
-    pedidoCaracteres: 1500,     // o texto que a pessoa escreve
-    opsPorResposta: 30,         // o que passar disso é recusado com motivo (não some)
-    memoriaContexto: 1500,      // memória maior que isto NÃO vai (o servidor corta em 1.500: a IA reescreveria um texto mutilado)
-    textoContexto: 6000,        // idem para os textos da proposta (o servidor corta em 6.000)
-    desfazerBytes: 20000,       // orc.iaEdicao; acima: aplica sem o botão Desfazer e DIZ
-    historico: 10,              // entradas em orc.iaHistorico
-    pedidoHistorico: 300,       // caracteres do pedido guardados no desfazer/histórico
-    descricaoContexto: 100,     // descrição do serviço no contexto
-    nome: 120,                  // nome de etapa/subetapa
-    texto: 4000,                // texto da proposta
-    memoria: 3000,              // memória de cálculo
-    motivo: 200,                // justificativa da IA (vai ao diff e ao iaMotivos)
-    diasMin: 1, diasMax: 999,   // definir_duracao
-    equipesMin: 1, equipesMax: 50,
-    lagMax: 120,                // |espera| em dias úteis num elo de dependência
-    predsMax: 20,               // predecessoras numa op
-    /* ⚠ alterar_quantidade (revisão 4A): medida acima de medidaMax é
-       overflow, não obra (= server/ia-editar.js MEDIDA_MAX); quantidade que a
-       conta da IA leva acima de quantidadeMax é recusada — além de dinheiro,
-       ela congelava a aba (1e8 m² = 10 s no Cronograma.estimar do efeito; 1e18
-       não terminou em 5 min); e mudança maior que fatorQuantidade vezes a
-       atual (para mais ou para menos) vem DESMARCADA. */
-    medidaMax: 100000,
-    quantidadeMax: 1000000,
-    fatorQuantidade: 3
-  };
-
-  var AVISO_PRIVACIDADE = "O pedido e os textos selecionados vão ao provedor de IA. Custos, BDI e dados do cliente não vão.";
-  var PEDIDO_REFINAR = "Refine a duração de cada etapa pelo porte dos serviços. Não mexa no que eu defini.";
-
-  var CAMPOS_TEXTO = ["apresentacao", "incluso", "excluso", "garantia", "premissas", "metodologia", "respContratada", "respContratante"];
-  var ROTULO_CAMPO = {
-    apresentacao: "Apresentação", incluso: "Está incluso", excluso: "Não está incluso", garantia: "Garantia",
-    premissas: "Premissas", metodologia: "Metodologia",
-    respContratada: "Responsabilidades da contratada", respContratante: "Responsabilidades do contratante"
-  };
-  /* ⚠ termos de dinheiro e de prazo: o próprio prompt da casa proíbe a IA de
-     escrevê-los (orcapro-ia.js SYS_MODELO_PROPOSTA). Recusa com o motivo. */
-  var CAMPOS_TEXTO_FORA = {
-    condicoesPagamento: "condições de pagamento são dinheiro — ficam com você, no modal Dados",
-    prazoExecucao: "prazo de execução é promessa ao cliente — fica com você (o cronograma dá o número)",
-    validadeProposta: "validade da proposta fica com você, no modal Dados",
-    validadeDias: "validade da proposta fica com você, no modal Dados",
-    linkPlanilha: "o link da planilha fica com você, no modal Dados"
-  };
-
-  var CATALOGO = [
-    { op: "alterar_quantidade", grupo: "planilha", campos: ["itemId", "forma", "dados", "motivo"],
-      regra: "a quantidade sai da FORMA e das MEDIDAS (lista de formas); nunca um número pronto" },
-    { op: "criar_etapa", grupo: "planilha", campos: ["ref", "nome", "motivo"],
-      regra: "ref = \"novo:1\", \"novo:2\"… declarado ANTES de ser usado por outra mudança" },
-    { op: "renomear_etapa", grupo: "planilha", campos: ["etapaId", "para", "motivo"] },
-    { op: "criar_subetapa", grupo: "planilha", campos: ["ref", "etapaId", "nome", "motivo"],
-      regra: "etapaId pode ser o ref de uma etapa criada antes nesta resposta" },
-    { op: "renomear_subetapa", grupo: "planilha", campos: ["subEtapaId", "para", "motivo"] },
-    { op: "mover_item_para_subetapa", grupo: "planilha", campos: ["itemId", "subEtapaId", "motivo"],
-      regra: "só dentro da MESMA etapa; subEtapaId pode ser o ref de uma subetapa criada antes" },
-    { op: "definir_duracao", grupo: "cronograma", campos: ["alvoId", "dias", "motivo"],
-      regra: "dias inteiro de 1 a 999; subetapa só no cronograma executivo" },
-    { op: "definir_dependencia", grupo: "cronograma", campos: ["alvoId", "preds", "lags", "tipos", "motivo"],
-      regra: "preds = lista de ids ([] = sem dependência); subetapa só depende de subetapa da MESMA etapa; tipos {predId:\"II\"} só entre subetapas" },
-    { op: "marcar_marco", grupo: "cronograma", campos: ["alvoId", "motivo"] },
-    { op: "definir_equipes", grupo: "cronograma", campos: ["folhaId", "n", "motivo"], regra: "n inteiro de 1 a 50" },
-    { op: "alterar_texto", grupo: "documentos", campos: ["campo", "para", "motivo"],
-      regra: "campo ∈ " + CAMPOS_TEXTO.join(", ") + "; nenhum número, %, R$ ou data que não esteja no texto atual ou no pedido; use [preencher: …] no que faltar" },
-    { op: "alterar_memoria_calculo", grupo: "documentos", campos: ["itemId", "para", "motivo"],
-      regra: "só a redação; nenhum número que não esteja na memória atual ou no pedido" }
-  ];
-  var CAT = {};
-  CATALOGO.forEach(function (c) { CAT[c.op] = c; });
-
-  var FORA = {
-    remover_item: "remover serviço fica com você, na planilha — fora desta entrega da IA",
-    marcar_opcional: "marcar etapa como opcional muda o total da proposta — fica com você, na planilha",
-    adicionar_servico: "serviço novo entra pela busca da base (código e preço vêm da base) — fora desta entrega da IA",
-    alterar_pagina_modelo: "modelo de proposta se edita no módulo Modelos de Proposta — fora desta entrega da IA",
-    definir_parametro: "início, dias por semana, feriados e paralelismo ficam com você, na aba Parâmetros",
-    mover_etapa: "reordenar etapas muda as datas da obra — fica com você, na planilha",
-    trocar_por_candidato: "trocar a composição é pela busca da base — fora desta entrega da IA",
-    alterar_descricao: "a descrição do serviço vem da base — fora desta entrega da IA",
-    alterar_texto_comercial: "use alterar_texto (condições de pagamento, prazo e validade ficam com você)"
-  };
-
-  /* ⚠ CHAVE PROIBIDA DERRUBA A OP INTEIRA. Uma op que traz `custoUnitario`
-     junto com um nome não tem a parte boa aproveitada: quem escreveu a chave
-     proibida já saiu do universo fechado, e aproveitar "o resto" é confiar
-     numa resposta que mostrou não obedecer. `quantidade`/`qtd` também: a
-     quantidade sai da forma + medidas, nunca de um número pronto.
-     ⚠ SEM ACENTO, SEM CAIXA E POR PREFIXO (revisão 4A): a lista antiga casava
-     só a grafia exata, e {"Codigo": ...}, {"código": ...}, {"codigoSinapi": ...}
-     e {"Quantidade": 5} passavam. É a MESMA régua de server/ia-editar.js
-     (PROIBIDAS_*): mudou uma, muda a outra. As chaves de `lags` e `tipos` são
-     IDS de nó, não nomes de campo — não entram. O recado leva o nome
-     normalizado ([a-z0-9]), nunca o texto cru do modelo. */
-  var PROIBIDAS_PREFIXO = ["custo", "preco", "bdi", "cliente", "codigo", "competencia", "coeficiente", "encargo", "valor", "quantidade", "qtd", "total", "parcela"];
-  var PROIBIDAS_EXATAS = { basefonte: 1, origem: 1, desonerado: 1, modocusto: 1, ajustes: 1, estadoaprovacao: 1, historicoaprovacao: 1, fechamento: 1, uf: 1 };
-  function nomeChave(k) { return norm(k).replace(/[^a-z0-9]/g, ""); }
-  function ehProibida(k) {
-    var n = nomeChave(k);
-    if (own(PROIBIDAS_EXATAS, n)) return true;
-    for (var i = 0; i < PROIBIDAS_PREFIXO.length; i++) if (n.indexOf(PROIBIDAS_PREFIXO[i]) === 0) return true;
-    return false;
-  }
-  function chaveProibida(o, prof, mapaDeIds) {
-    if (!o || typeof o !== "object" || (prof || 0) > 5) return "";
-    var ks = Object.keys(o);
-    for (var i = 0; i < ks.length; i++) {
-      var k = ks[i];
-      if (!mapaDeIds && ehProibida(k)) return nomeChave(k) || "?";
-      var sub = chaveProibida(o[k], (prof || 0) + 1, !(prof || 0) && (k === "lags" || k === "tipos"));
-      if (sub) return sub;
-    }
-    return "";
-  }
-
-  /* NÚMERO LITERAL: número JSON finito, ou texto "12" / "2,5". Conta ("5*4"),
-     "+3" e o ambíguo "1.500" (mil e quinhentos? um e meio?) não entram —
-     medido em 14/08: o modelo devolveu {"area": 5 * 4 * 2}. */
-  function numLiteral(v) {
-    if (typeof v === "number") return isFinite(v) ? v : null;
-    if (typeof v === "string") {
-      var s = v.trim();
-      if (/^-?\d+$/.test(s)) return parseInt(s, 10);
-      if (/^-?\d+,\d+$/.test(s)) return parseFloat(s.replace(",", "."));
-    }
-    return null;
-  }
-  function inteiroNaFaixa(v, min, max) { return v !== null && Math.floor(v) === v && v >= min && v <= max; }
-
-  /* ⚠ NÚMERO NOVO EM TEXTO (crítica ia-seguranca, item 4). "Entrada de 30%",
-     "90 dias", "garantia de 10 anos" inventados passariam pelo auditor da
-     proposta, que só procura custo e palavra proibida. Regra: todo número
-     (com % / R$ / data inclusos — são números), e todo número por extenso de
-     "dois" para cima, no texto novo tem de estar no texto ATUAL ou,
-     LITERALMENTE, no pedido da pessoa. "um"/"uma" não entram: são artigo;
-     "meio"/"meia" também não (meio-fio, meia-cana).
-     ⚠ NÚMERO DENTRO DE [preencher: …] TAMBÉM CONTA (revisão 4A). Antes o
-     marcador era isento: "[preencher: entrada de 30% e saldo em 90 dias]" foi
-     aceito, marcado, e a proposta imprimiu "entrada de 30% e saldo em 90 dias"
-     — o marcador é para a PESSOA completar; número que a IA põe nele é número
-     que a IA inventou. O servidor já contava; agora as duas camadas são a
-     mesma régua. */
-  var VALOR_PALAVRA = {
-    dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
-    treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
-    vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
-    cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300, quatrocentos: 400,
-    quatrocentas: 400, quinhentos: 500, quinhentas: 500, seiscentos: 600, seiscentas: 600, setecentos: 700,
-    setecentas: 700, oitocentos: 800, oitocentas: 800, novecentos: 900, novecentas: 900, mil: 1000,
-    milhao: 1000000, milhoes: 1000000, bilhao: 1000000000, bilhoes: 1000000000, dezena: 10, dezenas: 10,
-    duzia: 12, duzias: 12, centena: 100, centenas: 100, dobro: 2, triplo: 3, metade: 0.5
-  };
-  var PALAVRAS_NUM = VALOR_PALAVRA;
-  function tokensNumero(s) {
-    var t = paraContar(s), out = {};
-    t.replace(/\d+(?:[.,:\/\-]\d+)*/g, function (m) { out[m] = 1; return m; });
-    norm(t).replace(/[a-z]+/g, function (w) { if (own(PALAVRAS_NUM, w)) out["#" + w] = 1; return w; });
-    return out;
-  }
-  function numerosNovos(para, de, pedido) {
-    var p = tokensNumero(para), a = tokensNumero(de), b = tokensNumero(pedido), novos = [];
-    Object.keys(p).forEach(function (k) { if (!own(a, k) && !own(b, k)) novos.push(k.charAt(0) === "#" ? k.slice(1) : k); });
-    return novos;
-  }
-
-  /* ⚠ DE ONDE A MEDIDA PODE VIR (revisão 4A — a mesma régua de
-     server/ia-editar.js, VALIDA.dados). O validar só conferia "número literal
-     ≥ 0": com o pedido "revise a alvenaria" a medida 9999 × 9999 foi aceita
-     JÁ MARCADA (100 m² → 99.980.001 m²), e com a quantidade atual (100) nos
-     três campos o item virou 1.000.000 m². Agora:
-     - a fonte é o PEDIDO. Não a descrição (vem de planilha de terceiros: é o
-       vetor da injeção — "BLOCO 14X19X39 CM" virou {39, 19, 14}), não a
-       quantidade atual (refazer a conta com ela não precisa de IA), não a
-       memória (a IA nem a recebe no alvo planilha);
-     - MULTICONJUNTO: cada número escrito cobre UMA medida;
-     - livres: 0, 1 e o padrão do PRÓPRIO campo (a inclinação 30 do telhado
-       não vira área 30);
-     - cm→m e mm→m do número escrito (5 cm escrito, 0,05 na conta), tentados
-       só depois de todos os casamentos exatos.
-     Leitura BR do número escrito, como no servidor: "1.500,00" = 1500,
-     "3.000" = 3000, "2,5" = 2.5, "10.5" = 10.5; "12/03" = as partes. */
-  function canonN(v) { return String(Math.round(Number(v) * 1e6) / 1e6); }
-  function valoresBR(t) {
-    if (/^\d+$/.test(t)) return [canonN(t)];
-    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return [canonN(t.replace(/\./g, "").replace(",", "."))];
-    if (/^\d+,\d+$/.test(t)) return [canonN(t.replace(",", "."))];
-    if (/^\d+\.\d+$/.test(t)) return [canonN(t)];
-    return t.split(/[.,:\/\-]/).filter(function (x) { return x; }).map(canonN);
-  }
-  function saldoNumeros(texto) {
-    var t = paraContar(texto), c = {};
-    function soma(v) { c[v] = (own(c, v) ? c[v] : 0) + 1; }
-    (t.match(/\d+(?:[.,:\/\-]\d+)*/g) || []).forEach(function (m) { valoresBR(m).forEach(soma); });
-    (norm(t).match(/[a-z]+/g) || []).forEach(function (w) { if (own(VALOR_PALAVRA, w)) soma(canonN(VALOR_PALAVRA[w])); });
-    return c;
-  }
-  /* devolve as medidas ("campo = valor") que nenhuma fonte cobre (vazio = ok) */
-  function medidasSemOrigem(dados, F, fontes) {
-    var saldo = {}, pad = {}, pend = [], falta = [];
-    arr(fontes).forEach(function (f) { var s = saldoNumeros(f); for (var k in s) if (own(s, k)) saldo[k] = (own(saldo, k) ? saldo[k] : 0) + s[k]; });
-    arr(F && F.campos).forEach(function (c) { if (c && c.padrao != null) pad[c.id] = c.padrao; });
-    function tira(v) { if (own(saldo, v) && saldo[v] > 0) { saldo[v]--; return true; } return false; }
-    Object.keys(dados).forEach(function (k) {
-      var x = dados[k];
-      if (x === 0 || x === 1 || (own(pad, k) && canonN(pad[k]) === canonN(x))) return;
-      if (!tira(canonN(x))) pend.push(k);
-    });
-    pend.forEach(function (k) { var x = dados[k]; if (!tira(canonN(x * 100)) && !tira(canonN(x * 1000))) falta.push(k + " = " + String(x).replace(".", ",")); });
-    return falta;
-  }
-  function motivoLimpo(m) { return semMarcacao(cortar(String(m == null ? "" : m).replace(RE_INVISIVEL, ""), TETOS.motivo)); }
-
-  function validarNome(nome, de, pedido) {
-    if (!nome) return "nome vazio";
-    if (nome.length > TETOS.nome) return "nome longo demais (" + nome.length + " caracteres; o teto é " + TETOS.nome + ")";
-    var pt = problemaDeTexto(nome, de, pedido);
-    if (pt) return pt;
-    var nv = numerosNovos(nome, de, pedido);
-    if (nv.length) return "número novo que você não escreveu (" + nv.slice(0, 4).join(", ") + ") — número só entra se estiver no nome atual ou no seu pedido";
-    return "";
-  }
-
-  /* ================= LOCALIZAR NO ORÇAMENTO ================= */
-  function acharEtapa(orc, id) {
-    var es = arr(orc && orc.etapas);
-    for (var i = 0; i < es.length; i++) if (es[i] && es[i].id === id) return { etapa: es[i], ei: i };
-    return null;
-  }
-  function acharItem(orc, itemId) {
-    var es = arr(orc && orc.etapas);
-    for (var i = 0; i < es.length; i++) {
-      var its = arr(es[i] && es[i].itens);
-      for (var j = 0; j < its.length; j++) if (its[j] && its[j].id === itemId) return { etapa: es[i], it: its[j], ei: i, ii: j };
-    }
-    return null;
-  }
-  function acharSub(orc, subId) {
-    var es = arr(orc && orc.etapas);
-    for (var i = 0; i < es.length; i++) {
-      var ss = arr(es[i] && es[i].subetapas);
-      for (var j = 0; j < ss.length; j++) if (ss[j] && ss[j].id === subId) return { etapa: es[i], sub: ss[j], ei: i };
-    }
-    return null;
-  }
-  /* o subEtapaId COMO A PLANILHA O VÊ: órfão (subetapa apagada) conta como solto */
-  function subDoItem(loc) {
-    var sid = loc && loc.it && loc.it.subEtapaId ? String(loc.it.subEtapaId) : "";
-    if (!sid) return "";
-    return arr(loc.etapa.subetapas).some(function (s) { return s && s.id === sid; }) ? sid : "";
-  }
-  /* mapa para LER sem criar / mapa para ESCREVER (cria se faltar) */
-  function ler(o, k) { return (o && o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) ? o[k] : {}; }
-  function mapa(o, k) { if (!o[k] || typeof o[k] !== "object" || Array.isArray(o[k])) o[k] = {}; return o[k]; }
-  /* foto de UMA chave para o desfazer: {} = não existia; {v} = existia com v.
-     (undefined não sobrevive ao JSON do disco — por isso a presença é a chave) */
-  function foto(o, k) { return own(o, k) ? { v: copia(o[k]) } : {}; }
-  function volta(o, k, f) { if (f && own(f, "v")) o[k] = copia(f.v); else delete o[k]; }
-  function ordenar(o) {
-    var r = {};
-    if (!o || typeof o !== "object") return r;
-    Object.keys(o).sort().forEach(function (k) { r[k] = o[k]; });
-    return r;
-  }
-  function execRede(cron) { return !!(cron && cron.exec && cron.exec.rede === true); }
-  /* o orçamento visto com OUTRO cronograma (o plano da obra, Fase 3): cópia
-     rasa, o orçamento de verdade não é tocado */
-  function vista(orc, cron) {
-    if (!cron || (orc && orc.cronograma === cron)) return orc;
-    var v = {};
-    for (var k in orc) if (own(orc, k)) v[k] = orc[k];
-    v.cronograma = cron;
-    return v;
-  }
-  /* O CRONOGRAMA PLANEJADO (planejador 1A, §1.3.1): a IA LÊ e SIMULA sobre
-     a cópia com a sombra desfeita — nunca sobre o valor que a projeção
-     escreveu para a versão anterior (atraso lido como planejado conta duas
-     vezes). ⚠ Sem sombra (o caso de hoje), devolve o PRÓPRIO cronograma —
-     o caminho e as cópias de sempre (quem vai escrever copia depois). */
-  function cronPlanejado(orc, cron) {
-    var Cr = C();
-    if (!cron || !Cr || typeof Cr.prepararEdicao !== "function" || typeof Cr._temSombra !== "function" || !Cr._temSombra({ cronograma: cron })) return cron;
-    var c = copia(cron);
-    try { Cr.prepararEdicao(c, { orc: orc }); } catch (e) {}
-    return c;
-  }
-  /* `orc` (opcional) leva o `_avancoDaObra`: é por ele que a trava sabe se o
-     nó já tem real lançado (§2.10, commit AVANÇO) */
-  function travaDoNo(cron, id, nivel, orc) {
-    var Cr = C();
-    return (Cr && typeof Cr.travaGravador === "function") ? Cr.travaGravador(cron, id, nivel, orc) : null;
-  }
-  /* nível de um id do cronograma pelo DADO (sem montar árvore): etapa, ou
-     folha (subetapa / grupo de soltos "etapaId~g") */
-  function nivelDe(orc, id) {
-    if (acharEtapa(orc, id)) return "etapa";
-    if (acharSub(orc, id)) return "folha";
-    if (/~g$/.test(id) && acharEtapa(orc, id.slice(0, -2))) return "folha";
-    return null;
-  }
-
-  function depAtual(m, id) {
-    var pc = ler(m, "predecessoras"), lc = ler(m, "lags"), tc = ler(m, "tipos"), t = {};
-    var preds = own(pc, id) && Array.isArray(pc[id]) ? pc[id].slice() : null;
-    var tf = own(tc, id) ? tc[id] : null;
-    if (tf && typeof tf === "object") Object.keys(tf).forEach(function (k) { if (String(tf[k]).toUpperCase() === "II") t[k] = "II"; });
-    return { preds: preds, lags: ordenar(own(lc, id) ? lc[id] : null), tipos: ordenar(t) };
-  }
-  /* ⚠ O FORMATO DO `sigDep` É CONTRATO ENTRE VERSÕES (revisão 4 do
-     planejador, O31, R4-3): o `iaProv[k].v` GRAVADO é este JSON, e a 1.2.81
-     compara o `v` com ele (js/iaedit.js da 1.2.81 :999-1000, :1023-1024) para
-     saber se a IA pode trocar a ligação sem perguntar. Trocar por um hash
-     (a assinatura do CronoRede) faria as duas versões lerem a ligação que a IA
-     da outra definiu como "você definiu". */
-  function sigDep(d) {
-    if (!d) return "";
-    return J({ p: d.preds === null || d.preds === undefined ? null : d.preds.slice().sort(), l: ordenar(d.lags), t: ordenar(d.tipos) });
-  }
-
-  /* O LIMITE DE 60 TEXTOS DA IA NO PLANO (revisão 4, O31, R4-11). O
-     `CronoPlan.cortarMotivos` guarda no plano no máximo 60 motivos (etapa,
-     subetapa e os guardados pelo modo executivo, nessa ordem) — o que passa
-     disso vira marca (etapa) ou sai (subetapa). O recado da 1.2.81 dizia "o
-     texto completo segue no orçamento", mas o texto que a IA escreve NO PLANO
-     não está no orçamento: além do 60º ele sumia sem estar em lugar nenhum.
-     Por isso a IA não GRAVA o 61º texto no plano (a mudança entra, com a
-     marca), e o diff avisa antes. A contagem é a mesma do corte (a marca
-     ocupa vaga). */
-  var MOTIVOS_PLANO = 60;
-  var MOTIVO_SEM_TEXTO_PLANO = "motivo não guardado (limite do plano)";
-  function contarTextosIA(cron) {
-    var n = 0;
-    function conta(m) { if (m && typeof m === "object" && !Array.isArray(m)) Object.keys(m).forEach(function (k) { if (typeof m[k] === "string" && m[k].trim()) n++; }); }
-    conta(ler(cron, "iaMotivos"));
-    conta(ler(ler(cron, "sub"), "iaMotivos"));
-    var an = ler(ler(cron, "exec"), "anterior");
-    Object.keys(an).forEach(function (k) { if (an[k] && typeof an[k].ia === "string" && an[k].ia.trim()) n++; });
-    return n;
-  }
-  function temTextoIA(cron, nivel, id) {
-    var m = nivel === "etapa" ? ler(cron, "iaMotivos") : ler(ler(cron, "sub"), "iaMotivos");
-    return own(m, id) && typeof m[id] === "string" && !!m[id].trim();
-  }
-
-  /* O VALOR ATUAL de um ponto endereçável — é o que entra no retrato (o `de`)
-     e o que se compara para dizer "ficou velho". Chaves:
-       q:item  {q, p (pendente), m (memória)}   m:item  memória
-       si:item subetapa do item ("" = solto)    en:etapa  sn:sub  nomes
-       t:campo texto da proposta como o documento o mostra HOJE
-       d:id {v (digitada ou null), ag (agente ou null)}  p:id dependência
-       mk:id marco (bool)   eq:folha equipes (ou null) */
-  function _valor(orc, cron, chave) {
-    var i = chave.indexOf(":"), tipo = chave.slice(0, i), id = chave.slice(i + 1), x;
-    if (tipo === "q") { x = acharItem(orc, id); return x ? { q: num(x.it.quantidade), p: !!x.it.qtdPendente, m: String(x.it.memoriaCalculo || "") } : undefined; }
-    if (tipo === "m") { x = acharItem(orc, id); return x ? String(x.it.memoriaCalculo || "") : undefined; }
-    if (tipo === "si") { x = acharItem(orc, id); return x ? subDoItem(x) : undefined; }
-    if (tipo === "en") { x = acharEtapa(orc, id); return x ? String(x.etapa.nome || "") : undefined; }
-    if (tipo === "sn") { x = acharSub(orc, id); return x ? String(x.sub.nome || "") : undefined; }
-    if (tipo === "t") return O().textoComercial(orc, id);
-    var nv = nivelDe(orc, id);
-    if (!nv) return undefined;
-    var c = cron || {}, m = nv === "etapa" ? c : ler(c, "sub");
-    if (tipo === "d") {
-      var d = ler(m, "duracoes"), ag = ler(m, nv === "etapa" ? "duracoesAgente" : "agente");
-      return { v: own(d, id) && num(d[id]) > 0 ? num(d[id]) : null, ag: own(ag, id) && ag[id] ? String(ag[id]) : null };
-    }
-    if (tipo === "p") return depAtual(m, id);
-    if (tipo === "mk") { var mk = ler(m, "marcos"); return own(mk, id) && mk[id] === true; }
-    if (tipo === "eq") { var eq = ler(ler(c, "sub"), "equipes"); return own(eq, id) && num(eq[id]) >= 1 ? num(eq[id]) : null; }
-    return undefined;
-  }
-
-  /* A árvore (Cronograma.eap) sobre uma CÓPIA — `Orcamento.calcular` migra
-     `config` do objeto que recebe, e o contexto/validar não escrevem no
-     orçamento de ninguém. `comDatas` = com duração de cada nó (estimar). */
-  function arvore(o, comDatas) {
-    var base = copia(o), calc = null, nos = [], porId = {}, numero = {}, r = null;
-    try { calc = O().calcular(base); } catch (e) { calc = null; }
-    if (comDatas && C() && C().estimar) {
-      try { r = C().estimar(copia(o), null, { eap: true, calc: calc }); nos = arr(r.atividades); } catch (e2) { r = null; nos = []; }
-    }
-    if (!nos.length && C() && C().eap) { try { nos = C().eap(base, calc) || []; } catch (e3) { nos = []; } }
-    nos.forEach(function (n) { if (!own(porId, n.id)) porId[n.id] = n; numero[n.id] = n.numero; });
-    arr(o && o.etapas).forEach(function (e, ei) { if (e) numero[e.id] = String(ei + 1); });
-    return { nos: nos, porId: porId, num: numero, calc: calc, r: r };
-  }
-  function nivelNo(info, id) {
-    var n = info.porId[id];
-    if (!n) return null;
-    if (n.tipo === "etapa") return "etapa";
-    if (n.tipo === "subetapa" || n.tipo === "soltos") return "folha";
-    return null;
-  }
-  function servicosComBase(info, id) {
-    var alvo = info.porId[id], k = 0;
-    if (!alvo) return 0;
-    info.nos.forEach(function (n) {
-      if (n.tipo !== "servico" || n.semBase) return;
-      if (alvo.tipo === "etapa" ? n.etapaId === id : n.paiId === id) k++;
-    });
-    return k;
-  }
-  function nomeNo(info, id) { var n = info.porId[id]; return n ? String(n.nome || "") : ""; }
-
-  /* ================= ESCREVER (uma op) =================
-     O MESMO código escreve no clone do validar, no clone do efeito e no
-     orçamento de verdade do aplicar — o que o diff mostrou é o que acontece.
-     Cada escrita registra o INVERSO antes de mexer (`X.registrar`).
-
-     ⚠ TABELA DE INVERSOS (crítica ia-seguranca, item 6) — o desfazer só age
-     onde o valor ATUAL ainda é o que a IA pôs:
-       alterar_quantidade → restaurarQuantidade(antes)   se qtd e memória = as da IA
-       criar_etapa        → removerEtapa                 se nome igual, sem itens, sem subetapa
-       criar_subetapa     → removerSubEtapa              se nome igual e sem itens nela
-       renomear_*         → renomear(antes)              se o nome ainda é o da IA
-       mover_item_...     → moverItemParaSub(de) + ordem se o item ainda está na subetapa da IA
-       alterar_texto      → comercial[campo] = antes     se o texto ainda é o da IA
-       alterar_memoria_*  → definirMemoriaTexto(antes)   se a memória ainda é a da IA
-       definir_duracao    → duração/agente/motivo antes  se ainda é a da IA com a marca "ia"
-       definir_dependencia→ preds/lags/tipos/prov antes  se a assinatura ainda é a da IA
-       marcar_marco       → marca antes                  se ainda é marco
-       definir_equipes    → equipes/prov antes           se ainda são as da IA
-     O que não volta é LISTADO com o motivo — nunca revertido por cima de quem
-     mexeu depois. */
-  function falha(m) { return { ok: false, erro: m }; }
-  function resolver(X, id) { return isRef(id) ? (own(X.refs, id) ? X.refs[id] : null) : id; }
-  function isRef(id) { return /^novo:\d{1,3}$/.test(String(id == null ? "" : id)); }
-
-  function contarCiclos(orc, cron) {
-    var out = { etapas: 0, folhas: {} };
-    try {
-      var v = copia(vista(orc, cron)), calc = null;
-      try { calc = O().calcular(copia(v)); } catch (e0) { calc = null; }
-      var r = C().estimar(v, null, { eap: true, calc: calc });
-      arr(r.etapas).forEach(function (e) { if (e.cicloDep) out.etapas++; });
-      arr(r.exec && r.exec.avisos).forEach(function (a) { if (a && a.tipo === "ciclo") out.folhas[a.etapaId] = arr(a.folhas).length; });
-    } catch (e) { out.erro = String((e && e.message) || e); }
-    return out;
-  }
-
-  function _executar(orc, cron, op, X) {
-    var Orc = O(), loc, ls, id, nv, m2, rede = execRede(cron);
-    function reg(inv) { if (X.registrar) X.registrar(inv); }
-    switch (op.op) {
-      case "alterar_quantidade":
-        loc = acharItem(orc, op.itemId);
-        if (!loc) return falha("o serviço não existe mais no orçamento");
-        var rc = Orc.calcularMemoria(op.forma, op.dados);
-        if (!rc || !rc.ok) return falha((rc && rc.erro) || "a conta não fechou");
-        if (!(rc.qtd > 0)) return falha("a conta deu zero — quantidade zero não entra");
-        if (loc.it.unidade && rc.unidade && !Orc.unidadeCompativel(loc.it.unidade, rc.unidade)) {
-          return falha("a conta dá " + un(rc.unidade) + " e o serviço é em " + un(loc.it.unidade) + " — unidade incompatível");
-        }
-        reg({ t: "qtd", etapaId: loc.etapa.id, itemId: loc.it.id,
-          antes: { q: num(loc.it.quantidade), p: !!loc.it.qtdPendente, m: own(loc.it, "memoriaCalculo") ? String(loc.it.memoriaCalculo) : null },
-          para: { q: rc.qtd, m: String(rc.texto || "") } });
-        var ap = Orc.aplicarMemoriaQuantidade(orc, loc.etapa.id, loc.it.id, rc);
-        return ap && ap.ok ? { ok: true } : falha((ap && ap.erro) || "não consegui subir a quantidade");
-
-      case "criar_etapa":
-        /* ⚠ OS CÓDIGOS DE ANTES (revisão 4A): addEtapa renumera todas as
-           etapas para 1.0, 2.0… e o desfazer dizia "tudo revertido" com o
-           código importado ("01", "09") trocado no sintético da proposta. Só a
-           PRIMEIRA etapa criada guarda (é a última a ser desfeita), e só se os
-           códigos não são já a sequência que o removerEtapa refaz sozinho. */
-        var cods = null;
-        if (!X.codigosFeitos) {
-          X.codigosFeitos = true;
-          var lcods = arr(orc.etapas).map(function (e) { return { id: e.id, codigo: e.codigo }; });
-          if (!lcods.every(function (x, i) { return String(x.codigo) === String(i + 1) + ".0"; })) cods = lcods;
-        }
-        Orc.addEtapa(orc, op.nome);
-        var nova = orc.etapas[orc.etapas.length - 1];
-        X.refs[op.ref] = nova.id;
-        /* criação: o "antes" é não existir — o registro vem logo depois do
-           mutador porque o id só existe depois dele (nada roda entre os dois) */
-        var invE = { t: "criarEtapa", etapaId: nova.id, nome: nova.nome };
-        if (cods) invE.codigos = cods;
-        reg(invE);
-        return { ok: true, id: nova.id };
-
-      case "criar_subetapa":
-        id = resolver(X, op.etapaId);
-        if (!id || !acharEtapa(orc, id)) return falha("a etapa da subetapa não existe");
-        var s = Orc.addSubEtapa(orc, id, op.nome, false);   // ⚠ false: não arrasta os serviços soltos
-        if (!s) return falha("não consegui criar a subetapa");
-        X.refs[op.ref] = s.id;
-        reg({ t: "criarSub", etapaId: id, subId: s.id, nome: s.nome });
-        return { ok: true, id: s.id };
-
-      case "renomear_etapa":
-        loc = acharEtapa(orc, op.etapaId);
-        if (!loc) return falha("a etapa não existe mais");
-        reg({ t: "nomeEtapa", etapaId: op.etapaId, antes: String(loc.etapa.nome || ""), para: op.para });
-        Orc.renomearEtapa(orc, op.etapaId, op.para);
-        return loc.etapa.nome === op.para ? { ok: true } : falha("não consegui renomear a etapa");
-
-      case "renomear_subetapa":
-        ls = acharSub(orc, op.subEtapaId);
-        if (!ls) return falha("a subetapa não existe mais");
-        reg({ t: "nomeSub", etapaId: ls.etapa.id, subId: op.subEtapaId, antes: String(ls.sub.nome || ""), para: op.para });
-        Orc.renomearSubEtapa(orc, ls.etapa.id, op.subEtapaId, op.para);
-        return ls.sub.nome === op.para ? { ok: true } : falha("não consegui renomear a subetapa");
-
-      case "mover_item_para_subetapa":
-        loc = acharItem(orc, op.itemId);
-        if (!loc) return falha("o serviço não existe mais no orçamento");
-        id = resolver(X, op.subEtapaId);
-        ls = id ? acharSub(orc, id) : null;
-        if (!ls) return falha("a subetapa de destino não existe");
-        if (ls.etapa.id !== loc.etapa.id) return falha("só dentro da mesma etapa — a subetapa é de outra etapa");
-        /* a ORDEM da etapa antes do primeiro mover: é o que devolve cada
-           serviço à posição dele no desfazer (a _meta do Excel casa por ordem) */
-        if (!own(X.ordemFeita, loc.etapa.id)) {
-          X.ordemFeita[loc.etapa.id] = true;
-          var subs = {};
-          arr(loc.etapa.itens).forEach(function (it) { if (it.subEtapaId) subs[it.id] = String(it.subEtapaId); });
-          reg({ t: "ordem", etapaId: loc.etapa.id, ids: arr(loc.etapa.itens).map(function (it) { return it.id; }), subs: subs });
-        }
-        reg({ t: "mover", etapaId: loc.etapa.id, itemId: loc.it.id, de: subDoItem(loc), para: id });
-        Orc.moverItemParaSub(orc, loc.etapa.id, loc.it.id, id);
-        return String(loc.it.subEtapaId || "") === id ? { ok: true } : falha("não consegui mover o serviço");
-
-      case "definir_duracao":
-        id = op.alvoId; nv = nivelDe(orc, id);
-        if (!nv) return falha("a etapa/subetapa não existe mais");
-        if (nv === "folha" && !rede) return falha("subetapa só tem duração própria no cronograma executivo");
-        m2 = nv === "etapa" ? cron : mapa(cron, "sub");
-        var d = mapa(m2, "duracoes"), ag = mapa(m2, nv === "etapa" ? "duracoesAgente" : "agente"), mot = mapa(m2, "iaMotivos");
-        reg({ t: "dur", nivel: nv, id: id, antes: { v: foto(d, id), ag: foto(ag, id), m: foto(mot, id) }, para: op.dias });
-        d[id] = op.dias; ag[id] = "ia";
-        /* ⚠ no PLANO, o 61º texto não é gravado (ver MOTIVOS_PLANO): a etapa
-           fica com a marca (é dela que a tabela tira "da IA"), a subetapa sem
-           texto (a marca dela é `sub.agente`) */
-        var cabeTexto = !X.plano || temTextoIA(cron, nv, id) || contarTextosIA(cron) < MOTIVOS_PLANO;
-        if (op.motivo && cabeTexto) mot[id] = op.motivo;
-        else if (op.motivo && nv === "etapa") mot[id] = MOTIVO_SEM_TEXTO_PLANO;
-        else delete mot[id];
-        return { ok: true };
-
-      case "definir_dependencia":
-        id = op.alvoId; nv = nivelDe(orc, id);
-        if (!nv) return falha("a etapa/subetapa não existe mais");
-        if (nv === "folha" && !rede) return falha("dependência entre subetapas só vale no cronograma executivo");
-        m2 = nv === "etapa" ? cron : mapa(cron, "sub");
-        var pc = mapa(m2, "predecessoras"), lc = mapa(m2, "lags"), pv = mapa(m2, "iaProv");
-        var tc = nv === "folha" ? mapa(m2, "tipos") : null;
-        /* ciclo pelo MOTOR: conta quem sai com `cicloDep` antes e depois. Um
-           ciclo que já existia não derruba a op; um NOVO derruba. */
-        if (!X.cic) X.cic = contarCiclos(orc, cron);
-        var antesC = X.cic, etId = nv === "etapa" ? id : (acharSub(orc, id) ? acharSub(orc, id).etapa.id : id.slice(0, -2));
-        var inv = { t: "dep", nivel: nv, id: id, antes: { p: foto(pc, id), l: foto(lc, id), t: tc ? foto(tc, id) : {}, prov: foto(pv, "p:" + id) },
-          para: sigDep({ preds: op.preds, lags: op.lags, tipos: op.tipos }) };
-        reg(inv);
-        pc[id] = op.preds.slice();
-        if (Object.keys(op.lags || {}).length) lc[id] = copia(op.lags); else delete lc[id];
-        if (tc) { if (Object.keys(op.tipos || {}).length) tc[id] = copia(op.tipos); else delete tc[id]; }
-        /* ⚠ no PLANO, só o `v` (O31): o `m` não tem leitor em versão nenhuma e,
-           com ele em todo nó, o plano passava de 60 KB sozinho (sonda D31:
-           114,2 KB de iaProv). O diff mostrou a justificativa antes. */
-        pv["p:" + id] = X.plano ? { v: inv.para } : { v: inv.para, m: op.motivo || "" };
-        var depois = contarCiclos(orc, cron);
-        var novoCiclo = nv === "etapa" ? depois.etapas > antesC.etapas : (depois.folhas[etId] || 0) > (antesC.folhas[etId] || 0);
-        if (novoCiclo) {
-          volta(pc, id, inv.antes.p); volta(lc, id, inv.antes.l); if (tc) volta(tc, id, inv.antes.t); volta(pv, "p:" + id, inv.antes.prov);
-          return falha("cria dependência circular — o cronograma desenharia ignorando um elo");
-        }
-        X.cic = depois;
-        return { ok: true };
-
-      case "marcar_marco":
-        id = op.alvoId; nv = nivelDe(orc, id);
-        if (!nv) return falha("a etapa/subetapa não existe mais");
-        if (nv === "folha" && !rede) return falha("marco de subetapa só vale no cronograma executivo");
-        m2 = nv === "etapa" ? cron : mapa(cron, "sub");
-        var mk = mapa(m2, "marcos");
-        reg({ t: "marco", nivel: nv, id: id, antes: foto(mk, id) });
-        mk[id] = true;
-        return { ok: true };
-
-      case "definir_equipes":
-        id = op.folhaId;
-        if (nivelDe(orc, id) !== "folha") return falha("equipes são por subetapa");
-        if (!rede) return falha("equipes por subetapa só valem no cronograma executivo");
-        var sb = mapa(cron, "sub"), eq = mapa(sb, "equipes"), pv2 = mapa(sb, "iaProv");
-        reg({ t: "eq", id: id, antes: { v: foto(eq, id), prov: foto(pv2, "eq:" + id) }, para: op.n });
-        eq[id] = op.n; pv2["eq:" + id] = X.plano ? { v: op.n } : { v: op.n, m: op.motivo || "" };
-        return { ok: true };
-
-      case "alterar_texto":
-        var c = Orc.garantirComercial(orc);
-        reg({ t: "texto", campo: op.campo, antes: foto(c, op.campo), para: op.para });
-        c[op.campo] = op.para;
-        return { ok: true };
-
-      case "alterar_memoria_calculo":
-        loc = acharItem(orc, op.itemId);
-        if (!loc) return falha("o serviço não existe mais no orçamento");
-        if (!String(loc.it.memoriaCalculo || "").trim()) return falha("o serviço não tem memória de cálculo");
-        reg({ t: "mem", etapaId: loc.etapa.id, itemId: loc.it.id, antes: foto(loc.it, "memoriaCalculo"), para: op.para });
-        var dm = Orc.definirMemoriaTexto(orc, loc.etapa.id, loc.it.id, op.para);
-        return dm && dm.ok ? { ok: true } : falha("não consegui gravar a memória");
-    }
-    return falha("operação desconhecida");
-  }
-
-  /* ================= VALIDAR (uma op) ================= */
-  var ROTULO_ALVO = { planilha: "a planilha", cronograma: "o cronograma", documentos: "os textos da proposta" };
-  var ROTULO_FONTE = { usuario: "você", ia: "IA", exec: "produtividade SINAPI", subetapas: "subetapas", estimado: "estimado", marco: "marco", semBase: "sem serviço" };
-
-  function textoDep(d, info, nv) {
-    if (!d || d.preds === null || d.preds === undefined) return "a anterior (padrão)";
-    if (!d.preds.length) return "nenhuma (começa no início " + (nv === "folha" ? "da etapa" : "da obra") + ")";
-    return d.preds.map(function (p) {
-      var t = info.num[p] || cortar(nomeNo(info, p), 20) || "?";
-      if (d.tipos && d.tipos[p] === "II") t += "II";
-      if (d.lags && own(d.lags, p)) { var l = num(d.lags[p]); t += (l >= 0 ? "+" : "") + l; }
-      return t;
-    }).join(", ");
-  }
-
-  /* a escolha da porta (2) do teto no plano (`plano.iaResumo.origem`, O31):
-     quem chama passa `opts.iaResumo` (o do registro do plano) */
-  function semOrigemPlano(X) {
-    var ia = X && X.opts ? X.opts.iaResumo : null;
-    return !!(X && X.opts && X.opts.cronAlvo && ia && typeof ia === "object" && ia.origem === 1);
-  }
-  function _validarUma(work, op, idx, X) {
-    var S = X.S, info = X.info, pedido = X.pedido;
-    function recusa(m) { return { recusa: m }; }
-    if (!op || typeof op !== "object" || Array.isArray(op)) return recusa("mudança em formato inválido");
-    var nome = String(op.op == null ? "" : op.op);
-    if (own(FORA, nome)) return recusa(FORA[nome]);
-    var cat = own(CAT, nome) ? CAT[nome] : null;
-    if (!cat) return recusa("operação fora do catálogo desta entrega (" + cortar(nome, 40) + ")");
-    if (cat.grupo !== S.alvo) return recusa("fora do que foi pedido — o pedido era sobre " + (ROTULO_ALVO[S.alvo] || S.alvo));
-    if (nome === "alterar_memoria_calculo" && !S.memoria) return recusa("a memória de cálculo não foi enviada neste pedido");
-    var kp = chaveProibida(op, 0);
-    if (kp) return recusa("a mudança traz o campo \"" + cortar(kp, 40) + "\" — a IA não mexe em preço, custo, código, BDI, quantidade digitada nem dados do cliente; recusada inteira");
-    var motivo = motivoLimpo(op.motivo);
-    var A = { idx: idx, op: null, rotulo: "", grupo: cat.grupo, chave: null, de: null, para: null, deTexto: "", paraTexto: "",
-      marcadaPorPadrao: true, motivo: motivo, dependeDe: [] };
-    var declara = null, depDecl = [], depSoltas = [];
-    /* ================= DEPENDÊNCIA DECLARADA (op.dependeDe) =================
-       ⚠ POR QUE ISTO EXISTE. Quem monta a lista — hoje o CronoSeq, em ordem
-       topológica — SABE que a ligação 5 só vale depois da 1: aplicada sozinha
-       ela fecha laço e o produto a recusa com "cria dependência circular",
-       recado que ninguém entende olhando o diff (medido pela frente da
-       sequência: 69 de 185 ligações fecham laço sozinhas). A máquina de
-       arrastar o fecho (fechoDesmarcar) já existia inteira, mas a dependência
-       só nascia de REFERÊNCIA a nó novo ("novo:N") — não havia como um
-       chamador DECLARAR a sua. A ordem topológica resolve o "marcar tudo";
-       isto aqui é o que resolve o "marcar parte": desmarcar a 1 desmarca a 5
-       junto, em vez de deixá-la ir e voltar recusada.
-       ⚠ ÍNDICE DA PRÓPRIA LISTA E MENOR QUE O DESTA OP. A lista é aplicada em
-       ordem (aplicarLista percorre por idx), então depender do que vem DEPOIS
-       não é declarável — é defeito de quem montou. Fora do contrato a op
-       inteira é RECUSADA com o motivo: declaração errada não tem "resto"
-       confiável, e ignorar calado é justamente o que faz a op sumir do fecho
-       sem ninguém ver.
-       ⚠ HONRAR ISTO NÃO ABRE PORTA MESMO SE VIER DO MODELO: dependeDe só TIRA
-       op do conjunto marcado (fechoDesmarcar desmarca; nunca marca), nunca faz
-       gravar nada a mais. */
-    if (op.dependeDe !== undefined && op.dependeDe !== null) {
-      var dd = op.dependeDe;
-      if (!Array.isArray(dd)) return recusa("\"dependeDe\" tem de ser uma lista de posições desta mesma resposta ([] = nenhuma)");
-      if (dd.length > TETOS.opsPorResposta) return recusa("\"dependeDe\" traz " + dd.length + " posições — o teto é " + TETOS.opsPorResposta + ", o tamanho máximo da resposta");
-      var jaDep = {}, ddi, dv;
-      for (ddi = 0; ddi < dd.length; ddi++) {
-        dv = dd[ddi];
-        if (typeof dv !== "number" || !isFinite(dv) || Math.floor(dv) !== dv) {
-          return recusa("\"dependeDe\" só aceita a posição da mudança na lista (número inteiro, contando de 0) — veio \"" + cortar(String(dv), 30) + "\"");
-        }
-        if (dv < 0) return recusa("\"dependeDe\" traz a posição " + dv + " — posição na lista de mudanças começa em 0");
-        if (dv >= idx) return recusa("\"dependeDe\" aponta para a posição " + dv + ", que não vem antes desta (posição " + idx + ") — a lista é aplicada em ordem, e depender do que vem depois não existe");
-        if (own(jaDep, dv)) return recusa("\"dependeDe\" repete a posição " + dv);
-        jaDep[dv] = true;
-      }
-      /* ⚠ POSIÇÃO DECLARADA QUE FOI RECUSADA NÃO VIRA DEPENDÊNCIA. Ela não vai
-         ser aplicada de jeito nenhum, e o fechoDesmarcar desmarca quem depende
-         de quem não está marcado: guardá-la faria ESTA op sumir do conjunto
-         sempre, calada, com o recado errado ("ficou de fora junto com a
-         criação de que depende"). Quem responde pelo laço é a simulação no
-         clone, logo abaixo — ela roda com tudo o que foi aceito até aqui, e
-         recusa se esta op sozinha fechar o laço. Sai do fecho, mas sai na
-         NOTA do diff: nunca calado. */
-      for (ddi = 0; ddi < dd.length; ddi++) {
-        if (own(X.aceitasIdx, dd[ddi])) depDecl.push(dd[ddi]);
-        else depSoltas.push(dd[ddi]);
-      }
-    }
-    /* presença no retrato (o `de` e a prova de que a IA RECEBEU aquilo),
-       duas ops no mesmo ponto, e "ficou velho" contra o orçamento ORIGINAL */
-    function conferir(chave) {
-      if (!own(S.v, chave)) return "fora do contexto enviado à IA — ela citou algo que não recebeu";
-      if (own(X.usadas, chave)) return "a resposta mexe duas vezes no mesmo ponto — ficou só a primeira";
-      if (J(_valor(X.orc, X.cron0, chave)) !== J(S.v[chave])) return "mudou depois do pedido (alguém editou enquanto a IA respondia) — peça de novo";
-      return "";
-    }
-    var id, loc, ls, c, de, para, nv, no, rede = execRede(X.cron0), ref, e1;
-    switch (nome) {
-      case "alterar_quantidade":
-        id = str(op.itemId);
-        if (!own(S.ids.itens, id)) return recusa("serviço fora do contexto enviado à IA");
-        loc = acharItem(work, id);
-        if (!loc) return recusa("o serviço não existe mais no orçamento");
-        /* ⚠ MODO LICITAÇÃO (js/licitacao.js): item da planilha do órgão não
-           muda de quantidade — nem pela IA. Recusada AQUI, no diff, com o
-           motivo e a porta; o aplicarMemoriaQuantidade do motor segura de novo
-           no aplicar (é a 2ª camada, e a que sustenta se esta sumir). */
-        if (O()._travadoOrgao && O()._travadoOrgao(work, loc.it)) {
-          return recusa("item da planilha do órgão — a quantidade está travada no modo licitação (se o edital permitir alterar, use 'Liberar edição' no painel Licitação)");
-        }
-        var FM = O().FORMAS_MEMORIA || {}, forma = str(op.forma);
-        if (!own(FM, forma)) return recusa("forma de cálculo fora da lista (" + cortar(forma, 30) + ")");
-        if (!op.dados || typeof op.dados !== "object" || Array.isArray(op.dados)) return recusa("veio sem as medidas (dados)");
-        var campos = arr(FM[forma].campos).map(function (x) { return x.id; }), dados = {}, ign = [];
-        for (var k in op.dados) {
-          if (!own(op.dados, k)) continue;
-          if (campos.indexOf(k) < 0) { ign.push(k); continue; }
-          var v = numLiteral(op.dados[k]);
-          if (v === null) return recusa("a medida \"" + cortar(k, 30) + "\" não veio como número literal — conta ou texto não entram");
-          if (v < 0) return recusa("a medida \"" + cortar(k, 30) + "\" veio negativa");
-          /* ⚠ teto por medida ANTES da conta: 1e200 × 1e200 dava Infinity, que
-             passava em "> 0" e era gravado como quantidade 0 (revisão 4A) */
-          if (!(v <= TETOS.medidaMax)) return recusa("a medida \"" + cortar(k, 30) + "\" veio grande demais (" + String(v) + "; o teto é " + fmtN(TETOS.medidaMax, 0) + ") — confira");
-          dados[k] = v;
-        }
-        var semOrigem = medidasSemOrigem(dados, FM[forma], [pedido]);
-        if (semOrigem.length) return recusa("número novo que você não escreveu (" + semOrigem.slice(0, 3).join("; ") + ") — cada medida tem de estar escrita no seu pedido, e um número escrito vale para UMA medida");
-        c = conferir("q:" + id); if (c) return recusa(c);
-        var rc = O().calcularMemoria(forma, dados);
-        if (!rc || !rc.ok) return recusa((rc && rc.erro) || "a conta não fechou");
-        if (!isFinite(rc.qtd)) return recusa("a conta saiu da escala — confira as medidas");
-        de = S.v["q:" + id];
-        if (!de.p && num(de.q) === rc.qtd && de.m === String(rc.texto || "")) return recusa("já está assim — nada a mudar");
-        /* ⚠ teto ABSOLUTO antes do efeito: o efeito roda o Cronograma.estimar
-           com a quantidade nova, e ele é síncrono — 1e8 m² levou 10 s e 1e18
-           não terminou em 5 min (a aba congela no diff). Quantidade desse porte
-           se digita à mão; a IA pode baixar uma que já é grande. */
-        if (rc.qtd > TETOS.quantidadeMax && rc.qtd > num(de.q)) {
-          return recusa("a conta dá " + fmtN(rc.qtd) + " " + un(loc.it.unidade) + " — acima de " + fmtN(TETOS.quantidadeMax, 0) + " a IA não sobe quantidade; se for isso mesmo, digite à mão, conferido");
-        }
-        A.op = { op: nome, itemId: id, forma: forma, dados: dados, motivo: motivo };
-        A.chave = "q:" + id; A.de = de; A.para = { q: rc.qtd, m: String(rc.texto || "") };
-        A.rotulo = "Quantidade · " + (info.num[id] || "") + " " + cortar(loc.it.descricao, 60);
-        A.deTexto = de.p ? "pendente (sem quantidade)" : fmtN(de.q) + " " + un(loc.it.unidade);
-        A.paraTexto = fmtN(rc.qtd) + " " + un(loc.it.unidade) + " — " + FM[forma].rotulo;
-        A.memoria = String(rc.texto || "");
-        if (ign.length) A.nota = "medida(s) que não são desta forma foram ignoradas: " + ign.slice(0, 5).join(", ");
-        /* ⚠ MUDANÇA GRANDE VEM DESMARCADA (revisão 4A): quantidade vira
-           dinheiro na proposta e na medição. Serviço que estava pendente (a
-           primeira quantidade dele) e mudança maior que fatorQuantidade vezes a
-           atual, para mais ou para menos, a pessoa marca olhando as medidas. */
-        var qA = num(de.q);
-        if (de.p || !(qA > 0)) {
-          A.marcadaPorPadrao = false;
-          A.motivoDesmarcada = "o serviço estava sem quantidade — confira as medidas antes de marcar";
-        } else if (rc.qtd > qA * TETOS.fatorQuantidade || rc.qtd * TETOS.fatorQuantidade < qA) {
-          var sobe = rc.qtd >= qA;
-          A.marcadaPorPadrao = false;
-          A.motivoDesmarcada = "a IA muda a quantidade de " + fmtN(qA) + " para " + fmtN(rc.qtd) + " " + un(loc.it.unidade) +
-            " (" + (sobe ? "×" : "÷") + fmtN(sobe ? rc.qtd / qA : qA / rc.qtd, 1) + ") — confira as medidas antes de marcar";
-        }
-        break;
-
-      case "criar_etapa":
-      case "criar_subetapa":
-        ref = str(op.ref);
-        if (!isRef(ref)) return recusa("ref inválido — use \"novo:1\", \"novo:2\"…");
-        if (own(X.refMeta, ref)) return recusa("o ref " + ref + " foi declarado duas vezes");
-        var nm = limparTexto(op.nome, false);
-        e1 = validarNome(nm, "", pedido); if (e1) return recusa(e1);
-        if (nome === "criar_etapa") {
-          A.op = { op: nome, ref: ref, nome: nm, motivo: motivo };
-          A.rotulo = "Nova etapa · " + cortar(nm, 60);
-          declara = { ref: ref, tipo: "etapa", nome: nm };
-        } else {
-          var eRef = str(op.etapaId), eW, eRot;
-          if (isRef(eRef)) {
-            if (!own(X.refMeta, eRef) || X.refMeta[eRef].tipo !== "etapa") return recusa("a etapa " + eRef + " não foi criada ANTES nesta resposta");
-            eW = X.refs[eRef]; A.dependeDe.push(X.refMeta[eRef].idx); eRot = "a nova etapa " + cortar(X.refMeta[eRef].nome, 40);
-          } else {
-            if (!own(S.ids.etapas, eRef)) return recusa("etapa fora do contexto enviado à IA");
-            if (!acharEtapa(work, eRef)) return recusa("a etapa não existe mais");
-            eW = eRef; eRot = "a etapa " + (info.num[eRef] || "") + " " + cortar(nomeDaEtapa(X.orc, eRef), 40);
-          }
-          A.op = { op: nome, ref: ref, etapaId: eRef, nome: nm, motivo: motivo };
-          A.rotulo = "Nova subetapa em " + eRot + " · " + cortar(nm, 50);
-          declara = { ref: ref, tipo: "subetapa", nome: nm, etapaW: eW };
-        }
-        A.para = nm; A.deTexto = "—"; A.paraTexto = nm;
-        break;
-
-      case "renomear_etapa":
-      case "renomear_subetapa":
-        var ehEt = nome === "renomear_etapa";
-        id = str(ehEt ? op.etapaId : op.subEtapaId);
-        if (isRef(id)) return recusa("renomear vale só para o que já existe");
-        if (!own(ehEt ? S.ids.etapas : S.ids.subs, id)) return recusa((ehEt ? "etapa" : "subetapa") + " fora do contexto enviado à IA");
-        if (ehEt ? !acharEtapa(work, id) : !acharSub(work, id)) return recusa("a " + (ehEt ? "etapa" : "subetapa") + " não existe mais");
-        c = conferir((ehEt ? "en:" : "sn:") + id); if (c) return recusa(c);
-        de = S.v[(ehEt ? "en:" : "sn:") + id]; para = limparTexto(op.para, false);
-        e1 = validarNome(para, de, pedido); if (e1) return recusa(e1);
-        if (para === de) return recusa("já está assim — nada a mudar");
-        A.op = ehEt ? { op: nome, etapaId: id, para: para, motivo: motivo } : { op: nome, subEtapaId: id, para: para, motivo: motivo };
-        A.chave = (ehEt ? "en:" : "sn:") + id; A.de = de; A.para = para; A.deTexto = de; A.paraTexto = para;
-        A.rotulo = (ehEt ? "Nome da etapa " : "Nome da subetapa ") + (info.num[id] || "");
-        if (ehEt && X.opts.obraComDiario) A.nota = "o Portal do cliente ainda casa esta etapa pelo nome antigo até a próxima publicação";
-        break;
-
-      case "mover_item_para_subetapa":
-        id = str(op.itemId);
-        if (!own(S.ids.itens, id)) return recusa("serviço fora do contexto enviado à IA");
-        loc = acharItem(work, id);
-        if (!loc) return recusa("o serviço não existe mais no orçamento");
-        var sRef = str(op.subEtapaId), sW, sRot;
-        if (isRef(sRef)) {
-          if (!own(X.refMeta, sRef) || X.refMeta[sRef].tipo !== "subetapa") return recusa("a subetapa " + sRef + " não foi criada ANTES nesta resposta");
-          sW = X.refs[sRef]; A.dependeDe.push(X.refMeta[sRef].idx); sRot = "a nova subetapa " + cortar(X.refMeta[sRef].nome, 40);
-        } else {
-          if (!own(S.ids.subs, sRef)) return recusa("subetapa fora do contexto enviado à IA");
-          sW = sRef; sRot = cortar(nomeDaSub(X.orc, sRef), 40);
-        }
-        ls = acharSub(work, sW);
-        if (!ls) return recusa("a subetapa de destino não existe");
-        if (ls.etapa.id !== loc.etapa.id) return recusa("só dentro da mesma etapa — o serviço é da etapa " + (info.num[loc.etapa.id] || "") + " e a subetapa é de outra");
-        c = conferir("si:" + id); if (c) return recusa(c);
-        de = S.v["si:" + id];
-        if (!isRef(sRef) && de === sRef) return recusa("o serviço já está nessa subetapa");
-        A.op = { op: nome, itemId: id, subEtapaId: sRef, motivo: motivo };
-        A.chave = "si:" + id; A.de = de; A.para = sRef;
-        A.rotulo = "Mover " + (info.num[id] || "") + " " + cortar(loc.it.descricao, 50);
-        A.deTexto = de ? "em " + cortar(nomeDaSub(X.orc, de), 40) : "solto na etapa";
-        A.paraTexto = "para " + sRot;
-        break;
-
-      case "definir_duracao":
-      case "definir_dependencia":
-      case "marcar_marco":
-      case "definir_equipes":
-        id = str(nome === "definir_equipes" ? op.folhaId : op.alvoId);
-        if (!own(S.ids.etapas, id) && !own(S.ids.folhas, id)) return recusa("fora do contexto enviado à IA");
-        nv = nivelNo(info, id); no = info.porId[id];
-        if (!nv) return recusa("não existe no cronograma (subetapa sem serviços não tem prazo próprio)");
-        // ⚠ planejador 1A (§2.10): o nó que a IA não sabe regravar sem apagar a rede digitada ou a escolha pendente
-        var trv = travaDoNo(X.cron0, id, nv, X.orc);
-        if (trv) return recusa(trv);
-        if (nome === "definir_equipes" && nv !== "folha") return recusa("equipes são por subetapa (a da obra fica nos Parâmetros)");
-        if (nv === "folha" && !rede) return recusa("subetapa só se edita no cronograma executivo — ligue \"Detalhar o prazo pelas subetapas\" e peça de novo");
-        var rotNo = (info.num[id] || "") + " " + cortar(no.nome, 50);
-        if (nome === "definir_duracao") {
-          var dias = numLiteral(op.dias);
-          if (dias === null) return recusa("dias não veio como número literal");
-          if (!inteiroNaFaixa(dias, TETOS.diasMin, TETOS.diasMax)) return recusa("dias fora da faixa (inteiro de " + TETOS.diasMin + " a " + TETOS.diasMax + ")");
-          if (nv === "etapa" && rede && no.papel === "resumo") return recusa("no cronograma executivo a duração desta etapa vem das subetapas — peça a mudança nas subetapas");
-          if (S.v["mk:" + id] === true) return recusa("é marco (duração zero) — tire a marca antes de dar duração");
-          c = conferir("d:" + id); if (c) return recusa(c);
-          de = S.v["d:" + id];
-          if (de.v === dias && de.ag === "ia") return recusa("já está assim — nada a mudar");
-          /* ⚠ A IA NÃO PASSA POR CIMA DE DECISÃO HUMANA: duração sem marca de
-             agente é a que a pessoa digitou (a edição manual apaga a marca). */
-          if (de.v != null && !de.ag) { A.marcadaPorPadrao = false; A.motivoDesmarcada = "você definiu " + de.v + " dia(s) — a IA não passa por cima sem você marcar"; }
-          else if (de.v != null && de.ag === "exec") { A.marcadaPorPadrao = false; A.motivoDesmarcada = "a duração veio da produtividade SINAPI (aba Execução): " + de.v + " dia(s)"; }
-          var ef = (nv === "folha" && no.duracaoRede != null) ? no.duracaoRede : no.duracao;
-          /* ⚠ PROPOSTA IGUAL À ESTIMATIVA NÃO É MUDANÇA (revisão 4B). Sem duração
-             gravada, o prazo desta etapa é ESTIMADO e acompanha as quantidades.
-             "Aplicar" 9 d onde a estimativa já dá 9 d não muda o prazo — só grava
-             9 FIXO com a marca "ia", e a duração deixa de seguir a planilha sem
-             ninguém ver. Vinha MARCADA no diff da rota antiga (a IA velha devolve
-             todas as etapas): medido na foto, "Hoje: 9 d (estimado) → Proposto:
-             9 d", e depois de aplicar duracoesAgente.etC === "ia". */
-          if (de.v == null && ef != null && Number(ef) === dias) return recusa("já está assim — a estimativa já dá " + dias + " dia(s); gravar igual só fixaria a duração, que hoje acompanha as quantidades");
-          if (X.opts.cronAlvo && motivo && !temTextoIA(X.cron0, nv, id) && contarTextosIA(X.cron0) >= MOTIVOS_PLANO)
-            A.nota = "o motivo desta mudança não fica guardado no plano: limite de " + MOTIVOS_PLANO + " textos (a marca de que a IA definiu a duração fica)";
-          A.op = { op: nome, alvoId: id, dias: dias, motivo: motivo };
-          A.chave = "d:" + id; A.de = de; A.para = dias;
-          A.rotulo = "Duração · " + rotNo;
-          A.deTexto = de.v != null ? de.v + " d (" + (ROTULO_FONTE[de.ag || "usuario"] || de.ag) + ")" : (ef != null ? ef + " d (estimado)" : "estimado");
-          A.paraTexto = dias + " d";
-        } else if (nome === "definir_dependencia") {
-          if (!Array.isArray(op.preds)) return recusa("preds tem de ser uma lista de ids ([] = sem dependência)");
-          if (op.preds.length > TETOS.predsMax) return recusa("dependências demais numa mudança só");
-          var preds = [], vistos = {};
-          for (var pi = 0; pi < op.preds.length; pi++) {
-            var p = str(op.preds[pi]);
-            if (own(vistos, p)) continue;
-            vistos[p] = true;
-            if (p === id) return recusa("dependência de si mesma");
-            var np = info.porId[p];
-            if (nv === "etapa") {
-              if (!own(S.ids.etapas, p) || !np || np.tipo !== "etapa") return recusa("predecessora fora do contexto ou que não é etapa (" + cortar(p, 30) + ")");
-            } else if (!own(S.ids.folhas, p) || !np || nivelNo(info, p) !== "folha" || np.etapaId !== no.etapaId) {
-              return recusa("subetapa só depende de subetapa da MESMA etapa (" + cortar(p, 30) + ")");
-            }
-            preds.push(p);
-          }
-          var lags = {}, tipos = {};
-          if (op.lags != null) {
-            if (typeof op.lags !== "object" || Array.isArray(op.lags)) return recusa("lags em formato inválido");
-            for (var lk in op.lags) {
-              if (!own(op.lags, lk)) continue;
-              if (preds.indexOf(lk) < 0) return recusa("espera (lag) para quem não é predecessora");
-              var lv = numLiteral(op.lags[lk]);
-              if (lv === null) return recusa("espera (lag) não veio como número literal");
-              if (!inteiroNaFaixa(lv, -TETOS.lagMax, TETOS.lagMax)) return recusa("espera fora da faixa (inteiro de −" + TETOS.lagMax + " a " + TETOS.lagMax + " dias)");
-              lags[lk] = lv;
-            }
-          }
-          if (op.tipos != null) {
-            if (typeof op.tipos !== "object" || Array.isArray(op.tipos)) return recusa("tipos em formato inválido");
-            for (var tk in op.tipos) {
-              if (!own(op.tipos, tk)) continue;
-              if (preds.indexOf(tk) < 0) return recusa("tipo de elo para quem não é predecessora");
-              var tv = String(op.tipos[tk] == null ? "" : op.tipos[tk]).toUpperCase();
-              if (tv !== "II" && tv !== "TI") return recusa("tipo de elo desconhecido (só \"TI\" ou \"II\")");
-              if (tv === "II") { if (nv === "etapa") return recusa("início-início (II) só entre subetapas"); tipos[tk] = "II"; }
-            }
-          }
-          c = conferir("p:" + id); if (c) return recusa(c);
-          de = S.v["p:" + id];
-          para = { preds: preds, lags: ordenar(lags), tipos: ordenar(tipos) };
-          if (sigDep(de) === sigDep(para)) return recusa("já está assim — nada a mudar");
-          if (de.preds !== null) {
-            var mProv = nv === "etapa" ? ler(X.cron0, "iaProv") : ler(ler(X.cron0, "sub"), "iaProv");
-            var prov = own(mProv, "p:" + id) ? mProv["p:" + id] : null;
-            if (!prov || prov.v !== sigDep(de)) { A.marcadaPorPadrao = false; A.motivoDesmarcada = "você definiu o \"Depende de\" (" + textoDep(de, info, nv) + ") — a IA não passa por cima sem você marcar"; }
-            /* ⚠ PORTA (2) DO TETO (O31): o plano não guarda a origem das
-               ligações — sem `iaProv`, não dá para dizer que foi a pessoa */
-            if (!prov && A.marcadaPorPadrao === false && semOrigemPlano(X)) A.motivoDesmarcada = "a origem desta ligação não ficou guardada no plano (pode ter sido a IA) — a IA não passa por cima sem você marcar";
-          }
-          if (X.opts.cronAlvo && motivo) A.nota = "no plano fica só a marca de que a IA definiu esta ligação — a justificativa acima não é guardada";
-          A.op = { op: nome, alvoId: id, preds: preds, lags: para.lags, tipos: nv === "folha" ? para.tipos : {}, motivo: motivo };
-          A.chave = "p:" + id; A.de = de; A.para = para;
-          A.rotulo = "Depende de · " + rotNo;
-          A.deTexto = textoDep(de, info, nv); A.paraTexto = textoDep(para, info, nv);
-        } else if (nome === "marcar_marco") {
-          if (nv === "etapa" && rede && no.papel === "resumo") return recusa("no cronograma executivo a etapa com subetapas não vira marco — a duração dela vem das subetapas");
-          c = conferir("mk:" + id); if (c) return recusa(c);
-          if (S.v["mk:" + id] === true) return recusa("já é marco");
-          var nServ = servicosComBase(info, id);
-          if (nServ > 0) { A.marcadaPorPadrao = false; A.motivoDesmarcada = (nv === "etapa" ? "a etapa" : "a subetapa") + " tem " + nServ + " serviço(s) — virar marco zera a duração dela"; }
-          A.op = { op: nome, alvoId: id, motivo: motivo };
-          A.chave = "mk:" + id; A.de = false; A.para = true;
-          A.rotulo = "Marco · " + rotNo; A.deTexto = "não"; A.paraTexto = "sim (duração zero)";
-        } else {
-          var n = numLiteral(op.n);
-          if (n === null) return recusa("equipes não veio como número literal");
-          if (!inteiroNaFaixa(n, TETOS.equipesMin, TETOS.equipesMax)) return recusa("equipes fora da faixa (inteiro de " + TETOS.equipesMin + " a " + TETOS.equipesMax + ")");
-          c = conferir("eq:" + id); if (c) return recusa(c);
-          de = S.v["eq:" + id];
-          if (de === n) return recusa("já está assim — nada a mudar");
-          if (de != null) {
-            var pvE = ler(ler(X.cron0, "sub"), "iaProv"), provE = own(pvE, "eq:" + id) ? pvE["eq:" + id] : null;
-            if (!provE || provE.v !== de) { A.marcadaPorPadrao = false; A.motivoDesmarcada = "você definiu " + de + " equipe(s) — a IA não passa por cima sem você marcar"; }
-            if (!provE && A.marcadaPorPadrao === false && semOrigemPlano(X)) A.motivoDesmarcada = "a origem destas equipes não ficou guardada no plano (pode ter sido a IA) — a IA não passa por cima sem você marcar";
-          }
-          if (S.v["d:" + id] && S.v["d:" + id].v != null) A.nota = "a duração digitada desta subetapa manda — mudar equipes não muda o prazo dela";
-          if (X.opts.cronAlvo && motivo && !A.nota) A.nota = "no plano fica só a marca de que a IA definiu as equipes — a justificativa acima não é guardada";
-          A.op = { op: nome, folhaId: id, n: n, motivo: motivo };
-          A.chave = "eq:" + id; A.de = de; A.para = n;
-          A.rotulo = "Equipes · " + rotNo; A.deTexto = de != null ? de + " (você/IA)" : "da obra"; A.paraTexto = String(n);
-        }
-        break;
-
-      case "alterar_texto":
-        var campo = str(op.campo);
-        if (own(CAMPOS_TEXTO_FORA, campo)) return recusa(CAMPOS_TEXTO_FORA[campo]);
-        if (CAMPOS_TEXTO.indexOf(campo) < 0) return recusa("campo de texto fora da lista (" + cortar(campo, 30) + ")");
-        c = conferir("t:" + campo); if (c) return recusa(c);
-        para = limparTexto(op.para, true); de = S.v["t:" + campo];
-        if (!para) return recusa("texto vazio — para voltar ao padrão, apague o campo à mão");
-        if (para.length > TETOS.texto) return recusa("texto longo demais (" + para.length + " caracteres; o teto é " + TETOS.texto + ")");
-        var ptT = problemaDeTexto(para, de, pedido);
-        if (ptT) return recusa(ptT);
-        var nvT = numerosNovos(para, de, pedido);
-        if (nvT.length) return recusa("número novo que você não escreveu (" + nvT.slice(0, 4).join(", ") + ") — números, %, R$ e datas só entram se estiverem no texto atual ou no seu pedido");
-        if (para === de) return recusa("já está assim — nada a mudar");
-        A.op = { op: nome, campo: campo, para: para, motivo: motivo };
-        A.chave = "t:" + campo; A.de = de; A.para = para; A.deTexto = de; A.paraTexto = para;
-        A.rotulo = "Texto da proposta · " + ROTULO_CAMPO[campo];
-        if (/\[preencher:/i.test(para)) A.nota = "tem marcador [preencher: …] — complete antes de enviar a proposta";
-        break;
-
-      case "alterar_memoria_calculo":
-        id = str(op.itemId);
-        if (!own(S.ids.itens, id)) return recusa("serviço fora do contexto enviado à IA");
-        loc = acharItem(work, id);
-        if (!loc) return recusa("o serviço não existe mais no orçamento");
-        c = conferir("m:" + id); if (c) return recusa(c);
-        de = S.v["m:" + id];
-        /* ⚠ memória nasce da CONTA (forma + medidas, alterar_quantidade), não
-           de texto livre: sem memória, não há o que reescrever */
-        if (!String(de).trim()) return recusa("o serviço não tem memória de cálculo — a memória nasce da conta (forma e medidas), não de texto livre");
-        para = limparTexto(op.para, true);
-        if (!para) return recusa("memória vazia");
-        if (para.length > TETOS.memoria) return recusa("memória longa demais (" + para.length + " caracteres; o teto é " + TETOS.memoria + ")");
-        var ptM = problemaDeTexto(para, de, pedido);
-        if (ptM) return recusa(ptM);
-        var nvM = numerosNovos(para, de, pedido);
-        if (nvM.length) return recusa("número novo que você não escreveu (" + nvM.slice(0, 4).join(", ") + ") — a memória só pode mudar a redação; a conta muda por alterar_quantidade");
-        if (para === de) return recusa("já está assim — nada a mudar");
-        A.op = { op: nome, itemId: id, para: para, motivo: motivo };
-        A.chave = "m:" + id; A.de = de; A.para = para; A.deTexto = de; A.paraTexto = para;
-        A.rotulo = "Memória de cálculo · " + (info.num[id] || "") + " " + cortar(loc.it.descricao, 50);
-        break;
-    }
-    /* escreve no CLONE: é aqui que ciclo, destino inexistente e unidade
-       reprovam, pelo mesmo código que o aplicar vai rodar */
-    var rx;
-    try { rx = _executar(work, work.cronograma, A.op, X.exec); } catch (eX) { rx = falha("falhou ao simular: " + String((eX && eX.message) || eX)); }
-    if (!rx.ok) return recusa(rx.erro);
-    /* a declarada soma à que nasceu de "novo:N" (a criação do pai), sem
-       repetir; ordenada para o res.dependencias sair igual a cada chamada */
-    depDecl.forEach(function (p) { if (A.dependeDe.indexOf(p) < 0) A.dependeDe.push(p); });
-    A.dependeDe.sort(function (a, b) { return a - b; });
-    if (depSoltas.length) {
-      A.nota = (A.nota ? A.nota + " · " : "") + depSoltas.length + " mudança(s) de que esta dependia não entraram no diff (foram recusadas) — esta foi conferida SOZINHA, e sozinha ela vale";
-    }
-    if (A.chave) X.usadas[A.chave] = true;
-    if (declara) X.refMeta[declara.ref] = { idx: idx, tipo: declara.tipo, nome: declara.nome };
-    return { aceita: A };
-  }
-  function nomeDaEtapa(orc, id) { var x = acharEtapa(orc, id); return x ? String(x.etapa.nome || "") : ""; }
-  function nomeDaSub(orc, id) { var x = acharSub(orc, id); return x ? String(x.sub.nome || "") : ""; }
-  function resumoOp(op) {
-    if (!op || typeof op !== "object") return { op: "" };
-    var o = { op: cortar(op.op, 40) };
-    ["itemId", "etapaId", "subEtapaId", "alvoId", "folhaId", "campo", "ref"].forEach(function (k) { if (op[k] != null) o[k] = cortar(op[k], 60); });
-    return o;
-  }
-
-  /* ================= FECHO DAS DEPENDÊNCIAS (novo:n) =================
-     Desmarcar a criação desmarca quem depende dela (a subetapa nova, o
-     serviço movido para ela) — senão o filho iria para um pai que não existe. */
-  function fechoDesmarcar(aceitas, marcadosIdx) {
-    var marc = {}, porIdx = {}, mudou = true, fora = [];
-    arr(marcadosIdx).forEach(function (i) { marc[i] = true; });
-    arr(aceitas).forEach(function (a) { porIdx[a.idx] = a; });
-    while (mudou) {
-      mudou = false;
-      Object.keys(marc).forEach(function (k) {
-        var a = porIdx[k];
-        if (!a) { delete marc[k]; mudou = true; return; }
-        if (arr(a.dependeDe).some(function (p) { return !marc[p]; })) { delete marc[k]; fora.push(Number(k)); mudou = true; }
-      });
-    }
-    return { marcados: Object.keys(marc).map(Number).sort(function (a, b) { return a - b; }), desmarcadosPorPai: fora };
-  }
-  function fechoLista(aceitas) {
-    var lista = arr(aceitas), f = fechoDesmarcar(lista, lista.map(function (a) { return a.idx; })), ok = {};
-    f.marcados.forEach(function (i) { ok[i] = true; });
-    return {
-      aplicar: lista.filter(function (a) { return ok[a.idx]; }).sort(function (a, b) { return a.idx - b.idx; }),
-      removidas: lista.filter(function (a) { return !ok[a.idx]; })
-    };
-  }
-
-  function refsDaOp(op) {
-    var r = [];
-    if (op && op.op === "criar_subetapa" && isRef(op.etapaId)) r.push(op.etapaId);
-    if (op && op.op === "mover_item_para_subetapa" && isRef(op.subEtapaId)) r.push(op.subEtapaId);
-    return r;
-  }
-
-  /* aplica a lista em ORDEM (quem cria vem antes de quem usa) */
-  function aplicarLista(orc, cron, lista, cfg) {
-    var X = { refs: {}, ordemFeita: {}, cic: null, registrar: null, rotulo: "", plano: !!cfg.cronAlvo };
-    var n = 0, nao = [];
-    X.registrar = function (inv) { if (cfg.ed) { inv.r = X.rotulo; cfg.ed.inversos.push(inv); } };
-    lista.forEach(function (a) {
-      var op = a.op, rot = cortar(a.rotulo, 90);
-      function pula(m) { nao.push({ idx: a.idx, rotulo: rot, motivo: m }); }
-      if (!op) return pula("mudança sem conteúdo");
-      if (cfg.travado && a.grupo !== "cronograma") return pula("orçamento aprovado — a planilha e os textos só mudam numa revisão");
-      if (cfg.travado && a.grupo === "cronograma" && !cfg.cronAlvo) return pula("orçamento aprovado — o cronograma dele só muda no plano da obra ou numa revisão");
-      var faltam = refsDaOp(op).filter(function (r) { return !own(X.refs, r); });
-      if (faltam.length) return pula("depende de " + faltam.join(", ") + ", que não foi aplicada");
-      if (cfg.conferirDe && a.chave) {
-        var atual = _valor(orc, cron, a.chave);
-        if (J(atual) !== J(a.de)) return pula("mudou depois do pedido (alguém editou enquanto você conferia) — peça de novo");
-      }
-      X.rotulo = rot;
-      var k0 = cfg.ed ? cfg.ed.inversos.length : 0, r;
-      try { r = _executar(orc, cron, op, X); } catch (e) { r = falha("falhou: " + String((e && e.message) || e)); }
-      if (!r.ok) { if (cfg.ed) cfg.ed.inversos.length = k0; return pula(r.erro); }
-      n++;
-    });
-    return { n: n, naoAplicadas: nao, refs: X.refs };
-  }
-
-  function medir(o) {
-    var m = { totalProposta: null, totalOpcional: null, totalComOpcionais: null, prazoDiasUteis: null, termino: null };
-    try {
-      var a = copia(o);
-      /* ⚠ OS TRÊS TOTAIS (revisão 4A). O total DA PROPOSTA é o obrigatório,
-         mas a etapa opcional sai num bloco de adicionais com subtotal próprio,
-         e a planilha e o Excel somam as opcionais (Orcamento.totais().precoVenda;
-         a proposta CLÁSSICA também somava até 13/09/2026). Mudar a grama do
-         paisagismo opcional mostrava R$ X → R$ X no diff enquanto a proposta
-         clássica subia 42%. A tela mostra os três e destaca o que muda. */
-      if (P() && P().blocosParaModelo) {
-        var b = P().blocosParaModelo(a);
-        m.totalProposta = b.total;
-        m.totalOpcional = b.totalOpcional;
-        m.totalComOpcionais = b.totalComOpcionais;
-      } else {
-        var tt = O().totais(a);
-        m.totalProposta = tt.precoObrigatorio != null ? tt.precoObrigatorio : tt.precoVenda;
-        m.totalOpcional = num(tt.precoOpcional);
-        m.totalComOpcionais = tt.precoVenda;
-      }
-    } catch (e) { m.totalProposta = null; }
-    try {
-      var r = C().estimar(copia(o));
-      m.prazoDiasUteis = r.totalDias;
-      m.termino = C()._ch ? C()._ch(r.dataFim) : null;
-    } catch (e2) { m.prazoDiasUteis = null; }
-    return m;
-  }
-
-  /* ================= REVERTER (um inverso) ================= */
-  function nao(m) { return { ok: false, motivo: m }; }
-  /* ⚠ O QUE A PESSOA PÔS NO CRONOGRAMA DO NÓ QUE A IA CRIOU (revisão 4A). O
-     desfazer apagava a etapa nova junto com os 7 dias digitados nela (prazo
-     de 15 voltou a 9, e ficou uma duração órfã no mapa) e deixava pendurado
-     o "Depende de" de outra etapa apontando para ela — dizendo "tudo
-     revertido". A IA não escreve no cronograma de um nó que ela mesma criou
-     (novo:n só vale em etapaId/subEtapaId), então qualquer dado ali é de
-     gente — fora a conta da Execução ("exec") e o vão das subetapas. */
-  function dadoDoCronograma(m, id, nivel) {
-    var d = ler(m, "duracoes"), ag = ler(m, nivel === "etapa" ? "duracoesAgente" : "agente"), pc = ler(m, "predecessoras");
-    if (own(d, id) && ag[id] !== "exec" && ag[id] !== "subetapas") return "duração";
-    if (ler(m, "marcos")[id] === true) return "marco";
-    if (own(pc, id) || own(ler(m, "lags"), id) || own(ler(m, "tipos"), id)) return "\"Depende de\"";
-    if (nivel === "folha" && own(ler(m, "equipes"), id)) return "equipes";
-    for (var k in pc) {
-      if (own(pc, k) && Array.isArray(pc[k]) && pc[k].indexOf(id) >= 0) return (nivel === "etapa" ? "etapa" : "subetapa") + " que depende dela";
-    }
-    return "";
-  }
-  /* extra = {ordemMudou} (calculado pelo desfazer ANTES de reverter nada) */
-  function _reverter(orc, cron, inv, extra) {
-    var Orc = O(), loc, ls, m2, x;
-    extra = extra || {};
-    switch (inv.t) {
-      case "qtd":
-        loc = acharItem(orc, inv.itemId);
-        if (!loc) return nao("o serviço foi removido depois");
-        var atualQ = { q: num(loc.it.quantidade), p: !!loc.it.qtdPendente, m: String(loc.it.memoriaCalculo || "") };
-        if (atualQ.q === num(inv.antes.q) && atualQ.p === !!inv.antes.p && atualQ.m === String(inv.antes.m || "")) return { ok: true, silencioso: true };
-        if (atualQ.q !== num(inv.para.q) || atualQ.m !== String(inv.para.m || "")) return nao("a quantidade foi mudada depois (agora " + fmtN(atualQ.q) + ")");
-        x = Orc.restaurarQuantidade(orc, loc.etapa.id, loc.it.id, inv.antes);
-        /* o motivo do motor (ex.: a trava da licitação voltou) vale mais que o genérico */
-        return x && x.ok ? { ok: true } : nao((x && x.travado && x.erro) ? "a quantidade está travada de novo (item da planilha do órgão, modo licitação) — ficou " + fmtN(num(loc.it.quantidade)) : "não consegui voltar a quantidade");
-      case "criarEtapa":
-        loc = acharEtapa(orc, inv.etapaId);
-        if (!loc) return { ok: true, silencioso: true };
-        if (String(loc.etapa.nome || "") !== String(inv.nome || "")) return nao("a etapa criada foi renomeada depois");
-        if (arr(loc.etapa.itens).length) return nao("a etapa criada tem " + arr(loc.etapa.itens).length + " serviço(s) agora");
-        if (arr(loc.etapa.subetapas).length) return nao("a etapa criada tem subetapa(s) agora");
-        var humE = dadoDoCronograma(cron, inv.etapaId, "etapa");
-        if (humE) return nao("a etapa criada tem " + humE + " no cronograma, definido depois — apague a etapa à mão se quiser");
-        Orc.removerEtapa(orc, inv.etapaId);
-        if (inv.codigos) {
-          var rcod = Orc.restaurarCodigosEtapas(orc, inv.codigos);
-          if (!rcod || !rcod.ok) return nao("a etapa criada foi removida, mas os códigos das outras etapas ficaram renumerados (1.0, 2.0…) — a lista de etapas mudou depois");
-        }
-        return { ok: true };
-      case "criarSub":
-        ls = acharSub(orc, inv.subId);
-        if (!ls) return { ok: true, silencioso: true };
-        if (String(ls.sub.nome || "") !== String(inv.nome || "")) return nao("a subetapa criada foi renomeada depois");
-        var dentro = arr(ls.etapa.itens).filter(function (it) { return it.subEtapaId === inv.subId; }).length;
-        if (dentro) return nao("a subetapa criada tem " + dentro + " serviço(s) agora");
-        var humS = dadoDoCronograma(ler(cron, "sub"), inv.subId, "folha");
-        if (humS) return nao("a subetapa criada tem " + humS + " no cronograma, definido depois — apague a subetapa à mão se quiser");
-        Orc.removerSubEtapa(orc, ls.etapa.id, inv.subId);
-        return { ok: true };
-      case "nomeEtapa":
-      case "nomeSub":
-        var ehEt = inv.t === "nomeEtapa";
-        if (ehEt) { loc = acharEtapa(orc, inv.etapaId); if (!loc) return nao("a etapa foi removida depois"); x = loc.etapa; }
-        else { ls = acharSub(orc, inv.subId); if (!ls) return nao("a subetapa foi removida depois"); x = ls.sub; }
-        if (String(x.nome || "") === String(inv.antes)) return { ok: true, silencioso: true };
-        if (String(x.nome || "") !== String(inv.para)) return nao("o nome foi mudado depois (agora \"" + cortar(x.nome, 40) + "\")");
-        if (ehEt) Orc.renomearEtapa(orc, inv.etapaId, inv.antes); else Orc.renomearSubEtapa(orc, ls.etapa.id, inv.subId, inv.antes);
-        return String(x.nome || "") === String(inv.antes) ? { ok: true } : nao("não consegui voltar o nome");
-      case "mover":
-        loc = acharItem(orc, inv.itemId);
-        if (!loc) return nao("o serviço foi removido depois");
-        var atualS = subDoItem(loc);
-        if (atualS === inv.de) return { ok: true, silencioso: true };
-        if (atualS !== inv.para) return nao("o serviço foi movido de novo depois");
-        if (inv.de && !acharSub(orc, inv.de)) return nao("a subetapa de origem não existe mais");
-        Orc.moverItemParaSub(orc, loc.etapa.id, loc.it.id, inv.de);
-        return subDoItem(loc) === inv.de ? { ok: true } : nao("não consegui devolver o serviço");
-      case "ordem":
-        loc = acharEtapa(orc, inv.etapaId);
-        if (!loc) return { ok: true, silencioso: true };
-        var its = arr(loc.etapa.itens), iguais = its.length === arr(inv.ids).length;
-        if (iguais && its.map(function (it) { return it.id; }).join("|") === arr(inv.ids).join("|")) return { ok: true, silencioso: true };
-        /* ⚠ A PESSOA REORDENOU DEPOIS (revisão 4A): a IA moveu i5 para s2, a
-           pessoa trocou i2 e i3 de lugar (que a IA nem tocou), e o desfazer
-           devolvia a ordem de ANTES da IA por cima — a troca sumia calada, com
-           "tudo revertido". O aplicar grava a ordem que a IA DEIXOU (depois);
-           se a de agora é outra, o serviço volta para a subetapa de origem
-           (os "mover") mas a ordem fica como a pessoa deixou. */
-        if (extra.ordemMudou) return nao("a ordem dos serviços da etapa foi mudada depois — ficou como você deixou");
-        var subsOk = iguais && its.every(function (it) { return String(it.subEtapaId || "") === String(own(inv.subs, it.id) ? inv.subs[it.id] : ""); });
-        if (!subsOk) return nao("a ordem dos serviços da etapa não foi restaurada (a etapa mudou depois)");
-        x = Orc.reordenarItens(orc, inv.etapaId, inv.ids);
-        if (!x || !x.ok) return nao("a ordem dos serviços da etapa não foi restaurada (" + ((x && x.erro) || "") + ")");
-        /* ⚠ etapa que já estava FORA da ordem padrão (serviço solto no meio
-           das subetapas, dado antigo): o reordenarItens normaliza e desfaz a
-           ordem que acabou de pôr. Diz, em vez de "ok" calado. */
-        if (arr(loc.etapa.itens).map(function (it) { return it.id; }).join("|") !== arr(inv.ids).join("|")) {
-          return nao("a etapa estava fora da ordem padrão (serviço solto entre as subetapas) — a posição dos serviços não voltou exatamente; confira a ordem");
-        }
-        return { ok: true, silencioso: true };
-      case "texto":
-        var c = (orc.comercial && typeof orc.comercial === "object") ? orc.comercial : null;
-        var atualT = c && own(c, inv.campo) ? c[inv.campo] : undefined;
-        if (own(inv.antes, "v") ? atualT === inv.antes.v : atualT === undefined) return { ok: true, silencioso: true };
-        if (String(atualT == null ? "" : atualT) !== String(inv.para)) return nao("o texto foi editado depois");
-        volta(c, inv.campo, inv.antes);
-        return { ok: true };
-      case "mem":
-        loc = acharItem(orc, inv.itemId);
-        if (!loc) return nao("o serviço foi removido depois");
-        var atualM = String(loc.it.memoriaCalculo || "");
-        if (atualM === String(own(inv.antes, "v") ? inv.antes.v : "")) return { ok: true, silencioso: true };
-        if (atualM !== String(inv.para)) return nao("a memória foi editada depois");
-        Orc.definirMemoriaTexto(orc, loc.etapa.id, loc.it.id, own(inv.antes, "v") ? inv.antes.v : "");
-        return { ok: true };
-      case "dur":
-        m2 = inv.nivel === "etapa" ? cron : ler(cron, "sub");
-        var d = ler(m2, "duracoes"), ag = ler(m2, inv.nivel === "etapa" ? "duracoesAgente" : "agente");
-        if (!(num(d[inv.id]) === num(inv.para) && ag[inv.id] === "ia")) {
-          var eraAntes = own(inv.antes.v, "v") ? (own(d, inv.id) && J(d[inv.id]) === J(inv.antes.v.v)) : !own(d, inv.id);
-          return eraAntes ? { ok: true, silencioso: true } : nao("a duração foi mudada depois");
-        }
-        var mw = inv.nivel === "etapa" ? cron : mapa(cron, "sub");
-        volta(mapa(mw, "duracoes"), inv.id, inv.antes.v);
-        volta(mapa(mw, inv.nivel === "etapa" ? "duracoesAgente" : "agente"), inv.id, inv.antes.ag);
-        volta(mapa(mw, "iaMotivos"), inv.id, inv.antes.m);
-        return { ok: true };
-      case "dep":
-        m2 = inv.nivel === "etapa" ? cron : ler(cron, "sub");
-        if (sigDep(depAtual(m2, inv.id)) !== inv.para) return nao("o \"Depende de\" foi mudado depois");
-        var mwd = inv.nivel === "etapa" ? cron : mapa(cron, "sub");
-        volta(mapa(mwd, "predecessoras"), inv.id, inv.antes.p);
-        volta(mapa(mwd, "lags"), inv.id, inv.antes.l);
-        if (inv.nivel === "folha") volta(mapa(mwd, "tipos"), inv.id, inv.antes.t);
-        volta(mapa(mwd, "iaProv"), "p:" + inv.id, inv.antes.prov);
-        return { ok: true };
-      case "marco":
-        m2 = inv.nivel === "etapa" ? cron : ler(cron, "sub");
-        var mk = ler(m2, "marcos");
-        if (mk[inv.id] !== true) return { ok: true, silencioso: true };
-        volta(mapa(inv.nivel === "etapa" ? cron : mapa(cron, "sub"), "marcos"), inv.id, inv.antes);
-        return { ok: true };
-      case "eq":
-        var eq = ler(ler(cron, "sub"), "equipes");
-        if (num(eq[inv.id]) !== num(inv.para)) {
-          var eraE = own(inv.antes.v, "v") ? (own(eq, inv.id) && J(eq[inv.id]) === J(inv.antes.v.v)) : !own(eq, inv.id);
-          return eraE ? { ok: true, silencioso: true } : nao("as equipes foram mudadas depois");
-        }
-        var sb = mapa(cron, "sub");
-        volta(mapa(sb, "equipes"), inv.id, inv.antes.v);
-        volta(mapa(sb, "iaProv"), "eq:" + inv.id, inv.antes.prov);
-        return { ok: true };
-    }
-    return nao("mudança que este app não sabe desfazer");
-  }
-  var GRUPO_INV = { qtd: "planilha", criarEtapa: "planilha", criarSub: "planilha", nomeEtapa: "planilha", nomeSub: "planilha",
-    mover: "planilha", ordem: "planilha", texto: "documentos", mem: "documentos",
-    dur: "cronograma", dep: "cronograma", marco: "cronograma", eq: "cronograma" };
-
-  function empilharHistorico(destino, entrada) {
-    /* ⚠ NÃO É AUDITORIA. Mora dentro do documento do orçamento, e o merge da
-       nuvem é por documento inteiro (o atualizadoEm mais novo vence): uma
-       edição em outro aparelho some com este histórico junto. Serve para a
-       pessoa lembrar o que pediu — não para provar nada a ninguém. */
-    destino.iaHistorico = arr(destino.iaHistorico).concat([entrada]).slice(-TETOS.historico);
-  }
-
-  /* ================= PRÉ-FILTRO: as etapas que o pedido cita ================= */
-  var GENERICAS = {};
-  ("servico servicos etapa etapas subetapa subetapas todos todas prazo prazos duracao duracoes quantidade quantidades " +
-   "alterar altere mudar mude trocar troque colocar coloque ajustar ajuste semana semanas texto textos proposta " +
-   "planilha cronograma depois antes dentro junto sobre entre geral gerais itens renomear renomeie memoria calculo " +
-   "execucao executar fazer favor criar crie separar separe dividir divida mover coloca deixar deixe nomes aumentar " +
-   "diminuir reduzir incluir inclua cada outra outro outras outros").split(" ").forEach(function (w) { GENERICAS[w] = 1; });
-  function raiz(w) { return w.length > 5 && w.charAt(w.length - 1) === "s" ? w.slice(0, -1) : w; }
-  function palavras(s) {
-    return norm(s).split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 5 && !own(GENERICAS, w); }).map(raiz);
-  }
-  function _etapasCitadas(orc, pedido) {
-    var t = norm(pedido), es = arr(orc && orc.etapas), hit = {};
-    function marca(i) { if (i >= 0 && i < es.length) hit[i] = true; }
-    t.replace(/\betapas?\s+((?:\d+\s*(?:,|e|a|ate)?\s*)+)/g, function (m, g) {
-      g = g.replace(/(\d+)\s*(?:a|ate)\s*(\d+)/g, function (mm, x, y) {
-        var a = parseInt(x, 10), b = parseInt(y, 10);
-        if (b >= a && b - a <= 200) for (var k = a; k <= b; k++) marca(k - 1);
-        return " ";
-      });
-      g.replace(/\d+/g, function (d) { marca(parseInt(d, 10) - 1); return d; });
-      return m;
-    });
-    t.replace(/(^|[^\d.,])(\d+)\.(\d+|g)(?![\d,])/g, function (m, pre, a) { marca(parseInt(a, 10) - 1); return m; });
-    var pw = {};
-    palavras(pedido).forEach(function (w) { pw[w] = true; });
-    es.forEach(function (e, i) {
-      if (hit[i] || !e) return;
-      var nm = norm(e.nome);
-      if (nm.length >= 4 && t.indexOf(nm) >= 0) { hit[i] = true; return; }
-      var textos = [e.nome];
-      arr(e.subetapas).forEach(function (s) { if (s) textos.push(s.nome); });
-      arr(e.itens).forEach(function (it) { if (it) textos.push(it.descricao); });
-      for (var k = 0; k < textos.length; k++) {
-        if (palavras(textos[k]).some(function (w) { return own(pw, w); })) { hit[i] = true; return; }
-      }
-    });
-    var ids = [];
-    es.forEach(function (e, i) { if (hit[i] && e) ids.push(e.id); });
-    return ids.length ? ids : null;
-  }
-
-  var IAEdit = {
-    TETOS: TETOS,
-    CATALOGO: CATALOGO,
-    CAMPOS_TEXTO: CAMPOS_TEXTO,
-    ROTULO_CAMPO: ROTULO_CAMPO,
-    FORA: FORA,
-    AVISO_PRIVACIDADE: AVISO_PRIVACIDADE,
-    PEDIDO_REFINAR: PEDIDO_REFINAR,
-
-    /* ================= CONTEXTO =================
-       alvo ∈ "planilha" | "cronograma" | "documentos" ("memoria" = documentos
-       com as memórias de cálculo). opts = {etapaIds?, reqId?, cronAlvo?
-       (plano da obra), memoria?}.
-       ⚠ NUNCA sai daqui: custo, preço, BDI, código, cliente (nome, doc,
-       contato). A IA não pode mexer neles, então não precisa vê-los — e o
-       provedor é externo (crítica ia-seguranca, itens 8 e 17). */
-    contexto: function (orc, alvo, pedido, opts) {
-      opts = opts || {};
-      var memoria = !!opts.memoria;
-      if (alvo === "memoria") { alvo = "documentos"; memoria = true; }
-      if (!own(ROTULO_ALVO, alvo)) return { ok: false, erro: "alvo desconhecido (" + cortar(alvo, 30) + ")" };
-      if (!orc || !Array.isArray(orc.etapas)) return { ok: false, erro: "orçamento inválido" };
-      var ped = limparTexto(pedido, true);
-      if (!ped) return { ok: false, erro: "escreva o que você quer mudar" };
-      if (ped.length > TETOS.pedidoCaracteres) return { ok: false, erro: "pedido longo demais (" + ped.length + " caracteres; o teto é " + TETOS.pedidoCaracteres + ") — divida em pedidos menores" };
-      var cron = cronPlanejado(orc, opts.cronAlvo || orc.cronograma || {});
-      var base = vista(orc, cron === orc.cronograma ? null : cron);
-      var info = arvore(base, alvo === "cronograma");
-      var filtro = null, porque = "todas";
-      if (Array.isArray(opts.etapaIds) && opts.etapaIds.length) { filtro = opts.etapaIds.slice(); porque = "escolhidas"; }
-      else { filtro = _etapasCitadas(orc, ped); if (filtro) porque = "citadas no pedido"; }
-      var dentro = {};
-      arr(filtro).forEach(function (id) { dentro[id] = true; });
-      function inclui(id) { return !filtro || own(dentro, id); }
-      var S = { v: {}, ids: { etapas: {}, subs: {}, itens: {}, folhas: {} }, alvo: alvo, memoria: memoria, pedido: ped,
-        orcId: orc.id || null, atualizadoEm: orc.atualizadoEm || null, reqId: opts.reqId || null, cronAlvo: !!opts.cronAlvo };
-      function guarda(chave) { S.v[chave] = _valor(orc, cron, chave); }
-      var ctx = {}, formas = null;
-      /* ⚠ O FORMATO É O DO SERVIDOR (server/ia-editar.js, limparContexto): ele
-         reconstrói o contexto por lista BRANCA de nomes — campo com outro
-         nome não chega ao modelo, calado. Os nomes abaixo são os dele. */
-      if (alvo === "planilha") {
-        ctx.etapas = arr(orc.etapas).map(function (e, ei) {
-          S.ids.etapas[e.id] = 1; guarda("en:" + e.id);
-          var ent = { id: e.id, num: String(ei + 1), nome: cortar(e.nome, TETOS.nome) };
-          /* etapa fora do pré-filtro vai só com o cabeçalho: a IA sabe que ela
-             existe (pode renomear, não recria), sem gastar contexto com serviço */
-          if (!inclui(e.id)) return ent;
-          var subs = arr(e.subetapas).filter(function (s) { return s && s.id != null; });
-          if (subs.length) ent.subetapas = subs.map(function (s) {
-            S.ids.subs[s.id] = 1; guarda("sn:" + s.id);
-            return { id: s.id, num: info.num[s.id] || "", nome: cortar(s.nome, TETOS.nome) };
-          });
-          ent.itens = arr(e.itens).filter(function (it) { return it && it.id != null; }).map(function (it) {
-            S.ids.itens[it.id] = 1; guarda("q:" + it.id); guarda("si:" + it.id);
-            var o = { id: it.id, num: info.num[it.id] || "", descricao: cortar(it.descricao, TETOS.descricaoContexto), unidade: String(it.unidade || ""), quantidade: num(it.quantidade) };
-            var sid = subDoItem({ etapa: e, it: it });
-            if (sid) o.subEtapaId = sid;
-            return o;
-          });
-          return ent;
-        });
-        var FM = O().FORMAS_MEMORIA || {};
-        formas = Object.keys(FM).map(function (f) {
-          return { forma: f, unidade: FM[f].unidade, campos: arr(FM[f].campos).map(function (x) { return x.padrao != null ? { id: x.id, padrao: x.padrao } : { id: x.id }; }) };
-        });
-      } else if (alvo === "cronograma") {
-        /* a REDE, sem itens: lista plana de nós. Fora do modo executivo as
-           subetapas não vão — toda op nelas seria recusada (a coluna delas é só
-           leitura), então mandá-las só gastaria contexto e dinheiro. */
-        var rede = execRede(cron);
-        ctx.rede = [];
-        info.nos.forEach(function (n) {
-          var ehFolha = n.tipo === "subetapa" || n.tipo === "soltos";
-          if (n.tipo !== "etapa" && !(ehFolha && rede && inclui(n.etapaId))) return;
-          (ehFolha ? S.ids.folhas : S.ids.etapas)[n.id] = 1;
-          (ehFolha ? ["d:", "p:", "mk:", "eq:"] : ["d:", "p:", "mk:"]).forEach(function (k) { guarda(k + n.id); });
-          var no = { id: n.id, num: n.numero, nome: cortar(n.nome, TETOS.nome), tipo: ehFolha ? "folha" : "etapa" };
-          if (ehFolha) no.etapaId = n.etapaId;
-          var dur = ehFolha && n.duracaoRede != null ? n.duracaoRede : n.duracao;
-          if (dur != null) no.duracao = dur;
-          no.preds = arr(n.preds).slice();
-          if (n.marco) no.marco = true;
-          var agN = S.v["d:" + n.id] && S.v["d:" + n.id].ag;
-          if (agN === "ia" || agN === "exec") no.agente = agN;
-          if (ehFolha && n.equipes != null) no.equipes = n.equipes;
-          ctx.rede.push(no);
-        });
-      } else {
-        ctx.textos = {};
-        CAMPOS_TEXTO.forEach(function (c) {
-          /* o servidor corta texto maior que isto: a IA reescreveria um texto
-             mutilado e a pessoa aplicaria sem ver o rabo que sumiu */
-          if (O().textoComercial(orc, c).length > TETOS.textoContexto) return;
-          guarda("t:" + c); ctx.textos[c] = S.v["t:" + c];
-        });
-        if (memoria) {
-          ctx.etapas = [];
-          arr(orc.etapas).forEach(function (e, ei) {
-            if (!inclui(e.id)) return;
-            var its = arr(e.itens).filter(function (it) {
-              var mm = String((it && it.memoriaCalculo) || "");
-              return it && it.id != null && mm.trim() && mm.length <= TETOS.memoriaContexto;
-            });
-            if (!its.length) return;
-            ctx.etapas.push({ id: e.id, num: String(ei + 1), nome: cortar(e.nome, TETOS.nome), itens: its.map(function (it) {
-              S.ids.itens[it.id] = 1; guarda("m:" + it.id);
-              return { id: it.id, num: info.num[it.id] || "", descricao: cortar(it.descricao, TETOS.descricaoContexto),
-                unidade: String(it.unidade || ""), quantidade: num(it.quantidade), memoria: String(it.memoriaCalculo) };
-            }) });
-          });
-        }
-      }
-      var catalogo = CATALOGO.filter(function (c) {
-        return c.grupo === alvo && (c.op !== "alterar_memoria_calculo" || memoria);
-      }).map(function (c) { return { op: c.op, campos: c.campos.slice(), regra: c.regra || "" }; });
-      /* o CORPO do POST /ia/editar: catálogo como lista de nomes, formas em lista */
-      var corpo = { pedido: ped, alvo: alvo, catalogo: catalogo.map(function (c) { return c.op; }), contexto: ctx };
-      if (formas) corpo.formas = formas;
-      if (typeof opts.reqId === "string" && /^[\w.:\-]{1,64}$/.test(opts.reqId)) corpo.reqId = opts.reqId;
-      var tamanho = J(ctx).length, bytes = bytesUtf8(J(corpo));
-      if (tamanho > TETOS.contextoCaracteres || bytes > TETOS.corpoBytes) {
-        return { ok: false, erro: "pedido grande demais — escolha as etapas (o contexto tem " + tamanho + " caracteres; o teto é " + TETOS.contextoCaracteres + ")",
-          tamanho: tamanho, bytes: bytes, teto: TETOS.contextoCaracteres, filtro: { etapaIds: filtro, porque: porque } };
-      }
-      return { ok: true, alvo: alvo, corpo: corpo, contexto: ctx, snapshot: S, catalogo: catalogo, formas: formas,
-        tamanho: tamanho, bytes: bytes, filtro: { etapaIds: filtro, porque: porque }, aviso: AVISO_PRIVACIDADE };
-    },
-
-    /* ================= VALIDAR =================
-       ops = a resposta da IA; snapshot = o retrato que o contexto devolveu
-       (guardado pelo cliente para aquele reqId); opts = {cronAlvo?,
-       obraComDiario?}. Não escreve no orçamento (tudo acontece num clone). */
-    validar: function (orc, ops, snapshot, opts) {
-      opts = opts || {};
-      var res = { aceitas: [], recusadas: [], efeito: null, avisos: [], dependencias: {}, travado: false };
-      var lista = Array.isArray(ops) ? ops : [];
-      function recusarTodas(m) {
-        lista.forEach(function (op, idx) { res.recusadas.push({ idx: idx, op: resumoOp(op), motivo: m }); });
-        return res;
-      }
-      if (!orc || !Array.isArray(orc.etapas)) { res.erro = "orçamento inválido"; return recusarTodas("orçamento inválido"); }
-      var S = snapshot;
-      if (!S || typeof S !== "object" || !S.v || !S.ids) return recusarTodas("sem o retrato do pedido — a resposta não tem com o que ser comparada; peça de novo");
-      if (S.orcId && orc.id && S.orcId !== orc.id) return recusarTodas("a resposta é de outro orçamento");
-      if (!!S.cronAlvo !== !!opts.cronAlvo) return recusarTodas("o pedido foi feito sobre " + (S.cronAlvo ? "o plano da obra" : "o orçamento") + " e a resposta chegou para o outro — peça de novo");
-      var cron0 = cronPlanejado(orc, opts.cronAlvo || orc.cronograma || {});
-      var work = copia(orc);
-      work.cronograma = copia(cron0);
-      /* aceitasIdx = as posições JÁ ACEITAS desta lista. Só quem está aqui pode
-         virar dependência declarada (op.dependeDe) — ver _validarUma. */
-      var X = { S: S, orc: orc, cron0: cron0, opts: opts, pedido: String(S.pedido || ""), usadas: {}, refs: {}, refMeta: {}, aceitasIdx: {},
-        info: arvore(vista(orc, cron0 === orc.cronograma ? null : cron0), S.alvo === "cronograma") };
-      X.exec = { refs: X.refs, ordemFeita: {}, cic: null, registrar: null };
-      lista.forEach(function (op, idx) {
-        if (idx >= TETOS.opsPorResposta) { res.recusadas.push({ idx: idx, op: resumoOp(op), motivo: "a resposta passou de " + TETOS.opsPorResposta + " mudanças — peça menos coisa por vez" }); return; }
-        var v;
-        try { v = _validarUma(work, op, idx, X); } catch (e) { v = { recusa: "não consegui conferir esta mudança (" + String((e && e.message) || e) + ")" }; }
-        if (v.recusa) { res.recusadas.push({ idx: idx, op: resumoOp(op), motivo: v.recusa }); return; }
-        res.aceitas.push(v.aceita);
-        X.aceitasIdx[idx] = true;
-        if (v.aceita.dependeDe.length) res.dependencias[idx] = v.aceita.dependeDe.slice();
-      });
-      res.travado = !!(O().travadoPorAprovacao && O().travadoPorAprovacao(orc));
-      if (res.travado && !opts.cronAlvo) res.avisos.push("Orçamento aprovado: nada disto grava nele — use [Criar revisão e aplicar nela].");
-      if (opts.cronAlvo) res.avisos.push("As mudanças vão para o PLANO DE EXECUÇÃO da obra — a proposta aprovada não muda.");
-      if (res.aceitas.some(function (a) { return a.op.op === "mover_item_para_subetapa"; })) {
-        res.avisos.push("Mover serviço para subetapa renumera a planilha (ex.: 2.3 passa a 2.1.1) — confira documentos já enviados com a numeração antiga.");
-      }
-      res.efeito = this.efeito(orc, res.aceitas.filter(function (a) { return a.marcadaPorPadrao; }), opts);
-      return res;
-    },
-
-    /* antes → depois do conjunto MARCADO (a tela chama de novo a cada
-       checkbox): total da proposta (o obrigatório — o que o cliente lê),
-       prazo em dias úteis e término; e o tamanho que o desfazer teria. */
-    efeito: function (orc, aceitas, opts) {
-      opts = opts || {};
-      var antes = medir(vista(orc, opts.cronAlvo || null));
-      var dep = copia(orc);
-      dep.cronograma = copia(cronPlanejado(orc, opts.cronAlvo || orc.cronograma || {}));
-      var F = fechoLista(aceitas), ed = { inversos: [] };
-      var r = aplicarLista(dep, dep.cronograma, F.aplicar, { ed: ed, conferirDe: false, travado: false, cronAlvo: !!opts.cronAlvo });
-      return { antes: antes, depois: medir(dep), n: r.n, naoAplicadas: r.naoAplicadas, desfazerBytes: J(ed).length + 400,
-        tetoDesfazer: TETOS.desfazerBytes };
-    },
-
-    /* ================= APLICAR =================
-       aceitas = as MARCADAS (objetos devolvidos pelo validar); carimbo =
-       {em, por, pedido, alvo}; opts = {cronAlvo? (plano da obra),
-       destinoDesfazer? (onde guardar iaEdicao/iaHistorico quando não é o
-       orçamento — o registro do plano)}. */
-    aplicar: function (orc, aceitas, carimbo, opts) {
-      opts = opts || {}; carimbo = carimbo || {};
-      var res = { n: 0, naoAplicadas: [], iaEdicao: null, semDesfazer: null, ids: {}, bytes: 0 };
-      if (!orc || !Array.isArray(orc.etapas)) { res.erro = "orçamento inválido"; return res; }
-      /* ⚠ PLANO DA OBRA SEM O REGISTRO DO PLANO (revisão 4A): o destino do
-         desfazer caía no próprio orçamento, e o APROVADO ganhava iaEdicao e
-         iaHistorico (com o e-mail de quem pediu) em memória — qualquer um dos
-         gravadores fora do persistir levaria isso ao disco e à nuvem. O
-         aprovado não é tocado nem em memória. */
-      if (opts.cronAlvo && !opts.destinoDesfazer) {
-        res.erro = "a edição no plano da obra precisa do registro do plano para guardar o desfazer — nada foi aplicado";
-        return res;
-      }
-      var travado = !!(O().travadoPorAprovacao && O().travadoPorAprovacao(orc));
-      var F = fechoLista(aceitas);
-      /* ⚠ O RECADO NÃO PODE DIZER "CRIAÇÃO". Era "ficou de fora junto com a
-         criação de que depende"; desde que o chamador pode DECLARAR a
-         dependência (op.dependeDe — o CronoSeq arrastando as companheiras de
-         uma ligação), na maior parte dos casos não houve criação nenhuma, e
-         recado que mente é pior que recado nenhum. O nome do pai não dá para
-         pôr aqui: `aceitas` são só as MARCADAS, e o pai, por definição, está
-         desmarcado — então o recado diz o que fazer, que é a porta. */
-      F.removidas.forEach(function (a) { res.naoAplicadas.push({ idx: a.idx, rotulo: cortar(a.rotulo, 90), motivo: "ficou de fora junto com a mudança de que ela depende (essa está desmarcada) — marque aquela de volta para esta entrar" }); });
-      /* aprovado e sem o plano: NADA grava — sai antes de pôr o retrato do
-         desfazer no orçamento (a trava do aplicarLista abaixo é a 2ª camada) */
-      if (travado && !opts.cronAlvo) {
-        F.aplicar.forEach(function (a) {
-          res.naoAplicadas.push({ idx: a.idx, rotulo: cortar(a.rotulo, 90), motivo: a.grupo === "cronograma" ?
-            "orçamento aprovado — o cronograma dele só muda no plano da obra ou numa revisão" : "orçamento aprovado — a planilha e os textos só mudam numa revisão" });
-        });
-        return res;
-      }
-      var cron = opts.cronAlvo || null;
-      if (!cron) {
-        if (F.aplicar.some(function (a) { return a.grupo === "cronograma"; }) && (!orc.cronograma || typeof orc.cronograma !== "object")) orc.cronograma = {};
-        cron = orc.cronograma || {};
-      }
-      var destino = opts.destinoDesfazer || orc, anterior = destino.iaEdicao;
-      var ed = { v: 1, em: carimbo.em || agora(), por: cortar(carimbo.por, 120), pedido: cortar(carimbo.pedido, TETOS.pedidoHistorico),
-        alvo: String(carimbo.alvo || ""), destino: opts.cronAlvo ? "plano" : "orcamento", inversos: [] };
-      /* ⚠ O RETRATO DO DESFAZER ENTRA ANTES DA PRIMEIRA ESCRITA, e cada
-         inverso é empilhado antes da escrita que ele desfaz: se algo quebrar no
-         meio, o que já foi escrito tem como voltar. */
-      destino.iaEdicao = ed;
-      /* ⚠ planejador 1A: a edição vai ao PLANEJADO (§2.7-P0) — a sombra sai
-         antes, e o salvar a refaz; sem isto a mudança da IA cairia em cima do
-         valor da sombra e o próximo salvar a leria como edição de aparelho
-         antigo */
-      if (F.aplicar.some(function (a) { return a.grupo === "cronograma"; }) && C() && typeof C().prepararEdicao === "function") C().prepararEdicao(cron, { orc: orc });
-      var r = aplicarLista(orc, cron, F.aplicar, { ed: ed, conferirDe: true, travado: travado, cronAlvo: !!opts.cronAlvo });
-      /* a ORDEM que a IA deixou em cada etapa em que moveu serviço: o desfazer
-         compara com a de agora antes de devolver a de antes (ver "ordem") */
-      ed.inversos.forEach(function (inv) {
-        if (inv.t !== "ordem") return;
-        var le = acharEtapa(orc, inv.etapaId);
-        inv.depois = le ? arr(le.etapa.itens).map(function (it) { return it.id; }) : null;
-      });
-      res.n = r.n; res.naoAplicadas = res.naoAplicadas.concat(r.naoAplicadas); res.ids = r.refs;
-      res.bytes = J(ed).length;
-      if (!r.n) {
-        /* nada foi escrito: o desfazer de ANTES (se havia) continua valendo */
-        if (anterior) destino.iaEdicao = anterior; else delete destino.iaEdicao;
-        return res;
-      }
-      if (res.bytes > TETOS.desfazerBytes) {
-        delete destino.iaEdicao;
-        res.semDesfazer = "esta edição passa do teto do desfazer (" + kb(res.bytes) + " KB; o teto é " + kb(TETOS.desfazerBytes) + " KB) — foi aplicada SEM o botão Desfazer.";
-      } else res.iaEdicao = ed;
-      empilharHistorico(destino, { em: ed.em, por: ed.por, pedido: ed.pedido, alvo: ed.alvo, acao: "aplicar", n: r.n,
-        naoAplicadas: res.naoAplicadas.length, desfazer: !res.semDesfazer });
-      return res;
-    },
-
-    /* ================= DESFAZER (1 nível) =================
-       Pelos inversos, do último para o primeiro. O que o usuário mexeu depois
-       NÃO é revertido: vai em naoRevertidas com o motivo. Depois de desfazer
-       não sobra nada a desfazer (o retrato é apagado). */
-    desfazer: function (orc, opts) {
-      opts = opts || {};
-      var res = { revertidas: 0, naoRevertidas: [] };
-      /* ⚠ o mesmo do aplicar: desfazer no plano sem o registro do plano leria
-         (e apagaria) o desfazer do orçamento no lugar do dele */
-      if (opts.cronAlvo && !opts.destinoDesfazer) { res.erro = "o desfazer do plano da obra precisa do registro do plano — nada foi desfeito"; return res; }
-      var destino = opts.destinoDesfazer || orc, ed = destino && destino.iaEdicao;
-      if (!ed || !Array.isArray(ed.inversos)) { res.erro = "não há edição da IA para desfazer"; return res; }
-      if (ed.destino === "plano" && !opts.cronAlvo) { res.erro = "esta edição foi no plano de execução da obra — abra o cronograma da obra para desfazer"; return res; }
-      if (ed.destino !== "plano" && O().travadoPorAprovacao && O().travadoPorAprovacao(orc)) {
-        res.erro = "o orçamento foi aprovado depois da edição da IA — o aprovado não se desfaz; crie uma revisão";
-        return res;
-      }
-      var cron = opts.cronAlvo || orc.cronograma || {};
-      /* a ordem de cada etapa é comparada com a que a IA deixou ANTES de
-         reverter qualquer "mover" (que mexe na ordem) */
-      var ordemMudou = {};
-      ed.inversos.forEach(function (inv, k) {
-        if (inv.t !== "ordem" || !Array.isArray(inv.depois)) return;
-        var le = acharEtapa(orc, inv.etapaId);
-        if (le && arr(le.etapa.itens).map(function (it) { return it.id; }).join("|") !== inv.depois.join("|")) ordemMudou[k] = true;
-      });
-      for (var i = ed.inversos.length - 1; i >= 0; i--) {
-        var inv = ed.inversos[i], r;
-        if (ed.destino === "plano" && GRUPO_INV[inv.t] !== "cronograma") { res.naoRevertidas.push({ rotulo: inv.r || "", motivo: "fora do plano da obra" }); continue; }
-        try { r = _reverter(orc, cron, inv, { ordemMudou: !!ordemMudou[i] }); } catch (e) { r = nao("falhou: " + String((e && e.message) || e)); }
-        if (r.ok) { if (!r.silencioso) res.revertidas++; }
-        else res.naoRevertidas.push({ rotulo: inv.r || "", motivo: r.motivo });
-      }
-      delete destino.iaEdicao;
-      empilharHistorico(destino, { em: agora(), por: cortar(opts.por, 120), pedido: ed.pedido, alvo: ed.alvo, acao: "desfazer",
-        n: res.revertidas, naoRevertidas: res.naoRevertidas.length });
-      return res;
-    },
-
-    /* o persistir que NÃO é da IA chama isto (e a mudança de aprovação e a
-       geração de proposta): desfazer que atravessa edição humana, aparelho e
-       semanas vira um clique que reverte coisa que ninguém lembra. */
-    limparDesfazer: function (orc) {
-      if (orc && orc.iaEdicao) { delete orc.iaEdicao; return true; }
-      return false;
-    },
-
-    fechoDesmarcar: fechoDesmarcar,
-
-    /* ================= A ROTA ANTIGA /ia/cronograma =================
-       Resposta {etapas:[{i, dias, motivo}]} casada por ÍNDICE na lista
-       capturada NO PEDIDO (pedidoCapturado.etapaIds, na ordem enviada). Vira
-       ops definir_duracao para passar pelo MESMO validar e pelo MESMO diff —
-       duas portas com validadores diferentes foi o que a crítica apontou.
-       `i` fora da faixa ou repetido é descartado (repetido: as duas vezes —
-       não há como saber qual das duas é a certa). A faixa de dias, a marca
-       do usuário e a etapa com subetapas no modo executivo ficam com o validar. */
-    deCronogramaAntigo: function (resposta, pedidoCapturado) {
-      var pc = pedidoCapturado || {}, ids = arr(pc.etapaIds), itens = arr(resposta && resposta.etapas);
-      var out = { ops: [], descartadas: [], snapshot: pc.snapshot || null };
-      if (resposta && resposta.ok === false) { out.erro = String(resposta.error || resposta.erro || "a IA não respondeu"); return out; }
-      var cont = {};
-      itens.forEach(function (x) { if (x && typeof x.i === "number") cont[x.i] = (cont[x.i] || 0) + 1; });
-      itens.forEach(function (x, k) {
-        var i = x ? x.i : undefined;
-        if (typeof i !== "number" || !isFinite(i) || Math.floor(i) !== i || i < 0 || i >= ids.length) {
-          out.descartadas.push({ posicao: k, motivo: "índice fora da lista de etapas enviada" }); return;
-        }
-        if (cont[i] > 1) { out.descartadas.push({ posicao: k, motivo: "a etapa " + (i + 1) + " veio repetida na resposta — as duas foram descartadas" }); return; }
-        out.ops.push({ op: "definir_duracao", alvoId: ids[i], dias: x.dias, motivo: cortar(x.motivo, TETOS.motivo) });
-      });
-      return out;
-    },
-
-    /* expostos para a suíte e para o servidor refazer a mesma régua */
-    numerosNovos: numerosNovos,
-    chaveProibida: function (op) { return chaveProibida(op, 0); },
-    numLiteral: numLiteral,
-    _etapasCitadas: _etapasCitadas,
-    _valor: _valor
-  };
-
-  global.IAEdit = IAEdit;
-  if (typeof module !== "undefined" && module.exports) module.exports = IAEdit;
+/*RA:4174f7d19281009f297913a2ca2c2c8f:b8ee5901f73bc6ab9beb9354c1a81909*/
+(function (a) {
+"use strict";
+var b = function (Za, _a) { return Za != null && Object.prototype.hasOwnProperty.call(Za, _a); };
+var c = function (Za) { return JSON.stringify(Za); };
+function d(Za) { return Za === undefined ? undefined : JSON.parse(JSON.stringify(Za)); }
+function e(Za) { return Array.isArray(Za) ? Za : []; }
+function f(Za) { return Za == null ? "" : String(Za).trim(); }
+function g() { return a.Orcamento; }
+function h() { return a.Cronograma; }
+function i() { return a.Proposta; }
+function j(Za) {
+var _a = a.Util;
+if (_a && _a.num) return _a.num(Za);
+var $a = Number(Za); return isFinite($a) ? $a : 0;
+}
+function k(Za) {
+Za = String(Za == null ? "" : Za).toLowerCase();
+try { Za = Za.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (_a) {}
+return Za.replace(/\s+/g, " ").trim();
+}
+function l() { try { return a.Util.agoraISO(); } catch (Za) { return new Date().toISOString(); } }
+function m(Za, _a) {
+try { return a.Util.fmtNum(Za, _a == null ? 2 : _a); } catch ($a) { return String(Za); }
+}
+function n(Za) {
+try { return a.Util.unidadeExibir(Za); } catch (_a) { return String(Za == null ? "" : Za); }
+}
+function o(Za) { return Math.ceil(Za / 1024); }
+function p(Za) {
+try { return unescape(encodeURIComponent(String(Za))).length; } catch (_a) { return String(Za).length * 3; }
+}
+var q = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+var r = /[^\t\n\x20-\x7e\u00a0-\u00ff\u2010-\u2015\u2018-\u201f\u2022\u2026\u2030\u2032\u2033\u2044\u20ac\u2122\u2190-\u2193\u2212\u2248\u2264\u2265]/g;
+var s = /<\s*[A-Za-z\/!?]/;
+function t(Za) { return String(Za).replace(/</g, "\u2039").replace(/>/g, "\u203a"); }
+function u(Za) {
+Za = String(Za == null ? "" : Za).replace(q, "").replace(/([A-Za-z\u00c0-\u00ff])[\u00b2\u00b3\u00b9]/g, "$1");
+try { Za = Za.normalize("NFKC"); } catch (_a) {}
+return Za;
+}
+function v(Za) { var _a = Za.charCodeAt(0).toString(16).toUpperCase(); while (_a.length < 4) _a = "0" + _a; return "U+" + _a; }
+function w(Za, _a) {
+var $a = {}, ab = [], bb;
+e(_a).forEach(function (eb) { eb = String(eb == null ? "" : eb); for (var fb = 0; fb < eb.length; fb++) $a[eb.charAt(fb)] = 1; });
+var cb = String(Za == null ? "" : Za).match(r) || [];
+for (bb = 0; bb < cb.length; bb++) { var db = v(cb[bb]); if (!b($a, cb[bb]) && ab.indexOf(db) < 0) ab.push(db); }
+return ab;
+}
+function x(Za, _a, $a) {
+if (s.test(Za)) return "traz marcação HTML (<…>) — não entra em texto que vai ao cliente";
+var ab = w(Za, [_a, $a]);
+if (ab.length) return "caractere fora do alfabeto (" + ab.slice(0, 3).join(", ") + ") — letra de outro alfabeto ou dígito que imita número não entra; peça de novo";
+return "";
+}
+function y(Za, _a) {
+Za = String(Za == null ? "" : Za).replace(q, "").replace(/\r\n?/g, "\n");
+Za = Za.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+if (!_a) Za = Za.replace(/\s+/g, " ");
+else Za = Za.replace(/[ \t]+\n/g, "\n");
+return Za.trim();
+}
+function z(Za, _a) {
+Za = String(Za == null ? "" : Za).replace(/\s+/g, " ").trim();
+return Za.length > _a ? Za.slice(0, _a - 1) + "…" : Za;
+}
+var A = {
+contextoCaracteres: 20000,
+corpoBytes: 64 * 1024,
+pedidoCaracteres: 1500,
+opsPorResposta: 30,
+memoriaContexto: 1500,
+textoContexto: 6000,
+desfazerBytes: 20000,
+historico: 10,
+pedidoHistorico: 300,
+descricaoContexto: 100,
+nome: 120,
+texto: 4000,
+memoria: 3000,
+motivo: 200,
+diasMin: 1, diasMax: 999,
+equipesMin: 1, equipesMax: 50,
+lagMax: 120,
+predsMax: 20,
+medidaMax: 100000,
+quantidadeMax: 1000000,
+fatorQuantidade: 3
+};
+var B = "O pedido e os textos selecionados vão ao provedor de IA. Custos, BDI e dados do cliente não vão.";
+var C = "Refine a duração de cada etapa pelo porte dos serviços. Não mexa no que eu defini.";
+var D = ["apresentacao", "incluso", "excluso", "garantia", "premissas", "metodologia", "respContratada", "respContratante"];
+var E = {
+apresentacao: "Apresentação", incluso: "Está incluso", excluso: "Não está incluso", garantia: "Garantia",
+premissas: "Premissas", metodologia: "Metodologia",
+respContratada: "Responsabilidades da contratada", respContratante: "Responsabilidades do contratante"
+};
+var F = {
+condicoesPagamento: "condições de pagamento são dinheiro — ficam com você, no modal Dados",
+prazoExecucao: "prazo de execução é promessa ao cliente — fica com você (o cronograma dá o número)",
+validadeProposta: "validade da proposta fica com você, no modal Dados",
+validadeDias: "validade da proposta fica com você, no modal Dados",
+linkPlanilha: "o link da planilha fica com você, no modal Dados"
+};
+var G = [
+{ op: "alterar_quantidade", grupo: "planilha", campos: ["itemId", "forma", "dados", "motivo"],
+regra: "a quantidade sai da FORMA e das MEDIDAS (lista de formas); nunca um número pronto" },
+{ op: "criar_etapa", grupo: "planilha", campos: ["ref", "nome", "motivo"],
+regra: "ref = \"novo:1\", \"novo:2\"… declarado ANTES de ser usado por outra mudança" },
+{ op: "renomear_etapa", grupo: "planilha", campos: ["etapaId", "para", "motivo"] },
+{ op: "criar_subetapa", grupo: "planilha", campos: ["ref", "etapaId", "nome", "motivo"],
+regra: "etapaId pode ser o ref de uma etapa criada antes nesta resposta" },
+{ op: "renomear_subetapa", grupo: "planilha", campos: ["subEtapaId", "para", "motivo"] },
+{ op: "mover_item_para_subetapa", grupo: "planilha", campos: ["itemId", "subEtapaId", "motivo"],
+regra: "só dentro da MESMA etapa; subEtapaId pode ser o ref de uma subetapa criada antes" },
+{ op: "definir_duracao", grupo: "cronograma", campos: ["alvoId", "dias", "motivo"],
+regra: "dias inteiro de 1 a 999; subetapa só no cronograma executivo" },
+{ op: "definir_dependencia", grupo: "cronograma", campos: ["alvoId", "preds", "lags", "tipos", "motivo"],
+regra: "preds = lista de ids ([] = sem dependência); subetapa só depende de subetapa da MESMA etapa; tipos {predId:\"II\"} só entre subetapas" },
+{ op: "marcar_marco", grupo: "cronograma", campos: ["alvoId", "motivo"] },
+{ op: "definir_equipes", grupo: "cronograma", campos: ["folhaId", "n", "motivo"], regra: "n inteiro de 1 a 50" },
+{ op: "alterar_texto", grupo: "documentos", campos: ["campo", "para", "motivo"],
+regra: "campo ∈ " + D.join(", ") + "; nenhum número, %, R$ ou data que não esteja no texto atual ou no pedido; use [preencher: …] no que faltar" },
+{ op: "alterar_memoria_calculo", grupo: "documentos", campos: ["itemId", "para", "motivo"],
+regra: "só a redação; nenhum número que não esteja na memória atual ou no pedido" }
+];
+var H = {};
+G.forEach(function (Za) { H[Za.op] = Za; });
+var I = {
+remover_item: "remover serviço fica com você, na planilha — fora desta entrega da IA",
+marcar_opcional: "marcar etapa como opcional muda o total da proposta — fica com você, na planilha",
+adicionar_servico: "serviço novo entra pela busca da base (código e preço vêm da base) — fora desta entrega da IA",
+alterar_pagina_modelo: "modelo de proposta se edita no módulo Modelos de Proposta — fora desta entrega da IA",
+definir_parametro: "início, dias por semana, feriados e paralelismo ficam com você, na aba Parâmetros",
+mover_etapa: "reordenar etapas muda as datas da obra — fica com você, na planilha",
+trocar_por_candidato: "trocar a composição é pela busca da base — fora desta entrega da IA",
+alterar_descricao: "a descrição do serviço vem da base — fora desta entrega da IA",
+alterar_texto_comercial: "use alterar_texto (condições de pagamento, prazo e validade ficam com você)"
+};
+var J = ["custo", "preco", "bdi", "cliente", "codigo", "competencia", "coeficiente", "encargo", "valor", "quantidade", "qtd", "total", "parcela"];
+var K = { basefonte: 1, origem: 1, desonerado: 1, modocusto: 1, ajustes: 1, estadoaprovacao: 1, historicoaprovacao: 1, fechamento: 1, uf: 1 };
+function L(Za) { return k(Za).replace(/[^a-z0-9]/g, ""); }
+function M(Za) {
+var _a = L(Za);
+if (b(K, _a)) return true;
+for (var $a = 0; $a < J.length; $a++) if (_a.indexOf(J[$a]) === 0) return true;
+return false;
+}
+function N(Za, _a, $a) {
+if (!Za || typeof Za !== "object" || (_a || 0) > 5) return "";
+var ab = Object.keys(Za);
+for (var bb = 0; bb < ab.length; bb++) {
+var cb = ab[bb];
+if (!$a && M(cb)) return L(cb) || "?";
+var db = N(Za[cb], (_a || 0) + 1, !(_a || 0) && (cb === "lags" || cb === "tipos"));
+if (db) return db;
+}
+return "";
+}
+function O(Za) {
+if (typeof Za === "number") return isFinite(Za) ? Za : null;
+if (typeof Za === "string") {
+var _a = Za.trim();
+if (/^-?\d+$/.test(_a)) return parseInt(_a, 10);
+if (/^-?\d+,\d+$/.test(_a)) return parseFloat(_a.replace(",", "."));
+}
+return null;
+}
+function P(Za, _a, $a) { return Za !== null && Math.floor(Za) === Za && Za >= _a && Za <= $a; }
+var Q = {
+dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
+treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
+vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300, quatrocentos: 400,
+quatrocentas: 400, quinhentos: 500, quinhentas: 500, seiscentos: 600, seiscentas: 600, setecentos: 700,
+setecentas: 700, oitocentos: 800, oitocentas: 800, novecentos: 900, novecentas: 900, mil: 1000,
+milhao: 1000000, milhoes: 1000000, bilhao: 1000000000, bilhoes: 1000000000, dezena: 10, dezenas: 10,
+duzia: 12, duzias: 12, centena: 100, centenas: 100, dobro: 2, triplo: 3, metade: 0.5
+};
+var R = Q;
+function S(Za) {
+var _a = u(Za), $a = {};
+_a.replace(/\d+(?:[.,:\/\-]\d+)*/g, function (ab) { $a[ab] = 1; return ab; });
+k(_a).replace(/[a-z]+/g, function (ab) { if (b(R, ab)) $a["#" + ab] = 1; return ab; });
+return $a;
+}
+function T(Za, _a, $a) {
+var ab = S(Za), bb = S(_a), cb = S($a), db = [];
+Object.keys(ab).forEach(function (eb) { if (!b(bb, eb) && !b(cb, eb)) db.push(eb.charAt(0) === "#" ? eb.slice(1) : eb); });
+return db;
+}
+function U(Za) { return String(Math.round(Number(Za) * 1e6) / 1e6); }
+function V(Za) {
+if (/^\d+$/.test(Za)) return [U(Za)];
+if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(Za)) return [U(Za.replace(/\./g, "").replace(",", "."))];
+if (/^\d+,\d+$/.test(Za)) return [U(Za.replace(",", "."))];
+if (/^\d+\.\d+$/.test(Za)) return [U(Za)];
+return Za.split(/[.,:\/\-]/).filter(function (_a) { return _a; }).map(U);
+}
+function W(Za) {
+var _a = u(Za), $a = {};
+function ab(bb) { $a[bb] = (b($a, bb) ? $a[bb] : 0) + 1; }
+(_a.match(/\d+(?:[.,:\/\-]\d+)*/g) || []).forEach(function (bb) { V(bb).forEach(ab); });
+(k(_a).match(/[a-z]+/g) || []).forEach(function (bb) { if (b(Q, bb)) ab(U(Q[bb])); });
+return $a;
+}
+function X(Za, _a, $a) {
+var ab = {}, bb = {}, cb = [], db = [];
+e($a).forEach(function (fb) { var gb = W(fb); for (var hb in gb) if (b(gb, hb)) ab[hb] = (b(ab, hb) ? ab[hb] : 0) + gb[hb]; });
+e(_a && _a.campos).forEach(function (fb) { if (fb && fb.padrao != null) bb[fb.id] = fb.padrao; });
+function eb(fb) { if (b(ab, fb) && ab[fb] > 0) { ab[fb]--; return true; } return false; }
+Object.keys(Za).forEach(function (fb) {
+var gb = Za[fb];
+if (gb === 0 || gb === 1 || (b(bb, fb) && U(bb[fb]) === U(gb))) return;
+if (!eb(U(gb))) cb.push(fb);
+});
+cb.forEach(function (fb) { var gb = Za[fb]; if (!eb(U(gb * 100)) && !eb(U(gb * 1000))) db.push(fb + " = " + String(gb).replace(".", ",")); });
+return db;
+}
+function Y(Za) { return t(z(String(Za == null ? "" : Za).replace(q, ""), A.motivo)); }
+function Z(Za, _a, $a) {
+if (!Za) return "nome vazio";
+if (Za.length > A.nome) return "nome longo demais (" + Za.length + " caracteres; o teto é " + A.nome + ")";
+var ab = x(Za, _a, $a);
+if (ab) return ab;
+var bb = T(Za, _a, $a);
+if (bb.length) return "número novo que você não escreveu (" + bb.slice(0, 4).join(", ") + ") — número só entra se estiver no nome atual ou no seu pedido";
+return "";
+}
+function _(Za, _a) {
+var $a = e(Za && Za.etapas);
+for (var ab = 0; ab < $a.length; ab++) if ($a[ab] && $a[ab].id === _a) return { etapa: $a[ab], ei: ab };
+return null;
+}
+function $(Za, _a) {
+var $a = e(Za && Za.etapas);
+for (var ab = 0; ab < $a.length; ab++) {
+var bb = e($a[ab] && $a[ab].itens);
+for (var cb = 0; cb < bb.length; cb++) if (bb[cb] && bb[cb].id === _a) return { etapa: $a[ab], it: bb[cb], ei: ab, ii: cb };
+}
+return null;
+}
+function aa(Za, _a) {
+var $a = e(Za && Za.etapas);
+for (var ab = 0; ab < $a.length; ab++) {
+var bb = e($a[ab] && $a[ab].subetapas);
+for (var cb = 0; cb < bb.length; cb++) if (bb[cb] && bb[cb].id === _a) return { etapa: $a[ab], sub: bb[cb], ei: ab };
+}
+return null;
+}
+function ba(Za) {
+var _a = Za && Za.it && Za.it.subEtapaId ? String(Za.it.subEtapaId) : "";
+if (!_a) return "";
+return e(Za.etapa.subetapas).some(function ($a) { return $a && $a.id === _a; }) ? _a : "";
+}
+function ca(Za, _a) { return (Za && Za[_a] && typeof Za[_a] === "object" && !Array.isArray(Za[_a])) ? Za[_a] : {}; }
+function da(Za, _a) { if (!Za[_a] || typeof Za[_a] !== "object" || Array.isArray(Za[_a])) Za[_a] = {}; return Za[_a]; }
+function ea(Za, _a) { return b(Za, _a) ? { v: d(Za[_a]) } : {}; }
+function fa(Za, _a, $a) { if ($a && b($a, "v")) Za[_a] = d($a.v); else delete Za[_a]; }
+function ga(Za) {
+var _a = {};
+if (!Za || typeof Za !== "object") return _a;
+Object.keys(Za).sort().forEach(function ($a) { _a[$a] = Za[$a]; });
+return _a;
+}
+function ha(Za) { return !!(Za && Za.exec && Za.exec.rede === true); }
+function ia(Za, _a) {
+if (!_a || (Za && Za.cronograma === _a)) return Za;
+var $a = {};
+for (var ab in Za) if (b(Za, ab)) $a[ab] = Za[ab];
+$a.cronograma = _a;
+return $a;
+}
+function ja(Za, _a) {
+var $a = h();
+if (!_a || !$a || typeof $a.prepararEdicao !== "function" || typeof $a._temSombra !== "function" || !$a._temSombra({ cronograma: _a })) return _a;
+var ab = d(_a);
+try { $a.prepararEdicao(ab, { orc: Za }); } catch (bb) {}
+return ab;
+}
+function ka(Za, _a, $a, ab) {
+var bb = h();
+return (bb && typeof bb.travaGravador === "function") ? bb.travaGravador(Za, _a, $a, ab) : null;
+}
+function la(Za, _a) {
+if (_(Za, _a)) return "etapa";
+if (aa(Za, _a)) return "folha";
+if (/~g$/.test(_a) && _(Za, _a.slice(0, -2))) return "folha";
+return null;
+}
+function ma(Za, _a) {
+var $a = ca(Za, "predecessoras"), ab = ca(Za, "lags"), bb = ca(Za, "tipos"), cb = {};
+var db = b($a, _a) && Array.isArray($a[_a]) ? $a[_a].slice() : null;
+var eb = b(bb, _a) ? bb[_a] : null;
+if (eb && typeof eb === "object") Object.keys(eb).forEach(function (fb) { if (String(eb[fb]).toUpperCase() === "II") cb[fb] = "II"; });
+return { preds: db, lags: ga(b(ab, _a) ? ab[_a] : null), tipos: ga(cb) };
+}
+function na(Za) {
+if (!Za) return "";
+return c({ p: Za.preds === null || Za.preds === undefined ? null : Za.preds.slice().sort(), l: ga(Za.lags), t: ga(Za.tipos) });
+}
+var oa = 60;
+var pa = "motivo não guardado (limite do plano)";
+function qa(Za) {
+var _a = 0;
+function $a(bb) { if (bb && typeof bb === "object" && !Array.isArray(bb)) Object.keys(bb).forEach(function (cb) { if (typeof bb[cb] === "string" && bb[cb].trim()) _a++; }); }
+$a(ca(Za, "iaMotivos"));
+$a(ca(ca(Za, "sub"), "iaMotivos"));
+var ab = ca(ca(Za, "exec"), "anterior");
+Object.keys(ab).forEach(function (bb) { if (ab[bb] && typeof ab[bb].ia === "string" && ab[bb].ia.trim()) _a++; });
+return _a;
+}
+function ra(Za, _a, $a) {
+var ab = _a === "etapa" ? ca(Za, "iaMotivos") : ca(ca(Za, "sub"), "iaMotivos");
+return b(ab, $a) && typeof ab[$a] === "string" && !!ab[$a].trim();
+}
+function sa(Za, _a, $a) {
+var ab = $a.indexOf(":"), bb = $a.slice(0, ab), cb = $a.slice(ab + 1), db;
+if (bb === "q") { db = $(Za, cb); return db ? { q: j(db.it.quantidade), p: !!db.it.qtdPendente, m: String(db.it.memoriaCalculo || "") } : undefined; }
+if (bb === "m") { db = $(Za, cb); return db ? String(db.it.memoriaCalculo || "") : undefined; }
+if (bb === "si") { db = $(Za, cb); return db ? ba(db) : undefined; }
+if (bb === "en") { db = _(Za, cb); return db ? String(db.etapa.nome || "") : undefined; }
+if (bb === "sn") { db = aa(Za, cb); return db ? String(db.sub.nome || "") : undefined; }
+if (bb === "t") return g().textoComercial(Za, cb);
+var eb = la(Za, cb);
+if (!eb) return undefined;
+var fb = _a || {}, gb = eb === "etapa" ? fb : ca(fb, "sub");
+if (bb === "d") {
+var hb = ca(gb, "duracoes"), ib = ca(gb, eb === "etapa" ? "duracoesAgente" : "agente");
+return { v: b(hb, cb) && j(hb[cb]) > 0 ? j(hb[cb]) : null, ag: b(ib, cb) && ib[cb] ? String(ib[cb]) : null };
+}
+if (bb === "p") return ma(gb, cb);
+if (bb === "mk") { var jb = ca(gb, "marcos"); return b(jb, cb) && jb[cb] === true; }
+if (bb === "eq") { var kb = ca(ca(fb, "sub"), "equipes"); return b(kb, cb) && j(kb[cb]) >= 1 ? j(kb[cb]) : null; }
+return undefined;
+}
+function ta(Za, _a) {
+var $a = d(Za), ab = null, bb = [], cb = {}, db = {}, eb = null;
+try { ab = g().calcular($a); } catch (fb) { ab = null; }
+if (_a && h() && h().estimar) {
+try { eb = h().estimar(d(Za), null, { eap: true, calc: ab }); bb = e(eb.atividades); } catch (fb) { eb = null; bb = []; }
+}
+if (!bb.length && h() && h().eap) { try { bb = h().eap($a, ab) || []; } catch (fb) { bb = []; } }
+bb.forEach(function (fb) { if (!b(cb, fb.id)) cb[fb.id] = fb; db[fb.id] = fb.numero; });
+e(Za && Za.etapas).forEach(function (fb, gb) { if (fb) db[fb.id] = String(gb + 1); });
+return { nos: bb, porId: cb, num: db, calc: ab, r: eb };
+}
+function ua(Za, _a) {
+var $a = Za.porId[_a];
+if (!$a) return null;
+if ($a.tipo === "etapa") return "etapa";
+if ($a.tipo === "subetapa" || $a.tipo === "soltos") return "folha";
+return null;
+}
+function va(Za, _a) {
+var $a = Za.porId[_a], ab = 0;
+if (!$a) return 0;
+Za.nos.forEach(function (bb) {
+if (bb.tipo !== "servico" || bb.semBase) return;
+if ($a.tipo === "etapa" ? bb.etapaId === _a : bb.paiId === _a) ab++;
+});
+return ab;
+}
+function wa(Za, _a) { var $a = Za.porId[_a]; return $a ? String($a.nome || "") : ""; }
+function xa(Za) { return { ok: false, erro: Za }; }
+function ya(Za, _a) { return za(_a) ? (b(Za.refs, _a) ? Za.refs[_a] : null) : _a; }
+function za(Za) { return /^novo:\d{1,3}$/.test(String(Za == null ? "" : Za)); }
+function Aa(Za, _a) {
+var $a = { etapas: 0, folhas: {} };
+try {
+var ab = d(ia(Za, _a)), bb = null;
+try { bb = g().calcular(d(ab)); } catch (db) { bb = null; }
+var cb = h().estimar(ab, null, { eap: true, calc: bb });
+e(cb.etapas).forEach(function (db) { if (db.cicloDep) $a.etapas++; });
+e(cb.exec && cb.exec.avisos).forEach(function (db) { if (db && db.tipo === "ciclo") $a.folhas[db.etapaId] = e(db.folhas).length; });
+} catch (db) { $a.erro = String((db && db.message) || db); }
+return $a;
+}
+function Ba(Za, _a, $a, ab) {
+var bb = g(), cb, db, eb, fb, gb, hb = ha(_a);
+function ib(Kb) { if (ab.registrar) ab.registrar(Kb); }
+switch ($a.op) {
+case "alterar_quantidade":
+cb = $(Za, $a.itemId);
+if (!cb) return xa("o serviço não existe mais no orçamento");
+var jb = bb.calcularMemoria($a.forma, $a.dados);
+if (!jb || !jb.ok) return xa((jb && jb.erro) || "a conta não fechou");
+if (!(jb.qtd > 0)) return xa("a conta deu zero — quantidade zero não entra");
+if (cb.it.unidade && jb.unidade && !bb.unidadeCompativel(cb.it.unidade, jb.unidade)) {
+return xa("a conta dá " + n(jb.unidade) + " e o serviço é em " + n(cb.it.unidade) + " — unidade incompatível");
+}
+ib({ t: "qtd", etapaId: cb.etapa.id, itemId: cb.it.id,
+antes: { q: j(cb.it.quantidade), p: !!cb.it.qtdPendente, m: b(cb.it, "memoriaCalculo") ? String(cb.it.memoriaCalculo) : null },
+para: { q: jb.qtd, m: String(jb.texto || "") } });
+var kb = bb.aplicarMemoriaQuantidade(Za, cb.etapa.id, cb.it.id, jb);
+return kb && kb.ok ? { ok: true } : xa((kb && kb.erro) || "não consegui subir a quantidade");
+case "criar_etapa":
+var lb = null;
+if (!ab.codigosFeitos) {
+ab.codigosFeitos = true;
+var mb = e(Za.etapas).map(function (Kb) { return { id: Kb.id, codigo: Kb.codigo }; });
+if (!mb.every(function (Kb, Lb) { return String(Kb.codigo) === String(Lb + 1) + ".0"; })) lb = mb;
+}
+bb.addEtapa(Za, $a.nome);
+var nb = Za.etapas[Za.etapas.length - 1];
+ab.refs[$a.ref] = nb.id;
+var ob = { t: "criarEtapa", etapaId: nb.id, nome: nb.nome };
+if (lb) ob.codigos = lb;
+ib(ob);
+return { ok: true, id: nb.id };
+case "criar_subetapa":
+eb = ya(ab, $a.etapaId);
+if (!eb || !_(Za, eb)) return xa("a etapa da subetapa não existe");
+var pb = bb.addSubEtapa(Za, eb, $a.nome, false);
+if (!pb) return xa("não consegui criar a subetapa");
+ab.refs[$a.ref] = pb.id;
+ib({ t: "criarSub", etapaId: eb, subId: pb.id, nome: pb.nome });
+return { ok: true, id: pb.id };
+case "renomear_etapa":
+cb = _(Za, $a.etapaId);
+if (!cb) return xa("a etapa não existe mais");
+ib({ t: "nomeEtapa", etapaId: $a.etapaId, antes: String(cb.etapa.nome || ""), para: $a.para });
+bb.renomearEtapa(Za, $a.etapaId, $a.para);
+return cb.etapa.nome === $a.para ? { ok: true } : xa("não consegui renomear a etapa");
+case "renomear_subetapa":
+db = aa(Za, $a.subEtapaId);
+if (!db) return xa("a subetapa não existe mais");
+ib({ t: "nomeSub", etapaId: db.etapa.id, subId: $a.subEtapaId, antes: String(db.sub.nome || ""), para: $a.para });
+bb.renomearSubEtapa(Za, db.etapa.id, $a.subEtapaId, $a.para);
+return db.sub.nome === $a.para ? { ok: true } : xa("não consegui renomear a subetapa");
+case "mover_item_para_subetapa":
+cb = $(Za, $a.itemId);
+if (!cb) return xa("o serviço não existe mais no orçamento");
+eb = ya(ab, $a.subEtapaId);
+db = eb ? aa(Za, eb) : null;
+if (!db) return xa("a subetapa de destino não existe");
+if (db.etapa.id !== cb.etapa.id) return xa("só dentro da mesma etapa — a subetapa é de outra etapa");
+if (!b(ab.ordemFeita, cb.etapa.id)) {
+ab.ordemFeita[cb.etapa.id] = true;
+var qb = {};
+e(cb.etapa.itens).forEach(function (Kb) { if (Kb.subEtapaId) qb[Kb.id] = String(Kb.subEtapaId); });
+ib({ t: "ordem", etapaId: cb.etapa.id, ids: e(cb.etapa.itens).map(function (Kb) { return Kb.id; }), subs: qb });
+}
+ib({ t: "mover", etapaId: cb.etapa.id, itemId: cb.it.id, de: ba(cb), para: eb });
+bb.moverItemParaSub(Za, cb.etapa.id, cb.it.id, eb);
+return String(cb.it.subEtapaId || "") === eb ? { ok: true } : xa("não consegui mover o serviço");
+case "definir_duracao":
+eb = $a.alvoId; fb = la(Za, eb);
+if (!fb) return xa("a etapa/subetapa não existe mais");
+if (fb === "folha" && !hb) return xa("subetapa só tem duração própria no cronograma executivo");
+gb = fb === "etapa" ? _a : da(_a, "sub");
+var rb = da(gb, "duracoes"), sb = da(gb, fb === "etapa" ? "duracoesAgente" : "agente"), tb = da(gb, "iaMotivos");
+ib({ t: "dur", nivel: fb, id: eb, antes: { v: ea(rb, eb), ag: ea(sb, eb), m: ea(tb, eb) }, para: $a.dias });
+rb[eb] = $a.dias; sb[eb] = "ia";
+var ub = !ab.plano || ra(_a, fb, eb) || qa(_a) < oa;
+if ($a.motivo && ub) tb[eb] = $a.motivo;
+else if ($a.motivo && fb === "etapa") tb[eb] = pa;
+else delete tb[eb];
+return { ok: true };
+case "definir_dependencia":
+eb = $a.alvoId; fb = la(Za, eb);
+if (!fb) return xa("a etapa/subetapa não existe mais");
+if (fb === "folha" && !hb) return xa("dependência entre subetapas só vale no cronograma executivo");
+gb = fb === "etapa" ? _a : da(_a, "sub");
+var vb = da(gb, "predecessoras"), wb = da(gb, "lags"), xb = da(gb, "iaProv");
+var yb = fb === "folha" ? da(gb, "tipos") : null;
+if (!ab.cic) ab.cic = Aa(Za, _a);
+var zb = ab.cic, Ab = fb === "etapa" ? eb : (aa(Za, eb) ? aa(Za, eb).etapa.id : eb.slice(0, -2));
+var Bb = { t: "dep", nivel: fb, id: eb, antes: { p: ea(vb, eb), l: ea(wb, eb), t: yb ? ea(yb, eb) : {}, prov: ea(xb, "p:" + eb) },
+para: na({ preds: $a.preds, lags: $a.lags, tipos: $a.tipos }) };
+ib(Bb);
+vb[eb] = $a.preds.slice();
+if (Object.keys($a.lags || {}).length) wb[eb] = d($a.lags); else delete wb[eb];
+if (yb) { if (Object.keys($a.tipos || {}).length) yb[eb] = d($a.tipos); else delete yb[eb]; }
+xb["p:" + eb] = ab.plano ? { v: Bb.para } : { v: Bb.para, m: $a.motivo || "" };
+var Cb = Aa(Za, _a);
+var Db = fb === "etapa" ? Cb.etapas > zb.etapas : (Cb.folhas[Ab] || 0) > (zb.folhas[Ab] || 0);
+if (Db) {
+fa(vb, eb, Bb.antes.p); fa(wb, eb, Bb.antes.l); if (yb) fa(yb, eb, Bb.antes.t); fa(xb, "p:" + eb, Bb.antes.prov);
+return xa("cria dependência circular — o cronograma desenharia ignorando um elo");
+}
+ab.cic = Cb;
+return { ok: true };
+case "marcar_marco":
+eb = $a.alvoId; fb = la(Za, eb);
+if (!fb) return xa("a etapa/subetapa não existe mais");
+if (fb === "folha" && !hb) return xa("marco de subetapa só vale no cronograma executivo");
+gb = fb === "etapa" ? _a : da(_a, "sub");
+var Eb = da(gb, "marcos");
+ib({ t: "marco", nivel: fb, id: eb, antes: ea(Eb, eb) });
+Eb[eb] = true;
+return { ok: true };
+case "definir_equipes":
+eb = $a.folhaId;
+if (la(Za, eb) !== "folha") return xa("equipes são por subetapa");
+if (!hb) return xa("equipes por subetapa só valem no cronograma executivo");
+var Fb = da(_a, "sub"), Gb = da(Fb, "equipes"), Hb = da(Fb, "iaProv");
+ib({ t: "eq", id: eb, antes: { v: ea(Gb, eb), prov: ea(Hb, "eq:" + eb) }, para: $a.n });
+Gb[eb] = $a.n; Hb["eq:" + eb] = ab.plano ? { v: $a.n } : { v: $a.n, m: $a.motivo || "" };
+return { ok: true };
+case "alterar_texto":
+var Ib = bb.garantirComercial(Za);
+ib({ t: "texto", campo: $a.campo, antes: ea(Ib, $a.campo), para: $a.para });
+Ib[$a.campo] = $a.para;
+return { ok: true };
+case "alterar_memoria_calculo":
+cb = $(Za, $a.itemId);
+if (!cb) return xa("o serviço não existe mais no orçamento");
+if (!String(cb.it.memoriaCalculo || "").trim()) return xa("o serviço não tem memória de cálculo");
+ib({ t: "mem", etapaId: cb.etapa.id, itemId: cb.it.id, antes: ea(cb.it, "memoriaCalculo"), para: $a.para });
+var Jb = bb.definirMemoriaTexto(Za, cb.etapa.id, cb.it.id, $a.para);
+return Jb && Jb.ok ? { ok: true } : xa("não consegui gravar a memória");
+}
+return xa("operação desconhecida");
+}
+var Ca = { planilha: "a planilha", cronograma: "o cronograma", documentos: "os textos da proposta" };
+var Da = { usuario: "você", ia: "IA", exec: "produtividade SINAPI", subetapas: "subetapas", estimado: "estimado", marco: "marco", semBase: "sem serviço" };
+function Ea(Za, _a, $a) {
+if (!Za || Za.preds === null || Za.preds === undefined) return "a anterior (padrão)";
+if (!Za.preds.length) return "nenhuma (começa no início " + ($a === "folha" ? "da etapa" : "da obra") + ")";
+return Za.preds.map(function (ab) {
+var bb = _a.num[ab] || z(wa(_a, ab), 20) || "?";
+if (Za.tipos && Za.tipos[ab] === "II") bb += "II";
+if (Za.lags && b(Za.lags, ab)) { var cb = j(Za.lags[ab]); bb += (cb >= 0 ? "+" : "") + cb; }
+return bb;
+}).join(", ");
+}
+function Fa(Za) {
+var _a = Za && Za.opts ? Za.opts.iaResumo : null;
+return !!(Za && Za.opts && Za.opts.cronAlvo && _a && typeof _a === "object" && _a.origem === 1);
+}
+function Ga(Za, _a, $a, ab) {
+var bb = ab.S, cb = ab.info, db = ab.pedido;
+function eb(vc) { return { recusa: vc }; }
+if (!_a || typeof _a !== "object" || Array.isArray(_a)) return eb("mudança em formato inválido");
+var fb = String(_a.op == null ? "" : _a.op);
+if (b(I, fb)) return eb(I[fb]);
+var gb = b(H, fb) ? H[fb] : null;
+if (!gb) return eb("operação fora do catálogo desta entrega (" + z(fb, 40) + ")");
+if (gb.grupo !== bb.alvo) return eb("fora do que foi pedido — o pedido era sobre " + (Ca[bb.alvo] || bb.alvo));
+if (fb === "alterar_memoria_calculo" && !bb.memoria) return eb("a memória de cálculo não foi enviada neste pedido");
+var hb = N(_a, 0);
+if (hb) return eb("a mudança traz o campo \"" + z(hb, 40) + "\" — a IA não mexe em preço, custo, código, BDI, quantidade digitada nem dados do cliente; recusada inteira");
+var ib = Y(_a.motivo);
+var jb = { idx: $a, op: null, rotulo: "", grupo: gb.grupo, chave: null, de: null, para: null, deTexto: "", paraTexto: "",
+marcadaPorPadrao: true, motivo: ib, dependeDe: [] };
+var kb = null, lb = [], mb = [];
+if (_a.dependeDe !== undefined && _a.dependeDe !== null) {
+var nb = _a.dependeDe;
+if (!Array.isArray(nb)) return eb("\"dependeDe\" tem de ser uma lista de posições desta mesma resposta ([] = nenhuma)");
+if (nb.length > A.opsPorResposta) return eb("\"dependeDe\" traz " + nb.length + " posições — o teto é " + A.opsPorResposta + ", o tamanho máximo da resposta");
+var ob = {}, pb, qb;
+for (pb = 0; pb < nb.length; pb++) {
+qb = nb[pb];
+if (typeof qb !== "number" || !isFinite(qb) || Math.floor(qb) !== qb) {
+return eb("\"dependeDe\" só aceita a posição da mudança na lista (número inteiro, contando de 0) — veio \"" + z(String(qb), 30) + "\"");
+}
+if (qb < 0) return eb("\"dependeDe\" traz a posição " + qb + " — posição na lista de mudanças começa em 0");
+if (qb >= $a) return eb("\"dependeDe\" aponta para a posição " + qb + ", que não vem antes desta (posição " + $a + ") — a lista é aplicada em ordem, e depender do que vem depois não existe");
+if (b(ob, qb)) return eb("\"dependeDe\" repete a posição " + qb);
+ob[qb] = true;
+}
+for (pb = 0; pb < nb.length; pb++) {
+if (b(ab.aceitasIdx, nb[pb])) lb.push(nb[pb]);
+else mb.push(nb[pb]);
+}
+}
+function rb(vc) {
+if (!b(bb.v, vc)) return "fora do contexto enviado à IA — ela citou algo que não recebeu";
+if (b(ab.usadas, vc)) return "a resposta mexe duas vezes no mesmo ponto — ficou só a primeira";
+if (c(sa(ab.orc, ab.cron0, vc)) !== c(bb.v[vc])) return "mudou depois do pedido (alguém editou enquanto a IA respondia) — peça de novo";
+return "";
+}
+var sb, tb, ub, vb, wb, xb, yb, zb, Ab = ha(ab.cron0), Bb, Cb;
+switch (fb) {
+case "alterar_quantidade":
+sb = f(_a.itemId);
+if (!b(bb.ids.itens, sb)) return eb("serviço fora do contexto enviado à IA");
+tb = $(Za, sb);
+if (!tb) return eb("o serviço não existe mais no orçamento");
+if (g()._travadoOrgao && g()._travadoOrgao(Za, tb.it)) {
+return eb("item da planilha do órgão — a quantidade está travada no modo licitação (se o edital permitir alterar, use 'Liberar edição' no painel Licitação)");
+}
+var Db = g().FORMAS_MEMORIA || {}, Eb = f(_a.forma);
+if (!b(Db, Eb)) return eb("forma de cálculo fora da lista (" + z(Eb, 30) + ")");
+if (!_a.dados || typeof _a.dados !== "object" || Array.isArray(_a.dados)) return eb("veio sem as medidas (dados)");
+var Fb = e(Db[Eb].campos).map(function (vc) { return vc.id; }), Gb = {}, Hb = [];
+for (var Ib in _a.dados) {
+if (!b(_a.dados, Ib)) continue;
+if (Fb.indexOf(Ib) < 0) { Hb.push(Ib); continue; }
+var Jb = O(_a.dados[Ib]);
+if (Jb === null) return eb("a medida \"" + z(Ib, 30) + "\" não veio como número literal — conta ou texto não entram");
+if (Jb < 0) return eb("a medida \"" + z(Ib, 30) + "\" veio negativa");
+if (!(Jb <= A.medidaMax)) return eb("a medida \"" + z(Ib, 30) + "\" veio grande demais (" + String(Jb) + "; o teto é " + m(A.medidaMax, 0) + ") — confira");
+Gb[Ib] = Jb;
+}
+var Kb = X(Gb, Db[Eb], [db]);
+if (Kb.length) return eb("número novo que você não escreveu (" + Kb.slice(0, 3).join("; ") + ") — cada medida tem de estar escrita no seu pedido, e um número escrito vale para UMA medida");
+vb = rb("q:" + sb); if (vb) return eb(vb);
+var Lb = g().calcularMemoria(Eb, Gb);
+if (!Lb || !Lb.ok) return eb((Lb && Lb.erro) || "a conta não fechou");
+if (!isFinite(Lb.qtd)) return eb("a conta saiu da escala — confira as medidas");
+wb = bb.v["q:" + sb];
+if (!wb.p && j(wb.q) === Lb.qtd && wb.m === String(Lb.texto || "")) return eb("já está assim — nada a mudar");
+if (Lb.qtd > A.quantidadeMax && Lb.qtd > j(wb.q)) {
+return eb("a conta dá " + m(Lb.qtd) + " " + n(tb.it.unidade) + " — acima de " + m(A.quantidadeMax, 0) + " a IA não sobe quantidade; se for isso mesmo, digite à mão, conferido");
+}
+jb.op = { op: fb, itemId: sb, forma: Eb, dados: Gb, motivo: ib };
+jb.chave = "q:" + sb; jb.de = wb; jb.para = { q: Lb.qtd, m: String(Lb.texto || "") };
+jb.rotulo = "Quantidade · " + (cb.num[sb] || "") + " " + z(tb.it.descricao, 60);
+jb.deTexto = wb.p ? "pendente (sem quantidade)" : m(wb.q) + " " + n(tb.it.unidade);
+jb.paraTexto = m(Lb.qtd) + " " + n(tb.it.unidade) + " — " + Db[Eb].rotulo;
+jb.memoria = String(Lb.texto || "");
+if (Hb.length) jb.nota = "medida(s) que não são desta forma foram ignoradas: " + Hb.slice(0, 5).join(", ");
+var Mb = j(wb.q);
+if (wb.p || !(Mb > 0)) {
+jb.marcadaPorPadrao = false;
+jb.motivoDesmarcada = "o serviço estava sem quantidade — confira as medidas antes de marcar";
+} else if (Lb.qtd > Mb * A.fatorQuantidade || Lb.qtd * A.fatorQuantidade < Mb) {
+var Nb = Lb.qtd >= Mb;
+jb.marcadaPorPadrao = false;
+jb.motivoDesmarcada = "a IA muda a quantidade de " + m(Mb) + " para " + m(Lb.qtd) + " " + n(tb.it.unidade) +
+" (" + (Nb ? "×" : "÷") + m(Nb ? Lb.qtd / Mb : Mb / Lb.qtd, 1) + ") — confira as medidas antes de marcar";
+}
+break;
+case "criar_etapa":
+case "criar_subetapa":
+Bb = f(_a.ref);
+if (!za(Bb)) return eb("ref inválido — use \"novo:1\", \"novo:2\"…");
+if (b(ab.refMeta, Bb)) return eb("o ref " + Bb + " foi declarado duas vezes");
+var Ob = y(_a.nome, false);
+Cb = Z(Ob, "", db); if (Cb) return eb(Cb);
+if (fb === "criar_etapa") {
+jb.op = { op: fb, ref: Bb, nome: Ob, motivo: ib };
+jb.rotulo = "Nova etapa · " + z(Ob, 60);
+kb = { ref: Bb, tipo: "etapa", nome: Ob };
+} else {
+var Pb = f(_a.etapaId), Qb, Rb;
+if (za(Pb)) {
+if (!b(ab.refMeta, Pb) || ab.refMeta[Pb].tipo !== "etapa") return eb("a etapa " + Pb + " não foi criada ANTES nesta resposta");
+Qb = ab.refs[Pb]; jb.dependeDe.push(ab.refMeta[Pb].idx); Rb = "a nova etapa " + z(ab.refMeta[Pb].nome, 40);
+} else {
+if (!b(bb.ids.etapas, Pb)) return eb("etapa fora do contexto enviado à IA");
+if (!_(Za, Pb)) return eb("a etapa não existe mais");
+Qb = Pb; Rb = "a etapa " + (cb.num[Pb] || "") + " " + z(Ha(ab.orc, Pb), 40);
+}
+jb.op = { op: fb, ref: Bb, etapaId: Pb, nome: Ob, motivo: ib };
+jb.rotulo = "Nova subetapa em " + Rb + " · " + z(Ob, 50);
+kb = { ref: Bb, tipo: "subetapa", nome: Ob, etapaW: Qb };
+}
+jb.para = Ob; jb.deTexto = "—"; jb.paraTexto = Ob;
+break;
+case "renomear_etapa":
+case "renomear_subetapa":
+var Sb = fb === "renomear_etapa";
+sb = f(Sb ? _a.etapaId : _a.subEtapaId);
+if (za(sb)) return eb("renomear vale só para o que já existe");
+if (!b(Sb ? bb.ids.etapas : bb.ids.subs, sb)) return eb((Sb ? "etapa" : "subetapa") + " fora do contexto enviado à IA");
+if (Sb ? !_(Za, sb) : !aa(Za, sb)) return eb("a " + (Sb ? "etapa" : "subetapa") + " não existe mais");
+vb = rb((Sb ? "en:" : "sn:") + sb); if (vb) return eb(vb);
+wb = bb.v[(Sb ? "en:" : "sn:") + sb]; xb = y(_a.para, false);
+Cb = Z(xb, wb, db); if (Cb) return eb(Cb);
+if (xb === wb) return eb("já está assim — nada a mudar");
+jb.op = Sb ? { op: fb, etapaId: sb, para: xb, motivo: ib } : { op: fb, subEtapaId: sb, para: xb, motivo: ib };
+jb.chave = (Sb ? "en:" : "sn:") + sb; jb.de = wb; jb.para = xb; jb.deTexto = wb; jb.paraTexto = xb;
+jb.rotulo = (Sb ? "Nome da etapa " : "Nome da subetapa ") + (cb.num[sb] || "");
+if (Sb && ab.opts.obraComDiario) jb.nota = "o Portal do cliente ainda casa esta etapa pelo nome antigo até a próxima publicação";
+break;
+case "mover_item_para_subetapa":
+sb = f(_a.itemId);
+if (!b(bb.ids.itens, sb)) return eb("serviço fora do contexto enviado à IA");
+tb = $(Za, sb);
+if (!tb) return eb("o serviço não existe mais no orçamento");
+var Tb = f(_a.subEtapaId), Ub, Vb;
+if (za(Tb)) {
+if (!b(ab.refMeta, Tb) || ab.refMeta[Tb].tipo !== "subetapa") return eb("a subetapa " + Tb + " não foi criada ANTES nesta resposta");
+Ub = ab.refs[Tb]; jb.dependeDe.push(ab.refMeta[Tb].idx); Vb = "a nova subetapa " + z(ab.refMeta[Tb].nome, 40);
+} else {
+if (!b(bb.ids.subs, Tb)) return eb("subetapa fora do contexto enviado à IA");
+Ub = Tb; Vb = z(Ia(ab.orc, Tb), 40);
+}
+ub = aa(Za, Ub);
+if (!ub) return eb("a subetapa de destino não existe");
+if (ub.etapa.id !== tb.etapa.id) return eb("só dentro da mesma etapa — o serviço é da etapa " + (cb.num[tb.etapa.id] || "") + " e a subetapa é de outra");
+vb = rb("si:" + sb); if (vb) return eb(vb);
+wb = bb.v["si:" + sb];
+if (!za(Tb) && wb === Tb) return eb("o serviço já está nessa subetapa");
+jb.op = { op: fb, itemId: sb, subEtapaId: Tb, motivo: ib };
+jb.chave = "si:" + sb; jb.de = wb; jb.para = Tb;
+jb.rotulo = "Mover " + (cb.num[sb] || "") + " " + z(tb.it.descricao, 50);
+jb.deTexto = wb ? "em " + z(Ia(ab.orc, wb), 40) : "solto na etapa";
+jb.paraTexto = "para " + Vb;
+break;
+case "definir_duracao":
+case "definir_dependencia":
+case "marcar_marco":
+case "definir_equipes":
+sb = f(fb === "definir_equipes" ? _a.folhaId : _a.alvoId);
+if (!b(bb.ids.etapas, sb) && !b(bb.ids.folhas, sb)) return eb("fora do contexto enviado à IA");
+yb = ua(cb, sb); zb = cb.porId[sb];
+if (!yb) return eb("não existe no cronograma (subetapa sem serviços não tem prazo próprio)");
+var Wb = ka(ab.cron0, sb, yb, ab.orc);
+if (Wb) return eb(Wb);
+if (fb === "definir_equipes" && yb !== "folha") return eb("equipes são por subetapa (a da obra fica nos Parâmetros)");
+if (yb === "folha" && !Ab) return eb("subetapa só se edita no cronograma executivo — ligue \"Detalhar o prazo pelas subetapas\" e peça de novo");
+var Xb = (cb.num[sb] || "") + " " + z(zb.nome, 50);
+if (fb === "definir_duracao") {
+var Yb = O(_a.dias);
+if (Yb === null) return eb("dias não veio como número literal");
+if (!P(Yb, A.diasMin, A.diasMax)) return eb("dias fora da faixa (inteiro de " + A.diasMin + " a " + A.diasMax + ")");
+if (yb === "etapa" && Ab && zb.papel === "resumo") return eb("no cronograma executivo a duração desta etapa vem das subetapas — peça a mudança nas subetapas");
+if (bb.v["mk:" + sb] === true) return eb("é marco (duração zero) — tire a marca antes de dar duração");
+vb = rb("d:" + sb); if (vb) return eb(vb);
+wb = bb.v["d:" + sb];
+if (wb.v === Yb && wb.ag === "ia") return eb("já está assim — nada a mudar");
+if (wb.v != null && !wb.ag) { jb.marcadaPorPadrao = false; jb.motivoDesmarcada = "você definiu " + wb.v + " dia(s) — a IA não passa por cima sem você marcar"; }
+else if (wb.v != null && wb.ag === "exec") { jb.marcadaPorPadrao = false; jb.motivoDesmarcada = "a duração veio da produtividade SINAPI (aba Execução): " + wb.v + " dia(s)"; }
+var Zb = (yb === "folha" && zb.duracaoRede != null) ? zb.duracaoRede : zb.duracao;
+if (wb.v == null && Zb != null && Number(Zb) === Yb) return eb("já está assim — a estimativa já dá " + Yb + " dia(s); gravar igual só fixaria a duração, que hoje acompanha as quantidades");
+if (ab.opts.cronAlvo && ib && !ra(ab.cron0, yb, sb) && qa(ab.cron0) >= oa)
+jb.nota = "o motivo desta mudança não fica guardado no plano: limite de " + oa + " textos (a marca de que a IA definiu a duração fica)";
+jb.op = { op: fb, alvoId: sb, dias: Yb, motivo: ib };
+jb.chave = "d:" + sb; jb.de = wb; jb.para = Yb;
+jb.rotulo = "Duração · " + Xb;
+jb.deTexto = wb.v != null ? wb.v + " d (" + (Da[wb.ag || "usuario"] || wb.ag) + ")" : (Zb != null ? Zb + " d (estimado)" : "estimado");
+jb.paraTexto = Yb + " d";
+} else if (fb === "definir_dependencia") {
+if (!Array.isArray(_a.preds)) return eb("preds tem de ser uma lista de ids ([] = sem dependência)");
+if (_a.preds.length > A.predsMax) return eb("dependências demais numa mudança só");
+var _b = [], $b = {};
+for (var ac = 0; ac < _a.preds.length; ac++) {
+var bc = f(_a.preds[ac]);
+if (b($b, bc)) continue;
+$b[bc] = true;
+if (bc === sb) return eb("dependência de si mesma");
+var cc = cb.porId[bc];
+if (yb === "etapa") {
+if (!b(bb.ids.etapas, bc) || !cc || cc.tipo !== "etapa") return eb("predecessora fora do contexto ou que não é etapa (" + z(bc, 30) + ")");
+} else if (!b(bb.ids.folhas, bc) || !cc || ua(cb, bc) !== "folha" || cc.etapaId !== zb.etapaId) {
+return eb("subetapa só depende de subetapa da MESMA etapa (" + z(bc, 30) + ")");
+}
+_b.push(bc);
+}
+var dc = {}, ec = {};
+if (_a.lags != null) {
+if (typeof _a.lags !== "object" || Array.isArray(_a.lags)) return eb("lags em formato inválido");
+for (var fc in _a.lags) {
+if (!b(_a.lags, fc)) continue;
+if (_b.indexOf(fc) < 0) return eb("espera (lag) para quem não é predecessora");
+var gc = O(_a.lags[fc]);
+if (gc === null) return eb("espera (lag) não veio como número literal");
+if (!P(gc, -A.lagMax, A.lagMax)) return eb("espera fora da faixa (inteiro de −" + A.lagMax + " a " + A.lagMax + " dias)");
+dc[fc] = gc;
+}
+}
+if (_a.tipos != null) {
+if (typeof _a.tipos !== "object" || Array.isArray(_a.tipos)) return eb("tipos em formato inválido");
+for (var hc in _a.tipos) {
+if (!b(_a.tipos, hc)) continue;
+if (_b.indexOf(hc) < 0) return eb("tipo de elo para quem não é predecessora");
+var ic = String(_a.tipos[hc] == null ? "" : _a.tipos[hc]).toUpperCase();
+if (ic !== "II" && ic !== "TI") return eb("tipo de elo desconhecido (só \"TI\" ou \"II\")");
+if (ic === "II") { if (yb === "etapa") return eb("início-início (II) só entre subetapas"); ec[hc] = "II"; }
+}
+}
+vb = rb("p:" + sb); if (vb) return eb(vb);
+wb = bb.v["p:" + sb];
+xb = { preds: _b, lags: ga(dc), tipos: ga(ec) };
+if (na(wb) === na(xb)) return eb("já está assim — nada a mudar");
+if (wb.preds !== null) {
+var jc = yb === "etapa" ? ca(ab.cron0, "iaProv") : ca(ca(ab.cron0, "sub"), "iaProv");
+var kc = b(jc, "p:" + sb) ? jc["p:" + sb] : null;
+if (!kc || kc.v !== na(wb)) { jb.marcadaPorPadrao = false; jb.motivoDesmarcada = "você definiu o \"Depende de\" (" + Ea(wb, cb, yb) + ") — a IA não passa por cima sem você marcar"; }
+if (!kc && jb.marcadaPorPadrao === false && Fa(ab)) jb.motivoDesmarcada = "a origem desta ligação não ficou guardada no plano (pode ter sido a IA) — a IA não passa por cima sem você marcar";
+}
+if (ab.opts.cronAlvo && ib) jb.nota = "no plano fica só a marca de que a IA definiu esta ligação — a justificativa acima não é guardada";
+jb.op = { op: fb, alvoId: sb, preds: _b, lags: xb.lags, tipos: yb === "folha" ? xb.tipos : {}, motivo: ib };
+jb.chave = "p:" + sb; jb.de = wb; jb.para = xb;
+jb.rotulo = "Depende de · " + Xb;
+jb.deTexto = Ea(wb, cb, yb); jb.paraTexto = Ea(xb, cb, yb);
+} else if (fb === "marcar_marco") {
+if (yb === "etapa" && Ab && zb.papel === "resumo") return eb("no cronograma executivo a etapa com subetapas não vira marco — a duração dela vem das subetapas");
+vb = rb("mk:" + sb); if (vb) return eb(vb);
+if (bb.v["mk:" + sb] === true) return eb("já é marco");
+var lc = va(cb, sb);
+if (lc > 0) { jb.marcadaPorPadrao = false; jb.motivoDesmarcada = (yb === "etapa" ? "a etapa" : "a subetapa") + " tem " + lc + " serviço(s) — virar marco zera a duração dela"; }
+jb.op = { op: fb, alvoId: sb, motivo: ib };
+jb.chave = "mk:" + sb; jb.de = false; jb.para = true;
+jb.rotulo = "Marco · " + Xb; jb.deTexto = "não"; jb.paraTexto = "sim (duração zero)";
+} else {
+var mc = O(_a.n);
+if (mc === null) return eb("equipes não veio como número literal");
+if (!P(mc, A.equipesMin, A.equipesMax)) return eb("equipes fora da faixa (inteiro de " + A.equipesMin + " a " + A.equipesMax + ")");
+vb = rb("eq:" + sb); if (vb) return eb(vb);
+wb = bb.v["eq:" + sb];
+if (wb === mc) return eb("já está assim — nada a mudar");
+if (wb != null) {
+var nc = ca(ca(ab.cron0, "sub"), "iaProv"), oc = b(nc, "eq:" + sb) ? nc["eq:" + sb] : null;
+if (!oc || oc.v !== wb) { jb.marcadaPorPadrao = false; jb.motivoDesmarcada = "você definiu " + wb + " equipe(s) — a IA não passa por cima sem você marcar"; }
+if (!oc && jb.marcadaPorPadrao === false && Fa(ab)) jb.motivoDesmarcada = "a origem destas equipes não ficou guardada no plano (pode ter sido a IA) — a IA não passa por cima sem você marcar";
+}
+if (bb.v["d:" + sb] && bb.v["d:" + sb].v != null) jb.nota = "a duração digitada desta subetapa manda — mudar equipes não muda o prazo dela";
+if (ab.opts.cronAlvo && ib && !jb.nota) jb.nota = "no plano fica só a marca de que a IA definiu as equipes — a justificativa acima não é guardada";
+jb.op = { op: fb, folhaId: sb, n: mc, motivo: ib };
+jb.chave = "eq:" + sb; jb.de = wb; jb.para = mc;
+jb.rotulo = "Equipes · " + Xb; jb.deTexto = wb != null ? wb + " (você/IA)" : "da obra"; jb.paraTexto = String(mc);
+}
+break;
+case "alterar_texto":
+var pc = f(_a.campo);
+if (b(F, pc)) return eb(F[pc]);
+if (D.indexOf(pc) < 0) return eb("campo de texto fora da lista (" + z(pc, 30) + ")");
+vb = rb("t:" + pc); if (vb) return eb(vb);
+xb = y(_a.para, true); wb = bb.v["t:" + pc];
+if (!xb) return eb("texto vazio — para voltar ao padrão, apague o campo à mão");
+if (xb.length > A.texto) return eb("texto longo demais (" + xb.length + " caracteres; o teto é " + A.texto + ")");
+var qc = x(xb, wb, db);
+if (qc) return eb(qc);
+var rc = T(xb, wb, db);
+if (rc.length) return eb("número novo que você não escreveu (" + rc.slice(0, 4).join(", ") + ") — números, %, R$ e datas só entram se estiverem no texto atual ou no seu pedido");
+if (xb === wb) return eb("já está assim — nada a mudar");
+jb.op = { op: fb, campo: pc, para: xb, motivo: ib };
+jb.chave = "t:" + pc; jb.de = wb; jb.para = xb; jb.deTexto = wb; jb.paraTexto = xb;
+jb.rotulo = "Texto da proposta · " + E[pc];
+if (/\[preencher:/i.test(xb)) jb.nota = "tem marcador [preencher: …] — complete antes de enviar a proposta";
+break;
+case "alterar_memoria_calculo":
+sb = f(_a.itemId);
+if (!b(bb.ids.itens, sb)) return eb("serviço fora do contexto enviado à IA");
+tb = $(Za, sb);
+if (!tb) return eb("o serviço não existe mais no orçamento");
+vb = rb("m:" + sb); if (vb) return eb(vb);
+wb = bb.v["m:" + sb];
+if (!String(wb).trim()) return eb("o serviço não tem memória de cálculo — a memória nasce da conta (forma e medidas), não de texto livre");
+xb = y(_a.para, true);
+if (!xb) return eb("memória vazia");
+if (xb.length > A.memoria) return eb("memória longa demais (" + xb.length + " caracteres; o teto é " + A.memoria + ")");
+var sc = x(xb, wb, db);
+if (sc) return eb(sc);
+var tc = T(xb, wb, db);
+if (tc.length) return eb("número novo que você não escreveu (" + tc.slice(0, 4).join(", ") + ") — a memória só pode mudar a redação; a conta muda por alterar_quantidade");
+if (xb === wb) return eb("já está assim — nada a mudar");
+jb.op = { op: fb, itemId: sb, para: xb, motivo: ib };
+jb.chave = "m:" + sb; jb.de = wb; jb.para = xb; jb.deTexto = wb; jb.paraTexto = xb;
+jb.rotulo = "Memória de cálculo · " + (cb.num[sb] || "") + " " + z(tb.it.descricao, 50);
+break;
+}
+var uc;
+try { uc = Ba(Za, Za.cronograma, jb.op, ab.exec); } catch (vc) { uc = xa("falhou ao simular: " + String((vc && vc.message) || vc)); }
+if (!uc.ok) return eb(uc.erro);
+lb.forEach(function (vc) { if (jb.dependeDe.indexOf(vc) < 0) jb.dependeDe.push(vc); });
+jb.dependeDe.sort(function (vc, wc) { return vc - wc; });
+if (mb.length) {
+jb.nota = (jb.nota ? jb.nota + " · " : "") + mb.length + " mudança(s) de que esta dependia não entraram no diff (foram recusadas) — esta foi conferida SOZINHA, e sozinha ela vale";
+}
+if (jb.chave) ab.usadas[jb.chave] = true;
+if (kb) ab.refMeta[kb.ref] = { idx: $a, tipo: kb.tipo, nome: kb.nome };
+return { aceita: jb };
+}
+function Ha(Za, _a) { var $a = _(Za, _a); return $a ? String($a.etapa.nome || "") : ""; }
+function Ia(Za, _a) { var $a = aa(Za, _a); return $a ? String($a.sub.nome || "") : ""; }
+function Ja(Za) {
+if (!Za || typeof Za !== "object") return { op: "" };
+var _a = { op: z(Za.op, 40) };
+["itemId", "etapaId", "subEtapaId", "alvoId", "folhaId", "campo", "ref"].forEach(function ($a) { if (Za[$a] != null) _a[$a] = z(Za[$a], 60); });
+return _a;
+}
+function Ka(Za, _a) {
+var $a = {}, ab = {}, bb = true, cb = [];
+e(_a).forEach(function (db) { $a[db] = true; });
+e(Za).forEach(function (db) { ab[db.idx] = db; });
+while (bb) {
+bb = false;
+Object.keys($a).forEach(function (db) {
+var eb = ab[db];
+if (!eb) { delete $a[db]; bb = true; return; }
+if (e(eb.dependeDe).some(function (fb) { return !$a[fb]; })) { delete $a[db]; cb.push(Number(db)); bb = true; }
+});
+}
+return { marcados: Object.keys($a).map(Number).sort(function (db, eb) { return db - eb; }), desmarcadosPorPai: cb };
+}
+function La(Za) {
+var _a = e(Za), $a = Ka(_a, _a.map(function (bb) { return bb.idx; })), ab = {};
+$a.marcados.forEach(function (bb) { ab[bb] = true; });
+return {
+aplicar: _a.filter(function (bb) { return ab[bb.idx]; }).sort(function (bb, cb) { return bb.idx - cb.idx; }),
+removidas: _a.filter(function (bb) { return !ab[bb.idx]; })
+};
+}
+function Ma(Za) {
+var _a = [];
+if (Za && Za.op === "criar_subetapa" && za(Za.etapaId)) _a.push(Za.etapaId);
+if (Za && Za.op === "mover_item_para_subetapa" && za(Za.subEtapaId)) _a.push(Za.subEtapaId);
+return _a;
+}
+function Na(Za, _a, $a, ab) {
+var bb = { refs: {}, ordemFeita: {}, cic: null, registrar: null, rotulo: "", plano: !!ab.cronAlvo };
+var cb = 0, db = [];
+bb.registrar = function (eb) { if (ab.ed) { eb.r = bb.rotulo; ab.ed.inversos.push(eb); } };
+$a.forEach(function (eb) {
+var fb = eb.op, gb = z(eb.rotulo, 90);
+function hb(mb) { db.push({ idx: eb.idx, rotulo: gb, motivo: mb }); }
+if (!fb) return hb("mudança sem conteúdo");
+if (ab.travado && eb.grupo !== "cronograma") return hb("orçamento aprovado — a planilha e os textos só mudam numa revisão");
+if (ab.travado && eb.grupo === "cronograma" && !ab.cronAlvo) return hb("orçamento aprovado — o cronograma dele só muda no plano da obra ou numa revisão");
+var ib = Ma(fb).filter(function (mb) { return !b(bb.refs, mb); });
+if (ib.length) return hb("depende de " + ib.join(", ") + ", que não foi aplicada");
+if (ab.conferirDe && eb.chave) {
+var jb = sa(Za, _a, eb.chave);
+if (c(jb) !== c(eb.de)) return hb("mudou depois do pedido (alguém editou enquanto você conferia) — peça de novo");
+}
+bb.rotulo = gb;
+var kb = ab.ed ? ab.ed.inversos.length : 0, lb;
+try { lb = Ba(Za, _a, fb, bb); } catch (mb) { lb = xa("falhou: " + String((mb && mb.message) || mb)); }
+if (!lb.ok) { if (ab.ed) ab.ed.inversos.length = kb; return hb(lb.erro); }
+cb++;
+});
+return { n: cb, naoAplicadas: db, refs: bb.refs };
+}
+function Oa(Za) {
+var _a = { totalProposta: null, totalOpcional: null, totalComOpcionais: null, prazoDiasUteis: null, termino: null };
+try {
+var $a = d(Za);
+if (i() && i().blocosParaModelo) {
+var ab = i().blocosParaModelo($a);
+_a.totalProposta = ab.total;
+_a.totalOpcional = ab.totalOpcional;
+_a.totalComOpcionais = ab.totalComOpcionais;
+} else {
+var bb = g().totais($a);
+_a.totalProposta = bb.precoObrigatorio != null ? bb.precoObrigatorio : bb.precoVenda;
+_a.totalOpcional = j(bb.precoOpcional);
+_a.totalComOpcionais = bb.precoVenda;
+}
+} catch (db) { _a.totalProposta = null; }
+try {
+var cb = h().estimar(d(Za));
+_a.prazoDiasUteis = cb.totalDias;
+_a.termino = h()._ch ? h()._ch(cb.dataFim) : null;
+} catch (db) { _a.prazoDiasUteis = null; }
+return _a;
+}
+function Pa(Za) { return { ok: false, motivo: Za }; }
+function Qa(Za, _a, $a) {
+var ab = ca(Za, "duracoes"), bb = ca(Za, $a === "etapa" ? "duracoesAgente" : "agente"), cb = ca(Za, "predecessoras");
+if (b(ab, _a) && bb[_a] !== "exec" && bb[_a] !== "subetapas") return "duração";
+if (ca(Za, "marcos")[_a] === true) return "marco";
+if (b(cb, _a) || b(ca(Za, "lags"), _a) || b(ca(Za, "tipos"), _a)) return "\"Depende de\"";
+if ($a === "folha" && b(ca(Za, "equipes"), _a)) return "equipes";
+for (var db in cb) {
+if (b(cb, db) && Array.isArray(cb[db]) && cb[db].indexOf(_a) >= 0) return ($a === "etapa" ? "etapa" : "subetapa") + " que depende dela";
+}
+return "";
+}
+function Ra(Za, _a, $a, ab) {
+var bb = g(), cb, db, eb, fb;
+ab = ab || {};
+switch ($a.t) {
+case "qtd":
+cb = $(Za, $a.itemId);
+if (!cb) return Pa("o serviço foi removido depois");
+var gb = { q: j(cb.it.quantidade), p: !!cb.it.qtdPendente, m: String(cb.it.memoriaCalculo || "") };
+if (gb.q === j($a.antes.q) && gb.p === !!$a.antes.p && gb.m === String($a.antes.m || "")) return { ok: true, silencioso: true };
+if (gb.q !== j($a.para.q) || gb.m !== String($a.para.m || "")) return Pa("a quantidade foi mudada depois (agora " + m(gb.q) + ")");
+fb = bb.restaurarQuantidade(Za, cb.etapa.id, cb.it.id, $a.antes);
+return fb && fb.ok ? { ok: true } : Pa((fb && fb.travado && fb.erro) ? "a quantidade está travada de novo (item da planilha do órgão, modo licitação) — ficou " + m(j(cb.it.quantidade)) : "não consegui voltar a quantidade");
+case "criarEtapa":
+cb = _(Za, $a.etapaId);
+if (!cb) return { ok: true, silencioso: true };
+if (String(cb.etapa.nome || "") !== String($a.nome || "")) return Pa("a etapa criada foi renomeada depois");
+if (e(cb.etapa.itens).length) return Pa("a etapa criada tem " + e(cb.etapa.itens).length + " serviço(s) agora");
+if (e(cb.etapa.subetapas).length) return Pa("a etapa criada tem subetapa(s) agora");
+var hb = Qa(_a, $a.etapaId, "etapa");
+if (hb) return Pa("a etapa criada tem " + hb + " no cronograma, definido depois — apague a etapa à mão se quiser");
+bb.removerEtapa(Za, $a.etapaId);
+if ($a.codigos) {
+var ib = bb.restaurarCodigosEtapas(Za, $a.codigos);
+if (!ib || !ib.ok) return Pa("a etapa criada foi removida, mas os códigos das outras etapas ficaram renumerados (1.0, 2.0…) — a lista de etapas mudou depois");
+}
+return { ok: true };
+case "criarSub":
+db = aa(Za, $a.subId);
+if (!db) return { ok: true, silencioso: true };
+if (String(db.sub.nome || "") !== String($a.nome || "")) return Pa("a subetapa criada foi renomeada depois");
+var jb = e(db.etapa.itens).filter(function (Cb) { return Cb.subEtapaId === $a.subId; }).length;
+if (jb) return Pa("a subetapa criada tem " + jb + " serviço(s) agora");
+var kb = Qa(ca(_a, "sub"), $a.subId, "folha");
+if (kb) return Pa("a subetapa criada tem " + kb + " no cronograma, definido depois — apague a subetapa à mão se quiser");
+bb.removerSubEtapa(Za, db.etapa.id, $a.subId);
+return { ok: true };
+case "nomeEtapa":
+case "nomeSub":
+var lb = $a.t === "nomeEtapa";
+if (lb) { cb = _(Za, $a.etapaId); if (!cb) return Pa("a etapa foi removida depois"); fb = cb.etapa; }
+else { db = aa(Za, $a.subId); if (!db) return Pa("a subetapa foi removida depois"); fb = db.sub; }
+if (String(fb.nome || "") === String($a.antes)) return { ok: true, silencioso: true };
+if (String(fb.nome || "") !== String($a.para)) return Pa("o nome foi mudado depois (agora \"" + z(fb.nome, 40) + "\")");
+if (lb) bb.renomearEtapa(Za, $a.etapaId, $a.antes); else bb.renomearSubEtapa(Za, db.etapa.id, $a.subId, $a.antes);
+return String(fb.nome || "") === String($a.antes) ? { ok: true } : Pa("não consegui voltar o nome");
+case "mover":
+cb = $(Za, $a.itemId);
+if (!cb) return Pa("o serviço foi removido depois");
+var mb = ba(cb);
+if (mb === $a.de) return { ok: true, silencioso: true };
+if (mb !== $a.para) return Pa("o serviço foi movido de novo depois");
+if ($a.de && !aa(Za, $a.de)) return Pa("a subetapa de origem não existe mais");
+bb.moverItemParaSub(Za, cb.etapa.id, cb.it.id, $a.de);
+return ba(cb) === $a.de ? { ok: true } : Pa("não consegui devolver o serviço");
+case "ordem":
+cb = _(Za, $a.etapaId);
+if (!cb) return { ok: true, silencioso: true };
+var nb = e(cb.etapa.itens), ob = nb.length === e($a.ids).length;
+if (ob && nb.map(function (Cb) { return Cb.id; }).join("|") === e($a.ids).join("|")) return { ok: true, silencioso: true };
+if (ab.ordemMudou) return Pa("a ordem dos serviços da etapa foi mudada depois — ficou como você deixou");
+var pb = ob && nb.every(function (Cb) { return String(Cb.subEtapaId || "") === String(b($a.subs, Cb.id) ? $a.subs[Cb.id] : ""); });
+if (!pb) return Pa("a ordem dos serviços da etapa não foi restaurada (a etapa mudou depois)");
+fb = bb.reordenarItens(Za, $a.etapaId, $a.ids);
+if (!fb || !fb.ok) return Pa("a ordem dos serviços da etapa não foi restaurada (" + ((fb && fb.erro) || "") + ")");
+if (e(cb.etapa.itens).map(function (Cb) { return Cb.id; }).join("|") !== e($a.ids).join("|")) {
+return Pa("a etapa estava fora da ordem padrão (serviço solto entre as subetapas) — a posição dos serviços não voltou exatamente; confira a ordem");
+}
+return { ok: true, silencioso: true };
+case "texto":
+var qb = (Za.comercial && typeof Za.comercial === "object") ? Za.comercial : null;
+var rb = qb && b(qb, $a.campo) ? qb[$a.campo] : undefined;
+if (b($a.antes, "v") ? rb === $a.antes.v : rb === undefined) return { ok: true, silencioso: true };
+if (String(rb == null ? "" : rb) !== String($a.para)) return Pa("o texto foi editado depois");
+fa(qb, $a.campo, $a.antes);
+return { ok: true };
+case "mem":
+cb = $(Za, $a.itemId);
+if (!cb) return Pa("o serviço foi removido depois");
+var sb = String(cb.it.memoriaCalculo || "");
+if (sb === String(b($a.antes, "v") ? $a.antes.v : "")) return { ok: true, silencioso: true };
+if (sb !== String($a.para)) return Pa("a memória foi editada depois");
+bb.definirMemoriaTexto(Za, cb.etapa.id, cb.it.id, b($a.antes, "v") ? $a.antes.v : "");
+return { ok: true };
+case "dur":
+eb = $a.nivel === "etapa" ? _a : ca(_a, "sub");
+var tb = ca(eb, "duracoes"), ub = ca(eb, $a.nivel === "etapa" ? "duracoesAgente" : "agente");
+if (!(j(tb[$a.id]) === j($a.para) && ub[$a.id] === "ia")) {
+var vb = b($a.antes.v, "v") ? (b(tb, $a.id) && c(tb[$a.id]) === c($a.antes.v.v)) : !b(tb, $a.id);
+return vb ? { ok: true, silencioso: true } : Pa("a duração foi mudada depois");
+}
+var wb = $a.nivel === "etapa" ? _a : da(_a, "sub");
+fa(da(wb, "duracoes"), $a.id, $a.antes.v);
+fa(da(wb, $a.nivel === "etapa" ? "duracoesAgente" : "agente"), $a.id, $a.antes.ag);
+fa(da(wb, "iaMotivos"), $a.id, $a.antes.m);
+return { ok: true };
+case "dep":
+eb = $a.nivel === "etapa" ? _a : ca(_a, "sub");
+if (na(ma(eb, $a.id)) !== $a.para) return Pa("o \"Depende de\" foi mudado depois");
+var xb = $a.nivel === "etapa" ? _a : da(_a, "sub");
+fa(da(xb, "predecessoras"), $a.id, $a.antes.p);
+fa(da(xb, "lags"), $a.id, $a.antes.l);
+if ($a.nivel === "folha") fa(da(xb, "tipos"), $a.id, $a.antes.t);
+fa(da(xb, "iaProv"), "p:" + $a.id, $a.antes.prov);
+return { ok: true };
+case "marco":
+eb = $a.nivel === "etapa" ? _a : ca(_a, "sub");
+var yb = ca(eb, "marcos");
+if (yb[$a.id] !== true) return { ok: true, silencioso: true };
+fa(da($a.nivel === "etapa" ? _a : da(_a, "sub"), "marcos"), $a.id, $a.antes);
+return { ok: true };
+case "eq":
+var zb = ca(ca(_a, "sub"), "equipes");
+if (j(zb[$a.id]) !== j($a.para)) {
+var Ab = b($a.antes.v, "v") ? (b(zb, $a.id) && c(zb[$a.id]) === c($a.antes.v.v)) : !b(zb, $a.id);
+return Ab ? { ok: true, silencioso: true } : Pa("as equipes foram mudadas depois");
+}
+var Bb = da(_a, "sub");
+fa(da(Bb, "equipes"), $a.id, $a.antes.v);
+fa(da(Bb, "iaProv"), "eq:" + $a.id, $a.antes.prov);
+return { ok: true };
+}
+return Pa("mudança que este app não sabe desfazer");
+}
+var Sa = { qtd: "planilha", criarEtapa: "planilha", criarSub: "planilha", nomeEtapa: "planilha", nomeSub: "planilha",
+mover: "planilha", ordem: "planilha", texto: "documentos", mem: "documentos",
+dur: "cronograma", dep: "cronograma", marco: "cronograma", eq: "cronograma" };
+function Ta(Za, _a) {
+Za.iaHistorico = e(Za.iaHistorico).concat([_a]).slice(-A.historico);
+}
+var Ua = {};
+("servico servicos etapa etapas subetapa subetapas todos todas prazo prazos duracao duracoes quantidade quantidades " +
+"alterar altere mudar mude trocar troque colocar coloque ajustar ajuste semana semanas texto textos proposta " +
+"planilha cronograma depois antes dentro junto sobre entre geral gerais itens renomear renomeie memoria calculo " +
+"execucao executar fazer favor criar crie separar separe dividir divida mover coloca deixar deixe nomes aumentar " +
+"diminuir reduzir incluir inclua cada outra outro outras outros").split(" ").forEach(function (Za) { Ua[Za] = 1; });
+function Va(Za) { return Za.length > 5 && Za.charAt(Za.length - 1) === "s" ? Za.slice(0, -1) : Za; }
+function Wa(Za) {
+return k(Za).split(/[^a-z0-9]+/).filter(function (_a) { return _a.length >= 5 && !b(Ua, _a); }).map(Va);
+}
+function Xa(Za, _a) {
+var $a = k(_a), ab = e(Za && Za.etapas), bb = {};
+function cb(fb) { if (fb >= 0 && fb < ab.length) bb[fb] = true; }
+$a.replace(/\betapas?\s+((?:\d+\s*(?:,|e|a|ate)?\s*)+)/g, function (fb, gb) {
+gb = gb.replace(/(\d+)\s*(?:a|ate)\s*(\d+)/g, function (hb, ib, jb) {
+var kb = parseInt(ib, 10), lb = parseInt(jb, 10);
+if (lb >= kb && lb - kb <= 200) for (var mb = kb; mb <= lb; mb++) cb(mb - 1);
+return " ";
+});
+gb.replace(/\d+/g, function (hb) { cb(parseInt(hb, 10) - 1); return hb; });
+return fb;
+});
+$a.replace(/(^|[^\d.,])(\d+)\.(\d+|g)(?![\d,])/g, function (fb, gb, hb) { cb(parseInt(hb, 10) - 1); return fb; });
+var db = {};
+Wa(_a).forEach(function (fb) { db[fb] = true; });
+ab.forEach(function (fb, gb) {
+if (bb[gb] || !fb) return;
+var hb = k(fb.nome);
+if (hb.length >= 4 && $a.indexOf(hb) >= 0) { bb[gb] = true; return; }
+var ib = [fb.nome];
+e(fb.subetapas).forEach(function (kb) { if (kb) ib.push(kb.nome); });
+e(fb.itens).forEach(function (kb) { if (kb) ib.push(kb.descricao); });
+for (var jb = 0; jb < ib.length; jb++) {
+if (Wa(ib[jb]).some(function (kb) { return b(db, kb); })) { bb[gb] = true; return; }
+}
+});
+var eb = [];
+ab.forEach(function (fb, gb) { if (bb[gb] && fb) eb.push(fb.id); });
+return eb.length ? eb : null;
+}
+var Ya = {
+TETOS: A,
+CATALOGO: G,
+CAMPOS_TEXTO: D,
+ROTULO_CAMPO: E,
+FORA: I,
+AVISO_PRIVACIDADE: B,
+PEDIDO_REFINAR: C,
+contexto: function (Za, _a, $a, ab) {
+ab = ab || {};
+var bb = !!ab.memoria;
+if (_a === "memoria") { _a = "documentos"; bb = true; }
+if (!b(Ca, _a)) return { ok: false, erro: "alvo desconhecido (" + z(_a, 30) + ")" };
+if (!Za || !Array.isArray(Za.etapas)) return { ok: false, erro: "orçamento inválido" };
+var cb = y($a, true);
+if (!cb) return { ok: false, erro: "escreva o que você quer mudar" };
+if (cb.length > A.pedidoCaracteres) return { ok: false, erro: "pedido longo demais (" + cb.length + " caracteres; o teto é " + A.pedidoCaracteres + ") — divida em pedidos menores" };
+var db = ja(Za, ab.cronAlvo || Za.cronograma || {});
+var eb = ia(Za, db === Za.cronograma ? null : db);
+var fb = ta(eb, _a === "cronograma");
+var gb = null, hb = "todas";
+if (Array.isArray(ab.etapaIds) && ab.etapaIds.length) { gb = ab.etapaIds.slice(); hb = "escolhidas"; }
+else { gb = Xa(Za, cb); if (gb) hb = "citadas no pedido"; }
+var ib = {};
+e(gb).forEach(function (ub) { ib[ub] = true; });
+function jb(ub) { return !gb || b(ib, ub); }
+var kb = { v: {}, ids: { etapas: {}, subs: {}, itens: {}, folhas: {} }, alvo: _a, memoria: bb, pedido: cb,
+orcId: Za.id || null, atualizadoEm: Za.atualizadoEm || null, reqId: ab.reqId || null, cronAlvo: !!ab.cronAlvo };
+function lb(ub) { kb.v[ub] = sa(Za, db, ub); }
+var mb = {}, nb = null;
+if (_a === "planilha") {
+mb.etapas = e(Za.etapas).map(function (ub, vb) {
+kb.ids.etapas[ub.id] = 1; lb("en:" + ub.id);
+var wb = { id: ub.id, num: String(vb + 1), nome: z(ub.nome, A.nome) };
+if (!jb(ub.id)) return wb;
+var xb = e(ub.subetapas).filter(function (yb) { return yb && yb.id != null; });
+if (xb.length) wb.subetapas = xb.map(function (yb) {
+kb.ids.subs[yb.id] = 1; lb("sn:" + yb.id);
+return { id: yb.id, num: fb.num[yb.id] || "", nome: z(yb.nome, A.nome) };
+});
+wb.itens = e(ub.itens).filter(function (yb) { return yb && yb.id != null; }).map(function (yb) {
+kb.ids.itens[yb.id] = 1; lb("q:" + yb.id); lb("si:" + yb.id);
+var zb = { id: yb.id, num: fb.num[yb.id] || "", descricao: z(yb.descricao, A.descricaoContexto), unidade: String(yb.unidade || ""), quantidade: j(yb.quantidade) };
+var Ab = ba({ etapa: ub, it: yb });
+if (Ab) zb.subEtapaId = Ab;
+return zb;
+});
+return wb;
+});
+var ob = g().FORMAS_MEMORIA || {};
+nb = Object.keys(ob).map(function (ub) {
+return { forma: ub, unidade: ob[ub].unidade, campos: e(ob[ub].campos).map(function (vb) { return vb.padrao != null ? { id: vb.id, padrao: vb.padrao } : { id: vb.id }; }) };
+});
+} else if (_a === "cronograma") {
+var pb = ha(db);
+mb.rede = [];
+fb.nos.forEach(function (ub) {
+var vb = ub.tipo === "subetapa" || ub.tipo === "soltos";
+if (ub.tipo !== "etapa" && !(vb && pb && jb(ub.etapaId))) return;
+(vb ? kb.ids.folhas : kb.ids.etapas)[ub.id] = 1;
+(vb ? ["d:", "p:", "mk:", "eq:"] : ["d:", "p:", "mk:"]).forEach(function (zb) { lb(zb + ub.id); });
+var wb = { id: ub.id, num: ub.numero, nome: z(ub.nome, A.nome), tipo: vb ? "folha" : "etapa" };
+if (vb) wb.etapaId = ub.etapaId;
+var xb = vb && ub.duracaoRede != null ? ub.duracaoRede : ub.duracao;
+if (xb != null) wb.duracao = xb;
+wb.preds = e(ub.preds).slice();
+if (ub.marco) wb.marco = true;
+var yb = kb.v["d:" + ub.id] && kb.v["d:" + ub.id].ag;
+if (yb === "ia" || yb === "exec") wb.agente = yb;
+if (vb && ub.equipes != null) wb.equipes = ub.equipes;
+mb.rede.push(wb);
+});
+} else {
+mb.textos = {};
+D.forEach(function (ub) {
+if (g().textoComercial(Za, ub).length > A.textoContexto) return;
+lb("t:" + ub); mb.textos[ub] = kb.v["t:" + ub];
+});
+if (bb) {
+mb.etapas = [];
+e(Za.etapas).forEach(function (ub, vb) {
+if (!jb(ub.id)) return;
+var wb = e(ub.itens).filter(function (xb) {
+var yb = String((xb && xb.memoriaCalculo) || "");
+return xb && xb.id != null && yb.trim() && yb.length <= A.memoriaContexto;
+});
+if (!wb.length) return;
+mb.etapas.push({ id: ub.id, num: String(vb + 1), nome: z(ub.nome, A.nome), itens: wb.map(function (xb) {
+kb.ids.itens[xb.id] = 1; lb("m:" + xb.id);
+return { id: xb.id, num: fb.num[xb.id] || "", descricao: z(xb.descricao, A.descricaoContexto),
+unidade: String(xb.unidade || ""), quantidade: j(xb.quantidade), memoria: String(xb.memoriaCalculo) };
+}) });
+});
+}
+}
+var qb = G.filter(function (ub) {
+return ub.grupo === _a && (ub.op !== "alterar_memoria_calculo" || bb);
+}).map(function (ub) { return { op: ub.op, campos: ub.campos.slice(), regra: ub.regra || "" }; });
+var rb = { pedido: cb, alvo: _a, catalogo: qb.map(function (ub) { return ub.op; }), contexto: mb };
+if (nb) rb.formas = nb;
+if (typeof ab.reqId === "string" && /^[\w.:\-]{1,64}$/.test(ab.reqId)) rb.reqId = ab.reqId;
+var sb = c(mb).length, tb = p(c(rb));
+if (sb > A.contextoCaracteres || tb > A.corpoBytes) {
+return { ok: false, erro: "pedido grande demais — escolha as etapas (o contexto tem " + sb + " caracteres; o teto é " + A.contextoCaracteres + ")",
+tamanho: sb, bytes: tb, teto: A.contextoCaracteres, filtro: { etapaIds: gb, porque: hb } };
+}
+return { ok: true, alvo: _a, corpo: rb, contexto: mb, snapshot: kb, catalogo: qb, formas: nb,
+tamanho: sb, bytes: tb, filtro: { etapaIds: gb, porque: hb }, aviso: B };
+},
+validar: function (Za, _a, $a, ab) {
+ab = ab || {};
+var bb = { aceitas: [], recusadas: [], efeito: null, avisos: [], dependencias: {}, travado: false };
+var cb = Array.isArray(_a) ? _a : [];
+function db(ib) {
+cb.forEach(function (jb, kb) { bb.recusadas.push({ idx: kb, op: Ja(jb), motivo: ib }); });
+return bb;
+}
+if (!Za || !Array.isArray(Za.etapas)) { bb.erro = "orçamento inválido"; return db("orçamento inválido"); }
+var eb = $a;
+if (!eb || typeof eb !== "object" || !eb.v || !eb.ids) return db("sem o retrato do pedido — a resposta não tem com o que ser comparada; peça de novo");
+if (eb.orcId && Za.id && eb.orcId !== Za.id) return db("a resposta é de outro orçamento");
+if (!!eb.cronAlvo !== !!ab.cronAlvo) return db("o pedido foi feito sobre " + (eb.cronAlvo ? "o plano da obra" : "o orçamento") + " e a resposta chegou para o outro — peça de novo");
+var fb = ja(Za, ab.cronAlvo || Za.cronograma || {});
+var gb = d(Za);
+gb.cronograma = d(fb);
+var hb = { S: eb, orc: Za, cron0: fb, opts: ab, pedido: String(eb.pedido || ""), usadas: {}, refs: {}, refMeta: {}, aceitasIdx: {},
+info: ta(ia(Za, fb === Za.cronograma ? null : fb), eb.alvo === "cronograma") };
+hb.exec = { refs: hb.refs, ordemFeita: {}, cic: null, registrar: null };
+cb.forEach(function (ib, jb) {
+if (jb >= A.opsPorResposta) { bb.recusadas.push({ idx: jb, op: Ja(ib), motivo: "a resposta passou de " + A.opsPorResposta + " mudanças — peça menos coisa por vez" }); return; }
+var kb;
+try { kb = Ga(gb, ib, jb, hb); } catch (lb) { kb = { recusa: "não consegui conferir esta mudança (" + String((lb && lb.message) || lb) + ")" }; }
+if (kb.recusa) { bb.recusadas.push({ idx: jb, op: Ja(ib), motivo: kb.recusa }); return; }
+bb.aceitas.push(kb.aceita);
+hb.aceitasIdx[jb] = true;
+if (kb.aceita.dependeDe.length) bb.dependencias[jb] = kb.aceita.dependeDe.slice();
+});
+bb.travado = !!(g().travadoPorAprovacao && g().travadoPorAprovacao(Za));
+if (bb.travado && !ab.cronAlvo) bb.avisos.push("Orçamento aprovado: nada disto grava nele — use [Criar revisão e aplicar nela].");
+if (ab.cronAlvo) bb.avisos.push("As mudanças vão para o PLANO DE EXECUÇÃO da obra — a proposta aprovada não muda.");
+if (bb.aceitas.some(function (ib) { return ib.op.op === "mover_item_para_subetapa"; })) {
+bb.avisos.push("Mover serviço para subetapa renumera a planilha (ex.: 2.3 passa a 2.1.1) — confira documentos já enviados com a numeração antiga.");
+}
+bb.efeito = this.efeito(Za, bb.aceitas.filter(function (ib) { return ib.marcadaPorPadrao; }), ab);
+return bb;
+},
+efeito: function (Za, _a, $a) {
+$a = $a || {};
+var ab = Oa(ia(Za, $a.cronAlvo || null));
+var bb = d(Za);
+bb.cronograma = d(ja(Za, $a.cronAlvo || Za.cronograma || {}));
+var cb = La(_a), db = { inversos: [] };
+var eb = Na(bb, bb.cronograma, cb.aplicar, { ed: db, conferirDe: false, travado: false, cronAlvo: !!$a.cronAlvo });
+return { antes: ab, depois: Oa(bb), n: eb.n, naoAplicadas: eb.naoAplicadas, desfazerBytes: c(db).length + 400,
+tetoDesfazer: A.desfazerBytes };
+},
+aplicar: function (Za, _a, $a, ab) {
+ab = ab || {}; $a = $a || {};
+var bb = { n: 0, naoAplicadas: [], iaEdicao: null, semDesfazer: null, ids: {}, bytes: 0 };
+if (!Za || !Array.isArray(Za.etapas)) { bb.erro = "orçamento inválido"; return bb; }
+if (ab.cronAlvo && !ab.destinoDesfazer) {
+bb.erro = "a edição no plano da obra precisa do registro do plano para guardar o desfazer — nada foi aplicado";
+return bb;
+}
+var cb = !!(g().travadoPorAprovacao && g().travadoPorAprovacao(Za));
+var db = La(_a);
+db.removidas.forEach(function (jb) { bb.naoAplicadas.push({ idx: jb.idx, rotulo: z(jb.rotulo, 90), motivo: "ficou de fora junto com a mudança de que ela depende (essa está desmarcada) — marque aquela de volta para esta entrar" }); });
+if (cb && !ab.cronAlvo) {
+db.aplicar.forEach(function (jb) {
+bb.naoAplicadas.push({ idx: jb.idx, rotulo: z(jb.rotulo, 90), motivo: jb.grupo === "cronograma" ?
+"orçamento aprovado — o cronograma dele só muda no plano da obra ou numa revisão" : "orçamento aprovado — a planilha e os textos só mudam numa revisão" });
+});
+return bb;
+}
+var eb = ab.cronAlvo || null;
+if (!eb) {
+if (db.aplicar.some(function (jb) { return jb.grupo === "cronograma"; }) && (!Za.cronograma || typeof Za.cronograma !== "object")) Za.cronograma = {};
+eb = Za.cronograma || {};
+}
+var fb = ab.destinoDesfazer || Za, gb = fb.iaEdicao;
+var hb = { v: 1, em: $a.em || l(), por: z($a.por, 120), pedido: z($a.pedido, A.pedidoHistorico),
+alvo: String($a.alvo || ""), destino: ab.cronAlvo ? "plano" : "orcamento", inversos: [] };
+fb.iaEdicao = hb;
+if (db.aplicar.some(function (jb) { return jb.grupo === "cronograma"; }) && h() && typeof h().prepararEdicao === "function") h().prepararEdicao(eb, { orc: Za });
+var ib = Na(Za, eb, db.aplicar, { ed: hb, conferirDe: true, travado: cb, cronAlvo: !!ab.cronAlvo });
+hb.inversos.forEach(function (jb) {
+if (jb.t !== "ordem") return;
+var kb = _(Za, jb.etapaId);
+jb.depois = kb ? e(kb.etapa.itens).map(function (lb) { return lb.id; }) : null;
+});
+bb.n = ib.n; bb.naoAplicadas = bb.naoAplicadas.concat(ib.naoAplicadas); bb.ids = ib.refs;
+bb.bytes = c(hb).length;
+if (!ib.n) {
+if (gb) fb.iaEdicao = gb; else delete fb.iaEdicao;
+return bb;
+}
+if (bb.bytes > A.desfazerBytes) {
+delete fb.iaEdicao;
+bb.semDesfazer = "esta edição passa do teto do desfazer (" + o(bb.bytes) + " KB; o teto é " + o(A.desfazerBytes) + " KB) — foi aplicada SEM o botão Desfazer.";
+} else bb.iaEdicao = hb;
+Ta(fb, { em: hb.em, por: hb.por, pedido: hb.pedido, alvo: hb.alvo, acao: "aplicar", n: ib.n,
+naoAplicadas: bb.naoAplicadas.length, desfazer: !bb.semDesfazer });
+return bb;
+},
+desfazer: function (Za, _a) {
+_a = _a || {};
+var $a = { revertidas: 0, naoRevertidas: [] };
+if (_a.cronAlvo && !_a.destinoDesfazer) { $a.erro = "o desfazer do plano da obra precisa do registro do plano — nada foi desfeito"; return $a; }
+var ab = _a.destinoDesfazer || Za, bb = ab && ab.iaEdicao;
+if (!bb || !Array.isArray(bb.inversos)) { $a.erro = "não há edição da IA para desfazer"; return $a; }
+if (bb.destino === "plano" && !_a.cronAlvo) { $a.erro = "esta edição foi no plano de execução da obra — abra o cronograma da obra para desfazer"; return $a; }
+if (bb.destino !== "plano" && g().travadoPorAprovacao && g().travadoPorAprovacao(Za)) {
+$a.erro = "o orçamento foi aprovado depois da edição da IA — o aprovado não se desfaz; crie uma revisão";
+return $a;
+}
+var cb = _a.cronAlvo || Za.cronograma || {};
+var db = {};
+bb.inversos.forEach(function (hb, ib) {
+if (hb.t !== "ordem" || !Array.isArray(hb.depois)) return;
+var jb = _(Za, hb.etapaId);
+if (jb && e(jb.etapa.itens).map(function (kb) { return kb.id; }).join("|") !== hb.depois.join("|")) db[ib] = true;
+});
+for (var eb = bb.inversos.length - 1; eb >= 0; eb--) {
+var fb = bb.inversos[eb], gb;
+if (bb.destino === "plano" && Sa[fb.t] !== "cronograma") { $a.naoRevertidas.push({ rotulo: fb.r || "", motivo: "fora do plano da obra" }); continue; }
+try { gb = Ra(Za, cb, fb, { ordemMudou: !!db[eb] }); } catch (hb) { gb = Pa("falhou: " + String((hb && hb.message) || hb)); }
+if (gb.ok) { if (!gb.silencioso) $a.revertidas++; }
+else $a.naoRevertidas.push({ rotulo: fb.r || "", motivo: gb.motivo });
+}
+delete ab.iaEdicao;
+Ta(ab, { em: l(), por: z(_a.por, 120), pedido: bb.pedido, alvo: bb.alvo, acao: "desfazer",
+n: $a.revertidas, naoRevertidas: $a.naoRevertidas.length });
+return $a;
+},
+limparDesfazer: function (Za) {
+if (Za && Za.iaEdicao) { delete Za.iaEdicao; return true; }
+return false;
+},
+fechoDesmarcar: Ka,
+deCronogramaAntigo: function (Za, _a) {
+var $a = _a || {}, ab = e($a.etapaIds), bb = e(Za && Za.etapas);
+var cb = { ops: [], descartadas: [], snapshot: $a.snapshot || null };
+if (Za && Za.ok === false) { cb.erro = String(Za.error || Za.erro || "a IA não respondeu"); return cb; }
+var db = {};
+bb.forEach(function (eb) { if (eb && typeof eb.i === "number") db[eb.i] = (db[eb.i] || 0) + 1; });
+bb.forEach(function (eb, fb) {
+var gb = eb ? eb.i : undefined;
+if (typeof gb !== "number" || !isFinite(gb) || Math.floor(gb) !== gb || gb < 0 || gb >= ab.length) {
+cb.descartadas.push({ posicao: fb, motivo: "índice fora da lista de etapas enviada" }); return;
+}
+if (db[gb] > 1) { cb.descartadas.push({ posicao: fb, motivo: "a etapa " + (gb + 1) + " veio repetida na resposta — as duas foram descartadas" }); return; }
+cb.ops.push({ op: "definir_duracao", alvoId: ab[gb], dias: eb.dias, motivo: z(eb.motivo, A.motivo) });
+});
+return cb;
+},
+numerosNovos: T,
+chaveProibida: function (Za) { return N(Za, 0); },
+numLiteral: O,
+_etapasCitadas: Xa,
+_valor: sa
+};
+a.IAEdit = Ya;
+if (typeof module !== "undefined" && module.exports) module.exports = Ya;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

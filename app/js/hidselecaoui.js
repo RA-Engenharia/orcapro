@@ -1,179 +1,157 @@
-/* =====================================================================
- * hidselecaoui.js — A FIAÇÃO da seleção e edição da peça de instalação (14/11/2026, ramo bim-selecao). O motor é o js/hidselecao.js.
- * Global: HidSelecaoUI.
- *
- *   · alcas(estado, uid)     as setas na peça selecionada (js/biminstcon.js as desenha junto com os "+"): girar ↻ e inverter ⇄ na caixa/ralo,
- *                            girar na louça/equipamento, inverter o ramal ⇋ no tê/junção.
- *   · acao(tipo, uid)        executa a seta (UMA op: um Ctrl+Z desfaz).
- *   · trocar(cxId, tipo)     troca a conexão do nó (Propriedades › Trocar a conexão) — a rede refaz, o orçamento conta a peça nova.
- *   · SNAP VISÍVEL           com a prévia hidro, passar o mouse sobre a peça/tubo mostra um pontinho no encaixe (boca, ponta, meio, eixo, ponto
- *                            do aparelho) e o nome dele; com o Tubo armado, o clique usa EXATAMENTE esse ponto (BimInstUI.clique pergunta
- *                            encaixeDoClique). Nada de CSS da faixa/fundo: um <div> próprio, por cima da vista.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function B() { return global.BIM || null; }
-  function HS() { return global.HidSelecao || null; }
-  function U() { return global.BimInstUI || null; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function estado() { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e && e.estado ? e.estado : null; } catch (e2) { return null; } }
-  function aval() { var b = B(); return function (f, t, i) { return b && b.familiaAvaliar ? b.familiaAvaliar(f, t, i) : null; }; }
-  function aplicar(op) { var b = B(); if (!b || !op) return false; return op.op === "lote" ? b.editarLote(op) : b.instOp(op); }
-  function noDe(id) { var R = U() && U()._ultimaRede; return R && R.conexoes ? R.conexoes.filter(function (c) { return c.id === id; })[0] || null : null; }
-  /* depois da op a rede se refaz e o id do nó pode mudar: seleciona de novo o nó que ficou no mesmo lugar */
-  function reselecionar(uid, P) {
-    var b = B(); if (!b || !b.selecionar) return;
-    setTimeout(function () {
-      try {
-        var u = uid;
-        if (P && global.HidComponentes && U() && U()._ultimaRede) { var n = global.HidComponentes.noEm(U()._ultimaRede, P, 0.05); if (n) u = "edit:" + n.id; }
-        b.selecionar([u], "trocar");
-      } catch (e) {}
-    }, 30);
-  }
-
-  var SU = {
-    reselecionar: reselecionar,
-    alcas: function (st, uid) {
-      var id = String(uid || "").replace(/^edit:/, ""), I = global.BimInst, out = [], ins = st.instalacoes || {};
-      var k = arr(ins.pecas).filter(function (x) { return String(x.id) === id; })[0];
-      if (k && I && I.PECAS[k.peca] && /^(caixa_|ralo_)/.test(k.peca)) {
-        var pas = HS() ? HS().passoGiro(k.peca) : 90;
-        out.push({ alca: "girar", icone: "↻", x: k.x + 0.22, y: k.y + 0.05, z: k.z, nome: "Girar " + pas + "° (Shift: ao contrário; os tubos das bocas vão junto)", livre: false });
-        out.push({ alca: "inverter", icone: "⇄", x: k.x - 0.22, y: k.y + 0.05, z: k.z, nome: "Inverter (180°): a saída passa para o outro lado", livre: false });
-        return out;
-      }
-      var fi = arr(st.familias).filter(function (f) { return String(f.id) === id; })[0];
-      if (fi && global.HidLoucaPresa && global.HidLoucaPresa.presa("edit:" + id)) return out;   /* louça presa: só os pontos de ligação, sem a alça de girar (28/12/2026) */
-      if (fi && !fi.host && global.BimInstColocar) { out.push({ alca: "girar", icone: "↻", x: fi.x + 0.3, y: fi.y + 0.1, z: fi.z, nome: "Girar 90° (os tubos dos pontos vão junto)", livre: false }); return out; }
-      var no = noDe(id);
-      if (no && /^(te|juncao)/.test(String(no.tipo))) out.push({ alca: "inverter-ramal", icone: "⇋", x: no.x, y: no.y + 0.15, z: no.z, nome: "Inverter o lado do ramal (" + no.nome + ")", livre: false });
-      if (no && global.HidSubstituirUI && global.HidSubstituirUI.serve("edit:" + id)) out.push({ alca: "substituir", icone: "⇆", x: no.x, y: no.y - 0.15, z: no.z, nome: "Substituir por outra conexão (com foto)", livre: false });   // hid:ok 15 cm abaixo do nó: fora do caminho do '+'
-      if (no && global.HidLados) try { out = out.concat(SU._lados(st, no)); } catch (eL) {}
-      return out;
-    },
-    /* ABRIR E FECHAR SAÍDA (24/12/2026, js/hidlados.js): em volta da conexão selecionada, o "+" de cada lado que tem peça no catálogo (joelho → tê → cruzeta),
-       o "−" da saída solta e a medida dela. O lado sem peça aparece apagado e, clicado, diz por quê. */
-    _lados: function (st, no) {
-      var L = global.HidLados.lados(st, no, { rede: U() && U()._ultimaRede, avaliar: aval() }), out = [];
-      if (!L.ok) return out;
-      L.saidas.forEach(function (s, i) { out.push({ alca: "lado:" + i, lado: "mais", icone: "+", boca: "lado", x: s.P.x, y: s.P.y, z: s.P.z, dir: s.dir, sistema: no.sistema, livre: false, nome: "Abrir saída: " + s.nome + (s.dns.length > 1 ? ". Depois dá para trocar a medida da saída (" + s.dns.join(", ") + ")" : "") }); });
-      L.recusas.forEach(function (s, i) { out.push({ alca: "semlado:" + i, lado: "nao", icone: "+", boca: "lado", x: s.P.x, y: s.P.y, z: s.P.z, dir: s.dir, sistema: no.sistema, livre: false, nome: s.motivo }); });
-      L.fechar.forEach(function (f) { out.push({ alca: "menos:" + f.trecho, lado: "menos", icone: "−", boca: "lado", x: f.P.x, y: f.P.y, z: f.P.z, dir: f.dir, sistema: no.sistema, livre: false, nome: f.nome, dn: f.dn, dns: f.dns }); });
-      return out;
-    },
-    _acaoLado: function (tipo, uid, valor) {
-      var st = estado(), no = noDe(String(uid || "").replace(/^edit:/, "")), HL = global.HidLados, o = { rede: U() && U()._ultimaRede, avaliar: aval() }, r = null, q = tipo.split(":"), alvo = q.slice(1).join(":"), txt = "";
-      if (!st || !no || !HL) return { ok: false, motivo: "Não achei o nó." };
-      if (q[0] === "lado") { r = HL.abrir(st, no, +alvo, 0, o); if (r.ok) txt = "Virou " + r.nome + ". Siga o tubo pelo \"+\" da ponta dele, ou abra outro lado. Ctrl+Z desfaz."; }
-      else if (q[0] === "menos") { r = HL.fechar(st, no, alvo, o); if (r.ok) txt = "Saída tirada; a conexão voltou a ser a dos tubos que ficaram. Ctrl+Z desfaz."; }
-      else if (q[0] === "dn") { r = HL.mudarSaida(st, no, alvo, valor, o); if (r.ok) txt = "Saída agora em DN " + valor + ". Ctrl+Z desfaz."; }
-      else { var L = HL.lados(st, no, o), rc = L.ok ? L.recusas[+alvo] : null; r = { ok: false, motivo: rc ? rc.motivo : "Este lado não tem peça de catálogo." }; }
-      if (!r.ok) { status(r.motivo); return r; }
-      aplicar(r.op); status(txt); reselecionar(uid, { x: no.x, y: no.y, z: no.z });
-      return r;
-    },
-    acao: function (tipo, uid, ev) {
-      if (/^(lado|semlado|menos|dn):/.test(tipo)) return SU._acaoLado(tipo, uid, ev && ev.target ? ev.target.value : null);
-      if (tipo === "substituir") { var pS = global.HidSubstituirUI ? global.HidSubstituirUI.abrir(uid) : null; return pS || { ok: false }; }
-      var st = estado(), H = HS(), id = String(uid || "").replace(/^edit:/, ""), r = null, sg = ev && ev.shiftKey ? -1 : 1;
-      if (!st || !H) return { ok: false, motivo: "O 3D ainda não abriu." };
-      var k = arr((st.instalacoes || {}).pecas).filter(function (x) { return String(x.id) === id; })[0];
-      if (tipo === "girar" && k) r = H.girarPeca(st, id, sg * H.passoGiro(k.peca));
-      else if (tipo === "inverter" && k) r = H.inverterPeca(st, id);
-      else if (tipo === "girar" && global.BimInstColocar) { var b = B(); r = global.BimInstColocar.girar(st, aval(), uid, sg, { ops: b && b.editarOps ? b.editarOps() : [] }); }
-      else if (tipo === "inverter-ramal") { var no = noDe(id); r = no ? H.inverterRamal(st, aval(), no) : { ok: false, motivo: "Não achei o nó." }; if (r.ok) r.P = { x: no.x, y: no.y, z: no.z }; }
-      if (!r) return { ok: false };
-      if (!r.ok) { status(r.motivo); return r; }
-      aplicar(r.op);
-      status(tipo === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (tipo === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (r.tipo === "familia" && global.BimInstColocar && global.BimInstColocar.textoGiro ? global.BimInstColocar.textoGiro(r) : (r.tubos ? "; " + r.tubos + " tubo(s) acompanharam" : "")) + ". Ctrl+Z desfaz.");
-      reselecionar(uid, r.P);
-      return r;
-    },
-    trocar: function (cxId, tipo) {
-      var st = estado(), H = HS(), no = noDe(cxId);
-      if (!st || !H || !no) { status("Não achei o nó."); return { ok: false }; }
-      var r = H.trocar(st, aval(), no, tipo);
-      if (!r.ok) { status(r.motivo); return r; }
-      aplicar(r.op);
-      status("Conexão do nó trocada" + (tipo === "duplo45" ? " por 2 × 45° (um tubo a 45° no canto)" : "") + ". Os tubos seguem ligados; o orçamento conta a peça nova. Ctrl+Z desfaz.");
-      reselecionar("edit:" + cxId, r.P || { x: no.x, y: no.y, z: no.z });   /* o tê que virou Y sai do lugar: o nó novo é o da junção */
-      return r;
-    },
-
-    /* ------------------------------------------------ SNAP VISÍVEL */
-    _ult: null, _el: null, _t: 0, _lista: null, _listaSig: null, _cur: null,
-    _ativo: function () { var u = U(); try { return !!(u && u._previaHidro && u._previaHidro()); } catch (e) { return false; } },
-    _sistema: function () { var u = U(); return u && u.cfg && u.cfg.ferramenta === "tubo" ? (u.automatico && u.automatico() ? null : u.cfg.sistema) : null; },   /* null = o Tubo no automático: o encaixe é de qualquer tubo */
-    _filtro: function (sis) { var u = U(), M = global.HidMao, aut = !sis && u && u.automatico && u.automatico(); return { sistema: sis, sistemas: aut && M && M.sistemasTubo ? M.sistemasTubo() : null, prefere: aut ? u.cfg.sistema : null }; },
-    _sobreVista: function (ev) {
-      var t = ev && ev.target; if (!t || !t.closest) return false;
-      var tela = t.closest('.bim-tela[data-ativa="1"]'); if (!tela) return false;
-      return t.tagName === "CANVAS" || !!t.closest("svg");
-    },
-    mover: function (ev) {
-      var self = SU; self._cur = { x: ev.clientX, y: ev.clientY };
-      if (!self._ativo() || !self._sobreVista(ev) || (ev.buttons & 7)) { self.esconder(); return; }
-      var TC = global.BimInstColocar && global.BimInstColocar.tela; if (TC && TC.engatado && TC.engatado()) { self.esconder(); return; }   /* pedido 274: a peça já está no lugar dela, no eixo do tubo */
-      var now = Date.now(); if (now - self._t < 40) return; self._t = now;
-      var st = estado(), H = HS(), K = global.BimInstCon; if (!st || !H || !K || !K._projetor) { self.esconder(); return; }
-      /* revisão A3: a lista se refaz quando QUALQUER geometria muda (arrastar um tubo, girar uma peça), não só a contagem */
-      var sis = self._sistema(), fil = self._filtro(sis), sig = sis + "|" + !!fil.sistemas + "|" + self._assinatura(st);
-      if (self._listaSt !== st || self._listaSig !== sig) { self._lista = H.encaixes(st, aval(), fil); self._listaSt = st; self._listaSig = sig; }
-      var e = H.encaixeTela(st, aval(), K._projetor(), self._cur, { lista: self._lista, sistema: sis, sistemas: fil.sistemas, prefere: fil.prefere, tol: 12 });
-      if (!e) { self.esconder(); return; }
-      if (fil.sistemas && e.sistema && global.BimInst && BimInst.SISTEMAS[e.sistema]) e.nome = BimInst.SISTEMAS[e.sistema].nome + " · " + e.nome;   /* antes do clique a pessoa já lê em que tubo vai continuar */
-      self._ult = { e: e, t: now, x: ev.clientX, y: ev.clientY, sis: sis, assin: self._assinatura(st) };
-      self.desenhar(e, ev.clientX, ev.clientY);
-    },
-    desenhar: function (e, cx, cy) {
-      if (typeof document === "undefined") return;
-      if (!this._el) {
-        this._el = document.createElement("div"); this._el.className = "hid-snap-ponto"; this._el.setAttribute("data-hid-snap", "1");
-        this._el.style.cssText = "position:fixed;left:0;top:0;z-index:41;pointer-events:none;display:none";
-        this._el.innerHTML = '<span data-p style="position:absolute;width:7px;height:7px;margin:-4px 0 0 -4px;border-radius:50%;background:#2f6fd0;box-shadow:0 0 0 2px #fff"></span>' +
-          '<span data-n style="position:absolute;left:9px;top:-22px;white-space:nowrap;font:500 11px/14px system-ui,sans-serif;color:#1d3f73;background:rgba(255,255,255,.92);border:1px solid #9db8e3;border-radius:3px;padding:1px 5px"></span>';
-        document.body.appendChild(this._el);
-      }
-      var K = global.BimInstCon, pr = K && K._projetor ? K._projetor() : null, q = pr ? pr(e.P) : null;
-      if (!q) { this.esconder(); return; }
-      this._el.style.display = ""; this._el.style.left = q.x + "px"; this._el.style.top = q.y + "px";
-      this._el.setAttribute("data-tipo", e.tipo);
-      this._el.querySelector("[data-n]").textContent = { boca: "Boca", conector: "Ponto", ponta: "Ponta", meio: "Meio", eixo: "Eixo" }[e.tipo] + " · " + e.nome;
-    },
-    esconder: function () { this._ult = null; if (this._el) this._el.style.display = "none"; },
-    /* o clique do Tubo: o encaixe que está à vista (fresco e com o cursor parado nele), no mesmo sistema da ferramenta */
-    _assinatura: function (st) {
-      /* revisão volta 2: roda dentro do clique do Tubo — um trecho sem p1/p2 não pode derrubar o clique (assinatura nova = encaixe descartado) */
-      try { return this._assinatura0(st); } catch (eA) { return "x" + Date.now(); }
-    },
-    _assinatura0: function (st) {
-      var I = st.instalacoes || {}, h = 0, n = 0;
-      arr(I.trechos).forEach(function (t) { n++; h += (t.p1.x * 3.1 + t.p1.y * 5.3 + t.p1.z * 7.7 + t.p2.x * 11.3 + t.p2.y * 13.1 + t.p2.z * 17.9 + (+t.dn || 0)) * (n % 97 + 1); });
-      arr(I.pecas).forEach(function (k) { n++; h += (k.x * 19.1 + k.y * 23.3 + k.z * 29.7 + (+k.rotY || 0) * 31.1 + (+k.rebaixo || 0) * 37.3) * (n % 89 + 1); });
-      arr(st.familias).forEach(function (fi) { n++; h += ((+fi.x || 0) * 41.3 + (+fi.z || 0) * 43.7 + (+fi.rotY || 0) * 47.1) * (n % 83 + 1); });
-      return n + ":" + Math.round(h * 1e4);
-    },
-    encaixeDoClique: function (sistema) {
-      var u = this._ult; if (!u || Date.now() - u.t > 1500 || !this._cur) return null;
-      if (Math.hypot(this._cur.x - u.x, this._cur.y - u.y) > 4) return null;
-      if (u.sis !== (sistema || null)) return null;
-      /* revisão A3: zoom/órbita/teclado mexem a câmera sem pointermove — o ponto é REPROJETADO com a câmera de agora e tem de estar sob o cursor;
-         e a geometria não pode ter mudado desde o pontinho */
-      var K = global.BimInstCon, pr = K && K._projetor ? K._projetor() : null, q = pr ? pr(u.e.P) : null;
-      if (!q || Math.hypot(q.x - this._cur.x, q.y - this._cur.y) > 12) { this.esconder(); return null; }
-      var st = estado(); if (!st || this._assinatura(st) !== u.assin) { this.esconder(); return null; }
-      return JSON.parse(JSON.stringify(u.e));
-    },
-    instalar: function () {
-      if (this._instalado || typeof document === "undefined") return; this._instalado = true;
-      document.addEventListener("pointermove", function (ev) { try { SU.mover(ev); } catch (e) {} }, true);
-      document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" || /^(Arrow|Page|Home|End)/.test(ev.key)) SU.esconder(); }, true);
-      document.addEventListener("wheel", function () { SU.esconder(); }, { capture: true, passive: true });   /* revisão A3: zoom = o pontinho sai */
-    }
-  };
-  if (typeof document !== "undefined") SU.instalar();
-  global.HidSelecaoUI = SU;
-  if (typeof module !== "undefined" && module.exports) module.exports = SU;
+/*RA:d4219171bb3d981998f76eeb946af35c:2aafe23dcd5673cac5d04db1a4334ea3*/
+(function (a) {
+"use strict";
+function b() { return a.BIM || null; }
+function c() { return a.HidSelecao || null; }
+function d() { return a.BimInstUI || null; }
+function e(m) { return Array.isArray(m) ? m : []; }
+function f(m) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(m); } catch (n) {} }
+function g() { var m = b(); try { var n = m && m.editarEstado ? m.editarEstado() : null; return n && n.estado ? n.estado : null; } catch (o) { return null; } }
+function h() { var m = b(); return function (n, o, p) { return m && m.familiaAvaliar ? m.familiaAvaliar(n, o, p) : null; }; }
+function i(m) { var n = b(); if (!n || !m) return false; return m.op === "lote" ? n.editarLote(m) : n.instOp(m); }
+function j(m) { var n = d() && d()._ultimaRede; return n && n.conexoes ? n.conexoes.filter(function (o) { return o.id === m; })[0] || null : null; }
+function k(m, n) {
+var o = b(); if (!o || !o.selecionar) return;
+setTimeout(function () {
+try {
+var p = m;
+if (n && a.HidComponentes && d() && d()._ultimaRede) { var q = a.HidComponentes.noEm(d()._ultimaRede, n, 0.05); if (q) p = "edit:" + q.id; }
+o.selecionar([p], "trocar");
+} catch (r) {}
+}, 30);
+}
+var l = {
+reselecionar: k,
+alcas: function (m, n) {
+var o = String(n || "").replace(/^edit:/, ""), p = a.BimInst, q = [], r = m.instalacoes || {};
+var s = e(r.pecas).filter(function (w) { return String(w.id) === o; })[0];
+if (s && p && p.PECAS[s.peca] && /^(caixa_|ralo_)/.test(s.peca)) {
+var t = c() ? c().passoGiro(s.peca) : 90;
+q.push({ alca: "girar", icone: "↻", x: s.x + 0.22, y: s.y + 0.05, z: s.z, nome: "Girar " + t + "° (Shift: ao contrário; os tubos das bocas vão junto)", livre: false });
+q.push({ alca: "inverter", icone: "⇄", x: s.x - 0.22, y: s.y + 0.05, z: s.z, nome: "Inverter (180°): a saída passa para o outro lado", livre: false });
+return q;
+}
+var u = e(m.familias).filter(function (w) { return String(w.id) === o; })[0];
+if (u && a.HidLoucaPresa && a.HidLoucaPresa.presa("edit:" + o)) return q;
+if (u && !u.host && a.BimInstColocar) { q.push({ alca: "girar", icone: "↻", x: u.x + 0.3, y: u.y + 0.1, z: u.z, nome: "Girar 90° (os tubos dos pontos vão junto)", livre: false }); return q; }
+var v = j(o);
+if (v && /^(te|juncao)/.test(String(v.tipo))) q.push({ alca: "inverter-ramal", icone: "⇋", x: v.x, y: v.y + 0.15, z: v.z, nome: "Inverter o lado do ramal (" + v.nome + ")", livre: false });
+if (v && a.HidSubstituirUI && a.HidSubstituirUI.serve("edit:" + o)) q.push({ alca: "substituir", icone: "⇆", x: v.x, y: v.y - 0.15, z: v.z, nome: "Substituir por outra conexão (com foto)", livre: false });
+if (v && a.HidLados) try { q = q.concat(l._lados(m, v)); } catch (w) {}
+return q;
+},
+_lados: function (m, n) {
+var o = a.HidLados.lados(m, n, { rede: d() && d()._ultimaRede, avaliar: h() }), p = [];
+if (!o.ok) return p;
+o.saidas.forEach(function (q, r) { p.push({ alca: "lado:" + r, lado: "mais", icone: "+", boca: "lado", x: q.P.x, y: q.P.y, z: q.P.z, dir: q.dir, sistema: n.sistema, livre: false, nome: "Abrir saída: " + q.nome + (q.dns.length > 1 ? ". Depois dá para trocar a medida da saída (" + q.dns.join(", ") + ")" : "") }); });
+o.recusas.forEach(function (q, r) { p.push({ alca: "semlado:" + r, lado: "nao", icone: "+", boca: "lado", x: q.P.x, y: q.P.y, z: q.P.z, dir: q.dir, sistema: n.sistema, livre: false, nome: q.motivo }); });
+o.fechar.forEach(function (q) { p.push({ alca: "menos:" + q.trecho, lado: "menos", icone: "−", boca: "lado", x: q.P.x, y: q.P.y, z: q.P.z, dir: q.dir, sistema: n.sistema, livre: false, nome: q.nome, dn: q.dn, dns: q.dns }); });
+return p;
+},
+_acaoLado: function (m, n, o) {
+var p = g(), q = j(String(n || "").replace(/^edit:/, "")), r = a.HidLados, s = { rede: d() && d()._ultimaRede, avaliar: h() }, t = null, u = m.split(":"), v = u.slice(1).join(":"), w = "";
+if (!p || !q || !r) return { ok: false, motivo: "Não achei o nó." };
+if (u[0] === "lado") { t = r.abrir(p, q, +v, 0, s); if (t.ok) w = "Virou " + t.nome + ". Siga o tubo pelo \"+\" da ponta dele, ou abra outro lado. Ctrl+Z desfaz."; }
+else if (u[0] === "menos") { t = r.fechar(p, q, v, s); if (t.ok) w = "Saída tirada; a conexão voltou a ser a dos tubos que ficaram. Ctrl+Z desfaz."; }
+else if (u[0] === "dn") { t = r.mudarSaida(p, q, v, o, s); if (t.ok) w = "Saída agora em DN " + o + ". Ctrl+Z desfaz."; }
+else { var x = r.lados(p, q, s), y = x.ok ? x.recusas[+v] : null; t = { ok: false, motivo: y ? y.motivo : "Este lado não tem peça de catálogo." }; }
+if (!t.ok) { f(t.motivo); return t; }
+i(t.op); f(w); k(n, { x: q.x, y: q.y, z: q.z });
+return t;
+},
+acao: function (m, n, o) {
+if (/^(lado|semlado|menos|dn):/.test(m)) return l._acaoLado(m, n, o && o.target ? o.target.value : null);
+if (m === "substituir") { var p = a.HidSubstituirUI ? a.HidSubstituirUI.abrir(n) : null; return p || { ok: false }; }
+var q = g(), r = c(), s = String(n || "").replace(/^edit:/, ""), t = null, u = o && o.shiftKey ? -1 : 1;
+if (!q || !r) return { ok: false, motivo: "O 3D ainda não abriu." };
+var v = e((q.instalacoes || {}).pecas).filter(function (y) { return String(y.id) === s; })[0];
+if (m === "girar" && v) t = r.girarPeca(q, s, u * r.passoGiro(v.peca));
+else if (m === "inverter" && v) t = r.inverterPeca(q, s);
+else if (m === "girar" && a.BimInstColocar) { var w = b(); t = a.BimInstColocar.girar(q, h(), n, u, { ops: w && w.editarOps ? w.editarOps() : [] }); }
+else if (m === "inverter-ramal") { var x = j(s); t = x ? r.inverterRamal(q, h(), x) : { ok: false, motivo: "Não achei o nó." }; if (t.ok) t.P = { x: x.x, y: x.y, z: x.z }; }
+if (!t) return { ok: false };
+if (!t.ok) { f(t.motivo); return t; }
+i(t.op);
+f(m === "inverter-ramal" ? "Ramal invertido. Ctrl+Z desfaz." : (m === "inverter" ? "Peça invertida (180°)" : "Peça girada") + (t.tipo === "familia" && a.BimInstColocar && a.BimInstColocar.textoGiro ? a.BimInstColocar.textoGiro(t) : (t.tubos ? "; " + t.tubos + " tubo(s) acompanharam" : "")) + ". Ctrl+Z desfaz.");
+k(n, t.P);
+return t;
+},
+trocar: function (m, n) {
+var o = g(), p = c(), q = j(m);
+if (!o || !p || !q) { f("Não achei o nó."); return { ok: false }; }
+var r = p.trocar(o, h(), q, n);
+if (!r.ok) { f(r.motivo); return r; }
+i(r.op);
+f("Conexão do nó trocada" + (n === "duplo45" ? " por 2 × 45° (um tubo a 45° no canto)" : "") + ". Os tubos seguem ligados; o orçamento conta a peça nova. Ctrl+Z desfaz.");
+k("edit:" + m, r.P || { x: q.x, y: q.y, z: q.z });
+return r;
+},
+_ult: null, _el: null, _t: 0, _lista: null, _listaSig: null, _cur: null,
+_ativo: function () { var m = d(); try { return !!(m && m._previaHidro && m._previaHidro()); } catch (n) { return false; } },
+_sistema: function () { var m = d(); return m && m.cfg && m.cfg.ferramenta === "tubo" ? (m.automatico && m.automatico() ? null : m.cfg.sistema) : null; },
+_filtro: function (m) { var n = d(), o = a.HidMao, p = !m && n && n.automatico && n.automatico(); return { sistema: m, sistemas: p && o && o.sistemasTubo ? o.sistemasTubo() : null, prefere: p ? n.cfg.sistema : null }; },
+_sobreVista: function (m) {
+var n = m && m.target; if (!n || !n.closest) return false;
+var o = n.closest('.bim-tela[data-ativa="1"]'); if (!o) return false;
+return n.tagName === "CANVAS" || !!n.closest("svg");
+},
+mover: function (m) {
+var n = l; n._cur = { x: m.clientX, y: m.clientY };
+if (!n._ativo() || !n._sobreVista(m) || (m.buttons & 7)) { n.esconder(); return; }
+var o = a.BimInstColocar && a.BimInstColocar.tela; if (o && o.engatado && o.engatado()) { n.esconder(); return; }
+var p = Date.now(); if (p - n._t < 40) return; n._t = p;
+var q = g(), r = c(), s = a.BimInstCon; if (!q || !r || !s || !s._projetor) { n.esconder(); return; }
+var t = n._sistema(), u = n._filtro(t), v = t + "|" + !!u.sistemas + "|" + n._assinatura(q);
+if (n._listaSt !== q || n._listaSig !== v) { n._lista = r.encaixes(q, h(), u); n._listaSt = q; n._listaSig = v; }
+var w = r.encaixeTela(q, h(), s._projetor(), n._cur, { lista: n._lista, sistema: t, sistemas: u.sistemas, prefere: u.prefere, tol: 12 });
+if (!w) { n.esconder(); return; }
+if (u.sistemas && w.sistema && a.BimInst && BimInst.SISTEMAS[w.sistema]) w.nome = BimInst.SISTEMAS[w.sistema].nome + " · " + w.nome;
+n._ult = { e: w, t: p, x: m.clientX, y: m.clientY, sis: t, assin: n._assinatura(q) };
+n.desenhar(w, m.clientX, m.clientY);
+},
+desenhar: function (m, n, o) {
+if (typeof document === "undefined") return;
+if (!this._el) {
+this._el = document.createElement("div"); this._el.className = "hid-snap-ponto"; this._el.setAttribute("data-hid-snap", "1");
+this._el.style.cssText = "position:fixed;left:0;top:0;z-index:41;pointer-events:none;display:none";
+this._el.innerHTML = '<span data-p style="position:absolute;width:7px;height:7px;margin:-4px 0 0 -4px;border-radius:50%;background:#2f6fd0;box-shadow:0 0 0 2px #fff"></span>' +
+'<span data-n style="position:absolute;left:9px;top:-22px;white-space:nowrap;font:500 11px/14px system-ui,sans-serif;color:#1d3f73;background:rgba(255,255,255,.92);border:1px solid #9db8e3;border-radius:3px;padding:1px 5px"></span>';
+document.body.appendChild(this._el);
+}
+var p = a.BimInstCon, q = p && p._projetor ? p._projetor() : null, r = q ? q(m.P) : null;
+if (!r) { this.esconder(); return; }
+this._el.style.display = ""; this._el.style.left = r.x + "px"; this._el.style.top = r.y + "px";
+this._el.setAttribute("data-tipo", m.tipo);
+this._el.querySelector("[data-n]").textContent = { boca: "Boca", conector: "Ponto", ponta: "Ponta", meio: "Meio", eixo: "Eixo" }[m.tipo] + " · " + m.nome;
+},
+esconder: function () { this._ult = null; if (this._el) this._el.style.display = "none"; },
+_assinatura: function (m) {
+try { return this._assinatura0(m); } catch (n) { return "x" + Date.now(); }
+},
+_assinatura0: function (m) {
+var n = m.instalacoes || {}, o = 0, p = 0;
+e(n.trechos).forEach(function (q) { p++; o += (q.p1.x * 3.1 + q.p1.y * 5.3 + q.p1.z * 7.7 + q.p2.x * 11.3 + q.p2.y * 13.1 + q.p2.z * 17.9 + (+q.dn || 0)) * (p % 97 + 1); });
+e(n.pecas).forEach(function (q) { p++; o += (q.x * 19.1 + q.y * 23.3 + q.z * 29.7 + (+q.rotY || 0) * 31.1 + (+q.rebaixo || 0) * 37.3) * (p % 89 + 1); });
+e(m.familias).forEach(function (q) { p++; o += ((+q.x || 0) * 41.3 + (+q.z || 0) * 43.7 + (+q.rotY || 0) * 47.1) * (p % 83 + 1); });
+return p + ":" + Math.round(o * 1e4);
+},
+encaixeDoClique: function (m) {
+var n = this._ult; if (!n || Date.now() - n.t > 1500 || !this._cur) return null;
+if (Math.hypot(this._cur.x - n.x, this._cur.y - n.y) > 4) return null;
+if (n.sis !== (m || null)) return null;
+var o = a.BimInstCon, p = o && o._projetor ? o._projetor() : null, q = p ? p(n.e.P) : null;
+if (!q || Math.hypot(q.x - this._cur.x, q.y - this._cur.y) > 12) { this.esconder(); return null; }
+var r = g(); if (!r || this._assinatura(r) !== n.assin) { this.esconder(); return null; }
+return JSON.parse(JSON.stringify(n.e));
+},
+instalar: function () {
+if (this._instalado || typeof document === "undefined") return; this._instalado = true;
+document.addEventListener("pointermove", function (m) { try { l.mover(m); } catch (n) {} }, true);
+document.addEventListener("keydown", function (m) { if (m.key === "Escape" || /^(Arrow|Page|Home|End)/.test(m.key)) l.esconder(); }, true);
+document.addEventListener("wheel", function () { l.esconder(); }, { capture: true, passive: true });
+}
+};
+if (typeof document !== "undefined") l.instalar();
+a.HidSelecaoUI = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

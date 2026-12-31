@@ -1,930 +1,807 @@
-/* =====================================================================
- * mor/ui.js — FIAÇÃO FINA do Manual acelerado (prévia `?previa=motor`)
- *
- * A regra mora em js/mor/manual.js (puro e testado); aqui só há tela:
- *   1. no assistente de novo orçamento: o campo "Tipo de obra" (já nascem as etapas);
- *   2. na etapa do orçamento: o botão "Itens guiados" (abre o painel);
- *   3. em "Nova etapa": se o nome existe no catálogo, o painel abre logo depois;
- *   4. o painel: perguntas da etapa (padrões marcados) + prévia dos itens, TODOS
- *      DESMARCADOS até a pessoa marcar e confirmar.
- * ⚠ ATRÁS DE PRÉVIA: `MorUI.ativo()` lê a chave que `?previa=motor` grava
- *   (App._PREVIAS). Desligada, NENHUMA destas funções muda a tela — o orçamento de hoje
- *   segue idêntico. `?previa=motor-desligar` volta ao de antes.
- * ⚠ Os builders de HTML (`htmlPainel`, `campoTipo`) são puros e testáveis em Node; os que
- *   tocam DOM/Store/UI ficam separados e só rodam no navegador.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var CHAVE = "orcapro:tela:motor:v1";
-  var C = global.MorCatalogo || (typeof require === "function" ? require("./catalogo.js") : null);
-  var MM = global.MorManual || (typeof require === "function" ? require("./manual.js") : null);
-
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function f2(x) { return String(Math.round((Number(x) || 0) * 100) / 100).replace(".", ","); }
-  function vazio(v) { return v === undefined || v === null || v === ""; }
-
-  var CONFIANCA = { alta: "ok", media: "info", pendente: "alerta" };
-
-  function pilula(txt, tom) { return (global.Modulo && Modulo.pilula) ? Modulo.pilula(txt, tom) : '<span class="mod-pil mod-pil-' + tom + '">' + esc(txt) + "</span>"; }
-
-  var MorUI = {
-    CHAVE: CHAVE,
-    _st: null,
-
-    /* a prévia `?previa=motor` está ligada NESTE aparelho? (armazenamento bloqueado = desligada) */
-    ativo: function () {
-      try { var v = typeof localStorage !== "undefined" ? localStorage.getItem(CHAVE) : null; return !!v && JSON.parse(v).motor === true; } catch (e) { return false; }
-    },
-
-    /* ---------------- builders puros ---------------- */
-
-    /* campo do assistente de novo orçamento */
-    campoTipo: function (valor) {
-      var ops = '<option value="">— não usar o assistente de etapas —</option>' + C.tipologias().map(function (t) {
-        return '<option value="' + esc(t.id) + '"' + (t.id === valor ? " selected" : "") + ">" + esc(t.rotulo) + "</option>";
-      }).join("");
-      return '<div class="field" id="mor-campo-tipo"><label for="mor-tipologia">Tipo de obra <span class="muted" style="font-weight:400">(prévia)</span></label>' +
-        '<select id="mor-tipologia">' + ops + "</select>" +
-        '<span class="muted" style="font-size:12px">Escolhendo, o orçamento já nasce com as etapas padrão e os Serviços Preliminares. Nenhum item entra sozinho: cada etapa abre um painel com perguntas e a prévia dos itens.</span>' +
-        MorUI.blocoDocumento() + "</div>";
-    },
-
-    /* ---------------- F5: gerar a partir de documento ---------------- */
-
-    /* o bloco do assistente (texto colado ou arquivo) */
-    blocoDocumento: function () {
-      return '<details id="mor-doc" style="margin-top:8px"><summary><b>Gerar a partir de documento</b> <span class="muted" style="font-weight:400">(prévia — sem IA)</span></summary>' +
-        '<div class="field"><label for="mor-doc-txt">Cole o escopo, o memorial ou o objeto do edital</label><textarea id="mor-doc-txt" rows="5" placeholder="Ex.: Casa térrea de 120 m², 3 quartos, fundação em sapatas, telha cerâmica…"></textarea></div>' +
-        '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><input type="file" id="mor-doc-arq" accept=".txt,.pdf,.docx,.xlsx,.xls,.csv,.ifc,.dxf,.dwg" aria-label="Arquivo do documento (texto, PDF, Word, planilha; projeto IFC/DXF/DWG vai para o Orçar pelo modelo)"> <button type="button" class="btn sm" id="mor-doc-ler">Ler o documento</button> <button type="button" class="btn sm ghost" id="mor-doc-mem">Memória do Motor</button></div>' +
-        '<div id="mor-doc-res" aria-live="polite"></div></details>';
-    },
-
-    /* O que o leitor entendeu, em HTML (puro): tipo, área, etapas, respostas, itens e — à vista — o que NÃO foi entendido. */
-    htmlPlano: function (pl) {
-      var h = '<div class="mor-doc-plano" style="margin-top:8px">';
-      var rows = [["Tipo de obra", pl.tipologia ? ((C.tipologia(pl.tipologia) || {}).rotulo || pl.tipologia) : "não identificado"], ["Área", pl.obra && pl.obra.area !== undefined ? f2(pl.obra.area) + " m²" : "não informada — o Manual vai pedir"]];
-      ["pavimentos", "quartos", "banheiros", "peDireito", "padrao", "perimetro"].forEach(function (k) { if (pl.obra && pl.obra[k] !== undefined) rows.push([k, String(pl.obra[k])]); });
-      rows.push(["Etapas encontradas", pl.etapas.length ? pl.etapas.map(function (e) { return e.nome; }).join("; ") : "nenhuma"]);
-      var rp = Object.keys(pl.respostas || {}).map(function (k) { var q = C.pergunta(k); return (q ? q.txt : k) + " = " + ((q && q.rotulos && q.rotulos[pl.respostas[k]]) || pl.respostas[k]); });
-      rows.push(["Respostas implícitas", rp.length ? rp.join("; ") : "nenhuma"]);
-      if (pl.prazo) rows.push(["Prazo", pl.prazo.valor + " " + pl.prazo.unidade]);
-      if (pl.edital) rows.push(["Edital", (pl.edital.bases || []).map(function (b) { return b.ordem + "º " + b.fonte; }).join(", ") + (pl.edital.competencia ? " · " + pl.edital.competencia : "") + (pl.edital.uf ? " · " + pl.edital.uf : "") + (pl.edital.bdi ? " · BDI " + f2(pl.edital.bdi.percentual) + "%" : "") + (pl.edital.presetId ? " · tipo: " + pl.edital.presetId : "")]);
-      h += '<table class="tbl"><tbody>' + rows.map(function (r) { return "<tr><th>" + esc(r[0]) + "</th><td>" + esc(r[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
-      if (pl.itens.length) {
-        h += '<div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Só entra no orçamento o que estiver marcado. Vêm marcados os de confiança alta; confira os demais.</span> <button type="button" class="btn sm ghost" data-mor-doc-todos="1">Marcar todos com código</button> <button type="button" class="btn sm ghost" data-mor-doc-todos="0">Desmarcar</button></div>';
-        h += '<table class="tbl" style="margin-top:6px"><thead><tr><th>Entra</th><th>Item do documento</th><th>Un</th><th class="right">Qtd</th><th>Base</th></tr></thead><tbody>' + pl.itens.map(function (x, idx) {
-          var s = x.resolucao || {}, rot, tom;
-          if (s.estado === "casado" || s.estado === "codigo-do-documento") { rot = (s.fonte || "SINAPI") + " " + s.codigo + (s.estado === "casado" ? " · casado (" + Math.round((s.confianca || 0) * 100) + "%) — confira" : " · código do documento"); tom = s.estado === "casado" ? "info" : "ok"; }
-          else if (s.estado === "composto") { rot = "composição sugerida " + (s.composicao ? s.composicao.familia : "") + " — a gravar"; tom = "alerta"; }
-          else { rot = "pendente — " + String(s.motivo || "").slice(0, 80); tom = "alerta"; }
-          var aceitar = (s.estado === "composto" && s.composicao && s.composicao.comp) ? ' <button type="button" class="btn sm" data-mor-aceitar="' + idx + '" title="Grava esta composição na base PRÓPRIA e na memória da empresa (só com o seu clique)">Aceitar composição</button>' : "";
-          if (s.via === "memoria" || s.confiancaTexto === "memória") rot = (s.fonte || "SINAPI") + " " + s.codigo + " · memória (decidido igual antes)";
-          if (s.escolhido) rot = (s.fonte || "SINAPI") + " " + s.codigo + " · escolhido por você";
-          var sug = "";
-          if (!s.codigo) sug = MorUI.htmlSugestoes(idx, s);
-          var caixa = (s.codigo && (s.estado === "casado" || s.estado === "codigo-do-documento")) ? '<input type="checkbox" data-mor-doc-item="' + idx + '"' + (x.marcado === true ? " checked" : "") + ' aria-label="Incluir ' + esc(x.bruto) + '">' : '<span class="muted">—</span>';
-          return "<tr><td>" + caixa + "</td><td>" + esc(x.bruto) + "</td><td>" + esc(x.unidade) + '</td><td class="right">' + f2(x.quantidade) + "</td><td>" + pilula(rot, tom) + aceitar + sug + "</td></tr>";
-        }).join("") + "</tbody></table>";
-      }
-      if (pl.conflitos.length) h += '<p class="muted" style="font-size:12px"><b>Conflitos (' + pl.conflitos.length + "):</b> " + pl.conflitos.map(function (c) { return esc(c.motivo); }).join(" · ") + "</p>";
-      if (pl.negados.length) h += '<p class="muted" style="font-size:12px"><b>Marcado como “sem/não” (' + pl.negados.length + "):</b> " + pl.negados.map(function (n) { return esc(n.termo); }).join(", ") + "</p>";
-      if (pl.naoEntendidas.length) h += '<div class="mod-aviso mod-aviso-alerta" role="status"><div class="mod-aviso-txt"><b>Não entendi ' + pl.naoEntendidas.length + " frase(s)</b><span>" + pl.naoEntendidas.map(function (n, i) { return "«" + esc(n.bruto.slice(0, 120)) + "»" + MorUI.htmlEnsinar(i, n.bruto); }).join(" ") + "</span></div></div>";
-      (pl.avisos || []).forEach(function (a) { h += '<p class="muted" style="font-size:12px">' + esc(a) + "</p>"; });
-      h += '<p class="muted" style="font-size:12px">Ao criar o orçamento entram: as etapas, as respostas e os itens com código na base. O que ficou pendente é guardado no orçamento (orc.mor.documento) — nada some e nada é inventado.</p></div>';
-      return h;
-    },
-
-    /* ---------------- F7: «Por quê?», «conferir», relatório, roteiro, chave de BDI, aceitar composição ---------------- */
-
-    /* o ícone «?» e a marca amarela «conferir» (com OK) na linha gerada pelo motor — vazio se a prévia está desligada */
-    marcaItem: function (e, it) {
-      if (!MorUI.ativo() || !it || !it.mor || !global.MorPorque) return "";
-      var par = esc(e.id + "|" + it.id);
-      var h = ' <button type="button" class="btn sm ico" data-mor-porque="' + par + '" title="Por quê? — a regra, a conta e a origem desta linha" aria-label="Por quê?">?</button>';
-      if (global.MorPorque.precisaConferir(it)) h += ' <span class="g-pill" style="background:#f6d94d66;color:#7a5f00;font-weight:700;font-size:10px" title="Linha do motor que espera o seu OK">conferir</span> <button type="button" class="btn sm" data-mor-ok="' + par + '" title="Está certo: tirar a marca">OK</button>';
-      else if (it.mor.conferido === true) h += ' <span class="muted" style="font-size:10px" title="Conferido por ' + esc(it.mor.conferidoPor || "") + '">✓ conferido</span>';
-      return h;
-    },
-
-    /* a explicação em HTML (pura): regra, conta com números, premissas, origem, elemento */
-    htmlPorque: function (it) {
-      var x = global.MorPorque.explicar(it); if (!x.tem) return '<p class="muted">Esta linha não foi gerada pelo motor (foi digitada ou importada).</p>';
-      var vars = Object.keys(x.variaveis).map(function (k) { return "<code>" + esc(k) + "</code> = " + esc(typeof x.variaveis[k] === "number" ? f2(x.variaveis[k]) : String(x.variaveis[k])); }).join(" · ");
-      var h = '<table class="tbl"><tbody>' +
-        "<tr><th>Regra</th><td><code>" + esc(x.regra || "—") + "</code></td></tr>" +
-        "<tr><th>Conta</th><td>" + (x.formulaNumeros ? "<b>" + esc(x.formulaNumeros) + "</b>" : "—") + (x.formula ? '<div class="muted" style="font-size:12px">fórmula: <code>' + esc(x.formula) + "</code></div>" : "") + (vars ? '<div class="muted" style="font-size:12px">' + vars + "</div>" : "") + "</td></tr>" +
-        "<tr><th>Origem</th><td>" + esc(x.origem.rotulo) + "</td></tr>" +
-        (x.porque ? "<tr><th>Por que entrou</th><td>" + esc(x.porque) + "</td></tr>" : "") +
-        "<tr><th>Elemento de origem</th><td>" + (x.elemento ? esc(x.elemento) : '<span class="muted">— (não veio de um elemento do modelo/documento)</span>') + "</td></tr>" +
-        (x.casamento ? "<tr><th>Código</th><td>" + esc(x.casamento.motivo || "") + "</td></tr>" : "") +
-        "<tr><th>Premissas</th><td>" + (x.premissas.length ? "<ul style=\"margin:0;padding-left:18px\">" + x.premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>" : "—") + "</td></tr>" +
-        "<tr><th>Situação</th><td>" + (x.conferido ? "conferido (OK) em " + esc(x.conferidoEm.slice(0, 10)) : (x.conferir ? pilula("conferir", "alerta") + " espera o seu OK" : "sem pendência")) + "</td></tr></tbody></table>";
-      return h;
-    },
-    _acharItem: function (orc, etapaId, itemId) {
-      var r = null; (orc.etapas || []).forEach(function (e) { if (e.id === etapaId) (e.itens || []).forEach(function (i) { if (i.id === itemId) r = { e: e, it: i }; }); });
-      return r;
-    },
-    porque: function (app, etapaId, itemId) {
-      var orc = app && app.orcAtual, a = orc ? MorUI._acharItem(orc, etapaId, itemId) : null; if (!a) return;
-      var bt = [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }];
-      if (global.MorPorque.precisaConferir(a.it)) bt.push({ texto: "OK, está certo", classe: "primary", onClick: function () { MorUI.confirmarOk(app, etapaId, itemId); UI.fecharModal(); } });
-      UI.modal("Por quê? — " + String(a.it.descricao).slice(0, 70), MorUI.htmlPorque(a.it), bt);
-    },
-    confirmarOk: function (app, etapaId, itemId) {
-      var orc = app && app.orcAtual; if (!orc) return 0;
-      var quem = ""; try { quem = (typeof Auth !== "undefined" && Auth.usuario && (Auth.usuario() || {}).nome) || ""; } catch (e) {}
-      var n = global.MorPorque.conferir(orc, etapaId, itemId, quem);
-      if (n) { try { app.persistir(); } catch (e2) {} try { app.render(); } catch (e3) {} UI.toast(n + " linha(s) conferida(s) — marca «conferir» retirada.", "ok"); }
-      return n;
-    },
-
-    /* a lista da Conferência (passo ④ do roteiro) */
-    htmlConferencia: function (orc) {
-      var linhas = [];
-      (orc.etapas || []).forEach(function (e) { (e.itens || []).forEach(function (it) { if (global.MorPorque.precisaConferir(it)) linhas.push({ e: e, it: it }); }); });
-      if (!linhas.length) return '<p class="muted">Nada a conferir: todas as linhas do motor têm OK (ou não precisam).</p>';
-      return '<table class="tbl"><thead><tr><th>Etapa</th><th>Linha</th><th>Origem</th><th></th></tr></thead><tbody>' + linhas.map(function (l) {
-        var o = global.MorPorque.origemDe(l.it.mor), par = esc(l.e.id + "|" + l.it.id);
-        return "<tr><td>" + esc(l.e.nome) + "</td><td>" + esc(l.it.descricao) + "</td><td>" + esc(o) + '</td><td><button type="button" class="btn sm" data-mor-porque="' + par + '">Por quê?</button> <button type="button" class="btn sm" data-mor-ok="' + par + '">OK</button></td></tr>';
-      }).join("") + "</tbody></table>";
-    },
-    abrirConferencia: function (app) {
-      var orc = app && app.orcAtual; if (!orc) return;
-      UI.modal("Conferência — linhas do motor", MorUI.htmlConferencia(orc), [
-        { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-        { texto: "Como foi montado (relatório)", classe: "", onClick: function () { MorUI.abrirRelatorio(app); } },
-        { texto: "Automações", classe: "", onClick: function () { MorUI.abrirAutomacoes(app); } },
-        { texto: "OK todos", classe: "primary", onClick: function () { MorUI.confirmarOk(app, "", ""); UI.fecharModal(); } }
-      ]);
-    },
-
-    /* ---------------- F11: painel «Automações» (ESPEC §15 itens 1–6) ----------------
-       A regra mora em js/mor/{recotar,abc,coerencia,faixa,pedidocot}.js (puros e testados); aqui só há tela.
-       Nada grava sem o OK: «Aplicar» pede confirmação e usa MorRecotar.aplicar com confirmado:true. */
-    _auto: null,
-    _autoBase: function () { var S = global.Sinapi; return { uf: String((S && S.uf) || (global.App && global.App._baseUf) || ""), competencia: String((S && S.competencia) || "") }; },
-    _historicoOrc: function (orc) {
-      try { if (typeof Store === "undefined" || !Store.listarOrcamentos) return []; return Store.listarOrcamentos(MorUI._empresaId()).filter(function (o) { return o && o.id !== orc.id; }); } catch (e) { return []; }
-    },
-    autoCalcular: function (orc, ctx) {
-      var est = { orc: orc };
-      est.abc = global.MorAbc.curva(orc);
-      est.coer = global.MorCoerencia.verificar(orc);
-      est.faixa = global.MorFaixa.analisar(orc, MorUI._historicoOrc(orc), { cub: null });   /* o sistema ainda não importa CUB: «sem referência» */
-      est.pedido = global.MorPedidoCot.itensParaCotar(orc);
-      est.base = MorUI._autoBase();
-      est.plano = null;
-      return est;
-    },
-    htmlPlanoRecot: function (pl) {
-      if (!pl) return '<p class="muted">Ainda não comparado. Use os botões acima (a base carregada é a UF/competência vigente neste aparelho).</p>';
-      if (!pl.ok) return '<p class="muted">' + esc(pl.motivo || "Sem base carregada.") + "</p>";
-      var R = pl.resumo, c = pl.contexto, h = '<p class="muted" style="font-size:12.5px">Orçamento: ' + esc((c.ufOrc || "?") + " " + (c.compOrc || "")) + " · base carregada: " + esc((c.ufBase || "?") + " " + (c.compBase || "")) + (c.troca ? " — <b>troca de UF/competência</b>" : "") + ".</p>";
-      h += "<p><b>" + R.nMudaram + "</b> preço(s) mudaram · " + R.nIguais + " iguais · " + R.nPreservados + " preservados (cotação/ajuste seu)" + (pl.modo === "recasar" ? " · <b>" + R.nPendentes + " pendente(s)</b> (código não existe na base nova; valor ainda na base antiga R$ " + f2(R.valorPendente) + ")" : " · " + R.nAusentes + " sem código na base") + (R.nSemPreco ? " · " + R.nSemPreco + " sem preço na base" : "") + ".</p>";
-      h += "<p>Antes R$ " + f2(R.totalAntes) + " → depois R$ " + f2(R.totalDepois) + " · diferença <b>R$ " + f2(R.diferenca) + "</b> (" + f2(R.pct) + "%) nos itens que mudaram.</p>";
-      var ls = pl.linhas.filter(function (l) { return l.estado === "mudou" || l.estado === "pendente"; });
-      if (ls.length) h += '<table class="tbl"><thead><tr><th>Item</th><th class="right">Antes</th><th class="right">Depois</th><th class="right">Diferença</th></tr></thead><tbody>' + ls.slice(0, 200).map(function (l) {
-        return "<tr><td>" + esc(l.codigo + " — " + l.descricao) + (l.estado === "pendente" ? "<br>" + pilula("pendente", "alerta") : "") + '</td><td class="right">' + f2(l.antes) + '</td><td class="right">' + (l.estado === "pendente" ? "—" : f2(l.depois)) + '</td><td class="right">' + (l.estado === "pendente" ? "—" : f2(l.diferenca)) + "</td></tr>";
-      }).join("") + "</tbody></table>" + (ls.length > 200 ? '<p class="muted">…e mais ' + (ls.length - 200) + " (todos entram ao aplicar).</p>" : "");
-      if (ls.length) h += '<button type="button" class="btn sm primary" data-mor-auto="aplicar">Aplicar ' + (pl.modo === "recasar" ? "a troca" : "a recotação") + " (peço o seu OK)</button>";
-      return h;
-    },
-    htmlAutomacoes: function (est) {
-      var A = est.abc, h = '<div class="mor-auto">';
-      h += '<h3 style="margin:0 0 4px">1 e 2 · Recotação e troca de UF/competência</h3><div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-mor-auto="recotar">Recotar na base carregada</button> <button type="button" class="btn sm" data-mor-auto="recasar">Re-casar na base carregada (troca de UF/competência)</button></div><div id="mor-auto-plano" aria-live="polite">' + MorUI.htmlPlanoRecot(est.plano) + "</div>";
-      h += '<h3 style="margin:14px 0 4px">3 · Pedido de cotação a fornecedor</h3>';
-      if (!est.pedido.length) h += '<p class="muted">Nenhum item sob consulta ou sem preço.</p>';
-      else h += "<p>" + est.pedido.length + ' item(ns) sem preço / sob consulta.</p><button type="button" class="btn sm" data-mor-auto="pedido">Gerar o pedido (WhatsApp, e-mail e página para imprimir)</button><div id="mor-auto-pedido"></div>' +
-        '<table class="tbl" style="margin-top:6px"><thead><tr><th>Item</th><th>Resposta do fornecedor (preço · fornecedor · data DD/MM/AAAA)</th></tr></thead><tbody>' + est.pedido.map(function (p, i) {
-          return "<tr><td>" + esc(p.descricao) + '<br><span class="muted">' + esc(p.motivo) + " · " + esc(f2(p.quantidade) + " " + p.unidade) + '</span></td><td><input id="mor-resp-p-' + i + '" placeholder="preço un." size="8" aria-label="Preço"> <input id="mor-resp-f-' + i + '" placeholder="fornecedor" size="14" aria-label="Fornecedor"> <input id="mor-resp-d-' + i + '" placeholder="DD/MM/AAAA" size="10" aria-label="Data"> <button type="button" class="btn sm" data-mor-auto="resp|' + i + '">Gravar no item</button></td></tr>';
-        }).join("") + "</tbody></table>";
-      h += '<h3 style="margin:14px 0 4px">4 · Curva ABC</h3><p>' + esc(A.texto) + "</p>";
-      if (A.linhas.length) h += '<table class="tbl"><thead><tr><th>Cl.</th><th>Item</th><th class="right">Valor</th><th class="right">% acum.</th></tr></thead><tbody>' + A.linhas.slice(0, 25).map(function (l) { return "<tr><td>" + l.classe + "</td><td>" + esc(l.descricao) + (l.classe === "A" && !l.cotado ? " " + pilula("cotar primeiro", "alerta") : "") + '</td><td class="right">' + f2(l.valor) + '</td><td class="right">' + f2(l.acumPct) + "</td></tr>"; }).join("") + "</tbody></table>" + (A.linhas.length > 25 ? '<p class="muted">Mostrando os 25 maiores de ' + A.linhas.length + ".</p>" : "");
-      h += '<h3 style="margin:14px 0 4px">5 · Coerência</h3>';
-      if (!est.coer.avisos.length) h += '<p class="muted">Nenhum par faltando' + (est.coer.ok.length ? " (" + est.coer.ok.length + " regra(s) conferida(s))" : "") + ".</p>";
-      else h += est.coer.avisos.map(function (a) { return '<div class="mod-aviso mod-aviso-alerta" role="status"><div class="mod-aviso-txt"><b>' + esc(a.gatilhos.length + " item(ns): " + a.gatilhos[0].descricao.slice(0, 60)) + "</b><span>" + esc(a.aviso) + "</span></div></div>"; }).join("");
-      h += '<h3 style="margin:14px 0 4px">6 · Faixa de custo por m²</h3>' + est.faixa.textos.map(function (t) { return "<p>" + esc(t) + "</p>"; }).join("");
-      return h + "</div>";
-    },
-    abrirAutomacoes: function (app) {
-      var orc = app && app.orcAtual; if (!orc) return;
-      if (!global.MorAbc || !global.MorRecotar || !global.MorCoerencia || !global.MorFaixa || !global.MorPedidoCot) { UI.toast("Automações indisponíveis nesta versão.", "erro"); return; }
-      MorUI._auto = MorUI.autoCalcular(orc, null);
-      UI.modal("Automações do orçamento", '<div id="mor-auto-corpo">' + MorUI.htmlAutomacoes(MorUI._auto) + "</div>", [{ texto: "Fechar", classe: "primary", onClick: function () { MorUI._auto = null; UI.fecharModal(); } }]);
-    },
-    _autoRefazer: function () {
-      var st = MorUI._auto, c = document.getElementById("mor-auto-corpo"); if (!st || !c) return;
-      var plano = st.plano; MorUI._auto = MorUI.autoCalcular(st.orc, null); MorUI._auto.plano = plano; c.innerHTML = MorUI.htmlAutomacoes(MorUI._auto);
-    },
-    _autoCtx: function (app) { var c = MorUI._ctxBases(app), b = MorUI._autoBase(); if (c) { c.uf = b.uf; c.competencia = b.competencia; } return c; },
-    /* data-mor-auto="recotar|recasar|aplicar|pedido|resp|N" */
-    acaoAutomacao: function (acao) {
-      var st = MorUI._auto, app = global.App; if (!st || !app || !app.orcAtual) return;
-      var orc = app.orcAtual, ps = String(acao).split("|"), quem = "";
-      try { quem = (typeof Auth !== "undefined" && Auth.usuario && (Auth.usuario() || {}).nome) || ""; } catch (e0) {}
-      var travado = false; try { travado = !!(global.Orcamento && global.Orcamento.travadoPorAprovacao && global.Orcamento.travadoPorAprovacao(orc)); } catch (e1) {}
-      var mostrar = function () { var b = document.getElementById("mor-auto-plano"); if (b) b.innerHTML = MorUI.htmlPlanoRecot(st.plano); };
-      if (ps[0] === "recotar" || ps[0] === "recasar") {
-        var ctx = MorUI._autoCtx(app); if (!ctx) { UI.toast("Base de preços indisponível.", "erro"); return; }
-        st.plano = ps[0] === "recotar" ? global.MorRecotar.comparar(orc, ctx, st.base) : global.MorRecotar.recasar(orc, ctx, st.base);
-        mostrar(); return;
-      }
-      if (ps[0] === "aplicar") {
-        var pl = st.plano; if (!pl || !pl.ok) return;
-        var msg = pl.modo === "recasar" ? "Aplicar a troca? " + pl.resumo.nMudaram + " preço(s) mudam (diferença R$ " + f2(pl.resumo.diferenca) + "), " + pl.resumo.nPendentes + " item(ns) ficam pendentes e o orçamento passa para " + (pl.contexto.ufBase || "?") + " " + (pl.contexto.compBase || "") + "."
-          : "Aplicar a recotação? " + pl.resumo.nMudaram + " preço(s) mudam; diferença total R$ " + f2(pl.resumo.diferenca) + ". Cotações de fornecedor e ajustes seus são preservados.";
-        if (typeof window !== "undefined" && window.confirm && !window.confirm(msg)) return;
-        var r = global.MorRecotar.aplicar(orc, pl, { confirmado: true, travado: travado, quem: quem, atualizarOrcamento: pl.modo === "recasar" });
-        if (!r.ok) { UI.toast(r.motivo, "erro"); return; }
-        try { var g = app.persistir(); app.render(); if (app._gravou && !app._gravou(g)) return; } catch (e2) {}
-        st.plano = null; MorUI._autoRefazer();
-        UI.toast(r.aplicados + " preço(s) atualizado(s)" + (r.pendentes ? "; " + r.pendentes + " item(ns) pendente(s) na base nova" : "") + ".", "ok"); return;
-      }
-      if (ps[0] === "pedido") {
-        var emp = ""; try { emp = (typeof Empresa !== "undefined" && Empresa.dados && (Empresa.dados() || {}).nome) || ""; } catch (e3) {}
-        var P = global.MorPedidoCot.gerar(orc, st.pedido, { empresa: emp });
-        MorUI._auto.ultimoPedido = P;
-        var box = document.getElementById("mor-auto-pedido");
-        if (box) box.innerHTML = '<label for="mor-auto-ptxt">Texto para WhatsApp / e-mail (copie)</label><textarea id="mor-auto-ptxt" rows="8" style="width:100%">' + esc(P.texto) + '</textarea><button type="button" class="btn sm" data-mor-auto="pagina">Abrir a página para imprimir</button>';
-        return;
-      }
-      if (ps[0] === "pagina") { if (st.ultimoPedido) MorUI.imprimirRelatorio(st.ultimoPedido.html); return; }
-      if (ps[0] === "resp") {
-        var i = Number(ps[1]), p = st.pedido[i]; if (!p) return;
-        var gv = function (k) { var el = document.getElementById("mor-resp-" + k + "-" + i); return el ? el.value : ""; };
-        var rr = global.MorPedidoCot.registrarResposta(orc, p.etapaId, p.itemId, { preco: gv("p"), fornecedor: gv("f"), data: gv("d") }, { travado: travado, quem: quem, agora: new Date().toISOString(), Orcamento: global.Orcamento });
-        if (!rr.ok) { UI.toast(rr.motivo, "erro"); return; }
-        try { var g2 = app.persistir(); app.render(); if (app._gravou && !app._gravou(g2)) return; } catch (e4) {}
-        MorUI._autoRefazer(); UI.toast("Preço gravado no item com a fonte «cotação fornecedor».", "ok");
-      }
-    },
-
-    /* ---- relatório «Como este orçamento foi montado» ---- */
-    relatorioHtml: function (orc) {
-      var m = MorUI.memoria(), perfil = null;
-      try { perfil = MorUI.perfilDe(orc); } catch (e) { perfil = null; }
-      var R = global.MorRelatorio.montar(orc, { catalogo: C, memoria: m ? m.mem : null, perfil: perfil });
-      var emp = ""; try { emp = (typeof Empresa !== "undefined" && Empresa.dados && (Empresa.dados() || {}).nome) || ""; } catch (e2) {}
-      return { rel: R, html: global.MorRelatorio.html(R, { empresa: emp, data: new Date().toISOString().slice(0, 10) }) };
-    },
-    /* PDF pelo mesmo caminho dos outros relatórios do app: janela própria + impressão (Salvar como PDF) */
-    imprimirRelatorio: function (html) {
-      var w = window.open("", "_blank"); if (!w) { UI.toast("O navegador bloqueou a janela do relatório — libere pop-ups.", "erro"); return false; }
-      w.document.open(); w.document.write(html.replace("</body>", "<script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body>")); w.document.close();
-      return true;
-    },
-    abrirRelatorio: function (app) {
-      var orc = app && app.orcAtual; if (!orc) return;
-      var r = MorUI.relatorioHtml(orc);
-      UI.modal("Como este orçamento foi montado", '<iframe title="Relatório" style="width:100%;height:52vh;border:1px solid var(--linha)" srcdoc="' + esc(r.html) + '"></iframe>', [
-        { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-        { texto: "Baixar em PDF", classe: "primary", onClick: function () { MorUI.imprimirRelatorio(r.html); } }
-      ]);
-    },
-
-    /* ---- passos do roteiro estendido ---- */
-    irPasso: function (app, id) {
-      var orc = app && app.orcAtual; if (!orc) return;
-      if (id === "tipo") return MorUI.abrirTipo(app);
-      if (id === "parametros") return MorUI.abrirParametros(app);
-      if (id === "conferencia") return MorUI.abrirConferencia(app);
-      if (id === "etapas") {
-        var alvo = null; (orc.etapas || []).forEach(function (e) { if (!alvo && !(e.itens || []).length && C.etapaPorNome(e.nome)) alvo = e; });
-        if (alvo) { if (app.aba !== "planilha") app.aba = "planilha"; try { app.render(); } catch (e) {} MorUI.abrirEtapa(app, alvo.id); }
-        else { if (app.aba !== "planilha") app.aba = "planilha"; try { app.render(); } catch (e2) {} }
-      }
-    },
-    abrirTipo: function (app) {
-      var orc = app.orcAtual, mor = MM.garantir(orc);
-      UI.modal("Tipo de obra", '<p class="muted">As etapas padrão e os Serviços Preliminares já nascem (nenhum item entra sozinho).</p>' + MorUI.campoTipo(mor.tipologia || ""), [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-        { texto: "Criar as etapas", classe: "primary", onClick: function () {
-          var t = MorUI.lerTipoDoAssistente(); if (!t) { UI.toast("Escolha o tipo de obra.", "info"); return; }
-          var r = MM.nascer(orc, t, global.Orcamento); try { app.persistir(); } catch (e) {} UI.fecharModal(); app.render();
-          UI.toast(r.erro ? r.erro : (r.criadas.length + " etapa(s) criada(s)."), r.erro ? "erro" : "ok");
-        } }
-      ]);
-      MorUI._escutarDoc();
-    },
-    abrirParametros: function (app) {
-      var orc = app.orcAtual, mor = MM.garantir(orc), obra = {};
-      MM.CAMPOS_OBRA.forEach(function (c) { if (!vazio(mor.params[c])) obra[c] = mor.params[c]; });
-      var campos = '<div class="row" style="flex-wrap:wrap;gap:8px">' + C.PERGUNTAS_OBRA.map(function (q) {
-        var v = vazio(obra[q.id]) ? (q.opcional ? "" : q.padrao) : obra[q.id];
-        return '<div style="flex:1 1 150px">' + MorUI._campo({ id: q.id, txt: q.txt, op: q.op, rotulos: q.rotulos, num: q.num }, v, "mor-o-") + "</div>";
-      }).join("") + "</div>";
-      UI.modal("Parâmetros da obra / documento", campos + MorUI.blocoDocumento(), [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-        { texto: "Salvar parâmetros", classe: "primary", onClick: function () {
-          var o = {}; C.PERGUNTAS_OBRA.forEach(function (q) { var el = document.getElementById("mor-o-" + q.id); if (el) o[q.id] = String(el.value || "").replace(/^\s+|\s+$/g, ""); });
-          MM.definirParams(orc, o);
-          if (MorUI._plano) { try { var rr = MorUI._aplicarPlano(orc, MorUI._plano); UI.toast("Documento aplicado: " + rr.inseridos + " item(ns), " + rr.pendentes + " pendente(s).", "ok"); } catch (e) { UI.toast("Não consegui aplicar o documento: " + ((e && e.message) || e), "erro"); } MorUI._plano = null; }
-          try { app.persistir(); } catch (e2) {} UI.fecharModal(); app.render();
-        } }
-      ]);
-      MorUI._escutarDoc();
-    },
-
-    /* ---- chave «Mostrar BDI na proposta» (liga/desliga; desligada = NENHUMA menção a BDI no documento) ---- */
-    bdiOculto: function (orc) { return !!(orc && orc.mor && orc.mor.proposta && orc.mor.proposta.mostrarBdi === false); },
-    /* o que a chave faz com as frases (a prévia ao vivo) */
-    textoPreviaBdi: function (orc, ligado) {
-      var pct = 0; try { pct = Number(orc.bdi && orc.bdi.percentual) || 0; } catch (e) {}
-      return ligado ? ('A proposta cita o BDI (' + f2(pct) + '%): «Os preços já incluem o BDI (' + f2(pct) + '%)», a metodologia do Acórdão TCU e a nota «Valores com BDI de ' + f2(pct) + '% incluso».')
-        : "O documento não terá NENHUMA menção a BDI: nem percentual, nem metodologia, nem «preços já incluem». Os preços seguem iguais; o BDI só não é dito.";
-    },
-    chaveBdi: function (orc) {
-      var lig = !MorUI.bdiOculto(orc);
-      return '<div id="mor-bdi-chave" class="mod-aviso" style="margin:0 0 10px;padding:10px;border:2px solid var(--p-aco,#2e6f9e);border-radius:6px"><label style="display:flex;gap:10px;align-items:center;font-size:15px;font-weight:700;cursor:pointer"><input type="checkbox" id="mor-bdi-ck" data-mor-bdi="1" style="width:22px;height:22px"' + (lig ? " checked" : "") + '> Mostrar BDI na proposta <span id="mor-bdi-est" class="g-pill" style="background:' + (lig ? "#16a34a22;color:#16a34a" : "#b4231822;color:#b42318") + ';font-weight:700">' + (lig ? "LIGADO" : "DESLIGADO") + '</span></label><div id="mor-bdi-previa" class="muted" style="font-size:12.5px;margin-top:4px">' + esc(MorUI.textoPreviaBdi(orc, lig)) + "</div></div>";
-    },
-    definirMostrarBdi: function (orc, ligado) {
-      var mor = MM.garantir(orc); mor.proposta = mor.proposta || {}; mor.proposta.mostrarBdi = !!ligado; return mor.proposta.mostrarBdi;
-    },
-    injetarChaveBdi: function (orc) {
-      if (!MorUI.ativo() || typeof document === "undefined") return false;
-      var corpo = document.querySelector("#modal-bg .body"); if (!corpo || document.getElementById("mor-bdi-chave")) return false;
-      var d = document.createElement("div"); d.innerHTML = MorUI.chaveBdi(orc); corpo.insertBefore(d.firstChild, corpo.firstChild); return true;
-    },
-    /* o modelo de proposta sem BDI: nenhuma página cita (percentual, metodologia TCU, nota de preços) */
-    semBdiNoModelo: function (m, orc) {
-      if (!MorUI.bdiOculto(orc)) return m;
-      var c = JSON.parse(JSON.stringify(m));
-      (c.paginas || []).forEach(function (p) {
-        if (p.mostrarBdi !== undefined) p.mostrarBdi = false;
-        if (p.mostrarBdiTcu !== undefined) p.mostrarBdiTcu = false;
-        p.mostrarBdi = false; p.mostrarBdiTcu = false;
-        /* a FRASE INTEIRA que cita BDI (nota de preços, lista de serviços, texto personalizado) sai — não só a palavra */
-        var limpar = function (o) {
-          Object.keys(o).forEach(function (k) {
-            if (typeof o[k] === "string") o[k] = global.Proposta && global.Proposta.semBdiTexto ? global.Proposta.semBdiTexto(o[k]) : o[k];
-            else if (o[k] && typeof o[k] === "object") limpar(o[k]);
-          });
-        };
-        limpar(p);
-      });
-      return c;
-    },
-
-    /* ---- aceitar a composição por família (só com o clique do usuário): grava na PROPRIA e na memória ---- */
-    aceitarComposicao: function (idx) {
-      var pl = MorUI._plano, A = global.App; if (!pl || !pl.itens[idx]) return { ok: false, motivo: "item inexistente" };
-      var x = pl.itens[idx], s = x.resolucao || {}, comp = s.composicao && s.composicao.comp;
-      if (s.estado !== "composto" || !comp) return { ok: false, motivo: "este item não tem composição proposta" };
-      if (!A || typeof A._propriaGravarVarios !== "function") return { ok: false, motivo: "a base PRÓPRIA não está disponível aqui" };
-      var existentes = A._cpCodigosExistentes ? A._cpCodigosExistentes() : [];
-      var c = JSON.parse(JSON.stringify(comp));
-      if (existentes.some(function (k) { return String(k).toLowerCase() === String(c.codigo).toLowerCase(); }) && global.MorCompositor) c.codigo = global.MorCompositor.gerarCodigoAuto(existentes);
-      var agora = new Date().toISOString(); c.criadoEm = c.criadoEm || agora; c.atualizadoEm = agora;
-      try { A._propriaGravarVarios([c]); } catch (e) { return { ok: false, motivo: "não consegui gravar: " + ((e && e.message) || e) }; }
-      var m = MorUI.memoria();
-      if (m) { global.MorMemoria.registrarComposicao(m.mem, x.descricao, c, { unidade: x.unidade }); m.salvar(); }
-      x.marcado = true;
-      x.resolucao = { estado: "casado", codigo: c.codigo, fonte: "PROPRIA", confianca: 0.9, escolhido: true, aceita: true, motivo: "composição própria aceita por você (" + (s.composicao.familia || "") + ")", sugestoes: [] };
-      pl.relatorio.compostos = Math.max(0, pl.relatorio.compostos - 1); pl.relatorio.casados++;
-      return { ok: true, codigo: c.codigo };
-    },
-
-    /* A2 (revisão adversária): o item é buscado pela (FONTE, código) que o motor resolveu — o mesmo número existe em bases
-       diferentes (o 010808 do IOPES não é o da SINAPI). Sem fonte (ou SINAPI): SINAPI; PROP*: base PRÓPRIA; outra: Bases.obter(fonte, código). */
-    _obterBase: function (cod, fonte) {
-      try {
-        var f = String(fonte || "").toUpperCase(), c = String(cod);
-        if (f && f !== "SINAPI" && typeof Bases !== "undefined" && Bases.obter) { var b = Bases.obter(f, c); return b || null; }   /* fonte pedida e não achada: NÃO cai na SINAPI */
-        if (/^PROP/i.test(c) && typeof Bases !== "undefined" && Bases.obter) { var p = Bases.obter("PROPRIA", c); if (p) return p; }
-        return (typeof Sinapi !== "undefined" && Sinapi.obter) ? Sinapi.obter(c) : null;
-      } catch (e) { return null; }
-    },
-    /* A1: o que entra marcado na prévia do documento — só o de confiança ALTA (código do documento conferido, memória idêntica,
-       escolhido/aceito por você, casado com ≥ 90%) */
-    confiancaAlta: function (x) {
-      var s = (x && x.resolucao) || {};
-      if (!s.codigo) return false;
-      if (s.estado === "codigo-do-documento" || s.escolhido === true || s.aceita === true || s.via === "memoria") return true;
-      return s.estado === "casado" && Number(s.confianca) >= 0.9;
-    },
-    /* ---------------- F6: sugestões de 1 clique, «ensinar», memória ---------------- */
-
-    /* até 3 melhores sugestões do casador para um item PENDENTE, com a confiança de cada uma (só ≥ 70%) */
-    htmlSugestoes: function (idx, s) {
-      var l = (s.sugestoes || []).filter(function (g) { return Number(g.confianca) >= 0.7; }).slice(0, 3);
-      if (!l.length) return "";
-      return '<div class="mor-sugs" style="margin-top:4px;display:flex;flex-direction:column;gap:3px">' + l.map(function (g) {
-        return '<button type="button" class="btn sm ghost" data-mor-sug="' + idx + "|" + esc(g.codigo) + "|" + esc(g.fonte || "SINAPI") + '" title="' + esc((g.aviso ? g.aviso + " — " : "") + g.descricao) + '">' + (g.memoria ? "<b>memória</b> · " : "") + esc((g.fonte || "SINAPI") + " " + g.codigo) + " · " + (g.memoria ? "usado antes" : Math.round((g.confianca || 0) * 100) + "%") + " — " + esc(String(g.descricao).slice(0, 70)) + "</button>";
-      }).join("") + "</div>";
-    },
-    /* «ensinar»: associa um trecho da frase a uma intenção do dicionário (vale nas próximas leituras) */
-    htmlEnsinar: function (i, frase) {
-      var ops = global.MorIntencoes ? global.MorIntencoes.entradas().filter(function (e) { return e.origem === "dicionario" && /^[SM]$/.test(e.tipo); }).map(function (e) { return '<option value="' + esc(e.id) + '">' + esc(e.id) + "</option>"; }).join("") : "";
-      return ' <details style="display:inline-block"><summary class="muted" style="font-size:12px;cursor:pointer">ensinar</summary><span class="row" style="gap:4px;flex-wrap:wrap"><input data-mor-ens-txt="' + i + '" value="' + esc(frase.slice(0, 120)) + '" aria-label="Trecho da frase" style="min-width:220px"><select data-mor-ens-int="' + i + '" aria-label="Intenção">' + ops + '</select><button type="button" class="btn sm" data-mor-ens="' + i + '">Ensinar</button></span></details>';
-    },
-    _ufEmpresa: function () { try { var A = global.App; return String((A && A._baseUf) || (typeof Sinapi !== "undefined" && Sinapi.uf) || "").toUpperCase(); } catch (e) { return ""; } },
-    _empresaId: function () { try { return (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : ""; } catch (e) { return ""; } },
-    /* a memória desta empresa neste aparelho: { mem, salvar() } ou null (sem armazenamento) */
-    memoria: function () {
-      if (!global.MorMemoria || typeof localStorage === "undefined") return null;
-      var emp = MorUI._empresaId();
-      if (!MorUI._mem || MorUI._memEmp !== emp) {
-        /* NUVEM (js/mor/memnuvem.js): lê o local + a entidade «mor_memoria» do Store e mescla; ao salvar grava o local como
-           sempre e só os itens que mudaram no Store. Sem MorMemNuvem/Store (ou com erro neles) segue só local, sem erro. */
-        var Nv = global.MorMemNuvem, St = (typeof Store !== "undefined") ? Store : null, r;
-        try { r = Nv ? Nv.carregar(global.MorMemoria, localStorage, emp, St) : global.MorMemoria.carregar(localStorage, emp); } catch (eN) { r = global.MorMemoria.carregar(localStorage, emp); }
-        MorUI._mem = { mem: r.mem, avisos: r.avisos, conhecidos: r.conhecidos || {}, salvar: function () {
-          if (!Nv) return global.MorMemoria.salvar(localStorage, emp, MorUI._mem.mem);
-          try { return Nv.salvar(global.MorMemoria, localStorage, emp, MorUI._mem.mem, St, MorUI._mem.conhecidos); } catch (eS) { return global.MorMemoria.salvar(localStorage, emp, MorUI._mem.mem); }
-        } };
-        MorUI._memEmp = emp;
-      }
-      return MorUI._mem;
-    },
-    _optsLeitor: function () { var m = MorUI.memoria(); return { frases: m ? global.MorMemoria.frasesEnsinadas(m.mem) : [], ufEmpresa: MorUI._ufEmpresa() }; },
-    _padroes: function (orc) {
-      try { var m = MorUI.memoria(); if (!m) return null; var tp = orc && orc.mor && orc.mor.tipologia; return tp ? global.MorMemoria.padroes(m.mem, tp, C) : null; } catch (e) { return null; }
-    },
-    /* o usuário clicou numa das ≤ 3 sugestões: vale para este item e fica na memória (correção do usuário vence sempre) */
-    escolherSugestao: function (idx, codigo, fonte) {
-      var pl = MorUI._plano; if (!pl || !pl.itens[idx]) return false;
-      var x = pl.itens[idx], s = x.resolucao || {}, g = (s.sugestoes || []).filter(function (q) { return String(q.codigo) === String(codigo); })[0];
-      x.resolucao = { estado: "casado", codigo: String(codigo), fonte: fonte || "SINAPI", confianca: g ? g.confianca : 0, escolhido: true, motivo: "escolhido por você entre as sugestões", sugestoes: s.sugestoes || [] }; x.marcado = true;
-      pl.relatorio.pendentes = Math.max(0, pl.relatorio.pendentes - 1); pl.relatorio.casados++;
-      var m = MorUI.memoria();
-      if (m) { global.MorMemoria.registrarCasamento(m.mem, x.descricao, { codigo: codigo, fonte: fonte || "SINAPI" }, { corrigido: true, unidade: x.unidade }); m.salvar(); }
-      return true;
-    },
-    ensinar: function (i, trecho, entradaId) {
-      var m = MorUI.memoria(); if (!m) return { ok: false, motivo: "sem armazenamento neste aparelho" };
-      var r = global.MorMemoria.ensinarFrase(m.mem, trecho, entradaId); if (r.ok) m.salvar(); return r;
-    },
-    /* custo/m² por etapa do orçamento (em ids do catálogo) e a leitura da faixa contra os anteriores */
-    perfilDe: function (orc) {
-      var c = global.Orcamento.calcular(orc), area = Number(orc.mor && orc.mor.params && orc.mor.params.area), et = {};
-      (orc.etapas || []).forEach(function (e, i) { var cat = C.etapaPorNome(e.nome); if (cat && c.porEtapa[i] && c.porEtapa[i].custoDireto > 0) et[cat.id] = c.porEtapa[i].custoDireto; });
-      return { orcId: orc.id, tipologia: orc.mor && orc.mor.tipologia, area: area, etapas: et };
-    },
-    /* depois de inserir: alerta de faixa (contra os anteriores) e grava o perfil deste orçamento */
-    perfilEAlertas: function (orc) {
-      var m = MorUI.memoria(); if (!m || !global.Orcamento) return [];
-      var p = MorUI.perfilDe(orc), out = [];
-      if (!(p.area > 0) || !p.tipologia) return out;
-      Object.keys(p.etapas).forEach(function (id) {
-        var f = global.MorMemoria.faixa(m.mem, p.tipologia, id, p.etapas[id] / p.area, { ignorarOrc: orc.id });
-        if (f.alerta) out.push((C.etapa(id) || {}).etapa + " " + f.texto);
-      });
-      global.MorMemoria.registrarPerfil(m.mem, p); m.salvar();
-      return out;
-    },
-
-    /* a tela de Memória do Motor (ver / esquecer / exportar / importar) */
-    htmlMemoria: function (mem) {
-      var r = global.MorMemoria.resumo(mem), h = '<div class="mor-memoria">';
-      h += '<p class="muted">O motor aprende com o que você escolhe. Fica neste aparelho (não vai para a nuvem). Resumo: <b>' + r.casamentos + "</b> casamento(s) (" + r.corrigidos + " corrigido(s) por você), <b>" + r.composicoes + "</b> composição(ões) aceita(s), <b>" + r.perfis + "</b> orçamento(s) no perfil de custo, <b>" + r.frases + "</b> frase(s) ensinada(s).</p>";
-      var ks = Object.keys(mem.casamentos);
-      if (ks.length) h += '<table class="tbl"><thead><tr><th>Intenção</th><th>Código</th><th class="right">Usos</th><th></th></tr></thead><tbody>' + ks.map(function (k) { var c = mem.casamentos[k]; return "<tr><td>" + esc(c.intencao) + "</td><td>" + esc(c.fonte + " " + c.codigo) + (c.corrigido ? " " + pilula("corrigido por você", "ok") : "") + '</td><td class="right">' + c.usos + '</td><td><button type="button" class="btn sm ghost" data-mor-esq="casamento|' + esc(k) + '">Esquecer</button></td></tr>'; }).join("") + "</tbody></table>";
-      var fs = Object.keys(mem.frases);
-      if (fs.length) h += '<table class="tbl" style="margin-top:6px"><thead><tr><th>Frase ensinada</th><th>Intenção</th><th></th></tr></thead><tbody>' + fs.map(function (k) { var f = mem.frases[k]; return "<tr><td>" + esc(f.frase) + "</td><td>" + esc(f.entrada) + '</td><td><button type="button" class="btn sm ghost" data-mor-esq="frase|' + esc(k) + '">Esquecer</button></td></tr>'; }).join("") + "</tbody></table>";
-      h += '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn sm" data-mor-mem="exportar">Exportar JSON</button> <input type="file" id="mor-mem-arq" accept=".json" aria-label="Importar memória (JSON)"> <button type="button" class="btn sm" data-mor-mem="importar">Importar (somar)</button> <button type="button" class="btn sm ghost" data-mor-esq="tudo|">Esquecer tudo</button></div><textarea id="mor-mem-json" rows="4" style="width:100%;margin-top:6px" placeholder="O JSON exportado aparece aqui"></textarea></div>';
-      return h;
-    },
-    abrirMemoria: function () {
-      var m = MorUI.memoria(); if (!m) { UI.toast("Sem armazenamento neste aparelho.", "erro"); return; }
-      UI.modal("Memória do Motor", '<div id="mor-mem-corpo">' + MorUI.htmlMemoria(m.mem) + "</div>", [{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }], { destacavel: true });
-    },
-
-    /* as etapas da barra de progresso de cada tipo de documento. ⚠ «interpretar»/«abrir» não têm medida contínua (rodam de uma vez):
-       a barra fica indeterminada nelas — só etapa + tempo, nunca % inventado. */
-    _etapasArquivo: function (nome) {
-      if (/\.(xlsx|xls|csv)$/.test(nome)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "interpretar", nome: "Interpretando a planilha", peso: 1, medida: false }];
-      if (/\.pdf$/.test(nome)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 1 }, { id: "paginas", nome: "Lendo as páginas do PDF", peso: 4 }, { id: "interpretar", nome: "Interpretando o escopo", peso: 1, medida: false }];
-      if (/\.docx$/.test(nome)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "abrir", nome: "Abrindo o documento Word", peso: 2, medida: false }, { id: "interpretar", nome: "Interpretando o escopo", peso: 1, medida: false }];
-      return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "interpretar", nome: "Interpretando o texto", peso: 1, medida: false }];
-    },
-
-    /* texto do arquivo (txt/pdf/docx) ou matriz (planilha) → leitura. cb(leitura, erro). tr = rastreador de progresso (opcional) */
-    _lerArquivo: function (file, cb, tr) {
-      var nome = String(file.name || "").toLowerCase(), A = global.App, P = global.MorProgresso;
-      var ler = function (modo, id, depois) {
-        if (P && tr) { P.lerArquivo(file, modo, tr, id, function (r, e) { if (r === null || r === undefined) { cb(null, e === "cancelado" ? "cancelado" : (e || "Falha ao ler o arquivo.")); return; } depois(r); }); return; }
-        var fr0 = new FileReader();
-        fr0.onload = function () { depois(fr0.result); };
-        fr0.onerror = function () { cb(null, "Falha ao ler o arquivo."); };
-        if (modo === "buffer") fr0.readAsArrayBuffer(file); else fr0.readAsText(file);
-      };
-      if (/\.(xlsx|xls|csv)$/.test(nome)) {
-        if (!A || !A._lerPlanilha) { cb(null, "Leitor de planilha indisponível."); return; }
-        A._lerPlanilha(file, function (matriz, err) {
-          if (!matriz) { cb(null, err || "Não consegui ler a planilha."); return; }
-          cb(global.MorLeitor.dePlanilha(matriz, MorUI._optsLeitor()), null);
-        }, tr);
-        return;
-      }
-      if (/\.(pdf|docx)$/.test(nome)) {
-        if (typeof CplproTpl === "undefined" || !CplproTpl.memorialParaEscopo) { cb(null, "Leitor de memorial indisponível."); return; }
-        var fim = function (r) { if (tr && tr.cancelado) { cb(null, "cancelado"); return; } if (!r.ok) cb(null, r.erro); else cb(global.MorLeitor.deMemorial(r.texto, MorUI._optsLeitor()), null); };
-        if (/\.pdf$/.test(nome)) {
-          /* o leitor de PDF informa bytes e páginas de verdade (opts.aoProgresso do Gestao._pdfTexto) e para entre páginas se a pessoa cancelar */
-          var optsPdf = tr ? { aoProgresso: function (tp, feito, total) { tr.avancar(tp === "bytes" ? "ler" : "paginas", feito, total, { unidade: tp }); }, cancelado: function () { return !!tr.cancelado; } } : undefined;
-          CplproTpl.memorialParaEscopo(file.name, null, null, (typeof Gestao !== "undefined" && Gestao._pdfTexto) ? function (cb2) { Gestao._pdfTexto(file, function (t) { if (tr) tr.iniciar("interpretar"); cb2(t); }, optsPdf); } : null).then(fim);
-          return;
-        }
-        ler("buffer", "ler", function (buf) {
-          if (tr) tr.iniciar("abrir");
-          var inflar = (typeof DecompressionStream === "undefined" || typeof Response === "undefined") ? null : function (b) { var ds = new DecompressionStream("deflate-raw"); return new Response(new Blob([b]).stream().pipeThrough(ds)).arrayBuffer().then(function (x) { return new Uint8Array(x); }); };
-          CplproTpl.memorialParaEscopo(file.name, new Uint8Array(buf), inflar, null).then(function (r) { if (tr) tr.iniciar("interpretar"); fim(r); });
-        });
-        return;
-      }
-      ler("texto", "ler", function (txt) { if (tr) tr.iniciar("interpretar"); cb(global.MorLeitor.deMemorial(String(txt), MorUI._optsLeitor()), null); });
-    },
-
-    /* .ifc/.dxf/.dwg no leitor de documento: não é texto de escopo — quem lê projeto é o «Orçar pelo modelo/projeto».
-       ⚠ Antes, o arquivo ficava preso em «Lendo…» para sempre. Aqui a resposta é imediata e clara, com o botão que leva o arquivo já escolhido.
-       Não abre a outra janela sozinho: ela SUBSTITUI esta (UI.modal é uma só) e o que a pessoa já digitou nos parâmetros se perderia. */
-    _encaminharProjeto: function (file, res) {
-      var nm = String(file.name || ""), dwg = /\.dwg$/i.test(nm), PO = global.ProjOrcar;
-      MorUI._arqProjeto = file;
-      var aviso = dwg ? ((PO && PO.AVISO_DWG) || "DWG é formato fechado: o sistema não lê. Abra no AutoCAD e use Salvar como → DXF, depois escolha o DXF.") : "";
-      var pode = !!(global.MorIfcUI && global.MorIfcUI.abrir);
-      res.innerHTML = '<div data-mor-doc-projeto="1" role="status" style="margin-top:8px;padding:8px;border:1px solid rgba(128,128,128,.4);border-radius:6px;font-size:13px">' +
-        "<b>«" + esc(nm) + "»</b> é um arquivo de projeto (" + esc((nm.split(".").pop() || "").toUpperCase()) + "), não um documento de texto — o leitor de documento não lê projeto. " +
-        (dwg ? "<br>" + esc(aviso) + "<br>" : "") +
-        (pode ? 'Quem lê projeto e monta o orçamento é o <b>Orçar pelo modelo</b>. <button type="button" class="btn sm" data-mor-doc-abrir-projeto="1">Abrir Orçar pelo modelo</button> <span class="muted" style="font-size:12px">(o arquivo já vai escolhido; esta janela fecha)</span>'
-          : "Use o botão «Orçar pelo modelo» do quantitativo (BIM) para ler este arquivo.") + "</div>";
-    },
-    abrirProjeto: function () {
-      var f = MorUI._arqProjeto; if (!f) return;
-      if (!global.MorIfcUI || !global.MorIfcUI.abrir) { UI.toast("«Orçar pelo modelo» não está disponível nesta tela.", "info"); return; }
-      global.MorIfcUI.abrir(global.App, { elementos: [], arquivos: [f], auto: !/\.dwg$/i.test(f.name) });
-    },
-
-    /* o botão «Ler o documento»: lê, entende, resolve cada item nas bases e mostra. Não grava nada. */
-    lerDocumento: function () {
-      var d = document, res = d.getElementById("mor-doc-res"), A = global.App;
-      if (!res || !global.MorLeitor) return;
-      var arq = d.getElementById("mor-doc-arq"), txt = d.getElementById("mor-doc-txt");
-      var seguir = function (leitura, erro) {
-        if (!leitura) { res.innerHTML = '<p class="muted">' + esc(erro || "Não consegui ler.") + "</p>"; return; }
-        var ctx = MorUI._ctxBases(A), mem = MorUI.memoria();
-        var plano = global.MorLeitor.montar(leitura, ctx, { memoria: mem ? mem.mem : null });
-        MorUI._leitura = leitura;
-        if (txt && /edital|licita/i.test(String(txt.value).slice(0, 400))) { try { plano.edital = global.MorLeitor.deEdital(String(txt.value), { ufEmpresa: MorUI._ufEmpresa() }); } catch (e) { /* ajuda */ } }
-        plano.itens.forEach(function (x) { x.marcado = MorUI.confiancaAlta(x); });   /* A1: só a confiança ALTA nasce marcada */
-        MorUI._plano = plano;
-        res.innerHTML = MorUI.htmlPlano(plano);
-        var sel = d.getElementById("mor-tipologia");
-        if (sel && plano.tipologia && C.tipologia(plano.tipologia)) sel.value = plano.tipologia;
-      };
-      if (arq && arq.files && arq.files[0]) {
-        var f0 = arq.files[0], nm0 = String(f0.name || "").toLowerCase(), P = global.MorProgresso;
-        if (/\.(ifc|dxf|dwg)$/.test(nm0)) { MorUI._encaminharProjeto(f0, res); return; }
-        /* barra de progresso REAL (bytes, páginas), tempo, Cancelar e o vigia de 60 s — nunca mais «Lendo…» mudo */
-        var tr = P ? P.criar(MorUI._etapasArquivo(nm0), { tamanho: f0.size, cancelavel: true }) : null;
-        var vis = tr ? P.montar(res, tr, { acao: "tente de novo; se repetir, salve o documento como .txt ou .pdf menor (ou divida em partes) e escolha-o outra vez." }) : null;
-        if (!tr) res.innerHTML = '<p class="muted">Lendo…</p>';
-        var acabou = false;
-        var fim0 = function (leit, err) {
-          if (acabou) return; acabou = true;
-          if (vis) vis.parar();
-          if (tr && tr.cancelado) { res.innerHTML = '<p class="muted">Leitura cancelada. Escolha o arquivo de novo quando quiser.</p>'; return; }
-          if (!leit && tr) { tr.falhar(err || "Não consegui ler o arquivo."); res.innerHTML = P.html(tr.snap(), { acao: "tente de novo; se repetir, salve o documento como .txt ou .pdf menor (ou divida em partes) e escolha-o outra vez." }); return; }
-          if (tr) tr.finalizar();
-          try { seguir(leit, err); } catch (e9) { res.innerHTML = '<p class="muted">Falha ao ler: ' + esc((e9 && e9.message) || e9) + "</p>"; }
-        };
-        try { MorUI._lerArquivo(f0, fim0, tr); } catch (e8) { fim0(null, "Falha ao ler: " + ((e8 && e8.message) || e8)); }
-        return;
-      }
-      if (!txt || !String(txt.value || "").trim()) { res.innerHTML = '<p class="muted">Cole um texto ou escolha um arquivo.</p>'; return; }
-      seguir(global.MorLeitor.deMemorial(String(txt.value), MorUI._optsLeitor()), null);
-    },
-
-    _escutarDoc: function () {
-      if (MorUI._escutando || typeof document === "undefined") return;
-      MorUI._escutando = true;
-      document.addEventListener("change", function (ev) {
-        var t = ev.target;
-        if (t && t.getAttribute && t.getAttribute("data-mor-bdi")) {
-          var A = global.App, orc = A && A.orcAtual; if (!orc) return;
-          var lig = !!t.checked; MorUI.definirMostrarBdi(orc, lig); try { A.persistir({ semBackupModal: true }); } catch (e) {}
-          var est = document.getElementById("mor-bdi-est"), pv = document.getElementById("mor-bdi-previa");
-          if (est) { est.textContent = lig ? "LIGADO" : "DESLIGADO"; est.style.background = lig ? "#16a34a22" : "#b4231822"; est.style.color = lig ? "#16a34a" : "#b42318"; }
-          if (pv) pv.textContent = MorUI.textoPreviaBdi(orc, lig);
-        }
-      });
-      document.addEventListener("click", function (ev) {
-        var t = ev.target;
-        var di = t && t.getAttribute && t.getAttribute("data-mor-doc-item");
-        if (di !== null && di !== undefined && di !== "" && MorUI._plano && MorUI._plano.itens[Number(di)]) { MorUI._plano.itens[Number(di)].marcado = !!t.checked; return; }
-        var dt = t && t.getAttribute && t.getAttribute("data-mor-doc-todos");
-        if (dt !== null && dt !== undefined && MorUI._plano) {
-          MorUI._plano.itens.forEach(function (x) { var s0 = x.resolucao || {}; if (s0.codigo && (s0.estado === "casado" || s0.estado === "codigo-do-documento")) x.marcado = dt === "1"; });
-          var rr1 = document.getElementById("mor-doc-res"); if (rr1) rr1.innerHTML = MorUI.htmlPlano(MorUI._plano); return;
-        }
-        if (t && t.getAttribute && t.getAttribute("data-mor-doc-abrir-projeto")) { ev.preventDefault(); MorUI.abrirProjeto(); return; }
-        var ac = t && t.getAttribute && t.getAttribute("data-mor-aceitar");
-        if (ac !== null && ac !== undefined && ac !== "" ) {
-          var ra = MorUI.aceitarComposicao(Number(ac));
-          if (ra.ok) { var rr0 = document.getElementById("mor-doc-res"); if (rr0) rr0.innerHTML = MorUI.htmlPlano(MorUI._plano); UI.toast("Composição " + ra.codigo + " gravada na base PRÓPRIA e na memória.", "ok"); } else UI.toast(ra.motivo, "erro");
-          return;
-        }
-        var inModal = t && t.closest && t.closest("#modal-bg");
-        if (inModal && t.getAttribute && t.getAttribute("data-mor-porque")) { var pq = t.getAttribute("data-mor-porque").split("|"); MorUI.porque(global.App, pq[0], pq[1]); return; }
-        if (inModal && t.getAttribute && t.getAttribute("data-mor-ok")) { var ok = t.getAttribute("data-mor-ok").split("|"); MorUI.confirmarOk(global.App, ok[0], ok[1]); var cc = document.querySelector("#modal-bg .body"); if (cc && /Conferência/.test(((document.querySelector("#modal-bg h2") || {}).textContent) || "")) cc.innerHTML = MorUI.htmlConferencia(global.App.orcAtual); return; }
-        var sg = t && t.getAttribute && t.getAttribute("data-mor-sug");
-        if (sg) { var pp = sg.split("|"); if (MorUI.escolherSugestao(Number(pp[0]), pp[1], pp[2])) { var rr = document.getElementById("mor-doc-res"); if (rr) rr.innerHTML = MorUI.htmlPlano(MorUI._plano); } return; }
-        var en = t && t.getAttribute && t.getAttribute("data-mor-ens");
-        if (en) {
-          var tx = document.querySelector('[data-mor-ens-txt="' + en + '"]'), sl = document.querySelector('[data-mor-ens-int="' + en + '"]');
-          var re = tx && sl ? MorUI.ensinar(Number(en), tx.value, sl.value) : { ok: false, motivo: "campos ausentes" };
-          if (re.ok) MorUI.lerDocumento(); else UI.toast(re.motivo || "Não consegui ensinar.", "erro");
-          return;
-        }
-        var esq = t && t.getAttribute && t.getAttribute("data-mor-esq");
-        if (esq) { var ps2 = esq.split("|"), mm = MorUI.memoria(); if (mm && global.MorMemoria.esquecer(mm.mem, ps2[0], ps2[1])) { mm.salvar(); var cb2 = document.getElementById("mor-mem-corpo"); if (cb2) cb2.innerHTML = MorUI.htmlMemoria(mm.mem); } return; }
-        var mo = t && t.getAttribute && t.getAttribute("data-mor-mem");
-        if (mo) {
-          var mm2 = MorUI.memoria(), ta = document.getElementById("mor-mem-json");
-          if (mo === "exportar" && mm2 && ta) ta.value = global.MorMemoria.exportar(mm2.mem);
-          if (mo === "importar" && mm2) {
-            var ar = document.getElementById("mor-mem-arq"), usar = function (txt) { var ri = global.MorMemoria.importar(mm2.mem, txt, "mesclar"); if (!ri.ok) { UI.toast(ri.motivo, "erro"); return; } mm2.mem = ri.mem; MorUI._mem.mem = ri.mem; mm2.salvar(); var cb3 = document.getElementById("mor-mem-corpo"); if (cb3) cb3.innerHTML = MorUI.htmlMemoria(ri.mem); UI.toast("Memória importada (somada à atual; correções suas vencem).", "ok"); };
-            if (ar && ar.files && ar.files[0]) { var fr3 = new FileReader(); fr3.onload = function () { usar(String(fr3.result)); }; fr3.readAsText(ar.files[0]); } else if (ta && ta.value.trim()) usar(ta.value);
-            else UI.toast("Escolha um arquivo .json ou cole o JSON.", "info");
-          }
-          return;
-        }
-        var au = t && t.getAttribute && t.getAttribute("data-mor-auto");
-        if (au) { try { MorUI.acaoAutomacao(au); } catch (eAu) { UI.toast("Falha na automação: " + ((eAu && eAu.message) || eAu), "erro"); } return; }
-        if (t && t.id === "mor-doc-mem") { ev.preventDefault(); MorUI.abrirMemoria(); return; }
-        if (t && t.id === "mor-doc-ler") { ev.preventDefault(); try { MorUI.lerDocumento(); } catch (e) { var r = document.getElementById("mor-doc-res"); if (r) r.innerHTML = '<p class="muted">Falha ao ler: ' + esc((e && e.message) || e) + "</p>"; } }
-      });
-    },
-
-    /* aplica o plano lido ao orçamento RECÉM-CRIADO: parâmetros, respostas, etapas e itens com código. O resto fica em orc.mor.documento. */
-    _aplicarPlano: function (orc, pl) {
-      var O = global.Orcamento, mor = MM.garantir(orc), k, res = { etapas: 0, inseridos: 0, pendentes: 0, semPreco: 0 };
-      MM.definirParams(orc, pl.obra || {});
-      for (k in (pl.respostas || {})) if (Object.prototype.hasOwnProperty.call(pl.respostas, k)) MM.definirResposta(orc, k, pl.respostas[k]);
-      var existentes = {}; (orc.etapas || []).forEach(function (e) { existentes[C.semAcento(e.nome)] = e; });
-      pl.etapas.forEach(function (e) { if (!existentes[C.semAcento(e.nome)]) { O.addEtapa(orc, e.nome); res.etapas++; } });
-      (orc.etapas || []).forEach(function (e) { existentes[C.semAcento(e.nome)] = e; });
-      var cfg = O.garantirConfig ? O.garantirConfig(orc) : {}, porEtapa = {}, pend = [];
-      pl.itens.forEach(function (x, i) {
-        var s = x.resolucao || {};
-        if ((s.estado === "casado" || s.estado === "codigo-do-documento") && s.codigo && x.marcado === true) {
-          var cat = x.etapa ? C.etapa(x.etapa) : null, nomeEt = cat ? cat.etapa : (x.etapaNome || "SERVIÇOS DO DOCUMENTO");
-          var et = existentes[C.semAcento(nomeEt)];
-          if (!et) { O.addEtapa(orc, nomeEt); (orc.etapas || []).forEach(function (e) { existentes[C.semAcento(e.nome)] = e; }); et = existentes[C.semAcento(nomeEt)]; }
-          (porEtapa[et.id] = porEtapa[et.id] || []).push({
-            etapa: nomeEt, codigo: s.codigo, fonte: s.fonte || "SINAPI", descricao: x.descricao, unidade: x.unidade, quantidade: x.quantidade, formula: "do documento: " + x.bruto, estado: "ok",
-            mor: { regra: "doc." + (i + 1), formula: "", premissas: ["Quantidade escrita no documento: " + x.bruto], origem: s.aceita ? "composta" : (s.estado === "casado" ? (s.via === "memoria" ? "memoria" : "casador") : "documento"), confianca: s.estado === "casado" ? "media" : "alta", codigos: [s.codigo], intencao: x.busca || "", elementoOrigem: x.bruto || "", vars: {}, conferido: false, casamento: s.estado === "casado" ? { confianca: s.confianca, motivo: s.motivo } : undefined }
-          });
-        } else pend.push({ bruto: x.bruto, quantidade: x.quantidade, unidade: x.unidade, etapa: x.etapa || x.etapaNome || "", motivo: ((s.estado === "casado" || s.estado === "codigo-do-documento") && s.codigo) ? "resolvido (" + s.fonte + " " + s.codigo + ") mas NÃO marcado na prévia — marque para entrar" : (s.motivo || ""), sugestoes: (s.sugestoes || []).map(function (g) { return g.codigo; }), composicao: s.composicao ? { codigo: s.composicao.codigo, familia: s.composicao.familia, referencia: s.composicao.referencia } : null });
-      });
-      Object.keys(porEtapa).forEach(function (etId) {
-        var linhas = porEtapa[etId], marc = linhas.map(function (l) { return l.mor.regra; });
-        var r = MM.inserir(orc, etId, { itens: linhas }, marc, {
-          Orcamento: O, permitirZerado: !!cfg.permitirZerado,
-          obter: function (cod, fonte) { return MorUI._obterBase(cod, fonte); },
-          totalItens: O.totais(orc).qtdItens, limiteItens: (typeof Auth !== "undefined" && Auth.limite) ? Auth.limite("limiteItensPorOrcamento") : 0
-        });
-        res.inseridos += r.inseridos; res.semPreco += r.semPreco.length;
-      });
-      res.pendentes = pend.length;
-      mor.documento = { v: 1, origem: pl.origem, tipologia: pl.tipologia, pendentes: pend, naoEntendidas: pl.naoEntendidas, conflitos: pl.conflitos, negados: pl.negados, prazo: pl.prazo || null, edital: pl.edital || null, relatorio: pl.relatorio, em: new Date().toISOString() };
-      return res;
-    },
-
-    /* um campo de pergunta (da etapa ou da obra) */
-    _campo: function (q, valor, prefixo) {
-      var id = prefixo + q.id, v = valor;
-      if (q.tipo === "bool" || q.bool) return '<label class="ow-check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="' + esc(id) + '"' + (v ? " checked" : "") + "> <span>" + esc(q.txt) + "</span></label>";
-      var h = '<div class="field"><label for="' + esc(id) + '">' + esc(q.txt) + (q.daMemoria ? ' <span class="muted" style="font-weight:400;font-size:12px">(padrão da sua empresa)</span>' : "") + "</label>";
-      if (q.op) {
-        h += '<select id="' + esc(id) + '">' + q.op.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? " selected" : "") + ">" + esc((q.rotulos && q.rotulos[o]) || o) + "</option>"; }).join("") + "</select>";
-      } else {
-        h += '<input id="' + esc(id) + '" inputmode="decimal" value="' + esc(vazio(v) ? "" : String(v).replace(".", ",")) + '">';
-      }
-      return h + "</div>";
-    },
-
-    /* O painel inteiro (corpo do modal) a partir do estado:
-       { nomeEtapa, obra:{campo:valor}, previa (de MorManual.previa), marcadas:{regra:true}, tipologiaRotulo } */
-    htmlPainel: function (st) {
-      var p = st.previa, h = "";
-      /* parâmetros da obra: abertos quando falta a área (sem ela não há quantidade) */
-      var faltaArea = !!(p && p.precisaObra) || vazio(st.obra.area);
-      h += '<details' + (faltaArea ? " open" : "") + ' class="mor-obra"><summary><b>Parâmetros da obra</b>' + (st.tipologiaRotulo ? ' <span class="muted">— ' + esc(st.tipologiaRotulo) + "</span>" : "") + "</summary>" +
-        '<div class="row" style="flex-wrap:wrap;gap:8px">' + C.PERGUNTAS_OBRA.map(function (q) {
-          var pq = { id: q.id, txt: q.txt, op: q.op, rotulos: q.rotulos, num: q.num };
-          var v = vazio(st.obra[q.id]) ? (q.opcional ? "" : q.padrao) : st.obra[q.id];
-          return '<div style="flex:1 1 150px">' + MorUI._campo(pq, v, "mor-o-") + "</div>";
-        }).join("") + "</div>" +
-        '<span class="muted" style="font-size:12px">Sem banheiros, quartos e perímetro o motor estima (e diz isso nas premissas). Informe o real para mais precisão.</span></details>';
-      if (!p || !p.ok) {
-        return h + '<div class="mod-aviso mod-aviso-alerta" role="status" style="margin-top:10px"><div class="mod-aviso-txt"><b>Falta um dado para calcular</b><span>' + esc(((p && p.erros) || ["Informe a área da obra."]).join(" ")) + "</span></div></div>";
-      }
-      /* perguntas da etapa */
-      if (p.perguntas.length) {
-        h += '<div class="mod-sec" style="margin-top:10px"><div class="mod-sec-cab"><div><h2>Perguntas desta etapa</h2><p class="mod-sub">Já vêm com o padrão marcado — mude só o que for diferente.</p></div></div><div class="mod-sec-corpo"><div class="row" style="flex-wrap:wrap;gap:8px">' +
-          p.perguntas.map(function (q) { return '<div style="flex:1 1 200px">' + MorUI._campo(q, q.valor, "mor-q-") + "</div>"; }).join("") + "</div></div></div>";
-      }
-      /* prévia dos itens */
-      var n = p.itens.length, marc = 0;
-      p.itens.forEach(function (l) { if (st.marcadas[l.mor.regra]) marc++; });
-      h += '<div class="mod-sec" style="margin-top:10px"><div class="mod-sec-cab"><div><h2>Prévia dos itens</h2><p class="mod-sub">' + n + " item(ns) · " + marc + ' marcado(s). Nada entra no orçamento até confirmar.</p></div>' +
-        '<div class="mod-sec-acoes"><button type="button" class="btn sm" data-mor-todos="1">Marcar todos</button> <button type="button" class="btn sm ghost" data-mor-todos="0">Desmarcar</button></div></div>' +
-        '<div class="mod-sec-corpo">';
-      if (!n) h += '<p class="muted">Com estas respostas nenhum item desta etapa se aplica.</p>';
-      else {
-        h += '<table class="tbl"><thead><tr><th></th><th>Item</th><th>Un</th><th class="right">Qtd</th><th>Origem</th></tr></thead><tbody>' + p.itens.map(function (l) {
-          var ck = st.marcadas[l.mor.regra] ? " checked" : "";
-          var tom = l.estado === "erro" ? "erro" : (CONFIANCA[l.mor.confianca] || "neutro");
-          var rot = l.estado === "erro" ? "Fórmula inválida" : (l.estado === "qtdpendente" ? "Quantidade do projeto" : (l.codigo ? "SINAPI " + l.codigo : "Sem código — pendente"));
-          if (l.mor.origem === "casador" && l.codigo) rot = (l.fonte || "SINAPI") + " " + l.codigo + " · casado pelo texto (" + Math.round((l.mor.casamento && l.mor.casamento.confianca || 0) * 100) + "%) — confira";
-          else if (l.mor.propostaComposicao) rot = "Composição sugerida (" + l.mor.propostaComposicao.familia + ", ref. SINAPI " + l.mor.propostaComposicao.referencia.codigo + ") — a gravar na base própria";
-          return '<tr><td><input type="checkbox" data-mor-item="' + esc(l.mor.regra) + '"' + ck + ' aria-label="Incluir ' + esc(l.descricao) + '"></td>' +
-            "<td><b>" + esc(l.descricao) + '</b><div class="muted" style="font-size:12px">' + esc(l.formula) + (l.erro ? " — " + esc(l.erro) : "") + "</div></td>" +
-            "<td>" + esc(l.unidade) + '</td><td class="right" title="' + esc(l.mor.formula) + '">' + (l.estado === "qtdpendente" || l.estado === "erro" ? "—" : f2(l.quantidade)) + "</td>" +
-            "<td>" + pilula(rot, tom) + "</td></tr>";
-        }).join("") + "</tbody></table>";
-      }
-      h += "</div></div>";
-      if (p.premissas && p.premissas.length) h += '<details style="margin-top:8px"><summary>Premissas desta estimativa (' + p.premissas.length + ")</summary><ul>" + p.premissas.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></details>";
-      if (p.avisos && p.avisos.length) h += '<p class="muted" style="font-size:12px">' + p.avisos.map(esc).join(" ") + "</p>";
-      return h;
-    },
-
-    /* ---------------- fiação (só no navegador) ---------------- */
-
-    /* assistente de novo orçamento: HTML do campo (vazio se a prévia está desligada) */
-    campoTipoSeAtivo: function (valor) { if (!MorUI.ativo()) return ""; MorUI._escutarDoc(); return MorUI.campoTipo(valor); },
-    lerTipoDoAssistente: function () { var el = typeof document !== "undefined" ? document.getElementById("mor-tipologia") : null; return el ? String(el.value || "") : ""; },
-
-    /* o orçamento acabou de ser montado (antes de gravar): cria as etapas da tipologia */
-    aoCriarOrcamento: function (orc, tipologiaId) {
-      if (!MorUI.ativo() || !tipologiaId) return null;
-      try {
-        var r = MM.nascer(orc, tipologiaId, global.Orcamento);
-        if (MorUI._plano) { try { r.documento = MorUI._aplicarPlano(orc, MorUI._plano); } catch (e2) { r.documento = { erro: String((e2 && e2.message) || e2) }; } MorUI._plano = null; }
-        return r;
-      } catch (e) { return { criadas: [], jaExistiam: [], erro: String((e && e.message) || e) }; }
-    },
-
-    /* botão "Itens guiados" no cabeçalho da etapa (vazio se desligada ou etapa fora do catálogo) */
-    botaoEtapa: function (etapa) {
-      if (!MorUI.ativo() || !etapa || !C.etapaPorNome(etapa.nome)) return "";
-      var nConf = 0; try { var oa = global.App && global.App.orcAtual; if (oa && global.MorPorque) nConf = global.MorPorque.contar(oa, etapa.id); } catch (eC) { nConf = 0; }
-      return '<button class="btn sm" data-mor-etapa="' + esc(etapa.id) + '" title="Perguntas desta etapa e prévia dos itens (você confirma o que entra)">Itens guiados</button>' +
-        (nConf ? ' <button class="btn sm" data-mor-ok-etapa="' + esc(etapa.id) + '" title="Tirar a marca «conferir» de todas as linhas desta etapa">OK todos (' + nConf + ")</button>" : "");
-    },
-
-    /* "Nova etapa" acabou de criar a etapa `nome`: se existe no catálogo, abre o painel */
-    aoAdicionarEtapa: function (app, nome) {
-      if (!MorUI.ativo() || !app || !app.orcAtual || !C.etapaPorNome(nome)) return false;
-      var et = null, ls = app.orcAtual.etapas || [];
-      for (var i = ls.length - 1; i >= 0; i--) if (C.semAcento(ls[i].nome) === C.semAcento(nome)) { et = ls[i]; break; }
-      if (!et) return false;
-      MorUI.abrirEtapa(app, et.id);
-      return true;
-    },
-
-    /* F4: contexto das bases do app para o casador/compositor (só leitura). null = indisponível. */
-    _ctxBases: function (app) {
-      try {
-        if (!app || typeof app._orcmCtx !== "function") return null;
-        var ctx = app._orcmCtx({ fontes: ["SINAPI"], elaborar: false });
-        var tem = typeof Analitico !== "undefined" && Analitico.carregado;
-        if (tem) {
-          ctx.analitico = Analitico.todos();
-          ctx.competencia = Analitico.competencia || "";
-          ctx.resolve = function (cod, fonte) { return app._cpResolve ? app._cpResolve(cod, fonte) : null; };
-          ctx.codigosExistentes = app._cpCodigosExistentes ? app._cpCodigosExistentes() : [];
-        }
-        return ctx;
-      } catch (e) { return null; }
-    },
-
-    /* F4: item SEM código tenta o casador e o compositor (js/mor/casador.js, compositor.js). O casamento
-       por texto vira o código do item (marcado «casado pelo texto — confira»); a composição por família
-       é só PROPOSTA: fica pendente na prévia, com a origem à vista — gravar PROP-AUTO é decisão do orçamentista. */
-    _resolver: function (st) {
-      try {
-        var p = st.previa; if (!p || !p.ok || !global.Mor || !global.Mor.resolverPendentes) return;
-        var pend = p.itens.filter(function (l) { return !l.codigo && l.estado !== "erro"; });
-        if (!pend.length) return;
-        st.cacheRes = st.cacheRes || {};
-        var novos = [];
-        pend.forEach(function (l) {
-          var c = st.cacheRes[l.mor.regra];
-          if (c) { l.codigo = c.codigo; l.fonte = c.fonte; l.mor = c.mor; if (c.compPropria) l.compPropria = c.compPropria; } else novos.push(l);
-        });
-        if (!novos.length) return;
-        if (!st.ctxBases) st.ctxBases = MorUI._ctxBases(st.app);
-        if (!st.ctxBases) return;
-        global.Mor.resolverPendentes(novos, st.ctxBases, {});
-        novos.forEach(function (l) {
-          if (l.mor.origem === "composta") {
-            l.mor.propostaComposicao = l.mor.composicao; delete l.mor.composicao; delete l.compPropria;
-            l.codigo = ""; l.fonte = ""; l.mor.origem = "catalogo"; l.mor.confianca = "pendente";
-          }
-          st.cacheRes[l.mor.regra] = { codigo: l.codigo, fonte: l.fonte, mor: l.mor };
-        });
-      } catch (e) { /* o resolvedor é ajuda; sem ele a prévia segue como era */ }
-    },
-
-    _marcarTudo: function (v) {
-      var st = MorUI._st; if (!st || !st.previa || !st.previa.itens) return;
-      st.previa.itens.forEach(function (l) { if (v) st.marcadas[l.mor.regra] = true; else delete st.marcadas[l.mor.regra]; });
-    },
-
-    /* lê os campos da tela para o estado e recalcula a prévia */
-    _recalcular: function () {
-      var st = MorUI._st, d = document, k;
-      if (!st) return;
-      C.PERGUNTAS_OBRA.forEach(function (q) { var el = d.getElementById("mor-o-" + q.id); if (el) st.obra[q.id] = String(el.value || "").replace(/^\s+|\s+$/g, ""); });
-      var ps = st.previa && st.previa.perguntas || [];
-      ps.forEach(function (q) {
-        var el = d.getElementById("mor-q-" + q.id); if (!el) return;
-        var v = q.tipo === "bool" ? el.checked : el.value;
-        if (String(v) !== String(q.valor)) st.respostas[q.id] = v;     /* só vira resposta o que a pessoa mudou */
-      });
-      Array.prototype.forEach.call(d.querySelectorAll("[data-mor-item]"), function (el) { if (el.checked) st.marcadas[el.getAttribute("data-mor-item")] = true; else delete st.marcadas[el.getAttribute("data-mor-item")]; });
-      MorUI._atualizar();
-    },
-    _atualizar: function () {
-      var st = MorUI._st, app = st.app, orc = app.orcAtual;
-      /* a prévia usa o que está na tela, sem gravar no orçamento */
-      st.previa = MM.previa(orc, st.catId, st.respostas, st.obra, MorUI._padroes(orc));
-      MorUI._resolver(st);
-      var box = document.getElementById("mor-corpo");
-      if (box) { box.innerHTML = MorUI.htmlPainel(st); MorUI._ligar(box); }
-    },
-    _ligar: function (box) {
-      Array.prototype.forEach.call(box.querySelectorAll("input,select"), function (el) {
-        el.addEventListener("change", function () { MorUI._recalcular(); });
-      });
-      Array.prototype.forEach.call(box.querySelectorAll("[data-mor-todos]"), function (el) {
-        el.addEventListener("click", function () { MorUI._marcarTudo(el.getAttribute("data-mor-todos") === "1"); MorUI._atualizar(); });
-      });
-    },
-
-    /* abre o painel da etapa `etapaOrcId` do orçamento aberto */
-    abrirEtapa: function (app, etapaOrcId) {
-      var orc = app && app.orcAtual; if (!orc) return;
-      var et = null; (orc.etapas || []).forEach(function (e) { if (e.id === etapaOrcId) et = e; });
-      var cat = et ? C.etapaPorNome(et.nome) : null;
-      if (!cat) { UI.toast("Esta etapa ainda não tem itens guiados no catálogo.", "info"); return; }
-      if (Orcamento.travadoPorAprovacao && Orcamento.travadoPorAprovacao(orc)) { UI.toast("Este orçamento está aprovado — crie uma revisão para acrescentar itens.", "erro"); return; }
-      var mor = MM.garantir(orc), t = C.tipologia(mor.tipologia);
-      var obra = {}; MM.CAMPOS_OBRA.forEach(function (c) { if (!vazio(mor.params[c])) obra[c] = mor.params[c]; });
-      MorUI._st = { app: app, etapaOrcId: et.id, catId: cat.id, obra: obra, respostas: {}, marcadas: {}, previa: null, tipologiaRotulo: t ? t.rotulo : "" };
-      MorUI._st.previa = MM.previa(orc, cat.id, {}, obra, MorUI._padroes(orc));
-      MorUI._resolver(MorUI._st);
-      UI.modal("Itens guiados — " + et.nome,
-        '<div id="mor-corpo">' + MorUI.htmlPainel(MorUI._st) + "</div>",
-        [
-          { texto: "Cancelar", classe: "ghost", onClick: function () { MorUI._st = null; UI.fecharModal(); } },
-          { texto: "Inserir os itens marcados", classe: "primary", onClick: function () { MorUI.confirmar(); } }
-        ]);
-      var box = document.getElementById("mor-corpo"); if (box) MorUI._ligar(box);
-    },
-
-    confirmar: function () {
-      var st = MorUI._st; if (!st) return;
-      MorUI._recalcular();
-      var app = st.app, orc = app.orcAtual, p = st.previa;
-      if (!p || !p.ok) { UI.toast("Informe a área da obra para calcular as quantidades.", "erro"); return; }
-      var chaves = Object.keys(st.marcadas);
-      if (!chaves.length) { UI.toast("Marque ao menos um item na prévia.", "info"); return; }
-      /* a confirmação grava os parâmetros e as respostas no orçamento — só agora */
-      MM.definirParams(orc, st.obra);
-      Object.keys(st.respostas).forEach(function (id) { MM.definirResposta(orc, id, st.respostas[id]); });
-      var cfg = Orcamento.garantirConfig(orc);
-      var res = MM.inserir(orc, st.etapaOrcId, p, chaves, {
-        Orcamento: Orcamento, permitirZerado: !!cfg.permitirZerado,
-        obter: function (cod, fonte) { return MorUI._obterBase(cod, fonte); },
-        totalItens: Orcamento.totais(orc).qtdItens, limiteItens: Auth.limite("limiteItensPorOrcamento")
-      });
-      if (res.recusado && !res.inseridos) { UI.toast(res.recusado, "erro"); return; }
-      if (app.expandirEtapa) { try { app.expandirEtapa(st.etapaOrcId, ""); } catch (e1) {} }
-      /* F6: o que a pessoa RESPONDEU vira voto para o padrão da empresa; o custo/m² por etapa vira perfil e alerta de faixa */
-      var memo = MorUI.memoria(), alertas = [];
-      if (memo) {
-        var tpl = orc.mor && orc.mor.tipologia;
-        Object.keys(st.respostas).forEach(function (id) { global.MorMemoria.registrarResposta(memo.mem, tpl, id, st.respostas[id]); });
-        memo.salvar();
-      }
-      try { alertas = MorUI.perfilEAlertas(orc); } catch (eP) { alertas = []; }
-      var g = app.persistir(); UI.fecharModal(); app.render(); MorUI._st = null;
-      if (app._gravou && !app._gravou(g)) return;
-      var msg = res.inseridos + " item(ns) inserido(s)";
-      if (res.jaExistiam) msg += "; " + res.jaExistiam + " já estava(m) na etapa";
-      if (res.pendentes) msg += "; " + res.pendentes + " pendente(s) de código ou quantidade";
-      if (res.semPreco.length) msg += ". " + res.semPreco.length + " ficou(aram) de fora por falta de preço na base — libere “Permitir insumos com preço zerado” em Parâmetros ou resolva no Orçamentista";
-      if (alertas.length) msg += ". Confira a faixa: " + alertas.slice(0, 3).join("; ");
-      UI.toast(msg + ".", (res.semPreco.length || alertas.length) ? "info" : "ok", (res.semPreco.length || alertas.length) ? 9000 : 4000);
-    }
-  };
-
-  if (typeof module !== "undefined" && module.exports) module.exports = MorUI;
-  global.MorUI = MorUI;
+/*RA:4717912f3ce64a3148866d3f62fb046e:f8675d6ac830b9ef8fa0a3fe35915ff3*/
+(function (a) {
+"use strict";
+var b = "orcapro:tela:motor:v1";
+var c = a.MorCatalogo || (typeof require === "function" ? require("./catalogo.js") : null);
+var d = a.MorManual || (typeof require === "function" ? require("./manual.js") : null);
+function e(k) { return String(k == null ? "" : k).replace(/[&<>"']/g, function (l) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[l]; }); }
+function f(k) { return String(Math.round((Number(k) || 0) * 100) / 100).replace(".", ","); }
+function g(k) { return k === undefined || k === null || k === ""; }
+var h = { alta: "ok", media: "info", pendente: "alerta" };
+function i(k, l) { return (a.Modulo && Modulo.pilula) ? Modulo.pilula(k, l) : '<span class="mod-pil mod-pil-' + l + '">' + e(k) + "</span>"; }
+var j = {
+CHAVE: b,
+_st: null,
+ativo: function () {
+try { var k = typeof localStorage !== "undefined" ? localStorage.getItem(b) : null; return !!k && JSON.parse(k).motor === true; } catch (l) { return false; }
+},
+campoTipo: function (k) {
+var l = '<option value="">— não usar o assistente de etapas —</option>' + c.tipologias().map(function (m) {
+return '<option value="' + e(m.id) + '"' + (m.id === k ? " selected" : "") + ">" + e(m.rotulo) + "</option>";
+}).join("");
+return '<div class="field" id="mor-campo-tipo"><label for="mor-tipologia">Tipo de obra <span class="muted" style="font-weight:400">(prévia)</span></label>' +
+'<select id="mor-tipologia">' + l + "</select>" +
+'<span class="muted" style="font-size:12px">Escolhendo, o orçamento já nasce com as etapas padrão e os Serviços Preliminares. Nenhum item entra sozinho: cada etapa abre um painel com perguntas e a prévia dos itens.</span>' +
+j.blocoDocumento() + "</div>";
+},
+blocoDocumento: function () {
+return '<details id="mor-doc" style="margin-top:8px"><summary><b>Gerar a partir de documento</b> <span class="muted" style="font-weight:400">(prévia — sem IA)</span></summary>' +
+'<div class="field"><label for="mor-doc-txt">Cole o escopo, o memorial ou o objeto do edital</label><textarea id="mor-doc-txt" rows="5" placeholder="Ex.: Casa térrea de 120 m², 3 quartos, fundação em sapatas, telha cerâmica…"></textarea></div>' +
+'<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><input type="file" id="mor-doc-arq" accept=".txt,.pdf,.docx,.xlsx,.xls,.csv,.ifc,.dxf,.dwg" aria-label="Arquivo do documento (texto, PDF, Word, planilha; projeto IFC/DXF/DWG vai para o Orçar pelo modelo)"> <button type="button" class="btn sm" id="mor-doc-ler">Ler o documento</button> <button type="button" class="btn sm ghost" id="mor-doc-mem">Memória do Motor</button></div>' +
+'<div id="mor-doc-res" aria-live="polite"></div></details>';
+},
+htmlPlano: function (k) {
+var l = '<div class="mor-doc-plano" style="margin-top:8px">';
+var m = [["Tipo de obra", k.tipologia ? ((c.tipologia(k.tipologia) || {}).rotulo || k.tipologia) : "não identificado"], ["Área", k.obra && k.obra.area !== undefined ? f(k.obra.area) + " m²" : "não informada — o Manual vai pedir"]];
+["pavimentos", "quartos", "banheiros", "peDireito", "padrao", "perimetro"].forEach(function (o) { if (k.obra && k.obra[o] !== undefined) m.push([o, String(k.obra[o])]); });
+m.push(["Etapas encontradas", k.etapas.length ? k.etapas.map(function (o) { return o.nome; }).join("; ") : "nenhuma"]);
+var n = Object.keys(k.respostas || {}).map(function (o) { var p = c.pergunta(o); return (p ? p.txt : o) + " = " + ((p && p.rotulos && p.rotulos[k.respostas[o]]) || k.respostas[o]); });
+m.push(["Respostas implícitas", n.length ? n.join("; ") : "nenhuma"]);
+if (k.prazo) m.push(["Prazo", k.prazo.valor + " " + k.prazo.unidade]);
+if (k.edital) m.push(["Edital", (k.edital.bases || []).map(function (o) { return o.ordem + "º " + o.fonte; }).join(", ") + (k.edital.competencia ? " · " + k.edital.competencia : "") + (k.edital.uf ? " · " + k.edital.uf : "") + (k.edital.bdi ? " · BDI " + f(k.edital.bdi.percentual) + "%" : "") + (k.edital.presetId ? " · tipo: " + k.edital.presetId : "")]);
+l += '<table class="tbl"><tbody>' + m.map(function (o) { return "<tr><th>" + e(o[0]) + "</th><td>" + e(o[1]) + "</td></tr>"; }).join("") + "</tbody></table>";
+if (k.itens.length) {
+l += '<div class="row" style="gap:6px;margin-top:8px"><span class="muted" style="font-size:12px">Só entra no orçamento o que estiver marcado. Vêm marcados os de confiança alta; confira os demais.</span> <button type="button" class="btn sm ghost" data-mor-doc-todos="1">Marcar todos com código</button> <button type="button" class="btn sm ghost" data-mor-doc-todos="0">Desmarcar</button></div>';
+l += '<table class="tbl" style="margin-top:6px"><thead><tr><th>Entra</th><th>Item do documento</th><th>Un</th><th class="right">Qtd</th><th>Base</th></tr></thead><tbody>' + k.itens.map(function (o, p) {
+var q = o.resolucao || {}, r, s;
+if (q.estado === "casado" || q.estado === "codigo-do-documento") { r = (q.fonte || "SINAPI") + " " + q.codigo + (q.estado === "casado" ? " · casado (" + Math.round((q.confianca || 0) * 100) + "%) — confira" : " · código do documento"); s = q.estado === "casado" ? "info" : "ok"; }
+else if (q.estado === "composto") { r = "composição sugerida " + (q.composicao ? q.composicao.familia : "") + " — a gravar"; s = "alerta"; }
+else { r = "pendente — " + String(q.motivo || "").slice(0, 80); s = "alerta"; }
+var t = (q.estado === "composto" && q.composicao && q.composicao.comp) ? ' <button type="button" class="btn sm" data-mor-aceitar="' + p + '" title="Grava esta composição na base PRÓPRIA e na memória da empresa (só com o seu clique)">Aceitar composição</button>' : "";
+if (q.via === "memoria" || q.confiancaTexto === "memória") r = (q.fonte || "SINAPI") + " " + q.codigo + " · memória (decidido igual antes)";
+if (q.escolhido) r = (q.fonte || "SINAPI") + " " + q.codigo + " · escolhido por você";
+var u = "";
+if (!q.codigo) u = j.htmlSugestoes(p, q);
+var v = (q.codigo && (q.estado === "casado" || q.estado === "codigo-do-documento")) ? '<input type="checkbox" data-mor-doc-item="' + p + '"' + (o.marcado === true ? " checked" : "") + ' aria-label="Incluir ' + e(o.bruto) + '">' : '<span class="muted">—</span>';
+return "<tr><td>" + v + "</td><td>" + e(o.bruto) + "</td><td>" + e(o.unidade) + '</td><td class="right">' + f(o.quantidade) + "</td><td>" + i(r, s) + t + u + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+if (k.conflitos.length) l += '<p class="muted" style="font-size:12px"><b>Conflitos (' + k.conflitos.length + "):</b> " + k.conflitos.map(function (o) { return e(o.motivo); }).join(" · ") + "</p>";
+if (k.negados.length) l += '<p class="muted" style="font-size:12px"><b>Marcado como “sem/não” (' + k.negados.length + "):</b> " + k.negados.map(function (o) { return e(o.termo); }).join(", ") + "</p>";
+if (k.naoEntendidas.length) l += '<div class="mod-aviso mod-aviso-alerta" role="status"><div class="mod-aviso-txt"><b>Não entendi ' + k.naoEntendidas.length + " frase(s)</b><span>" + k.naoEntendidas.map(function (o, p) { return "«" + e(o.bruto.slice(0, 120)) + "»" + j.htmlEnsinar(p, o.bruto); }).join(" ") + "</span></div></div>";
+(k.avisos || []).forEach(function (o) { l += '<p class="muted" style="font-size:12px">' + e(o) + "</p>"; });
+l += '<p class="muted" style="font-size:12px">Ao criar o orçamento entram: as etapas, as respostas e os itens com código na base. O que ficou pendente é guardado no orçamento (orc.mor.documento) — nada some e nada é inventado.</p></div>';
+return l;
+},
+marcaItem: function (k, l) {
+if (!j.ativo() || !l || !l.mor || !a.MorPorque) return "";
+var m = e(k.id + "|" + l.id);
+var n = ' <button type="button" class="btn sm ico" data-mor-porque="' + m + '" title="Por quê? — a regra, a conta e a origem desta linha" aria-label="Por quê?">?</button>';
+if (a.MorPorque.precisaConferir(l)) n += ' <span class="g-pill" style="background:#f6d94d66;color:#7a5f00;font-weight:700;font-size:10px" title="Linha do motor que espera o seu OK">conferir</span> <button type="button" class="btn sm" data-mor-ok="' + m + '" title="Está certo: tirar a marca">OK</button>';
+else if (l.mor.conferido === true) n += ' <span class="muted" style="font-size:10px" title="Conferido por ' + e(l.mor.conferidoPor || "") + '">✓ conferido</span>';
+return n;
+},
+htmlPorque: function (k) {
+var l = a.MorPorque.explicar(k); if (!l.tem) return '<p class="muted">Esta linha não foi gerada pelo motor (foi digitada ou importada).</p>';
+var m = Object.keys(l.variaveis).map(function (o) { return "<code>" + e(o) + "</code> = " + e(typeof l.variaveis[o] === "number" ? f(l.variaveis[o]) : String(l.variaveis[o])); }).join(" · ");
+var n = '<table class="tbl"><tbody>' +
+"<tr><th>Regra</th><td><code>" + e(l.regra || "—") + "</code></td></tr>" +
+"<tr><th>Conta</th><td>" + (l.formulaNumeros ? "<b>" + e(l.formulaNumeros) + "</b>" : "—") + (l.formula ? '<div class="muted" style="font-size:12px">fórmula: <code>' + e(l.formula) + "</code></div>" : "") + (m ? '<div class="muted" style="font-size:12px">' + m + "</div>" : "") + "</td></tr>" +
+"<tr><th>Origem</th><td>" + e(l.origem.rotulo) + "</td></tr>" +
+(l.porque ? "<tr><th>Por que entrou</th><td>" + e(l.porque) + "</td></tr>" : "") +
+"<tr><th>Elemento de origem</th><td>" + (l.elemento ? e(l.elemento) : '<span class="muted">— (não veio de um elemento do modelo/documento)</span>') + "</td></tr>" +
+(l.casamento ? "<tr><th>Código</th><td>" + e(l.casamento.motivo || "") + "</td></tr>" : "") +
+"<tr><th>Premissas</th><td>" + (l.premissas.length ? "<ul style=\"margin:0;padding-left:18px\">" + l.premissas.map(function (o) { return "<li>" + e(o) + "</li>"; }).join("") + "</ul>" : "—") + "</td></tr>" +
+"<tr><th>Situação</th><td>" + (l.conferido ? "conferido (OK) em " + e(l.conferidoEm.slice(0, 10)) : (l.conferir ? i("conferir", "alerta") + " espera o seu OK" : "sem pendência")) + "</td></tr></tbody></table>";
+return n;
+},
+_acharItem: function (k, l, m) {
+var n = null; (k.etapas || []).forEach(function (o) { if (o.id === l) (o.itens || []).forEach(function (p) { if (p.id === m) n = { e: o, it: p }; }); });
+return n;
+},
+porque: function (k, l, m) {
+var n = k && k.orcAtual, o = n ? j._acharItem(n, l, m) : null; if (!o) return;
+var p = [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }];
+if (a.MorPorque.precisaConferir(o.it)) p.push({ texto: "OK, está certo", classe: "primary", onClick: function () { j.confirmarOk(k, l, m); UI.fecharModal(); } });
+UI.modal("Por quê? — " + String(o.it.descricao).slice(0, 70), j.htmlPorque(o.it), p);
+},
+confirmarOk: function (k, l, m) {
+var n = k && k.orcAtual; if (!n) return 0;
+var o = ""; try { o = (typeof Auth !== "undefined" && Auth.usuario && (Auth.usuario() || {}).nome) || ""; } catch (q) {}
+var p = a.MorPorque.conferir(n, l, m, o);
+if (p) { try { k.persistir(); } catch (q) {} try { k.render(); } catch (q) {} UI.toast(p + " linha(s) conferida(s) — marca «conferir» retirada.", "ok"); }
+return p;
+},
+htmlConferencia: function (k) {
+var l = [];
+(k.etapas || []).forEach(function (m) { (m.itens || []).forEach(function (n) { if (a.MorPorque.precisaConferir(n)) l.push({ e: m, it: n }); }); });
+if (!l.length) return '<p class="muted">Nada a conferir: todas as linhas do motor têm OK (ou não precisam).</p>';
+return '<table class="tbl"><thead><tr><th>Etapa</th><th>Linha</th><th>Origem</th><th></th></tr></thead><tbody>' + l.map(function (m) {
+var n = a.MorPorque.origemDe(m.it.mor), o = e(m.e.id + "|" + m.it.id);
+return "<tr><td>" + e(m.e.nome) + "</td><td>" + e(m.it.descricao) + "</td><td>" + e(n) + '</td><td><button type="button" class="btn sm" data-mor-porque="' + o + '">Por quê?</button> <button type="button" class="btn sm" data-mor-ok="' + o + '">OK</button></td></tr>';
+}).join("") + "</tbody></table>";
+},
+abrirConferencia: function (k) {
+var l = k && k.orcAtual; if (!l) return;
+UI.modal("Conferência — linhas do motor", j.htmlConferencia(l), [
+{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Como foi montado (relatório)", classe: "", onClick: function () { j.abrirRelatorio(k); } },
+{ texto: "Automações", classe: "", onClick: function () { j.abrirAutomacoes(k); } },
+{ texto: "OK todos", classe: "primary", onClick: function () { j.confirmarOk(k, "", ""); UI.fecharModal(); } }
+]);
+},
+_auto: null,
+_autoBase: function () { var k = a.Sinapi; return { uf: String((k && k.uf) || (a.App && a.App._baseUf) || ""), competencia: String((k && k.competencia) || "") }; },
+_historicoOrc: function (k) {
+try { if (typeof Store === "undefined" || !Store.listarOrcamentos) return []; return Store.listarOrcamentos(j._empresaId()).filter(function (l) { return l && l.id !== k.id; }); } catch (l) { return []; }
+},
+autoCalcular: function (k, l) {
+var m = { orc: k };
+m.abc = a.MorAbc.curva(k);
+m.coer = a.MorCoerencia.verificar(k);
+m.faixa = a.MorFaixa.analisar(k, j._historicoOrc(k), { cub: null });
+m.pedido = a.MorPedidoCot.itensParaCotar(k);
+m.base = j._autoBase();
+m.plano = null;
+return m;
+},
+htmlPlanoRecot: function (k) {
+if (!k) return '<p class="muted">Ainda não comparado. Use os botões acima (a base carregada é a UF/competência vigente neste aparelho).</p>';
+if (!k.ok) return '<p class="muted">' + e(k.motivo || "Sem base carregada.") + "</p>";
+var l = k.resumo, m = k.contexto, n = '<p class="muted" style="font-size:12.5px">Orçamento: ' + e((m.ufOrc || "?") + " " + (m.compOrc || "")) + " · base carregada: " + e((m.ufBase || "?") + " " + (m.compBase || "")) + (m.troca ? " — <b>troca de UF/competência</b>" : "") + ".</p>";
+n += "<p><b>" + l.nMudaram + "</b> preço(s) mudaram · " + l.nIguais + " iguais · " + l.nPreservados + " preservados (cotação/ajuste seu)" + (k.modo === "recasar" ? " · <b>" + l.nPendentes + " pendente(s)</b> (código não existe na base nova; valor ainda na base antiga R$ " + f(l.valorPendente) + ")" : " · " + l.nAusentes + " sem código na base") + (l.nSemPreco ? " · " + l.nSemPreco + " sem preço na base" : "") + ".</p>";
+n += "<p>Antes R$ " + f(l.totalAntes) + " → depois R$ " + f(l.totalDepois) + " · diferença <b>R$ " + f(l.diferenca) + "</b> (" + f(l.pct) + "%) nos itens que mudaram.</p>";
+var o = k.linhas.filter(function (p) { return p.estado === "mudou" || p.estado === "pendente"; });
+if (o.length) n += '<table class="tbl"><thead><tr><th>Item</th><th class="right">Antes</th><th class="right">Depois</th><th class="right">Diferença</th></tr></thead><tbody>' + o.slice(0, 200).map(function (p) {
+return "<tr><td>" + e(p.codigo + " — " + p.descricao) + (p.estado === "pendente" ? "<br>" + i("pendente", "alerta") : "") + '</td><td class="right">' + f(p.antes) + '</td><td class="right">' + (p.estado === "pendente" ? "—" : f(p.depois)) + '</td><td class="right">' + (p.estado === "pendente" ? "—" : f(p.diferenca)) + "</td></tr>";
+}).join("") + "</tbody></table>" + (o.length > 200 ? '<p class="muted">…e mais ' + (o.length - 200) + " (todos entram ao aplicar).</p>" : "");
+if (o.length) n += '<button type="button" class="btn sm primary" data-mor-auto="aplicar">Aplicar ' + (k.modo === "recasar" ? "a troca" : "a recotação") + " (peço o seu OK)</button>";
+return n;
+},
+htmlAutomacoes: function (k) {
+var l = k.abc, m = '<div class="mor-auto">';
+m += '<h3 style="margin:0 0 4px">1 e 2 · Recotação e troca de UF/competência</h3><div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-mor-auto="recotar">Recotar na base carregada</button> <button type="button" class="btn sm" data-mor-auto="recasar">Re-casar na base carregada (troca de UF/competência)</button></div><div id="mor-auto-plano" aria-live="polite">' + j.htmlPlanoRecot(k.plano) + "</div>";
+m += '<h3 style="margin:14px 0 4px">3 · Pedido de cotação a fornecedor</h3>';
+if (!k.pedido.length) m += '<p class="muted">Nenhum item sob consulta ou sem preço.</p>';
+else m += "<p>" + k.pedido.length + ' item(ns) sem preço / sob consulta.</p><button type="button" class="btn sm" data-mor-auto="pedido">Gerar o pedido (WhatsApp, e-mail e página para imprimir)</button><div id="mor-auto-pedido"></div>' +
+'<table class="tbl" style="margin-top:6px"><thead><tr><th>Item</th><th>Resposta do fornecedor (preço · fornecedor · data DD/MM/AAAA)</th></tr></thead><tbody>' + k.pedido.map(function (n, o) {
+return "<tr><td>" + e(n.descricao) + '<br><span class="muted">' + e(n.motivo) + " · " + e(f(n.quantidade) + " " + n.unidade) + '</span></td><td><input id="mor-resp-p-' + o + '" placeholder="preço un." size="8" aria-label="Preço"> <input id="mor-resp-f-' + o + '" placeholder="fornecedor" size="14" aria-label="Fornecedor"> <input id="mor-resp-d-' + o + '" placeholder="DD/MM/AAAA" size="10" aria-label="Data"> <button type="button" class="btn sm" data-mor-auto="resp|' + o + '">Gravar no item</button></td></tr>';
+}).join("") + "</tbody></table>";
+m += '<h3 style="margin:14px 0 4px">4 · Curva ABC</h3><p>' + e(l.texto) + "</p>";
+if (l.linhas.length) m += '<table class="tbl"><thead><tr><th>Cl.</th><th>Item</th><th class="right">Valor</th><th class="right">% acum.</th></tr></thead><tbody>' + l.linhas.slice(0, 25).map(function (n) { return "<tr><td>" + n.classe + "</td><td>" + e(n.descricao) + (n.classe === "A" && !n.cotado ? " " + i("cotar primeiro", "alerta") : "") + '</td><td class="right">' + f(n.valor) + '</td><td class="right">' + f(n.acumPct) + "</td></tr>"; }).join("") + "</tbody></table>" + (l.linhas.length > 25 ? '<p class="muted">Mostrando os 25 maiores de ' + l.linhas.length + ".</p>" : "");
+m += '<h3 style="margin:14px 0 4px">5 · Coerência</h3>';
+if (!k.coer.avisos.length) m += '<p class="muted">Nenhum par faltando' + (k.coer.ok.length ? " (" + k.coer.ok.length + " regra(s) conferida(s))" : "") + ".</p>";
+else m += k.coer.avisos.map(function (n) { return '<div class="mod-aviso mod-aviso-alerta" role="status"><div class="mod-aviso-txt"><b>' + e(n.gatilhos.length + " item(ns): " + n.gatilhos[0].descricao.slice(0, 60)) + "</b><span>" + e(n.aviso) + "</span></div></div>"; }).join("");
+m += '<h3 style="margin:14px 0 4px">6 · Faixa de custo por m²</h3>' + k.faixa.textos.map(function (n) { return "<p>" + e(n) + "</p>"; }).join("");
+return m + "</div>";
+},
+abrirAutomacoes: function (k) {
+var l = k && k.orcAtual; if (!l) return;
+if (!a.MorAbc || !a.MorRecotar || !a.MorCoerencia || !a.MorFaixa || !a.MorPedidoCot) { UI.toast("Automações indisponíveis nesta versão.", "erro"); return; }
+j._auto = j.autoCalcular(l, null);
+UI.modal("Automações do orçamento", '<div id="mor-auto-corpo">' + j.htmlAutomacoes(j._auto) + "</div>", [{ texto: "Fechar", classe: "primary", onClick: function () { j._auto = null; UI.fecharModal(); } }]);
+},
+_autoRefazer: function () {
+var k = j._auto, l = document.getElementById("mor-auto-corpo"); if (!k || !l) return;
+var m = k.plano; j._auto = j.autoCalcular(k.orc, null); j._auto.plano = m; l.innerHTML = j.htmlAutomacoes(j._auto);
+},
+_autoCtx: function (k) { var l = j._ctxBases(k), m = j._autoBase(); if (l) { l.uf = m.uf; l.competencia = m.competencia; } return l; },
+acaoAutomacao: function (k) {
+var l = j._auto, m = a.App; if (!l || !m || !m.orcAtual) return;
+var n = m.orcAtual, o = String(k).split("|"), p = "";
+try { p = (typeof Auth !== "undefined" && Auth.usuario && (Auth.usuario() || {}).nome) || ""; } catch (F) {}
+var q = false; try { q = !!(a.Orcamento && a.Orcamento.travadoPorAprovacao && a.Orcamento.travadoPorAprovacao(n)); } catch (F) {}
+var r = function () { var F = document.getElementById("mor-auto-plano"); if (F) F.innerHTML = j.htmlPlanoRecot(l.plano); };
+if (o[0] === "recotar" || o[0] === "recasar") {
+var s = j._autoCtx(m); if (!s) { UI.toast("Base de preços indisponível.", "erro"); return; }
+l.plano = o[0] === "recotar" ? a.MorRecotar.comparar(n, s, l.base) : a.MorRecotar.recasar(n, s, l.base);
+r(); return;
+}
+if (o[0] === "aplicar") {
+var t = l.plano; if (!t || !t.ok) return;
+var u = t.modo === "recasar" ? "Aplicar a troca? " + t.resumo.nMudaram + " preço(s) mudam (diferença R$ " + f(t.resumo.diferenca) + "), " + t.resumo.nPendentes + " item(ns) ficam pendentes e o orçamento passa para " + (t.contexto.ufBase || "?") + " " + (t.contexto.compBase || "") + "."
+: "Aplicar a recotação? " + t.resumo.nMudaram + " preço(s) mudam; diferença total R$ " + f(t.resumo.diferenca) + ". Cotações de fornecedor e ajustes seus são preservados.";
+if (typeof window !== "undefined" && window.confirm && !window.confirm(u)) return;
+var v = a.MorRecotar.aplicar(n, t, { confirmado: true, travado: q, quem: p, atualizarOrcamento: t.modo === "recasar" });
+if (!v.ok) { UI.toast(v.motivo, "erro"); return; }
+try { var w = m.persistir(); m.render(); if (m._gravou && !m._gravou(w)) return; } catch (F) {}
+l.plano = null; j._autoRefazer();
+UI.toast(v.aplicados + " preço(s) atualizado(s)" + (v.pendentes ? "; " + v.pendentes + " item(ns) pendente(s) na base nova" : "") + ".", "ok"); return;
+}
+if (o[0] === "pedido") {
+var x = ""; try { x = (typeof Empresa !== "undefined" && Empresa.dados && (Empresa.dados() || {}).nome) || ""; } catch (F) {}
+var y = a.MorPedidoCot.gerar(n, l.pedido, { empresa: x });
+j._auto.ultimoPedido = y;
+var z = document.getElementById("mor-auto-pedido");
+if (z) z.innerHTML = '<label for="mor-auto-ptxt">Texto para WhatsApp / e-mail (copie)</label><textarea id="mor-auto-ptxt" rows="8" style="width:100%">' + e(y.texto) + '</textarea><button type="button" class="btn sm" data-mor-auto="pagina">Abrir a página para imprimir</button>';
+return;
+}
+if (o[0] === "pagina") { if (l.ultimoPedido) j.imprimirRelatorio(l.ultimoPedido.html); return; }
+if (o[0] === "resp") {
+var A = Number(o[1]), B = l.pedido[A]; if (!B) return;
+var C = function (F) { var G = document.getElementById("mor-resp-" + F + "-" + A); return G ? G.value : ""; };
+var D = a.MorPedidoCot.registrarResposta(n, B.etapaId, B.itemId, { preco: C("p"), fornecedor: C("f"), data: C("d") }, { travado: q, quem: p, agora: new Date().toISOString(), Orcamento: a.Orcamento });
+if (!D.ok) { UI.toast(D.motivo, "erro"); return; }
+try { var E = m.persistir(); m.render(); if (m._gravou && !m._gravou(E)) return; } catch (F) {}
+j._autoRefazer(); UI.toast("Preço gravado no item com a fonte «cotação fornecedor».", "ok");
+}
+},
+relatorioHtml: function (k) {
+var l = j.memoria(), m = null;
+try { m = j.perfilDe(k); } catch (p) { m = null; }
+var n = a.MorRelatorio.montar(k, { catalogo: c, memoria: l ? l.mem : null, perfil: m });
+var o = ""; try { o = (typeof Empresa !== "undefined" && Empresa.dados && (Empresa.dados() || {}).nome) || ""; } catch (p) {}
+return { rel: n, html: a.MorRelatorio.html(n, { empresa: o, data: new Date().toISOString().slice(0, 10) }) };
+},
+imprimirRelatorio: function (k) {
+var l = window.open("", "_blank"); if (!l) { UI.toast("O navegador bloqueou a janela do relatório — libere pop-ups.", "erro"); return false; }
+l.document.open(); l.document.write(k.replace("</body>", "<script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body>")); l.document.close();
+return true;
+},
+abrirRelatorio: function (k) {
+var l = k && k.orcAtual; if (!l) return;
+var m = j.relatorioHtml(l);
+UI.modal("Como este orçamento foi montado", '<iframe title="Relatório" style="width:100%;height:52vh;border:1px solid var(--linha)" srcdoc="' + e(m.html) + '"></iframe>', [
+{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Baixar em PDF", classe: "primary", onClick: function () { j.imprimirRelatorio(m.html); } }
+]);
+},
+irPasso: function (k, l) {
+var m = k && k.orcAtual; if (!m) return;
+if (l === "tipo") return j.abrirTipo(k);
+if (l === "parametros") return j.abrirParametros(k);
+if (l === "conferencia") return j.abrirConferencia(k);
+if (l === "etapas") {
+var n = null; (m.etapas || []).forEach(function (o) { if (!n && !(o.itens || []).length && c.etapaPorNome(o.nome)) n = o; });
+if (n) { if (k.aba !== "planilha") k.aba = "planilha"; try { k.render(); } catch (o) {} j.abrirEtapa(k, n.id); }
+else { if (k.aba !== "planilha") k.aba = "planilha"; try { k.render(); } catch (o) {} }
+}
+},
+abrirTipo: function (k) {
+var l = k.orcAtual, m = d.garantir(l);
+UI.modal("Tipo de obra", '<p class="muted">As etapas padrão e os Serviços Preliminares já nascem (nenhum item entra sozinho).</p>' + j.campoTipo(m.tipologia || ""), [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Criar as etapas", classe: "primary", onClick: function () {
+var n = j.lerTipoDoAssistente(); if (!n) { UI.toast("Escolha o tipo de obra.", "info"); return; }
+var o = d.nascer(l, n, a.Orcamento); try { k.persistir(); } catch (p) {} UI.fecharModal(); k.render();
+UI.toast(o.erro ? o.erro : (o.criadas.length + " etapa(s) criada(s)."), o.erro ? "erro" : "ok");
+} }
+]);
+j._escutarDoc();
+},
+abrirParametros: function (k) {
+var l = k.orcAtual, m = d.garantir(l), n = {};
+d.CAMPOS_OBRA.forEach(function (p) { if (!g(m.params[p])) n[p] = m.params[p]; });
+var o = '<div class="row" style="flex-wrap:wrap;gap:8px">' + c.PERGUNTAS_OBRA.map(function (p) {
+var q = g(n[p.id]) ? (p.opcional ? "" : p.padrao) : n[p.id];
+return '<div style="flex:1 1 150px">' + j._campo({ id: p.id, txt: p.txt, op: p.op, rotulos: p.rotulos, num: p.num }, q, "mor-o-") + "</div>";
+}).join("") + "</div>";
+UI.modal("Parâmetros da obra / documento", o + j.blocoDocumento(), [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Salvar parâmetros", classe: "primary", onClick: function () {
+var p = {}; c.PERGUNTAS_OBRA.forEach(function (r) { var s = document.getElementById("mor-o-" + r.id); if (s) p[r.id] = String(s.value || "").replace(/^\s+|\s+$/g, ""); });
+d.definirParams(l, p);
+if (j._plano) { try { var q = j._aplicarPlano(l, j._plano); UI.toast("Documento aplicado: " + q.inseridos + " item(ns), " + q.pendentes + " pendente(s).", "ok"); } catch (r) { UI.toast("Não consegui aplicar o documento: " + ((r && r.message) || r), "erro"); } j._plano = null; }
+try { k.persistir(); } catch (r) {} UI.fecharModal(); k.render();
+} }
+]);
+j._escutarDoc();
+},
+bdiOculto: function (k) { return !!(k && k.mor && k.mor.proposta && k.mor.proposta.mostrarBdi === false); },
+textoPreviaBdi: function (k, l) {
+var m = 0; try { m = Number(k.bdi && k.bdi.percentual) || 0; } catch (n) {}
+return l ? ('A proposta cita o BDI (' + f(m) + '%): «Os preços já incluem o BDI (' + f(m) + '%)», a metodologia do Acórdão TCU e a nota «Valores com BDI de ' + f(m) + '% incluso».')
+: "O documento não terá NENHUMA menção a BDI: nem percentual, nem metodologia, nem «preços já incluem». Os preços seguem iguais; o BDI só não é dito.";
+},
+chaveBdi: function (k) {
+var l = !j.bdiOculto(k);
+return '<div id="mor-bdi-chave" class="mod-aviso" style="margin:0 0 10px;padding:10px;border:2px solid var(--p-aco,#2e6f9e);border-radius:6px"><label style="display:flex;gap:10px;align-items:center;font-size:15px;font-weight:700;cursor:pointer"><input type="checkbox" id="mor-bdi-ck" data-mor-bdi="1" style="width:22px;height:22px"' + (l ? " checked" : "") + '> Mostrar BDI na proposta <span id="mor-bdi-est" class="g-pill" style="background:' + (l ? "#16a34a22;color:#16a34a" : "#b4231822;color:#b42318") + ';font-weight:700">' + (l ? "LIGADO" : "DESLIGADO") + '</span></label><div id="mor-bdi-previa" class="muted" style="font-size:12.5px;margin-top:4px">' + e(j.textoPreviaBdi(k, l)) + "</div></div>";
+},
+definirMostrarBdi: function (k, l) {
+var m = d.garantir(k); m.proposta = m.proposta || {}; m.proposta.mostrarBdi = !!l; return m.proposta.mostrarBdi;
+},
+injetarChaveBdi: function (k) {
+if (!j.ativo() || typeof document === "undefined") return false;
+var l = document.querySelector("#modal-bg .body"); if (!l || document.getElementById("mor-bdi-chave")) return false;
+var m = document.createElement("div"); m.innerHTML = j.chaveBdi(k); l.insertBefore(m.firstChild, l.firstChild); return true;
+},
+semBdiNoModelo: function (k, l) {
+if (!j.bdiOculto(l)) return k;
+var m = JSON.parse(JSON.stringify(k));
+(m.paginas || []).forEach(function (n) {
+if (n.mostrarBdi !== undefined) n.mostrarBdi = false;
+if (n.mostrarBdiTcu !== undefined) n.mostrarBdiTcu = false;
+n.mostrarBdi = false; n.mostrarBdiTcu = false;
+var o = function (p) {
+Object.keys(p).forEach(function (q) {
+if (typeof p[q] === "string") p[q] = a.Proposta && a.Proposta.semBdiTexto ? a.Proposta.semBdiTexto(p[q]) : p[q];
+else if (p[q] && typeof p[q] === "object") o(p[q]);
+});
+};
+o(n);
+});
+return m;
+},
+aceitarComposicao: function (k) {
+var l = j._plano, m = a.App; if (!l || !l.itens[k]) return { ok: false, motivo: "item inexistente" };
+var n = l.itens[k], o = n.resolucao || {}, p = o.composicao && o.composicao.comp;
+if (o.estado !== "composto" || !p) return { ok: false, motivo: "este item não tem composição proposta" };
+if (!m || typeof m._propriaGravarVarios !== "function") return { ok: false, motivo: "a base PRÓPRIA não está disponível aqui" };
+var q = m._cpCodigosExistentes ? m._cpCodigosExistentes() : [];
+var r = JSON.parse(JSON.stringify(p));
+if (q.some(function (u) { return String(u).toLowerCase() === String(r.codigo).toLowerCase(); }) && a.MorCompositor) r.codigo = a.MorCompositor.gerarCodigoAuto(q);
+var s = new Date().toISOString(); r.criadoEm = r.criadoEm || s; r.atualizadoEm = s;
+try { m._propriaGravarVarios([r]); } catch (u) { return { ok: false, motivo: "não consegui gravar: " + ((u && u.message) || u) }; }
+var t = j.memoria();
+if (t) { a.MorMemoria.registrarComposicao(t.mem, n.descricao, r, { unidade: n.unidade }); t.salvar(); }
+n.marcado = true;
+n.resolucao = { estado: "casado", codigo: r.codigo, fonte: "PROPRIA", confianca: 0.9, escolhido: true, aceita: true, motivo: "composição própria aceita por você (" + (o.composicao.familia || "") + ")", sugestoes: [] };
+l.relatorio.compostos = Math.max(0, l.relatorio.compostos - 1); l.relatorio.casados++;
+return { ok: true, codigo: r.codigo };
+},
+_obterBase: function (k, l) {
+try {
+var m = String(l || "").toUpperCase(), n = String(k);
+if (m && m !== "SINAPI" && typeof Bases !== "undefined" && Bases.obter) { var o = Bases.obter(m, n); return o || null; }
+if (/^PROP/i.test(n) && typeof Bases !== "undefined" && Bases.obter) { var p = Bases.obter("PROPRIA", n); if (p) return p; }
+return (typeof Sinapi !== "undefined" && Sinapi.obter) ? Sinapi.obter(n) : null;
+} catch (q) { return null; }
+},
+confiancaAlta: function (k) {
+var l = (k && k.resolucao) || {};
+if (!l.codigo) return false;
+if (l.estado === "codigo-do-documento" || l.escolhido === true || l.aceita === true || l.via === "memoria") return true;
+return l.estado === "casado" && Number(l.confianca) >= 0.9;
+},
+htmlSugestoes: function (k, l) {
+var m = (l.sugestoes || []).filter(function (n) { return Number(n.confianca) >= 0.7; }).slice(0, 3);
+if (!m.length) return "";
+return '<div class="mor-sugs" style="margin-top:4px;display:flex;flex-direction:column;gap:3px">' + m.map(function (n) {
+return '<button type="button" class="btn sm ghost" data-mor-sug="' + k + "|" + e(n.codigo) + "|" + e(n.fonte || "SINAPI") + '" title="' + e((n.aviso ? n.aviso + " — " : "") + n.descricao) + '">' + (n.memoria ? "<b>memória</b> · " : "") + e((n.fonte || "SINAPI") + " " + n.codigo) + " · " + (n.memoria ? "usado antes" : Math.round((n.confianca || 0) * 100) + "%") + " — " + e(String(n.descricao).slice(0, 70)) + "</button>";
+}).join("") + "</div>";
+},
+htmlEnsinar: function (k, l) {
+var m = a.MorIntencoes ? a.MorIntencoes.entradas().filter(function (n) { return n.origem === "dicionario" && /^[SM]$/.test(n.tipo); }).map(function (n) { return '<option value="' + e(n.id) + '">' + e(n.id) + "</option>"; }).join("") : "";
+return ' <details style="display:inline-block"><summary class="muted" style="font-size:12px;cursor:pointer">ensinar</summary><span class="row" style="gap:4px;flex-wrap:wrap"><input data-mor-ens-txt="' + k + '" value="' + e(l.slice(0, 120)) + '" aria-label="Trecho da frase" style="min-width:220px"><select data-mor-ens-int="' + k + '" aria-label="Intenção">' + m + '</select><button type="button" class="btn sm" data-mor-ens="' + k + '">Ensinar</button></span></details>';
+},
+_ufEmpresa: function () { try { var k = a.App; return String((k && k._baseUf) || (typeof Sinapi !== "undefined" && Sinapi.uf) || "").toUpperCase(); } catch (l) { return ""; } },
+_empresaId: function () { try { return (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : ""; } catch (k) { return ""; } },
+memoria: function () {
+if (!a.MorMemoria || typeof localStorage === "undefined") return null;
+var k = j._empresaId();
+if (!j._mem || j._memEmp !== k) {
+var l = a.MorMemNuvem, m = (typeof Store !== "undefined") ? Store : null, n;
+try { n = l ? l.carregar(a.MorMemoria, localStorage, k, m) : a.MorMemoria.carregar(localStorage, k); } catch (o) { n = a.MorMemoria.carregar(localStorage, k); }
+j._mem = { mem: n.mem, avisos: n.avisos, conhecidos: n.conhecidos || {}, salvar: function () {
+if (!l) return a.MorMemoria.salvar(localStorage, k, j._mem.mem);
+try { return l.salvar(a.MorMemoria, localStorage, k, j._mem.mem, m, j._mem.conhecidos); } catch (o) { return a.MorMemoria.salvar(localStorage, k, j._mem.mem); }
+} };
+j._memEmp = k;
+}
+return j._mem;
+},
+_optsLeitor: function () { var k = j.memoria(); return { frases: k ? a.MorMemoria.frasesEnsinadas(k.mem) : [], ufEmpresa: j._ufEmpresa() }; },
+_padroes: function (k) {
+try { var l = j.memoria(); if (!l) return null; var m = k && k.mor && k.mor.tipologia; return m ? a.MorMemoria.padroes(l.mem, m, c) : null; } catch (n) { return null; }
+},
+escolherSugestao: function (k, l, m) {
+var n = j._plano; if (!n || !n.itens[k]) return false;
+var o = n.itens[k], p = o.resolucao || {}, q = (p.sugestoes || []).filter(function (s) { return String(s.codigo) === String(l); })[0];
+o.resolucao = { estado: "casado", codigo: String(l), fonte: m || "SINAPI", confianca: q ? q.confianca : 0, escolhido: true, motivo: "escolhido por você entre as sugestões", sugestoes: p.sugestoes || [] }; o.marcado = true;
+n.relatorio.pendentes = Math.max(0, n.relatorio.pendentes - 1); n.relatorio.casados++;
+var r = j.memoria();
+if (r) { a.MorMemoria.registrarCasamento(r.mem, o.descricao, { codigo: l, fonte: m || "SINAPI" }, { corrigido: true, unidade: o.unidade }); r.salvar(); }
+return true;
+},
+ensinar: function (k, l, m) {
+var n = j.memoria(); if (!n) return { ok: false, motivo: "sem armazenamento neste aparelho" };
+var o = a.MorMemoria.ensinarFrase(n.mem, l, m); if (o.ok) n.salvar(); return o;
+},
+perfilDe: function (k) {
+var l = a.Orcamento.calcular(k), m = Number(k.mor && k.mor.params && k.mor.params.area), n = {};
+(k.etapas || []).forEach(function (o, p) { var q = c.etapaPorNome(o.nome); if (q && l.porEtapa[p] && l.porEtapa[p].custoDireto > 0) n[q.id] = l.porEtapa[p].custoDireto; });
+return { orcId: k.id, tipologia: k.mor && k.mor.tipologia, area: m, etapas: n };
+},
+perfilEAlertas: function (k) {
+var l = j.memoria(); if (!l || !a.Orcamento) return [];
+var m = j.perfilDe(k), n = [];
+if (!(m.area > 0) || !m.tipologia) return n;
+Object.keys(m.etapas).forEach(function (o) {
+var p = a.MorMemoria.faixa(l.mem, m.tipologia, o, m.etapas[o] / m.area, { ignorarOrc: k.id });
+if (p.alerta) n.push((c.etapa(o) || {}).etapa + " " + p.texto);
+});
+a.MorMemoria.registrarPerfil(l.mem, m); l.salvar();
+return n;
+},
+htmlMemoria: function (k) {
+var l = a.MorMemoria.resumo(k), m = '<div class="mor-memoria">';
+m += '<p class="muted">O motor aprende com o que você escolhe. Fica neste aparelho (não vai para a nuvem). Resumo: <b>' + l.casamentos + "</b> casamento(s) (" + l.corrigidos + " corrigido(s) por você), <b>" + l.composicoes + "</b> composição(ões) aceita(s), <b>" + l.perfis + "</b> orçamento(s) no perfil de custo, <b>" + l.frases + "</b> frase(s) ensinada(s).</p>";
+var n = Object.keys(k.casamentos);
+if (n.length) m += '<table class="tbl"><thead><tr><th>Intenção</th><th>Código</th><th class="right">Usos</th><th></th></tr></thead><tbody>' + n.map(function (p) { var q = k.casamentos[p]; return "<tr><td>" + e(q.intencao) + "</td><td>" + e(q.fonte + " " + q.codigo) + (q.corrigido ? " " + i("corrigido por você", "ok") : "") + '</td><td class="right">' + q.usos + '</td><td><button type="button" class="btn sm ghost" data-mor-esq="casamento|' + e(p) + '">Esquecer</button></td></tr>'; }).join("") + "</tbody></table>";
+var o = Object.keys(k.frases);
+if (o.length) m += '<table class="tbl" style="margin-top:6px"><thead><tr><th>Frase ensinada</th><th>Intenção</th><th></th></tr></thead><tbody>' + o.map(function (p) { var q = k.frases[p]; return "<tr><td>" + e(q.frase) + "</td><td>" + e(q.entrada) + '</td><td><button type="button" class="btn sm ghost" data-mor-esq="frase|' + e(p) + '">Esquecer</button></td></tr>'; }).join("") + "</tbody></table>";
+m += '<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn sm" data-mor-mem="exportar">Exportar JSON</button> <input type="file" id="mor-mem-arq" accept=".json" aria-label="Importar memória (JSON)"> <button type="button" class="btn sm" data-mor-mem="importar">Importar (somar)</button> <button type="button" class="btn sm ghost" data-mor-esq="tudo|">Esquecer tudo</button></div><textarea id="mor-mem-json" rows="4" style="width:100%;margin-top:6px" placeholder="O JSON exportado aparece aqui"></textarea></div>';
+return m;
+},
+abrirMemoria: function () {
+var k = j.memoria(); if (!k) { UI.toast("Sem armazenamento neste aparelho.", "erro"); return; }
+UI.modal("Memória do Motor", '<div id="mor-mem-corpo">' + j.htmlMemoria(k.mem) + "</div>", [{ texto: "Fechar", classe: "primary", onClick: function () { UI.fecharModal(); } }], { destacavel: true });
+},
+_etapasArquivo: function (k) {
+if (/\.(xlsx|xls|csv)$/.test(k)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "interpretar", nome: "Interpretando a planilha", peso: 1, medida: false }];
+if (/\.pdf$/.test(k)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 1 }, { id: "paginas", nome: "Lendo as páginas do PDF", peso: 4 }, { id: "interpretar", nome: "Interpretando o escopo", peso: 1, medida: false }];
+if (/\.docx$/.test(k)) return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "abrir", nome: "Abrindo o documento Word", peso: 2, medida: false }, { id: "interpretar", nome: "Interpretando o escopo", peso: 1, medida: false }];
+return [{ id: "ler", nome: "Lendo o arquivo", peso: 3 }, { id: "interpretar", nome: "Interpretando o texto", peso: 1, medida: false }];
+},
+_lerArquivo: function (k, l, m) {
+var n = String(k.name || "").toLowerCase(), o = a.App, p = a.MorProgresso;
+var q = function (t, u, v) {
+if (p && m) { p.lerArquivo(k, t, m, u, function (x, y) { if (x === null || x === undefined) { l(null, y === "cancelado" ? "cancelado" : (y || "Falha ao ler o arquivo.")); return; } v(x); }); return; }
+var w = new FileReader();
+w.onload = function () { v(w.result); };
+w.onerror = function () { l(null, "Falha ao ler o arquivo."); };
+if (t === "buffer") w.readAsArrayBuffer(k); else w.readAsText(k);
+};
+if (/\.(xlsx|xls|csv)$/.test(n)) {
+if (!o || !o._lerPlanilha) { l(null, "Leitor de planilha indisponível."); return; }
+o._lerPlanilha(k, function (t, u) {
+if (!t) { l(null, u || "Não consegui ler a planilha."); return; }
+l(a.MorLeitor.dePlanilha(t, j._optsLeitor()), null);
+}, m);
+return;
+}
+if (/\.(pdf|docx)$/.test(n)) {
+if (typeof CplproTpl === "undefined" || !CplproTpl.memorialParaEscopo) { l(null, "Leitor de memorial indisponível."); return; }
+var r = function (t) { if (m && m.cancelado) { l(null, "cancelado"); return; } if (!t.ok) l(null, t.erro); else l(a.MorLeitor.deMemorial(t.texto, j._optsLeitor()), null); };
+if (/\.pdf$/.test(n)) {
+var s = m ? { aoProgresso: function (t, u, v) { m.avancar(t === "bytes" ? "ler" : "paginas", u, v, { unidade: t }); }, cancelado: function () { return !!m.cancelado; } } : undefined;
+CplproTpl.memorialParaEscopo(k.name, null, null, (typeof Gestao !== "undefined" && Gestao._pdfTexto) ? function (t) { Gestao._pdfTexto(k, function (u) { if (m) m.iniciar("interpretar"); t(u); }, s); } : null).then(r);
+return;
+}
+q("buffer", "ler", function (t) {
+if (m) m.iniciar("abrir");
+var u = (typeof DecompressionStream === "undefined" || typeof Response === "undefined") ? null : function (v) { var w = new DecompressionStream("deflate-raw"); return new Response(new Blob([v]).stream().pipeThrough(w)).arrayBuffer().then(function (x) { return new Uint8Array(x); }); };
+CplproTpl.memorialParaEscopo(k.name, new Uint8Array(t), u, null).then(function (v) { if (m) m.iniciar("interpretar"); r(v); });
+});
+return;
+}
+q("texto", "ler", function (t) { if (m) m.iniciar("interpretar"); l(a.MorLeitor.deMemorial(String(t), j._optsLeitor()), null); });
+},
+_encaminharProjeto: function (k, l) {
+var m = String(k.name || ""), n = /\.dwg$/i.test(m), o = a.ProjOrcar;
+j._arqProjeto = k;
+var p = n ? ((o && o.AVISO_DWG) || "DWG é formato fechado: o sistema não lê. Abra no AutoCAD e use Salvar como → DXF, depois escolha o DXF.") : "";
+var q = !!(a.MorIfcUI && a.MorIfcUI.abrir);
+l.innerHTML = '<div data-mor-doc-projeto="1" role="status" style="margin-top:8px;padding:8px;border:1px solid rgba(128,128,128,.4);border-radius:6px;font-size:13px">' +
+"<b>«" + e(m) + "»</b> é um arquivo de projeto (" + e((m.split(".").pop() || "").toUpperCase()) + "), não um documento de texto — o leitor de documento não lê projeto. " +
+(n ? "<br>" + e(p) + "<br>" : "") +
+(q ? 'Quem lê projeto e monta o orçamento é o <b>Orçar pelo modelo</b>. <button type="button" class="btn sm" data-mor-doc-abrir-projeto="1">Abrir Orçar pelo modelo</button> <span class="muted" style="font-size:12px">(o arquivo já vai escolhido; esta janela fecha)</span>'
+: "Use o botão «Orçar pelo modelo» do quantitativo (BIM) para ler este arquivo.") + "</div>";
+},
+abrirProjeto: function () {
+var k = j._arqProjeto; if (!k) return;
+if (!a.MorIfcUI || !a.MorIfcUI.abrir) { UI.toast("«Orçar pelo modelo» não está disponível nesta tela.", "info"); return; }
+a.MorIfcUI.abrir(a.App, { elementos: [], arquivos: [k], auto: !/\.dwg$/i.test(k.name) });
+},
+lerDocumento: function () {
+var k = document, l = k.getElementById("mor-doc-res"), m = a.App;
+if (!l || !a.MorLeitor) return;
+var n = k.getElementById("mor-doc-arq"), o = k.getElementById("mor-doc-txt");
+var p = function (x, y) {
+if (!x) { l.innerHTML = '<p class="muted">' + e(y || "Não consegui ler.") + "</p>"; return; }
+var z = j._ctxBases(m), A = j.memoria();
+var B = a.MorLeitor.montar(x, z, { memoria: A ? A.mem : null });
+j._leitura = x;
+if (o && /edital|licita/i.test(String(o.value).slice(0, 400))) { try { B.edital = a.MorLeitor.deEdital(String(o.value), { ufEmpresa: j._ufEmpresa() }); } catch (D) { } }
+B.itens.forEach(function (D) { D.marcado = j.confiancaAlta(D); });
+j._plano = B;
+l.innerHTML = j.htmlPlano(B);
+var C = k.getElementById("mor-tipologia");
+if (C && B.tipologia && c.tipologia(B.tipologia)) C.value = B.tipologia;
+};
+if (n && n.files && n.files[0]) {
+var q = n.files[0], r = String(q.name || "").toLowerCase(), s = a.MorProgresso;
+if (/\.(ifc|dxf|dwg)$/.test(r)) { j._encaminharProjeto(q, l); return; }
+var t = s ? s.criar(j._etapasArquivo(r), { tamanho: q.size, cancelavel: true }) : null;
+var u = t ? s.montar(l, t, { acao: "tente de novo; se repetir, salve o documento como .txt ou .pdf menor (ou divida em partes) e escolha-o outra vez." }) : null;
+if (!t) l.innerHTML = '<p class="muted">Lendo…</p>';
+var v = false;
+var w = function (x, y) {
+if (v) return; v = true;
+if (u) u.parar();
+if (t && t.cancelado) { l.innerHTML = '<p class="muted">Leitura cancelada. Escolha o arquivo de novo quando quiser.</p>'; return; }
+if (!x && t) { t.falhar(y || "Não consegui ler o arquivo."); l.innerHTML = s.html(t.snap(), { acao: "tente de novo; se repetir, salve o documento como .txt ou .pdf menor (ou divida em partes) e escolha-o outra vez." }); return; }
+if (t) t.finalizar();
+try { p(x, y); } catch (z) { l.innerHTML = '<p class="muted">Falha ao ler: ' + e((z && z.message) || z) + "</p>"; }
+};
+try { j._lerArquivo(q, w, t); } catch (x) { w(null, "Falha ao ler: " + ((x && x.message) || x)); }
+return;
+}
+if (!o || !String(o.value || "").trim()) { l.innerHTML = '<p class="muted">Cole um texto ou escolha um arquivo.</p>'; return; }
+p(a.MorLeitor.deMemorial(String(o.value), j._optsLeitor()), null);
+},
+_escutarDoc: function () {
+if (j._escutando || typeof document === "undefined") return;
+j._escutando = true;
+document.addEventListener("change", function (k) {
+var l = k.target;
+if (l && l.getAttribute && l.getAttribute("data-mor-bdi")) {
+var m = a.App, n = m && m.orcAtual; if (!n) return;
+var o = !!l.checked; j.definirMostrarBdi(n, o); try { m.persistir({ semBackupModal: true }); } catch (r) {}
+var p = document.getElementById("mor-bdi-est"), q = document.getElementById("mor-bdi-previa");
+if (p) { p.textContent = o ? "LIGADO" : "DESLIGADO"; p.style.background = o ? "#16a34a22" : "#b4231822"; p.style.color = o ? "#16a34a" : "#b42318"; }
+if (q) q.textContent = j.textoPreviaBdi(n, o);
+}
+});
+document.addEventListener("click", function (k) {
+var l = k.target;
+var m = l && l.getAttribute && l.getAttribute("data-mor-doc-item");
+if (m !== null && m !== undefined && m !== "" && j._plano && j._plano.itens[Number(m)]) { j._plano.itens[Number(m)].marcado = !!l.checked; return; }
+var n = l && l.getAttribute && l.getAttribute("data-mor-doc-todos");
+if (n !== null && n !== undefined && j._plano) {
+j._plano.itens.forEach(function (P) { var Q = P.resolucao || {}; if (Q.codigo && (Q.estado === "casado" || Q.estado === "codigo-do-documento")) P.marcado = n === "1"; });
+var o = document.getElementById("mor-doc-res"); if (o) o.innerHTML = j.htmlPlano(j._plano); return;
+}
+if (l && l.getAttribute && l.getAttribute("data-mor-doc-abrir-projeto")) { k.preventDefault(); j.abrirProjeto(); return; }
+var p = l && l.getAttribute && l.getAttribute("data-mor-aceitar");
+if (p !== null && p !== undefined && p !== "" ) {
+var q = j.aceitarComposicao(Number(p));
+if (q.ok) { var r = document.getElementById("mor-doc-res"); if (r) r.innerHTML = j.htmlPlano(j._plano); UI.toast("Composição " + q.codigo + " gravada na base PRÓPRIA e na memória.", "ok"); } else UI.toast(q.motivo, "erro");
+return;
+}
+var s = l && l.closest && l.closest("#modal-bg");
+if (s && l.getAttribute && l.getAttribute("data-mor-porque")) { var t = l.getAttribute("data-mor-porque").split("|"); j.porque(a.App, t[0], t[1]); return; }
+if (s && l.getAttribute && l.getAttribute("data-mor-ok")) { var u = l.getAttribute("data-mor-ok").split("|"); j.confirmarOk(a.App, u[0], u[1]); var v = document.querySelector("#modal-bg .body"); if (v && /Conferência/.test(((document.querySelector("#modal-bg h2") || {}).textContent) || "")) v.innerHTML = j.htmlConferencia(a.App.orcAtual); return; }
+var w = l && l.getAttribute && l.getAttribute("data-mor-sug");
+if (w) { var x = w.split("|"); if (j.escolherSugestao(Number(x[0]), x[1], x[2])) { var y = document.getElementById("mor-doc-res"); if (y) y.innerHTML = j.htmlPlano(j._plano); } return; }
+var z = l && l.getAttribute && l.getAttribute("data-mor-ens");
+if (z) {
+var A = document.querySelector('[data-mor-ens-txt="' + z + '"]'), B = document.querySelector('[data-mor-ens-int="' + z + '"]');
+var C = A && B ? j.ensinar(Number(z), A.value, B.value) : { ok: false, motivo: "campos ausentes" };
+if (C.ok) j.lerDocumento(); else UI.toast(C.motivo || "Não consegui ensinar.", "erro");
+return;
+}
+var D = l && l.getAttribute && l.getAttribute("data-mor-esq");
+if (D) { var E = D.split("|"), F = j.memoria(); if (F && a.MorMemoria.esquecer(F.mem, E[0], E[1])) { F.salvar(); var G = document.getElementById("mor-mem-corpo"); if (G) G.innerHTML = j.htmlMemoria(F.mem); } return; }
+var H = l && l.getAttribute && l.getAttribute("data-mor-mem");
+if (H) {
+var I = j.memoria(), J = document.getElementById("mor-mem-json");
+if (H === "exportar" && I && J) J.value = a.MorMemoria.exportar(I.mem);
+if (H === "importar" && I) {
+var K = document.getElementById("mor-mem-arq"), L = function (P) { var Q = a.MorMemoria.importar(I.mem, P, "mesclar"); if (!Q.ok) { UI.toast(Q.motivo, "erro"); return; } I.mem = Q.mem; j._mem.mem = Q.mem; I.salvar(); var R = document.getElementById("mor-mem-corpo"); if (R) R.innerHTML = j.htmlMemoria(Q.mem); UI.toast("Memória importada (somada à atual; correções suas vencem).", "ok"); };
+if (K && K.files && K.files[0]) { var M = new FileReader(); M.onload = function () { L(String(M.result)); }; M.readAsText(K.files[0]); } else if (J && J.value.trim()) L(J.value);
+else UI.toast("Escolha um arquivo .json ou cole o JSON.", "info");
+}
+return;
+}
+var N = l && l.getAttribute && l.getAttribute("data-mor-auto");
+if (N) { try { j.acaoAutomacao(N); } catch (P) { UI.toast("Falha na automação: " + ((P && P.message) || P), "erro"); } return; }
+if (l && l.id === "mor-doc-mem") { k.preventDefault(); j.abrirMemoria(); return; }
+if (l && l.id === "mor-doc-ler") { k.preventDefault(); try { j.lerDocumento(); } catch (P) { var O = document.getElementById("mor-doc-res"); if (O) O.innerHTML = '<p class="muted">Falha ao ler: ' + e((P && P.message) || P) + "</p>"; } }
+});
+},
+_aplicarPlano: function (k, l) {
+var m = a.Orcamento, n = d.garantir(k), o, p = { etapas: 0, inseridos: 0, pendentes: 0, semPreco: 0 };
+d.definirParams(k, l.obra || {});
+for (o in (l.respostas || {})) if (Object.prototype.hasOwnProperty.call(l.respostas, o)) d.definirResposta(k, o, l.respostas[o]);
+var q = {}; (k.etapas || []).forEach(function (u) { q[c.semAcento(u.nome)] = u; });
+l.etapas.forEach(function (u) { if (!q[c.semAcento(u.nome)]) { m.addEtapa(k, u.nome); p.etapas++; } });
+(k.etapas || []).forEach(function (u) { q[c.semAcento(u.nome)] = u; });
+var r = m.garantirConfig ? m.garantirConfig(k) : {}, s = {}, t = [];
+l.itens.forEach(function (u, v) {
+var w = u.resolucao || {};
+if ((w.estado === "casado" || w.estado === "codigo-do-documento") && w.codigo && u.marcado === true) {
+var x = u.etapa ? c.etapa(u.etapa) : null, y = x ? x.etapa : (u.etapaNome || "SERVIÇOS DO DOCUMENTO");
+var z = q[c.semAcento(y)];
+if (!z) { m.addEtapa(k, y); (k.etapas || []).forEach(function (A) { q[c.semAcento(A.nome)] = A; }); z = q[c.semAcento(y)]; }
+(s[z.id] = s[z.id] || []).push({
+etapa: y, codigo: w.codigo, fonte: w.fonte || "SINAPI", descricao: u.descricao, unidade: u.unidade, quantidade: u.quantidade, formula: "do documento: " + u.bruto, estado: "ok",
+mor: { regra: "doc." + (v + 1), formula: "", premissas: ["Quantidade escrita no documento: " + u.bruto], origem: w.aceita ? "composta" : (w.estado === "casado" ? (w.via === "memoria" ? "memoria" : "casador") : "documento"), confianca: w.estado === "casado" ? "media" : "alta", codigos: [w.codigo], intencao: u.busca || "", elementoOrigem: u.bruto || "", vars: {}, conferido: false, casamento: w.estado === "casado" ? { confianca: w.confianca, motivo: w.motivo } : undefined }
+});
+} else t.push({ bruto: u.bruto, quantidade: u.quantidade, unidade: u.unidade, etapa: u.etapa || u.etapaNome || "", motivo: ((w.estado === "casado" || w.estado === "codigo-do-documento") && w.codigo) ? "resolvido (" + w.fonte + " " + w.codigo + ") mas NÃO marcado na prévia — marque para entrar" : (w.motivo || ""), sugestoes: (w.sugestoes || []).map(function (A) { return A.codigo; }), composicao: w.composicao ? { codigo: w.composicao.codigo, familia: w.composicao.familia, referencia: w.composicao.referencia } : null });
+});
+Object.keys(s).forEach(function (u) {
+var v = s[u], w = v.map(function (y) { return y.mor.regra; });
+var x = d.inserir(k, u, { itens: v }, w, {
+Orcamento: m, permitirZerado: !!r.permitirZerado,
+obter: function (y, z) { return j._obterBase(y, z); },
+totalItens: m.totais(k).qtdItens, limiteItens: (typeof Auth !== "undefined" && Auth.limite) ? Auth.limite("limiteItensPorOrcamento") : 0
+});
+p.inseridos += x.inseridos; p.semPreco += x.semPreco.length;
+});
+p.pendentes = t.length;
+n.documento = { v: 1, origem: l.origem, tipologia: l.tipologia, pendentes: t, naoEntendidas: l.naoEntendidas, conflitos: l.conflitos, negados: l.negados, prazo: l.prazo || null, edital: l.edital || null, relatorio: l.relatorio, em: new Date().toISOString() };
+return p;
+},
+_campo: function (k, l, m) {
+var n = m + k.id, o = l;
+if (k.tipo === "bool" || k.bool) return '<label class="ow-check" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="' + e(n) + '"' + (o ? " checked" : "") + "> <span>" + e(k.txt) + "</span></label>";
+var p = '<div class="field"><label for="' + e(n) + '">' + e(k.txt) + (k.daMemoria ? ' <span class="muted" style="font-weight:400;font-size:12px">(padrão da sua empresa)</span>' : "") + "</label>";
+if (k.op) {
+p += '<select id="' + e(n) + '">' + k.op.map(function (q) { return '<option value="' + e(q) + '"' + (q === o ? " selected" : "") + ">" + e((k.rotulos && k.rotulos[q]) || q) + "</option>"; }).join("") + "</select>";
+} else {
+p += '<input id="' + e(n) + '" inputmode="decimal" value="' + e(g(o) ? "" : String(o).replace(".", ",")) + '">';
+}
+return p + "</div>";
+},
+htmlPainel: function (k) {
+var l = k.previa, m = "";
+var n = !!(l && l.precisaObra) || g(k.obra.area);
+m += '<details' + (n ? " open" : "") + ' class="mor-obra"><summary><b>Parâmetros da obra</b>' + (k.tipologiaRotulo ? ' <span class="muted">— ' + e(k.tipologiaRotulo) + "</span>" : "") + "</summary>" +
+'<div class="row" style="flex-wrap:wrap;gap:8px">' + c.PERGUNTAS_OBRA.map(function (q) {
+var r = { id: q.id, txt: q.txt, op: q.op, rotulos: q.rotulos, num: q.num };
+var s = g(k.obra[q.id]) ? (q.opcional ? "" : q.padrao) : k.obra[q.id];
+return '<div style="flex:1 1 150px">' + j._campo(r, s, "mor-o-") + "</div>";
+}).join("") + "</div>" +
+'<span class="muted" style="font-size:12px">Sem banheiros, quartos e perímetro o motor estima (e diz isso nas premissas). Informe o real para mais precisão.</span></details>';
+if (!l || !l.ok) {
+return m + '<div class="mod-aviso mod-aviso-alerta" role="status" style="margin-top:10px"><div class="mod-aviso-txt"><b>Falta um dado para calcular</b><span>' + e(((l && l.erros) || ["Informe a área da obra."]).join(" ")) + "</span></div></div>";
+}
+if (l.perguntas.length) {
+m += '<div class="mod-sec" style="margin-top:10px"><div class="mod-sec-cab"><div><h2>Perguntas desta etapa</h2><p class="mod-sub">Já vêm com o padrão marcado — mude só o que for diferente.</p></div></div><div class="mod-sec-corpo"><div class="row" style="flex-wrap:wrap;gap:8px">' +
+l.perguntas.map(function (q) { return '<div style="flex:1 1 200px">' + j._campo(q, q.valor, "mor-q-") + "</div>"; }).join("") + "</div></div></div>";
+}
+var o = l.itens.length, p = 0;
+l.itens.forEach(function (q) { if (k.marcadas[q.mor.regra]) p++; });
+m += '<div class="mod-sec" style="margin-top:10px"><div class="mod-sec-cab"><div><h2>Prévia dos itens</h2><p class="mod-sub">' + o + " item(ns) · " + p + ' marcado(s). Nada entra no orçamento até confirmar.</p></div>' +
+'<div class="mod-sec-acoes"><button type="button" class="btn sm" data-mor-todos="1">Marcar todos</button> <button type="button" class="btn sm ghost" data-mor-todos="0">Desmarcar</button></div></div>' +
+'<div class="mod-sec-corpo">';
+if (!o) m += '<p class="muted">Com estas respostas nenhum item desta etapa se aplica.</p>';
+else {
+m += '<table class="tbl"><thead><tr><th></th><th>Item</th><th>Un</th><th class="right">Qtd</th><th>Origem</th></tr></thead><tbody>' + l.itens.map(function (q) {
+var r = k.marcadas[q.mor.regra] ? " checked" : "";
+var s = q.estado === "erro" ? "erro" : (h[q.mor.confianca] || "neutro");
+var t = q.estado === "erro" ? "Fórmula inválida" : (q.estado === "qtdpendente" ? "Quantidade do projeto" : (q.codigo ? "SINAPI " + q.codigo : "Sem código — pendente"));
+if (q.mor.origem === "casador" && q.codigo) t = (q.fonte || "SINAPI") + " " + q.codigo + " · casado pelo texto (" + Math.round((q.mor.casamento && q.mor.casamento.confianca || 0) * 100) + "%) — confira";
+else if (q.mor.propostaComposicao) t = "Composição sugerida (" + q.mor.propostaComposicao.familia + ", ref. SINAPI " + q.mor.propostaComposicao.referencia.codigo + ") — a gravar na base própria";
+return '<tr><td><input type="checkbox" data-mor-item="' + e(q.mor.regra) + '"' + r + ' aria-label="Incluir ' + e(q.descricao) + '"></td>' +
+"<td><b>" + e(q.descricao) + '</b><div class="muted" style="font-size:12px">' + e(q.formula) + (q.erro ? " — " + e(q.erro) : "") + "</div></td>" +
+"<td>" + e(q.unidade) + '</td><td class="right" title="' + e(q.mor.formula) + '">' + (q.estado === "qtdpendente" || q.estado === "erro" ? "—" : f(q.quantidade)) + "</td>" +
+"<td>" + i(t, s) + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+m += "</div></div>";
+if (l.premissas && l.premissas.length) m += '<details style="margin-top:8px"><summary>Premissas desta estimativa (' + l.premissas.length + ")</summary><ul>" + l.premissas.map(function (q) { return "<li>" + e(q) + "</li>"; }).join("") + "</ul></details>";
+if (l.avisos && l.avisos.length) m += '<p class="muted" style="font-size:12px">' + l.avisos.map(e).join(" ") + "</p>";
+return m;
+},
+campoTipoSeAtivo: function (k) { if (!j.ativo()) return ""; j._escutarDoc(); return j.campoTipo(k); },
+lerTipoDoAssistente: function () { var k = typeof document !== "undefined" ? document.getElementById("mor-tipologia") : null; return k ? String(k.value || "") : ""; },
+aoCriarOrcamento: function (k, l) {
+if (!j.ativo() || !l) return null;
+try {
+var m = d.nascer(k, l, a.Orcamento);
+if (j._plano) { try { m.documento = j._aplicarPlano(k, j._plano); } catch (n) { m.documento = { erro: String((n && n.message) || n) }; } j._plano = null; }
+return m;
+} catch (n) { return { criadas: [], jaExistiam: [], erro: String((n && n.message) || n) }; }
+},
+botaoEtapa: function (k) {
+if (!j.ativo() || !k || !c.etapaPorNome(k.nome)) return "";
+var l = 0; try { var m = a.App && a.App.orcAtual; if (m && a.MorPorque) l = a.MorPorque.contar(m, k.id); } catch (n) { l = 0; }
+return '<button class="btn sm" data-mor-etapa="' + e(k.id) + '" title="Perguntas desta etapa e prévia dos itens (você confirma o que entra)">Itens guiados</button>' +
+(l ? ' <button class="btn sm" data-mor-ok-etapa="' + e(k.id) + '" title="Tirar a marca «conferir» de todas as linhas desta etapa">OK todos (' + l + ")</button>" : "");
+},
+aoAdicionarEtapa: function (k, l) {
+if (!j.ativo() || !k || !k.orcAtual || !c.etapaPorNome(l)) return false;
+var m = null, n = k.orcAtual.etapas || [];
+for (var o = n.length - 1; o >= 0; o--) if (c.semAcento(n[o].nome) === c.semAcento(l)) { m = n[o]; break; }
+if (!m) return false;
+j.abrirEtapa(k, m.id);
+return true;
+},
+_ctxBases: function (k) {
+try {
+if (!k || typeof k._orcmCtx !== "function") return null;
+var l = k._orcmCtx({ fontes: ["SINAPI"], elaborar: false });
+var m = typeof Analitico !== "undefined" && Analitico.carregado;
+if (m) {
+l.analitico = Analitico.todos();
+l.competencia = Analitico.competencia || "";
+l.resolve = function (n, o) { return k._cpResolve ? k._cpResolve(n, o) : null; };
+l.codigosExistentes = k._cpCodigosExistentes ? k._cpCodigosExistentes() : [];
+}
+return l;
+} catch (n) { return null; }
+},
+_resolver: function (k) {
+try {
+var l = k.previa; if (!l || !l.ok || !a.Mor || !a.Mor.resolverPendentes) return;
+var m = l.itens.filter(function (o) { return !o.codigo && o.estado !== "erro"; });
+if (!m.length) return;
+k.cacheRes = k.cacheRes || {};
+var n = [];
+m.forEach(function (o) {
+var p = k.cacheRes[o.mor.regra];
+if (p) { o.codigo = p.codigo; o.fonte = p.fonte; o.mor = p.mor; if (p.compPropria) o.compPropria = p.compPropria; } else n.push(o);
+});
+if (!n.length) return;
+if (!k.ctxBases) k.ctxBases = j._ctxBases(k.app);
+if (!k.ctxBases) return;
+a.Mor.resolverPendentes(n, k.ctxBases, {});
+n.forEach(function (o) {
+if (o.mor.origem === "composta") {
+o.mor.propostaComposicao = o.mor.composicao; delete o.mor.composicao; delete o.compPropria;
+o.codigo = ""; o.fonte = ""; o.mor.origem = "catalogo"; o.mor.confianca = "pendente";
+}
+k.cacheRes[o.mor.regra] = { codigo: o.codigo, fonte: o.fonte, mor: o.mor };
+});
+} catch (o) { }
+},
+_marcarTudo: function (k) {
+var l = j._st; if (!l || !l.previa || !l.previa.itens) return;
+l.previa.itens.forEach(function (m) { if (k) l.marcadas[m.mor.regra] = true; else delete l.marcadas[m.mor.regra]; });
+},
+_recalcular: function () {
+var k = j._st, l = document, m;
+if (!k) return;
+c.PERGUNTAS_OBRA.forEach(function (o) { var p = l.getElementById("mor-o-" + o.id); if (p) k.obra[o.id] = String(p.value || "").replace(/^\s+|\s+$/g, ""); });
+var n = k.previa && k.previa.perguntas || [];
+n.forEach(function (o) {
+var p = l.getElementById("mor-q-" + o.id); if (!p) return;
+var q = o.tipo === "bool" ? p.checked : p.value;
+if (String(q) !== String(o.valor)) k.respostas[o.id] = q;
+});
+Array.prototype.forEach.call(l.querySelectorAll("[data-mor-item]"), function (o) { if (o.checked) k.marcadas[o.getAttribute("data-mor-item")] = true; else delete k.marcadas[o.getAttribute("data-mor-item")]; });
+j._atualizar();
+},
+_atualizar: function () {
+var k = j._st, l = k.app, m = l.orcAtual;
+k.previa = d.previa(m, k.catId, k.respostas, k.obra, j._padroes(m));
+j._resolver(k);
+var n = document.getElementById("mor-corpo");
+if (n) { n.innerHTML = j.htmlPainel(k); j._ligar(n); }
+},
+_ligar: function (k) {
+Array.prototype.forEach.call(k.querySelectorAll("input,select"), function (l) {
+l.addEventListener("change", function () { j._recalcular(); });
+});
+Array.prototype.forEach.call(k.querySelectorAll("[data-mor-todos]"), function (l) {
+l.addEventListener("click", function () { j._marcarTudo(l.getAttribute("data-mor-todos") === "1"); j._atualizar(); });
+});
+},
+abrirEtapa: function (k, l) {
+var m = k && k.orcAtual; if (!m) return;
+var n = null; (m.etapas || []).forEach(function (t) { if (t.id === l) n = t; });
+var o = n ? c.etapaPorNome(n.nome) : null;
+if (!o) { UI.toast("Esta etapa ainda não tem itens guiados no catálogo.", "info"); return; }
+if (Orcamento.travadoPorAprovacao && Orcamento.travadoPorAprovacao(m)) { UI.toast("Este orçamento está aprovado — crie uma revisão para acrescentar itens.", "erro"); return; }
+var p = d.garantir(m), q = c.tipologia(p.tipologia);
+var r = {}; d.CAMPOS_OBRA.forEach(function (t) { if (!g(p.params[t])) r[t] = p.params[t]; });
+j._st = { app: k, etapaOrcId: n.id, catId: o.id, obra: r, respostas: {}, marcadas: {}, previa: null, tipologiaRotulo: q ? q.rotulo : "" };
+j._st.previa = d.previa(m, o.id, {}, r, j._padroes(m));
+j._resolver(j._st);
+UI.modal("Itens guiados — " + n.nome,
+'<div id="mor-corpo">' + j.htmlPainel(j._st) + "</div>",
+[
+{ texto: "Cancelar", classe: "ghost", onClick: function () { j._st = null; UI.fecharModal(); } },
+{ texto: "Inserir os itens marcados", classe: "primary", onClick: function () { j.confirmar(); } }
+]);
+var s = document.getElementById("mor-corpo"); if (s) j._ligar(s);
+},
+confirmar: function () {
+var k = j._st; if (!k) return;
+j._recalcular();
+var l = k.app, m = l.orcAtual, n = k.previa;
+if (!n || !n.ok) { UI.toast("Informe a área da obra para calcular as quantidades.", "erro"); return; }
+var o = Object.keys(k.marcadas);
+if (!o.length) { UI.toast("Marque ao menos um item na prévia.", "info"); return; }
+d.definirParams(m, k.obra);
+Object.keys(k.respostas).forEach(function (w) { d.definirResposta(m, w, k.respostas[w]); });
+var p = Orcamento.garantirConfig(m);
+var q = d.inserir(m, k.etapaOrcId, n, o, {
+Orcamento: Orcamento, permitirZerado: !!p.permitirZerado,
+obter: function (w, x) { return j._obterBase(w, x); },
+totalItens: Orcamento.totais(m).qtdItens, limiteItens: Auth.limite("limiteItensPorOrcamento")
+});
+if (q.recusado && !q.inseridos) { UI.toast(q.recusado, "erro"); return; }
+if (l.expandirEtapa) { try { l.expandirEtapa(k.etapaOrcId, ""); } catch (w) {} }
+var r = j.memoria(), s = [];
+if (r) {
+var t = m.mor && m.mor.tipologia;
+Object.keys(k.respostas).forEach(function (w) { a.MorMemoria.registrarResposta(r.mem, t, w, k.respostas[w]); });
+r.salvar();
+}
+try { s = j.perfilEAlertas(m); } catch (w) { s = []; }
+var u = l.persistir(); UI.fecharModal(); l.render(); j._st = null;
+if (l._gravou && !l._gravou(u)) return;
+var v = q.inseridos + " item(ns) inserido(s)";
+if (q.jaExistiam) v += "; " + q.jaExistiam + " já estava(m) na etapa";
+if (q.pendentes) v += "; " + q.pendentes + " pendente(s) de código ou quantidade";
+if (q.semPreco.length) v += ". " + q.semPreco.length + " ficou(aram) de fora por falta de preço na base — libere “Permitir insumos com preço zerado” em Parâmetros ou resolva no Orçamentista";
+if (s.length) v += ". Confira a faixa: " + s.slice(0, 3).join("; ");
+UI.toast(v + ".", (q.semPreco.length || s.length) ? "info" : "ok", (q.semPreco.length || s.length) ? 9000 : 4000);
+}
+};
+if (typeof module !== "undefined" && module.exports) module.exports = j;
+a.MorUI = j;
 })(typeof window !== "undefined" ? window : globalThis);

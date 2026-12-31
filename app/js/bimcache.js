@@ -1,763 +1,434 @@
-/* =====================================================================
- * bimcache.js — O MODELO CONVERTIDO, GUARDADO (o NWC do OrçaPRO)
- *
- * O QUE ESTE ARQUIVO RESOLVE (D4)
- * Toda abertura reparseia o IFC inteiro pelo WASM. Reabrir a obra na segunda
- * ora custa o mesmo que na primeira — e num IFC de obra isso é minuto, com a
- * interface congelada. É exatamente o problema que o Navisworks resolveu com o
- * NWC: converter uma vez, abrir do convertido depois.
- *
- * Aqui o convertido vai para o IndexedDB e a reabertura monta a cena direto,
- * SEM tocar no WASM.
- *
- * ⚠ POR QUE ESTE ARQUIVO É PURO
- * Ele decide FORMATO e POLÍTICA — o que entra, quando o guardado deixa de
- * valer, e o que é descartado quando falta espaço. Decisão dessas não pode
- * morar em `js/bim.js`, que é módulo ES, não entra no gate e não tem teste. O
- * I/O (IndexedDB) fica lá; a decisão fica aqui, com teste em Node.
- *
- * ─────────────────────────────────────────────────────────────────────
- * TRÊS ESCOLHAS QUE O RESTO DO ARQUIVO SÓ FAZ CUMPRIR
- *
- * 1. ⚠ O CACHE NÃO GUARDA NADA DA OBRA. Ele é chaveado pelo CONTEÚDO do
- *    arquivo (`arquivoId`), e o mesmo arquivo pode estar em duas obras. Se a
- *    transparência, a visibilidade ou a disciplina escolhida pelo usuário
- *    entrassem aqui, abrir o modelo na obra B herdaria o que foi ajustado na
- *    obra A. Isso mora em `bim_modelos` (js/bimfed.js), que é por obra.
- *
- * 2. ⚠ A GEOMETRIA É DEDUPLICADA NO DISCO, E SÓ NO DISCO. O mesmo
- *    `geometryExpressID` se repete muito (pilar, porta, tê de PVC — a maior
- *    parte do MEP), e guardar uma vez só é uma economia grande. Mas na hora de
- *    montar, cada peça vira uma malha própria com a matriz já assada dentro,
- *    IGUAL ao que a abertura normal faz hoje. Compartilhar a geometria entre
- *    malhas (InstancedMesh) é o B2, e mexe em trena, encaixe e corte técnico —
- *    que são justamente os recursos que diferenciam o produto. O cache não é
- *    lugar de mudar o que a cena É; ele só evita reconverter.
- *
- * 3. ⚠ O QUE DÁ PARA RECALCULAR NÃO É GUARDADO. Caixa envolvente por peça e a
- *    altura real do pavimento saem de `THREE.Box3` sobre as malhas — não
- *    precisam de WASM, e as malhas restauradas são as mesmas. Guardar seria
- *    criar uma segunda verdade que envelhece: no dia em que o cálculo mudar,
- *    o modelo do cache continuaria com o número velho e ninguém veria.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ⚠ SUBIR ESTE NÚMERO INVALIDA TODO CACHE GRAVADO — e é para isso que ele
-   * serve. Mudou o que entra no registro, mudou a forma de um campo, mudou a
-   * versão do web-ifc ou do three: sobe. O custo é uma reconversão por arquivo,
-   * uma vez. O custo de NÃO subir é montar uma cena com dado de formato antigo
-   * e descobrir pelo defeito.
-   * 4: o que o IFC posiciona pelo eixo da via passou a ser calculado (js/ifclinear.js); o guardado antes
-   * tem as peças fora do lugar. */
-  var V = 4;
-
-  var PREFIXO = "bimcache:";
-  var MARCA_INDICE = "_indice";
-
-  function txt(s) { return String(s == null ? "" : s).trim(); }
-  function num(x) { var n = +x; return isFinite(n) ? n : 0; }
-
-  /* ---------------------------------------------------------------
-   * AS CHAVES DO BANCO — e por que elas levam a EMPRESA
-   *
-   * ⚠ O IndexedDB é por ORIGEM, não por conta. Tudo no localStorage é
-   * separado por empresa (`orcapro:<empresaId>:<entidade>`); o cache do BIM
-   * nasceu sem isso, e o mesmo navegador atende mais de um tenant — duas
-   * licenças no computador do escritório é situação suportada. Sem o
-   * empresaId na chave, o descarte por falta de espaço varria o índice
-   * INTEIRO e a mensagem dizia ao cliente B o nome do arquivo de projeto do
-   * cliente A ("liberei o modelo guardado de RESIDENCIAL-VILA-MARIA-EST.ifc").
-   * Nome de projeto de cliente não atravessa tenant.
-   * ------------------------------------------------------------- */
-  function prefixoDe(empresaId) {
-    var e = txt(empresaId) || "default";
-    return PREFIXO + e + ":";
-  }
-  function chave(empresaId, arquivoId) {
-    var a = txt(arquivoId);
-    return a ? (prefixoDe(empresaId) + a) : "";
-  }
-  function chaveIndice(empresaId) { return prefixoDe(empresaId) + MARCA_INDICE; }
-  function ehChaveDeModelo(k, empresaId) {
-    var s = txt(k), p = prefixoDe(empresaId);
-    return s.indexOf(p) === 0 && s !== (p + MARCA_INDICE);
-  }
-  function arquivoIdDaChave(k, empresaId) {
-    return ehChaveDeModelo(k, empresaId) ? txt(k).slice(prefixoDe(empresaId).length) : "";
-  }
-  /* ⚠ O QUE FICOU DA VERSÃO SEM TENANT. As chaves antigas (`bimcache:<id>`,
-   * sem empresa) viraram invisíveis para tudo acima — e invisível não é
-   * inofensivo: ocupariam a cota do navegador para sempre, sem ninguém
-   * conseguir listá-las nem descartá-las. Esta função as devolve para a casca
-   * apagar uma vez. */
-  function ehChaveLegado(k) {
-    var s = txt(k);
-    if (s.indexOf(PREFIXO) !== 0) return false;
-    var resto = s.slice(PREFIXO.length);
-    return resto.indexOf(":") < 0;          /* sem o segmento da empresa */
-  }
-
-  /* ---------------------------------------------------------------
-   * tipagem — o registro tem de sobreviver ao structured clone
-   *
-   * O IndexedDB do produto grava o objeto cru (js/idb.js). Isso é o que
-   * permite guardar `Float32Array` sem virar `{"0":1.5,"1":…}`. Mas o mesmo
-   * caminho REJEITA o que não é clonável — e a cena viva está cheia disso:
-   * `THREE.Group`, `THREE.Mesh`, `MeshStandardMaterial`. Um desses dentro do
-   * registro faz a gravação estourar `DataCloneError`, dentro de um `catch`,
-   * e o cache simplesmente nunca funciona — sem nada na tela.
-   *
-   * Por isso `montar` não recebe um objeto e o repassa: ele CONSTRÓI o
-   * registro campo a campo, a partir de uma lista fechada. O que não está na
-   * lista não entra, e não há como um material entrar por descuido.
-   * ------------------------------------------------------------- */
-  function f32(a) {
-    if (a instanceof Float32Array) return a;
-    if (a && a.length != null) return new Float32Array(a);
-    return new Float32Array(0);
-  }
-  function u32(a) {
-    if (a instanceof Uint32Array) return a;
-    if (a instanceof Uint16Array) return new Uint32Array(a);   /* índice pequeno vem 16 bits */
-    if (a && a.length != null) return new Uint32Array(a);
-    return new Uint32Array(0);
-  }
-  /* ⚠ A MATRIZ DA PEÇA É DUPLA PRECISÃO, E ISSO NÃO É PRECIOSISMO. Os
-   * vértices já saem do web-ifc em float32 (é a HEAPF32), mas a
-   * `flatTransformation` vem em double — é ela que carrega a POSIÇÃO da peça
-   * no mundo. Guardar em float32 foi medido no navegador: o mesmo modelo,
-   * restaurado, saía 1 a 3 micrômetros fora num arquivo de ~100 m. Parece
-   * nada, e é nada nessa escala — mas float32 tem ~7 dígitos significativos, e
-   * num IFC georreferenciado (UTM, ~7.000.000 m) esses 7 dígitos acabam no
-   * METRO. É o D8 da especificação: trena mentindo em centímetros, tremida de
-   * câmera e z-fighting. O cache não pode ser onde a precisão se perde. */
-  function f64(a) {
-    if (a instanceof Float64Array) return a;
-    if (a && a.length != null) return new Float64Array(a);
-    return new Float64Array(0);
-  }
-  /* mapa simples (expressID → objeto), copiado sem referência a nada vivo */
-  function mapaSimples(m) {
-    var out = {};
-    if (!m || typeof m !== "object") return out;
-    for (var k in m) { if (Object.prototype.hasOwnProperty.call(m, k)) out[k] = planificar(m[k]); }
-    return out;
-  }
-  /* ⚠ a poda que impede objeto vivo de entrar: função, DOM e instância de
-     classe do three viram `null` em vez de estourar na gravação */
-  function planificar(v, prof) {
-    prof = prof || 0;
-    if (v == null) return null;
-    var t = typeof v;
-    if (t === "number") return isFinite(v) ? v : null;
-    if (t === "string" || t === "boolean") return v;
-    if (t === "function") return null;
-    if (prof > 8) return null;                       /* ciclo/profundidade demais */
-    if (v instanceof Float32Array || v instanceof Uint32Array || v instanceof Float64Array) return v;
-    if (Array.isArray(v)) { var a = []; for (var i = 0; i < v.length; i++) a.push(planificar(v[i], prof + 1)); return a; }
-    if (t === "object") {
-      /* qualquer coisa com protótipo próprio (THREE.*, DOM, Promise) sai */
-      var proto = Object.getPrototypeOf(v);
-      if (proto !== Object.prototype && proto !== null) return null;
-      var o = {};
-      for (var k in v) { if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = planificar(v[k], prof + 1); }
-      return o;
-    }
-    return null;
-  }
-
-  /* ---------------------------------------------------------------
-   * ELEMENTO — a lista fechada
-   *
-   * ⚠ `mid`, `uid`, `chave` e `disciplina` NÃO entram, de propósito:
-   *   `mid`/`uid` são da SESSÃO (o `mid` é a ordem de abertura no WASM);
-   *   `chave` depende da OBRA corrente (B0) e é re-carimbada ao montar;
-   *   `disciplina` o usuário pode trocar, e a escolha dele é da obra.
-   * Guardar qualquer um deles seria gravar como durável algo que não é — o
-   * mesmo defeito que o B0 existe para consertar.
-   * ------------------------------------------------------------- */
-  /* ⚠ `nomeIfc` é o `Name` da linha IFC — "Parede básica:ALV 14 CHAPISCO:987654",
-   * o nome pelo qual o engenheiro acha a peça no modelo e conversa com o
-   * projetista. `nome` é o rótulo da disciplina ("Parede"), que é o que o
-   * elemento carrega hoje. Sem guardar os dois, o modelo restaurado passava a
-   * chamar TODAS as paredes de "Parede" e todos os tubos de "Tubo" — a peça
-   * continuava certa, e o único jeito de identificá-la sumia. */
-  /* ⚠ `descricao` É O NOME DE MERCADO, e ele TEM de sobreviver ao cache. Ele
-   * só existe enquanto o .ifc está aberto: o cache é justamente o caminho que
-   * dispensa reabrir o arquivo. Sem guardá-lo aqui, a requisição feita logo
-   * depois de importar casaria pelo nome comercial, e a mesma requisição feita
-   * amanhã — com o modelo restaurado — cairia de volta no nome da família e
-   * daria OUTRO resultado, sem nada na tela explicando a diferença. É o mesmo
-   * defeito que o `nomeIfc` acima já custou uma vez. */
-  var CAMPOS_ELEMENTO = ["id", "globalId", "tipo", "nome", "nomeIfc", "familia", "sistemaIfc",
-                         "descricao", "descricaoFonte",
-                         "etapa", "codOrc", "fase", "tag",
-                         /* a tarefa do plano executivo (OrcaPRO_Tarefa): sem ela
-                            aqui, o modelo reaberto do cache perderia o elo
-                            peça ↔ tarefa e voltaria a subir pela etapa */
-                         "tarefa",
-                         /* disciplina da peça e detalhe do projeto estrutural: sem
-                            eles aqui, o modelo reaberto do cache perderia o filtro
-                            "só fundação / só armação" (tudo cairia na regra) e o
-                            elo peça ↔ vista do PDF */
-                         "disciplinaPeca", "detalhe",
-                         /* a etapa de MONTAGEM (OrcaPRO_Montagem): sem ela aqui, a
-                            aba Montagem do painel de disciplinas abriria vazia no
-                            modelo reaberto do cache */
-                         "montagem",
-                         /* ⚠ as FOLHAS que desenham a peça (OrcaPRO_Folha). Entraram
-                            no elemento sem entrar nesta lista: o "Ver no 3D" da
-                            prancha inteira funcionava ao importar o IFC e, no dia
-                            seguinte, com o modelo reaberto daqui, voltava a dizer
-                            "nenhuma peça traz o carimbo" — a mesma frase que o
-                            recurso existia para acabar. */
-                         "folhas",
-                         /* o MATERIAL da peça (IfcRelAssociatesMaterial) — é dele
-                            que sai o peso quando o IFC não traz a massa */
-                         "materiais"];
-
-  /* ⚠ OS CARIMBOS TAMBÉM ESTÃO NO MAPA `carimbos`, e é por ele que um cache
-   * gravado ANTES de o campo entrar na lista acima se conserta sozinho. Só
-   * preenche o campo que o registro NÃO tem (`in`): campo gravado vazio é
-   * resposta, e não se sobrescreve resposta. */
-  /* `vol` (03/11/2026): a VOLUMETRIA da peça (marca, módulo, caixa, afastamentos da vista explodida, furos, ligações, ficha —
-     js/bimexplodir.js). Mora no mapa de carimbos e volta por aqui para o elemento do modelo reaberto; sem isto a explodida
-     e as cotas vivas funcionavam ao importar o IFC e sumiam no dia seguinte, com o botão dizendo "não há o que explodir". */
-  var CAMPOS_DO_CARIMBO = ["etapa", "codOrc", "fase", "tarefa", "disciplinaPeca", "detalhe", "montagem", "folhas", "vol"];
-
-  function elementoLimpo(e) {
-    var o = {};
-    for (var i = 0; i < CAMPOS_ELEMENTO.length; i++) {
-      var c = CAMPOS_ELEMENTO[i];
-      var v = e ? e[c] : null;
-      o[c] = (c === "id") ? num(v) : planificar(v == null ? "" : v);
-    }
-    return o;
-  }
-
-  /* ---------------------------------------------------------------
-   * TOPOLOGIA DA REDE — e o defeito que ela quase levou ao disco
-   *
-   * `lerTopologiaRede` indexa as portas por `uid = mid + ':' + expressID`, e
-   * `mid` é o handle do WASM DAQUELA sessão. Guardar isso cru e devolver num
-   * modelo restaurado (que tem `mid` = 'cache1') produzia o pior tipo de
-   * defeito: a topologia voltava POVOADA, então o aviso honesto do produto
-   * ("este IFC não publica a ligação entre as peças") não disparava, e nenhuma
-   * chave casava com peça nenhuma. Resultado na tela: zero ramais e todos os
-   * tubos na lista de avulsos com o motivo "sem ligação publicada no IFC" — o
-   * IFC do cliente publicava; quem trocou o namespace foi o cache. E, na
-   * requisição de compra, joelho, luva e tê saíam sem bitola, sobre uma base
-   * onde a mesma luva vai de 40 a 150 mm com dez vezes de diferença de preço.
-   *
-   * Aqui a topologia é guardada por expressID puro — o cache é de UM arquivo,
-   * não precisa de prefixo — e recarimbada com o mid corrente ao montar. É o
-   * mesmo tratamento que os elementos já recebiam.
-   * ------------------------------------------------------------- */
-  function semPrefixo(uid) {
-    var s = txt(uid), i = s.lastIndexOf(":");
-    return i < 0 ? s : s.slice(i + 1);
-  }
-  function topologiaParaDisco(topo) {
-    if (!topo || typeof topo !== "object") return null;
-    var out = { portaDe: {}, ligacao: planificar(topo.ligacao) || {}, portasDe: {},
-                dirPorta: planificar(topo.dirPorta) || {}, nPortas: num(topo.nPortas), nLigacoes: num(topo.nLigacoes) };
-    var k;
-    for (k in (topo.portaDe || {})) {
-      if (Object.prototype.hasOwnProperty.call(topo.portaDe, k)) out.portaDe[k] = semPrefixo(topo.portaDe[k]);
-    }
-    for (k in (topo.portasDe || {})) {
-      if (!Object.prototype.hasOwnProperty.call(topo.portasDe, k)) continue;
-      var v = topo.portasDe[k];
-      out.portasDe[semPrefixo(k)] = Array.isArray(v) ? v.slice() : [];
-    }
-    return out;
-  }
-  function topologiaParaCena(topo, mid) {
-    if (!topo || typeof topo !== "object") return null;
-    var m = txt(mid);
-    var out = { portaDe: {}, ligacao: topo.ligacao || {}, portasDe: {},
-                dirPorta: topo.dirPorta || {}, nPortas: num(topo.nPortas), nLigacoes: num(topo.nLigacoes) };
-    var k;
-    for (k in (topo.portaDe || {})) {
-      if (Object.prototype.hasOwnProperty.call(topo.portaDe, k)) out.portaDe[k] = m + ":" + semPrefixo(topo.portaDe[k]);
-    }
-    for (k in (topo.portasDe || {})) {
-      if (Object.prototype.hasOwnProperty.call(topo.portasDe, k)) out.portasDe[m + ":" + semPrefixo(k)] = topo.portasDe[k];
-    }
-    return out;
-  }
-
-  /* ---------------------------------------------------------------
-   * montar — do que o parse produziu para o que vai ao disco
-   * ------------------------------------------------------------- */
-  function montar(d) {
-    d = d || {};
-    var arquivoId = txt(d.arquivoId);
-    if (!arquivoId) return { ok: false, erro: "sem arquivoId — o cache seria impossível de achar" };
-
-    var geos = [], vistos = {};
-    var listaG = d.geometrias || [];
-    for (var i = 0; i < listaG.length; i++) {
-      var g = listaG[i]; if (!g) continue;
-      var gid = txt(g.gid !== undefined ? g.gid : g.g);
-      if (!gid || vistos[gid]) continue;             /* dedup: a mesma geometria uma vez só */
-      vistos[gid] = 1;
-      geos.push({ g: gid, pos: f32(g.pos), nor: f32(g.nor), idx: u32(g.idx) });
-    }
-    if (!geos.length) return { ok: false, erro: "nenhuma geometria — não há o que guardar" };
-
-    var inst = [], listaI = d.instancias || [];
-    for (var j = 0; j < listaI.length; j++) {
-      var it = listaI[j]; if (!it) continue;
-      var gI = txt(it.gid !== undefined ? it.gid : it.g);
-      /* ⚠ instância apontando para geometria que não está no registro montaria
-         uma peça INVISÍVEL, sem erro. Melhor não guardar do que guardar torto. */
-      if (!vistos[gI]) continue;
-      inst.push({ e: num(it.e), g: gI, m: f64(it.m), cor: f32(it.cor) });
-    }
-    if (!inst.length) return { ok: false, erro: "nenhuma instância — a cena sairia vazia" };
-
-    var els = [], listaE = d.elementos || [];
-    for (var k = 0; k < listaE.length; k++) els.push(elementoLimpo(listaE[k]));
-
-    var reg = {
-      v: V,
-      arquivoId: arquivoId,
-      nome: txt(d.nome),
-      /* ⚠ NUNCA os bytes do IFC (D6): só o tamanho, que é número e serve para
-         diagnóstico. Guardar o arquivo aqui repetiria dentro do disco o mesmo
-         inchaço que ele já causa na memória. */
-      bytesArquivo: num(d.bytesArquivo),
-      criadoEm: txt(d.criadoEm),
-      webIfc: txt(d.webIfc),
-      three: txt(d.three),
-      /* deslocamento de origem: o B2 preenche (D8). Nasce zerado e declarado,
-         para o formato não precisar de outra versão quando ele chegar. */
-      /* dupla precisão pelo mesmo motivo da matriz: este campo vai carregar
-         o deslocamento de origem do B2, que existe justamente para tirar as
-         coordenadas georreferenciadas do alcance do float32 */
-      origem: f64(d.origem && d.origem.length === 3 ? d.origem : [0, 0, 0]),
-      geometrias: geos,
-      instancias: inst,
-      elementos: els,
-      /* os mapas que SÓ o WASM sabe produzir — é por eles que o modelo
-         restaurado continua tendo etapa, quantitativo, família e pavimento */
-      tipos: planificar(d.tipos) || {},
-      carimbos: mapaSimples(d.carimbos),
-      qto: mapaSimples(d.qto),
-      familias: mapaSimples(d.familias),
-      sistemas: mapaSimples(d.sistemas),
-      pavimentos: planificar(d.pavimentos) || [],
-      /* rede hidrossanitária: topologia e bitola também são leitura de WASM.
-         Sem elas o modelo restaurado perderia a cota de rede e a relação de
-         tubos — recursos que o produto já vende. */
-      topologia: topologiaParaDisco(d.topologia),
-      bitolas: mapaSimples(d.bitolas),
-      fatorLen: num(d.fatorLen) || 1,
-      avisoGeometria: txt(d.avisoGeometria),   /* IFC 4.3 com peças ao longo do eixo da via: o aviso tem de voltar com o modelo restaurado */
-      nEl: num(d.nEl) || els.length,
-      nTri: num(d.nTri)
-    };
-    return { ok: true, reg: reg };
-  }
-
-  /* ---------------------------------------------------------------
-   * conferir — o guardado ainda vale?
-   *
-   * ⚠ NA DÚVIDA, NÃO VALE. Servir uma cena a partir de registro estranho é o
-   * modo silencioso de errar: o usuário vê um modelo, não vê erro nenhum, e o
-   * modelo é outro (ou está pela metade). Reconverter custa segundos; mostrar
-   * o modelo errado custa a confiança no módulo inteiro.
-   * ------------------------------------------------------------- */
-  function conferir(reg, arquivoId) {
-    if (!reg || typeof reg !== "object") return { ok: false, motivo: "não há nada guardado para este arquivo" };
-    if (num(reg.v) !== V) return { ok: false, motivo: "o formato do cache mudou (v" + num(reg.v) + " → v" + V + ") — vou converter de novo" };
-    var a = txt(arquivoId);
-    if (a && txt(reg.arquivoId) !== a) return { ok: false, motivo: "o arquivo mudou desde que foi convertido" };
-    if (!reg.geometrias || !reg.geometrias.length) return { ok: false, motivo: "o cache está sem geometria" };
-    if (!reg.instancias || !reg.instancias.length) return { ok: false, motivo: "o cache está sem as peças" };
-    /* ⚠ a conferência que pega o registro meio-gravado: instância órfã monta
-       peça invisível, e o usuário conta elemento faltando sem saber por quê */
-    var temG = {};
-    for (var i = 0; i < reg.geometrias.length; i++) temG[txt(reg.geometrias[i].g)] = 1;
-    for (var j = 0; j < reg.instancias.length; j++) {
-      if (!temG[txt(reg.instancias[j].g)]) return { ok: false, motivo: "o cache está incompleto (peça sem geometria)" };
-    }
-    return { ok: true, motivo: "" };
-  }
-
-  /* ---------------------------------------------------------------
-   * paraCena — do disco para o que o viewer monta
-   *
-   * ⚠ E AQUI MORA UMA SUTILEZA QUE O structured clone DESFAZ. Na abertura
-   * normal, `elemento.qto` é a MESMA referência de `modelo.qto[expressID]` —
-   * mexer num muda o outro, e o painel de quantitativos conta com isso. Depois
-   * de ir ao disco e voltar, seriam duas cópias: editar o quantitativo mudaria
-   * um lado só, e o outro painel continuaria mostrando o número velho. Religar
-   * a referência é o trabalho desta função.
-   * ------------------------------------------------------------- */
-  function paraCena(reg, mid) {
-    var c = conferir(reg, "");
-    if (!c.ok) return { ok: false, erro: c.motivo };
-    var m = txt(mid);
-    if (!m) return { ok: false, erro: "sem identificador de modelo para montar" };
-
-    var porG = {};
-    for (var i = 0; i < reg.geometrias.length; i++) porG[txt(reg.geometrias[i].g)] = reg.geometrias[i];
-
-    var qto = reg.qto || {}, carimbos = reg.carimbos || {};
-    var els = [];
-    for (var k = 0; k < (reg.elementos || []).length; k++) {
-      var e = reg.elementos[k], o = {};
-      for (var p = 0; p < CAMPOS_ELEMENTO.length; p++) o[CAMPOS_ELEMENTO[p]] = e[CAMPOS_ELEMENTO[p]];
-      var cb = carimbos[e.id];
-      if (cb) {
-        for (var cc = 0; cc < CAMPOS_DO_CARIMBO.length; cc++) {
-          var nc = CAMPOS_DO_CARIMBO[cc];
-          if (!(nc in e) && cb[nc] != null && txt(cb[nc])) o[nc] = cb[nc];
-        }
-      }
-      o.mid = m;
-      o.uid = m + ":" + o.id;
-      o.arquivo = reg.nome;
-      o.qto = qto[o.id] || null;               /* a MESMA referência do mapa */
-      els.push(o);
-    }
-    return {
-      ok: true,
-      modelo: {
-        arquivoId: reg.arquivoId, nome: reg.nome, mid: m,
-        geometrias: porG,
-        instancias: reg.instancias,
-        elementos: els,
-        tipos: reg.tipos || {}, carimbos: reg.carimbos || {}, qto: qto,
-        familias: reg.familias || {}, sistemas: reg.sistemas || {},
-        pavimentos: reg.pavimentos || [], topologia: topologiaParaCena(reg.topologia, m),
-        bitolas: reg.bitolas || {}, fatorLen: num(reg.fatorLen) || 1,
-        origem: reg.origem, nEl: num(reg.nEl), nTri: num(reg.nTri),
-        bytesArquivo: num(reg.bytesArquivo), criadoEm: reg.criadoEm, avisoGeometria: txt(reg.avisoGeometria)
-      }
-    };
-  }
-
-  /* ---------------------------------------------------------------
-   * tamanho — quanto este registro ocupa, em bytes
-   *
-   * Aproximação declarada: os blocos de geometria são exatos (byteLength) e o
-   * resto é estimado. Serve para a política de espaço, não para prometer
-   * número ao usuário.
-   * ------------------------------------------------------------- */
-  function tamanho(reg) {
-    if (!reg) return 0;
-    var t = 0, i;
-    for (i = 0; i < (reg.geometrias || []).length; i++) {
-      var g = reg.geometrias[i];
-      t += (g.pos ? g.pos.byteLength : 0) + (g.nor ? g.nor.byteLength : 0) + (g.idx ? g.idx.byteLength : 0);
-    }
-    for (i = 0; i < (reg.instancias || []).length; i++) t += 16 * 8 + 4 * 4 + 24;   /* matriz em double */
-    /* o resto (elementos, mapas) estimado por contagem — medir com
-       JSON.stringify custaria mais do que a decisão vale */
-    /* ⚠ 280, e não 220: o registro do elemento passou a levar `descricao` (o
-       nome de mercado vindo do modelo de origem, dezenas de caracteres) e
-       `descricaoFonte`. Estimativa que não acompanha o registro que ela
-       estima envelhece calada e a política de espaço passa a decidir com um
-       número que já não descreve nada. */
-    t += (reg.elementos || []).length * 280;
-    t += Object.keys(reg.qto || {}).length * 120;
-    t += Object.keys(reg.carimbos || {}).length * 80;
-    t += Object.keys(reg.familias || {}).length * 80;
-    t += Object.keys(reg.sistemas || {}).length * 60;
-    return t;
-  }
-
-  /* ---------------------------------------------------------------
-   * ÍNDICE — o que está guardado, sem carregar o que está guardado
-   *
-   * Varrer os registros para saber o que existe carregaria centenas de MB de
-   * geometria na memória só para contar. O índice é um registro pequeno à
-   * parte: arquivoId, nome, tamanho, quando foi usado, e em que obras.
-   *
-   * ⚠ E ELE MENTE, MAIS CEDO OU MAIS TARDE. Gravação que falhou no meio,
-   * navegador que despejou dado sozinho para liberar espaço, usuário que
-   * limpou o site: o índice continua prometendo o que não existe. Por isso
-   * `reparar` existe e roda contra a lista real de chaves.
-   * ------------------------------------------------------------- */
-  function indiceVazio() { return { v: V, entradas: {} }; }
-
-  function indiceNormal(ix) {
-    if (!ix || typeof ix !== "object" || !ix.entradas) return indiceVazio();
-    if (num(ix.v) !== V) return indiceVazio();      /* formato velho: recomeça */
-    var out = indiceVazio();
-    for (var a in ix.entradas) {
-      if (!Object.prototype.hasOwnProperty.call(ix.entradas, a)) continue;
-      var e = ix.entradas[a] || {};
-      out.entradas[a] = {
-        arquivoId: a, nome: txt(e.nome), bytes: num(e.bytes),
-        usadoEm: num(e.usadoEm), obras: (Array.isArray(e.obras) ? e.obras.map(txt).filter(Boolean) : [])
-      };
-    }
-    return out;
-  }
-
-  function registrar(ix, dados) {
-    var out = indiceNormal(ix);
-    var a = txt(dados && dados.arquivoId);
-    if (!a) return out;
-    var ant = out.entradas[a] || { obras: [] };
-    var obras = ant.obras.slice();
-    var ob = txt(dados.obraId);
-    if (ob && obras.indexOf(ob) < 0) obras.push(ob);
-    out.entradas[a] = {
-      arquivoId: a,
-      nome: txt(dados.nome) || ant.nome || "",
-      bytes: num(dados.bytes) || num(ant.bytes),
-      usadoEm: num(dados.em) || num(ant.usadoEm),
-      obras: obras
-    };
-    return out;
-  }
-
-  function marcarUso(ix, arquivoId, em, obraId) {
-    var out = indiceNormal(ix);
-    var a = txt(arquivoId);
-    if (!a || !out.entradas[a]) return out;
-    out.entradas[a].usadoEm = num(em) || out.entradas[a].usadoEm;
-    var ob = txt(obraId);
-    if (ob && out.entradas[a].obras.indexOf(ob) < 0) out.entradas[a].obras.push(ob);
-    return out;
-  }
-
-  function remover(ix, arquivoIds) {
-    var out = indiceNormal(ix);
-    var lista = Array.isArray(arquivoIds) ? arquivoIds : [arquivoIds];
-    for (var i = 0; i < lista.length; i++) delete out.entradas[txt(lista[i])];
-    return out;
-  }
-
-  /* reconcilia o índice com as chaves que EXISTEM de verdade no banco */
-  function reparar(ix, chavesReais, empresaId) {
-    var out = indiceNormal(ix);
-    var real = {};
-    var lista = chavesReais || [];
-    for (var i = 0; i < lista.length; i++) {
-      /* ⚠ só as chaves DESTA empresa: adotar a de outro tenant poria o nome do
-         arquivo de projeto dele na fila de descarte — e no aviso da tela */
-      var a = arquivoIdDaChave(lista[i], empresaId);
-      if (a) real[a] = 1;
-    }
-    var sumiram = [], orfaos = [];
-    for (var k in out.entradas) {
-      if (!Object.prototype.hasOwnProperty.call(out.entradas, k)) continue;
-      if (!real[k]) { sumiram.push(k); delete out.entradas[k]; }
-    }
-    /* dado gravado que o índice não conhece: não some com ele em silêncio —
-       ocuparia espaço para sempre e a política de descarte não o veria */
-    for (var r in real) {
-      if (!Object.prototype.hasOwnProperty.call(real, r)) continue;
-      /* ⚠ nome vazio virava o texto do aviso de descarte ("liberei o modelo
-         guardado de ") — a entrada orfa e justamente a que o indice nunca
-         conheceu, e o produto genuinamente nao sabe o nome dela. Dizer isso e
-         melhor do que mostrar um espaco em branco ou um hash. */
-      if (!out.entradas[r]) { orfaos.push(r); out.entradas[r] = { arquivoId: r, nome: "um modelo guardado que o índice já não reconhecia", bytes: 0, usadoEm: 0, obras: [] }; }
-    }
-    return { indice: out, sumiram: sumiram, orfaos: orfaos };
-  }
-
-  /* ---------------------------------------------------------------
-   * lru — quem sai quando falta espaço
-   *
-   * ⚠ NUNCA DESCARTA EM SILÊNCIO, e nunca descarta o que a obra aberta está
-   * usando. Some o cache do modelo que está na tela e a próxima abertura
-   * reconverte — o usuário veria o produto "ficando lento sozinho", sem causa
-   * visível. Por isso `protegidos` entra e sai fora da conta.
-   *
-   * Devolve o que descartar, quanto isso libera, e se é SUFICIENTE. Quando não
-   * é, quem chamou tem de avisar e desistir de guardar — não descartar tudo
-   * para caber uma coisa que continua não cabendo.
-   * ------------------------------------------------------------- */
-  function lru(ix, opts) {
-    opts = opts || {};
-    var precisa = num(opts.precisa);
-    var protegidas = {};
-    var ps = opts.protegidos || [];
-    for (var i = 0; i < ps.length; i++) protegidas[txt(ps[i])] = 1;
-    var obraViva = txt(opts.obraId);
-
-    var out = indiceNormal(ix);
-    var cand = [];
-    for (var a in out.entradas) {
-      if (!Object.prototype.hasOwnProperty.call(out.entradas, a)) continue;
-      if (protegidas[a]) continue;
-      var e = out.entradas[a];
-      /* política do B1: LRU POR OBRA — o que a obra aberta usa fica por último
-         na fila, mesmo que esteja parado há mais tempo */
-      var daObraViva = obraViva && e.obras.indexOf(obraViva) >= 0;
-      if (daObraViva) continue;
-      cand.push(e);
-    }
-    cand.sort(function (x, y) { return (x.usadoEm || 0) - (y.usadoEm || 0); });
-
-    var descartar = [], liberado = 0;
-    for (var j = 0; j < cand.length && liberado < precisa; j++) {
-      descartar.push(cand[j].arquivoId);
-      liberado += num(cand[j].bytes);
-    }
-    return {
-      descartar: descartar,
-      liberado: liberado,
-      suficiente: liberado >= precisa,
-      /* para a mensagem: descartar é decisão do usuário, não do produto */
-      nomes: descartar.map(function (a) { return (out.entradas[a] && out.entradas[a].nome) || a; })
-    };
-  }
-
-  function total(ix) {
-    var out = indiceNormal(ix), t = 0;
-    for (var a in out.entradas) { if (Object.prototype.hasOwnProperty.call(out.entradas, a)) t += num(out.entradas[a].bytes); }
-    return t;
-  }
-
-  /* ---------------------------------------------------------------
-   * TETO — o cache tem tamanho máximo (19/10/2026)
-   *
-   * ⚠ O QUE FALTAVA. O descarte acima (`lru`) só era chamado quando o
-   * NAVEGADOR dizia que faltava espaço (`Idb.espaco`). Navegador com disco
-   * grande nunca diz isso, e o cache cresceu sem limite: no Edge do dono eram
-   * 835 MB em 790 chaves (as maiores com 100 a 260 MB), 450 MB só entre 14 e
-   * 19/10 — cada versão do arquivo (`<hash>-<sufixo>`) é uma chave, e ninguém
-   * apagava a antiga. Disco e memória pagavam por um dado que é só cache.
-   *
-   * O TETO É O LIMITE DESTE LADO, não do navegador: passou de TETO_BYTES, sai
-   * o menos usado até sobrar ALVO_FRACAO do teto (a folga evita apagar de novo
-   * na gravação seguinte). Apagar cache nunca perde dado de cliente: a entrada
-   * que sumir é reconvertida do IFC na próxima abertura (conferir() devolve
-   * "não há nada guardado" e o fluxo normal segue).
-   *
-   * ⚠ NUNCA APAGA a entrada recém-gravada nem as protegidas (modelos na cena,
-   * obra aberta) — mesma regra do `lru`, que este código reaproveita.
-   * ------------------------------------------------------------- */
-  var TETO_BYTES = 300 * 1024 * 1024;
-  var ALVO_FRACAO = 0.8;
-
-  function logar(o, msg, e) {
-    try { if (o && o.log) o.log(msg, e); else if (typeof console !== "undefined" && console.warn) console.warn("[bimcache] " + msg, e && e.message ? e.message : e || ""); } catch (x) {}
-  }
-
-  /* quem sai para o total voltar ao alvo — pura, sem I/O. Só olha entrada com
-     tamanho conhecido: a de tamanho 0 (órfã referenciada, nunca medida) não
-     libera nada e seria apagada às cegas. */
-  function planoTeto(ix, opts) {
-    opts = opts || {};
-    var teto = num(opts.teto) > 0 ? num(opts.teto) : TETO_BYTES;
-    var alvo = teto * (num(opts.alvoFracao) > 0 ? num(opts.alvoFracao) : ALVO_FRACAO);
-    var norm = indiceNormal(ix), medido = indiceVazio(), a;
-    for (a in norm.entradas) {
-      if (Object.prototype.hasOwnProperty.call(norm.entradas, a) && norm.entradas[a].bytes > 0) medido.entradas[a] = norm.entradas[a];
-    }
-    var t = total(medido);
-    if (t <= teto) return { excede: false, total: t, descartar: [], liberado: 0, nomes: [] };
-    var p = lru(medido, { precisa: t - alvo, obraId: opts.obraId, protegidos: opts.protegidos });
-    return { excede: true, total: t, descartar: p.descartar, liberado: p.liberado, nomes: p.nomes };
-  }
-
-  /* ---------------------------------------------------------------
-   * aparar — uma passada de manutenção, em segundo plano
-   *
-   * `idb` é injetado ({get,set,del,chaves} em promessas — o `Idb` do produto):
-   * assim a política inteira roda em Node, com banco falso.
-   *
-   *  1. concilia o índice com as chaves reais (reparar);
-   *  2. trata as ÓRFÃS (chave no banco que o índice não conhece) SEM LER NENHUMA:
-   *     ler para medir faz o structured clone síncrono de até 260 MB — trava a
-   *     tela e soma memória (já houve "Out of Memory" neste navegador).
-   *       - referenciada por alguma obra (`emUso`) ou protegida: não lê e não
-   *         apaga; entra no índice com bytes DESCONHECIDOS (0), fora do total e
-   *         fora do despejo (só passa a contar quando o modelo for regravado);
-   *       - ninguém a referencia: `del` direto, sem ler — é cache, o IFC
-   *         reconverte na próxima abertura;
-   *  3. aplica o teto (planoTeto).
-   *
-   * opts: { obraId, protegidos[], emUso:{arquivoId:[obraIds]}, teto,
-   *         alvoFracao, log }
-   * ⚠ Toda falha do banco é engolida com log — cache não derruba o app.
-   * Devolve sempre { ok, apagados[], orfasMantidas, total }.
-   * ------------------------------------------------------------- */
-  function aparar(idb, empresaId, opts) {
-    opts = opts || {};
-    var emp = txt(empresaId) || "default";
-    var emUso = opts.emUso || {};
-    var prot = {}, ps = opts.protegidos || [], i;
-    for (i = 0; i < ps.length; i++) prot[txt(ps[i])] = 1;
-    var res = { ok: false, apagados: [], orfasMantidas: 0, total: 0 };
-    var ix = null;
-
-    function apagar(a) {
-      return Promise.resolve().then(function () { return idb.del(chave(emp, a)); }).then(function () {
-        ix = remover(ix, [a]); res.apagados.push(a); return true;
-      }, function (e) { logar(opts, "não consegui apagar " + a, e); return false; });
-    }
-
-    return Promise.resolve().then(function () {
-      return Promise.all([idb.get(chaveIndice(emp)), idb.chaves(PREFIXO)]);
-    }).then(function (r) {
-      ix = reparar(indiceNormal(r[0]), r[1] || [], emp).indice;
-      /* 2. órfãs: nenhuma é lida. As que ninguém referencia são apagadas. */
-      var seq = Promise.resolve();
-      Object.keys(ix.entradas).forEach(function (a) {
-        if (ix.entradas[a].bytes > 0) return;                      /* conhecida */
-        var obras = (emUso[a] || []).filter(Boolean);
-        if (obras.length || prot[a]) {
-          ix.entradas[a].obras = obras; res.orfasMantidas++;       /* fica intocada */
-          return;
-        }
-        seq = seq.then(function () { return apagar(a); });
-      });
-      return seq;
-    }).then(function () {
-      /* 3. teto */
-      var pl = planoTeto(ix, { teto: opts.teto, alvoFracao: opts.alvoFracao, obraId: opts.obraId, protegidos: opts.protegidos });
-      var seq = Promise.resolve();
-      pl.descartar.forEach(function (a) { seq = seq.then(function () { return apagar(a); }); });
-      return seq;
-    }).then(function () {
-      res.total = total(ix);
-      return Promise.resolve().then(function () { return idb.set(chaveIndice(emp), ix); }).then(function () { res.ok = true; }, function (e) { logar(opts, "não consegui gravar o índice", e); });
-    }).then(function () { return res; }, function (e) {
-      logar(opts, "manutenção do cache falhou", e);
-      return res;
-    });
-  }
-
-  var BimCache = {
-    V: V,
-    PREFIXO: PREFIXO,
-    MARCA_INDICE: MARCA_INDICE,
-    prefixoDe: prefixoDe,
-    chaveIndice: chaveIndice,
-    ehChaveLegado: ehChaveLegado,
-    CAMPOS_ELEMENTO: CAMPOS_ELEMENTO,
-    chave: chave,
-    ehChaveDeModelo: ehChaveDeModelo,
-    arquivoIdDaChave: arquivoIdDaChave,
-    montar: montar,
-    conferir: conferir,
-    paraCena: paraCena,
-    tamanho: tamanho,
-    indiceVazio: indiceVazio,
-    indiceNormal: indiceNormal,
-    registrar: registrar,
-    marcarUso: marcarUso,
-    remover: remover,
-    reparar: reparar,
-    lru: lru,
-    total: total,
-    TETO_BYTES: TETO_BYTES,
-    ALVO_FRACAO: ALVO_FRACAO,
-    planoTeto: planoTeto,
-    aparar: aparar
-  };
-
-  global.BimCache = BimCache;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCache;
+/*RA:4eda4d070adb5b8ba958337cdf501ad6:b8fb653157bd469f77b656aa246122ca*/
+(function (a) {
+"use strict";
+var b = 4;
+var c = "bimcache:";
+var d = "_indice";
+function e(P) { return String(P == null ? "" : P).trim(); }
+function f(P) { var Q = +P; return isFinite(Q) ? Q : 0; }
+function g(P) {
+var Q = e(P) || "default";
+return c + Q + ":";
+}
+function h(P, Q) {
+var R = e(Q);
+return R ? (g(P) + R) : "";
+}
+function i(P) { return g(P) + d; }
+function j(P, Q) {
+var R = e(P), S = g(Q);
+return R.indexOf(S) === 0 && R !== (S + d);
+}
+function k(P, Q) {
+return j(P, Q) ? e(P).slice(g(Q).length) : "";
+}
+function l(P) {
+var Q = e(P);
+if (Q.indexOf(c) !== 0) return false;
+var R = Q.slice(c.length);
+return R.indexOf(":") < 0;
+}
+function m(P) {
+if (P instanceof Float32Array) return P;
+if (P && P.length != null) return new Float32Array(P);
+return new Float32Array(0);
+}
+function n(P) {
+if (P instanceof Uint32Array) return P;
+if (P instanceof Uint16Array) return new Uint32Array(P);
+if (P && P.length != null) return new Uint32Array(P);
+return new Uint32Array(0);
+}
+function o(P) {
+if (P instanceof Float64Array) return P;
+if (P && P.length != null) return new Float64Array(P);
+return new Float64Array(0);
+}
+function p(P) {
+var Q = {};
+if (!P || typeof P !== "object") return Q;
+for (var R in P) { if (Object.prototype.hasOwnProperty.call(P, R)) Q[R] = q(P[R]); }
+return Q;
+}
+function q(P, Q) {
+Q = Q || 0;
+if (P == null) return null;
+var R = typeof P;
+if (R === "number") return isFinite(P) ? P : null;
+if (R === "string" || R === "boolean") return P;
+if (R === "function") return null;
+if (Q > 8) return null;
+if (P instanceof Float32Array || P instanceof Uint32Array || P instanceof Float64Array) return P;
+if (Array.isArray(P)) { var S = []; for (var T = 0; T < P.length; T++) S.push(q(P[T], Q + 1)); return S; }
+if (R === "object") {
+var U = Object.getPrototypeOf(P);
+if (U !== Object.prototype && U !== null) return null;
+var V = {};
+for (var W in P) { if (Object.prototype.hasOwnProperty.call(P, W)) V[W] = q(P[W], Q + 1); }
+return V;
+}
+return null;
+}
+var r = ["id", "globalId", "tipo", "nome", "nomeIfc", "familia", "sistemaIfc",
+"descricao", "descricaoFonte",
+"etapa", "codOrc", "fase", "tag",
+"tarefa",
+"disciplinaPeca", "detalhe",
+"montagem",
+"folhas",
+"materiais"];
+var s = ["etapa", "codOrc", "fase", "tarefa", "disciplinaPeca", "detalhe", "montagem", "folhas", "vol"];
+function t(P) {
+var Q = {};
+for (var R = 0; R < r.length; R++) {
+var S = r[R];
+var T = P ? P[S] : null;
+Q[S] = (S === "id") ? f(T) : q(T == null ? "" : T);
+}
+return Q;
+}
+function u(P) {
+var Q = e(P), R = Q.lastIndexOf(":");
+return R < 0 ? Q : Q.slice(R + 1);
+}
+function v(P) {
+if (!P || typeof P !== "object") return null;
+var Q = { portaDe: {}, ligacao: q(P.ligacao) || {}, portasDe: {},
+dirPorta: q(P.dirPorta) || {}, nPortas: f(P.nPortas), nLigacoes: f(P.nLigacoes) };
+var R;
+for (R in (P.portaDe || {})) {
+if (Object.prototype.hasOwnProperty.call(P.portaDe, R)) Q.portaDe[R] = u(P.portaDe[R]);
+}
+for (R in (P.portasDe || {})) {
+if (!Object.prototype.hasOwnProperty.call(P.portasDe, R)) continue;
+var S = P.portasDe[R];
+Q.portasDe[u(R)] = Array.isArray(S) ? S.slice() : [];
+}
+return Q;
+}
+function w(P, Q) {
+if (!P || typeof P !== "object") return null;
+var R = e(Q);
+var S = { portaDe: {}, ligacao: P.ligacao || {}, portasDe: {},
+dirPorta: P.dirPorta || {}, nPortas: f(P.nPortas), nLigacoes: f(P.nLigacoes) };
+var T;
+for (T in (P.portaDe || {})) {
+if (Object.prototype.hasOwnProperty.call(P.portaDe, T)) S.portaDe[T] = R + ":" + u(P.portaDe[T]);
+}
+for (T in (P.portasDe || {})) {
+if (Object.prototype.hasOwnProperty.call(P.portasDe, T)) S.portasDe[R + ":" + u(T)] = P.portasDe[T];
+}
+return S;
+}
+function x(P) {
+P = P || {};
+var Q = e(P.arquivoId);
+if (!Q) return { ok: false, erro: "sem arquivoId — o cache seria impossível de achar" };
+var R = [], S = {};
+var T = P.geometrias || [];
+for (var U = 0; U < T.length; U++) {
+var V = T[U]; if (!V) continue;
+var W = e(V.gid !== undefined ? V.gid : V.g);
+if (!W || S[W]) continue;
+S[W] = 1;
+R.push({ g: W, pos: m(V.pos), nor: m(V.nor), idx: n(V.idx) });
+}
+if (!R.length) return { ok: false, erro: "nenhuma geometria — não há o que guardar" };
+var X = [], Y = P.instancias || [];
+for (var Z = 0; Z < Y.length; Z++) {
+var _ = Y[Z]; if (!_) continue;
+var $ = e(_.gid !== undefined ? _.gid : _.g);
+if (!S[$]) continue;
+X.push({ e: f(_.e), g: $, m: o(_.m), cor: m(_.cor) });
+}
+if (!X.length) return { ok: false, erro: "nenhuma instância — a cena sairia vazia" };
+var aa = [], ba = P.elementos || [];
+for (var ca = 0; ca < ba.length; ca++) aa.push(t(ba[ca]));
+var da = {
+v: b,
+arquivoId: Q,
+nome: e(P.nome),
+bytesArquivo: f(P.bytesArquivo),
+criadoEm: e(P.criadoEm),
+webIfc: e(P.webIfc),
+three: e(P.three),
+origem: o(P.origem && P.origem.length === 3 ? P.origem : [0, 0, 0]),
+geometrias: R,
+instancias: X,
+elementos: aa,
+tipos: q(P.tipos) || {},
+carimbos: p(P.carimbos),
+qto: p(P.qto),
+familias: p(P.familias),
+sistemas: p(P.sistemas),
+pavimentos: q(P.pavimentos) || [],
+topologia: v(P.topologia),
+bitolas: p(P.bitolas),
+fatorLen: f(P.fatorLen) || 1,
+avisoGeometria: e(P.avisoGeometria),
+nEl: f(P.nEl) || aa.length,
+nTri: f(P.nTri)
+};
+return { ok: true, reg: da };
+}
+function y(P, Q) {
+if (!P || typeof P !== "object") return { ok: false, motivo: "não há nada guardado para este arquivo" };
+if (f(P.v) !== b) return { ok: false, motivo: "o formato do cache mudou (v" + f(P.v) + " → v" + b + ") — vou converter de novo" };
+var R = e(Q);
+if (R && e(P.arquivoId) !== R) return { ok: false, motivo: "o arquivo mudou desde que foi convertido" };
+if (!P.geometrias || !P.geometrias.length) return { ok: false, motivo: "o cache está sem geometria" };
+if (!P.instancias || !P.instancias.length) return { ok: false, motivo: "o cache está sem as peças" };
+var S = {};
+for (var T = 0; T < P.geometrias.length; T++) S[e(P.geometrias[T].g)] = 1;
+for (var U = 0; U < P.instancias.length; U++) {
+if (!S[e(P.instancias[U].g)]) return { ok: false, motivo: "o cache está incompleto (peça sem geometria)" };
+}
+return { ok: true, motivo: "" };
+}
+function z(P, Q) {
+var R = y(P, "");
+if (!R.ok) return { ok: false, erro: R.motivo };
+var S = e(Q);
+if (!S) return { ok: false, erro: "sem identificador de modelo para montar" };
+var T = {};
+for (var U = 0; U < P.geometrias.length; U++) T[e(P.geometrias[U].g)] = P.geometrias[U];
+var V = P.qto || {}, W = P.carimbos || {};
+var X = [];
+for (var Y = 0; Y < (P.elementos || []).length; Y++) {
+var Z = P.elementos[Y], _ = {};
+for (var $ = 0; $ < r.length; $++) _[r[$]] = Z[r[$]];
+var aa = W[Z.id];
+if (aa) {
+for (var ba = 0; ba < s.length; ba++) {
+var ca = s[ba];
+if (!(ca in Z) && aa[ca] != null && e(aa[ca])) _[ca] = aa[ca];
+}
+}
+_.mid = S;
+_.uid = S + ":" + _.id;
+_.arquivo = P.nome;
+_.qto = V[_.id] || null;
+X.push(_);
+}
+return {
+ok: true,
+modelo: {
+arquivoId: P.arquivoId, nome: P.nome, mid: S,
+geometrias: T,
+instancias: P.instancias,
+elementos: X,
+tipos: P.tipos || {}, carimbos: P.carimbos || {}, qto: V,
+familias: P.familias || {}, sistemas: P.sistemas || {},
+pavimentos: P.pavimentos || [], topologia: w(P.topologia, S),
+bitolas: P.bitolas || {}, fatorLen: f(P.fatorLen) || 1,
+origem: P.origem, nEl: f(P.nEl), nTri: f(P.nTri),
+bytesArquivo: f(P.bytesArquivo), criadoEm: P.criadoEm, avisoGeometria: e(P.avisoGeometria)
+}
+};
+}
+function A(P) {
+if (!P) return 0;
+var Q = 0, R;
+for (R = 0; R < (P.geometrias || []).length; R++) {
+var S = P.geometrias[R];
+Q += (S.pos ? S.pos.byteLength : 0) + (S.nor ? S.nor.byteLength : 0) + (S.idx ? S.idx.byteLength : 0);
+}
+for (R = 0; R < (P.instancias || []).length; R++) Q += 16 * 8 + 4 * 4 + 24;
+Q += (P.elementos || []).length * 280;
+Q += Object.keys(P.qto || {}).length * 120;
+Q += Object.keys(P.carimbos || {}).length * 80;
+Q += Object.keys(P.familias || {}).length * 80;
+Q += Object.keys(P.sistemas || {}).length * 60;
+return Q;
+}
+function B() { return { v: b, entradas: {} }; }
+function C(P) {
+if (!P || typeof P !== "object" || !P.entradas) return B();
+if (f(P.v) !== b) return B();
+var Q = B();
+for (var R in P.entradas) {
+if (!Object.prototype.hasOwnProperty.call(P.entradas, R)) continue;
+var S = P.entradas[R] || {};
+Q.entradas[R] = {
+arquivoId: R, nome: e(S.nome), bytes: f(S.bytes),
+usadoEm: f(S.usadoEm), obras: (Array.isArray(S.obras) ? S.obras.map(e).filter(Boolean) : [])
+};
+}
+return Q;
+}
+function D(P, Q) {
+var R = C(P);
+var S = e(Q && Q.arquivoId);
+if (!S) return R;
+var T = R.entradas[S] || { obras: [] };
+var U = T.obras.slice();
+var V = e(Q.obraId);
+if (V && U.indexOf(V) < 0) U.push(V);
+R.entradas[S] = {
+arquivoId: S,
+nome: e(Q.nome) || T.nome || "",
+bytes: f(Q.bytes) || f(T.bytes),
+usadoEm: f(Q.em) || f(T.usadoEm),
+obras: U
+};
+return R;
+}
+function E(P, Q, R, S) {
+var T = C(P);
+var U = e(Q);
+if (!U || !T.entradas[U]) return T;
+T.entradas[U].usadoEm = f(R) || T.entradas[U].usadoEm;
+var V = e(S);
+if (V && T.entradas[U].obras.indexOf(V) < 0) T.entradas[U].obras.push(V);
+return T;
+}
+function F(P, Q) {
+var R = C(P);
+var S = Array.isArray(Q) ? Q : [Q];
+for (var T = 0; T < S.length; T++) delete R.entradas[e(S[T])];
+return R;
+}
+function G(P, Q, R) {
+var S = C(P);
+var T = {};
+var U = Q || [];
+for (var V = 0; V < U.length; V++) {
+var W = k(U[V], R);
+if (W) T[W] = 1;
+}
+var X = [], Y = [];
+for (var Z in S.entradas) {
+if (!Object.prototype.hasOwnProperty.call(S.entradas, Z)) continue;
+if (!T[Z]) { X.push(Z); delete S.entradas[Z]; }
+}
+for (var _ in T) {
+if (!Object.prototype.hasOwnProperty.call(T, _)) continue;
+if (!S.entradas[_]) { Y.push(_); S.entradas[_] = { arquivoId: _, nome: "um modelo guardado que o índice já não reconhecia", bytes: 0, usadoEm: 0, obras: [] }; }
+}
+return { indice: S, sumiram: X, orfaos: Y };
+}
+function H(P, Q) {
+Q = Q || {};
+var R = f(Q.precisa);
+var S = {};
+var T = Q.protegidos || [];
+for (var U = 0; U < T.length; U++) S[e(T[U])] = 1;
+var V = e(Q.obraId);
+var W = C(P);
+var X = [];
+for (var Y in W.entradas) {
+if (!Object.prototype.hasOwnProperty.call(W.entradas, Y)) continue;
+if (S[Y]) continue;
+var Z = W.entradas[Y];
+var _ = V && Z.obras.indexOf(V) >= 0;
+if (_) continue;
+X.push(Z);
+}
+X.sort(function (ca, da) { return (ca.usadoEm || 0) - (da.usadoEm || 0); });
+var $ = [], aa = 0;
+for (var ba = 0; ba < X.length && aa < R; ba++) {
+$.push(X[ba].arquivoId);
+aa += f(X[ba].bytes);
+}
+return {
+descartar: $,
+liberado: aa,
+suficiente: aa >= R,
+nomes: $.map(function (ca) { return (W.entradas[ca] && W.entradas[ca].nome) || ca; })
+};
+}
+function I(P) {
+var Q = C(P), R = 0;
+for (var S in Q.entradas) { if (Object.prototype.hasOwnProperty.call(Q.entradas, S)) R += f(Q.entradas[S].bytes); }
+return R;
+}
+var J = 300 * 1024 * 1024;
+var K = 0.8;
+function L(P, Q, R) {
+try { if (P && P.log) P.log(Q, R); else if (typeof console !== "undefined" && console.warn) console.warn("[bimcache] " + Q, R && R.message ? R.message : R || ""); } catch (S) {}
+}
+function M(P, Q) {
+Q = Q || {};
+var R = f(Q.teto) > 0 ? f(Q.teto) : J;
+var S = R * (f(Q.alvoFracao) > 0 ? f(Q.alvoFracao) : K);
+var T = C(P), U = B(), V;
+for (V in T.entradas) {
+if (Object.prototype.hasOwnProperty.call(T.entradas, V) && T.entradas[V].bytes > 0) U.entradas[V] = T.entradas[V];
+}
+var W = I(U);
+if (W <= R) return { excede: false, total: W, descartar: [], liberado: 0, nomes: [] };
+var X = H(U, { precisa: W - S, obraId: Q.obraId, protegidos: Q.protegidos });
+return { excede: true, total: W, descartar: X.descartar, liberado: X.liberado, nomes: X.nomes };
+}
+function N(P, Q, R) {
+R = R || {};
+var S = e(Q) || "default";
+var T = R.emUso || {};
+var U = {}, V = R.protegidos || [], W;
+for (W = 0; W < V.length; W++) U[e(V[W])] = 1;
+var X = { ok: false, apagados: [], orfasMantidas: 0, total: 0 };
+var Y = null;
+function Z(_) {
+return Promise.resolve().then(function () { return P.del(h(S, _)); }).then(function () {
+Y = F(Y, [_]); X.apagados.push(_); return true;
+}, function ($) { L(R, "não consegui apagar " + _, $); return false; });
+}
+return Promise.resolve().then(function () {
+return Promise.all([P.get(i(S)), P.chaves(c)]);
+}).then(function (_) {
+Y = G(C(_[0]), _[1] || [], S).indice;
+var $ = Promise.resolve();
+Object.keys(Y.entradas).forEach(function (aa) {
+if (Y.entradas[aa].bytes > 0) return;
+var ba = (T[aa] || []).filter(Boolean);
+if (ba.length || U[aa]) {
+Y.entradas[aa].obras = ba; X.orfasMantidas++;
+return;
+}
+$ = $.then(function () { return Z(aa); });
+});
+return $;
+}).then(function () {
+var _ = M(Y, { teto: R.teto, alvoFracao: R.alvoFracao, obraId: R.obraId, protegidos: R.protegidos });
+var $ = Promise.resolve();
+_.descartar.forEach(function (aa) { $ = $.then(function () { return Z(aa); }); });
+return $;
+}).then(function () {
+X.total = I(Y);
+return Promise.resolve().then(function () { return P.set(i(S), Y); }).then(function () { X.ok = true; }, function (_) { L(R, "não consegui gravar o índice", _); });
+}).then(function () { return X; }, function (_) {
+L(R, "manutenção do cache falhou", _);
+return X;
+});
+}
+var O = {
+V: b,
+PREFIXO: c,
+MARCA_INDICE: d,
+prefixoDe: g,
+chaveIndice: i,
+ehChaveLegado: l,
+CAMPOS_ELEMENTO: r,
+chave: h,
+ehChaveDeModelo: j,
+arquivoIdDaChave: k,
+montar: x,
+conferir: y,
+paraCena: z,
+tamanho: A,
+indiceVazio: B,
+indiceNormal: C,
+registrar: D,
+marcarUso: E,
+remover: F,
+reparar: G,
+lru: H,
+total: I,
+TETO_BYTES: J,
+ALVO_FRACAO: K,
+planoTeto: M,
+aparar: N
+};
+a.BimCache = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

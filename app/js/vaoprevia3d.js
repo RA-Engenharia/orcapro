@@ -1,191 +1,157 @@
-/* =====================================================================
- * vaoprevia3d.js — A PORTA E A JANELA ANTES DO CLIQUE, NO 3D (24/12/2026)
- *
- * Pedido do engenheiro: ao passar a porta em cima da parede o 3D mostrava uma caixa de linhas. Agora mostra a peça que vai ficar
- * (folha, batente, maçaneta, vidro que se enxerga através), já com o vão aberto na parede e a distância de cada lado.
- *
- * O LUGAR vem do mesmo motor da planta e do arraste (BimPlantaModelar.vaoEm → js/bimvaoarr.js colocar); aqui só se desenha.
- *
- * O VÃO é um RECORTE, não uma parede refeita: refazer a malha a cada movimento do mouse custa a cena inteira (as paredes moram numa
- * malha só, a mesclada). São seis planos virados para fora da caixa do vão com `clipIntersection`: some só o que está dentro dos seis.
- * ⚠ Os materiais recortados são os de TODAS as paredes daquela malha; o que protege as outras é a caixa ser do tamanho do vão.
- * ⚠ Todo material que recebeu os planos precisa devolvê-los (limpar): material esquecido deixa um buraco na parede errada depois.
- *
- *   planos(pose, caixa) → seis [nx, ny, nz, d] (n·p + d > 0 = fora da caixa) — puro, testado em tools/test-vaoprevia.js
- *   caixaDoVao(v) → { x0, x1, y0, y1, z0, z1 } no sistema da peça (origem no meio do vão, no eixo e no pé da parede)
- *   requadro(b, esp) / quinas(b, esp) → as faces de dentro do vão e as linhas da boca dele, no mesmo sistema
- *   montar(ctx) → { mover(v), limpar(), estado() }  (js/bim.js é quem chama)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function num(v, d) { var n = +v; return v != null && v !== "" && isFinite(n) ? n : d; }
-  function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-
-  /* o eixo x da peça no mundo é (cos, 0, −sen) e o z é (sen, 0, cos), como em BimEdit.posicaoHospedada */
-  function planos(pose, b) {
-    var c = Math.cos(pose.rotY || 0), s = Math.sin(pose.rotY || 0), ox = pose.x * c - pose.z * s, oz = pose.x * s + pose.z * c, oy = pose.y || 0;
-    return [[c, 0, -s, -ox - b.x1], [-c, 0, s, ox + b.x0], [0, 1, 0, -oy - b.y1], [0, -1, 0, oy + b.y0], [s, 0, c, -oz - b.z1], [-s, 0, -c, oz + b.z0]];
-  }
-  var FUNDO_MIN = 0.005;   /* o mesmo do BimEdit.FUNDO_MIN_NICHO: fundo mais fino que isto é vão passante */
-  /* até onde o recorte passa da face: a face está exatamente no plano da parede, e o revestimento com volume (pedra, ripado) sai dela */
-  function folga(w) {
-    var e = 0, r = w.revests || {}; Object.keys(r).forEach(function (k) { var q = r[k]; if (q && q.rev && +q.rev.esp > e) e = +q.rev.esp; });
-    return e + 0.02;
-  }
-  /* ⚠ o recorte da porta para meio milímetro ACIMA do pé da parede: o piso mora na mesma malha, e recorte até o chão abria um buraco nele */
-  function caixaDoVao(v) {
-    var ab = v.av.abertura, w = v.w, h = w.espessura / 2, dx = num(ab.deslocX, 0), y0 = Math.max(0, num(ab.peitoril, 0)), pf = num(ab.profundidade, 0), g = folga(w);
-    return { x0: dx - ab.largura / 2, x1: dx + ab.largura / 2, y0: y0 > 0 ? y0 : 0.0005, y1: Math.min(w.altura, y0 + ab.altura),
-             z0: pf > 0 && w.espessura - pf >= FUNDO_MIN ? h - pf : -h - g, z1: h + g };
-  }
-  /* as quatro faces de dentro do vão (as duas ombreiras, a verga e o peitoril): a parede é oca na malha, e sem elas se via o miolo vazio.
-     → posições de triângulos, no sistema da peça */
-  function requadro(b, esp) {
-    var h = esp / 2, nicho = b.z0 > -h, a = nicho ? b.z0 : -h, z = h, p = [];
-    function q(A, B, C, D) { p.push.apply(p, A.concat(B, C, A, C, D)); }
-    q([b.x0, b.y0, a], [b.x0, b.y0, z], [b.x0, b.y1, z], [b.x0, b.y1, a]);
-    q([b.x1, b.y0, z], [b.x1, b.y0, a], [b.x1, b.y1, a], [b.x1, b.y1, z]);
-    q([b.x0, b.y1, a], [b.x0, b.y1, z], [b.x1, b.y1, z], [b.x1, b.y1, a]);
-    if (b.y0 > 0.01) q([b.x0, b.y0, z], [b.x0, b.y0, a], [b.x1, b.y0, a], [b.x1, b.y0, z]);
-    if (nicho) q([b.x0, b.y0, a], [b.x0, b.y1, a], [b.x1, b.y1, a], [b.x1, b.y0, a]);
-    return p;
-  }
-  /* o chão da passagem: a base da parede fica no plano do topo da laje e as duas piscavam. Sai na cor do que está embaixo */
-  function soleira(b, esp) {
-    var h = esp / 2, y = b.y0 + 0.001; if (b.y0 > 0.01) return [];
-    return [b.x0, y, h, b.x1, y, h, b.x1, y, -h, b.x0, y, h, b.x1, y, -h, b.x0, y, -h];
-  }
-  function quinas(b, esp) {
-    var h = esp / 2, nicho = b.z0 > -h, zs = nicho ? [h, b.z0] : [h, -h], p = [], janela = b.y0 > 0.01;
-    zs.forEach(function (z) {
-      p.push(b.x0, b.y0, z, b.x0, b.y1, z, b.x1, b.y0, z, b.x1, b.y1, z, b.x0, b.y1, z, b.x1, b.y1, z);
-      if (janela) p.push(b.x0, b.y0, z, b.x1, b.y0, z);
-    });
-    [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]].forEach(function (q) { p.push(q[0], q[1], zs[0], q[0], q[1], zs[1]); });
-    return p;
-  }
-
-  /* ctx = { THREE, cena, modelo (grupo do modelo: a transformação dele vale para a peça), renderer(), malhas(av, inst), pecasDaParede(id) →
-     { mats: [materiais que desenham a parede e as linhas dela], mat: o da face }, arestas(geo) → segmentos, linha(peso) → material da linha de contorno
-     ou null (desligada), rotulo(texto) → sprite, reescalar(o), chao(parede, pose) → a cor do que está no pé da porta ou null, clipEmUso() → alguém mais recorta por material, sujar() } */
-  function montar(ctx) {
-    var T = ctx.THREE, P = { grupo: null, chave: "", pecas: null, erro: null, matErro: null, cortados: [], planos: null, clipAntes: null, matBorda: null, cotas: null, chaveCota: "", v: null };
-    function descartar(o) { o.traverse(function (x) { if (x.geometry && !(x.geometry.userData && x.geometry.userData._guardada)) x.geometry.dispose(); if (x.isSprite && x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } }); }
-    function linhasDe(seg) {
-      var g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(seg, 3));
-      var l = new T.LineSegments(g); l.raycast = function () {}; l.userData.vaoLinha = true; return l;
-    }
-    function soltarCorte() {
-      P.cortados.forEach(function (c) { c.m.clippingPlanes = c.pl; c.m.clipIntersection = c.ci; });
-      P.cortados = [];
-      if (P.clipAntes != null) { if (!P.clipAntes && !(ctx.clipEmUso && ctx.clipEmUso())) ctx.renderer().localClippingEnabled = false; P.clipAntes = null; }
-    }
-    function cortar(v, b) {
-      var M = ctx.modelo.matrixWorld, r = ctx.renderer(), alvo = ctx.pecasDaParede(v.w.id), novos;
-      if (!P.planos) P.planos = [0, 1, 2, 3, 4, 5].map(function () { return new T.Plane(); });
-      planos(v.pose, b).forEach(function (q, i) { P.planos[i].normal.set(q[0], q[1], q[2]); P.planos[i].constant = q[3]; P.planos[i].applyMatrix4(M); });
-      novos = alvo.mats.filter(function (m) { return m.clippingPlanes !== P.planos; });
-      /* a mescla refeita ou outra parede: os materiais de antes devolvem o recorte */
-      P.cortados = P.cortados.filter(function (c) { if (alvo.mats.indexOf(c.m) >= 0) return true; c.m.clippingPlanes = c.pl; c.m.clipIntersection = c.ci; return false; });
-      novos.forEach(function (m) { P.cortados.push({ m: m, pl: m.clippingPlanes || null, ci: !!m.clipIntersection }); m.clippingPlanes = P.planos; m.clipIntersection = true; });
-      if (P.clipAntes == null) P.clipAntes = !!r.localClippingEnabled;
-      r.localClippingEnabled = true;
-      return alvo.mat;
-    }
-    function peca(v) {
-      var k = v.k + "|" + v.w.espessura + "|" + (v.fam && v.fam.id);
-      if (P.grupo && P.chave === k) return P.grupo;
-      if (P.grupo) { ctx.cena.remove(P.grupo); descartar(P.grupo); }
-      P.grupo = new T.Group(); P.grupo.name = "vao-previa"; P.chave = k; P.chaveCota = ""; P.cotas = null;
-      P.pecas = new T.Group(); P.grupo.add(P.pecas);
-      var seg = [], p3 = new T.Vector3();
-      ctx.malhas(v.av, { x: 0, y: 0, z: 0, rotY: 0, inst: v.inst }).forEach(function (m) {
-        m.castShadow = false; m.userData._mat = m.material; m.raycast = function () {}; P.pecas.add(m);
-        if (m.userData.decal) return;
-        var a = ctx.arestas(m.geometry); m.updateMatrix();
-        for (var i = 0; i + 2 < a.length; i += 3) { p3.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(m.matrix); seg.push(p3.x, p3.y, p3.z); }
-      });
-      P.linhas = linhasDe(seg); P.grupo.add(P.linhas);
-      P.borda = new T.Mesh(new T.BufferGeometry(), new T.MeshStandardMaterial({ side: T.DoubleSide, metalness: 0.05, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-      P.borda.raycast = function () {}; P.grupo.add(P.borda);
-      P.quinas = linhasDe([]); P.grupo.add(P.quinas);
-      P.piso = new T.Mesh(new T.BufferGeometry(), P.borda.material.clone()); P.piso.raycast = function () {}; P.grupo.add(P.piso);
-      ctx.cena.add(P.grupo);
-      return P.grupo;
-    }
-    /* vermelho por cima de tudo: a peça que não cabe fica dentro da parede e sem isto não se via por que o clique é recusado */
-    function pintarErro(erro) {
-      if (P.erro === erro) return; P.erro = erro;
-      if (!P.matErro) P.matErro = new T.MeshBasicMaterial({ color: 0xd92d20, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false });
-      P.pecas.children.forEach(function (m) { m.material = erro ? P.matErro : m.userData._mat; m.renderOrder = erro ? 998 : 0; });
-    }
-    /* o que sobra de parede de cada lado, na face de quem olha */
-    function cotar(v) {
-      var c = v.c, b = v.w, k = [c.esq, c.dir, v.frente, b.espessura].join("|");
-      if (k === P.chaveCota && P.cotas) return;
-      if (P.cotas) { P.grupo.remove(P.cotas); descartar(P.cotas); }
-      P.cotas = new T.Group(); P.chaveCota = k; P.grupo.add(P.cotas);
-      if (!c.ok || b.arco) return;
-      if (!P.matCota) P.matCota = new T.LineBasicMaterial({ color: 0x1a73d9, depthTest: false, transparent: true });
-      var z = (v.frente < 0 ? -1 : 1) * (b.espessura / 2 + 0.02), dx = c.tVao - c.t, m = c.largura / 2, y = 0.06, seg = [];
-      function cota(xa, xb) {
-        if (!(xb - xa > 0.004)) return;
-        seg.push(new T.Vector3(xa, y, z), new T.Vector3(xb, y, z), new T.Vector3(xa, y - 0.05, z), new T.Vector3(xa, y + 0.05, z), new T.Vector3(xb, y - 0.05, z), new T.Vector3(xb, y + 0.05, z));
-        var s = ctx.rotulo(fmt(xb - xa)); s.position.set((xa + xb) / 2, y, z); s.renderOrder = 1001; s.raycast = function () {}; P.cotas.add(s);
-      }
-      if (c.esq != null) cota(dx - m - c.esq, dx - m);
-      if (c.dir != null) cota(dx + m, dx + m + c.dir);
-      if (seg.length) { var l = new T.LineSegments(new T.BufferGeometry().setFromPoints(seg), P.matCota); l.renderOrder = 1000; l.raycast = function () {}; P.cotas.add(l); }
-    }
-    /* v = BimPlantaModelar.vaoEm(…) + { frente: ±1, de que lado da parede está quem olha }; null = o mouse saiu da parede */
-    function mover(v) {
-      if (!v || !v.pose || !v.av || !v.av.abertura) { limpar(); return false; }
-      var g = peca(v), b = caixaDoVao(v), ok = !!v.c.ok, M = ctx.modelo;
-      P.v = v; pintarErro(!ok);
-      M.updateMatrixWorld();
-      g.matrixAutoUpdate = false;
-      g.matrix.copy(M.matrixWorld).multiply(new T.Matrix4().makeRotationY(v.pose.rotY || 0).setPosition(v.pose.x, v.pose.y, v.pose.z));
-      g.matrixWorldNeedsUpdate = true; g.visible = true;
-      if (ok) {
-        var mat = cortar(v, b), kb = JSON.stringify(b);
-        if (P.borda.userData.k !== kb) {
-          var gb = new T.BufferGeometry(), gq = new T.BufferGeometry(), gp = new T.BufferGeometry();
-          gp.setAttribute("position", new T.Float32BufferAttribute(soleira(b, v.w.espessura), 3)); gp.computeVertexNormals(); P.piso.geometry.dispose(); P.piso.geometry = gp;
-          gb.setAttribute("position", new T.Float32BufferAttribute(requadro(b, v.w.espessura), 3)); gb.computeVertexNormals();
-          gq.setAttribute("position", new T.Float32BufferAttribute(quinas(b, v.w.espessura), 3));
-          P.borda.geometry.dispose(); P.borda.geometry = gb; P.quinas.geometry.dispose(); P.quinas.geometry = gq; P.borda.userData.k = kb;
-        }
-        if (mat && mat.color) P.borda.material.color.copy(mat.color);
-        if (P.pisoDe !== v.w.id) { P.pisoDe = v.w.id; P.corPiso = b.y0 > 0.01 ? null : ctx.chao(v.w, v.pose); if (b.y0 > 0.01) P.pisoDe = null; }
-        if (P.corPiso) P.piso.material.color.copy(P.corPiso);
-      } else soltarCorte();
-      P.piso.visible = ok && !!P.corPiso;
-      var lp = ctx.linha("media"), lq = ctx.linha("forte");
-      if (lp) P.linhas.material = lp; if (lq) P.quinas.material = lq;
-      P.linhas.visible = !!lp; P.quinas.visible = !!lq && ok; P.borda.visible = ok;
-      cotar(v);
-      reescalar();
-      ctx.sujar();
-      return true;
-    }
-    function reescalar() { if (P.cotas) P.cotas.children.forEach(function (o) { if (o.isSprite) ctx.reescalar(o); }); }
-    function esconder() { soltarCorte(); if (P.grupo && P.grupo.visible) { P.grupo.visible = false; ctx.sujar(); } P.v = null; }
-    function limpar() { esconder(); }
-    function soltar() {
-      esconder();
-      if (P.grupo) { ctx.cena.remove(P.grupo); P.borda.material.dispose(); P.piso.material.dispose(); descartar(P.grupo); }
-      P.grupo = P.pecas = P.borda = P.piso = P.linhas = P.quinas = P.cotas = null; P.chave = P.chaveCota = ""; P.erro = P.pisoDe = P.corPiso = null;
-    }
-    return {
-      mover: mover, limpar: limpar, soltar: soltar, reescalar: reescalar,
-      vivo: function () { return !!(P.grupo && P.grupo.visible); },
-      estado: function () { return { visivel: !!(P.grupo && P.grupo.visible), erro: !!P.erro, malhas: P.pecas ? P.pecas.children.length : 0, cortados: P.cortados.length, rotulos: P.cotas ? P.cotas.children.filter(function (o) { return o.isSprite; }).length : 0,
-        t: P.v ? P.v.c.t : null, parede: P.v ? P.v.w.id : null }; }
-    };
-  }
-
-  var VaoPrevia3d = { planos: planos, caixaDoVao: caixaDoVao, requadro: requadro, soleira: soleira, quinas: quinas, montar: montar };
-  global.VaoPrevia3d = VaoPrevia3d;
-  if (typeof module !== "undefined" && module.exports) module.exports = VaoPrevia3d;
+/*RA:01f098ab2150604f19d221c3d602d716:9b2d8b1a26edb99fa89f063a56d545ce*/
+(function (a) {
+"use strict";
+function b(m, n) { var o = +m; return m != null && m !== "" && isFinite(o) ? o : n; }
+function c(m) { return (Math.round(m * 100) / 100).toFixed(2).replace(".", ","); }
+function d(m, n) {
+var o = Math.cos(m.rotY || 0), p = Math.sin(m.rotY || 0), q = m.x * o - m.z * p, r = m.x * p + m.z * o, s = m.y || 0;
+return [[o, 0, -p, -q - n.x1], [-o, 0, p, q + n.x0], [0, 1, 0, -s - n.y1], [0, -1, 0, s + n.y0], [p, 0, o, -r - n.z1], [-p, 0, -o, r + n.z0]];
+}
+var e = 0.005;
+function f(m) {
+var n = 0, o = m.revests || {}; Object.keys(o).forEach(function (p) { var q = o[p]; if (q && q.rev && +q.rev.esp > n) n = +q.rev.esp; });
+return n + 0.02;
+}
+function g(m) {
+var n = m.av.abertura, o = m.w, p = o.espessura / 2, q = b(n.deslocX, 0), r = Math.max(0, b(n.peitoril, 0)), s = b(n.profundidade, 0), t = f(o);
+return { x0: q - n.largura / 2, x1: q + n.largura / 2, y0: r > 0 ? r : 0.0005, y1: Math.min(o.altura, r + n.altura),
+z0: s > 0 && o.espessura - s >= e ? p - s : -p - t, z1: p + t };
+}
+function h(m, n) {
+var o = n / 2, p = m.z0 > -o, q = p ? m.z0 : -o, r = o, s = [];
+function t(u, v, w, x) { s.push.apply(s, u.concat(v, w, u, w, x)); }
+t([m.x0, m.y0, q], [m.x0, m.y0, r], [m.x0, m.y1, r], [m.x0, m.y1, q]);
+t([m.x1, m.y0, r], [m.x1, m.y0, q], [m.x1, m.y1, q], [m.x1, m.y1, r]);
+t([m.x0, m.y1, q], [m.x0, m.y1, r], [m.x1, m.y1, r], [m.x1, m.y1, q]);
+if (m.y0 > 0.01) t([m.x0, m.y0, r], [m.x0, m.y0, q], [m.x1, m.y0, q], [m.x1, m.y0, r]);
+if (p) t([m.x0, m.y0, q], [m.x0, m.y1, q], [m.x1, m.y1, q], [m.x1, m.y0, q]);
+return s;
+}
+function i(m, n) {
+var o = n / 2, p = m.y0 + 0.001; if (m.y0 > 0.01) return [];
+return [m.x0, p, o, m.x1, p, o, m.x1, p, -o, m.x0, p, o, m.x1, p, -o, m.x0, p, -o];
+}
+function j(m, n) {
+var o = n / 2, p = m.z0 > -o, q = p ? [o, m.z0] : [o, -o], r = [], s = m.y0 > 0.01;
+q.forEach(function (t) {
+r.push(m.x0, m.y0, t, m.x0, m.y1, t, m.x1, m.y0, t, m.x1, m.y1, t, m.x0, m.y1, t, m.x1, m.y1, t);
+if (s) r.push(m.x0, m.y0, t, m.x1, m.y0, t);
+});
+[[m.x0, m.y0], [m.x1, m.y0], [m.x0, m.y1], [m.x1, m.y1]].forEach(function (t) { r.push(t[0], t[1], q[0], t[0], t[1], q[1]); });
+return r;
+}
+function k(m) {
+var n = m.THREE, o = { grupo: null, chave: "", pecas: null, erro: null, matErro: null, cortados: [], planos: null, clipAntes: null, matBorda: null, cotas: null, chaveCota: "", v: null };
+function p(B) { B.traverse(function (C) { if (C.geometry && !(C.geometry.userData && C.geometry.userData._guardada)) C.geometry.dispose(); if (C.isSprite && C.material) { if (C.material.map) C.material.map.dispose(); C.material.dispose(); } }); }
+function q(B) {
+var C = new n.BufferGeometry(); C.setAttribute("position", new n.Float32BufferAttribute(B, 3));
+var D = new n.LineSegments(C); D.raycast = function () {}; D.userData.vaoLinha = true; return D;
+}
+function r() {
+o.cortados.forEach(function (B) { B.m.clippingPlanes = B.pl; B.m.clipIntersection = B.ci; });
+o.cortados = [];
+if (o.clipAntes != null) { if (!o.clipAntes && !(m.clipEmUso && m.clipEmUso())) m.renderer().localClippingEnabled = false; o.clipAntes = null; }
+}
+function s(B, C) {
+var D = m.modelo.matrixWorld, E = m.renderer(), F = m.pecasDaParede(B.w.id), G;
+if (!o.planos) o.planos = [0, 1, 2, 3, 4, 5].map(function () { return new n.Plane(); });
+d(B.pose, C).forEach(function (H, I) { o.planos[I].normal.set(H[0], H[1], H[2]); o.planos[I].constant = H[3]; o.planos[I].applyMatrix4(D); });
+G = F.mats.filter(function (H) { return H.clippingPlanes !== o.planos; });
+o.cortados = o.cortados.filter(function (H) { if (F.mats.indexOf(H.m) >= 0) return true; H.m.clippingPlanes = H.pl; H.m.clipIntersection = H.ci; return false; });
+G.forEach(function (H) { o.cortados.push({ m: H, pl: H.clippingPlanes || null, ci: !!H.clipIntersection }); H.clippingPlanes = o.planos; H.clipIntersection = true; });
+if (o.clipAntes == null) o.clipAntes = !!E.localClippingEnabled;
+E.localClippingEnabled = true;
+return F.mat;
+}
+function t(B) {
+var C = B.k + "|" + B.w.espessura + "|" + (B.fam && B.fam.id);
+if (o.grupo && o.chave === C) return o.grupo;
+if (o.grupo) { m.cena.remove(o.grupo); p(o.grupo); }
+o.grupo = new n.Group(); o.grupo.name = "vao-previa"; o.chave = C; o.chaveCota = ""; o.cotas = null;
+o.pecas = new n.Group(); o.grupo.add(o.pecas);
+var D = [], E = new n.Vector3();
+m.malhas(B.av, { x: 0, y: 0, z: 0, rotY: 0, inst: B.inst }).forEach(function (F) {
+F.castShadow = false; F.userData._mat = F.material; F.raycast = function () {}; o.pecas.add(F);
+if (F.userData.decal) return;
+var G = m.arestas(F.geometry); F.updateMatrix();
+for (var H = 0; H + 2 < G.length; H += 3) { E.set(G[H], G[H + 1], G[H + 2]).applyMatrix4(F.matrix); D.push(E.x, E.y, E.z); }
+});
+o.linhas = q(D); o.grupo.add(o.linhas);
+o.borda = new n.Mesh(new n.BufferGeometry(), new n.MeshStandardMaterial({ side: n.DoubleSide, metalness: 0.05, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+o.borda.raycast = function () {}; o.grupo.add(o.borda);
+o.quinas = q([]); o.grupo.add(o.quinas);
+o.piso = new n.Mesh(new n.BufferGeometry(), o.borda.material.clone()); o.piso.raycast = function () {}; o.grupo.add(o.piso);
+m.cena.add(o.grupo);
+return o.grupo;
+}
+function u(B) {
+if (o.erro === B) return; o.erro = B;
+if (!o.matErro) o.matErro = new n.MeshBasicMaterial({ color: 0xd92d20, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false });
+o.pecas.children.forEach(function (C) { C.material = B ? o.matErro : C.userData._mat; C.renderOrder = B ? 998 : 0; });
+}
+function v(B) {
+var C = B.c, D = B.w, E = [C.esq, C.dir, B.frente, D.espessura].join("|");
+if (E === o.chaveCota && o.cotas) return;
+if (o.cotas) { o.grupo.remove(o.cotas); p(o.cotas); }
+o.cotas = new n.Group(); o.chaveCota = E; o.grupo.add(o.cotas);
+if (!C.ok || D.arco) return;
+if (!o.matCota) o.matCota = new n.LineBasicMaterial({ color: 0x1a73d9, depthTest: false, transparent: true });
+var F = (B.frente < 0 ? -1 : 1) * (D.espessura / 2 + 0.02), G = C.tVao - C.t, H = C.largura / 2, I = 0.06, J = [];
+function K(M, N) {
+if (!(N - M > 0.004)) return;
+J.push(new n.Vector3(M, I, F), new n.Vector3(N, I, F), new n.Vector3(M, I - 0.05, F), new n.Vector3(M, I + 0.05, F), new n.Vector3(N, I - 0.05, F), new n.Vector3(N, I + 0.05, F));
+var O = m.rotulo(c(N - M)); O.position.set((M + N) / 2, I, F); O.renderOrder = 1001; O.raycast = function () {}; o.cotas.add(O);
+}
+if (C.esq != null) K(G - H - C.esq, G - H);
+if (C.dir != null) K(G + H, G + H + C.dir);
+if (J.length) { var L = new n.LineSegments(new n.BufferGeometry().setFromPoints(J), o.matCota); L.renderOrder = 1000; L.raycast = function () {}; o.cotas.add(L); }
+}
+function w(B) {
+if (!B || !B.pose || !B.av || !B.av.abertura) { z(); return false; }
+var C = t(B), D = g(B), E = !!B.c.ok, F = m.modelo;
+o.v = B; u(!E);
+F.updateMatrixWorld();
+C.matrixAutoUpdate = false;
+C.matrix.copy(F.matrixWorld).multiply(new n.Matrix4().makeRotationY(B.pose.rotY || 0).setPosition(B.pose.x, B.pose.y, B.pose.z));
+C.matrixWorldNeedsUpdate = true; C.visible = true;
+if (E) {
+var G = s(B, D), H = JSON.stringify(D);
+if (o.borda.userData.k !== H) {
+var I = new n.BufferGeometry(), J = new n.BufferGeometry(), K = new n.BufferGeometry();
+K.setAttribute("position", new n.Float32BufferAttribute(i(D, B.w.espessura), 3)); K.computeVertexNormals(); o.piso.geometry.dispose(); o.piso.geometry = K;
+I.setAttribute("position", new n.Float32BufferAttribute(h(D, B.w.espessura), 3)); I.computeVertexNormals();
+J.setAttribute("position", new n.Float32BufferAttribute(j(D, B.w.espessura), 3));
+o.borda.geometry.dispose(); o.borda.geometry = I; o.quinas.geometry.dispose(); o.quinas.geometry = J; o.borda.userData.k = H;
+}
+if (G && G.color) o.borda.material.color.copy(G.color);
+if (o.pisoDe !== B.w.id) { o.pisoDe = B.w.id; o.corPiso = D.y0 > 0.01 ? null : m.chao(B.w, B.pose); if (D.y0 > 0.01) o.pisoDe = null; }
+if (o.corPiso) o.piso.material.color.copy(o.corPiso);
+} else r();
+o.piso.visible = E && !!o.corPiso;
+var L = m.linha("media"), M = m.linha("forte");
+if (L) o.linhas.material = L; if (M) o.quinas.material = M;
+o.linhas.visible = !!L; o.quinas.visible = !!M && E; o.borda.visible = E;
+v(B);
+x();
+m.sujar();
+return true;
+}
+function x() { if (o.cotas) o.cotas.children.forEach(function (B) { if (B.isSprite) m.reescalar(B); }); }
+function y() { r(); if (o.grupo && o.grupo.visible) { o.grupo.visible = false; m.sujar(); } o.v = null; }
+function z() { y(); }
+function A() {
+y();
+if (o.grupo) { m.cena.remove(o.grupo); o.borda.material.dispose(); o.piso.material.dispose(); p(o.grupo); }
+o.grupo = o.pecas = o.borda = o.piso = o.linhas = o.quinas = o.cotas = null; o.chave = o.chaveCota = ""; o.erro = o.pisoDe = o.corPiso = null;
+}
+return {
+mover: w, limpar: z, soltar: A, reescalar: x,
+vivo: function () { return !!(o.grupo && o.grupo.visible); },
+estado: function () { return { visivel: !!(o.grupo && o.grupo.visible), erro: !!o.erro, malhas: o.pecas ? o.pecas.children.length : 0, cortados: o.cortados.length, rotulos: o.cotas ? o.cotas.children.filter(function (B) { return B.isSprite; }).length : 0,
+t: o.v ? o.v.c.t : null, parede: o.v ? o.v.w.id : null }; }
+};
+}
+var l = { planos: d, caixaDoVao: g, requadro: h, soleira: i, quinas: j, montar: k };
+a.VaoPrevia3d = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

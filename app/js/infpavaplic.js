@@ -1,101 +1,77 @@
-/* =====================================================================
- * infpavaplic.js — APLICA O PAVIMENTO ÀS VIAS E TIRA O QUADRO DE CAMADAS (INF-9, NativBIM Infra). Motor PURO (ES5, Node-testável), sem DOM.
- *
- * O PAVIMENTO É DADO (op `infPavimento`, validada em js/infviaops.js):
- *   { op, id, nome, metodo "flexivel"|"intertravado"|"permeavel", entrada{…o que a pessoa informou: tráfego, CBR, materiais…}, camadas:[{id,nome,material,espessura(m),excesso}],
- *     fonteCamadas, densidadeCBUQ (t/m³, informada; sem valor padrão), revestimentoTipo ("tsd" | ""), premissa (bool), alvo{ tipo "via"|"loteamento", corredores:[ids] }, pendencias:[texto] }
- *   Guarda o que foi decidido para o memorial e para o orçamento; as CAMADAS vão de verdade para a seção-tipo da via (op infSecaoTipo) — é por ali que o corredor, o sólido 3D
- *   e o orçamento (js/infviaorc.js) já leem as camadas. Nada aqui recalcula volume: o volume por camada sai do corredor (js/infviacorredor.js).
- * APLICAÇÃO sem estragar o que existe: a seção-tipo da via pode ser compartilhada (vários corredores, ou a biblioteca). Em vez de alterar o tipo, cria-se um tipo DERIVADO
- *   (`<tipo>@<id do pavimento>`, mesma geometria, camadas do pavimento) e o corredor passa a usá-lo. "Uma via" = um corredor; "todas as ruas do loteamento" = os corredores
- *   dos eixos das ruas do loteamento (e a seção de cada rua do loteamento passa a apontar para o derivado). Idempotente: reaplicar o mesmo pavimento regrava os mesmos ids.
- * QUADRO DE CAMADAS: do total do corredor (`totais.camadas[id] = { volume, material, nome, espessura }`) — área = volume ÷ espessura; massa = volume × densidade, SÓ onde a camada é
- *   betuminosa E a densidade foi informada (sem densidade, a linha de toneladas fica pendente: nada de 2,4 "de cabeça").
- * Teste: node tools/test-infpavaplic.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function VS() { return dep("InfViaSecao", "./infviasecao.js"); }
-  function VO() { return dep("InfViaOps", "./infviaops.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  var METODOS = { flexivel: "Flexível (método do DNER)", intertravado: "Intertravado (premissa)", permeavel: "Permeável (premissa)" };
-  /* materiais cuja camada é betuminosa (a densidade vale só para elas) */
-  var BETUMINOSO = /CBUQ|BETUMIN|CONCRETO ASF|PR[ÉE]-?MISTURADO|PENETRA[ÇC][ÃA]O/i;
-
-  function opPavimento(def) {
-    def = def || {}; if (def.id == null || !METODOS[def.metodo]) return null;
-    var cam = arr(def.camadas).slice(0, 20).map(function (c, i) { return { id: txt(c && c.id) || ("c" + (i + 1)), nome: txt(c && c.nome).slice(0, 80), material: txt(c && c.material).slice(0, 120), espessura: Math.max(0, r4(num(c && c.espessura, 0))), excesso: Math.max(0, num(c && c.excesso, 0)) }; });
-    var al = def.alvo || {}, o = { op: "infPavimento", id: String(def.id), nome: txt(def.nome).slice(0, 80), metodo: def.metodo, entrada: clone(def.entrada || {}), camadas: cam, fonteCamadas: txt(def.fonteCamadas).slice(0, 500),
-      revestimentoTipo: def.revestimentoTipo === "tsd" ? "tsd" : "", premissa: def.metodo !== "flexivel", pendencias: arr(def.pendencias).slice(0, 40).map(function (p) { return txt(p).slice(0, 300); }),
-      alvo: { tipo: al.tipo === "loteamento" ? "loteamento" : "via", corredores: arr(al.corredores).slice(0, 200).map(String) } };
-    var d = num(def.densidadeCBUQ, null); if (d != null && d > 0) o.densidadeCBUQ = r4(d);
-    if (arr(def.sobrelarguraPendente).length) o.sobrelarguraPendente = arr(def.sobrelarguraPendente).slice(0, 10).map(function (x) { return txt(x).slice(0, 20); });   /* M4: ids das camadas sem sobrelargura informada: o orçamento mostra a pendência */
-    if (def.confirmaPremissa === true) o.confirmaPremissa = true;   /* B5: a pessoa confirmou a premissa do intertravado/permeável */
-    if (def.resumo) o.resumo = clone(def.resumo);
-    return o;
-  }
-
-  /* aplicar(c) → { ok, ops:[…], avisos[], secoes:[ids], corredores:[ids] }
-     c: { pav: op infPavimento (de opPavimento), tipos: { id: seção-tipo normalizada (InfViaSecao.normalizar) }, corredores: [op infCorredor], alvos: [ids de corredor], lote: op infLoteamento (opcional) } */
-  function aplicar(c) {
-    var V = VS(), out = { ok: false, ops: [], avisos: [], secoes: [], corredores: [] };
-    if (!V) { out.motivo = "O motor das seções (js/infviasecao.js) não carregou."; return out; }
-    var pav = c && c.pav; if (!pav || pav.op !== "infPavimento" || !arr(pav.camadas).length) { out.motivo = "Sem camadas de pavimento para aplicar."; return out; }
-    if (pav.premissa && pav.confirmaPremissa !== true) { out.motivo = "Pavimento " + (METODOS[pav.metodo] || pav.metodo) + " é PREMISSA do projetista (sem dimensionamento por norma): confirme a premissa antes de aplicar."; return out; }
-    var alvos = arr(c.alvos).map(String), porId = {}, derivados = {}, cors = arr(c.corredores);
-    cors.forEach(function (x) { porId[String(x.id)] = x; });
-    if (!alvos.length) { out.motivo = "Escolha a via (ou o loteamento com ruas que já viraram corredor)."; return out; }
-    alvos.forEach(function (id) {
-      var co = porId[id]; if (!co) { out.avisos.push("Corredor " + id + " não existe: ignorado."); return; }
-      var baseId = txt(co.tipoPadrao), base = c.tipos && c.tipos[baseId];
-      if (!base) { out.avisos.push("Corredor " + id + ": a seção-tipo '" + baseId + "' não foi encontrada: ignorado."); return; }
-      /* ⚠ idempotência: se o corredor JÁ usa um derivado (`rua_local@p1`), a raiz é `rua_local`; sem isto reaplicar geraria `rua_local@p1@p1` e a seção cresceria a cada aplicação */
-      var raiz = baseId.replace(/@[^@]*$/, ""), novoId = raiz + "@" + pav.id;
-      if (!derivados[novoId]) {
-        var T = V.clone(V.normalizar(base)); T.id = novoId; T.nome = (txt(base.nome) || baseId).replace(/ — pavimento .*$/, "") + " — pavimento " + (pav.nome || pav.id);
-        T.camadas = clone(pav.camadas); T.fonteCamadas = pav.fonteCamadas || ""; derivados[novoId] = T;
-        var op = V.opSecaoTipo(T); if (!op) { out.avisos.push("Não consegui montar a seção derivada de " + baseId + "."); return; }
-        out.ops.push(op); out.secoes.push(novoId);
-      }
-      var nc = clone(co); nc.tipoPadrao = novoId;
-      arr(nc.regioes).forEach(function (r) { if (txt(r.tipo) === baseId) r.tipo = novoId; else if (txt(r.tipo)) out.avisos.push("Corredor " + id + ": a região s " + r.s0 + "–" + r.s1 + " usa a seção '" + r.tipo + "', que NÃO recebeu o pavimento (é outro tipo de seção)."); });
-      out.ops.push(nc); out.corredores.push(id);
-    });
-    if (!out.corredores.length) { out.motivo = "Nenhum corredor recebeu o pavimento."; return out; }
-    if (c.lote && c.lote.op === "infLoteamento") {
-      var L = clone(c.lote), alvoEixo = {}; out.corredores.forEach(function (id) { alvoEixo[String(porId[id].eixoId)] = id; });
-      var mudou = 0; arr(L.ruas).forEach(function (r) { var id = alvoEixo[String(r.eixoId)]; if (id) { var b = txt(porId[id].tipoPadrao).replace(/@[^@]*$/, ""), nid = b + "@" + pav.id; if (r.secaoId !== nid) { r.secaoId = nid; mudou++; } } });
-      if (mudou) out.ops.push(L);
-    }
-    var p = clone(pav); p.alvo = { tipo: pav.alvo && pav.alvo.tipo === "loteamento" ? "loteamento" : "via", corredores: out.corredores.slice() };
-    out.ops.push(p); out.ok = true;
-    return out;
-  }
-
-  /* quadro(camadas, opc) → { linhas:[{ id, nome, material, espessura, areaM2, volumeM3, massaT, betuminosa }], totalVolumeM3, pendencias[] }
-     camadas: totais.camadas do corredor (ou a soma das vias); opc: { densidadeCBUQ (t/m³) } */
-  function quadro(camadas, opc) {
-    opc = opc || {}; var dens = num(opc.densidadeCBUQ, null), out = { linhas: [], totalVolumeM3: 0, pendencias: [] }, falta = false;
-    Object.keys(camadas || {}).forEach(function (id) {
-      var c = camadas[id]; if (!c) return;
-      var esp = num(c.espessura, 0), vol = num(c.volume, 0), area = esp > 1e-9 ? vol / esp : 0, bet = BETUMINOSO.test(txt(c.material)) && id.split("~")[0] === "rev", massa = null;
-      if (bet) { if (dens != null && dens > 0) massa = vol * dens; else falta = true; }
-      out.linhas.push({ id: id, nome: txt(c.nome), material: txt(c.material), espessura: esp, areaM2: r4(area), volumeM3: r4(vol), massaT: massa == null ? null : r4(massa), betuminosa: bet });
-      out.totalVolumeM3 += vol;
-    });
-    out.totalVolumeM3 = r4(out.totalVolumeM3);
-    if (falta) out.pendencias.push("Densidade do CBUQ não informada: a quantidade em toneladas fica PENDENTE (informar a densidade da mistura, do projeto da mistura ou do ensaio).");
-    return out;
-  }
-  function pavimentosDasOps(ops) { var O = VO(); return O && O.dasOps ? O.dasOps(ops).pavimentos : arr(ops).filter(function (o) { return o && o.op === "infPavimento"; }); }
-
-  var InfPavAplic = { VERSAO: 1, METODOS: METODOS, opPavimento: opPavimento, aplicar: aplicar, quadro: quadro, pavimentosDasOps: pavimentosDasOps, BETUMINOSO: BETUMINOSO };
-  global.InfPavAplic = InfPavAplic;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfPavAplic;
+/*RA:c4885e1206c5ff62dfca2aaa02431bec:bce2b83d22a743f5ac57fb80012a97bc*/
+(function (a) {
+"use strict";
+function b(r, s) { if (a[r]) return a[r]; if (typeof require === "function") { try { return require(s); } catch (t) {} } return null; }
+function c() { return b("InfViaSecao", "./infviasecao.js"); }
+function d() { return b("InfViaOps", "./infviaops.js"); }
+function e(r) { return Array.isArray(r) ? r : []; }
+function f(r) { return r == null ? "" : String(r); }
+function g(r) { return typeof r === "number" && isFinite(r); }
+function h(r, s) { if (r == null || r === "") return s; var t = Number(String(r).replace(",", ".")); return isFinite(t) ? t : s; }
+function i(r) { return r == null ? r : JSON.parse(JSON.stringify(r)); }
+function j(r) { return Math.round(r * 1e4) / 1e4; }
+var k = { flexivel: "Flexível (método do DNER)", intertravado: "Intertravado (premissa)", permeavel: "Permeável (premissa)" };
+var l = /CBUQ|BETUMIN|CONCRETO ASF|PR[ÉE]-?MISTURADO|PENETRA[ÇC][ÃA]O/i;
+function m(r) {
+r = r || {}; if (r.id == null || !k[r.metodo]) return null;
+var s = e(r.camadas).slice(0, 20).map(function (w, x) { return { id: f(w && w.id) || ("c" + (x + 1)), nome: f(w && w.nome).slice(0, 80), material: f(w && w.material).slice(0, 120), espessura: Math.max(0, j(h(w && w.espessura, 0))), excesso: Math.max(0, h(w && w.excesso, 0)) }; });
+var t = r.alvo || {}, u = { op: "infPavimento", id: String(r.id), nome: f(r.nome).slice(0, 80), metodo: r.metodo, entrada: i(r.entrada || {}), camadas: s, fonteCamadas: f(r.fonteCamadas).slice(0, 500),
+revestimentoTipo: r.revestimentoTipo === "tsd" ? "tsd" : "", premissa: r.metodo !== "flexivel", pendencias: e(r.pendencias).slice(0, 40).map(function (w) { return f(w).slice(0, 300); }),
+alvo: { tipo: t.tipo === "loteamento" ? "loteamento" : "via", corredores: e(t.corredores).slice(0, 200).map(String) } };
+var v = h(r.densidadeCBUQ, null); if (v != null && v > 0) u.densidadeCBUQ = j(v);
+if (e(r.sobrelarguraPendente).length) u.sobrelarguraPendente = e(r.sobrelarguraPendente).slice(0, 10).map(function (w) { return f(w).slice(0, 20); });
+if (r.confirmaPremissa === true) u.confirmaPremissa = true;
+if (r.resumo) u.resumo = i(r.resumo);
+return u;
+}
+function n(r) {
+var s = c(), t = { ok: false, ops: [], avisos: [], secoes: [], corredores: [] };
+if (!s) { t.motivo = "O motor das seções (js/infviasecao.js) não carregou."; return t; }
+var u = r && r.pav; if (!u || u.op !== "infPavimento" || !e(u.camadas).length) { t.motivo = "Sem camadas de pavimento para aplicar."; return t; }
+if (u.premissa && u.confirmaPremissa !== true) { t.motivo = "Pavimento " + (k[u.metodo] || u.metodo) + " é PREMISSA do projetista (sem dimensionamento por norma): confirme a premissa antes de aplicar."; return t; }
+var v = e(r.alvos).map(String), w = {}, x = {}, y = e(r.corredores);
+y.forEach(function (D) { w[String(D.id)] = D; });
+if (!v.length) { t.motivo = "Escolha a via (ou o loteamento com ruas que já viraram corredor)."; return t; }
+v.forEach(function (D) {
+var E = w[D]; if (!E) { t.avisos.push("Corredor " + D + " não existe: ignorado."); return; }
+var F = f(E.tipoPadrao), G = r.tipos && r.tipos[F];
+if (!G) { t.avisos.push("Corredor " + D + ": a seção-tipo '" + F + "' não foi encontrada: ignorado."); return; }
+var H = F.replace(/@[^@]*$/, ""), I = H + "@" + u.id;
+if (!x[I]) {
+var J = s.clone(s.normalizar(G)); J.id = I; J.nome = (f(G.nome) || F).replace(/ — pavimento .*$/, "") + " — pavimento " + (u.nome || u.id);
+J.camadas = i(u.camadas); J.fonteCamadas = u.fonteCamadas || ""; x[I] = J;
+var K = s.opSecaoTipo(J); if (!K) { t.avisos.push("Não consegui montar a seção derivada de " + F + "."); return; }
+t.ops.push(K); t.secoes.push(I);
+}
+var L = i(E); L.tipoPadrao = I;
+e(L.regioes).forEach(function (M) { if (f(M.tipo) === F) M.tipo = I; else if (f(M.tipo)) t.avisos.push("Corredor " + D + ": a região s " + M.s0 + "–" + M.s1 + " usa a seção '" + M.tipo + "', que NÃO recebeu o pavimento (é outro tipo de seção)."); });
+t.ops.push(L); t.corredores.push(D);
+});
+if (!t.corredores.length) { t.motivo = "Nenhum corredor recebeu o pavimento."; return t; }
+if (r.lote && r.lote.op === "infLoteamento") {
+var z = i(r.lote), A = {}; t.corredores.forEach(function (D) { A[String(w[D].eixoId)] = D; });
+var B = 0; e(z.ruas).forEach(function (D) { var E = A[String(D.eixoId)]; if (E) { var F = f(w[E].tipoPadrao).replace(/@[^@]*$/, ""), G = F + "@" + u.id; if (D.secaoId !== G) { D.secaoId = G; B++; } } });
+if (B) t.ops.push(z);
+}
+var C = i(u); C.alvo = { tipo: u.alvo && u.alvo.tipo === "loteamento" ? "loteamento" : "via", corredores: t.corredores.slice() };
+t.ops.push(C); t.ok = true;
+return t;
+}
+function o(r, s) {
+s = s || {}; var t = h(s.densidadeCBUQ, null), u = { linhas: [], totalVolumeM3: 0, pendencias: [] }, v = false;
+Object.keys(r || {}).forEach(function (w) {
+var x = r[w]; if (!x) return;
+var y = h(x.espessura, 0), z = h(x.volume, 0), A = y > 1e-9 ? z / y : 0, B = l.test(f(x.material)) && w.split("~")[0] === "rev", C = null;
+if (B) { if (t != null && t > 0) C = z * t; else v = true; }
+u.linhas.push({ id: w, nome: f(x.nome), material: f(x.material), espessura: y, areaM2: j(A), volumeM3: j(z), massaT: C == null ? null : j(C), betuminosa: B });
+u.totalVolumeM3 += z;
+});
+u.totalVolumeM3 = j(u.totalVolumeM3);
+if (v) u.pendencias.push("Densidade do CBUQ não informada: a quantidade em toneladas fica PENDENTE (informar a densidade da mistura, do projeto da mistura ou do ensaio).");
+return u;
+}
+function p(r) { var s = d(); return s && s.dasOps ? s.dasOps(r).pavimentos : e(r).filter(function (t) { return t && t.op === "infPavimento"; }); }
+var q = { VERSAO: 1, METODOS: k, opPavimento: m, aplicar: n, quadro: o, pavimentosDasOps: p, BETUMINOSO: l };
+a.InfPavAplic = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

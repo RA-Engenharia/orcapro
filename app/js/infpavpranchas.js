@@ -1,143 +1,125 @@
-/* =====================================================================
- * infpavpranchas.js — PRANCHA DO PAVIMENTO (INF-9, NativBIM Infra). Motor PURO (ES5, Node-testável). Mesmo caminho da drenagem (js/infdrenpranchas.js):
- * desenho do js/acopranchas.js (penas, letra RomanS), carimbo RA do js/prancha.js INTOCADO, saída em SVG por folha (o PDF vetorial é do js/svgpdf.js). Texto nenhum nasce sobre outro.
- *   InfPavPranchas.gerar(d, opcoes) -> { ok, folhas:[{ id, rotulo, numero, titulo, formato, escala, svg, caixas, area }], avisos }
- *   d: { nome, tipo (seção-tipo normalizada, com `camadas` e `camadasCalcada`), metodo, flex (InfPavFlex.dimensionar), alt (InfPavAlt.estruturaTipo), trafego, quadro (InfPavAplic.quadro), alvo }
- * FOLHA ÚNICA (A1 paisagem): SEÇÃO-TIPO COTADA (largura de cada elemento, camadas do pavimento e do passeio desenhadas na espessura real, na escala declarada), DETALHE DAS CAMADAS
- * em escala maior (cada camada com nome, material e espessura cotada) e o QUADRO DE CAMADAS (material, K, espessura, área, volume, massa de CBUQ). Pendências em vermelho nas notas.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function Ar() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function VS() { return dep("InfViaSecao", "./infviasecao.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function n(v) { return fin(v) ? String(Math.round(v * 1000) / 1000) : "NaN"; }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function fm(v, c) { return v != null && fin(Number(v)) ? (Math.round(Number(v) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ",") : "—"; }
-  function dois(k) { return ("0" + k).slice(-2); }
-  function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
-  var VERMELHO = "#c00000", SER = [10, 20, 25, 40, 50, 75, 100, 125, 150, 200];
-
-  function folhaSecao(c) {
-    var D = c.D, E = c.E, T = E.T, geo = c.geo, d = c.d, area = geo.area, V = VS(), tipo = d.tipo, avisos = c.avisos;
-    D.texto(area.x + 4, area.y + 8, "SEÇÃO-TIPO DO PAVIMENTO — " + txt(d.nome).toUpperCase(), T.titulo, { peso: 0.3 });
-    var Tn = V.normalizar(tipo), lp = V.larguraPista(Tn.lado), lpE = V.larguraPista(Tn.ladoE);
-    var P = V.perfil(Tn, { iE: 0.02, iD: 0.02, cotaEixo: 0, larguraE: lpE, larguraD: lp }, {});
-    if (!P || !P.ok) { avisos.push("Não consegui montar o perfil da seção-tipo."); return { escala: "—" }; }
-    var wTot = P.offD - P.offE, yTop = -1e9, yBot = 1e9;
-    P.pontos.forEach(function (p) { if (p.y > yTop) yTop = p.y; if (p.y < yBot) yBot = p.y; }); P.formacao.forEach(function (p) { if (p.y < yBot) yBot = p.y; });
-    /* A SEÇÃO-TIPO USA A LARGURA TODA DA FOLHA (revisão 06/12: antes ficava numa faixa de 60 % e numa caixa mais alta que o desenho): a escala é a maior da série que cabe na largura; a caixa tem a altura do desenho */
-    var bx = area.x + 8, bw = area.w - 16, by = area.y + 14, esc0 = SER[SER.length - 1], i;
-    for (i = 0; i < SER.length; i++) if (wTot * 1000 / SER[i] <= bw - 30 && (yTop - yBot) * 1000 / SER[i] <= area.h * 0.30) { esc0 = SER[i]; break; }
-    var k = 1000 / esc0, bh = (yTop - yBot) * k + 38, ox = bx + bw / 2 - (P.offE + P.offD) / 2 * k, oy = by + 14 + yTop * k;
-    function X(off) { return ox + off * k; } function Y(y) { return oy - y * k; }
-    D.ret(bx, by, bw, bh + 6, "MET-TABELA");
-    D.texto(bx + 4, by + 6, "SEÇÃO-TIPO — ESCALA 1:" + esc0, T.nota, { peso: 0.3 });
-    /* superfície */
-    D.poli(P.pontos.map(function (p) { return [X(p.off), Y(p.y)]; }), "MET-PRINCIPAL", false);
-    /* camadas (pista, sarjeta, ciclovia) e do passeio: cada fronteira entre camadas, do trecho */
-    var tipoC = Tn.camadas, tipoK = Tn.camadasCalcada, fundo = [];
-    P.trechos.forEach(function (t) {
-      var lista = t.camadas ? tipoC : (t.cls === "calcada" ? tipoK : []), cum = 0, j;
-      if (!lista.length) return;
-      for (j = 0; j < lista.length; j++) {
-        cum += lista[j].espessura; if (!(lista[j].espessura > 1e-9)) continue;
-        D.linha(X(t.off0), Y(t.y0 - cum), X(t.off1), Y(t.y1 - cum), j === lista.length - 1 ? "MET-PRINCIPAL" : "MET-SECUNDARIO");
-      }
-      fundo.push(t);
-    });
-    /* laterais do pavimento: da superfície à formação, nas extremidades dos trechos com camadas */
-    if (fundo.length) {
-      var a = fundo[0], b = fundo[fundo.length - 1];
-      D.linha(X(a.off0), Y(a.y0), X(a.off0), Y(a.yf0), "MET-PRINCIPAL"); D.linha(X(b.off1), Y(b.y1), X(b.off1), Y(b.yf1), "MET-PRINCIPAL");
-    }
-    /* eixo */
-    D.linha(X(0), Y(yTop) - 4, X(0), Y(yBot) + 6, "MET-EIXO"); D.texto(X(0), Y(yTop) - 6, "EIXO", T.nota * 0.8, { al: "C" });
-    /* cotas de largura: um grupo por elemento, em cadeia */
-    var cortes = [], seen = {};
-    P.trechos.forEach(function (t) { [t.off0, t.off1].forEach(function (o) { var q = Math.round(o * 1000); if (!seen[q]) { seen[q] = 1; cortes.push(o); } }); });
-    cortes.sort(function (p, q) { return p - q; });
-    var yb = Y(yBot) + 6;
-    if (cortes.length > 1) D.cadeia(cortes.map(function (o) { return [X(o), yb]; }), 5, cortes.slice(1).map(function (o, q) { return fm(o - cortes[q], 2); }), { h: T.cota });
-    D.cota(X(P.offE), yb + 11, X(P.offD), yb + 11, 5, fm(wTot, 2) + " m", { h: T.cota });
-    /* nomes dos elementos sobre a superfície */
-    var nomes = [], vistos = {};
-    P.trechos.forEach(function (t) { var kk = t.lado + "|" + t.el; if (vistos[kk]) { vistos[kk].o1 = t.off1; return; } vistos[kk] = { nome: t.nome, o0: t.off0, o1: t.off1, cls: t.cls }; nomes.push(vistos[kk]); });
-    nomes.forEach(function (q) { if (q.cls === "meio_fio") return; var xm = X((q.o0 + q.o1) / 2); D.textoLivre([xm, Y(yTop) - 13], txt(q.nome.replace(/ — faixa.*/, "")).toUpperCase(), T.nota * 0.75, [bx, by, bx + bw, by + bh + 6], { al: "C" }); });
-    /* DETALHE DAS CAMADAS — escala maior */
-    var dx = area.x + 14, dy = by + bh + 26, kd = 1000 / 10, lista = tipo.camadas.filter(function (l) { return l.espessura > 1e-9; });
-    var totD = 0; lista.forEach(function (l) { totD += l.espessura; });
-    var escD = 5; if (totD * 1000 / escD > area.h * 0.40) escD = 10; if (totD * 1000 / escD > area.h * 0.40) escD = 20; kd = 1000 / escD;
-    D.texto(dx, dy - 2, "DETALHE DAS CAMADAS — ESCALA 1:" + escD, T.nota, { peso: 0.3 });
-    var yy = dy + 8, larg = 60, ytop0 = yy;
-    D.linha(dx - 10, yy, dx + larg + 10, yy, "MET-PRINCIPAL");
-    lista.forEach(function (l, q) {
-      var h = l.espessura * kd, ya = yy; yy += h;
-      D.ret(dx, ya, larg, h, "MET-PRINCIPAL");
-      D.cota(dx, ya, dx, yy, -9, fm(l.espessura * 100, l.espessura * 100 % 1 ? 1 : 0) + " cm", { h: T.cota });
-      D.textoLivre([dx + larg + 5, ya + h / 2], (q + 1) + ". " + txt(l.nome).toUpperCase() + " — " + txt(l.material), T.nota, [dx + larg + 2, ytop0 - 3, area.x + area.w - 6, yy + 12], { al: "E", meio: true });
-    });
-    D.linha(dx - 10, yy, dx + larg + 10, yy, "MET-PRINCIPAL");
-    D.texto(dx + larg / 2, yy + 8, "SUBLEITO" + (d.flex && d.flex.cbrSubleito ? " — CBR " + fm(d.flex.cbrSubleito, 1) + " %" : ""), T.nota, { al: "C" });
-    D.cota(dx + larg + 36, ytop0, dx + larg + 36, yy, 0, fm(totD * 100, totD * 100 % 1 ? 1 : 0) + " cm", { h: T.cota });
-    /* QUADRO DE CAMADAS */
-    var ty = dy, qx = area.x + area.w * 0.40, cols = [{ t: "CAMADA", w: 52 }, { t: "MATERIAL", w: 74 }, { t: "K", w: 12 }, { t: "ESP. (cm)", w: 20 }, { t: "ÁREA (m2)", w: 28 }, { t: "VOLUME (m3)", w: 28 }, { t: "MASSA (t)", w: 26 }];
-    var qd = d.quadro, flx = d.flex ? d.flex.detalhe : [], linhas = [];
-    D.texto(qx, ty - 2, "QUADRO DE CAMADAS" + (d.alvo ? " — " + txt(d.alvo).toUpperCase() : ""), T.titulo * 0.8, { peso: 0.3 });
-    tipo.camadas.forEach(function (l) {
-      var q = qd ? arr(qd.linhas).filter(function (x) { return x.id === l.id; })[0] : null, kk = flx.filter(function (x) { return x.id === l.id; })[0];
-      linhas.push([txt(l.nome).toUpperCase(), txt(l.material).toUpperCase(), kk ? fm(kk.K, 2) : "—", fm(l.espessura * 100, 1), q ? fm(q.areaM2, 1) : "—", q ? fm(q.volumeM3, 2) : "—", q && q.betuminosa ? (q.massaT != null ? fm(q.massaT, 1) : "PENDENTE") : "—"]);
-    });
-    arr(tipo.camadasCalcada).forEach(function (l) { var q = qd ? arr(qd.linhas).filter(function (x) { return x.id === l.id; })[0] : null; linhas.push([txt(l.nome).toUpperCase() + " (PASSEIO)", txt(l.material).toUpperCase(), "—", fm(l.espessura * 100, 1), "—", "—", "—"]); });
-    D.tabela(qx, ty + 6, cols, linhas, { fs: T.nota * 0.85, fsc: T.nota * 0.85, hl: 5 });
-    return { escala: "1:" + esc0 + " (detalhe 1:" + escD + ")" };
-  }
-  function notas(d, c) {
-    var pend = [], fx = d.flex, tr = d.trafego;
-    arr(c.avisos).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    if (fx) { arr(fx.pendencias).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); }); }
-    if (d.alt) arr(d.alt.pendencias).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    if (d.quadro) arr(d.quadro.pendencias).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    var base = ["Medidas em metros, exceto as espessuras das camadas, em centímetros. Seção-tipo da via com o caimento normal; as camadas seguem a superfície (espessura vertical)."];
-    if (d.metodo === "flexivel" && fx && fx.ok) {
-      base.push("Pavimento flexível pelo método do DNER (DNIT IPR-719, 2006, p. 142-149): Ht = 77,67 · N^0,0482 · CBR^−0,598; K pela Tabela 31 (p. 146); revestimento mínimo pela Tabela 32 (p. 147); camadas pelas inequações da p. 148.");
-      base.push("N = " + (tr && tr.N ? Number(tr.N).toExponential(2).replace(".", ",") : "—") + " (eixo-padrão de 8,2 tf; DNIT IPR-723, 2006, 9.5, p. 245-246) · CBR do subleito " + fm(fx.cbrSubleito, 1) + " % · Hm = " + fm(fx.H.Hm, 1) + " cm · H20 = " + fm(fx.H.H20, 1) + " cm · espessura total " + fm(fx.espessuraPavimentoCm, 0) + " cm.");
-      base.push("Camada granular executada em camadas compactadas de 10 a 20 cm; espessura construtiva mínima de 15 cm (IPR-719, p. 147).");
-    } else base.push("Estrutura-tipo como PREMISSA do projetista: sem dimensionamento por norma (NBR 15953, NBR 16416 e ABCP ET-27 fora da biblioteca de normas).");
-    base.push("Volumes e áreas do corredor da via; a massa de CBUQ é volume × densidade informada. Códigos SINAPI só por escolha do orçamentista.");
-    return [{ titulo: "NOTAS GERAIS", numerar: true, itens: base }, { titulo: "PENDÊNCIAS E AVISOS", numerar: false, itens: pend.length ? pend : ["Sem pendencias registradas."] }];
-  }
-
-  function gerar(d, opcoes) {
-    opcoes = opcoes || {}; d = d || {};
-    var avisos = [], A_ = Ar(), Pr = PR(), V = VS();
-    if (!A_ || !Pr || !Pr.carimboRA || !V) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js, js/acopranchas.js) ou das seções não carregado."] };
-    if (!d.tipo || !arr(d.tipo.camadas).length) return { ok: false, folhas: [], avisos: ["Sem camadas de pavimento: dimensione e aplique antes de gerar a prancha."] };
-    var formato = "A1", geo = Pr.geometria(formato, "paisagem", "RA"), E = A_.estilo(opcoes.padrao), Desenho = A_.Desenho;
-    var codigo = txt(opcoes.codigo).trim() || "PAVIMENTO", rev = (txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = txt(opcoes.data).trim() || hoje(), revNum = rev.replace(/^R/i, "") || "00";
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null;
-    var D = new Desenho(E, null), res = {};
-    try { res = folhaSecao({ D: D, E: E, geo: geo, d: d, avisos: avisos }) || {}; } catch (er) { avisos.push("Folha 01: " + (er && er.message ? er.message : er)); D.texto(geo.area.x + 10, geo.area.y + 20, "FALHA AO DESENHAR ESTA FOLHA: " + (er && er.message ? er.message : er), E.T.nota, { cor: VERMELHO }); }
-    var blocos = notas(d, { avisos: avisos });
-    var pr = Pr.normalizar({ id: "pavimento", nome: "Pavimento", formato: formato, orientacao: "paisagem", origem: "pavimento",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : txt(emp), responsavel: txt(opcoes.responsavel), registro: txt(opcoes.registro), titulo: txt(opcoes.tituloProfissional), obra: txt(opcoes.obra), proprietario: txt(opcoes.proprietario),
-                 contratante: txt(opcoes.contratante), local: txt(opcoes.local), codigo: codigo, data: data, revisoes: [[revNum, txt(opcoes.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO DO PAVIMENTO", data]] },
-      folhas: [{ id: "secao", n: 1, conteudo: "SEÇÃO-TIPO E CAMADAS DO PAVIMENTO", escala: res.escala || "INDICADA", numero: codigo + " " + rev }] });
-    var Fd = new Desenho(E, null), fl = pr.folhas[0], W = geo.papel.w, H = geo.papel.h, Mg = geo.moldura;
-    Fd.ret(Mg.x, Mg.y, Mg.w, Mg.h, "MET-MOLDURA");
-    if (!A_.colunaNotas(Fd, geo, blocos)) avisos.push("As notas não cabem na coluna da direita com a letra mínima do padrão: conferir.");
-    A_.carimbo(Fd, pr, fl, geo, empObj, opcoes.logo || null, "01/01");
-    var numero = codigo + "-PAV-01";
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + A_.FONTE + '" data-folha="secao" data-numero="' + esc(numero) + '">' +
-      "<title>" + esc(numero + " - SEÇÃO-TIPO E CAMADAS DO PAVIMENTO - " + rev) + "</title>" + '<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="#fff"/>' + '<g data-corpo="1">' + D.svg() + "</g>" + Fd.svg() + "</svg>";
-    if (/NaN|undefined/.test(svg)) avisos.push("Folha " + numero + ": há valor inválido (NaN/undefined) no desenho.");
-    return { ok: true, folhas: [{ id: "secao", rotulo: "01", numero: numero, titulo: "SEÇÃO-TIPO E CAMADAS DO PAVIMENTO", formato: formato, escala: res.escala || "INDICADA", svg: svg, caixas: D.tb.concat(Fd.tb), area: geo.area }], avisos: avisos };
-  }
-  var InfPavPranchas = { VERSAO: 1, gerar: gerar };
-  global.InfPavPranchas = InfPavPranchas;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfPavPranchas;
+/*RA:bc732125fa69b33af5e9b1a047527038:e35a788723df18956dfaf5364f2bc42c*/
+(function (a) {
+"use strict";
+function b(t, u) { if (a[t]) return a[t]; if (typeof require === "function") { try { return require(u); } catch (v) {} } return null; }
+function c() { return b("AcoPranchas", "./acopranchas.js"); }
+function d() { return b("Prancha", "./prancha.js"); }
+function e() { return b("InfViaSecao", "./infviasecao.js"); }
+function f(t) { return Array.isArray(t) ? t : []; }
+function g(t) { return t == null ? "" : String(t); }
+function h(t) { return typeof t === "number" && isFinite(t); }
+function i(t) { return h(t) ? String(Math.round(t * 1000) / 1000) : "NaN"; }
+function j(t) { return g(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function k(t, u) { return t != null && h(Number(t)) ? (Math.round(Number(t) * Math.pow(10, u)) / Math.pow(10, u)).toFixed(u).replace(".", ",") : "—"; }
+function l(t) { return ("0" + t).slice(-2); }
+function m() { var t = new Date(); return l(t.getDate()) + "/" + l(t.getMonth() + 1) + "/" + t.getFullYear(); }
+var n = "#c00000", o = [10, 20, 25, 40, 50, 75, 100, 125, 150, 200];
+function p(t) {
+var u = t.D, v = t.E, w = v.T, x = t.geo, y = t.d, z = x.area, A = e(), B = y.tipo, C = t.avisos;
+u.texto(z.x + 4, z.y + 8, "SEÇÃO-TIPO DO PAVIMENTO — " + g(y.nome).toUpperCase(), w.titulo, { peso: 0.3 });
+var D = A.normalizar(B), E = A.larguraPista(D.lado), F = A.larguraPista(D.ladoE);
+var G = A.perfil(D, { iE: 0.02, iD: 0.02, cotaEixo: 0, larguraE: F, larguraD: E }, {});
+if (!G || !G.ok) { C.push("Não consegui montar o perfil da seção-tipo."); return { escala: "—" }; }
+var H = G.offD - G.offE, I = -1e9, J = 1e9;
+G.pontos.forEach(function (sa) { if (sa.y > I) I = sa.y; if (sa.y < J) J = sa.y; }); G.formacao.forEach(function (sa) { if (sa.y < J) J = sa.y; });
+var K = z.x + 8, L = z.w - 16, M = z.y + 14, N = o[o.length - 1], O;
+for (O = 0; O < o.length; O++) if (H * 1000 / o[O] <= L - 30 && (I - J) * 1000 / o[O] <= z.h * 0.30) { N = o[O]; break; }
+var P = 1000 / N, Q = (I - J) * P + 38, R = K + L / 2 - (G.offE + G.offD) / 2 * P, S = M + 14 + I * P;
+function T(sa) { return R + sa * P; } function U(sa) { return S - sa * P; }
+u.ret(K, M, L, Q + 6, "MET-TABELA");
+u.texto(K + 4, M + 6, "SEÇÃO-TIPO — ESCALA 1:" + N, w.nota, { peso: 0.3 });
+u.poli(G.pontos.map(function (sa) { return [T(sa.off), U(sa.y)]; }), "MET-PRINCIPAL", false);
+var V = D.camadas, W = D.camadasCalcada, X = [];
+G.trechos.forEach(function (sa) {
+var ta = sa.camadas ? V : (sa.cls === "calcada" ? W : []), ua = 0, va;
+if (!ta.length) return;
+for (va = 0; va < ta.length; va++) {
+ua += ta[va].espessura; if (!(ta[va].espessura > 1e-9)) continue;
+u.linha(T(sa.off0), U(sa.y0 - ua), T(sa.off1), U(sa.y1 - ua), va === ta.length - 1 ? "MET-PRINCIPAL" : "MET-SECUNDARIO");
+}
+X.push(sa);
+});
+if (X.length) {
+var Y = X[0], Z = X[X.length - 1];
+u.linha(T(Y.off0), U(Y.y0), T(Y.off0), U(Y.yf0), "MET-PRINCIPAL"); u.linha(T(Z.off1), U(Z.y1), T(Z.off1), U(Z.yf1), "MET-PRINCIPAL");
+}
+u.linha(T(0), U(I) - 4, T(0), U(J) + 6, "MET-EIXO"); u.texto(T(0), U(I) - 6, "EIXO", w.nota * 0.8, { al: "C" });
+var _ = [], $ = {};
+G.trechos.forEach(function (sa) { [sa.off0, sa.off1].forEach(function (ta) { var ua = Math.round(ta * 1000); if (!$[ua]) { $[ua] = 1; _.push(ta); } }); });
+_.sort(function (sa, ta) { return sa - ta; });
+var aa = U(J) + 6;
+if (_.length > 1) u.cadeia(_.map(function (sa) { return [T(sa), aa]; }), 5, _.slice(1).map(function (sa, ta) { return k(sa - _[ta], 2); }), { h: w.cota });
+u.cota(T(G.offE), aa + 11, T(G.offD), aa + 11, 5, k(H, 2) + " m", { h: w.cota });
+var ba = [], ca = {};
+G.trechos.forEach(function (sa) { var ta = sa.lado + "|" + sa.el; if (ca[ta]) { ca[ta].o1 = sa.off1; return; } ca[ta] = { nome: sa.nome, o0: sa.off0, o1: sa.off1, cls: sa.cls }; ba.push(ca[ta]); });
+ba.forEach(function (sa) { if (sa.cls === "meio_fio") return; var ta = T((sa.o0 + sa.o1) / 2); u.textoLivre([ta, U(I) - 13], g(sa.nome.replace(/ — faixa.*/, "")).toUpperCase(), w.nota * 0.75, [K, M, K + L, M + Q + 6], { al: "C" }); });
+var da = z.x + 14, ea = M + Q + 26, fa = 1000 / 10, ga = B.camadas.filter(function (sa) { return sa.espessura > 1e-9; });
+var ha = 0; ga.forEach(function (sa) { ha += sa.espessura; });
+var ia = 5; if (ha * 1000 / ia > z.h * 0.40) ia = 10; if (ha * 1000 / ia > z.h * 0.40) ia = 20; fa = 1000 / ia;
+u.texto(da, ea - 2, "DETALHE DAS CAMADAS — ESCALA 1:" + ia, w.nota, { peso: 0.3 });
+var ja = ea + 8, ka = 60, la = ja;
+u.linha(da - 10, ja, da + ka + 10, ja, "MET-PRINCIPAL");
+ga.forEach(function (sa, ta) {
+var ua = sa.espessura * fa, va = ja; ja += ua;
+u.ret(da, va, ka, ua, "MET-PRINCIPAL");
+u.cota(da, va, da, ja, -9, k(sa.espessura * 100, sa.espessura * 100 % 1 ? 1 : 0) + " cm", { h: w.cota });
+u.textoLivre([da + ka + 5, va + ua / 2], (ta + 1) + ". " + g(sa.nome).toUpperCase() + " — " + g(sa.material), w.nota, [da + ka + 2, la - 3, z.x + z.w - 6, ja + 12], { al: "E", meio: true });
+});
+u.linha(da - 10, ja, da + ka + 10, ja, "MET-PRINCIPAL");
+u.texto(da + ka / 2, ja + 8, "SUBLEITO" + (y.flex && y.flex.cbrSubleito ? " — CBR " + k(y.flex.cbrSubleito, 1) + " %" : ""), w.nota, { al: "C" });
+u.cota(da + ka + 36, la, da + ka + 36, ja, 0, k(ha * 100, ha * 100 % 1 ? 1 : 0) + " cm", { h: w.cota });
+var ma = ea, na = z.x + z.w * 0.40, oa = [{ t: "CAMADA", w: 52 }, { t: "MATERIAL", w: 74 }, { t: "K", w: 12 }, { t: "ESP. (cm)", w: 20 }, { t: "ÁREA (m2)", w: 28 }, { t: "VOLUME (m3)", w: 28 }, { t: "MASSA (t)", w: 26 }];
+var pa = y.quadro, qa = y.flex ? y.flex.detalhe : [], ra = [];
+u.texto(na, ma - 2, "QUADRO DE CAMADAS" + (y.alvo ? " — " + g(y.alvo).toUpperCase() : ""), w.titulo * 0.8, { peso: 0.3 });
+B.camadas.forEach(function (sa) {
+var ta = pa ? f(pa.linhas).filter(function (va) { return va.id === sa.id; })[0] : null, ua = qa.filter(function (va) { return va.id === sa.id; })[0];
+ra.push([g(sa.nome).toUpperCase(), g(sa.material).toUpperCase(), ua ? k(ua.K, 2) : "—", k(sa.espessura * 100, 1), ta ? k(ta.areaM2, 1) : "—", ta ? k(ta.volumeM3, 2) : "—", ta && ta.betuminosa ? (ta.massaT != null ? k(ta.massaT, 1) : "PENDENTE") : "—"]);
+});
+f(B.camadasCalcada).forEach(function (sa) { var ta = pa ? f(pa.linhas).filter(function (ua) { return ua.id === sa.id; })[0] : null; ra.push([g(sa.nome).toUpperCase() + " (PASSEIO)", g(sa.material).toUpperCase(), "—", k(sa.espessura * 100, 1), "—", "—", "—"]); });
+u.tabela(na, ma + 6, oa, ra, { fs: w.nota * 0.85, fsc: w.nota * 0.85, hl: 5 });
+return { escala: "1:" + N + " (detalhe 1:" + ia + ")" };
+}
+function q(t, u) {
+var v = [], w = t.flex, x = t.trafego;
+f(u.avisos).forEach(function (z) { v.push({ t: z, cor: n }); });
+if (w) { f(w.pendencias).forEach(function (z) { v.push({ t: z, cor: n }); }); }
+if (t.alt) f(t.alt.pendencias).forEach(function (z) { v.push({ t: z, cor: n }); });
+if (t.quadro) f(t.quadro.pendencias).forEach(function (z) { v.push({ t: z, cor: n }); });
+var y = ["Medidas em metros, exceto as espessuras das camadas, em centímetros. Seção-tipo da via com o caimento normal; as camadas seguem a superfície (espessura vertical)."];
+if (t.metodo === "flexivel" && w && w.ok) {
+y.push("Pavimento flexível pelo método do DNER (DNIT IPR-719, 2006, p. 142-149): Ht = 77,67 · N^0,0482 · CBR^−0,598; K pela Tabela 31 (p. 146); revestimento mínimo pela Tabela 32 (p. 147); camadas pelas inequações da p. 148.");
+y.push("N = " + (x && x.N ? Number(x.N).toExponential(2).replace(".", ",") : "—") + " (eixo-padrão de 8,2 tf; DNIT IPR-723, 2006, 9.5, p. 245-246) · CBR do subleito " + k(w.cbrSubleito, 1) + " % · Hm = " + k(w.H.Hm, 1) + " cm · H20 = " + k(w.H.H20, 1) + " cm · espessura total " + k(w.espessuraPavimentoCm, 0) + " cm.");
+y.push("Camada granular executada em camadas compactadas de 10 a 20 cm; espessura construtiva mínima de 15 cm (IPR-719, p. 147).");
+} else y.push("Estrutura-tipo como PREMISSA do projetista: sem dimensionamento por norma (NBR 15953, NBR 16416 e ABCP ET-27 fora da biblioteca de normas).");
+y.push("Volumes e áreas do corredor da via; a massa de CBUQ é volume × densidade informada. Códigos SINAPI só por escolha do orçamentista.");
+return [{ titulo: "NOTAS GERAIS", numerar: true, itens: y }, { titulo: "PENDÊNCIAS E AVISOS", numerar: false, itens: v.length ? v : ["Sem pendencias registradas."] }];
+}
+function r(t, u) {
+u = u || {}; t = t || {};
+var v = [], w = c(), x = d(), y = e();
+if (!w || !x || !x.carimboRA || !y) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js, js/acopranchas.js) ou das seções não carregado."] };
+if (!t.tipo || !f(t.tipo.camadas).length) return { ok: false, folhas: [], avisos: ["Sem camadas de pavimento: dimensione e aplique antes de gerar a prancha."] };
+var z = "A1", A = x.geometria(z, "paisagem", "RA"), B = w.estilo(u.padrao), C = w.Desenho;
+var D = g(u.codigo).trim() || "PAVIMENTO", E = (g(u.revisao).trim() || "R00").toUpperCase(), F = g(u.data).trim() || m(), G = E.replace(/^R/i, "") || "00";
+var H = u.empresa, I = H && typeof H === "object" ? H : null;
+var J = new C(B, null), K = {};
+try { K = p({ D: J, E: B, geo: A, d: t, avisos: v }) || {}; } catch (U) { v.push("Folha 01: " + (U && U.message ? U.message : U)); J.texto(A.area.x + 10, A.area.y + 20, "FALHA AO DESENHAR ESTA FOLHA: " + (U && U.message ? U.message : U), B.T.nota, { cor: n }); }
+var L = q(t, { avisos: v });
+var M = x.normalizar({ id: "pavimento", nome: "Pavimento", formato: z, orientacao: "paisagem", origem: "pavimento",
+carimbo: { modelo: "RA", empresa: I ? "" : g(H), responsavel: g(u.responsavel), registro: g(u.registro), titulo: g(u.tituloProfissional), obra: g(u.obra), proprietario: g(u.proprietario),
+contratante: g(u.contratante), local: g(u.local), codigo: D, data: F, revisoes: [[G, g(u.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO DO PAVIMENTO", F]] },
+folhas: [{ id: "secao", n: 1, conteudo: "SEÇÃO-TIPO E CAMADAS DO PAVIMENTO", escala: K.escala || "INDICADA", numero: D + " " + E }] });
+var N = new C(B, null), O = M.folhas[0], P = A.papel.w, Q = A.papel.h, R = A.moldura;
+N.ret(R.x, R.y, R.w, R.h, "MET-MOLDURA");
+if (!w.colunaNotas(N, A, L)) v.push("As notas não cabem na coluna da direita com a letra mínima do padrão: conferir.");
+w.carimbo(N, M, O, A, I, u.logo || null, "01/01");
+var S = D + "-PAV-01";
+var T = '<svg xmlns="http://www.w3.org/2000/svg" width="' + i(P) + 'mm" height="' + i(Q) + 'mm" viewBox="0 0 ' + i(P) + " " + i(Q) + '" font-family="' + w.FONTE + '" data-folha="secao" data-numero="' + j(S) + '">' +
+"<title>" + j(S + " - SEÇÃO-TIPO E CAMADAS DO PAVIMENTO - " + E) + "</title>" + '<rect x="0" y="0" width="' + i(P) + '" height="' + i(Q) + '" fill="#fff"/>' + '<g data-corpo="1">' + J.svg() + "</g>" + N.svg() + "</svg>";
+if (/NaN|undefined/.test(T)) v.push("Folha " + S + ": há valor inválido (NaN/undefined) no desenho.");
+return { ok: true, folhas: [{ id: "secao", rotulo: "01", numero: S, titulo: "SEÇÃO-TIPO E CAMADAS DO PAVIMENTO", formato: z, escala: K.escala || "INDICADA", svg: T, caixas: J.tb.concat(N.tb), area: A.area }], avisos: v };
+}
+var s = { VERSAO: 1, gerar: r };
+a.InfPavPranchas = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

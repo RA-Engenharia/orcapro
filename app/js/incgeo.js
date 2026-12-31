@@ -1,170 +1,143 @@
-/* =====================================================================
- * incgeo.js — a REDE DE CAMINHAMENTO de um pavimento (21/10/2026). Motor PURO, ES5, Node-testável.
- *
- * Para medir "distância de caminhamento" (IT 08 Tabela 5), "distância a percorrer até o extintor" (IT 16 4.11: percurso real) e
- * "ponto da rota a mais de 15 m da placa / da luminária" (IT 15 6.1.3 b; IT 13 5.4), o pavimento vira uma MALHA de células:
- *   - célula LIVRE = o centro cai dentro de um ambiente delimitado do pavimento, ou na passagem de uma porta;
- *   - a ligação entre duas células é CORTADA quando o segmento entre os centros cruza o eixo de uma parede (fora do vão das portas)
- *     — a parede de 0,10 m não "vaza" mesmo com célula de 0,20 m;
- *   - Dijkstra com 16 direções (passos retos, diagonais e "de cavalo"): a malha mede até ~5 % A MAIS que a geodésica real
- *     (lado seguro para reprovar distância; dito na tela).
- * Janela não é passagem. Ambiente não delimitado não entra (o auditor avisa).
- *
- *   IncGeo.rede(L, pav, { h }) → R { pav, h, nx, nz, x0, z0, livre[], lista[], amb[] (id do ambiente da célula), portas[] }
- *   IncGeo.distancias(R, pontos[[x,z]], limite) → Float64Array (multi-fonte)   ·   IncGeo.celula(R, p) → { i, d } | null
- *   IncGeo.centro(R, i) → [x, z]   ·   IncGeo.caminho(R, dist, i) → [[x,z]…] (volta pelo gradiente até a fonte)
- * L = EsqAuto.leitura(estado, avaliarFam) (paredes, ambientes com trechos, vãos).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function eixoU(r) { return [Math.cos(r), -Math.sin(r)]; }
-  function eixoN(r) { return [Math.sin(r), Math.cos(r)]; }
-  function ptParede(w, t, s) { var u = eixoU(w.rotY), n = eixoN(w.rotY); return [w.cx + u[0] * t + n[0] * s, w.cz + u[1] * t + n[1] * s]; }
-  function dentro(p, P) {
-    var c = false;
-    for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
-      var a = P[i], b = P[j];
-      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1] + 1e-15) + a[0]) c = !c;
-    }
-    return c;
-  }
-  function cruza(a, b, c, d) {
-    function o(p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); }
-    var d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
-    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
-  }
-  var VIZ = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [-1, 2], [1, -2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
-  var PASSO = 0.20;          /* critério RA: célula de 0,20 m (a parede corta pela linha do eixo, não pela célula) */
-  var MAX_CEL = 60000;       /* teto de células (tempo de cálculo): acima disso o passo cresce */
-
-  /* os vãos de PORTA da parede (passagem): [t0, t1] no eixo da parede */
-  function vaosPorta(L, w) { return arr(L.vaos).filter(function (v) { return v.parede === w.id && v.tipo === "porta"; }).map(function (v) { return [v.t - v.largura / 2, v.t + v.largura / 2, v]; }); }
-
-  function rede(L, pav, o) {
-    o = o || {};
-    var ambs = arr(L.ambientes).filter(function (a) { return a.pav === pav && arr(a.pts).length >= 3; });
-    var walls = arr(L.paredes).filter(function (w) { return w.pav === pav; });
-    if (!ambs.length) return null;
-    var minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-    ambs.forEach(function (a) { a.pts.forEach(function (p) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); minz = Math.min(minz, p[1]); maxz = Math.max(maxz, p[1]); }); });
-    minx -= 0.5; minz -= 0.5; maxx += 0.5; maxz += 0.5;
-    var h = num(o.h, PASSO), area = (maxx - minx) * (maxz - minz);
-    if (area / (h * h) > MAX_CEL) h = Math.sqrt(area / MAX_CEL);
-    var nx = Math.max(1, Math.ceil((maxx - minx) / h)), nz = Math.max(1, Math.ceil((maxz - minz) / h));
-    /* segmentos que BLOQUEIAM: o eixo de cada parede menos os vãos de porta; e as PASSAGENS das portas (retângulo do vão na espessura) */
-    var segs = [], portas = [];
-    walls.forEach(function (w) {
-      var c2 = num(w.comprimento, 0) / 2, ab = vaosPorta(L, w).sort(function (x, y) { return x[0] - y[0]; }), t = -c2;
-      ab.forEach(function (q) {
-        if (q[0] > t + 1e-6) segs.push([ptParede(w, t, 0), ptParede(w, Math.min(q[0], c2), 0), w.id]);
-        t = Math.max(t, q[1]);
-        var e = num(w.espessura, 0.15) / 2 + 0.12;
-        portas.push({ id: q[2].id, parede: w.id, t: q[2].t, largura: q[2].largura, pts: [ptParede(w, q[0], -e), ptParede(w, q[1], -e), ptParede(w, q[1], e), ptParede(w, q[0], e)], v: q[2], w: w });
-      });
-      if (t < c2 - 1e-6) segs.push([ptParede(w, t, 0), ptParede(w, c2, 0), w.id]);
-    });
-    /* índice dos segmentos por faixa de 2 m (a ligação só testa os segmentos perto) */
-    var B = 2, idx = {};
-    function chaveB(ix, iz) { return ix + ":" + iz; }
-    segs.forEach(function (s, k) {
-      var x0 = Math.floor((Math.min(s[0][0], s[1][0]) - minx) / B), x1 = Math.floor((Math.max(s[0][0], s[1][0]) - minx) / B);
-      var z0 = Math.floor((Math.min(s[0][1], s[1][1]) - minz) / B), z1 = Math.floor((Math.max(s[0][1], s[1][1]) - minz) / B);
-      for (var ix = x0; ix <= x1; ix++) for (var iz = z0; iz <= z1; iz++) { var ch = chaveB(ix, iz); (idx[ch] = idx[ch] || []).push(k); }
-    });
-    var livre = new Array(nx * nz), amb = new Array(nx * nz), lista = [];
-    for (var iz = 0; iz < nz; iz++) for (var ix = 0; ix < nx; ix++) {
-      var i = iz * nx + ix, c = [minx + (ix + 0.5) * h, minz + (iz + 0.5) * h], a = null, k;
-      for (k = 0; k < ambs.length; k++) if (dentro(c, ambs[k].pts)) { a = ambs[k].id; break; }
-      var ok = a != null;
-      if (!ok) for (k = 0; k < portas.length; k++) if (dentro(c, portas[k].pts)) { ok = true; a = "porta:" + portas[k].id; break; }
-      livre[i] = ok; amb[i] = a; if (ok) lista.push(i);
-    }
-    var R = { pav: pav, h: h, nx: nx, nz: nz, x0: minx, z0: minz, livre: livre, lista: lista, amb: amb, portas: portas, segs: segs, idx: idx, B: B };
-    return R;
-  }
-  function centro(R, i) { var ix = i % R.nx, iz = (i - ix) / R.nx; return [R.x0 + (ix + 0.5) * R.h, R.z0 + (iz + 0.5) * R.h]; }
-  function bloqueado(R, a, b) {
-    var seen = {}, x0 = Math.floor((Math.min(a[0], b[0]) - R.x0) / R.B), x1 = Math.floor((Math.max(a[0], b[0]) - R.x0) / R.B);
-    var z0 = Math.floor((Math.min(a[1], b[1]) - R.z0) / R.B), z1 = Math.floor((Math.max(a[1], b[1]) - R.z0) / R.B);
-    for (var ix = x0; ix <= x1; ix++) for (var iz = z0; iz <= z1; iz++) {
-      var L = R.idx[ix + ":" + iz]; if (!L) continue;
-      for (var k = 0; k < L.length; k++) { var s = R.segs[L[k]]; if (seen[L[k]]) continue; seen[L[k]] = 1; if (cruza(a, b, s[0], s[1])) return true; }
-    }
-    return false;
-  }
-  function adj(R) {
-    if (R.adj) return R.adj;
-    var A = {};
-    R.lista.forEach(function (i) {
-      var ix = i % R.nx, iz = (i - ix) / R.nx, c = centro(R, i), l = [];
-      for (var k = 0; k < VIZ.length; k++) {
-        var jx = ix + VIZ[k][0], jz = iz + VIZ[k][1]; if (jx < 0 || jz < 0 || jx >= R.nx || jz >= R.nz) continue;
-        var j = jz * R.nx + jx; if (!R.livre[j]) continue;
-        /* passo longo: a célula do meio (arredondada) também tem de ser livre */
-        if (Math.abs(VIZ[k][0]) + Math.abs(VIZ[k][1]) > 2) { var mx = ix + Math.round(VIZ[k][0] / 2), mz = iz + Math.round(VIZ[k][1] / 2); if (!R.livre[mz * R.nx + mx]) continue; }
-        if (Math.abs(VIZ[k][0]) === 1 && Math.abs(VIZ[k][1]) === 1 && (!R.livre[iz * R.nx + jx] || !R.livre[jz * R.nx + ix])) continue;
-        var cj = centro(R, j);
-        if (bloqueado(R, c, cj)) continue;
-        l.push(j, R.h * Math.sqrt(VIZ[k][0] * VIZ[k][0] + VIZ[k][1] * VIZ[k][1]));
-      }
-      A[i] = l;
-    });
-    R.adj = A;
-    return A;
-  }
-  /* a célula livre mais próxima do ponto que o ponto "enxerga" (sem parede no meio) */
-  function celula(R, p, raioMax) {
-    var best = -1, d0 = Infinity, rm = num(raioMax, 1.0), ix0 = Math.floor((p[0] - R.x0) / R.h), iz0 = Math.floor((p[1] - R.z0) / R.h), r = Math.ceil(rm / R.h) + 1;
-    for (var iz = Math.max(0, iz0 - r); iz <= Math.min(R.nz - 1, iz0 + r); iz++) for (var ix = Math.max(0, ix0 - r); ix <= Math.min(R.nx - 1, ix0 + r); ix++) {
-      var i = iz * R.nx + ix; if (!R.livre[i]) continue;
-      var c = centro(R, i), d = Math.sqrt((c[0] - p[0]) * (c[0] - p[0]) + (c[1] - p[1]) * (c[1] - p[1]));
-      if (d < d0 - 1e-12 && d <= rm && !bloqueado(R, p, c)) { d0 = d; best = i; }
-    }
-    return best < 0 ? null : { i: best, d: d0 };
-  }
-  /* Dijkstra multi-fonte (heap binário). pontos = [[x,z], …] ou [{ i, d }]; limite: não expande além */
-  function distancias(R, pontos, limite) {
-    var N = R.nx * R.nz, dist = new Float64Array(N), A = adj(R), lim = limite == null ? Infinity : limite, i;
-    for (i = 0; i < N; i++) dist[i] = Infinity;
-    var hd = [], hv = [];
-    function push(v, d) { hd.push(d); hv.push(v); var k = hd.length - 1; while (k > 0) { var pa = (k - 1) >> 1; if (hd[pa] <= hd[k]) break; var t = hd[pa]; hd[pa] = hd[k]; hd[k] = t; t = hv[pa]; hv[pa] = hv[k]; hv[k] = t; k = pa; } }
-    function pop() { var lastD = hd.pop(), lastV = hv.pop(); if (hd.length) { hd[0] = lastD; hv[0] = lastV; var k = 0, n = hd.length; for (;;) { var l = 2 * k + 1, r = l + 1, m = k; if (l < n && hd[l] < hd[m]) m = l; if (r < n && hd[r] < hd[m]) m = r; if (m === k) break; var t = hd[m]; hd[m] = hd[k]; hd[k] = t; t = hv[m]; hv[m] = hv[k]; hv[k] = t; k = m; } } }
-    arr(pontos).forEach(function (p) {
-      var c = p && p.i != null ? p : celula(R, p);
-      if (!c) return;
-      if (c.d < dist[c.i]) { dist[c.i] = c.d; push(c.i, c.d); }
-    });
-    while (hd.length) {
-      var d = hd[0], v = hv[0]; pop();
-      if (d > dist[v] || d > lim) continue;
-      var l = A[v] || [];
-      for (var k = 0; k < l.length; k += 2) { var u = l[k], nd = d + l[k + 1]; if (nd < dist[u]) { dist[u] = nd; if (nd <= lim) push(u, nd); } }
-    }
-    return dist;
-  }
-  /* o caminho da célula i até a fonte (desce pelo gradiente) — para "Mostrar no 3D" e para a seta da placa */
-  function caminho(R, dist, i, maxPassos) {
-    var A = adj(R), out = [centro(R, i)], cur = i, n = 0, lim = maxPassos || 4000;
-    while (n++ < lim && dist[cur] > R.h * 0.75) {
-      var l = A[cur] || [], best = -1, bd = dist[cur];
-      for (var k = 0; k < l.length; k += 2) if (dist[l[k]] < bd - 1e-9) { bd = dist[l[k]]; best = l[k]; }
-      if (best < 0) break;
-      cur = best; out.push(centro(R, cur));
-    }
-    return out;
-  }
-  /* a célula mais longe (finita) entre as do filtro */
-  function maisLonge(R, dist, filtro) {
-    var best = -1, bd = -1;
-    R.lista.forEach(function (i) { if (filtro && !filtro(i)) return; var d = dist[i]; if (isFinite(d) && d > bd) { bd = d; best = i; } });
-    return best < 0 ? null : { i: best, d: bd, p: centro(R, best), amb: R.amb[best] };
-  }
-  function semCaminho(R, dist, filtro) { return R.lista.filter(function (i) { return (!filtro || filtro(i)) && !isFinite(dist[i]); }); }
-
-  var IncGeo = { rede: rede, distancias: distancias, celula: celula, centro: centro, caminho: caminho, maisLonge: maisLonge, semCaminho: semCaminho, bloqueado: bloqueado,
-    ptParede: ptParede, eixoU: eixoU, eixoN: eixoN, dentro: dentro, PASSO: PASSO };
-  global.IncGeo = IncGeo;
-  if (typeof module !== "undefined" && module.exports) module.exports = IncGeo;
+/*RA:c383ae9d9c0f0e29e869bdd702ff62f5:df7a7eb051e5db2bbcdc74ff5188625c*/
+(function (a) {
+"use strict";
+function b(w) { return Array.isArray(w) ? w : []; }
+function c(w, x) { var y = Number(w); return w != null && w !== "" && isFinite(y) ? y : x; }
+function d(w) { return [Math.cos(w), -Math.sin(w)]; }
+function e(w) { return [Math.sin(w), Math.cos(w)]; }
+function f(w, x, y) { var z = d(w.rotY), A = e(w.rotY); return [w.cx + z[0] * x + A[0] * y, w.cz + z[1] * x + A[1] * y]; }
+function g(w, x) {
+var y = false;
+for (var z = 0, A = x.length - 1; z < x.length; A = z++) {
+var B = x[z], C = x[A];
+if ((B[1] > w[1]) !== (C[1] > w[1]) && w[0] < (C[0] - B[0]) * (w[1] - B[1]) / (C[1] - B[1] + 1e-15) + B[0]) y = !y;
+}
+return y;
+}
+function h(w, x, y, z) {
+function A(F, G, H) { return (G[0] - F[0]) * (H[1] - F[1]) - (G[1] - F[1]) * (H[0] - F[0]); }
+var B = A(w, x, y), C = A(w, x, z), D = A(y, z, w), E = A(y, z, x);
+return ((B > 0 && C < 0) || (B < 0 && C > 0)) && ((D > 0 && E < 0) || (D < 0 && E > 0));
+}
+var i = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [-1, 2], [1, -2], [-1, -2], [2, 1], [2, -1], [-2, 1], [-2, -1]];
+var j = 0.20;
+var k = 60000;
+function l(w, x) { return b(w.vaos).filter(function (y) { return y.parede === x.id && y.tipo === "porta"; }).map(function (y) { return [y.t - y.largura / 2, y.t + y.largura / 2, y]; }); }
+function m(w, x, y) {
+y = y || {};
+var z = b(w.ambientes).filter(function (Z) { return Z.pav === x && b(Z.pts).length >= 3; });
+var A = b(w.paredes).filter(function (Z) { return Z.pav === x; });
+if (!z.length) return null;
+var B = Infinity, C = -Infinity, D = Infinity, E = -Infinity;
+z.forEach(function (Z) { Z.pts.forEach(function (_) { B = Math.min(B, _[0]); C = Math.max(C, _[0]); D = Math.min(D, _[1]); E = Math.max(E, _[1]); }); });
+B -= 0.5; D -= 0.5; C += 0.5; E += 0.5;
+var F = c(y.h, j), G = (C - B) * (E - D);
+if (G / (F * F) > k) F = Math.sqrt(G / k);
+var H = Math.max(1, Math.ceil((C - B) / F)), I = Math.max(1, Math.ceil((E - D) / F));
+var J = [], K = [];
+A.forEach(function (Z) {
+var _ = c(Z.comprimento, 0) / 2, $ = l(w, Z).sort(function (ba, ca) { return ba[0] - ca[0]; }), aa = -_;
+$.forEach(function (ba) {
+if (ba[0] > aa + 1e-6) J.push([f(Z, aa, 0), f(Z, Math.min(ba[0], _), 0), Z.id]);
+aa = Math.max(aa, ba[1]);
+var ca = c(Z.espessura, 0.15) / 2 + 0.12;
+K.push({ id: ba[2].id, parede: Z.id, t: ba[2].t, largura: ba[2].largura, pts: [f(Z, ba[0], -ca), f(Z, ba[1], -ca), f(Z, ba[1], ca), f(Z, ba[0], ca)], v: ba[2], w: Z });
+});
+if (aa < _ - 1e-6) J.push([f(Z, aa, 0), f(Z, _, 0), Z.id]);
+});
+var L = 2, M = {};
+function N(Z, _) { return Z + ":" + _; }
+J.forEach(function (Z, _) {
+var $ = Math.floor((Math.min(Z[0][0], Z[1][0]) - B) / L), aa = Math.floor((Math.max(Z[0][0], Z[1][0]) - B) / L);
+var ba = Math.floor((Math.min(Z[0][1], Z[1][1]) - D) / L), ca = Math.floor((Math.max(Z[0][1], Z[1][1]) - D) / L);
+for (var da = $; da <= aa; da++) for (var ea = ba; ea <= ca; ea++) { var fa = N(da, ea); (M[fa] = M[fa] || []).push(_); }
+});
+var O = new Array(H * I), P = new Array(H * I), Q = [];
+for (var R = 0; R < I; R++) for (var S = 0; S < H; S++) {
+var T = R * H + S, U = [B + (S + 0.5) * F, D + (R + 0.5) * F], V = null, W;
+for (W = 0; W < z.length; W++) if (g(U, z[W].pts)) { V = z[W].id; break; }
+var X = V != null;
+if (!X) for (W = 0; W < K.length; W++) if (g(U, K[W].pts)) { X = true; V = "porta:" + K[W].id; break; }
+O[T] = X; P[T] = V; if (X) Q.push(T);
+}
+var Y = { pav: x, h: F, nx: H, nz: I, x0: B, z0: D, livre: O, lista: Q, amb: P, portas: K, segs: J, idx: M, B: L };
+return Y;
+}
+function n(w, x) { var y = x % w.nx, z = (x - y) / w.nx; return [w.x0 + (y + 0.5) * w.h, w.z0 + (z + 0.5) * w.h]; }
+function o(w, x, y) {
+var z = {}, A = Math.floor((Math.min(x[0], y[0]) - w.x0) / w.B), B = Math.floor((Math.max(x[0], y[0]) - w.x0) / w.B);
+var C = Math.floor((Math.min(x[1], y[1]) - w.z0) / w.B), D = Math.floor((Math.max(x[1], y[1]) - w.z0) / w.B);
+for (var E = A; E <= B; E++) for (var F = C; F <= D; F++) {
+var G = w.idx[E + ":" + F]; if (!G) continue;
+for (var H = 0; H < G.length; H++) { var I = w.segs[G[H]]; if (z[G[H]]) continue; z[G[H]] = 1; if (h(x, y, I[0], I[1])) return true; }
+}
+return false;
+}
+function p(w) {
+if (w.adj) return w.adj;
+var x = {};
+w.lista.forEach(function (y) {
+var z = y % w.nx, A = (y - z) / w.nx, B = n(w, y), C = [];
+for (var D = 0; D < i.length; D++) {
+var E = z + i[D][0], F = A + i[D][1]; if (E < 0 || F < 0 || E >= w.nx || F >= w.nz) continue;
+var G = F * w.nx + E; if (!w.livre[G]) continue;
+if (Math.abs(i[D][0]) + Math.abs(i[D][1]) > 2) { var H = z + Math.round(i[D][0] / 2), I = A + Math.round(i[D][1] / 2); if (!w.livre[I * w.nx + H]) continue; }
+if (Math.abs(i[D][0]) === 1 && Math.abs(i[D][1]) === 1 && (!w.livre[A * w.nx + E] || !w.livre[F * w.nx + z])) continue;
+var J = n(w, G);
+if (o(w, B, J)) continue;
+C.push(G, w.h * Math.sqrt(i[D][0] * i[D][0] + i[D][1] * i[D][1]));
+}
+x[y] = C;
+});
+w.adj = x;
+return x;
+}
+function q(w, x, y) {
+var z = -1, A = Infinity, B = c(y, 1.0), C = Math.floor((x[0] - w.x0) / w.h), D = Math.floor((x[1] - w.z0) / w.h), E = Math.ceil(B / w.h) + 1;
+for (var F = Math.max(0, D - E); F <= Math.min(w.nz - 1, D + E); F++) for (var G = Math.max(0, C - E); G <= Math.min(w.nx - 1, C + E); G++) {
+var H = F * w.nx + G; if (!w.livre[H]) continue;
+var I = n(w, H), J = Math.sqrt((I[0] - x[0]) * (I[0] - x[0]) + (I[1] - x[1]) * (I[1] - x[1]));
+if (J < A - 1e-12 && J <= B && !o(w, x, I)) { A = J; z = H; }
+}
+return z < 0 ? null : { i: z, d: A };
+}
+function r(w, x, y) {
+var z = w.nx * w.nz, A = new Float64Array(z), B = p(w), C = y == null ? Infinity : y, D;
+for (D = 0; D < z; D++) A[D] = Infinity;
+var E = [], F = [];
+function G(O, P) { E.push(P); F.push(O); var Q = E.length - 1; while (Q > 0) { var R = (Q - 1) >> 1; if (E[R] <= E[Q]) break; var S = E[R]; E[R] = E[Q]; E[Q] = S; S = F[R]; F[R] = F[Q]; F[Q] = S; Q = R; } }
+function H() { var O = E.pop(), P = F.pop(); if (E.length) { E[0] = O; F[0] = P; var Q = 0, R = E.length; for (;;) { var S = 2 * Q + 1, T = S + 1, U = Q; if (S < R && E[S] < E[U]) U = S; if (T < R && E[T] < E[U]) U = T; if (U === Q) break; var V = E[U]; E[U] = E[Q]; E[Q] = V; V = F[U]; F[U] = F[Q]; F[Q] = V; Q = U; } } }
+b(x).forEach(function (O) {
+var P = O && O.i != null ? O : q(w, O);
+if (!P) return;
+if (P.d < A[P.i]) { A[P.i] = P.d; G(P.i, P.d); }
+});
+while (E.length) {
+var I = E[0], J = F[0]; H();
+if (I > A[J] || I > C) continue;
+var K = B[J] || [];
+for (var L = 0; L < K.length; L += 2) { var M = K[L], N = I + K[L + 1]; if (N < A[M]) { A[M] = N; if (N <= C) G(M, N); } }
+}
+return A;
+}
+function s(w, x, y, z) {
+var A = p(w), B = [n(w, y)], C = y, D = 0, E = z || 4000;
+while (D++ < E && x[C] > w.h * 0.75) {
+var F = A[C] || [], G = -1, H = x[C];
+for (var I = 0; I < F.length; I += 2) if (x[F[I]] < H - 1e-9) { H = x[F[I]]; G = F[I]; }
+if (G < 0) break;
+C = G; B.push(n(w, C));
+}
+return B;
+}
+function t(w, x, y) {
+var z = -1, A = -1;
+w.lista.forEach(function (B) { if (y && !y(B)) return; var C = x[B]; if (isFinite(C) && C > A) { A = C; z = B; } });
+return z < 0 ? null : { i: z, d: A, p: n(w, z), amb: w.amb[z] };
+}
+function u(w, x, y) { return w.lista.filter(function (z) { return (!y || y(z)) && !isFinite(x[z]); }); }
+var v = { rede: m, distancias: r, celula: q, centro: n, caminho: s, maisLonge: t, semCaminho: u, bloqueado: o,
+ptParede: f, eixoU: d, eixoN: e, dentro: g, PASSO: j };
+a.IncGeo = v;
+if (typeof module !== "undefined" && module.exports) module.exports = v;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

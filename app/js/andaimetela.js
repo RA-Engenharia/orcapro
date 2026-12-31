@@ -1,659 +1,538 @@
-/* =====================================================================
- * andaimetela.js — A LÓGICA PURA DA TELA DO ANDAIME (E5, 27/10/2026). Motor puro, ES5, sem DOM, Node-testável.
- * A fiação (cliques, 3D, painel) mora em js/andaimeui.js; TUDO que se pode provar sem navegador mora aqui:
- *
- *   · a SESSÃO de traçado (cliques, Backspace, lado por Tab, altura digitada, Enter) e a PRÉVIA ao vivo: o andaime
- *     montado pelo mesmo Andaime.montar do resultado final, em arame, subindo até a altura (níveis desenhados);
- *   · o resultado final (Montar inteligente ligado por padrão) com a lista de MUDANÇAS e o DESFAZER de cada uma;
- *   · as pendências do RT (V0, categoria, tela, faceAte, sigmaSolo, capacidade da ancoragem) e como entram no par;
- *   · a pintura da simulação (verde / amarelo / vermelho / cinza) e as primitivas que o 3D desenha;
- *   · a CÓPIA do componente: duplicar zera a aprovação (rascunho) — andaime copiado não herda o cartão verde.
- *
- * ⚠ REGRAS QUE NÃO PODEM SER "SIMPLIFICADAS":
- *   1. A prévia usa Andaime.validar/montar — o mesmo motor da criação. Nunca um segundo cálculo de geometria.
- *   2. Nada é aplicado em silêncio: cada mudança do Montar inteligente aparece na lista e tem desfazer próprio.
- *   3. Cópia do componente = rascunho. O cartão verde é do andaime INSPECIONADO; a cópia é outro andaime (NR-18 18.12.4).
- *   4. Estado "nao_verificado" é CINZA, nunca verde: dado faltando não é aprovação.
- *   5. Os parâmetros do cálculo (V0, categoria…) moram DENTRO do par (par.calc): mudar um deles muda o hash e cancela
- *      a liberação — o cálculo que a liberação pressupõe deixou de valer.
- *   6. (M4-A, 27/10/2026) MULTIDIRECIONAL: a sessão leva `sistema`/`linha`; a prévia, o resultado e o Montar inteligente são os MESMOS
- *      (Andaime.validar/montar/montarInteligente despacham por par.sistema). As pendências do RT do multi são lidas de forma GENÉRICA
- *      (calc.pendenciasRT da frente de cálculo; sem ela, a tabela de reserva PENDENCIAS_RT_MULTI daqui) — sem lista fixa na tela.
- * Teste: node tools/test-andaimeui.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function AN() { return dep("Andaime", "./andaime.js"); }
-  function AC() { return dep("AndaimeCalc", "./andaimecalc.js"); }
-  function AD() { return dep("AndaimeDocs", "./andaimedocs.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function r3(v) { return Math.round(v * 1e3) / 1e3; }
-  function brf(v, c) { c = c == null ? 2 : c; if (v == null || !isFinite(v)) return "—"; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function hyp(a, b) { return Math.sqrt(a * a + b * b); }
-
-  var LADOS = { polilinha: ["esquerda", "direita"], contorno: ["fora", "dentro"] };
-  var ROT_LADO = { esquerda: "à esquerda do traçado", direita: "à direita do traçado", fora: "por fora do contorno", dentro: "por dentro do contorno" };
-  var ALTURA_MIN = 0.5, ALTURA_MAX = 60;      /* Andaime.validar: "Altura do piso de trabalho de 0,5 a 60 m" */
-  var TRECHO_MIN = 0.30;                       /* Andaime.validar: trecho de menos de 0,30 m é "dois pontos quase no mesmo lugar" */
-  var DEDUP = 0.05;                            /* dois cliques a menos de 5 cm contam como um */
-  var VEL_SUBIDA = 6;                          /* m/s da animação de subida (só efeito visual: o resultado não depende dela) */
-
-  /* ================================================================ SESSÃO DE TRAÇADO */
-  /* modo: "polilinha" (face a trabalhar: cliques e Enter) ou "contorno" (fechado, em volta de equipamento) */
-  function novo(opc) {
-    opc = opc || {}; var modo = opc.modo === "contorno" ? "contorno" : "polilinha";
-    var lado = opc.lado && LADOS[modo].indexOf(opc.lado) >= 0 ? opc.lado : LADOS[modo][0];
-    var h = num(opc.altura, 4), multi = opc.sistema === "multidirecional";
-    return { sistema: multi ? "multidirecional" : "tuboroll", linha: multi ? (opc.linha === "estribo" ? "estribo" : "roseta") : null, modo: modo, pts: [], lado: lado, altura: h, inteligente: opc.inteligente !== false, par: clone(opc.par || {}), hVis: 0, y0: num(opc.y0, 0), fechada: false, vento: clone(opc.vento || {}) };
-  }
-  function nMin(s) { return s.modo === "contorno" ? 3 : 2; }
-  /* o clique: ignora o duplicado (< 5 cm do anterior); devolve true se entrou */
-  function clicar(s, p) {
-    if (!s || !p) return false;
-    var u = s.pts[s.pts.length - 1];
-    if (u && hyp(p[0] - u[0], p[2] - u[2]) < DEDUP) return false;
-    if (!s.pts.length) s.y0 = num(p[1], s.y0);
-    s.pts.push([num(p[0], 0), num(p[1], s.y0), num(p[2], 0)]); s.hVis = 0; return true;
-  }
-  function voltar(s) { if (!s || !s.pts.length) return false; s.pts.pop(); s.hVis = 0; return true; }
-  function alternarLado(s) { var L = LADOS[s.modo], i = L.indexOf(s.lado); s.lado = L[(i + 1) % L.length]; return s.lado; }
-  /* altura digitada: devolve o texto do erro (ou null). Só muda o que é válido (0,5 a 60 m, a mesma régua do Andaime.validar). */
-  function setAltura(s, v) {
-    var h = num(v, NaN);
-    if (!isFinite(h)) return "Altura inválida: digite um número em metros (ex.: 4 ou 4,5).";
-    if (!(h >= ALTURA_MIN && h <= ALTURA_MAX)) return "Altura do piso de trabalho de " + brf(ALTURA_MIN, 1) + " a " + ALTURA_MAX + " m.";
-    s.altura = h; s.hVis = 0; return null;
-  }
-  /* "tuboroll" | "multi-roseta" | "multi-estribo" (o rótulo do seletor) — a prévia refaz o andaime com o outro motor */
-  function setSistema(s, v) {
-    if (!s) return false;
-    if (v === "multi-roseta" || v === "multi-estribo") { s.sistema = "multidirecional"; s.linha = v === "multi-estribo" ? "estribo" : "roseta"; }
-    else { s.sistema = "tuboroll"; s.linha = null; }
-    s.hVis = 0; return true;
-  }
-  function sistemaDe(x) { return x && String(x.sistema) === "multidirecional" ? (String(x.linha) === "estribo" ? "multi-estribo" : "multi-roseta") : "tuboroll"; }
-  var ROT_SISTEMA = { "tuboroll": "Tubo-roll", "multi-roseta": "Multidirecional (roseta)", "multi-estribo": "Multidirecional (estribo)" };
-  function podeFechar(s) { return !!s && s.pts.length >= nMin(s); }
-  function cancelar(s) { if (!s) return false; s.pts.length = 0; s.hVis = 0; return true; }   /* length = 0 (e não pts = []): o editor guarda a MESMA lista */
-
-  /* os pontos do trecho: os clicados + o cursor (se andou além da deduplicação) */
-  function pontosComCursor(s, cursor) {
-    var pts = s.pts.slice();
-    if (cursor) { var u = pts[pts.length - 1]; if (!u || hyp(cursor[0] - u[0], cursor[2] - u[2]) >= DEDUP) pts.push([cursor[0], cursor[1] == null ? s.y0 : cursor[1], cursor[2]]); }
-    return pts;
-  }
-  function caminhoTxt(pts) { var a = pts[0]; return pts.map(function (q) { return r3(q[0] - a[0]) + " " + r3(q[2] - a[2]); }).join("; "); }
-  /* o par do Andaime para estes pontos: origem = o 1º ponto, giro 0, o campo NÃO usado vai vazio (DUVIDAS 21: o contorno antigo
-     "voltava" quando se usava a polilinha depois dele) */
-  function parDe(s, pts) {
-    var base = clone(s.par || {}), a = pts[0];
-    base.x0 = r3(a[0]); base.y0 = r3(num(a[1], s.y0)); base.z0 = r3(a[2]); base.giro = 0; base.altura = s.altura; base.lado = s.lado;
-    if (s.sistema === "multidirecional") { base.sistema = "multidirecional"; base.linha = s.linha === "estribo" ? "estribo" : "roseta"; }   /* tubo-roll: nenhuma chave nova no par (o hash dele não muda) */
-    if (s.modo === "contorno") { base.contorno = caminhoTxt(pts); base.caminho = ""; base.fechado = true; }
-    else { base.caminho = caminhoTxt(pts); base.contorno = ""; base.fechado = false; }
-    return base;
-  }
-
-  /* ================================================================ PRÉVIA
-   * { ok, esperando, motivo, par, modelo, medidas, texto:{t,s,cls}, falta:{trecho,altura}, segs, hTopo } */
-  var _cache = { k: null, v: null };
-  function previa(s, cursor) {
-    var An = AN(); var pts = pontosComCursor(s, cursor), n = nMin(s);
-    if (!An) return { ok: false, motivo: "O módulo do andaime (js/andaime.js) não carregou.", texto: { t: "Andaime indisponível", s: "js/andaime.js não carregou", cls: "falta" } };
-    if (!s.pts.length) return { ok: false, esperando: true, texto: { t: s.modo === "contorno" ? "Clique o 1º canto do contorno em volta do equipamento" : "Clique o começo da face a trabalhar", s: "Altura " + brf(s.altura, 2) + " m · andaime " + ROT_LADO[s.lado] + " (Tab troca o lado)", cls: "" }, falta: { trecho: TRECHO_MIN, altura: s.altura } };
-    if (pts.length < n) {
-      var ult = s.pts[s.pts.length - 1], falta1 = Math.max(0, TRECHO_MIN - (cursor && ult ? hyp(cursor[0] - ult[0], cursor[2] - ult[2]) : 0));
-      return { ok: false, esperando: true, texto: { t: "Mexa o mouse e clique o próximo ponto", s: s.modo === "contorno" ? "O contorno precisa de 3 cantos ou mais" : "Faltam pontos para formar a face", cls: "falta" }, falta: { trecho: r3(falta1), altura: s.altura } };
-    }
-    var par = parDe(s, pts), k = JSON.stringify(par);
-    var u0 = pts[pts.length - 1], pen = pts[pts.length - 2], lUlt = hyp(u0[0] - pen[0], u0[2] - pen[2]);
-    var falta = { trecho: r3(Math.max(0, TRECHO_MIN - lUlt)), altura: 0 };
-    var e = An.validar(par);
-    if (e) {
-      falta.altura = s.altura;
-      return { ok: false, motivo: e, par: par, texto: { t: falta.trecho > 0 ? "Faltam " + brf(falta.trecho, 2) + " m neste trecho (mínimo " + brf(TRECHO_MIN, 2) + " m)" : "O andaime não monta assim", s: e, cls: "falta" }, falta: falta };
-    }
-    var mod;
-    if (_cache.k === k) mod = _cache.v; else { mod = An.montar(par); _cache.k = k; _cache.v = mod; }
-    if (!mod || !mod.ok) { falta.altura = s.altura; return { ok: false, motivo: (mod && mod.erro) || "não montou", par: par, texto: { t: "O andaime não monta assim", s: (mod && mod.erro) || "", cls: "falta" }, falta: falta }; }
-    var hT = alturaTotal(mod), vis = Math.min(s.hVis, hT), sobe = vis < hT - 1e-6;
-    var M = mod.medidas, pn = mod.par || par, alcance = Math.min(vis, s.altura);   /* o que já subiu, contado até a altura pedida */
-    falta.altura = r3(Math.max(0, s.altura - alcance));
-    var t, sub = (s.sistema === "multidirecional" ? ROT_SISTEMA[sistemaDe(s)] + " · " : "") + M.nVaos + (M.nVaos === 1 ? " vão" : " vãos") + " de até " + brf(pn.vaoMax, 2) + " m × " + M.nLevantes + (M.nLevantes === 1 ? " levante" : " levantes") + " de até " + brf(pn.levanteMax, 2) + " m · " + brf(M.comprimento, 2) + " m de comprimento · andaime " + ROT_LADO[s.lado] + (s.inteligente ? " · ao fechar, o Montar inteligente ajusta o que não passar" : "");
-    if (sobe && vis < s.altura - 1e-6) t = "Subindo: " + brf(alcance, 2) + " de " + brf(s.altura, 2) + " m — faltam " + brf(falta.altura, 2) + " m";
-    else if (sobe) t = "Subindo o guarda-corpo e a tela (piso a " + brf(s.altura, 2) + " m já montado)";
-    else t = "Pronto até " + brf(s.altura, 2) + " m: " + M.nVaos + (M.nVaos === 1 ? " vão" : " vãos") + " × " + M.nLevantes + (M.nLevantes === 1 ? " levante" : " levantes");
-    if (falta.trecho > 0) t = "Faltam " + brf(falta.trecho, 2) + " m neste trecho (mínimo " + brf(TRECHO_MIN, 2) + " m)";
-    return { ok: true, par: par, modelo: mod, medidas: M, hTopo: hT, hVis: vis, subindo: sobe, falta: falta, texto: { t: t, s: sub, cls: falta.trecho > 0 ? "falta" : (sobe ? "" : "ok") }, segs: segmentos(mod, [par.x0, par.y0, par.z0], vis) };
-  }
-  function alturaTotal(mod) { var h = 0; arr(mod.barras).forEach(function (b) { h = Math.max(h, b.a[1], b.b[1]); }); return h; }
-  /* a cota do piso mais alto já "montado" até a altura visível (a animação) */
-  function alturaAlcancada(mod, vis) {
-    var h = 0; arr(mod.niveis).forEach(function (n) { var y = n.yPiso != null ? n.yPiso : n.y; if (n.piso || n.yPiso != null) { if (y <= vis + 1e-6) h = Math.max(h, y); } });
-    if (vis >= alturaTotal(mod) - 1e-6) h = Math.max(h, num(mod.medidas && mod.medidas.alturaPiso, h));
-    return h;
-  }
-  /* a subida: avança hVis por dt segundos; true enquanto ainda sobe */
-  function avancar(s, dt, hTopo) { s.hVis = Math.min(hTopo, s.hVis + AndaimeTela.VEL_SUBIDA * Math.max(0, dt)); return s.hVis < hTopo - 1e-6; }
-
-  /* ================================================================ ARAME (prévia) */
-  /* segmentos do modelo em coordenadas do mundo, cortados na altura visível. Grupos: tubos, guarda (guarda-corpo, rodapé, tela),
-     piso, ancor. Cada um é uma lista plana [x1,y1,z1,x2,y2,z2, …]. */
-  function segmentos(mod, org, hVis) {
-    var out = { tubos: [], guarda: [], piso: [], ancor: [] }, yo = num(mod.yOffCalco, 0);
-    function W(p) { return [p[0] + org[0], p[1] + yo + org[1], p[2] + org[2]]; }
-    function empurrar(g, a, b) {
-      var ya = a[1], yb = b[1];
-      if (Math.min(ya, yb) > hVis + 1e-6) return;
-      if (Math.max(ya, yb) > hVis + 1e-6) { var t = (hVis - ya) / (yb - ya); if (yb > ya) b = [a[0] + (b[0] - a[0]) * t, hVis, a[2] + (b[2] - a[2]) * t]; else a = [b[0] + (a[0] - b[0]) * (1 - t), hVis, b[2] + (a[2] - b[2]) * (1 - t)]; }
-      var A = W(a), B = W(b); out[g].push(A[0], A[1], A[2], B[0], B[1], B[2]);
-    }
-    arr(mod.barras).forEach(function (b) {
-      var g = b.papel === "guarda" || b.papel === "intermediaria" || b.papel === "posteGuarda" ? "guarda" : (b.papel === "ancoragem" ? "ancor" : "tubos");
-      empurrar(g, b.a, b.b);
-    });
-    arr(mod.pranchas).concat(arr(mod.rodapes)).forEach(function (x) {
-      var dx = x.b[0] - x.a[0], dz = x.b[2] - x.a[2], L = hyp(dx, dz) || 1, u = [dx / L, dz / L], hw = (x.larg || x.esp || 0.2) / 2;
-      var y = x.yTopo; if (x.alt != null) y = x.yTopo;
-      var n = [-u[1] * hw, u[0] * hw], A = [x.a[0] + n[0], y, x.a[2] + n[1]], B = [x.b[0] + n[0], y, x.b[2] + n[1]], C = [x.b[0] - n[0], y, x.b[2] - n[1]], D = [x.a[0] - n[0], y, x.a[2] - n[1]];
-      var g = x.cod === "rodapeMadeira" ? "guarda" : "piso";
-      if (x.cod === "rodapeMadeira") { empurrar("guarda", [x.a[0], x.yTopo, x.a[2]], [x.b[0], x.yTopo, x.b[2]]); empurrar("guarda", [x.a[0], x.yTopo - (x.alt || 0.2), x.a[2]], [x.b[0], x.yTopo - (x.alt || 0.2), x.b[2]]); return; }
-      empurrar(g, A, B); empurrar(g, B, C); empurrar(g, C, D); empurrar(g, D, A);
-    });
-    return out;
-  }
-
-  /* ================================================================ RESULTADO FINAL */
-  /* o cálculo lê par.calc (V0, categoria…). Chaves sempre em ordem: o hash do par não pode depender da ordem de digitação. */
-  function calcDe(par) { var c = (par && par.calc && typeof par.calc === "object") ? par.calc : {}, o = {}; Object.keys(c).sort().forEach(function (k) { if (c[k] != null && c[k] !== "") o[k] = c[k]; }); return o; }
-  /* ⚠ o par que vai para o Andaime.montar NÃO leva `calc` (não é geometria); o par guardado no componente leva */
-  function parSemCalc(par) { var p = clone(par); delete p.calc; return p; }
-  function resultado(par, opc) {
-    opc = opc || {}; var An = AN(), Ac = AC();
-    if (!An || !Ac) return { ok: false, erro: "Os módulos do andaime (js/andaime.js, js/andaimecalc.js) não carregaram." };
-    var calcP = calcDe(par), pg = parSemCalc(par);
-    var erro = An.validar(pg); if (erro) return { ok: false, erro: erro };
-    var r;
-    if (opc.inteligente !== false && An.montarInteligente) {
-      r = An.montarInteligente(pg, { calc: calcP });
-      if (r.erro) return { ok: false, erro: r.erro };
-      var pf = clone(r.par); var cc = calcDe(par); if (Object.keys(cc).length) pf.calc = cc;
-      return { ok: true, inteligente: true, par: pf, parOriginal: clone(par), modelo: r.modelo, calc: r.calc, passou: !!r.passou, mudancas: mudancasLista(r.mudancas), faltam: arr(r.faltam), falhas: arr(r.falhas), atencao: arr(r.atencao), pendencias: arr(r.pendencias), pendenciasTexto: arr(r.pendenciasTexto), maiorUso: r.maiorUso };
-    }
-    var m = An.montar(pg); if (!m.ok) return { ok: false, erro: m.erro || "não montou" };
-    var c = Ac.calcular(m, calcP);
-    var fal = c.verificacoes.filter(function (v) { return v.estado === "falha"; });
-    return { ok: true, inteligente: false, par: clone(par), parOriginal: clone(par), modelo: m, calc: c, passou: fal.length === 0, mudancas: [], faltam: fal.map(function (v) { return v.titulo + " (uso " + brf(Math.min(v.uso == null ? 99 : v.uso, 99), 2) + ")"; }),
-      falhas: fal.map(function (v) { return { id: v.id, titulo: v.titulo, uso: v.uso, corrigir: v.corrigir }; }), atencao: c.verificacoes.filter(function (v) { return v.estado === "atencao"; }).map(function (v) { return { id: v.id, titulo: v.titulo, uso: v.uso }; }),
-      pendencias: c.verificacoes.filter(function (v) { return v.estado === "nao_verificado"; }).map(function (v) { return { id: v.id, titulo: v.titulo, motivo: (v.ressalvas && v.ressalvas[0]) || v.texto || "" }; }), pendenciasTexto: arr(c.pendencias) };
-  }
-  /* o mesmo par, só refeito (montar + calcular), sem o gerador: usado ao ligar/desligar mudanças e informar pendências */
-  function recalcular(par) { return resultado(par, { inteligente: false }); }
-
-  function fmtV(v) { return typeof v === "number" ? brf(v, 2) : (v === true ? "sim" : (v === false ? "não" : (v == null || v === "" ? "(vazio)" : String(v)))); }
-  function mudancasLista(mud) {
-    return arr(mud).map(function (m, i) {
-      return { id: "m" + i, campo: m.campo, de: m.de, para: m.para, motivo: m.motivo || "", passos: m.passos || 1, desfeita: false, texto: m.campo + ": " + fmtV(m.de) + " → " + fmtV(m.para) };
-    });
-  }
-  /* desfazer UMA mudança: devolve o par com o campo de volta ao valor `de`. Idempotente. Não mexe nas outras. */
-  function desfazerMudanca(par, mud) {
-    var p = clone(par); if (!mud || !mud.campo) return p;
-    if (mud.de === undefined) delete p[mud.campo]; else p[mud.campo] = clone(mud.de);
-    return p;
-  }
-
-  /* ================================================================ PENDÊNCIAS DO RT
-   * Cada uma é um dado que o cálculo precisa e que o sistema NÃO inventa. Sem valor → o item correspondente fica «não verificado»
-   * (cinza), nunca verde. `onde`: "calc" (par.calc.<campo>) ou "par" (par.<campo>). */
-  var PENDENCIAS_RT = [
-    { campo: "V0", rotulo: "V0 — velocidade básica do vento (m/s)", tipo: "num", min: 20, max: 60, onde: "calc", dica: "Das isopletas da NBR 6123:2023 pelo local da obra. Sem V0 o vento não entra e o montante fica NÃO VERIFICADO." },
-    { campo: "categoria", rotulo: "Categoria de rugosidade do terreno", tipo: "sel", ops: ["I", "II", "III", "IV", "V"], onde: "calc", dica: "NBR 6123:2023 5.3.1. Sem informar, vale a pior (I) com a pendência visível." },
-    { campo: "telaSombreamento", rotulo: "Tela: fração fechada (0,30 a 1,00)", tipo: "num", min: 0.05, max: 1, onde: "calc", dica: "1,00 = lona. Sem informar vale 0,75 (pior caso). Vento sobre a tela é o que mais pesa na ancoragem." },
-    { campo: "faceAte", rotulo: "Face onde ancorar vai até a cota (m)", tipo: "num", min: 0, max: 200, onde: "par", dica: "Até que altura existe estrutura/fachada para ancorar. Vazio = hipótese «face até o topo», que o RT confirma." },
-    { campo: "sigmaSolo", rotulo: "Tensão admissível do apoio (kPa)", tipo: "num", min: 1, max: 5000, onde: "calc", confirma: "sigmaSoloConfirmado", dica: "Do laudo/ensaio do solo ou da laje. Sem fonte no sistema: o RT informa e confirma." },
-    { campo: "capAncoragem", rotulo: "Capacidade da ancoragem (kN)", tipo: "num", min: 0.5, max: 200, onde: "calc", dica: "Do chumbador/ensaio. O padrão (6,25 kN) é referência estrangeira, não norma." },
-    /* C-T1.1: o sistema NÃO calcula o vento paralelo à fachada (atrito na tela e cabeceiras nas diagonais e giratórias): o RT confere e justifica por escrito (>= 15 caracteres não brancos) */
-    { campo: "ventoParaleloRT", rotulo: "Vento paralelo à fachada conferido pelo RT", tipo: "marca", onde: "calc", justificativa: "ventoParaleloJustificativa", dica: "O sistema não calcula o atrito do vento na tela e nas cabeceiras sobre as diagonais e giratórias. Marque só depois de conferir, e escreva a justificativa (mínimo 15 caracteres): ela vai para o memorial." }
-  ];
-  /* ---- MULTIDIRECIONAL: o que o RT informa (tabela de RESERVA, usada só se o cálculo do multi não trouxer a própria lista em calc.pendenciasRT).
-     Faixas = sanidade da digitação (não são valores de norma). Cada campo vale só com o dado/justificativa do RT; sem fonte pública = pendência. */
-  var JUST_MARCA = "Justificativa do RT (mínimo 15 caracteres): ela vai para o memorial.";
-  var PENDENCIAS_RT_MULTI = PENDENCIAS_RT.filter(function (d) { return d.campo !== "capAncoragem"; }).concat([
-    { campo: "capAncoragem", rotulo: "Capacidade da ancoragem (kN)", tipo: "num", min: 0.5, max: 200, onde: "calc", dica: "Do chumbador/ensaio. O padrão (6,25 kN) é referência estrangeira, não norma." },
-    { campo: "capNoKgf", rotulo: "Carga admissível da ligação travessa–roseta, vertical (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador (sem fonte pública). Sem ela a ligação (cunha) fica NÃO VERIFICADA." },
-    { campo: "capLigAxialKgf", rotulo: "Capacidade axial da ligação travessa–roseta (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador. Libera a travessa longitudinal e o elo transversal; sem o número a ligação nunca fica «ok»." },
-    { campo: "capDiagKgf", rotulo: "Carga axial admissível da diagonal e da ligação (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador. Sem ela a diagonal fica NÃO VERIFICADA (o tubo é verificado)." },
-    { campo: "capBaseMultiKgf", rotulo: "Carga admissível da base regulável do multidirecional (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador: a tabela do tubo-roll NÃO vale para outro sistema. Sem ela a base fica NÃO VERIFICADA." },
-    { campo: "cunhaContinua", rotulo: "Cunha contínua (a fiada de travessas é viga contínua)", tipo: "marca", onde: "calc", justificativa: "cunhaContinuaJustificativa", rotuloMarca: "Cunha contínua conferida pelo RT", dica: "Padrão = rótula (cada estação vale pelas próprias ancoragens). Marque só com a tabela da ligação do fabricante. " + JUST_MARCA },
-    { campo: "espigaoRigido", rotulo: "Espigão (emenda do poste) contínuo", tipo: "marca", onde: "calc", justificativa: "espigaoJustificativa", rotuloMarca: "Espigão contínuo conferido pelo RT", dica: "Padrão = rótula (sem fonte da rigidez da emenda). " + JUST_MARCA },
-    { campo: "espigaoTracaoRT", rotulo: "Capacidade do espigão/pino trava à tração", tipo: "marca", onde: "calc", justificativa: "espigaoTracaoJustificativa", rotuloMarca: "Capacidade à tração conferida pelo RT", dica: "Sem fonte pública: o RT confere a do fabricante do locador. " + JUST_MARCA },
-    { campo: "paraleloInternoRT", rotulo: "Poste interno travado no plano da fachada", tipo: "marca", onde: "calc", justificativa: "paraleloInternoJustificativa", rotuloMarca: "Travamento da linha interna conferido pelo RT", dica: "O diafragma do piso ou a diagonal interna que trava a linha interna no plano da fachada. " + JUST_MARCA }
-  ]);
-  /* um item da lista do cálculo (calc.pendenciasRT) ou da tabela de reserva → o formato que a tela lê */
-  function defNorm(d) {
-    var o = {}; Object.keys(d).forEach(function (k) { o[k] = d[k]; });
-    o.rotulo = d.rotulo || d.titulo || d.label || d.campo;
-    if (o.tipo === "numero") o.tipo = "num";
-    /* a lista do cálculo (M4-C) não traz o texto da caixa de cada marca: usa o da tabela de reserva (sem isso a caixa dizia só «Conferido pelo RT» e não dizia o QUE o RT conferiu) */
-    if (o.tipo === "marca" && !o.rotuloMarca) { var fb = PENDENCIAS_RT_MULTI.filter(function (x) { return x.campo === d.campo; })[0]; if (fb && fb.rotuloMarca) o.rotuloMarca = fb.rotuloMarca; }
-    o.dica = d.dica || d.fonte || d.texto || "";
-    if (!o.onde) o.onde = "calc";
-    if (o.tipo === "marca" && !o.justificativa) o.justificativa = d.campoJustificativa || (String(d.campo).replace(/RT$/, "") + "Justificativa");
-    if (o.tipo === "confirma") { o.tipo = o.ops ? "sel" : "num"; if (!o.confirma) o.confirma = d.campo + "Confirmado"; }
-    if (o.tipo === "num") { if (o.min == null) o.min = 0; if (o.max == null) o.max = 1e9; }
-    return o;
-  }
-  function ehMulti(par) { return !!par && String(par.sistema) === "multidirecional"; }
-  /* as definições que valem para ESTE par: tubo-roll = a tabela fixa; multi = a lista do cálculo (genérica) ou, sem ela, a tabela de reserva */
-  function defsRT(par, calc) {
-    if (!ehMulti(par)) return PENDENCIAS_RT;
-    var lista = calc && Array.isArray(calc.pendenciasRT) ? calc.pendenciasRT : null;
-    if (!lista) { var MC = dep("AndaimeMultiCalc", "./andaimemulticalc.js"); try { if (MC && typeof MC.pendenciasRT === "function") lista = MC.pendenciasRT(par); } catch (e) { lista = null; } }
-    lista = arr(lista).filter(function (d) { return d && typeof d === "object" && d.campo; });
-    return (lista.length ? lista : PENDENCIAS_RT_MULTI).map(defNorm);
-  }
-  function justOk(t) { return String(t == null ? "" : t).replace(/\s/g, "").length >= 15; }
-  function valorPend(par, def) {
-    if (def.onde === "par") return par ? par[def.campo] : null;
-    var c = calcDe(par); if (def.tipo === "marca") return c[def.campo] === true ? true : null;
-    return c[def.campo] != null ? c[def.campo] : null;
-  }
-  function pendenciasRT(par, calc) {
-    return defsRT(par, calc).map(function (d) {
-      var v = valorPend(par, d), inf = v != null && v !== "";
-      var conf = d.confirma ? (calcDe(par)[d.confirma] === true) : true;
-      if (d.tipo === "marca") { var jt = calcDe(par)[d.justificativa] || ""; return { campo: d.campo, rotulo: d.rotulo, tipo: d.tipo, ops: null, dica: d.dica, onde: d.onde, valor: inf ? true : null, informado: inf && justOk(jt), confirma: null, confirmado: true, justificativa: jt, campoJustificativa: d.justificativa, rotuloMarca: d.rotuloMarca || (d.campo === "ventoParaleloRT" ? "Vento paralelo à fachada conferido pelo RT" : "Conferido pelo RT") }; }
-      return { campo: d.campo, rotulo: d.rotulo, tipo: d.tipo, ops: d.ops || null, min: d.min, max: d.max, dica: d.dica, onde: d.onde, valor: inf ? v : null, informado: inf && conf, confirma: d.confirma || null, confirmado: conf };
-    });
-  }
-  /* aplica uma pendência ao par: devolve { ok, par } ou { ok:false, erro }. Vazio limpa (volta a ser pendência). */
-  function aplicarPendencia(par, campo, valor, confirmado, justificativa, defs) {
-    var d = arr(defs).map(defNorm).concat(ehMulti(par) ? PENDENCIAS_RT_MULTI : [], PENDENCIAS_RT).filter(function (x) { return x.campo === campo; })[0];
-    if (!d) return { ok: false, erro: "Campo desconhecido: " + campo };
-    var p = clone(par), v = valor, c = calcDe(p);
-    if (d.tipo === "marca") {   /* caixa + justificativa: desmarcada limpa as duas; marcada exige a justificativa escrita */
-      if (v === true || v === "true") {
-        if (!justOk(justificativa)) return { ok: false, erro: "Informe a justificativa do RT para " + (d.campo === "ventoParaleloRT" ? "o vento paralelo" : "«" + d.rotulo + "»") + " (mínimo 15 caracteres)." };
-        c[campo] = true; c[d.justificativa] = String(justificativa).trim();
-      } else { delete c[campo]; delete c[d.justificativa]; }
-    } else if (v === "" || v == null) {
-      if (d.onde === "par") delete p[campo]; else { delete c[campo]; if (d.confirma) delete c[d.confirma]; }
-    } else {
-      if (d.tipo === "num") {
-        v = num(v, NaN);
-        if (!isFinite(v)) return { ok: false, erro: d.rotulo + ": digite um número." };
-        if (v < d.min || v > d.max) return { ok: false, erro: d.rotulo + ": valor entre " + brf(d.min, 2) + " e " + brf(d.max, 2) + "." };
-      } else if (d.ops.indexOf(String(v)) < 0) return { ok: false, erro: d.rotulo + ": escolha " + d.ops.join(", ") + "." };
-      if (d.onde === "par") p[campo] = v; else { c[campo] = v; if (d.confirma) c[d.confirma] = confirmado === true; }
-    }
-    if (d.onde === "calc") { if (Object.keys(c).length) { var o = {}; Object.keys(c).sort().forEach(function (k) { o[k] = c[k]; }); p.calc = o; } else delete p.calc; }
-    return { ok: true, par: p };
-  }
-
-
-  /* ================================================================ SISTEMA E PARÂMETROS DO MULTIDIRECIONAL (M4-A)
-   * trocarSistema: o MESMO traçado (caminho, contorno, lado, altura, origem) e os dados do RT (par.calc, faceAte, tela) no outro sistema; o resto volta ao
-   * padrão do sistema novo (nada de parâmetro do tubo-roll vazando para o multi: 0,20 de afastamento do tubo-roll NÃO é o 0,15 do manual do multi). */
-  var GEO_CHAVES = ["x0", "y0", "z0", "giro", "caminho", "contorno", "fechado", "comprimento", "lado", "altura", "faceAte", "tela", "calc"];
-  function trocarSistema(par, destino) {
-    var p = clone(par || {}), o = {}, multi = destino === "multi-roseta" || destino === "multi-estribo";
-    GEO_CHAVES.forEach(function (k) { if (p[k] !== undefined && p[k] !== null && p[k] !== "") o[k] = clone(p[k]); });
-    if (multi) { o.sistema = "multidirecional"; o.linha = destino === "multi-estribo" ? "estribo" : "roseta"; }
-    else { o.sistema = "tuboroll"; }
-    return o;
-  }
-  /* os campos do formulário do multi; `onde`: chave do par. As opções de largura vêm das travessas da linha. */
-  var PARAMETROS_MULTI = [
-    { id: "larguraModulo", rotulo: "Largura do módulo (m) — uma travessa da linha", tipo: "sel", dica: "A largura sai da travessa transversal da linha; o piso de 0,32 m cobre o módulo (M02 §8.3)." },
-    { id: "vaoMax", rotulo: "Vão longitudinal máximo (m)", tipo: "num", dica: "Até 2,50 m no padrão; a carga do piso cai de 600 para 450 kgf/m² em 2,50 m e 300 kgf/m² em 3,00 m (M02 Tabela 01)." },
-    { id: "levanteMax", rotulo: "Levante máximo (m) — múltiplo de 0,50", tipo: "num", passo: 0.5, dica: "Distância entre níveis; o manual limita o andar a 2,00 m (Anexo A item 16). A roseta anda de 0,50 em 0,50 m." },
-    { id: "pisos", rotulo: "Pisos de trabalho", tipo: "sel", ops: [["todos", "Todos os níveis"], ["topo", "Só o piso de cima"]], dica: "O manual manda instalar as plataformas em todos os níveis (M02 §8.3)." },
-    { id: "acesso", rotulo: "Acesso", tipo: "sel", ops: [["alcapao", "Alçapão com escada incorporada"], ["escada", "Escada externa"], ["nenhum", "Nenhum (só piso até 1,0 m)"]], dica: "Alçapão intercalado de um nível para o outro (M02 §8.3.1); NR-18 18.12.14: escada quando o piso passa de 1,00 m." },
-    { id: "tela", rotulo: "Tela na face externa (NR-18 18.12.15)", tipo: "check", dica: "Da 1ª plataforma até 2,00 m acima da última." },
-    { id: "ancoragem", rotulo: "Ancoragem", tipo: "sel", ops: [["tubo", "Automática (gancho ou tubo pelo afastamento)"], ["nenhuma", "Nenhuma (só anel fechado ou torre que passa no 4×)"]], dica: "Pontos conforme o projeto; sem ancoragem o andaime só passa se a relação altura ÷ base ≤ 4 (NR-18 18.12.3)." },
-    { id: "diagCada", rotulo: "Torre de diagonais a cada N vãos", tipo: "num", int: true, dica: "No mínimo um conjunto de diagonais em torre a cada 5 módulos (M02 §8.5)." },
-    { id: "base", rotulo: "Base", tipo: "sel", ops: [["regulavel", "Regulável (rosca até 0,25 m)"], ["articulada", "Articulada (piso inclinado)"]], dica: "Rosca máxima de 0,25 m (M02 Anexo A item 15); piso inclinado exige base articulada travada (M02 §8.1.1)." },
-    { id: "calco", rotulo: "Calço de madeira sob a base", tipo: "check", dica: "Distribui a carga no solo e evita o deslizamento (M02 §8.1.1)." },
-    { id: "afastamento", rotulo: "Travessa a (m) da fachada", tipo: "num", dica: "O manual manda 15 cm (M02 §8.1); o vão entre a fachada e o piso tem de ficar < 0,20 m (Anexo A item 8)." }
-  ];
-  /* larguras (travessas da linha) disponíveis */
-  function largurasDaLinha(linha) {
-    var AM = dep("AndaimeMulti", "./andaimemulti.js"), L = AM && AM.linhaDe ? AM.linhaDe(linha || "roseta") : null;
-    return L ? arr(L.pecas.travessa).map(function (t) { return t.medidas.vao; }) : [];
-  }
-  /* o valor da linha de montagem do tubo-roll que o multi trocaria em silêncio (DUVIDAS-M1 3: o normalizar trata «igual ao padrão do tubo-roll» como «não passado»):
-     quando o RT digitou exatamente esse valor, vai 1 µm acima — o mesmo número para a obra, sem a troca calada. */
-  function fugirDoPadraoTubo(o, k, v) {
-    var An = AN(), P0 = An && An.PADRAO ? An.PADRAO : {};
-    if (typeof v === "number" && P0[k] != null && num(P0[k], NaN) === v) return v + 1e-6;
-    return v;
-  }
-  /* aplica o formulário do multi ao par: devolve { ok, par } ou { ok:false, erro } (a validação é a do próprio Andaime.validar) */
-  function aplicarParametrosMulti(par, v) {
-    var An = AN(), p = clone(par || {}); v = v || {};
-    if (!ehMulti(p)) return { ok: false, erro: "Este andaime não é multidirecional." };
-    var i, d, x;
-    for (i = 0; i < PARAMETROS_MULTI.length; i++) {
-      d = PARAMETROS_MULTI[i]; x = v[d.id]; if (x === undefined) continue;
-      if (d.tipo === "check") { p[d.id] = x === true || x === "true" || x === "on"; continue; }
-      if (x === "" || x == null) continue;
-      if (d.tipo === "num") {
-        var n = num(x, NaN); if (!isFinite(n)) return { ok: false, erro: d.rotulo + ": digite um número." };
-        if (d.id === "levanteMax" && Math.abs(n / 0.5 - Math.round(n / 0.5)) > 1e-6) return { ok: false, erro: "Levante máximo de " + brf(n, 2) + " m: use múltiplo de 0,50 m (a roseta anda de 0,50 em 0,50 m)." };
-        if (d.int) n = Math.round(n);
-        p[d.id] = fugirDoPadraoTubo(p, d.id, n);
-      } else if (d.id === "larguraModulo") { p.larguraModulo = num(x, NaN); }
-      else if (d.id === "pisos") { p.pisos = x === "topo" ? brf(num(p.altura, 6), 2) : "todos"; }   /* «só o de cima» = a lista de alturas com a do topo (o multi sempre inclui o piso de cima): «topo» seria trocado pelo padrão */
-      else p[d.id] = x;
-    }
-    var e = An && An.validar ? An.validar(p) : null; if (e) return { ok: false, erro: e };
-    return { ok: true, par: p };
-  }
-
-  /* ================================================================ LOCAL E VENTO (E5.1)
-   * V0 pela localização da obra (cadastro: lat/lon) via AcoIsopletas — a fonte vai escrita junto. Sem local (ou fora do mapa) o V0 NÃO é
-   * inventado: fica a pendência. `faceAte` vazio = hipótese «até o topo», com o aviso «confirmar». */
-  function v0DoLocal(local) {
-    var I = dep("AcoIsopletas", "./acoisopletas.js"); if (!local || local.lat == null || local.lon == null || !I || !I.v0) return null;
-    var r = null; try { r = I.v0(local.lat, local.lon); } catch (e) { r = null; }
-    if (!r || !(r.v0Adotado > 0) || r.foraDoMapa) return null;
-    return { v0: r.v0Adotado, fonte: "mapa de isopletas da NBR 6123:2023 (Figura 1) em " + brf(num(local.lat, 0), 4) + "; " + brf(num(local.lon, 0), 4) + " — " + (local.fonte || "local da obra") };
-  }
-  /* aplica Local e vento ao par: { V0, categoria, telaSombreamento, faceAte } (vazio = não informado); `local` {lat,lon,fonte} preenche o V0 sozinho */
-  function aplicarLocalVento(par, v, local) {
-    var p = clone(par), campos = [["categoria", v && v.categoria], ["telaSombreamento", v && v.telaSombreamento], ["faceAte", v && v.faceAte]], fonte = null;
-    var v0 = v && v.V0 != null && v.V0 !== "" ? v.V0 : null;
-    if (v0 == null) { var d = v0DoLocal(local); if (d) { v0 = d.v0; fonte = d.fonte; } } else fonte = "informado pelo responsável técnico";
-    var r = aplicarPendencia(p, "V0", v0 == null ? "" : v0); if (!r.ok) return r; p = r.par;
-    for (var i = 0; i < campos.length; i++) { if (campos[i][1] == null || campos[i][1] === "") continue; r = aplicarPendencia(p, campos[i][0], campos[i][1]); if (!r.ok) return r; p = r.par; }
-    return { ok: true, par: p, fonteV0: fonte };
-  }
-  /* ⚠ informar/alterar uma pendência do cálculo pode REPROVAR o que antes estava «não verificado». Nunca calado: recalcula; se falhar e o
-     Montar inteligente estiver ligado, roda-o sobre o par atual e devolve as mudanças NOVAS (ids depois das que já existem) num aviso único;
-     se nem assim passar, `passou:false` com a lista do que falta. */
-  function reagirAoDado(par, mudancasAntes, opc) {
-    opc = opc || {}; var base = arr(mudancasAntes).length;
-    var r0 = recalcular(par); if (!r0.ok) return { ok: false, erro: r0.erro };
-    if (r0.passou) return { ok: true, par: r0.par, res: r0, novas: [], passou: true, faltam: [], aviso: "" };
-    if (opc.inteligente === false) return { ok: true, par: r0.par, res: r0, novas: [], passou: false, faltam: r0.faltam, aviso: "Com o dado informado o andaime NÃO passa: " + r0.faltam.join("; ") + ". Montar inteligente desligado — use «Refazer com Montar inteligente»." };
-    var r1 = resultado(par, { inteligente: true }); if (!r1.ok) return { ok: false, erro: r1.erro };
-    var novas = r1.mudancas.map(function (m, i) { var o = clone(m); o.id = "m" + (base + i); o.motivo = "Com o vento informado — " + o.motivo; return o; });
-    var txt = novas.length ? "Com o vento informado, o andaime foi ajustado: " + novas.map(function (m) { return m.texto; }).join("; ") + "." : "";
-    if (!r1.passou) txt += (txt ? " " : "") + "Mesmo assim NÃO passa: falta " + r1.faltam.join("; ") + ".";
-    return { ok: true, par: r1.par, res: r1, novas: novas, passou: r1.passou, faltam: r1.faltam, aviso: txt };
-  }
-
-  /* ================================================================ VERIFICAÇÕES, PROBLEMAS E SIMULAÇÃO */
-  var COR_ESTADO = { ok: "#1f9d55", atencao: "#e0a800", falha: "#d62d20", nao_verificado: "#8a94a3" };
-  var ROT_ESTADO = { ok: "passa", atencao: "atenção", falha: "NÃO passa", nao_verificado: "não verificado" };
-  function verificacoes(calc) {
-    return arr(calc && calc.verificacoes).map(function (v) {
-      return { id: v.id, titulo: v.titulo, tipo: v.tipo, estado: v.estado, rotulo: ROT_ESTADO[v.estado] || v.estado, uso: v.uso == null ? null : v.uso, usoTxt: v.uso == null ? "—" : brf(Math.min(v.uso, 99), 2), pecas: arr(v.pecas), texto: v.texto || "", fonte: v.fonte || "", confirmarRT: arr(v.confirmarRT), temCorrigir: arr(v.corrigir).length > 0 };
-    });
-  }
-  /* cartões de problema (js/problemacard.js): o que é + Corrigir (só com par proposto) + Mostrar no 3D */
-  function problemas(calc) {
-    var out = [];
-    arr(calc && calc.verificacoes).forEach(function (v) {
-      if (v.estado !== "falha" && v.estado !== "atencao") return;
-      var sols = [];
-      arr(v.corrigir).forEach(function (c, i) { if (c && c.par && Object.keys(c.par).length) sols.push({ id: "c" + i, texto: c.texto || "Aplicar a correção proposta", muda: Object.keys(c.par), pecas: arr(v.pecas).slice(0, 12) }); });
-      out.push({ tipo: "andaime-" + v.id, vid: v.id, gravidade: v.estado === "falha" ? "erro" : "aviso", titulo: v.titulo + " — " + (ROT_ESTADO[v.estado] || v.estado) + " (uso " + brf(Math.min(v.uso == null ? 99 : v.uso, 99), 2) + ")",
-        texto: v.texto || "", pecas: arr(v.pecas).slice(0, 40), solucoes: sols });
-    });
-    return out;
-  }
-  /* o par proposto por «Corrigir»: o par atual com os campos da correção. Devolve null se a solução não existe. */
-  function aplicarCorrecao(par, calc, vid, solId) {
-    var v = arr(calc && calc.verificacoes).filter(function (x) { return x.id === vid; })[0]; if (!v) return null;
-    var i = num(String(solId).replace(/^c/, ""), -1), c = arr(v.corrigir)[i]; if (!c || !c.par) return null;
-    var p = clone(par); Object.keys(c.par).forEach(function (k) { p[k] = clone(c.par[k]); });
-    return p;
-  }
-  function pintura(sim) {
-    var por = {}, cont = { ok: 0, atencao: 0, falha: 0, nao_verificado: 0 };
-    Object.keys(sim || {}).forEach(function (id) { var e = sim[id], est = e && e.estado ? e.estado : "nao_verificado"; if (!COR_ESTADO[est]) est = "nao_verificado"; por[id] = { estado: est, cor: COR_ESTADO[est], uso: e ? e.uso : null, verificacao: e ? e.verificacao : null }; cont[est]++; });
-    return { porId: por, contagem: cont, total: Object.keys(por).length };
-  }
-  /* as primitivas do overlay 3D (a fiação desenha): cilindros para os tubos, caixas para pranchas/rodapés, esferas para as conexões.
-     Coordenadas do mundo; `id` é o do modelo (B…, P…, RD…, C…). */
-  function primitivas(mod, org, pint) {
-    var o = [], yo = num(mod.yOffCalco, 0), P = (pint && pint.porId) || {};
-    function W(p) { return [p[0] + org[0], p[1] + yo + org[1], p[2] + org[2]]; }
-    arr(mod.barras).forEach(function (b) { if (P[b.id]) o.push({ k: "cil", id: b.id, a: W(b.a), b: W(b.b), r: 0.0275, estado: P[b.id].estado, cor: P[b.id].cor }); });
-    arr(mod.pranchas).concat(arr(mod.rodapes)).forEach(function (x) {
-      if (!P[x.id]) return;
-      var dx = x.b[0] - x.a[0], dz = x.b[2] - x.a[2], L = hyp(dx, dz);
-      var alt = x.alt != null, esp = x.esp || 0.04, larg = alt ? esp : (x.larg || 0.3), hh = alt ? x.alt : esp, yc = alt ? x.yTopo - x.alt / 2 : x.yTopo - esp / 2;
-      o.push({ k: "caixa", id: x.id, c: W([(x.a[0] + x.b[0]) / 2, yc, (x.a[2] + x.b[2]) / 2]), L: L, larg: larg + 0.01, h: hh + 0.01, giro: Math.atan2(-dz, dx), estado: P[x.id].estado, cor: P[x.id].cor });
-    });
-    arr(mod.conexoes).forEach(function (c) { if (P[c.id] && c.pos) o.push({ k: "esf", id: c.id, c: W(c.pos), r: 0.05, estado: P[c.id].estado, cor: P[c.id].cor }); });
-    arr(mod.bases).forEach(function (b) { if (P[b.id] && b.pos) o.push({ k: "esf", id: b.id, c: W([b.pos[0], b.y0 + b.h / 2, b.pos[2]]), r: 0.07, estado: P[b.id].estado, cor: P[b.id].cor }); });
-    arr(mod.calcos).forEach(function (c) { if (P[c.id] && c.pos) o.push({ k: "caixa", id: c.id, c: W(c.pos), L: c.L, larg: c.larg, h: c.esp, giro: Math.atan2(-c.u[1], c.u[0]), estado: P[c.id].estado, cor: P[c.id].cor }); });
-    return o;
-  }
-  /* centro e raio para a câmera olhar uma lista de ids do modelo («Mostrar no 3D») */
-  function caixaDe(mod, org, ids) {
-    var set = {}; arr(ids).forEach(function (i) { set[i] = 1; });
-    var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], n = 0, yo = num(mod.yOffCalco, 0);
-    function pt(p) { var w = [p[0] + org[0], p[1] + yo + org[1], p[2] + org[2]]; for (var k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], w[k]); mx[k] = Math.max(mx[k], w[k]); } }
-    arr(mod.barras).forEach(function (b) { if (set[b.id]) { pt(b.a); pt(b.b); n++; } });
-    arr(mod.pranchas).concat(arr(mod.rodapes)).forEach(function (x) { if (set[x.id]) { pt(x.a); pt(x.b); n++; } });
-    arr(mod.conexoes).concat(arr(mod.bases)).concat(arr(mod.calcos)).forEach(function (c) { if (set[c.id] && c.pos) { pt(c.pos); n++; } });
-    if (!n) return null;
-    var c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
-    return { centro: c, raio: Math.max(1.5, hyp(hyp(mx[0] - mn[0], mx[1] - mn[1]), mx[2] - mn[2]) / 2), n: n };
-  }
-
-  /* ================================================================ CÓPIA DO COMPONENTE
-   * A cópia do editor (Copiar/Matriz/Colar) clona as caixas COM o prontaInfo: a aprovação viria junto, com o cartão verde de
-   * um andaime que ninguém inspecionou. A cabeça da cópia se reconhece por prontaInfo.ref.id ≠ o id dela (o ref guarda a 1ª
-   * peça do ORIGINAL). Duplicar = rascunho, com a anotação no histórico de quem é a origem. */
-  function aprovacaoDaCopia(info, quando, quem) {
-    var Ad = AD(), A = Ad && Ad.Aprovacao; if (!A) return null;
-    var orig = info && info.aprovacao ? A.ler(info.aprovacao) : null, n = A.nova();
-    n.historico.push({ quando: quando || A.relogio(), quem: quem || "sistema (cópia do componente)", acao: "copia", de: orig ? orig.estado : null, para: "rascunho", obs: "andaime copiado: a aprovação e o cartão do original NÃO valem para a cópia" + (orig && orig.estado && orig.estado !== "rascunho" ? " (o original estava " + orig.estado.replace("_", " ") + ")" : "") });
-    return n;
-  }
-  function duplicarInfo(info, quando, quem) {
-    var i = clone(info || {}); i.aprovacao = aprovacaoDaCopia(info, quando, quem); i.copiaDe = info && info.id ? info.id : null;
-    return i;
-  }
-  /* as caixas-cabeça que são cópias ainda não tratadas */
-  function copiasDe(caixas) {
-    return arr(caixas).filter(function (c) {
-      if (!c || !c.prontaInfo || c.prontaInfo.tipo !== "andaime") return false;
-      var rf = c.prontaInfo.ref; return !!(rf && rf.id != null && String(rf.id) !== String(c.id));
-    });
-  }
-  /* as ops que tratam as cópias: apagar + criar a cabeça com o prontaInfo novo (rascunho, ref e origem do par no lugar da cópia).
-     Idempotente: depois disto ref.id == id e a cabeça deixa de ser cópia. */
-  function opsDeCopias(caixas, quando) {
-    var ops = [];
-    copiasDe(caixas).forEach(function (c) {
-      var inf = duplicarInfo(c.prontaInfo, quando), rf = c.prontaInfo.ref, par = clone(inf.par || {});
-      par.x0 = r3(num(par.x0, 0) + num(c.cx, 0) - num(rf.cx, 0)); par.y0 = r3(num(par.y0, 0) + num(c.cy, 0) - num(rf.cy, 0)); par.z0 = r3(num(par.z0, 0) + num(c.cz, 0) - num(rf.cz, 0));
-      inf.par = par; inf.ref = { id: c.id, cx: c.cx, cy: c.cy, cz: c.cz };
-      var nc = clone(c); nc.prontaInfo = inf;
-      ops.push({ op: "apagar", id: c.id }, { op: "criar", id: c.id, caixa: nc });
-    });
-    return ops;
-  }
-
-  /* ================================================================ CHECKLIST, APROVAÇÃO (cola com o AndaimeDocs) */
-  /* ⚠ o cartão confere o HASH do par com o da liberação. O modelo (Andaime.montar) é montado SEM `calc`; o par guardado no componente
-     (prontaInfo.par) leva o `calc`. Com o par do modelo o cartão de um andaime com V0 informado saía VERMELHO («alterado depois da
-     liberação») mesmo liberado — medido no e2e. O cartão tem de ler o par DO COMPONENTE. */
-  function cartaoHtmlDe(ap, modelo, parComp, cab, opc) {
-    var Ad = AD(); if (!Ad) return ""; var m = Object.assign({}, modelo); m.par = parComp;
-    return Ad.cartaoHtml(ap, m, cab, opc);
-  }
-  /* o cabeçalho dos documentos: o que a pessoa já preencheu; o resto vira placeholder vermelho nos documentos */
-  function cabPadrao(cab) {
-    var c = clone(cab || {}); ["obra", "local", "andaime", "revisao", "data", "responsavel", "empresa", "registro", "art", "tituloProfissional", "proprietario"].forEach(function (k) { if (c[k] == null) c[k] = ""; });
-    if (c.reserva == null || c.reserva === "") c.reserva = 0; return c;
-  }
-  /* O CABEÇALHO que vale AGORA (carimbo das pranchas, memorial, cartão). Campo vazio é preenchido, nesta ordem:
-     1) registro/ART da APROVAÇÃO do projeto (ap.projeto, NR-18 18.12.2); 2) o cadastro da empresa do usuário (Empresa.dados: nome, responsável,
-     título, CREA) — a mesma fonte das pranchas da Metálica. Nunca inventa: sem fonte, fica vazio (o carimbo mostra o campo em branco).
-     Por quê: o RT informava CREA/ART só na aprovação e o carimbo das 5 folhas saía sem eles. */
-  function cabPreenchido(cab, ap, empresa) {
-    var c = cabPadrao(cab), pj = (ap && ap.projeto) || {}, e = empresa || {};
-    function vazio(k) { return String(c[k] == null ? "" : c[k]).trim() === ""; }
-    function pega(k, v) { if (vazio(k) && v != null && String(v).trim() !== "") c[k] = String(v).trim(); }
-    pega("registro", pj.registro); pega("art", pj.art);
-    pega("empresa", e.nome); pega("responsavel", e.responsavel); pega("tituloProfissional", e.titulo); pega("registro", e.crea);
-    return c;
-  }
-  /* o estado de cada item do checklist «antes»: {id, resposta, obs} cruzando a lista do AndaimeDocs com as respostas gravadas */
-  function checklistComRespostas(modelo, par, ap) {
-    var Ad = AD(); if (!Ad) return { ok: false, itens: [] };
-    var A = Ad.Aprovacao, a = A.ler(ap), ck = Ad.checklist(modelo, par, {});
-    if (!ck.ok) return ck;
-    var itens = ck.itens.map(function (it) {
-      var o = clone(it), R = a.respostas && a.respostas.antes ? a.respostas.antes[it.id] : null;
-      o.resposta = R ? R.resposta : null; o.obsResp = R ? R.obs : ""; return o;
-    });
-    var pend = A.pendencias(a, ck.itens);
-    return { ok: true, itens: itens, grupos: ck.grupos, naoConformes: pend.nc.length, semResposta: pend.semResposta.length };
-  }
-
-  /* ================================================================ DIAGNÓSTICO COM CORREÇÃO GUIADA E MEMORIAL NA TELA (E11, 27/10/2026)
-   * Pedido do Rogério: "quando tiver um erro, você vai verificar o que é e me falar: o erro é por isso; se fizer assim, vai dar certo. Deseja corrigir?
-   * — e mostrar como vai ser corrigido." Para CADA verificação que não está ok: o que é · a causa com os números · as opções (de v.corrigir[] e, se não
-   * houver, do Montar inteligente) com o que muda e o RESULTADO PREVISTO já recalculado · o campo do dado que falta. Nada aqui altera o par: devolve
-   * propostas; quem aplica é a fiação (andaimeui.js), com Desfazer.
-   * ⚠ O cálculo NÃO muda: usa AndaimeCalc.calcular / Andaime.montar / montarInteligente como estão. O «previsto» é o recálculo REAL do par proposto
-   * (nunca a estimativa do motor sozinha) — e avisa se a correção faz OUTRA verificação passar a falhar. */
-  function AJ() { return dep("AndaimeAjuda", "./andaimeajuda.js"); }
-  var _avC = { ks: [], vs: [] };
-  /* montar + calcular SEM o corrigir (leve): o par pode ter par.calc */
-  function avaliar(par) {
-    var An = AN(), Ac = AC(); if (!An || !Ac) return { ok: false, erro: "Os módulos do andaime não carregaram." };
-    var k = JSON.stringify(par), i = _avC.ks.indexOf(k); if (i >= 0) return _avC.vs[i];
-    var pg = parSemCalc(par), e = An.validar(pg), out;
-    if (e) out = { ok: false, erro: e };
-    else { var m = null; try { m = An.montar(pg); } catch (x) { m = null; } out = (!m || !m.ok) ? { ok: false, erro: (m && m.erro) || "não montou" } : { ok: true, modelo: m, calc: Ac.calcular(m, calcDe(par), { semCorrigir: true }) }; }
-    _avC.ks.push(k); _avC.vs.push(out); if (_avC.ks.length > 30) { _avC.ks.shift(); _avC.vs.shift(); }
-    return out;
-  }
-  var _miC = { ks: [], vs: [] };
-  function inteligenteDe(par) {   /* o Montar inteligente sobre o par (com cache): é o que o «Corrigir tudo» e a opção «inteligente» usam */
-    var k = JSON.stringify(par), i = _miC.ks.indexOf(k); if (i >= 0) return _miC.vs[i];
-    var r = resultado(par, { inteligente: true });
-    _miC.ks.push(k); _miC.vs.push(r); if (_miC.ks.length > 8) { _miC.ks.shift(); _miC.vs.shift(); }
-    return r;
-  }
-  function vDe(calc, vid) { return arr(calc && calc.verificacoes).filter(function (v) { return v.id === vid; })[0] || null; }
-  function usoDe(v) { return v && v.uso != null ? v.uso : null; }
-  function medidasDe(modelo) { var M = (modelo && modelo.medidas) || {}; return { vaos: M.nVaos, prumadas: M.nPostes != null ? M.nPostes : M.nMontantes, tubos: M.nTubos, ancoragens: M.nAncoragens, pesoKg: M.pesoTotal, multi: !!(modelo && modelo.sistema === "multidirecional") }; }
-  /* «+2 montantes, +6 tubos, +42 kg»: o que muda nas quantidades entre dois modelos */
-  function deltaTxt(a, b) {
-    var out = [], L = [["vaos", "vão", "vãos"], ["prumadas", b && b.multi ? "poste" : "montante", b && b.multi ? "postes" : "montantes"], ["tubos", "tubo", "tubos"], ["ancoragens", "ancoragem", "ancoragens"]];
-    L.forEach(function (x) { var d = num(b && b[x[0]], 0) - num(a && a[x[0]], 0); if (d) out.push((d > 0 ? "+" : "−") + Math.abs(d) + " " + (Math.abs(d) === 1 ? x[1] : x[2])); });
-    var dp = Math.round(num(b && b.pesoKg, 0) - num(a && a.pesoKg, 0)); if (dp) out.push((dp > 0 ? "+" : "−") + Math.abs(dp) + " kg");
-    return out.length ? out.join(", ") : "as quantidades de peças não mudam";
-  }
-  function falhasIds(calc) { return arr(calc && calc.verificacoes).filter(function (v) { return v.estado === "falha"; }); }
-  function previstoDe(antes, depois, vid) {
-    var v2 = vDe(depois, vid), fa = falhasIds(antes).map(function (v) { return v.id; }), fd = falhasIds(depois);
-    return { uso: usoDe(v2), estado: v2 ? v2.estado : null, falhasDepois: fd.length, passaTudo: fd.length === 0, novasFalhas: fd.filter(function (v) { return fa.indexOf(v.id) < 0; }).map(function (v) { return v.titulo; }) };
-  }
-  function difsDe(base, novo, norm) {   /* os campos que a proposta troca: de (valor efetivo) → para */
-    var o = [];
-    Object.keys(novo || {}).forEach(function (k) {
-      var de = norm && norm[k] !== undefined ? norm[k] : (base ? base[k] : undefined);
-      if (JSON.stringify(de) !== JSON.stringify(novo[k])) o.push({ campo: k, de: de, para: novo[k] });
-    });
-    return o.map(function (x) { x.txt = AJ().descreverMudanca(x); return x; });
-  }
-  function opcaoDeCorrecao(par, ava, v, c, i) {
-    var novo = clone(par); Object.keys(c.par).forEach(function (k) { novo[k] = clone(c.par[k]); });
-    var av2 = avaliar(novo); if (!av2.ok) return null;
-    var campos = difsDe(par, c.par, ava.modelo && ava.modelo.par); if (!campos.length) return null;
-    return { id: "c" + i, origem: "calculo", conjunto: false, texto: campos.map(function (x) { return x.txt; }).join("; "), campos: campos, delta: deltaTxt(medidasDe(ava.modelo), medidasDe(av2.modelo)), par: novo,
-      previsto: previstoDe(ava.calc, av2.calc, v.id), usoMotor: c.usoRefeito == null ? null : c.usoRefeito, textoMotor: c.texto || "" };
-  }
-  /* o diagnóstico completo da aba Cálculo e do Memorial: um cartão por verificação que não está ok */
-  function diagnostico(par, calc) {
-    var sis = sistemaDe(par), ava = avaliar(par), pends = pendenciasRT(par, calc), A = AJ(), itens = [], cont = { falha: 0, atencao: 0, nao_verificado: 0 };
-    arr(calc && calc.verificacoes).forEach(function (v) {
-      if (v.estado === "ok" || !cont.hasOwnProperty(v.estado)) return;
-      cont[v.estado]++;
-      var card = { vid: v.id, titulo: v.titulo, estado: v.estado, uso: usoDe(v), usoTxt: A.usoTxt(usoDe(v)), oQueE: A.explicacao(v.id), pecas: arr(v.pecas).slice(0, 80), opcoes: [], decisaoRT: [], dados: [], semCampo: "", recomendada: null, confirmarRT: arr(v.confirmarRT) };
-      if (v.estado === "falha" || v.estado === "atencao") {
-        arr(v.corrigir).forEach(function (c, i) {
-          if (c && c.par && Object.keys(c.par).length) { if (ava.ok) { var op = opcaoDeCorrecao(par, ava, v, c, i); if (op) card.opcoes.push(op); } }
-          else if (c && c.texto) card.decisaoRT.push(c.texto);
-        });
-        var bom = card.opcoes.some(function (o) { return o.previsto.estado === "ok"; });
-        if (!bom && ava.ok && (v.estado === "falha" || (v.uso != null && v.uso > 0.9))) {   /* sem opção que resolva: o Montar inteligente restrito a esta verificação */
-          var mi = inteligenteDe(par), v2 = mi && mi.ok ? vDe(mi.calc, v.id) : null;
-          if (v2 && mi.mudancas.length && (v2.estado === "ok" || (v2.estado === "atencao" && usoDe(v2) != null && usoDe(v2) < usoDe(v)))) {
-            var cm = mi.mudancas.map(function (m) { return { campo: m.campo, de: m.de, para: m.para, txt: A.descreverMudanca(m), motivo: m.motivo }; });
-            card.opcoes.push({ id: "mi", origem: "inteligente", conjunto: true, texto: cm.map(function (x) { return x.txt; }).join("; "), campos: cm, delta: deltaTxt(medidasDe(ava.modelo), medidasDe(mi.modelo)), par: mi.par, mudancas: mi.mudancas,
-              previsto: previstoDe(ava.calc, mi.calc, v.id), usoMotor: null, textoMotor: "" });
-          }
-        }
-        card.recomendada = (card.opcoes.filter(function (o) { return o.previsto.estado === "ok" && !o.previsto.novasFalhas.length; })[0] || card.opcoes.filter(function (o) { return o.previsto.estado === "ok"; })[0] || card.opcoes[0] || { id: null }).id;
-        card.opcoes.sort(function (a, b) { return (a.id === card.recomendada ? 0 : 1) - (b.id === card.recomendada ? 0 : 1); });
-      } else {   /* não verificado: o dado que falta */
-        card.dados = A.dadosDe(v.id, sis).map(function (id) { return pends.filter(function (p) { return p.campo === id; })[0]; }).filter(function (p) { return p && !p.informado; });
-        card.semCampo = A.semCampoDe(v.id);
-      }
-      card.causa = A.causa(v, card.dados.map(function (p) { return p.rotulo; }).concat(card.semCampo ? [card.semCampo] : []));
-      itens.push(card);
-    });
-    return { ok: true, sistema: sis, itens: itens, cont: cont, n: cont.falha + cont.atencao + cont.nao_verificado, nCorrigivel: cont.falha + cont.atencao };
-  }
-  /* o que sobra depois de corrigir: causa e o que só o RT resolve (sem recalcular opções) */
-  function restanteDe(par, calc) {
-    var sis = sistemaDe(par), pends = pendenciasRT(par, calc), A = AJ(), out = [];
-    arr(calc && calc.verificacoes).forEach(function (v) {
-      if (v.estado === "ok") return;
-      var dados = v.estado === "nao_verificado" ? A.dadosDe(v.id, sis).map(function (id) { return pends.filter(function (p) { return p.campo === id; })[0]; }).filter(function (p) { return p && !p.informado; }) : [];
-      var rt = arr(v.corrigir).filter(function (c) { return c && !c.par && c.texto; }).map(function (c) { return c.texto; });
-      out.push({ vid: v.id, titulo: v.titulo, estado: v.estado, causa: A.causa(v, dados.map(function (p) { return p.rotulo; })), dados: dados.map(function (p) { return p.campo; }), decisaoRT: rt });
-    });
-    return out;
-  }
-  /* «Corrigir tudo»: a lista do Montar inteligente ANTES de aplicar (Deseja corrigir? Vai mudar: …) e o que sobra */
-  function corrigirTudoPrevia(par) {
-    var A = AJ(), ava = avaliar(par), r = inteligenteDe(par); if (!r.ok) return { ok: false, erro: r.erro };
-    var mud = arr(r.mudancas).map(function (m) { return { id: m.id, campo: m.campo, de: m.de, para: m.para, motivo: m.motivo, txt: A.descreverMudanca(m) }; });
-    return { ok: true, par: r.par, mudancas: mud, passou: !!r.passou, semMudancas: !mud.length, delta: ava.ok ? deltaTxt(medidasDe(ava.modelo), medidasDe(r.modelo)) : "", falhasAntes: ava.ok ? falhasIds(ava.calc).length : null, falhasDepois: falhasIds(r.calc).length, restante: restanteDe(r.par, r.calc), resultado: r };
-  }
-  /* o RT informou um dado: o que acontece com a verificação — a base do botão [Recalcular] do campo inline */
-  function efeitoDoDado(par, calc, vid, campo, valor, confirmado, justificativa) {
-    var r = aplicarPendencia(par, campo, valor, confirmado, justificativa, defsRT(par, calc)); if (!r.ok) return r;
-    var ava = avaliar(r.par); if (!ava.ok) return { ok: false, erro: ava.erro };
-    var v0 = vDe(calc, vid), v1 = vDe(ava.calc, vid); if (!v0 || !v1) return { ok: false, erro: "Verificação desconhecida: " + vid };
-    return { ok: true, par: r.par, ava: ava, antes: { estado: v0.estado, uso: usoDe(v0) }, depois: { estado: v1.estado, uso: usoDe(v1) }, mudou: v0.estado !== v1.estado, titulo: v0.titulo };
-  }
-  /* o memorial na tela: uma linha por verificação (título, solicitante, resistente, uso, estado) */
-  function memorial(calc) {
-    return arr(calc && calc.verificacoes).map(function (v) {
-      return { vid: v.id, titulo: v.titulo, solicitante: String(v.solicitante || "—"), resistente: String(v.resistente || "—"), uso: usoDe(v), usoTxt: v.uso == null ? "—" : brf(Math.min(v.uso, 99), 2), estado: v.estado, rotulo: ROT_ESTADO[v.estado] || v.estado,
-        formula: v.formula || "", texto: v.texto || "", fonte: v.fonte || "", confirmarRT: arr(v.confirmarRT) };
-    });
-  }
-
-  var AndaimeTela = {
-    LADOS: LADOS, ROT_LADO: ROT_LADO, ALTURA_MIN: ALTURA_MIN, ALTURA_MAX: ALTURA_MAX, TRECHO_MIN: TRECHO_MIN, PENDENCIAS_RT: PENDENCIAS_RT, COR_ESTADO: COR_ESTADO, ROT_ESTADO: ROT_ESTADO, VEL_SUBIDA: VEL_SUBIDA,
-    novo: novo, clicar: clicar, voltar: voltar, alternarLado: alternarLado, setAltura: setAltura, podeFechar: podeFechar, cancelar: cancelar, nMin: nMin,
-    pontosComCursor: pontosComCursor, parDe: parDe, previa: previa, avancar: avancar, segmentos: segmentos, alturaTotal: alturaTotal,
-    resultado: resultado, recalcular: recalcular, calcDe: calcDe, mudancasLista: mudancasLista, desfazerMudanca: desfazerMudanca,
-    pendenciasRT: pendenciasRT, defsRT: defsRT, PENDENCIAS_RT_MULTI: PENDENCIAS_RT_MULTI, aplicarPendencia: aplicarPendencia,
-    setSistema: setSistema, sistemaDe: sistemaDe, ROT_SISTEMA: ROT_SISTEMA, trocarSistema: trocarSistema, PARAMETROS_MULTI: PARAMETROS_MULTI, largurasDaLinha: largurasDaLinha, aplicarParametrosMulti: aplicarParametrosMulti, v0DoLocal: v0DoLocal, aplicarLocalVento: aplicarLocalVento, reagirAoDado: reagirAoDado, verificacoes: verificacoes, problemas: problemas, aplicarCorrecao: aplicarCorrecao,
-    pintura: pintura, primitivas: primitivas, caixaDe: caixaDe,
-    cartaoHtmlDe: cartaoHtmlDe, aprovacaoDaCopia: aprovacaoDaCopia, duplicarInfo: duplicarInfo, copiasDe: copiasDe, opsDeCopias: opsDeCopias, cabPadrao: cabPadrao, cabPreenchido: cabPreenchido, checklistComRespostas: checklistComRespostas,
-    avaliar: avaliar, diagnostico: diagnostico, restanteDe: restanteDe, corrigirTudoPrevia: corrigirTudoPrevia, efeitoDoDado: efeitoDoDado, memorial: memorial, deltaTxt: deltaTxt, medidasDe: medidasDe
-  };
-  global.AndaimeTela = AndaimeTela;
-  if (typeof module !== "undefined" && module.exports) module.exports = AndaimeTela;
+/*RA:3c70eac931d12002eac6a95305458adf:cec86d93c3a38c729405ab6b03c45d9d*/
+(function (a) {
+"use strict";
+function b(Ta, Ua) { if (a[Ta]) return a[Ta]; if (typeof require === "function") { try { return require(Ua); } catch (Va) {} } return null; }
+function c() { return b("Andaime", "./andaime.js"); }
+function d() { return b("AndaimeCalc", "./andaimecalc.js"); }
+function e() { return b("AndaimeDocs", "./andaimedocs.js"); }
+function f(Ta, Ua) { if (Ta == null || Ta === "") return Ua; var Va = Number(String(Ta).replace(",", ".")); return isFinite(Va) ? Va : Ua; }
+function g(Ta) { return Array.isArray(Ta) ? Ta : []; }
+function h(Ta) { return Ta == null ? Ta : JSON.parse(JSON.stringify(Ta)); }
+function i(Ta) { return Math.round(Ta * 1e3) / 1e3; }
+function j(Ta, Ua) { Ua = Ua == null ? 2 : Ua; if (Ta == null || !isFinite(Ta)) return "—"; return (Math.round(Ta * Math.pow(10, Ua)) / Math.pow(10, Ua)).toFixed(Ua).replace(".", ","); }
+function k(Ta, Ua) { return Math.sqrt(Ta * Ta + Ua * Ua); }
+var l = { polilinha: ["esquerda", "direita"], contorno: ["fora", "dentro"] };
+var m = { esquerda: "à esquerda do traçado", direita: "à direita do traçado", fora: "por fora do contorno", dentro: "por dentro do contorno" };
+var n = 0.5, o = 60;
+var p = 0.30;
+var q = 0.05;
+var r = 6;
+function s(Ta) {
+Ta = Ta || {}; var Ua = Ta.modo === "contorno" ? "contorno" : "polilinha";
+var Va = Ta.lado && l[Ua].indexOf(Ta.lado) >= 0 ? Ta.lado : l[Ua][0];
+var Wa = f(Ta.altura, 4), Xa = Ta.sistema === "multidirecional";
+return { sistema: Xa ? "multidirecional" : "tuboroll", linha: Xa ? (Ta.linha === "estribo" ? "estribo" : "roseta") : null, modo: Ua, pts: [], lado: Va, altura: Wa, inteligente: Ta.inteligente !== false, par: h(Ta.par || {}), hVis: 0, y0: f(Ta.y0, 0), fechada: false, vento: h(Ta.vento || {}) };
+}
+function t(Ta) { return Ta.modo === "contorno" ? 3 : 2; }
+function u(Ta, Ua) {
+if (!Ta || !Ua) return false;
+var Va = Ta.pts[Ta.pts.length - 1];
+if (Va && k(Ua[0] - Va[0], Ua[2] - Va[2]) < q) return false;
+if (!Ta.pts.length) Ta.y0 = f(Ua[1], Ta.y0);
+Ta.pts.push([f(Ua[0], 0), f(Ua[1], Ta.y0), f(Ua[2], 0)]); Ta.hVis = 0; return true;
+}
+function v(Ta) { if (!Ta || !Ta.pts.length) return false; Ta.pts.pop(); Ta.hVis = 0; return true; }
+function w(Ta) { var Ua = l[Ta.modo], Va = Ua.indexOf(Ta.lado); Ta.lado = Ua[(Va + 1) % Ua.length]; return Ta.lado; }
+function x(Ta, Ua) {
+var Va = f(Ua, NaN);
+if (!isFinite(Va)) return "Altura inválida: digite um número em metros (ex.: 4 ou 4,5).";
+if (!(Va >= n && Va <= o)) return "Altura do piso de trabalho de " + j(n, 1) + " a " + o + " m.";
+Ta.altura = Va; Ta.hVis = 0; return null;
+}
+function y(Ta, Ua) {
+if (!Ta) return false;
+if (Ua === "multi-roseta" || Ua === "multi-estribo") { Ta.sistema = "multidirecional"; Ta.linha = Ua === "multi-estribo" ? "estribo" : "roseta"; }
+else { Ta.sistema = "tuboroll"; Ta.linha = null; }
+Ta.hVis = 0; return true;
+}
+function z(Ta) { return Ta && String(Ta.sistema) === "multidirecional" ? (String(Ta.linha) === "estribo" ? "multi-estribo" : "multi-roseta") : "tuboroll"; }
+var A = { "tuboroll": "Tubo-roll", "multi-roseta": "Multidirecional (roseta)", "multi-estribo": "Multidirecional (estribo)" };
+function B(Ta) { return !!Ta && Ta.pts.length >= t(Ta); }
+function C(Ta) { if (!Ta) return false; Ta.pts.length = 0; Ta.hVis = 0; return true; }
+function D(Ta, Ua) {
+var Va = Ta.pts.slice();
+if (Ua) { var Wa = Va[Va.length - 1]; if (!Wa || k(Ua[0] - Wa[0], Ua[2] - Wa[2]) >= q) Va.push([Ua[0], Ua[1] == null ? Ta.y0 : Ua[1], Ua[2]]); }
+return Va;
+}
+function E(Ta) { var Ua = Ta[0]; return Ta.map(function (Va) { return i(Va[0] - Ua[0]) + " " + i(Va[2] - Ua[2]); }).join("; "); }
+function F(Ta, Ua) {
+var Va = h(Ta.par || {}), Wa = Ua[0];
+Va.x0 = i(Wa[0]); Va.y0 = i(f(Wa[1], Ta.y0)); Va.z0 = i(Wa[2]); Va.giro = 0; Va.altura = Ta.altura; Va.lado = Ta.lado;
+if (Ta.sistema === "multidirecional") { Va.sistema = "multidirecional"; Va.linha = Ta.linha === "estribo" ? "estribo" : "roseta"; }
+if (Ta.modo === "contorno") { Va.contorno = E(Ua); Va.caminho = ""; Va.fechado = true; }
+else { Va.caminho = E(Ua); Va.contorno = ""; Va.fechado = false; }
+return Va;
+}
+var G = { k: null, v: null };
+function H(Ta, Ua) {
+var Va = c(); var Wa = D(Ta, Ua), Xa = t(Ta);
+if (!Va) return { ok: false, motivo: "O módulo do andaime (js/andaime.js) não carregou.", texto: { t: "Andaime indisponível", s: "js/andaime.js não carregou", cls: "falta" } };
+if (!Ta.pts.length) return { ok: false, esperando: true, texto: { t: Ta.modo === "contorno" ? "Clique o 1º canto do contorno em volta do equipamento" : "Clique o começo da face a trabalhar", s: "Altura " + j(Ta.altura, 2) + " m · andaime " + m[Ta.lado] + " (Tab troca o lado)", cls: "" }, falta: { trecho: p, altura: Ta.altura } };
+if (Wa.length < Xa) {
+var Ya = Ta.pts[Ta.pts.length - 1], Za = Math.max(0, p - (Ua && Ya ? k(Ua[0] - Ya[0], Ua[2] - Ya[2]) : 0));
+return { ok: false, esperando: true, texto: { t: "Mexa o mouse e clique o próximo ponto", s: Ta.modo === "contorno" ? "O contorno precisa de 3 cantos ou mais" : "Faltam pontos para formar a face", cls: "falta" }, falta: { trecho: i(Za), altura: Ta.altura } };
+}
+var _a = F(Ta, Wa), $a = JSON.stringify(_a);
+var ab = Wa[Wa.length - 1], bb = Wa[Wa.length - 2], cb = k(ab[0] - bb[0], ab[2] - bb[2]);
+var db = { trecho: i(Math.max(0, p - cb)), altura: 0 };
+var eb = Va.validar(_a);
+if (eb) {
+db.altura = Ta.altura;
+return { ok: false, motivo: eb, par: _a, texto: { t: db.trecho > 0 ? "Faltam " + j(db.trecho, 2) + " m neste trecho (mínimo " + j(p, 2) + " m)" : "O andaime não monta assim", s: eb, cls: "falta" }, falta: db };
+}
+var fb;
+if (G.k === $a) fb = G.v; else { fb = Va.montar(_a); G.k = $a; G.v = fb; }
+if (!fb || !fb.ok) { db.altura = Ta.altura; return { ok: false, motivo: (fb && fb.erro) || "não montou", par: _a, texto: { t: "O andaime não monta assim", s: (fb && fb.erro) || "", cls: "falta" }, falta: db }; }
+var gb = I(fb), hb = Math.min(Ta.hVis, gb), ib = hb < gb - 1e-6;
+var jb = fb.medidas, kb = fb.par || _a, lb = Math.min(hb, Ta.altura);
+db.altura = i(Math.max(0, Ta.altura - lb));
+var mb, nb = (Ta.sistema === "multidirecional" ? A[z(Ta)] + " · " : "") + jb.nVaos + (jb.nVaos === 1 ? " vão" : " vãos") + " de até " + j(kb.vaoMax, 2) + " m × " + jb.nLevantes + (jb.nLevantes === 1 ? " levante" : " levantes") + " de até " + j(kb.levanteMax, 2) + " m · " + j(jb.comprimento, 2) + " m de comprimento · andaime " + m[Ta.lado] + (Ta.inteligente ? " · ao fechar, o Montar inteligente ajusta o que não passar" : "");
+if (ib && hb < Ta.altura - 1e-6) mb = "Subindo: " + j(lb, 2) + " de " + j(Ta.altura, 2) + " m — faltam " + j(db.altura, 2) + " m";
+else if (ib) mb = "Subindo o guarda-corpo e a tela (piso a " + j(Ta.altura, 2) + " m já montado)";
+else mb = "Pronto até " + j(Ta.altura, 2) + " m: " + jb.nVaos + (jb.nVaos === 1 ? " vão" : " vãos") + " × " + jb.nLevantes + (jb.nLevantes === 1 ? " levante" : " levantes");
+if (db.trecho > 0) mb = "Faltam " + j(db.trecho, 2) + " m neste trecho (mínimo " + j(p, 2) + " m)";
+return { ok: true, par: _a, modelo: fb, medidas: jb, hTopo: gb, hVis: hb, subindo: ib, falta: db, texto: { t: mb, s: nb, cls: db.trecho > 0 ? "falta" : (ib ? "" : "ok") }, segs: L(fb, [_a.x0, _a.y0, _a.z0], hb) };
+}
+function I(Ta) { var Ua = 0; g(Ta.barras).forEach(function (Va) { Ua = Math.max(Ua, Va.a[1], Va.b[1]); }); return Ua; }
+function J(Ta, Ua) {
+var Va = 0; g(Ta.niveis).forEach(function (Wa) { var Xa = Wa.yPiso != null ? Wa.yPiso : Wa.y; if (Wa.piso || Wa.yPiso != null) { if (Xa <= Ua + 1e-6) Va = Math.max(Va, Xa); } });
+if (Ua >= I(Ta) - 1e-6) Va = Math.max(Va, f(Ta.medidas && Ta.medidas.alturaPiso, Va));
+return Va;
+}
+function K(Ta, Ua, Va) { Ta.hVis = Math.min(Va, Ta.hVis + Sa.VEL_SUBIDA * Math.max(0, Ua)); return Ta.hVis < Va - 1e-6; }
+function L(Ta, Ua, Va) {
+var Wa = { tubos: [], guarda: [], piso: [], ancor: [] }, Xa = f(Ta.yOffCalco, 0);
+function Ya(_a) { return [_a[0] + Ua[0], _a[1] + Xa + Ua[1], _a[2] + Ua[2]]; }
+function Za(_a, $a, ab) {
+var bb = $a[1], cb = ab[1];
+if (Math.min(bb, cb) > Va + 1e-6) return;
+if (Math.max(bb, cb) > Va + 1e-6) { var db = (Va - bb) / (cb - bb); if (cb > bb) ab = [$a[0] + (ab[0] - $a[0]) * db, Va, $a[2] + (ab[2] - $a[2]) * db]; else $a = [ab[0] + ($a[0] - ab[0]) * (1 - db), Va, ab[2] + ($a[2] - ab[2]) * (1 - db)]; }
+var eb = Ya($a), fb = Ya(ab); Wa[_a].push(eb[0], eb[1], eb[2], fb[0], fb[1], fb[2]);
+}
+g(Ta.barras).forEach(function (_a) {
+var $a = _a.papel === "guarda" || _a.papel === "intermediaria" || _a.papel === "posteGuarda" ? "guarda" : (_a.papel === "ancoragem" ? "ancor" : "tubos");
+Za($a, _a.a, _a.b);
+});
+g(Ta.pranchas).concat(g(Ta.rodapes)).forEach(function (_a) {
+var $a = _a.b[0] - _a.a[0], ab = _a.b[2] - _a.a[2], bb = k($a, ab) || 1, cb = [$a / bb, ab / bb], db = (_a.larg || _a.esp || 0.2) / 2;
+var eb = _a.yTopo; if (_a.alt != null) eb = _a.yTopo;
+var fb = [-cb[1] * db, cb[0] * db], gb = [_a.a[0] + fb[0], eb, _a.a[2] + fb[1]], hb = [_a.b[0] + fb[0], eb, _a.b[2] + fb[1]], ib = [_a.b[0] - fb[0], eb, _a.b[2] - fb[1]], jb = [_a.a[0] - fb[0], eb, _a.a[2] - fb[1]];
+var kb = _a.cod === "rodapeMadeira" ? "guarda" : "piso";
+if (_a.cod === "rodapeMadeira") { Za("guarda", [_a.a[0], _a.yTopo, _a.a[2]], [_a.b[0], _a.yTopo, _a.b[2]]); Za("guarda", [_a.a[0], _a.yTopo - (_a.alt || 0.2), _a.a[2]], [_a.b[0], _a.yTopo - (_a.alt || 0.2), _a.b[2]]); return; }
+Za(kb, gb, hb); Za(kb, hb, ib); Za(kb, ib, jb); Za(kb, jb, gb);
+});
+return Wa;
+}
+function M(Ta) { var Ua = (Ta && Ta.calc && typeof Ta.calc === "object") ? Ta.calc : {}, Va = {}; Object.keys(Ua).sort().forEach(function (Wa) { if (Ua[Wa] != null && Ua[Wa] !== "") Va[Wa] = Ua[Wa]; }); return Va; }
+function N(Ta) { var Ua = h(Ta); delete Ua.calc; return Ua; }
+function O(Ta, Ua) {
+Ua = Ua || {}; var Va = c(), Wa = d();
+if (!Va || !Wa) return { ok: false, erro: "Os módulos do andaime (js/andaime.js, js/andaimecalc.js) não carregaram." };
+var Xa = M(Ta), Ya = N(Ta);
+var Za = Va.validar(Ya); if (Za) return { ok: false, erro: Za };
+var _a;
+if (Ua.inteligente !== false && Va.montarInteligente) {
+_a = Va.montarInteligente(Ya, { calc: Xa });
+if (_a.erro) return { ok: false, erro: _a.erro };
+var $a = h(_a.par); var ab = M(Ta); if (Object.keys(ab).length) $a.calc = ab;
+return { ok: true, inteligente: true, par: $a, parOriginal: h(Ta), modelo: _a.modelo, calc: _a.calc, passou: !!_a.passou, mudancas: R(_a.mudancas), faltam: g(_a.faltam), falhas: g(_a.falhas), atencao: g(_a.atencao), pendencias: g(_a.pendencias), pendenciasTexto: g(_a.pendenciasTexto), maiorUso: _a.maiorUso };
+}
+var bb = Va.montar(Ya); if (!bb.ok) return { ok: false, erro: bb.erro || "não montou" };
+var cb = Wa.calcular(bb, Xa);
+var db = cb.verificacoes.filter(function (eb) { return eb.estado === "falha"; });
+return { ok: true, inteligente: false, par: h(Ta), parOriginal: h(Ta), modelo: bb, calc: cb, passou: db.length === 0, mudancas: [], faltam: db.map(function (eb) { return eb.titulo + " (uso " + j(Math.min(eb.uso == null ? 99 : eb.uso, 99), 2) + ")"; }),
+falhas: db.map(function (eb) { return { id: eb.id, titulo: eb.titulo, uso: eb.uso, corrigir: eb.corrigir }; }), atencao: cb.verificacoes.filter(function (eb) { return eb.estado === "atencao"; }).map(function (eb) { return { id: eb.id, titulo: eb.titulo, uso: eb.uso }; }),
+pendencias: cb.verificacoes.filter(function (eb) { return eb.estado === "nao_verificado"; }).map(function (eb) { return { id: eb.id, titulo: eb.titulo, motivo: (eb.ressalvas && eb.ressalvas[0]) || eb.texto || "" }; }), pendenciasTexto: g(cb.pendencias) };
+}
+function P(Ta) { return O(Ta, { inteligente: false }); }
+function Q(Ta) { return typeof Ta === "number" ? j(Ta, 2) : (Ta === true ? "sim" : (Ta === false ? "não" : (Ta == null || Ta === "" ? "(vazio)" : String(Ta)))); }
+function R(Ta) {
+return g(Ta).map(function (Ua, Va) {
+return { id: "m" + Va, campo: Ua.campo, de: Ua.de, para: Ua.para, motivo: Ua.motivo || "", passos: Ua.passos || 1, desfeita: false, texto: Ua.campo + ": " + Q(Ua.de) + " → " + Q(Ua.para) };
+});
+}
+function S(Ta, Ua) {
+var Va = h(Ta); if (!Ua || !Ua.campo) return Va;
+if (Ua.de === undefined) delete Va[Ua.campo]; else Va[Ua.campo] = h(Ua.de);
+return Va;
+}
+var T = [
+{ campo: "V0", rotulo: "V0 — velocidade básica do vento (m/s)", tipo: "num", min: 20, max: 60, onde: "calc", dica: "Das isopletas da NBR 6123:2023 pelo local da obra. Sem V0 o vento não entra e o montante fica NÃO VERIFICADO." },
+{ campo: "categoria", rotulo: "Categoria de rugosidade do terreno", tipo: "sel", ops: ["I", "II", "III", "IV", "V"], onde: "calc", dica: "NBR 6123:2023 5.3.1. Sem informar, vale a pior (I) com a pendência visível." },
+{ campo: "telaSombreamento", rotulo: "Tela: fração fechada (0,30 a 1,00)", tipo: "num", min: 0.05, max: 1, onde: "calc", dica: "1,00 = lona. Sem informar vale 0,75 (pior caso). Vento sobre a tela é o que mais pesa na ancoragem." },
+{ campo: "faceAte", rotulo: "Face onde ancorar vai até a cota (m)", tipo: "num", min: 0, max: 200, onde: "par", dica: "Até que altura existe estrutura/fachada para ancorar. Vazio = hipótese «face até o topo», que o RT confirma." },
+{ campo: "sigmaSolo", rotulo: "Tensão admissível do apoio (kPa)", tipo: "num", min: 1, max: 5000, onde: "calc", confirma: "sigmaSoloConfirmado", dica: "Do laudo/ensaio do solo ou da laje. Sem fonte no sistema: o RT informa e confirma." },
+{ campo: "capAncoragem", rotulo: "Capacidade da ancoragem (kN)", tipo: "num", min: 0.5, max: 200, onde: "calc", dica: "Do chumbador/ensaio. O padrão (6,25 kN) é referência estrangeira, não norma." },
+{ campo: "ventoParaleloRT", rotulo: "Vento paralelo à fachada conferido pelo RT", tipo: "marca", onde: "calc", justificativa: "ventoParaleloJustificativa", dica: "O sistema não calcula o atrito do vento na tela e nas cabeceiras sobre as diagonais e giratórias. Marque só depois de conferir, e escreva a justificativa (mínimo 15 caracteres): ela vai para o memorial." }
+];
+var U = "Justificativa do RT (mínimo 15 caracteres): ela vai para o memorial.";
+var V = T.filter(function (Ta) { return Ta.campo !== "capAncoragem"; }).concat([
+{ campo: "capAncoragem", rotulo: "Capacidade da ancoragem (kN)", tipo: "num", min: 0.5, max: 200, onde: "calc", dica: "Do chumbador/ensaio. O padrão (6,25 kN) é referência estrangeira, não norma." },
+{ campo: "capNoKgf", rotulo: "Carga admissível da ligação travessa–roseta, vertical (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador (sem fonte pública). Sem ela a ligação (cunha) fica NÃO VERIFICADA." },
+{ campo: "capLigAxialKgf", rotulo: "Capacidade axial da ligação travessa–roseta (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador. Libera a travessa longitudinal e o elo transversal; sem o número a ligação nunca fica «ok»." },
+{ campo: "capDiagKgf", rotulo: "Carga axial admissível da diagonal e da ligação (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador. Sem ela a diagonal fica NÃO VERIFICADA (o tubo é verificado)." },
+{ campo: "capBaseMultiKgf", rotulo: "Carga admissível da base regulável do multidirecional (kgf)", tipo: "num", min: 1, max: 100000, onde: "calc", dica: "Da tabela do fabricante do locador: a tabela do tubo-roll NÃO vale para outro sistema. Sem ela a base fica NÃO VERIFICADA." },
+{ campo: "cunhaContinua", rotulo: "Cunha contínua (a fiada de travessas é viga contínua)", tipo: "marca", onde: "calc", justificativa: "cunhaContinuaJustificativa", rotuloMarca: "Cunha contínua conferida pelo RT", dica: "Padrão = rótula (cada estação vale pelas próprias ancoragens). Marque só com a tabela da ligação do fabricante. " + U },
+{ campo: "espigaoRigido", rotulo: "Espigão (emenda do poste) contínuo", tipo: "marca", onde: "calc", justificativa: "espigaoJustificativa", rotuloMarca: "Espigão contínuo conferido pelo RT", dica: "Padrão = rótula (sem fonte da rigidez da emenda). " + U },
+{ campo: "espigaoTracaoRT", rotulo: "Capacidade do espigão/pino trava à tração", tipo: "marca", onde: "calc", justificativa: "espigaoTracaoJustificativa", rotuloMarca: "Capacidade à tração conferida pelo RT", dica: "Sem fonte pública: o RT confere a do fabricante do locador. " + U },
+{ campo: "paraleloInternoRT", rotulo: "Poste interno travado no plano da fachada", tipo: "marca", onde: "calc", justificativa: "paraleloInternoJustificativa", rotuloMarca: "Travamento da linha interna conferido pelo RT", dica: "O diafragma do piso ou a diagonal interna que trava a linha interna no plano da fachada. " + U }
+]);
+function W(Ta) {
+var Ua = {}; Object.keys(Ta).forEach(function (Wa) { Ua[Wa] = Ta[Wa]; });
+Ua.rotulo = Ta.rotulo || Ta.titulo || Ta.label || Ta.campo;
+if (Ua.tipo === "numero") Ua.tipo = "num";
+if (Ua.tipo === "marca" && !Ua.rotuloMarca) { var Va = V.filter(function (Wa) { return Wa.campo === Ta.campo; })[0]; if (Va && Va.rotuloMarca) Ua.rotuloMarca = Va.rotuloMarca; }
+Ua.dica = Ta.dica || Ta.fonte || Ta.texto || "";
+if (!Ua.onde) Ua.onde = "calc";
+if (Ua.tipo === "marca" && !Ua.justificativa) Ua.justificativa = Ta.campoJustificativa || (String(Ta.campo).replace(/RT$/, "") + "Justificativa");
+if (Ua.tipo === "confirma") { Ua.tipo = Ua.ops ? "sel" : "num"; if (!Ua.confirma) Ua.confirma = Ta.campo + "Confirmado"; }
+if (Ua.tipo === "num") { if (Ua.min == null) Ua.min = 0; if (Ua.max == null) Ua.max = 1e9; }
+return Ua;
+}
+function X(Ta) { return !!Ta && String(Ta.sistema) === "multidirecional"; }
+function Y(Ta, Ua) {
+if (!X(Ta)) return T;
+var Va = Ua && Array.isArray(Ua.pendenciasRT) ? Ua.pendenciasRT : null;
+if (!Va) { var Wa = b("AndaimeMultiCalc", "./andaimemulticalc.js"); try { if (Wa && typeof Wa.pendenciasRT === "function") Va = Wa.pendenciasRT(Ta); } catch (Xa) { Va = null; } }
+Va = g(Va).filter(function (Xa) { return Xa && typeof Xa === "object" && Xa.campo; });
+return (Va.length ? Va : V).map(W);
+}
+function Z(Ta) { return String(Ta == null ? "" : Ta).replace(/\s/g, "").length >= 15; }
+function _(Ta, Ua) {
+if (Ua.onde === "par") return Ta ? Ta[Ua.campo] : null;
+var Va = M(Ta); if (Ua.tipo === "marca") return Va[Ua.campo] === true ? true : null;
+return Va[Ua.campo] != null ? Va[Ua.campo] : null;
+}
+function $(Ta, Ua) {
+return Y(Ta, Ua).map(function (Va) {
+var Wa = _(Ta, Va), Xa = Wa != null && Wa !== "";
+var Ya = Va.confirma ? (M(Ta)[Va.confirma] === true) : true;
+if (Va.tipo === "marca") { var Za = M(Ta)[Va.justificativa] || ""; return { campo: Va.campo, rotulo: Va.rotulo, tipo: Va.tipo, ops: null, dica: Va.dica, onde: Va.onde, valor: Xa ? true : null, informado: Xa && Z(Za), confirma: null, confirmado: true, justificativa: Za, campoJustificativa: Va.justificativa, rotuloMarca: Va.rotuloMarca || (Va.campo === "ventoParaleloRT" ? "Vento paralelo à fachada conferido pelo RT" : "Conferido pelo RT") }; }
+return { campo: Va.campo, rotulo: Va.rotulo, tipo: Va.tipo, ops: Va.ops || null, min: Va.min, max: Va.max, dica: Va.dica, onde: Va.onde, valor: Xa ? Wa : null, informado: Xa && Ya, confirma: Va.confirma || null, confirmado: Ya };
+});
+}
+function aa(Ta, Ua, Va, Wa, Xa, Ya) {
+var Za = g(Ya).map(W).concat(X(Ta) ? V : [], T).filter(function (cb) { return cb.campo === Ua; })[0];
+if (!Za) return { ok: false, erro: "Campo desconhecido: " + Ua };
+var _a = h(Ta), $a = Va, ab = M(_a);
+if (Za.tipo === "marca") {
+if ($a === true || $a === "true") {
+if (!Z(Xa)) return { ok: false, erro: "Informe a justificativa do RT para " + (Za.campo === "ventoParaleloRT" ? "o vento paralelo" : "«" + Za.rotulo + "»") + " (mínimo 15 caracteres)." };
+ab[Ua] = true; ab[Za.justificativa] = String(Xa).trim();
+} else { delete ab[Ua]; delete ab[Za.justificativa]; }
+} else if ($a === "" || $a == null) {
+if (Za.onde === "par") delete _a[Ua]; else { delete ab[Ua]; if (Za.confirma) delete ab[Za.confirma]; }
+} else {
+if (Za.tipo === "num") {
+$a = f($a, NaN);
+if (!isFinite($a)) return { ok: false, erro: Za.rotulo + ": digite um número." };
+if ($a < Za.min || $a > Za.max) return { ok: false, erro: Za.rotulo + ": valor entre " + j(Za.min, 2) + " e " + j(Za.max, 2) + "." };
+} else if (Za.ops.indexOf(String($a)) < 0) return { ok: false, erro: Za.rotulo + ": escolha " + Za.ops.join(", ") + "." };
+if (Za.onde === "par") _a[Ua] = $a; else { ab[Ua] = $a; if (Za.confirma) ab[Za.confirma] = Wa === true; }
+}
+if (Za.onde === "calc") { if (Object.keys(ab).length) { var bb = {}; Object.keys(ab).sort().forEach(function (cb) { bb[cb] = ab[cb]; }); _a.calc = bb; } else delete _a.calc; }
+return { ok: true, par: _a };
+}
+var ba = ["x0", "y0", "z0", "giro", "caminho", "contorno", "fechado", "comprimento", "lado", "altura", "faceAte", "tela", "calc"];
+function ca(Ta, Ua) {
+var Va = h(Ta || {}), Wa = {}, Xa = Ua === "multi-roseta" || Ua === "multi-estribo";
+ba.forEach(function (Ya) { if (Va[Ya] !== undefined && Va[Ya] !== null && Va[Ya] !== "") Wa[Ya] = h(Va[Ya]); });
+if (Xa) { Wa.sistema = "multidirecional"; Wa.linha = Ua === "multi-estribo" ? "estribo" : "roseta"; }
+else { Wa.sistema = "tuboroll"; }
+return Wa;
+}
+var da = [
+{ id: "larguraModulo", rotulo: "Largura do módulo (m) — uma travessa da linha", tipo: "sel", dica: "A largura sai da travessa transversal da linha; o piso de 0,32 m cobre o módulo (M02 §8.3)." },
+{ id: "vaoMax", rotulo: "Vão longitudinal máximo (m)", tipo: "num", dica: "Até 2,50 m no padrão; a carga do piso cai de 600 para 450 kgf/m² em 2,50 m e 300 kgf/m² em 3,00 m (M02 Tabela 01)." },
+{ id: "levanteMax", rotulo: "Levante máximo (m) — múltiplo de 0,50", tipo: "num", passo: 0.5, dica: "Distância entre níveis; o manual limita o andar a 2,00 m (Anexo A item 16). A roseta anda de 0,50 em 0,50 m." },
+{ id: "pisos", rotulo: "Pisos de trabalho", tipo: "sel", ops: [["todos", "Todos os níveis"], ["topo", "Só o piso de cima"]], dica: "O manual manda instalar as plataformas em todos os níveis (M02 §8.3)." },
+{ id: "acesso", rotulo: "Acesso", tipo: "sel", ops: [["alcapao", "Alçapão com escada incorporada"], ["escada", "Escada externa"], ["nenhum", "Nenhum (só piso até 1,0 m)"]], dica: "Alçapão intercalado de um nível para o outro (M02 §8.3.1); NR-18 18.12.14: escada quando o piso passa de 1,00 m." },
+{ id: "tela", rotulo: "Tela na face externa (NR-18 18.12.15)", tipo: "check", dica: "Da 1ª plataforma até 2,00 m acima da última." },
+{ id: "ancoragem", rotulo: "Ancoragem", tipo: "sel", ops: [["tubo", "Automática (gancho ou tubo pelo afastamento)"], ["nenhuma", "Nenhuma (só anel fechado ou torre que passa no 4×)"]], dica: "Pontos conforme o projeto; sem ancoragem o andaime só passa se a relação altura ÷ base ≤ 4 (NR-18 18.12.3)." },
+{ id: "diagCada", rotulo: "Torre de diagonais a cada N vãos", tipo: "num", int: true, dica: "No mínimo um conjunto de diagonais em torre a cada 5 módulos (M02 §8.5)." },
+{ id: "base", rotulo: "Base", tipo: "sel", ops: [["regulavel", "Regulável (rosca até 0,25 m)"], ["articulada", "Articulada (piso inclinado)"]], dica: "Rosca máxima de 0,25 m (M02 Anexo A item 15); piso inclinado exige base articulada travada (M02 §8.1.1)." },
+{ id: "calco", rotulo: "Calço de madeira sob a base", tipo: "check", dica: "Distribui a carga no solo e evita o deslizamento (M02 §8.1.1)." },
+{ id: "afastamento", rotulo: "Travessa a (m) da fachada", tipo: "num", dica: "O manual manda 15 cm (M02 §8.1); o vão entre a fachada e o piso tem de ficar < 0,20 m (Anexo A item 8)." }
+];
+function ea(Ta) {
+var Ua = b("AndaimeMulti", "./andaimemulti.js"), Va = Ua && Ua.linhaDe ? Ua.linhaDe(Ta || "roseta") : null;
+return Va ? g(Va.pecas.travessa).map(function (Wa) { return Wa.medidas.vao; }) : [];
+}
+function fa(Ta, Ua, Va) {
+var Wa = c(), Xa = Wa && Wa.PADRAO ? Wa.PADRAO : {};
+if (typeof Va === "number" && Xa[Ua] != null && f(Xa[Ua], NaN) === Va) return Va + 1e-6;
+return Va;
+}
+function ga(Ta, Ua) {
+var Va = c(), Wa = h(Ta || {}); Ua = Ua || {};
+if (!X(Wa)) return { ok: false, erro: "Este andaime não é multidirecional." };
+var Xa, Ya, Za;
+for (Xa = 0; Xa < da.length; Xa++) {
+Ya = da[Xa]; Za = Ua[Ya.id]; if (Za === undefined) continue;
+if (Ya.tipo === "check") { Wa[Ya.id] = Za === true || Za === "true" || Za === "on"; continue; }
+if (Za === "" || Za == null) continue;
+if (Ya.tipo === "num") {
+var _a = f(Za, NaN); if (!isFinite(_a)) return { ok: false, erro: Ya.rotulo + ": digite um número." };
+if (Ya.id === "levanteMax" && Math.abs(_a / 0.5 - Math.round(_a / 0.5)) > 1e-6) return { ok: false, erro: "Levante máximo de " + j(_a, 2) + " m: use múltiplo de 0,50 m (a roseta anda de 0,50 em 0,50 m)." };
+if (Ya.int) _a = Math.round(_a);
+Wa[Ya.id] = fa(Wa, Ya.id, _a);
+} else if (Ya.id === "larguraModulo") { Wa.larguraModulo = f(Za, NaN); }
+else if (Ya.id === "pisos") { Wa.pisos = Za === "topo" ? j(f(Wa.altura, 6), 2) : "todos"; }
+else Wa[Ya.id] = Za;
+}
+var $a = Va && Va.validar ? Va.validar(Wa) : null; if ($a) return { ok: false, erro: $a };
+return { ok: true, par: Wa };
+}
+function ha(Ta) {
+var Ua = b("AcoIsopletas", "./acoisopletas.js"); if (!Ta || Ta.lat == null || Ta.lon == null || !Ua || !Ua.v0) return null;
+var Va = null; try { Va = Ua.v0(Ta.lat, Ta.lon); } catch (Wa) { Va = null; }
+if (!Va || !(Va.v0Adotado > 0) || Va.foraDoMapa) return null;
+return { v0: Va.v0Adotado, fonte: "mapa de isopletas da NBR 6123:2023 (Figura 1) em " + j(f(Ta.lat, 0), 4) + "; " + j(f(Ta.lon, 0), 4) + " — " + (Ta.fonte || "local da obra") };
+}
+function ia(Ta, Ua, Va) {
+var Wa = h(Ta), Xa = [["categoria", Ua && Ua.categoria], ["telaSombreamento", Ua && Ua.telaSombreamento], ["faceAte", Ua && Ua.faceAte]], Ya = null;
+var Za = Ua && Ua.V0 != null && Ua.V0 !== "" ? Ua.V0 : null;
+if (Za == null) { var _a = ha(Va); if (_a) { Za = _a.v0; Ya = _a.fonte; } } else Ya = "informado pelo responsável técnico";
+var $a = aa(Wa, "V0", Za == null ? "" : Za); if (!$a.ok) return $a; Wa = $a.par;
+for (var ab = 0; ab < Xa.length; ab++) { if (Xa[ab][1] == null || Xa[ab][1] === "") continue; $a = aa(Wa, Xa[ab][0], Xa[ab][1]); if (!$a.ok) return $a; Wa = $a.par; }
+return { ok: true, par: Wa, fonteV0: Ya };
+}
+function ja(Ta, Ua, Va) {
+Va = Va || {}; var Wa = g(Ua).length;
+var Xa = P(Ta); if (!Xa.ok) return { ok: false, erro: Xa.erro };
+if (Xa.passou) return { ok: true, par: Xa.par, res: Xa, novas: [], passou: true, faltam: [], aviso: "" };
+if (Va.inteligente === false) return { ok: true, par: Xa.par, res: Xa, novas: [], passou: false, faltam: Xa.faltam, aviso: "Com o dado informado o andaime NÃO passa: " + Xa.faltam.join("; ") + ". Montar inteligente desligado — use «Refazer com Montar inteligente»." };
+var Ya = O(Ta, { inteligente: true }); if (!Ya.ok) return { ok: false, erro: Ya.erro };
+var Za = Ya.mudancas.map(function ($a, ab) { var bb = h($a); bb.id = "m" + (Wa + ab); bb.motivo = "Com o vento informado — " + bb.motivo; return bb; });
+var _a = Za.length ? "Com o vento informado, o andaime foi ajustado: " + Za.map(function ($a) { return $a.texto; }).join("; ") + "." : "";
+if (!Ya.passou) _a += (_a ? " " : "") + "Mesmo assim NÃO passa: falta " + Ya.faltam.join("; ") + ".";
+return { ok: true, par: Ya.par, res: Ya, novas: Za, passou: Ya.passou, faltam: Ya.faltam, aviso: _a };
+}
+var ka = { ok: "#1f9d55", atencao: "#e0a800", falha: "#d62d20", nao_verificado: "#8a94a3" };
+var la = { ok: "passa", atencao: "atenção", falha: "NÃO passa", nao_verificado: "não verificado" };
+function ma(Ta) {
+return g(Ta && Ta.verificacoes).map(function (Ua) {
+return { id: Ua.id, titulo: Ua.titulo, tipo: Ua.tipo, estado: Ua.estado, rotulo: la[Ua.estado] || Ua.estado, uso: Ua.uso == null ? null : Ua.uso, usoTxt: Ua.uso == null ? "—" : j(Math.min(Ua.uso, 99), 2), pecas: g(Ua.pecas), texto: Ua.texto || "", fonte: Ua.fonte || "", confirmarRT: g(Ua.confirmarRT), temCorrigir: g(Ua.corrigir).length > 0 };
+});
+}
+function na(Ta) {
+var Ua = [];
+g(Ta && Ta.verificacoes).forEach(function (Va) {
+if (Va.estado !== "falha" && Va.estado !== "atencao") return;
+var Wa = [];
+g(Va.corrigir).forEach(function (Xa, Ya) { if (Xa && Xa.par && Object.keys(Xa.par).length) Wa.push({ id: "c" + Ya, texto: Xa.texto || "Aplicar a correção proposta", muda: Object.keys(Xa.par), pecas: g(Va.pecas).slice(0, 12) }); });
+Ua.push({ tipo: "andaime-" + Va.id, vid: Va.id, gravidade: Va.estado === "falha" ? "erro" : "aviso", titulo: Va.titulo + " — " + (la[Va.estado] || Va.estado) + " (uso " + j(Math.min(Va.uso == null ? 99 : Va.uso, 99), 2) + ")",
+texto: Va.texto || "", pecas: g(Va.pecas).slice(0, 40), solucoes: Wa });
+});
+return Ua;
+}
+function oa(Ta, Ua, Va, Wa) {
+var Xa = g(Ua && Ua.verificacoes).filter(function ($a) { return $a.id === Va; })[0]; if (!Xa) return null;
+var Ya = f(String(Wa).replace(/^c/, ""), -1), Za = g(Xa.corrigir)[Ya]; if (!Za || !Za.par) return null;
+var _a = h(Ta); Object.keys(Za.par).forEach(function ($a) { _a[$a] = h(Za.par[$a]); });
+return _a;
+}
+function pa(Ta) {
+var Ua = {}, Va = { ok: 0, atencao: 0, falha: 0, nao_verificado: 0 };
+Object.keys(Ta || {}).forEach(function (Wa) { var Xa = Ta[Wa], Ya = Xa && Xa.estado ? Xa.estado : "nao_verificado"; if (!ka[Ya]) Ya = "nao_verificado"; Ua[Wa] = { estado: Ya, cor: ka[Ya], uso: Xa ? Xa.uso : null, verificacao: Xa ? Xa.verificacao : null }; Va[Ya]++; });
+return { porId: Ua, contagem: Va, total: Object.keys(Ua).length };
+}
+function qa(Ta, Ua, Va) {
+var Wa = [], Xa = f(Ta.yOffCalco, 0), Ya = (Va && Va.porId) || {};
+function Za(_a) { return [_a[0] + Ua[0], _a[1] + Xa + Ua[1], _a[2] + Ua[2]]; }
+g(Ta.barras).forEach(function (_a) { if (Ya[_a.id]) Wa.push({ k: "cil", id: _a.id, a: Za(_a.a), b: Za(_a.b), r: 0.0275, estado: Ya[_a.id].estado, cor: Ya[_a.id].cor }); });
+g(Ta.pranchas).concat(g(Ta.rodapes)).forEach(function (_a) {
+if (!Ya[_a.id]) return;
+var $a = _a.b[0] - _a.a[0], ab = _a.b[2] - _a.a[2], bb = k($a, ab);
+var cb = _a.alt != null, db = _a.esp || 0.04, eb = cb ? db : (_a.larg || 0.3), fb = cb ? _a.alt : db, gb = cb ? _a.yTopo - _a.alt / 2 : _a.yTopo - db / 2;
+Wa.push({ k: "caixa", id: _a.id, c: Za([(_a.a[0] + _a.b[0]) / 2, gb, (_a.a[2] + _a.b[2]) / 2]), L: bb, larg: eb + 0.01, h: fb + 0.01, giro: Math.atan2(-ab, $a), estado: Ya[_a.id].estado, cor: Ya[_a.id].cor });
+});
+g(Ta.conexoes).forEach(function (_a) { if (Ya[_a.id] && _a.pos) Wa.push({ k: "esf", id: _a.id, c: Za(_a.pos), r: 0.05, estado: Ya[_a.id].estado, cor: Ya[_a.id].cor }); });
+g(Ta.bases).forEach(function (_a) { if (Ya[_a.id] && _a.pos) Wa.push({ k: "esf", id: _a.id, c: Za([_a.pos[0], _a.y0 + _a.h / 2, _a.pos[2]]), r: 0.07, estado: Ya[_a.id].estado, cor: Ya[_a.id].cor }); });
+g(Ta.calcos).forEach(function (_a) { if (Ya[_a.id] && _a.pos) Wa.push({ k: "caixa", id: _a.id, c: Za(_a.pos), L: _a.L, larg: _a.larg, h: _a.esp, giro: Math.atan2(-_a.u[1], _a.u[0]), estado: Ya[_a.id].estado, cor: Ya[_a.id].cor }); });
+return Wa;
+}
+function ra(Ta, Ua, Va) {
+var Wa = {}; g(Va).forEach(function (bb) { Wa[bb] = 1; });
+var Xa = [Infinity, Infinity, Infinity], Ya = [-Infinity, -Infinity, -Infinity], Za = 0, _a = f(Ta.yOffCalco, 0);
+function $a(bb) { var cb = [bb[0] + Ua[0], bb[1] + _a + Ua[1], bb[2] + Ua[2]]; for (var db = 0; db < 3; db++) { Xa[db] = Math.min(Xa[db], cb[db]); Ya[db] = Math.max(Ya[db], cb[db]); } }
+g(Ta.barras).forEach(function (bb) { if (Wa[bb.id]) { $a(bb.a); $a(bb.b); Za++; } });
+g(Ta.pranchas).concat(g(Ta.rodapes)).forEach(function (bb) { if (Wa[bb.id]) { $a(bb.a); $a(bb.b); Za++; } });
+g(Ta.conexoes).concat(g(Ta.bases)).concat(g(Ta.calcos)).forEach(function (bb) { if (Wa[bb.id] && bb.pos) { $a(bb.pos); Za++; } });
+if (!Za) return null;
+var ab = [(Xa[0] + Ya[0]) / 2, (Xa[1] + Ya[1]) / 2, (Xa[2] + Ya[2]) / 2];
+return { centro: ab, raio: Math.max(1.5, k(k(Ya[0] - Xa[0], Ya[1] - Xa[1]), Ya[2] - Xa[2]) / 2), n: Za };
+}
+function sa(Ta, Ua, Va) {
+var Wa = e(), Xa = Wa && Wa.Aprovacao; if (!Xa) return null;
+var Ya = Ta && Ta.aprovacao ? Xa.ler(Ta.aprovacao) : null, Za = Xa.nova();
+Za.historico.push({ quando: Ua || Xa.relogio(), quem: Va || "sistema (cópia do componente)", acao: "copia", de: Ya ? Ya.estado : null, para: "rascunho", obs: "andaime copiado: a aprovação e o cartão do original NÃO valem para a cópia" + (Ya && Ya.estado && Ya.estado !== "rascunho" ? " (o original estava " + Ya.estado.replace("_", " ") + ")" : "") });
+return Za;
+}
+function ta(Ta, Ua, Va) {
+var Wa = h(Ta || {}); Wa.aprovacao = sa(Ta, Ua, Va); Wa.copiaDe = Ta && Ta.id ? Ta.id : null;
+return Wa;
+}
+function ua(Ta) {
+return g(Ta).filter(function (Ua) {
+if (!Ua || !Ua.prontaInfo || Ua.prontaInfo.tipo !== "andaime") return false;
+var Va = Ua.prontaInfo.ref; return !!(Va && Va.id != null && String(Va.id) !== String(Ua.id));
+});
+}
+function va(Ta, Ua) {
+var Va = [];
+ua(Ta).forEach(function (Wa) {
+var Xa = ta(Wa.prontaInfo, Ua), Ya = Wa.prontaInfo.ref, Za = h(Xa.par || {});
+Za.x0 = i(f(Za.x0, 0) + f(Wa.cx, 0) - f(Ya.cx, 0)); Za.y0 = i(f(Za.y0, 0) + f(Wa.cy, 0) - f(Ya.cy, 0)); Za.z0 = i(f(Za.z0, 0) + f(Wa.cz, 0) - f(Ya.cz, 0));
+Xa.par = Za; Xa.ref = { id: Wa.id, cx: Wa.cx, cy: Wa.cy, cz: Wa.cz };
+var _a = h(Wa); _a.prontaInfo = Xa;
+Va.push({ op: "apagar", id: Wa.id }, { op: "criar", id: Wa.id, caixa: _a });
+});
+return Va;
+}
+function wa(Ta, Ua, Va, Wa, Xa) {
+var Ya = e(); if (!Ya) return ""; var Za = Object.assign({}, Ua); Za.par = Va;
+return Ya.cartaoHtml(Ta, Za, Wa, Xa);
+}
+function xa(Ta) {
+var Ua = h(Ta || {}); ["obra", "local", "andaime", "revisao", "data", "responsavel", "empresa", "registro", "art", "tituloProfissional", "proprietario"].forEach(function (Va) { if (Ua[Va] == null) Ua[Va] = ""; });
+if (Ua.reserva == null || Ua.reserva === "") Ua.reserva = 0; return Ua;
+}
+function ya(Ta, Ua, Va) {
+var Wa = xa(Ta), Xa = (Ua && Ua.projeto) || {}, Ya = Va || {};
+function Za($a) { return String(Wa[$a] == null ? "" : Wa[$a]).trim() === ""; }
+function _a($a, ab) { if (Za($a) && ab != null && String(ab).trim() !== "") Wa[$a] = String(ab).trim(); }
+_a("registro", Xa.registro); _a("art", Xa.art);
+_a("empresa", Ya.nome); _a("responsavel", Ya.responsavel); _a("tituloProfissional", Ya.titulo); _a("registro", Ya.crea);
+return Wa;
+}
+function za(Ta, Ua, Va) {
+var Wa = e(); if (!Wa) return { ok: false, itens: [] };
+var Xa = Wa.Aprovacao, Ya = Xa.ler(Va), Za = Wa.checklist(Ta, Ua, {});
+if (!Za.ok) return Za;
+var _a = Za.itens.map(function (ab) {
+var bb = h(ab), cb = Ya.respostas && Ya.respostas.antes ? Ya.respostas.antes[ab.id] : null;
+bb.resposta = cb ? cb.resposta : null; bb.obsResp = cb ? cb.obs : ""; return bb;
+});
+var $a = Xa.pendencias(Ya, Za.itens);
+return { ok: true, itens: _a, grupos: Za.grupos, naoConformes: $a.nc.length, semResposta: $a.semResposta.length };
+}
+function Aa() { return b("AndaimeAjuda", "./andaimeajuda.js"); }
+var Ba = { ks: [], vs: [] };
+function Ca(Ta) {
+var Ua = c(), Va = d(); if (!Ua || !Va) return { ok: false, erro: "Os módulos do andaime não carregaram." };
+var Wa = JSON.stringify(Ta), Xa = Ba.ks.indexOf(Wa); if (Xa >= 0) return Ba.vs[Xa];
+var Ya = N(Ta), Za = Ua.validar(Ya), _a;
+if (Za) _a = { ok: false, erro: Za };
+else { var $a = null; try { $a = Ua.montar(Ya); } catch (ab) { $a = null; } _a = (!$a || !$a.ok) ? { ok: false, erro: ($a && $a.erro) || "não montou" } : { ok: true, modelo: $a, calc: Va.calcular($a, M(Ta), { semCorrigir: true }) }; }
+Ba.ks.push(Wa); Ba.vs.push(_a); if (Ba.ks.length > 30) { Ba.ks.shift(); Ba.vs.shift(); }
+return _a;
+}
+var Da = { ks: [], vs: [] };
+function Ea(Ta) {
+var Ua = JSON.stringify(Ta), Va = Da.ks.indexOf(Ua); if (Va >= 0) return Da.vs[Va];
+var Wa = O(Ta, { inteligente: true });
+Da.ks.push(Ua); Da.vs.push(Wa); if (Da.ks.length > 8) { Da.ks.shift(); Da.vs.shift(); }
+return Wa;
+}
+function Fa(Ta, Ua) { return g(Ta && Ta.verificacoes).filter(function (Va) { return Va.id === Ua; })[0] || null; }
+function Ga(Ta) { return Ta && Ta.uso != null ? Ta.uso : null; }
+function Ha(Ta) { var Ua = (Ta && Ta.medidas) || {}; return { vaos: Ua.nVaos, prumadas: Ua.nPostes != null ? Ua.nPostes : Ua.nMontantes, tubos: Ua.nTubos, ancoragens: Ua.nAncoragens, pesoKg: Ua.pesoTotal, multi: !!(Ta && Ta.sistema === "multidirecional") }; }
+function Ia(Ta, Ua) {
+var Va = [], Wa = [["vaos", "vão", "vãos"], ["prumadas", Ua && Ua.multi ? "poste" : "montante", Ua && Ua.multi ? "postes" : "montantes"], ["tubos", "tubo", "tubos"], ["ancoragens", "ancoragem", "ancoragens"]];
+Wa.forEach(function (Ya) { var Za = f(Ua && Ua[Ya[0]], 0) - f(Ta && Ta[Ya[0]], 0); if (Za) Va.push((Za > 0 ? "+" : "−") + Math.abs(Za) + " " + (Math.abs(Za) === 1 ? Ya[1] : Ya[2])); });
+var Xa = Math.round(f(Ua && Ua.pesoKg, 0) - f(Ta && Ta.pesoKg, 0)); if (Xa) Va.push((Xa > 0 ? "+" : "−") + Math.abs(Xa) + " kg");
+return Va.length ? Va.join(", ") : "as quantidades de peças não mudam";
+}
+function Ja(Ta) { return g(Ta && Ta.verificacoes).filter(function (Ua) { return Ua.estado === "falha"; }); }
+function Ka(Ta, Ua, Va) {
+var Wa = Fa(Ua, Va), Xa = Ja(Ta).map(function (Za) { return Za.id; }), Ya = Ja(Ua);
+return { uso: Ga(Wa), estado: Wa ? Wa.estado : null, falhasDepois: Ya.length, passaTudo: Ya.length === 0, novasFalhas: Ya.filter(function (Za) { return Xa.indexOf(Za.id) < 0; }).map(function (Za) { return Za.titulo; }) };
+}
+function La(Ta, Ua, Va) {
+var Wa = [];
+Object.keys(Ua || {}).forEach(function (Xa) {
+var Ya = Va && Va[Xa] !== undefined ? Va[Xa] : (Ta ? Ta[Xa] : undefined);
+if (JSON.stringify(Ya) !== JSON.stringify(Ua[Xa])) Wa.push({ campo: Xa, de: Ya, para: Ua[Xa] });
+});
+return Wa.map(function (Xa) { Xa.txt = Aa().descreverMudanca(Xa); return Xa; });
+}
+function Ma(Ta, Ua, Va, Wa, Xa) {
+var Ya = h(Ta); Object.keys(Wa.par).forEach(function ($a) { Ya[$a] = h(Wa.par[$a]); });
+var Za = Ca(Ya); if (!Za.ok) return null;
+var _a = La(Ta, Wa.par, Ua.modelo && Ua.modelo.par); if (!_a.length) return null;
+return { id: "c" + Xa, origem: "calculo", conjunto: false, texto: _a.map(function ($a) { return $a.txt; }).join("; "), campos: _a, delta: Ia(Ha(Ua.modelo), Ha(Za.modelo)), par: Ya,
+previsto: Ka(Ua.calc, Za.calc, Va.id), usoMotor: Wa.usoRefeito == null ? null : Wa.usoRefeito, textoMotor: Wa.texto || "" };
+}
+function Na(Ta, Ua) {
+var Va = z(Ta), Wa = Ca(Ta), Xa = $(Ta, Ua), Ya = Aa(), Za = [], _a = { falha: 0, atencao: 0, nao_verificado: 0 };
+g(Ua && Ua.verificacoes).forEach(function ($a) {
+if ($a.estado === "ok" || !_a.hasOwnProperty($a.estado)) return;
+_a[$a.estado]++;
+var ab = { vid: $a.id, titulo: $a.titulo, estado: $a.estado, uso: Ga($a), usoTxt: Ya.usoTxt(Ga($a)), oQueE: Ya.explicacao($a.id), pecas: g($a.pecas).slice(0, 80), opcoes: [], decisaoRT: [], dados: [], semCampo: "", recomendada: null, confirmarRT: g($a.confirmarRT) };
+if ($a.estado === "falha" || $a.estado === "atencao") {
+g($a.corrigir).forEach(function (fb, gb) {
+if (fb && fb.par && Object.keys(fb.par).length) { if (Wa.ok) { var hb = Ma(Ta, Wa, $a, fb, gb); if (hb) ab.opcoes.push(hb); } }
+else if (fb && fb.texto) ab.decisaoRT.push(fb.texto);
+});
+var bb = ab.opcoes.some(function (fb) { return fb.previsto.estado === "ok"; });
+if (!bb && Wa.ok && ($a.estado === "falha" || ($a.uso != null && $a.uso > 0.9))) {
+var cb = Ea(Ta), db = cb && cb.ok ? Fa(cb.calc, $a.id) : null;
+if (db && cb.mudancas.length && (db.estado === "ok" || (db.estado === "atencao" && Ga(db) != null && Ga(db) < Ga($a)))) {
+var eb = cb.mudancas.map(function (fb) { return { campo: fb.campo, de: fb.de, para: fb.para, txt: Ya.descreverMudanca(fb), motivo: fb.motivo }; });
+ab.opcoes.push({ id: "mi", origem: "inteligente", conjunto: true, texto: eb.map(function (fb) { return fb.txt; }).join("; "), campos: eb, delta: Ia(Ha(Wa.modelo), Ha(cb.modelo)), par: cb.par, mudancas: cb.mudancas,
+previsto: Ka(Wa.calc, cb.calc, $a.id), usoMotor: null, textoMotor: "" });
+}
+}
+ab.recomendada = (ab.opcoes.filter(function (fb) { return fb.previsto.estado === "ok" && !fb.previsto.novasFalhas.length; })[0] || ab.opcoes.filter(function (fb) { return fb.previsto.estado === "ok"; })[0] || ab.opcoes[0] || { id: null }).id;
+ab.opcoes.sort(function (fb, gb) { return (fb.id === ab.recomendada ? 0 : 1) - (gb.id === ab.recomendada ? 0 : 1); });
+} else {
+ab.dados = Ya.dadosDe($a.id, Va).map(function (fb) { return Xa.filter(function (gb) { return gb.campo === fb; })[0]; }).filter(function (fb) { return fb && !fb.informado; });
+ab.semCampo = Ya.semCampoDe($a.id);
+}
+ab.causa = Ya.causa($a, ab.dados.map(function (fb) { return fb.rotulo; }).concat(ab.semCampo ? [ab.semCampo] : []));
+Za.push(ab);
+});
+return { ok: true, sistema: Va, itens: Za, cont: _a, n: _a.falha + _a.atencao + _a.nao_verificado, nCorrigivel: _a.falha + _a.atencao };
+}
+function Oa(Ta, Ua) {
+var Va = z(Ta), Wa = $(Ta, Ua), Xa = Aa(), Ya = [];
+g(Ua && Ua.verificacoes).forEach(function (Za) {
+if (Za.estado === "ok") return;
+var _a = Za.estado === "nao_verificado" ? Xa.dadosDe(Za.id, Va).map(function (ab) { return Wa.filter(function (bb) { return bb.campo === ab; })[0]; }).filter(function (ab) { return ab && !ab.informado; }) : [];
+var $a = g(Za.corrigir).filter(function (ab) { return ab && !ab.par && ab.texto; }).map(function (ab) { return ab.texto; });
+Ya.push({ vid: Za.id, titulo: Za.titulo, estado: Za.estado, causa: Xa.causa(Za, _a.map(function (ab) { return ab.rotulo; })), dados: _a.map(function (ab) { return ab.campo; }), decisaoRT: $a });
+});
+return Ya;
+}
+function Pa(Ta) {
+var Ua = Aa(), Va = Ca(Ta), Wa = Ea(Ta); if (!Wa.ok) return { ok: false, erro: Wa.erro };
+var Xa = g(Wa.mudancas).map(function (Ya) { return { id: Ya.id, campo: Ya.campo, de: Ya.de, para: Ya.para, motivo: Ya.motivo, txt: Ua.descreverMudanca(Ya) }; });
+return { ok: true, par: Wa.par, mudancas: Xa, passou: !!Wa.passou, semMudancas: !Xa.length, delta: Va.ok ? Ia(Ha(Va.modelo), Ha(Wa.modelo)) : "", falhasAntes: Va.ok ? Ja(Va.calc).length : null, falhasDepois: Ja(Wa.calc).length, restante: Oa(Wa.par, Wa.calc), resultado: Wa };
+}
+function Qa(Ta, Ua, Va, Wa, Xa, Ya, Za) {
+var _a = aa(Ta, Wa, Xa, Ya, Za, Y(Ta, Ua)); if (!_a.ok) return _a;
+var $a = Ca(_a.par); if (!$a.ok) return { ok: false, erro: $a.erro };
+var ab = Fa(Ua, Va), bb = Fa($a.calc, Va); if (!ab || !bb) return { ok: false, erro: "Verificação desconhecida: " + Va };
+return { ok: true, par: _a.par, ava: $a, antes: { estado: ab.estado, uso: Ga(ab) }, depois: { estado: bb.estado, uso: Ga(bb) }, mudou: ab.estado !== bb.estado, titulo: ab.titulo };
+}
+function Ra(Ta) {
+return g(Ta && Ta.verificacoes).map(function (Ua) {
+return { vid: Ua.id, titulo: Ua.titulo, solicitante: String(Ua.solicitante || "—"), resistente: String(Ua.resistente || "—"), uso: Ga(Ua), usoTxt: Ua.uso == null ? "—" : j(Math.min(Ua.uso, 99), 2), estado: Ua.estado, rotulo: la[Ua.estado] || Ua.estado,
+formula: Ua.formula || "", texto: Ua.texto || "", fonte: Ua.fonte || "", confirmarRT: g(Ua.confirmarRT) };
+});
+}
+var Sa = {
+LADOS: l, ROT_LADO: m, ALTURA_MIN: n, ALTURA_MAX: o, TRECHO_MIN: p, PENDENCIAS_RT: T, COR_ESTADO: ka, ROT_ESTADO: la, VEL_SUBIDA: r,
+novo: s, clicar: u, voltar: v, alternarLado: w, setAltura: x, podeFechar: B, cancelar: C, nMin: t,
+pontosComCursor: D, parDe: F, previa: H, avancar: K, segmentos: L, alturaTotal: I,
+resultado: O, recalcular: P, calcDe: M, mudancasLista: R, desfazerMudanca: S,
+pendenciasRT: $, defsRT: Y, PENDENCIAS_RT_MULTI: V, aplicarPendencia: aa,
+setSistema: y, sistemaDe: z, ROT_SISTEMA: A, trocarSistema: ca, PARAMETROS_MULTI: da, largurasDaLinha: ea, aplicarParametrosMulti: ga, v0DoLocal: ha, aplicarLocalVento: ia, reagirAoDado: ja, verificacoes: ma, problemas: na, aplicarCorrecao: oa,
+pintura: pa, primitivas: qa, caixaDe: ra,
+cartaoHtmlDe: wa, aprovacaoDaCopia: sa, duplicarInfo: ta, copiasDe: ua, opsDeCopias: va, cabPadrao: xa, cabPreenchido: ya, checklistComRespostas: za,
+avaliar: Ca, diagnostico: Na, restanteDe: Oa, corrigirTudoPrevia: Pa, efeitoDoDado: Qa, memorial: Ra, deltaTxt: Ia, medidasDe: Ha
+};
+a.AndaimeTela = Sa;
+if (typeof module !== "undefined" && module.exports) module.exports = Sa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

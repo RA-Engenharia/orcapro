@@ -1,258 +1,231 @@
-/* =====================================================================
- * bimdescida.js — POSICIONAR DESCIDA (motor PURO, ES5). 03/12/2026.
- *
- * Pedido de cliente: "o programa que calcula onde é o tubo de queda? Está dando no meio da sala". A descida (op condutor do
- * js/bimcobertura.js) nascia no meio ou nas pontas da calha e não havia como a pessoa dizer onde o tubo desce. Aqui:
- *
- *   BimDescida.reposicionar(ops, id, {x,z}, cfg) → { ok, ops, texto, avisos, estado }
- *       o bocal vai para o ponto da calha mais perto do clique; o tubo desce NO PONTO clicado (a até 15 cm da linha da calha desce
- *       direto do bocal; além disso, toco + trecho deitado com caimento). Perto de uma parede o ponto encaixa no eixo dela.
- *       As irmãs da mesma calha ficam onde estão (manual): sem isso o "Rufos, calhas e descidas" as rearranjaria.
- *       O DN de cada descida da calha é refeito pela NBR 10844 com a nova divisão da água (só sobe; nunca diminui).
- *       O tubo do hidro acompanha; com a rede pluvial até a rua já lançada, ela é replanejada no mesmo lote.
- *   BimDescida.nova(ops, calhaId, {x,z}, cfg)   → o mesmo, criando a descida.
- *   BimDescida.automatico(ops, id, cfg)              → tira a marca de posição escolhida de toda a calha.
- *   BimDescida.noMeioDoAmbiente(estado)         → [{id, ambiente}] tubos soltos dentro de ambiente fechado.
- *   BimDescida.paraParede(estado, id, ops, cfg) → o lote que leva a descida à parede mais perto.
- *   BimDescida.bocalLonge(estado)               → [{id, sobra, ponto}] o telhado mudou e a ligação até o tubo ficou mais comprida do que precisa.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(n, a) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(a); } catch (e) {} } return null; }
-  function BC() { return dep("BimCobertura", "./bimcobertura.js"); }
-  function BE() { return dep("BimEdit", "./bimedit.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function virg(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function dd(a, b) { var x = a.x - b.x, z = a.z - b.z; return Math.sqrt(x * x + z * z); }
-  var IMA_PAREDE = 0.10;      /* o clique a até 10 cm da FACE de uma parede encaixa no eixo dela */
-  var NA_CALHA = 0.15;        /* a até isto da linha da calha o tubo desce direto do bocal */
-  var MARGEM_PONTA = 0.15;    /* o bocal a pelo menos 15 cm da ponta da calha (o mesmo do arranjo automático) */
-  var SOLTO = 0.30;           /* tubo a mais que isto da face da parede, dentro de um ambiente = no meio dele */
-  var EXTERNO = /garagem|varanda|quintal|p[aá]tio|deck|jardim|passagem|[aá]rea externa|piscina|calçada|calcada|passeio|terraço|terraco|sacada/i;
-
-  function aplicarOps(ops, mais) { var E = BE(); return E.aplicar(E.sanear(arr(ops).concat(arr(mais)))); }
-  function condutor(st, id) { return arr(st && st.condutores).filter(function (c) { return c && String(c.id) === String(id); })[0] || null; }
-  function calhaDe(st, id) { return BC().listarCalhas(st).filter(function (c) { return String(c.id) === String(id); })[0] || null; }
-  function paredes(st) {
-    return arr(st && st.caixas).filter(function (c) { return c && c.tipo === "parede" && num(c.comprimento, 0) > 0 && !(c.faseDemolida && c.faseDemolida !== "Nenhum"); }).map(function (c) {
-      var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), L = num(c.comprimento, 0), h = L / 2, alt = num(c.altura, 0);
-      return { id: String(c.id), p1: { x: num(c.cx, 0) - h * cs, z: num(c.cz, 0) + h * sn }, u: { x: cs, z: -sn }, L: L, hw: num(c.espessura, 0) / 2, base: num(c.cy, 0) - alt / 2, topo: num(c.cy, 0) + alt / 2 };
-    });
-  }
-  function naParede(w, p) {
-    var dx = p.x - w.p1.x, dz = p.z - w.p1.z, s = Math.max(0, Math.min(w.L, dx * w.u.x + dz * w.u.z)), q = { x: w.p1.x + w.u.x * s, z: w.p1.z + w.u.z * s };
-    return { s: s, q: q, face: dd(p, q) - w.hw };
-  }
-  /* a posição (0..1) na calha mais perto do ponto, com o bocal longe das pontas da calha */
-  function naCalha(cal, p) {
-    var tot = 0, ac = 0, m = null, ini = 0, pos = 0, limites = [], segs = arr(cal.segs);
-    segs.forEach(function (s) { tot += dd(s.a, s.b); });
-    if (!(tot > 0)) return null;
-    segs.forEach(function (s, i) {
-      if (i && dd(segs[i - 1].b, s.a) > 0.05) { limites.push([ini, pos]); ini = pos; }   /* outro trecho contínuo (a calha de beiral em duas arestas opostas são duas linhas) */
-      var L = dd(s.a, s.b); pos += L; if (!(L > 0)) return;
-      var u = Math.max(0, Math.min(1, ((p.x - s.a.x) * (s.b.x - s.a.x) + (p.z - s.a.z) * (s.b.z - s.a.z)) / (L * L)));
-      var d = dd(p, { x: s.a.x + (s.b.x - s.a.x) * u, z: s.a.z + (s.b.z - s.a.z) * u });
-      if (!m || d < m.d - 1e-9) m = { d: d, s: ac + u * L, k: limites.length };   /* k = o trecho do segmento mais perto: no começo do 2º, o s é igual ao fim do 1º */
-      ac += L;
-    });
-    limites.push([ini, pos]);
-    var fechada = limites.length === 1 && dd(segs[0].a, segs[segs.length - 1].b) <= 0.05;
-    if (!fechada) { var l = limites[m.k], mg = Math.min(MARGEM_PONTA, (l[1] - l[0]) / 4); m.s = Math.max(l[0] + mg, Math.min(l[1] - mg, m.s)); }
-    var posR = r4(m.s / tot), q = BC().pontoNaCalha(cal, posR);
-    return { pos: posR, s: m.s, tot: tot, q: q, d: dd(p, q) };
-  }
-  /* onde o clique cai de verdade: no eixo da parede (se perto dela) ou no próprio ponto */
-  function destino(st, cal, p) {
-    var m = null;
-    paredes(st).forEach(function (w) { var n = naParede(w, p); if (n.face <= IMA_PAREDE && (!m || n.face < m.n.face)) m = { w: w, n: n }; });
-    var na = naCalha(cal, p), naLinha = na && na.d <= Math.max(NA_CALHA, num(cal.largura, 0) / 2);
-    if (m && !(naLinha && m.n.face > 0)) { var na2 = naCalha(cal, m.n.q); return { x: r4(m.n.q.x), z: r4(m.n.q.z), na: na2, parede: m.w.id }; }
-    if (naLinha) return { x: r4(na.q.x), z: r4(na.q.z), na: na, parede: null };
-    return { x: r4(p.x), z: r4(p.z), na: na, parede: null };
-  }
-
-  /* o DN pela NBR 10844 das descidas da calha com a água dividida de novo: só sobe */
-  function opsDN(st, cal, cfg, avisos) {
-    var C = BC(), out = [], NR = dep("HidNormas", "./hidnormas.js"), BI = dep("BimInst", "./biminst.js");
-    var lst = arr(st.condutores).filter(function (c) { return c.ok && String(c.calha) === String(cal.id); });
-    if (!lst.length || !lst.some(function (c) { return c.dnEf != null; })) return out;   /* calha ainda não dimensionada: o DN sai do cálculo */
-    if (!NR) { avisos.erro = "As tabelas da NBR 10844 ainda não carregaram: sem elas o DN não se confere. Espere um instante e clique de novo. Nada foi mudado."; return out; }
-    /* V12 (revisão V7, R1): sem a tabela do vento (ap.chuva_inclinada) nenhuma água entra na área das descidas — antes saía calado; agora diz que o DN NÃO foi conferido */
-    if (C.kVento && C.kVento() == null) { avisos.push("Tabela do vento (NBR 10844 5.1.5, ap.chuva_inclinada) não carregada: o DN das descidas NÃO foi conferido — pendente. Recarregue as tabelas e rode de novo \"Rufos, calhas e descidas\"."); return out; }
-    var sg = C.saidasComoGerador(st, cal); if (!sg) { avisos.push("Há trecho da calha com água e sem descida: rode \"Rufos, calhas e descidas\" para conferir o DN."); return out; }
-    cfg = cfg || {};
-    var I = null;
-    if (fin(Number(cfg.intensidade_mm_h)) && cfg.intensidade_mm_h != null && cfg.fonteIntensidade) I = Number(cfg.intensidade_mm_h);
-    else {
-      var T = C.periodoCobertura(cal.tipo === "embutida" ? "sem_extravasamento" : cfg.situacao), r = C.intensidadeNBR(cfg.cidade || C.cidadeDaObra(cfg.obra, cfg.cliente).cidade, T, { postoReferencia: cfg.postoReferencia, postoConfirmado: cfg.postoConfirmado });
-      I = r.valor_mm_h; if (r.aviso) avisos.push(r.aviso);
-    }
-    if (I == null) { avisos.push("Sem intensidade de chuva: DN não conferido."); return out; }
-    var dm = NR.consulta("ap.condutor_vertical.di_minimo_mm", null, "valor"), dns = BI && BI.MATERIAIS && BI.MATERIAIS.pvc_serie_r ? BI.MATERIAIS.pvc_serie_r.dns : null;
-    var H = num(cal.laminaMm, num(cal.altura, 0) * 1000 / 2);
-    lst.forEach(function (c) {
-      var g = sg[c.id]; if (!g) return;
-      var q = I * g.areaInfluencia_m2 / 60, L = c.alturaM + (c.desvioCalc ? c.desvioCalc.bocal.y - c.yTopo : 0);
-      var a = C.dnPeloAbaco(q, H, L, { dnsMat: dns, diMin: dm.ok ? num(dm.valor, null) : null }), dn = a ? a.dn : null;
-      if (dn != null && c.desvioCalc) { var h = C.dnDoDesvio(q); dn = h == null ? null : Math.max(dn, h); }
-      if (dn == null) { avisos.push("A descida " + c.id + " recebe " + virg(q) + " L/min nesta posição e nenhum DN da tabela leva: ponha mais uma descida nesta calha."); return; }
-      if (dn > num(c.dnEf, 0)) out.push({ op: "condutor", id: c.id, dn: dn });
-    });
-    return out;
-  }
-  /* o tubo do hidro acompanha a descida; a rede até a rua (ap-*) é replanejada */
-  function opsHidro(st, calId, avisos, cfg, novoId) {
-    var C = BC(), out = [], ids = {}, rua = false, ligada = false;
-    function igual(a, b) { return a && b && dd(a, b) < 1e-3 && Math.abs(num(a.y, 0) - num(b.y, 0)) < 1e-3; }
-    function poe(o) {   /* o DN do tubo só sobe, e a descida inteira leva o maior (o Dimensionar pode ter subido antes; nada de 100 depois de 150); tubo que não mudou não se regrava */
-      var v = ids[o.id], b = o.id.replace(/-(dv|v)$/, "");
-      [b, b + "-dv", b + "-v"].forEach(function (x) { if (ids[x] && num(ids[x].dn, 0) > o.dn) o.dn = num(ids[x].dn, 0); });
-      if (!(v && num(v.dn, 0) === o.dn && igual(v.p1, o.p1) && igual(v.p2, o.p2))) out.push(o);
-    }
-    arr(st.instalacoes && st.instalacoes.trechos).forEach(function (t) { ids[String(t.id)] = t; });
-    arr(st.condutores).forEach(function (c) {
-      if (!c.ok || String(c.calha) !== String(calId) || c.trecho == null) return;
-      var tid = String(c.trecho);
-      if (!ids[tid] && !ids[tid + "-v"] && !ids[tid + "-dv"]) return;
-      if (tid.indexOf(C.PREFIXO + "ap-") === 0) ligada = true;
-      if (/^ap-/.test(tid)) { rua = true; return; }
-      if (tid.indexOf(C.PREFIXO + "ap-") !== 0) { avisos.push("O tubo " + tid + " desta descida foi lançado à mão no hidro: mova-o junto."); return; }
-      var novos = C.trechosDaDescida(c, tid), tem = {};
-      novos.forEach(function (o) { tem[o.id] = 1; });
-      [tid + "-dv", tid + "-v"].forEach(function (x) { if (ids[x] && !tem[x]) out.push({ op: "apagar", id: x }); });
-      novos.forEach(poe);
-    });
-    var cn = novoId != null ? condutor(st, novoId) : null;
-    if (cn && cn.ok && ligada && !rua) {   /* as irmãs já estão no hidro: a nova entra junto */
-      var tn = C.PREFIXO + "ap-m-" + cn.id; C.trechosDaDescida(cn, tn).forEach(poe); out.push({ op: "condutor", id: cn.id, trecho: tn });
-    }
-    if (rua) {
-      var HP = dep("HidPluvial", "./hidpluvial.js"), r = null;
-      if (!HP) return { erro: "As ferramentas do pluvial ainda não carregaram: espere um instante e clique de novo. Nada foi mudado." };
-      try { r = HP ? HP.planejar(st, { avaliarFam: cfg && cfg.avaliarFam, parametros: {} }) : null; } catch (e) { r = null; }
-      if (!r || !arr(r.ops).length || !r.ok) return { erro: "A rede pluvial até a rua não se refaz com a descida neste ponto" + (r && r.pendencias && r.pendencias[0] ? ": " + r.pendencias[0].motivo : "") + ". Nada foi mudado." };
-      var porD = {}; Object.keys(ids).forEach(function (x) { var k = (x.match(/^ap-d\d+/) || [x])[0]; porD[k] = Math.max(porD[k] || 0, num(ids[x].dn, 0)); });
-      r.ops.forEach(function (o) { var v = o.op === "trecho" ? porD[(String(o.id).match(/^ap-d\d+/) || [o.id])[0]] : 0; if (v && v > num(o.dn, 0)) { o = JSON.parse(JSON.stringify(o)); o.dn = v; } out.push(o); });
-      avisos.push("A rede pluvial até a rua foi refeita com a nova posição: rode o Dimensionar (ou Corrigir sozinho) para conferir os DN.");
-    }
-    return { ops: out, rua: rua };
-  }
-  function montar(ops, primeiras, id, calId, cfg, novoId) {
-    var avisos = [], lote = primeiras.slice(), st0 = aplicarOps(ops), cal0 = calhaDe(st0, calId), st = aplicarOps(ops, lote), c = condutor(st, id), cal = calhaDe(st, calId);
-    if (!c || !c.ok || !cal) return { ok: false, motivo: "A descida ficou sem calha." };
-    if (!(c.alturaM > 0.05)) return { ok: false, motivo: "Neste ponto o desvio chega abaixo do piso: escolha um ponto mais perto da calha." };
-    if (cal0 && BC().saidasComoGerador(st0, cal0) && !BC().saidasComoGerador(st, cal)) return { ok: false, motivo: "Assim um trecho da calha fica sem nenhuma descida e a água dele não tem por onde sair. Crie antes outra descida nesse trecho (clique na calha, longe das descidas) ou escolha um ponto no mesmo trecho. Nada foi mudado." };
-    lote = lote.concat(opsDN(st, cal, cfg, avisos));
-    if (avisos.erro) return { ok: false, motivo: avisos.erro };
-    st = aplicarOps(ops, lote);
-    var h = opsHidro(st, calId, avisos, cfg, novoId); if (h.erro) return { ok: false, motivo: h.erro };
-    lote = lote.concat(h.ops);
-    st = aplicarOps(ops, lote); c = condutor(st, id);
-    arr(c.avisos).forEach(function (a) { if (!/a dimensionar/.test(a)) avisos.push(a); });
-    return { ok: true, ops: lote, estado: st, condutor: c, avisos: avisos, rua: h.rua };
-  }
-  function irmas(st, c, menos) { return arr(st.condutores).filter(function (o) { return String(o.calha) === String(c.calha) && String(o.id) !== String(menos) && !o.manual; }).map(function (o) { return { op: "condutor", id: o.id, manual: true }; }); }
-  function texto(d, c) {
-    return (d.parede && (c.desvioCalc || dd(c, d) < 0.03) ? "Descida na parede " + d.parede : "Descida no ponto escolhido") + (c.desvioCalc ? ", com " + virg(c.desvioCalc.comprimento) + " m de desvio sob a calha" : ", direto do bocal") + (c.dnEf != null ? ", DN " + c.dnEf : "");
-  }
-  /* direto do bocal = só a posição na calha (o tubo acompanha a calha se o telhado mudar); fora da linha = o ponto da pessoa */
-  function opLugar(d) { return dd(d, d.na.q) <= NA_CALHA ? { manual: true, direto: true, desvio: null } : { manual: true, direto: null, desvio: { x: d.x, z: d.z } }; }
-  function comLugar(o, d) { var l = opLugar(d), k; o.pos = d.na.pos; for (k in l) o[k] = l[k]; return o; }
-  function ocupada(st, cal, d, menos) {
-    return arr(st.condutores).filter(function (o) { return o && o.ok && String(o.calha) === String(cal.id) && String(o.id) !== String(menos) && Math.abs(num(o.posEf, 0.5) * d.na.tot - d.na.pos * d.na.tot) < 0.20; })[0] || null;
-  }
-  function reposicionar(ops, id, ponto, cfg) {
-    if (!ponto || !fin(ponto.x) || !fin(ponto.z)) return { ok: false, motivo: "Clique um ponto válido." };
-    var st = aplicarOps(ops), c = condutor(st, id); if (!c || !c.ok) return { ok: false, motivo: "Não achei a descida (ou a calha dela não existe mais)." };
-    var cal = calhaDe(st, c.calha); if (!cal) return { ok: false, motivo: "A calha desta descida não existe mais." };
-    var d = destino(st, cal, ponto); if (!d.na) return { ok: false, motivo: "A calha não tem comprimento." };
-    var oc = ocupada(st, cal, d, c.id); if (oc) return { ok: false, motivo: "A descida " + oc.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
-    var r = montar(ops, [comLugar({ op: "condutor", id: c.id }, d)].concat(irmas(st, c, c.id)), c.id, c.calha, cfg);
-    if (r.ok) r.texto = texto(d, r.condutor);
-    return r;
-  }
-  function nova(ops, calhaId, ponto, cfg) {
-    var st = aplicarOps(ops), cal = calhaDe(st, calhaId); if (!cal) return { ok: false, motivo: "Não achei a calha." };
-    var d = destino(st, cal, ponto); if (!d.na) return { ok: false, motivo: "A calha não tem comprimento." };
-    var usados = {}, k = 1; arr(st.condutores).forEach(function (o) { usados[String(o.id)] = 1; });
-    while (usados["cd-" + cal.id + "-m" + k]) k++;
-    var id = "cd-" + cal.id + "-m" + k;
-    var oc = ocupada(st, cal, d, id); if (oc) return { ok: false, motivo: "A descida " + oc.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
-    var r = montar(ops, [comLugar({ op: "condutor", id: id, calha: String(cal.id) }, d)].concat(irmas(st, { calha: cal.id }, id)), id, cal.id, cfg, id);
-    if (r.ok) { r.id = id; r.texto = "Nova descida. " + texto(d, r.condutor); }
-    return r;
-  }
-  function automatico(ops, id, cfg) {
-    var st = aplicarOps(ops), c = condutor(st, id); if (!c) return { ok: false, motivo: "Não achei a descida." };
-    var l = arr(st.condutores).filter(function (o) { return String(o.calha) === String(c.calha) && (o.manual || o.desvio || o.direto); }).map(function (o) { return { op: "condutor", id: o.id, manual: null, desvio: null, direto: null }; });
-    var r = montar(ops, l, id, c.calha, cfg); if (r.ok) r.texto = "Posição escolhida retirada: rode \"Rufos, calhas e descidas\" para o arranjo automático.";
-    return r;
-  }
-  /* a descida dona de um elemento (o condutor ou um dos tubos dela no hidro) */
-  function donaDe(st, elId) {
-    var s = String(elId == null ? "" : elId).replace(/^edit:/, ""), b = s.replace(/-(dv|v)$/, "");
-    return arr(st && st.condutores).filter(function (c) { return c && c.ok && (String(c.id) === s || (c.trecho != null && (String(c.trecho) === s || String(c.trecho) === b))); })[0] || null;
-  }
-  function maisPerto(st, p, raio) {
-    var m = null;
-    arr(st && st.condutores).forEach(function (c) {
-      if (!c || !c.ok) return;
-      var d = Math.min(dd(p, c), c.desvioCalc ? dd(p, c.desvioCalc.bocal) : Infinity); if (d <= raio && (!m || d < m.d)) m = { d: d, c: c };
-    });
-    return m ? m.c : null;
-  }
-  function calhaPerto(st, p, raio) {
-    var m = null;
-    BC().listarCalhas(st).forEach(function (cal) { var n = naCalha(cal, p); if (n && n.d <= raio && (!m || n.d < m.d)) m = { d: n.d, cal: cal }; });
-    return m ? m.cal : null;
-  }
-  function dentro(p, P) {
-    var r = false, i, j;
-    for (i = 0, j = P.length - 1; i < P.length; j = i++) if (((P[i].z > p.z) !== (P[j].z > p.z)) && p.x < (P[j].x - P[i].x) * (p.z - P[i].z) / (P[j].z - P[i].z) + P[i].x) r = !r;
-    return r;
-  }
-  function noMeioDoAmbiente(st) {
-    var Ws = paredes(st), out = [];
-    arr(st && st.condutores).forEach(function (c) {
-      if (!c || !c.ok || !(c.alturaM > 0.05)) return;
-      if (Ws.some(function (w) { return naParede(w, c).face <= SOLTO; })) return;
-      var a = arr(st.ambientes).filter(function (x) { return x && x.calc && arr(x.calc.contorno).length >= 3 && !EXTERNO.test(String(x.nome || "")) && dentro(c, x.calc.contorno); })[0];
-      if (a) out.push({ id: c.id, ambiente: String(a.nome || "ambiente") });
-    });
-    return out;
-  }
-  /* o telhado (ou a calha) mudou depois: o bocal não é mais o ponto da calha mais perto do tubo escolhido */
-  function bocalLonge(st) {
-    var out = [];
-    arr(st && st.condutores).forEach(function (c) {
-      if (!c || !c.ok || !c.desvioCalc) return;
-      var cal = calhaDe(st, c.calha), na = cal && naCalha(cal, c); if (!na) return;
-      var sobra = c.desvioCalc.comprimento - na.d; if (sobra > 0.5) out.push({ id: c.id, sobra: r4(sobra), ponto: { x: c.x, z: c.z } });
-    });
-    return out;
-  }
-  function paraParede(st, id, ops, cfg) {
-    var c = condutor(st, id), cal = c && calhaDe(st, c.calha); if (!cal || !arr(ops).length) return null;
-    var ab = [], HR = dep("HidRota", "./hidrota.js"), Ws = paredes(st), y0 = c.yBase, y1 = c.desvioCalc ? c.desvioCalc.bocal.y : c.yTopo, m = null;
-    try { ab = HR ? arr(HR.obstaculosDoBim(st, null).aberturas) : []; } catch (e) { ab = []; }
-    function noVao(q) { return ab.some(function (a) { if (!a.p1 || !a.p2) return false; var L = dd(a.p1, a.p2) || 1, t = Math.max(0, Math.min(1, ((q.x - a.p1.x) * (a.p2.x - a.p1.x) + (q.z - a.p1.z) * (a.p2.z - a.p1.z)) / (L * L))); return dd(q, { x: a.p1.x + (a.p2.x - a.p1.x) * t, z: a.p1.z + (a.p2.z - a.p1.z) * t }) < 0.20; }); }
-    function semParede(q) { var n = 0, y; for (y = y0 + 0.3; y < y1 - 0.5; y += 1) if (!Ws.some(function (w) { return y >= w.base && y <= w.topo && naParede(w, q).face <= 0; })) n++; return n; }
-    Ws.forEach(function (w) {
-      for (var s = 0.2; s <= w.L - 0.2 + 1e-9; s += 0.25) {
-        var q = { x: w.p1.x + w.u.x * s, z: w.p1.z + w.u.z * s }, na = naCalha(cal, q); if (!na || noVao(q)) continue;
-        var custo = na.d + dd(q, c) * 0.2 + semParede(q) * 10;
-        if (!m || custo < m.custo) m = { custo: custo, q: q };
-      }
-    });
-    if (!m) return null;
-    var r = reposicionar(ops, id, m.q, cfg || {});
-    return r.ok && !r.rua ? { ok: true, ops: r.ops, texto: r.texto } : null;
-  }
-  var BimDescida = { reposicionar: reposicionar, nova: nova, automatico: automatico, donaDe: donaDe, maisPerto: maisPerto, calhaPerto: calhaPerto, destino: destino, calhaDe: calhaDe, noMeioDoAmbiente: noMeioDoAmbiente, bocalLonge: bocalLonge, paraParede: paraParede };
-  global.BimDescida = BimDescida;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimDescida;
+/*RA:3688daf13100c205a736c24fd8af809c:4d5b3dd6b3f1021c0dbe9b1ed117c6bc*/
+(function (a) {
+"use strict";
+function b(P, Q) { if (a[P]) return a[P]; if (typeof require === "function") { try { return require(Q); } catch (R) {} } return null; }
+function c() { return b("BimCobertura", "./bimcobertura.js"); }
+function d() { return b("BimEdit", "./bimedit.js"); }
+function e(P) { return Array.isArray(P) ? P : []; }
+function f(P) { return typeof P === "number" && isFinite(P); }
+function g(P, Q) { var R = Number(P); return P != null && P !== "" && isFinite(R) ? R : Q; }
+function h(P) { return Math.round(P * 10000) / 10000; }
+function i(P) { return (Math.round(P * 100) / 100).toFixed(2).replace(".", ","); }
+function j(P, Q) { var R = P.x - Q.x, S = P.z - Q.z; return Math.sqrt(R * R + S * S); }
+var k = 0.10;
+var l = 0.15;
+var m = 0.15;
+var n = 0.30;
+var o = /garagem|varanda|quintal|p[aá]tio|deck|jardim|passagem|[aá]rea externa|piscina|calçada|calcada|passeio|terraço|terraco|sacada/i;
+function p(P, Q) { var R = d(); return R.aplicar(R.sanear(e(P).concat(e(Q)))); }
+function q(P, Q) { return e(P && P.condutores).filter(function (R) { return R && String(R.id) === String(Q); })[0] || null; }
+function r(P, Q) { return c().listarCalhas(P).filter(function (R) { return String(R.id) === String(Q); })[0] || null; }
+function s(P) {
+return e(P && P.caixas).filter(function (Q) { return Q && Q.tipo === "parede" && g(Q.comprimento, 0) > 0 && !(Q.faseDemolida && Q.faseDemolida !== "Nenhum"); }).map(function (Q) {
+var R = Math.cos(g(Q.rotY, 0)), S = Math.sin(g(Q.rotY, 0)), T = g(Q.comprimento, 0), U = T / 2, V = g(Q.altura, 0);
+return { id: String(Q.id), p1: { x: g(Q.cx, 0) - U * R, z: g(Q.cz, 0) + U * S }, u: { x: R, z: -S }, L: T, hw: g(Q.espessura, 0) / 2, base: g(Q.cy, 0) - V / 2, topo: g(Q.cy, 0) + V / 2 };
+});
+}
+function t(P, Q) {
+var R = Q.x - P.p1.x, S = Q.z - P.p1.z, T = Math.max(0, Math.min(P.L, R * P.u.x + S * P.u.z)), U = { x: P.p1.x + P.u.x * T, z: P.p1.z + P.u.z * T };
+return { s: T, q: U, face: j(Q, U) - P.hw };
+}
+function u(P, Q) {
+var R = 0, S = 0, T = null, U = 0, V = 0, W = [], X = e(P.segs);
+X.forEach(function (ba) { R += j(ba.a, ba.b); });
+if (!(R > 0)) return null;
+X.forEach(function (ba, ca) {
+if (ca && j(X[ca - 1].b, ba.a) > 0.05) { W.push([U, V]); U = V; }
+var da = j(ba.a, ba.b); V += da; if (!(da > 0)) return;
+var ea = Math.max(0, Math.min(1, ((Q.x - ba.a.x) * (ba.b.x - ba.a.x) + (Q.z - ba.a.z) * (ba.b.z - ba.a.z)) / (da * da)));
+var fa = j(Q, { x: ba.a.x + (ba.b.x - ba.a.x) * ea, z: ba.a.z + (ba.b.z - ba.a.z) * ea });
+if (!T || fa < T.d - 1e-9) T = { d: fa, s: S + ea * da, k: W.length };
+S += da;
+});
+W.push([U, V]);
+var Y = W.length === 1 && j(X[0].a, X[X.length - 1].b) <= 0.05;
+if (!Y) { var Z = W[T.k], _ = Math.min(m, (Z[1] - Z[0]) / 4); T.s = Math.max(Z[0] + _, Math.min(Z[1] - _, T.s)); }
+var $ = h(T.s / R), aa = c().pontoNaCalha(P, $);
+return { pos: $, s: T.s, tot: R, q: aa, d: j(Q, aa) };
+}
+function v(P, Q, R) {
+var S = null;
+s(P).forEach(function (W) { var X = t(W, R); if (X.face <= k && (!S || X.face < S.n.face)) S = { w: W, n: X }; });
+var T = u(Q, R), U = T && T.d <= Math.max(l, g(Q.largura, 0) / 2);
+if (S && !(U && S.n.face > 0)) { var V = u(Q, S.n.q); return { x: h(S.n.q.x), z: h(S.n.q.z), na: V, parede: S.w.id }; }
+if (U) return { x: h(T.q.x), z: h(T.q.z), na: T, parede: null };
+return { x: h(R.x), z: h(R.z), na: T, parede: null };
+}
+function w(P, Q, R, S) {
+var T = c(), U = [], V = b("HidNormas", "./hidnormas.js"), W = b("BimInst", "./biminst.js");
+var X = e(P.condutores).filter(function (da) { return da.ok && String(da.calha) === String(Q.id); });
+if (!X.length || !X.some(function (da) { return da.dnEf != null; })) return U;
+if (!V) { S.erro = "As tabelas da NBR 10844 ainda não carregaram: sem elas o DN não se confere. Espere um instante e clique de novo. Nada foi mudado."; return U; }
+if (T.kVento && T.kVento() == null) { S.push("Tabela do vento (NBR 10844 5.1.5, ap.chuva_inclinada) não carregada: o DN das descidas NÃO foi conferido — pendente. Recarregue as tabelas e rode de novo \"Rufos, calhas e descidas\"."); return U; }
+var Y = T.saidasComoGerador(P, Q); if (!Y) { S.push("Há trecho da calha com água e sem descida: rode \"Rufos, calhas e descidas\" para conferir o DN."); return U; }
+R = R || {};
+var Z = null;
+if (f(Number(R.intensidade_mm_h)) && R.intensidade_mm_h != null && R.fonteIntensidade) Z = Number(R.intensidade_mm_h);
+else {
+var _ = T.periodoCobertura(Q.tipo === "embutida" ? "sem_extravasamento" : R.situacao), $ = T.intensidadeNBR(R.cidade || T.cidadeDaObra(R.obra, R.cliente).cidade, _, { postoReferencia: R.postoReferencia, postoConfirmado: R.postoConfirmado });
+Z = $.valor_mm_h; if ($.aviso) S.push($.aviso);
+}
+if (Z == null) { S.push("Sem intensidade de chuva: DN não conferido."); return U; }
+var aa = V.consulta("ap.condutor_vertical.di_minimo_mm", null, "valor"), ba = W && W.MATERIAIS && W.MATERIAIS.pvc_serie_r ? W.MATERIAIS.pvc_serie_r.dns : null;
+var ca = g(Q.laminaMm, g(Q.altura, 0) * 1000 / 2);
+X.forEach(function (da) {
+var ea = Y[da.id]; if (!ea) return;
+var fa = Z * ea.areaInfluencia_m2 / 60, ga = da.alturaM + (da.desvioCalc ? da.desvioCalc.bocal.y - da.yTopo : 0);
+var ha = T.dnPeloAbaco(fa, ca, ga, { dnsMat: ba, diMin: aa.ok ? g(aa.valor, null) : null }), ia = ha ? ha.dn : null;
+if (ia != null && da.desvioCalc) { var ja = T.dnDoDesvio(fa); ia = ja == null ? null : Math.max(ia, ja); }
+if (ia == null) { S.push("A descida " + da.id + " recebe " + i(fa) + " L/min nesta posição e nenhum DN da tabela leva: ponha mais uma descida nesta calha."); return; }
+if (ia > g(da.dnEf, 0)) U.push({ op: "condutor", id: da.id, dn: ia });
+});
+return U;
+}
+function x(P, Q, R, S, T) {
+var U = c(), V = [], W = {}, X = false, Y = false;
+function Z(ea, fa) { return ea && fa && j(ea, fa) < 1e-3 && Math.abs(g(ea.y, 0) - g(fa.y, 0)) < 1e-3; }
+function _(ea) {
+var fa = W[ea.id], ga = ea.id.replace(/-(dv|v)$/, "");
+[ga, ga + "-dv", ga + "-v"].forEach(function (ha) { if (W[ha] && g(W[ha].dn, 0) > ea.dn) ea.dn = g(W[ha].dn, 0); });
+if (!(fa && g(fa.dn, 0) === ea.dn && Z(fa.p1, ea.p1) && Z(fa.p2, ea.p2))) V.push(ea);
+}
+e(P.instalacoes && P.instalacoes.trechos).forEach(function (ea) { W[String(ea.id)] = ea; });
+e(P.condutores).forEach(function (ea) {
+if (!ea.ok || String(ea.calha) !== String(Q) || ea.trecho == null) return;
+var fa = String(ea.trecho);
+if (!W[fa] && !W[fa + "-v"] && !W[fa + "-dv"]) return;
+if (fa.indexOf(U.PREFIXO + "ap-") === 0) Y = true;
+if (/^ap-/.test(fa)) { X = true; return; }
+if (fa.indexOf(U.PREFIXO + "ap-") !== 0) { R.push("O tubo " + fa + " desta descida foi lançado à mão no hidro: mova-o junto."); return; }
+var ga = U.trechosDaDescida(ea, fa), ha = {};
+ga.forEach(function (ia) { ha[ia.id] = 1; });
+[fa + "-dv", fa + "-v"].forEach(function (ia) { if (W[ia] && !ha[ia]) V.push({ op: "apagar", id: ia }); });
+ga.forEach(_);
+});
+var $ = T != null ? q(P, T) : null;
+if ($ && $.ok && Y && !X) {
+var aa = U.PREFIXO + "ap-m-" + $.id; U.trechosDaDescida($, aa).forEach(_); V.push({ op: "condutor", id: $.id, trecho: aa });
+}
+if (X) {
+var ba = b("HidPluvial", "./hidpluvial.js"), ca = null;
+if (!ba) return { erro: "As ferramentas do pluvial ainda não carregaram: espere um instante e clique de novo. Nada foi mudado." };
+try { ca = ba ? ba.planejar(P, { avaliarFam: S && S.avaliarFam, parametros: {} }) : null; } catch (ea) { ca = null; }
+if (!ca || !e(ca.ops).length || !ca.ok) return { erro: "A rede pluvial até a rua não se refaz com a descida neste ponto" + (ca && ca.pendencias && ca.pendencias[0] ? ": " + ca.pendencias[0].motivo : "") + ". Nada foi mudado." };
+var da = {}; Object.keys(W).forEach(function (ea) { var fa = (ea.match(/^ap-d\d+/) || [ea])[0]; da[fa] = Math.max(da[fa] || 0, g(W[ea].dn, 0)); });
+ca.ops.forEach(function (ea) { var fa = ea.op === "trecho" ? da[(String(ea.id).match(/^ap-d\d+/) || [ea.id])[0]] : 0; if (fa && fa > g(ea.dn, 0)) { ea = JSON.parse(JSON.stringify(ea)); ea.dn = fa; } V.push(ea); });
+R.push("A rede pluvial até a rua foi refeita com a nova posição: rode o Dimensionar (ou Corrigir sozinho) para conferir os DN.");
+}
+return { ops: V, rua: X };
+}
+function y(P, Q, R, S, T, U) {
+var V = [], W = Q.slice(), X = p(P), Y = r(X, S), Z = p(P, W), _ = q(Z, R), $ = r(Z, S);
+if (!_ || !_.ok || !$) return { ok: false, motivo: "A descida ficou sem calha." };
+if (!(_.alturaM > 0.05)) return { ok: false, motivo: "Neste ponto o desvio chega abaixo do piso: escolha um ponto mais perto da calha." };
+if (Y && c().saidasComoGerador(X, Y) && !c().saidasComoGerador(Z, $)) return { ok: false, motivo: "Assim um trecho da calha fica sem nenhuma descida e a água dele não tem por onde sair. Crie antes outra descida nesse trecho (clique na calha, longe das descidas) ou escolha um ponto no mesmo trecho. Nada foi mudado." };
+W = W.concat(w(Z, $, T, V));
+if (V.erro) return { ok: false, motivo: V.erro };
+Z = p(P, W);
+var aa = x(Z, S, V, T, U); if (aa.erro) return { ok: false, motivo: aa.erro };
+W = W.concat(aa.ops);
+Z = p(P, W); _ = q(Z, R);
+e(_.avisos).forEach(function (ba) { if (!/a dimensionar/.test(ba)) V.push(ba); });
+return { ok: true, ops: W, estado: Z, condutor: _, avisos: V, rua: aa.rua };
+}
+function z(P, Q, R) { return e(P.condutores).filter(function (S) { return String(S.calha) === String(Q.calha) && String(S.id) !== String(R) && !S.manual; }).map(function (S) { return { op: "condutor", id: S.id, manual: true }; }); }
+function A(P, Q) {
+return (P.parede && (Q.desvioCalc || j(Q, P) < 0.03) ? "Descida na parede " + P.parede : "Descida no ponto escolhido") + (Q.desvioCalc ? ", com " + i(Q.desvioCalc.comprimento) + " m de desvio sob a calha" : ", direto do bocal") + (Q.dnEf != null ? ", DN " + Q.dnEf : "");
+}
+function B(P) { return j(P, P.na.q) <= l ? { manual: true, direto: true, desvio: null } : { manual: true, direto: null, desvio: { x: P.x, z: P.z } }; }
+function C(P, Q) { var R = B(Q), S; P.pos = Q.na.pos; for (S in R) P[S] = R[S]; return P; }
+function D(P, Q, R, S) {
+return e(P.condutores).filter(function (T) { return T && T.ok && String(T.calha) === String(Q.id) && String(T.id) !== String(S) && Math.abs(g(T.posEf, 0.5) * R.na.tot - R.na.pos * R.na.tot) < 0.20; })[0] || null;
+}
+function E(P, Q, R, S) {
+if (!R || !f(R.x) || !f(R.z)) return { ok: false, motivo: "Clique um ponto válido." };
+var T = p(P), U = q(T, Q); if (!U || !U.ok) return { ok: false, motivo: "Não achei a descida (ou a calha dela não existe mais)." };
+var V = r(T, U.calha); if (!V) return { ok: false, motivo: "A calha desta descida não existe mais." };
+var W = v(T, V, R); if (!W.na) return { ok: false, motivo: "A calha não tem comprimento." };
+var X = D(T, V, W, U.id); if (X) return { ok: false, motivo: "A descida " + X.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
+var Y = y(P, [C({ op: "condutor", id: U.id }, W)].concat(z(T, U, U.id)), U.id, U.calha, S);
+if (Y.ok) Y.texto = A(W, Y.condutor);
+return Y;
+}
+function F(P, Q, R, S) {
+var T = p(P), U = r(T, Q); if (!U) return { ok: false, motivo: "Não achei a calha." };
+var V = v(T, U, R); if (!V.na) return { ok: false, motivo: "A calha não tem comprimento." };
+var W = {}, X = 1; e(T.condutores).forEach(function ($) { W[String($.id)] = 1; });
+while (W["cd-" + U.id + "-m" + X]) X++;
+var Y = "cd-" + U.id + "-m" + X;
+var Z = D(T, U, V, Y); if (Z) return { ok: false, motivo: "A descida " + Z.id + " já sai deste ponto da calha: escolha um ponto a 20 cm ou mais dela." };
+var _ = y(P, [C({ op: "condutor", id: Y, calha: String(U.id) }, V)].concat(z(T, { calha: U.id }, Y)), Y, U.id, S, Y);
+if (_.ok) { _.id = Y; _.texto = "Nova descida. " + A(V, _.condutor); }
+return _;
+}
+function G(P, Q, R) {
+var S = p(P), T = q(S, Q); if (!T) return { ok: false, motivo: "Não achei a descida." };
+var U = e(S.condutores).filter(function (W) { return String(W.calha) === String(T.calha) && (W.manual || W.desvio || W.direto); }).map(function (W) { return { op: "condutor", id: W.id, manual: null, desvio: null, direto: null }; });
+var V = y(P, U, Q, T.calha, R); if (V.ok) V.texto = "Posição escolhida retirada: rode \"Rufos, calhas e descidas\" para o arranjo automático.";
+return V;
+}
+function H(P, Q) {
+var R = String(Q == null ? "" : Q).replace(/^edit:/, ""), S = R.replace(/-(dv|v)$/, "");
+return e(P && P.condutores).filter(function (T) { return T && T.ok && (String(T.id) === R || (T.trecho != null && (String(T.trecho) === R || String(T.trecho) === S))); })[0] || null;
+}
+function I(P, Q, R) {
+var S = null;
+e(P && P.condutores).forEach(function (T) {
+if (!T || !T.ok) return;
+var U = Math.min(j(Q, T), T.desvioCalc ? j(Q, T.desvioCalc.bocal) : Infinity); if (U <= R && (!S || U < S.d)) S = { d: U, c: T };
+});
+return S ? S.c : null;
+}
+function J(P, Q, R) {
+var S = null;
+c().listarCalhas(P).forEach(function (T) { var U = u(T, Q); if (U && U.d <= R && (!S || U.d < S.d)) S = { d: U.d, cal: T }; });
+return S ? S.cal : null;
+}
+function K(P, Q) {
+var R = false, S, T;
+for (S = 0, T = Q.length - 1; S < Q.length; T = S++) if (((Q[S].z > P.z) !== (Q[T].z > P.z)) && P.x < (Q[T].x - Q[S].x) * (P.z - Q[S].z) / (Q[T].z - Q[S].z) + Q[S].x) R = !R;
+return R;
+}
+function L(P) {
+var Q = s(P), R = [];
+e(P && P.condutores).forEach(function (S) {
+if (!S || !S.ok || !(S.alturaM > 0.05)) return;
+if (Q.some(function (U) { return t(U, S).face <= n; })) return;
+var T = e(P.ambientes).filter(function (U) { return U && U.calc && e(U.calc.contorno).length >= 3 && !o.test(String(U.nome || "")) && K(S, U.calc.contorno); })[0];
+if (T) R.push({ id: S.id, ambiente: String(T.nome || "ambiente") });
+});
+return R;
+}
+function M(P) {
+var Q = [];
+e(P && P.condutores).forEach(function (R) {
+if (!R || !R.ok || !R.desvioCalc) return;
+var S = r(P, R.calha), T = S && u(S, R); if (!T) return;
+var U = R.desvioCalc.comprimento - T.d; if (U > 0.5) Q.push({ id: R.id, sobra: h(U), ponto: { x: R.x, z: R.z } });
+});
+return Q;
+}
+function N(P, Q, R, S) {
+var T = q(P, Q), U = T && r(P, T.calha); if (!U || !e(R).length) return null;
+var V = [], W = b("HidRota", "./hidrota.js"), X = s(P), Y = T.yBase, Z = T.desvioCalc ? T.desvioCalc.bocal.y : T.yTopo, _ = null;
+try { V = W ? e(W.obstaculosDoBim(P, null).aberturas) : []; } catch (ca) { V = []; }
+function $(ca) { return V.some(function (da) { if (!da.p1 || !da.p2) return false; var ea = j(da.p1, da.p2) || 1, fa = Math.max(0, Math.min(1, ((ca.x - da.p1.x) * (da.p2.x - da.p1.x) + (ca.z - da.p1.z) * (da.p2.z - da.p1.z)) / (ea * ea))); return j(ca, { x: da.p1.x + (da.p2.x - da.p1.x) * fa, z: da.p1.z + (da.p2.z - da.p1.z) * fa }) < 0.20; }); }
+function aa(ca) { var da = 0, ea; for (ea = Y + 0.3; ea < Z - 0.5; ea += 1) if (!X.some(function (fa) { return ea >= fa.base && ea <= fa.topo && t(fa, ca).face <= 0; })) da++; return da; }
+X.forEach(function (ca) {
+for (var da = 0.2; da <= ca.L - 0.2 + 1e-9; da += 0.25) {
+var ea = { x: ca.p1.x + ca.u.x * da, z: ca.p1.z + ca.u.z * da }, fa = u(U, ea); if (!fa || $(ea)) continue;
+var ga = fa.d + j(ea, T) * 0.2 + aa(ea) * 10;
+if (!_ || ga < _.custo) _ = { custo: ga, q: ea };
+}
+});
+if (!_) return null;
+var ba = E(R, Q, _.q, S || {});
+return ba.ok && !ba.rua ? { ok: true, ops: ba.ops, texto: ba.texto } : null;
+}
+var O = { reposicionar: E, nova: F, automatico: G, donaDe: H, maisPerto: I, calhaPerto: J, destino: v, calhaDe: r, noMeioDoAmbiente: L, bocalLonge: M, paraParede: N };
+a.BimDescida = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

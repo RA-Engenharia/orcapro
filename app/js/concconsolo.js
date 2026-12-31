@@ -1,197 +1,152 @@
-/* =====================================================================
- * concconsolo.js — CONSOLO CURTO e DENTE GERBER de concreto armado. Motor PURO (ES5). Cálculo de apoio — o
- * engenheiro responsável confere e assina (ART).
- *
- *   ConcConsolo.calcular({ tipo "consolo"|"gerber", V (kN, característica), H (kN; vazio = 0,16·V), a (cm, da face
- *       até o centro do apoio), b, h (cm; no consolo, na face; no dente, a altura do dente), he (cm, altura na
- *       ponta do consolo; vazio = h/2), hv (cm, altura da viga, só dente), lp, bp (cm, placa de apoio), hp (cm, lado
- *       do pilar, só consolo), cob (cm), fck, phi (mm, tirante), interface "monolitico"|"rugosa"|"lisa", gn })
- *
- * REGRAS E DE ONDE VÊM (⚠ não trocar sem a fonte na mão):
- *  - consolo curto (0,5 < a/d ≤ 1): o tirante é o MAIOR entre
- *      NBR 9062:2017 — As = (0,1 + a/d)·Vd/fyd + Hd/fyd
- *      NBR 6118 (bielas e tirantes) — k = Vd/(b·fcd1); a' = a + (Hd/Vd)·(h − d) + k/2; y = d − √(d² − 2·a'·k);
- *        As = (Vd·y/k + Hd)/fyd; fcd1 = 0,85·αv2·fcd.
- *    Os dois conferem, caso a caso, com os 9 exemplos da Tabela 1 do artigo do CBPE 2025 (abpe.org.br,
- *    trabalhoscbpe2025, ID_035) — guardados em tools/test-conc-consolo.js.
- *  - costura: o maior entre 0,4·As,tir (NBR 6118), 0,4·As,v·2/3 e 0,15 %·b·2d/3 (NBR 9062), em 2/3·d junto ao tirante.
- *  - biela no nó do apoio e pressão sob a placa ≤ 0,72·αv2·fcd (NBR 6118 22.3, nó com um tirante).
- *  - consolo muito curto (a/d ≤ 0,5): atrito-cisalhamento As = (0,8·Vd/μ + Hd)/fyd, μ = 1,4 / 1,0 / 0,6 (NBR
- *    9062:2006, como reproduzida em monografia da UNESP) — A CONFERIR na versão de 2017.
- *  - dente Gerber: o dente é calculado como consolo de cabeça para baixo (tirante no fundo), com a distância até o
- *    CENTRO do grupo de estribos de suspensão; a suspensão leva TODA a reação: As = Vd/fyd — A CONFERIR no detalhe.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function fmt(v, n) { return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function acima5(v) { return Math.ceil(v / 5 - 1e-9) * 5; }
-  var PI = Math.PI;
-  function area(phi) { return PI * phi * phi / 400; }
-  var MU = { monolitico: 1.4, rugosa: 1.0, lisa: 0.6 };
-
-  /* tirante do consolo curto pelas duas normas (cm, kN) */
-  function tirante(q) {
-    var av = q.av2 != null ? q.av2 : 1 - q.fck / 250, fcd1 = 0.85 * av * q.fcd, fyd = q.fyd;
-    var A9062v = (0.1 + q.a / q.d) * q.Vd / fyd, A9062 = A9062v + q.Hd / fyd;
-    var k = q.Vd / (q.b * fcd1), al = q.a + (q.Vd > 0 ? q.Hd / q.Vd : 0) * (q.h - q.d) + k / 2, rad = q.d * q.d - 2 * al * k;
-    if (rad < 0) return { ok: false, As9062: A9062, As9062v: A9062v, k: k, al: al, fcd1: fcd1 };
-    var y = q.d - Math.sqrt(rad), C = q.Vd * y / k, A6118 = (C + q.Hd) / fyd;
-    return { ok: true, As6118: A6118, As9062: A9062, As9062v: A9062v, As: Math.max(A6118, A9062), k: k, al: al, y: y, C: C, fcd1: fcd1 };
-  }
-  /* comprimento de ancoragem reto do tirante em má aderência (NBR 6118 9.4) — cm */
-  function ancoragem(phi, fyd, fctd) { return phi / 10 / 4 * fyd / (2.25 * 0.7 * fctd); }
-
-  /* estribos de suspensão agrupados junto à face: x1 = eixo do primeiro, xg = centro do grupo, fim = borda do último (cm) */
-  function suspensao(As, hv, cob) {
-    var zona = hv / 4, lista = [8, 10, 12.5], i, r = null;
-    for (i = 0; i < lista.length; i++) {
-      var p = lista[i], n = Math.max(2, Math.ceil(As / (2 * area(p)) - 1e-9)), x1 = cob + p / 20, passo = Math.max(p / 10 + 2, Math.min(5, (zona - cob - p / 10) / (n - 1)));
-      r = { As: As, n: n, phi: p, zona: zona, x1: x1, passo: passo, xg: x1 + passo * (n - 1) / 2, fim: x1 + passo * (n - 1) + p / 20 };
-      if (r.fim <= zona + 1e-9) return r;
-    }
-    return r;
-  }
-
-  function calcular(e) {
-    e = e || {};
-    var C = NC(), V = dep("ConcViga", "./concviga.js");
-    var tipo = e.tipo === "gerber" ? "gerber" : "consolo", g = tipo === "gerber";
-    var Vk = num(e.V, 0), a0 = num(e.a, 0), b = num(e.b, 0), h = num(e.h, 0), cob = num(e.cob, 3), fck = num(e.fck, 30), phi = num(e.phi, 12.5), gn = num(e.gn, 1);
-    var lp = num(e.lp, 0), bp = num(e.bp, 0) || b, hv = num(e.hv, 0), hp = num(e.hp, 30), he = num(e.he, 0);
-    var mu = MU[e["interface"]] || MU.monolitico;
-    if (!(Vk > 0)) return C.invalido("consolo", "Informe a reação vertical característica no apoio.");
-    if (!(b > 0 && h > 0)) return C.invalido("consolo", g ? "Informe a largura da viga e a altura do dente." : "Informe a largura e a altura do consolo na face.");
-    if (!(a0 > 0)) return C.invalido("consolo", "Informe a distância da face até o centro do apoio.");
-    if (!(lp > 0)) return C.invalido("consolo", "Informe o comprimento da placa (aparelho) de apoio.");
-    if (!(fck >= 20 && fck <= 50)) return C.invalido("consolo", "fck fora do intervalo do motor (C20 a C50).");
-    if (g && !(hv > h)) return C.invalido("consolo", "Informe a altura da viga (maior que a do dente).");
-    if (!(gn >= 1)) return C.invalido("consolo", "O coeficiente γn não pode ser menor que 1.");
-    var mat = V.material(fck); if (!mat.ok) return C.invalido("consolo", mat.motivo);
-    var d = h - cob - 0.63 - phi / 20; if (!(d >= 5)) return C.invalido("consolo", "Altura pequena demais para o cobrimento.");
-    var fyd = Math.min(mat.fyd, 43.5), Vd = 1.4 * gn * Vk, sus = g ? suspensao(Vd / fyd, hv, cob) : null;
-    /* ⚠ no dente, a biela sobe até o CENTRO do grupo de estribos de suspensão, não até o primeiro deles */
-    var a = g ? a0 + sus.xg : a0, lc = acima5(a0 + lp / 2 + 5);
-    var he0 = g ? h : (he || acima5(h / 2));
-    var Hk = e.H == null || e.H === "" ? null : Math.max(0, num(e.H, 0)), Hpad = Hk == null; if (Hpad) Hk = 0.16 * Vk;
-    var Hd = 1.4 * gn * Hk, ad = a / d;
-    if (ad > 1) return C.invalido("consolo", "a/d = " + fmt(ad, 2) + " maior que 1: isso é uma viga em balanço, não um consolo curto. Aumente a altura ou calcule como viga.");
-    var muito = ad <= 0.5 + 1e-9, av2 = 1 - fck / 250;
-
-    var res = C.novo("consolo");
-    res.norma("ABNT NBR 9062:2017 (consolos)").norma("ABNT NBR 6118 (22, bielas e tirantes)");
-    res.premissa("Peça", g ? "dente Gerber (dente no topo da extremidade da viga)" : "consolo engastado no pilar, moldado junto", "projetista");
-    res.premissa("Materiais", "C" + fck + ", CA-50; γf 1,4, γc 1,4, γs 1,15, γn " + fmt(gn, 2), "NBR 6118");
-    res.premissa("Força horizontal", fmt(Hk, 1) + " kN" + (Hpad ? " (0,16·V, usado para aparelho elastomérico)" : ""), Hpad ? "a conferir na NBR 9062 para o seu apoio" : "projetista");
-    var tir, As, AsV, t = null, sig = null, th = null, fcd3 = 0.72 * av2 * mat.fcd;
-    if (muito) {
-      /* ⚠ nunca menos que o consolo no limite a/d = 0,5: sem isto, encurtar o braço um milímetro baixava o tirante de um salto */
-      var tm = tirante({ Vd: Vd, Hd: Hd, a: a, d: d, h: h, b: b, fck: fck, fcd: mat.fcd, fyd: fyd });
-      AsV = Math.max(0.8 * Vd / (mu * fyd), tm.As9062v); As = Math.max(AsV + Hd / fyd, tm.ok ? tm.As6118 : 0);
-      if (!tm.ok) res.ver("Biela comprimida (equilíbrio)", 1, 0, "", { obs: "o concreto da biela não fecha o equilíbrio: aumente a altura, a largura ou o fck" });
-      res.premissa("Modelo", "consolo muito curto (a/d ≤ 0,5): atrito-cisalhamento, μ = " + fmt(mu, 1), "NBR 9062:2006 — a conferir");
-      res.ver("Tensão de cisalhamento", Vd / (b * d) * 10, Math.min(0.175 * mat.fcd * 10, 6), "MPa", { norma: "NBR 9062", fonte: "τ = Vd/(b·d) ≤ 0,175·fcd ≤ 6 MPa — a conferir" });
-      tir = As;
-    } else {
-      t = tirante({ Vd: Vd, Hd: Hd, a: a, d: d, h: h, b: b, fck: fck, fcd: mat.fcd, fyd: fyd });
-      res.premissa("Modelo", "consolo curto (0,5 < a/d ≤ 1): biela e tirante, o maior entre NBR 6118 e NBR 9062", "NBR 6118 22; NBR 9062:2017");
-      if (!t.ok) { res.ver("Biela comprimida (equilíbrio)", 1, 0, "", { obs: "o concreto da biela não fecha o equilíbrio: aumente a altura, a largura ou o fck" }); As = t.As9062; AsV = t.As9062v; }
-      else {
-        As = t.As; AsV = t.As9062v;
-        /* nó do apoio: a biela inclinada entra com a largura lp·senθ + u·cosθ (u = faixa do tirante) */
-        th = Math.atan2(Vd, t.C); var u = 2 * (h - d), w = lp * Math.sin(th) + u * Math.cos(th), F = Math.sqrt(Vd * Vd + t.C * t.C);
-        sig = F / (b * w) * 10;
-        res.ver("Biela inclinada no nó do apoio", sig, fcd3 * 10, "MPa", { norma: "NBR 6118", item: "22.3", fonte: "σ = Fc/(b·(lp·senθ + u·cosθ)) ≤ 0,72·αv2·fcd" });
-      }
-      tir = As;
-    }
-    res.ver("Pressão sob a placa de apoio", Vd / (lp * bp) * 10, fcd3 * 10, "MPa", { norma: "NBR 6118", item: "22.3", fonte: "σ = Vd/(lp·bp) ≤ 0,72·αv2·fcd" });
-    res.ver("Placa dentro da largura", bp, b, "cm", {});
-    var fyk = 50, fckK = fck / 10, omega = tir * fyk / (b * d * fckK), AsMin = 0.04 * b * d * fckK / fyk;
-    if (omega < 0.04) { res.premissa("Armadura mínima do tirante", "ω = 0,04 → " + fmt(AsMin, 2) + " cm²", "NBR 9062 — a conferir"); tir = AsMin; }
-    res.ver("Taxa mecânica do tirante (ω)", tir * fyk / (b * d * fckK), 0.15, "", { norma: "NBR 9062", fonte: "0,04 ≤ ω ≤ 0,15 — a conferir", soAviso: true });
-
-    /* barras do tirante: laços horizontais (2 pernas cada), numa camada; se não couber, falha */
-    var nL = Math.max(1, Math.ceil(tir / (2 * area(phi)) - 1e-9)), n = 2 * nL, livre = Math.max(2, phi / 10), largura = n * phi / 10 + (n - 1) * livre + 2 * cob + 2 * 0.63;
-    res.ver("Tirante cabe na largura (" + n + " pernas)", largura, b, "cm", { obs: largura > b ? "aumente a largura ou a bitola" : "" });
-
-    /* costura: horizontal, em 2/3·d junto ao tirante */
-    var AsC = muito ? Math.max(0.5 * tir, 0.0015 * b * 2 * d / 3) : Math.max(0.4 * tir, 0.4 * AsV * 2 / 3, 0.0015 * b * 2 * d / 3);
-    var phiC = 6.3, nC = Math.max(2, Math.ceil(AsC / (2 * area(phiC)) - 1e-9));
-    if (2 * d / 3 / nC < 7.5) { phiC = 8; nC = Math.max(2, Math.ceil(AsC / (2 * area(phiC)) - 1e-9)); }
-    /* estribos verticais do consolo: 0,14 %·b no comprimento e ≥ 20 % do tirante */
-    var AsW = Math.max(0.0014 * b * lc, 0.2 * tir), nW = Math.max(2, Math.ceil(AsW / (2 * area(6.3)) - 1e-9));
-    if (g) {
-      res.premissa("Braço do dente", "até o centro da suspensão: " + fmt(a0, 1) + " + " + fmt(sus.xg, 1) + " = " + fmt(a, 1) + " cm", "OrçaPRO");
-      res.ver("Suspensão cabe junto à face (h/4)", sus.fim, sus.zona, "cm", { obs: "a faixa h/4 é a conferir", soAviso: true });
-      res.ver("Dente com pelo menos meia altura da viga", hv / 2, h, "cm", { soAviso: true, obs: "regra de boa prática — a conferir" });
-      res.pendencia("Ancorar a armadura longitudinal de baixo da viga atrás da suspensão (não calculada aqui).");
-      res.pendencia("Suspensão com toda a reação (As = Vd/fyd) e posição h/4: a conferir no texto da norma.");
-    } else res.ver("Altura na ponta ≥ h/2", h / 2, he0, "cm", { soAviso: true, obs: "NBR 9062 — a conferir" });
-    res.ver("Placa dentro do " + (g ? "dente" : "consolo"), a0 + lp / 2, lc - cob, "cm", {});
-
-    var lb = ancoragem(phi, fyd, mat.fctd);
-    if (gn <= 1) res.pendencia("γn = 1,0: em peça pré-moldada a NBR 9062 pode exigir mais; confirmar e informar.");
-    res.pendencia("Ancorar o tirante na ponta com laço ou barra transversal soldada (conferir o raio do laço).");
-    res.pendencia("Texto das normas não lido: fórmulas conferidas por publicações abertas; os itens marcados estão a conferir.");
-    if (!g) res.pendencia("Verificar o pilar para a reação excêntrica (momento Vd·(a + hp/2) no pilar).");
-
-    /* ------------------------------------------------ posições (cm; x=0 na face, z no meio da largura, y para cima) */
-    var geo = { a: a0, aCalc: a, d: d, h: h, he: he0, hv: g ? hv : h, hp: g ? 0 : hp, b: b, lc: lc, lp: lp, bp: bp, cob: cob, yBase: g ? hv - h : 0 };
-    var NA = dep("NativArmadura", "./nativarmadura.js");
-    var baixo = geo.yBase, topo = baixo + h;
-    var yT = g ? baixo + cob + 0.63 + phi / 20 : topo - cob - 0.63 - phi / 20;
-    /* ⚠ no dente, a ancoragem conta a partir do centro da suspensão (é ali que a biela entrega a força), não da face */
-    var xi = g ? -Math.max(lb + sus.xg, hv / 2) : -Math.max(5, hp - cob), desce = g ? 0 : Math.max(10 * phi / 10, lb - (hp - cob));
-    var largU = b - 2 * cob - 2 * 0.63 - phi / 10, zs = [], i;
-    for (i = 0; i < n; i++) zs.push(n === 1 ? 0 : -largU / 2 + largU * i / (n - 1));
-    function laco(z1, z2) {
-      var pts = [[lc - cob - 1, yT, z1], [lc - cob - 1, yT, z2], [xi, yT, z2]];
-      pts.unshift([xi, yT, z1]);
-      if (desce > 0) { pts.unshift([xi, yT - desce, z1]); pts.push([xi, yT - desce, z2]); }
-      return pts;
-    }
-    var p1 = laco(zs[0], zs[1]), cop = [], compT = Math.round(2 * (lc - cob - 1 - xi) + Math.abs(zs[1] - zs[0]) + 2 * desce);
-    for (i = 0; i < nL; i++) cop.push([0, 0, zs[2 * i] - zs[0]]);
-    var posicoes = [NA.posicao({ id: "N1", elemento: g ? "dente" : "consolo", nome: "Tirante (laços horizontais)", phi: phi, pontos: p1, copias: cop, comprimentoCm: compT })];
-    /* costura: U horizontais a partir do tirante, para dentro da altura */
-    var passoC = (2 * d / 3) / nC, sinal = g ? 1 : -1, costura = [], zc = b / 2 - cob - 0.3;
-    for (i = 1; i <= nC; i++) {
-      var y = yT + sinal * i * passoC, xf = lc - cob;
-      if (!g && h - he0 > 0) xf = Math.min(xf, Math.max(a0 / 2, (y - cob) * lc / (h - he0)));
-      costura.push({ y: y, xf: xf });
-    }
-    var cMed = costura.reduce(function (s, c) { return s + c.xf; }, 0) / costura.length;
-    var cpts = [[g ? xi : -(hp - cob), costura[0].y, -zc], [costura[0].xf, costura[0].y, -zc], [costura[0].xf, costura[0].y, zc], [g ? xi : -(hp - cob), costura[0].y, zc]];
-    var copC = costura.map(function (c) { return [0, c.y - costura[0].y, 0]; });
-    posicoes.push(NA.posicao({ id: "N2", elemento: g ? "dente" : "consolo", nome: "Costura (U horizontais)", phi: phiC, pontos: cpts, copias: copC, comprimentoCm: Math.round(2 * (cMed - cpts[0][0]) + 2 * zc + 10) }));
-    /* estribos verticais fechados ao longo do consolo/dente */
-    function estribo(x, y0, y1, zz) { return [[x, y0, -zz], [x, y1, -zz], [x, y1, zz], [x, y0, zz], [x, y0, -zz]]; }
-    var xs = [], hs = [], zz = b / 2 - cob - 0.3;
-    for (i = 0; i < nW; i++) {
-      var x = cob + (lc - 2 * cob) * (nW === 1 ? 0.5 : i / (nW - 1)), yb = g ? baixo + cob : (h - he0) * x / lc + cob;
-      xs.push(x); hs.push([yb, topo - cob]);
-    }
-    var mh = hs.reduce(function (s, q) { return s + q[1] - q[0]; }, 0) / nW;
-    posicoes.push(NA.posicao({ id: "N3", elemento: g ? "dente" : "consolo", nome: "Estribos verticais", phi: 6.3, pontos: estribo(xs[0], hs[0][0], hs[0][1], zz), copias: xs.map(function (x, i) { return [x - xs[0], 0, 0]; }), comprimentoCm: Math.round(2 * mh + 4 * zz + 10) }));
-    var estribosVert = xs.map(function (x, i) { return estribo(x, hs[i][0], hs[i][1], zz); });
-    if (sus) {
-      var xsS = [], zz2 = b / 2 - cob;
-      for (i = 0; i < sus.n; i++) xsS.push(-sus.x1 - i * sus.passo);
-      posicoes.push(NA.posicao({ id: "N4", elemento: "viga", nome: "Suspensão (estribos fechados junto à face)", phi: sus.phi, pontos: estribo(xsS[0], cob, hv - cob, zz2), copias: xsS.map(function (x) { return [x - xsS[0], 0, 0]; }), comprimentoCm: Math.round(2 * (hv - 2 * cob) + 4 * zz2 + 15) }));
-    }
-    var tabela = dep("ConcDetalhe", "./concdetalhe.js").tabelaAco(posicoes);
-    var vol = (g ? b * h * lc : b * lc * (h + he0) / 2) / 1e6;
-    return res.fechar({ assinatura: C.assinatura(e), tipo: tipo, Vk: Vk, Hk: Hk, Hpad: Hpad, Vd: Vd, Hd: Hd, ad: ad, muitoCurto: muito, geo: geo,
-      tirante: { As: tir, n: n, phi: phi, As6118: t && t.ok ? t.As6118 : null, As9062: t ? t.As9062 : null, k: t && t.k, y: t && t.y, teta: th == null ? null : th * 180 / PI, sigma: sig, lb: lb },
-      costura: { As: AsC, n: nC, phi: phiC, faixa: 2 * d / 3, passo: passoC }, estribos: { As: AsW, n: nW, phi: 6.3, linhas: estribosVert }, suspensao: sus, costuraLinhas: costura,
-      detalhe: { posicoes: posicoes, tabela: tabela }, quantitativos: { concretoM3: vol, acoKg: tabela.totalKg } });
-  }
-
-  var ConcConsolo = { calcular: calcular, tirante: tirante, ancoragem: ancoragem };
-  global.ConcConsolo = ConcConsolo;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcConsolo;
+/*RA:4a5b1127edc8092f33cbc7a54f9f7217:b214ab0422ceb002dcc648e1955dfb12*/
+(function (a) {
+"use strict";
+function b(o, p) { if (a[o]) return a[o]; if (typeof require === "function") { try { return require(p); } catch (q) { } } return null; }
+function c() { return b("NativCalc", "./nativcalc.js"); }
+function d(o, p) { if (o == null || o === "") return p; var q = Number(String(o).replace(",", ".")); return isFinite(q) ? q : p; }
+function e(o, p) { return (Math.round(o * Math.pow(10, p)) / Math.pow(10, p)).toFixed(p).replace(".", ","); }
+function f(o) { return Math.ceil(o / 5 - 1e-9) * 5; }
+var g = Math.PI;
+function h(o) { return g * o * o / 400; }
+var i = { monolitico: 1.4, rugosa: 1.0, lisa: 0.6 };
+function j(o) {
+var p = o.av2 != null ? o.av2 : 1 - o.fck / 250, q = 0.85 * p * o.fcd, r = o.fyd;
+var s = (0.1 + o.a / o.d) * o.Vd / r, t = s + o.Hd / r;
+var u = o.Vd / (o.b * q), v = o.a + (o.Vd > 0 ? o.Hd / o.Vd : 0) * (o.h - o.d) + u / 2, w = o.d * o.d - 2 * v * u;
+if (w < 0) return { ok: false, As9062: t, As9062v: s, k: u, al: v, fcd1: q };
+var x = o.d - Math.sqrt(w), y = o.Vd * x / u, z = (y + o.Hd) / r;
+return { ok: true, As6118: z, As9062: t, As9062v: s, As: Math.max(z, t), k: u, al: v, y: x, C: y, fcd1: q };
+}
+function k(o, p, q) { return o / 10 / 4 * p / (2.25 * 0.7 * q); }
+function l(o, p, q) {
+var r = p / 4, s = [8, 10, 12.5], t, u = null;
+for (t = 0; t < s.length; t++) {
+var v = s[t], w = Math.max(2, Math.ceil(o / (2 * h(v)) - 1e-9)), x = q + v / 20, y = Math.max(v / 10 + 2, Math.min(5, (r - q - v / 10) / (w - 1)));
+u = { As: o, n: w, phi: v, zona: r, x1: x, passo: y, xg: x + y * (w - 1) / 2, fim: x + y * (w - 1) + v / 20 };
+if (u.fim <= r + 1e-9) return u;
+}
+return u;
+}
+function m(o) {
+o = o || {};
+var p = c(), q = b("ConcViga", "./concviga.js");
+var r = o.tipo === "gerber" ? "gerber" : "consolo", s = r === "gerber";
+var t = d(o.V, 0), u = d(o.a, 0), v = d(o.b, 0), w = d(o.h, 0), x = d(o.cob, 3), y = d(o.fck, 30), z = d(o.phi, 12.5), A = d(o.gn, 1);
+var B = d(o.lp, 0), C = d(o.bp, 0) || v, D = d(o.hv, 0), E = d(o.hp, 30), F = d(o.he, 0);
+var G = i[o["interface"]] || i.monolitico;
+if (!(t > 0)) return p.invalido("consolo", "Informe a reação vertical característica no apoio.");
+if (!(v > 0 && w > 0)) return p.invalido("consolo", s ? "Informe a largura da viga e a altura do dente." : "Informe a largura e a altura do consolo na face.");
+if (!(u > 0)) return p.invalido("consolo", "Informe a distância da face até o centro do apoio.");
+if (!(B > 0)) return p.invalido("consolo", "Informe o comprimento da placa (aparelho) de apoio.");
+if (!(y >= 20 && y <= 50)) return p.invalido("consolo", "fck fora do intervalo do motor (C20 a C50).");
+if (s && !(D > w)) return p.invalido("consolo", "Informe a altura da viga (maior que a do dente).");
+if (!(A >= 1)) return p.invalido("consolo", "O coeficiente γn não pode ser menor que 1.");
+var H = q.material(y); if (!H.ok) return p.invalido("consolo", H.motivo);
+var I = w - x - 0.63 - z / 20; if (!(I >= 5)) return p.invalido("consolo", "Altura pequena demais para o cobrimento.");
+var J = Math.min(H.fyd, 43.5), K = 1.4 * A * t, L = s ? l(K / J, D, x) : null;
+var M = s ? u + L.xg : u, N = f(u + B / 2 + 5);
+var O = s ? w : (F || f(w / 2));
+var P = o.H == null || o.H === "" ? null : Math.max(0, d(o.H, 0)), Q = P == null; if (Q) P = 0.16 * t;
+var R = 1.4 * A * P, S = M / I;
+if (S > 1) return p.invalido("consolo", "a/d = " + e(S, 2) + " maior que 1: isso é uma viga em balanço, não um consolo curto. Aumente a altura ou calcule como viga.");
+var T = S <= 0.5 + 1e-9, U = 1 - y / 250;
+var V = p.novo("consolo");
+V.norma("ABNT NBR 9062:2017 (consolos)").norma("ABNT NBR 6118 (22, bielas e tirantes)");
+V.premissa("Peça", s ? "dente Gerber (dente no topo da extremidade da viga)" : "consolo engastado no pilar, moldado junto", "projetista");
+V.premissa("Materiais", "C" + y + ", CA-50; γf 1,4, γc 1,4, γs 1,15, γn " + e(A, 2), "NBR 6118");
+V.premissa("Força horizontal", e(P, 1) + " kN" + (Q ? " (0,16·V, usado para aparelho elastomérico)" : ""), Q ? "a conferir na NBR 9062 para o seu apoio" : "projetista");
+var W, X, Y, Z = null, _ = null, $ = null, aa = 0.72 * U * H.fcd;
+if (T) {
+var ba = j({ Vd: K, Hd: R, a: M, d: I, h: w, b: v, fck: y, fcd: H.fcd, fyd: J });
+Y = Math.max(0.8 * K / (G * J), ba.As9062v); X = Math.max(Y + R / J, ba.ok ? ba.As6118 : 0);
+if (!ba.ok) V.ver("Biela comprimida (equilíbrio)", 1, 0, "", { obs: "o concreto da biela não fecha o equilíbrio: aumente a altura, a largura ou o fck" });
+V.premissa("Modelo", "consolo muito curto (a/d ≤ 0,5): atrito-cisalhamento, μ = " + e(G, 1), "NBR 9062:2006 — a conferir");
+V.ver("Tensão de cisalhamento", K / (v * I) * 10, Math.min(0.175 * H.fcd * 10, 6), "MPa", { norma: "NBR 9062", fonte: "τ = Vd/(b·d) ≤ 0,175·fcd ≤ 6 MPa — a conferir" });
+W = X;
+} else {
+Z = j({ Vd: K, Hd: R, a: M, d: I, h: w, b: v, fck: y, fcd: H.fcd, fyd: J });
+V.premissa("Modelo", "consolo curto (0,5 < a/d ≤ 1): biela e tirante, o maior entre NBR 6118 e NBR 9062", "NBR 6118 22; NBR 9062:2017");
+if (!Z.ok) { V.ver("Biela comprimida (equilíbrio)", 1, 0, "", { obs: "o concreto da biela não fecha o equilíbrio: aumente a altura, a largura ou o fck" }); X = Z.As9062; Y = Z.As9062v; }
+else {
+X = Z.As; Y = Z.As9062v;
+$ = Math.atan2(K, Z.C); var ca = 2 * (w - I), da = B * Math.sin($) + ca * Math.cos($), ea = Math.sqrt(K * K + Z.C * Z.C);
+_ = ea / (v * da) * 10;
+V.ver("Biela inclinada no nó do apoio", _, aa * 10, "MPa", { norma: "NBR 6118", item: "22.3", fonte: "σ = Fc/(b·(lp·senθ + u·cosθ)) ≤ 0,72·αv2·fcd" });
+}
+W = X;
+}
+V.ver("Pressão sob a placa de apoio", K / (B * C) * 10, aa * 10, "MPa", { norma: "NBR 6118", item: "22.3", fonte: "σ = Vd/(lp·bp) ≤ 0,72·αv2·fcd" });
+V.ver("Placa dentro da largura", C, v, "cm", {});
+var fa = 50, ga = y / 10, ha = W * fa / (v * I * ga), ia = 0.04 * v * I * ga / fa;
+if (ha < 0.04) { V.premissa("Armadura mínima do tirante", "ω = 0,04 → " + e(ia, 2) + " cm²", "NBR 9062 — a conferir"); W = ia; }
+V.ver("Taxa mecânica do tirante (ω)", W * fa / (v * I * ga), 0.15, "", { norma: "NBR 9062", fonte: "0,04 ≤ ω ≤ 0,15 — a conferir", soAviso: true });
+var ja = Math.max(1, Math.ceil(W / (2 * h(z)) - 1e-9)), ka = 2 * ja, la = Math.max(2, z / 10), ma = ka * z / 10 + (ka - 1) * la + 2 * x + 2 * 0.63;
+V.ver("Tirante cabe na largura (" + ka + " pernas)", ma, v, "cm", { obs: ma > v ? "aumente a largura ou a bitola" : "" });
+var na = T ? Math.max(0.5 * W, 0.0015 * v * 2 * I / 3) : Math.max(0.4 * W, 0.4 * Y * 2 / 3, 0.0015 * v * 2 * I / 3);
+var oa = 6.3, pa = Math.max(2, Math.ceil(na / (2 * h(oa)) - 1e-9));
+if (2 * I / 3 / pa < 7.5) { oa = 8; pa = Math.max(2, Math.ceil(na / (2 * h(oa)) - 1e-9)); }
+var qa = Math.max(0.0014 * v * N, 0.2 * W), ra = Math.max(2, Math.ceil(qa / (2 * h(6.3)) - 1e-9));
+if (s) {
+V.premissa("Braço do dente", "até o centro da suspensão: " + e(u, 1) + " + " + e(L.xg, 1) + " = " + e(M, 1) + " cm", "OrçaPRO");
+V.ver("Suspensão cabe junto à face (h/4)", L.fim, L.zona, "cm", { obs: "a faixa h/4 é a conferir", soAviso: true });
+V.ver("Dente com pelo menos meia altura da viga", D / 2, w, "cm", { soAviso: true, obs: "regra de boa prática — a conferir" });
+V.pendencia("Ancorar a armadura longitudinal de baixo da viga atrás da suspensão (não calculada aqui).");
+V.pendencia("Suspensão com toda a reação (As = Vd/fyd) e posição h/4: a conferir no texto da norma.");
+} else V.ver("Altura na ponta ≥ h/2", w / 2, O, "cm", { soAviso: true, obs: "NBR 9062 — a conferir" });
+V.ver("Placa dentro do " + (s ? "dente" : "consolo"), u + B / 2, N - x, "cm", {});
+var sa = k(z, J, H.fctd);
+if (A <= 1) V.pendencia("γn = 1,0: em peça pré-moldada a NBR 9062 pode exigir mais; confirmar e informar.");
+V.pendencia("Ancorar o tirante na ponta com laço ou barra transversal soldada (conferir o raio do laço).");
+V.pendencia("Texto das normas não lido: fórmulas conferidas por publicações abertas; os itens marcados estão a conferir.");
+if (!s) V.pendencia("Verificar o pilar para a reação excêntrica (momento Vd·(a + hp/2) no pilar).");
+var ta = { a: u, aCalc: M, d: I, h: w, he: O, hv: s ? D : w, hp: s ? 0 : E, b: v, lc: N, lp: B, bp: C, cob: x, yBase: s ? D - w : 0 };
+var ua = b("NativArmadura", "./nativarmadura.js");
+var va = ta.yBase, wa = va + w;
+var xa = s ? va + x + 0.63 + z / 20 : wa - x - 0.63 - z / 20;
+var ya = s ? -Math.max(sa + L.xg, D / 2) : -Math.max(5, E - x), za = s ? 0 : Math.max(10 * z / 10, sa - (E - x));
+var Aa = v - 2 * x - 2 * 0.63 - z / 10, Ba = [], Ca;
+for (Ca = 0; Ca < ka; Ca++) Ba.push(ka === 1 ? 0 : -Aa / 2 + Aa * Ca / (ka - 1));
+function Da(bb, cb) {
+var db = [[N - x - 1, xa, bb], [N - x - 1, xa, cb], [ya, xa, cb]];
+db.unshift([ya, xa, bb]);
+if (za > 0) { db.unshift([ya, xa - za, bb]); db.push([ya, xa - za, cb]); }
+return db;
+}
+var Ea = Da(Ba[0], Ba[1]), Fa = [], Ga = Math.round(2 * (N - x - 1 - ya) + Math.abs(Ba[1] - Ba[0]) + 2 * za);
+for (Ca = 0; Ca < ja; Ca++) Fa.push([0, 0, Ba[2 * Ca] - Ba[0]]);
+var Ha = [ua.posicao({ id: "N1", elemento: s ? "dente" : "consolo", nome: "Tirante (laços horizontais)", phi: z, pontos: Ea, copias: Fa, comprimentoCm: Ga })];
+var Ia = (2 * I / 3) / pa, Ja = s ? 1 : -1, Ka = [], La = v / 2 - x - 0.3;
+for (Ca = 1; Ca <= pa; Ca++) {
+var Ma = xa + Ja * Ca * Ia, Na = N - x;
+if (!s && w - O > 0) Na = Math.min(Na, Math.max(u / 2, (Ma - x) * N / (w - O)));
+Ka.push({ y: Ma, xf: Na });
+}
+var Oa = Ka.reduce(function (bb, cb) { return bb + cb.xf; }, 0) / Ka.length;
+var Pa = [[s ? ya : -(E - x), Ka[0].y, -La], [Ka[0].xf, Ka[0].y, -La], [Ka[0].xf, Ka[0].y, La], [s ? ya : -(E - x), Ka[0].y, La]];
+var Qa = Ka.map(function (bb) { return [0, bb.y - Ka[0].y, 0]; });
+Ha.push(ua.posicao({ id: "N2", elemento: s ? "dente" : "consolo", nome: "Costura (U horizontais)", phi: oa, pontos: Pa, copias: Qa, comprimentoCm: Math.round(2 * (Oa - Pa[0][0]) + 2 * La + 10) }));
+function Ra(bb, cb, db, eb) { return [[bb, cb, -eb], [bb, db, -eb], [bb, db, eb], [bb, cb, eb], [bb, cb, -eb]]; }
+var Sa = [], Ta = [], Ua = v / 2 - x - 0.3;
+for (Ca = 0; Ca < ra; Ca++) {
+var Va = x + (N - 2 * x) * (ra === 1 ? 0.5 : Ca / (ra - 1)), Wa = s ? va + x : (w - O) * Va / N + x;
+Sa.push(Va); Ta.push([Wa, wa - x]);
+}
+var Xa = Ta.reduce(function (bb, cb) { return bb + cb[1] - cb[0]; }, 0) / ra;
+Ha.push(ua.posicao({ id: "N3", elemento: s ? "dente" : "consolo", nome: "Estribos verticais", phi: 6.3, pontos: Ra(Sa[0], Ta[0][0], Ta[0][1], Ua), copias: Sa.map(function (bb, cb) { return [bb - Sa[0], 0, 0]; }), comprimentoCm: Math.round(2 * Xa + 4 * Ua + 10) }));
+var Ya = Sa.map(function (bb, cb) { return Ra(bb, Ta[cb][0], Ta[cb][1], Ua); });
+if (L) {
+var Za = [], _a = v / 2 - x;
+for (Ca = 0; Ca < L.n; Ca++) Za.push(-L.x1 - Ca * L.passo);
+Ha.push(ua.posicao({ id: "N4", elemento: "viga", nome: "Suspensão (estribos fechados junto à face)", phi: L.phi, pontos: Ra(Za[0], x, D - x, _a), copias: Za.map(function (bb) { return [bb - Za[0], 0, 0]; }), comprimentoCm: Math.round(2 * (D - 2 * x) + 4 * _a + 15) }));
+}
+var $a = b("ConcDetalhe", "./concdetalhe.js").tabelaAco(Ha);
+var ab = (s ? v * w * N : v * N * (w + O) / 2) / 1e6;
+return V.fechar({ assinatura: p.assinatura(o), tipo: r, Vk: t, Hk: P, Hpad: Q, Vd: K, Hd: R, ad: S, muitoCurto: T, geo: ta,
+tirante: { As: W, n: ka, phi: z, As6118: Z && Z.ok ? Z.As6118 : null, As9062: Z ? Z.As9062 : null, k: Z && Z.k, y: Z && Z.y, teta: $ == null ? null : $ * 180 / g, sigma: _, lb: sa },
+costura: { As: na, n: pa, phi: oa, faixa: 2 * I / 3, passo: Ia }, estribos: { As: qa, n: ra, phi: 6.3, linhas: Ya }, suspensao: L, costuraLinhas: Ka,
+detalhe: { posicoes: Ha, tabela: $a }, quantitativos: { concretoM3: ab, acoKg: $a.totalKg } });
+}
+var n = { calcular: m, tirante: j, ancoragem: k };
+a.ConcConsolo = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

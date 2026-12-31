@@ -1,1739 +1,1476 @@
-/* =====================================================================
- * bimcotas.js — COTAR FÁCIL no BIM, em todas as disciplinas (motor PURO,
- * ES5, sem DOM, sem three.js, Node-testável). 13/10/2026.
- *
- * Pedido do Rogério: "para fazer cota tá muito difícil". A cota da vista
- * 2D (js/bimanot.js, P7) era ponto a ponto e só na planta; no 3D só havia
- * a cota do tubo. Este arquivo é a CONTA de tudo o que faltava; a tela é o
- * js/bimcotasui.js.
- *
- * O QUE MORA AQUI
- *   REFERÊNCIA 3D ... o ponto de uma PEÇA que a cota guarda (não o ponto
- *                     solto): ponta, meio, centro, topo, base, canto e furo
- *                     da chapa, ponto da face (em coordenadas da peça,
- *                     NORMALIZADAS: a face acompanha a troca de perfil e de
- *                     espessura), eixo da grade, nível. A peça andou, trocou
- *                     de perfil ou de nível: a cota mede de novo. A peça
- *                     sumiu: a cota fica ÓRFÃ (marcada, não some calada).
- *   COTA 3D ......... op `cota3d` (criar/substituir) e `cota3dAjustar`
- *                     (Propriedades, arrastar a linha, mover o texto): ops do
- *                     editor — Ctrl+Z desfaz, vai no .opbim. Tipos: linear
- *                     (cadeia + direção fixa), alinhada, coordenada
- *                     (ordenada a partir de uma origem), nível (TOS/TOL) e
- *                     inclinação (% e °).
- *   CADEIAS ......... "Cotar seleção": as peças escolhidas viram uma cadeia
- *                     na direção dominante + o total (e a perpendicular
- *                     quando faz sentido) — no 3D e na vista 2D ativa;
- *                     "Cotar a vista": eixos e vãos na planta; níveis e
- *                     alturas no corte; furação de chapa a partir da borda.
- *   ARREDONDAMENTO .. o padrão: mm quando a cota pega peça METÁLICA, cm (m
- *                     com 2 casas) no resto — configurável.
- *   PONTE COM A P7 .. a referência 3D dentro da cota da vista 2D
- *                     ({r:"p3", k, el…}) projetada na planta (x, z) ou no
- *                     corte (ao longo da linha do corte, −y): é assim que a
- *                     cota 2D pega perfil metálico, tubo e furo de chapa.
- * Unidades: metros; ângulos em graus na tela. Convenção do editor (three.js
- * Y para cima; rotY leva o X local a (cos θ, 0, −sen θ)).
- * Teste: node tools/test-bimcotas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function BM() { return dep("BimMetal", "./metalpeca.js"); }
-  function BE() { return dep("BimEdit", "./bimedit.js"); }
-  function P7() { var a = dep("BimAnotP7", "./bimanot.js"); return a && a.opCota ? a : (a && a.P7 ? a.P7 : null); }
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function txt(v) { return v == null ? "" : String(v); }
-
-  /* ---------------------------------------------------------- vetores 3D */
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function unit(a) { var l = len(a); return l > 1e-12 ? mul(a, 1 / l) : null; }
-  function V3(o) {
-    if (Array.isArray(o)) return o.length >= 3 && fin(+o[0]) && fin(+o[1]) && fin(+o[2]) ? [+o[0], +o[1], +o[2]] : null;
-    return o && fin(+o.x) && fin(+o.y) && fin(+o.z) ? [+o.x, +o.y, +o.z] : null;
-  }
-  function O3(p) { return { x: r6(p[0]), y: r6(p[1]), z: r6(p[2]) }; }
-  /* o giro do editor em volta de +Y: X local → (cos θ, 0, −sen θ) */
-  function rotY(v, th) { var c = Math.cos(th), s = Math.sin(th); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; }
-  var UP = [0, 1, 0];
-
-  /* ================================================================ PEÇAS
-   * Índice do estado (guardado no próprio estado, fora do JSON: o estado
-   * sai novo a cada replay e o índice vai junto). */
-  function indice(estado) {
-    if (!estado || typeof estado !== "object") return { caixa: {}, familia: {}, eixo: {}, trecho: {}, peca: {}, cobertura: {} };
-    var ins0 = estado.instalacoes || {}, assin = [arr(estado.caixas).length, arr(estado.familias).length, arr(estado.eixos).length, arr(estado.coberturas).length, arr(ins0.trechos).length, arr(ins0.pecas).length].join(",");
-    if (estado.__cotIdx && estado.__cotIdx.assin === assin) return estado.__cotIdx;
-    var I = { caixa: {}, familia: {}, eixo: {}, trecho: {}, peca: {}, cobertura: {}, assin: assin };
-    arr(estado.caixas).forEach(function (c) { if (c && c.id != null) I.caixa[String(c.id)] = c; });
-    arr(estado.familias).forEach(function (f) { if (f && f.id != null) I.familia[String(f.id)] = f; });
-    arr(estado.eixos).forEach(function (e) { if (e && e.id != null) I.eixo[String(e.id)] = e; });
-    arr(estado.coberturas).forEach(function (c) { if (c && c.id != null) I.cobertura[String(c.id)] = c; });
-    var ins = estado.instalacoes || {};
-    arr(ins.trechos).forEach(function (t) { if (t && t.id != null) I.trecho[String(t.id)] = t; });
-    arr(ins.pecas).forEach(function (p) { if (p && p.id != null) I.peca[String(p.id)] = p; });
-    try { Object.defineProperty(estado, "__cotIdx", { value: I, enumerable: false, configurable: true, writable: true }); } catch (e) {}
-    return I;
-  }
-  function acharPeca(estado, id) {
-    if (id == null || id === "") return null;
-    var I = indice(estado), k = String(id);
-    if (I.caixa[k]) return { k: "caixa", o: I.caixa[k] };
-    if (I.familia[k]) return { k: "familia", o: I.familia[k] };
-    if (I.eixo[k]) return { k: "eixo", o: I.eixo[k] };
-    if (I.trecho[k]) return { k: "trecho", o: I.trecho[k] };
-    if (I.peca[k]) return { k: "peca", o: I.peca[k] };
-    if (I.cobertura[k]) return { k: "cobertura", o: I.cobertura[k] };
-    return null;
-  }
-  function ehMetal(pc) { return !!(pc && pc.k === "caixa" && pc.o && pc.o.tipo === "metal" && pc.o.metal); }
-
-  /* A GEOMETRIA DE REFERÊNCIA de uma peça, no mundo:
-     { a, b (pontas do eixo), m (meio), c (centro), topo, base, vert, linha:bool,
-       metal, tipo, cantos:[], furos:[], quadro (o referencial para a face) } */
-  function geom(pc) {
-    if (!pc || !pc.o) return null;
-    var o = pc.o, B = BM(), g;
-    if (pc.k === "caixa") {
-      if (o.tipo === "metal" && o.metal && B) {
-        var m = o.metal;
-        if (m.kind === "perfil") { g = geomMembro(B.membro(o), true); if (g) { g.tipo = "metal"; return g; } }
-        if (m.kind === "chapa") return geomChapa(o, B);
-        var q0 = B.quadro(o); return { c: q0.O, m: q0.O, a: q0.O, b: q0.O, topo: q0.O, base: q0.O, metal: true, tipo: "metal", cantos: [], furos: [] };
-      }
-      if (o.perfil && B && (o.tipo === "pilar" || o.tipo === "viga")) {
-        g = geomMembro(B.membro(o), false); if (g) { g.tipo = o.tipo; g.caixa = o; return g; }
-      }
-      return geomCaixa(o);
-    }
-    if (pc.k === "familia") {
-      /* PORTA/JANELA hospedada: o VÃO (as duas ombreiras, o peitoril e a verga) — a cota de esquadria */
-      var gv = o.host ? geomVao(o) : null; if (gv) return gv;
-      var pf = [num(o.x, 0), num(o.y, 0), num(o.z, 0)]; return { c: pf, m: pf, a: pf, b: pf, topo: pf, base: pf, tipo: "familia", cantos: [], furos: [] };
-    }
-    if (pc.k === "peca") { var pp = [num(o.x, 0), num(o.y, 0), num(o.z, 0)]; return { c: pp, m: pp, a: pp, b: pp, topo: pp, base: pp, tipo: "peca", cantos: [], furos: [] }; }
-    if (pc.k === "trecho") {
-      var a = V3(o.p1), b = V3(o.p2); if (!a || !b) return null;
-      var mt = mul(add(a, b), 0.5), rr = num(o.diametro, 0) / 2 || num(o.alt, 0) / 2 || 0;
-      return { a: a, b: b, m: mt, c: mt, topo: add(mt, [0, rr, 0]), base: add(mt, [0, -rr, 0]), linha: true, vert: Math.abs(b[1] - a[1]) > 0.999 * len(sub(b, a)), tipo: "tubo", cantos: [], furos: [] };
-    }
-    if (pc.k === "eixo") {
-      var ea = [num(o.x0, 0), 0, num(o.z0, 0)], eb = [num(o.x1, 0), 0, num(o.z1, 0)], em = mul(add(ea, eb), 0.5);
-      return { a: ea, b: eb, m: em, c: em, topo: em, base: em, linha: true, eixo: true, tipo: "eixo", nome: o.nome, cantos: [], furos: [] };
-    }
-    if (pc.k === "cobertura") {
-      var pl = arr(o.planos)[0] || {}, pcb = [num(pl.cx, 0), num(pl.cy, 0), num(pl.cz, 0)];
-      return { c: pcb, m: pcb, a: pcb, b: pcb, topo: pcb, base: pcb, tipo: "cobertura", cantos: [], furos: [] };
-    }
-    return null;
-  }
-  function geomMembro(mb, metal) {
-    if (!mb || !(mb.L > 0)) return null;
-    var a = mb.P0, b = add(mb.P0, mul(mb.X, mb.L)), m = mul(add(a, b), 0.5);
-    var alt = mb.s && fin(mb.s.alt) ? mb.s.alt : 0, larg = mb.s && fin(mb.s.larg) ? mb.s.larg : 0;
-    var vert = Math.abs(mb.X[1]) > 0.999;
-    var up = mb.B[1] >= 0 ? mb.B : mul(mb.B, -1);
-    var hi = a[1] >= b[1] ? a : b, lo = a[1] >= b[1] ? b : a;
-    /* TOPO DO AÇO: no pilar, a ponta de cima; na barra deitada, o meio levantado meia seção */
-    var topo = vert ? hi : add(m, mul(up, alt / 2)), base = vert ? lo : add(m, mul(up, -alt / 2));
-    return { a: a, b: b, m: m, c: m, topo: topo, base: base, vert: vert, linha: true, metal: !!metal, cantos: [], furos: [],
-             quadro: { O: m, X: mb.X, Y: mb.B, Z: mb.A, hx: mb.L / 2, hy: alt / 2 || 0.05, hz: larg / 2 || 0.05 } };
-  }
-  function geomChapa(o, B) {
-    var q = B.quadro(o), m = o.metal, t = num(m.t, 0);
-    var C = arr(m.contorno).map(function (p) { return add(add(add(q.O, mul(q.X, num(p.u, 0))), mul(q.Y, num(p.v, 0))), mul(q.Z, t / 2)); });
-    var cen = C.length ? mul(C.reduce(function (s, p) { return add(s, p); }, [0, 0, 0]), 1 / C.length) : q.O;
-    var F = arr(m.furos).map(function (f) { return add(add(add(q.O, mul(q.X, num(f.u, 0))), mul(q.Y, num(f.v, 0))), mul(q.Z, t / 2)); });
-    var topo = C.reduce(function (s, p) { return !s || p[1] > s[1] ? p : s; }, null) || cen, base = C.reduce(function (s, p) { return !s || p[1] < s[1] ? p : s; }, null) || cen;
-    var us = arr(m.contorno).map(function (p) { return num(p.u, 0); }), vs = arr(m.contorno).map(function (p) { return num(p.v, 0); });
-    return { c: cen, m: cen, a: C[0] || cen, b: C[1] || cen, topo: topo, base: base, metal: true, tipo: "chapa", chapa: true, cantos: C, furos: F,
-             quadro: { O: q.O, X: q.X, Y: q.Y, Z: q.Z, t: t, u0: Math.min.apply(null, us.length ? us : [0]), u1: Math.max.apply(null, us.length ? us : [0]), v0: Math.min.apply(null, vs.length ? vs : [0]), v1: Math.max.apply(null, vs.length ? vs : [0]) },
-             furosUV: arr(m.furos).map(function (f) { return { u: num(f.u, 0), v: num(f.v, 0), d: num(f.d, 0) }; }) };
-  }
-  /* ------------------------------------------------ o VÃO da porta/janela (14/10/2026)
-   * Pedido: "simula a cotação dentro da planta baixa e dos cortes — todo tipo
-   * de cotação". A cota de esquadria (largura do vão na planta, peitoril e
-   * altura no corte) precisa da ABERTURA, que é da família: quem tem o
-   * avaliador (js/bimcotasui.js: BIM.familiaAvaliar) registra a fonte. A
-   * família hospedada já vem do replay com x/y/z na base da parede (no eixo)
-   * e o rotY da parede (BimEdit.posicaoHospedada). */
-  var _avalFam = null;
-  function aberturaDe(f) {
-    var av = null;
-    try { av = _avalFam ? _avalFam(f) : null; } catch (e) { av = null; }
-    var a = av && av.abertura;
-    if (!a || !(num(a.largura, 0) > 0) || !(num(a.altura, 0) > 0)) return null;
-    return { largura: num(a.largura, 0), altura: num(a.altura, 0), peitoril: num(a.peitoril, 0), desloc: num(a.deslocX, 0) };
-  }
-  function geomVao(f) {
-    var ab = aberturaDe(f); if (!ab) return null;
-    var th = num(f.rotY, 0), u = rotY([1, 0, 0], th), n = rotY([0, 0, 1], th), E = num(f.inst && f.inst.Espessura_parede, 0.15);
-    var C = add([num(f.x, 0), num(f.y, 0), num(f.z, 0)], mul(u, ab.desloc));
-    var y0 = C[1] + ab.peitoril, y1 = y0 + ab.altura, ym = (y0 + y1) / 2;
-    function em(p, y) { return [p[0], y, p[2]]; }
-    var c0 = add(C, mul(u, -ab.largura / 2)), c1 = add(C, mul(u, ab.largura / 2));
-    return { c: em(C, ym), m: em(C, ym), a: em(c0, ym), b: em(c1, ym), topo: em(C, y1), base: em(C, y0), tipo: "abertura", cantos: [], furos: [],
-             vao: { a0: em(c0, ym), a1: em(c1, ym), pe: em(C, y0), ve: em(C, y1), c0: c0, c1: c1, C: C, u: u, n: n, E: E, y0: y0, y1: y1, ym: ym, largura: ab.largura, altura: ab.altura, peitoril: ab.peitoril } };
-  }
-  /* os traços do vão (em 3D) por onde o clique pega a referência: a ombreira de face a face e de
-     baixo a cima; o peitoril e a verga de face a face e de ombreira a ombreira */
-  function tracosVao(g, r) {
-    var V = g && g.vao; if (!V) return [];
-    var h = mul(V.n, V.E / 2);
-    function em(p, y) { return [p[0], y, p[2]]; }
-    if (r === "vao0" || r === "vao1") { var P = r === "vao0" ? V.c0 : V.c1; return [[sub(em(P, V.ym), h), add(em(P, V.ym), h)], [em(P, V.y0), em(P, V.y1)]]; }
-    if (r === "peitoril" || r === "verga") { var Y = r === "peitoril" ? V.y0 : V.y1; return [[sub(em(V.C, Y), h), add(em(V.C, Y), h)], [em(V.c0, Y), em(V.c1, Y)]]; }
-    return [];
-  }
-  var REFS_VAO = { vao0: 1, vao1: 1, peitoril: 1, verga: 1 };
-  function geomCaixa(o) {
-    var C = [num(o.cx, 0), num(o.cy, 0), num(o.cz, 0)], th = num(o.rotY, 0), u = rotY([1, 0, 0], th), n = rotY([0, 0, 1], th);
-    var L = num(o.comprimento, 0), H = num(o.altura, 0), E = num(o.espessura, 0), t = o.tipo || "peca";
-    var q = { O: C, X: u, Y: UP, Z: n, hx: L / 2, hy: H / 2, hz: E / 2 };
-    var topoY = t === "viga" && o.topoViga != null ? num(o.topoViga, C[1] + H / 2) : C[1] + H / 2;
-    if (t === "pilar") {
-      var bs = [C[0], C[1] - H / 2, C[2]], tp = [C[0], C[1] + H / 2, C[2]];
-      return { a: bs, b: tp, m: C, c: C, topo: tp, base: bs, vert: true, linha: true, tipo: t, cantos: [], furos: [], quadro: q };
-    }
-    var cantos = [];
-    if (Array.isArray(o.contorno) && o.contorno.length >= 3) cantos = o.contorno.map(function (p) { return [num(p.x, 0), topoY, num(p.z, 0)]; });
-    var yEixo = t === "parede" ? C[1] - H / 2 : C[1];
-    var Ce = [C[0], yEixo, C[2]], a = add(Ce, mul(u, -L / 2)), b = add(Ce, mul(u, L / 2));
-    var lin = t === "parede" || t === "viga" || (t !== "laje" && L > 3 * Math.max(E, H));
-    return { a: a, b: b, m: Ce, c: C, topo: [C[0], topoY, C[2]], base: [C[0], C[1] - H / 2, C[2]], vert: false, linha: lin, tipo: t, cantos: cantos, furos: [], quadro: q };
-  }
-
-  /* ================================================================ NÍVEIS */
-  function niveisDe(opc) {
-    var L = opc && Array.isArray(opc.niveis) ? opc.niveis : null;
-    if (!L) { var E = BE(); try { L = E && E.niveisAtuais ? E.niveisAtuais() : null; } catch (e) { L = null; } }
-    return arr(L).map(function (n) { return { id: String(n.id), nome: txt(n.nome), y: fin(+n.elevacao) ? +n.elevacao : num(n.y, 0) }; })
-      .sort(function (a, b) { return a.y - b.y; });
-  }
-  /* O NÍVEL que a cota do corte guardou ({ r:"nivelc", nivel }): primeiro nos níveis cadastrados da obra; não estando lá, nos que
-     as vistas 2D leem do próprio modelo (Bim2D.niveis / niveisDoModelo: "pav0", "pav1", "modelo"…).
-     ⚠ 24/12/2026: o corte novo de um projeto SEM níveis cadastrados nasce cotado com os níveis do modelo (js/bimcotasui.js _opcArq passa
-     Bim2D.niveis()), mas o desenho só procurava nos cadastrados — e toda cota de altura do corte saía em vermelho, com "(órfã)", na mesma
-     hora em que nascia. Os do modelo valem também DEPOIS de a pessoa cadastrar os níveis: a cota antiga continua com o id de antes.
-     Nível apagado de verdade não está em nenhuma das duas listas: a cota fica órfã, como sempre. */
-  function nivelDaRef(id, opc) {
-    var alvo = String(id);
-    function acha(L) { return arr(L).filter(function (n) { return n && String(n.id) === alvo; })[0] || null; }
-    var nv = acha(niveisDe(opc)); if (nv) return nv;
-    var P = global.Bim2D; if (!P) return null;
-    try { nv = P.niveis ? acha(P.niveis()) : null; if (!nv && P.niveisDoModelo) nv = acha(P.niveisDoModelo()); } catch (e) { nv = null; }
-    return nv && fin(+nv.y) ? { id: String(nv.id), nome: txt(nv.nome), y: +nv.y } : null;
-  }
-
-  /* ============================================================ REFERÊNCIA
-   * ref = { el, r, i?, u?, v?, w?, s?, nivel?, x, y, z } — x/y/z é o ponto do
-   * clique (vale se a peça sumir: a cota órfã continua desenhada onde estava).
-   * r: fim0 | fim1 | meio | centro | topo | base | canto (i) | furo (i) |
-   *    loc (u, v, w ∈ [−1, 1] no referencial da peça) | eixo (s ao longo do
-   *    eixo da grade, na cota y) | nivel (o nível `nivel`, em x/z) | p (solto) */
-  var REFS = { fim0: 1, fim1: 1, meio: 1, centro: 1, topo: 1, base: 1, canto: 1, furo: 1, loc: 1, eixo: 1, cruz: 1, nivel: 1, p: 1, vao0: 1, vao1: 1, peitoril: 1, verga: 1 };
-  var ROT_REF = { fim0: "ponta", fim1: "ponta", meio: "meio", centro: "centro", topo: "topo", base: "base", canto: "canto", furo: "centro do furo", loc: "face", eixo: "eixo", cruz: "cruzamento de eixos", nivel: "nível", p: "ponto",
-                  vao0: "ombreira do vão", vao1: "ombreira do vão", peitoril: "peitoril", verga: "verga" };
-  function fallback(ref) { return V3(ref); }
-  function resolver(estado, ref, opc) {
-    if (!ref || typeof ref !== "object") return { ok: false };
-    var fb = fallback(ref), r = ref.r || (ref.el != null ? "centro" : "p");
-    if (r === "p" || ref.el == null || ref.el === "") {
-      if (r === "nivel") {
-        var nv = nivelDaRef(ref.nivel, opc);
-        if (!nv) return fb ? { ok: false, orfa: true, p: fb } : { ok: false };
-        return { ok: true, p: [num(ref.x, 0), nv.y, num(ref.z, 0)], nivel: nv };
-      }
-      return fb ? { ok: true, p: fb, solto: true } : { ok: false };
-    }
-    var pc = acharPeca(estado, ref.el);
-    if (!pc) return { ok: false, orfa: true, p: fb };
-    var g = geom(pc); if (!g) return { ok: false, orfa: true, p: fb };
-    var p = null, d = null;
-    if (r === "cruz") {
-      /* o CRUZAMENTO de dois eixos da grade (acompanha os dois) */
-      var pc2 = acharPeca(estado, ref.el2), X = pc.k === "eixo" && pc2 && pc2.k === "eixo" ? cruzaReta(pc.o, pc2.o) : null;
-      if (!X) return { ok: false, orfa: true, p: fb };
-      return { ok: true, p: [X[0], fb ? fb[1] : 0, X[1]] };
-    }
-    if (r === "loc" && ref.hx1) {
-      /* a chapa guarda u/v ABSOLUTOS no plano (furo e borda não mudam com a espessura) */
-      var qc = g.quadro; if (!qc || !g.chapa) return { ok: false, orfa: true, p: fb };
-      return { ok: true, p: add(add(add(qc.O, mul(qc.X, num(ref.u, 0))), mul(qc.Y, num(ref.v, 0))), mul(qc.Z, qc.t / 2 + num(ref.w, 0) * qc.t / 2)), metal: true, tipo: "chapa" };
-    }
-    if (pc.k === "eixo") {
-      var dd = unit(sub(g.b, g.a)); if (!dd) return { ok: false, orfa: true, p: fb };
-      var y = fb ? fb[1] : 0, s = fin(+ref.s) ? +ref.s : (fb ? dot(sub([fb[0], 0, fb[2]], g.a), dd) : 0);
-      p = add(add(g.a, mul(dd, s)), [0, y, 0]); d = dd;
-      return { ok: true, p: p, d: d, eixo: true, nome: g.nome };
-    }
-    switch (r) {
-      case "fim0": p = g.a; break;
-      case "fim1": p = g.b; break;
-      case "meio": p = g.m; break;
-      case "centro": p = g.c; break;
-      case "topo": p = g.topo; break;
-      case "base": p = g.base; break;
-      case "canto": p = g.cantos[Math.round(num(ref.i, 0))] || null; break;
-      case "furo": p = g.furos[Math.round(num(ref.i, 0))] || null; break;
-      case "vao0": p = g.vao ? g.vao.a0 : null; break;
-      case "vao1": p = g.vao ? g.vao.a1 : null; break;
-      case "peitoril": p = g.vao ? g.vao.pe : null; break;
-      case "verga": p = g.vao ? g.vao.ve : null; break;
-      case "loc":
-        var q = g.quadro; if (!q) { p = g.c; break; }
-        p = add(add(add(q.O, mul(q.X, num(ref.u, 0) * (q.hx != null ? q.hx : 1))), mul(q.Y, num(ref.v, 0) * (q.hy != null ? q.hy : 1))), mul(q.Z, num(ref.w, 0) * (q.hz != null ? q.hz : 1)));
-        break;
-      default: p = g.c;
-    }
-    if (!p) return { ok: false, orfa: true, p: fb };
-    if (g.linha && (r === "fim0" || r === "fim1" || r === "meio")) d = unit(sub(g.b, g.a));
-    /* o vão: a ombreira, o peitoril e a verga são LINHAS de face a face da parede (a cota mede perpendicular a elas) */
-    if (g.vao && REFS_VAO[r]) d = g.vao.n.slice();
-    return { ok: true, p: p.slice(), d: d, metal: !!g.metal, tipo: g.tipo };
-  }
-  /* o ponto clicado numa FACE de uma peça → a referência normalizada (acompanha
-     a troca de perfil, espessura, altura; mover e girar) */
-  function refDaFace(estado, id, P) {
-    var pc = acharPeca(estado, id), g = pc ? geom(pc) : null, q = g && g.quadro; P = V3(P);
-    if (!q || !P) return P ? { r: "p", x: r6(P[0]), y: r6(P[1]), z: r6(P[2]) } : null;
-    var d = sub(P, q.O);
-    if (g.chapa) {
-      /* a chapa: u e v ABSOLUTOS no plano (o furo e a borda não mudam com a espessura), w pela espessura */
-      return { el: id, r: "loc", u: r6(dot(d, q.X)), v: r6(dot(d, q.Y)), w: r6(q.t > 0 ? (dot(d, q.Z) - q.t / 2) / (q.t / 2) : 0), x: r6(P[0]), y: r6(P[1]), z: r6(P[2]), hx1: 1 };
-    }
-    return { el: id, r: "loc", u: r6(q.hx > 1e-9 ? dot(d, q.X) / q.hx : 0), v: r6(q.hy > 1e-9 ? dot(d, q.Y) / q.hy : 0), w: r6(q.hz > 1e-9 ? dot(d, q.Z) / q.hz : 0), x: r6(P[0]), y: r6(P[1]), z: r6(P[2]) };
-  }
-  function refPeca(estado, id, r, i) {
-    var pc = acharPeca(estado, id); if (!pc) return null;
-    var o = { el: id, r: r }; if (i != null) o.i = i;
-    var x = resolver(estado, o); if (!x.ok) return null;
-    o.x = r6(x.p[0]); o.y = r6(x.p[1]); o.z = r6(x.p[2]);
-    return o;
-  }
-
-  /* PONTOS NOTÁVEIS de todo o modelo do editor (o encaixe da ferramenta de cota no 3D):
-     { pontos:[{p, tipo:'fim'|'meio'|'centro'|'intersecao', id, ref}], linhas:[{a, b, id, k}] } */
-  function candidatos(estado, opc) {
-    opc = opc || {};
-    var pts = [], linhas = [], y0 = num(opc.y, 0), I = indice(estado), modo = opc.modo || "auto";
-    function pt(p, tipo, ref, rot) { pts.push({ p: p, tipo: tipo, id: ref.el, ref: ref, rotulo: rot }); }
-    function R(id, r, i) { var o = { el: id, r: r }; if (i != null) o.i = i; return o; }
-    Object.keys(I.caixa).concat(Object.keys(I.trecho), Object.keys(I.familia), Object.keys(I.peca)).forEach(function (id) {
-      var pc = acharPeca(estado, id), g = geom(pc); if (!g) return;
-      var nome = g.tipo || "peça";
-      if (g.vao) {
-        pt(g.vao.a0, "fim", R(id, "vao0"), "ombreira do vão"); pt(g.vao.a1, "fim", R(id, "vao1"), "ombreira do vão");
-        pt(g.vao.pe, "fim", R(id, "peitoril"), g.vao.peitoril > 0.005 ? "peitoril" : "soleira"); pt(g.vao.ve, "fim", R(id, "verga"), "verga (topo do vão)");
-        return;
-      }
-      if (g.chapa) {
-        if (modo !== "face") {
-          g.furos.forEach(function (p, i) { pt(p, "centro", R(id, "furo", i), "centro do furo " + (i + 1)); });
-          pt(g.c, "centro", R(id, "centro"), "centro da chapa");
-        }
-        g.cantos.forEach(function (p, i) { pt(p, "fim", R(id, "canto", i), "canto da chapa"); });
-        return;
-      }
-      if (g.linha) {
-        /* a peça EM PÉ (pilar): as pontas são a base e o topo — a referência leva esse nome (o TOS vem daqui) */
-        if (g.vert) { pt(g.base, "fim", R(id, "base"), "base do " + nome); pt(g.topo, "fim", R(id, "topo"), "topo do " + nome); }
-        else { pt(g.a, "fim", R(id, "fim0"), "ponta do " + nome); pt(g.b, "fim", R(id, "fim1"), "ponta do " + nome); }
-        if (modo !== "face") pt(g.m, "meio", R(id, "meio"), "meio do " + nome);
-        linhas.push({ a: g.a, b: g.b, id: id, k: "barra" });
-        if (!g.vert && (g.metal || pc.o.tipo === "viga" || g.tipo === "tubo")) { if (modo !== "face") pt(g.topo, "fim", R(id, "topo"), "topo do " + nome); }
-      } else {
-        if (modo !== "face") pt(g.c, "centro", R(id, "centro"), "centro do " + nome);
-        pt(g.topo, "fim", R(id, "topo"), "topo do " + nome);
-      }
-      g.cantos.forEach(function (p, i) { pt(p, "fim", R(id, "canto", i), "canto"); });
-    });
-    var ex = arr(estado && estado.eixos);
-    if (modo !== "face") ex.forEach(function (e) {
-      var a = [num(e.x0, 0), y0, num(e.z0, 0)], b = [num(e.x1, 0), y0, num(e.z1, 0)];
-      linhas.push({ a: a, b: b, id: e.id, k: "eixo", nome: e.nome });
-    });
-    for (var i = 0; i < ex.length; i++) for (var j = i + 1; j < ex.length; j++) {
-      var X = cruza2(ex[i], ex[j]); if (!X || modo === "face") continue;
-      pts.push({ p: [X[0], y0, X[1]], tipo: "intersecao", id: ex[i].id, ref: { el: ex[i].id, r: "cruz", el2: ex[j].id, x: X[0], y: y0, z: X[1] }, rotulo: "eixos " + txt(ex[i].nome) + "×" + txt(ex[j].nome) });
-    }
-    return { pontos: pts, linhas: linhas };
-  }
-  function cruza2(e1, e2) {
-    var ax = num(e1.x0, 0), az = num(e1.z0, 0), bx = num(e1.x1, 0), bz = num(e1.z1, 0), cx = num(e2.x0, 0), cz = num(e2.z0, 0), dx = num(e2.x1, 0), dz = num(e2.z1, 0);
-    var d1x = bx - ax, d1z = bz - az, d2x = dx - cx, d2z = dz - cz, den = d1x * d2z - d1z * d2x;
-    if (Math.abs(den) < 1e-10) return null;
-    var rx = cx - ax, rz = cz - az, t = (rx * d2z - rz * d2x) / den, u = (rx * d1z - rz * d1x) / den, e = 1e-9;
-    if (t < -e || t > 1 + e || u < -e || u > 1 + e) return null;
-    return [r6(ax + d1x * t), r6(az + d1z * t)];
-  }
-  /* cruzamento das RETAS de dois eixos (sem limite de comprimento) → [x, z] | null */
-  function cruzaReta(e1, e2) {
-    var ax = num(e1.x0, 0), az = num(e1.z0, 0), d1x = num(e1.x1, 0) - ax, d1z = num(e1.z1, 0) - az, cx = num(e2.x0, 0), cz = num(e2.z0, 0), d2x = num(e2.x1, 0) - cx, d2z = num(e2.z1, 0) - cz;
-    var den = d1x * d2z - d1z * d2x; if (Math.abs(den) < 1e-10) return null;
-    var t = ((cx - ax) * d2z - (cz - az) * d2x) / den; return [r6(ax + d1x * t), r6(az + d1z * t)];
-  }
-  /* ⚠ A PRIORIDADE do encaixe (a mesma do desenho de precisão): ponto notável
-     (ponta, interseção, meio, centro) vence "na linha"; dentro da classe, o mais
-     perto do cursor NA TELA. proj(p) → {x, y, atras}; cursor {x, y} em px. */
-  var CLASSE = { fim: 0, intersecao: 0, meio: 0, centro: 0, proximo: 3 };
-  var ORDEM = { fim: 0, intersecao: 1, centro: 2, meio: 3, proximo: 7 };
-  function snap(cursor, geo, proj, o) {
-    o = o || {};
-    if (!cursor || !geo || typeof proj !== "function") return null;
-    var tol = num(o.tol, 14), cands = [];
-    function tenta(p, tipo, ref, rot) {
-      var s = proj(p); if (!s || s.atras || !fin(s.x) || !fin(s.y)) return;
-      var d = Math.sqrt((s.x - cursor.x) * (s.x - cursor.x) + (s.y - cursor.y) * (s.y - cursor.y)); if (d > tol) return;
-      cands.push({ p: [r6(p[0]), r6(p[1]), r6(p[2])], tipo: tipo, d: d, ref: ref, rotulo: rot });
-    }
-    arr(geo.pontos).forEach(function (q) { tenta(q.p, q.tipo, q.ref, q.rotulo); });
-    arr(geo.linhas).forEach(function (l) {
-      var sa = proj(l.a), sb = proj(l.b); if (!sa || !sb || sa.atras || sb.atras) return;
-      var dx = sb.x - sa.x, dy = sb.y - sa.y, L2 = dx * dx + dy * dy; if (L2 < 1e-9) return;
-      var t = Math.max(0, Math.min(1, ((cursor.x - sa.x) * dx + (cursor.y - sa.y) * dy) / L2)), p = add(l.a, mul(sub(l.b, l.a), t));
-      /* na barra: a referência sai da FACE (o js/bimcotasui.js chama refDaFace com o ponto) */
-      var ref = l.k === "eixo" ? { el: l.id, r: "eixo", s: r6(t * len(sub(l.b, l.a))), y: r6(p[1]) } : { el: l.id, r: "loc", face: true };
-      tenta(p, "proximo", ref, l.k === "eixo" ? "eixo " + txt(l.nome) : "na barra");
-    });
-    if (!cands.length) return null;
-    var mc = Infinity; cands.forEach(function (c) { if (CLASSE[c.tipo] < mc) mc = CLASSE[c.tipo]; });
-    var cl = cands.filter(function (c) { return CLASSE[c.tipo] === mc; }), dm = Infinity;
-    cl.forEach(function (c) { if (c.d < dm) dm = c.d; });
-    var el = cl.filter(function (c) { return c.d <= dm + 0.3 * tol + 1e-9; });
-    el.sort(function (a, b) { return (ORDEM[a.tipo] - ORDEM[b.tipo]) || (a.d - b.d); });
-    return el[0];
-  }
-
-  /* ========================================================== ARREDONDAMENTO
-   * O padrão: mm na METÁLICA (inteiro, sem casas), cm na arquitetura (o valor
-   * em metros com 2 casas = arredondado ao centímetro). `cfg.padrao`: 'auto' |
-   * 'mm' | 'cm'. */
-  var PADROES = {
-    mm: { id: "mm", unidade: "mm", casas: 0, rotulo: "Milímetro (metálica)", nivelCasas: 3 },
-    cm: { id: "cm", unidade: "m", casas: 2, rotulo: "Centímetro (arquitetura: metros com 2 casas)", nivelCasas: 2 }
-  };
-  function padraoDe(estado, refs, cfg) {
-    var p = cfg && cfg.padrao; if (p === "mm" || p === "cm") return p;
-    var metal = arr(refs).some(function (r) { var pc = r && r.el != null ? acharPeca(estado, r.el) : null; return ehMetal(pc) || !!(pc && pc.k === "caixa" && pc.o.perfil && pc.o.perfil.forma && /^(I|U|L|T|tubo|frio|C)/.test(pc.o.perfil.forma) && pc.o.material === "aco"); });
-    return metal ? "mm" : "cm";
-  }
-  function fmtNum(v, casas) {
-    var c = Math.max(0, Math.min(4, Math.round(num(casas, 2))));
-    var s = (Math.round(Math.abs(v) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c), p = s.split(".");
-    return (v < 0 && Math.abs(v) >= 0.5 * Math.pow(10, -c) ? "−" : "") + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (p[1] ? "," + p[1] : "");
-  }
-  /* comprimento (m) no formato {unidade, casas}: mm sem separador de milhar (padrão de fábrica) */
-  function fmtComp(m, f) {
-    f = f || PADROES.cm;
-    if (f.unidade === "mm") { var c = Math.max(0, Math.min(2, Math.round(num(f.casas, 0)))), v = m * 1000; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-    if (f.unidade === "cm") return fmtNum(m * 100, num(f.casas, 0));
-    return fmtNum(m, num(f.casas, 2));
-  }
-  function fmtNivel(y, casas) { var c = Math.max(0, Math.min(3, Math.round(num(casas, 2)))), z = Math.abs(y) < 0.5 * Math.pow(10, -c) ? 0 : y; return (z > 0 ? "+" : z < 0 ? "−" : "±") + fmtNum(Math.abs(z), c); }
-  function formatoDe(estado, it, cfg) {
-    var pad = PADROES[it.padrao] || PADROES[padraoDe(estado, it.refs, cfg)] || PADROES.cm;
-    return { unidade: it.unidade || pad.unidade, casas: it.casas != null && fin(+it.casas) ? +it.casas : (it.unidade && it.unidade !== pad.unidade ? (it.unidade === "mm" ? 0 : it.unidade === "cm" ? 0 : 2) : pad.casas), nivelCasas: it.casas != null && fin(+it.casas) ? +it.casas : pad.nivelCasas, padrao: pad.id };
-  }
-  /* o texto da cota: texto substituto ("<>" = o valor medido), prefixo e sufixo */
-  function textoValor(it, valorTxt) {
-    var base = it.txt != null && String(it.txt) !== "" ? String(it.txt).replace(/<>/g, valorTxt) : valorTxt;
-    return txt(it.pre) + base + txt(it.suf);
-  }
-  /* prefixo do nível pelo tipo da peça: TOS (aço), TOL (laje e piso) */
-  function prefixoNivel(estado, ref) {
-    var pc = ref && ref.el != null ? acharPeca(estado, ref.el) : null; if (!pc) return "";
-    if (ehMetal(pc)) return "TOS";
-    if (pc.k === "caixa" && pc.o.tipo === "laje") return "TOL";
-    if (pc.k === "caixa" && pc.o.perfil && pc.o.material === "aco") return "TOS";
-    return "";
-  }
-
-  /* ============================================================ MEDIR (3D)
-   * it = { k, refs, dir?:{x,y,z}, lado?:{x,y,z}, off, y? } →
-   * { ok, orfa, valor, total, segs:[{valor, texto, meio}], linhas:[[a,b]…],
-   *   marcas:[[a,b]…], rotulos:[{p, texto, i}], fmt } */
-  var TIPOS3 = { linear: 1, alinhada: 1, coordenada: 1, nivel: 1, inclinacao: 1 };
-  function ladoPadrao(d) { var l = unit(cross(d, UP)); return l || [1, 0, 0]; }
-  function medir(estado, it, opc) {
-    opc = opc || {};
-    if (!it || !TIPOS3[it.k]) return { ok: false };
-    var R = arr(it.refs).map(function (r) { return resolver(estado, r, opc); });
-    var orfa = R.some(function (x) { return !x.ok && x.orfa; });
-    var P = R.map(function (x, i) { return x.p || fallback(it.refs[i]); });
-    if (!P.length || P.some(function (p) { return !p; })) return { ok: false, orfa: orfa };
-    var f = formatoDe(estado, it, opc.cfg), out = { ok: true, orfa: orfa, segs: [], linhas: [], marcas: [], rotulos: [], fmt: f, pts: P };
-    function tk(L) { return Math.max(0.01, Math.min(0.25, L * 0.025)); }
-    function tm(i) { var m = it.tmov && it.tmov[String(i)]; return m && fin(+m.x) && fin(+m.y) && fin(+m.z) ? [+m.x, +m.y, +m.z] : [0, 0, 0]; }
-    var k = it.k;
-    if (k === "linear" || k === "alinhada" || k === "coordenada") {
-      if (P.length < 2) return { ok: false, orfa: orfa };
-      var d = it.dir ? unit(V3(it.dir) || [1, 0, 0]) : null;
-      if (!d || k === "alinhada") d = unit(sub(P[P.length - 1], P[0])) || [1, 0, 0];
-      if (dot(sub(P[P.length - 1], P[0]), d) < 0 && k !== "coordenada") d = mul(d, -1);
-      var L = it.lado ? unit(V3(it.lado) || ladoPadrao(d)) : ladoPadrao(d);
-      /* o lado tem de ser perpendicular à direção */
-      L = unit(sub(L, mul(d, dot(L, d)))) || ladoPadrao(d);
-      var W = unit(cross(d, L)) || UP, off = num(it.off, 0.6);
-      var P0 = P[0], w0 = dot(P0, W), l0 = dot(P0, L);
-      if (fin(+it.y) && Math.abs(W[1]) > 0.9) w0 = +it.y * (W[1] > 0 ? 1 : -1);
-      var ts = P.map(function (p) { return dot(p, d); });
-      function noPlano(p) { return add(add(mul(d, dot(p, d)), mul(L, dot(p, L))), mul(W, w0)); }
-      var Q = ts.map(function (t) { return add(add(mul(d, t), mul(L, l0 + off)), mul(W, w0)); });
-      var tot = Math.abs(ts[ts.length - 1] - ts[0]), tkk = tk(Math.max(tot, 0.2));
-      P.forEach(function (p, i) { var pp = noPlano(p), dirE = unit(sub(Q[i], pp)) || L; out.linhas.push([add(pp, mul(dirE, Math.min(0.05, len(sub(Q[i], pp)) * 0.3))), add(Q[i], mul(dirE, tkk * 0.8))]); });
-      if (k === "coordenada") {
-        out.valor = 0;
-        Q.forEach(function (q, i) {
-          var v = Math.abs(ts[i] - ts[0]); out.segs.push({ valor: r6(v) });
-          var tx = textoValor(it, fmtComp(v, f)), pr = add(add(q, mul(L, tkk * 2.2)), tm(i));
-          out.rotulos.push({ p: pr, texto: tx, i: i });
-          out.marcas.push([sub(q, mul(d, tkk)), add(q, mul(d, tkk))]);
-          if (v > out.valor) out.valor = r6(v);
-        });
-        out.total = out.valor;
-        return out;
-      }
-      out.linhas.push([sub(Q[0], mul(d, tkk * 0.8)), add(Q[Q.length - 1], mul(d, tkk * 0.8))]);
-      var o45 = unit(add(d, L)) || d;
-      Q.forEach(function (q) { out.marcas.push([sub(q, mul(o45, tkk * 0.7)), add(q, mul(o45, tkk * 0.7))]); });
-      for (var i = 0; i + 1 < Q.length; i++) {
-        var v = Math.abs(ts[i + 1] - ts[i]), meio = mul(add(Q[i], Q[i + 1]), 0.5);
-        out.segs.push({ valor: r6(v), meio: meio });
-        out.rotulos.push({ p: add(add(meio, mul(L, tkk * 1.6)), tm(i)), texto: textoValor(it, fmtComp(v, f)), i: i });
-      }
-      out.total = r6(tot); out.valor = out.segs.length === 1 ? out.segs[0].valor : out.total;
-      out.geo = { d: d, L: L, W: W, Q: Q, w0: w0 };
-      return out;
-    }
-    if (k === "nivel") {
-      var p = P[0], pre = it.pre != null ? txt(it.pre) : prefixoNivel(estado, it.refs[0]);
-      var tn = (pre ? pre + " " : "") + (it.txt != null && String(it.txt) !== "" ? String(it.txt).replace(/<>/g, fmtNivel(p[1], f.nivelCasas)) : fmtNivel(p[1], f.nivelCasas)) + txt(it.suf);
-      var lp = add(add(p, [num(it.off, 0.6) * 0.5, num(it.off, 0.6), 0]), tm(0));
-      out.linhas.push([p, lp]);
-      var tr = 0.08; out.marcas.push([p, add(p, [-tr, tr * 1.5, 0])], [p, add(p, [tr, tr * 1.5, 0])], [add(p, [-tr, tr * 1.5, 0]), add(p, [tr, tr * 1.5, 0])]);
-      out.rotulos.push({ p: lp, texto: tn, i: 0 });
-      out.valor = r6(p[1]); out.total = out.valor; out.segs.push({ valor: out.valor }); out.prefixo = pre;
-      return out;
-    }
-    if (k === "inclinacao") {
-      if (P.length < 2) return { ok: false, orfa: orfa };
-      var a = P[0], b = P[1], dv = sub(b, a), h = Math.sqrt(dv[0] * dv[0] + dv[2] * dv[2]);
-      if (!(h > 1e-6)) { out.valor = Infinity; out.pct = null; out.graus = 90; }
-      else { out.pct = r6(Math.abs(dv[1]) / h * 100); out.graus = r6(Math.atan2(Math.abs(dv[1]), h) * 180 / Math.PI); out.valor = out.pct; }
-      out.total = out.valor; out.segs.push({ valor: out.valor });
-      var m2 = mul(add(a, b), 0.5);
-      out.linhas.push([a, b]);
-      var desce = dv[1] <= 0 ? unit(dv) || [1, 0, 0] : unit(mul(dv, -1)) || [1, 0, 0], ponta = dv[1] <= 0 ? b : a;
-      out.marcas.push([ponta, sub(ponta, mul(desce, 0.15))]);
-      var vtx = out.pct == null ? "vertical" : fmtNum(out.pct, 1) + "%" + (it.graus === false ? "" : " (" + fmtNum(out.graus, 1) + "°)");
-      out.rotulos.push({ p: add(add(m2, [0, 0.18, 0]), tm(0)), texto: textoValor(it, vtx), i: 0 });
-      return out;
-    }
-    return { ok: false };
-  }
-
-  /* ============================================================== OPS 3D */
-  var OPS = { cota3d: 1, cota3dAjustar: 1, cotasRegras: 1 };
-  var AJUSTAVEIS = { off: 1, unidade: 1, casas: 1, txt: 1, pre: 1, suf: 1, tmov: 1, dir: 1, lado: 1, refs: 1, padrao: 1, graus: 1, tam: 1, y: 1 };
-  function refOk(r) { return !!r && typeof r === "object" && !Array.isArray(r) && (r.el != null || r.r === "nivel" || !!V3(r)) && (r.r == null || !!REFS[r.r]); }
-  function v3ObjOk(v) { return v == null || (!!v && typeof v === "object" && !Array.isArray(v) && fin(+v.x) && fin(+v.y) && fin(+v.z)); }
-  function itemValido(o) {
-    if (!o || o.id == null || !TIPOS3[o.k] || !Array.isArray(o.refs) || o.refs.length > 200 || !o.refs.every(refOk)) return false;
-    var min = o.k === "nivel" ? 1 : 2; if (o.refs.length < min) return false;
-    if (o.off != null && !fin(+o.off)) return false;
-    if (!v3ObjOk(o.dir) || !v3ObjOk(o.lado)) return false;
-    if (o.unidade != null && ["m", "cm", "mm"].indexOf(o.unidade) < 0) return false;
-    if (o.casas != null && !(fin(+o.casas) && +o.casas >= 0 && +o.casas <= 4)) return false;
-    if (o.tmov != null && (typeof o.tmov !== "object" || Array.isArray(o.tmov))) return false;
-    return true;
-  }
-  function limpar(o) {
-    var it = clone(o); delete it.op;
-    if (it.txt != null) it.txt = String(it.txt).slice(0, 120);
-    if (it.pre != null) it.pre = String(it.pre).slice(0, 20);
-    if (it.suf != null) it.suf = String(it.suf).slice(0, 20);
-    return it;
-  }
-  function valida(o) {
-    if (!o || !OPS[o.op]) return undefined;
-    if (o.op === "cota3d") return itemValido(o);
-    if (o.op === "cotasRegras") return !!o.regras && typeof o.regras === "object" && !Array.isArray(o.regras);
-    return o.id != null && !!o.campos && typeof o.campos === "object" && !Array.isArray(o.campos) && Object.keys(o.campos).length > 0 &&
-      Object.keys(o.campos).every(function (k) { return AJUSTAVEIS[k]; });
-  }
-  function ctxC(ctx) { if (!ctx.ext.cot3) ctx.ext.cot3 = { itens: {}, ordem: [] }; return ctx.ext.cot3; }
-  function aplicarOp(o, ctx) {
-    if (!o || !o.op) return false;
-    var A = ctx.ext.cot3;
-    if (o.op === "cotasRegras") {   /* o padrão de cotas do projeto: um só, o último vale; {} volta ao padrão do app */
-      if (valida(o) !== true) return false;
-      ctx.ext.cotRegras = limparRegras(o.regras); return true;
-    }
-    if (o.op === "cota3d") {
-      if (!itemValido(o)) return false;
-      A = ctxC(ctx); A.itens[o.id] = limpar(o); if (A.ordem.indexOf(o.id) < 0) A.ordem.push(o.id);
-      return true;
-    }
-    if (o.op === "cota3dAjustar") {
-      if (!A || !A.itens[o.id] || valida(o) !== true) return false;
-      var novo = clone(A.itens[o.id]);
-      Object.keys(o.campos).forEach(function (k) { if (o.campos[k] === null) delete novo[k]; else novo[k] = clone(o.campos[k]); });
-      novo.id = o.id; if (!itemValido(novo)) return false;
-      A.itens[o.id] = limpar(novo); return true;
-    }
-    if (o.op === "apagar" && A && A.itens[o.id]) { delete A.itens[o.id]; A.ordem.splice(A.ordem.indexOf(o.id), 1); return true; }
-    return false;
-  }
-  function fim(ctx, out) {
-    if (ctx.ext.cotRegras) out.cotasRegras = ctx.ext.cotRegras;
-    var A = ctx.ext.cot3; if (!A) return;
-    var itens = A.ordem.map(function (id) { return A.itens[id]; }), orfas = [];
-    itens.forEach(function (it) {
-      var m = medir(out, it, {});
-      it.calc = m.ok ? { valor: m.valor, total: m.total, segs: m.segs.map(function (s) { return s.valor; }), orfa: !!m.orfa } : { erro: true, orfa: !!m.orfa };
-      if (it.calc.orfa) orfas.push(it.id);
-    });
-    out.cotas3d = itens; out.cotas3dOrfas = orfas;
-  }
-  var EXT = { nome: "cotas3d", aplicar: aplicarOp, fim: fim, valida: valida };
-  function registrar(E) { if (!E || typeof E.estender !== "function") return false; E.estender(EXT); return true; }
-
-  /* construtor da op (puro) */
-  function opCota3d(o) {
-    var it = { op: "cota3d", id: o.id, k: o.k || "linear", refs: clone(arr(o.refs)), off: r4(num(o.off, 0.6)) };
-    ["dir", "lado"].forEach(function (k) { var v = V3(o[k]); if (v) it[k] = O3(unit(v) || v); });
-    ["unidade", "txt", "pre", "suf", "padrao", "auto"].forEach(function (k) { if (o[k] != null && o[k] !== "") it[k] = o[k]; });
-    if (fin(+o.casas)) it.casas = +o.casas;
-    if (fin(+o.y)) it.y = r6(+o.y);
-    if (o.graus != null) it.graus = !!o.graus;
-    return itemValido(it) ? { ok: true, op: it } : { ok: false, motivo: "Cota incompleta: faltam referências." };
-  }
-
-  /* ===================================================== CADEIAS (seleção)
-   * A ESTAÇÃO de uma peça: onde ela entra na cadeia — { q:[a,b] (no plano da
-   * cadeia), d:[da,db]|null (a direção da linha, quando a peça é linha: eixo,
-   * parede, viga), ref, id, ext:[[a,b],[a,b]] (as pontas, para a cadeia passar
-   * fora da peça) }. plano(p3) → [a, b]. */
-  function estacao(estado, id, plano) {
-    var pc = acharPeca(estado, id), g = pc ? geom(pc) : null; if (!g) return null;
-    plano = plano || function (p) { return [p[0], p[2]]; };
-    var ref, linha = null;
-    if (pc.k === "eixo") {
-      var dd = unit(sub(g.b, g.a)) || [1, 0, 0];
-      ref = { el: id, r: "eixo", s: 0, x: r6(g.a[0]), y: 0, z: r6(g.a[2]) };
-      linha = [g.a, g.b];
-    } else if (g.chapa || !g.linha || g.vert) {
-      ref = { el: id, r: g.chapa || !g.linha ? "centro" : "meio" };
-    } else {
-      ref = { el: id, r: "meio" }; linha = [g.a, g.b];
-    }
-    var x = resolver(estado, ref); if (!x.ok) return null;
-    if (ref.x == null) { ref.x = r6(x.p[0]); ref.y = r6(x.p[1]); ref.z = r6(x.p[2]); }
-    var q = plano(x.p), d = null, ext = [q, q];
-    /* a linha que a vista vê de TOPO (a parede perpendicular ao corte) é um ponto: o giro gravado com 4 casas
-       deixa 2·10⁻⁵ de "comprimento" e a direção desse resto (lixo numérico) tirava a parede da cadeia (14/10/2026) */
-    if (linha) { var la = plano(linha[0]), lb = plano(linha[1]), dl = [lb[0] - la[0], lb[1] - la[1]], L = Math.sqrt(dl[0] * dl[0] + dl[1] * dl[1]); if (L > 1e-3) { d = [dl[0] / L, dl[1] / L]; ext = [la, lb]; } }
-    return { id: id, ref: ref, q: q, d: d, ext: ext, p3: x.p, g: g, metal: !!g.metal, eixo: pc.k === "eixo" };
-  }
-  function dot2(a, b) { return a[0] * b[0] + a[1] * b[1]; }
-  function perp2(a) { return [-a[1], a[0]]; }
-  /* as cadeias de um conjunto de estações (puro, no plano) → [{ m (direção de
-     medida), est:[…] em ordem, ts, valores, total, vLinha (onde passa a linha) }] */
-  function cadeias(ests, opc) {
-    opc = opc || {};
-    var gap = num(opc.afast, 1.0), tolEq = 0.0005, out = [];
-    ests = arr(ests).filter(Boolean);
-    if (ests.length < 2) return out;
-    /* direções das linhas: agrupa as paralelas */
-    var grupos = [];
-    ests.forEach(function (e) {
-      if (!e.d) return;
-      var u = e.d[0] < -1e-9 || (Math.abs(e.d[0]) < 1e-9 && e.d[1] < 0) ? [-e.d[0], -e.d[1]] : e.d;
-      var g = grupos.filter(function (x) { return Math.abs(x.u[0] * u[1] - x.u[1] * u[0]) < 0.02; })[0];
-      if (!g) { g = { u: u, n: 0 }; grupos.push(g); } g.n++;
-    });
-    grupos.sort(function (a, b) { return b.n - a.n; });
-    var dirs = [];
-    /* a direção de medida sempre no sentido positivo (x, depois z): a linha de cota fica do lado
-       do início das linhas (onde nascem as bolinhas dos eixos) */
-    function pos(m) { return m[0] < -1e-9 || (Math.abs(m[0]) < 1e-9 && m[1] < 0) ? [-m[0], -m[1]] : m; }
-    if (grupos.length && grupos[0].n >= 2) {
-      /* linhas paralelas (eixos, paredes): mede perpendicular a elas */
-      dirs.push(perp2(grupos[0].u));
-      if (grupos[1] && grupos[1].n >= 2) dirs.push(perp2(grupos[1].u));
-      else dirs.push(grupos[0].u);
-    } else {
-      var xs = ests.map(function (e) { return e.q[0]; }), zs = ests.map(function (e) { return e.q[1]; });
-      var sx = Math.max.apply(null, xs) - Math.min.apply(null, xs), sz = Math.max.apply(null, zs) - Math.min.apply(null, zs);
-      dirs = sx >= sz ? [[1, 0], [0, 1]] : [[0, 1], [1, 0]];
-    }
-    dirs.map(pos).forEach(function (m, k) {
-      var t2 = perp2(m);
-      /* entra na cadeia: ponto, ou linha PERPENDICULAR à direção de medida */
-      var el = ests.filter(function (e) { return !e.d || Math.abs(dot2(e.d, m)) < 0.02; });
-      var L = el.map(function (e) { return { e: e, t: dot2(e.q, m) }; }).sort(function (a, b) { return a.t - b.t; });
-      var uni = [];
-      L.forEach(function (x) { if (!uni.length || Math.abs(x.t - uni[uni.length - 1].t) > tolEq) uni.push(x); });
-      if (uni.length < 2) return;
-      if (k > 0 && uni[uni.length - 1].t - uni[0].t < num(opc.minPerp, 0.05)) return;
-      /* a linha passa FORA de tudo: além da menor coordenada perpendicular (as pontas das linhas contam) */
-      var vs = []; el.forEach(function (e) { e.ext.forEach(function (q) { vs.push(dot2(q, t2)); }); });
-      var vMin = Math.min.apply(null, vs);
-      out.push({ m: m, t2: t2, est: uni.map(function (x) { return x.e; }), ts: uni.map(function (x) { return x.t; }),
-                 valores: uni.slice(1).map(function (x, i) { return r6(x.t - uni[i].t); }), total: r6(uni[uni.length - 1].t - uni[0].t), vLinha: vMin - gap * (k === 0 ? 1 : 1) });
-    });
-    return out;
-  }
-  /* o eixo da grade entra na cadeia pela PONTA do lado da linha de cota (a chamada não atravessa a grade) */
-  function refDaEstacao(estado, e, c) {
-    var r = clone(e.ref); if (!e.eixo || !c) return r;
-    var pc = acharPeca(estado, e.id), g = pc ? geom(pc) : null; if (!g) return r;
-    var va = dot2(e.ext[0], c.t2), vb = dot2(e.ext[1], c.t2), L = len(sub(g.b, g.a));
-    r.s = r6(va <= vb ? 0 : L); var p = va <= vb ? g.a : g.b; r.x = r6(p[0]); r.z = r6(p[2]);
-    return r;
-  }
-  function novoIdF(pre) { var n = 0; return function () { n++; return (pre || "ct") + Date.now().toString(36) + n + Math.floor(Math.random() * 1e4).toString(36); }; }
-
-  /* COTAR SELEÇÃO NO 3D → { ok, ops:[cota3d…], cadeias, motivo } */
-  function cotarSelecao(estado, ids, opc) {
-    opc = opc || {};
-    var nid = opc.novoId || novoIdF("c3");
-    var ests = arr(ids).map(function (id) { return estacao(estado, id); }).filter(Boolean);
-    if (ests.length < 2) return { ok: false, motivo: ests.length ? "Selecione pelo menos duas peças (Ctrl + clique soma)." : "Selecione as peças a cotar (pilares, eixos, paredes, perfis, vigas, tubos)." };
-    var ch = cadeias(ests, { afast: num(opc.afast, 1.0) });
-    if (!ch.length) return { ok: false, motivo: "As peças estão no mesmo lugar em planta, ou alinhadas na direção de medida (barra deitada ao longo dela): nada a cotar." };
-    /* a cota corre no chão das peças (a menor cota) — como a planta de locação */
-    var y = fin(+opc.y) ? +opc.y : Math.min.apply(null, ests.map(function (e) { return e.g.base ? e.g.base[1] : e.p3[1]; }));
-    var ops = [], pad = opc.padrao;
-    ch.forEach(function (c) {
-      var d3 = [c.m[0], 0, c.m[1]], lado3 = [-c.t2[0], 0, -c.t2[1]];
-      var refs = c.est.map(function (e) { var r = refDaEstacao(estado, e, c); if (e.eixo) r.y = r6(y); return r; });
-      var v0 = dot2(c.est[0].q, c.t2), off = v0 - c.vLinha;
-      var base = { k: "linear", refs: refs, dir: { x: d3[0], y: 0, z: d3[2] }, lado: { x: lado3[0], y: 0, z: lado3[2] }, off: off, y: y, auto: "selecao" };
-      if (pad) base.padrao = pad;
-      var b0 = clone(base); b0.id = nid();
-      var r = opCota3d(b0);
-      if (r.ok) ops.push(r.op);
-      /* o TOTAL, quando a cadeia tem mais de um trecho: fora da cadeia */
-      if (refs.length > 2) {
-        var bt = clone(base); bt.id = nid(); bt.refs = [refs[0], refs[refs.length - 1]]; bt.off = off + num(opc.afastTotal, 0.6); bt.auto = "selecao-total";
-        var rt = opCota3d(bt); if (rt.ok) ops.push(rt.op);
-      }
-    });
-    return { ok: !!ops.length, ops: ops, cadeias: ch.map(function (c) { return { m: c.m, valores: c.valores, total: c.total, n: c.est.length }; }) };
-  }
-
-  /* ============================================== PONTE COM A COTA DA VISTA (P7)
-   * proj = { tipo:'planta' } | { tipo:'corte', ax, az, bx, bz, inv }
-   * (o mesmo do js/bim2dui.js: no corte, x ao longo da linha e y = −altura) */
-  function projetor(proj) {
-    if (!proj || proj.tipo !== "corte") return { tipo: "planta", p: function (p) { return [p[0], p[2]]; }, d: function (d) { var u = [d[0], d[2]], L = Math.sqrt(u[0] * u[0] + u[1] * u[1]); return L > 1e-6 ? [u[0] / L, u[1] / L] : null; } };
-    var ax = num(proj.ax, 0), az = num(proj.az, 0), dx = num(proj.bx, 0) - ax, dz = num(proj.bz, 0) - az, L = Math.sqrt(dx * dx + dz * dz) || 1, nx = dz / L, nz = -dx / L;
-    if (proj.inv) { nx = -nx; nz = -nz; }
-    var prof = num(proj.prof, 0);
-    return {
-      tipo: "corte", nx: nx, nz: nz, ax: ax, az: az, prof: prof,
-      /* o ponto está na parte VISTA do corte? (do plano para a frente, até a profundidade da vista) — o que fica
-         atrás do plano ou além da profundidade não está desenhado e não pode ser referência (14/10/2026) */
-      visivel: function (p) { var s = (p[0] - ax) * nx + (p[2] - az) * nz; return s >= -0.01 && (!(prof > 0) || s <= prof + 0.01); },
-      p: function (p) { return [(p[0] - ax) * (-nz) + (p[2] - az) * nx, -p[1]]; },
-      d: function (d) { var u = [d[0] * (-nz) + d[2] * nx, -d[1]], l = Math.sqrt(u[0] * u[0] + u[1] * u[1]); return l > 1e-6 ? [u[0] / l, u[1] / l] : null; },
-      /* o eixo da grade cruza a linha do corte onde? (x do desenho) — null se não cruza */
-      eixo: function (e) {
-        var ex = num(e.x1, 0) - num(e.x0, 0), ez = num(e.z1, 0) - num(e.z0, 0), den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) return null;
-        var r = ((num(e.x0, 0) - ax) * dz - (num(e.z0, 0) - az) * dx) / den; if (r < -1e-6 || r > 1 + 1e-6) return null;
-        var X = num(e.x0, 0) + r * ex, Z = num(e.z0, 0) + r * ez; return (X - ax) * (-nz) + (Z - az) * nx;
-      }
-    };
-  }
-  /* a referência P7 { r:'p3', k, el, i, u, v, w, s, x, y } ou { r:'nivelc', nivel, x, y } → { ok, p:[a,b], d } */
-  function resolverP7(estado, ref, opc) {
-    opc = opc || {};
-    var J = projetor(opc.proj), cl = fin(+ref.x) && fin(+ref.y) ? [+ref.x, +ref.y] : null;
-    if (ref.r === "nivelc") {
-      var nv = nivelDaRef(ref.nivel, opc);
-      if (!nv) return { ok: false, orfa: true };
-      return { ok: true, p: [cl ? cl[0] : 0, J.tipo === "corte" ? -nv.y : (cl ? cl[1] : 0)], d: null, y: nv.y };
-    }
-    var pc = acharPeca(estado, ref.el);
-    if (!pc) return { ok: false, orfa: true };
-    if (ref.k === "aresta") {
-      /* a ARESTA desenhada de uma peça (a cota angular no corte): as duas pontas na face da peça
-         (normalizadas — a rampa muda de inclinação e o ângulo acompanha); p = onde foi o clique (s) */
-      var A0 = ref.a || {}, B0 = ref.b || {}, ra = resolver(estado, { el: ref.el, r: "loc", u: A0.u, v: A0.v, w: A0.w, hx1: ref.hx1 }, opc), rb = resolver(estado, { el: ref.el, r: "loc", u: B0.u, v: B0.v, w: B0.w, hx1: ref.hx1 }, opc);
-      if (!ra.ok || !rb.ok) return { ok: false, orfa: true };
-      var pa = J.p(ra.p), pb = J.p(rb.p), dl = [pb[0] - pa[0], pb[1] - pa[1]], Ll = Math.sqrt(dl[0] * dl[0] + dl[1] * dl[1]);
-      if (!(Ll > 1e-9)) return { ok: false };
-      var sl = fin(+ref.s) ? +ref.s : 0.5;
-      return { ok: true, p: [pa[0] + dl[0] * sl, pa[1] + dl[1] * sl], d: [dl[0] / Ll, dl[1] / Ll], aresta: [pa, pb] };
-    }
-    if (pc.k === "eixo" && ref.k !== "cruz") {
-      if (J.tipo === "corte") { var xe = J.eixo(pc.o); if (xe == null) return { ok: false, orfa: true }; return { ok: true, p: [xe, cl ? cl[1] : 0], d: [0, 1] }; }
-      var g = geom(pc), dd = unit(sub(g.b, g.a)); if (!dd) return { ok: false };
-      var s = fin(+ref.s) ? +ref.s : 0; var pe = add(g.a, mul(dd, s));
-      return { ok: true, p: [pe[0], pe[2]], d: [dd[0], dd[2]], base: [g.a[0], g.a[2]] };
-    }
-    var r3 = { el: ref.el, r: ref.k || "centro" };
-    ["i", "u", "v", "w", "s", "hx1", "el2"].forEach(function (k) { if (ref[k] != null) r3[k] = ref[k]; });
-    var x = resolver(estado, r3, opc); if (!x.ok) return { ok: false, orfa: !!x.orfa };
-    var p = J.p(x.p), d = x.d ? J.d(x.d) : null;
-    /* y = a ALTURA do ponto (a cota de elevação da planta lê daqui: o topo do aço) */
-    return { ok: true, p: p, d: d, y: x.p[1] };
-  }
-  /* a referência 3D → a referência P7 numa vista (com o ponto da vista para a órfã) */
-  function refParaP7(estado, ref3, proj) {
-    if (!ref3) return null;
-    var J = projetor(proj), x = resolver(estado, ref3);
-    var pv = x.ok ? J.p(x.p) : (fallback(ref3) ? J.p(fallback(ref3)) : [0, 0]);
-    if (ref3.r === "nivel" && ref3.nivel != null && J.tipo === "corte") return { r: "nivelc", nivel: String(ref3.nivel), x: r6(pv[0]), y: r6(pv[1]) };
-    if (ref3.el == null || ref3.r === "p") return { x: r6(pv[0]), y: r6(pv[1]) };
-    var pc = acharPeca(estado, ref3.el);
-    if (pc && pc.k === "eixo" && ref3.r !== "cruz" && J.tipo === "planta") {
-      var g = geom(pc), dd = unit(sub(g.b, g.a)) || [1, 0, 0], s = fin(+ref3.s) ? +ref3.s : dot(sub(x.p, g.a), dd);
-      return { el: ref3.el, r: "eixo", s: r6(s), x: r6(pv[0]), y: r6(pv[1]) };
-    }
-    var o = { el: ref3.el, r: "p3", k: ref3.r || "centro", x: r6(pv[0]), y: r6(pv[1]) };
-    ["i", "u", "v", "w", "s", "hx1", "el2"].forEach(function (k) { if (ref3[k] != null) o[k] = ref3[k]; });
-    return o;
-  }
-  /* PONTOS NOTÁVEIS NA VISTA (para o encaixe da cota 2D): os mesmos da peça, projetados */
-  function candidatosVista(estado, proj, opc) {
-    var J = projetor(proj), C = candidatos(estado, { y: num(opc && opc.y, 0), modo: opc && opc.modo });
-    var yC = opc && fin(+opc.yCorte) ? +opc.yCorte : null, baseOk = {};
-    var pts = C.pontos.filter(function (q) {
-      /* na planta o peitoril e a verga caem em cima da linha das ombreiras: só confundem */
-      if (J.tipo === "planta" && q.ref && (q.ref.r === "peitoril" || q.ref.r === "verga")) return false;
-      /* só o que está DESENHADO: no corte, do plano para a frente; na planta, a peça que começa abaixo do plano de
-         corte (a viga e a laje do andar de cima não aparecem na planta e não podem ser referência) */
-      if (J.tipo === "corte") return J.visivel(q.p);
-      if (yC != null && q.id != null) {
-        var k = String(q.id); if (baseOk[k] == null) { var gq = geom(acharPeca(estado, q.id)); baseOk[k] = !gq || !gq.base || gq.base[1] <= yC + 0.01; }
-        return baseOk[k];
-      }
-      return true;
-    }).map(function (q) {
-      var v = J.p(q.p), o = { p: v, tipo: q.tipo, id: q.id, rotulo: q.rotulo, ref: refParaP7(estado, q.ref, proj) };
-      /* o vão pega pelo TRAÇO (a ombreira de face a face, o peitoril de ombreira a ombreira), não só pelo ponto */
-      if (q.ref && REFS_VAO[q.ref.r]) {
-        var sg = tracosVao(geom(acharPeca(estado, q.ref.el)), q.ref.r).map(function (s) { return [J.p(s[0]), J.p(s[1])]; })
-          .filter(function (s) { return Math.abs(s[1][0] - s[0][0]) + Math.abs(s[1][1] - s[0][1]) > 1e-6; });
-        if (sg.length) o.segs = sg;
-      }
-      return o;
-    });
-    if (J.tipo === "corte") {
-      /* no corte, o eixo da grade é uma vertical onde cruza a linha do corte */
-      arr(estado && estado.eixos).forEach(function (e) { var xe = J.eixo(e); if (xe != null) pts.push({ p: [xe, num(opc && opc.yEixo, 0)], tipo: "intersecao", id: e.id, rotulo: "eixo " + txt(e.nome), ref: { el: e.id, r: "p3", k: "eixo", x: r6(xe), y: r6(num(opc && opc.yEixo, 0)) }, linhaV: true }); });
-    }
-    return pts;
-  }
-  /* o ponto do segmento [a, b] (2D) mais perto de p → { q, d, t } */
-  function noSeg(p, a, b) {
-    var dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-18 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0;
-    var q = [a[0] + dx * t, a[1] + dy * t]; return { q: q, t: t, d: Math.sqrt(Math.pow(q[0] - p[0], 2) + Math.pow(q[1] - p[1], 2)) };
-  }
-  function maisPerto(pts, p, tol) {
-    var best = null;
-    arr(pts).forEach(function (q) {
-      var d = q.linhaV ? Math.abs(q.p[0] - p[0]) : Math.sqrt(Math.pow(q.p[0] - p[0], 2) + Math.pow(q.p[1] - p[1], 2)), pp = null;
-      arr(q.segs).forEach(function (s) { var r = noSeg(p, s[0], s[1]); if (r.d < d) { d = r.d; pp = r.q; } });
-      if (d > tol) return;
-      /* o EIXO no corte é uma linha vertical inteira: vale como LINHA (classe do "na linha"), não como ponto —
-         senão a 7,5 cm do eixo a face da parede (que fica no eixo) nunca era pega (14/10/2026) */
-      var cl = q.linhaV ? CLASSE.proximo : (CLASSE[q.tipo] != null ? CLASSE[q.tipo] : 5);
-      /* EMPATE de traço (16/10/2026): no canto do peitoril com a ombreira do vão o clique cai a 0 do traço de DUAS
-         referências (a ombreira inteira passa pelo peitoril). A distância ao TRAÇO empatava e quem ganhava era o ruído de
-         float32 da coordenada do mouse (7ª casa) — a cota do peitoril virava a da ombreira, a +1,70 em vez de +1,10.
-         Dentro de 2 mm (uma fração de pixel) vale o ponto-âncora mais perto do clique (o peitoril, e não o meio da ombreira). */
-      var da = q.linhaV ? d : Math.sqrt(Math.pow(q.p[0] - p[0], 2) + Math.pow(q.p[1] - p[1], 2));
-      if (!best || cl < best.cl || (cl === best.cl && (d < best.d - 0.002 || (d <= best.d + 0.002 && da < best.da - 1e-9 && !q.linhaV && !best.q.linhaV)))) best = { q: q, d: d, cl: cl, pp: pp, da: da };
-    });
-    if (!best) return null;
-    var r = clone(best.q.ref); if (best.q.linhaV) r.y = r6(p[1]);
-    return { ref: r, dist: best.d, rotulo: best.q.rotulo, tipo: best.q.tipo, p: best.q.linhaV ? [best.q.p[0], p[1]] : (best.pp || best.q.p), cl: best.cl, linhaV: !!best.q.linhaV };
-  }
-
-  /* ================================================ O DESENHO DA VISTA (14/10/2026)
-   * Na planta e no corte a cota pegava só os pontos notáveis das peças (ponta,
-   * meio, topo) e, na planta, as faces da P7: no CORTE não havia como pegar o
-   * topo da parede, a face da laje, o degrau da escada, a crista da rampa nem
-   * a aba do perfil — o que está DESENHADO não era referência. Aqui o desenho
-   * (os contornos cortados e as arestas vistas, cada um com o uid da peça —
-   * vista2d com p6Tag) vira candidato: o CANTO e a ARESTA. A referência é
-   * ASSOCIATIVA quando a peça é do editor: o ponto volta para o 3D (no plano
-   * do corte; na planta, na altura do corte) e vira um ponto da FACE da peça,
-   * normalizado (refDaFace): a peça anda, cresce ou muda de inclinação e a
-   * cota acompanha. Peça do IFC aberto: o ponto do desenho (solto).
-   * dados = { cortes:[{pts, fechado, u}], linhas:[[x1,y1,x2,y2]], linhasUd:[{u}] } */
-  function candidatosDesenho(dados, opc) {
-    opc = opc || {};
-    var pts = [], segs = [], visto = {};
-    function chave(p, u) { return Math.round(p[0] * 1e4) + "," + Math.round(p[1] * 1e4) + "," + u; }
-    function vert(p, u, fonte) { if (!p || !fin(+p[0]) || !fin(+p[1])) return; var k = chave(p, u); if (visto[k]) return; visto[k] = 1; pts.push({ p: [+p[0], +p[1]], u: u, fonte: fonte }); }
-    arr(dados && dados.cortes).forEach(function (c) {
-      var P = arr(c && c.pts), u = (c && c.u) || "", n = P.length; if (n < 2) return;
-      var fecha = c.fechado !== false && n > 2;
-      P.forEach(function (q) { vert(q, u, "corte"); });
-      for (var i = 0; i + 1 < n + (fecha ? 1 : 0); i++) { var a = P[i], b = P[(i + 1) % n]; if (Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]) > 1e-6) segs.push({ a: [+a[0], +a[1]], b: [+b[0], +b[1]], u: u, fonte: "corte" }); }
-    });
-    var L = arr(dados && dados.linhas), U = arr(dados && dados.linhasUd);
-    for (var k = 0; k < L.length; k++) {
-      var l = L[k], u2 = (U[k] && U[k].u) || ""; if (!l || l.length < 4) continue;
-      var a2 = [+l[0], +l[1]], b2 = [+l[2], +l[3]];
-      if (Math.abs(b2[0] - a2[0]) + Math.abs(b2[1] - a2[1]) < 1e-6) continue;
-      vert(a2, u2, "linha"); vert(b2, u2, "linha"); segs.push({ a: a2, b: b2, u: u2, fonte: "linha" });
-    }
-    return { pts: pts, segs: segs };
-  }
-  /* o ponto da vista → o 3D: na planta, na altura do corte (aresta vista: na altura do centro da peça);
-     no corte, no plano do corte (aresta vista: na profundidade do centro da peça) */
-  function desprojetar(J, p2, opc, alvo) {
-    if (J.tipo !== "corte") return [p2[0], alvo ? alvo[1] : num(opc && opc.yCorte, 0), p2[1]];
-    var b = [J.ax + p2[0] * (-J.nz), -p2[1], J.az + p2[0] * J.nx];
-    if (alvo) { var s = (alvo[0] - b[0]) * J.nx + (alvo[2] - b[2]) * J.nz; b = [b[0] + J.nx * s, b[1], b[2] + J.nz * s]; }
-    return b;
-  }
-  function pecaDoUid(estado, u) {
-    var m = /^edit:(.+)$/.exec(String(u || "")); if (!m) return null;
-    var pc = acharPeca(estado, m[1]), g = pc ? geom(pc) : null;
-    return g && g.quadro ? { id: m[1], g: g } : null;
-  }
-  /* a referência P7 de um ponto do desenho (associativa na peça do editor) */
-  function refDoDesenho(estado, u, p2, proj, opc, fonte) {
-    var solto = { x: r6(p2[0]), y: r6(p2[1]) }, pk = pecaDoUid(estado, u); if (!pk) return solto;
-    var J = projetor(proj), P3 = desprojetar(J, p2, opc, fonte === "corte" ? null : pk.g.quadro.O);
-    var r3 = refDaFace(estado, pk.id, P3); if (!r3 || r3.r !== "loc") return solto;
-    var o = refParaP7(estado, r3, proj); if (!o || o.r !== "p3") return solto;
-    o.x = solto.x; o.y = solto.y; o.des = 1;   /* des: veio do desenho (o rótulo e o teste sabem) */
-    return o;
-  }
-  /* a referência de LINHA de uma aresta do desenho (cota angular): associativa = as duas pontas na face */
-  function refLinhaDesenho(estado, sg, q, proj, opc) {
-    var dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1], L = Math.sqrt(dx * dx + dy * dy); if (!(L > 1e-9)) return null;
-    var t = Math.max(0, Math.min(1, ((q[0] - sg.a[0]) * dx + (q[1] - sg.a[1]) * dy) / (L * L)));
-    var A = refDoDesenho(estado, sg.u, sg.a, proj, opc, sg.fonte), Bq = refDoDesenho(estado, sg.u, sg.b, proj, opc, sg.fonte);
-    if (A.r === "p3" && Bq.r === "p3" && A.k === "loc" && Bq.k === "loc" && String(A.el) === String(Bq.el)) {
-      var o = { el: A.el, r: "p3", k: "aresta", a: { u: A.u, v: A.v, w: A.w }, b: { u: Bq.u, v: Bq.v, w: Bq.w }, s: r6(t), x: r6(q[0]), y: r6(q[1]), des: 1 };
-      if (A.hx1) o.hx1 = 1;
-      return o;
-    }
-    return { r: "lin", x: r6(sg.a[0] + dx * t), y: r6(sg.a[1] + dy * t), dx: r6(dx / L), dy: r6(dy / L) };
-  }
-  function nomeDoUid(estado, u) {
-    var pk = /^edit:(.+)$/.exec(String(u || "")), pc = pk ? acharPeca(estado, pk[1]) : null;
-    if (pc && pc.k === "caixa") return pc.o.tipo === "metal" ? "perfil" : (pc.o.tipo || "peça");
-    if (pc && pc.k === "familia") return "esquadria";
-    return "peça";
-  }
-  /* O ENCAIXE NO DESENHO: o canto mais perto (dentro de tol) e, sem canto, o ponto da aresta.
-     → { ref, dist, rotulo, tipo:'fim'|'proximo', p, seg } | null. sem 'linha': só cantos. */
-  function encaixeDesenho(estado, cand, p, tol, proj, opc) {
-    opc = opc || {};
-    if (!cand || !p) return null;
-    var bp = null, bs = null;
-    arr(cand.pts).forEach(function (q) { var d = Math.sqrt(Math.pow(q.p[0] - p[0], 2) + Math.pow(q.p[1] - p[1], 2)); if (d <= tol && (!bp || d < bp.d - 1e-12)) bp = { q: q, d: d }; });
-    if (bp) return { ref: refDoDesenho(estado, bp.q.u, bp.q.p, proj, opc, bp.q.fonte), dist: bp.d, rotulo: "canto da " + nomeDoUid(estado, bp.q.u), tipo: "fim", p: bp.q.p.slice() };
-    if (opc.soCantos) return null;
-    arr(cand.segs).forEach(function (s) { var r = noSeg(p, s.a, s.b); if (r.d <= tol && (!bs || r.d < bs.d - 1e-12)) bs = { s: s, d: r.d, q: r.q }; });
-    if (!bs) return null;
-    return { ref: refDoDesenho(estado, bs.s.u, bs.q, proj, opc, bs.s.fonte), dist: bs.d, rotulo: "aresta da " + nomeDoUid(estado, bs.s.u), tipo: "proximo", p: bs.q, seg: bs.s };
-  }
-  /* a LINHA do desenho mais perto (cota angular) → { ref, dist, rotulo } | null */
-  function linhaDesenho(estado, cand, p, tol, proj, opc) {
-    var bs = null;
-    arr(cand && cand.segs).forEach(function (s) { var r = noSeg(p, s.a, s.b); if (r.d <= tol && (!bs || r.d < bs.d - 1e-12)) bs = { s: s, d: r.d, q: r.q }; });
-    if (!bs) return null;
-    var ref = refLinhaDesenho(estado, bs.s, bs.q, proj, opc); if (!ref) return null;
-    return { ref: ref, dist: bs.d, rotulo: "aresta da " + nomeDoUid(estado, bs.s.u), p: bs.q };
-  }
-
-  /* COTAR SELEÇÃO NA VISTA 2D → { ok, ops:[anot2d…] } (cota linear da P7, presa às peças) */
-  function cotarSelecaoVista(estado, ids, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(); if (!A) return { ok: false, motivo: "A anotação 2D (js/bimanot.js) não carregou." };
-    var J = projetor(proj), nid = opc.novoId || novoIdF("n7c");
-    var ests = arr(ids).map(function (id) { return estacao(estado, id, J.p); }).filter(Boolean);
-    if (J.tipo === "corte") ests = ests.filter(function (e) {
-      if (!e.eixo) return true;
-      var xe = J.eixo(acharPeca(estado, e.id).o); if (xe == null) return false;
-      e.q = [xe, e.q[1]]; e.d = [0, 1]; e.ext = [e.q, e.q]; return true;
-    });
-    if (ests.length < 2) return { ok: false, motivo: "Selecione pelo menos duas peças (Ctrl + clique soma)." };
-    var ch = cadeias(ests, { afast: num(opc.afast, 0.8) });
-    if (!ch.length) return { ok: false, motivo: "As peças estão no mesmo lugar nesta vista: nada a cotar." };
-    var ops = [];
-    ch.forEach(function (c) {
-      var refs = c.est.map(function (e) { return refParaP7(estado, refDaEstacao(estado, e, J.tipo === "planta" ? c : null), proj); });
-      var ehH = Math.abs(c.m[1]) < 1e-6, ehV = Math.abs(c.m[0]) < 1e-6;
-      var base = { vista: vista, cota: ehH || ehV ? "linear" : "alinhada", refs: refs, auto: opc.auto || "selecao" };
-      if (ehH) base.orient = "h"; else if (ehV) base.orient = "v"; else base.dirMed = { x: r6(c.m[0]), y: r6(c.m[1]) };
-      if (opc.tipoCota) base.tipoCota = opc.tipoCota;
-      /* o arredondamento: metálica em mm (o tipo "Linear (mm)" da P7) */
-      else if ((opc.padrao || padraoDe(estado, c.est.map(function (e) { return e.ref; }), opc.cfg)) === "mm") base.tipoCota = "linear-mm";
-      var qLinha = [c.m[0] * c.ts[0] + c.t2[0] * c.vLinha, c.m[1] * c.ts[0] + c.t2[1] * c.vLinha];
-      function criar(refsX, qL) {
-        var b = clone(base); b.id = nid(); b.refs = refsX; b.off = 0.6;
-        var r = A.opCota(b); if (!r.ok) return null;
-        r.op.off = A.offsetPara(estado, r.op, qL, { corte: J.tipo === "corte", proj: proj });
-        return r.op;
-      }
-      var op = criar(refs, qLinha); if (op) ops.push(op);
-      if (refs.length > 2) {
-        var qT = [qLinha[0] - c.t2[0] * num(opc.afastTotal, 0.6), qLinha[1] - c.t2[1] * num(opc.afastTotal, 0.6)];
-        var ot = criar([refs[0], refs[refs.length - 1]], qT); if (ot) { ot.auto = (opc.auto || "selecao") + "-total"; ops.push(ot); }
-      }
-    });
-    return { ok: !!ops.length, ops: ops, cadeias: ch.map(function (c) { return { m: c.m, valores: c.valores, total: c.total, n: c.est.length }; }) };
-  }
-
-  /* ============================================ FURAÇÃO DE CHAPA
-   * A cadeia dos furos a partir da BORDA, nas duas direções da chapa (u e v):
-   * borda, cada linha de furos, a outra borda — e o total. No 3D (cota3d no
-   * plano da chapa) ou na vista 2D (planta, chapa deitada). */
-  function furacao(estado, id, opc) {
-    opc = opc || {};
-    var pc = acharPeca(estado, id), g = pc ? geom(pc) : null;
-    if (!g || !g.chapa) return { ok: false, motivo: "Selecione uma CHAPA (a furação é cotada a partir da borda)." };
-    if (!g.furosUV.length) return { ok: false, motivo: "Esta chapa não tem furos." };
-    var q = g.quadro, nid = opc.novoId || novoIdF("cf"), ops = [], tolEq = 0.0005;
-    function eixoCadeia(eixo) {
-      var dirU = eixo === "u", vals = g.furosUV.map(function (f, i) { return { t: dirU ? f.u : f.v, i: i, o: dirU ? f.v : f.u }; }).sort(function (a, b) { return a.t - b.t; });
-      var uni = []; vals.forEach(function (x) { if (!uni.length || Math.abs(x.t - uni[uni.length - 1].t) > tolEq) uni.push(x); });
-      var t0 = dirU ? q.u0 : q.v0, t1 = dirU ? q.u1 : q.v1, o0 = dirU ? q.v0 : q.u0;
-      /* as bordas: pontos da borda na linha do 1º furo (referência "loc" absoluta da chapa) */
-      function borda(t) { var u = dirU ? t : o0, v = dirU ? o0 : t; return { el: id, r: "loc", hx1: 1, u: r6(u), v: r6(v), w: 0 }; }
-      var refs = [borda(t0)].concat(uni.map(function (x) { return { el: id, r: "furo", i: x.i }; })).concat([borda(t1)]);
-      refs.forEach(function (r) { var x = resolver(estado, r); if (x.ok) { r.x = r6(x.p[0]); r.y = r6(x.p[1]); r.z = r6(x.p[2]); } });
-      var d = dirU ? q.X : q.Y, lado = mul(dirU ? q.Y : q.X, -1);
-      return { refs: refs, d: d, lado: lado, n: uni.length };
-    }
-    ["u", "v"].forEach(function (e) {
-      var c = eixoCadeia(e);
-      var b = { id: nid(), k: "linear", refs: c.refs, dir: O3(c.d), lado: O3(c.lado), off: num(opc.afast, 0.06), padrao: "mm", auto: "furacao" };
-      var r = opCota3d(b); if (r.ok) ops.push(r.op);
-    });
-    return { ok: !!ops.length, ops: ops };
-  }
-  function furacaoVista(estado, id, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(); if (!A) return { ok: false, motivo: "A anotação 2D não carregou." };
-    var r3 = furacao(estado, id, opc); if (!r3.ok) return r3;
-    var nid = opc.novoId || novoIdF("n7f"), J = projetor(proj), ops = [];
-    r3.ops.forEach(function (o) {
-      var refs = o.refs.map(function (r) { return refParaP7(estado, r, proj); });
-      var d2 = J.d(V3(o.dir)), l2 = J.d(V3(o.lado)); if (!d2) return;
-      var b = { id: nid(), vista: vista, cota: "alinhada", refs: refs, dirMed: { x: r6(d2[0]), y: r6(d2[1]) }, tipoCota: "linear-mm", auto: "furacao" };
-      var rr = A.opCota(b); if (!rr.ok) return;
-      var x0 = resolver(estado, o.refs[0]), p0 = x0.ok ? J.p(x0.p) : [refs[0].x, refs[0].y];
-      var qL = l2 ? [p0[0] + l2[0] * num(opc.afast, 0.08), p0[1] + l2[1] * num(opc.afast, 0.08)] : p0;
-      rr.op.off = A.offsetPara(estado, rr.op, qL, { corte: J.tipo === "corte", proj: proj });
-      ops.push(rr.op);
-    });
-    return { ok: !!ops.length, ops: ops };
-  }
-
-  /* ============================================== COTAR A VISTA
-   * PLANTA: os eixos da grade em cadeia (vãos) + o total, nas duas direções;
-   * sem eixos, os pilares do nível. CORTE: os níveis (cota de nível com o nome)
-   * e a cadeia das alturas entre eles + o total; os eixos que o corte cruza.
-   * opc = { niveis, caixa:{x0,y0,x1,y1} (o desenho), nivelY (planta), anteriores:[ids auto] }
-   * → { ok, ops (anot2d + apagar das automáticas anteriores), resumo } */
-  function cotarVista(estado, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(); if (!A) return { ok: false, motivo: "A anotação 2D não carregou." };
-    var J = projetor(proj), nid = opc.novoId || novoIdF("n7v"), ops = [], resumo = [];
-    /* as automáticas de antes desta vista saem (cotar de novo não empilha) */
-    arr(A.itensDaVista ? A.itensDaVista(estado, vista) : []).forEach(function (it) { if (it.tipo === "cota" && /^vista/.test(txt(it.auto))) ops.push({ op: "apagar", id: it.id }); });
-    var nAntes = ops.length;
-    if (J.tipo === "planta") {
-      var ex = arr(estado && estado.eixos);
-      if (ex.length >= 2) {
-        var r = cotarSelecaoVista(estado, ex.map(function (e) { return e.id; }), vista, proj, { auto: "vista", afast: num(opc.afast, 1.2), novoId: nid });
-        if (r.ok) { ops = ops.concat(r.ops); r.cadeias.forEach(function (c) { resumo.push("eixos: " + c.valores.map(function (v) { return fmtNum(v, 2); }).join(" + ") + " = " + fmtNum(c.total, 2)); }); }
-      }
-      if (ops.length === nAntes) {
-        var y0 = num(opc.nivelY, -Infinity), y1 = fin(+opc.nivelY) ? +opc.nivelY + 3.5 : Infinity;
-        var pil = arr(estado && estado.caixas).filter(function (c) {
-          var g = geom({ k: "caixa", o: c }); if (!g || !(g.vert || c.tipo === "pilar")) return false;
-          return g.base[1] <= y1 && g.topo[1] >= y0 - 0.01;
-        }).map(function (c) { return c.id; });
-        if (pil.length >= 2) {
-          var rp = cotarSelecaoVista(estado, pil, vista, proj, { auto: "vista", afast: num(opc.afast, 1.2), novoId: nid });
-          if (rp.ok) { ops = ops.concat(rp.ops); rp.cadeias.forEach(function (c) { resumo.push("pilares: " + c.valores.map(function (v) { return fmtNum(v, 2); }).join(" + ")); }); }
-        }
-      }
-      if (ops.length === nAntes) return { ok: false, motivo: "A planta não tem eixos nem pilares para cotar.", ops: [] };
-      return { ok: true, ops: ops, resumo: resumo };
-    }
-    /* CORTE */
-    var ns = niveisDe(opc); if (!ns.length && !arr(estado && estado.eixos).length) return { ok: false, motivo: "O corte não tem níveis nem eixos para cotar.", ops: [] };
-    var cx = opc.caixa || null, xEsq = cx && fin(+cx.x0) ? +cx.x0 : 0;
-    /* à esquerda do desenho, de fora para dentro: o símbolo de nível com o nome (o texto corre para dentro),
-       o total das alturas e a cadeia das alturas — nada em cima do outro */
-    var xT = xEsq - num(opc.afast, 3.6), xC = xEsq - 0.3;
-    ns.forEach(function (n) {
-      var rr = A.opCota({ id: nid(), vista: vista, cota: "elevacao", refs: [{ r: "nivelc", nivel: n.id, x: r6(xT), y: r6(-n.y) }], lx: r6(xT + 0.25), ly: r6(-n.y - 0.45), prefixo: n.nome + " ", tipoCota: "elevacao" });
-      if (rr.ok) { rr.op.auto = "vista-nivel"; ops.push(rr.op); }
-    });
-    if (ns.length >= 2) {
-      var refsN = ns.map(function (n) { return { r: "nivelc", nivel: n.id, x: r6(xC), y: r6(-n.y) }; });
-      var rc = A.opCota({ id: nid(), vista: vista, cota: "linear", orient: "v", refs: refsN, off: 0.6 });
-      if (rc.ok) { rc.op.off = A.offsetPara(estado, rc.op, [xEsq - 1.0, -ns[0].y], { corte: true, proj: proj, niveis: opc.niveis }); rc.op.auto = "vista-alturas"; ops.push(rc.op); }
-      if (ns.length > 2) {
-        var rT = A.opCota({ id: nid(), vista: vista, cota: "linear", orient: "v", refs: [refsN[0], refsN[refsN.length - 1]], off: 0.6 });
-        if (rT.ok) { rT.op.off = A.offsetPara(estado, rT.op, [xEsq - 1.6, -ns[0].y], { corte: true, proj: proj, niveis: opc.niveis }); rT.op.auto = "vista-alturas-total"; ops.push(rT.op); }
-      }
-      resumo.push("alturas: " + ns.slice(1).map(function (n, i) { return fmtNum(n.y - ns[i].y, 2); }).join(" + "));
-    }
-    /* os eixos que o corte cruza, em cadeia em cima */
-    var yTopo = ns.length ? -ns[ns.length - 1].y - 1.2 : (cx && fin(+cx.y0) ? +cx.y0 - 1 : -4);
-    var cruz = arr(estado && estado.eixos).map(function (e) { var xe = J.eixo(e); return xe == null ? null : { e: e, x: xe }; }).filter(Boolean).sort(function (a, b) { return a.x - b.x; });
-    if (cruz.length >= 2) {
-      var refsE = cruz.map(function (c) { return { el: c.e.id, r: "p3", k: "eixo", x: r6(c.x), y: r6(yTopo + 0.4) }; });
-      var re = A.opCota({ id: nid(), vista: vista, cota: "linear", orient: "h", refs: refsE, off: 0.6 });
-      if (re.ok) { re.op.off = A.offsetPara(estado, re.op, [cruz[0].x, yTopo], { corte: true, proj: proj }); re.op.auto = "vista-eixos"; ops.push(re.op); resumo.push("eixos: " + cruz.slice(1).map(function (c, i) { return fmtNum(c.x - cruz[i].x, 2); }).join(" + ")); }
-    }
-    if (ops.length === nAntes) return { ok: false, motivo: "Nada a cotar neste corte.", ops: [] };
-    return { ok: true, ops: ops, resumo: resumo };
-  }
-  /* COTAR A VISTA no 3D: os eixos (cadeia + total) no nível ativo e a cadeia dos níveis num canto */
-  function cotarVista3d(estado, opc) {
-    opc = opc || {};
-    var nid = opc.novoId || novoIdF("c3v"), ops = [], ex = arr(estado && estado.eixos), y = num(opc.y, 0);
-    arr(estado && estado.cotas3d).forEach(function (it) { if (/^vista/.test(txt(it.auto))) ops.push({ op: "apagar", id: it.id }); });
-    var nAntes = ops.length;
-    if (ex.length >= 2) {
-      var r = cotarSelecao(estado, ex.map(function (e) { return e.id; }), { y: y, afast: 1.2, novoId: nid });
-      if (r.ok) r.ops.forEach(function (o) { o.auto = "vista" + (/total/.test(o.auto) ? "-total" : ""); ops.push(o); });
-    }
-    var ns = niveisDe(opc);
-    if (ns.length >= 2) {
-      var xs = [], zs = [];
-      ex.forEach(function (e) { xs.push(num(e.x0, 0), num(e.x1, 0)); zs.push(num(e.z0, 0), num(e.z1, 0)); });
-      arr(estado && estado.caixas).forEach(function (c) { xs.push(num(c.cx, 0)); zs.push(num(c.cz, 0)); });
-      var x0 = xs.length ? Math.min.apply(null, xs) - 1.5 : 0, z0 = zs.length ? Math.min.apply(null, zs) - 1.5 : 0;
-      var refs = ns.map(function (n) { return { r: "nivel", nivel: n.id, x: r6(x0), y: r6(n.y), z: r6(z0) }; });
-      var rc = opCota3d({ id: nid(), k: "linear", refs: refs, dir: { x: 0, y: 1, z: 0 }, lado: { x: -1, y: 0, z: 0 }, off: 0.6, auto: "vista-niveis", padrao: opc.padrao });
-      if (rc.ok) ops.push(rc.op);
-    }
-    if (ops.length === nAntes) return { ok: false, motivo: "Não há eixos nem níveis para cotar no 3D.", ops: [] };
-    return { ok: true, ops: ops };
-  }
-
-  /* ============================================ COTAS AUTOMÁTICAS DO PROJETO (27/10/2026)
-   * Pedido do Rogério: um botão "Cotas automáticas" que refaz as cotas de TODAS as plantas, cortes e
-   * fachadas do projeto no padrão técnico novo (cadeia por lado da edificação + total, cota interna face a
-   * face, marca em ponto), SUBSTITUINDO as que existem. A regra da planta é a do motor BimPlanta
-   * (ladosPlanta + cotasInternas): aqui só se traduz o resultado em ops de cota da P7, presas às paredes.
-   * Os números ficam em REGRAS_COTA_ARQ (liga/desliga e afastamentos por tipo de vista); o motor não tem
-   * número solto. Sem dado no modelo (corte sem laje, por exemplo) pula e DECLARA — nada é inventado.
-   * Teste: node tools/test-bimcotas-arq.js */
-  var REGRAS_COTA_ARQ = {
-    marca: "linear-ponto",
-    /* 16/11/2026 — PADRÃO DE COTAS DO PROJETO (painel em Anotar › Padrão de cotas; grava a op cotasRegras no projeto e entra aqui por
-       opc.regras): unidade/casas de TODA cota automática; cadeia parcial e total ligam à parte; o corte/fachada nasce cotado */
-    unidade: "m", casas: 2,
-    cadeia: { parciais: true, totais: true },
-    nasceCotado: true,
-    /* o teste de lugar livre (o mesmo da planta: BimPlanta.sobreposicao): cota fora de texto, rótulo e esquadria */
-    livre: { ligado: true },
-    planta: { ligado: true, alturaCorte: 1.2, distEdificacao: 0.3,
-      externas: { ligado: true, afast: 0.8, afastTotal: 1.4 },
-      internas: { ligado: true, larg: true, prof: true, areasExternas: true, minVao: 0.6, margem: 0.25 } },
-    corte: { ligado: true,
-      /* o símbolo de nível é UM só por nível: o do desenho (js/desenho2d.js, rótulo junto do ▼, padrão da 1.2.368). Ligue aqui para
-         ter o nível como cota associativa (vista sem o símbolo nativo) */
-      niveis: { ligado: false, afast: 2.6 },
-      cadeiaVertical: { ligado: true, afast: 1.0, afastTotal: 1.7 },
-      esquadrias: { ligado: true, afast: 0.45 },
-      /* a cadeia horizontal fica logo ABAIXO do piso acabado mais baixo: afastamento em mm no papel (o motor converte pela escala) */
-      cadeiaHorizontal: { ligado: true, afastMm: 12, afastTotalMm: 24, eixos: true },
-      peDireito: { ligado: true, minAltura: 1.5, folga: 0.35 } },
-    fachada: { ligado: true, faixaFrente: 0.6, vaosPrincipais: 2, vaos: true,
-      niveis: { ligado: false, afast: 2.6 },
-      cadeiaVertical: { ligado: true, afast: 1.0, afastTotal: 1.7 },
-      largura: { ligado: true, afastMm: 12, afastTotalMm: 24 } }
-  };
-  function mesclar(base, extra) {
-    var o = clone(base);
-    (function rec(d, e) {
-      Object.keys(e || {}).forEach(function (k) {
-        if (e[k] && typeof e[k] === "object" && !Array.isArray(e[k]) && d[k] && typeof d[k] === "object") rec(d[k], e[k]); else d[k] = e[k];
-      });
-    })(o, extra);
-    return o;
-  }
-  function regrasArq(opc) { return mesclar(REGRAS_COTA_ARQ, opc && opc.regras); }
-  /* o que a op cotasRegras guarda: SÓ as chaves que REGRAS_COTA_ARQ conhece, do mesmo tipo (liga/desliga, número em limite sensato,
-     unidade m/cm/mm). Chave estranha ou valor ruim cai fora — o projeto aberto de outra versão não quebra as cotas. */
-  function limparRegras(r, esq, prof) {
-    var o = {}; esq = esq || REGRAS_COTA_ARQ; prof = prof || 0;
-    if (!r || typeof r !== "object" || Array.isArray(r) || prof > 4) return o;
-    Object.keys(esq).forEach(function (k) {
-      if (!Object.prototype.hasOwnProperty.call(r, k) || k === "marca") return;
-      var e = esq[k], v = r[k];
-      if (e && typeof e === "object") { var sub = limparRegras(v, e, prof + 1); if (Object.keys(sub).length) o[k] = sub; }
-      else if (typeof e === "boolean") { if (typeof v === "boolean") o[k] = v; }
-      else if (k === "unidade") { if (v === "m" || v === "cm" || v === "mm") o[k] = v; }
-      else if (k === "casas") { if (fin(+v) && +v >= 0 && +v <= 4) o[k] = Math.round(+v); }
-      else if (typeof e === "number") { if (v !== "" && v != null && fin(+v) && +v >= 0 && +v <= 100) o[k] = r4(+v); }
-    });
-    return o;
-  }
-  var LINEARES = { linear: 1, alinhada: 1, coordenada: 1 };
-  /* cadeia de um trecho só (lado com 2 pontos) é, ao mesmo tempo, parcial e total: com só as parciais ligadas ela sai como parcial */
-  function autoUnica(R) { return R.cadeia.totais !== false ? "arq-ext-total" : "arq-ext"; }
-
-  /* as cotas que o botão substitui nesta vista: as automáticas antigas (vista…/arq…, de qualquer tipo) e as lineares
-     feitas à mão. Nível, angular, radial, arco, inclinação manuais ficam; a furação de chapa também. */
-  function apagarAntigas(estado, vista) {
-    var A = P7(), ops = [], auto = 0, man = 0;
-    arr(A && A.itensDaVista ? A.itensDaVista(estado, vista) : []).forEach(function (it) {
-      if (!it || it.tipo !== "cota") return;
-      var au = txt(it.auto);
-      if (/^vista|^arq/.test(au)) { ops.push({ op: "apagar", id: it.id }); auto++; return; }
-      if ((au === "" || au === "selecao") && LINEARES[it.cota || "linear"]) { ops.push({ op: "apagar", id: it.id }); man++; }
-    });
-    return { ops: ops, auto: auto, manuais: man };
-  }
-  function ptsDaCaixa(c) {
-    var th = num(c.rotY, 0), L = num(c.comprimento, 0) / 2, E = num(c.espessura, 0) / 2, cx = num(c.cx, 0), cz = num(c.cz, 0);
-    var u = [Math.cos(th), -Math.sin(th)], n = [Math.sin(th), Math.cos(th)];
-    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (k) { return { x: cx + u[0] * L * k[0] + n[0] * E * k[1], z: cz + u[1] * L * k[0] + n[1] * E * k[1] }; });
-  }
-  /* as paredes do modelo (caixa tipo "parede"): retângulo no plano; fora de esquadro é contada, não cotada */
-  function paredesDoEstado(estado) {
-    var out = [], diag = 0;
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || c.tipo !== "parede" || c.id == null) return;
-      var H = num(c.altura, 0), L = num(c.comprimento, 0), E = num(c.espessura, 0); if (!(H > 0 && L > 0 && E > 0)) return;
-      var q = num(c.rotY, 0) / (Math.PI / 2), orto = Math.abs(q - Math.round(q)) < 0.002;
-      var pts = ptsDaCaixa(c), xs = pts.map(function (p) { return p.x; }), zs = pts.map(function (p) { return p.z; });
-      var p = { id: String(c.id), pts: pts, orto: orto, base: num(c.cy, 0) - H / 2, topo: num(c.cy, 0) + H / 2,
-                minx: Math.min.apply(null, xs), maxx: Math.max.apply(null, xs), minz: Math.min.apply(null, zs), maxz: Math.max.apply(null, zs) };
-      if (!orto) diag++;
-      out.push(p);
-    });
-    return { lista: out, diag: diag };
-  }
-  function ambientesDe(estado, opc) {
-    if (Array.isArray(opc && opc.ambientes)) return opc.ambientes;
-    var AM = dep("BimAmbiente", "./bimambiente.js");
-    if (!AM || !AM.calcular || !arr(estado && estado.ambientes).length) return [];
-    var out = [];
-    try {
-      var nv = (opc && opc.niveisObra) || niveisDe(opc).map(function (n) { return { id: n.id, nome: n.nome, elevacao: n.y }; });
-      var r = AM.calcular(estado, { regra: "face", niveis: nv });
-      arr(estado.ambientes).forEach(function (a) {
-        var c = r && r.porId ? r.porId[a.id] : null;
-        if (!c || c.estado !== "delimitado" || !c.contorno || c.contorno.length < 3) return;
-        out.push({ nome: a.nome || ("Ambiente " + (out.length + 1)), pts: c.contorno, base: c.base, topo: c.topo, externo: a.departamento === "Áreas externas", ponto: a.ponto || null });
-      });
-    } catch (e) { return []; }
-    return out;
-  }
-  /* a cota linear da P7 (tipo novo, em ponto) com a linha posta onde passa o ponto q */
-  function opLinear(estado, proj, vista, nid, refs, orient, q, auto, R, opc) {
-    var A = P7(), r = A.opCota({ id: nid(), vista: vista, cota: "linear", orient: orient, refs: refs, off: 0.6, tipoCota: R.marca, auto: auto });
-    if (!r.ok) return null;
-    if (R.unidade === "cm" || R.unidade === "mm") { r.op.unidade = R.unidade; r.op.casas = 0; }
-    else if (R.unidade === "m" && fin(+R.casas) && +R.casas !== 2) r.op.casas = Math.max(0, Math.min(4, Math.round(+R.casas)));
-    r.op.off = A.offsetPara(estado, r.op, q, { corte: proj && proj.tipo === "corte", proj: proj, niveis: opc && opc.niveis });
-    return r.op;
-  }
-  function pontoRef(estado, proj, id, P) {
-    var r3 = refDaFace(estado, id, P);
-    return r3 ? refParaP7(estado, r3, proj) : null;
-  }
-  function solta(proj, P) { var J = projetor(proj), v = J.p(P); return { x: r6(v[0]), y: r6(v[1]) }; }
-
-  /* ------------------------------------------------------------ PLANTA */
-  /* a parede que tem a borda `val` no eixo ('x': minx/maxx; 'z': minz/maxz); `alvo` é a coordenada do outro eixo
-     onde se quer o ponto; `exige` = a parede tem de conter o alvo (cota interna). → { p, P:[x,z] } */
-  function paredePorBorda(ps, eixo, val, alvo, exige, tol) {
-    var best = null;
-    ps.forEach(function (p) {
-      if (!p.orto) return;
-      var a0 = eixo === "x" ? p.minx : p.minz, a1 = eixo === "x" ? p.maxx : p.maxz, b0 = eixo === "x" ? p.minz : p.minx, b1 = eixo === "x" ? p.maxz : p.maxx;
-      var d = Math.min(Math.abs(a0 - val), Math.abs(a1 - val)); if (d > tol) return;
-      var dentro = alvo >= b0 - 0.05 && alvo <= b1 + 0.05; if (exige && !dentro) return;
-      var al = Math.max(b0, Math.min(b1, alvo)), dd = Math.abs(al - alvo);
-      if (!best || d < best.d - 1e-6 || (Math.abs(d - best.d) <= 1e-6 && dd < best.dd)) {
-        var borda = Math.abs(a0 - val) <= Math.abs(a1 - val) ? a0 : a1;
-        best = { p: p, d: d, dd: dd, P: eixo === "x" ? [borda, al] : [al, borda] };
-      }
-    });
-    return best;
-  }
-  function cotarPlantaArq(estado, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(), BP = dep("BimPlanta", "./bimplanta.js");
-    if (!A) return { ok: false, motivo: "A anotação 2D não carregou." };
-    if (!BP) return { ok: false, motivo: "O motor da planta (js/bimplanta.js) não carregou." };
-    if (!proj || proj.tipo !== "planta") return { ok: false, motivo: "Esta vista não é uma planta." };
-    var R = regrasArq(opc), RP = R.planta;
-    if (!RP.ligado) return { ok: false, motivo: "As cotas automáticas de planta estão desligadas nas regras." };
-    var yC = fin(+opc.yCorte) ? +opc.yCorte : num(opc.nivelY, 0) + RP.alturaCorte;
-    var PD = paredesDoEstado(estado), cortadas = PD.lista.filter(function (p) { return p.orto && p.base < yC && p.topo > yC; });
-    var amb = ambientesDe(estado, opc).filter(function (a) { return !(fin(a.base) && fin(a.topo)) || (a.base - 0.01 <= yC && yC <= a.topo + 0.01); });
-    /* a cota externa é da CASA: área externa (quintal, muro) não puxa parede para a cadeia; a cota interna dela é opção (internas.areasExternas) */
-    var ambEdif = amb.filter(function (a) { return !a.externo; });
-    var fora = 0, paredes = cortadas;
-    if (ambEdif.length) { var ed = BP.paredesDaEdificacao(cortadas, ambEdif, RP.distEdificacao); paredes = ed.paredes; fora = ed.fora; }
-    var ap = apagarAntigas(estado, vista), ops = ap.ops.slice(), nid = opc.novoId || novoIdF("n7a"), J = projetor(proj);
-    var cr = { ext: 0, int: 0 }, soltas = 0, decl = [];
-    if (!paredes.length) decl.push("sem parede cortada a " + fmtNum(yC, 2) + " m");
-    var cad = BP.ladosPlanta(paredes);
-    function refTick(eixo, val, alvo, exige) {
-      var h = paredePorBorda(paredes, eixo, val, alvo, exige, 0.03);
-      if (h) { var P = eixo === "x" ? [h.P[0], yC, h.P[1]] : [h.P[0], yC, h.P[1]]; var r = pontoRef(estado, proj, h.p.id, P); if (r) return r; }
-      soltas++;
-      return solta(proj, eixo === "x" ? [val, yC, alvo] : [alvo, yC, val]);
-    }
-    if (RP.externas.ligado && paredes.length) {
-      ["topo", "base", "esq", "dir"].forEach(function (nome) {
-        var c = cad[nome]; if (!c) return;
-        var horiz = nome === "topo" || nome === "base", face = cad.faces[nome], sg = (nome === "topo" || nome === "esq") ? -1 : 1;
-        var tk = podarVals(c.ticks, opc), med = (tk[0] + tk[tk.length - 1]) / 2;
-        var refs = tk.map(function (v) { return horiz ? refTick("x", v, face, false) : refTick("z", v, face, false); });
-        function linha(rs, dist, auto) {
-          var q = horiz ? [med, face + sg * dist] : [face + sg * dist, med];
-          var op = opLinear(estado, proj, vista, nid, rs, horiz ? "h" : "v", q, auto, R, opc); if (op) { ops.push(op); cr.ext++; }
-        }
-        if (refs.length >= 3) { if (R.cadeia.parciais !== false) linha(refs, RP.externas.afast, "arq-ext"); if (R.cadeia.totais !== false) linha([refs[0], refs[refs.length - 1]], RP.externas.afastTotal, "arq-ext-total"); }
-        else if (R.cadeia.parciais !== false || R.cadeia.totais !== false) linha(refs, RP.externas.afast, autoUnica(R));
-      });
-    }
-    var internas = { pulados: 0, semLugar: 0 };
-    var ambInt = RP.internas.areasExternas === false ? ambEdif : amb;
-    if (RP.internas.ligado && ambInt.length) {
-      var ci = BP.cotasInternas(ambInt, { obstaculos: arr(opc.obstaculos).concat(arr(opc.geometria)), margem: RP.internas.margem, minVao: RP.internas.minVao });
-      internas.pulados = ci.pulados; internas.semLugar = ci.semLugar;
-      ci.cotas.forEach(function (k) {
-        if ((k.tipo === "larg" && RP.internas.larg === false) || (k.tipo === "prof" && RP.internas.prof === false)) return;
-        var horiz = k.tipo === "larg", e1 = horiz ? "x" : "z";
-        var rs = [refTick(e1, k.a, k.fixo, true), refTick(e1, k.b, k.fixo, true)];
-        var q = horiz ? [(k.a + k.b) / 2, k.fixo] : [k.fixo, (k.a + k.b) / 2];
-        var op = opLinear(estado, proj, vista, nid, rs, horiz ? "h" : "v", q, "arq-int", R, opc); if (op) { ops.push(op); cr.int++; }
-      });
-    } else if (RP.internas.ligado) decl.push("sem ambientes delimitados: sem cota interna");
-    if (!ops.length) return { ok: false, motivo: "Nada a cotar nesta planta.", ops: [] };
-    return { ok: true, ops: ops, resumo: { tipo: "planta", apagadas: { auto: ap.auto, manuais: ap.manuais }, criadas: { ext: cr.ext, int: cr.int, niv: 0 },
-      pulados: internas.pulados + internas.semLugar, soltas: soltas, foraEdificacao: fora, diagonais: PD.diag, declarado: decl } };
-  }
-
-  /* ------------------------------------------------------- CORTE e FACHADA */
-  /* os trechos da linha A→B (em metros desde A) que ficam DENTRO do polígono [{x,z}] */
-  function trechosNoPoligono(pts, A, B) {
-    var dx = B[0] - A[0], dz = B[1] - A[1], L = Math.sqrt(dx * dx + dz * dz); if (!(L > 1e-9)) return [];
-    var d = [dx / L, dz / L], n = [d[1], -d[0]], ts = [], i, m = pts.length;
-    function lado(p) { return (p.x - A[0]) * n[0] + (p.z - A[1]) * n[1] - 1e-7; }
-    for (i = 0; i < m; i++) {
-      var p = pts[i], q = pts[(i + 1) % m], sp = lado(p), sq = lado(q);
-      if ((sp > 0) !== (sq > 0)) { var k = sp / (sp - sq); ts.push(((p.x + (q.x - p.x) * k) - A[0]) * d[0] + ((p.z + (q.z - p.z) * k) - A[1]) * d[1]); }
-    }
-    ts.sort(function (a, b) { return a - b; });
-    var out = [];
-    for (i = 0; i + 1 < ts.length; i += 2) { var t0 = Math.max(0, ts[i]), t1 = Math.min(L, ts[i + 1]); if (t1 - t0 > 1e-3) out.push([t0, t1]); }
-    return out;
-  }
-  function ysUnicos(L, tol) {
-    var s = L.slice().sort(function (a, b) { return a - b; }), o = [];
-    s.forEach(function (y) { if (!o.length || y - o[o.length - 1] > tol) o.push(y); });
-    return o;
-  }
-  function nivelEm(ns, y) { for (var i = 0; i < ns.length; i++) if (Math.abs(ns[i].y - y) < 0.015) return ns[i]; return null; }
-  function refY(ns, x, y) { var n = nivelEm(ns, y); return n ? { r: "nivelc", nivel: n.id, x: r6(x), y: r6(-n.y) } : { x: r6(x), y: r6(-y) }; }
-  function mesmaLista(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 0.02) return false; return true; }
-
-  /* o que o corte (ou a elevação) enxerga: paredes, lajes, coberturas e vãos, em coordenadas do desenho (s ao longo da linha) */
-  function secaoDe(estado, proj, fachada, R, ns, amb) {
-    var J = projetor(proj), A = [J.ax, J.az], B = [proj.bx, proj.bz], L = Math.sqrt(Math.pow(B[0] - A[0], 2) + Math.pow(B[1] - A[1], 2)) || 1;
-    var dv = [(B[0] - A[0]) / L, (B[1] - A[1]) / L];
-    /* o x do DESENHO cresce na direção d = (−nz, nx) (a vista invertida corre ao contrário da linha A→B) */
-    var d = [-J.nz, J.nx], sg = (d[0] * dv[0] + d[1] * dv[1]) >= 0 ? 1 : -1, lo = sg > 0 ? 0 : -L, hi = sg > 0 ? L : 0;
-    function conv(iv) { return sg > 0 ? iv : [-iv[1], -iv[0]]; }
-    var S = { paredes: [], lajes: [], cobs: [], vaos: [], diag: 0, A: A, d: d, n: [J.nx, J.nz], L: L, sg: sg, lo: lo, hi: hi };
-    function prof(p) { return (p.x - A[0]) * J.nx + (p.z - A[1]) * J.nz; }
-    function tl(p) { return (p.x - A[0]) * d[0] + (p.z - A[1]) * d[1]; }
-    var PD = paredesDoEstado(estado); S.diag = PD.diag;
-    /* a cota é da EDIFICAÇÃO (o mesmo filtro da planta): só a parede que delimita ambiente. Caixa-d'água, muro, mureta e parede
-       solta no terreno ficam fora das cadeias */
-    var BPe = dep("BimPlanta", "./bimplanta.js"), listaP = PD.lista.filter(function (p) { return p.orto; });
-    S.foraEdificacao = 0;
-    if (BPe && arr(amb).length) { var edf = BPe.paredesDaEdificacao(listaP, amb, R.planta.distEdificacao); listaP = edf.paredes; S.foraEdificacao = edf.fora; }
-    listaP.forEach(function (p) {
-      if (!p.orto) return;
-      if (!fachada) {
-        trechosNoPoligono(p.pts, A, B).map(conv).forEach(function (iv) { S.paredes.push({ id: p.id, s0: iv[0], s1: iv[1], base: p.base, topo: p.topo, p: p }); });
-      } else {
-        var ts = p.pts.map(tl), ds = p.pts.map(prof), cen = { x: (p.minx + p.maxx) / 2, z: (p.minz + p.maxz) / 2 };
-        if (!J.visivel([cen.x, 0, cen.z])) return;
-        S.paredes.push({ id: p.id, s0: Math.max(lo, Math.min.apply(null, ts)), s1: Math.min(hi, Math.max.apply(null, ts)), base: p.base, topo: p.topo, prof: Math.min.apply(null, ds), p: p });
-      }
-    });
-    if (fachada && S.paredes.length) {
-      var pf = Math.min.apply(null, S.paredes.map(function (w) { return w.prof; }));
-      S.paredes = S.paredes.filter(function (w) { return w.prof <= pf + R.fachada.faixaFrente && w.s1 - w.s0 > 1e-3; });
-    }
-    /* A COTA DE ARQUITETURA começa no piso acabado mais baixo (nível com parede cortada em cima): o que fica abaixo dele
-       (baldrame, estaca, bloco, radier, tubo enterrado) não entra nas cadeias nem nas caixas */
-    var pm = null;
-    arr(ns).forEach(function (n) { if (pm == null && S.paredes.some(function (w) { return w.base <= n.y + 0.05 && w.topo > n.y + 0.2; })) pm = n.y; });
-    if (pm == null && S.paredes.length) pm = Math.min.apply(null, S.paredes.map(function (w) { return w.base; }));
-    S.pisoMin = pm;
-    if (pm != null) {
-      S.paredes = S.paredes.filter(function (w) { return w.topo > pm + 0.05; }).map(function (w) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); if (o.base < pm) o.base = pm; return o; });
-    }
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (!c || c.tipo !== "laje") return;
-      var H = num(c.altura, 0); if (!(H > 0)) return;
-      /* a laje tem contorno livre ou é retângulo (comprimento x espessura em planta) */
-      var pts = Array.isArray(c.contorno) && c.contorno.length >= 3 ? c.contorno.map(function (q) { return { x: num(q.x, 0), z: num(q.z, 0) }; }) : (num(c.comprimento, 0) > 0 && num(c.espessura, 0) > 0 ? ptsDaCaixa(c) : null);
-      if (!pts) return;
-      var ivs = fachada ? (pts.some(function (q) { return J.visivel([q.x, 0, q.z]); }) ? [[Math.max(lo, Math.min.apply(null, pts.map(tl))), Math.min(hi, Math.max.apply(null, pts.map(tl)))]] : []) : trechosNoPoligono(pts, A, B).map(conv);
-      var lyb = num(c.cy, 0) - H / 2, lyt = num(c.cy, 0) + H / 2;
-      if (pm != null && lyt <= pm + 0.02) return;   /* laje no piso ou abaixo dele: é fundação/contrapiso, não pavimento */
-      ivs.forEach(function (iv) { S.lajes.push({ id: String(c.id), s0: iv[0], s1: iv[1], yb: pm != null ? Math.max(lyb, pm) : lyb, yt: lyt }); });
-    });
-    arr(estado && estado.coberturas).forEach(function (c) {
-      if (!c || c.id == null || !fin(+c.x0) || !fin(+c.z0) || !fin(+c.x1) || !fin(+c.z1)) return;
-      var topo = fin(+c.cumeeira) ? +c.cumeeira : (fin(+c.base) ? +c.base : null); if (topo == null) return;
-      var pts = [{ x: +c.x0, z: +c.z0 }, { x: +c.x1, z: +c.z0 }, { x: +c.x1, z: +c.z1 }, { x: +c.x0, z: +c.z1 }];
-      var ivs = fachada ? (pts.some(function (q) { return J.visivel([q.x, 0, q.z]); }) ? [[Math.max(lo, Math.min.apply(null, pts.map(tl))), Math.min(hi, Math.max.apply(null, pts.map(tl)))]] : []) : trechosNoPoligono(pts, A, B).map(conv);
-      ivs.forEach(function (iv) { S.cobs.push({ id: String(c.id), s0: iv[0], s1: iv[1], base: fin(+c.base) ? +c.base : topo, topo: topo }); });
-    });
-    /* os vãos das esquadrias hospedadas (a abertura vem da fonte de famílias) */
-    arr(estado && estado.familias).forEach(function (f) {
-      if (!f || !f.host) return;
-      var g = geom({ k: "familia", o: f }); if (!g || !g.vao) return;
-      var hw = S.paredes.filter(function (w) { return w.id === String(f.host.id); }); if (!hw.length) return;
-      var c0 = { x: g.vao.c0[0], z: g.vao.c0[2] }, c1 = { x: g.vao.c1[0], z: g.vao.c1[2] };
-      if (fachada) {
-        var a0 = tl(c0), a1 = tl(c1);
-        S.vaos.push({ id: String(f.id), s0: Math.min(a0, a1), s1: Math.max(a0, a1), y0: g.vao.y0, y1: g.vao.y1, host: hw[0] });
-      } else {
-        /* o corte cruza o vão? (a linha cruza o segmento c0-c1 da abertura) */
-        var sd = (B[0] - A[0]) * (c1.z - c0.z) - (B[1] - A[1]) * (c1.x - c0.x); if (Math.abs(sd) < 1e-9) return;
-        var tt = ((c0.x - A[0]) * (c1.z - c0.z) - (c0.z - A[1]) * (c1.x - c0.x)) / sd, uu = ((c0.x - A[0]) * (B[1] - A[1]) - (c0.z - A[1]) * (B[0] - A[0])) / sd;
-        if (uu < 0 || uu > 1 || tt < 0 || tt > 1) return;
-        var t = sg * tt * L, w = hw.filter(function (q) { return t >= q.s0 - 0.02 && t <= q.s1 + 0.02; })[0]; if (!w) return;
-        S.vaos.push({ id: String(f.id), s0: w.s0, s1: w.s1, y0: g.vao.y0, y1: g.vao.y1, host: w });
-      }
-    });
-    return S;
-  }
-  /* o x do desenho onde a cota vertical cabe: o 1º candidato da lista que não pisa em obstáculo (texto, esquadria, outra cota) */
-  function escolherX(BP, cands, yb, yt, obst, livre) {
-    if (!livre) return cands[0];
-    var best = null;
-    cands.forEach(function (c) {
-      var so = BP.sobreposicao(-yt, -yb, "x", c, obst);
-      if (!best || so < best.so - 1e-6) best = { c: c, so: so };
-    });
-    return best ? best.c : cands[0];
-  }
-  /* texto, nota-chave e rótulo que já estão na vista (e os retângulos que a tela mandar em opc.obstaculos): a cota não passa por cima */
-  function obstaculosDaVista(estado, vista, opc) {
-    var A = P7(), out = arr(opc && opc.obstaculos).slice();
-    arr(A && A.itensDaVista ? A.itensDaVista(estado, vista) : []).forEach(function (it) {
-      if (!it || (it.tipo !== "texto" && it.tipo !== "notaChave") || !fin(+it.x) || !fin(+it.y)) return;
-      var w = Math.max(0.6, 0.11 * txt(it.texto).length);
-      out.push({ minx: +it.x - w / 2, maxx: +it.x + w / 2, minz: +it.y - 0.3, maxz: +it.y + 0.05 });
-    });
-    return out;
-  }
-  /* a linha da cadeia horizontal (a z = y no desenho, de a até b): sobe o afastamento, de 1,5 mm em 1,5 mm de papel, até a faixa do
-     texto ficar livre do desenho e dos rótulos (o primeiro livre; se nenhum, o de menor sobreposição) */
-  function yLivre(BP, y0, a, b, obst, livre, opc) {
-    if (!livre || !arr(obst).length) return y0;
-    var best = { y: y0, so: Infinity }, passo = Math.max(0.03, mmM(1.5, opc));
-    for (var k = 0; k <= 30; k++) {
-      var y = y0 + k * passo, so = BP.sobreposicao(a, b, "z", y, obst);
-      if (so < best.so - 1e-6) best = { y: y, so: so };
-      if (so <= 0.02) break;
-    }
-    return best.y;
-  }
-  /* a linha da cadeia vertical, do lado sg (−1 esquerda, +1 direita) da face xr: o afastamento que deixa a faixa do texto livre */
-  function xLivre(BP, xr, sg, afast, yb, yt, obst, livre) {
-    if (!livre || !arr(obst).length) return xr + sg * afast;
-    var cands = []; for (var k = 0; k <= 14; k++) cands.push(xr + sg * (afast + k * 0.12));
-    return escolherX(BP, cands, yb, yt, obst, true);
-  }
-  /* mm no papel → metros do desenho, pela escala da vista (opc.escala, padrão 1:50) */
-  function mmM(mm, opc) { return num(mm, 0) * num(opc && opc.escala, 50) / 1000; }
-  /* PODAR a cadeia (como o podar do js/arqdesenho.js): trecho de comprimento zero (< 1 cm) some, e o ponto que deixaria um trecho
-     curto demais para o número (< 2,6 mm no papel, pela escala da vista) se junta ao vizinho. Primeiro e último ficam (o total).
-     vals em ordem crescente → índices que ficam. */
-  function idxPodar(vals, opc) {
-    var min = Math.max(0.01, mmM(2.6, opc)), n = vals.length, idx = n ? [0] : [];
-    for (var i = 1; i < n; i++) {
-      var d = vals[i] - vals[idx[idx.length - 1]];
-      if (d >= min || i === n - 1) { if (d < min && idx.length > 1) idx.pop(); idx.push(i); }
-    }
-    return idx;
-  }
-  function podarVals(vals, opc) { return idxPodar(vals, opc).map(function (i) { return vals[i]; }); }
-  function podarPares(vals, refs, opc) { var ix = idxPodar(vals, opc); return { vals: ix.map(function (i) { return vals[i]; }), refs: ix.map(function (i) { return refs[i]; }) }; }
-  function resumoVazio(tipo, ap) { return { tipo: tipo, apagadas: { auto: ap.auto, manuais: ap.manuais }, criadas: { ext: 0, int: 0, niv: 0 }, pulados: 0, declarado: [] }; }
-
-  function cotarCorteArq(estado, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(), BP = dep("BimPlanta", "./bimplanta.js");
-    if (!A || !BP) return { ok: false, motivo: "O motor de cotas não carregou." };
-    if (!proj || proj.tipo !== "corte") return { ok: false, motivo: "Esta vista não é um corte." };
-    var R = regrasArq(opc), RC = R.corte, livre = R.livre.ligado !== false;
-    if (!RC.ligado) return { ok: false, motivo: "As cotas automáticas de corte estão desligadas nas regras." };
-    var ap = apagarAntigas(estado, vista), ops = ap.ops.slice(), nid = opc.novoId || novoIdF("n7k"), res = resumoVazio("corte", ap), decl = res.declarado;
-    var ns = niveisDe(opc), amb = ambientesDe(estado, opc).filter(function (a) { return !a.externo; }), S = secaoDe(estado, proj, false, R, ns, amb), J = projetor(proj);
-    if (!S.paredes.length) {
-      if (!ops.length) return { ok: false, motivo: "O corte não atravessa parede.", ops: [] };
-      decl.push("o corte não atravessa parede: só as cotas antigas saíram"); return { ok: true, ops: ops, resumo: res };
-    }
-    var xE = Math.min.apply(null, S.paredes.map(function (w) { return w.s0; })), xD = Math.max.apply(null, S.paredes.map(function (w) { return w.s1; }));
-    var yMax = Math.max.apply(null, S.paredes.map(function (w) { return w.topo; }));
-    S.lajes.forEach(function (l) { if (l.yt > yMax) yMax = l.yt; }); S.cobs.forEach(function (c) { if (c.topo > yMax) yMax = c.topo; });
-    var obst = [];
-    function obstaculo(x0, x1, y0, y1) { obst.push({ minx: x0, maxx: x1, minz: -y1, maxz: -y0 }); }
-    S.vaos.forEach(function (v) { obstaculo(v.s0, v.s1, v.y0, v.y1); });
-    obstaculosDaVista(estado, vista, opc).forEach(function (o) { obst.push(o); });
-    arr(opc.geometria).forEach(function (o) { obst.push(o); });   /* o desenho da vista (parede, esquadria, móvel, tubo): a cota não pisa nele */
-    /* os pisos acabados que o corte atravessa: nível com parede cortada em cima dele */
-    var pisos = ns.filter(function (n) { return S.paredes.some(function (w) { return w.base <= n.y + 0.05 && w.topo > n.y + 0.2; }); });
-    function cobre(x0, x1, lado) { return lado === "esq" ? x0 <= xE + 0.6 : x1 >= xD - 0.6; }
-    /* NÍVEIS (símbolo à esquerda, fora do desenho) */
-    if (RC.niveis.ligado) {
-      if (!ns.length) decl.push("sem níveis no projeto: sem símbolo de nível");
-      var xT = xE - RC.niveis.afast;
-      pisos.forEach(function (n) {
-        var rr = A.opCota({ id: nid(), vista: vista, cota: "elevacao", refs: [{ r: "nivelc", nivel: n.id, x: r6(xT), y: r6(-n.y) }], lx: r6(xT + 0.25), ly: r6(-n.y - 0.45), prefixo: n.nome + " ", tipoCota: "elevacao", auto: "arq-niv" });
-        if (rr.ok) { ops.push(rr.op); res.criadas.niv++; }
-      });
-    }
-    /* CADEIA VERTICAL EXTERNA: piso · face de baixo da laje · topo da laje · topo da parede · cobertura (uma por lado se diferirem) */
-    if (RC.cadeiaVertical.ligado) {
-      var cadeiaDoLado = function (lado) {
-        var ws = S.paredes.filter(function (w) { return lado === "esq" ? w.s0 <= xE + 0.05 : w.s1 >= xD - 0.05; });
-        var ys = [];
-        pisos.forEach(function (n) { if (ws.some(function (w) { return w.base <= n.y + 0.05 && w.topo > n.y + 0.2; })) ys.push(n.y); });
-        S.lajes.forEach(function (l) { if (cobre(l.s0, l.s1, lado)) { ys.push(l.yb, l.yt); } });
-        ys.push(Math.max.apply(null, ws.map(function (w) { return w.topo; })));
-        S.cobs.forEach(function (c) { if (cobre(c.s0, c.s1, lado)) ys.push(c.base, c.topo); });
-        return ysUnicos(ys, 0.02);
-      };
-      var yl = { esq: cadeiaDoLado("esq"), dir: cadeiaDoLado("dir") }, lados = mesmaLista(yl.esq, yl.dir) ? ["esq"] : ["esq", "dir"];
-      lados.forEach(function (lado) {
-        var Y = podarVals(yl[lado], opc), sg = lado === "esq" ? -1 : 1, xr = lado === "esq" ? xE : xD;
-        if (Y.length < 2) { decl.push("lado " + (lado === "esq" ? "esquerdo" : "direito") + ": sem altura suficiente para a cadeia vertical"); return; }
-        var refs = Y.map(function (y) { return refY(ns, xr, y); }), ym = (Y[0] + Y[Y.length - 1]) / 2;
-        var xv = xLivre(BP, xr, sg, RC.cadeiaVertical.afast, Y[0], Y[Y.length - 1], obst, livre), dTot = RC.cadeiaVertical.afastTotal - RC.cadeiaVertical.afast;
-        if (Y.length >= 3) {
-          if (R.cadeia.parciais !== false) { var o1 = opLinear(estado, proj, vista, nid, refs, "v", [xv, -ym], "arq-ext", R, opc); if (o1) { ops.push(o1); res.criadas.ext++; } }
-          if (R.cadeia.totais !== false) { var o2 = opLinear(estado, proj, vista, nid, [refs[0], refs[refs.length - 1]], "v", [xv + sg * dTot, -ym], "arq-ext-total", R, opc); if (o2) { ops.push(o2); res.criadas.ext++; } }
-        } else if (R.cadeia.parciais !== false || R.cadeia.totais !== false) { var o3 = opLinear(estado, proj, vista, nid, refs, "v", [xv, -ym], autoUnica(R), R, opc); if (o3) { ops.push(o3); res.criadas.ext++; } }
-      });
-      if (!S.lajes.length && !S.cobs.length) decl.push("o corte não corta laje nem cobertura: a cadeia vertical tem só piso e topo de parede");
-    }
-    /* CADEIA HORIZONTAL EM CIMA: eixos que o corte cruza; sem eixo, as faces das paredes cortadas */
-    if (RC.cadeiaHorizontal.ligado) {
-      var yTopo = -S.pisoMin + mmM(RC.cadeiaHorizontal.afastMm, opc), yTot = -S.pisoMin + mmM(RC.cadeiaHorizontal.afastTotalMm, opc), refsH = null, tks = null;
-      var cruz = arr(estado && estado.eixos).map(function (e) { var xe = J.eixo(e); return xe == null ? null : { e: e, x: xe }; }).filter(Boolean).sort(function (a, b) { return a.x - b.x; });
-      if (cruz.length >= 2 && RC.cadeiaHorizontal.eixos !== false) { tks = cruz.map(function (c) { return c.x; }); refsH = cruz.map(function (c) { return { el: c.e.id, r: "p3", k: "eixo", x: r6(c.x), y: r6(-S.pisoMin) }; }); }
-      else {
-        tks = BP._weld(S.paredes.reduce(function (a, w) { a.push(w.s0, w.s1); return a; }, []), 0.012);
-        refsH = tks.map(function (t) {
-          var w = S.paredes.filter(function (q) { return Math.abs(q.s0 - t) < 0.03 || Math.abs(q.s1 - t) < 0.03; })[0], ym = w ? (w.base + w.topo) / 2 : 0;
-          var P = [S.A[0] + S.d[0] * t, ym, S.A[1] + S.d[1] * t], r = w ? pontoRef(estado, proj, w.id, P) : null;
-          return r || { x: r6(t), y: r6(-ym) };
-        });
-      }
-      var pH = podarPares(tks, refsH, opc); tks = pH.vals; refsH = pH.refs;
-      if (tks.length >= 2) {
-        var xm = (tks[0] + tks[tks.length - 1]) / 2, yD = yTot - yTopo;
-        yTopo = yLivre(BP, yTopo, tks[0], tks[tks.length - 1], obst, livre, opc); yTot = yTopo + yD;
-        if (tks.length >= 3) {
-          if (R.cadeia.parciais !== false) { var h1 = opLinear(estado, proj, vista, nid, refsH, "h", [xm, yTopo], "arq-ext", R, opc); if (h1) { ops.push(h1); res.criadas.ext++; } }
-          if (R.cadeia.totais !== false) { var h2 = opLinear(estado, proj, vista, nid, [refsH[0], refsH[refsH.length - 1]], "h", [xm, yTot], "arq-ext-total", R, opc); if (h2) { ops.push(h2); res.criadas.ext++; } }
-        } else if (R.cadeia.parciais !== false || R.cadeia.totais !== false) { var h3 = opLinear(estado, proj, vista, nid, refsH, "h", [xm, yTopo], autoUnica(R), R, opc); if (h3) { ops.push(h3); res.criadas.ext++; } }
-      }
-    }
-    /* ESQUADRIAS CORTADAS: piso · peitoril · verga · forro, junto da parede cortada, do lado de dentro */
-    var ivA = [];
-    amb.forEach(function (a) {
-      if (!a || !a.pts || a.pts.length < 3) return;
-      trechosNoPoligono(a.pts.map(function (p) { return { x: p.x, z: p.z }; }), S.A, [proj.bx, proj.bz]).map(function (iv) { return S.sg > 0 ? iv : [-iv[1], -iv[0]]; }).forEach(function (iv) { ivA.push({ a: a, s0: iv[0], s1: iv[1] }); });
-    });
-    function lajeAcima(s, y) {
-      var best = null;
-      S.lajes.forEach(function (l) { if (s >= l.s0 - 0.02 && s <= l.s1 + 0.02 && l.yb >= y - 0.01 && (!best || l.yb < best.yb)) best = l; });
-      return best;
-    }
-    if (RC.esquadrias.ligado) {
-      var visto = {};
-      S.vaos.forEach(function (v) {
-        var w = v.host, chave = w.id + ":" + Math.round(w.s0 * 100); if (visto[chave]) return; visto[chave] = 1;
-        var forro = lajeAcima((w.s0 + w.s1) / 2, v.y1), tp = forro ? forro.yb : w.topo;
-        var Y = podarVals(ysUnicos([w.base, v.y0, v.y1, tp], 0.02), opc); if (Y.length < 3) { decl.push("vão " + v.id + ": sem altura para peitoril, vão e verga"); return; }
-        var sala = ivA.filter(function (r) { return Math.abs(r.s1 - w.s0) < 0.05 || Math.abs(r.s0 - w.s1) < 0.05; })[0];
-        var esq = sala ? Math.abs(sala.s1 - w.s0) < 0.05 : ((w.s0 + w.s1) / 2) > (xE + xD) / 2;
-        var sg = esq ? -1 : 1, xf = esq ? w.s0 : w.s1, cands = [];
-        for (var k = 0; k < 8; k++) cands.push(xf + sg * (RC.esquadrias.afast + k * 0.1));
-        var xc = escolherX(BP, cands, Y[0], Y[Y.length - 1], obst, livre);
-        var op = opLinear(estado, proj, vista, nid, Y.map(function (y) { return refY(ns, xf, y); }), "v", [xc, -(Y[0] + Y[Y.length - 1]) / 2], "arq-int", R, opc);
-        if (op) { ops.push(op); res.criadas.int++; obstaculo(xc - 0.3, xc + 0.1, Y[0], Y[Y.length - 1]); }
-      });
-    }
-    /* PÉ-DIREITO de cada ambiente cortado: cota vertical dentro do ambiente */
-    if (RC.peDireito.ligado) {
-      if (!ivA.length) decl.push("sem ambientes no corte: sem pé-direito");
-      ivA.forEach(function (r) {
-        var nome = r.a.nome || "ambiente", sm = (r.s0 + r.s1) / 2, base = fin(+r.a.base) ? +r.a.base : null;
-        if (base == null) { var nb = pisos.filter(function (n) { return n.y <= (fin(+r.a.topo) ? +r.a.topo : 1e9); }).pop(); base = nb ? nb.y : null; }
-        if (base == null) { decl.push(nome + ": sem piso conhecido para o pé-direito"); return; }
-        var forro = null;
-        S.lajes.forEach(function (l) { if (sm >= l.s0 - 0.02 && sm <= l.s1 + 0.02 && l.yb >= base + RC.peDireito.minAltura && (!forro || l.yb < forro.yb)) forro = l; });
-        if (!forro) { decl.push(nome + ": sem laje nem forro acima no corte, pé-direito não cotado"); return; }
-        var lo = r.s0 + RC.peDireito.folga, hi = r.s1 - RC.peDireito.folga;
-        if (hi < lo) { decl.push(nome + ": ambiente estreito demais para a cota de pé-direito"); return; }
-        var cands = [], mid = (lo + hi) / 2;
-        for (var k = 0; k <= Math.ceil((hi - lo) / 0.1); k++) { var a1 = mid + k * 0.1, a2 = mid - k * 0.1; if (a1 <= hi + 1e-9) cands.push(a1); if (k && a2 >= lo - 1e-9) cands.push(a2); }
-        var xc = escolherX(BP, cands, base, forro.yb, obst, livre);
-        var op = opLinear(estado, proj, vista, nid, [refY(ns, xc, base), refY(ns, xc, forro.yb)], "v", [xc, -(base + forro.yb) / 2], "arq-int", R, opc);
-        if (op) { ops.push(op); res.criadas.int++; obstaculo(xc - 0.3, xc + 0.1, base, forro.yb); }
-      });
-    }
-    res.diagonais = S.diag; res.foraEdificacao = S.foraEdificacao;
-    return { ok: true, ops: ops, resumo: res };
-  }
-
-  function cotarFachadaArq(estado, vista, proj, opc) {
-    opc = opc || {};
-    var A = P7(), BP = dep("BimPlanta", "./bimplanta.js");
-    if (!A || !BP) return { ok: false, motivo: "O motor de cotas não carregou." };
-    if (!proj || proj.tipo !== "corte") return { ok: false, motivo: "Esta vista não é uma fachada." };
-    var R = regrasArq(opc), RF = R.fachada;
-    if (!RF.ligado) return { ok: false, motivo: "As cotas automáticas de fachada estão desligadas nas regras." };
-    var ap = apagarAntigas(estado, vista), ops = ap.ops.slice(), nid = opc.novoId || novoIdF("n7f"), res = resumoVazio("fachada", ap), decl = res.declarado;
-    var ns = niveisDe(opc), amb = ambientesDe(estado, opc).filter(function (a) { return !a.externo; }), S = secaoDe(estado, proj, true, R, ns, amb);
-    if (!S.paredes.length) {
-      if (!ops.length) return { ok: false, motivo: "Não há parede à frente desta fachada.", ops: [] };
-      decl.push("sem parede à frente da fachada: só as cotas antigas saíram"); return { ok: true, ops: ops, resumo: res };
-    }
-    var xE = Math.min.apply(null, S.paredes.map(function (w) { return w.s0; })), xD = Math.max.apply(null, S.paredes.map(function (w) { return w.s1; }));
-    var obstF = obstaculosDaVista(estado, vista, opc).concat(arr(opc.geometria)), livreF = R.livre.ligado !== false;
-    var yMin = S.pisoMin, yTopoP = Math.max.apply(null, S.paredes.map(function (w) { return w.topo; }));
-    var cumeeira = null; S.cobs.forEach(function (c) { if (c.topo > yTopoP + 0.05 && (cumeeira == null || c.topo > cumeeira)) cumeeira = c.topo; });
-    var vaosF = S.vaos;
-    var pisos = ns.filter(function (n) { return n.y >= yMin - 0.01 && n.y < yTopoP - 0.2; });
-    if (RF.niveis.ligado) {
-      if (!ns.length) decl.push("sem níveis no projeto: sem símbolo de nível");
-      var xT = xE - RF.niveis.afast;
-      pisos.forEach(function (n) {
-        var rr = A.opCota({ id: nid(), vista: vista, cota: "elevacao", refs: [{ r: "nivelc", nivel: n.id, x: r6(xT), y: r6(-n.y) }], lx: r6(xT + 0.25), ly: r6(-n.y - 0.45), prefixo: n.nome + " ", tipoCota: "elevacao", auto: "arq-niv" });
-        if (rr.ok) { ops.push(rr.op); res.criadas.niv++; }
-      });
-    }
-    if (RF.cadeiaVertical.ligado) {
-      var ys = [pisos.length ? pisos[0].y : yMin, yTopoP];
-      if (cumeeira != null) ys.push(cumeeira); else if (!S.cobs.length) decl.push("a fachada não tem cobertura no modelo: sem cota de cumeeira");
-      /* vãos principais: os pares peitoril/verga que somam mais largura */
-      var grupos = {};
-      vaosF.forEach(function (v) { var k = Math.round(v.y0 * 100) + ":" + Math.round(v.y1 * 100); if (!grupos[k]) grupos[k] = { y0: v.y0, y1: v.y1, larg: 0 }; grupos[k].larg += v.s1 - v.s0; });
-      Object.keys(grupos).map(function (k) { return grupos[k]; }).sort(function (a, b) { return b.larg - a.larg; }).slice(0, RF.vaosPrincipais).forEach(function (g) { ys.push(g.y0, g.y1); });
-      var Y = podarVals(ysUnicos(ys, 0.02), opc);
-      if (Y.length < 2) decl.push("fachada sem altura para a cadeia vertical");
-      else {
-        var refs = Y.map(function (y) { return refY(ns, xE, y); }), ym = (Y[0] + Y[Y.length - 1]) / 2;
-        var xv = xLivre(BP, xE, -1, RF.cadeiaVertical.afast, Y[0], Y[Y.length - 1], obstF, livreF), dTot = RF.cadeiaVertical.afastTotal - RF.cadeiaVertical.afast;
-        if (Y.length >= 3) {
-          if (R.cadeia.parciais !== false) { var o1 = opLinear(estado, proj, vista, nid, refs, "v", [xv, -ym], "arq-ext", R, opc); if (o1) { ops.push(o1); res.criadas.ext++; } }
-          if (R.cadeia.totais !== false) { var o2 = opLinear(estado, proj, vista, nid, [refs[0], refs[refs.length - 1]], "v", [xv - dTot, -ym], "arq-ext-total", R, opc); if (o2) { ops.push(o2); res.criadas.ext++; } }
-        } else if (R.cadeia.parciais !== false || R.cadeia.totais !== false) { var o3 = opLinear(estado, proj, vista, nid, refs, "v", [xv, -ym], autoUnica(R), R, opc); if (o3) { ops.push(o3); res.criadas.ext++; } }
-      }
-    }
-    if (RF.largura.ligado) {
-      var yBase = -S.pisoMin;
-      function refParede(t) {
-        var w = S.paredes.filter(function (q) { return Math.abs(q.s0 - t) < 0.03 || Math.abs(q.s1 - t) < 0.03; })[0], ym = w ? (w.base + w.topo) / 2 : 0;
-        var P = [S.A[0] + S.d[0] * t + S.n[0] * (w ? w.prof : 0), ym, S.A[1] + S.d[1] * t + S.n[1] * (w ? w.prof : 0)], r = w ? pontoRef(estado, proj, w.id, P) : null;
-        return r || { x: r6(t), y: r6(-ym) };
-      }
-      var rE = refParede(xE), rD = refParede(xD), xm = (xE + xD) / 2, tem = false;
-      var yAf = yLivre(BP, yBase + mmM(RF.largura.afastMm, opc), xE, xD, obstF, livreF, opc), yAfT = yAf + mmM(RF.largura.afastTotalMm - RF.largura.afastMm, opc);
-      if (RF.vaos && vaosF.length) {
-        var us = vaosF.slice().sort(function (a, b) { return a.s0 - b.s0; }), cur = xE, refsV = [rE], ok = 0;
-        us.forEach(function (v) {
-          if (v.s0 < cur + 0.02) return;
-          var r0 = refPeca(estado, v.id, "vao0"), r1 = refPeca(estado, v.id, "vao1"); if (!r0 || !r1) return;
-          refsV.push(refParaP7(estado, r0, proj), refParaP7(estado, r1, proj)); cur = v.s1; ok++;
-        });
-        if (ok) {
-          refsV.push(rD);
-          /* a ordem é a do DESENHO (a vista de frente corre ao contrário do modelo): ordena pelo x projetado de cada referência */
-          refsV = refsV.filter(function (r) { return r && fin(+r.x); }).sort(function (a, b) { return a.x - b.x; });
-          var pV = podarPares(refsV.map(function (r) { return +r.x; }), refsV, opc); refsV = pV.refs;
-          if (R.cadeia.parciais !== false) { var oV = opLinear(estado, proj, vista, nid, refsV, "h", [xm, yAf], "arq-ext", R, opc); if (oV) { ops.push(oV); res.criadas.ext++; } }
-          if (R.cadeia.totais !== false) { var oT = opLinear(estado, proj, vista, nid, [rE, rD], "h", [xm, yAfT], "arq-ext-total", R, opc); if (oT) { ops.push(oT); res.criadas.ext++; tem = true; } }
-          else tem = true;
-        } else decl.push("fachada: vãos sem abertura no modelo, só a largura total");
-      }
-      if (!tem && (R.cadeia.parciais !== false || R.cadeia.totais !== false)) { var oW = opLinear(estado, proj, vista, nid, [rE, rD], "h", [xm, yAf], autoUnica(R), R, opc); if (oW) { ops.push(oW); res.criadas.ext++; } }
-    }
-    res.diagonais = S.diag;
-    return { ok: true, ops: ops, resumo: res };
-  }
-  /* a vista já tem cota do motor novo (arq-*)? Então as cotas NATIVAS do desenho (js/desenho2d.js cotasDe) não aparecem:
-     só uma família de cota por vista (a tela liga isto no estilo da vista; Ctrl+Z desfaz junto com o lote) */
-  function vistaTemCotasArq(estado, vista) {
-    var A = P7();
-    return arr(A && A.itensDaVista ? A.itensDaVista(estado, vista) : []).some(function (it) { return it && it.tipo === "cota" && /^arq/.test(txt(it.auto)); });
-  }
-  /* o despacho: planta, fachada (elevação exterior) ou corte */
-  function cotarVistaArq(estado, vista, proj, opc) {
-    var t = (opc && opc.tipoVista) || (proj && proj.tipo === "planta" ? "planta" : "corte");
-    if (t === "planta") return cotarPlantaArq(estado, vista, proj, opc);
-    if (t === "fachada") return cotarFachadaArq(estado, vista, proj, opc);
-    return cotarCorteArq(estado, vista, proj, opc);
-  }
-
-  var BimCotas = {
-    REFS: REFS, ROT_REF: ROT_REF, PADROES: PADROES, TIPOS3: TIPOS3, CLASSE: CLASSE,
-    ehOp: function (nome) { return !!OPS[nome]; },
-    indice: indice, acharPeca: acharPeca, geom: geom, ehMetal: ehMetal,
-    resolver: function (estado, ref, opc) { return resolver(estado, ref, opc); }, refDaFace: refDaFace, refPeca: refPeca,
-    candidatos: candidatos, snap: snap, niveis: niveisDe,
-    padraoDe: padraoDe, formatoDe: formatoDe, fmtComp: fmtComp, fmtNum: fmtNum, fmtNivel: fmtNivel, prefixoNivel: prefixoNivel, textoValor: textoValor,
-    medir: medir, opCota3d: opCota3d, valida: valida, aplicarOp: aplicarOp, fim: fim, registrar: registrar,
-    estacao: estacao, cadeias: cadeias, cotarSelecao: cotarSelecao, cotarSelecaoVista: cotarSelecaoVista,
-    projetor: projetor, resolverP7: resolverP7, refParaP7: refParaP7, candidatosVista: candidatosVista, maisPerto: maisPerto,
-    /* 14/10/2026: o vão da esquadria e o desenho da vista como referência */
-    fonteFamilias: function (fn) { _avalFam = typeof fn === "function" ? fn : null; return true; }, aberturaDe: aberturaDe, tracosVao: tracosVao,
-    candidatosDesenho: candidatosDesenho, encaixeDesenho: encaixeDesenho, linhaDesenho: linhaDesenho, refDoDesenho: refDoDesenho, refLinhaDesenho: refLinhaDesenho, desprojetar: desprojetar, noSeg: noSeg,
-    furacao: furacao, furacaoVista: furacaoVista, cotarVista: cotarVista, cotarVista3d: cotarVista3d,
-    /* 27/10/2026: o botão Cotas automáticas (padrão arquitetônico) */
-    REGRAS_COTA_ARQ: REGRAS_COTA_ARQ, regrasArq: regrasArq, limparRegras: function (r) { return limparRegras(r); }, cotarPlantaArq: cotarPlantaArq, cotarCorteArq: cotarCorteArq, cotarFachadaArq: cotarFachadaArq, cotarVistaArq: cotarVistaArq, vistaTemCotasArq: vistaTemCotasArq, podarCadeia: idxPodar,
-    itens: function (estado) { return arr(estado && estado.cotas3d); },
-    item: function (estado, id) { return arr(estado && estado.cotas3d).filter(function (x) { return String(x.id) === String(id); })[0] || null; }
-  };
-  registrar(BE());
-  global.BimCotas = BimCotas;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCotas;
+/*RA:abaa56eb16fdcd9c4be2ea781634dcc9:660b8c6fde92d6d2042c73589ec211cd*/
+(function (a) {
+"use strict";
+function b(Ab, Bb) {
+if (a[Ab]) return a[Ab];
+if (typeof require === "function") { try { return require(Bb); } catch (Cb) {} }
+return null;
+}
+function c() { return b("BimMetal", "./metalpeca.js"); }
+function d() { return b("BimEdit", "./bimedit.js"); }
+function e() { var Ab = b("BimAnotP7", "./bimanot.js"); return Ab && Ab.opCota ? Ab : (Ab && Ab.P7 ? Ab.P7 : null); }
+function f(Ab, Bb) { if (Ab == null || Ab === "") return Bb; var Cb = Number(String(Ab).replace(",", ".")); return isFinite(Cb) ? Cb : Bb; }
+function g(Ab) { return typeof Ab === "number" && isFinite(Ab); }
+function h(Ab) { return Array.isArray(Ab) ? Ab : []; }
+function i(Ab) { return Math.round(Ab * 1e4) / 1e4; }
+function j(Ab) { return Math.round(Ab * 1e6) / 1e6; }
+function k(Ab) { return Ab == null ? Ab : JSON.parse(JSON.stringify(Ab)); }
+function l(Ab) { return Ab == null ? "" : String(Ab); }
+function m(Ab, Bb) { return [Ab[0] + Bb[0], Ab[1] + Bb[1], Ab[2] + Bb[2]]; }
+function n(Ab, Bb) { return [Ab[0] - Bb[0], Ab[1] - Bb[1], Ab[2] - Bb[2]]; }
+function o(Ab, Bb) { return [Ab[0] * Bb, Ab[1] * Bb, Ab[2] * Bb]; }
+function p(Ab, Bb) { return Ab[0] * Bb[0] + Ab[1] * Bb[1] + Ab[2] * Bb[2]; }
+function q(Ab, Bb) { return [Ab[1] * Bb[2] - Ab[2] * Bb[1], Ab[2] * Bb[0] - Ab[0] * Bb[2], Ab[0] * Bb[1] - Ab[1] * Bb[0]]; }
+function r(Ab) { return Math.sqrt(p(Ab, Ab)); }
+function s(Ab) { var Bb = r(Ab); return Bb > 1e-12 ? o(Ab, 1 / Bb) : null; }
+function t(Ab) {
+if (Array.isArray(Ab)) return Ab.length >= 3 && g(+Ab[0]) && g(+Ab[1]) && g(+Ab[2]) ? [+Ab[0], +Ab[1], +Ab[2]] : null;
+return Ab && g(+Ab.x) && g(+Ab.y) && g(+Ab.z) ? [+Ab.x, +Ab.y, +Ab.z] : null;
+}
+function u(Ab) { return { x: j(Ab[0]), y: j(Ab[1]), z: j(Ab[2]) }; }
+function v(Ab, Bb) { var Cb = Math.cos(Bb), Db = Math.sin(Bb); return [Ab[0] * Cb + Ab[2] * Db, Ab[1], -Ab[0] * Db + Ab[2] * Cb]; }
+var w = [0, 1, 0];
+function x(Ab) {
+if (!Ab || typeof Ab !== "object") return { caixa: {}, familia: {}, eixo: {}, trecho: {}, peca: {}, cobertura: {} };
+var Bb = Ab.instalacoes || {}, Cb = [h(Ab.caixas).length, h(Ab.familias).length, h(Ab.eixos).length, h(Ab.coberturas).length, h(Bb.trechos).length, h(Bb.pecas).length].join(",");
+if (Ab.__cotIdx && Ab.__cotIdx.assin === Cb) return Ab.__cotIdx;
+var Db = { caixa: {}, familia: {}, eixo: {}, trecho: {}, peca: {}, cobertura: {}, assin: Cb };
+h(Ab.caixas).forEach(function (Fb) { if (Fb && Fb.id != null) Db.caixa[String(Fb.id)] = Fb; });
+h(Ab.familias).forEach(function (Fb) { if (Fb && Fb.id != null) Db.familia[String(Fb.id)] = Fb; });
+h(Ab.eixos).forEach(function (Fb) { if (Fb && Fb.id != null) Db.eixo[String(Fb.id)] = Fb; });
+h(Ab.coberturas).forEach(function (Fb) { if (Fb && Fb.id != null) Db.cobertura[String(Fb.id)] = Fb; });
+var Eb = Ab.instalacoes || {};
+h(Eb.trechos).forEach(function (Fb) { if (Fb && Fb.id != null) Db.trecho[String(Fb.id)] = Fb; });
+h(Eb.pecas).forEach(function (Fb) { if (Fb && Fb.id != null) Db.peca[String(Fb.id)] = Fb; });
+try { Object.defineProperty(Ab, "__cotIdx", { value: Db, enumerable: false, configurable: true, writable: true }); } catch (Fb) {}
+return Db;
+}
+function y(Ab, Bb) {
+if (Bb == null || Bb === "") return null;
+var Cb = x(Ab), Db = String(Bb);
+if (Cb.caixa[Db]) return { k: "caixa", o: Cb.caixa[Db] };
+if (Cb.familia[Db]) return { k: "familia", o: Cb.familia[Db] };
+if (Cb.eixo[Db]) return { k: "eixo", o: Cb.eixo[Db] };
+if (Cb.trecho[Db]) return { k: "trecho", o: Cb.trecho[Db] };
+if (Cb.peca[Db]) return { k: "peca", o: Cb.peca[Db] };
+if (Cb.cobertura[Db]) return { k: "cobertura", o: Cb.cobertura[Db] };
+return null;
+}
+function z(Ab) { return !!(Ab && Ab.k === "caixa" && Ab.o && Ab.o.tipo === "metal" && Ab.o.metal); }
+function A(Ab) {
+if (!Ab || !Ab.o) return null;
+var Bb = Ab.o, Cb = c(), Db;
+if (Ab.k === "caixa") {
+if (Bb.tipo === "metal" && Bb.metal && Cb) {
+var Eb = Bb.metal;
+if (Eb.kind === "perfil") { Db = B(Cb.membro(Bb), true); if (Db) { Db.tipo = "metal"; return Db; } }
+if (Eb.kind === "chapa") return C(Bb, Cb);
+var Fb = Cb.quadro(Bb); return { c: Fb.O, m: Fb.O, a: Fb.O, b: Fb.O, topo: Fb.O, base: Fb.O, metal: true, tipo: "metal", cantos: [], furos: [] };
+}
+if (Bb.perfil && Cb && (Bb.tipo === "pilar" || Bb.tipo === "viga")) {
+Db = B(Cb.membro(Bb), false); if (Db) { Db.tipo = Bb.tipo; Db.caixa = Bb; return Db; }
+}
+return I(Bb);
+}
+if (Ab.k === "familia") {
+var Gb = Bb.host ? F(Bb) : null; if (Gb) return Gb;
+var Hb = [f(Bb.x, 0), f(Bb.y, 0), f(Bb.z, 0)]; return { c: Hb, m: Hb, a: Hb, b: Hb, topo: Hb, base: Hb, tipo: "familia", cantos: [], furos: [] };
+}
+if (Ab.k === "peca") { var Ib = [f(Bb.x, 0), f(Bb.y, 0), f(Bb.z, 0)]; return { c: Ib, m: Ib, a: Ib, b: Ib, topo: Ib, base: Ib, tipo: "peca", cantos: [], furos: [] }; }
+if (Ab.k === "trecho") {
+var Jb = t(Bb.p1), Kb = t(Bb.p2); if (!Jb || !Kb) return null;
+var Lb = o(m(Jb, Kb), 0.5), Mb = f(Bb.diametro, 0) / 2 || f(Bb.alt, 0) / 2 || 0;
+return { a: Jb, b: Kb, m: Lb, c: Lb, topo: m(Lb, [0, Mb, 0]), base: m(Lb, [0, -Mb, 0]), linha: true, vert: Math.abs(Kb[1] - Jb[1]) > 0.999 * r(n(Kb, Jb)), tipo: "tubo", cantos: [], furos: [] };
+}
+if (Ab.k === "eixo") {
+var Nb = [f(Bb.x0, 0), 0, f(Bb.z0, 0)], Ob = [f(Bb.x1, 0), 0, f(Bb.z1, 0)], Pb = o(m(Nb, Ob), 0.5);
+return { a: Nb, b: Ob, m: Pb, c: Pb, topo: Pb, base: Pb, linha: true, eixo: true, tipo: "eixo", nome: Bb.nome, cantos: [], furos: [] };
+}
+if (Ab.k === "cobertura") {
+var Qb = h(Bb.planos)[0] || {}, Rb = [f(Qb.cx, 0), f(Qb.cy, 0), f(Qb.cz, 0)];
+return { c: Rb, m: Rb, a: Rb, b: Rb, topo: Rb, base: Rb, tipo: "cobertura", cantos: [], furos: [] };
+}
+return null;
+}
+function B(Ab, Bb) {
+if (!Ab || !(Ab.L > 0)) return null;
+var Cb = Ab.P0, Db = m(Ab.P0, o(Ab.X, Ab.L)), Eb = o(m(Cb, Db), 0.5);
+var Fb = Ab.s && g(Ab.s.alt) ? Ab.s.alt : 0, Gb = Ab.s && g(Ab.s.larg) ? Ab.s.larg : 0;
+var Hb = Math.abs(Ab.X[1]) > 0.999;
+var Ib = Ab.B[1] >= 0 ? Ab.B : o(Ab.B, -1);
+var Jb = Cb[1] >= Db[1] ? Cb : Db, Kb = Cb[1] >= Db[1] ? Db : Cb;
+var Lb = Hb ? Jb : m(Eb, o(Ib, Fb / 2)), Mb = Hb ? Kb : m(Eb, o(Ib, -Fb / 2));
+return { a: Cb, b: Db, m: Eb, c: Eb, topo: Lb, base: Mb, vert: Hb, linha: true, metal: !!Bb, cantos: [], furos: [],
+quadro: { O: Eb, X: Ab.X, Y: Ab.B, Z: Ab.A, hx: Ab.L / 2, hy: Fb / 2 || 0.05, hz: Gb / 2 || 0.05 } };
+}
+function C(Ab, Bb) {
+var Cb = Bb.quadro(Ab), Db = Ab.metal, Eb = f(Db.t, 0);
+var Fb = h(Db.contorno).map(function (Mb) { return m(m(m(Cb.O, o(Cb.X, f(Mb.u, 0))), o(Cb.Y, f(Mb.v, 0))), o(Cb.Z, Eb / 2)); });
+var Gb = Fb.length ? o(Fb.reduce(function (Mb, Nb) { return m(Mb, Nb); }, [0, 0, 0]), 1 / Fb.length) : Cb.O;
+var Hb = h(Db.furos).map(function (Mb) { return m(m(m(Cb.O, o(Cb.X, f(Mb.u, 0))), o(Cb.Y, f(Mb.v, 0))), o(Cb.Z, Eb / 2)); });
+var Ib = Fb.reduce(function (Mb, Nb) { return !Mb || Nb[1] > Mb[1] ? Nb : Mb; }, null) || Gb, Jb = Fb.reduce(function (Mb, Nb) { return !Mb || Nb[1] < Mb[1] ? Nb : Mb; }, null) || Gb;
+var Kb = h(Db.contorno).map(function (Mb) { return f(Mb.u, 0); }), Lb = h(Db.contorno).map(function (Mb) { return f(Mb.v, 0); });
+return { c: Gb, m: Gb, a: Fb[0] || Gb, b: Fb[1] || Gb, topo: Ib, base: Jb, metal: true, tipo: "chapa", chapa: true, cantos: Fb, furos: Hb,
+quadro: { O: Cb.O, X: Cb.X, Y: Cb.Y, Z: Cb.Z, t: Eb, u0: Math.min.apply(null, Kb.length ? Kb : [0]), u1: Math.max.apply(null, Kb.length ? Kb : [0]), v0: Math.min.apply(null, Lb.length ? Lb : [0]), v1: Math.max.apply(null, Lb.length ? Lb : [0]) },
+furosUV: h(Db.furos).map(function (Mb) { return { u: f(Mb.u, 0), v: f(Mb.v, 0), d: f(Mb.d, 0) }; }) };
+}
+var D = null;
+function E(Ab) {
+var Bb = null;
+try { Bb = D ? D(Ab) : null; } catch (Db) { Bb = null; }
+var Cb = Bb && Bb.abertura;
+if (!Cb || !(f(Cb.largura, 0) > 0) || !(f(Cb.altura, 0) > 0)) return null;
+return { largura: f(Cb.largura, 0), altura: f(Cb.altura, 0), peitoril: f(Cb.peitoril, 0), desloc: f(Cb.deslocX, 0) };
+}
+function F(Ab) {
+var Bb = E(Ab); if (!Bb) return null;
+var Cb = f(Ab.rotY, 0), Db = v([1, 0, 0], Cb), Eb = v([0, 0, 1], Cb), Fb = f(Ab.inst && Ab.inst.Espessura_parede, 0.15);
+var Gb = m([f(Ab.x, 0), f(Ab.y, 0), f(Ab.z, 0)], o(Db, Bb.desloc));
+var Hb = Gb[1] + Bb.peitoril, Ib = Hb + Bb.altura, Jb = (Hb + Ib) / 2;
+function Kb(Nb, Ob) { return [Nb[0], Ob, Nb[2]]; }
+var Lb = m(Gb, o(Db, -Bb.largura / 2)), Mb = m(Gb, o(Db, Bb.largura / 2));
+return { c: Kb(Gb, Jb), m: Kb(Gb, Jb), a: Kb(Lb, Jb), b: Kb(Mb, Jb), topo: Kb(Gb, Ib), base: Kb(Gb, Hb), tipo: "abertura", cantos: [], furos: [],
+vao: { a0: Kb(Lb, Jb), a1: Kb(Mb, Jb), pe: Kb(Gb, Hb), ve: Kb(Gb, Ib), c0: Lb, c1: Mb, C: Gb, u: Db, n: Eb, E: Fb, y0: Hb, y1: Ib, ym: Jb, largura: Bb.largura, altura: Bb.altura, peitoril: Bb.peitoril } };
+}
+function G(Ab, Bb) {
+var Cb = Ab && Ab.vao; if (!Cb) return [];
+var Db = o(Cb.n, Cb.E / 2);
+function Eb(Hb, Ib) { return [Hb[0], Ib, Hb[2]]; }
+if (Bb === "vao0" || Bb === "vao1") { var Fb = Bb === "vao0" ? Cb.c0 : Cb.c1; return [[n(Eb(Fb, Cb.ym), Db), m(Eb(Fb, Cb.ym), Db)], [Eb(Fb, Cb.y0), Eb(Fb, Cb.y1)]]; }
+if (Bb === "peitoril" || Bb === "verga") { var Gb = Bb === "peitoril" ? Cb.y0 : Cb.y1; return [[n(Eb(Cb.C, Gb), Db), m(Eb(Cb.C, Gb), Db)], [Eb(Cb.c0, Gb), Eb(Cb.c1, Gb)]]; }
+return [];
+}
+var H = { vao0: 1, vao1: 1, peitoril: 1, verga: 1 };
+function I(Ab) {
+var Bb = [f(Ab.cx, 0), f(Ab.cy, 0), f(Ab.cz, 0)], Cb = f(Ab.rotY, 0), Db = v([1, 0, 0], Cb), Eb = v([0, 0, 1], Cb);
+var Fb = f(Ab.comprimento, 0), Gb = f(Ab.altura, 0), Hb = f(Ab.espessura, 0), Ib = Ab.tipo || "peca";
+var Jb = { O: Bb, X: Db, Y: w, Z: Eb, hx: Fb / 2, hy: Gb / 2, hz: Hb / 2 };
+var Kb = Ib === "viga" && Ab.topoViga != null ? f(Ab.topoViga, Bb[1] + Gb / 2) : Bb[1] + Gb / 2;
+if (Ib === "pilar") {
+var Lb = [Bb[0], Bb[1] - Gb / 2, Bb[2]], Mb = [Bb[0], Bb[1] + Gb / 2, Bb[2]];
+return { a: Lb, b: Mb, m: Bb, c: Bb, topo: Mb, base: Lb, vert: true, linha: true, tipo: Ib, cantos: [], furos: [], quadro: Jb };
+}
+var Nb = [];
+if (Array.isArray(Ab.contorno) && Ab.contorno.length >= 3) Nb = Ab.contorno.map(function (Tb) { return [f(Tb.x, 0), Kb, f(Tb.z, 0)]; });
+var Ob = Ib === "parede" ? Bb[1] - Gb / 2 : Bb[1];
+var Pb = [Bb[0], Ob, Bb[2]], Qb = m(Pb, o(Db, -Fb / 2)), Rb = m(Pb, o(Db, Fb / 2));
+var Sb = Ib === "parede" || Ib === "viga" || (Ib !== "laje" && Fb > 3 * Math.max(Hb, Gb));
+return { a: Qb, b: Rb, m: Pb, c: Bb, topo: [Bb[0], Kb, Bb[2]], base: [Bb[0], Bb[1] - Gb / 2, Bb[2]], vert: false, linha: Sb, tipo: Ib, cantos: Nb, furos: [], quadro: Jb };
+}
+function J(Ab) {
+var Bb = Ab && Array.isArray(Ab.niveis) ? Ab.niveis : null;
+if (!Bb) { var Cb = d(); try { Bb = Cb && Cb.niveisAtuais ? Cb.niveisAtuais() : null; } catch (Db) { Bb = null; } }
+return h(Bb).map(function (Db) { return { id: String(Db.id), nome: l(Db.nome), y: g(+Db.elevacao) ? +Db.elevacao : f(Db.y, 0) }; })
+.sort(function (Db, Eb) { return Db.y - Eb.y; });
+}
+function K(Ab, Bb) {
+var Cb = String(Ab);
+function Db(Gb) { return h(Gb).filter(function (Hb) { return Hb && String(Hb.id) === Cb; })[0] || null; }
+var Eb = Db(J(Bb)); if (Eb) return Eb;
+var Fb = a.Bim2D; if (!Fb) return null;
+try { Eb = Fb.niveis ? Db(Fb.niveis()) : null; if (!Eb && Fb.niveisDoModelo) Eb = Db(Fb.niveisDoModelo()); } catch (Gb) { Eb = null; }
+return Eb && g(+Eb.y) ? { id: String(Eb.id), nome: l(Eb.nome), y: +Eb.y } : null;
+}
+var L = { fim0: 1, fim1: 1, meio: 1, centro: 1, topo: 1, base: 1, canto: 1, furo: 1, loc: 1, eixo: 1, cruz: 1, nivel: 1, p: 1, vao0: 1, vao1: 1, peitoril: 1, verga: 1 };
+var M = { fim0: "ponta", fim1: "ponta", meio: "meio", centro: "centro", topo: "topo", base: "base", canto: "canto", furo: "centro do furo", loc: "face", eixo: "eixo", cruz: "cruzamento de eixos", nivel: "nível", p: "ponto",
+vao0: "ombreira do vão", vao1: "ombreira do vão", peitoril: "peitoril", verga: "verga" };
+function N(Ab) { return t(Ab); }
+function O(Ab, Bb, Cb) {
+if (!Bb || typeof Bb !== "object") return { ok: false };
+var Db = N(Bb), Eb = Bb.r || (Bb.el != null ? "centro" : "p");
+if (Eb === "p" || Bb.el == null || Bb.el === "") {
+if (Eb === "nivel") {
+var Fb = K(Bb.nivel, Cb);
+if (!Fb) return Db ? { ok: false, orfa: true, p: Db } : { ok: false };
+return { ok: true, p: [f(Bb.x, 0), Fb.y, f(Bb.z, 0)], nivel: Fb };
+}
+return Db ? { ok: true, p: Db, solto: true } : { ok: false };
+}
+var Gb = y(Ab, Bb.el);
+if (!Gb) return { ok: false, orfa: true, p: Db };
+var Hb = A(Gb); if (!Hb) return { ok: false, orfa: true, p: Db };
+var Ib = null, Jb = null;
+if (Eb === "cruz") {
+var Kb = y(Ab, Bb.el2), Lb = Gb.k === "eixo" && Kb && Kb.k === "eixo" ? T(Gb.o, Kb.o) : null;
+if (!Lb) return { ok: false, orfa: true, p: Db };
+return { ok: true, p: [Lb[0], Db ? Db[1] : 0, Lb[1]] };
+}
+if (Eb === "loc" && Bb.hx1) {
+var Mb = Hb.quadro; if (!Mb || !Hb.chapa) return { ok: false, orfa: true, p: Db };
+return { ok: true, p: m(m(m(Mb.O, o(Mb.X, f(Bb.u, 0))), o(Mb.Y, f(Bb.v, 0))), o(Mb.Z, Mb.t / 2 + f(Bb.w, 0) * Mb.t / 2)), metal: true, tipo: "chapa" };
+}
+if (Gb.k === "eixo") {
+var Nb = s(n(Hb.b, Hb.a)); if (!Nb) return { ok: false, orfa: true, p: Db };
+var Ob = Db ? Db[1] : 0, Pb = g(+Bb.s) ? +Bb.s : (Db ? p(n([Db[0], 0, Db[2]], Hb.a), Nb) : 0);
+Ib = m(m(Hb.a, o(Nb, Pb)), [0, Ob, 0]); Jb = Nb;
+return { ok: true, p: Ib, d: Jb, eixo: true, nome: Hb.nome };
+}
+switch (Eb) {
+case "fim0": Ib = Hb.a; break;
+case "fim1": Ib = Hb.b; break;
+case "meio": Ib = Hb.m; break;
+case "centro": Ib = Hb.c; break;
+case "topo": Ib = Hb.topo; break;
+case "base": Ib = Hb.base; break;
+case "canto": Ib = Hb.cantos[Math.round(f(Bb.i, 0))] || null; break;
+case "furo": Ib = Hb.furos[Math.round(f(Bb.i, 0))] || null; break;
+case "vao0": Ib = Hb.vao ? Hb.vao.a0 : null; break;
+case "vao1": Ib = Hb.vao ? Hb.vao.a1 : null; break;
+case "peitoril": Ib = Hb.vao ? Hb.vao.pe : null; break;
+case "verga": Ib = Hb.vao ? Hb.vao.ve : null; break;
+case "loc":
+var Qb = Hb.quadro; if (!Qb) { Ib = Hb.c; break; }
+Ib = m(m(m(Qb.O, o(Qb.X, f(Bb.u, 0) * (Qb.hx != null ? Qb.hx : 1))), o(Qb.Y, f(Bb.v, 0) * (Qb.hy != null ? Qb.hy : 1))), o(Qb.Z, f(Bb.w, 0) * (Qb.hz != null ? Qb.hz : 1)));
+break;
+default: Ib = Hb.c;
+}
+if (!Ib) return { ok: false, orfa: true, p: Db };
+if (Hb.linha && (Eb === "fim0" || Eb === "fim1" || Eb === "meio")) Jb = s(n(Hb.b, Hb.a));
+if (Hb.vao && H[Eb]) Jb = Hb.vao.n.slice();
+return { ok: true, p: Ib.slice(), d: Jb, metal: !!Hb.metal, tipo: Hb.tipo };
+}
+function P(Ab, Bb, Cb) {
+var Db = y(Ab, Bb), Eb = Db ? A(Db) : null, Fb = Eb && Eb.quadro; Cb = t(Cb);
+if (!Fb || !Cb) return Cb ? { r: "p", x: j(Cb[0]), y: j(Cb[1]), z: j(Cb[2]) } : null;
+var Gb = n(Cb, Fb.O);
+if (Eb.chapa) {
+return { el: Bb, r: "loc", u: j(p(Gb, Fb.X)), v: j(p(Gb, Fb.Y)), w: j(Fb.t > 0 ? (p(Gb, Fb.Z) - Fb.t / 2) / (Fb.t / 2) : 0), x: j(Cb[0]), y: j(Cb[1]), z: j(Cb[2]), hx1: 1 };
+}
+return { el: Bb, r: "loc", u: j(Fb.hx > 1e-9 ? p(Gb, Fb.X) / Fb.hx : 0), v: j(Fb.hy > 1e-9 ? p(Gb, Fb.Y) / Fb.hy : 0), w: j(Fb.hz > 1e-9 ? p(Gb, Fb.Z) / Fb.hz : 0), x: j(Cb[0]), y: j(Cb[1]), z: j(Cb[2]) };
+}
+function Q(Ab, Bb, Cb, Db) {
+var Eb = y(Ab, Bb); if (!Eb) return null;
+var Fb = { el: Bb, r: Cb }; if (Db != null) Fb.i = Db;
+var Gb = O(Ab, Fb); if (!Gb.ok) return null;
+Fb.x = j(Gb.p[0]); Fb.y = j(Gb.p[1]); Fb.z = j(Gb.p[2]);
+return Fb;
+}
+function R(Ab, Bb) {
+Bb = Bb || {};
+var Cb = [], Db = [], Eb = f(Bb.y, 0), Fb = x(Ab), Gb = Bb.modo || "auto";
+function Hb(Nb, Ob, Pb, Qb) { Cb.push({ p: Nb, tipo: Ob, id: Pb.el, ref: Pb, rotulo: Qb }); }
+function Ib(Nb, Ob, Pb) { var Qb = { el: Nb, r: Ob }; if (Pb != null) Qb.i = Pb; return Qb; }
+Object.keys(Fb.caixa).concat(Object.keys(Fb.trecho), Object.keys(Fb.familia), Object.keys(Fb.peca)).forEach(function (Nb) {
+var Ob = y(Ab, Nb), Pb = A(Ob); if (!Pb) return;
+var Qb = Pb.tipo || "peça";
+if (Pb.vao) {
+Hb(Pb.vao.a0, "fim", Ib(Nb, "vao0"), "ombreira do vão"); Hb(Pb.vao.a1, "fim", Ib(Nb, "vao1"), "ombreira do vão");
+Hb(Pb.vao.pe, "fim", Ib(Nb, "peitoril"), Pb.vao.peitoril > 0.005 ? "peitoril" : "soleira"); Hb(Pb.vao.ve, "fim", Ib(Nb, "verga"), "verga (topo do vão)");
+return;
+}
+if (Pb.chapa) {
+if (Gb !== "face") {
+Pb.furos.forEach(function (Rb, Sb) { Hb(Rb, "centro", Ib(Nb, "furo", Sb), "centro do furo " + (Sb + 1)); });
+Hb(Pb.c, "centro", Ib(Nb, "centro"), "centro da chapa");
+}
+Pb.cantos.forEach(function (Rb, Sb) { Hb(Rb, "fim", Ib(Nb, "canto", Sb), "canto da chapa"); });
+return;
+}
+if (Pb.linha) {
+if (Pb.vert) { Hb(Pb.base, "fim", Ib(Nb, "base"), "base do " + Qb); Hb(Pb.topo, "fim", Ib(Nb, "topo"), "topo do " + Qb); }
+else { Hb(Pb.a, "fim", Ib(Nb, "fim0"), "ponta do " + Qb); Hb(Pb.b, "fim", Ib(Nb, "fim1"), "ponta do " + Qb); }
+if (Gb !== "face") Hb(Pb.m, "meio", Ib(Nb, "meio"), "meio do " + Qb);
+Db.push({ a: Pb.a, b: Pb.b, id: Nb, k: "barra" });
+if (!Pb.vert && (Pb.metal || Ob.o.tipo === "viga" || Pb.tipo === "tubo")) { if (Gb !== "face") Hb(Pb.topo, "fim", Ib(Nb, "topo"), "topo do " + Qb); }
+} else {
+if (Gb !== "face") Hb(Pb.c, "centro", Ib(Nb, "centro"), "centro do " + Qb);
+Hb(Pb.topo, "fim", Ib(Nb, "topo"), "topo do " + Qb);
+}
+Pb.cantos.forEach(function (Rb, Sb) { Hb(Rb, "fim", Ib(Nb, "canto", Sb), "canto"); });
+});
+var Jb = h(Ab && Ab.eixos);
+if (Gb !== "face") Jb.forEach(function (Nb) {
+var Ob = [f(Nb.x0, 0), Eb, f(Nb.z0, 0)], Pb = [f(Nb.x1, 0), Eb, f(Nb.z1, 0)];
+Db.push({ a: Ob, b: Pb, id: Nb.id, k: "eixo", nome: Nb.nome });
+});
+for (var Kb = 0; Kb < Jb.length; Kb++) for (var Lb = Kb + 1; Lb < Jb.length; Lb++) {
+var Mb = S(Jb[Kb], Jb[Lb]); if (!Mb || Gb === "face") continue;
+Cb.push({ p: [Mb[0], Eb, Mb[1]], tipo: "intersecao", id: Jb[Kb].id, ref: { el: Jb[Kb].id, r: "cruz", el2: Jb[Lb].id, x: Mb[0], y: Eb, z: Mb[1] }, rotulo: "eixos " + l(Jb[Kb].nome) + "×" + l(Jb[Lb].nome) });
+}
+return { pontos: Cb, linhas: Db };
+}
+function S(Ab, Bb) {
+var Cb = f(Ab.x0, 0), Db = f(Ab.z0, 0), Eb = f(Ab.x1, 0), Fb = f(Ab.z1, 0), Gb = f(Bb.x0, 0), Hb = f(Bb.z0, 0), Ib = f(Bb.x1, 0), Jb = f(Bb.z1, 0);
+var Kb = Eb - Cb, Lb = Fb - Db, Mb = Ib - Gb, Nb = Jb - Hb, Ob = Kb * Nb - Lb * Mb;
+if (Math.abs(Ob) < 1e-10) return null;
+var Pb = Gb - Cb, Qb = Hb - Db, Rb = (Pb * Nb - Qb * Mb) / Ob, Sb = (Pb * Lb - Qb * Kb) / Ob, Tb = 1e-9;
+if (Rb < -Tb || Rb > 1 + Tb || Sb < -Tb || Sb > 1 + Tb) return null;
+return [j(Cb + Kb * Rb), j(Db + Lb * Rb)];
+}
+function T(Ab, Bb) {
+var Cb = f(Ab.x0, 0), Db = f(Ab.z0, 0), Eb = f(Ab.x1, 0) - Cb, Fb = f(Ab.z1, 0) - Db, Gb = f(Bb.x0, 0), Hb = f(Bb.z0, 0), Ib = f(Bb.x1, 0) - Gb, Jb = f(Bb.z1, 0) - Hb;
+var Kb = Eb * Jb - Fb * Ib; if (Math.abs(Kb) < 1e-10) return null;
+var Lb = ((Gb - Cb) * Jb - (Hb - Db) * Ib) / Kb; return [j(Cb + Eb * Lb), j(Db + Fb * Lb)];
+}
+var U = { fim: 0, intersecao: 0, meio: 0, centro: 0, proximo: 3 };
+var V = { fim: 0, intersecao: 1, centro: 2, meio: 3, proximo: 7 };
+function W(Ab, Bb, Cb, Db) {
+Db = Db || {};
+if (!Ab || !Bb || typeof Cb !== "function") return null;
+var Eb = f(Db.tol, 14), Fb = [];
+function Gb(Lb, Mb, Nb, Ob) {
+var Pb = Cb(Lb); if (!Pb || Pb.atras || !g(Pb.x) || !g(Pb.y)) return;
+var Qb = Math.sqrt((Pb.x - Ab.x) * (Pb.x - Ab.x) + (Pb.y - Ab.y) * (Pb.y - Ab.y)); if (Qb > Eb) return;
+Fb.push({ p: [j(Lb[0]), j(Lb[1]), j(Lb[2])], tipo: Mb, d: Qb, ref: Nb, rotulo: Ob });
+}
+h(Bb.pontos).forEach(function (Lb) { Gb(Lb.p, Lb.tipo, Lb.ref, Lb.rotulo); });
+h(Bb.linhas).forEach(function (Lb) {
+var Mb = Cb(Lb.a), Nb = Cb(Lb.b); if (!Mb || !Nb || Mb.atras || Nb.atras) return;
+var Ob = Nb.x - Mb.x, Pb = Nb.y - Mb.y, Qb = Ob * Ob + Pb * Pb; if (Qb < 1e-9) return;
+var Rb = Math.max(0, Math.min(1, ((Ab.x - Mb.x) * Ob + (Ab.y - Mb.y) * Pb) / Qb)), Sb = m(Lb.a, o(n(Lb.b, Lb.a), Rb));
+var Tb = Lb.k === "eixo" ? { el: Lb.id, r: "eixo", s: j(Rb * r(n(Lb.b, Lb.a))), y: j(Sb[1]) } : { el: Lb.id, r: "loc", face: true };
+Gb(Sb, "proximo", Tb, Lb.k === "eixo" ? "eixo " + l(Lb.nome) : "na barra");
+});
+if (!Fb.length) return null;
+var Hb = Infinity; Fb.forEach(function (Lb) { if (U[Lb.tipo] < Hb) Hb = U[Lb.tipo]; });
+var Ib = Fb.filter(function (Lb) { return U[Lb.tipo] === Hb; }), Jb = Infinity;
+Ib.forEach(function (Lb) { if (Lb.d < Jb) Jb = Lb.d; });
+var Kb = Ib.filter(function (Lb) { return Lb.d <= Jb + 0.3 * Eb + 1e-9; });
+Kb.sort(function (Lb, Mb) { return (V[Lb.tipo] - V[Mb.tipo]) || (Lb.d - Mb.d); });
+return Kb[0];
+}
+var X = {
+mm: { id: "mm", unidade: "mm", casas: 0, rotulo: "Milímetro (metálica)", nivelCasas: 3 },
+cm: { id: "cm", unidade: "m", casas: 2, rotulo: "Centímetro (arquitetura: metros com 2 casas)", nivelCasas: 2 }
+};
+function Y(Ab, Bb, Cb) {
+var Db = Cb && Cb.padrao; if (Db === "mm" || Db === "cm") return Db;
+var Eb = h(Bb).some(function (Fb) { var Gb = Fb && Fb.el != null ? y(Ab, Fb.el) : null; return z(Gb) || !!(Gb && Gb.k === "caixa" && Gb.o.perfil && Gb.o.perfil.forma && /^(I|U|L|T|tubo|frio|C)/.test(Gb.o.perfil.forma) && Gb.o.material === "aco"); });
+return Eb ? "mm" : "cm";
+}
+function Z(Ab, Bb) {
+var Cb = Math.max(0, Math.min(4, Math.round(f(Bb, 2))));
+var Db = (Math.round(Math.abs(Ab) * Math.pow(10, Cb)) / Math.pow(10, Cb)).toFixed(Cb), Eb = Db.split(".");
+return (Ab < 0 && Math.abs(Ab) >= 0.5 * Math.pow(10, -Cb) ? "−" : "") + Eb[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (Eb[1] ? "," + Eb[1] : "");
+}
+function _(Ab, Bb) {
+Bb = Bb || X.cm;
+if (Bb.unidade === "mm") { var Cb = Math.max(0, Math.min(2, Math.round(f(Bb.casas, 0)))), Db = Ab * 1000; return (Math.round(Db * Math.pow(10, Cb)) / Math.pow(10, Cb)).toFixed(Cb).replace(".", ","); }
+if (Bb.unidade === "cm") return Z(Ab * 100, f(Bb.casas, 0));
+return Z(Ab, f(Bb.casas, 2));
+}
+function $(Ab, Bb) { var Cb = Math.max(0, Math.min(3, Math.round(f(Bb, 2)))), Db = Math.abs(Ab) < 0.5 * Math.pow(10, -Cb) ? 0 : Ab; return (Db > 0 ? "+" : Db < 0 ? "−" : "±") + Z(Math.abs(Db), Cb); }
+function aa(Ab, Bb, Cb) {
+var Db = X[Bb.padrao] || X[Y(Ab, Bb.refs, Cb)] || X.cm;
+return { unidade: Bb.unidade || Db.unidade, casas: Bb.casas != null && g(+Bb.casas) ? +Bb.casas : (Bb.unidade && Bb.unidade !== Db.unidade ? (Bb.unidade === "mm" ? 0 : Bb.unidade === "cm" ? 0 : 2) : Db.casas), nivelCasas: Bb.casas != null && g(+Bb.casas) ? +Bb.casas : Db.nivelCasas, padrao: Db.id };
+}
+function ba(Ab, Bb) {
+var Cb = Ab.txt != null && String(Ab.txt) !== "" ? String(Ab.txt).replace(/<>/g, Bb) : Bb;
+return l(Ab.pre) + Cb + l(Ab.suf);
+}
+function ca(Ab, Bb) {
+var Cb = Bb && Bb.el != null ? y(Ab, Bb.el) : null; if (!Cb) return "";
+if (z(Cb)) return "TOS";
+if (Cb.k === "caixa" && Cb.o.tipo === "laje") return "TOL";
+if (Cb.k === "caixa" && Cb.o.perfil && Cb.o.material === "aco") return "TOS";
+return "";
+}
+var da = { linear: 1, alinhada: 1, coordenada: 1, nivel: 1, inclinacao: 1 };
+function ea(Ab) { var Bb = s(q(Ab, w)); return Bb || [1, 0, 0]; }
+function fa(Ab, Bb, Cb) {
+Cb = Cb || {};
+if (!Bb || !da[Bb.k]) return { ok: false };
+var Db = h(Bb.refs).map(function (lc) { return O(Ab, lc, Cb); });
+var Eb = Db.some(function (lc) { return !lc.ok && lc.orfa; });
+var Fb = Db.map(function (lc, mc) { return lc.p || N(Bb.refs[mc]); });
+if (!Fb.length || Fb.some(function (lc) { return !lc; })) return { ok: false, orfa: Eb };
+var Gb = aa(Ab, Bb, Cb.cfg), Hb = { ok: true, orfa: Eb, segs: [], linhas: [], marcas: [], rotulos: [], fmt: Gb, pts: Fb };
+function Ib(lc) { return Math.max(0.01, Math.min(0.25, lc * 0.025)); }
+function Jb(lc) { var mc = Bb.tmov && Bb.tmov[String(lc)]; return mc && g(+mc.x) && g(+mc.y) && g(+mc.z) ? [+mc.x, +mc.y, +mc.z] : [0, 0, 0]; }
+var Kb = Bb.k;
+if (Kb === "linear" || Kb === "alinhada" || Kb === "coordenada") {
+if (Fb.length < 2) return { ok: false, orfa: Eb };
+var Lb = Bb.dir ? s(t(Bb.dir) || [1, 0, 0]) : null;
+if (!Lb || Kb === "alinhada") Lb = s(n(Fb[Fb.length - 1], Fb[0])) || [1, 0, 0];
+if (p(n(Fb[Fb.length - 1], Fb[0]), Lb) < 0 && Kb !== "coordenada") Lb = o(Lb, -1);
+var Mb = Bb.lado ? s(t(Bb.lado) || ea(Lb)) : ea(Lb);
+Mb = s(n(Mb, o(Lb, p(Mb, Lb)))) || ea(Lb);
+var Nb = s(q(Lb, Mb)) || w, Ob = f(Bb.off, 0.6);
+var Pb = Fb[0], Qb = p(Pb, Nb), Rb = p(Pb, Mb);
+if (g(+Bb.y) && Math.abs(Nb[1]) > 0.9) Qb = +Bb.y * (Nb[1] > 0 ? 1 : -1);
+var Sb = Fb.map(function (lc) { return p(lc, Lb); });
+function noPlano(lc) { return m(m(o(Lb, p(lc, Lb)), o(Mb, p(lc, Mb))), o(Nb, Qb)); }
+var Tb = Sb.map(function (lc) { return m(m(o(Lb, lc), o(Mb, Rb + Ob)), o(Nb, Qb)); });
+var Ub = Math.abs(Sb[Sb.length - 1] - Sb[0]), Vb = Ib(Math.max(Ub, 0.2));
+Fb.forEach(function (lc, mc) { var nc = noPlano(lc), oc = s(n(Tb[mc], nc)) || Mb; Hb.linhas.push([m(nc, o(oc, Math.min(0.05, r(n(Tb[mc], nc)) * 0.3))), m(Tb[mc], o(oc, Vb * 0.8))]); });
+if (Kb === "coordenada") {
+Hb.valor = 0;
+Tb.forEach(function (lc, mc) {
+var nc = Math.abs(Sb[mc] - Sb[0]); Hb.segs.push({ valor: j(nc) });
+var oc = ba(Bb, _(nc, Gb)), pc = m(m(lc, o(Mb, Vb * 2.2)), Jb(mc));
+Hb.rotulos.push({ p: pc, texto: oc, i: mc });
+Hb.marcas.push([n(lc, o(Lb, Vb)), m(lc, o(Lb, Vb))]);
+if (nc > Hb.valor) Hb.valor = j(nc);
+});
+Hb.total = Hb.valor;
+return Hb;
+}
+Hb.linhas.push([n(Tb[0], o(Lb, Vb * 0.8)), m(Tb[Tb.length - 1], o(Lb, Vb * 0.8))]);
+var Wb = s(m(Lb, Mb)) || Lb;
+Tb.forEach(function (lc) { Hb.marcas.push([n(lc, o(Wb, Vb * 0.7)), m(lc, o(Wb, Vb * 0.7))]); });
+for (var Xb = 0; Xb + 1 < Tb.length; Xb++) {
+var Yb = Math.abs(Sb[Xb + 1] - Sb[Xb]), Zb = o(m(Tb[Xb], Tb[Xb + 1]), 0.5);
+Hb.segs.push({ valor: j(Yb), meio: Zb });
+Hb.rotulos.push({ p: m(m(Zb, o(Mb, Vb * 1.6)), Jb(Xb)), texto: ba(Bb, _(Yb, Gb)), i: Xb });
+}
+Hb.total = j(Ub); Hb.valor = Hb.segs.length === 1 ? Hb.segs[0].valor : Hb.total;
+Hb.geo = { d: Lb, L: Mb, W: Nb, Q: Tb, w0: Qb };
+return Hb;
+}
+if (Kb === "nivel") {
+var _b = Fb[0], $b = Bb.pre != null ? l(Bb.pre) : ca(Ab, Bb.refs[0]);
+var ac = ($b ? $b + " " : "") + (Bb.txt != null && String(Bb.txt) !== "" ? String(Bb.txt).replace(/<>/g, $(_b[1], Gb.nivelCasas)) : $(_b[1], Gb.nivelCasas)) + l(Bb.suf);
+var bc = m(m(_b, [f(Bb.off, 0.6) * 0.5, f(Bb.off, 0.6), 0]), Jb(0));
+Hb.linhas.push([_b, bc]);
+var cc = 0.08; Hb.marcas.push([_b, m(_b, [-cc, cc * 1.5, 0])], [_b, m(_b, [cc, cc * 1.5, 0])], [m(_b, [-cc, cc * 1.5, 0]), m(_b, [cc, cc * 1.5, 0])]);
+Hb.rotulos.push({ p: bc, texto: ac, i: 0 });
+Hb.valor = j(_b[1]); Hb.total = Hb.valor; Hb.segs.push({ valor: Hb.valor }); Hb.prefixo = $b;
+return Hb;
+}
+if (Kb === "inclinacao") {
+if (Fb.length < 2) return { ok: false, orfa: Eb };
+var dc = Fb[0], ec = Fb[1], fc = n(ec, dc), gc = Math.sqrt(fc[0] * fc[0] + fc[2] * fc[2]);
+if (!(gc > 1e-6)) { Hb.valor = Infinity; Hb.pct = null; Hb.graus = 90; }
+else { Hb.pct = j(Math.abs(fc[1]) / gc * 100); Hb.graus = j(Math.atan2(Math.abs(fc[1]), gc) * 180 / Math.PI); Hb.valor = Hb.pct; }
+Hb.total = Hb.valor; Hb.segs.push({ valor: Hb.valor });
+var hc = o(m(dc, ec), 0.5);
+Hb.linhas.push([dc, ec]);
+var ic = fc[1] <= 0 ? s(fc) || [1, 0, 0] : s(o(fc, -1)) || [1, 0, 0], jc = fc[1] <= 0 ? ec : dc;
+Hb.marcas.push([jc, n(jc, o(ic, 0.15))]);
+var kc = Hb.pct == null ? "vertical" : Z(Hb.pct, 1) + "%" + (Bb.graus === false ? "" : " (" + Z(Hb.graus, 1) + "°)");
+Hb.rotulos.push({ p: m(m(hc, [0, 0.18, 0]), Jb(0)), texto: ba(Bb, kc), i: 0 });
+return Hb;
+}
+return { ok: false };
+}
+var ga = { cota3d: 1, cota3dAjustar: 1, cotasRegras: 1 };
+var ha = { off: 1, unidade: 1, casas: 1, txt: 1, pre: 1, suf: 1, tmov: 1, dir: 1, lado: 1, refs: 1, padrao: 1, graus: 1, tam: 1, y: 1 };
+function ia(Ab) { return !!Ab && typeof Ab === "object" && !Array.isArray(Ab) && (Ab.el != null || Ab.r === "nivel" || !!t(Ab)) && (Ab.r == null || !!L[Ab.r]); }
+function ja(Ab) { return Ab == null || (!!Ab && typeof Ab === "object" && !Array.isArray(Ab) && g(+Ab.x) && g(+Ab.y) && g(+Ab.z)); }
+function ka(Ab) {
+if (!Ab || Ab.id == null || !da[Ab.k] || !Array.isArray(Ab.refs) || Ab.refs.length > 200 || !Ab.refs.every(ia)) return false;
+var Bb = Ab.k === "nivel" ? 1 : 2; if (Ab.refs.length < Bb) return false;
+if (Ab.off != null && !g(+Ab.off)) return false;
+if (!ja(Ab.dir) || !ja(Ab.lado)) return false;
+if (Ab.unidade != null && ["m", "cm", "mm"].indexOf(Ab.unidade) < 0) return false;
+if (Ab.casas != null && !(g(+Ab.casas) && +Ab.casas >= 0 && +Ab.casas <= 4)) return false;
+if (Ab.tmov != null && (typeof Ab.tmov !== "object" || Array.isArray(Ab.tmov))) return false;
+return true;
+}
+function la(Ab) {
+var Bb = k(Ab); delete Bb.op;
+if (Bb.txt != null) Bb.txt = String(Bb.txt).slice(0, 120);
+if (Bb.pre != null) Bb.pre = String(Bb.pre).slice(0, 20);
+if (Bb.suf != null) Bb.suf = String(Bb.suf).slice(0, 20);
+return Bb;
+}
+function ma(Ab) {
+if (!Ab || !ga[Ab.op]) return undefined;
+if (Ab.op === "cota3d") return ka(Ab);
+if (Ab.op === "cotasRegras") return !!Ab.regras && typeof Ab.regras === "object" && !Array.isArray(Ab.regras);
+return Ab.id != null && !!Ab.campos && typeof Ab.campos === "object" && !Array.isArray(Ab.campos) && Object.keys(Ab.campos).length > 0 &&
+Object.keys(Ab.campos).every(function (Bb) { return ha[Bb]; });
+}
+function na(Ab) { if (!Ab.ext.cot3) Ab.ext.cot3 = { itens: {}, ordem: [] }; return Ab.ext.cot3; }
+function oa(Ab, Bb) {
+if (!Ab || !Ab.op) return false;
+var Cb = Bb.ext.cot3;
+if (Ab.op === "cotasRegras") {
+if (ma(Ab) !== true) return false;
+Bb.ext.cotRegras = Wa(Ab.regras); return true;
+}
+if (Ab.op === "cota3d") {
+if (!ka(Ab)) return false;
+Cb = na(Bb); Cb.itens[Ab.id] = la(Ab); if (Cb.ordem.indexOf(Ab.id) < 0) Cb.ordem.push(Ab.id);
+return true;
+}
+if (Ab.op === "cota3dAjustar") {
+if (!Cb || !Cb.itens[Ab.id] || ma(Ab) !== true) return false;
+var Db = k(Cb.itens[Ab.id]);
+Object.keys(Ab.campos).forEach(function (Eb) { if (Ab.campos[Eb] === null) delete Db[Eb]; else Db[Eb] = k(Ab.campos[Eb]); });
+Db.id = Ab.id; if (!ka(Db)) return false;
+Cb.itens[Ab.id] = la(Db); return true;
+}
+if (Ab.op === "apagar" && Cb && Cb.itens[Ab.id]) { delete Cb.itens[Ab.id]; Cb.ordem.splice(Cb.ordem.indexOf(Ab.id), 1); return true; }
+return false;
+}
+function pa(Ab, Bb) {
+if (Ab.ext.cotRegras) Bb.cotasRegras = Ab.ext.cotRegras;
+var Cb = Ab.ext.cot3; if (!Cb) return;
+var Db = Cb.ordem.map(function (Fb) { return Cb.itens[Fb]; }), Eb = [];
+Db.forEach(function (Fb) {
+var Gb = fa(Bb, Fb, {});
+Fb.calc = Gb.ok ? { valor: Gb.valor, total: Gb.total, segs: Gb.segs.map(function (Hb) { return Hb.valor; }), orfa: !!Gb.orfa } : { erro: true, orfa: !!Gb.orfa };
+if (Fb.calc.orfa) Eb.push(Fb.id);
+});
+Bb.cotas3d = Db; Bb.cotas3dOrfas = Eb;
+}
+var qa = { nome: "cotas3d", aplicar: oa, fim: pa, valida: ma };
+function ra(Ab) { if (!Ab || typeof Ab.estender !== "function") return false; Ab.estender(qa); return true; }
+function sa(Ab) {
+var Bb = { op: "cota3d", id: Ab.id, k: Ab.k || "linear", refs: k(h(Ab.refs)), off: i(f(Ab.off, 0.6)) };
+["dir", "lado"].forEach(function (Cb) { var Db = t(Ab[Cb]); if (Db) Bb[Cb] = u(s(Db) || Db); });
+["unidade", "txt", "pre", "suf", "padrao", "auto"].forEach(function (Cb) { if (Ab[Cb] != null && Ab[Cb] !== "") Bb[Cb] = Ab[Cb]; });
+if (g(+Ab.casas)) Bb.casas = +Ab.casas;
+if (g(+Ab.y)) Bb.y = j(+Ab.y);
+if (Ab.graus != null) Bb.graus = !!Ab.graus;
+return ka(Bb) ? { ok: true, op: Bb } : { ok: false, motivo: "Cota incompleta: faltam referências." };
+}
+function ta(Ab, Bb, Cb) {
+var Db = y(Ab, Bb), Eb = Db ? A(Db) : null; if (!Eb) return null;
+Cb = Cb || function (Qb) { return [Qb[0], Qb[2]]; };
+var Fb, Gb = null;
+if (Db.k === "eixo") {
+var Hb = s(n(Eb.b, Eb.a)) || [1, 0, 0];
+Fb = { el: Bb, r: "eixo", s: 0, x: j(Eb.a[0]), y: 0, z: j(Eb.a[2]) };
+Gb = [Eb.a, Eb.b];
+} else if (Eb.chapa || !Eb.linha || Eb.vert) {
+Fb = { el: Bb, r: Eb.chapa || !Eb.linha ? "centro" : "meio" };
+} else {
+Fb = { el: Bb, r: "meio" }; Gb = [Eb.a, Eb.b];
+}
+var Ib = O(Ab, Fb); if (!Ib.ok) return null;
+if (Fb.x == null) { Fb.x = j(Ib.p[0]); Fb.y = j(Ib.p[1]); Fb.z = j(Ib.p[2]); }
+var Jb = Cb(Ib.p), Kb = null, Lb = [Jb, Jb];
+if (Gb) { var Mb = Cb(Gb[0]), Nb = Cb(Gb[1]), Ob = [Nb[0] - Mb[0], Nb[1] - Mb[1]], Pb = Math.sqrt(Ob[0] * Ob[0] + Ob[1] * Ob[1]); if (Pb > 1e-3) { Kb = [Ob[0] / Pb, Ob[1] / Pb]; Lb = [Mb, Nb]; } }
+return { id: Bb, ref: Fb, q: Jb, d: Kb, ext: Lb, p3: Ib.p, g: Eb, metal: !!Eb.metal, eixo: Db.k === "eixo" };
+}
+function ua(Ab, Bb) { return Ab[0] * Bb[0] + Ab[1] * Bb[1]; }
+function va(Ab) { return [-Ab[1], Ab[0]]; }
+function wa(Ab, Bb) {
+Bb = Bb || {};
+var Cb = f(Bb.afast, 1.0), Db = 0.0005, Eb = [];
+Ab = h(Ab).filter(Boolean);
+if (Ab.length < 2) return Eb;
+var Fb = [];
+Ab.forEach(function (Mb) {
+if (!Mb.d) return;
+var Nb = Mb.d[0] < -1e-9 || (Math.abs(Mb.d[0]) < 1e-9 && Mb.d[1] < 0) ? [-Mb.d[0], -Mb.d[1]] : Mb.d;
+var Ob = Fb.filter(function (Pb) { return Math.abs(Pb.u[0] * Nb[1] - Pb.u[1] * Nb[0]) < 0.02; })[0];
+if (!Ob) { Ob = { u: Nb, n: 0 }; Fb.push(Ob); } Ob.n++;
+});
+Fb.sort(function (Mb, Nb) { return Nb.n - Mb.n; });
+var Gb = [];
+function Hb(Mb) { return Mb[0] < -1e-9 || (Math.abs(Mb[0]) < 1e-9 && Mb[1] < 0) ? [-Mb[0], -Mb[1]] : Mb; }
+if (Fb.length && Fb[0].n >= 2) {
+Gb.push(va(Fb[0].u));
+if (Fb[1] && Fb[1].n >= 2) Gb.push(va(Fb[1].u));
+else Gb.push(Fb[0].u);
+} else {
+var Ib = Ab.map(function (Mb) { return Mb.q[0]; }), Jb = Ab.map(function (Mb) { return Mb.q[1]; });
+var Kb = Math.max.apply(null, Ib) - Math.min.apply(null, Ib), Lb = Math.max.apply(null, Jb) - Math.min.apply(null, Jb);
+Gb = Kb >= Lb ? [[1, 0], [0, 1]] : [[0, 1], [1, 0]];
+}
+Gb.map(Hb).forEach(function (Mb, Nb) {
+var Ob = va(Mb);
+var Pb = Ab.filter(function (Ub) { return !Ub.d || Math.abs(ua(Ub.d, Mb)) < 0.02; });
+var Qb = Pb.map(function (Ub) { return { e: Ub, t: ua(Ub.q, Mb) }; }).sort(function (Ub, Vb) { return Ub.t - Vb.t; });
+var Rb = [];
+Qb.forEach(function (Ub) { if (!Rb.length || Math.abs(Ub.t - Rb[Rb.length - 1].t) > Db) Rb.push(Ub); });
+if (Rb.length < 2) return;
+if (Nb > 0 && Rb[Rb.length - 1].t - Rb[0].t < f(Bb.minPerp, 0.05)) return;
+var Sb = []; Pb.forEach(function (Ub) { Ub.ext.forEach(function (Vb) { Sb.push(ua(Vb, Ob)); }); });
+var Tb = Math.min.apply(null, Sb);
+Eb.push({ m: Mb, t2: Ob, est: Rb.map(function (Ub) { return Ub.e; }), ts: Rb.map(function (Ub) { return Ub.t; }),
+valores: Rb.slice(1).map(function (Ub, Vb) { return j(Ub.t - Rb[Vb].t); }), total: j(Rb[Rb.length - 1].t - Rb[0].t), vLinha: Tb - Cb * (Nb === 0 ? 1 : 1) });
+});
+return Eb;
+}
+function xa(Ab, Bb, Cb) {
+var Db = k(Bb.ref); if (!Bb.eixo || !Cb) return Db;
+var Eb = y(Ab, Bb.id), Fb = Eb ? A(Eb) : null; if (!Fb) return Db;
+var Gb = ua(Bb.ext[0], Cb.t2), Hb = ua(Bb.ext[1], Cb.t2), Ib = r(n(Fb.b, Fb.a));
+Db.s = j(Gb <= Hb ? 0 : Ib); var Jb = Gb <= Hb ? Fb.a : Fb.b; Db.x = j(Jb[0]); Db.z = j(Jb[2]);
+return Db;
+}
+function ya(Ab) { var Bb = 0; return function () { Bb++; return (Ab || "ct") + Date.now().toString(36) + Bb + Math.floor(Math.random() * 1e4).toString(36); }; }
+function za(Ab, Bb, Cb) {
+Cb = Cb || {};
+var Db = Cb.novoId || ya("c3");
+var Eb = h(Bb).map(function (Jb) { return ta(Ab, Jb); }).filter(Boolean);
+if (Eb.length < 2) return { ok: false, motivo: Eb.length ? "Selecione pelo menos duas peças (Ctrl + clique soma)." : "Selecione as peças a cotar (pilares, eixos, paredes, perfis, vigas, tubos)." };
+var Fb = wa(Eb, { afast: f(Cb.afast, 1.0) });
+if (!Fb.length) return { ok: false, motivo: "As peças estão no mesmo lugar em planta, ou alinhadas na direção de medida (barra deitada ao longo dela): nada a cotar." };
+var Gb = g(+Cb.y) ? +Cb.y : Math.min.apply(null, Eb.map(function (Jb) { return Jb.g.base ? Jb.g.base[1] : Jb.p3[1]; }));
+var Hb = [], Ib = Cb.padrao;
+Fb.forEach(function (Jb) {
+var Kb = [Jb.m[0], 0, Jb.m[1]], Lb = [-Jb.t2[0], 0, -Jb.t2[1]];
+var Mb = Jb.est.map(function (Ub) { var Vb = xa(Ab, Ub, Jb); if (Ub.eixo) Vb.y = j(Gb); return Vb; });
+var Nb = ua(Jb.est[0].q, Jb.t2), Ob = Nb - Jb.vLinha;
+var Pb = { k: "linear", refs: Mb, dir: { x: Kb[0], y: 0, z: Kb[2] }, lado: { x: Lb[0], y: 0, z: Lb[2] }, off: Ob, y: Gb, auto: "selecao" };
+if (Ib) Pb.padrao = Ib;
+var Qb = k(Pb); Qb.id = Db();
+var Rb = sa(Qb);
+if (Rb.ok) Hb.push(Rb.op);
+if (Mb.length > 2) {
+var Sb = k(Pb); Sb.id = Db(); Sb.refs = [Mb[0], Mb[Mb.length - 1]]; Sb.off = Ob + f(Cb.afastTotal, 0.6); Sb.auto = "selecao-total";
+var Tb = sa(Sb); if (Tb.ok) Hb.push(Tb.op);
+}
+});
+return { ok: !!Hb.length, ops: Hb, cadeias: Fb.map(function (Jb) { return { m: Jb.m, valores: Jb.valores, total: Jb.total, n: Jb.est.length }; }) };
+}
+function Aa(Ab) {
+if (!Ab || Ab.tipo !== "corte") return { tipo: "planta", p: function (Jb) { return [Jb[0], Jb[2]]; }, d: function (Jb) { var Kb = [Jb[0], Jb[2]], Lb = Math.sqrt(Kb[0] * Kb[0] + Kb[1] * Kb[1]); return Lb > 1e-6 ? [Kb[0] / Lb, Kb[1] / Lb] : null; } };
+var Bb = f(Ab.ax, 0), Cb = f(Ab.az, 0), Db = f(Ab.bx, 0) - Bb, Eb = f(Ab.bz, 0) - Cb, Fb = Math.sqrt(Db * Db + Eb * Eb) || 1, Gb = Eb / Fb, Hb = -Db / Fb;
+if (Ab.inv) { Gb = -Gb; Hb = -Hb; }
+var Ib = f(Ab.prof, 0);
+return {
+tipo: "corte", nx: Gb, nz: Hb, ax: Bb, az: Cb, prof: Ib,
+visivel: function (Jb) { var Kb = (Jb[0] - Bb) * Gb + (Jb[2] - Cb) * Hb; return Kb >= -0.01 && (!(Ib > 0) || Kb <= Ib + 0.01); },
+p: function (Jb) { return [(Jb[0] - Bb) * (-Hb) + (Jb[2] - Cb) * Gb, -Jb[1]]; },
+d: function (Jb) { var Kb = [Jb[0] * (-Hb) + Jb[2] * Gb, -Jb[1]], Lb = Math.sqrt(Kb[0] * Kb[0] + Kb[1] * Kb[1]); return Lb > 1e-6 ? [Kb[0] / Lb, Kb[1] / Lb] : null; },
+eixo: function (Jb) {
+var Kb = f(Jb.x1, 0) - f(Jb.x0, 0), Lb = f(Jb.z1, 0) - f(Jb.z0, 0), Mb = Db * Lb - Eb * Kb; if (Math.abs(Mb) < 1e-9) return null;
+var Nb = ((f(Jb.x0, 0) - Bb) * Eb - (f(Jb.z0, 0) - Cb) * Db) / Mb; if (Nb < -1e-6 || Nb > 1 + 1e-6) return null;
+var Ob = f(Jb.x0, 0) + Nb * Kb, Pb = f(Jb.z0, 0) + Nb * Lb; return (Ob - Bb) * (-Hb) + (Pb - Cb) * Gb;
+}
+};
+}
+function Ba(Ab, Bb, Cb) {
+Cb = Cb || {};
+var Db = Aa(Cb.proj), Eb = g(+Bb.x) && g(+Bb.y) ? [+Bb.x, +Bb.y] : null;
+if (Bb.r === "nivelc") {
+var Fb = K(Bb.nivel, Cb);
+if (!Fb) return { ok: false, orfa: true };
+return { ok: true, p: [Eb ? Eb[0] : 0, Db.tipo === "corte" ? -Fb.y : (Eb ? Eb[1] : 0)], d: null, y: Fb.y };
+}
+var Gb = y(Ab, Bb.el);
+if (!Gb) return { ok: false, orfa: true };
+if (Bb.k === "aresta") {
+var Hb = Bb.a || {}, Ib = Bb.b || {}, Jb = O(Ab, { el: Bb.el, r: "loc", u: Hb.u, v: Hb.v, w: Hb.w, hx1: Bb.hx1 }, Cb), Kb = O(Ab, { el: Bb.el, r: "loc", u: Ib.u, v: Ib.v, w: Ib.w, hx1: Bb.hx1 }, Cb);
+if (!Jb.ok || !Kb.ok) return { ok: false, orfa: true };
+var Lb = Db.p(Jb.p), Mb = Db.p(Kb.p), Nb = [Mb[0] - Lb[0], Mb[1] - Lb[1]], Ob = Math.sqrt(Nb[0] * Nb[0] + Nb[1] * Nb[1]);
+if (!(Ob > 1e-9)) return { ok: false };
+var Pb = g(+Bb.s) ? +Bb.s : 0.5;
+return { ok: true, p: [Lb[0] + Nb[0] * Pb, Lb[1] + Nb[1] * Pb], d: [Nb[0] / Ob, Nb[1] / Ob], aresta: [Lb, Mb] };
+}
+if (Gb.k === "eixo" && Bb.k !== "cruz") {
+if (Db.tipo === "corte") { var Qb = Db.eixo(Gb.o); if (Qb == null) return { ok: false, orfa: true }; return { ok: true, p: [Qb, Eb ? Eb[1] : 0], d: [0, 1] }; }
+var Rb = A(Gb), Sb = s(n(Rb.b, Rb.a)); if (!Sb) return { ok: false };
+var Tb = g(+Bb.s) ? +Bb.s : 0; var Ub = m(Rb.a, o(Sb, Tb));
+return { ok: true, p: [Ub[0], Ub[2]], d: [Sb[0], Sb[2]], base: [Rb.a[0], Rb.a[2]] };
+}
+var Vb = { el: Bb.el, r: Bb.k || "centro" };
+["i", "u", "v", "w", "s", "hx1", "el2"].forEach(function (Zb) { if (Bb[Zb] != null) Vb[Zb] = Bb[Zb]; });
+var Wb = O(Ab, Vb, Cb); if (!Wb.ok) return { ok: false, orfa: !!Wb.orfa };
+var Xb = Db.p(Wb.p), Yb = Wb.d ? Db.d(Wb.d) : null;
+return { ok: true, p: Xb, d: Yb, y: Wb.p[1] };
+}
+function Ca(Ab, Bb, Cb) {
+if (!Bb) return null;
+var Db = Aa(Cb), Eb = O(Ab, Bb);
+var Fb = Eb.ok ? Db.p(Eb.p) : (N(Bb) ? Db.p(N(Bb)) : [0, 0]);
+if (Bb.r === "nivel" && Bb.nivel != null && Db.tipo === "corte") return { r: "nivelc", nivel: String(Bb.nivel), x: j(Fb[0]), y: j(Fb[1]) };
+if (Bb.el == null || Bb.r === "p") return { x: j(Fb[0]), y: j(Fb[1]) };
+var Gb = y(Ab, Bb.el);
+if (Gb && Gb.k === "eixo" && Bb.r !== "cruz" && Db.tipo === "planta") {
+var Hb = A(Gb), Ib = s(n(Hb.b, Hb.a)) || [1, 0, 0], Jb = g(+Bb.s) ? +Bb.s : p(n(Eb.p, Hb.a), Ib);
+return { el: Bb.el, r: "eixo", s: j(Jb), x: j(Fb[0]), y: j(Fb[1]) };
+}
+var Kb = { el: Bb.el, r: "p3", k: Bb.r || "centro", x: j(Fb[0]), y: j(Fb[1]) };
+["i", "u", "v", "w", "s", "hx1", "el2"].forEach(function (Lb) { if (Bb[Lb] != null) Kb[Lb] = Bb[Lb]; });
+return Kb;
+}
+function Da(Ab, Bb, Cb) {
+var Db = Aa(Bb), Eb = R(Ab, { y: f(Cb && Cb.y, 0), modo: Cb && Cb.modo });
+var Fb = Cb && g(+Cb.yCorte) ? +Cb.yCorte : null, Gb = {};
+var Hb = Eb.pontos.filter(function (Ib) {
+if (Db.tipo === "planta" && Ib.ref && (Ib.ref.r === "peitoril" || Ib.ref.r === "verga")) return false;
+if (Db.tipo === "corte") return Db.visivel(Ib.p);
+if (Fb != null && Ib.id != null) {
+var Jb = String(Ib.id); if (Gb[Jb] == null) { var Kb = A(y(Ab, Ib.id)); Gb[Jb] = !Kb || !Kb.base || Kb.base[1] <= Fb + 0.01; }
+return Gb[Jb];
+}
+return true;
+}).map(function (Ib) {
+var Jb = Db.p(Ib.p), Kb = { p: Jb, tipo: Ib.tipo, id: Ib.id, rotulo: Ib.rotulo, ref: Ca(Ab, Ib.ref, Bb) };
+if (Ib.ref && H[Ib.ref.r]) {
+var Lb = G(A(y(Ab, Ib.ref.el)), Ib.ref.r).map(function (Mb) { return [Db.p(Mb[0]), Db.p(Mb[1])]; })
+.filter(function (Mb) { return Math.abs(Mb[1][0] - Mb[0][0]) + Math.abs(Mb[1][1] - Mb[0][1]) > 1e-6; });
+if (Lb.length) Kb.segs = Lb;
+}
+return Kb;
+});
+if (Db.tipo === "corte") {
+h(Ab && Ab.eixos).forEach(function (Ib) { var Jb = Db.eixo(Ib); if (Jb != null) Hb.push({ p: [Jb, f(Cb && Cb.yEixo, 0)], tipo: "intersecao", id: Ib.id, rotulo: "eixo " + l(Ib.nome), ref: { el: Ib.id, r: "p3", k: "eixo", x: j(Jb), y: j(f(Cb && Cb.yEixo, 0)) }, linhaV: true }); });
+}
+return Hb;
+}
+function Ea(Ab, Bb, Cb) {
+var Db = Cb[0] - Bb[0], Eb = Cb[1] - Bb[1], Fb = Db * Db + Eb * Eb, Gb = Fb > 1e-18 ? Math.max(0, Math.min(1, ((Ab[0] - Bb[0]) * Db + (Ab[1] - Bb[1]) * Eb) / Fb)) : 0;
+var Hb = [Bb[0] + Db * Gb, Bb[1] + Eb * Gb]; return { q: Hb, t: Gb, d: Math.sqrt(Math.pow(Hb[0] - Ab[0], 2) + Math.pow(Hb[1] - Ab[1], 2)) };
+}
+function Fa(Ab, Bb, Cb) {
+var Db = null;
+h(Ab).forEach(function (Fb) {
+var Gb = Fb.linhaV ? Math.abs(Fb.p[0] - Bb[0]) : Math.sqrt(Math.pow(Fb.p[0] - Bb[0], 2) + Math.pow(Fb.p[1] - Bb[1], 2)), Hb = null;
+h(Fb.segs).forEach(function (Kb) { var Lb = Ea(Bb, Kb[0], Kb[1]); if (Lb.d < Gb) { Gb = Lb.d; Hb = Lb.q; } });
+if (Gb > Cb) return;
+var Ib = Fb.linhaV ? U.proximo : (U[Fb.tipo] != null ? U[Fb.tipo] : 5);
+var Jb = Fb.linhaV ? Gb : Math.sqrt(Math.pow(Fb.p[0] - Bb[0], 2) + Math.pow(Fb.p[1] - Bb[1], 2));
+if (!Db || Ib < Db.cl || (Ib === Db.cl && (Gb < Db.d - 0.002 || (Gb <= Db.d + 0.002 && Jb < Db.da - 1e-9 && !Fb.linhaV && !Db.q.linhaV)))) Db = { q: Fb, d: Gb, cl: Ib, pp: Hb, da: Jb };
+});
+if (!Db) return null;
+var Eb = k(Db.q.ref); if (Db.q.linhaV) Eb.y = j(Bb[1]);
+return { ref: Eb, dist: Db.d, rotulo: Db.q.rotulo, tipo: Db.q.tipo, p: Db.q.linhaV ? [Db.q.p[0], Bb[1]] : (Db.pp || Db.q.p), cl: Db.cl, linhaV: !!Db.q.linhaV };
+}
+function Ga(Ab, Bb) {
+Bb = Bb || {};
+var Cb = [], Db = [], Eb = {};
+function Fb(Ob, Pb) { return Math.round(Ob[0] * 1e4) + "," + Math.round(Ob[1] * 1e4) + "," + Pb; }
+function Gb(Ob, Pb, Qb) { if (!Ob || !g(+Ob[0]) || !g(+Ob[1])) return; var Rb = Fb(Ob, Pb); if (Eb[Rb]) return; Eb[Rb] = 1; Cb.push({ p: [+Ob[0], +Ob[1]], u: Pb, fonte: Qb }); }
+h(Ab && Ab.cortes).forEach(function (Ob) {
+var Pb = h(Ob && Ob.pts), Qb = (Ob && Ob.u) || "", Rb = Pb.length; if (Rb < 2) return;
+var Sb = Ob.fechado !== false && Rb > 2;
+Pb.forEach(function (Wb) { Gb(Wb, Qb, "corte"); });
+for (var Tb = 0; Tb + 1 < Rb + (Sb ? 1 : 0); Tb++) { var Ub = Pb[Tb], Vb = Pb[(Tb + 1) % Rb]; if (Math.abs(Vb[0] - Ub[0]) + Math.abs(Vb[1] - Ub[1]) > 1e-6) Db.push({ a: [+Ub[0], +Ub[1]], b: [+Vb[0], +Vb[1]], u: Qb, fonte: "corte" }); }
+});
+var Hb = h(Ab && Ab.linhas), Ib = h(Ab && Ab.linhasUd);
+for (var Jb = 0; Jb < Hb.length; Jb++) {
+var Kb = Hb[Jb], Lb = (Ib[Jb] && Ib[Jb].u) || ""; if (!Kb || Kb.length < 4) continue;
+var Mb = [+Kb[0], +Kb[1]], Nb = [+Kb[2], +Kb[3]];
+if (Math.abs(Nb[0] - Mb[0]) + Math.abs(Nb[1] - Mb[1]) < 1e-6) continue;
+Gb(Mb, Lb, "linha"); Gb(Nb, Lb, "linha"); Db.push({ a: Mb, b: Nb, u: Lb, fonte: "linha" });
+}
+return { pts: Cb, segs: Db };
+}
+function Ha(Ab, Bb, Cb, Db) {
+if (Ab.tipo !== "corte") return [Bb[0], Db ? Db[1] : f(Cb && Cb.yCorte, 0), Bb[1]];
+var Eb = [Ab.ax + Bb[0] * (-Ab.nz), -Bb[1], Ab.az + Bb[0] * Ab.nx];
+if (Db) { var Fb = (Db[0] - Eb[0]) * Ab.nx + (Db[2] - Eb[2]) * Ab.nz; Eb = [Eb[0] + Ab.nx * Fb, Eb[1], Eb[2] + Ab.nz * Fb]; }
+return Eb;
+}
+function Ia(Ab, Bb) {
+var Cb = /^edit:(.+)$/.exec(String(Bb || "")); if (!Cb) return null;
+var Db = y(Ab, Cb[1]), Eb = Db ? A(Db) : null;
+return Eb && Eb.quadro ? { id: Cb[1], g: Eb } : null;
+}
+function Ja(Ab, Bb, Cb, Db, Eb, Fb) {
+var Gb = { x: j(Cb[0]), y: j(Cb[1]) }, Hb = Ia(Ab, Bb); if (!Hb) return Gb;
+var Ib = Aa(Db), Jb = Ha(Ib, Cb, Eb, Fb === "corte" ? null : Hb.g.quadro.O);
+var Kb = P(Ab, Hb.id, Jb); if (!Kb || Kb.r !== "loc") return Gb;
+var Lb = Ca(Ab, Kb, Db); if (!Lb || Lb.r !== "p3") return Gb;
+Lb.x = Gb.x; Lb.y = Gb.y; Lb.des = 1;
+return Lb;
+}
+function Ka(Ab, Bb, Cb, Db, Eb) {
+var Fb = Bb.b[0] - Bb.a[0], Gb = Bb.b[1] - Bb.a[1], Hb = Math.sqrt(Fb * Fb + Gb * Gb); if (!(Hb > 1e-9)) return null;
+var Ib = Math.max(0, Math.min(1, ((Cb[0] - Bb.a[0]) * Fb + (Cb[1] - Bb.a[1]) * Gb) / (Hb * Hb)));
+var Jb = Ja(Ab, Bb.u, Bb.a, Db, Eb, Bb.fonte), Kb = Ja(Ab, Bb.u, Bb.b, Db, Eb, Bb.fonte);
+if (Jb.r === "p3" && Kb.r === "p3" && Jb.k === "loc" && Kb.k === "loc" && String(Jb.el) === String(Kb.el)) {
+var Lb = { el: Jb.el, r: "p3", k: "aresta", a: { u: Jb.u, v: Jb.v, w: Jb.w }, b: { u: Kb.u, v: Kb.v, w: Kb.w }, s: j(Ib), x: j(Cb[0]), y: j(Cb[1]), des: 1 };
+if (Jb.hx1) Lb.hx1 = 1;
+return Lb;
+}
+return { r: "lin", x: j(Bb.a[0] + Fb * Ib), y: j(Bb.a[1] + Gb * Ib), dx: j(Fb / Hb), dy: j(Gb / Hb) };
+}
+function La(Ab, Bb) {
+var Cb = /^edit:(.+)$/.exec(String(Bb || "")), Db = Cb ? y(Ab, Cb[1]) : null;
+if (Db && Db.k === "caixa") return Db.o.tipo === "metal" ? "perfil" : (Db.o.tipo || "peça");
+if (Db && Db.k === "familia") return "esquadria";
+return "peça";
+}
+function Ma(Ab, Bb, Cb, Db, Eb, Fb) {
+Fb = Fb || {};
+if (!Bb || !Cb) return null;
+var Gb = null, Hb = null;
+h(Bb.pts).forEach(function (Ib) { var Jb = Math.sqrt(Math.pow(Ib.p[0] - Cb[0], 2) + Math.pow(Ib.p[1] - Cb[1], 2)); if (Jb <= Db && (!Gb || Jb < Gb.d - 1e-12)) Gb = { q: Ib, d: Jb }; });
+if (Gb) return { ref: Ja(Ab, Gb.q.u, Gb.q.p, Eb, Fb, Gb.q.fonte), dist: Gb.d, rotulo: "canto da " + La(Ab, Gb.q.u), tipo: "fim", p: Gb.q.p.slice() };
+if (Fb.soCantos) return null;
+h(Bb.segs).forEach(function (Ib) { var Jb = Ea(Cb, Ib.a, Ib.b); if (Jb.d <= Db && (!Hb || Jb.d < Hb.d - 1e-12)) Hb = { s: Ib, d: Jb.d, q: Jb.q }; });
+if (!Hb) return null;
+return { ref: Ja(Ab, Hb.s.u, Hb.q, Eb, Fb, Hb.s.fonte), dist: Hb.d, rotulo: "aresta da " + La(Ab, Hb.s.u), tipo: "proximo", p: Hb.q, seg: Hb.s };
+}
+function Na(Ab, Bb, Cb, Db, Eb, Fb) {
+var Gb = null;
+h(Bb && Bb.segs).forEach(function (Ib) { var Jb = Ea(Cb, Ib.a, Ib.b); if (Jb.d <= Db && (!Gb || Jb.d < Gb.d - 1e-12)) Gb = { s: Ib, d: Jb.d, q: Jb.q }; });
+if (!Gb) return null;
+var Hb = Ka(Ab, Gb.s, Gb.q, Eb, Fb); if (!Hb) return null;
+return { ref: Hb, dist: Gb.d, rotulo: "aresta da " + La(Ab, Gb.s.u), p: Gb.q };
+}
+function Oa(Ab, Bb, Cb, Db, Eb) {
+Eb = Eb || {};
+var Fb = e(); if (!Fb) return { ok: false, motivo: "A anotação 2D (js/bimanot.js) não carregou." };
+var Gb = Aa(Db), Hb = Eb.novoId || ya("n7c");
+var Ib = h(Bb).map(function (Lb) { return ta(Ab, Lb, Gb.p); }).filter(Boolean);
+if (Gb.tipo === "corte") Ib = Ib.filter(function (Lb) {
+if (!Lb.eixo) return true;
+var Mb = Gb.eixo(y(Ab, Lb.id).o); if (Mb == null) return false;
+Lb.q = [Mb, Lb.q[1]]; Lb.d = [0, 1]; Lb.ext = [Lb.q, Lb.q]; return true;
+});
+if (Ib.length < 2) return { ok: false, motivo: "Selecione pelo menos duas peças (Ctrl + clique soma)." };
+var Jb = wa(Ib, { afast: f(Eb.afast, 0.8) });
+if (!Jb.length) return { ok: false, motivo: "As peças estão no mesmo lugar nesta vista: nada a cotar." };
+var Kb = [];
+Jb.forEach(function (Lb) {
+var Mb = Lb.est.map(function (Vb) { return Ca(Ab, xa(Ab, Vb, Gb.tipo === "planta" ? Lb : null), Db); });
+var Nb = Math.abs(Lb.m[1]) < 1e-6, Ob = Math.abs(Lb.m[0]) < 1e-6;
+var Pb = { vista: Cb, cota: Nb || Ob ? "linear" : "alinhada", refs: Mb, auto: Eb.auto || "selecao" };
+if (Nb) Pb.orient = "h"; else if (Ob) Pb.orient = "v"; else Pb.dirMed = { x: j(Lb.m[0]), y: j(Lb.m[1]) };
+if (Eb.tipoCota) Pb.tipoCota = Eb.tipoCota;
+else if ((Eb.padrao || Y(Ab, Lb.est.map(function (Vb) { return Vb.ref; }), Eb.cfg)) === "mm") Pb.tipoCota = "linear-mm";
+var Qb = [Lb.m[0] * Lb.ts[0] + Lb.t2[0] * Lb.vLinha, Lb.m[1] * Lb.ts[0] + Lb.t2[1] * Lb.vLinha];
+function Rb(Vb, Wb) {
+var Xb = k(Pb); Xb.id = Hb(); Xb.refs = Vb; Xb.off = 0.6;
+var Yb = Fb.opCota(Xb); if (!Yb.ok) return null;
+Yb.op.off = Fb.offsetPara(Ab, Yb.op, Wb, { corte: Gb.tipo === "corte", proj: Db });
+return Yb.op;
+}
+var Sb = Rb(Mb, Qb); if (Sb) Kb.push(Sb);
+if (Mb.length > 2) {
+var Tb = [Qb[0] - Lb.t2[0] * f(Eb.afastTotal, 0.6), Qb[1] - Lb.t2[1] * f(Eb.afastTotal, 0.6)];
+var Ub = Rb([Mb[0], Mb[Mb.length - 1]], Tb); if (Ub) { Ub.auto = (Eb.auto || "selecao") + "-total"; Kb.push(Ub); }
+}
+});
+return { ok: !!Kb.length, ops: Kb, cadeias: Jb.map(function (Lb) { return { m: Lb.m, valores: Lb.valores, total: Lb.total, n: Lb.est.length }; }) };
+}
+function Pa(Ab, Bb, Cb) {
+Cb = Cb || {};
+var Db = y(Ab, Bb), Eb = Db ? A(Db) : null;
+if (!Eb || !Eb.chapa) return { ok: false, motivo: "Selecione uma CHAPA (a furação é cotada a partir da borda)." };
+if (!Eb.furosUV.length) return { ok: false, motivo: "Esta chapa não tem furos." };
+var Fb = Eb.quadro, Gb = Cb.novoId || ya("cf"), Hb = [], Ib = 0.0005;
+function Jb(Kb) {
+var Lb = Kb === "u", Mb = Eb.furosUV.map(function (Vb, Wb) { return { t: Lb ? Vb.u : Vb.v, i: Wb, o: Lb ? Vb.v : Vb.u }; }).sort(function (Vb, Wb) { return Vb.t - Wb.t; });
+var Nb = []; Mb.forEach(function (Vb) { if (!Nb.length || Math.abs(Vb.t - Nb[Nb.length - 1].t) > Ib) Nb.push(Vb); });
+var Ob = Lb ? Fb.u0 : Fb.v0, Pb = Lb ? Fb.u1 : Fb.v1, Qb = Lb ? Fb.v0 : Fb.u0;
+function Rb(Vb) { var Wb = Lb ? Vb : Qb, Xb = Lb ? Qb : Vb; return { el: Bb, r: "loc", hx1: 1, u: j(Wb), v: j(Xb), w: 0 }; }
+var Sb = [Rb(Ob)].concat(Nb.map(function (Vb) { return { el: Bb, r: "furo", i: Vb.i }; })).concat([Rb(Pb)]);
+Sb.forEach(function (Vb) { var Wb = O(Ab, Vb); if (Wb.ok) { Vb.x = j(Wb.p[0]); Vb.y = j(Wb.p[1]); Vb.z = j(Wb.p[2]); } });
+var Tb = Lb ? Fb.X : Fb.Y, Ub = o(Lb ? Fb.Y : Fb.X, -1);
+return { refs: Sb, d: Tb, lado: Ub, n: Nb.length };
+}
+["u", "v"].forEach(function (Kb) {
+var Lb = Jb(Kb);
+var Mb = { id: Gb(), k: "linear", refs: Lb.refs, dir: u(Lb.d), lado: u(Lb.lado), off: f(Cb.afast, 0.06), padrao: "mm", auto: "furacao" };
+var Nb = sa(Mb); if (Nb.ok) Hb.push(Nb.op);
+});
+return { ok: !!Hb.length, ops: Hb };
+}
+function Qa(Ab, Bb, Cb, Db, Eb) {
+Eb = Eb || {};
+var Fb = e(); if (!Fb) return { ok: false, motivo: "A anotação 2D não carregou." };
+var Gb = Pa(Ab, Bb, Eb); if (!Gb.ok) return Gb;
+var Hb = Eb.novoId || ya("n7f"), Ib = Aa(Db), Jb = [];
+Gb.ops.forEach(function (Kb) {
+var Lb = Kb.refs.map(function (Tb) { return Ca(Ab, Tb, Db); });
+var Mb = Ib.d(t(Kb.dir)), Nb = Ib.d(t(Kb.lado)); if (!Mb) return;
+var Ob = { id: Hb(), vista: Cb, cota: "alinhada", refs: Lb, dirMed: { x: j(Mb[0]), y: j(Mb[1]) }, tipoCota: "linear-mm", auto: "furacao" };
+var Pb = Fb.opCota(Ob); if (!Pb.ok) return;
+var Qb = O(Ab, Kb.refs[0]), Rb = Qb.ok ? Ib.p(Qb.p) : [Lb[0].x, Lb[0].y];
+var Sb = Nb ? [Rb[0] + Nb[0] * f(Eb.afast, 0.08), Rb[1] + Nb[1] * f(Eb.afast, 0.08)] : Rb;
+Pb.op.off = Fb.offsetPara(Ab, Pb.op, Sb, { corte: Ib.tipo === "corte", proj: Db });
+Jb.push(Pb.op);
+});
+return { ok: !!Jb.length, ops: Jb };
+}
+function Ra(Ab, Bb, Cb, Db) {
+Db = Db || {};
+var Eb = e(); if (!Eb) return { ok: false, motivo: "A anotação 2D não carregou." };
+var Fb = Aa(Cb), Gb = Db.novoId || ya("n7v"), Hb = [], Ib = [];
+h(Eb.itensDaVista ? Eb.itensDaVista(Ab, Bb) : []).forEach(function (ac) { if (ac.tipo === "cota" && /^vista/.test(l(ac.auto))) Hb.push({ op: "apagar", id: ac.id }); });
+var Jb = Hb.length;
+if (Fb.tipo === "planta") {
+var Kb = h(Ab && Ab.eixos);
+if (Kb.length >= 2) {
+var Lb = Oa(Ab, Kb.map(function (ac) { return ac.id; }), Bb, Cb, { auto: "vista", afast: f(Db.afast, 1.2), novoId: Gb });
+if (Lb.ok) { Hb = Hb.concat(Lb.ops); Lb.cadeias.forEach(function (ac) { Ib.push("eixos: " + ac.valores.map(function (bc) { return Z(bc, 2); }).join(" + ") + " = " + Z(ac.total, 2)); }); }
+}
+if (Hb.length === Jb) {
+var Mb = f(Db.nivelY, -Infinity), Nb = g(+Db.nivelY) ? +Db.nivelY + 3.5 : Infinity;
+var Ob = h(Ab && Ab.caixas).filter(function (ac) {
+var bc = A({ k: "caixa", o: ac }); if (!bc || !(bc.vert || ac.tipo === "pilar")) return false;
+return bc.base[1] <= Nb && bc.topo[1] >= Mb - 0.01;
+}).map(function (ac) { return ac.id; });
+if (Ob.length >= 2) {
+var Pb = Oa(Ab, Ob, Bb, Cb, { auto: "vista", afast: f(Db.afast, 1.2), novoId: Gb });
+if (Pb.ok) { Hb = Hb.concat(Pb.ops); Pb.cadeias.forEach(function (ac) { Ib.push("pilares: " + ac.valores.map(function (bc) { return Z(bc, 2); }).join(" + ")); }); }
+}
+}
+if (Hb.length === Jb) return { ok: false, motivo: "A planta não tem eixos nem pilares para cotar.", ops: [] };
+return { ok: true, ops: Hb, resumo: Ib };
+}
+var Qb = J(Db); if (!Qb.length && !h(Ab && Ab.eixos).length) return { ok: false, motivo: "O corte não tem níveis nem eixos para cotar.", ops: [] };
+var Rb = Db.caixa || null, Sb = Rb && g(+Rb.x0) ? +Rb.x0 : 0;
+var Tb = Sb - f(Db.afast, 3.6), Ub = Sb - 0.3;
+Qb.forEach(function (ac) {
+var bc = Eb.opCota({ id: Gb(), vista: Bb, cota: "elevacao", refs: [{ r: "nivelc", nivel: ac.id, x: j(Tb), y: j(-ac.y) }], lx: j(Tb + 0.25), ly: j(-ac.y - 0.45), prefixo: ac.nome + " ", tipoCota: "elevacao" });
+if (bc.ok) { bc.op.auto = "vista-nivel"; Hb.push(bc.op); }
+});
+if (Qb.length >= 2) {
+var Vb = Qb.map(function (ac) { return { r: "nivelc", nivel: ac.id, x: j(Ub), y: j(-ac.y) }; });
+var Wb = Eb.opCota({ id: Gb(), vista: Bb, cota: "linear", orient: "v", refs: Vb, off: 0.6 });
+if (Wb.ok) { Wb.op.off = Eb.offsetPara(Ab, Wb.op, [Sb - 1.0, -Qb[0].y], { corte: true, proj: Cb, niveis: Db.niveis }); Wb.op.auto = "vista-alturas"; Hb.push(Wb.op); }
+if (Qb.length > 2) {
+var Xb = Eb.opCota({ id: Gb(), vista: Bb, cota: "linear", orient: "v", refs: [Vb[0], Vb[Vb.length - 1]], off: 0.6 });
+if (Xb.ok) { Xb.op.off = Eb.offsetPara(Ab, Xb.op, [Sb - 1.6, -Qb[0].y], { corte: true, proj: Cb, niveis: Db.niveis }); Xb.op.auto = "vista-alturas-total"; Hb.push(Xb.op); }
+}
+Ib.push("alturas: " + Qb.slice(1).map(function (ac, bc) { return Z(ac.y - Qb[bc].y, 2); }).join(" + "));
+}
+var Yb = Qb.length ? -Qb[Qb.length - 1].y - 1.2 : (Rb && g(+Rb.y0) ? +Rb.y0 - 1 : -4);
+var Zb = h(Ab && Ab.eixos).map(function (ac) { var bc = Fb.eixo(ac); return bc == null ? null : { e: ac, x: bc }; }).filter(Boolean).sort(function (ac, bc) { return ac.x - bc.x; });
+if (Zb.length >= 2) {
+var _b = Zb.map(function (ac) { return { el: ac.e.id, r: "p3", k: "eixo", x: j(ac.x), y: j(Yb + 0.4) }; });
+var $b = Eb.opCota({ id: Gb(), vista: Bb, cota: "linear", orient: "h", refs: _b, off: 0.6 });
+if ($b.ok) { $b.op.off = Eb.offsetPara(Ab, $b.op, [Zb[0].x, Yb], { corte: true, proj: Cb }); $b.op.auto = "vista-eixos"; Hb.push($b.op); Ib.push("eixos: " + Zb.slice(1).map(function (ac, bc) { return Z(ac.x - Zb[bc].x, 2); }).join(" + ")); }
+}
+if (Hb.length === Jb) return { ok: false, motivo: "Nada a cotar neste corte.", ops: [] };
+return { ok: true, ops: Hb, resumo: Ib };
+}
+function Sa(Ab, Bb) {
+Bb = Bb || {};
+var Cb = Bb.novoId || ya("c3v"), Db = [], Eb = h(Ab && Ab.eixos), Fb = f(Bb.y, 0);
+h(Ab && Ab.cotas3d).forEach(function (Pb) { if (/^vista/.test(l(Pb.auto))) Db.push({ op: "apagar", id: Pb.id }); });
+var Gb = Db.length;
+if (Eb.length >= 2) {
+var Hb = za(Ab, Eb.map(function (Pb) { return Pb.id; }), { y: Fb, afast: 1.2, novoId: Cb });
+if (Hb.ok) Hb.ops.forEach(function (Pb) { Pb.auto = "vista" + (/total/.test(Pb.auto) ? "-total" : ""); Db.push(Pb); });
+}
+var Ib = J(Bb);
+if (Ib.length >= 2) {
+var Jb = [], Kb = [];
+Eb.forEach(function (Pb) { Jb.push(f(Pb.x0, 0), f(Pb.x1, 0)); Kb.push(f(Pb.z0, 0), f(Pb.z1, 0)); });
+h(Ab && Ab.caixas).forEach(function (Pb) { Jb.push(f(Pb.cx, 0)); Kb.push(f(Pb.cz, 0)); });
+var Lb = Jb.length ? Math.min.apply(null, Jb) - 1.5 : 0, Mb = Kb.length ? Math.min.apply(null, Kb) - 1.5 : 0;
+var Nb = Ib.map(function (Pb) { return { r: "nivel", nivel: Pb.id, x: j(Lb), y: j(Pb.y), z: j(Mb) }; });
+var Ob = sa({ id: Cb(), k: "linear", refs: Nb, dir: { x: 0, y: 1, z: 0 }, lado: { x: -1, y: 0, z: 0 }, off: 0.6, auto: "vista-niveis", padrao: Bb.padrao });
+if (Ob.ok) Db.push(Ob.op);
+}
+if (Db.length === Gb) return { ok: false, motivo: "Não há eixos nem níveis para cotar no 3D.", ops: [] };
+return { ok: true, ops: Db };
+}
+var Ta = {
+marca: "linear-ponto",
+unidade: "m", casas: 2,
+cadeia: { parciais: true, totais: true },
+nasceCotado: true,
+livre: { ligado: true },
+planta: { ligado: true, alturaCorte: 1.2, distEdificacao: 0.3,
+externas: { ligado: true, afast: 0.8, afastTotal: 1.4 },
+internas: { ligado: true, larg: true, prof: true, areasExternas: true, minVao: 0.6, margem: 0.25 } },
+corte: { ligado: true,
+niveis: { ligado: false, afast: 2.6 },
+cadeiaVertical: { ligado: true, afast: 1.0, afastTotal: 1.7 },
+esquadrias: { ligado: true, afast: 0.45 },
+cadeiaHorizontal: { ligado: true, afastMm: 12, afastTotalMm: 24, eixos: true },
+peDireito: { ligado: true, minAltura: 1.5, folga: 0.35 } },
+fachada: { ligado: true, faixaFrente: 0.6, vaosPrincipais: 2, vaos: true,
+niveis: { ligado: false, afast: 2.6 },
+cadeiaVertical: { ligado: true, afast: 1.0, afastTotal: 1.7 },
+largura: { ligado: true, afastMm: 12, afastTotalMm: 24 } }
+};
+function Ua(Ab, Bb) {
+var Cb = k(Ab);
+(function Db(Eb, Fb) {
+Object.keys(Fb || {}).forEach(function (Gb) {
+if (Fb[Gb] && typeof Fb[Gb] === "object" && !Array.isArray(Fb[Gb]) && Eb[Gb] && typeof Eb[Gb] === "object") Db(Eb[Gb], Fb[Gb]); else Eb[Gb] = Fb[Gb];
+});
+})(Cb, Bb);
+return Cb;
+}
+function Va(Ab) { return Ua(Ta, Ab && Ab.regras); }
+function Wa(Ab, Bb, Cb) {
+var Db = {}; Bb = Bb || Ta; Cb = Cb || 0;
+if (!Ab || typeof Ab !== "object" || Array.isArray(Ab) || Cb > 4) return Db;
+Object.keys(Bb).forEach(function (Eb) {
+if (!Object.prototype.hasOwnProperty.call(Ab, Eb) || Eb === "marca") return;
+var Fb = Bb[Eb], Gb = Ab[Eb];
+if (Fb && typeof Fb === "object") { var Hb = Wa(Gb, Fb, Cb + 1); if (Object.keys(Hb).length) Db[Eb] = Hb; }
+else if (typeof Fb === "boolean") { if (typeof Gb === "boolean") Db[Eb] = Gb; }
+else if (Eb === "unidade") { if (Gb === "m" || Gb === "cm" || Gb === "mm") Db[Eb] = Gb; }
+else if (Eb === "casas") { if (g(+Gb) && +Gb >= 0 && +Gb <= 4) Db[Eb] = Math.round(+Gb); }
+else if (typeof Fb === "number") { if (Gb !== "" && Gb != null && g(+Gb) && +Gb >= 0 && +Gb <= 100) Db[Eb] = i(+Gb); }
+});
+return Db;
+}
+var Xa = { linear: 1, alinhada: 1, coordenada: 1 };
+function Ya(Ab) { return Ab.cadeia.totais !== false ? "arq-ext-total" : "arq-ext"; }
+function Za(Ab, Bb) {
+var Cb = e(), Db = [], Eb = 0, Fb = 0;
+h(Cb && Cb.itensDaVista ? Cb.itensDaVista(Ab, Bb) : []).forEach(function (Gb) {
+if (!Gb || Gb.tipo !== "cota") return;
+var Hb = l(Gb.auto);
+if (/^vista|^arq/.test(Hb)) { Db.push({ op: "apagar", id: Gb.id }); Eb++; return; }
+if ((Hb === "" || Hb === "selecao") && Xa[Gb.cota || "linear"]) { Db.push({ op: "apagar", id: Gb.id }); Fb++; }
+});
+return { ops: Db, auto: Eb, manuais: Fb };
+}
+function _a(Ab) {
+var Bb = f(Ab.rotY, 0), Cb = f(Ab.comprimento, 0) / 2, Db = f(Ab.espessura, 0) / 2, Eb = f(Ab.cx, 0), Fb = f(Ab.cz, 0);
+var Gb = [Math.cos(Bb), -Math.sin(Bb)], Hb = [Math.sin(Bb), Math.cos(Bb)];
+return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (Ib) { return { x: Eb + Gb[0] * Cb * Ib[0] + Hb[0] * Db * Ib[1], z: Fb + Gb[1] * Cb * Ib[0] + Hb[1] * Db * Ib[1] }; });
+}
+function $a(Ab) {
+var Bb = [], Cb = 0;
+h(Ab && Ab.caixas).forEach(function (Db) {
+if (!Db || Db.tipo !== "parede" || Db.id == null) return;
+var Eb = f(Db.altura, 0), Fb = f(Db.comprimento, 0), Gb = f(Db.espessura, 0); if (!(Eb > 0 && Fb > 0 && Gb > 0)) return;
+var Hb = f(Db.rotY, 0) / (Math.PI / 2), Ib = Math.abs(Hb - Math.round(Hb)) < 0.002;
+var Jb = _a(Db), Kb = Jb.map(function (Nb) { return Nb.x; }), Lb = Jb.map(function (Nb) { return Nb.z; });
+var Mb = { id: String(Db.id), pts: Jb, orto: Ib, base: f(Db.cy, 0) - Eb / 2, topo: f(Db.cy, 0) + Eb / 2,
+minx: Math.min.apply(null, Kb), maxx: Math.max.apply(null, Kb), minz: Math.min.apply(null, Lb), maxz: Math.max.apply(null, Lb) };
+if (!Ib) Cb++;
+Bb.push(Mb);
+});
+return { lista: Bb, diag: Cb };
+}
+function ab(Ab, Bb) {
+if (Array.isArray(Bb && Bb.ambientes)) return Bb.ambientes;
+var Cb = b("BimAmbiente", "./bimambiente.js");
+if (!Cb || !Cb.calcular || !h(Ab && Ab.ambientes).length) return [];
+var Db = [];
+try {
+var Eb = (Bb && Bb.niveisObra) || J(Bb).map(function (Gb) { return { id: Gb.id, nome: Gb.nome, elevacao: Gb.y }; });
+var Fb = Cb.calcular(Ab, { regra: "face", niveis: Eb });
+h(Ab.ambientes).forEach(function (Gb) {
+var Hb = Fb && Fb.porId ? Fb.porId[Gb.id] : null;
+if (!Hb || Hb.estado !== "delimitado" || !Hb.contorno || Hb.contorno.length < 3) return;
+Db.push({ nome: Gb.nome || ("Ambiente " + (Db.length + 1)), pts: Hb.contorno, base: Hb.base, topo: Hb.topo, externo: Gb.departamento === "Áreas externas", ponto: Gb.ponto || null });
+});
+} catch (Gb) { return []; }
+return Db;
+}
+function bb(Ab, Bb, Cb, Db, Eb, Fb, Gb, Hb, Ib, Jb) {
+var Kb = e(), Lb = Kb.opCota({ id: Db(), vista: Cb, cota: "linear", orient: Fb, refs: Eb, off: 0.6, tipoCota: Ib.marca, auto: Hb });
+if (!Lb.ok) return null;
+if (Ib.unidade === "cm" || Ib.unidade === "mm") { Lb.op.unidade = Ib.unidade; Lb.op.casas = 0; }
+else if (Ib.unidade === "m" && g(+Ib.casas) && +Ib.casas !== 2) Lb.op.casas = Math.max(0, Math.min(4, Math.round(+Ib.casas)));
+Lb.op.off = Kb.offsetPara(Ab, Lb.op, Gb, { corte: Bb && Bb.tipo === "corte", proj: Bb, niveis: Jb && Jb.niveis });
+return Lb.op;
+}
+function cb(Ab, Bb, Cb, Db) {
+var Eb = P(Ab, Cb, Db);
+return Eb ? Ca(Ab, Eb, Bb) : null;
+}
+function db(Ab, Bb) { var Cb = Aa(Ab), Db = Cb.p(Bb); return { x: j(Db[0]), y: j(Db[1]) }; }
+function eb(Ab, Bb, Cb, Db, Eb, Fb) {
+var Gb = null;
+Ab.forEach(function (Hb) {
+if (!Hb.orto) return;
+var Ib = Bb === "x" ? Hb.minx : Hb.minz, Jb = Bb === "x" ? Hb.maxx : Hb.maxz, Kb = Bb === "x" ? Hb.minz : Hb.minx, Lb = Bb === "x" ? Hb.maxz : Hb.maxx;
+var Mb = Math.min(Math.abs(Ib - Cb), Math.abs(Jb - Cb)); if (Mb > Fb) return;
+var Nb = Db >= Kb - 0.05 && Db <= Lb + 0.05; if (Eb && !Nb) return;
+var Ob = Math.max(Kb, Math.min(Lb, Db)), Pb = Math.abs(Ob - Db);
+if (!Gb || Mb < Gb.d - 1e-6 || (Math.abs(Mb - Gb.d) <= 1e-6 && Pb < Gb.dd)) {
+var Qb = Math.abs(Ib - Cb) <= Math.abs(Jb - Cb) ? Ib : Jb;
+Gb = { p: Hb, d: Mb, dd: Pb, P: Bb === "x" ? [Qb, Ob] : [Ob, Qb] };
+}
+});
+return Gb;
+}
+function fb(Ab, Bb, Cb, Db) {
+Db = Db || {};
+var Eb = e(), Fb = b("BimPlanta", "./bimplanta.js");
+if (!Eb) return { ok: false, motivo: "A anotação 2D não carregou." };
+if (!Fb) return { ok: false, motivo: "O motor da planta (js/bimplanta.js) não carregou." };
+if (!Cb || Cb.tipo !== "planta") return { ok: false, motivo: "Esta vista não é uma planta." };
+var Gb = Va(Db), Hb = Gb.planta;
+if (!Hb.ligado) return { ok: false, motivo: "As cotas automáticas de planta estão desligadas nas regras." };
+var Ib = g(+Db.yCorte) ? +Db.yCorte : f(Db.nivelY, 0) + Hb.alturaCorte;
+var Jb = $a(Ab), Kb = Jb.lista.filter(function (ac) { return ac.orto && ac.base < Ib && ac.topo > Ib; });
+var Lb = ab(Ab, Db).filter(function (ac) { return !(g(ac.base) && g(ac.topo)) || (ac.base - 0.01 <= Ib && Ib <= ac.topo + 0.01); });
+var Mb = Lb.filter(function (ac) { return !ac.externo; });
+var Nb = 0, Ob = Kb;
+if (Mb.length) { var Pb = Fb.paredesDaEdificacao(Kb, Mb, Hb.distEdificacao); Ob = Pb.paredes; Nb = Pb.fora; }
+var Qb = Za(Ab, Bb), Rb = Qb.ops.slice(), Sb = Db.novoId || ya("n7a"), Tb = Aa(Cb);
+var Ub = { ext: 0, int: 0 }, Vb = 0, Wb = [];
+if (!Ob.length) Wb.push("sem parede cortada a " + Z(Ib, 2) + " m");
+var Xb = Fb.ladosPlanta(Ob);
+function Yb(ac, bc, cc, dc) {
+var ec = eb(Ob, ac, bc, cc, dc, 0.03);
+if (ec) { var fc = ac === "x" ? [ec.P[0], Ib, ec.P[1]] : [ec.P[0], Ib, ec.P[1]]; var gc = cb(Ab, Cb, ec.p.id, fc); if (gc) return gc; }
+Vb++;
+return db(Cb, ac === "x" ? [bc, Ib, cc] : [cc, Ib, bc]);
+}
+if (Hb.externas.ligado && Ob.length) {
+["topo", "base", "esq", "dir"].forEach(function (ac) {
+var bc = Xb[ac]; if (!bc) return;
+var cc = ac === "topo" || ac === "base", dc = Xb.faces[ac], ec = (ac === "topo" || ac === "esq") ? -1 : 1;
+var fc = sb(bc.ticks, Db), gc = (fc[0] + fc[fc.length - 1]) / 2;
+var hc = fc.map(function (jc) { return cc ? Yb("x", jc, dc, false) : Yb("z", jc, dc, false); });
+function ic(jc, kc, lc) {
+var mc = cc ? [gc, dc + ec * kc] : [dc + ec * kc, gc];
+var nc = bb(Ab, Cb, Bb, Sb, jc, cc ? "h" : "v", mc, lc, Gb, Db); if (nc) { Rb.push(nc); Ub.ext++; }
+}
+if (hc.length >= 3) { if (Gb.cadeia.parciais !== false) ic(hc, Hb.externas.afast, "arq-ext"); if (Gb.cadeia.totais !== false) ic([hc[0], hc[hc.length - 1]], Hb.externas.afastTotal, "arq-ext-total"); }
+else if (Gb.cadeia.parciais !== false || Gb.cadeia.totais !== false) ic(hc, Hb.externas.afast, Ya(Gb));
+});
+}
+var Zb = { pulados: 0, semLugar: 0 };
+var _b = Hb.internas.areasExternas === false ? Mb : Lb;
+if (Hb.internas.ligado && _b.length) {
+var $b = Fb.cotasInternas(_b, { obstaculos: h(Db.obstaculos).concat(h(Db.geometria)), margem: Hb.internas.margem, minVao: Hb.internas.minVao });
+Zb.pulados = $b.pulados; Zb.semLugar = $b.semLugar;
+$b.cotas.forEach(function (ac) {
+if ((ac.tipo === "larg" && Hb.internas.larg === false) || (ac.tipo === "prof" && Hb.internas.prof === false)) return;
+var bc = ac.tipo === "larg", cc = bc ? "x" : "z";
+var dc = [Yb(cc, ac.a, ac.fixo, true), Yb(cc, ac.b, ac.fixo, true)];
+var ec = bc ? [(ac.a + ac.b) / 2, ac.fixo] : [ac.fixo, (ac.a + ac.b) / 2];
+var fc = bb(Ab, Cb, Bb, Sb, dc, bc ? "h" : "v", ec, "arq-int", Gb, Db); if (fc) { Rb.push(fc); Ub.int++; }
+});
+} else if (Hb.internas.ligado) Wb.push("sem ambientes delimitados: sem cota interna");
+if (!Rb.length) return { ok: false, motivo: "Nada a cotar nesta planta.", ops: [] };
+return { ok: true, ops: Rb, resumo: { tipo: "planta", apagadas: { auto: Qb.auto, manuais: Qb.manuais }, criadas: { ext: Ub.ext, int: Ub.int, niv: 0 },
+pulados: Zb.pulados + Zb.semLugar, soltas: Vb, foraEdificacao: Nb, diagonais: Jb.diag, declarado: Wb } };
+}
+function gb(Ab, Bb, Cb) {
+var Db = Cb[0] - Bb[0], Eb = Cb[1] - Bb[1], Fb = Math.sqrt(Db * Db + Eb * Eb); if (!(Fb > 1e-9)) return [];
+var Gb = [Db / Fb, Eb / Fb], Hb = [Gb[1], -Gb[0]], Ib = [], Jb, Kb = Ab.length;
+function Lb(Ub) { return (Ub.x - Bb[0]) * Hb[0] + (Ub.z - Bb[1]) * Hb[1] - 1e-7; }
+for (Jb = 0; Jb < Kb; Jb++) {
+var Mb = Ab[Jb], Nb = Ab[(Jb + 1) % Kb], Ob = Lb(Mb), Pb = Lb(Nb);
+if ((Ob > 0) !== (Pb > 0)) { var Qb = Ob / (Ob - Pb); Ib.push(((Mb.x + (Nb.x - Mb.x) * Qb) - Bb[0]) * Gb[0] + ((Mb.z + (Nb.z - Mb.z) * Qb) - Bb[1]) * Gb[1]); }
+}
+Ib.sort(function (Ub, Vb) { return Ub - Vb; });
+var Rb = [];
+for (Jb = 0; Jb + 1 < Ib.length; Jb += 2) { var Sb = Math.max(0, Ib[Jb]), Tb = Math.min(Fb, Ib[Jb + 1]); if (Tb - Sb > 1e-3) Rb.push([Sb, Tb]); }
+return Rb;
+}
+function hb(Ab, Bb) {
+var Cb = Ab.slice().sort(function (Eb, Fb) { return Eb - Fb; }), Db = [];
+Cb.forEach(function (Eb) { if (!Db.length || Eb - Db[Db.length - 1] > Bb) Db.push(Eb); });
+return Db;
+}
+function ib(Ab, Bb) { for (var Cb = 0; Cb < Ab.length; Cb++) if (Math.abs(Ab[Cb].y - Bb) < 0.015) return Ab[Cb]; return null; }
+function jb(Ab, Bb, Cb) { var Db = ib(Ab, Cb); return Db ? { r: "nivelc", nivel: Db.id, x: j(Bb), y: j(-Db.y) } : { x: j(Bb), y: j(-Cb) }; }
+function kb(Ab, Bb) { if (Ab.length !== Bb.length) return false; for (var Cb = 0; Cb < Ab.length; Cb++) if (Math.abs(Ab[Cb] - Bb[Cb]) > 0.02) return false; return true; }
+function lb(Ab, Bb, Cb, Db, Eb, Fb) {
+var Gb = Aa(Bb), Hb = [Gb.ax, Gb.az], Ib = [Bb.bx, Bb.bz], Jb = Math.sqrt(Math.pow(Ib[0] - Hb[0], 2) + Math.pow(Ib[1] - Hb[1], 2)) || 1;
+var Kb = [(Ib[0] - Hb[0]) / Jb, (Ib[1] - Hb[1]) / Jb];
+var Lb = [-Gb.nz, Gb.nx], Mb = (Lb[0] * Kb[0] + Lb[1] * Kb[1]) >= 0 ? 1 : -1, Nb = Mb > 0 ? 0 : -Jb, Ob = Mb > 0 ? Jb : 0;
+function Pb(Zb) { return Mb > 0 ? Zb : [-Zb[1], -Zb[0]]; }
+var Qb = { paredes: [], lajes: [], cobs: [], vaos: [], diag: 0, A: Hb, d: Lb, n: [Gb.nx, Gb.nz], L: Jb, sg: Mb, lo: Nb, hi: Ob };
+function Rb(Zb) { return (Zb.x - Hb[0]) * Gb.nx + (Zb.z - Hb[1]) * Gb.nz; }
+function Sb(Zb) { return (Zb.x - Hb[0]) * Lb[0] + (Zb.z - Hb[1]) * Lb[1]; }
+var Tb = $a(Ab); Qb.diag = Tb.diag;
+var Ub = b("BimPlanta", "./bimplanta.js"), Vb = Tb.lista.filter(function (Zb) { return Zb.orto; });
+Qb.foraEdificacao = 0;
+if (Ub && h(Fb).length) { var Wb = Ub.paredesDaEdificacao(Vb, Fb, Db.planta.distEdificacao); Vb = Wb.paredes; Qb.foraEdificacao = Wb.fora; }
+Vb.forEach(function (Zb) {
+if (!Zb.orto) return;
+if (!Cb) {
+gb(Zb.pts, Hb, Ib).map(Pb).forEach(function (bc) { Qb.paredes.push({ id: Zb.id, s0: bc[0], s1: bc[1], base: Zb.base, topo: Zb.topo, p: Zb }); });
+} else {
+var _b = Zb.pts.map(Sb), $b = Zb.pts.map(Rb), ac = { x: (Zb.minx + Zb.maxx) / 2, z: (Zb.minz + Zb.maxz) / 2 };
+if (!Gb.visivel([ac.x, 0, ac.z])) return;
+Qb.paredes.push({ id: Zb.id, s0: Math.max(Nb, Math.min.apply(null, _b)), s1: Math.min(Ob, Math.max.apply(null, _b)), base: Zb.base, topo: Zb.topo, prof: Math.min.apply(null, $b), p: Zb });
+}
+});
+if (Cb && Qb.paredes.length) {
+var Xb = Math.min.apply(null, Qb.paredes.map(function (Zb) { return Zb.prof; }));
+Qb.paredes = Qb.paredes.filter(function (Zb) { return Zb.prof <= Xb + Db.fachada.faixaFrente && Zb.s1 - Zb.s0 > 1e-3; });
+}
+var Yb = null;
+h(Eb).forEach(function (Zb) { if (Yb == null && Qb.paredes.some(function (_b) { return _b.base <= Zb.y + 0.05 && _b.topo > Zb.y + 0.2; })) Yb = Zb.y; });
+if (Yb == null && Qb.paredes.length) Yb = Math.min.apply(null, Qb.paredes.map(function (Zb) { return Zb.base; }));
+Qb.pisoMin = Yb;
+if (Yb != null) {
+Qb.paredes = Qb.paredes.filter(function (Zb) { return Zb.topo > Yb + 0.05; }).map(function (Zb) { var _b = {}; Object.keys(Zb).forEach(function ($b) { _b[$b] = Zb[$b]; }); if (_b.base < Yb) _b.base = Yb; return _b; });
+}
+h(Ab && Ab.caixas).forEach(function (Zb) {
+if (!Zb || Zb.tipo !== "laje") return;
+var _b = f(Zb.altura, 0); if (!(_b > 0)) return;
+var $b = Array.isArray(Zb.contorno) && Zb.contorno.length >= 3 ? Zb.contorno.map(function (dc) { return { x: f(dc.x, 0), z: f(dc.z, 0) }; }) : (f(Zb.comprimento, 0) > 0 && f(Zb.espessura, 0) > 0 ? _a(Zb) : null);
+if (!$b) return;
+var ac = Cb ? ($b.some(function (dc) { return Gb.visivel([dc.x, 0, dc.z]); }) ? [[Math.max(Nb, Math.min.apply(null, $b.map(Sb))), Math.min(Ob, Math.max.apply(null, $b.map(Sb)))]] : []) : gb($b, Hb, Ib).map(Pb);
+var bc = f(Zb.cy, 0) - _b / 2, cc = f(Zb.cy, 0) + _b / 2;
+if (Yb != null && cc <= Yb + 0.02) return;
+ac.forEach(function (dc) { Qb.lajes.push({ id: String(Zb.id), s0: dc[0], s1: dc[1], yb: Yb != null ? Math.max(bc, Yb) : bc, yt: cc }); });
+});
+h(Ab && Ab.coberturas).forEach(function (Zb) {
+if (!Zb || Zb.id == null || !g(+Zb.x0) || !g(+Zb.z0) || !g(+Zb.x1) || !g(+Zb.z1)) return;
+var _b = g(+Zb.cumeeira) ? +Zb.cumeeira : (g(+Zb.base) ? +Zb.base : null); if (_b == null) return;
+var $b = [{ x: +Zb.x0, z: +Zb.z0 }, { x: +Zb.x1, z: +Zb.z0 }, { x: +Zb.x1, z: +Zb.z1 }, { x: +Zb.x0, z: +Zb.z1 }];
+var ac = Cb ? ($b.some(function (bc) { return Gb.visivel([bc.x, 0, bc.z]); }) ? [[Math.max(Nb, Math.min.apply(null, $b.map(Sb))), Math.min(Ob, Math.max.apply(null, $b.map(Sb)))]] : []) : gb($b, Hb, Ib).map(Pb);
+ac.forEach(function (bc) { Qb.cobs.push({ id: String(Zb.id), s0: bc[0], s1: bc[1], base: g(+Zb.base) ? +Zb.base : _b, topo: _b }); });
+});
+h(Ab && Ab.familias).forEach(function (Zb) {
+if (!Zb || !Zb.host) return;
+var _b = A({ k: "familia", o: Zb }); if (!_b || !_b.vao) return;
+var $b = Qb.paredes.filter(function (jc) { return jc.id === String(Zb.host.id); }); if (!$b.length) return;
+var ac = { x: _b.vao.c0[0], z: _b.vao.c0[2] }, bc = { x: _b.vao.c1[0], z: _b.vao.c1[2] };
+if (Cb) {
+var cc = Sb(ac), dc = Sb(bc);
+Qb.vaos.push({ id: String(Zb.id), s0: Math.min(cc, dc), s1: Math.max(cc, dc), y0: _b.vao.y0, y1: _b.vao.y1, host: $b[0] });
+} else {
+var ec = (Ib[0] - Hb[0]) * (bc.z - ac.z) - (Ib[1] - Hb[1]) * (bc.x - ac.x); if (Math.abs(ec) < 1e-9) return;
+var fc = ((ac.x - Hb[0]) * (bc.z - ac.z) - (ac.z - Hb[1]) * (bc.x - ac.x)) / ec, gc = ((ac.x - Hb[0]) * (Ib[1] - Hb[1]) - (ac.z - Hb[1]) * (Ib[0] - Hb[0])) / ec;
+if (gc < 0 || gc > 1 || fc < 0 || fc > 1) return;
+var hc = Mb * fc * Jb, ic = $b.filter(function (jc) { return hc >= jc.s0 - 0.02 && hc <= jc.s1 + 0.02; })[0]; if (!ic) return;
+Qb.vaos.push({ id: String(Zb.id), s0: ic.s0, s1: ic.s1, y0: _b.vao.y0, y1: _b.vao.y1, host: ic });
+}
+});
+return Qb;
+}
+function mb(Ab, Bb, Cb, Db, Eb, Fb) {
+if (!Fb) return Bb[0];
+var Gb = null;
+Bb.forEach(function (Hb) {
+var Ib = Ab.sobreposicao(-Db, -Cb, "x", Hb, Eb);
+if (!Gb || Ib < Gb.so - 1e-6) Gb = { c: Hb, so: Ib };
+});
+return Gb ? Gb.c : Bb[0];
+}
+function nb(Ab, Bb, Cb) {
+var Db = e(), Eb = h(Cb && Cb.obstaculos).slice();
+h(Db && Db.itensDaVista ? Db.itensDaVista(Ab, Bb) : []).forEach(function (Fb) {
+if (!Fb || (Fb.tipo !== "texto" && Fb.tipo !== "notaChave") || !g(+Fb.x) || !g(+Fb.y)) return;
+var Gb = Math.max(0.6, 0.11 * l(Fb.texto).length);
+Eb.push({ minx: +Fb.x - Gb / 2, maxx: +Fb.x + Gb / 2, minz: +Fb.y - 0.3, maxz: +Fb.y + 0.05 });
+});
+return Eb;
+}
+function ob(Ab, Bb, Cb, Db, Eb, Fb, Gb) {
+if (!Fb || !h(Eb).length) return Bb;
+var Hb = { y: Bb, so: Infinity }, Ib = Math.max(0.03, qb(1.5, Gb));
+for (var Jb = 0; Jb <= 30; Jb++) {
+var Kb = Bb + Jb * Ib, Lb = Ab.sobreposicao(Cb, Db, "z", Kb, Eb);
+if (Lb < Hb.so - 1e-6) Hb = { y: Kb, so: Lb };
+if (Lb <= 0.02) break;
+}
+return Hb.y;
+}
+function pb(Ab, Bb, Cb, Db, Eb, Fb, Gb, Hb) {
+if (!Hb || !h(Gb).length) return Bb + Cb * Db;
+var Ib = []; for (var Jb = 0; Jb <= 14; Jb++) Ib.push(Bb + Cb * (Db + Jb * 0.12));
+return mb(Ab, Ib, Eb, Fb, Gb, true);
+}
+function qb(Ab, Bb) { return f(Ab, 0) * f(Bb && Bb.escala, 50) / 1000; }
+function rb(Ab, Bb) {
+var Cb = Math.max(0.01, qb(2.6, Bb)), Db = Ab.length, Eb = Db ? [0] : [];
+for (var Fb = 1; Fb < Db; Fb++) {
+var Gb = Ab[Fb] - Ab[Eb[Eb.length - 1]];
+if (Gb >= Cb || Fb === Db - 1) { if (Gb < Cb && Eb.length > 1) Eb.pop(); Eb.push(Fb); }
+}
+return Eb;
+}
+function sb(Ab, Bb) { return rb(Ab, Bb).map(function (Cb) { return Ab[Cb]; }); }
+function tb(Ab, Bb, Cb) { var Db = rb(Ab, Cb); return { vals: Db.map(function (Eb) { return Ab[Eb]; }), refs: Db.map(function (Eb) { return Bb[Eb]; }) }; }
+function ub(Ab, Bb) { return { tipo: Ab, apagadas: { auto: Bb.auto, manuais: Bb.manuais }, criadas: { ext: 0, int: 0, niv: 0 }, pulados: 0, declarado: [] }; }
+function vb(Ab, Bb, Cb, Db) {
+Db = Db || {};
+var Eb = e(), Fb = b("BimPlanta", "./bimplanta.js");
+if (!Eb || !Fb) return { ok: false, motivo: "O motor de cotas não carregou." };
+if (!Cb || Cb.tipo !== "corte") return { ok: false, motivo: "Esta vista não é um corte." };
+var Gb = Va(Db), Hb = Gb.corte, Ib = Gb.livre.ligado !== false;
+if (!Hb.ligado) return { ok: false, motivo: "As cotas automáticas de corte estão desligadas nas regras." };
+var Jb = Za(Ab, Bb), Kb = Jb.ops.slice(), Lb = Db.novoId || ya("n7k"), Mb = ub("corte", Jb), Nb = Mb.declarado;
+var Ob = J(Db), Pb = ab(Ab, Db).filter(function (pc) { return !pc.externo; }), Qb = lb(Ab, Cb, false, Gb, Ob, Pb), Rb = Aa(Cb);
+if (!Qb.paredes.length) {
+if (!Kb.length) return { ok: false, motivo: "O corte não atravessa parede.", ops: [] };
+Nb.push("o corte não atravessa parede: só as cotas antigas saíram"); return { ok: true, ops: Kb, resumo: Mb };
+}
+var Sb = Math.min.apply(null, Qb.paredes.map(function (pc) { return pc.s0; })), Tb = Math.max.apply(null, Qb.paredes.map(function (pc) { return pc.s1; }));
+var Ub = Math.max.apply(null, Qb.paredes.map(function (pc) { return pc.topo; }));
+Qb.lajes.forEach(function (pc) { if (pc.yt > Ub) Ub = pc.yt; }); Qb.cobs.forEach(function (pc) { if (pc.topo > Ub) Ub = pc.topo; });
+var Vb = [];
+function Wb(pc, qc, rc, sc) { Vb.push({ minx: pc, maxx: qc, minz: -sc, maxz: -rc }); }
+Qb.vaos.forEach(function (pc) { Wb(pc.s0, pc.s1, pc.y0, pc.y1); });
+nb(Ab, Bb, Db).forEach(function (pc) { Vb.push(pc); });
+h(Db.geometria).forEach(function (pc) { Vb.push(pc); });
+var Xb = Ob.filter(function (pc) { return Qb.paredes.some(function (qc) { return qc.base <= pc.y + 0.05 && qc.topo > pc.y + 0.2; }); });
+function Yb(pc, qc, rc) { return rc === "esq" ? pc <= Sb + 0.6 : qc >= Tb - 0.6; }
+if (Hb.niveis.ligado) {
+if (!Ob.length) Nb.push("sem níveis no projeto: sem símbolo de nível");
+var Zb = Sb - Hb.niveis.afast;
+Xb.forEach(function (pc) {
+var qc = Eb.opCota({ id: Lb(), vista: Bb, cota: "elevacao", refs: [{ r: "nivelc", nivel: pc.id, x: j(Zb), y: j(-pc.y) }], lx: j(Zb + 0.25), ly: j(-pc.y - 0.45), prefixo: pc.nome + " ", tipoCota: "elevacao", auto: "arq-niv" });
+if (qc.ok) { Kb.push(qc.op); Mb.criadas.niv++; }
+});
+}
+if (Hb.cadeiaVertical.ligado) {
+var _b = function (pc) {
+var qc = Qb.paredes.filter(function (sc) { return pc === "esq" ? sc.s0 <= Sb + 0.05 : sc.s1 >= Tb - 0.05; });
+var rc = [];
+Xb.forEach(function (sc) { if (qc.some(function (tc) { return tc.base <= sc.y + 0.05 && tc.topo > sc.y + 0.2; })) rc.push(sc.y); });
+Qb.lajes.forEach(function (sc) { if (Yb(sc.s0, sc.s1, pc)) { rc.push(sc.yb, sc.yt); } });
+rc.push(Math.max.apply(null, qc.map(function (sc) { return sc.topo; })));
+Qb.cobs.forEach(function (sc) { if (Yb(sc.s0, sc.s1, pc)) rc.push(sc.base, sc.topo); });
+return hb(rc, 0.02);
+};
+var $b = { esq: _b("esq"), dir: _b("dir") }, ac = kb($b.esq, $b.dir) ? ["esq"] : ["esq", "dir"];
+ac.forEach(function (pc) {
+var qc = sb($b[pc], Db), rc = pc === "esq" ? -1 : 1, sc = pc === "esq" ? Sb : Tb;
+if (qc.length < 2) { Nb.push("lado " + (pc === "esq" ? "esquerdo" : "direito") + ": sem altura suficiente para a cadeia vertical"); return; }
+var tc = qc.map(function (Ac) { return jb(Ob, sc, Ac); }), uc = (qc[0] + qc[qc.length - 1]) / 2;
+var vc = pb(Fb, sc, rc, Hb.cadeiaVertical.afast, qc[0], qc[qc.length - 1], Vb, Ib), wc = Hb.cadeiaVertical.afastTotal - Hb.cadeiaVertical.afast;
+if (qc.length >= 3) {
+if (Gb.cadeia.parciais !== false) { var xc = bb(Ab, Cb, Bb, Lb, tc, "v", [vc, -uc], "arq-ext", Gb, Db); if (xc) { Kb.push(xc); Mb.criadas.ext++; } }
+if (Gb.cadeia.totais !== false) { var yc = bb(Ab, Cb, Bb, Lb, [tc[0], tc[tc.length - 1]], "v", [vc + rc * wc, -uc], "arq-ext-total", Gb, Db); if (yc) { Kb.push(yc); Mb.criadas.ext++; } }
+} else if (Gb.cadeia.parciais !== false || Gb.cadeia.totais !== false) { var zc = bb(Ab, Cb, Bb, Lb, tc, "v", [vc, -uc], Ya(Gb), Gb, Db); if (zc) { Kb.push(zc); Mb.criadas.ext++; } }
+});
+if (!Qb.lajes.length && !Qb.cobs.length) Nb.push("o corte não corta laje nem cobertura: a cadeia vertical tem só piso e topo de parede");
+}
+if (Hb.cadeiaHorizontal.ligado) {
+var bc = -Qb.pisoMin + qb(Hb.cadeiaHorizontal.afastMm, Db), cc = -Qb.pisoMin + qb(Hb.cadeiaHorizontal.afastTotalMm, Db), dc = null, ec = null;
+var fc = h(Ab && Ab.eixos).map(function (pc) { var qc = Rb.eixo(pc); return qc == null ? null : { e: pc, x: qc }; }).filter(Boolean).sort(function (pc, qc) { return pc.x - qc.x; });
+if (fc.length >= 2 && Hb.cadeiaHorizontal.eixos !== false) { ec = fc.map(function (pc) { return pc.x; }); dc = fc.map(function (pc) { return { el: pc.e.id, r: "p3", k: "eixo", x: j(pc.x), y: j(-Qb.pisoMin) }; }); }
+else {
+ec = Fb._weld(Qb.paredes.reduce(function (pc, qc) { pc.push(qc.s0, qc.s1); return pc; }, []), 0.012);
+dc = ec.map(function (pc) {
+var qc = Qb.paredes.filter(function (uc) { return Math.abs(uc.s0 - pc) < 0.03 || Math.abs(uc.s1 - pc) < 0.03; })[0], rc = qc ? (qc.base + qc.topo) / 2 : 0;
+var sc = [Qb.A[0] + Qb.d[0] * pc, rc, Qb.A[1] + Qb.d[1] * pc], tc = qc ? cb(Ab, Cb, qc.id, sc) : null;
+return tc || { x: j(pc), y: j(-rc) };
+});
+}
+var gc = tb(ec, dc, Db); ec = gc.vals; dc = gc.refs;
+if (ec.length >= 2) {
+var hc = (ec[0] + ec[ec.length - 1]) / 2, ic = cc - bc;
+bc = ob(Fb, bc, ec[0], ec[ec.length - 1], Vb, Ib, Db); cc = bc + ic;
+if (ec.length >= 3) {
+if (Gb.cadeia.parciais !== false) { var jc = bb(Ab, Cb, Bb, Lb, dc, "h", [hc, bc], "arq-ext", Gb, Db); if (jc) { Kb.push(jc); Mb.criadas.ext++; } }
+if (Gb.cadeia.totais !== false) { var kc = bb(Ab, Cb, Bb, Lb, [dc[0], dc[dc.length - 1]], "h", [hc, cc], "arq-ext-total", Gb, Db); if (kc) { Kb.push(kc); Mb.criadas.ext++; } }
+} else if (Gb.cadeia.parciais !== false || Gb.cadeia.totais !== false) { var lc = bb(Ab, Cb, Bb, Lb, dc, "h", [hc, bc], Ya(Gb), Gb, Db); if (lc) { Kb.push(lc); Mb.criadas.ext++; } }
+}
+}
+var mc = [];
+Pb.forEach(function (pc) {
+if (!pc || !pc.pts || pc.pts.length < 3) return;
+gb(pc.pts.map(function (qc) { return { x: qc.x, z: qc.z }; }), Qb.A, [Cb.bx, Cb.bz]).map(function (qc) { return Qb.sg > 0 ? qc : [-qc[1], -qc[0]]; }).forEach(function (qc) { mc.push({ a: pc, s0: qc[0], s1: qc[1] }); });
+});
+function nc(pc, qc) {
+var rc = null;
+Qb.lajes.forEach(function (sc) { if (pc >= sc.s0 - 0.02 && pc <= sc.s1 + 0.02 && sc.yb >= qc - 0.01 && (!rc || sc.yb < rc.yb)) rc = sc; });
+return rc;
+}
+if (Hb.esquadrias.ligado) {
+var oc = {};
+Qb.vaos.forEach(function (pc) {
+var qc = pc.host, rc = qc.id + ":" + Math.round(qc.s0 * 100); if (oc[rc]) return; oc[rc] = 1;
+var sc = nc((qc.s0 + qc.s1) / 2, pc.y1), tc = sc ? sc.yb : qc.topo;
+var uc = sb(hb([qc.base, pc.y0, pc.y1, tc], 0.02), Db); if (uc.length < 3) { Nb.push("vão " + pc.id + ": sem altura para peitoril, vão e verga"); return; }
+var vc = mc.filter(function (Dc) { return Math.abs(Dc.s1 - qc.s0) < 0.05 || Math.abs(Dc.s0 - qc.s1) < 0.05; })[0];
+var wc = vc ? Math.abs(vc.s1 - qc.s0) < 0.05 : ((qc.s0 + qc.s1) / 2) > (Sb + Tb) / 2;
+var xc = wc ? -1 : 1, yc = wc ? qc.s0 : qc.s1, zc = [];
+for (var Ac = 0; Ac < 8; Ac++) zc.push(yc + xc * (Hb.esquadrias.afast + Ac * 0.1));
+var Bc = mb(Fb, zc, uc[0], uc[uc.length - 1], Vb, Ib);
+var Cc = bb(Ab, Cb, Bb, Lb, uc.map(function (Dc) { return jb(Ob, yc, Dc); }), "v", [Bc, -(uc[0] + uc[uc.length - 1]) / 2], "arq-int", Gb, Db);
+if (Cc) { Kb.push(Cc); Mb.criadas.int++; Wb(Bc - 0.3, Bc + 0.1, uc[0], uc[uc.length - 1]); }
+});
+}
+if (Hb.peDireito.ligado) {
+if (!mc.length) Nb.push("sem ambientes no corte: sem pé-direito");
+mc.forEach(function (pc) {
+var qc = pc.a.nome || "ambiente", rc = (pc.s0 + pc.s1) / 2, sc = g(+pc.a.base) ? +pc.a.base : null;
+if (sc == null) { var tc = Xb.filter(function (Ec) { return Ec.y <= (g(+pc.a.topo) ? +pc.a.topo : 1e9); }).pop(); sc = tc ? tc.y : null; }
+if (sc == null) { Nb.push(qc + ": sem piso conhecido para o pé-direito"); return; }
+var uc = null;
+Qb.lajes.forEach(function (Ec) { if (rc >= Ec.s0 - 0.02 && rc <= Ec.s1 + 0.02 && Ec.yb >= sc + Hb.peDireito.minAltura && (!uc || Ec.yb < uc.yb)) uc = Ec; });
+if (!uc) { Nb.push(qc + ": sem laje nem forro acima no corte, pé-direito não cotado"); return; }
+var vc = pc.s0 + Hb.peDireito.folga, wc = pc.s1 - Hb.peDireito.folga;
+if (wc < vc) { Nb.push(qc + ": ambiente estreito demais para a cota de pé-direito"); return; }
+var xc = [], yc = (vc + wc) / 2;
+for (var zc = 0; zc <= Math.ceil((wc - vc) / 0.1); zc++) { var Ac = yc + zc * 0.1, Bc = yc - zc * 0.1; if (Ac <= wc + 1e-9) xc.push(Ac); if (zc && Bc >= vc - 1e-9) xc.push(Bc); }
+var Cc = mb(Fb, xc, sc, uc.yb, Vb, Ib);
+var Dc = bb(Ab, Cb, Bb, Lb, [jb(Ob, Cc, sc), jb(Ob, Cc, uc.yb)], "v", [Cc, -(sc + uc.yb) / 2], "arq-int", Gb, Db);
+if (Dc) { Kb.push(Dc); Mb.criadas.int++; Wb(Cc - 0.3, Cc + 0.1, sc, uc.yb); }
+});
+}
+Mb.diagonais = Qb.diag; Mb.foraEdificacao = Qb.foraEdificacao;
+return { ok: true, ops: Kb, resumo: Mb };
+}
+function wb(Ab, Bb, Cb, Db) {
+Db = Db || {};
+var Eb = e(), Fb = b("BimPlanta", "./bimplanta.js");
+if (!Eb || !Fb) return { ok: false, motivo: "O motor de cotas não carregou." };
+if (!Cb || Cb.tipo !== "corte") return { ok: false, motivo: "Esta vista não é uma fachada." };
+var Gb = Va(Db), Hb = Gb.fachada;
+if (!Hb.ligado) return { ok: false, motivo: "As cotas automáticas de fachada estão desligadas nas regras." };
+var Ib = Za(Ab, Bb), Jb = Ib.ops.slice(), Kb = Db.novoId || ya("n7f"), Lb = ub("fachada", Ib), Mb = Lb.declarado;
+var Nb = J(Db), Ob = ab(Ab, Db).filter(function (xc) { return !xc.externo; }), Pb = lb(Ab, Cb, true, Gb, Nb, Ob);
+if (!Pb.paredes.length) {
+if (!Jb.length) return { ok: false, motivo: "Não há parede à frente desta fachada.", ops: [] };
+Mb.push("sem parede à frente da fachada: só as cotas antigas saíram"); return { ok: true, ops: Jb, resumo: Lb };
+}
+var Qb = Math.min.apply(null, Pb.paredes.map(function (xc) { return xc.s0; })), Rb = Math.max.apply(null, Pb.paredes.map(function (xc) { return xc.s1; }));
+var Sb = nb(Ab, Bb, Db).concat(h(Db.geometria)), Tb = Gb.livre.ligado !== false;
+var Ub = Pb.pisoMin, Vb = Math.max.apply(null, Pb.paredes.map(function (xc) { return xc.topo; }));
+var Wb = null; Pb.cobs.forEach(function (xc) { if (xc.topo > Vb + 0.05 && (Wb == null || xc.topo > Wb)) Wb = xc.topo; });
+var Xb = Pb.vaos;
+var Yb = Nb.filter(function (xc) { return xc.y >= Ub - 0.01 && xc.y < Vb - 0.2; });
+if (Hb.niveis.ligado) {
+if (!Nb.length) Mb.push("sem níveis no projeto: sem símbolo de nível");
+var Zb = Qb - Hb.niveis.afast;
+Yb.forEach(function (xc) {
+var yc = Eb.opCota({ id: Kb(), vista: Bb, cota: "elevacao", refs: [{ r: "nivelc", nivel: xc.id, x: j(Zb), y: j(-xc.y) }], lx: j(Zb + 0.25), ly: j(-xc.y - 0.45), prefixo: xc.nome + " ", tipoCota: "elevacao", auto: "arq-niv" });
+if (yc.ok) { Jb.push(yc.op); Lb.criadas.niv++; }
+});
+}
+if (Hb.cadeiaVertical.ligado) {
+var _b = [Yb.length ? Yb[0].y : Ub, Vb];
+if (Wb != null) _b.push(Wb); else if (!Pb.cobs.length) Mb.push("a fachada não tem cobertura no modelo: sem cota de cumeeira");
+var $b = {};
+Xb.forEach(function (xc) { var yc = Math.round(xc.y0 * 100) + ":" + Math.round(xc.y1 * 100); if (!$b[yc]) $b[yc] = { y0: xc.y0, y1: xc.y1, larg: 0 }; $b[yc].larg += xc.s1 - xc.s0; });
+Object.keys($b).map(function (xc) { return $b[xc]; }).sort(function (xc, yc) { return yc.larg - xc.larg; }).slice(0, Hb.vaosPrincipais).forEach(function (xc) { _b.push(xc.y0, xc.y1); });
+var ac = sb(hb(_b, 0.02), Db);
+if (ac.length < 2) Mb.push("fachada sem altura para a cadeia vertical");
+else {
+var bc = ac.map(function (xc) { return jb(Nb, Qb, xc); }), cc = (ac[0] + ac[ac.length - 1]) / 2;
+var dc = pb(Fb, Qb, -1, Hb.cadeiaVertical.afast, ac[0], ac[ac.length - 1], Sb, Tb), ec = Hb.cadeiaVertical.afastTotal - Hb.cadeiaVertical.afast;
+if (ac.length >= 3) {
+if (Gb.cadeia.parciais !== false) { var fc = bb(Ab, Cb, Bb, Kb, bc, "v", [dc, -cc], "arq-ext", Gb, Db); if (fc) { Jb.push(fc); Lb.criadas.ext++; } }
+if (Gb.cadeia.totais !== false) { var gc = bb(Ab, Cb, Bb, Kb, [bc[0], bc[bc.length - 1]], "v", [dc - ec, -cc], "arq-ext-total", Gb, Db); if (gc) { Jb.push(gc); Lb.criadas.ext++; } }
+} else if (Gb.cadeia.parciais !== false || Gb.cadeia.totais !== false) { var hc = bb(Ab, Cb, Bb, Kb, bc, "v", [dc, -cc], Ya(Gb), Gb, Db); if (hc) { Jb.push(hc); Lb.criadas.ext++; } }
+}
+}
+if (Hb.largura.ligado) {
+var ic = -Pb.pisoMin;
+function refParede(xc) {
+var yc = Pb.paredes.filter(function (Cc) { return Math.abs(Cc.s0 - xc) < 0.03 || Math.abs(Cc.s1 - xc) < 0.03; })[0], zc = yc ? (yc.base + yc.topo) / 2 : 0;
+var Ac = [Pb.A[0] + Pb.d[0] * xc + Pb.n[0] * (yc ? yc.prof : 0), zc, Pb.A[1] + Pb.d[1] * xc + Pb.n[1] * (yc ? yc.prof : 0)], Bc = yc ? cb(Ab, Cb, yc.id, Ac) : null;
+return Bc || { x: j(xc), y: j(-zc) };
+}
+var jc = refParede(Qb), kc = refParede(Rb), lc = (Qb + Rb) / 2, mc = false;
+var nc = ob(Fb, ic + qb(Hb.largura.afastMm, Db), Qb, Rb, Sb, Tb, Db), oc = nc + qb(Hb.largura.afastTotalMm - Hb.largura.afastMm, Db);
+if (Hb.vaos && Xb.length) {
+var pc = Xb.slice().sort(function (xc, yc) { return xc.s0 - yc.s0; }), qc = Qb, rc = [jc], sc = 0;
+pc.forEach(function (xc) {
+if (xc.s0 < qc + 0.02) return;
+var yc = Q(Ab, xc.id, "vao0"), zc = Q(Ab, xc.id, "vao1"); if (!yc || !zc) return;
+rc.push(Ca(Ab, yc, Cb), Ca(Ab, zc, Cb)); qc = xc.s1; sc++;
+});
+if (sc) {
+rc.push(kc);
+rc = rc.filter(function (xc) { return xc && g(+xc.x); }).sort(function (xc, yc) { return xc.x - yc.x; });
+var tc = tb(rc.map(function (xc) { return +xc.x; }), rc, Db); rc = tc.refs;
+if (Gb.cadeia.parciais !== false) { var uc = bb(Ab, Cb, Bb, Kb, rc, "h", [lc, nc], "arq-ext", Gb, Db); if (uc) { Jb.push(uc); Lb.criadas.ext++; } }
+if (Gb.cadeia.totais !== false) { var vc = bb(Ab, Cb, Bb, Kb, [jc, kc], "h", [lc, oc], "arq-ext-total", Gb, Db); if (vc) { Jb.push(vc); Lb.criadas.ext++; mc = true; } }
+else mc = true;
+} else Mb.push("fachada: vãos sem abertura no modelo, só a largura total");
+}
+if (!mc && (Gb.cadeia.parciais !== false || Gb.cadeia.totais !== false)) { var wc = bb(Ab, Cb, Bb, Kb, [jc, kc], "h", [lc, nc], Ya(Gb), Gb, Db); if (wc) { Jb.push(wc); Lb.criadas.ext++; } }
+}
+Lb.diagonais = Pb.diag;
+return { ok: true, ops: Jb, resumo: Lb };
+}
+function xb(Ab, Bb) {
+var Cb = e();
+return h(Cb && Cb.itensDaVista ? Cb.itensDaVista(Ab, Bb) : []).some(function (Db) { return Db && Db.tipo === "cota" && /^arq/.test(l(Db.auto)); });
+}
+function yb(Ab, Bb, Cb, Db) {
+var Eb = (Db && Db.tipoVista) || (Cb && Cb.tipo === "planta" ? "planta" : "corte");
+if (Eb === "planta") return fb(Ab, Bb, Cb, Db);
+if (Eb === "fachada") return wb(Ab, Bb, Cb, Db);
+return vb(Ab, Bb, Cb, Db);
+}
+var zb = {
+REFS: L, ROT_REF: M, PADROES: X, TIPOS3: da, CLASSE: U,
+ehOp: function (Ab) { return !!ga[Ab]; },
+indice: x, acharPeca: y, geom: A, ehMetal: z,
+resolver: function (Ab, Bb, Cb) { return O(Ab, Bb, Cb); }, refDaFace: P, refPeca: Q,
+candidatos: R, snap: W, niveis: J,
+padraoDe: Y, formatoDe: aa, fmtComp: _, fmtNum: Z, fmtNivel: $, prefixoNivel: ca, textoValor: ba,
+medir: fa, opCota3d: sa, valida: ma, aplicarOp: oa, fim: pa, registrar: ra,
+estacao: ta, cadeias: wa, cotarSelecao: za, cotarSelecaoVista: Oa,
+projetor: Aa, resolverP7: Ba, refParaP7: Ca, candidatosVista: Da, maisPerto: Fa,
+fonteFamilias: function (Ab) { D = typeof Ab === "function" ? Ab : null; return true; }, aberturaDe: E, tracosVao: G,
+candidatosDesenho: Ga, encaixeDesenho: Ma, linhaDesenho: Na, refDoDesenho: Ja, refLinhaDesenho: Ka, desprojetar: Ha, noSeg: Ea,
+furacao: Pa, furacaoVista: Qa, cotarVista: Ra, cotarVista3d: Sa,
+REGRAS_COTA_ARQ: Ta, regrasArq: Va, limparRegras: function (Ab) { return Wa(Ab); }, cotarPlantaArq: fb, cotarCorteArq: vb, cotarFachadaArq: wb, cotarVistaArq: yb, vistaTemCotasArq: xb, podarCadeia: rb,
+itens: function (Ab) { return h(Ab && Ab.cotas3d); },
+item: function (Ab, Bb) { return h(Ab && Ab.cotas3d).filter(function (Cb) { return String(Cb.id) === String(Bb); })[0] || null; }
+};
+ra(d());
+a.BimCotas = zb;
+if (typeof module !== "undefined" && module.exports) module.exports = zb;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

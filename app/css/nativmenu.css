@@ -1,11 +1,4 @@
-/* =====================================================================
- * nativmenu.css — o NATIV Menu (js/nativmenuui.js): a faixa da tela
- * inicial, a janela dos módulos e o ambiente do módulo. Segue o tema do
- * botão da barra do BIM; o claro é o padrão. Tudo pendurado nos ids
- * #nativ-menu, #nativ-faixa e #nativ-ambiente: o id vence o css/visual.css
- * e o css/bim-fino.css sem repetir classe.
- * ===================================================================== */
-
+/*RA:2bf31c36490be0280d55e51d88cf0393:19ae73dd801cd0d01f95f8654c95304d*/
 #nativ-menu, #nativ-faixa {
   --nm-fundo: #f4f7fb; --nm-painel: #ffffff; --nm-lado: #eef3f9; --nm-linha: #d9e2ec; --nm-borda: #c3d0df;
   --nm-tx: #0a1d39; --nm-tx2: #44546a; --nm-hover: #eaf1f9; --nm-ativo: #dce9f9; --nm-foco: #1463c6;
@@ -16,8 +9,6 @@
   --nm-tx: #f3f7fc; --nm-tx2: #b6c8df; --nm-hover: #1b3b69; --nm-ativo: #17335c; --nm-foco: #7db8ff;
   --nm-ano: #ffd528; --nm-veu: rgba(2, 8, 18, .74);
 }
-
-/* ---- a faixa na tela inicial ---- */
 #nativ-faixa.nm-faixa { padding: 18px 20px; border-radius: 10px; background: var(--nm-painel); border: 1px solid var(--nm-borda); color: var(--nm-tx); }
 .bim-revit[data-rv-tema="escuro"] #nativ-faixa.nm-faixa { background: #0e2140; }
 #nativ-faixa .nm-faixa-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; }
@@ -32,8 +23,6 @@
 #nativ-faixa .nm-chip b { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
 #nativ-faixa .nm-chip span { font-size: 12px; color: var(--nm-tx2); }
 #nativ-faixa button:focus-visible { outline: 2px solid var(--nm-foco); outline-offset: 2px; }
-
-/* ---- a janela dos módulos ---- */
 #nativ-menu { position: fixed; inset: 0; z-index: 40; display: flex; align-items: stretch; justify-content: center; padding: 22px; box-sizing: border-box; background: var(--nm-veu); color: var(--nm-tx); color-scheme: light; text-align: left; }
 #nativ-menu[data-tema="escuro"] { color-scheme: dark; }
 #nativ-menu * { box-sizing: border-box; }
@@ -80,8 +69,6 @@
 #nativ-menu .nm-legenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; font-size: 12px; color: var(--nm-tx2); }
 #nativ-menu .nm-legenda i { display: inline-block; margin-right: 4px; }
 #nativ-menu button:focus-visible, #nativ-menu input:focus-visible { outline: 2px solid var(--nm-foco); outline-offset: 1px; }
-
-/* ---- o ambiente do módulo, ao lado do 3D: usa as cores do tema da casca ---- */
 #nativ-ambiente { position: absolute; z-index: 12; left: 10px; top: 10px; max-height: calc(100% - 20px); width: 252px; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; text-align: left; color: var(--rv-painel-tx, #0a1d39); background: var(--rv-painel-bg, #fff); border: 1px solid var(--rv-linha-forte, #c3d0df); border-top: 4px solid var(--nm-cor); border-radius: 9px; box-shadow: 0 8px 24px var(--rv-sombra, rgba(10, 29, 57, .16)); }
 #nativ-ambiente * { box-sizing: border-box; }
 #nativ-ambiente header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 11px; border-bottom: 1px solid var(--rv-linha, #d9e2ec); }
@@ -105,7 +92,6 @@
 #nativ-ambiente footer button:hover { background: var(--rv-hover, #eaf1f9); }
 #nativ-ambiente[data-na-fechado="1"] .na-corpo, #nativ-ambiente[data-na-fechado="1"] footer { display: none; }
 #nativ-ambiente button:focus-visible { outline: 2px solid var(--rv-foco, #1463c6); outline-offset: 1px; }
-
 @media (max-width: 720px) {
   #nativ-menu { padding: 0; }
   #nativ-menu .nm-janela { border: 0; border-radius: 0; }
@@ -121,10 +107,7 @@
   #nativ-faixa.nm-faixa { padding: 14px 12px; }
   #nativ-faixa .nm-abrir { width: 100%; }
   #nativ-faixa .nm-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  /* no celular o ambiente é uma folha embaixo, para o 3D continuar à vista */
-  /* 54px livra o botão flutuante "Ferramentas" (js/bim.js) */
   #nativ-ambiente { left: 6px; right: 6px; top: auto; bottom: 54px; width: auto; max-height: 72%; z-index: 60; }
-  /* a vista do celular é baixa: duas colunas e margens curtas para caberem mais ferramentas */
   #nativ-ambiente header { padding: 3px 6px 3px 10px; }
   #nativ-ambiente header span { display: none; }
   #nativ-ambiente .na-corpo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 2px; padding: 4px; }

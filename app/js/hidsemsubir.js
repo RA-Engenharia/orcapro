@@ -1,105 +1,76 @@
-/* =====================================================================
- * hidsemsubir.js — PRESSÃO BAIXA SEM SUBIR A CAIXA D'ÁGUA (29/12/2026, pedido 261). Motor PURO, ES5, Node-testável.
- *
- * O pedido do Rogério: "a única coisa que é pedir para confirmar só a altura da caixa d'água (...) se o usuário falar que não, ele vai achar uma outra
- * solução, mexer em conexões, aumentar o... ou ele vai colocar um pressurizador". Quem pergunta é o cartão do Traçar (js/hidkitui.js); aqui fica o "não":
- *   1. o tubo maior nos trechos que o próprio cálculo pode mudar (o que a pessoa desenhou e travou fica);
- *   2. o tubo maior também nos travados (opção "b" do js/hidpressao.js);
- *   3. o pressurizador do catálogo (opção "c"); 4. o conjunto predial (opção "d").
- * Vale a PRIMEIRA que atende, e atender é MEDIDO: a rede com a solução é calculada de novo e todo ponto tem de passar da mínima dele.
- *
- *   HidSemSubir.resolver({ ops (o lote da prévia), minimos: { famInst: { kpa, fonte } }, entrada: function (ops) → entrada do HidDimensionar })
- *     → { ok, modo: "atende"|"dn"|"dn_travado"|"pressurizador"|"conjunto", ops (o lote novo), mudancas: [{ id, de, para }], texto, custo, elementos, resultado, tentou: [{ modo, motivo }] }
- *
- * ⚠ A MÍNIMA É A DA PEÇA: a conferência do barrilete reprova pela pressão que o fabricante pede (chuveiro: 19,6 kPa) e o dimensionamento, sem saber dela, aprova pelos 10 kPa da
- *   norma. Sem passar `minimos` o "não" respondia "já atende" com o cartão ainda vermelho.
- * ⚠ O TUBO QUE CRESCEU LEVA `dnPressao: 1`: o cálculo seguinte (que olha a mínima da norma) devolveria o DN de antes e os documentos acusariam "DN diferente do calculado". A marca
- *   entra nos travados (js/hidkit.js).
- * Teste: node tools/test-hid-sem-subir.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(n, arq) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function copia(o) { return JSON.parse(JSON.stringify(o)); }
-  function f1(v) { return String(Math.round(v * 10) / 10).replace(".", ","); }   // hid:ok uma casa no texto
-  function afDe(r) { return r && r.sistemas && r.sistemas.agua_fria; }
-
-  function calcular(o, ops) {
-    var HD = dep("HidDimensionar", "./hiddimensionar.js"), en = o.entrada(ops); if (!HD || !en) return null;
-    en.opcoes = en.opcoes || {}; en.opcoes.pressaoMinimaPontos = o.minimos || {};
-    return HD.calcular(en);
-  }
-  /* todo ponto acima da mínima e nenhuma verificação de pressão da rede reprovada; ponto sem conta não vale como "atende" */
-  function falhas(r) {
-    var af = afDe(r); if (!af || !arr(af.pontos).length) return null;
-    var L = arr(af.pontos).filter(function (p) { return p.ok !== true; }).map(function (p) { return { id: String(p.famInst), p: num(p.pressaoDinamica_kpa, null), min: num(p.pressaoMinima_kpa, null) }; });
-    arr(af.verificacoes).forEach(function (v) { if (v.ok === false && /press/i.test(String(v.nome)) && !/no ponto/.test(String(v.nome))) L.push({ id: String(v.alvo), p: num(v.valor, null), min: num(v.limite, null), rede: true }); });
-    return L;
-  }
-  function achata(ops, f) { arr(ops).forEach(function (o) { if (!o) return; if (o.op === "lote") achata(o.ops, f); else f(o); }); }
-  /* o DN novo no lote: na op do tubo quando ele nasce aqui; no que já existe (ou nasceu de um registro que o partiu), por instAlterar */
-  function comDn(ops, mud) {
-    var out = copia(ops), por = {}, feitos = {}; mud.forEach(function (m) { por[String(m.id)] = m.para; });
-    var ult = {}; achata(out, function (o) { if (o.op === "trecho" && por[String(o.id)] != null) ult[String(o.id)] = o; });
-    Object.keys(ult).forEach(function (id) { ult[id].dn = por[id]; ult[id].dnPressao = 1; feitos[id] = 1; });
-    achata(out, function (o) { if (o.op === "instAlterar" && o.dn != null && por[String(o.id)] != null) { o.dn = por[String(o.id)]; o.dnPressao = 1; feitos[String(o.id)] = 1; } });
-    /* ⚠ o pedaço que o registro cria ("Xb") nasce com o DN da mãe: a mãe que cresceu levava junto um pedaço que o cálculo não mandou crescer; todos vão escritos */
-    mud.forEach(function (m) { if (!feitos[String(m.id)]) out.push({ op: "instAlterar", id: String(m.id), dn: m.para, dnPressao: 1 }); });
-    return out;
-  }
-  function maiores(r) {
-    var v = {}, L = [];
-    arr(afDe(r) && afDe(r).trechos).forEach(function (t) { if (t.tipo !== "tubo" || t.id == null || v[String(t.id)] || !(num(t.dn, 0) > num(t.dnModelo, 0))) return; v[String(t.id)] = 1; L.push({ id: String(t.id), de: num(t.dnModelo, 0), para: num(t.dn, 0) }); });
-    return L;
-  }
-  function pior(r) { return arr(afDe(r) && afDe(r).pontos).reduce(function (m, p) { var s = num(p.pressaoDinamica_kpa, 0) - num(p.pressaoMinima_kpa, 0); return !m || s < m.s ? { s: s, id: String(p.famInst), p: num(p.pressaoDinamica_kpa, 0), min: num(p.pressaoMinima_kpa, 0) } : m; }, null); }
-  function comoFicou(r, nomes) { var q = pior(r); return q ? " O ponto mais fraco (" + (nomes && nomes[q.id] || q.id) + ") fica com " + f1(q.p) + " kPa; precisa de " + f1(q.min) + " kPa." : ""; }
-  /* na mensagem vai o nome da peça ("chuveiro do BANHO SOCIAL"); tubo da rede sem nome vira "no próprio tubo", porque o id não diz nada a quem lê */
-  function lista(f, nomes) { var v = {}; return f.map(function (x) { return nomes && nomes[x.id] || (x.rede ? "um trecho da rede" : x.id); }).filter(function (t) { if (v[t]) return false; v[t] = 1; return true; }).join(", "); }
-  function dnTexto(mud) {
-    var g = {}; mud.forEach(function (m) { var k = m.de + " para " + m.para; (g[k] = g[k] || []).push(m.id); });
-    return Object.keys(g).map(function (k) { return g[k].length + (g[k].length === 1 ? " trecho" : " trechos") + " de DN " + k; }).join(", ");
-  }
-
-  function resolver(o) {
-    var tentou = [], r0 = calcular(o, o.ops), f0 = falhas(r0);
-    if (!f0) return { ok: false, tentou: tentou, motivo: "o cálculo da água fria não rodou (confira se a caixa d'água está ligada aos aparelhos)" };
-    /* ⚠ o cálculo ENTREGA os DN já aumentados: "sem falha" aqui quer dizer que os diâmetros novos atendem, não que o desenho atende */
-    var mud = maiores(r0);
-    function tenta(modo, ops, mudancas, frase, custo, elementos) {
-      var r = calcular(o, ops), f = falhas(r);
-      if (f && !f.length) return { ok: true, modo: modo, ops: ops, mudancas: mudancas, texto: frase + comoFicou(r, o.nomes), custo: custo || null, elementos: elementos, resultado: r, tentou: tentou };
-      /* a bomba entra e a água é que chega fraca nela (caixa quase encostada no teto): dizer isso, e não o id do niple de sucção */
-      var suc = f && f.filter(function (x) { return x.rede && /^pz/.test(x.id); })[0];
-      tentou.push({ modo: modo, motivo: suc ? "a caixa está baixa demais até para ele: a água chegaria na bomba com " + f1(suc.p) + " kPa e a norma pede " + f1(suc.min) + " kPa" : f ? "ainda falta pressão em " + lista(f, o.nomes) : "o cálculo não fechou" }); return null;
-    }
-    if (!f0.length) {
-      if (!mud.length) return { ok: true, modo: "atende", ops: o.ops, mudancas: [], texto: "Com os diâmetros do cálculo a pressão já atende." + comoFicou(r0, o.nomes), custo: null, elementos: [], resultado: r0, tentou: tentou };
-      var R1 = tenta("dn", comDn(o.ops, mud), mud, "Resolvi sem subir a caixa: tubo maior em " + dnTexto(mud) + ".", null, mud.map(function (m) { return m.id; })); if (R1) return R1;
-    } else tentou.push({ modo: "dn", motivo: "não basta, falta pressão em " + lista(f0, o.nomes) });
-    var casos = arr(r0.pressurizacao && r0.pressurizacao.casos), ops2 = arr(casos[0] && casos[0].opcoes), res = null;
-    [["b", "dn_travado"], ["c", "pressurizador"], ["d", "conjunto"]].forEach(function (q) {
-      if (res) return; var p = ops2.filter(function (x) { return x.id === q[0]; })[0]; if (!p) return;
-      if (!p.resolve || !arr(p.ops).length) { tentou.push({ modo: q[1], motivo: String(p.consequencia || "não resolve") }); return; }
-      var custo = p.custo && p.custo.texto || null, valor = p.custo && p.custo.total != null ? p.custo.total : null;
-      if (q[0] === "b") {
-        var dnA = {}; arr(afDe(r0).trechos).forEach(function (t) { dnA[String(t.id)] = num(t.dnModelo, 0); });
-        var m2 = p.ops.map(function (x) { return { id: String(x.id), de: dnA[String(x.id)] || 0, para: num(x.dn, 0) }; }).filter(function (m) { return m.para > m.de; });
-        res = m2.length ? tenta("dn_travado", comDn(o.ops, m2), m2, "Resolvi sem subir a caixa: tubo maior em " + dnTexto(m2) + ", inclusive em tubo que estava com o diâmetro fixo.", custo, m2.map(function (m) { return m.id; })) : null; return;
-      }
-      /* ⚠ o apoio é obra: a base fica sobre a laje ou o forro, e só quem está na obra sabe se ele aguenta */
-      var opi = casos[0].entradas && casos[0].entradas.origemPiso, apoio = opi ? " A base fica " + (/^sobre /.test(opi) ? opi : "no nível de: " + opi) + "." : "";
-      var nome = p.escolha ? p.escolha.nome : p.titulo;
-      /* o conjunto entra no lote com o DN que o cálculo pediu para o resto da rede */
-      res = tenta(q[1], comDn(o.ops, mud).concat(copia(p.ops)), mud, "Resolvi sem subir a caixa: pus um " + (q[0] === "c" ? "pressurizador" : "conjunto de pressurização") + " (" + nome + ") na saída da caixa, com registros, desvio para faltar energia e ponto de força." + apoio, custo, arr(p.pecas).slice());
-    });
-    if (res) return res;
-    return { ok: false, tentou: tentou, resultado: r0, motivo: tentou.map(function (t) { return ({ dn: "tubo maior", dn_travado: "tubo maior também nos de diâmetro fixo", pressurizador: "pressurizador", conjunto: "conjunto predial" })[t.modo] + ": " + t.motivo; }).join("; ") };
-  }
-
-  var HidSemSubir = { VERSAO: 1, resolver: resolver, _int: { falhas: falhas, comDn: comDn, maiores: maiores } };
-  global.HidSemSubir = HidSemSubir;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidSemSubir;
+/*RA:5a74cb88b8bd4534e098a715996b3e8a:fdaaf3f29edee54ccdf6dbeaaad01c43*/
+(function (a) {
+"use strict";
+function b(s, t) { if (a[s]) return a[s]; if (typeof require === "function") { try { return require(t); } catch (u) {} } return null; }
+function c(s) { return Array.isArray(s) ? s : []; }
+function d(s, t) { var u = Number(s); return s != null && s !== "" && isFinite(u) ? u : t; }
+function e(s) { return JSON.parse(JSON.stringify(s)); }
+function f(s) { return String(Math.round(s * 10) / 10).replace(".", ","); }
+function g(s) { return s && s.sistemas && s.sistemas.agua_fria; }
+function h(s, t) {
+var u = b("HidDimensionar", "./hiddimensionar.js"), v = s.entrada(t); if (!u || !v) return null;
+v.opcoes = v.opcoes || {}; v.opcoes.pressaoMinimaPontos = s.minimos || {};
+return u.calcular(v);
+}
+function i(s) {
+var t = g(s); if (!t || !c(t.pontos).length) return null;
+var u = c(t.pontos).filter(function (v) { return v.ok !== true; }).map(function (v) { return { id: String(v.famInst), p: d(v.pressaoDinamica_kpa, null), min: d(v.pressaoMinima_kpa, null) }; });
+c(t.verificacoes).forEach(function (v) { if (v.ok === false && /press/i.test(String(v.nome)) && !/no ponto/.test(String(v.nome))) u.push({ id: String(v.alvo), p: d(v.valor, null), min: d(v.limite, null), rede: true }); });
+return u;
+}
+function j(s, t) { c(s).forEach(function (u) { if (!u) return; if (u.op === "lote") j(u.ops, t); else t(u); }); }
+function k(s, t) {
+var u = e(s), v = {}, w = {}; t.forEach(function (y) { v[String(y.id)] = y.para; });
+var x = {}; j(u, function (y) { if (y.op === "trecho" && v[String(y.id)] != null) x[String(y.id)] = y; });
+Object.keys(x).forEach(function (y) { x[y].dn = v[y]; x[y].dnPressao = 1; w[y] = 1; });
+j(u, function (y) { if (y.op === "instAlterar" && y.dn != null && v[String(y.id)] != null) { y.dn = v[String(y.id)]; y.dnPressao = 1; w[String(y.id)] = 1; } });
+t.forEach(function (y) { if (!w[String(y.id)]) u.push({ op: "instAlterar", id: String(y.id), dn: y.para, dnPressao: 1 }); });
+return u;
+}
+function l(s) {
+var t = {}, u = [];
+c(g(s) && g(s).trechos).forEach(function (v) { if (v.tipo !== "tubo" || v.id == null || t[String(v.id)] || !(d(v.dn, 0) > d(v.dnModelo, 0))) return; t[String(v.id)] = 1; u.push({ id: String(v.id), de: d(v.dnModelo, 0), para: d(v.dn, 0) }); });
+return u;
+}
+function m(s) { return c(g(s) && g(s).pontos).reduce(function (t, u) { var v = d(u.pressaoDinamica_kpa, 0) - d(u.pressaoMinima_kpa, 0); return !t || v < t.s ? { s: v, id: String(u.famInst), p: d(u.pressaoDinamica_kpa, 0), min: d(u.pressaoMinima_kpa, 0) } : t; }, null); }
+function n(s, t) { var u = m(s); return u ? " O ponto mais fraco (" + (t && t[u.id] || u.id) + ") fica com " + f(u.p) + " kPa; precisa de " + f(u.min) + " kPa." : ""; }
+function o(s, t) { var u = {}; return s.map(function (v) { return t && t[v.id] || (v.rede ? "um trecho da rede" : v.id); }).filter(function (v) { if (u[v]) return false; u[v] = 1; return true; }).join(", "); }
+function p(s) {
+var t = {}; s.forEach(function (u) { var v = u.de + " para " + u.para; (t[v] = t[v] || []).push(u.id); });
+return Object.keys(t).map(function (u) { return t[u].length + (t[u].length === 1 ? " trecho" : " trechos") + " de DN " + u; }).join(", ");
+}
+function q(s) {
+var t = [], u = h(s, s.ops), v = i(u);
+if (!v) return { ok: false, tentou: t, motivo: "o cálculo da água fria não rodou (confira se a caixa d'água está ligada aos aparelhos)" };
+var w = l(u);
+function x(C, D, E, F, G, H) {
+var I = h(s, D), J = i(I);
+if (J && !J.length) return { ok: true, modo: C, ops: D, mudancas: E, texto: F + n(I, s.nomes), custo: G || null, elementos: H, resultado: I, tentou: t };
+var K = J && J.filter(function (L) { return L.rede && /^pz/.test(L.id); })[0];
+t.push({ modo: C, motivo: K ? "a caixa está baixa demais até para ele: a água chegaria na bomba com " + f(K.p) + " kPa e a norma pede " + f(K.min) + " kPa" : J ? "ainda falta pressão em " + o(J, s.nomes) : "o cálculo não fechou" }); return null;
+}
+if (!v.length) {
+if (!w.length) return { ok: true, modo: "atende", ops: s.ops, mudancas: [], texto: "Com os diâmetros do cálculo a pressão já atende." + n(u, s.nomes), custo: null, elementos: [], resultado: u, tentou: t };
+var y = x("dn", k(s.ops, w), w, "Resolvi sem subir a caixa: tubo maior em " + p(w) + ".", null, w.map(function (C) { return C.id; })); if (y) return y;
+} else t.push({ modo: "dn", motivo: "não basta, falta pressão em " + o(v, s.nomes) });
+var z = c(u.pressurizacao && u.pressurizacao.casos), A = c(z[0] && z[0].opcoes), B = null;
+[["b", "dn_travado"], ["c", "pressurizador"], ["d", "conjunto"]].forEach(function (C) {
+if (B) return; var D = A.filter(function (L) { return L.id === C[0]; })[0]; if (!D) return;
+if (!D.resolve || !c(D.ops).length) { t.push({ modo: C[1], motivo: String(D.consequencia || "não resolve") }); return; }
+var E = D.custo && D.custo.texto || null, F = D.custo && D.custo.total != null ? D.custo.total : null;
+if (C[0] === "b") {
+var G = {}; c(g(u).trechos).forEach(function (L) { G[String(L.id)] = d(L.dnModelo, 0); });
+var H = D.ops.map(function (L) { return { id: String(L.id), de: G[String(L.id)] || 0, para: d(L.dn, 0) }; }).filter(function (L) { return L.para > L.de; });
+B = H.length ? x("dn_travado", k(s.ops, H), H, "Resolvi sem subir a caixa: tubo maior em " + p(H) + ", inclusive em tubo que estava com o diâmetro fixo.", E, H.map(function (L) { return L.id; })) : null; return;
+}
+var I = z[0].entradas && z[0].entradas.origemPiso, J = I ? " A base fica " + (/^sobre /.test(I) ? I : "no nível de: " + I) + "." : "";
+var K = D.escolha ? D.escolha.nome : D.titulo;
+B = x(C[1], k(s.ops, w).concat(e(D.ops)), w, "Resolvi sem subir a caixa: pus um " + (C[0] === "c" ? "pressurizador" : "conjunto de pressurização") + " (" + K + ") na saída da caixa, com registros, desvio para faltar energia e ponto de força." + J, E, c(D.pecas).slice());
+});
+if (B) return B;
+return { ok: false, tentou: t, resultado: u, motivo: t.map(function (C) { return ({ dn: "tubo maior", dn_travado: "tubo maior também nos de diâmetro fixo", pressurizador: "pressurizador", conjunto: "conjunto predial" })[C.modo] + ": " + C.motivo; }).join("; ") };
+}
+var r = { VERSAO: 1, resolver: q, _int: { falhas: i, comDn: k, maiores: l } };
+a.HidSemSubir = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

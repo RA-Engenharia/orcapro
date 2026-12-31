@@ -1,243 +1,204 @@
-/* =====================================================================
- * metalcomponenteui.js — a TELA do COMPONENTE PARAMÉTRICO (peças prontas e
- * acessos da Metálica; só com a prévia do modelador). Frente M5 (fase 2 da
- * S10), 14/10/2026.
- *
- * Quem decide é o js/metalcomponente.js (puro). Aqui:
- *   · o CLIQUE numa peça de uma peça pronta (3D, planta, vistas) seleciona o
- *     componente inteiro — ganchos de uma linha no js/bim.js (sel3Clique e o
- *     clique das vistas) e no js/bimselecao.js (clique da planta);
- *   · TAB entra na peça clicada (e passa para a próxima do componente);
- *     Shift+Tab volta ao todo; com um diálogo aberto ou digitando, o Tab é
- *     de quem está na frente;
- *   · DUPLO CLIQUE abre o diálogo da peça pronta com os dados dela (Editar →
- *     "Atualizar no lugar": apagar + criar num lote só, um Ctrl+Z);
- *   · ALÇAS: com o componente inteiro selecionado, os botões no 3D esticam o
- *     comprimento, a largura ou a altura (arrastar com o mouse, ou setas do
- *     teclado com a alça em foco; Shift = passo de 5 cm); ao soltar, o
- *     componente é refeito no lugar pelo gerador de sempre (montantes
- *     redistribuídos pelo espaçamento máximo) — um Ctrl+Z por edição;
- *   · FIXAÇÃO AUTOMÁTICA POR MONTANTE: guarda-corpo com fixação "auto" lê o
- *     apoio embaixo de cada montante (laje → chapa chumbada; aço → soldado;
- *     nada → crítico) — gancho no resolver das peças prontas.
- * Cores: tokens do css/app.css (tema claro e escuro).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function MC() { return global.MetalComponente || null; }
-  function PU() { return global.MetalProntasUI || null; }
-  function MP() { return global.MetalProntas || null; }
-  function B() { return global.BIM || null; }
-  function previa() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function br(v, c) { c = c == null ? 2 : c; return (Math.round(num(v, 0) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, k, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", ms || 6000); } catch (e) {} }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-
-  var st = null;                                     /* { pronta, tipo, peca, dentro } — o componente da última seleção */
-  var A = { lista: [], camada: null, pronta: null, arrasto: null, raf: 0, ultimo: null };
-
-  function css() {
-    if (typeof document === "undefined" || document.getElementById("mcomp-css")) return;
-    var s = document.createElement("style"); s.id = "mcomp-css";
-    s.textContent = ".mcomp-camada{position:absolute;inset:0;pointer-events:none;z-index:6}" +
-      ".mcomp-alca{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid var(--surface,#fff);background:var(--amarelo,#d99a1e);box-shadow:0 0 0 1px var(--texto,#1d2733);pointer-events:auto;cursor:grab;padding:0}" +
-      ".mcomp-alca[data-k=y]{border-radius:3px;cursor:ns-resize}.mcomp-alca:focus-visible{outline:2px solid var(--verde,#15803d);outline-offset:2px}.mcomp-alca.arrastando{cursor:grabbing;background:var(--verde,#15803d)}" +
-      ".mcomp-rot{position:absolute;transform:translate(14px,-50%);white-space:nowrap;font-size:11.5px;padding:3px 7px;border-radius:6px;background:var(--surface,#fff);color:var(--texto,#1d2733);border:1px solid var(--linha,#9aa5b1);pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}" +
-      ".mcomp-rot.falha{border-color:var(--vermelho,#b91c1c);color:var(--vermelho,#b91c1c)}";
-    document.head.appendChild(s);
-  }
-  function caixas() { var U = PU(); return U ? U.caixas() : []; }
-  function bbox(ids) {
-    var BM = global.BimMetal, mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity], por = {};
-    caixas().forEach(function (c) { por[String(c.id)] = c; });
-    (ids || []).forEach(function (id) {
-      var c = por[String(id)]; if (!c) return;
-      var pts = [];
-      try { if (BM && BM.solidos && c.metal) BM.solidos(c).forEach(function (s) { s.poli.forEach(function (q) { pts.push(s.ponto(q[0], q[1], s.z0)); pts.push(s.ponto(q[0], q[1], s.z1)); }); }); } catch (e) { pts = []; }
-      if (!pts.length && isFinite(+c.cx)) pts.push([+c.cx, +c.cy + num(c.altura, 0) / 2, +c.cz], [+c.cx, +c.cy - num(c.altura, 0) / 2, +c.cz]);
-      pts.forEach(function (P) { for (var k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], P[k]); mx[k] = Math.max(mx[k], P[k]); } });
-    });
-    return isFinite(mn[0]) ? { mn: mn, mx: mx } : null;
-  }
-  function modalAberto() { try { return !!(global.document && global.document.getElementById("modal-bg")); } catch (e) { return false; } }
-  function bimNaTela() { var b = B(), h = b && b.host ? b.host() : null; return !!(h && h.isConnected && h.getClientRects().length); }
-
-  var MetalComponenteUI = {
-    ativo: function () { return previa() && !!MC() && !!PU() && !!MP(); },
-    estado: function () { return { st: st ? JSON.parse(JSON.stringify(st)) : null, alcas: A.lista.map(function (a) { return { k: a.k, campo: a.campo, valor: a.valor, p: a.p, dir: a.dir }; }), pronta: A.pronta, arrastando: !!A.arrasto, ultimo: A.ultimo }; },
-
-    /* ------------------------------------------------ 1) o CLIQUE: o componente inteiro */
-    expandir: function (uid, o) {
-      if (!this.ativo() || !uid) return uid ? [uid] : [];
-      var r = MC().expandir(caixas(), uid, st);
-      st = r.st;
-      if (st && !st.dentro) { var T = MP().TIPOS[st.tipo] || {}; status("Componente: " + (T.rotulo || st.tipo) + " (" + r.uids.length + " peças). Tab entra na peça; duplo clique edita; as alças esticam e tudo se refaz."); }
-      return r.uids;
-    },
-    /* ------------------------------------------------ 2) TAB */
-    tecla: function (e) {
-      if (e.key !== "Tab" || e.ctrlKey || e.metaKey || e.altKey || !st || !this.ativo() || modalAberto() || A.arrasto) return false;
-      var t = e.target || {}; if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName || "") && !(t.classList && t.classList.contains("mcomp-alca"))) return false;
-      if (t.isContentEditable || !bimNaTela()) return false;
-      var b = B(), sel = b && b.selecao ? b.selecao().uids || [] : [], g = MP().prontas(caixas()).filter(function (p) { return p.id === st.pronta; })[0];
-      if (!g || !sel.length || !sel.every(function (u) { return g.pecas.indexOf(MC().idDe(u)) >= 0; })) return false;
-      var r = MC().tab(caixas(), st, !!e.shiftKey); if (!r) return false;
-      e.preventDefault(); e.stopPropagation();
-      st = r.st;
-      try { b.selecionar(r.uids, "trocar"); } catch (eS) {}
-      status(r.texto);
-      return true;
-    },
-    /* ------------------------------------------------ 3) DUPLO CLIQUE: abre o diálogo da peça pronta */
-    duplo: function (uid) {
-      if (!this.ativo() || !uid) return false;
-      var id = MC().idDe(uid); if (!id) return false;
-      var g = MC().grupo(caixas(), id); if (!g || !g.info || !g.info.par) return false;
-      var U = PU(), alvo = U.pronta(g.id); if (!alvo) return false;
-      try { B().selecionar(g.pecas.map(function (p) { return "edit:" + p; }), "trocar"); } catch (e) {}
-      st = { pronta: g.id, tipo: g.tipo, peca: uid, dentro: false };
-      this.ultimoDuplo = { pronta: g.id, tipo: alvo.tipo, n: g.n };
-      U.dialogo(alvo.tipo, { alvo: alvo });
-      return true;
-    },
-    /* ------------------------------------------------ 4) as ALÇAS (com o componente inteiro selecionado) */
-    aoSelecionar: function (uids) {
-      if (!this.ativo() || A.arrasto) return;
-      var pr = MC().inteiro(caixas(), uids);
-      if (!pr) { this.limparAlcas(); return; }
-      if (A.pronta === pr && A.lista.length) return;
-      this.montarAlcas(pr);
-    },
-    limparAlcas: function () { A.lista = []; A.pronta = null; if (A.camada) A.camada.innerHTML = ""; if (A.raf && global.cancelAnimationFrame) global.cancelAnimationFrame(A.raf); A.raf = 0; },
-    montarAlcas: function (prontaId) {
-      var U = PU(), M = MP(), b = B(); if (!U || !M || !b || !b.host || !b.telaDe) return false;
-      var pr = U.pronta(prontaId); if (!pr || !pr.info || !pr.info.par) { this.limparAlcas(); return false; }
-      var par = M.parParaRefazer(pr), lista = MC().alcas(pr.tipo, par, bbox(pr.pecas));
-      this.limparAlcas(); if (!lista.length) return false;
-      css();
-      var host = b.host(); if (!host) return false;
-      if (!A.camada || A.camada.parentNode !== host) { A.camada = global.document.createElement("div"); A.camada.className = "mcomp-camada"; A.camada.setAttribute("data-mcomp", "alcas"); host.appendChild(A.camada); this._ligar(A.camada); }
-      A.pronta = prontaId; A.lista = lista; A.tipo = pr.tipo;
-      lista.forEach(function (a, i) {
-        var bt = global.document.createElement("button"); bt.type = "button"; bt.className = "mcomp-alca"; bt.setAttribute("data-mcomp-alca", String(i)); bt.setAttribute("data-k", a.k);
-        bt.title = a.rotulo + " (" + br(a.valor) + " m) — arraste para esticar; setas: 1 cm (Shift: 5 cm). Tudo se refaz; Ctrl+Z volta.";
-        bt.setAttribute("aria-label", a.rotulo + " — alça para esticar"); A.camada.appendChild(bt); a.dom = bt;
-      });
-      var self = this, passo = function () { if (!A.lista.length) { A.raf = 0; return; } self.posicionar(); A.raf = global.requestAnimationFrame ? global.requestAnimationFrame(passo) : 0; };
-      passo();
-      return true;
-    },
-    _tela: function (P) { var b = B(), h = b.host(), t = b.telaDe(P[0], P[1], P[2]), r = h.getBoundingClientRect(); return t ? { x: t.x - r.left, y: t.y - r.top, cx: t.x, cy: t.y, fora: !!t.atras } : null; },
-    posicionar: function () {
-      var self = this;
-      A.lista.forEach(function (a) {
-        if (!a.dom) return;
-        var P = A.arrasto && A.arrasto.a === a ? A.arrasto.P : a.p, t = self._tela(P); if (!t) return;
-        a.dom.style.display = t.fora ? "none" : ""; a.dom.style.left = t.x + "px"; a.dom.style.top = t.y + "px";
-        if (A.arrasto && A.arrasto.a === a && A.arrasto.rot) { A.arrasto.rot.style.left = t.x + "px"; A.arrasto.rot.style.top = t.y + "px"; }
-      });
-    },
-    /* o texto ao vivo da alça: o valor e, no guarda-corpo, quantos montantes ficam e a que distância */
-    _previa: function (a, valor) {
-      var U = PU(), M = MP(), pr = U.pronta(A.pronta); if (!pr) return { ok: false, texto: "" };
-      var e = MC().esticar(pr.tipo, M.parParaRefazer(pr), a.k, valor); if (!e.ok) return { ok: false, texto: e.motivo || "não cabe", valor: e.valor };
-      var tx = a.rotulo + ": " + br(e.valor) + " m";
-      if (pr.tipo === "guardacorpo" && global.MetalAcessos && MetalAcessos.postsGuarda) { var ps = MetalAcessos.postsGuarda(e.par), L = num(e.par.comprimento, 0), es = num(e.par.espac, 1); tx += " · " + ps.length + " montantes a ≤ " + br(es) + " m"; }
-      return { ok: true, texto: tx, valor: e.valor, par: e.par };
-    },
-    _ligar: function (camada) {
-      var self = this;
-      camada.addEventListener("pointerdown", function (e) {
-        var bt = e.target.closest ? e.target.closest("[data-mcomp-alca]") : null; if (!bt) return;
-        var a = A.lista[+bt.getAttribute("data-mcomp-alca")]; if (!a) return;
-        e.preventDefault(); e.stopPropagation();
-        try { bt.setPointerCapture(e.pointerId); } catch (eC) {}
-        var t0 = self._tela(a.p), d1 = [a.p[0] + a.dir[0], a.p[1] + a.dir[1], a.p[2] + a.dir[2]], t1 = self._tela(d1);
-        var v = t0 && t1 ? [t1.x - t0.x, t1.y - t0.y] : [1, 0], v2 = v[0] * v[0] + v[1] * v[1];
-        if (v2 < 4) { v = a.k === "y" ? [0, -40] : [40, 0]; v2 = 1600; }   /* a direção aponta para a câmera: 40 px por metro */
-        var rot = global.document.createElement("div"); rot.className = "mcomp-rot"; rot.setAttribute("data-mcomp", "rotulo"); camada.appendChild(rot);
-        A.arrasto = { a: a, x0: e.clientX, y0: e.clientY, v: v, v2: v2, valor: a.valor, P: a.p.slice(), rot: rot, bt: bt, id: e.pointerId };
-        bt.classList.add("arrastando");
-        var pv = self._previa(a, a.valor); rot.textContent = pv.texto; self.posicionar();
-      });
-      camada.addEventListener("pointermove", function (e) {
-        var d = A.arrasto; if (!d || e.pointerId !== d.id) return;
-        var m = ((e.clientX - d.x0) * d.v[0] + (e.clientY - d.y0) * d.v[1]) / d.v2, passo = e.shiftKey ? 0.05 : 0.01;
-        var valor = Math.round((d.a.valor + m) / passo) * passo, pv = self._previa(d.a, valor);
-        d.valor = pv.valor != null ? pv.valor : valor; var dl = d.valor - d.a.valor;
-        d.P = [d.a.p[0] + d.a.dir[0] * dl, d.a.p[1] + d.a.dir[1] * dl, d.a.p[2] + d.a.dir[2] * dl];
-        d.rot.textContent = pv.texto; d.rot.classList.toggle("falha", !pv.ok); d.okPrev = pv.ok;
-        self.posicionar();
-      });
-      function soltar(e, cancelou) {
-        var d = A.arrasto; if (!d) return;
-        A.arrasto = null;
-        try { d.bt.releasePointerCapture(d.id); } catch (eR) {}
-        d.bt.classList.remove("arrastando"); if (d.rot && d.rot.parentNode) d.rot.parentNode.removeChild(d.rot);
-        if (cancelou || Math.abs(d.valor - d.a.valor) < 0.005) { self.posicionar(); return; }
-        self.esticar(d.a.k, d.valor);
-      }
-      camada.addEventListener("pointerup", function (e) { soltar(e, false); });
-      camada.addEventListener("pointercancel", function (e) { soltar(e, true); });
-      camada.addEventListener("keydown", function (e) {
-        var bt = e.target.closest ? e.target.closest("[data-mcomp-alca]") : null; if (!bt) return;
-        var a = A.lista[+bt.getAttribute("data-mcomp-alca")]; if (!a) return;
-        var s = e.shiftKey ? 0.05 : 0.01, dv = (e.key === "ArrowRight" || e.key === "ArrowUp") ? s : ((e.key === "ArrowLeft" || e.key === "ArrowDown") ? -s : 0);
-        if (e.key === "Escape" && A.arrasto) { e.preventDefault(); soltar(e, true); return; }
-        if (!dv) return;
-        e.preventDefault(); e.stopPropagation();
-        self.esticar(a.k, a.valor + dv);
-      });
-    },
-    /* ESTICAR pela alça (k) até o valor: refaz o componente no lugar (um lote: apagar + criar — um Ctrl+Z) e seleciona de novo */
-    esticar: function (k, valor) {
-      var U = PU(), M = MP(), b = B(), pr = U ? U.pronta(A.pronta || (st && st.pronta)) : null;
-      if (!pr || !pr.info || !pr.info.par) return { ok: false, motivo: "Selecione o componente." };
-      var e = MC().esticar(pr.tipo, M.parParaRefazer(pr), k, valor);
-      if (!e.ok) { status("Esticar: " + e.motivo); toast(e.motivo, "aviso", 7000); return e; }
-      var opsAntes = b && b.editarEstado ? (b.editarEstado() || {}).ops : null;
-      var r = U.colocar(pr.tipo, e.par, {}, pr, { semEnquadrar: true });
-      if (!r || !r.ok) return r || { ok: false };
-      A.ultimo = { tipo: pr.tipo, prontaId: pr.id, campo: e.campo, valor: e.valor, antes: opsAntes, depois: b && b.editarEstado ? (b.editarEstado() || {}).ops : null, montantes: r.medidas ? r.medidas.montantes : null, espac: e.par.espac, resumo: r.resumo };
-      if (pr.tipo === "guardacorpo" && MC().espacamentoGuarda) { var eg = MC().espacamentoGuarda(r); if (eg) { A.ultimo.vaoMax = eg.max; A.ultimo.espacOk = eg.ok; } }
-      status(e.texto + " — refeito no lugar (" + Object.keys(r.finais || {}).length + " peças). Ctrl+Z volta.");
-      this.reselecionar(pr.id);
-      return { ok: true, r: r, valor: e.valor };
-    },
-    reselecionar: function (prontaId) {
-      var self = this, n = 0;
-      A.lista = []; A.pronta = null;
-      (function tenta() {
-        var U = PU(), b = B(), pr = U ? U.pronta(prontaId) : null;
-        var ok = pr && b && b.selecionar ? b.selecionar(pr.pecas.map(function (p) { return "edit:" + p; }), "trocar") : [];
-        if ((!ok || !ok.length) && ++n < 30) { setTimeout(tenta, 60); return; }
-        st = pr ? { pronta: prontaId, tipo: pr.tipo, peca: "edit:" + pr.pecas[0], dentro: false } : null;
-        if (pr) self.montarAlcas(prontaId);
-      })();
-    },
-
-    /* ------------------------------------------------ 5) FIXAÇÃO AUTOMÁTICA POR MONTANTE (o resolver das peças prontas) */
-    resolverPar: function (tipo, par) {
-      if (tipo !== "guardacorpo" || !par || par.fixacao !== "auto" || !global.MetalAcessos || !MetalAcessos.postsGuarda) return par;
-      var E = global.MetalEscadaLinha; if (!E || !E.elementos || !E.elementoEm) return par;
-      var ignorar = par._prontaId ? String(par._prontaId) : null;
-      var els = E.elementos(caixas()).filter(function (el) { var c = el.caixa || {}; return !(c.metal && c.metal.acessorio) && !(ignorar && String(c.pronta) === ignorar); });
-      var posts = MetalAcessos.postsGuarda(par), fx = MC().fixacaoPorMontante(posts, els, E.elementoEm);
-      var q = JSON.parse(JSON.stringify(par));
-      q.fixacoes = fx.codigos.join(";");
-      q.suporte = fx.por.c && !fx.por.s ? "concreto" : (fx.por.s && !fx.por.c ? "aco" : (fx.por.c ? "misto" : ""));
-      if (fx.concreto) { if (!(num(q.concEsp, 0) > 0) && fx.concreto.esp) q.concEsp = fx.concreto.esp; if (!(num(q.concFck, 0) > 0) && fx.concreto.fck) q.concFck = fx.concreto.fck; }
-      q.fixAuto = fx.texto;
-      return q;
-    }
-  };
-
-  /* o Tab na CAPTURA (antes de o navegador trocar o foco) */
-  if (typeof global.addEventListener === "function") global.addEventListener("keydown", function (e) { try { MetalComponenteUI.tecla(e); } catch (eT) {} }, true);
-
-  global.MetalComponenteUI = MetalComponenteUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = MetalComponenteUI;
+/*RA:d9310ac9f538754f0d292ac6647cd797:b145f7901202afef03a5d6ca2a3ca4a6*/
+(function (a) {
+"use strict";
+function b() { return a.MetalComponente || null; }
+function c() { return a.MetalProntasUI || null; }
+function d() { return a.MetalProntas || null; }
+function e() { return a.BIM || null; }
+function f() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (t) { return false; } }
+function g(t, u) { if (t == null || t === "") return u; var v = Number(String(t).replace(",", ".")); return isFinite(v) ? v : u; }
+function h(t, u) { u = u == null ? 2 : u; return (Math.round(g(t, 0) * Math.pow(10, u)) / Math.pow(10, u)).toFixed(u).replace(".", ","); }
+function i(t) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(t); } catch (u) {} }
+function j(t, u, v) { try { if (a.UI && a.UI.toast) a.UI.toast(t, u || "info", v || 6000); } catch (w) {} }
+function k(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (u) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[u]; }); }
+var l = null;
+var m = { lista: [], camada: null, pronta: null, arrasto: null, raf: 0, ultimo: null };
+function n() {
+if (typeof document === "undefined" || document.getElementById("mcomp-css")) return;
+var t = document.createElement("style"); t.id = "mcomp-css";
+t.textContent = ".mcomp-camada{position:absolute;inset:0;pointer-events:none;z-index:6}" +
+".mcomp-alca{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid var(--surface,#fff);background:var(--amarelo,#d99a1e);box-shadow:0 0 0 1px var(--texto,#1d2733);pointer-events:auto;cursor:grab;padding:0}" +
+".mcomp-alca[data-k=y]{border-radius:3px;cursor:ns-resize}.mcomp-alca:focus-visible{outline:2px solid var(--verde,#15803d);outline-offset:2px}.mcomp-alca.arrastando{cursor:grabbing;background:var(--verde,#15803d)}" +
+".mcomp-rot{position:absolute;transform:translate(14px,-50%);white-space:nowrap;font-size:11.5px;padding:3px 7px;border-radius:6px;background:var(--surface,#fff);color:var(--texto,#1d2733);border:1px solid var(--linha,#9aa5b1);pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.18)}" +
+".mcomp-rot.falha{border-color:var(--vermelho,#b91c1c);color:var(--vermelho,#b91c1c)}";
+document.head.appendChild(t);
+}
+function o() { var t = c(); return t ? t.caixas() : []; }
+function p(t) {
+var u = a.BimMetal, v = [Infinity, Infinity, Infinity], w = [-Infinity, -Infinity, -Infinity], x = {};
+o().forEach(function (y) { x[String(y.id)] = y; });
+(t || []).forEach(function (y) {
+var z = x[String(y)]; if (!z) return;
+var A = [];
+try { if (u && u.solidos && z.metal) u.solidos(z).forEach(function (B) { B.poli.forEach(function (C) { A.push(B.ponto(C[0], C[1], B.z0)); A.push(B.ponto(C[0], C[1], B.z1)); }); }); } catch (B) { A = []; }
+if (!A.length && isFinite(+z.cx)) A.push([+z.cx, +z.cy + g(z.altura, 0) / 2, +z.cz], [+z.cx, +z.cy - g(z.altura, 0) / 2, +z.cz]);
+A.forEach(function (B) { for (var C = 0; C < 3; C++) { v[C] = Math.min(v[C], B[C]); w[C] = Math.max(w[C], B[C]); } });
+});
+return isFinite(v[0]) ? { mn: v, mx: w } : null;
+}
+function q() { try { return !!(a.document && a.document.getElementById("modal-bg")); } catch (t) { return false; } }
+function r() { var t = e(), u = t && t.host ? t.host() : null; return !!(u && u.isConnected && u.getClientRects().length); }
+var s = {
+ativo: function () { return f() && !!b() && !!c() && !!d(); },
+estado: function () { return { st: l ? JSON.parse(JSON.stringify(l)) : null, alcas: m.lista.map(function (t) { return { k: t.k, campo: t.campo, valor: t.valor, p: t.p, dir: t.dir }; }), pronta: m.pronta, arrastando: !!m.arrasto, ultimo: m.ultimo }; },
+expandir: function (t, u) {
+if (!this.ativo() || !t) return t ? [t] : [];
+var v = b().expandir(o(), t, l);
+l = v.st;
+if (l && !l.dentro) { var w = d().TIPOS[l.tipo] || {}; i("Componente: " + (w.rotulo || l.tipo) + " (" + v.uids.length + " peças). Tab entra na peça; duplo clique edita; as alças esticam e tudo se refaz."); }
+return v.uids;
+},
+tecla: function (t) {
+if (t.key !== "Tab" || t.ctrlKey || t.metaKey || t.altKey || !l || !this.ativo() || q() || m.arrasto) return false;
+var u = t.target || {}; if (/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(u.tagName || "") && !(u.classList && u.classList.contains("mcomp-alca"))) return false;
+if (u.isContentEditable || !r()) return false;
+var v = e(), w = v && v.selecao ? v.selecao().uids || [] : [], x = d().prontas(o()).filter(function (z) { return z.id === l.pronta; })[0];
+if (!x || !w.length || !w.every(function (z) { return x.pecas.indexOf(b().idDe(z)) >= 0; })) return false;
+var y = b().tab(o(), l, !!t.shiftKey); if (!y) return false;
+t.preventDefault(); t.stopPropagation();
+l = y.st;
+try { v.selecionar(y.uids, "trocar"); } catch (z) {}
+i(y.texto);
+return true;
+},
+duplo: function (t) {
+if (!this.ativo() || !t) return false;
+var u = b().idDe(t); if (!u) return false;
+var v = b().grupo(o(), u); if (!v || !v.info || !v.info.par) return false;
+var w = c(), x = w.pronta(v.id); if (!x) return false;
+try { e().selecionar(v.pecas.map(function (y) { return "edit:" + y; }), "trocar"); } catch (y) {}
+l = { pronta: v.id, tipo: v.tipo, peca: t, dentro: false };
+this.ultimoDuplo = { pronta: v.id, tipo: x.tipo, n: v.n };
+w.dialogo(x.tipo, { alvo: x });
+return true;
+},
+aoSelecionar: function (t) {
+if (!this.ativo() || m.arrasto) return;
+var u = b().inteiro(o(), t);
+if (!u) { this.limparAlcas(); return; }
+if (m.pronta === u && m.lista.length) return;
+this.montarAlcas(u);
+},
+limparAlcas: function () { m.lista = []; m.pronta = null; if (m.camada) m.camada.innerHTML = ""; if (m.raf && a.cancelAnimationFrame) a.cancelAnimationFrame(m.raf); m.raf = 0; },
+montarAlcas: function (t) {
+var u = c(), v = d(), w = e(); if (!u || !v || !w || !w.host || !w.telaDe) return false;
+var x = u.pronta(t); if (!x || !x.info || !x.info.par) { this.limparAlcas(); return false; }
+var y = v.parParaRefazer(x), z = b().alcas(x.tipo, y, p(x.pecas));
+this.limparAlcas(); if (!z.length) return false;
+n();
+var A = w.host(); if (!A) return false;
+if (!m.camada || m.camada.parentNode !== A) { m.camada = a.document.createElement("div"); m.camada.className = "mcomp-camada"; m.camada.setAttribute("data-mcomp", "alcas"); A.appendChild(m.camada); this._ligar(m.camada); }
+m.pronta = t; m.lista = z; m.tipo = x.tipo;
+z.forEach(function (D, E) {
+var F = a.document.createElement("button"); F.type = "button"; F.className = "mcomp-alca"; F.setAttribute("data-mcomp-alca", String(E)); F.setAttribute("data-k", D.k);
+F.title = D.rotulo + " (" + h(D.valor) + " m) — arraste para esticar; setas: 1 cm (Shift: 5 cm). Tudo se refaz; Ctrl+Z volta.";
+F.setAttribute("aria-label", D.rotulo + " — alça para esticar"); m.camada.appendChild(F); D.dom = F;
+});
+var B = this, C = function () { if (!m.lista.length) { m.raf = 0; return; } B.posicionar(); m.raf = a.requestAnimationFrame ? a.requestAnimationFrame(C) : 0; };
+C();
+return true;
+},
+_tela: function (t) { var u = e(), v = u.host(), w = u.telaDe(t[0], t[1], t[2]), x = v.getBoundingClientRect(); return w ? { x: w.x - x.left, y: w.y - x.top, cx: w.x, cy: w.y, fora: !!w.atras } : null; },
+posicionar: function () {
+var t = this;
+m.lista.forEach(function (u) {
+if (!u.dom) return;
+var v = m.arrasto && m.arrasto.a === u ? m.arrasto.P : u.p, w = t._tela(v); if (!w) return;
+u.dom.style.display = w.fora ? "none" : ""; u.dom.style.left = w.x + "px"; u.dom.style.top = w.y + "px";
+if (m.arrasto && m.arrasto.a === u && m.arrasto.rot) { m.arrasto.rot.style.left = w.x + "px"; m.arrasto.rot.style.top = w.y + "px"; }
+});
+},
+_previa: function (t, u) {
+var v = c(), w = d(), x = v.pronta(m.pronta); if (!x) return { ok: false, texto: "" };
+var y = b().esticar(x.tipo, w.parParaRefazer(x), t.k, u); if (!y.ok) return { ok: false, texto: y.motivo || "não cabe", valor: y.valor };
+var z = t.rotulo + ": " + h(y.valor) + " m";
+if (x.tipo === "guardacorpo" && a.MetalAcessos && MetalAcessos.postsGuarda) { var A = MetalAcessos.postsGuarda(y.par), B = g(y.par.comprimento, 0), C = g(y.par.espac, 1); z += " · " + A.length + " montantes a ≤ " + h(C) + " m"; }
+return { ok: true, texto: z, valor: y.valor, par: y.par };
+},
+_ligar: function (t) {
+var u = this;
+t.addEventListener("pointerdown", function (w) {
+var x = w.target.closest ? w.target.closest("[data-mcomp-alca]") : null; if (!x) return;
+var y = m.lista[+x.getAttribute("data-mcomp-alca")]; if (!y) return;
+w.preventDefault(); w.stopPropagation();
+try { x.setPointerCapture(w.pointerId); } catch (G) {}
+var z = u._tela(y.p), A = [y.p[0] + y.dir[0], y.p[1] + y.dir[1], y.p[2] + y.dir[2]], B = u._tela(A);
+var C = z && B ? [B.x - z.x, B.y - z.y] : [1, 0], D = C[0] * C[0] + C[1] * C[1];
+if (D < 4) { C = y.k === "y" ? [0, -40] : [40, 0]; D = 1600; }
+var E = a.document.createElement("div"); E.className = "mcomp-rot"; E.setAttribute("data-mcomp", "rotulo"); t.appendChild(E);
+m.arrasto = { a: y, x0: w.clientX, y0: w.clientY, v: C, v2: D, valor: y.valor, P: y.p.slice(), rot: E, bt: x, id: w.pointerId };
+x.classList.add("arrastando");
+var F = u._previa(y, y.valor); E.textContent = F.texto; u.posicionar();
+});
+t.addEventListener("pointermove", function (w) {
+var x = m.arrasto; if (!x || w.pointerId !== x.id) return;
+var y = ((w.clientX - x.x0) * x.v[0] + (w.clientY - x.y0) * x.v[1]) / x.v2, z = w.shiftKey ? 0.05 : 0.01;
+var A = Math.round((x.a.valor + y) / z) * z, B = u._previa(x.a, A);
+x.valor = B.valor != null ? B.valor : A; var C = x.valor - x.a.valor;
+x.P = [x.a.p[0] + x.a.dir[0] * C, x.a.p[1] + x.a.dir[1] * C, x.a.p[2] + x.a.dir[2] * C];
+x.rot.textContent = B.texto; x.rot.classList.toggle("falha", !B.ok); x.okPrev = B.ok;
+u.posicionar();
+});
+function v(w, x) {
+var y = m.arrasto; if (!y) return;
+m.arrasto = null;
+try { y.bt.releasePointerCapture(y.id); } catch (z) {}
+y.bt.classList.remove("arrastando"); if (y.rot && y.rot.parentNode) y.rot.parentNode.removeChild(y.rot);
+if (x || Math.abs(y.valor - y.a.valor) < 0.005) { u.posicionar(); return; }
+u.esticar(y.a.k, y.valor);
+}
+t.addEventListener("pointerup", function (w) { v(w, false); });
+t.addEventListener("pointercancel", function (w) { v(w, true); });
+t.addEventListener("keydown", function (w) {
+var x = w.target.closest ? w.target.closest("[data-mcomp-alca]") : null; if (!x) return;
+var y = m.lista[+x.getAttribute("data-mcomp-alca")]; if (!y) return;
+var z = w.shiftKey ? 0.05 : 0.01, A = (w.key === "ArrowRight" || w.key === "ArrowUp") ? z : ((w.key === "ArrowLeft" || w.key === "ArrowDown") ? -z : 0);
+if (w.key === "Escape" && m.arrasto) { w.preventDefault(); v(w, true); return; }
+if (!A) return;
+w.preventDefault(); w.stopPropagation();
+u.esticar(y.k, y.valor + A);
+});
+},
+esticar: function (t, u) {
+var v = c(), w = d(), x = e(), y = v ? v.pronta(m.pronta || (l && l.pronta)) : null;
+if (!y || !y.info || !y.info.par) return { ok: false, motivo: "Selecione o componente." };
+var z = b().esticar(y.tipo, w.parParaRefazer(y), t, u);
+if (!z.ok) { i("Esticar: " + z.motivo); j(z.motivo, "aviso", 7000); return z; }
+var A = x && x.editarEstado ? (x.editarEstado() || {}).ops : null;
+var B = v.colocar(y.tipo, z.par, {}, y, { semEnquadrar: true });
+if (!B || !B.ok) return B || { ok: false };
+m.ultimo = { tipo: y.tipo, prontaId: y.id, campo: z.campo, valor: z.valor, antes: A, depois: x && x.editarEstado ? (x.editarEstado() || {}).ops : null, montantes: B.medidas ? B.medidas.montantes : null, espac: z.par.espac, resumo: B.resumo };
+if (y.tipo === "guardacorpo" && b().espacamentoGuarda) { var C = b().espacamentoGuarda(B); if (C) { m.ultimo.vaoMax = C.max; m.ultimo.espacOk = C.ok; } }
+i(z.texto + " — refeito no lugar (" + Object.keys(B.finais || {}).length + " peças). Ctrl+Z volta.");
+this.reselecionar(y.id);
+return { ok: true, r: B, valor: z.valor };
+},
+reselecionar: function (t) {
+var u = this, v = 0;
+m.lista = []; m.pronta = null;
+(function w() {
+var x = c(), y = e(), z = x ? x.pronta(t) : null;
+var A = z && y && y.selecionar ? y.selecionar(z.pecas.map(function (B) { return "edit:" + B; }), "trocar") : [];
+if ((!A || !A.length) && ++v < 30) { setTimeout(w, 60); return; }
+l = z ? { pronta: t, tipo: z.tipo, peca: "edit:" + z.pecas[0], dentro: false } : null;
+if (z) u.montarAlcas(t);
+})();
+},
+resolverPar: function (t, u) {
+if (t !== "guardacorpo" || !u || u.fixacao !== "auto" || !a.MetalAcessos || !MetalAcessos.postsGuarda) return u;
+var v = a.MetalEscadaLinha; if (!v || !v.elementos || !v.elementoEm) return u;
+var w = u._prontaId ? String(u._prontaId) : null;
+var x = v.elementos(o()).filter(function (B) { var C = B.caixa || {}; return !(C.metal && C.metal.acessorio) && !(w && String(C.pronta) === w); });
+var y = MetalAcessos.postsGuarda(u), z = b().fixacaoPorMontante(y, x, v.elementoEm);
+var A = JSON.parse(JSON.stringify(u));
+A.fixacoes = z.codigos.join(";");
+A.suporte = z.por.c && !z.por.s ? "concreto" : (z.por.s && !z.por.c ? "aco" : (z.por.c ? "misto" : ""));
+if (z.concreto) { if (!(g(A.concEsp, 0) > 0) && z.concreto.esp) A.concEsp = z.concreto.esp; if (!(g(A.concFck, 0) > 0) && z.concreto.fck) A.concFck = z.concreto.fck; }
+A.fixAuto = z.texto;
+return A;
+}
+};
+if (typeof a.addEventListener === "function") a.addEventListener("keydown", function (t) { try { s.tecla(t); } catch (u) {} }, true);
+a.MetalComponenteUI = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

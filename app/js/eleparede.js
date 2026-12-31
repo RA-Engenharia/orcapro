@@ -1,307 +1,235 @@
-/* =====================================================================
- * eleparede.js — O ELETRODUTO NA HORIZONTAL PELA PAREDE (29/12/2026, pedido #244). Motor PURO, ES5, Node-testável.
- *
- * O pedido do Rogério: "no Brasil, quando é parede de vedação, eles cortam e passam também na horizontal, puxando de um ponto para outro, de uma
- * tomada para outra, para economizar tubo". Este arquivo sabe três coisas, e quem decide o traçado é o js/eletracado.js (critério "tracado"):
- *   1. ONDE se pode cortar na horizontal: cortavel(caixa) — a parede de vedação sim; a de bloco estrutural, a de concreto, o muro e a parede fina não;
- *      a drywall não se corta (o eletroduto passa pelos furos dos montantes).
- *   2. O CAMINHO entre duas caixas por dentro da parede: corrida(X, A, B) — reto na mesma parede, dobrando o canto, por baixo da janela; nunca pelo vão da
- *      porta, por pilar, por tubo, pelo quadro, por cima de outra caixa nem no mesmo trecho em que a outra face já foi cortada.
- *   3. QUEM se liga a quem: encadeia(nos, custo, K) — junta as tomadas do cômodo enquanto isso barateia, dentro da capacidade do eletroduto.
- *   4. A CHEGADA EM DIAGONAL (pedido #262: "para evitar que tenha que colocar outra caixinha de passagem, você pode fazer o corte na parede assim, em diagonal"): chega(X, D) — a descida
- *      que não cabe no prumo da caixa (janela, tubo, pilar) desce ao lado e entra na caixa por um corte inclinado, um eletroduto só, sem caixa e sem ir ao pé da parede.
- *
- * ⚠ NUNCA NA HORIZONTAL NEM NA DIAGONAL EM PAREDE ESTRUTURAL: a parede é a estrutura (js/alvcaderno.js, folha "ELETRODUTO E CAIXINHA"; Caderno de Encargos da
- *   SUDECAP, cap. 7, 2025: na alvenaria estrutural o horizontal vai na laje). Em vedação o mesmo caderno manda o horizontal pelos furos dos blocos.
- * ⚠ NENHUMA norma lida dá o limite do rasgo horizontal em parede de vedação: a profundidade (um terço da espessura), o comprimento e a folga do vão são
- *   critério RA, declarados em js/eleregras.js TRAJETO.
- * ⚠ PAREDE SEM TIPO: o modelo que não diz a função da parede é lido como vedação, e o traçado avisa — quem tem alvenaria estrutural marca o tipo da parede.
- * Teste: node tools/test-ele-parede.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function traj(k) { return dep("EleRegras", "./eleregras.js").TRAJETO[k].valor; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function d3(a, b) { var x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return Math.sqrt(x * x + y * y + z * z); }
-  function cm(v) { return String(Math.round(v * 1000) / 10).replace(".", ","); }
-  var RT = 0.0125, LADO = 0.04, FUNDO = 0.026, CX = 0.06, CXLADO = 0.035;   /* geometria: meia largura do corrugado DN 25; do centro da 4×2 à boca do lado e à de cima/baixo; o que uma caixa ocupa; a meia largura dela em pé (7 cm, a da família ele-caixa-4x2): é o que conta para quem passa a prumo, ao lado */
-
-  /* ---------------------------------------------------------------- 1) ONDE SE CORTA
-     c = a parede do modelo (estado.caixas, op "parede"); prof = da face até o fundo do rasgo (m).
-     → { ok, semRasgo (passa por dentro, sem cortar), tipo: "vedacao"|"seca"|"estrutural"|"concreto"|"muro"|"fina", semTipo, motivo } */
-  function funcaoDe(c) {
-    var tp = c && c.tipoParede && typeof c.tipoParede === "object" ? c.tipoParede : null, AT = dep("AlvTipos", "./alvtipos.js"), T0 = tp && AT && AT.TIPOS ? AT.TIPOS[txt(tp.id)] : null;
-    if (c && c.graute && c.graute.ativo) return "estrutural";
-    var f = tp && (tp.funcao || (T0 && T0.funcao)); if (f) return txt(f);
-    var AA = dep("AlvAssentamento3d", "./alvassentamento3d.js"), AU = dep("AlvUnidades", "./alvunidades.js"), fam = null;
-    try { fam = AA && AA.familiaDe && AU && AU.familia ? AU.familia(AA.familiaDe(c, false)) : null; } catch (e) { fam = null; }
-    return fam && fam.funcao ? txt(fam.funcao) : "";
-  }
-  function materialDe(c) {
-    var tp = c && c.tipoParede && typeof c.tipoParede === "object" ? c.tipoParede : null, nuc = tp && arr(tp.camadas).filter(function (k) { return k && k.face === "nucleo"; })[0];
-    return txt(tp && tp.rotulo) + " " + txt(nuc && (txt(nuc.material) + " " + txt(nuc.rotulo))) + " " + txt(c && c.material);
-  }
-  function cortavel(c, espessura, prof) {
-    var m = materialDe(c), f = funcaoDe(c), e = num(espessura, num(c && c.espessura, 0)), id = txt(c && c.id), p = num(prof, 0.03 + RT);
-    if (f === "estrutural") return { ok: false, tipo: "estrutural", motivo: "a parede " + id + " é de bloco estrutural" };
-    if (c && c.muro) return { ok: false, tipo: "muro", motivo: "a parede " + id + " é muro" };
-    if ((c && c.drywall) || (c && c.tipoParede && c.tipoParede.seco) || /drywall|gesso acartonado|(steel|wood) ?frame/i.test(m)) return { ok: true, semRasgo: true, tipo: "seca", motivo: "" };
-    if (/concreto/i.test(m) && !/bloco/i.test(m)) return { ok: false, tipo: "concreto", motivo: "a parede " + id + " é de concreto" };
-    if (p > e * traj("rasgoFracao") + 1e-9) return { ok: false, tipo: "fina", motivo: "a parede " + id + " tem " + cm(e) + " cm e o rasgo de " + cm(p) + " cm passa de um terço dela" };
-    return { ok: true, semRasgo: false, tipo: "vedacao", semTipo: !f, motivo: "" };
-  }
-  /* o corte horizontal ou inclinado nesta parede é proibido? (a estrutural; a fina e o muro são critério de economia, não proibição) */
-  function estrutural(c) { return funcaoDe(c) === "estrutural"; }
-
-  /* ---------------------------------------------------------------- 2) O CAMINHO ENTRE DUAS CAIXAS
-     X = { PW (paredes do traçado: { w, c, u, n, h, e, y0, y1 }), caixaDe(id) → a parede do modelo, vaoCruza(W, s, ya, yb, folga), tubos [{ id, a, b, r }], caixas [{ id, p }],
-           quadro { p, u, largura, altura }, rasgos [{ p, q, W }] (os cortes que já existem), postos [[p, q]] (os eletrodutos que já existem) }
-     A, B = { id, p: [x, y, z], W, soVertical }
-     → { P, L, horizontal, vertical, semRasgo (m que passam sem cortar), curvas, paredes [ids] } | { motivo } */
-  function sDe(W, x, z) { return (x - W.c[0]) * W.u[0] + (z - W.c[1]) * W.u[1]; }
-  function tDe(W, x, z) { return (x - W.c[0]) * W.n[0] + (z - W.c[1]) * W.n[1]; }
-  function naParede(W, p) { return Math.abs(sDe(W, p[0], p[2])) <= W.h + 0.002 && Math.abs(tDe(W, p[0], p[2])) <= W.e + 0.002 && p[1] >= W.y0 - 0.01 && p[1] <= W.y1 + 0.01; }
-  function paralelas(W, V) { return Math.abs(W.u[0] * V.u[1] - W.u[1] * V.u[0]) < 0.02; }
-  /* onde se cruzam a reta de a ao longo de u e a de b ao longo de v (planta) */
-  function cruza(a, u, b, v) { var D = u[0] * v[1] - u[1] * v[0]; if (Math.abs(D) < 0.05) return null; var k = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / D; return [a[0] + u[0] * k, a[1] + u[1] * k]; }
-  function dSegSeg(a, b, c, d) {   /* a menor distância entre dois segmentos (por amostras de 2 cm do 1º: basta para folgas de centímetros) */
-    var L = d3(a, b), n = Math.max(1, Math.ceil(L / 0.02)), w = [d[0] - c[0], d[1] - c[1], d[2] - c[2]], l2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2] || 1e-12, m = 1e9;
-    for (var i = 0; i <= n; i++) { var x = [a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, a[2] + (b[2] - a[2]) * i / n], k = Math.max(0, Math.min(1, ((x[0] - c[0]) * w[0] + (x[1] - c[1]) * w[1] + (x[2] - c[2]) * w[2]) / l2)); m = Math.min(m, d3(x, [c[0] + w[0] * k, c[1] + w[1] * k, c[2] + w[2] * k])); }
-    return m;
-  }
-  function classe(X, W) { X._cl = X._cl || {}; var k = txt(W.w.id); if (!X._cl[k]) { var c = X.caixaDe ? X.caixaDe(k) : null; X._cl[k] = cortavel(c || W.w, 2 * W.e, 0.03 + RT); } return X._cl[k]; }
-  /* o trecho p → q cabe na parede? → { semRasgo: m, W: [ids] } | { motivo, tipo } */
-  function livre(X, p, q, foraIds, horizontal, folgaLado) {   /* folgaLado: a distância mínima para os lados do vão, quando quem pergunta já tem a dele (a descida ao lado do batente) */
-    var L = d3(p, q), n = Math.max(1, Math.ceil(L / 0.04)), sem = 0, ids = {}, k, i;   /* ⚠ a cada 4 cm no máximo: o tubo fino com a folga dos lados ocupa 4,5 cm, e de 5 em 5 a conta às vezes passava por cima dele sem ver */
-    /* ⚠ o corte INCLINADO passa ao lado do canto da janela, não só por baixo dela: a folga do vão (rasgoFolgaVao) vale para os lados também. Com os 2 cm do corte deitado, a diagonal
-       cortava a ponta da contraverga */
-    var fl = folgaLado != null ? folgaLado : !horizontal ? 0.05 : (Math.abs(q[1] - p[1]) > 0.2 * L ? traj("rasgoFolgaVao") - 0.002 : 0.02);
-    for (i = 0; i <= n; i++) {
-      var x = [p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n, p[2] + (q[2] - p[2]) * i / n], Ws = X.PW.filter(function (W) { return naParede(W, x); });
-      if (!Ws.length) return { tipo: "sem parede", motivo: "não há parede de um ponto ao outro" };
-      for (k = 0; k < Ws.length; k++) {
-        var W = Ws[k], cl = classe(X, W); if (!cl.ok && (horizontal || cl.tipo !== "estrutural")) return { tipo: cl.tipo, motivo: cl.motivo, parede: txt(W.w.id) };
-        var f = traj("rasgoFolgaVao"), v = X.vaoCruza ? X.vaoCruza(W, sDe(W, x[0], x[2]), x[1] - f, x[1] + f, fl) : null;
-        if (v) return { tipo: v.tipo === "pilar" || v.tipo === "tubo" ? v.tipo : "vão", motivo: (v.tipo === "pilar" ? "o pilar " + v.id : (v.tipo === "tubo" ? "o tubo " + v.id : "a " + (v.tipo === "janela" ? "janela " : (v.tipo === "porta" ? "porta " : "abertura ")) + v.id)) + " está no caminho", vao: v, parede: txt(W.w.id) };
-        ids[txt(W.w.id)] = 1;
-      }
-      if (Ws.every(function (W) { return classe(X, W).semRasgo; })) sem += L / (n + 1);
-    }
-    var T = arr(X.tubos).filter(function (t) { return dSegSeg(p, q, t.a, t.b) < t.r + RT + traj("folgaTubo") - 0.002; })[0]; if (T) return { tipo: "tubo", motivo: "o tubo " + T.id + " está no caminho" };
-    var C = arr(X.caixas).filter(function (c) { return !foraIds[c.id] && dSegSeg(p, q, c.p, c.p) < (folgaLado != null ? CXLADO + RT : CX); })[0]; if (C) return { tipo: "caixa", motivo: "a caixa " + C.id + " está no caminho" };
-    if (X.quadro && X.quadro.p) {
-      var Q = X.quadro, u = Q.u || [1, 0], hl = num(Q.largura, 0.4) / 2 + 0.05, ha = num(Q.altura, 0.5) / 2 + 0.05;
-      for (i = 0; i <= n; i++) { var y = [p[0] + (q[0] - p[0]) * i / n - Q.p[0], p[1] + (q[1] - p[1]) * i / n - Q.p[1], p[2] + (q[2] - p[2]) * i / n - Q.p[2]], s = y[0] * u[0] + y[2] * u[1], t = -y[0] * u[1] + y[2] * u[0]; if (Math.abs(s) < hl && Math.abs(y[1]) < ha && Math.abs(t) < 0.15) return { tipo: "quadro", motivo: "o quadro está no caminho" }; }
-    }
-    /* o mesmo trecho da parede já cortado: pela outra face (os dois rasgos juntos passam de um terço da espessura) ou em cima deste */
-    var R = arr(X.rasgos).filter(function (r) { return L > 0.12 && sobrepoe(p, q, r.p, r.q); })[0]; if (R) return { tipo: "rasgo", motivo: "a parede já está cortada ali, do outro lado" };
-    var O = arr(X.postos).filter(function (r) { return L > 0.12 && emCima(p, q, r[0], r[1]); })[0]; if (O) return { tipo: "ocupado", motivo: "já há eletroduto nesse lugar" };
-    return { semRasgo: sem, W: Object.keys(ids) };
-  }
-  function faixa(p, q, a, b) {   /* quanto de a → b anda ao lado de p → q (m), a distância em planta e em altura; null se não são paralelos */
-    var L = d3(p, q), M = d3(a, b); if (L < 0.05 || M < 0.05) return null;
-    var u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L, (q[2] - p[2]) / L], v = [(b[0] - a[0]) / M, (b[1] - a[1]) / M, (b[2] - a[2]) / M]; if (Math.abs(u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) < 0.98) return null;
-    function t(x) { return (x[0] - p[0]) * u[0] + (x[1] - p[1]) * u[1] + (x[2] - p[2]) * u[2]; }
-    var ta = t(a), w = [a[0] - p[0] - u[0] * ta, a[1] - p[1] - u[1] * ta, a[2] - p[2] - u[2] * ta], tb = t(b);
-    return { m: Math.min(L, Math.max(ta, tb)) - Math.max(0, Math.min(ta, tb)), lado: Math.sqrt(w[0] * w[0] + w[2] * w[2]), alto: Math.abs(w[1]) };
-  }
-  function sobrepoe(p, q, a, b) { var f = faixa(p, q, a, b); return !!f && f.m > 0.10 && f.lado > 0.025 && f.lado < 0.30 && f.alto < traj("rasgoFaces"); }
-  function emCima(p, q, a, b) { var f = faixa(p, q, a, b); return !!f && f.m > 0.05 && f.lado <= 0.025 && f.alto < 0.025; }
-
-  function corrida(X, A, B) {
-    var WA = A.W, WB = B.W; if (!WA || !WB) return { tipo: "sem parede", motivo: "o ponto não está em parede" };
-    var a = [A.p[0], A.p[2]], b = [B.p[0], B.p[2]], planos = [], best = null, porque = null, fora = {}; fora[A.id] = 1; fora[B.id] = 1; arr(A.ids).concat(arr(B.ids)).forEach(function (i) { fora[i] = 1; });
-    if (paralelas(WA, WB)) { if (Math.abs(tDe(WA, b[0], b[1]) - tDe(WA, a[0], a[1])) < 0.012) planos.push([a, b]); }
-    else { var c = cruza(a, WA.u, b, WB.u); if (c) planos.push([a, c, b]); }
-    X.PW.forEach(function (W3) {   /* dois cantos: a parede do meio */
-      if (W3 === WA || W3 === WB || paralelas(W3, WA) || paralelas(W3, WB)) return;
-      [-1, 1].forEach(function (sg) { var t3 = sg * (W3.e - 0.03), o3 = [W3.c[0] + W3.n[0] * t3, W3.c[1] + W3.n[1] * t3], c1 = cruza(a, WA.u, o3, W3.u), c2 = cruza(o3, W3.u, b, WB.u); if (c1 && c2 && Math.abs(c1[0] - c2[0]) + Math.abs(c1[1] - c2[1]) > 0.12) planos.push([a, c1, c2, b]); });
-    });
-    /* ⚠ (#262) com as duas caixas na MESMA parede, os dois cantos caem no mesmo ponto: o eletroduto ia até a parede do fundo e voltava por cima dele mesmo, com uma caixa de derivação no meio */
-    var pa = traj("pesoParede"), ps = traj("pesoParedeSeca"), LM = traj("rasgoMax"), EL = dep("EleTabelas", "./eletabelas.js").ELETRODUTO;
-    planos.forEach(function (pl) {
-      var Lh = 0; for (var i = 1; i < pl.length; i++) Lh += Math.sqrt(Math.pow(pl[i][0] - pl[i - 1][0], 2) + Math.pow(pl[i][1] - pl[i - 1][1], 2));
-      if (Lh > LM + 1e-9) { porque = porque || { tipo: "longe", motivo: "o corte na horizontal passaria de " + String(LM).replace(".", ",") + " m" }; return; }
-      if (Lh < 0.15 && Math.abs(A.p[1] - B.p[1]) < 0.25) return;
-      var ys = [Math.min(A.p[1], B.p[1]), Math.max(A.p[1], B.p[1])], feitos = {};
-      for (var iy = 0; iy < ys.length && iy < 6; iy++) {
-        var y0 = ys[iy], ch = Math.round(y0 * 1000); if (feitos[ch]) continue; feitos[ch] = 1;
-        [0, 0.04, -0.04].some(function (dy) {
-          var r = monta(pl, y0 + dy, Lh);
-          if (r.motivo) {
-            if (!porque || porque.tipo === "longe" || porque.tipo === "sem parede") porque = r;
-            /* por baixo da janela: 10 cm (rasgoFolgaVao) sob o peitoril, se sobra parede */
-            if (r.vao && num(r.vao.peitoril, 0) > 0.35 && !dy) { var Wv = X.PW.filter(function (W) { return txt(W.w.id) === r.parede; })[0], yb = Wv ? Wv.y0 + num(r.vao.peitoril, 0) - traj("rasgoFolgaVao") - 0.02 : null; if (yb != null && yb < y0 - 0.01) ys.push(yb); }
-            return r.tipo !== "ocupado" && r.tipo !== "rasgo";
-          }
-          if (!best || r.custo < best.custo - 1e-6) best = r; return true;
-        });
-        chanfra(pl, y0, Lh);
-      }
-      /* ⚠ EM DIAGONAL, DE CAIXA A CAIXA (29/12/2026, #262): caixas em alturas diferentes iam na horizontal e subiam em pé, com um canto de 90° no meio da parede; a reta inclinada até
-         diagonalGraus é mais curta e não faz curva nenhuma. A de até 25 cm de diferença já ia inclinada (monta) */
-      var hBA = Math.abs(B.p[1] - A.p[1]); if (hBA > 0.25 && hBA <= (Lh - 2 * LADO) * tgMax() + 1e-9) [0, 0.04, -0.04].some(function (dy) { var r = monta(pl, A.p[1] + dy, Lh, { reta: dy }); return serve(r) || (r.tipo !== "ocupado" && r.tipo !== "rasgo"); });
-    });
-    return best || porque || { tipo: "sem parede", motivo: "não há parede de um ponto ao outro" };
-
-    function serve(r) { if (r.motivo) return false; if (!best || r.custo < best.custo - 1e-6) best = r; return true; }
-    /* o canto entre o pedaço em pé e o deitado vira um corte a 45°: o maior que cabe, depois a metade. Só entra quando está livre e sai mais barato que o canto */
-    function chanfra(pl, y, Lh) {
-      if (Lh < 0.05) return; var hA = Math.abs(y - A.p[1]), hC = Math.abs(y - B.p[1]); if (hA <= 0.25 && hC <= 0.25) return;
-      serve(monta(pl, y, Lh, { corte: 1, boca: 0 })) || serve(monta(pl, y, Lh, { corte: 1, boca: traj("diagonalBoca") })) || serve(monta(pl, y, Lh, { corte: 0.5, boca: traj("diagonalBoca") }));
-    }
-    /* V (variante): { reta: dy } = a reta inclinada de uma caixa à outra; { corte, boca } = o canto chanfrado (corte: a fração do maior que cabe; boca: o reto que fica antes da caixa do outro lado) */
-    function monta(pl, y, Lh, V) {
-      var P = [], n = pl.length - 1, hB = B.p[1] - A.p[1], reta = !!V && V.reta != null, inclina = reta || (Math.abs(hB) <= 0.25 && y >= Math.min(A.p[1], B.p[1]) - 0.045 && y <= Math.max(A.p[1], B.p[1]) + 0.045), dy = reta ? V.reta : (inclina ? y - (Math.abs(y - A.p[1]) < Math.abs(y - B.p[1]) ? A.p[1] : B.p[1]) : 0), ac = 0, curvas = n - 1;
-      if (V && !reta && inclina) return { tipo: "curva", motivo: "já vai inclinado" };
-      function dir(i, j) { var L = Math.sqrt(Math.pow(pl[j][0] - pl[i][0], 2) + Math.pow(pl[j][1] - pl[i][1], 2)) || 1; return [(pl[j][0] - pl[i][0]) / L, (pl[j][1] - pl[i][1]) / L]; }
-      function altura(k) { if (!inclina) return y; for (var i = 1, s = 0; i <= k; i++) s += Math.sqrt(Math.pow(pl[i][0] - pl[i - 1][0], 2) + Math.pow(pl[i][1] - pl[i - 1][1], 2)); return A.p[1] + dy + hB * (k ? s / Lh : 0); }
-      var uA = dir(0, 1), uB = dir(n, n - 1), vA = !inclina && Math.abs(y - A.p[1]) > 0.045, vB = !inclina && Math.abs(y - B.p[1]) > 0.045;
-      if ((vA && Math.abs(y - A.p[1]) < 0.25) || (vB && Math.abs(y - B.p[1]) < 0.25)) return { tipo: "curva", motivo: "não há altura para a curva do eletroduto" };
-      if (Lh < 0.05) P.push([a[0], A.p[1] + (hB > 0 ? FUNDO : -FUNDO), a[1]], [b[0], B.p[1] + (hB > 0 ? -FUNDO : FUNDO), b[1]]);   /* no mesmo prumo: um pedaço em pé */
-      else { if (vA) { P.push([a[0], A.p[1] + (y > A.p[1] ? FUNDO : -FUNDO), a[1]], [a[0], y, a[1]]); curvas++; } else P.push([a[0] + uA[0] * LADO, altura(0), a[1] + uA[1] * LADO]);
-      for (var i = 1; i < n; i++) P.push([pl[i][0], altura(i), pl[i][1]]);
-      if (vB) { P.push([b[0], y, b[1]], [b[0], B.p[1] + (y > B.p[1] ? FUNDO : -FUNDO), b[1]]); curvas++; } else P.push([b[0] + uB[0] * LADO, altura(n), b[1] + uB[1] * LADO]); }
-      if (V && !reta && !corta45()) return { tipo: "curva", motivo: "não há lugar para a diagonal" };
-      var L = 0, h = 0, v = 0, sem = 0, ids = {};
-      for (i = 1; i < P.length; i++) {
-        var hz = Math.abs(P[i][0] - P[i - 1][0]) + Math.abs(P[i][2] - P[i - 1][2]) > 0.005, l0 = d3(P[i - 1], P[i]); if (l0 < 0.005) continue;
-        var r = livre(X, P[i - 1], P[i], fora, hz); if (r.motivo) return r;
-        L += l0; if (hz) h += l0; else v += l0; sem += r.semRasgo; r.W.forEach(function (w) { ids[w] = 1; });
-      }
-      if (curvas > EL.curvasMax || L > EL.trechoInterno_m - EL.reducaoPorCurva_m * curvas) return { tipo: "longe", motivo: "o trecho passaria de " + EL.curvasMax + " curvas ou do comprimento sem caixa" };
-      return { P: P, L: L, horizontal: h, vertical: v, semRasgo: sem, curvas: curvas, paredes: Object.keys(ids), custo: (L - sem) * pa + sem * ps };
-      function corta45() {   /* troca P[canto] por dois pontos: um no pedaço em pé, outro no deitado */
-        if (!vA && !vB) return false;
-        /* (o que sobra deitado: nada, quando a diagonal entra na caixa; o reto da boca; ou 15 cm antes da dobra no canto das paredes) */
-        var m = P.length, fim = [], ini = [], resto = m === 3 ? V.boca : (vA && vB && m === 4 ? 0 : 0.15);
-        if (vA) { var l1 = d3(P[1], P[2]) - resto, k1 = tam(d3(P[0], P[1]), vB && m === 4 ? l1 / 2 : l1); if (k1 == null || (m === 3 && !V.boca && l1 - k1 > 0.01)) return false; ini = [P[0], anda(P[1], P[0], k1)].concat(d3(P[1], P[2]) - k1 > 0.01 ? [anda(P[1], P[2], k1)] : []); if (ini.length < 3) curvas -= 0.5; } else ini = [P[0]];
-        if (vB) { var a2 = P[m - 3], c2 = P[m - 2], l2 = d3(a2, c2) - resto, k2 = tam(d3(c2, P[m - 1]), vA && m === 4 ? l2 / 2 : l2); if (k2 == null || (m === 3 && !V.boca && l2 - k2 > 0.01)) return false; fim = (d3(a2, c2) - k2 > 0.01 ? [anda(c2, a2, k2)] : []).concat([anda(c2, P[m - 1], k2), P[m - 1]]); if (fim.length < 3) curvas -= 0.5; } else fim = [P[m - 1]];
-        P = ini.concat(P.slice(vA ? 2 : 1, vB ? m - 2 : m - 1), fim); return true;
-      }
-      /* (o pedaço em pé que sobra tem ao menos 10 cm: é onde a curva de cima cabe) */
-      function tam(alto, deitado) { var k = Math.min(alto - 0.10, deitado) * V.corte; return k >= 0.10 ? k : null; }
-      function anda(p, q, k) { var L0 = d3(p, q) || 1; return [p[0] + (q[0] - p[0]) * k / L0, p[1] + (q[1] - p[1]) * k / L0, p[2] + (q[2] - p[2]) * k / L0]; }
-    }
-  }
-
-  function tgMax() { return Math.tan(traj("diagonalGraus") * Math.PI / 180); }
-  /* ---------------------------------------------------------------- 2b) A CHEGADA EM DIAGONAL (29/12/2026, #262)
-     ⚠ Roteiro do defeito: a tomada embaixo da janela. A descida ia ao lado do vão até a altura da caixa e corria deitada até ela; e, sem lugar junto do batente, descia ao PÉ da parede,
-       corria no contrapiso e subia: três curvas de 90°, e a caixa de passagem no rodapé que ninguém quer ver. Na obra o corte sai da lateral da tomada e sobe inclinado até a descida.
-     X = o mesmo da corrida · D = { id, ids (os nomes da caixa), p (o centro dela), W, sJ (o prumo da descida, ao longo da parede), alto (até onde a descida vem, em altura), direta (sem o
-       trecho reto na boca: metade da curva) }
-     → { P: [o pé da descida, (onde a diagonal acaba), a boca da caixa], L (m na parede, do pé à boca), sobe (quanto o pé fica acima da boca; 0 = deitado), curvas (voltas de 90°, com a do pé) }
-       | { motivo, tipo }
-     A diagonal é a mais alta que passa em `livre` (a mais curta): até diagonalGraus, por baixo do peitoril e ao lado do canto da janela com a folga do vão, sem tubo, pilar, quadro nem outra
-     caixa. Não cabendo nenhuma, o corte deitado; nem ele, o motivo. Parede que não aceita corte (cortavel) responde com o motivo dela: a de bloco ESTRUTURAL nunca passa daqui. */
-  function chega(X, D) {
-    var W = D.W, s0 = sDe(W, D.p[0], D.p[2]), t0 = tDe(W, D.p[0], D.p[2]), sg = D.sJ > s0 ? 1 : -1, ds = Math.abs(D.sJ - s0), LM = traj("rasgoMax"), boca = traj("diagonalBoca"), pq = null, fora = {}, i, j, up, q;
-    [D.id].concat(arr(D.ids)).forEach(function (k) { if (k != null) fora[k] = 1; });
-    if (ds > LM + 1e-9) return { tipo: "longe", motivo: "o corte passaria de " + String(LM).replace(".", ",") + " m" };
-    function em(s, y) { return [W.c[0] + W.u[0] * s + W.n[0] * t0, y, W.c[1] + W.u[1] * s + W.n[1] * t0]; }
-    function nao(r) { if (r.motivo && !pq) pq = r; return !!r.motivo; }
-    var DY = [0, 0.04, -0.04], RETO = D.direta || ds - LADO - boca < 0.15 ? [0] : [boca, 0];
-    for (i = 0; i < DY.length; i++) for (j = 0; j < RETO.length; j++) {
-      var yB = D.p[1] + DY[i], run = ds - LADO - RETO[j], fim = em(s0 + sg * (LADO + RETO[j]), yB), bc = em(s0 + sg * LADO, yB); if (run < 0.05) continue;
-      if (RETO[j]) { q = livre(X, fim, bc, fora, true); if (nao(q)) continue; }
-      for (up = Math.min(run * tgMax(), D.alto - yB - 0.15); up >= 0.10; up -= 0.05) {
-        var pe = em(D.sJ, yB + up); q = livre(X, pe, fim, fora, true);
-        if (!nao(q)) return { P: RETO[j] ? [pe, fim, bc] : [pe, bc], L: d3(pe, fim) + RETO[j], sobe: up, curvas: RETO[j] ? 1 : 1 - Math.atan2(up, run) / (Math.PI / 2) };
-        if (classe(X, W).ok === false) return q;
-      }
-    }
-    for (i = 0; i < DY.length; i++) { var a = em(D.sJ, D.p[1] + DY[i]), b = em(s0 + sg * LADO, D.p[1] + DY[i]); if (d3(a, b) > 0.05 && !nao(livre(X, a, b, fora, true))) return { P: [a, b], L: d3(a, b), sobe: 0, curvas: 1 }; }
-    return pq || { tipo: "curva", motivo: "não há lugar para a curva do eletroduto" };
-  }
-
-  /* ---------------------------------------------------------------- 3) QUEM SE LIGA A QUEM
-     nos = [{ id, S: { circuito: 1 }, raiz: custo de chegar nele pelo teto (ou 0: já tem eletroduto), fixo: bool (já ligado: é sempre raiz) }]
-     liga(i, j, S, A, B) → { custo, r (a corrida) } | null (A, B: os dois grupos) · pesoDe(S) ≤ K · maxCirc: circuitos no máximo num eletroduto de parede · grauMax: eletrodutos por caixa ·
-     aceitou(e): chamado a cada ligação feita (o lugar dela na parede fica ocupado)
-     Junta dois grupos pela ligação que mais poupa: some a raiz mais cara dos dois e entra a corrida. → [{ nos: [ids], raiz: id, S, arestas: [{ de, para, S, r }] }] */
-  function encadeia(nos, liga, op) {
-    var G = nos.map(function (n, i) { return { nos: [i], S: copiaS(n.S), raiz: n.raiz, fixo: !!n.fixo, ar: [] }; }), dono = nos.map(function (n, i) { return i; }), grau = nos.map(function () { return 1; }), GM = num(op.grauMax, 3);
-    function copiaS(S) { var o = {}; Object.keys(S || {}).forEach(function (k) { o[k] = 1; }); return o; }
-    function uniao(a, b) { var o = copiaS(a); Object.keys(b).forEach(function (k) { o[k] = 1; }); return o; }
-    for (;;) {
-      var best = null;
-      for (var i = 0; i < nos.length; i++) for (var j = i + 1; j < nos.length; j++) {
-        var A = G[dono[i]], B = G[dono[j]]; if (A === B || (A.fixo && B.fixo) || grau[i] >= GM || grau[j] >= GM) continue;
-        var S = uniao(A.S, B.S); if (op.pesoDe(S) > op.K + 1e-9 || Object.keys(S).length > op.maxCirc) continue;
-        var e = liga(i, j, S, A, B); if (!e) continue;
-        var ganho = (A.fixo ? B.raiz : (B.fixo ? A.raiz : Math.max(A.raiz, B.raiz))) - e.custo;
-        if (ganho > num(op.ganhoMin, 0.05) && (!best || ganho > best.g + 1e-6)) best = { g: ganho, i: i, j: j, e: e, S: S };
-      }
-      if (!best) break;
-      var a = G[dono[best.i]], b = G[dono[best.j]], idx = G.indexOf(a), ib = G.indexOf(b);
-      a.nos = a.nos.concat(b.nos); a.S = best.S; a.raiz = a.fixo ? a.raiz : (b.fixo ? b.raiz : Math.min(a.raiz, b.raiz)); a.fixo = a.fixo || b.fixo; a.ar = a.ar.concat(b.ar, [{ i: best.i, j: best.j, r: best.e.r }]);
-      b.nos.forEach(function (k) { dono[k] = idx; }); G[ib] = null; grau[best.i]++; grau[best.j]++; if (op.aceitou) op.aceitou(best.e);
-    }
-    return G.filter(Boolean);
-  }
-  /* a árvore do grupo pendurada no nó raiz → [{ de, para, S (os circuitos de quem vem depois), r, inv }] na ordem da raiz para fora */
-  function arvore(g, raiz, nos) {
-    var adj = {}, out = []; g.ar.forEach(function (e) { (adj[e.i] = adj[e.i] || []).push({ k: e.j, e: e, inv: false }); (adj[e.j] = adj[e.j] || []).push({ k: e.i, e: e, inv: true }); });
-    (function desce(k, pai) {
-      var S = {}; Object.keys(nos[k].S).forEach(function (c) { S[c] = 1; });
-      arr(adj[k]).forEach(function (x) { if (x.k === pai) return; var no = { de: k, para: x.k, r: x.e.r, inv: x.inv, S: null }; out.push(no); no.S = desce(x.k, k); Object.keys(no.S).forEach(function (c) { S[c] = 1; }); });
-      return S;
-    })(raiz, null);
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- O QUE ESTÁ DENTRO DA PAREDE NO MODELO (para o auditor e para a comparação das opções) */
-  function paredesDe(estado) {
-    return arr(estado && estado.caixas).filter(function (c) { return c && c.tipo === "parede" && !(c.faseDemolida && c.faseDemolida !== "Nenhum"); }).map(function (c) {
-      var r = num(c.rotY, 0), al = num(c.altura, 0); return { w: c, c: [num(c.cx, 0), num(c.cz, 0)], u: [Math.cos(r), -Math.sin(r)], n: [Math.sin(r), Math.cos(r)], h: num(c.comprimento, 0) / 2, e: num(c.espessura, 0.15) / 2, y0: num(c.cy, 0) - al / 2, y1: num(c.cy, 0) + al / 2 };
-    });
-  }
-  function naoEletrico(t) { return !t || t.sistema !== "eletrica" || !t.p1 || !t.p2; }
-  function ptT(p) { return [num(p.x, 0), num(p.y, 0), num(p.z, 0)]; }
-  /* o corte horizontal ou inclinado dentro de parede estrutural (do lançador ou feito à mão) → [{ id, parede, m }] — mais de 15 cm na horizontal por dentro da parede marcada como
-     estrutural. O que atravessa a parede (perpendicular) não conta.
-     ⚠ EM PEDAÇOS TAMBÉM CONTA (29/12/2026, #262): a curva feita à mão em pedacinhos de 10 cm passava calada, porque nenhum deles chegava aos 15 cm. Os pedaços emendados um no outro (fora
-     de caixa) somam: o que se mede é o corte, não o trecho. */
-  function cortesEstruturais(estado) {
-    var Ws = paredesDe(estado).filter(function (W) { return estrutural(W.w); }), out = [], soltos = {}; if (!Ws.length) return out;
-    var cxs = arr(estado.instalacoes && estado.instalacoes.pecas).filter(function (k) { return k && /^caixa_/.test(txt(k.peca)); }).map(function (k) { return [num(k.x, 0), num(k.y, 0), num(k.z, 0)]; });
-    function emCaixa(p) { return cxs.some(function (c) { return Math.abs(c[1] - p[1]) <= 0.12 && Math.sqrt(Math.pow(c[0] - p[0], 2) + Math.pow(c[2] - p[2], 2)) <= 0.07; }); }
-    arr(estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
-      if (naoEletrico(t) || (t.aplicacao && t.aplicacao !== "parede")) return;
-      var p = ptT(t.p1), q = ptT(t.p2), n = Math.max(1, Math.ceil(d3(p, q) / 0.02));
-      Ws.some(function (W) {
-        var dentro = 0, dh = Math.abs(sDe(W, q[0], q[2]) - sDe(W, p[0], p[2])) / n;
-        for (var i = 0; i < n; i++) { var k = (i + 0.5) / n; if (naParede(W, [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k])) dentro += dh; }
-        if (dentro > 0.15) { out.push({ id: txt(t.id), parede: txt(W.w.id), m: dentro }); return true; }
-        if (dentro > 0.02) (soltos[txt(W.w.id)] = soltos[txt(W.w.id)] || []).push({ id: txt(t.id), m: dentro, e: [p, q], g: null }); return false;
-      });
-    });
-    Object.keys(soltos).forEach(function (w) {
-      var S = soltos[w]; S.forEach(function (x, i) { x.g = i; });
-      S.forEach(function (x, i) { S.slice(i + 1).forEach(function (y) { if (x.g === y.g || !x.e.some(function (a) { return !emCaixa(a) && y.e.some(function (b) { return d3(a, b) <= 0.03; }); })) return; var de = y.g, pa = x.g; S.forEach(function (z) { if (z.g === de) z.g = pa; }); }); });
-      S.forEach(function (x, i) { var G = S.filter(function (z) { return z.g === x.g; }), m = G.reduce(function (s, z) { return s + z.m; }, 0); if (G.length > 1 && m > 0.15) out.push({ id: x.id, parede: w, m: x.m }); });
-    });
-    return out;
-  }
-  /* quanto se corta na parede: { vertical, horizontal (deitado ou inclinado: a mais de 30° do prumo), diagonal (o que há de inclinado dentro do horizontal), semCorte } em metros de eletroduto de parede (semCorte: drywall e furo do bloco estrutural; o que está marcado "parede" e não
-     se acha parede ali conta como corte em pé, que é o que o orçamento cobra) */
-  function cortes(estado) {
-    var Ws = paredesDe(estado), out = { vertical: 0, horizontal: 0, semCorte: 0, diagonal: 0 };
-    arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
-      if (naoEletrico(t) || t.aplicacao !== "parede") return;
-      var p = ptT(t.p1), q = ptT(t.p2), L = d3(p, q), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], dh = Math.sqrt(Math.pow(p[0] - q[0], 2) + Math.pow(p[2] - q[2], 2));
-      var W = Ws.filter(function (x) { return naParede(x, m); }), sem = W.length && W.every(function (x) { var c = cortavel(x.w, 2 * x.e); return c.semRasgo || c.tipo === "estrutural"; });
-      /* (o corte a 45° caía de um lado ou do outro por arredondamento; a subida do quadro em leque e a entrada a 8 cm do prumo continuam em pé) */
-      if (sem) out.semCorte += L; else if (dh > 0.5 * L) { out.horizontal += L; if (Math.abs(p[1] - q[1]) > 0.17 * L) out.diagonal += L; } else out.vertical += L;
-    });
-    return out;
-  }
-
-  var EleParede = { cortavel: cortavel, estrutural: estrutural, funcaoDe: funcaoDe, corrida: corrida, chega: chega, encadeia: encadeia, arvore: arvore, cortesEstruturais: cortesEstruturais, cortes: cortes, livre: livre };
-  global.EleParede = EleParede;
-  if (typeof module !== "undefined" && module.exports) module.exports = EleParede;
+/*RA:177a8eaf32edfe6e2540ff9cd2bc438d:8c5a01b51e48ba3c1aed5d9d661d5698*/
+(function (a) {
+"use strict";
+function b(N, O) { if (a[N]) return a[N]; if (typeof require === "function") { try { return require(O); } catch (P) {} } return null; }
+function c(N) { return b("EleRegras", "./eleregras.js").TRAJETO[N].valor; }
+function d(N) { return Array.isArray(N) ? N : []; }
+function e(N, O) { var P = Number(N); return N != null && N !== "" && isFinite(P) ? P : O; }
+function f(N) { return N == null ? "" : String(N); }
+function g(N, O) { var P = N[0] - O[0], Q = N[1] - O[1], R = N[2] - O[2]; return Math.sqrt(P * P + Q * Q + R * R); }
+function h(N) { return String(Math.round(N * 1000) / 10).replace(".", ","); }
+var i = 0.0125, j = 0.04, k = 0.026, l = 0.06, m = 0.035;
+function n(N) {
+var O = N && N.tipoParede && typeof N.tipoParede === "object" ? N.tipoParede : null, P = b("AlvTipos", "./alvtipos.js"), Q = O && P && P.TIPOS ? P.TIPOS[f(O.id)] : null;
+if (N && N.graute && N.graute.ativo) return "estrutural";
+var R = O && (O.funcao || (Q && Q.funcao)); if (R) return f(R);
+var S = b("AlvAssentamento3d", "./alvassentamento3d.js"), T = b("AlvUnidades", "./alvunidades.js"), U = null;
+try { U = S && S.familiaDe && T && T.familia ? T.familia(S.familiaDe(N, false)) : null; } catch (V) { U = null; }
+return U && U.funcao ? f(U.funcao) : "";
+}
+function o(N) {
+var O = N && N.tipoParede && typeof N.tipoParede === "object" ? N.tipoParede : null, P = O && d(O.camadas).filter(function (Q) { return Q && Q.face === "nucleo"; })[0];
+return f(O && O.rotulo) + " " + f(P && (f(P.material) + " " + f(P.rotulo))) + " " + f(N && N.material);
+}
+function p(N, O, P) {
+var Q = o(N), R = n(N), S = e(O, e(N && N.espessura, 0)), T = f(N && N.id), U = e(P, 0.03 + i);
+if (R === "estrutural") return { ok: false, tipo: "estrutural", motivo: "a parede " + T + " é de bloco estrutural" };
+if (N && N.muro) return { ok: false, tipo: "muro", motivo: "a parede " + T + " é muro" };
+if ((N && N.drywall) || (N && N.tipoParede && N.tipoParede.seco) || /drywall|gesso acartonado|(steel|wood) ?frame/i.test(Q)) return { ok: true, semRasgo: true, tipo: "seca", motivo: "" };
+if (/concreto/i.test(Q) && !/bloco/i.test(Q)) return { ok: false, tipo: "concreto", motivo: "a parede " + T + " é de concreto" };
+if (U > S * c("rasgoFracao") + 1e-9) return { ok: false, tipo: "fina", motivo: "a parede " + T + " tem " + h(S) + " cm e o rasgo de " + h(U) + " cm passa de um terço dela" };
+return { ok: true, semRasgo: false, tipo: "vedacao", semTipo: !R, motivo: "" };
+}
+function q(N) { return n(N) === "estrutural"; }
+function r(N, O, P) { return (O - N.c[0]) * N.u[0] + (P - N.c[1]) * N.u[1]; }
+function s(N, O, P) { return (O - N.c[0]) * N.n[0] + (P - N.c[1]) * N.n[1]; }
+function t(N, O) { return Math.abs(r(N, O[0], O[2])) <= N.h + 0.002 && Math.abs(s(N, O[0], O[2])) <= N.e + 0.002 && O[1] >= N.y0 - 0.01 && O[1] <= N.y1 + 0.01; }
+function u(N, O) { return Math.abs(N.u[0] * O.u[1] - N.u[1] * O.u[0]) < 0.02; }
+function v(N, O, P, Q) { var R = O[0] * Q[1] - O[1] * Q[0]; if (Math.abs(R) < 0.05) return null; var S = ((P[0] - N[0]) * Q[1] - (P[1] - N[1]) * Q[0]) / R; return [N[0] + O[0] * S, N[1] + O[1] * S]; }
+function w(N, O, P, Q) {
+var R = g(N, O), S = Math.max(1, Math.ceil(R / 0.02)), T = [Q[0] - P[0], Q[1] - P[1], Q[2] - P[2]], U = T[0] * T[0] + T[1] * T[1] + T[2] * T[2] || 1e-12, V = 1e9;
+for (var W = 0; W <= S; W++) { var X = [N[0] + (O[0] - N[0]) * W / S, N[1] + (O[1] - N[1]) * W / S, N[2] + (O[2] - N[2]) * W / S], Y = Math.max(0, Math.min(1, ((X[0] - P[0]) * T[0] + (X[1] - P[1]) * T[1] + (X[2] - P[2]) * T[2]) / U)); V = Math.min(V, g(X, [P[0] + T[0] * Y, P[1] + T[1] * Y, P[2] + T[2] * Y])); }
+return V;
+}
+function x(N, O) { N._cl = N._cl || {}; var P = f(O.w.id); if (!N._cl[P]) { var Q = N.caixaDe ? N.caixaDe(P) : null; N._cl[P] = p(Q || O.w, 2 * O.e, 0.03 + i); } return N._cl[P]; }
+function y(N, O, P, Q, R, S) {
+var T = g(O, P), U = Math.max(1, Math.ceil(T / 0.04)), V = 0, W = {}, X, Y;
+var Z = S != null ? S : !R ? 0.05 : (Math.abs(P[1] - O[1]) > 0.2 * T ? c("rasgoFolgaVao") - 0.002 : 0.02);
+for (Y = 0; Y <= U; Y++) {
+var _ = [O[0] + (P[0] - O[0]) * Y / U, O[1] + (P[1] - O[1]) * Y / U, O[2] + (P[2] - O[2]) * Y / U], $ = N.PW.filter(function (pa) { return t(pa, _); });
+if (!$.length) return { tipo: "sem parede", motivo: "não há parede de um ponto ao outro" };
+for (X = 0; X < $.length; X++) {
+var aa = $[X], ba = x(N, aa); if (!ba.ok && (R || ba.tipo !== "estrutural")) return { tipo: ba.tipo, motivo: ba.motivo, parede: f(aa.w.id) };
+var ca = c("rasgoFolgaVao"), da = N.vaoCruza ? N.vaoCruza(aa, r(aa, _[0], _[2]), _[1] - ca, _[1] + ca, Z) : null;
+if (da) return { tipo: da.tipo === "pilar" || da.tipo === "tubo" ? da.tipo : "vão", motivo: (da.tipo === "pilar" ? "o pilar " + da.id : (da.tipo === "tubo" ? "o tubo " + da.id : "a " + (da.tipo === "janela" ? "janela " : (da.tipo === "porta" ? "porta " : "abertura ")) + da.id)) + " está no caminho", vao: da, parede: f(aa.w.id) };
+W[f(aa.w.id)] = 1;
+}
+if ($.every(function (pa) { return x(N, pa).semRasgo; })) V += T / (U + 1);
+}
+var ea = d(N.tubos).filter(function (pa) { return w(O, P, pa.a, pa.b) < pa.r + i + c("folgaTubo") - 0.002; })[0]; if (ea) return { tipo: "tubo", motivo: "o tubo " + ea.id + " está no caminho" };
+var fa = d(N.caixas).filter(function (pa) { return !Q[pa.id] && w(O, P, pa.p, pa.p) < (S != null ? m + i : l); })[0]; if (fa) return { tipo: "caixa", motivo: "a caixa " + fa.id + " está no caminho" };
+if (N.quadro && N.quadro.p) {
+var ga = N.quadro, ha = ga.u || [1, 0], ia = e(ga.largura, 0.4) / 2 + 0.05, ja = e(ga.altura, 0.5) / 2 + 0.05;
+for (Y = 0; Y <= U; Y++) { var ka = [O[0] + (P[0] - O[0]) * Y / U - ga.p[0], O[1] + (P[1] - O[1]) * Y / U - ga.p[1], O[2] + (P[2] - O[2]) * Y / U - ga.p[2]], la = ka[0] * ha[0] + ka[2] * ha[1], ma = -ka[0] * ha[1] + ka[2] * ha[0]; if (Math.abs(la) < ia && Math.abs(ka[1]) < ja && Math.abs(ma) < 0.15) return { tipo: "quadro", motivo: "o quadro está no caminho" }; }
+}
+var na = d(N.rasgos).filter(function (pa) { return T > 0.12 && A(O, P, pa.p, pa.q); })[0]; if (na) return { tipo: "rasgo", motivo: "a parede já está cortada ali, do outro lado" };
+var oa = d(N.postos).filter(function (pa) { return T > 0.12 && B(O, P, pa[0], pa[1]); })[0]; if (oa) return { tipo: "ocupado", motivo: "já há eletroduto nesse lugar" };
+return { semRasgo: V, W: Object.keys(W) };
+}
+function z(N, O, P, Q) {
+var R = g(N, O), S = g(P, Q); if (R < 0.05 || S < 0.05) return null;
+var T = [(O[0] - N[0]) / R, (O[1] - N[1]) / R, (O[2] - N[2]) / R], U = [(Q[0] - P[0]) / S, (Q[1] - P[1]) / S, (Q[2] - P[2]) / S]; if (Math.abs(T[0] * U[0] + T[1] * U[1] + T[2] * U[2]) < 0.98) return null;
+function V(Z) { return (Z[0] - N[0]) * T[0] + (Z[1] - N[1]) * T[1] + (Z[2] - N[2]) * T[2]; }
+var W = V(P), X = [P[0] - N[0] - T[0] * W, P[1] - N[1] - T[1] * W, P[2] - N[2] - T[2] * W], Y = V(Q);
+return { m: Math.min(R, Math.max(W, Y)) - Math.max(0, Math.min(W, Y)), lado: Math.sqrt(X[0] * X[0] + X[2] * X[2]), alto: Math.abs(X[1]) };
+}
+function A(N, O, P, Q) { var R = z(N, O, P, Q); return !!R && R.m > 0.10 && R.lado > 0.025 && R.lado < 0.30 && R.alto < c("rasgoFaces"); }
+function B(N, O, P, Q) { var R = z(N, O, P, Q); return !!R && R.m > 0.05 && R.lado <= 0.025 && R.alto < 0.025; }
+function C(N, O, P) {
+var Q = O.W, R = P.W; if (!Q || !R) return { tipo: "sem parede", motivo: "o ponto não está em parede" };
+var S = [O.p[0], O.p[2]], T = [P.p[0], P.p[2]], U = [], V = null, W = null, X = {}; X[O.id] = 1; X[P.id] = 1; d(O.ids).concat(d(P.ids)).forEach(function (ea) { X[ea] = 1; });
+if (u(Q, R)) { if (Math.abs(s(Q, T[0], T[1]) - s(Q, S[0], S[1])) < 0.012) U.push([S, T]); }
+else { var Y = v(S, Q.u, T, R.u); if (Y) U.push([S, Y, T]); }
+N.PW.forEach(function (ea) {
+if (ea === Q || ea === R || u(ea, Q) || u(ea, R)) return;
+[-1, 1].forEach(function (fa) { var ga = fa * (ea.e - 0.03), ha = [ea.c[0] + ea.n[0] * ga, ea.c[1] + ea.n[1] * ga], ia = v(S, Q.u, ha, ea.u), ja = v(ha, ea.u, T, R.u); if (ia && ja && Math.abs(ia[0] - ja[0]) + Math.abs(ia[1] - ja[1]) > 0.12) U.push([S, ia, ja, T]); });
+});
+var Z = c("pesoParede"), _ = c("pesoParedeSeca"), $ = c("rasgoMax"), aa = b("EleTabelas", "./eletabelas.js").ELETRODUTO;
+U.forEach(function (ea) {
+var fa = 0; for (var ga = 1; ga < ea.length; ga++) fa += Math.sqrt(Math.pow(ea[ga][0] - ea[ga - 1][0], 2) + Math.pow(ea[ga][1] - ea[ga - 1][1], 2));
+if (fa > $ + 1e-9) { W = W || { tipo: "longe", motivo: "o corte na horizontal passaria de " + String($).replace(".", ",") + " m" }; return; }
+if (fa < 0.15 && Math.abs(O.p[1] - P.p[1]) < 0.25) return;
+var ha = [Math.min(O.p[1], P.p[1]), Math.max(O.p[1], P.p[1])], ia = {};
+for (var ja = 0; ja < ha.length && ja < 6; ja++) {
+var ka = ha[ja], la = Math.round(ka * 1000); if (ia[la]) continue; ia[la] = 1;
+[0, 0.04, -0.04].some(function (na) {
+var oa = da(ea, ka + na, fa);
+if (oa.motivo) {
+if (!W || W.tipo === "longe" || W.tipo === "sem parede") W = oa;
+if (oa.vao && e(oa.vao.peitoril, 0) > 0.35 && !na) { var pa = N.PW.filter(function (ra) { return f(ra.w.id) === oa.parede; })[0], qa = pa ? pa.y0 + e(oa.vao.peitoril, 0) - c("rasgoFolgaVao") - 0.02 : null; if (qa != null && qa < ka - 0.01) ha.push(qa); }
+return oa.tipo !== "ocupado" && oa.tipo !== "rasgo";
+}
+if (!V || oa.custo < V.custo - 1e-6) V = oa; return true;
+});
+ca(ea, ka, fa);
+}
+var ma = Math.abs(P.p[1] - O.p[1]); if (ma > 0.25 && ma <= (fa - 2 * j) * D() + 1e-9) [0, 0.04, -0.04].some(function (na) { var oa = da(ea, O.p[1] + na, fa, { reta: na }); return ba(oa) || (oa.tipo !== "ocupado" && oa.tipo !== "rasgo"); });
+});
+return V || W || { tipo: "sem parede", motivo: "não há parede de um ponto ao outro" };
+function ba(ea) { if (ea.motivo) return false; if (!V || ea.custo < V.custo - 1e-6) V = ea; return true; }
+function ca(ea, fa, ga) {
+if (ga < 0.05) return; var ha = Math.abs(fa - O.p[1]), ia = Math.abs(fa - P.p[1]); if (ha <= 0.25 && ia <= 0.25) return;
+ba(da(ea, fa, ga, { corte: 1, boca: 0 })) || ba(da(ea, fa, ga, { corte: 1, boca: c("diagonalBoca") })) || ba(da(ea, fa, ga, { corte: 0.5, boca: c("diagonalBoca") }));
+}
+function da(ea, fa, ga, ha) {
+var ia = [], ja = ea.length - 1, ka = P.p[1] - O.p[1], la = !!ha && ha.reta != null, ma = la || (Math.abs(ka) <= 0.25 && fa >= Math.min(O.p[1], P.p[1]) - 0.045 && fa <= Math.max(O.p[1], P.p[1]) + 0.045), na = la ? ha.reta : (ma ? fa - (Math.abs(fa - O.p[1]) < Math.abs(fa - P.p[1]) ? O.p[1] : P.p[1]) : 0), oa = 0, pa = ja - 1;
+if (ha && !la && ma) return { tipo: "curva", motivo: "já vai inclinado" };
+function qa(Ia, Ja) { var Ka = Math.sqrt(Math.pow(ea[Ja][0] - ea[Ia][0], 2) + Math.pow(ea[Ja][1] - ea[Ia][1], 2)) || 1; return [(ea[Ja][0] - ea[Ia][0]) / Ka, (ea[Ja][1] - ea[Ia][1]) / Ka]; }
+function ra(Ia) { if (!ma) return fa; for (var Ja = 1, Ka = 0; Ja <= Ia; Ja++) Ka += Math.sqrt(Math.pow(ea[Ja][0] - ea[Ja - 1][0], 2) + Math.pow(ea[Ja][1] - ea[Ja - 1][1], 2)); return O.p[1] + na + ka * (Ia ? Ka / ga : 0); }
+var sa = qa(0, 1), ta = qa(ja, ja - 1), ua = !ma && Math.abs(fa - O.p[1]) > 0.045, va = !ma && Math.abs(fa - P.p[1]) > 0.045;
+if ((ua && Math.abs(fa - O.p[1]) < 0.25) || (va && Math.abs(fa - P.p[1]) < 0.25)) return { tipo: "curva", motivo: "não há altura para a curva do eletroduto" };
+if (ga < 0.05) ia.push([S[0], O.p[1] + (ka > 0 ? k : -k), S[1]], [T[0], P.p[1] + (ka > 0 ? -k : k), T[1]]);
+else { if (ua) { ia.push([S[0], O.p[1] + (fa > O.p[1] ? k : -k), S[1]], [S[0], fa, S[1]]); pa++; } else ia.push([S[0] + sa[0] * j, ra(0), S[1] + sa[1] * j]);
+for (var wa = 1; wa < ja; wa++) ia.push([ea[wa][0], ra(wa), ea[wa][1]]);
+if (va) { ia.push([T[0], fa, T[1]], [T[0], P.p[1] + (fa > P.p[1] ? k : -k), T[1]]); pa++; } else ia.push([T[0] + ta[0] * j, ra(ja), T[1] + ta[1] * j]); }
+if (ha && !la && !Fa()) return { tipo: "curva", motivo: "não há lugar para a diagonal" };
+var xa = 0, ya = 0, za = 0, Aa = 0, Ba = {};
+for (wa = 1; wa < ia.length; wa++) {
+var Ca = Math.abs(ia[wa][0] - ia[wa - 1][0]) + Math.abs(ia[wa][2] - ia[wa - 1][2]) > 0.005, Da = g(ia[wa - 1], ia[wa]); if (Da < 0.005) continue;
+var Ea = y(N, ia[wa - 1], ia[wa], X, Ca); if (Ea.motivo) return Ea;
+xa += Da; if (Ca) ya += Da; else za += Da; Aa += Ea.semRasgo; Ea.W.forEach(function (Ia) { Ba[Ia] = 1; });
+}
+if (pa > aa.curvasMax || xa > aa.trechoInterno_m - aa.reducaoPorCurva_m * pa) return { tipo: "longe", motivo: "o trecho passaria de " + aa.curvasMax + " curvas ou do comprimento sem caixa" };
+return { P: ia, L: xa, horizontal: ya, vertical: za, semRasgo: Aa, curvas: pa, paredes: Object.keys(Ba), custo: (xa - Aa) * Z + Aa * _ };
+function Fa() {
+if (!ua && !va) return false;
+var Ia = ia.length, Ja = [], Ka = [], La = Ia === 3 ? ha.boca : (ua && va && Ia === 4 ? 0 : 0.15);
+if (ua) { var Ma = g(ia[1], ia[2]) - La, Na = Ga(g(ia[0], ia[1]), va && Ia === 4 ? Ma / 2 : Ma); if (Na == null || (Ia === 3 && !ha.boca && Ma - Na > 0.01)) return false; Ka = [ia[0], Ha(ia[1], ia[0], Na)].concat(g(ia[1], ia[2]) - Na > 0.01 ? [Ha(ia[1], ia[2], Na)] : []); if (Ka.length < 3) pa -= 0.5; } else Ka = [ia[0]];
+if (va) { var Oa = ia[Ia - 3], Pa = ia[Ia - 2], Qa = g(Oa, Pa) - La, Ra = Ga(g(Pa, ia[Ia - 1]), ua && Ia === 4 ? Qa / 2 : Qa); if (Ra == null || (Ia === 3 && !ha.boca && Qa - Ra > 0.01)) return false; Ja = (g(Oa, Pa) - Ra > 0.01 ? [Ha(Pa, Oa, Ra)] : []).concat([Ha(Pa, ia[Ia - 1], Ra), ia[Ia - 1]]); if (Ja.length < 3) pa -= 0.5; } else Ja = [ia[Ia - 1]];
+ia = Ka.concat(ia.slice(ua ? 2 : 1, va ? Ia - 2 : Ia - 1), Ja); return true;
+}
+function Ga(Ia, Ja) { var Ka = Math.min(Ia - 0.10, Ja) * ha.corte; return Ka >= 0.10 ? Ka : null; }
+function Ha(Ia, Ja, Ka) { var La = g(Ia, Ja) || 1; return [Ia[0] + (Ja[0] - Ia[0]) * Ka / La, Ia[1] + (Ja[1] - Ia[1]) * Ka / La, Ia[2] + (Ja[2] - Ia[2]) * Ka / La]; }
+}
+}
+function D() { return Math.tan(c("diagonalGraus") * Math.PI / 180); }
+function E(N, O) {
+var P = O.W, Q = r(P, O.p[0], O.p[2]), R = s(P, O.p[0], O.p[2]), S = O.sJ > Q ? 1 : -1, T = Math.abs(O.sJ - Q), U = c("rasgoMax"), V = c("diagonalBoca"), W = null, X = {}, Y, Z, _, $;
+[O.id].concat(d(O.ids)).forEach(function (la) { if (la != null) X[la] = 1; });
+if (T > U + 1e-9) return { tipo: "longe", motivo: "o corte passaria de " + String(U).replace(".", ",") + " m" };
+function aa(la, ma) { return [P.c[0] + P.u[0] * la + P.n[0] * R, ma, P.c[1] + P.u[1] * la + P.n[1] * R]; }
+function ba(la) { if (la.motivo && !W) W = la; return !!la.motivo; }
+var ca = [0, 0.04, -0.04], da = O.direta || T - j - V < 0.15 ? [0] : [V, 0];
+for (Y = 0; Y < ca.length; Y++) for (Z = 0; Z < da.length; Z++) {
+var ea = O.p[1] + ca[Y], fa = T - j - da[Z], ga = aa(Q + S * (j + da[Z]), ea), ha = aa(Q + S * j, ea); if (fa < 0.05) continue;
+if (da[Z]) { $ = y(N, ga, ha, X, true); if (ba($)) continue; }
+for (_ = Math.min(fa * D(), O.alto - ea - 0.15); _ >= 0.10; _ -= 0.05) {
+var ia = aa(O.sJ, ea + _); $ = y(N, ia, ga, X, true);
+if (!ba($)) return { P: da[Z] ? [ia, ga, ha] : [ia, ha], L: g(ia, ga) + da[Z], sobe: _, curvas: da[Z] ? 1 : 1 - Math.atan2(_, fa) / (Math.PI / 2) };
+if (x(N, P).ok === false) return $;
+}
+}
+for (Y = 0; Y < ca.length; Y++) { var ja = aa(O.sJ, O.p[1] + ca[Y]), ka = aa(Q + S * j, O.p[1] + ca[Y]); if (g(ja, ka) > 0.05 && !ba(y(N, ja, ka, X, true))) return { P: [ja, ka], L: g(ja, ka), sobe: 0, curvas: 1 }; }
+return W || { tipo: "curva", motivo: "não há lugar para a curva do eletroduto" };
+}
+function F(N, O, P) {
+var Q = N.map(function (ga, ha) { return { nos: [ha], S: U(ga.S), raiz: ga.raiz, fixo: !!ga.fixo, ar: [] }; }), R = N.map(function (ga, ha) { return ha; }), S = N.map(function () { return 1; }), T = e(P.grauMax, 3);
+function U(ga) { var ha = {}; Object.keys(ga || {}).forEach(function (ia) { ha[ia] = 1; }); return ha; }
+function V(ga, ha) { var ia = U(ga); Object.keys(ha).forEach(function (ja) { ia[ja] = 1; }); return ia; }
+for (;;) {
+var W = null;
+for (var X = 0; X < N.length; X++) for (var Y = X + 1; Y < N.length; Y++) {
+var Z = Q[R[X]], _ = Q[R[Y]]; if (Z === _ || (Z.fixo && _.fixo) || S[X] >= T || S[Y] >= T) continue;
+var $ = V(Z.S, _.S); if (P.pesoDe($) > P.K + 1e-9 || Object.keys($).length > P.maxCirc) continue;
+var aa = O(X, Y, $, Z, _); if (!aa) continue;
+var ba = (Z.fixo ? _.raiz : (_.fixo ? Z.raiz : Math.max(Z.raiz, _.raiz))) - aa.custo;
+if (ba > e(P.ganhoMin, 0.05) && (!W || ba > W.g + 1e-6)) W = { g: ba, i: X, j: Y, e: aa, S: $ };
+}
+if (!W) break;
+var ca = Q[R[W.i]], da = Q[R[W.j]], ea = Q.indexOf(ca), fa = Q.indexOf(da);
+ca.nos = ca.nos.concat(da.nos); ca.S = W.S; ca.raiz = ca.fixo ? ca.raiz : (da.fixo ? da.raiz : Math.min(ca.raiz, da.raiz)); ca.fixo = ca.fixo || da.fixo; ca.ar = ca.ar.concat(da.ar, [{ i: W.i, j: W.j, r: W.e.r }]);
+da.nos.forEach(function (ga) { R[ga] = ea; }); Q[fa] = null; S[W.i]++; S[W.j]++; if (P.aceitou) P.aceitou(W.e);
+}
+return Q.filter(Boolean);
+}
+function G(N, O, P) {
+var Q = {}, R = []; N.ar.forEach(function (S) { (Q[S.i] = Q[S.i] || []).push({ k: S.j, e: S, inv: false }); (Q[S.j] = Q[S.j] || []).push({ k: S.i, e: S, inv: true }); });
+(function S(T, U) {
+var V = {}; Object.keys(P[T].S).forEach(function (W) { V[W] = 1; });
+d(Q[T]).forEach(function (W) { if (W.k === U) return; var X = { de: T, para: W.k, r: W.e.r, inv: W.inv, S: null }; R.push(X); X.S = S(W.k, T); Object.keys(X.S).forEach(function (Y) { V[Y] = 1; }); });
+return V;
+})(O, null);
+return R;
+}
+function H(N) {
+return d(N && N.caixas).filter(function (O) { return O && O.tipo === "parede" && !(O.faseDemolida && O.faseDemolida !== "Nenhum"); }).map(function (O) {
+var P = e(O.rotY, 0), Q = e(O.altura, 0); return { w: O, c: [e(O.cx, 0), e(O.cz, 0)], u: [Math.cos(P), -Math.sin(P)], n: [Math.sin(P), Math.cos(P)], h: e(O.comprimento, 0) / 2, e: e(O.espessura, 0.15) / 2, y0: e(O.cy, 0) - Q / 2, y1: e(O.cy, 0) + Q / 2 };
+});
+}
+function I(N) { return !N || N.sistema !== "eletrica" || !N.p1 || !N.p2; }
+function J(N) { return [e(N.x, 0), e(N.y, 0), e(N.z, 0)]; }
+function K(N) {
+var O = H(N).filter(function (T) { return q(T.w); }), P = [], Q = {}; if (!O.length) return P;
+var R = d(N.instalacoes && N.instalacoes.pecas).filter(function (T) { return T && /^caixa_/.test(f(T.peca)); }).map(function (T) { return [e(T.x, 0), e(T.y, 0), e(T.z, 0)]; });
+function S(T) { return R.some(function (U) { return Math.abs(U[1] - T[1]) <= 0.12 && Math.sqrt(Math.pow(U[0] - T[0], 2) + Math.pow(U[2] - T[2], 2)) <= 0.07; }); }
+d(N.instalacoes && N.instalacoes.trechos).forEach(function (T) {
+if (I(T) || (T.aplicacao && T.aplicacao !== "parede")) return;
+var U = J(T.p1), V = J(T.p2), W = Math.max(1, Math.ceil(g(U, V) / 0.02));
+O.some(function (X) {
+var Y = 0, Z = Math.abs(r(X, V[0], V[2]) - r(X, U[0], U[2])) / W;
+for (var _ = 0; _ < W; _++) { var $ = (_ + 0.5) / W; if (t(X, [U[0] + (V[0] - U[0]) * $, U[1] + (V[1] - U[1]) * $, U[2] + (V[2] - U[2]) * $])) Y += Z; }
+if (Y > 0.15) { P.push({ id: f(T.id), parede: f(X.w.id), m: Y }); return true; }
+if (Y > 0.02) (Q[f(X.w.id)] = Q[f(X.w.id)] || []).push({ id: f(T.id), m: Y, e: [U, V], g: null }); return false;
+});
+});
+Object.keys(Q).forEach(function (T) {
+var U = Q[T]; U.forEach(function (V, W) { V.g = W; });
+U.forEach(function (V, W) { U.slice(W + 1).forEach(function (X) { if (V.g === X.g || !V.e.some(function (_) { return !S(_) && X.e.some(function ($) { return g(_, $) <= 0.03; }); })) return; var Y = X.g, Z = V.g; U.forEach(function (_) { if (_.g === Y) _.g = Z; }); }); });
+U.forEach(function (V, W) { var X = U.filter(function (Z) { return Z.g === V.g; }), Y = X.reduce(function (Z, _) { return Z + _.m; }, 0); if (X.length > 1 && Y > 0.15) P.push({ id: V.id, parede: T, m: V.m }); });
+});
+return P;
+}
+function L(N) {
+var O = H(N), P = { vertical: 0, horizontal: 0, semCorte: 0, diagonal: 0 };
+d(N && N.instalacoes && N.instalacoes.trechos).forEach(function (Q) {
+if (I(Q) || Q.aplicacao !== "parede") return;
+var R = J(Q.p1), S = J(Q.p2), T = g(R, S), U = [(R[0] + S[0]) / 2, (R[1] + S[1]) / 2, (R[2] + S[2]) / 2], V = Math.sqrt(Math.pow(R[0] - S[0], 2) + Math.pow(R[2] - S[2], 2));
+var W = O.filter(function (Y) { return t(Y, U); }), X = W.length && W.every(function (Y) { var Z = p(Y.w, 2 * Y.e); return Z.semRasgo || Z.tipo === "estrutural"; });
+if (X) P.semCorte += T; else if (V > 0.5 * T) { P.horizontal += T; if (Math.abs(R[1] - S[1]) > 0.17 * T) P.diagonal += T; } else P.vertical += T;
+});
+return P;
+}
+var M = { cortavel: p, estrutural: q, funcaoDe: n, corrida: C, chega: E, encadeia: F, arvore: G, cortesEstruturais: K, cortes: L, livre: y };
+a.EleParede = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

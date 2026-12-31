@@ -1,175 +1,134 @@
-/* =====================================================================
- * bimvinculosui.js — VÍNCULOS NA TELA (fiação fina; a conta é do
- * js/bimvinculos.js). 14/10/2026, frente S13.
- *
- * O que mora aqui:
- *   · LIGADO/DESLIGADO — o botão "Vínculos" da barra de baixo (js/
- *     bimbarrasnaps.js), lembrado por usuário no MESMO estado da precisão
- *     (js/bimbarraopcoes.js, campo `vinculos`; padrão ligado);
- *   · MOVER SOZINHO — a tecla ALT segurada durante o arraste (ou no clique do
- *     Mover, ou no Enter da cota): a peça anda sem levar as amarradas. Alt
- *     porque é a única modificadora que nenhum arraste do BIM lê (Shift = orto
- *     temporário, Ctrl no clique = alternar seleção). ⚠ No Windows, soltar o
- *     Alt sozinho manda o foco para o menu do navegador; o Alt que foi usado
- *     num arraste tem o keyup engolido aqui (e só ele);
- *   · GRAVAR — a op que a tela ia gravar passa pelo motor e sai a MESMA op
- *     (nada amarrado, ou Alt) ou UM lote (um Ctrl+Z desfaz tudo);
- *   · PRÉVIA — a topologia é lida uma vez no começo do arraste (`preparar`) e
- *     a cada movimento o motor diz para onde vão as pontas (sem refazer as
- *     barras metálicas: só as linhas);
- *   · BARRA DE ESTADO — "3 peças acompanharam" (e os avisos no balão).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function V() { return global.BimVinculos || null; }
-  function BO() { var b = global.BimBarraOpcoes; return b && typeof b.precisao === "function" ? b : null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-
-  var BimVinculosUI = {
-    /* ------------------------------------------- A PAREDE LEVA AS PEÇAS E OS TUBOS (27/12/2026, js/hidseguirparede.js)
-       Pedido do Rogério: "quando puxar uma parede que já tenha peças e tubos hidrossanitários, ter a opção de eles virem juntos também".
-       Vale com os Vínculos ligados e a opção marcada (seta ao lado do botão); Alt move só a parede. */
-    levaInst: function () { var b = BO(); try { return !b || b.precisao().vincInst !== false; } catch (e) { return true; } },
-    _aval: function (f, t, i) { return global.BIM.familiaAvaliar(f, t, i); },
-    /* as paredes que ANDARAM inteiras nesta op (a puxada, a pilha dela e a que veio junto sem mudar de tamanho) e o deslocamento; null = não se aplica */
-    _paredes: function (estado, op, res) {
-      var H = global.HidSeguirParede, b = global.BIM; if (!H || !b || !b.familiaAvaliar || !this.levaInst()) return null;
-      var porId = {}, ids = {}, d = null;
-      (estado.caixas || []).forEach(function (c) { if (c && c.tipo === "parede" && c.id != null) porId[String(c.id)] = c; });
-      if (op.op === "transformar" && !op.copia && op.T && op.T.tipo === "mover") { d = { x: Number(op.T.dx) || 0, z: Number(op.T.dz) || 0 }; (op.ids || []).forEach(function (id) { ids[String(id)] = 1; }); }
-      else if (op.op === "mover" && porId[String(op.id)]) { var c0 = porId[String(op.id)]; d = { x: Number(op.cx) - c0.cx, z: Number(op.cz) - c0.cz }; ids[String(op.id)] = 1; }
-      if (!d || !isFinite(d.x) || !isFinite(d.z) || Math.abs(d.x) + Math.abs(d.z) < 1e-4) return null;
-      if (!Object.keys(ids).some(function (id) { return porId[id] && !porId[id].fixo; })) return null;
-      ((res && res.empilhadas) || []).forEach(function (id) { ids[String(id)] = 1; });
-      Object.keys((res && res.caixas) || {}).forEach(function (id) {
-        var a = porId[id], n = res.caixas[id]; if (!a || !n) return;
-        if (Math.abs(n.comprimento - a.comprimento) < 1e-3 && Math.abs(n.cx - a.cx - d.x) < 1e-3 && Math.abs(n.cz - a.cz - d.z) < 1e-3) ids[id] = 1;
-      });
-      var ws = Object.keys(ids).filter(function (id) { return porId[id] && !porId[id].fixo; }).sort();
-      return ws.length ? { paredes: ws.map(function (id) { return porId[id]; }), d: d, chave: ws.join("|") } : null;
-    },
-    _presosDe: function (estado, w) {
-      var m = this._instMemo; if (m && m.estado === estado && m.chave === w.chave) return m;
-      var P = global.HidSeguirParede.presos(estado, this._aval, w.paredes);
-      return (this._instMemo = { estado: estado, chave: w.chave, P: P, linhas: null });
-    },
-    _alt: false, _altUsado: false, _ouvindo: false, _prep: null, _ultimo: null,
-
-    /* o botão da barra de baixo (sem a barra de opções: ligado, como nasce) */
-    ligado: function () { var b = BO(); try { return !b || b.precisao().vinculos !== false; } catch (e) { return true; } },
-    alternar: function () {
-      var b = BO(); if (!b || !b.alternar) return null;
-      var v = b.alternar("vinculos");
-      status(v ? "Vínculos ligados: ao mover ou esticar, o que está amarrado acompanha (segure Alt para mover só a peça)." : "Vínculos desligados: só a peça que você mexe anda (as amarradas ficam).");
-      return v;
-    },
-    /* Alt segurado agora? (o evento manda; sem evento, o que os ouvintes viram por último) */
-    sozinho: function (e) { if (e && typeof e.altKey === "boolean") return e.altKey; return !!this._alt; },
-    _ouvir: function () {
-      if (this._ouvindo || typeof document === "undefined") return;
-      this._ouvindo = true;
-      var self = this;
-      function de(e) { if (e && typeof e.altKey === "boolean") { if (e.altKey && e.buttons) self._altUsado = true; self._alt = e.altKey; } }
-      document.addEventListener("keydown", function (e) { if (e.key === "Alt") { self._alt = true; if (!e.repeat) self._altUsado = false; } }, true);
-      document.addEventListener("keyup", function (e) {
-        if (e.key !== "Alt") return;
-        self._alt = false;
-        /* o Alt que serviu para mover sozinho não abre o menu do navegador */
-        if (self._altUsado) { e.preventDefault(); self._altUsado = false; }
-      }, true);
-      ["pointerdown", "pointermove", "pointerup"].forEach(function (t) { document.addEventListener(t, de, true); });
-      global.addEventListener && global.addEventListener("blur", function () { self._alt = false; self._altUsado = false; });
-    },
-
-    /* a topologia de antes, guardada para o arraste inteiro */
-    preparar: function (estado) {
-      var M = V(); if (!M || !estado) { this._prep = null; return null; }
-      this._ouvir();
-      try { this._prep = M.preparar(estado); } catch (e) { this._prep = null; }
-      return this._prep;
-    },
-    soltar: function () { this._prep = null; },
-    /* para onde vão as amarradas com a op provisória (null: desligado, Alt ou nada amarrado) */
-    previa: function (estado, op, e) {
-      var M = V(); if (!M || !estado || !op || !this.ligado() || this.sozinho(e)) return null;
-      var prep = this._prep && this._prep.estado === estado ? this._prep : this.preparar(estado);
-      var r = null; try { r = M.propagar(estado, op, { prep: prep, previa: true }); } catch (eP) { r = null; }
-      if (r) try {
-        var w = this._paredes(estado, op, r), m = w ? this._presosDe(estado, w) : null;
-        if (m && !m.P.vazio) {
-          if (!m.linhas) m.linhas = global.HidSeguirParede.desenho(estado, this._aval, m.P);
-          r.inst = { pecas: m.P.familias.length + m.P.pecas.length, tubos: m.P.trechos.length, d: w.d, linhas: m.linhas };
-        }
-      } catch (eI) { r.inst = null; }
-      return r && (r.acompanharam.length || r.avisos.length || r.fundacoes.length || r.presas || r.inst) ? r : null;
-    },
-    /* a op que a tela ia gravar → { op (a mesma ou o lote), res } */
-    gravar: function (estado, op, o) {
-      o = o || {};
-      var M = V(); this._ouvir();
-      if (!M || !estado || !op || !this.ligado() || this.sozinho(o.evento)) { this._prep = null; this._ultimo = null; return { op: op, res: null, sozinho: !!(M && this.sozinho(o.evento)) }; }
-      var prep = this._prep && this._prep.estado === estado ? this._prep : null, r = null;
-      try { r = M.propagar(estado, op, { prep: prep, novoId: o.novoId, nome: o.nome }); } catch (eG) { r = null; }
-      this._prep = null; this._ultimo = r;
-      if (!r) return { op: op, res: null };
-      if (!o.semInst) this._levar(estado, op, r);
-      this._instMemo = null;
-      return { op: r.op || op, res: r };
-    },
-    /* junta ao lote as peças e os tubos presos na parede; se não couber, a parede anda e o aviso diz por que eles ficaram */
-    _levar: function (estado, op, r) {
-      var PR = global.BimPrecisao, x = null;
-      try {
-        var w = this._paredes(estado, op, r); if (!w || !PR || !PR.juntarOps) return;
-        x = global.HidSeguirParede.seguir(estado, this._aval, w.paredes, w.d, { presos: this._presosDe(estado, w).P });
-      } catch (e) { x = { ok: false, erro: "erro ao calcular (" + (e && e.message || e) + ")", presos: null }; }
-      if (x.vazio) return;
-      if (!x.ok) { r.avisos.unshift("As peças e os tubos da parede ficaram onde estavam: " + x.erro + ". Mova menos, ou desfaça com Ctrl+Z"); r.resumo += (r.resumo ? " · " : "") + "peças e tubos NÃO vieram"; r.instFicou = true; return; }
-      r.op = PR.juntarOps(r.op || op, x.ops, "Mover a parede com as peças e os tubos");
-      r.inst = { pecas: x.presos.familias.length + x.presos.pecas.length, tubos: x.presos.trechos.length, ajustados: x.ajustados };
-      r.resumo += (r.resumo ? " · " : "") + x.texto + (x.ajustados ? " (" + x.ajustados + (x.ajustados === 1 ? " tubo ajustado" : " tubos ajustados") + ")" : "");
-      x.avisos.forEach(function (a) { r.avisos.push(a.charAt(0).toUpperCase() + a.slice(1)); });
-    },
-    /* o texto da barra de estado e o do balão */
-    falar: function (res, base, dica) {
-      var t = base || "";
-      if (res && res.resumo) t += (t ? " · " : "") + res.resumo;
-      if (res && (res.acompanharam.length || res.fundacoes.length || res.ligacoes.length || res.inst)) t += " — Ctrl+Z desfaz tudo";
-      else if (base && !/Ctrl\+Z/.test(base)) t += " (Ctrl+Z desfaz)";
-      if (t) status(t);
-      if (res && res.avisos.length && typeof dica === "function") dica(t + ". " + res.avisos[0] + (res.avisos.length > 1 ? " (+" + (res.avisos.length - 1) + ")" : ""));
-      else if (typeof dica === "function" && t) dica(t + ".");
-      return t;
-    },
-    /* o texto curto DURANTE o arraste */
-    textoPrevia: function (res, e) {
-      if (!this.ligado()) return "vínculos desligados";
-      if (this.sozinho(e)) return "Alt: só esta peça";
-      if (!res) return "";
-      var n = res.acompanharam.length + res.fundacoes.length;
-      var i = res.inst, ti = i ? [i.pecas ? i.pecas + (i.pecas === 1 ? " peça" : " peças") : "", i.tubos ? i.tubos + (i.tubos === 1 ? " tubo" : " tubos") : ""].filter(Boolean).join(" e ") : "";
-      if (ti && !n) return "leva " + ti + (res.pendentes.length ? " · " + res.pendentes.length + " não acompanha(m)" : "") + " (Alt: só esta)";
-      return (n ? n + (n === 1 ? " peça acompanha" : " peças acompanham") + (ti ? " · leva " + ti : "") : "nada acompanha") + (res.pendentes.length ? " · " + res.pendentes.length + " não acompanha(m)" : "") + " (Alt: só esta)";
-    },
-    /* as linhas-fantasma das que ACOMPANHAM (o movido a tela já desenha): [{a:[x,y,z], b:[x,y,z], k, h}] */
-    linhas: function (res, excluir) {
-      var fora = {}; (excluir || []).forEach(function (id) { fora[String(id)] = 1; });
-      if (!res || !res.linhas) return [];
-      var L = Object.keys(res.linhas).filter(function (id) { return !fora[id]; }).map(function (id) { var l = res.linhas[id]; return { id: id, a: l.a, b: l.b, k: l.k, h: l.h }; }), i = res.inst;
-      if (i && i.linhas) i.linhas.forEach(function (l, q) { L.push({ id: "inst" + q, a: [l.a[0] + i.d.x, l.a[1], l.a[2] + i.d.z], b: [l.b[0] + i.d.x, l.b[1], l.b[2] + i.d.z], k: "inst", h: 0 }); });
-      return L;
-    },
-    /* o contorno em planta de uma parede de eixo a→b e espessura h (para o fantasma) */
-    contorno: function (l) {
-      var dx = l.b[0] - l.a[0], dz = l.b[2] - l.a[2], L = Math.sqrt(dx * dx + dz * dz) || 1, nx = -dz / L * (l.h || 0) / 2, nz = dx / L * (l.h || 0) / 2;
-      var p = [{ x: l.a[0] + nx, z: l.a[2] + nz }, { x: l.b[0] + nx, z: l.b[2] + nz }, { x: l.b[0] - nx, z: l.b[2] - nz }, { x: l.a[0] - nx, z: l.a[2] - nz }];
-      return [[p[0], p[1]], [p[1], p[2]], [p[2], p[3]], [p[3], p[0]]];
-    }
-  };
-
-  /* os ouvintes do Alt desde o carregamento: o 1º gesto (um clique do Mover com Alt) já sabe que é "só esta peça" */
-  try { if (typeof document !== "undefined") BimVinculosUI._ouvir(); } catch (eO) {}
-  global.BimVinculosUI = BimVinculosUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimVinculosUI;
+/*RA:950b89574db95fef71db5a99c27438d1:b4f1dfc4cf78214e2bc3e3fb0add67e0*/
+(function (a) {
+"use strict";
+function b() { return a.BimVinculos || null; }
+function c() { var f = a.BimBarraOpcoes; return f && typeof f.precisao === "function" ? f : null; }
+function d(f) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(f); } catch (g) {} }
+var e = {
+levaInst: function () { var f = c(); try { return !f || f.precisao().vincInst !== false; } catch (g) { return true; } },
+_aval: function (f, g, h) { return a.BIM.familiaAvaliar(f, g, h); },
+_paredes: function (f, g, h) {
+var i = a.HidSeguirParede, j = a.BIM; if (!i || !j || !j.familiaAvaliar || !this.levaInst()) return null;
+var k = {}, l = {}, m = null;
+(f.caixas || []).forEach(function (p) { if (p && p.tipo === "parede" && p.id != null) k[String(p.id)] = p; });
+if (g.op === "transformar" && !g.copia && g.T && g.T.tipo === "mover") { m = { x: Number(g.T.dx) || 0, z: Number(g.T.dz) || 0 }; (g.ids || []).forEach(function (p) { l[String(p)] = 1; }); }
+else if (g.op === "mover" && k[String(g.id)]) { var n = k[String(g.id)]; m = { x: Number(g.cx) - n.cx, z: Number(g.cz) - n.cz }; l[String(g.id)] = 1; }
+if (!m || !isFinite(m.x) || !isFinite(m.z) || Math.abs(m.x) + Math.abs(m.z) < 1e-4) return null;
+if (!Object.keys(l).some(function (p) { return k[p] && !k[p].fixo; })) return null;
+((h && h.empilhadas) || []).forEach(function (p) { l[String(p)] = 1; });
+Object.keys((h && h.caixas) || {}).forEach(function (p) {
+var q = k[p], r = h.caixas[p]; if (!q || !r) return;
+if (Math.abs(r.comprimento - q.comprimento) < 1e-3 && Math.abs(r.cx - q.cx - m.x) < 1e-3 && Math.abs(r.cz - q.cz - m.z) < 1e-3) l[p] = 1;
+});
+var o = Object.keys(l).filter(function (p) { return k[p] && !k[p].fixo; }).sort();
+return o.length ? { paredes: o.map(function (p) { return k[p]; }), d: m, chave: o.join("|") } : null;
+},
+_presosDe: function (f, g) {
+var h = this._instMemo; if (h && h.estado === f && h.chave === g.chave) return h;
+var i = a.HidSeguirParede.presos(f, this._aval, g.paredes);
+return (this._instMemo = { estado: f, chave: g.chave, P: i, linhas: null });
+},
+_alt: false, _altUsado: false, _ouvindo: false, _prep: null, _ultimo: null,
+ligado: function () { var f = c(); try { return !f || f.precisao().vinculos !== false; } catch (g) { return true; } },
+alternar: function () {
+var f = c(); if (!f || !f.alternar) return null;
+var g = f.alternar("vinculos");
+d(g ? "Vínculos ligados: ao mover ou esticar, o que está amarrado acompanha (segure Alt para mover só a peça)." : "Vínculos desligados: só a peça que você mexe anda (as amarradas ficam).");
+return g;
+},
+sozinho: function (f) { if (f && typeof f.altKey === "boolean") return f.altKey; return !!this._alt; },
+_ouvir: function () {
+if (this._ouvindo || typeof document === "undefined") return;
+this._ouvindo = true;
+var f = this;
+function g(h) { if (h && typeof h.altKey === "boolean") { if (h.altKey && h.buttons) f._altUsado = true; f._alt = h.altKey; } }
+document.addEventListener("keydown", function (h) { if (h.key === "Alt") { f._alt = true; if (!h.repeat) f._altUsado = false; } }, true);
+document.addEventListener("keyup", function (h) {
+if (h.key !== "Alt") return;
+f._alt = false;
+if (f._altUsado) { h.preventDefault(); f._altUsado = false; }
+}, true);
+["pointerdown", "pointermove", "pointerup"].forEach(function (h) { document.addEventListener(h, g, true); });
+a.addEventListener && a.addEventListener("blur", function () { f._alt = false; f._altUsado = false; });
+},
+preparar: function (f) {
+var g = b(); if (!g || !f) { this._prep = null; return null; }
+this._ouvir();
+try { this._prep = g.preparar(f); } catch (h) { this._prep = null; }
+return this._prep;
+},
+soltar: function () { this._prep = null; },
+previa: function (f, g, h) {
+var i = b(); if (!i || !f || !g || !this.ligado() || this.sozinho(h)) return null;
+var j = this._prep && this._prep.estado === f ? this._prep : this.preparar(f);
+var k = null; try { k = i.propagar(f, g, { prep: j, previa: true }); } catch (n) { k = null; }
+if (k) try {
+var l = this._paredes(f, g, k), m = l ? this._presosDe(f, l) : null;
+if (m && !m.P.vazio) {
+if (!m.linhas) m.linhas = a.HidSeguirParede.desenho(f, this._aval, m.P);
+k.inst = { pecas: m.P.familias.length + m.P.pecas.length, tubos: m.P.trechos.length, d: l.d, linhas: m.linhas };
+}
+} catch (n) { k.inst = null; }
+return k && (k.acompanharam.length || k.avisos.length || k.fundacoes.length || k.presas || k.inst) ? k : null;
+},
+gravar: function (f, g, h) {
+h = h || {};
+var i = b(); this._ouvir();
+if (!i || !f || !g || !this.ligado() || this.sozinho(h.evento)) { this._prep = null; this._ultimo = null; return { op: g, res: null, sozinho: !!(i && this.sozinho(h.evento)) }; }
+var j = this._prep && this._prep.estado === f ? this._prep : null, k = null;
+try { k = i.propagar(f, g, { prep: j, novoId: h.novoId, nome: h.nome }); } catch (l) { k = null; }
+this._prep = null; this._ultimo = k;
+if (!k) return { op: g, res: null };
+if (!h.semInst) this._levar(f, g, k);
+this._instMemo = null;
+return { op: k.op || g, res: k };
+},
+_levar: function (f, g, h) {
+var i = a.BimPrecisao, j = null;
+try {
+var k = this._paredes(f, g, h); if (!k || !i || !i.juntarOps) return;
+j = a.HidSeguirParede.seguir(f, this._aval, k.paredes, k.d, { presos: this._presosDe(f, k).P });
+} catch (l) { j = { ok: false, erro: "erro ao calcular (" + (l && l.message || l) + ")", presos: null }; }
+if (j.vazio) return;
+if (!j.ok) { h.avisos.unshift("As peças e os tubos da parede ficaram onde estavam: " + j.erro + ". Mova menos, ou desfaça com Ctrl+Z"); h.resumo += (h.resumo ? " · " : "") + "peças e tubos NÃO vieram"; h.instFicou = true; return; }
+h.op = i.juntarOps(h.op || g, j.ops, "Mover a parede com as peças e os tubos");
+h.inst = { pecas: j.presos.familias.length + j.presos.pecas.length, tubos: j.presos.trechos.length, ajustados: j.ajustados };
+h.resumo += (h.resumo ? " · " : "") + j.texto + (j.ajustados ? " (" + j.ajustados + (j.ajustados === 1 ? " tubo ajustado" : " tubos ajustados") + ")" : "");
+j.avisos.forEach(function (l) { h.avisos.push(l.charAt(0).toUpperCase() + l.slice(1)); });
+},
+falar: function (f, g, h) {
+var i = g || "";
+if (f && f.resumo) i += (i ? " · " : "") + f.resumo;
+if (f && (f.acompanharam.length || f.fundacoes.length || f.ligacoes.length || f.inst)) i += " — Ctrl+Z desfaz tudo";
+else if (g && !/Ctrl\+Z/.test(g)) i += " (Ctrl+Z desfaz)";
+if (i) d(i);
+if (f && f.avisos.length && typeof h === "function") h(i + ". " + f.avisos[0] + (f.avisos.length > 1 ? " (+" + (f.avisos.length - 1) + ")" : ""));
+else if (typeof h === "function" && i) h(i + ".");
+return i;
+},
+textoPrevia: function (f, g) {
+if (!this.ligado()) return "vínculos desligados";
+if (this.sozinho(g)) return "Alt: só esta peça";
+if (!f) return "";
+var h = f.acompanharam.length + f.fundacoes.length;
+var i = f.inst, j = i ? [i.pecas ? i.pecas + (i.pecas === 1 ? " peça" : " peças") : "", i.tubos ? i.tubos + (i.tubos === 1 ? " tubo" : " tubos") : ""].filter(Boolean).join(" e ") : "";
+if (j && !h) return "leva " + j + (f.pendentes.length ? " · " + f.pendentes.length + " não acompanha(m)" : "") + " (Alt: só esta)";
+return (h ? h + (h === 1 ? " peça acompanha" : " peças acompanham") + (j ? " · leva " + j : "") : "nada acompanha") + (f.pendentes.length ? " · " + f.pendentes.length + " não acompanha(m)" : "") + " (Alt: só esta)";
+},
+linhas: function (f, g) {
+var h = {}; (g || []).forEach(function (k) { h[String(k)] = 1; });
+if (!f || !f.linhas) return [];
+var i = Object.keys(f.linhas).filter(function (k) { return !h[k]; }).map(function (k) { var l = f.linhas[k]; return { id: k, a: l.a, b: l.b, k: l.k, h: l.h }; }), j = f.inst;
+if (j && j.linhas) j.linhas.forEach(function (k, l) { i.push({ id: "inst" + l, a: [k.a[0] + j.d.x, k.a[1], k.a[2] + j.d.z], b: [k.b[0] + j.d.x, k.b[1], k.b[2] + j.d.z], k: "inst", h: 0 }); });
+return i;
+},
+contorno: function (f) {
+var g = f.b[0] - f.a[0], h = f.b[2] - f.a[2], i = Math.sqrt(g * g + h * h) || 1, j = -h / i * (f.h || 0) / 2, k = g / i * (f.h || 0) / 2;
+var l = [{ x: f.a[0] + j, z: f.a[2] + k }, { x: f.b[0] + j, z: f.b[2] + k }, { x: f.b[0] - j, z: f.b[2] - k }, { x: f.a[0] - j, z: f.a[2] - k }];
+return [[l[0], l[1]], [l[1], l[2]], [l[2], l[3]], [l[3], l[0]]];
+}
+};
+try { if (typeof document !== "undefined") e._ouvir(); } catch (f) {}
+a.BimVinculosUI = e;
+if (typeof module !== "undefined" && module.exports) module.exports = e;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

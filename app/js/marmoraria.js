@@ -1,928 +1,765 @@
-/* =====================================================================
- * marmoraria.js — BANCADA DE PEDRA PARAMÉTRICA + CUBA + TORNEIRA (motor puro, Node-testável)
- *
- * Pedido do Rogério (20/10/2026): "mais famílias de pia, cuba e bancada para banheiro e cozinha,
- * paramétricas; colocar a pia já com a bancada de mármore/granito; trocar o tipo de pedra, o
- * comprimento, a altura da saia; cuba de sobrepor → a bancada ganha o FURO; cuba por baixo → o CORTE
- * com acabamento polido; e gerar o projeto executivo de marmoraria". Ampliação do mesmo dia: o
- * CONJUNTO bancada + cuba + torneira nasce completo; nas Propriedades troca-se a pedra (tipo e
- * acabamento), a cuba e a torneira (fabricante → linha → modelo → acabamento); a furação segue a
- * torneira (mesa: Ø e posição da ficha; parede: sem furo e o ponto de água vai para a parede).
- *
- * COMO FUNCIONA. É uma família do js/familia.js com `geometria: "marmoraria"`: os parâmetros, os tipos
- * e as Propriedades são os de qualquer família; a geometria, os pontos de ligação do hidro (conectores),
- * o quantitativo e os serviços saem DESTE arquivo pelo gancho `completar`.
- *   montar(valores) → a BANCADA RESOLVIDA (peças, cubas posicionadas, recortes e furos em mm a partir
- *                     das bordas, conectores, avisos) — é dela que saem o 3D, o hidro, a prancha e o orçamento;
- *   malha(def)      → a cena (js/mobgeo.js): a pedra RECORTADA de verdade (furo/corte/rebaixo), saia,
- *                     rodabanca, apoio, cuba, torneira, válvula, sifão e flexíveis;
- *   quantitativo(def) / orcamento(def) / planoChapa(defs).
- * SISTEMA LOCAL (o da família encostada): origem no PISO, no MEIO do comprimento; o FUNDO da bancada
- * (parede) em Z = 0 e a frente em +Z; Y para cima. Na planta da prancha: x da borda ESQUERDA, z da
- * borda FRONTAL (é como a marmoraria cota).
- *
- * ⚠ REGRAS (cada uma existe por um defeito que ela impede):
- *  1. Recorte/furo pelo GABARITO DO FABRICANTE quando o catálogo o traz (tools/test-marmoraria.js confere
- *     ± 1 mm). Sem gabarito: regra declarada (externo − 2 × aba; bojo + folga) e o item sai "a conferir".
- *  2. Ponto de esgoto, de água fria e quente: CONECTORES da família, na face da parede (Z = 0), sobre o
- *     eixo de CADA cuba — o kit do hidro (js/hidkit.js, kits "bancada_*", porCuba) faz as esperas; o sifão
- *     e os flexíveis do 3D terminam EXATAMENTE nesses pontos (nenhuma ponta solta).
- *  3. Altura de ponto com fonte: Deca p.116 (água 220 mm abaixo da face do tampo, 200 mm entre pontos;
- *     metais de parede 170 a 220 mm acima do tampo — adotado 220), Deca p.115 tabela 3 (esgoto abaixo do
- *     tampo, o maior da classe), Tigre p.40 (pia de parede 1,10 m). Altura do tampo: alturas-instalacao.json.
- *  4. Orçamento sem dobro: as bancadas SINAPI (86889…) NÃO têm cuba, válvula, sifão nem abertura — entram
- *     à parte; a cuba e a torneira pelo preço do catálogo (o maior lido) + a mão de obra da composição
- *     SINAPI equivalente. Nunca código SINAPI inventado; sem match → composição própria PROP-MOB-902x.
- *  5. Nada de marca no nome das partes; nenhuma citação de outro software (a suíte de nomes proibidos confere).
- * ES5, IIFE, sem DOM.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require("./" + arq); } catch (e) { return null; } }
-    return null;
-  }
-  function D() { return dep("MarmorariaDados", "marmorariadados.js") || { cubas: [], torneiras: [], pedras: [], chapas: [], precosMarmoraria: [], sinapi: {}, acessorios: [] }; }
-  function Mob() { return dep("Mob", "mobgeo.js"); }
-  function HL() { return dep("HidLouca", "hidlouca.js"); }
-  function MC() { return dep("Marcenaria", "marcenaria.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var n = typeof v === "number" ? v : parseFloat(txt(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function mm(v) { return Math.round(v * 1000); }
-  function norm(s) { s = txt(s).toLowerCase(); return s.normalize ? s.normalize("NFD").replace(/[̀-ͯ]/g, "") : s; }
-  function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  var TAU = Math.PI * 2;
-
-  /* ------------------------------------------------------------ FONTES E REGRAS DE DESENHO
-     Cada número aqui tem a fonte ao lado, ou é FOLGA DE DESENHO (padrão RA, a conferir com a marmoraria). */
-  var FONTE_DECA = "Deca — Linha de Produtos (AECweb), p.115-116 (sugestão de medidas de instalação de cubas)";
-  var FONTE_TIGRE = "Tigre — Manual Técnico Instalações Hidráulicas Prediais 2025, p.40 (alturas dos pontos)";
-  var REGRA = {
-    aguaAbaixoTampo: 0.22,        /* Deca p.116: ponto de água 220 mm abaixo da face superior do tampo (cuba de sobrepor/embutir/semi-encaixe) */
-    entrePontosAgua: 0.20,        /* Deca p.116: afastamento entre os pontos de água 200 mm */
-    metalParedeAcimaTampo: 0.22,  /* Deca p.116: metais de parede 170 a 220 mm acima do tampo — adotado o maior */
-    piaParede: 1.10,              /* Tigre p.40: PIA – pia, 110 cm do piso acabado (torneira de parede) */
-    /* Deca p.115, tabela 3: ponto de esgoto abaixo da face superior do tampo, o MAIOR de cada classe (o sifão alcança qualquer
-       ponto mais alto encurtando o tubo; ponto mais alto que a saída do sifão não se alcança) */
-    esgoto: { sobrepor: 0.46, embutir: 0.35, undermount: 0.35, semi_encaixe: 0.345, apoio: 0.35, esculpida: 0.35 },
-    /* pia/tanque de inox: o sifão sanfonado desce 6 cm abaixo do fundo da cuba até a parede (o mesmo desenho do js/hidlouca.js e da família hid-pia-cozinha) */
-    esgotoAbaixoFundo: 0.06,
-    alturaBanho: 0.85, alturaCozinha: 0.90,  /* dados-fonte/hidro/kits/alturas-instalacao.json (Deca p.116, faixa 850 a 900) */
-    /* FRENTE H5 (21/10/2026): os pontos de água da torneira DE MESA ficam na parede sob o tampo, na MESMA altura da saída de esgoto
-       da cuba; com os 200 mm da Deca (±100 mm do eixo) a água ficava a 7 cm LIVRES do esgoto e o auditor do Traçar acusava
-       (critério RA: 10 cm livres entre as geratrizes de água e esgoto — js/hidrota.js GEO.afastamento, PADROES-PROJETO-RA R-C3).
-       Agora o entre-eixos = o maior entre o da Deca e 2 × (afastamento + raio da água + raio do esgoto) — com DN 20 e DN 50,
-       ±135 mm do eixo. A furação do tampo não muda (os flexíveis da torneira de mesa alcançam os pontos); a torneira de PAREDE
-       segue a ficha/Deca (os pontos dela ficam acima do tampo, longe do esgoto). Sem os motores do hidro: os valores abaixo. */
-    afastAguaEsgoto: 0.10,   /* critério RA = js/hidrota.js GEO.afastamento (água × esgoto, livre) — o motor manda quando carregado */
-    dnAguaCuba: 20,          /* DN do sub-ramal (af.aparelhos.dn_min) — o HidNormas manda quando carregado */
-    dnEsgotoCuba: { cozinha: 50, banheiro: 40 }   /* NBR 8160 Tabela 3 (es.aparelhos: pia de cozinha DN 50, lavatório DN 40) — idem */
-  };
-  /* o entre-eixos dos pontos de água da torneira de mesa (ver REGRA.afastAguaEsgoto) */
-  function entreMesa(amb) {
-    var HRt = dep("HidRota", "./hidrota.js"), HNo = dep("HidNormas", "./hidnormas.js"), ap = amb === "cozinha" ? "pia_cozinha" : "lavatorio";
-    var af = HRt && HRt.GEO && isFinite(HRt.GEO.afastamento) ? HRt.GEO.afastamento : REGRA.afastAguaEsgoto, dA = REGRA.dnAguaCuba, dE = REGRA.dnEsgotoCuba[amb === "cozinha" ? "cozinha" : "banheiro"];
-    try { if (HNo && HNo.valor) { var va = Number(HNo.valor("af.aparelhos.dn_min", { aparelho: ap }, "dn_min")), ve = Number(HNo.valor("es.aparelhos", { aparelho: ap }, "dn_min")); if (va > 0) dA = va; if (ve > 0) dE = ve; } } catch (e) {}
-    return Math.max(REGRA.entrePontosAgua, 2 * (af + dA / 2000 + dE / 2000));
-  }
-  var DES = {   /* FOLGAS DE DESENHO (padrão RA, a conferir com a marmoraria — não são norma) */
-    recuoMin: 0.05,        /* da borda frontal da pedra à borda do recorte */
-    margemLateral: 0.05,   /* do recorte à ponta da bancada */
-    folgaFuro: 0.015,      /* do furo de torneira à borda do recorte e ao fundo */
-    furoValvulaApoio: 0.045, /* furo da válvula da cuba de apoio (Ø) quando a ficha não dá */
-    furoTorneiraPadrao: 0.035, /* Ø do furo de torneira quando a ficha da torneira não dá (a conferir) */
-    entreFurosMisturador: 0.20, /* misturador de 3 furos: entre os furos das águas (Deca p.116: 200 mm entre pontos) */
-    kerf: 4, refilo: 20,   /* plano de chapa: disco e refilo da borda bruta (mm) */
-    juntaRodabanca: 0      /* rodabanca encostada sobre o tampo */
-  };
-  /* FRENTE H7: a torneira padrão do ambiente quando a cuba está "Sem torneira" — só para o PONTO de água (de mesa, só água fria) */
-  var TORNEIRA_PADRAO = { id: "", instalacao: "mesa", aguaQuente: false, assumida: true };
-  var BORDAS = ["Reta", "Meia-cana", "Boleado", "Chanfro"];
-  var SUPERFICIES = ["Polido", "Levigado", "Escovado"];
-  var APOIOS = ["Mão-francesa", "Gabinete", "Alvenaria"];
-  var SAIA_LADOS = ["Frente", "Frente e laterais", "Frente e esquerda", "Frente e direita"];
-  var RB_LADOS = ["Fundo", "Fundo e laterais", "Fundo e esquerda", "Fundo e direita", "Nenhum"];
-
-  /* ------------------------------------------------------------ CATÁLOGO */
-  function rotuloCuba(c) {
-    var I = { sobrepor: "sobrepor", embutir: "embutir", undermount: "por baixo", semi_encaixe: "semi-encaixe", apoio: "apoio", esculpida: "esculpida na pedra", tanque: "tanque" };
-    return [c.fabricante, c.linha, txt(c.codigo) || ""].filter(Boolean).join(" ") + " — " + I[c.instalacao] + " " + Math.round(num(c.externo.L, 0) / 10) + "×" + Math.round(num(c.externo.P, 0) / 10) + " cm" + (c.n_cubas > 1 ? " dupla" : "");
-  }
-  function rotuloTorneira(t) {
-    var A = { cromado: "cromado", preto_fosco: "preto fosco", gold: "gold", rose_gold: "rose gold", inox_escovado: "inox escovado" };
-    return [t.fabricante, t.linha, txt(t.codigo)].filter(Boolean).join(" ") + " — " + (t.instalacao === "parede" ? "parede" : "mesa") + (t.bica ? " bica " + t.bica : "") + ", " + (A[t.acabamento] || t.acabamento);
-  }
-  var _rotC = null, _rotT = null;
-  function indices() {
-    if (_rotC) return;
-    _rotC = {}; _rotT = {};
-    arr(D().cubas).forEach(function (c) { _rotC[rotuloCuba(c)] = c; _rotC[c.id] = c; });
-    arr(D().torneiras).forEach(function (t) { _rotT[rotuloTorneira(t)] = t; _rotT[t.id] = t; });
-  }
-  function cuba(idOuRotulo) { indices(); return _rotC[txt(idOuRotulo)] || null; }
-  function torneira(idOuRotulo) { indices(); return _rotT[txt(idOuRotulo)] || null; }
-  /* PEDRAS DO MARMORISTA (js/marmprecos.js, módulo Marmoraria): as que ele cadastrou na tabela de preços entram no
-     catálogo desta sessão — a lista de Pedra das Propriedades, o 3D (cor informada) e o plano de chapa (chapa dele). */
-  var EXTRAS_PEDRA = [];
-  function todasPedras() { return arr(D().pedras).concat(EXTRAS_PEDRA); }
-  function pedra(idOuNome) {
-    var k = norm(idOuNome), P = todasPedras();
-    for (var i = 0; i < P.length; i++) if (P[i].id === idOuNome || norm(P[i].nome) === k) return P[i];
-    return null;
-  }
-  function pedrasExtras(lista) {
-    var novo = arr(lista).filter(function (p) { return p && p.id && p.nome; });
-    if (JSON.stringify(novo) === JSON.stringify(EXTRAS_PEDRA)) return false;
-    EXTRAS_PEDRA = JSON.parse(JSON.stringify(novo)); LISTA = null; registrar();
-    return true;
-  }
-  function ordenar(a, b) { return (a.fabricante + a.linha + a.modelo < b.fabricante + b.linha + b.modelo) ? -1 : 1; }
-  function cubasDe(ambiente) {
-    var amb = ambiente === "cozinha" ? { cozinha: 1, lavanderia: 1 } : { banheiro: 1 };
-    return arr(D().cubas).filter(function (c) { return !!amb[c.ambiente]; }).sort(ordenar);
-  }
-  function torneirasDe(ambiente) { return arr(D().torneiras).filter(function (t) { return t.ambiente === (ambiente === "cozinha" ? "cozinha" : "banheiro"); }).sort(ordenar); }
-  /* ≥ 5 alternativas de troca: as do catálogo e, completando, as do mesmo ambiente + instalação, pelo tamanho mais perto */
-  function alternativasCuba(c) {
-    var ids = arr(c.alternativas).filter(function (i) { return cuba(i); });
-    var irmas = arr(D().cubas).filter(function (o) { return o.id !== c.id && o.ambiente === c.ambiente && o.instalacao === c.instalacao && ids.indexOf(o.id) < 0; })
-      .sort(function (a, b) { return Math.abs(a.externo.L - c.externo.L) + Math.abs(a.externo.P - c.externo.P) - Math.abs(b.externo.L - c.externo.L) - Math.abs(b.externo.P - c.externo.P); });
-    irmas.forEach(function (o) { if (ids.length < 8) ids.push(o.id); });
-    /* poucas do mesmo tipo: completa com as do mesmo ambiente (outra instalação), pelo tamanho */
-    if (ids.length < 5) arr(D().cubas).filter(function (o) { return o.id !== c.id && o.ambiente === c.ambiente && ids.indexOf(o.id) < 0; })
-      .sort(function (a, b) { return Math.abs(a.externo.L - c.externo.L) - Math.abs(b.externo.L - c.externo.L); }).forEach(function (o) { if (ids.length < 6) ids.push(o.id); });
-    return ids;
-  }
-  function alternativasTorneira(t) {
-    var ids = arr(t.alternativas).filter(function (i) { return torneira(i); });
-    arr(D().torneiras).filter(function (o) { return o.id !== t.id && o.ambiente === t.ambiente && o.instalacao === t.instalacao && ids.indexOf(o.id) < 0; }).forEach(function (o) { if (ids.length < 8) ids.push(o.id); });
-    return ids;
-  }
-
-  /* ------------------------------------------------------------ RECORTE (o gabarito) */
-  /* → { forma, L, P, raio (m), fonte: "fabricante"|"regra", aConferir, texto } — L ao longo da bancada, P na profundidade */
-  function recorteDe(c) {
-    if (!c) return null;
-    var e = c.externo, inst = c.instalacao;
-    if (inst === "apoio") return { forma: "redondo", L: DES.furoValvulaApoio, P: DES.furoValvulaApoio, raio: DES.furoValvulaApoio / 2, fonte: "regra", aConferir: true, furoValvula: true,
-      texto: "furo da válvula da cuba de apoio Ø " + mm(DES.furoValvulaApoio) + " mm (folga de desenho; confira na ficha da válvula)" };
-    if (c.recorte) {
-      var fr = c.recorte.forma || c.formato, L = num(c.recorte.L, 0) / 1000, P = num(c.recorte.P, 0) / 1000;
-      return { forma: /oval|elip/.test(norm(fr)) ? "oval" : (/redond|circ/.test(norm(fr)) ? "redondo" : "retangular"), L: L, P: P, raio: Math.min(num(c.recorte.raio, 0) / 1000, Math.min(L, P) / 2),
-        fonte: c.recorteFonte === "loja" ? "loja" : "fabricante", aConferir: false, texto: c.recorteTrecho || "gabarito do fabricante" };
-    }
-    var forma = /oval/.test(norm(c.formato)) ? "oval" : (/redond/.test(norm(c.formato)) ? "redondo" : "retangular");
-    if (num(c.aba, 0) > 0 && (inst === "sobrepor" || inst === "embutir")) {
-      var a = num(c.aba, 0) / 1000;
-      return { forma: forma, L: num(e.L, 0) / 1000 - 2 * a, P: num(e.P, 0) / 1000 - 2 * a, raio: num(c.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "externo − 2 × aba (" + num(c.aba, 0) + " mm): sem gabarito do fabricante — a conferir" };
-    }
-    if (c.bojo && num(c.bojo.L, 0) > 0) return { forma: forma, L: num(c.bojo.L, 0) / 1000, P: num(c.bojo.P, 0) / 1000, raio: num(c.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "abertura do bojo (sem gabarito do fabricante) — a conferir" };
-    return { forma: forma, L: num(e.L, 0) / 1000 - 0.03, P: num(e.P, 0) / 1000 - 0.03, raio: num(c.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "externo − 15 mm por lado (sem gabarito nem aba na ficha) — a conferir com a cuba na mão" };
-  }
-  /* contorno do recorte em planta (x, z), em volta de (0, 0), sentido anti-horário */
-  function contorno(rec, n) {
-    var pts = [], i, hx = rec.L / 2, hz = rec.P / 2;
-    if (rec.forma === "redondo" || rec.forma === "oval") { n = n || 32; for (i = 0; i < n; i++) { var a = TAU * i / n; pts.push([Math.cos(a) * hx, Math.sin(a) * hz]); } return pts; }
-    var r = Math.min(Math.max(0, rec.raio || 0), hx, hz), k = r > 0.002 ? 4 : 0;
-    [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(function (s, c) {
-      var cx = s[0] * (hx - r), cz = s[1] * (hz - r);
-      if (!k) { pts.push([s[0] * hx, s[1] * hz]); return; }
-      for (i = 0; i <= k; i++) { var a = c * Math.PI / 2 + (Math.PI / 2) * i / k; pts.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); }
-    });
-    return pts;
-  }
-
-  /* ------------------------------------------------------------ MONTAR (a bancada resolvida) */
-  function lados(txtL, base) { var t = norm(txtL); return { fundo: base === "rb" ? t !== "nenhum" : false, frente: base === "saia", esq: /lateral|esquerda/.test(t), dir: /lateral|direita/.test(t) }; }
-  function montar(v, opc) {
-    opc = opc || {};
-    var amb = opc.ambiente || v.Ambiente || "banheiro", avisos = [], pend = [];
-    var L = num(v.Comprimento, 1.2), P = num(v.Profundidade, 0.55), H = num(v.Altura, amb === "cozinha" ? REGRA.alturaCozinha : REGRA.alturaBanho), e = num(v.Espessura, 0.02);
-    if (e !== 0.02 && e !== 0.03) { avisos.push("espessura " + mm(e) + " mm fora das chapas usuais (20 e 30 mm)"); }
-    var pd = pedra(v.Pedra) || arr(D().pedras)[0] || { id: "?", nome: txt(v.Pedra) || "Pedra", tipo: "granito", render: { cor: "#888", slug: "", rug: 0.2 } };
-    if (!pedra(v.Pedra)) avisos.push("pedra \"" + txt(v.Pedra) + "\" fora do catálogo — usada " + pd.nome);
-    var sup = SUPERFICIES.indexOf(txt(v.Acabamento_superficie)) >= 0 ? txt(v.Acabamento_superficie) : "Polido";
-    var borda = BORDAS.indexOf(txt(v.Borda)) >= 0 ? txt(v.Borda) : "Reta";
-    var saiaH = Math.max(0, num(v.Saia_altura, 0)), sl = lados(v.Saia_lados || "Frente", "saia");
-    var rbH = Math.max(0, num(v.Rodabanca_altura, 0)), rl = lados(v.Rodabanca_lados || "Fundo", "rb");
-    if (!(rbH > 0)) rl = { fundo: false, esq: false, dir: false };
-    var apoio = APOIOS.indexOf(txt(v.Apoio)) >= 0 ? txt(v.Apoio) : "Mão-francesa";
-    var def = { ambiente: amb, L: L, P: P, H: H, e: e, pedra: pd, superficie: sup, borda: borda, saia: { h: saiaH, lados: sl }, rodabanca: { h: rbH, lados: rl }, apoio: apoio,
-      cubas: [], furos: [], pecas: [], conectores: [], avisos: avisos, pendencias: pend, escolhas: [], metais3d: v.Metais_3D !== false,
-      padraoMetais: padraoDe(v.Padrao_metais), padraoInformado: v.Padrao_metais != null && txt(v.Padrao_metais) !== "" };
-    if (saiaH > 0 && saiaH <= e) { avisos.push("saia de " + mm(saiaH) + " mm não passa da espessura da pedra — sem saia"); def.saia.h = saiaH = 0; }
-    var zFundo = rl.fundo ? e : 0;   /* face da rodabanca: o recorte e o furo não entram nela */
-    var nC = Math.max(0, Math.min(2, Math.round(num(v.Cubas, 1))));
-    var ids = [v.Cuba, v.Cuba_2], poss = [num(v.Posicao_cuba, 0), num(v.Posicao_cuba_2, 0)], tns = [v.Torneira, v.Torneira_2];
-    for (var i = 0; i < nC; i++) {
-      var c = cuba(ids[i]) || cuba(ids[0]);
-      if (!c) { pend.push("cuba " + (i + 1) + ": modelo \"" + txt(ids[i]) + "\" fora do catálogo"); continue; }
-      var rec = recorteDe(c), ext = { L: num(c.externo.L, 0) / 1000, P: num(c.externo.P, 0) / 1000, H: num(c.externo.H, 150) / 1000 };
-      var semi = c.instalacao === "semi_encaixe", apo = c.instalacao === "apoio";
-      /* posição ao longo: distância da ponta ESQUERDA ao eixo da cuba; 0 = automática (centrada; 2 cubas a 1/4 e 3/4) */
-      var auto = !(poss[i] > 0), xL = auto ? (nC === 1 ? L / 2 : L * (i === 0 ? 0.25 : 0.75)) : poss[i];
-      var meia = Math.max(rec.L, apo ? ext.L : 0) / 2, xMin = meia + DES.margemLateral, xMax = L - meia - DES.margemLateral;
-      if (xMax < xMin) { pend.push("cuba " + (i + 1) + " (" + mm(rec.L) + " mm) não cabe na bancada de " + mm(L) + " mm"); xL = L / 2; }
-      else if (xL < xMin || xL > xMax) { avisos.push("cuba " + (i + 1) + ": posição ajustada para caber (" + mm(xL) + " → " + mm(Math.min(xMax, Math.max(xMin, xL))) + " mm da ponta esquerda)"); xL = Math.min(xMax, Math.max(xMin, xL)); }
-      var tn = tns[i] === "Sem torneira" ? null : (torneira(tns[i]) || (i > 0 ? torneira(tns[0]) : null));
-      /* FRENTE H7 (21/10/2026 — o Rogério: "coloquei uma cuba e ele não queria colocar de jeito nenhum a água fria nela, colocou só
-         o esgoto"): cuba SEM torneira escolhida ficava só com o ponto de esgoto e o Traçar automaticamente não levava água. Toda cuba
-         recebe água: sem a torneira, vale a TORNEIRA PADRÃO DO AMBIENTE (de mesa, só água fria — cozinha: de mesa; banheiro: de mesa
-         para lavatório) para o PONTO (a regra de sempre, Deca p.116) e sai a escolha pendente. Só o ponto: a pedra não ganha furo,
-         o 3D não desenha torneira e o quantitativo da marmoraria não muda (a torneira não foi escolhida). */
-      var tnPonto = tn || TORNEIRA_PADRAO;
-      if (!tn) def.escolhas.push({ campo: i ? "Torneira_2" : "Torneira", cuba: i, texto: "Escolha a torneira da cuba " + (i + 1) + ": o ponto de água foi lançado pela torneira padrão de mesa do ambiente (só água fria, 220 mm abaixo do tampo — Deca p.116); com um misturador ou uma torneira de parede, o ponto muda." });
-      if (tns[i] && tns[i] !== "Sem torneira" && !tn) avisos.push("torneira \"" + txt(tns[i]) + "\" fora do catálogo");
-      var mesa = !!(tn && tn.instalacao === "mesa"), dFuro = mesa ? (num(tn.furo, 0) > 0 ? num(tn.furo, 0) / 1000 : DES.furoTorneiraPadrao) : 0;
-      if (mesa && !(num(tn.furo, 0) > 0)) avisos.push("torneira " + rotuloTorneira(tn) + ": a ficha não dá o Ø do furo — Ø " + mm(DES.furoTorneiraPadrao) + " mm a conferir");
-      /* recuo frontal: da borda frontal da pedra à frente do recorte (0 = automático: centrado na profundidade útil,
-         deixando o furo de torneira atrás) */
-      var Putil = P - zFundo, precisaAtras = mesa && !c.furoNaCuba ? dFuro + 2 * DES.folgaFuro : 0;
-      var profRec = apo ? ext.P : rec.P, recuo = num(v.Recuo_cuba, 0);
-      if (semi) recuo = -Math.max(0, ext.P - rec.P);   /* semi-encaixe: o recorte é um ENTALHE que abre na frente */
-      else if (!(recuo > 0)) { recuo = Math.max(DES.recuoMin, (Putil - profRec - precisaAtras) / 2); }
-      var sobra = Putil - recuo - profRec;
-      if (!semi && sobra < precisaAtras - 1e-6) {
-        var r2_ = Math.max(DES.recuoMin, Putil - profRec - precisaAtras);
-        if (r2_ < recuo) { avisos.push("cuba " + (i + 1) + ": recuo frontal reduzido para caber o furo de torneira atrás (" + mm(recuo) + " → " + mm(r2_) + " mm)"); recuo = r2_; sobra = Putil - recuo - profRec; }
-        if (sobra < precisaAtras - 1e-6) pend.push("cuba " + (i + 1) + ": sem espaço para o furo da torneira de mesa atrás da cuba (sobram " + mm(Math.max(0, sobra)) + " mm) — use torneira de parede ou bancada mais funda");
-      }
-      if (!semi && sobra < -1e-6) pend.push("cuba " + (i + 1) + " mais funda que a bancada (" + mm(profRec) + " mm em " + mm(Putil) + " mm úteis)");
-      var zcPlanta = semi ? (rec.P / 2) : recuo + profRec / 2;   /* da borda FRONTAL ao eixo */
-      var xc = xL - L / 2, zc = P - zcPlanta;                    /* local da família */
-      var cb = { i: i, suf: i ? "_" + (i + 1) : "", cat: c, rotulo: rotuloCuba(c), instalacao: c.instalacao, rec: rec, ext: ext, xL: xL, zFrente: zcPlanta, xc: xc, zc: zc, recuo: recuo, torneira: tn, furosTorneira: [] };
-      if (rec.aConferir) avisos.push("cuba " + (i + 1) + " " + cb.rotulo + ": recorte por " + rec.texto);
-      /* furo(s) de torneira de mesa: sobre o eixo da cuba, no meio do espaço entre o recorte e o fundo */
-      if (mesa && !c.furoNaCuba) {
-        var zBackRec = zc - (apo ? ext.P : rec.P) / 2, zt = (zFundo + zBackRec) / 2;
-        var nf = Math.max(1, Math.round(num(tn.nFuros, 1))), dxs = nf >= 3 ? [-DES.entreFurosMisturador, 0, DES.entreFurosMisturador] : (nf === 2 ? [-DES.entreFurosMisturador / 2, DES.entreFurosMisturador / 2] : [0]);
-        dxs.forEach(function (dx) { cb.furosTorneira.push({ x: xc + dx, z: zt, d: dFuro }); def.furos.push({ tipo: "torneira", cuba: i, x: xc + dx, z: zt, d: dFuro, xL: xL + dx, zFrente: P - zt }); });
-      }
-      if (apo) def.furos.push({ tipo: "valvula", cuba: i, x: xc, z: zc, d: rec.L, xL: xL, zFrente: zcPlanta });
-      /* ------- CONECTORES do hidro (face da parede, Z = 0): esgoto e águas sobre o eixo da cuba */
-      var inox = /inox|aço|aco/.test(norm(c.material)) || amb === "cozinha";
-      var Ea = c.instalacao === "tanque" || (inox && !/lou[cç]a|cer[aâ]m|porcel/.test(norm(c.material))) ? ext.H + REGRA.esgotoAbaixoFundo + (c.instalacao === "undermount" ? e : 0) : (REGRA.esgoto[c.instalacao] || REGRA.esgoto.embutir);
-      if (apo) Ea = Math.min(Ea, REGRA.esgoto.apoio);
-      cb.Ea = Ea; cb.inox = inox;
-      var yA, fonteA;
-      if (tnPonto.instalacao === "parede") {
-        var pp = tnPonto.pontoParede || {}, hS = num(pp.altura_sugerida_mm, 0) / 1000;
-        if (hS > 0) { yA = hS > 0.6 ? hS : H + hS; fonteA = "ficha da torneira"; }
-        else if (amb === "cozinha") { yA = REGRA.piaParede; fonteA = FONTE_TIGRE + " (PIA 110 cm)"; }
-        else { yA = H + REGRA.metalParedeAcimaTampo; fonteA = FONTE_DECA + " (metais de parede 170 a 220 mm acima do tampo; adotado 220)"; }
-      } else { yA = H - REGRA.aguaAbaixoTampo; fonteA = FONTE_DECA + " (220 mm abaixo da face do tampo)"; }
-      var entre = tnPonto.pontoParede && num(tnPonto.pontoParede.entre_eixos_mm, 0) > 0 ? num(tnPonto.pontoParede.entre_eixos_mm, 0) / 1000 : (tnPonto.instalacao !== "parede" ? entreMesa(amb) : REGRA.entrePontosAgua);
-      cb.yAgua = yA; cb.fonteAgua = fonteA; cb.torneiraAssumida = !tn;
-      def.conectores.push({ id: "esgoto" + cb.suf, nome: "Esgoto (saída do sifão, cuba " + (i + 1) + ")", sistema: "esgoto", dn: 0, x: r4(xc), y: r4(H - Ea), z: 0 });
-      if (tnPonto) {
-        var quente = tnPonto.aguaQuente !== false;
-        /* a ficha da torneira (vazão e pressão mínima) segue no ponto, para o dimensionamento do hidro conferir */
-        var ficha = tn ? { vazao_L_min: tn.vazao, pressaoMin_kPa: tn.pressaoMin, pressaoMax_kPa: tn.pressaoMax, torneira: rotuloTorneira(tn) } : { torneira: "padrão de mesa (a escolher)", torneiraAssumida: true };
-        /* a torneira padrão assumida (só água fria) põe o ponto no lado da água fria do misturador (+entre/2): no eixo ele ficaria a 4 cm
-           da saída do sifão da cuba de inox (critério RA R-C3, 10 cm livres entre água e esgoto — js/hidrota.js GEO.afastamento) */
-        def.conectores.push(Object.assign({ id: "af" + cb.suf, nome: "Água fria (cuba " + (i + 1) + ")", sistema: "agua_fria", dn: 0, x: r4(xc + (quente || !tn ? entre / 2 : 0)), y: r4(yA), z: 0 }, ficha));
-        if (quente) def.conectores.push(Object.assign({ id: "aq" + cb.suf, nome: "Água quente (cuba " + (i + 1) + ")", sistema: "agua_quente", dn: 0, x: r4(xc - entre / 2), y: r4(yA), z: 0 }, ficha));
-      }
-      def.cubas.push(cb);
-    }
-    /* sobreposição de duas cubas */
-    if (def.cubas.length === 2) {
-      var a0 = def.cubas[0], a1 = def.cubas[1], w0 = Math.max(a0.rec.L, a0.instalacao === "apoio" ? a0.ext.L : 0) / 2, w1 = Math.max(a1.rec.L, a1.instalacao === "apoio" ? a1.ext.L : 0) / 2;
-      if (Math.abs(a1.xL - a0.xL) < w0 + w1 + DES.margemLateral) pend.push("as duas cubas se sobrepõem (eixos a " + mm(Math.abs(a1.xL - a0.xL)) + " mm) — afaste as posições ou aumente o comprimento");
-    }
-    pecas(def);
-    return def;
-  }
-
-  /* ------------------------------------------------------------ PEÇAS (o que a marmoraria corta) */
-  function pecas(def) {
-    var L = def.L, P = def.P, e = def.e, s = def.saia, rb = def.rodabanca, out = [];
-    function pc(cod, nome, c, l, extra) { var o = { codigo: cod, nome: nome, comprimento: mm(c), largura: mm(l), espessura: mm(e), area: r4(c * l) }; Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); out.push(o); return o; }
-    var recortes = def.cubas.filter(function (c) { return c.instalacao !== "apoio"; }).length, furos = def.furos.length;
-    pc("P1", "Tampo", L, P, { recortes: recortes, furos: furos });
-    if (s.h > 0) {
-      pc("P2", "Saia frontal", L, s.h, { meiaEsquadria: L });
-      if (s.lados.esq) pc("P3", "Saia lateral esquerda", P, s.h, { meiaEsquadria: P });
-      if (s.lados.dir) pc("P4", "Saia lateral direita", P, s.h, { meiaEsquadria: P });
-    }
-    if (rb.h > 0 && rb.lados.fundo) pc("P5", "Rodabanca de fundo", L, rb.h);
-    if (rb.h > 0 && rb.lados.esq) pc("P6", "Rodabanca lateral esquerda", P - (rb.lados.fundo ? e : 0), rb.h);
-    if (rb.h > 0 && rb.lados.dir) pc("P7", "Rodabanca lateral direita", P - (rb.lados.fundo ? e : 0), rb.h);
-    def.cubas.forEach(function (c) { if (c.instalacao === "esculpida") { var ex = c.ext; pc("E" + (c.i + 1), "Cuba esculpida " + (c.i + 1) + " (fundo e paredes)", ex.L + 2 * ex.H, ex.P + 2 * ex.H, { esculpida: true }); } });
-    def.pecas = out;
-    return out;
-  }
-
-  /* ------------------------------------------------------------ QUANTITATIVO DA MARMORARIA */
-  function quantitativo(def) {
-    var L = def.L, P = def.P, rb = def.rodabanca, s = def.saia, q = { m2: 0, m2Tampo: 0, m2Saia: 0, m2Rodabanca: 0, m2Esculpida: 0, mlBorda: 0, borda: def.borda, mlPolimentoReto: 0, mlMeiaEsquadria: 0,
-      mlPolidoRecorte: 0, unRecorte: 0, unRecorteUndermount: 0, unFuro: 0, unEsculpida: 0, maosFrancesas: 0 };
-    def.pecas.forEach(function (p) {
-      q.m2 += p.area;
-      if (p.codigo === "P1") q.m2Tampo += p.area; else if (/^P[234]$/.test(p.codigo)) q.m2Saia += p.area; else if (/^P[567]$/.test(p.codigo)) q.m2Rodabanca += p.area; else if (p.esculpida) q.m2Esculpida += p.area;
-      q.mlMeiaEsquadria += num(p.meiaEsquadria, 0);
-    });
-    /* borda com o PERFIL escolhido: a frente (no pé da saia, se houver) + as laterais livres (sem rodabanca lateral) */
-    q.mlBorda = L + (rb.lados.esq ? 0 : P) + (rb.lados.dir ? 0 : P);
-    /* polimento reto: topo e pontas das rodabancas */
-    if (rb.h > 0) { if (rb.lados.fundo) q.mlPolimentoReto += L + 2 * rb.h; if (rb.lados.esq) q.mlPolimentoReto += P + rb.h; if (rb.lados.dir) q.mlPolimentoReto += P + rb.h; }
-    if (s.h > 0) q.mlPolimentoReto += 2 * s.h;   /* as pontas da saia */
-    def.cubas.forEach(function (c) {
-      if (c.instalacao === "apoio") { q.unFuro++; return; }
-      if (c.instalacao === "undermount" || c.instalacao === "esculpida") { q.unRecorteUndermount++; q.mlPolidoRecorte += perimetro(c.rec); }
-      else q.unRecorte++;
-      if (c.instalacao === "esculpida") q.unEsculpida++;
-    });
-    q.unFuro += def.furos.filter(function (f) { return f.tipo === "torneira"; }).length;
-    if (def.apoio === "Mão-francesa") q.maosFrancesas = maosFrancesas(L);
-    ["m2", "m2Tampo", "m2Saia", "m2Rodabanca", "m2Esculpida"].forEach(function (k) { q[k] = r4(q[k]); });
-    ["mlBorda", "mlPolimentoReto", "mlMeiaEsquadria", "mlPolidoRecorte"].forEach(function (k) { q[k] = r2(q[k]); });
-    return q;
-  }
-  function perimetro(rec) { var c = contorno(rec, 48), s = 0; for (var i = 0; i < c.length; i++) { var a = c[i], b = c[(i + 1) % c.length]; s += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); } return s; }
-  /* SINAPI 86895 (0,50 m) e 86889 (1,50 m) = 2 mãos-francesas; 106780 (2,00 m) = 3; 106781 (3,00 m) = 4 → uma a cada 0,75 m, no mínimo 2 */
-  function maosFrancesas(L) { return Math.max(2, Math.ceil(L / 0.75 - 1e-9)); }
-
-  /* ------------------------------------------------------------ ORÇAMENTO */
-  function sinapi(c) { return (D().sinapi || {})[c] || null; }
-  function insumoAnalitico(cod) {
-    var S = D().sinapi || {}, ks = Object.keys(S);
-    for (var i = 0; i < ks.length; i++) { var l = arr(S[ks[i]].insumos); for (var j = 0; j < l.length; j++) if (l[j].codigo === cod) return { codigo: cod, descricao: l[j].descricao, unidade: l[j].unidade, custo: l[j].custo }; }
-    return null;
-  }
-  function precoMarmoraria(re) {
-    var l = arr(D().precosMarmoraria).filter(function (p) { return re.test(norm(p.item)) && num(p.valor, 0) > 0; }).sort(function (a, b) { return num(b.valor, 0) - num(a.valor, 0); });
-    return l[0] || null;
-  }
-  var CINZA_SINAPI = /cinza|corumba|castelo|andorinha|quartz(?!o)/;
-  /* m² da pedra: SINAPI (granito 11795 / mármore 11692) ou o preço público da pedra — o MAIOR */
-  function precoPedra(pd) {
-    var cands = [], s;
-    if (pd.tipo === "granito" && (s = sinapi("11795"))) cands.push({ valor: s.custo, fonte: "SINAPI " + s.codigo + " (" + D().sinapiUf + " " + D().sinapiMes + ")", codigo: s.codigo });
-    if (pd.tipo === "marmore" && (s = sinapi("11692"))) cands.push({ valor: s.custo, fonte: "SINAPI " + s.codigo + " (" + D().sinapiUf + " " + D().sinapiMes + ")", codigo: s.codigo });
-    var propria = pd.preco && num(pd.preco.valor, 0) > 0;
-    if (propria) cands.push({ valor: num(pd.preco.valor, 0), fonte: (pd.preco.loja || "preço público") + " " + txt(pd.preco.data) + " " + txt(pd.preco.url), codigo: "" });
-    /* REVISOR A3: a SINAPI 11795 é o granito CINZA (Andorinha/Quartz/Castelo/Corumbá) e a 11692 o mármore BRANCO COMUM — para outra
-       pedra sem preço próprio ela não é o preço da pedra (Preto Indiano, Arabesco saíam a R$ 504,61 sem aviso). Sem preço
-       próprio e fora da descrição da SINAPI: entra também o maior preço conhecido da classe e o item sai PROVISÓRIO. */
-    var naSinapi = (pd.tipo === "granito" && CINZA_SINAPI.test(norm(pd.nome))) || (pd.tipo === "marmore" && /branco (comum|extra|moura)|marmore branco/.test(norm(pd.nome)));
-    if (!propria && !naSinapi) {
-      cands.forEach(function (c) { c.provisorio = true; });
-      arr(D().pedras).forEach(function (o) { if (o.tipo === pd.tipo && o.preco && num(o.preco.valor, 0) > 0) cands.push({ valor: num(o.preco.valor, 0), fonte: "maior preço conhecido da classe (" + o.nome + ")", codigo: "", provisorio: true }); });
-      /* quartzo/mármore importado sem preço de chapa: a referência pública da classe (instalada — fica do lado alto) */
-      var reCl = pd.tipo === "quartzo" ? /quartzo/ : (pd.tipo === "marmore" ? /marmore importado/ : null), pc = reCl ? precoMarmoraria(reCl) : null;
-      if (pc) cands.push({ valor: num(pc.valor, 0), fonte: "referência pública da classe: " + pc.item + " (" + txt(pc.data) + ")", codigo: "", provisorio: true });
-    }
-    if (!cands.length) {
-      /* sem preço da pedra: o maior m² conhecido da mesma classe (conservador); vai para as dúvidas internas */
-      arr(D().pedras).forEach(function (o) { if (o.tipo === pd.tipo && o.preco && num(o.preco.valor, 0) > 0) cands.push({ valor: num(o.preco.valor, 0), fonte: "maior preço conhecido da classe (" + o.nome + ")", codigo: "", provisorio: true }); });
-      if (!cands.length && (s = sinapi("11795"))) cands.push({ valor: s.custo, fonte: "SINAPI 11795 (sem preço próprio da pedra — provisório)", codigo: "11795", provisorio: true });
-    }
-    return cands.sort(function (a, b) { return b.valor - a.valor; })[0] || null;
-  }
-  /* FRENTE H7 (revisão, 21/10/2026): o PADRÃO dos metais (econômico/médio/alto) e a torneira provisória de cada um.
-     Faixas (o mesmo critério do "Equipar ambiente", js/hidequipar.js porPadrao, que escolhe a torneira de mesa pelo preço):
-       econômico → a SINAPI "padrão popular" de mesa da classe (lavatório: 86906). Pia de cozinha: a SINAPI não tem a de mesa
-                   padrão popular — vale a de mesa que ela tem (86909, tubo móvel). O catálogo (Docol/Deca) não tem linha econômica.
-       médio     → a SINAPI "padrão médio" de mesa (lavatório: 86915) e a METADE MAIS BARATA do catálogo de mesa da classe, até a
-                   torneira de preço mediano (a que o Equipar escolhe no médio);
-       alto      → o catálogo de mesa da classe inteiro (o maior preço público).
-     Dentro da faixa, o MAIOR (regra RA: incerto = o maior daquele padrão). Catálogo = preço público + a MO da SINAPI equivalente. */
-  var NOME_PADRAO = { economico: "Econômico", medio: "Médio", alto: "Alto" };
-  var PADROES_METAIS = ["Econômico", "Médio", "Alto"];
-  function padraoDe(v) { var t = norm(v); return /^eco|popular|baixo/.test(t) ? "economico" : (/^alto|luxo|premium/.test(t) ? "alto" : "medio"); }
-  var SINAPI_PADRAO = { banheiro: { economico: ["86906"], medio: ["86915"], alto: [] }, cozinha: { economico: ["86909"], medio: [], alto: [] } };
-  function torneiraDoPadrao(amb, padrao) {
-    amb = amb === "cozinha" ? "cozinha" : "banheiro"; padrao = NOME_PADRAO[padrao] ? padrao : "medio";
-    var moT = moDe(amb === "cozinha" ? "86909" : "100853"), cands = [];
-    arr(SINAPI_PADRAO[amb][padrao]).forEach(function (cod) { var s = sinapi(cod); if (s && num(s.custo, 0) > 0) cands.push({ valor: r2(s.custo), codigo: s.codigo, fonte: "SINAPI", criterio: "SINAPI " + s.codigo + " — " + s.descricao }); });
-    if (padrao !== "economico") {
-      var cat = arr(D().torneiras).filter(function (o) { return o.preco && num(o.preco.valor, 0) > 0 && o.ambiente === amb && o.instalacao === "mesa"; }).sort(function (a, b) { return a.preco.valor - b.preco.valor; });
-      var faixa = padrao === "medio" ? cat.slice(0, Math.floor((cat.length - 1) / 2) + 1) : cat;
-      faixa.forEach(function (t) { cands.push({ valor: r2(t.preco.valor + moT), codigo: txt(t.codigo), fonte: t.fabricante + " (" + (t.preco.loja || "preço público") + " " + txt(t.preco.data) + ")", criterio: rotuloTorneira(t) + " " + r2(t.preco.valor) + " + instalação " + r2(moT) + " (MO da SINAPI); " + txt(t.preco.url), t: t }); });
-    }
-    if (!cands.length) { var s0 = sinapi(amb === "cozinha" ? "86909" : "100853"); if (s0) cands.push({ valor: r2(s0.custo), codigo: s0.codigo, fonte: "SINAPI", criterio: "SINAPI " + s0.codigo + " (sem faixa do padrão)" }); }
-    cands.sort(function (a, b) { return b.valor - a.valor; });
-    return cands[0] || null;
-  }
-  function moDe(cod) { var s = sinapi(cod); return s && s.custoMO != null ? s.custoMO : 0; }
-  function orcamento(def) {
-    var q = quantitativo(def), itens = [], duvidas = [], pd = def.pedra;
-    function item(o) { o.total = r2(num(o.quantidade, 0) * num(o.unitario, 0)); itens.push(o); return o; }
-    /* (1) a pedra: SINAPI direta quando a peça É a da composição (granito cinza, 0,60 m de fundo, comprimento da tabela, só tampo) */
-    var TAB = { "0.5": "86895", "1.5": "86889", "2": "106780", "3": "106781" }, kL = String(Math.round(def.L * 100) / 100), cod = TAB[kL];
-    /* REVISOR A3: a bancada SINAPI é SÓ o tampo (86889: 1,005 m² de chapa para 0,90 m² = 1,1167 × L × P, sem rodabanca) — com
-       rodabanca a peça não é a da composição (antes a rodabanca saía sem a pedra) */
-    var rbTem = def.rodabanca.h > 0 && (def.rodabanca.lados.fundo || def.rodabanca.lados.esq || def.rodabanca.lados.dir);
-    var simples = !(def.saia.h > 0) && !rbTem && !def.cubas.some(function (c) { return c.instalacao === "esculpida"; });
-    if (pd.tipo === "granito" && CINZA_SINAPI.test(norm(pd.nome)) && Math.abs(def.P - 0.6) < 0.005 && cod && sinapi(cod) && simples && def.apoio === "Mão-francesa") {
-      var s = sinapi(cod);
-      item({ grupo: "Bancada", codigo: s.codigo, fonte: "SINAPI", descricao: s.descricao, unidade: "un", quantidade: 1, unitario: s.custo, obs: "composição SINAPI sem cuba, válvula, sifão e abertura (entram à parte)" });
-    } else {
-      var pp = precoPedra(pd), a = sinapi("86889"), base = 0.9;   /* a 86889 é de 1,50 × 0,60 = 0,90 m² */
-      var co = function (c) { var l = a ? arr(a.insumos).filter(function (x) { return x.codigo === c; })[0] : null; return l ? l.coeficiente / base : 0; };
-      var cus = function (c) { var l = a ? arr(a.insumos).filter(function (x) { return x.codigo === c; })[0] : null; return l ? l.custo : 0; };
-      var fatorChapa = co("11795") || 1.1167;   /* 1,005 m² de chapa por 0,90 m² de tampo (perda e recorte da composição SINAPI) */
-      var mo = co("88274") * cus("88274") + co("88316") * cus("88316"), mat = fatorChapa * (pp ? pp.valor : 0) + co("37329") * cus("37329") + co("7568") * cus("7568") + co("4823") * cus("4823");
-      var un = r2(mo + mat);
-      item({ grupo: "Bancada", codigo: "PROP-MOB-9020", fonte: "PRÓPRIA (coeficientes da SINAPI 86889 por m²)", descricao: "BANCADA/SAIA/RODABANCA EM " + pd.nome.toUpperCase() + " " + def.superficie.toUpperCase() + ", E = " + mm(def.e) / 10 + " CM - FORNECIMENTO E INSTALAÇÃO (por m² de peça)",
-        unidade: "m²", quantidade: r4(q.m2), unitario: un, composicao: { chapa: { coef: r4(fatorChapa), preco: pp ? pp.valor : 0, fonte: pp ? pp.fonte : "" }, mo: r2(mo), mat: r2(mat) }, provisorio: !!(pp && pp.provisorio), obs: pp && pp.provisorio ? "PREÇO PROVISÓRIO da pedra: " + pp.fonte + " (o maior conhecido; confirmar com a marmoraria)" : "" });
-      if (pp && pp.provisorio) duvidas.push("Pedra " + pd.nome + ": sem preço público lido — adotado " + pp.fonte + " (o maior da classe). Cotar com a marmoraria.");
-      if (def.superficie !== "Polido") duvidas.push("Acabamento " + def.superficie + " da " + pd.nome + ": preço do m² igual ao polido (nenhuma fonte separa) — confirmar com a marmoraria.");
-    }
-    if (def.apoio === "Mão-francesa" && !(itens[0] && itens[0].fonte === "SINAPI")) {
-      var mf = insumoAnalitico(def.P > 0.5 ? "37591" : "37590");
-      if (mf) item({ grupo: "Bancada", codigo: mf.codigo, fonte: "SINAPI (insumo)", descricao: mf.descricao, unidade: "un", quantidade: q.maosFrancesas, unitario: mf.custo, obs: "uma a cada 0,75 m, mínimo 2 (contagem das composições 86895/86889/106780/106781)" });
-    }
-    /* (2) recortes e furos (insumos SINAPI de serviço de marmoraria) */
-    /* SINAPI 45333/45334 ou o preço público de marmoraria — o MAIOR (orçamento sem "a cotar": na dúvida, o lado mais alto) */
-    function servico(cod, re, quant, rot) {
-      if (!(quant > 0)) return;
-      var s0 = sinapi(cod), pm = precoMarmoraria(re), usaPm = pm && (!s0 || num(pm.valor, 0) > s0.custo);
-      if (!s0 && !pm) { duvidas.push(rot + ": sem preço"); return; }
-      item({ grupo: "Marmoraria", codigo: usaPm ? (cod === "45333" ? "PROP-9326" : "PROP-9327") : s0.codigo, fonte: usaPm ? "PRÓPRIA (preço público " + txt(pm.data) + "; SINAPI " + cod + " = " + (s0 ? r2(s0.custo) : "-") + ")" : "SINAPI (insumo)",
-        descricao: s0 ? s0.descricao : rot.toUpperCase(), unidade: "un", quantidade: quant, unitario: usaPm ? num(pm.valor, 0) : s0.custo, obs: usaPm ? txt(pm.url) : "" });
-    }
-    servico("45333", /recorte de cuba/, q.unRecorte + q.unRecorteUndermount, "Recorte de cuba");
-    servico("45334", /^furo/, q.unFuro, "Furo de torneira/válvula");
-    /* (3) acabamento de borda, polimento e meia-esquadria (ml) — preço público de marmoraria (o maior lido) */
-    function ml(rotulo, quant, re, codigo) {
-      if (!(quant > 0)) return;
-      var p = precoMarmoraria(re) || precoMarmoraria(/acabamento|borda|polimento/);
-      if (!p) { duvidas.push(rotulo + ": sem preço público lido — item sem valor até cotar"); return; }
-      var semProprio = !re.test(norm(p.item));
-      item({ grupo: "Marmoraria", codigo: codigo, fonte: "PRÓPRIA (preço público " + txt(p.data) + ")", descricao: rotulo.toUpperCase(), unidade: "m", quantidade: quant, unitario: num(p.valor, 0), provisorio: semProprio, obs: semProprio ? "PREÇO PROVISÓRIO: sem preço próprio; adotado o de \"" + p.item + "\" (o maior lido)" : txt(p.url) });
-      if (semProprio) duvidas.push(rotulo + ": sem preço próprio — adotado o de \"" + p.item + "\".");
-    }
-    var reB = { "Reta": /reto|reta|polimento/, "Meia-cana": /meia.?cana/, "Boleado": /bolead/, "Chanfro": /chanfr/ }[def.borda];
-    ml("Acabamento de borda " + def.borda.toLowerCase(), q.mlBorda, reB, "PROP-9321");
-    ml("Polimento reto de topo (rodabanca e pontas)", q.mlPolimentoReto, /reto|reta|polimento/, "PROP-9322");
-    ml("Colagem em meia-esquadria (saia)", q.mlMeiaEsquadria, /esquadria|saia dupla|espessado/, "PROP-9323");
-    ml("Polimento da borda do recorte (cuba por baixo/esculpida)", q.mlPolidoRecorte, /undermount|recorte polido|por baixo|polimento/, "PROP-9324");
-    if (q.unEsculpida > 0) { var pe = precoMarmoraria(/esculpid/); if (pe) item({ grupo: "Marmoraria", codigo: "PROP-9325", fonte: "PRÓPRIA (preço público " + txt(pe.data) + ")", descricao: "CUBA ESCULPIDA NA PEDRA (MÃO DE OBRA)", unidade: txt(pe.unidade) || "un", quantidade: q.unEsculpida, unitario: num(pe.valor, 0), obs: txt(pe.url) }); else duvidas.push("Cuba esculpida: sem preço público de mão de obra lido."); }
-    /* (4) cuba, torneira, válvula, sifão e flexíveis — o catálogo (o maior preço lido) + a MO da composição SINAPI equivalente; sem dobro */
-    def.cubas.forEach(function (c) {
-      var k = c.cat, cubaComValvula = false;   /* SINAPI 86900/100852: o insumo 1743/1747 é "CUBA AÇO INOX … COM VÁLVULA" — sem a 86878 em dobro */
-      if (k.instalacao !== "esculpida") {
-        var moC = moDe(/lou[cç]a|cer[aâ]m|porcel/.test(norm(k.material)) ? "86901" : (k.externo.L >= 500 ? "100852" : "86900"));
-        if (k.preco) item({ grupo: "Louças e metais", codigo: txt(k.codigo), fonte: k.fabricante + " (" + (k.preco.loja || "preço público") + " " + txt(k.preco.data) + ")", descricao: "CUBA " + c.rotulo.toUpperCase(), unidade: "un", quantidade: 1, unitario: r2(k.preco.valor + moC), obs: "preço " + r2(k.preco.valor) + " + instalação " + r2(moC) + " (MO da SINAPI " + (/lou/.test(norm(k.material)) ? "86901" : "86900/100852") + "); " + txt(k.preco.url) });
-        else {
-          /* REVISOR A3: sem preço do modelo, o MAIOR entre a SINAPI equivalente e o maior preço do catálogo da mesma classe
-             (ambiente + louça/inox + instalação) — antes uma Kohler por baixo saía a R$ 166,87 (cuba oval de louça SINAPI) */
-          var sinInox = /inox|aço|aco/.test(norm(k.material)), sf = sinapi(sinInox ? (k.externo.L >= 500 ? "100852" : "86900") : "86901");
-          var louK = /lou[cç]a|cer[aâ]m|porcel/.test(norm(k.material)), mesmaCl = function (o) { return o.preco && num(o.preco.valor, 0) > 0 && o.ambiente === k.ambiente && /lou[cç]a|cer[aâ]m|porcel/.test(norm(o.material)) === louK; };
-          var cl = arr(D().cubas).filter(function (o) { return mesmaCl(o) && o.instalacao === k.instalacao; }).sort(function (a, b) { return b.preco.valor - a.preco.valor; })[0] ||
-            arr(D().cubas).filter(mesmaCl).sort(function (a, b) { return b.preco.valor - a.preco.valor; })[0];   /* nenhuma da mesma instalação com preço: a mais cara do ambiente e material */
-          var vCl = cl ? r2(cl.preco.valor + moC) : 0;
-          if (cl && (!sf || vCl > sf.custo)) item({ grupo: "Louças e metais", codigo: txt(k.codigo), fonte: "maior preço do catálogo da classe (" + cl.fabricante + " " + txt(cl.codigo) + ")", descricao: "CUBA " + c.rotulo.toUpperCase(), unidade: "un", quantidade: 1, unitario: vCl, provisorio: true, obs: "PREÇO PROVISÓRIO: o modelo não tem preço público; adotado o maior da classe " + r2(cl.preco.valor) + " + instalação " + r2(moC) + " (confirmar com o fornecedor)" });
-          else if (sf) { item({ grupo: "Louças e metais", codigo: sf.codigo, fonte: "SINAPI", descricao: sf.descricao, unidade: "un", quantidade: 1, unitario: sf.custo, provisorio: true, obs: "PREÇO PROVISÓRIO: cuba sem preço público lido — SINAPI equivalente" + (sinInox ? " (a cuba SINAPI já inclui a válvula)" : "") }); if (sinInox) cubaComValvula = true; }
-          duvidas.push("Cuba " + c.rotulo + ": sem preço público — adotado o maior entre a SINAPI equivalente e o catálogo da classe. Cotar o modelo.");
-        }
-      }
-      var inclui = cubaComValvula || /v[aá]lvula inclu|acompanha v[aá]lvula|com v[aá]lvula/.test(norm(k.obs + " " + (k.valvula && k.valvula.obs)));
-      var sv = sinapi(c.inox ? "86878" : "86877");
-      /* REVISOR A3: cuba DUPLA (n_cubas 2) tem duas saídas — duas válvulas (o sifão é um, com a ligação dupla) */
-      var nBoj = Math.max(1, Math.round(num(k.n_cubas, 1)));
-      if (!inclui && sv) item({ grupo: "Louças e metais", codigo: sv.codigo, fonte: "SINAPI", descricao: sv.descricao, unidade: "un", quantidade: nBoj, unitario: sv.custo, obs: nBoj > 1 ? "cuba dupla: uma válvula por bojo" : "" });
-      var ss = sinapi("86883"); if (ss) item({ grupo: "Louças e metais", codigo: ss.codigo, fonte: "SINAPI", descricao: ss.descricao, unidade: "un", quantidade: 1, unitario: ss.custo });
-      var t = c.torneira;
-      if (t) {
-        var moT = moDe(t.ambiente === "cozinha" ? (t.instalacao === "parede" ? "86910" : "86909") : "100853");
-        if (t.preco) item({ grupo: "Louças e metais", codigo: txt(t.codigo), fonte: t.fabricante + " (" + (t.preco.loja || "preço público") + " " + txt(t.preco.data) + ")", descricao: "TORNEIRA " + rotuloTorneira(t).toUpperCase(), unidade: "un", quantidade: 1, unitario: r2(t.preco.valor + moT), obs: "preço " + r2(t.preco.valor) + " + instalação " + r2(moT) + "; " + txt(t.preco.url) });
-        else {
-          /* REVISOR A3: sem preço, a torneira ficava FORA do orçamento — agora o maior preço da classe (ambiente + instalação), provisório */
-          var tc = arr(D().torneiras).filter(function (o) { return o.preco && num(o.preco.valor, 0) > 0 && o.ambiente === t.ambiente && o.instalacao === t.instalacao; }).sort(function (a, b) { return b.preco.valor - a.preco.valor; })[0];
-          var stn = sinapi(t.ambiente === "cozinha" ? (t.instalacao === "parede" ? "86910" : "86909") : "100853");
-          if (tc && (!stn || tc.preco.valor + moT > stn.custo)) item({ grupo: "Louças e metais", codigo: txt(t.codigo), fonte: "maior preço do catálogo da classe (" + tc.fabricante + " " + txt(tc.codigo) + ")", descricao: "TORNEIRA " + rotuloTorneira(t).toUpperCase(), unidade: "un", quantidade: 1, unitario: r2(tc.preco.valor + moT), provisorio: true, obs: "PREÇO PROVISÓRIO: o modelo não tem preço público; adotado o maior da classe (confirmar com o fornecedor)" });
-          else if (stn) item({ grupo: "Louças e metais", codigo: stn.codigo, fonte: "SINAPI", descricao: stn.descricao, unidade: "un", quantidade: 1, unitario: stn.custo, provisorio: true, obs: "PREÇO PROVISÓRIO: torneira sem preço público lido — SINAPI equivalente" });
-          duvidas.push("Torneira " + rotuloTorneira(t) + ": sem preço público lido — adotado o maior da classe/SINAPI.");
-        }
-        var eg = sinapi("86887"); if (eg && t.instalacao === "mesa") item({ grupo: "Louças e metais", codigo: eg.codigo, fonte: "SINAPI", descricao: eg.descricao, unidade: "un", quantidade: t.aguaQuente !== false ? 2 : 1, unitario: eg.custo });
-      } else if (c.torneiraAssumida) {
-        /* FRENTE H7: cuba sem torneira escolhida — o ponto de água foi lançado pela torneira padrão de mesa; o orçamento leva a
-           torneira PROVISÓRIA DO PADRÃO da bancada (Padrao_metais: econômico/médio/alto) e, dentro dele, o MAIOR preço público
-           (regra RA: incerto = o maior DAQUELE padrão). REVISÃO H7 (21/10/2026): antes era o maior da CLASSE inteira — a cuba
-           econômica saía com uma torneira de R$ 9.470 (a Docol rose gold de alto padrão). Faixas: torneiraDoPadrao(). */
-        var tp = torneiraDoPadrao(def.ambiente === "cozinha" ? "cozinha" : "banheiro", def.padraoMetais);
-        if (tp) item({ grupo: "Louças e metais", codigo: tp.codigo, fonte: tp.fonte, descricao: "TORNEIRA DE MESA (A ESCOLHER) — CUBA " + (c.i + 1) + " — PADRÃO " + NOME_PADRAO[def.padraoMetais].toUpperCase(), unidade: "un", quantidade: 1, unitario: tp.valor, provisorio: true,
-          obs: "PREÇO PROVISÓRIO: a torneira não foi escolhida — adotado o maior preço público do padrão " + NOME_PADRAO[def.padraoMetais].toLowerCase() + " (" + tp.criterio + "); cotar com o fornecedor" + (def.padraoInformado ? "" : ". Padrão não informado na bancada: adotado o médio (troque em Propriedades › Padrão dos metais)") });
-        var ega = sinapi("86887"); if (ega) item({ grupo: "Louças e metais", codigo: ega.codigo, fonte: "SINAPI", descricao: ega.descricao, unidade: "un", quantidade: 1, unitario: ega.custo, provisorio: true });
-        duvidas.push("Cuba " + (c.i + 1) + ": torneira não escolhida — o ponto é o da torneira padrão de mesa e o preço é o maior do padrão " + NOME_PADRAO[def.padraoMetais].toLowerCase() + " (provisório)" + (def.padraoInformado ? "" : "; padrão não informado: médio") + ".");
-      }
-    });
-    var tot = 0; itens.forEach(function (i) { tot += i.total; });
-    return { itens: itens, total: r2(tot), quantitativo: q, duvidas: duvidas, provisorios: itens.filter(function (i) { return i.provisorio; }).length, fonteSinapi: "SINAPI " + D().sinapiUf + " " + D().sinapiMes + " não desonerada" };
-  }
-
-  /* ------------------------------------------------------------ QUANTITATIVO NEUTRO (qualquer tabela de preço)
-     itensQuantitativo(def) → [{ chave, grupo, descricao, unidade, quantidade, ref }] — a CHAVE é estável e é ela que uma
-     tabela de preço própria (a do marmorista, a da loja, a de um módulo vendido à parte) precifica:
-       pedra:<id da pedra>:<espessura mm>  m²  · borda:<perfil>  m · polimento:reto  m · polimento:recorte  m
-       meia-esquadria  m · recorte:cuba  un · recorte:por-baixo  un · furo  un · cuba-esculpida  un · mao-francesa  un
-       cuba:<id do catálogo>  un · torneira:<id do catálogo>  un · valvula:<lavatorio|pia>  un · sifao  un · flexivel  un
-       instalacao:bancada  un · frete:bancada  un (a tabela decide se cobra) */
-  function itensQuantitativo(def) {
-    var q = quantitativo(def), out = [], pd = def.pedra;
-    function it(chave, grupo, desc, un, qt, ref) { if (qt > 0) out.push({ chave: chave, grupo: grupo, descricao: desc, unidade: un, quantidade: Math.round(qt * 10000) / 10000, ref: ref || null }); }
-    it("pedra:" + pd.id + ":" + mm(def.e), "Pedra", pd.nome + " " + def.superficie.toLowerCase() + ", e = " + mm(def.e) + " mm (tampo, saia e rodabanca)", "m2", q.m2, { pedra: pd.id, superficie: def.superficie });
-    it("borda:" + norm(def.borda).replace(/[^a-z]+/g, "-"), "Marmoraria", "Acabamento de borda " + def.borda.toLowerCase(), "m", q.mlBorda);
-    it("polimento:reto", "Marmoraria", "Polimento reto de topo", "m", q.mlPolimentoReto);
-    it("polimento:recorte", "Marmoraria", "Polimento da borda do recorte (por baixo / esculpida)", "m", q.mlPolidoRecorte);
-    it("meia-esquadria", "Marmoraria", "Colagem em meia-esquadria (saia)", "m", q.mlMeiaEsquadria);
-    it("recorte:cuba", "Marmoraria", "Recorte de cuba (sobrepor/embutir/semi-encaixe)", "un", q.unRecorte);
-    it("recorte:por-baixo", "Marmoraria", "Recorte de cuba por baixo / esculpida", "un", q.unRecorteUndermount);
-    it("furo", "Marmoraria", "Furo (torneira/válvula)", "un", q.unFuro);
-    it("cuba-esculpida", "Marmoraria", "Cuba esculpida na pedra (mão de obra)", "un", q.unEsculpida);
-    it("mao-francesa", "Bancada", "Mão-francesa", "un", q.maosFrancesas);
-    def.cubas.forEach(function (c) {
-      if (c.instalacao !== "esculpida") it("cuba:" + c.cat.id, "Louças e metais", "Cuba " + c.rotulo, "un", 1, { cuba: c.cat.id });
-      it("valvula:" + (c.inox ? "pia" : "lavatorio"), "Louças e metais", "Válvula de escoamento", "un", Math.max(1, Math.round(num(c.cat.n_cubas, 1))));
-      it("sifao", "Louças e metais", "Sifão", "un", 1);
-      if (c.torneira) { it("torneira:" + c.torneira.id, "Louças e metais", "Torneira " + rotuloTorneira(c.torneira), "un", 1, { torneira: c.torneira.id }); if (c.torneira.instalacao === "mesa") it("flexivel", "Louças e metais", "Engate flexível", "un", c.torneira.aguaQuente !== false ? 2 : 1); }
-    });
-    it("instalacao:bancada", "Serviços", "Instalação da bancada", "un", 1);
-    it("frete:bancada", "Serviços", "Frete da bancada", "un", 1);
-    /* junta as chaves repetidas (2 cubas iguais, 2 válvulas) */
-    var j = {}, lista = [];
-    out.forEach(function (o) { if (j[o.chave]) j[o.chave].quantidade += o.quantidade; else { j[o.chave] = o; lista.push(o); } });
-    return lista;
-  }
-  /* ORÇAMENTO PELA TABELA DO USUÁRIO: tabela = { "<chave>": preço } (chave exata) ou { "<prefixo>*": preço } (ex.: "borda:*",
-     "cuba:*"). O que a tabela não tem sai em `semPreco` — nunca preço inventado. */
-  function orcamentoTabela(def, tabela) {
-    tabela = tabela || {}; var itens = [], sem = [], tot = 0;
-    function preco(ch) { if (tabela[ch] != null) return num(tabela[ch], null); var ks = Object.keys(tabela).filter(function (k) { return /\*$/.test(k) && ch.indexOf(k.slice(0, -1)) === 0; }).sort(function (a, b) { return b.length - a.length; }); return ks.length ? num(tabela[ks[0]], null) : null; }
-    itensQuantitativo(def).forEach(function (o) {
-      var p = preco(o.chave); if (p == null) { sem.push(o.chave); return; }
-      var t = r2(p * o.quantidade); tot += t; itens.push({ chave: o.chave, grupo: o.grupo, descricao: o.descricao, unidade: o.unidade, quantidade: o.quantidade, unitario: p, total: t, fonte: "tabela do usuário" });
-    });
-    return { itens: itens, total: r2(tot), semPreco: sem };
-  }
-
-  /* ------------------------------------------------------------ PLANO DE CHAPA */
-  function chapaDe(pd) {
-    if (pd.chapa_mm && num(pd.chapa_mm.L, 0) > 0) return { comprimento: num(pd.chapa_mm.L, 0), largura: num(pd.chapa_mm.P, 0), fonte: pd.fonte && pd.fonte.url || "ficha da pedra" };
-    var l = arr(D().chapas).filter(function (c) { return norm(c.tipo) === pd.tipo || (pd.tipo === "sinterizado" && /sinter|porcel/.test(norm(c.tipo))); });
-    var ex = l.filter(function (c) { return norm(c.exemplo).indexOf(norm(pd.nome)) >= 0; })[0];
-    /* sem a chapa da pedra: a MENOR chapa conhecida da classe (conservador: mais chapas) */
-    /* classe sem chapa com fonte (mármore, travertino): a menor chapa de granito com fonte (pedra natural, mesma serraria) */
-    if (!l.length) l = arr(D().chapas).filter(function (c) { return norm(c.tipo) === "granito"; });
-    var c = ex || l.filter(function (c) { return num(c.L_mm, 0) > 0; }).sort(function (a, b) { return a.L_mm * a.P_mm - b.L_mm * b.P_mm; })[0];
-    return c ? { comprimento: num(c.L_mm, 0), largura: num(c.P_mm, 0), fonte: (c.fonte && c.fonte.url) || "", exemplo: c.exemplo || "", generica: !ex } : null;
-  }
-  function planoChapa(defs) {
-    var M = MC(), porPedra = {}, out = [];
-    arr(defs).forEach(function (d, k) { var key = d.pedra.id + "|" + mm(d.e); (porPedra[key] = porPedra[key] || { pedra: d.pedra, e: d.e, pecas: [] }).pecas.push.apply(porPedra[key].pecas, d.pecas.map(function (p) { var o = clone(p); o.codigo = (d.rotulo || ("B" + (k + 1))) + "-" + p.codigo; return o; })); });
-    Object.keys(porPedra).forEach(function (key) {
-      var g = porPedra[key], ch = chapaDe(g.pedra);
-      if (!ch || !M || !M.otimizar) { out.push({ pedra: g.pedra.nome, ok: false, motivo: ch ? "otimizador indisponível" : "tamanho de chapa da pedra sem fonte", pecas: g.pecas }); return; }
-      var veio = g.pedra.tipo === "marmore" || g.pedra.tipo === "quartzo" || g.pedra.tipo === "sinterizado";
-      var cat = { chapas: [{ id: "chapa", nome: g.pedra.nome, comprimento: ch.comprimento, largura: ch.largura, espessura: mm(g.e), veio: veio }], fitas: [], corte: { kerf: DES.kerf, refilo: DES.refilo, retalhoMin: 100, sobraFita: 0 } };
-      var r = M.otimizar(g.pecas.map(function (p) { return { codigo: p.codigo, nome: p.nome, comprimento: p.comprimento, largura: p.largura, quantidade: 1, chapa: "chapa", veio: veio }; }), cat, {});
-      var gr = r.grupos[0] || { chapas: [], nChapas: 0, aproveitamento: 0 };
-      out.push({ pedra: g.pedra.nome, espessura: mm(g.e), ok: r.ok, chapa: ch, veio: veio, chapas: gr.chapas, nChapas: gr.nChapas, aproveitamento: gr.aproveitamento, naoCouberam: r.naoCouberam, avisos: r.avisos, kerf: DES.kerf, refilo: DES.refilo });
-    });
-    return out;
-  }
-
-  /* ============================================================ GEOMETRIA (3D) */
-  /* placa com furos: retângulo [x0,x1]×[z0,z1] (planta), y de yb a yt, furos convexos (contornos em volta do centro) e
-     entalhes retangulares na frente. Cada furo ganha um QUADRO retangular próprio; o resto da placa é grade de
-     retângulos; o quadro liga o retângulo ao contorno do furo por raios (contorno convexo). Faces laterais no contorno
-     de fora e em cada furo. Malha fechada (sem T no contorno; T só dentro do plano). */
-  function placaFurada(x0, x1, z0, z1, yb, yt, furos, entalhes) {
-    var v = [], f = [];
-    function V(x, y, z) { v.push(r4(x), r4(y), r4(z)); return v.length / 3 - 1; }
-    function tri(a, b, c, nx, ny, nz) {
-      var A = a * 3, B = b * 3, C = c * 3, ux = v[B] - v[A], uy = v[B + 1] - v[A + 1], uz = v[B + 2] - v[A + 2], wx = v[C] - v[A], wy = v[C + 1] - v[A + 1], wz = v[C + 2] - v[A + 2];
-      var cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
-      if (cx * cx + cy * cy + cz * cz < 1e-18) return;
-      if (cx * nx + cy * ny + cz * nz >= 0) f.push(a, b, c); else f.push(a, c, b);
-    }
-    function quadH(xa, za, xb, zb, y, up) { var a = V(xa, y, za), b = V(xb, y, za), c = V(xb, y, zb), d = V(xa, y, zb), s = up ? 1 : -1; tri(a, b, c, 0, s, 0); tri(a, c, d, 0, s, 0); }
-    function parede(ax, az, bx, bz, nx, nz) { var a = V(ax, yb, az), b = V(bx, yb, bz), c = V(bx, yt, bz), d = V(ax, yt, az); tri(a, b, c, nx, 0, nz); tri(a, c, d, nx, 0, nz); }
-    /* quadros: bbox do furo + folga, recortados pela placa e uns pelos outros */
-    var Q = furos.map(function (h) {
-      var xs = h.pts.map(function (p) { return p[0]; }), zs = h.pts.map(function (p) { return p[1]; });
-      return { h: h, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) };
-    });
-    Q.forEach(function (q) { var m = 0.006; q.x0 = Math.max(x0, q.x0 - m); q.x1 = Math.min(x1, q.x1 + m); q.z0 = Math.max(z0, q.z0 - m); q.z1 = Math.min(z1, q.z1 + m); });
-    for (var i = 0; i < Q.length; i++) for (var j = i + 1; j < Q.length; j++) {   /* dois quadros não se cruzam: corta no meio do vão */
-      var a = Q[i], b = Q[j];
-      if (a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1) {
-        var gx = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), gz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
-        if (gz <= gx) { if (a.z0 < b.z0) { var mz = (a.h.zmax + b.h.zmin) / 2; a.z1 = Math.min(a.z1, mz); b.z0 = Math.max(b.z0, mz); } else { var mz2 = (b.h.zmax + a.h.zmin) / 2; b.z1 = Math.min(b.z1, mz2); a.z0 = Math.max(a.z0, mz2); } }
-        else { if (a.x0 < b.x0) { var mx = (a.h.xmax + b.h.xmin) / 2; a.x1 = Math.min(a.x1, mx); b.x0 = Math.max(b.x0, mx); } else { var mx2 = (b.h.xmax + a.h.xmin) / 2; b.x1 = Math.min(b.x1, mx2); a.x0 = Math.max(a.x0, mx2); } }
-      }
-    }
-    var R = Q.map(function (q) { return { x0: q.x0, x1: q.x1, z0: q.z0, z1: q.z1 }; }).concat(arr(entalhes).map(function (t) { return { x0: t.x0, x1: t.x1, z0: t.z0, z1: z1, vazio: true }; }));
-    var xs = [x0, x1], zs = [z0, z1];
-    R.forEach(function (r) { xs.push(r.x0, r.x1); zs.push(r.z0, r.z1); });
-    function uniq(a) { a.sort(function (p, q) { return p - q; }); var o = []; a.forEach(function (x) { if (!o.length || x - o[o.length - 1] > 1e-6) o.push(x); }); return o; }
-    xs = uniq(xs); zs = uniq(zs);
-    for (var ix = 0; ix + 1 < xs.length; ix++) for (var iz = 0; iz + 1 < zs.length; iz++) {
-      var cx = (xs[ix] + xs[ix + 1]) / 2, cz = (zs[iz] + zs[iz + 1]) / 2;
-      if (R.some(function (r) { return cx > r.x0 && cx < r.x1 && cz > r.z0 && cz < r.z1; })) continue;
-      quadH(xs[ix], zs[iz], xs[ix + 1], zs[iz + 1], yt, true); quadH(xs[ix], zs[iz], xs[ix + 1], zs[iz + 1], yb, false);
-    }
-    /* anel de cada quadro: raios do centro do furo pelos ângulos dos vértices do furo + os 4 cantos do quadro */
-    Q.forEach(function (q) {
-      var h = q.h, c = h.c, angs = [];
-      h.pts.forEach(function (p) { angs.push(Math.atan2(p[1] - c[1], p[0] - c[0])); });
-      [[q.x0, q.z0], [q.x1, q.z0], [q.x1, q.z1], [q.x0, q.z1]].forEach(function (p) { angs.push(Math.atan2(p[1] - c[1], p[0] - c[0])); });
-      angs = uniq(angs.map(function (a) { return a < 0 ? a + TAU : a; }));
-      function raioCont(a) {   /* ponto do contorno do furo na direção a */
-        var dx = Math.cos(a), dz = Math.sin(a), best = null;
-        for (var k = 0; k < h.pts.length; k++) {
-          var p = h.pts[k], s = h.pts[(k + 1) % h.pts.length], ex = s[0] - p[0], ez = s[1] - p[1], den = dx * ez - dz * ex;
-          if (Math.abs(den) < 1e-12) continue;
-          var t = ((p[0] - c[0]) * ez - (p[1] - c[1]) * ex) / den, u = ((p[0] - c[0]) * dz - (p[1] - c[1]) * dx) / den;
-          if (t > 0 && u >= -1e-9 && u <= 1 + 1e-9 && (best == null || t < best)) best = t;
-        }
-        return [c[0] + dx * best, c[1] + dz * best];
-      }
-      function raioQuadro(a) {
-        var dx = Math.cos(a), dz = Math.sin(a), t = Infinity;
-        if (dx > 1e-12) t = Math.min(t, (q.x1 - c[0]) / dx); if (dx < -1e-12) t = Math.min(t, (q.x0 - c[0]) / dx);
-        if (dz > 1e-12) t = Math.min(t, (q.z1 - c[1]) / dz); if (dz < -1e-12) t = Math.min(t, (q.z0 - c[1]) / dz);
-        return [c[0] + dx * t, c[1] + dz * t];
-      }
-      var inn = angs.map(raioCont), out = angs.map(raioQuadro), n = angs.length;
-      [[yt, 1], [yb, -1]].forEach(function (Y) {
-        for (var k = 0; k < n; k++) {
-          var k2 = (k + 1) % n, a = V(inn[k][0], Y[0], inn[k][1]), b = V(out[k][0], Y[0], out[k][1]), cc = V(out[k2][0], Y[0], out[k2][1]), d = V(inn[k2][0], Y[0], inn[k2][1]);
-          tri(a, b, cc, 0, Y[1], 0); tri(a, cc, d, 0, Y[1], 0);
-        }
-      });
-      /* parede do furo (normal para DENTRO do furo) — pelo contorno original */
-      for (var k3 = 0; k3 < h.pts.length; k3++) {
-        var p0 = h.pts[k3], p1 = h.pts[(k3 + 1) % h.pts.length], mx3 = (p0[0] + p1[0]) / 2 - c[0], mz3 = (p0[1] + p1[1]) / 2 - c[1];
-        parede(p0[0], p0[1], p1[0], p1[1], -mx3, -mz3);
-      }
-    });
-    /* contorno de fora (com os entalhes da frente), normal para fora */
-    var ent = arr(entalhes).slice().sort(function (a, b) { return a.x0 - b.x0; });
-    parede(x0, z0, x1, z0, 0, -1); parede(x1, z0, x1, z1, 1, 0); parede(x0, z1, x0, z0, -1, 0);
-    var xa = x1;
-    for (var t = ent.length - 1; t >= 0; t--) { var en = ent[t]; parede(xa, z1, en.x1, z1, 0, 1); parede(en.x1, z1, en.x1, en.z0, -1, 0); parede(en.x1, en.z0, en.x0, en.z0, 0, 1); parede(en.x0, en.z0, en.x0, z1, 1, 0); xa = en.x0; }
-    parede(xa, z1, x0, z1, 0, 1);
-    return { v: v, f: f };
-  }
-  /* cuba de inox (bojo de parede fina, aba em cima): loft fechado — o mesmo jeito da pia do js/hidlouca.js */
-  function bojoInox(ext, rec, Hb, aba, k) {
-    var F = HL()._f, m = F.Malha(), R = function (y, hx, hz, r) { return F.anelRR(y, 0, 0, hx, hz, r, k); };
-    var hx = ext.L / 2, hz = ext.P / 2, bx = Math.max(0.05, (rec ? rec.L : ext.L - 0.02) / 2 - 0.004), bz = Math.max(0.05, (rec ? rec.P : ext.P - 0.02) / 2 - 0.004), rc = Math.min(0.03, bx * 0.3), e = 0.0012, ab = aba ? 0.0015 : 0;
-    var an = [];
-    if (aba) an.push(R(ab, hx, hz, 0.01), R(ab, bx + 0.006, bz + 0.006, rc + 0.006));
-    an.push(R(0, bx, bz, rc), R(-Hb * 0.5, bx - 0.004, bz - 0.004, rc), R(-Hb + 0.02, bx - 0.008, bz - 0.008, rc), R(-Hb, bx - 0.03, bz - 0.03, Math.max(0.005, rc - 0.02)),
-      R(-Hb - e, bx - 0.03, bz - 0.03, Math.max(0.005, rc - 0.02)), R(-Hb + 0.02 - e, bx - 0.008 + e, bz - 0.008 + e, rc), R(-e, bx + e, bz + e, rc));
-    if (aba) an.push(R(-e, hx, hz, 0.01));
-    F.loft(m, an, { fechado: true });
-    return m;
-  }
-  /* cuba esculpida: rebaixo na pedra com o fundo em rampa (caimento para o fundo) e o canal de escoamento atrás */
-  function esculpida(rec, Hb, e) {
-    var F = HL()._f, m = F.Malha(), hx = rec.L / 2, hz = rec.P / 2, k = 1;
-    var R = function (y, x, z, w, d) { return F.anelRR(y, x, z, w, d, 0.004, k); };
-    /* frente rasa (Hb·0,35) e fundo fundo (Hb): seções em planta não fazem rampa — a rampa é uma placa inclinada */
-    F.loft(m, [R(0, 0, 0, hx, hz), R(-Hb, 0, 0, hx, hz), R(-Hb - e, 0, 0, hx + e, hz + e), R(0, 0, 0, hx + e, hz + e)], { fechado: true });
-    /* rampa: do lábio da frente (−0,35 Hb) até o canal atrás (−0,9 Hb), 10 mm acima do fundo do canal */
-    var rp = F.Malha(), z0 = hz, z1 = -hz + 0.04, y0 = -Hb * 0.35, y1 = -Hb * 0.9, t = e;
-    var P8 = [[-hx, y0, z0], [hx, y0, z0], [hx, y1, z1], [-hx, y1, z1]];
-    var vv = []; P8.forEach(function (p) { vv.push(p[0], p[1], p[2]); }); P8.forEach(function (p) { vv.push(p[0], p[1] - t, p[2]); });
-    rp.v = vv; rp.f = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
-    return { cuba: m, rampa: rp };
-  }
-  /* torneira (corpo + bica + alavanca), na base (x, y, z) do tampo; parede: sai da parede (z = 0) na altura do ponto */
-  function malhaTorneira(t, base, mesa, k) {
-    var F = HL()._f, m = F.Malha(), n = 14;
-    var alt = num(t && t.altura, mesa ? 160 : 0) / 1000 || 0.16, alc = num(t && t.alcance, 0) / 1000 || (mesa ? 0.12 : 0.2), x = base[0], y = base[1], z = base[2];
-    if (mesa) {
-      var rb = 0.025, rc = 0.018, hc = Math.max(0.06, alt * 0.55);
-      F.torno(m, [[rb, 0], [rb, 0.006], [rc * 1.05, 0.014], [rc, hc], [rc * 0.9, hc + 0.01], [0, hc + 0.012]], n, { c: [x, y, z] });
-      var yb = Math.max(hc, alt - 0.012);
-      F.tubo(m, [[x, y + hc * 0.8, z], [x, y + yb, z + 0.004], [x, y + yb, z + alc], [x, y + yb - 0.04, z + alc]], 0.011, 12, { rc: Math.min(0.05, alc * 0.35), arco: 4, fim: true });
-      F.tubo(m, [[x, y + hc + 0.006, z - 0.004], [x, y + hc + 0.028, z - 0.06]], 0.0055, 8, { rc: 0 });
-    } else {
-      F.torno(m, [[0.028, 0], [0.028, 0.008], [0.016, 0.012], [0.016, 0.06], [0, 0.062]], n, { c: [x, y, z], eixo: [0, 0, 1] });
-      F.tubo(m, [[x, y, z + 0.05], [x, y, z + alc], [x, y - 0.05, z + alc]], 0.011, 12, { rc: 0.03, arco: 4, fim: true });
-      F.tubo(m, [[x, y + 0.02, z + 0.04], [x, y + 0.07, z + 0.06]], 0.0055, 8, { rc: 0 });
-    }
-    return m;
-  }
-  var MAT_METAL = { cromado: "Metal cromado", preto_fosco: "metal preto", gold: "latão", rose_gold: "Metal rose gold", inox_escovado: "Inox escovado" };
-  function materialPedra(def) { return def.pedra.nome + (def.superficie !== "Polido" ? " — " + def.superficie.toLowerCase() : ""); }
-  /* registra os materiais das pedras e dos metais no catálogo de acabamento visual (cor + textura da biblioteca) */
-  var _reg = {};
-  function registrarMateriais(def) {
-    var A = global.BimAcabVis; if (!A || !A.registrar) return;
-    var nome = materialPedra(def); if (_reg[nome]) return; _reg[nome] = 1;
-    var rd = def.pedra.render || {}, rug = num(rd.rug, 0.2) + (def.superficie === "Levigado" ? 0.45 : (def.superficie === "Escovado" ? 0.35 : 0));
-    A.registrar([{ id: "marm-" + norm(nome).replace(/[^a-z0-9]+/g, "-"), rotulo: nome, grupo: "pedra", cor: rd.cor || "#cccccc", slug: rd.slug || "", rug: Math.min(0.95, rug), met: 0 },
-      { id: "marm-metal-rose-gold", rotulo: "Metal rose gold", grupo: "metal", cor: "#c9907a", slug: "", rug: 0.25, met: 0.9 },
-      { id: "marm-inox-escovado", rotulo: "Inox escovado", grupo: "metal", cor: "#c4c8cc", slug: "", rug: 0.38, met: 0.85 }]);
-  }
-  function malha(def, c) {
-    var L = def.L, P = def.P, H = def.H, e = def.e, mat = materialPedra(def), x0 = -L / 2, x1 = L / 2;
-    registrarMateriais(def);
-    /* TAMPO: furos e entalhes */
-    var furos = [], entalhes = [];
-    def.cubas.forEach(function (cb) {
-      if (cb.instalacao === "apoio") return;   /* o furo da válvula entra na lista de furos */
-      if (cb.instalacao === "semi_encaixe") { entalhes.push({ x0: cb.xc - cb.rec.L / 2, x1: cb.xc + cb.rec.L / 2, z0: P - cb.rec.P }); return; }
-      var pts = contorno(cb.rec).map(function (p) { return [cb.xc + p[0], cb.zc + p[1]]; });
-      furos.push(fur(pts, [cb.xc, cb.zc]));
-    });
-    def.furos.forEach(function (fu) { var pts = contorno({ forma: "redondo", L: fu.d, P: fu.d }, 20).map(function (p) { return [fu.x + p[0], fu.z + p[1]]; }); furos.push(fur(pts, [fu.x, fu.z])); });
-    function fur(pts, cc) { var xs = pts.map(function (p) { return p[0]; }), zs = pts.map(function (p) { return p[1]; }); return { pts: pts, c: cc, xmin: Math.min.apply(null, xs), xmax: Math.max.apply(null, xs), zmin: Math.min.apply(null, zs), zmax: Math.max.apply(null, zs) }; }
-    var pl = placaFurada(x0, x1, 0, P, H - e, H, furos, entalhes);
-    c._add(mat, pl.v, pl.f, {});
-    /* SAIA (meia-esquadria: a peça vai do topo do tampo ao pé da saia; aqui o tampo já ocupa a espessura) */
-    var s = def.saia;
-    if (s.h > 0) {
-      var segs = [[x0, x1]];
-      entalhes.forEach(function (en) { var n2 = []; segs.forEach(function (sg) { if (en.x1 <= sg[0] || en.x0 >= sg[1]) n2.push(sg); else { if (en.x0 > sg[0]) n2.push([sg[0], en.x0]); if (en.x1 < sg[1]) n2.push([en.x1, sg[1]]); } }); segs = n2; });
-      segs.forEach(function (sg) { if (sg[1] - sg[0] > 0.005) c.caixa(mat, (sg[0] + sg[1]) / 2, H - s.h, P - e / 2, sg[1] - sg[0], s.h - e, e); });
-      if (s.lados.esq) c.caixa(mat, x0 + e / 2, H - s.h, P / 2, e, s.h - e, P - 2 * e);
-      if (s.lados.dir) c.caixa(mat, x1 - e / 2, H - s.h, P / 2, e, s.h - e, P - 2 * e);
-    }
-    /* RODABANCA */
-    var rb = def.rodabanca;
-    if (rb.h > 0) {
-      if (rb.lados.fundo) c.caixa(mat, 0, H, e / 2, L, rb.h, e);
-      var z0r = rb.lados.fundo ? e : 0, pr = P - z0r;
-      if (rb.lados.esq) c.caixa(mat, x0 + e / 2, H, z0r + pr / 2, e, rb.h, pr);
-      if (rb.lados.dir) c.caixa(mat, x1 - e / 2, H, z0r + pr / 2, e, rb.h, pr);
-    }
-    /* APOIO */
-    var yBase = H - e - (s.h > 0 ? s.h - e : 0);
-    if (def.apoio === "Mão-francesa") {
-      var nM = maosFrancesas(L), aba = Math.min(0.4, P * 0.7);
-      for (var i = 0; i < nM; i++) {
-        var xm = x0 + 0.1 + (L - 0.2) * (nM === 1 ? 0.5 : i / (nM - 1));
-        c.caixa("Branco", xm, H - e - 0.004, aba / 2, 0.025, 0.004, aba); c.caixa("Branco", xm, H - e - aba, 0.002, 0.025, aba, 0.004);
-        c.caixa("Branco", xm, H - e - aba * 0.5 - 0.01, aba * 0.5 * 0.7, 0.02, 0.004, aba * 0.95, { rotX: -45 });   /* a diagonal do suporte */
-      }
-    } else if (def.apoio === "Gabinete") {
-      var hg = Math.max(0.3, yBase - 0.15);
-      c.caixa("laca branca", 0, 0.15, P / 2 - 0.02, L - 0.02, hg, P - 0.06); c.caixa("metal preto", 0, 0.15 - 0.008, P / 2 - 0.05, L - 0.06, 0.008, P - 0.12);
-      var nmod = Math.max(1, Math.round(L / 0.5)), wm = (L - 0.02) / nmod;
-      for (var g = 1; g < nmod; g++) c.caixa("metal preto", -L / 2 + 0.01 + wm * g, 0.16, P - 0.05 + 0.001, 0.003, hg - 0.02, 0.002);
-    } else {
-      [x0 + 0.05, x1 - 0.05].forEach(function (xa) { c.caixa("Pintura branca", xa, 0, P / 2, 0.1, yBase, P); });
-    }
-    /* CUBAS, TORNEIRAS, VÁLVULA, SIFÃO E FLEXÍVEIS (todos terminam nos conectores) */
-    var G = HL(), F = G && G._f, k = 3;
-    def.cubas.forEach(function (cb) {
-      var ext = cb.ext, inst = cb.instalacao, louca = !cb.inox, yFundo;
-      if (!F) return;
-      if (inst === "esculpida") {
-        var es = esculpida(cb.rec, Math.max(0.08, ext.H), e);
-        c._add(mat, es.cuba.v, es.cuba.f, { x: cb.xc, y: H, z: cb.zc }); c._add(mat, es.rampa.v, es.rampa.f, { x: cb.xc, y: H, z: cb.zc });
-        yFundo = H - Math.max(0.08, ext.H);
-      } else if (louca) {
-        var modelo = inst === "apoio" ? 0 : 1, r = G.gerar("cuba", { W: ext.L, P: ext.P, Hc: ext.H, Ea: Math.max(0.1, cb.Ea), modelo: modelo, ret: /retang|quadrad/.test(norm(cb.cat.formato)) ? 1 : 0, metais: 0 }, { nivel: 0 });
-        var yC = inst === "undermount" ? H - e - 0.009 : (inst === "apoio" ? H : H);
-        if (r.ok) r.partes.forEach(function (p) { c._add(p.material === "@" ? "Louça branca" : p.material, p.v, p.f, { x: cb.xc, y: yC, z: cb.zc }); });
-        yFundo = inst === "apoio" ? H + 0.01 : yC - ext.H + 0.012;
-      } else {
-        var aba = inst === "sobrepor" || inst === "embutir" || inst === "tanque";
-        var bm = bojoInox(ext, inst === "undermount" ? null : cb.rec, ext.H, aba, k);
-        c._add("Inox", bm.v, bm.f, { x: cb.xc, y: inst === "undermount" ? H - e - 0.002 : H, z: cb.zc });
-        yFundo = (inst === "undermount" ? H - e - 0.002 : H) - ext.H;
-      }
-      if (!def.metais3d) return;
-      var metal = MAT_METAL[(cb.torneira && cb.torneira.acabamento) || "cromado"] || "Metal cromado", mt = F.Malha(), n = 12;
-      /* válvula no fundo (no centro da cuba) e o tubo até o sifão; o sifão termina NO conector de esgoto (parede, z = 0) */
-      var yE = H - cb.Ea, xv = cb.xc, zv = cb.zc, rv = cb.inox ? 0.045 : 0.021;
-      F.torno(mt, [[rv * 0.3, 0.004], [rv, 0.002], [rv * 1.05, 0], [rv * 0.98, -0.004], [rv * 0.6, -0.006]], n, { c: [xv, yFundo + 0.003, zv] });
-      var ySif = Math.min(yFundo - 0.06, yE + 0.08);
-      F.tubo(mt, [[xv, yFundo - 0.004, zv], [xv, ySif, zv]], 0.016, n, { rc: 0 });
-      F.torno(mt, [[0.02, 0], [0.033, 0.006], [0.034, 0.03], [0.034, 0.1], [0.03, 0.11], [0.018, 0.12], [0, 0.121]], n, { c: [xv, ySif - 0.12, zv] });
-      F.tubo(mt, [[xv, yE + 0.0, zv - 0.02], [xv, yE, Math.max(0.03, zv - 0.06)], [xv, yE, 0.0]], 0.016, n, { rc: 0.02, arco: 3 });
-      c._add(metal === "Metal cromado" ? "Metal cromado" : metal, mt.v, mt.f, {});
-      /* torneira */
-      var tn = cb.torneira;
-      if (tn) {
-        var mesa = tn.instalacao === "mesa", ft = cb.furosTorneira[cb.furosTorneira.length > 1 ? 1 : 0];
-        var base = mesa ? (ft ? [ft.x, H, ft.z] : [cb.xc, inst === "apoio" ? H : H, cb.zc - cb.rec.P / 2 - 0.03]) : [cb.xc, cb.yAgua, 0];
-        var tm = malhaTorneira(tn, base, mesa, k);
-        c._add(metal, tm.v, tm.f, {});
-        /* flexíveis: do pé da torneira (embaixo do tampo) até os pontos de água da parede */
-        if (mesa) {
-          var fl = F.Malha();
-          def.conectores.filter(function (k2) { return (k2.id === "af" + cb.suf || k2.id === "aq" + cb.suf); }).forEach(function (k2) {
-            var yI = H - e - 0.02;
-            F.tubo(fl, [[base[0], yI, base[2]], [base[0], yI - 0.06, base[2]], [k2.x, k2.y + 0.03, Math.max(0.03, base[2] * 0.5)], [k2.x, k2.y, 0.03], [k2.x, k2.y, 0]], 0.0045, 8, { rc: 0.03, arco: 3 });
-          });
-          if (fl.f.length) c._add("Inox escovado", fl.v, fl.f, {});
-        }
-      }
-    });
-    return c;
-  }
-
-  /* ============================================================ A FAMÍLIA */
-  function completar(fam, tipo, inst, saida) {
-    var M = Mob();
-    if (!M) { saida.ok = false; saida.erros = (saida.erros || []).concat(["o gerador de geometria (js/mobgeo.js) não carregou"]); return saida; }
-    var v = saida.valores || {}, def;
-    try { def = montar(v, { ambiente: fam.ambiente }); } catch (e) { saida.ok = false; saida.erros = (saida.erros || []).concat(["bancada: " + e.message]); return saida; }
-    var c = M.cena();
-    try { malha(def, c); } catch (e2) { saida.ok = false; saida.erros = (saida.erros || []).concat(["bancada (3D): " + e2.message]); return saida; }
-    saida.solidos = c.solidos("marm:");
-    saida.caixa = c.env ? { x0: c.env.x0, y0: c.env.y0, z0: Math.max(0, c.env.z0), x1: c.env.x1, y1: c.env.y1, z1: c.env.z1 } : null;
-    /* a face de trás é a parede: os pontos de ligação ficam nela (biminst.conectoresDe → ponto de parede) */
-    if (saida.caixa) saida.caixa.z0 = 0;
-    saida.conectores = def.conectores.map(function (k) { var o = { id: k.id, nome: k.nome, sistema: k.sistema, dn: k.dn, x: k.x, y: k.y, z: k.z }; if (k.torneira) { o.vazao_L_min = k.vazao_L_min; o.pressaoMin_kPa = k.pressaoMin_kPa; o.pressaoMax_kPa = k.pressaoMax_kPa; o.torneira = k.torneira; } return o; });
-    var q = quantitativo(def);
-    saida.quantitativo = { unidade: "m2", quantidade: q.m2, codigo: "", codigoOrigem: "", fonte: "", descricao: "Bancada em " + def.pedra.nome + " (marmoraria: ver orçamento da bancada)" };
-    saida.marmoraria = { def: resumo(def), quantitativo: q };
-    saida.avisosFamilia = def.avisos.concat(def.pendencias).concat(def.escolhas.map(function (x) { return x.texto; }));
-    /* FRENTE H7: o que falta escolher (a torneira da cuba "Sem torneira") — o auditor do hidro mostra com o Corrigir */
-    saida.escolhas = def.escolhas.slice();
-    return saida;
-  }
-  /* o que a prancha e o orçamento precisam, sem os objetos do catálogo inteiros */
-  function resumo(def) {
-    return { ambiente: def.ambiente, L: def.L, P: def.P, H: def.H, e: def.e, pedra: def.pedra.nome, superficie: def.superficie, borda: def.borda, saia: def.saia, rodabanca: def.rodabanca, apoio: def.apoio,
-      cubas: def.cubas.map(function (c) { return { rotulo: c.rotulo, instalacao: c.instalacao, recorte: { forma: c.rec.forma, L: mm(c.rec.L), P: mm(c.rec.P), raio: mm(c.rec.raio), fonte: c.rec.fonte }, xL: mm(c.xL), zFrente: mm(c.zFrente), torneira: c.torneira ? rotuloTorneira(c.torneira) : "" }; }),
-      furos: def.furos.map(function (f) { return { tipo: f.tipo, d: mm(f.d), xL: mm(f.xL), zFrente: mm(f.zFrente) }; }), pecas: def.pecas, avisos: def.avisos, pendencias: def.pendencias };
-  }
-
-  function P(nome, tipoDado, valor, grupo, descricao, escopo, opcoes) {
-    var o = { nome: nome, tipoDado: tipoDado, escopo: escopo || "instancia", valor: valor, grupo: grupo };
-    if (descricao) o.descricao = descricao; if (opcoes) o.opcoes = opcoes;
-    return o;
-  }
-  function familia(amb) {
-    var cs = cubasDe(amb), ts = torneirasDe(amb), pedras = todasPedras().map(function (p) { return p.nome; });
-    var rc = cs.map(rotuloCuba), rt = ["Sem torneira"].concat(ts.map(rotuloTorneira));
-    /* a cuba que nasce: com GABARITO do fabricante, uma cuba só, do tipo mais usado no ambiente */
-    var comGab = function (c) { return c.recorte && (c.recorteFonte === "fabricante" || c.recorteFonte === "loja") && (c.n_cubas || 1) === 1; };
-    var cub0 = cs.filter(function (c) { return comGab(c) && (amb === "cozinha" ? c.instalacao === "embutir" : c.instalacao === "embutir" || c.instalacao === "sobrepor"); })[0] ||
-      cs.filter(function (c) { return comGab(c) && c.instalacao !== "tanque"; })[0] || cs[0];
-    var tor0 = ts.filter(function (t) { return t.instalacao === "mesa"; })[0] || ts[0];
-    var ped0 = pedras.filter(function (n) { return amb === "cozinha" ? /preto s[aã]o gabriel/i.test(n) : /branco|dallas|siena/i.test(n); })[0] || pedras[0] || "";
-    var Hp = amb === "cozinha" ? REGRA.alturaCozinha : REGRA.alturaBanho, Lp = amb === "cozinha" ? 1.6 : 1.2, Pp = amb === "cozinha" ? 0.6 : 0.55;
-    var nome = amb === "cozinha" ? "Bancada de cozinha em pedra com cuba e torneira" : "Bancada de banheiro em pedra com cuba e torneira";
-    return {
-      id: "ra-marm-bancada-" + (amb === "cozinha" ? "cozinha" : "banho"), nome: nome, categoria: amb === "cozinha" ? "cozinha" : "banho", hospedagem: "livre", geometria: "marmoraria", ambiente: amb, disciplina: "mobiliario", previa: "modelador",
-      descricao: "Conjunto da marmoraria: tampo de pedra recortado de verdade (sobrepor → furo pelo gabarito; por baixo → corte com borda polida; esculpida → rebaixo com caimento), saia, rodabanca, apoio, cuba do catálogo, torneira (furo de mesa pela ficha; de parede sem furo) e os pontos de água e esgoto de cada cuba na parede. Troque a pedra, a cuba e a torneira nas Propriedades. Origem: no piso, no meio do comprimento, com o fundo na parede (Z = 0).",
-      parametros: [
-        P("Comprimento", "comprimento", Lp, "Dimensões", "Comprimento total da pedra"), P("Profundidade", "comprimento", Pp, "Dimensões", "Da parede à frente da pedra"),
-        P("Altura", "comprimento", Hp, "Dimensões", "Do piso ao topo do tampo (Deca p.116: 850 a 900 mm; PNE 780 a 800 mm)"),
-        P("Espessura", "comprimento", 0.02, "Pedra", "Espessura da chapa: 0,02 ou 0,03 m", "instancia", ["0,02", "0,03"]),
-        P("Pedra", "texto", ped0, "Pedra", "Tipo de pedra (nome comercial, com fonte no catálogo)", "instancia", pedras),
-        P("Acabamento_superficie", "texto", "Polido", "Pedra", "Polido, levigado ou escovado", "instancia", SUPERFICIES),
-        P("Borda", "texto", "Reta", "Pedra", "Acabamento da borda aparente", "instancia", BORDAS),
-        P("Saia_altura", "comprimento", amb === "cozinha" ? 0.04 : 0.10, "Saia e rodabanca", "Altura aparente da frente (0 = sem saia); peça em meia-esquadria"),
-        P("Saia_lados", "texto", "Frente", "Saia e rodabanca", "", "instancia", SAIA_LADOS),
-        P("Rodabanca_altura", "comprimento", 0.10, "Saia e rodabanca", "Altura do frontão sobre o tampo (0 = sem)"),
-        P("Rodabanca_lados", "texto", "Fundo", "Saia e rodabanca", "", "instancia", RB_LADOS),
-        P("Apoio", "texto", amb === "cozinha" ? "Gabinete" : "Mão-francesa", "Construção", "", "instancia", APOIOS),
-        P("Cubas", "inteiro", 1, "Cuba", "0, 1 ou 2 cubas"),
-        P("Cuba", "texto", cub0 ? rotuloCuba(cub0) : "", "Cuba", "Fabricante — instalação e medida (o recorte segue o gabarito do fabricante)", "instancia", rc),
-        P("Posicao_cuba", "comprimento", 0, "Cuba", "Da ponta ESQUERDA ao eixo da cuba (0 = automática: centrada)"),
-        P("Recuo_cuba", "comprimento", 0, "Cuba", "Da borda frontal da pedra à frente do recorte (0 = automático)"),
-        P("Cuba_2", "texto", cub0 ? rotuloCuba(cub0) : "", "Cuba", "Segunda cuba (com Cubas = 2)", "instancia", rc),
-        P("Posicao_cuba_2", "comprimento", 0, "Cuba", "Da ponta esquerda ao eixo da 2ª cuba (0 = automática: a 3/4)"),
-        P("Torneira", "texto", tor0 ? rotuloTorneira(tor0) : "Sem torneira", "Torneira", "Mesa (furo pela ficha) ou parede (sem furo; o ponto vai para a parede)", "instancia", rt),
-        P("Torneira_2", "texto", tor0 ? rotuloTorneira(tor0) : "Sem torneira", "Torneira", "Torneira da 2ª cuba", "instancia", rt),
-        P("Padrao_metais", "texto", "Médio", "Torneira", "Padrão dos metais (econômico, médio, alto): com a cuba \"Sem torneira\", o orçamento leva a torneira provisória deste padrão — o maior preço público dele", "instancia", PADROES_METAIS),
-        P("Metais_3D", "simnao", true, "Construção", "Desenhar válvula, sifão e flexíveis no 3D")
-      ],
-      tipos: amb === "cozinha"
-        ? [{ id: "c160", nome: "1,60 m — 1 cuba", valores: {} }, { id: "c200", nome: "2,00 m — 1 cuba", valores: { Comprimento: 2.0 } }, { id: "c240", nome: "2,40 m — 2 cubas", valores: { Comprimento: 2.4, Cubas: 2 } }]
-        : [{ id: "b80", nome: "0,80 m — 1 cuba", valores: { Comprimento: 0.8 } }, { id: "b120", nome: "1,20 m — 1 cuba", valores: {} }, { id: "b160", nome: "1,60 m — 2 cubas", valores: { Comprimento: 1.6, Cubas: 2 } }],
-      quantitativo: { unidade: "m2", quantidade: "1", codigo: "", fonte: "", descricao: nome }
-    };
-  }
-  var LISTA = null;
-  function lista() { if (!LISTA) LISTA = [familia("banho"), familia("cozinha")]; return clone(LISTA); }
-  function registrar() { var RA = global.FamiliasRA || dep("FamiliasRA", "familiasra.js"); if (RA && RA.registrar) RA.registrar(lista()); }
-  function ehMarmoraria(famId) { return /^ra-marm-/.test(txt(famId)); }
-  /* a bancada resolvida de uma instância do modelo (prancha, orçamento) */
-  function deInstancia(fam, inst, tipoId) {
-    var F = global.Familia || dep("Familia", "familia.js"); if (!F) return null;
-    var av = F.avaliar(fam, tipoId, inst || {}); if (!av || !av.valores) return null;
-    return montar(av.valores, { ambiente: fam.ambiente });
-  }
-
-  var Marmoraria = {
-    REGRA: REGRA, DES: DES, BORDAS: BORDAS, SUPERFICIES: SUPERFICIES, APOIOS: APOIOS, FONTE_DECA: FONTE_DECA, FONTE_TIGRE: FONTE_TIGRE,
-    dados: D, cuba: cuba, torneira: torneira, pedra: pedra, pedrasExtras: pedrasExtras, cubasDe: cubasDe, torneirasDe: torneirasDe, rotuloCuba: rotuloCuba, rotuloTorneira: rotuloTorneira,
-    alternativasCuba: alternativasCuba, alternativasTorneira: alternativasTorneira,
-    recorteDe: recorteDe, contorno: contorno, montar: montar, quantitativo: quantitativo, orcamento: orcamento, itensQuantitativo: itensQuantitativo, orcamentoTabela: orcamentoTabela, planoChapa: planoChapa, chapaDe: chapaDe, maosFrancesas: maosFrancesas,
-    malha: malha, placaFurada: placaFurada, completar: completar, familia: familia, lista: lista, registrar: registrar, ehMarmoraria: ehMarmoraria, deInstancia: deInstancia, resumo: resumo,
-    materialPedra: materialPedra, entreMesa: entreMesa, torneiraDoPadrao: torneiraDoPadrao, padraoDe: padraoDe, _limpar: function () { _rotC = _rotT = null; LISTA = null; }
-  };
-  global.Marmoraria = Marmoraria;
-  registrar();
-  if (typeof module !== "undefined" && module.exports) module.exports = Marmoraria;
+/*RA:2558cc12df1bed527c8cebf399f07a6a:a0038fd256fe5f644dd6ae64a8f890b1*/
+(function (a) {
+"use strict";
+function b(Ga, Ha) {
+if (a[Ga]) return a[Ga];
+if (typeof require === "function") { try { return require("./" + Ha); } catch (Ia) { return null; } }
+return null;
+}
+function c() { return b("MarmorariaDados", "marmorariadados.js") || { cubas: [], torneiras: [], pedras: [], chapas: [], precosMarmoraria: [], sinapi: {}, acessorios: [] }; }
+function d() { return b("Mob", "mobgeo.js"); }
+function e() { return b("HidLouca", "hidlouca.js"); }
+function f() { return b("Marcenaria", "marcenaria.js"); }
+function g(Ga) { return Array.isArray(Ga) ? Ga : []; }
+function h(Ga) { return Ga == null ? "" : String(Ga); }
+function i(Ga, Ha) { var Ia = typeof Ga === "number" ? Ga : parseFloat(h(Ga).replace(",", ".")); return isFinite(Ia) ? Ia : Ha; }
+function j(Ga) { return Math.round(Ga * 10) / 10; }
+function k(Ga) { return Math.round(Ga * 100) / 100; }
+function l(Ga) { return Math.round(Ga * 10000) / 10000; }
+function m(Ga) { return Math.round(Ga * 1000); }
+function n(Ga) { Ga = h(Ga).toLowerCase(); return Ga.normalize ? Ga.normalize("NFD").replace(/[̀-ͯ]/g, "") : Ga; }
+function o(Ga) { return JSON.parse(JSON.stringify(Ga)); }
+var p = Math.PI * 2;
+var q = "Deca — Linha de Produtos (AECweb), p.115-116 (sugestão de medidas de instalação de cubas)";
+var r = "Tigre — Manual Técnico Instalações Hidráulicas Prediais 2025, p.40 (alturas dos pontos)";
+var s = {
+aguaAbaixoTampo: 0.22,
+entrePontosAgua: 0.20,
+metalParedeAcimaTampo: 0.22,
+piaParede: 1.10,
+esgoto: { sobrepor: 0.46, embutir: 0.35, undermount: 0.35, semi_encaixe: 0.345, apoio: 0.35, esculpida: 0.35 },
+esgotoAbaixoFundo: 0.06,
+alturaBanho: 0.85, alturaCozinha: 0.90,
+afastAguaEsgoto: 0.10,
+dnAguaCuba: 20,
+dnEsgotoCuba: { cozinha: 50, banheiro: 40 }
+};
+function t(Ga) {
+var Ha = b("HidRota", "./hidrota.js"), Ia = b("HidNormas", "./hidnormas.js"), Ja = Ga === "cozinha" ? "pia_cozinha" : "lavatorio";
+var Ka = Ha && Ha.GEO && isFinite(Ha.GEO.afastamento) ? Ha.GEO.afastamento : s.afastAguaEsgoto, La = s.dnAguaCuba, Ma = s.dnEsgotoCuba[Ga === "cozinha" ? "cozinha" : "banheiro"];
+try { if (Ia && Ia.valor) { var Na = Number(Ia.valor("af.aparelhos.dn_min", { aparelho: Ja }, "dn_min")), Oa = Number(Ia.valor("es.aparelhos", { aparelho: Ja }, "dn_min")); if (Na > 0) La = Na; if (Oa > 0) Ma = Oa; } } catch (Pa) {}
+return Math.max(s.entrePontosAgua, 2 * (Ka + La / 2000 + Ma / 2000));
+}
+var u = {
+recuoMin: 0.05,
+margemLateral: 0.05,
+folgaFuro: 0.015,
+furoValvulaApoio: 0.045,
+furoTorneiraPadrao: 0.035,
+entreFurosMisturador: 0.20,
+kerf: 4, refilo: 20,
+juntaRodabanca: 0
+};
+var v = { id: "", instalacao: "mesa", aguaQuente: false, assumida: true };
+var w = ["Reta", "Meia-cana", "Boleado", "Chanfro"];
+var x = ["Polido", "Levigado", "Escovado"];
+var y = ["Mão-francesa", "Gabinete", "Alvenaria"];
+var z = ["Frente", "Frente e laterais", "Frente e esquerda", "Frente e direita"];
+var A = ["Fundo", "Fundo e laterais", "Fundo e esquerda", "Fundo e direita", "Nenhum"];
+function B(Ga) {
+var Ha = { sobrepor: "sobrepor", embutir: "embutir", undermount: "por baixo", semi_encaixe: "semi-encaixe", apoio: "apoio", esculpida: "esculpida na pedra", tanque: "tanque" };
+return [Ga.fabricante, Ga.linha, h(Ga.codigo) || ""].filter(Boolean).join(" ") + " — " + Ha[Ga.instalacao] + " " + Math.round(i(Ga.externo.L, 0) / 10) + "×" + Math.round(i(Ga.externo.P, 0) / 10) + " cm" + (Ga.n_cubas > 1 ? " dupla" : "");
+}
+function C(Ga) {
+var Ha = { cromado: "cromado", preto_fosco: "preto fosco", gold: "gold", rose_gold: "rose gold", inox_escovado: "inox escovado" };
+return [Ga.fabricante, Ga.linha, h(Ga.codigo)].filter(Boolean).join(" ") + " — " + (Ga.instalacao === "parede" ? "parede" : "mesa") + (Ga.bica ? " bica " + Ga.bica : "") + ", " + (Ha[Ga.acabamento] || Ga.acabamento);
+}
+var D = null, E = null;
+function F() {
+if (D) return;
+D = {}; E = {};
+g(c().cubas).forEach(function (Ga) { D[B(Ga)] = Ga; D[Ga.id] = Ga; });
+g(c().torneiras).forEach(function (Ga) { E[C(Ga)] = Ga; E[Ga.id] = Ga; });
+}
+function G(Ga) { F(); return D[h(Ga)] || null; }
+function H(Ga) { F(); return E[h(Ga)] || null; }
+var I = [];
+function J() { return g(c().pedras).concat(I); }
+function K(Ga) {
+var Ha = n(Ga), Ia = J();
+for (var Ja = 0; Ja < Ia.length; Ja++) if (Ia[Ja].id === Ga || n(Ia[Ja].nome) === Ha) return Ia[Ja];
+return null;
+}
+function L(Ga) {
+var Ha = g(Ga).filter(function (Ia) { return Ia && Ia.id && Ia.nome; });
+if (JSON.stringify(Ha) === JSON.stringify(I)) return false;
+I = JSON.parse(JSON.stringify(Ha)); Aa = null; Ca();
+return true;
+}
+function M(Ga, Ha) { return (Ga.fabricante + Ga.linha + Ga.modelo < Ha.fabricante + Ha.linha + Ha.modelo) ? -1 : 1; }
+function N(Ga) {
+var Ha = Ga === "cozinha" ? { cozinha: 1, lavanderia: 1 } : { banheiro: 1 };
+return g(c().cubas).filter(function (Ia) { return !!Ha[Ia.ambiente]; }).sort(M);
+}
+function O(Ga) { return g(c().torneiras).filter(function (Ha) { return Ha.ambiente === (Ga === "cozinha" ? "cozinha" : "banheiro"); }).sort(M); }
+function P(Ga) {
+var Ha = g(Ga.alternativas).filter(function (Ja) { return G(Ja); });
+var Ia = g(c().cubas).filter(function (Ja) { return Ja.id !== Ga.id && Ja.ambiente === Ga.ambiente && Ja.instalacao === Ga.instalacao && Ha.indexOf(Ja.id) < 0; })
+.sort(function (Ja, Ka) { return Math.abs(Ja.externo.L - Ga.externo.L) + Math.abs(Ja.externo.P - Ga.externo.P) - Math.abs(Ka.externo.L - Ga.externo.L) - Math.abs(Ka.externo.P - Ga.externo.P); });
+Ia.forEach(function (Ja) { if (Ha.length < 8) Ha.push(Ja.id); });
+if (Ha.length < 5) g(c().cubas).filter(function (Ja) { return Ja.id !== Ga.id && Ja.ambiente === Ga.ambiente && Ha.indexOf(Ja.id) < 0; })
+.sort(function (Ja, Ka) { return Math.abs(Ja.externo.L - Ga.externo.L) - Math.abs(Ka.externo.L - Ga.externo.L); }).forEach(function (Ja) { if (Ha.length < 6) Ha.push(Ja.id); });
+return Ha;
+}
+function Q(Ga) {
+var Ha = g(Ga.alternativas).filter(function (Ia) { return H(Ia); });
+g(c().torneiras).filter(function (Ia) { return Ia.id !== Ga.id && Ia.ambiente === Ga.ambiente && Ia.instalacao === Ga.instalacao && Ha.indexOf(Ia.id) < 0; }).forEach(function (Ia) { if (Ha.length < 8) Ha.push(Ia.id); });
+return Ha;
+}
+function R(Ga) {
+if (!Ga) return null;
+var Ha = Ga.externo, Ia = Ga.instalacao;
+if (Ia === "apoio") return { forma: "redondo", L: u.furoValvulaApoio, P: u.furoValvulaApoio, raio: u.furoValvulaApoio / 2, fonte: "regra", aConferir: true, furoValvula: true,
+texto: "furo da válvula da cuba de apoio Ø " + m(u.furoValvulaApoio) + " mm (folga de desenho; confira na ficha da válvula)" };
+if (Ga.recorte) {
+var Ja = Ga.recorte.forma || Ga.formato, Ka = i(Ga.recorte.L, 0) / 1000, La = i(Ga.recorte.P, 0) / 1000;
+return { forma: /oval|elip/.test(n(Ja)) ? "oval" : (/redond|circ/.test(n(Ja)) ? "redondo" : "retangular"), L: Ka, P: La, raio: Math.min(i(Ga.recorte.raio, 0) / 1000, Math.min(Ka, La) / 2),
+fonte: Ga.recorteFonte === "loja" ? "loja" : "fabricante", aConferir: false, texto: Ga.recorteTrecho || "gabarito do fabricante" };
+}
+var Ma = /oval/.test(n(Ga.formato)) ? "oval" : (/redond/.test(n(Ga.formato)) ? "redondo" : "retangular");
+if (i(Ga.aba, 0) > 0 && (Ia === "sobrepor" || Ia === "embutir")) {
+var Na = i(Ga.aba, 0) / 1000;
+return { forma: Ma, L: i(Ha.L, 0) / 1000 - 2 * Na, P: i(Ha.P, 0) / 1000 - 2 * Na, raio: i(Ga.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "externo − 2 × aba (" + i(Ga.aba, 0) + " mm): sem gabarito do fabricante — a conferir" };
+}
+if (Ga.bojo && i(Ga.bojo.L, 0) > 0) return { forma: Ma, L: i(Ga.bojo.L, 0) / 1000, P: i(Ga.bojo.P, 0) / 1000, raio: i(Ga.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "abertura do bojo (sem gabarito do fabricante) — a conferir" };
+return { forma: Ma, L: i(Ha.L, 0) / 1000 - 0.03, P: i(Ha.P, 0) / 1000 - 0.03, raio: i(Ga.raio, 0) / 1000, fonte: "regra", aConferir: true, texto: "externo − 15 mm por lado (sem gabarito nem aba na ficha) — a conferir com a cuba na mão" };
+}
+function S(Ga, Ha) {
+var Ia = [], Ja, Ka = Ga.L / 2, La = Ga.P / 2;
+if (Ga.forma === "redondo" || Ga.forma === "oval") { Ha = Ha || 32; for (Ja = 0; Ja < Ha; Ja++) { var Ma = p * Ja / Ha; Ia.push([Math.cos(Ma) * Ka, Math.sin(Ma) * La]); } return Ia; }
+var Na = Math.min(Math.max(0, Ga.raio || 0), Ka, La), Oa = Na > 0.002 ? 4 : 0;
+[[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(function (Pa, Qa) {
+var Ra = Pa[0] * (Ka - Na), Sa = Pa[1] * (La - Na);
+if (!Oa) { Ia.push([Pa[0] * Ka, Pa[1] * La]); return; }
+for (Ja = 0; Ja <= Oa; Ja++) { var Ta = Qa * Math.PI / 2 + (Math.PI / 2) * Ja / Oa; Ia.push([Ra + Math.cos(Ta) * Na, Sa + Math.sin(Ta) * Na]); }
+});
+return Ia;
+}
+function T(Ga, Ha) { var Ia = n(Ga); return { fundo: Ha === "rb" ? Ia !== "nenhum" : false, frente: Ha === "saia", esq: /lateral|esquerda/.test(Ia), dir: /lateral|direita/.test(Ia) }; }
+function U(Ga, Ha) {
+Ha = Ha || {};
+var Ia = Ha.ambiente || Ga.Ambiente || "banheiro", Ja = [], Ka = [];
+var La = i(Ga.Comprimento, 1.2), Ma = i(Ga.Profundidade, 0.55), Na = i(Ga.Altura, Ia === "cozinha" ? s.alturaCozinha : s.alturaBanho), Oa = i(Ga.Espessura, 0.02);
+if (Oa !== 0.02 && Oa !== 0.03) { Ja.push("espessura " + m(Oa) + " mm fora das chapas usuais (20 e 30 mm)"); }
+var Pa = K(Ga.Pedra) || g(c().pedras)[0] || { id: "?", nome: h(Ga.Pedra) || "Pedra", tipo: "granito", render: { cor: "#888", slug: "", rug: 0.2 } };
+if (!K(Ga.Pedra)) Ja.push("pedra \"" + h(Ga.Pedra) + "\" fora do catálogo — usada " + Pa.nome);
+var Qa = x.indexOf(h(Ga.Acabamento_superficie)) >= 0 ? h(Ga.Acabamento_superficie) : "Polido";
+var Ra = w.indexOf(h(Ga.Borda)) >= 0 ? h(Ga.Borda) : "Reta";
+var Sa = Math.max(0, i(Ga.Saia_altura, 0)), Ta = T(Ga.Saia_lados || "Frente", "saia");
+var Ua = Math.max(0, i(Ga.Rodabanca_altura, 0)), Va = T(Ga.Rodabanca_lados || "Fundo", "rb");
+if (!(Ua > 0)) Va = { fundo: false, esq: false, dir: false };
+var Wa = y.indexOf(h(Ga.Apoio)) >= 0 ? h(Ga.Apoio) : "Mão-francesa";
+var Xa = { ambiente: Ia, L: La, P: Ma, H: Na, e: Oa, pedra: Pa, superficie: Qa, borda: Ra, saia: { h: Sa, lados: Ta }, rodabanca: { h: Ua, lados: Va }, apoio: Wa,
+cubas: [], furos: [], pecas: [], conectores: [], avisos: Ja, pendencias: Ka, escolhas: [], metais3d: Ga.Metais_3D !== false,
+padraoMetais: ea(Ga.Padrao_metais), padraoInformado: Ga.Padrao_metais != null && h(Ga.Padrao_metais) !== "" };
+if (Sa > 0 && Sa <= Oa) { Ja.push("saia de " + m(Sa) + " mm não passa da espessura da pedra — sem saia"); Xa.saia.h = Sa = 0; }
+var Ya = Va.fundo ? Oa : 0;
+var Za = Math.max(0, Math.min(2, Math.round(i(Ga.Cubas, 1))));
+var _a = [Ga.Cuba, Ga.Cuba_2], $a = [i(Ga.Posicao_cuba, 0), i(Ga.Posicao_cuba_2, 0)], ab = [Ga.Torneira, Ga.Torneira_2];
+for (var bb = 0; bb < Za; bb++) {
+var cb = G(_a[bb]) || G(_a[0]);
+if (!cb) { Ka.push("cuba " + (bb + 1) + ": modelo \"" + h(_a[bb]) + "\" fora do catálogo"); continue; }
+var db = R(cb), eb = { L: i(cb.externo.L, 0) / 1000, P: i(cb.externo.P, 0) / 1000, H: i(cb.externo.H, 150) / 1000 };
+var fb = cb.instalacao === "semi_encaixe", gb = cb.instalacao === "apoio";
+var hb = !($a[bb] > 0), ib = hb ? (Za === 1 ? La / 2 : La * (bb === 0 ? 0.25 : 0.75)) : $a[bb];
+var jb = Math.max(db.L, gb ? eb.L : 0) / 2, kb = jb + u.margemLateral, lb = La - jb - u.margemLateral;
+if (lb < kb) { Ka.push("cuba " + (bb + 1) + " (" + m(db.L) + " mm) não cabe na bancada de " + m(La) + " mm"); ib = La / 2; }
+else if (ib < kb || ib > lb) { Ja.push("cuba " + (bb + 1) + ": posição ajustada para caber (" + m(ib) + " → " + m(Math.min(lb, Math.max(kb, ib))) + " mm da ponta esquerda)"); ib = Math.min(lb, Math.max(kb, ib)); }
+var mb = ab[bb] === "Sem torneira" ? null : (H(ab[bb]) || (bb > 0 ? H(ab[0]) : null));
+var nb = mb || v;
+if (!mb) Xa.escolhas.push({ campo: bb ? "Torneira_2" : "Torneira", cuba: bb, texto: "Escolha a torneira da cuba " + (bb + 1) + ": o ponto de água foi lançado pela torneira padrão de mesa do ambiente (só água fria, 220 mm abaixo do tampo — Deca p.116); com um misturador ou uma torneira de parede, o ponto muda." });
+if (ab[bb] && ab[bb] !== "Sem torneira" && !mb) Ja.push("torneira \"" + h(ab[bb]) + "\" fora do catálogo");
+var ob = !!(mb && mb.instalacao === "mesa"), pb = ob ? (i(mb.furo, 0) > 0 ? i(mb.furo, 0) / 1000 : u.furoTorneiraPadrao) : 0;
+if (ob && !(i(mb.furo, 0) > 0)) Ja.push("torneira " + C(mb) + ": a ficha não dá o Ø do furo — Ø " + m(u.furoTorneiraPadrao) + " mm a conferir");
+var qb = Ma - Ya, rb = ob && !cb.furoNaCuba ? pb + 2 * u.folgaFuro : 0;
+var sb = gb ? eb.P : db.P, tb = i(Ga.Recuo_cuba, 0);
+if (fb) tb = -Math.max(0, eb.P - db.P);
+else if (!(tb > 0)) { tb = Math.max(u.recuoMin, (qb - sb - rb) / 2); }
+var ub = qb - tb - sb;
+if (!fb && ub < rb - 1e-6) {
+var vb = Math.max(u.recuoMin, qb - sb - rb);
+if (vb < tb) { Ja.push("cuba " + (bb + 1) + ": recuo frontal reduzido para caber o furo de torneira atrás (" + m(tb) + " → " + m(vb) + " mm)"); tb = vb; ub = qb - tb - sb; }
+if (ub < rb - 1e-6) Ka.push("cuba " + (bb + 1) + ": sem espaço para o furo da torneira de mesa atrás da cuba (sobram " + m(Math.max(0, ub)) + " mm) — use torneira de parede ou bancada mais funda");
+}
+if (!fb && ub < -1e-6) Ka.push("cuba " + (bb + 1) + " mais funda que a bancada (" + m(sb) + " mm em " + m(qb) + " mm úteis)");
+var wb = fb ? (db.P / 2) : tb + sb / 2;
+var xb = ib - La / 2, yb = Ma - wb;
+var zb = { i: bb, suf: bb ? "_" + (bb + 1) : "", cat: cb, rotulo: B(cb), instalacao: cb.instalacao, rec: db, ext: eb, xL: ib, zFrente: wb, xc: xb, zc: yb, recuo: tb, torneira: mb, furosTorneira: [] };
+if (db.aConferir) Ja.push("cuba " + (bb + 1) + " " + zb.rotulo + ": recorte por " + db.texto);
+if (ob && !cb.furoNaCuba) {
+var Ab = yb - (gb ? eb.P : db.P) / 2, Bb = (Ya + Ab) / 2;
+var Cb = Math.max(1, Math.round(i(mb.nFuros, 1))), Db = Cb >= 3 ? [-u.entreFurosMisturador, 0, u.entreFurosMisturador] : (Cb === 2 ? [-u.entreFurosMisturador / 2, u.entreFurosMisturador / 2] : [0]);
+Db.forEach(function (Rb) { zb.furosTorneira.push({ x: xb + Rb, z: Bb, d: pb }); Xa.furos.push({ tipo: "torneira", cuba: bb, x: xb + Rb, z: Bb, d: pb, xL: ib + Rb, zFrente: Ma - Bb }); });
+}
+if (gb) Xa.furos.push({ tipo: "valvula", cuba: bb, x: xb, z: yb, d: db.L, xL: ib, zFrente: wb });
+var Eb = /inox|aço|aco/.test(n(cb.material)) || Ia === "cozinha";
+var Fb = cb.instalacao === "tanque" || (Eb && !/lou[cç]a|cer[aâ]m|porcel/.test(n(cb.material))) ? eb.H + s.esgotoAbaixoFundo + (cb.instalacao === "undermount" ? Oa : 0) : (s.esgoto[cb.instalacao] || s.esgoto.embutir);
+if (gb) Fb = Math.min(Fb, s.esgoto.apoio);
+zb.Ea = Fb; zb.inox = Eb;
+var Gb, Hb;
+if (nb.instalacao === "parede") {
+var Ib = nb.pontoParede || {}, Jb = i(Ib.altura_sugerida_mm, 0) / 1000;
+if (Jb > 0) { Gb = Jb > 0.6 ? Jb : Na + Jb; Hb = "ficha da torneira"; }
+else if (Ia === "cozinha") { Gb = s.piaParede; Hb = r + " (PIA 110 cm)"; }
+else { Gb = Na + s.metalParedeAcimaTampo; Hb = q + " (metais de parede 170 a 220 mm acima do tampo; adotado 220)"; }
+} else { Gb = Na - s.aguaAbaixoTampo; Hb = q + " (220 mm abaixo da face do tampo)"; }
+var Kb = nb.pontoParede && i(nb.pontoParede.entre_eixos_mm, 0) > 0 ? i(nb.pontoParede.entre_eixos_mm, 0) / 1000 : (nb.instalacao !== "parede" ? t(Ia) : s.entrePontosAgua);
+zb.yAgua = Gb; zb.fonteAgua = Hb; zb.torneiraAssumida = !mb;
+Xa.conectores.push({ id: "esgoto" + zb.suf, nome: "Esgoto (saída do sifão, cuba " + (bb + 1) + ")", sistema: "esgoto", dn: 0, x: l(xb), y: l(Na - Fb), z: 0 });
+if (nb) {
+var Lb = nb.aguaQuente !== false;
+var Mb = mb ? { vazao_L_min: mb.vazao, pressaoMin_kPa: mb.pressaoMin, pressaoMax_kPa: mb.pressaoMax, torneira: C(mb) } : { torneira: "padrão de mesa (a escolher)", torneiraAssumida: true };
+Xa.conectores.push(Object.assign({ id: "af" + zb.suf, nome: "Água fria (cuba " + (bb + 1) + ")", sistema: "agua_fria", dn: 0, x: l(xb + (Lb || !mb ? Kb / 2 : 0)), y: l(Gb), z: 0 }, Mb));
+if (Lb) Xa.conectores.push(Object.assign({ id: "aq" + zb.suf, nome: "Água quente (cuba " + (bb + 1) + ")", sistema: "agua_quente", dn: 0, x: l(xb - Kb / 2), y: l(Gb), z: 0 }, Mb));
+}
+Xa.cubas.push(zb);
+}
+if (Xa.cubas.length === 2) {
+var Nb = Xa.cubas[0], Ob = Xa.cubas[1], Pb = Math.max(Nb.rec.L, Nb.instalacao === "apoio" ? Nb.ext.L : 0) / 2, Qb = Math.max(Ob.rec.L, Ob.instalacao === "apoio" ? Ob.ext.L : 0) / 2;
+if (Math.abs(Ob.xL - Nb.xL) < Pb + Qb + u.margemLateral) Ka.push("as duas cubas se sobrepõem (eixos a " + m(Math.abs(Ob.xL - Nb.xL)) + " mm) — afaste as posições ou aumente o comprimento");
+}
+V(Xa);
+return Xa;
+}
+function V(Ga) {
+var Ha = Ga.L, Ia = Ga.P, Ja = Ga.e, Ka = Ga.saia, La = Ga.rodabanca, Ma = [];
+function Na(Qa, Ra, Sa, Ta, Ua) { var Va = { codigo: Qa, nome: Ra, comprimento: m(Sa), largura: m(Ta), espessura: m(Ja), area: l(Sa * Ta) }; Object.keys(Ua || {}).forEach(function (Wa) { Va[Wa] = Ua[Wa]; }); Ma.push(Va); return Va; }
+var Oa = Ga.cubas.filter(function (Qa) { return Qa.instalacao !== "apoio"; }).length, Pa = Ga.furos.length;
+Na("P1", "Tampo", Ha, Ia, { recortes: Oa, furos: Pa });
+if (Ka.h > 0) {
+Na("P2", "Saia frontal", Ha, Ka.h, { meiaEsquadria: Ha });
+if (Ka.lados.esq) Na("P3", "Saia lateral esquerda", Ia, Ka.h, { meiaEsquadria: Ia });
+if (Ka.lados.dir) Na("P4", "Saia lateral direita", Ia, Ka.h, { meiaEsquadria: Ia });
+}
+if (La.h > 0 && La.lados.fundo) Na("P5", "Rodabanca de fundo", Ha, La.h);
+if (La.h > 0 && La.lados.esq) Na("P6", "Rodabanca lateral esquerda", Ia - (La.lados.fundo ? Ja : 0), La.h);
+if (La.h > 0 && La.lados.dir) Na("P7", "Rodabanca lateral direita", Ia - (La.lados.fundo ? Ja : 0), La.h);
+Ga.cubas.forEach(function (Qa) { if (Qa.instalacao === "esculpida") { var Ra = Qa.ext; Na("E" + (Qa.i + 1), "Cuba esculpida " + (Qa.i + 1) + " (fundo e paredes)", Ra.L + 2 * Ra.H, Ra.P + 2 * Ra.H, { esculpida: true }); } });
+Ga.pecas = Ma;
+return Ma;
+}
+function W(Ga) {
+var Ha = Ga.L, Ia = Ga.P, Ja = Ga.rodabanca, Ka = Ga.saia, La = { m2: 0, m2Tampo: 0, m2Saia: 0, m2Rodabanca: 0, m2Esculpida: 0, mlBorda: 0, borda: Ga.borda, mlPolimentoReto: 0, mlMeiaEsquadria: 0,
+mlPolidoRecorte: 0, unRecorte: 0, unRecorteUndermount: 0, unFuro: 0, unEsculpida: 0, maosFrancesas: 0 };
+Ga.pecas.forEach(function (Ma) {
+La.m2 += Ma.area;
+if (Ma.codigo === "P1") La.m2Tampo += Ma.area; else if (/^P[234]$/.test(Ma.codigo)) La.m2Saia += Ma.area; else if (/^P[567]$/.test(Ma.codigo)) La.m2Rodabanca += Ma.area; else if (Ma.esculpida) La.m2Esculpida += Ma.area;
+La.mlMeiaEsquadria += i(Ma.meiaEsquadria, 0);
+});
+La.mlBorda = Ha + (Ja.lados.esq ? 0 : Ia) + (Ja.lados.dir ? 0 : Ia);
+if (Ja.h > 0) { if (Ja.lados.fundo) La.mlPolimentoReto += Ha + 2 * Ja.h; if (Ja.lados.esq) La.mlPolimentoReto += Ia + Ja.h; if (Ja.lados.dir) La.mlPolimentoReto += Ia + Ja.h; }
+if (Ka.h > 0) La.mlPolimentoReto += 2 * Ka.h;
+Ga.cubas.forEach(function (Ma) {
+if (Ma.instalacao === "apoio") { La.unFuro++; return; }
+if (Ma.instalacao === "undermount" || Ma.instalacao === "esculpida") { La.unRecorteUndermount++; La.mlPolidoRecorte += X(Ma.rec); }
+else La.unRecorte++;
+if (Ma.instalacao === "esculpida") La.unEsculpida++;
+});
+La.unFuro += Ga.furos.filter(function (Ma) { return Ma.tipo === "torneira"; }).length;
+if (Ga.apoio === "Mão-francesa") La.maosFrancesas = Y(Ha);
+["m2", "m2Tampo", "m2Saia", "m2Rodabanca", "m2Esculpida"].forEach(function (Ma) { La[Ma] = l(La[Ma]); });
+["mlBorda", "mlPolimentoReto", "mlMeiaEsquadria", "mlPolidoRecorte"].forEach(function (Ma) { La[Ma] = k(La[Ma]); });
+return La;
+}
+function X(Ga) { var Ha = S(Ga, 48), Ia = 0; for (var Ja = 0; Ja < Ha.length; Ja++) { var Ka = Ha[Ja], La = Ha[(Ja + 1) % Ha.length]; Ia += Math.sqrt((La[0] - Ka[0]) * (La[0] - Ka[0]) + (La[1] - Ka[1]) * (La[1] - Ka[1])); } return Ia; }
+function Y(Ga) { return Math.max(2, Math.ceil(Ga / 0.75 - 1e-9)); }
+function Z(Ga) { return (c().sinapi || {})[Ga] || null; }
+function _(Ga) {
+var Ha = c().sinapi || {}, Ia = Object.keys(Ha);
+for (var Ja = 0; Ja < Ia.length; Ja++) { var Ka = g(Ha[Ia[Ja]].insumos); for (var La = 0; La < Ka.length; La++) if (Ka[La].codigo === Ga) return { codigo: Ga, descricao: Ka[La].descricao, unidade: Ka[La].unidade, custo: Ka[La].custo }; }
+return null;
+}
+function $(Ga) {
+var Ha = g(c().precosMarmoraria).filter(function (Ia) { return Ga.test(n(Ia.item)) && i(Ia.valor, 0) > 0; }).sort(function (Ia, Ja) { return i(Ja.valor, 0) - i(Ia.valor, 0); });
+return Ha[0] || null;
+}
+var aa = /cinza|corumba|castelo|andorinha|quartz(?!o)/;
+function ba(Ga) {
+var Ha = [], Ia;
+if (Ga.tipo === "granito" && (Ia = Z("11795"))) Ha.push({ valor: Ia.custo, fonte: "SINAPI " + Ia.codigo + " (" + c().sinapiUf + " " + c().sinapiMes + ")", codigo: Ia.codigo });
+if (Ga.tipo === "marmore" && (Ia = Z("11692"))) Ha.push({ valor: Ia.custo, fonte: "SINAPI " + Ia.codigo + " (" + c().sinapiUf + " " + c().sinapiMes + ")", codigo: Ia.codigo });
+var Ja = Ga.preco && i(Ga.preco.valor, 0) > 0;
+if (Ja) Ha.push({ valor: i(Ga.preco.valor, 0), fonte: (Ga.preco.loja || "preço público") + " " + h(Ga.preco.data) + " " + h(Ga.preco.url), codigo: "" });
+var Ka = (Ga.tipo === "granito" && aa.test(n(Ga.nome))) || (Ga.tipo === "marmore" && /branco (comum|extra|moura)|marmore branco/.test(n(Ga.nome)));
+if (!Ja && !Ka) {
+Ha.forEach(function (Na) { Na.provisorio = true; });
+g(c().pedras).forEach(function (Na) { if (Na.tipo === Ga.tipo && Na.preco && i(Na.preco.valor, 0) > 0) Ha.push({ valor: i(Na.preco.valor, 0), fonte: "maior preço conhecido da classe (" + Na.nome + ")", codigo: "", provisorio: true }); });
+var La = Ga.tipo === "quartzo" ? /quartzo/ : (Ga.tipo === "marmore" ? /marmore importado/ : null), Ma = La ? $(La) : null;
+if (Ma) Ha.push({ valor: i(Ma.valor, 0), fonte: "referência pública da classe: " + Ma.item + " (" + h(Ma.data) + ")", codigo: "", provisorio: true });
+}
+if (!Ha.length) {
+g(c().pedras).forEach(function (Na) { if (Na.tipo === Ga.tipo && Na.preco && i(Na.preco.valor, 0) > 0) Ha.push({ valor: i(Na.preco.valor, 0), fonte: "maior preço conhecido da classe (" + Na.nome + ")", codigo: "", provisorio: true }); });
+if (!Ha.length && (Ia = Z("11795"))) Ha.push({ valor: Ia.custo, fonte: "SINAPI 11795 (sem preço próprio da pedra — provisório)", codigo: "11795", provisorio: true });
+}
+return Ha.sort(function (Na, Oa) { return Oa.valor - Na.valor; })[0] || null;
+}
+var ca = { economico: "Econômico", medio: "Médio", alto: "Alto" };
+var da = ["Econômico", "Médio", "Alto"];
+function ea(Ga) { var Ha = n(Ga); return /^eco|popular|baixo/.test(Ha) ? "economico" : (/^alto|luxo|premium/.test(Ha) ? "alto" : "medio"); }
+var fa = { banheiro: { economico: ["86906"], medio: ["86915"], alto: [] }, cozinha: { economico: ["86909"], medio: [], alto: [] } };
+function ga(Ga, Ha) {
+Ga = Ga === "cozinha" ? "cozinha" : "banheiro"; Ha = ca[Ha] ? Ha : "medio";
+var Ia = ha(Ga === "cozinha" ? "86909" : "100853"), Ja = [];
+g(fa[Ga][Ha]).forEach(function (Na) { var Oa = Z(Na); if (Oa && i(Oa.custo, 0) > 0) Ja.push({ valor: k(Oa.custo), codigo: Oa.codigo, fonte: "SINAPI", criterio: "SINAPI " + Oa.codigo + " — " + Oa.descricao }); });
+if (Ha !== "economico") {
+var Ka = g(c().torneiras).filter(function (Na) { return Na.preco && i(Na.preco.valor, 0) > 0 && Na.ambiente === Ga && Na.instalacao === "mesa"; }).sort(function (Na, Oa) { return Na.preco.valor - Oa.preco.valor; });
+var La = Ha === "medio" ? Ka.slice(0, Math.floor((Ka.length - 1) / 2) + 1) : Ka;
+La.forEach(function (Na) { Ja.push({ valor: k(Na.preco.valor + Ia), codigo: h(Na.codigo), fonte: Na.fabricante + " (" + (Na.preco.loja || "preço público") + " " + h(Na.preco.data) + ")", criterio: C(Na) + " " + k(Na.preco.valor) + " + instalação " + k(Ia) + " (MO da SINAPI); " + h(Na.preco.url), t: Na }); });
+}
+if (!Ja.length) { var Ma = Z(Ga === "cozinha" ? "86909" : "100853"); if (Ma) Ja.push({ valor: k(Ma.custo), codigo: Ma.codigo, fonte: "SINAPI", criterio: "SINAPI " + Ma.codigo + " (sem faixa do padrão)" }); }
+Ja.sort(function (Na, Oa) { return Oa.valor - Na.valor; });
+return Ja[0] || null;
+}
+function ha(Ga) { var Ha = Z(Ga); return Ha && Ha.custoMO != null ? Ha.custoMO : 0; }
+function ia(Ga) {
+var Ha = W(Ga), Ia = [], Ja = [], Ka = Ga.pedra;
+function La(fb) { fb.total = k(i(fb.quantidade, 0) * i(fb.unitario, 0)); Ia.push(fb); return fb; }
+var Ma = { "0.5": "86895", "1.5": "86889", "2": "106780", "3": "106781" }, Na = String(Math.round(Ga.L * 100) / 100), Oa = Ma[Na];
+var Pa = Ga.rodabanca.h > 0 && (Ga.rodabanca.lados.fundo || Ga.rodabanca.lados.esq || Ga.rodabanca.lados.dir);
+var Qa = !(Ga.saia.h > 0) && !Pa && !Ga.cubas.some(function (fb) { return fb.instalacao === "esculpida"; });
+if (Ka.tipo === "granito" && aa.test(n(Ka.nome)) && Math.abs(Ga.P - 0.6) < 0.005 && Oa && Z(Oa) && Qa && Ga.apoio === "Mão-francesa") {
+var Ra = Z(Oa);
+La({ grupo: "Bancada", codigo: Ra.codigo, fonte: "SINAPI", descricao: Ra.descricao, unidade: "un", quantidade: 1, unitario: Ra.custo, obs: "composição SINAPI sem cuba, válvula, sifão e abertura (entram à parte)" });
+} else {
+var Sa = ba(Ka), Ta = Z("86889"), Ua = 0.9;
+var Va = function (fb) { var gb = Ta ? g(Ta.insumos).filter(function (hb) { return hb.codigo === fb; })[0] : null; return gb ? gb.coeficiente / Ua : 0; };
+var Wa = function (fb) { var gb = Ta ? g(Ta.insumos).filter(function (hb) { return hb.codigo === fb; })[0] : null; return gb ? gb.custo : 0; };
+var Xa = Va("11795") || 1.1167;
+var Ya = Va("88274") * Wa("88274") + Va("88316") * Wa("88316"), Za = Xa * (Sa ? Sa.valor : 0) + Va("37329") * Wa("37329") + Va("7568") * Wa("7568") + Va("4823") * Wa("4823");
+var _a = k(Ya + Za);
+La({ grupo: "Bancada", codigo: "PROP-MOB-9020", fonte: "PRÓPRIA (coeficientes da SINAPI 86889 por m²)", descricao: "BANCADA/SAIA/RODABANCA EM " + Ka.nome.toUpperCase() + " " + Ga.superficie.toUpperCase() + ", E = " + m(Ga.e) / 10 + " CM - FORNECIMENTO E INSTALAÇÃO (por m² de peça)",
+unidade: "m²", quantidade: l(Ha.m2), unitario: _a, composicao: { chapa: { coef: l(Xa), preco: Sa ? Sa.valor : 0, fonte: Sa ? Sa.fonte : "" }, mo: k(Ya), mat: k(Za) }, provisorio: !!(Sa && Sa.provisorio), obs: Sa && Sa.provisorio ? "PREÇO PROVISÓRIO da pedra: " + Sa.fonte + " (o maior conhecido; confirmar com a marmoraria)" : "" });
+if (Sa && Sa.provisorio) Ja.push("Pedra " + Ka.nome + ": sem preço público lido — adotado " + Sa.fonte + " (o maior da classe). Cotar com a marmoraria.");
+if (Ga.superficie !== "Polido") Ja.push("Acabamento " + Ga.superficie + " da " + Ka.nome + ": preço do m² igual ao polido (nenhuma fonte separa) — confirmar com a marmoraria.");
+}
+if (Ga.apoio === "Mão-francesa" && !(Ia[0] && Ia[0].fonte === "SINAPI")) {
+var $a = _(Ga.P > 0.5 ? "37591" : "37590");
+if ($a) La({ grupo: "Bancada", codigo: $a.codigo, fonte: "SINAPI (insumo)", descricao: $a.descricao, unidade: "un", quantidade: Ha.maosFrancesas, unitario: $a.custo, obs: "uma a cada 0,75 m, mínimo 2 (contagem das composições 86895/86889/106780/106781)" });
+}
+function ab(fb, gb, hb, ib) {
+if (!(hb > 0)) return;
+var jb = Z(fb), kb = $(gb), lb = kb && (!jb || i(kb.valor, 0) > jb.custo);
+if (!jb && !kb) { Ja.push(ib + ": sem preço"); return; }
+La({ grupo: "Marmoraria", codigo: lb ? (fb === "45333" ? "PROP-9326" : "PROP-9327") : jb.codigo, fonte: lb ? "PRÓPRIA (preço público " + h(kb.data) + "; SINAPI " + fb + " = " + (jb ? k(jb.custo) : "-") + ")" : "SINAPI (insumo)",
+descricao: jb ? jb.descricao : ib.toUpperCase(), unidade: "un", quantidade: hb, unitario: lb ? i(kb.valor, 0) : jb.custo, obs: lb ? h(kb.url) : "" });
+}
+ab("45333", /recorte de cuba/, Ha.unRecorte + Ha.unRecorteUndermount, "Recorte de cuba");
+ab("45334", /^furo/, Ha.unFuro, "Furo de torneira/válvula");
+function bb(fb, gb, hb, ib) {
+if (!(gb > 0)) return;
+var jb = $(hb) || $(/acabamento|borda|polimento/);
+if (!jb) { Ja.push(fb + ": sem preço público lido — item sem valor até cotar"); return; }
+var kb = !hb.test(n(jb.item));
+La({ grupo: "Marmoraria", codigo: ib, fonte: "PRÓPRIA (preço público " + h(jb.data) + ")", descricao: fb.toUpperCase(), unidade: "m", quantidade: gb, unitario: i(jb.valor, 0), provisorio: kb, obs: kb ? "PREÇO PROVISÓRIO: sem preço próprio; adotado o de \"" + jb.item + "\" (o maior lido)" : h(jb.url) });
+if (kb) Ja.push(fb + ": sem preço próprio — adotado o de \"" + jb.item + "\".");
+}
+var cb = { "Reta": /reto|reta|polimento/, "Meia-cana": /meia.?cana/, "Boleado": /bolead/, "Chanfro": /chanfr/ }[Ga.borda];
+bb("Acabamento de borda " + Ga.borda.toLowerCase(), Ha.mlBorda, cb, "PROP-9321");
+bb("Polimento reto de topo (rodabanca e pontas)", Ha.mlPolimentoReto, /reto|reta|polimento/, "PROP-9322");
+bb("Colagem em meia-esquadria (saia)", Ha.mlMeiaEsquadria, /esquadria|saia dupla|espessado/, "PROP-9323");
+bb("Polimento da borda do recorte (cuba por baixo/esculpida)", Ha.mlPolidoRecorte, /undermount|recorte polido|por baixo|polimento/, "PROP-9324");
+if (Ha.unEsculpida > 0) { var db = $(/esculpid/); if (db) La({ grupo: "Marmoraria", codigo: "PROP-9325", fonte: "PRÓPRIA (preço público " + h(db.data) + ")", descricao: "CUBA ESCULPIDA NA PEDRA (MÃO DE OBRA)", unidade: h(db.unidade) || "un", quantidade: Ha.unEsculpida, unitario: i(db.valor, 0), obs: h(db.url) }); else Ja.push("Cuba esculpida: sem preço público de mão de obra lido."); }
+Ga.cubas.forEach(function (fb) {
+var gb = fb.cat, hb = false;
+if (gb.instalacao !== "esculpida") {
+var ib = ha(/lou[cç]a|cer[aâ]m|porcel/.test(n(gb.material)) ? "86901" : (gb.externo.L >= 500 ? "100852" : "86900"));
+if (gb.preco) La({ grupo: "Louças e metais", codigo: h(gb.codigo), fonte: gb.fabricante + " (" + (gb.preco.loja || "preço público") + " " + h(gb.preco.data) + ")", descricao: "CUBA " + fb.rotulo.toUpperCase(), unidade: "un", quantidade: 1, unitario: k(gb.preco.valor + ib), obs: "preço " + k(gb.preco.valor) + " + instalação " + k(ib) + " (MO da SINAPI " + (/lou/.test(n(gb.material)) ? "86901" : "86900/100852") + "); " + h(gb.preco.url) });
+else {
+var jb = /inox|aço|aco/.test(n(gb.material)), kb = Z(jb ? (gb.externo.L >= 500 ? "100852" : "86900") : "86901");
+var lb = /lou[cç]a|cer[aâ]m|porcel/.test(n(gb.material)), mb = function (Ab) { return Ab.preco && i(Ab.preco.valor, 0) > 0 && Ab.ambiente === gb.ambiente && /lou[cç]a|cer[aâ]m|porcel/.test(n(Ab.material)) === lb; };
+var nb = g(c().cubas).filter(function (Ab) { return mb(Ab) && Ab.instalacao === gb.instalacao; }).sort(function (Ab, Bb) { return Bb.preco.valor - Ab.preco.valor; })[0] ||
+g(c().cubas).filter(mb).sort(function (Ab, Bb) { return Bb.preco.valor - Ab.preco.valor; })[0];
+var ob = nb ? k(nb.preco.valor + ib) : 0;
+if (nb && (!kb || ob > kb.custo)) La({ grupo: "Louças e metais", codigo: h(gb.codigo), fonte: "maior preço do catálogo da classe (" + nb.fabricante + " " + h(nb.codigo) + ")", descricao: "CUBA " + fb.rotulo.toUpperCase(), unidade: "un", quantidade: 1, unitario: ob, provisorio: true, obs: "PREÇO PROVISÓRIO: o modelo não tem preço público; adotado o maior da classe " + k(nb.preco.valor) + " + instalação " + k(ib) + " (confirmar com o fornecedor)" });
+else if (kb) { La({ grupo: "Louças e metais", codigo: kb.codigo, fonte: "SINAPI", descricao: kb.descricao, unidade: "un", quantidade: 1, unitario: kb.custo, provisorio: true, obs: "PREÇO PROVISÓRIO: cuba sem preço público lido — SINAPI equivalente" + (jb ? " (a cuba SINAPI já inclui a válvula)" : "") }); if (jb) hb = true; }
+Ja.push("Cuba " + fb.rotulo + ": sem preço público — adotado o maior entre a SINAPI equivalente e o catálogo da classe. Cotar o modelo.");
+}
+}
+var pb = hb || /v[aá]lvula inclu|acompanha v[aá]lvula|com v[aá]lvula/.test(n(gb.obs + " " + (gb.valvula && gb.valvula.obs)));
+var qb = Z(fb.inox ? "86878" : "86877");
+var rb = Math.max(1, Math.round(i(gb.n_cubas, 1)));
+if (!pb && qb) La({ grupo: "Louças e metais", codigo: qb.codigo, fonte: "SINAPI", descricao: qb.descricao, unidade: "un", quantidade: rb, unitario: qb.custo, obs: rb > 1 ? "cuba dupla: uma válvula por bojo" : "" });
+var sb = Z("86883"); if (sb) La({ grupo: "Louças e metais", codigo: sb.codigo, fonte: "SINAPI", descricao: sb.descricao, unidade: "un", quantidade: 1, unitario: sb.custo });
+var tb = fb.torneira;
+if (tb) {
+var ub = ha(tb.ambiente === "cozinha" ? (tb.instalacao === "parede" ? "86910" : "86909") : "100853");
+if (tb.preco) La({ grupo: "Louças e metais", codigo: h(tb.codigo), fonte: tb.fabricante + " (" + (tb.preco.loja || "preço público") + " " + h(tb.preco.data) + ")", descricao: "TORNEIRA " + C(tb).toUpperCase(), unidade: "un", quantidade: 1, unitario: k(tb.preco.valor + ub), obs: "preço " + k(tb.preco.valor) + " + instalação " + k(ub) + "; " + h(tb.preco.url) });
+else {
+var vb = g(c().torneiras).filter(function (Ab) { return Ab.preco && i(Ab.preco.valor, 0) > 0 && Ab.ambiente === tb.ambiente && Ab.instalacao === tb.instalacao; }).sort(function (Ab, Bb) { return Bb.preco.valor - Ab.preco.valor; })[0];
+var wb = Z(tb.ambiente === "cozinha" ? (tb.instalacao === "parede" ? "86910" : "86909") : "100853");
+if (vb && (!wb || vb.preco.valor + ub > wb.custo)) La({ grupo: "Louças e metais", codigo: h(tb.codigo), fonte: "maior preço do catálogo da classe (" + vb.fabricante + " " + h(vb.codigo) + ")", descricao: "TORNEIRA " + C(tb).toUpperCase(), unidade: "un", quantidade: 1, unitario: k(vb.preco.valor + ub), provisorio: true, obs: "PREÇO PROVISÓRIO: o modelo não tem preço público; adotado o maior da classe (confirmar com o fornecedor)" });
+else if (wb) La({ grupo: "Louças e metais", codigo: wb.codigo, fonte: "SINAPI", descricao: wb.descricao, unidade: "un", quantidade: 1, unitario: wb.custo, provisorio: true, obs: "PREÇO PROVISÓRIO: torneira sem preço público lido — SINAPI equivalente" });
+Ja.push("Torneira " + C(tb) + ": sem preço público lido — adotado o maior da classe/SINAPI.");
+}
+var xb = Z("86887"); if (xb && tb.instalacao === "mesa") La({ grupo: "Louças e metais", codigo: xb.codigo, fonte: "SINAPI", descricao: xb.descricao, unidade: "un", quantidade: tb.aguaQuente !== false ? 2 : 1, unitario: xb.custo });
+} else if (fb.torneiraAssumida) {
+var yb = ga(Ga.ambiente === "cozinha" ? "cozinha" : "banheiro", Ga.padraoMetais);
+if (yb) La({ grupo: "Louças e metais", codigo: yb.codigo, fonte: yb.fonte, descricao: "TORNEIRA DE MESA (A ESCOLHER) — CUBA " + (fb.i + 1) + " — PADRÃO " + ca[Ga.padraoMetais].toUpperCase(), unidade: "un", quantidade: 1, unitario: yb.valor, provisorio: true,
+obs: "PREÇO PROVISÓRIO: a torneira não foi escolhida — adotado o maior preço público do padrão " + ca[Ga.padraoMetais].toLowerCase() + " (" + yb.criterio + "); cotar com o fornecedor" + (Ga.padraoInformado ? "" : ". Padrão não informado na bancada: adotado o médio (troque em Propriedades › Padrão dos metais)") });
+var zb = Z("86887"); if (zb) La({ grupo: "Louças e metais", codigo: zb.codigo, fonte: "SINAPI", descricao: zb.descricao, unidade: "un", quantidade: 1, unitario: zb.custo, provisorio: true });
+Ja.push("Cuba " + (fb.i + 1) + ": torneira não escolhida — o ponto é o da torneira padrão de mesa e o preço é o maior do padrão " + ca[Ga.padraoMetais].toLowerCase() + " (provisório)" + (Ga.padraoInformado ? "" : "; padrão não informado: médio") + ".");
+}
+});
+var eb = 0; Ia.forEach(function (fb) { eb += fb.total; });
+return { itens: Ia, total: k(eb), quantitativo: Ha, duvidas: Ja, provisorios: Ia.filter(function (fb) { return fb.provisorio; }).length, fonteSinapi: "SINAPI " + c().sinapiUf + " " + c().sinapiMes + " não desonerada" };
+}
+function ja(Ga) {
+var Ha = W(Ga), Ia = [], Ja = Ga.pedra;
+function Ka(Na, Oa, Pa, Qa, Ra, Sa) { if (Ra > 0) Ia.push({ chave: Na, grupo: Oa, descricao: Pa, unidade: Qa, quantidade: Math.round(Ra * 10000) / 10000, ref: Sa || null }); }
+Ka("pedra:" + Ja.id + ":" + m(Ga.e), "Pedra", Ja.nome + " " + Ga.superficie.toLowerCase() + ", e = " + m(Ga.e) + " mm (tampo, saia e rodabanca)", "m2", Ha.m2, { pedra: Ja.id, superficie: Ga.superficie });
+Ka("borda:" + n(Ga.borda).replace(/[^a-z]+/g, "-"), "Marmoraria", "Acabamento de borda " + Ga.borda.toLowerCase(), "m", Ha.mlBorda);
+Ka("polimento:reto", "Marmoraria", "Polimento reto de topo", "m", Ha.mlPolimentoReto);
+Ka("polimento:recorte", "Marmoraria", "Polimento da borda do recorte (por baixo / esculpida)", "m", Ha.mlPolidoRecorte);
+Ka("meia-esquadria", "Marmoraria", "Colagem em meia-esquadria (saia)", "m", Ha.mlMeiaEsquadria);
+Ka("recorte:cuba", "Marmoraria", "Recorte de cuba (sobrepor/embutir/semi-encaixe)", "un", Ha.unRecorte);
+Ka("recorte:por-baixo", "Marmoraria", "Recorte de cuba por baixo / esculpida", "un", Ha.unRecorteUndermount);
+Ka("furo", "Marmoraria", "Furo (torneira/válvula)", "un", Ha.unFuro);
+Ka("cuba-esculpida", "Marmoraria", "Cuba esculpida na pedra (mão de obra)", "un", Ha.unEsculpida);
+Ka("mao-francesa", "Bancada", "Mão-francesa", "un", Ha.maosFrancesas);
+Ga.cubas.forEach(function (Na) {
+if (Na.instalacao !== "esculpida") Ka("cuba:" + Na.cat.id, "Louças e metais", "Cuba " + Na.rotulo, "un", 1, { cuba: Na.cat.id });
+Ka("valvula:" + (Na.inox ? "pia" : "lavatorio"), "Louças e metais", "Válvula de escoamento", "un", Math.max(1, Math.round(i(Na.cat.n_cubas, 1))));
+Ka("sifao", "Louças e metais", "Sifão", "un", 1);
+if (Na.torneira) { Ka("torneira:" + Na.torneira.id, "Louças e metais", "Torneira " + C(Na.torneira), "un", 1, { torneira: Na.torneira.id }); if (Na.torneira.instalacao === "mesa") Ka("flexivel", "Louças e metais", "Engate flexível", "un", Na.torneira.aguaQuente !== false ? 2 : 1); }
+});
+Ka("instalacao:bancada", "Serviços", "Instalação da bancada", "un", 1);
+Ka("frete:bancada", "Serviços", "Frete da bancada", "un", 1);
+var La = {}, Ma = [];
+Ia.forEach(function (Na) { if (La[Na.chave]) La[Na.chave].quantidade += Na.quantidade; else { La[Na.chave] = Na; Ma.push(Na); } });
+return Ma;
+}
+function ka(Ga, Ha) {
+Ha = Ha || {}; var Ia = [], Ja = [], Ka = 0;
+function La(Ma) { if (Ha[Ma] != null) return i(Ha[Ma], null); var Na = Object.keys(Ha).filter(function (Oa) { return /\*$/.test(Oa) && Ma.indexOf(Oa.slice(0, -1)) === 0; }).sort(function (Oa, Pa) { return Pa.length - Oa.length; }); return Na.length ? i(Ha[Na[0]], null) : null; }
+ja(Ga).forEach(function (Ma) {
+var Na = La(Ma.chave); if (Na == null) { Ja.push(Ma.chave); return; }
+var Oa = k(Na * Ma.quantidade); Ka += Oa; Ia.push({ chave: Ma.chave, grupo: Ma.grupo, descricao: Ma.descricao, unidade: Ma.unidade, quantidade: Ma.quantidade, unitario: Na, total: Oa, fonte: "tabela do usuário" });
+});
+return { itens: Ia, total: k(Ka), semPreco: Ja };
+}
+function la(Ga) {
+if (Ga.chapa_mm && i(Ga.chapa_mm.L, 0) > 0) return { comprimento: i(Ga.chapa_mm.L, 0), largura: i(Ga.chapa_mm.P, 0), fonte: Ga.fonte && Ga.fonte.url || "ficha da pedra" };
+var Ha = g(c().chapas).filter(function (Ka) { return n(Ka.tipo) === Ga.tipo || (Ga.tipo === "sinterizado" && /sinter|porcel/.test(n(Ka.tipo))); });
+var Ia = Ha.filter(function (Ka) { return n(Ka.exemplo).indexOf(n(Ga.nome)) >= 0; })[0];
+if (!Ha.length) Ha = g(c().chapas).filter(function (Ka) { return n(Ka.tipo) === "granito"; });
+var Ja = Ia || Ha.filter(function (Ka) { return i(Ka.L_mm, 0) > 0; }).sort(function (Ka, La) { return Ka.L_mm * Ka.P_mm - La.L_mm * La.P_mm; })[0];
+return Ja ? { comprimento: i(Ja.L_mm, 0), largura: i(Ja.P_mm, 0), fonte: (Ja.fonte && Ja.fonte.url) || "", exemplo: Ja.exemplo || "", generica: !Ia } : null;
+}
+function ma(Ga) {
+var Ha = f(), Ia = {}, Ja = [];
+g(Ga).forEach(function (Ka, La) { var Ma = Ka.pedra.id + "|" + m(Ka.e); (Ia[Ma] = Ia[Ma] || { pedra: Ka.pedra, e: Ka.e, pecas: [] }).pecas.push.apply(Ia[Ma].pecas, Ka.pecas.map(function (Na) { var Oa = o(Na); Oa.codigo = (Ka.rotulo || ("B" + (La + 1))) + "-" + Na.codigo; return Oa; })); });
+Object.keys(Ia).forEach(function (Ka) {
+var La = Ia[Ka], Ma = la(La.pedra);
+if (!Ma || !Ha || !Ha.otimizar) { Ja.push({ pedra: La.pedra.nome, ok: false, motivo: Ma ? "otimizador indisponível" : "tamanho de chapa da pedra sem fonte", pecas: La.pecas }); return; }
+var Na = La.pedra.tipo === "marmore" || La.pedra.tipo === "quartzo" || La.pedra.tipo === "sinterizado";
+var Oa = { chapas: [{ id: "chapa", nome: La.pedra.nome, comprimento: Ma.comprimento, largura: Ma.largura, espessura: m(La.e), veio: Na }], fitas: [], corte: { kerf: u.kerf, refilo: u.refilo, retalhoMin: 100, sobraFita: 0 } };
+var Pa = Ha.otimizar(La.pecas.map(function (Ra) { return { codigo: Ra.codigo, nome: Ra.nome, comprimento: Ra.comprimento, largura: Ra.largura, quantidade: 1, chapa: "chapa", veio: Na }; }), Oa, {});
+var Qa = Pa.grupos[0] || { chapas: [], nChapas: 0, aproveitamento: 0 };
+Ja.push({ pedra: La.pedra.nome, espessura: m(La.e), ok: Pa.ok, chapa: Ma, veio: Na, chapas: Qa.chapas, nChapas: Qa.nChapas, aproveitamento: Qa.aproveitamento, naoCouberam: Pa.naoCouberam, avisos: Pa.avisos, kerf: u.kerf, refilo: u.refilo });
+});
+return Ja;
+}
+function na(Ga, Ha, Ia, Ja, Ka, La, Ma, Na) {
+var Oa = [], Pa = [];
+function Qa(pb, qb, rb) { Oa.push(l(pb), l(qb), l(rb)); return Oa.length / 3 - 1; }
+function Ra(pb, qb, rb, sb, tb, ub) {
+var vb = pb * 3, wb = qb * 3, xb = rb * 3, yb = Oa[wb] - Oa[vb], zb = Oa[wb + 1] - Oa[vb + 1], Ab = Oa[wb + 2] - Oa[vb + 2], Bb = Oa[xb] - Oa[vb], Cb = Oa[xb + 1] - Oa[vb + 1], Db = Oa[xb + 2] - Oa[vb + 2];
+var Eb = zb * Db - Ab * Cb, Fb = Ab * Bb - yb * Db, Gb = yb * Cb - zb * Bb;
+if (Eb * Eb + Fb * Fb + Gb * Gb < 1e-18) return;
+if (Eb * sb + Fb * tb + Gb * ub >= 0) Pa.push(pb, qb, rb); else Pa.push(pb, rb, qb);
+}
+function Sa(pb, qb, rb, sb, tb, ub) { var vb = Qa(pb, tb, qb), wb = Qa(rb, tb, qb), xb = Qa(rb, tb, sb), yb = Qa(pb, tb, sb), zb = ub ? 1 : -1; Ra(vb, wb, xb, 0, zb, 0); Ra(vb, xb, yb, 0, zb, 0); }
+function Ta(pb, qb, rb, sb, tb, ub) { var vb = Qa(pb, Ka, qb), wb = Qa(rb, Ka, sb), xb = Qa(rb, La, sb), yb = Qa(pb, La, qb); Ra(vb, wb, xb, tb, 0, ub); Ra(vb, xb, yb, tb, 0, ub); }
+var Ua = Ma.map(function (pb) {
+var qb = pb.pts.map(function (sb) { return sb[0]; }), rb = pb.pts.map(function (sb) { return sb[1]; });
+return { h: pb, x0: Math.min.apply(null, qb), x1: Math.max.apply(null, qb), z0: Math.min.apply(null, rb), z1: Math.max.apply(null, rb) };
+});
+Ua.forEach(function (pb) { var qb = 0.006; pb.x0 = Math.max(Ga, pb.x0 - qb); pb.x1 = Math.min(Ha, pb.x1 + qb); pb.z0 = Math.max(Ia, pb.z0 - qb); pb.z1 = Math.min(Ja, pb.z1 + qb); });
+for (var Va = 0; Va < Ua.length; Va++) for (var Wa = Va + 1; Wa < Ua.length; Wa++) {
+var Xa = Ua[Va], Ya = Ua[Wa];
+if (Xa.x0 < Ya.x1 && Ya.x0 < Xa.x1 && Xa.z0 < Ya.z1 && Ya.z0 < Xa.z1) {
+var Za = Math.min(Xa.x1, Ya.x1) - Math.max(Xa.x0, Ya.x0), _a = Math.min(Xa.z1, Ya.z1) - Math.max(Xa.z0, Ya.z0);
+if (_a <= Za) { if (Xa.z0 < Ya.z0) { var $a = (Xa.h.zmax + Ya.h.zmin) / 2; Xa.z1 = Math.min(Xa.z1, $a); Ya.z0 = Math.max(Ya.z0, $a); } else { var ab = (Ya.h.zmax + Xa.h.zmin) / 2; Ya.z1 = Math.min(Ya.z1, ab); Xa.z0 = Math.max(Xa.z0, ab); } }
+else { if (Xa.x0 < Ya.x0) { var bb = (Xa.h.xmax + Ya.h.xmin) / 2; Xa.x1 = Math.min(Xa.x1, bb); Ya.x0 = Math.max(Ya.x0, bb); } else { var cb = (Ya.h.xmax + Xa.h.xmin) / 2; Ya.x1 = Math.min(Ya.x1, cb); Xa.x0 = Math.max(Xa.x0, cb); } }
+}
+}
+var db = Ua.map(function (pb) { return { x0: pb.x0, x1: pb.x1, z0: pb.z0, z1: pb.z1 }; }).concat(g(Na).map(function (pb) { return { x0: pb.x0, x1: pb.x1, z0: pb.z0, z1: Ja, vazio: true }; }));
+var eb = [Ga, Ha], fb = [Ia, Ja];
+db.forEach(function (pb) { eb.push(pb.x0, pb.x1); fb.push(pb.z0, pb.z1); });
+function gb(pb) { pb.sort(function (rb, sb) { return rb - sb; }); var qb = []; pb.forEach(function (rb) { if (!qb.length || rb - qb[qb.length - 1] > 1e-6) qb.push(rb); }); return qb; }
+eb = gb(eb); fb = gb(fb);
+for (var hb = 0; hb + 1 < eb.length; hb++) for (var ib = 0; ib + 1 < fb.length; ib++) {
+var jb = (eb[hb] + eb[hb + 1]) / 2, kb = (fb[ib] + fb[ib + 1]) / 2;
+if (db.some(function (pb) { return jb > pb.x0 && jb < pb.x1 && kb > pb.z0 && kb < pb.z1; })) continue;
+Sa(eb[hb], fb[ib], eb[hb + 1], fb[ib + 1], La, true); Sa(eb[hb], fb[ib], eb[hb + 1], fb[ib + 1], Ka, false);
+}
+Ua.forEach(function (pb) {
+var qb = pb.h, rb = qb.c, sb = [];
+qb.pts.forEach(function (Db) { sb.push(Math.atan2(Db[1] - rb[1], Db[0] - rb[0])); });
+[[pb.x0, pb.z0], [pb.x1, pb.z0], [pb.x1, pb.z1], [pb.x0, pb.z1]].forEach(function (Db) { sb.push(Math.atan2(Db[1] - rb[1], Db[0] - rb[0])); });
+sb = gb(sb.map(function (Db) { return Db < 0 ? Db + p : Db; }));
+function tb(Db) {
+var Eb = Math.cos(Db), Fb = Math.sin(Db), Gb = null;
+for (var Hb = 0; Hb < qb.pts.length; Hb++) {
+var Ib = qb.pts[Hb], Jb = qb.pts[(Hb + 1) % qb.pts.length], Kb = Jb[0] - Ib[0], Lb = Jb[1] - Ib[1], Mb = Eb * Lb - Fb * Kb;
+if (Math.abs(Mb) < 1e-12) continue;
+var Nb = ((Ib[0] - rb[0]) * Lb - (Ib[1] - rb[1]) * Kb) / Mb, Ob = ((Ib[0] - rb[0]) * Fb - (Ib[1] - rb[1]) * Eb) / Mb;
+if (Nb > 0 && Ob >= -1e-9 && Ob <= 1 + 1e-9 && (Gb == null || Nb < Gb)) Gb = Nb;
+}
+return [rb[0] + Eb * Gb, rb[1] + Fb * Gb];
+}
+function ub(Db) {
+var Eb = Math.cos(Db), Fb = Math.sin(Db), Gb = Infinity;
+if (Eb > 1e-12) Gb = Math.min(Gb, (pb.x1 - rb[0]) / Eb); if (Eb < -1e-12) Gb = Math.min(Gb, (pb.x0 - rb[0]) / Eb);
+if (Fb > 1e-12) Gb = Math.min(Gb, (pb.z1 - rb[1]) / Fb); if (Fb < -1e-12) Gb = Math.min(Gb, (pb.z0 - rb[1]) / Fb);
+return [rb[0] + Eb * Gb, rb[1] + Fb * Gb];
+}
+var vb = sb.map(tb), wb = sb.map(ub), xb = sb.length;
+[[La, 1], [Ka, -1]].forEach(function (Db) {
+for (var Eb = 0; Eb < xb; Eb++) {
+var Fb = (Eb + 1) % xb, Gb = Qa(vb[Eb][0], Db[0], vb[Eb][1]), Hb = Qa(wb[Eb][0], Db[0], wb[Eb][1]), Ib = Qa(wb[Fb][0], Db[0], wb[Fb][1]), Jb = Qa(vb[Fb][0], Db[0], vb[Fb][1]);
+Ra(Gb, Hb, Ib, 0, Db[1], 0); Ra(Gb, Ib, Jb, 0, Db[1], 0);
+}
+});
+for (var yb = 0; yb < qb.pts.length; yb++) {
+var zb = qb.pts[yb], Ab = qb.pts[(yb + 1) % qb.pts.length], Bb = (zb[0] + Ab[0]) / 2 - rb[0], Cb = (zb[1] + Ab[1]) / 2 - rb[1];
+Ta(zb[0], zb[1], Ab[0], Ab[1], -Bb, -Cb);
+}
+});
+var lb = g(Na).slice().sort(function (pb, qb) { return pb.x0 - qb.x0; });
+Ta(Ga, Ia, Ha, Ia, 0, -1); Ta(Ha, Ia, Ha, Ja, 1, 0); Ta(Ga, Ja, Ga, Ia, -1, 0);
+var mb = Ha;
+for (var nb = lb.length - 1; nb >= 0; nb--) { var ob = lb[nb]; Ta(mb, Ja, ob.x1, Ja, 0, 1); Ta(ob.x1, Ja, ob.x1, ob.z0, -1, 0); Ta(ob.x1, ob.z0, ob.x0, ob.z0, 0, 1); Ta(ob.x0, ob.z0, ob.x0, Ja, 1, 0); mb = ob.x0; }
+Ta(mb, Ja, Ga, Ja, 0, 1);
+return { v: Oa, f: Pa };
+}
+function oa(Ga, Ha, Ia, Ja, Ka) {
+var La = e()._f, Ma = La.Malha(), Na = function (Wa, Xa, Ya, Za) { return La.anelRR(Wa, 0, 0, Xa, Ya, Za, Ka); };
+var Oa = Ga.L / 2, Pa = Ga.P / 2, Qa = Math.max(0.05, (Ha ? Ha.L : Ga.L - 0.02) / 2 - 0.004), Ra = Math.max(0.05, (Ha ? Ha.P : Ga.P - 0.02) / 2 - 0.004), Sa = Math.min(0.03, Qa * 0.3), Ta = 0.0012, Ua = Ja ? 0.0015 : 0;
+var Va = [];
+if (Ja) Va.push(Na(Ua, Oa, Pa, 0.01), Na(Ua, Qa + 0.006, Ra + 0.006, Sa + 0.006));
+Va.push(Na(0, Qa, Ra, Sa), Na(-Ia * 0.5, Qa - 0.004, Ra - 0.004, Sa), Na(-Ia + 0.02, Qa - 0.008, Ra - 0.008, Sa), Na(-Ia, Qa - 0.03, Ra - 0.03, Math.max(0.005, Sa - 0.02)),
+Na(-Ia - Ta, Qa - 0.03, Ra - 0.03, Math.max(0.005, Sa - 0.02)), Na(-Ia + 0.02 - Ta, Qa - 0.008 + Ta, Ra - 0.008 + Ta, Sa), Na(-Ta, Qa + Ta, Ra + Ta, Sa));
+if (Ja) Va.push(Na(-Ta, Oa, Pa, 0.01));
+La.loft(Ma, Va, { fechado: true });
+return Ma;
+}
+function pa(Ga, Ha, Ia) {
+var Ja = e()._f, Ka = Ja.Malha(), La = Ga.L / 2, Ma = Ga.P / 2, Na = 1;
+var Oa = function (Xa, Ya, Za, _a, $a) { return Ja.anelRR(Xa, Ya, Za, _a, $a, 0.004, Na); };
+Ja.loft(Ka, [Oa(0, 0, 0, La, Ma), Oa(-Ha, 0, 0, La, Ma), Oa(-Ha - Ia, 0, 0, La + Ia, Ma + Ia), Oa(0, 0, 0, La + Ia, Ma + Ia)], { fechado: true });
+var Pa = Ja.Malha(), Qa = Ma, Ra = -Ma + 0.04, Sa = -Ha * 0.35, Ta = -Ha * 0.9, Ua = Ia;
+var Va = [[-La, Sa, Qa], [La, Sa, Qa], [La, Ta, Ra], [-La, Ta, Ra]];
+var Wa = []; Va.forEach(function (Xa) { Wa.push(Xa[0], Xa[1], Xa[2]); }); Va.forEach(function (Xa) { Wa.push(Xa[0], Xa[1] - Ua, Xa[2]); });
+Pa.v = Wa; Pa.f = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+return { cuba: Ka, rampa: Pa };
+}
+function qa(Ga, Ha, Ia, Ja) {
+var Ka = e()._f, La = Ka.Malha(), Ma = 14;
+var Na = i(Ga && Ga.altura, Ia ? 160 : 0) / 1000 || 0.16, Oa = i(Ga && Ga.alcance, 0) / 1000 || (Ia ? 0.12 : 0.2), Pa = Ha[0], Qa = Ha[1], Ra = Ha[2];
+if (Ia) {
+var Sa = 0.025, Ta = 0.018, Ua = Math.max(0.06, Na * 0.55);
+Ka.torno(La, [[Sa, 0], [Sa, 0.006], [Ta * 1.05, 0.014], [Ta, Ua], [Ta * 0.9, Ua + 0.01], [0, Ua + 0.012]], Ma, { c: [Pa, Qa, Ra] });
+var Va = Math.max(Ua, Na - 0.012);
+Ka.tubo(La, [[Pa, Qa + Ua * 0.8, Ra], [Pa, Qa + Va, Ra + 0.004], [Pa, Qa + Va, Ra + Oa], [Pa, Qa + Va - 0.04, Ra + Oa]], 0.011, 12, { rc: Math.min(0.05, Oa * 0.35), arco: 4, fim: true });
+Ka.tubo(La, [[Pa, Qa + Ua + 0.006, Ra - 0.004], [Pa, Qa + Ua + 0.028, Ra - 0.06]], 0.0055, 8, { rc: 0 });
+} else {
+Ka.torno(La, [[0.028, 0], [0.028, 0.008], [0.016, 0.012], [0.016, 0.06], [0, 0.062]], Ma, { c: [Pa, Qa, Ra], eixo: [0, 0, 1] });
+Ka.tubo(La, [[Pa, Qa, Ra + 0.05], [Pa, Qa, Ra + Oa], [Pa, Qa - 0.05, Ra + Oa]], 0.011, 12, { rc: 0.03, arco: 4, fim: true });
+Ka.tubo(La, [[Pa, Qa + 0.02, Ra + 0.04], [Pa, Qa + 0.07, Ra + 0.06]], 0.0055, 8, { rc: 0 });
+}
+return La;
+}
+var ra = { cromado: "Metal cromado", preto_fosco: "metal preto", gold: "latão", rose_gold: "Metal rose gold", inox_escovado: "Inox escovado" };
+function sa(Ga) { return Ga.pedra.nome + (Ga.superficie !== "Polido" ? " — " + Ga.superficie.toLowerCase() : ""); }
+var ta = {};
+function ua(Ga) {
+var Ha = a.BimAcabVis; if (!Ha || !Ha.registrar) return;
+var Ia = sa(Ga); if (ta[Ia]) return; ta[Ia] = 1;
+var Ja = Ga.pedra.render || {}, Ka = i(Ja.rug, 0.2) + (Ga.superficie === "Levigado" ? 0.45 : (Ga.superficie === "Escovado" ? 0.35 : 0));
+Ha.registrar([{ id: "marm-" + n(Ia).replace(/[^a-z0-9]+/g, "-"), rotulo: Ia, grupo: "pedra", cor: Ja.cor || "#cccccc", slug: Ja.slug || "", rug: Math.min(0.95, Ka), met: 0 },
+{ id: "marm-metal-rose-gold", rotulo: "Metal rose gold", grupo: "metal", cor: "#c9907a", slug: "", rug: 0.25, met: 0.9 },
+{ id: "marm-inox-escovado", rotulo: "Inox escovado", grupo: "metal", cor: "#c4c8cc", slug: "", rug: 0.38, met: 0.85 }]);
+}
+function va(Ga, Ha) {
+var Ia = Ga.L, Ja = Ga.P, Ka = Ga.H, La = Ga.e, Ma = sa(Ga), Na = -Ia / 2, Oa = Ia / 2;
+ua(Ga);
+var Pa = [], Qa = [];
+Ga.cubas.forEach(function (ib) {
+if (ib.instalacao === "apoio") return;
+if (ib.instalacao === "semi_encaixe") { Qa.push({ x0: ib.xc - ib.rec.L / 2, x1: ib.xc + ib.rec.L / 2, z0: Ja - ib.rec.P }); return; }
+var jb = S(ib.rec).map(function (kb) { return [ib.xc + kb[0], ib.zc + kb[1]]; });
+Pa.push(Ra(jb, [ib.xc, ib.zc]));
+});
+Ga.furos.forEach(function (ib) { var jb = S({ forma: "redondo", L: ib.d, P: ib.d }, 20).map(function (kb) { return [ib.x + kb[0], ib.z + kb[1]]; }); Pa.push(Ra(jb, [ib.x, ib.z])); });
+function Ra(ib, jb) { var kb = ib.map(function (mb) { return mb[0]; }), lb = ib.map(function (mb) { return mb[1]; }); return { pts: ib, c: jb, xmin: Math.min.apply(null, kb), xmax: Math.max.apply(null, kb), zmin: Math.min.apply(null, lb), zmax: Math.max.apply(null, lb) }; }
+var Sa = na(Na, Oa, 0, Ja, Ka - La, Ka, Pa, Qa);
+Ha._add(Ma, Sa.v, Sa.f, {});
+var Ta = Ga.saia;
+if (Ta.h > 0) {
+var Ua = [[Na, Oa]];
+Qa.forEach(function (ib) { var jb = []; Ua.forEach(function (kb) { if (ib.x1 <= kb[0] || ib.x0 >= kb[1]) jb.push(kb); else { if (ib.x0 > kb[0]) jb.push([kb[0], ib.x0]); if (ib.x1 < kb[1]) jb.push([ib.x1, kb[1]]); } }); Ua = jb; });
+Ua.forEach(function (ib) { if (ib[1] - ib[0] > 0.005) Ha.caixa(Ma, (ib[0] + ib[1]) / 2, Ka - Ta.h, Ja - La / 2, ib[1] - ib[0], Ta.h - La, La); });
+if (Ta.lados.esq) Ha.caixa(Ma, Na + La / 2, Ka - Ta.h, Ja / 2, La, Ta.h - La, Ja - 2 * La);
+if (Ta.lados.dir) Ha.caixa(Ma, Oa - La / 2, Ka - Ta.h, Ja / 2, La, Ta.h - La, Ja - 2 * La);
+}
+var Va = Ga.rodabanca;
+if (Va.h > 0) {
+if (Va.lados.fundo) Ha.caixa(Ma, 0, Ka, La / 2, Ia, Va.h, La);
+var Wa = Va.lados.fundo ? La : 0, Xa = Ja - Wa;
+if (Va.lados.esq) Ha.caixa(Ma, Na + La / 2, Ka, Wa + Xa / 2, La, Va.h, Xa);
+if (Va.lados.dir) Ha.caixa(Ma, Oa - La / 2, Ka, Wa + Xa / 2, La, Va.h, Xa);
+}
+var Ya = Ka - La - (Ta.h > 0 ? Ta.h - La : 0);
+if (Ga.apoio === "Mão-francesa") {
+var Za = Y(Ia), _a = Math.min(0.4, Ja * 0.7);
+for (var $a = 0; $a < Za; $a++) {
+var ab = Na + 0.1 + (Ia - 0.2) * (Za === 1 ? 0.5 : $a / (Za - 1));
+Ha.caixa("Branco", ab, Ka - La - 0.004, _a / 2, 0.025, 0.004, _a); Ha.caixa("Branco", ab, Ka - La - _a, 0.002, 0.025, _a, 0.004);
+Ha.caixa("Branco", ab, Ka - La - _a * 0.5 - 0.01, _a * 0.5 * 0.7, 0.02, 0.004, _a * 0.95, { rotX: -45 });
+}
+} else if (Ga.apoio === "Gabinete") {
+var bb = Math.max(0.3, Ya - 0.15);
+Ha.caixa("laca branca", 0, 0.15, Ja / 2 - 0.02, Ia - 0.02, bb, Ja - 0.06); Ha.caixa("metal preto", 0, 0.15 - 0.008, Ja / 2 - 0.05, Ia - 0.06, 0.008, Ja - 0.12);
+var cb = Math.max(1, Math.round(Ia / 0.5)), db = (Ia - 0.02) / cb;
+for (var eb = 1; eb < cb; eb++) Ha.caixa("metal preto", -Ia / 2 + 0.01 + db * eb, 0.16, Ja - 0.05 + 0.001, 0.003, bb - 0.02, 0.002);
+} else {
+[Na + 0.05, Oa - 0.05].forEach(function (ib) { Ha.caixa("Pintura branca", ib, 0, Ja / 2, 0.1, Ya, Ja); });
+}
+var fb = e(), gb = fb && fb._f, hb = 3;
+Ga.cubas.forEach(function (ib) {
+var jb = ib.ext, kb = ib.instalacao, lb = !ib.inox, mb;
+if (!gb) return;
+if (kb === "esculpida") {
+var nb = pa(ib.rec, Math.max(0.08, jb.H), La);
+Ha._add(Ma, nb.cuba.v, nb.cuba.f, { x: ib.xc, y: Ka, z: ib.zc }); Ha._add(Ma, nb.rampa.v, nb.rampa.f, { x: ib.xc, y: Ka, z: ib.zc });
+mb = Ka - Math.max(0.08, jb.H);
+} else if (lb) {
+var ob = kb === "apoio" ? 0 : 1, pb = fb.gerar("cuba", { W: jb.L, P: jb.P, Hc: jb.H, Ea: Math.max(0.1, ib.Ea), modelo: ob, ret: /retang|quadrad/.test(n(ib.cat.formato)) ? 1 : 0, metais: 0 }, { nivel: 0 });
+var qb = kb === "undermount" ? Ka - La - 0.009 : (kb === "apoio" ? Ka : Ka);
+if (pb.ok) pb.partes.forEach(function (Hb) { Ha._add(Hb.material === "@" ? "Louça branca" : Hb.material, Hb.v, Hb.f, { x: ib.xc, y: qb, z: ib.zc }); });
+mb = kb === "apoio" ? Ka + 0.01 : qb - jb.H + 0.012;
+} else {
+var rb = kb === "sobrepor" || kb === "embutir" || kb === "tanque";
+var sb = oa(jb, kb === "undermount" ? null : ib.rec, jb.H, rb, hb);
+Ha._add("Inox", sb.v, sb.f, { x: ib.xc, y: kb === "undermount" ? Ka - La - 0.002 : Ka, z: ib.zc });
+mb = (kb === "undermount" ? Ka - La - 0.002 : Ka) - jb.H;
+}
+if (!Ga.metais3d) return;
+var tb = ra[(ib.torneira && ib.torneira.acabamento) || "cromado"] || "Metal cromado", ub = gb.Malha(), vb = 12;
+var wb = Ka - ib.Ea, xb = ib.xc, yb = ib.zc, zb = ib.inox ? 0.045 : 0.021;
+gb.torno(ub, [[zb * 0.3, 0.004], [zb, 0.002], [zb * 1.05, 0], [zb * 0.98, -0.004], [zb * 0.6, -0.006]], vb, { c: [xb, mb + 0.003, yb] });
+var Ab = Math.min(mb - 0.06, wb + 0.08);
+gb.tubo(ub, [[xb, mb - 0.004, yb], [xb, Ab, yb]], 0.016, vb, { rc: 0 });
+gb.torno(ub, [[0.02, 0], [0.033, 0.006], [0.034, 0.03], [0.034, 0.1], [0.03, 0.11], [0.018, 0.12], [0, 0.121]], vb, { c: [xb, Ab - 0.12, yb] });
+gb.tubo(ub, [[xb, wb + 0.0, yb - 0.02], [xb, wb, Math.max(0.03, yb - 0.06)], [xb, wb, 0.0]], 0.016, vb, { rc: 0.02, arco: 3 });
+Ha._add(tb === "Metal cromado" ? "Metal cromado" : tb, ub.v, ub.f, {});
+var Bb = ib.torneira;
+if (Bb) {
+var Cb = Bb.instalacao === "mesa", Db = ib.furosTorneira[ib.furosTorneira.length > 1 ? 1 : 0];
+var Eb = Cb ? (Db ? [Db.x, Ka, Db.z] : [ib.xc, kb === "apoio" ? Ka : Ka, ib.zc - ib.rec.P / 2 - 0.03]) : [ib.xc, ib.yAgua, 0];
+var Fb = qa(Bb, Eb, Cb, hb);
+Ha._add(tb, Fb.v, Fb.f, {});
+if (Cb) {
+var Gb = gb.Malha();
+Ga.conectores.filter(function (Hb) { return (Hb.id === "af" + ib.suf || Hb.id === "aq" + ib.suf); }).forEach(function (Hb) {
+var Ib = Ka - La - 0.02;
+gb.tubo(Gb, [[Eb[0], Ib, Eb[2]], [Eb[0], Ib - 0.06, Eb[2]], [Hb.x, Hb.y + 0.03, Math.max(0.03, Eb[2] * 0.5)], [Hb.x, Hb.y, 0.03], [Hb.x, Hb.y, 0]], 0.0045, 8, { rc: 0.03, arco: 3 });
+});
+if (Gb.f.length) Ha._add("Inox escovado", Gb.v, Gb.f, {});
+}
+}
+});
+return Ha;
+}
+function wa(Ga, Ha, Ia, Ja) {
+var Ka = d();
+if (!Ka) { Ja.ok = false; Ja.erros = (Ja.erros || []).concat(["o gerador de geometria (js/mobgeo.js) não carregou"]); return Ja; }
+var La = Ja.valores || {}, Ma;
+try { Ma = U(La, { ambiente: Ga.ambiente }); } catch (Pa) { Ja.ok = false; Ja.erros = (Ja.erros || []).concat(["bancada: " + Pa.message]); return Ja; }
+var Na = Ka.cena();
+try { va(Ma, Na); } catch (Pa) { Ja.ok = false; Ja.erros = (Ja.erros || []).concat(["bancada (3D): " + Pa.message]); return Ja; }
+Ja.solidos = Na.solidos("marm:");
+Ja.caixa = Na.env ? { x0: Na.env.x0, y0: Na.env.y0, z0: Math.max(0, Na.env.z0), x1: Na.env.x1, y1: Na.env.y1, z1: Na.env.z1 } : null;
+if (Ja.caixa) Ja.caixa.z0 = 0;
+Ja.conectores = Ma.conectores.map(function (Pa) { var Qa = { id: Pa.id, nome: Pa.nome, sistema: Pa.sistema, dn: Pa.dn, x: Pa.x, y: Pa.y, z: Pa.z }; if (Pa.torneira) { Qa.vazao_L_min = Pa.vazao_L_min; Qa.pressaoMin_kPa = Pa.pressaoMin_kPa; Qa.pressaoMax_kPa = Pa.pressaoMax_kPa; Qa.torneira = Pa.torneira; } return Qa; });
+var Oa = W(Ma);
+Ja.quantitativo = { unidade: "m2", quantidade: Oa.m2, codigo: "", codigoOrigem: "", fonte: "", descricao: "Bancada em " + Ma.pedra.nome + " (marmoraria: ver orçamento da bancada)" };
+Ja.marmoraria = { def: xa(Ma), quantitativo: Oa };
+Ja.avisosFamilia = Ma.avisos.concat(Ma.pendencias).concat(Ma.escolhas.map(function (Pa) { return Pa.texto; }));
+Ja.escolhas = Ma.escolhas.slice();
+return Ja;
+}
+function xa(Ga) {
+return { ambiente: Ga.ambiente, L: Ga.L, P: Ga.P, H: Ga.H, e: Ga.e, pedra: Ga.pedra.nome, superficie: Ga.superficie, borda: Ga.borda, saia: Ga.saia, rodabanca: Ga.rodabanca, apoio: Ga.apoio,
+cubas: Ga.cubas.map(function (Ha) { return { rotulo: Ha.rotulo, instalacao: Ha.instalacao, recorte: { forma: Ha.rec.forma, L: m(Ha.rec.L), P: m(Ha.rec.P), raio: m(Ha.rec.raio), fonte: Ha.rec.fonte }, xL: m(Ha.xL), zFrente: m(Ha.zFrente), torneira: Ha.torneira ? C(Ha.torneira) : "" }; }),
+furos: Ga.furos.map(function (Ha) { return { tipo: Ha.tipo, d: m(Ha.d), xL: m(Ha.xL), zFrente: m(Ha.zFrente) }; }), pecas: Ga.pecas, avisos: Ga.avisos, pendencias: Ga.pendencias };
+}
+function ya(Ga, Ha, Ia, Ja, Ka, La, Ma) {
+var Na = { nome: Ga, tipoDado: Ha, escopo: La || "instancia", valor: Ia, grupo: Ja };
+if (Ka) Na.descricao = Ka; if (Ma) Na.opcoes = Ma;
+return Na;
+}
+function za(Ga) {
+var Ha = N(Ga), Ia = O(Ga), Ja = J().map(function (Ua) { return Ua.nome; });
+var Ka = Ha.map(B), La = ["Sem torneira"].concat(Ia.map(C));
+var Ma = function (Ua) { return Ua.recorte && (Ua.recorteFonte === "fabricante" || Ua.recorteFonte === "loja") && (Ua.n_cubas || 1) === 1; };
+var Na = Ha.filter(function (Ua) { return Ma(Ua) && (Ga === "cozinha" ? Ua.instalacao === "embutir" : Ua.instalacao === "embutir" || Ua.instalacao === "sobrepor"); })[0] ||
+Ha.filter(function (Ua) { return Ma(Ua) && Ua.instalacao !== "tanque"; })[0] || Ha[0];
+var Oa = Ia.filter(function (Ua) { return Ua.instalacao === "mesa"; })[0] || Ia[0];
+var Pa = Ja.filter(function (Ua) { return Ga === "cozinha" ? /preto s[aã]o gabriel/i.test(Ua) : /branco|dallas|siena/i.test(Ua); })[0] || Ja[0] || "";
+var Qa = Ga === "cozinha" ? s.alturaCozinha : s.alturaBanho, Ra = Ga === "cozinha" ? 1.6 : 1.2, Sa = Ga === "cozinha" ? 0.6 : 0.55;
+var Ta = Ga === "cozinha" ? "Bancada de cozinha em pedra com cuba e torneira" : "Bancada de banheiro em pedra com cuba e torneira";
+return {
+id: "ra-marm-bancada-" + (Ga === "cozinha" ? "cozinha" : "banho"), nome: Ta, categoria: Ga === "cozinha" ? "cozinha" : "banho", hospedagem: "livre", geometria: "marmoraria", ambiente: Ga, disciplina: "mobiliario", previa: "modelador",
+descricao: "Conjunto da marmoraria: tampo de pedra recortado de verdade (sobrepor → furo pelo gabarito; por baixo → corte com borda polida; esculpida → rebaixo com caimento), saia, rodabanca, apoio, cuba do catálogo, torneira (furo de mesa pela ficha; de parede sem furo) e os pontos de água e esgoto de cada cuba na parede. Troque a pedra, a cuba e a torneira nas Propriedades. Origem: no piso, no meio do comprimento, com o fundo na parede (Z = 0).",
+parametros: [
+ya("Comprimento", "comprimento", Ra, "Dimensões", "Comprimento total da pedra"), ya("Profundidade", "comprimento", Sa, "Dimensões", "Da parede à frente da pedra"),
+ya("Altura", "comprimento", Qa, "Dimensões", "Do piso ao topo do tampo (Deca p.116: 850 a 900 mm; PNE 780 a 800 mm)"),
+ya("Espessura", "comprimento", 0.02, "Pedra", "Espessura da chapa: 0,02 ou 0,03 m", "instancia", ["0,02", "0,03"]),
+ya("Pedra", "texto", Pa, "Pedra", "Tipo de pedra (nome comercial, com fonte no catálogo)", "instancia", Ja),
+ya("Acabamento_superficie", "texto", "Polido", "Pedra", "Polido, levigado ou escovado", "instancia", x),
+ya("Borda", "texto", "Reta", "Pedra", "Acabamento da borda aparente", "instancia", w),
+ya("Saia_altura", "comprimento", Ga === "cozinha" ? 0.04 : 0.10, "Saia e rodabanca", "Altura aparente da frente (0 = sem saia); peça em meia-esquadria"),
+ya("Saia_lados", "texto", "Frente", "Saia e rodabanca", "", "instancia", z),
+ya("Rodabanca_altura", "comprimento", 0.10, "Saia e rodabanca", "Altura do frontão sobre o tampo (0 = sem)"),
+ya("Rodabanca_lados", "texto", "Fundo", "Saia e rodabanca", "", "instancia", A),
+ya("Apoio", "texto", Ga === "cozinha" ? "Gabinete" : "Mão-francesa", "Construção", "", "instancia", y),
+ya("Cubas", "inteiro", 1, "Cuba", "0, 1 ou 2 cubas"),
+ya("Cuba", "texto", Na ? B(Na) : "", "Cuba", "Fabricante — instalação e medida (o recorte segue o gabarito do fabricante)", "instancia", Ka),
+ya("Posicao_cuba", "comprimento", 0, "Cuba", "Da ponta ESQUERDA ao eixo da cuba (0 = automática: centrada)"),
+ya("Recuo_cuba", "comprimento", 0, "Cuba", "Da borda frontal da pedra à frente do recorte (0 = automático)"),
+ya("Cuba_2", "texto", Na ? B(Na) : "", "Cuba", "Segunda cuba (com Cubas = 2)", "instancia", Ka),
+ya("Posicao_cuba_2", "comprimento", 0, "Cuba", "Da ponta esquerda ao eixo da 2ª cuba (0 = automática: a 3/4)"),
+ya("Torneira", "texto", Oa ? C(Oa) : "Sem torneira", "Torneira", "Mesa (furo pela ficha) ou parede (sem furo; o ponto vai para a parede)", "instancia", La),
+ya("Torneira_2", "texto", Oa ? C(Oa) : "Sem torneira", "Torneira", "Torneira da 2ª cuba", "instancia", La),
+ya("Padrao_metais", "texto", "Médio", "Torneira", "Padrão dos metais (econômico, médio, alto): com a cuba \"Sem torneira\", o orçamento leva a torneira provisória deste padrão — o maior preço público dele", "instancia", da),
+ya("Metais_3D", "simnao", true, "Construção", "Desenhar válvula, sifão e flexíveis no 3D")
+],
+tipos: Ga === "cozinha"
+? [{ id: "c160", nome: "1,60 m — 1 cuba", valores: {} }, { id: "c200", nome: "2,00 m — 1 cuba", valores: { Comprimento: 2.0 } }, { id: "c240", nome: "2,40 m — 2 cubas", valores: { Comprimento: 2.4, Cubas: 2 } }]
+: [{ id: "b80", nome: "0,80 m — 1 cuba", valores: { Comprimento: 0.8 } }, { id: "b120", nome: "1,20 m — 1 cuba", valores: {} }, { id: "b160", nome: "1,60 m — 2 cubas", valores: { Comprimento: 1.6, Cubas: 2 } }],
+quantitativo: { unidade: "m2", quantidade: "1", codigo: "", fonte: "", descricao: Ta }
+};
+}
+var Aa = null;
+function Ba() { if (!Aa) Aa = [za("banho"), za("cozinha")]; return o(Aa); }
+function Ca() { var Ga = a.FamiliasRA || b("FamiliasRA", "familiasra.js"); if (Ga && Ga.registrar) Ga.registrar(Ba()); }
+function Da(Ga) { return /^ra-marm-/.test(h(Ga)); }
+function Ea(Ga, Ha, Ia) {
+var Ja = a.Familia || b("Familia", "familia.js"); if (!Ja) return null;
+var Ka = Ja.avaliar(Ga, Ia, Ha || {}); if (!Ka || !Ka.valores) return null;
+return U(Ka.valores, { ambiente: Ga.ambiente });
+}
+var Fa = {
+REGRA: s, DES: u, BORDAS: w, SUPERFICIES: x, APOIOS: y, FONTE_DECA: q, FONTE_TIGRE: r,
+dados: c, cuba: G, torneira: H, pedra: K, pedrasExtras: L, cubasDe: N, torneirasDe: O, rotuloCuba: B, rotuloTorneira: C,
+alternativasCuba: P, alternativasTorneira: Q,
+recorteDe: R, contorno: S, montar: U, quantitativo: W, orcamento: ia, itensQuantitativo: ja, orcamentoTabela: ka, planoChapa: ma, chapaDe: la, maosFrancesas: Y,
+malha: va, placaFurada: na, completar: wa, familia: za, lista: Ba, registrar: Ca, ehMarmoraria: Da, deInstancia: Ea, resumo: xa,
+materialPedra: sa, entreMesa: t, torneiraDoPadrao: ga, padraoDe: ea, _limpar: function () { D = E = null; Aa = null; }
+};
+a.Marmoraria = Fa;
+Ca();
+if (typeof module !== "undefined" && module.exports) module.exports = Fa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

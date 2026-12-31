@@ -1,1771 +1,1573 @@
-/* =====================================================================
- * bimanot2dui.js — ANOTAÇÃO NAS VISTAS 2D (prévia
- * `?previa=modelador`). Fase P7 do plano do BIM, frentes A,
- * B e C. O motor é o js/bimanot.js (bloco P7, `BimAnotP7`): referências,
- * medida, ops e SVG; aqui só se ARMA a ferramenta, se CLICA na vista, se
- * GRAVA a op e se mostra Propriedades.
- *
- * O QUE APARECE (fita › Anotar, só com a prévia)
- *   · Cota: Alinhada, Linear (horizontal/vertical), Angular, Radial,
- *     Diâmetro, Comprimento do arco, Cota de elevação, Inclinação — e
- *     "Tipos de cota e texto" (os tipos nomeados, Duplicar/Editar tipo).
- *     A cota agarra FACE, EIXO ou PONTA da peça (clique perto dela) e
- *     acompanha quando a peça anda; mais de duas referências = cadeia; um
- *     clique no vazio posiciona a linha (o 3º clique posiciona a linha).
- *   · Texto: Texto (com ou sem chamada), Símbolo, Nota-chave.
- *   · Detalhe: Linha de detalhe (estilo de linha), Região preenchida,
- *     Região de mascaramento, Componente de detalhe (biblioteca RA), Legenda.
- *   · Revisão: Nuvem de revisão (ligada a uma revisão do projeto) e
- *     Revisões do projeto (número, data, descrição, emitido por).
- *   · Seleção: clique na anotação (sem ferramenta) → Propriedades: tipo,
- *     prefixo/sufixo, EQ, Travar, texto, estilo, padrão…; Delete apaga.
- *   · Cota TRAVADA violada (a peça andou): o aviso "Restrição não
- *     satisfeita", com Mover junto / Destravar / Desfazer.
- * Sem a prévia, `ativo()` é falso e nada disto liga.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function A7() { return global.BimAnotP7 || null; }
-  function B() { return global.BIM || null; }
-  function P2() { return global.Bim2D || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function novoId() { return "n7" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36); }
-  function hoje() { var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; }; return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear(); }
-
-  /* comando da fita → o que ele faz */
-  var CMDS = {
-    "p7-cota-alinhada": { k: "cota", cota: "alinhada", rotulo: "Cota alinhada" },
-    /* COTA RÁPIDA (29/10/2026): a mesma Cota, em modo CONTÍNUO — cada clique acrescenta um trecho e a cadeia vira de direção sozinha */
-    "cota-continua": { k: "cota", cota: "alinhada", rotulo: "Cota contínua", continua: true },
-    "p7-cota-linear": { k: "cota", cota: "linear", rotulo: "Cota linear" },
-    "p7-cota-angular": { k: "cota", cota: "angular", rotulo: "Cota angular" },
-    "p7-cota-radial": { k: "cota", cota: "radial", rotulo: "Cota radial" },
-    "p7-cota-diametro": { k: "cota", cota: "diametro", rotulo: "Cota de diâmetro" },
-    "p7-cota-arco": { k: "cota", cota: "arco", rotulo: "Cota de comprimento de arco" },
-    "p7-cota-elevacao": { k: "cota", cota: "elevacao", rotulo: "Cota de elevação" },
-    "p7-cota-inclinacao": { k: "cota", cota: "inclinacao", rotulo: "Inclinação de ponto" },
-    /* COTAS (js/bimcotasui.js, 13/10/2026): a cota por coordenada (ordenada a partir de uma origem) */
-    "cota-coordenada": { k: "cota", cota: "coordenada", rotulo: "Cota por coordenada" },
-    "p7-texto": { k: "texto", rotulo: "Texto" },
-    "p7-simbolo": { k: "simbolo", rotulo: "Símbolo" },
-    /* NÍVEL DE COTA (16/11/2026): o símbolo de nível só gráfico — nome e cota na anotação, nada do modelo */
-    "p7-nivel-cota": { k: "nivelCota", rotulo: "Nível de cota" },
-    "p7-nota-chave": { k: "notaChave", rotulo: "Nota-chave" },
-    "p7-linha-detalhe": { k: "linha", rotulo: "Linha de detalhe" },
-    "p7-regiao": { k: "regiao", rotulo: "Região preenchida" },
-    "p7-mascara": { k: "regiao", mascara: true, rotulo: "Região de mascaramento" },
-    "p7-componente": { k: "componente", rotulo: "Componente de detalhe" },
-    "p7-legenda": { k: "legenda", rotulo: "Legenda" },
-    "p7-nuvem": { k: "nuvem", rotulo: "Nuvem de revisão" }
-  };
-  var ROTULO_TIPO = { cota: "Cota", texto: "Nota de texto", simbolo: "Símbolo", nivelCota: "Nível de cota", notaChave: "Nota-chave", nuvem: "Nuvem de revisão",
-                      linha: "Linha de detalhe", regiao: "Região preenchida", componente: "Componente de detalhe", legenda: "Legenda" };
-
-  var BimAnot2DUI = {
-    _f: null,          /* ferramenta armada: { cmd, def, refs:[], pts:[], fase } */
-    _sel: null,        /* a ÚLTIMA selecionada (as Propriedades falam dela) */
-    _sels: [],         /* A2: TODAS as selecionadas — id de anotação, ou id de etiqueta ("<vista>|<peça>") */
-    _clip: null,       /* A3: o que o Ctrl+C copiou (só anotação que não depende de peça) */
-    _mouse: null,      /* A3: o último ponto do mouse numa vista 2D */
-    _opc: null,        /* opções das ferramentas (a barra de opções da ferramenta) */
-    _viol: {},         /* violações já avisadas */
-    _ultimaVista: null,
-
-    ativo: function () { try { return !!(global.BimPrevia && global.BimPrevia.modelador() && A7()); } catch (e) { return false; } },
-    estado: function () { var b = B(); var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; },
-    opcoes: function () {
-      if (this._opc) return this._opc;
-      var o = null; try { o = JSON.parse(global.localStorage.getItem("orcapro:bim:anot2d:opc") || "null"); } catch (e) { o = null; }
-      var p = { tipoCota: "", orient: "auto", tipoTexto: "t25", comLider: false, simbolo: "norte", estilo: "<Linhas finas>", forma: "linhas",
-                padrao: "Diagonal ascendente", comp: "bloco-ceramico", revisao: "", nivNome: "Nível", nivModo: "auto", nivCota: "0,00", nivLado: "dir" };
-      if (o && typeof o === "object") Object.keys(p).forEach(function (k) { if (o[k] != null) p[k] = o[k]; });
-      this._opc = p; return p;
-    },
-    _gravarOpc: function () { try { global.localStorage.setItem("orcapro:bim:anot2d:opc", JSON.stringify(this._opc)); } catch (e) {} },
-
-    /* ----------------------------------------------- fita e comandos */
-    registrar: function (reg) {
-      if (!this.ativo() || !global.BimRibbon) return false;
-      var self = this, R = global.BimRibbon;
-      var C = function (id, rot, ico, dica, grande, tipo) { var c = { id: id, rotulo: rot, icone: ico, dica: dica, tipo: tipo || "alterna" }; if (grande) c.grande = true; return c; };
-      /* COTAS (13/10/2026): o grupo chama "Cotas" e a Cota, a Cota de nível e a Inclinação valem também no
-         3D (js/bimcotasui.js troca para o 3D quando a vista ativa é o 3D); Cotar seleção, Cotar a vista,
-         Furação e Arredondamento entram neste mesmo painel pelo js/bimcotasui.js */
-      R.acrescentar("anotar", "Anotar", "Cotas", [
-        C("p7-cota-alinhada", "Cota", "regua", "Cota: clique perto da FACE, do EIXO, da PONTA, do MEIO ou do centro de FURO de uma peça, depois da outra — mais referências fazem cadeia — e clique no vazio para posicionar a linha. O valor aparece antes do clique; Tab alterna face/eixo. A cota fica presa às peças: anda, troca de perfil e muda de nível junto. No 3D, na planta e no corte.", true),
-        C("cota-continua", "Cota\ncontínua", "regua", "Cota contínua: clique o 1º ponto e depois cada ponto seguinte — cada clique acrescenta um trecho à cadeia, na mesma linha de cota, já afastada pelo Espaçamento. Se o ponto vira de direção (mais de 20°), outra cadeia começa sozinha no último ponto. Enter ou botão direito termina; Esc também (o que já foi feito fica). A tecla C liga e desliga. No 3D, na planta, no corte e na vista."),
-        C("p7-cota-linear", "Cota\nlinear", "regua", "Cota linear horizontal ou vertical (Propriedades da ferramenta): mede só na direção X ou Y da vista, entre referências."),
-        C("cota-coordenada", "Coordenada", "grade", "Cota por coordenada: clique a ORIGEM e depois cada ponto; Enter termina. Cada ponto mostra a distância até a origem (furação, locação de pilares, inserts). No 3D, na planta e no corte."),
-        C("p7-cota-angular", "Angular", "angulo", "Cota angular: clique duas linhas (faces de parede, eixos, linhas de detalhe) e onde passa o arco."),
-        C("p7-cota-radial", "Radial", "alvo", "Cota radial: clique no contorno de um pilar circular ou de um círculo/arco de detalhe e onde vai o texto."),
-        C("p7-cota-diametro", "Diâmetro", "alvo", "Cota de diâmetro: clique no contorno de um pilar circular ou de um círculo de detalhe."),
-        C("p7-cota-arco", "Comprimento\ndo arco", "ciclo", "Comprimento do arco: clique num arco de detalhe e onde passa a linha de cota."),
-        C("p7-cota-elevacao", "Cota de\nnível", "niveis", "Cota de nível: clique no topo da peça — TOS no aço, TOL na laje e no piso (o prefixo sai sozinho) — ou no nível da vista; no corte, a altura do ponto. Acompanha a peça quando ela muda de nível. No 3D, na planta e no corte."),
-        C("p7-cota-inclinacao", "Inclinação", "telhado", "Inclinação em % e em graus: na planta, clique numa água da cobertura; no corte e no 3D, clique dois pontos (as pontas da terça, da diagonal, do tubo)."),
-        C("p7-tipos", "Tipos de cota\ne texto", "ajustes", "Os tipos nomeados de cota e de texto (os da RA e os do projeto): duplicar e editar o tipo — vale para todas as cotas e textos daquele tipo.", false, "botao")
-      ]);
-      R.acrescentar("anotar", "Anotar", "Texto", [
-        C("p7-texto", "Texto", "editar", "Nota de texto na vista, com ou sem chamada (seta): o tipo de texto dá a altura (padrão RA: 2,5 · 3,5 · 5 · 7 mm), o fundo e a seta.", true),
-        C("p7-simbolo", "Símbolo", "estrela", "Símbolo 2D: norte, seta, ponto de referência, escala gráfica."),
-        C("p7-nivel-cota", "Nível de\ncota", "niveis", "Nível de cota: o símbolo de nível ▼ com nome e cota, SÓ no desenho (não muda o modelo). Clique onde vai: no corte e na elevação a cota é lida da altura clicada; na planta, ou digitando, vale o valor que você escrever. Sai na folha e no PDF."),
-        C("p7-nota-chave", "Nota-chave", "chave", "Nota-chave: a chave num quadro na vista e o texto na Legenda.")
-      ]);
-      R.acrescentar("anotar", "Anotar", "Detalhe", [
-        C("p7-linha-detalhe", "Linha de\ndetalhe", "pincel", "Linha de detalhe só desta vista, com estilo de linha (finas, médias, grossas, ocultas, centro, projeção, demolido): clique os pontos, Enter termina. Também círculo e arco (Propriedades da ferramenta).", true),
-        C("p7-regiao", "Região\npreenchida", "area", "Região preenchida: clique o contorno (Enter ou clique no 1º ponto fecha) com o padrão de preenchimento (concreto, alvenaria, terra, areia, madeira…)."),
-        C("p7-mascara", "Região de\nmascaramento", "quadrado", "Região de mascaramento: esconde o modelo por baixo (papel branco), sem borda."),
-        C("p7-componente", "Componente\nde detalhe", "bloco", "Componente de detalhe da biblioteca RA (bloco cerâmico, bloco de concreto, madeira, perfil U, junta): clique onde vai."),
-        C("p7-legenda", "Legenda", "lista", "Legenda da vista: lista os estilos de linha, os padrões, os componentes e as notas-chave usados nela."),
-        C("p7-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha: os 9 da RA (só leitura) e os do projeto — novo, duplicar, renomear, excluir; nome, espessura (pena em mm de papel), cor e padrão de linha. A linha de detalhe passa a oferecer os estilos do projeto.", false, "botao"),
-        C("p7-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha: contínua, tracejada, traço-ponto, pontilhada, traço-dois-pontos e os do Padrão RA; crie o seu por uma sequência de traço, espaço e ponto em mm de papel.", false, "botao")
-      ]);
-      /* A5: os mesmos dois diálogos também na aba Gerenciar (outro id: a fita não aceita o mesmo botão em dois lugares) */
-      R.acrescentar("gerenciar", "Gerenciar", "Estilos de linha", [
-        C("gerenc-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha do projeto (e os 9 da RA, só leitura): novo, duplicar, renomear, excluir; nome, espessura, cor e padrão.", true, "botao"),
-        C("gerenc-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha (traço, espaço, ponto em mm de papel): os da RA e os do projeto.", false, "botao")
-      ]);
-      R.acrescentar("anotar", "Anotar", "Revisão", [
-        C("p7-nuvem", "Nuvem de\nrevisão", "nuvem", "Nuvem de revisão ligada a uma revisão do projeto: clique o contorno, Enter fecha. O número da revisão aparece no identificador e a revisão vai para o carimbo.", true),
-        C("p7-revisoes", "Revisões do\nprojeto", "calendario", "Revisões do projeto (número, data, descrição, emitido por) — a tabela que o carimbo das pranchas mostra.", false, "botao")
-      ]);
-      Object.keys(CMDS).forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0) R._EXCLUSIVOS.push(k); });
-      Object.keys(CMDS).forEach(function (k) {
-        reg[k] = function (e) {
-          if (e && e.ligado === false) { self.desarmar(); status("Ferramenta desligada."); return true; }
-          return self.armar(k) !== false;
-        };
-      });
-      reg["p7-tipos"] = function () { self.dialogoTipos(); return true; };
-      reg["p7-estilos-linha"] = reg["gerenc-estilos-linha"] = function () { self.dialogoEstilosLinha(); return true; };
-      reg["p7-padroes-linha"] = reg["gerenc-padroes-linha"] = function () { self.dialogoPadroesLinha(); return true; };
-      reg["p7-revisoes"] = function () { self.dialogoRevisoes(); return true; };
-      this._ligarTeclado();
-      return true;
-    },
-
-    /* ----------------------------------------------- vista ativa */
-    vistaAtiva: function () {
-      var P = P2(); if (!P) return null;
-      var a = null; try { a = global.Gestao && global.Gestao._bimVxEst ? global.Gestao._bimVxEst().ativa : null; } catch (e) { a = null; }
-      if (a && P.ehVista2d(a) && P._cache[a]) return a;
-      if (this._ultimaVista && P._cache[this._ultimaVista]) return this._ultimaVista;
-      var ks = Object.keys(P._cache || {}).filter(function (k) { return P._cache[k] && P._cache[k].el; });
-      return ks[0] || null;
-    },
-    armar: function (cmd) {
-      var def = CMDS[cmd]; if (!def) return false;
-      var P = P2();
-      if (!this.vistaAtiva() && P) {
-        /* a anotação é da vista 2D: sem nenhuma aberta, abre a planta do 1º nível */
-        try { var nv = P.niveis()[0]; if (nv) P.abrir(P.idPlanta(nv.id)); } catch (e) {}
-      }
-      if (!this.vistaAtiva()) { toast("A anotação vai numa vista 2D: abra uma planta ou um corte (Analisar › Planta baixa).", "aviso"); return false; }
-      /* ⚠ COM O 3D NA FRENTE e uma vista 2D aberta atrás, a ferramenta armava na vista ESCONDIDA e a pessoa clicava no 3D sem
-         nada acontecer (24/12/2026). Traz a vista para a frente pelo mesmo caminho de quando não há nenhuma aberta. */
-      try {
-        var G = global.Gestao, na = G && G._bimVxEst ? G._bimVxEst().ativa : null, alvo = this.vistaAtiva();
-        if (P && P.abrir && na && !P.ehVista2d(na) && alvo !== na) P.abrir(alvo);
-      } catch (eTr) {}
-      this._limparPrevia();
-      /* a Cota e a Cota linear são simples (2 cliques); a "Cota contínua" liga o modo cadeia — o mesmo que a tecla C */
-      try { var UC = global.BimCotasUI; if (UC && UC.definirContinua && /^(p7-cota-alinhada|p7-cota-linear|cota-continua)$/.test(cmd)) UC.definirContinua(cmd === "cota-continua"); } catch (eCt) {}
-      this._f = { cmd: cmd, def: def, refs: [], pts: [], fase: 0 };
-      this._sel = null;
-      this._marcarVistas(true);
-      try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (e2) {}
-      status(this.dica());
-      if (global.FerramaoGeral) global.FerramaoGeral.revisar();   /* FERRAMENTA NA MÃO: esquadro na cota angular, lápis na linha, carimbo no símbolo */
-      return true;
-    },
-    desarmar: function () {
-      var f = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false); if (global.FerramaoGeral) global.FerramaoGeral.revisar();
-      try { if (f && global.BimRibbon) global.BimRibbon.setAtivo(f.cmd, false); if (global.BimShell && global.BimShell.repintarFita) global.BimShell.repintarFita(); } catch (e) {}
-      try { if (global.BimShell) global.BimShell.pintarProps(null); } catch (e2) {}
-    },
-    _marcarVistas: function (on) {
-      var P = P2(); if (!P) return;
-      Object.keys(P._cache || {}).forEach(function (k) { var c = P._cache[k]; if (c && c.el) { if (on) c.el.setAttribute("data-a7-ferr", "1"); else c.el.removeAttribute("data-a7-ferr"); } });
-      /* COTAS (14/10/2026): a camada da seleção se refaz (as alças da peça selecionada saem de cima das referências) */
-      try { if (global.BimSelecao && global.BimSelecao.mudou) global.BimSelecao.mudou(); } catch (eS) {}
-    },
-    dica: function () {
-      var f = this._f; if (!f) return "";
-      var d = f.def;
-      if (d.k === "cota") {
-        if (d.cota === "linear" || d.cota === "alinhada") return f.refs.length < 2 ? d.rotulo + ": clique a " + (f.refs.length ? "próxima" : "1ª") + " referência (face, eixo, ponta, meio ou furo da peça; Tab alterna face/eixo). Esc sai." : d.rotulo + ": mais uma referência faz cadeia; clique no VAZIO (longe de peça e de eixo) para posicionar a linha — Enter põe a linha por fora do desenho.";
-        if (d.cota === "coordenada") return f.refs.length ? "Cota por coordenada: clique o próximo ponto; Enter (ou clique no vazio) termina. Tab alterna face/eixo. Esc sai." : "Cota por coordenada: clique a ORIGEM. Esc sai.";
-        if (d.cota === "angular") return f.refs.length < 2 ? "Cota angular: clique a " + (f.refs.length ? "2ª" : "1ª") + " linha." : "Cota angular: clique onde passa o arco.";
-        if (d.cota === "elevacao") return f.refs.length ? "Cota de elevação: clique onde vai o texto." : "Cota de elevação: clique o ponto.";
-        if (d.cota === "inclinacao") return "Inclinação: clique numa água da cobertura (planta) ou dois pontos (corte).";
-        return f.refs.length ? d.rotulo + ": clique onde vai o texto." : d.rotulo + ": clique no contorno do círculo ou do arco.";
-      }
-      if (d.k === "nivelCota") return "Nível de cota: clique onde vai o símbolo" + (this.opcoes().nivModo === "auto" ? " (a cota é lida da altura clicada no corte/elevação)." : " (cota digitada nas opções).") + " Esc sai.";
-      if (d.k === "linha") return "Linha de detalhe: clique os pontos; Enter termina; Esc cancela.";
-      if (d.k === "regiao" || d.k === "nuvem") return d.rotulo + ": clique o contorno; Enter (ou clique no 1º ponto) fecha.";
-      if (d.k === "texto") return this.opcoes().comLider && !f.pts.length ? "Texto com chamada: clique a ponta da seta, depois onde vai o texto." : "Texto: clique onde vai o texto.";
-      return d.rotulo + ": clique onde vai.";
-    },
-
-    /* Propriedades da FERRAMENTA (a barra de opções da ferramenta) */
-    esquemaFerramenta: function () {
-      var self = this, f = this._f, M = A7(); if (!f || !M) return null;
-      var o = this.opcoes(), st = this.estado(), d = f.def, params = [];
-      function lista(id, rot, valor, ops) { return { id: id, rotulo: rot, tipo: "lista", valor: valor, opcoes: ops }; }
-      if (d.k === "cota") {
-        var est = M.ESTILO_DA_COTA[d.cota], tipos = M.tiposCota(st).filter(function (t) { return t.estilo === est; });
-        params.push(lista("tipoCota", "Tipo de cota", o.tipoCota && tipos.some(function (t) { return t.id === o.tipoCota; }) ? o.tipoCota : (tipos[0] || {}).id, tipos.map(function (t) { return { id: t.id, rotulo: t.nome }; })));
-        if (d.cota === "linear" || d.cota === "coordenada") params.push(lista("orient", "Direção", o.orient, [{ id: "auto", rotulo: "Automática" }, { id: "h", rotulo: "Horizontal" }, { id: "v", rotulo: "Vertical" }]));
-        /* COTAS: encaixe (Tab) e arredondamento — os mesmos do 3D (js/bimcotasui.js) */
-        var U = global.BimCotasUI;
-        if (U && U.paramsFerramenta) params = params.concat(U.paramsFerramenta());
-      }
-      if (d.k === "texto") {
-        params.push(lista("tipoTexto", "Tipo de texto", o.tipoTexto, M.tiposTexto(st).map(function (t) { return { id: t.id, rotulo: t.nome }; })));
-        params.push({ id: "comLider", rotulo: "Com chamada (seta)", tipo: "sim-nao", valor: !!o.comLider });
-      }
-      if (d.k === "nivelCota") {
-        params.push({ id: "nivNome", rotulo: "Nome do nível", tipo: "texto", valor: o.nivNome });
-        params.push(lista("nivModo", "Cota", o.nivModo, [{ id: "auto", rotulo: "Lida da altura clicada" }, { id: "digitada", rotulo: "Digitada" }]));
-        if (o.nivModo === "digitada") params.push({ id: "nivCota", rotulo: "Cota (m)", tipo: "texto", valor: o.nivCota });
-        params.push(lista("nivLado", "Texto", o.nivLado, [{ id: "dir", rotulo: "À direita do símbolo" }, { id: "esq", rotulo: "À esquerda do símbolo" }]));
-      }
-      if (d.k === "simbolo") params.push(lista("simbolo", "Símbolo", o.simbolo, Object.keys(M.SIMBOLOS).map(function (k) { return { id: k, rotulo: M.SIMBOLOS[k].nome }; })));
-      if (d.k === "linha") {
-        params.push(lista("estilo", "Estilo de linha", o.estilo, M.estilosLinha(st).filter(function (e) { return !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; })));
-        params.push(lista("forma", "Forma", o.forma, [{ id: "linhas", rotulo: "Linhas (pontos)" }, { id: "circulo", rotulo: "Círculo (centro e raio)" }, { id: "arco", rotulo: "Arco (centro, início e fim)" }]));
-      }
-      if (d.k === "regiao" && !d.mascara) {
-        params.push(lista("padrao", "Padrão de preenchimento", o.padrao, Object.keys(M.PADROES).map(function (k) { return { id: k, rotulo: k }; })));
-        params.push(lista("estilo", "Estilo da borda", o.estilo, M.estilosLinha(st).map(function (e) { return { id: e.id, rotulo: e.nome }; })));
-      }
-      if (d.k === "componente") params.push(lista("comp", "Componente", o.comp, Object.keys(M.COMPONENTES).map(function (k) { return { id: k, rotulo: M.COMPONENTES[k].nome }; })));
-      if (d.k === "nuvem") {
-        var revs = M.revisoes(st);
-        params.push(lista("revisao", "Revisão", o.revisao && revs.some(function (r) { return r.id === o.revisao; }) ? o.revisao : (revs.length ? revs[revs.length - 1].id : "__nova"),
-          revs.map(function (r) { return { id: r.id, rotulo: r.numero + (r.descricao ? " — " + r.descricao : "") }; }).concat([{ id: "__nova", rotulo: "Nova revisão (" + M.proximoNumero(st) + ")" }])));
-        params.push({ id: "revisoes", rotulo: "Revisões", tipo: "botao", rotuloBotao: "Revisões do projeto…", fn: function () { self.dialogoRevisoes(); } });
-      }
-      return { daVista: false, semEditarTipo: true, titulo: d.rotulo, icone: "regua", secoes: [{ nome: "Ferramenta", params: params }],
-               onMudar: function (pid, valor) {
-                 if (/^bct-/.test(pid) && global.BimCotasUI) { global.BimCotasUI.mudarCfg(pid, valor); return self.esquemaFerramenta(); }
-                 self.opcoes()[pid] = valor; self._gravarOpc(); return self.esquemaFerramenta();
-               } };
-    },
-
-    /* ----------------------------------------------- cliques na vista 2D */
-    _tol: function (id, px) {
-      var P = P2(), c = P && P._cache[id]; if (!c || !c.svg || !c.svg.getScreenCTM) return 0.08;
-      var m = c.svg.getScreenCTM(); return m && m.a ? (px || 9) / m.a : 0.08;
-    },
-    /* a cota do Nível de cota: lida da altura clicada (corte/elevação: o y do desenho é a cota com o sinal trocado; planta: o nível da vista)
-       ou a digitada. → { cota (m), auto } ou null quando falta valor */
-    _cotaDoNivel: function (id, p, o) {
-      var P = P2(), d = P && P.def ? P.def(id) : null;
-      if (o.nivModo !== "digitada") {
-        if (d && d.tipo === "corte") return { cota: Math.round(-p[1] * 1000) / 1000, auto: true };
-        if (d && d.nivel && isFinite(num(d.nivel.y, NaN))) return { cota: Math.round(num(d.nivel.y, 0) * 1000) / 1000, auto: true };
-      }
-      var tc = String(o.nivCota == null ? "" : o.nivCota).trim(), v = Number(tc.indexOf(",") >= 0 ? tc.replace(/\./g, "").replace(",", ".") : tc);
-      if (String(o.nivCota == null ? "" : o.nivCota).trim() === "" || !isFinite(v)) return null;
-      return { cota: v, auto: false };
-    },
-    _nivelY: function (id) { var P = P2(), d = P && P.def ? P.def(id) : null; return d && d.nivel ? num(d.nivel.y, 0) : null; },
-    _op: function (o) {
-      var b = B(); if (!b || !b.b2Op) { toast("O editor do modelo não está aberto.", "erro"); return false; }
-      /* anotação AUTOMÁTICA do isométrico: mexer nela ajusta a vista (js/detalheisoui.js), não grava anotação */
-      var di = global.DetalheIsoUI && global.DetalheIsoUI.aplicarOp ? global.DetalheIsoUI.aplicarOp(o) : null;
-      var ok = di === null ? b.b2Op(o) : di;
-      if (!ok) toast("Não consegui gravar a anotação (dado inválido).", "aviso");
-      return ok;
-    },
-    clique2d: function (id, ev, p) {
-      if (!this.ativo()) return false;
-      this._ultimaVista = id;
-      var f = this._f;
-      if (f && global.BimRibbon && !global.BimRibbon.ativo(f.cmd)) { this.desarmar(); f = null; }
-      if (!f) {
-        var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-a7]") : null, txPerto = null, ctrl = !!(ev && (ev.ctrlKey || ev.metaKey));
-        /* A1: a ETIQUETA (identificador de porta/janela/parede…) é selecionável como etiqueta — antes o clique pegava a PEÇA e um Delete apagava a peça do modelo.
-           Com "Identificar por categoria" armado o clique é da ferramenta. */
-        /* REVISÃO 01/12: com parede/porta/… armada na planta o clique é PONTO da ferramenta, mesmo em cima da etiqueta */
-        var pmArm = false; try { pmArm = !!(global.BimPlantaModelar && global.BimPlantaModelar.ativo() && global.BimPlantaModelar.ferramenta()); } catch (ePm) {}
-        /* 01/12/2026 (Rogério: "clico no ambiente e não acontece nada"): o clique em cima do NOME/ÁREA do ambiente é do ambiente
-           (seleciona, arrasta, Delete) — a etiqueta da porta desenhada por cima ("80×210" sobre "CLOSET") e a anotação a 7 px pegavam antes */
-        if (!alvo && !ctrl && ev && typeof document !== "undefined" && document.elementsFromPoint && isFinite(ev.clientX)) {
-          try { var pilha = document.elementsFromPoint(ev.clientX, ev.clientY) || []; for (var ia = 0; ia < pilha.length && ia < 12; ia++) { var ea = pilha[ia]; if (ea && ea.closest && ea.closest(".d2-amb-tag[data-d2-rotulo]") && /d2-amb-(tx|alvo)/.test(ea.getAttribute && ea.getAttribute("class") || "")) { if (this._sels.length) this.selecionar(null, id); return false; } } } catch (eAm) {}
-        }
-        var etEl = !alvo && !pmArm && ev && ev.target && ev.target.closest && !this._identArmado() ? ev.target.closest("[data-d2-ident-id]") : null;
-        /* CLICAR NA COTA (30/11/2026, Rogério: "estou clicando em cima da cota, não está acontecendo nada"): a linha da cota
-           tem meio pixel na tela — o clique só pegava acertando o traço. Agora vale o clique PERTO (até 7 px) da linha, da
-           marca ou do texto, como a cota do 3D (acharCota em js/bimcotasui.js). */
-        if (!alvo && !etEl && ev) { var pk = this._pertoUtil(id, ev, p); if (pk) { alvo = pk.item; txPerto = pk.tx; } }
-        /* a cota do modelo: em cima dela, ou perto (o _pertoNaTela também olha os [data-cm]) — com ferramenta de modelar armada o clique é dela */
-        var cmEl = null;
-        if (alvo && !alvo.getAttribute("data-a7") && alvo.getAttribute("data-cm") != null) { cmEl = pmArm ? null : alvo; alvo = null; txPerto = null; }
-        if (!alvo && !etEl && !cmEl && !pmArm && ev && ev.target && ev.target.closest) cmEl = ev.target.closest("[data-cm]");
-        var chave = alvo ? alvo.getAttribute("data-a7") : (etEl ? etEl.getAttribute("data-d2-ident-id") : (cmEl ? "cm:" + id + "|" + cmEl.getAttribute("data-cm") : null));
-        if (chave != null) {
-          chave = String(chave);
-          if (ctrl) { this.alternar(chave, id); return true; }   /* A2: Ctrl+clique soma/tira da seleção */
-          var jaSel = this._sels.indexOf(chave) >= 0;
-          /* COTAS: na cota JÁ selecionada (sozinha), arrastar o texto move o texto e arrastar a linha muda o deslocamento */
-          if (jaSel && this._sels.length === 1 && alvo && p && this._arrastoInicio(id, ev, p, txPerto)) return true;
-          if (!jaSel) this._definirSel([chave], id);
-          /* A1/A3: arrastar a selecionada (texto, etiqueta, linha, região…) move o grupo; sem arrastar é só o clique */
-          if (p) this._gpInicio(id, ev, p, chave, jaSel);
-          return true;
-        }
-        if (this._sels.length && !ctrl) { this.selecionar(null, id); }
-        return false;
-      }
-      if (!p) return true;
-      var M = A7(), st = this.estado(), d = f.def, o = this.opcoes(), corte = /^d2c-/.test(id), tol = this._tol(id), q = { x: p[0], y: p[1] };
-      if (f.vista && f.vista !== id) { f.refs = []; f.pts = []; }
-      f.vista = id;
-      if (d.k === "cota") return this._cliqueCota(id, p, st, f, d, o, corte, tol);
-      if (d.k === "texto") {
-        if (o.comLider && !f.pts.length) { f.pts.push(q); status(this.dica()); return true; }
-        var alvoL = f.pts[0] || null; f.pts = [];
-        this._pedirTexto("Texto", "", function (tx) {
-          var r = M.opTexto({ id: novoId(), vista: id, x: p[0], y: p[1], texto: tx, tipoTexto: o.tipoTexto, comLider: !!alvoL, lx: alvoL && alvoL.x, ly: alvoL && alvoL.y });
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          BimAnot2DUI._op(r.op); status("Texto colocado. Clique outro lugar ou Esc.");
-        });
-        return true;
-      }
-      if (d.k === "nivelCota") {
-        var rn0 = this._cotaDoNivel(id, p, o);
-        if (rn0 == null) { toast("Digite a cota do nível nas opções da ferramenta (em metros, ex.: 3,00).", "aviso"); return true; }
-        var rn = M.opNivelCota({ id: novoId(), vista: id, x: p[0], y: p[1], nomeNivel: o.nivNome, cotaZ: rn0.cota, lado: o.nivLado, auto: rn0.auto });
-        if (!rn.ok) { toast(rn.motivo, "aviso"); return true; }
-        this._op(rn.op); status("Nível de cota colocado: " + M.textoNivelCota(rn.op) + ". Clique outro lugar ou Esc.");
-        return true;
-      }
-      if (d.k === "simbolo") { var rs = M.opSimbolo({ id: novoId(), vista: id, x: p[0], y: p[1], simbolo: o.simbolo }); if (rs.ok) this._op(rs.op); return true; }
-      if (d.k === "componente") { var rc = M.opComponente({ id: novoId(), vista: id, x: p[0], y: p[1], comp: o.comp }); if (rc.ok) this._op(rc.op); return true; }
-      if (d.k === "legenda") { var rl = M.opLegenda({ id: novoId(), vista: id, x: p[0], y: p[1] }); if (rl.ok) { this._op(rl.op); this.desarmar(); } return true; }
-      if (d.k === "notaChave") {
-        this._pedirNota(function (ch, tx) { var rn = M.opNotaChave({ id: novoId(), vista: id, x: p[0], y: p[1], chave: ch, texto: tx }); if (!rn.ok) { toast(rn.motivo, "aviso"); return; } BimAnot2DUI._op(rn.op); });
-        return true;
-      }
-      if (d.k === "linha" && o.forma !== "linhas") {
-        f.pts.push(q);
-        if (o.forma === "circulo" && f.pts.length === 2) {
-          var c0 = f.pts[0], rr = Math.sqrt(Math.pow(q.x - c0.x, 2) + Math.pow(q.y - c0.y, 2)); f.pts = [];
-          var rcirc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: c0.x, cy: c0.y, r: rr } }, st); if (rcirc.ok) this._op(rcirc.op);
-        } else if (o.forma === "arco" && f.pts.length === 3) {
-          var ca = f.pts[0], pa = f.pts[1], pb = f.pts[2], ra = Math.sqrt(Math.pow(pa.x - ca.x, 2) + Math.pow(pa.y - ca.y, 2)); f.pts = [];
-          var rarc = M.opLinha({ id: novoId(), vista: id, estilo: o.estilo, arco: { cx: ca.x, cy: ca.y, r: ra, a0: Math.atan2(pa.y - ca.y, pa.x - ca.x), a1: Math.atan2(pb.y - ca.y, pb.x - ca.x) } }, st); if (rarc.ok) this._op(rarc.op);
-        }
-        this._previa(id, p); return true;
-      }
-      if (d.k === "linha" || d.k === "regiao" || d.k === "nuvem") {
-        /* clique no 1º ponto fecha o contorno */
-        if (f.pts.length >= 3 && d.k !== "linha" && Math.sqrt(Math.pow(q.x - f.pts[0].x, 2) + Math.pow(q.y - f.pts[0].y, 2)) < tol) { this.concluir(); return true; }
-        f.pts.push(q); this._previa(id, p); status(this.dica()); return true;
-      }
-      return true;
-    },
-    _cliqueCota: function (id, p, st, f, d, o, corte, tol) {
-      var M = A7(), q = { x: p[0], y: p[1] }, k = d.cota, self = this;
-      function criar(extra) {
-        var base = { id: novoId(), vista: id, cota: k, refs: f.refs, tipoCota: o.tipoCota || undefined };
-        Object.keys(extra || {}).forEach(function (x) { base[x] = extra[x]; });
-        /* COTAS: o arredondamento do padrão (mm na metálica), a inclinação também em graus e o TOS/TOL */
-        var U = global.BimCotasUI; if (U && U.ajustarCota2d) U.ajustarCota2d(base, st, id);
-        var r = M.opCota(base); if (!r.ok) { toast(r.motivo, "aviso"); return false; }
-        /* o tipo escolhido precisa ser do estilo certo; se não for, fica o padrão */
-        if (r.op.tipoCota && !M.tiposCota(st).some(function (t) { return t.id === r.op.tipoCota && t.estilo === M.ESTILO_DA_COTA[k]; })) delete r.op.tipoCota;
-        f.refs = []; self._limparPrevia();
-        var ok = self._op(r.op);
-        if (ok) status(d.rotulo + " criada. Clique a próxima ou Esc.");
-        return ok;
-      }
-      var oVista = { corte: corte, vista: id };
-      if (k === "linear" || k === "alinhada" || k === "coordenada") {
-        var h = this._acharCota(st, p, tol, id, corte, null);
-        /* COTA RÁPIDA (29/10/2026): 1º clique = A, 2º clique = B → a cota NASCE, afastada pelo Espaçamento (cota contínua: cada
-           clique é um trecho). Coordenada continua como era. */
-        if (k !== "coordenada") {
-          var rn = null;
-          if (h && !f.refs.some(function (r) { return BimAnot2DUI._mesmaRef(r, h.ref); })) rn = h.ref;
-          else if (!h) rn = { x: q.x, y: q.y };
-          if (rn) { f.vista = id; return this._aposRef(id, p, st, f, d, rn, corte); }
-          return true;
-        }
-        if (h && !f.refs.some(function (r) { return BimAnot2DUI._mesmaRef(r, h.ref); })) { f.refs.push(h.ref); status(this.dica() + " (" + h.rotulo + ")"); this._previa(id, p); return true; }
-        if (f.refs.length < 2) { f.refs.push({ x: q.x, y: q.y }); this._previa(id, p); status(this.dica()); return true; }
-        var orient = k !== "alinhada" ? (o.orient === "h" || o.orient === "v" ? o.orient : this._orientAuto(st, f.refs, p, corte)) : undefined;
-        var prov = { tipo: "cota", cota: k, refs: f.refs, orient: orient, off: 0, vista: id };
-        return criar({ orient: orient, off: M.offsetPara(st, prov, p, oVista) }) || true;
-      }
-      if (k === "angular") {
-        if (f.refs.length < 2) {
-          /* COTAS (14/10/2026): no corte (e na planta, longe de face/eixo) a linha é a ARESTA desenhada —
-             a crista da rampa, o piso, o banzo da tesoura; presa à peça quando é do editor */
-          var ha = M.acharRef(st, p, tol, "linha", id);
-          if (!ha || ha.ref.r === "centro") ha = this._acharLinhaDesenho(st, p, tol, id);
-          if (!ha) { toast("Clique perto de uma linha (face ou aresta de peça, eixo, linha de detalhe).", "aviso"); return true; }
-          f.refs.push(ha.ref); status(this.dica() + " (" + (ha.rotulo || "linha") + ")"); return true;
-        }
-        var pa = { tipo: "cota", cota: k, refs: f.refs, off: 1 };
-        return criar({ off: M.offsetPara(st, pa, p, {}) }) || true;
-      }
-      if (k === "radial" || k === "diametro" || k === "arco") {
-        if (!f.refs.length) {
-          var hc = M.acharRef(st, p, tol, "circulo", id);
-          if (!hc) { toast(corte ? "No corte o círculo é o de detalhe: desenhe um círculo/arco (Linha de detalhe) ou cote o pilar circular na planta." : "Clique no contorno de um pilar circular, de uma parede curva ou de um círculo/arco de detalhe.", "aviso"); return true; }
-          f.refs.push(hc.ref); status(this.dica()); return true;
-        }
-        var m0 = M.medirCota(st, { tipo: "cota", cota: k, refs: f.refs }, oVista);
-        var ang = m0.ok ? Math.atan2(p[1] - m0.geo.c[1], p[0] - m0.geo.c[0]) : 0;
-        var off = m0.ok ? Math.sqrt(Math.pow(p[0] - m0.geo.c[0], 2) + Math.pow(p[1] - m0.geo.c[1], 2)) - m0.geo.r : 0.3;
-        return criar({ ang: ang, off: off }) || true;
-      }
-      if (k === "elevacao") {
-        if (!f.refs.length) {
-          /* COTAS: o topo do aço (TOS) e as pontas das peças entram pelo encaixe novo; senão, o de antes */
-          /* no corte a altura é a do próprio ponto: vale qualquer encaixe (topo da laje, peitoril, degrau) */
-          var hx = this._acharCota(st, p, tol, id, corte, corte ? null : "topo");
-          var he = hx && hx.ref.r === "p3" ? hx : (corte ? (hx || { ref: { x: q.x, y: q.y } }) : M.acharRef(st, p, tol, "topo", id, null, { yMax: this._optDesenho(id).yCorte }));
-          if (he.ref.r === "nivel") he.ref.yRef = this._nivelY(id) || 0;
-          f.refs.push(he.ref); status(this.dica()); return true;
-        }
-        return criar({ lx: p[0], ly: p[1] }) || true;
-      }
-      if (k === "inclinacao") {
-        if (!corte) {
-          var hp = M.acharRef(st, p, tol, "plano", id);
-          if (!hp) {
-            /* COTAS: fora de uma água da cobertura, a inclinação entre DOIS pontos de peça (terça, tubo) */
-            var h2 = this._acharCota(st, p, tol, id, false, null);
-            if (h2 && h2.ref.r === "p3") { f.refs.push(h2.ref); if (f.refs.length >= 2) return criar({}) || true; status("Inclinação: clique o 2º ponto."); return true; }
-            toast("Clique dentro de uma água da cobertura (ou em dois pontos de uma peça).", "aviso"); return true;
-          }
-          f.refs = [hp.ref]; return criar({}) || true;
-        }
-        var hc2 = this._acharCota(st, p, tol, id, true, null);
-        f.refs.push(hc2 ? hc2.ref : { x: q.x, y: q.y });
-        if (f.refs.length >= 2) return criar({}) || true;
-        return true;
-      }
-      return true;
-    },
-    _contCfg: function () { var U = global.BimCotasUI; return U && U.config ? U.config() : { continua: false, espPapel: 7, lado: "auto" }; },
-    /* a referência nova entra: cota simples cria no 2º ponto; contínua acrescenta o trecho e vira de direção sozinha */
-    _aposRef: function (id, p, st, f, d, ref, corte) {
-      var M = A7(), CRr = global.BimCotaRapida, cf = this._contCfg();
-      if (!CRr || !cf.continua) {
-        f.refs.push(ref);
-        if (f.refs.length >= 2 || !CRr) { if (f.refs.length >= 2 && CRr) { var rs = f.refs.slice(0, 2); f.refs = []; this._cotaRapida(id, rs, p); return true; } }
-        this._previa(id, p); status(this.dica()); return true;
-      }
-      var I = M.indice(st), vo = { corte: corte, vista: id };
-      function pt(r) { var x = M.resolverRef(I, r, vo); return x && x.ok ? [x.p[0], x.p[1], 0] : null; }
-      var pts = f.refs.map(pt).filter(function (q) { return !!q; }), np = pt(ref);
-      if (!np) { toast("Não achei esse ponto na vista.", "aviso"); return true; }
-      var res = CRr.acrescentar({ pts: pts }, np, cf.virar);
-      if (res.acao === "ignora") return true;
-      if (res.acao === "vira") {
-        var ult = f.refs[f.refs.length - 1], fechar = f.refs.slice();
-        f.refs = [ult, ref];
-        this._cotaRapida(id, fechar, p);
-        status("Virou de direção: outra cadeia começou no último ponto. Enter termina."); this._previa(id, p); return true;
-      }
-      f.refs.push(ref); this._previa(id, p); status(this.dica()); return true;
-    },
-    /* cria a cota: direção automática (horizontal/vertical/alinhada), lado de fora, afastamento = Espaçamento da vista */
-    _cotaRapida: function (id, refs, p) {
-      var f = this._f, d = f && f.def; if (!d || refs.length < 2) return false;
-      var M = A7(), st = this.estado(), o = this.opcoes(), corte = /^d2c-/.test(id), CRr = global.BimCotaRapida, cf = this._contCfg(), P = P2(), cota = d.cota, orient;
-      var I = M.indice(st), vo = { corte: corte, vista: id }, ra = M.resolverRef(I, refs[0], vo), rb = M.resolverRef(I, refs[1], vo);
-      if (cota === "linear") orient = (o.orient === "h" || o.orient === "v") ? o.orient : this._orientAuto(st, refs, null, corte);
-      else if (cota === "alinhada" && ra.ok && rb.ok) {
-        var da = CRr.direcaoAuto([ra.p[0], ra.p[1], 0], [rb.p[0], rb.p[1], 0], "xy", CRr.teclas().shift);
-        if (da === "h" || da === "v") { cota = "linear"; orient = da; }
-      }
-      var esc = 50; try { esc = P.estilo(id).escala || 50; } catch (eE) {}
-      var esp = CRr.offsetPadrao({ vista: corte ? "corte" : "planta", escala: esc, espPapel: cf.espPapel });
-      var b0 = { id: novoId(), vista: id, cota: cota, refs: refs, off: this._offFora(refs, cota, orient, id, esp, p, cf.lado), orient: orient, tipoCota: o.tipoCota || undefined };
-      var Uc = global.BimCotasUI; if (Uc && Uc.ajustarCota2d) Uc.ajustarCota2d(b0, st, id);
-      var r = M.opCota(b0); this._limparPrevia();
-      if (!r.ok) { toast(r.motivo, "aviso"); return false; }
-      var ok = this._op(r.op); if (ok) status(d.rotulo + " criada (Ctrl+Z desfaz). Clique a próxima, ou Esc.");
-      return ok;
-    },
-    /* a MESMA referência (clicar duas vezes no mesmo lugar não faz cadeia): a mesma peça e a mesma parte; o
-       ponto da face (loc, do desenho) só é o mesmo se for o mesmo ponto — antes dois cantos da mesma laje
-       contavam como um, e o 3º clique virava "posicionar a linha" (14/10/2026) */
-    _mesmaRef: function (a, b) {
-      if (!a || !b || a.el == null || a.el !== b.el || a.r !== b.r || a.k !== b.k || a.i !== b.i || a.el2 !== b.el2) return false;
-      function q(v) { return Math.round(num(v, 0) * 1e5); }
-      if (a.k === "loc") return q(a.u) === q(b.u) && q(a.v) === q(b.v) && q(a.w) === q(b.w);
-      if (a.k === "aresta") return JSON.stringify([a.a, a.b]) === JSON.stringify([b.a, b.b]);
-      return true;
-    },
-    _orientAuto: function (st, refs, p, corte) {
-      var M = A7(), I = M.indice(st), vo = { corte: corte, vista: this._f && this._f.vista }, a = M.resolverRef(I, refs[0], vo), b = M.resolverRef(I, refs[refs.length - 1], vo);
-      if (!a.ok || !b.ok) return "h";
-      return Math.abs(b.p[0] - a.p[0]) >= Math.abs(b.p[1] - a.p[1]) ? "h" : "v";
-    },
-    /* COTAS (js/bimcotas.js): o encaixe da cota na vista — as faces, eixos e pontas da P7 e os pontos
-       NOTÁVEIS das peças (ponta, meio, centro de furo, cruzamento de eixos, topo do aço) projetados na
-       planta ou no corte; ponto ganha de linha numa janela de 30 % da tolerância. Tab alterna face/eixo. */
-    _acharCota: function (st, p, tol, id, corte, filtro) {
-      /* TAB (18/10/2026): com o cursor parado, o Tab percorre os candidatos sob ele — vale o escolhido */
-      var tb = this._tabC; if (tb && tb.id === id && p && Math.abs(p[0] - tb.p[0]) + Math.abs(p[1] - tb.p[1]) <= tb.raio) return tb.lista[tb.i];
-      return this._acharCota0(st, p, tol, id, corte, filtro);
-    },
-    /* todos os candidatos sob o cursor (o 1º é o que o clique pegaria), sem repetir a mesma referência */
-    _listaCota: function (st, p, tol, id, corte, filtro) {
-      var M = A7(), BCm = global.BimCotas, out = [], vistos = {};
-      function add(o) { if (!o || !o.ref) return; var k = JSON.stringify(o.ref); if (vistos[k]) return; vistos[k] = 1; out.push(o); }
-      add(this._acharCota0(st, p, tol, id, corte, filtro));
-      var U = global.BimCotasUI, pref = U && U.cfg ? U.cfg().pref : "auto";
-      var h = corte || filtro === "topo" ? null : M.acharRef(st, p, tol, filtro, id, pref);
-      var ch = this._candCache, extra = [];
-      if (BCm && ch && ch.pts) ch.pts.forEach(function (q) { var m = BCm.maisPerto([q], p, tol); if (m) extra.push(m); });
-      var dz = filtro === "topo" || !BCm ? null : this._encaixeDesenho(st, p, tol, id, M.projDe ? M.projDe(id) : { tipo: "planta" }, false);
-      if (dz) extra.push(dz); if (h) extra.push(h);
-      extra.sort(function (a, b) { return ((a.cl != null ? a.cl : 3) - (b.cl != null ? b.cl : 3)) || (a.dist - b.dist); });
-      extra.forEach(add);
-      return out;
-    },
-    _acharCota0: function (st, p, tol, id, corte, filtro) {
-      var M = A7(), BCm = global.BimCotas, U = global.BimCotasUI, pref = U && U.cfg ? U.cfg().pref : "auto";
-      var h = corte || filtro === "topo" ? null : M.acharRef(st, p, tol, filtro, id, pref);
-      if (!BCm) return h;
-      var proj = M.projDe ? M.projDe(id) : (corte ? null : { tipo: "planta" }); if (!proj) return h;
-      var ch = this._candCache, modo = pref === "face" ? "face" : "auto";
-      if (!ch || ch.st !== st || ch.id !== id || ch.modo !== modo) ch = this._candCache = { st: st, id: id, modo: modo, pts: BCm.candidatosVista(st, proj, { modo: modo, yEixo: 0, yCorte: corte ? null : this._optDesenho(id).yCorte }) };
-      var pts = ch.pts;
-      if (filtro === "topo") pts = pts.filter(function (q) { return q.ref && q.ref.k === "topo"; });
-      var c = BCm.maisPerto(pts, p, tol);
-      /* COTAS (14/10/2026): o DESENHO da vista também é referência — o canto e a aresta do que está
-         cortado ou visto (topo da parede e da laje, degrau, crista da rampa, aba do perfil). Na planta,
-         a cota de nível fica com o topo das peças (o canto do desenho não diz a altura). */
-      var dz = filtro === "topo" || pref === "eixo" ? null : this._encaixeDesenho(st, p, tol, id, proj, false);
-      /* PONTO (canto, ombreira, topo) ganha de LINHA (aresta desenhada, eixo no corte); na mesma classe, o mais
-         perto. Na planta a aresta do desenho não entra quando a face da P7 já pegou (ela tem direção). */
-      var CL = BCm.CLASSE || {}, cs = [];
-      if (c) cs.push({ o: c, cl: c.cl != null ? c.cl : (CL[c.tipo] != null ? CL[c.tipo] : 5) });
-      if (dz && (dz.tipo === "fim" || !h)) cs.push({ o: dz, cl: dz.tipo === "fim" ? 0 : 3 });
-      cs.sort(function (a, b) { return (a.cl - b.cl) || (a.o.dist - b.o.dist); });
-      var b0 = cs.length ? cs[0].o : null;
-      if (!b0) return h;
-      if (h && !(b0.dist <= h.dist + 0.3 * tol)) return h;
-      return { ref: b0.ref, dist: b0.dist, rotulo: b0.rotulo, p: b0.p, tipo: b0.tipo };
-    },
-    /* os candidatos do desenho da vista (cache por desenho: refeito a cada extração) */
-    _candDesenho: function (id) {
-      var P = P2(), c = P && P._cache ? P._cache[id] : null, BCm = global.BimCotas; if (!c || !c.dados || !BCm || !BCm.candidatosDesenho) return null;
-      if (!this._desCache || this._desCache.dados !== c.dados) this._desCache = { dados: c.dados, cand: BCm.candidatosDesenho(c.dados) };
-      return this._desCache.cand;
-    },
-    _optDesenho: function (id) { var P = P2(), d = P && P.def ? P.def(id) : null; return { yCorte: d && d.nivel ? num(d.nivel.y, 0) + num(d.altura, 1.2) : 0 }; },
-    _encaixeDesenho: function (st, p, tol, id, proj, soCantos) {
-      var BCm = global.BimCotas, cand = this._candDesenho(id); if (!cand || !BCm.encaixeDesenho) return null;
-      var o = this._optDesenho(id); o.soCantos = !!soCantos;
-      return BCm.encaixeDesenho(st, cand, p, tol, proj, o);
-    },
-    /* a LINHA do desenho (cota angular no corte, e na planta quando não há face da P7 perto) */
-    _acharLinhaDesenho: function (st, p, tol, id) {
-      var M = A7(), BCm = global.BimCotas, cand = this._candDesenho(id); if (!cand || !BCm || !BCm.linhaDesenho) return null;
-      var proj = M.projDe ? M.projDe(id) : null; if (!proj) return null;
-      return BCm.linhaDesenho(st, cand, p, tol, proj, this._optDesenho(id));
-    },
-    /* Enter: fecha o contorno, termina a linha ou posiciona a cota no lugar padrão */
-    concluir: function () {
-      var f = this._f, M = A7(); if (!f || !M || !f.vista) return false;
-      var d = f.def, o = this.opcoes(), id = f.vista, r = null;
-      if (d.k === "cota" && (d.cota === "linear" || d.cota === "alinhada") && f.refs.length >= 2 && global.BimCotaRapida) {
-        var rsE = f.refs.slice(); f.refs = []; return this._cotaRapida(id, rsE, null);
-      }
-      if (d.k === "cota" && (d.cota === "linear" || d.cota === "alinhada" || d.cota === "coordenada") && f.refs.length >= 2) {
-        var orient = d.cota !== "alinhada" ? (o.orient === "h" || o.orient === "v" ? o.orient : this._orientAuto(this.estado(), f.refs, null, /^d2c-/.test(id))) : undefined;
-        var b0 = { id: novoId(), vista: id, cota: d.cota, refs: f.refs, off: this._offFora(f.refs, d.cota, orient, id), orient: orient, tipoCota: o.tipoCota || undefined };
-        var Uc = global.BimCotasUI; if (Uc && Uc.ajustarCota2d) Uc.ajustarCota2d(b0, this.estado(), id);
-        r = M.opCota(b0);
-        f.refs = [];
-      } else if (d.k === "linha" && f.pts.length >= 2) { r = M.opLinha({ id: novoId(), vista: id, pts: f.pts, estilo: o.estilo }, this.estado()); f.pts = []; }
-      else if (d.k === "regiao" && f.pts.length >= 3) { r = M.opRegiao({ id: novoId(), vista: id, pts: f.pts, padrao: o.padrao, estilo: d.mascara ? null : o.estilo, mascara: !!d.mascara }, this.estado()); f.pts = []; }
-      else if (d.k === "nuvem" && f.pts.length >= 3) {
-        var st = this.estado(), revs = M.revisoes(st), rid = o.revisao && revs.some(function (x) { return x.id === o.revisao; }) ? o.revisao : (revs.length ? revs[revs.length - 1].id : null);
-        if (!rid || o.revisao === "__nova") {
-          /* sem revisão: nasce a próxima (R01, R02…) — a nuvem exige uma revisão a que se ligar */
-          var rv = M.opRevisao({ id: "rv" + Date.now().toString(36), numero: M.proximoNumero(st), data: hoje(), descricao: "Revisão " + M.proximoNumero(st).replace(/^R/, ""), emitidoPor: this._usuario() });
-          if (!rv.ok || !this._op(rv.op)) return false;
-          rid = rv.op.id; this.opcoes().revisao = rid; this._gravarOpc();
-          try { if (global.BimShell) global.BimShell.pintarProps(this.esquemaFerramenta()); } catch (eP) {}
-          toast("Revisão " + rv.op.numero + " criada (" + rv.op.data + "). Edite em Detalhar › Revisões do projeto.", "ok");
-        }
-        r = M.opNuvem({ id: novoId(), vista: id, pts: f.pts, revisao: rid }); f.pts = [];
-      }
-      this._limparPrevia();
-      if (!r) return false;
-      if (!r.ok) { toast(r.motivo, "aviso"); return false; }
-      var ok = this._op(r.op); if (ok) status(d.rotulo + " criada. Continue, ou Esc.");
-      return ok;
-    },
-    /* Enter = a posição PADRÃO da linha: por FORA do desenho (do lado contrário ao centro da vista) e além de
-       todas as referências — antes ia 0,60 para um lado fixo e a acumulada da fachada atravessava a sala
-       (14/10/2026) */
-    _offFora: function (refs, cota, orient, id, esp, mouse, ladoCfg) {
-      esp = esp > 0 ? esp : 0.6;
-      var M = A7(), st = this.estado(), P = P2(), c = P && P._cache ? P._cache[id] : null, vb = c && (c.vbTotal || c.vb);
-      try {
-        var m = M.medirCota(st, { tipo: "cota", cota: cota, refs: refs, orient: orient, off: 0, vista: id }, { corte: /^d2c-/.test(id), vista: id });
-        if (!m.ok || !m.geo || !m.geo.t || !vb) return esp;
-        var tt = m.geo.t, l0 = m.geo.lineT, vs = m.geo.pts.map(function (q) { return q[0] * tt[0] + q[1] * tt[1]; });
-        var cen = (vb.x + vb.w / 2) * tt[0] + (vb.y + vb.h / 2) * tt[1];
-        var lado = cen > l0 ? -1 : 1;
-        /* lado "do mouse": a linha vai para onde o cursor estava; "fixo": sempre o lado positivo */
-        if (ladoCfg === "mouse" && mouse) lado = (mouse[0] * tt[0] + mouse[1] * tt[1]) > l0 ? 1 : -1;
-        else if (ladoCfg === "fixo") lado = 1;
-        var ext = lado > 0 ? Math.max.apply(null, vs) : Math.min.apply(null, vs);
-        return Math.round((ext - l0 + lado * esp) * 1e4) / 1e4;
-      } catch (e) { return esp; }
-    },
-    _usuario: function () { try { var u = global.Auth && global.Auth._usuario; return (u && (u.nome || u.email)) ? String(u.nome || u.email).slice(0, 60) : ""; } catch (e) { return ""; } },
-
-    /* ----------------------------------------------- prévia (elástico) */
-    _previa: function (id, p) {
-      var f = this._f, P = P2(), c = P && P._cache[id]; if (!f || !c || !c.svg) return;
-      var NS = "http://www.w3.org/2000/svg", g = c.svg.querySelector(".a7-previa");
-      if (!g) { g = document.createElementNS(NS, "path"); g.setAttribute("class", "a7-previa"); g.setAttribute("vector-effect", "non-scaling-stroke"); g.setAttribute("fill", "none"); c.svg.appendChild(g); }
-      var pts = [], M = A7(), st = this.estado(), corte = /^d2c-/.test(id), hS = null, pS = p;
-      if (f.def.k === "cota") {
-        var I = M.indice(st), vo = { corte: corte, vista: id };
-        f.refs.forEach(function (r) { var x = M.resolverRef(I, r, vo); if (x.ok) pts.push([x.p[0], x.p[1]]); });
-        /* COTAS: a prévia ELÁSTICA vai até o ponto ENCAIXADO (não o cursor cru) e mostra o valor antes do clique */
-        if (p && (f.def.cota === "linear" || f.def.cota === "alinhada" || f.def.cota === "coordenada" || f.def.cota === "elevacao" || f.def.cota === "inclinacao")) {
-          hS = this._acharCota(st, p, this._tol(id), id, corte, f.def.cota === "elevacao" && !corte ? "topo" : null);
-          if (hS) { var xs = M.resolverRef(I, hS.ref, vo); if (xs.ok) pS = [xs.p[0], xs.p[1]]; }
-        }
-      } else f.pts.forEach(function (q) { pts.push([q.x, q.y]); });
-      if (pS) pts.push(pS);
-      var d = ""; pts.forEach(function (q, i) { d += (i ? "L" : "M") + q[0] + " " + q[1]; });
-      g.setAttribute("d", d);
-      var tx = c.svg.querySelector(".a7-previa-tx"), mk = c.svg.querySelector(".a7-previa-snap");
-      if (f.def.k !== "cota" || !pS) { if (tx) tx.parentNode.removeChild(tx); if (mk) mk.parentNode.removeChild(mk); return; }
-      var U = global.BimCotasUI, val = U && U.textoPrevia2d ? U.textoPrevia2d(st, id, f, hS ? hS.ref : { x: pS[0], y: pS[1] }) : "";
-      var px = this._tol(id, 1);
-      /* PRECISÃO (18/10/2026, pedido do Rogério: "tem uma coisa na frente e não dá para cotar"): o encaixe é um
-         SÍMBOLO pequeno (9 px, só contorno) NO ponto — quadrado = extremidade/canto, triângulo = meio, X = interseção,
-         ⊥ = perpendicular, círculo = centro, losango = mais próximo/face/eixo. O texto em unidade de desenho (que saía
-         grande e com as letras espaçadas por cima do ponto) saiu: o nome e o valor vão numa dica pequena fora do ponto. */
-      if (tx) tx.parentNode.removeChild(tx);
-      var tipoM = hS ? BimAnot2DUI.formaEncaixe(hS) : null;
-      if (!tipoM) { if (mk) mk.parentNode.removeChild(mk); }
-      else {
-        if (!mk || mk.tagName.toLowerCase() !== "path") { if (mk) mk.parentNode.removeChild(mk); mk = document.createElementNS(NS, "path"); mk.setAttribute("class", "a7-previa-snap"); mk.setAttribute("vector-effect", "non-scaling-stroke"); c.svg.appendChild(mk); }
-        mk.setAttribute("d", BimAnot2DUI.caminhoEncaixe(tipoM, pS[0], pS[1], 4.5 * px)); mk.setAttribute("data-tipo", tipoM); mk.setAttribute("data-rotulo", hS.rotulo || "");
-      }
-      this._dica(val, hS ? (hS.rotulo || "") : "");
-    },
-    /* a forma do marcador pelo tipo de encaixe (e pela referência, quando o tipo não vem) */
-    formaEncaixe: function (h) {
-      var t = h && h.tipo, r = h && h.ref ? h.ref.r : null;
-      if (t === "intersecao" || r === "cruz") return "x";
-      if (t === "perpendicular") return "perp";
-      if (t === "meio" || r === "meio") return "meio";
-      if (t === "centro" || r === "centro" || r === "furo") return "centro";
-      if (t === "fim" || /^(fim0|fim1|canto|vao0|vao1|topo|base|peitoril|verga)$/.test(String(r))) return "fim";
-      return "proximo";
-    },
-    caminhoEncaixe: function (k, x, y, s) {
-      function f(v) { return Math.round(v * 1e6) / 1e6; }
-      if (k === "fim") return "M" + f(x - s) + " " + f(y - s) + "H" + f(x + s) + "V" + f(y + s) + "H" + f(x - s) + "Z";
-      if (k === "meio") return "M" + f(x - s) + " " + f(y + s * 0.8) + "H" + f(x + s) + "L" + f(x) + " " + f(y - s) + "Z";
-      if (k === "x") return "M" + f(x - s) + " " + f(y - s) + "L" + f(x + s) + " " + f(y + s) + "M" + f(x - s) + " " + f(y + s) + "L" + f(x + s) + " " + f(y - s);
-      if (k === "perp") return "M" + f(x - s) + " " + f(y + s) + "H" + f(x + s) + "M" + f(x) + " " + f(y + s) + "V" + f(y - s);
-      if (k === "centro") return "M" + f(x - s) + " " + f(y) + "A" + f(s) + " " + f(s) + " 0 1 0 " + f(x + s) + " " + f(y) + "A" + f(s) + " " + f(s) + " 0 1 0 " + f(x - s) + " " + f(y);
-      return "M" + f(x) + " " + f(y - s) + "L" + f(x + s) + " " + f(y) + "L" + f(x) + " " + f(y + s) + "L" + f(x - s) + " " + f(y) + "Z";
-    },
-    /* a DICA do encaixe: pequena, fonte normal, 16 px abaixo e à direita do cursor. O valor da cota vai junto
-       (ao vivo); o NOME some ao mover e volta depois de ~400 ms parado. Snaps › "Mostrar nome do encaixe" desliga. */
-    _dica: function (val, nome) {
-      if (typeof document === "undefined") return;
-      var d = this._dicaEl, ev = this._ultEv, self = this;
-      if (!d) { d = this._dicaEl = document.createElement("div"); d.className = "a7-dica-encaixe"; d.setAttribute("role", "status"); d.style.display = "none"; document.body.appendChild(d); }
-      if (this._dicaT) { clearTimeout(this._dicaT); this._dicaT = null; }
-      var nomeOn = !(global.BimBarraSnaps && global.BimBarraSnaps.mostrarNome && !global.BimBarraSnaps.mostrarNome());
-      function mostrar(txt) { if (!txt || !ev) { d.style.display = "none"; return; } d.textContent = txt; d.style.left = (ev.x + 16) + "px"; d.style.top = (ev.y + 16) + "px"; d.style.display = "block"; }
-      mostrar(val || ""); d.setAttribute("data-valor", val || "");
-      d.setAttribute("data-nome", "");
-      if (nomeOn && nome) this._dicaT = setTimeout(function () { self._dicaT = null; d.setAttribute("data-nome", nome); mostrar((val ? val + " · " : "") + nome); }, 400);
-    },
-    _tirarDica: function () { if (this._dicaT) { clearTimeout(this._dicaT); this._dicaT = null; } if (this._dicaEl) this._dicaEl.style.display = "none"; },
-    _limparPrevia: function () {
-      var P = P2(); if (!P) return;
-      Object.keys(P._cache || {}).forEach(function (k) { var c = P._cache[k]; if (!c || !c.svg) return; Array.prototype.forEach.call(c.svg.querySelectorAll(".a7-previa, .a7-previa-tx, .a7-previa-snap"), function (g) { g.parentNode.removeChild(g); }); });
-      this._tirarDica(); this._tabC = null;
-    },
-    mover2d: function (id, ev, p) {
-      if (!this._f || !p) return;
-      if (ev) this._ultEv = { x: ev.clientX, y: ev.clientY };
-      this._ultP = { id: id, p: [p[0], p[1]] };
-      if (this._tabC && (this._tabC.id !== id || Math.abs(p[0] - this._tabC.p[0]) + Math.abs(p[1] - this._tabC.p[1]) > this._tabC.raio)) this._tabC = null;
-      /* COTAS: a cota mostra o encaixe e o valor desde o 1º movimento (antes do 1º clique também) */
-      if (this._f.refs.length || this._f.pts.length || this._f.def.k === "cota") this._previa(id, p);
-    },
-    _ligarTeclado: function () {
-      if (this._tecla || typeof document === "undefined") return;
-      var self = this;
-      this._tecla = function (ev) {
-        var alvo = ev.target, campo = alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT" || alvo.isContentEditable);
-        if (campo || !self.ativo()) return;
-        if (ev.key === "Escape" && self._f) {
-          /* 1º Esc encerra o que está em andamento; o 2º sai da ferramenta */
-          if (self._f.refs.length || self._f.pts.length) {
-            /* Esc não apaga o que já foi feito: a cadeia contínua com 2+ pontos é gravada */
-            if (self._f.def.k === "cota" && (self._f.def.cota === "linear" || self._f.def.cota === "alinhada") && self._contCfg().continua && self._f.refs.length >= 2 && self._f.vista) { var rsC = self._f.refs.slice(); self._f.refs = []; self._cotaRapida(self._f.vista, rsC, null); }
-            self._f.refs = []; self._f.pts = []; self._limparPrevia(); status(self.dica()); ev.stopPropagation(); ev.preventDefault(); return;
-          }
-          self.desarmar(); return;
-        }
-        /* cota rápida: o Enter de quem já está acostumado não pode desligar a ferramenta (nada a concluir = engole) */
-        if (ev.key === "Enter" && self._f) { if (self.concluir() || self._f.def.k === "cota") { ev.stopPropagation(); ev.preventDefault(); } return; }
-        /* COTAS: Tab alterna o encaixe (automático → eixo → face) */
-        if (ev.key === "Tab" && self._f && self._f.def.k === "cota" && self._ultP && !ev.shiftKey) {
-          /* TAB: o próximo candidato de encaixe sob o cursor (como no traçado); com um só, alterna face/eixo como antes */
-          var up = self._ultP, stT = self.estado(), corteT = /^d2c-/.test(up.id), tolT = self._tol(up.id), tb = self._tabC;
-          if (!tb) { var lt = self._listaCota(stT, up.p, tolT, up.id, corteT, self._f.def.cota === "elevacao" && !corteT ? "topo" : null); if (lt.length > 1) tb = self._tabC = { id: up.id, p: up.p.slice(), raio: self._tol(up.id, 3), lista: lt, i: 0 }; }
-          if (tb) {
-            tb.i = (tb.i + 1) % tb.lista.length; self._previa(up.id, up.p);
-            status("Encaixe " + (tb.i + 1) + " de " + tb.lista.length + ": " + (tb.lista[tb.i].rotulo || "ponto") + " (Tab: o próximo). " + self.dica());
-            ev.stopPropagation(); ev.preventDefault(); return;
-          }
-        }
-        if (ev.key === "Tab" && self._f && self._f.def.k === "cota" && global.BimCotasUI && global.BimCotasUI.alternarPref) {
-          var np = global.BimCotasUI.alternarPref(); self._candCache = null;
-          status("Encaixe: " + np + ". " + self.dica()); ev.stopPropagation(); ev.preventDefault(); return;
-        }
-        if (ev.key === "Escape" && self._gp) { self._gpFim(true); ev.stopPropagation(); ev.preventDefault(); return; }
-        /* REVISÃO 01/12: Esc, Delete e colar só com a planta da seleção À VISTA e sem diálogo aberto — antes, selecionar na planta, ir ao 3D/folha
-           e apertar Delete apagava anotação que ninguém estava vendo (e o Delete da peça/bloco não acontecia) */
-        var modalAb = false; try { var mb = document.getElementById("modal-bg"); modalAb = !!(mb && mb.offsetParent !== null && getComputedStyle(mb).display !== "none"); } catch (eMb) {}
-        if (ev.key === "Escape" && !self._f && self._sels.length && !self._arr && !modalAb && self._vistaVisivel()) { self.selecionar(null); ev.stopPropagation(); ev.preventDefault(); return; }
-        if (ev.key === "Escape" && self._arr) { self._arrastoFim(true); ev.stopPropagation(); ev.preventDefault(); return; }
-        /* A3: copiar, colar e mexer com as setas (só com a vista 2D à vista e nenhuma ferramenta armada) */
-        var ctrlK = !!(ev.ctrlKey || ev.metaKey), kk = String(ev.key || "").toLowerCase();
-        if (!self._f && ctrlK && !ev.altKey && !ev.shiftKey && kk === "c" && self._sels.length && self._vistaVisivel()) { self.copiar(); ev.stopPropagation(); ev.preventDefault(); return; }
-        /* REVISÃO 01/12: copiar PEÇAS (sem anotação selecionada) esquece a cópia de anotação — senão o Ctrl+V seguinte colava o texto antigo no lugar das paredes */
-        if (ctrlK && !ev.altKey && !ev.shiftKey && kk === "c" && !self._sels.length) self._clip = null;
-        var temPeca = false; try { var Bp = B(); temPeca = !!(Bp && Bp.selecao && (Bp.selecao().uids || []).length); } catch (eTp) {}
-        if (!self._f && ctrlK && !ev.altKey && !ev.shiftKey && kk === "v" && self._clip && !temPeca && !modalAb && self._vistaVisivel()) { if (self.colar()) { ev.stopPropagation(); ev.preventDefault(); return; } }
-        if (!self._f && !ctrlK && !ev.altKey && self._sels.length && /^Arrow(Left|Right|Up|Down)$/.test(ev.key || "") && self._vistaVisivel()) {
-          self.empurrar(ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0, ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0, !!ev.shiftKey);
-          ev.stopPropagation(); ev.preventDefault(); return;
-        }
-        if ((ev.key === "Delete" || ev.key === "Backspace") && !self._f && self._sels.length && !modalAb && self._vistaVisivel()) {
-          self._apagarSels();
-          ev.stopPropagation(); ev.preventDefault();
-        }
-      };
-      document.addEventListener("keydown", this._tecla, true);
-      /* A4: botão direito numa anotação (sem ferramenta armada) abre o menu dela: Excluir · Copiar · Selecionar todas do mesmo tipo · Propriedades */
-      document.addEventListener("contextmenu", function (e) {
-        if (!self.ativo() || self._f) return;
-        var P = P2(), vista = null, c = null;
-        Object.keys((P && P._cache) || {}).forEach(function (k) { var q = P._cache[k]; if (!vista && q && q.svg && e.target && q.svg.contains && q.svg.contains(e.target)) { vista = k; c = q; } });
-        if (!vista) return;
-        var el = e.target.closest ? e.target.closest(".a7-item[data-a7], .d2-ident[data-d2-ident-id]") : null, chave = null;
-        if (el && !(self._identArmado() && el.getAttribute("data-d2-ident-id"))) chave = el.getAttribute("data-a7") || el.getAttribute("data-d2-ident-id");
-        if (!chave) { var pk = self._pertoUtil(vista, e, P._ptSvg ? P._ptSvg(vista, e) : null); if (pk && pk.item) chave = pk.item.getAttribute("data-a7") || (pk.item.getAttribute("data-cm") != null ? "cm:" + vista + "|" + pk.item.getAttribute("data-cm") : null); }
-        if (!chave && e.target.closest) { var cmE = e.target.closest("[data-cm]"); if (cmE) chave = "cm:" + vista + "|" + cmE.getAttribute("data-cm"); }
-        if (!chave) return;
-        e.preventDefault(); e.stopPropagation();
-        self.menuContexto(e.clientX, e.clientY, vista, String(chave));
-      }, true);
-      /* botão direito (sem arrastar) na cota contínua: termina esta cadeia e deixa começar outra */
-      var rd = null;
-      document.addEventListener("pointerdown", function (e) { if (e.button === 2) rd = { x: e.clientX, y: e.clientY }; }, true);
-      document.addEventListener("contextmenu", function (e) {
-        var andou = rd && (Math.abs(e.clientX - rd.x) + Math.abs(e.clientY - rd.y)) > 6; rd = null;
-        var f = self._f; if (!f || !self.ativo() || andou || !f.vista || f.def.k !== "cota" || !(f.def.cota === "linear" || f.def.cota === "alinhada") || !self._contCfg().continua || f.refs.length < 2) return;
-        e.preventDefault(); e.stopPropagation(); var rs = f.refs.slice(); f.refs = []; self._cotaRapida(f.vista, rs, null);
-      }, true);
-    },
-
-    /* ----------------------------------------------- COTAS: arrastar a linha e o texto (13/10/2026)
-     * Na cota selecionada: o texto arrastado anda (tmov do trecho), a linha arrastada muda o
-     * deslocamento (off). Durante o arrasto o desenho acompanha; ao soltar vira UMA op
-     * anot2dAjustar (Ctrl+Z volta). Esc cancela e devolve o que era. */
-    /* a anotação PERTO do clique, em pixels de tela (o traço fino não precisa ser acertado): { item: <g data-a7>, tx: <texto do trecho> | null, d }.
-       Só olha os grupos cuja caixa (com a folga) contém o ponto — o resto nem é medido. */
-    _pertoNaTela: function (id, ev, raio) {
-      var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg || !ev || !fin(ev.clientX)) return null;
-      var R = raio || 7, x = ev.clientX, y = ev.clientY, melhor = null;
-      function dRet(r) { var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom); return Math.sqrt(dx * dx + dy * dy); }
-      function dSeg(a, b) { var vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy, t = L > 0 ? ((x - a.x) * vx + (y - a.y) * vy) / L : 0; t = Math.max(0, Math.min(1, t)); var qx = a.x + vx * t - x, qy = a.y + vy * t - y; return Math.sqrt(qx * qx + qy * qy); }
-      var gs = c.svg.querySelectorAll(".a7-item[data-a7], .d2-cota-modelo[data-cm]");
-      for (var i = 0; i < gs.length; i++) {
-        var g = gs[i], bg = g.getBoundingClientRect(); if (!bg.width && !bg.height) continue;
-        if (x < bg.left - R || x > bg.right + R || y < bg.top - R || y > bg.bottom + R) continue;
-        var fs = g.querySelectorAll("line, path, circle, rect, polyline, polygon, text");
-        for (var j = 0; j < fs.length; j++) {
-          var el = fs[j], d = Infinity, tag = el.tagName.toLowerCase();
-          if (tag === "line" && el.getScreenCTM) {
-            var m = el.getScreenCTM(); if (!m) continue;
-            var a = { x: m.a * el.x1.baseVal.value + m.c * el.y1.baseVal.value + m.e, y: m.b * el.x1.baseVal.value + m.d * el.y1.baseVal.value + m.f };
-            var b = { x: m.a * el.x2.baseVal.value + m.c * el.y2.baseVal.value + m.e, y: m.b * el.x2.baseVal.value + m.d * el.y2.baseVal.value + m.f };
-            d = dSeg(a, b);
-          } else {
-            var r = el.getBoundingClientRect(); if (!r.width && !r.height) continue;   /* texto escondido pelo zoom: não conta */
-            /* forma GRANDE (região, legenda, arco longo): a caixa dela cobre o que está em volta — só o clique de verdade nela conta */
-            if (tag !== "text" && r.width > 3 * R && r.height > 3 * R) continue;
-            d = dRet(r); if (tag === "text") d = Math.max(0, d - 3);   /* o texto pega com folga a mais (é o alvo natural) */
-          }
-          if (d <= R && (!melhor || d < melhor.d)) melhor = { item: g, tx: tag === "text" ? (el.closest("[data-a7-seg]") || null) : null, d: d };
-        }
-      }
-      return melhor;
-    },
-    /* sem ferramenta: a anotação perto do cursor acende (azul) e o cursor vira mão — a pessoa VÊ que o clique vai pegar.
-       No máximo a cada 80 ms; vista com muita anotação (> 600) fica só com o clique (o realce custaria no mover). */
-    realce2d: function (id, ev) {
-      if (this.ativo() && ev && fin(ev.clientX)) this._mouse = { id: id, x: ev.clientX, y: ev.clientY };   /* A3: onde o Ctrl+V cola */
-      if (!this.ativo() || this._f || this._arr || !ev || ev.buttons) return;
-      var agora = Date.now(); if (agora - (this._realceT || 0) < 80) return; this._realceT = agora;
-      var P = P2(), c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
-      var pk = null;
-      if (c.svg.querySelectorAll(".a7-item[data-a7]").length <= 600) pk = (ev.target && ev.target.closest && ev.target.closest("[data-a7]")) ? null : this._pertoUtil(id, ev, P._ptSvg ? P._ptSvg(id, ev) : null);
-      var g = pk ? pk.item : null, ant = this._realceEl;
-      if (ant === g) return;
-      if (ant) { try { ant.classList.remove("a7-perto"); } catch (e) {} }
-      if (g) { try { g.classList.add("a7-perto"); } catch (e2) {} }
-      this._realceEl = g;
-      try { if (c.el) { if (g) c.el.setAttribute("data-a7-perto", "1"); else c.el.removeAttribute("data-a7-perto"); } } catch (e3) {}
-    },
-    /* a anotação perto que o clique PEGA: colada no traço (até 3 px) sempre; de 3 a 7 px só se não houver peça sob o cursor —
-       o tubo, a parede e a conexão ao lado da cota continuam com o clique deles (js/bimselecao.js pecaEm) */
-    _pertoUtil: function (id, ev, p) {
-      var pk = this._pertoNaTela(id, ev); if (!pk) return null;
-      if (pk.d <= 3) return pk;
-      var SL = global.BimSelecao, peca = null;
-      try { peca = SL && SL.pecaEm && p ? SL.pecaEm(id, p) : null; } catch (e) { peca = null; }
-      return peca ? null : pk;
-    },
-    _arrastoInicio: function (vista, ev, p, txPerto) {
-      var M = A7(), st = this.estado(), it = M.item(st, this._sel); if (!it || it.tipo !== "cota") return false;
-      var tx = txPerto || (ev.target && ev.target.closest ? ev.target.closest("[data-a7-seg]") : null);
-      var modo = tx ? "texto" : (it.cota === "elevacao" || it.cota === "inclinacao" ? null : "linha"); if (!modo) return false;
-      var self = this, P = P2();
-      this._arr = { vista: vista, id: it.id, modo: modo, seg: tx ? String(tx.getAttribute("data-a7-seg")) : "0", p0: p, x0: ev.clientX, y0: ev.clientY, mexeu: false,
-                    off: it.off, tmov: it.tmov ? JSON.parse(JSON.stringify(it.tmov)) : null };
-      this._arrMove = function (e) {
-        var a = self._arr; if (!a) return;
-        var q = P._ptSvg(a.vista, e); if (!q) return;
-        if (!a.mexeu && Math.abs(e.clientX - a.x0) + Math.abs(e.clientY - a.y0) < 4) return;
-        a.mexeu = true;
-        var cur = M.item(self.estado(), a.id); if (!cur) return;
-        if (a.modo === "linha") { cur.off = M.offsetPara(self.estado(), cur, q, { corte: /^d2c-/.test(a.vista), vista: a.vista }); a.novo = { off: cur.off }; }
-        else {
-          var tm = a.tmov ? JSON.parse(JSON.stringify(a.tmov)) : {}, b = tm[a.seg] || { x: 0, y: 0 };
-          tm[a.seg] = { x: Math.round((num(b.x, 0) + q[0] - a.p0[0]) * 1e4) / 1e4, y: Math.round((num(b.y, 0) + q[1] - a.p0[1]) * 1e4) / 1e4 };
-          cur.tmov = tm; a.novo = { tmov: tm };
-        }
-        try { P.redesenhar(a.vista, false); } catch (e2) {}
-      };
-      this._arrUp = function () { self._arrastoFim(false); };
-      document.addEventListener("pointermove", this._arrMove, true);
-      document.addEventListener("pointerup", this._arrUp, true);
-      status(modo === "texto" ? "Arraste o texto da cota; solte para gravar (Esc cancela)." : "Arraste a linha da cota; solte para gravar (Esc cancela).");
-      return true;
-    },
-    _arrastoFim: function (cancelar) {
-      var a = this._arr; if (!a) return false;
-      this._arr = null;
-      document.removeEventListener("pointermove", this._arrMove, true);
-      document.removeEventListener("pointerup", this._arrUp, true);
-      var cur = A7().item(this.estado(), a.id);
-      if (cancelar || !a.mexeu || !a.novo) {
-        if (cur) { cur.off = a.off; if (a.tmov) cur.tmov = a.tmov; else delete cur.tmov; }
-        try { P2().redesenhar(a.vista, false); } catch (e) {}
-        if (cancelar) status("Arrasto cancelado.");
-        return false;
-      }
-      if (this._op({ op: "anot2dAjustar", id: a.id, campos: a.novo })) status(a.modo === "texto" ? "Texto da cota movido (Ctrl+Z volta)." : "Linha da cota no lugar novo (Ctrl+Z volta).");
-      return true;
-    },
-
-    /* ----------------------------------------------- desenho (gancho no js/bim2dui.js) */
-    anotarVista: function (d) {
-      if (!this.ativo() || !d) return null;
-      var M = A7(), st = this.estado(); if (!st || (!st.anot2d && !(global.DetalheIsoUI && global.DetalheIsoUI.ehParametrica(d.id)))) return null;
-      var sm = null; if (this._sels.length) { sm = {}; this._sels.forEach(function (k) { sm[k] = 1; }); }
-      return M.anotarVista(st, d.id, { nivelY: d.nivel ? num(d.nivel.y, 0) : null, sel: this._sel, sels: sm });
-    },
-    /* `desde` (opcional) = o número de desenho do js/bim2dui.js na hora da edição: a vista redesenhada DEPOIS dela já saiu com as
-       cotas do estado novo (a anotação entra em todo redesenho) — não refaz de novo */
-    _redesenhar: function (desde) {
-      var P = P2(); if (!P) return;
-      Object.keys(P._cache || {}).forEach(function (k) { try { var c = P._cache[k]; if (!c || !c.el) return; if (desde != null && c.svgN > desde) return; P.redesenhar(k, false); } catch (e) {} });
-      this._marcarCm();
-    },
-    /* a cota do modelo é desenhada pela planta (não pelo desenho das anotações): o realce entra na hora, por classe */
-    _marcarCm: function () {
-      var P = P2(), sel = {}, self = this; if (!P) return;
-      this._sels.forEach(function (k) { if (self._ehCm(k)) sel[String(k).slice(3)] = 1; });
-      Object.keys(P._cache || {}).forEach(function (v) {
-        var c = P._cache[v]; if (!c || !c.svg) return;
-        var gs = c.svg.querySelectorAll(".d2-cota-modelo[data-cm]");
-        for (var i = 0; i < gs.length; i++) { var on = !!sel[v + "|" + gs[i].getAttribute("data-cm")]; if (gs[i].classList.contains("a7-sel") !== on) gs[i].classList.toggle("a7-sel", on); }
-      });
-    },
-    /* depois de cada replay do editor (gancho P7 no js/bim.js) */
-    aposRebuild: function (st) {
-      if (!this.ativo()) return;
-      var self = this;
-      /* a seleção só guarda o que ainda existe (a anotação ou a etiqueta apagada/desfeita sai dela) */
-      var antes = this._sels.length;
-      if (antes) {
-        var vivos = this._sels.filter(function (k) { return self._existe(st, k); });
-        if (vivos.length !== antes) { this._sels = vivos; this._sel = vivos.length ? vivos[vivos.length - 1] : null; if (!vivos.length) { try { global.BimShell.pintarProps(null); } catch (eP) {} } }
-      }
-      clearTimeout(this._tR);
-      var P0 = P2(), n0 = P0 ? (P0._nSvg || 0) : null;
-      this._tR = setTimeout(function () {
-        self._redesenhar(n0);
-        if (self._sels.length) self._pintarSel();
-        self._conferirTravas(st);
-      }, 30);
-      this._snap = this._fotoPosicoes(st);
-    },
-    _fotoPosicoes: function (st) {
-      var o = {}; arr(st && st.caixas).forEach(function (c) { o[c.id] = c.cx + "," + c.cz + "," + c.rotY; });
-      arr(st && st.familias).forEach(function (f) { o[f.id] = f.x + "," + f.z; }); arr(st && st.eixos).forEach(function (e) { o[e.id] = e.x0 + "," + e.z0 + "," + e.x1 + "," + e.z1; });
-      return o;
-    },
-    /* cota travada que deixou de valer: o aviso */
-    _conferirTravas: function (st) {
-      var M = A7(), vs = M.violacoes(st).filter(function (v) { return v.motivo === "travada"; }), self = this, novos = vs.filter(function (v) { return !self._viol[v.id + "|" + v.valor]; });
-      var ag = {}; vs.forEach(function (v) { ag[v.id + "|" + v.valor] = 1; }); this._viol = ag;
-      if (!novos.length || !global.UI || !global.UI.modal) return;
-      var v = novos[0], ant = this._snapAnt || {}, agora = this._snap || {}, it = M.item(st, v.id), movida = null;
-      arr(it && it.refs).forEach(function (r) { if (r.el != null && ant[r.el] != null && ant[r.el] !== agora[r.el]) movida = r.el; });
-      var fmt = function (x) { return M.fmtComp(x, { unidade: "m", casas: 3 }); };
-      global.UI.modal("Restrição não satisfeita", "<p>A cota travada mede agora <b>" + esc(fmt(v.valor)) + " m</b>, mas está travada em <b>" + esc(fmt(v.travado)) + " m</b>.</p><p>Mover junto leva a peça do outro lado para manter a medida travada. Escolha:</p>", [
-        { texto: "Desfazer", classe: "ghost", onClick: function () { global.UI.fecharModal(); try { B().desfazer(); } catch (e) {} } },
-        { texto: "Destravar a cota", classe: "ghost", onClick: function () { global.UI.fecharModal(); self._op({ op: "anot2dAjustar", id: v.id, campos: { travada: false } }); } },
-        { texto: "Mover junto", classe: "primary", onClick: function () {
-          global.UI.fecharModal();
-          var r = M.opsManterTrava(self.estado(), v.id, movida);
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          r.ops.forEach(function (op) { self._op(op); });
-        } }
-      ]);
-    },
-
-    /* ----------------------------------------------- seleção e Propriedades */
-    /* a etiqueta de identificador tem chave "<vista>|<peça>" (o id do identificador no estado); a anotação, o id dela */
-    _ehEtiq: function (k) { return /^d2p-[\w\-]{1,80}\|/.test(String(k)); },
-    _etiq: function (k, st) { var L = arr((st || this.estado() || {}).identificadores); for (var i = 0; i < L.length; i++) if (L[i] && L[i].id === String(k)) return L[i]; return null; },
-    /* COTA DO MODELO (01/12/2026, Rogério: "não estou conseguindo apagar as cotas na planta baixa"): a cota feita no editor
-       (Cota alinhada, op "cota" em js/bimprecisao.js) aparece na planta desenhada pelo js/desenho2d.js — não é anotação, não
-       tinha como selecionar nem apagar ali. Chave "cm:<vista>|<id da cota>"; o Delete manda {op:"apagar", id}. */
-    _ehCm: function (k) { return /^cm:[^|]{1,120}\|/.test(String(k)); },
-    _cmId: function (k) { var s = String(k); return s.slice(s.indexOf("|") + 1); },
-    _cm: function (k, st) { var id = this._cmId(k), L = arr((st || this.estado() || {}).cotas); for (var i = 0; i < L.length; i++) if (L[i] && String(L[i].id) === id) return L[i]; return null; },
-    _existe: function (st, k) { if (this._ehCm(k)) return !!this._cm(k, st); return this._ehEtiq(k) ? !!this._etiq(k, st) : !!A7().item(st, k); },
-    _vistaDe: function (k, st) { if (this._ehCm(k)) return String(k).slice(3).split("|")[0]; if (this._ehEtiq(k)) return String(k).split("|")[0]; var it = A7().item(st || this.estado(), k); return it ? it.vista : null; },
-    _identArmado: function () { var A = global.BimAnot; return !!(A && A.P5UI && A.P5UI._ferr); },
-    _definirSel: function (L, vista) {
-      var vistos = {};
-      this._sels = arr(L).map(String).filter(function (k) { if (!k || vistos[k]) return false; vistos[k] = 1; return true; });
-      this._sel = this._sels.length ? this._sels[this._sels.length - 1] : null;
-      if (vista) this._ultimaVista = vista;
-      /* o que se seleciona aqui NÃO é peça: a seleção de peças sai (senão o Delete apagava a peça do modelo) */
-      if (this._sels.length) { try { var SL = global.BimSelecao; if (SL && SL.uids && SL.selecionar && SL.uids().length) SL.selecionar([], "trocar"); } catch (e0) {} }
-      this._redesenhar();
-      if (this._sels.length) this._pintarSel(); else { try { global.BimShell.pintarProps(null); } catch (e) {} }
-    },
-    selecionar: function (id, vista) { this._definirSel(id == null ? [] : [id], vista); },
-    /* Ctrl+clique: soma ou tira; a seleção é de UMA vista (a chave de outra vista recomeça) */
-    alternar: function (id, vista) {
-      var k = String(id), st = this.estado(), v = this._vistaDe(k, st), L = this._sels.slice();
-      if (L.length && v && this._vistaDe(L[0], st) !== v) L = [];
-      var i = L.indexOf(k); if (i >= 0) L.splice(i, 1); else L.push(k);
-      this._definirSel(L, vista);
-    },
-    selecionarVarios: function (ks, vista, somar) { this._definirSel((somar ? this._sels : []).concat(arr(ks)), vista); },
-    selecionado: function () { return this._sel; },
-    selecionados: function () { return this._sels.slice(); },
-    _pintarSel: function () { try { var e = this._sels.length > 1 && this.propsVarias ? this.propsVarias() : this.props(this._sel); if (e && global.BimShell) global.BimShell.pintarProps(e); } catch (e2) {} },
-    /* uma op, ou várias num LOTE (um Ctrl+Z devolve tudo) */
-    _opLote: function (ops, pedido) {
-      if (!ops || !ops.length) return false;
-      if (ops.length === 1) return this._op(ops[0]);
-      return this._op({ op: "lote", id: "l" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), origem: "anotacao", pedido: String(pedido || "Anotações").slice(0, 100), ops: ops });
-    },
-    /* apaga TODAS as selecionadas numa op só: a anotação (apagar) e a etiqueta (desidentificar — a peça fica) */
-    _apagarSels: function () {
-      var ks = this._sels.slice(), ops = [], porVista = {}, P5 = global.BimAnot && global.BimAnot.P5, n = ks.length;
-      ks.forEach(function (k) {
-        if (BimAnot2DUI._ehCm(k)) ops.push({ op: "apagar", id: BimAnot2DUI._cmId(k) });   /* a cota do modelo: a op do editor */
-        else if (BimAnot2DUI._ehEtiq(k)) { var v = String(k).split("|")[0]; (porVista[v] = porVista[v] || []).push(String(k).slice(v.length + 1)); }
-        else ops.push({ op: "apagar", id: k });
-      });
-      Object.keys(porVista).forEach(function (v) { var r = P5 && P5.opRemoverAlvos ? P5.opRemoverAlvos(v, porVista[v]) : { ok: false }; if (r.ok) ops.push(r.op); });
-      this.selecionar(null);
-      if (this._opLote(ops, "Apagar " + n + " anotações")) status(n === 1 ? "Anotação apagada (Ctrl+Z volta)." : n + " anotações apagadas de uma vez (um Ctrl+Z volta todas).");
-      return true;
-    },
-
-    /* ----------------------------------------------- mover o grupo arrastando (A1 etiqueta, A3 anotações)
-     * Arrastar uma das selecionadas move todas as que se movem (cota fica de fora: tem o arrasto dela). Durante
-     * o arrasto o desenho acompanha (transform); ao soltar vira UM lote (Ctrl+Z volta). Esc cancela. */
-    _elDe: function (c, k) {
-      var L = c && c.svg ? c.svg.querySelectorAll(".a7-item, .d2-ident") : [];
-      for (var i = 0; i < L.length; i++) if (L[i].getAttribute("data-a7") === k || L[i].getAttribute("data-d2-ident-id") === k) return L[i];
-      return null;
-    },
-    _gpInicio: function (vista, ev, p, chave, jaSel) {
-      var M = A7(), st = this.estado(), self = this, P = P2(), movs = [];
-      this._sels.forEach(function (k) {
-        if (self._vistaDe(k, st) !== vista || self._ehCm(k)) return;
-        if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) movs.push({ k: k, et: e }); }
-        else { var it = M.item(st, k); if (it && it.tipo !== "cota") movs.push({ k: k, it: it }); }
-      });
-      this._gp = { vista: vista, p0: p, x0: ev.clientX, y0: ev.clientY, mexeu: false, movs: movs, chave: chave, jaSel: jaSel, dx: 0, dy: 0 };
-      this._gpMove = function (e) {
-        var g = self._gp; if (!g || !g.movs.length) return;
-        if (!g.mexeu && Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 4) return;
-        var q = P._ptSvg(g.vista, e); if (!q) return;
-        g.mexeu = true; g.dx = q[0] - g.p0[0]; g.dy = q[1] - g.p0[1];
-        var c = P._cache[g.vista];
-        g.movs.forEach(function (mv) { var el = self._elDe(c, mv.k); if (el) el.setAttribute("transform", "translate(" + g.dx + " " + g.dy + ")"); });
-      };
-      this._gpUp = function () { self._gpFim(false); };
-      document.addEventListener("pointermove", this._gpMove, true);
-      document.addEventListener("pointerup", this._gpUp, true);
-      document.addEventListener("pointercancel", this._gpUp, true);
-    },
-    _gpFim: function (cancelar) {
-      var g = this._gp; if (!g) return false;
-      this._gp = null;
-      document.removeEventListener("pointermove", this._gpMove, true);
-      document.removeEventListener("pointerup", this._gpUp, true);
-      document.removeEventListener("pointercancel", this._gpUp, true);
-      var P = P2(), c = P && P._cache ? P._cache[g.vista] : null, self = this;
-      if (cancelar || !g.mexeu) {
-        g.movs.forEach(function (mv) { var el = self._elDe(c, mv.k); if (el) el.removeAttribute("transform"); });
-        if (cancelar) { status("Movimento cancelado."); return false; }
-        /* clique sem arrastar numa que já estava num grupo: fica só ela */
-        if (g.jaSel && this._sels.length > 1 && g.chave != null) this._definirSel([g.chave], g.vista);
-        return false;
-      }
-      var ops = [], et = {}, nEt = 0, dx = Math.round(g.dx * 1e4) / 1e4, dy = Math.round(g.dy * 1e4) / 1e4, P5 = global.BimAnot && global.BimAnot.P5;
-      g.movs.forEach(function (mv) {
-        if (mv.et) { et[mv.et.alvo] = { dx: Math.round((num(mv.et.dx, 0) + dx) * 1e4) / 1e4, dy: Math.round((num(mv.et.dy, 0) + dy) * 1e4) / 1e4 }; nEt++; }
-        else ops.push({ op: "mover", id: mv.k, dx: dx, dy: dy });
-      });
-      if (nEt && P5 && P5.opAjustarEtiquetas) { var r = P5.opAjustarEtiquetas({ id: g.vista }, et); if (r.ok) ops.push(r.op); }
-      var n = g.movs.length;
-      if (this._opLote(ops, "Mover " + n + " anotações")) status(n === 1 ? "Movida (Ctrl+Z volta)." : n + " anotações movidas de uma vez (Ctrl+Z volta).");
-      return true;
-    },
-    /* ----------------------------------------------- A4: menu do botão direito */
-    /* o "tipo" para selecionar todas iguais: a cota e o texto pelo TIPO nomeado, a linha pelo estilo, a etiqueta pela categoria da peça */
-    _tipoChave: function (k, st, vista) {
-      var M = A7();
-      if (this._ehEtiq(k)) {
-        var P = P2(), c = P && P._cache ? P._cache[vista] : null, cat = "", L = c && c.svg ? c.svg.querySelectorAll(".d2-ident[data-d2-ident-id]") : [];
-        for (var i = 0; i < L.length; i++) if (L[i].getAttribute("data-d2-ident-id") === k) { cat = L[i].getAttribute("data-d2-ident-cat") || ""; break; }
-        return "etiqueta:" + cat;
-      }
-      var it = M.item(st, k); if (!it) return null;
-      if (it.tipo === "cota") return "cota:" + M.tipoCotaDe(st, it).id;
-      if (it.tipo === "texto") return "texto:" + M.tipoTextoDe(st, it).id;
-      if (it.tipo === "linha" || it.tipo === "regiao") return it.tipo + ":" + (it.mascara ? "mascara" : it.estilo);
-      return it.tipo;
-    },
-    selecionarMesmoTipo: function (vista, k) {
-      var st = this.estado(), M = A7(), alvo = this._tipoChave(k, st, vista), self = this, achadas = [];
-      if (!alvo) return 0;
-      M.itensDaVista(st, vista).forEach(function (it) { if (self._tipoChave(String(it.id), st, vista) === alvo) achadas.push(String(it.id)); });
-      if (/^etiqueta:/.test(alvo)) {
-        arr(st.identificadores).forEach(function (x) { if (x.vista === vista && self._tipoChave(x.id, st, vista) === alvo) achadas.push(x.id); });
-      }
-      this._definirSel(achadas, vista);
-      status(achadas.length + " anotação(ões) do mesmo tipo nesta vista selecionada(s).");
-      return achadas.length;
-    },
-    menuContexto: function (x, y, vista, chave) {
-      var self = this, SH = global.BimShell;
-      if (this._sels.indexOf(chave) < 0) this._definirSel([chave], vista);
-      if (!SH || !SH._menuNo) return false;
-      var n = this._sels.length;
-      SH._menuNo(x, y, [
-        { id: "a7-ctx-excluir", rotulo: n > 1 ? "Excluir (" + n + ")" : "Excluir", fn: function () { self._apagarSels(); } },
-        { id: "a7-ctx-copiar", rotulo: "Copiar", fn: function () { self.copiar(); } },
-        { id: "a7-ctx-mesmo-tipo", rotulo: "Selecionar todas do mesmo tipo nesta vista", fn: function () { self.selecionarMesmoTipo(vista, chave); } },
-        { id: "a7-ctx-props", rotulo: "Propriedades", fn: function () { self._pintarSel(); try { if (SH.mostrarPropriedades) SH.mostrarPropriedades(); } catch (e) {} } }
-      ]);
-      return true;
-    },
-
-    /* ----------------------------------------------- A3: copiar, colar, setas */
-    _vistaVisivel: function () { var P = P2(), v = this._sels.length ? this._vistaDe(this._sels[0]) : (this._mouse && this._mouse.id) || this.vistaAtiva(); return !!(P && v && P.visivel && P.visivel(v)); },
-    _escalaDe: function (vista) { var P = P2(), e = P && P.estilo ? P.estilo(vista) : null; return e && e.escala ? +e.escala : 50; },
-    copiar: function () {
-      var M = A7(), st = this.estado(), self = this, itens = [], cotas = 0, etiq = 0;
-      this._sels.forEach(function (k) {
-        if (self._ehEtiq(k)) { etiq++; return; }
-        if (self._ehCm(k)) { cotas++; return; }
-        var it = M.item(st, k); if (!it) return;
-        if (M.copiavel(it)) itens.push(JSON.parse(JSON.stringify(it))); else if (it.tipo === "cota") cotas++;
-      });
-      var avisos = [];
-      if (cotas) avisos.push("a cota fica presa às peças — use Cotar seleção na outra vista");
-      if (etiq) avisos.push("a etiqueta é da peça — use Identificar por categoria na outra vista");
-      if (!itens.length) { this._clip = null; status("Nada copiado: " + (avisos.join("; ") || "selecione texto, símbolo, linha, região, nuvem ou nota-chave") + "."); return false; }
-      this._clip = { itens: itens };
-      status(itens.length + " anotação(ões) copiada(s)" + (avisos.length ? " (" + avisos.join("; ") + ")" : "") + ". Ctrl+V cola na posição do mouse.");
-      return true;
-    },
-    colar: function () {
-      var P = P2(), M = A7(), vista = (this._mouse && P && P.visivel && P.visivel(this._mouse.id)) ? this._mouse.id : this.vistaAtiva();
-      if (!this._clip || !vista || !P) return false;
-      var q = null;
-      if (this._mouse && this._mouse.id === vista && P._ptSvg) q = P._ptSvg(vista, { clientX: this._mouse.x, clientY: this._mouse.y });
-      if (!q) { var c = P._cache[vista], vb = c && c.vb; if (vb) q = [vb.x + vb.w / 2, vb.y + vb.h / 2]; }
-      if (!q) return false;
-      var r = M.opsColar(this._clip.itens, vista, { x: q[0], y: q[1] }, novoId);
-      if (!r.ok) { toast(r.motivo, "aviso"); return false; }
-      if (this._opLote(r.ops, "Colar " + r.ops.length + " anotações")) { this.selecionarVarios(r.ids, vista, false); status(r.ops.length + " anotação(ões) colada(s) na posição do mouse (Ctrl+Z volta tudo)."); return true; }
-      return false;
-    },
-    /* seta: 1 mm de papel na escala da vista (Shift: 10 mm). A cota não anda (ela segue as peças). */
-    empurrar: function (sx, sy, shift) {
-      var M = A7(), st = this.estado(), self = this, vista = this._vistaDe(this._sels[0], st); if (!vista) return false;
-      var passo = M.passoSeta(this._escalaDe(vista), shift), dx = sx * passo, dy = sy * passo, ops = [], et = {}, nEt = 0, P5 = global.BimAnot && global.BimAnot.P5, nCota = 0;
-      this._sels.forEach(function (k) {
-        if (self._ehCm(k)) { nCota++; return; }
-        if (self._ehEtiq(k)) { var e = self._etiq(k, st); if (e) { et[e.alvo] = { dx: Math.round((num(e.dx, 0) + dx) * 1e4) / 1e4, dy: Math.round((num(e.dy, 0) + dy) * 1e4) / 1e4 }; nEt++; } return; }
-        var it = M.item(st, k); if (!it) return;
-        if (it.tipo === "cota") { nCota++; return; }
-        ops.push({ op: "mover", id: k, dx: Math.round(dx * 1e4) / 1e4, dy: Math.round(dy * 1e4) / 1e4 });
-      });
-      if (nEt && P5 && P5.opAjustarEtiquetas) { var r = P5.opAjustarEtiquetas({ id: vista }, et); if (r.ok) ops.push(r.op); }
-      if (!ops.length) { if (nCota) status("A cota não anda com as setas: ela segue as peças (arraste a linha ou o texto dela)."); return false; }
-      var ok = this._opLote(ops, "Mover com as setas");
-      if (ok) status("Movida " + (passo * 1000).toFixed(0) + " mm no modelo (" + (shift ? "10" : "1") + " mm de papel · 1:" + this._escalaDe(vista) + "). Ctrl+Z volta.");
-      return ok;
-    },
-
-    /* A2: a janela de seleção (js/bimselecao.js) também pega anotação. j = { x0, y0, x1, y1, modo: "dentro"|"cruzando" } em unidades da vista.
-       Esquerda→direita só o que está INTEIRO dentro; direita→esquerda o que CRUZA. Devolve as chaves. */
-    pegarJanela: function (id, j) {
-      var P = P2(), c = P && P._cache ? P._cache[id] : null, out = [];
-      if (!c || !c.svg || !j || !this.ativo()) return out;
-      var L = c.svg.querySelectorAll(".a7-item[data-a7], .d2-ident[data-d2-ident-id]");
-      for (var i = 0; i < L.length; i++) {
-        var g = L[i], b = null, k = g.getAttribute("data-a7") || g.getAttribute("data-d2-ident-id");
-        try { b = g.getBBox(); } catch (e) { b = null; }
-        if (!k || !b || (!b.width && !b.height)) continue;
-        if (A7().janelaPega(b, j) && out.indexOf(k) < 0) out.push(k);
-      }
-      return out;
-    },
-    /* Propriedades de VÁRIAS: a contagem, o tipo de todas as cotas de uma vez e excluir */
-    propsVarias: function () {
-      var self = this, M = A7(), st = this.estado(), ks = this._sels.slice(), n = ks.length;
-      var its = ks.map(function (k) { return self._ehEtiq(k) || self._ehCm(k) ? null : M.item(st, k); });
-      var nEt = its.filter(function (x) { return !x; }).length, cotas = its.filter(function (x) { return x && x.tipo === "cota"; });
-      var params = [{ id: "a7-n", rotulo: "Selecionadas", leitura: true, valor: n + " anotações" + (nEt ? " (" + nEt + " etiqueta" + (nEt > 1 ? "s" : "") + ")" : "") }];
-      var todasCotas = cotas.length === n;
-      if (todasCotas) {
-        var estilos = {}; cotas.forEach(function (c) { estilos[M.ESTILO_DA_COTA[c.cota]] = 1; });
-        var est = Object.keys(estilos);
-        if (est.length === 1) {
-          var tipos = {}; cotas.forEach(function (c) { tipos[M.tipoCotaDe(st, c).id] = 1; });
-          var ids = Object.keys(tipos), comum = ids.length === 1 ? ids[0] : "";
-          params.push({ id: "tipoCota", rotulo: "Tipo (todas as cotas)", tipo: "lista", valor: comum,
-            opcoes: (comum ? [] : [{ id: "", rotulo: "— tipos diferentes —" }]).concat(M.tiposCota(st).filter(function (x) { return x.estilo === est[0]; }).map(function (x) { return { id: x.id, rotulo: x.nome }; })) });
-        } else params.push({ id: "a7-estilos", rotulo: "Tipo", leitura: true, valor: "cotas de estilos diferentes: selecione cotas do mesmo estilo para trocar o tipo" });
-      }
-      params.push({ id: "a7-excluir", rotulo: "Anotações", tipo: "botao", rotuloBotao: "Excluir as " + n, fn: function () { self._apagarSels(); } });
-      return { daVista: false, semEditarTipo: true, titulo: n + " anotações selecionadas", icone: "editar", secoes: [{ nome: "Seleção", params: params }],
-        onMudar: function (pid, valor) {
-          if (pid !== "tipoCota" || !valor) return null;
-          var ops = cotas.map(function (c) { return { op: "anot2dAjustar", id: c.id, campos: { tipoCota: String(valor) } }; });
-          if (self._opLote(ops, "Trocar o tipo de " + ops.length + " cotas")) status("Tipo trocado em " + ops.length + " cotas de uma vez (Ctrl+Z volta).");
-          return null;
-        } };
-    },
-    /* Propriedades da ETIQUETA (A1): a peça vinculada, a linha de chamada e o deslocamento */
-    propsEtiqueta: function (k) {
-      var self = this, ide = this._etiq(k); if (!ide) return null;
-      var AN = global.BimAnot, P5U = AN && AN.P5UI, P5 = AN && AN.P5, r = P5U && P5U._res ? P5U._res() : null, pc = r && r.res && r.res.porId ? r.res.porId[ide.alvo] : null;
-      var cat = pc && pc.nomeCategoria ? pc.nomeCategoria : "Peça", nome = pc ? (pc.nomeCategoria + (pc.marca ? " " + pc.marca : "") + (pc.tipoNome ? " (" + pc.tipoNome + ")" : "")) : String(ide.alvo);
-      var aj = function (c) { var m = {}; m[ide.alvo] = c; var o = P5.opAjustarEtiquetas({ id: ide.vista }, m); return o.ok && self._op(o.op); };
-      var secoes = [{ nome: "Etiqueta", params: [
-        { id: "a7-peca", rotulo: "Peça vinculada", leitura: true, valor: nome },
-        { id: "a7-sel-peca", rotulo: "A peça", tipo: "botao", rotuloBotao: "Selecionar a peça", fn: function () { self.selecionar(null); if (P5U && P5U.selecionar) P5U.selecionar(ide.alvo); } },
-        { id: "ch", rotulo: "Linha de chamada", tipo: "sim-nao", valor: !!ide.ch },
-        { id: "dx", rotulo: "Deslocamento em X", unidade: "m", tipo: "numero", passo: 0.05, valor: num(ide.dx, 0) },
-        { id: "dy", rotulo: "Deslocamento em Y", unidade: "m", tipo: "numero", passo: 0.05, valor: num(ide.dy, 0) },
-        { id: "a7-excluir", rotulo: "Etiqueta", tipo: "botao", rotuloBotao: "Excluir (a peça fica)", fn: function () { self._apagarSels(); } }] }];
-      return { daVista: false, semEditarTipo: true, titulo: "Etiqueta — " + cat, icone: "editar", secoes: secoes,
-        onMudar: function (pid, valor) {
-          if (pid === "ch") aj({ ch: valor ? 1 : 0 });
-          else if (pid === "dx" || pid === "dy") { var c = {}; c[pid] = num(valor, 0); aj(c); }
-          return null;
-        } };
-    },
-    propsCm: function (k) {
-      var self = this, c = this._cm(k); if (!c || !c.a || !c.b) return null;
-      var dx = (c.b.x - c.a.x), dz = (c.b.z - c.a.z), L = Math.sqrt(dx * dx + dz * dz);
-      return { titulo: "Cota (do modelo)", tipo: "Cota alinhada", semEditarTipo: true, secoes: [
-        { nome: "Cota", params: [
-          { id: "cm-valor", rotulo: "Medida", leitura: true, valor: (Math.round(L * 100) / 100).toFixed(2).replace(".", ",") + " m" },
-          { id: "cm-marca", rotulo: "Marca", leitura: true, valor: "a da vista (Marca da cota)" },
-          { id: "cm-excluir", rotulo: "Cota", tipo: "botao", rotuloBotao: "Excluir", fn: function () { self.selecionar(null); self._op({ op: "apagar", id: self._cmId(k) }); } }
-        ] }
-      ] };
-    },
-    props: function (id) {
-      if (this._ehCm(id)) return this.propsCm(id);
-      if (this._ehEtiq(id)) return this.propsEtiqueta(id);
-      var self = this, M = A7(), st = this.estado(), it = M.item(st, id); if (!it) return null;
-      var secoes = [], aj = function (campos) { return self._op({ op: "anot2dAjustar", id: id, campos: campos }); };
-      var excluir = { id: "a7-excluir", rotulo: "Anotação", tipo: "botao", rotuloBotao: "Excluir", fn: function () { self.selecionar(null); self._op({ op: "apagar", id: id }); } };
-      var mapa = {};
-      if (it.tipo === "cota") {
-        var est = M.ESTILO_DA_COTA[it.cota], t = M.tipoCotaDe(st, it), c = it.calc || {};
-        secoes.push({ nome: "Tipo", params: [
-          { id: "tipoCota", rotulo: "Tipo", tipo: "lista", valor: t.id, opcoes: M.tiposCota(st).filter(function (x) { return x.estilo === est; }).map(function (x) { return { id: x.id, rotulo: x.nome }; }) },
-          { id: "a7-editar-tipo", rotulo: "Tipo de cota", tipo: "botao", rotuloBotao: "Editar tipo…", fn: function () { self.editarTipo("cota", t.id, id); } }] });
-        var g = [
-          { id: "valor", rotulo: "Valor", leitura: true, valor: c.valor != null ? M.textoCota({ cota: it.cota }, t, c.valor, false) : "—" },
-          { id: "total", rotulo: "Comprimento total", leitura: true, valor: c.total != null && (it.cota === "linear" || it.cota === "alinhada") ? M.fmtComp(c.total, t) : "—" },
-          { id: "contagem", rotulo: "Contagem", leitura: true, valor: arr(it.refs).length },
-          { id: "prefixo", rotulo: "Prefixo", tipo: "texto", valor: it.prefixo || "" },
-          { id: "sufixo", rotulo: "Sufixo", tipo: "texto", valor: it.sufixo || "" },
-          /* COTAS (13/10/2026): texto substituto e precisão da instância; a órfã avisa */
-          { id: "txt", rotulo: "Texto substituto", tipo: "texto", valor: it.txt || "", dica: "Vazio = o valor medido. <> dentro do texto é o valor (ex.: <> EQ)." },
-          { id: "unidade", rotulo: "Unidade", tipo: "lista", valor: it.unidade || "", opcoes: [{ id: "", rotulo: "Do tipo (" + (t.unidade || "m") + ")" }, { id: "m", rotulo: "m" }, { id: "cm", rotulo: "cm" }, { id: "mm", rotulo: "mm" }] },
-          { id: "casas", rotulo: "Casas decimais", tipo: "lista", valor: it.casas == null ? "" : String(it.casas), opcoes: [{ id: "", rotulo: "Do tipo (" + (t.casas != null ? t.casas : 2) + ")" }, { id: "0", rotulo: "0" }, { id: "1", rotulo: "1" }, { id: "2", rotulo: "2" }, { id: "3", rotulo: "3" }] }];
-        var orfaV = A7().violacoes ? (st.anot2d && (st.anot2d.orfas || []).indexOf(it.id) >= 0) : false;
-        if (orfaV) g.unshift({ id: "a7-orfa", rotulo: "Órfã", leitura: true, valor: "a peça a que a cota estava presa foi apagada — Ctrl+Z traz a peça; ou apague a cota" });
-        if (it.cota === "linear" || it.cota === "alinhada" || it.cota === "coordenada") {
-          g.push({ id: "travada", rotulo: "Travar", tipo: "sim-nao", valor: !!it.travada });
-          if (arr(it.refs).length >= 3) {
-            g.push({ id: "eq", rotulo: "Igualdade (EQ)", tipo: "sim-nao", valor: !!it.eq });
-            g.push({ id: "a7-igualar", rotulo: "Espaçar igual", tipo: "botao", rotuloBotao: "Igualar as referências", fn: function () { self.igualar(id); } });
-          }
-          g.push({ id: "off", rotulo: "Deslocamento da linha", unidade: "m", tipo: "numero", passo: 0.05, valor: it.off });
-          if (it.cota === "linear") g.push({ id: "orient", rotulo: "Direção", tipo: "lista", valor: it.orient || "h", opcoes: [{ id: "h", rotulo: "Horizontal" }, { id: "v", rotulo: "Vertical" }] });
-        }
-        /* COR DA COTA (16/11/2026): própria desta cota (vence a do tipo e a da vista); vale na tela, na folha/PDF e no DXF */
-        var D2c = global.Desenho2D;
-        if (D2c && D2c.opcoesCor) {
-          g.push({ id: "cor", rotulo: "Cor", tipo: "lista", valor: it.cor || "", opcoes: [{ id: "", rotulo: "Do tipo / da vista" }].concat(D2c.opcoesCor(it.cor).filter(function (q) { return q.id !== ""; })) });
-          g.push({ id: "a7-cor-outra", rotulo: "Outra cor", tipo: "botao", rotuloBotao: "Escolher outra cor…", fn: function () { D2c.escolherCor(it.cor, function (cor) { aj({ cor: cor }); }); } });
-          g.push({ id: "a7-cor-todas", rotulo: "Cotas da vista", tipo: "botao", rotuloBotao: "Aplicar esta cor a todas as cotas da vista", fn: function () {
-            M.itensDaVista(self.estado(), it.vista).forEach(function (x) { if (x.tipo === "cota") self._op({ op: "anot2dAjustar", id: x.id, campos: { cor: it.cor || null } }); });
-            status("Cor aplicada a todas as cotas desta vista (Ctrl+Z desfaz uma a uma).");
-          } });
-        }
-        g.push(excluir);
-        secoes.push({ nome: "Cota", params: g });
-        mapa = { prefixo: "texto", sufixo: "texto", travada: "trava", eq: "bool", off: "num", orient: "texto", tipoCota: "texto", txt: "texto", unidade: "opcional", casas: "opcionalNum", cor: "opcional" };
-      } else if (it.tipo === "texto") {
-        var tt = M.tipoTextoDe(st, it);
-        secoes.push({ nome: "Tipo", params: [
-          { id: "tipoTexto", rotulo: "Tipo", tipo: "lista", valor: tt.id, opcoes: M.tiposTexto(st).map(function (x) { return { id: x.id, rotulo: x.nome }; }) },
-          { id: "a7-editar-tipo", rotulo: "Tipo de texto", tipo: "botao", rotuloBotao: "Editar tipo…", fn: function () { self.editarTipo("texto", tt.id, id); } }] });
-        secoes.push({ nome: "Texto", params: [
-          { id: "texto", rotulo: "Texto", tipo: "texto", valor: String(it.texto || "").replace(/\n/g, " / ") },
-          { id: "a7-editar-texto", rotulo: "Várias linhas", tipo: "botao", rotuloBotao: "Editar texto…", fn: function () { self._pedirTexto("Editar texto", it.texto, function (tx) { aj({ texto: tx }); }); } },
-          { id: "alinhH", rotulo: "Alinhar na horizontal", tipo: "lista", valor: it.alinhH || "Esquerda", opcoes: ["Esquerda", "Centro", "Direita"].map(function (x) { return { id: x, rotulo: x }; }) },
-          { id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: it.rot || 0 },
-          { id: "comLider", rotulo: "Chamada (seta)", leitura: true, valor: !!it.comLider }, excluir] });
-        mapa = { tipoTexto: "texto", texto: "textoMulti", alinhH: "texto", rot: "num" };
-      } else if (it.tipo === "simbolo") {
-        secoes.push({ nome: "Símbolo", params: [
-          { id: "simbolo", rotulo: "Símbolo", tipo: "lista", valor: it.simbolo, opcoes: Object.keys(M.SIMBOLOS).map(function (k) { return { id: k, rotulo: M.SIMBOLOS[k].nome }; }) },
-          { id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: it.rot || 0 }, excluir] });
-        mapa = { simbolo: "texto", rot: "num" };
-      } else if (it.tipo === "nivelCota") {
-        secoes.push({ nome: "Nível de cota", params: [
-          { id: "nomeNivel", rotulo: "Nome", tipo: "texto", valor: it.nomeNivel || "" },
-          { id: "cotaZ", rotulo: "Cota", unidade: "m", tipo: "numero", passo: 0.01, valor: it.cotaZ },
-          { id: "lado", rotulo: "Texto", tipo: "lista", valor: it.lado || "dir", opcoes: [{ id: "dir", rotulo: "À direita" }, { id: "esq", rotulo: "À esquerda" }] },
-          { id: "niv-so-desenho", rotulo: "Vínculo", leitura: true, valor: "só desenho — não muda o modelo" }, excluir] });
-        mapa = { nomeNivel: "texto", cotaZ: "num", lado: "texto" };
-      } else if (it.tipo === "notaChave") {
-        secoes.push({ nome: "Nota-chave", params: [{ id: "chave", rotulo: "Chave", tipo: "texto", valor: it.chave }, { id: "texto", rotulo: "Texto", tipo: "texto", valor: it.texto || "" }, excluir] });
-        mapa = { chave: "texto", texto: "texto" };
-      } else if (it.tipo === "nuvem") {
-        var revs = M.revisoes(st), rv = revs.filter(function (r) { return r.id === it.revisao; })[0] || {};
-        secoes.push({ nome: "Revisão", params: [
-          { id: "revisao", rotulo: "Revisão", tipo: "lista", valor: it.revisao, opcoes: revs.map(function (r) { return { id: r.id, rotulo: r.numero + (r.descricao ? " — " + r.descricao : "") }; }) },
-          { id: "rv-data", rotulo: "Data", leitura: true, valor: rv.data || "—" },
-          { id: "rv-desc", rotulo: "Descrição", leitura: true, valor: rv.descricao || "—" },
-          { id: "rv-por", rotulo: "Emitido por", leitura: true, valor: rv.emitidoPor || "—" },
-          { id: "a7-revisoes", rotulo: "Revisões", tipo: "botao", rotuloBotao: "Revisões do projeto…", fn: function () { self.dialogoRevisoes(); } }, excluir] });
-        mapa = { revisao: "texto" };
-      } else if (it.tipo === "linha") {
-        secoes.push({ nome: "Linha de detalhe", params: [{ id: "estilo", rotulo: "Estilo de linha", tipo: "lista", valor: it.estilo, opcoes: M.estilosLinha(st).filter(function (e) { return !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; }) }, excluir] });
-        mapa = { estilo: "texto" };
-      } else if (it.tipo === "regiao") {
-        var pr = [];
-        if (!it.mascara) pr.push({ id: "padrao", rotulo: "Padrão de preenchimento", tipo: "lista", valor: it.padrao, opcoes: Object.keys(M.PADROES).map(function (k) { return { id: k, rotulo: k }; }) });
-        else pr.push({ id: "masc", rotulo: "Mascaramento", leitura: true, valor: "esconde o modelo por baixo" });
-        pr.push({ id: "estilo", rotulo: "Estilo da borda", tipo: "lista", valor: it.estilo, opcoes: M.estilosLinha(st).map(function (e) { return { id: e.id, rotulo: e.nome }; }) });
-        pr.push(excluir);
-        secoes.push({ nome: it.mascara ? "Região de mascaramento" : "Região preenchida", params: pr });
-        mapa = { padrao: "texto", estilo: "texto" };
-      } else if (it.tipo === "componente") {
-        secoes.push({ nome: "Componente de detalhe", params: [
-          { id: "comp", rotulo: "Componente", tipo: "lista", valor: it.comp, opcoes: Object.keys(M.COMPONENTES).map(function (k) { return { id: k, rotulo: M.COMPONENTES[k].nome }; }) },
-          { id: "larg", rotulo: "Largura", unidade: "m", tipo: "numero", passo: 0.01, valor: it.larg },
-          { id: "alt", rotulo: "Altura", unidade: "m", tipo: "numero", passo: 0.01, valor: it.alt },
-          { id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: it.rot || 0 }, excluir] });
-        mapa = { comp: "texto", larg: "num", alt: "num", rot: "num" };
-      } else if (it.tipo === "legenda") {
-        secoes.push({ nome: "Legenda", params: [{ id: "titulo", rotulo: "Título", tipo: "texto", valor: it.titulo || "LEGENDA" }, excluir] });
-        mapa = { titulo: "texto" };
-      }
-      return { daVista: false, semEditarTipo: true, titulo: ROTULO_TIPO[it.tipo] || "Anotação", icone: it.tipo === "cota" ? "regua" : it.tipo === "nuvem" ? "nuvem" : "editar", secoes: secoes,
-        onMudar: function (pid, valor) {
-          var k = mapa[pid]; if (!k) return null;
-          if (k === "trava") { var r = M.opTravar(self.estado(), id, !!valor); if (!r.ok) toast(r.motivo, "aviso"); else self._op(r.op); return null; }
-          var campos = {};
-          campos[pid] = k === "num" ? num(valor, 0) : k === "bool" ? !!valor : k === "textoMulti" ? String(valor).replace(/\s+\/\s+/g, "\n") :
-            k === "opcionalNum" ? (valor === "" || valor == null ? null : num(valor, 0)) : k === "opcional" ? (valor === "" || valor == null ? null : String(valor)) : String(valor);
-          aj(campos);
-          return null;
-        } };
-    },
-    igualar: function (id) {
-      var r = A7().opsIgualar(this.estado(), id), self = this;
-      if (!r.ok) { toast(r.motivo, "aviso"); return false; }
-      if (!r.ops.length) { status("As referências já estão igualmente espaçadas."); return true; }
-      r.ops.forEach(function (op) { self._op(op); });
-      this._op({ op: "anot2dAjustar", id: id, campos: { eq: true } });
-      status("EQ: " + r.ops.length + " peça(s) movida(s) para espaçamento igual (Ctrl+Z volta).");
-      return true;
-    },
-
-    /* ----------------------------------------------- diálogos */
-    _pedirTexto: function (titulo, inicial, fn) {
-      if (!global.UI || !global.UI.modal) { var t = global.prompt ? global.prompt(titulo, inicial || "") : null; if (t) fn(t); return; }
-      global.UI.modal(titulo, '<textarea id="a7-texto" rows="4" style="width:100%" placeholder="Uma linha por linha do texto">' + esc(inicial || "") + "</textarea>", [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Colocar", classe: "primary", onClick: function () { var v = (document.getElementById("a7-texto") || {}).value || ""; global.UI.fecharModal(); if (v.trim()) fn(v.replace(/\s+$/, "")); } }
-      ]);
-      setTimeout(function () { var i = document.getElementById("a7-texto"); if (i) i.focus(); }, 30);
-    },
-    _pedirNota: function (fn) {
-      global.UI.modal("Nota-chave", '<label>Chave<br><input id="a7-chave" type="text" placeholder="ex.: 02.01" style="width:100%"></label><br><label>Texto<br><input id="a7-chave-tx" type="text" placeholder="ex.: Bloco cerâmico 14×19" style="width:100%"></label>', [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Colocar", classe: "primary", onClick: function () { var c = (document.getElementById("a7-chave") || {}).value || "", t = (document.getElementById("a7-chave-tx") || {}).value || ""; global.UI.fecharModal(); if (c.trim()) fn(c.trim(), t.trim()); } }
-      ]);
-    },
-    /* Editar tipo: tipo da RA → nasce um tipo do PROJETO (cópia); tipo do projeto → muda para todas as instâncias */
-    editarTipo: function (cat, tipoId, itemId) {
-      var self = this, M = A7(), st = this.estado(), lista = cat === "cota" ? M.tiposCota(st) : M.tiposTexto(st), t = lista.filter(function (x) { return x.id === tipoId; })[0];
-      if (!t || !global.UI) return false;
-      var defs = cat === "cota" ? M.PARAMS_TIPO_COTA : M.PARAMS_TIPO_TEXTO, novo = !!t.ra;
-      var h = '<p class="fraco">' + (novo ? "O tipo da RA não muda: gravar cria um tipo do projeto com estes valores." : "Muda todas as " + (cat === "cota" ? "cotas" : "notas") + " deste tipo.") + '</p><table class="tbl"><tbody>' +
-        '<tr><td>Nome do tipo</td><td><input data-a7t="nome" type="text" value="' + esc(novo ? t.nome + " (projeto)" : t.nome) + '"></td></tr>' +
-        defs.map(function (p) {
-          var v = t[p.campo], campo;
-          if (p.dado === "simnao") campo = '<input data-a7t="' + p.campo + '" type="checkbox"' + (v ? " checked" : "") + ">";
-          else if (p.opcoes) campo = '<select data-a7t="' + p.campo + '">' + p.opcoes.map(function (o) { return '<option value="' + esc(o) + '"' + (String(v) === o ? " selected" : "") + ">" + esc((M.MARCAS[o] || M.SETAS[o] || o)) + "</option>"; }).join("") + "</select>";
-          else campo = '<input data-a7t="' + p.campo + '" type="' + (p.dado === "numero" || p.dado === "pena" ? "number" : "text") + '" step="any" value="' + esc(v == null ? "" : v) + '">';
-          return "<tr><td>" + esc(p.nome) + (p.un ? " (" + p.un + ")" : "") + "</td><td>" + campo + "</td></tr>";
-        }).join("") + "</tbody></table>";
-      global.UI.modal("Editar tipo — " + t.nome, h, [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Gravar tipo", classe: "primary", onClick: function () {
-          var vals = {}, nome = t.nome;
-          Array.prototype.forEach.call(document.querySelectorAll("[data-a7t]"), function (el) {
-            var k = el.getAttribute("data-a7t"); if (k === "nome") { nome = el.value; return; }
-            var p = defs.filter(function (x) { return x.campo === k; })[0] || {};
-            vals[k] = el.type === "checkbox" ? el.checked : (p.dado === "numero" || p.dado === "pena") ? num(el.value, t[k]) : el.value;
-          });
-          global.UI.fecharModal();
-          var nid = novo ? "tp" + Date.now().toString(36) : t.id;
-          if (self._op({ op: "anot2dTipo", id: nid, cat: cat, nome: nome || t.nome, base: t.id, valores: vals }) && novo && itemId) {
-            var c = {}; c[cat === "cota" ? "tipoCota" : "tipoTexto"] = nid; self._op({ op: "anot2dAjustar", id: itemId, campos: c });
-          }
-        } }
-      ]);
-      return true;
-    },
-    /* ----------------------------------------------- A5/A6: pedir nome / pedir substituto (os diálogos de gerenciar) */
-    _pedirNome: function (titulo, inicial, fn, aoCancelar) {
-      if (!global.UI || !global.UI.modal) return false;
-      global.UI.modal(titulo, '<label>Nome<br><input id="a7-nome-novo" type="text" style="width:100%" value="' + esc(inicial || "") + '"></label>', [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); if (aoCancelar) aoCancelar(); } },
-        { texto: "OK", classe: "primary", onClick: function () { var v = (document.getElementById("a7-nome-novo") || {}).value || ""; global.UI.fecharModal(); fn(v); } }
-      ]);
-      setTimeout(function () { var i = document.getElementById("a7-nome-novo"); if (i) { i.focus(); i.select(); } }, 30);
-      return true;
-    },
-    /* excluir o que está em uso: escolhe quem fica no lugar. opcoes = [{id, rotulo}] */
-    _pedirSubstituto: function (titulo, texto, opcoes, fn, aoCancelar) {
-      if (!global.UI || !global.UI.modal) return false;
-      global.UI.modal(titulo, '<p>' + esc(texto) + '</p><label>Substituto<br><select id="a7-subst" style="width:100%">' + opcoes.map(function (o) { return '<option value="' + esc(o.id) + '">' + esc(o.rotulo) + "</option>"; }).join("") + "</select></label>", [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); if (aoCancelar) aoCancelar(); } },
-        { texto: "Excluir e substituir", classe: "primary", onClick: function () { var v = (document.getElementById("a7-subst") || {}).value || ""; global.UI.fecharModal(); fn(v); } }
-      ]);
-      return true;
-    },
-    _amostraLinha: function (mm, pena, cor, invisivel) {
-      if (invisivel) return '<span class="fraco">invisível</span>';
-      var M = A7(), px = 96 / 25.4, w = Math.max(1, Math.round((M.PENAS_RA[pena] || 0.13) * px * 2) / 2);
-      var dash = (mm && mm.length) ? ' stroke-dasharray="' + mm.map(function (v) { return Math.max(0.6, Math.round(v * px * 10) / 10); }).join(" ") + '"' : "";
-      return '<svg width="130" height="12" aria-hidden="true"><line x1="2" y1="6" x2="128" y2="6" stroke="' + esc(cor || "#111") + '" stroke-width="' + w + '"' + dash + "/></svg>";
-    },
-    _nomeUnico: function (base, existe) { var n = base, i = 2; while (existe(n)) { n = base + " " + i; i++; } return n; },
-    /* o padrão (id) que desenha este traço — para duplicar um estilo da RA, que guarda só o vetor */
-    _padraoDeTraco: function (traco, st) {
-      var M = A7(), L = M.padroesLinha(st); if (!traco || !traco.length) return "continua";
-      for (var i = 0; i < L.length; i++) if (L[i].mm.length === traco.length && L[i].mm.every(function (v, j) { return Math.abs(v - traco[j]) < 1e-6; })) return L[i].id;
-      return "continua";
-    },
-
-    /* ----------------------------------------------- A5: ESTILOS DE LINHA (diálogo) */
-    dialogoEstilosLinha: function (selId) {
-      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
-      var L = M.estilosLinha(st), pads = M.padroesLinha(st);
-      var sel = L.filter(function (e) { return e.id === selId; })[0] || L[0];
-      var mmPena = function (p) { return String(M.PENAS_RA[p]).replace(".", ",") + " mm"; };
-      var penas = Object.keys(M.PENAS_RA).map(Number).sort(function (a, b) { return M.PENAS_RA[a] - M.PENAS_RA[b] || a - b; });
-      var ro = sel.ra ? " disabled" : "";
-      var h = '<p class="fraco">Os 9 estilos da RA são fixos (só leitura); os do projeto ficam salvos no projeto e valem para as linhas de detalhe e as bordas de região. Excluir um estilo em uso pede o estilo que fica no lugar.</p>' +
-        '<table class="tbl" id="a7-est-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Espessura</th><th>Padrão</th><th>Origem</th></tr></thead><tbody>' +
-        L.map(function (e) {
-          return '<tr data-a7-est="' + esc(e.id) + '" style="cursor:pointer' + (e.id === sel.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + esc(e.nome) + "</td><td>" + mmPena(e.pena) + " (pena " + e.pena + ")</td><td>" + self._amostraLinha(e.traco, e.pena, e.cor, e.invisivel) + "</td><td>" + (e.ra ? "RA" : "Projeto") + "</td></tr>";
-        }).join("") + "</tbody></table>" +
-        '<table class="tbl"><tbody>' +
-        '<tr><td>Nome</td><td><input data-a7e="nome" type="text" value="' + esc(sel.nome) + '"' + ro + "></td></tr>" +
-        '<tr><td>Espessura (pena)</td><td><select data-a7e="pena"' + ro + ">" + penas.map(function (p) { return '<option value="' + p + '"' + (p === sel.pena ? " selected" : "") + ">" + mmPena(p) + " — pena " + p + "</option>"; }).join("") + "</select></td></tr>" +
-        '<tr><td>Cor</td><td><input data-a7e="cor" type="color" value="' + esc(/^#[0-9a-f]{6}$/i.test(sel.cor) ? sel.cor : "#111111") + '"' + ro + '> <label><input data-a7e="semcor" type="checkbox"' + (sel.cor ? "" : " checked") + ro + "> a tinta do desenho</label></td></tr>" +
-        '<tr><td>Padrão de linha</td><td><select data-a7e="padrao"' + ro + ">" + pads.map(function (p) { return '<option value="' + esc(p.id) + '"' + ((sel.padrao || self._padraoDeTraco(sel.traco, st)) === p.id ? " selected" : "") + ">" + esc(p.nome) + (p.ra ? "" : " (projeto)") + "</option>"; }).join("") + "</select></td></tr>" +
-        "</tbody></table>" + (sel.ra ? '<p class="fraco">Estilo da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : "");
-      function reabrir(id) { global.UI.fecharModal(); self.dialogoEstilosLinha(id); }
-      function lerCampos() {
-        var o = { id: sel.id };
-        Array.prototype.forEach.call(document.querySelectorAll("[data-a7e]"), function (el) { o[el.getAttribute("data-a7e")] = el.type === "checkbox" ? el.checked : el.value; });
-        o.pena = +o.pena; o.cor = o.semcor ? "" : o.cor; return o;
-      }
-      var botoes = [
-        { texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Novo", classe: "ghost", onClick: function () {
-          var nome = self._nomeUnico("Novo estilo", function (n) { return !M.nomeEstiloLivre(st, n); }), r = M.opEstilo(st, { nome: nome, pena: 2, cor: "", padrao: "continua" });
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); reabrir(r.id);
-        } },
-        { texto: "Duplicar", classe: "ghost", onClick: function () {
-          var base = sel.nome.replace(/[<>]/g, ""), nome = self._nomeUnico(base + " (cópia)", function (n) { return !M.nomeEstiloLivre(st, n); });
-          var r = M.opEstilo(st, { nome: nome, pena: sel.pena, cor: sel.cor || "", padrao: sel.padrao || self._padraoDeTraco(sel.traco, st) });
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); reabrir(r.id);
-        } }
-      ];
-      if (!sel.ra) {
-        botoes.push({ texto: "Renomear", classe: "ghost", onClick: function () {
-          global.UI.fecharModal();
-          self._pedirNome("Renomear o estilo de linha", sel.nome, function (nome) {
-            var r = M.opEstilo(st, { id: sel.id, nome: nome, pena: sel.pena, cor: sel.cor, padrao: sel.padrao });
-            if (!r.ok) { toast(r.motivo, "aviso"); self.dialogoEstilosLinha(sel.id); return; }
-            self._op(r.op); self.dialogoEstilosLinha(sel.id);
-          }, function () { self.dialogoEstilosLinha(sel.id); });
-        } });
-        botoes.push({ texto: "Excluir", classe: "ghost", onClick: function () {
-          var r = M.opsEstiloRemover(st, sel.id, null);
-          if (!r.ok && r.emUso) {
-            global.UI.fecharModal();
-            self._pedirSubstituto("Excluir o estilo em uso", "O estilo \"" + sel.nome + "\" está em uso em " + r.emUso + " linha(s)/região(ões). Qual estilo fica no lugar?",
-              M.estilosLinha(st).filter(function (e) { return e.id !== sel.id && !e.invisivel; }).map(function (e) { return { id: e.id, rotulo: e.nome }; }),
-              function (sub) {
-                var r2 = M.opsEstiloRemover(self.estado(), sel.id, sub);
-                if (!r2.ok) { toast(r2.motivo, "aviso"); self.dialogoEstilosLinha(sel.id); return; }
-                self._opLote(r2.ops, "Excluir o estilo de linha"); status("Estilo excluído; as " + r2.emUso + " linha(s) passaram para o substituto (Ctrl+Z volta tudo)."); self.dialogoEstilosLinha();
-              }, function () { self.dialogoEstilosLinha(sel.id); });
-            return;
-          }
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._opLote(r.ops, "Excluir o estilo de linha"); reabrir();
-        } });
-        botoes.push({ texto: "Gravar alterações", classe: "primary", onClick: function () {
-          var o = lerCampos(), r = M.opEstilo(st, { id: sel.id, nome: o.nome, pena: o.pena, cor: o.cor, padrao: o.padrao });
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); status("Estilo \"" + o.nome + "\" gravado (Ctrl+Z desfaz)."); reabrir(sel.id);
-        } });
-      }
-      global.UI.modal("Estilos de linha", h, botoes);
-      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-est]"), function (tr) {
-        tr.onclick = function () { reabrir(tr.getAttribute("data-a7-est")); };
-      });
-      return true;
-    },
-
-    /* ----------------------------------------------- A5: PADRÕES DE LINHA (diálogo) */
-    dialogoPadroesLinha: function (selId) {
-      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
-      var L = M.padroesLinha(st), sel = L.filter(function (p) { return p.id === selId; })[0] || L[0];
-      var fmt = function (v) { return String(v).replace(".", ","); };
-      var seq = M.sequenciaDe(sel.mm.length ? sel.mm : [4, 2]), ro = sel.ra ? " disabled" : "";
-      function linhaSeq(r, i) {
-        var desenha = i % 2 === 0;
-        return '<tr data-a7-seq="' + i + '"><td>' + (i + 1) + "</td><td>" + (desenha ? '<select data-a7s="k"' + ro + '><option value="traco"' + (r.k === "traco" ? " selected" : "") + '>Traço</option><option value="ponto"' + (r.k === "ponto" ? " selected" : "") + ">Ponto</option></select>" : 'Espaço<input data-a7s="k" type="hidden" value="espaco">') +
-          '</td><td><input data-a7s="v" type="text" style="width:5em" value="' + esc(fmt(r.v)) + '"' + (r.k === "ponto" ? " disabled" : ro) + "> mm</td></tr>";
-      }
-      var h = '<p class="fraco">Cada padrão é uma sequência de traço (ou ponto) e espaço, em mm de PAPEL (a folha e o PDF levam o mesmo tracejado, na escala da vista). Os da RA são fixos; crie o seu aqui.</p>' +
-        '<table class="tbl" id="a7-pad-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Sequência (mm)</th><th>Amostra</th><th>Origem</th></tr></thead><tbody>' +
-        L.map(function (p) {
-          return '<tr data-a7-pad="' + esc(p.id) + '" style="cursor:pointer' + (p.id === sel.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + esc(p.nome) + "</td><td>" + (p.mm.length ? p.mm.map(fmt).join(" · ") : "contínua") + "</td><td>" + self._amostraLinha(p.mm, 3, "#111", false) + "</td><td>" + (p.ra ? "RA" : "Projeto") + "</td></tr>";
-        }).join("") + "</tbody></table>" +
-        '<table class="tbl"><tbody><tr><td>Nome</td><td><input data-a7p="nome" type="text" value="' + esc(sel.nome) + '"' + ro + "></td></tr></tbody></table>" +
-        '<table class="tbl" id="a7-seq-tab"><thead><tr><th>#</th><th>Parte</th><th>Comprimento</th></tr></thead><tbody>' + seq.map(linhaSeq).join("") + "</tbody></table>" +
-        (sel.ra ? '<p class="fraco">Padrão da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : '<p><button class="btn sm ghost" id="a7-seq-mais">+ Traço e espaço</button> <button class="btn sm ghost" id="a7-seq-menos">− Último par</button></p>');
-      function reabrir(id) { global.UI.fecharModal(); self.dialogoPadroesLinha(id); }
-      function lerSeq() {
-        var rows = [];
-        Array.prototype.forEach.call(document.querySelectorAll("#a7-seq-tab tbody tr"), function (tr) {
-          var k = tr.querySelector('[data-a7s="k"]'), v = tr.querySelector('[data-a7s="v"]');
-          rows.push({ k: k ? k.value : "", v: v ? v.value : "" });
-        });
-        return rows;
-      }
-      var botoes = [
-        { texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Novo", classe: "ghost", onClick: function () {
-          var nome = self._nomeUnico("Novo padrão", function (n) { return !M.nomePadraoLivre(st, n); });
-          var r = M.opPadrao(st, { nome: nome, mm: [4, 2] }); if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); reabrir(r.id);
-        } },
-        { texto: "Duplicar", classe: "ghost", onClick: function () {
-          var nome = self._nomeUnico(sel.nome + " (cópia)", function (n) { return !M.nomePadraoLivre(st, n); });
-          var r = M.opPadrao(st, { nome: nome, mm: sel.mm.length ? sel.mm.slice() : [4, 2] }); if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); reabrir(r.id);
-        } }
-      ];
-      if (!sel.ra) {
-        botoes.push({ texto: "Renomear", classe: "ghost", onClick: function () {
-          global.UI.fecharModal();
-          self._pedirNome("Renomear o padrão de linha", sel.nome, function (nome) {
-            var r = M.opPadrao(st, { id: sel.id, nome: nome, mm: sel.mm });
-            if (!r.ok) { toast(r.motivo, "aviso"); self.dialogoPadroesLinha(sel.id); return; }
-            self._op(r.op); self.dialogoPadroesLinha(sel.id);
-          }, function () { self.dialogoPadroesLinha(sel.id); });
-        } });
-        botoes.push({ texto: "Excluir", classe: "ghost", onClick: function () {
-          var r = M.opPadraoRemover(st, sel.id); if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); reabrir();
-        } });
-        botoes.push({ texto: "Gravar padrão", classe: "primary", onClick: function () {
-          var nomeEl = document.querySelector('[data-a7p="nome"]'), r = M.opPadrao(st, { id: sel.id, nome: nomeEl ? nomeEl.value : sel.nome, sequencia: lerSeq() });
-          if (!r.ok) { toast(r.motivo, "aviso"); return; }
-          self._op(r.op); status("Padrão gravado (Ctrl+Z desfaz). As linhas que usam o padrão já saem com ele."); reabrir(sel.id);
-        } });
-      }
-      global.UI.modal("Padrões de linha", h, botoes);
-      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-pad]"), function (tr) { tr.onclick = function () { reabrir(tr.getAttribute("data-a7-pad")); }; });
-      var mais = document.getElementById("a7-seq-mais"), menos = document.getElementById("a7-seq-menos"), corpo = document.querySelector("#a7-seq-tab tbody");
-      if (mais && corpo) mais.onclick = function () { var n = corpo.querySelectorAll("tr").length; corpo.insertAdjacentHTML("beforeend", linhaSeq({ k: "traco", v: 4 }, n) + linhaSeq({ k: "espaco", v: 1.5 }, n + 1)); };
-      if (menos && corpo) menos.onclick = function () { var T = corpo.querySelectorAll("tr"); if (T.length > 2) { corpo.removeChild(T[T.length - 1]); corpo.removeChild(T[T.length - 2]); } };
-      /* ponto: o comprimento é fixo (0,2 mm) */
-      if (corpo) corpo.onchange = function (e) { var el = e.target; if (el && el.getAttribute && el.getAttribute("data-a7s") === "k") { var v = el.closest("tr").querySelector('[data-a7s="v"]'); if (v) { v.disabled = el.value === "ponto"; if (el.value === "ponto") v.value = "0,2"; } } };
-      return true;
-    },
-
-    /* ----------------------------------------------- A6: TIPOS de cota e de texto — duplicar, renomear, excluir */
-    dialogoTipos: function () {
-      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
-      var linhas = M.tiposCota(st).map(function (t) { return { cat: "cota", t: t }; }).concat(M.tiposTexto(st).map(function (t) { return { cat: "texto", t: t }; }));
-      var h = '<p class="fraco">Os tipos da RA são fixos (só leitura): "Duplicar para editar" cria um tipo do projeto igual ao da RA. Nos do projeto: editar, duplicar, renomear e excluir (excluir um tipo em uso pede o tipo que fica no lugar).</p>' +
-        '<table class="tbl"><thead><tr><th>Categoria</th><th>Tipo</th><th>Texto</th><th>Origem</th><th></th></tr></thead><tbody>' + linhas.map(function (l, i) {
-          var b = l.t.ra ? '<button class="btn sm" data-a7-tipo-ac="dup" data-i="' + i + '">Duplicar para editar</button>' :
-            '<button class="btn sm" data-a7-tipo-ac="edit" data-i="' + i + '">Editar…</button> <button class="btn sm ghost" data-a7-tipo-ac="dup" data-i="' + i + '">Duplicar</button> ' +
-            '<button class="btn sm ghost" data-a7-tipo-ac="ren" data-i="' + i + '">Renomear</button> <button class="btn sm ghost" data-a7-tipo-ac="exc" data-i="' + i + '">Excluir</button>';
-          return "<tr><td>" + (l.cat === "cota" ? "Cota (" + esc(l.t.estilo) + ")" : "Texto") + "</td><td>" + esc(l.t.nome) + "</td><td>" + esc(String(l.t.texto).replace(".", ",")) + " mm</td><td>" + (l.t.ra ? "RA" : "Projeto") + "</td><td>" + b + "</td></tr>";
-        }).join("") + "</tbody></table>";
-      global.UI.modal("Tipos de cota e de texto", h, [{ texto: "Fechar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } }]);
-      function reabrir() { global.UI.fecharModal(); self.dialogoTipos(); }
-      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-tipo-ac]"), function (b) {
-        b.onclick = function () {
-          var l = linhas[+b.getAttribute("data-i")], ac = b.getAttribute("data-a7-tipo-ac"), cat = l.cat, t = l.t, stA = self.estado();
-          if (ac === "edit") { global.UI.fecharModal(); self.editarTipo(cat, t.id, null); return; }
-          if (ac === "dup") {
-            var r = M.opTipoDuplicar(stA, cat, t.id, null);
-            if (!r.ok) { toast(r.motivo, "aviso"); return; }
-            self._op(r.op);
-            if (t.ra) { global.UI.fecharModal(); self.editarTipo(cat, r.id, null); } else reabrir();
-            return;
-          }
-          if (ac === "ren") {
-            global.UI.fecharModal();
-            self._pedirNome("Renomear o tipo", t.nome, function (nome) {
-              var r2 = M.opTipoRenomear(self.estado(), cat, t.id, nome);
-              if (!r2.ok) toast(r2.motivo, "aviso"); else self._op(r2.op);
-              self.dialogoTipos();
-            }, function () { self.dialogoTipos(); });
-            return;
-          }
-          if (ac === "exc") {
-            var r3 = M.opsTipoExcluir(stA, cat, t.id, null);
-            if (!r3.ok && r3.emUso) {
-              global.UI.fecharModal();
-              var cand = (cat === "cota" ? M.tiposCota(stA) : M.tiposTexto(stA)).filter(function (x) { return x.id !== t.id && (cat !== "cota" || x.estilo === t.estilo); });
-              self._pedirSubstituto("Excluir o tipo em uso", "O tipo \"" + t.nome + "\" está em uso em " + r3.emUso + " anotação(ões). Qual tipo fica no lugar?", cand.map(function (x) { return { id: x.id, rotulo: x.nome + (x.ra ? " (RA)" : "") }; }),
-                function (sub) {
-                  var r4 = M.opsTipoExcluir(self.estado(), cat, t.id, sub);
-                  if (!r4.ok) toast(r4.motivo, "aviso"); else { self._opLote(r4.ops, "Excluir o tipo"); status("Tipo excluído; as " + r3.emUso + " anotação(ões) passaram para o substituto (Ctrl+Z volta tudo)."); }
-                  self.dialogoTipos();
-                }, function () { self.dialogoTipos(); });
-              return;
-            }
-            if (!r3.ok) { toast(r3.motivo, "aviso"); return; }
-            self._opLote(r3.ops, "Excluir o tipo"); reabrir();
-          }
-        };
-      });
-      return true;
-    },
-    dialogoRevisoes: function () {
-      var self = this, M = A7(), st = this.estado(); if (!M || !global.UI) return false;
-      var revs = M.revisoes(st);
-      function linha(r, nova) {
-        return '<tr data-a7-rv="' + esc(r.id) + '"' + (nova ? ' data-nova="1"' : "") + '><td><input type="text" data-c="numero" value="' + esc(r.numero) + '" style="width:5em"></td><td><input type="text" data-c="data" value="' + esc(r.data) + '" style="width:7em"></td>' +
-          '<td><input type="text" data-c="descricao" value="' + esc(r.descricao) + '"></td><td><input type="text" data-c="emitidoPor" value="' + esc(r.emitidoPor) + '"></td><td>' + (r.nuvens || 0) + "</td>" +
-          '<td>' + (nova || r.nuvens ? "" : '<button class="btn sm ghost" data-a7-rv-apagar="' + esc(r.id) + '">Apagar</button>') + "</td></tr>";
-      }
-      var h = '<p class="fraco">A revisão vai para o carimbo das pranchas; a nuvem de revisão marca o que mudou. Revisão com nuvem não se apaga (o histórico da prancha não pode perder o que mudou).</p>' +
-        '<table class="tbl"><thead><tr><th>Número</th><th>Data</th><th>Descrição</th><th>Emitido por</th><th>Nuvens</th><th></th></tr></thead><tbody id="a7-rv-corpo">' + revs.map(function (r) { return linha(r, false); }).join("") + "</tbody></table>";
-      global.UI.modal("Revisões do projeto", h, [
-        { texto: "Nova revisão", classe: "ghost", onClick: function () {
-          var corpo = document.getElementById("a7-rv-corpo"); if (!corpo) return;
-          var n = corpo.querySelectorAll("tr").length, numA = M.proximoNumero(st);
-          if (n > revs.length) { var mx = parseInt(numA.replace(/\D+/g, ""), 10) + (n - revs.length); numA = "R" + (mx < 10 ? "0" : "") + mx; }
-          corpo.insertAdjacentHTML("beforeend", linha({ id: "rv" + Date.now().toString(36) + n, numero: numA, data: hoje(), descricao: "", emitidoPor: self._usuario(), nuvens: 0 }, true));
-        } },
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Gravar", classe: "primary", onClick: function () {
-          var ops = [];
-          Array.prototype.forEach.call(document.querySelectorAll("[data-a7-rv]"), function (tr) {
-            var o = { id: tr.getAttribute("data-a7-rv") }, ant = revs.filter(function (r) { return r.id === o.id; })[0];
-            Array.prototype.forEach.call(tr.querySelectorAll("[data-c]"), function (i) { o[i.getAttribute("data-c")] = i.value.trim(); });
-            if (ant && ["numero", "data", "descricao", "emitidoPor"].every(function (k) { return String(ant[k] || "") === String(o[k] || ""); })) return;
-            var r = M.opRevisao(o); if (r.ok) ops.push(r.op);
-          });
-          global.UI.fecharModal();
-          ops.forEach(function (op) { self._op(op); });
-          if (ops.length) status(ops.length + " revisão(ões) gravada(s).");
-        } }
-      ]);
-      Array.prototype.forEach.call(document.querySelectorAll("[data-a7-rv-apagar]"), function (b) {
-        b.onclick = function () { var id = b.getAttribute("data-a7-rv-apagar"); if (self._op({ op: "apagar", id: id })) { var tr = b.closest("tr"); if (tr) tr.parentNode.removeChild(tr); } };
-      });
-      return true;
-    }
-  };
-  /* a foto de ANTES de cada replay (para saber que peça andou quando a trava estoura) */
-  var _apos = BimAnot2DUI.aposRebuild;
-  BimAnot2DUI.aposRebuild = function (st) { this._snapAnt = this._snap; return _apos.call(this, st); };
-
-  /* ====================== PRECISÃO ÚNICA (14/10/2026, barra de baixo — js/bimbarrasnaps.js)
-   * Em BLOCO À PARTE, embrulhando os métodos (e não por dentro deles): o corpo das cotas 2D é da
-   * frente das cotas, que mexe nele em paralelo — assim as duas mudanças não brigam.
-   *  · Linha de detalhe, região e nuvem: o próximo ponto anda no Orto da barra de baixo
-   *    (horizontal/vertical e incrementos; Shift inverte). Círculo e arco não: o 2º ponto deles é
-   *    raio/ângulo, não um lado.
-   *  · Cota LINEAR e por COORDENADA: o 2º ponto LIVRE (fora de peça) anda no Orto; o ponto de peça é
-   *    associativo e não se mexe; a ALINHADA continua livre (é a cota "na reta dos pontos").
-   *  · Snap apagado na barra de baixo: a cota 2D não encaixa (só pontos livres), como a do 3D. */
-  function travar2d(a, q, ev) {
-    var Bo = global.BimBarraOpcoes; if (!a || !q || !Bo || !Bo.travar) return q;
-    var r = Bo.travar({ x: a.x, z: a.y }, { x: q.x, z: q.y }, { shift: !!(ev && ev.shiftKey) });   /* (x, y) da vista entra como (x, z) */
-    return r && r.travado ? { x: r.p.x, y: r.p.z } : q;
-  }
-  /* SNAPS COMPLETOS (14/10/2026): a linha, a região e a nuvem da vista 2D encaixam nas linhas, círculos e
-     arcos de detalhe DESTA vista — extremidade, meio, centro, quadrante, centro geométrico, interseção,
-     perpendicular, TANGENTE (do 1º ponto ao círculo), paralelo e prolongamento — com os tipos e a
-     tolerância (em pixels) do Snap da barra de baixo. Devolve o snap ({ p:{x,z}, tipo }) ou null. */
-  var _geo2d = { st: null, id: null, geo: null };
-  function snap2d(self, id, p, base) {
-    var R = global.BimPrecisao, Bo = global.BimBarraOpcoes;
-    if (!R || !R.geoDeLinhas || !Bo || !Bo.snapLigado || !Bo.snapLigado(null)) return null;
-    var st = self.estado();
-    if (_geo2d.st !== st || _geo2d.id !== id) {
-      var itens = ((st && st.anot2d && st.anot2d.itens) || []).filter(function (it) { return it && it.vista === id && (it.tipo === "linha" || it.tipo === "regiao"); });
-      _geo2d = { st: st, id: id, geo: R.geoDeLinhas(itens.map(function (it) {
-        return it.arco ? { id: it.id, circ: { c: { x: +it.arco.cx, z: +it.arco.cy }, r: +it.arco.r, a0: it.arco.a0, a1: it.arco.a1 } }
-                       : { id: it.id, pts: (it.pts || []).map(function (q) { return { x: +q.x, z: +q.y }; }), fechado: it.tipo === "regiao" };
-      })) };
-    }
-    var T = {}; R.TIPOS.forEach(function (t) { T[t] = Bo.snapLigado(t); });
-    var inc = [90]; try { inc = Bo.precisao().inc; } catch (eI) {}
-    return R.snap({ x: p[0], z: p[1] }, _geo2d.geo, { tol: self._tol(id, 12), tipos: T, ref: base ? { x: base.x, z: base.y } : null, grade: 0, incs: inc });
-  }
-  function ortoDe(self, id, ev, p) {
-    var f = self._f; if (!f || !f.def || !p || (f.vista && f.vista !== id)) return p;
-    var d = f.def, o = self.opcoes ? self.opcoes() : {};
-    if (d.k === "linha" || d.k === "regiao" || d.k === "nuvem") {
-      var ult = f.pts && f.pts.length && f.vista === id ? f.pts[f.pts.length - 1] : null, sn = null;
-      try { sn = snap2d(self, id, p, ult); } catch (eS) { sn = null; }
-      self._snap2d = sn ? { p: { x: sn.p.x, y: sn.p.z }, tipo: sn.tipo } : null;
-      var q0 = sn ? { x: sn.p.x, y: sn.p.z } : { x: p[0], y: p[1] }, R = global.BimPrecisao;
-      var forte = !!(sn && R && (R.CLASSE[sn.sub || sn.tipo] <= 1 || sn.tipo === "paralelo" || sn.tipo === "rastreamento"));
-      if (ult && !forte && !(d.k === "linha" && /^(circulo|arco)$/.test(o.forma || ""))) q0 = travar2d(ult, q0, ev);
-      return [q0.x, q0.y];
-    }
-    if (d.k === "cota" && (d.cota === "linear" || d.cota === "coordenada") && f.refs && f.refs.length === 1) {
-      var M = A7(), st = self.estado(), corte = /^d2c-/.test(id);
-      if (!M || self._acharCota(st, p, self._tol(id), id, corte, null)) return p;
-      var r0 = M.resolverRef(M.indice(st), f.refs[0], { corte: corte, vista: id }); if (!r0 || !r0.ok) return p;
-      var q2 = travar2d({ x: r0.p[0], y: r0.p[1] }, { x: p[0], y: p[1] }, ev); return [q2.x, q2.y];
-    }
-    return p;
-  }
-  var _clique2dPrec = BimAnot2DUI.clique2d;
-  BimAnot2DUI.clique2d = function (id, ev, p) { try { if (this.ativo()) p = ortoDe(this, id, ev, p); } catch (eO) {} return _clique2dPrec.call(this, id, ev, p); };
-  var _mover2dPrec = BimAnot2DUI.mover2d;
-  BimAnot2DUI.mover2d = function (id, ev, p) {
-    try { p = ortoDe(this, id, ev, p); } catch (eO) {}
-    var r = _mover2dPrec.call(this, id, ev, p);
-    try { marca2d(this, id); } catch (eM) {}
-    return r;
-  };
-  /* a marca sai junto com a prévia (Enter, Esc, trocar de ferramenta) */
-  var _limparPreviaPrec = BimAnot2DUI._limparPrevia;
-  BimAnot2DUI._limparPrevia = function () {
-    var r = _limparPreviaPrec.apply(this, arguments);
-    try { Array.prototype.forEach.call(document.querySelectorAll(".a7-snap2d"), function (n) { n.parentNode.removeChild(n); }); } catch (eL) {}
-    this._snap2d = null;
-    return r;
-  };
-  /* a MARCA do snap na vista 2D (linha, região, nuvem): o mesmo símbolo do 3D (js/bimprecisao.js glifoSvg) junto ao
-     ponto, com o nome do tipo — a cota já tem a dela (js/bimcotasui.js) */
-  function marca2d(self, id) {
-    var P = global.Bim2D, c = P && P._cache ? P._cache[id] : null, f = self._f; if (!c || !c.svg) return;
-    var NS = "http://www.w3.org/2000/svg", g = c.svg.querySelector(".a7-snap2d"), sn = self._snap2d, R = global.BimPrecisao;
-    if (!f || !f.def || f.def.k === "cota" || !sn || !sn.tipo || sn.tipo === "grade") { if (g) g.parentNode.removeChild(g); return; }
-    if (!g) { g = document.createElementNS(NS, "g"); g.setAttribute("class", "a7-snap2d"); g.setAttribute("pointer-events", "none"); c.svg.appendChild(g); }
-    var px = self._tol(id, 1), tam = 14 * px;
-    g.setAttribute("data-tipo", sn.tipo);
-    g.setAttribute("transform", "translate(" + (sn.p.x - tam / 2) + " " + (sn.p.y - tam / 2) + ") scale(" + (tam / 16) + ")");
-    var gl = R && R.GLIFO && R.GLIFO[sn.tipo] ? R.GLIFO[sn.tipo] : '<circle cx="8" cy="8" r="5.5"/>';
-    g.innerHTML = '<g fill="none" stroke="var(--d2-sel, #1f6fb2)" stroke-width="2">' + gl + "</g>" +
-      '<text x="19" y="5" font-size="11" fill="var(--d2-sel, #1f6fb2)" stroke="none">' + String((R && R.ROTULO && R.ROTULO[sn.tipo]) || sn.tipo).replace(/[<&]/g, "") + "</text>";
-  }
-  var _acharCotaPrec = BimAnot2DUI._acharCota;
-  BimAnot2DUI._acharCota = function () { var Bo = global.BimBarraOpcoes; if (Bo && Bo.snapLigado && !Bo.snapLigado(null)) return null; return _acharCotaPrec.apply(this, arguments); };
-
-  global.BimAnot2DUI = BimAnot2DUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimAnot2DUI;
+/*RA:687565d2ce6cd4b8b798b7c011b98a5e:be1fd0f2f35ad13dc8a1831d336dce02*/
+(function (a) {
+"use strict";
+function b(z) { return Array.isArray(z) ? z : []; }
+function c(z) { return typeof z === "number" && isFinite(z); }
+function d(z, A) { if (z == null || z === "") return A; var B = Number(String(z).replace(",", ".")); return isFinite(B) ? B : A; }
+function e() { return a.BimAnotP7 || null; }
+function f() { return a.BIM || null; }
+function g() { return a.Bim2D || null; }
+function h(z) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(z); } catch (A) {} }
+function i(z, A) { try { if (a.UI && a.UI.toast) a.UI.toast(z, A || "info"); } catch (B) {} }
+function j(z) { return String(z == null ? "" : z).replace(/[&<>"]/g, function (A) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[A]; }); }
+function k() { return "n7" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36); }
+function l() { var z = new Date(), A = function (B) { return (B < 10 ? "0" : "") + B; }; return A(z.getDate()) + "/" + A(z.getMonth() + 1) + "/" + z.getFullYear(); }
+var m = {
+"p7-cota-alinhada": { k: "cota", cota: "alinhada", rotulo: "Cota alinhada" },
+"cota-continua": { k: "cota", cota: "alinhada", rotulo: "Cota contínua", continua: true },
+"p7-cota-linear": { k: "cota", cota: "linear", rotulo: "Cota linear" },
+"p7-cota-angular": { k: "cota", cota: "angular", rotulo: "Cota angular" },
+"p7-cota-radial": { k: "cota", cota: "radial", rotulo: "Cota radial" },
+"p7-cota-diametro": { k: "cota", cota: "diametro", rotulo: "Cota de diâmetro" },
+"p7-cota-arco": { k: "cota", cota: "arco", rotulo: "Cota de comprimento de arco" },
+"p7-cota-elevacao": { k: "cota", cota: "elevacao", rotulo: "Cota de elevação" },
+"p7-cota-inclinacao": { k: "cota", cota: "inclinacao", rotulo: "Inclinação de ponto" },
+"cota-coordenada": { k: "cota", cota: "coordenada", rotulo: "Cota por coordenada" },
+"p7-texto": { k: "texto", rotulo: "Texto" },
+"p7-simbolo": { k: "simbolo", rotulo: "Símbolo" },
+"p7-nivel-cota": { k: "nivelCota", rotulo: "Nível de cota" },
+"p7-nota-chave": { k: "notaChave", rotulo: "Nota-chave" },
+"p7-linha-detalhe": { k: "linha", rotulo: "Linha de detalhe" },
+"p7-regiao": { k: "regiao", rotulo: "Região preenchida" },
+"p7-mascara": { k: "regiao", mascara: true, rotulo: "Região de mascaramento" },
+"p7-componente": { k: "componente", rotulo: "Componente de detalhe" },
+"p7-legenda": { k: "legenda", rotulo: "Legenda" },
+"p7-nuvem": { k: "nuvem", rotulo: "Nuvem de revisão" }
+};
+var n = { cota: "Cota", texto: "Nota de texto", simbolo: "Símbolo", nivelCota: "Nível de cota", notaChave: "Nota-chave", nuvem: "Nuvem de revisão",
+linha: "Linha de detalhe", regiao: "Região preenchida", componente: "Componente de detalhe", legenda: "Legenda" };
+var o = {
+_f: null,
+_sel: null,
+_sels: [],
+_clip: null,
+_mouse: null,
+_opc: null,
+_viol: {},
+_ultimaVista: null,
+ativo: function () { try { return !!(a.BimPrevia && a.BimPrevia.modelador() && e()); } catch (z) { return false; } },
+estado: function () { var z = f(); var A = z && z.editarEstado ? z.editarEstado() : null; return A ? A.estado : null; },
+opcoes: function () {
+if (this._opc) return this._opc;
+var z = null; try { z = JSON.parse(a.localStorage.getItem("orcapro:bim:anot2d:opc") || "null"); } catch (B) { z = null; }
+var A = { tipoCota: "", orient: "auto", tipoTexto: "t25", comLider: false, simbolo: "norte", estilo: "<Linhas finas>", forma: "linhas",
+padrao: "Diagonal ascendente", comp: "bloco-ceramico", revisao: "", nivNome: "Nível", nivModo: "auto", nivCota: "0,00", nivLado: "dir" };
+if (z && typeof z === "object") Object.keys(A).forEach(function (B) { if (z[B] != null) A[B] = z[B]; });
+this._opc = A; return A;
+},
+_gravarOpc: function () { try { a.localStorage.setItem("orcapro:bim:anot2d:opc", JSON.stringify(this._opc)); } catch (z) {} },
+registrar: function (z) {
+if (!this.ativo() || !a.BimRibbon) return false;
+var A = this, B = a.BimRibbon;
+var C = function (D, E, F, G, H, I) { var J = { id: D, rotulo: E, icone: F, dica: G, tipo: I || "alterna" }; if (H) J.grande = true; return J; };
+B.acrescentar("anotar", "Anotar", "Cotas", [
+C("p7-cota-alinhada", "Cota", "regua", "Cota: clique perto da FACE, do EIXO, da PONTA, do MEIO ou do centro de FURO de uma peça, depois da outra — mais referências fazem cadeia — e clique no vazio para posicionar a linha. O valor aparece antes do clique; Tab alterna face/eixo. A cota fica presa às peças: anda, troca de perfil e muda de nível junto. No 3D, na planta e no corte.", true),
+C("cota-continua", "Cota\ncontínua", "regua", "Cota contínua: clique o 1º ponto e depois cada ponto seguinte — cada clique acrescenta um trecho à cadeia, na mesma linha de cota, já afastada pelo Espaçamento. Se o ponto vira de direção (mais de 20°), outra cadeia começa sozinha no último ponto. Enter ou botão direito termina; Esc também (o que já foi feito fica). A tecla C liga e desliga. No 3D, na planta, no corte e na vista."),
+C("p7-cota-linear", "Cota\nlinear", "regua", "Cota linear horizontal ou vertical (Propriedades da ferramenta): mede só na direção X ou Y da vista, entre referências."),
+C("cota-coordenada", "Coordenada", "grade", "Cota por coordenada: clique a ORIGEM e depois cada ponto; Enter termina. Cada ponto mostra a distância até a origem (furação, locação de pilares, inserts). No 3D, na planta e no corte."),
+C("p7-cota-angular", "Angular", "angulo", "Cota angular: clique duas linhas (faces de parede, eixos, linhas de detalhe) e onde passa o arco."),
+C("p7-cota-radial", "Radial", "alvo", "Cota radial: clique no contorno de um pilar circular ou de um círculo/arco de detalhe e onde vai o texto."),
+C("p7-cota-diametro", "Diâmetro", "alvo", "Cota de diâmetro: clique no contorno de um pilar circular ou de um círculo de detalhe."),
+C("p7-cota-arco", "Comprimento\ndo arco", "ciclo", "Comprimento do arco: clique num arco de detalhe e onde passa a linha de cota."),
+C("p7-cota-elevacao", "Cota de\nnível", "niveis", "Cota de nível: clique no topo da peça — TOS no aço, TOL na laje e no piso (o prefixo sai sozinho) — ou no nível da vista; no corte, a altura do ponto. Acompanha a peça quando ela muda de nível. No 3D, na planta e no corte."),
+C("p7-cota-inclinacao", "Inclinação", "telhado", "Inclinação em % e em graus: na planta, clique numa água da cobertura; no corte e no 3D, clique dois pontos (as pontas da terça, da diagonal, do tubo)."),
+C("p7-tipos", "Tipos de cota\ne texto", "ajustes", "Os tipos nomeados de cota e de texto (os da RA e os do projeto): duplicar e editar o tipo — vale para todas as cotas e textos daquele tipo.", false, "botao")
+]);
+B.acrescentar("anotar", "Anotar", "Texto", [
+C("p7-texto", "Texto", "editar", "Nota de texto na vista, com ou sem chamada (seta): o tipo de texto dá a altura (padrão RA: 2,5 · 3,5 · 5 · 7 mm), o fundo e a seta.", true),
+C("p7-simbolo", "Símbolo", "estrela", "Símbolo 2D: norte, seta, ponto de referência, escala gráfica."),
+C("p7-nivel-cota", "Nível de\ncota", "niveis", "Nível de cota: o símbolo de nível ▼ com nome e cota, SÓ no desenho (não muda o modelo). Clique onde vai: no corte e na elevação a cota é lida da altura clicada; na planta, ou digitando, vale o valor que você escrever. Sai na folha e no PDF."),
+C("p7-nota-chave", "Nota-chave", "chave", "Nota-chave: a chave num quadro na vista e o texto na Legenda.")
+]);
+B.acrescentar("anotar", "Anotar", "Detalhe", [
+C("p7-linha-detalhe", "Linha de\ndetalhe", "pincel", "Linha de detalhe só desta vista, com estilo de linha (finas, médias, grossas, ocultas, centro, projeção, demolido): clique os pontos, Enter termina. Também círculo e arco (Propriedades da ferramenta).", true),
+C("p7-regiao", "Região\npreenchida", "area", "Região preenchida: clique o contorno (Enter ou clique no 1º ponto fecha) com o padrão de preenchimento (concreto, alvenaria, terra, areia, madeira…)."),
+C("p7-mascara", "Região de\nmascaramento", "quadrado", "Região de mascaramento: esconde o modelo por baixo (papel branco), sem borda."),
+C("p7-componente", "Componente\nde detalhe", "bloco", "Componente de detalhe da biblioteca RA (bloco cerâmico, bloco de concreto, madeira, perfil U, junta): clique onde vai."),
+C("p7-legenda", "Legenda", "lista", "Legenda da vista: lista os estilos de linha, os padrões, os componentes e as notas-chave usados nela."),
+C("p7-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha: os 9 da RA (só leitura) e os do projeto — novo, duplicar, renomear, excluir; nome, espessura (pena em mm de papel), cor e padrão de linha. A linha de detalhe passa a oferecer os estilos do projeto.", false, "botao"),
+C("p7-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha: contínua, tracejada, traço-ponto, pontilhada, traço-dois-pontos e os do Padrão RA; crie o seu por uma sequência de traço, espaço e ponto em mm de papel.", false, "botao")
+]);
+B.acrescentar("gerenciar", "Gerenciar", "Estilos de linha", [
+C("gerenc-estilos-linha", "Estilos de\nlinha", "pincel", "Estilos de linha do projeto (e os 9 da RA, só leitura): novo, duplicar, renomear, excluir; nome, espessura, cor e padrão.", true, "botao"),
+C("gerenc-padroes-linha", "Padrões de\nlinha", "pincel", "Padrões de linha (traço, espaço, ponto em mm de papel): os da RA e os do projeto.", false, "botao")
+]);
+B.acrescentar("anotar", "Anotar", "Revisão", [
+C("p7-nuvem", "Nuvem de\nrevisão", "nuvem", "Nuvem de revisão ligada a uma revisão do projeto: clique o contorno, Enter fecha. O número da revisão aparece no identificador e a revisão vai para o carimbo.", true),
+C("p7-revisoes", "Revisões do\nprojeto", "calendario", "Revisões do projeto (número, data, descrição, emitido por) — a tabela que o carimbo das pranchas mostra.", false, "botao")
+]);
+Object.keys(m).forEach(function (D) { if (B._EXCLUSIVOS && B._EXCLUSIVOS.indexOf(D) < 0) B._EXCLUSIVOS.push(D); });
+Object.keys(m).forEach(function (D) {
+z[D] = function (E) {
+if (E && E.ligado === false) { A.desarmar(); h("Ferramenta desligada."); return true; }
+return A.armar(D) !== false;
+};
+});
+z["p7-tipos"] = function () { A.dialogoTipos(); return true; };
+z["p7-estilos-linha"] = z["gerenc-estilos-linha"] = function () { A.dialogoEstilosLinha(); return true; };
+z["p7-padroes-linha"] = z["gerenc-padroes-linha"] = function () { A.dialogoPadroesLinha(); return true; };
+z["p7-revisoes"] = function () { A.dialogoRevisoes(); return true; };
+this._ligarTeclado();
+return true;
+},
+vistaAtiva: function () {
+var z = g(); if (!z) return null;
+var A = null; try { A = a.Gestao && a.Gestao._bimVxEst ? a.Gestao._bimVxEst().ativa : null; } catch (C) { A = null; }
+if (A && z.ehVista2d(A) && z._cache[A]) return A;
+if (this._ultimaVista && z._cache[this._ultimaVista]) return this._ultimaVista;
+var B = Object.keys(z._cache || {}).filter(function (C) { return z._cache[C] && z._cache[C].el; });
+return B[0] || null;
+},
+armar: function (z) {
+var A = m[z]; if (!A) return false;
+var B = g();
+if (!this.vistaAtiva() && B) {
+try { var C = B.niveis()[0]; if (C) B.abrir(B.idPlanta(C.id)); } catch (H) {}
+}
+if (!this.vistaAtiva()) { i("A anotação vai numa vista 2D: abra uma planta ou um corte (Analisar › Planta baixa).", "aviso"); return false; }
+try {
+var D = a.Gestao, E = D && D._bimVxEst ? D._bimVxEst().ativa : null, F = this.vistaAtiva();
+if (B && B.abrir && E && !B.ehVista2d(E) && F !== E) B.abrir(F);
+} catch (H) {}
+this._limparPrevia();
+try { var G = a.BimCotasUI; if (G && G.definirContinua && /^(p7-cota-alinhada|p7-cota-linear|cota-continua)$/.test(z)) G.definirContinua(z === "cota-continua"); } catch (H) {}
+this._f = { cmd: z, def: A, refs: [], pts: [], fase: 0 };
+this._sel = null;
+this._marcarVistas(true);
+try { if (a.BimShell) a.BimShell.pintarProps(this.esquemaFerramenta()); } catch (H) {}
+h(this.dica());
+if (a.FerramaoGeral) a.FerramaoGeral.revisar();
+return true;
+},
+desarmar: function () {
+var z = this._f; this._f = null; this._limparPrevia(); this._marcarVistas(false); if (a.FerramaoGeral) a.FerramaoGeral.revisar();
+try { if (z && a.BimRibbon) a.BimRibbon.setAtivo(z.cmd, false); if (a.BimShell && a.BimShell.repintarFita) a.BimShell.repintarFita(); } catch (A) {}
+try { if (a.BimShell) a.BimShell.pintarProps(null); } catch (A) {}
+},
+_marcarVistas: function (z) {
+var A = g(); if (!A) return;
+Object.keys(A._cache || {}).forEach(function (B) { var C = A._cache[B]; if (C && C.el) { if (z) C.el.setAttribute("data-a7-ferr", "1"); else C.el.removeAttribute("data-a7-ferr"); } });
+try { if (a.BimSelecao && a.BimSelecao.mudou) a.BimSelecao.mudou(); } catch (B) {}
+},
+dica: function () {
+var z = this._f; if (!z) return "";
+var A = z.def;
+if (A.k === "cota") {
+if (A.cota === "linear" || A.cota === "alinhada") return z.refs.length < 2 ? A.rotulo + ": clique a " + (z.refs.length ? "próxima" : "1ª") + " referência (face, eixo, ponta, meio ou furo da peça; Tab alterna face/eixo). Esc sai." : A.rotulo + ": mais uma referência faz cadeia; clique no VAZIO (longe de peça e de eixo) para posicionar a linha — Enter põe a linha por fora do desenho.";
+if (A.cota === "coordenada") return z.refs.length ? "Cota por coordenada: clique o próximo ponto; Enter (ou clique no vazio) termina. Tab alterna face/eixo. Esc sai." : "Cota por coordenada: clique a ORIGEM. Esc sai.";
+if (A.cota === "angular") return z.refs.length < 2 ? "Cota angular: clique a " + (z.refs.length ? "2ª" : "1ª") + " linha." : "Cota angular: clique onde passa o arco.";
+if (A.cota === "elevacao") return z.refs.length ? "Cota de elevação: clique onde vai o texto." : "Cota de elevação: clique o ponto.";
+if (A.cota === "inclinacao") return "Inclinação: clique numa água da cobertura (planta) ou dois pontos (corte).";
+return z.refs.length ? A.rotulo + ": clique onde vai o texto." : A.rotulo + ": clique no contorno do círculo ou do arco.";
+}
+if (A.k === "nivelCota") return "Nível de cota: clique onde vai o símbolo" + (this.opcoes().nivModo === "auto" ? " (a cota é lida da altura clicada no corte/elevação)." : " (cota digitada nas opções).") + " Esc sai.";
+if (A.k === "linha") return "Linha de detalhe: clique os pontos; Enter termina; Esc cancela.";
+if (A.k === "regiao" || A.k === "nuvem") return A.rotulo + ": clique o contorno; Enter (ou clique no 1º ponto) fecha.";
+if (A.k === "texto") return this.opcoes().comLider && !z.pts.length ? "Texto com chamada: clique a ponta da seta, depois onde vai o texto." : "Texto: clique onde vai o texto.";
+return A.rotulo + ": clique onde vai.";
+},
+esquemaFerramenta: function () {
+var z = this, A = this._f, B = e(); if (!A || !B) return null;
+var C = this.opcoes(), D = this.estado(), E = A.def, F = [];
+function G(L, M, N, O) { return { id: L, rotulo: M, tipo: "lista", valor: N, opcoes: O }; }
+if (E.k === "cota") {
+var H = B.ESTILO_DA_COTA[E.cota], I = B.tiposCota(D).filter(function (L) { return L.estilo === H; });
+F.push(G("tipoCota", "Tipo de cota", C.tipoCota && I.some(function (L) { return L.id === C.tipoCota; }) ? C.tipoCota : (I[0] || {}).id, I.map(function (L) { return { id: L.id, rotulo: L.nome }; })));
+if (E.cota === "linear" || E.cota === "coordenada") F.push(G("orient", "Direção", C.orient, [{ id: "auto", rotulo: "Automática" }, { id: "h", rotulo: "Horizontal" }, { id: "v", rotulo: "Vertical" }]));
+var J = a.BimCotasUI;
+if (J && J.paramsFerramenta) F = F.concat(J.paramsFerramenta());
+}
+if (E.k === "texto") {
+F.push(G("tipoTexto", "Tipo de texto", C.tipoTexto, B.tiposTexto(D).map(function (L) { return { id: L.id, rotulo: L.nome }; })));
+F.push({ id: "comLider", rotulo: "Com chamada (seta)", tipo: "sim-nao", valor: !!C.comLider });
+}
+if (E.k === "nivelCota") {
+F.push({ id: "nivNome", rotulo: "Nome do nível", tipo: "texto", valor: C.nivNome });
+F.push(G("nivModo", "Cota", C.nivModo, [{ id: "auto", rotulo: "Lida da altura clicada" }, { id: "digitada", rotulo: "Digitada" }]));
+if (C.nivModo === "digitada") F.push({ id: "nivCota", rotulo: "Cota (m)", tipo: "texto", valor: C.nivCota });
+F.push(G("nivLado", "Texto", C.nivLado, [{ id: "dir", rotulo: "À direita do símbolo" }, { id: "esq", rotulo: "À esquerda do símbolo" }]));
+}
+if (E.k === "simbolo") F.push(G("simbolo", "Símbolo", C.simbolo, Object.keys(B.SIMBOLOS).map(function (L) { return { id: L, rotulo: B.SIMBOLOS[L].nome }; })));
+if (E.k === "linha") {
+F.push(G("estilo", "Estilo de linha", C.estilo, B.estilosLinha(D).filter(function (L) { return !L.invisivel; }).map(function (L) { return { id: L.id, rotulo: L.nome }; })));
+F.push(G("forma", "Forma", C.forma, [{ id: "linhas", rotulo: "Linhas (pontos)" }, { id: "circulo", rotulo: "Círculo (centro e raio)" }, { id: "arco", rotulo: "Arco (centro, início e fim)" }]));
+}
+if (E.k === "regiao" && !E.mascara) {
+F.push(G("padrao", "Padrão de preenchimento", C.padrao, Object.keys(B.PADROES).map(function (L) { return { id: L, rotulo: L }; })));
+F.push(G("estilo", "Estilo da borda", C.estilo, B.estilosLinha(D).map(function (L) { return { id: L.id, rotulo: L.nome }; })));
+}
+if (E.k === "componente") F.push(G("comp", "Componente", C.comp, Object.keys(B.COMPONENTES).map(function (L) { return { id: L, rotulo: B.COMPONENTES[L].nome }; })));
+if (E.k === "nuvem") {
+var K = B.revisoes(D);
+F.push(G("revisao", "Revisão", C.revisao && K.some(function (L) { return L.id === C.revisao; }) ? C.revisao : (K.length ? K[K.length - 1].id : "__nova"),
+K.map(function (L) { return { id: L.id, rotulo: L.numero + (L.descricao ? " — " + L.descricao : "") }; }).concat([{ id: "__nova", rotulo: "Nova revisão (" + B.proximoNumero(D) + ")" }])));
+F.push({ id: "revisoes", rotulo: "Revisões", tipo: "botao", rotuloBotao: "Revisões do projeto…", fn: function () { z.dialogoRevisoes(); } });
+}
+return { daVista: false, semEditarTipo: true, titulo: E.rotulo, icone: "regua", secoes: [{ nome: "Ferramenta", params: F }],
+onMudar: function (L, M) {
+if (/^bct-/.test(L) && a.BimCotasUI) { a.BimCotasUI.mudarCfg(L, M); return z.esquemaFerramenta(); }
+z.opcoes()[L] = M; z._gravarOpc(); return z.esquemaFerramenta();
+} };
+},
+_tol: function (z, A) {
+var B = g(), C = B && B._cache[z]; if (!C || !C.svg || !C.svg.getScreenCTM) return 0.08;
+var D = C.svg.getScreenCTM(); return D && D.a ? (A || 9) / D.a : 0.08;
+},
+_cotaDoNivel: function (z, A, B) {
+var C = g(), D = C && C.def ? C.def(z) : null;
+if (B.nivModo !== "digitada") {
+if (D && D.tipo === "corte") return { cota: Math.round(-A[1] * 1000) / 1000, auto: true };
+if (D && D.nivel && isFinite(d(D.nivel.y, NaN))) return { cota: Math.round(d(D.nivel.y, 0) * 1000) / 1000, auto: true };
+}
+var E = String(B.nivCota == null ? "" : B.nivCota).trim(), F = Number(E.indexOf(",") >= 0 ? E.replace(/\./g, "").replace(",", ".") : E);
+if (String(B.nivCota == null ? "" : B.nivCota).trim() === "" || !isFinite(F)) return null;
+return { cota: F, auto: false };
+},
+_nivelY: function (z) { var A = g(), B = A && A.def ? A.def(z) : null; return B && B.nivel ? d(B.nivel.y, 0) : null; },
+_op: function (z) {
+var A = f(); if (!A || !A.b2Op) { i("O editor do modelo não está aberto.", "erro"); return false; }
+var B = a.DetalheIsoUI && a.DetalheIsoUI.aplicarOp ? a.DetalheIsoUI.aplicarOp(z) : null;
+var C = B === null ? A.b2Op(z) : B;
+if (!C) i("Não consegui gravar a anotação (dado inválido).", "aviso");
+return C;
+},
+clique2d: function (z, A, B) {
+if (!this.ativo()) return false;
+this._ultimaVista = z;
+var C = this._f;
+if (C && a.BimRibbon && !a.BimRibbon.ativo(C.cmd)) { this.desarmar(); C = null; }
+if (!C) {
+var D = A && A.target && A.target.closest ? A.target.closest("[data-a7]") : null, E = null, F = !!(A && (A.ctrlKey || A.metaKey));
+var G = false; try { G = !!(a.BimPlantaModelar && a.BimPlantaModelar.ativo() && a.BimPlantaModelar.ferramenta()); } catch (ia) {}
+if (!D && !F && A && typeof document !== "undefined" && document.elementsFromPoint && isFinite(A.clientX)) {
+try { var H = document.elementsFromPoint(A.clientX, A.clientY) || []; for (var I = 0; I < H.length && I < 12; I++) { var J = H[I]; if (J && J.closest && J.closest(".d2-amb-tag[data-d2-rotulo]") && /d2-amb-(tx|alvo)/.test(J.getAttribute && J.getAttribute("class") || "")) { if (this._sels.length) this.selecionar(null, z); return false; } } } catch (ia) {}
+}
+var K = !D && !G && A && A.target && A.target.closest && !this._identArmado() ? A.target.closest("[data-d2-ident-id]") : null;
+if (!D && !K && A) { var L = this._pertoUtil(z, A, B); if (L) { D = L.item; E = L.tx; } }
+var M = null;
+if (D && !D.getAttribute("data-a7") && D.getAttribute("data-cm") != null) { M = G ? null : D; D = null; E = null; }
+if (!D && !K && !M && !G && A && A.target && A.target.closest) M = A.target.closest("[data-cm]");
+var N = D ? D.getAttribute("data-a7") : (K ? K.getAttribute("data-d2-ident-id") : (M ? "cm:" + z + "|" + M.getAttribute("data-cm") : null));
+if (N != null) {
+N = String(N);
+if (F) { this.alternar(N, z); return true; }
+var O = this._sels.indexOf(N) >= 0;
+if (O && this._sels.length === 1 && D && B && this._arrastoInicio(z, A, B, E)) return true;
+if (!O) this._definirSel([N], z);
+if (B) this._gpInicio(z, A, B, N, O);
+return true;
+}
+if (this._sels.length && !F) { this.selecionar(null, z); }
+return false;
+}
+if (!B) return true;
+var P = e(), Q = this.estado(), R = C.def, S = this.opcoes(), T = /^d2c-/.test(z), U = this._tol(z), V = { x: B[0], y: B[1] };
+if (C.vista && C.vista !== z) { C.refs = []; C.pts = []; }
+C.vista = z;
+if (R.k === "cota") return this._cliqueCota(z, B, Q, C, R, S, T, U);
+if (R.k === "texto") {
+if (S.comLider && !C.pts.length) { C.pts.push(V); h(this.dica()); return true; }
+var W = C.pts[0] || null; C.pts = [];
+this._pedirTexto("Texto", "", function (ia) {
+var ja = P.opTexto({ id: k(), vista: z, x: B[0], y: B[1], texto: ia, tipoTexto: S.tipoTexto, comLider: !!W, lx: W && W.x, ly: W && W.y });
+if (!ja.ok) { i(ja.motivo, "aviso"); return; }
+o._op(ja.op); h("Texto colocado. Clique outro lugar ou Esc.");
+});
+return true;
+}
+if (R.k === "nivelCota") {
+var X = this._cotaDoNivel(z, B, S);
+if (X == null) { i("Digite a cota do nível nas opções da ferramenta (em metros, ex.: 3,00).", "aviso"); return true; }
+var Y = P.opNivelCota({ id: k(), vista: z, x: B[0], y: B[1], nomeNivel: S.nivNome, cotaZ: X.cota, lado: S.nivLado, auto: X.auto });
+if (!Y.ok) { i(Y.motivo, "aviso"); return true; }
+this._op(Y.op); h("Nível de cota colocado: " + P.textoNivelCota(Y.op) + ". Clique outro lugar ou Esc.");
+return true;
+}
+if (R.k === "simbolo") { var Z = P.opSimbolo({ id: k(), vista: z, x: B[0], y: B[1], simbolo: S.simbolo }); if (Z.ok) this._op(Z.op); return true; }
+if (R.k === "componente") { var _ = P.opComponente({ id: k(), vista: z, x: B[0], y: B[1], comp: S.comp }); if (_.ok) this._op(_.op); return true; }
+if (R.k === "legenda") { var $ = P.opLegenda({ id: k(), vista: z, x: B[0], y: B[1] }); if ($.ok) { this._op($.op); this.desarmar(); } return true; }
+if (R.k === "notaChave") {
+this._pedirNota(function (ia, ja) { var ka = P.opNotaChave({ id: k(), vista: z, x: B[0], y: B[1], chave: ia, texto: ja }); if (!ka.ok) { i(ka.motivo, "aviso"); return; } o._op(ka.op); });
+return true;
+}
+if (R.k === "linha" && S.forma !== "linhas") {
+C.pts.push(V);
+if (S.forma === "circulo" && C.pts.length === 2) {
+var aa = C.pts[0], ba = Math.sqrt(Math.pow(V.x - aa.x, 2) + Math.pow(V.y - aa.y, 2)); C.pts = [];
+var ca = P.opLinha({ id: k(), vista: z, estilo: S.estilo, arco: { cx: aa.x, cy: aa.y, r: ba } }, Q); if (ca.ok) this._op(ca.op);
+} else if (S.forma === "arco" && C.pts.length === 3) {
+var da = C.pts[0], ea = C.pts[1], fa = C.pts[2], ga = Math.sqrt(Math.pow(ea.x - da.x, 2) + Math.pow(ea.y - da.y, 2)); C.pts = [];
+var ha = P.opLinha({ id: k(), vista: z, estilo: S.estilo, arco: { cx: da.x, cy: da.y, r: ga, a0: Math.atan2(ea.y - da.y, ea.x - da.x), a1: Math.atan2(fa.y - da.y, fa.x - da.x) } }, Q); if (ha.ok) this._op(ha.op);
+}
+this._previa(z, B); return true;
+}
+if (R.k === "linha" || R.k === "regiao" || R.k === "nuvem") {
+if (C.pts.length >= 3 && R.k !== "linha" && Math.sqrt(Math.pow(V.x - C.pts[0].x, 2) + Math.pow(V.y - C.pts[0].y, 2)) < U) { this.concluir(); return true; }
+C.pts.push(V); this._previa(z, B); h(this.dica()); return true;
+}
+return true;
+},
+_cliqueCota: function (z, A, B, C, D, E, F, G) {
+var H = e(), I = { x: A[0], y: A[1] }, J = D.cota, K = this;
+function L(aa) {
+var ba = { id: k(), vista: z, cota: J, refs: C.refs, tipoCota: E.tipoCota || undefined };
+Object.keys(aa || {}).forEach(function (fa) { ba[fa] = aa[fa]; });
+var ca = a.BimCotasUI; if (ca && ca.ajustarCota2d) ca.ajustarCota2d(ba, B, z);
+var da = H.opCota(ba); if (!da.ok) { i(da.motivo, "aviso"); return false; }
+if (da.op.tipoCota && !H.tiposCota(B).some(function (fa) { return fa.id === da.op.tipoCota && fa.estilo === H.ESTILO_DA_COTA[J]; })) delete da.op.tipoCota;
+C.refs = []; K._limparPrevia();
+var ea = K._op(da.op);
+if (ea) h(D.rotulo + " criada. Clique a próxima ou Esc.");
+return ea;
+}
+var M = { corte: F, vista: z };
+if (J === "linear" || J === "alinhada" || J === "coordenada") {
+var N = this._acharCota(B, A, G, z, F, null);
+if (J !== "coordenada") {
+var O = null;
+if (N && !C.refs.some(function (aa) { return o._mesmaRef(aa, N.ref); })) O = N.ref;
+else if (!N) O = { x: I.x, y: I.y };
+if (O) { C.vista = z; return this._aposRef(z, A, B, C, D, O, F); }
+return true;
+}
+if (N && !C.refs.some(function (aa) { return o._mesmaRef(aa, N.ref); })) { C.refs.push(N.ref); h(this.dica() + " (" + N.rotulo + ")"); this._previa(z, A); return true; }
+if (C.refs.length < 2) { C.refs.push({ x: I.x, y: I.y }); this._previa(z, A); h(this.dica()); return true; }
+var P = J !== "alinhada" ? (E.orient === "h" || E.orient === "v" ? E.orient : this._orientAuto(B, C.refs, A, F)) : undefined;
+var Q = { tipo: "cota", cota: J, refs: C.refs, orient: P, off: 0, vista: z };
+return L({ orient: P, off: H.offsetPara(B, Q, A, M) }) || true;
+}
+if (J === "angular") {
+if (C.refs.length < 2) {
+var R = H.acharRef(B, A, G, "linha", z);
+if (!R || R.ref.r === "centro") R = this._acharLinhaDesenho(B, A, G, z);
+if (!R) { i("Clique perto de uma linha (face ou aresta de peça, eixo, linha de detalhe).", "aviso"); return true; }
+C.refs.push(R.ref); h(this.dica() + " (" + (R.rotulo || "linha") + ")"); return true;
+}
+var S = { tipo: "cota", cota: J, refs: C.refs, off: 1 };
+return L({ off: H.offsetPara(B, S, A, {}) }) || true;
+}
+if (J === "radial" || J === "diametro" || J === "arco") {
+if (!C.refs.length) {
+var T = H.acharRef(B, A, G, "circulo", z);
+if (!T) { i(F ? "No corte o círculo é o de detalhe: desenhe um círculo/arco (Linha de detalhe) ou cote o pilar circular na planta." : "Clique no contorno de um pilar circular, de uma parede curva ou de um círculo/arco de detalhe.", "aviso"); return true; }
+C.refs.push(T.ref); h(this.dica()); return true;
+}
+var U = H.medirCota(B, { tipo: "cota", cota: J, refs: C.refs }, M);
+var V = U.ok ? Math.atan2(A[1] - U.geo.c[1], A[0] - U.geo.c[0]) : 0;
+var W = U.ok ? Math.sqrt(Math.pow(A[0] - U.geo.c[0], 2) + Math.pow(A[1] - U.geo.c[1], 2)) - U.geo.r : 0.3;
+return L({ ang: V, off: W }) || true;
+}
+if (J === "elevacao") {
+if (!C.refs.length) {
+var X = this._acharCota(B, A, G, z, F, F ? null : "topo");
+var Y = X && X.ref.r === "p3" ? X : (F ? (X || { ref: { x: I.x, y: I.y } }) : H.acharRef(B, A, G, "topo", z, null, { yMax: this._optDesenho(z).yCorte }));
+if (Y.ref.r === "nivel") Y.ref.yRef = this._nivelY(z) || 0;
+C.refs.push(Y.ref); h(this.dica()); return true;
+}
+return L({ lx: A[0], ly: A[1] }) || true;
+}
+if (J === "inclinacao") {
+if (!F) {
+var Z = H.acharRef(B, A, G, "plano", z);
+if (!Z) {
+var _ = this._acharCota(B, A, G, z, false, null);
+if (_ && _.ref.r === "p3") { C.refs.push(_.ref); if (C.refs.length >= 2) return L({}) || true; h("Inclinação: clique o 2º ponto."); return true; }
+i("Clique dentro de uma água da cobertura (ou em dois pontos de uma peça).", "aviso"); return true;
+}
+C.refs = [Z.ref]; return L({}) || true;
+}
+var $ = this._acharCota(B, A, G, z, true, null);
+C.refs.push($ ? $.ref : { x: I.x, y: I.y });
+if (C.refs.length >= 2) return L({}) || true;
+return true;
+}
+return true;
+},
+_contCfg: function () { var z = a.BimCotasUI; return z && z.config ? z.config() : { continua: false, espPapel: 7, lado: "auto" }; },
+_aposRef: function (z, A, B, C, D, E, F) {
+var G = e(), H = a.BimCotaRapida, I = this._contCfg();
+if (!H || !I.continua) {
+C.refs.push(E);
+if (C.refs.length >= 2 || !H) { if (C.refs.length >= 2 && H) { var J = C.refs.slice(0, 2); C.refs = []; this._cotaRapida(z, J, A); return true; } }
+this._previa(z, A); h(this.dica()); return true;
+}
+var K = G.indice(B), L = { corte: F, vista: z };
+function M(S) { var T = G.resolverRef(K, S, L); return T && T.ok ? [T.p[0], T.p[1], 0] : null; }
+var N = C.refs.map(M).filter(function (S) { return !!S; }), O = M(E);
+if (!O) { i("Não achei esse ponto na vista.", "aviso"); return true; }
+var P = H.acrescentar({ pts: N }, O, I.virar);
+if (P.acao === "ignora") return true;
+if (P.acao === "vira") {
+var Q = C.refs[C.refs.length - 1], R = C.refs.slice();
+C.refs = [Q, E];
+this._cotaRapida(z, R, A);
+h("Virou de direção: outra cadeia começou no último ponto. Enter termina."); this._previa(z, A); return true;
+}
+C.refs.push(E); this._previa(z, A); h(this.dica()); return true;
+},
+_cotaRapida: function (z, A, B) {
+var C = this._f, D = C && C.def; if (!D || A.length < 2) return false;
+var E = e(), F = this.estado(), G = this.opcoes(), H = /^d2c-/.test(z), I = a.BimCotaRapida, J = this._contCfg(), K = g(), L = D.cota, M;
+var N = E.indice(F), O = { corte: H, vista: z }, P = E.resolverRef(N, A[0], O), Q = E.resolverRef(N, A[1], O);
+if (L === "linear") M = (G.orient === "h" || G.orient === "v") ? G.orient : this._orientAuto(F, A, null, H);
+else if (L === "alinhada" && P.ok && Q.ok) {
+var R = I.direcaoAuto([P.p[0], P.p[1], 0], [Q.p[0], Q.p[1], 0], "xy", I.teclas().shift);
+if (R === "h" || R === "v") { L = "linear"; M = R; }
+}
+var S = 50; try { S = K.estilo(z).escala || 50; } catch (Y) {}
+var T = I.offsetPadrao({ vista: H ? "corte" : "planta", escala: S, espPapel: J.espPapel });
+var U = { id: k(), vista: z, cota: L, refs: A, off: this._offFora(A, L, M, z, T, B, J.lado), orient: M, tipoCota: G.tipoCota || undefined };
+var V = a.BimCotasUI; if (V && V.ajustarCota2d) V.ajustarCota2d(U, F, z);
+var W = E.opCota(U); this._limparPrevia();
+if (!W.ok) { i(W.motivo, "aviso"); return false; }
+var X = this._op(W.op); if (X) h(D.rotulo + " criada (Ctrl+Z desfaz). Clique a próxima, ou Esc.");
+return X;
+},
+_mesmaRef: function (z, A) {
+if (!z || !A || z.el == null || z.el !== A.el || z.r !== A.r || z.k !== A.k || z.i !== A.i || z.el2 !== A.el2) return false;
+function B(C) { return Math.round(d(C, 0) * 1e5); }
+if (z.k === "loc") return B(z.u) === B(A.u) && B(z.v) === B(A.v) && B(z.w) === B(A.w);
+if (z.k === "aresta") return JSON.stringify([z.a, z.b]) === JSON.stringify([A.a, A.b]);
+return true;
+},
+_orientAuto: function (z, A, B, C) {
+var D = e(), E = D.indice(z), F = { corte: C, vista: this._f && this._f.vista }, G = D.resolverRef(E, A[0], F), H = D.resolverRef(E, A[A.length - 1], F);
+if (!G.ok || !H.ok) return "h";
+return Math.abs(H.p[0] - G.p[0]) >= Math.abs(H.p[1] - G.p[1]) ? "h" : "v";
+},
+_acharCota: function (z, A, B, C, D, E) {
+var F = this._tabC; if (F && F.id === C && A && Math.abs(A[0] - F.p[0]) + Math.abs(A[1] - F.p[1]) <= F.raio) return F.lista[F.i];
+return this._acharCota0(z, A, B, C, D, E);
+},
+_listaCota: function (z, A, B, C, D, E) {
+var F = e(), G = a.BimCotas, H = [], I = {};
+function J(Q) { if (!Q || !Q.ref) return; var R = JSON.stringify(Q.ref); if (I[R]) return; I[R] = 1; H.push(Q); }
+J(this._acharCota0(z, A, B, C, D, E));
+var K = a.BimCotasUI, L = K && K.cfg ? K.cfg().pref : "auto";
+var M = D || E === "topo" ? null : F.acharRef(z, A, B, E, C, L);
+var N = this._candCache, O = [];
+if (G && N && N.pts) N.pts.forEach(function (Q) { var R = G.maisPerto([Q], A, B); if (R) O.push(R); });
+var P = E === "topo" || !G ? null : this._encaixeDesenho(z, A, B, C, F.projDe ? F.projDe(C) : { tipo: "planta" }, false);
+if (P) O.push(P); if (M) O.push(M);
+O.sort(function (Q, R) { return ((Q.cl != null ? Q.cl : 3) - (R.cl != null ? R.cl : 3)) || (Q.dist - R.dist); });
+O.forEach(J);
+return H;
+},
+_acharCota0: function (z, A, B, C, D, E) {
+var F = e(), G = a.BimCotas, H = a.BimCotasUI, I = H && H.cfg ? H.cfg().pref : "auto";
+var J = D || E === "topo" ? null : F.acharRef(z, A, B, E, C, I);
+if (!G) return J;
+var K = F.projDe ? F.projDe(C) : (D ? null : { tipo: "planta" }); if (!K) return J;
+var L = this._candCache, M = I === "face" ? "face" : "auto";
+if (!L || L.st !== z || L.id !== C || L.modo !== M) L = this._candCache = { st: z, id: C, modo: M, pts: G.candidatosVista(z, K, { modo: M, yEixo: 0, yCorte: D ? null : this._optDesenho(C).yCorte }) };
+var N = L.pts;
+if (E === "topo") N = N.filter(function (T) { return T.ref && T.ref.k === "topo"; });
+var O = G.maisPerto(N, A, B);
+var P = E === "topo" || I === "eixo" ? null : this._encaixeDesenho(z, A, B, C, K, false);
+var Q = G.CLASSE || {}, R = [];
+if (O) R.push({ o: O, cl: O.cl != null ? O.cl : (Q[O.tipo] != null ? Q[O.tipo] : 5) });
+if (P && (P.tipo === "fim" || !J)) R.push({ o: P, cl: P.tipo === "fim" ? 0 : 3 });
+R.sort(function (T, U) { return (T.cl - U.cl) || (T.o.dist - U.o.dist); });
+var S = R.length ? R[0].o : null;
+if (!S) return J;
+if (J && !(S.dist <= J.dist + 0.3 * B)) return J;
+return { ref: S.ref, dist: S.dist, rotulo: S.rotulo, p: S.p, tipo: S.tipo };
+},
+_candDesenho: function (z) {
+var A = g(), B = A && A._cache ? A._cache[z] : null, C = a.BimCotas; if (!B || !B.dados || !C || !C.candidatosDesenho) return null;
+if (!this._desCache || this._desCache.dados !== B.dados) this._desCache = { dados: B.dados, cand: C.candidatosDesenho(B.dados) };
+return this._desCache.cand;
+},
+_optDesenho: function (z) { var A = g(), B = A && A.def ? A.def(z) : null; return { yCorte: B && B.nivel ? d(B.nivel.y, 0) + d(B.altura, 1.2) : 0 }; },
+_encaixeDesenho: function (z, A, B, C, D, E) {
+var F = a.BimCotas, G = this._candDesenho(C); if (!G || !F.encaixeDesenho) return null;
+var H = this._optDesenho(C); H.soCantos = !!E;
+return F.encaixeDesenho(z, G, A, B, D, H);
+},
+_acharLinhaDesenho: function (z, A, B, C) {
+var D = e(), E = a.BimCotas, F = this._candDesenho(C); if (!F || !E || !E.linhaDesenho) return null;
+var G = D.projDe ? D.projDe(C) : null; if (!G) return null;
+return E.linhaDesenho(z, F, A, B, G, this._optDesenho(C));
+},
+concluir: function () {
+var z = this._f, A = e(); if (!z || !A || !z.vista) return false;
+var B = z.def, C = this.opcoes(), D = z.vista, E = null;
+if (B.k === "cota" && (B.cota === "linear" || B.cota === "alinhada") && z.refs.length >= 2 && a.BimCotaRapida) {
+var F = z.refs.slice(); z.refs = []; return this._cotaRapida(D, F, null);
+}
+if (B.k === "cota" && (B.cota === "linear" || B.cota === "alinhada" || B.cota === "coordenada") && z.refs.length >= 2) {
+var G = B.cota !== "alinhada" ? (C.orient === "h" || C.orient === "v" ? C.orient : this._orientAuto(this.estado(), z.refs, null, /^d2c-/.test(D))) : undefined;
+var H = { id: k(), vista: D, cota: B.cota, refs: z.refs, off: this._offFora(z.refs, B.cota, G, D), orient: G, tipoCota: C.tipoCota || undefined };
+var I = a.BimCotasUI; if (I && I.ajustarCota2d) I.ajustarCota2d(H, this.estado(), D);
+E = A.opCota(H);
+z.refs = [];
+} else if (B.k === "linha" && z.pts.length >= 2) { E = A.opLinha({ id: k(), vista: D, pts: z.pts, estilo: C.estilo }, this.estado()); z.pts = []; }
+else if (B.k === "regiao" && z.pts.length >= 3) { E = A.opRegiao({ id: k(), vista: D, pts: z.pts, padrao: C.padrao, estilo: B.mascara ? null : C.estilo, mascara: !!B.mascara }, this.estado()); z.pts = []; }
+else if (B.k === "nuvem" && z.pts.length >= 3) {
+var J = this.estado(), K = A.revisoes(J), L = C.revisao && K.some(function (O) { return O.id === C.revisao; }) ? C.revisao : (K.length ? K[K.length - 1].id : null);
+if (!L || C.revisao === "__nova") {
+var M = A.opRevisao({ id: "rv" + Date.now().toString(36), numero: A.proximoNumero(J), data: l(), descricao: "Revisão " + A.proximoNumero(J).replace(/^R/, ""), emitidoPor: this._usuario() });
+if (!M.ok || !this._op(M.op)) return false;
+L = M.op.id; this.opcoes().revisao = L; this._gravarOpc();
+try { if (a.BimShell) a.BimShell.pintarProps(this.esquemaFerramenta()); } catch (O) {}
+i("Revisão " + M.op.numero + " criada (" + M.op.data + "). Edite em Detalhar › Revisões do projeto.", "ok");
+}
+E = A.opNuvem({ id: k(), vista: D, pts: z.pts, revisao: L }); z.pts = [];
+}
+this._limparPrevia();
+if (!E) return false;
+if (!E.ok) { i(E.motivo, "aviso"); return false; }
+var N = this._op(E.op); if (N) h(B.rotulo + " criada. Continue, ou Esc.");
+return N;
+},
+_offFora: function (z, A, B, C, D, E, F) {
+D = D > 0 ? D : 0.6;
+var G = e(), H = this.estado(), I = g(), J = I && I._cache ? I._cache[C] : null, K = J && (J.vbTotal || J.vb);
+try {
+var L = G.medirCota(H, { tipo: "cota", cota: A, refs: z, orient: B, off: 0, vista: C }, { corte: /^d2c-/.test(C), vista: C });
+if (!L.ok || !L.geo || !L.geo.t || !K) return D;
+var M = L.geo.t, N = L.geo.lineT, O = L.geo.pts.map(function (S) { return S[0] * M[0] + S[1] * M[1]; });
+var P = (K.x + K.w / 2) * M[0] + (K.y + K.h / 2) * M[1];
+var Q = P > N ? -1 : 1;
+if (F === "mouse" && E) Q = (E[0] * M[0] + E[1] * M[1]) > N ? 1 : -1;
+else if (F === "fixo") Q = 1;
+var R = Q > 0 ? Math.max.apply(null, O) : Math.min.apply(null, O);
+return Math.round((R - N + Q * D) * 1e4) / 1e4;
+} catch (S) { return D; }
+},
+_usuario: function () { try { var z = a.Auth && a.Auth._usuario; return (z && (z.nome || z.email)) ? String(z.nome || z.email).slice(0, 60) : ""; } catch (A) { return ""; } },
+_previa: function (z, A) {
+var B = this._f, C = g(), D = C && C._cache[z]; if (!B || !D || !D.svg) return;
+var E = "http://www.w3.org/2000/svg", F = D.svg.querySelector(".a7-previa");
+if (!F) { F = document.createElementNS(E, "path"); F.setAttribute("class", "a7-previa"); F.setAttribute("vector-effect", "non-scaling-stroke"); F.setAttribute("fill", "none"); D.svg.appendChild(F); }
+var G = [], H = e(), I = this.estado(), J = /^d2c-/.test(z), K = null, L = A;
+if (B.def.k === "cota") {
+var M = H.indice(I), N = { corte: J, vista: z };
+B.refs.forEach(function (W) { var X = H.resolverRef(M, W, N); if (X.ok) G.push([X.p[0], X.p[1]]); });
+if (A && (B.def.cota === "linear" || B.def.cota === "alinhada" || B.def.cota === "coordenada" || B.def.cota === "elevacao" || B.def.cota === "inclinacao")) {
+K = this._acharCota(I, A, this._tol(z), z, J, B.def.cota === "elevacao" && !J ? "topo" : null);
+if (K) { var O = H.resolverRef(M, K.ref, N); if (O.ok) L = [O.p[0], O.p[1]]; }
+}
+} else B.pts.forEach(function (W) { G.push([W.x, W.y]); });
+if (L) G.push(L);
+var P = ""; G.forEach(function (W, X) { P += (X ? "L" : "M") + W[0] + " " + W[1]; });
+F.setAttribute("d", P);
+var Q = D.svg.querySelector(".a7-previa-tx"), R = D.svg.querySelector(".a7-previa-snap");
+if (B.def.k !== "cota" || !L) { if (Q) Q.parentNode.removeChild(Q); if (R) R.parentNode.removeChild(R); return; }
+var S = a.BimCotasUI, T = S && S.textoPrevia2d ? S.textoPrevia2d(I, z, B, K ? K.ref : { x: L[0], y: L[1] }) : "";
+var U = this._tol(z, 1);
+if (Q) Q.parentNode.removeChild(Q);
+var V = K ? o.formaEncaixe(K) : null;
+if (!V) { if (R) R.parentNode.removeChild(R); }
+else {
+if (!R || R.tagName.toLowerCase() !== "path") { if (R) R.parentNode.removeChild(R); R = document.createElementNS(E, "path"); R.setAttribute("class", "a7-previa-snap"); R.setAttribute("vector-effect", "non-scaling-stroke"); D.svg.appendChild(R); }
+R.setAttribute("d", o.caminhoEncaixe(V, L[0], L[1], 4.5 * U)); R.setAttribute("data-tipo", V); R.setAttribute("data-rotulo", K.rotulo || "");
+}
+this._dica(T, K ? (K.rotulo || "") : "");
+},
+formaEncaixe: function (z) {
+var A = z && z.tipo, B = z && z.ref ? z.ref.r : null;
+if (A === "intersecao" || B === "cruz") return "x";
+if (A === "perpendicular") return "perp";
+if (A === "meio" || B === "meio") return "meio";
+if (A === "centro" || B === "centro" || B === "furo") return "centro";
+if (A === "fim" || /^(fim0|fim1|canto|vao0|vao1|topo|base|peitoril|verga)$/.test(String(B))) return "fim";
+return "proximo";
+},
+caminhoEncaixe: function (z, A, B, C) {
+function D(E) { return Math.round(E * 1e6) / 1e6; }
+if (z === "fim") return "M" + D(A - C) + " " + D(B - C) + "H" + D(A + C) + "V" + D(B + C) + "H" + D(A - C) + "Z";
+if (z === "meio") return "M" + D(A - C) + " " + D(B + C * 0.8) + "H" + D(A + C) + "L" + D(A) + " " + D(B - C) + "Z";
+if (z === "x") return "M" + D(A - C) + " " + D(B - C) + "L" + D(A + C) + " " + D(B + C) + "M" + D(A - C) + " " + D(B + C) + "L" + D(A + C) + " " + D(B - C);
+if (z === "perp") return "M" + D(A - C) + " " + D(B + C) + "H" + D(A + C) + "M" + D(A) + " " + D(B + C) + "V" + D(B - C);
+if (z === "centro") return "M" + D(A - C) + " " + D(B) + "A" + D(C) + " " + D(C) + " 0 1 0 " + D(A + C) + " " + D(B) + "A" + D(C) + " " + D(C) + " 0 1 0 " + D(A - C) + " " + D(B);
+return "M" + D(A) + " " + D(B - C) + "L" + D(A + C) + " " + D(B) + "L" + D(A) + " " + D(B + C) + "L" + D(A - C) + " " + D(B) + "Z";
+},
+_dica: function (z, A) {
+if (typeof document === "undefined") return;
+var B = this._dicaEl, C = this._ultEv, D = this;
+if (!B) { B = this._dicaEl = document.createElement("div"); B.className = "a7-dica-encaixe"; B.setAttribute("role", "status"); B.style.display = "none"; document.body.appendChild(B); }
+if (this._dicaT) { clearTimeout(this._dicaT); this._dicaT = null; }
+var E = !(a.BimBarraSnaps && a.BimBarraSnaps.mostrarNome && !a.BimBarraSnaps.mostrarNome());
+function F(G) { if (!G || !C) { B.style.display = "none"; return; } B.textContent = G; B.style.left = (C.x + 16) + "px"; B.style.top = (C.y + 16) + "px"; B.style.display = "block"; }
+F(z || ""); B.setAttribute("data-valor", z || "");
+B.setAttribute("data-nome", "");
+if (E && A) this._dicaT = setTimeout(function () { D._dicaT = null; B.setAttribute("data-nome", A); F((z ? z + " · " : "") + A); }, 400);
+},
+_tirarDica: function () { if (this._dicaT) { clearTimeout(this._dicaT); this._dicaT = null; } if (this._dicaEl) this._dicaEl.style.display = "none"; },
+_limparPrevia: function () {
+var z = g(); if (!z) return;
+Object.keys(z._cache || {}).forEach(function (A) { var B = z._cache[A]; if (!B || !B.svg) return; Array.prototype.forEach.call(B.svg.querySelectorAll(".a7-previa, .a7-previa-tx, .a7-previa-snap"), function (C) { C.parentNode.removeChild(C); }); });
+this._tirarDica(); this._tabC = null;
+},
+mover2d: function (z, A, B) {
+if (!this._f || !B) return;
+if (A) this._ultEv = { x: A.clientX, y: A.clientY };
+this._ultP = { id: z, p: [B[0], B[1]] };
+if (this._tabC && (this._tabC.id !== z || Math.abs(B[0] - this._tabC.p[0]) + Math.abs(B[1] - this._tabC.p[1]) > this._tabC.raio)) this._tabC = null;
+if (this._f.refs.length || this._f.pts.length || this._f.def.k === "cota") this._previa(z, B);
+},
+_ligarTeclado: function () {
+if (this._tecla || typeof document === "undefined") return;
+var z = this;
+this._tecla = function (B) {
+var C = B.target, D = C && (C.tagName === "INPUT" || C.tagName === "TEXTAREA" || C.tagName === "SELECT" || C.isContentEditable);
+if (D || !z.ativo()) return;
+if (B.key === "Escape" && z._f) {
+if (z._f.refs.length || z._f.pts.length) {
+if (z._f.def.k === "cota" && (z._f.def.cota === "linear" || z._f.def.cota === "alinhada") && z._contCfg().continua && z._f.refs.length >= 2 && z._f.vista) { var E = z._f.refs.slice(); z._f.refs = []; z._cotaRapida(z._f.vista, E, null); }
+z._f.refs = []; z._f.pts = []; z._limparPrevia(); h(z.dica()); B.stopPropagation(); B.preventDefault(); return;
+}
+z.desarmar(); return;
+}
+if (B.key === "Enter" && z._f) { if (z.concluir() || z._f.def.k === "cota") { B.stopPropagation(); B.preventDefault(); } return; }
+if (B.key === "Tab" && z._f && z._f.def.k === "cota" && z._ultP && !B.shiftKey) {
+var F = z._ultP, G = z.estado(), H = /^d2c-/.test(F.id), I = z._tol(F.id), J = z._tabC;
+if (!J) { var K = z._listaCota(G, F.p, I, F.id, H, z._f.def.cota === "elevacao" && !H ? "topo" : null); if (K.length > 1) J = z._tabC = { id: F.id, p: F.p.slice(), raio: z._tol(F.id, 3), lista: K, i: 0 }; }
+if (J) {
+J.i = (J.i + 1) % J.lista.length; z._previa(F.id, F.p);
+h("Encaixe " + (J.i + 1) + " de " + J.lista.length + ": " + (J.lista[J.i].rotulo || "ponto") + " (Tab: o próximo). " + z.dica());
+B.stopPropagation(); B.preventDefault(); return;
+}
+}
+if (B.key === "Tab" && z._f && z._f.def.k === "cota" && a.BimCotasUI && a.BimCotasUI.alternarPref) {
+var L = a.BimCotasUI.alternarPref(); z._candCache = null;
+h("Encaixe: " + L + ". " + z.dica()); B.stopPropagation(); B.preventDefault(); return;
+}
+if (B.key === "Escape" && z._gp) { z._gpFim(true); B.stopPropagation(); B.preventDefault(); return; }
+var M = false; try { var N = document.getElementById("modal-bg"); M = !!(N && N.offsetParent !== null && getComputedStyle(N).display !== "none"); } catch (S) {}
+if (B.key === "Escape" && !z._f && z._sels.length && !z._arr && !M && z._vistaVisivel()) { z.selecionar(null); B.stopPropagation(); B.preventDefault(); return; }
+if (B.key === "Escape" && z._arr) { z._arrastoFim(true); B.stopPropagation(); B.preventDefault(); return; }
+var O = !!(B.ctrlKey || B.metaKey), P = String(B.key || "").toLowerCase();
+if (!z._f && O && !B.altKey && !B.shiftKey && P === "c" && z._sels.length && z._vistaVisivel()) { z.copiar(); B.stopPropagation(); B.preventDefault(); return; }
+if (O && !B.altKey && !B.shiftKey && P === "c" && !z._sels.length) z._clip = null;
+var Q = false; try { var R = f(); Q = !!(R && R.selecao && (R.selecao().uids || []).length); } catch (S) {}
+if (!z._f && O && !B.altKey && !B.shiftKey && P === "v" && z._clip && !Q && !M && z._vistaVisivel()) { if (z.colar()) { B.stopPropagation(); B.preventDefault(); return; } }
+if (!z._f && !O && !B.altKey && z._sels.length && /^Arrow(Left|Right|Up|Down)$/.test(B.key || "") && z._vistaVisivel()) {
+z.empurrar(B.key === "ArrowRight" ? 1 : B.key === "ArrowLeft" ? -1 : 0, B.key === "ArrowDown" ? 1 : B.key === "ArrowUp" ? -1 : 0, !!B.shiftKey);
+B.stopPropagation(); B.preventDefault(); return;
+}
+if ((B.key === "Delete" || B.key === "Backspace") && !z._f && z._sels.length && !M && z._vistaVisivel()) {
+z._apagarSels();
+B.stopPropagation(); B.preventDefault();
+}
+};
+document.addEventListener("keydown", this._tecla, true);
+document.addEventListener("contextmenu", function (B) {
+if (!z.ativo() || z._f) return;
+var C = g(), D = null, E = null;
+Object.keys((C && C._cache) || {}).forEach(function (J) { var K = C._cache[J]; if (!D && K && K.svg && B.target && K.svg.contains && K.svg.contains(B.target)) { D = J; E = K; } });
+if (!D) return;
+var F = B.target.closest ? B.target.closest(".a7-item[data-a7], .d2-ident[data-d2-ident-id]") : null, G = null;
+if (F && !(z._identArmado() && F.getAttribute("data-d2-ident-id"))) G = F.getAttribute("data-a7") || F.getAttribute("data-d2-ident-id");
+if (!G) { var H = z._pertoUtil(D, B, C._ptSvg ? C._ptSvg(D, B) : null); if (H && H.item) G = H.item.getAttribute("data-a7") || (H.item.getAttribute("data-cm") != null ? "cm:" + D + "|" + H.item.getAttribute("data-cm") : null); }
+if (!G && B.target.closest) { var I = B.target.closest("[data-cm]"); if (I) G = "cm:" + D + "|" + I.getAttribute("data-cm"); }
+if (!G) return;
+B.preventDefault(); B.stopPropagation();
+z.menuContexto(B.clientX, B.clientY, D, String(G));
+}, true);
+var A = null;
+document.addEventListener("pointerdown", function (B) { if (B.button === 2) A = { x: B.clientX, y: B.clientY }; }, true);
+document.addEventListener("contextmenu", function (B) {
+var C = A && (Math.abs(B.clientX - A.x) + Math.abs(B.clientY - A.y)) > 6; A = null;
+var D = z._f; if (!D || !z.ativo() || C || !D.vista || D.def.k !== "cota" || !(D.def.cota === "linear" || D.def.cota === "alinhada") || !z._contCfg().continua || D.refs.length < 2) return;
+B.preventDefault(); B.stopPropagation(); var E = D.refs.slice(); D.refs = []; z._cotaRapida(D.vista, E, null);
+}, true);
+},
+_pertoNaTela: function (z, A, B) {
+var C = g(), D = C && C._cache ? C._cache[z] : null; if (!D || !D.svg || !A || !c(A.clientX)) return null;
+var E = B || 7, F = A.clientX, G = A.clientY, H = null;
+function I(X) { var Y = Math.max(X.left - F, 0, F - X.right), Z = Math.max(X.top - G, 0, G - X.bottom); return Math.sqrt(Y * Y + Z * Z); }
+function J(X, Y) { var Z = Y.x - X.x, _ = Y.y - X.y, $ = Z * Z + _ * _, aa = $ > 0 ? ((F - X.x) * Z + (G - X.y) * _) / $ : 0; aa = Math.max(0, Math.min(1, aa)); var ba = X.x + Z * aa - F, ca = X.y + _ * aa - G; return Math.sqrt(ba * ba + ca * ca); }
+var K = D.svg.querySelectorAll(".a7-item[data-a7], .d2-cota-modelo[data-cm]");
+for (var L = 0; L < K.length; L++) {
+var M = K[L], N = M.getBoundingClientRect(); if (!N.width && !N.height) continue;
+if (F < N.left - E || F > N.right + E || G < N.top - E || G > N.bottom + E) continue;
+var O = M.querySelectorAll("line, path, circle, rect, polyline, polygon, text");
+for (var P = 0; P < O.length; P++) {
+var Q = O[P], R = Infinity, S = Q.tagName.toLowerCase();
+if (S === "line" && Q.getScreenCTM) {
+var T = Q.getScreenCTM(); if (!T) continue;
+var U = { x: T.a * Q.x1.baseVal.value + T.c * Q.y1.baseVal.value + T.e, y: T.b * Q.x1.baseVal.value + T.d * Q.y1.baseVal.value + T.f };
+var V = { x: T.a * Q.x2.baseVal.value + T.c * Q.y2.baseVal.value + T.e, y: T.b * Q.x2.baseVal.value + T.d * Q.y2.baseVal.value + T.f };
+R = J(U, V);
+} else {
+var W = Q.getBoundingClientRect(); if (!W.width && !W.height) continue;
+if (S !== "text" && W.width > 3 * E && W.height > 3 * E) continue;
+R = I(W); if (S === "text") R = Math.max(0, R - 3);
+}
+if (R <= E && (!H || R < H.d)) H = { item: M, tx: S === "text" ? (Q.closest("[data-a7-seg]") || null) : null, d: R };
+}
+}
+return H;
+},
+realce2d: function (z, A) {
+if (this.ativo() && A && c(A.clientX)) this._mouse = { id: z, x: A.clientX, y: A.clientY };
+if (!this.ativo() || this._f || this._arr || !A || A.buttons) return;
+var B = Date.now(); if (B - (this._realceT || 0) < 80) return; this._realceT = B;
+var C = g(), D = C && C._cache ? C._cache[z] : null; if (!D || !D.svg) return;
+var E = null;
+if (D.svg.querySelectorAll(".a7-item[data-a7]").length <= 600) E = (A.target && A.target.closest && A.target.closest("[data-a7]")) ? null : this._pertoUtil(z, A, C._ptSvg ? C._ptSvg(z, A) : null);
+var F = E ? E.item : null, G = this._realceEl;
+if (G === F) return;
+if (G) { try { G.classList.remove("a7-perto"); } catch (H) {} }
+if (F) { try { F.classList.add("a7-perto"); } catch (H) {} }
+this._realceEl = F;
+try { if (D.el) { if (F) D.el.setAttribute("data-a7-perto", "1"); else D.el.removeAttribute("data-a7-perto"); } } catch (H) {}
+},
+_pertoUtil: function (z, A, B) {
+var C = this._pertoNaTela(z, A); if (!C) return null;
+if (C.d <= 3) return C;
+var D = a.BimSelecao, E = null;
+try { E = D && D.pecaEm && B ? D.pecaEm(z, B) : null; } catch (F) { E = null; }
+return E ? null : C;
+},
+_arrastoInicio: function (z, A, B, C) {
+var D = e(), E = this.estado(), F = D.item(E, this._sel); if (!F || F.tipo !== "cota") return false;
+var G = C || (A.target && A.target.closest ? A.target.closest("[data-a7-seg]") : null);
+var H = G ? "texto" : (F.cota === "elevacao" || F.cota === "inclinacao" ? null : "linha"); if (!H) return false;
+var I = this, J = g();
+this._arr = { vista: z, id: F.id, modo: H, seg: G ? String(G.getAttribute("data-a7-seg")) : "0", p0: B, x0: A.clientX, y0: A.clientY, mexeu: false,
+off: F.off, tmov: F.tmov ? JSON.parse(JSON.stringify(F.tmov)) : null };
+this._arrMove = function (K) {
+var L = I._arr; if (!L) return;
+var M = J._ptSvg(L.vista, K); if (!M) return;
+if (!L.mexeu && Math.abs(K.clientX - L.x0) + Math.abs(K.clientY - L.y0) < 4) return;
+L.mexeu = true;
+var N = D.item(I.estado(), L.id); if (!N) return;
+if (L.modo === "linha") { N.off = D.offsetPara(I.estado(), N, M, { corte: /^d2c-/.test(L.vista), vista: L.vista }); L.novo = { off: N.off }; }
+else {
+var O = L.tmov ? JSON.parse(JSON.stringify(L.tmov)) : {}, P = O[L.seg] || { x: 0, y: 0 };
+O[L.seg] = { x: Math.round((d(P.x, 0) + M[0] - L.p0[0]) * 1e4) / 1e4, y: Math.round((d(P.y, 0) + M[1] - L.p0[1]) * 1e4) / 1e4 };
+N.tmov = O; L.novo = { tmov: O };
+}
+try { J.redesenhar(L.vista, false); } catch (Q) {}
+};
+this._arrUp = function () { I._arrastoFim(false); };
+document.addEventListener("pointermove", this._arrMove, true);
+document.addEventListener("pointerup", this._arrUp, true);
+h(H === "texto" ? "Arraste o texto da cota; solte para gravar (Esc cancela)." : "Arraste a linha da cota; solte para gravar (Esc cancela).");
+return true;
+},
+_arrastoFim: function (z) {
+var A = this._arr; if (!A) return false;
+this._arr = null;
+document.removeEventListener("pointermove", this._arrMove, true);
+document.removeEventListener("pointerup", this._arrUp, true);
+var B = e().item(this.estado(), A.id);
+if (z || !A.mexeu || !A.novo) {
+if (B) { B.off = A.off; if (A.tmov) B.tmov = A.tmov; else delete B.tmov; }
+try { g().redesenhar(A.vista, false); } catch (C) {}
+if (z) h("Arrasto cancelado.");
+return false;
+}
+if (this._op({ op: "anot2dAjustar", id: A.id, campos: A.novo })) h(A.modo === "texto" ? "Texto da cota movido (Ctrl+Z volta)." : "Linha da cota no lugar novo (Ctrl+Z volta).");
+return true;
+},
+anotarVista: function (z) {
+if (!this.ativo() || !z) return null;
+var A = e(), B = this.estado(); if (!B || (!B.anot2d && !(a.DetalheIsoUI && a.DetalheIsoUI.ehParametrica(z.id)))) return null;
+var C = null; if (this._sels.length) { C = {}; this._sels.forEach(function (D) { C[D] = 1; }); }
+return A.anotarVista(B, z.id, { nivelY: z.nivel ? d(z.nivel.y, 0) : null, sel: this._sel, sels: C });
+},
+_redesenhar: function (z) {
+var A = g(); if (!A) return;
+Object.keys(A._cache || {}).forEach(function (B) { try { var C = A._cache[B]; if (!C || !C.el) return; if (z != null && C.svgN > z) return; A.redesenhar(B, false); } catch (D) {} });
+this._marcarCm();
+},
+_marcarCm: function () {
+var z = g(), A = {}, B = this; if (!z) return;
+this._sels.forEach(function (C) { if (B._ehCm(C)) A[String(C).slice(3)] = 1; });
+Object.keys(z._cache || {}).forEach(function (C) {
+var D = z._cache[C]; if (!D || !D.svg) return;
+var E = D.svg.querySelectorAll(".d2-cota-modelo[data-cm]");
+for (var F = 0; F < E.length; F++) { var G = !!A[C + "|" + E[F].getAttribute("data-cm")]; if (E[F].classList.contains("a7-sel") !== G) E[F].classList.toggle("a7-sel", G); }
+});
+},
+aposRebuild: function (z) {
+if (!this.ativo()) return;
+var A = this;
+var B = this._sels.length;
+if (B) {
+var C = this._sels.filter(function (F) { return A._existe(z, F); });
+if (C.length !== B) { this._sels = C; this._sel = C.length ? C[C.length - 1] : null; if (!C.length) { try { a.BimShell.pintarProps(null); } catch (F) {} } }
+}
+clearTimeout(this._tR);
+var D = g(), E = D ? (D._nSvg || 0) : null;
+this._tR = setTimeout(function () {
+A._redesenhar(E);
+if (A._sels.length) A._pintarSel();
+A._conferirTravas(z);
+}, 30);
+this._snap = this._fotoPosicoes(z);
+},
+_fotoPosicoes: function (z) {
+var A = {}; b(z && z.caixas).forEach(function (B) { A[B.id] = B.cx + "," + B.cz + "," + B.rotY; });
+b(z && z.familias).forEach(function (B) { A[B.id] = B.x + "," + B.z; }); b(z && z.eixos).forEach(function (B) { A[B.id] = B.x0 + "," + B.z0 + "," + B.x1 + "," + B.z1; });
+return A;
+},
+_conferirTravas: function (z) {
+var A = e(), B = A.violacoes(z).filter(function (L) { return L.motivo === "travada"; }), C = this, D = B.filter(function (L) { return !C._viol[L.id + "|" + L.valor]; });
+var E = {}; B.forEach(function (L) { E[L.id + "|" + L.valor] = 1; }); this._viol = E;
+if (!D.length || !a.UI || !a.UI.modal) return;
+var F = D[0], G = this._snapAnt || {}, H = this._snap || {}, I = A.item(z, F.id), J = null;
+b(I && I.refs).forEach(function (L) { if (L.el != null && G[L.el] != null && G[L.el] !== H[L.el]) J = L.el; });
+var K = function (L) { return A.fmtComp(L, { unidade: "m", casas: 3 }); };
+a.UI.modal("Restrição não satisfeita", "<p>A cota travada mede agora <b>" + j(K(F.valor)) + " m</b>, mas está travada em <b>" + j(K(F.travado)) + " m</b>.</p><p>Mover junto leva a peça do outro lado para manter a medida travada. Escolha:</p>", [
+{ texto: "Desfazer", classe: "ghost", onClick: function () { a.UI.fecharModal(); try { f().desfazer(); } catch (L) {} } },
+{ texto: "Destravar a cota", classe: "ghost", onClick: function () { a.UI.fecharModal(); C._op({ op: "anot2dAjustar", id: F.id, campos: { travada: false } }); } },
+{ texto: "Mover junto", classe: "primary", onClick: function () {
+a.UI.fecharModal();
+var L = A.opsManterTrava(C.estado(), F.id, J);
+if (!L.ok) { i(L.motivo, "aviso"); return; }
+L.ops.forEach(function (M) { C._op(M); });
+} }
+]);
+},
+_ehEtiq: function (z) { return /^d2p-[\w\-]{1,80}\|/.test(String(z)); },
+_etiq: function (z, A) { var B = b((A || this.estado() || {}).identificadores); for (var C = 0; C < B.length; C++) if (B[C] && B[C].id === String(z)) return B[C]; return null; },
+_ehCm: function (z) { return /^cm:[^|]{1,120}\|/.test(String(z)); },
+_cmId: function (z) { var A = String(z); return A.slice(A.indexOf("|") + 1); },
+_cm: function (z, A) { var B = this._cmId(z), C = b((A || this.estado() || {}).cotas); for (var D = 0; D < C.length; D++) if (C[D] && String(C[D].id) === B) return C[D]; return null; },
+_existe: function (z, A) { if (this._ehCm(A)) return !!this._cm(A, z); return this._ehEtiq(A) ? !!this._etiq(A, z) : !!e().item(z, A); },
+_vistaDe: function (z, A) { if (this._ehCm(z)) return String(z).slice(3).split("|")[0]; if (this._ehEtiq(z)) return String(z).split("|")[0]; var B = e().item(A || this.estado(), z); return B ? B.vista : null; },
+_identArmado: function () { var z = a.BimAnot; return !!(z && z.P5UI && z.P5UI._ferr); },
+_definirSel: function (z, A) {
+var B = {};
+this._sels = b(z).map(String).filter(function (D) { if (!D || B[D]) return false; B[D] = 1; return true; });
+this._sel = this._sels.length ? this._sels[this._sels.length - 1] : null;
+if (A) this._ultimaVista = A;
+if (this._sels.length) { try { var C = a.BimSelecao; if (C && C.uids && C.selecionar && C.uids().length) C.selecionar([], "trocar"); } catch (D) {} }
+this._redesenhar();
+if (this._sels.length) this._pintarSel(); else { try { a.BimShell.pintarProps(null); } catch (D) {} }
+},
+selecionar: function (z, A) { this._definirSel(z == null ? [] : [z], A); },
+alternar: function (z, A) {
+var B = String(z), C = this.estado(), D = this._vistaDe(B, C), E = this._sels.slice();
+if (E.length && D && this._vistaDe(E[0], C) !== D) E = [];
+var F = E.indexOf(B); if (F >= 0) E.splice(F, 1); else E.push(B);
+this._definirSel(E, A);
+},
+selecionarVarios: function (z, A, B) { this._definirSel((B ? this._sels : []).concat(b(z)), A); },
+selecionado: function () { return this._sel; },
+selecionados: function () { return this._sels.slice(); },
+_pintarSel: function () { try { var z = this._sels.length > 1 && this.propsVarias ? this.propsVarias() : this.props(this._sel); if (z && a.BimShell) a.BimShell.pintarProps(z); } catch (A) {} },
+_opLote: function (z, A) {
+if (!z || !z.length) return false;
+if (z.length === 1) return this._op(z[0]);
+return this._op({ op: "lote", id: "l" + Date.now().toString(36) + Math.floor(Math.random() * 1e5).toString(36), origem: "anotacao", pedido: String(A || "Anotações").slice(0, 100), ops: z });
+},
+_apagarSels: function () {
+var z = this._sels.slice(), A = [], B = {}, C = a.BimAnot && a.BimAnot.P5, D = z.length;
+z.forEach(function (E) {
+if (o._ehCm(E)) A.push({ op: "apagar", id: o._cmId(E) });
+else if (o._ehEtiq(E)) { var F = String(E).split("|")[0]; (B[F] = B[F] || []).push(String(E).slice(F.length + 1)); }
+else A.push({ op: "apagar", id: E });
+});
+Object.keys(B).forEach(function (E) { var F = C && C.opRemoverAlvos ? C.opRemoverAlvos(E, B[E]) : { ok: false }; if (F.ok) A.push(F.op); });
+this.selecionar(null);
+if (this._opLote(A, "Apagar " + D + " anotações")) h(D === 1 ? "Anotação apagada (Ctrl+Z volta)." : D + " anotações apagadas de uma vez (um Ctrl+Z volta todas).");
+return true;
+},
+_elDe: function (z, A) {
+var B = z && z.svg ? z.svg.querySelectorAll(".a7-item, .d2-ident") : [];
+for (var C = 0; C < B.length; C++) if (B[C].getAttribute("data-a7") === A || B[C].getAttribute("data-d2-ident-id") === A) return B[C];
+return null;
+},
+_gpInicio: function (z, A, B, C, D) {
+var E = e(), F = this.estado(), G = this, H = g(), I = [];
+this._sels.forEach(function (J) {
+if (G._vistaDe(J, F) !== z || G._ehCm(J)) return;
+if (G._ehEtiq(J)) { var K = G._etiq(J, F); if (K) I.push({ k: J, et: K }); }
+else { var L = E.item(F, J); if (L && L.tipo !== "cota") I.push({ k: J, it: L }); }
+});
+this._gp = { vista: z, p0: B, x0: A.clientX, y0: A.clientY, mexeu: false, movs: I, chave: C, jaSel: D, dx: 0, dy: 0 };
+this._gpMove = function (J) {
+var K = G._gp; if (!K || !K.movs.length) return;
+if (!K.mexeu && Math.abs(J.clientX - K.x0) + Math.abs(J.clientY - K.y0) < 4) return;
+var L = H._ptSvg(K.vista, J); if (!L) return;
+K.mexeu = true; K.dx = L[0] - K.p0[0]; K.dy = L[1] - K.p0[1];
+var M = H._cache[K.vista];
+K.movs.forEach(function (N) { var O = G._elDe(M, N.k); if (O) O.setAttribute("transform", "translate(" + K.dx + " " + K.dy + ")"); });
+};
+this._gpUp = function () { G._gpFim(false); };
+document.addEventListener("pointermove", this._gpMove, true);
+document.addEventListener("pointerup", this._gpUp, true);
+document.addEventListener("pointercancel", this._gpUp, true);
+},
+_gpFim: function (z) {
+var A = this._gp; if (!A) return false;
+this._gp = null;
+document.removeEventListener("pointermove", this._gpMove, true);
+document.removeEventListener("pointerup", this._gpUp, true);
+document.removeEventListener("pointercancel", this._gpUp, true);
+var B = g(), C = B && B._cache ? B._cache[A.vista] : null, D = this;
+if (z || !A.mexeu) {
+A.movs.forEach(function (M) { var N = D._elDe(C, M.k); if (N) N.removeAttribute("transform"); });
+if (z) { h("Movimento cancelado."); return false; }
+if (A.jaSel && this._sels.length > 1 && A.chave != null) this._definirSel([A.chave], A.vista);
+return false;
+}
+var E = [], F = {}, G = 0, H = Math.round(A.dx * 1e4) / 1e4, I = Math.round(A.dy * 1e4) / 1e4, J = a.BimAnot && a.BimAnot.P5;
+A.movs.forEach(function (M) {
+if (M.et) { F[M.et.alvo] = { dx: Math.round((d(M.et.dx, 0) + H) * 1e4) / 1e4, dy: Math.round((d(M.et.dy, 0) + I) * 1e4) / 1e4 }; G++; }
+else E.push({ op: "mover", id: M.k, dx: H, dy: I });
+});
+if (G && J && J.opAjustarEtiquetas) { var K = J.opAjustarEtiquetas({ id: A.vista }, F); if (K.ok) E.push(K.op); }
+var L = A.movs.length;
+if (this._opLote(E, "Mover " + L + " anotações")) h(L === 1 ? "Movida (Ctrl+Z volta)." : L + " anotações movidas de uma vez (Ctrl+Z volta).");
+return true;
+},
+_tipoChave: function (z, A, B) {
+var C = e();
+if (this._ehEtiq(z)) {
+var D = g(), E = D && D._cache ? D._cache[B] : null, F = "", G = E && E.svg ? E.svg.querySelectorAll(".d2-ident[data-d2-ident-id]") : [];
+for (var H = 0; H < G.length; H++) if (G[H].getAttribute("data-d2-ident-id") === z) { F = G[H].getAttribute("data-d2-ident-cat") || ""; break; }
+return "etiqueta:" + F;
+}
+var I = C.item(A, z); if (!I) return null;
+if (I.tipo === "cota") return "cota:" + C.tipoCotaDe(A, I).id;
+if (I.tipo === "texto") return "texto:" + C.tipoTextoDe(A, I).id;
+if (I.tipo === "linha" || I.tipo === "regiao") return I.tipo + ":" + (I.mascara ? "mascara" : I.estilo);
+return I.tipo;
+},
+selecionarMesmoTipo: function (z, A) {
+var B = this.estado(), C = e(), D = this._tipoChave(A, B, z), E = this, F = [];
+if (!D) return 0;
+C.itensDaVista(B, z).forEach(function (G) { if (E._tipoChave(String(G.id), B, z) === D) F.push(String(G.id)); });
+if (/^etiqueta:/.test(D)) {
+b(B.identificadores).forEach(function (G) { if (G.vista === z && E._tipoChave(G.id, B, z) === D) F.push(G.id); });
+}
+this._definirSel(F, z);
+h(F.length + " anotação(ões) do mesmo tipo nesta vista selecionada(s).");
+return F.length;
+},
+menuContexto: function (z, A, B, C) {
+var D = this, E = a.BimShell;
+if (this._sels.indexOf(C) < 0) this._definirSel([C], B);
+if (!E || !E._menuNo) return false;
+var F = this._sels.length;
+E._menuNo(z, A, [
+{ id: "a7-ctx-excluir", rotulo: F > 1 ? "Excluir (" + F + ")" : "Excluir", fn: function () { D._apagarSels(); } },
+{ id: "a7-ctx-copiar", rotulo: "Copiar", fn: function () { D.copiar(); } },
+{ id: "a7-ctx-mesmo-tipo", rotulo: "Selecionar todas do mesmo tipo nesta vista", fn: function () { D.selecionarMesmoTipo(B, C); } },
+{ id: "a7-ctx-props", rotulo: "Propriedades", fn: function () { D._pintarSel(); try { if (E.mostrarPropriedades) E.mostrarPropriedades(); } catch (G) {} } }
+]);
+return true;
+},
+_vistaVisivel: function () { var z = g(), A = this._sels.length ? this._vistaDe(this._sels[0]) : (this._mouse && this._mouse.id) || this.vistaAtiva(); return !!(z && A && z.visivel && z.visivel(A)); },
+_escalaDe: function (z) { var A = g(), B = A && A.estilo ? A.estilo(z) : null; return B && B.escala ? +B.escala : 50; },
+copiar: function () {
+var z = e(), A = this.estado(), B = this, C = [], D = 0, E = 0;
+this._sels.forEach(function (G) {
+if (B._ehEtiq(G)) { E++; return; }
+if (B._ehCm(G)) { D++; return; }
+var H = z.item(A, G); if (!H) return;
+if (z.copiavel(H)) C.push(JSON.parse(JSON.stringify(H))); else if (H.tipo === "cota") D++;
+});
+var F = [];
+if (D) F.push("a cota fica presa às peças — use Cotar seleção na outra vista");
+if (E) F.push("a etiqueta é da peça — use Identificar por categoria na outra vista");
+if (!C.length) { this._clip = null; h("Nada copiado: " + (F.join("; ") || "selecione texto, símbolo, linha, região, nuvem ou nota-chave") + "."); return false; }
+this._clip = { itens: C };
+h(C.length + " anotação(ões) copiada(s)" + (F.length ? " (" + F.join("; ") + ")" : "") + ". Ctrl+V cola na posição do mouse.");
+return true;
+},
+colar: function () {
+var z = g(), A = e(), B = (this._mouse && z && z.visivel && z.visivel(this._mouse.id)) ? this._mouse.id : this.vistaAtiva();
+if (!this._clip || !B || !z) return false;
+var C = null;
+if (this._mouse && this._mouse.id === B && z._ptSvg) C = z._ptSvg(B, { clientX: this._mouse.x, clientY: this._mouse.y });
+if (!C) { var D = z._cache[B], E = D && D.vb; if (E) C = [E.x + E.w / 2, E.y + E.h / 2]; }
+if (!C) return false;
+var F = A.opsColar(this._clip.itens, B, { x: C[0], y: C[1] }, k);
+if (!F.ok) { i(F.motivo, "aviso"); return false; }
+if (this._opLote(F.ops, "Colar " + F.ops.length + " anotações")) { this.selecionarVarios(F.ids, B, false); h(F.ops.length + " anotação(ões) colada(s) na posição do mouse (Ctrl+Z volta tudo)."); return true; }
+return false;
+},
+empurrar: function (z, A, B) {
+var C = e(), D = this.estado(), E = this, F = this._vistaDe(this._sels[0], D); if (!F) return false;
+var G = C.passoSeta(this._escalaDe(F), B), H = z * G, I = A * G, J = [], K = {}, L = 0, M = a.BimAnot && a.BimAnot.P5, N = 0;
+this._sels.forEach(function (Q) {
+if (E._ehCm(Q)) { N++; return; }
+if (E._ehEtiq(Q)) { var R = E._etiq(Q, D); if (R) { K[R.alvo] = { dx: Math.round((d(R.dx, 0) + H) * 1e4) / 1e4, dy: Math.round((d(R.dy, 0) + I) * 1e4) / 1e4 }; L++; } return; }
+var S = C.item(D, Q); if (!S) return;
+if (S.tipo === "cota") { N++; return; }
+J.push({ op: "mover", id: Q, dx: Math.round(H * 1e4) / 1e4, dy: Math.round(I * 1e4) / 1e4 });
+});
+if (L && M && M.opAjustarEtiquetas) { var O = M.opAjustarEtiquetas({ id: F }, K); if (O.ok) J.push(O.op); }
+if (!J.length) { if (N) h("A cota não anda com as setas: ela segue as peças (arraste a linha ou o texto dela)."); return false; }
+var P = this._opLote(J, "Mover com as setas");
+if (P) h("Movida " + (G * 1000).toFixed(0) + " mm no modelo (" + (B ? "10" : "1") + " mm de papel · 1:" + this._escalaDe(F) + "). Ctrl+Z volta.");
+return P;
+},
+pegarJanela: function (z, A) {
+var B = g(), C = B && B._cache ? B._cache[z] : null, D = [];
+if (!C || !C.svg || !A || !this.ativo()) return D;
+var E = C.svg.querySelectorAll(".a7-item[data-a7], .d2-ident[data-d2-ident-id]");
+for (var F = 0; F < E.length; F++) {
+var G = E[F], H = null, I = G.getAttribute("data-a7") || G.getAttribute("data-d2-ident-id");
+try { H = G.getBBox(); } catch (J) { H = null; }
+if (!I || !H || (!H.width && !H.height)) continue;
+if (e().janelaPega(H, A) && D.indexOf(I) < 0) D.push(I);
+}
+return D;
+},
+propsVarias: function () {
+var z = this, A = e(), B = this.estado(), C = this._sels.slice(), D = C.length;
+var E = C.map(function (O) { return z._ehEtiq(O) || z._ehCm(O) ? null : A.item(B, O); });
+var F = E.filter(function (O) { return !O; }).length, G = E.filter(function (O) { return O && O.tipo === "cota"; });
+var H = [{ id: "a7-n", rotulo: "Selecionadas", leitura: true, valor: D + " anotações" + (F ? " (" + F + " etiqueta" + (F > 1 ? "s" : "") + ")" : "") }];
+var I = G.length === D;
+if (I) {
+var J = {}; G.forEach(function (O) { J[A.ESTILO_DA_COTA[O.cota]] = 1; });
+var K = Object.keys(J);
+if (K.length === 1) {
+var L = {}; G.forEach(function (O) { L[A.tipoCotaDe(B, O).id] = 1; });
+var M = Object.keys(L), N = M.length === 1 ? M[0] : "";
+H.push({ id: "tipoCota", rotulo: "Tipo (todas as cotas)", tipo: "lista", valor: N,
+opcoes: (N ? [] : [{ id: "", rotulo: "— tipos diferentes —" }]).concat(A.tiposCota(B).filter(function (O) { return O.estilo === K[0]; }).map(function (O) { return { id: O.id, rotulo: O.nome }; })) });
+} else H.push({ id: "a7-estilos", rotulo: "Tipo", leitura: true, valor: "cotas de estilos diferentes: selecione cotas do mesmo estilo para trocar o tipo" });
+}
+H.push({ id: "a7-excluir", rotulo: "Anotações", tipo: "botao", rotuloBotao: "Excluir as " + D, fn: function () { z._apagarSels(); } });
+return { daVista: false, semEditarTipo: true, titulo: D + " anotações selecionadas", icone: "editar", secoes: [{ nome: "Seleção", params: H }],
+onMudar: function (O, P) {
+if (O !== "tipoCota" || !P) return null;
+var Q = G.map(function (R) { return { op: "anot2dAjustar", id: R.id, campos: { tipoCota: String(P) } }; });
+if (z._opLote(Q, "Trocar o tipo de " + Q.length + " cotas")) h("Tipo trocado em " + Q.length + " cotas de uma vez (Ctrl+Z volta).");
+return null;
+} };
+},
+propsEtiqueta: function (z) {
+var A = this, B = this._etiq(z); if (!B) return null;
+var C = a.BimAnot, D = C && C.P5UI, E = C && C.P5, F = D && D._res ? D._res() : null, G = F && F.res && F.res.porId ? F.res.porId[B.alvo] : null;
+var H = G && G.nomeCategoria ? G.nomeCategoria : "Peça", I = G ? (G.nomeCategoria + (G.marca ? " " + G.marca : "") + (G.tipoNome ? " (" + G.tipoNome + ")" : "")) : String(B.alvo);
+var J = function (L) { var M = {}; M[B.alvo] = L; var N = E.opAjustarEtiquetas({ id: B.vista }, M); return N.ok && A._op(N.op); };
+var K = [{ nome: "Etiqueta", params: [
+{ id: "a7-peca", rotulo: "Peça vinculada", leitura: true, valor: I },
+{ id: "a7-sel-peca", rotulo: "A peça", tipo: "botao", rotuloBotao: "Selecionar a peça", fn: function () { A.selecionar(null); if (D && D.selecionar) D.selecionar(B.alvo); } },
+{ id: "ch", rotulo: "Linha de chamada", tipo: "sim-nao", valor: !!B.ch },
+{ id: "dx", rotulo: "Deslocamento em X", unidade: "m", tipo: "numero", passo: 0.05, valor: d(B.dx, 0) },
+{ id: "dy", rotulo: "Deslocamento em Y", unidade: "m", tipo: "numero", passo: 0.05, valor: d(B.dy, 0) },
+{ id: "a7-excluir", rotulo: "Etiqueta", tipo: "botao", rotuloBotao: "Excluir (a peça fica)", fn: function () { A._apagarSels(); } }] }];
+return { daVista: false, semEditarTipo: true, titulo: "Etiqueta — " + H, icone: "editar", secoes: K,
+onMudar: function (L, M) {
+if (L === "ch") J({ ch: M ? 1 : 0 });
+else if (L === "dx" || L === "dy") { var N = {}; N[L] = d(M, 0); J(N); }
+return null;
+} };
+},
+propsCm: function (z) {
+var A = this, B = this._cm(z); if (!B || !B.a || !B.b) return null;
+var C = (B.b.x - B.a.x), D = (B.b.z - B.a.z), E = Math.sqrt(C * C + D * D);
+return { titulo: "Cota (do modelo)", tipo: "Cota alinhada", semEditarTipo: true, secoes: [
+{ nome: "Cota", params: [
+{ id: "cm-valor", rotulo: "Medida", leitura: true, valor: (Math.round(E * 100) / 100).toFixed(2).replace(".", ",") + " m" },
+{ id: "cm-marca", rotulo: "Marca", leitura: true, valor: "a da vista (Marca da cota)" },
+{ id: "cm-excluir", rotulo: "Cota", tipo: "botao", rotuloBotao: "Excluir", fn: function () { A.selecionar(null); A._op({ op: "apagar", id: A._cmId(z) }); } }
+] }
+] };
+},
+props: function (z) {
+if (this._ehCm(z)) return this.propsCm(z);
+if (this._ehEtiq(z)) return this.propsEtiqueta(z);
+var A = this, B = e(), C = this.estado(), D = B.item(C, z); if (!D) return null;
+var E = [], F = function (S) { return A._op({ op: "anot2dAjustar", id: z, campos: S }); };
+var G = { id: "a7-excluir", rotulo: "Anotação", tipo: "botao", rotuloBotao: "Excluir", fn: function () { A.selecionar(null); A._op({ op: "apagar", id: z }); } };
+var H = {};
+if (D.tipo === "cota") {
+var I = B.ESTILO_DA_COTA[D.cota], J = B.tipoCotaDe(C, D), K = D.calc || {};
+E.push({ nome: "Tipo", params: [
+{ id: "tipoCota", rotulo: "Tipo", tipo: "lista", valor: J.id, opcoes: B.tiposCota(C).filter(function (S) { return S.estilo === I; }).map(function (S) { return { id: S.id, rotulo: S.nome }; }) },
+{ id: "a7-editar-tipo", rotulo: "Tipo de cota", tipo: "botao", rotuloBotao: "Editar tipo…", fn: function () { A.editarTipo("cota", J.id, z); } }] });
+var L = [
+{ id: "valor", rotulo: "Valor", leitura: true, valor: K.valor != null ? B.textoCota({ cota: D.cota }, J, K.valor, false) : "—" },
+{ id: "total", rotulo: "Comprimento total", leitura: true, valor: K.total != null && (D.cota === "linear" || D.cota === "alinhada") ? B.fmtComp(K.total, J) : "—" },
+{ id: "contagem", rotulo: "Contagem", leitura: true, valor: b(D.refs).length },
+{ id: "prefixo", rotulo: "Prefixo", tipo: "texto", valor: D.prefixo || "" },
+{ id: "sufixo", rotulo: "Sufixo", tipo: "texto", valor: D.sufixo || "" },
+{ id: "txt", rotulo: "Texto substituto", tipo: "texto", valor: D.txt || "", dica: "Vazio = o valor medido. <> dentro do texto é o valor (ex.: <> EQ)." },
+{ id: "unidade", rotulo: "Unidade", tipo: "lista", valor: D.unidade || "", opcoes: [{ id: "", rotulo: "Do tipo (" + (J.unidade || "m") + ")" }, { id: "m", rotulo: "m" }, { id: "cm", rotulo: "cm" }, { id: "mm", rotulo: "mm" }] },
+{ id: "casas", rotulo: "Casas decimais", tipo: "lista", valor: D.casas == null ? "" : String(D.casas), opcoes: [{ id: "", rotulo: "Do tipo (" + (J.casas != null ? J.casas : 2) + ")" }, { id: "0", rotulo: "0" }, { id: "1", rotulo: "1" }, { id: "2", rotulo: "2" }, { id: "3", rotulo: "3" }] }];
+var M = e().violacoes ? (C.anot2d && (C.anot2d.orfas || []).indexOf(D.id) >= 0) : false;
+if (M) L.unshift({ id: "a7-orfa", rotulo: "Órfã", leitura: true, valor: "a peça a que a cota estava presa foi apagada — Ctrl+Z traz a peça; ou apague a cota" });
+if (D.cota === "linear" || D.cota === "alinhada" || D.cota === "coordenada") {
+L.push({ id: "travada", rotulo: "Travar", tipo: "sim-nao", valor: !!D.travada });
+if (b(D.refs).length >= 3) {
+L.push({ id: "eq", rotulo: "Igualdade (EQ)", tipo: "sim-nao", valor: !!D.eq });
+L.push({ id: "a7-igualar", rotulo: "Espaçar igual", tipo: "botao", rotuloBotao: "Igualar as referências", fn: function () { A.igualar(z); } });
+}
+L.push({ id: "off", rotulo: "Deslocamento da linha", unidade: "m", tipo: "numero", passo: 0.05, valor: D.off });
+if (D.cota === "linear") L.push({ id: "orient", rotulo: "Direção", tipo: "lista", valor: D.orient || "h", opcoes: [{ id: "h", rotulo: "Horizontal" }, { id: "v", rotulo: "Vertical" }] });
+}
+var N = a.Desenho2D;
+if (N && N.opcoesCor) {
+L.push({ id: "cor", rotulo: "Cor", tipo: "lista", valor: D.cor || "", opcoes: [{ id: "", rotulo: "Do tipo / da vista" }].concat(N.opcoesCor(D.cor).filter(function (S) { return S.id !== ""; })) });
+L.push({ id: "a7-cor-outra", rotulo: "Outra cor", tipo: "botao", rotuloBotao: "Escolher outra cor…", fn: function () { N.escolherCor(D.cor, function (S) { F({ cor: S }); }); } });
+L.push({ id: "a7-cor-todas", rotulo: "Cotas da vista", tipo: "botao", rotuloBotao: "Aplicar esta cor a todas as cotas da vista", fn: function () {
+B.itensDaVista(A.estado(), D.vista).forEach(function (S) { if (S.tipo === "cota") A._op({ op: "anot2dAjustar", id: S.id, campos: { cor: D.cor || null } }); });
+h("Cor aplicada a todas as cotas desta vista (Ctrl+Z desfaz uma a uma).");
+} });
+}
+L.push(G);
+E.push({ nome: "Cota", params: L });
+H = { prefixo: "texto", sufixo: "texto", travada: "trava", eq: "bool", off: "num", orient: "texto", tipoCota: "texto", txt: "texto", unidade: "opcional", casas: "opcionalNum", cor: "opcional" };
+} else if (D.tipo === "texto") {
+var O = B.tipoTextoDe(C, D);
+E.push({ nome: "Tipo", params: [
+{ id: "tipoTexto", rotulo: "Tipo", tipo: "lista", valor: O.id, opcoes: B.tiposTexto(C).map(function (S) { return { id: S.id, rotulo: S.nome }; }) },
+{ id: "a7-editar-tipo", rotulo: "Tipo de texto", tipo: "botao", rotuloBotao: "Editar tipo…", fn: function () { A.editarTipo("texto", O.id, z); } }] });
+E.push({ nome: "Texto", params: [
+{ id: "texto", rotulo: "Texto", tipo: "texto", valor: String(D.texto || "").replace(/\n/g, " / ") },
+{ id: "a7-editar-texto", rotulo: "Várias linhas", tipo: "botao", rotuloBotao: "Editar texto…", fn: function () { A._pedirTexto("Editar texto", D.texto, function (S) { F({ texto: S }); }); } },
+{ id: "alinhH", rotulo: "Alinhar na horizontal", tipo: "lista", valor: D.alinhH || "Esquerda", opcoes: ["Esquerda", "Centro", "Direita"].map(function (S) { return { id: S, rotulo: S }; }) },
+{ id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: D.rot || 0 },
+{ id: "comLider", rotulo: "Chamada (seta)", leitura: true, valor: !!D.comLider }, G] });
+H = { tipoTexto: "texto", texto: "textoMulti", alinhH: "texto", rot: "num" };
+} else if (D.tipo === "simbolo") {
+E.push({ nome: "Símbolo", params: [
+{ id: "simbolo", rotulo: "Símbolo", tipo: "lista", valor: D.simbolo, opcoes: Object.keys(B.SIMBOLOS).map(function (S) { return { id: S, rotulo: B.SIMBOLOS[S].nome }; }) },
+{ id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: D.rot || 0 }, G] });
+H = { simbolo: "texto", rot: "num" };
+} else if (D.tipo === "nivelCota") {
+E.push({ nome: "Nível de cota", params: [
+{ id: "nomeNivel", rotulo: "Nome", tipo: "texto", valor: D.nomeNivel || "" },
+{ id: "cotaZ", rotulo: "Cota", unidade: "m", tipo: "numero", passo: 0.01, valor: D.cotaZ },
+{ id: "lado", rotulo: "Texto", tipo: "lista", valor: D.lado || "dir", opcoes: [{ id: "dir", rotulo: "À direita" }, { id: "esq", rotulo: "À esquerda" }] },
+{ id: "niv-so-desenho", rotulo: "Vínculo", leitura: true, valor: "só desenho — não muda o modelo" }, G] });
+H = { nomeNivel: "texto", cotaZ: "num", lado: "texto" };
+} else if (D.tipo === "notaChave") {
+E.push({ nome: "Nota-chave", params: [{ id: "chave", rotulo: "Chave", tipo: "texto", valor: D.chave }, { id: "texto", rotulo: "Texto", tipo: "texto", valor: D.texto || "" }, G] });
+H = { chave: "texto", texto: "texto" };
+} else if (D.tipo === "nuvem") {
+var P = B.revisoes(C), Q = P.filter(function (S) { return S.id === D.revisao; })[0] || {};
+E.push({ nome: "Revisão", params: [
+{ id: "revisao", rotulo: "Revisão", tipo: "lista", valor: D.revisao, opcoes: P.map(function (S) { return { id: S.id, rotulo: S.numero + (S.descricao ? " — " + S.descricao : "") }; }) },
+{ id: "rv-data", rotulo: "Data", leitura: true, valor: Q.data || "—" },
+{ id: "rv-desc", rotulo: "Descrição", leitura: true, valor: Q.descricao || "—" },
+{ id: "rv-por", rotulo: "Emitido por", leitura: true, valor: Q.emitidoPor || "—" },
+{ id: "a7-revisoes", rotulo: "Revisões", tipo: "botao", rotuloBotao: "Revisões do projeto…", fn: function () { A.dialogoRevisoes(); } }, G] });
+H = { revisao: "texto" };
+} else if (D.tipo === "linha") {
+E.push({ nome: "Linha de detalhe", params: [{ id: "estilo", rotulo: "Estilo de linha", tipo: "lista", valor: D.estilo, opcoes: B.estilosLinha(C).filter(function (S) { return !S.invisivel; }).map(function (S) { return { id: S.id, rotulo: S.nome }; }) }, G] });
+H = { estilo: "texto" };
+} else if (D.tipo === "regiao") {
+var R = [];
+if (!D.mascara) R.push({ id: "padrao", rotulo: "Padrão de preenchimento", tipo: "lista", valor: D.padrao, opcoes: Object.keys(B.PADROES).map(function (S) { return { id: S, rotulo: S }; }) });
+else R.push({ id: "masc", rotulo: "Mascaramento", leitura: true, valor: "esconde o modelo por baixo" });
+R.push({ id: "estilo", rotulo: "Estilo da borda", tipo: "lista", valor: D.estilo, opcoes: B.estilosLinha(C).map(function (S) { return { id: S.id, rotulo: S.nome }; }) });
+R.push(G);
+E.push({ nome: D.mascara ? "Região de mascaramento" : "Região preenchida", params: R });
+H = { padrao: "texto", estilo: "texto" };
+} else if (D.tipo === "componente") {
+E.push({ nome: "Componente de detalhe", params: [
+{ id: "comp", rotulo: "Componente", tipo: "lista", valor: D.comp, opcoes: Object.keys(B.COMPONENTES).map(function (S) { return { id: S, rotulo: B.COMPONENTES[S].nome }; }) },
+{ id: "larg", rotulo: "Largura", unidade: "m", tipo: "numero", passo: 0.01, valor: D.larg },
+{ id: "alt", rotulo: "Altura", unidade: "m", tipo: "numero", passo: 0.01, valor: D.alt },
+{ id: "rot", rotulo: "Rotação", unidade: "°", tipo: "numero", passo: 15, valor: D.rot || 0 }, G] });
+H = { comp: "texto", larg: "num", alt: "num", rot: "num" };
+} else if (D.tipo === "legenda") {
+E.push({ nome: "Legenda", params: [{ id: "titulo", rotulo: "Título", tipo: "texto", valor: D.titulo || "LEGENDA" }, G] });
+H = { titulo: "texto" };
+}
+return { daVista: false, semEditarTipo: true, titulo: n[D.tipo] || "Anotação", icone: D.tipo === "cota" ? "regua" : D.tipo === "nuvem" ? "nuvem" : "editar", secoes: E,
+onMudar: function (S, T) {
+var U = H[S]; if (!U) return null;
+if (U === "trava") { var V = B.opTravar(A.estado(), z, !!T); if (!V.ok) i(V.motivo, "aviso"); else A._op(V.op); return null; }
+var W = {};
+W[S] = U === "num" ? d(T, 0) : U === "bool" ? !!T : U === "textoMulti" ? String(T).replace(/\s+\/\s+/g, "\n") :
+U === "opcionalNum" ? (T === "" || T == null ? null : d(T, 0)) : U === "opcional" ? (T === "" || T == null ? null : String(T)) : String(T);
+F(W);
+return null;
+} };
+},
+igualar: function (z) {
+var A = e().opsIgualar(this.estado(), z), B = this;
+if (!A.ok) { i(A.motivo, "aviso"); return false; }
+if (!A.ops.length) { h("As referências já estão igualmente espaçadas."); return true; }
+A.ops.forEach(function (C) { B._op(C); });
+this._op({ op: "anot2dAjustar", id: z, campos: { eq: true } });
+h("EQ: " + A.ops.length + " peça(s) movida(s) para espaçamento igual (Ctrl+Z volta).");
+return true;
+},
+_pedirTexto: function (z, A, B) {
+if (!a.UI || !a.UI.modal) { var C = a.prompt ? a.prompt(z, A || "") : null; if (C) B(C); return; }
+a.UI.modal(z, '<textarea id="a7-texto" rows="4" style="width:100%" placeholder="Uma linha por linha do texto">' + j(A || "") + "</textarea>", [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Colocar", classe: "primary", onClick: function () { var D = (document.getElementById("a7-texto") || {}).value || ""; a.UI.fecharModal(); if (D.trim()) B(D.replace(/\s+$/, "")); } }
+]);
+setTimeout(function () { var D = document.getElementById("a7-texto"); if (D) D.focus(); }, 30);
+},
+_pedirNota: function (z) {
+a.UI.modal("Nota-chave", '<label>Chave<br><input id="a7-chave" type="text" placeholder="ex.: 02.01" style="width:100%"></label><br><label>Texto<br><input id="a7-chave-tx" type="text" placeholder="ex.: Bloco cerâmico 14×19" style="width:100%"></label>', [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Colocar", classe: "primary", onClick: function () { var A = (document.getElementById("a7-chave") || {}).value || "", B = (document.getElementById("a7-chave-tx") || {}).value || ""; a.UI.fecharModal(); if (A.trim()) z(A.trim(), B.trim()); } }
+]);
+},
+editarTipo: function (z, A, B) {
+var C = this, D = e(), E = this.estado(), F = z === "cota" ? D.tiposCota(E) : D.tiposTexto(E), G = F.filter(function (K) { return K.id === A; })[0];
+if (!G || !a.UI) return false;
+var H = z === "cota" ? D.PARAMS_TIPO_COTA : D.PARAMS_TIPO_TEXTO, I = !!G.ra;
+var J = '<p class="fraco">' + (I ? "O tipo da RA não muda: gravar cria um tipo do projeto com estes valores." : "Muda todas as " + (z === "cota" ? "cotas" : "notas") + " deste tipo.") + '</p><table class="tbl"><tbody>' +
+'<tr><td>Nome do tipo</td><td><input data-a7t="nome" type="text" value="' + j(I ? G.nome + " (projeto)" : G.nome) + '"></td></tr>' +
+H.map(function (K) {
+var L = G[K.campo], M;
+if (K.dado === "simnao") M = '<input data-a7t="' + K.campo + '" type="checkbox"' + (L ? " checked" : "") + ">";
+else if (K.opcoes) M = '<select data-a7t="' + K.campo + '">' + K.opcoes.map(function (N) { return '<option value="' + j(N) + '"' + (String(L) === N ? " selected" : "") + ">" + j((D.MARCAS[N] || D.SETAS[N] || N)) + "</option>"; }).join("") + "</select>";
+else M = '<input data-a7t="' + K.campo + '" type="' + (K.dado === "numero" || K.dado === "pena" ? "number" : "text") + '" step="any" value="' + j(L == null ? "" : L) + '">';
+return "<tr><td>" + j(K.nome) + (K.un ? " (" + K.un + ")" : "") + "</td><td>" + M + "</td></tr>";
+}).join("") + "</tbody></table>";
+a.UI.modal("Editar tipo — " + G.nome, J, [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Gravar tipo", classe: "primary", onClick: function () {
+var K = {}, L = G.nome;
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7t]"), function (O) {
+var P = O.getAttribute("data-a7t"); if (P === "nome") { L = O.value; return; }
+var Q = H.filter(function (R) { return R.campo === P; })[0] || {};
+K[P] = O.type === "checkbox" ? O.checked : (Q.dado === "numero" || Q.dado === "pena") ? d(O.value, G[P]) : O.value;
+});
+a.UI.fecharModal();
+var M = I ? "tp" + Date.now().toString(36) : G.id;
+if (C._op({ op: "anot2dTipo", id: M, cat: z, nome: L || G.nome, base: G.id, valores: K }) && I && B) {
+var N = {}; N[z === "cota" ? "tipoCota" : "tipoTexto"] = M; C._op({ op: "anot2dAjustar", id: B, campos: N });
+}
+} }
+]);
+return true;
+},
+_pedirNome: function (z, A, B, C) {
+if (!a.UI || !a.UI.modal) return false;
+a.UI.modal(z, '<label>Nome<br><input id="a7-nome-novo" type="text" style="width:100%" value="' + j(A || "") + '"></label>', [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); if (C) C(); } },
+{ texto: "OK", classe: "primary", onClick: function () { var D = (document.getElementById("a7-nome-novo") || {}).value || ""; a.UI.fecharModal(); B(D); } }
+]);
+setTimeout(function () { var D = document.getElementById("a7-nome-novo"); if (D) { D.focus(); D.select(); } }, 30);
+return true;
+},
+_pedirSubstituto: function (z, A, B, C, D) {
+if (!a.UI || !a.UI.modal) return false;
+a.UI.modal(z, '<p>' + j(A) + '</p><label>Substituto<br><select id="a7-subst" style="width:100%">' + B.map(function (E) { return '<option value="' + j(E.id) + '">' + j(E.rotulo) + "</option>"; }).join("") + "</select></label>", [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); if (D) D(); } },
+{ texto: "Excluir e substituir", classe: "primary", onClick: function () { var E = (document.getElementById("a7-subst") || {}).value || ""; a.UI.fecharModal(); C(E); } }
+]);
+return true;
+},
+_amostraLinha: function (z, A, B, C) {
+if (C) return '<span class="fraco">invisível</span>';
+var D = e(), E = 96 / 25.4, F = Math.max(1, Math.round((D.PENAS_RA[A] || 0.13) * E * 2) / 2);
+var G = (z && z.length) ? ' stroke-dasharray="' + z.map(function (H) { return Math.max(0.6, Math.round(H * E * 10) / 10); }).join(" ") + '"' : "";
+return '<svg width="130" height="12" aria-hidden="true"><line x1="2" y1="6" x2="128" y2="6" stroke="' + j(B || "#111") + '" stroke-width="' + F + '"' + G + "/></svg>";
+},
+_nomeUnico: function (z, A) { var B = z, C = 2; while (A(B)) { B = z + " " + C; C++; } return B; },
+_padraoDeTraco: function (z, A) {
+var B = e(), C = B.padroesLinha(A); if (!z || !z.length) return "continua";
+for (var D = 0; D < C.length; D++) if (C[D].mm.length === z.length && C[D].mm.every(function (E, F) { return Math.abs(E - z[F]) < 1e-6; })) return C[D].id;
+return "continua";
+},
+dialogoEstilosLinha: function (z) {
+var A = this, B = e(), C = this.estado(); if (!B || !a.UI) return false;
+var D = B.estilosLinha(C), E = B.padroesLinha(C);
+var F = D.filter(function (N) { return N.id === z; })[0] || D[0];
+var G = function (N) { return String(B.PENAS_RA[N]).replace(".", ",") + " mm"; };
+var H = Object.keys(B.PENAS_RA).map(Number).sort(function (N, O) { return B.PENAS_RA[N] - B.PENAS_RA[O] || N - O; });
+var I = F.ra ? " disabled" : "";
+var J = '<p class="fraco">Os 9 estilos da RA são fixos (só leitura); os do projeto ficam salvos no projeto e valem para as linhas de detalhe e as bordas de região. Excluir um estilo em uso pede o estilo que fica no lugar.</p>' +
+'<table class="tbl" id="a7-est-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Espessura</th><th>Padrão</th><th>Origem</th></tr></thead><tbody>' +
+D.map(function (N) {
+return '<tr data-a7-est="' + j(N.id) + '" style="cursor:pointer' + (N.id === F.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + j(N.nome) + "</td><td>" + G(N.pena) + " (pena " + N.pena + ")</td><td>" + A._amostraLinha(N.traco, N.pena, N.cor, N.invisivel) + "</td><td>" + (N.ra ? "RA" : "Projeto") + "</td></tr>";
+}).join("") + "</tbody></table>" +
+'<table class="tbl"><tbody>' +
+'<tr><td>Nome</td><td><input data-a7e="nome" type="text" value="' + j(F.nome) + '"' + I + "></td></tr>" +
+'<tr><td>Espessura (pena)</td><td><select data-a7e="pena"' + I + ">" + H.map(function (N) { return '<option value="' + N + '"' + (N === F.pena ? " selected" : "") + ">" + G(N) + " — pena " + N + "</option>"; }).join("") + "</select></td></tr>" +
+'<tr><td>Cor</td><td><input data-a7e="cor" type="color" value="' + j(/^#[0-9a-f]{6}$/i.test(F.cor) ? F.cor : "#111111") + '"' + I + '> <label><input data-a7e="semcor" type="checkbox"' + (F.cor ? "" : " checked") + I + "> a tinta do desenho</label></td></tr>" +
+'<tr><td>Padrão de linha</td><td><select data-a7e="padrao"' + I + ">" + E.map(function (N) { return '<option value="' + j(N.id) + '"' + ((F.padrao || A._padraoDeTraco(F.traco, C)) === N.id ? " selected" : "") + ">" + j(N.nome) + (N.ra ? "" : " (projeto)") + "</option>"; }).join("") + "</select></td></tr>" +
+"</tbody></table>" + (F.ra ? '<p class="fraco">Estilo da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : "");
+function K(N) { a.UI.fecharModal(); A.dialogoEstilosLinha(N); }
+function L() {
+var N = { id: F.id };
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7e]"), function (O) { N[O.getAttribute("data-a7e")] = O.type === "checkbox" ? O.checked : O.value; });
+N.pena = +N.pena; N.cor = N.semcor ? "" : N.cor; return N;
+}
+var M = [
+{ texto: "Fechar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Novo", classe: "ghost", onClick: function () {
+var N = A._nomeUnico("Novo estilo", function (P) { return !B.nomeEstiloLivre(C, P); }), O = B.opEstilo(C, { nome: N, pena: 2, cor: "", padrao: "continua" });
+if (!O.ok) { i(O.motivo, "aviso"); return; }
+A._op(O.op); K(O.id);
+} },
+{ texto: "Duplicar", classe: "ghost", onClick: function () {
+var N = F.nome.replace(/[<>]/g, ""), O = A._nomeUnico(N + " (cópia)", function (Q) { return !B.nomeEstiloLivre(C, Q); });
+var P = B.opEstilo(C, { nome: O, pena: F.pena, cor: F.cor || "", padrao: F.padrao || A._padraoDeTraco(F.traco, C) });
+if (!P.ok) { i(P.motivo, "aviso"); return; }
+A._op(P.op); K(P.id);
+} }
+];
+if (!F.ra) {
+M.push({ texto: "Renomear", classe: "ghost", onClick: function () {
+a.UI.fecharModal();
+A._pedirNome("Renomear o estilo de linha", F.nome, function (N) {
+var O = B.opEstilo(C, { id: F.id, nome: N, pena: F.pena, cor: F.cor, padrao: F.padrao });
+if (!O.ok) { i(O.motivo, "aviso"); A.dialogoEstilosLinha(F.id); return; }
+A._op(O.op); A.dialogoEstilosLinha(F.id);
+}, function () { A.dialogoEstilosLinha(F.id); });
+} });
+M.push({ texto: "Excluir", classe: "ghost", onClick: function () {
+var N = B.opsEstiloRemover(C, F.id, null);
+if (!N.ok && N.emUso) {
+a.UI.fecharModal();
+A._pedirSubstituto("Excluir o estilo em uso", "O estilo \"" + F.nome + "\" está em uso em " + N.emUso + " linha(s)/região(ões). Qual estilo fica no lugar?",
+B.estilosLinha(C).filter(function (O) { return O.id !== F.id && !O.invisivel; }).map(function (O) { return { id: O.id, rotulo: O.nome }; }),
+function (O) {
+var P = B.opsEstiloRemover(A.estado(), F.id, O);
+if (!P.ok) { i(P.motivo, "aviso"); A.dialogoEstilosLinha(F.id); return; }
+A._opLote(P.ops, "Excluir o estilo de linha"); h("Estilo excluído; as " + P.emUso + " linha(s) passaram para o substituto (Ctrl+Z volta tudo)."); A.dialogoEstilosLinha();
+}, function () { A.dialogoEstilosLinha(F.id); });
+return;
+}
+if (!N.ok) { i(N.motivo, "aviso"); return; }
+A._opLote(N.ops, "Excluir o estilo de linha"); K();
+} });
+M.push({ texto: "Gravar alterações", classe: "primary", onClick: function () {
+var N = L(), O = B.opEstilo(C, { id: F.id, nome: N.nome, pena: N.pena, cor: N.cor, padrao: N.padrao });
+if (!O.ok) { i(O.motivo, "aviso"); return; }
+A._op(O.op); h("Estilo \"" + N.nome + "\" gravado (Ctrl+Z desfaz)."); K(F.id);
+} });
+}
+a.UI.modal("Estilos de linha", J, M);
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7-est]"), function (N) {
+N.onclick = function () { K(N.getAttribute("data-a7-est")); };
+});
+return true;
+},
+dialogoPadroesLinha: function (z) {
+var A = this, B = e(), C = this.estado(); if (!B || !a.UI) return false;
+var D = B.padroesLinha(C), E = D.filter(function (Q) { return Q.id === z; })[0] || D[0];
+var F = function (Q) { return String(Q).replace(".", ","); };
+var G = B.sequenciaDe(E.mm.length ? E.mm : [4, 2]), H = E.ra ? " disabled" : "";
+function I(Q, R) {
+var S = R % 2 === 0;
+return '<tr data-a7-seq="' + R + '"><td>' + (R + 1) + "</td><td>" + (S ? '<select data-a7s="k"' + H + '><option value="traco"' + (Q.k === "traco" ? " selected" : "") + '>Traço</option><option value="ponto"' + (Q.k === "ponto" ? " selected" : "") + ">Ponto</option></select>" : 'Espaço<input data-a7s="k" type="hidden" value="espaco">') +
+'</td><td><input data-a7s="v" type="text" style="width:5em" value="' + j(F(Q.v)) + '"' + (Q.k === "ponto" ? " disabled" : H) + "> mm</td></tr>";
+}
+var J = '<p class="fraco">Cada padrão é uma sequência de traço (ou ponto) e espaço, em mm de PAPEL (a folha e o PDF levam o mesmo tracejado, na escala da vista). Os da RA são fixos; crie o seu aqui.</p>' +
+'<table class="tbl" id="a7-pad-tab" style="margin-bottom:10px"><thead><tr><th>Nome</th><th>Sequência (mm)</th><th>Amostra</th><th>Origem</th></tr></thead><tbody>' +
+D.map(function (Q) {
+return '<tr data-a7-pad="' + j(Q.id) + '" style="cursor:pointer' + (Q.id === E.id ? ";background:rgba(26,108,181,.14)" : "") + '"><td>' + j(Q.nome) + "</td><td>" + (Q.mm.length ? Q.mm.map(F).join(" · ") : "contínua") + "</td><td>" + A._amostraLinha(Q.mm, 3, "#111", false) + "</td><td>" + (Q.ra ? "RA" : "Projeto") + "</td></tr>";
+}).join("") + "</tbody></table>" +
+'<table class="tbl"><tbody><tr><td>Nome</td><td><input data-a7p="nome" type="text" value="' + j(E.nome) + '"' + H + "></td></tr></tbody></table>" +
+'<table class="tbl" id="a7-seq-tab"><thead><tr><th>#</th><th>Parte</th><th>Comprimento</th></tr></thead><tbody>' + G.map(I).join("") + "</tbody></table>" +
+(E.ra ? '<p class="fraco">Padrão da RA: só leitura. Use Duplicar para criar um igual e editar.</p>' : '<p><button class="btn sm ghost" id="a7-seq-mais">+ Traço e espaço</button> <button class="btn sm ghost" id="a7-seq-menos">− Último par</button></p>');
+function K(Q) { a.UI.fecharModal(); A.dialogoPadroesLinha(Q); }
+function L() {
+var Q = [];
+Array.prototype.forEach.call(document.querySelectorAll("#a7-seq-tab tbody tr"), function (R) {
+var S = R.querySelector('[data-a7s="k"]'), T = R.querySelector('[data-a7s="v"]');
+Q.push({ k: S ? S.value : "", v: T ? T.value : "" });
+});
+return Q;
+}
+var M = [
+{ texto: "Fechar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Novo", classe: "ghost", onClick: function () {
+var Q = A._nomeUnico("Novo padrão", function (S) { return !B.nomePadraoLivre(C, S); });
+var R = B.opPadrao(C, { nome: Q, mm: [4, 2] }); if (!R.ok) { i(R.motivo, "aviso"); return; }
+A._op(R.op); K(R.id);
+} },
+{ texto: "Duplicar", classe: "ghost", onClick: function () {
+var Q = A._nomeUnico(E.nome + " (cópia)", function (S) { return !B.nomePadraoLivre(C, S); });
+var R = B.opPadrao(C, { nome: Q, mm: E.mm.length ? E.mm.slice() : [4, 2] }); if (!R.ok) { i(R.motivo, "aviso"); return; }
+A._op(R.op); K(R.id);
+} }
+];
+if (!E.ra) {
+M.push({ texto: "Renomear", classe: "ghost", onClick: function () {
+a.UI.fecharModal();
+A._pedirNome("Renomear o padrão de linha", E.nome, function (Q) {
+var R = B.opPadrao(C, { id: E.id, nome: Q, mm: E.mm });
+if (!R.ok) { i(R.motivo, "aviso"); A.dialogoPadroesLinha(E.id); return; }
+A._op(R.op); A.dialogoPadroesLinha(E.id);
+}, function () { A.dialogoPadroesLinha(E.id); });
+} });
+M.push({ texto: "Excluir", classe: "ghost", onClick: function () {
+var Q = B.opPadraoRemover(C, E.id); if (!Q.ok) { i(Q.motivo, "aviso"); return; }
+A._op(Q.op); K();
+} });
+M.push({ texto: "Gravar padrão", classe: "primary", onClick: function () {
+var Q = document.querySelector('[data-a7p="nome"]'), R = B.opPadrao(C, { id: E.id, nome: Q ? Q.value : E.nome, sequencia: L() });
+if (!R.ok) { i(R.motivo, "aviso"); return; }
+A._op(R.op); h("Padrão gravado (Ctrl+Z desfaz). As linhas que usam o padrão já saem com ele."); K(E.id);
+} });
+}
+a.UI.modal("Padrões de linha", J, M);
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7-pad]"), function (Q) { Q.onclick = function () { K(Q.getAttribute("data-a7-pad")); }; });
+var N = document.getElementById("a7-seq-mais"), O = document.getElementById("a7-seq-menos"), P = document.querySelector("#a7-seq-tab tbody");
+if (N && P) N.onclick = function () { var Q = P.querySelectorAll("tr").length; P.insertAdjacentHTML("beforeend", I({ k: "traco", v: 4 }, Q) + I({ k: "espaco", v: 1.5 }, Q + 1)); };
+if (O && P) O.onclick = function () { var Q = P.querySelectorAll("tr"); if (Q.length > 2) { P.removeChild(Q[Q.length - 1]); P.removeChild(Q[Q.length - 2]); } };
+if (P) P.onchange = function (Q) { var R = Q.target; if (R && R.getAttribute && R.getAttribute("data-a7s") === "k") { var S = R.closest("tr").querySelector('[data-a7s="v"]'); if (S) { S.disabled = R.value === "ponto"; if (R.value === "ponto") S.value = "0,2"; } } };
+return true;
+},
+dialogoTipos: function () {
+var z = this, A = e(), B = this.estado(); if (!A || !a.UI) return false;
+var C = A.tiposCota(B).map(function (F) { return { cat: "cota", t: F }; }).concat(A.tiposTexto(B).map(function (F) { return { cat: "texto", t: F }; }));
+var D = '<p class="fraco">Os tipos da RA são fixos (só leitura): "Duplicar para editar" cria um tipo do projeto igual ao da RA. Nos do projeto: editar, duplicar, renomear e excluir (excluir um tipo em uso pede o tipo que fica no lugar).</p>' +
+'<table class="tbl"><thead><tr><th>Categoria</th><th>Tipo</th><th>Texto</th><th>Origem</th><th></th></tr></thead><tbody>' + C.map(function (F, G) {
+var H = F.t.ra ? '<button class="btn sm" data-a7-tipo-ac="dup" data-i="' + G + '">Duplicar para editar</button>' :
+'<button class="btn sm" data-a7-tipo-ac="edit" data-i="' + G + '">Editar…</button> <button class="btn sm ghost" data-a7-tipo-ac="dup" data-i="' + G + '">Duplicar</button> ' +
+'<button class="btn sm ghost" data-a7-tipo-ac="ren" data-i="' + G + '">Renomear</button> <button class="btn sm ghost" data-a7-tipo-ac="exc" data-i="' + G + '">Excluir</button>';
+return "<tr><td>" + (F.cat === "cota" ? "Cota (" + j(F.t.estilo) + ")" : "Texto") + "</td><td>" + j(F.t.nome) + "</td><td>" + j(String(F.t.texto).replace(".", ",")) + " mm</td><td>" + (F.t.ra ? "RA" : "Projeto") + "</td><td>" + H + "</td></tr>";
+}).join("") + "</tbody></table>";
+a.UI.modal("Tipos de cota e de texto", D, [{ texto: "Fechar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } }]);
+function E() { a.UI.fecharModal(); z.dialogoTipos(); }
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7-tipo-ac]"), function (F) {
+F.onclick = function () {
+var G = C[+F.getAttribute("data-i")], H = F.getAttribute("data-a7-tipo-ac"), I = G.cat, J = G.t, K = z.estado();
+if (H === "edit") { a.UI.fecharModal(); z.editarTipo(I, J.id, null); return; }
+if (H === "dup") {
+var L = A.opTipoDuplicar(K, I, J.id, null);
+if (!L.ok) { i(L.motivo, "aviso"); return; }
+z._op(L.op);
+if (J.ra) { a.UI.fecharModal(); z.editarTipo(I, L.id, null); } else E();
+return;
+}
+if (H === "ren") {
+a.UI.fecharModal();
+z._pedirNome("Renomear o tipo", J.nome, function (O) {
+var P = A.opTipoRenomear(z.estado(), I, J.id, O);
+if (!P.ok) i(P.motivo, "aviso"); else z._op(P.op);
+z.dialogoTipos();
+}, function () { z.dialogoTipos(); });
+return;
+}
+if (H === "exc") {
+var M = A.opsTipoExcluir(K, I, J.id, null);
+if (!M.ok && M.emUso) {
+a.UI.fecharModal();
+var N = (I === "cota" ? A.tiposCota(K) : A.tiposTexto(K)).filter(function (O) { return O.id !== J.id && (I !== "cota" || O.estilo === J.estilo); });
+z._pedirSubstituto("Excluir o tipo em uso", "O tipo \"" + J.nome + "\" está em uso em " + M.emUso + " anotação(ões). Qual tipo fica no lugar?", N.map(function (O) { return { id: O.id, rotulo: O.nome + (O.ra ? " (RA)" : "") }; }),
+function (O) {
+var P = A.opsTipoExcluir(z.estado(), I, J.id, O);
+if (!P.ok) i(P.motivo, "aviso"); else { z._opLote(P.ops, "Excluir o tipo"); h("Tipo excluído; as " + M.emUso + " anotação(ões) passaram para o substituto (Ctrl+Z volta tudo)."); }
+z.dialogoTipos();
+}, function () { z.dialogoTipos(); });
+return;
+}
+if (!M.ok) { i(M.motivo, "aviso"); return; }
+z._opLote(M.ops, "Excluir o tipo"); E();
+}
+};
+});
+return true;
+},
+dialogoRevisoes: function () {
+var z = this, A = e(), B = this.estado(); if (!A || !a.UI) return false;
+var C = A.revisoes(B);
+function D(F, G) {
+return '<tr data-a7-rv="' + j(F.id) + '"' + (G ? ' data-nova="1"' : "") + '><td><input type="text" data-c="numero" value="' + j(F.numero) + '" style="width:5em"></td><td><input type="text" data-c="data" value="' + j(F.data) + '" style="width:7em"></td>' +
+'<td><input type="text" data-c="descricao" value="' + j(F.descricao) + '"></td><td><input type="text" data-c="emitidoPor" value="' + j(F.emitidoPor) + '"></td><td>' + (F.nuvens || 0) + "</td>" +
+'<td>' + (G || F.nuvens ? "" : '<button class="btn sm ghost" data-a7-rv-apagar="' + j(F.id) + '">Apagar</button>') + "</td></tr>";
+}
+var E = '<p class="fraco">A revisão vai para o carimbo das pranchas; a nuvem de revisão marca o que mudou. Revisão com nuvem não se apaga (o histórico da prancha não pode perder o que mudou).</p>' +
+'<table class="tbl"><thead><tr><th>Número</th><th>Data</th><th>Descrição</th><th>Emitido por</th><th>Nuvens</th><th></th></tr></thead><tbody id="a7-rv-corpo">' + C.map(function (F) { return D(F, false); }).join("") + "</tbody></table>";
+a.UI.modal("Revisões do projeto", E, [
+{ texto: "Nova revisão", classe: "ghost", onClick: function () {
+var F = document.getElementById("a7-rv-corpo"); if (!F) return;
+var G = F.querySelectorAll("tr").length, H = A.proximoNumero(B);
+if (G > C.length) { var I = parseInt(H.replace(/\D+/g, ""), 10) + (G - C.length); H = "R" + (I < 10 ? "0" : "") + I; }
+F.insertAdjacentHTML("beforeend", D({ id: "rv" + Date.now().toString(36) + G, numero: H, data: l(), descricao: "", emitidoPor: z._usuario(), nuvens: 0 }, true));
+} },
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Gravar", classe: "primary", onClick: function () {
+var F = [];
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7-rv]"), function (G) {
+var H = { id: G.getAttribute("data-a7-rv") }, I = C.filter(function (K) { return K.id === H.id; })[0];
+Array.prototype.forEach.call(G.querySelectorAll("[data-c]"), function (K) { H[K.getAttribute("data-c")] = K.value.trim(); });
+if (I && ["numero", "data", "descricao", "emitidoPor"].every(function (K) { return String(I[K] || "") === String(H[K] || ""); })) return;
+var J = A.opRevisao(H); if (J.ok) F.push(J.op);
+});
+a.UI.fecharModal();
+F.forEach(function (G) { z._op(G); });
+if (F.length) h(F.length + " revisão(ões) gravada(s).");
+} }
+]);
+Array.prototype.forEach.call(document.querySelectorAll("[data-a7-rv-apagar]"), function (F) {
+F.onclick = function () { var G = F.getAttribute("data-a7-rv-apagar"); if (z._op({ op: "apagar", id: G })) { var H = F.closest("tr"); if (H) H.parentNode.removeChild(H); } };
+});
+return true;
+}
+};
+var p = o.aposRebuild;
+o.aposRebuild = function (z) { this._snapAnt = this._snap; return p.call(this, z); };
+function q(z, A, B) {
+var C = a.BimBarraOpcoes; if (!z || !A || !C || !C.travar) return A;
+var D = C.travar({ x: z.x, z: z.y }, { x: A.x, z: A.y }, { shift: !!(B && B.shiftKey) });
+return D && D.travado ? { x: D.p.x, y: D.p.z } : A;
+}
+var r = { st: null, id: null, geo: null };
+function s(z, A, B, C) {
+var D = a.BimPrecisao, E = a.BimBarraOpcoes;
+if (!D || !D.geoDeLinhas || !E || !E.snapLigado || !E.snapLigado(null)) return null;
+var F = z.estado();
+if (r.st !== F || r.id !== A) {
+var G = ((F && F.anot2d && F.anot2d.itens) || []).filter(function (J) { return J && J.vista === A && (J.tipo === "linha" || J.tipo === "regiao"); });
+r = { st: F, id: A, geo: D.geoDeLinhas(G.map(function (J) {
+return J.arco ? { id: J.id, circ: { c: { x: +J.arco.cx, z: +J.arco.cy }, r: +J.arco.r, a0: J.arco.a0, a1: J.arco.a1 } }
+: { id: J.id, pts: (J.pts || []).map(function (K) { return { x: +K.x, z: +K.y }; }), fechado: J.tipo === "regiao" };
+})) };
+}
+var H = {}; D.TIPOS.forEach(function (J) { H[J] = E.snapLigado(J); });
+var I = [90]; try { I = E.precisao().inc; } catch (J) {}
+return D.snap({ x: B[0], z: B[1] }, r.geo, { tol: z._tol(A, 12), tipos: H, ref: C ? { x: C.x, z: C.y } : null, grade: 0, incs: I });
+}
+function t(z, A, B, C) {
+var D = z._f; if (!D || !D.def || !C || (D.vista && D.vista !== A)) return C;
+var E = D.def, F = z.opcoes ? z.opcoes() : {};
+if (E.k === "linha" || E.k === "regiao" || E.k === "nuvem") {
+var G = D.pts && D.pts.length && D.vista === A ? D.pts[D.pts.length - 1] : null, H = null;
+try { H = s(z, A, C, G); } catch (Q) { H = null; }
+z._snap2d = H ? { p: { x: H.p.x, y: H.p.z }, tipo: H.tipo } : null;
+var I = H ? { x: H.p.x, y: H.p.z } : { x: C[0], y: C[1] }, J = a.BimPrecisao;
+var K = !!(H && J && (J.CLASSE[H.sub || H.tipo] <= 1 || H.tipo === "paralelo" || H.tipo === "rastreamento"));
+if (G && !K && !(E.k === "linha" && /^(circulo|arco)$/.test(F.forma || ""))) I = q(G, I, B);
+return [I.x, I.y];
+}
+if (E.k === "cota" && (E.cota === "linear" || E.cota === "coordenada") && D.refs && D.refs.length === 1) {
+var L = e(), M = z.estado(), N = /^d2c-/.test(A);
+if (!L || z._acharCota(M, C, z._tol(A), A, N, null)) return C;
+var O = L.resolverRef(L.indice(M), D.refs[0], { corte: N, vista: A }); if (!O || !O.ok) return C;
+var P = q({ x: O.p[0], y: O.p[1] }, { x: C[0], y: C[1] }, B); return [P.x, P.y];
+}
+return C;
+}
+var u = o.clique2d;
+o.clique2d = function (z, A, B) { try { if (this.ativo()) B = t(this, z, A, B); } catch (C) {} return u.call(this, z, A, B); };
+var v = o.mover2d;
+o.mover2d = function (z, A, B) {
+try { B = t(this, z, A, B); } catch (D) {}
+var C = v.call(this, z, A, B);
+try { x(this, z); } catch (D) {}
+return C;
+};
+var w = o._limparPrevia;
+o._limparPrevia = function () {
+var z = w.apply(this, arguments);
+try { Array.prototype.forEach.call(document.querySelectorAll(".a7-snap2d"), function (A) { A.parentNode.removeChild(A); }); } catch (A) {}
+this._snap2d = null;
+return z;
+};
+function x(z, A) {
+var B = a.Bim2D, C = B && B._cache ? B._cache[A] : null, D = z._f; if (!C || !C.svg) return;
+var E = "http://www.w3.org/2000/svg", F = C.svg.querySelector(".a7-snap2d"), G = z._snap2d, H = a.BimPrecisao;
+if (!D || !D.def || D.def.k === "cota" || !G || !G.tipo || G.tipo === "grade") { if (F) F.parentNode.removeChild(F); return; }
+if (!F) { F = document.createElementNS(E, "g"); F.setAttribute("class", "a7-snap2d"); F.setAttribute("pointer-events", "none"); C.svg.appendChild(F); }
+var I = z._tol(A, 1), J = 14 * I;
+F.setAttribute("data-tipo", G.tipo);
+F.setAttribute("transform", "translate(" + (G.p.x - J / 2) + " " + (G.p.y - J / 2) + ") scale(" + (J / 16) + ")");
+var K = H && H.GLIFO && H.GLIFO[G.tipo] ? H.GLIFO[G.tipo] : '<circle cx="8" cy="8" r="5.5"/>';
+F.innerHTML = '<g fill="none" stroke="var(--d2-sel, #1f6fb2)" stroke-width="2">' + K + "</g>" +
+'<text x="19" y="5" font-size="11" fill="var(--d2-sel, #1f6fb2)" stroke="none">' + String((H && H.ROTULO && H.ROTULO[G.tipo]) || G.tipo).replace(/[<&]/g, "") + "</text>";
+}
+var y = o._acharCota;
+o._acharCota = function () { var z = a.BimBarraOpcoes; if (z && z.snapLigado && !z.snapLigado(null)) return null; return y.apply(this, arguments); };
+a.BimAnot2DUI = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

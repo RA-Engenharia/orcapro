@@ -1,123 +1,94 @@
-/* =====================================================================
- * bimvaoparede.js — ABERTURA NA PAREDE SEM ESQUADRIA (o vão). Motor puro.
- *
- * Por que existe (pedido 263): para abrir um vão de passagem, um passa-prato
- * ou um vão de ar-condicionado era preciso pôr uma porta e conviver com a
- * folha no desenho e na contagem.
- *
- * O vão é uma FAMÍLIA HOSPEDADA como porta e janela: quem recorta a parede,
- * acompanha quando ela anda, desconta a alvenaria e o revestimento e deixa
- * arrastar e cotar é o que já existe (js/bimedit.js, js/bimvaoarr.js). Aqui
- * ficam a definição da família e a conta dos dois cantos.
- *
- * ⚠ A família tem quatro filetes de 2 mm (os cantos do vão): sem nenhum
- * sólido o 3D desenha um cubo de marcação no lugar, e sem eles não haveria
- * onde clicar para selecionar a abertura.
- * ⚠ semQuantitativo: o vão não é peça que se compra — não vira linha de
- * orçamento; o efeito dele é a área descontada da parede.
- *
- * Teste: node tools/test-bimvaoparede.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var FAM = "ra-vao-abertura", MIN = 0.10, PEITORIL_ZERO = 0.03;
-
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function lim(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function fmt(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-
-  function familia() {
-    function P(nome, valor, grupo, desc) { var o = { nome: nome, tipoDado: "comprimento", escopo: "instancia", valor: valor, grupo: grupo }; if (desc) o.descricao = desc; return o; }
-    function cx(id, nome, x, y, dx, dy, vis) { var o = { id: id, nome: nome, forma: "caixa", x: x, y: y, z: "0", dx: dx, dy: dy, dz: "Espessura_parede", material: "", cor: "#9aa3ab" }; if (vis) o.visivel = vis; return o; }
-    return {
-      id: FAM, nome: "Abertura na parede (vão sem esquadria)", categoria: "generico", hospedagem: "parede", previa: "modelador", oculta: true, semQuantitativo: true, medidasNaPeca: true,
-      descricao: "Vão aberto na parede, sem porta nem janela. Recorta a parede e desconta a área.",
-      parametros: [P("Largura", 0.90, "Dimensões"), P("Altura", 2.10, "Dimensões"), P("Peitoril", 0, "Dimensões", "Altura do piso até a base do vão"),
-        P("Espessura_parede", 0.15, "Hospedeiro", "Vem da parede onde o vão está")],
-      tipos: [{ id: "livre", nome: "Vão livre", valores: {} }],
-      abertura: { largura: "Largura", altura: "Altura", peitoril: "Peitoril" },
-      solidos: [
-        cx("ce", "Canto esquerdo", "-Largura/2 + 0.001", "Peitoril", "0.002", "Altura"),
-        cx("cd", "Canto direito", "Largura/2 - 0.001", "Peitoril", "0.002", "Altura"),
-        cx("ct", "Canto de cima", "0", "Peitoril + Altura - 0.002", "Largura", "0.002"),
-        cx("cb", "Canto de baixo", "0", "Peitoril", "Largura", "0.002", "Peitoril > 0")
-      ],
-      quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Abertura na parede (vão sem esquadria)" }
-    };
-  }
-
-  function paredeReta(c) { return !!c && c.tipo === "parede" && !c.arco && c.comprimento > 0 && c.espessura > 0 && isFinite(c.cx) && isFinite(c.cz) && isFinite(c.rotY); }
-  function baseDe(par) { return num(par.cy, 0) - num(par.altura, 0) / 2; }
-  /* o ponto do mundo no sistema da parede: t ao longo do eixo (0 = meio), w de lado — a mesma convenção do BimEdit */
-  function local(par, p) {
-    var dx = p.x - par.cx, dz = p.z - par.cz, c = Math.cos(par.rotY), s = Math.sin(par.rotY);
-    return { t: dx * c - dz * s, w: dx * s + dz * c };
-  }
-  function ponto(par, t, w, y) {
-    var c = Math.cos(par.rotY), s = Math.sin(par.rotY);
-    return [par.cx + t * c + w * s, y, par.cz - t * s + w * c];
-  }
-  /* a parede reta que contém o ponto (planta): dentro da espessura, com a folga pedida; a do nível atual vale mais */
-  function paredeNoPonto(estado, p, o) {
-    o = o || {};
-    var tol = num(o.tol, 0.05), melhor = null, nota = Infinity;
-    ((estado && estado.caixas) || []).forEach(function (c) {
-      if (!paredeReta(c)) return;
-      var q = local(c, p); if (Math.abs(q.w) > c.espessura / 2 + tol || Math.abs(q.t) > c.comprimento / 2 + tol) return;
-      var n = Math.abs(q.w);
-      if (o.y != null && Math.abs(baseDe(c) - o.y) > 0.3) n += 100;   /* parede de outro pavimento por baixo do cursor */
-      if (n < nota) { nota = n; melhor = c; }
-    });
-    return melhor;
-  }
-  /* os dois cantos → o vão. a, b = {x, z, y?}; com y nos dois (3D) a altura sai dos cantos, sem (planta) sai da barra */
-  function medir(par, a, b, barra) {
-    if (!paredeReta(par)) return { ok: false, erro: "A abertura vai numa parede reta criada no modelador." };
-    var L = par.comprimento, H = par.altura, base = baseDe(par);
-    var ta = lim(local(par, a).t, -L / 2, L / 2), tb = lim(local(par, b).t, -L / 2, L / 2);
-    var larg = r3(Math.abs(tb - ta)), t = r3((ta + tb) / 2), pe, alt;
-    if (a.y != null && b.y != null) {
-      pe = lim(Math.min(a.y, b.y) - base, 0, H); var topo = lim(Math.max(a.y, b.y) - base, 0, H);
-      if (pe < PEITORIL_ZERO) pe = 0;   /* canto no pé da parede = vão até o piso, sem filete de 1 cm */
-      alt = topo - pe;
-    } else {
-      pe = lim(num(barra && barra.peitoril, 0), 0, H); alt = Math.min(num(barra && barra.altura, 2.10), H - pe);
-    }
-    pe = r3(pe); alt = r3(alt);
-    var r = { ok: true, t: t, largura: larg, altura: alt, peitoril: pe };
-    if (larg < MIN - 1e-9) { r.ok = false; r.erro = "Afaste os dois cantos ao menos " + fmt(MIN) + " m ao longo da parede."; }
-    else if (alt < MIN - 1e-9) { r.ok = false; r.erro = "A altura do vão ficou menor que " + fmt(MIN) + " m."; }
-    return r;
-  }
-  /* o motor da parede ignora calado o vão que se sobrepõe a outro no comprimento: aqui ele é recusado com o motivo */
-  function ocupado(vaosDaParede, t, largura) {
-    var x0 = t - largura / 2, x1 = t + largura / 2;
-    return (((vaosDaParede && vaosDaParede.aceitos) || []).some(function (v) { return v.x0 < x1 - 1e-6 && v.x1 > x0 + 1e-6; }));
-  }
-  function op(id, par, m) {
-    return { op: "familia", id: id, famId: FAM, tipoId: "livre", host: { id: par.id, t: m.t }, inst: { Largura: m.largura, Altura: m.altura, Peitoril: m.peitoril, Espessura_parede: par.espessura } };
-  }
-  /* a prévia: o retângulo no 3D (pares de pontos, nas duas faces) e o polígono na planta */
-  function contorno3d(par, m) {
-    var h = par.espessura / 2 + 0.005, base = baseDe(par), y0 = base + m.peitoril, y1 = y0 + m.altura, t0 = m.t - m.largura / 2, t1 = m.t + m.largura / 2, segs = [];
-    [h, -h].forEach(function (w) {
-      var q = [ponto(par, t0, w, y0), ponto(par, t1, w, y0), ponto(par, t1, w, y1), ponto(par, t0, w, y1)];
-      for (var i = 0; i < 4; i++) segs.push(q[i], q[(i + 1) % 4]);
-    });
-    return segs;
-  }
-  function contornoPlanta(par, m) {
-    var h = par.espessura / 2, t0 = m.t - m.largura / 2, t1 = m.t + m.largura / 2;
-    return [ponto(par, t0, -h, 0), ponto(par, t1, -h, 0), ponto(par, t1, h, 0), ponto(par, t0, h, 0)].map(function (q) { return { x: q[0], z: q[2] }; });
-  }
-
-  var BimVaoParede = {
-    FAM: FAM, MIN: MIN, familia: familia, local: local, ponto: ponto, baseDe: baseDe, paredeReta: paredeReta,
-    paredeNoPonto: paredeNoPonto, medir: medir, ocupado: ocupado, op: op, contorno3d: contorno3d, contornoPlanta: contornoPlanta
-  };
-  if (global.FamiliasRA && global.FamiliasRA.registrar) global.FamiliasRA.registrar([familia()]);
-  global.BimVaoParede = BimVaoParede;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimVaoParede;
+/*RA:c18f47369656c05c5799611df9d6bcf8:25b602a34885b923c3a9fbecbd00e84f*/
+(function (a) {
+"use strict";
+var b = "ra-vao-abertura", c = 0.10, d = 0.03;
+function e(u, v) { var w = Number(u); return isFinite(w) ? w : v; }
+function f(u) { return Math.round(u * 1000) / 1000; }
+function g(u, v, w) { return Math.max(v, Math.min(w, u)); }
+function h(u) { return (Math.round(u * 100) / 100).toFixed(2).replace(".", ","); }
+function i() {
+function u(w, x, y, z) { var A = { nome: w, tipoDado: "comprimento", escopo: "instancia", valor: x, grupo: y }; if (z) A.descricao = z; return A; }
+function v(w, x, y, z, A, B, C) { var D = { id: w, nome: x, forma: "caixa", x: y, y: z, z: "0", dx: A, dy: B, dz: "Espessura_parede", material: "", cor: "#9aa3ab" }; if (C) D.visivel = C; return D; }
+return {
+id: b, nome: "Abertura na parede (vão sem esquadria)", categoria: "generico", hospedagem: "parede", previa: "modelador", oculta: true, semQuantitativo: true, medidasNaPeca: true,
+descricao: "Vão aberto na parede, sem porta nem janela. Recorta a parede e desconta a área.",
+parametros: [u("Largura", 0.90, "Dimensões"), u("Altura", 2.10, "Dimensões"), u("Peitoril", 0, "Dimensões", "Altura do piso até a base do vão"),
+u("Espessura_parede", 0.15, "Hospedeiro", "Vem da parede onde o vão está")],
+tipos: [{ id: "livre", nome: "Vão livre", valores: {} }],
+abertura: { largura: "Largura", altura: "Altura", peitoril: "Peitoril" },
+solidos: [
+v("ce", "Canto esquerdo", "-Largura/2 + 0.001", "Peitoril", "0.002", "Altura"),
+v("cd", "Canto direito", "Largura/2 - 0.001", "Peitoril", "0.002", "Altura"),
+v("ct", "Canto de cima", "0", "Peitoril + Altura - 0.002", "Largura", "0.002"),
+v("cb", "Canto de baixo", "0", "Peitoril", "Largura", "0.002", "Peitoril > 0")
+],
+quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Abertura na parede (vão sem esquadria)" }
+};
+}
+function j(u) { return !!u && u.tipo === "parede" && !u.arco && u.comprimento > 0 && u.espessura > 0 && isFinite(u.cx) && isFinite(u.cz) && isFinite(u.rotY); }
+function k(u) { return e(u.cy, 0) - e(u.altura, 0) / 2; }
+function l(u, v) {
+var w = v.x - u.cx, x = v.z - u.cz, y = Math.cos(u.rotY), z = Math.sin(u.rotY);
+return { t: w * y - x * z, w: w * z + x * y };
+}
+function m(u, v, w, x) {
+var y = Math.cos(u.rotY), z = Math.sin(u.rotY);
+return [u.cx + v * y + w * z, x, u.cz - v * z + w * y];
+}
+function n(u, v, w) {
+w = w || {};
+var x = e(w.tol, 0.05), y = null, z = Infinity;
+((u && u.caixas) || []).forEach(function (A) {
+if (!j(A)) return;
+var B = l(A, v); if (Math.abs(B.w) > A.espessura / 2 + x || Math.abs(B.t) > A.comprimento / 2 + x) return;
+var C = Math.abs(B.w);
+if (w.y != null && Math.abs(k(A) - w.y) > 0.3) C += 100;
+if (C < z) { z = C; y = A; }
+});
+return y;
+}
+function o(u, v, w, x) {
+if (!j(u)) return { ok: false, erro: "A abertura vai numa parede reta criada no modelador." };
+var y = u.comprimento, z = u.altura, A = k(u);
+var B = g(l(u, v).t, -y / 2, y / 2), C = g(l(u, w).t, -y / 2, y / 2);
+var D = f(Math.abs(C - B)), E = f((B + C) / 2), F, G;
+if (v.y != null && w.y != null) {
+F = g(Math.min(v.y, w.y) - A, 0, z); var H = g(Math.max(v.y, w.y) - A, 0, z);
+if (F < d) F = 0;
+G = H - F;
+} else {
+F = g(e(x && x.peitoril, 0), 0, z); G = Math.min(e(x && x.altura, 2.10), z - F);
+}
+F = f(F); G = f(G);
+var I = { ok: true, t: E, largura: D, altura: G, peitoril: F };
+if (D < c - 1e-9) { I.ok = false; I.erro = "Afaste os dois cantos ao menos " + h(c) + " m ao longo da parede."; }
+else if (G < c - 1e-9) { I.ok = false; I.erro = "A altura do vão ficou menor que " + h(c) + " m."; }
+return I;
+}
+function p(u, v, w) {
+var x = v - w / 2, y = v + w / 2;
+return (((u && u.aceitos) || []).some(function (z) { return z.x0 < y - 1e-6 && z.x1 > x + 1e-6; }));
+}
+function q(u, v, w) {
+return { op: "familia", id: u, famId: b, tipoId: "livre", host: { id: v.id, t: w.t }, inst: { Largura: w.largura, Altura: w.altura, Peitoril: w.peitoril, Espessura_parede: v.espessura } };
+}
+function r(u, v) {
+var w = u.espessura / 2 + 0.005, x = k(u), y = x + v.peitoril, z = y + v.altura, A = v.t - v.largura / 2, B = v.t + v.largura / 2, C = [];
+[w, -w].forEach(function (D) {
+var E = [m(u, A, D, y), m(u, B, D, y), m(u, B, D, z), m(u, A, D, z)];
+for (var F = 0; F < 4; F++) C.push(E[F], E[(F + 1) % 4]);
+});
+return C;
+}
+function s(u, v) {
+var w = u.espessura / 2, x = v.t - v.largura / 2, y = v.t + v.largura / 2;
+return [m(u, x, -w, 0), m(u, y, -w, 0), m(u, y, w, 0), m(u, x, w, 0)].map(function (z) { return { x: z[0], z: z[2] }; });
+}
+var t = {
+FAM: b, MIN: c, familia: i, local: l, ponto: m, baseDe: k, paredeReta: j,
+paredeNoPonto: n, medir: o, ocupado: p, op: q, contorno3d: r, contornoPlanta: s
+};
+if (a.FamiliasRA && a.FamiliasRA.registrar) a.FamiliasRA.registrar([i()]);
+a.BimVaoParede = t;
+if (typeof module !== "undefined" && module.exports) module.exports = t;
 })(typeof window !== "undefined" ? window : globalThis);

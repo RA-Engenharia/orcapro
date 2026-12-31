@@ -1,228 +1,172 @@
-/* =====================================================================
- * bimrevest3d.js (BimRevest3D) — O REVESTIMENTO COM VOLUME NA CENA 3D
- * (24/12/2026, ES5; recebe o three.js de quem chama)
- *
- * O js/bimrevestcena.js diz ONDE cada revestimento vai e devolve a malha pronta;
- * aqui ela vira peça da cena do js/bim.js: material, textura, cache e a fila que
- * monta aos poucos. A malha entra no grupo do modelo com o id DA PAREDE: some, é
- * isolada, demolida e explodida junto com ela. O clique atravessa a pedra e pega
- * a parede de trás (é ela que se seleciona, mede e edita).
- *
- * ⚠ POR QUE UMA FILA. Uma parede de pedra leva de 10 a 150 ms para ser montada.
- * Um projeto com 40 delas abriria com a tela parada por vários segundos. Aqui a
- * montagem tem um tempo por vez (ORC_MS); o que não coube entra como uma chapa
- * lisa da mesma espessura e cor, e as pedras vão chegando nos quadros seguintes.
- * Quem precisa do desenho certo na hora (corte, prancha, PDF, IFC, render) chama
- * terminar() antes.
- *
- * ⚠ A GEOMETRIA FICA GUARDADA (o mesmo cache das peças metálicas do js/bim.js):
- * mexer numa porta do outro lado da casa não refaz nenhuma pedra. A chave é a
- * FORMA da região, a receita e a semente; mover a parede só muda a matriz.
- *
- * ⚠ AS LINHAS DO 2D VÃO EM `geo.rev2d`, FORA do userData: o que está no userData
- * da geometria é copiado para dentro do arquivo GLB exportado.
- *
- *   BimRevest3D.criar(api) → { montar(st, mo, addMesh, vaos, ralos), terminar(),
- *     pendentes(), linha(material, on), material(m), descobertas(malha, arestas), foto(trechos, janela, op), aoPronto }
- * Teste: node tools/test-bimrevest3d.js e tools/e2e-bim-revest.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function RV() { return dep("BimRevest", "./bimrevest.js"); }
-  function RC() { return dep("BimRevestCena", "./bimrevestcena.js"); }
-  function agora() { return typeof performance !== "undefined" ? performance.now() : Date.now(); }
-
-  var ORC_MS = 220;      /* quanto a reconstrução da cena pode gastar montando pedra de uma vez */
-  var PASSO_MS = 14;     /* quanto a fila gasta por vez, entre dois quadros */
-
-  /* api = { THREE, cache: { mapa, rodada, ligado }, textura(slug) → Promise<{ ok, tex: { cor, normal } }>, acab(nome, cor) → material liso do catálogo,
-             registrarLiso(malha), arestas(geo, linhas), sombra() → bool, sujar(), vivo(mo) → bool, aoTirar(malha), aoTrocar(mo), agendar(fn) } */
-  function criar(api) {
-    var T = api.THREE, mats = {}, fila = [], relogio = null, capas = { mo: null, id: {} }, ctl = { aoPronto: null };
-
-    /* ------------------------------------------------ materiais */
-    function vestir(mt, ent) {
-      var t = ent && ent.tex; if (!t || !t.cor) return;
-      var g = mt.userData._linha && mt.userData._linha.rev;   /* linha oculta ligada: guarda para quando ela sair */
-      if (g) { g.map = t.cor; g.nm = t.normal || null; mt.userData._linha.c.setRGB(1, 1, 1); }
-      else { mt.map = t.cor; mt.normalMap = t.normal || null; mt.color.setRGB(1, 1, 1); }
-      if (t.normal) mt.normalScale.set(mt.userData.ns, mt.userData.ns);
-      mt.userData.corLin = new T.Color(1, 1, 1); mt.needsUpdate = true; if (api.sujar) api.sujar();
-    }
-    /* um material por (foto, rugosidade, relevo): a cor de cada peça vai por vértice. ⚠ Até a foto chegar a cor do material é a média dela: a cor do vértice já vem
-       dividida por essa média, e sem isto a parede nascia clara demais e "escurecia" sozinha um segundo depois */
-    function material(m) {
-      var k = [m.slug, m.rug, m.met, m.ns, m.dupla ? 1 : 0].join("|") + (m.foto ? "|foto" : ""), mt = mats[k]; if (mt) return mt;   /* o da foto é separado: a linha oculta do 3D tira a cor dos materiais da cena */
-      var md = m.slug ? RV().mediaLin(m.slug) : [1, 1, 1];
-      mt = mats[k] = new T.MeshStandardMaterial({ vertexColors: true, roughness: m.rug, metalness: m.met, side: m.dupla ? T.DoubleSide : T.FrontSide });
-      mt.color.setRGB(md[0], md[1], md[2]);
-      mt.name = "revest:" + (m.slug || "cor"); mt.userData.rev = true; mt.userData.ns = m.ns; mt.userData.corLin = mt.color.clone();
-      if (m.slug && api.textura) { try { api.textura(m.slug).then(function (ent) { vestir(mt, ent); }, function () { /* sem a foto fica a cor */ }); } catch (e) { /* idem */ } }
-      return mt;
-    }
-    /* a chapa lisa que segura o lugar enquanto a pedra não fica pronta */
-    function matChapa(cor) {
-      var k = "chapa|" + cor, mt = mats[k]; if (mt) return mt;
-      var c = RV().lin(cor); mt = mats[k] = new T.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: T.DoubleSide }); mt.color.setRGB(c[0], c[1], c[2]);
-      mt.name = "revest:chapa"; mt.userData.rev = true; mt.userData.corLin = mt.color.clone(); return mt;
-    }
-    /* linha oculta: face branca, sem foto e sem a cor das pedras (js/bim.js estLinhaFaces guarda o resto do material) */
-    function linha(mt, on) {
-      var L = mt.userData._linha; if (!mt.userData.rev || !L) return;
-      if (on) { L.rev = { vc: mt.vertexColors, map: mt.map, nm: mt.normalMap }; mt.vertexColors = false; mt.map = null; mt.normalMap = null; }
-      else if (L.rev) { mt.vertexColors = L.rev.vc; mt.map = L.rev.map; mt.normalMap = L.rev.nm; }
-    }
-
-    /* ------------------------------------------------ geometria */
-    function geometria(p) {
-      var g = new T.BufferGeometry();
-      g.setAttribute("position", new T.BufferAttribute(p.pos, 3)); g.setAttribute("normal", new T.BufferAttribute(p.nor, 3));
-      g.setAttribute("uv", new T.BufferAttribute(p.uv, 2)); g.setAttribute("color", new T.BufferAttribute(p.cor, 3)); g.setIndex(new T.BufferAttribute(p.idx, 1));
-      g.userData.metGeo = true;   /* quem reconstrói a cena não a descarta: volta do cache */
-      return g;
-    }
-    function construir(q, op) {
-      var C = RC(), s = C.montar(q, op); if (!s || !s.malhas.length) return null;
-      return s.malhas.map(function (p, i) {
-        var g = geometria(p);
-        g.rev = { papel: p.papel, slug: p.slug, rug: p.rug, met: p.met, ns: p.ns, dupla: p.dupla, esp: s.esp, tipo: s.tipo, w: p.w };
-        /* as linhas vão só na 1ª malha do trecho (a junta e a pedra são duas): senão cada traço sairia dobrado */
-        g.rev2d = i ? null : { planta: s.planta, vista: s.vista, borda: s.borda, pecas: s.pecasLinhas, corpo: s.corpo || null };
-        if (api.arestas) api.arestas(g, i ? new Float32Array(0) : s.borda);
-        return g;
-      });
-    }
-
-    /* ------------------------------------------------ na cena */
-    function lugar(m, q) { m.position.set(q.M.x, q.M.y, q.M.z); m.rotation.order = "YXZ"; m.rotation.set(q.M.rx || 0, q.M.ry || 0, 0); m.updateMatrix(); m.updateMatrixWorld(true); }
-    function semRaio() { /* o clique é da parede */ }
-    function marcar(m, q, papel, esp) {
-      m.userData.revest = { peca: q.id, face: q.face, camada: q.camada, material: q.material, item: q.liso ? "" : (q.rev && q.rev.item) || "", papel: papel, esp: esp, ambiente: q.ambiente || null };
-      m.userData.foraDoMesclado = 1; m.raycast = semRaio;
-      var s = !!(api.sombra && api.sombra()); m.receiveShadow = s; m.castShadow = s && papel !== "fundo" && !q.liso;
-    }
-    function por(q, geos, addMesh, mo) {
-      var out = [];
-      geos.forEach(function (g) {
-        var r = g.rev, mt = q.liso ? api.acab(q.material) : material(r), m = new T.Mesh(g, mt);
-        lugar(m, q); marcar(m, q, r.papel, r.esp); if (q.liso) m.renderOrder = 2;
-        addMesh(m, q.ambiente ? "rev:" + q.id : q.id, "IFCCOVERING", mt); out.push(m);
-        if (q.liso && api.registrarLiso) api.registrarLiso(m);
-      });
-      return out;
-    }
-    function chapa(q, addMesh) {
-      var C = RC(), it = q.rev && RV().porId(q.rev.item), r = RV().receita(q.rev), p = {}, k; for (k in q) p[k] = q[k];
-      p.rev = { tipo: "pele", esp: r.esp }; var s = null; try { s = C.montar(p, { teto: 3000 }); } catch (e) { s = null; } if (!s || !s.malhas.length) return [];
-      return s.malhas.map(function (d, i) {
-        var g = geometria(d); g.userData.metGeo = false; g.rev = { papel: "chapa", slug: "", rug: 0.9, met: 0, ns: 1, dupla: true, esp: r.esp, tipo: "pele", w: d.w }; g.rev2d = i ? null : { planta: s.planta, vista: s.vista, borda: s.borda, pecas: s.pecasLinhas, corpo: null };
-        if (api.arestas) api.arestas(g, i ? new Float32Array(0) : s.borda);
-        var m = new T.Mesh(g, matChapa(it ? RV().corMedia(it) : "#9a948a")); lugar(m, q); marcar(m, q, "chapa", r.esp);
-        addMesh(m, q.ambiente ? "rev:" + q.id : q.id, "IFCCOVERING", m.material); return m;
-      });
-    }
-
-    /* todos os revestimentos do modelo. Devolve quantos trechos entraram */
-    function montar(st, mo, addMesh, vaos, ralos) {
-      parar(); fila = []; capas = { mo: mo, id: {} };
-      var C = RC(), R = RV(), L; if (!C || !R || !st) return 0;
-      try { L = C.trechos(st, vaos || {}, { ralos: ralos || [] }); } catch (e) { try { console.warn("[revestimento]", e); } catch (_) { /* sem console */ } return 0; }
-      if (!L.length) return 0;
-      var n = 0; L.forEach(function (q) { if (!q.liso) n++; });
-      var op = { teto: C.teto(n) }, t0 = agora();
-      L.forEach(function (q) {
-        if (!q.liso && !q.ambiente) (capas.id[q.id] || (capas.id[q.id] = [])).push(q);
-        var k = "rev:" + q.id + ":" + q.face + ":" + q.camada + ":" + q.n, ch = C.chave(q, op), e = api.cache.mapa[k];
-        if (e && e.chave === ch && api.cache.ligado !== false) { e.usado = api.cache.rodada; por(q, e.geos, addMesh, mo); return; }
-        if (q.liso || agora() - t0 < ORC_MS) { e = guardar(k, ch, q, op); if (e) por(q, e.geos, addMesh, mo); return; }
-        fila.push({ q: q, k: k, ch: ch, op: op, mo: mo, addMesh: addMesh, chapas: chapa(q, addMesh) });
-      });
-      if (fila.length) agendar();
-      return L.length;
-    }
-    function guardar(k, ch, q, op) {
-      var g = null; try { g = construir(q, op); } catch (e) { try { console.warn("[revestimento]", q.id, q.face, e); } catch (_) { /* sem console */ } }
-      var v = api.cache.mapa[k]; if (v) v.geos.forEach(function (x) { x.dispose(); });
-      if (!g) { delete api.cache.mapa[k]; return null; }
-      return (api.cache.mapa[k] = { chave: ch, geos: g, usado: api.cache.rodada });
-    }
-    /* a próxima da fila: a chapa sai e as pedras entram no mesmo lugar */
-    function uma() {
-      var x = fila.shift(); if (!x) return;
-      if (api.vivo && !api.vivo(x.mo)) { fila = []; return; }   /* a cena já é outra */
-      var vis = !x.chapas.length || x.chapas[0].visible, fs = x.chapas.length ? x.chapas[0].userData._fase : null, e = guardar(x.k, x.ch, x.q, x.op); if (!e) return;
-      e.usado = api.cache.rodada - 1;   /* nasceu entre duas reconstruções: a próxima a marca ou a varre */
-      x.chapas.forEach(function (m) { if (m.parent) m.parent.remove(m); if (x.mo.nTri) x.mo.nTri -= m.geometry.index.count / 3; if (api.aoTirar) api.aoTirar(m); m.geometry.dispose(); });
-      por(x.q, e.geos, x.addMesh, x.mo).forEach(function (m) { m.visible = vis; if (fs) m.userData._fase = fs; });
-      x.mo._revTrocou = true;
-    }
-    function fim(mo) { if (mo && mo._revTrocou) { mo._revTrocou = false; if (api.aoTrocar) api.aoTrocar(mo); } if (api.sujar) api.sujar(); if (ctl.aoPronto) { try { ctl.aoPronto(); } catch (e) { /* a tela de quem ouve */ } } }
-    function passo() {
-      relogio = null; var t0 = agora(), mo = fila.length ? fila[0].mo : null; if (!mo) return;
-      do uma(); while (fila.length && agora() - t0 < PASSO_MS);
-      if (fila.length) { if (api.sujar) api.sujar(); agendar(); } else fim(mo);
-    }
-    function agendar() { if (relogio == null) relogio = (api.agendar || function (f) { return setTimeout(f, 16); })(passo); }
-    function parar() { if (relogio != null) { try { (api.desagendar || clearTimeout)(relogio); } catch (e) { /* já rodou */ } relogio = null; } }
-    /* monta já tudo o que falta: o desenho técnico e as exportações nunca saem com a chapa no lugar da pedra */
-    function terminar() { if (!fila.length) return 0; parar(); var mo = fila[0].mo, n = 0; while (fila.length) { uma(); n++; } fim(mo); return n; }
-
-    /* as arestas da parede sem o pedaço que a pedra dela tapa (o desenho técnico): a capa só é calculada na 1ª vista que pergunta */
-    function descobertas(m, A) {
-      var L = m.parent && capas.mo && m.parent === capas.mo.grupo ? capas.id[m.userData.expressID] : null; if (!L || !A.length) return A;
-      if (!L.prontas) L.prontas = L.map(function (q) { try { return RC().capa(q); } catch (e) { return null; } }).filter(Boolean);
-      return L.prontas.length ? RC().descobertas(A, m.matrixWorld.elements, L.prontas) : A;
-    }
-
-    /* A FOTO DE FRENTE da face, para a aba de delimitar (js/bimdelimitaui.js): as mesmas pedras da cena, com textura e relevo, sem perspectiva e com o fundo
-       transparente. L = trechos no plano da própria face ; J = [x0, y0, x1, y1] em metros desse plano ; op = { px: pixels por metro, max: o maior lado, teto }
-       → Promise<{ url, w, h, ms } | null> (quem pede solta a url).
-       ⚠ Renderer próprio, solto na hora: pegar emprestado o do 3D piscava a vista, e renderer esquecido derruba o 3D quando o navegador chega ao teto de contextos. */
-    function foto(L, J, op) {
-      var C = RC(), larg = J[2] - J[0], alt = J[3] - J[1], t0 = agora(); op = op || {}; if (!L || !L.length || !(larg > 0) || !(alt > 0) || typeof document === "undefined") return Promise.resolve(null);
-      var px = Math.min(op.px || 400, (op.max || 2600) / Math.max(larg, alt)), W = Math.max(2, Math.round(larg * px)), H = Math.max(2, Math.round(alt * px)), sc = new T.Scene(), geos = [], espera = [], feitos = {};
-      function nada() { return null; }
-      L.forEach(function (q) {
-        var p = {}, k, s = null; for (k in q) p[k] = q[k]; p.arco = null;   /* a face curva aparece aberta, na medida dela */
-        try { s = C.montar(p, { teto: op.teto || 90000 }); } catch (e) { s = null; } if (!s) return;
-        s.malhas.forEach(function (d) {
-          var g = geometria(d), mt = q.liso ? api.acab(q.material) : material({ slug: d.slug, rug: d.rug, met: d.met, ns: d.ns, dupla: d.dupla, foto: 1 }), m = new T.Mesh(g, mt), sl = q.liso ? (mt.userData.tex && mt.userData.tex.slug) : d.slug;
-          geos.push(g); m.castShadow = !q.liso && d.papel !== "fundo"; sc.add(m); if (q.liso && api.registrarLiso) { try { api.registrarLiso(m); } catch (e2) { /* fica a cor */ } } m.receiveShadow = true;
-          if (sl && !feitos[sl] && api.textura) { feitos[sl] = 1; espera.push(api.textura(sl).then(nada, nada)); }
-        });
-      });
-      if (!geos.length) return Promise.resolve(null);
-      return Promise.all(espera).then(function () {
-        var cv = document.createElement("canvas"), rd = new T.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true }), cam = new T.OrthographicCamera(J[0], J[2], J[3], J[1], -3, 3), R = Math.max(larg, alt) / 2 + 0.2;
-        function soltar() { geos.forEach(function (g) { g.dispose(); }); sc.children.slice().forEach(function (o) { sc.remove(o); }); rd.dispose(); try { rd.forceContextLoss(); } catch (e) { /* já perdido */ } }
-        try {
-          rd.setPixelRatio(1); rd.setSize(W, H, false); rd.setClearColor(0x000000, 0); rd.outputEncoding = T.sRGBEncoding; rd.toneMapping = T.NoToneMapping;
-          sc.add(new T.HemisphereLight(0xffffff, 0xa9a9a9, 0.62)); var sol = new T.DirectionalLight(0xffffff, 0.62), cx = (J[0] + J[2]) / 2, cy = (J[1] + J[3]) / 2;
-          sol.position.set(cx - 0.55 * R, cy + 0.85 * R, 1.35 * R); sol.target.position.set(cx, cy, 0); sc.add(sol); sc.add(sol.target);
-          if (Math.max(larg, alt) < 16) {   /* a sombra é o que faz a pedra e a ripa saltarem; num muro de 40 m o mapa de sombra não teria resolução para ela */
-            rd.shadowMap.enabled = true; rd.shadowMap.type = T.PCFSoftShadowMap; sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); sol.shadow.bias = -0.0008; sol.shadow.normalBias = 0.004;
-            var o = sol.shadow.camera; o.left = -1.5 * R; o.right = 1.5 * R; o.top = 1.5 * R; o.bottom = -1.5 * R; o.near = 0.01; o.far = 6 * R; o.updateProjectionMatrix();
-          }
-          rd.render(sc, cam);
-        } catch (e) { soltar(); try { console.warn("[revestimento] foto", e); } catch (_) { /* sem console */ } return null; }
-        return new Promise(function (ok) {
-          function fim(b) { soltar(); ok(b ? { url: URL.createObjectURL(b), w: W, h: H, ms: Math.round(agora() - t0) } : null); }
-          try { cv.toBlob(fim, "image/webp", 0.92); } catch (e) { fim(null); }
-        });
-      });
-    }
-
-    ctl.foto = foto; ctl.descobertas = descobertas; ctl.montar = montar; ctl.terminar = terminar; ctl.pendentes = function () { return fila.length; }; ctl.linha = linha; ctl.material = material; ctl.mats = mats;
-    return ctl;
-  }
-
-  var BimRevest3D = { criar: criar, ORC_MS: ORC_MS };
-  if (typeof module !== "undefined" && module.exports) module.exports = BimRevest3D;
-  global.BimRevest3D = BimRevest3D;
+/*RA:81c4904f3037b3e15dd30bb19812eb5d:01f8f57473fda72a82f231595de488e5*/
+(function (a) {
+"use strict";
+function b(j, k) {
+if (a[j]) return a[j];
+if (typeof require === "function") { try { return require(k); } catch (l) { } }
+return null;
+}
+function c() { return b("BimRevest", "./bimrevest.js"); }
+function d() { return b("BimRevestCena", "./bimrevestcena.js"); }
+function e() { return typeof performance !== "undefined" ? performance.now() : Date.now(); }
+var f = 220;
+var g = 14;
+function h(j) {
+var k = j.THREE, l = {}, m = [], n = null, o = { mo: null, id: {} }, p = { aoPronto: null };
+function q(L, M) {
+var N = M && M.tex; if (!N || !N.cor) return;
+var O = L.userData._linha && L.userData._linha.rev;
+if (O) { O.map = N.cor; O.nm = N.normal || null; L.userData._linha.c.setRGB(1, 1, 1); }
+else { L.map = N.cor; L.normalMap = N.normal || null; L.color.setRGB(1, 1, 1); }
+if (N.normal) L.normalScale.set(L.userData.ns, L.userData.ns);
+L.userData.corLin = new k.Color(1, 1, 1); L.needsUpdate = true; if (j.sujar) j.sujar();
+}
+function r(L) {
+var M = [L.slug, L.rug, L.met, L.ns, L.dupla ? 1 : 0].join("|") + (L.foto ? "|foto" : ""), N = l[M]; if (N) return N;
+var O = L.slug ? c().mediaLin(L.slug) : [1, 1, 1];
+N = l[M] = new k.MeshStandardMaterial({ vertexColors: true, roughness: L.rug, metalness: L.met, side: L.dupla ? k.DoubleSide : k.FrontSide });
+N.color.setRGB(O[0], O[1], O[2]);
+N.name = "revest:" + (L.slug || "cor"); N.userData.rev = true; N.userData.ns = L.ns; N.userData.corLin = N.color.clone();
+if (L.slug && j.textura) { try { j.textura(L.slug).then(function (P) { q(N, P); }, function () { }); } catch (P) { } }
+return N;
+}
+function s(L) {
+var M = "chapa|" + L, N = l[M]; if (N) return N;
+var O = c().lin(L); N = l[M] = new k.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: k.DoubleSide }); N.color.setRGB(O[0], O[1], O[2]);
+N.name = "revest:chapa"; N.userData.rev = true; N.userData.corLin = N.color.clone(); return N;
+}
+function t(L, M) {
+var N = L.userData._linha; if (!L.userData.rev || !N) return;
+if (M) { N.rev = { vc: L.vertexColors, map: L.map, nm: L.normalMap }; L.vertexColors = false; L.map = null; L.normalMap = null; }
+else if (N.rev) { L.vertexColors = N.rev.vc; L.map = N.rev.map; L.normalMap = N.rev.nm; }
+}
+function u(L) {
+var M = new k.BufferGeometry();
+M.setAttribute("position", new k.BufferAttribute(L.pos, 3)); M.setAttribute("normal", new k.BufferAttribute(L.nor, 3));
+M.setAttribute("uv", new k.BufferAttribute(L.uv, 2)); M.setAttribute("color", new k.BufferAttribute(L.cor, 3)); M.setIndex(new k.BufferAttribute(L.idx, 1));
+M.userData.metGeo = true;
+return M;
+}
+function v(L, M) {
+var N = d(), O = N.montar(L, M); if (!O || !O.malhas.length) return null;
+return O.malhas.map(function (P, Q) {
+var R = u(P);
+R.rev = { papel: P.papel, slug: P.slug, rug: P.rug, met: P.met, ns: P.ns, dupla: P.dupla, esp: O.esp, tipo: O.tipo, w: P.w };
+R.rev2d = Q ? null : { planta: O.planta, vista: O.vista, borda: O.borda, pecas: O.pecasLinhas, corpo: O.corpo || null };
+if (j.arestas) j.arestas(R, Q ? new Float32Array(0) : O.borda);
+return R;
+});
+}
+function w(L, M) { L.position.set(M.M.x, M.M.y, M.M.z); L.rotation.order = "YXZ"; L.rotation.set(M.M.rx || 0, M.M.ry || 0, 0); L.updateMatrix(); L.updateMatrixWorld(true); }
+function x() { }
+function y(L, M, N, O) {
+L.userData.revest = { peca: M.id, face: M.face, camada: M.camada, material: M.material, item: M.liso ? "" : (M.rev && M.rev.item) || "", papel: N, esp: O, ambiente: M.ambiente || null };
+L.userData.foraDoMesclado = 1; L.raycast = x;
+var P = !!(j.sombra && j.sombra()); L.receiveShadow = P; L.castShadow = P && N !== "fundo" && !M.liso;
+}
+function z(L, M, N, O) {
+var P = [];
+M.forEach(function (Q) {
+var R = Q.rev, S = L.liso ? j.acab(L.material) : r(R), T = new k.Mesh(Q, S);
+w(T, L); y(T, L, R.papel, R.esp); if (L.liso) T.renderOrder = 2;
+N(T, L.ambiente ? "rev:" + L.id : L.id, "IFCCOVERING", S); P.push(T);
+if (L.liso && j.registrarLiso) j.registrarLiso(T);
+});
+return P;
+}
+function A(L, M) {
+var N = d(), O = L.rev && c().porId(L.rev.item), P = c().receita(L.rev), Q = {}, R; for (R in L) Q[R] = L[R];
+Q.rev = { tipo: "pele", esp: P.esp }; var S = null; try { S = N.montar(Q, { teto: 3000 }); } catch (T) { S = null; } if (!S || !S.malhas.length) return [];
+return S.malhas.map(function (T, U) {
+var V = u(T); V.userData.metGeo = false; V.rev = { papel: "chapa", slug: "", rug: 0.9, met: 0, ns: 1, dupla: true, esp: P.esp, tipo: "pele", w: T.w }; V.rev2d = U ? null : { planta: S.planta, vista: S.vista, borda: S.borda, pecas: S.pecasLinhas, corpo: null };
+if (j.arestas) j.arestas(V, U ? new Float32Array(0) : S.borda);
+var W = new k.Mesh(V, s(O ? c().corMedia(O) : "#9a948a")); w(W, L); y(W, L, "chapa", P.esp);
+M(W, L.ambiente ? "rev:" + L.id : L.id, "IFCCOVERING", W.material); return W;
+});
+}
+function B(L, M, N, O, P) {
+H(); m = []; o = { mo: M, id: {} };
+var Q = d(), R = c(), S; if (!Q || !R || !L) return 0;
+try { S = Q.trechos(L, O || {}, { ralos: P || [] }); } catch (W) { try { console.warn("[revestimento]", W); } catch (X) { } return 0; }
+if (!S.length) return 0;
+var T = 0; S.forEach(function (W) { if (!W.liso) T++; });
+var U = { teto: Q.teto(T) }, V = e();
+S.forEach(function (W) {
+if (!W.liso && !W.ambiente) (o.id[W.id] || (o.id[W.id] = [])).push(W);
+var X = "rev:" + W.id + ":" + W.face + ":" + W.camada + ":" + W.n, Y = Q.chave(W, U), Z = j.cache.mapa[X];
+if (Z && Z.chave === Y && j.cache.ligado !== false) { Z.usado = j.cache.rodada; z(W, Z.geos, N, M); return; }
+if (W.liso || e() - V < f) { Z = C(X, Y, W, U); if (Z) z(W, Z.geos, N, M); return; }
+m.push({ q: W, k: X, ch: Y, op: U, mo: M, addMesh: N, chapas: A(W, N) });
+});
+if (m.length) G();
+return S.length;
+}
+function C(L, M, N, O) {
+var P = null; try { P = v(N, O); } catch (R) { try { console.warn("[revestimento]", N.id, N.face, R); } catch (S) { } }
+var Q = j.cache.mapa[L]; if (Q) Q.geos.forEach(function (R) { R.dispose(); });
+if (!P) { delete j.cache.mapa[L]; return null; }
+return (j.cache.mapa[L] = { chave: M, geos: P, usado: j.cache.rodada });
+}
+function D() {
+var L = m.shift(); if (!L) return;
+if (j.vivo && !j.vivo(L.mo)) { m = []; return; }
+var M = !L.chapas.length || L.chapas[0].visible, N = L.chapas.length ? L.chapas[0].userData._fase : null, O = C(L.k, L.ch, L.q, L.op); if (!O) return;
+O.usado = j.cache.rodada - 1;
+L.chapas.forEach(function (P) { if (P.parent) P.parent.remove(P); if (L.mo.nTri) L.mo.nTri -= P.geometry.index.count / 3; if (j.aoTirar) j.aoTirar(P); P.geometry.dispose(); });
+z(L.q, O.geos, L.addMesh, L.mo).forEach(function (P) { P.visible = M; if (N) P.userData._fase = N; });
+L.mo._revTrocou = true;
+}
+function E(L) { if (L && L._revTrocou) { L._revTrocou = false; if (j.aoTrocar) j.aoTrocar(L); } if (j.sujar) j.sujar(); if (p.aoPronto) { try { p.aoPronto(); } catch (M) { } } }
+function F() {
+n = null; var L = e(), M = m.length ? m[0].mo : null; if (!M) return;
+do D(); while (m.length && e() - L < g);
+if (m.length) { if (j.sujar) j.sujar(); G(); } else E(M);
+}
+function G() { if (n == null) n = (j.agendar || function (L) { return setTimeout(L, 16); })(F); }
+function H() { if (n != null) { try { (j.desagendar || clearTimeout)(n); } catch (L) { } n = null; } }
+function I() { if (!m.length) return 0; H(); var L = m[0].mo, M = 0; while (m.length) { D(); M++; } E(L); return M; }
+function J(L, M) {
+var N = L.parent && o.mo && L.parent === o.mo.grupo ? o.id[L.userData.expressID] : null; if (!N || !M.length) return M;
+if (!N.prontas) N.prontas = N.map(function (O) { try { return d().capa(O); } catch (P) { return null; } }).filter(Boolean);
+return N.prontas.length ? d().descobertas(M, L.matrixWorld.elements, N.prontas) : M;
+}
+function K(L, M, N) {
+var O = d(), P = M[2] - M[0], Q = M[3] - M[1], R = e(); N = N || {}; if (!L || !L.length || !(P > 0) || !(Q > 0) || typeof document === "undefined") return Promise.resolve(null);
+var S = Math.min(N.px || 400, (N.max || 2600) / Math.max(P, Q)), T = Math.max(2, Math.round(P * S)), U = Math.max(2, Math.round(Q * S)), V = new k.Scene(), W = [], X = [], Y = {};
+function Z() { return null; }
+L.forEach(function (_) {
+var $ = {}, aa, ba = null; for (aa in _) $[aa] = _[aa]; $.arco = null;
+try { ba = O.montar($, { teto: N.teto || 90000 }); } catch (ca) { ba = null; } if (!ba) return;
+ba.malhas.forEach(function (ca) {
+var da = u(ca), ea = _.liso ? j.acab(_.material) : r({ slug: ca.slug, rug: ca.rug, met: ca.met, ns: ca.ns, dupla: ca.dupla, foto: 1 }), fa = new k.Mesh(da, ea), ga = _.liso ? (ea.userData.tex && ea.userData.tex.slug) : ca.slug;
+W.push(da); fa.castShadow = !_.liso && ca.papel !== "fundo"; V.add(fa); if (_.liso && j.registrarLiso) { try { j.registrarLiso(fa); } catch (ha) { } } fa.receiveShadow = true;
+if (ga && !Y[ga] && j.textura) { Y[ga] = 1; X.push(j.textura(ga).then(Z, Z)); }
+});
+});
+if (!W.length) return Promise.resolve(null);
+return Promise.all(X).then(function () {
+var _ = document.createElement("canvas"), $ = new k.WebGLRenderer({ canvas: _, antialias: true, alpha: true, preserveDrawingBuffer: true }), aa = new k.OrthographicCamera(M[0], M[2], M[3], M[1], -3, 3), ba = Math.max(P, Q) / 2 + 0.2;
+function ca() { W.forEach(function (ha) { ha.dispose(); }); V.children.slice().forEach(function (ha) { V.remove(ha); }); $.dispose(); try { $.forceContextLoss(); } catch (ha) { } }
+try {
+$.setPixelRatio(1); $.setSize(T, U, false); $.setClearColor(0x000000, 0); $.outputEncoding = k.sRGBEncoding; $.toneMapping = k.NoToneMapping;
+V.add(new k.HemisphereLight(0xffffff, 0xa9a9a9, 0.62)); var da = new k.DirectionalLight(0xffffff, 0.62), ea = (M[0] + M[2]) / 2, fa = (M[1] + M[3]) / 2;
+da.position.set(ea - 0.55 * ba, fa + 0.85 * ba, 1.35 * ba); da.target.position.set(ea, fa, 0); V.add(da); V.add(da.target);
+if (Math.max(P, Q) < 16) {
+$.shadowMap.enabled = true; $.shadowMap.type = k.PCFSoftShadowMap; da.castShadow = true; da.shadow.mapSize.set(2048, 2048); da.shadow.bias = -0.0008; da.shadow.normalBias = 0.004;
+var ga = da.shadow.camera; ga.left = -1.5 * ba; ga.right = 1.5 * ba; ga.top = 1.5 * ba; ga.bottom = -1.5 * ba; ga.near = 0.01; ga.far = 6 * ba; ga.updateProjectionMatrix();
+}
+$.render(V, aa);
+} catch (ha) { ca(); try { console.warn("[revestimento] foto", ha); } catch (ia) { } return null; }
+return new Promise(function (ha) {
+function ia(ja) { ca(); ha(ja ? { url: URL.createObjectURL(ja), w: T, h: U, ms: Math.round(e() - R) } : null); }
+try { _.toBlob(ia, "image/webp", 0.92); } catch (ja) { ia(null); }
+});
+});
+}
+p.foto = K; p.descobertas = J; p.montar = B; p.terminar = I; p.pendentes = function () { return m.length; }; p.linha = t; p.material = r; p.mats = l;
+return p;
+}
+var i = { criar: h, ORC_MS: f };
+if (typeof module !== "undefined" && module.exports) module.exports = i;
+a.BimRevest3D = i;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

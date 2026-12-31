@@ -1,175 +1,143 @@
-/* =====================================================================
- * bimunidades.js — UNIDADES DO PROJETO (Gerenciar): comprimento em m, cm ou
- * mm e área em m², cm² ou mm², com casas decimais. Vale nas Propriedades e
- * nas cotas novas.
- *
- * ⚠ É SÓ EXIBIÇÃO E DIGITAÇÃO. O que é gravado, calculado e orçado continua
- * em metro e metro quadrado: o campo mostra "250" em cm e a operação gravada
- * é 2,5. Quem digita volta a metro AQUI (ler), nunca no motor. No padrão
- * (m e m² com 2 casas) este módulo não toca em nada.
- *
- * A escolha é uma operação do projeto ({op:"unidades"}): viaja com ele, volta
- * ao reabrir e um Ctrl+Z desfaz.
- *
- * Teste: node tools/test-bimunidades.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var SUB = "unidades", CMD = "unidades-projeto";
-  var BASE = { comprimento: "m", area: "m²" };
-  var FATOR = { comprimento: { m: 1, cm: 100, mm: 1000 }, area: { "m²": 1, "cm²": 10000, "mm²": 1000000 } };
-  /* casas que cada unidade aceita: a cota em cm mostra no máximo 1 e em mm nenhuma */
-  var CASAS = { m: 3, cm: 1, mm: 0, "m²": 3, "cm²": 1, "mm²": 0 };
-  var COMPRIDAS = { linear: 1, alinhada: 1, radial: 1, diametro: 1, arco: 1 };
-
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function padrao() { return { comprimento: { un: "m", casas: 2 }, area: { un: "m²", casas: 2 } }; }
-  function normUm(v, dado) {
-    var p = padrao()[dado];
-    if (!v || !FATOR[dado][v.un]) return p;
-    var c = Math.round(num(v.casas, p.casas));
-    return { un: v.un, casas: Math.max(0, Math.min(CASAS[v.un], c)) };
-  }
-  function normalizar(v) { return { comprimento: normUm(v && v.comprimento, "comprimento"), area: normUm(v && v.area, "area") }; }
-  /* ao trocar de unidade as casas voltam ao usual dela */
-  function comUnidade(cfg, dado, un) { var r = normalizar(cfg); if (FATOR[dado][un]) r[dado] = { un: un, casas: un === BASE[dado] ? 2 : 0 }; return r; }
-
-  var atual = padrao();
-  function usar(estado) { atual = normalizar(estado && estado.unidades); return atual; }
-
-  /* a definição de parâmetro é de comprimento ou área NESTA escolha? (no padrão: não) */
-  function dadoDe(def) {
-    var d = def && def.dado; if (d !== "comprimento" && d !== "area") return null;
-    if (def.un && def.un !== BASE[d]) return null;
-    var c = atual[d]; if (c.un === BASE[d] && c.casas === 2) return null;
-    return d;
-  }
-  function br(v, casas, milhar) {
-    var s = (Math.round(v * Math.pow(10, casas)) / Math.pow(10, casas)).toFixed(casas), neg = s.charAt(0) === "-";
-    if (neg) s = s.slice(1);
-    var p = s.split("."), i = milhar ? p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") : p[0];
-    if (neg && !/[1-9]/.test(p[0] + (p[1] || ""))) neg = false;
-    return (neg ? "-" : "") + i + (p[1] ? "," + p[1] : "");
-  }
-  /* em metro o milímetro continua visível quando conta (espelho de 0,175 m), como sempre foi */
-  function casasDe(d, v) {
-    var c = atual[d];
-    if (c.un === "m" && c.casas === 2 && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return 3;
-    return c.casas;
-  }
-  function valido(v) { return v !== null && v !== "" && isFinite(Number(v)); }
-  function formatar(v, def) {
-    var d = dadoDe(def); if (!d || !valido(v)) return null;
-    return br(Number(v) * FATOR[d][atual[d].un], casasDe(d, Number(v)), true) + " " + atual[d].un;
-  }
-  /* o número dentro do campo. ⚠ sem separador de milhar: na leitura um ponto sozinho é decimal, e "2.500" mm voltaria 2,5 mm.
-     ⚠ nunca arredonda o que já está gravado só de mostrar: o campo só grava se o texto mudar */
-  function campo(v, def) {
-    var d = dadoDe(def); if (!d || !valido(v)) return null;
-    return br(Number(v) * FATOR[d][atual[d].un], casasDe(d, Number(v)), false);
-  }
-  function un(def) { var d = dadoDe(def); return d ? atual[d].un : null; }
-  /* o que foi digitado → metro (ou m²). null = não é comigo (segue a leitura de sempre) */
-  function ler(bruto, def) {
-    var d = dadoDe(def); if (!d) return null;
-    var s = String(bruto == null ? "" : bruto).trim().replace(/\s+/g, " ");
-    if (!s) return { ok: false, erro: "Digite um valor." };
-    var m = /^(-?[\d.,]+)\s*(mm²|cm²|m²|mm2|cm2|m2|mm|cm|m)?$/i.exec(s);
-    if (!m) return { ok: false, erro: "Número inválido: \"" + s + "\"." };
-    var n = m[1];
-    if (n.indexOf(",") >= 0) n = n.replace(/\./g, "").replace(",", ".");
-    else if ((n.match(/\./g) || []).length > 1) n = n.replace(/\./g, "");
-    var v = parseFloat(n);
-    if (!isFinite(v)) return { ok: false, erro: "Número inválido: \"" + s + "\"." };
-    var u = (m[2] || "").toLowerCase().replace("2", "²") || atual[d].un;
-    if (!FATOR[d][u]) return { ok: false, erro: "Unidade \"" + m[2] + "\" não serve aqui (o parâmetro é de " + (d === "area" ? "área" : "comprimento") + ")." };
-    return { ok: true, valor: Math.round(v / FATOR[d][u] * 1e6) / 1e6 };
-  }
-  /* as linhas da paleta: a unidade ao lado do campo e o texto do que é só leitura */
-  function linhas(secoes) {
-    (secoes || []).forEach(function (s) {
-      (s.linhas || []).forEach(function (l) {
-        var d = dadoDe(l.def); if (!d) return;
-        l.unOrc = l.un; l.un = atual[d].un;
-        if (!l.varios) { var t = formatar(l.valor, l.def); if (t != null) l.texto = t; }
-      });
-    });
-    return secoes;
-  }
-  /* cota NOVA nasce na unidade do projeto, a menos que a pessoa tenha escolhido um tipo (ou padrão) de outra unidade */
-  function carimbarCota(o, estado) {
-    if (!o) return o;
-    if (o.op === "lote") { (o.ops || []).forEach(function (x) { carimbarCota(x, estado); }); return o; }
-    var eh = (o.op === "anot2d" && o.tipo === "cota" && COMPRIDAS[o.cota]) || (o.op === "cota3d" && (o.k === "linear" || o.k === "alinhada"));
-    if (!eh || o.unidade != null || o.casas != null || o.padrao != null || /-(cm|mm)$/.test(String(o.tipoCota || ""))) return o;
-    var c = normalizar(estado && estado.unidades).comprimento;
-    if (c.un === "m" && c.casas === 2) return o;
-    o.unidade = c.un; o.casas = c.casas;
-    return o;
-  }
-
-  /* ---------- a operação do projeto ---------- */
-  function validaOp(o) {
-    if (!o || o.op !== "unidades") return undefined;
-    var v = o.valor;
-    return !!(o.id != null && v && JSON.stringify(normalizar(v)) === JSON.stringify(v));
-  }
-  function aplicarOp(o, ctx) { if (!o || o.op !== "unidades" || !validaOp(o)) return false; ctx.ext.unidades = normalizar(o.valor); return true; }
-  function fimOp(ctx, saida) { if (ctx.ext && ctx.ext.unidades) saida.unidades = ctx.ext.unidades; }
-  function registrarOp(BE) { if (!BE || typeof BE.estender !== "function") return false; return BE.estender({ nome: "unidades", aplicar: aplicarOp, valida: validaOp, fim: fimOp }); }
-
-  /* ---------- a tela: a ferramenta mostra os campos na barra de opções ---------- */
-  var seq = 0;
-  function estadoAtual() { try { return global.BIM.editarEstado().estado; } catch (e) { return null; } }
-  function cfgAtual() { return normalizar((estadoAtual() || {}).unidades); }
-  function dica() { return "Unidades do projeto: escolha comprimento, área e casas na barra de opções. Vale nas Propriedades e nas cotas novas; o que é gravado e orçado não muda. Esc fecha."; }
-  function opcoesUn(dado) {
-    var R = dado === "area" ? [["m²", "m²"], ["cm²", "cm²"], ["mm²", "mm²"]] : [["m", "metro (m)"], ["cm", "centímetro (cm)"], ["mm", "milímetro (mm)"]];
-    return R.map(function (o) { return { id: o[0], rotulo: o[1] }; });
-  }
-  function opcoesCasas(u) { var L = [], i; for (i = 0; i <= CASAS[u]; i++) L.push({ id: String(i), rotulo: String(i) }); return L; }
-  function campos(campoNum, campoSel) {
-    var c = cfgAtual();
-    return campoSel("ex:comp", "Comprimento", opcoesUn("comprimento"), c.comprimento.un, "Unidade de comprimento nas Propriedades e nas cotas novas") +
-      campoSel("ex:compCasas", "Casas", opcoesCasas(c.comprimento.un), c.comprimento.casas, "Casas decimais do comprimento") +
-      campoSel("ex:area", "Área", opcoesUn("area"), c.area.un, "Unidade de área nas Propriedades") +
-      campoSel("ex:areaCasas", "Casas", opcoesCasas(c.area.un), c.area.casas, "Casas decimais da área");
-  }
-  function gravar(cfg) {
-    var F = global.BimSubFerr; if (!F) return false;
-    var id = "un" + Date.now().toString(36) + (++seq);
-    if (!F.gravar(id, [{ op: "unidades", id: id, valor: cfg }])) return false;
-    usar({ unidades: cfg });
-    try { if (global.BimShell && global.BimShell.repintarVista) global.BimShell.repintarVista(); } catch (e) {}
-    F.status("Unidades do projeto: comprimento em " + cfg.comprimento.un + " (" + cfg.comprimento.casas + " casas), área em " + cfg.area.un + " (" + cfg.area.casas + " casas). Ctrl+Z desfaz.");
-    return true;
-  }
-  function mudar(k, valor) {
-    var c = cfgAtual(), n;
-    if (k === "comp") n = comUnidade(c, "comprimento", valor);
-    else if (k === "area") n = comUnidade(c, "area", valor);
-    else if (k === "compCasas") n = normalizar({ comprimento: { un: c.comprimento.un, casas: valor }, area: c.area });
-    else if (k === "areaCasas") n = normalizar({ comprimento: c.comprimento, area: { un: c.area.un, casas: valor } });
-    else return false;
-    return JSON.stringify(n) === JSON.stringify(c) ? false : gravar(n);
-  }
-  function registrar(reg) {
-    var R = global.BimRibbon, F = global.BimSubFerr;
-    if (!R || !reg || !F) return false;
-    F.registrar(SUB, { comando: CMD, rotulo: "Unidades", dica: dica, campos: campos, mudar: mudar });
-    R.acrescentar("gerenciar", "Gerenciar", "Configurações", [
-      { id: "unidades-projeto", rotulo: "Unidades\ndo projeto", icone: "regua", grande: true, tipo: "alterna", dica: "Comprimento em m, cm ou mm e área, com casas decimais. Só muda o que se mostra e se digita." }
-    ]);
-    if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(CMD) < 0) R._EXCLUSIVOS.push(CMD);
-    reg[CMD] = function () { if (F.armar(SUB)) F.status(dica()); return true; };
-    return true;
-  }
-
-  var BimUnidades = { padrao: padrao, normalizar: normalizar, comUnidade: comUnidade, usar: usar, formatar: formatar, campo: campo, un: un, ler: ler, linhas: linhas,
-    carimbarCota: carimbarCota, validaOp: validaOp, registrarOp: registrarOp, registrar: registrar, mudar: mudar };
-  global.BimUnidades = BimUnidades;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimUnidades;
-  var BEu = global.BimEdit || null; if (!BEu && typeof require === "function") { try { BEu = require("./bimedit.js"); } catch (eB) {} }
-  if (BEu) registrarOp(BEu);
+/*RA:9eb945136ed59ebd35a1610d40ca2288:af022e1b5aa9d587d79a75e04954ddac*/
+(function (a) {
+"use strict";
+var b = "unidades", c = "unidades-projeto";
+var d = { comprimento: "m", area: "m²" };
+var e = { comprimento: { m: 1, cm: 100, mm: 1000 }, area: { "m²": 1, "cm²": 10000, "mm²": 1000000 } };
+var f = { m: 3, cm: 1, mm: 0, "m²": 3, "cm²": 1, "mm²": 0 };
+var g = { linear: 1, alinhada: 1, radial: 1, diametro: 1, arco: 1 };
+function h(O, P) { var Q = Number(O); return isFinite(Q) ? Q : P; }
+function i() { return { comprimento: { un: "m", casas: 2 }, area: { un: "m²", casas: 2 } }; }
+function j(O, P) {
+var Q = i()[P];
+if (!O || !e[P][O.un]) return Q;
+var R = Math.round(h(O.casas, Q.casas));
+return { un: O.un, casas: Math.max(0, Math.min(f[O.un], R)) };
+}
+function k(O) { return { comprimento: j(O && O.comprimento, "comprimento"), area: j(O && O.area, "area") }; }
+function l(O, P, Q) { var R = k(O); if (e[P][Q]) R[P] = { un: Q, casas: Q === d[P] ? 2 : 0 }; return R; }
+var m = i();
+function n(O) { m = k(O && O.unidades); return m; }
+function o(O) {
+var P = O && O.dado; if (P !== "comprimento" && P !== "area") return null;
+if (O.un && O.un !== d[P]) return null;
+var Q = m[P]; if (Q.un === d[P] && Q.casas === 2) return null;
+return P;
+}
+function p(O, P, Q) {
+var R = (Math.round(O * Math.pow(10, P)) / Math.pow(10, P)).toFixed(P), S = R.charAt(0) === "-";
+if (S) R = R.slice(1);
+var T = R.split("."), U = Q ? T[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") : T[0];
+if (S && !/[1-9]/.test(T[0] + (T[1] || ""))) S = false;
+return (S ? "-" : "") + U + (T[1] ? "," + T[1] : "");
+}
+function q(O, P) {
+var Q = m[O];
+if (Q.un === "m" && Q.casas === 2 && Math.abs(P * 100 - Math.round(P * 100)) > 1e-6) return 3;
+return Q.casas;
+}
+function r(O) { return O !== null && O !== "" && isFinite(Number(O)); }
+function s(O, P) {
+var Q = o(P); if (!Q || !r(O)) return null;
+return p(Number(O) * e[Q][m[Q].un], q(Q, Number(O)), true) + " " + m[Q].un;
+}
+function t(O, P) {
+var Q = o(P); if (!Q || !r(O)) return null;
+return p(Number(O) * e[Q][m[Q].un], q(Q, Number(O)), false);
+}
+function u(O) { var P = o(O); return P ? m[P].un : null; }
+function v(O, P) {
+var Q = o(P); if (!Q) return null;
+var R = String(O == null ? "" : O).trim().replace(/\s+/g, " ");
+if (!R) return { ok: false, erro: "Digite um valor." };
+var S = /^(-?[\d.,]+)\s*(mm²|cm²|m²|mm2|cm2|m2|mm|cm|m)?$/i.exec(R);
+if (!S) return { ok: false, erro: "Número inválido: \"" + R + "\"." };
+var T = S[1];
+if (T.indexOf(",") >= 0) T = T.replace(/\./g, "").replace(",", ".");
+else if ((T.match(/\./g) || []).length > 1) T = T.replace(/\./g, "");
+var U = parseFloat(T);
+if (!isFinite(U)) return { ok: false, erro: "Número inválido: \"" + R + "\"." };
+var V = (S[2] || "").toLowerCase().replace("2", "²") || m[Q].un;
+if (!e[Q][V]) return { ok: false, erro: "Unidade \"" + S[2] + "\" não serve aqui (o parâmetro é de " + (Q === "area" ? "área" : "comprimento") + ")." };
+return { ok: true, valor: Math.round(U / e[Q][V] * 1e6) / 1e6 };
+}
+function w(O) {
+(O || []).forEach(function (P) {
+(P.linhas || []).forEach(function (Q) {
+var R = o(Q.def); if (!R) return;
+Q.unOrc = Q.un; Q.un = m[R].un;
+if (!Q.varios) { var S = s(Q.valor, Q.def); if (S != null) Q.texto = S; }
+});
+});
+return O;
+}
+function x(O, P) {
+if (!O) return O;
+if (O.op === "lote") { (O.ops || []).forEach(function (S) { x(S, P); }); return O; }
+var Q = (O.op === "anot2d" && O.tipo === "cota" && g[O.cota]) || (O.op === "cota3d" && (O.k === "linear" || O.k === "alinhada"));
+if (!Q || O.unidade != null || O.casas != null || O.padrao != null || /-(cm|mm)$/.test(String(O.tipoCota || ""))) return O;
+var R = k(P && P.unidades).comprimento;
+if (R.un === "m" && R.casas === 2) return O;
+O.unidade = R.un; O.casas = R.casas;
+return O;
+}
+function y(O) {
+if (!O || O.op !== "unidades") return undefined;
+var P = O.valor;
+return !!(O.id != null && P && JSON.stringify(k(P)) === JSON.stringify(P));
+}
+function z(O, P) { if (!O || O.op !== "unidades" || !y(O)) return false; P.ext.unidades = k(O.valor); return true; }
+function A(O, P) { if (O.ext && O.ext.unidades) P.unidades = O.ext.unidades; }
+function B(O) { if (!O || typeof O.estender !== "function") return false; return O.estender({ nome: "unidades", aplicar: z, valida: y, fim: A }); }
+var C = 0;
+function D() { try { return a.BIM.editarEstado().estado; } catch (O) { return null; } }
+function E() { return k((D() || {}).unidades); }
+function F() { return "Unidades do projeto: escolha comprimento, área e casas na barra de opções. Vale nas Propriedades e nas cotas novas; o que é gravado e orçado não muda. Esc fecha."; }
+function G(O) {
+var P = O === "area" ? [["m²", "m²"], ["cm²", "cm²"], ["mm²", "mm²"]] : [["m", "metro (m)"], ["cm", "centímetro (cm)"], ["mm", "milímetro (mm)"]];
+return P.map(function (Q) { return { id: Q[0], rotulo: Q[1] }; });
+}
+function H(O) { var P = [], Q; for (Q = 0; Q <= f[O]; Q++) P.push({ id: String(Q), rotulo: String(Q) }); return P; }
+function I(O, P) {
+var Q = E();
+return P("ex:comp", "Comprimento", G("comprimento"), Q.comprimento.un, "Unidade de comprimento nas Propriedades e nas cotas novas") +
+P("ex:compCasas", "Casas", H(Q.comprimento.un), Q.comprimento.casas, "Casas decimais do comprimento") +
+P("ex:area", "Área", G("area"), Q.area.un, "Unidade de área nas Propriedades") +
+P("ex:areaCasas", "Casas", H(Q.area.un), Q.area.casas, "Casas decimais da área");
+}
+function J(O) {
+var P = a.BimSubFerr; if (!P) return false;
+var Q = "un" + Date.now().toString(36) + (++C);
+if (!P.gravar(Q, [{ op: "unidades", id: Q, valor: O }])) return false;
+n({ unidades: O });
+try { if (a.BimShell && a.BimShell.repintarVista) a.BimShell.repintarVista(); } catch (R) {}
+P.status("Unidades do projeto: comprimento em " + O.comprimento.un + " (" + O.comprimento.casas + " casas), área em " + O.area.un + " (" + O.area.casas + " casas). Ctrl+Z desfaz.");
+return true;
+}
+function K(O, P) {
+var Q = E(), R;
+if (O === "comp") R = l(Q, "comprimento", P);
+else if (O === "area") R = l(Q, "area", P);
+else if (O === "compCasas") R = k({ comprimento: { un: Q.comprimento.un, casas: P }, area: Q.area });
+else if (O === "areaCasas") R = k({ comprimento: Q.comprimento, area: { un: Q.area.un, casas: P } });
+else return false;
+return JSON.stringify(R) === JSON.stringify(Q) ? false : J(R);
+}
+function L(O) {
+var P = a.BimRibbon, Q = a.BimSubFerr;
+if (!P || !O || !Q) return false;
+Q.registrar(b, { comando: c, rotulo: "Unidades", dica: F, campos: I, mudar: K });
+P.acrescentar("gerenciar", "Gerenciar", "Configurações", [
+{ id: "unidades-projeto", rotulo: "Unidades\ndo projeto", icone: "regua", grande: true, tipo: "alterna", dica: "Comprimento em m, cm ou mm e área, com casas decimais. Só muda o que se mostra e se digita." }
+]);
+if (P._EXCLUSIVOS && P._EXCLUSIVOS.indexOf(c) < 0) P._EXCLUSIVOS.push(c);
+O[c] = function () { if (Q.armar(b)) Q.status(F()); return true; };
+return true;
+}
+var M = { padrao: i, normalizar: k, comUnidade: l, usar: n, formatar: s, campo: t, un: u, ler: v, linhas: w,
+carimbarCota: x, validaOp: y, registrarOp: B, registrar: L, mudar: K };
+a.BimUnidades = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
+var N = a.BimEdit || null; if (!N && typeof require === "function") { try { N = require("./bimedit.js"); } catch (O) {} }
+if (N) B(N);
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,536 +1,453 @@
-/* =====================================================================
- * hidpecareal.js — A PEÇA REAL EM VISTA E EM CORTE (motor PURO, ES5, sem DOM e sem three.js). 27/12/2026.
- *
- * Pedido do Rogério: "eu quero que mostre o detalhamento da peça real, não aquele trem feio". Os detalhes das pranchas
- * desenhavam retângulos no lugar da caixa, do registro e do reservatório. Aqui a peça sai da MESMA malha que o 3D usa
- * (js/biminstgeo.js, js/hidcigeo.js e as famílias), projetada na folha em linha e tom, com as linhas ocultas removidas.
- *
- *   HidPecaReal.vista(malhas, o) → { w, h, X(m), Y(m), cheios:[{cor, d}], linhas:[[x0,y0,x1,y1,classe]], cortes:[{id, d, bordas:[[x0,y0,x1,y1]], cor, hach}] }
- *       malhas = [{ id, pos:[x,y,z…], idx:[…], cor, corCorte?, hach?, casca?, aberturas?, soVista?, soCorte? }]   (metros, mundo)
- *       o = { eixo: "x"|"-x"|"z"|"-z"|"cima", corte: posição do plano no eixo do olhar (m) ou null, k: mm de papel por metro,
- *             janela: { u0, u1, v0, v1 } em metros (u = horizontal da vista, v = altura; em "cima", v = z) }
- *       As coordenadas de saída são mm de papel a partir do canto de cima, à esquerda da janela.
- *   HidPecaReal.desenhar(D, v, x, y, o)         põe a vista na folha (D = o desenhista de js/acopranchas.js)
- *   HidPecaReal.daFamilia(av, f, o)             as malhas de uma família avaliada, no lugar dela
- *   HidPecaReal.prisma(pts, y0, y1, extra)      parede, laje, terreno: contorno em planta com altura
- *
- * COMO FUNCIONA
- *   1) o que está à frente do plano de corte é recortado fora; o resto vai para um z-buffer (o pixel é uma fração de mm de papel);
- *   2) o z-buffer vira ÁREAS DE TOM (contorno vetorial, sem imagem: sai igual no PDF e no papel A1);
- *   3) as arestas vivas e a silhueta de cada peça são percorridas ponto a ponto contra o z-buffer: só o pedaço visível vira linha;
- *   4) a peça cortada pelo plano sai pela SEÇÃO da malha.
- * ⚠ CASCA (`casca` em metros): os corpos de revolução da biblioteca (tambor da caixa, corpo do reservatório) são o sólido de FORA; a parede
- *   deles, no corte, é a faixa de `casca` para dentro do contorno. Onde a peça é aberta (boca, colarinho) o chamador passa `aberturas`.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  /* hid:geometria-inicio — módulo de DESENHO (mm de papel, px, proporção de tom): nenhum valor de norma e nenhuma cota de produto aqui */
-  var K = {
-    pxMm: 7,          /* resolução do z-buffer: pixels por mm de papel */
-    pxMax: 2600,      /* lado máximo do z-buffer */
-    vinco: 0.80,      /* cosseno do ângulo (~37°) a partir do qual a aresta é viva */
-    folgaZ: 0.0022,   /* m: a linha encostada na própria face conta como visível */
-    solda: 1e5,       /* vértices a menos de 0,01 mm são o mesmo */
-    /* do escuro ao claro: abaixo de 1 a cor escurece, acima de 1 vai para o branco. Poucos tons marcavam faixas no corpo redondo; com 12 a curva sai lisa e o PDF continua leve */
-    tons: [0.66, 0.72, 0.78, 0.84, 0.90, 0.95, 1.0, 1.05, 1.10, 1.16, 1.23, 1.31], tomBase: 6,
-    luz: [-0.50, 0.62, 0.60], ambiente: 0.34,
-    areaMin: 10,      /* px: mancha menor que isto não vira área */
-    dp: 0.75,         /* px: tolerância da simplificação do contorno */
-    traco: { silhueta: 0.16, vinco: 0.07, corte: 0.32 }, corTraco: "#3b4047"
-  };
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var x = Number(v); return v != null && isFinite(x) ? x : d; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function hexRgb(h) { if (typeof h === "number") return [(h >> 16) & 255, (h >> 8) & 255, h & 255]; var m = /^#?([0-9a-f]{6})$/i.exec(String(h || "")); var v = m ? parseInt(m[1], 16) : 0xc8ccd1; return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
-  function rgbHex(c) { return "#" + c.map(function (v) { var x = Math.max(0, Math.min(255, Math.round(v))).toString(16); return x.length < 2 ? "0" + x : x; }).join(""); }
-  var MEIO = 0.34 + 0.66 * 6.5 / 12;   /* a luz que cai no tom do meio (tomBase): a cor cheia */
-  function tomDe(cor, t) { var c = hexRgb(cor), f = K.tons[t]; return rgbHex(c.map(function (v) { return f <= 1 ? v * f + (1 - f) * 18 : v + (255 - v) * (f - 1) * 1.5; })); }
-  function tomSuave(t, s) { return s == null ? t : K.tomBase + Math.round((t - K.tomBase) * s); }   /* o interior do reservatório leva pouca sombra: por cima dele vão a linha d'água e a boia */
-  function tomDaLuz(l, nT) { nT = nT || K.tons.length; var t = Math.floor((l - 0.34) / 0.66 * nT); return t < 0 ? 0 : t >= nT ? nT - 1 : t; }   /* 0,34 = a luz ambiente */
-
-  /* A COR DA FOTO na folha (`tinta` = { luz, papel } de js/hidacabamento.js LUZ): a mesma luz da miniatura, girada para a câmera desta vista, em 16 tons do interior da
-     boca (#0e…) ao fio de luz. Sem isto a caixa saía cinza-claro chapado na folha e cinza-chumbo na foto (pedido 216) */
-  var TINTA = { n: 16, y0: 14, y1: 158 }, AC = null;
-  function acab() { if (AC) return AC; AC = global.HidAcabamento || null; if (!AC && typeof require === "function") { try { AC = require("./hidacabamento.js"); } catch (e) { AC = null; } } return AC; }
-  function giroDaVista(B, luz) { var A = acab(), h = B.d[0] * B.d[0] + B.d[2] * B.d[2] > 0.04 ? B.d : B.v, L = A && A.LUZ[luz]; return L ? Math.atan2(h[2], h[0]) - L.az * Math.PI / 180 : 0; }
-  function rampaDe(tinta) {
-    var c = acab().tom(tinta.luz, tinta.papel, 0, 0, 0, 0, 0), m = (c[0] + c[1] + c[2]) / 3 || 1, R = [], i, y;
-    for (i = 0; i < TINTA.n; i++) { y = TINTA.y0 + (TINTA.y1 - TINTA.y0) * (i + 0.5) / TINTA.n; R.push(rgbHex([c[0] * y / m, c[1] * y / m, c[2] * y / m])); } return R;
-  }
-
-  /* a base da vista: u para a direita, v para BAIXO (papel), d para o olho */
-  var OLHAR = {
-    "z": { u: [1, 0, 0], v: [0, -1, 0], d: [0, 0, 1] },       /* olhando para −z (o olho em +z): x para a direita */
-    "-z": { u: [-1, 0, 0], v: [0, -1, 0], d: [0, 0, -1] },
-    "x": { u: [0, 0, -1], v: [0, -1, 0], d: [1, 0, 0] },
-    "-x": { u: [0, 0, 1], v: [0, -1, 0], d: [-1, 0, 0] },
-    "cima": { u: [1, 0, 0], v: [0, 0, 1], d: [0, 1, 0] }
-  };
-  function baseDe(o) { return o.base || OLHAR[o.eixo || "z"]; }
-  function dot3(a, x, y, z) { return a[0] * x + a[1] * y + a[2] * z; }
-
-  /* ---------------------------------------------------------------- z-buffer */
-  function Tela(W, H) { this.W = W; this.H = H; this.z = new Float64Array(W * H).fill(-Infinity); this.lab = new Int32Array(W * H).fill(-1); }
-  /* a, b, c = [x px, y px, profundidade m, luz 0–1]; ic = índice da cor. A luz é interpolada no triângulo: a superfície curva não fica facetada */
-  /* fc = [cx, cz, r²] (m): furo cilíndrico de eixo vertical; os vértices trazem x e z do mundo em [4] e [5] */
-  /* ag = [y, índice da cor]: abaixo do nível y (m) a face leva a outra cor (a parede de dentro do reservatório vista através da água); o y do mundo vem em [6] */
-  Tela.prototype.tri = function (a, b, c, ic, fc, ag) {
-    var W = this.W, H = this.H, z = this.z, L = this.lab, sv = this.suave;
-    var x0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]) - 0.5)), x1 = Math.min(W - 1, Math.ceil(Math.max(a[0], b[0], c[0]) - 0.5));
-    var y0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1]) - 0.5)), y1 = Math.min(H - 1, Math.ceil(Math.max(a[1], b[1], c[1]) - 0.5));
-    var A = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (Math.abs(A) < 1e-12) return;
-    for (var y = y0; y <= y1; y++) {
-      var py = y + 0.5;
-      for (var x = x0; x <= x1; x++) {
-        var px = x + 0.5, w0 = ((b[0] - px) * (c[1] - py) - (c[0] - px) * (b[1] - py)) / A, w1 = ((c[0] - px) * (a[1] - py) - (a[0] - px) * (c[1] - py)) / A, w2 = 1 - w0 - w1;
-        if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-        var d = w0 * a[2] + w1 * b[2] + w2 * c[2], i = y * W + x;
-        if (fc) { var fx = w0 * a[4] + w1 * b[4] + w2 * c[4] - fc[0], fz = w0 * a[5] + w1 * b[5] + w2 * c[5] - fc[1]; if (fx * fx + fz * fz < fc[2]) continue; }
-        if (d > z[i]) { z[i] = d; L[i] = (ag && w0 * a[6] + w1 * b[6] + w2 * c[6] < ag[0] ? ag[1] : ic) * 16 + tomSuave(tomDaLuz(w0 * a[3] + w1 * b[3] + w2 * c[3], this.nT), sv); }
-      }
-    }
-  };
-  /* o pedaço do polígono (u, v, d) com d <= d0 */
-  function recorta(p, d0) {
-    if (d0 == null) return p; var out = [];
-    for (var i = 0; i < p.length; i++) {
-      var A = p[i], B = p[(i + 1) % p.length], da = d0 - A[2], db = d0 - B[2];
-      if (da >= 0) out.push(A);
-      if ((da > 0 && db < 0) || (da < 0 && db > 0)) { var t = da / (da - db); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, d0, A[3] + (B[3] - A[3]) * t, A[4] + (B[4] - A[4]) * t, A[5] + (B[5] - A[5]) * t, A[6] + (B[6] - A[6]) * t]); }
-    }
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- contorno das manchas (grade → polígonos) */
-  function dp(pts, tol) {   /* Douglas-Peucker num anel */
-    var nP = pts.length; if (nP < 5) return pts;
-    var a = 0, far = 0, best = -1, i; for (i = 1; i < nP; i++) { var q = Math.abs(pts[i][0] - pts[0][0]) + Math.abs(pts[i][1] - pts[0][1]); if (q > best) { best = q; far = i; } }
-    var fica = {}; fica[a] = 1; fica[far] = 1;
-    function rec(i0, i1) {
-      var pilha = [[i0, i1]];
-      while (pilha.length) {
-        var s = pilha.pop(), A = pts[s[0] % nP], B = pts[s[1] % nP], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.sqrt(dx * dx + dy * dy), m = -1, im = -1;
-        for (var j = s[0] + 1; j < s[1]; j++) { var P = pts[j % nP], e = L > 1e-9 ? Math.abs((P[0] - A[0]) * dy - (P[1] - A[1]) * dx) / L : Math.sqrt((P[0] - A[0]) * (P[0] - A[0]) + (P[1] - A[1]) * (P[1] - A[1])); if (e > m) { m = e; im = j; } }
-        if (m > tol) { fica[im % nP] = 1; pilha.push([s[0], im], [im, s[1]]); }
-      }
-    }
-    rec(0, far); rec(far, nP);
-    return pts.filter(function (p, k) { return fica[k]; });
-  }
-  /* bordas de cada rótulo da grade, em anéis orientados; `rot(i)` devolve o rótulo do pixel i ou −1 */
-  function contornos(W, H, rot, soRot) {
-    var porR = {}, x, y;
-    function lado(r, ax, ay, bx, by) { if (r < 0 || (soRot && !soRot(r))) return; var m = porR[r] || (porR[r] = {}), k = ay * (W + 1) + ax; (m[k] = m[k] || []).push(by * (W + 1) + bx); }
-    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
-      var i = y * W + x, r = rot(i); if (r < 0) continue;
-      if (y === 0 || rot(i - W) !== r) lado(r, x, y, x + 1, y);
-      if (x === W - 1 || rot(i + 1) !== r) lado(r, x + 1, y, x + 1, y + 1);
-      if (y === H - 1 || rot(i + W) !== r) lado(r, x + 1, y + 1, x, y + 1);
-      if (x === 0 || rot(i - 1) !== r) lado(r, x, y + 1, x, y);
-    }
-    var out = {};
-    Object.keys(porR).forEach(function (r) {
-      var m = porR[r], aneis = [], ks = Object.keys(m);
-      ks.forEach(function (k0) {
-        while (m[k0] && m[k0].length) {
-          var ini = +k0, at = m[k0].pop(), an = [[ini % (W + 1), Math.floor(ini / (W + 1))]], ant = ini;
-          while (at !== ini) {
-            an.push([at % (W + 1), Math.floor(at / (W + 1))]);
-            var L = m[at]; if (!L || !L.length) break;
-            var esc = L.length - 1;
-            if (L.length > 1) {   /* encontro em X: vira à direita, para não juntar duas manchas pela ponta */
-              var dx = (at % (W + 1)) - (ant % (W + 1)), dy = Math.floor(at / (W + 1)) - Math.floor(ant / (W + 1));
-              for (var q = 0; q < L.length; q++) { var ex = (L[q] % (W + 1)) - (at % (W + 1)), ey = Math.floor(L[q] / (W + 1)) - Math.floor(at / (W + 1)); if (dx * ey - dy * ex > 0) esc = q; }
-            }
-            ant = at; at = L.splice(esc, 1)[0];
-          }
-          var ar = 0; for (var j = 0; j < an.length; j++) { var A = an[j], B = an[(j + 1) % an.length]; ar += A[0] * B[1] - B[0] * A[1]; }
-          if (Math.abs(ar) / 2 >= K.areaMin) aneis.push(dp(an, K.dp));
-        }
-      });
-      out[r] = aneis;
-    });
-    return out;
-  }
-  function caminho(aneis, px) { return aneis.map(function (an) { return "M" + an.map(function (p) { return r3(p[0] / px) + " " + r3(p[1] / px); }).join("L") + "Z"; }).join(""); }
-
-  /* ---------------------------------------------------------------- seção da malha pelo plano d = d0 */
-  function secao(U, V, Dp, idx, d0) {
-    var seg = [], i, j;
-    for (i = 0; i < idx.length; i += 3) {
-      var t = [idx[i], idx[i + 1], idx[i + 2]], pts = [];
-      for (j = 0; j < 3; j++) {
-        var a = t[j], b = t[(j + 1) % 3], da = Dp[a] - d0, db = Dp[b] - d0;
-        if (da === 0) da = 1e-9; if (db === 0) db = 1e-9;
-        if ((da < 0) !== (db < 0)) { var f = da / (da - db); pts.push([U[a] + (U[b] - U[a]) * f, V[a] + (V[b] - V[a]) * f, da < 0]); }
-      }
-      if (pts.length === 2) seg.push(pts[0][2] ? [pts[0], pts[1]] : [pts[1], pts[0]]);
-    }
-    return seg;
-  }
-  /* o número de voltas do contorno em volta do ponto (o interior da peça é ≠ 0) */
-  function voltas(seg, x, y) { var w = 0; for (var i = 0; i < seg.length; i++) { var a = seg[i][0], b = seg[i][1]; if ((a[1] <= y) !== (b[1] <= y)) { var xx = a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]); if (xx > x) w += b[1] > a[1] ? 1 : -1; } } return w; }
-  function mascaraDe(seg, W, H) {   /* varredura por linha: pixel dentro da união das cascas */
-    var m = new Uint8Array(W * H), y, i;
-    for (y = 0; y < H; y++) {
-      var py = y + 0.5, cr = [];
-      for (i = 0; i < seg.length; i++) { var a = seg[i][0], b = seg[i][1]; if ((a[1] <= py) !== (b[1] <= py)) cr.push([a[0] + (py - a[1]) / (b[1] - a[1]) * (b[0] - a[0]), b[1] > a[1] ? 1 : -1]); }
-      cr.sort(function (p, q) { return p[0] - q[0]; });
-      var w = 0; for (i = 0; i + 1 < cr.length; i++) { w += cr[i][1]; if (w !== 0) { var x0 = Math.max(0, Math.ceil(cr[i][0] - 0.5)), x1 = Math.min(W - 1, Math.floor(cr[i + 1][0] - 0.5)); for (var x = x0; x <= x1; x++) m[y * W + x] = 1; } }
-    }
-    return m;
-  }
-  /* distância (px) de cada pixel de dentro até o de fora mais próximo: varredura dupla com vetor (8SSED) */
-  function distancia(m, W, H) {
-    var G = 1e6, dx = new Float64Array(W * H), dy = new Float64Array(W * H), i, x, y;
-    for (i = 0; i < m.length; i++) if (m[i]) { dx[i] = G; dy[i] = G; }
-    function t(i, x, y, ox, oy) {
-      var X = x + ox, Y = y + oy, ex, ey; if (X < 0 || Y < 0 || X >= W || Y >= H) { ex = 0; ey = 0; } else { ex = dx[Y * W + X]; ey = dy[Y * W + X]; }
-      ex += Math.abs(ox); ey += Math.abs(oy); if (ex * ex + ey * ey < dx[i] * dx[i] + dy[i] * dy[i]) { dx[i] = ex; dy[i] = ey; }
-    }
-    for (y = 0; y < H; y++) { for (x = 0; x < W; x++) { i = y * W + x; if (m[i]) { t(i, x, y, -1, 0); t(i, x, y, 0, -1); t(i, x, y, -1, -1); t(i, x, y, 1, -1); } } for (x = W - 1; x >= 0; x--) { i = y * W + x; if (m[i]) t(i, x, y, 1, 0); } }
-    for (y = H - 1; y >= 0; y--) { for (x = W - 1; x >= 0; x--) { i = y * W + x; if (m[i]) { t(i, x, y, 1, 0); t(i, x, y, 0, 1); t(i, x, y, 1, 1); t(i, x, y, -1, 1); } } for (x = 0; x < W; x++) { i = y * W + x; if (m[i]) t(i, x, y, -1, 0); } }
-    var out = new Float32Array(W * H); for (i = 0; i < m.length; i++) out[i] = m[i] ? Math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]) : 0; return out;
-  }
-
-  /* ---------------------------------------------------------------- a vista */
-  function vista(malhas, o) {
-    var B = baseDe(o), k = o.k, cima = B.v[1] === 0, J = o.janela, px = o.px || K.pxMm, d0 = o.corteD != null ? o.corteD : o.corte == null ? null : dOlho(B, o.corte);
-    /* a janela vem em metros do mundo: u no sentido do papel; v = altura (ou z, na vista de cima) */
-    var uA = J.u0, vA = cima ? J.v0 : -J.v1, wP = (J.u1 - J.u0) * k, hP = (J.v1 - J.v0) * k;
-    px = Math.min(px, K.pxMax / Math.max(wP, hP));
-    var W = Math.max(2, Math.ceil(wP * px)), H = Math.max(2, Math.ceil(hP * px)), s = k * px, T = new Tela(W, H);
-    var Lz = (function (l) { var n = Math.sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]); return [l[0] / n, l[1] / n, l[2] / n]; })(K.luz);
-    var cores = [], porCor = {}, prep = [], Tv = null;   /* Tv = a tela do que é transparente: entra por cima da pronta, misturando a cor */
-    arr(malhas).forEach(function (m) {
-      if (!m || !m.pos || !m.idx || !m.idx.length) return;
-      var nV = m.pos.length / 3, U = new Float64Array(nV), V = new Float64Array(nV), Dp = new Float64Array(nV), i;
-      for (i = 0; i < nV; i++) { var x = m.pos[i * 3], y = m.pos[i * 3 + 1], z = m.pos[i * 3 + 2]; U[i] = (dot3(B.u, x, y, z) - uA) * s; V[i] = (dot3(B.v, x, y, z) - vA) * s; Dp[i] = dot3(B.d, x, y, z); }
-      var tin = m.tinta && acab() && acab().coefs(m.tinta.luz, m.tinta.papel) ? m.tinta : null, giro = tin ? giroDaVista(B, tin.luz) : 0;
-      var cor = tin ? "tinta:" + tin.luz + "|" + tin.papel : rgbHex(hexRgb(m.cor)), ic = porCor[cor]; if (ic == null) { ic = porCor[cor] = cores.length; cores.push(tin ? rampaDe(tin) : cor); }
-      var q = { m: m, U: U, V: V, D: Dp, ic: ic, nf: [], sol: soldar(m.pos) };
-      for (i = 0; i < m.idx.length; i += 3) {
-        var a = m.idx[i], b = m.idx[i + 1], c = m.idx[i + 2], ux = U[b] - U[a], uy = V[b] - V[a], uz = (Dp[b] - Dp[a]) * s, wx = U[c] - U[a], wy = V[c] - V[a], wz = (Dp[c] - Dp[a]) * s;
-        var nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, L = Math.sqrt(nx * nx + ny * ny + nz * nz); if (L < 1e-9) { q.nf.push(null); continue; }
-        nx /= L; ny /= L; nz /= L; q.nf.push([nx, ny, nz, L]);
-      }
-      if (!m.soCorte) {
-        var viz = {};   /* vértice soldado → faces: a luz do canto é a média das faces vizinhas dentro do vinco */
-        /* o peso de cada face no canto é ÂNGULO × ÁREA: só a área puxava a luz para um dos triângulos do quadrado (cilindro com faixas tortas); só o ângulo entortava a face plana de quina arredondada */
-        var Tm = VIDRO.test(m.material) ? (Tv = Tv || new Tela(W, H)) : T; Tm.suave = m.suave; Tm.nT = tin ? TINTA.n : 0; var ag = null; if (m.agua) { var ca = rgbHex(hexRgb(m.agua.cor)), ia = porCor[ca]; if (ia == null) { ia = porCor[ca] = cores.length; cores.push(ca); } ag = [m.agua.y, ia]; }
-        var fc = m.furoCil ? [m.furoCil.x, m.furoCil.z, m.furoCil.r * m.furoCil.r] : null;
-        for (i = 0; i < m.idx.length; i += 3) if (q.nf[i / 3]) for (var j = 0; j < 3; j++) { var sv = q.sol[m.idx[i + j]]; (viz[sv] = viz[sv] || []).push([i / 3, canto(U, V, Dp, s, m.idx[i + j], m.idx[i + (j + 1) % 3], m.idx[i + (j + 2) % 3]) * q.nf[i / 3][3]]); }
-        for (i = 0; i < m.idx.length; i += 3) {
-          var N0 = q.nf[i / 3]; if (!N0 || m.porCima) continue;
-          var sg = N0[2] < 0 ? -1 : 1, T3 = [];
-          for (j = 0; j < 3; j++) {
-            var vi = m.idx[i + j], sx = 0, sy = 0, sz = 0;
-            viz[q.sol[vi]].forEach(function (g) { var w = q.nf[g[0]], p = g[1]; if (w[0] * N0[0] + w[1] * N0[1] + w[2] * N0[2] >= K.vinco) { sx += w[0] * p; sy += w[1] * p; sz += w[2] * p; } });
-            var ls = Math.sqrt(sx * sx + sy * sy + sz * sz) || 1;
-            var es = m.esc ? m.esc[vi] || 0 : 0, lz;
-            if (tin) {   /* a normal de volta ao mundo, a cor da foto nela, e a posição dessa cor na escala de tons */
-              var wx3 = sg * (sx * B.u[0] + sy * B.v[0] + sz * B.d[0]) / ls, wy3 = sg * (sx * B.u[1] + sy * B.v[1] + sz * B.d[1]) / ls, wz3 = sg * (sx * B.u[2] + sy * B.v[2] + sz * B.d[2]) / ls, ct = acab().tom(tin.luz, tin.papel, wx3, wy3, wz3, es, giro);
-              lz = 0.34 + 0.66 * ((ct[0] + ct[1] + ct[2]) / 3 - TINTA.y0) / (TINTA.y1 - TINTA.y0);
-            } else if (m.tomFixo) lz = MEIO;
-            else { lz = K.ambiente + (1 - K.ambiente) * Math.max(0, sg * (sx * Lz[0] - sy * Lz[1] + sz * Lz[2]) / ls); if (m.contraste != null) lz = MEIO + (lz - MEIO) * m.contraste; lz *= 1 - es; }
-            T3.push([U[vi], V[vi], Dp[vi], lz, m.pos[vi * 3], m.pos[vi * 3 + 2], m.pos[vi * 3 + 1]]);
-          }
-          var P = recorta(T3, m.inteiro ? null : d0), fr = m.frente || 0; if (fr) P.forEach(function (p) { p[2] += fr; });   /* inteiro: tubo, conexão e registro não se cortam ao meio (convenção do desenho): aparecem de corpo inteiro no corte */
-          for (var f = 1; f + 1 < P.length; f++) Tm.tri(P[0], P[f], P[f + 1], ic, fc, ag);
-        }
-      }
-      prep.push(q);
-    });
-    if (Tv) mistura(T, Tv, cores);
-    function corDoTom(c, t) { return Array.isArray(cores[c]) ? cores[c][t] : tomDe(cores[c], t); }
-    /* áreas: a cor inteira no tom do meio e, por cima, os outros tons (assim não fica fio branco entre duas manchas) */
-    var cheios = [], porTom = contornos(W, H, function (i) { return T.lab[i]; }), inteira = contornos(W, H, function (i) { var l = T.lab[i]; return l < 0 ? -1 : l >> 4; });
-    Object.keys(inteira).forEach(function (r) { if (inteira[r].length) cheios.push({ cor: corDoTom(+r, K.tomBase), d: caminho(inteira[r], px) }); });
-    Object.keys(porTom).forEach(function (r) { var t = +r & 15; if (t === K.tomBase || !porTom[r].length) return; cheios.push({ cor: corDoTom(+r >> 4, t), d: caminho(porTom[r], px) }); });
-    /* fita fina por cima da peça (a ranhura da tampa): entra em VETOR, com o contorno dela, só onde se vê */
-    prep.forEach(function (q) { if (q.m.porCima !== "cheia") return; camadas(q, T, px).forEach(function (d) { cheios.push({ cor: cores[q.ic], d: d }); }); });   /* letra e risco da gravação: na cor deles, sem luz */
-    prep.forEach(function (q) { if (!q.m.porCima || q.m.porCima === "cheia") return; var d = fita(q, T, px); if (d) cheios.push({ cor: Array.isArray(cores[q.ic]) ? cores[q.ic][1] : tomDe(cores[q.ic], 0), d: d }); });
-    /* linhas visíveis */
-    var linhas = []; prep.forEach(function (q) { if (!q.m.soCorte && !q.m.semLinha) arestas(q, T, q.m.inteiro ? null : d0, px, linhas); });
-    /* seções */
-    var cortes = [], porG = {}, Gs = [];
-    /* `grupo`: malhas que na peça real são um corpo só (o tambor com os bocais) — a seção é a da união delas */
-    if (d0 != null) prep.forEach(function (q, iq) {
-      if (q.m.soVista || q.m.inteiro) return;
-      var seg = secao(q.U, q.V, q.D, q.m.idx, d0); if (!seg.length) return;
-      var g = q.m.grupo != null ? "g" + q.m.grupo : "m" + iq; if (!porG[g]) { porG[g] = { m: q.m, seg: [] }; Gs.push(porG[g]); }
-      porG[g].seg = porG[g].seg.concat(seg);
-    });
-    function Xpx(u) { return (u - uA) * s; } function Ypx(v) { return (cima ? v - vA : -v - vA) * s; }
-    Gs.forEach(function (g) {
-      if (g.m.casca > 0 || arr(g.m.furos).length || g.m.grupo != null) cortes.push(corteCasca(g.m, g.seg, W, H, s, px, Xpx, Ypx));
-      else { var c = corteCheio(g.m, g.seg, px); if (c) cortes.push(c); }
-    });
-    cortes.sort(function (a, b) { return (a.ordem || 0) - (b.ordem || 0); });
-    /* o papel ocupado, em células de 0,5 mm com soma acumulada: o rótulo pergunta se o lugar dele está livre */
-    var cel = 0.5, nx = Math.ceil(wP / cel) + 1, ny = Math.ceil(hP / cel) + 1, oc = new Int32Array((nx + 1) * (ny + 1));
-    for (var yo = 0; yo < H; yo++) for (var xo = 0; xo < W; xo++) if (T.lab[yo * W + xo] >= 0) oc[(Math.floor(yo / px / cel) + 1) * (nx + 1) + Math.floor(xo / px / cel) + 1] = 1;
-    cortes.forEach(function (c) { c.bordas.forEach(function (b) { var xa = Math.floor(b[0] / cel), ya = Math.floor(b[1] / cel); if (xa >= 0 && ya >= 0 && xa < nx && ya < ny) oc[(ya + 1) * (nx + 1) + xa + 1] = 1; }); });
-    for (yo = 1; yo <= ny; yo++) for (xo = 1; xo <= nx; xo++) oc[yo * (nx + 1) + xo] += oc[(yo - 1) * (nx + 1) + xo] + oc[yo * (nx + 1) + xo - 1] - oc[(yo - 1) * (nx + 1) + xo - 1];
-    function ocupado(x0, y0, x1, y1) {
-      var a = Math.max(0, Math.min(nx, Math.floor(x0 / cel))), b = Math.max(0, Math.min(nx, Math.ceil(x1 / cel))), c = Math.max(0, Math.min(ny, Math.floor(y0 / cel))), e = Math.max(0, Math.min(ny, Math.ceil(y1 / cel))); if (b <= a || e <= c) return 0;
-      return oc[e * (nx + 1) + b] - oc[c * (nx + 1) + b] - oc[e * (nx + 1) + a] + oc[c * (nx + 1) + a];
-    }
-    return { w: wP, h: hP, k: k, ocupado: ocupado, cheios: cheios, linhas: linhas, cortes: cortes, X: function (u) { return (u - uA) * k; }, Y: function (v) { return (cima ? v - vA : -v - vA) * k; } };
-  }
-  /* PEÇA TRANSPARENTE (28/12/2026): a porta fumê do quadro saía como chapa escura e escondia os disjuntores. O que está atrás dela fica na folha, com metade da cor da porta */
-  var VIDRO = /policarbonato fum|vidro fosco da arandela|lente cristal/i, OPACO = 0.5;
-  function mistura(T, V, cores) {
-    var nova = {}, i, n = T.lab.length; function mix(a, b) { var x = hexRgb(a), y = hexRgb(b); return rgbHex(x.map(function (v, k) { return v * (1 - OPACO) + y[k] * OPACO; })); }
-    for (i = 0; i < n; i++) {
-      var l = T.lab[i], v = V.lab[i]; if (v < 0 || V.z[i] <= T.z[i]) continue;
-      var a = l < 0 ? -1 : l >> 4, ch = a + "|" + (v >> 4), c = cores[v >> 4];
-      if (nova[ch] == null) { nova[ch] = cores.length; cores.push(a < 0 ? mix("#ffffff", c) : Array.isArray(cores[a]) ? cores[a].map(function (h) { return mix(h, c); }) : mix(cores[a], c)); }
-      T.lab[i] = nova[ch] * 16 + (l < 0 ? v & 15 : l & 15);
-    }
-  }
-  function canto(U, V, D, s, a, b, c) {   /* o ângulo do triângulo no vértice a */
-    var x = U[b] - U[a], y = V[b] - V[a], z = (D[b] - D[a]) * s, p = U[c] - U[a], q = V[c] - V[a], r = (D[c] - D[a]) * s, L = Math.sqrt((x * x + y * y + z * z) * (p * p + q * q + r * r));
-    return L > 0 ? Math.acos(Math.max(-1, Math.min(1, (x * p + y * q + z * r) / L))) : 0;
-  }
-  /* o plano de corte é dado na coordenada do mundo do eixo do olhar */
-  function dOlho(B, p) { return p * (B.d[0] + B.d[1] + B.d[2]); }
-
-  function corteCheio(m, seg, px) {
-    /* encadeia os segmentos em anéis para o preenchimento; a borda só onde não está dentro de outra casca da mesma peça */
-    var mapa = {}, i, aneis = [];
-    function ch(p) { return Math.round(p[0] * 50) + "," + Math.round(p[1] * 50); }
-    seg.forEach(function (s, j) { var a = ch(s[0]); if (a === ch(s[1])) return; (mapa[a] = mapa[a] || []).push(j); });
-    var usado = {};
-    for (i = 0; i < seg.length; i++) {
-      if (usado[i] || ch(seg[i][0]) === ch(seg[i][1])) continue;
-      var an = [], at = i, ini = ch(seg[i][0]);
-      while (at != null && !usado[at]) { usado[at] = 1; an.push([seg[at][0][0], seg[at][0][1]]); var fim = ch(seg[at][1]); if (fim === ini) break; var L = (mapa[fim] || []).filter(function (j) { return !usado[j]; }); at = L.length ? L[0] : null; }
-      if (an.length > 2) aneis.push(an);
-    }
-    if (!aneis.length) return null;
-    var bordas = [];
-    seg.forEach(function (s) {
-      var dx = s[1][0] - s[0][0], dy = s[1][1] - s[0][1], L = Math.sqrt(dx * dx + dy * dy); if (L < 0.05) return;
-      var nP = Math.max(1, Math.ceil(L / 3)), nx = dy / L, ny = -dx / L, ab = null, e = 0.35;
-      for (var j = 0; j <= nP; j++) {
-        var ok = false; if (j < nP) { var f = (j + 0.5) / nP, x = s[0][0] + dx * f, y = s[0][1] + dy * f; ok = (voltas(seg, x + nx * e, y + ny * e) === 0) !== (voltas(seg, x - nx * e, y - ny * e) === 0); }
-        if (ok && ab == null) ab = j; if (!ok && ab != null) { bordas.push([(s[0][0] + dx * ab / nP) / px, (s[0][1] + dy * ab / nP) / px, (s[0][0] + dx * j / nP) / px, (s[0][1] + dy * j / nP) / px]); ab = null; }
-      }
-    });
-    return { id: m.id, ordem: m.ordem, cor: m.corCorte || m.cor, hach: m.hach || null, nz: true, d: caminho(aneis.map(function (a) { return dp(a, 0.05); }), px), bordas: bordas, aneis: aneis.map(function (a) { return dp(a, 0.05).map(function (p) { return [p[0] / px, p[1] / px]; }); }) };
-  }
-  /* a parede de um corpo oco: a faixa de `casca` para dentro do contorno de fora, com as aberturas (m) abertas */
-  function corteCasca(m, seg, W, H, s, px, Xp, Yp) {
-    function emPx(L) { return arr(L).map(function (q) { var x0 = Xp(q.u0), x1 = Xp(q.u1), y0 = Yp(q.v1), y1 = Yp(q.v0); return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]; }); }
-    function porRet(L, fn) { L.forEach(function (b) { for (var y = Math.max(0, Math.round(b[1])); y < Math.min(H, Math.round(b[3])); y++) for (var x = Math.max(0, Math.round(b[0])); x < Math.min(W, Math.round(b[2])); x++) fn(y * W + x); }); }
-    var mk = mascaraDe(seg, W, H), i, t = m.casca > 0 ? m.casca * s : Infinity, lab = new Int8Array(W * H).fill(-1);
-    /* `furos`: material que a malha tem e a peça real não tem (a abertura do porta-tampa, o canal da calha): sai antes de tudo */
-    porRet(emPx(m.furos), function (j) { mk[j] = 0; });
-    var fora = new Uint8Array(mk); porRet(emPx(m.aberturas), function (j) { fora[j] = 1; });
-    var ds = t < Infinity ? distancia(fora, W, H) : null;
-    for (i = 0; i < mk.length; i++) if (mk[i]) lab[i] = !ds || ds[i] <= t + 0.25 ? 1 : 0;
-    var ct = contornos(W, H, function (q) { return lab[q]; });
-    var par = ct[1] || [], bordas = [];
-    par.forEach(function (an) { for (var j = 0; j < an.length; j++) { var A = an[j], C = an[(j + 1) % an.length]; bordas.push([A[0] / px, A[1] / px, C[0] / px, C[1] / px]); } });
-    return { id: m.id, ordem: m.ordem, cor: m.corCorte || m.cor, hach: m.hach || null, aneis: par.map(function (a) { return a.map(function (p) { return [p[0] / px, p[1] / px]; }); }), d: caminho(par, px), bordas: bordas, vazio: ct[0] && ct[0].length ? caminho(ct[0], px) : null, corVazio: m.corVazio || null, aneisVazio: (ct[0] || []).map(function (a) { return a.map(function (p) { return [p[0] / px, p[1] / px]; }); }) };
-  }
-
-  function fita(q, T, px) {
-    var idx = q.m.idx, sol = q.sol, E = {}, prox = {}, P = {}, i, j, d = "";
-    for (i = 0; i < idx.length; i += 3) {
-      if (!q.nf[i / 3] || (!q.umLado && q.nf[i / 3][2] <= 0)) continue;   /* a fita tem as duas faces: uma basta (a da gravação só tem uma) */
-      var a = idx[i], b = idx[i + 1], c = idx[i + 2], X = Math.floor((q.U[a] + q.U[b] + q.U[c]) / 3), Y = Math.floor((q.V[a] + q.V[b] + q.V[c]) / 3), D = (q.D[a] + q.D[b] + q.D[c]) / 3;
-      if (X < 0 || Y < 0 || X >= T.W || Y >= T.H || T.z[Y * T.W + X] > D + (q.umLado ? 0.0006 : K.folgaZ)) continue;
-      for (j = 0; j < 3; j++) { var va = idx[i + j], vb = idx[i + (j + 1) % 3], sa = sol[va], sb = sol[vb]; P[sa] = va; P[sb] = vb; if (E[sb + "_" + sa]) delete E[sb + "_" + sa]; else E[sa + "_" + sb] = [sa, sb]; }
-    }
-    Object.keys(E).forEach(function (k) { (prox[E[k][0]] = prox[E[k][0]] || []).push(E[k][1]); });
-    Object.keys(prox).forEach(function (k0) {
-      while (prox[k0].length) { var an = [k0], at = prox[k0].pop(); while (String(at) !== String(k0)) { an.push(at); if (!prox[at] || !prox[at].length) break; at = prox[at].pop(); } if (an.length > 2) d += "M" + an.map(function (s) { return r3(q.U[P[s]] / px) + " " + r3(q.V[P[s]] / px); }).join("L") + "Z"; }
-    });
-    return d;
-  }
-  /* os pedaços soltos da gravação em caminhos sem sobreposição: dois traços cruzados no mesmo caminho abriam um furo no cruzamento (o preenchimento é par-ímpar) */
-  function camadas(q, T, px) {
-    var L = [], gr = grupos(q.m.idx, q.sol);
-    /* o traço que volta sobre ele mesmo (6, 8, 9, 4, A) furava do mesmo jeito dentro da letra, e o "C6" lia-se "CS": o pedaço que passa por cima entra outra vez, em outro caminho */
-    gr.slice().forEach(function (g) {
-      var i, j, vistos = {}; for (i = 0; i < g.length; i++) for (j = i + 1; j < g.length; j++) if (!vistos[g[j]] && !vizinhos(g[i], g[j]) && cruzam(g[i], g[j])) { vistos[g[j]] = 1; gr.push([g[j]]); }
-    });
-    function vizinhos(a, b) { for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) if (q.sol[q.m.idx[a * 3 + i]] === q.sol[q.m.idx[b * 3 + j]]) return true; return false; }
-    function cruzam(a, b) {   /* eixos separadores dos dois triângulos, com folga: encostar não conta */
-      var P = [a, b].map(function (t) { return [0, 1, 2].map(function (j) { var v = q.m.idx[t * 3 + j]; return [q.U[v], q.V[v]]; }); });
-      for (var t = 0; t < 2; t++) for (var i = 0; i < 3; i++) {
-        var p = P[t][i], r = P[t][(i + 1) % 3], nx = r[1] - p[1], ny = p[0] - r[0], l = Math.sqrt(nx * nx + ny * ny) || 1, m = P.map(function (T3) { var d = T3.map(function (c) { return (c[0] * nx + c[1] * ny) / l; }); return [Math.min.apply(null, d), Math.max.apply(null, d)]; });
-        if (m[0][1] < m[1][0] + 0.02 || m[1][1] < m[0][0] + 0.02) return false;
-      }
-      return true;
-    }
-    gr.forEach(function (g) {
-      var b = [Infinity, Infinity, -Infinity, -Infinity], idx = [], nf = [];
-      g.forEach(function (t) { nf.push(q.nf[t]); for (var j = 0; j < 3; j++) { var v = q.m.idx[t * 3 + j]; idx.push(v); b[0] = Math.min(b[0], q.U[v]); b[1] = Math.min(b[1], q.V[v]); b[2] = Math.max(b[2], q.U[v]); b[3] = Math.max(b[3], q.V[v]); } });
-      var c = L.filter(function (c) { return !c.b.some(function (a) { return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]; }); })[0];
-      if (!c) L.push(c = { b: [], idx: [], nf: [] }); c.b.push(b); c.idx = c.idx.concat(idx); c.nf = c.nf.concat(nf);
-    });
-    return L.map(function (c) { return fita({ m: { idx: c.idx }, sol: q.sol, U: q.U, V: q.V, D: q.D, nf: c.nf, umLado: true }, T, px); }).filter(Boolean);
-  }
-  /* os triângulos de cada parte solta da malha */
-  function grupos(idx, sol) {
-    var pai = [], i, por = {}, o = []; function raiz(a) { while (pai[a] !== a) { pai[a] = pai[pai[a]]; a = pai[a]; } return a; }
-    for (i = 0; i < idx.length; i++) if (pai[sol[idx[i]]] == null) pai[sol[idx[i]]] = sol[idx[i]];
-    for (i = 0; i < idx.length; i += 3) { var a = raiz(sol[idx[i]]); pai[raiz(sol[idx[i + 1]])] = a; pai[raiz(sol[idx[i + 2]])] = a; }
-    for (i = 0; i < idx.length; i += 3) { var r = raiz(sol[idx[i]]); if (!por[r]) o.push(por[r] = []); por[r].push(i / 3); } return o;
-  }
-  /* A GRAVAÇÃO SAI DO CORPO (28/12/2026): na peça feita da foto a letra, a marca e a costura são fitas chatas do MESMO material de outras partes. Na folha elas levavam luz, sombra de
-     contato e linha de contorno: o "OFF" branco saía cinza e a sombra das letras manchava a face. Aqui a malha é dividida: o corpo com pouca diferença de tom entre as faces (na foto de
-     catálogo o lado tem 0,97 do tom da frente; a luz da folha dava 0,66), a faixa larga chapada na cor dela e o traço fino em vetor.
-     m = a malha da folha; esc = a sombra que o gerador já pôs em cada vértice (na gravação ela é o tom do sulco; no corpo é a mesma do 3D, e a folha não calcula outra por cima). Quem chama: js/elepranchasdet.js malhas() */
-  var FOSCO = /concreto|argamassa|tijolo|brita|madeira/i, METAL = /aço|alum[ií]nio|latão|cobre|cromado|bronze|zincado/i;
-  function separaChapas(m, esc) {
-    var sol = soldar(m.pos), corpo = [], chapas = {}, i, j; function copia(idx, ex) { var o = {}, k; for (k in m) o[k] = m[k]; for (k in ex) o[k] = ex[k]; o.idx = idx; if (o.escPropria) { var mp = {}; o.esc = []; idx.forEach(function (v) { if (mp[v] == null) { mp[v] = 1; o.esc.push(esc[v] || 0); } }); } return enxuga(o); }   /* na ordem em que o enxuga() renumera os vértices */
-    grupos(m.idx, sol).forEach(function (g) {
-      var A = {}, k, e = 0, idx = [], volta = 0, area = 0;
-      g.forEach(function (t) { for (j = 0; j < 3; j++) { var a = m.idx[t * 3 + j], b = m.idx[t * 3 + (j + 1) % 3], sa = sol[a], sb = sol[b], ch = sa < sb ? sa + "_" + sb : sb + "_" + sa; if (A[ch]) A[ch] = -1; else A[ch] = [a, b]; idx.push(a); e += esc && esc[a] || 0; } });
-      function d(a, b) { return [0, 1, 2].map(function (n) { return m.pos[b * 3 + n] - m.pos[a * 3 + n]; }); }
-      function L3(v) { return Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
-      for (k in A) if (A[k] !== -1) volta += L3(d(A[k][0], A[k][1]));
-      if (!volta || g.length >= 60) { corpo.push(idx); return; }
-      for (i = 0; i < idx.length; i += 3) { var p = d(idx[i], idx[i + 1]), q = d(idx[i], idx[i + 2]); area += L3([p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]) / 2; }
-      var larga = 2 * area / volta > 0.0011;   /* a largura média da fita: a letra tem até 0,9 mm (a marca do quadro); a faixa da marca e o fundo escuro do borne, milímetros */
-      var tom = Math.round(Math.max(0, Math.min(0.6, e / idx.length)) * 5) / 5, c = (larga ? "L" : "f") + tom; (chapas[c] = chapas[c] || { larga: larga, tom: tom, idx: [] }).idx.push(idx);
-    });
-    function junta(L) { return Array.prototype.concat.apply([], L); }
-    var o = corpo.length ? [copia(junta(corpo), { contraste: FOSCO.test(m.material) || METAL.test(m.material) ? null : 0.3, escPropria: !!esc })] : [];
-    Object.keys(chapas).forEach(function (k) { var c = chapas[k], cor = rgbHex(hexRgb(m.cor).map(function (v) { return v * (1 - c.tom); })); o.push(copia(junta(c.idx), c.larga ? { cor: cor, tomFixo: true, semSombra: true, semLinha: true, soVista: true } : { cor: cor, porCima: "cheia", semSombra: true, semLinha: true, soVista: true })); });
-    return o;
-  }
-  function soldar(pos) {
-    var id = {}, nS = 0, N = pos.length / 3, sol = new Int32Array(N);
-    for (var i = 0; i < N; i++) { var kk = Math.round(pos[i * 3] * K.solda) + "," + Math.round(pos[i * 3 + 1] * K.solda) + "," + Math.round(pos[i * 3 + 2] * K.solda); if (id[kk] == null) id[kk] = nS++; sol[i] = id[kk]; }
-    return sol;
-  }
-  /* arestas vivas + silhueta, só o que se vê */
-  function arestas(q, T, d0, px, out) {
-    var U = q.U, V = q.V, D = q.D, idx = q.m.idx, sol = q.sol, E = {}, i, j;
-    for (i = 0; i < idx.length; i += 3) {
-      var nf = q.nf[i / 3]; if (!nf) continue;
-      for (j = 0; j < 3; j++) { var a = idx[i + j], b = idx[i + (j + 1) % 3], sa = sol[a], sb = sol[b]; if (sa === sb) continue; var ch = sa < sb ? sa + "_" + sb : sb + "_" + sa; if (!E[ch]) E[ch] = { a: a, b: b, f: [] }; E[ch].f.push(nf); }
-    }
-    var W = T.W, H = T.H, z = T.z, eps = K.folgaZ + (q.m.frente || 0), seg = [];
-    Object.keys(E).forEach(function (ch) {
-      var e = E[ch], cl = null, f = e.f;
-      if (f.length !== 2) cl = "vinco";
-      else {
-        var s0 = f[0][2], s1 = f[1][2], co = f[0][0] * f[1][0] + f[0][1] * f[1][1] + f[0][2] * f[1][2];
-        if ((s0 > 1e-4 && s1 < 1e-4) || (s1 > 1e-4 && s0 < 1e-4)) cl = "silhueta"; else if (co < K.vinco && (s0 > 1e-4 || s1 > 1e-4)) cl = "vinco";
-      }
-      if (!cl) return;
-      var A = [U[e.a], V[e.a], D[e.a]], C = [U[e.b], V[e.b], D[e.b]], FC = q.m.furoCil, ps = q.m.pos;
-      if (FC && [e.a, e.b].every(function (v) { var ax = ps[v * 3] - FC.x, az = ps[v * 3 + 2] - FC.z; return ax * ax + az * az < FC.r * FC.r; })) return;
-      if (d0 != null) { if (A[2] > d0 && C[2] > d0) return; if (A[2] > d0 || C[2] > d0) { var t = (d0 - A[2]) / (C[2] - A[2]), M = [A[0] + (C[0] - A[0]) * t, A[1] + (C[1] - A[1]) * t, d0]; if (A[2] > d0) A = M; else C = M; } }
-      var dx = C[0] - A[0], dy = C[1] - A[1], L = Math.sqrt(dx * dx + dy * dy); if (L < 0.35) return;
-      var nP = Math.max(1, Math.ceil(L)), ini = null;
-      for (var j2 = 0; j2 <= nP; j2++) {
-        var ve = false;
-        if (j2 < nP) {
-          var g = (j2 + 0.5) / nP, X = Math.floor(A[0] + dx * g), Y = Math.floor(A[1] + dy * g), dd = A[2] + (C[2] - A[2]) * g + eps;
-          if (X >= 0 && Y >= 0 && X < W && Y < H) { var ii = Y * W + X; ve = z[ii] <= dd || (X > 0 && z[ii - 1] <= dd) || (X < W - 1 && z[ii + 1] <= dd) || (Y > 0 && z[ii - W] <= dd) || (Y < H - 1 && z[ii + W] <= dd); }
-        }
-        if (ve && ini == null) ini = j2;
-        if (!ve && ini != null) { if (j2 - ini > 1 || nP < 3) seg.push([A[0] + dx * ini / nP, A[1] + dy * ini / nP, A[0] + dx * j2 / nP, A[1] + dy * j2 / nP, cl]); ini = null; }
-      }
-    });
-    /* duas arestas no mesmo lugar do papel (a de trás escondida pela folga, a face dupla) valem uma */
-    var visto = {};
-    seg.forEach(function (g) { var a = Math.round(g[0]) + "," + Math.round(g[1]), b = Math.round(g[2]) + "," + Math.round(g[3]), c = a < b ? a + "|" + b : b + "|" + a; if (visto[c] != null) { if (g[4] === "silhueta") out[visto[c]][4] = "silhueta"; return; } visto[c] = out.length; out.push([g[0] / px, g[1] / px, g[2] / px, g[3] / px, g[4]]); });
-  }
-
-  /* ---------------------------------------------------------------- na folha */
-  function n3(v) { return String(Math.round(v * 1000) / 1000); }
-  /* desloca um caminho "M x y L x y …Z" (é o único formato que este módulo escreve) */
-  function desloca(d, ox, oy) { var i = 0; return d.replace(/-?\d+(?:\.\d+)?/g, function (t) { return n3(+t + (i++ % 2 ? oy : ox)); }); }
-  function desenhar(D, v, x, y, o) {
-    o = o || {}; var cam = o.camada || "HID-SIMBOLO", cor = o.corTraco || K.corTraco, porT = {}, esc = o.pena || 1;
-    if (!o.semTom) v.cheios.forEach(function (c) { D.add('<path d="' + desloca(c.d, x, y) + '" fill="' + c.cor + '" fill-rule="evenodd" stroke="none"/>'); });
-    v.linhas.forEach(function (l) { (porT[l[4]] = porT[l[4]] || []).push(l); });
-    Object.keys(porT).forEach(function (t) { porT[t].forEach(function (l) { D.add('<line x1="' + n3(x + l[0]) + '" y1="' + n3(y + l[1]) + '" x2="' + n3(x + l[2]) + '" y2="' + n3(y + l[3]) + '" stroke="' + cor + '" stroke-width="' + n3(K.traco[t] * esc) + '" stroke-linecap="round" data-cam="' + cam + '"/>'); }); });
-    v.cortes.forEach(function (c) { if (c.vazio && c.corVazio) D.add('<path d="' + desloca(c.vazio, x, y) + '" fill="' + c.corVazio + '" fill-rule="evenodd" stroke="none"/>'); });
-    if (typeof o.meio === "function") o.meio();   /* o que fica dentro do vazio (água, boia): por cima do fundo e por baixo da parede cortada */
-    v.cortes.forEach(function (c) { corteNaFolha(D, c, x, y, cam, o); });
-    D.traco([[x, y], [x + v.w, y], [x + v.w, y + v.h], [x, y + v.h]], true);
-  }
-  function corteNaFolha(D, c, x, y, cam, o) {
-    D.add('<path d="' + desloca(c.d, x, y) + '" fill="' + (typeof c.cor === "number" ? rgbHex(hexRgb(c.cor)) : c.cor) + '"' + (c.nz ? "" : ' fill-rule="evenodd"') + ' stroke="none"/>');
-    if (c.hach && typeof o.hachura === "function") arr(c.aneis).forEach(function (a) { o.hachura(a.map(function (p) { return [p[0] + x, p[1] + y]; }), c.hach); });
-    c.bordas.forEach(function (l) { D.add('<line x1="' + n3(x + l[0]) + '" y1="' + n3(y + l[1]) + '" x2="' + n3(x + l[2]) + '" y2="' + n3(y + l[3]) + '" stroke="#15181c" stroke-width="' + n3((o.penaCorte || K.traco.corte)) + '" stroke-linecap="round" data-cam="' + cam + '"/>'); });
-  }
-
-  /* ---------------------------------------------------------------- malhas */
-  function daFamilia(av, f, o) {
-    o = o || {}; var th = num(f.rotY, num(f.inst && f.inst.rotY, 0)), c = Math.cos(th), s = Math.sin(th), out = [];
-    arr(av && av.solidos).forEach(function (q) {
-      if (!q.v || !q.f) return; var pos = new Array(q.v.length), i, ox = num(q.x, 0), oy = num(q.y, 0), oz = num(q.z, 0);
-      for (i = 0; i < q.v.length; i += 3) { var x = q.v[i] + ox, y = q.v[i + 1] + oy, z = q.v[i + 2] + oz; pos[i] = num(f.x, 0) + x * c + z * s; pos[i + 1] = num(f.y, 0) + y; pos[i + 2] = num(f.z, 0) - x * s + z * c; }
-      var m = { id: q.id || q.nome, partes: q.partes, material: q.material, pos: pos, idx: q.f, cor: (o.cores && o.cores[q.material]) || q.cor || "#dfe3e7" };
-      out.push(m);
-    });
-    return out;
-  }
-  function prisma(pts, y0, y1, extra) {
-    var P = pts.slice(), a = 0, i, nP, pos = [], idx = []; for (i = 0; i < P.length; i++) { var A = P[i], C = P[(i + 1) % P.length]; a += A[0] * C[1] - C[0] * A[1]; } if (a < 0) P.reverse(); nP = P.length;
-    P.forEach(function (p) { pos.push(p[0], y0, p[1]); }); P.forEach(function (p) { pos.push(p[0], y1, p[1]); });
-    for (i = 1; i + 1 < nP; i++) idx.push(0, i, i + 1, nP, nP + i + 1, nP + i);
-    for (i = 0; i < nP; i++) { var j = (i + 1) % nP; idx.push(i, nP + j, j, i, nP + i, nP + j); }
-    var m = { pos: pos, idx: idx, cor: "#e6e6e6" }; for (var k in extra || {}) m[k] = extra[k]; return m;
-  }
-  /* as partes soltas de uma malha (peças que só se encostam), da maior para a menor */
-  function componentes(m) {
-    var sol = soldar(m.pos), pai = [], i; function raiz(a) { while (pai[a] !== a) { pai[a] = pai[pai[a]]; a = pai[a]; } return a; }
-    for (i = 0; i < sol.length; i++) if (pai[sol[i]] == null) pai[sol[i]] = sol[i];
-    for (i = 0; i < m.idx.length; i += 3) { var a = raiz(sol[m.idx[i]]); pai[raiz(sol[m.idx[i + 1]])] = a; pai[raiz(sol[m.idx[i + 2]])] = a; }
-    var por = {}, L = []; for (i = 0; i < m.idx.length; i += 3) { var r = raiz(sol[m.idx[i]]); if (!por[r]) L.push(por[r] = []); por[r].push(m.idx[i], m.idx[i + 1], m.idx[i + 2]); }
-    return L.sort(function (p, q) { return q.length - p.length; }).map(function (idx) { var o = {}; for (var k in m) o[k] = m[k]; o.idx = idx; return enxuga(o); });
-  }
-  function enxuga(m) { var mp = {}, pos = [], idx = m.idx.map(function (v) { if (mp[v] == null) { mp[v] = pos.length / 3; pos.push(m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]); } return mp[v]; }); m.pos = pos; m.idx = idx; return m; }
-  function move(m, dx, dy, dz) { var o = {}; for (var k in m) o[k] = m[k]; o.pos = m.pos.slice(); for (var i = 0; i < o.pos.length; i += 3) { o.pos[i] += dx; o.pos[i + 1] += dy; o.pos[i + 2] += dz; } return o; }
-  /* a SOMBRA DE CONTATO do conjunto desenhado (js/hidpecafoto.js oclusao), uma por vértice em m.esc. d0 (com a base) = plano de corte: o que está à frente dele não faz sombra —
-     a peça aberta recebe a luz de quem olha, senão o interior do corte sairia preto */
-  function sombrear(malhas, base, d0) {
-    var PF = global.HidPecaFoto || null; if (!PF && typeof require === "function") { try { PF = require("./hidpecafoto.js"); } catch (e) { PF = null; } } if (!PF || !PF.oclusao) return malhas;
-    var Ls = arr(malhas).filter(function (m) { return m && m.pos && m.idx && m.idx.length && !m.soCorte; }), ps = Ls.map(function (m) {
-      var f = m.idx, i, D; if (d0 != null && base && !m.inteiro) { D = base.d; f = []; for (i = 0; i < m.idx.length; i += 3) if ([0, 1, 2].some(function (j) { var v = m.idx[i + j] * 3; return dot3(D, m.pos[v], m.pos[v + 1], m.pos[v + 2]) <= d0 + 1e-6; })) f.push(m.idx[i], m.idx[i + 1], m.idx[i + 2]); }
-      return { v: m.pos, f: f, tapa: m.semSombra !== true, recebe: m.semSombra !== true && m.recebe !== false && !m.escPropria };
-    });
-    PF.oclusao(ps, { raios: 48 }).forEach(function (e, i) { if (!Ls[i].escPropria) Ls[i].esc = alisa(Ls[i], d0 != null ? e.map(function (v) { return Math.min(0.55, v * 0.75); }) : e); }); return malhas;   /* o corte está aberto para quem olha: sombra mais leve */
-  }
-  /* a sombra é uma amostra por vértice (48 raios): a média com os vizinhos tira o grão, que na folha vira mancha de borda dura */
-  function alisa(m, e) {
-    var sol = soldar(m.pos), n = 0, i, j, v, S, C; for (i = 0; i < sol.length; i++) n = Math.max(n, sol[i] + 1); v = new Float64Array(n); C = new Float64Array(n);
-    for (i = 0; i < sol.length; i++) { v[sol[i]] += e[i] || 0; C[sol[i]]++; } for (i = 0; i < n; i++) v[i] /= C[i] || 1;
-    for (var p = 0; p < 2; p++) { S = new Float64Array(n); C = new Float64Array(n); for (i = 0; i < m.idx.length; i += 3) for (j = 0; j < 3; j++) { var a = sol[m.idx[i + j]], b = sol[m.idx[i + (j + 1) % 3]]; S[a] += v[b]; S[b] += v[a]; C[a]++; C[b]++; } for (i = 0; i < n; i++) if (C[i]) v[i] = v[i] * 0.4 + S[i] / C[i] * 0.6; }
-    return Array.prototype.map.call(sol, function (s) { return v[s]; });
-  }
-  /* a malha aumentada `f` vezes em volta do centro dela (o fundo escuro da boca, para não sobrar fio branco na borda do furo) */
-  function abre(m, f) {
-    var c = caixaDe([m]), o = {}, k; for (k in m) o[k] = m[k]; var x = (c.x0 + c.x1) / 2, y = (c.y0 + c.y1) / 2, z = (c.z0 + c.z1) / 2;
-    o.pos = m.pos.map(function (v, i) { var q = i % 3 === 0 ? x : i % 3 === 1 ? y : z; return q + (v - q) * f; }); return o;
-  }
-  /* a base de uma axonométrica: gira `az` em volta da vertical e olha de `el` acima do horizonte (rad) */
-  function axono(az, el) { var ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el); return { u: [ca, 0, -sa], v: [sa * se, -ce, ca * se], d: [sa * ce, se, ca * ce] }; }
-  /* a janela (m) que contém as malhas na vista `o`, com a folga `f` */
-  function janelaDe(malhas, o, f) {
-    var B = baseDe(o), cima = B.v[1] === 0, J = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity }; f = f || 0;
-    arr(malhas).forEach(function (m) { for (var i = 0; i < m.pos.length; i += 3) { var u = dot3(B.u, m.pos[i], m.pos[i + 1], m.pos[i + 2]), v = dot3(B.v, m.pos[i], m.pos[i + 1], m.pos[i + 2]); if (!cima) v = -v; if (u < J.u0) J.u0 = u; if (u > J.u1) J.u1 = u; if (v < J.v0) J.v0 = v; if (v > J.v1) J.v1 = v; } });
-    J.u0 -= f; J.u1 += f; J.v0 -= f; J.v1 += f; return J;
-  }
-  function caixaDe(malhas) {
-    var b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
-    arr(malhas).forEach(function (m) { for (var i = 0; i < m.pos.length; i += 3) { b.x0 = Math.min(b.x0, m.pos[i]); b.x1 = Math.max(b.x1, m.pos[i]); b.y0 = Math.min(b.y0, m.pos[i + 1]); b.y1 = Math.max(b.y1, m.pos[i + 1]); b.z0 = Math.min(b.z0, m.pos[i + 2]); b.z1 = Math.max(b.z1, m.pos[i + 2]); } });
-    return b;
-  }
-
-  var HidPecaReal = { VERSAO: 1, K: K, vista: vista, desenhar: desenhar, daFamilia: daFamilia, prisma: prisma, caixaDe: caixaDe, componentes: componentes, separaChapas: separaChapas, move: move, abre: abre, sombrear: sombrear, axono: axono, janelaDe: janelaDe, projeta: function (o, p) { var B = baseDe(o), v = dot3(B.v, p[0], p[1], p[2]); return [dot3(B.u, p[0], p[1], p[2]), B.v[1] === 0 ? v : -v]; }, tomDe: tomDe };
-  global.HidPecaReal = HidPecaReal;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidPecaReal;
-  /* hid:geometria-fim */
+/*RA:cc974a97a796447ac39dc425c1c563a0:b376c7e6ea5b803cd79d92cb653aaea9*/
+(function (a) {
+"use strict";
+var b = {
+pxMm: 7,
+pxMax: 2600,
+vinco: 0.80,
+folgaZ: 0.0022,
+solda: 1e5,
+tons: [0.66, 0.72, 0.78, 0.84, 0.90, 0.95, 1.0, 1.05, 1.10, 1.16, 1.23, 1.31], tomBase: 6,
+luz: [-0.50, 0.62, 0.60], ambiente: 0.34,
+areaMin: 10,
+dp: 0.75,
+traco: { silhueta: 0.16, vinco: 0.07, corte: 0.32 }, corTraco: "#3b4047"
+};
+function c(ga) { return Array.isArray(ga) ? ga : []; }
+function d(ga, ha) { var ia = Number(ga); return ga != null && isFinite(ia) ? ia : ha; }
+function e(ga) { return Math.round(ga * 1000) / 1000; }
+function f(ga) { if (typeof ga === "number") return [(ga >> 16) & 255, (ga >> 8) & 255, ga & 255]; var ha = /^#?([0-9a-f]{6})$/i.exec(String(ga || "")); var ia = ha ? parseInt(ha[1], 16) : 0xc8ccd1; return [(ia >> 16) & 255, (ia >> 8) & 255, ia & 255]; }
+function g(ga) { return "#" + ga.map(function (ha) { var ia = Math.max(0, Math.min(255, Math.round(ha))).toString(16); return ia.length < 2 ? "0" + ia : ia; }).join(""); }
+var h = 0.34 + 0.66 * 6.5 / 12;
+function i(ga, ha) { var ia = f(ga), ja = b.tons[ha]; return g(ia.map(function (ka) { return ja <= 1 ? ka * ja + (1 - ja) * 18 : ka + (255 - ka) * (ja - 1) * 1.5; })); }
+function j(ga, ha) { return ha == null ? ga : b.tomBase + Math.round((ga - b.tomBase) * ha); }
+function k(ga, ha) { ha = ha || b.tons.length; var ia = Math.floor((ga - 0.34) / 0.66 * ha); return ia < 0 ? 0 : ia >= ha ? ha - 1 : ia; }
+var l = { n: 16, y0: 14, y1: 158 }, m = null;
+function n() { if (m) return m; m = a.HidAcabamento || null; if (!m && typeof require === "function") { try { m = require("./hidacabamento.js"); } catch (ga) { m = null; } } return m; }
+function o(ga, ha) { var ia = n(), ja = ga.d[0] * ga.d[0] + ga.d[2] * ga.d[2] > 0.04 ? ga.d : ga.v, ka = ia && ia.LUZ[ha]; return ka ? Math.atan2(ja[2], ja[0]) - ka.az * Math.PI / 180 : 0; }
+function p(ga) {
+var ha = n().tom(ga.luz, ga.papel, 0, 0, 0, 0, 0), ia = (ha[0] + ha[1] + ha[2]) / 3 || 1, ja = [], ka, la;
+for (ka = 0; ka < l.n; ka++) { la = l.y0 + (l.y1 - l.y0) * (ka + 0.5) / l.n; ja.push(g([ha[0] * la / ia, ha[1] * la / ia, ha[2] * la / ia])); } return ja;
+}
+var q = {
+"z": { u: [1, 0, 0], v: [0, -1, 0], d: [0, 0, 1] },
+"-z": { u: [-1, 0, 0], v: [0, -1, 0], d: [0, 0, -1] },
+"x": { u: [0, 0, -1], v: [0, -1, 0], d: [1, 0, 0] },
+"-x": { u: [0, 0, 1], v: [0, -1, 0], d: [-1, 0, 0] },
+"cima": { u: [1, 0, 0], v: [0, 0, 1], d: [0, 1, 0] }
+};
+function r(ga) { return ga.base || q[ga.eixo || "z"]; }
+function s(ga, ha, ia, ja) { return ga[0] * ha + ga[1] * ia + ga[2] * ja; }
+function t(ga, ha) { this.W = ga; this.H = ha; this.z = new Float64Array(ga * ha).fill(-Infinity); this.lab = new Int32Array(ga * ha).fill(-1); }
+t.prototype.tri = function (ga, ha, ia, ja, ka, la) {
+var ma = this.W, na = this.H, oa = this.z, pa = this.lab, qa = this.suave;
+var ra = Math.max(0, Math.floor(Math.min(ga[0], ha[0], ia[0]) - 0.5)), sa = Math.min(ma - 1, Math.ceil(Math.max(ga[0], ha[0], ia[0]) - 0.5));
+var ta = Math.max(0, Math.floor(Math.min(ga[1], ha[1], ia[1]) - 0.5)), ua = Math.min(na - 1, Math.ceil(Math.max(ga[1], ha[1], ia[1]) - 0.5));
+var va = (ha[0] - ga[0]) * (ia[1] - ga[1]) - (ia[0] - ga[0]) * (ha[1] - ga[1]); if (Math.abs(va) < 1e-12) return;
+for (var wa = ta; wa <= ua; wa++) {
+var xa = wa + 0.5;
+for (var ya = ra; ya <= sa; ya++) {
+var za = ya + 0.5, Aa = ((ha[0] - za) * (ia[1] - xa) - (ia[0] - za) * (ha[1] - xa)) / va, Ba = ((ia[0] - za) * (ga[1] - xa) - (ga[0] - za) * (ia[1] - xa)) / va, Ca = 1 - Aa - Ba;
+if (Aa < -1e-9 || Ba < -1e-9 || Ca < -1e-9) continue;
+var Da = Aa * ga[2] + Ba * ha[2] + Ca * ia[2], Ea = wa * ma + ya;
+if (ka) { var Fa = Aa * ga[4] + Ba * ha[4] + Ca * ia[4] - ka[0], Ga = Aa * ga[5] + Ba * ha[5] + Ca * ia[5] - ka[1]; if (Fa * Fa + Ga * Ga < ka[2]) continue; }
+if (Da > oa[Ea]) { oa[Ea] = Da; pa[Ea] = (la && Aa * ga[6] + Ba * ha[6] + Ca * ia[6] < la[0] ? la[1] : ja) * 16 + j(k(Aa * ga[3] + Ba * ha[3] + Ca * ia[3], this.nT), qa); }
+}
+}
+};
+function u(ga, ha) {
+if (ha == null) return ga; var ia = [];
+for (var ja = 0; ja < ga.length; ja++) {
+var ka = ga[ja], la = ga[(ja + 1) % ga.length], ma = ha - ka[2], na = ha - la[2];
+if (ma >= 0) ia.push(ka);
+if ((ma > 0 && na < 0) || (ma < 0 && na > 0)) { var oa = ma / (ma - na); ia.push([ka[0] + (la[0] - ka[0]) * oa, ka[1] + (la[1] - ka[1]) * oa, ha, ka[3] + (la[3] - ka[3]) * oa, ka[4] + (la[4] - ka[4]) * oa, ka[5] + (la[5] - ka[5]) * oa, ka[6] + (la[6] - ka[6]) * oa]); }
+}
+return ia;
+}
+function v(ga, ha) {
+var ia = ga.length; if (ia < 5) return ga;
+var ja = 0, ka = 0, la = -1, ma; for (ma = 1; ma < ia; ma++) { var na = Math.abs(ga[ma][0] - ga[0][0]) + Math.abs(ga[ma][1] - ga[0][1]); if (na > la) { la = na; ka = ma; } }
+var oa = {}; oa[ja] = 1; oa[ka] = 1;
+function pa(qa, ra) {
+var sa = [[qa, ra]];
+while (sa.length) {
+var ta = sa.pop(), ua = ga[ta[0] % ia], va = ga[ta[1] % ia], wa = va[0] - ua[0], xa = va[1] - ua[1], ya = Math.sqrt(wa * wa + xa * xa), za = -1, Aa = -1;
+for (var Ba = ta[0] + 1; Ba < ta[1]; Ba++) { var Ca = ga[Ba % ia], Da = ya > 1e-9 ? Math.abs((Ca[0] - ua[0]) * xa - (Ca[1] - ua[1]) * wa) / ya : Math.sqrt((Ca[0] - ua[0]) * (Ca[0] - ua[0]) + (Ca[1] - ua[1]) * (Ca[1] - ua[1])); if (Da > za) { za = Da; Aa = Ba; } }
+if (za > ha) { oa[Aa % ia] = 1; sa.push([ta[0], Aa], [Aa, ta[1]]); }
+}
+}
+pa(0, ka); pa(ka, ia);
+return ga.filter(function (qa, ra) { return oa[ra]; });
+}
+function w(ga, ha, ia, ja) {
+var ka = {}, la, ma;
+function na(ra, sa, ta, ua, va) { if (ra < 0 || (ja && !ja(ra))) return; var wa = ka[ra] || (ka[ra] = {}), xa = ta * (ga + 1) + sa; (wa[xa] = wa[xa] || []).push(va * (ga + 1) + ua); }
+for (ma = 0; ma < ha; ma++) for (la = 0; la < ga; la++) {
+var oa = ma * ga + la, pa = ia(oa); if (pa < 0) continue;
+if (ma === 0 || ia(oa - ga) !== pa) na(pa, la, ma, la + 1, ma);
+if (la === ga - 1 || ia(oa + 1) !== pa) na(pa, la + 1, ma, la + 1, ma + 1);
+if (ma === ha - 1 || ia(oa + ga) !== pa) na(pa, la + 1, ma + 1, la, ma + 1);
+if (la === 0 || ia(oa - 1) !== pa) na(pa, la, ma + 1, la, ma);
+}
+var qa = {};
+Object.keys(ka).forEach(function (ra) {
+var sa = ka[ra], ta = [], ua = Object.keys(sa);
+ua.forEach(function (va) {
+while (sa[va] && sa[va].length) {
+var wa = +va, xa = sa[va].pop(), ya = [[wa % (ga + 1), Math.floor(wa / (ga + 1))]], za = wa;
+while (xa !== wa) {
+ya.push([xa % (ga + 1), Math.floor(xa / (ga + 1))]);
+var Aa = sa[xa]; if (!Aa || !Aa.length) break;
+var Ba = Aa.length - 1;
+if (Aa.length > 1) {
+var Ca = (xa % (ga + 1)) - (za % (ga + 1)), Da = Math.floor(xa / (ga + 1)) - Math.floor(za / (ga + 1));
+for (var Ea = 0; Ea < Aa.length; Ea++) { var Fa = (Aa[Ea] % (ga + 1)) - (xa % (ga + 1)), Ga = Math.floor(Aa[Ea] / (ga + 1)) - Math.floor(xa / (ga + 1)); if (Ca * Ga - Da * Fa > 0) Ba = Ea; }
+}
+za = xa; xa = Aa.splice(Ba, 1)[0];
+}
+var Ha = 0; for (var Ia = 0; Ia < ya.length; Ia++) { var Ja = ya[Ia], Ka = ya[(Ia + 1) % ya.length]; Ha += Ja[0] * Ka[1] - Ka[0] * Ja[1]; }
+if (Math.abs(Ha) / 2 >= b.areaMin) ta.push(v(ya, b.dp));
+}
+});
+qa[ra] = ta;
+});
+return qa;
+}
+function x(ga, ha) { return ga.map(function (ia) { return "M" + ia.map(function (ja) { return e(ja[0] / ha) + " " + e(ja[1] / ha); }).join("L") + "Z"; }).join(""); }
+function y(ga, ha, ia, ja, ka) {
+var la = [], ma, na;
+for (ma = 0; ma < ja.length; ma += 3) {
+var oa = [ja[ma], ja[ma + 1], ja[ma + 2]], pa = [];
+for (na = 0; na < 3; na++) {
+var qa = oa[na], ra = oa[(na + 1) % 3], sa = ia[qa] - ka, ta = ia[ra] - ka;
+if (sa === 0) sa = 1e-9; if (ta === 0) ta = 1e-9;
+if ((sa < 0) !== (ta < 0)) { var ua = sa / (sa - ta); pa.push([ga[qa] + (ga[ra] - ga[qa]) * ua, ha[qa] + (ha[ra] - ha[qa]) * ua, sa < 0]); }
+}
+if (pa.length === 2) la.push(pa[0][2] ? [pa[0], pa[1]] : [pa[1], pa[0]]);
+}
+return la;
+}
+function z(ga, ha, ia) { var ja = 0; for (var ka = 0; ka < ga.length; ka++) { var la = ga[ka][0], ma = ga[ka][1]; if ((la[1] <= ia) !== (ma[1] <= ia)) { var na = la[0] + (ia - la[1]) / (ma[1] - la[1]) * (ma[0] - la[0]); if (na > ha) ja += ma[1] > la[1] ? 1 : -1; } } return ja; }
+function A(ga, ha, ia) {
+var ja = new Uint8Array(ha * ia), ka, la;
+for (ka = 0; ka < ia; ka++) {
+var ma = ka + 0.5, na = [];
+for (la = 0; la < ga.length; la++) { var oa = ga[la][0], pa = ga[la][1]; if ((oa[1] <= ma) !== (pa[1] <= ma)) na.push([oa[0] + (ma - oa[1]) / (pa[1] - oa[1]) * (pa[0] - oa[0]), pa[1] > oa[1] ? 1 : -1]); }
+na.sort(function (ua, va) { return ua[0] - va[0]; });
+var qa = 0; for (la = 0; la + 1 < na.length; la++) { qa += na[la][1]; if (qa !== 0) { var ra = Math.max(0, Math.ceil(na[la][0] - 0.5)), sa = Math.min(ha - 1, Math.floor(na[la + 1][0] - 0.5)); for (var ta = ra; ta <= sa; ta++) ja[ka * ha + ta] = 1; } }
+}
+return ja;
+}
+function B(ga, ha, ia) {
+var ja = 1e6, ka = new Float64Array(ha * ia), la = new Float64Array(ha * ia), ma, na, oa;
+for (ma = 0; ma < ga.length; ma++) if (ga[ma]) { ka[ma] = ja; la[ma] = ja; }
+function pa(ra, sa, ta, ua, va) {
+var wa = sa + ua, xa = ta + va, ya, za; if (wa < 0 || xa < 0 || wa >= ha || xa >= ia) { ya = 0; za = 0; } else { ya = ka[xa * ha + wa]; za = la[xa * ha + wa]; }
+ya += Math.abs(ua); za += Math.abs(va); if (ya * ya + za * za < ka[ra] * ka[ra] + la[ra] * la[ra]) { ka[ra] = ya; la[ra] = za; }
+}
+for (oa = 0; oa < ia; oa++) { for (na = 0; na < ha; na++) { ma = oa * ha + na; if (ga[ma]) { pa(ma, na, oa, -1, 0); pa(ma, na, oa, 0, -1); pa(ma, na, oa, -1, -1); pa(ma, na, oa, 1, -1); } } for (na = ha - 1; na >= 0; na--) { ma = oa * ha + na; if (ga[ma]) pa(ma, na, oa, 1, 0); } }
+for (oa = ia - 1; oa >= 0; oa--) { for (na = ha - 1; na >= 0; na--) { ma = oa * ha + na; if (ga[ma]) { pa(ma, na, oa, 1, 0); pa(ma, na, oa, 0, 1); pa(ma, na, oa, 1, 1); pa(ma, na, oa, -1, 1); } } for (na = 0; na < ha; na++) { ma = oa * ha + na; if (ga[ma]) pa(ma, na, oa, -1, 0); } }
+var qa = new Float32Array(ha * ia); for (ma = 0; ma < ga.length; ma++) qa[ma] = ga[ma] ? Math.sqrt(ka[ma] * ka[ma] + la[ma] * la[ma]) : 0; return qa;
+}
+function C(ga, ha) {
+var ia = r(ha), ja = ha.k, ka = ia.v[1] === 0, la = ha.janela, ma = ha.px || b.pxMm, na = ha.corteD != null ? ha.corteD : ha.corte == null ? null : H(ia, ha.corte);
+var oa = la.u0, pa = ka ? la.v0 : -la.v1, qa = (la.u1 - la.u0) * ja, ra = (la.v1 - la.v0) * ja;
+ma = Math.min(ma, b.pxMax / Math.max(qa, ra));
+var sa = Math.max(2, Math.ceil(qa * ma)), ta = Math.max(2, Math.ceil(ra * ma)), ua = ja * ma, va = new t(sa, ta);
+var wa = (function (Sa) { var Ta = Math.sqrt(Sa[0] * Sa[0] + Sa[1] * Sa[1] + Sa[2] * Sa[2]); return [Sa[0] / Ta, Sa[1] / Ta, Sa[2] / Ta]; })(b.luz);
+var xa = [], ya = {}, za = [], Aa = null;
+c(ga).forEach(function (Sa) {
+if (!Sa || !Sa.pos || !Sa.idx || !Sa.idx.length) return;
+var Ta = Sa.pos.length / 3, Ua = new Float64Array(Ta), Va = new Float64Array(Ta), Wa = new Float64Array(Ta), Xa;
+for (Xa = 0; Xa < Ta; Xa++) { var Ya = Sa.pos[Xa * 3], Za = Sa.pos[Xa * 3 + 1], _a = Sa.pos[Xa * 3 + 2]; Ua[Xa] = (s(ia.u, Ya, Za, _a) - oa) * ua; Va[Xa] = (s(ia.v, Ya, Za, _a) - pa) * ua; Wa[Xa] = s(ia.d, Ya, Za, _a); }
+var $a = Sa.tinta && n() && n().coefs(Sa.tinta.luz, Sa.tinta.papel) ? Sa.tinta : null, ab = $a ? o(ia, $a.luz) : 0;
+var bb = $a ? "tinta:" + $a.luz + "|" + $a.papel : g(f(Sa.cor)), cb = ya[bb]; if (cb == null) { cb = ya[bb] = xa.length; xa.push($a ? p($a) : bb); }
+var db = { m: Sa, U: Ua, V: Va, D: Wa, ic: cb, nf: [], sol: Q(Sa.pos) };
+for (Xa = 0; Xa < Sa.idx.length; Xa += 3) {
+var eb = Sa.idx[Xa], fb = Sa.idx[Xa + 1], gb = Sa.idx[Xa + 2], hb = Ua[fb] - Ua[eb], ib = Va[fb] - Va[eb], jb = (Wa[fb] - Wa[eb]) * ua, kb = Ua[gb] - Ua[eb], lb = Va[gb] - Va[eb], mb = (Wa[gb] - Wa[eb]) * ua;
+var nb = ib * mb - jb * lb, ob = jb * kb - hb * mb, pb = hb * lb - ib * kb, qb = Math.sqrt(nb * nb + ob * ob + pb * pb); if (qb < 1e-9) { db.nf.push(null); continue; }
+nb /= qb; ob /= qb; pb /= qb; db.nf.push([nb, ob, pb, qb]);
+}
+if (!Sa.soCorte) {
+var rb = {};
+var sb = D.test(Sa.material) ? (Aa = Aa || new t(sa, ta)) : va; sb.suave = Sa.suave; sb.nT = $a ? l.n : 0; var tb = null; if (Sa.agua) { var ub = g(f(Sa.agua.cor)), vb = ya[ub]; if (vb == null) { vb = ya[ub] = xa.length; xa.push(ub); } tb = [Sa.agua.y, vb]; }
+var wb = Sa.furoCil ? [Sa.furoCil.x, Sa.furoCil.z, Sa.furoCil.r * Sa.furoCil.r] : null;
+for (Xa = 0; Xa < Sa.idx.length; Xa += 3) if (db.nf[Xa / 3]) for (var xb = 0; xb < 3; xb++) { var yb = db.sol[Sa.idx[Xa + xb]]; (rb[yb] = rb[yb] || []).push([Xa / 3, G(Ua, Va, Wa, ua, Sa.idx[Xa + xb], Sa.idx[Xa + (xb + 1) % 3], Sa.idx[Xa + (xb + 2) % 3]) * db.nf[Xa / 3][3]]); }
+for (Xa = 0; Xa < Sa.idx.length; Xa += 3) {
+var zb = db.nf[Xa / 3]; if (!zb || Sa.porCima) continue;
+var Ab = zb[2] < 0 ? -1 : 1, Bb = [];
+for (xb = 0; xb < 3; xb++) {
+var Cb = Sa.idx[Xa + xb], Db = 0, Eb = 0, Fb = 0;
+rb[db.sol[Cb]].forEach(function (Qb) { var Rb = db.nf[Qb[0]], Sb = Qb[1]; if (Rb[0] * zb[0] + Rb[1] * zb[1] + Rb[2] * zb[2] >= b.vinco) { Db += Rb[0] * Sb; Eb += Rb[1] * Sb; Fb += Rb[2] * Sb; } });
+var Gb = Math.sqrt(Db * Db + Eb * Eb + Fb * Fb) || 1;
+var Hb = Sa.esc ? Sa.esc[Cb] || 0 : 0, Ib;
+if ($a) {
+var Jb = Ab * (Db * ia.u[0] + Eb * ia.v[0] + Fb * ia.d[0]) / Gb, Kb = Ab * (Db * ia.u[1] + Eb * ia.v[1] + Fb * ia.d[1]) / Gb, Lb = Ab * (Db * ia.u[2] + Eb * ia.v[2] + Fb * ia.d[2]) / Gb, Mb = n().tom($a.luz, $a.papel, Jb, Kb, Lb, Hb, ab);
+Ib = 0.34 + 0.66 * ((Mb[0] + Mb[1] + Mb[2]) / 3 - l.y0) / (l.y1 - l.y0);
+} else if (Sa.tomFixo) Ib = h;
+else { Ib = b.ambiente + (1 - b.ambiente) * Math.max(0, Ab * (Db * wa[0] - Eb * wa[1] + Fb * wa[2]) / Gb); if (Sa.contraste != null) Ib = h + (Ib - h) * Sa.contraste; Ib *= 1 - Hb; }
+Bb.push([Ua[Cb], Va[Cb], Wa[Cb], Ib, Sa.pos[Cb * 3], Sa.pos[Cb * 3 + 2], Sa.pos[Cb * 3 + 1]]);
+}
+var Nb = u(Bb, Sa.inteiro ? null : na), Ob = Sa.frente || 0; if (Ob) Nb.forEach(function (Qb) { Qb[2] += Ob; });
+for (var Pb = 1; Pb + 1 < Nb.length; Pb++) sb.tri(Nb[0], Nb[Pb], Nb[Pb + 1], cb, wb, tb);
+}
+}
+za.push(db);
+});
+if (Aa) F(va, Aa, xa);
+function Ba(Sa, Ta) { return Array.isArray(xa[Sa]) ? xa[Sa][Ta] : i(xa[Sa], Ta); }
+var Ca = [], Da = w(sa, ta, function (Sa) { return va.lab[Sa]; }), Ea = w(sa, ta, function (Sa) { var Ta = va.lab[Sa]; return Ta < 0 ? -1 : Ta >> 4; });
+Object.keys(Ea).forEach(function (Sa) { if (Ea[Sa].length) Ca.push({ cor: Ba(+Sa, b.tomBase), d: x(Ea[Sa], ma) }); });
+Object.keys(Da).forEach(function (Sa) { var Ta = +Sa & 15; if (Ta === b.tomBase || !Da[Sa].length) return; Ca.push({ cor: Ba(+Sa >> 4, Ta), d: x(Da[Sa], ma) }); });
+za.forEach(function (Sa) { if (Sa.m.porCima !== "cheia") return; L(Sa, va, ma).forEach(function (Ta) { Ca.push({ cor: xa[Sa.ic], d: Ta }); }); });
+za.forEach(function (Sa) { if (!Sa.m.porCima || Sa.m.porCima === "cheia") return; var Ta = K(Sa, va, ma); if (Ta) Ca.push({ cor: Array.isArray(xa[Sa.ic]) ? xa[Sa.ic][1] : i(xa[Sa.ic], 0), d: Ta }); });
+var Fa = []; za.forEach(function (Sa) { if (!Sa.m.soCorte && !Sa.m.semLinha) R(Sa, va, Sa.m.inteiro ? null : na, ma, Fa); });
+var Ga = [], Ha = {}, Ia = [];
+if (na != null) za.forEach(function (Sa, Ta) {
+if (Sa.m.soVista || Sa.m.inteiro) return;
+var Ua = y(Sa.U, Sa.V, Sa.D, Sa.m.idx, na); if (!Ua.length) return;
+var Va = Sa.m.grupo != null ? "g" + Sa.m.grupo : "m" + Ta; if (!Ha[Va]) { Ha[Va] = { m: Sa.m, seg: [] }; Ia.push(Ha[Va]); }
+Ha[Va].seg = Ha[Va].seg.concat(Ua);
+});
+function Ja(Sa) { return (Sa - oa) * ua; } function Ka(Sa) { return (ka ? Sa - pa : -Sa - pa) * ua; }
+Ia.forEach(function (Sa) {
+if (Sa.m.casca > 0 || c(Sa.m.furos).length || Sa.m.grupo != null) Ga.push(J(Sa.m, Sa.seg, sa, ta, ua, ma, Ja, Ka));
+else { var Ta = I(Sa.m, Sa.seg, ma); if (Ta) Ga.push(Ta); }
+});
+Ga.sort(function (Sa, Ta) { return (Sa.ordem || 0) - (Ta.ordem || 0); });
+var La = 0.5, Ma = Math.ceil(qa / La) + 1, Na = Math.ceil(ra / La) + 1, Oa = new Int32Array((Ma + 1) * (Na + 1));
+for (var Pa = 0; Pa < ta; Pa++) for (var Qa = 0; Qa < sa; Qa++) if (va.lab[Pa * sa + Qa] >= 0) Oa[(Math.floor(Pa / ma / La) + 1) * (Ma + 1) + Math.floor(Qa / ma / La) + 1] = 1;
+Ga.forEach(function (Sa) { Sa.bordas.forEach(function (Ta) { var Ua = Math.floor(Ta[0] / La), Va = Math.floor(Ta[1] / La); if (Ua >= 0 && Va >= 0 && Ua < Ma && Va < Na) Oa[(Va + 1) * (Ma + 1) + Ua + 1] = 1; }); });
+for (Pa = 1; Pa <= Na; Pa++) for (Qa = 1; Qa <= Ma; Qa++) Oa[Pa * (Ma + 1) + Qa] += Oa[(Pa - 1) * (Ma + 1) + Qa] + Oa[Pa * (Ma + 1) + Qa - 1] - Oa[(Pa - 1) * (Ma + 1) + Qa - 1];
+function Ra(Sa, Ta, Ua, Va) {
+var Wa = Math.max(0, Math.min(Ma, Math.floor(Sa / La))), Xa = Math.max(0, Math.min(Ma, Math.ceil(Ua / La))), Ya = Math.max(0, Math.min(Na, Math.floor(Ta / La))), Za = Math.max(0, Math.min(Na, Math.ceil(Va / La))); if (Xa <= Wa || Za <= Ya) return 0;
+return Oa[Za * (Ma + 1) + Xa] - Oa[Ya * (Ma + 1) + Xa] - Oa[Za * (Ma + 1) + Wa] + Oa[Ya * (Ma + 1) + Wa];
+}
+return { w: qa, h: ra, k: ja, ocupado: Ra, cheios: Ca, linhas: Fa, cortes: Ga, X: function (Sa) { return (Sa - oa) * ja; }, Y: function (Sa) { return (ka ? Sa - pa : -Sa - pa) * ja; } };
+}
+var D = /policarbonato fum|vidro fosco da arandela|lente cristal/i, E = 0.5;
+function F(ga, ha, ia) {
+var ja = {}, ka, la = ga.lab.length; function ma(sa, ta) { var ua = f(sa), va = f(ta); return g(ua.map(function (wa, xa) { return wa * (1 - E) + va[xa] * E; })); }
+for (ka = 0; ka < la; ka++) {
+var na = ga.lab[ka], oa = ha.lab[ka]; if (oa < 0 || ha.z[ka] <= ga.z[ka]) continue;
+var pa = na < 0 ? -1 : na >> 4, qa = pa + "|" + (oa >> 4), ra = ia[oa >> 4];
+if (ja[qa] == null) { ja[qa] = ia.length; ia.push(pa < 0 ? ma("#ffffff", ra) : Array.isArray(ia[pa]) ? ia[pa].map(function (sa) { return ma(sa, ra); }) : ma(ia[pa], ra)); }
+ga.lab[ka] = ja[qa] * 16 + (na < 0 ? oa & 15 : na & 15);
+}
+}
+function G(ga, ha, ia, ja, ka, la, ma) {
+var na = ga[la] - ga[ka], oa = ha[la] - ha[ka], pa = (ia[la] - ia[ka]) * ja, qa = ga[ma] - ga[ka], ra = ha[ma] - ha[ka], sa = (ia[ma] - ia[ka]) * ja, ta = Math.sqrt((na * na + oa * oa + pa * pa) * (qa * qa + ra * ra + sa * sa));
+return ta > 0 ? Math.acos(Math.max(-1, Math.min(1, (na * qa + oa * ra + pa * sa) / ta))) : 0;
+}
+function H(ga, ha) { return ha * (ga.d[0] + ga.d[1] + ga.d[2]); }
+function I(ga, ha, ia) {
+var ja = {}, ka, la = [];
+function ma(ua) { return Math.round(ua[0] * 50) + "," + Math.round(ua[1] * 50); }
+ha.forEach(function (ua, va) { var wa = ma(ua[0]); if (wa === ma(ua[1])) return; (ja[wa] = ja[wa] || []).push(va); });
+var na = {};
+for (ka = 0; ka < ha.length; ka++) {
+if (na[ka] || ma(ha[ka][0]) === ma(ha[ka][1])) continue;
+var oa = [], pa = ka, qa = ma(ha[ka][0]);
+while (pa != null && !na[pa]) { na[pa] = 1; oa.push([ha[pa][0][0], ha[pa][0][1]]); var ra = ma(ha[pa][1]); if (ra === qa) break; var sa = (ja[ra] || []).filter(function (ua) { return !na[ua]; }); pa = sa.length ? sa[0] : null; }
+if (oa.length > 2) la.push(oa);
+}
+if (!la.length) return null;
+var ta = [];
+ha.forEach(function (ua) {
+var va = ua[1][0] - ua[0][0], wa = ua[1][1] - ua[0][1], xa = Math.sqrt(va * va + wa * wa); if (xa < 0.05) return;
+var ya = Math.max(1, Math.ceil(xa / 3)), za = wa / xa, Aa = -va / xa, Ba = null, Ca = 0.35;
+for (var Da = 0; Da <= ya; Da++) {
+var Ea = false; if (Da < ya) { var Fa = (Da + 0.5) / ya, Ga = ua[0][0] + va * Fa, Ha = ua[0][1] + wa * Fa; Ea = (z(ha, Ga + za * Ca, Ha + Aa * Ca) === 0) !== (z(ha, Ga - za * Ca, Ha - Aa * Ca) === 0); }
+if (Ea && Ba == null) Ba = Da; if (!Ea && Ba != null) { ta.push([(ua[0][0] + va * Ba / ya) / ia, (ua[0][1] + wa * Ba / ya) / ia, (ua[0][0] + va * Da / ya) / ia, (ua[0][1] + wa * Da / ya) / ia]); Ba = null; }
+}
+});
+return { id: ga.id, ordem: ga.ordem, cor: ga.corCorte || ga.cor, hach: ga.hach || null, nz: true, d: x(la.map(function (ua) { return v(ua, 0.05); }), ia), bordas: ta, aneis: la.map(function (ua) { return v(ua, 0.05).map(function (va) { return [va[0] / ia, va[1] / ia]; }); }) };
+}
+function J(ga, ha, ia, ja, ka, la, ma, na) {
+function oa(za) { return c(za).map(function (Aa) { var Ba = ma(Aa.u0), Ca = ma(Aa.u1), Da = na(Aa.v1), Ea = na(Aa.v0); return [Math.min(Ba, Ca), Math.min(Da, Ea), Math.max(Ba, Ca), Math.max(Da, Ea)]; }); }
+function pa(za, Aa) { za.forEach(function (Ba) { for (var Ca = Math.max(0, Math.round(Ba[1])); Ca < Math.min(ja, Math.round(Ba[3])); Ca++) for (var Da = Math.max(0, Math.round(Ba[0])); Da < Math.min(ia, Math.round(Ba[2])); Da++) Aa(Ca * ia + Da); }); }
+var qa = A(ha, ia, ja), ra, sa = ga.casca > 0 ? ga.casca * ka : Infinity, ta = new Int8Array(ia * ja).fill(-1);
+pa(oa(ga.furos), function (za) { qa[za] = 0; });
+var ua = new Uint8Array(qa); pa(oa(ga.aberturas), function (za) { ua[za] = 1; });
+var va = sa < Infinity ? B(ua, ia, ja) : null;
+for (ra = 0; ra < qa.length; ra++) if (qa[ra]) ta[ra] = !va || va[ra] <= sa + 0.25 ? 1 : 0;
+var wa = w(ia, ja, function (za) { return ta[za]; });
+var xa = wa[1] || [], ya = [];
+xa.forEach(function (za) { for (var Aa = 0; Aa < za.length; Aa++) { var Ba = za[Aa], Ca = za[(Aa + 1) % za.length]; ya.push([Ba[0] / la, Ba[1] / la, Ca[0] / la, Ca[1] / la]); } });
+return { id: ga.id, ordem: ga.ordem, cor: ga.corCorte || ga.cor, hach: ga.hach || null, aneis: xa.map(function (za) { return za.map(function (Aa) { return [Aa[0] / la, Aa[1] / la]; }); }), d: x(xa, la), bordas: ya, vazio: wa[0] && wa[0].length ? x(wa[0], la) : null, corVazio: ga.corVazio || null, aneisVazio: (wa[0] || []).map(function (za) { return za.map(function (Aa) { return [Aa[0] / la, Aa[1] / la]; }); }) };
+}
+function K(ga, ha, ia) {
+var ja = ga.m.idx, ka = ga.sol, la = {}, ma = {}, na = {}, oa, pa, qa = "";
+for (oa = 0; oa < ja.length; oa += 3) {
+if (!ga.nf[oa / 3] || (!ga.umLado && ga.nf[oa / 3][2] <= 0)) continue;
+var ra = ja[oa], sa = ja[oa + 1], ta = ja[oa + 2], ua = Math.floor((ga.U[ra] + ga.U[sa] + ga.U[ta]) / 3), va = Math.floor((ga.V[ra] + ga.V[sa] + ga.V[ta]) / 3), wa = (ga.D[ra] + ga.D[sa] + ga.D[ta]) / 3;
+if (ua < 0 || va < 0 || ua >= ha.W || va >= ha.H || ha.z[va * ha.W + ua] > wa + (ga.umLado ? 0.0006 : b.folgaZ)) continue;
+for (pa = 0; pa < 3; pa++) { var xa = ja[oa + pa], ya = ja[oa + (pa + 1) % 3], za = ka[xa], Aa = ka[ya]; na[za] = xa; na[Aa] = ya; if (la[Aa + "_" + za]) delete la[Aa + "_" + za]; else la[za + "_" + Aa] = [za, Aa]; }
+}
+Object.keys(la).forEach(function (Ba) { (ma[la[Ba][0]] = ma[la[Ba][0]] || []).push(la[Ba][1]); });
+Object.keys(ma).forEach(function (Ba) {
+while (ma[Ba].length) { var Ca = [Ba], Da = ma[Ba].pop(); while (String(Da) !== String(Ba)) { Ca.push(Da); if (!ma[Da] || !ma[Da].length) break; Da = ma[Da].pop(); } if (Ca.length > 2) qa += "M" + Ca.map(function (Ea) { return e(ga.U[na[Ea]] / ia) + " " + e(ga.V[na[Ea]] / ia); }).join("L") + "Z"; }
+});
+return qa;
+}
+function L(ga, ha, ia) {
+var ja = [], ka = M(ga.m.idx, ga.sol);
+ka.slice().forEach(function (na) {
+var oa, pa, qa = {}; for (oa = 0; oa < na.length; oa++) for (pa = oa + 1; pa < na.length; pa++) if (!qa[na[pa]] && !la(na[oa], na[pa]) && ma(na[oa], na[pa])) { qa[na[pa]] = 1; ka.push([na[pa]]); }
+});
+function la(na, oa) { for (var pa = 0; pa < 3; pa++) for (var qa = 0; qa < 3; qa++) if (ga.sol[ga.m.idx[na * 3 + pa]] === ga.sol[ga.m.idx[oa * 3 + qa]]) return true; return false; }
+function ma(na, oa) {
+var pa = [na, oa].map(function (ya) { return [0, 1, 2].map(function (za) { var Aa = ga.m.idx[ya * 3 + za]; return [ga.U[Aa], ga.V[Aa]]; }); });
+for (var qa = 0; qa < 2; qa++) for (var ra = 0; ra < 3; ra++) {
+var sa = pa[qa][ra], ta = pa[qa][(ra + 1) % 3], ua = ta[1] - sa[1], va = sa[0] - ta[0], wa = Math.sqrt(ua * ua + va * va) || 1, xa = pa.map(function (ya) { var za = ya.map(function (Aa) { return (Aa[0] * ua + Aa[1] * va) / wa; }); return [Math.min.apply(null, za), Math.max.apply(null, za)]; });
+if (xa[0][1] < xa[1][0] + 0.02 || xa[1][1] < xa[0][0] + 0.02) return false;
+}
+return true;
+}
+ka.forEach(function (na) {
+var oa = [Infinity, Infinity, -Infinity, -Infinity], pa = [], qa = [];
+na.forEach(function (sa) { qa.push(ga.nf[sa]); for (var ta = 0; ta < 3; ta++) { var ua = ga.m.idx[sa * 3 + ta]; pa.push(ua); oa[0] = Math.min(oa[0], ga.U[ua]); oa[1] = Math.min(oa[1], ga.V[ua]); oa[2] = Math.max(oa[2], ga.U[ua]); oa[3] = Math.max(oa[3], ga.V[ua]); } });
+var ra = ja.filter(function (sa) { return !sa.b.some(function (ta) { return ta[0] < oa[2] && oa[0] < ta[2] && ta[1] < oa[3] && oa[1] < ta[3]; }); })[0];
+if (!ra) ja.push(ra = { b: [], idx: [], nf: [] }); ra.b.push(oa); ra.idx = ra.idx.concat(pa); ra.nf = ra.nf.concat(qa);
+});
+return ja.map(function (na) { return K({ m: { idx: na.idx }, sol: ga.sol, U: ga.U, V: ga.V, D: ga.D, nf: na.nf, umLado: true }, ha, ia); }).filter(Boolean);
+}
+function M(ga, ha) {
+var ia = [], ja, ka = {}, la = []; function ma(pa) { while (ia[pa] !== pa) { ia[pa] = ia[ia[pa]]; pa = ia[pa]; } return pa; }
+for (ja = 0; ja < ga.length; ja++) if (ia[ha[ga[ja]]] == null) ia[ha[ga[ja]]] = ha[ga[ja]];
+for (ja = 0; ja < ga.length; ja += 3) { var na = ma(ha[ga[ja]]); ia[ma(ha[ga[ja + 1]])] = na; ia[ma(ha[ga[ja + 2]])] = na; }
+for (ja = 0; ja < ga.length; ja += 3) { var oa = ma(ha[ga[ja]]); if (!ka[oa]) la.push(ka[oa] = []); ka[oa].push(ja / 3); } return la;
+}
+var N = /concreto|argamassa|tijolo|brita|madeira/i, O = /aço|alum[ií]nio|latão|cobre|cromado|bronze|zincado/i;
+function P(ga, ha) {
+var ia = Q(ga.pos), ja = [], ka = {}, la, ma; function na(qa, ra) { var sa = {}, ta; for (ta in ga) sa[ta] = ga[ta]; for (ta in ra) sa[ta] = ra[ta]; sa.idx = qa; if (sa.escPropria) { var ua = {}; sa.esc = []; qa.forEach(function (va) { if (ua[va] == null) { ua[va] = 1; sa.esc.push(ha[va] || 0); } }); } return Z(sa); }
+M(ga.idx, ia).forEach(function (qa) {
+var ra = {}, sa, ta = 0, ua = [], va = 0, wa = 0;
+qa.forEach(function (Ea) { for (ma = 0; ma < 3; ma++) { var Fa = ga.idx[Ea * 3 + ma], Ga = ga.idx[Ea * 3 + (ma + 1) % 3], Ha = ia[Fa], Ia = ia[Ga], Ja = Ha < Ia ? Ha + "_" + Ia : Ia + "_" + Ha; if (ra[Ja]) ra[Ja] = -1; else ra[Ja] = [Fa, Ga]; ua.push(Fa); ta += ha && ha[Fa] || 0; } });
+function xa(Ea, Fa) { return [0, 1, 2].map(function (Ga) { return ga.pos[Fa * 3 + Ga] - ga.pos[Ea * 3 + Ga]; }); }
+function ya(Ea) { return Math.sqrt(Ea[0] * Ea[0] + Ea[1] * Ea[1] + Ea[2] * Ea[2]); }
+for (sa in ra) if (ra[sa] !== -1) va += ya(xa(ra[sa][0], ra[sa][1]));
+if (!va || qa.length >= 60) { ja.push(ua); return; }
+for (la = 0; la < ua.length; la += 3) { var za = xa(ua[la], ua[la + 1]), Aa = xa(ua[la], ua[la + 2]); wa += ya([za[1] * Aa[2] - za[2] * Aa[1], za[2] * Aa[0] - za[0] * Aa[2], za[0] * Aa[1] - za[1] * Aa[0]]) / 2; }
+var Ba = 2 * wa / va > 0.0011;
+var Ca = Math.round(Math.max(0, Math.min(0.6, ta / ua.length)) * 5) / 5, Da = (Ba ? "L" : "f") + Ca; (ka[Da] = ka[Da] || { larga: Ba, tom: Ca, idx: [] }).idx.push(ua);
+});
+function oa(qa) { return Array.prototype.concat.apply([], qa); }
+var pa = ja.length ? [na(oa(ja), { contraste: N.test(ga.material) || O.test(ga.material) ? null : 0.3, escPropria: !!ha })] : [];
+Object.keys(ka).forEach(function (qa) { var ra = ka[qa], sa = g(f(ga.cor).map(function (ta) { return ta * (1 - ra.tom); })); pa.push(na(oa(ra.idx), ra.larga ? { cor: sa, tomFixo: true, semSombra: true, semLinha: true, soVista: true } : { cor: sa, porCima: "cheia", semSombra: true, semLinha: true, soVista: true })); });
+return pa;
+}
+function Q(ga) {
+var ha = {}, ia = 0, ja = ga.length / 3, ka = new Int32Array(ja);
+for (var la = 0; la < ja; la++) { var ma = Math.round(ga[la * 3] * b.solda) + "," + Math.round(ga[la * 3 + 1] * b.solda) + "," + Math.round(ga[la * 3 + 2] * b.solda); if (ha[ma] == null) ha[ma] = ia++; ka[la] = ha[ma]; }
+return ka;
+}
+function R(ga, ha, ia, ja, ka) {
+var la = ga.U, ma = ga.V, na = ga.D, oa = ga.m.idx, pa = ga.sol, qa = {}, ra, sa;
+for (ra = 0; ra < oa.length; ra += 3) {
+var ta = ga.nf[ra / 3]; if (!ta) continue;
+for (sa = 0; sa < 3; sa++) { var ua = oa[ra + sa], va = oa[ra + (sa + 1) % 3], wa = pa[ua], xa = pa[va]; if (wa === xa) continue; var ya = wa < xa ? wa + "_" + xa : xa + "_" + wa; if (!qa[ya]) qa[ya] = { a: ua, b: va, f: [] }; qa[ya].f.push(ta); }
+}
+var za = ha.W, Aa = ha.H, Ba = ha.z, Ca = b.folgaZ + (ga.m.frente || 0), Da = [];
+Object.keys(qa).forEach(function (Fa) {
+var Ga = qa[Fa], Ha = null, Ia = Ga.f;
+if (Ia.length !== 2) Ha = "vinco";
+else {
+var Ja = Ia[0][2], Ka = Ia[1][2], La = Ia[0][0] * Ia[1][0] + Ia[0][1] * Ia[1][1] + Ia[0][2] * Ia[1][2];
+if ((Ja > 1e-4 && Ka < 1e-4) || (Ka > 1e-4 && Ja < 1e-4)) Ha = "silhueta"; else if (La < b.vinco && (Ja > 1e-4 || Ka > 1e-4)) Ha = "vinco";
+}
+if (!Ha) return;
+var Ma = [la[Ga.a], ma[Ga.a], na[Ga.a]], Na = [la[Ga.b], ma[Ga.b], na[Ga.b]], Oa = ga.m.furoCil, Pa = ga.m.pos;
+if (Oa && [Ga.a, Ga.b].every(function (cb) { var db = Pa[cb * 3] - Oa.x, eb = Pa[cb * 3 + 2] - Oa.z; return db * db + eb * eb < Oa.r * Oa.r; })) return;
+if (ia != null) { if (Ma[2] > ia && Na[2] > ia) return; if (Ma[2] > ia || Na[2] > ia) { var Qa = (ia - Ma[2]) / (Na[2] - Ma[2]), Ra = [Ma[0] + (Na[0] - Ma[0]) * Qa, Ma[1] + (Na[1] - Ma[1]) * Qa, ia]; if (Ma[2] > ia) Ma = Ra; else Na = Ra; } }
+var Sa = Na[0] - Ma[0], Ta = Na[1] - Ma[1], Ua = Math.sqrt(Sa * Sa + Ta * Ta); if (Ua < 0.35) return;
+var Va = Math.max(1, Math.ceil(Ua)), Wa = null;
+for (var Xa = 0; Xa <= Va; Xa++) {
+var Ya = false;
+if (Xa < Va) {
+var Za = (Xa + 0.5) / Va, _a = Math.floor(Ma[0] + Sa * Za), $a = Math.floor(Ma[1] + Ta * Za), ab = Ma[2] + (Na[2] - Ma[2]) * Za + Ca;
+if (_a >= 0 && $a >= 0 && _a < za && $a < Aa) { var bb = $a * za + _a; Ya = Ba[bb] <= ab || (_a > 0 && Ba[bb - 1] <= ab) || (_a < za - 1 && Ba[bb + 1] <= ab) || ($a > 0 && Ba[bb - za] <= ab) || ($a < Aa - 1 && Ba[bb + za] <= ab); }
+}
+if (Ya && Wa == null) Wa = Xa;
+if (!Ya && Wa != null) { if (Xa - Wa > 1 || Va < 3) Da.push([Ma[0] + Sa * Wa / Va, Ma[1] + Ta * Wa / Va, Ma[0] + Sa * Xa / Va, Ma[1] + Ta * Xa / Va, Ha]); Wa = null; }
+}
+});
+var Ea = {};
+Da.forEach(function (Fa) { var Ga = Math.round(Fa[0]) + "," + Math.round(Fa[1]), Ha = Math.round(Fa[2]) + "," + Math.round(Fa[3]), Ia = Ga < Ha ? Ga + "|" + Ha : Ha + "|" + Ga; if (Ea[Ia] != null) { if (Fa[4] === "silhueta") ka[Ea[Ia]][4] = "silhueta"; return; } Ea[Ia] = ka.length; ka.push([Fa[0] / ja, Fa[1] / ja, Fa[2] / ja, Fa[3] / ja, Fa[4]]); });
+}
+function S(ga) { return String(Math.round(ga * 1000) / 1000); }
+function T(ga, ha, ia) { var ja = 0; return ga.replace(/-?\d+(?:\.\d+)?/g, function (ka) { return S(+ka + (ja++ % 2 ? ia : ha)); }); }
+function U(ga, ha, ia, ja, ka) {
+ka = ka || {}; var la = ka.camada || "HID-SIMBOLO", ma = ka.corTraco || b.corTraco, na = {}, oa = ka.pena || 1;
+if (!ka.semTom) ha.cheios.forEach(function (pa) { ga.add('<path d="' + T(pa.d, ia, ja) + '" fill="' + pa.cor + '" fill-rule="evenodd" stroke="none"/>'); });
+ha.linhas.forEach(function (pa) { (na[pa[4]] = na[pa[4]] || []).push(pa); });
+Object.keys(na).forEach(function (pa) { na[pa].forEach(function (qa) { ga.add('<line x1="' + S(ia + qa[0]) + '" y1="' + S(ja + qa[1]) + '" x2="' + S(ia + qa[2]) + '" y2="' + S(ja + qa[3]) + '" stroke="' + ma + '" stroke-width="' + S(b.traco[pa] * oa) + '" stroke-linecap="round" data-cam="' + la + '"/>'); }); });
+ha.cortes.forEach(function (pa) { if (pa.vazio && pa.corVazio) ga.add('<path d="' + T(pa.vazio, ia, ja) + '" fill="' + pa.corVazio + '" fill-rule="evenodd" stroke="none"/>'); });
+if (typeof ka.meio === "function") ka.meio();
+ha.cortes.forEach(function (pa) { V(ga, pa, ia, ja, la, ka); });
+ga.traco([[ia, ja], [ia + ha.w, ja], [ia + ha.w, ja + ha.h], [ia, ja + ha.h]], true);
+}
+function V(ga, ha, ia, ja, ka, la) {
+ga.add('<path d="' + T(ha.d, ia, ja) + '" fill="' + (typeof ha.cor === "number" ? g(f(ha.cor)) : ha.cor) + '"' + (ha.nz ? "" : ' fill-rule="evenodd"') + ' stroke="none"/>');
+if (ha.hach && typeof la.hachura === "function") c(ha.aneis).forEach(function (ma) { la.hachura(ma.map(function (na) { return [na[0] + ia, na[1] + ja]; }), ha.hach); });
+ha.bordas.forEach(function (ma) { ga.add('<line x1="' + S(ia + ma[0]) + '" y1="' + S(ja + ma[1]) + '" x2="' + S(ia + ma[2]) + '" y2="' + S(ja + ma[3]) + '" stroke="#15181c" stroke-width="' + S((la.penaCorte || b.traco.corte)) + '" stroke-linecap="round" data-cam="' + ka + '"/>'); });
+}
+function W(ga, ha, ia) {
+ia = ia || {}; var ja = d(ha.rotY, d(ha.inst && ha.inst.rotY, 0)), ka = Math.cos(ja), la = Math.sin(ja), ma = [];
+c(ga && ga.solidos).forEach(function (na) {
+if (!na.v || !na.f) return; var oa = new Array(na.v.length), pa, qa = d(na.x, 0), ra = d(na.y, 0), sa = d(na.z, 0);
+for (pa = 0; pa < na.v.length; pa += 3) { var ta = na.v[pa] + qa, ua = na.v[pa + 1] + ra, va = na.v[pa + 2] + sa; oa[pa] = d(ha.x, 0) + ta * ka + va * la; oa[pa + 1] = d(ha.y, 0) + ua; oa[pa + 2] = d(ha.z, 0) - ta * la + va * ka; }
+var wa = { id: na.id || na.nome, partes: na.partes, material: na.material, pos: oa, idx: na.f, cor: (ia.cores && ia.cores[na.material]) || na.cor || "#dfe3e7" };
+ma.push(wa);
+});
+return ma;
+}
+function X(ga, ha, ia, ja) {
+var ka = ga.slice(), la = 0, ma, na, oa = [], pa = []; for (ma = 0; ma < ka.length; ma++) { var qa = ka[ma], ra = ka[(ma + 1) % ka.length]; la += qa[0] * ra[1] - ra[0] * qa[1]; } if (la < 0) ka.reverse(); na = ka.length;
+ka.forEach(function (va) { oa.push(va[0], ha, va[1]); }); ka.forEach(function (va) { oa.push(va[0], ia, va[1]); });
+for (ma = 1; ma + 1 < na; ma++) pa.push(0, ma, ma + 1, na, na + ma + 1, na + ma);
+for (ma = 0; ma < na; ma++) { var sa = (ma + 1) % na; pa.push(ma, na + sa, sa, ma, na + ma, na + sa); }
+var ta = { pos: oa, idx: pa, cor: "#e6e6e6" }; for (var ua in ja || {}) ta[ua] = ja[ua]; return ta;
+}
+function Y(ga) {
+var ha = Q(ga.pos), ia = [], ja; function ka(pa) { while (ia[pa] !== pa) { ia[pa] = ia[ia[pa]]; pa = ia[pa]; } return pa; }
+for (ja = 0; ja < ha.length; ja++) if (ia[ha[ja]] == null) ia[ha[ja]] = ha[ja];
+for (ja = 0; ja < ga.idx.length; ja += 3) { var la = ka(ha[ga.idx[ja]]); ia[ka(ha[ga.idx[ja + 1]])] = la; ia[ka(ha[ga.idx[ja + 2]])] = la; }
+var ma = {}, na = []; for (ja = 0; ja < ga.idx.length; ja += 3) { var oa = ka(ha[ga.idx[ja]]); if (!ma[oa]) na.push(ma[oa] = []); ma[oa].push(ga.idx[ja], ga.idx[ja + 1], ga.idx[ja + 2]); }
+return na.sort(function (pa, qa) { return qa.length - pa.length; }).map(function (pa) { var qa = {}; for (var ra in ga) qa[ra] = ga[ra]; qa.idx = pa; return Z(qa); });
+}
+function Z(ga) { var ha = {}, ia = [], ja = ga.idx.map(function (ka) { if (ha[ka] == null) { ha[ka] = ia.length / 3; ia.push(ga.pos[ka * 3], ga.pos[ka * 3 + 1], ga.pos[ka * 3 + 2]); } return ha[ka]; }); ga.pos = ia; ga.idx = ja; return ga; }
+function _(ga, ha, ia, ja) { var ka = {}; for (var la in ga) ka[la] = ga[la]; ka.pos = ga.pos.slice(); for (var ma = 0; ma < ka.pos.length; ma += 3) { ka.pos[ma] += ha; ka.pos[ma + 1] += ia; ka.pos[ma + 2] += ja; } return ka; }
+function $(ga, ha, ia) {
+var ja = a.HidPecaFoto || null; if (!ja && typeof require === "function") { try { ja = require("./hidpecafoto.js"); } catch (ma) { ja = null; } } if (!ja || !ja.oclusao) return ga;
+var ka = c(ga).filter(function (ma) { return ma && ma.pos && ma.idx && ma.idx.length && !ma.soCorte; }), la = ka.map(function (ma) {
+var na = ma.idx, oa, pa; if (ia != null && ha && !ma.inteiro) { pa = ha.d; na = []; for (oa = 0; oa < ma.idx.length; oa += 3) if ([0, 1, 2].some(function (qa) { var ra = ma.idx[oa + qa] * 3; return s(pa, ma.pos[ra], ma.pos[ra + 1], ma.pos[ra + 2]) <= ia + 1e-6; })) na.push(ma.idx[oa], ma.idx[oa + 1], ma.idx[oa + 2]); }
+return { v: ma.pos, f: na, tapa: ma.semSombra !== true, recebe: ma.semSombra !== true && ma.recebe !== false && !ma.escPropria };
+});
+ja.oclusao(la, { raios: 48 }).forEach(function (ma, na) { if (!ka[na].escPropria) ka[na].esc = aa(ka[na], ia != null ? ma.map(function (oa) { return Math.min(0.55, oa * 0.75); }) : ma); }); return ga;
+}
+function aa(ga, ha) {
+var ia = Q(ga.pos), ja = 0, ka, la, ma, na, oa; for (ka = 0; ka < ia.length; ka++) ja = Math.max(ja, ia[ka] + 1); ma = new Float64Array(ja); oa = new Float64Array(ja);
+for (ka = 0; ka < ia.length; ka++) { ma[ia[ka]] += ha[ka] || 0; oa[ia[ka]]++; } for (ka = 0; ka < ja; ka++) ma[ka] /= oa[ka] || 1;
+for (var pa = 0; pa < 2; pa++) { na = new Float64Array(ja); oa = new Float64Array(ja); for (ka = 0; ka < ga.idx.length; ka += 3) for (la = 0; la < 3; la++) { var qa = ia[ga.idx[ka + la]], ra = ia[ga.idx[ka + (la + 1) % 3]]; na[qa] += ma[ra]; na[ra] += ma[qa]; oa[qa]++; oa[ra]++; } for (ka = 0; ka < ja; ka++) if (oa[ka]) ma[ka] = ma[ka] * 0.4 + na[ka] / oa[ka] * 0.6; }
+return Array.prototype.map.call(ia, function (sa) { return ma[sa]; });
+}
+function ba(ga, ha) {
+var ia = ea([ga]), ja = {}, ka; for (ka in ga) ja[ka] = ga[ka]; var la = (ia.x0 + ia.x1) / 2, ma = (ia.y0 + ia.y1) / 2, na = (ia.z0 + ia.z1) / 2;
+ja.pos = ga.pos.map(function (oa, pa) { var qa = pa % 3 === 0 ? la : pa % 3 === 1 ? ma : na; return qa + (oa - qa) * ha; }); return ja;
+}
+function ca(ga, ha) { var ia = Math.cos(ga), ja = Math.sin(ga), ka = Math.cos(ha), la = Math.sin(ha); return { u: [ia, 0, -ja], v: [ja * la, -ka, ia * la], d: [ja * ka, la, ia * ka] }; }
+function da(ga, ha, ia) {
+var ja = r(ha), ka = ja.v[1] === 0, la = { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity }; ia = ia || 0;
+c(ga).forEach(function (ma) { for (var na = 0; na < ma.pos.length; na += 3) { var oa = s(ja.u, ma.pos[na], ma.pos[na + 1], ma.pos[na + 2]), pa = s(ja.v, ma.pos[na], ma.pos[na + 1], ma.pos[na + 2]); if (!ka) pa = -pa; if (oa < la.u0) la.u0 = oa; if (oa > la.u1) la.u1 = oa; if (pa < la.v0) la.v0 = pa; if (pa > la.v1) la.v1 = pa; } });
+la.u0 -= ia; la.u1 += ia; la.v0 -= ia; la.v1 += ia; return la;
+}
+function ea(ga) {
+var ha = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+c(ga).forEach(function (ia) { for (var ja = 0; ja < ia.pos.length; ja += 3) { ha.x0 = Math.min(ha.x0, ia.pos[ja]); ha.x1 = Math.max(ha.x1, ia.pos[ja]); ha.y0 = Math.min(ha.y0, ia.pos[ja + 1]); ha.y1 = Math.max(ha.y1, ia.pos[ja + 1]); ha.z0 = Math.min(ha.z0, ia.pos[ja + 2]); ha.z1 = Math.max(ha.z1, ia.pos[ja + 2]); } });
+return ha;
+}
+var fa = { VERSAO: 1, K: b, vista: C, desenhar: U, daFamilia: W, prisma: X, caixaDe: ea, componentes: Y, separaChapas: P, move: _, abre: ba, sombrear: $, axono: ca, janelaDe: da, projeta: function (ga, ha) { var ia = r(ga), ja = s(ia.v, ha[0], ha[1], ha[2]); return [s(ia.u, ha[0], ha[1], ha[2]), ia.v[1] === 0 ? ja : -ja]; }, tomDe: i };
+a.HidPecaReal = fa;
+if (typeof module !== "undefined" && module.exports) module.exports = fa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

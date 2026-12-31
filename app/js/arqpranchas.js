@@ -1,1212 +1,1060 @@
-/* =====================================================================
- * arqpranchas.js — GERADOR AUTOMÁTICO DE PRANCHAS DE ARQUITETURA (reforma / ampliação residencial,
- * padrão prefeitura + executivo). Motor PURO, ES5, sem DOM, Node-testável.
- *
- *   ArqPranchas.gerar({ estado, ops?, avaliarFam }, opcoes) → { ok, folhas: [{ id, tipo, rotulo, numero, titulo, formato, escala, svg, caixasTexto? }],
- *       formato, indices, lista, avisos, verificacao: { total, textoTexto, textoLinha, foraJanela, porFolha } }
- *   ArqPranchas.exportar(r, "pdf" | "svg" | "dxf")     PDF vetorial (js/svgpdf.js), SVG por folha, DXF com carimbo (js/bimdxf.js)
- *   ArqPranchas.configPadrao() / normalizarConfig(c)   a configuração da tela "Gerar pranchas de arquitetura"
- *
- * A SÉRIE (numeração contínua na ordem; o código é o prefixo + nn, ex.: ARQ-01):
- *   01 Situação e implantação · 02 Planta existente · 03 Planta de demolir / construir · 04 Planta proposta (layout)
- *   05 Planta de cobertura · 06 Planta de forro · 07 Cortes AA e BB · 08 Fachadas · 09 Paginação de piso
- *   10 Quadros (esquadrias, acabamentos, lista de folhas)  [+ 11 Planta humanizada, para o cliente]
- *   Plantas com mais de um pavimento saem uma folha por pavimento.
- *
- * ARRANJO (27/10/2026, js/arqdiagrama.js): `arranjo: "auto"` (padrão) trata cada desenho como um BLOCO (planta, corte, fachada, quadro, lista…) e o MOTOR DE DIAGRAMAÇÃO os distribui nas
- *   folhas para ter o menos de folhas e o menos de branco; as folhas deixam de ser "uma por conteúdo" (ARQ-01 = situação, ARQ-02 = existente…) e ganham o título do que trazem.
- *   Formato AUTO: A3, A2, A1 e A0 são testados e fica o de MENOS folhas entre os que chegam a 55 % de ocupação média; `formato: "A1"` fixa e o motor só empacota.
- *   `fixos: { idDoBloco: { folha, x, y } }` são os blocos que o usuário fixou (o resto é re-empacotado em volta); `arranjo: "serie"` volta à série antiga (uma folha por conteúdo).
- *   `r.diagrama` traz o arranjo (blocos por folha, ocupação, candidatos de formato) e o `layout` que se grava por obra. A série INT (interiores) continua por ambiente e por disciplina:
- *   ver o comentário de ArqInteriores.montarBlocos.
- * ESCALA E FOLHA: planta em 1:50 sempre que couber, senão 1:75, 1:100; situação 1:200–1:500; o formato (A2, A1, A0)
- *   é o menor em que a planta, os cortes e as fachadas cabem — `formato: "A1"` fixa. Carimbo RA padrão (js/prancha.js).
- * ÍNDICES: js/arqindices.js (taxa de ocupação, permeabilidade, coeficiente de aproveitamento × limites do município).
- * NADA É INVENTADO: o que o modelo não traz (nome da rua, material da esquadria, limite do município, piso do ambiente)
- *   sai como "informe" em VERMELHO e vira aviso; dimensão de vão sem família avaliada sai "conferir medida".
- * SOBREPOSIÇÃO: toda folha passa pela conferência de js/arqdesenho.js (texto × texto, texto × linha, texto fora da janela);
- *   `verificacao.total` tem de ser 0 — o teste reprova senão.
- * Teste: tools/ (pranchas de arquitetura) · e2e: e2e: tools/ (pranchas de arquitetura)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function DS() { return dep("ArqDesenho", "./arqdesenho.js"); }
-  function ES() { return dep("ArqEstilo", "./arqestilo.js"); }
-  function MD() { return dep("ArqModelo", "./arqmodelo.js"); }
-  function IX() { return dep("ArqIndices", "./arqindices.js"); }
-  function PL() { return dep("ArqPlantas", "./arqplantas.js"); }
-  function CT() { return dep("ArqCortes", "./arqcortes.js"); }
-  function QD() { return dep("ArqQuadros", "./arqquadros.js"); }
-  function INT() { return dep("ArqInteriores", "./arqinteriores.js"); }
-  function GEO() { return dep("ArqGeo", "./arqgeo.js"); }
-  function DET() { return dep("ArqDetalhes", "./arqdetalhes.js"); }
-  function FS() { return dep("BimFases", "./bimfases.js"); }
-  function BE() { return dep("BimEdit", "./bimedit.js"); }
-  function PDF() { return dep("SvgPdf", "./svgpdf.js"); }
-  function DXF() { return dep("BimDxf", "./bimdxf.js"); }
-  function DG() { return dep("ArqDiagrama", "./arqdiagrama.js"); }
-  function EX() { return dep("ArqExecutiva", "./arqexecutiva.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
-  function n(v) { return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 1000) / 1000) : "NaN"; }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function dois(k) { return ("0" + k).slice(-2); }
-  function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
-  function FONTE() { return ES() ? ES().FONTE.css : "Verdana, Arial, sans-serif"; }   /* lida na hora: o padrão gráfico troca a letra só durante a geração */
-  /* Verdana, com reserva DejaVu Sans / Arial (padrão arquitetura_interiores); o carimbo RA leva a fonte dele */
-  var VERMELHO = "#c00000";
-
-  var CONJUNTOS = ["situacao", "existente", "demolir", "layout", "cobertura", "forro", "cortes", "fachadas", "piso", "quadros", "humanizada", "renders"];
-  var ROTULO_CONJUNTO = { situacao: "Situação e implantação (índices, recuos, norte)", existente: "Planta existente (cotada)", demolir: "Planta de demolir / construir (convenção de reforma)",
-    layout: "Planta proposta / layout (cotas, ambientes, esquadrias)", cobertura: "Planta de cobertura", forro: "Planta de forro", cortes: "Cortes AA e BB", fachadas: "Fachadas",
-    piso: "Paginação de piso", quadros: "Quadros: esquadrias, acabamentos e lista de folhas", humanizada: "Planta humanizada (apresentação ao cliente)", renders: "Renders: fotos do modelo 3D (planta e perspectivas), no fim do caderno", executiva: "Folha executiva de cortes (dois cortes completos, perspectivado e 3D, detalhe 1:25, quadros e legenda)" };
-  var TITULO = { situacao: "SITUAÇÃO E IMPLANTAÇÃO", existente: "PLANTA EXISTENTE", demolir: "PLANTA DE DEMOLIR E CONSTRUIR", layout: "PLANTA BAIXA PROPOSTA - LAYOUT", cobertura: "PLANTA DE COBERTURA",
-    forro: "PLANTA DE FORRO", cortes: "CORTES AA E BB", fachadas: "FACHADAS", piso: "PAGINAÇÃO DE PISO", quadros: "QUADRO DE ESQUADRIAS E ACABAMENTOS", humanizada: "PLANTA HUMANIZADA", renders: "IMAGENS DO MODELO 3D (RENDERS)",
-    esquadrias: "PLANTA-BAIXA DE ESQUADRIAS", executiva: "CORTES, DETALHE, CORTE PERSPECTIVADO E 3D, QUADROS E LEGENDA" };
-  var FORMATOS_OK = ["AUTO", "A0", "A1", "A2", "A3"];
-
-  function configPadrao() {
-    var cj = {}; CONJUNTOS.forEach(function (k) { cj[k] = true; });
-    cj.capa = true;   /* a CAPA com o índice do caderno vem LIGADA no padrão da tela (normalizarConfig({}) a deixa desligada: só sai quando pedida, como as esquadrias) */
-    return { jogo: "executivo", formato: "AUTO", arranjo: "auto", fixos: {}, formatosFolha: {}, escala: "auto", prefixo: "ARQ", revisao: "R00", descricaoRevisao: "EMISSÃO INICIAL - PROJETO EXECUTIVO", conjuntos: cj, interiores: { ativo: false, ambientes: null, prefixo: "INT", formato: "AUTO" },
-      municipio: "", limites: { nome: "", ocupacaoMax: null, permeavelMin: null, aproveitamentoMax: null, conferir: false }, rua: "", cotasInternas: true, beiralNaProjecao: false, fatores: { deckVazado: 1 } };
-  }
-  function normalizarConfig(c) {
-    var p = configPadrao(), o = c || {}, r = {};
-    r.jogo = { legal: "legal", bombeiro: "bombeiro", acessibilidade: "acessibilidade", escadas: "escadas" }[txt(o.jogo).toLowerCase()] || "executivo";   /* 15/11/2026: "legal" = o jogo da prefeitura, separado do executivo (ver JOGO_LEGAL) */
-    r.formato = FORMATOS_OK.indexOf(txt(o.formato).toUpperCase()) >= 0 ? txt(o.formato).toUpperCase() : p.formato;
-    r.arranjo = txt(o.arranjo).toLowerCase() === "serie" ? "serie" : "auto";
-    r.fixos = {}; Object.keys(o.fixos && typeof o.fixos === "object" ? o.fixos : {}).forEach(function (k) { var f = o.fixos[k]; if (f && isFinite(+f.folha) && isFinite(+f.x) && isFinite(+f.y)) r.fixos[k] = { folha: Math.max(1, Math.round(+f.folha)), x: +f.x, y: +f.y }; });
-    r.arranjoFormato = FORMATOS_OK.indexOf(txt(o.arranjoFormato).toUpperCase()) > 0 ? txt(o.arranjoFormato).toUpperCase() : null;
-    /* FORMATO POR FOLHA (editor de folhas): { "2": "A1" } = a folha de número 2 sai em A1 (a série de arquitetura toda segue o arranjoFormato; só esta folha muda) */
-    r.formatosFolha = {}; Object.keys(o.formatosFolha && typeof o.formatosFolha === "object" ? o.formatosFolha : {}).forEach(function (k) { var f = txt(o.formatosFolha[k]).toUpperCase(); if (/^[1-9][0-9]{0,1}$/.test(k) && ["A0", "A1", "A2", "A3", "A4"].indexOf(f) >= 0) r.formatosFolha[k] = f; });
-    r.escala = o.escala === "auto" || o.escala == null ? "auto" : (isFinite(+o.escala) && +o.escala > 0 ? +o.escala : "auto");
-    r.prefixo = (txt(o.prefixo).trim() || p.prefixo).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12) || p.prefixo;
-    r.revisao = (txt(o.revisao).trim() || p.revisao).toUpperCase();
-    r.descricaoRevisao = txt(o.descricaoRevisao).trim() || p.descricaoRevisao;
-    r.conjuntos = {}; CONJUNTOS.forEach(function (k) { r.conjuntos[k] = !o.conjuntos || o.conjuntos[k] !== false; });
-    /* R01 (manual p.18): a planta-baixa de ESQUADRIAS (limpa, só paredes, vãos, siglas e medidas) é um conjunto À PARTE da série: só sai quando pedida (esquadrias: true) */
-    r.conjuntos.esquadrias = !!(o.conjuntos && o.conjuntos.esquadrias === true);
-    /* F1: a CAPA com o índice de folhas (ARQ-00, antes da série) também só sai quando pedida (capa: true); a tela e o padrão a pedem */
-    r.conjuntos.capa = !!(o.conjuntos && o.conjuntos.capa === true);
-    /* a FOLHA EXECUTIVA DE CORTES (js/arqexecutiva.js: dois cortes completos, perspectivado e 3D, detalhe 1:25, quadros e legenda) também é opt-in: só sai quando pedida (executiva: true), depois da série */
-    r.conjuntos.executiva = !!(o.conjuntos && o.conjuntos.executiva === true);
-    /* CADERNO DE INTERIORES (js/arqinteriores.js): fora da série padrão; `ambientes` = ids escolhidos (null = os que têm mobiliário ou marcenaria) */
-    var oi = o.interiores && typeof o.interiores === "object" ? o.interiores : {};
-    var fl = {}; Object.keys(oi.folhas && typeof oi.folhas === "object" ? oi.folhas : {}).forEach(function (kf) { fl[kf] = !!oi.folhas[kf]; });
-    r.interiores = { ativo: oi.ativo === true, ambientes: Array.isArray(oi.ambientes) ? oi.ambientes.map(String) : null, folhas: fl, prefixo: (txt(oi.prefixo).trim() || "INT").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12) || "INT",
-      formato: ["AUTO", "A3", "A2", "A1", "A0"].indexOf(txt(oi.formato).toUpperCase()) >= 0 ? txt(oi.formato).toUpperCase() : "AUTO" };
-    r.municipio = txt(o.municipio).trim();
-    var L = o.limites && typeof o.limites === "object" ? o.limites : {};
-    r.limites = { nome: txt(L.nome), ocupacaoMax: L.ocupacaoMax != null && L.ocupacaoMax !== "" && isFinite(+L.ocupacaoMax) ? +L.ocupacaoMax : null, permeavelMin: L.permeavelMin != null && L.permeavelMin !== "" && isFinite(+L.permeavelMin) ? +L.permeavelMin : null,
-      aproveitamentoMax: L.aproveitamentoMax != null && L.aproveitamentoMax !== "" && isFinite(+L.aproveitamentoMax) ? +L.aproveitamentoMax : null, conferir: !!L.conferir };
-    r.rua = txt(o.rua).trim(); r.cotasInternas = o.cotasInternas !== false; r.beiralNaProjecao = !!o.beiralNaProjecao;
-    /* PREFEITURA (js/legalmun.js): só existe na configuração quando a pessoa escolheu um município; sem ela o jogo legal é o de sempre, com o carimbo RA */
-    if (o.legal && typeof o.legal === "object") { var LMn = dep("LegalMun", "./legalmun.js"); r.legal = LMn ? LMn.normalizar(o.legal) : o.legal; }
-    if (o.bombeiro && typeof o.bombeiro === "object") { var PSn = dep("Pscip", "./pscip.js"); r.bombeiro = PSn ? PSn.normalizar(o.bombeiro) : o.bombeiro; }   /* os campos das folhas do Corpo de Bombeiros (js/pscip.js) */
-    if (o.acessibilidade && typeof o.acessibilidade === "object") { var AFn = dep("AcsFolhas", "./acsfolhas.js"); r.acessibilidade = AFn ? AFn.normalizar(o.acessibilidade) : o.acessibilidade; }   /* e os das folhas de acessibilidade (js/acsfolhas.js) */
-    if (o.escadas && typeof o.escadas === "object") { var EFn = dep("EscFolhas", "./escfolhas.js"); r.escadas = EFn ? EFn.normalizar(o.escadas) : o.escadas; }   /* e os das escadas e rampas (js/escfolhas.js) */
-    r.fatores = { deckVazado: o.fatores && isFinite(+o.fatores.deckVazado) ? +o.fatores.deckVazado : 1 };
-    return r;
-  }
-
-  /* ------------------------------------------------------------ O JOGO LEGAL (15/11/2026, etapa 3)
-     Dois jogos saem do mesmo gerador: o EXECUTIVO (tudo o que já existia: layout, forro, piso, esquadrias, humanizada…) e o LEGAL, o conjunto que se protocola:
-     situação/localização (com o quadro de áreas e os índices), planta de demolir/construir (só sai em reforma), planta proposta, cortes e fachadas, todos com o carimbo RA.
-     Só regra técnica: o que o jogo leva é decidido AQUI, numa lista; a tela e o modelo não escolhem o conteúdo do jogo legal. O prefixo padrão ARQ vira LEG para as folhas
-     do legal não terem o mesmo código das do executivo (os arquivos PE_<CLIENTE>_<PRANCHA>_RXX não podem colidir). */
-  var JOGO_LEGAL = ["situacao", "demolir", "layout", "cortes", "fachadas"];
-  function aplicarJogo(cfg) {
-    if (!cfg || cfg.jogo !== "legal") return cfg;
-    var o = {}; Object.keys(cfg).forEach(function (k) { o[k] = cfg[k]; });
-    o.conjuntos = {}; CONJUNTOS.forEach(function (k) { o.conjuntos[k] = JOGO_LEGAL.indexOf(k) >= 0 && cfg.conjuntos[k] !== false; });
-    o.conjuntos.esquadrias = false; o.conjuntos.capa = false;
-    o.interiores = { ativo: false, ambientes: null, folhas: {}, prefixo: cfg.interiores ? cfg.interiores.prefixo : "INT", formato: "AUTO" };
-    if (o.prefixo === "ARQ") o.prefixo = "LEG";
-    return o;
-  }
-  var TITULO_JOGO = { legal: "Arquitetura - projeto legal", executivo: "Arquitetura - projeto executivo" };
-
-  /* ------------------------------------------------------------ NOME DOS ARQUIVOS: PE_<CLIENTE>_<PRANCHA>_RXX
-     CLIENTE = o do cadastro da obra (proprietário), em MAIÚSCULAS, sem acento, espaço vira hífen; PRANCHA = o código da folha (ARQ-03); RXX = a revisão da obra (R00 se não houver). */
-  function semAcento(t) { var s = txt(t); return s.normalize ? s.normalize("NFD").replace(/[̀-ͯ]/g, "") : s; }
-  function slugNome(t, padrao) { var s = semAcento(t).toUpperCase().replace(/\s+/g, "-").replace(/[^A-Z0-9-]/g, "").replace(/-+/g, "-").replace(/^-+|-+$/g, ""); return s || padrao; }
-  function revisaoXX(rev) { var m = /(\d+)/.exec(txt(rev)); return "R" + (m ? dois(Math.min(99, +m[1])) : "00"); }
-  function nomeArquivo(cliente, prancha, revisao) { return "PE_" + slugNome(cliente, "CLIENTE") + "_" + slugNome(prancha, "PRANCHA") + "_" + revisaoXX(revisao); }
-
-  /* ------------------------------------------------------------ AS SITUAÇÕES ANTES / DEPOIS (os ambientes dependem das paredes que sobram) */
-  function idsPorStatus(estado, dados) {
-    var B = FS(), out = { novo: {}, demolido: {} };
-    if (!B) return out;
-    var lista = B.lista(estado), fase = dados.fase;
-    B.pecas(estado, { categoriaFam: MD().categoriaFam }).forEach(function (p) {
-      var st = B.statusDe(p.el, fase, lista); if (st === "novo") out.novo[p.id] = 1; else if (st === "demolido") out.demolido[p.id] = 1;
-    });
-    arr(estado.telhados).concat(arr(estado.forros)).forEach(function (t) { if (t && t.id != null) { var st = B.statusDe(t, fase, lista); if (st === "novo") out.novo[String(t.id)] = 1; else if (st === "demolido") out.demolido[String(t.id)] = 1; } });
-    return out;
-  }
-  /* refaz o estado sem as peças `fora` (ids): as peças que dependem delas (vãos hospedados) saem junto */
-  function estadoSem(modelo, fora, opcoes) {
-    var E = BE(); if (!E || !arr(modelo.ops).length) return null;
-    var ops = arr(modelo.ops).filter(function (o) {
-      if (!o) return false;
-      if (o.id != null && fora[String(o.id)] && o.op !== "ambiente" && o.op !== "ajustarAmbiente") return false;
-      if (o.host && o.host.id != null && fora[String(o.host.id)]) return false;
-      return true;
-    });
-    try { return E.aplicar(ops, opcoes); } catch (e) { return null; }
-  }
-  function situacoes(modelo, dados, op, avisos) {
-    var Md = MD(), ids = idsPorStatus(modelo.estado, dados), antes = null, depois = null, estDepois = modelo.estado;
-    if (Object.keys(ids.demolido).length || Object.keys(ids.novo).length) {
-      var eD = estadoSem(modelo, ids.demolido), eA = estadoSem(modelo, ids.novo);
-      if (eD) { depois = Md.extrair({ estado: eD, avaliarFam: modelo.avaliarFam, codigosEsq: dados.codigosEsq }, op); estDepois = eD; }
-      if (eA) antes = Md.extrair({ estado: eA, avaliarFam: modelo.avaliarFam, codigosEsq: dados.codigosEsq }, op);
-      if (!eD || !eA) avisos.push("Sem a lista de operações do modelo (ops): os ambientes das plantas existente e proposta saem do modelo inteiro, sem refazer o contorno pelas paredes que ficam.");
-    }
-    return { antes: antes || dados, depois: depois || dados, estadoDepois: estDepois };
-  }
-
-  /* ------------------------------------------------------------ FORMATO E ESCALA */
-  var ESC_PLANTA = [50, 75, 100, 125, 150];
-  function caixaPlano(dados, semMuros) {
-    var g = GEO(), xs = [], zs = [];
-    function add(P) { arr(P).forEach(function (p) { xs.push(p[0]); zs.push(p[1]); }); }
-    dados.paredes.forEach(function (w) { if (!(semMuros && w.muro)) add(w.pts); }); /* R01: os muros de divisa também entram no quadro da planta (a planta vai de uma divisa à outra); com semMuros (15/11/2026) o recorte é só a edificação + a margem das cotas: o muro e o terreno ficam na situação e nas fachadas */ dados.pilares.forEach(function (w) { add(w.pts); }); dados.lajes.forEach(function (l) { add(l.pts); });
-    dados.telhados.forEach(function (t) { add(t.pBeiral || t.pts); });
-    if (!xs.length) return dados.caixa;
-    void g;
-    return [Math.min.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, xs), Math.max.apply(null, zs)];
-  }
-  function cabePlanta(geo, cx, esc, extraH) {
-    var d = DS(), k = 1000 / esc, a = geo.area, mg = d.K.margemCotas;
-    return (cx[2] - cx[0]) * k + 2 * mg + 12 <= a.w && (cx[3] - cx[1]) * k + 2 * mg + 16 + 34 + (extraH || 0) <= a.h;
-  }
-  function cabeFachadas(geo, dados, esc) {
-    var k = 1000 / esc, a = geo.area, w = dados.caixa[2] - dados.caixa[0] + 1.8, h = 0;
-    dados.paredes.forEach(function (x) { h = Math.max(h, x.topo); }); dados.telhados.forEach(function (t) { h = Math.max(h, t.cotaCumeeira); });
-    return w * k + 44 <= a.w / 2 - 4 && (h + 0.3) * k + 32 <= a.h / 2 - 2;
-  }
-  /* serie = a série antiga (uma folha por conteúdo): sobrando área na folha, a planta CRESCE até 1:25 (antes ficava em 1:50 ocupando 1/3 da A1) */
-  function escolherFormatoEscala(dados, cfg, avisos, serie) {
-    var P = PR(), cx = caixaPlano(dados), fmts = cfg.formato === "AUTO" ? ["A2", "A1", "A0"] : [cfg.formato], escs = cfg.escala === "auto" ? ESC_PLANTA : [cfg.escala];
-    var melhor = null;
-    for (var ie = 0; ie < escs.length && !melhor; ie++) for (var i = 0; i < fmts.length && !melhor; i++) {
-      var geo = P.geometria(fmts[i], "paisagem", "RA");
-      if (cabePlanta(geo, cx, escs[ie]) && (cfg.formato !== "AUTO" || cabeFachadas(geo, dados, Math.max(escs[ie], 75)))) melhor = { formato: fmts[i], escala: escs[ie], caixa: cx };
-    }
-    if (!melhor) {
-      var f = fmts[fmts.length - 1], e = escs[escs.length - 1];
-      melhor = { formato: f, escala: e, caixa: cx, estourou: true };
-      avisos.push("A planta não cabe em " + f + " nem em 1:" + e + ": use a folha maior ou reduza a escala (a planta sai cortada pela moldura).");
-    } else if (cfg.formato === "AUTO" && cfg.escala === "auto" && melhor.escala !== 50) avisos.push("A planta saiu em 1:" + melhor.escala + " (1:50 não cabe em " + melhor.formato + "): use A0 para 1:50.");
-    /* até 1:25 (15/11/2026): sem o muro de divisa e o terreno na caixa (o recorte é a edificação + a margem das cotas), com o quadro de áreas SOB a planta ou AO LADO dela (coluna lateral)
-       quando falta altura. Se com o muro (R01) a planta já cabe nessa escala, ele continua na planta; senão ele e a cadeia do lote ficam na situação e nas fachadas (aviso). */
-    if (serie && cfg.escala === "auto" && !melhor.estourou && melhor.escala === 50) {
-      var g25 = P.geometria(melhor.formato, "paisagem", "RA"), nA = arr(dados.ambientes).length, mg = DS().K.margemCotas, ce = caixaPlano(dados, true);
-      var abaixo = cabePlanta(g25, ce, 25, 40 + (nA + 2) * 5.5), aoLado = cabePlanta(g25, ce, 25, 0) && (ce[2] - ce[0]) * 40 + 2 * mg + 12 + 140 <= g25.area.w;
-      if (abaixo || aoLado) {
-        melhor.escala = 25;
-        if (!cabePlanta(g25, cx, 25, 40 + (nA + 2) * 5.5)) { melhor.caixa = ce; melhor.semMuros = true; avisos.push("Plantas em 1:25: o muro de divisa e a cadeia do lote não cabem nessa escala e ficam na planta de situação e nas fachadas."); }
-      }
-    }
-    return melhor;
-  }
-  function escolherEscalaSituacao(idx, geo) {
-    var l = idx.terreno && idx.terreno.contorno ? GEO().bbox(idx.terreno.contorno) : null, a = geo.area, wQ = Math.min(176, Math.max(140, a.w * 0.34)), esc = [100, 125, 150, 200, 250, 300, 400, 500, 750, 1000];
-    if (!l) return 200;
-    for (var i = 0; i < esc.length; i++) { var k = 1000 / esc[i]; if ((l[2] - l[0]) * k + 70 <= a.w - wQ - 10 && (l[3] - l[1]) * k + 100 <= a.h) return esc[i]; }
-    return esc[esc.length - 1];
-  }
-
-  /* ------------------------------------------------------------ NOTAS E LEGENDAS DA COLUNA */
-  /* o QUADRO DE LEGENDAS do padrão (js/arqestilo.js): DEMOLIR e CONSTRUIR PAREDE, mais o existente que fica (a planta tem parede cinza) */
-  function legendaFases() {
-    var C = DS().conv();
-    return [{ t: C.demolido.rotulo, fill: C.demolido.fill, tracejado: C.demolido.tracejado }, { t: C.novo.rotulo, fill: C.novo.fill }, { t: C.existente.rotulo, fill: C.existente.fill }];
-  }
-  var NOTAS_GERAIS = [
-    "Cotas, níveis e áreas em metros / metros quadrados. Níveis referidos ao piso acabado do térreo (±0,00).",
-    "Prevalecem as cotas sobre o desenho. Conferir no local todas as medidas existentes antes de executar.",
-    "Representação conforme a NBR 6492 (projetos de arquitetura); simbologia da RA Engenharia."
-  ];
-  /* a unidade da cota é a do modelo de vista pronto, quando há um: a nota que diz "metros" com a cota em milímetros manda construir errado */
-  function notasGerais() {
-    var u = ES() && ES().visual && ES().visual.cota.ver ? { mm: "milímetros", cm: "centímetros" }[ES().visual.cota.unidade] : null; if (!u) return NOTAS_GERAIS;
-    return ["Cotas em " + u + "; níveis e áreas em metros / metros quadrados. Níveis referidos ao piso acabado do térreo (±0,00)."].concat(NOTAS_GERAIS.slice(1));
-  }
-  /* a folha do arranjo traz vários conteúdos: as notas são a união das de cada um (símbolos e legendas iguais saem uma vez; legenda de nome repetido ganha o tipo), as notas gerais uma vez */
-  var ROT_CURTO = { situacao: "SITUAÇÃO", cobertura: "COBERTURA", forro: "FORRO", piso: "PISO", layout: "LAYOUT", existente: "EXISTENTE", demolir: "DEMOLIR/CONSTRUIR" };
-  function blocosNotas(c, def) {
-    if (!(def.tipos && def.tipos.length)) return blocosNotas1(c, def);
-    var defs = def.defs && def.defs.length ? def.defs : def.tipos.map(function (t) { return { id: def.id, tipo: t, numero: def.numero }; }), lista = [], gerais = null, pend = [], vistos = {};
-    defs.forEach(function (dd) {
-      blocosNotas1(c, dd).forEach(function (b) {
-        if (b.titulo === "NOTAS GERAIS") { gerais = b; return; }
-        if (b.titulo === "PENDÊNCIAS") { pend = pend.concat(b.itens); return; }
-        var ch = (b.titulo || "#quadro") + "|" + JSON.stringify(b.itens || b.quadro);
-        if (vistos[ch]) return; vistos[ch] = 1;
-        b._tipo = dd.tipo; lista.push(b);
-      });
-    });
-    var porTit = {}; lista.forEach(function (b) { if (b.titulo) porTit[b.titulo] = (porTit[b.titulo] || 0) + 1; });
-    lista.forEach(function (b) { if (b.titulo && porTit[b.titulo] > 1) b.titulo = b.titulo + " - " + (ROT_CURTO[b._tipo] || txt(b._tipo).toUpperCase()); });
-    if (gerais) lista.push(gerais);
-    var ps = {}, pu = []; pend.forEach(function (it) { var t = it && typeof it === "object" ? it.t : it; if (!ps[t]) { ps[t] = 1; pu.push(it); } });
-    if (pu.length) lista.push({ titulo: "PENDÊNCIAS", itens: pu.slice(0, 8) });
-    return lista;
-  }
-  /* LEGENDA DE CADA ELEMENTO (F1, 14/11/2026 — o padrão do Rogério: "legenda de cada elemento"): a coluna de notas explica só o que o modelo TEM na planta
-     (nada de símbolo de elemento que não existe na obra) e só o que a planta desenha: o texto descreve o desenho, não inventa norma nem material. */
-  function legendaElementos(c, tipo) {
-    var d = c.dados, L = [], vivo = function (x) { return tipo === "existente" ? (x.status === "existente" || x.status === "demolido") : (tipo === "demolir" ? true : x.status !== "demolido"); };
-    var pa = arr(d.paredes).filter(vivo), muros = pa.filter(function (w) { return w.muro; }), par = pa.filter(function (w) { return !w.muro; });
-    if (par.length) L.push(tipo === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : (ES() && ES().visual ? "Parede cortada: na cor do modelo de vista, com contorno; encontros fechados (emendados)." : "Parede cortada: poché cinza com contorno preto; encontros fechados (emendados)."));
-    if (muros.length) L.push((ES() && ES().visual ? "Muro de divisa: na cor da parede cortada, com o rótulo MURO H= (altura do modelo)." : "Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo)."));
-    if (arr(d.pilares).filter(vivo).length) L.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
-    var vp = arr(d.vaos).filter(vivo), np = vp.filter(function (v) { return v.tipo === "porta"; }).length, nj = vp.filter(function (v) { return v.tipo === "janela"; }).length;
-    if (np) L.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
-    if (nj) L.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
-    if (tipo === "layout" && arr(d.moveis).filter(vivo).length) L.push(ES() && ES().grafico ? "Linha fina cinza: mobiliário e louças do modelo." : "Linha fina cinza: mobiliário e louças pela pegada do modelo.");
-    if (tipo === "layout" && c.vista) L.push("Linha tracejada: projeção do que está acima do corte (laje, viga, beiral).");
-    if (tipo === "layout" && arr(d.telhados).some(function (t) { return t.status !== "demolido" && arr(t.pBeiral).length >= 3; })) L.push("Linha tracejada: projeção do beiral.");
-    if (tipo === "layout" && arr(c.cortes).length) L.push((ES() && ES().visual ? "Círculo com ponta cheia: marca do plano de corte e do sentido em que se olha." : "Círculo com seta: marca do plano de corte e do sentido em que se olha."));
-    if (arr(((tipo === "existente" ? c.antes : c.depois) || d).ambientes).length) L.push("Nome e área (m²) de cada ambiente; nível do piso acabado em m.");
-    return L;
-  }
-  function blocosNotas1(c, def) {
-    var B = [];
-    if (def.tipo === "demolir") B.push({ quadro: { itens: legendaFases() } });
-    if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") { var le = legendaElementos(c, def.tipo); if (le.length) B.push({ titulo: "LEGENDA DOS ELEMENTOS", itens: le }); }
-    if (def.tipo === "layout" || def.tipo === "existente" || def.tipo === "demolir") B.push({ titulo: "SÍMBOLOS", itens: ["P01, P02… portas e J01, J02… janelas" + (c.numeroDe("quadros") === "(não gerada)" ? "." : ": ver o quadro de esquadrias (folha " + c.numeroDe("quadros") + ")."), "AA e BB: planos de corte" + (c.numeroDe("cortes") === "(não gerada)" ? "." : " (folha " + c.numeroDe("cortes") + ").")] });
-    var GR = !!(ES() && ES().grafico);
-    if (def.tipo === "cobertura" && GR && !arr(c.dados.telhados).some(function (t) { return t.status !== "demolido"; })) B.push({ titulo: "LEGENDA", itens: ["Cobertura vista de cima: lajes, platibandas e marquises do modelo.", "Nível: face de cima da laje."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial."] : []) });
-    else if (def.tipo === "cobertura") B.push({ titulo: "LEGENDA", itens: ["Linha grossa: cumeeira. Linha média: espigão e rincão. Tracejado: beiral e projeção das paredes.", "Seta e %: sentido e inclinação do caimento de cada água."].concat(arr(c.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial. Quadrado: buzinote e ladrão da área técnica (laje descoberta com caimento de 1 % para eles)."] : []) });
-    if (def.tipo === "forro" && GR && !arr(c.depois.forros).length) B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "PD: pé-direito, do piso acabado ao forro.", "Tipo de forro: o acabamento de teto de cada ambiente."] });
-    else if (def.tipo === "forro") B.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "Linha tracejada interna: sanca (recuo de 15 cm do contorno do forro).", "Nível: face de baixo do forro acabado."] });
-    if (def.tipo === "piso") B.push({ titulo: "LEGENDA", itens: [GR ? "Linha clara: peça inteira. Linha escura: peça cortada." : "Linha cheia: peça inteira. Linha vermelha: peça cortada.", "Quantidade com reserva de 10 % (receita da paginação do ambiente)."] });
-    if (def.tipo === "situacao") B.push({ titulo: "LEGENDA", itens: ["Linha traço-ponto: divisa do lote.", "Hachura verde: área permeável (solo natural).", GR ? "Edificação e jardim vistos de cima." : "Cobertura vista de cima, edificação tracejada por baixo."] });
-    if (def.tipo === "int-planta") B.push({ titulo: "SÍMBOLOS", itens: ["Marcador de vista: a letra é a vista e PR nn é a folha onde ela está.", "Linha tracejada: armário aéreo em projeção.", "Cotas de posição: da parede até a marcenaria, a partir do canto."] });
-    if (def.tipo === "int-vistas") B.push({ titulo: "NOTAS DE MATERIAL", itens: ["Cada nota sai dos parâmetros de material da família do móvel.", "Texto em vermelho: dado que o modelo não traz; informar antes de emitir."] });
-    if (def.tipo === "int-cortes") B.push({ titulo: "CORTES 1:20", itens: ["Seção da peça no plano do marcador de corte; a parede fica ao fundo.", "Cotas verticais: todas as alturas internas. Horizontais: profundidade e espessuras.", "Espessura de chapa: a da família; vermelho = informar."] });
-    if (def.tipo === "int-ele-planta" || def.tipo === "int-ele-vistas") B.push({ titulo: "ELÉTRICO", itens: ["Pontos do modelo (tomadas, interruptores e caixas); altura do piso ao centro da caixa.", "Cotas de posição de eixo a eixo. Vistas: cota de altura de cada ponto."] });
-    if (def.tipo === "int-luz") B.push({ titulo: "LUMINOTÉCNICO", itens: ["Luminárias, fitas e interruptores do modelo em vermelho.", "A letra junto do ponto é o circuito ou o comando; cotas de eixo a eixo."] });
-    if (def.tipo === "int-pedras") B.push({ titulo: "PEDRAS", itens: ["Bancadas de pedra do modelo; o material sai da família (vermelho = informar)."] });
-    if (def.tipo === "int-imagens") B.push({ titulo: "IMAGENS", itens: ["Espaço reservado para os renders do ambiente."] });
-    if (def.tipo === "cond" && DET() && DET().NOTAS[def.sub]) { B.push({ titulo: "DETALHE", itens: DET().NOTAS[def.sub] }); B.push({ titulo: "LEGENDA", itens: DET().NOTAS.comum }); }   /* sacada, casa do gás, lareira, churrasqueira (js/arqdetalhes.js) */
-    if (def.tipo === "cortes" && c.usouPerfil) B.push({ titulo: "TERRENO", itens: ["Hachura: solo. A linha do terreno é o perfil do topossólido do modelo (talude), tirado ao longo da linha de cada corte."] });
-    if (def.tipo === "executiva") B.push({ titulo: "LEGENDA", itens: ["Cortes AA e BB tirados do modelo: laje, viga e pilar de concreto cortados em vermelho; terreno hachurado.", "Chamada com linha: só para o que o modelo tem e o plano de corte atravessa.", "Cotas verticais encadeadas: piso, peitoril, verga, forro, laje, platibanda e cobertura.", "Detalhe 1:25: recorte de um dos cortes, marcado no corte pelo círculo número / folha.", "Quadros: as quantidades são as do modelo e do orçamento."] });
-    if (def.tipo === "renders") B.push({ titulo: "IMAGENS DO MODELO", itens: ["Fotos da própria cena 3D da obra (câmera ortográfica): perspectivas isométricas. Nada é desenhado por fora do modelo.", "Mostra o modelo como está no 3D, com todas as fases visíveis; não substitui as pranchas executivas."] });
-    if (def.tipo === "humanizada") B.push({ titulo: "APRESENTAÇÃO", itens: ["Planta ilustrativa para apresentação ao cliente; não substitui as pranchas executivas."] });
-    B.push({ titulo: "NOTAS GERAIS", numerar: true, itens: notasGerais() });
-    var pend = arr(c.avisosFolha[def.id]).concat(def.tipo === "situacao" ? arr(c.idx.avisos) : []);
-    /* ⚠ no padrão gráfico a pendência fica na janela (o aviso já está em r.avisos): a folha que vai para a obra não carrega recado para quem projeta */
-    if (pend.length && !(ES() && ES().grafico)) B.push({ titulo: "PENDÊNCIAS", itens: pend.slice(0, 8).map(function (t) { return { t: t, cor: VERMELHO }; }) });
-    return B;
-  }
-
-  /* ------------------------------------------------------------ UMA FOLHA: moldura, notas, carimbo */
-  function montarFolha(c, def, D, res, pr, fl, rotulo, geo, E) {
-    var F = DS().novo(E, false), W = geo.papel.w, H = geo.papel.h, M = geo.moldura, A = AP();
-    F.ret(M.x, M.y, M.w, M.h, "ARQ-MOLDURA");
-    var coube = DS().colunaNotas(F, geo, blocosNotas(c, def));
-    if (!coube) c.avisos.push(def.numero + ": as notas não cabem na coluna com a letra mínima do padrão: conferir.");
-    var EV = ES(), Vf = EV && EV.visual, vest = function (s) { return Vf ? EV._motorVisual().vestirFolha(s, Vf) : s; }, antesCarimbo = Vf ? vest(F.s.join("")) : null; if (Vf) F.s = [];   /* o modelo de vista pronto veste a folha inteira, menos o carimbo, que é sempre o da casa */
-    A.carimbo(F, pr, fl, geo, c.empObj, c.op.logo || null, def.carimboFolha || (rotulo + "/" + dois(c.total)));   /* interiores: "NN/MM" do ambiente */
-    var numero = def.numero || (c.prefixo + "-" + rotulo);
-    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + FONTE() + '" data-folha="' + def.id + '" data-numero="' + esc(numero) + '">' +
-      "<title>" + esc(numero + " - " + def.titulo + " - " + c.rev) + "</title>" + '<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="' + (Vf ? Vf.papel : "#fff") + '"/>' +
-      '<g data-corpo="1">' + vest(D.svg()) + '</g><g data-folha-moldura="1">' + (antesCarimbo || "") + F.svg() + "</g></svg>";
-  }
-
-  /* ------------------------------------------------------------ GERAR */
-  /* ------------------------------------------------------------ A FOTO DO MODELO (renders)
-     F1 (14/11/2026): o hidro desenha planta e perspectiva como FOTO do modelo (BIM.fotoIso, câmera ortográfica), nunca por fora. A arquitetura segue a mesma
-     régua: a folha de renders pede a foto à cena 3D do BIM (opcoes.foto3d = BIM.fotoIso). SEM o 3D aberto (Node, teste) a folha NÃO sai e o aviso diz por quê:
-     não se desenha um render "de mentira". As fotos ficam em cache durante UMA geração (o arranjo desenha a série em cada formato candidato). */
-  var FOTO3D = null, IMAGENS = null, FOTOS = null;
-  var VISTAS_ISO = [{ id: "iso1", az: 45, nome: "PERSPECTIVA ISOMÉTRICA 1" }, { id: "iso2", az: 135, nome: "PERSPECTIVA ISOMÉTRICA 2" }, { id: "iso3", az: 225, nome: "PERSPECTIVA ISOMÉTRICA 3" }, { id: "iso4", az: 315, nome: "PERSPECTIVA ISOMÉTRICA 4" }];
-  var K_FOTO = { planta: false, corte: 1.5, abaixo: 0.25, largPx: 2000, margem: 0.03, mmIso: 400, elev: Math.atan(1 / Math.sqrt(2)) };
-  var MOTIVO_SEM_FOTO = "as imagens saem da própria cena 3D do BIM (BIM.fotoIso) e o 3D não está aberto; nada é desenhado por fora.";
-  /* semEntorno (folha executiva): a caixa é só a EDIFICAÇÃO (sem o muro de divisa, a vegetação e o terreno de fora): a foto de corte nunca mostra o entorno */
-  function caixaModelo(dados, semEntorno) {
-    var cx = caixaPlano(dados, !!semEntorno), y0 = 0, y1 = 3;
-    arr(dados.paredes).forEach(function (w) { y0 = Math.min(y0, num(w.base, 0)); y1 = Math.max(y1, num(w.topo, 0)); });
-    arr(dados.telhados).forEach(function (t) { y1 = Math.max(y1, num(t.cotaCumeeira, 0)); });
-    return { x0: cx[0] - 0.5, z0: cx[1] - 0.5, x1: cx[2] + 0.5, z1: cx[3] + 0.5, y0: y0 - 0.1, y1: y1 + 0.3 };
-  }
-  /* a câmera isométrica: V = para quem olha, R = direita da tela, U = cima da tela (u = R·p e v = −U·p em metros, o papel do BIM.fotoIso) */
-  function argsIso(b, az) {
-    var A = az * Math.PI / 180, E = K_FOTO.elev, cE = Math.cos(E), sE = Math.sin(E), sA = Math.sin(A), cA = Math.cos(A);
-    var V = [cE * sA, sE, cE * cA], R = [cA, 0, -sA], U = [-sE * sA, cE, -sE * cA], us = [], vs = [];
-    [b.x0, b.x1].forEach(function (x) { [b.y0, b.y1].forEach(function (y) { [b.z0, b.z1].forEach(function (z) { us.push(R[0] * x + R[1] * y + R[2] * z); vs.push(-(U[0] * x + U[1] * y + U[2] * z)); }); }); });
-    var u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us), v0 = Math.min.apply(null, vs), v1 = Math.max.apply(null, vs), mg = Math.max(u1 - u0, v1 - v0) * K_FOTO.margem;
-    u0 -= mg; u1 += mg; v0 -= mg; v1 += mg;
-    var T = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2];
-    return { R: R, U: U, V: V, T: T, uT: R[0] * T[0] + R[1] * T[1] + R[2] * T[2], vT: -(U[0] * T[0] + U[1] * T[1] + U[2] * T[2]), u0: u0, u1: u1, v0: v0, v1: v1, largura: K_FOTO.largPx,
-      min: [b.x0, b.y0, b.z0], max: [b.x1, b.y1, b.z1], instalacoes: false, razao: (u1 - u0) / (v1 - v0) };
-  }
-  /* a planta: a vista de CIMA do modelo cortada a 1,50 m do piso do pavimento (a cobertura e o forro saem; as paredes aparecem inteiras) */
-  function argsPlanta(b, cota) {
-    var T = [(b.x0 + b.x1) / 2, cota + 0.6, (b.z0 + b.z1) / 2];
-    return { R: [1, 0, 0], U: [0, 0, -1], V: [0, 1, 0], T: T, uT: T[0], vT: T[2], u0: b.x0, u1: b.x1, v0: b.z0, v1: b.z1, largura: K_FOTO.largPx,
-      min: [b.x0, cota - K_FOTO.abaixo, b.z0], max: [b.x1, cota + K_FOTO.corte, b.z1], instalacoes: false, razao: (b.x1 - b.x0) / (b.z1 - b.z0) };
-  }
-  function binario(url) { var b64 = String(url).replace(/^data:image\/jpeg;base64,/, ""); return typeof atob === "function" ? atob(b64) : (typeof Buffer !== "undefined" ? Buffer.from(b64, "base64").toString("binary") : null); }
-  function fotoDe(chave, args) {
-    if (!FOTO3D) return null;
-    if (FOTOS && FOTOS[chave] !== undefined) return FOTOS[chave];
-    var r = null, out = null;
-    try { r = FOTO3D(args); } catch (e) { r = null; }
-    if (r && r.ok && r.url) {
-      var bin = binario(r.url);
-      if (bin) { IMAGENS = IMAGENS || {}; var key = "f" + (Object.keys(IMAGENS).length + 1); IMAGENS[key] = { jpeg: bin, pxW: r.w, pxH: r.h }; out = { key: key, href: r.url, w: r.w, h: r.h }; }
-    }
-    if (FOTOS) FOTOS[chave] = out;
-    return out;
-  }
-  function desenharRenders(c, def) {
-    var D = c.D, A = c.A, d = DS(), sub = c.bloco || function (nome, fn) { return fn(); }, b = caixaModelo(c.dados), pavs = arr(c.dados.pavimentos), seq = 0;
-    function quadro(nome, escala, foto, wmm) {
-      var x = A.x + 4, y = A.y + 4, hmm = wmm * foto.h / foto.w, hT = d.titulo(D, x, y, nome, escala, ++seq), yi = y + hT + 1;
-      D.add('<image data-im="' + foto.key + '" x="' + n(x) + '" y="' + n(yi) + '" width="' + n(wmm) + '" height="' + n(hmm) + '" preserveAspectRatio="none" href="' + foto.href + '"/>');
-      D.ret(x, yi, wmm, hmm, "ARQ-FINA");
-    }
-    /* ⚠ a foto de CIMA do modelo (planta cortada a 1,50 m) sai quase branca: paredes e piso claros sobre fundo branco, sem o contraste do hidro (que pinta o sistema da folha). Fica DESLIGADA até o BIM.fotoIso ganhar o foco da arquitetura (parede em meio-tom, piso em cor): pendência da F1 */
-    (K_FOTO.planta ? pavs : []).forEach(function (pv, ip) {
-      sub("planta-" + ip, function () {
-        var cota = num(pv.cota, 0), ar = argsPlanta(b, cota), foto = fotoDe("planta-" + ip, ar), nome = "PLANTA DO MODELO" + (pavs.length > 1 ? " - " + txt(pv.nome).toUpperCase() : "") + " (CORTE A 1,50 M)";
-        if (!foto) { c.avisos.push("Folha " + def.titulo + ": a foto da planta de " + txt(pv.nome) + " não saiu (o 3D do BIM não respondeu)."); return null; }
-        var k = c.plano.k, wmm = (b.x1 - b.x0) * k, hmm = (b.z1 - b.z0) * k, maxW = A.w - 8, maxH = A.h - 24, f = Math.min(1, maxW / wmm, maxH / hmm), esc = f >= 0.999 ? "ESC 1:" + c.plano.escala : "SEM ESCALA";
-        quadro(nome, esc, foto, wmm * f);
-        return null;
-      }, "PLANTA DO MODELO");
-    });
-    VISTAS_ISO.forEach(function (v) {
-      sub(v.id, function () {
-        var ar = argsIso(b, v.az), foto = fotoDe(v.id, ar);
-        if (!foto) { c.avisos.push("Folha " + def.titulo + ": a foto da " + v.nome.toLowerCase() + " não saiu (o 3D do BIM não respondeu)."); return null; }
-        var wmm = Math.min(K_FOTO.mmIso, A.w / 2 - 8, (A.h / 2 - 16) * ar.razao);
-        quadro(v.nome, "SEM ESCALA", foto, wmm);
-        return null;
-      }, v.nome);
-    });
-    return { escala: "SEM ESCALA" };
-  }
-
-  function gerar(modelo, opcoes) {
-    var op = opcoes || {}, r;
-    if (txt(op.jogo).toLowerCase() === "legal" && op.legal && op.legal.prefeitura) { var LMg = dep("LegalMun", "./legalmun.js"); if (LMg) return LMg.gerar(modelo, opcoes); }   /* a folha da prefeitura tem selo, escalas e arranjo próprios */
-    if (txt(op.jogo).toLowerCase() === "bombeiro") { var PS = dep("Pscip", "./pscip.js"); if (PS) return PS.gerar(modelo, opcoes); }   /* as do Corpo de Bombeiros também (js/pscip.js) */
-    if (txt(op.jogo).toLowerCase() === "acessibilidade") { var AF = dep("AcsFolhas", "./acsfolhas.js"); if (AF) return AF.gerar(modelo, opcoes); }   /* e as de acessibilidade (js/acsfolhas.js) */
-    if (txt(op.jogo).toLowerCase() === "escadas") { var EFo = dep("EscFolhas", "./escfolhas.js"); if (EFo) return EFo.gerar(modelo, opcoes); }   /* e as de escadas e rampas (js/escfolhas.js) */
-    FOTO3D = typeof op.foto3d === "function" ? op.foto3d : null; IMAGENS = {}; FOTOS = {};
-    if (QD()) QD().faltas = 0;
-    /* MODELO DE VISTA PRONTO (js/bimvisual.js): o que vale no projeto vem junto com a vista do modelo (js/arqvista.js provedor) */
-    var BVg = op.grafico && op.vista && op.vista.visual ? dep("BimVisual", "./bimvisual.js") : null, qV = op.vista && op.vista.visual, ESg = ES(), visAntes = null, comV = !!(BVg && qV && BVg.existe(qV.id) && ESg);
-    if (comV) {
-      op.vista.guardar = function (url, w, h) { var bin = binario(url), key; if (!bin) return null; key = "f" + (Object.keys(IMAGENS).length + 1); IMAGENS[key] = { jpeg: bin, pxW: w, pxH: h }; return key; };
-      visAntes = ESg.ligarVisual({ planta: BVg.comCotas(BVg.ler(qV.id, "planta"), qV.cotas, 2.5), corte: BVg.comCotas(BVg.ler(qV.id, "corte"), qV.cotas, 2.5) });
-    }
-    var grafAntes = DS() ? DS().ligarGrafico(!!op.grafico) : false;   /* PADRÃO GRÁFICO: ligado por quem gera da tela (js/arqpranchasui.js opcoesDe); sem a opção, a folha é a de sempre */
-    try {
-      r = gerar0(modelo, opcoes);
-      if (r.ok && aplicarJogo(normalizarConfig(opcoes)).conjuntos.executiva) r = juntarExecutiva(r, modelo, opcoes);
-      if (r.ok && op.grafico && QD() && QD().faltas) r.avisos.push("Há campos dos quadros sem dado no modelo (material, rodapé, forro ou limite do município): saem com um traço na folha até serem preenchidos.");
-      r.imagensPorChave = IMAGENS; r.jogo = normalizarConfig(opcoes).jogo; r.cliente = txt(op.proprietario || op.contratante);
-    }
-    finally { FOTO3D = null; IMAGENS = null; FOTOS = null; if (DS()) DS().ligarGrafico(grafAntes); if (comV) ESg.ligarVisual(visAntes); }
-    return r;
-  }
-  function gerar0(modelo, opcoes) {
-    var cfg = aplicarJogo(normalizarConfig(opcoes)), op = opcoes || {}, avisos = [], P = PR(), Md = MD();
-    if (!modelo || !modelo.estado) return { ok: false, folhas: [], avisos: ["Modelo vazio: não há o que apresentar."] };
-    if (!P || !P.carimboRA || !AP() || !DS() || !Md || !IX() || !PL() || !CT() || !QD()) return { ok: false, folhas: [], avisos: ["Os motores das pranchas de arquitetura não carregaram (js/arq*.js, js/prancha.js, js/acopranchas.js)."] };
-    var dados = Md.extrair(modelo, { pavimentos: op.pavimentos, fase: op.fase });
-    dados.avisos.forEach(function (a) { avisos.push(a); });
-    if (!dados.paredes.length) return { ok: false, folhas: [], avisos: avisos.concat(["O modelo não tem paredes na fase de agora: não há planta para gerar."]) };
-    var sit = situacoes(modelo, dados, { pavimentos: op.pavimentos, fase: op.fase }, avisos);
-    /* ÍNDICES: os ambientes que valem são os da situação de DEPOIS (e os demolidos da de antes) */
-    var dadosIx = {}; Object.keys(dados).forEach(function (k) { dadosIx[k] = dados[k]; });
-    dadosIx.ambientes = arr(sit.depois.ambientes).concat(arr(sit.antes.ambientes).filter(function (a) { return a.status === "demolido"; }));
-    var lim = IX().limitesDe(cfg.limites && (cfg.limites.ocupacaoMax != null || cfg.limites.permeavelMin != null || cfg.limites.aproveitamentoMax != null) ? cfg.limites : (cfg.municipio || {}));
-    var idx = IX().calcular(dadosIx, { limites: lim, contornoLote: op.contornoLote, areaTerreno: op.areaTerreno, permeaveis: op.permeaveis, fatores: cfg.fatores, beiralNaProjecao: cfg.beiralNaProjecao, frente: op.frente });
-    idx.avisos.forEach(function (a) { avisos.push(a); });
-    if (cfg.arranjo !== "serie" && DG()) return gerarEmBlocos(modelo, op, cfg, dados, sit, idx, avisos);   /* o arranjo (js/arqdiagrama.js); "serie" = uma folha por conteúdo, como antes */
-    var fe = escolherFormatoEscala(dados, cfg, avisos, true), geo = P.geometria(fe.formato, "paisagem", "RA");
-    var E = DS().estilo(op.padrao);
-    var codigo = cfg.prefixo, rev = cfg.revisao, data = txt(op.data).trim() || hoje();
-    var emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null;
-
-    /* contexto comum das folhas */
-    var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: op.vista || null, avisos: avisos, avisosFolha: {},
-      plano: { k: 1000 / fe.escala, escala: fe.escala, caixa: fe.caixa, semMuros: !!fe.semMuros }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: codigo, rev: rev, empObj: empObj, total: 0, formatoNome: fe.formato, numeroDe: function () { return "?"; } };
-
-    /* a lista de folhas */
-    var defs = [], pavs = dados.pavimentos, cj = cfg.conjuntos;
-    function add(tipo, pav) {
-      var multi = pavs.length > 1 && pav != null, id = tipo + (multi ? "-p" + (pav + 1) : "");
-      defs.push({ id: id, tipo: tipo, pav: pav, titulo: TITULO[tipo] + (multi ? " - " + txt(pavs[pav].nome).toUpperCase() : "") });
-    }
-    CONJUNTOS.forEach(function (tipo) {
-      if (!cj[tipo]) return;
-      if (tipo === "existente" || tipo === "demolir" || tipo === "layout" || tipo === "forro" || tipo === "piso" || tipo === "humanizada") { for (var i = 0; i < pavs.length; i++) add(tipo, i); }
-      else add(tipo, null);
-    });
-    if (cj.esquadrias) for (var ie0 = 0; ie0 < pavs.length; ie0++) add("esquadrias", ie0);   /* R01: a planta de esquadrias (opt-in) vai depois da série */
-    defs = defs.filter(function (d0) { if (d0.tipo === "renders" && !FOTO3D) { avisos.push("Folha " + d0.titulo + ": não gerada — " + MOTIVO_SEM_FOTO); return false; } return true; });
-    defs = defs.filter(function (d0) { var vz = conteudoVazio({ dados: dados, depois: sit.depois }, d0); if (vz) avisos.push("Folha " + d0.titulo + ": não gerada — " + vz); return !vz; });   /* só sai folha com conteúdo */
-    if (!defs.length && !cfg.interiores.ativo) return { ok: false, folhas: [], avisos: avisos.concat(["Nenhuma folha marcada para gerar."]) };
-    defs.forEach(function (d, i) { d.rotulo = dois(i + 1); d.numero = codigo + "-" + d.rotulo; });
-    c.total = defs.length;
-    c.numeroDe = function (tipo) { for (var i = 0; i < defs.length; i++) if (defs[i].tipo === tipo) return codigo + "-" + defs[i].rotulo; return "(não gerada)"; };
-
-    /* CADERNO DE INTERIORES (opcional, folhas A3 depois da série): INT-01… com a planta de móveis e as vistas de cada ambiente */
-    var itensInt = [], geoI = null;  /* montado ANTES do desenho da série: a lista de folhas do quadro (ARQ-10) leva as INT */
-    if (cfg.interiores && cfg.interiores.ativo) {
-      if (!INT()) avisos.push("O motor do caderno de interiores (js/arqinteriores.js) não carregou.");
-      else {
-        geoI = P.geometria("A3", "paisagem", "RA"); c.depurar = op.depurar;
-        try { var ri = INT().montar(c, cfg.interiores, geoI, E); itensInt = ri.itens; ri.avisos.forEach(function (a) { avisos.push(a); }); }
-        catch (eI) { avisos.push("Caderno de interiores: " + (eI && eI.message ? eI.message : String(eI))); }
-      }
-    }
-    c.intItens = itensInt;
-
-    /* desenha cada folha (os quadros por último: a lista de folhas leva as escalas) */
-    var Pl = PL(), Ct = CT(), Qd = QD(), feitas = {}, ordemDes = defs.filter(function (d) { return d.tipo !== "quadros"; }).concat(defs.filter(function (d) { return d.tipo === "quadros"; }));
-    ordemDes.forEach(function (def) {
-      var D = DS().novo(E, op.depurar === false ? false : true), res = {}, cc = c;
-      cc.D = D; cc.def = def; cc.avisos = avisos;
-      var nAv = avisos.length;
-      try {
-        if (def.tipo === "esquadrias") res = Pl.planta(cc, { modo: "layout", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: false, completo: false, esquadrias: true });
-        else if (def.tipo === "situacao") res = desenharSituacao(cc, def);
-        else if (def.tipo === "existente") res = Pl.planta(cc, { modo: "existente", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: c.cfg.cotasInternas, completo: false });
-        else if (def.tipo === "demolir") res = Pl.planta(cc, { modo: "demolir", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: c.cfg.cotasInternas, completo: false });
-        else if (def.tipo === "layout") res = desenharLayout(cc, def);
-        else if (def.tipo === "cobertura") res = Pl.cobertura(cc);
-        else if (def.tipo === "forro") res = desenharForro(cc, def);
-        else if (def.tipo === "cortes") res = Ct.cortes(cc);
-        else if (def.tipo === "fachadas") res = Ct.fachadas(cc);
-        else if (def.tipo === "piso") res = Pl.paginacao(cc);
-        else if (def.tipo === "quadros") res = desenharQuadros(cc, def, defs, feitas);
-        else if (def.tipo === "humanizada") res = Pl.humanizada(cc);
-        else if (def.tipo === "renders") res = desenharRenders(cc, def);
-      } catch (e) {
-        avisos.push("Folha " + def.numero + " (" + def.titulo + "): " + (e && e.message ? e.message : String(e)));
-        D.texto(cc.A.x + 10, cc.A.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: VERMELHO });
-      }
-      c.avisosFolha[def.id] = avisos.slice(nAv).filter(function (a) { return a.indexOf(def.numero) === 0 || /^ARQ-\d\d|^Folha|^ARQ-/.test(a) || a.indexOf("Humanizada") === 0; });
-      feitas[def.id] = { D: D, escala: (res && res.escala) || "INDICADA", res: res };
-    });
-
-    var emp0 = empObj ? "" : txt(emp), revNum = rev.replace(/^R/i, "") || "00";
-    var pr = P.normalizar({ id: "arqpranchas", nome: TITULO_JOGO[cfg.jogo] || TITULO_JOGO.executivo, formato: fe.formato, orientacao: "paisagem", origem: "arquitetura",
-      carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario),
-                 contratante: txt(op.contratante), local: txt(op.local), codigo: codigo, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-      folhas: defs.map(function (d, i) { return { id: d.id, n: i + 1, conteudo: d.titulo, escala: feitas[d.id].escala, numero: codigo + " " + rev }; }) });
-    var verificacao = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, porFolha: [] };
-    var A = geo.area, janela = [A.x - 1, A.y - 1, A.x + A.w + 1, A.y + A.h + 1];
-    var folhas = defs.map(function (def, i) {
-      var f = feitas[def.id], conf = DS().conferir(f.D, janela);
-      verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length; verificacao.total += conf.total;
-      verificacao.porFolha.push({ numero: def.numero, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela });
-      var svg = montarFolha(c, def, f.D, f.res, pr, pr.folhas[i], def.rotulo, geo, E);
-      var o = { id: def.id, tipo: def.tipo, rotulo: def.rotulo, numero: def.numero, titulo: def.titulo, formato: fe.formato, escala: f.escala, svg: svg };
-      if (op.depurar) o.caixasTexto = f.D.caixas;
-      return o;
-    });
-    if (itensInt.length) {
-      var codI = cfg.interiores.prefixo, cI = {}; Object.keys(c).forEach(function (k) { cI[k] = c[k]; }); cI.geo = geoI; cI.A = geoI.area; cI.prefixo = codI; cI.total = itensInt.length; cI.avisosFolha = {};
-      var prI = P.normalizar({ id: "arqinteriores", nome: "Arquitetura - caderno de interiores", formato: "A3", orientacao: "paisagem", origem: "arquitetura",
-        carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario),
-                   contratante: txt(op.contratante), local: txt(op.local), codigo: codI, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-        folhas: itensInt.map(function (it, i) { return { id: it.def.id, n: i + 1, conteudo: it.def.titulo, escala: it.escala, numero: codI + " " + rev }; }) });
-      var AI = geoI.area, janI = [AI.x - 1, AI.y - 1, AI.x + AI.w + 1, AI.y + AI.h + 1];
-      itensInt.forEach(function (it, i) {
-        var conf = DS().conferir(it.D, janI);
-        verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length; verificacao.total += conf.total;
-        verificacao.porFolha.push({ numero: it.def.numero, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, detalhe: conf.detalhe || [] });
-        cI.avisosFolha[it.def.id] = avisos.filter(function (a) { return a.indexOf(it.def.numero) === 0; });
-        var svgI = montarFolha(cI, it.def, it.D, it.res, prI, prI.folhas[i], it.def.rotulo, geoI, E);
-        var oI = { id: it.def.id, tipo: it.def.tipo, rotulo: it.def.rotulo, numero: it.def.numero, titulo: it.def.titulo, formato: "A3", escala: it.escala, svg: svgI, ambienteId: it.def.ambienteId, carimboFolha: it.def.carimboFolha };
-        if (op.depurar) oI.caixasTexto = it.D.caixas;
-        folhas.push(oI);
-      });
-    }
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-    var lista = folhas.map(function (f) { return { numero: f.numero, titulo: f.titulo, formato: f.formato, escala: f.escala }; });
-    return { ok: true, folhas: folhas, formato: fe.formato, escalaPlanta: fe.escala, indices: idx, lista: lista, avisos: avisos, verificacao: verificacao, prefixo: codigo, revisao: rev };
-  }
-
-  /* ================================================================ A FOLHA EXECUTIVA DE CORTES (js/arqexecutiva.js)
-     Uma folha A1 (A0 se não couber): cortes AA e BB completos, perspectivado e 3D, detalhe 1:25, quadros e legenda. Vem DEPOIS da série (opt-in: conjuntos.executiva) ou sozinha
-     (ArqPranchas.gerarExecutiva). Desenha no contexto do caderno (paraCaderno) com a geometria do formato; o resto (carimbo RA, notas, moldura) é o das outras folhas. */
-  function executiva0(modelo, opcoes, ext) {
-    var op = opcoes || {}, cfg = aplicarJogo(normalizarConfig(opcoes)), P = PR(), Ex = EX(), avisos = [];
-    if (!Ex || !P) return { ok: false, folhas: [], avisos: ["O motor da folha executiva (js/arqexecutiva.js) não carregou."] };
-    var e = ext || {}, codigo = cfg.prefixo, numero = e.numero || (codigo + "-01"), rotulo = numero.replace(/^.*-/, ""), data = txt(op.data).trim() || hoje(), rev = cfg.revisao, revNum = rev.replace(/^R/i, "") || "00";
-    var emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null, emp0 = empObj ? "" : txt(emp), total = e.total || 1;
-    var fmts = cfg.formato === "AUTO" ? ["A1", "A0"] : [cfg.formato], res = null, motivos = [];
-    for (var i = 0; i < fmts.length && !res; i++) {
-      var geo = P.geometria(fmts[i], "paisagem", "RA"), fmt = fmts[i];
-      var o = paraCaderno(modelo, opcoes, geo, function (c, F) {
-        var m = Ex.montar(c, F, geo, { numeroFolha: numero });
-        if (!m.ok) return { ok: false, motivo: m.motivo };
-        var def = { id: "executiva", tipo: "executiva", titulo: TITULO.executiva, numero: numero, rotulo: rotulo, carimboFolha: rotulo + "/" + dois(total) };
-        c.total = total; c.prefixo = codigo; c.formatoNome = fmt;
-        m.avisos.forEach(function (a) { c.avisos.push(a); });
-        c.avisosFolha[def.id] = m.avisos.slice();
-        var escTxt = "1:" + m.escCorte + (m.detalhe ? " / 1:25" : "");
-        var pr = P.normalizar({ id: "arqexecutiva", nome: TITULO_JOGO[cfg.jogo] || TITULO_JOGO.executivo, formato: fmt, orientacao: "paisagem", origem: "arquitetura",
-          carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario),
-                     contratante: txt(op.contratante), local: txt(op.local), codigo: codigo, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-          folhas: [{ id: def.id, n: 1, conteudo: def.titulo, escala: escTxt, numero: codigo + " " + rev }] });
-        var svg = montarFolha(c, def, m.D, {}, pr, pr.folhas[0], rotulo, geo, c.E);
-        return { ok: true, m: m, svg: svg, def: def, escala: escTxt, idx: c.idx };
-      });
-      if (o.ok && o.svg) res = { o: o, fmt: fmt }; else motivos.push(fmt + ": " + txt(o.motivo || (o.avisos && o.avisos[0]) || "não coube"));
-    }
-    if (!res) return { ok: false, folhas: [], avisos: avisos.concat(["Folha executiva de cortes: não gerada — " + motivos.join(" | ")]) };
-    var o2 = res.o, m = o2.m, A = P.geometria(res.fmt, "paisagem", "RA").area, f = { id: "executiva", tipo: "executiva", rotulo: rotulo, numero: numero, titulo: TITULO.executiva, formato: res.fmt, escala: o2.escala, svg: o2.svg, blocos: Object.keys(m.escalas).concat(m.colocados.map(function (q) { return q.id; })).filter(function (x, k, L) { return L.indexOf(x) === k; }) };
-    if (op.depurar) f.caixasTexto = m.D.caixas;
-    var conf = m.conferencia, cb = m.blocos, ver = { total: conf.total + cb.total, textoTexto: conf.textoTexto.length, textoLinha: conf.textoLinha.length, foraJanela: conf.foraJanela.length, blocosSobrepostos: cb.sobrepostos.length, blocosCortados: cb.cortados.length, blocosPerto: cb.pertoDemais.length,
-      porFolha: [{ numero: numero, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, detalhe: conf.detalhe || [], blocos: cb }] };
-    void A;
-    return { ok: true, folhas: [f], formato: res.fmt, indices: o2.idx, lista: [{ numero: numero, titulo: f.titulo, formato: res.fmt, escala: o2.escala }], avisos: o2.avisos || [], verificacao: ver, prefixo: codigo, revisao: rev,
-      executiva: { fatos: m.fatos, quantitativos: m.quantitativos, chamadas: m.chamadas, chamadasDetalhe: m.chamadasDetalhe, leaders: m.leaders, leadersDetalhe: m.leadersDetalhe, ocupacao: m.ocupacao, moveisVista: m.moveisVista, aberturas: m.aberturas, tagsPos: m.tagsPos, desenho: m.D, colocados: m.colocados.map(function (q) { return { id: q.id, x: q.x, y: q.y, w: q.w, h: q.h }; }), tags: m.tags, detalhe: m.detalhe, pend3d: m.pend3d, escCorte: m.escCorte, escalas: m.escalas, cortes: m.cortes.map(function (ct) { return { letra: ct.letra, eixo: ct.eixo, coord: ct.coord }; }), tabelas: m.tabelasIds } };
-  }
-  /* o próximo número de folha do prefixo (as folhas de outro prefixo, como INT-nn do caderno de interiores, não contam); o prefixo entra escapado no RegExp */
-  function escRe(t) { return txt(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-  function proximoNumero(folhas, cod) {
-    var re = new RegExp("^" + escRe(cod) + "-(\\d+)$"), maior = 0;
-    arr(folhas).forEach(function (f) { var mm = re.exec(txt(f && f.numero)); if (mm) maior = Math.max(maior, +mm[1]); });
-    return maior + 1;
-  }
-  /* depois da série: a folha executiva leva o próximo número; a numeração das outras folhas não muda */
-  function juntarExecutiva(r, modelo, opcoes) {
-    var cod = r.prefixo, n = proximoNumero(r.folhas, cod), e = executiva0(modelo, opcoes, { numero: cod + "-" + dois(n), total: n });
-    (e.avisos || []).forEach(function (a) { r.avisos.push(a); });
-    if (!e.ok) return r;
-    e.folhas.forEach(function (f) { r.folhas.push(f); });
-    e.lista.forEach(function (q) { r.lista.push(q); });
-    r.verificacao.total += e.verificacao.total; r.verificacao.textoTexto += e.verificacao.textoTexto; r.verificacao.textoLinha += e.verificacao.textoLinha; r.verificacao.foraJanela += e.verificacao.foraJanela;
-    ["blocosSobrepostos", "blocosCortados", "blocosPerto"].forEach(function (k) { if (r.verificacao[k] != null) r.verificacao[k] += e.verificacao[k]; });
-    e.verificacao.porFolha.forEach(function (p) { r.verificacao.porFolha.push(p); });
-    r.executiva = e.executiva;
-    return r;
-  }
-  /* a folha executiva SOZINHA (mesma assinatura de gerar): { ok, folhas: [uma], avisos, verificacao, executiva: { fatos, quantitativos, chamadas, tags, detalhe… } } */
-  function gerarExecutiva(modelo, opcoes, ext) {
-    var op = opcoes || {}, r, e = ext || (op.numeroFolha ? { numero: txt(op.numeroFolha) } : null);   /* ext = { numero, total }: o código da folha vem de quem chama; é o mesmo no carimbo e na chamada do detalhe */
-    FOTO3D = typeof op.foto3d === "function" ? op.foto3d : null; IMAGENS = {}; FOTOS = {};
-    try {
-      if (!modelo || !modelo.estado) return { ok: false, folhas: [], avisos: ["Modelo vazio: não há o que apresentar."] };
-      r = executiva0(modelo, opcoes, e); r.imagensPorChave = IMAGENS; r.jogo = normalizarConfig(opcoes).jogo; r.cliente = txt(op.proprietario || op.contratante);
-    } finally { FOTO3D = null; IMAGENS = null; FOTOS = null; }
-    return r;
-  }
-
-  /* ================================================================ CADERNO EXECUTIVO (js/arqcaderno.js, 15/11/2026)
-     O caderno é um documento A3 de uma página por assunto; ele NÃO redesenha: pede aqui o contexto de desenho (dados do modelo, índices, situações, escala) numa ÁREA PRÓPRIA
-     (a área útil da página do caderno, não a da prancha) e chama os mesmos desenhos das pranchas (desenharDef, desenharSituacao, desenharRenders…).
-     `geo` = { area:{x,y,w,h}, coluna:{…}, carimbo:{…} } (a mesma forma de P.geometria); `fn(c, F)` roda com as fotos do 3D ligadas e devolve o que o caderno monta. */
-  var ESC_CADERNO = [50, 75, 100, 125, 150, 200, 250, 300];
-  function paraCaderno(modelo, opcoes, geo, fn) {
-    var op = opcoes || {}, cfg = normalizarConfig(opcoes), avisos = [], Md = MD(), P = PR(), out, herda = IMAGENS !== null;   /* herda: já dentro de um gerar() (a folha executiva depois da série): o 3D e as fotos são os dele */
-    if (!herda) { FOTO3D = typeof op.foto3d === "function" ? op.foto3d : null; IMAGENS = {}; FOTOS = {}; }
-    try {
-      if (!modelo || !modelo.estado) return { ok: false, avisos: ["Modelo vazio: não há o que apresentar."] };
-      if (!P || !AP() || !DS() || !Md || !IX() || !PL() || !CT() || !QD()) return { ok: false, avisos: ["Os motores das pranchas de arquitetura não carregaram (js/arq*.js)."] };
-      var dados = Md.extrair(modelo, { pavimentos: op.pavimentos, fase: op.fase });
-      dados.avisos.forEach(function (a) { avisos.push(a); });
-      if (!dados.paredes.length) return { ok: false, avisos: avisos.concat(["O modelo não tem paredes na fase de agora: não há planta para gerar."]) };
-      var sit = situacoes(modelo, dados, { pavimentos: op.pavimentos, fase: op.fase }, avisos);
-      var dadosIx = {}; Object.keys(dados).forEach(function (k) { dadosIx[k] = dados[k]; });
-      dadosIx.ambientes = arr(sit.depois.ambientes).concat(arr(sit.antes.ambientes).filter(function (a) { return a.status === "demolido"; }));
-      var lim = IX().limitesDe(cfg.limites && (cfg.limites.ocupacaoMax != null || cfg.limites.permeavelMin != null || cfg.limites.aproveitamentoMax != null) ? cfg.limites : (cfg.municipio || {}));
-      var idx = IX().calcular(dadosIx, { limites: lim, contornoLote: op.contornoLote, areaTerreno: op.areaTerreno, permeaveis: op.permeaveis, fatores: cfg.fatores, beiralNaProjecao: cfg.beiralNaProjecao, frente: op.frente });
-      idx.avisos.forEach(function (a) { avisos.push(a); });
-      var cx = caixaPlano(dados), escP = null;
-      for (var ie = 0; ie < ESC_CADERNO.length && !escP; ie++) if (cabePlanta({ area: geo.area }, cx, ESC_CADERNO[ie])) escP = ESC_CADERNO[ie];
-      if (!escP) { escP = ESC_CADERNO[ESC_CADERNO.length - 1]; avisos.push("A planta não cabe na página do caderno nem em 1:" + escP + ": confira o contorno do modelo."); }
-      var E = DS().estilo(op.padrao), emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null, numMap = {};
-      var c = { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: ES() && ES().grafico ? op.vista || null : null, avisos: avisos, avisosFolha: {},
-        plano: { k: 1000 / escP, escala: escP, caixa: cx }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: "CAD", rev: cfg.revisao, empObj: empObj, total: 0, formatoNome: "A3",
-        numeroDe: function (tipo) { return numMap[tipo] || "(não gerada)"; }, depurar: op.depurar };
-      var F = { numMap: numMap, desenharDef: function (def) { return desenharDef(c, def, []); }, desenharSituacao: desenharSituacao, desenharRenders: desenharRenders, blocosNotas: blocosNotas, aviso: VERMELHO, hoje: hoje, MOTIVO_SEM_FOTO: MOTIVO_SEM_FOTO, caixaModelo: caixaModelo, fotoDe: fotoDe, argsIso: argsIso, argsPlanta: argsPlanta, VISTAS_ISO: VISTAS_ISO, K_FOTO: K_FOTO, temFoto: !!FOTO3D };
-      out = fn(c, F) || {};
-      out.imagensPorChave = IMAGENS; out.avisos = avisos; out.ok = out.ok !== false;
-      return out;
-    } finally { if (!herda) { FOTO3D = null; IMAGENS = null; FOTOS = null; } }
-  }
-
-  /* ================================================================ O ARRANJO: blocos → folhas (js/arqdiagrama.js) */
-  var GRUPO_TIPO = { situacao: "situacao", existente: "reforma", demolir: "reforma", layout: "projeto", cortes: "projeto", fachadas: "projeto", cobertura: "complementar", forro: "complementar", piso: "complementar", quadros: "quadros", humanizada: "humanizada", esquadrias: "projeto", renders: "renders" };
-  var AVISO_FIXO = { "01": "situacao", "05": "cobertura", "06": "forro", "07": "cortes", "08": "fachadas", "09": "piso" };   /* os avisos dos desenhos citam "ARQ-05"… da série antiga: no arranjo vira o número da folha onde o conteúdo caiu */
-  var LINHAS_LISTA = 30;
-  function listaDefs(cfg, pavs) {
-    var defs = [], cj = cfg.conjuntos;
-    function add(tipo, pav) {
-      var multi = pavs.length > 1 && pav != null, id = tipo + (multi ? "-p" + (pav + 1) : "");
-      defs.push({ id: id, tipo: tipo, pav: pav, titulo: TITULO[tipo] + (multi ? " - " + txt(pavs[pav].nome).toUpperCase() : "") });
-    }
-    CONJUNTOS.forEach(function (tipo) {
-      if (!cj[tipo]) return;
-      if (tipo === "existente" || tipo === "demolir" || tipo === "layout" || tipo === "forro" || tipo === "piso" || tipo === "humanizada") { for (var i = 0; i < pavs.length; i++) add(tipo, i); }
-      else add(tipo, null);
-    });
-    if (cj.esquadrias) for (var ie = 0; ie < pavs.length; ie++) add("esquadrias", ie);
-    return defs;
-  }
-  function desenharDef(c, def, defs) {
-    var Pl = PL(), Ct = CT(), cc = c;
-    if (def.tipo === "situacao") return desenharSituacao(cc, def);
-    if (def.tipo === "existente") return Pl.planta(cc, { modo: "existente", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: cc.cfg.cotasInternas, completo: false });
-    if (def.tipo === "demolir") return Pl.planta(cc, { modo: "demolir", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: cc.cfg.cotasInternas, completo: false });
-    if (def.tipo === "layout") return desenharLayout(cc, def);
-    if (def.tipo === "esquadrias") return Pl.planta(cc, { modo: "layout", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: false, completo: false, esquadrias: true });
-    if (def.tipo === "cobertura") return Pl.cobertura(cc);
-    if (def.tipo === "forro") return desenharForro(cc, def);
-    if (def.tipo === "cortes") return Ct.cortes(cc);
-    if (def.tipo === "fachadas") return Ct.fachadas(cc);
-    if (def.tipo === "piso") return Pl.paginacao(cc);
-    if (def.tipo === "quadros") return desenharQuadros(cc, def, defs, {});
-    if (def.tipo === "humanizada") return Pl.humanizada(cc);
-    if (def.tipo === "renders") return desenharRenders(cc, def);
-    return {};
-  }
-  var ZERO = { s: 0, sg: 0, tb: 0, cx: 0 };
-  /* a planta existente sem nada existente, a de demolir/construir sem demolição (nem existente + novo juntos) não têm o que mostrar: devolve o motivo, ou "" */
-  function conteudoVazio(c, def) {
-    if (def.tipo === "renders") return FOTO3D ? "" : MOTIVO_SEM_FOTO;
-    /* SÉRIE SEM FOLHA VAZIA (15/11/2026): a folha de um pavimento só sai se ele tem o que mostrar (parede e, para forro/piso/humanizada, ambiente). Roteiro do defeito: a série
-       gerava layout/forro/piso/humanizada de TODO pavimento, e o desenho usava sempre o térreo (pav 0) — o Superior saía repetido ou vazio (ARQ-09 = 10, 13 = 14, 16 = 17). */
-    if (def.pav != null && /^(layout|forro|piso|humanizada|esquadrias)$/.test(def.tipo)) {
-      var dd = c.dados, pvv = function (x) { return x.pav === def.pav; }, ambs = arr(c.depois && c.depois.ambientes).filter(pvv);
-      var temParede = arr(dd.paredes).some(function (w) { return !w.muro && pvv(w) && w.status !== "demolido"; });
-      if (!temParede) return "o pavimento não tem parede nesta fase.";
-      if (def.tipo === "forro" && !(arr(c.depois && c.depois.forros).some(function (f) { return f.status !== "demolido" && (f.pav == null ? def.pav === 0 : f.pav === def.pav); }) || ambs.length)) return "o pavimento não tem ambiente nem forro.";
-      if ((def.tipo === "piso" || def.tipo === "humanizada") && !ambs.length) return "o pavimento não tem ambiente delimitado.";
-    }
-    if (def.tipo !== "existente" && def.tipo !== "demolir") return "";
-    var d = c.dados, pv = function (x) { return def.pav == null || x.pav === def.pav; };
-    var els = arr(d.paredes).filter(function (w) { return !w.muro && pv(w); }).concat(arr(d.pilares).filter(pv)).concat(arr(d.lajes).filter(pv));
-    function tem(st) { return els.some(function (e) { return e.status === st; }); }
-    if (def.tipo === "existente") return tem("existente") || tem("demolido") ? "" : "o modelo não tem nada existente (obra nova).";
-    return tem("demolido") || (tem("existente") && tem("novo")) ? "" : (tem("existente") ? "o modelo só tem elementos existentes: não há demolição nem construção nova (a planta existente já mostra o levantamento)." : "o modelo não tem demolição nem reforma (tudo é a construir).");
-  }
-  /* desenha todos os conteúdos para o formato `fmt` e devolve os BLOCOS (cada um rígido, na escala dele). av = os avisos desta rodada */
-  function renderarBlocos(ctx, fmt, fe, av) {
-    var G = DG(), c = ctx.novoC(fmt, fe, av), defs = ctx.defs.map(function (d) { var o = {}; Object.keys(d).forEach(function (k) { o[k] = d[k]; }); return o; }), blocos = [];
-    var ordemDes = defs.filter(function (d) { return d.tipo !== "quadros"; }).concat(defs.filter(function (d) { return d.tipo === "quadros"; }));
-    ordemDes.forEach(function (def) {
-      var vazio = conteudoVazio(c, def);
-      if (vazio) { av.push("Folha " + def.titulo + ": não gerada — " + vazio); def.vazio = true; return; }   /* sem o que desenhar, o bloco não entra (nem título, nem norte, nem lista) */
-      var D = DS().novo(ctx.E, true), res = {}, subs = [], nAv = av.length;
-      c.D = D; c.def = def;
-      c.bloco = function (nome, fn, titulo) { var b = G.capturar(D, fn); b.sub = nome; b.tituloBloco = titulo || def.titulo; subs.push(b); return b.res; };
-      try { res = desenharDef(c, def, ctx.defs) || {}; }
-      catch (e) { av.push("Folha " + def.titulo + ": " + (e && e.message ? e.message : String(e))); D.texto(c.A.x + 10, c.A.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", ctx.E.T.titulo, { cor: VERMELHO }); }
-      c.bloco = null;
-      var caps = subs.slice();
-      if (subs.length) { var rest = G.resto(D, subs.map(function (b) { return b.faixa; })); if (rest.box) { rest.sub = "resto"; rest.tituloBloco = def.titulo; caps.push(rest); } }
-      else { var todo = G.recorte(D, ZERO, G.marca(D)); todo.sub = ""; todo.tituloBloco = def.titulo; caps.push(todo); }
-      def.avisos = av.slice(nAv).filter(function (a) { return /^ARQ-\d\d|^Folha|^ARQ-|^Humanizada/.test(a); });
-      def.idx = ordemDes.indexOf(def);
-      caps.forEach(function (cap, si) {
-        if (!cap.box) return;
-        var tabela = /^(quadro|esquadrias|acabamentos|lista)/.test(cap.sub || "");
-        blocos.push({ id: def.id + (cap.sub ? ":" + cap.sub : ""), defId: def.id, tipo: def.tipo, titulo: def.titulo, tituloBloco: cap.tituloBloco, escala: tabela ? "SEM ESCALA" : txt(res && res.escala) || "INDICADA", grupo: GRUPO_TIPO[def.tipo] || def.id,
-          ordem: ctx.defs.map(function (d) { return d.id; }).indexOf(def.id) * 10 + si, w: cap.box[2] - cap.box[0], h: cap.box[3] - cap.box[1], bloco: cap, fixo: ctx.fixos[def.id + (cap.sub ? ":" + cap.sub : "")] || null });
-      });
-    });
-    return { c: c, blocos: blocos, defs: defs };
-  }
-  /* a lista de folhas: linhas = [[numero, titulo, formato, escala]…] repartidas em blocos de até LINHAS_LISTA linhas */
-  function blocosLista(ctx, c, linhas) {
-    var G = DG(), Qd = QD(), A = c.A, out = [], n = Math.max(1, Math.ceil(linhas.length / LINHAS_LISTA)), cols = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6.4, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.4 }];
-    for (var k = 0; k < n; k++) {
-      var D = DS().novo(ctx.E, true), parte = linhas.slice(k * LINHAS_LISTA, (k + 1) * LINHAS_LISTA), cap = G.capturar(D, function () { return Qd.tabela(D, A.x + 4, A.y + 2, Math.min(A.w - 8, 330), "LISTA DE FOLHAS" + (n > 1 ? " (" + (k + 1) + "/" + n + ")" : ""), cols, parte); });
-      if (!cap.box) continue;
-      out.push({ id: "quadros:lista-" + (k + 1), defId: "lista", tipo: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", escala: "SEM ESCALA", grupo: "quadros", ordem: 9999 + k, w: cap.box[2] - cap.box[0], h: cap.box[3] - cap.box[1], bloco: cap, fixo: ctx.fixos["quadros:lista-" + (k + 1)] || null });
-    }
-    return out;
-  }
-  function escalaDe(bl) {
-    var u = [], so = true;
-    bl.forEach(function (b) { var e = txt(b.escala); if (e && e !== "SEM ESCALA" && u.indexOf(e) < 0) { u.push(e); so = false; } });
-    return so ? "SEM ESCALA" : u.join(" / ");
-  }
-  /* o título da folha: o que ela traz, na ordem da série (conteúdo inteiro → o título do conteúdo; só parte dele → o título do bloco) */
-  /* "PLANTA DE FORRO - TÉRREO" e "PLANTA DE FORRO - 1º PAVIMENTO" na mesma folha viram "PLANTA DE FORRO - TÉRREO E 1º PAVIMENTO": o carimbo repetia o nome inteiro e a letra encolhia */
-  function juntarPavimentos(partes) {
-    var ord = [], por = {};
-    partes.forEach(function (t) { var i = t.lastIndexOf(" - "), base = i > 0 ? t.slice(0, i) : t, fim = i > 0 ? t.slice(i + 3) : ""; if (!por[base]) { por[base] = []; ord.push(base); } if (fim) por[base].push(fim); });
-    return ord.map(function (b) { var f = por[b]; return !f.length ? b : b + " - " + (f.length > 1 ? f.slice(0, -1).join(", ") + " E " + f[f.length - 1] : f[0]); });
-  }
-  function tituloDaFolha(bl, todos) {
-    var partes = [], porDef = {};
-    todos.forEach(function (b) { (porDef[b.defId] = porDef[b.defId] || []).push(b.id); });
-    var vistos = {}, ord = bl.slice().sort(function (a, b) { return a.ordem - b.ordem; });
-    ord.forEach(function (b) {
-      var irmaos = porDef[b.defId] || [], todosAqui = irmaos.every(function (id) { return ord.some(function (q) { return q.id === id; }); });
-      var t = todosAqui ? b.titulo : b.tituloBloco;
-      if (t && !vistos[t]) { vistos[t] = 1; partes.push(t); }
-    });
-    if (DS().S.grafico) partes = juntarPavimentos(partes);
-    var s = partes.join(" / ");
-    while (s.length > 96 && partes.length > 2) { partes.pop(); s = partes.join(" / ") + " E OUTROS"; }
-    return s;
-  }
-
-  /* UMA FOLHA, UM ASSUNTO (padrão gráfico, 29/12/2026). O arranjo por ocupação punha o forro do 1º pavimento ao lado do piso do térreo, a planta humanizada sozinha e um corte no meio das
-     esquadrias: papel aproveitado e jogo desorganizado. Aqui os dois pavimentos do mesmo desenho saem lado a lado, os cortes juntos e as fachadas juntas. Dois assuntos seguidos só dividem a folha
-     quando os dois inteiros cabem nela (a casa pequena não vira oito folhas quase vazias). Põe `tema` nos blocos; o arranjo respeita (js/arqdiagrama.js). */
-  var TEMA_TIPO = { situacao: "implantacao", cobertura: "implantacao", existente: "reforma", demolir: "reforma", layout: "layout", esquadrias: "esquadrias", forro: "forro", piso: "piso", cortes: "cortes", fachadas: "fachadas", quadros: "quadros", lista: "quadros", humanizada: "humanizada", renders: "renders" };
-  var ORDEM_TEMA = ["implantacao", "reforma", "layout", "cortes", "fachadas", "esquadrias", "piso", "forro", "quadros", "humanizada", "renders"];   /* a sequência em que se lê o jogo: o lote, as plantas, os cortes, as fachadas e depois o acabamento */
-  function temasDosBlocos(G, blocos, area) {
-    var L = [], por = {}, atual = null;
-    blocos.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (b) { var t = TEMA_TIPO[b.tipo] || b.tipo; if (!por[t]) { por[t] = { t: t, b: [] }; L.push(por[t]); } por[t].b.push(b); });
-    function folhas(bs) { return G.empacotar(bs.map(function (b) { return { id: b.id, w: b.w, h: b.h, grupo: b.grupo, ordem: b.ordem }; }), area); }
-    function pos(t) { var p = ORDEM_TEMA.indexOf(t); return p < 0 ? 99 : p; }
-    L.sort(function (a, b) { return pos(a.t) - pos(b.t); });
-    var n = 0; L.forEach(function (g) { g.b.forEach(function (b) { b.ordem = ++n; }); });
-    L.forEach(function (g) {
-      if (atual && g.t !== "renders") { var u = atual.b.concat(g.b), r = folhas(u); if (r.folhas.length === 1 && !r.naoCabe.length) { atual.b = u; g.b.forEach(function (b) { b.tema = atual.t; }); return; } }
-      atual = g; g.b.forEach(function (b) { b.tema = g.t; });
-    });
-    return blocos;
-  }
-  /* OS RENDERS FICAM NO FIM (F1): as fotos nunca entram nos vazios das folhas da série (a perspectiva solta na folha da situação): empacotam à parte e as folhas delas vêm depois */
-  function empac(G, blocos, area, opcoes) {
-    var rend = arr(blocos).filter(function (b) { return b.tipo === "renders"; }), norm = arr(blocos).filter(function (b) { return b.tipo !== "renders"; });
-    if (!rend.length || !norm.length) return G.empacotar(blocos, area, opcoes);
-    var a = G.empacotar(norm, area, opcoes), b = G.empacotar(rend, area, opcoes), folhas = a.folhas.concat(b.folhas);
-    return { folhas: folhas, naoCabe: a.naoCabe.concat(b.naoCabe), avisos: a.avisos.concat(b.avisos), area: a.area || b.area, ocupacaoMedia: folhas.length ? folhas.reduce(function (t, f) { return t + f.ocupacao; }, 0) / folhas.length : 0 };
-  }
-  /* ------------------------------------------------------------ A CAPA (F1): folha ARQ-00 com os dados da obra e o ÍNDICE de todas as folhas do caderno
-     Como no hidcaderno: o que a capa mostra sai do cadastro (carimbo) e da lista de folhas gerada; dado que falta aparece "informe" em vermelho (nunca inventado). */
-  function desenharCapa(c, D, op, cfg, linhas, data) {
-    var A = c.A, T = D.E.T, Qd = QD(), x0 = A.x + 6, y = A.y + 14, wTot = A.w - 12;
-    function campo(rot, val) {
-      D.texto(x0, y, rot, T.tabelaCab, { peso: 0.2 });
-      var v = txt(val).trim();
-      D.texto(x0 + 42, y, v || "informe", T.tabela * 1.15, v ? {} : { cor: VERMELHO });
-      y += T.tabela * 2.1;
-    }
-    D.texto(x0, y + 6, "PROJETO EXECUTIVO DE ARQUITETURA", T.titulo * 2.2, { peso: 0.5 }); y += 20;
-    D.texto(x0, y, txt(cfg.descricaoRevisao).toUpperCase() + " - REVISÃO " + cfg.revisao, T.tabela * 1.2, {}); y += 12;
-    D.linha(x0, y - 6, x0 + Math.min(wTot, 330), y - 6, "ARQ-HACHURA"); y += 4;
-    var emp = op.empresa && typeof op.empresa === "object" ? op.empresa : null;
-    campo("OBRA", op.obra); campo("PROPRIETÁRIO", op.proprietario); campo("LOCAL", op.local);
-    campo("EMPRESA", emp ? emp.nome : op.empresa); campo("RESPONSÁVEL TÉCNICO", [txt(op.responsavel), txt(op.registro)].join(" ").trim()); campo("DATA", data);
-    y += 6;
-    /* o índice, em colunas de até LINHAS_LISTA linhas lado a lado (cabe de uma A3 a uma A0 sem estourar a área) */
-    var cols = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6.4, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.4 }], nCol = Math.max(1, Math.ceil(linhas.length / LINHAS_LISTA)), wCol = Math.min(330, (wTot - (nCol - 1) * 6) / nCol), xx = x0, yy = y, maxH = 0;
-    for (var k = 0; k < nCol; k++) {
-      var parte = linhas.slice(k * LINHAS_LISTA, (k + 1) * LINHAS_LISTA);
-      var t = Qd.tabela(D, xx, yy, wCol, "ÍNDICE DE FOLHAS" + (nCol > 1 ? " (" + (k + 1) + "/" + nCol + ")" : ""), cols, parte);
-      maxH = Math.max(maxH, t.h); xx += wCol + 6;
-    }
-    return { escala: "SEM ESCALA", altura: yy + maxH - A.y, colunas: nCol };
-  }
-
-  function gerarEmBlocos(modelo, op, cfg, dados, sit, idx, avisos) {
-    var P = PR(), G = DG(), E = DS().estilo(op.padrao), codigo = cfg.prefixo, rev = cfg.revisao, data = txt(op.data).trim() || hoje(), emp = op.empresa, empObj = emp && typeof emp === "object" ? emp : null, emp0 = empObj ? "" : txt(emp), revNum = rev.replace(/^R/i, "") || "00";
-    var defs = listaDefs(cfg, dados.pavimentos);
-    if (!defs.length && !cfg.interiores.ativo) return { ok: false, folhas: [], avisos: avisos.concat(["Nenhuma folha marcada para gerar."]) };
-    var fixos = cfg.fixos || {}, numMap = {}, formatosFolha = cfg.formatosFolha || {};
-    var OPC = { areas: {} };   /* as áreas úteis das folhas cujo formato o usuário trocou (js/arqdiagrama.js: opcoes.areas) */
-    Object.keys(formatosFolha).forEach(function (k) { var gF = P.geometria(formatosFolha[k], "paisagem", "RA"); OPC.areas[k] = { w: gF.area.w, h: gF.area.h }; });
-    var ctx = { E: E, defs: defs, fixos: fixos };
-    ctx.novoC = function (fmt, fe, av) {
-      var geo = P.geometria(fmt, "paisagem", "RA");
-      return { E: E, geo: geo, A: geo.area, dados: dados, antes: sit.antes, depois: sit.depois, estadoDepois: sit.estadoDepois, idx: idx, op: { rua: cfg.rua, logo: op.logo, estiloCorte: op.estiloCorte, passeio: op.passeio, ruaMeia: op.ruaMeia, coresFachada: op.coresFachada, situacao: op.situacao, baldrame: op.baldrame }, cfg: cfg, vista: op.vista || null, avisos: av, avisosFolha: {},
-        plano: { k: 1000 / fe.escala, escala: fe.escala, caixa: fe.caixa }, escalaSit: escolherEscalaSituacao(idx, geo), cortes: CT().escolherCortes(dados, sit.depois, op.cortes), prefixo: codigo, rev: rev, empObj: empObj, total: 0, formatoNome: fmt,
-        numeroDe: function (tipo) { return numMap[tipo] || "(não gerada)"; }, emBlocos: true, depurar: op.depurar,
-        temTipo: function (tipo) { return defs.some(function (q) { return q.tipo === tipo; }); } };   /* no arranjo o NÚMERO da folha só existe depois de tudo desenhado; saber se ela vai existir, dá para saber antes */
-    };
-
-    /* ---- caderno de interiores (A3 por padrão): primeiro, porque a lista de folhas do quadro leva as folhas INT */
-    var diagCandI = [];
-    var itensInt = [], blocosInt = [], geoI = null, fmtI = cfg.interiores.formato === "AUTO" ? "A3" : (cfg.interiores.formato || "A3");
-    if (cfg.interiores && cfg.interiores.ativo) {
-      var INTm = INT();
-      if (!INTm || !INTm.montarBlocos) avisos.push("O motor do caderno de interiores (js/arqinteriores.js) não carregou.");
-      else {
-        /* formato do caderno: AUTO testa A3 e A2 (a área útil da A3 é 249 x 271 mm: não cabem dois desenhos 1:25 lado a lado) e fica com o de menos folhas
-           entre os que passam de 30 % de ocupação média; um formato só para o caderno inteiro */
-        var fmtsI = cfg.interiores.formato === "AUTO" ? ["A3", "A2"] : [fmtI], melhorI = null;
-        fmtsI.forEach(function (fm) {
-          var gI = P.geometria(fm, "paisagem", "RA"), avI = [], cInt = ctx.novoC(fm, { escala: 50, caixa: dados.caixa }, avI), ri = null;
-          try { ri = INTm.montarBlocos(cInt, cfg.interiores, gI, E, { fixos: fixos }); } catch (eI) { avisos.push("Caderno de interiores: " + (eI && eI.message ? eI.message : String(eI))); return; }
-          var AI0 = gI.area, med = ri.itens.length ? ri.itens.reduce(function (s0, it) { var u = 0; it.blocos.forEach(function (b) { u += b.w * b.h; }); return s0 + u / (AI0.w * AI0.h); }, 0) / ri.itens.length : 0;
-          var cand = { fm: fm, g: gI, ri: ri, n: ri.itens.length, med: med, ok: med >= 0.30 };
-          if (!melhorI || (cand.ok && !melhorI.ok) || (cand.ok === melhorI.ok && (cand.n < melhorI.n || (cand.n === melhorI.n && cand.med > melhorI.med)))) melhorI = cand;
-          diagCandI.push({ formato: fm, folhas: cand.n, ocupacaoMedia: med });
-        });
-        if (melhorI) { fmtI = melhorI.fm; geoI = melhorI.g; itensInt = melhorI.ri.itens; blocosInt = melhorI.ri.blocos; melhorI.ri.avisos.forEach(function (a) { avisos.push(a); }); }
-      }
-    }
-    var linhasInt = itensInt.map(function (it) { return [it.def.numero, it.def.titulo, fmtI, it.escala]; });
-
-    /* ---- a série ARQ: cada formato candidato desenha tudo, empacota e é avaliado */
-    var cands = [], rodadas = {}, resultado = null, escolha = null;
-    if (defs.length) {
-      var AUTO = cfg.formato === "AUTO", formatos = AUTO ? ["A3", "A2", "A1", "A0"] : [cfg.formato];
-      if (AUTO && cfg.arranjoFormato && (Object.keys(formatosFolha).length || Object.keys(fixos).some(function (k) { return !/^int:/.test(k); }))) formatos = [cfg.arranjoFormato];
-      var ultimo = null;
-      var avaliarFormatos = function (lista) { lista.forEach(function (fmt) {
-        var av = [], fe = escolherFormatoEscala(dados, { formato: fmt, escala: cfg.escala }, av), ok = !fe.estourou && (!AUTO || fe.escala <= 100);
-        if (AUTO && !ok && formatos.length > 1 && fmt !== formatos[formatos.length - 1]) { cands.push({ formato: fmt, res: { folhas: [], naoCabe: ["escala"], ocupacaoMedia: 0 }, ok: false }); return; }
-        var rr = renderarBlocos(ctx, fmt, fe, av), geo = rr.c.geo, areaC = { w: geo.area.w, h: geo.area.h }, res = empac(G, rr.blocos, areaC, OPC);
-        /* a lista de folhas também ocupa lugar: entra na avaliação do formato (uma linha por folha estimada, mais as do caderno INT) */
-        var falsas = []; for (var qf = 0; qf < res.folhas.length; qf++) falsas.push(["ARQ-00", "TÍTULO DA FOLHA", fmt, "1:50"]);
-        res = empac(G, rr.blocos.concat(blocosLista(ctx, rr.c, falsas.concat(linhasInt))), areaC, OPC);
-        rodadas[fmt] = { rr: rr, fe: fe, av: av, geo: geo, ok: ok };
-        cands.push({ formato: fmt, res: res, ok: ok });
-        ultimo = fmt;
-      }); };
-      /* ⚠ MODELO DE VISTA PRONTO NÃO TROCA O PAPEL: a etiqueta de nível e a cota do modelo mudam a largura do desenho em milímetros, e isso bastava para o jogo passar de A1 em 1:75 para A0 em 1:50
-         só porque a pessoa trocou o visual. O formato é escolhido no desenho de sempre (que não pinta foto, e por isso sai mais rápido) e só o escolhido é desenhado no modelo */
-      var vMod = op.vista && op.vista.visual && op.vista.semModelo && ES() && ES().visual && formatos.length > 1 ? op.vista : null;
-      if (vMod) {
-        var eraV = ES().ligarVisual(null);
-        try { op.vista = vMod.semModelo(); avaliarFormatos(formatos); } finally { op.vista = vMod; ES().ligarVisual(eraV); }
-        escolha = G.escolherFormato(cands.filter(function (c0) { return rodadas[c0.formato]; }));
-        if (escolha.formato) {
-          var semCaber = 0; cands.forEach(function (c0) { if (c0.formato === escolha.formato) semCaber = c0.res.naoCabe.length; });
-          avaliarFormatos([escolha.formato]);
-          if (cands[cands.length - 1].res.naoCabe.length > semCaber) { cands = []; rodadas = {}; avaliarFormatos(formatos); }   /* no modelo não coube: aí sim escolhe de novo */
-          else escolha.motivo += " (sem o modelo de vista)";
-        }
-      } else avaliarFormatos(formatos);
-      if (!vMod || !cands.length || !/sem o modelo/.test(escolha.motivo || "")) escolha = G.escolherFormato(cands.filter(function (c0) { return rodadas[c0.formato]; }));
-      if (!escolha.formato) escolha = { formato: ultimo, candidatos: [], motivo: "único formato" };
-    }
-
-    var fmt = escolha ? escolha.formato : null, sel = fmt ? rodadas[fmt] : null, folhas = [], verificacao = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, blocosSobrepostos: 0, blocosCortados: 0, blocosPerto: 0, porFolha: [] };
-    var diag = { arranjo: "auto", formato: fmt, motivo: escolha ? escolha.motivo : "", candidatos: escolha ? escolha.candidatos : [], meta: G.META, folhas: [], interiores: { formato: fmtI, candidatos: diagCandI, grupos: [], ocupacaoMedia: 0 } };
-    var c = null, pack = null, blocosFinais = [], sheets = [], pr = null;
-    if (sel) {
-      var rr2 = sel.rr, geo2 = sel.geo, areaWH = { w: geo2.area.w, h: geo2.area.h }, porTema = !!op.grafico && cfg.arranjo !== "serie";
-      var tema = function (bs) { return porTema ? temasDosBlocos(G, bs, areaWH) : bs; };   /* o FORMATO já foi escolhido sem o tema: a folha mais vazia de um jogo organizado não pode trocar A1 por A3 */
-      c = rr2.c;
-      /* a lista de folhas: o tamanho dela depende de quantas folhas saem, e quantas folhas saem dependem do tamanho dela: itera até fechar */
-      var base = empac(G, tema(rr2.blocos), areaWH, OPC), nL = base.folhas.length, cL = null;
-      function linhasFalsas(n) { var L = []; for (var i = 0; i < n; i++) L.push(["ARQ-00", "TÍTULO DA FOLHA", fmt, "1:50"]); return L.concat(linhasInt); }
-      var maximo = 0;
-      for (var it = 0; it < 6; it++) {
-        var lb0 = blocosLista(ctx, c, linhasFalsas(nL));
-        pack = empac(G, tema(rr2.blocos.concat(lb0)), areaWH, OPC);
-        maximo = Math.max(maximo, pack.folhas.length);
-        if (pack.folhas.length === nL) break;
-        nL = it > 3 ? maximo : pack.folhas.length;
-      }
-      var nLinhas = nL, porId = {}; rr2.blocos.forEach(function (b) { porId[b.id] = b; });
-      /* o mapa tipo → número da folha (as notas e os avisos citam) */
-      var seqF = pack.folhas;
-      function numF(i) { return codigo + "-" + dois(i + 1); }
-      seqF.forEach(function (f, i) { f.itens.forEach(function (q) { var b = porId[q.id]; if (b && !numMap[b.tipo] && (b.tipo !== "quadros" || /:esquadrias$/.test(b.id))) numMap[b.tipo] = numF(i); }); });
-      /* as linhas reais da lista (a partir da folha onde cada bloco caiu) e os blocos finais */
-      var linhasReais = [];
-      var tmpBl = seqF.map(function (f) { return f.itens.map(function (q) { return porId[q.id] || { id: q.id, defId: "lista", tipo: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", escala: "SEM ESCALA", ordem: 9999 }; }); });
-      tmpBl.forEach(function (bl, i) { linhasReais.push([numF(i), tituloDaFolha(bl, rr2.blocos.concat([{ id: "quadros:lista-1", defId: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", ordem: 9999 }])), formatosFolha[String(i + 1)] || fmt, escalaDe(bl)]); });
-      while (linhasReais.length < nLinhas) linhasReais.push(["", "", "", ""]);
-      var lb = blocosLista(ctx, c, linhasReais.concat(linhasInt));
-      lb.forEach(function (b) { porId[b.id] = b; });
-      var ok2 = lb.every(function (b) { var q = null; seqF.forEach(function (f) { f.itens.forEach(function (it2) { if (it2.id === b.id) q = it2; }); }); return q && Math.abs(q.w - b.w) < 0.05 && Math.abs(q.h - b.h) < 0.05; });
-      if (!ok2) pack = empac(G, tema(rr2.blocos.concat(lb)), areaWH, OPC);   /* o tamanho real saiu diferente do suposto: re-empacota com o real */
-      blocosFinais = rr2.blocos.concat(lb);
-      var porId2 = {}; blocosFinais.forEach(function (b) { porId2[b.id] = b; });
-      numMap = {}; pack.folhas.forEach(function (f, i) { f.itens.forEach(function (q) { var b = porId2[q.id]; if (b && !numMap[b.tipo] && (b.tipo !== "quadros" || /:esquadrias$/.test(b.id))) numMap[b.tipo] = numF(i); }); });
-      c.total = pack.folhas.length;
-      function mkPr(fF) { return P.normalizar({ id: "arqpranchas", nome: TITULO_JOGO[cfg.jogo] || TITULO_JOGO.executivo, formato: fF, orientacao: "paisagem", origem: "arquitetura",
-        carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario),
-                   contratante: txt(op.contratante), local: txt(op.local), codigo: codigo, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-        folhas: pack.folhas.map(function (f, i) { var bl = f.itens.map(function (q) { return porId2[q.id]; }).filter(Boolean); return { id: "folha-" + dois(i + 1), n: i + 1, conteudo: tituloDaFolha(bl, blocosFinais), escala: escalaDe(bl), numero: codigo + " " + rev }; }) }); }
-      pr = mkPr(fmt);
-      var mapaBl = {}, prPorFmt = {}, geoPorFmt = {};
-      var mapaEsc = {}; blocosFinais.forEach(function (b) { mapaBl[b.id] = b.bloco; mapaEsc[b.id] = b.escala; });
-      pack.folhas.forEach(function (f, i) {
-        /* ⚠ FORMATO POR FOLHA: a folha leva a geometria (moldura, carimbo, área útil) e o carimbo do PRÓPRIO formato; os blocos ficam onde o arranjo ou o usuário os pôs */
-        var fmtF = formatosFolha[String(i + 1)] || fmt;
-        if (!geoPorFmt[fmtF]) { geoPorFmt[fmtF] = P.geometria(fmtF, "paisagem", "RA"); prPorFmt[fmtF] = fmtF === fmt ? pr : mkPr(fmtF); }
-        var geoF = geoPorFmt[fmtF], prF = prPorFmt[fmtF], A = geoF.area, janela = [A.x - 1, A.y - 1, A.x + A.w + 1, A.y + A.h + 1];
-        var bl = f.itens.map(function (q) { return porId2[q.id]; }).filter(Boolean), rot = dois(i + 1), D = DS().novo(E, true), cp = G.compor(D, f, mapaBl, A, { escalas: mapaEsc, soDesenhos: !!(ES() && ES().grafico) });
-        var conf = DS().conferir(D, janela), cb = G.conferir(cp.colocados, A);
-        verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length;
-        verificacao.blocosSobrepostos += cb.sobrepostos.length; verificacao.blocosCortados += cb.cortados.length; verificacao.blocosPerto += cb.pertoDemais.length;
-        verificacao.total += conf.total + cb.total;
-        verificacao.porFolha.push({ numero: numF(i), textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, detalhe: conf.detalhe || [], blocos: cb });
-        var tipos = [], defsF = [], avF = [], vistosD = {};
-        bl.slice().sort(function (a, b) { return a.ordem - b.ordem; }).forEach(function (b) {
-          if (tipos.indexOf(b.tipo) < 0) tipos.push(b.tipo);
-          if (!vistosD[b.defId]) { vistosD[b.defId] = 1; var dd = null; rr2.defs.forEach(function (x) { if (x.id === b.defId) dd = x; }); if (dd) { defsF.push({ id: dd.id, tipo: dd.tipo, numero: numF(i) }); avF = avF.concat(dd.avisos || []); } }
-        });
-        if (!defsF.length) defsF.push({ id: "lista", tipo: "lista", numero: numF(i) });
-        var defS = { id: "folha-" + rot, tipo: "arranjo", tipos: tipos, defs: defsF, titulo: tituloDaFolha(bl, blocosFinais), rotulo: rot, numero: numF(i) };
-        defsF.forEach(function (dd) { var def0 = null; rr2.defs.forEach(function (x) { if (x.id === dd.id) def0 = x; }); c.avisosFolha[dd.id] = def0 ? (def0.avisos || []).map(function (a) { return a.replace(/^ARQ-(\d\d)(?=:)/, function (m, nn) { return numMap[AVISO_FIXO[nn]] || m; }); }) : []; });
-        var svg = montarFolha(c, defS, D, {}, prF, prF.folhas[i], rot, geoF, E);
-        var o = { id: defS.id, tipo: "arranjo", tipos: tipos, rotulo: rot, numero: defS.numero, titulo: defS.titulo, formato: fmtF, escala: escalaDe(bl), svg: svg, blocos: bl.map(function (b) { return b.id; }), ocupacao: f.ocupacao };
-        if (op.depurar) o.caixasTexto = D.caixas;
-        folhas.push(o);
-        diag.folhas.push({ numero: defS.numero, formato: fmtF, area: { w: A.w, h: A.h }, ocupacao: f.ocupacao, blocos: f.itens.map(function (q) { var b = porId2[q.id] || {}; return { id: q.id, tipo: b.tipo, titulo: b.tituloBloco || b.titulo, x: q.x, y: q.y, w: q.w, h: q.h, fixo: !!q.fixo, grupo: b.grupo }; }) });
-      });
-      /* ---- a CAPA (ARQ-00): primeira do caderno, com o índice de TODAS as folhas (série, renders e caderno de interiores) */
-      if (cfg.conjuntos.capa) {
-        var linhasSerie = pack.folhas.map(function (f, i) { var blC = f.itens.map(function (q) { return porId2[q.id]; }).filter(Boolean); return [numF(i), tituloDaFolha(blC, blocosFinais), formatosFolha[String(i + 1)] || fmt, escalaDe(blC)]; });
-        var linhasCapa = [[codigo + "-00", "CAPA E ÍNDICE DE FOLHAS", fmt, "SEM ESCALA"]].concat(linhasSerie).concat(linhasInt);
-        var geoC = geoPorFmt[fmt] || geo2, prC = prPorFmt[fmt] || pr, Dc = DS().novo(E, true), defC = { id: "capa", tipo: "capa", titulo: "CAPA E ÍNDICE DE FOLHAS", rotulo: "00", numero: codigo + "-00", carimboFolha: "00/" + dois(pack.folhas.length) };
-        var resC = null;
-        try { resC = desenharCapa({ A: geoC.area, E: E }, Dc, op, cfg, linhasCapa, data); }
-        catch (eCp) { avisos.push("Capa: " + (eCp && eCp.message ? eCp.message : String(eCp))); Dc.texto(geoC.area.x + 10, geoC.area.y + 20, "ERRO AO DESENHAR A CAPA - ver avisos", E.T.titulo, { cor: VERMELHO }); }
-        var confC = DS().conferir(Dc, [geoC.area.x - 1, geoC.area.y - 1, geoC.area.x + geoC.area.w + 1, geoC.area.y + geoC.area.h + 1]);
-        verificacao.textoTexto += confC.textoTexto.length; verificacao.textoLinha += confC.textoLinha.length; verificacao.foraJanela += confC.foraJanela.length; verificacao.total += confC.total;
-        verificacao.porFolha.unshift({ numero: defC.numero, textoTexto: confC.textoTexto, textoLinha: confC.textoLinha, foraJanela: confC.foraJanela, blocos: { sobrepostos: [], pertoDemais: [], cortados: [], total: 0 } });
-        var cC = {}; Object.keys(c).forEach(function (k) { cC[k] = c[k]; }); cC.avisosFolha = {}; cC.total = pack.folhas.length;
-        var prCap = P.normalizar({ id: "arqcapa", nome: "Arquitetura - capa", formato: fmt, orientacao: "paisagem", origem: "arquitetura",
-          carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario), contratante: txt(op.contratante), local: txt(op.local), codigo: codigo, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-          folhas: [{ id: "capa", n: 0, conteudo: defC.titulo, escala: "SEM ESCALA", numero: codigo + " " + rev }] });
-        void prC;
-        var svgC = montarFolha(cC, defC, Dc, {}, prCap, prCap.folhas[0], "00", geoC, E);
-        var oC = { id: "capa", tipo: "capa", tipos: ["capa"], rotulo: "00", numero: defC.numero, titulo: defC.titulo, formato: fmt, escala: "SEM ESCALA", svg: svgC, blocos: [], ocupacao: resC ? Math.min(1, resC.altura / geoC.area.h) : 0 };
-        if (op.depurar) oC.caixasTexto = Dc.caixas;
-        folhas.unshift(oC);
-      }
-      diag.ocupacaoMedia = pack.folhas.reduce(function (s, f) { return s + f.ocupacao; }, 0) / (pack.folhas.length || 1);
-      diag.layout = G.layoutDe(pack, { formato: fmt });
-      diag.area = { w: areaWH.w, h: areaWH.h }; diag.formatosFolha = formatosFolha;
-      diag.blocos = blocosFinais.map(function (b) { return { id: b.id, tipo: b.tipo, titulo: b.tituloBloco || b.titulo, w: b.w, h: b.h, grupo: b.grupo, ordem: b.ordem }; });
-      diag.naoCabe = pack.naoCabe;
-      sel.av.forEach(function (a) { avisos.push(a.replace(/^ARQ-(\d\d)(?=:)/, function (m, nn) { return numMap[AVISO_FIXO[nn]] || m; })); });
-      pack.avisos.forEach(function (a) { avisos.push("Arranjo: " + a); });
-      pack.naoCabe.forEach(function (id) { avisos.push("Arranjo: o bloco " + id + " não cabe na folha " + fmt + " na escala escolhida: use um formato maior."); });
-    }
-
-    /* ---- as folhas do caderno de interiores (já empacotadas por ambiente e disciplina) */
-    if (itensInt.length) {
-      var codI = cfg.interiores.prefixo, cI = ctx.novoC(fmtI, { escala: 50, caixa: dados.caixa }, avisos); cI.geo = geoI; cI.A = geoI.area; cI.prefixo = codI; cI.total = itensInt.length; cI.avisosFolha = {};
-      var prI = P.normalizar({ id: "arqinteriores", nome: "Arquitetura - caderno de interiores", formato: fmtI, orientacao: "paisagem", origem: "arquitetura",
-        carimbo: { modelo: "RA", empresa: emp0, responsavel: txt(op.responsavel), registro: txt(op.registro), titulo: txt(op.tituloProfissional), obra: txt(op.obra), proprietario: txt(op.proprietario),
-                   contratante: txt(op.contratante), local: txt(op.local), codigo: codI, data: data, revisoes: [[revNum, cfg.descricaoRevisao, data]] },
-        folhas: itensInt.map(function (it, i) { return { id: it.def.id, n: i + 1, conteudo: it.def.titulo, escala: it.escala, numero: codI + " " + rev }; }) });
-      var AI = geoI.area, janI = [AI.x - 1, AI.y - 1, AI.x + AI.w + 1, AI.y + AI.h + 1];
-      itensInt.forEach(function (it, i) {
-        var conf = DS().conferir(it.D, janI), cb2 = it.conf || { sobrepostos: [], pertoDemais: [], cortados: [], total: 0 };
-        verificacao.textoTexto += conf.textoTexto.length; verificacao.textoLinha += conf.textoLinha.length; verificacao.foraJanela += conf.foraJanela.length;
-        verificacao.blocosSobrepostos += cb2.sobrepostos.length; verificacao.blocosCortados += cb2.cortados.length; verificacao.blocosPerto += cb2.pertoDemais.length; verificacao.total += conf.total + cb2.total;
-        verificacao.porFolha.push({ numero: it.def.numero, textoTexto: conf.textoTexto, textoLinha: conf.textoLinha, foraJanela: conf.foraJanela, detalhe: conf.detalhe || [], blocos: cb2 });
-        cI.avisosFolha[it.def.id] = avisos.filter(function (a) { return a.indexOf(it.def.numero) === 0; });
-        var svgI = montarFolha(cI, it.def, it.D, it.res, prI, prI.folhas[i], it.def.rotulo, geoI, E);
-        var oI = { id: it.def.id, tipo: it.def.tipo, tipos: it.def.tipos, rotulo: it.def.rotulo, numero: it.def.numero, titulo: it.def.titulo, formato: fmtI, escala: it.escala, svg: svgI, ambienteId: it.def.ambienteId, carimboFolha: it.def.carimboFolha, blocos: it.def.blocos };
-        if (op.depurar) oI.caixasTexto = it.D.caixas;
-        folhas.push(oI);
-      });
-      var gr = {};
-      blocosInt.forEach(function (g) { var o2 = (gr[g.grupo] = gr[g.grupo] || { grupo: g.grupo, folhas: [], blocos: g.blocos.map(function (b) { return { id: b.id, w: b.w, h: b.h, grupo: b.grupo, ordem: b.ordem, tipo: b.tipo }; }) }); o2.folhas.push({ numero: g.folha, k: g.k, ocupacao: (g.res.folhas.filter(function (f) { return f.itens.some(function (q) { return g.blocos.some(function (b) { return b.id === q.id; }); }); })[0] || { ocupacao: 0 }).ocupacao }); });
-      diag.interiores.grupos = Object.keys(gr).map(function (k) { return gr[k]; });
-      diag.interiores.folhas = itensInt.map(function (it) { var A3 = geoI.area, u = 0; it.blocos.forEach(function (b) { u += b.w * b.h; }); return { numero: it.def.numero, ocupacao: u / (A3.w * A3.h), blocos: it.def.blocos }; });
-      diag.interiores.ocupacaoMedia = diag.interiores.folhas.length ? diag.interiores.folhas.reduce(function (s, f) { return s + f.ocupacao; }, 0) / diag.interiores.folhas.length : 0;
-    }
-    if (!folhas.length) return { ok: false, folhas: [], avisos: avisos.concat(["Nenhuma folha gerada."]) };
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-    var lista = folhas.map(function (f) { return { numero: f.numero, titulo: f.titulo, formato: f.formato, escala: f.escala }; });
-    return { ok: true, folhas: folhas, formato: fmt || fmtI, escalaPlanta: sel ? sel.fe.escala : null, indices: idx, lista: lista, avisos: avisos, verificacao: verificacao, prefixo: codigo, revisao: rev, diagrama: diag };
-  }
-
-  /* ------------------------------------------------------------ AS FOLHAS QUE TÊM MAIS QUE O DESENHO */
-  function desenharSituacao(c, def) {
-    var Pl = PL(), Qd = QD(), D = c.D, A = c.A, sub = c.bloco || function (nome, fn) { return fn(); }, r = sub("desenho", function () { return Pl.situacao(c); });
-    var wQ = Math.min(176, Math.max(140, A.w * 0.34)), x = A.x + A.w - wQ - 2, y = A.y + 14;
-    sub("quadros", function () {
-    var t1 = Qd.quadroAreas(D, x, y, wQ - 2, c.idx); y += t1.h + 8;
-    var t2 = Qd.quadroIndices(D, x, y, wQ - 2, c.idx); y += t2.h + 6;
-    var C = c.idx.limites;
-    /* no padrão gráfico o recado dos limites já está nos avisos do ArqIndices e na janela: não vai para o papel */
-    if (ES() && ES().grafico) { if (C && C.conferir) { var avL = "ARQ-01: os limites do município são de EXEMPLO (" + txt(C.nome) + "): conferir na lei e no zoneamento do lote."; if (arr(c.avisos).indexOf(avL) < 0) c.avisos.push(avL); } }
-    else if (C && C.conferir) { var ls = AP().quebrar("Limites de EXEMPLO (" + txt(C.nome) + "): CONFERIR NA LEI e no zoneamento do lote.", D.E.T.nota * 0.9, wQ - 4); ls.forEach(function (s) { D.texto(x, y + D.E.T.nota * 0.8, s, D.E.T.nota * 0.9, { cor: VERMELHO }); y += D.E.T.nota * 1.4; }); y += 3; }
-    else if (!(C && (C.ocupacaoMax != null || C.permeavelMin != null || C.aproveitamentoMax != null))) { D.texto(x, y + D.E.T.nota * 0.8, "Limites do município: informe (taxa de ocupação, permeabilidade).", D.E.T.nota * 0.9, { cor: VERMELHO }); y += D.E.T.nota * 1.6 + 3; }
-    var t3 = Qd.quadroRecuos(D, x, y, wQ - 2, c.idx);
-    });
-    return r;
-  }
-  function desenharLayout(c, def) {
-    var Pl = PL(), Qd = QD(), D = c.D, A = c.A, pl = c.plano;
-    var legalBl = c.emBlocos && c.cfg.jogo === "legal" && typeof c.bloco === "function";
-    var plantaL = function () { return Pl.planta(c, { modo: "layout", pav: def.pav, titulo: def.titulo, cotas: true, cotasInt: c.cfg.cotasInternas, completo: true, cortes: true }); };
-    var r = legalBl ? c.bloco("planta", plantaL) : plantaL();
-    /* JOGO LEGAL: o quadro de áreas por ambiente é um bloco da própria folha da planta (o arranjo o põe ao lado ou sob a planta); o de esquadrias não é do jogo legal */
-    if (legalBl) {
-      var ambsG = arr(c.depois.ambientes).filter(function (a) { return a.status !== "demolido" && (def.pav == null || a.pav === def.pav); }), pavNome = def.pav != null && arr(c.dados.pavimentos).length > 1 ? " - " + txt(c.dados.pavimentos[def.pav].nome).toUpperCase() : "";
-      if (ambsG.length && Qd.quadroAreasAmbientes) c.bloco("quadro-areas", function () { Qd.quadroAreasAmbientes(D, A.x + 4, A.y + 4, 128, ambsG, "QUADRO DE ÁREAS" + pavNome); }, "QUADRO DE ÁREAS" + pavNome);
-      else c.avisos.push(def.numero + ": o modelo não tem ambiente delimitado neste pavimento: o quadro de áreas por ambiente não saiu (o total está na folha de situação).");
-      return r;
-    }
-    /* o quadro de esquadrias compacto sob a planta, se couber; senão a nota remete ao ARQ de quadros */
-    var yT = r.y + 14, esq = arr(c.dados.esquadrias).length, hl = Math.max(4.4, D.E.T.tabela * 1.85), hT = (esq + 1) * hl + D.E.T.tabelaCab * 2 + 4;
-    /* QUADRO DE ÁREAS POR AMBIENTE na folha do layout (série): área do modelo + total do pavimento, à esquerda do quadro de esquadrias; sem lugar, avisa (nunca sobrepõe) */
-    if (!c.emBlocos && Qd.quadroAreasAmbientes) {
-      var ambsL = arr(c.depois.ambientes).filter(function (a) { return a.status !== "demolido" && (def.pav == null || a.pav === def.pav); }), hQ = (ambsL.length + 2) * hl + D.E.T.tabelaCab * 2 + 6, yQ = yT + 22;
-      if (ambsL.length && yQ + hQ <= A.y + A.h - 2 && A.w > 200) Qd.quadroAreasAmbientes(D, A.x + 4, yQ, 128, ambsL, "QUADRO DE ÁREAS" + (def.pav != null && arr(c.dados.pavimentos).length > 1 ? " - " + txt(c.dados.pavimentos[def.pav].nome).toUpperCase() : ""));
-      else if (ambsL.length && r.M && A.w > 200) {   /* sem altura sob a planta: o quadro vai AO LADO dela (coluna lateral da área de desenho) */
-        var xL = r.M.ox + r.M.larg + DS().K.margemCotas + 6;
-        if (xL + 128 <= A.x + A.w - 2 && A.y + 16 + hQ <= A.y + A.h - 2) Qd.quadroAreasAmbientes(D, xL, A.y + 16, 128, ambsL, "QUADRO DE ÁREAS" + (def.pav != null && arr(c.dados.pavimentos).length > 1 ? " - " + txt(c.dados.pavimentos[def.pav].nome).toUpperCase() : ""));
-        else c.avisos.push(def.numero + ": o quadro de áreas por ambiente não coube na folha (use formato maior).");
-      }
-      else if (ambsL.length) c.avisos.push(def.numero + ": o quadro de áreas por ambiente não coube sob a planta (use escala menor ou formato maior).");
-    }
-    if (c.emBlocos) { /* no arranjo o quadro de esquadrias é um bloco próprio (folha dos quadros) */ }
-    else if (c.cfg && c.cfg.jogo === "legal") { /* JOGO LEGAL em série: o quadro de esquadrias não é do jogo (nem tentativa, nem aviso de "não coube") */ }
-    else if (esq && yT + hT <= A.y + A.h - 2 && A.w > 200) Qd.quadroEsquadrias(D, A.x + 140, yT - 8, Math.min(A.w - 144, 330), c.dados.esquadrias);
-    else if (esq) c.avisos.push(def.numero + ": o quadro de esquadrias não coube sob a planta; está na folha " + c.numeroDe("quadros") + ".");
-    void pl;
-    return r;
-  }
-  function desenharForro(c, def) {
-    var Pl = PL(), Qd = QD(), D = c.D, A = c.A, sub = c.bloco || function (nome, fn) { return fn(); }, r = sub("planta", function () { return Pl.forro(c, def && def.porPavimento ? { porPavimento: true, pav: def.pav } : null); });
-    var yT = r.M.oy + r.M.alt + DS().K.margemCotas + 12, ambs = arr(c.depois.ambientes), n = r.forros.length, hl = Math.max(4.4, D.E.T.tabela * 1.85);
-    if (yT + (n + 2) * hl + 14 <= A.y + A.h - 2) sub("quadro", function () { Qd.quadroForros(D, A.x + 130, yT - 8, Math.min(A.w - 134, 220), r.forros, ambs, (r.luminarias || arr(c.dados.luminarias).filter(function (l) { return l.status !== "demolido"; })).length); });
-    return r;
-  }
-  function desenharQuadros(c, def, defs, feitas) {
-    var Qd = QD(), D = c.D, A = c.A, T = D.E.T, y = A.y + 4, w = A.w - 8;
-    if (c.emBlocos) {   /* no arranjo cada quadro é um bloco (a lista de folhas é montada depois, com a folha onde cada bloco caiu); cada tabela leva o próprio título */
-      c.bloco("esquadrias", function () { Qd.quadroEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), c.dados.esquadrias); });
-      c.bloco("acabamentos", function () { Qd.quadroAcabamentos(D, A.x + 4, A.y + A.h / 2, Math.min(w, 300), c.depois.ambientes); });
-      /* F1: o detalhe (elevação) de cada tipo, bloco próprio. Casa com muitas esquadrias (a casa de referência, 2 pavimentos: 1,2 m de detalhe) passava da
-         área útil e o bloco saía CORTADO da folha: o detalhe é repartido em blocos que cabem na área útil ("detalhes", "detalhes-2"…); a casa pequena segue com um bloco só */
-      var lstD = arr(c.dados.esquadrias), hMaxD = A.h - 8, gruposD = [], atualD = [];
-      lstD.forEach(function (q) {
-        var prova = atualD.concat([q]);
-        if (atualD.length && Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), prova, { medir: true }).h > hMaxD) { gruposD.push(atualD); atualD = [q]; } else atualD = prova;
-      });
-      if (atualD.length) gruposD.push(atualD);
-      gruposD.forEach(function (gD, iD) { c.bloco(iD ? "detalhes-" + (iD + 1) : "detalhes", function () { Qd.detalheEsquadrias(D, A.x + 4, A.y + 4, Math.min(w, 330), gD, iD ? { continuacao: true } : null); }, DS().S.grafico ? "DETALHE DAS ESQUADRIAS" : undefined); });
-      return { escala: "SEM ESCALA" };
-    }
-    DS().titulo(D, A.x + 4, A.y + 2, def.titulo, "SEM ESCALA", 1); y += 14;
-    var t1 = Qd.quadroEsquadrias(D, A.x + 4, y, w, c.dados.esquadrias); y += t1.h + 10;
-    var t2 = Qd.quadroAcabamentos(D, A.x + 4, y, w, c.depois.ambientes); y += t2.h + 10;
-    var hDet = arr(c.dados.esquadrias).length ? Qd.detalheEsquadrias(D, A.x + 4, y, Math.min(w, 330), c.dados.esquadrias, { medir: true }).h : 0;
-    if (hDet && y + hDet + 12 + (arr(defs).length + 3) * Math.max(4.4, T.tabela * 1.85) <= A.y + A.h - 2) { y += Qd.detalheEsquadrias(D, A.x + 4, y, Math.min(w, 330), c.dados.esquadrias).h + 10; }   /* F1: só quando cabe sem tirar a lista de folhas */
-    else if (hDet) c.avisos.push(def.numero + ": o detalhe das esquadrias não coube nesta folha (use o arranjo automático).");
-    /* lista de folhas */
-    var linhas = defs.map(function (d) { return [d.numero, d.titulo, c.formatoNome, (feitas[d.id] && feitas[d.id].escala) || "SEM ESCALA"]; });
-    arr(c.intItens).forEach(function (it) { linhas.push([it.def.numero, it.def.titulo, "A3", it.escala]); });   /* as folhas do caderno de interiores (A3) */
-    var cols = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.2 }];
-    Qd.tabela(D, A.x + 4, y, Math.min(w, 300), "LISTA DE FOLHAS", cols, linhas);
-    void T;
-    return { escala: "SEM ESCALA" };
-  }
-
-  /* ------------------------------------------------------------ EXPORTAÇÃO */
-  var ACI = [[1, "#ff0000"], [2, "#ffff00"], [3, "#00ff00"], [4, "#00ffff"], [5, "#0000ff"], [6, "#ff00ff"], [7, "#000000"], [8, "#808080"], [9, "#c0c0c0"], [30, "#ff7f00"]];
-  function aciDe(hex) {
-    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(txt(hex)); if (!m) return 7;
-    var r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16), best = 7, bd = Infinity;
-    ACI.forEach(function (a) { var q = /^#(..)(..)(..)$/.exec(a[1]), d = Math.pow(r - parseInt(q[1], 16), 2) + Math.pow(g - parseInt(q[2], 16), 2) + Math.pow(b - parseInt(q[3], 16), 2); if (d < bd) { bd = d; best = a[0]; } });
-    return best;
-  }
-  function atributos(s) { var o = {}, re = /([\w:-]+)="([^"]*)"/g, m; while ((m = re.exec(s))) o[m[1]] = m[2]; return o; }
-  function desesc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
-  var CAM_MET = { "MET-COTA": "ARQ-COTA", "MET-FINA": "ARQ-FINA", "MET-TABELA": "ARQ-TABELA", "MET-TITULO": "ARQ-TITULO", "MET-HACHURA": "ARQ-HACHURA", "MET-EIXO": "ARQ-EIXO" };
-  function paraDxf(r) {
-    var X = DXF(); if (!X || !r || !r.ok || !r.folhas.length) return null;
-    var doc = X.novoDoc({ unidade: "mm" }), E = DS().estilo(), gap = 50;
-    doc.escala = 1;
-    function camada(cam, folha, a) {
-      var nome = CAM_MET[cam] || txt(cam), cm = E.camadas[txt(cam)] || {}, st = a.stroke && a.stroke !== "none" ? a.stroke : a.fill;
-      if (folha) nome = /MOLDURA/.test(nome) ? "FOLHA-MOLDURA" : "FOLHA-CARIMBO";
-      else if (!/^(ARQ|ACS|INC)-/.test(nome)) nome = "ARQ-SIMBOLO";
-      doc.especificar(nome, cm.mm || +a["stroke-width"] || 0.18, (a["stroke-dasharray"] || cm.dash) ? "TRACEJADO" : null, aciDe(cm.cor || st || "#000"));
-      return doc.camada(nome);
-    }
-    var x0 = 0;
-    r.folhas.forEach(function (f) {
-      var vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(f.svg) || [], W = +vb[1] || 0, Hp = +vb[2] || 0, corte = f.svg.indexOf('<g data-folha-moldura="1">');
-      function Pp(x, y) { return [x0 + (+x), Hp - (+y)]; }
-      var re = /<(line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, m;
-      while ((m = re.exec(f.svg))) {
-        var tag = m[1], a = atributos(m[2]), fill = a.fill, st = a.stroke && a.stroke !== "none" ? a.stroke : null, folha = corte >= 0 && m.index > corte, cam = a["data-cam"];
-        if (tag === "line" && st) { var p1 = Pp(a.x1, a.y1), p2 = Pp(a.x2, a.y2); doc.linha(camada(cam, folha, a), p1[0], p1[1], p2[0], p2[1]); }
-        else if (tag === "path") {   /* a peça real em vista: várias partes num path só (js/arqcad.js → partesPath) */
-          var AC = dep("ArqCad", "./arqcad.js"), pp = AC && AC.partesPath ? AC.partesPath(a.d) : null; if (!pp) continue; pp = pp.map(function (L) { return L.map(function (q) { return Pp(q[0], q[1]); }); });
-          if (fill && fill !== "none" && !/^#f+$/i.test(fill)) doc.hachura(doc.camada("ARQ-FUNDO-CHEIO", 0.13, null, aciDe(fill)), pp, 1, true); if (st) pp.forEach(function (L) { doc.poli(camada(cam, folha, a), L, false); });
-        }
-        else if (tag === "polygon" || tag === "polyline") {
-          var pts = txt(a.points).trim().split(/\s+/).map(function (q) { var v = q.split(","); return Pp(v[0], v[1]); });
-          if (tag === "polygon" && fill && fill !== "none" && pts.length > 2 && !/^#f+$/i.test(fill)) doc.hachura(doc.camada((folha ? "FOLHA" : "ARQ-FUNDO") + "-CHEIO", 0.13, null, aciDe(fill)), [pts], 1, true);
-          if (st) doc.poli(camada(cam, folha, a), pts, tag === "polygon");
-        } else if (tag === "rect") {
-          var x = +a.x, y = +a.y, w = +a.width, h = +a.height, q4 = [Pp(x, y), Pp(x + w, y), Pp(x + w, y + h), Pp(x, y + h)];
-          if (st) doc.poli(camada(cam, folha, a), q4, true);
-          else if (fill && fill !== "none" && !/^#f+$/i.test(fill)) doc.hachura(doc.camada((folha ? "FOLHA" : "ARQ-FUNDO") + "-CHEIO", 0.13, null, aciDe(fill)), [q4], 1, true);
-        } else if (tag === "circle") {
-          var pc = Pp(a.cx, a.cy); if (st) doc.circulo(camada(cam, folha, a), pc[0], pc[1], +a.r);
-        } else if (tag === "text" && m[3] !== "/") {
-          var s = desesc(m[4]); if (!s.trim()) continue;
-          var pt = Pp(a.x, a.y), rt = /rotate\(([-\d.eE]+)/.exec(a.transform || ""), al = a["text-anchor"], fs = +a["font-size"], ang = rt ? -(+rt[1]) : 0;
-          var red = a.fill && a.fill !== "#000" && a.fill !== "none";
-          var cT = doc.camada(folha ? (red ? "FOLHA-TEXTO-PEND" : "FOLHA-TEXTO") : (red ? "ARQ-TEXTO-PEND" : "ARQ-TEXTO"), 0.18, null, red ? aciDe(a.fill) : 7);
-          if (al === "end") { var wl = AP().largTexto(s, fs), ra = ang * Math.PI / 180; pt = [pt[0] - wl * Math.cos(ra), pt[1] - wl * Math.sin(ra)]; }
-          doc.texto(cT, pt[0], pt[1], fs * 0.7, s, ang, al === "middle");
-        }
-      }
-      x0 += W + gap;
-    });
-    return X.escrever(doc);
-  }
-  function nomeJogo(r) { return { legal: "JOGO-LEGAL", bombeiro: "JOGO-BOMBEIRO", acessibilidade: "JOGO-ACESSIBILIDADE", escadas: "JOGO-ESCADAS" }[r && r.jogo] || "JOGO-EXECUTIVO"; }
-  function exportar(r, formato) {
-    if (!r || !r.ok) return null;
-    if (formato === "svg") return r.folhas.map(function (f) { return { nome: f.numero + " " + f.titulo + ".svg", svg: f.svg }; });
-    if (formato === "pdf") { var S = PDF(); return S ? S.pdf(r.folhas.map(function (f) { return f.svg; }), { titulo: r.tituloPdf || "Projeto de arquitetura", imagensPorChave: r.imagensPorChave || {} }) : null; }
-    if (formato === "dxf") return paraDxf(r);
-    if (formato === "cad") { var CD = dep("ArqCad", "./arqcad.js"); return CD ? CD.zip(r, { dxfNome: nomeArquivo(r.cliente, nomeJogo(r), r.revisao) + ".dxf" }) : null; }   /* ZIP: DXF único (model em escala real + um layout por folha) + CTB + LEIA-ME (js/arqcad.js) */
-    return null;
-  }
-
-  /* UM PDF POR FOLHA e o ZIP delas, com o nome PE_<CLIENTE>_<PRANCHA>_RXX (o PDF único continua em exportar(r, "pdf")). Sem `cliente` no resultado, vem de opcoes.cliente. */
-  function arquivosPorFolha(r, opcoes) {
-    var S = PDF(), o = opcoes || {}; if (!r || !r.ok || !S) return [];
-    var cli = txt(o.cliente || r.cliente), rev = o.revisao || r.revisao, usados = {};
-    return r.folhas.map(function (f) {
-      var base = nomeArquivo(cli, f.numero, rev), k = base, i = 1;
-      while (usados[k]) { i++; k = base + "-" + i; }   /* nunca dois arquivos com o mesmo nome (a mesma folha de dois pavimentos não existe, mas a garantia fica) */
-      usados[k] = 1;
-      return { nome: k + ".pdf", numero: f.numero, titulo: f.titulo, dados: S.pdf([f.svg], { titulo: f.numero + " - " + f.titulo, imagensPorChave: r.imagensPorChave || {} }) };
-    });
-  }
-  function zipDasFolhas(r, opcoes) {
-    var B = dep("BimBcf", "./bimbcf.js"), L = arquivosPorFolha(r, opcoes); if (!B || !B.zipEscrever || !L.length) return null;
-    var o = {}; L.forEach(function (a) { o[a.nome] = a.dados; });
-    return B.zipEscrever(o);
-  }
-
-  /* os ambientes que a tela do caderno de interiores oferece = os MESMOS que o gerador usa (situação de DEPOIS). ⚠ Antes a tela listava os do modelo inteiro e o gerador
-     usava os de depois: ambiente unido por demolição aparecia marcado e não gerava nada, sem aviso. Devolve { lista, avisos }. */
-  function ambientesInteriores(modelo, op) {
-    var Md = MD(), I = INT(), av = [];
-    if (!Md || !I || !modelo || !modelo.estado) return { lista: [], avisos: [] };
-    var o = op || {}, dados = Md.extrair(modelo, { pavimentos: o.pavimentos, fase: o.fase }), sit = situacoes(modelo, dados, { pavimentos: o.pavimentos, fase: o.fase }, av);
-    return { lista: I.listarAmbientes(dados, sit.depois), avisos: av };
-  }
-
-  var ArqPranchas = { VERSAO: 1, gerar: gerar, gerarExecutiva: gerarExecutiva, proximoNumero: proximoNumero, nomeArquivo: nomeArquivo, nomeJogo: nomeJogo, arquivosPorFolha: arquivosPorFolha, zipDasFolhas: zipDasFolhas, JOGO_LEGAL: JOGO_LEGAL, aplicarJogo: aplicarJogo, ambientesInteriores: ambientesInteriores, exportar: exportar, configPadrao: configPadrao, normalizarConfig: normalizarConfig, paraDxf: paraDxf, CONJUNTOS: CONJUNTOS, ROTULO_CONJUNTO: ROTULO_CONJUNTO, FORMATOS: FORMATOS_OK,
-    _cad: paraCaderno,
-    _int: { K_FOTO: K_FOTO, argsPlanta: argsPlanta, argsIso: argsIso, situacoes: situacoes, estadoSem: estadoSem, idsPorStatus: idsPorStatus, escolherFormatoEscala: escolherFormatoEscala, caixaPlano: caixaPlano, blocosNotas: blocosNotas, temasDosBlocos: temasDosBlocos, juntarPavimentos: juntarPavimentos } };
-  global.ArqPranchas = ArqPranchas;
-  if (typeof module !== "undefined" && module.exports) module.exports = ArqPranchas;
+/*RA:14161dc6797677a1e66acfda5cd7fa5e:1c834c080e139bc9ed78662c3d6f3a15*/
+(function (a) {
+"use strict";
+function b(gb, hb) {
+if (a[gb]) return a[gb];
+if (typeof require === "function") { try { return require(hb); } catch (ib) { } }
+return null;
+}
+function c() { return b("Prancha", "./prancha.js"); }
+function d() { return b("AcoPranchas", "./acopranchas.js"); }
+function e() { return b("ArqDesenho", "./arqdesenho.js"); }
+function f() { return b("ArqEstilo", "./arqestilo.js"); }
+function g() { return b("ArqModelo", "./arqmodelo.js"); }
+function h() { return b("ArqIndices", "./arqindices.js"); }
+function i() { return b("ArqPlantas", "./arqplantas.js"); }
+function j() { return b("ArqCortes", "./arqcortes.js"); }
+function k() { return b("ArqQuadros", "./arqquadros.js"); }
+function l() { return b("ArqInteriores", "./arqinteriores.js"); }
+function m() { return b("ArqGeo", "./arqgeo.js"); }
+function n() { return b("ArqDetalhes", "./arqdetalhes.js"); }
+function o() { return b("BimFases", "./bimfases.js"); }
+function p() { return b("BimEdit", "./bimedit.js"); }
+function q() { return b("SvgPdf", "./svgpdf.js"); }
+function r() { return b("BimDxf", "./bimdxf.js"); }
+function s() { return b("ArqDiagrama", "./arqdiagrama.js"); }
+function t() { return b("ArqExecutiva", "./arqexecutiva.js"); }
+function u(gb) { return Array.isArray(gb) ? gb : []; }
+function v(gb) { return gb == null ? "" : String(gb); }
+function w(gb, hb) { var ib = Number(gb); return gb != null && gb !== "" && isFinite(ib) ? ib : hb; }
+function x(gb) { return (typeof gb === "number" && isFinite(gb)) ? String(Math.round(gb * 1000) / 1000) : "NaN"; }
+function y(gb) { return v(gb).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function z(gb) { return ("0" + gb).slice(-2); }
+function A() { var gb = new Date(); return z(gb.getDate()) + "/" + z(gb.getMonth() + 1) + "/" + gb.getFullYear(); }
+function B() { return f() ? f().FONTE.css : "Verdana, Arial, sans-serif"; }
+var C = "#c00000";
+var D = ["situacao", "existente", "demolir", "layout", "cobertura", "forro", "cortes", "fachadas", "piso", "quadros", "humanizada", "renders"];
+var E = { situacao: "Situação e implantação (índices, recuos, norte)", existente: "Planta existente (cotada)", demolir: "Planta de demolir / construir (convenção de reforma)",
+layout: "Planta proposta / layout (cotas, ambientes, esquadrias)", cobertura: "Planta de cobertura", forro: "Planta de forro", cortes: "Cortes AA e BB", fachadas: "Fachadas",
+piso: "Paginação de piso", quadros: "Quadros: esquadrias, acabamentos e lista de folhas", humanizada: "Planta humanizada (apresentação ao cliente)", renders: "Renders: fotos do modelo 3D (planta e perspectivas), no fim do caderno", executiva: "Folha executiva de cortes (dois cortes completos, perspectivado e 3D, detalhe 1:25, quadros e legenda)" };
+var F = { situacao: "SITUAÇÃO E IMPLANTAÇÃO", existente: "PLANTA EXISTENTE", demolir: "PLANTA DE DEMOLIR E CONSTRUIR", layout: "PLANTA BAIXA PROPOSTA - LAYOUT", cobertura: "PLANTA DE COBERTURA",
+forro: "PLANTA DE FORRO", cortes: "CORTES AA E BB", fachadas: "FACHADAS", piso: "PAGINAÇÃO DE PISO", quadros: "QUADRO DE ESQUADRIAS E ACABAMENTOS", humanizada: "PLANTA HUMANIZADA", renders: "IMAGENS DO MODELO 3D (RENDERS)",
+esquadrias: "PLANTA-BAIXA DE ESQUADRIAS", executiva: "CORTES, DETALHE, CORTE PERSPECTIVADO E 3D, QUADROS E LEGENDA" };
+var G = ["AUTO", "A0", "A1", "A2", "A3"];
+function H() {
+var gb = {}; D.forEach(function (hb) { gb[hb] = true; });
+gb.capa = true;
+return { jogo: "executivo", formato: "AUTO", arranjo: "auto", fixos: {}, formatosFolha: {}, escala: "auto", prefixo: "ARQ", revisao: "R00", descricaoRevisao: "EMISSÃO INICIAL - PROJETO EXECUTIVO", conjuntos: gb, interiores: { ativo: false, ambientes: null, prefixo: "INT", formato: "AUTO" },
+municipio: "", limites: { nome: "", ocupacaoMax: null, permeavelMin: null, aproveitamentoMax: null, conferir: false }, rua: "", cotasInternas: true, beiralNaProjecao: false, fatores: { deckVazado: 1 } };
+}
+function I(gb) {
+var hb = H(), ib = gb || {}, jb = {};
+jb.jogo = { legal: "legal", bombeiro: "bombeiro", acessibilidade: "acessibilidade", escadas: "escadas" }[v(ib.jogo).toLowerCase()] || "executivo";
+jb.formato = G.indexOf(v(ib.formato).toUpperCase()) >= 0 ? v(ib.formato).toUpperCase() : hb.formato;
+jb.arranjo = v(ib.arranjo).toLowerCase() === "serie" ? "serie" : "auto";
+jb.fixos = {}; Object.keys(ib.fixos && typeof ib.fixos === "object" ? ib.fixos : {}).forEach(function (rb) { var sb = ib.fixos[rb]; if (sb && isFinite(+sb.folha) && isFinite(+sb.x) && isFinite(+sb.y)) jb.fixos[rb] = { folha: Math.max(1, Math.round(+sb.folha)), x: +sb.x, y: +sb.y }; });
+jb.arranjoFormato = G.indexOf(v(ib.arranjoFormato).toUpperCase()) > 0 ? v(ib.arranjoFormato).toUpperCase() : null;
+jb.formatosFolha = {}; Object.keys(ib.formatosFolha && typeof ib.formatosFolha === "object" ? ib.formatosFolha : {}).forEach(function (rb) { var sb = v(ib.formatosFolha[rb]).toUpperCase(); if (/^[1-9][0-9]{0,1}$/.test(rb) && ["A0", "A1", "A2", "A3", "A4"].indexOf(sb) >= 0) jb.formatosFolha[rb] = sb; });
+jb.escala = ib.escala === "auto" || ib.escala == null ? "auto" : (isFinite(+ib.escala) && +ib.escala > 0 ? +ib.escala : "auto");
+jb.prefixo = (v(ib.prefixo).trim() || hb.prefixo).toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12) || hb.prefixo;
+jb.revisao = (v(ib.revisao).trim() || hb.revisao).toUpperCase();
+jb.descricaoRevisao = v(ib.descricaoRevisao).trim() || hb.descricaoRevisao;
+jb.conjuntos = {}; D.forEach(function (rb) { jb.conjuntos[rb] = !ib.conjuntos || ib.conjuntos[rb] !== false; });
+jb.conjuntos.esquadrias = !!(ib.conjuntos && ib.conjuntos.esquadrias === true);
+jb.conjuntos.capa = !!(ib.conjuntos && ib.conjuntos.capa === true);
+jb.conjuntos.executiva = !!(ib.conjuntos && ib.conjuntos.executiva === true);
+var kb = ib.interiores && typeof ib.interiores === "object" ? ib.interiores : {};
+var lb = {}; Object.keys(kb.folhas && typeof kb.folhas === "object" ? kb.folhas : {}).forEach(function (rb) { lb[rb] = !!kb.folhas[rb]; });
+jb.interiores = { ativo: kb.ativo === true, ambientes: Array.isArray(kb.ambientes) ? kb.ambientes.map(String) : null, folhas: lb, prefixo: (v(kb.prefixo).trim() || "INT").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12) || "INT",
+formato: ["AUTO", "A3", "A2", "A1", "A0"].indexOf(v(kb.formato).toUpperCase()) >= 0 ? v(kb.formato).toUpperCase() : "AUTO" };
+jb.municipio = v(ib.municipio).trim();
+var mb = ib.limites && typeof ib.limites === "object" ? ib.limites : {};
+jb.limites = { nome: v(mb.nome), ocupacaoMax: mb.ocupacaoMax != null && mb.ocupacaoMax !== "" && isFinite(+mb.ocupacaoMax) ? +mb.ocupacaoMax : null, permeavelMin: mb.permeavelMin != null && mb.permeavelMin !== "" && isFinite(+mb.permeavelMin) ? +mb.permeavelMin : null,
+aproveitamentoMax: mb.aproveitamentoMax != null && mb.aproveitamentoMax !== "" && isFinite(+mb.aproveitamentoMax) ? +mb.aproveitamentoMax : null, conferir: !!mb.conferir };
+jb.rua = v(ib.rua).trim(); jb.cotasInternas = ib.cotasInternas !== false; jb.beiralNaProjecao = !!ib.beiralNaProjecao;
+if (ib.legal && typeof ib.legal === "object") { var nb = b("LegalMun", "./legalmun.js"); jb.legal = nb ? nb.normalizar(ib.legal) : ib.legal; }
+if (ib.bombeiro && typeof ib.bombeiro === "object") { var ob = b("Pscip", "./pscip.js"); jb.bombeiro = ob ? ob.normalizar(ib.bombeiro) : ib.bombeiro; }
+if (ib.acessibilidade && typeof ib.acessibilidade === "object") { var pb = b("AcsFolhas", "./acsfolhas.js"); jb.acessibilidade = pb ? pb.normalizar(ib.acessibilidade) : ib.acessibilidade; }
+if (ib.escadas && typeof ib.escadas === "object") { var qb = b("EscFolhas", "./escfolhas.js"); jb.escadas = qb ? qb.normalizar(ib.escadas) : ib.escadas; }
+jb.fatores = { deckVazado: ib.fatores && isFinite(+ib.fatores.deckVazado) ? +ib.fatores.deckVazado : 1 };
+return jb;
+}
+var J = ["situacao", "demolir", "layout", "cortes", "fachadas"];
+function K(gb) {
+if (!gb || gb.jogo !== "legal") return gb;
+var hb = {}; Object.keys(gb).forEach(function (ib) { hb[ib] = gb[ib]; });
+hb.conjuntos = {}; D.forEach(function (ib) { hb.conjuntos[ib] = J.indexOf(ib) >= 0 && gb.conjuntos[ib] !== false; });
+hb.conjuntos.esquadrias = false; hb.conjuntos.capa = false;
+hb.interiores = { ativo: false, ambientes: null, folhas: {}, prefixo: gb.interiores ? gb.interiores.prefixo : "INT", formato: "AUTO" };
+if (hb.prefixo === "ARQ") hb.prefixo = "LEG";
+return hb;
+}
+var L = { legal: "Arquitetura - projeto legal", executivo: "Arquitetura - projeto executivo" };
+function M(gb) { var hb = v(gb); return hb.normalize ? hb.normalize("NFD").replace(/[̀-ͯ]/g, "") : hb; }
+function N(gb, hb) { var ib = M(gb).toUpperCase().replace(/\s+/g, "-").replace(/[^A-Z0-9-]/g, "").replace(/-+/g, "-").replace(/^-+|-+$/g, ""); return ib || hb; }
+function O(gb) { var hb = /(\d+)/.exec(v(gb)); return "R" + (hb ? z(Math.min(99, +hb[1])) : "00"); }
+function P(gb, hb, ib) { return "PE_" + N(gb, "CLIENTE") + "_" + N(hb, "PRANCHA") + "_" + O(ib); }
+function Q(gb, hb) {
+var ib = o(), jb = { novo: {}, demolido: {} };
+if (!ib) return jb;
+var kb = ib.lista(gb), lb = hb.fase;
+ib.pecas(gb, { categoriaFam: g().categoriaFam }).forEach(function (mb) {
+var nb = ib.statusDe(mb.el, lb, kb); if (nb === "novo") jb.novo[mb.id] = 1; else if (nb === "demolido") jb.demolido[mb.id] = 1;
+});
+u(gb.telhados).concat(u(gb.forros)).forEach(function (mb) { if (mb && mb.id != null) { var nb = ib.statusDe(mb, lb, kb); if (nb === "novo") jb.novo[String(mb.id)] = 1; else if (nb === "demolido") jb.demolido[String(mb.id)] = 1; } });
+return jb;
+}
+function R(gb, hb, ib) {
+var jb = p(); if (!jb || !u(gb.ops).length) return null;
+var kb = u(gb.ops).filter(function (lb) {
+if (!lb) return false;
+if (lb.id != null && hb[String(lb.id)] && lb.op !== "ambiente" && lb.op !== "ajustarAmbiente") return false;
+if (lb.host && lb.host.id != null && hb[String(lb.host.id)]) return false;
+return true;
+});
+try { return jb.aplicar(kb, ib); } catch (lb) { return null; }
+}
+function S(gb, hb, ib, jb) {
+var kb = g(), lb = Q(gb.estado, hb), mb = null, nb = null, ob = gb.estado;
+if (Object.keys(lb.demolido).length || Object.keys(lb.novo).length) {
+var pb = R(gb, lb.demolido), qb = R(gb, lb.novo);
+if (pb) { nb = kb.extrair({ estado: pb, avaliarFam: gb.avaliarFam, codigosEsq: hb.codigosEsq }, ib); ob = pb; }
+if (qb) mb = kb.extrair({ estado: qb, avaliarFam: gb.avaliarFam, codigosEsq: hb.codigosEsq }, ib);
+if (!pb || !qb) jb.push("Sem a lista de operações do modelo (ops): os ambientes das plantas existente e proposta saem do modelo inteiro, sem refazer o contorno pelas paredes que ficam.");
+}
+return { antes: mb || hb, depois: nb || hb, estadoDepois: ob };
+}
+var T = [50, 75, 100, 125, 150];
+function U(gb, hb) {
+var ib = m(), jb = [], kb = [];
+function lb(mb) { u(mb).forEach(function (nb) { jb.push(nb[0]); kb.push(nb[1]); }); }
+gb.paredes.forEach(function (mb) { if (!(hb && mb.muro)) lb(mb.pts); }); gb.pilares.forEach(function (mb) { lb(mb.pts); }); gb.lajes.forEach(function (mb) { lb(mb.pts); });
+gb.telhados.forEach(function (mb) { lb(mb.pBeiral || mb.pts); });
+if (!jb.length) return gb.caixa;
+void ib;
+return [Math.min.apply(null, jb), Math.min.apply(null, kb), Math.max.apply(null, jb), Math.max.apply(null, kb)];
+}
+function V(gb, hb, ib, jb) {
+var kb = e(), lb = 1000 / ib, mb = gb.area, nb = kb.K.margemCotas;
+return (hb[2] - hb[0]) * lb + 2 * nb + 12 <= mb.w && (hb[3] - hb[1]) * lb + 2 * nb + 16 + 34 + (jb || 0) <= mb.h;
+}
+function W(gb, hb, ib) {
+var jb = 1000 / ib, kb = gb.area, lb = hb.caixa[2] - hb.caixa[0] + 1.8, mb = 0;
+hb.paredes.forEach(function (nb) { mb = Math.max(mb, nb.topo); }); hb.telhados.forEach(function (nb) { mb = Math.max(mb, nb.cotaCumeeira); });
+return lb * jb + 44 <= kb.w / 2 - 4 && (mb + 0.3) * jb + 32 <= kb.h / 2 - 2;
+}
+function X(gb, hb, ib, jb) {
+var kb = c(), lb = U(gb), mb = hb.formato === "AUTO" ? ["A2", "A1", "A0"] : [hb.formato], nb = hb.escala === "auto" ? T : [hb.escala];
+var ob = null;
+for (var pb = 0; pb < nb.length && !ob; pb++) for (var qb = 0; qb < mb.length && !ob; qb++) {
+var rb = kb.geometria(mb[qb], "paisagem", "RA");
+if (V(rb, lb, nb[pb]) && (hb.formato !== "AUTO" || W(rb, gb, Math.max(nb[pb], 75)))) ob = { formato: mb[qb], escala: nb[pb], caixa: lb };
+}
+if (!ob) {
+var sb = mb[mb.length - 1], tb = nb[nb.length - 1];
+ob = { formato: sb, escala: tb, caixa: lb, estourou: true };
+ib.push("A planta não cabe em " + sb + " nem em 1:" + tb + ": use a folha maior ou reduza a escala (a planta sai cortada pela moldura).");
+} else if (hb.formato === "AUTO" && hb.escala === "auto" && ob.escala !== 50) ib.push("A planta saiu em 1:" + ob.escala + " (1:50 não cabe em " + ob.formato + "): use A0 para 1:50.");
+if (jb && hb.escala === "auto" && !ob.estourou && ob.escala === 50) {
+var ub = kb.geometria(ob.formato, "paisagem", "RA"), vb = u(gb.ambientes).length, wb = e().K.margemCotas, xb = U(gb, true);
+var yb = V(ub, xb, 25, 40 + (vb + 2) * 5.5), zb = V(ub, xb, 25, 0) && (xb[2] - xb[0]) * 40 + 2 * wb + 12 + 140 <= ub.area.w;
+if (yb || zb) {
+ob.escala = 25;
+if (!V(ub, lb, 25, 40 + (vb + 2) * 5.5)) { ob.caixa = xb; ob.semMuros = true; ib.push("Plantas em 1:25: o muro de divisa e a cadeia do lote não cabem nessa escala e ficam na planta de situação e nas fachadas."); }
+}
+}
+return ob;
+}
+function Y(gb, hb) {
+var ib = gb.terreno && gb.terreno.contorno ? m().bbox(gb.terreno.contorno) : null, jb = hb.area, kb = Math.min(176, Math.max(140, jb.w * 0.34)), lb = [100, 125, 150, 200, 250, 300, 400, 500, 750, 1000];
+if (!ib) return 200;
+for (var mb = 0; mb < lb.length; mb++) { var nb = 1000 / lb[mb]; if ((ib[2] - ib[0]) * nb + 70 <= jb.w - kb - 10 && (ib[3] - ib[1]) * nb + 100 <= jb.h) return lb[mb]; }
+return lb[lb.length - 1];
+}
+function Z() {
+var gb = e().conv();
+return [{ t: gb.demolido.rotulo, fill: gb.demolido.fill, tracejado: gb.demolido.tracejado }, { t: gb.novo.rotulo, fill: gb.novo.fill }, { t: gb.existente.rotulo, fill: gb.existente.fill }];
+}
+var _ = [
+"Cotas, níveis e áreas em metros / metros quadrados. Níveis referidos ao piso acabado do térreo (±0,00).",
+"Prevalecem as cotas sobre o desenho. Conferir no local todas as medidas existentes antes de executar.",
+"Representação conforme a NBR 6492 (projetos de arquitetura); simbologia da RA Engenharia."
+];
+function $() {
+var gb = f() && f().visual && f().visual.cota.ver ? { mm: "milímetros", cm: "centímetros" }[f().visual.cota.unidade] : null; if (!gb) return _;
+return ["Cotas em " + gb + "; níveis e áreas em metros / metros quadrados. Níveis referidos ao piso acabado do térreo (±0,00)."].concat(_.slice(1));
+}
+var aa = { situacao: "SITUAÇÃO", cobertura: "COBERTURA", forro: "FORRO", piso: "PISO", layout: "LAYOUT", existente: "EXISTENTE", demolir: "DEMOLIR/CONSTRUIR" };
+function ba(gb, hb) {
+if (!(hb.tipos && hb.tipos.length)) return da(gb, hb);
+var ib = hb.defs && hb.defs.length ? hb.defs : hb.tipos.map(function (qb) { return { id: hb.id, tipo: qb, numero: hb.numero }; }), jb = [], kb = null, lb = [], mb = {};
+ib.forEach(function (qb) {
+da(gb, qb).forEach(function (rb) {
+if (rb.titulo === "NOTAS GERAIS") { kb = rb; return; }
+if (rb.titulo === "PENDÊNCIAS") { lb = lb.concat(rb.itens); return; }
+var sb = (rb.titulo || "#quadro") + "|" + JSON.stringify(rb.itens || rb.quadro);
+if (mb[sb]) return; mb[sb] = 1;
+rb._tipo = qb.tipo; jb.push(rb);
+});
+});
+var nb = {}; jb.forEach(function (qb) { if (qb.titulo) nb[qb.titulo] = (nb[qb.titulo] || 0) + 1; });
+jb.forEach(function (qb) { if (qb.titulo && nb[qb.titulo] > 1) qb.titulo = qb.titulo + " - " + (aa[qb._tipo] || v(qb._tipo).toUpperCase()); });
+if (kb) jb.push(kb);
+var ob = {}, pb = []; lb.forEach(function (qb) { var rb = qb && typeof qb === "object" ? qb.t : qb; if (!ob[rb]) { ob[rb] = 1; pb.push(qb); } });
+if (pb.length) jb.push({ titulo: "PENDÊNCIAS", itens: pb.slice(0, 8) });
+return jb;
+}
+function ca(gb, hb) {
+var ib = gb.dados, jb = [], kb = function (rb) { return hb === "existente" ? (rb.status === "existente" || rb.status === "demolido") : (hb === "demolir" ? true : rb.status !== "demolido"); };
+var lb = u(ib.paredes).filter(kb), mb = lb.filter(function (rb) { return rb.muro; }), nb = lb.filter(function (rb) { return !rb.muro; });
+if (nb.length) jb.push(hb === "demolir" ? "Parede: a cor diz a fase (quadro de legendas acima); contorno preto." : (f() && f().visual ? "Parede cortada: na cor do modelo de vista, com contorno; encontros fechados (emendados)." : "Parede cortada: poché cinza com contorno preto; encontros fechados (emendados)."));
+if (mb.length) jb.push((f() && f().visual ? "Muro de divisa: na cor da parede cortada, com o rótulo MURO H= (altura do modelo)." : "Muro de divisa: poché cinza, com o rótulo MURO H= (altura do modelo)."));
+if (u(ib.pilares).filter(kb).length) jb.push("Pilar: quadrado ou retângulo cheio na seção do modelo.");
+var ob = u(ib.vaos).filter(kb), pb = ob.filter(function (rb) { return rb.tipo === "porta"; }).length, qb = ob.filter(function (rb) { return rb.tipo === "janela"; }).length;
+if (pb) jb.push("Porta (P01, P02…): vão aberto na parede, folha a 90° e arco do giro; a mão e o lado vêm da família.");
+if (qb) jb.push("Janela (J01, J02…): vão aberto na parede com os traços do caixilho.");
+if (hb === "layout" && u(ib.moveis).filter(kb).length) jb.push(f() && f().grafico ? "Linha fina cinza: mobiliário e louças do modelo." : "Linha fina cinza: mobiliário e louças pela pegada do modelo.");
+if (hb === "layout" && gb.vista) jb.push("Linha tracejada: projeção do que está acima do corte (laje, viga, beiral).");
+if (hb === "layout" && u(ib.telhados).some(function (rb) { return rb.status !== "demolido" && u(rb.pBeiral).length >= 3; })) jb.push("Linha tracejada: projeção do beiral.");
+if (hb === "layout" && u(gb.cortes).length) jb.push((f() && f().visual ? "Círculo com ponta cheia: marca do plano de corte e do sentido em que se olha." : "Círculo com seta: marca do plano de corte e do sentido em que se olha."));
+if (u(((hb === "existente" ? gb.antes : gb.depois) || ib).ambientes).length) jb.push("Nome e área (m²) de cada ambiente; nível do piso acabado em m.");
+return jb;
+}
+function da(gb, hb) {
+var ib = [];
+if (hb.tipo === "demolir") ib.push({ quadro: { itens: Z() } });
+if (hb.tipo === "layout" || hb.tipo === "existente" || hb.tipo === "demolir") { var jb = ca(gb, hb.tipo); if (jb.length) ib.push({ titulo: "LEGENDA DOS ELEMENTOS", itens: jb }); }
+if (hb.tipo === "layout" || hb.tipo === "existente" || hb.tipo === "demolir") ib.push({ titulo: "SÍMBOLOS", itens: ["P01, P02… portas e J01, J02… janelas" + (gb.numeroDe("quadros") === "(não gerada)" ? "." : ": ver o quadro de esquadrias (folha " + gb.numeroDe("quadros") + ")."), "AA e BB: planos de corte" + (gb.numeroDe("cortes") === "(não gerada)" ? "." : " (folha " + gb.numeroDe("cortes") + ").")] });
+var kb = !!(f() && f().grafico);
+if (hb.tipo === "cobertura" && kb && !u(gb.dados.telhados).some(function (mb) { return mb.status !== "demolido"; })) ib.push({ titulo: "LEGENDA", itens: ["Cobertura vista de cima: lajes, platibandas e marquises do modelo.", "Nível: face de cima da laje."].concat(u(gb.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial."] : []) });
+else if (hb.tipo === "cobertura") ib.push({ titulo: "LEGENDA", itens: ["Linha grossa: cumeeira. Linha média: espigão e rincão. Tracejado: beiral e projeção das paredes.", "Seta e %: sentido e inclinação do caimento de cada água."].concat(u(gb.dados.calhas).length ? ["Retângulo tracejado junto à platibanda: calha embutida. Círculo cheio: descida pluvial. Quadrado: buzinote e ladrão da área técnica (laje descoberta com caimento de 1 % para eles)."] : []) });
+if (hb.tipo === "forro" && kb && !u(gb.depois.forros).length) ib.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "PD: pé-direito, do piso acabado ao forro.", "Tipo de forro: o acabamento de teto de cada ambiente."] });
+else if (hb.tipo === "forro") ib.push({ titulo: "LEGENDA", itens: ["Círculo com cruz: luminária de teto.", "Linha tracejada interna: sanca (recuo de 15 cm do contorno do forro).", "Nível: face de baixo do forro acabado."] });
+if (hb.tipo === "piso") ib.push({ titulo: "LEGENDA", itens: [kb ? "Linha clara: peça inteira. Linha escura: peça cortada." : "Linha cheia: peça inteira. Linha vermelha: peça cortada.", "Quantidade com reserva de 10 % (receita da paginação do ambiente)."] });
+if (hb.tipo === "situacao") ib.push({ titulo: "LEGENDA", itens: ["Linha traço-ponto: divisa do lote.", "Hachura verde: área permeável (solo natural).", kb ? "Edificação e jardim vistos de cima." : "Cobertura vista de cima, edificação tracejada por baixo."] });
+if (hb.tipo === "int-planta") ib.push({ titulo: "SÍMBOLOS", itens: ["Marcador de vista: a letra é a vista e PR nn é a folha onde ela está.", "Linha tracejada: armário aéreo em projeção.", "Cotas de posição: da parede até a marcenaria, a partir do canto."] });
+if (hb.tipo === "int-vistas") ib.push({ titulo: "NOTAS DE MATERIAL", itens: ["Cada nota sai dos parâmetros de material da família do móvel.", "Texto em vermelho: dado que o modelo não traz; informar antes de emitir."] });
+if (hb.tipo === "int-cortes") ib.push({ titulo: "CORTES 1:20", itens: ["Seção da peça no plano do marcador de corte; a parede fica ao fundo.", "Cotas verticais: todas as alturas internas. Horizontais: profundidade e espessuras.", "Espessura de chapa: a da família; vermelho = informar."] });
+if (hb.tipo === "int-ele-planta" || hb.tipo === "int-ele-vistas") ib.push({ titulo: "ELÉTRICO", itens: ["Pontos do modelo (tomadas, interruptores e caixas); altura do piso ao centro da caixa.", "Cotas de posição de eixo a eixo. Vistas: cota de altura de cada ponto."] });
+if (hb.tipo === "int-luz") ib.push({ titulo: "LUMINOTÉCNICO", itens: ["Luminárias, fitas e interruptores do modelo em vermelho.", "A letra junto do ponto é o circuito ou o comando; cotas de eixo a eixo."] });
+if (hb.tipo === "int-pedras") ib.push({ titulo: "PEDRAS", itens: ["Bancadas de pedra do modelo; o material sai da família (vermelho = informar)."] });
+if (hb.tipo === "int-imagens") ib.push({ titulo: "IMAGENS", itens: ["Espaço reservado para os renders do ambiente."] });
+if (hb.tipo === "cond" && n() && n().NOTAS[hb.sub]) { ib.push({ titulo: "DETALHE", itens: n().NOTAS[hb.sub] }); ib.push({ titulo: "LEGENDA", itens: n().NOTAS.comum }); }
+if (hb.tipo === "cortes" && gb.usouPerfil) ib.push({ titulo: "TERRENO", itens: ["Hachura: solo. A linha do terreno é o perfil do topossólido do modelo (talude), tirado ao longo da linha de cada corte."] });
+if (hb.tipo === "executiva") ib.push({ titulo: "LEGENDA", itens: ["Cortes AA e BB tirados do modelo: laje, viga e pilar de concreto cortados em vermelho; terreno hachurado.", "Chamada com linha: só para o que o modelo tem e o plano de corte atravessa.", "Cotas verticais encadeadas: piso, peitoril, verga, forro, laje, platibanda e cobertura.", "Detalhe 1:25: recorte de um dos cortes, marcado no corte pelo círculo número / folha.", "Quadros: as quantidades são as do modelo e do orçamento."] });
+if (hb.tipo === "renders") ib.push({ titulo: "IMAGENS DO MODELO", itens: ["Fotos da própria cena 3D da obra (câmera ortográfica): perspectivas isométricas. Nada é desenhado por fora do modelo.", "Mostra o modelo como está no 3D, com todas as fases visíveis; não substitui as pranchas executivas."] });
+if (hb.tipo === "humanizada") ib.push({ titulo: "APRESENTAÇÃO", itens: ["Planta ilustrativa para apresentação ao cliente; não substitui as pranchas executivas."] });
+ib.push({ titulo: "NOTAS GERAIS", numerar: true, itens: $() });
+var lb = u(gb.avisosFolha[hb.id]).concat(hb.tipo === "situacao" ? u(gb.idx.avisos) : []);
+if (lb.length && !(f() && f().grafico)) ib.push({ titulo: "PENDÊNCIAS", itens: lb.slice(0, 8).map(function (mb) { return { t: mb, cor: C }; }) });
+return ib;
+}
+function ea(gb, hb, ib, jb, kb, lb, mb, nb, ob) {
+var pb = e().novo(ob, false), qb = nb.papel.w, rb = nb.papel.h, sb = nb.moldura, tb = d();
+pb.ret(sb.x, sb.y, sb.w, sb.h, "ARQ-MOLDURA");
+var ub = e().colunaNotas(pb, nb, ba(gb, hb));
+if (!ub) gb.avisos.push(hb.numero + ": as notas não cabem na coluna com a letra mínima do padrão: conferir.");
+var vb = f(), wb = vb && vb.visual, xb = function (Ab) { return wb ? vb._motorVisual().vestirFolha(Ab, wb) : Ab; }, yb = wb ? xb(pb.s.join("")) : null; if (wb) pb.s = [];
+tb.carimbo(pb, kb, lb, nb, gb.empObj, gb.op.logo || null, hb.carimboFolha || (mb + "/" + z(gb.total)));
+var zb = hb.numero || (gb.prefixo + "-" + mb);
+return '<svg xmlns="http://www.w3.org/2000/svg" width="' + x(qb) + 'mm" height="' + x(rb) + 'mm" viewBox="0 0 ' + x(qb) + " " + x(rb) + '" font-family="' + B() + '" data-folha="' + hb.id + '" data-numero="' + y(zb) + '">' +
+"<title>" + y(zb + " - " + hb.titulo + " - " + gb.rev) + "</title>" + '<rect x="0" y="0" width="' + x(qb) + '" height="' + x(rb) + '" fill="' + (wb ? wb.papel : "#fff") + '"/>' +
+'<g data-corpo="1">' + xb(ib.svg()) + '</g><g data-folha-moldura="1">' + (yb || "") + pb.svg() + "</g></svg>";
+}
+var fa = null, ga = null, ha = null;
+var ia = [{ id: "iso1", az: 45, nome: "PERSPECTIVA ISOMÉTRICA 1" }, { id: "iso2", az: 135, nome: "PERSPECTIVA ISOMÉTRICA 2" }, { id: "iso3", az: 225, nome: "PERSPECTIVA ISOMÉTRICA 3" }, { id: "iso4", az: 315, nome: "PERSPECTIVA ISOMÉTRICA 4" }];
+var ja = { planta: false, corte: 1.5, abaixo: 0.25, largPx: 2000, margem: 0.03, mmIso: 400, elev: Math.atan(1 / Math.sqrt(2)) };
+var ka = "as imagens saem da própria cena 3D do BIM (BIM.fotoIso) e o 3D não está aberto; nada é desenhado por fora.";
+function la(gb, hb) {
+var ib = U(gb, !!hb), jb = 0, kb = 3;
+u(gb.paredes).forEach(function (lb) { jb = Math.min(jb, w(lb.base, 0)); kb = Math.max(kb, w(lb.topo, 0)); });
+u(gb.telhados).forEach(function (lb) { kb = Math.max(kb, w(lb.cotaCumeeira, 0)); });
+return { x0: ib[0] - 0.5, z0: ib[1] - 0.5, x1: ib[2] + 0.5, z1: ib[3] + 0.5, y0: jb - 0.1, y1: kb + 0.3 };
+}
+function ma(gb, hb) {
+var ib = hb * Math.PI / 180, jb = ja.elev, kb = Math.cos(jb), lb = Math.sin(jb), mb = Math.sin(ib), nb = Math.cos(ib);
+var ob = [kb * mb, lb, kb * nb], pb = [nb, 0, -mb], qb = [-lb * mb, kb, -lb * nb], rb = [], sb = [];
+[gb.x0, gb.x1].forEach(function (zb) { [gb.y0, gb.y1].forEach(function (Ab) { [gb.z0, gb.z1].forEach(function (Bb) { rb.push(pb[0] * zb + pb[1] * Ab + pb[2] * Bb); sb.push(-(qb[0] * zb + qb[1] * Ab + qb[2] * Bb)); }); }); });
+var tb = Math.min.apply(null, rb), ub = Math.max.apply(null, rb), vb = Math.min.apply(null, sb), wb = Math.max.apply(null, sb), xb = Math.max(ub - tb, wb - vb) * ja.margem;
+tb -= xb; ub += xb; vb -= xb; wb += xb;
+var yb = [(gb.x0 + gb.x1) / 2, (gb.y0 + gb.y1) / 2, (gb.z0 + gb.z1) / 2];
+return { R: pb, U: qb, V: ob, T: yb, uT: pb[0] * yb[0] + pb[1] * yb[1] + pb[2] * yb[2], vT: -(qb[0] * yb[0] + qb[1] * yb[1] + qb[2] * yb[2]), u0: tb, u1: ub, v0: vb, v1: wb, largura: ja.largPx,
+min: [gb.x0, gb.y0, gb.z0], max: [gb.x1, gb.y1, gb.z1], instalacoes: false, razao: (ub - tb) / (wb - vb) };
+}
+function na(gb, hb) {
+var ib = [(gb.x0 + gb.x1) / 2, hb + 0.6, (gb.z0 + gb.z1) / 2];
+return { R: [1, 0, 0], U: [0, 0, -1], V: [0, 1, 0], T: ib, uT: ib[0], vT: ib[2], u0: gb.x0, u1: gb.x1, v0: gb.z0, v1: gb.z1, largura: ja.largPx,
+min: [gb.x0, hb - ja.abaixo, gb.z0], max: [gb.x1, hb + ja.corte, gb.z1], instalacoes: false, razao: (gb.x1 - gb.x0) / (gb.z1 - gb.z0) };
+}
+function oa(gb) { var hb = String(gb).replace(/^data:image\/jpeg;base64,/, ""); return typeof atob === "function" ? atob(hb) : (typeof Buffer !== "undefined" ? Buffer.from(hb, "base64").toString("binary") : null); }
+function pa(gb, hb) {
+if (!fa) return null;
+if (ha && ha[gb] !== undefined) return ha[gb];
+var ib = null, jb = null;
+try { ib = fa(hb); } catch (mb) { ib = null; }
+if (ib && ib.ok && ib.url) {
+var kb = oa(ib.url);
+if (kb) { ga = ga || {}; var lb = "f" + (Object.keys(ga).length + 1); ga[lb] = { jpeg: kb, pxW: ib.w, pxH: ib.h }; jb = { key: lb, href: ib.url, w: ib.w, h: ib.h }; }
+}
+if (ha) ha[gb] = jb;
+return jb;
+}
+function qa(gb, hb) {
+var ib = gb.D, jb = gb.A, kb = e(), lb = gb.bloco || function (qb, rb) { return rb(); }, mb = la(gb.dados), nb = u(gb.dados.pavimentos), ob = 0;
+function pb(qb, rb, sb, tb) {
+var ub = jb.x + 4, vb = jb.y + 4, wb = tb * sb.h / sb.w, xb = kb.titulo(ib, ub, vb, qb, rb, ++ob), yb = vb + xb + 1;
+ib.add('<image data-im="' + sb.key + '" x="' + x(ub) + '" y="' + x(yb) + '" width="' + x(tb) + '" height="' + x(wb) + '" preserveAspectRatio="none" href="' + sb.href + '"/>');
+ib.ret(ub, yb, tb, wb, "ARQ-FINA");
+}
+(ja.planta ? nb : []).forEach(function (qb, rb) {
+lb("planta-" + rb, function () {
+var sb = w(qb.cota, 0), tb = na(mb, sb), ub = pa("planta-" + rb, tb), vb = "PLANTA DO MODELO" + (nb.length > 1 ? " - " + v(qb.nome).toUpperCase() : "") + " (CORTE A 1,50 M)";
+if (!ub) { gb.avisos.push("Folha " + hb.titulo + ": a foto da planta de " + v(qb.nome) + " não saiu (o 3D do BIM não respondeu)."); return null; }
+var wb = gb.plano.k, xb = (mb.x1 - mb.x0) * wb, yb = (mb.z1 - mb.z0) * wb, zb = jb.w - 8, Ab = jb.h - 24, Bb = Math.min(1, zb / xb, Ab / yb), Cb = Bb >= 0.999 ? "ESC 1:" + gb.plano.escala : "SEM ESCALA";
+pb(vb, Cb, ub, xb * Bb);
+return null;
+}, "PLANTA DO MODELO");
+});
+ia.forEach(function (qb) {
+lb(qb.id, function () {
+var rb = ma(mb, qb.az), sb = pa(qb.id, rb);
+if (!sb) { gb.avisos.push("Folha " + hb.titulo + ": a foto da " + qb.nome.toLowerCase() + " não saiu (o 3D do BIM não respondeu)."); return null; }
+var tb = Math.min(ja.mmIso, jb.w / 2 - 8, (jb.h / 2 - 16) * rb.razao);
+pb(qb.nome, "SEM ESCALA", sb, tb);
+return null;
+}, qb.nome);
+});
+return { escala: "SEM ESCALA" };
+}
+function ra(gb, hb) {
+var ib = hb || {}, jb;
+if (v(ib.jogo).toLowerCase() === "legal" && ib.legal && ib.legal.prefeitura) { var kb = b("LegalMun", "./legalmun.js"); if (kb) return kb.gerar(gb, hb); }
+if (v(ib.jogo).toLowerCase() === "bombeiro") { var lb = b("Pscip", "./pscip.js"); if (lb) return lb.gerar(gb, hb); }
+if (v(ib.jogo).toLowerCase() === "acessibilidade") { var mb = b("AcsFolhas", "./acsfolhas.js"); if (mb) return mb.gerar(gb, hb); }
+if (v(ib.jogo).toLowerCase() === "escadas") { var nb = b("EscFolhas", "./escfolhas.js"); if (nb) return nb.gerar(gb, hb); }
+fa = typeof ib.foto3d === "function" ? ib.foto3d : null; ga = {}; ha = {};
+if (k()) k().faltas = 0;
+var ob = ib.grafico && ib.vista && ib.vista.visual ? b("BimVisual", "./bimvisual.js") : null, pb = ib.vista && ib.vista.visual, qb = f(), rb = null, sb = !!(ob && pb && ob.existe(pb.id) && qb);
+if (sb) {
+ib.vista.guardar = function (ub, vb, wb) { var xb = oa(ub), yb; if (!xb) return null; yb = "f" + (Object.keys(ga).length + 1); ga[yb] = { jpeg: xb, pxW: vb, pxH: wb }; return yb; };
+rb = qb.ligarVisual({ planta: ob.comCotas(ob.ler(pb.id, "planta"), pb.cotas, 2.5), corte: ob.comCotas(ob.ler(pb.id, "corte"), pb.cotas, 2.5) });
+}
+var tb = e() ? e().ligarGrafico(!!ib.grafico) : false;
+try {
+jb = sa(gb, hb);
+if (jb.ok && K(I(hb)).conjuntos.executiva) jb = wa(jb, gb, hb);
+if (jb.ok && ib.grafico && k() && k().faltas) jb.avisos.push("Há campos dos quadros sem dado no modelo (material, rodapé, forro ou limite do município): saem com um traço na folha até serem preenchidos.");
+jb.imagensPorChave = ga; jb.jogo = I(hb).jogo; jb.cliente = v(ib.proprietario || ib.contratante);
+}
+finally { fa = null; ga = null; ha = null; if (e()) e().ligarGrafico(tb); if (sb) qb.ligarVisual(rb); }
+return jb;
+}
+function sa(gb, hb) {
+var ib = K(I(hb)), jb = hb || {}, kb = [], lb = c(), mb = g();
+if (!gb || !gb.estado) return { ok: false, folhas: [], avisos: ["Modelo vazio: não há o que apresentar."] };
+if (!lb || !lb.carimboRA || !d() || !e() || !mb || !h() || !i() || !j() || !k()) return { ok: false, folhas: [], avisos: ["Os motores das pranchas de arquitetura não carregaram (js/arq*.js, js/prancha.js, js/acopranchas.js)."] };
+var nb = mb.extrair(gb, { pavimentos: jb.pavimentos, fase: jb.fase });
+nb.avisos.forEach(function ($b) { kb.push($b); });
+if (!nb.paredes.length) return { ok: false, folhas: [], avisos: kb.concat(["O modelo não tem paredes na fase de agora: não há planta para gerar."]) };
+var ob = S(gb, nb, { pavimentos: jb.pavimentos, fase: jb.fase }, kb);
+var pb = {}; Object.keys(nb).forEach(function ($b) { pb[$b] = nb[$b]; });
+pb.ambientes = u(ob.depois.ambientes).concat(u(ob.antes.ambientes).filter(function ($b) { return $b.status === "demolido"; }));
+var qb = h().limitesDe(ib.limites && (ib.limites.ocupacaoMax != null || ib.limites.permeavelMin != null || ib.limites.aproveitamentoMax != null) ? ib.limites : (ib.municipio || {}));
+var rb = h().calcular(pb, { limites: qb, contornoLote: jb.contornoLote, areaTerreno: jb.areaTerreno, permeaveis: jb.permeaveis, fatores: ib.fatores, beiralNaProjecao: ib.beiralNaProjecao, frente: jb.frente });
+rb.avisos.forEach(function ($b) { kb.push($b); });
+if (ib.arranjo !== "serie" && s()) return Ra(gb, jb, ib, nb, ob, rb, kb);
+var sb = X(nb, ib, kb, true), tb = lb.geometria(sb.formato, "paisagem", "RA");
+var ub = e().estilo(jb.padrao);
+var vb = ib.prefixo, wb = ib.revisao, xb = v(jb.data).trim() || A();
+var yb = jb.empresa, zb = yb && typeof yb === "object" ? yb : null;
+var Ab = { E: ub, geo: tb, A: tb.area, dados: nb, antes: ob.antes, depois: ob.depois, estadoDepois: ob.estadoDepois, idx: rb, op: { rua: ib.rua, logo: jb.logo, estiloCorte: jb.estiloCorte, passeio: jb.passeio, ruaMeia: jb.ruaMeia, coresFachada: jb.coresFachada, situacao: jb.situacao, baldrame: jb.baldrame }, cfg: ib, vista: jb.vista || null, avisos: kb, avisosFolha: {},
+plano: { k: 1000 / sb.escala, escala: sb.escala, caixa: sb.caixa, semMuros: !!sb.semMuros }, escalaSit: Y(rb, tb), cortes: j().escolherCortes(nb, ob.depois, jb.cortes), prefixo: vb, rev: wb, empObj: zb, total: 0, formatoNome: sb.formato, numeroDe: function () { return "?"; } };
+var Bb = [], Cb = nb.pavimentos, Db = ib.conjuntos;
+function Eb($b, ac) {
+var bc = Cb.length > 1 && ac != null, cc = $b + (bc ? "-p" + (ac + 1) : "");
+Bb.push({ id: cc, tipo: $b, pav: ac, titulo: F[$b] + (bc ? " - " + v(Cb[ac].nome).toUpperCase() : "") });
+}
+D.forEach(function ($b) {
+if (!Db[$b]) return;
+if ($b === "existente" || $b === "demolir" || $b === "layout" || $b === "forro" || $b === "piso" || $b === "humanizada") { for (var ac = 0; ac < Cb.length; ac++) Eb($b, ac); }
+else Eb($b, null);
+});
+if (Db.esquadrias) for (var Fb = 0; Fb < Cb.length; Fb++) Eb("esquadrias", Fb);
+Bb = Bb.filter(function ($b) { if ($b.tipo === "renders" && !fa) { kb.push("Folha " + $b.titulo + ": não gerada — " + ka); return false; } return true; });
+Bb = Bb.filter(function ($b) { var ac = Ga({ dados: nb, depois: ob.depois }, $b); if (ac) kb.push("Folha " + $b.titulo + ": não gerada — " + ac); return !ac; });
+if (!Bb.length && !ib.interiores.ativo) return { ok: false, folhas: [], avisos: kb.concat(["Nenhuma folha marcada para gerar."]) };
+Bb.forEach(function ($b, ac) { $b.rotulo = z(ac + 1); $b.numero = vb + "-" + $b.rotulo; });
+Ab.total = Bb.length;
+Ab.numeroDe = function ($b) { for (var ac = 0; ac < Bb.length; ac++) if (Bb[ac].tipo === $b) return vb + "-" + Bb[ac].rotulo; return "(não gerada)"; };
+var Gb = [], Hb = null;
+if (ib.interiores && ib.interiores.ativo) {
+if (!l()) kb.push("O motor do caderno de interiores (js/arqinteriores.js) não carregou.");
+else {
+Hb = lb.geometria("A3", "paisagem", "RA"); Ab.depurar = jb.depurar;
+try { var Ib = l().montar(Ab, ib.interiores, Hb, ub); Gb = Ib.itens; Ib.avisos.forEach(function ($b) { kb.push($b); }); }
+catch ($b) { kb.push("Caderno de interiores: " + ($b && $b.message ? $b.message : String($b))); }
+}
+}
+Ab.intItens = Gb;
+var Jb = i(), Kb = j(), Lb = k(), Mb = {}, Nb = Bb.filter(function ($b) { return $b.tipo !== "quadros"; }).concat(Bb.filter(function ($b) { return $b.tipo === "quadros"; }));
+Nb.forEach(function ($b) {
+var ac = e().novo(ub, jb.depurar === false ? false : true), bc = {}, cc = Ab;
+cc.D = ac; cc.def = $b; cc.avisos = kb;
+var dc = kb.length;
+try {
+if ($b.tipo === "esquadrias") bc = Jb.planta(cc, { modo: "layout", pav: $b.pav, titulo: $b.titulo, cotas: true, cotasInt: false, completo: false, esquadrias: true });
+else if ($b.tipo === "situacao") bc = Sa(cc, $b);
+else if ($b.tipo === "existente") bc = Jb.planta(cc, { modo: "existente", pav: $b.pav, titulo: $b.titulo, cotas: true, cotasInt: Ab.cfg.cotasInternas, completo: false });
+else if ($b.tipo === "demolir") bc = Jb.planta(cc, { modo: "demolir", pav: $b.pav, titulo: $b.titulo, cotas: true, cotasInt: Ab.cfg.cotasInternas, completo: false });
+else if ($b.tipo === "layout") bc = Ta(cc, $b);
+else if ($b.tipo === "cobertura") bc = Jb.cobertura(cc);
+else if ($b.tipo === "forro") bc = Ua(cc, $b);
+else if ($b.tipo === "cortes") bc = Kb.cortes(cc);
+else if ($b.tipo === "fachadas") bc = Kb.fachadas(cc);
+else if ($b.tipo === "piso") bc = Jb.paginacao(cc);
+else if ($b.tipo === "quadros") bc = Va(cc, $b, Bb, Mb);
+else if ($b.tipo === "humanizada") bc = Jb.humanizada(cc);
+else if ($b.tipo === "renders") bc = qa(cc, $b);
+} catch (ec) {
+kb.push("Folha " + $b.numero + " (" + $b.titulo + "): " + (ec && ec.message ? ec.message : String(ec)));
+ac.texto(cc.A.x + 10, cc.A.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", ub.T.titulo, { cor: C });
+}
+Ab.avisosFolha[$b.id] = kb.slice(dc).filter(function (ec) { return ec.indexOf($b.numero) === 0 || /^ARQ-\d\d|^Folha|^ARQ-/.test(ec) || ec.indexOf("Humanizada") === 0; });
+Mb[$b.id] = { D: ac, escala: (bc && bc.escala) || "INDICADA", res: bc };
+});
+var Ob = zb ? "" : v(yb), Pb = wb.replace(/^R/i, "") || "00";
+var Qb = lb.normalizar({ id: "arqpranchas", nome: L[ib.jogo] || L.executivo, formato: sb.formato, orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: Ob, responsavel: v(jb.responsavel), registro: v(jb.registro), titulo: v(jb.tituloProfissional), obra: v(jb.obra), proprietario: v(jb.proprietario),
+contratante: v(jb.contratante), local: v(jb.local), codigo: vb, data: xb, revisoes: [[Pb, ib.descricaoRevisao, xb]] },
+folhas: Bb.map(function ($b, ac) { return { id: $b.id, n: ac + 1, conteudo: $b.titulo, escala: Mb[$b.id].escala, numero: vb + " " + wb }; }) });
+var Rb = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, porFolha: [] };
+var Sb = tb.area, Tb = [Sb.x - 1, Sb.y - 1, Sb.x + Sb.w + 1, Sb.y + Sb.h + 1];
+var Ub = Bb.map(function ($b, ac) {
+var bc = Mb[$b.id], cc = e().conferir(bc.D, Tb);
+Rb.textoTexto += cc.textoTexto.length; Rb.textoLinha += cc.textoLinha.length; Rb.foraJanela += cc.foraJanela.length; Rb.total += cc.total;
+Rb.porFolha.push({ numero: $b.numero, textoTexto: cc.textoTexto, textoLinha: cc.textoLinha, foraJanela: cc.foraJanela });
+var dc = ea(Ab, $b, bc.D, bc.res, Qb, Qb.folhas[ac], $b.rotulo, tb, ub);
+var ec = { id: $b.id, tipo: $b.tipo, rotulo: $b.rotulo, numero: $b.numero, titulo: $b.titulo, formato: sb.formato, escala: bc.escala, svg: dc };
+if (jb.depurar) ec.caixasTexto = bc.D.caixas;
+return ec;
+});
+if (Gb.length) {
+var Vb = ib.interiores.prefixo, Wb = {}; Object.keys(Ab).forEach(function ($b) { Wb[$b] = Ab[$b]; }); Wb.geo = Hb; Wb.A = Hb.area; Wb.prefixo = Vb; Wb.total = Gb.length; Wb.avisosFolha = {};
+var Xb = lb.normalizar({ id: "arqinteriores", nome: "Arquitetura - caderno de interiores", formato: "A3", orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: Ob, responsavel: v(jb.responsavel), registro: v(jb.registro), titulo: v(jb.tituloProfissional), obra: v(jb.obra), proprietario: v(jb.proprietario),
+contratante: v(jb.contratante), local: v(jb.local), codigo: Vb, data: xb, revisoes: [[Pb, ib.descricaoRevisao, xb]] },
+folhas: Gb.map(function ($b, ac) { return { id: $b.def.id, n: ac + 1, conteudo: $b.def.titulo, escala: $b.escala, numero: Vb + " " + wb }; }) });
+var Yb = Hb.area, Zb = [Yb.x - 1, Yb.y - 1, Yb.x + Yb.w + 1, Yb.y + Yb.h + 1];
+Gb.forEach(function ($b, ac) {
+var bc = e().conferir($b.D, Zb);
+Rb.textoTexto += bc.textoTexto.length; Rb.textoLinha += bc.textoLinha.length; Rb.foraJanela += bc.foraJanela.length; Rb.total += bc.total;
+Rb.porFolha.push({ numero: $b.def.numero, textoTexto: bc.textoTexto, textoLinha: bc.textoLinha, foraJanela: bc.foraJanela, detalhe: bc.detalhe || [] });
+Wb.avisosFolha[$b.def.id] = kb.filter(function (ec) { return ec.indexOf($b.def.numero) === 0; });
+var cc = ea(Wb, $b.def, $b.D, $b.res, Xb, Xb.folhas[ac], $b.def.rotulo, Hb, ub);
+var dc = { id: $b.def.id, tipo: $b.def.tipo, rotulo: $b.def.rotulo, numero: $b.def.numero, titulo: $b.def.titulo, formato: "A3", escala: $b.escala, svg: cc, ambienteId: $b.def.ambienteId, carimboFolha: $b.def.carimboFolha };
+if (jb.depurar) dc.caixasTexto = $b.D.caixas;
+Ub.push(dc);
+});
+}
+Ub.forEach(function ($b) { if (/NaN|undefined/.test($b.svg)) kb.push("Folha " + $b.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+var _b = Ub.map(function ($b) { return { numero: $b.numero, titulo: $b.titulo, formato: $b.formato, escala: $b.escala }; });
+return { ok: true, folhas: Ub, formato: sb.formato, escalaPlanta: sb.escala, indices: rb, lista: _b, avisos: kb, verificacao: Rb, prefixo: vb, revisao: wb };
+}
+function ta(gb, hb, ib) {
+var jb = hb || {}, kb = K(I(hb)), lb = c(), mb = t(), nb = [];
+if (!mb || !lb) return { ok: false, folhas: [], avisos: ["O motor da folha executiva (js/arqexecutiva.js) não carregou."] };
+var ob = ib || {}, pb = kb.prefixo, qb = ob.numero || (pb + "-01"), rb = qb.replace(/^.*-/, ""), sb = v(jb.data).trim() || A(), tb = kb.revisao, ub = tb.replace(/^R/i, "") || "00";
+var vb = jb.empresa, wb = vb && typeof vb === "object" ? vb : null, xb = wb ? "" : v(vb), yb = ob.total || 1;
+var zb = kb.formato === "AUTO" ? ["A1", "A0"] : [kb.formato], Ab = null, Bb = [];
+for (var Cb = 0; Cb < zb.length && !Ab; Cb++) {
+var Db = lb.geometria(zb[Cb], "paisagem", "RA"), Eb = zb[Cb];
+var Fb = za(gb, hb, Db, function (Nb, Ob) {
+var Pb = mb.montar(Nb, Ob, Db, { numeroFolha: qb });
+if (!Pb.ok) return { ok: false, motivo: Pb.motivo };
+var Qb = { id: "executiva", tipo: "executiva", titulo: F.executiva, numero: qb, rotulo: rb, carimboFolha: rb + "/" + z(yb) };
+Nb.total = yb; Nb.prefixo = pb; Nb.formatoNome = Eb;
+Pb.avisos.forEach(function (Ub) { Nb.avisos.push(Ub); });
+Nb.avisosFolha[Qb.id] = Pb.avisos.slice();
+var Rb = "1:" + Pb.escCorte + (Pb.detalhe ? " / 1:25" : "");
+var Sb = lb.normalizar({ id: "arqexecutiva", nome: L[kb.jogo] || L.executivo, formato: Eb, orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: xb, responsavel: v(jb.responsavel), registro: v(jb.registro), titulo: v(jb.tituloProfissional), obra: v(jb.obra), proprietario: v(jb.proprietario),
+contratante: v(jb.contratante), local: v(jb.local), codigo: pb, data: sb, revisoes: [[ub, kb.descricaoRevisao, sb]] },
+folhas: [{ id: Qb.id, n: 1, conteudo: Qb.titulo, escala: Rb, numero: pb + " " + tb }] });
+var Tb = ea(Nb, Qb, Pb.D, {}, Sb, Sb.folhas[0], rb, Db, Nb.E);
+return { ok: true, m: Pb, svg: Tb, def: Qb, escala: Rb, idx: Nb.idx };
+});
+if (Fb.ok && Fb.svg) Ab = { o: Fb, fmt: Eb }; else Bb.push(Eb + ": " + v(Fb.motivo || (Fb.avisos && Fb.avisos[0]) || "não coube"));
+}
+if (!Ab) return { ok: false, folhas: [], avisos: nb.concat(["Folha executiva de cortes: não gerada — " + Bb.join(" | ")]) };
+var Gb = Ab.o, Hb = Gb.m, Ib = lb.geometria(Ab.fmt, "paisagem", "RA").area, Jb = { id: "executiva", tipo: "executiva", rotulo: rb, numero: qb, titulo: F.executiva, formato: Ab.fmt, escala: Gb.escala, svg: Gb.svg, blocos: Object.keys(Hb.escalas).concat(Hb.colocados.map(function (Nb) { return Nb.id; })).filter(function (Nb, Ob, Pb) { return Pb.indexOf(Nb) === Ob; }) };
+if (jb.depurar) Jb.caixasTexto = Hb.D.caixas;
+var Kb = Hb.conferencia, Lb = Hb.blocos, Mb = { total: Kb.total + Lb.total, textoTexto: Kb.textoTexto.length, textoLinha: Kb.textoLinha.length, foraJanela: Kb.foraJanela.length, blocosSobrepostos: Lb.sobrepostos.length, blocosCortados: Lb.cortados.length, blocosPerto: Lb.pertoDemais.length,
+porFolha: [{ numero: qb, textoTexto: Kb.textoTexto, textoLinha: Kb.textoLinha, foraJanela: Kb.foraJanela, detalhe: Kb.detalhe || [], blocos: Lb }] };
+void Ib;
+return { ok: true, folhas: [Jb], formato: Ab.fmt, indices: Gb.idx, lista: [{ numero: qb, titulo: Jb.titulo, formato: Ab.fmt, escala: Gb.escala }], avisos: Gb.avisos || [], verificacao: Mb, prefixo: pb, revisao: tb,
+executiva: { fatos: Hb.fatos, quantitativos: Hb.quantitativos, chamadas: Hb.chamadas, chamadasDetalhe: Hb.chamadasDetalhe, leaders: Hb.leaders, leadersDetalhe: Hb.leadersDetalhe, ocupacao: Hb.ocupacao, moveisVista: Hb.moveisVista, aberturas: Hb.aberturas, tagsPos: Hb.tagsPos, desenho: Hb.D, colocados: Hb.colocados.map(function (Nb) { return { id: Nb.id, x: Nb.x, y: Nb.y, w: Nb.w, h: Nb.h }; }), tags: Hb.tags, detalhe: Hb.detalhe, pend3d: Hb.pend3d, escCorte: Hb.escCorte, escalas: Hb.escalas, cortes: Hb.cortes.map(function (Nb) { return { letra: Nb.letra, eixo: Nb.eixo, coord: Nb.coord }; }), tabelas: Hb.tabelasIds } };
+}
+function ua(gb) { return v(gb).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function va(gb, hb) {
+var ib = new RegExp("^" + ua(hb) + "-(\\d+)$"), jb = 0;
+u(gb).forEach(function (kb) { var lb = ib.exec(v(kb && kb.numero)); if (lb) jb = Math.max(jb, +lb[1]); });
+return jb + 1;
+}
+function wa(gb, hb, ib) {
+var jb = gb.prefixo, kb = va(gb.folhas, jb), lb = ta(hb, ib, { numero: jb + "-" + z(kb), total: kb });
+(lb.avisos || []).forEach(function (mb) { gb.avisos.push(mb); });
+if (!lb.ok) return gb;
+lb.folhas.forEach(function (mb) { gb.folhas.push(mb); });
+lb.lista.forEach(function (mb) { gb.lista.push(mb); });
+gb.verificacao.total += lb.verificacao.total; gb.verificacao.textoTexto += lb.verificacao.textoTexto; gb.verificacao.textoLinha += lb.verificacao.textoLinha; gb.verificacao.foraJanela += lb.verificacao.foraJanela;
+["blocosSobrepostos", "blocosCortados", "blocosPerto"].forEach(function (mb) { if (gb.verificacao[mb] != null) gb.verificacao[mb] += lb.verificacao[mb]; });
+lb.verificacao.porFolha.forEach(function (mb) { gb.verificacao.porFolha.push(mb); });
+gb.executiva = lb.executiva;
+return gb;
+}
+function xa(gb, hb, ib) {
+var jb = hb || {}, kb, lb = ib || (jb.numeroFolha ? { numero: v(jb.numeroFolha) } : null);
+fa = typeof jb.foto3d === "function" ? jb.foto3d : null; ga = {}; ha = {};
+try {
+if (!gb || !gb.estado) return { ok: false, folhas: [], avisos: ["Modelo vazio: não há o que apresentar."] };
+kb = ta(gb, hb, lb); kb.imagensPorChave = ga; kb.jogo = I(hb).jogo; kb.cliente = v(jb.proprietario || jb.contratante);
+} finally { fa = null; ga = null; ha = null; }
+return kb;
+}
+var ya = [50, 75, 100, 125, 150, 200, 250, 300];
+function za(gb, hb, ib, jb) {
+var kb = hb || {}, lb = I(hb), mb = [], nb = g(), ob = c(), pb, qb = ga !== null;
+if (!qb) { fa = typeof kb.foto3d === "function" ? kb.foto3d : null; ga = {}; ha = {}; }
+try {
+if (!gb || !gb.estado) return { ok: false, avisos: ["Modelo vazio: não há o que apresentar."] };
+if (!ob || !d() || !e() || !nb || !h() || !i() || !j() || !k()) return { ok: false, avisos: ["Os motores das pranchas de arquitetura não carregaram (js/arq*.js)."] };
+var rb = nb.extrair(gb, { pavimentos: kb.pavimentos, fase: kb.fase });
+rb.avisos.forEach(function (Fb) { mb.push(Fb); });
+if (!rb.paredes.length) return { ok: false, avisos: mb.concat(["O modelo não tem paredes na fase de agora: não há planta para gerar."]) };
+var sb = S(gb, rb, { pavimentos: kb.pavimentos, fase: kb.fase }, mb);
+var tb = {}; Object.keys(rb).forEach(function (Fb) { tb[Fb] = rb[Fb]; });
+tb.ambientes = u(sb.depois.ambientes).concat(u(sb.antes.ambientes).filter(function (Fb) { return Fb.status === "demolido"; }));
+var ub = h().limitesDe(lb.limites && (lb.limites.ocupacaoMax != null || lb.limites.permeavelMin != null || lb.limites.aproveitamentoMax != null) ? lb.limites : (lb.municipio || {}));
+var vb = h().calcular(tb, { limites: ub, contornoLote: kb.contornoLote, areaTerreno: kb.areaTerreno, permeaveis: kb.permeaveis, fatores: lb.fatores, beiralNaProjecao: lb.beiralNaProjecao, frente: kb.frente });
+vb.avisos.forEach(function (Fb) { mb.push(Fb); });
+var wb = U(rb), xb = null;
+for (var yb = 0; yb < ya.length && !xb; yb++) if (V({ area: ib.area }, wb, ya[yb])) xb = ya[yb];
+if (!xb) { xb = ya[ya.length - 1]; mb.push("A planta não cabe na página do caderno nem em 1:" + xb + ": confira o contorno do modelo."); }
+var zb = e().estilo(kb.padrao), Ab = kb.empresa, Bb = Ab && typeof Ab === "object" ? Ab : null, Cb = {};
+var Db = { E: zb, geo: ib, A: ib.area, dados: rb, antes: sb.antes, depois: sb.depois, estadoDepois: sb.estadoDepois, idx: vb, op: { rua: lb.rua, logo: kb.logo, estiloCorte: kb.estiloCorte, passeio: kb.passeio, ruaMeia: kb.ruaMeia, coresFachada: kb.coresFachada, situacao: kb.situacao, baldrame: kb.baldrame }, cfg: lb, vista: f() && f().grafico ? kb.vista || null : null, avisos: mb, avisosFolha: {},
+plano: { k: 1000 / xb, escala: xb, caixa: wb }, escalaSit: Y(vb, ib), cortes: j().escolherCortes(rb, sb.depois, kb.cortes), prefixo: "CAD", rev: lb.revisao, empObj: Bb, total: 0, formatoNome: "A3",
+numeroDe: function (Fb) { return Cb[Fb] || "(não gerada)"; }, depurar: kb.depurar };
+var Eb = { numMap: Cb, desenharDef: function (Fb) { return Ea(Db, Fb, []); }, desenharSituacao: Sa, desenharRenders: qa, blocosNotas: ba, aviso: C, hoje: A, MOTIVO_SEM_FOTO: ka, caixaModelo: la, fotoDe: pa, argsIso: ma, argsPlanta: na, VISTAS_ISO: ia, K_FOTO: ja, temFoto: !!fa };
+pb = jb(Db, Eb) || {};
+pb.imagensPorChave = ga; pb.avisos = mb; pb.ok = pb.ok !== false;
+return pb;
+} finally { if (!qb) { fa = null; ga = null; ha = null; } }
+}
+var Aa = { situacao: "situacao", existente: "reforma", demolir: "reforma", layout: "projeto", cortes: "projeto", fachadas: "projeto", cobertura: "complementar", forro: "complementar", piso: "complementar", quadros: "quadros", humanizada: "humanizada", esquadrias: "projeto", renders: "renders" };
+var Ba = { "01": "situacao", "05": "cobertura", "06": "forro", "07": "cortes", "08": "fachadas", "09": "piso" };
+var Ca = 30;
+function Da(gb, hb) {
+var ib = [], jb = gb.conjuntos;
+function kb(mb, nb) {
+var ob = hb.length > 1 && nb != null, pb = mb + (ob ? "-p" + (nb + 1) : "");
+ib.push({ id: pb, tipo: mb, pav: nb, titulo: F[mb] + (ob ? " - " + v(hb[nb].nome).toUpperCase() : "") });
+}
+D.forEach(function (mb) {
+if (!jb[mb]) return;
+if (mb === "existente" || mb === "demolir" || mb === "layout" || mb === "forro" || mb === "piso" || mb === "humanizada") { for (var nb = 0; nb < hb.length; nb++) kb(mb, nb); }
+else kb(mb, null);
+});
+if (jb.esquadrias) for (var lb = 0; lb < hb.length; lb++) kb("esquadrias", lb);
+return ib;
+}
+function Ea(gb, hb, ib) {
+var jb = i(), kb = j(), lb = gb;
+if (hb.tipo === "situacao") return Sa(lb, hb);
+if (hb.tipo === "existente") return jb.planta(lb, { modo: "existente", pav: hb.pav, titulo: hb.titulo, cotas: true, cotasInt: lb.cfg.cotasInternas, completo: false });
+if (hb.tipo === "demolir") return jb.planta(lb, { modo: "demolir", pav: hb.pav, titulo: hb.titulo, cotas: true, cotasInt: lb.cfg.cotasInternas, completo: false });
+if (hb.tipo === "layout") return Ta(lb, hb);
+if (hb.tipo === "esquadrias") return jb.planta(lb, { modo: "layout", pav: hb.pav, titulo: hb.titulo, cotas: true, cotasInt: false, completo: false, esquadrias: true });
+if (hb.tipo === "cobertura") return jb.cobertura(lb);
+if (hb.tipo === "forro") return Ua(lb, hb);
+if (hb.tipo === "cortes") return kb.cortes(lb);
+if (hb.tipo === "fachadas") return kb.fachadas(lb);
+if (hb.tipo === "piso") return jb.paginacao(lb);
+if (hb.tipo === "quadros") return Va(lb, hb, ib, {});
+if (hb.tipo === "humanizada") return jb.humanizada(lb);
+if (hb.tipo === "renders") return qa(lb, hb);
+return {};
+}
+var Fa = { s: 0, sg: 0, tb: 0, cx: 0 };
+function Ga(gb, hb) {
+if (hb.tipo === "renders") return fa ? "" : ka;
+if (hb.pav != null && /^(layout|forro|piso|humanizada|esquadrias)$/.test(hb.tipo)) {
+var ib = gb.dados, jb = function (qb) { return qb.pav === hb.pav; }, kb = u(gb.depois && gb.depois.ambientes).filter(jb);
+var lb = u(ib.paredes).some(function (qb) { return !qb.muro && jb(qb) && qb.status !== "demolido"; });
+if (!lb) return "o pavimento não tem parede nesta fase.";
+if (hb.tipo === "forro" && !(u(gb.depois && gb.depois.forros).some(function (qb) { return qb.status !== "demolido" && (qb.pav == null ? hb.pav === 0 : qb.pav === hb.pav); }) || kb.length)) return "o pavimento não tem ambiente nem forro.";
+if ((hb.tipo === "piso" || hb.tipo === "humanizada") && !kb.length) return "o pavimento não tem ambiente delimitado.";
+}
+if (hb.tipo !== "existente" && hb.tipo !== "demolir") return "";
+var mb = gb.dados, nb = function (qb) { return hb.pav == null || qb.pav === hb.pav; };
+var ob = u(mb.paredes).filter(function (qb) { return !qb.muro && nb(qb); }).concat(u(mb.pilares).filter(nb)).concat(u(mb.lajes).filter(nb));
+function pb(qb) { return ob.some(function (rb) { return rb.status === qb; }); }
+if (hb.tipo === "existente") return pb("existente") || pb("demolido") ? "" : "o modelo não tem nada existente (obra nova).";
+return pb("demolido") || (pb("existente") && pb("novo")) ? "" : (pb("existente") ? "o modelo só tem elementos existentes: não há demolição nem construção nova (a planta existente já mostra o levantamento)." : "o modelo não tem demolição nem reforma (tudo é a construir).");
+}
+function Ha(gb, hb, ib, jb) {
+var kb = s(), lb = gb.novoC(hb, ib, jb), mb = gb.defs.map(function (pb) { var qb = {}; Object.keys(pb).forEach(function (rb) { qb[rb] = pb[rb]; }); return qb; }), nb = [];
+var ob = mb.filter(function (pb) { return pb.tipo !== "quadros"; }).concat(mb.filter(function (pb) { return pb.tipo === "quadros"; }));
+ob.forEach(function (pb) {
+var qb = Ga(lb, pb);
+if (qb) { jb.push("Folha " + pb.titulo + ": não gerada — " + qb); pb.vazio = true; return; }
+var rb = e().novo(gb.E, true), sb = {}, tb = [], ub = jb.length;
+lb.D = rb; lb.def = pb;
+lb.bloco = function (yb, zb, Ab) { var Bb = kb.capturar(rb, zb); Bb.sub = yb; Bb.tituloBloco = Ab || pb.titulo; tb.push(Bb); return Bb.res; };
+try { sb = Ea(lb, pb, gb.defs) || {}; }
+catch (yb) { jb.push("Folha " + pb.titulo + ": " + (yb && yb.message ? yb.message : String(yb))); rb.texto(lb.A.x + 10, lb.A.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", gb.E.T.titulo, { cor: C }); }
+lb.bloco = null;
+var vb = tb.slice();
+if (tb.length) { var wb = kb.resto(rb, tb.map(function (yb) { return yb.faixa; })); if (wb.box) { wb.sub = "resto"; wb.tituloBloco = pb.titulo; vb.push(wb); } }
+else { var xb = kb.recorte(rb, Fa, kb.marca(rb)); xb.sub = ""; xb.tituloBloco = pb.titulo; vb.push(xb); }
+pb.avisos = jb.slice(ub).filter(function (yb) { return /^ARQ-\d\d|^Folha|^ARQ-|^Humanizada/.test(yb); });
+pb.idx = ob.indexOf(pb);
+vb.forEach(function (yb, zb) {
+if (!yb.box) return;
+var Ab = /^(quadro|esquadrias|acabamentos|lista)/.test(yb.sub || "");
+nb.push({ id: pb.id + (yb.sub ? ":" + yb.sub : ""), defId: pb.id, tipo: pb.tipo, titulo: pb.titulo, tituloBloco: yb.tituloBloco, escala: Ab ? "SEM ESCALA" : v(sb && sb.escala) || "INDICADA", grupo: Aa[pb.tipo] || pb.id,
+ordem: gb.defs.map(function (Bb) { return Bb.id; }).indexOf(pb.id) * 10 + zb, w: yb.box[2] - yb.box[0], h: yb.box[3] - yb.box[1], bloco: yb, fixo: gb.fixos[pb.id + (yb.sub ? ":" + yb.sub : "")] || null });
+});
+});
+return { c: lb, blocos: nb, defs: mb };
+}
+function Ia(gb, hb, ib) {
+var jb = s(), kb = k(), lb = hb.A, mb = [], nb = Math.max(1, Math.ceil(ib.length / Ca)), ob = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6.4, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.4 }];
+for (var pb = 0; pb < nb; pb++) {
+var qb = e().novo(gb.E, true), rb = ib.slice(pb * Ca, (pb + 1) * Ca), sb = jb.capturar(qb, function () { return kb.tabela(qb, lb.x + 4, lb.y + 2, Math.min(lb.w - 8, 330), "LISTA DE FOLHAS" + (nb > 1 ? " (" + (pb + 1) + "/" + nb + ")" : ""), ob, rb); });
+if (!sb.box) continue;
+mb.push({ id: "quadros:lista-" + (pb + 1), defId: "lista", tipo: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", escala: "SEM ESCALA", grupo: "quadros", ordem: 9999 + pb, w: sb.box[2] - sb.box[0], h: sb.box[3] - sb.box[1], bloco: sb, fixo: gb.fixos["quadros:lista-" + (pb + 1)] || null });
+}
+return mb;
+}
+function Ja(gb) {
+var hb = [], ib = true;
+gb.forEach(function (jb) { var kb = v(jb.escala); if (kb && kb !== "SEM ESCALA" && hb.indexOf(kb) < 0) { hb.push(kb); ib = false; } });
+return ib ? "SEM ESCALA" : hb.join(" / ");
+}
+function Ka(gb) {
+var hb = [], ib = {};
+gb.forEach(function (jb) { var kb = jb.lastIndexOf(" - "), lb = kb > 0 ? jb.slice(0, kb) : jb, mb = kb > 0 ? jb.slice(kb + 3) : ""; if (!ib[lb]) { ib[lb] = []; hb.push(lb); } if (mb) ib[lb].push(mb); });
+return hb.map(function (jb) { var kb = ib[jb]; return !kb.length ? jb : jb + " - " + (kb.length > 1 ? kb.slice(0, -1).join(", ") + " E " + kb[kb.length - 1] : kb[0]); });
+}
+function La(gb, hb) {
+var ib = [], jb = {};
+hb.forEach(function (nb) { (jb[nb.defId] = jb[nb.defId] || []).push(nb.id); });
+var kb = {}, lb = gb.slice().sort(function (nb, ob) { return nb.ordem - ob.ordem; });
+lb.forEach(function (nb) {
+var ob = jb[nb.defId] || [], pb = ob.every(function (rb) { return lb.some(function (sb) { return sb.id === rb; }); });
+var qb = pb ? nb.titulo : nb.tituloBloco;
+if (qb && !kb[qb]) { kb[qb] = 1; ib.push(qb); }
+});
+if (e().S.grafico) ib = Ka(ib);
+var mb = ib.join(" / ");
+while (mb.length > 96 && ib.length > 2) { ib.pop(); mb = ib.join(" / ") + " E OUTROS"; }
+return mb;
+}
+var Ma = { situacao: "implantacao", cobertura: "implantacao", existente: "reforma", demolir: "reforma", layout: "layout", esquadrias: "esquadrias", forro: "forro", piso: "piso", cortes: "cortes", fachadas: "fachadas", quadros: "quadros", lista: "quadros", humanizada: "humanizada", renders: "renders" };
+var Na = ["implantacao", "reforma", "layout", "cortes", "fachadas", "esquadrias", "piso", "forro", "quadros", "humanizada", "renders"];
+function Oa(gb, hb, ib) {
+var jb = [], kb = {}, lb = null;
+hb.slice().sort(function (pb, qb) { return pb.ordem - qb.ordem; }).forEach(function (pb) { var qb = Ma[pb.tipo] || pb.tipo; if (!kb[qb]) { kb[qb] = { t: qb, b: [] }; jb.push(kb[qb]); } kb[qb].b.push(pb); });
+function mb(pb) { return gb.empacotar(pb.map(function (qb) { return { id: qb.id, w: qb.w, h: qb.h, grupo: qb.grupo, ordem: qb.ordem }; }), ib); }
+function nb(pb) { var qb = Na.indexOf(pb); return qb < 0 ? 99 : qb; }
+jb.sort(function (pb, qb) { return nb(pb.t) - nb(qb.t); });
+var ob = 0; jb.forEach(function (pb) { pb.b.forEach(function (qb) { qb.ordem = ++ob; }); });
+jb.forEach(function (pb) {
+if (lb && pb.t !== "renders") { var qb = lb.b.concat(pb.b), rb = mb(qb); if (rb.folhas.length === 1 && !rb.naoCabe.length) { lb.b = qb; pb.b.forEach(function (sb) { sb.tema = lb.t; }); return; } }
+lb = pb; pb.b.forEach(function (sb) { sb.tema = pb.t; });
+});
+return hb;
+}
+function Pa(gb, hb, ib, jb) {
+var kb = u(hb).filter(function (pb) { return pb.tipo === "renders"; }), lb = u(hb).filter(function (pb) { return pb.tipo !== "renders"; });
+if (!kb.length || !lb.length) return gb.empacotar(hb, ib, jb);
+var mb = gb.empacotar(lb, ib, jb), nb = gb.empacotar(kb, ib, jb), ob = mb.folhas.concat(nb.folhas);
+return { folhas: ob, naoCabe: mb.naoCabe.concat(nb.naoCabe), avisos: mb.avisos.concat(nb.avisos), area: mb.area || nb.area, ocupacaoMedia: ob.length ? ob.reduce(function (pb, qb) { return pb + qb.ocupacao; }, 0) / ob.length : 0 };
+}
+function Qa(gb, hb, ib, jb, kb, lb) {
+var mb = gb.A, nb = hb.E.T, ob = k(), pb = mb.x + 6, qb = mb.y + 14, rb = mb.w - 12;
+function sb(Db, Eb) {
+hb.texto(pb, qb, Db, nb.tabelaCab, { peso: 0.2 });
+var Fb = v(Eb).trim();
+hb.texto(pb + 42, qb, Fb || "informe", nb.tabela * 1.15, Fb ? {} : { cor: C });
+qb += nb.tabela * 2.1;
+}
+hb.texto(pb, qb + 6, "PROJETO EXECUTIVO DE ARQUITETURA", nb.titulo * 2.2, { peso: 0.5 }); qb += 20;
+hb.texto(pb, qb, v(jb.descricaoRevisao).toUpperCase() + " - REVISÃO " + jb.revisao, nb.tabela * 1.2, {}); qb += 12;
+hb.linha(pb, qb - 6, pb + Math.min(rb, 330), qb - 6, "ARQ-HACHURA"); qb += 4;
+var tb = ib.empresa && typeof ib.empresa === "object" ? ib.empresa : null;
+sb("OBRA", ib.obra); sb("PROPRIETÁRIO", ib.proprietario); sb("LOCAL", ib.local);
+sb("EMPRESA", tb ? tb.nome : ib.empresa); sb("RESPONSÁVEL TÉCNICO", [v(ib.responsavel), v(ib.registro)].join(" ").trim()); sb("DATA", lb);
+qb += 6;
+var ub = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6.4, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.4 }], vb = Math.max(1, Math.ceil(kb.length / Ca)), wb = Math.min(330, (rb - (vb - 1) * 6) / vb), xb = pb, yb = qb, zb = 0;
+for (var Ab = 0; Ab < vb; Ab++) {
+var Bb = kb.slice(Ab * Ca, (Ab + 1) * Ca);
+var Cb = ob.tabela(hb, xb, yb, wb, "ÍNDICE DE FOLHAS" + (vb > 1 ? " (" + (Ab + 1) + "/" + vb + ")" : ""), ub, Bb);
+zb = Math.max(zb, Cb.h); xb += wb + 6;
+}
+return { escala: "SEM ESCALA", altura: yb + zb - mb.y, colunas: vb };
+}
+function Ra(gb, hb, ib, jb, kb, lb, mb) {
+var nb = c(), ob = s(), pb = e().estilo(hb.padrao), qb = ib.prefixo, rb = ib.revisao, sb = v(hb.data).trim() || A(), tb = hb.empresa, ub = tb && typeof tb === "object" ? tb : null, vb = ub ? "" : v(tb), wb = rb.replace(/^R/i, "") || "00";
+var xb = Da(ib, jb.pavimentos);
+if (!xb.length && !ib.interiores.ativo) return { ok: false, folhas: [], avisos: mb.concat(["Nenhuma folha marcada para gerar."]) };
+var yb = ib.fixos || {}, zb = {}, Ab = ib.formatosFolha || {};
+var Bb = { areas: {} };
+Object.keys(Ab).forEach(function (Vc) { var Wc = nb.geometria(Ab[Vc], "paisagem", "RA"); Bb.areas[Vc] = { w: Wc.area.w, h: Wc.area.h }; });
+var Cb = { E: pb, defs: xb, fixos: yb };
+Cb.novoC = function (Vc, Wc, Xc) {
+var Yc = nb.geometria(Vc, "paisagem", "RA");
+return { E: pb, geo: Yc, A: Yc.area, dados: jb, antes: kb.antes, depois: kb.depois, estadoDepois: kb.estadoDepois, idx: lb, op: { rua: ib.rua, logo: hb.logo, estiloCorte: hb.estiloCorte, passeio: hb.passeio, ruaMeia: hb.ruaMeia, coresFachada: hb.coresFachada, situacao: hb.situacao, baldrame: hb.baldrame }, cfg: ib, vista: hb.vista || null, avisos: Xc, avisosFolha: {},
+plano: { k: 1000 / Wc.escala, escala: Wc.escala, caixa: Wc.caixa }, escalaSit: Y(lb, Yc), cortes: j().escolherCortes(jb, kb.depois, hb.cortes), prefixo: qb, rev: rb, empObj: ub, total: 0, formatoNome: Vc,
+numeroDe: function (Zc) { return zb[Zc] || "(não gerada)"; }, emBlocos: true, depurar: hb.depurar,
+temTipo: function (Zc) { return xb.some(function (_c) { return _c.tipo === Zc; }); } };
+};
+var Db = [];
+var Eb = [], Fb = [], Gb = null, Hb = ib.interiores.formato === "AUTO" ? "A3" : (ib.interiores.formato || "A3");
+if (ib.interiores && ib.interiores.ativo) {
+var Ib = l();
+if (!Ib || !Ib.montarBlocos) mb.push("O motor do caderno de interiores (js/arqinteriores.js) não carregou.");
+else {
+var Jb = ib.interiores.formato === "AUTO" ? ["A3", "A2"] : [Hb], Kb = null;
+Jb.forEach(function (Vc) {
+var Wc = nb.geometria(Vc, "paisagem", "RA"), Xc = [], Yc = Cb.novoC(Vc, { escala: 50, caixa: jb.caixa }, Xc), Zc = null;
+try { Zc = Ib.montarBlocos(Yc, ib.interiores, Wc, pb, { fixos: yb }); } catch (bd) { mb.push("Caderno de interiores: " + (bd && bd.message ? bd.message : String(bd))); return; }
+var _c = Wc.area, $c = Zc.itens.length ? Zc.itens.reduce(function (bd, cd) { var dd = 0; cd.blocos.forEach(function (ed) { dd += ed.w * ed.h; }); return bd + dd / (_c.w * _c.h); }, 0) / Zc.itens.length : 0;
+var ad = { fm: Vc, g: Wc, ri: Zc, n: Zc.itens.length, med: $c, ok: $c >= 0.30 };
+if (!Kb || (ad.ok && !Kb.ok) || (ad.ok === Kb.ok && (ad.n < Kb.n || (ad.n === Kb.n && ad.med > Kb.med)))) Kb = ad;
+Db.push({ formato: Vc, folhas: ad.n, ocupacaoMedia: $c });
+});
+if (Kb) { Hb = Kb.fm; Gb = Kb.g; Eb = Kb.ri.itens; Fb = Kb.ri.blocos; Kb.ri.avisos.forEach(function (Vc) { mb.push(Vc); }); }
+}
+}
+var Lb = Eb.map(function (Vc) { return [Vc.def.numero, Vc.def.titulo, Hb, Vc.escala]; });
+var Mb = [], Nb = {}, Ob = null, Pb = null;
+if (xb.length) {
+var Qb = ib.formato === "AUTO", Rb = Qb ? ["A3", "A2", "A1", "A0"] : [ib.formato];
+if (Qb && ib.arranjoFormato && (Object.keys(Ab).length || Object.keys(yb).some(function (Vc) { return !/^int:/.test(Vc); }))) Rb = [ib.arranjoFormato];
+var Sb = null;
+var Tb = function (Vc) { Vc.forEach(function (Wc) {
+var Xc = [], Yc = X(jb, { formato: Wc, escala: ib.escala }, Xc), Zc = !Yc.estourou && (!Qb || Yc.escala <= 100);
+if (Qb && !Zc && Rb.length > 1 && Wc !== Rb[Rb.length - 1]) { Mb.push({ formato: Wc, res: { folhas: [], naoCabe: ["escala"], ocupacaoMedia: 0 }, ok: false }); return; }
+var _c = Ha(Cb, Wc, Yc, Xc), $c = _c.c.geo, ad = { w: $c.area.w, h: $c.area.h }, bd = Pa(ob, _c.blocos, ad, Bb);
+var cd = []; for (var dd = 0; dd < bd.folhas.length; dd++) cd.push(["ARQ-00", "TÍTULO DA FOLHA", Wc, "1:50"]);
+bd = Pa(ob, _c.blocos.concat(Ia(Cb, _c.c, cd.concat(Lb))), ad, Bb);
+Nb[Wc] = { rr: _c, fe: Yc, av: Xc, geo: $c, ok: Zc };
+Mb.push({ formato: Wc, res: bd, ok: Zc });
+Sb = Wc;
+}); };
+var Ub = hb.vista && hb.vista.visual && hb.vista.semModelo && f() && f().visual && Rb.length > 1 ? hb.vista : null;
+if (Ub) {
+var Vb = f().ligarVisual(null);
+try { hb.vista = Ub.semModelo(); Tb(Rb); } finally { hb.vista = Ub; f().ligarVisual(Vb); }
+Pb = ob.escolherFormato(Mb.filter(function (Vc) { return Nb[Vc.formato]; }));
+if (Pb.formato) {
+var Wb = 0; Mb.forEach(function (Vc) { if (Vc.formato === Pb.formato) Wb = Vc.res.naoCabe.length; });
+Tb([Pb.formato]);
+if (Mb[Mb.length - 1].res.naoCabe.length > Wb) { Mb = []; Nb = {}; Tb(Rb); }
+else Pb.motivo += " (sem o modelo de vista)";
+}
+} else Tb(Rb);
+if (!Ub || !Mb.length || !/sem o modelo/.test(Pb.motivo || "")) Pb = ob.escolherFormato(Mb.filter(function (Vc) { return Nb[Vc.formato]; }));
+if (!Pb.formato) Pb = { formato: Sb, candidatos: [], motivo: "único formato" };
+}
+var Xb = Pb ? Pb.formato : null, Yb = Xb ? Nb[Xb] : null, Zb = [], _b = { total: 0, textoTexto: 0, textoLinha: 0, foraJanela: 0, blocosSobrepostos: 0, blocosCortados: 0, blocosPerto: 0, porFolha: [] };
+var $b = { arranjo: "auto", formato: Xb, motivo: Pb ? Pb.motivo : "", candidatos: Pb ? Pb.candidatos : [], meta: ob.META, folhas: [], interiores: { formato: Hb, candidatos: Db, grupos: [], ocupacaoMedia: 0 } };
+var ac = null, bc = null, cc = [], dc = [], ec = null;
+if (Yb) {
+var fc = Yb.rr, gc = Yb.geo, hc = { w: gc.area.w, h: gc.area.h }, ic = !!hb.grafico && ib.arranjo !== "serie";
+var jc = function (Vc) { return ic ? Oa(ob, Vc, hc) : Vc; };
+ac = fc.c;
+var kc = Pa(ob, jc(fc.blocos), hc, Bb), lc = kc.folhas.length, mc = null;
+function linhasFalsas(Vc) { var Wc = []; for (var Xc = 0; Xc < Vc; Xc++) Wc.push(["ARQ-00", "TÍTULO DA FOLHA", Xb, "1:50"]); return Wc.concat(Lb); }
+var nc = 0;
+for (var oc = 0; oc < 6; oc++) {
+var pc = Ia(Cb, ac, linhasFalsas(lc));
+bc = Pa(ob, jc(fc.blocos.concat(pc)), hc, Bb);
+nc = Math.max(nc, bc.folhas.length);
+if (bc.folhas.length === lc) break;
+lc = oc > 3 ? nc : bc.folhas.length;
+}
+var qc = lc, rc = {}; fc.blocos.forEach(function (Vc) { rc[Vc.id] = Vc; });
+var sc = bc.folhas;
+function numF(Vc) { return qb + "-" + z(Vc + 1); }
+sc.forEach(function (Vc, Wc) { Vc.itens.forEach(function (Xc) { var Yc = rc[Xc.id]; if (Yc && !zb[Yc.tipo] && (Yc.tipo !== "quadros" || /:esquadrias$/.test(Yc.id))) zb[Yc.tipo] = numF(Wc); }); });
+var tc = [];
+var uc = sc.map(function (Vc) { return Vc.itens.map(function (Wc) { return rc[Wc.id] || { id: Wc.id, defId: "lista", tipo: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", escala: "SEM ESCALA", ordem: 9999 }; }); });
+uc.forEach(function (Vc, Wc) { tc.push([numF(Wc), La(Vc, fc.blocos.concat([{ id: "quadros:lista-1", defId: "lista", titulo: "LISTA DE FOLHAS", tituloBloco: "LISTA DE FOLHAS", ordem: 9999 }])), Ab[String(Wc + 1)] || Xb, Ja(Vc)]); });
+while (tc.length < qc) tc.push(["", "", "", ""]);
+var vc = Ia(Cb, ac, tc.concat(Lb));
+vc.forEach(function (Vc) { rc[Vc.id] = Vc; });
+var wc = vc.every(function (Vc) { var Wc = null; sc.forEach(function (Xc) { Xc.itens.forEach(function (Yc) { if (Yc.id === Vc.id) Wc = Yc; }); }); return Wc && Math.abs(Wc.w - Vc.w) < 0.05 && Math.abs(Wc.h - Vc.h) < 0.05; });
+if (!wc) bc = Pa(ob, jc(fc.blocos.concat(vc)), hc, Bb);
+cc = fc.blocos.concat(vc);
+var xc = {}; cc.forEach(function (Vc) { xc[Vc.id] = Vc; });
+zb = {}; bc.folhas.forEach(function (Vc, Wc) { Vc.itens.forEach(function (Xc) { var Yc = xc[Xc.id]; if (Yc && !zb[Yc.tipo] && (Yc.tipo !== "quadros" || /:esquadrias$/.test(Yc.id))) zb[Yc.tipo] = numF(Wc); }); });
+ac.total = bc.folhas.length;
+function mkPr(Vc) { return nb.normalizar({ id: "arqpranchas", nome: L[ib.jogo] || L.executivo, formato: Vc, orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: vb, responsavel: v(hb.responsavel), registro: v(hb.registro), titulo: v(hb.tituloProfissional), obra: v(hb.obra), proprietario: v(hb.proprietario),
+contratante: v(hb.contratante), local: v(hb.local), codigo: qb, data: sb, revisoes: [[wb, ib.descricaoRevisao, sb]] },
+folhas: bc.folhas.map(function (Wc, Xc) { var Yc = Wc.itens.map(function (Zc) { return xc[Zc.id]; }).filter(Boolean); return { id: "folha-" + z(Xc + 1), n: Xc + 1, conteudo: La(Yc, cc), escala: Ja(Yc), numero: qb + " " + rb }; }) }); }
+ec = mkPr(Xb);
+var yc = {}, zc = {}, Ac = {};
+var Bc = {}; cc.forEach(function (Vc) { yc[Vc.id] = Vc.bloco; Bc[Vc.id] = Vc.escala; });
+bc.folhas.forEach(function (Vc, Wc) {
+var Xc = Ab[String(Wc + 1)] || Xb;
+if (!Ac[Xc]) { Ac[Xc] = nb.geometria(Xc, "paisagem", "RA"); zc[Xc] = Xc === Xb ? ec : mkPr(Xc); }
+var Yc = Ac[Xc], Zc = zc[Xc], _c = Yc.area, $c = [_c.x - 1, _c.y - 1, _c.x + _c.w + 1, _c.y + _c.h + 1];
+var ad = Vc.itens.map(function (nd) { return xc[nd.id]; }).filter(Boolean), bd = z(Wc + 1), cd = e().novo(pb, true), dd = ob.compor(cd, Vc, yc, _c, { escalas: Bc, soDesenhos: !!(f() && f().grafico) });
+var ed = e().conferir(cd, $c), fd = ob.conferir(dd.colocados, _c);
+_b.textoTexto += ed.textoTexto.length; _b.textoLinha += ed.textoLinha.length; _b.foraJanela += ed.foraJanela.length;
+_b.blocosSobrepostos += fd.sobrepostos.length; _b.blocosCortados += fd.cortados.length; _b.blocosPerto += fd.pertoDemais.length;
+_b.total += ed.total + fd.total;
+_b.porFolha.push({ numero: numF(Wc), textoTexto: ed.textoTexto, textoLinha: ed.textoLinha, foraJanela: ed.foraJanela, detalhe: ed.detalhe || [], blocos: fd });
+var gd = [], hd = [], id = [], jd = {};
+ad.slice().sort(function (nd, od) { return nd.ordem - od.ordem; }).forEach(function (nd) {
+if (gd.indexOf(nd.tipo) < 0) gd.push(nd.tipo);
+if (!jd[nd.defId]) { jd[nd.defId] = 1; var od = null; fc.defs.forEach(function (pd) { if (pd.id === nd.defId) od = pd; }); if (od) { hd.push({ id: od.id, tipo: od.tipo, numero: numF(Wc) }); id = id.concat(od.avisos || []); } }
+});
+if (!hd.length) hd.push({ id: "lista", tipo: "lista", numero: numF(Wc) });
+var kd = { id: "folha-" + bd, tipo: "arranjo", tipos: gd, defs: hd, titulo: La(ad, cc), rotulo: bd, numero: numF(Wc) };
+hd.forEach(function (nd) { var od = null; fc.defs.forEach(function (pd) { if (pd.id === nd.id) od = pd; }); ac.avisosFolha[nd.id] = od ? (od.avisos || []).map(function (pd) { return pd.replace(/^ARQ-(\d\d)(?=:)/, function (qd, rd) { return zb[Ba[rd]] || qd; }); }) : []; });
+var ld = ea(ac, kd, cd, {}, Zc, Zc.folhas[Wc], bd, Yc, pb);
+var md = { id: kd.id, tipo: "arranjo", tipos: gd, rotulo: bd, numero: kd.numero, titulo: kd.titulo, formato: Xc, escala: Ja(ad), svg: ld, blocos: ad.map(function (nd) { return nd.id; }), ocupacao: Vc.ocupacao };
+if (hb.depurar) md.caixasTexto = cd.caixas;
+Zb.push(md);
+$b.folhas.push({ numero: kd.numero, formato: Xc, area: { w: _c.w, h: _c.h }, ocupacao: Vc.ocupacao, blocos: Vc.itens.map(function (nd) { var od = xc[nd.id] || {}; return { id: nd.id, tipo: od.tipo, titulo: od.tituloBloco || od.titulo, x: nd.x, y: nd.y, w: nd.w, h: nd.h, fixo: !!nd.fixo, grupo: od.grupo }; }) });
+});
+if (ib.conjuntos.capa) {
+var Cc = bc.folhas.map(function (Vc, Wc) { var Xc = Vc.itens.map(function (Yc) { return xc[Yc.id]; }).filter(Boolean); return [numF(Wc), La(Xc, cc), Ab[String(Wc + 1)] || Xb, Ja(Xc)]; });
+var Dc = [[qb + "-00", "CAPA E ÍNDICE DE FOLHAS", Xb, "SEM ESCALA"]].concat(Cc).concat(Lb);
+var Ec = Ac[Xb] || gc, Fc = zc[Xb] || ec, Gc = e().novo(pb, true), Hc = { id: "capa", tipo: "capa", titulo: "CAPA E ÍNDICE DE FOLHAS", rotulo: "00", numero: qb + "-00", carimboFolha: "00/" + z(bc.folhas.length) };
+var Ic = null;
+try { Ic = Qa({ A: Ec.area, E: pb }, Gc, hb, ib, Dc, sb); }
+catch (Vc) { mb.push("Capa: " + (Vc && Vc.message ? Vc.message : String(Vc))); Gc.texto(Ec.area.x + 10, Ec.area.y + 20, "ERRO AO DESENHAR A CAPA - ver avisos", pb.T.titulo, { cor: C }); }
+var Jc = e().conferir(Gc, [Ec.area.x - 1, Ec.area.y - 1, Ec.area.x + Ec.area.w + 1, Ec.area.y + Ec.area.h + 1]);
+_b.textoTexto += Jc.textoTexto.length; _b.textoLinha += Jc.textoLinha.length; _b.foraJanela += Jc.foraJanela.length; _b.total += Jc.total;
+_b.porFolha.unshift({ numero: Hc.numero, textoTexto: Jc.textoTexto, textoLinha: Jc.textoLinha, foraJanela: Jc.foraJanela, blocos: { sobrepostos: [], pertoDemais: [], cortados: [], total: 0 } });
+var Kc = {}; Object.keys(ac).forEach(function (Vc) { Kc[Vc] = ac[Vc]; }); Kc.avisosFolha = {}; Kc.total = bc.folhas.length;
+var Lc = nb.normalizar({ id: "arqcapa", nome: "Arquitetura - capa", formato: Xb, orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: vb, responsavel: v(hb.responsavel), registro: v(hb.registro), titulo: v(hb.tituloProfissional), obra: v(hb.obra), proprietario: v(hb.proprietario), contratante: v(hb.contratante), local: v(hb.local), codigo: qb, data: sb, revisoes: [[wb, ib.descricaoRevisao, sb]] },
+folhas: [{ id: "capa", n: 0, conteudo: Hc.titulo, escala: "SEM ESCALA", numero: qb + " " + rb }] });
+void Fc;
+var Mc = ea(Kc, Hc, Gc, {}, Lc, Lc.folhas[0], "00", Ec, pb);
+var Nc = { id: "capa", tipo: "capa", tipos: ["capa"], rotulo: "00", numero: Hc.numero, titulo: Hc.titulo, formato: Xb, escala: "SEM ESCALA", svg: Mc, blocos: [], ocupacao: Ic ? Math.min(1, Ic.altura / Ec.area.h) : 0 };
+if (hb.depurar) Nc.caixasTexto = Gc.caixas;
+Zb.unshift(Nc);
+}
+$b.ocupacaoMedia = bc.folhas.reduce(function (Vc, Wc) { return Vc + Wc.ocupacao; }, 0) / (bc.folhas.length || 1);
+$b.layout = ob.layoutDe(bc, { formato: Xb });
+$b.area = { w: hc.w, h: hc.h }; $b.formatosFolha = Ab;
+$b.blocos = cc.map(function (Vc) { return { id: Vc.id, tipo: Vc.tipo, titulo: Vc.tituloBloco || Vc.titulo, w: Vc.w, h: Vc.h, grupo: Vc.grupo, ordem: Vc.ordem }; });
+$b.naoCabe = bc.naoCabe;
+Yb.av.forEach(function (Vc) { mb.push(Vc.replace(/^ARQ-(\d\d)(?=:)/, function (Wc, Xc) { return zb[Ba[Xc]] || Wc; })); });
+bc.avisos.forEach(function (Vc) { mb.push("Arranjo: " + Vc); });
+bc.naoCabe.forEach(function (Vc) { mb.push("Arranjo: o bloco " + Vc + " não cabe na folha " + Xb + " na escala escolhida: use um formato maior."); });
+}
+if (Eb.length) {
+var Oc = ib.interiores.prefixo, Pc = Cb.novoC(Hb, { escala: 50, caixa: jb.caixa }, mb); Pc.geo = Gb; Pc.A = Gb.area; Pc.prefixo = Oc; Pc.total = Eb.length; Pc.avisosFolha = {};
+var Qc = nb.normalizar({ id: "arqinteriores", nome: "Arquitetura - caderno de interiores", formato: Hb, orientacao: "paisagem", origem: "arquitetura",
+carimbo: { modelo: "RA", empresa: vb, responsavel: v(hb.responsavel), registro: v(hb.registro), titulo: v(hb.tituloProfissional), obra: v(hb.obra), proprietario: v(hb.proprietario),
+contratante: v(hb.contratante), local: v(hb.local), codigo: Oc, data: sb, revisoes: [[wb, ib.descricaoRevisao, sb]] },
+folhas: Eb.map(function (Vc, Wc) { return { id: Vc.def.id, n: Wc + 1, conteudo: Vc.def.titulo, escala: Vc.escala, numero: Oc + " " + rb }; }) });
+var Rc = Gb.area, Sc = [Rc.x - 1, Rc.y - 1, Rc.x + Rc.w + 1, Rc.y + Rc.h + 1];
+Eb.forEach(function (Vc, Wc) {
+var Xc = e().conferir(Vc.D, Sc), Yc = Vc.conf || { sobrepostos: [], pertoDemais: [], cortados: [], total: 0 };
+_b.textoTexto += Xc.textoTexto.length; _b.textoLinha += Xc.textoLinha.length; _b.foraJanela += Xc.foraJanela.length;
+_b.blocosSobrepostos += Yc.sobrepostos.length; _b.blocosCortados += Yc.cortados.length; _b.blocosPerto += Yc.pertoDemais.length; _b.total += Xc.total + Yc.total;
+_b.porFolha.push({ numero: Vc.def.numero, textoTexto: Xc.textoTexto, textoLinha: Xc.textoLinha, foraJanela: Xc.foraJanela, detalhe: Xc.detalhe || [], blocos: Yc });
+Pc.avisosFolha[Vc.def.id] = mb.filter(function ($c) { return $c.indexOf(Vc.def.numero) === 0; });
+var Zc = ea(Pc, Vc.def, Vc.D, Vc.res, Qc, Qc.folhas[Wc], Vc.def.rotulo, Gb, pb);
+var _c = { id: Vc.def.id, tipo: Vc.def.tipo, tipos: Vc.def.tipos, rotulo: Vc.def.rotulo, numero: Vc.def.numero, titulo: Vc.def.titulo, formato: Hb, escala: Vc.escala, svg: Zc, ambienteId: Vc.def.ambienteId, carimboFolha: Vc.def.carimboFolha, blocos: Vc.def.blocos };
+if (hb.depurar) _c.caixasTexto = Vc.D.caixas;
+Zb.push(_c);
+});
+var Tc = {};
+Fb.forEach(function (Vc) { var Wc = (Tc[Vc.grupo] = Tc[Vc.grupo] || { grupo: Vc.grupo, folhas: [], blocos: Vc.blocos.map(function (Xc) { return { id: Xc.id, w: Xc.w, h: Xc.h, grupo: Xc.grupo, ordem: Xc.ordem, tipo: Xc.tipo }; }) }); Wc.folhas.push({ numero: Vc.folha, k: Vc.k, ocupacao: (Vc.res.folhas.filter(function (Xc) { return Xc.itens.some(function (Yc) { return Vc.blocos.some(function (Zc) { return Zc.id === Yc.id; }); }); })[0] || { ocupacao: 0 }).ocupacao }); });
+$b.interiores.grupos = Object.keys(Tc).map(function (Vc) { return Tc[Vc]; });
+$b.interiores.folhas = Eb.map(function (Vc) { var Wc = Gb.area, Xc = 0; Vc.blocos.forEach(function (Yc) { Xc += Yc.w * Yc.h; }); return { numero: Vc.def.numero, ocupacao: Xc / (Wc.w * Wc.h), blocos: Vc.def.blocos }; });
+$b.interiores.ocupacaoMedia = $b.interiores.folhas.length ? $b.interiores.folhas.reduce(function (Vc, Wc) { return Vc + Wc.ocupacao; }, 0) / $b.interiores.folhas.length : 0;
+}
+if (!Zb.length) return { ok: false, folhas: [], avisos: mb.concat(["Nenhuma folha gerada."]) };
+Zb.forEach(function (Vc) { if (/NaN|undefined/.test(Vc.svg)) mb.push("Folha " + Vc.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+var Uc = Zb.map(function (Vc) { return { numero: Vc.numero, titulo: Vc.titulo, formato: Vc.formato, escala: Vc.escala }; });
+return { ok: true, folhas: Zb, formato: Xb || Hb, escalaPlanta: Yb ? Yb.fe.escala : null, indices: lb, lista: Uc, avisos: mb, verificacao: _b, prefixo: qb, revisao: rb, diagrama: $b };
+}
+function Sa(gb, hb) {
+var ib = i(), jb = k(), kb = gb.D, lb = gb.A, mb = gb.bloco || function (rb, sb) { return sb(); }, nb = mb("desenho", function () { return ib.situacao(gb); });
+var ob = Math.min(176, Math.max(140, lb.w * 0.34)), pb = lb.x + lb.w - ob - 2, qb = lb.y + 14;
+mb("quadros", function () {
+var rb = jb.quadroAreas(kb, pb, qb, ob - 2, gb.idx); qb += rb.h + 8;
+var sb = jb.quadroIndices(kb, pb, qb, ob - 2, gb.idx); qb += sb.h + 6;
+var tb = gb.idx.limites;
+if (f() && f().grafico) { if (tb && tb.conferir) { var ub = "ARQ-01: os limites do município são de EXEMPLO (" + v(tb.nome) + "): conferir na lei e no zoneamento do lote."; if (u(gb.avisos).indexOf(ub) < 0) gb.avisos.push(ub); } }
+else if (tb && tb.conferir) { var vb = d().quebrar("Limites de EXEMPLO (" + v(tb.nome) + "): CONFERIR NA LEI e no zoneamento do lote.", kb.E.T.nota * 0.9, ob - 4); vb.forEach(function (xb) { kb.texto(pb, qb + kb.E.T.nota * 0.8, xb, kb.E.T.nota * 0.9, { cor: C }); qb += kb.E.T.nota * 1.4; }); qb += 3; }
+else if (!(tb && (tb.ocupacaoMax != null || tb.permeavelMin != null || tb.aproveitamentoMax != null))) { kb.texto(pb, qb + kb.E.T.nota * 0.8, "Limites do município: informe (taxa de ocupação, permeabilidade).", kb.E.T.nota * 0.9, { cor: C }); qb += kb.E.T.nota * 1.6 + 3; }
+var wb = jb.quadroRecuos(kb, pb, qb, ob - 2, gb.idx);
+});
+return nb;
+}
+function Ta(gb, hb) {
+var ib = i(), jb = k(), kb = gb.D, lb = gb.A, mb = gb.plano;
+var nb = gb.emBlocos && gb.cfg.jogo === "legal" && typeof gb.bloco === "function";
+var ob = function () { return ib.planta(gb, { modo: "layout", pav: hb.pav, titulo: hb.titulo, cotas: true, cotasInt: gb.cfg.cotasInternas, completo: true, cortes: true }); };
+var pb = nb ? gb.bloco("planta", ob) : ob();
+if (nb) {
+var qb = u(gb.depois.ambientes).filter(function (Ab) { return Ab.status !== "demolido" && (hb.pav == null || Ab.pav === hb.pav); }), rb = hb.pav != null && u(gb.dados.pavimentos).length > 1 ? " - " + v(gb.dados.pavimentos[hb.pav].nome).toUpperCase() : "";
+if (qb.length && jb.quadroAreasAmbientes) gb.bloco("quadro-areas", function () { jb.quadroAreasAmbientes(kb, lb.x + 4, lb.y + 4, 128, qb, "QUADRO DE ÁREAS" + rb); }, "QUADRO DE ÁREAS" + rb);
+else gb.avisos.push(hb.numero + ": o modelo não tem ambiente delimitado neste pavimento: o quadro de áreas por ambiente não saiu (o total está na folha de situação).");
+return pb;
+}
+var sb = pb.y + 14, tb = u(gb.dados.esquadrias).length, ub = Math.max(4.4, kb.E.T.tabela * 1.85), vb = (tb + 1) * ub + kb.E.T.tabelaCab * 2 + 4;
+if (!gb.emBlocos && jb.quadroAreasAmbientes) {
+var wb = u(gb.depois.ambientes).filter(function (Ab) { return Ab.status !== "demolido" && (hb.pav == null || Ab.pav === hb.pav); }), xb = (wb.length + 2) * ub + kb.E.T.tabelaCab * 2 + 6, yb = sb + 22;
+if (wb.length && yb + xb <= lb.y + lb.h - 2 && lb.w > 200) jb.quadroAreasAmbientes(kb, lb.x + 4, yb, 128, wb, "QUADRO DE ÁREAS" + (hb.pav != null && u(gb.dados.pavimentos).length > 1 ? " - " + v(gb.dados.pavimentos[hb.pav].nome).toUpperCase() : ""));
+else if (wb.length && pb.M && lb.w > 200) {
+var zb = pb.M.ox + pb.M.larg + e().K.margemCotas + 6;
+if (zb + 128 <= lb.x + lb.w - 2 && lb.y + 16 + xb <= lb.y + lb.h - 2) jb.quadroAreasAmbientes(kb, zb, lb.y + 16, 128, wb, "QUADRO DE ÁREAS" + (hb.pav != null && u(gb.dados.pavimentos).length > 1 ? " - " + v(gb.dados.pavimentos[hb.pav].nome).toUpperCase() : ""));
+else gb.avisos.push(hb.numero + ": o quadro de áreas por ambiente não coube na folha (use formato maior).");
+}
+else if (wb.length) gb.avisos.push(hb.numero + ": o quadro de áreas por ambiente não coube sob a planta (use escala menor ou formato maior).");
+}
+if (gb.emBlocos) { }
+else if (gb.cfg && gb.cfg.jogo === "legal") { }
+else if (tb && sb + vb <= lb.y + lb.h - 2 && lb.w > 200) jb.quadroEsquadrias(kb, lb.x + 140, sb - 8, Math.min(lb.w - 144, 330), gb.dados.esquadrias);
+else if (tb) gb.avisos.push(hb.numero + ": o quadro de esquadrias não coube sob a planta; está na folha " + gb.numeroDe("quadros") + ".");
+void mb;
+return pb;
+}
+function Ua(gb, hb) {
+var ib = i(), jb = k(), kb = gb.D, lb = gb.A, mb = gb.bloco || function (sb, tb) { return tb(); }, nb = mb("planta", function () { return ib.forro(gb, hb && hb.porPavimento ? { porPavimento: true, pav: hb.pav } : null); });
+var ob = nb.M.oy + nb.M.alt + e().K.margemCotas + 12, pb = u(gb.depois.ambientes), qb = nb.forros.length, rb = Math.max(4.4, kb.E.T.tabela * 1.85);
+if (ob + (qb + 2) * rb + 14 <= lb.y + lb.h - 2) mb("quadro", function () { jb.quadroForros(kb, lb.x + 130, ob - 8, Math.min(lb.w - 134, 220), nb.forros, pb, (nb.luminarias || u(gb.dados.luminarias).filter(function (sb) { return sb.status !== "demolido"; })).length); });
+return nb;
+}
+function Va(gb, hb, ib, jb) {
+var kb = k(), lb = gb.D, mb = gb.A, nb = lb.E.T, ob = mb.y + 4, pb = mb.w - 8;
+if (gb.emBlocos) {
+gb.bloco("esquadrias", function () { kb.quadroEsquadrias(lb, mb.x + 4, mb.y + 4, Math.min(pb, 330), gb.dados.esquadrias); });
+gb.bloco("acabamentos", function () { kb.quadroAcabamentos(lb, mb.x + 4, mb.y + mb.h / 2, Math.min(pb, 300), gb.depois.ambientes); });
+var qb = u(gb.dados.esquadrias), rb = mb.h - 8, sb = [], tb = [];
+qb.forEach(function (zb) {
+var Ab = tb.concat([zb]);
+if (tb.length && kb.detalheEsquadrias(lb, mb.x + 4, mb.y + 4, Math.min(pb, 330), Ab, { medir: true }).h > rb) { sb.push(tb); tb = [zb]; } else tb = Ab;
+});
+if (tb.length) sb.push(tb);
+sb.forEach(function (zb, Ab) { gb.bloco(Ab ? "detalhes-" + (Ab + 1) : "detalhes", function () { kb.detalheEsquadrias(lb, mb.x + 4, mb.y + 4, Math.min(pb, 330), zb, Ab ? { continuacao: true } : null); }, e().S.grafico ? "DETALHE DAS ESQUADRIAS" : undefined); });
+return { escala: "SEM ESCALA" };
+}
+e().titulo(lb, mb.x + 4, mb.y + 2, hb.titulo, "SEM ESCALA", 1); ob += 14;
+var ub = kb.quadroEsquadrias(lb, mb.x + 4, ob, pb, gb.dados.esquadrias); ob += ub.h + 10;
+var vb = kb.quadroAcabamentos(lb, mb.x + 4, ob, pb, gb.depois.ambientes); ob += vb.h + 10;
+var wb = u(gb.dados.esquadrias).length ? kb.detalheEsquadrias(lb, mb.x + 4, ob, Math.min(pb, 330), gb.dados.esquadrias, { medir: true }).h : 0;
+if (wb && ob + wb + 12 + (u(ib).length + 3) * Math.max(4.4, nb.tabela * 1.85) <= mb.y + mb.h - 2) { ob += kb.detalheEsquadrias(lb, mb.x + 4, ob, Math.min(pb, 330), gb.dados.esquadrias).h + 10; }
+else if (wb) gb.avisos.push(hb.numero + ": o detalhe das esquadrias não coube nesta folha (use o arranjo automático).");
+var xb = ib.map(function (zb) { return [zb.numero, zb.titulo, gb.formatoNome, (jb[zb.id] && jb[zb.id].escala) || "SEM ESCALA"]; });
+u(gb.intItens).forEach(function (zb) { xb.push([zb.def.numero, zb.def.titulo, "A3", zb.escala]); });
+var yb = [{ t: "FOLHA", f: 1.2, al: "E" }, { t: "TÍTULO", f: 6, al: "E" }, { t: "FORMATO", f: 1.2 }, { t: "ESCALA", f: 1.2 }];
+kb.tabela(lb, mb.x + 4, ob, Math.min(pb, 300), "LISTA DE FOLHAS", yb, xb);
+void nb;
+return { escala: "SEM ESCALA" };
+}
+var Wa = [[1, "#ff0000"], [2, "#ffff00"], [3, "#00ff00"], [4, "#00ffff"], [5, "#0000ff"], [6, "#ff00ff"], [7, "#000000"], [8, "#808080"], [9, "#c0c0c0"], [30, "#ff7f00"]];
+function Xa(gb) {
+var hb = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v(gb)); if (!hb) return 7;
+var ib = parseInt(hb[1], 16), jb = parseInt(hb[2], 16), kb = parseInt(hb[3], 16), lb = 7, mb = Infinity;
+Wa.forEach(function (nb) { var ob = /^#(..)(..)(..)$/.exec(nb[1]), pb = Math.pow(ib - parseInt(ob[1], 16), 2) + Math.pow(jb - parseInt(ob[2], 16), 2) + Math.pow(kb - parseInt(ob[3], 16), 2); if (pb < mb) { mb = pb; lb = nb[0]; } });
+return lb;
+}
+function Ya(gb) { var hb = {}, ib = /([\w:-]+)="([^"]*)"/g, jb; while ((jb = ib.exec(gb))) hb[jb[1]] = jb[2]; return hb; }
+function Za(gb) { return v(gb).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
+var _a = { "MET-COTA": "ARQ-COTA", "MET-FINA": "ARQ-FINA", "MET-TABELA": "ARQ-TABELA", "MET-TITULO": "ARQ-TITULO", "MET-HACHURA": "ARQ-HACHURA", "MET-EIXO": "ARQ-EIXO" };
+function $a(gb) {
+var hb = r(); if (!hb || !gb || !gb.ok || !gb.folhas.length) return null;
+var ib = hb.novoDoc({ unidade: "mm" }), jb = e().estilo(), kb = 50;
+ib.escala = 1;
+function lb(nb, ob, pb) {
+var qb = _a[nb] || v(nb), rb = jb.camadas[v(nb)] || {}, sb = pb.stroke && pb.stroke !== "none" ? pb.stroke : pb.fill;
+if (ob) qb = /MOLDURA/.test(qb) ? "FOLHA-MOLDURA" : "FOLHA-CARIMBO";
+else if (!/^(ARQ|ACS|INC)-/.test(qb)) qb = "ARQ-SIMBOLO";
+ib.especificar(qb, rb.mm || +pb["stroke-width"] || 0.18, (pb["stroke-dasharray"] || rb.dash) ? "TRACEJADO" : null, Xa(rb.cor || sb || "#000"));
+return ib.camada(qb);
+}
+var mb = 0;
+gb.folhas.forEach(function (nb) {
+var ob = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(nb.svg) || [], pb = +ob[1] || 0, qb = +ob[2] || 0, rb = nb.svg.indexOf('<g data-folha-moldura="1">');
+function sb(Wb, Xb) { return [mb + (+Wb), qb - (+Xb)]; }
+var tb = /<(line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, ub;
+while ((ub = tb.exec(nb.svg))) {
+var vb = ub[1], wb = Ya(ub[2]), xb = wb.fill, yb = wb.stroke && wb.stroke !== "none" ? wb.stroke : null, zb = rb >= 0 && ub.index > rb, Ab = wb["data-cam"];
+if (vb === "line" && yb) { var Bb = sb(wb.x1, wb.y1), Cb = sb(wb.x2, wb.y2); ib.linha(lb(Ab, zb, wb), Bb[0], Bb[1], Cb[0], Cb[1]); }
+else if (vb === "path") {
+var Db = b("ArqCad", "./arqcad.js"), Eb = Db && Db.partesPath ? Db.partesPath(wb.d) : null; if (!Eb) continue; Eb = Eb.map(function (Wb) { return Wb.map(function (Xb) { return sb(Xb[0], Xb[1]); }); });
+if (xb && xb !== "none" && !/^#f+$/i.test(xb)) ib.hachura(ib.camada("ARQ-FUNDO-CHEIO", 0.13, null, Xa(xb)), Eb, 1, true); if (yb) Eb.forEach(function (Wb) { ib.poli(lb(Ab, zb, wb), Wb, false); });
+}
+else if (vb === "polygon" || vb === "polyline") {
+var Fb = v(wb.points).trim().split(/\s+/).map(function (Wb) { var Xb = Wb.split(","); return sb(Xb[0], Xb[1]); });
+if (vb === "polygon" && xb && xb !== "none" && Fb.length > 2 && !/^#f+$/i.test(xb)) ib.hachura(ib.camada((zb ? "FOLHA" : "ARQ-FUNDO") + "-CHEIO", 0.13, null, Xa(xb)), [Fb], 1, true);
+if (yb) ib.poli(lb(Ab, zb, wb), Fb, vb === "polygon");
+} else if (vb === "rect") {
+var Gb = +wb.x, Hb = +wb.y, Ib = +wb.width, Jb = +wb.height, Kb = [sb(Gb, Hb), sb(Gb + Ib, Hb), sb(Gb + Ib, Hb + Jb), sb(Gb, Hb + Jb)];
+if (yb) ib.poli(lb(Ab, zb, wb), Kb, true);
+else if (xb && xb !== "none" && !/^#f+$/i.test(xb)) ib.hachura(ib.camada((zb ? "FOLHA" : "ARQ-FUNDO") + "-CHEIO", 0.13, null, Xa(xb)), [Kb], 1, true);
+} else if (vb === "circle") {
+var Lb = sb(wb.cx, wb.cy); if (yb) ib.circulo(lb(Ab, zb, wb), Lb[0], Lb[1], +wb.r);
+} else if (vb === "text" && ub[3] !== "/") {
+var Mb = Za(ub[4]); if (!Mb.trim()) continue;
+var Nb = sb(wb.x, wb.y), Ob = /rotate\(([-\d.eE]+)/.exec(wb.transform || ""), Pb = wb["text-anchor"], Qb = +wb["font-size"], Rb = Ob ? -(+Ob[1]) : 0;
+var Sb = wb.fill && wb.fill !== "#000" && wb.fill !== "none";
+var Tb = ib.camada(zb ? (Sb ? "FOLHA-TEXTO-PEND" : "FOLHA-TEXTO") : (Sb ? "ARQ-TEXTO-PEND" : "ARQ-TEXTO"), 0.18, null, Sb ? Xa(wb.fill) : 7);
+if (Pb === "end") { var Ub = d().largTexto(Mb, Qb), Vb = Rb * Math.PI / 180; Nb = [Nb[0] - Ub * Math.cos(Vb), Nb[1] - Ub * Math.sin(Vb)]; }
+ib.texto(Tb, Nb[0], Nb[1], Qb * 0.7, Mb, Rb, Pb === "middle");
+}
+}
+mb += pb + kb;
+});
+return hb.escrever(ib);
+}
+function ab(gb) { return { legal: "JOGO-LEGAL", bombeiro: "JOGO-BOMBEIRO", acessibilidade: "JOGO-ACESSIBILIDADE", escadas: "JOGO-ESCADAS" }[gb && gb.jogo] || "JOGO-EXECUTIVO"; }
+function bb(gb, hb) {
+if (!gb || !gb.ok) return null;
+if (hb === "svg") return gb.folhas.map(function (kb) { return { nome: kb.numero + " " + kb.titulo + ".svg", svg: kb.svg }; });
+if (hb === "pdf") { var ib = q(); return ib ? ib.pdf(gb.folhas.map(function (kb) { return kb.svg; }), { titulo: gb.tituloPdf || "Projeto de arquitetura", imagensPorChave: gb.imagensPorChave || {} }) : null; }
+if (hb === "dxf") return $a(gb);
+if (hb === "cad") { var jb = b("ArqCad", "./arqcad.js"); return jb ? jb.zip(gb, { dxfNome: P(gb.cliente, ab(gb), gb.revisao) + ".dxf" }) : null; }
+return null;
+}
+function cb(gb, hb) {
+var ib = q(), jb = hb || {}; if (!gb || !gb.ok || !ib) return [];
+var kb = v(jb.cliente || gb.cliente), lb = jb.revisao || gb.revisao, mb = {};
+return gb.folhas.map(function (nb) {
+var ob = P(kb, nb.numero, lb), pb = ob, qb = 1;
+while (mb[pb]) { qb++; pb = ob + "-" + qb; }
+mb[pb] = 1;
+return { nome: pb + ".pdf", numero: nb.numero, titulo: nb.titulo, dados: ib.pdf([nb.svg], { titulo: nb.numero + " - " + nb.titulo, imagensPorChave: gb.imagensPorChave || {} }) };
+});
+}
+function db(gb, hb) {
+var ib = b("BimBcf", "./bimbcf.js"), jb = cb(gb, hb); if (!ib || !ib.zipEscrever || !jb.length) return null;
+var kb = {}; jb.forEach(function (lb) { kb[lb.nome] = lb.dados; });
+return ib.zipEscrever(kb);
+}
+function eb(gb, hb) {
+var ib = g(), jb = l(), kb = [];
+if (!ib || !jb || !gb || !gb.estado) return { lista: [], avisos: [] };
+var lb = hb || {}, mb = ib.extrair(gb, { pavimentos: lb.pavimentos, fase: lb.fase }), nb = S(gb, mb, { pavimentos: lb.pavimentos, fase: lb.fase }, kb);
+return { lista: jb.listarAmbientes(mb, nb.depois), avisos: kb };
+}
+var fb = { VERSAO: 1, gerar: ra, gerarExecutiva: xa, proximoNumero: va, nomeArquivo: P, nomeJogo: ab, arquivosPorFolha: cb, zipDasFolhas: db, JOGO_LEGAL: J, aplicarJogo: K, ambientesInteriores: eb, exportar: bb, configPadrao: H, normalizarConfig: I, paraDxf: $a, CONJUNTOS: D, ROTULO_CONJUNTO: E, FORMATOS: G,
+_cad: za,
+_int: { K_FOTO: ja, argsPlanta: na, argsIso: ma, situacoes: S, estadoSem: R, idsPorStatus: Q, escolherFormatoEscala: X, caixaPlano: U, blocosNotas: ba, temasDosBlocos: Oa, juntarPavimentos: Ka } };
+a.ArqPranchas = fb;
+if (typeof module !== "undefined" && module.exports) module.exports = fb;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

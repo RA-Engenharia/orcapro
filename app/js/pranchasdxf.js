@@ -1,229 +1,169 @@
-/* =====================================================================
- * pranchasdxf.js — O DXF DAS PRANCHAS DO GALPÃO (metálica) E DA MADEIRA (21/10/2026)
- *
- * Motor PURO (ES5, sem DOM). As pranchas do galpão (js/acopranchas.js) e da madeira (js/madpranchas.js) saíam só em
- * SVG/PDF; agora cada folha também sai em DXF R2000, em mm de papel 1:1, a partir do MESMO SVG (o que a tela e o PDF
- * mostram é o que o DXF leva — nenhum desenho é refeito aqui):
- *
- *   PranchasDxf.dxfDaFolha(folha)       → o texto do DXF de UMA folha (folha = item de AcoPranchas/MadPranchas.gerar().folhas)
- *   PranchasDxf.arquivos(saida, opcoes) → { ok, arquivos: { "<nome>.dxf": texto }, nomes, avisos, resumo }
- *
- * O QUE O DXF TEM (padrão RA de detalhamento, v2.x = padrão visual do TQS; o carimbo RA não muda):
- *   - LAYERS do Padrão RA (EST-FORMA-CORTE, EST-FORMA-VISTA, EST-COTA, EST-EIXO, EST-TEXTO, EST-TITULO…), cada uma com a PENA
- *     (espessura de linha da layer, grupo 370) e a COR do CTB do Padrão — quem plota por CTB sai na pena certa. A camada do
- *     desenho (MET-*, MAD-*) é a que o SVG traz em `data-cam`; a tabela camada → layer é a PADRAO_ACO / PADRAO_MAD das pranchas
- *     (vai junto na folha, em folha.dxf.camadas). Pendência (o que o cálculo não decidiu) vai em vermelho, na layer EST-PENDENCIA;
- *   - TEXTOS como TEXT (não como traços), estilo RA_TQS (romans.shx); Ø vira %%c (o SHX não tem o Ø);
- *   - COTAS como DIMENSION de verdade (o AutoCAD mede de novo e edita), uma por trecho, com o texto do desenho — o SVG marca cada
- *     cota num grupo `data-dimgrp`; sem o grupo (ou com o grupo torto) a cota cai para traços soltos, nunca some;
- *   - o CARIMBO RA pelas primitivas do js/prancha.js (carimboRA), nas layers RA-CARIMBO-* do gabarito, com "nn/NN" da folha;
- *   - nada de sobreposição NOVA: posição, corpo e quebra de cada texto são os do SVG (que o teste do desenho já confere);
- *   - DWG não existe no sistema (BimDxf.DWG): o AutoCAD abre o DXF e salva em DWG.
- *
- * Reusa o BimDxf (novoDoc/escrever e o svgParaDxf no modo `camadaPor`, js/bimdxf.js). A marca "Versão de teste" NÃO é
- * posta aqui: quem baixa passa o arquivo por TesteModulo.marcarArquivo (a tela do cálculo já faz).
- * Teste: node tools/test-pranchas-dxf.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* módulo ausente */ } }
-    return null;
-  }
-  function BD() { return dep("BimDxf", "./bimdxf.js"); }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function PD() { return dep("PadraoDet", "./padraodet.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var x = Number(v); return isFinite(x) ? x : d; }
-  function hip(x, y) { return Math.sqrt(x * x + y * y); }
-
-  /* a letra do SVG é o corpo; a altura do TEXT do DXF é a da maiúscula (a mesma conta do DXF da estrutura desenhada) */
-  var ALT = 0.72;
-  var VERMELHO = "#c00000";
-  var PEND = "EST-PENDENCIA", MOLDURA = "FOLHA-MOLDURA";
-
-  function atributos(s) { var o = {}, re = /([\w:-]+)="([^"]*)"/g, m; while ((m = re.exec(s))) o[m[1]] = m[2]; return o; }
-  function desesc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
-  /* códigos de controle do AutoCAD: o romans.shx não tem Ø, ° nem ± */
-  function paraTexto(s) { return txt(s).replace(/Ø/g, "%%c").replace(/ø/g, "%%c").replace(/°/g, "%%d").replace(/±/g, "%%p"); }
-
-  /* ------------------------------------------------------------ layers */
-  /* cada layer do Padrão RA entra no doc com a pena (mm), a cor ACI e o tipo de linha que o Padrão manda */
-  function resolvedor(doc, meta) {
-    var P = PD(), base = null, cache = {}, mapa = meta.camadas || {};
-    try { base = P ? P.normPadrao(meta.padrao || P.padraoRA()) : null; } catch (e) { base = null; }
-    function est(lay) {
-      if (cache[lay]) return cache[lay];
-      var l = null; try { l = base ? P.linhaDe(base, lay) : null; } catch (e) { l = null; }
-      var lt = l && l.dash ? (lay === "EST-EIXO" ? "TRACO-PONTO" : "TRACEJADO") : "CONTINUOUS";
-      cache[lay] = doc.camada(lay, l ? l.mm : 0.25, lt, l ? l.aci : 7);
-      return cache[lay];
-    }
-    function pend() { return cache[PEND] || (cache[PEND] = doc.camada(PEND, 0.25, "CONTINUOUS", 1)); }
-    function moldura() { return cache[MOLDURA] || (cache[MOLDURA] = doc.camada(MOLDURA, 0.5, "CONTINUOUS", 7)); }
-    return {
-      est: est, pend: pend,
-      /* camada do desenho (MET-*, MAD-*) → layer do Padrão RA */
-      de: function (cam) {
-        cam = txt(cam);
-        if (/-MOLDURA$/.test(cam)) return moldura();
-        if (/-PEND(T)?$/.test(cam)) return pend();
-        return est(mapa[cam] || "EST-LINHA-FINA");
-      }
-    };
-  }
-  /* a função que o BimDxf.svgParaDxf (modo camadaPor) chama para cada elemento do SVG */
-  function camadaPorDe(R, meta) {
-    var tituloH = num(meta.tituloH, 99);
-    return function (tag, a) {
-      var fill = txt(a.fill).toLowerCase(), st = txt(a.stroke).toLowerCase(), verm = fill === VERMELHO || st === VERMELHO;
-      if (tag === "text") return verm ? R.pend() : R.est(num(a["font-size"], 0) >= tituloH - 0.01 ? "EST-TITULO" : "EST-TEXTO");
-      if (tag === "fill") {
-        if (verm) return R.pend();
-        return (fill === "#000" || fill === "#000000" || fill === "black") ? R.est("EST-FORMA-CORTE") : R.est("EST-HACHURA");
-      }
-      if (a["data-cam"]) return R.de(a["data-cam"]);
-      /* traço branco sem camada = apagador do SVG (esconde o que passa por baixo): no CAD não existe fundo */
-      if (st === "#fff" || st === "#ffffff" || st === "white") return null;
-      return R.est("EST-LINHA-FINA");
-    };
-  }
-
-  /* ------------------------------------------------------------ cotas (DIMENSION) */
-  function pontos(s) { return txt(s).trim().split(/\s+/).filter(Boolean).map(function (q) { var v = q.split(","); return [+v[0], +v[1]]; }); }
-  function textosDe(inner) { var out = [], re = /<text\b([^>]*)>([^<]*)<\/text>/g, m; while ((m = re.exec(inner))) out.push({ a: atributos(m[1]), s: desesc(m[2]) }); return out; }
-  /* entidade TEXT (em coordenadas do DXF) de um <text> do SVG */
-  function textoEnt(t, camada, H) {
-    var a = t.a, mr = /rotate\(([-\d.eE]+)/.exec(a.transform || ""), fs = num(a["font-size"], 2.5), anc = a["text-anchor"];
-    return { t: "TEXT", camada: camada, x: num(a.x, 0), y: H - num(a.y, 0), h: fs * ALT, s: paraTexto(t.s), ang: -(mr ? +mr[1] : 0), centro: anc === "middle", direita: anc === "end" };
-  }
-  /* troca cada grupo `data-dimgrp` por DIMENSION; devolve o SVG sem as linhas e textos dessas cotas (o que sobra do grupo —
-     o círculo de origem da cota acumulada — continua no desenho) */
-  /* ⚠ O QUE A COTA MEDE (revisão adversarial 21/10/2026): o DXF é a folha em mm de papel 1:1, mas o texto da cota é a medida
-     da OBRA (5714 mm a 1:75; 288 cm a 1:30). Com DIMLFAC 1 a DIMENSION media o papel: quem tirasse o texto forçado, ou
-     esticasse a cota no AutoCAD, via "76" no lugar de "5714". O fator de cada cota é o da escala da vista dela (uma folha
-     mistura escalas — "INDICADA"): sai do próprio texto ÷ a medida no papel, aceito só se for uma escala de desenho (ou
-     ampliação 2:1, 5:1…) e se a medida × fator cair a até 1 unidade do texto. Texto que não é número (ou fator que não fecha) fica no estilo 1:1, como antes. */
-  var FATORES = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 3, 4, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000];
-  function numeroDaCota(s) {
-    var t = txt(s).replace(/\s+/g, "");
-    if (!/^\d{1,3}(\.\d{3})*(,\d+)?$|^\d+(,\d+)?$/.test(t)) return null;
-    return Number(t.replace(/\./g, "").replace(",", "."));
-  }
-  function fatorDaCota(s, medida) {
-    var v = numeroDaCota(s), m = num(medida, 0), melhor = null;
-    if (v == null || !(v > 0) || !(m > 1e-6)) return 1;
-    var casas = (txt(s).split(",")[1] || "").length, tol = Math.pow(10, -casas);
-    FATORES.forEach(function (F) {
-      var d = Math.abs(m * F - v);
-      /* folga: 1 na última casa do texto (a cadeia de cotas redistribui o arredondamento para fechar o total: 5714 + 5715 + …)
-         e a medida do papel, que vem do SVG com 3 casas (±0,002 mm × fator); entre dois fatores, o mais perto */
-      if (d <= tol + 0.002 * F + 1e-9 && (melhor === null || d < melhor.d)) melhor = { F: F, d: d };
-    });
-    return melhor ? melhor.F : 1;
-  }
-  function cotas(svg, doc, R, H, avisos) {
-    var re = /<g data-dimgrp="(\w+)" data-pts="([^"]*)" data-off="([^"]*)" data-seg="([^"]*)" data-ext="([^"]*)" data-e="([^"]*)">([\s\S]*?)<\/g>/g, n = 0, estilos = {}, camCota = null;
-    var resto = svg.replace(re, function (_, tipo, ptsS, offS, segS, extS, eS, inner) {
-      var P = pontos(ptsS), off = num(offS, NaN), segs = segS ? segS.split(",").map(Number) : [], tx = textosDe(inner);
-      var ext = extS.split(",").map(function (v) { return v === "x" ? null : num(v, null); }), ee = eS.split(",").map(function (v) { return num(v, 1.2); });
-      var L = P.length > 1 ? hip(P[P.length - 1][0] - P[0][0], P[P.length - 1][1] - P[0][1]) : 0;
-      if (P.length < 2 || !isFinite(off) || L < 1e-6 || tx.length !== segs.length) { avisos.push("Uma cota (" + tipo + ") não pôde virar DIMENSION: saiu em traços soltos."); return inner; }
-      var ux = (P[P.length - 1][0] - P[0][0]) / L, uy = (P[P.length - 1][1] - P[0][1]) / L, nx = uy, ny = -ux, sg = off >= 0 ? 1 : -1;
-      var Q = P.map(function (p) { return [p[0] + nx * off, p[1] + ny * off]; });
-      var ang = Math.atan2(-uy, ux) * 180 / Math.PI;
-      if (ang > 90.0001) ang -= 180; else if (ang <= -90.0001) ang += 180;
-      camCota = camCota || R.est("EST-COTA");
-      var hTxt = num(tx[0] && tx[0].a["font-size"], 2.5) * ALT;
-      /* um estilo por fator (escala da vista) e casas do texto: "RA mm" (1:1, o de antes), "RA mm x75", "RA mm x3 ,1"… */
-      function estiloDe(s, medida) {
-        var fa = fatorDaCota(s, medida), ca = fa === 1 && numeroDaCota(s) == null ? 0 : (txt(s).replace(/\s+/g, "").split(",")[1] || "").length;
-        var nome = "RA mm" + (fa !== 1 ? " x" + String(fa).replace(".", ",") : "") + (ca ? " ," + ca : "");
-        if (!estilos[nome]) estilos[nome] = doc.estiloCota(nome, { escala: 1, fator: fa, texto: hTxt, casas: ca, traco: 1.1 });
-        return estilos[nome];
-      }
-      function F(p) { return [p[0], H - p[1]]; }
-      segs.forEach(function (i, k) {
-        var ia = tipo === "acum" ? 0 : i, ib = tipo === "acum" ? i : i + 1;
-        if (ia < 0 || ib >= P.length || ia === ib) { doc.add(textoEnt(tx[k], camCota, H)); return; }   /* sem trecho a medir (o "0" da origem): fica só o texto */
-        var graf = [];
-        function ln(x1, y1, x2, y2) { var A = F([x1, y1]), B = F([x2, y2]); graf.push({ t: "LINE", camada: camCota, p: [A[0], A[1], B[0], B[1]] }); }
-        function tique(q) { var tx2 = (ux + nx) / Math.SQRT2, ty2 = (uy + ny) / Math.SQRT2; ln(q[0] - tx2 * 1.1, q[1] - ty2 * 1.1, q[0] + tx2 * 1.1, q[1] + ty2 * 1.1); }
-        /* as linhas de chamada e a linha de cota como o desenho as fez: folga em cada ponto (ou nenhuma) e o quanto a linha passa das pontas */
-        [ia, ib].forEach(function (j) { if (ext[j] != null) ln(P[j][0] + nx * ext[j] * sg, P[j][1] + ny * ext[j] * sg, Q[j][0] + nx * 1.5 * sg, Q[j][1] + ny * 1.5 * sg); });
-        var e0 = ia === 0 ? ee[0] : 0, e1 = ib === P.length - 1 ? ee[1] : 0;
-        ln(Q[ia][0] - ux * e0, Q[ia][1] - uy * e0, Q[ib][0] + ux * e1, Q[ib][1] + uy * e1);
-        if (tipo !== "acum") tique(Q[ia]);
-        tique(Q[ib]);
-        graf.push(textoEnt(tx[k], camCota, H));
-        var med = hip(P[ib][0] - P[ia][0], P[ib][1] - P[ia][1]);
-        doc.cota(camCota, estiloDe(tx[k].s, med), F(P[ia]), F(P[ib]), F(Q[ia]), ang, med, paraTexto(tx[k].s), graf);
-        n++;
-      });
-      return inner.replace(/<line\b[^>]*\/>/g, "").replace(/<text\b[^>]*>[^<]*<\/text>/g, "");
-    });
-    return { svg: resto, n: n };
-  }
-
-  /* ------------------------------------------------------------ carimbo RA */
-  function carimbo(doc, meta, H) {
-    var P = PR(), L = P.carimboRA(meta.pr, meta.folha, null, meta.empresa || null, meta.geo, { logos: meta.logo ? 1 : 0 }), cam = P.CAMADAS_CARIMBO_RA;
-    Object.keys(cam).forEach(function (nome) { doc.especificar(nome, cam[nome][1], null, cam[nome][0]); });
-    function px(x) { return L.x + x; }
-    function py(y) { return H - (L.y + y); }
-    L.retangulos.forEach(function (r) { doc.poli(r.camada, [[px(r.x), py(r.y)], [px(r.x + r.w), py(r.y)], [px(r.x + r.w), py(r.y + r.h)], [px(r.x), py(r.y + r.h)]], true); });
-    L.linhas.forEach(function (l) { doc.linha(l.camada, px(l.x1), py(l.y1), px(l.x2), py(l.y2)); });
-    L.logos.forEach(function (b) { doc.texto("RA-CARIMBO-LOGO", px(b.x + b.w / 2), py(b.y + b.h / 2) - 1.25 * L.k, 2.5 * L.k, "[LOGO]", 0, true); });
-    L.textos.forEach(function (t) { doc.texto(t.camada, px(t.x), py(t.y), t.h, t.campo === "folha" && meta.rotulo ? meta.rotulo : t.s, 0, t.al === "C"); });
-  }
-
-  /* ------------------------------------------------------------ a folha */
-  function dxfDaFolha(folha, op) {
-    var X = BD(), P = PR(); op = op || {};
-    if (!X || !X.novoDoc || !X.svgParaDxf) throw new Error("O motor de DXF (js/bimdxf.js) não carregou.");
-    if (!P || !P.carimboRA) throw new Error("O motor de pranchas (js/prancha.js) não carregou.");
-    if (!folha || !folha.svg) throw new Error("Folha sem desenho.");
-    var meta = folha.dxf;
-    if (!meta || !meta.geo || !meta.pr) throw new Error("A folha não traz os dados do carimbo (folha.dxf): gere as pranchas de novo.");
-    var H = meta.geo.papel.h, doc = X.novoDoc({ unidade: "mm" }), avisos = arr(op.avisos);
-    doc.escala = 1;
-    var R = resolvedor(doc, meta);
-    /* o carimbo do SVG sai (o DXF refaz o carimbo RA pelas primitivas do prancha.js, nas layers do gabarito) */
-    var svg = folha.svg.replace(/<g [^>]*data-carimbo="RA"[^>]*>[\s\S]*?<\/g>/, "");
-    var c = cotas(svg, doc, R, H, avisos);
-    X.svgParaDxf(c.svg, doc, { pt: function (x, y) { return [x, H - y]; }, s: 1 }, { camadaPor: camadaPorDe(R, meta), alturaTexto: ALT, paraTexto: paraTexto });
-    carimbo(doc, meta, H);
-    var s = X.escrever(doc);
-    /* a letra do Padrão RA: RomanS (romans.shx), estilo RA_TQS — o mesmo texto do DXF, só o estilo trocado (como o DXF da estrutura desenhada) */
-    return s.replace(/(\r?\n)RA-ARIAL(\r?\n)/g, "$1RA_TQS$2").replace(/(\r?\n)arial\.ttf(\r?\n)/g, "$1romans.shx$2");
-  }
-
-  /* ------------------------------------------------------------ o jogo inteiro */
-  function limpo(s) {
-    var t = txt(s);
-    try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { /* sem normalize */ }
-    return t.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-  }
-  function nomeArquivo(f, i) { return (limpo((f.numero || ("folha-" + (i + 1))) + "-" + (f.titulo || "")).slice(0, 90) || ("folha-" + (i + 1))) + ".dxf"; }
-  /* saida = o devolvido por AcoPranchas.gerar / MadPranchas.gerar ({ ok, folhas, avisos }) */
-  function arquivos(saida, opcoes) {
-    opcoes = opcoes || {};
-    var avisos = [], out = {}, nomes = [], falhas = [];
-    if (!saida || !saida.ok || !arr(saida.folhas).length) return { ok: false, arquivos: {}, nomes: [], avisos: ["Sem pranchas geradas: gere as pranchas antes do DXF."], resumo: null };
-    saida.folhas.forEach(function (f, i) {
-      var nome = nomeArquivo(f, i), k = 2;
-      while (out[nome]) { nome = nome.replace(/(-\d+)?\.dxf$/, "-" + (k++) + ".dxf"); }
-      try { out[nome] = dxfDaFolha(f, { avisos: avisos }); nomes.push(nome); }
-      catch (e) { falhas.push((f.numero || ("folha " + (i + 1))) + ": " + (e && e.message ? e.message : e)); }
-    });
-    falhas.forEach(function (m) { avisos.push("DXF não gerado - " + m); });
-    return { ok: nomes.length > 0 && !falhas.length, arquivos: out, nomes: nomes, avisos: avisos, resumo: { folhas: saida.folhas.length, dxf: nomes.length, bytes: nomes.reduce(function (t, k) { return t + out[k].length; }, 0) } };
-  }
-
-  var PranchasDxf = { dxfDaFolha: dxfDaFolha, arquivos: arquivos, nomeArquivo: nomeArquivo, paraTexto: paraTexto, PENDENCIA: PEND };
-  global.PranchasDxf = PranchasDxf;
-  if (typeof module !== "undefined" && module.exports) module.exports = PranchasDxf;
+/*RA:9784e739ce4ea5755f2d7069b712c7d3:c16090855d7f907c5e3949f2ec4d7374*/
+(function (a) {
+"use strict";
+function b(F, G) {
+if (a[F]) return a[F];
+if (typeof require === "function") { try { return require(G); } catch (H) { } }
+return null;
+}
+function c() { return b("BimDxf", "./bimdxf.js"); }
+function d() { return b("Prancha", "./prancha.js"); }
+function e() { return b("PadraoDet", "./padraodet.js"); }
+function f(F) { return Array.isArray(F) ? F : []; }
+function g(F) { return F == null ? "" : String(F); }
+function h(F, G) { var H = Number(F); return isFinite(H) ? H : G; }
+function i(F, G) { return Math.sqrt(F * F + G * G); }
+var j = 0.72;
+var k = "#c00000";
+var l = "EST-PENDENCIA", m = "FOLHA-MOLDURA";
+function n(F) { var G = {}, H = /([\w:-]+)="([^"]*)"/g, I; while ((I = H.exec(F))) G[I[1]] = I[2]; return G; }
+function o(F) { return g(F).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
+function p(F) { return g(F).replace(/Ø/g, "%%c").replace(/ø/g, "%%c").replace(/°/g, "%%d").replace(/±/g, "%%p"); }
+function q(F, G) {
+var H = e(), I = null, J = {}, K = G.camadas || {};
+try { I = H ? H.normPadrao(G.padrao || H.padraoRA()) : null; } catch (O) { I = null; }
+function L(O) {
+if (J[O]) return J[O];
+var P = null; try { P = I ? H.linhaDe(I, O) : null; } catch (R) { P = null; }
+var Q = P && P.dash ? (O === "EST-EIXO" ? "TRACO-PONTO" : "TRACEJADO") : "CONTINUOUS";
+J[O] = F.camada(O, P ? P.mm : 0.25, Q, P ? P.aci : 7);
+return J[O];
+}
+function M() { return J[l] || (J[l] = F.camada(l, 0.25, "CONTINUOUS", 1)); }
+function N() { return J[m] || (J[m] = F.camada(m, 0.5, "CONTINUOUS", 7)); }
+return {
+est: L, pend: M,
+de: function (O) {
+O = g(O);
+if (/-MOLDURA$/.test(O)) return N();
+if (/-PEND(T)?$/.test(O)) return M();
+return L(K[O] || "EST-LINHA-FINA");
+}
+};
+}
+function r(F, G) {
+var H = h(G.tituloH, 99);
+return function (I, J) {
+var K = g(J.fill).toLowerCase(), L = g(J.stroke).toLowerCase(), M = K === k || L === k;
+if (I === "text") return M ? F.pend() : F.est(h(J["font-size"], 0) >= H - 0.01 ? "EST-TITULO" : "EST-TEXTO");
+if (I === "fill") {
+if (M) return F.pend();
+return (K === "#000" || K === "#000000" || K === "black") ? F.est("EST-FORMA-CORTE") : F.est("EST-HACHURA");
+}
+if (J["data-cam"]) return F.de(J["data-cam"]);
+if (L === "#fff" || L === "#ffffff" || L === "white") return null;
+return F.est("EST-LINHA-FINA");
+};
+}
+function s(F) { return g(F).trim().split(/\s+/).filter(Boolean).map(function (G) { var H = G.split(","); return [+H[0], +H[1]]; }); }
+function t(F) { var G = [], H = /<text\b([^>]*)>([^<]*)<\/text>/g, I; while ((I = H.exec(F))) G.push({ a: n(I[1]), s: o(I[2]) }); return G; }
+function u(F, G, H) {
+var I = F.a, J = /rotate\(([-\d.eE]+)/.exec(I.transform || ""), K = h(I["font-size"], 2.5), L = I["text-anchor"];
+return { t: "TEXT", camada: G, x: h(I.x, 0), y: H - h(I.y, 0), h: K * j, s: p(F.s), ang: -(J ? +J[1] : 0), centro: L === "middle", direita: L === "end" };
+}
+var v = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 3, 4, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000];
+function w(F) {
+var G = g(F).replace(/\s+/g, "");
+if (!/^\d{1,3}(\.\d{3})*(,\d+)?$|^\d+(,\d+)?$/.test(G)) return null;
+return Number(G.replace(/\./g, "").replace(",", "."));
+}
+function x(F, G) {
+var H = w(F), I = h(G, 0), J = null;
+if (H == null || !(H > 0) || !(I > 1e-6)) return 1;
+var K = (g(F).split(",")[1] || "").length, L = Math.pow(10, -K);
+v.forEach(function (M) {
+var N = Math.abs(I * M - H);
+if (N <= L + 0.002 * M + 1e-9 && (J === null || N < J.d)) J = { F: M, d: N };
+});
+return J ? J.F : 1;
+}
+function y(F, G, H, I, J) {
+var K = /<g data-dimgrp="(\w+)" data-pts="([^"]*)" data-off="([^"]*)" data-seg="([^"]*)" data-ext="([^"]*)" data-e="([^"]*)">([\s\S]*?)<\/g>/g, L = 0, M = {}, N = null;
+var O = F.replace(K, function (P, Q, R, S, T, U, V, W) {
+var X = s(R), Y = h(S, NaN), Z = T ? T.split(",").map(Number) : [], _ = t(W);
+var $ = U.split(",").map(function (ma) { return ma === "x" ? null : h(ma, null); }), aa = V.split(",").map(function (ma) { return h(ma, 1.2); });
+var ba = X.length > 1 ? i(X[X.length - 1][0] - X[0][0], X[X.length - 1][1] - X[0][1]) : 0;
+if (X.length < 2 || !isFinite(Y) || ba < 1e-6 || _.length !== Z.length) { J.push("Uma cota (" + Q + ") não pôde virar DIMENSION: saiu em traços soltos."); return W; }
+var ca = (X[X.length - 1][0] - X[0][0]) / ba, da = (X[X.length - 1][1] - X[0][1]) / ba, ea = da, fa = -ca, ga = Y >= 0 ? 1 : -1;
+var ha = X.map(function (ma) { return [ma[0] + ea * Y, ma[1] + fa * Y]; });
+var ia = Math.atan2(-da, ca) * 180 / Math.PI;
+if (ia > 90.0001) ia -= 180; else if (ia <= -90.0001) ia += 180;
+N = N || H.est("EST-COTA");
+var ja = h(_[0] && _[0].a["font-size"], 2.5) * j;
+function ka(ma, na) {
+var oa = x(ma, na), pa = oa === 1 && w(ma) == null ? 0 : (g(ma).replace(/\s+/g, "").split(",")[1] || "").length;
+var qa = "RA mm" + (oa !== 1 ? " x" + String(oa).replace(".", ",") : "") + (pa ? " ," + pa : "");
+if (!M[qa]) M[qa] = G.estiloCota(qa, { escala: 1, fator: oa, texto: ja, casas: pa, traco: 1.1 });
+return M[qa];
+}
+function la(ma) { return [ma[0], I - ma[1]]; }
+Z.forEach(function (ma, na) {
+var oa = Q === "acum" ? 0 : ma, pa = Q === "acum" ? ma : ma + 1;
+if (oa < 0 || pa >= X.length || oa === pa) { G.add(u(_[na], N, I)); return; }
+var qa = [];
+function ra(wa, xa, ya, za) { var Aa = la([wa, xa]), Ba = la([ya, za]); qa.push({ t: "LINE", camada: N, p: [Aa[0], Aa[1], Ba[0], Ba[1]] }); }
+function sa(wa) { var xa = (ca + ea) / Math.SQRT2, ya = (da + fa) / Math.SQRT2; ra(wa[0] - xa * 1.1, wa[1] - ya * 1.1, wa[0] + xa * 1.1, wa[1] + ya * 1.1); }
+[oa, pa].forEach(function (wa) { if ($[wa] != null) ra(X[wa][0] + ea * $[wa] * ga, X[wa][1] + fa * $[wa] * ga, ha[wa][0] + ea * 1.5 * ga, ha[wa][1] + fa * 1.5 * ga); });
+var ta = oa === 0 ? aa[0] : 0, ua = pa === X.length - 1 ? aa[1] : 0;
+ra(ha[oa][0] - ca * ta, ha[oa][1] - da * ta, ha[pa][0] + ca * ua, ha[pa][1] + da * ua);
+if (Q !== "acum") sa(ha[oa]);
+sa(ha[pa]);
+qa.push(u(_[na], N, I));
+var va = i(X[pa][0] - X[oa][0], X[pa][1] - X[oa][1]);
+G.cota(N, ka(_[na].s, va), la(X[oa]), la(X[pa]), la(ha[oa]), ia, va, p(_[na].s), qa);
+L++;
+});
+return W.replace(/<line\b[^>]*\/>/g, "").replace(/<text\b[^>]*>[^<]*<\/text>/g, "");
+});
+return { svg: O, n: L };
+}
+function z(F, G, H) {
+var I = d(), J = I.carimboRA(G.pr, G.folha, null, G.empresa || null, G.geo, { logos: G.logo ? 1 : 0 }), K = I.CAMADAS_CARIMBO_RA;
+Object.keys(K).forEach(function (N) { F.especificar(N, K[N][1], null, K[N][0]); });
+function L(N) { return J.x + N; }
+function M(N) { return H - (J.y + N); }
+J.retangulos.forEach(function (N) { F.poli(N.camada, [[L(N.x), M(N.y)], [L(N.x + N.w), M(N.y)], [L(N.x + N.w), M(N.y + N.h)], [L(N.x), M(N.y + N.h)]], true); });
+J.linhas.forEach(function (N) { F.linha(N.camada, L(N.x1), M(N.y1), L(N.x2), M(N.y2)); });
+J.logos.forEach(function (N) { F.texto("RA-CARIMBO-LOGO", L(N.x + N.w / 2), M(N.y + N.h / 2) - 1.25 * J.k, 2.5 * J.k, "[LOGO]", 0, true); });
+J.textos.forEach(function (N) { F.texto(N.camada, L(N.x), M(N.y), N.h, N.campo === "folha" && G.rotulo ? G.rotulo : N.s, 0, N.al === "C"); });
+}
+function A(F, G) {
+var H = c(), I = d(); G = G || {};
+if (!H || !H.novoDoc || !H.svgParaDxf) throw new Error("O motor de DXF (js/bimdxf.js) não carregou.");
+if (!I || !I.carimboRA) throw new Error("O motor de pranchas (js/prancha.js) não carregou.");
+if (!F || !F.svg) throw new Error("Folha sem desenho.");
+var J = F.dxf;
+if (!J || !J.geo || !J.pr) throw new Error("A folha não traz os dados do carimbo (folha.dxf): gere as pranchas de novo.");
+var K = J.geo.papel.h, L = H.novoDoc({ unidade: "mm" }), M = f(G.avisos);
+L.escala = 1;
+var N = q(L, J);
+var O = F.svg.replace(/<g [^>]*data-carimbo="RA"[^>]*>[\s\S]*?<\/g>/, "");
+var P = y(O, L, N, K, M);
+H.svgParaDxf(P.svg, L, { pt: function (R, S) { return [R, K - S]; }, s: 1 }, { camadaPor: r(N, J), alturaTexto: j, paraTexto: p });
+z(L, J, K);
+var Q = H.escrever(L);
+return Q.replace(/(\r?\n)RA-ARIAL(\r?\n)/g, "$1RA_TQS$2").replace(/(\r?\n)arial\.ttf(\r?\n)/g, "$1romans.shx$2");
+}
+function B(F) {
+var G = g(F);
+try { G = G.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (H) { }
+return G.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+}
+function C(F, G) { return (B((F.numero || ("folha-" + (G + 1))) + "-" + (F.titulo || "")).slice(0, 90) || ("folha-" + (G + 1))) + ".dxf"; }
+function D(F, G) {
+G = G || {};
+var H = [], I = {}, J = [], K = [];
+if (!F || !F.ok || !f(F.folhas).length) return { ok: false, arquivos: {}, nomes: [], avisos: ["Sem pranchas geradas: gere as pranchas antes do DXF."], resumo: null };
+F.folhas.forEach(function (L, M) {
+var N = C(L, M), O = 2;
+while (I[N]) { N = N.replace(/(-\d+)?\.dxf$/, "-" + (O++) + ".dxf"); }
+try { I[N] = A(L, { avisos: H }); J.push(N); }
+catch (P) { K.push((L.numero || ("folha " + (M + 1))) + ": " + (P && P.message ? P.message : P)); }
+});
+K.forEach(function (L) { H.push("DXF não gerado - " + L); });
+return { ok: J.length > 0 && !K.length, arquivos: I, nomes: J, avisos: H, resumo: { folhas: F.folhas.length, dxf: J.length, bytes: J.reduce(function (L, M) { return L + I[M].length; }, 0) } };
+}
+var E = { dxfDaFolha: A, arquivos: D, nomeArquivo: C, paraTexto: p, PENDENCIA: l };
+a.PranchasDxf = E;
+if (typeof module !== "undefined" && module.exports) module.exports = E;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

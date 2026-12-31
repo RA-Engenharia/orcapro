@@ -1,22 +1,11 @@
-/* =====================================================================
- * bimcotas.css — COTAR FÁCIL (js/bimcotasui.js + a cota 2D da P7):
- * o valor ao lado do cursor no 3D, a prévia da cota na vista 2D (o ponto
- * encaixado e o número antes do clique), a cota ÓRFÃ em vermelho e o
- * diálogo do arredondamento. Só tokens do css/app.css (tema claro e
- * escuro); tudo nasce escondido — sem o modelador nada disto aparece.
- * ===================================================================== */
-
-/* 3D: o valor da cota junto ao cursor, antes do clique */
+/*RA:e7b2b588867c60fdef71ed1f6b292729:ec739d57b28f2dd9eb5028b7f88e3a18*/
 .bct-vivo {
   position: absolute; z-index: 7; display: none; pointer-events: none;
   padding: 3px 8px; border: 1px solid var(--aco); border-radius: var(--raio-sm);
   background: var(--card-bg); color: var(--texto); font-size: var(--t-micro); font-weight: 600;
   font-variant-numeric: tabular-nums; box-shadow: var(--sombra-sm); white-space: nowrap;
 }
-
-/* vista 2D: o ponto encaixado e o número da prévia (a tinta é a da vista: --d2-sel) */
 .a7-previa-snap { fill: none; stroke: var(--d2-sel, var(--aco)); stroke-width: 1.5; pointer-events: none; }
-/* a dica do encaixe (nome + valor): pequena, fonte normal, fora do ponto (16 px abaixo e à direita do cursor) */
 .a7-dica-encaixe {
   position: fixed; z-index: 60; pointer-events: none; padding: 1px 6px; border-radius: 3px; white-space: nowrap;
   font: 400 11px/1.4 Arial, "IBM Plex Sans", "Segoe UI", sans-serif; letter-spacing: normal;
@@ -27,24 +16,12 @@
   fill: var(--d2-sel, var(--aco)); font-family: Arial, "IBM Plex Sans", "Segoe UI", sans-serif; font-weight: 700;
   paint-order: stroke; stroke: var(--d2-papel, var(--bg)); stroke-width: 3px; stroke-linejoin: round; pointer-events: none;
 }
-
-/* a cota ÓRFÃ (a peça sumiu): vermelha, não some */
 .a7-orfa .a7-l, .a7-orfa .a7-marca { stroke: var(--a7-erro, var(--vermelho)); stroke-dasharray: 4 2; }
 .a7-orfa .a7-tx, .a7-orfa .a7-cheio { fill: var(--a7-erro, var(--vermelho)); }
-
-/* a cota selecionada: o texto se arrasta */
 .a7-sel .a7-tx { cursor: move; }
-
-/* diálogo do arredondamento */
 .bct-dlg { display: flex; flex-direction: column; gap: 10px; color: var(--texto); }
 .bct-op { display: block; padding: 8px 10px; border: 1px solid var(--linha); border-radius: var(--raio-sm); background: var(--card-bg); cursor: pointer; line-height: 1.4; }
 .bct-op:hover, .bct-op:focus-within { border-color: var(--aco); }
 .bct-op input { accent-color: var(--aco); }
-
-/* COTAS (14/10/2026): com a ferramenta de anotação armada numa vista 2D, o selo da disciplina
-   (o canto de baixo da vista, por cima do desenho) apaga — ele cobria o título da vista e a cota
-   que caísse ali. Sem ferramenta ele volta (é o que sai no print da tela). */
 .rv-palco[data-mk-ferr][data-mk-ferr] .rv-disc-selo { opacity: 0; transition: opacity .15s ease; }
-/* ... e as cotas AUTOMÁTICAS da vista (as do desenho, cinza) recuam enquanto a ferramenta está armada: elas
-   ocupam a mesma faixa por fora do desenho onde a cota do projeto vai e embaralhavam a leitura. */
 .d2-vista-tela[data-a7-ferr] .d2-cota { opacity: .22; transition: opacity .15s ease; }

@@ -1,418 +1,336 @@
-/* =====================================================================
- * docobra.js — MOTOR do arquivo de documentos da obra.
- *
- * Puro: sem DOM, sem Store, sem rede. Roda no gate em Node. A tela é o
- * js/docobraui.js; a assinatura digital é do assinador local, chamado pelo
- * servidor (server/assinador.js).
- *
- * O QUE UM DOCUMENTO GUARDA (entidade `obra_docs`, sincroniza):
- *   ficha  — obra, tipo, disciplina, título, código, revisão, data, situação
- *   arquivo — {chave, nome, tipo, tam, sha256}: os BYTES moram no IndexedDB
- *            do aparelho que adicionou (não viajam; a lista viaja). É a regra
- *            das pranchas e dos anexos do içamento — ver js/nuvem.js.
- *   versoes — todo arquivo que já foi o atual (original, assinado, reassinado),
- *            com SHA-256, quando e por quem. O original nunca se perde.
- *   assinaturas — o que a VERIFICAÇÃO achou dentro do PDF (titular, CNPJ/CPF,
- *            emissor, data, íntegra, cadeia confiável). Nunca o que alguém
- *            digitou: assinatura se lê do arquivo ou não se afirma.
- *   manuscritas — imagem de assinatura AUTORIZADA aplicada, com a autorização.
- *   historico — quem fez o quê e quando (rastreio).
- *
- * ⚠ ASSINATURA SE LÊ DO ARQUIVO. A tela nunca marca "assinado" por clique:
- *   o estado sai de `assinaturas`, que só a verificação preenche. Recado que
- *   mente é pior que recado nenhum.
- * ⚠ SEM MATERIAL DE CLIENTE AQUI (nem em comentário): este arquivo vai para
- *   o PWA público e para o pacote de todo cliente.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TIPOS = [
-    ["proposta", "Proposta comercial"],
-    ["contrato", "Contrato"],
-    ["aditivo", "Aditivo contratual"],
-    ["art_rrt", "ART / RRT"],
-    ["projeto", "Projeto / prancha"],
-    ["memorial_calculo", "Memorial de cálculo"],
-    ["memorial_descritivo", "Memorial descritivo"],
-    ["laudo", "Laudo / parecer técnico"],
-    ["alvara", "Alvará / licença"],
-    ["relatorio", "Relatório"],
-    ["rdo", "Diário de obra (RDO)"],
-    ["medicao", "Boletim de medição"],
-    ["nota", "Nota fiscal / recibo"],
-    ["manual", "Manual do fabricante"],
-    ["termo_garantia", "Termo de garantia"],
-    ["apolice", "Apólice de seguro"],
-    ["ata", "Ata de reunião"],
-    ["outro", "Outro"]
-  ];
-  var DISCIPLINAS = [
-    ["", "—"], ["arquitetura", "Arquitetura"], ["estrutura", "Estrutura"], ["fundacao", "Fundação"],
-    ["hidrossanitario", "Hidrossanitário"], ["eletrico", "Elétrico"], ["climatizacao", "Climatização"],
-    ["incendio", "Incêndio"], ["topografia", "Topografia"], ["geotecnia", "Geotecnia / sondagem"],
-    ["orcamento", "Orçamento"], ["outra", "Outra"]
-  ];
-  /* situação que a PESSOA decide. "Assinado" não está aqui de propósito:
-     sai da verificação do arquivo (ver `estado`). */
-  var SITUACOES = [["rascunho", "Rascunho"], ["emitido", "Emitido"], ["enviado", "Enviado ao cliente"], ["cancelado", "Cancelado"]];
-
-  var MAX_HIST = 60;          // eventos guardados por documento (o registro inteiro viaja num doc de 1 MiB)
-  var MAX_VERSOES = 12;
-
-  function rotulo(lista, id) {
-    for (var i = 0; i < lista.length; i++) if (lista[i][0] === id) return lista[i][1];
-    return "";
-  }
-  function ids(lista) { var m = {}; lista.forEach(function (p) { m[p[0]] = 1; }); return m; }
-  var TIPO_OK = ids(TIPOS), DISC_OK = ids(DISCIPLINAS), SIT_OK = ids(SITUACOES);
-
-  function str(v, max) { v = (v == null) ? "" : String(v); v = v.replace(/[\u0000-\u001f]+/g, " ").trim(); return max ? v.slice(0, max) : v; }
-  function dataOk(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")); }
-
-  /* ---------------------------------------------------------------
-   * LEITURA DO NOME DO ARQUIVO — só para PREENCHER a ficha; a pessoa
-   * confirma. "ABC-EST_R01_Memorial_de_Calculo.pdf" vira código
-   * "ABC-EST", revisão "R01", título "Memorial de Calculo".
-   * --------------------------------------------------------------- */
-  function semExtensao(nome) { return String(nome || "").replace(/\.[a-z0-9]{1,5}$/i, ""); }
-
-  function revisaoDoNome(nome) {
-    var b = semExtensao(nome);
-    var m = b.match(/(?:^|[_\s.\-])R(?:EV)?\.?\s?(\d{1,3})(?=$|[_\s.\-])/i);
-    if (!m) return "";
-    var n = parseInt(m[1], 10);
-    return "R" + (n < 10 ? "0" + n : String(n));
-  }
-  function codigoDoNome(nome) {
-    var b = semExtensao(nome);
-    var m = b.match(/^([A-Z0-9]{2,}(?:-[A-Z0-9]+)+)/);   // MAIÚSCULAS com hífen: o padrão de código de projeto
-    return m ? m[1] : "";
-  }
-  function tituloDoNome(nome) {
-    var b = semExtensao(nome);
-    var cod = codigoDoNome(nome);
-    if (cod) b = b.slice(cod.length);
-    b = b.replace(/(?:^|[_\s.\-])R(?:EV)?\.?\s?\d{1,3}(?=$|[_\s.\-])/i, " ");
-    b = b.replace(/[_]+/g, " ").replace(/\s+-\s+/g, " — ").replace(/\s+/g, " ").replace(/^[\s\-—]+|[\s\-—]+$/g, "");
-    return b || semExtensao(nome);
-  }
-  function tipoDoNome(nome) {
-    var b = semExtensao(nome).replace(/_/g, " ");
-    if (/memorial.{0,6}c[aá]lculo/i.test(b)) return "memorial_calculo";
-    if (/memorial/i.test(b)) return "memorial_descritivo";
-    if (/aditivo/i.test(b)) return "aditivo";
-    if (/contrato/i.test(b)) return "contrato";
-    if (/proposta/i.test(b)) return "proposta";
-    if (/(^|\W)(ART|RRT)(\W|$)/.test(b)) return "art_rrt";
-    if (/laudo|parecer/i.test(b)) return "laudo";
-    if (/alvar[aá]|licen[cç]a/i.test(b)) return "alvara";
-    if (/(^|\W)RDO(\W|$)|di[aá]rio de obra/i.test(b)) return "rdo";
-    if (/boletim|medi[cç][aã]o/i.test(b)) return "medicao";
-    if (/prancha|planta|corte|fachada|detalhe|projeto|loca[cç][aã]o/i.test(b)) return "projeto";
-    if (/(^|\W)ata(\W|$)/i.test(b)) return "ata";
-    if (/ap[oó]lice|seguro/i.test(b)) return "apolice";
-    if (/nota fiscal|(^|\W)NF(-?e)?(\W|$)|recibo/i.test(b)) return "nota";
-    if (/(termo|certificado).{0,4}garantia/i.test(b)) return "termo_garantia";
-    if (/(^|\W)manual(\W|$)/i.test(b)) return "manual";
-    if (/relat[oó]rio/i.test(b)) return "relatorio";
-    return "outro";
-  }
-  function proximaRevisao(rev) {
-    var m = String(rev || "").match(/(\d+)\s*$/);
-    if (!m) return "R01";
-    var n = parseInt(m[1], 10) + 1;
-    return "R" + (n < 10 ? "0" + n : String(n));
-  }
-
-  /* ---------------------------------------------------------------
-   * REGISTRO
-   * --------------------------------------------------------------- */
-  function normalizar(r) {
-    r = r || {};
-    var o = {};
-    for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k)) o[k] = r[k];
-    o.obraId = str(o.obraId, 80);
-    o.obraNome = str(o.obraNome, 160);
-    o.tipo = TIPO_OK[o.tipo] ? o.tipo : "outro";
-    o.disciplina = DISC_OK[o.disciplina] ? o.disciplina : "";
-    o.titulo = str(o.titulo, 200);
-    o.codigo = str(o.codigo, 80);
-    o.revisao = str(o.revisao, 20);
-    o.data = dataOk(o.data) ? o.data : "";
-    o.observacao = str(o.observacao, 500);
-    o.situacao = SIT_OK[o.situacao] ? o.situacao : "emitido";
-    o.arquivo = o.arquivo && typeof o.arquivo === "object" ? o.arquivo : null;
-    o.versoes = Array.isArray(o.versoes) ? o.versoes.slice(-MAX_VERSOES) : [];
-    o.assinaturas = Array.isArray(o.assinaturas) ? o.assinaturas : [];
-    o.manuscritas = Array.isArray(o.manuscritas) ? o.manuscritas : [];
-    o.historico = Array.isArray(o.historico) ? o.historico.slice(-MAX_HIST) : [];
-    o.substitui = str(o.substitui, 80);
-    o.substituidoPor = str(o.substituidoPor, 80);
-    o.vinculo = (o.vinculo && o.vinculo.docTipo && o.vinculo.docId) ? { docTipo: str(o.vinculo.docTipo, 40), docId: str(o.vinculo.docId, 80) } : null;
-    return o;
-  }
-
-  function validar(r) {
-    var e = [];
-    if (!r.obraId) e.push("Escolha a obra: todo documento pertence a uma obra.");
-    if (!r.titulo) e.push("Informe o título do documento.");
-    if (r.data && !dataOk(r.data)) e.push("A data precisa estar no formato dia/mês/ano.");
-    if (!r.arquivo || !r.arquivo.chave || !r.arquivo.sha256) e.push("Falta o arquivo do documento.");
-    return e;
-  }
-
-  function evento(r, acao, por, detalhe, agoraISO) {
-    r.historico = (r.historico || []).concat([{ em: agoraISO || "", por: str(por, 80), acao: str(acao, 40), detalhe: str(detalhe, 300) }]).slice(-MAX_HIST);
-    return r;
-  }
-
-  /* arquivo = {chave, nome, tipo, tam, sha256}; o anterior continua nas versões */
-  function trocarArquivo(r, arquivo, por, motivo, agoraISO) {
-    var a = { chave: str(arquivo.chave, 200), nome: str(arquivo.nome, 200), tipo: str(arquivo.tipo, 80),
-      tam: +arquivo.tam || 0, sha256: str(arquivo.sha256, 64).toLowerCase() };
-    r.arquivo = a;
-    r.versoes = (r.versoes || []).concat([{ chave: a.chave, nome: a.nome, tam: a.tam, sha256: a.sha256,
-      em: agoraISO || "", por: str(por, 80), motivo: str(motivo, 120) }]).slice(-MAX_VERSOES);
-    return r;
-  }
-
-  /* resultado do `/__assinador/verificar` → o que fica no registro.
-     ⚠ `ok` é do VERIFICADOR (íntegra + cadeia + sem alteração proibida).
-     Nada aqui vira true por padrão: campo ausente é falso. */
-  function aplicarVerificacao(r, assinaturas, por, agoraISO) {
-    var l = (assinaturas || []).map(function (a) {
-      return {
-        titular: str(a.titular, 160), documento: str(a.documento, 30), responsavel: str(a.responsavel, 160),
-        emissor: str(a.emissor, 160), icp: a.icp_brasil === true || a.icp === true,
-        data: str(a.data, 40), integra: a.integra === true, confiavel: a.confiavel === true, ok: a.ok === true,
-        problema: str(a.problema_confianca || a.erro || "", 120)
-      };
-    });
-    r.assinaturas = l;
-    r.verificadoEm = agoraISO || "";
-    r.verificadoPor = str(por, 80);
-    return r;
-  }
-
-  function estado(r) {
-    if (!r) return { codigo: "", rotulo: "" };
-    if (r.situacao === "cancelado") return { codigo: "cancelado", rotulo: "Cancelado" };
-    if (r.substituidoPor) return { codigo: "substituido", rotulo: "Substituído por revisão" };
-    var a = r.assinaturas || [];
-    if (a.length) {
-      var ok = a.filter(function (x) { return x.ok; }).length;
-      if (ok === a.length) return { codigo: "assinado", rotulo: a.length === 1 ? "Assinado" : "Assinado (" + a.length + ")" };
-      return { codigo: "pendencia", rotulo: "Assinatura com pendência (" + ok + " de " + a.length + " válidas)" };
-    }
-    return { codigo: r.situacao || "emitido", rotulo: rotulo(SITUACOES, r.situacao || "emitido") || "Emitido" };
-  }
-
-  /* titulares distintos, na ordem em que assinaram — para a coluna da lista */
-  function signatarios(r) {
-    var vistos = {}, out = [];
-    (r.assinaturas || []).forEach(function (a) {
-      var k = (a.titular || "") + "|" + (a.documento || "");
-      if (vistos[k]) { vistos[k].n++; if (!a.ok) vistos[k].ok = false; return; }
-      vistos[k] = { titular: a.titular, documento: a.documento, ok: !!a.ok, n: 1, icp: a.icp };
-      out.push(vistos[k]);
-    });
-    (r.manuscritas || []).forEach(function (m) {
-      out.push({ titular: m.nome, documento: "", ok: true, n: (m.paginas || []).length || 1, manuscrita: true });
-    });
-    return out;
-  }
-
-  function duplicado(lista, obraId, sha256) {
-    var s = String(sha256 || "").toLowerCase();
-    if (!s) return null;
-    for (var i = 0; i < (lista || []).length; i++) {
-      var d = lista[i];
-      if (String(d.obraId) !== String(obraId)) continue;
-      var vs = (d.versoes || []).concat(d.arquivo ? [d.arquivo] : []);
-      for (var j = 0; j < vs.length; j++) if (String(vs[j].sha256 || "").toLowerCase() === s) return d;
-    }
-    return null;
-  }
-
-  /* revisão nova a partir da anterior: mesma ficha, revisão seguinte, liga as duas */
-  function novaRevisao(anterior, rev) {
-    var a = normalizar(anterior);
-    return normalizar({ obraId: a.obraId, obraNome: a.obraNome, tipo: a.tipo, disciplina: a.disciplina,
-      titulo: a.titulo, codigo: a.codigo, revisao: rev || proximaRevisao(a.revisao), situacao: "emitido",
-      substitui: anterior.id || "" });
-  }
-
-  function filtrar(lista, f) {
-    f = f || {};
-    var busca = str(f.busca).toLowerCase();
-    return (lista || []).filter(function (d) {
-      if (f.obraId && f.obraId !== "todas" && String(d.obraId) !== String(f.obraId)) return false;
-      if (f.tipo && d.tipo !== f.tipo) return false;
-      if (f.situacao) {
-        var e = estado(d).codigo;
-        if (f.situacao === "vigentes" ? (e === "substituido" || e === "cancelado") : e !== f.situacao) return false;
-      }
-      if (busca) {
-        var t = [d.titulo, d.codigo, d.revisao, d.observacao, d.arquivo && d.arquivo.nome,
-          rotulo(TIPOS, d.tipo)].concat((d.assinaturas || []).map(function (a) { return a.titular; })).join(" ").toLowerCase();
-        if (t.indexOf(busca) < 0) return false;
-      }
-      return true;
-    });
-  }
-
-  function ordenar(lista) {
-    return (lista || []).slice().sort(function (a, b) {
-      var c = String(a.codigo || "~").localeCompare(String(b.codigo || "~"));
-      if (c) return c;
-      c = String(a.titulo || "").localeCompare(String(b.titulo || ""));
-      if (c) return c;
-      return String(b.revisao || "").localeCompare(String(a.revisao || ""));   // revisão mais nova primeiro
-    });
-  }
-
-  function chaveArquivo(empresaId, obraId, docId, sha256) {
-    return "docobra:" + empresaId + ":" + obraId + ":" + docId + ":" + String(sha256 || "").slice(0, 16);
-  }
-
-  /* nome para baixar: "<código> <revisão> - <título>.pdf", sem caractere proibido no Windows */
-  function nomeParaBaixar(r) {
-    var ext = ((r.arquivo && r.arquivo.nome) || "").match(/\.[a-z0-9]{1,5}$/i);
-    var base = [r.codigo, r.revisao].filter(Boolean).join(" ");
-    base = (base ? base + " - " : "") + (r.titulo || "documento");
-    base = base.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 150);
-    return base + (ext ? ext[0] : ".pdf");
-  }
-
-  /* ---------------------------------------------------------------
-   * ASSINANTES (entidade `doc_assinantes`, da EMPRESA, sem obraId)
-   *   certificado: quem assina com certificado ICP-Brasil deste computador;
-   *                guarda só o CNPJ/CPF e o nome debaixo da linha (âncora).
-   *   manuscrita:  imagem de assinatura de quem NÃO tem certificado e
-   *                AUTORIZOU o uso. Sem autorização registrada não existe.
-   * --------------------------------------------------------------- */
-  function normalizarAssinante(a) {
-    a = a || {};
-    var o = {};
-    for (var k in a) if (Object.prototype.hasOwnProperty.call(a, k)) o[k] = a[k];
-    o.modo = o.modo === "manuscrita" ? "manuscrita" : "certificado";
-    o.nome = str(o.nome, 160);
-    o.papel = str(o.papel, 120);
-    o.ancora = str(o.ancora, 160);
-    o.cert = str(o.cert, 20).replace(/\D/g, "");
-    o.imagem = o.imagem && o.imagem.chave ? { chave: str(o.imagem.chave, 200), nome: str(o.imagem.nome, 160) } : null;
-    var au = o.autorizacao || {};
-    o.autorizacao = { texto: str(au.texto, 400), por: str(au.por, 120), em: dataOk(au.em) ? au.em : "" };
-    o.ativo = o.ativo !== false;
-    return o;
-  }
-  function validarAssinante(a) {
-    var e = [];
-    if (!a.nome) e.push("Informe o nome de quem assina.");
-    if (!a.ancora) e.push("Informe o texto que fica debaixo da linha de assinatura (normalmente o nome, como está no documento).");
-    if (a.modo === "certificado" && !(a.cert.length === 11 || a.cert.length === 14)) e.push("Escolha o certificado (CPF ou CNPJ).");
-    if (a.modo === "manuscrita") {
-      if (!a.imagem) e.push("Falta a imagem da assinatura (PNG sem fundo).");
-      if (!a.autorizacao.texto) e.push("Registre a autorização: quem autorizou o uso da assinatura e para quê.");
-      if (!a.autorizacao.por) e.push("Registre quem confirmou a autorização.");
-      if (!a.autorizacao.em) e.push("Registre a data da autorização.");
-    }
-    return e;
-  }
-  /* texto que vai ao log do assinador junto com a imagem */
-  function textoAutorizacao(a) {
-    var au = a.autorizacao || {};
-    return [a.nome + " autorizou o uso da assinatura manuscrita", au.texto, "confirmado por " + au.por, "em " + au.em].filter(Boolean).join(" — ");
-  }
-
-  /* ---------------------------------------------------------------
-   * SHA-256 DE BYTES — sem WebCrypto. `crypto.subtle` não existe quando o
-   * app é aberto pelo IP da rede (celular/tablet no canteiro: http sem TLS).
-   * O `Util.sha256hex` da casa é de TEXTO (monta um array de bytes JS por
-   * caractere): num PDF de 10 MB ele trava a tela. Este trabalha direto no
-   * Uint8Array, bloco a bloco. Conferido contra o `crypto` do Node no gate.
-   * --------------------------------------------------------------- */
-  var K256 = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-  function sha256Bytes(bytes) {
-    var u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    var H0 = 0x6a09e667, H1 = 0xbb67ae85, H2 = 0x3c6ef372, H3 = 0xa54ff53a, H4 = 0x510e527f, H5 = 0x9b05688c, H6 = 0x1f83d9ab, H7 = 0x5be0cd19;
-    var w = new Int32Array(64);
-    var n = u.length, total = ((n + 9 + 63) >> 6) << 6;
-    var cauda = new Uint8Array(total - (n & ~63));   // último(s) bloco(s) com o enchimento
-    cauda.set(u.subarray(n & ~63));
-    cauda[n & 63] = 0x80;
-    var bits = n * 8, hi = Math.floor(bits / 0x100000000), lo = bits >>> 0, c = cauda.length;
-    cauda[c - 8] = hi >>> 24; cauda[c - 7] = hi >>> 16; cauda[c - 6] = hi >>> 8; cauda[c - 5] = hi;
-    cauda[c - 4] = lo >>> 24; cauda[c - 3] = lo >>> 16; cauda[c - 2] = lo >>> 8; cauda[c - 1] = lo;
-    function bloco(src, p) {
-      var t, a, b, cc, d, e, f, g, h, s0, s1, t1, t2;
-      for (t = 0; t < 16; t++, p += 4) w[t] = (src[p] << 24) | (src[p + 1] << 16) | (src[p + 2] << 8) | src[p + 3];
-      for (t = 16; t < 64; t++) {
-        s0 = ((w[t - 15] >>> 7) | (w[t - 15] << 25)) ^ ((w[t - 15] >>> 18) | (w[t - 15] << 14)) ^ (w[t - 15] >>> 3);
-        s1 = ((w[t - 2] >>> 17) | (w[t - 2] << 15)) ^ ((w[t - 2] >>> 19) | (w[t - 2] << 13)) ^ (w[t - 2] >>> 10);
-        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
-      }
-      a = H0; b = H1; cc = H2; d = H3; e = H4; f = H5; g = H6; h = H7;
-      for (t = 0; t < 64; t++) {
-        s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-        t1 = (h + s1 + ((e & f) ^ (~e & g)) + K256[t] + w[t]) | 0;
-        s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-        t2 = (s0 + ((a & b) ^ (a & cc) ^ (b & cc))) | 0;
-        h = g; g = f; f = e; e = (d + t1) | 0; d = cc; cc = b; b = a; a = (t1 + t2) | 0;
-      }
-      H0 = (H0 + a) | 0; H1 = (H1 + b) | 0; H2 = (H2 + cc) | 0; H3 = (H3 + d) | 0;
-      H4 = (H4 + e) | 0; H5 = (H5 + f) | 0; H6 = (H6 + g) | 0; H7 = (H7 + h) | 0;
-    }
-    var p;
-    for (p = 0; p + 64 <= (n & ~63); p += 64) bloco(u, p);
-    for (p = 0; p < cauda.length; p += 64) bloco(cauda, p);
-    var out = "";
-    [H0, H1, H2, H3, H4, H5, H6, H7].forEach(function (x) { out += ("00000000" + (x >>> 0).toString(16)).slice(-8); });
-    return out;
-  }
-
-  /* base64 de bytes sem estourar a pilha (String.fromCharCode em lotes) */
-  function bytesParaBase64(bytes, btoaFn) {
-    var u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    var partes = [], LOTE = 0x8000;
-    for (var i = 0; i < u.length; i += LOTE) partes.push(String.fromCharCode.apply(null, u.subarray(i, i + LOTE)));
-    return (btoaFn || global.btoa)(partes.join(""));
-  }
-  function base64ParaBytes(b64, atobFn) {
-    var s = (atobFn || global.atob)(String(b64 || ""));
-    var u = new Uint8Array(s.length);
-    for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-    return u;
-  }
-  function ehPdf(bytes) {
-    var u = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    return u.length > 5 && u[0] === 0x25 && u[1] === 0x50 && u[2] === 0x44 && u[3] === 0x46 && u[4] === 0x2d;   // %PDF-
-  }
-
-  var DocObra = {
-    TIPOS: TIPOS, DISCIPLINAS: DISCIPLINAS, SITUACOES: SITUACOES,
-    rotuloTipo: function (id) { return rotulo(TIPOS, id) || "Outro"; },
-    rotuloDisciplina: function (id) { return rotulo(DISCIPLINAS, id); },
-    rotuloSituacao: function (id) { return rotulo(SITUACOES, id); },
-    revisaoDoNome: revisaoDoNome, codigoDoNome: codigoDoNome, tituloDoNome: tituloDoNome, tipoDoNome: tipoDoNome,
-    proximaRevisao: proximaRevisao,
-    normalizar: normalizar, validar: validar, evento: evento, trocarArquivo: trocarArquivo,
-    aplicarVerificacao: aplicarVerificacao, estado: estado, signatarios: signatarios,
-    duplicado: duplicado, novaRevisao: novaRevisao, filtrar: filtrar, ordenar: ordenar,
-    chaveArquivo: chaveArquivo, nomeParaBaixar: nomeParaBaixar,
-    normalizarAssinante: normalizarAssinante, validarAssinante: validarAssinante, textoAutorizacao: textoAutorizacao,
-    sha256Bytes: sha256Bytes, bytesParaBase64: bytesParaBase64, base64ParaBytes: base64ParaBytes, ehPdf: ehPdf,
-    MAX_HIST: MAX_HIST
-  };
-
-  global.DocObra = DocObra;
-  if (typeof module !== "undefined" && module.exports) module.exports = DocObra;
+/*RA:9a4b05775bc21a235539fa596b5f0242:02eecd0b2d469c735f056a7fb8fb73b1*/
+(function (a) {
+"use strict";
+var b = [
+["proposta", "Proposta comercial"],
+["contrato", "Contrato"],
+["aditivo", "Aditivo contratual"],
+["art_rrt", "ART / RRT"],
+["projeto", "Projeto / prancha"],
+["memorial_calculo", "Memorial de cálculo"],
+["memorial_descritivo", "Memorial descritivo"],
+["laudo", "Laudo / parecer técnico"],
+["alvara", "Alvará / licença"],
+["relatorio", "Relatório"],
+["rdo", "Diário de obra (RDO)"],
+["medicao", "Boletim de medição"],
+["nota", "Nota fiscal / recibo"],
+["manual", "Manual do fabricante"],
+["termo_garantia", "Termo de garantia"],
+["apolice", "Apólice de seguro"],
+["ata", "Ata de reunião"],
+["outro", "Outro"]
+];
+var c = [
+["", "—"], ["arquitetura", "Arquitetura"], ["estrutura", "Estrutura"], ["fundacao", "Fundação"],
+["hidrossanitario", "Hidrossanitário"], ["eletrico", "Elétrico"], ["climatizacao", "Climatização"],
+["incendio", "Incêndio"], ["topografia", "Topografia"], ["geotecnia", "Geotecnia / sondagem"],
+["orcamento", "Orçamento"], ["outra", "Outra"]
+];
+var d = [["rascunho", "Rascunho"], ["emitido", "Emitido"], ["enviado", "Enviado ao cliente"], ["cancelado", "Cancelado"]];
+var e = 60;
+var f = 12;
+function g(P, Q) {
+for (var R = 0; R < P.length; R++) if (P[R][0] === Q) return P[R][1];
+return "";
+}
+function h(P) { var Q = {}; P.forEach(function (R) { Q[R[0]] = 1; }); return Q; }
+var i = h(b), j = h(c), k = h(d);
+function l(P, Q) { P = (P == null) ? "" : String(P); P = P.replace(/[\u0000-\u001f]+/g, " ").trim(); return Q ? P.slice(0, Q) : P; }
+function m(P) { return /^\d{4}-\d{2}-\d{2}$/.test(String(P || "")); }
+function n(P) { return String(P || "").replace(/\.[a-z0-9]{1,5}$/i, ""); }
+function o(P) {
+var Q = n(P);
+var R = Q.match(/(?:^|[_\s.\-])R(?:EV)?\.?\s?(\d{1,3})(?=$|[_\s.\-])/i);
+if (!R) return "";
+var S = parseInt(R[1], 10);
+return "R" + (S < 10 ? "0" + S : String(S));
+}
+function p(P) {
+var Q = n(P);
+var R = Q.match(/^([A-Z0-9]{2,}(?:-[A-Z0-9]+)+)/);
+return R ? R[1] : "";
+}
+function q(P) {
+var Q = n(P);
+var R = p(P);
+if (R) Q = Q.slice(R.length);
+Q = Q.replace(/(?:^|[_\s.\-])R(?:EV)?\.?\s?\d{1,3}(?=$|[_\s.\-])/i, " ");
+Q = Q.replace(/[_]+/g, " ").replace(/\s+-\s+/g, " — ").replace(/\s+/g, " ").replace(/^[\s\-—]+|[\s\-—]+$/g, "");
+return Q || n(P);
+}
+function r(P) {
+var Q = n(P).replace(/_/g, " ");
+if (/memorial.{0,6}c[aá]lculo/i.test(Q)) return "memorial_calculo";
+if (/memorial/i.test(Q)) return "memorial_descritivo";
+if (/aditivo/i.test(Q)) return "aditivo";
+if (/contrato/i.test(Q)) return "contrato";
+if (/proposta/i.test(Q)) return "proposta";
+if (/(^|\W)(ART|RRT)(\W|$)/.test(Q)) return "art_rrt";
+if (/laudo|parecer/i.test(Q)) return "laudo";
+if (/alvar[aá]|licen[cç]a/i.test(Q)) return "alvara";
+if (/(^|\W)RDO(\W|$)|di[aá]rio de obra/i.test(Q)) return "rdo";
+if (/boletim|medi[cç][aã]o/i.test(Q)) return "medicao";
+if (/prancha|planta|corte|fachada|detalhe|projeto|loca[cç][aã]o/i.test(Q)) return "projeto";
+if (/(^|\W)ata(\W|$)/i.test(Q)) return "ata";
+if (/ap[oó]lice|seguro/i.test(Q)) return "apolice";
+if (/nota fiscal|(^|\W)NF(-?e)?(\W|$)|recibo/i.test(Q)) return "nota";
+if (/(termo|certificado).{0,4}garantia/i.test(Q)) return "termo_garantia";
+if (/(^|\W)manual(\W|$)/i.test(Q)) return "manual";
+if (/relat[oó]rio/i.test(Q)) return "relatorio";
+return "outro";
+}
+function s(P) {
+var Q = String(P || "").match(/(\d+)\s*$/);
+if (!Q) return "R01";
+var R = parseInt(Q[1], 10) + 1;
+return "R" + (R < 10 ? "0" + R : String(R));
+}
+function t(P) {
+P = P || {};
+var Q = {};
+for (var R in P) if (Object.prototype.hasOwnProperty.call(P, R)) Q[R] = P[R];
+Q.obraId = l(Q.obraId, 80);
+Q.obraNome = l(Q.obraNome, 160);
+Q.tipo = i[Q.tipo] ? Q.tipo : "outro";
+Q.disciplina = j[Q.disciplina] ? Q.disciplina : "";
+Q.titulo = l(Q.titulo, 200);
+Q.codigo = l(Q.codigo, 80);
+Q.revisao = l(Q.revisao, 20);
+Q.data = m(Q.data) ? Q.data : "";
+Q.observacao = l(Q.observacao, 500);
+Q.situacao = k[Q.situacao] ? Q.situacao : "emitido";
+Q.arquivo = Q.arquivo && typeof Q.arquivo === "object" ? Q.arquivo : null;
+Q.versoes = Array.isArray(Q.versoes) ? Q.versoes.slice(-f) : [];
+Q.assinaturas = Array.isArray(Q.assinaturas) ? Q.assinaturas : [];
+Q.manuscritas = Array.isArray(Q.manuscritas) ? Q.manuscritas : [];
+Q.historico = Array.isArray(Q.historico) ? Q.historico.slice(-e) : [];
+Q.substitui = l(Q.substitui, 80);
+Q.substituidoPor = l(Q.substituidoPor, 80);
+Q.vinculo = (Q.vinculo && Q.vinculo.docTipo && Q.vinculo.docId) ? { docTipo: l(Q.vinculo.docTipo, 40), docId: l(Q.vinculo.docId, 80) } : null;
+return Q;
+}
+function u(P) {
+var Q = [];
+if (!P.obraId) Q.push("Escolha a obra: todo documento pertence a uma obra.");
+if (!P.titulo) Q.push("Informe o título do documento.");
+if (P.data && !m(P.data)) Q.push("A data precisa estar no formato dia/mês/ano.");
+if (!P.arquivo || !P.arquivo.chave || !P.arquivo.sha256) Q.push("Falta o arquivo do documento.");
+return Q;
+}
+function v(P, Q, R, S, T) {
+P.historico = (P.historico || []).concat([{ em: T || "", por: l(R, 80), acao: l(Q, 40), detalhe: l(S, 300) }]).slice(-e);
+return P;
+}
+function w(P, Q, R, S, T) {
+var U = { chave: l(Q.chave, 200), nome: l(Q.nome, 200), tipo: l(Q.tipo, 80),
+tam: +Q.tam || 0, sha256: l(Q.sha256, 64).toLowerCase() };
+P.arquivo = U;
+P.versoes = (P.versoes || []).concat([{ chave: U.chave, nome: U.nome, tam: U.tam, sha256: U.sha256,
+em: T || "", por: l(R, 80), motivo: l(S, 120) }]).slice(-f);
+return P;
+}
+function x(P, Q, R, S) {
+var T = (Q || []).map(function (U) {
+return {
+titular: l(U.titular, 160), documento: l(U.documento, 30), responsavel: l(U.responsavel, 160),
+emissor: l(U.emissor, 160), icp: U.icp_brasil === true || U.icp === true,
+data: l(U.data, 40), integra: U.integra === true, confiavel: U.confiavel === true, ok: U.ok === true,
+problema: l(U.problema_confianca || U.erro || "", 120)
+};
+});
+P.assinaturas = T;
+P.verificadoEm = S || "";
+P.verificadoPor = l(R, 80);
+return P;
+}
+function y(P) {
+if (!P) return { codigo: "", rotulo: "" };
+if (P.situacao === "cancelado") return { codigo: "cancelado", rotulo: "Cancelado" };
+if (P.substituidoPor) return { codigo: "substituido", rotulo: "Substituído por revisão" };
+var Q = P.assinaturas || [];
+if (Q.length) {
+var R = Q.filter(function (S) { return S.ok; }).length;
+if (R === Q.length) return { codigo: "assinado", rotulo: Q.length === 1 ? "Assinado" : "Assinado (" + Q.length + ")" };
+return { codigo: "pendencia", rotulo: "Assinatura com pendência (" + R + " de " + Q.length + " válidas)" };
+}
+return { codigo: P.situacao || "emitido", rotulo: g(d, P.situacao || "emitido") || "Emitido" };
+}
+function z(P) {
+var Q = {}, R = [];
+(P.assinaturas || []).forEach(function (S) {
+var T = (S.titular || "") + "|" + (S.documento || "");
+if (Q[T]) { Q[T].n++; if (!S.ok) Q[T].ok = false; return; }
+Q[T] = { titular: S.titular, documento: S.documento, ok: !!S.ok, n: 1, icp: S.icp };
+R.push(Q[T]);
+});
+(P.manuscritas || []).forEach(function (S) {
+R.push({ titular: S.nome, documento: "", ok: true, n: (S.paginas || []).length || 1, manuscrita: true });
+});
+return R;
+}
+function A(P, Q, R) {
+var S = String(R || "").toLowerCase();
+if (!S) return null;
+for (var T = 0; T < (P || []).length; T++) {
+var U = P[T];
+if (String(U.obraId) !== String(Q)) continue;
+var V = (U.versoes || []).concat(U.arquivo ? [U.arquivo] : []);
+for (var W = 0; W < V.length; W++) if (String(V[W].sha256 || "").toLowerCase() === S) return U;
+}
+return null;
+}
+function B(P, Q) {
+var R = t(P);
+return t({ obraId: R.obraId, obraNome: R.obraNome, tipo: R.tipo, disciplina: R.disciplina,
+titulo: R.titulo, codigo: R.codigo, revisao: Q || s(R.revisao), situacao: "emitido",
+substitui: P.id || "" });
+}
+function C(P, Q) {
+Q = Q || {};
+var R = l(Q.busca).toLowerCase();
+return (P || []).filter(function (S) {
+if (Q.obraId && Q.obraId !== "todas" && String(S.obraId) !== String(Q.obraId)) return false;
+if (Q.tipo && S.tipo !== Q.tipo) return false;
+if (Q.situacao) {
+var T = y(S).codigo;
+if (Q.situacao === "vigentes" ? (T === "substituido" || T === "cancelado") : T !== Q.situacao) return false;
+}
+if (R) {
+var U = [S.titulo, S.codigo, S.revisao, S.observacao, S.arquivo && S.arquivo.nome,
+g(b, S.tipo)].concat((S.assinaturas || []).map(function (V) { return V.titular; })).join(" ").toLowerCase();
+if (U.indexOf(R) < 0) return false;
+}
+return true;
+});
+}
+function D(P) {
+return (P || []).slice().sort(function (Q, R) {
+var S = String(Q.codigo || "~").localeCompare(String(R.codigo || "~"));
+if (S) return S;
+S = String(Q.titulo || "").localeCompare(String(R.titulo || ""));
+if (S) return S;
+return String(R.revisao || "").localeCompare(String(Q.revisao || ""));
+});
+}
+function E(P, Q, R, S) {
+return "docobra:" + P + ":" + Q + ":" + R + ":" + String(S || "").slice(0, 16);
+}
+function F(P) {
+var Q = ((P.arquivo && P.arquivo.nome) || "").match(/\.[a-z0-9]{1,5}$/i);
+var R = [P.codigo, P.revisao].filter(Boolean).join(" ");
+R = (R ? R + " - " : "") + (P.titulo || "documento");
+R = R.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 150);
+return R + (Q ? Q[0] : ".pdf");
+}
+function G(P) {
+P = P || {};
+var Q = {};
+for (var R in P) if (Object.prototype.hasOwnProperty.call(P, R)) Q[R] = P[R];
+Q.modo = Q.modo === "manuscrita" ? "manuscrita" : "certificado";
+Q.nome = l(Q.nome, 160);
+Q.papel = l(Q.papel, 120);
+Q.ancora = l(Q.ancora, 160);
+Q.cert = l(Q.cert, 20).replace(/\D/g, "");
+Q.imagem = Q.imagem && Q.imagem.chave ? { chave: l(Q.imagem.chave, 200), nome: l(Q.imagem.nome, 160) } : null;
+var S = Q.autorizacao || {};
+Q.autorizacao = { texto: l(S.texto, 400), por: l(S.por, 120), em: m(S.em) ? S.em : "" };
+Q.ativo = Q.ativo !== false;
+return Q;
+}
+function H(P) {
+var Q = [];
+if (!P.nome) Q.push("Informe o nome de quem assina.");
+if (!P.ancora) Q.push("Informe o texto que fica debaixo da linha de assinatura (normalmente o nome, como está no documento).");
+if (P.modo === "certificado" && !(P.cert.length === 11 || P.cert.length === 14)) Q.push("Escolha o certificado (CPF ou CNPJ).");
+if (P.modo === "manuscrita") {
+if (!P.imagem) Q.push("Falta a imagem da assinatura (PNG sem fundo).");
+if (!P.autorizacao.texto) Q.push("Registre a autorização: quem autorizou o uso da assinatura e para quê.");
+if (!P.autorizacao.por) Q.push("Registre quem confirmou a autorização.");
+if (!P.autorizacao.em) Q.push("Registre a data da autorização.");
+}
+return Q;
+}
+function I(P) {
+var Q = P.autorizacao || {};
+return [P.nome + " autorizou o uso da assinatura manuscrita", Q.texto, "confirmado por " + Q.por, "em " + Q.em].filter(Boolean).join(" — ");
+}
+var J = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+function K(P) {
+var Q = P instanceof Uint8Array ? P : new Uint8Array(P);
+var R = 0x6a09e667, S = 0xbb67ae85, T = 0x3c6ef372, U = 0xa54ff53a, V = 0x510e527f, W = 0x9b05688c, X = 0x1f83d9ab, Y = 0x5be0cd19;
+var Z = new Int32Array(64);
+var _ = Q.length, $ = ((_ + 9 + 63) >> 6) << 6;
+var aa = new Uint8Array($ - (_ & ~63));
+aa.set(Q.subarray(_ & ~63));
+aa[_ & 63] = 0x80;
+var ba = _ * 8, ca = Math.floor(ba / 0x100000000), da = ba >>> 0, ea = aa.length;
+aa[ea - 8] = ca >>> 24; aa[ea - 7] = ca >>> 16; aa[ea - 6] = ca >>> 8; aa[ea - 5] = ca;
+aa[ea - 4] = da >>> 24; aa[ea - 3] = da >>> 16; aa[ea - 2] = da >>> 8; aa[ea - 1] = da;
+function fa(ia, ja) {
+var ka, la, ma, na, oa, pa, qa, ra, sa, ta, ua, va, wa;
+for (ka = 0; ka < 16; ka++, ja += 4) Z[ka] = (ia[ja] << 24) | (ia[ja + 1] << 16) | (ia[ja + 2] << 8) | ia[ja + 3];
+for (ka = 16; ka < 64; ka++) {
+ta = ((Z[ka - 15] >>> 7) | (Z[ka - 15] << 25)) ^ ((Z[ka - 15] >>> 18) | (Z[ka - 15] << 14)) ^ (Z[ka - 15] >>> 3);
+ua = ((Z[ka - 2] >>> 17) | (Z[ka - 2] << 15)) ^ ((Z[ka - 2] >>> 19) | (Z[ka - 2] << 13)) ^ (Z[ka - 2] >>> 10);
+Z[ka] = (Z[ka - 16] + ta + Z[ka - 7] + ua) | 0;
+}
+la = R; ma = S; na = T; oa = U; pa = V; qa = W; ra = X; sa = Y;
+for (ka = 0; ka < 64; ka++) {
+ua = ((pa >>> 6) | (pa << 26)) ^ ((pa >>> 11) | (pa << 21)) ^ ((pa >>> 25) | (pa << 7));
+va = (sa + ua + ((pa & qa) ^ (~pa & ra)) + J[ka] + Z[ka]) | 0;
+ta = ((la >>> 2) | (la << 30)) ^ ((la >>> 13) | (la << 19)) ^ ((la >>> 22) | (la << 10));
+wa = (ta + ((la & ma) ^ (la & na) ^ (ma & na))) | 0;
+sa = ra; ra = qa; qa = pa; pa = (oa + va) | 0; oa = na; na = ma; ma = la; la = (va + wa) | 0;
+}
+R = (R + la) | 0; S = (S + ma) | 0; T = (T + na) | 0; U = (U + oa) | 0;
+V = (V + pa) | 0; W = (W + qa) | 0; X = (X + ra) | 0; Y = (Y + sa) | 0;
+}
+var ga;
+for (ga = 0; ga + 64 <= (_ & ~63); ga += 64) fa(Q, ga);
+for (ga = 0; ga < aa.length; ga += 64) fa(aa, ga);
+var ha = "";
+[R, S, T, U, V, W, X, Y].forEach(function (ia) { ha += ("00000000" + (ia >>> 0).toString(16)).slice(-8); });
+return ha;
+}
+function L(P, Q) {
+var R = P instanceof Uint8Array ? P : new Uint8Array(P);
+var S = [], T = 0x8000;
+for (var U = 0; U < R.length; U += T) S.push(String.fromCharCode.apply(null, R.subarray(U, U + T)));
+return (Q || a.btoa)(S.join(""));
+}
+function M(P, Q) {
+var R = (Q || a.atob)(String(P || ""));
+var S = new Uint8Array(R.length);
+for (var T = 0; T < R.length; T++) S[T] = R.charCodeAt(T);
+return S;
+}
+function N(P) {
+var Q = P instanceof Uint8Array ? P : new Uint8Array(P);
+return Q.length > 5 && Q[0] === 0x25 && Q[1] === 0x50 && Q[2] === 0x44 && Q[3] === 0x46 && Q[4] === 0x2d;
+}
+var O = {
+TIPOS: b, DISCIPLINAS: c, SITUACOES: d,
+rotuloTipo: function (P) { return g(b, P) || "Outro"; },
+rotuloDisciplina: function (P) { return g(c, P); },
+rotuloSituacao: function (P) { return g(d, P); },
+revisaoDoNome: o, codigoDoNome: p, tituloDoNome: q, tipoDoNome: r,
+proximaRevisao: s,
+normalizar: t, validar: u, evento: v, trocarArquivo: w,
+aplicarVerificacao: x, estado: y, signatarios: z,
+duplicado: A, novaRevisao: B, filtrar: C, ordenar: D,
+chaveArquivo: E, nomeParaBaixar: F,
+normalizarAssinante: G, validarAssinante: H, textoAutorizacao: I,
+sha256Bytes: K, bytesParaBase64: L, base64ParaBytes: M, ehPdf: N,
+MAX_HIST: e
+};
+a.DocObra = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : this);

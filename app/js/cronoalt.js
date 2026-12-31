@@ -1,653 +1,510 @@
-/* =====================================================================
- * cronoalt.js — CronoAlt: o HISTÓRICO DE ALTERAÇÕES do cronograma
- * (entidade `crono_alt`; fatia 1C do planejador, "uso"): diff, evento,
- * sessão, poda, lacunas e o merge da nuvem (`mergeNuvem`, consultado NA
- * HORA pelo js/nuvem.js). Motor PURO: sem DOM, sem Store, sem relógio.
- *
- * Espec: ESPEC-planejador.md (rev. 4), O8, O18, O19, §1.6, §1.10-2, §3.3
- * (1C); desenho uso.md §1.5, §2.2 e §3.3.
- *
- * ⚠ O NOME É `crono_alt`/`CronoAlt`, NUNCA "hist": `crono-hist`,
- *   `_cronoHistAbrir`, `_cronoHistEstado` e `_cronoHistBase` já são do
- *   HISTOGRAMA (js/app.js). A frente USO desenhou com o nome em colisão
- *   (espec §0.1-5, O8).
- * ⚠ `m` É LISTA DE OBJETOS, nunca lista de listas (O18): a entidade sobe como
- *   `set({v: lista})` e o Firestore recusa lista aninhada — o `push` antigo
- *   engolia o erro e dizia "Sincronizado".
- * ⚠ TETOS POR CONTAGEM, NUNCA POR SOMA DE BYTES (USO §3.3). A poda "mantém o
- *   evento se couber no alvo (60) e na empresa (800)", do mais novo para o
- *   mais velho, é o guloso de uma matróide laminar: podar(podar(X) ∪
- *   podar(Y)) = podar(X ∪ Y), e o evento podado num aparelho não ressuscita
- *   pelo outro. Uma soma de bytes não tem essa propriedade (a suíte prova com
- *   sorteio). O limite de bytes é POR EVENTO (700 B), garantido pelo corte.
- * ⚠ NUNCA VALOR EM R$ (o histórico aparece para quem não vê dinheiro): a
- *   mudança de custo por equipe-dia vira "custo da equipe alterado", sem
- *   números.
- * ⚠ A SOMBRA DA PROJEÇÃO NÃO É ALTERAÇÃO DE NINGUÉM (espec §1.6): entradas
- *   com `origem:"mat"`, duração com `mat.*[id]` intacta, marcas
- *   "subetapas" e `mat` inteiro contam como "auto", fora da lista.
- * ⚠ TAREFA SEM PREÇO POR ID (O23): o nº T muda quando a lista é reordenada.
- *   `m[].id` é o id estável e `m[].n` o nº daquele momento; o `r` sempre traz
- *   o nome, e a tela resolve o nº de hoje pelo id ("T3, hoje T2").
- * ⚠ ES5 (sem const/let/arrow/template/class/includes/find/Object.assign).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* módulo irmão resolvido NA HORA da chamada (em Node, pelo require relativo) */
-  function dep(nome, arq) {
-    var m = global[nome];
-    if (!m && typeof require !== "undefined") { try { m = require(arq); } catch (e) { m = null; } }
-    return m || null;
-  }
-
-  /* a entidade que este módulo guarda (lista; espec §1.6). O nome nasce aqui na
-     Onda 0 porque o funil do sub-usuário e a cascata da obra já a listam. */
-  var ENTIDADE = "crono_alt";
-  var FMT = 1;
-  var TETO_EVENTO = 700, POR_ALVO = 60, TOTAL = 800, SESSAO_MS = 10 * 60 * 1000;
-
-  function own(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
-  function ehLista(v) { return Object.prototype.toString.call(v) === "[object Array]"; }
-  function arr(v) { return ehLista(v) ? v : []; }
-  function ehObj(v) { return !!v && typeof v === "object" && !ehLista(v); }
-  function obj(v) { return ehObj(v) ? v : {}; }
-  function str(v) { return v == null ? "" : String(v); }
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
-  function pad3(n) { return n < 10 ? "00" + n : (n < 100 ? "0" + n : String(n)); }
-  function corta(s, n) { s = str(s); return s.length > n ? s.slice(0, Math.max(0, n - 1)) + "…" : s; }
-
-  /* bytes UTF-8 de um texto (a régua do Firestore e da M0) */
-  function bytesUtf8(s) {
-    s = str(s);
-    var n = 0, i, c;
-    for (i = 0; i < s.length; i++) {
-      c = s.charCodeAt(i);
-      if (c < 0x80) n += 1;
-      else if (c < 0x800) n += 2;
-      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { n += 4; i++; }
-      else n += 3;
-    }
-    return n;
-  }
-  /* FNV-1a 32 bits, 8 hex, sobre os bytes UTF-8. ⚠ Só se compara com outro
-     hash DESTE módulo (ha/h do histórico): a assinatura da rede é outra
-     régua (CronoRede.assinatura, da 1A). */
-  function hash(s) {
-    s = str(s);
-    var h = 0x811c9dc5, i, c, bs = [];
-    for (i = 0; i < s.length; i++) {
-      c = s.charCodeAt(i);
-      if (c < 0x80) bs.push(c);
-      else if (c < 0x800) bs.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-        var cp = 0x10000 + ((c - 0xd800) << 10) + (s.charCodeAt(++i) - 0xdc00);
-        bs.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
-      } else bs.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    }
-    for (i = 0; i < bs.length; i++) { h ^= bs[i]; h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0; }
-    var x = h.toString(16);
-    while (x.length < 8) x = "0" + x;
-    return x;
-  }
-  function canon(x) {
-    var P = dep("CronoPilha", "./cronopilha.js");
-    if (P && typeof P.canon === "function") return P.canon(x);
-    return JSON.stringify(x);
-  }
-
-  /* chaves de dinheiro nos parâmetros: a mudança entra SEM valores */
-  var RE_DINHEIRO = /custo|valor|preco|preço|bdi/i;
-  /* o que a pessoa lê em "Por onde" */
-  var ORIGENS = {
-    grade: "Grade do Gantt", tecla: "Grade do Gantt", duplo: "Cartão do Gantt", cartao: "Cartão do Gantt", tabela: "Tabela",
-    arrasto: "Arrasto no Gantt", soltar: "Soltar a data", recalcular: "Recalcular", limpar: "Limpar edições",
-    exec: "Modo executivo", parametros: "Parâmetros", execucao: "Aba Execução", equipes: "Equipes da subetapa",
-    sequencia: "Sequência construtiva", ia: "Editar com IA", "ia-desfazer": "Desfazer da IA", desfazer: "Desfazer",
-    refazer: "Refazer", medicao: "Medição aprovada", avanco: "Avanço lançado", tela: "Aba Cronograma"
-  };
-  var ABREV = { grade: "g", tecla: "g", duplo: "c", cartao: "c", tabela: "t", arrasto: "a", soltar: "s", recalcular: "r", limpar: "l",
-    exec: "x", parametros: "p", execucao: "e", equipes: "q", sequencia: "q", ia: "i", "ia-desfazer": "i", desfazer: "d", refazer: "d",
-    medicao: "m", avanco: "v", tela: "o" };
-  /* o que cada campo diz no recado */
-  var CAMPOS = {
-    dur: "duração", marco: "marco", pred: "depende de", data: "data fixada", eq: "equipes", "modo executivo": "modo executivo",
-    extra: "tarefa sem preço", "extra:nome": "nome", "extra:dur": "duração", "extra:resp": "responsável", "extra:preds": "depende de",
-    "extra:sucs": "sucessoras", "extra:ordem": "posição", "extra:proposta": "mostrar na proposta", "extra:nia": "não iniciar antes de",
-    "extra:nota": "nota", cal: "calendário", "cal:lista": "calendários", "cal:dur": "duração da frente", rede: "ligação",
-    avanco: "avanço", "avanco:corte": "data de corte", "param:custo": "custo da equipe alterado", "param:equipes": "equipes da obra",
-    "param:diasUteisSemana": "dias úteis por semana", "param:paralelismo": "paralelismo", "param:dataInicio": "início",
-    "param:descontarFeriados": "descontar feriados", "param:feriadosExtras": "feriados locais", "param:opcionaisNoPrazo": "opcionais no prazo"
-  };
-
-  function dataBR(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(s)); return m ? m[3] + "/" + m[2] + "/" + m[1] : str(s); }
-  var TIPO_REST = { nia: "não iniciar antes de", tae: "terminar até", dia: "deve iniciar em", dta: "deve terminar em", nta: "não terminar antes de",
-    nid: "não iniciar depois de", mtp: "o mais tarde possível" };
-  function txtRestricao(x) {
-    if (!ehObj(x)) return "";
-    var t = str(x.tipo || x.t), d = x.data || x.d;
-    return (TIPO_REST[t] || t) + (d ? " " + dataBR(d) : "");
-  }
-  var DETALHE = " (só o detalhe mudou)";
-  function txtValor(v) {
-    if (v == null) return "";
-    if (typeof v === "boolean") return v ? "sim" : "não";
-    if (ehLista(v)) return v.map(function (x) { return ehObj(x) ? str(x.data || x.id || "") : str(x); }).join(", ");
-    if (ehObj(v)) return corta(canon(v), 40);
-    return str(v);
-  }
-
-  /* A ÁRVORE DE NÚMEROS E NOMES que o recado usa: do resultado do motor
-     (etapa = posição; folha = nº EAP; tarefa sem preço = "T<n>"). Sem `r`,
-     a etapa sai pela ordem de `etapas` (o orçamento) e o resto pelo id. */
-  function mapas(ctx) {
-    ctx = ctx || {};
-    var num = {}, nome = {};
-    arr(ctx.etapas).forEach(function (e, i) { if (e && e.id != null) { num[str(e.id)] = String(i + 1); nome[str(e.id)] = str(e.nome); } });
-    var r = ctx.r;
-    if (r) {
-      arr(r.etapas).forEach(function (e, i) { if (e && e.id != null) { num[str(e.id)] = String(i + 1); nome[str(e.id)] = str(e.nome); } });
-      arr(r.atividades).forEach(function (n) {
-        if (!n || n.id == null || n.tipo === "etapa") return;
-        if (n.numero != null) num[str(n.id)] = str(n.numero);
-        nome[str(n.id)] = str(n.nome);
-      });
-      arr(r.extras).forEach(function (x, i) { if (x && x.id != null) { num[str(x.id)] = x.numero != null ? str(x.numero) : "T" + (i + 1); nome[str(x.id)] = str(x.nome); } });
-    }
-    return { num: num, nome: nome };
-  }
-  function predTxt(ids, lags, tipos, mp) {
-    return arr(ids).map(function (p) {
-      var k = str(p), l = lags && own(lags, k) ? Number(lags[k]) : null, t = tipos && own(tipos, k) ? str(tipos[k]) : "";
-      return (mp.num[k] || k) + (t && t !== "TI" ? t : "") + (l != null && isFinite(l) && l !== 0 ? (l > 0 ? "+" : "") + l : "");
-    }).join(",");
-  }
-  function elosTxt(e, mp) {
-    return arr(e).map(function (x) {
-      if (!ehObj(x)) return "";
-      var l = x.l != null ? Number(x.l) : null;
-      return (mp.num[str(x.i)] || str(x.i)) + (x.t && x.t !== "TI" ? str(x.t) : "") + (l != null && isFinite(l) && l !== 0 ? (l > 0 ? "+" : "") + l : "");
-    }).join(",");
-  }
-
-  var CronoAlt = {
-    pronto: true,
-    ENTIDADE: ENTIDADE,
-    FMT: FMT,
-    TETO_EVENTO: TETO_EVENTO,
-    POR_ALVO: POR_ALVO,
-    TOTAL: TOTAL,
-    SESSAO_MS: SESSAO_MS,
-    ORIGENS: ORIGENS,
-    hash: hash,
-    bytes: function (ev) { return bytesUtf8(JSON.stringify(ev)); },
-
-    /* o id: "h" + AAMMDDhhmmssSSS (UTC) da CRIAÇÃO + 4 caracteres. É a chave
-       de ORDEM da poda, imutável (a sessão regravada mantém o id). */
-    novoId: function (agoraIso, aleatorio) {
-      var d = new Date(str(agoraIso) || 0);
-      if (isNaN(d.getTime())) d = new Date(0);
-      var s = String(d.getUTCFullYear()).slice(2) + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) +
-        pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + pad3(d.getUTCMilliseconds());
-      var sufixo = str(aleatorio);
-      if (!/^[a-z0-9]{4}$/.test(sufixo)) {
-        var cs = "abcdefghijklmnopqrstuvwxyz0123456789", k;
-        sufixo = "";
-        for (k = 0; k < 4; k++) sufixo += cs.charAt(Math.floor(Math.random() * cs.length));
-      }
-      return "h" + s + sufixo;
-    },
-    /* a hora de criação que o id carrega (a lacuna diz "entre A e B") */
-    criadoDe: function (id) {
-      var m = /^h(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})/.exec(str(id));
-      if (!m) return null;
-      return "20" + m[1] + "-" + m[2] + "-" + m[3] + "T" + m[4] + ":" + m[5] + ":" + m[6] + "." + m[7] + "Z";
-    },
-    /* o alvo do evento: "p:<obraId>" | "o:<orcId>" */
-    alvoDe: function (ev) {
-      if (!ehObj(ev)) return "";
-      return ev.t === "p" ? "p:" + str(ev.obraId) : "o:" + str(ev.orcId);
-    },
-    /* evento legível? (o torto é ignorado na leitura e podado na próxima
-       gravação — §1.9) */
-    valido: function (ev) {
-      return ehObj(ev) && ev.fmt === FMT && typeof ev.id === "string" && /^h\d{15}/.test(ev.id) &&
-        (ev.t === "p" ? !!str(ev.obraId) : (ev.t === "o" && !!str(ev.orcId))) &&
-        typeof ev.atualizadoEm === "string" && (ev.m == null || ehLista(ev.m));
-    },
-
-    /* ================================================================
-       O DIFF de duas FOTOS (texto canon ou objeto `{c, a}`).
-       ctx = {r (o resultado do motor com a árvore — números e nomes),
-       etapas (as do orçamento, na ordem)}.
-       Devolve {m: [{id, n, c, de, pa}], auto: n, avanco: bool}.
-       ================================================================ */
-    diff: function (antes, depois, ctx) {
-      function ler(f) {
-        if (typeof f === "string") { try { f = JSON.parse(f); } catch (e) { f = null; } }
-        return ehObj(f) ? f : {};
-      }
-      var A = ler(antes), D = ler(depois), cA = obj(A.c), cD = obj(D.c), mp = mapas(ctx), out = [], auto = 0;
-      function add(id, c, de, pa) {
-        var k = str(id);
-        out.push({ id: k, n: mp.num[k] || "", c: c, de: str(de), pa: str(pa) });
-      }
-      function chaves(a, b) {
-        var ks = {}, k;
-        for (k in obj(a)) if (own(a, k)) ks[k] = 1;
-        for (k in obj(b)) if (own(b, k)) ks[k] = 1;
-        return Object.keys(ks).sort();
-      }
-      var matA = obj(cA.mat), matD = obj(cD.mat);
-      /* a duração é SOMBRA quando `mat` guarda o valor escrito (`s`) e o
-         disco ainda o tem, sem marca (espec §1.3, "intacta") */
-      function sombraDur(c, mat, mapa, id) {
-        var e = obj(obj(mat)[mapa])[id];
-        if (!ehObj(e)) return false;
-        var sub = mapa === "folhas", dur = sub ? obj(obj(c.sub).duracoes) : obj(c.duracoes), marc = sub ? obj(obj(c.sub).marcos) : obj(c.marcos);
-        var ag = sub ? obj(obj(c.sub).agente) : obj(c.duracoesAgente);
-        if (own(ag, id)) return false;
-        return e.s === "m" ? marc[id] === true : dur[id] === e.s;
-      }
-      /* ---- etapas: duração, marco, depende de, datas fixadas ---- */
-      var dA = obj(cA.duracoes), dD = obj(cD.duracoes), agA = obj(cA.duracoesAgente), agD = obj(cD.duracoesAgente);
-      chaves(dA, dD).forEach(function (k) {
-        if (dA[k] === dD[k]) return;
-        if (agD[k] === "subetapas" || agA[k] === "subetapas") { auto++; return; }
-        if (sombraDur(cA, matA, "etapas", k) || sombraDur(cD, matD, "etapas", k)) { auto++; return; }
-        add(k, "dur", own(dA, k) ? dA[k] : "estimativa", own(dD, k) ? dD[k] : "estimativa");
-      });
-      var mA = obj(cA.marcos), mD = obj(cD.marcos);
-      chaves(mA, mD).forEach(function (k) {
-        if (!!mA[k] === !!mD[k]) return;
-        if (sombraDur(cA, matA, "etapas", k) || sombraDur(cD, matD, "etapas", k)) { auto++; return; }
-        add(k, "marco", mA[k] ? "sim" : "não", mD[k] ? "sim" : "não");
-      });
-      var pA = obj(cA.predecessoras), pD = obj(cD.predecessoras), lA = obj(cA.lags), lD = obj(cD.lags);
-      /* ⚠ nó com entrada em `rede`: os mapas legados são SOMBRA (a rede
-         digitada, comparada abaixo pelo texto, é a verdade) */
-      var redeEt = {}, redeFo = {};
-      [obj(obj(cA.rede).etapas), obj(obj(cD.rede).etapas)].forEach(function (x) { for (var q in x) if (own(x, q)) redeEt[q] = 1; });
-      [obj(obj(cA.rede).folhas), obj(obj(cD.rede).folhas)].forEach(function (x) { for (var q in x) if (own(x, q)) redeFo[q] = 1; });
-      chaves(pA, pD).concat(chaves(lA, lD)).forEach(function (k, i, todas) {
-        if (todas.indexOf(k) !== i) return;
-        if (own(redeEt, k)) { if (canon([pA[k], lA[k]]) !== canon([pD[k], lD[k]])) auto++; return; }
-        var ta = own(pA, k) ? predTxt(pA[k], lA[k], null, mp) : "", td = own(pD, k) ? predTxt(pD[k], lD[k], null, mp) : "";
-        if (ta === td) return;
-        add(k, "pred", own(pA, k) ? (ta || "início da obra") : "a anterior", own(pD, k) ? (td || "início da obra") : "a anterior");
-      });
-      var rA = obj(cA.restricoes), rD = obj(cD.restricoes);
-      chaves(rA, rD).forEach(function (k) {
-        var a = ehObj(rA[k]) ? rA[k] : null, b = ehObj(rD[k]) ? rD[k] : null;
-        var aU = a && a.origem !== "mat" ? a : null, bU = b && b.origem !== "mat" ? b : null;
-        if ((a && !aU) || (b && !bU)) { if (canon(a) !== canon(b)) auto++; if (!aU && !bU) return; }
-        var ta = aU ? txtRestricao(aU) : "", tb = bU ? txtRestricao(bU) : "";
-        if (ta === tb) return;
-        add(k, "data", ta || "nenhuma", tb || "nenhuma");
-      });
-      /* ---- subetapas ---- */
-      var sA = obj(cA.sub), sD = obj(cD.sub);
-      var sdA = obj(sA.duracoes), sdD = obj(sD.duracoes), sgA = obj(sA.agente), sgD = obj(sD.agente);
-      chaves(sdA, sdD).forEach(function (k) {
-        if (sdA[k] === sdD[k]) return;
-        if (sombraDur(cA, matA, "folhas", k) || sombraDur(cD, matD, "folhas", k)) { auto++; return; }
-        void sgA; void sgD;
-        add(k, "dur", own(sdA, k) ? sdA[k] : "estimativa", own(sdD, k) ? sdD[k] : "estimativa");
-      });
-      var smA = obj(sA.marcos), smD = obj(sD.marcos);
-      chaves(smA, smD).forEach(function (k) {
-        if (!!smA[k] === !!smD[k]) return;
-        if (sombraDur(cA, matA, "folhas", k) || sombraDur(cD, matD, "folhas", k)) { auto++; return; }
-        add(k, "marco", smA[k] ? "sim" : "não", smD[k] ? "sim" : "não");
-      });
-      var spA = obj(sA.predecessoras), spD = obj(sD.predecessoras), slA = obj(sA.lags), slD = obj(sD.lags), stA = obj(sA.tipos), stD = obj(sD.tipos);
-      chaves(spA, spD).concat(chaves(slA, slD), chaves(stA, stD)).forEach(function (k, i, todas) {
-        if (todas.indexOf(k) !== i) return;
-        if (own(redeFo, k)) { if (canon([spA[k], slA[k], stA[k]]) !== canon([spD[k], slD[k], stD[k]])) auto++; return; }
-        var ta = own(spA, k) ? predTxt(spA[k], slA[k], stA[k], mp) : "", td = own(spD, k) ? predTxt(spD[k], slD[k], stD[k], mp) : "";
-        if (ta === td) return;
-        add(k, "pred", own(spA, k) ? (ta || "início da etapa") : "a anterior", own(spD, k) ? (td || "início da etapa") : "a anterior");
-      });
-      var seA = obj(sA.equipes), seD = obj(sD.equipes);
-      chaves(seA, seD).forEach(function (k) {
-        if (seA[k] === seD[k]) return;
-        add(k, "eq", own(seA, k) ? seA[k] : "as da obra", own(seD, k) ? seD[k] : "as da obra");
-      });
-      /* ---- parâmetros e modo executivo ---- */
-      var paA = obj(cA.params), paD = obj(cD.params);
-      chaves(paA, paD).forEach(function (k) {
-        if (canon(paA[k]) === canon(paD[k])) return;
-        if (RE_DINHEIRO.test(k)) { add("", "param:custo", "", ""); return; }
-        /* ⚠ mudou por dentro sem mudar o texto (o [Recalcular] reescreve os
-           NOMES dos feriados e mantém as datas): "A → A" parece mudança
-           nenhuma, e o evento diz o que mudou de fato */
-        var tA = txtValor(paA[k]), tD = txtValor(paD[k]);
-        if (tA === tD) tD += DETALHE;
-        add("", "param:" + k, tA, tD);
-      });
-      var exA = obj(cA.exec), exD = obj(cD.exec);
-      if (!!exA.rede !== !!exD.rede) add("", "modo executivo", exA.rede ? "ligado" : "desligado", exD.rede ? "ligado" : "desligado");
-      chaves(exA, exD).forEach(function (k) {
-        if (k === "rede" || k === "anterior" || canon(exA[k]) === canon(exD[k])) { if (k === "anterior" && canon(exA[k]) !== canon(exD[k])) auto++; return; }
-        add("", "exec:" + k, txtValor(exA[k]), txtValor(exD[k]));
-      });
-      /* ---- tarefas sem preço, POR ID (O23) ---- */
-      var xA = {}, xD = {}, oA = [], oD = [];
-      arr(cA.extras).forEach(function (x, i) { if (ehObj(x) && x.id != null) { xA[str(x.id)] = { x: x, n: "T" + (i + 1) }; oA.push(str(x.id)); } });
-      arr(cD.extras).forEach(function (x, i) { if (ehObj(x) && x.id != null) { xD[str(x.id)] = { x: x, n: "T" + (i + 1) }; oD.push(str(x.id)); } });
-      function addX(id, n, c, de, pa) { out.push({ id: id, n: n, c: c, de: str(de), pa: str(pa) }); if (!mp.nome[id]) mp.nome[id] = str((xD[id] || xA[id]).x.nome); }
-      chaves(xA, xD).forEach(function (k) {
-        var a = xA[k], b = xD[k];
-        if (!a) { addX(k, b.n, "extra", "", "criada"); return; }
-        if (!b) { addX(k, a.n, "extra", "", "excluída"); return; }
-        var ax = a.x, bx = b.x;
-        if (str(ax.nome) !== str(bx.nome)) addX(k, b.n, "extra:nome", corta(ax.nome, 40), corta(bx.nome, 40));
-        if (canon(ax.dur) !== canon(bx.dur)) addX(k, b.n, "extra:dur", txtValor(ax.dur), txtValor(bx.dur));
-        if (str(ax.resp) !== str(bx.resp)) addX(k, b.n, "extra:resp", ax.resp, bx.resp);
-        if (canon(ax.preds || []) !== canon(bx.preds || [])) addX(k, b.n, "extra:preds", elosTxt(ax.preds, mp) || "início da obra", elosTxt(bx.preds, mp) || "início da obra");
-        if (canon(ax.sucs || []) !== canon(bx.sucs || [])) addX(k, b.n, "extra:sucs", elosTxt(ax.sucs, mp) || "nenhuma", elosTxt(bx.sucs, mp) || "nenhuma");
-        if (!!ax.proposta !== !!bx.proposta) addX(k, b.n, "extra:proposta", ax.proposta ? "sim" : "não", bx.proposta ? "sim" : "não");
-        if (canon(ax.nia || null) !== canon(bx.nia || null)) addX(k, b.n, "extra:nia", ax.nia ? dataBR(ax.nia) : "sem", bx.nia ? dataBR(bx.nia) : "sem");
-        if (str(ax.nota) !== str(bx.nota)) addX(k, b.n, "extra:nota", "", "alterada");
-      });
-      /* reordenada: só a posição relativa das que ficaram */
-      var ficamA = oA.filter(function (k) { return own(xD, k); }), ficamD = oD.filter(function (k) { return own(xA, k); });
-      if (ficamA.join("|") !== ficamD.join("|")) {
-        ficamD.forEach(function (k, i) { if (ficamA[i] !== k) addX(k, xD[k].n, "extra:ordem", xA[k].n, xD[k].n); });
-      }
-      /* ---- calendários (por id) ---- */
-      var calA = obj(cA.cal), calD = obj(cD.cal);
-      var cdA = obj(calA.de), cdD = obj(calD.de);
-      chaves(cdA, cdD).forEach(function (k) {
-        if (cdA[k] === cdD[k]) return;
-        add(k, "cal", own(cdA, k) ? str(cdA[k]) : "da obra", own(cdD, k) ? str(cdD[k]) : "da obra");
-      });
-      var cuA = obj(calA.dur), cuD = obj(calD.dur);
-      chaves(cuA, cuD).forEach(function (k) { if (cuA[k] !== cuD[k]) add(k, "cal:dur", own(cuA, k) ? cuA[k] : "estimativa", own(cuD, k) ? cuD[k] : "estimativa"); });
-      var clA = {}, clD = {};
-      arr(calA.lista).forEach(function (x) { if (ehObj(x) && x.id != null) clA[str(x.id)] = x; });
-      arr(calD.lista).forEach(function (x) { if (ehObj(x) && x.id != null) clD[str(x.id)] = x; });
-      chaves(clA, clD).forEach(function (k) {
-        if (canon(clA[k]) === canon(clD[k])) return;
-        add(k, "cal:lista", clA[k] ? corta(clA[k].nome, 30) : "", clD[k] ? corta(clD[k].nome, 30) : "excluído");
-      });
-      /* ---- rede digitada (pelo texto, sem as assinaturas) ---- */
-      var rdA = obj(cA.rede), rdD = obj(cD.rede);
-      ["etapas", "folhas"].forEach(function (mapa) {
-        var a = obj(rdA[mapa]), b = obj(rdD[mapa]);
-        chaves(a, b).forEach(function (k) {
-          var ta = ehObj(a[k]) ? (a[k].c ? "cascata" : elosTxt(a[k].e, mp)) : "", tb = ehObj(b[k]) ? (b[k].c ? "cascata" : elosTxt(b[k].e, mp)) : "";
-          if (ta === tb) { if (canon(a[k]) !== canon(b[k])) auto++; return; }
-          add(k, "rede", ta || "padrão", tb || "padrão");
-        });
-      });
-      var rtA = obj(rdA.datas), rtB = obj(rdD.datas);
-      chaves(rtA, rtB).forEach(function (k) {
-        var ta = ehObj(rtA[k]) ? txtRestricao(rtA[k]) : "", tb = ehObj(rtB[k]) ? txtRestricao(rtB[k]) : "";
-        if (ta === tb) { if (canon(rtA[k]) !== canon(rtB[k])) auto++; return; }
-        add(k, "data", ta || "nenhuma", tb || "nenhuma");
-      });
-      if (canon(cA.mat || null) !== canon(cD.mat || null)) auto++;
-      /* ---- o avanço (parte `a` da foto; o gancho sem tela da medição) ---- */
-      var avA = ehObj(A.a) ? A.a : null, avD = ehObj(D.a) ? D.a : null, temAv = canon(avA) !== canon(avD);
-      if (temAv) {
-        var naA = {}, naD = {};
-        arr(avA && avA.nos).forEach(function (x) { if (ehObj(x) && x.id != null) naA[str(x.id)] = x; });
-        arr(avD && avD.nos).forEach(function (x) { if (ehObj(x) && x.id != null) naD[str(x.id)] = x; });
-        /* ⚠ expressão, e não `function` dentro do `if`: declaração de função em
-           bloco é erro de sintaxe no modo estrito do ES5 (WebView antigo) */
-        var avTxt = function (x) {
-          if (!x) return "sem avanço";
-          var p = x.f ? 100 : Number(x.p);
-          return (isFinite(p) ? String(Math.round(p * 10) / 10).replace(".", ",") + "%" : "") + (x.f ? " (fim " + dataBR(x.f) + ")" : (x.i ? " (início " + dataBR(x.i) + ")" : ""));
-        };
-        chaves(naA, naD).forEach(function (k) {
-          var ta = avTxt(naA[k]), tb = avTxt(naD[k]);
-          if (ta === tb) { if (canon(naA[k]) !== canon(naD[k])) auto++; return; }
-          add(k, "avanco", ta, tb);
-        });
-        if (str(avA && avA.corte) !== str(avD && avD.corte)) add("", "avanco:corte", avA && avA.corte ? dataBR(avA.corte) : "", avD && avD.corte ? dataBR(avD.corte) : "");
-      }
-      var chavesOutras = {};
-      ["iaMotivos", "iaProv", "iaEdicao"].forEach(function (k) { chavesOutras[k] = 1; });
-      Object.keys(chavesOutras).forEach(function (k) { if (canon(cA[k] || null) !== canon(cD[k] || null)) auto++; });
-      if (canon(obj(sA).iaMotivos || null) !== canon(obj(sD).iaMotivos || null)) auto++;
-      return { m: out, auto: auto, avanco: temAv, nomes: mp.nome };
-    },
-
-    /* A FOTO SEM A SOMBRA: o que uma PESSOA mudou. ⚠ É sobre ela que se
-       calculam `ha`/`h` (as lacunas): com o hash da foto inteira, editar a
-       planilha no modo executivo (o persistir regrava o vão das etapas com a
-       marca "subetapas") ou salvar um plano que a projeção da 1A rematerializa
-       acusaria "alteração sem registro" a cada vez — recado que mente.
-       Sai: `mat`, `exec.anterior`, a duração com marca "subetapas", a duração
-       com `mat.*[id]` intacta, a restrição com `origem:"mat"`, os mapas de
-       rede legados (predecessoras/lags/tipos) de nó que tem entrada em `rede`
-       (lá a rede digitada é a verdade), os textos e a origem da IA. */
-    visivel: function (foto) {
-      var f = foto;
-      if (typeof f === "string") { try { f = JSON.parse(f); } catch (e) { f = null; } }
-      if (!ehObj(f)) return null;
-      var c = ehObj(f.c) ? JSON.parse(JSON.stringify(f.c)) : null, mat = c ? obj(c.mat) : {};
-      if (c) {
-        var ag = obj(c.duracoesAgente), du = obj(c.duracoes), sub = obj(c.sub), rede = obj(c.rede);
-        var sag = obj(sub.agente), sdu = obj(sub.duracoes), k;
-        for (k in ag) if (own(ag, k) && ag[k] === "subetapas") { delete ag[k]; delete du[k]; }
-        [["etapas", du, obj(c.marcos), ag], ["folhas", sdu, obj(sub.marcos), sag]].forEach(function (t) {
-          var mm = obj(mat[t[0]]), id;
-          for (id in mm) if (own(mm, id) && ehObj(mm[id]) && !own(t[3], id)) {
-            if (mm[id].s === "m" ? t[2][id] === true : t[1][id] === mm[id].s) { delete t[1][id]; delete t[2][id]; }
-          }
-        });
-        var rs = obj(c.restricoes);
-        for (k in rs) if (own(rs, k) && ehObj(rs[k]) && rs[k].origem === "mat") delete rs[k];
-        var re = obj(rede.etapas), rf = obj(rede.folhas);
-        for (k in re) if (own(re, k)) { delete obj(c.predecessoras)[k]; delete obj(c.lags)[k]; }
-        for (k in rf) if (own(rf, k)) { delete obj(sub.predecessoras)[k]; delete obj(sub.lags)[k]; delete obj(sub.tipos)[k]; }
-        if (ehObj(rede.etapas) || ehObj(rede.folhas) || ehObj(rede.datas)) {
-          ["etapas", "folhas", "datas"].forEach(function (m) { var x = obj(rede[m]), id; for (id in x) if (own(x, id) && ehObj(x[id])) delete x[id].s; });
-        }
-        delete c.mat; delete c.iaMotivos; delete c.iaProv; delete c.iaEdicao;
-        if (ehObj(c.exec)) delete c.exec.anterior;
-        if (ehObj(c.sub)) { delete c.sub.iaMotivos; delete c.sub.iaProv; delete c.sub.agente; }
-        delete c.duracoesAgente;
-      }
-      return { c: c, a: ehObj(f.a) ? f.a : null };
-    },
-    hashVisivel: function (foto) { return hash(canon(this.visivel(foto))); },
-
-    /* o texto de UMA mudança (a coluna "O que mudou"), texto puro */
-    textoMudanca: function (x, nomes, nHoje) {
-      if (!ehObj(x)) return "";
-      var c = str(x.c), rot = CAMPOS[c] || (c.indexOf("param:") === 0 ? "parâmetro " + c.slice(6) : (c.indexOf("exec:") === 0 ? "modo executivo (" + c.slice(5) + ")" : c));
-      var nome = nomes && x.id && nomes[x.id] ? corta(nomes[x.id], 40) : "";
-      var quem = (x.n ? x.n + (nHoje ? ", " + nHoje : "") + " " : "") + nome;
-      if (c === "param:custo") return "custo da equipe alterado";
-      if (c === "extra") return (quem ? quem.trim() + " — " : "") + "tarefa sem preço " + str(x.pa);
-      var t = (quem.trim() ? quem.trim() + " — " : "") + rot;
-      if (x.de !== "" || x.pa !== "") t += ": " + (x.de === "" ? "—" : x.de) + " → " + (x.pa === "" ? "—" : x.pa);
-      if (c === "dur" || c === "extra:dur" || c === "cal:dur") t += " dias úteis";
-      return t;
-    },
-    /* o resumo do evento quando o gravador não mandou o dele */
-    resumir: function (m, nomes, x) {
-      var l = arr(m);
-      if (!l.length) return x ? x + " alteração(ões) do cronograma" : "Alteração do cronograma";
-      var extra = l.length - 1 + (Number(x) || 0);
-      /* ⚠ A MANCHETE É A MUDANÇA QUE A PESSOA FEZ, não a que o formulário
-         materializou. Roteiro do defeito (e2e-crono-desfazer, 17/09/2026):
-         o [Recalcular] com o paralelismo trocado grava junto o custo por
-         equipe do formulário (que o plano não tinha) e reescreve os nomes
-         dos feriados; a manchete saía "custo da equipe alterado (+2)", e o ↶
-         prometia desfazer uma mudança de custo que ninguém fez. Ordem: linha
-         do cronograma, parâmetro com valor visível, detalhe, custo. */
-      var peso = function (y) {
-        if (str(y.id)) return 0;
-        if (y.c === "param:custo") return 3;
-        if (str(y.pa).slice(-DETALHE.length) === DETALHE) return 2;
-        return 1;
-      };
-      var melhor = l[0];
-      l.forEach(function (y) { if (peso(y) < peso(melhor)) melhor = y; });
-      return this.textoMudanca(melhor, nomes) + (extra > 0 ? " (+" + extra + ")" : "");
-    },
-
-    /* O EVENTO, ≤ 700 B. ctx = {id, t, obraId, orcId, agora, por, pid, o,
-       r, m, x, pz, ha, h, ver}. ⚠ O corte: primeiro as mudanças de `m` que
-       não cabem vão para a contagem `x`; depois o texto `r`; depois o nome.
-       Nunca recusa: o histórico falha antes do cronograma e nunca o barra. */
-    evento: function (ctx) {
-      ctx = ctx || {};
-      var ev = { id: str(ctx.id) || this.novoId(ctx.agora), fmt: FMT, t: ctx.t === "p" ? "p" : "o" };
-      if (ev.t === "p") ev.obraId = str(ctx.obraId);
-      if (ctx.orcId != null && str(ctx.orcId)) ev.orcId = str(ctx.orcId);
-      ev.atualizadoEm = str(ctx.agora);
-      ev.por = corta(ctx.por, 60);
-      ev.pid = corta(ctx.pid || "admin", 40);
-      ev.o = str(ctx.o || "tela");
-      ev.r = corta(ctx.r || "", 160);
-      var abrev = ABREV[ev.o] || "o";
-      ev.m = arr(ctx.m).map(function (x) {
-        var y = { id: corta(x.id, 40), n: corta(x.n, 12), c: corta(x.c, 30), de: corta(x.de, 60), pa: corta(x.pa, 60) };
-        y.o = str(x.o || abrev);
-        return y;
-      });
-      ev.x = Math.max(0, Number(ctx.x) || 0);
-      if (ehLista(ctx.pz) && ctx.pz.length === 3) ev.pz = [ctx.pz[0] == null ? null : Number(ctx.pz[0]), ctx.pz[1] == null ? null : Number(ctx.pz[1]), ctx.pz[2] == null ? null : str(ctx.pz[2])];
-      else ev.pz = [null, null, null];
-      ev.ha = str(ctx.ha);
-      ev.h = str(ctx.h);
-      ev.ver = str(ctx.ver);
-      var guarda = 0;
-      while (this.bytes(ev) > TETO_EVENTO && ev.m.length && guarda++ < 50) { ev.m.pop(); ev.x++; }
-      var tetoR = ev.r.length;
-      while (this.bytes(ev) > TETO_EVENTO && tetoR > 20 && guarda++ < 400) { tetoR -= 10; ev.r = corta(ev.r, tetoR); }
-      if (this.bytes(ev) > TETO_EVENTO) ev.por = corta(ev.por, 24);
-      if (this.bytes(ev) > TETO_EVENTO) ev.r = corta(ev.r, 12);
-      return ev;
-    },
-
-    /* A SESSÃO: a mesma pessoa, no mesmo alvo, com menos de 10 minutos desde
-       a última gravação e SEM lacuna entre as duas (o `ha` do novo é o `h`
-       da sessão) vira UMA linha. Devolve o evento da sessão (mesmo id), ou
-       null quando não junta. */
-    juntar: function (sessao, novo, ctx) {
-      if (!this.valido(sessao) || !this.valido(novo)) return null;
-      if (this.alvoDe(sessao) !== this.alvoDe(novo)) return null;
-      if (str(sessao.pid) !== str(novo.pid) || str(sessao.por) !== str(novo.por)) return null;
-      if (str(sessao.h) !== str(novo.ha)) return null;
-      var tS = new Date(sessao.atualizadoEm).getTime(), tN = new Date(novo.atualizadoEm).getTime();
-      if (!(tN >= tS) || tN - tS >= SESSAO_MS) return null;
-      /* as mudanças do mesmo nó e campo viram uma só (o "de" da primeira e o
-         "para" da última); a que voltou ao valor de antes some */
-      var m = [], idx = {};
-      arr(sessao.m).concat(arr(novo.m)).forEach(function (x) {
-        var k = str(x.id) + "|" + str(x.c);
-        if (own(idx, k)) { m[idx[k]].pa = x.pa; m[idx[k]].n = x.n || m[idx[k]].n; return; }
-        idx[k] = m.length; m.push({ id: x.id, n: x.n, c: x.c, de: x.de, pa: x.pa, o: x.o });
-      });
-      m = m.filter(function (x) { return x.c === "extra" || x.c === "param:custo" || x.de !== x.pa; });
-      var xTot = (Number(sessao.x) || 0) + (Number(novo.x) || 0);
-      var nomes = (ctx && ctx.nomes) || null;
-      var pz0 = ehLista(sessao.pz) ? sessao.pz[0] : null, pzN = ehLista(novo.pz) ? novo.pz : [null, null, null];
-      return this.evento({ id: sessao.id, t: sessao.t, obraId: sessao.obraId, orcId: sessao.orcId || novo.orcId, agora: novo.atualizadoEm,
-        por: sessao.por, pid: sessao.pid, o: sessao.o === novo.o ? sessao.o : sessao.o, r: (ctx && ctx.r) || this.resumir(m, nomes, xTot),
-        m: m, x: xTot, pz: [pz0, pzN[1], pzN[2]], ha: sessao.ha, h: novo.h, ver: novo.ver });
-    },
-
-    /* A PODA DETERMINÍSTICA: do mais novo para o mais velho (id DESC), fica
-       o evento que cabe no alvo (60) e na empresa (800). Eventos tortos saem.
-       Devolve a lista em id DESC, sem campos fora do formato. */
-    podar: function (lista, opts) {
-      opts = opts || {};
-      var porAlvo = Number(opts.porAlvo) > 0 ? Number(opts.porAlvo) : POR_ALVO, total = Number(opts.total) > 0 ? Number(opts.total) : TOTAL;
-      var self = this, porId = {};
-      arr(lista).forEach(function (ev) {
-        if (!self.valido(ev)) return;
-        var cur = porId[ev.id];
-        porId[ev.id] = cur ? self.vencedor(cur, ev) : ev;
-      });
-      var ids = Object.keys(porId).sort(function (a, b) { return a < b ? 1 : (a > b ? -1 : 0); });
-      var cont = {}, n = 0, out = [];
-      for (var i = 0; i < ids.length; i++) {
-        var ev = porId[ids[i]], al = self.alvoDe(ev);
-        if (n >= total) break;
-        if ((cont[al] || 0) >= porAlvo) continue;
-        cont[al] = (cont[al] || 0) + 1; n++;
-        out.push(self.limpo(ev));
-      }
-      return out;
-    },
-    /* só os campos do formato (o funil do Store acrescenta `criadoEm`) */
-    limpo: function (ev) {
-      var o = {}, CAMPOS_EV = ["id", "fmt", "t", "obraId", "orcId", "atualizadoEm", "por", "pid", "o", "r", "m", "x", "pz", "ha", "h", "ver"];
-      CAMPOS_EV.forEach(function (k) { if (own(ev, k)) o[k] = ev[k]; });
-      return o;
-    },
-    /* id igual: o mais novo; empate de carimbo → o maior texto canônico
-       (determinístico nos dois aparelhos, sem cópia do perdedor) */
-    vencedor: function (a, b) {
-      var ta = str(a && a.atualizadoEm), tb = str(b && b.atualizadoEm);
-      if (ta !== tb) return ta > tb ? a : b;
-      return canon(a) >= canon(b) ? a : b;
-    },
-
-    /* AS LACUNAS de um alvo: entre dois eventos seguidos cujo `ha` não é o
-       `h` do anterior, e depois do último quando o hash do disco não é o
-       dele. `eventos` em qualquer ordem. Devolve [{depoisDe: id|null,
-       antesDe: id|null, de: iso, ate: iso|null}]. */
-    lacunas: function (eventos, hashAtual) {
-      var self = this, l = arr(eventos).filter(function (e) { return self.valido(e); })
-        .sort(function (a, b) { return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0); });
-      var out = [];
-      for (var i = 1; i < l.length; i++) {
-        if (str(l[i].ha) && str(l[i - 1].h) && str(l[i].ha) !== str(l[i - 1].h)) {
-          out.push({ depoisDe: l[i - 1].id, antesDe: l[i].id, de: l[i - 1].atualizadoEm, ate: this.criadoDe(l[i].id) || l[i].atualizadoEm });
-        }
-      }
-      if (l.length && hashAtual != null && str(hashAtual) && str(l[l.length - 1].h) !== str(hashAtual)) {
-        out.push({ depoisDe: l[l.length - 1].id, antesDe: null, de: l[l.length - 1].atualizadoEm, ate: null });
-      }
-      return out;
-    },
-
-    /* O MERGE DA NUVEM (O19): o js/nuvem.js consulta `global.CronoAlt.
-       mergeNuvem` A CADA CHAMADA, por uma tabela fixa dentro dele — este
-       módulo nunca registra nada no Nuvem (ele carrega 200 linhas antes e
-       termina com um objeto novo). `vencedor` decide id igual (sem cópia do
-       perdedor, sem contar conflito); `depois` descarta o evento de
-       orçamento com lápide e termina com a poda. */
-    mergeNuvem: {
-      vencedor: function (a, b) { return CronoAlt.vencedor(a, b); },
-      depois: function (lista, empresaId) {
-        var lap = {}, S = (typeof global !== "undefined" && global) ? global.Store : null;
-        try { if (S && typeof S.lapidesDe === "function" && empresaId) lap = S.lapidesDe(empresaId, "orcamentos") || {}; } catch (e) { lap = {}; }
-        var l = arr(lista).filter(function (ev) { return !(ehObj(ev) && ev.t === "o" && own(lap, str(ev.orcId))); });
-        return CronoAlt.podar(l);
-      }
-    },
-
-    /* os eventos de UM alvo, do mais novo para o mais velho */
-    doAlvo: function (lista, alvo) {
-      var self = this;
-      return arr(lista).filter(function (e) { return self.valido(e) && self.alvoDe(e) === alvo; })
-        .sort(function (a, b) { return a.id < b.id ? 1 : (a.id > b.id ? -1 : 0); });
-    },
-
-    /* o nº de HOJE de uma tarefa sem preço, pelo id (a forma T21 de
-       r.extras): {n: "T2"} | {excluida: true} | null (não é tarefa sem preço
-       ou não há como saber) */
-    numeroHoje: function (r, id) {
-      var l = arr(r && r.extras);
-      if (!/^x_/.test(str(id))) return null;
-      for (var i = 0; i < l.length; i++) if (l[i] && str(l[i].id) === str(id)) return { n: l[i].numero != null ? str(l[i].numero) : "T" + (i + 1) };
-      return r && ehLista(r.extras) ? { excluida: true } : null;
-    },
-
-    _dep: dep,
-    _bytesUtf8: bytesUtf8
-  };
-
-  global.CronoAlt = CronoAlt;
-  if (typeof module !== "undefined" && module.exports) module.exports = CronoAlt;
+/*RA:b24578c9704248b2d2d81c82b1903d9b:369c5c35180f03f9b557ba423bd4e107*/
+(function (a) {
+"use strict";
+function b(H, I) {
+var J = a[H];
+if (!J && typeof require !== "undefined") { try { J = require(I); } catch (K) { J = null; } }
+return J || null;
+}
+var c = "crono_alt";
+var d = 1;
+var e = 700, f = 60, g = 800, h = 10 * 60 * 1000;
+function i(H, I) { return !!H && Object.prototype.hasOwnProperty.call(H, I); }
+function j(H) { return Object.prototype.toString.call(H) === "[object Array]"; }
+function k(H) { return j(H) ? H : []; }
+function l(H) { return !!H && typeof H === "object" && !j(H); }
+function m(H) { return l(H) ? H : {}; }
+function n(H) { return H == null ? "" : String(H); }
+function o(H) { return (H < 10 ? "0" : "") + H; }
+function p(H) { return H < 10 ? "00" + H : (H < 100 ? "0" + H : String(H)); }
+function q(H, I) { H = n(H); return H.length > I ? H.slice(0, Math.max(0, I - 1)) + "…" : H; }
+function r(H) {
+H = n(H);
+var I = 0, J, K;
+for (J = 0; J < H.length; J++) {
+K = H.charCodeAt(J);
+if (K < 0x80) I += 1;
+else if (K < 0x800) I += 2;
+else if (K >= 0xd800 && K <= 0xdbff && J + 1 < H.length) { I += 4; J++; }
+else I += 3;
+}
+return I;
+}
+function s(H) {
+H = n(H);
+var I = 0x811c9dc5, J, K, L = [];
+for (J = 0; J < H.length; J++) {
+K = H.charCodeAt(J);
+if (K < 0x80) L.push(K);
+else if (K < 0x800) L.push(0xc0 | (K >> 6), 0x80 | (K & 63));
+else if (K >= 0xd800 && K <= 0xdbff && J + 1 < H.length) {
+var M = 0x10000 + ((K - 0xd800) << 10) + (H.charCodeAt(++J) - 0xdc00);
+L.push(0xf0 | (M >> 18), 0x80 | ((M >> 12) & 63), 0x80 | ((M >> 6) & 63), 0x80 | (M & 63));
+} else L.push(0xe0 | (K >> 12), 0x80 | ((K >> 6) & 63), 0x80 | (K & 63));
+}
+for (J = 0; J < L.length; J++) { I ^= L[J]; I = (I + ((I << 1) + (I << 4) + (I << 7) + (I << 8) + (I << 24))) >>> 0; }
+var N = I.toString(16);
+while (N.length < 8) N = "0" + N;
+return N;
+}
+function t(H) {
+var I = b("CronoPilha", "./cronopilha.js");
+if (I && typeof I.canon === "function") return I.canon(H);
+return JSON.stringify(H);
+}
+var u = /custo|valor|preco|preço|bdi/i;
+var v = {
+grade: "Grade do Gantt", tecla: "Grade do Gantt", duplo: "Cartão do Gantt", cartao: "Cartão do Gantt", tabela: "Tabela",
+arrasto: "Arrasto no Gantt", soltar: "Soltar a data", recalcular: "Recalcular", limpar: "Limpar edições",
+exec: "Modo executivo", parametros: "Parâmetros", execucao: "Aba Execução", equipes: "Equipes da subetapa",
+sequencia: "Sequência construtiva", ia: "Editar com IA", "ia-desfazer": "Desfazer da IA", desfazer: "Desfazer",
+refazer: "Refazer", medicao: "Medição aprovada", avanco: "Avanço lançado", tela: "Aba Cronograma"
+};
+var w = { grade: "g", tecla: "g", duplo: "c", cartao: "c", tabela: "t", arrasto: "a", soltar: "s", recalcular: "r", limpar: "l",
+exec: "x", parametros: "p", execucao: "e", equipes: "q", sequencia: "q", ia: "i", "ia-desfazer": "i", desfazer: "d", refazer: "d",
+medicao: "m", avanco: "v", tela: "o" };
+var x = {
+dur: "duração", marco: "marco", pred: "depende de", data: "data fixada", eq: "equipes", "modo executivo": "modo executivo",
+extra: "tarefa sem preço", "extra:nome": "nome", "extra:dur": "duração", "extra:resp": "responsável", "extra:preds": "depende de",
+"extra:sucs": "sucessoras", "extra:ordem": "posição", "extra:proposta": "mostrar na proposta", "extra:nia": "não iniciar antes de",
+"extra:nota": "nota", cal: "calendário", "cal:lista": "calendários", "cal:dur": "duração da frente", rede: "ligação",
+avanco: "avanço", "avanco:corte": "data de corte", "param:custo": "custo da equipe alterado", "param:equipes": "equipes da obra",
+"param:diasUteisSemana": "dias úteis por semana", "param:paralelismo": "paralelismo", "param:dataInicio": "início",
+"param:descontarFeriados": "descontar feriados", "param:feriadosExtras": "feriados locais", "param:opcionaisNoPrazo": "opcionais no prazo"
+};
+function y(H) { var I = /^(\d{4})-(\d{2})-(\d{2})/.exec(n(H)); return I ? I[3] + "/" + I[2] + "/" + I[1] : n(H); }
+var z = { nia: "não iniciar antes de", tae: "terminar até", dia: "deve iniciar em", dta: "deve terminar em", nta: "não terminar antes de",
+nid: "não iniciar depois de", mtp: "o mais tarde possível" };
+function A(H) {
+if (!l(H)) return "";
+var I = n(H.tipo || H.t), J = H.data || H.d;
+return (z[I] || I) + (J ? " " + y(J) : "");
+}
+var B = " (só o detalhe mudou)";
+function C(H) {
+if (H == null) return "";
+if (typeof H === "boolean") return H ? "sim" : "não";
+if (j(H)) return H.map(function (I) { return l(I) ? n(I.data || I.id || "") : n(I); }).join(", ");
+if (l(H)) return q(t(H), 40);
+return n(H);
+}
+function D(H) {
+H = H || {};
+var I = {}, J = {};
+k(H.etapas).forEach(function (L, M) { if (L && L.id != null) { I[n(L.id)] = String(M + 1); J[n(L.id)] = n(L.nome); } });
+var K = H.r;
+if (K) {
+k(K.etapas).forEach(function (L, M) { if (L && L.id != null) { I[n(L.id)] = String(M + 1); J[n(L.id)] = n(L.nome); } });
+k(K.atividades).forEach(function (L) {
+if (!L || L.id == null || L.tipo === "etapa") return;
+if (L.numero != null) I[n(L.id)] = n(L.numero);
+J[n(L.id)] = n(L.nome);
+});
+k(K.extras).forEach(function (L, M) { if (L && L.id != null) { I[n(L.id)] = L.numero != null ? n(L.numero) : "T" + (M + 1); J[n(L.id)] = n(L.nome); } });
+}
+return { num: I, nome: J };
+}
+function E(H, I, J, K) {
+return k(H).map(function (L) {
+var M = n(L), N = I && i(I, M) ? Number(I[M]) : null, O = J && i(J, M) ? n(J[M]) : "";
+return (K.num[M] || M) + (O && O !== "TI" ? O : "") + (N != null && isFinite(N) && N !== 0 ? (N > 0 ? "+" : "") + N : "");
+}).join(",");
+}
+function F(H, I) {
+return k(H).map(function (J) {
+if (!l(J)) return "";
+var K = J.l != null ? Number(J.l) : null;
+return (I.num[n(J.i)] || n(J.i)) + (J.t && J.t !== "TI" ? n(J.t) : "") + (K != null && isFinite(K) && K !== 0 ? (K > 0 ? "+" : "") + K : "");
+}).join(",");
+}
+var G = {
+pronto: true,
+ENTIDADE: c,
+FMT: d,
+TETO_EVENTO: e,
+POR_ALVO: f,
+TOTAL: g,
+SESSAO_MS: h,
+ORIGENS: v,
+hash: s,
+bytes: function (H) { return r(JSON.stringify(H)); },
+novoId: function (H, I) {
+var J = new Date(n(H) || 0);
+if (isNaN(J.getTime())) J = new Date(0);
+var K = String(J.getUTCFullYear()).slice(2) + o(J.getUTCMonth() + 1) + o(J.getUTCDate()) +
+o(J.getUTCHours()) + o(J.getUTCMinutes()) + o(J.getUTCSeconds()) + p(J.getUTCMilliseconds());
+var L = n(I);
+if (!/^[a-z0-9]{4}$/.test(L)) {
+var M = "abcdefghijklmnopqrstuvwxyz0123456789", N;
+L = "";
+for (N = 0; N < 4; N++) L += M.charAt(Math.floor(Math.random() * M.length));
+}
+return "h" + K + L;
+},
+criadoDe: function (H) {
+var I = /^h(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})/.exec(n(H));
+if (!I) return null;
+return "20" + I[1] + "-" + I[2] + "-" + I[3] + "T" + I[4] + ":" + I[5] + ":" + I[6] + "." + I[7] + "Z";
+},
+alvoDe: function (H) {
+if (!l(H)) return "";
+return H.t === "p" ? "p:" + n(H.obraId) : "o:" + n(H.orcId);
+},
+valido: function (H) {
+return l(H) && H.fmt === d && typeof H.id === "string" && /^h\d{15}/.test(H.id) &&
+(H.t === "p" ? !!n(H.obraId) : (H.t === "o" && !!n(H.orcId))) &&
+typeof H.atualizadoEm === "string" && (H.m == null || j(H.m));
+},
+diff: function (H, I, J) {
+function K(bb) {
+if (typeof bb === "string") { try { bb = JSON.parse(bb); } catch (cb) { bb = null; } }
+return l(bb) ? bb : {};
+}
+var L = K(H), M = K(I), N = m(L.c), O = m(M.c), P = D(J), Q = [], R = 0;
+function S(bb, cb, db, eb) {
+var fb = n(bb);
+Q.push({ id: fb, n: P.num[fb] || "", c: cb, de: n(db), pa: n(eb) });
+}
+function T(bb, cb) {
+var db = {}, eb;
+for (eb in m(bb)) if (i(bb, eb)) db[eb] = 1;
+for (eb in m(cb)) if (i(cb, eb)) db[eb] = 1;
+return Object.keys(db).sort();
+}
+var U = m(N.mat), V = m(O.mat);
+function W(bb, cb, db, eb) {
+var fb = m(m(cb)[db])[eb];
+if (!l(fb)) return false;
+var gb = db === "folhas", hb = gb ? m(m(bb.sub).duracoes) : m(bb.duracoes), ib = gb ? m(m(bb.sub).marcos) : m(bb.marcos);
+var jb = gb ? m(m(bb.sub).agente) : m(bb.duracoesAgente);
+if (i(jb, eb)) return false;
+return fb.s === "m" ? ib[eb] === true : hb[eb] === fb.s;
+}
+var X = m(N.duracoes), Y = m(O.duracoes), Z = m(N.duracoesAgente), _ = m(O.duracoesAgente);
+T(X, Y).forEach(function (bb) {
+if (X[bb] === Y[bb]) return;
+if (_[bb] === "subetapas" || Z[bb] === "subetapas") { R++; return; }
+if (W(N, U, "etapas", bb) || W(O, V, "etapas", bb)) { R++; return; }
+S(bb, "dur", i(X, bb) ? X[bb] : "estimativa", i(Y, bb) ? Y[bb] : "estimativa");
+});
+var $ = m(N.marcos), aa = m(O.marcos);
+T($, aa).forEach(function (bb) {
+if (!!$[bb] === !!aa[bb]) return;
+if (W(N, U, "etapas", bb) || W(O, V, "etapas", bb)) { R++; return; }
+S(bb, "marco", $[bb] ? "sim" : "não", aa[bb] ? "sim" : "não");
+});
+var ba = m(N.predecessoras), ca = m(O.predecessoras), da = m(N.lags), ea = m(O.lags);
+var fa = {}, ga = {};
+[m(m(N.rede).etapas), m(m(O.rede).etapas)].forEach(function (bb) { for (var cb in bb) if (i(bb, cb)) fa[cb] = 1; });
+[m(m(N.rede).folhas), m(m(O.rede).folhas)].forEach(function (bb) { for (var cb in bb) if (i(bb, cb)) ga[cb] = 1; });
+T(ba, ca).concat(T(da, ea)).forEach(function (bb, cb, db) {
+if (db.indexOf(bb) !== cb) return;
+if (i(fa, bb)) { if (t([ba[bb], da[bb]]) !== t([ca[bb], ea[bb]])) R++; return; }
+var eb = i(ba, bb) ? E(ba[bb], da[bb], null, P) : "", fb = i(ca, bb) ? E(ca[bb], ea[bb], null, P) : "";
+if (eb === fb) return;
+S(bb, "pred", i(ba, bb) ? (eb || "início da obra") : "a anterior", i(ca, bb) ? (fb || "início da obra") : "a anterior");
+});
+var ha = m(N.restricoes), ia = m(O.restricoes);
+T(ha, ia).forEach(function (bb) {
+var cb = l(ha[bb]) ? ha[bb] : null, db = l(ia[bb]) ? ia[bb] : null;
+var eb = cb && cb.origem !== "mat" ? cb : null, fb = db && db.origem !== "mat" ? db : null;
+if ((cb && !eb) || (db && !fb)) { if (t(cb) !== t(db)) R++; if (!eb && !fb) return; }
+var gb = eb ? A(eb) : "", hb = fb ? A(fb) : "";
+if (gb === hb) return;
+S(bb, "data", gb || "nenhuma", hb || "nenhuma");
+});
+var ja = m(N.sub), ka = m(O.sub);
+var la = m(ja.duracoes), ma = m(ka.duracoes), na = m(ja.agente), oa = m(ka.agente);
+T(la, ma).forEach(function (bb) {
+if (la[bb] === ma[bb]) return;
+if (W(N, U, "folhas", bb) || W(O, V, "folhas", bb)) { R++; return; }
+void na; void oa;
+S(bb, "dur", i(la, bb) ? la[bb] : "estimativa", i(ma, bb) ? ma[bb] : "estimativa");
+});
+var pa = m(ja.marcos), qa = m(ka.marcos);
+T(pa, qa).forEach(function (bb) {
+if (!!pa[bb] === !!qa[bb]) return;
+if (W(N, U, "folhas", bb) || W(O, V, "folhas", bb)) { R++; return; }
+S(bb, "marco", pa[bb] ? "sim" : "não", qa[bb] ? "sim" : "não");
+});
+var ra = m(ja.predecessoras), sa = m(ka.predecessoras), ta = m(ja.lags), ua = m(ka.lags), va = m(ja.tipos), wa = m(ka.tipos);
+T(ra, sa).concat(T(ta, ua), T(va, wa)).forEach(function (bb, cb, db) {
+if (db.indexOf(bb) !== cb) return;
+if (i(ga, bb)) { if (t([ra[bb], ta[bb], va[bb]]) !== t([sa[bb], ua[bb], wa[bb]])) R++; return; }
+var eb = i(ra, bb) ? E(ra[bb], ta[bb], va[bb], P) : "", fb = i(sa, bb) ? E(sa[bb], ua[bb], wa[bb], P) : "";
+if (eb === fb) return;
+S(bb, "pred", i(ra, bb) ? (eb || "início da etapa") : "a anterior", i(sa, bb) ? (fb || "início da etapa") : "a anterior");
+});
+var xa = m(ja.equipes), ya = m(ka.equipes);
+T(xa, ya).forEach(function (bb) {
+if (xa[bb] === ya[bb]) return;
+S(bb, "eq", i(xa, bb) ? xa[bb] : "as da obra", i(ya, bb) ? ya[bb] : "as da obra");
+});
+var za = m(N.params), Aa = m(O.params);
+T(za, Aa).forEach(function (bb) {
+if (t(za[bb]) === t(Aa[bb])) return;
+if (u.test(bb)) { S("", "param:custo", "", ""); return; }
+var cb = C(za[bb]), db = C(Aa[bb]);
+if (cb === db) db += B;
+S("", "param:" + bb, cb, db);
+});
+var Ba = m(N.exec), Ca = m(O.exec);
+if (!!Ba.rede !== !!Ca.rede) S("", "modo executivo", Ba.rede ? "ligado" : "desligado", Ca.rede ? "ligado" : "desligado");
+T(Ba, Ca).forEach(function (bb) {
+if (bb === "rede" || bb === "anterior" || t(Ba[bb]) === t(Ca[bb])) { if (bb === "anterior" && t(Ba[bb]) !== t(Ca[bb])) R++; return; }
+S("", "exec:" + bb, C(Ba[bb]), C(Ca[bb]));
+});
+var Da = {}, Ea = {}, Fa = [], Ga = [];
+k(N.extras).forEach(function (bb, cb) { if (l(bb) && bb.id != null) { Da[n(bb.id)] = { x: bb, n: "T" + (cb + 1) }; Fa.push(n(bb.id)); } });
+k(O.extras).forEach(function (bb, cb) { if (l(bb) && bb.id != null) { Ea[n(bb.id)] = { x: bb, n: "T" + (cb + 1) }; Ga.push(n(bb.id)); } });
+function Ha(bb, cb, db, eb, fb) { Q.push({ id: bb, n: cb, c: db, de: n(eb), pa: n(fb) }); if (!P.nome[bb]) P.nome[bb] = n((Ea[bb] || Da[bb]).x.nome); }
+T(Da, Ea).forEach(function (bb) {
+var cb = Da[bb], db = Ea[bb];
+if (!cb) { Ha(bb, db.n, "extra", "", "criada"); return; }
+if (!db) { Ha(bb, cb.n, "extra", "", "excluída"); return; }
+var eb = cb.x, fb = db.x;
+if (n(eb.nome) !== n(fb.nome)) Ha(bb, db.n, "extra:nome", q(eb.nome, 40), q(fb.nome, 40));
+if (t(eb.dur) !== t(fb.dur)) Ha(bb, db.n, "extra:dur", C(eb.dur), C(fb.dur));
+if (n(eb.resp) !== n(fb.resp)) Ha(bb, db.n, "extra:resp", eb.resp, fb.resp);
+if (t(eb.preds || []) !== t(fb.preds || [])) Ha(bb, db.n, "extra:preds", F(eb.preds, P) || "início da obra", F(fb.preds, P) || "início da obra");
+if (t(eb.sucs || []) !== t(fb.sucs || [])) Ha(bb, db.n, "extra:sucs", F(eb.sucs, P) || "nenhuma", F(fb.sucs, P) || "nenhuma");
+if (!!eb.proposta !== !!fb.proposta) Ha(bb, db.n, "extra:proposta", eb.proposta ? "sim" : "não", fb.proposta ? "sim" : "não");
+if (t(eb.nia || null) !== t(fb.nia || null)) Ha(bb, db.n, "extra:nia", eb.nia ? y(eb.nia) : "sem", fb.nia ? y(fb.nia) : "sem");
+if (n(eb.nota) !== n(fb.nota)) Ha(bb, db.n, "extra:nota", "", "alterada");
+});
+var Ia = Fa.filter(function (bb) { return i(Ea, bb); }), Ja = Ga.filter(function (bb) { return i(Da, bb); });
+if (Ia.join("|") !== Ja.join("|")) {
+Ja.forEach(function (bb, cb) { if (Ia[cb] !== bb) Ha(bb, Ea[bb].n, "extra:ordem", Da[bb].n, Ea[bb].n); });
+}
+var Ka = m(N.cal), La = m(O.cal);
+var Ma = m(Ka.de), Na = m(La.de);
+T(Ma, Na).forEach(function (bb) {
+if (Ma[bb] === Na[bb]) return;
+S(bb, "cal", i(Ma, bb) ? n(Ma[bb]) : "da obra", i(Na, bb) ? n(Na[bb]) : "da obra");
+});
+var Oa = m(Ka.dur), Pa = m(La.dur);
+T(Oa, Pa).forEach(function (bb) { if (Oa[bb] !== Pa[bb]) S(bb, "cal:dur", i(Oa, bb) ? Oa[bb] : "estimativa", i(Pa, bb) ? Pa[bb] : "estimativa"); });
+var Qa = {}, Ra = {};
+k(Ka.lista).forEach(function (bb) { if (l(bb) && bb.id != null) Qa[n(bb.id)] = bb; });
+k(La.lista).forEach(function (bb) { if (l(bb) && bb.id != null) Ra[n(bb.id)] = bb; });
+T(Qa, Ra).forEach(function (bb) {
+if (t(Qa[bb]) === t(Ra[bb])) return;
+S(bb, "cal:lista", Qa[bb] ? q(Qa[bb].nome, 30) : "", Ra[bb] ? q(Ra[bb].nome, 30) : "excluído");
+});
+var Sa = m(N.rede), Ta = m(O.rede);
+["etapas", "folhas"].forEach(function (bb) {
+var cb = m(Sa[bb]), db = m(Ta[bb]);
+T(cb, db).forEach(function (eb) {
+var fb = l(cb[eb]) ? (cb[eb].c ? "cascata" : F(cb[eb].e, P)) : "", gb = l(db[eb]) ? (db[eb].c ? "cascata" : F(db[eb].e, P)) : "";
+if (fb === gb) { if (t(cb[eb]) !== t(db[eb])) R++; return; }
+S(eb, "rede", fb || "padrão", gb || "padrão");
+});
+});
+var Ua = m(Sa.datas), Va = m(Ta.datas);
+T(Ua, Va).forEach(function (bb) {
+var cb = l(Ua[bb]) ? A(Ua[bb]) : "", db = l(Va[bb]) ? A(Va[bb]) : "";
+if (cb === db) { if (t(Ua[bb]) !== t(Va[bb])) R++; return; }
+S(bb, "data", cb || "nenhuma", db || "nenhuma");
+});
+if (t(N.mat || null) !== t(O.mat || null)) R++;
+var Wa = l(L.a) ? L.a : null, Xa = l(M.a) ? M.a : null, Ya = t(Wa) !== t(Xa);
+if (Ya) {
+var Za = {}, _a = {};
+k(Wa && Wa.nos).forEach(function (bb) { if (l(bb) && bb.id != null) Za[n(bb.id)] = bb; });
+k(Xa && Xa.nos).forEach(function (bb) { if (l(bb) && bb.id != null) _a[n(bb.id)] = bb; });
+var $a = function (bb) {
+if (!bb) return "sem avanço";
+var cb = bb.f ? 100 : Number(bb.p);
+return (isFinite(cb) ? String(Math.round(cb * 10) / 10).replace(".", ",") + "%" : "") + (bb.f ? " (fim " + y(bb.f) + ")" : (bb.i ? " (início " + y(bb.i) + ")" : ""));
+};
+T(Za, _a).forEach(function (bb) {
+var cb = $a(Za[bb]), db = $a(_a[bb]);
+if (cb === db) { if (t(Za[bb]) !== t(_a[bb])) R++; return; }
+S(bb, "avanco", cb, db);
+});
+if (n(Wa && Wa.corte) !== n(Xa && Xa.corte)) S("", "avanco:corte", Wa && Wa.corte ? y(Wa.corte) : "", Xa && Xa.corte ? y(Xa.corte) : "");
+}
+var ab = {};
+["iaMotivos", "iaProv", "iaEdicao"].forEach(function (bb) { ab[bb] = 1; });
+Object.keys(ab).forEach(function (bb) { if (t(N[bb] || null) !== t(O[bb] || null)) R++; });
+if (t(m(ja).iaMotivos || null) !== t(m(ka).iaMotivos || null)) R++;
+return { m: Q, auto: R, avanco: Ya, nomes: P.nome };
+},
+visivel: function (H) {
+var I = H;
+if (typeof I === "string") { try { I = JSON.parse(I); } catch (V) { I = null; } }
+if (!l(I)) return null;
+var J = l(I.c) ? JSON.parse(JSON.stringify(I.c)) : null, K = J ? m(J.mat) : {};
+if (J) {
+var L = m(J.duracoesAgente), M = m(J.duracoes), N = m(J.sub), O = m(J.rede);
+var P = m(N.agente), Q = m(N.duracoes), R;
+for (R in L) if (i(L, R) && L[R] === "subetapas") { delete L[R]; delete M[R]; }
+[["etapas", M, m(J.marcos), L], ["folhas", Q, m(N.marcos), P]].forEach(function (V) {
+var W = m(K[V[0]]), X;
+for (X in W) if (i(W, X) && l(W[X]) && !i(V[3], X)) {
+if (W[X].s === "m" ? V[2][X] === true : V[1][X] === W[X].s) { delete V[1][X]; delete V[2][X]; }
+}
+});
+var S = m(J.restricoes);
+for (R in S) if (i(S, R) && l(S[R]) && S[R].origem === "mat") delete S[R];
+var T = m(O.etapas), U = m(O.folhas);
+for (R in T) if (i(T, R)) { delete m(J.predecessoras)[R]; delete m(J.lags)[R]; }
+for (R in U) if (i(U, R)) { delete m(N.predecessoras)[R]; delete m(N.lags)[R]; delete m(N.tipos)[R]; }
+if (l(O.etapas) || l(O.folhas) || l(O.datas)) {
+["etapas", "folhas", "datas"].forEach(function (V) { var W = m(O[V]), X; for (X in W) if (i(W, X) && l(W[X])) delete W[X].s; });
+}
+delete J.mat; delete J.iaMotivos; delete J.iaProv; delete J.iaEdicao;
+if (l(J.exec)) delete J.exec.anterior;
+if (l(J.sub)) { delete J.sub.iaMotivos; delete J.sub.iaProv; delete J.sub.agente; }
+delete J.duracoesAgente;
+}
+return { c: J, a: l(I.a) ? I.a : null };
+},
+hashVisivel: function (H) { return s(t(this.visivel(H))); },
+textoMudanca: function (H, I, J) {
+if (!l(H)) return "";
+var K = n(H.c), L = x[K] || (K.indexOf("param:") === 0 ? "parâmetro " + K.slice(6) : (K.indexOf("exec:") === 0 ? "modo executivo (" + K.slice(5) + ")" : K));
+var M = I && H.id && I[H.id] ? q(I[H.id], 40) : "";
+var N = (H.n ? H.n + (J ? ", " + J : "") + " " : "") + M;
+if (K === "param:custo") return "custo da equipe alterado";
+if (K === "extra") return (N ? N.trim() + " — " : "") + "tarefa sem preço " + n(H.pa);
+var O = (N.trim() ? N.trim() + " — " : "") + L;
+if (H.de !== "" || H.pa !== "") O += ": " + (H.de === "" ? "—" : H.de) + " → " + (H.pa === "" ? "—" : H.pa);
+if (K === "dur" || K === "extra:dur" || K === "cal:dur") O += " dias úteis";
+return O;
+},
+resumir: function (H, I, J) {
+var K = k(H);
+if (!K.length) return J ? J + " alteração(ões) do cronograma" : "Alteração do cronograma";
+var L = K.length - 1 + (Number(J) || 0);
+var M = function (O) {
+if (n(O.id)) return 0;
+if (O.c === "param:custo") return 3;
+if (n(O.pa).slice(-B.length) === B) return 2;
+return 1;
+};
+var N = K[0];
+K.forEach(function (O) { if (M(O) < M(N)) N = O; });
+return this.textoMudanca(N, I) + (L > 0 ? " (+" + L + ")" : "");
+},
+evento: function (H) {
+H = H || {};
+var I = { id: n(H.id) || this.novoId(H.agora), fmt: d, t: H.t === "p" ? "p" : "o" };
+if (I.t === "p") I.obraId = n(H.obraId);
+if (H.orcId != null && n(H.orcId)) I.orcId = n(H.orcId);
+I.atualizadoEm = n(H.agora);
+I.por = q(H.por, 60);
+I.pid = q(H.pid || "admin", 40);
+I.o = n(H.o || "tela");
+I.r = q(H.r || "", 160);
+var J = w[I.o] || "o";
+I.m = k(H.m).map(function (M) {
+var N = { id: q(M.id, 40), n: q(M.n, 12), c: q(M.c, 30), de: q(M.de, 60), pa: q(M.pa, 60) };
+N.o = n(M.o || J);
+return N;
+});
+I.x = Math.max(0, Number(H.x) || 0);
+if (j(H.pz) && H.pz.length === 3) I.pz = [H.pz[0] == null ? null : Number(H.pz[0]), H.pz[1] == null ? null : Number(H.pz[1]), H.pz[2] == null ? null : n(H.pz[2])];
+else I.pz = [null, null, null];
+I.ha = n(H.ha);
+I.h = n(H.h);
+I.ver = n(H.ver);
+var K = 0;
+while (this.bytes(I) > e && I.m.length && K++ < 50) { I.m.pop(); I.x++; }
+var L = I.r.length;
+while (this.bytes(I) > e && L > 20 && K++ < 400) { L -= 10; I.r = q(I.r, L); }
+if (this.bytes(I) > e) I.por = q(I.por, 24);
+if (this.bytes(I) > e) I.r = q(I.r, 12);
+return I;
+},
+juntar: function (H, I, J) {
+if (!this.valido(H) || !this.valido(I)) return null;
+if (this.alvoDe(H) !== this.alvoDe(I)) return null;
+if (n(H.pid) !== n(I.pid) || n(H.por) !== n(I.por)) return null;
+if (n(H.h) !== n(I.ha)) return null;
+var K = new Date(H.atualizadoEm).getTime(), L = new Date(I.atualizadoEm).getTime();
+if (!(L >= K) || L - K >= h) return null;
+var M = [], N = {};
+k(H.m).concat(k(I.m)).forEach(function (S) {
+var T = n(S.id) + "|" + n(S.c);
+if (i(N, T)) { M[N[T]].pa = S.pa; M[N[T]].n = S.n || M[N[T]].n; return; }
+N[T] = M.length; M.push({ id: S.id, n: S.n, c: S.c, de: S.de, pa: S.pa, o: S.o });
+});
+M = M.filter(function (S) { return S.c === "extra" || S.c === "param:custo" || S.de !== S.pa; });
+var O = (Number(H.x) || 0) + (Number(I.x) || 0);
+var P = (J && J.nomes) || null;
+var Q = j(H.pz) ? H.pz[0] : null, R = j(I.pz) ? I.pz : [null, null, null];
+return this.evento({ id: H.id, t: H.t, obraId: H.obraId, orcId: H.orcId || I.orcId, agora: I.atualizadoEm,
+por: H.por, pid: H.pid, o: H.o === I.o ? H.o : H.o, r: (J && J.r) || this.resumir(M, P, O),
+m: M, x: O, pz: [Q, R[1], R[2]], ha: H.ha, h: I.h, ver: I.ver });
+},
+podar: function (H, I) {
+I = I || {};
+var J = Number(I.porAlvo) > 0 ? Number(I.porAlvo) : f, K = Number(I.total) > 0 ? Number(I.total) : g;
+var L = this, M = {};
+k(H).forEach(function (U) {
+if (!L.valido(U)) return;
+var V = M[U.id];
+M[U.id] = V ? L.vencedor(V, U) : U;
+});
+var N = Object.keys(M).sort(function (U, V) { return U < V ? 1 : (U > V ? -1 : 0); });
+var O = {}, P = 0, Q = [];
+for (var R = 0; R < N.length; R++) {
+var S = M[N[R]], T = L.alvoDe(S);
+if (P >= K) break;
+if ((O[T] || 0) >= J) continue;
+O[T] = (O[T] || 0) + 1; P++;
+Q.push(L.limpo(S));
+}
+return Q;
+},
+limpo: function (H) {
+var I = {}, J = ["id", "fmt", "t", "obraId", "orcId", "atualizadoEm", "por", "pid", "o", "r", "m", "x", "pz", "ha", "h", "ver"];
+J.forEach(function (K) { if (i(H, K)) I[K] = H[K]; });
+return I;
+},
+vencedor: function (H, I) {
+var J = n(H && H.atualizadoEm), K = n(I && I.atualizadoEm);
+if (J !== K) return J > K ? H : I;
+return t(H) >= t(I) ? H : I;
+},
+lacunas: function (H, I) {
+var J = this, K = k(H).filter(function (N) { return J.valido(N); })
+.sort(function (N, O) { return N.id < O.id ? -1 : (N.id > O.id ? 1 : 0); });
+var L = [];
+for (var M = 1; M < K.length; M++) {
+if (n(K[M].ha) && n(K[M - 1].h) && n(K[M].ha) !== n(K[M - 1].h)) {
+L.push({ depoisDe: K[M - 1].id, antesDe: K[M].id, de: K[M - 1].atualizadoEm, ate: this.criadoDe(K[M].id) || K[M].atualizadoEm });
+}
+}
+if (K.length && I != null && n(I) && n(K[K.length - 1].h) !== n(I)) {
+L.push({ depoisDe: K[K.length - 1].id, antesDe: null, de: K[K.length - 1].atualizadoEm, ate: null });
+}
+return L;
+},
+mergeNuvem: {
+vencedor: function (H, I) { return G.vencedor(H, I); },
+depois: function (H, I) {
+var J = {}, K = (typeof a !== "undefined" && a) ? a.Store : null;
+try { if (K && typeof K.lapidesDe === "function" && I) J = K.lapidesDe(I, "orcamentos") || {}; } catch (M) { J = {}; }
+var L = k(H).filter(function (M) { return !(l(M) && M.t === "o" && i(J, n(M.orcId))); });
+return G.podar(L);
+}
+},
+doAlvo: function (H, I) {
+var J = this;
+return k(H).filter(function (K) { return J.valido(K) && J.alvoDe(K) === I; })
+.sort(function (K, L) { return K.id < L.id ? 1 : (K.id > L.id ? -1 : 0); });
+},
+numeroHoje: function (H, I) {
+var J = k(H && H.extras);
+if (!/^x_/.test(n(I))) return null;
+for (var K = 0; K < J.length; K++) if (J[K] && n(J[K].id) === n(I)) return { n: J[K].numero != null ? n(J[K].numero) : "T" + (K + 1) };
+return H && j(H.extras) ? { excluida: true } : null;
+},
+_dep: b,
+_bytesUtf8: r
+};
+a.CronoAlt = G;
+if (typeof module !== "undefined" && module.exports) module.exports = G;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

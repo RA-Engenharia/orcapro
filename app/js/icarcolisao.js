@@ -1,231 +1,187 @@
-/* =====================================================================
- * icarcolisao.js — COLISÕES E FOLGAS NO CAMINHO DO IÇAMENTO (ESPEC-ICAMENTO-CENARIO.md §D e §II.5).
- * Motor PURO (ES5, testável em Node). Quem monta as amostras (pose da lança, carga, cabo, contrapeso em cada instante da
- * simulação) e os obstáculos (triângulos do modelo) é o js/bim.js; aqui só a geometria e o veredito.
- *
- * Partes testadas por instante: carga (caixa orientada), contrapeso (caixa orientada girando), lança/braços (cápsula =
- * segmento + raio), cabo e lingas (segmentos). Contra: obstáculos em triângulos (filtrados pela caixa de cada um) e REDE
- * ELÉTRICA (segmento do vão + raios da NR-10 pela tensão).
- * Resultado: [{ t, quem, contra, id, distancia, tipo: "choque" | "folga" | "zona-controlada" | "zona-de-risco" }] e o resumo
- * por par (primeiro instante, menor distância).
- *
- * ⚠ COORDENADAS: as do motor (IFC): metros, z para cima.
- * ⚠ "choque" = interseção (distância 0); "folga" = mais perto que a folga mínima (premissa do plano, impressa).
- * ⚠ Distâncias EXATAS entre convexos: encostar = eixos separadores (caixa × triângulo) ou faixas (segmento × caixa);
- *   longe = o menor entre vértice × sólido e aresta × aresta/face — para dois convexos que não se tocam, o par mais
- *   próximo é sempre um desses (vértice-face, face-vértice ou aresta-aresta).
- * ⚠ NR-10: a tabela é a do Anexo II, IGUAL nas duas redações (Portaria 598/2004 com as alterações até a SEPRT 915/2019 — em
- *   vigor; e a Portaria MTE 737 de 29/05/2026, DOU 01/06/2026, que entra em vigor 1 ano depois, em 01/06/2027). Copiada dos
- *   PDFs oficiais do gov.br em 02/10/2026. Equipamento dentro do raio Rc (zona controlada) = bloqueio.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* NR-10, Anexo II — faixa de tensão nominal (kV): [até (exclusivo), Rr (m), Rc (m)] */
-  var NR10 = {
-    fonte: "NR-10, Anexo II (tabela de raios de delimitação) — igual na redação de 2019 (Portaria SEPRT 915/2019, em vigor) e na Portaria MTE 737/2026 (vigência 01/06/2027); gov.br, conferido em 02/10/2026",
-    faixas: [[1, 0.20, 0.70], [3, 0.22, 1.22], [6, 0.25, 1.25], [10, 0.35, 1.35], [15, 0.38, 1.38], [20, 0.40, 1.40], [30, 0.56, 1.56], [36, 0.58, 1.58],
-      [45, 0.63, 1.63], [60, 0.83, 1.83], [70, 0.90, 1.90], [110, 1.00, 2.00], [132, 1.10, 3.10], [150, 1.20, 3.20], [220, 1.60, 3.60], [275, 1.80, 3.80],
-      [380, 2.50, 4.50], [480, 3.20, 5.20], [700, 5.20, 7.20]]
-  };
-  function zonaNR10(kV) {
-    var v = +kV; if (!(v >= 0)) return null;
-    for (var i = 0; i < NR10.faixas.length; i++) if (v < NR10.faixas[i][0]) return { Rr: NR10.faixas[i][1], Rc: NR10.faixas[i][2], faixa: (i ? NR10.faixas[i - 1][0] : 0) + "–" + NR10.faixas[i][0] + " kV", fonte: NR10.fonte };
-    return null;   // ⚠ acima de 700 kV a tabela não cobre: sem número (a tela pede o estudo da concessionária)
-  }
-
-  /* ---------------- vetores (arrays [x, y, z]) ---------------- */
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-
-  /* ponto mais próximo do triângulo abc a p (Ericson, Real-Time Collision Detection §5.1.5) */
-  function pontoTri(p, a, b, c) {
-    var ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), d1 = dot(ab, ap), d2 = dot(ac, ap);
-    if (d1 <= 0 && d2 <= 0) return a;
-    var bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
-    if (d3 >= 0 && d4 <= d3) return b;
-    var vc = d1 * d4 - d3 * d2;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) return add(a, mul(ab, d1 / (d1 - d3)));
-    var cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
-    if (d6 >= 0 && d5 <= d6) return c;
-    var vb = d5 * d2 - d1 * d6;
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) return add(a, mul(ac, d2 / (d2 - d6)));
-    var va = d3 * d6 - d5 * d4;
-    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return add(b, mul(sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
-    var den = 1 / (va + vb + vc);
-    return add(a, add(mul(ab, vb * den), mul(ac, vc * den)));
-  }
-  /* distância entre segmentos p1q1 e p2q2 (Ericson §5.1.9) */
-  function segSeg(p1, q1, p2, q2) {
-    var d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2), a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r), s, t;
-    if (a <= 1e-12 && e <= 1e-12) return len(sub(p1, p2));
-    if (a <= 1e-12) { s = 0; t = clamp(f / e, 0, 1); }
-    else {
-      var c = dot(d1, r);
-      if (e <= 1e-12) { t = 0; s = clamp(-c / a, 0, 1); }
-      else {
-        var b = dot(d1, d2), den = a * e - b * b;
-        s = den > 1e-12 ? clamp((b * f - c * e) / den, 0, 1) : 0;
-        t = (b * s + f) / e;
-        if (t < 0) { t = 0; s = clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((b - c) / a, 0, 1); }
-      }
-    }
-    return len(sub(add(p1, mul(d1, s)), add(p2, mul(d2, t))));
-  }
-  /* o segmento pq atravessa o triângulo abc? (Möller–Trumbore limitado ao segmento) */
-  function segCruzaTri(p, q, a, b, c) {
-    var d = sub(q, p), e1 = sub(b, a), e2 = sub(c, a), h = cross(d, e2), det = dot(e1, h);
-    if (Math.abs(det) < 1e-12) return false;
-    var inv = 1 / det, s = sub(p, a), u = inv * dot(s, h); if (u < 0 || u > 1) return false;
-    var qq = cross(s, e1), v = inv * dot(d, qq); if (v < 0 || u + v > 1) return false;
-    var t = inv * dot(e2, qq); return t >= 0 && t <= 1;
-  }
-  function segTri(p, q, a, b, c) {
-    if (segCruzaTri(p, q, a, b, c)) return 0;
-    return Math.min(len(sub(p, pontoTri(p, a, b, c))), len(sub(q, pontoTri(q, a, b, c))), segSeg(p, q, a, b), segSeg(p, q, b, c), segSeg(p, q, c, a));
-  }
-  /* ---------------- caixa orientada: { c: centro, e: [ex, ey, ez] eixos unitários, h: [hx, hy, hz] meias-medidas } ---------------- */
-  function obbVertices(o) {
-    var v = [];
-    for (var i = -1; i <= 1; i += 2) for (var j = -1; j <= 1; j += 2) for (var k = -1; k <= 1; k += 2)
-      v.push(add(o.c, add(mul(o.e[0], i * o.h[0]), add(mul(o.e[1], j * o.h[1]), mul(o.e[2], k * o.h[2])))));
-    return v;
-  }
-  var ARESTAS_OBB = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-  function pontoObb(p, o) {
-    var d = sub(p, o.c), q = o.c.slice();
-    for (var i = 0; i < 3; i++) { var dist = clamp(dot(d, o.e[i]), -o.h[i], o.h[i]); q = add(q, mul(o.e[i], dist)); }
-    return len(sub(p, q));
-  }
-  /* SAT: a caixa encosta no triângulo? (13 eixos: 3 da caixa, 1 normal do triângulo, 9 produtos das arestas) */
-  function obbCruzaTri(o, a, b, c) {
-    var v = [sub(a, o.c), sub(b, o.c), sub(c, o.c)], f = [sub(v[1], v[0]), sub(v[2], v[1]), sub(v[0], v[2])], eixos = [o.e[0], o.e[1], o.e[2], cross(f[0], f[1])];
-    for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) eixos.push(cross(o.e[i], f[j]));
-    for (var k = 0; k < eixos.length; k++) {
-      var ax = eixos[k]; if (dot(ax, ax) < 1e-14) continue;
-      var p0 = dot(v[0], ax), p1 = dot(v[1], ax), p2 = dot(v[2], ax);
-      var r = o.h[0] * Math.abs(dot(o.e[0], ax)) + o.h[1] * Math.abs(dot(o.e[1], ax)) + o.h[2] * Math.abs(dot(o.e[2], ax));
-      if (Math.max(p0, p1, p2) < -r - 1e-9 || Math.min(p0, p1, p2) > r + 1e-9) return false;
-    }
-    return true;
-  }
-  function obbTri(o, a, b, c) {
-    if (obbCruzaTri(o, a, b, c)) return 0;
-    var m = Math.min(pontoObb(a, o), pontoObb(b, o), pontoObb(c, o)), vs = obbVertices(o);
-    for (var i = 0; i < ARESTAS_OBB.length; i++) m = Math.min(m, segTri(vs[ARESTAS_OBB[i][0]], vs[ARESTAS_OBB[i][1]], a, b, c));
-    return m;
-  }
-  /* o segmento pq entra na caixa? (faixas no referencial da caixa — exato, não amostra) */
-  function segCruzaObb(p, q, o) {
-    var t0 = 0, t1 = 1, dp = sub(p, o.c), dd = sub(q, p);
-    for (var i = 0; i < 3; i++) {
-      var s = dot(dp, o.e[i]), d = dot(dd, o.e[i]), h = o.h[i];
-      if (Math.abs(d) < 1e-12) { if (s < -h || s > h) return false; continue; }
-      var a = (-h - s) / d, b = (h - s) / d; if (a > b) { var tmp = a; a = b; b = tmp; }
-      if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) return false;
-    }
-    return true;
-  }
-  function obbSeg(o, p, q) {
-    if (segCruzaObb(p, q, o)) return 0;
-    var vs = obbVertices(o), m = Math.min(pontoObb(p, o), pontoObb(q, o));
-    for (var i = 0; i < ARESTAS_OBB.length; i++) m = Math.min(m, segSeg(vs[ARESTAS_OBB[i][0]], vs[ARESTAS_OBB[i][1]], p, q));
-    return m;
-  }
-
-  /* caixa alinhada (min/max) de uma parte, alargada por `m` */
-  function aabbParte(pt, m) {
-    var pts = pt.tipo === "obb" ? obbVertices(pt.obb) : [pt.a, pt.b], r = (pt.raio || 0) + (m || 0);
-    var mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-    pts.forEach(function (q) { for (var i = 0; i < 3; i++) { if (q[i] - r < mn[i]) mn[i] = q[i] - r; if (q[i] + r > mx[i]) mx[i] = q[i] + r; } });
-    return { min: mn, max: mx };
-  }
-  function cruzaAabb(x, y) { return x.min[0] <= y.max[0] && x.max[0] >= y.min[0] && x.min[1] <= y.max[1] && x.max[1] >= y.min[1] && x.min[2] <= y.max[2] && x.max[2] >= y.min[2]; }
-  /* distância de uma parte (obb | capsula | segmento) a um obstáculo de triângulos (array plano: 9 números por triângulo) */
-  function distParteObst(pt, tris, limite) {
-    var m = Infinity, r = pt.raio || 0;
-    for (var i = 0; i + 8 < tris.length; i += 9) {
-      var a = [tris[i], tris[i + 1], tris[i + 2]], b = [tris[i + 3], tris[i + 4], tris[i + 5]], c = [tris[i + 6], tris[i + 7], tris[i + 8]];
-      var d = pt.tipo === "obb" ? obbTri(pt.obb, a, b, c) : Math.max(0, segTri(pt.a, pt.b, a, b, c) - r);
-      if (d < m) { m = d; if (m <= 0) return 0; }
-    }
-    return m;
-  }
-
-  /* amostras = [{ t, partes: [{ quem, tipo: "obb"|"capsula"|"segmento", obb | a, b, raio }] }]
-     obstaculos = [{ id, nome, aabb: { min, max }, tris: [...] }]   redes = [{ id, nome, a, b, kV }]
-     opts = { folga (m), ignorar: { "<quem>": ["<id>", …] } } */
-  function verificar(amostras, obstaculos, redes, opts) {
-    opts = opts || {};
-    var folga = +opts.folga >= 0 ? +opts.folga : 0.5, ign = opts.ignorar || {}, eventos = [], testes = 0;
-    (amostras || []).forEach(function (am) {
-      (am.partes || []).forEach(function (pt) {
-        var cx = aabbParte(pt, folga), lista = ign[pt.quem] || [];
-        (obstaculos || []).forEach(function (ob) {
-          if (lista.indexOf(ob.id) >= 0 || !ob.aabb || !cruzaAabb(cx, ob.aabb)) return;
-          testes++;
-          var d = distParteObst(pt, ob.tris || [], folga);
-          if (d <= 0) eventos.push({ t: am.t, quem: pt.quem, contra: ob.nome || ob.id, id: ob.id, distancia: 0, tipo: "choque" });
-          else if (d < folga) eventos.push({ t: am.t, quem: pt.quem, contra: ob.nome || ob.id, id: ob.id, distancia: d, tipo: "folga" });
-        });
-        (redes || []).forEach(function (rd) {
-          var z = zonaNR10(rd.kV); if (!z) return;
-          var d = pt.tipo === "obb" ? obbSeg(pt.obb, rd.a, rd.b) : Math.max(0, segSeg(pt.a, pt.b, rd.a, rd.b) - (pt.raio || 0));
-          if (d < z.Rr) eventos.push({ t: am.t, quem: pt.quem, contra: rd.nome || "rede elétrica", id: rd.id, distancia: d, tipo: "zona-de-risco", Rr: z.Rr, Rc: z.Rc });
-          else if (d < z.Rc) eventos.push({ t: am.t, quem: pt.quem, contra: rd.nome || "rede elétrica", id: rd.id, distancia: d, tipo: "zona-controlada", Rr: z.Rr, Rc: z.Rc });
-        });
-      });
-    });
-    /* resumo por par: o PIOR tipo e o primeiro instante DELE (`primeiro`); o primeiro aviso de qualquer tipo (`primeiroAviso`)
-       — misturar os dois dizia "bate em t 0,67" quando em 0,67 era só a folga e o choque vinha em 0,75 (medido no teste) */
-    var PESO = { "zona-de-risco": 4, choque: 3, "zona-controlada": 2, folga: 1 }, pares = {}, ordem = [];
-    eventos.forEach(function (ev) {
-      var k = ev.quem + "|" + ev.id, p = pares[k];
-      if (!p) { p = pares[k] = { quem: ev.quem, contra: ev.contra, id: ev.id, primeiroAviso: ev.t, ultimo: ev.t, menor: ev.distancia, tipo: ev.tipo, porTipo: {}, n: 0 }; ordem.push(k); }
-      p.n++; if (ev.t < p.primeiroAviso) p.primeiroAviso = ev.t; if (ev.t > p.ultimo) p.ultimo = ev.t; if (ev.distancia < p.menor) p.menor = ev.distancia;
-      if (p.porTipo[ev.tipo] == null || ev.t < p.porTipo[ev.tipo]) p.porTipo[ev.tipo] = ev.t;
-      if (PESO[ev.tipo] > PESO[p.tipo]) p.tipo = ev.tipo;
-    });
-    ordem.forEach(function (k) { pares[k].primeiro = pares[k].porTipo[pares[k].tipo]; });
-    var resumo = ordem.map(function (k) { return pares[k]; }).sort(function (a, b) { return PESO[b.tipo] - PESO[a.tipo] || a.primeiro - b.primeiro; });
-    return { eventos: eventos, resumo: resumo, folga: folga, testes: testes,
-      bloqueia: resumo.some(function (r) { return r.tipo === "choque" || r.tipo === "zona-de-risco" || r.tipo === "zona-controlada"; }) };
-  }
-
-  /* VISÃO DO OPERADOR (ESPEC §II.14; NR-18 18.10.1.30: sem visão do ponto, sinaleiro obrigatório): o segmento olho → alvo contra
-     os triângulos dos obstáculos. Devolve a PRIMEIRA peça a partir do olho. ⚠ Os últimos `folgaAlvo` m (padrão 0,30) não contam: o
-     alvo encosta na peça vizinha onde a carga assenta (viga sobre o pilar) e isso não é tapar a vista.
-     obstaculos: [{ id, nome, aabb: {min, max}, tris: [x,y,z, …] }] (os mesmos do caminho) */
-  function segTriT(p, q, a, b, c) {
-    var d = sub(q, p), e1 = sub(b, a), e2 = sub(c, a), h = cross(d, e2), det = dot(e1, h);
-    if (Math.abs(det) < 1e-12) return -1;
-    var inv = 1 / det, s = sub(p, a), u = inv * dot(s, h); if (u < 0 || u > 1) return -1;
-    var qq = cross(s, e1), v = inv * dot(d, qq); if (v < 0 || u + v > 1) return -1;
-    var t = inv * dot(e2, qq); return t >= 0 && t <= 1 ? t : -1;
-  }
-  function visada(olho, alvo, obstaculos, opts) {
-    opts = opts || {};
-    var L = len(sub(alvo, olho)), tMax = L > 0 ? Math.max(0, 1 - (opts.folgaAlvo == null ? 0.30 : +opts.folgaAlvo) / L) : 0, melhor = null, n = 0;
-    var mn = [Math.min(olho[0], alvo[0]), Math.min(olho[1], alvo[1]), Math.min(olho[2], alvo[2])], mx = [Math.max(olho[0], alvo[0]), Math.max(olho[1], alvo[1]), Math.max(olho[2], alvo[2])];
-    (obstaculos || []).forEach(function (o) {
-      var a = o.aabb; if (!a || a.min[0] > mx[0] || a.max[0] < mn[0] || a.min[1] > mx[1] || a.max[1] < mn[1] || a.min[2] > mx[2] || a.max[2] < mn[2]) return;
-      n++;
-      var tr = o.tris || [];
-      for (var i = 0; i + 8 < tr.length; i += 9) {
-        var t = segTriT(olho, alvo, [tr[i], tr[i + 1], tr[i + 2]], [tr[i + 3], tr[i + 4], tr[i + 5]], [tr[i + 6], tr[i + 7], tr[i + 8]]);
-        if (t >= 0 && t <= tMax && (!melhor || t < melhor.t)) melhor = { t: t, id: o.id, nome: o.nome || o.id };
-      }
-    });
-    return { livre: !melhor, por: melhor ? { id: melhor.id, nome: melhor.nome } : null, t: melhor ? Math.round(melhor.t * 1000) / 1000 : null,
-      distOlho: melhor ? Math.round(melhor.t * L * 100) / 100 : null, comprimento: Math.round(L * 100) / 100, testados: n };
-  }
-  var IcarColisao = { NR10: NR10, zonaNR10: zonaNR10, visada: visada, pontoTri: pontoTri, segSeg: segSeg, segTri: segTri, segCruzaTri: segCruzaTri, obbVertices: obbVertices,
-    pontoObb: pontoObb, obbCruzaTri: obbCruzaTri, obbTri: obbTri, segCruzaObb: segCruzaObb, obbSeg: obbSeg, aabbParte: aabbParte, verificar: verificar };
-  global.IcarColisao = IcarColisao;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarColisao;
+/*RA:a9f52cacdb660d0f779bafc5e440a6e0:94c375f2c54ad162a67ce4f3030aba99*/
+(function (a) {
+"use strict";
+var b = {
+fonte: "NR-10, Anexo II (tabela de raios de delimitação) — igual na redação de 2019 (Portaria SEPRT 915/2019, em vigor) e na Portaria MTE 737/2026 (vigência 01/06/2027); gov.br, conferido em 02/10/2026",
+faixas: [[1, 0.20, 0.70], [3, 0.22, 1.22], [6, 0.25, 1.25], [10, 0.35, 1.35], [15, 0.38, 1.38], [20, 0.40, 1.40], [30, 0.56, 1.56], [36, 0.58, 1.58],
+[45, 0.63, 1.63], [60, 0.83, 1.83], [70, 0.90, 1.90], [110, 1.00, 2.00], [132, 1.10, 3.10], [150, 1.20, 3.20], [220, 1.60, 3.60], [275, 1.80, 3.80],
+[380, 2.50, 4.50], [480, 3.20, 5.20], [700, 5.20, 7.20]]
+};
+function c(C) {
+var D = +C; if (!(D >= 0)) return null;
+for (var E = 0; E < b.faixas.length; E++) if (D < b.faixas[E][0]) return { Rr: b.faixas[E][1], Rc: b.faixas[E][2], faixa: (E ? b.faixas[E - 1][0] : 0) + "–" + b.faixas[E][0] + " kV", fonte: b.fonte };
+return null;
+}
+function d(C, D) { return [C[0] - D[0], C[1] - D[1], C[2] - D[2]]; }
+function e(C, D) { return [C[0] + D[0], C[1] + D[1], C[2] + D[2]]; }
+function f(C, D) { return [C[0] * D, C[1] * D, C[2] * D]; }
+function g(C, D) { return C[0] * D[0] + C[1] * D[1] + C[2] * D[2]; }
+function h(C, D) { return [C[1] * D[2] - C[2] * D[1], C[2] * D[0] - C[0] * D[2], C[0] * D[1] - C[1] * D[0]]; }
+function i(C) { return Math.sqrt(g(C, C)); }
+function j(C, D, E) { return C < D ? D : C > E ? E : C; }
+function k(C, D, E, F) {
+var G = d(E, D), H = d(F, D), I = d(C, D), J = g(G, I), K = g(H, I);
+if (J <= 0 && K <= 0) return D;
+var L = d(C, E), M = g(G, L), N = g(H, L);
+if (M >= 0 && N <= M) return E;
+var O = J * N - M * K;
+if (O <= 0 && J >= 0 && M <= 0) return e(D, f(G, J / (J - M)));
+var P = d(C, F), Q = g(G, P), R = g(H, P);
+if (R >= 0 && Q <= R) return F;
+var S = Q * K - J * R;
+if (S <= 0 && K >= 0 && R <= 0) return e(D, f(H, K / (K - R)));
+var T = M * R - Q * N;
+if (T <= 0 && (N - M) >= 0 && (Q - R) >= 0) return e(E, f(d(F, E), (N - M) / ((N - M) + (Q - R))));
+var U = 1 / (T + S + O);
+return e(D, e(f(G, S * U), f(H, O * U)));
+}
+function l(C, D, E, F) {
+var G = d(D, C), H = d(F, E), I = d(C, E), J = g(G, G), K = g(H, H), L = g(H, I), M, N;
+if (J <= 1e-12 && K <= 1e-12) return i(d(C, E));
+if (J <= 1e-12) { M = 0; N = j(L / K, 0, 1); }
+else {
+var O = g(G, I);
+if (K <= 1e-12) { N = 0; M = j(-O / J, 0, 1); }
+else {
+var P = g(G, H), Q = J * K - P * P;
+M = Q > 1e-12 ? j((P * L - O * K) / Q, 0, 1) : 0;
+N = (P * M + L) / K;
+if (N < 0) { N = 0; M = j(-O / J, 0, 1); } else if (N > 1) { N = 1; M = j((P - O) / J, 0, 1); }
+}
+}
+return i(d(e(C, f(G, M)), e(E, f(H, N))));
+}
+function m(C, D, E, F, G) {
+var H = d(D, C), I = d(F, E), J = d(G, E), K = h(H, J), L = g(I, K);
+if (Math.abs(L) < 1e-12) return false;
+var M = 1 / L, N = d(C, E), O = M * g(N, K); if (O < 0 || O > 1) return false;
+var P = h(N, I), Q = M * g(H, P); if (Q < 0 || O + Q > 1) return false;
+var R = M * g(J, P); return R >= 0 && R <= 1;
+}
+function n(C, D, E, F, G) {
+if (m(C, D, E, F, G)) return 0;
+return Math.min(i(d(C, k(C, E, F, G))), i(d(D, k(D, E, F, G))), l(C, D, E, F), l(C, D, F, G), l(C, D, G, E));
+}
+function o(C) {
+var D = [];
+for (var E = -1; E <= 1; E += 2) for (var F = -1; F <= 1; F += 2) for (var G = -1; G <= 1; G += 2)
+D.push(e(C.c, e(f(C.e[0], E * C.h[0]), e(f(C.e[1], F * C.h[1]), f(C.e[2], G * C.h[2])))));
+return D;
+}
+var p = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+function q(C, D) {
+var E = d(C, D.c), F = D.c.slice();
+for (var G = 0; G < 3; G++) { var H = j(g(E, D.e[G]), -D.h[G], D.h[G]); F = e(F, f(D.e[G], H)); }
+return i(d(C, F));
+}
+function r(C, D, E, F) {
+var G = [d(D, C.c), d(E, C.c), d(F, C.c)], H = [d(G[1], G[0]), d(G[2], G[1]), d(G[0], G[2])], I = [C.e[0], C.e[1], C.e[2], h(H[0], H[1])];
+for (var J = 0; J < 3; J++) for (var K = 0; K < 3; K++) I.push(h(C.e[J], H[K]));
+for (var L = 0; L < I.length; L++) {
+var M = I[L]; if (g(M, M) < 1e-14) continue;
+var N = g(G[0], M), O = g(G[1], M), P = g(G[2], M);
+var Q = C.h[0] * Math.abs(g(C.e[0], M)) + C.h[1] * Math.abs(g(C.e[1], M)) + C.h[2] * Math.abs(g(C.e[2], M));
+if (Math.max(N, O, P) < -Q - 1e-9 || Math.min(N, O, P) > Q + 1e-9) return false;
+}
+return true;
+}
+function s(C, D, E, F) {
+if (r(C, D, E, F)) return 0;
+var G = Math.min(q(D, C), q(E, C), q(F, C)), H = o(C);
+for (var I = 0; I < p.length; I++) G = Math.min(G, n(H[p[I][0]], H[p[I][1]], D, E, F));
+return G;
+}
+function t(C, D, E) {
+var F = 0, G = 1, H = d(C, E.c), I = d(D, C);
+for (var J = 0; J < 3; J++) {
+var K = g(H, E.e[J]), L = g(I, E.e[J]), M = E.h[J];
+if (Math.abs(L) < 1e-12) { if (K < -M || K > M) return false; continue; }
+var N = (-M - K) / L, O = (M - K) / L; if (N > O) { var P = N; N = O; O = P; }
+if (N > F) F = N; if (O < G) G = O; if (F > G) return false;
+}
+return true;
+}
+function u(C, D, E) {
+if (t(D, E, C)) return 0;
+var F = o(C), G = Math.min(q(D, C), q(E, C));
+for (var H = 0; H < p.length; H++) G = Math.min(G, l(F[p[H][0]], F[p[H][1]], D, E));
+return G;
+}
+function v(C, D) {
+var E = C.tipo === "obb" ? o(C.obb) : [C.a, C.b], F = (C.raio || 0) + (D || 0);
+var G = [Infinity, Infinity, Infinity], H = [-Infinity, -Infinity, -Infinity];
+E.forEach(function (I) { for (var J = 0; J < 3; J++) { if (I[J] - F < G[J]) G[J] = I[J] - F; if (I[J] + F > H[J]) H[J] = I[J] + F; } });
+return { min: G, max: H };
+}
+function w(C, D) { return C.min[0] <= D.max[0] && C.max[0] >= D.min[0] && C.min[1] <= D.max[1] && C.max[1] >= D.min[1] && C.min[2] <= D.max[2] && C.max[2] >= D.min[2]; }
+function x(C, D, E) {
+var F = Infinity, G = C.raio || 0;
+for (var H = 0; H + 8 < D.length; H += 9) {
+var I = [D[H], D[H + 1], D[H + 2]], J = [D[H + 3], D[H + 4], D[H + 5]], K = [D[H + 6], D[H + 7], D[H + 8]];
+var L = C.tipo === "obb" ? s(C.obb, I, J, K) : Math.max(0, n(C.a, C.b, I, J, K) - G);
+if (L < F) { F = L; if (F <= 0) return 0; }
+}
+return F;
+}
+function y(C, D, E, F) {
+F = F || {};
+var G = +F.folga >= 0 ? +F.folga : 0.5, H = F.ignorar || {}, I = [], J = 0;
+(C || []).forEach(function (O) {
+(O.partes || []).forEach(function (P) {
+var Q = v(P, G), R = H[P.quem] || [];
+(D || []).forEach(function (S) {
+if (R.indexOf(S.id) >= 0 || !S.aabb || !w(Q, S.aabb)) return;
+J++;
+var T = x(P, S.tris || [], G);
+if (T <= 0) I.push({ t: O.t, quem: P.quem, contra: S.nome || S.id, id: S.id, distancia: 0, tipo: "choque" });
+else if (T < G) I.push({ t: O.t, quem: P.quem, contra: S.nome || S.id, id: S.id, distancia: T, tipo: "folga" });
+});
+(E || []).forEach(function (S) {
+var T = c(S.kV); if (!T) return;
+var U = P.tipo === "obb" ? u(P.obb, S.a, S.b) : Math.max(0, l(P.a, P.b, S.a, S.b) - (P.raio || 0));
+if (U < T.Rr) I.push({ t: O.t, quem: P.quem, contra: S.nome || "rede elétrica", id: S.id, distancia: U, tipo: "zona-de-risco", Rr: T.Rr, Rc: T.Rc });
+else if (U < T.Rc) I.push({ t: O.t, quem: P.quem, contra: S.nome || "rede elétrica", id: S.id, distancia: U, tipo: "zona-controlada", Rr: T.Rr, Rc: T.Rc });
+});
+});
+});
+var K = { "zona-de-risco": 4, choque: 3, "zona-controlada": 2, folga: 1 }, L = {}, M = [];
+I.forEach(function (O) {
+var P = O.quem + "|" + O.id, Q = L[P];
+if (!Q) { Q = L[P] = { quem: O.quem, contra: O.contra, id: O.id, primeiroAviso: O.t, ultimo: O.t, menor: O.distancia, tipo: O.tipo, porTipo: {}, n: 0 }; M.push(P); }
+Q.n++; if (O.t < Q.primeiroAviso) Q.primeiroAviso = O.t; if (O.t > Q.ultimo) Q.ultimo = O.t; if (O.distancia < Q.menor) Q.menor = O.distancia;
+if (Q.porTipo[O.tipo] == null || O.t < Q.porTipo[O.tipo]) Q.porTipo[O.tipo] = O.t;
+if (K[O.tipo] > K[Q.tipo]) Q.tipo = O.tipo;
+});
+M.forEach(function (O) { L[O].primeiro = L[O].porTipo[L[O].tipo]; });
+var N = M.map(function (O) { return L[O]; }).sort(function (O, P) { return K[P.tipo] - K[O.tipo] || O.primeiro - P.primeiro; });
+return { eventos: I, resumo: N, folga: G, testes: J,
+bloqueia: N.some(function (O) { return O.tipo === "choque" || O.tipo === "zona-de-risco" || O.tipo === "zona-controlada"; }) };
+}
+function z(C, D, E, F, G) {
+var H = d(D, C), I = d(F, E), J = d(G, E), K = h(H, J), L = g(I, K);
+if (Math.abs(L) < 1e-12) return -1;
+var M = 1 / L, N = d(C, E), O = M * g(N, K); if (O < 0 || O > 1) return -1;
+var P = h(N, I), Q = M * g(H, P); if (Q < 0 || O + Q > 1) return -1;
+var R = M * g(J, P); return R >= 0 && R <= 1 ? R : -1;
+}
+function A(C, D, E, F) {
+F = F || {};
+var G = i(d(D, C)), H = G > 0 ? Math.max(0, 1 - (F.folgaAlvo == null ? 0.30 : +F.folgaAlvo) / G) : 0, I = null, J = 0;
+var K = [Math.min(C[0], D[0]), Math.min(C[1], D[1]), Math.min(C[2], D[2])], L = [Math.max(C[0], D[0]), Math.max(C[1], D[1]), Math.max(C[2], D[2])];
+(E || []).forEach(function (M) {
+var N = M.aabb; if (!N || N.min[0] > L[0] || N.max[0] < K[0] || N.min[1] > L[1] || N.max[1] < K[1] || N.min[2] > L[2] || N.max[2] < K[2]) return;
+J++;
+var O = M.tris || [];
+for (var P = 0; P + 8 < O.length; P += 9) {
+var Q = z(C, D, [O[P], O[P + 1], O[P + 2]], [O[P + 3], O[P + 4], O[P + 5]], [O[P + 6], O[P + 7], O[P + 8]]);
+if (Q >= 0 && Q <= H && (!I || Q < I.t)) I = { t: Q, id: M.id, nome: M.nome || M.id };
+}
+});
+return { livre: !I, por: I ? { id: I.id, nome: I.nome } : null, t: I ? Math.round(I.t * 1000) / 1000 : null,
+distOlho: I ? Math.round(I.t * G * 100) / 100 : null, comprimento: Math.round(G * 100) / 100, testados: J };
+}
+var B = { NR10: b, zonaNR10: c, visada: A, pontoTri: k, segSeg: l, segTri: n, segCruzaTri: m, obbVertices: o,
+pontoObb: q, obbCruzaTri: r, obbTri: s, segCruzaObb: t, obbSeg: u, aabbParte: v, verificar: y };
+a.IcarColisao = B;
+if (typeof module !== "undefined" && module.exports) module.exports = B;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

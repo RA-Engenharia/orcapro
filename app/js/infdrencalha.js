@@ -1,53 +1,43 @@
-/* =====================================================================
- * infdrencalha.js - CALHAS A PARTIR DO CORREDOR DA VIA                          global InfDrenCalha
- * Le o resultado do corredor (R.estacoes[].perfil.trechos, x/z/az/cotaEixo) e monta, por lado, a calha que
- * InfDrenSarjeta.varrer espera: pts{s,x,z,y} na linha da sarjeta junto ao meio-fio, Sx (queda da pista),
- * W (largura da sarjeta), a (depressao = (Sw - Sx) W), h (altura da face da guia).
- * NAO inventa: n, C e tempo de entrada vem em opts; se faltarem, ficam indefinidos e o varrer marca pendencia.
- * Largura de contribuicao padrao = pista + sarjeta + calcada do lado (tudo que escoa para a sarjeta); pode ser dada em opts.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function trechosDoLado(perf, lado) { return perf.trechos.filter(function (t) { return lado > 0 ? t.off1 > 1e-9 && t.off0 >= -1e-9 : t.off0 < -1e-9 && t.off1 <= 1e-9; }); }
-  /* lado: +1 direita, -1 esquerda. Devolve null se a secao do lado nao tem sarjeta. */
-  function secaoDoLado(est, lado) {
-    var perf = est.perfil; if (!perf || !perf.trechos) return null;
-    var ts = trechosDoLado(perf, lado); if (!ts.length) return null;
-    var ordem = lado > 0 ? ts : ts.slice().reverse();      /* do eixo para fora */
-    var sj = null, mf = null, pistaW = 0, calcW = 0, Sx = null, i;
-    for (i = 0; i < ordem.length; i++) {
-      var t = ordem[i];
-      if (t.cls === "sarjeta" && !sj) sj = t; else if (t.cls === "meio_fio" && !mf) mf = t;
-      else if (t.cls === "pista" && !sj) { pistaW += t.larg; Sx = Math.abs(t.y1 - t.y0) / Math.max(t.larg, 1e-9); }
-      else if (t.cls === "calcada") calcW += t.larg;
-    }
-    if (!sj) return null;
-    var W = sj.larg, Sw = Math.abs(sj.y1 - sj.y0) / Math.max(W, 1e-9);
-    /* linha da sarjeta: o ponto da sarjeta junto ao meio-fio = o mais baixo */
-    var offB = lado > 0 ? sj.off1 : sj.off0, yB = lado > 0 ? sj.y1 : sj.y0;
-    var hGuia = mf ? Math.abs(mf.y1 - mf.y0) : null;
-    if (mf && !(hGuia > 1e-6)) { /* meio-fio de aresta vertical: altura pela maior diferenca entre os vertices */ var yy = []; if (mf.sub) mf.sub.forEach(function (p) { yy.push(p[1]); }); if (yy.length) hGuia = Math.max.apply(null, yy) - Math.min.apply(null, yy); }
-    return { offB: offB, yB: yB, Sx: Sx, W: W, Sw: Sw, a: Math.max(0, (Sw - (Sx || 0)) * W), h: hGuia, pistaW: pistaW, sarjetaW: W, calcadaW: calcW };
-  }
-  /* opts: { n, C, tEntrada, largContrib (m, vence o padrao), lados:[1,-1], prefixo } */
-  function deCorredor(R, opts) {
-    opts = opts || {}; var est = (R && R.estacoes) || [], out = [], avisos = [], lados = opts.lados || [1, -1];
-    lados.forEach(function (lado) {
-      var pts = [], sec0 = null, ok = true, i;
-      for (i = 0; i < est.length; i++) {
-        var e = est[i]; if (!e || e.ok === false) continue;
-        var sd = secaoDoLado(e, lado); if (!sd) { ok = false; continue; }
-        if (!sec0) sec0 = sd;
-        var nn = e.nn || [Math.cos(e.az), Math.sin(e.az)];
-        pts.push({ s: e.s, x: e.x + nn[0] * sd.offB, z: e.z + nn[1] * sd.offB, y: sd.yB });
-      }
-      if (pts.length < 2 || !sec0) { avisos.push("Lado " + (lado > 0 ? "direito" : "esquerdo") + ": secao sem sarjeta; sem calha."); return; }
-      var lc = fin(opts.largContrib) ? opts.largContrib : sec0.pistaW + sec0.sarjetaW + sec0.calcadaW;
-      out.push({ id: (opts.prefixo || (R.id || "VIA")) + (lado > 0 ? "-D" : "-E"), lado: lado, pts: pts, Sx: sec0.Sx, W: sec0.W, a: sec0.a, h: sec0.h, n: opts.n, C: opts.C, tEntrada: opts.tEntrada, largContrib: lc });
-    });
-    return { calhas: out, avisos: avisos };
-  }
-  var API = { deCorredor: deCorredor, secaoDoLado: secaoDoLado };
-  global.InfDrenCalha = API; if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:cc79c57d3ddfda474566a799cb565d57:ed4220118f44ff64f450911f4cc7e6b6*/
+(function (a) {
+"use strict";
+function b(g) { return typeof g === "number" && isFinite(g); }
+function c(g, h) { return g.trechos.filter(function (i) { return h > 0 ? i.off1 > 1e-9 && i.off0 >= -1e-9 : i.off0 < -1e-9 && i.off1 <= 1e-9; }); }
+function d(g, h) {
+var i = g.perfil; if (!i || !i.trechos) return null;
+var j = c(i, h); if (!j.length) return null;
+var k = h > 0 ? j : j.slice().reverse();
+var l = null, m = null, n = 0, o = 0, p = null, q;
+for (q = 0; q < k.length; q++) {
+var r = k[q];
+if (r.cls === "sarjeta" && !l) l = r; else if (r.cls === "meio_fio" && !m) m = r;
+else if (r.cls === "pista" && !l) { n += r.larg; p = Math.abs(r.y1 - r.y0) / Math.max(r.larg, 1e-9); }
+else if (r.cls === "calcada") o += r.larg;
+}
+if (!l) return null;
+var s = l.larg, t = Math.abs(l.y1 - l.y0) / Math.max(s, 1e-9);
+var u = h > 0 ? l.off1 : l.off0, v = h > 0 ? l.y1 : l.y0;
+var w = m ? Math.abs(m.y1 - m.y0) : null;
+if (m && !(w > 1e-6)) { var x = []; if (m.sub) m.sub.forEach(function (y) { x.push(y[1]); }); if (x.length) w = Math.max.apply(null, x) - Math.min.apply(null, x); }
+return { offB: u, yB: v, Sx: p, W: s, Sw: t, a: Math.max(0, (t - (p || 0)) * s), h: w, pistaW: n, sarjetaW: s, calcadaW: o };
+}
+function e(g, h) {
+h = h || {}; var i = (g && g.estacoes) || [], j = [], k = [], l = h.lados || [1, -1];
+l.forEach(function (m) {
+var n = [], o = null, p = true, q;
+for (q = 0; q < i.length; q++) {
+var r = i[q]; if (!r || r.ok === false) continue;
+var s = d(r, m); if (!s) { p = false; continue; }
+if (!o) o = s;
+var t = r.nn || [Math.cos(r.az), Math.sin(r.az)];
+n.push({ s: r.s, x: r.x + t[0] * s.offB, z: r.z + t[1] * s.offB, y: s.yB });
+}
+if (n.length < 2 || !o) { k.push("Lado " + (m > 0 ? "direito" : "esquerdo") + ": secao sem sarjeta; sem calha."); return; }
+var u = b(h.largContrib) ? h.largContrib : o.pistaW + o.sarjetaW + o.calcadaW;
+j.push({ id: (h.prefixo || (g.id || "VIA")) + (m > 0 ? "-D" : "-E"), lado: m, pts: n, Sx: o.Sx, W: o.W, a: o.a, h: o.h, n: h.n, C: h.C, tEntrada: h.tEntrada, largContrib: u });
+});
+return { calhas: j, avisos: k };
+}
+var f = { deCorredor: e, secaoDoLado: d };
+a.InfDrenCalha = f; if (typeof module !== "undefined" && module.exports) module.exports = f;
 })(typeof window !== "undefined" ? window : this);

@@ -1,579 +1,499 @@
-/* =====================================================================
- * piscinageo.js — GERADOR PARAMÉTRICO DE MALHA DA PISCINA DE FIBRA E DA CASA DE MÁQUINAS DRY PUMP (04/11/2026)
- *
- *   PiscinaGeo.piscina(p)   casco por dentro + casca por fora + aba, água, borda atérmica, dispositivos
- *   PiscinaGeo.dryPump(p)   casa de máquinas Dry Pump (medidas fixas do desenho) + base de concreto opcional
- *
- * Porte do gerar_piscina.py da Casa 487 (Reforma Casa 487\12_piscina_tradicional), generalizado por parâmetros.
- * Com os parâmetros padrão reproduz a folha do fabricante 4,00 x 2,00 x 1,40. Motor puro (ES5, sem DOM, sem dependência).
- * Sem cache: quem chama guarda o resultado.
- *
- * ⚠ REGRAS DESTE ARQUIVO (cada uma existe por um defeito que ela impede)
- *  1. A Malha interna trabalha em (X, Y, Z) como no Python (Z para cima, Y = para cima no papel). Só na SAÍDA cada vértice
- *     vira [X, Z, -Y], o sistema do app. Essa rotação é própria (não troca o sentido das faces). Quem mexer na geometria
- *     mexe em X/Y/Z; quem mexer na saída mexe só em saida().
- *  2. Medida do fabricante tem fonte; o que não tem cota é "premissa RA" e está marcado:
- *       [PDF]  Splash, Tradicional-4x1-40m.pdf, folha 01/01: 4,00/3,80 x 2,00/1,80; borda 0,10; aba 0,04; linha 0,17;
- *              degraus 0,28; fundo 2,15 x 1,27; rampas 0,37. Raios, posição do degrau da ESCADA e recuo dos espelhos:
- *              medidos no vetor do PDF a 309 px/m.
- *       [IMG]  imagem "CASA DE MAQUINAS - DRY PUMP" (776/524 x 443/184, alturas 314/329/383): peças sem cota lidas na escala das cotas.
- *       [SITE] https://www.splashpiscinas.com/piscinas/tradicional (03/11/2026).
- *       [RA]   premissa: posição de skimmer/retornos/aspiração/ralo, borda atérmica, base de concreto da Dry Pump.
- *  3. Triângulo degenerado (|n|^2 < 1e-16) é descartado, como no Python: borda=0 ou aba=0 não deixam lixo na malha.
- *  4. anel() tem SEMPRE o mesmo número de pontos (4*(n+1)): é o que deixa costurar um anel no outro.
- *  5. Espelhar=true multiplica Y por -1 e INVERTE a ordem de cada triângulo (espelho troca a orientação; sem isso as faces viram do avesso).
- *  6. Vértices saem arredondados a 5 casas. Cada grupo tem os próprios vértices e índices (começam em 0).
- *  7. Sem NaN: parâmetro inválido (não numérico, fora do mínimo) volta ao padrão e entra em `avisos`.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ------------------------------------------------------------------ utilidades */
-  function arred(v) { return Math.round(v * 1e5) / 1e5 + 0; }          // "+ 0" tira o -0
-  function rad(g) { return g * Math.PI / 180; }
-  function ehNum(v) { return typeof v === "number" && isFinite(v); }
-  function booleano(v, def) { return (v === undefined || v === null) ? def : !!v; }
-
-  /* ------------------------------------------------------------------ malha */
-  function Malha() { this.v = []; this.grupos = {}; this.ordem = []; }
-  Malha.prototype._grupo = function (mat) {
-    if (!Object.prototype.hasOwnProperty.call(this.grupos, mat)) { this.grupos[mat] = []; this.ordem.push(mat); }
-    return this.grupos[mat];
-  };
-  Malha.prototype.pts = function (lista) {
-    var i0 = this.v.length;
-    for (var i = 0; i < lista.length; i++) this.v.push([+lista[i][0], +lista[i][1], +lista[i][2]]);
-    return i0;
-  };
-  Malha.prototype.tri = function (mat, a, b, c) {
-    var p = this.v[a], q = this.v[b], r = this.v[c];
-    var u0 = q[0] - p[0], u1 = q[1] - p[1], u2 = q[2] - p[2], w0 = r[0] - p[0], w1 = r[1] - p[1], w2 = r[2] - p[2];
-    var n0 = u1 * w2 - u2 * w1, n1 = u2 * w0 - u0 * w2, n2 = u0 * w1 - u1 * w0;
-    if (n0 * n0 + n1 * n1 + n2 * n2 < 1e-16) return;
-    var g = this._grupo(mat); g.push(a, b, c);
-  };
-  Malha.prototype.quad = function (mat, a, b, c, d) {
-    var i = this.pts([a, b, c, d]); this.tri(mat, i, i + 1, i + 2); this.tri(mat, i, i + 2, i + 3);
-  };
-  Malha.prototype.dupla = function (mat, a, b, c, d) { this.quad(mat, a, b, c, d); this.quad(mat, d, c, b, a); };
-  /* liga dois anéis com o mesmo número de pontos, ambos anti-horários vistos de cima, A acima de B */
-  Malha.prototype.costura = function (mat, A, B, paraDentro) {
-    var n = A.length, ia = this.pts(A), ib = this.pts(B);
-    for (var k = 0; k < n; k++) {
-      var a0 = ia + k, a1 = ia + (k + 1) % n, b0 = ib + k, b1 = ib + (k + 1) % n;
-      if (paraDentro) { this.tri(mat, a0, a1, b1); this.tri(mat, a0, b1, b0); }
-      else { this.tri(mat, a0, b0, b1); this.tri(mat, a0, b1, a1); }
-    }
-  };
-  Malha.prototype.tampa = function (mat, anelPts, paraCima) {
-    var n = anelPts.length, sx = 0, sy = 0, k;
-    for (k = 0; k < n; k++) { sx += anelPts[k][0]; sy += anelPts[k][1]; }
-    var i0 = this.pts([[sx / n, sy / n, anelPts[0][2]]]), ia = this.pts(anelPts);
-    for (k = 0; k < n; k++) {
-      if (paraCima) this.tri(mat, i0, ia + k, ia + (k + 1) % n);
-      else this.tri(mat, i0, ia + (k + 1) % n, ia + k);
-    }
-  };
-  /* base e topo com o mesmo número de pontos (convexos), anti-horários vistos de cima */
-  Malha.prototype.prisma = function (mat, base, topo) {
-    var n = base.length, k, j;
-    for (k = 0; k < n; k++) { j = (k + 1) % n; this.quad(mat, base[k], base[j], topo[j], topo[k]); }
-    this.quadFan(mat, base.slice().reverse()); this.quadFan(mat, topo);
-  };
-  Malha.prototype.caixa = function (mat, x0, x1, y0, y1, z0, z1, recuoTopo) {
-    var r = recuoTopo || 0;
-    this.prisma(mat, [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]],
-                     [[x0 + r, y0 + r, z1], [x1 - r, y0 + r, z1], [x1 - r, y1 - r, z1], [x0 + r, y1 - r, z1]]);
-  };
-  Malha.prototype.quadFan = function (mat, pts) {
-    var i = this.pts(pts);
-    for (var k = 1; k < pts.length - 1; k++) this.tri(mat, i, i + k, i + k + 1);
-  };
-  /* perfil [[raio, altura]]: gira em volta do eixo. eixo z: altura = z. eixo x: altura = x, centro em (cy, cz). eixo y: altura = y, centro em (cx, cz) */
-  Malha.prototype.revolucao = function (mat, cx, cy, perfil, seg, eixo, cz) {
-    seg = seg || 28; eixo = eixo || "z"; cz = cz || 0;
-    function P(r, h, a) {
-      var c = r * Math.cos(a), s = r * Math.sin(a);
-      if (eixo === "z") return [cx + c, cy + s, h];
-      if (eixo === "x") return [h, cy + s, cz + c];
-      return [cx + c, h, cz + s];
-    }
-    for (var k = 0; k < perfil.length - 1; k++) {
-      var r0 = perfil[k][0], h0 = perfil[k][1], r1 = perfil[k + 1][0], h1 = perfil[k + 1][1];
-      for (var q = 0; q < seg; q++) {
-        var a0 = 2 * Math.PI * q / seg, a1 = 2 * Math.PI * (q + 1) / seg;
-        var a = P(r0, h0, a0), b = P(r0, h0, a1), c = P(r1, h1, a1), d = P(r1, h1, a0);
-        if (eixo === "z" || eixo === "y") this.quad(mat, a, b, c, d); else this.quad(mat, d, c, b, a);
-      }
-    }
-  };
-  /* varre um círculo por uma poligonal ortogonal; cada trecho é um cilindro fechado por uma esfera baixa no nó */
-  Malha.prototype.tubo = function (mat, caminho, raio, seg) {
-    seg = seg || 12;
-    var self = this;
-    for (var t = 0; t < caminho.length - 1; t++) {
-      var a = caminho[t], b = caminho[t + 1];
-      var d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-      if (L < 1e-6) continue;
-      d = [d[0] / L, d[1] / L, d[2] / L];
-      var e = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
-      var u = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
-      var nu = Math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]); u = [u[0] / nu, u[1] / nu, u[2] / nu];
-      var w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
-      var Cc = (function (u, w) {
-        return function (p, q) {
-          var an = 2 * Math.PI * q / seg, ca = Math.cos(an) * raio, sa = Math.sin(an) * raio;
-          return [p[0] + u[0] * ca + w[0] * sa, p[1] + u[1] * ca + w[1] * sa, p[2] + u[2] * ca + w[2] * sa];
-        };
-      })(u, w);
-      for (var q = 0; q < seg; q++) self.quad(mat, Cc(a, q), Cc(b, q), Cc(b, q + 1), Cc(a, q + 1));
-    }
-    for (var i = 0; i < caminho.length; i++) {
-      var p = caminho[i];
-      this.revolucao(mat, p[0], p[1], [[0, p[2] - raio], [raio * 0.8, p[2] - raio * 0.6], [raio, p[2]], [raio * 0.8, p[2] + raio * 0.6], [0, p[2] + raio]], seg);
-    }
-  };
-  /* polígono em (x, z), extrudado em y, dupla face */
-  Malha.prototype.extrusaoY = function (mat, poligono, y0, y1) {
-    var A = [], B = [], pl = [];
-    for (var i = 0; i < poligono.length; i++) { A.push([poligono[i][0], y0, poligono[i][1]]); B.push([poligono[i][0], y1, poligono[i][1]]); pl.push([poligono[i][0], poligono[i][1]]); }
-    this._ext(mat, A, B, pl);
-  };
-  /* polígono em (y, z), extrudado em x, dupla face */
-  Malha.prototype.extrusaoX = function (mat, poligono, x0, x1) {
-    var A = [], B = [], pl = [];
-    for (var i = 0; i < poligono.length; i++) { A.push([x0, poligono[i][0], poligono[i][1]]); B.push([x1, poligono[i][0], poligono[i][1]]); pl.push([poligono[i][0], poligono[i][1]]); }
-    this._ext(mat, A, B, pl);
-  };
-  Malha.prototype._ext = function (mat, A, B, plano) {
-    var tri = orelhas(plano), n = A.length, ia = this.pts(A), ib = this.pts(B), i, t, k, j;
-    for (i = 0; i < tri.length; i++) {
-      t = tri[i];
-      this.tri(mat, ia + t[0], ia + t[1], ia + t[2]); this.tri(mat, ia + t[2], ia + t[1], ia + t[0]);
-      this.tri(mat, ib + t[0], ib + t[1], ib + t[2]); this.tri(mat, ib + t[2], ib + t[1], ib + t[0]);
-    }
-    for (k = 0; k < n; k++) {
-      j = (k + 1) % n;
-      this.tri(mat, ia + k, ia + j, ib + j); this.tri(mat, ia + k, ib + j, ib + k);
-      this.tri(mat, ib + j, ia + j, ia + k); this.tri(mat, ib + k, ib + j, ia + k);
-    }
-  };
-  /* translada todos os vértices (usado para subir a Dry Pump sobre a base) */
-  Malha.prototype.transladar = function (dx, dy, dz) {
-    for (var i = 0; i < this.v.length; i++) { this.v[i][0] += dx; this.v[i][1] += dy; this.v[i][2] += dz; }
-  };
-  /* espelhar: Y -> -Y e ordem do triângulo invertida. Saída: [X, Z, -Y], vértices só dos usados por cada grupo. */
-  Malha.prototype.saida = function (espelhar) {
-    var grupos = [];
-    for (var o = 0; o < this.ordem.length; o++) {
-      var mat = this.ordem[o], g = this.grupos[mat];
-      if (!g.length) continue;
-      var mapa = {}, v = [], f = [];
-      for (var t = 0; t < g.length; t += 3) {
-        var ids = [g[t], g[t + 1], g[t + 2]];
-        if (espelhar) ids = [ids[0], ids[2], ids[1]];
-        for (var s = 0; s < 3; s++) {
-          var id = ids[s];
-          if (mapa[id] === undefined) {
-            var p = this.v[id], y = espelhar ? -p[1] : p[1];
-            mapa[id] = v.length / 3;
-            v.push(arred(p[0]), arred(p[2]), arred(-y));
-          }
-          f.push(mapa[id]);
-        }
-      }
-      grupos.push({ material: mat, v: v, f: f });
-    }
-    return grupos;
-  };
-
-  /* triangulação por orelhas de polígono simples 2D */
-  function orelhas(pol) {
-    var n = pol.length, area = 0, i, j;
-    for (i = 0; i < n; i++) { j = (i + 1) % n; area += pol[i][0] * pol[j][1] - pol[j][0] * pol[i][1]; }
-    area /= 2;
-    var idx = []; for (i = 0; i < n; i++) idx.push(i);
-    if (!(area > 0)) idx.reverse();
-    function cruz(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
-    var out = [], guarda = 0;
-    while (idx.length > 3 && guarda < 20000) {
-      guarda++;
-      var achou = false;
-      for (var k = 0; k < idx.length; k++) {
-        var i0 = idx[(k - 1 + idx.length) % idx.length], i1 = idx[k], i2 = idx[(k + 1) % idx.length];
-        var a = pol[i0], b = pol[i1], c = pol[i2];
-        if (cruz(a, b, c) <= 1e-12) continue;
-        var dentro = false;
-        for (var m = 0; m < idx.length; m++) {
-          var q = idx[m];
-          if (q === i0 || q === i1 || q === i2) continue;
-          var pq = pol[q];
-          if (cruz(a, b, pq) >= -1e-12 && cruz(b, c, pq) >= -1e-12 && cruz(c, a, pq) >= -1e-12) { dentro = true; break; }
-        }
-        if (dentro) continue;
-        out.push([i0, i1, i2]); idx.splice(k, 1); achou = true; break;
-      }
-      if (!achou) throw new Error("poligono nao triangulou");
-    }
-    out.push(idx.slice());
-    return out;
-  }
-
-  /* retângulo arredondado anti-horário visto de cima, sempre com 4*(n+1) pontos (para costurar) */
-  function anel(xmin, xmax, b, rL, rR, z, n, ymin) {
-    n = n || 6;
-    if (ymin === undefined || ymin === null) ymin = -b;
-    var pts = [], cantos = [[xmax - rR, b - rR, rR, 0], [xmin + rL, b - rL, rL, 90], [xmin + rL, ymin + rL, rL, 180], [xmax - rR, ymin + rR, rR, 270]];
-    for (var c = 0; c < 4; c++) {
-      for (var k = 0; k <= n; k++) {
-        var a = rad(cantos[c][3] + 90.0 * k / n);
-        pts.push([cantos[c][0] + cantos[c][2] * Math.cos(a), cantos[c][1] + cantos[c][2] * Math.sin(a), z]);
-      }
-    }
-    return pts;
-  }
-
-  /* ------------------------------------------------------------------ parâmetros da piscina */
-  var PADRAO = {
-    Comprimento: 4.0, Largura: 2.0, Profundidade: 1.4, Borda_fibra: 0.10, Aba: 0.04, Raio_borda: 0.21, Linha_agua: 0.17,
-    Rampa_fundo: 0.37, Alt_degrau: 0.28, Piso_degrau: 0.28, Espelho_avanco: 0.055, Assento_abaixo: 0.56,
-    Borda_atermica: 0.30, Esp_atermica: 0.06, Folga_cava: 0.20, Lastro: 0.10
-  };
-  var MINIMO = {
-    Comprimento: 1.0, Largura: 1.0, Profundidade: 0.6, Borda_fibra: 0.03, Aba: 0, Raio_borda: 0.01, Linha_agua: 0.05,
-    Rampa_fundo: 0.15, Alt_degrau: 0.1, Piso_degrau: 0.05, Espelho_avanco: 0, Assento_abaixo: 0.3,
-    Borda_atermica: 0, Esp_atermica: 0.005, Folga_cava: 0, Lastro: 0
-  };
-
-  function normalizar(p) {
-    p = p || {};
-    var avisos = [], q = {}, nome;
-    for (nome in PADRAO) {
-      if (!Object.prototype.hasOwnProperty.call(PADRAO, nome)) continue;
-      var v = p[nome];
-      if (v === undefined || v === null) { q[nome] = PADRAO[nome]; continue; }
-      if (!ehNum(v) || v < MINIMO[nome]) {
-        avisos.push("Parâmetro " + nome + " inválido (" + v + "): usei o padrão " + PADRAO[nome] + ".");
-        q[nome] = PADRAO[nome];
-      } else q[nome] = v;
-    }
-    q.Com_agua = booleano(p.Com_agua, true);
-    q.Com_dispositivos = booleano(p.Com_dispositivos, true);
-    q.Espelhar = booleano(p.Espelhar, false);
-    q.Com_degrau_escada = booleano(p.Com_degrau_escada, true);
-    var P = q.Profundidade, hl = q.Largura / 2;
-    if (q.Linha_agua > P - 0.3) { avisos.push("Linha_agua incompatível com a Profundidade: ajustada."); q.Linha_agua = Math.max(0.05, P - 0.3); }
-    if (q.Assento_abaixo < q.Linha_agua + 0.1) { avisos.push("Assento_abaixo muito perto da linha d'água: ajustado."); q.Assento_abaixo = q.Linha_agua + 0.1; }
-    if (q.Assento_abaixo > P - 0.15) { avisos.push("Assento_abaixo muito fundo para a Profundidade: ajustado."); q.Assento_abaixo = P - 0.15; }
-    if (q.Rampa_fundo < q.Borda_fibra + 0.05) { avisos.push("Rampa_fundo menor que a borda: ajustada."); q.Rampa_fundo = q.Borda_fibra + 0.05; }
-    if (hl - q.Rampa_fundo < 0.3) { avisos.push("Rampa_fundo come a largura do fundo: ajustada."); q.Rampa_fundo = hl - 0.3; }
-    q.avisos = avisos;
-    return q;
-  }
-
-  /* geometria derivada: perfis e pilha de anéis (generaliza PILHA do Python). X+ = lado da escada. */
-  function geometria(q) {
-    var hc = q.Comprimento / 2, hl = q.Largura / 2, P = q.Profundidade, LA = q.Linha_agua, A = q.Assento_abaixo;
-    var a = hc - q.Borda_fibra, b = hl - q.Borda_fibra;
-    var incl = (q.Rampa_fundo - q.Borda_fibra - 0.025) / (P - LA);         // 0,245/1,23 com os padrões
-    var g = { hc: hc, hl: hl, P: P, LA: LA, A: A, a: a, b: b, incl: incl, avisos: [] };
-    g.meiaLarg = function (z) { return (b - 0.025) - (Math.abs(z) - LA) * incl; };
-    g.fundoX = function (z) { return (a - 0.025) - (Math.abs(z) - LA) * incl; };
-    g.paredeEscada = function (z) { return (hc - 0.125) - (Math.abs(z) - LA) * (0.075 / (A - LA)); };
-
-    var N = Math.max(1, Math.round((P - A) / q.Alt_degrau)), h = (P - A) / N;
-    var Xb = hc - 0.754, esp = q.Espelho_avanco, piso = q.Piso_degrau;
-    var xFimMin = -(hc - q.Rampa_fundo) + 0.3, xFim = Xb - N * esp - (N - 1) * piso;
-    if (xFim < xFimMin) {
-      if (N > 1) {
-        var novo = (Xb - N * esp - xFimMin) / (N - 1);
-        if (novo < 0.05) novo = 0.05;
-        g.avisos.push("Escada do fundo não cabe no comprimento: Piso_degrau reduzido de " + piso.toFixed(3) + " para " + novo.toFixed(3) + " m.");
-        piso = novo;
-      } else g.avisos.push("Escada do fundo não cabe no comprimento: aumente Comprimento ou reduza Rampa_fundo.");
-    }
-    var rows = [
-      { z: 0, xd: a, rR: 0.12 },
-      { z: -LA, xd: hc - 0.125, rR: 0.12 },
-      { z: -A, xd: hc - 0.20, rR: 0.10 },     // parede até o assento
-      { z: -A, xd: Xb, rR: 0.03 }             // frente do banco
-    ];
-    var x = Xb;
-    for (var k = 1; k <= N; k++) {
-      var z = (k === N) ? -P : -A - k * h;
-      x -= esp; rows.push({ z: z, xd: x, rR: 0.03 });        // espelho
-      if (k < N) { x -= piso; rows.push({ z: z, xd: x, rR: 0.03 }); }   // piso
-    }
-    g.rows = rows; g.N = N; g.h = h; g.piso = piso;
-    g.esc = {
-      xTopo: hc - 0.44, xBase: hc - 0.495, yTopo: -(hl - 0.73), yBase: -(hl - 0.70),
-      zBase: -A, zTopo: -(A - q.Alt_degrau)
-    };
-    return g;
-  }
-
-  function pilhaAneis(g, folga) {
-    var out = [];
-    for (var i = 0; i < g.rows.length; i++) {
-      var r = g.rows[i], zz = r.z < -0.01 ? r.z - folga : r.z;
-      var xe = (i === 0) ? g.a : g.fundoX(r.z), yb = (i === 0) ? g.b : g.meiaLarg(r.z);
-      out.push(anel(-xe - folga, r.xd + folga, yb + folga, 0.12 + folga, r.rR + folga, zz));
-    }
-    return out;
-  }
-
-  /* litros abaixo da linha d'água: integra as seções da pilha e desconta o degrau da escada */
-  function volumeAgua(q, g) {
-    var rows = g.rows;
-    function xdEm(z) {
-      for (var i = 1; i < rows.length - 1; i++) {
-        var z0 = rows[i].z, z1 = rows[i + 1].z;
-        if (z0 > z1 && z <= z0 && z >= z1) return rows[i].xd + (rows[i + 1].xd - rows[i].xd) * (z0 - z) / (z0 - z1);
-      }
-      return rows[rows.length - 1].xd;
-    }
-    var n = Math.max(100, Math.round((g.P - g.LA) * 1000)), dz = (g.P - g.LA) / n, L = 0;
-    for (var i = 0; i < n; i++) {
-      var z = -g.LA - (i + 0.5) * dz;
-      L += (g.fundoX(z) + xdEm(z)) * (g.meiaLarg(z) * 2) * dz;
-    }
-    if (q.Com_degrau_escada) {
-      var e = g.esc, zm = -(g.A - q.Alt_degrau / 2);
-      L -= (g.paredeEscada(zm) - (e.xTopo + e.xBase) / 2) * (g.meiaLarg(zm) - (Math.abs(e.yTopo) + Math.abs(e.yBase)) / 2) * q.Alt_degrau;
-    }
-    return L * 1000.0;
-  }
-
-  /* portas e recorte: UMA conta só, usada por piscina() e pelas funções públicas (piscinaderiv.js chama sem gerar malha) */
-  function arredObj(o) { var r = {}, c; for (c in o) if (Object.prototype.hasOwnProperty.call(o, c)) r[c] = (typeof o[c] === "number") ? arred(o[c]) : o[c]; return r; }
-  function portasDe(q, g) {
-    var hc = g.hc, hl = g.hl, sg = q.Espelhar ? -1 : 1;     // portas em coordenadas do app: z = -Y (e Y<0 => z>0)
-    return {
-      skimmer: arredObj({ x: hc - 1.145, y: -0.60, z: sg * (hl + 0.15) }),
-      ralo: arredObj({ x: -hc + 1.45, y: -g.P, z: 0 }),
-      retornos: [arredObj({ x: hc - 1.46, y: -0.40, z: sg * g.meiaLarg(-0.40) }), arredObj({ x: -hc + 0.84, y: -0.40, z: sg * g.meiaLarg(-0.40) })],
-      aspiracao: arredObj({ x: -0.36 * (hc / 2), y: -0.35, z: sg * g.meiaLarg(-0.35) }),
-      lado: sg
-    };
-  }
-  function recorteDe(q) { return { hC: arred(q.Comprimento / 2 + q.Borda_atermica), hL: arred(q.Largura / 2 + q.Borda_atermica) }; }
-  function portasPiscina(p) { var q = normalizar(p); return portasDe(q, geometria(q)); }
-  function recortePiscina(p) { return recorteDe(normalizar(p)); }
-
-  /* ------------------------------------------------------------------ piscina */
-  function piscina(p) {
-    var q = normalizar(p), g = geometria(q), avisos = q.avisos.concat(g.avisos);
-    var m = new Malha(), F = "Fibra Splash azul", MA = "Borda atermica", MB = "Dispositivo branco", MP = "Dispositivo preto";
-    var hc = g.hc, hl = g.hl, P = g.P, LA = g.LA, i, k, j, n;
-    var A = pilhaAneis(g, 0);
-    for (i = 0; i < A.length - 1; i++) m.costura(F, A[i], A[i + 1], true);
-    m.tampa(F, A[A.length - 1], true);
-
-    // degrau da ESCADA, sobre o banco, no canto (lado -Y do desenho)
-    if (q.Com_degrau_escada) {
-      var e = g.esc, zb = e.zBase, zt = e.zTopo;
-      var xwB = g.paredeEscada(zb) + 0.03, xwT = g.paredeEscada(zt) + 0.03;
-      var ywB = -g.meiaLarg(zb) - 0.03, ywT = -g.meiaLarg(zt) - 0.03;
-      m.quad(F, [e.xTopo, ywT, zt], [xwT, ywT, zt], [xwT, e.yTopo, zt], [e.xTopo, e.yTopo, zt]);
-      m.quad(F, [e.xBase, ywB, zb], [e.xTopo, ywT, zt], [e.xTopo, e.yTopo, zt], [e.xBase, e.yBase, zb]);
-      m.quad(F, [e.xBase, e.yBase, zb], [e.xTopo, e.yTopo, zt], [xwT, e.yTopo, zt], [xwB, e.yBase, zb]);
-    }
-
-    // casca por fora + aba: o casco fica fechado e aparece certo em corte
-    var B = pilhaAneis(g, 0.015);
-    B[0] = B[0].map(function (pt) { return [pt[0], pt[1], -q.Aba]; });
-    for (i = 0; i < B.length - 1; i++) m.costura(F, B[i], B[i + 1], false);
-    m.tampa(F, B[B.length - 1], false);
-    var ext = anel(-hc, hc, hl, q.Raio_borda, q.Raio_borda, 0);
-    var extB = ext.map(function (pt) { return [pt[0], pt[1], -q.Aba]; });
-    n = ext.length;
-    for (k = 0; k < n; k++) { j = (k + 1) % n; m.quad(F, ext[k], ext[j], A[0][j], A[0][k]); }
-    m.costura(F, ext, extB, false);
-    for (k = 0; k < n; k++) { j = (k + 1) % n; m.quad(F, extB[j], extB[k], B[0][k], B[0][j]); }
-
-    // borda atérmica [RA]: anel plano de topo em z=0, fechado (topo, face externa, face interna, fundo)
-    if (q.Borda_atermica > 0) {
-      var hC = hc + q.Borda_atermica, hL = hl + q.Borda_atermica, ez = -q.Esp_atermica;
-      var O = anel(-hC, hC, hL, 0.001, 0.001, 0), Ob = O.map(function (pt) { return [pt[0], pt[1], ez]; });
-      var Ib = ext.map(function (pt) { return [pt[0], pt[1], ez]; });
-      for (k = 0; k < n; k++) {
-        j = (k + 1) % n;
-        m.quad(MA, O[k], O[j], ext[j], ext[k]);          // topo
-        m.quad(MA, Ib[k], Ib[j], Ob[j], Ob[k]);          // fundo
-      }
-      m.costura(MA, O, Ob, false);                        // face externa
-      m.costura(MA, ext, Ib, true);                       // face interna
-    }
-
-    // água: lâmina dupla-face na linha d'água
-    if (q.Com_agua) {
-      var agua = anel(-g.fundoX(-LA) - 0.002, (hc - 0.125) + 0.002, g.meiaLarg(-LA) + 0.002, 0.12, 0.12, -LA);
-      m.tampa("Agua da piscina RA", agua, true); m.tampa("Agua da piscina RA", agua, false);
-    }
-
-    // dispositivos [SITE: skimmer, retorno, aspiração; posição = premissa RA]
-    var Xsk = hc - 1.145, XrA = hc - 1.46, XrB = -hc + 0.84, Xasp = -0.36 * (hc / 2), Xralo = -hc + 1.45;
-    var yw = -g.meiaLarg(-(LA + 0.02));
-    if (q.Com_dispositivos) {
-      m.caixa(MB, Xsk - 0.11, Xsk + 0.11, yw - 0.02, yw + 0.006, -LA - 0.09, -LA + 0.05);
-      m.caixa(MP, Xsk - 0.09, Xsk + 0.09, yw + 0.0035, yw + 0.0075, -LA - 0.075, -LA + 0.035);
-      m.caixa(MB, Xsk - 0.13, Xsk + 0.13, -(hl + 0.30), -(hl - 0.10), -0.60, -0.05);
-      m.revolucao(MB, Xsk, -(hl + 0.15), [[0, -0.05], [0.115, -0.05], [0.115, 0.008], [0.10, 0.012], [0, 0.012]]);
-      var bocas = [[XrA, 0.028, -0.40], [XrB, 0.028, -0.40], [Xasp, 0.036, -0.35]];
-      for (i = 0; i < bocas.length; i++) {
-        var X = bocas[i][0], r = bocas[i][1], z0 = bocas[i][2], y0 = -g.meiaLarg(z0);
-        m.revolucao(MB, X, 0, [[0, y0 + 0.018], [r * 0.55, y0 + 0.018], [r, y0 + 0.006], [r, y0 - 0.01], [0, y0 - 0.01]], 28, "y", z0);
-      }
-      m.revolucao(MB, Xralo, 0, [[0, -P], [0.11, -P], [0.11, -P + 0.008], [0.09, -P + 0.013], [0, -P + 0.013]]);
-    }
-
-    var portas = portasDe(q, g);
-
-    return {
-      grupos: m.saida(q.Espelhar), portas: portas,
-      recorte: recorteDe(q),
-      cava: { C: arred(q.Comprimento + 2 * q.Folga_cava), L: arred(q.Largura + 2 * q.Folga_cava), H: arred(P + q.Lastro) },
-      volumeAguaL: Math.round(volumeAgua(q, g) * 10) / 10,
-      avisos: avisos
-    };
-  }
-
-  /* ------------------------------------------------------------------ Dry Pump [IMG] */
-  function dryNorm(p) {
-    p = p || {};
-    var avisos = [], conf = { Base_C: 0.86, Base_L: 0.50, Base_esp: 0.07, Base_acima: 0.01 }, nome;
-    var q = { Com_base: booleano(p.Com_base, true) };
-    for (nome in conf) {
-      if (!Object.prototype.hasOwnProperty.call(conf, nome)) continue;
-      var v = p[nome];
-      if (v === undefined || v === null) q[nome] = conf[nome];
-      else if (!ehNum(v) || v <= 0) { avisos.push("Parâmetro " + nome + " inválido (" + v + "): usei o padrão " + conf[nome] + "."); q[nome] = conf[nome]; }
-      else q[nome] = v;
-    }
-    q.avisos = avisos;
-    return q;
-  }
-  function dryPortas(q) {
-    function mm(v) { return v / 1000.0; }
-    var sobe = q.Com_base ? q.Base_acima : 0, zr = arred(-(mm(135) - 0.2215)), X = function (v) { return mm(v) - 0.258; };
-    return {
-      succao: { x: arred(X(733)), y: arred(sobe + mm(12)), z: 0 },
-      retorno: { x: arred(X(168)), y: arred(sobe + mm(93)), z: zr },
-      hidroterapia: { x: arred(X(248)), y: arred(sobe + mm(93)), z: zr },
-      drenagem: { x: arred(X(327)), y: arred(sobe + mm(93)), z: zr }
-    };
-  }
-  function portasDryPump(p) { return dryPortas(dryNorm(p)); }
-  function dryPump(p) {
-    var q = dryNorm(p), avisos = q.avisos;
-    var m = new Malha(), T = "Tampa Dry Pump", E = "Equipamento cinza escuro", PR = "Equipamento preto RA", C = "Equipamento cinza claro", B = "PVC branco", L = "Etiqueta Dry Pump";
-    var ox = 0.258, oy = 0.2215;                 // origem no centro da tampa
-    function mm(v) { return v / 1000.0; }
-    function X(v) { return mm(v) - ox; }
-    function Y(v) { return mm(v) - oy; }
-    var Z = mm, esp = 4;
-    function arco(cx, cz, r, a0, a1, n) {
-      n = n || 6; var o = [];
-      for (var k = 0; k <= n; k++) { var an = rad(a0 + (a1 - a0) * k / n); o.push([cx + r * Math.cos(an), cz + r * Math.sin(an)]); }
-      return o;
-    }
-    function lista(pares, fx, fy) { return pares.map(function (t) { return [fx(t[0]), fy(t[1])]; }); }
-    var i, k;
-    // paredes: contorno lido das vistas (cotas 516 x 443, alturas 329/383)
-    var frente = [[20, 0], [73, 0]].concat(arco(125, 215, 34, 180, 90), arco(403, 215, 34, 90, 0), [[456, 0], [500, 0], [500, 282], [20, 282]]);
-    m.extrusaoY(T, lista(frente, X, Z), Y(15), Y(15 + esp));
-    m.extrusaoY(T, lista([[20, 0], [500, 0], [500, 329], [20, 329]], X, Z), Y(426 - esp), Y(426));
-    var perfil = [[15, 0], [426, 0], [426, 329], [203, 329], [57, 325], [15, 282]];
-    m.extrusaoX(T, lista(perfil, Y, Z), X(16), X(20));
-    var dir = [[15, 0], [113, 0]].concat(arco(221, 150, 91, 180, 0, 10), [[327, 0], [426, 0], [426, 329], [203, 329], [57, 325], [15, 282]]);
-    m.extrusaoX(T, lista(dir, Y, Z), X(500), X(500 + esp));
-    // telhado
-    function Pt(a, b, h) { return [X(a), Y(b), Z(h)]; }
-    var xa = 16, xb = 504;
-    m.dupla(T, Pt(xa, 15, 282), Pt(xb, 15, 282), Pt(xb, 57, 325), Pt(xa, 57, 325));
-    m.dupla(T, Pt(xa, 57, 325), Pt(xb, 57, 325), Pt(xb, 203, 329), Pt(xa, 203, 329));
-    var tx0 = 127, tx1 = 403, ty0 = 246, ty1 = 382, h0 = 329, h1 = 383;
-    m.dupla(T, Pt(xa, 203, h0), Pt(xb, 203, h0), Pt(tx1, ty0, h1), Pt(tx0, ty0, h1));
-    m.dupla(T, Pt(xb, 203, h0), Pt(xb, 426, h0), Pt(tx1, ty1, h1), Pt(tx1, ty0, h1));
-    m.dupla(T, Pt(xb, 426, h0), Pt(xa, 426, h0), Pt(tx0, ty1, h1), Pt(tx1, ty1, h1));
-    m.dupla(T, Pt(xa, 426, h0), Pt(xa, 203, h0), Pt(tx0, ty0, h1), Pt(tx0, ty1, h1));
-    m.dupla(T, Pt(tx0, ty0, h1), Pt(tx1, ty0, h1), Pt(tx1, ty1, h1), Pt(tx0, ty1, h1));
-    m.caixa(L, X(180), X(341), Y(282), Y(353), Z(383), Z(385));
-    // friso em 282 (linha da vista de frente) e aba do pé (516 x 443)
-    m.caixa(T, X(16), X(504), Y(13), Y(15), Z(278), Z(282));
-    var abas = [[0, 516, 426, 443], [0, 73, 0, 15], [456, 516, 0, 15], [0, 16, 15, 426], [504, 516, 15, 113], [504, 516, 327, 426]];
-    for (i = 0; i < abas.length; i++) m.caixa(T, X(abas[i][0]), X(abas[i][1]), Y(abas[i][2]), Y(abas[i][3]), Z(0), Z(8));
-    var xns = [40, 450];
-    for (i = 0; i < 2; i++) {
-      m.caixa(T, X(xns[i]), X(xns[i] + 26), Y(0), Y(15), Z(0), Z(157));
-      m.caixa(T, X(xns[i]), X(xns[i] + 26), Y(426), Y(443), Z(0), Z(247));
-    }
-    // base (524 x 184, cota) e pé do motor
-    m.caixa(E, X(136), X(660), Y(129.5), Y(313.5), Z(0), Z(43), mm(6));
-    m.caixa(E, X(238), X(337), Y(165), Y(278), Z(43), Z(58), mm(6));
-    m.caixa(E, X(262), X(313), Y(190), Y(253), Z(58), Z(80), mm(6));
-    // motor, flange e voluta: eixo X na altura 135, centro da largura
-    var yc = Y(221.5), zc = Z(135);
-    m.revolucao(PR, 0, yc, [[0, X(200)], [mm(52), X(200)], [mm(60), X(214)], [mm(60), X(372)], [mm(52), X(384)], [0, X(384)]], 28, "x", zc);
-    for (k = 0; k < 16; k++) {
-      var an = 2 * Math.PI * k / 16;
-      m.caixa(PR, X(218), X(368), yc + mm(62) * Math.cos(an) - mm(2.5), yc + mm(62) * Math.cos(an) + mm(2.5), zc + mm(62) * Math.sin(an) - mm(2.5), zc + mm(62) * Math.sin(an) + mm(2.5));
-    }
-    m.revolucao(E, 0, yc, [[0, X(384)], [mm(58), X(384)], [mm(58), X(397)], [mm(92), X(397)], [mm(92), X(403)], [mm(70), X(403)], [mm(70), X(425)], [mm(92), X(425)], [mm(92), X(431)], [mm(86), X(445)], [mm(66), X(535)], [0, X(535)]], 28, "x", zc);
-    var pars = [[60, 60], [-60, 60], [60, -60], [-60, -60]];
-    for (i = 0; i < 4; i++) m.revolucao(PR, 0, yc + mm(pars[i][0]), [[0, X(392)], [mm(7), X(392)], [mm(7), X(436)], [0, X(436)]], 8, "x", zc + mm(pars[i][1]));
-    var nerv = [34, -34];
-    for (i = 0; i < 2; i++) m.caixa(E, X(505), X(590), yc - mm(55), yc + mm(55), zc + mm(nerv[i]) - mm(5), zc + mm(nerv[i]) + mm(5));
-    // pré-filtro (tampa com a marca: diâmetro 151, topo 314)
-    var xp = X(589), yp = Y(221.5);
-    m.revolucao(E, xp, yp, [[0, Z(43)], [mm(64), Z(43)], [mm(63.5), Z(60)], [mm(60), Z(268)], [mm(64), Z(273)], [0, Z(273)]]);
-    m.revolucao(PR, xp, yp, [[0, Z(268)], [mm(75.5), Z(273)], [mm(75.5), Z(299)], [mm(68), Z(303)], [mm(50), Z(311)], [mm(25), Z(314)], [0, Z(314)]], 36);
-    for (k = 0; k < 20; k++) {
-      var an2 = 2 * Math.PI * k / 20, cx = xp + mm(75.5) * Math.cos(an2), cy = yp + mm(75.5) * Math.sin(an2);
-      m.caixa(PR, cx - mm(3), cx + mm(3), cy - mm(3), cy + mm(3), Z(275), Z(298));
-    }
-    m.revolucao(C, xp, yp, [[mm(40), Z(310.5)], [mm(40), Z(312.5)], [0, Z(315)]], 24);
-    // saída para o cotovelo e descida com união até 12 mm do piso (cota total 776)
-    var zt = Z(233), xv = X(733);
-    m.revolucao(E, 0, yp, [[0, X(640)], [mm(29.5), X(640)], [mm(29.5), X(679)], [mm(33), X(679)], [mm(33), X(688)], [mm(29.5), X(688)], [mm(29.5), X(703)], [0, X(703)]], 28, "x", zt);
-    var cam = [];
-    for (var ag = 0; ag <= 90; ag += 15) cam.push([X(703) + mm(30) * Math.sin(rad(ag)), yp, zt - mm(30) + mm(30) * Math.cos(rad(ag))]);
-    for (i = 0; i < cam.length - 1; i++) m.tubo(E, [cam[i], cam[i + 1]], mm(28), 16);
-    m.revolucao(E, xv, yp, [[0, Z(185)], [mm(28), Z(185)], [mm(28), Z(203)], [0, Z(203)]]);
-    m.revolucao(PR, xv, yp, [[0, Z(166)], [mm(24), Z(166)], [mm(24), Z(185)], [0, Z(185)]]);
-    m.revolucao(PR, xv, yp, [[0, Z(135)], [mm(45), Z(135)], [mm(45), Z(165)], [0, Z(165)]], 32);
-    m.revolucao(PR, xv, yp, [[0, Z(116)], [mm(26), Z(116)], [mm(26), Z(135)], [0, Z(135)]]);
-    m.revolucao(B, xv, yp, [[0, Z(12)], [mm(20), Z(12)], [mm(20), Z(116)], [0, Z(116)]]);
-    // registros: três, nas medidas da vista de frente (retorno, hidroterapia, drenagem - SITE)
-    var yv = Y(135), regs = [168, 248, 327];
-    for (i = 0; i < 3; i++) {
-      var xr = X(regs[i]);
-      m.revolucao(E, xr, yv, [[0, Z(237)], [mm(22), Z(242)], [0, Z(242)]]);
-      m.revolucao(E, xr, yv, [[mm(34.5), Z(218)], [mm(34.5), Z(237)], [0, Z(237)]], 24);
-      m.revolucao(C, xr, yv, [[0, Z(183)], [mm(28), Z(183)], [mm(35.5), Z(195)], [mm(35.5), Z(206)], [mm(28), Z(218)], [0, Z(218)]], 24);
-      m.revolucao(C, xr, yv, [[0, Z(157)], [mm(19), Z(157)], [mm(19), Z(183)], [0, Z(183)]]);
-      m.revolucao(E, xr, yv, [[0, Z(138)], [mm(34.5), Z(138)], [mm(34.5), Z(157)], [0, Z(157)]], 24);
-      m.revolucao(PR, xr, yv, [[0, Z(117)], [mm(14), Z(117)], [mm(14), Z(138)], [0, Z(138)]]);
-      m.revolucao(B, xr, yv, [[0, Z(93)], [mm(13), Z(93)], [mm(13), Z(117)], [0, Z(117)]]);
-      m.caixa(PR, xr - mm(22), xr + mm(22), yv - mm(37), yv - mm(33), Z(192), Z(209));
-      m.tubo(E, [[xr, yv, Z(226)], [xr, Y(172), Z(226)]], mm(15), 10);
-    }
-    m.tubo(E, [[X(150), Y(172), Z(226)], [X(345), Y(172), Z(226)], [X(345), Y(172), Z(160)], [X(345), yp, Z(160)]], mm(16), 10);
-    m.caixa(E, X(148), X(199), Y(115), Y(160), Z(43), Z(92));
-
-    // base de concreto [RA]: sobe todo o equipamento por Base_acima (sem base, o equipamento fica no piso)
-    var sobe = 0;
-    if (q.Com_base) {
-      sobe = q.Base_acima;
-      m.transladar(0, 0, sobe);
-      var cxb = 0.12, ex = q.Base_C / 0.86, ey = q.Base_L / 0.50;
-      m.caixa("Concreto base", cxb + (-0.31 - cxb) * ex, cxb + (0.55 - cxb) * ex, -0.25 * ey, 0.25 * ey, sobe - q.Base_esp, sobe);
-    }
-    var portas = dryPortas(q);
-    return { grupos: m.saida(false), portas: portas, avisos: avisos };
-  }
-
-  var PiscinaGeo = { piscina: piscina, dryPump: dryPump, portasPiscina: portasPiscina, portasDryPump: portasDryPump, recortePiscina: recortePiscina, padrao: PADRAO, _anel: anel, _orelhas: orelhas };
-  global.PiscinaGeo = PiscinaGeo;
-  if (typeof module !== "undefined" && module.exports) module.exports = PiscinaGeo;
+/*RA:3b6fdb52f5088faf046b1aed87b5008c:ae769d71809cc07fb7aeb5071528eb60*/
+(function (a) {
+"use strict";
+function b(z) { return Math.round(z * 1e5) / 1e5 + 0; }
+function c(z) { return z * Math.PI / 180; }
+function d(z) { return typeof z === "number" && isFinite(z); }
+function e(z, A) { return (z === undefined || z === null) ? A : !!z; }
+function f() { this.v = []; this.grupos = {}; this.ordem = []; }
+f.prototype._grupo = function (z) {
+if (!Object.prototype.hasOwnProperty.call(this.grupos, z)) { this.grupos[z] = []; this.ordem.push(z); }
+return this.grupos[z];
+};
+f.prototype.pts = function (z) {
+var A = this.v.length;
+for (var B = 0; B < z.length; B++) this.v.push([+z[B][0], +z[B][1], +z[B][2]]);
+return A;
+};
+f.prototype.tri = function (z, A, B, C) {
+var D = this.v[A], E = this.v[B], F = this.v[C];
+var G = E[0] - D[0], H = E[1] - D[1], I = E[2] - D[2], J = F[0] - D[0], K = F[1] - D[1], L = F[2] - D[2];
+var M = H * L - I * K, N = I * J - G * L, O = G * K - H * J;
+if (M * M + N * N + O * O < 1e-16) return;
+var P = this._grupo(z); P.push(A, B, C);
+};
+f.prototype.quad = function (z, A, B, C, D) {
+var E = this.pts([A, B, C, D]); this.tri(z, E, E + 1, E + 2); this.tri(z, E, E + 2, E + 3);
+};
+f.prototype.dupla = function (z, A, B, C, D) { this.quad(z, A, B, C, D); this.quad(z, D, C, B, A); };
+f.prototype.costura = function (z, A, B, C) {
+var D = A.length, E = this.pts(A), F = this.pts(B);
+for (var G = 0; G < D; G++) {
+var H = E + G, I = E + (G + 1) % D, J = F + G, K = F + (G + 1) % D;
+if (C) { this.tri(z, H, I, K); this.tri(z, H, K, J); }
+else { this.tri(z, H, J, K); this.tri(z, H, K, I); }
+}
+};
+f.prototype.tampa = function (z, A, B) {
+var C = A.length, D = 0, E = 0, F;
+for (F = 0; F < C; F++) { D += A[F][0]; E += A[F][1]; }
+var G = this.pts([[D / C, E / C, A[0][2]]]), H = this.pts(A);
+for (F = 0; F < C; F++) {
+if (B) this.tri(z, G, H + F, H + (F + 1) % C);
+else this.tri(z, G, H + (F + 1) % C, H + F);
+}
+};
+f.prototype.prisma = function (z, A, B) {
+var C = A.length, D, E;
+for (D = 0; D < C; D++) { E = (D + 1) % C; this.quad(z, A[D], A[E], B[E], B[D]); }
+this.quadFan(z, A.slice().reverse()); this.quadFan(z, B);
+};
+f.prototype.caixa = function (z, A, B, C, D, E, F, G) {
+var H = G || 0;
+this.prisma(z, [[A, C, E], [B, C, E], [B, D, E], [A, D, E]],
+[[A + H, C + H, F], [B - H, C + H, F], [B - H, D - H, F], [A + H, D - H, F]]);
+};
+f.prototype.quadFan = function (z, A) {
+var B = this.pts(A);
+for (var C = 1; C < A.length - 1; C++) this.tri(z, B, B + C, B + C + 1);
+};
+f.prototype.revolucao = function (z, A, B, C, D, E, F) {
+D = D || 28; E = E || "z"; F = F || 0;
+function G(T, U, V) {
+var W = T * Math.cos(V), X = T * Math.sin(V);
+if (E === "z") return [A + W, B + X, U];
+if (E === "x") return [U, B + X, F + W];
+return [A + W, U, F + X];
+}
+for (var H = 0; H < C.length - 1; H++) {
+var I = C[H][0], J = C[H][1], K = C[H + 1][0], L = C[H + 1][1];
+for (var M = 0; M < D; M++) {
+var N = 2 * Math.PI * M / D, O = 2 * Math.PI * (M + 1) / D;
+var P = G(I, J, N), Q = G(I, J, O), R = G(K, L, O), S = G(K, L, N);
+if (E === "z" || E === "y") this.quad(z, P, Q, R, S); else this.quad(z, S, R, Q, P);
+}
+}
+};
+f.prototype.tubo = function (z, A, B, C) {
+C = C || 12;
+var D = this;
+for (var E = 0; E < A.length - 1; E++) {
+var F = A[E], G = A[E + 1];
+var H = [G[0] - F[0], G[1] - F[1], G[2] - F[2]], I = Math.sqrt(H[0] * H[0] + H[1] * H[1] + H[2] * H[2]);
+if (I < 1e-6) continue;
+H = [H[0] / I, H[1] / I, H[2] / I];
+var J = Math.abs(H[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+var K = [H[1] * J[2] - H[2] * J[1], H[2] * J[0] - H[0] * J[2], H[0] * J[1] - H[1] * J[0]];
+var L = Math.sqrt(K[0] * K[0] + K[1] * K[1] + K[2] * K[2]); K = [K[0] / L, K[1] / L, K[2] / L];
+var M = [H[1] * K[2] - H[2] * K[1], H[2] * K[0] - H[0] * K[2], H[0] * K[1] - H[1] * K[0]];
+var N = (function (R, S) {
+return function (T, U) {
+var V = 2 * Math.PI * U / C, W = Math.cos(V) * B, X = Math.sin(V) * B;
+return [T[0] + R[0] * W + S[0] * X, T[1] + R[1] * W + S[1] * X, T[2] + R[2] * W + S[2] * X];
+};
+})(K, M);
+for (var O = 0; O < C; O++) D.quad(z, N(F, O), N(G, O), N(G, O + 1), N(F, O + 1));
+}
+for (var P = 0; P < A.length; P++) {
+var Q = A[P];
+this.revolucao(z, Q[0], Q[1], [[0, Q[2] - B], [B * 0.8, Q[2] - B * 0.6], [B, Q[2]], [B * 0.8, Q[2] + B * 0.6], [0, Q[2] + B]], C);
+}
+};
+f.prototype.extrusaoY = function (z, A, B, C) {
+var D = [], E = [], F = [];
+for (var G = 0; G < A.length; G++) { D.push([A[G][0], B, A[G][1]]); E.push([A[G][0], C, A[G][1]]); F.push([A[G][0], A[G][1]]); }
+this._ext(z, D, E, F);
+};
+f.prototype.extrusaoX = function (z, A, B, C) {
+var D = [], E = [], F = [];
+for (var G = 0; G < A.length; G++) { D.push([B, A[G][0], A[G][1]]); E.push([C, A[G][0], A[G][1]]); F.push([A[G][0], A[G][1]]); }
+this._ext(z, D, E, F);
+};
+f.prototype._ext = function (z, A, B, C) {
+var D = g(C), E = A.length, F = this.pts(A), G = this.pts(B), H, I, J, K;
+for (H = 0; H < D.length; H++) {
+I = D[H];
+this.tri(z, F + I[0], F + I[1], F + I[2]); this.tri(z, F + I[2], F + I[1], F + I[0]);
+this.tri(z, G + I[0], G + I[1], G + I[2]); this.tri(z, G + I[2], G + I[1], G + I[0]);
+}
+for (J = 0; J < E; J++) {
+K = (J + 1) % E;
+this.tri(z, F + J, F + K, G + K); this.tri(z, F + J, G + K, G + J);
+this.tri(z, G + K, F + K, F + J); this.tri(z, G + J, G + K, F + J);
+}
+};
+f.prototype.transladar = function (z, A, B) {
+for (var C = 0; C < this.v.length; C++) { this.v[C][0] += z; this.v[C][1] += A; this.v[C][2] += B; }
+};
+f.prototype.saida = function (z) {
+var A = [];
+for (var B = 0; B < this.ordem.length; B++) {
+var C = this.ordem[B], D = this.grupos[C];
+if (!D.length) continue;
+var E = {}, F = [], G = [];
+for (var H = 0; H < D.length; H += 3) {
+var I = [D[H], D[H + 1], D[H + 2]];
+if (z) I = [I[0], I[2], I[1]];
+for (var J = 0; J < 3; J++) {
+var K = I[J];
+if (E[K] === undefined) {
+var L = this.v[K], M = z ? -L[1] : L[1];
+E[K] = F.length / 3;
+F.push(b(L[0]), b(L[2]), b(-M));
+}
+G.push(E[K]);
+}
+}
+A.push({ material: C, v: F, f: G });
+}
+return A;
+};
+function g(z) {
+var A = z.length, B = 0, C, D;
+for (C = 0; C < A; C++) { D = (C + 1) % A; B += z[C][0] * z[D][1] - z[D][0] * z[C][1]; }
+B /= 2;
+var E = []; for (C = 0; C < A; C++) E.push(C);
+if (!(B > 0)) E.reverse();
+function F(U, V, W) { return (V[0] - U[0]) * (W[1] - U[1]) - (V[1] - U[1]) * (W[0] - U[0]); }
+var G = [], H = 0;
+while (E.length > 3 && H < 20000) {
+H++;
+var I = false;
+for (var J = 0; J < E.length; J++) {
+var K = E[(J - 1 + E.length) % E.length], L = E[J], M = E[(J + 1) % E.length];
+var N = z[K], O = z[L], P = z[M];
+if (F(N, O, P) <= 1e-12) continue;
+var Q = false;
+for (var R = 0; R < E.length; R++) {
+var S = E[R];
+if (S === K || S === L || S === M) continue;
+var T = z[S];
+if (F(N, O, T) >= -1e-12 && F(O, P, T) >= -1e-12 && F(P, N, T) >= -1e-12) { Q = true; break; }
+}
+if (Q) continue;
+G.push([K, L, M]); E.splice(J, 1); I = true; break;
+}
+if (!I) throw new Error("poligono nao triangulou");
+}
+G.push(E.slice());
+return G;
+}
+function h(z, A, B, C, D, E, F, G) {
+F = F || 6;
+if (G === undefined || G === null) G = -B;
+var H = [], I = [[A - D, B - D, D, 0], [z + C, B - C, C, 90], [z + C, G + C, C, 180], [A - D, G + D, D, 270]];
+for (var J = 0; J < 4; J++) {
+for (var K = 0; K <= F; K++) {
+var L = c(I[J][3] + 90.0 * K / F);
+H.push([I[J][0] + I[J][2] * Math.cos(L), I[J][1] + I[J][2] * Math.sin(L), E]);
+}
+}
+return H;
+}
+var i = {
+Comprimento: 4.0, Largura: 2.0, Profundidade: 1.4, Borda_fibra: 0.10, Aba: 0.04, Raio_borda: 0.21, Linha_agua: 0.17,
+Rampa_fundo: 0.37, Alt_degrau: 0.28, Piso_degrau: 0.28, Espelho_avanco: 0.055, Assento_abaixo: 0.56,
+Borda_atermica: 0.30, Esp_atermica: 0.06, Folga_cava: 0.20, Lastro: 0.10
+};
+var j = {
+Comprimento: 1.0, Largura: 1.0, Profundidade: 0.6, Borda_fibra: 0.03, Aba: 0, Raio_borda: 0.01, Linha_agua: 0.05,
+Rampa_fundo: 0.15, Alt_degrau: 0.1, Piso_degrau: 0.05, Espelho_avanco: 0, Assento_abaixo: 0.3,
+Borda_atermica: 0, Esp_atermica: 0.005, Folga_cava: 0, Lastro: 0
+};
+function k(z) {
+z = z || {};
+var A = [], B = {}, C;
+for (C in i) {
+if (!Object.prototype.hasOwnProperty.call(i, C)) continue;
+var D = z[C];
+if (D === undefined || D === null) { B[C] = i[C]; continue; }
+if (!d(D) || D < j[C]) {
+A.push("Parâmetro " + C + " inválido (" + D + "): usei o padrão " + i[C] + ".");
+B[C] = i[C];
+} else B[C] = D;
+}
+B.Com_agua = e(z.Com_agua, true);
+B.Com_dispositivos = e(z.Com_dispositivos, true);
+B.Espelhar = e(z.Espelhar, false);
+B.Com_degrau_escada = e(z.Com_degrau_escada, true);
+var E = B.Profundidade, F = B.Largura / 2;
+if (B.Linha_agua > E - 0.3) { A.push("Linha_agua incompatível com a Profundidade: ajustada."); B.Linha_agua = Math.max(0.05, E - 0.3); }
+if (B.Assento_abaixo < B.Linha_agua + 0.1) { A.push("Assento_abaixo muito perto da linha d'água: ajustado."); B.Assento_abaixo = B.Linha_agua + 0.1; }
+if (B.Assento_abaixo > E - 0.15) { A.push("Assento_abaixo muito fundo para a Profundidade: ajustado."); B.Assento_abaixo = E - 0.15; }
+if (B.Rampa_fundo < B.Borda_fibra + 0.05) { A.push("Rampa_fundo menor que a borda: ajustada."); B.Rampa_fundo = B.Borda_fibra + 0.05; }
+if (F - B.Rampa_fundo < 0.3) { A.push("Rampa_fundo come a largura do fundo: ajustada."); B.Rampa_fundo = F - 0.3; }
+B.avisos = A;
+return B;
+}
+function l(z) {
+var A = z.Comprimento / 2, B = z.Largura / 2, C = z.Profundidade, D = z.Linha_agua, E = z.Assento_abaixo;
+var F = A - z.Borda_fibra, G = B - z.Borda_fibra;
+var H = (z.Rampa_fundo - z.Borda_fibra - 0.025) / (C - D);
+var I = { hc: A, hl: B, P: C, LA: D, A: E, a: F, b: G, incl: H, avisos: [] };
+I.meiaLarg = function (V) { return (G - 0.025) - (Math.abs(V) - D) * H; };
+I.fundoX = function (V) { return (F - 0.025) - (Math.abs(V) - D) * H; };
+I.paredeEscada = function (V) { return (A - 0.125) - (Math.abs(V) - D) * (0.075 / (E - D)); };
+var J = Math.max(1, Math.round((C - E) / z.Alt_degrau)), K = (C - E) / J;
+var L = A - 0.754, M = z.Espelho_avanco, N = z.Piso_degrau;
+var O = -(A - z.Rampa_fundo) + 0.3, P = L - J * M - (J - 1) * N;
+if (P < O) {
+if (J > 1) {
+var Q = (L - J * M - O) / (J - 1);
+if (Q < 0.05) Q = 0.05;
+I.avisos.push("Escada do fundo não cabe no comprimento: Piso_degrau reduzido de " + N.toFixed(3) + " para " + Q.toFixed(3) + " m.");
+N = Q;
+} else I.avisos.push("Escada do fundo não cabe no comprimento: aumente Comprimento ou reduza Rampa_fundo.");
+}
+var R = [
+{ z: 0, xd: F, rR: 0.12 },
+{ z: -D, xd: A - 0.125, rR: 0.12 },
+{ z: -E, xd: A - 0.20, rR: 0.10 },
+{ z: -E, xd: L, rR: 0.03 }
+];
+var S = L;
+for (var T = 1; T <= J; T++) {
+var U = (T === J) ? -C : -E - T * K;
+S -= M; R.push({ z: U, xd: S, rR: 0.03 });
+if (T < J) { S -= N; R.push({ z: U, xd: S, rR: 0.03 }); }
+}
+I.rows = R; I.N = J; I.h = K; I.piso = N;
+I.esc = {
+xTopo: A - 0.44, xBase: A - 0.495, yTopo: -(B - 0.73), yBase: -(B - 0.70),
+zBase: -E, zTopo: -(E - z.Alt_degrau)
+};
+return I;
+}
+function m(z, A) {
+var B = [];
+for (var C = 0; C < z.rows.length; C++) {
+var D = z.rows[C], E = D.z < -0.01 ? D.z - A : D.z;
+var F = (C === 0) ? z.a : z.fundoX(D.z), G = (C === 0) ? z.b : z.meiaLarg(D.z);
+B.push(h(-F - A, D.xd + A, G + A, 0.12 + A, D.rR + A, E));
+}
+return B;
+}
+function n(z, A) {
+var B = A.rows;
+function C(K) {
+for (var L = 1; L < B.length - 1; L++) {
+var M = B[L].z, N = B[L + 1].z;
+if (M > N && K <= M && K >= N) return B[L].xd + (B[L + 1].xd - B[L].xd) * (M - K) / (M - N);
+}
+return B[B.length - 1].xd;
+}
+var D = Math.max(100, Math.round((A.P - A.LA) * 1000)), E = (A.P - A.LA) / D, F = 0;
+for (var G = 0; G < D; G++) {
+var H = -A.LA - (G + 0.5) * E;
+F += (A.fundoX(H) + C(H)) * (A.meiaLarg(H) * 2) * E;
+}
+if (z.Com_degrau_escada) {
+var I = A.esc, J = -(A.A - z.Alt_degrau / 2);
+F -= (A.paredeEscada(J) - (I.xTopo + I.xBase) / 2) * (A.meiaLarg(J) - (Math.abs(I.yTopo) + Math.abs(I.yBase)) / 2) * z.Alt_degrau;
+}
+return F * 1000.0;
+}
+function o(z) { var A = {}, B; for (B in z) if (Object.prototype.hasOwnProperty.call(z, B)) A[B] = (typeof z[B] === "number") ? b(z[B]) : z[B]; return A; }
+function p(z, A) {
+var B = A.hc, C = A.hl, D = z.Espelhar ? -1 : 1;
+return {
+skimmer: o({ x: B - 1.145, y: -0.60, z: D * (C + 0.15) }),
+ralo: o({ x: -B + 1.45, y: -A.P, z: 0 }),
+retornos: [o({ x: B - 1.46, y: -0.40, z: D * A.meiaLarg(-0.40) }), o({ x: -B + 0.84, y: -0.40, z: D * A.meiaLarg(-0.40) })],
+aspiracao: o({ x: -0.36 * (B / 2), y: -0.35, z: D * A.meiaLarg(-0.35) }),
+lado: D
+};
+}
+function q(z) { return { hC: b(z.Comprimento / 2 + z.Borda_atermica), hL: b(z.Largura / 2 + z.Borda_atermica) }; }
+function r(z) { var A = k(z); return p(A, l(A)); }
+function s(z) { return q(k(z)); }
+function t(z) {
+var A = k(z), B = l(A), C = A.avisos.concat(B.avisos);
+var D = new f(), E = "Fibra Splash azul", F = "Borda atermica", G = "Dispositivo branco", H = "Dispositivo preto";
+var I = B.hc, J = B.hl, K = B.P, L = B.LA, M, N, O, P;
+var Q = m(B, 0);
+for (M = 0; M < Q.length - 1; M++) D.costura(E, Q[M], Q[M + 1], true);
+D.tampa(E, Q[Q.length - 1], true);
+if (A.Com_degrau_escada) {
+var R = B.esc, S = R.zBase, T = R.zTopo;
+var U = B.paredeEscada(S) + 0.03, V = B.paredeEscada(T) + 0.03;
+var W = -B.meiaLarg(S) - 0.03, X = -B.meiaLarg(T) - 0.03;
+D.quad(E, [R.xTopo, X, T], [V, X, T], [V, R.yTopo, T], [R.xTopo, R.yTopo, T]);
+D.quad(E, [R.xBase, W, S], [R.xTopo, X, T], [R.xTopo, R.yTopo, T], [R.xBase, R.yBase, S]);
+D.quad(E, [R.xBase, R.yBase, S], [R.xTopo, R.yTopo, T], [V, R.yTopo, T], [U, R.yBase, S]);
+}
+var Y = m(B, 0.015);
+Y[0] = Y[0].map(function (sa) { return [sa[0], sa[1], -A.Aba]; });
+for (M = 0; M < Y.length - 1; M++) D.costura(E, Y[M], Y[M + 1], false);
+D.tampa(E, Y[Y.length - 1], false);
+var Z = h(-I, I, J, A.Raio_borda, A.Raio_borda, 0);
+var _ = Z.map(function (sa) { return [sa[0], sa[1], -A.Aba]; });
+P = Z.length;
+for (N = 0; N < P; N++) { O = (N + 1) % P; D.quad(E, Z[N], Z[O], Q[0][O], Q[0][N]); }
+D.costura(E, Z, _, false);
+for (N = 0; N < P; N++) { O = (N + 1) % P; D.quad(E, _[O], _[N], Y[0][N], Y[0][O]); }
+if (A.Borda_atermica > 0) {
+var $ = I + A.Borda_atermica, aa = J + A.Borda_atermica, ba = -A.Esp_atermica;
+var ca = h(-$, $, aa, 0.001, 0.001, 0), da = ca.map(function (sa) { return [sa[0], sa[1], ba]; });
+var ea = Z.map(function (sa) { return [sa[0], sa[1], ba]; });
+for (N = 0; N < P; N++) {
+O = (N + 1) % P;
+D.quad(F, ca[N], ca[O], Z[O], Z[N]);
+D.quad(F, ea[N], ea[O], da[O], da[N]);
+}
+D.costura(F, ca, da, false);
+D.costura(F, Z, ea, true);
+}
+if (A.Com_agua) {
+var fa = h(-B.fundoX(-L) - 0.002, (I - 0.125) + 0.002, B.meiaLarg(-L) + 0.002, 0.12, 0.12, -L);
+D.tampa("Agua da piscina RA", fa, true); D.tampa("Agua da piscina RA", fa, false);
+}
+var ga = I - 1.145, ha = I - 1.46, ia = -I + 0.84, ja = -0.36 * (I / 2), ka = -I + 1.45;
+var la = -B.meiaLarg(-(L + 0.02));
+if (A.Com_dispositivos) {
+D.caixa(G, ga - 0.11, ga + 0.11, la - 0.02, la + 0.006, -L - 0.09, -L + 0.05);
+D.caixa(H, ga - 0.09, ga + 0.09, la + 0.0035, la + 0.0075, -L - 0.075, -L + 0.035);
+D.caixa(G, ga - 0.13, ga + 0.13, -(J + 0.30), -(J - 0.10), -0.60, -0.05);
+D.revolucao(G, ga, -(J + 0.15), [[0, -0.05], [0.115, -0.05], [0.115, 0.008], [0.10, 0.012], [0, 0.012]]);
+var ma = [[ha, 0.028, -0.40], [ia, 0.028, -0.40], [ja, 0.036, -0.35]];
+for (M = 0; M < ma.length; M++) {
+var na = ma[M][0], oa = ma[M][1], pa = ma[M][2], qa = -B.meiaLarg(pa);
+D.revolucao(G, na, 0, [[0, qa + 0.018], [oa * 0.55, qa + 0.018], [oa, qa + 0.006], [oa, qa - 0.01], [0, qa - 0.01]], 28, "y", pa);
+}
+D.revolucao(G, ka, 0, [[0, -K], [0.11, -K], [0.11, -K + 0.008], [0.09, -K + 0.013], [0, -K + 0.013]]);
+}
+var ra = p(A, B);
+return {
+grupos: D.saida(A.Espelhar), portas: ra,
+recorte: q(A),
+cava: { C: b(A.Comprimento + 2 * A.Folga_cava), L: b(A.Largura + 2 * A.Folga_cava), H: b(K + A.Lastro) },
+volumeAguaL: Math.round(n(A, B) * 10) / 10,
+avisos: C
+};
+}
+function u(z) {
+z = z || {};
+var A = [], B = { Base_C: 0.86, Base_L: 0.50, Base_esp: 0.07, Base_acima: 0.01 }, C;
+var D = { Com_base: e(z.Com_base, true) };
+for (C in B) {
+if (!Object.prototype.hasOwnProperty.call(B, C)) continue;
+var E = z[C];
+if (E === undefined || E === null) D[C] = B[C];
+else if (!d(E) || E <= 0) { A.push("Parâmetro " + C + " inválido (" + E + "): usei o padrão " + B[C] + "."); D[C] = B[C]; }
+else D[C] = E;
+}
+D.avisos = A;
+return D;
+}
+function v(z) {
+function A(E) { return E / 1000.0; }
+var B = z.Com_base ? z.Base_acima : 0, C = b(-(A(135) - 0.2215)), D = function (E) { return A(E) - 0.258; };
+return {
+succao: { x: b(D(733)), y: b(B + A(12)), z: 0 },
+retorno: { x: b(D(168)), y: b(B + A(93)), z: C },
+hidroterapia: { x: b(D(248)), y: b(B + A(93)), z: C },
+drenagem: { x: b(D(327)), y: b(B + A(93)), z: C }
+};
+}
+function w(z) { return v(u(z)); }
+function x(z) {
+var A = u(z), B = A.avisos;
+var C = new f(), D = "Tampa Dry Pump", E = "Equipamento cinza escuro", F = "Equipamento preto RA", G = "Equipamento cinza claro", H = "PVC branco", I = "Etiqueta Dry Pump";
+var J = 0.258, K = 0.2215;
+function L(Ca) { return Ca / 1000.0; }
+function M(Ca) { return L(Ca) - J; }
+function N(Ca) { return L(Ca) - K; }
+var O = L, P = 4;
+function Q(Ca, Da, Ea, Fa, Ga, Ha) {
+Ha = Ha || 6; var Ia = [];
+for (var Ja = 0; Ja <= Ha; Ja++) { var Ka = c(Fa + (Ga - Fa) * Ja / Ha); Ia.push([Ca + Ea * Math.cos(Ka), Da + Ea * Math.sin(Ka)]); }
+return Ia;
+}
+function R(Ca, Da, Ea) { return Ca.map(function (Fa) { return [Da(Fa[0]), Ea(Fa[1])]; }); }
+var S, T;
+var U = [[20, 0], [73, 0]].concat(Q(125, 215, 34, 180, 90), Q(403, 215, 34, 90, 0), [[456, 0], [500, 0], [500, 282], [20, 282]]);
+C.extrusaoY(D, R(U, M, O), N(15), N(15 + P));
+C.extrusaoY(D, R([[20, 0], [500, 0], [500, 329], [20, 329]], M, O), N(426 - P), N(426));
+var V = [[15, 0], [426, 0], [426, 329], [203, 329], [57, 325], [15, 282]];
+C.extrusaoX(D, R(V, N, O), M(16), M(20));
+var W = [[15, 0], [113, 0]].concat(Q(221, 150, 91, 180, 0, 10), [[327, 0], [426, 0], [426, 329], [203, 329], [57, 325], [15, 282]]);
+C.extrusaoX(D, R(W, N, O), M(500), M(500 + P));
+function X(Ca, Da, Ea) { return [M(Ca), N(Da), O(Ea)]; }
+var Y = 16, Z = 504;
+C.dupla(D, X(Y, 15, 282), X(Z, 15, 282), X(Z, 57, 325), X(Y, 57, 325));
+C.dupla(D, X(Y, 57, 325), X(Z, 57, 325), X(Z, 203, 329), X(Y, 203, 329));
+var _ = 127, $ = 403, aa = 246, ba = 382, ca = 329, da = 383;
+C.dupla(D, X(Y, 203, ca), X(Z, 203, ca), X($, aa, da), X(_, aa, da));
+C.dupla(D, X(Z, 203, ca), X(Z, 426, ca), X($, ba, da), X($, aa, da));
+C.dupla(D, X(Z, 426, ca), X(Y, 426, ca), X(_, ba, da), X($, ba, da));
+C.dupla(D, X(Y, 426, ca), X(Y, 203, ca), X(_, aa, da), X(_, ba, da));
+C.dupla(D, X(_, aa, da), X($, aa, da), X($, ba, da), X(_, ba, da));
+C.caixa(I, M(180), M(341), N(282), N(353), O(383), O(385));
+C.caixa(D, M(16), M(504), N(13), N(15), O(278), O(282));
+var ea = [[0, 516, 426, 443], [0, 73, 0, 15], [456, 516, 0, 15], [0, 16, 15, 426], [504, 516, 15, 113], [504, 516, 327, 426]];
+for (S = 0; S < ea.length; S++) C.caixa(D, M(ea[S][0]), M(ea[S][1]), N(ea[S][2]), N(ea[S][3]), O(0), O(8));
+var fa = [40, 450];
+for (S = 0; S < 2; S++) {
+C.caixa(D, M(fa[S]), M(fa[S] + 26), N(0), N(15), O(0), O(157));
+C.caixa(D, M(fa[S]), M(fa[S] + 26), N(426), N(443), O(0), O(247));
+}
+C.caixa(E, M(136), M(660), N(129.5), N(313.5), O(0), O(43), L(6));
+C.caixa(E, M(238), M(337), N(165), N(278), O(43), O(58), L(6));
+C.caixa(E, M(262), M(313), N(190), N(253), O(58), O(80), L(6));
+var ga = N(221.5), ha = O(135);
+C.revolucao(F, 0, ga, [[0, M(200)], [L(52), M(200)], [L(60), M(214)], [L(60), M(372)], [L(52), M(384)], [0, M(384)]], 28, "x", ha);
+for (T = 0; T < 16; T++) {
+var ia = 2 * Math.PI * T / 16;
+C.caixa(F, M(218), M(368), ga + L(62) * Math.cos(ia) - L(2.5), ga + L(62) * Math.cos(ia) + L(2.5), ha + L(62) * Math.sin(ia) - L(2.5), ha + L(62) * Math.sin(ia) + L(2.5));
+}
+C.revolucao(E, 0, ga, [[0, M(384)], [L(58), M(384)], [L(58), M(397)], [L(92), M(397)], [L(92), M(403)], [L(70), M(403)], [L(70), M(425)], [L(92), M(425)], [L(92), M(431)], [L(86), M(445)], [L(66), M(535)], [0, M(535)]], 28, "x", ha);
+var ja = [[60, 60], [-60, 60], [60, -60], [-60, -60]];
+for (S = 0; S < 4; S++) C.revolucao(F, 0, ga + L(ja[S][0]), [[0, M(392)], [L(7), M(392)], [L(7), M(436)], [0, M(436)]], 8, "x", ha + L(ja[S][1]));
+var ka = [34, -34];
+for (S = 0; S < 2; S++) C.caixa(E, M(505), M(590), ga - L(55), ga + L(55), ha + L(ka[S]) - L(5), ha + L(ka[S]) + L(5));
+var la = M(589), ma = N(221.5);
+C.revolucao(E, la, ma, [[0, O(43)], [L(64), O(43)], [L(63.5), O(60)], [L(60), O(268)], [L(64), O(273)], [0, O(273)]]);
+C.revolucao(F, la, ma, [[0, O(268)], [L(75.5), O(273)], [L(75.5), O(299)], [L(68), O(303)], [L(50), O(311)], [L(25), O(314)], [0, O(314)]], 36);
+for (T = 0; T < 20; T++) {
+var na = 2 * Math.PI * T / 20, oa = la + L(75.5) * Math.cos(na), pa = ma + L(75.5) * Math.sin(na);
+C.caixa(F, oa - L(3), oa + L(3), pa - L(3), pa + L(3), O(275), O(298));
+}
+C.revolucao(G, la, ma, [[L(40), O(310.5)], [L(40), O(312.5)], [0, O(315)]], 24);
+var qa = O(233), ra = M(733);
+C.revolucao(E, 0, ma, [[0, M(640)], [L(29.5), M(640)], [L(29.5), M(679)], [L(33), M(679)], [L(33), M(688)], [L(29.5), M(688)], [L(29.5), M(703)], [0, M(703)]], 28, "x", qa);
+var sa = [];
+for (var ta = 0; ta <= 90; ta += 15) sa.push([M(703) + L(30) * Math.sin(c(ta)), ma, qa - L(30) + L(30) * Math.cos(c(ta))]);
+for (S = 0; S < sa.length - 1; S++) C.tubo(E, [sa[S], sa[S + 1]], L(28), 16);
+C.revolucao(E, ra, ma, [[0, O(185)], [L(28), O(185)], [L(28), O(203)], [0, O(203)]]);
+C.revolucao(F, ra, ma, [[0, O(166)], [L(24), O(166)], [L(24), O(185)], [0, O(185)]]);
+C.revolucao(F, ra, ma, [[0, O(135)], [L(45), O(135)], [L(45), O(165)], [0, O(165)]], 32);
+C.revolucao(F, ra, ma, [[0, O(116)], [L(26), O(116)], [L(26), O(135)], [0, O(135)]]);
+C.revolucao(H, ra, ma, [[0, O(12)], [L(20), O(12)], [L(20), O(116)], [0, O(116)]]);
+var ua = N(135), va = [168, 248, 327];
+for (S = 0; S < 3; S++) {
+var wa = M(va[S]);
+C.revolucao(E, wa, ua, [[0, O(237)], [L(22), O(242)], [0, O(242)]]);
+C.revolucao(E, wa, ua, [[L(34.5), O(218)], [L(34.5), O(237)], [0, O(237)]], 24);
+C.revolucao(G, wa, ua, [[0, O(183)], [L(28), O(183)], [L(35.5), O(195)], [L(35.5), O(206)], [L(28), O(218)], [0, O(218)]], 24);
+C.revolucao(G, wa, ua, [[0, O(157)], [L(19), O(157)], [L(19), O(183)], [0, O(183)]]);
+C.revolucao(E, wa, ua, [[0, O(138)], [L(34.5), O(138)], [L(34.5), O(157)], [0, O(157)]], 24);
+C.revolucao(F, wa, ua, [[0, O(117)], [L(14), O(117)], [L(14), O(138)], [0, O(138)]]);
+C.revolucao(H, wa, ua, [[0, O(93)], [L(13), O(93)], [L(13), O(117)], [0, O(117)]]);
+C.caixa(F, wa - L(22), wa + L(22), ua - L(37), ua - L(33), O(192), O(209));
+C.tubo(E, [[wa, ua, O(226)], [wa, N(172), O(226)]], L(15), 10);
+}
+C.tubo(E, [[M(150), N(172), O(226)], [M(345), N(172), O(226)], [M(345), N(172), O(160)], [M(345), ma, O(160)]], L(16), 10);
+C.caixa(E, M(148), M(199), N(115), N(160), O(43), O(92));
+var xa = 0;
+if (A.Com_base) {
+xa = A.Base_acima;
+C.transladar(0, 0, xa);
+var ya = 0.12, za = A.Base_C / 0.86, Aa = A.Base_L / 0.50;
+C.caixa("Concreto base", ya + (-0.31 - ya) * za, ya + (0.55 - ya) * za, -0.25 * Aa, 0.25 * Aa, xa - A.Base_esp, xa);
+}
+var Ba = v(A);
+return { grupos: C.saida(false), portas: Ba, avisos: B };
+}
+var y = { piscina: t, dryPump: x, portasPiscina: r, portasDryPump: w, recortePiscina: s, padrao: i, _anel: h, _orelhas: g };
+a.PiscinaGeo = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

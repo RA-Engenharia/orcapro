@@ -1,673 +1,584 @@
-/* =====================================================================
- * concvisual.js — SIMULAÇÃO VISUAL do cálculo do concreto no 3D do BIM (fase C7, 16/11/2026). Motor PURO (ES5, sem DOM, Node-testável) + fiação fina.
- * docs/concreto/PLANO-CALCULO-CONCRETO.md, linha C7. Molde de estudo: js/metalcalcvista.js (deformada ampliada com fator automático, rampa de cor, rótulos seletivos).
- *
- *   ConcVisual.deformada(res, combId, { fator })        → barras com a posição original e a DEFORMADA ampliada, maior deslocamento, flecha vertical das vigas
- *   ConcVisual.diagramas(res, combId, "N"|"V"|"M", { escala }) → o diagrama de cada barra (desenhado do lado tracionado no M), máximos rotulados
- *   ConcVisual.utilizacao(res)                          → o aproveitamento de cada peça e a classe de cor (verde < 0,7 · amarelo 0,7–1 · vermelho > 1 ou reprovada)
- *   ConcVisual.flecha(res)                              → a flecha de cada laje (a do conclaje: imediata + diferida) e a razão ℓ/flecha, em classe de cor
- *   res = o resultado de ConcCalcular.rodar/iniciar (o `motor` NÃO enumerável traz o ConcAnalise: nós, barras, esforços e deslocamentos por combinação).
- *
- * O QUE VEM DE ONDE (nada é inventado):
- *  · deslocamentos nodais (3 translações + 3 rotações) e as estações de cada barra: `an.resultados[comb]` do AcoAnalise (o solver reaproveitado);
- *  · deformada ao longo da barra = HERMITE CÚBICO com os deslocamentos e as ROTAÇÕES dos nós (eixos locais da barra) + a solução particular da carga no vão, que o solver já
- *    traz nas estações (`ul`): o resíduo (estação − Hermite) é interpolado por Hermite com tangente nula nas pontas (a solução particular do bi-engastado nasce e morre com tangente 0).
- *    Sem a parcela da carga a flecha de uma viga biapoiada sob carga uniforme sai 20 % menor (qL⁴/96EI no lugar de 5qL⁴/384EI) — por isso o resíduo entra (testado);
- *  · a laje NÃO tem modelo de placa no motor: o conclaje devolve a flecha MÁXIMA (imediata `ai`, total `at`, limite e razão). A laje aparece inteira numa só cor, pela razão, com o
- *    valor rotulado; não se desenha campo de deslocamento nem isolinha que o motor não calculou;
- *  · o aproveitamento e a reprovação usam o MESMO predicado do memorial (`ConcMemorial.reprovada`): nada é "verde" por omissão.
- * ⚠ É cálculo de apoio: o engenheiro responsável confere e assina (ART). A deformada é ampliada (o fator vai escrito na tela).
- * Teste: node tools/test-conc-c7.js · e2e: node tools/e2e-conc-c7.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
-  function br(v, c) { if (v == null || !isFinite(v)) return "-"; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-
-  /* as mesmas cores do Calcular (verde e vermelho de js/conccalcular.js) + amarelo e cinza; positivo/negativo dos diagramas */
-  var COR = { verde: "#2e9e4f", amarelo: "#e6b800", vermelho: "#d23c3c", cinza: "#8a8f98", pos: "#1f5fa8", neg: "#d23c3c", fantasma: "#9aa3ad" };
-  var LIM = { verde: 0.7, amarelo: 1 };                 /* regra do pedido (C7): verde < 0,7 · amarelo 0,7–1 · vermelho > 1 */
-  var ALVO_DEFORMADA = 0.05;                            /* o maior deslocamento aparece com ~5 % do maior vão */
-  var ALVO_DIAGRAMA = 0.12;                             /* o maior valor do diagrama ocupa ~12 % do maior vão */
-  var LIM_BIAXIAL = 0.3;                                /* o outro plano de flexão acima de 30 % do principal: avisa */
-  var NOME_ESF = { N: "Esforço normal N", V: "Cortante V", M: "Momento fletor M" };
-  var UNID_ESF = { N: "kN", V: "kN", M: "kN·m" };
-
-  /* ------------------------------------------------------------ vetores */
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function mul(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function unit(a) { var l = len(a); return l > 0 ? mul(a, 1 / l) : a; }
-  function paraLocal(lam, v) { return [dot(lam[0], v), dot(lam[1], v), dot(lam[2], v)]; }
-  function paraGlobal(lam, v) { return [lam[0][0] * v[0] + lam[1][0] * v[1] + lam[2][0] * v[2], lam[0][1] * v[0] + lam[1][1] * v[1] + lam[2][1] * v[2], lam[0][2] * v[0] + lam[1][2] * v[1] + lam[2][2] * v[2]]; }
-
-  /* ------------------------------------------------------------ o que o resultado do Calcular entrega */
-  function preparar(res) {
-    var an = res && res.motor && res.motor.an;
-    if (!an || an.ok === false || !an.modelo || !an.resultados) return null;
-    var m = an.modelo, nos = {}, barras = [], maiorVao = 0;
-    arr(m.nos).forEach(function (n) { nos[n.id] = [n.x, n.y, n.z]; });
-    arr(m.barras).forEach(function (b) {
-      var P = nos[b.ni], Q = nos[b.nj]; if (!P || !Q) return;
-      var d = sub(Q, P), L = len(d); if (!(L > 1e-9)) return;
-      /* os mesmos eixos locais do AcoAnalise.preparar (vy da barra; sem vy válido: ele decide) */
-      var ex = mul(d, 1 / L), vy = b.vy ? b.vy.slice() : null;
-      if (!vy || len(cross(ex, unit(vy))) < 1e-3) vy = Math.abs(ex[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
-      var ey = unit(sub(vy, mul(ex, dot(vy, ex)))), ez = cross(ex, ey), pd = b.pecaDim || {}, pk = String(b.peca || b.id);
-      var pp = (m.pecas && m.pecas.vigas && m.pecas.vigas[pk]) || (m.pecas && m.pecas.pilares && m.pecas.pilares[pk]) || {};
-      barras.push({ id: String(b.id), peca: pk, tipo: b.tipo, marca: pd.marca || pp.marca || "", ni: b.ni, nj: b.nj, P: P, Q: Q, L: L, lam: [ex, ey, ez], b: num(pd.b, 0.15), h: num(pd.h, 0.3), bar: b });
-    });
-    var vig = m.pecas && m.pecas.vigas ? m.pecas.vigas : {};
-    Object.keys(vig).forEach(function (k) { maiorVao = Math.max(maiorVao, num(vig[k].L, 0)); });
-    if (!(maiorVao > 0)) barras.forEach(function (B) { maiorVao = Math.max(maiorVao, B.L); });
-    return { an: an, m: m, nos: nos, barras: barras, maiorVao: maiorVao };
-  }
-
-  var ROT_COMB = { "ELU": "ELU", "ELS-QP": "ELS quase permanente", "ELS-F": "ELS frequente" };
-  function combinacoes(res) {
-    var P = preparar(res); if (!P) return [];
-    return arr(P.an.combinacoes).filter(function (c) { return P.an.resultados[c.id]; }).map(function (c) {
-      return { id: c.id, tipo: c.tipo, nome: c.nome, rotulo: (ROT_COMB[c.tipo] || c.tipo) + " — " + c.id + (c.nome ? " (" + c.nome + ")" : "") };
-    });
-  }
-  /* a combinação de partida de cada simulação: deformada = ELS quase permanente (a da flecha de longa duração, a mais próxima da verificação do memorial); diagramas = a ELU que mais carrega o esforço escolhido */
-  function combPadraoDeformada(res) {
-    var L = combinacoes(res), f = L.filter(function (c) { return c.tipo === "ELS-F"; })[0], q = L.filter(function (c) { return c.tipo === "ELS-QP"; })[0];
-    return (q || f || L[0] || {}).id || null;
-  }
-  function combPadraoDiagrama(res, esf) {
-    var L = combinacoes(res).filter(function (c) { return c.tipo === "ELU"; }), melhor = null, mv = -1;
-    L.forEach(function (c) { var d = diagramas(res, c.id, esf || "M", { semRotulos: true }); if (d.ok && d.maxAbs > mv + 1e-12) { mv = d.maxAbs; melhor = c.id; } });
-    return melhor || (L[0] && L[0].id) || (combinacoes(res)[0] || {}).id || null;
-  }
-
-  /* ------------------------------------------------------------ DEFORMADA: Hermite cúbico com as rotações dos nós + a parcela da carga no vão */
-  /* deslocamento LOCAL [ux, uy, uz] a x (m) da ponta i: da, db = [ux, uy, uz] locais dos nós; ta, tb = rotações [rx, ry, rz] locais (rz = dUy/dx, ry = −dUz/dx: o mesmo
-   * arranjo do AcoAnalise). Axial linear; flexão pelas 4 funções de forma de Hermite. */
-  function hermite(L, da, ta, db, tb, x) {
-    var e1 = x / L, e2 = e1 * e1, e3 = e2 * e1;
-    var H1 = 1 - 3 * e2 + 2 * e3, H2 = L * (e1 - 2 * e2 + e3), H3 = 3 * e2 - 2 * e3, H4 = L * (-e2 + e3);
-    return [da[0] * (1 - e1) + db[0] * e1, H1 * da[1] + H2 * ta[2] + H3 * db[1] + H4 * tb[2], H1 * da[2] - H2 * ta[1] + H3 * db[2] - H4 * tb[1]];
-  }
-  /* solução particular do bi-engastado sob carga transversal UNIFORME (q local, kN/m; EI em kN·m²): w = q·x²(L−x)²/(24·EI). Vale quando não há estações do solver
-   * (o caminho normal usa as estações, que já levam a carga real, trapezoidal ou parcial). */
-  function particularUniforme(L, EIy, EIz, qy, qz, x) {
-    var f = x * x * (L - x) * (L - x) / 24;
-    return [0, EIz > 0 ? qy * f / EIz : 0, EIy > 0 ? qz * f / EIy : 0];
-  }
-  /* a curva LOCAL da barra em n pontos: [{ x, ul:[ux,uy,uz] }]. nodal = deslocamentos por nó ([ux,uy,uz,rx,ry,rz] globais); est = estações do solver (podem faltar). */
-  function curvaLocal(B, nodal, est, n, opc) {
-    var a = nodal && nodal[B.ni], b = nodal && nodal[B.nj]; if (!a || !b) return null;
-    var lam = B.lam, L = B.L, da = paraLocal(lam, a.slice(0, 3)), db = paraLocal(lam, b.slice(0, 3)), ta = paraLocal(lam, a.slice(3, 6)), tb = paraLocal(lam, b.slice(3, 6));
-    est = arr(est).slice().sort(function (p, q) { return p.x - q.x; });
-    /* barra com rótula (libera): a rotação do NÓ não é a da ponta do elemento, o Hermite dos nós não vale — fica só a curva das estações do solver (que já trazem o deslocamento exato) */
-    if (B.bar && B.bar.libera && est.length >= 3) return est.map(function (s) { return { x: s.x, ul: s.ul.slice() }; });
-    var xs = [], rs = [];
-    if (est.length >= 3) est.forEach(function (s) {
-      if (xs.length && s.x - xs[xs.length - 1] < 1e-9) return;
-      var h = hermite(L, da, ta, db, tb, s.x); xs.push(s.x); rs.push([s.ul[0] - h[0], s.ul[1] - h[1], s.ul[2] - h[2]]);
-    });
-    /* tangentes do resíduo (diferença central; 0 nas pontas: a solução particular do bi-engastado) e interpolação de Hermite entre estações */
-    var ms = xs.map(function (x, k) {
-      if (k === 0 || k === xs.length - 1) return [0, 0, 0];
-      var d = xs[k + 1] - xs[k - 1]; return [0, 1, 2].map(function (c) { return (rs[k + 1][c] - rs[k - 1][c]) / d; });
-    });
-    function resid(x) {
-      if (!xs.length) return [0, 0, 0];
-      var k = 0; while (k < xs.length - 2 && x > xs[k + 1]) k++;
-      var h = xs[k + 1] - xs[k], t = h > 0 ? (x - xs[k]) / h : 0, t2 = t * t, t3 = t2 * t, o = [0, 0, 0];
-      for (var c = 0; c < 3; c++) o[c] = (2 * t3 - 3 * t2 + 1) * rs[k][c] + (t3 - 2 * t2 + t) * h * ms[k][c] + (-2 * t3 + 3 * t2) * rs[k + 1][c] + (t3 - t2) * h * ms[k + 1][c];
-      return o;
-    }
-    var q = opc && opc.q ? opc.q : null, sec = B.bar && B.bar.sec ? B.bar.sec : {}, E = B.bar && B.bar.E ? B.bar.E : null, out = [];
-    for (var i = 0; i < n; i++) {
-      var x = L * i / (n - 1), h2 = hermite(L, da, ta, db, tb, x), r = resid(x), ul = [h2[0] + r[0], h2[1] + r[1], h2[2] + r[2]];
-      if (!xs.length && q && E) { var pu = particularUniforme(L, E * num(sec.Iy, 0), E * num(sec.Iz, 0), q[0], q[1], x); ul = [ul[0] + pu[0], ul[1] + pu[1], ul[2] + pu[2]]; }
-      out.push({ x: x, ul: ul });
-    }
-    return out;
-  }
-  function curvaBarra(B, nodal, est, n) {
-    var cl = curvaLocal(B, nodal, est, n); if (!cl) return null;
-    return cl.map(function (p) { return { x: p.x, p0: add(B.P, mul(B.lam[0], p.x)), u: paraGlobal(B.lam, p.ul) }; });
-  }
-  function arredondar125(v) {
-    if (!(v > 0) || !isFinite(v)) return 1;
-    /* 1 algarismo significativo (2 abaixo de 2): o fator escrito na tela é redondo e o maior deslocamento continua perto dos 5 % */
-    var e = Math.pow(10, Math.floor(Math.log(v) / Math.LN10)), f = v / e, n = f < 2 ? Math.round(f * 5) / 5 : Math.round(f);
-    return n * e;
-  }
-  function pontosPorBarra(B, rb) { var ne = rb && rb.estacoes ? rb.estacoes.length : 0; return ne >= 3 ? Math.max(9, Math.min(41, 2 * ne - 1)) : 17; }
-
-  /* FLECHA DA VIGA POR PEÇA (tramo): as barras da mesma peça (a viga partida em nós intermediários e os trechos rígidos das pontas) formam UMA cadeia; a corda vai entre os dois apoios REAIS
-   * (as pontas da cadeia) e a flecha é o maior afastamento vertical da curva a essa corda, ℓ = o vão entre os apoios. Uma barra isolada tem a corda dela. É a flecha ELÁSTICA IMEDIATA, seção bruta,
-   * 1ª ordem — NÃO é a de verificação do memorial (Branson + fluência, 17.3.2): essa vem do `dv` (els.flecha) e vai ao lado. */
-  function cadeiaDe(barras) {
-    if (barras.length === 1) return [{ B: barras[0], rev: false }];
-    var grau = {}, usadas = {}, pontas = [], cadeia = [], nulo = false;
-    barras.forEach(function (B) { grau[B.ni] = (grau[B.ni] || 0) + 1; grau[B.nj] = (grau[B.nj] || 0) + 1; });
-    Object.keys(grau).forEach(function (k) { if (grau[k] === 1) pontas.push(k); else if (grau[k] > 2) nulo = true; });
-    if (nulo || pontas.length !== 2) return null;
-    pontas.sort(); var cur = pontas[0];
-    for (var i = 0; i < barras.length; i++) {
-      var B = barras.filter(function (x) { return !usadas[x.id] && (String(x.ni) === String(cur) || String(x.nj) === String(cur)); })[0]; if (!B) return null;
-      usadas[B.id] = 1; var rev = String(B.nj) === String(cur); cadeia.push({ B: B, rev: rev }); cur = rev ? B.ni : B.nj;
-    }
-    return cadeia;
-  }
-  function verificacaoDe(res, peca) {
-    var dv = res && res.motor && res.motor.dv, v = null;
-    arr(dv && dv.vigas).forEach(function (x) { if (String(x.id) === String(peca) || arr(x.tramos).some(function (t) { return String(t.id) === String(peca); })) v = x; });
-    if (!v) return null;
-    var melhor = null;
-    arr(v.tramos).forEach(function (t) { var f = t.els && t.els.flecha; if (f && f.ok !== false && f.at > 0 && (!melhor || f.at > melhor.f.at)) melhor = { t: t, f: f }; });
-    if (!melhor) return null;
-    var vaoCm = num(melhor.t.entrada && melhor.t.entrada.L, 0), f = melhor.f;
-    return { totalMm: f.at * 10, limiteMm: f.limite * 10, tipoLimite: f.tipoLimite || "", vaoCm: vaoCm, ellSobreFlecha: vaoCm > 0 ? vaoCm / f.at : null, ellSobreLimite: vaoCm > 0 ? vaoCm / f.limite : null, razao: f.razao };
-  }
-  function flechasPorPeca(P, curvas, res) {
-    var grupos = {}, ordem = [], out = [];
-    P.barras.forEach(function (B) { if ((B.tipo === "viga" || B.tipo === "rigido") && curvas[B.id]) { if (!grupos[B.peca]) { grupos[B.peca] = []; ordem.push(B.peca); } grupos[B.peca].push(B); } });
-    ordem.forEach(function (peca) {
-      var bs = grupos[peca]; if (!bs.some(function (B) { return B.tipo === "viga"; })) return;
-      var cadeia = cadeiaDe(bs), listas;
-      if (cadeia) listas = [cadeia]; else listas = bs.filter(function (B) { return B.tipo === "viga"; }).map(function (B) { return [{ B: B, rev: false }]; });
-      listas.forEach(function (ch) {
-        var pts = [];
-        ch.forEach(function (c) { var cv = curvas[c.B.id].slice(); if (c.rev) cv.reverse(); cv.forEach(function (p, k) { if (pts.length && k === 0) return; pts.push(p); }); });
-        if (pts.length < 2) return;
-        var d = [0]; for (var i = 1; i < pts.length; i++) d.push(d[i - 1] + len(sub(pts[i].p0, pts[i - 1].p0)));
-        var ell = len(sub(pts[pts.length - 1].p0, pts[0].p0)), u0 = pts[0].u[1], u1 = pts[pts.length - 1].u[1], pior = 0, kp = 0;
-        pts.forEach(function (p, k) { var sx = d[d.length - 1] > 0 ? d[k] / d[d.length - 1] : 0, f = p.u[1] - (u0 + (u1 - u0) * sx); if (Math.abs(f) > Math.abs(pior)) { pior = f; kp = k; } });
-        var vb = ch.filter(function (c) { return c.B.tipo === "viga"; })[0].B;
-        out.push({ peca: peca, barra: vb.id, marca: vb.marca, flecha: pior, razao: Math.abs(pior) > 1e-12 ? ell / Math.abs(pior) : Infinity, L: ell, p0: pts[kp].p0, nBarras: ch.length, verif: verificacaoDe(res, peca) });
-      });
-    });
-    out.sort(function (a, b) { return Math.abs(b.flecha) - Math.abs(a.flecha); });
-    return out;
-  }
-  /* o rótulo da flecha da viga: o que ela É (elástica imediata, seção bruta, 1ª ordem) e, ao lado, a de verificação do memorial */
-  function rotuloFlecha(f) {
-    var l1 = (f.marca || "viga") + " · flecha elástica imediata, seção bruta, 1ª ordem: " + br(Math.abs(f.flecha) * 1000, 2) + " mm" + (isFinite(f.razao) ? " = ℓ/" + Math.round(f.razao) : ""),
-        v = f.verif, l2 = v ? "verificação (memorial): " + br(v.totalMm, 2) + " mm" + (v.ellSobreFlecha ? " = ℓ/" + Math.round(v.ellSobreFlecha) : "") + " · limite " + (v.ellSobreLimite ? "ℓ/" + Math.round(v.ellSobreLimite) + " " : "") + "(" + br(v.limiteMm, 1) + " mm)" : "verificação (memorial): sem o valor desta viga",
-        l3 = "não é a flecha de verificação — ver memorial";
-    return { linha1: l1, linha2: l2, linha3: l3, texto: l1 + "\n" + l2 + "\n" + l3 };
-  }
-  /* o aviso permanente da simulação: os esforços e deslocamentos são do pórtico de 1ª ordem com a rigidez bruta; o dimensionamento dos pilares do memorial usa γz e a 2ª ordem local */
-  function gammaZMax(res) {
-    var g = 0; arr(res && res.gammaZ).concat(arr(res && res.motor && res.motor.an && res.motor.an.gammaZ)).forEach(function (x) { if (x && isFinite(x.gammaZ) && x.gammaZ > g) g = x.gammaZ; });
-    return g || null;
-  }
-  var AVISO_ORDEM = "Esforços de 1ª ordem, rigidez bruta; pilares dimensionados com γz e 2ª ordem local (ver memorial)";
-  function avisoOrdem(res) {
-    var g = gammaZMax(res);
-    return AVISO_ORDEM + (g && g > 1.1 ? ". γz = " + br(g, 3) + " (> 1,1: estrutura de nós móveis; os esforços do desenho NÃO levam o 0,95·γz)" : "") + ".";
-  }
-
-  function deformada(res, combId, opc) {
-    opc = opc || {};
-    var P = preparar(res); if (!P) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
-    var cb = P.an.resultados[combId]; if (!cb) return { ok: false, motivo: "Combinação " + combId + " sem resultado." };
-    var out = [], umax = 0, onde = null, curvas = {};
-    P.barras.forEach(function (B) {
-      var rb = cb.esforcos && cb.esforcos[B.id], cv = curvaBarra(B, cb.deslocamentos, rb && rb.estacoes, pontosPorBarra(B, rb));
-      if (!cv) return;
-      var mod = cv.map(function (p) { return len(p.u); });
-      mod.forEach(function (v, k) { if (v > umax) { umax = v; onde = { barra: B.id, tipo: B.tipo, marca: B.marca, p0: cv[k].p0, u: cv[k].u }; } });
-      curvas[B.id] = cv;
-      out.push({ id: B.id, tipo: B.tipo, marca: B.marca, pontos: cv, mod: mod });
-    });
-    var fatorAuto = umax > 0 ? arredondar125(ALVO_DEFORMADA * P.maiorVao / umax) : 1, fator = num(opc.fator, 0) > 0 ? +opc.fator : fatorAuto;
-    out.forEach(function (o) {
-      o.orig = o.pontos.map(function (p) { return p.p0; });
-      o.def = o.pontos.map(function (p) { return add(p.p0, mul(p.u, fator)); });
-    });
-    var flechas = flechasPorPeca(P, curvas, res);
-    return { ok: true, comb: combId, nomeComb: (arr(P.an.combinacoes).filter(function (c) { return c.id === combId; })[0] || {}).nome || "", fator: fator, fatorAuto: fatorAuto, umax: umax, onde: onde, maiorVao: P.maiorVao, barras: out,
-             flechas: flechas, razaoAlvo: umax > 0 ? umax * fator / P.maiorVao : 0 };
-  }
-
-  /* ------------------------------------------------------------ DIAGRAMAS N, V, M */
-  /* Em cada barra o diagrama é o do PLANO PRINCIPAL: o plano (y ou z local) em que o momento é maior. N vai pelo eixo y. O momento é desenhado do lado TRACIONADO da barra
-   * (convenção do detalhamento): Mz > 0 é positivo/sagrando (testado: carga uniforme na viga biapoiada dá +qL²/8) e a tração fica do lado −ey; no plano z a tração de My > 0 fica
-   * do lado +ez. Cortante e normal são desenhados do lado do eixo local, com o sinal do valor. */
-  function planoDe(est) {
-    var mz = 0, my = 0; arr(est).forEach(function (s) { mz = Math.max(mz, Math.abs(s.Mz)); my = Math.max(my, Math.abs(s.My)); });
-    return my > mz * (1 + 1e-9) ? "z" : "y";
-  }
-  function valorDe(s, esf, plano) {
-    if (esf === "N") return s.N;
-    if (esf === "V") return plano === "z" ? s.Vz : s.Vy;
-    return plano === "z" ? s.My : s.Mz;
-  }
-  function diagramas(res, combId, esf, opc) {
-    opc = opc || {}; esf = esf === "N" || esf === "V" ? esf : "M";
-    var P = preparar(res); if (!P) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
-    var cb = P.an.resultados[combId]; if (!cb) return { ok: false, motivo: "Combinação " + combId + " sem resultado." };
-    var out = [], maxAbs = 0, maxGlobal = null;
-    P.barras.forEach(function (B) {
-      var rb = cb.esforcos && cb.esforcos[B.id], est = rb ? arr(rb.estacoes) : []; if (est.length < 2) return;
-      var plano = esf === "N" ? "y" : planoDe(est), eixo = plano === "z" ? B.lam[2] : B.lam[1];
-      /* FLEXÃO NOS DOIS PLANOS: o diagrama é do plano principal; se o outro plano chega a mais de 30 % dele, a barra é marcada (e o rótulo avisa que o outro plano NÃO está desenhado) */
-      var mzM = 0, myM = 0; est.forEach(function (s) { mzM = Math.max(mzM, Math.abs(s.Mz)); myM = Math.max(myM, Math.abs(s.My)); });
-      var prin = plano === "z" ? myM : mzM, secM = plano === "z" ? mzM : myM, biax = esf !== "N" && prin > 1e-9 && secM > LIM_BIAXIAL * prin ? { ratio: secM / prin, valorSec: secM, planoSec: plano === "z" ? "y" : "z" } : null;
-      var sinal = esf === "M" ? (plano === "z" ? 1 : -1) : 1, val = est.map(function (s) { return valorDe(s, esf, plano); });
-      var vmax = -Infinity, vmin = Infinity, kmax = 0, kmin = 0;
-      val.forEach(function (v, k) { if (v > vmax) { vmax = v; kmax = k; } if (v < vmin) { vmin = v; kmin = k; } });
-      var ab = Math.max(Math.abs(vmax), Math.abs(vmin)); if (ab > maxAbs) { maxAbs = ab; maxGlobal = { barra: B.id, marca: B.marca, v: Math.abs(vmax) >= Math.abs(vmin) ? vmax : vmin }; }
-      out.push({ id: B.id, tipo: B.tipo, marca: B.marca, plano: plano, eixo: eixo, sinal: sinal, est: est, val: val, max: vmax, min: vmin, kmax: kmax, kmin: kmin, biaxial: biax, B: B });
-    });
-    if (!out.length) return { ok: false, motivo: "Nenhuma barra com esforços nesta combinação." };
-    var escAuto = maxAbs > 0 ? ALVO_DIAGRAMA * P.maiorVao / maxAbs : 1, mult = num(opc.escala, 0) > 0 ? +opc.escala : 1, esc = escAuto * mult;
-    out.forEach(function (o) {
-      o.pts0 = o.est.map(function (s) { return add(o.B.P, mul(o.B.lam[0], s.x)); });
-      o.pts = o.est.map(function (s, k) { return add(o.pts0[k], mul(o.eixo, o.sinal * o.val[k] * esc)); });
-      delete o.B;
-    });
-    /* rótulos: o máximo global (sempre) + os extremos de cada barra acima de 35 % do máximo, até 14 no total (o resto fica no cartão) */
-    var rot = [];
-    if (!opc.semRotulos) {
-      var cand = [];
-      out.forEach(function (o) {
-        var forte = o.biaxial ? (Math.abs(o.max) >= Math.abs(o.min) ? 0 : 1) : -1;
-        [[o.max, o.kmax], [o.min, o.kmin]].forEach(function (c, i) {
-          if (i === 1 && Math.abs(c[0] - o.max) < 1e-12) return;
-          var global_ = maxGlobal && o.id === maxGlobal.barra && Math.abs(Math.abs(c[0]) - maxAbs) < 1e-12;
-          /* a barra de flexão biaxial sempre leva o rótulo do seu extremo maior (mesmo abaixo de 35 % do máximo da obra) */
-          if ((Math.abs(c[0]) >= 0.35 * maxAbs || forte === i) && Math.abs(c[0]) > 1e-9) cand.push({ v: c[0], pos: o.pts[c[1]], barra: o.id, marca: o.marca, biax: forte === i ? o.biaxial : null, chave: Math.abs(c[0]) + (global_ ? 1e12 : 0) + (forte === i ? 1e6 : 0) });
-        });
-      });
-      cand.sort(function (a, b) { return b.chave - a.chave; });
-      cand.slice(0, 14).forEach(function (c) {
-        var suf = c.biax ? " · flexão nos 2 planos (plano " + c.biax.planoSec + ": " + br(c.biax.valorSec, 1) + " kN·m = " + Math.round(c.biax.ratio * 100) + " % do principal, não desenhado)" : "";
-        rot.push({ pos: c.pos, valor: c.v, texto: br(c.v, Math.abs(c.v) < 10 ? 2 : 1) + " " + UNID_ESF[esf] + suf, cor: c.v >= 0 ? COR.pos : COR.neg, barra: c.barra, marca: c.marca, biaxial: !!c.biax });
-      });
-    }
-    return { ok: true, comb: combId, esforco: esf, nome: NOME_ESF[esf], unidade: UNID_ESF[esf], escala: esc, escalaAuto: escAuto, mult: mult, maxAbs: maxAbs, maxGlobal: maxGlobal, maiorVao: P.maiorVao, barras: out, rotulos: rot,
-             biaxiais: out.filter(function (o) { return o.biaxial; }).map(function (o) { return { id: o.id, marca: o.marca, plano: o.plano, ratio: o.biaxial.ratio, valorSec: o.biaxial.valorSec }; }) };
-  }
-
-  /* ------------------------------------------------------------ UTILIZAÇÃO (mapa de cores) */
-  function classeDe(util, reprovada) {
-    if (reprovada) return "vermelho";
-    if (util == null || !isFinite(util)) return "cinza";
-    if (util < LIM.verde) return "verde";
-    if (util <= LIM.amarelo) return "amarelo";
-    return "vermelho";
-  }
-  function predicado() { var M = dep("ConcMemorial", "./concmemorial.js"); return M && M.reprovada ? M.reprovada : null; }
-  function utilizacao(res) {
-    var P = preparar(res); if (!P) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
-    var rep = predicado(); if (!rep) return { ok: false, motivo: "O predicado de reprovação do memorial (ConcMemorial) não carregou." };
-    var mo = res.motor, vigaPor = {}, pilPor = {}, lajaPor = {}, itens = [], porPeca = {}, estadoPor = {};
-    arr(res.pecas).forEach(function (p) { estadoPor[p.tipo + "|" + p.id] = p.estado; });
-    arr(mo.dv && mo.dv.vigas).forEach(function (v) { vigaPor[String(v.id)] = v; arr(v.tramos).forEach(function (t) { vigaPor[String(t.id)] = v; }); });
-    arr(mo.dp && mo.dp.pilares).forEach(function (q) { pilPor[String(q.id)] = q; });
-    arr(mo.lajes).forEach(function (l) { if (l && l.res) lajaPor[String(l.res.id)] = l; });
-    P.barras.forEach(function (B) {
-      var r = B.tipo === "viga" ? vigaPor[B.peca] || vigaPor[B.id] : (B.tipo === "pilar" ? pilPor[B.peca] || pilPor[B.id] : null);
-      var chave = B.tipo + "|" + B.peca, it = porPeca[chave];
-      if (!it) {
-        /* ⚠ o estado "sem-calculo" do Calcular (viga incompleta: ancoragem não conferida) com resultado no `dv` é REPROVADA pelo predicado do memorial: vermelho, nunca verde/cinza por omissão */
-        var util = r && r.aproveitamento != null ? r.aproveitamento : null, reprov = r ? rep(r, B.tipo) : true;
-        it = { id: B.peca, tipo: B.tipo, marca: (r && r.marca) || B.marca, aproveitamento: util, reprovada: reprov, semCalculo: !r, estadoCalculo: estadoPor[B.tipo + "|" + B.peca] || null, barras: [], secao: Math.round(B.b * 100) + "×" + Math.round(B.h * 100) + " cm" };
-        it.classe = r ? classeDe(util, reprov) : "cinza"; it.cor = COR[it.classe];
-        porPeca[chave] = it; itens.push(it);
-      }
-      it.barras.push({ id: B.id, P: B.P, Q: B.Q, L: B.L, lam: B.lam, b: B.b, h: B.h });
-    });
-    arr(P.m.lajes).forEach(function (l) {
-      var lj = lajaPor[String(l.id)], r = lj && lj.res, semCalc = !r;
-      var reprov = semCalc ? rep(null, "laje-sem-calculo") : rep(r, "laje"), util = r && r.aproveitamento != null ? r.aproveitamento : null;
-      var it = { id: String(l.id), tipo: "laje", marca: l.marca || (r && r.marca) || "", aproveitamento: util, reprovada: reprov, semCalculo: semCalc, estadoCalculo: estadoPor["laje|" + l.id] || null, poli: arr(l.poli), topo: num(l.topo, 0), h: num(l.h, 0.1) };
-      it.classe = semCalc ? "cinza" : classeDe(util, reprov); it.cor = COR[it.classe]; itens.push(it);
-    });
-    var cont = { verde: 0, amarelo: 0, vermelho: 0, cinza: 0 };
-    itens.forEach(function (i) { cont[i.classe]++; });
-    return { ok: true, itens: itens, contagem: cont };
-  }
-
-  /* ------------------------------------------------------------ FLECHA DAS LAJES */
-  function centroide(poli) { var x = 0, z = 0; poli.forEach(function (p) { x += p.x; z += p.z; }); return { x: x / Math.max(1, poli.length), z: z / Math.max(1, poli.length) }; }
-  var MAX_ROTULOS_LAJE = 20;                          /* uma laje por rótulo, as 20 piores: pavimento grande não vira uma nuvem de sprites */
-  function flecha(res) {
-    var P = preparar(res); if (!P) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
-    var lajaPor = {}, itens = [];
-    arr(res.motor.lajes).forEach(function (l) { if (l && l.res) lajaPor[String(l.res.id)] = l.res; });
-    arr(P.m.lajes).forEach(function (l) {
-      var r = lajaPor[String(l.id)], f = r && r.flecha, c = centroide(arr(l.poli)), it = { id: String(l.id), marca: l.marca || "", poli: arr(l.poli), topo: num(l.topo, 0), centro: { x: c.x, y: num(l.topo, 0), z: c.z } };
-      if (!f || f.ok === false || !(f.at > 0)) { it.semCalculo = true; it.classe = "cinza"; it.cor = COR.cinza; it.motivo = r ? "o conclaje não fechou a flecha desta laje" : "laje sem cálculo no motor (treliçada, não retangular…)"; itens.push(it); return; }
-      var lx = num(r.entrada && r.entrada.lx, 0), balanco = !!(r.entrada && r.entrada.balanco);
-      it.flechaTotalMm = f.at * 10; it.flechaImediataMm = num(f.ai, 0) * 10; it.limiteMm = f.limite * 10; it.razao = f.razao; it.tipoLimite = f.tipoLimite || ""; it.balanco = balanco;
-      /* laje em BALANÇO: o limite do conclaje vale para 2·Lc (o dobro do comprimento do balanço); o vão `lx` não é o ℓ do limite. Mostra só flecha × limite em mm — nunca um ℓ/N com o ℓ errado */
-      it.vao = lx; it.ellSobreFlecha = !balanco && lx > 0 ? lx * 100 / f.at : null; it.ellSobreLimite = !balanco && lx > 0 ? lx * 100 / f.limite : null;
-      it.classe = classeDe(f.razao, false); it.cor = COR[it.classe];
-      it.texto = br(it.flechaTotalMm, 1) + " mm" + (balanco ? " · limite " + br(it.limiteMm, 1) + " mm (balanço)" : (it.ellSobreFlecha ? " · ℓ/" + Math.round(it.ellSobreFlecha) : ""));
-      itens.push(it);
-    });
-    var pior = itens.filter(function (i) { return !i.semCalculo; }).sort(function (a, b) { return b.razao - a.razao; }).slice(0, MAX_ROTULOS_LAJE);
-    itens.forEach(function (i) { i.rotular = pior.indexOf(i) >= 0 || i.semCalculo === true && itens.length <= MAX_ROTULOS_LAJE; });
-    var cont = { verde: 0, amarelo: 0, vermelho: 0, cinza: 0 };
-    itens.forEach(function (i) { cont[i.classe]++; });
-    return { ok: true, itens: itens, contagem: cont, rotulados: itens.filter(function (i) { return i.rotular; }).length };
-  }
-
-  /* a TRAVA: a simulação só vale para o modelo que foi calculado. Sem a assinatura do cálculo (ou sem como conferir a de agora) RECUSA — nunca "presume que bate" */
-  function conferirAssinatura(res, atual) {
-    if (!res || !res.assinaturaModelo) return { ok: false, motivo: "O cálculo não traz a assinatura do modelo: rode o Calcular estrutura de novo antes de simular.", precisaCalcular: true };
-    if (!atual) return { ok: false, motivo: "Não consegui conferir se o modelo mudou depois do Calcular: rode o Calcular estrutura de novo.", precisaCalcular: true };
-    if (atual !== res.assinaturaModelo) return { ok: false, motivo: "O modelo mudou depois do último Calcular: recalcule antes de simular (a simulação seria de um cálculo antigo).", precisaCalcular: true, mudou: true };
-    return { ok: true };
-  }
-
-  /* ===================================================================== FIAÇÃO (o 3D do BIM) — daqui para baixo precisa de DOM e do THREE do BIM */
-  var EST = { modo: null, comb: { def: null, diag: null }, esf: "M", escala: { def: null, diag: 1 }, grupo: null, cena: null, painel: null, vigia: null, res: null, ultimo: null, opsSig: null };
-
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) { /* sem barra de status */ } }
-  function cena3d() { try { return global.BIM && global.BIM.cenaApresentacao ? global.BIM.cenaApresentacao() : null; } catch (e) { return null; } }
-  function ultimoCalculo() { try { return global.ConcUI && global.ConcUI.ultimoCalculo ? global.ConcUI.ultimoCalculo() : null; } catch (e) { return null; } }
-  function estadoAtual() { var E = global.BimEdit, B = global.BIM; if (!B || !B.editarOps || !E) return null; try { return E.aplicar(B.editarOps()); } catch (e) { return null; } }
-  /* a assinatura do modelo de AGORA, a mesma que o Calcular guardou (ConcCalcular.assinaturaDe) */
-  function assinaturaAgora() { var K = global.ConcCalcular, st = estadoAtual(); try { return K && K.assinaturaDe && st ? K.assinaturaDe(st) : null; } catch (e) { return null; } }
-  /* o vigia não refaz o modelo a cada ciclo (seria pesado): a impressão digital barata das operações do editor diz QUANDO vale conferir a assinatura de verdade */
-  function opsSig() {
-    var B = global.BIM; if (!B || !B.editarOps) return "-";
-    try { var o = B.editarOps(), t = JSON.stringify(o), h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return o.length + ":" + t.length + ":" + (h >>> 0).toString(36); } catch (e) { return "?"; }
-  }
-  function hex(c) { return parseInt(String(c).replace("#", ""), 16); }
-  function rgb(c) { var n = hex(c); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-
-  /* acumuladores de malha: uma geometria só por tipo de coisa (pouca chamada de desenho) */
-  function Acum() { return { pos: [], col: [], idx: [] }; }
-  /* a simulação é uma CAMADA POR CIMA do modelo: a curva deformada e o diagrama ficam dentro/atrás das peças sólidas e o teste de profundidade os esconderia (print 16/11/2026) */
-  function porCima(m, ordem) { m.renderOrder = ordem || 990; m.material.depthTest = false; m.material.depthWrite = false; return m; }
-  function geom(T, A) {
-    var g = new T.BufferGeometry();
-    g.setAttribute("position", new T.Float32BufferAttribute(A.pos, 3)); g.setAttribute("color", new T.Float32BufferAttribute(A.col, 3)); g.setIndex(A.idx);
-    return g;
-  }
-  /* tubo de seção hexagonal ao longo de uma polilinha, cor por ponto */
-  function tubo(A, pts, raio, cores) {
-    var seg = 6, n = pts.length; if (n < 2) return;
-    var base = A.pos.length / 3;
-    for (var i = 0; i < n; i++) {
-      var t = unit(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)])), ref = Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], u = unit(cross(t, ref)), v = cross(t, u);
-      for (var k = 0; k < seg; k++) {
-        var a = 2 * Math.PI * k / seg, o = add(mul(u, Math.cos(a) * raio), mul(v, Math.sin(a) * raio)), p = add(pts[i], o), c = cores[i];
-        A.pos.push(p[0], p[1], p[2]); A.col.push(c[0], c[1], c[2]);
-      }
-    }
-    for (var s = 0; s < n - 1; s++) for (var j = 0; j < seg; j++) {
-      var a0 = base + s * seg + j, b0 = base + s * seg + (j + 1) % seg, c0 = base + (s + 1) * seg + j, d0 = base + (s + 1) * seg + (j + 1) % seg;
-      A.idx.push(a0, c0, b0, b0, c0, d0);
-    }
-  }
-  /* fita (faixa) entre duas polilinhas de mesmo tamanho; cor por quadrilátero */
-  function fita(A, p1, p2, corPorSeg) {
-    for (var i = 0; i < p1.length - 1; i++) {
-      var base = A.pos.length / 3, c = corPorSeg[i];
-      [p1[i], p1[i + 1], p2[i], p2[i + 1]].forEach(function (p) { A.pos.push(p[0], p[1], p[2]); A.col.push(c[0], c[1], c[2]); });
-      A.idx.push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
-    }
-  }
-  /* caixa da seção da barra, 24 vértices (6 faces) com cor POR VÉRTICE e um escurecimento por face (sem luz, o sólido ainda se lê); tudo na mesma malha */
-  var FACES = [[[1, 0, 0], 0.92], [[-1, 0, 0], 0.92], [[0, 1, 0], 1.0], [[0, -1, 0], 0.78], [[0, 0, 1], 0.86], [[0, 0, -1], 0.86]];
-  function caixa(A, b, cor, folga) {
-    var ex = b.lam[0], ey = b.lam[1], ez = b.lam[2], c0 = mul(add(b.P, b.Q), 0.5), he = [b.L / 2, b.h / 2 + folga, b.b / 2 + folga], eixos = [ex, ey, ez], col = rgb(cor);
-    FACES.forEach(function (f) {
-      var ax = f[0][0] ? 0 : (f[0][1] ? 1 : 2), sg = f[0][ax] || 0, o1 = (ax + 1) % 3, o2 = (ax + 2) % 3, base = A.pos.length / 3, centro = add(c0, mul(eixos[ax], sg * he[ax]));
-      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (q) {
-        var p = add(add(centro, mul(eixos[o1], q[0] * he[o1])), mul(eixos[o2], q[1] * he[o2]));
-        A.pos.push(p[0], p[1], p[2]); A.col.push(col[0] * f[1], col[1] * f[1], col[2] * f[1]);
-      });
-      A.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    });
-  }
-  function poligono(T, A, it, cor, folga) {
-    var pts = arr(it.poli).map(function (p) { return new T.Vector2(p.x, p.z); }); if (pts.length < 3) return;
-    var tri = T.ShapeUtils.triangulateShape(pts, []), base = A.pos.length / 3, c = rgb(cor);
-    pts.forEach(function (p) { A.pos.push(p.x, it.topo + folga, p.y); A.col.push(c[0], c[1], c[2]); });
-    tri.forEach(function (f) { A.idx.push(base + f[0], base + f[1], base + f[2]); });
-  }
-  function rampaCor(t) {                      /* 0 = azul · 0,5 = amarelo · 1 = vermelho (o mapa de calor dos deslocamentos) */
-    t = Math.max(0, Math.min(1, t));
-    var a = t < 0.5 ? [0.12, 0.37, 0.66] : [0.9, 0.72, 0.0], b = t < 0.5 ? [0.9, 0.72, 0.0] : [0.82, 0.24, 0.24], u = t < 0.5 ? t * 2 : (t - 0.5) * 2;
-    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-  }
-  /* rótulo em sprite; "\n" separa linhas (a flecha da viga leva 3) */
-  function sprite(T, texto, cor) {
-    if (typeof document === "undefined") return null;
-    var linhas = String(texto).split("\n"), fonte = linhas.length > 1 ? 30 : 38, LH = Math.round(fonte * 1.3), cv = document.createElement("canvas"), c = cv.getContext("2d");
-    c.font = "bold " + fonte + "px system-ui,sans-serif";
-    var W = Math.min(1500, Math.max.apply(null, linhas.map(function (l) { return c.measureText(l).width; })) + 40), H = LH * linhas.length + 26;
-    cv.width = W; cv.height = H; c = cv.getContext("2d"); c.font = "bold " + fonte + "px system-ui,sans-serif";
-    c.fillStyle = "rgba(255,255,255,.94)"; c.strokeStyle = cor || "#16202a"; c.lineWidth = 3; c.beginPath(); c.rect(3, 3, W - 6, H - 6); c.fill(); c.stroke();
-    c.fillStyle = "#16202a"; c.textAlign = "center"; c.textBaseline = "middle";
-    linhas.forEach(function (l, i) { c.fillText(l, W / 2, 13 + LH * (i + 0.5) + 1); });
-    var tex = new T.CanvasTexture(cv), mat = new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true }), s = new T.Sprite(mat);
-    s.scale.set(W / 155, H / 155, 1); s.renderOrder = 999; s.userData.rotuloConc = true;
-    return s;
-  }
-  function addRotulo(T, g, pos, texto, cor) { var s = sprite(T, texto, cor); if (!s) return; s.position.set(pos[0], pos[1] + 0.25, pos[2]); g.add(s); }
-  function liberar(obj) {
-    obj.traverse(function (o) {
-      if (o.geometry && o.geometry.dispose) o.geometry.dispose();
-      var m = o.material; if (m) { (Array.isArray(m) ? m : [m]).forEach(function (x) { if (x.map && x.map.dispose) x.map.dispose(); if (x.dispose) x.dispose(); }); }
-    });
-  }
-
-  function grupoDeformada(T, d) {
-    var g = new T.Group(); g.name = "concvisual-deformada";
-    var Ad = Acum(), fant = [];
-    d.barras.forEach(function (o) {
-      var umax = d.umax > 0 ? d.umax : 1;
-      tubo(Ad, o.def, 0.045, o.mod.map(function (m) { return rampaCor(m / umax); }));
-      for (var i = 0; i < o.orig.length - 1; i++) fant.push(o.orig[i][0], o.orig[i][1], o.orig[i][2], o.orig[i + 1][0], o.orig[i + 1][1], o.orig[i + 1][2]);
-    });
-    g.add(porCima(new T.Mesh(geom(T, Ad), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })), 991));
-    var lg = new T.BufferGeometry(); lg.setAttribute("position", new T.Float32BufferAttribute(fant, 3));
-    g.add(porCima(new T.LineSegments(lg, new T.LineBasicMaterial({ color: hex(COR.fantasma), transparent: true, opacity: 0.8 })), 990));
-    if (d.onde) addRotulo(T, g, add(d.onde.p0, mul(d.onde.u, d.fator)), "máx. " + br(d.umax * 1000, 2) + " mm (real)", COR.vermelho);
-    if (d.flechas[0] && Math.abs(d.flechas[0].flecha) > 1e-9) addRotulo(T, g, add(d.flechas[0].p0, [0, -0.5, 0]), rotuloFlecha(d.flechas[0]).texto, COR.pos);
-    return g;
-  }
-  function grupoDiagramas(T, d) {
-    var g = new T.Group(); g.name = "concvisual-diagramas";
-    var Af = Acum(), Ao = Acum(), Ae = [];
-    d.barras.forEach(function (o) {
-      var cp = rgb(COR.pos), cn = rgb(COR.neg), corPt = o.val.map(function (v) { return v >= 0 ? cp : cn; });
-      var corSeg = []; for (var i = 0; i < o.val.length - 1; i++) corSeg.push((o.val[i] + o.val[i + 1]) >= 0 ? cp : cn);
-      fita(Af, o.pts0, o.pts, corSeg); tubo(Ao, o.pts, 0.02, corPt);
-      for (var k = 0; k < o.pts0.length - 1; k++) Ae.push(o.pts0[k][0], o.pts0[k][1], o.pts0[k][2], o.pts0[k + 1][0], o.pts0[k + 1][1], o.pts0[k + 1][2]);
-    });
-    g.add(porCima(new T.Mesh(geom(T, Af), new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, side: T.DoubleSide })), 990));
-    g.add(porCima(new T.Mesh(geom(T, Ao), new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })), 991));
-    var lg = new T.BufferGeometry(); lg.setAttribute("position", new T.Float32BufferAttribute(Ae, 3));
-    g.add(porCima(new T.LineSegments(lg, new T.LineBasicMaterial({ color: hex(COR.fantasma) })), 990));
-    d.rotulos.forEach(function (r) { addRotulo(T, g, r.pos, r.texto, r.cor); });
-    return g;
-  }
-  /* UTILIZAÇÃO: UMA malha para o modelo inteiro (cor por vértice) — dezenas de Mesh por peça pesavam em modelo grande */
-  function grupoUtilizacao(T, u) {
-    var g = new T.Group(), A = Acum(); g.name = "concvisual-utilizacao";
-    u.itens.forEach(function (it) {
-      if (it.tipo === "laje") { poligono(T, A, it, it.cor, 0.01); return; }
-      it.barras.forEach(function (b) { caixa(A, b, it.cor, 0.012); });
-    });
-    g.add(new T.Mesh(geom(T, A), new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, side: T.DoubleSide })));
-    return g;
-  }
-  /* FLECHA DAS LAJES: uma malha com as lajes (cor por vértice) + no máximo 20 rótulos (as piores) */
-  function grupoFlecha(T, f) {
-    var g = new T.Group(), A = Acum(); g.name = "concvisual-flecha";
-    f.itens.forEach(function (it) { poligono(T, A, it, it.cor, 0.01); });
-    g.add(new T.Mesh(geom(T, A), new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, side: T.DoubleSide })));
-    f.itens.forEach(function (it) { if (it.rotular) addRotulo(T, g, [it.centro.x, it.centro.y + 0.05, it.centro.z], (it.marca ? it.marca + " · " : "") + (it.semCalculo ? "sem cálculo" : it.texto), it.cor); });
-    return g;
-  }
-  function construir(T, modo, dados) { return modo === "deformada" ? grupoDeformada(T, dados) : (modo === "diagramas" ? grupoDiagramas(T, dados) : (modo === "utilizacao" ? grupoUtilizacao(T, dados) : grupoFlecha(T, dados))); }
-
-  /* ---- o painel (comando, combinação, escala, legenda) */
-  var CSS_PAINEL = "position:fixed;left:12px;bottom:12px;z-index:9000;width:318px;max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#16202a);border:1px solid rgba(0,0,0,.25);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.28);font:12.5px/1.4 system-ui,sans-serif";
-  function selo(cor, t) { return '<div><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + cor + ';margin-right:6px;vertical-align:-2px"></span>' + t + "</div>"; }
-  function removerPainel() { var p = EST.painel; if (p && p.parentNode) p.parentNode.removeChild(p); EST.painel = null; }
-  function painel() {
-    if (typeof document === "undefined") return null;
-    if (EST.painel && EST.painel.parentNode) return EST.painel;
-    var p = document.createElement("div"); p.setAttribute("data-conc-visual", ""); p.setAttribute("style", CSS_PAINEL);
-    p.addEventListener("change", function (e) { var t = e.target; if (!t || !t.getAttribute) return; if (t.hasAttribute("data-cv-comb")) { EST.comb[EST.modo === "deformada" ? "def" : "diag"] = t.value; redesenhar(); } else if (t.hasAttribute("data-cv-esf")) { EST.esf = t.value; EST.comb.diag = null; redesenhar(); } else if (t.hasAttribute("data-cv-escala")) { var v = parseFloat(String(t.value).replace(",", ".")); EST.escala[EST.modo === "deformada" ? "def" : "diag"] = v > 0 ? v : (EST.modo === "deformada" ? null : 1); redesenhar(); } });
-    p.addEventListener("click", function (e) { var t = e.target; if (!t || !t.hasAttribute) return; if (t.hasAttribute("data-cv-limpar")) limpar(); else if (t.hasAttribute("data-cv-auto")) { EST.escala[EST.modo === "deformada" ? "def" : "diag"] = EST.modo === "deformada" ? null : 1; redesenhar(); } else if (t.hasAttribute("data-cv-calcular")) { if (global.ConcUI && global.ConcUI.calcular) global.ConcUI.calcular(); } });
-    document.body.appendChild(p); EST.painel = p; return p;
-  }
-  function pintarPainel(titulo, corpo, msg) {
-    var p = painel(); if (!p) return;
-    p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><b>' + esc(titulo) + '</b><button type="button" class="btn sm" data-cv-limpar>Limpar</button></div>' +
-      (msg ? '<p style="margin:0 0 6px">' + msg + "</p>" : "") + (corpo || "") +
-      '<p style="margin:6px 0 0;font-size:11px;opacity:.8">Cálculo de apoio — o engenheiro responsável confere e assina (ART). Simulação visual do C1–C4; não substitui o memorial.</p>';
-  }
-  function selectComb(res, atual, filtro) {
-    var L = combinacoes(res).filter(filtro || function () { return true; });
-    return '<label style="display:block;margin:4px 0">Combinação <select data-cv-comb style="width:100%">' + L.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === atual ? " selected" : "") + ">" + esc(c.rotulo) + "</option>"; }).join("") + "</select></label>";
-  }
-  function campoEscala(valor, rotulo) {
-    return '<label style="display:block;margin:4px 0">' + rotulo + ' <input type="number" step="any" min="0" data-cv-escala value="' + esc(valor) + '" style="width:90px"> <button type="button" class="btn ghost sm" data-cv-auto>Automático</button></label>';
-  }
-  function rotuloComb(res, id) { var c = combinacoes(res).filter(function (x) { return x.id === id; })[0]; return c ? c.rotulo : String(id); }
-  function aviso(res) { return '<p style="margin:6px 0;padding:5px 7px;border-left:3px solid #a35a00;background:rgba(163,90,0,.1);font-size:11.5px" data-cv-aviso-ordem>' + esc(avisoOrdem(res)) + "</p>"; }
-
-  function validar() {
-    var res = ultimoCalculo();
-    if (!res || !res.motor || !res.motor.an) return { ok: false, motivo: "Rode o Calcular estrutura antes: a simulação usa o último cálculo (pórtico, vigas, lajes e pilares).", precisaCalcular: true };
-    var c = conferirAssinatura(res, assinaturaAgora());
-    return c.ok ? { ok: true, res: res } : c;
-  }
-  function tirarGrupo() {
-    if (EST.grupo) { try { if (EST.grupo.parent) EST.grupo.parent.remove(EST.grupo); liberar(EST.grupo); } catch (e) { /* já saiu */ } EST.grupo = null; }
-  }
-  function pararVigia() { if (EST.vigia) { clearInterval(EST.vigia); EST.vigia = null; } }
-  function avisarMudou(motivo) {
-    var m = motivo || "O modelo mudou depois do último Calcular: a simulação foi retirada da cena (seria de um cálculo antigo). Rode o Calcular estrutura e simule de novo.";
-    pintarPainel("Simulação retirada", '<p style="margin:6px 0"><button type="button" class="btn primary sm" data-cv-calcular>Calcular estrutura agora</button></p>', esc(m));
-    status("Simulação: " + m);
-  }
-  function vigiar() {
-    if (EST.vigia || typeof setInterval !== "function") return;
-    EST.opsSig = opsSig();
-    /* a cada ciclo (0,8 s): (1) sai da cena sozinha quando o 3D do BIM é fechado, escondido ou refeito; (2) confere a assinatura do modelo — quando as operações do editor mudam, compara com a do Calcular
-       e, se mudou, RETIRA a simulação e avisa (ela mostraria um cálculo que não é mais o do modelo) */
-    EST.vigia = setInterval(function () {
-      var c = cena3d(), h = c && c.host, escondido = false;
-      try { escondido = !!h && (!h.isConnected || !(h.offsetWidth || h.offsetHeight || (h.getClientRects && h.getClientRects().length))); } catch (e) { escondido = false; }
-      if (!EST.grupo || !c || c.scene !== EST.cena || escondido) { limpar(true); return; }
-      var sig = opsSig();
-      if (sig !== EST.opsSig) {
-        EST.opsSig = sig;
-        var ok = conferirAssinatura(EST.res, assinaturaAgora());
-        if (!ok.ok) { limpar(true); avisarMudou(ok.mudou ? null : ok.motivo); }
-      }
-    }, 800);
-  }
-
-  function redesenhar() { return EST.modo ? ativar(EST.modo, { manter: true }) : null; }
-
-  function ativar(modo, opc) {
-    var v = validar();
-    if (!v.ok) {
-      tirarGrupo(); pararVigia(); EST.modo = modo;
-      pintarPainel("Simulação do cálculo", '<p style="margin:6px 0"><button type="button" class="btn primary sm" data-cv-calcular>Calcular estrutura agora</button></p>', esc(v.motivo));
-      status("Simulação: " + v.motivo);
-      return { ok: false, motivo: v.motivo };
-    }
-    var c = cena3d(); if (!c || !c.THREE || !c.scene) { status("O editor 3D não está aberto."); return { ok: false, motivo: "O editor 3D não está aberto." }; }
-    var res = v.res, T = c.THREE, r = null, g = null, titulo = "", corpo = "", msg = "";
-    EST.res = res; EST.modo = modo;
-    if (modo === "deformada") {
-      var cid = EST.comb.def || combPadraoDeformada(res), d = deformada(res, cid, { fator: EST.escala.def });
-      if (!d.ok) { pintarPainel("Deformada", "", esc(d.motivo)); return d; }
-      EST.comb.def = cid; g = grupoDeformada(T, d); r = d; titulo = "Deformada";
-      corpo = selectComb(res, cid) + campoEscala(+d.fator.toPrecision(4), "Escala ×") +
-        '<div style="margin-top:4px">' + selo(COR.pos, "azul = pouco deslocamento") + selo("#e6b800", "amarelo = médio") + selo(COR.vermelho, "vermelho = o máximo") + selo(COR.fantasma, "cinza = posição original") + "</div>" + aviso(res);
-      var f0 = d.flechas[0], rf = f0 && Math.abs(f0.flecha) > 1e-9 ? rotuloFlecha(f0) : null;
-      msg = "Combinação: <b>" + esc(rotuloComb(res, cid)) + "</b>. Deslocamentos ampliados <b>" + br(d.fator, d.fator < 10 ? 1 : 0) + " vezes</b> (automático: " + br(d.fatorAuto, d.fatorAuto < 10 ? 1 : 0) + "×; o maior deslocamento aparece com ~5 % do maior vão). Máximo real: <b>" + br(d.umax * 1000, 2) + " mm</b>." +
-        (rf ? "<br>" + esc(rf.linha1) + ".<br><b>" + esc(rf.linha2) + "</b><br><i>" + esc(rf.linha3) + "</i>" : "");
-    } else if (modo === "diagramas") {
-      var cidD = EST.comb.diag || combPadraoDiagrama(res, EST.esf), dd = diagramas(res, cidD, EST.esf, { escala: EST.escala.diag });
-      if (!dd.ok) { pintarPainel("Diagramas", "", esc(dd.motivo)); return dd; }
-      EST.comb.diag = cidD; g = grupoDiagramas(T, dd); r = dd; titulo = "Diagramas — " + dd.nome;
-      corpo = selectComb(res, cidD) + '<label style="display:block;margin:4px 0">Esforço <select data-cv-esf style="width:100%">' + ["N", "V", "M"].map(function (k) { return '<option value="' + k + '"' + (k === EST.esf ? " selected" : "") + ">" + esc(NOME_ESF[k]) + "</option>"; }).join("") + "</select></label>" +
-        campoEscala(+dd.mult.toPrecision(3), "Escala (× o automático)") + '<div style="margin-top:4px">' + selo(COR.pos, "positivo") + selo(COR.neg, "negativo") + "</div>" + aviso(res);
-      msg = "Combinação: <b>" + esc(rotuloComb(res, cidD)) + "</b>. Máximo: <b>" + br(dd.maxAbs, 2) + " " + dd.unidade + "</b> (" + esc((dd.maxGlobal && dd.maxGlobal.marca) || "") + "). " + (EST.esf === "M" ? "O momento é desenhado do lado tracionado. " : "") + "Plano principal de cada barra." +
-        (dd.biaxiais.length ? " <b>" + dd.biaxiais.length + " barra(s) com flexão nos dois planos</b> (o outro plano passa de 30 % do principal e NÃO está desenhado): " + esc(dd.biaxiais.slice(0, 6).map(function (b) { return (b.marca || b.id) + " " + Math.round(b.ratio * 100) + " %"; }).join(", ")) + (dd.biaxiais.length > 6 ? "…" : "") + "." : "");
-    } else if (modo === "utilizacao") {
-      var u = utilizacao(res);
-      if (!u.ok) { pintarPainel("Utilização", "", esc(u.motivo)); return u; }
-      g = grupoUtilizacao(T, u); r = u; titulo = "Utilização das peças";
-      corpo = '<div style="margin-top:4px">' + selo(COR.verde, "verde: menos de 0,7 (" + u.contagem.verde + ")") + selo(COR.amarelo, "amarelo: de 0,7 a 1 (" + u.contagem.amarelo + ")") + selo(COR.vermelho, "vermelho: acima de 1 ou reprovada/incompleta (" + u.contagem.vermelho + ")") +
-        selo(COR.cinza, "cinza: sem cálculo no motor (" + u.contagem.cinza + ")") + "</div>";
-      msg = "Aproveitamento = o do motor de cada peça (o maior dos estados-limite verificados). A reprovação usa o mesmo critério do memorial: viga com a ancoragem não conferida (incompleta) fica vermelha.";
-    } else if (modo === "flecha") {
-      var f = flecha(res);
-      if (!f.ok) { pintarPainel("Flecha das lajes", "", esc(f.motivo)); return f; }
-      g = grupoFlecha(T, f); r = f; titulo = "Flecha das lajes";
-      corpo = '<div style="margin-top:4px">' + selo(COR.verde, "verde: flecha < 0,7 do limite (" + f.contagem.verde + ")") + selo(COR.amarelo, "amarelo: 0,7 a 1 do limite (" + f.contagem.amarelo + ")") + selo(COR.vermelho, "vermelho: acima do limite (" + f.contagem.vermelho + ")") + selo(COR.cinza, "cinza: sem cálculo (" + f.contagem.cinza + ")") + "</div>" +
-        '<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px"><tr><th align="left">Laje</th><th align="right">Total</th><th align="right">ℓ/flecha</th><th align="right">Limite</th></tr>' +
-        f.itens.map(function (i) { return "<tr><td>" + esc(i.marca) + "</td>" + (i.semCalculo ? '<td colspan="3">sem cálculo</td>' : '<td align="right">' + br(i.flechaTotalMm, 1) + " mm</td>" + (i.balanco ? '<td align="right">—</td><td align="right">' + br(i.limiteMm, 1) + " mm</td>" : '<td align="right">ℓ/' + Math.round(i.ellSobreFlecha) + '</td><td align="right">ℓ/' + Math.round(i.ellSobreLimite) + "</td>")) + "</tr>"; }).join("") + "</table>";
-      msg = "Flecha total (imediata + diferida, NBR 6118 17.3.2) do conclaje; o motor não tem modelo de placa, então a laje inteira leva a cor pela razão flecha ÷ limite, com o valor rotulado (as " + MAX_ROTULOS_LAJE + " piores, se houver mais)." + (f.itens.some(function (i) { return i.balanco; }) ? " Laje em balanço: só flecha × limite em mm (o limite vale para 2·Lc)." : "");
-    } else return { ok: false, motivo: "Modo desconhecido: " + modo };
-    tirarGrupo();
-    g.userData.concVisual = true; c.scene.add(g); EST.grupo = g; EST.cena = c.scene; EST.ultimo = r;
-    pintarPainel(titulo, corpo, msg); vigiar();
-    status("Simulação: " + titulo + " no 3D (Limpar volta à cena normal).");
-    return { ok: true, modo: modo, dados: r };
-  }
-
-  function limpar(silencioso) {
-    pararVigia(); tirarGrupo(); removerPainel(); EST.modo = null; EST.ultimo = null; EST.cena = null;
-    if (!silencioso) status("Simulação limpa: a cena voltou ao normal.");
-    return true;
-  }
-  function estado() { return { modo: EST.modo, ativo: !!EST.grupo, filhos: EST.grupo ? EST.grupo.children.length : 0, comb: EST.comb, esf: EST.esf, escala: EST.escala }; }
-  function definir(o) {
-    o = o || {};
-    if (o.comb != null) EST.comb[EST.modo === "deformada" ? "def" : "diag"] = o.comb;
-    if (o.esforco) { EST.esf = o.esforco; EST.comb.diag = o.comb || null; }
-    if (o.escala !== undefined) EST.escala[EST.modo === "deformada" ? "def" : "diag"] = o.escala;
-    return EST.modo ? redesenhar() : null;
-  }
-
-  /* os botões na fita da Estrutura (junto da Vista de Estrutura): chamado por ConcUI.registrar */
-  function registrar(reg) {
-    var R = global.BimRibbon; if (!R || !reg) return false;
-    R.acrescentar("estrutura", "Estrutura", "Simulação do cálculo", [
-      { id: "conc-sim-def", rotulo: "Deformada", icone: "ciclo", grande: true, dica: "Mostra no 3D a estrutura deformada (vigas e pilares), ampliada por um fator que você ajusta (automático: o maior deslocamento aparece com ~5 % do maior vão), na combinação que escolher (parte da ELS quase permanente; também ELS frequente e cada ELU). A posição original fica em cinza. A flecha rotulada é a elástica imediata, seção bruta, 1ª ordem — NÃO é a de verificação; ao lado vai a do memorial. " + AVISO_ORDEM + ". Precisa do Calcular." },
-      { id: "conc-sim-diag", rotulo: "Diagramas", icone: "regua", grande: true, dica: "Diagramas de esforço normal, cortante e momento fletor sobre cada barra no 3D, com a cor pelo sinal e os valores máximos rotulados; você escolhe o esforço e a combinação. O momento é desenhado do lado tracionado; o pilar com flexão nos dois planos é avisado. " + AVISO_ORDEM + ". Precisa do Calcular." },
-      { id: "conc-sim-util", rotulo: "Utilização", icone: "camadas", grande: true, dica: "Mapa de cores do aproveitamento de cada peça: verde abaixo de 0,7, amarelo de 0,7 a 1, vermelho acima de 1 ou reprovada/incompleta (o mesmo critério do memorial), com legenda. Precisa do Calcular." },
-      { id: "conc-sim-laje", rotulo: "Flecha das\nlajes", icone: "grade", grande: true, dica: "Cada laje na cor da razão flecha ÷ limite (flecha total, imediata + diferida, calculada no conclaje), com o valor e a razão ℓ/flecha rotulados (laje em balanço: flecha × limite em mm). O motor não tem modelo de placa: não há campo de deslocamento, só a flecha máxima por laje. Precisa do Calcular." },
-      { id: "conc-sim-limpar", rotulo: "Limpar\nsimulação", icone: "lixeira", grande: true, dica: "Tira da cena tudo o que a simulação desenhou e volta à vista normal." }
-    ]);
-    reg["conc-sim-def"] = function () { ativar("deformada"); return true; };
-    reg["conc-sim-diag"] = function () { ativar("diagramas"); return true; };
-    reg["conc-sim-util"] = function () { ativar("utilizacao"); return true; };
-    reg["conc-sim-laje"] = function () { ativar("flecha"); return true; };
-    reg["conc-sim-limpar"] = function () { limpar(); return true; };
-    return true;
-  }
-
-  var ConcVisual = {
-    COR: COR, LIM: LIM, NOME_ESF: NOME_ESF, UNID_ESF: UNID_ESF,
-    preparar: preparar, combinacoes: combinacoes, combPadraoDeformada: combPadraoDeformada, combPadraoDiagrama: combPadraoDiagrama,
-    hermite: hermite, particularUniforme: particularUniforme, curvaLocal: curvaLocal, curvaBarra: curvaBarra, arredondar125: arredondar125,
-    deformada: deformada, diagramas: diagramas, utilizacao: utilizacao, flecha: flecha, classeDe: classeDe, rotuloFlecha: rotuloFlecha, avisoOrdem: avisoOrdem, gammaZMax: gammaZMax, AVISO_ORDEM: AVISO_ORDEM,
-    conferirAssinatura: conferirAssinatura, construir: construir, cadeiaDe: cadeiaDe, LIM_BIAXIAL: LIM_BIAXIAL,
-    ativar: ativar, limpar: limpar, estado: estado, definir: definir, registrar: registrar
-  };
-  global.ConcVisual = ConcVisual;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcVisual;
+/*RA:745bb4694c64d87781fee304f29c0714:17fa5db8e043e2e8292bc91f60d9a7eb*/
+(function (a) {
+"use strict";
+function b(Sa, Ta) { if (a[Sa]) return a[Sa]; if (typeof require === "function") { try { return require(Ta); } catch (Ua) { } } return null; }
+function c(Sa) { return Array.isArray(Sa) ? Sa : []; }
+function d(Sa, Ta) { var Ua = Number(Sa); return Sa != null && Sa !== "" && isFinite(Ua) ? Ua : Ta; }
+function e(Sa, Ta) { if (Sa == null || !isFinite(Sa)) return "-"; return (Math.round(Sa * Math.pow(10, Ta)) / Math.pow(10, Ta)).toFixed(Ta).replace(".", ","); }
+function f(Sa) { return String(Sa == null ? "" : Sa).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+var g = { verde: "#2e9e4f", amarelo: "#e6b800", vermelho: "#d23c3c", cinza: "#8a8f98", pos: "#1f5fa8", neg: "#d23c3c", fantasma: "#9aa3ad" };
+var h = { verde: 0.7, amarelo: 1 };
+var i = 0.05;
+var j = 0.12;
+var k = 0.3;
+var l = { N: "Esforço normal N", V: "Cortante V", M: "Momento fletor M" };
+var m = { N: "kN", V: "kN", M: "kN·m" };
+function n(Sa, Ta) { return Sa[0] * Ta[0] + Sa[1] * Ta[1] + Sa[2] * Ta[2]; }
+function o(Sa, Ta) { return [Sa[0] - Ta[0], Sa[1] - Ta[1], Sa[2] - Ta[2]]; }
+function p(Sa, Ta) { return [Sa[0] + Ta[0], Sa[1] + Ta[1], Sa[2] + Ta[2]]; }
+function q(Sa, Ta) { return [Sa[0] * Ta, Sa[1] * Ta, Sa[2] * Ta]; }
+function r(Sa) { return Math.sqrt(n(Sa, Sa)); }
+function s(Sa, Ta) { return [Sa[1] * Ta[2] - Sa[2] * Ta[1], Sa[2] * Ta[0] - Sa[0] * Ta[2], Sa[0] * Ta[1] - Sa[1] * Ta[0]]; }
+function t(Sa) { var Ta = r(Sa); return Ta > 0 ? q(Sa, 1 / Ta) : Sa; }
+function u(Sa, Ta) { return [n(Sa[0], Ta), n(Sa[1], Ta), n(Sa[2], Ta)]; }
+function v(Sa, Ta) { return [Sa[0][0] * Ta[0] + Sa[1][0] * Ta[1] + Sa[2][0] * Ta[2], Sa[0][1] * Ta[0] + Sa[1][1] * Ta[1] + Sa[2][1] * Ta[2], Sa[0][2] * Ta[0] + Sa[1][2] * Ta[1] + Sa[2][2] * Ta[2]]; }
+function w(Sa) {
+var Ta = Sa && Sa.motor && Sa.motor.an;
+if (!Ta || Ta.ok === false || !Ta.modelo || !Ta.resultados) return null;
+var Ua = Ta.modelo, Va = {}, Wa = [], Xa = 0;
+c(Ua.nos).forEach(function (Za) { Va[Za.id] = [Za.x, Za.y, Za.z]; });
+c(Ua.barras).forEach(function (Za) {
+var _a = Va[Za.ni], $a = Va[Za.nj]; if (!_a || !$a) return;
+var ab = o($a, _a), bb = r(ab); if (!(bb > 1e-9)) return;
+var cb = q(ab, 1 / bb), db = Za.vy ? Za.vy.slice() : null;
+if (!db || r(s(cb, t(db))) < 1e-3) db = Math.abs(cb[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+var eb = t(o(db, q(cb, n(db, cb)))), fb = s(cb, eb), gb = Za.pecaDim || {}, hb = String(Za.peca || Za.id);
+var ib = (Ua.pecas && Ua.pecas.vigas && Ua.pecas.vigas[hb]) || (Ua.pecas && Ua.pecas.pilares && Ua.pecas.pilares[hb]) || {};
+Wa.push({ id: String(Za.id), peca: hb, tipo: Za.tipo, marca: gb.marca || ib.marca || "", ni: Za.ni, nj: Za.nj, P: _a, Q: $a, L: bb, lam: [cb, eb, fb], b: d(gb.b, 0.15), h: d(gb.h, 0.3), bar: Za });
+});
+var Ya = Ua.pecas && Ua.pecas.vigas ? Ua.pecas.vigas : {};
+Object.keys(Ya).forEach(function (Za) { Xa = Math.max(Xa, d(Ya[Za].L, 0)); });
+if (!(Xa > 0)) Wa.forEach(function (Za) { Xa = Math.max(Xa, Za.L); });
+return { an: Ta, m: Ua, nos: Va, barras: Wa, maiorVao: Xa };
+}
+var x = { "ELU": "ELU", "ELS-QP": "ELS quase permanente", "ELS-F": "ELS frequente" };
+function y(Sa) {
+var Ta = w(Sa); if (!Ta) return [];
+return c(Ta.an.combinacoes).filter(function (Ua) { return Ta.an.resultados[Ua.id]; }).map(function (Ua) {
+return { id: Ua.id, tipo: Ua.tipo, nome: Ua.nome, rotulo: (x[Ua.tipo] || Ua.tipo) + " — " + Ua.id + (Ua.nome ? " (" + Ua.nome + ")" : "") };
+});
+}
+function z(Sa) {
+var Ta = y(Sa), Ua = Ta.filter(function (Wa) { return Wa.tipo === "ELS-F"; })[0], Va = Ta.filter(function (Wa) { return Wa.tipo === "ELS-QP"; })[0];
+return (Va || Ua || Ta[0] || {}).id || null;
+}
+function A(Sa, Ta) {
+var Ua = y(Sa).filter(function (Xa) { return Xa.tipo === "ELU"; }), Va = null, Wa = -1;
+Ua.forEach(function (Xa) { var Ya = R(Sa, Xa.id, Ta || "M", { semRotulos: true }); if (Ya.ok && Ya.maxAbs > Wa + 1e-12) { Wa = Ya.maxAbs; Va = Xa.id; } });
+return Va || (Ua[0] && Ua[0].id) || (y(Sa)[0] || {}).id || null;
+}
+function B(Sa, Ta, Ua, Va, Wa, Xa) {
+var Ya = Xa / Sa, Za = Ya * Ya, _a = Za * Ya;
+var $a = 1 - 3 * Za + 2 * _a, ab = Sa * (Ya - 2 * Za + _a), bb = 3 * Za - 2 * _a, cb = Sa * (-Za + _a);
+return [Ta[0] * (1 - Ya) + Va[0] * Ya, $a * Ta[1] + ab * Ua[2] + bb * Va[1] + cb * Wa[2], $a * Ta[2] - ab * Ua[1] + bb * Va[2] - cb * Wa[1]];
+}
+function C(Sa, Ta, Ua, Va, Wa, Xa) {
+var Ya = Xa * Xa * (Sa - Xa) * (Sa - Xa) / 24;
+return [0, Ua > 0 ? Va * Ya / Ua : 0, Ta > 0 ? Wa * Ya / Ta : 0];
+}
+function D(Sa, Ta, Ua, Va, Wa) {
+var Xa = Ta && Ta[Sa.ni], Ya = Ta && Ta[Sa.nj]; if (!Xa || !Ya) return null;
+var Za = Sa.lam, _a = Sa.L, $a = u(Za, Xa.slice(0, 3)), ab = u(Za, Ya.slice(0, 3)), bb = u(Za, Xa.slice(3, 6)), cb = u(Za, Ya.slice(3, 6));
+Ua = c(Ua).slice().sort(function (rb, sb) { return rb.x - sb.x; });
+if (Sa.bar && Sa.bar.libera && Ua.length >= 3) return Ua.map(function (rb) { return { x: rb.x, ul: rb.ul.slice() }; });
+var db = [], eb = [];
+if (Ua.length >= 3) Ua.forEach(function (rb) {
+if (db.length && rb.x - db[db.length - 1] < 1e-9) return;
+var sb = B(_a, $a, bb, ab, cb, rb.x); db.push(rb.x); eb.push([rb.ul[0] - sb[0], rb.ul[1] - sb[1], rb.ul[2] - sb[2]]);
+});
+var fb = db.map(function (rb, sb) {
+if (sb === 0 || sb === db.length - 1) return [0, 0, 0];
+var tb = db[sb + 1] - db[sb - 1]; return [0, 1, 2].map(function (ub) { return (eb[sb + 1][ub] - eb[sb - 1][ub]) / tb; });
+});
+function gb(rb) {
+if (!db.length) return [0, 0, 0];
+var sb = 0; while (sb < db.length - 2 && rb > db[sb + 1]) sb++;
+var tb = db[sb + 1] - db[sb], ub = tb > 0 ? (rb - db[sb]) / tb : 0, vb = ub * ub, wb = vb * ub, xb = [0, 0, 0];
+for (var yb = 0; yb < 3; yb++) xb[yb] = (2 * wb - 3 * vb + 1) * eb[sb][yb] + (wb - 2 * vb + ub) * tb * fb[sb][yb] + (-2 * wb + 3 * vb) * eb[sb + 1][yb] + (wb - vb) * tb * fb[sb + 1][yb];
+return xb;
+}
+var hb = Wa && Wa.q ? Wa.q : null, ib = Sa.bar && Sa.bar.sec ? Sa.bar.sec : {}, jb = Sa.bar && Sa.bar.E ? Sa.bar.E : null, kb = [];
+for (var lb = 0; lb < Va; lb++) {
+var mb = _a * lb / (Va - 1), nb = B(_a, $a, bb, ab, cb, mb), ob = gb(mb), pb = [nb[0] + ob[0], nb[1] + ob[1], nb[2] + ob[2]];
+if (!db.length && hb && jb) { var qb = C(_a, jb * d(ib.Iy, 0), jb * d(ib.Iz, 0), hb[0], hb[1], mb); pb = [pb[0] + qb[0], pb[1] + qb[1], pb[2] + qb[2]]; }
+kb.push({ x: mb, ul: pb });
+}
+return kb;
+}
+function E(Sa, Ta, Ua, Va) {
+var Wa = D(Sa, Ta, Ua, Va); if (!Wa) return null;
+return Wa.map(function (Xa) { return { x: Xa.x, p0: p(Sa.P, q(Sa.lam[0], Xa.x)), u: v(Sa.lam, Xa.ul) }; });
+}
+function F(Sa) {
+if (!(Sa > 0) || !isFinite(Sa)) return 1;
+var Ta = Math.pow(10, Math.floor(Math.log(Sa) / Math.LN10)), Ua = Sa / Ta, Va = Ua < 2 ? Math.round(Ua * 5) / 5 : Math.round(Ua);
+return Va * Ta;
+}
+function G(Sa, Ta) { var Ua = Ta && Ta.estacoes ? Ta.estacoes.length : 0; return Ua >= 3 ? Math.max(9, Math.min(41, 2 * Ua - 1)) : 17; }
+function H(Sa) {
+if (Sa.length === 1) return [{ B: Sa[0], rev: false }];
+var Ta = {}, Ua = {}, Va = [], Wa = [], Xa = false;
+Sa.forEach(function (ab) { Ta[ab.ni] = (Ta[ab.ni] || 0) + 1; Ta[ab.nj] = (Ta[ab.nj] || 0) + 1; });
+Object.keys(Ta).forEach(function (ab) { if (Ta[ab] === 1) Va.push(ab); else if (Ta[ab] > 2) Xa = true; });
+if (Xa || Va.length !== 2) return null;
+Va.sort(); var Ya = Va[0];
+for (var Za = 0; Za < Sa.length; Za++) {
+var _a = Sa.filter(function (ab) { return !Ua[ab.id] && (String(ab.ni) === String(Ya) || String(ab.nj) === String(Ya)); })[0]; if (!_a) return null;
+Ua[_a.id] = 1; var $a = String(_a.nj) === String(Ya); Wa.push({ B: _a, rev: $a }); Ya = $a ? _a.ni : _a.nj;
+}
+return Wa;
+}
+function I(Sa, Ta) {
+var Ua = Sa && Sa.motor && Sa.motor.dv, Va = null;
+c(Ua && Ua.vigas).forEach(function (Za) { if (String(Za.id) === String(Ta) || c(Za.tramos).some(function (_a) { return String(_a.id) === String(Ta); })) Va = Za; });
+if (!Va) return null;
+var Wa = null;
+c(Va.tramos).forEach(function (Za) { var _a = Za.els && Za.els.flecha; if (_a && _a.ok !== false && _a.at > 0 && (!Wa || _a.at > Wa.f.at)) Wa = { t: Za, f: _a }; });
+if (!Wa) return null;
+var Xa = d(Wa.t.entrada && Wa.t.entrada.L, 0), Ya = Wa.f;
+return { totalMm: Ya.at * 10, limiteMm: Ya.limite * 10, tipoLimite: Ya.tipoLimite || "", vaoCm: Xa, ellSobreFlecha: Xa > 0 ? Xa / Ya.at : null, ellSobreLimite: Xa > 0 ? Xa / Ya.limite : null, razao: Ya.razao };
+}
+function J(Sa, Ta, Ua) {
+var Va = {}, Wa = [], Xa = [];
+Sa.barras.forEach(function (Ya) { if ((Ya.tipo === "viga" || Ya.tipo === "rigido") && Ta[Ya.id]) { if (!Va[Ya.peca]) { Va[Ya.peca] = []; Wa.push(Ya.peca); } Va[Ya.peca].push(Ya); } });
+Wa.forEach(function (Ya) {
+var Za = Va[Ya]; if (!Za.some(function (ab) { return ab.tipo === "viga"; })) return;
+var _a = H(Za), $a;
+if (_a) $a = [_a]; else $a = Za.filter(function (ab) { return ab.tipo === "viga"; }).map(function (ab) { return [{ B: ab, rev: false }]; });
+$a.forEach(function (ab) {
+var bb = [];
+ab.forEach(function (kb) { var lb = Ta[kb.B.id].slice(); if (kb.rev) lb.reverse(); lb.forEach(function (mb, nb) { if (bb.length && nb === 0) return; bb.push(mb); }); });
+if (bb.length < 2) return;
+var cb = [0]; for (var db = 1; db < bb.length; db++) cb.push(cb[db - 1] + r(o(bb[db].p0, bb[db - 1].p0)));
+var eb = r(o(bb[bb.length - 1].p0, bb[0].p0)), fb = bb[0].u[1], gb = bb[bb.length - 1].u[1], hb = 0, ib = 0;
+bb.forEach(function (kb, lb) { var mb = cb[cb.length - 1] > 0 ? cb[lb] / cb[cb.length - 1] : 0, nb = kb.u[1] - (fb + (gb - fb) * mb); if (Math.abs(nb) > Math.abs(hb)) { hb = nb; ib = lb; } });
+var jb = ab.filter(function (kb) { return kb.B.tipo === "viga"; })[0].B;
+Xa.push({ peca: Ya, barra: jb.id, marca: jb.marca, flecha: hb, razao: Math.abs(hb) > 1e-12 ? eb / Math.abs(hb) : Infinity, L: eb, p0: bb[ib].p0, nBarras: ab.length, verif: I(Ua, Ya) });
+});
+});
+Xa.sort(function (Ya, Za) { return Math.abs(Za.flecha) - Math.abs(Ya.flecha); });
+return Xa;
+}
+function K(Sa) {
+var Ta = (Sa.marca || "viga") + " · flecha elástica imediata, seção bruta, 1ª ordem: " + e(Math.abs(Sa.flecha) * 1000, 2) + " mm" + (isFinite(Sa.razao) ? " = ℓ/" + Math.round(Sa.razao) : ""),
+Ua = Sa.verif, Va = Ua ? "verificação (memorial): " + e(Ua.totalMm, 2) + " mm" + (Ua.ellSobreFlecha ? " = ℓ/" + Math.round(Ua.ellSobreFlecha) : "") + " · limite " + (Ua.ellSobreLimite ? "ℓ/" + Math.round(Ua.ellSobreLimite) + " " : "") + "(" + e(Ua.limiteMm, 1) + " mm)" : "verificação (memorial): sem o valor desta viga",
+Wa = "não é a flecha de verificação — ver memorial";
+return { linha1: Ta, linha2: Va, linha3: Wa, texto: Ta + "\n" + Va + "\n" + Wa };
+}
+function L(Sa) {
+var Ta = 0; c(Sa && Sa.gammaZ).concat(c(Sa && Sa.motor && Sa.motor.an && Sa.motor.an.gammaZ)).forEach(function (Ua) { if (Ua && isFinite(Ua.gammaZ) && Ua.gammaZ > Ta) Ta = Ua.gammaZ; });
+return Ta || null;
+}
+var M = "Esforços de 1ª ordem, rigidez bruta; pilares dimensionados com γz e 2ª ordem local (ver memorial)";
+function N(Sa) {
+var Ta = L(Sa);
+return M + (Ta && Ta > 1.1 ? ". γz = " + e(Ta, 3) + " (> 1,1: estrutura de nós móveis; os esforços do desenho NÃO levam o 0,95·γz)" : "") + ".";
+}
+function O(Sa, Ta, Ua) {
+Ua = Ua || {};
+var Va = w(Sa); if (!Va) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
+var Wa = Va.an.resultados[Ta]; if (!Wa) return { ok: false, motivo: "Combinação " + Ta + " sem resultado." };
+var Xa = [], Ya = 0, Za = null, _a = {};
+Va.barras.forEach(function (cb) {
+var db = Wa.esforcos && Wa.esforcos[cb.id], eb = E(cb, Wa.deslocamentos, db && db.estacoes, G(cb, db));
+if (!eb) return;
+var fb = eb.map(function (gb) { return r(gb.u); });
+fb.forEach(function (gb, hb) { if (gb > Ya) { Ya = gb; Za = { barra: cb.id, tipo: cb.tipo, marca: cb.marca, p0: eb[hb].p0, u: eb[hb].u }; } });
+_a[cb.id] = eb;
+Xa.push({ id: cb.id, tipo: cb.tipo, marca: cb.marca, pontos: eb, mod: fb });
+});
+var $a = Ya > 0 ? F(i * Va.maiorVao / Ya) : 1, ab = d(Ua.fator, 0) > 0 ? +Ua.fator : $a;
+Xa.forEach(function (cb) {
+cb.orig = cb.pontos.map(function (db) { return db.p0; });
+cb.def = cb.pontos.map(function (db) { return p(db.p0, q(db.u, ab)); });
+});
+var bb = J(Va, _a, Sa);
+return { ok: true, comb: Ta, nomeComb: (c(Va.an.combinacoes).filter(function (cb) { return cb.id === Ta; })[0] || {}).nome || "", fator: ab, fatorAuto: $a, umax: Ya, onde: Za, maiorVao: Va.maiorVao, barras: Xa,
+flechas: bb, razaoAlvo: Ya > 0 ? Ya * ab / Va.maiorVao : 0 };
+}
+function P(Sa) {
+var Ta = 0, Ua = 0; c(Sa).forEach(function (Va) { Ta = Math.max(Ta, Math.abs(Va.Mz)); Ua = Math.max(Ua, Math.abs(Va.My)); });
+return Ua > Ta * (1 + 1e-9) ? "z" : "y";
+}
+function Q(Sa, Ta, Ua) {
+if (Ta === "N") return Sa.N;
+if (Ta === "V") return Ua === "z" ? Sa.Vz : Sa.Vy;
+return Ua === "z" ? Sa.My : Sa.Mz;
+}
+function R(Sa, Ta, Ua, Va) {
+Va = Va || {}; Ua = Ua === "N" || Ua === "V" ? Ua : "M";
+var Wa = w(Sa); if (!Wa) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
+var Xa = Wa.an.resultados[Ta]; if (!Xa) return { ok: false, motivo: "Combinação " + Ta + " sem resultado." };
+var Ya = [], Za = 0, _a = null;
+Wa.barras.forEach(function (eb) {
+var fb = Xa.esforcos && Xa.esforcos[eb.id], gb = fb ? c(fb.estacoes) : []; if (gb.length < 2) return;
+var hb = Ua === "N" ? "y" : P(gb), ib = hb === "z" ? eb.lam[2] : eb.lam[1];
+var jb = 0, kb = 0; gb.forEach(function (vb) { jb = Math.max(jb, Math.abs(vb.Mz)); kb = Math.max(kb, Math.abs(vb.My)); });
+var lb = hb === "z" ? kb : jb, mb = hb === "z" ? jb : kb, nb = Ua !== "N" && lb > 1e-9 && mb > k * lb ? { ratio: mb / lb, valorSec: mb, planoSec: hb === "z" ? "y" : "z" } : null;
+var ob = Ua === "M" ? (hb === "z" ? 1 : -1) : 1, pb = gb.map(function (vb) { return Q(vb, Ua, hb); });
+var qb = -Infinity, rb = Infinity, sb = 0, tb = 0;
+pb.forEach(function (vb, wb) { if (vb > qb) { qb = vb; sb = wb; } if (vb < rb) { rb = vb; tb = wb; } });
+var ub = Math.max(Math.abs(qb), Math.abs(rb)); if (ub > Za) { Za = ub; _a = { barra: eb.id, marca: eb.marca, v: Math.abs(qb) >= Math.abs(rb) ? qb : rb }; }
+Ya.push({ id: eb.id, tipo: eb.tipo, marca: eb.marca, plano: hb, eixo: ib, sinal: ob, est: gb, val: pb, max: qb, min: rb, kmax: sb, kmin: tb, biaxial: nb, B: eb });
+});
+if (!Ya.length) return { ok: false, motivo: "Nenhuma barra com esforços nesta combinação." };
+var $a = Za > 0 ? j * Wa.maiorVao / Za : 1, ab = d(Va.escala, 0) > 0 ? +Va.escala : 1, bb = $a * ab;
+Ya.forEach(function (eb) {
+eb.pts0 = eb.est.map(function (fb) { return p(eb.B.P, q(eb.B.lam[0], fb.x)); });
+eb.pts = eb.est.map(function (fb, gb) { return p(eb.pts0[gb], q(eb.eixo, eb.sinal * eb.val[gb] * bb)); });
+delete eb.B;
+});
+var cb = [];
+if (!Va.semRotulos) {
+var db = [];
+Ya.forEach(function (eb) {
+var fb = eb.biaxial ? (Math.abs(eb.max) >= Math.abs(eb.min) ? 0 : 1) : -1;
+[[eb.max, eb.kmax], [eb.min, eb.kmin]].forEach(function (gb, hb) {
+if (hb === 1 && Math.abs(gb[0] - eb.max) < 1e-12) return;
+var ib = _a && eb.id === _a.barra && Math.abs(Math.abs(gb[0]) - Za) < 1e-12;
+if ((Math.abs(gb[0]) >= 0.35 * Za || fb === hb) && Math.abs(gb[0]) > 1e-9) db.push({ v: gb[0], pos: eb.pts[gb[1]], barra: eb.id, marca: eb.marca, biax: fb === hb ? eb.biaxial : null, chave: Math.abs(gb[0]) + (ib ? 1e12 : 0) + (fb === hb ? 1e6 : 0) });
+});
+});
+db.sort(function (eb, fb) { return fb.chave - eb.chave; });
+db.slice(0, 14).forEach(function (eb) {
+var fb = eb.biax ? " · flexão nos 2 planos (plano " + eb.biax.planoSec + ": " + e(eb.biax.valorSec, 1) + " kN·m = " + Math.round(eb.biax.ratio * 100) + " % do principal, não desenhado)" : "";
+cb.push({ pos: eb.pos, valor: eb.v, texto: e(eb.v, Math.abs(eb.v) < 10 ? 2 : 1) + " " + m[Ua] + fb, cor: eb.v >= 0 ? g.pos : g.neg, barra: eb.barra, marca: eb.marca, biaxial: !!eb.biax });
+});
+}
+return { ok: true, comb: Ta, esforco: Ua, nome: l[Ua], unidade: m[Ua], escala: bb, escalaAuto: $a, mult: ab, maxAbs: Za, maxGlobal: _a, maiorVao: Wa.maiorVao, barras: Ya, rotulos: cb,
+biaxiais: Ya.filter(function (eb) { return eb.biaxial; }).map(function (eb) { return { id: eb.id, marca: eb.marca, plano: eb.plano, ratio: eb.biaxial.ratio, valorSec: eb.biaxial.valorSec }; }) };
+}
+function S(Sa, Ta) {
+if (Ta) return "vermelho";
+if (Sa == null || !isFinite(Sa)) return "cinza";
+if (Sa < h.verde) return "verde";
+if (Sa <= h.amarelo) return "amarelo";
+return "vermelho";
+}
+function T() { var Sa = b("ConcMemorial", "./concmemorial.js"); return Sa && Sa.reprovada ? Sa.reprovada : null; }
+function U(Sa) {
+var Ta = w(Sa); if (!Ta) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
+var Ua = T(); if (!Ua) return { ok: false, motivo: "O predicado de reprovação do memorial (ConcMemorial) não carregou." };
+var Va = Sa.motor, Wa = {}, Xa = {}, Ya = {}, Za = [], _a = {}, $a = {};
+c(Sa.pecas).forEach(function (bb) { $a[bb.tipo + "|" + bb.id] = bb.estado; });
+c(Va.dv && Va.dv.vigas).forEach(function (bb) { Wa[String(bb.id)] = bb; c(bb.tramos).forEach(function (cb) { Wa[String(cb.id)] = bb; }); });
+c(Va.dp && Va.dp.pilares).forEach(function (bb) { Xa[String(bb.id)] = bb; });
+c(Va.lajes).forEach(function (bb) { if (bb && bb.res) Ya[String(bb.res.id)] = bb; });
+Ta.barras.forEach(function (bb) {
+var cb = bb.tipo === "viga" ? Wa[bb.peca] || Wa[bb.id] : (bb.tipo === "pilar" ? Xa[bb.peca] || Xa[bb.id] : null);
+var db = bb.tipo + "|" + bb.peca, eb = _a[db];
+if (!eb) {
+var fb = cb && cb.aproveitamento != null ? cb.aproveitamento : null, gb = cb ? Ua(cb, bb.tipo) : true;
+eb = { id: bb.peca, tipo: bb.tipo, marca: (cb && cb.marca) || bb.marca, aproveitamento: fb, reprovada: gb, semCalculo: !cb, estadoCalculo: $a[bb.tipo + "|" + bb.peca] || null, barras: [], secao: Math.round(bb.b * 100) + "×" + Math.round(bb.h * 100) + " cm" };
+eb.classe = cb ? S(fb, gb) : "cinza"; eb.cor = g[eb.classe];
+_a[db] = eb; Za.push(eb);
+}
+eb.barras.push({ id: bb.id, P: bb.P, Q: bb.Q, L: bb.L, lam: bb.lam, b: bb.b, h: bb.h });
+});
+c(Ta.m.lajes).forEach(function (bb) {
+var cb = Ya[String(bb.id)], db = cb && cb.res, eb = !db;
+var fb = eb ? Ua(null, "laje-sem-calculo") : Ua(db, "laje"), gb = db && db.aproveitamento != null ? db.aproveitamento : null;
+var hb = { id: String(bb.id), tipo: "laje", marca: bb.marca || (db && db.marca) || "", aproveitamento: gb, reprovada: fb, semCalculo: eb, estadoCalculo: $a["laje|" + bb.id] || null, poli: c(bb.poli), topo: d(bb.topo, 0), h: d(bb.h, 0.1) };
+hb.classe = eb ? "cinza" : S(gb, fb); hb.cor = g[hb.classe]; Za.push(hb);
+});
+var ab = { verde: 0, amarelo: 0, vermelho: 0, cinza: 0 };
+Za.forEach(function (bb) { ab[bb.classe]++; });
+return { ok: true, itens: Za, contagem: ab };
+}
+function V(Sa) { var Ta = 0, Ua = 0; Sa.forEach(function (Va) { Ta += Va.x; Ua += Va.z; }); return { x: Ta / Math.max(1, Sa.length), z: Ua / Math.max(1, Sa.length) }; }
+var W = 20;
+function X(Sa) {
+var Ta = w(Sa); if (!Ta) return { ok: false, motivo: "Sem o resultado da análise (rode o Calcular estrutura)." };
+var Ua = {}, Va = [];
+c(Sa.motor.lajes).forEach(function (Ya) { if (Ya && Ya.res) Ua[String(Ya.res.id)] = Ya.res; });
+c(Ta.m.lajes).forEach(function (Ya) {
+var Za = Ua[String(Ya.id)], _a = Za && Za.flecha, $a = V(c(Ya.poli)), ab = { id: String(Ya.id), marca: Ya.marca || "", poli: c(Ya.poli), topo: d(Ya.topo, 0), centro: { x: $a.x, y: d(Ya.topo, 0), z: $a.z } };
+if (!_a || _a.ok === false || !(_a.at > 0)) { ab.semCalculo = true; ab.classe = "cinza"; ab.cor = g.cinza; ab.motivo = Za ? "o conclaje não fechou a flecha desta laje" : "laje sem cálculo no motor (treliçada, não retangular…)"; Va.push(ab); return; }
+var bb = d(Za.entrada && Za.entrada.lx, 0), cb = !!(Za.entrada && Za.entrada.balanco);
+ab.flechaTotalMm = _a.at * 10; ab.flechaImediataMm = d(_a.ai, 0) * 10; ab.limiteMm = _a.limite * 10; ab.razao = _a.razao; ab.tipoLimite = _a.tipoLimite || ""; ab.balanco = cb;
+ab.vao = bb; ab.ellSobreFlecha = !cb && bb > 0 ? bb * 100 / _a.at : null; ab.ellSobreLimite = !cb && bb > 0 ? bb * 100 / _a.limite : null;
+ab.classe = S(_a.razao, false); ab.cor = g[ab.classe];
+ab.texto = e(ab.flechaTotalMm, 1) + " mm" + (cb ? " · limite " + e(ab.limiteMm, 1) + " mm (balanço)" : (ab.ellSobreFlecha ? " · ℓ/" + Math.round(ab.ellSobreFlecha) : ""));
+Va.push(ab);
+});
+var Wa = Va.filter(function (Ya) { return !Ya.semCalculo; }).sort(function (Ya, Za) { return Za.razao - Ya.razao; }).slice(0, W);
+Va.forEach(function (Ya) { Ya.rotular = Wa.indexOf(Ya) >= 0 || Ya.semCalculo === true && Va.length <= W; });
+var Xa = { verde: 0, amarelo: 0, vermelho: 0, cinza: 0 };
+Va.forEach(function (Ya) { Xa[Ya.classe]++; });
+return { ok: true, itens: Va, contagem: Xa, rotulados: Va.filter(function (Ya) { return Ya.rotular; }).length };
+}
+function Y(Sa, Ta) {
+if (!Sa || !Sa.assinaturaModelo) return { ok: false, motivo: "O cálculo não traz a assinatura do modelo: rode o Calcular estrutura de novo antes de simular.", precisaCalcular: true };
+if (!Ta) return { ok: false, motivo: "Não consegui conferir se o modelo mudou depois do Calcular: rode o Calcular estrutura de novo.", precisaCalcular: true };
+if (Ta !== Sa.assinaturaModelo) return { ok: false, motivo: "O modelo mudou depois do último Calcular: recalcule antes de simular (a simulação seria de um cálculo antigo).", precisaCalcular: true, mudou: true };
+return { ok: true };
+}
+var Z = { modo: null, comb: { def: null, diag: null }, esf: "M", escala: { def: null, diag: 1 }, grupo: null, cena: null, painel: null, vigia: null, res: null, ultimo: null, opsSig: null };
+function _(Sa) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(Sa); } catch (Ta) { } }
+function $() { try { return a.BIM && a.BIM.cenaApresentacao ? a.BIM.cenaApresentacao() : null; } catch (Sa) { return null; } }
+function aa() { try { return a.ConcUI && a.ConcUI.ultimoCalculo ? a.ConcUI.ultimoCalculo() : null; } catch (Sa) { return null; } }
+function ba() { var Sa = a.BimEdit, Ta = a.BIM; if (!Ta || !Ta.editarOps || !Sa) return null; try { return Sa.aplicar(Ta.editarOps()); } catch (Ua) { return null; } }
+function ca() { var Sa = a.ConcCalcular, Ta = ba(); try { return Sa && Sa.assinaturaDe && Ta ? Sa.assinaturaDe(Ta) : null; } catch (Ua) { return null; } }
+function da() {
+var Sa = a.BIM; if (!Sa || !Sa.editarOps) return "-";
+try { var Ta = Sa.editarOps(), Ua = JSON.stringify(Ta), Va = 5381; for (var Wa = 0; Wa < Ua.length; Wa++) Va = ((Va << 5) + Va + Ua.charCodeAt(Wa)) | 0; return Ta.length + ":" + Ua.length + ":" + (Va >>> 0).toString(36); } catch (Xa) { return "?"; }
+}
+function ea(Sa) { return parseInt(String(Sa).replace("#", ""), 16); }
+function fa(Sa) { var Ta = ea(Sa); return [((Ta >> 16) & 255) / 255, ((Ta >> 8) & 255) / 255, (Ta & 255) / 255]; }
+function ga() { return { pos: [], col: [], idx: [] }; }
+function ha(Sa, Ta) { Sa.renderOrder = Ta || 990; Sa.material.depthTest = false; Sa.material.depthWrite = false; return Sa; }
+function ia(Sa, Ta) {
+var Ua = new Sa.BufferGeometry();
+Ua.setAttribute("position", new Sa.Float32BufferAttribute(Ta.pos, 3)); Ua.setAttribute("color", new Sa.Float32BufferAttribute(Ta.col, 3)); Ua.setIndex(Ta.idx);
+return Ua;
+}
+function ja(Sa, Ta, Ua, Va) {
+var Wa = 6, Xa = Ta.length; if (Xa < 2) return;
+var Ya = Sa.pos.length / 3;
+for (var Za = 0; Za < Xa; Za++) {
+var _a = t(o(Ta[Math.min(Xa - 1, Za + 1)], Ta[Math.max(0, Za - 1)])), $a = Math.abs(_a[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], ab = t(s(_a, $a)), bb = s(_a, ab);
+for (var cb = 0; cb < Wa; cb++) {
+var db = 2 * Math.PI * cb / Wa, eb = p(q(ab, Math.cos(db) * Ua), q(bb, Math.sin(db) * Ua)), fb = p(Ta[Za], eb), gb = Va[Za];
+Sa.pos.push(fb[0], fb[1], fb[2]); Sa.col.push(gb[0], gb[1], gb[2]);
+}
+}
+for (var hb = 0; hb < Xa - 1; hb++) for (var ib = 0; ib < Wa; ib++) {
+var jb = Ya + hb * Wa + ib, kb = Ya + hb * Wa + (ib + 1) % Wa, lb = Ya + (hb + 1) * Wa + ib, mb = Ya + (hb + 1) * Wa + (ib + 1) % Wa;
+Sa.idx.push(jb, lb, kb, kb, lb, mb);
+}
+}
+function ka(Sa, Ta, Ua, Va) {
+for (var Wa = 0; Wa < Ta.length - 1; Wa++) {
+var Xa = Sa.pos.length / 3, Ya = Va[Wa];
+[Ta[Wa], Ta[Wa + 1], Ua[Wa], Ua[Wa + 1]].forEach(function (Za) { Sa.pos.push(Za[0], Za[1], Za[2]); Sa.col.push(Ya[0], Ya[1], Ya[2]); });
+Sa.idx.push(Xa, Xa + 1, Xa + 2, Xa + 2, Xa + 1, Xa + 3);
+}
+}
+var la = [[[1, 0, 0], 0.92], [[-1, 0, 0], 0.92], [[0, 1, 0], 1.0], [[0, -1, 0], 0.78], [[0, 0, 1], 0.86], [[0, 0, -1], 0.86]];
+function ma(Sa, Ta, Ua, Va) {
+var Wa = Ta.lam[0], Xa = Ta.lam[1], Ya = Ta.lam[2], Za = q(p(Ta.P, Ta.Q), 0.5), _a = [Ta.L / 2, Ta.h / 2 + Va, Ta.b / 2 + Va], $a = [Wa, Xa, Ya], ab = fa(Ua);
+la.forEach(function (bb) {
+var cb = bb[0][0] ? 0 : (bb[0][1] ? 1 : 2), db = bb[0][cb] || 0, eb = (cb + 1) % 3, fb = (cb + 2) % 3, gb = Sa.pos.length / 3, hb = p(Za, q($a[cb], db * _a[cb]));
+[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (ib) {
+var jb = p(p(hb, q($a[eb], ib[0] * _a[eb])), q($a[fb], ib[1] * _a[fb]));
+Sa.pos.push(jb[0], jb[1], jb[2]); Sa.col.push(ab[0] * bb[1], ab[1] * bb[1], ab[2] * bb[1]);
+});
+Sa.idx.push(gb, gb + 1, gb + 2, gb, gb + 2, gb + 3);
+});
+}
+function na(Sa, Ta, Ua, Va, Wa) {
+var Xa = c(Ua.poli).map(function ($a) { return new Sa.Vector2($a.x, $a.z); }); if (Xa.length < 3) return;
+var Ya = Sa.ShapeUtils.triangulateShape(Xa, []), Za = Ta.pos.length / 3, _a = fa(Va);
+Xa.forEach(function ($a) { Ta.pos.push($a.x, Ua.topo + Wa, $a.y); Ta.col.push(_a[0], _a[1], _a[2]); });
+Ya.forEach(function ($a) { Ta.idx.push(Za + $a[0], Za + $a[1], Za + $a[2]); });
+}
+function oa(Sa) {
+Sa = Math.max(0, Math.min(1, Sa));
+var Ta = Sa < 0.5 ? [0.12, 0.37, 0.66] : [0.9, 0.72, 0.0], Ua = Sa < 0.5 ? [0.9, 0.72, 0.0] : [0.82, 0.24, 0.24], Va = Sa < 0.5 ? Sa * 2 : (Sa - 0.5) * 2;
+return [Ta[0] + (Ua[0] - Ta[0]) * Va, Ta[1] + (Ua[1] - Ta[1]) * Va, Ta[2] + (Ua[2] - Ta[2]) * Va];
+}
+function pa(Sa, Ta, Ua) {
+if (typeof document === "undefined") return null;
+var Va = String(Ta).split("\n"), Wa = Va.length > 1 ? 30 : 38, Xa = Math.round(Wa * 1.3), Ya = document.createElement("canvas"), Za = Ya.getContext("2d");
+Za.font = "bold " + Wa + "px system-ui,sans-serif";
+var _a = Math.min(1500, Math.max.apply(null, Va.map(function (db) { return Za.measureText(db).width; })) + 40), $a = Xa * Va.length + 26;
+Ya.width = _a; Ya.height = $a; Za = Ya.getContext("2d"); Za.font = "bold " + Wa + "px system-ui,sans-serif";
+Za.fillStyle = "rgba(255,255,255,.94)"; Za.strokeStyle = Ua || "#16202a"; Za.lineWidth = 3; Za.beginPath(); Za.rect(3, 3, _a - 6, $a - 6); Za.fill(); Za.stroke();
+Za.fillStyle = "#16202a"; Za.textAlign = "center"; Za.textBaseline = "middle";
+Va.forEach(function (db, eb) { Za.fillText(db, _a / 2, 13 + Xa * (eb + 0.5) + 1); });
+var ab = new Sa.CanvasTexture(Ya), bb = new Sa.SpriteMaterial({ map: ab, depthTest: false, transparent: true }), cb = new Sa.Sprite(bb);
+cb.scale.set(_a / 155, $a / 155, 1); cb.renderOrder = 999; cb.userData.rotuloConc = true;
+return cb;
+}
+function qa(Sa, Ta, Ua, Va, Wa) { var Xa = pa(Sa, Va, Wa); if (!Xa) return; Xa.position.set(Ua[0], Ua[1] + 0.25, Ua[2]); Ta.add(Xa); }
+function ra(Sa) {
+Sa.traverse(function (Ta) {
+if (Ta.geometry && Ta.geometry.dispose) Ta.geometry.dispose();
+var Ua = Ta.material; if (Ua) { (Array.isArray(Ua) ? Ua : [Ua]).forEach(function (Va) { if (Va.map && Va.map.dispose) Va.map.dispose(); if (Va.dispose) Va.dispose(); }); }
+});
+}
+function sa(Sa, Ta) {
+var Ua = new Sa.Group(); Ua.name = "concvisual-deformada";
+var Va = ga(), Wa = [];
+Ta.barras.forEach(function (Ya) {
+var Za = Ta.umax > 0 ? Ta.umax : 1;
+ja(Va, Ya.def, 0.045, Ya.mod.map(function ($a) { return oa($a / Za); }));
+for (var _a = 0; _a < Ya.orig.length - 1; _a++) Wa.push(Ya.orig[_a][0], Ya.orig[_a][1], Ya.orig[_a][2], Ya.orig[_a + 1][0], Ya.orig[_a + 1][1], Ya.orig[_a + 1][2]);
+});
+Ua.add(ha(new Sa.Mesh(ia(Sa, Va), new Sa.MeshBasicMaterial({ vertexColors: true, side: Sa.DoubleSide })), 991));
+var Xa = new Sa.BufferGeometry(); Xa.setAttribute("position", new Sa.Float32BufferAttribute(Wa, 3));
+Ua.add(ha(new Sa.LineSegments(Xa, new Sa.LineBasicMaterial({ color: ea(g.fantasma), transparent: true, opacity: 0.8 })), 990));
+if (Ta.onde) qa(Sa, Ua, p(Ta.onde.p0, q(Ta.onde.u, Ta.fator)), "máx. " + e(Ta.umax * 1000, 2) + " mm (real)", g.vermelho);
+if (Ta.flechas[0] && Math.abs(Ta.flechas[0].flecha) > 1e-9) qa(Sa, Ua, p(Ta.flechas[0].p0, [0, -0.5, 0]), K(Ta.flechas[0]).texto, g.pos);
+return Ua;
+}
+function ta(Sa, Ta) {
+var Ua = new Sa.Group(); Ua.name = "concvisual-diagramas";
+var Va = ga(), Wa = ga(), Xa = [];
+Ta.barras.forEach(function (Za) {
+var _a = fa(g.pos), $a = fa(g.neg), ab = Za.val.map(function (eb) { return eb >= 0 ? _a : $a; });
+var bb = []; for (var cb = 0; cb < Za.val.length - 1; cb++) bb.push((Za.val[cb] + Za.val[cb + 1]) >= 0 ? _a : $a);
+ka(Va, Za.pts0, Za.pts, bb); ja(Wa, Za.pts, 0.02, ab);
+for (var db = 0; db < Za.pts0.length - 1; db++) Xa.push(Za.pts0[db][0], Za.pts0[db][1], Za.pts0[db][2], Za.pts0[db + 1][0], Za.pts0[db + 1][1], Za.pts0[db + 1][2]);
+});
+Ua.add(ha(new Sa.Mesh(ia(Sa, Va), new Sa.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, side: Sa.DoubleSide })), 990));
+Ua.add(ha(new Sa.Mesh(ia(Sa, Wa), new Sa.MeshBasicMaterial({ vertexColors: true, side: Sa.DoubleSide })), 991));
+var Ya = new Sa.BufferGeometry(); Ya.setAttribute("position", new Sa.Float32BufferAttribute(Xa, 3));
+Ua.add(ha(new Sa.LineSegments(Ya, new Sa.LineBasicMaterial({ color: ea(g.fantasma) })), 990));
+Ta.rotulos.forEach(function (Za) { qa(Sa, Ua, Za.pos, Za.texto, Za.cor); });
+return Ua;
+}
+function ua(Sa, Ta) {
+var Ua = new Sa.Group(), Va = ga(); Ua.name = "concvisual-utilizacao";
+Ta.itens.forEach(function (Wa) {
+if (Wa.tipo === "laje") { na(Sa, Va, Wa, Wa.cor, 0.01); return; }
+Wa.barras.forEach(function (Xa) { ma(Va, Xa, Wa.cor, 0.012); });
+});
+Ua.add(new Sa.Mesh(ia(Sa, Va), new Sa.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, side: Sa.DoubleSide })));
+return Ua;
+}
+function va(Sa, Ta) {
+var Ua = new Sa.Group(), Va = ga(); Ua.name = "concvisual-flecha";
+Ta.itens.forEach(function (Wa) { na(Sa, Va, Wa, Wa.cor, 0.01); });
+Ua.add(new Sa.Mesh(ia(Sa, Va), new Sa.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, side: Sa.DoubleSide })));
+Ta.itens.forEach(function (Wa) { if (Wa.rotular) qa(Sa, Ua, [Wa.centro.x, Wa.centro.y + 0.05, Wa.centro.z], (Wa.marca ? Wa.marca + " · " : "") + (Wa.semCalculo ? "sem cálculo" : Wa.texto), Wa.cor); });
+return Ua;
+}
+function wa(Sa, Ta, Ua) { return Ta === "deformada" ? sa(Sa, Ua) : (Ta === "diagramas" ? ta(Sa, Ua) : (Ta === "utilizacao" ? ua(Sa, Ua) : va(Sa, Ua))); }
+var xa = "position:fixed;left:12px;bottom:12px;z-index:9000;width:318px;max-height:70vh;overflow:auto;background:var(--surface,#fff);color:var(--text,#16202a);border:1px solid rgba(0,0,0,.25);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.28);font:12.5px/1.4 system-ui,sans-serif";
+function ya(Sa, Ta) { return '<div><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + Sa + ';margin-right:6px;vertical-align:-2px"></span>' + Ta + "</div>"; }
+function za() { var Sa = Z.painel; if (Sa && Sa.parentNode) Sa.parentNode.removeChild(Sa); Z.painel = null; }
+function Aa() {
+if (typeof document === "undefined") return null;
+if (Z.painel && Z.painel.parentNode) return Z.painel;
+var Sa = document.createElement("div"); Sa.setAttribute("data-conc-visual", ""); Sa.setAttribute("style", xa);
+Sa.addEventListener("change", function (Ta) { var Ua = Ta.target; if (!Ua || !Ua.getAttribute) return; if (Ua.hasAttribute("data-cv-comb")) { Z.comb[Z.modo === "deformada" ? "def" : "diag"] = Ua.value; La(); } else if (Ua.hasAttribute("data-cv-esf")) { Z.esf = Ua.value; Z.comb.diag = null; La(); } else if (Ua.hasAttribute("data-cv-escala")) { var Va = parseFloat(String(Ua.value).replace(",", ".")); Z.escala[Z.modo === "deformada" ? "def" : "diag"] = Va > 0 ? Va : (Z.modo === "deformada" ? null : 1); La(); } });
+Sa.addEventListener("click", function (Ta) { var Ua = Ta.target; if (!Ua || !Ua.hasAttribute) return; if (Ua.hasAttribute("data-cv-limpar")) Na(); else if (Ua.hasAttribute("data-cv-auto")) { Z.escala[Z.modo === "deformada" ? "def" : "diag"] = Z.modo === "deformada" ? null : 1; La(); } else if (Ua.hasAttribute("data-cv-calcular")) { if (a.ConcUI && a.ConcUI.calcular) a.ConcUI.calcular(); } });
+document.body.appendChild(Sa); Z.painel = Sa; return Sa;
+}
+function Ba(Sa, Ta, Ua) {
+var Va = Aa(); if (!Va) return;
+Va.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><b>' + f(Sa) + '</b><button type="button" class="btn sm" data-cv-limpar>Limpar</button></div>' +
+(Ua ? '<p style="margin:0 0 6px">' + Ua + "</p>" : "") + (Ta || "") +
+'<p style="margin:6px 0 0;font-size:11px;opacity:.8">Cálculo de apoio — o engenheiro responsável confere e assina (ART). Simulação visual do C1–C4; não substitui o memorial.</p>';
+}
+function Ca(Sa, Ta, Ua) {
+var Va = y(Sa).filter(Ua || function () { return true; });
+return '<label style="display:block;margin:4px 0">Combinação <select data-cv-comb style="width:100%">' + Va.map(function (Wa) { return '<option value="' + f(Wa.id) + '"' + (Wa.id === Ta ? " selected" : "") + ">" + f(Wa.rotulo) + "</option>"; }).join("") + "</select></label>";
+}
+function Da(Sa, Ta) {
+return '<label style="display:block;margin:4px 0">' + Ta + ' <input type="number" step="any" min="0" data-cv-escala value="' + f(Sa) + '" style="width:90px"> <button type="button" class="btn ghost sm" data-cv-auto>Automático</button></label>';
+}
+function Ea(Sa, Ta) { var Ua = y(Sa).filter(function (Va) { return Va.id === Ta; })[0]; return Ua ? Ua.rotulo : String(Ta); }
+function Fa(Sa) { return '<p style="margin:6px 0;padding:5px 7px;border-left:3px solid #a35a00;background:rgba(163,90,0,.1);font-size:11.5px" data-cv-aviso-ordem>' + f(N(Sa)) + "</p>"; }
+function Ga() {
+var Sa = aa();
+if (!Sa || !Sa.motor || !Sa.motor.an) return { ok: false, motivo: "Rode o Calcular estrutura antes: a simulação usa o último cálculo (pórtico, vigas, lajes e pilares).", precisaCalcular: true };
+var Ta = Y(Sa, ca());
+return Ta.ok ? { ok: true, res: Sa } : Ta;
+}
+function Ha() {
+if (Z.grupo) { try { if (Z.grupo.parent) Z.grupo.parent.remove(Z.grupo); ra(Z.grupo); } catch (Sa) { } Z.grupo = null; }
+}
+function Ia() { if (Z.vigia) { clearInterval(Z.vigia); Z.vigia = null; } }
+function Ja(Sa) {
+var Ta = Sa || "O modelo mudou depois do último Calcular: a simulação foi retirada da cena (seria de um cálculo antigo). Rode o Calcular estrutura e simule de novo.";
+Ba("Simulação retirada", '<p style="margin:6px 0"><button type="button" class="btn primary sm" data-cv-calcular>Calcular estrutura agora</button></p>', f(Ta));
+_("Simulação: " + Ta);
+}
+function Ka() {
+if (Z.vigia || typeof setInterval !== "function") return;
+Z.opsSig = da();
+Z.vigia = setInterval(function () {
+var Sa = $(), Ta = Sa && Sa.host, Ua = false;
+try { Ua = !!Ta && (!Ta.isConnected || !(Ta.offsetWidth || Ta.offsetHeight || (Ta.getClientRects && Ta.getClientRects().length))); } catch (Xa) { Ua = false; }
+if (!Z.grupo || !Sa || Sa.scene !== Z.cena || Ua) { Na(true); return; }
+var Va = da();
+if (Va !== Z.opsSig) {
+Z.opsSig = Va;
+var Wa = Y(Z.res, ca());
+if (!Wa.ok) { Na(true); Ja(Wa.mudou ? null : Wa.motivo); }
+}
+}, 800);
+}
+function La() { return Z.modo ? Ma(Z.modo, { manter: true }) : null; }
+function Ma(Sa, Ta) {
+var Ua = Ga();
+if (!Ua.ok) {
+Ha(); Ia(); Z.modo = Sa;
+Ba("Simulação do cálculo", '<p style="margin:6px 0"><button type="button" class="btn primary sm" data-cv-calcular>Calcular estrutura agora</button></p>', f(Ua.motivo));
+_("Simulação: " + Ua.motivo);
+return { ok: false, motivo: Ua.motivo };
+}
+var Va = $(); if (!Va || !Va.THREE || !Va.scene) { _("O editor 3D não está aberto."); return { ok: false, motivo: "O editor 3D não está aberto." }; }
+var Wa = Ua.res, Xa = Va.THREE, Ya = null, Za = null, _a = "", $a = "", ab = "";
+Z.res = Wa; Z.modo = Sa;
+if (Sa === "deformada") {
+var bb = Z.comb.def || z(Wa), cb = O(Wa, bb, { fator: Z.escala.def });
+if (!cb.ok) { Ba("Deformada", "", f(cb.motivo)); return cb; }
+Z.comb.def = bb; Za = sa(Xa, cb); Ya = cb; _a = "Deformada";
+$a = Ca(Wa, bb) + Da(+cb.fator.toPrecision(4), "Escala ×") +
+'<div style="margin-top:4px">' + ya(g.pos, "azul = pouco deslocamento") + ya("#e6b800", "amarelo = médio") + ya(g.vermelho, "vermelho = o máximo") + ya(g.fantasma, "cinza = posição original") + "</div>" + Fa(Wa);
+var db = cb.flechas[0], eb = db && Math.abs(db.flecha) > 1e-9 ? K(db) : null;
+ab = "Combinação: <b>" + f(Ea(Wa, bb)) + "</b>. Deslocamentos ampliados <b>" + e(cb.fator, cb.fator < 10 ? 1 : 0) + " vezes</b> (automático: " + e(cb.fatorAuto, cb.fatorAuto < 10 ? 1 : 0) + "×; o maior deslocamento aparece com ~5 % do maior vão). Máximo real: <b>" + e(cb.umax * 1000, 2) + " mm</b>." +
+(eb ? "<br>" + f(eb.linha1) + ".<br><b>" + f(eb.linha2) + "</b><br><i>" + f(eb.linha3) + "</i>" : "");
+} else if (Sa === "diagramas") {
+var fb = Z.comb.diag || A(Wa, Z.esf), gb = R(Wa, fb, Z.esf, { escala: Z.escala.diag });
+if (!gb.ok) { Ba("Diagramas", "", f(gb.motivo)); return gb; }
+Z.comb.diag = fb; Za = ta(Xa, gb); Ya = gb; _a = "Diagramas — " + gb.nome;
+$a = Ca(Wa, fb) + '<label style="display:block;margin:4px 0">Esforço <select data-cv-esf style="width:100%">' + ["N", "V", "M"].map(function (jb) { return '<option value="' + jb + '"' + (jb === Z.esf ? " selected" : "") + ">" + f(l[jb]) + "</option>"; }).join("") + "</select></label>" +
+Da(+gb.mult.toPrecision(3), "Escala (× o automático)") + '<div style="margin-top:4px">' + ya(g.pos, "positivo") + ya(g.neg, "negativo") + "</div>" + Fa(Wa);
+ab = "Combinação: <b>" + f(Ea(Wa, fb)) + "</b>. Máximo: <b>" + e(gb.maxAbs, 2) + " " + gb.unidade + "</b> (" + f((gb.maxGlobal && gb.maxGlobal.marca) || "") + "). " + (Z.esf === "M" ? "O momento é desenhado do lado tracionado. " : "") + "Plano principal de cada barra." +
+(gb.biaxiais.length ? " <b>" + gb.biaxiais.length + " barra(s) com flexão nos dois planos</b> (o outro plano passa de 30 % do principal e NÃO está desenhado): " + f(gb.biaxiais.slice(0, 6).map(function (jb) { return (jb.marca || jb.id) + " " + Math.round(jb.ratio * 100) + " %"; }).join(", ")) + (gb.biaxiais.length > 6 ? "…" : "") + "." : "");
+} else if (Sa === "utilizacao") {
+var hb = U(Wa);
+if (!hb.ok) { Ba("Utilização", "", f(hb.motivo)); return hb; }
+Za = ua(Xa, hb); Ya = hb; _a = "Utilização das peças";
+$a = '<div style="margin-top:4px">' + ya(g.verde, "verde: menos de 0,7 (" + hb.contagem.verde + ")") + ya(g.amarelo, "amarelo: de 0,7 a 1 (" + hb.contagem.amarelo + ")") + ya(g.vermelho, "vermelho: acima de 1 ou reprovada/incompleta (" + hb.contagem.vermelho + ")") +
+ya(g.cinza, "cinza: sem cálculo no motor (" + hb.contagem.cinza + ")") + "</div>";
+ab = "Aproveitamento = o do motor de cada peça (o maior dos estados-limite verificados). A reprovação usa o mesmo critério do memorial: viga com a ancoragem não conferida (incompleta) fica vermelha.";
+} else if (Sa === "flecha") {
+var ib = X(Wa);
+if (!ib.ok) { Ba("Flecha das lajes", "", f(ib.motivo)); return ib; }
+Za = va(Xa, ib); Ya = ib; _a = "Flecha das lajes";
+$a = '<div style="margin-top:4px">' + ya(g.verde, "verde: flecha < 0,7 do limite (" + ib.contagem.verde + ")") + ya(g.amarelo, "amarelo: 0,7 a 1 do limite (" + ib.contagem.amarelo + ")") + ya(g.vermelho, "vermelho: acima do limite (" + ib.contagem.vermelho + ")") + ya(g.cinza, "cinza: sem cálculo (" + ib.contagem.cinza + ")") + "</div>" +
+'<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px"><tr><th align="left">Laje</th><th align="right">Total</th><th align="right">ℓ/flecha</th><th align="right">Limite</th></tr>' +
+ib.itens.map(function (jb) { return "<tr><td>" + f(jb.marca) + "</td>" + (jb.semCalculo ? '<td colspan="3">sem cálculo</td>' : '<td align="right">' + e(jb.flechaTotalMm, 1) + " mm</td>" + (jb.balanco ? '<td align="right">—</td><td align="right">' + e(jb.limiteMm, 1) + " mm</td>" : '<td align="right">ℓ/' + Math.round(jb.ellSobreFlecha) + '</td><td align="right">ℓ/' + Math.round(jb.ellSobreLimite) + "</td>")) + "</tr>"; }).join("") + "</table>";
+ab = "Flecha total (imediata + diferida, NBR 6118 17.3.2) do conclaje; o motor não tem modelo de placa, então a laje inteira leva a cor pela razão flecha ÷ limite, com o valor rotulado (as " + W + " piores, se houver mais)." + (ib.itens.some(function (jb) { return jb.balanco; }) ? " Laje em balanço: só flecha × limite em mm (o limite vale para 2·Lc)." : "");
+} else return { ok: false, motivo: "Modo desconhecido: " + Sa };
+Ha();
+Za.userData.concVisual = true; Va.scene.add(Za); Z.grupo = Za; Z.cena = Va.scene; Z.ultimo = Ya;
+Ba(_a, $a, ab); Ka();
+_("Simulação: " + _a + " no 3D (Limpar volta à cena normal).");
+return { ok: true, modo: Sa, dados: Ya };
+}
+function Na(Sa) {
+Ia(); Ha(); za(); Z.modo = null; Z.ultimo = null; Z.cena = null;
+if (!Sa) _("Simulação limpa: a cena voltou ao normal.");
+return true;
+}
+function Oa() { return { modo: Z.modo, ativo: !!Z.grupo, filhos: Z.grupo ? Z.grupo.children.length : 0, comb: Z.comb, esf: Z.esf, escala: Z.escala }; }
+function Pa(Sa) {
+Sa = Sa || {};
+if (Sa.comb != null) Z.comb[Z.modo === "deformada" ? "def" : "diag"] = Sa.comb;
+if (Sa.esforco) { Z.esf = Sa.esforco; Z.comb.diag = Sa.comb || null; }
+if (Sa.escala !== undefined) Z.escala[Z.modo === "deformada" ? "def" : "diag"] = Sa.escala;
+return Z.modo ? La() : null;
+}
+function Qa(Sa) {
+var Ta = a.BimRibbon; if (!Ta || !Sa) return false;
+Ta.acrescentar("estrutura", "Estrutura", "Simulação do cálculo", [
+{ id: "conc-sim-def", rotulo: "Deformada", icone: "ciclo", grande: true, dica: "Mostra no 3D a estrutura deformada (vigas e pilares), ampliada por um fator que você ajusta (automático: o maior deslocamento aparece com ~5 % do maior vão), na combinação que escolher (parte da ELS quase permanente; também ELS frequente e cada ELU). A posição original fica em cinza. A flecha rotulada é a elástica imediata, seção bruta, 1ª ordem — NÃO é a de verificação; ao lado vai a do memorial. " + M + ". Precisa do Calcular." },
+{ id: "conc-sim-diag", rotulo: "Diagramas", icone: "regua", grande: true, dica: "Diagramas de esforço normal, cortante e momento fletor sobre cada barra no 3D, com a cor pelo sinal e os valores máximos rotulados; você escolhe o esforço e a combinação. O momento é desenhado do lado tracionado; o pilar com flexão nos dois planos é avisado. " + M + ". Precisa do Calcular." },
+{ id: "conc-sim-util", rotulo: "Utilização", icone: "camadas", grande: true, dica: "Mapa de cores do aproveitamento de cada peça: verde abaixo de 0,7, amarelo de 0,7 a 1, vermelho acima de 1 ou reprovada/incompleta (o mesmo critério do memorial), com legenda. Precisa do Calcular." },
+{ id: "conc-sim-laje", rotulo: "Flecha das\nlajes", icone: "grade", grande: true, dica: "Cada laje na cor da razão flecha ÷ limite (flecha total, imediata + diferida, calculada no conclaje), com o valor e a razão ℓ/flecha rotulados (laje em balanço: flecha × limite em mm). O motor não tem modelo de placa: não há campo de deslocamento, só a flecha máxima por laje. Precisa do Calcular." },
+{ id: "conc-sim-limpar", rotulo: "Limpar\nsimulação", icone: "lixeira", grande: true, dica: "Tira da cena tudo o que a simulação desenhou e volta à vista normal." }
+]);
+Sa["conc-sim-def"] = function () { Ma("deformada"); return true; };
+Sa["conc-sim-diag"] = function () { Ma("diagramas"); return true; };
+Sa["conc-sim-util"] = function () { Ma("utilizacao"); return true; };
+Sa["conc-sim-laje"] = function () { Ma("flecha"); return true; };
+Sa["conc-sim-limpar"] = function () { Na(); return true; };
+return true;
+}
+var Ra = {
+COR: g, LIM: h, NOME_ESF: l, UNID_ESF: m,
+preparar: w, combinacoes: y, combPadraoDeformada: z, combPadraoDiagrama: A,
+hermite: B, particularUniforme: C, curvaLocal: D, curvaBarra: E, arredondar125: F,
+deformada: O, diagramas: R, utilizacao: U, flecha: X, classeDe: S, rotuloFlecha: K, avisoOrdem: N, gammaZMax: L, AVISO_ORDEM: M,
+conferirAssinatura: Y, construir: wa, cadeiaDe: H, LIM_BIAXIAL: k,
+ativar: Ma, limpar: Na, estado: Oa, definir: Pa, registrar: Qa
+};
+a.ConcVisual = Ra;
+if (typeof module !== "undefined" && module.exports) module.exports = Ra;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

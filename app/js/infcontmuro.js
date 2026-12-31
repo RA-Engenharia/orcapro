@@ -1,171 +1,136 @@
-/* =====================================================================
- * infcontmuro.js — MUROS DE CONTENÇÃO: GRAVIDADE, FLEXÃO (L/T) E GABIÃO (INF-10, NativBIM Infra). Motor PURO (ES5, Node-testável).
- *   InfContMuro.geometria(m)                 -> { ok, partes:[{poly, gamma, tipo:"muro"|"solo"}], contorno, B, H, xbt, area, concreto, forma, … }   (coordenadas LOCAIS: x do pé para o aterro, y da base para cima)
- *   InfContMuro.verificar(m, ctx)            -> { ok, pendencias, avisos, empuxo, forcas, tombamento, deslizamento, base, global }
- *   m   : { tipo:"gravidade"|"flexao"|"gabiao", H, B, tc, ar, bp, tb, ts, tsb, degraus:[{w,h}], alinhar:"tardoz"|"frente", gamma (peso específico do material do muro, kN/m³), D (embutimento do pé, m),
- *           teoria:"rankine"|"coulomb", delta (°, Coulomb), deltaBase (° atrito muro–solo na base), adesaoBase (kPa), sigAdm (kPa), passivo (bool), fsTomb, fsDesliz, fsGlobal (premissas) }
- *   ctx : { cotaBase, camadas (as da seção, por cota), beta (°), q (kPa), nivelAgua (cota|null), X0 (x da seção onde está o pé), fundoGlobal }
- * CONVENÇÕES: empuxo ativo sobre o plano vertical que passa pelo CALCANHAR (Rankine, o peso do solo entre o tardoz e esse plano entra como carga) ou, no muro de gravidade com Coulomb, sobre o próprio tardoz.
- *   Tombamento: FS = ΣM_resistentes / ΣM_solicitantes em torno do PÉ (o empuxo passivo só entra se `passivo` for ligado; a sobrecarga sobre o aterro é solicitante e NÃO resistente).
- *   Deslizamento: FS = (ΣV·tgδb + a·B_comprimida + Ep) / ΣH.   Base: x̄ = (ΣM_r − ΣM_s)/ΣV, e = B/2 − x̄; no núcleo central se |e| ≤ B/6: σ = ΣV/B·(1 ± 6e/B); fora dele, σ_pé = 2ΣV/(3x̄) (contato parcial).
- *   Ruptura global: o MESMO motor de fatias do talude (js/infcontestab.js), com o muro como bloco rígido: o círculo não pode atravessá-lo (passa por baixo da base ou atrás).
- * ⚠ γ do muro, δ da base, σ adm e os FS mínimos são DADOS DO PROJETISTA (campo vazio = pendente). Sem subpressão na base (avisado) e sem sismo; a sobrecarga é uniforme sobre o aterro.
- * Teste: tools/test-infcontmuro.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function EM() { return dep("InfContEmpuxo", "./infcontempuxo.js"); }
-  function ES() { return dep("InfContEstab", "./infcontestab.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function rad(g) { return g * Math.PI / 180; }
-  var GWm = 9.81;
-  var TIPOS = { gravidade: "Muro de gravidade (concreto ciclópico ou alvenaria de pedra)", flexao: "Muro de flexão (L ou T)", gabiao: "Muro de gabião" };
-
-  function areaCentro(p) {
-    var a = 0, cx = 0, cy = 0, i, n = p.length; for (i = 0; i < n; i++) { var q = p[i], r = p[(i + 1) % n], c = q[0] * r[1] - r[0] * q[1]; a += c; cx += (q[0] + r[0]) * c; cy += (q[1] + r[1]) * c; }
-    a /= 2; if (Math.abs(a) < 1e-12) return { a: 0, x: 0, y: 0 }; return { a: Math.abs(a), x: cx / (6 * a), y: cy / (6 * a) };
-  }
-  function perim(p) { var s = 0, i; for (i = 0; i < p.length; i++) { var a = p[i], b = p[(i + 1) % p.length]; s += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); } return s; }
-
-  /* ---------- geometria local ---------- */
-  function geometria(m, beta) {
-    m = m || {}; var tp = m.tipo, pend = [], H, B, partes = [], contorno = [], xbt, back = null, tan = Math.tan(rad(beta || 0));
-    if (tp === "gravidade") {
-      H = num(m.H, NaN); B = num(m.B, NaN); var tc = num(m.tc, NaN), ar = num(m.ar, 0);
-      if (!fin(H) || H <= 0) pend.push("pendente: altura H do muro."); if (!fin(B) || B <= 0) pend.push("pendente: largura B da base."); if (!fin(tc) || tc <= 0) pend.push("pendente: largura do topo."); if (pend.length) return { ok: false, pendencias: pend };
-      var xf = B - ar - tc; if (xf < -1e-9 || ar < 0) return { ok: false, pendencias: ["Geometria impossível: B − recuo do tardoz − largura do topo < 0."] };
-      partes.push({ poly: [[0, 0], [B, 0], [B - ar, H], [xf, H]], gamma: num(m.gamma, null), tipo: "muro" }); contorno = [[0, 0], [xf, H], [B - ar, H]]; xbt = B - ar;
-      back = { x0: B, y0: 0, x1: B - ar, y1: H };
-      if (ar > 1e-9) partes.push({ poly: [[B, 0], [B, H], [B - ar, H]], gamma: "aterro", tipo: "solo" });
-    } else if (tp === "flexao") {
-      H = num(m.H, NaN); B = num(m.B, NaN); var bp = num(m.bp, 0), tb = num(m.tb, NaN), ts = num(m.ts, NaN), tsb = num(m.tsb, NaN);
-      if (!fin(H) || H <= 0) pend.push("pendente: altura total H."); if (!fin(B) || B <= 0) pend.push("pendente: largura da base B."); if (!fin(tb) || tb <= 0) pend.push("pendente: espessura da sapata."); if (!fin(ts) || ts <= 0) pend.push("pendente: espessura do fuste no topo."); if (!fin(tsb) || tsb < ts) pend.push("pendente: espessura do fuste na base (≥ a do topo)."); if (pend.length) return { ok: false, pendencias: pend };
-      var xs = bp + tsb; if (xs > B + 1e-9 || tb >= H) return { ok: false, pendencias: ["Geometria impossível: o fuste não cabe na base, ou a sapata é mais alta que o muro."] };
-      partes.push({ poly: [[0, 0], [B, 0], [B, tb], [0, tb]], gamma: num(m.gamma, null), tipo: "muro" });
-      partes.push({ poly: [[bp, tb], [xs, tb], [xs, H], [xs - ts, H]], gamma: num(m.gamma, null), tipo: "muro" });
-      if (B - xs > 1e-9) partes.push({ poly: [[xs, tb], [B, tb], [B, H], [xs, H]], gamma: "aterro", tipo: "solo" });
-      contorno = [[0, 0], [0, tb], [bp, tb], [xs - ts, H], [xs, H]]; xbt = xs;
-    } else if (tp === "gabiao") {
-      var dg = arr(m.degraus).map(function (d) { return { w: num(d && d.w, NaN), h: num(d && d.h, NaN) }; }).filter(function (d) { return fin(d.w) && d.w > 0 && fin(d.h) && d.h > 0; });
-      if (!dg.length) return { ok: false, pendencias: ["pendente: degraus do gabião (largura e altura de cada camada, de baixo para cima)."] };
-      B = Math.max.apply(null, dg.map(function (d) { return d.w; })); var y = 0, alin = m.alinhar === "frente" ? "frente" : "tardoz"; H = 0; dg.forEach(function (d) { H += d.h; });
-      dg.forEach(function (d, i) {
-        var x0 = alin === "frente" ? 0 : B - d.w, x1 = x0 + d.w; partes.push({ poly: [[x0, y], [x1, y], [x1, y + d.h], [x0, y + d.h]], gamma: num(m.gamma, null), tipo: "muro" });
-        if (x1 < B - 1e-9) partes.push({ poly: [[x1, y], [B, y], [B, y + d.h], [x1, y + d.h]], gamma: "aterro", tipo: "solo" });
-        y += d.h;
-      });
-      /* contorno da face: degraus */
-      if (alin === "tardoz") { contorno = [[B - dg[0].w, 0]]; var yy = 0; dg.forEach(function (d) { contorno.push([B - d.w, yy + d.h]); if (dg.indexOf(d) + 1 < dg.length) contorno.push([B - dg[dg.indexOf(d) + 1].w, yy + d.h]); yy += d.h; }); contorno.push([B, H]); xbt = B; }
-      else { contorno = [[0, 0]]; var y2 = 0; dg.forEach(function (d, i) { contorno.push([0, y2 + d.h]); y2 += d.h; }); xbt = dg[dg.length - 1].w; contorno.push([xbt, H]); }
-      /* o contorno do gabião de FRENTE alinhada: face vertical, tardoz em degraus (o aterro apoia nos degraus) */
-    } else return { ok: false, pendencias: ["pendente: tipo do muro (gravidade, flexão ou gabião)."] };
-    /* cunha de solo acima da crista, entre o canto do tardoz e o plano do calcanhar (talude do retroaterro β) */
-    if (B - xbt > 1e-9) partes.push({ poly: [[xbt, H], [B, H], [B, H + (B - xbt) * tan]], gamma: "aterro", tipo: "solo", cunha: true });
-    var Hv = H + Math.max(0, B - xbt) * tan, areaMuro = 0, cm = 0, cx = 0;
-    partes.forEach(function (p) { if (p.tipo === "muro") { var ac = areaCentro(p.poly); areaMuro += ac.a; } });
-    /* forma = perímetro exposto ao ar (face frontal + topo) e ao solo (tardoz) — sem a base */
-    var forma = 0, ctr = contorno; for (var i2 = 0; i2 + 1 < ctr.length; i2++) { var a = ctr[i2], b = ctr[i2 + 1]; forma += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
-    var tardozLen = back ? Math.sqrt((back.x1 - back.x0) * (back.x1 - back.x0) + (back.y1 - back.y0) * (back.y1 - back.y0)) : H; forma += tardozLen;
-    return { ok: true, pendencias: [], partes: partes, contorno: contorno, B: B, H: H, Hv: Hv, xbt: xbt, back: back, area: areaMuro, forma: forma, tipo: tp };
-  }
-
-  /* ---------- verificação ---------- */
-  function verificar(m, ctx) {
-    var em = EM(), pend = [], av = [], g = geometria(m, ctx && ctx.beta); if (!g.ok) return { ok: false, pendencias: g.pendencias, avisos: av };
-    ctx = ctx || {}; var gM = num(m.gamma, null), cotaBase = num(ctx.cotaBase, NaN), D = num(m.D, 0), beta = num(ctx.beta, 0), q = num(ctx.q, 0);
-    if (gM == null) pend.push("pendente: peso específico do material do muro (kN/m³)."); if (!fin(cotaBase)) pend.push("pendente: cota da base do muro.");
-    var dB = num(m.deltaBase, NaN); if (!fin(dB)) pend.push("pendente: ângulo de atrito entre a base do muro e o solo (δ base)."); if (!arr(ctx.camadas).length) pend.push("pendente: camadas do retroaterro (γ, c', φ').");
-    if (pend.length) return { ok: false, pendencias: pend, avisos: av, geometria: g };
-    if (m.tipo === "gabiao" && gM != null && gM > 24 + 1e-9) av.push("γ do gabião = " + gM + " kN/m³ parece ser o γ da PEDRA: o γ do gabião é γ_pedra·(1 − n), com n a porosidade (típico 16 a 19 kN/m³ para pedra de 26 a 27 e n ≈ 30 a 40 %). Confira.");
-    var teoria = m.teoria === "coulomb" && m.tipo === "gravidade" ? "coulomb" : "rankine"; if (m.teoria === "coulomb" && m.tipo !== "gravidade") av.push("Coulomb só no muro de gravidade: usado Rankine no plano do calcanhar.");
-    /* o aterro (peso do solo sobre o muro): γ da camada na cota média */
-    var Es = ES(), gAt = null; (function () { var M0 = { camadas: arr(ctx.camadas).map(function (c) { return { topo: c.topo == null ? Infinity : num(c.topo, Infinity), gamma: num(c.gamma, null) }; }) }; M0.camadas.sort(function (a, b) { return b.topo - a.topo; }); gAt = function (y) { for (var i = M0.camadas.length - 1; i >= 0; i--) if (y <= M0.camadas[i].topo + 1e-12) return M0.camadas[i].gamma; return M0.camadas[0].gamma; }; })();
-    var partes = g.partes.map(function (p) { var gm = p.gamma === "aterro" ? gAt(cotaBase + (ac0(p.poly).y)) : p.gamma; return { poly: p.poly, gamma: gm, tipo: p.tipo, cunha: p.cunha }; });
-    function ac0(poly) { return areaCentro(poly); }
-    if (partes.some(function (p) { return p.gamma == null; })) { pend.push("pendente: γ do retroaterro."); return { ok: false, pendencias: pend, avisos: av, geometria: g }; }
-    /* empuxo ativo */
-    var cotaTopo = cotaBase + g.Hv, nA = num(ctx.nivelAgua, null), emp;
-    if (teoria === "coulomb") {
-      var alfaD = Math.atan2(g.H, Math.max(0, g.B - g.xbt)) * 180 / Math.PI; if (!(g.B - g.xbt > 1e-9)) alfaD = 90;
-      emp = em.calcular({ teoria: "coulomb", modo: "ativo", cotaTopo: cotaBase + g.H, cotaBase: cotaBase, camadas: ctx.camadas, nivelAgua: nA, q: q, beta: beta, alfa: alfaD, delta: num(m.delta, NaN), desprezarCoesao: m.desprezarCoesao === true });
-    } else emp = em.calcular({ teoria: "rankine", modo: "ativo", cotaTopo: cotaTopo, cotaBase: cotaBase, camadas: ctx.camadas, nivelAgua: nA, q: q, beta: beta, desprezarCoesao: m.desprezarCoesao === true });
-    if (!emp.ok) return { ok: false, pendencias: emp.pendencias, avisos: av.concat(emp.avisos), geometria: g };
-    av = av.concat(emp.avisos);
-    /* forças verticais (peso) e momentos em torno do pé */
-    var V = 0, Mr = 0, pesos = [], k;
-    partes.forEach(function (p) { var ac = areaCentro(p.poly); if (p.cunha && teoria === "coulomb") return; if (p.tipo === "solo" && teoria === "coulomb") return; var W = ac.a * p.gamma; pesos.push({ tipo: p.tipo, W: W, x: ac.x, y: ac.y }); V += W; Mr += W * ac.x; });
-    /* a sobrecarga sobre o aterro (lado de dentro do plano do calcanhar) pesa sobre o que está entre o tardoz e o plano: parcela resistente pequena, desprezada (a favor da segurança) */
-    var xE = g.B;   /* ponto de aplicação no plano do calcanhar */
-    var Eh = emp.Eh, Ev = emp.Ev, yE = emp.yE;
-    if (teoria === "coulomb" && g.back) { var fr = yE / g.H; xE = g.back.x0 + (g.back.x1 - g.back.x0) * fr; }
-    V += Ev; Mr += Ev * xE;
-    var Ms = Eh * yE + emp.Ew * emp.yW, H_ = Eh + emp.Ew;
-    /* SUBPRESSÃO na base: carga piezométrica linear do pé (nível d'água da frente, no máximo o terreno da frente = D) ao calcanhar (nível d'água do retroaterro): U = ½(hPé + hCalc)·γw·B, aplicada no centroide do trapézio.
-       Sem nível d'água informado, U = 0. Desconta de V (deslizamento e pressão na base) e entra no momento SOLICITANTE (levanta o muro). */
-    var hCal = nA != null ? Math.max(0, nA - cotaBase) : 0, hPe = nA != null ? Math.max(0, Math.min(nA, cotaBase + D) - cotaBase) : 0, U = 0.5 * (hPe + hCal) * GWm * g.B, xU = (hPe + hCal) > 1e-12 ? g.B * (hPe + 2 * hCal) / (3 * (hPe + hCal)) : 0;
-    if (U > 0) av.push("Subpressão na base considerada: U = " + U.toFixed(1) + " kN/m (carga piezométrica linear do pé, " + hPe.toFixed(2) + " m, ao calcanhar, " + hCal.toFixed(2) + " m). Confira o dreno do tardoz e a cortina de impermeabilização.");
-    var Vef = V - U, MsT = Ms + U * xU;
-    /* passivo: SÓ entra com o fator de redução informado pelo projetista, no solo da FRENTE; por padrão NÃO entra no momento resistente ao tombamento (opção explícita m.passivoNoTombamento) */
-    var Ep = 0, yEp = 0, fPas = num(m.passivoFator, null), pendPas = [];
-    if (m.passivo === true && D > 0) {
-      if (fPas == null || !(fPas > 0 && fPas <= 1)) { pendPas.push("pendente: fator de redução do empuxo passivo (0 a 1, dado do projetista): sem ele o passivo NÃO entra."); }
-      else {
-        var camF = arr(ctx.camadasFrente).length ? ctx.camadasFrente : ctx.camadas; if (!arr(ctx.camadasFrente).length) av.push("Empuxo passivo calculado com as camadas da seção (solo da frente = o mesmo perfil por cota): informe as camadas da FRENTE se forem outras.");
-        var pp = em.calcular({ teoria: "rankine", modo: "passivo", cotaTopo: cotaBase + D, cotaBase: cotaBase, camadas: camF, nivelAgua: null, q: 0 }); if (pp.ok) { Ep = fPas * pp.Eh; yEp = pp.yE; } else av = av.concat(pp.pendencias);
-        av.push("Empuxo passivo reduzido pelo fator " + fPas + " (informado pelo projetista); a camada de embutimento pode ser removida/erodida: confira.");
-      }
-    }
-    var Mrp = Mr + (m.passivoNoTombamento === true ? Ep * yEp : 0);
-    var tomb = { FS: MsT > 1e-9 ? Mrp / MsT : Infinity, Mres: Mrp, Msol: MsT, min: num(m.fsTomb, null), subpressao: U, passivoNoMomento: m.passivoNoTombamento === true };
-    var ca = num(m.adesaoBase, 0), xb = Vef > 1e-9 ? (Mr - MsT) / Vef : -Infinity, e = g.B / 2 - xb, nucleo = Math.abs(e) <= g.B / 6 + 1e-9, Bc = nucleo ? g.B : (e > 0 ? 3 * xb : 3 * (g.B - xb));
-    var resist = Math.max(0, Vef) * Math.tan(rad(dB)) + ca * Math.max(0, Math.min(g.B, Bc)) + Ep;
-    var desl = { FS: H_ > 1e-9 ? resist / H_ : Infinity, Hres: resist, Hsol: H_, min: num(m.fsDesliz, null), deltaBase: dB, adesao: ca, passivo: Ep, subpressao: U };
-    /* tensões na base com |e|: no núcleo (|e| ≤ B/6) trapézio; fora dele, contato parcial a partir do lado da resultante (e>0: do pé; e<0: do calcanhar) */
-    var sPe, sCal, dentro = xb > 0 && xb < g.B;
-    if (!dentro) { sPe = xb <= 0 ? Infinity : 0; sCal = xb >= g.B ? Infinity : 0; if (Vef <= 1e-9) { sPe = Infinity; sCal = Infinity; } }
-    else if (nucleo) { sPe = Vef / g.B * (1 + 6 * e / g.B); sCal = Vef / g.B * (1 - 6 * e / g.B); }
-    else if (e > 0) { sPe = 2 * Vef / (3 * xb); sCal = 0; } else { sPe = 0; sCal = 2 * Vef / (3 * (g.B - xb)); }
-    var base = { V: Vef, Vbruto: V, U: U, x: xb, e: e, nucleo: nucleo, sigPe: sPe, sigCalcanhar: sCal, sigMax: Math.max(sPe, sCal), ladoMax: sCal > sPe ? "calcanhar" : "pé", sigAdm: num(m.sigAdm, null), resultanteDentro: dentro };
-    if (!nucleo && dentro) av.push("Resultante fora do núcleo central (|e| = " + Math.abs(e).toFixed(2) + " m > B/6 = " + (g.B / 6).toFixed(2) + " m): contato parcial, tensão máxima no " + base.ladoMax + ".");
-    base.ok = base.sigAdm == null ? null : (base.resultanteDentro && base.sigMax <= base.sigAdm);
-    tomb.ok = tomb.min == null ? null : tomb.FS >= tomb.min; desl.ok = desl.min == null ? null : desl.FS >= desl.min;
-    var vq = pendPas.slice(); if (tomb.min == null) vq.push("pendente: FS mínimo ao tombamento (premissa do projetista, com a fonte)."); if (desl.min == null) vq.push("pendente: FS mínimo ao deslizamento."); if (base.sigAdm == null) vq.push("pendente: tensão admissível do solo da base (NBR 6122:2022, dado do projetista).");
-    return { ok: true, pendencias: vq, avisos: av, geometria: g, empuxo: emp, teoria: teoria, forcas: { V: Vef, Vbruto: V, U: U, Eh: Eh, Ev: Ev, Ew: emp.Ew, yE: yE, xE: xE, pesos: pesos, Ep: Ep }, tombamento: tomb, deslizamento: desl, base: base };
-  }
-
-  /* ---------- ruptura global: modelo de fatias com o muro como bloco ---------- */
-  function modeloGlobal(m, ctx, opc) {
-    var Es = ES(), g = geometria(m, ctx.beta); if (!g.ok) return { ok: false, pendencias: g.pendencias };
-    var X0 = num(ctx.X0, 0), cb = num(ctx.cotaBase, NaN), D = num(m.D, 0), beta = num(ctx.beta, 0), tan = Math.tan(rad(beta)), H = g.H, B = g.B, Lf = num(opc && opc.frente, 1.5 * H + 4), Lb = num(opc && opc.tras, 3 * H + 6), fundo = num(ctx.fundoGlobal, cb - H);
-    /* contorno a partir da cota D do terreno da frente */
-    var ct = g.contorno.map(function (p) { return [p[0], p[1]]; }), fr = [], i, cortou = false;
-    for (i = 0; i + 1 < ct.length; i++) {
-      var a = ct[i], b = ct[i + 1];
-      if (!cortou && D >= Math.min(a[1], b[1]) - 1e-12 && D <= Math.max(a[1], b[1]) + 1e-12 && Math.abs(b[1] - a[1]) > 1e-12) { var t = (D - a[1]) / (b[1] - a[1]); fr.push([a[0] + (b[0] - a[0]) * t, D]); cortou = true; fr.push(b); }
-      else if (cortou) fr.push(b);
-    }
-    if (!cortou) { fr = ct.slice(); if (D <= 1e-9) fr = ct.slice(); }
-    var prof = [[-Lf, D], [fr[0][0], D]].concat(fr.slice(1)).map(function (p) { return [p[0] + X0, p[1] + cb]; });
-    var last = prof[prof.length - 1]; if (Math.abs(last[1] - (cb + H)) > 1e-6 || true) { /* garante o canto de trás do topo */ }
-    var xt = g.xbt + X0, yt = cb + H, xe = B + X0 + Lb; prof.push([xe, yt + (xe - xt) * tan]);
-    var flat = []; prof.forEach(function (p) { flat.push(p[0], p[1]); });
-    /* sobrecarga: do canto do tardoz para trás */
-    var sob = num(ctx.q, 0) > 0 ? [{ q: num(ctx.q, 0), x0: xt, x1: xe }] : [];
-    var blocos = g.partes.filter(function (p) { return p.tipo === "muro"; }).map(function (p) { return { poly: p.poly.map(function (q) { return [q[0] + X0, q[1] + cb]; }), gamma: num(m.gamma, null) }; });
-    /* piezométrica: atrás do muro no nível d'água; na FRENTE desce até o terreno da frente (cb + D) — não existe lâmina d'água plana até a frente; sob a base, rampa linear (a mesma carga da subpressão) */
-    var nAg = num(ctx.nivelAgua, null), yFrente = Math.min(nAg == null ? 0 : nAg, cb + D);
-    var agua = nAg != null && ctx.gsatOk !== false ? { modo: "piezo", pts: [-Lf + X0, yFrente, X0, yFrente, B + X0, nAg, xe, nAg] } : { modo: "nenhum" };
-    return Es.modelo({ perfil: flat, camadas: ctx.camadas, agua: agua, sobrecarga: sob, blocos: blocos, fundo: fundo, trinca: ctx.trinca === "nao" ? null : "auto", trincaAgua: ctx.trinca === "agua" });   /* ⚠ trinca automática também no aterro coesivo atrás do muro (ver trincaDe em js/infcont.js) */
-  }
-  function global_(m, ctx, opc) {
-    var Es = ES(), M = modeloGlobal(m, ctx, opc); if (M.ok === false && M.pendencias && !M.P) return { ok: false, pendencias: M.pendencias };
-    if (M.pendencias && M.pendencias.length) return { ok: false, pendencias: M.pendencias };
-    var metodo = (opc && opc.metodo) || "bishop", r = Es.buscar(M, metodo, { fatias: 30, malha: opc && opc.malha, nRaios: 22 }); r.modelo = M; return r;
-  }
-  var InfContMuro = { VERSAO: 1, TIPOS: TIPOS, geometria: geometria, verificar: verificar, modeloGlobal: modeloGlobal, global: global_, areaCentro: areaCentro };
-  global.InfContMuro = InfContMuro;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfContMuro;
+/*RA:275266564648f7ca04c4dbc5369fb144:a2ffdaf7178049fe6e7b2879d501ea73*/
+(function (a) {
+"use strict";
+function b(r, s) { if (a[r]) return a[r]; if (typeof require === "function") { try { return require(s); } catch (t) {} } return null; }
+function c() { return b("InfContEmpuxo", "./infcontempuxo.js"); }
+function d() { return b("InfContEstab", "./infcontestab.js"); }
+function e(r) { return Array.isArray(r) ? r : []; }
+function f(r) { return typeof r === "number" && isFinite(r); }
+function g(r, s) { if (r == null || r === "") return s; var t = Number(String(r).replace(",", ".")); return isFinite(t) ? t : s; }
+function h(r) { return r * Math.PI / 180; }
+var i = 9.81;
+var j = { gravidade: "Muro de gravidade (concreto ciclópico ou alvenaria de pedra)", flexao: "Muro de flexão (L ou T)", gabiao: "Muro de gabião" };
+function k(r) {
+var s = 0, t = 0, u = 0, v, w = r.length; for (v = 0; v < w; v++) { var x = r[v], y = r[(v + 1) % w], z = x[0] * y[1] - y[0] * x[1]; s += z; t += (x[0] + y[0]) * z; u += (x[1] + y[1]) * z; }
+s /= 2; if (Math.abs(s) < 1e-12) return { a: 0, x: 0, y: 0 }; return { a: Math.abs(s), x: t / (6 * s), y: u / (6 * s) };
+}
+function l(r) { var s = 0, t; for (t = 0; t < r.length; t++) { var u = r[t], v = r[(t + 1) % r.length]; s += Math.sqrt((v[0] - u[0]) * (v[0] - u[0]) + (v[1] - u[1]) * (v[1] - u[1])); } return s; }
+function m(r, s) {
+r = r || {}; var t = r.tipo, u = [], v, w, x = [], y = [], z, A = null, B = Math.tan(h(s || 0));
+if (t === "gravidade") {
+v = g(r.H, NaN); w = g(r.B, NaN); var C = g(r.tc, NaN), D = g(r.ar, 0);
+if (!f(v) || v <= 0) u.push("pendente: altura H do muro."); if (!f(w) || w <= 0) u.push("pendente: largura B da base."); if (!f(C) || C <= 0) u.push("pendente: largura do topo."); if (u.length) return { ok: false, pendencias: u };
+var E = w - D - C; if (E < -1e-9 || D < 0) return { ok: false, pendencias: ["Geometria impossível: B − recuo do tardoz − largura do topo < 0."] };
+x.push({ poly: [[0, 0], [w, 0], [w - D, v], [E, v]], gamma: g(r.gamma, null), tipo: "muro" }); y = [[0, 0], [E, v], [w - D, v]]; z = w - D;
+A = { x0: w, y0: 0, x1: w - D, y1: v };
+if (D > 1e-9) x.push({ poly: [[w, 0], [w, v], [w - D, v]], gamma: "aterro", tipo: "solo" });
+} else if (t === "flexao") {
+v = g(r.H, NaN); w = g(r.B, NaN); var F = g(r.bp, 0), G = g(r.tb, NaN), H = g(r.ts, NaN), I = g(r.tsb, NaN);
+if (!f(v) || v <= 0) u.push("pendente: altura total H."); if (!f(w) || w <= 0) u.push("pendente: largura da base B."); if (!f(G) || G <= 0) u.push("pendente: espessura da sapata."); if (!f(H) || H <= 0) u.push("pendente: espessura do fuste no topo."); if (!f(I) || I < H) u.push("pendente: espessura do fuste na base (≥ a do topo)."); if (u.length) return { ok: false, pendencias: u };
+var J = F + I; if (J > w + 1e-9 || G >= v) return { ok: false, pendencias: ["Geometria impossível: o fuste não cabe na base, ou a sapata é mais alta que o muro."] };
+x.push({ poly: [[0, 0], [w, 0], [w, G], [0, G]], gamma: g(r.gamma, null), tipo: "muro" });
+x.push({ poly: [[F, G], [J, G], [J, v], [J - H, v]], gamma: g(r.gamma, null), tipo: "muro" });
+if (w - J > 1e-9) x.push({ poly: [[J, G], [w, G], [w, v], [J, v]], gamma: "aterro", tipo: "solo" });
+y = [[0, 0], [0, G], [F, G], [J - H, v], [J, v]]; z = J;
+} else if (t === "gabiao") {
+var K = e(r.degraus).map(function (Z) { return { w: g(Z && Z.w, NaN), h: g(Z && Z.h, NaN) }; }).filter(function (Z) { return f(Z.w) && Z.w > 0 && f(Z.h) && Z.h > 0; });
+if (!K.length) return { ok: false, pendencias: ["pendente: degraus do gabião (largura e altura de cada camada, de baixo para cima)."] };
+w = Math.max.apply(null, K.map(function (Z) { return Z.w; })); var L = 0, M = r.alinhar === "frente" ? "frente" : "tardoz"; v = 0; K.forEach(function (Z) { v += Z.h; });
+K.forEach(function (Z, _) {
+var $ = M === "frente" ? 0 : w - Z.w, aa = $ + Z.w; x.push({ poly: [[$, L], [aa, L], [aa, L + Z.h], [$, L + Z.h]], gamma: g(r.gamma, null), tipo: "muro" });
+if (aa < w - 1e-9) x.push({ poly: [[aa, L], [w, L], [w, L + Z.h], [aa, L + Z.h]], gamma: "aterro", tipo: "solo" });
+L += Z.h;
+});
+if (M === "tardoz") { y = [[w - K[0].w, 0]]; var N = 0; K.forEach(function (Z) { y.push([w - Z.w, N + Z.h]); if (K.indexOf(Z) + 1 < K.length) y.push([w - K[K.indexOf(Z) + 1].w, N + Z.h]); N += Z.h; }); y.push([w, v]); z = w; }
+else { y = [[0, 0]]; var O = 0; K.forEach(function (Z, _) { y.push([0, O + Z.h]); O += Z.h; }); z = K[K.length - 1].w; y.push([z, v]); }
+} else return { ok: false, pendencias: ["pendente: tipo do muro (gravidade, flexão ou gabião)."] };
+if (w - z > 1e-9) x.push({ poly: [[z, v], [w, v], [w, v + (w - z) * B]], gamma: "aterro", tipo: "solo", cunha: true });
+var P = v + Math.max(0, w - z) * B, Q = 0, R = 0, S = 0;
+x.forEach(function (Z) { if (Z.tipo === "muro") { var _ = k(Z.poly); Q += _.a; } });
+var T = 0, U = y; for (var V = 0; V + 1 < U.length; V++) { var W = U[V], X = U[V + 1]; T += Math.sqrt((X[0] - W[0]) * (X[0] - W[0]) + (X[1] - W[1]) * (X[1] - W[1])); }
+var Y = A ? Math.sqrt((A.x1 - A.x0) * (A.x1 - A.x0) + (A.y1 - A.y0) * (A.y1 - A.y0)) : v; T += Y;
+return { ok: true, pendencias: [], partes: x, contorno: y, B: w, H: v, Hv: P, xbt: z, back: A, area: Q, forma: T, tipo: t };
+}
+function n(r, s) {
+var t = c(), u = [], v = [], w = m(r, s && s.beta); if (!w.ok) return { ok: false, pendencias: w.pendencias, avisos: v };
+s = s || {}; var x = g(r.gamma, null), y = g(s.cotaBase, NaN), z = g(r.D, 0), A = g(s.beta, 0), B = g(s.q, 0);
+if (x == null) u.push("pendente: peso específico do material do muro (kN/m³)."); if (!f(y)) u.push("pendente: cota da base do muro.");
+var C = g(r.deltaBase, NaN); if (!f(C)) u.push("pendente: ângulo de atrito entre a base do muro e o solo (δ base)."); if (!e(s.camadas).length) u.push("pendente: camadas do retroaterro (γ, c', φ').");
+if (u.length) return { ok: false, pendencias: u, avisos: v, geometria: w };
+if (r.tipo === "gabiao" && x != null && x > 24 + 1e-9) v.push("γ do gabião = " + x + " kN/m³ parece ser o γ da PEDRA: o γ do gabião é γ_pedra·(1 − n), com n a porosidade (típico 16 a 19 kN/m³ para pedra de 26 a 27 e n ≈ 30 a 40 %). Confira.");
+var D = r.teoria === "coulomb" && r.tipo === "gravidade" ? "coulomb" : "rankine"; if (r.teoria === "coulomb" && r.tipo !== "gravidade") v.push("Coulomb só no muro de gravidade: usado Rankine no plano do calcanhar.");
+var E = d(), F = null; (function () { var va = { camadas: e(s.camadas).map(function (wa) { return { topo: wa.topo == null ? Infinity : g(wa.topo, Infinity), gamma: g(wa.gamma, null) }; }) }; va.camadas.sort(function (wa, xa) { return xa.topo - wa.topo; }); F = function (wa) { for (var xa = va.camadas.length - 1; xa >= 0; xa--) if (wa <= va.camadas[xa].topo + 1e-12) return va.camadas[xa].gamma; return va.camadas[0].gamma; }; })();
+var G = w.partes.map(function (va) { var wa = va.gamma === "aterro" ? F(y + (H(va.poly).y)) : va.gamma; return { poly: va.poly, gamma: wa, tipo: va.tipo, cunha: va.cunha }; });
+function H(va) { return k(va); }
+if (G.some(function (va) { return va.gamma == null; })) { u.push("pendente: γ do retroaterro."); return { ok: false, pendencias: u, avisos: v, geometria: w }; }
+var I = y + w.Hv, J = g(s.nivelAgua, null), K;
+if (D === "coulomb") {
+var L = Math.atan2(w.H, Math.max(0, w.B - w.xbt)) * 180 / Math.PI; if (!(w.B - w.xbt > 1e-9)) L = 90;
+K = t.calcular({ teoria: "coulomb", modo: "ativo", cotaTopo: y + w.H, cotaBase: y, camadas: s.camadas, nivelAgua: J, q: B, beta: A, alfa: L, delta: g(r.delta, NaN), desprezarCoesao: r.desprezarCoesao === true });
+} else K = t.calcular({ teoria: "rankine", modo: "ativo", cotaTopo: I, cotaBase: y, camadas: s.camadas, nivelAgua: J, q: B, beta: A, desprezarCoesao: r.desprezarCoesao === true });
+if (!K.ok) return { ok: false, pendencias: K.pendencias, avisos: v.concat(K.avisos), geometria: w };
+v = v.concat(K.avisos);
+var M = 0, N = 0, O = [], P;
+G.forEach(function (va) { var wa = k(va.poly); if (va.cunha && D === "coulomb") return; if (va.tipo === "solo" && D === "coulomb") return; var xa = wa.a * va.gamma; O.push({ tipo: va.tipo, W: xa, x: wa.x, y: wa.y }); M += xa; N += xa * wa.x; });
+var Q = w.B;
+var R = K.Eh, S = K.Ev, T = K.yE;
+if (D === "coulomb" && w.back) { var U = T / w.H; Q = w.back.x0 + (w.back.x1 - w.back.x0) * U; }
+M += S; N += S * Q;
+var V = R * T + K.Ew * K.yW, W = R + K.Ew;
+var X = J != null ? Math.max(0, J - y) : 0, Y = J != null ? Math.max(0, Math.min(J, y + z) - y) : 0, Z = 0.5 * (Y + X) * i * w.B, _ = (Y + X) > 1e-12 ? w.B * (Y + 2 * X) / (3 * (Y + X)) : 0;
+if (Z > 0) v.push("Subpressão na base considerada: U = " + Z.toFixed(1) + " kN/m (carga piezométrica linear do pé, " + Y.toFixed(2) + " m, ao calcanhar, " + X.toFixed(2) + " m). Confira o dreno do tardoz e a cortina de impermeabilização.");
+var $ = M - Z, aa = V + Z * _;
+var ba = 0, ca = 0, da = g(r.passivoFator, null), ea = [];
+if (r.passivo === true && z > 0) {
+if (da == null || !(da > 0 && da <= 1)) { ea.push("pendente: fator de redução do empuxo passivo (0 a 1, dado do projetista): sem ele o passivo NÃO entra."); }
+else {
+var fa = e(s.camadasFrente).length ? s.camadasFrente : s.camadas; if (!e(s.camadasFrente).length) v.push("Empuxo passivo calculado com as camadas da seção (solo da frente = o mesmo perfil por cota): informe as camadas da FRENTE se forem outras.");
+var ga = t.calcular({ teoria: "rankine", modo: "passivo", cotaTopo: y + z, cotaBase: y, camadas: fa, nivelAgua: null, q: 0 }); if (ga.ok) { ba = da * ga.Eh; ca = ga.yE; } else v = v.concat(ga.pendencias);
+v.push("Empuxo passivo reduzido pelo fator " + da + " (informado pelo projetista); a camada de embutimento pode ser removida/erodida: confira.");
+}
+}
+var ha = N + (r.passivoNoTombamento === true ? ba * ca : 0);
+var ia = { FS: aa > 1e-9 ? ha / aa : Infinity, Mres: ha, Msol: aa, min: g(r.fsTomb, null), subpressao: Z, passivoNoMomento: r.passivoNoTombamento === true };
+var ja = g(r.adesaoBase, 0), ka = $ > 1e-9 ? (N - aa) / $ : -Infinity, la = w.B / 2 - ka, ma = Math.abs(la) <= w.B / 6 + 1e-9, na = ma ? w.B : (la > 0 ? 3 * ka : 3 * (w.B - ka));
+var oa = Math.max(0, $) * Math.tan(h(C)) + ja * Math.max(0, Math.min(w.B, na)) + ba;
+var pa = { FS: W > 1e-9 ? oa / W : Infinity, Hres: oa, Hsol: W, min: g(r.fsDesliz, null), deltaBase: C, adesao: ja, passivo: ba, subpressao: Z };
+var qa, ra, sa = ka > 0 && ka < w.B;
+if (!sa) { qa = ka <= 0 ? Infinity : 0; ra = ka >= w.B ? Infinity : 0; if ($ <= 1e-9) { qa = Infinity; ra = Infinity; } }
+else if (ma) { qa = $ / w.B * (1 + 6 * la / w.B); ra = $ / w.B * (1 - 6 * la / w.B); }
+else if (la > 0) { qa = 2 * $ / (3 * ka); ra = 0; } else { qa = 0; ra = 2 * $ / (3 * (w.B - ka)); }
+var ta = { V: $, Vbruto: M, U: Z, x: ka, e: la, nucleo: ma, sigPe: qa, sigCalcanhar: ra, sigMax: Math.max(qa, ra), ladoMax: ra > qa ? "calcanhar" : "pé", sigAdm: g(r.sigAdm, null), resultanteDentro: sa };
+if (!ma && sa) v.push("Resultante fora do núcleo central (|e| = " + Math.abs(la).toFixed(2) + " m > B/6 = " + (w.B / 6).toFixed(2) + " m): contato parcial, tensão máxima no " + ta.ladoMax + ".");
+ta.ok = ta.sigAdm == null ? null : (ta.resultanteDentro && ta.sigMax <= ta.sigAdm);
+ia.ok = ia.min == null ? null : ia.FS >= ia.min; pa.ok = pa.min == null ? null : pa.FS >= pa.min;
+var ua = ea.slice(); if (ia.min == null) ua.push("pendente: FS mínimo ao tombamento (premissa do projetista, com a fonte)."); if (pa.min == null) ua.push("pendente: FS mínimo ao deslizamento."); if (ta.sigAdm == null) ua.push("pendente: tensão admissível do solo da base (NBR 6122:2022, dado do projetista).");
+return { ok: true, pendencias: ua, avisos: v, geometria: w, empuxo: K, teoria: D, forcas: { V: $, Vbruto: M, U: Z, Eh: R, Ev: S, Ew: K.Ew, yE: T, xE: Q, pesos: O, Ep: ba }, tombamento: ia, deslizamento: pa, base: ta };
+}
+function o(r, s, t) {
+var u = d(), v = m(r, s.beta); if (!v.ok) return { ok: false, pendencias: v.pendencias };
+var w = g(s.X0, 0), x = g(s.cotaBase, NaN), y = g(r.D, 0), z = g(s.beta, 0), A = Math.tan(h(z)), B = v.H, C = v.B, D = g(t && t.frente, 1.5 * B + 4), E = g(t && t.tras, 3 * B + 6), F = g(s.fundoGlobal, x - B);
+var G = v.contorno.map(function (Y) { return [Y[0], Y[1]]; }), H = [], I, J = false;
+for (I = 0; I + 1 < G.length; I++) {
+var K = G[I], L = G[I + 1];
+if (!J && y >= Math.min(K[1], L[1]) - 1e-12 && y <= Math.max(K[1], L[1]) + 1e-12 && Math.abs(L[1] - K[1]) > 1e-12) { var M = (y - K[1]) / (L[1] - K[1]); H.push([K[0] + (L[0] - K[0]) * M, y]); J = true; H.push(L); }
+else if (J) H.push(L);
+}
+if (!J) { H = G.slice(); if (y <= 1e-9) H = G.slice(); }
+var N = [[-D, y], [H[0][0], y]].concat(H.slice(1)).map(function (Y) { return [Y[0] + w, Y[1] + x]; });
+var O = N[N.length - 1]; if (Math.abs(O[1] - (x + B)) > 1e-6 || true) { }
+var P = v.xbt + w, Q = x + B, R = C + w + E; N.push([R, Q + (R - P) * A]);
+var S = []; N.forEach(function (Y) { S.push(Y[0], Y[1]); });
+var T = g(s.q, 0) > 0 ? [{ q: g(s.q, 0), x0: P, x1: R }] : [];
+var U = v.partes.filter(function (Y) { return Y.tipo === "muro"; }).map(function (Y) { return { poly: Y.poly.map(function (Z) { return [Z[0] + w, Z[1] + x]; }), gamma: g(r.gamma, null) }; });
+var V = g(s.nivelAgua, null), W = Math.min(V == null ? 0 : V, x + y);
+var X = V != null && s.gsatOk !== false ? { modo: "piezo", pts: [-D + w, W, w, W, C + w, V, R, V] } : { modo: "nenhum" };
+return u.modelo({ perfil: S, camadas: s.camadas, agua: X, sobrecarga: T, blocos: U, fundo: F, trinca: s.trinca === "nao" ? null : "auto", trincaAgua: s.trinca === "agua" });
+}
+function p(r, s, t) {
+var u = d(), v = o(r, s, t); if (v.ok === false && v.pendencias && !v.P) return { ok: false, pendencias: v.pendencias };
+if (v.pendencias && v.pendencias.length) return { ok: false, pendencias: v.pendencias };
+var w = (t && t.metodo) || "bishop", x = u.buscar(v, w, { fatias: 30, malha: t && t.malha, nRaios: 22 }); x.modelo = v; return x;
+}
+var q = { VERSAO: 1, TIPOS: j, geometria: m, verificar: n, modeloGlobal: o, global: p, areaCentro: k };
+a.InfContMuro = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

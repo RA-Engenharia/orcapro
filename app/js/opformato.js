@@ -1,236 +1,189 @@
-/* =====================================================================
- * opformato.js — OS ARQUIVOS DO ORÇAPRO (motor puro, Node-testável)
- *
- * Pedido do Rogério, 07/10/2026: "o nosso tem
- * que ter uma sigla e um tipo de arquivo, para compartilhar com outros
- * usuários o que foi criado aqui dentro". Ver PLANO-BIM-FAMILIAS-FORMATOS.md.
- *
- *   .opbim  Projeto OrçaPRO  (≈ .rvt) — ZIP: manifesto + modelo + famílias + IFC vinculados
- *   .optpl  Template OrçaPRO (≈ .rte) — JSON: níveis, tipos, famílias, estilos das vistas
- *   .opfam  Família OrçaPRO  (≈ .rfa) — JSON: uma família paramétrica (js/familia.js)
- *
- * Os três têm o MESMO cabeçalho: formato, versao, app, criadoEm, autor e
- * hash (SHA-256 do conteúdo). Na leitura:
- *   • formato errado ou JSON quebrado → recusa com o motivo;
- *   • hash não confere → recusa ("o arquivo foi alterado ou corrompido");
- *   • versão MAIS NOVA que a deste app → recusa ("atualize o OrçaPRO");
- *   • versão mais antiga → MIGRA e avisa.
- * ⚠ Família e template nunca levam preço nem dado de cliente; o projeto
- *   leva o que é do MODELO (geometria, parâmetros, vistas), não o orçamento.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var EXT = { projeto: ".opbim", template: ".optpl", familia: ".opfam" };
-  var FORMATO = { projeto: "OrcaPRO-Projeto", template: "OrcaPRO-Template", familia: "OrcaPRO-Familia" };
-  var VERSAO = { projeto: 1, template: 1, familia: 1 };
-  var NOMES = { projeto: "Projeto OrçaPRO", template: "Template OrçaPRO", familia: "Família OrçaPRO" };
-
-  function txt(v) { return v == null ? "" : String(v); }
-
-  /* ------------------------------------------------- SHA-256 (síncrono) */
-  function utf8(s) {
-    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
-    var out = [], i = 0; s = txt(s);
-    for (; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) { c = 0x10000 + ((c - 0xd800) << 10) + (s.charCodeAt(++i) - 0xdc00); }
-      if (c < 0x80) out.push(c); else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63);
-      else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
-      else out.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63);
-    }
-    return new Uint8Array(out);
-  }
-  var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
-  function sha256(dados) {
-    var b = typeof dados === "string" ? utf8(dados) : (dados instanceof Uint8Array ? dados : new Uint8Array(dados || []));
-    var n = b.length, total = ((n + 9 + 63) >> 6) << 6, m = new Uint8Array(total);
-    m.set(b); m[n] = 0x80;
-    var bits = n * 8; m[total - 4] = (bits >>> 24) & 255; m[total - 3] = (bits >>> 16) & 255; m[total - 2] = (bits >>> 8) & 255; m[total - 1] = bits & 255;
-    m[total - 8] = Math.floor(n / 0x20000000) & 255;
-    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], w = new Array(64);
-    for (var o = 0; o < total; o += 64) {
-      for (var i = 0; i < 16; i++) w[i] = (m[o + i * 4] << 24) | (m[o + i * 4 + 1] << 16) | (m[o + i * 4 + 2] << 8) | m[o + i * 4 + 3];
-      for (i = 16; i < 64; i++) {
-        var s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
-        var s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
-        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-      }
-      var a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-      for (i = 0; i < 64; i++) {
-        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-        var t1 = (hh + S1 + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
-        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-        var t2 = (S0 + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
-        hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
-      }
-      h[0] = (h[0] + a) | 0; h[1] = (h[1] + bb) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
-      h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;
-    }
-    return h.map(function (x) { return ("00000000" + (x >>> 0).toString(16)).slice(-8); }).join("");
-  }
-
-  /* ---------------------------------------------------------- cabeçalho */
-  function cabecalho(tipo, meta) {
-    meta = meta || {};
-    return { formato: FORMATO[tipo], versao: VERSAO[tipo], app: txt(meta.app) || "OrçaPRO",
-             criadoEm: meta.criadoEm || new Date().toISOString(), autor: txt(meta.autor), descricao: txt(meta.descricao) };
-  }
-  /* confere o cabeçalho; devolve null se ok ou o motivo */
-  function conferir(tipo, obj, corpo) {
-    if (!obj || typeof obj !== "object") return "o arquivo não é um " + NOMES[tipo] + " (conteúdo vazio ou ilegível)";
-    if (obj.formato !== FORMATO[tipo]) {
-      var outro = null; Object.keys(FORMATO).forEach(function (k) { if (FORMATO[k] === obj.formato) outro = k; });
-      return outro ? "este arquivo é um " + NOMES[outro] + " (" + EXT[outro] + "), não um " + NOMES[tipo] + " (" + EXT[tipo] + ")"
-                   : "o arquivo não é um " + NOMES[tipo] + " (formato \"" + txt(obj.formato) + "\")";
-    }
-    if (!(obj.versao >= 1)) return "versão do arquivo ausente";
-    if (obj.versao > VERSAO[tipo]) return "o arquivo é da versão " + obj.versao + " do formato; este OrçaPRO lê até a " + VERSAO[tipo] + ". Atualize o OrçaPRO para abrir.";
-    if (corpo !== undefined && obj.hash && obj.hash !== sha256(JSON.stringify(corpo))) return "o arquivo foi alterado fora do OrçaPRO ou está corrompido (a conferência de integridade não bate)";
-    return null;
-  }
-  /* MIGRAÇÕES por formato e versão: fn(obj) → obj na versão seguinte. Vazio na v1;
-     a próxima mudança de formato entra aqui e o teste cobra que a v1 continue abrindo. */
-  var MIGRAR = { projeto: {}, template: {}, familia: {} };
-  function migrar(tipo, obj) {
-    var avisos = [];
-    while (obj.versao < VERSAO[tipo]) {
-      var fn = MIGRAR[tipo][obj.versao];
-      if (!fn) throw new Error("não sei atualizar " + NOMES[tipo] + " da versão " + obj.versao);
-      obj = fn(obj); avisos.push(NOMES[tipo] + " atualizado da versão " + (obj.versao - 1) + " para a " + obj.versao);
-    }
-    return { obj: obj, avisos: avisos };
-  }
-  function lerJson(texto) {
-    var s = txt(texto); if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
-    try { return JSON.parse(s); } catch (e) { return null; }
-  }
-
-  /* ------------------------------------------------------------ FAMÍLIA */
-  function semPreco(fam) {
-    var f = JSON.parse(JSON.stringify(fam || {}));
-    if (f.quantitativo) { delete f.quantitativo.preco; delete f.quantitativo.custo; delete f.quantitativo.valor; }
-    /* F1: o tipo e os serviços também levam código (nunca o preço) */
-    var tira = function (o) { if (o && typeof o === "object") ["preco", "custo", "valor", "custoUnitario", "custoMO", "custoMAT", "custoEQ"].forEach(function (k) { delete o[k]; }); };
-    (Array.isArray(f.tipos) ? f.tipos : []).forEach(tira);
-    (Array.isArray(f.servicos) ? f.servicos : []).forEach(tira);
-    return f;
-  }
-  function familiaParaArquivo(fam, meta) {
-    var corpo = semPreco(fam), o = cabecalho("familia", meta);
-    o.hash = sha256(JSON.stringify(corpo)); o.familia = corpo;
-    return JSON.stringify(o, null, 1);
-  }
-  function lerFamilia(texto, validar) {
-    var o = lerJson(texto);
-    var motivo = conferir("familia", o, o && o.familia);
-    if (motivo) return { ok: false, erros: [motivo] };
-    var mg; try { mg = migrar("familia", o); } catch (e) { return { ok: false, erros: [e.message] }; }
-    var fam = mg.obj.familia;
-    var v = typeof validar === "function" ? validar(fam) : { ok: true, erros: [], avisos: [] };
-    if (!v.ok) return { ok: false, erros: ["a família tem problemas: " + v.erros.join("; ")] };
-    return { ok: true, familia: fam, meta: { autor: o.autor, criadoEm: o.criadoEm, app: o.app }, avisos: mg.avisos.concat(v.avisos || []) };
-  }
-
-  /* ----------------------------------------------------------- TEMPLATE
-   * template = { nome, niveis:[{nome, elevacao}], tiposParede:[…], familias:[família…],
-   *              estilos2d:{ planta:{…}, corte:{…} }, unidades:{…} } */
-  function templateParaArquivo(tpl, meta) {
-    var corpo = JSON.parse(JSON.stringify(tpl || {}));
-    corpo.familias = (corpo.familias || []).map(semPreco);
-    var o = cabecalho("template", meta); o.hash = sha256(JSON.stringify(corpo)); o.template = corpo;
-    return JSON.stringify(o, null, 1);
-  }
-  function lerTemplate(texto, validarFamilia) {
-    var o = lerJson(texto);
-    var motivo = conferir("template", o, o && o.template);
-    if (motivo) return { ok: false, erros: [motivo] };
-    var mg; try { mg = migrar("template", o); } catch (e) { return { ok: false, erros: [e.message] }; }
-    var t = mg.obj.template || {}, avisos = mg.avisos.slice(), fams = [];
-    (t.familias || []).forEach(function (f) {
-      var v = typeof validarFamilia === "function" ? validarFamilia(f) : { ok: true };
-      if (v.ok) fams.push(f); else avisos.push("família \"" + txt(f.nome) + "\" ficou de fora: " + v.erros.join("; "));
-    });
-    t.familias = fams;
-    return { ok: true, template: t, meta: { autor: o.autor, criadoEm: o.criadoEm, app: o.app }, avisos: avisos };
-  }
-
-  /* ------------------------------------------------------------ PROJETO
-   * proj = { nome, modelo:{ edicao:[ops], niveis:[…], desenho2d:{…}, … },
-   *          familias:[família…], ifcs:[{ nome, bytes:Uint8Array }],
- *          malhas:[{ nome, bytes }] (glb/obj/… e o .json do SketchUp; opções em modelo.malhas),
-   *          extras:{ "<nome>.json": objeto } }   (extras: parâmetros de famílias importadas, atributos do SketchUp…)
-   * ZIP: manifesto.json (cabeçalho + lista de arquivos com sha256 e tamanho),
-   *      modelo.json, familias/<id>.opfam, ifc/<nome>, malhas/<nome>, extras/<nome>.json */
-  function nomeSeguro(s) { return txt(s).replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "arquivo"; }
-  function projetoParaZip(proj, meta, zipEscrever) {
-    if (typeof zipEscrever !== "function") throw new Error("sem o gravador de ZIP");
-    proj = proj || {};
-    var arq = {}, lista = [];
-    function por(nome, bytes) { arq[nome] = bytes; lista.push({ nome: nome, bytes: bytes.length, sha256: sha256(bytes) }); }
-    por("modelo.json", utf8(JSON.stringify({ nome: txt(proj.nome), modelo: proj.modelo || {} })));
-    (proj.familias || []).forEach(function (f) { por("familias/" + nomeSeguro(f.id || f.nome) + EXT.familia, utf8(familiaParaArquivo(f, meta))); });
-    (proj.ifcs || []).forEach(function (x) { por("ifc/" + nomeSeguro(x.nome), x.bytes instanceof Uint8Array ? x.bytes : utf8(txt(x.bytes))); });
-    (proj.malhas || []).forEach(function (x) { por("malhas/" + nomeSeguro(x.nome), x.bytes instanceof Uint8Array ? x.bytes : utf8(txt(x.bytes))); });
-    Object.keys(proj.extras || {}).forEach(function (k) { por("extras/" + nomeSeguro(k), utf8(JSON.stringify(proj.extras[k]))); });
-    var man = cabecalho("projeto", meta); man.nome = txt(proj.nome); man.arquivos = lista;
-    man.hash = sha256(JSON.stringify(lista));
-    arq["manifesto.json"] = utf8(JSON.stringify(man, null, 1));
-    return zipEscrever(arq);
-  }
-  function deUtf8(b) {
-    if (typeof TextDecoder !== "undefined") return new TextDecoder("utf-8").decode(b);
-    var s = ""; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); try { return decodeURIComponent(escape(s)); } catch (e) { return s; }
-  }
-  function lerProjeto(bytes, zipLer, opts) {
-    if (typeof zipLer !== "function") return Promise.resolve({ ok: false, erros: ["sem o leitor de ZIP"] });
-    opts = opts || {};
-    return zipLer(bytes, opts).then(function (arq) {
-      var manB = arq["manifesto.json"];
-      if (!manB) return { ok: false, erros: ["o arquivo não é um Projeto OrçaPRO (.opbim): falta o manifesto"] };
-      var man = lerJson(deUtf8(manB));
-      var motivo = conferir("projeto", man, man && man.arquivos);
-      if (motivo) return { ok: false, erros: [motivo] };
-      /* cada arquivo do pacote confere com o manifesto: tamanho e SHA-256 */
-      var faltando = [], alterados = [];
-      (man.arquivos || []).forEach(function (a) {
-        var b = arq[a.nome];
-        if (!b) faltando.push(a.nome);
-        else if (b.length !== a.bytes || sha256(b) !== a.sha256) alterados.push(a.nome);
-      });
-      if (faltando.length || alterados.length) return { ok: false, erros: ["o projeto está incompleto ou foi alterado: " + faltando.concat(alterados).join(", ")] };
-      var mg; try { mg = migrar("projeto", man); } catch (e) { return { ok: false, erros: [e.message] }; }
-      var mod = lerJson(deUtf8(arq["modelo.json"] || new Uint8Array(0))) || {};
-      var avisos = mg.avisos.slice(), familias = [], ifcs = [], malhas = [], extras = {};
-      Object.keys(arq).sort().forEach(function (nome) {
-        if (/^familias\//.test(nome)) {
-          var r = lerFamilia(deUtf8(arq[nome]), opts.validarFamilia);
-          if (r.ok) familias.push(r.familia); else avisos.push(nome + ": " + r.erros.join("; "));
-        } else if (/^ifc\//.test(nome)) ifcs.push({ nome: nome.slice(4), bytes: arq[nome] });
-        else if (/^malhas\//.test(nome)) malhas.push({ nome: nome.slice(7), bytes: arq[nome] });
-        else if (/^extras\//.test(nome)) extras[nome.slice(7)] = lerJson(deUtf8(arq[nome]));
-      });
-      return { ok: true, nome: mod.nome || man.nome || "", modelo: mod.modelo || {}, familias: familias, ifcs: ifcs, malhas: malhas, extras: extras,
-               meta: { autor: man.autor, criadoEm: man.criadoEm, app: man.app }, avisos: avisos };
-    }).catch(function (e) { return { ok: false, erros: ["não consegui ler o projeto: " + e.message] }; });
-  }
-
-  /* que arquivo é este? pela extensão e, na dúvida, pelo conteúdo */
-  function tipoDoArquivo(nome, primeirosBytes) {
-    var n = txt(nome).toLowerCase(), t = null;
-    Object.keys(EXT).forEach(function (k) { if (n.slice(-EXT[k].length) === EXT[k]) t = k; });
-    if (t) return t;
-    if (primeirosBytes && primeirosBytes[0] === 0x50 && primeirosBytes[1] === 0x4b) return "zip";
-    return null;
-  }
-
-  var OpFormato = {
-    EXT: EXT, FORMATO: FORMATO, VERSAO: VERSAO, NOMES: NOMES, _MIGRAR: MIGRAR,
-    sha256: sha256, utf8: utf8,
-    familiaParaArquivo: familiaParaArquivo, lerFamilia: lerFamilia,
-    templateParaArquivo: templateParaArquivo, lerTemplate: lerTemplate,
-    projetoParaZip: projetoParaZip, lerProjeto: lerProjeto, tipoDoArquivo: tipoDoArquivo, nomeSeguro: nomeSeguro
-  };
-  global.OpFormato = OpFormato;
-  if (typeof module !== "undefined" && module.exports) module.exports = OpFormato;
+/*RA:4249ae4279b146345e4d282a84ec147c:38c083571a94bc032875d26ed46645b9*/
+(function (a) {
+"use strict";
+var b = { projeto: ".opbim", template: ".optpl", familia: ".opfam" };
+var c = { projeto: "OrcaPRO-Projeto", template: "OrcaPRO-Template", familia: "OrcaPRO-Familia" };
+var d = { projeto: 1, template: 1, familia: 1 };
+var e = { projeto: "Projeto OrçaPRO", template: "Template OrçaPRO", familia: "Família OrçaPRO" };
+function f(z) { return z == null ? "" : String(z); }
+function g(z) {
+if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(z);
+var A = [], B = 0; z = f(z);
+for (; B < z.length; B++) {
+var C = z.charCodeAt(B);
+if (C >= 0xd800 && C <= 0xdbff && B + 1 < z.length) { C = 0x10000 + ((C - 0xd800) << 10) + (z.charCodeAt(++B) - 0xdc00); }
+if (C < 0x80) A.push(C); else if (C < 0x800) A.push(0xc0 | C >> 6, 0x80 | C & 63);
+else if (C < 0x10000) A.push(0xe0 | C >> 12, 0x80 | C >> 6 & 63, 0x80 | C & 63);
+else A.push(0xf0 | C >> 18, 0x80 | C >> 12 & 63, 0x80 | C >> 6 & 63, 0x80 | C & 63);
+}
+return new Uint8Array(A);
+}
+var h = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+function i(z) {
+var A = typeof z === "string" ? g(z) : (z instanceof Uint8Array ? z : new Uint8Array(z || []));
+var B = A.length, C = ((B + 9 + 63) >> 6) << 6, D = new Uint8Array(C);
+D.set(A); D[B] = 0x80;
+var E = B * 8; D[C - 4] = (E >>> 24) & 255; D[C - 3] = (E >>> 16) & 255; D[C - 2] = (E >>> 8) & 255; D[C - 1] = E & 255;
+D[C - 8] = Math.floor(B / 0x20000000) & 255;
+var F = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], G = new Array(64);
+for (var H = 0; H < C; H += 64) {
+for (var I = 0; I < 16; I++) G[I] = (D[H + I * 4] << 24) | (D[H + I * 4 + 1] << 16) | (D[H + I * 4 + 2] << 8) | D[H + I * 4 + 3];
+for (I = 16; I < 64; I++) {
+var J = ((G[I - 15] >>> 7) | (G[I - 15] << 25)) ^ ((G[I - 15] >>> 18) | (G[I - 15] << 14)) ^ (G[I - 15] >>> 3);
+var K = ((G[I - 2] >>> 17) | (G[I - 2] << 15)) ^ ((G[I - 2] >>> 19) | (G[I - 2] << 13)) ^ (G[I - 2] >>> 10);
+G[I] = (G[I - 16] + J + G[I - 7] + K) | 0;
+}
+var L = F[0], M = F[1], N = F[2], O = F[3], P = F[4], Q = F[5], R = F[6], S = F[7];
+for (I = 0; I < 64; I++) {
+var T = ((P >>> 6) | (P << 26)) ^ ((P >>> 11) | (P << 21)) ^ ((P >>> 25) | (P << 7));
+var U = (S + T + ((P & Q) ^ (~P & R)) + h[I] + G[I]) | 0;
+var V = ((L >>> 2) | (L << 30)) ^ ((L >>> 13) | (L << 19)) ^ ((L >>> 22) | (L << 10));
+var W = (V + ((L & M) ^ (L & N) ^ (M & N))) | 0;
+S = R; R = Q; Q = P; P = (O + U) | 0; O = N; N = M; M = L; L = (U + W) | 0;
+}
+F[0] = (F[0] + L) | 0; F[1] = (F[1] + M) | 0; F[2] = (F[2] + N) | 0; F[3] = (F[3] + O) | 0;
+F[4] = (F[4] + P) | 0; F[5] = (F[5] + Q) | 0; F[6] = (F[6] + R) | 0; F[7] = (F[7] + S) | 0;
+}
+return F.map(function (X) { return ("00000000" + (X >>> 0).toString(16)).slice(-8); }).join("");
+}
+function j(z, A) {
+A = A || {};
+return { formato: c[z], versao: d[z], app: f(A.app) || "OrçaPRO",
+criadoEm: A.criadoEm || new Date().toISOString(), autor: f(A.autor), descricao: f(A.descricao) };
+}
+function k(z, A, B) {
+if (!A || typeof A !== "object") return "o arquivo não é um " + e[z] + " (conteúdo vazio ou ilegível)";
+if (A.formato !== c[z]) {
+var C = null; Object.keys(c).forEach(function (D) { if (c[D] === A.formato) C = D; });
+return C ? "este arquivo é um " + e[C] + " (" + b[C] + "), não um " + e[z] + " (" + b[z] + ")"
+: "o arquivo não é um " + e[z] + " (formato \"" + f(A.formato) + "\")";
+}
+if (!(A.versao >= 1)) return "versão do arquivo ausente";
+if (A.versao > d[z]) return "o arquivo é da versão " + A.versao + " do formato; este OrçaPRO lê até a " + d[z] + ". Atualize o OrçaPRO para abrir.";
+if (B !== undefined && A.hash && A.hash !== i(JSON.stringify(B))) return "o arquivo foi alterado fora do OrçaPRO ou está corrompido (a conferência de integridade não bate)";
+return null;
+}
+var l = { projeto: {}, template: {}, familia: {} };
+function m(z, A) {
+var B = [];
+while (A.versao < d[z]) {
+var C = l[z][A.versao];
+if (!C) throw new Error("não sei atualizar " + e[z] + " da versão " + A.versao);
+A = C(A); B.push(e[z] + " atualizado da versão " + (A.versao - 1) + " para a " + A.versao);
+}
+return { obj: A, avisos: B };
+}
+function n(z) {
+var A = f(z); if (A.charCodeAt(0) === 0xfeff) A = A.slice(1);
+try { return JSON.parse(A); } catch (B) { return null; }
+}
+function o(z) {
+var A = JSON.parse(JSON.stringify(z || {}));
+if (A.quantitativo) { delete A.quantitativo.preco; delete A.quantitativo.custo; delete A.quantitativo.valor; }
+var B = function (C) { if (C && typeof C === "object") ["preco", "custo", "valor", "custoUnitario", "custoMO", "custoMAT", "custoEQ"].forEach(function (D) { delete C[D]; }); };
+(Array.isArray(A.tipos) ? A.tipos : []).forEach(B);
+(Array.isArray(A.servicos) ? A.servicos : []).forEach(B);
+return A;
+}
+function p(z, A) {
+var B = o(z), C = j("familia", A);
+C.hash = i(JSON.stringify(B)); C.familia = B;
+return JSON.stringify(C, null, 1);
+}
+function q(z, A) {
+var B = n(z);
+var C = k("familia", B, B && B.familia);
+if (C) return { ok: false, erros: [C] };
+var D; try { D = m("familia", B); } catch (G) { return { ok: false, erros: [G.message] }; }
+var E = D.obj.familia;
+var F = typeof A === "function" ? A(E) : { ok: true, erros: [], avisos: [] };
+if (!F.ok) return { ok: false, erros: ["a família tem problemas: " + F.erros.join("; ")] };
+return { ok: true, familia: E, meta: { autor: B.autor, criadoEm: B.criadoEm, app: B.app }, avisos: D.avisos.concat(F.avisos || []) };
+}
+function r(z, A) {
+var B = JSON.parse(JSON.stringify(z || {}));
+B.familias = (B.familias || []).map(o);
+var C = j("template", A); C.hash = i(JSON.stringify(B)); C.template = B;
+return JSON.stringify(C, null, 1);
+}
+function s(z, A) {
+var B = n(z);
+var C = k("template", B, B && B.template);
+if (C) return { ok: false, erros: [C] };
+var D; try { D = m("template", B); } catch (H) { return { ok: false, erros: [H.message] }; }
+var E = D.obj.template || {}, F = D.avisos.slice(), G = [];
+(E.familias || []).forEach(function (H) {
+var I = typeof A === "function" ? A(H) : { ok: true };
+if (I.ok) G.push(H); else F.push("família \"" + f(H.nome) + "\" ficou de fora: " + I.erros.join("; "));
+});
+E.familias = G;
+return { ok: true, template: E, meta: { autor: B.autor, criadoEm: B.criadoEm, app: B.app }, avisos: F };
+}
+function t(z) { return f(z).replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 120) || "arquivo"; }
+function u(z, A, B) {
+if (typeof B !== "function") throw new Error("sem o gravador de ZIP");
+z = z || {};
+var C = {}, D = [];
+function E(G, H) { C[G] = H; D.push({ nome: G, bytes: H.length, sha256: i(H) }); }
+E("modelo.json", g(JSON.stringify({ nome: f(z.nome), modelo: z.modelo || {} })));
+(z.familias || []).forEach(function (G) { E("familias/" + t(G.id || G.nome) + b.familia, g(p(G, A))); });
+(z.ifcs || []).forEach(function (G) { E("ifc/" + t(G.nome), G.bytes instanceof Uint8Array ? G.bytes : g(f(G.bytes))); });
+(z.malhas || []).forEach(function (G) { E("malhas/" + t(G.nome), G.bytes instanceof Uint8Array ? G.bytes : g(f(G.bytes))); });
+Object.keys(z.extras || {}).forEach(function (G) { E("extras/" + t(G), g(JSON.stringify(z.extras[G]))); });
+var F = j("projeto", A); F.nome = f(z.nome); F.arquivos = D;
+F.hash = i(JSON.stringify(D));
+C["manifesto.json"] = g(JSON.stringify(F, null, 1));
+return B(C);
+}
+function v(z) {
+if (typeof TextDecoder !== "undefined") return new TextDecoder("utf-8").decode(z);
+var A = ""; for (var B = 0; B < z.length; B++) A += String.fromCharCode(z[B]); try { return decodeURIComponent(escape(A)); } catch (C) { return A; }
+}
+function w(z, A, B) {
+if (typeof A !== "function") return Promise.resolve({ ok: false, erros: ["sem o leitor de ZIP"] });
+B = B || {};
+return A(z, B).then(function (C) {
+var D = C["manifesto.json"];
+if (!D) return { ok: false, erros: ["o arquivo não é um Projeto OrçaPRO (.opbim): falta o manifesto"] };
+var E = n(v(D));
+var F = k("projeto", E, E && E.arquivos);
+if (F) return { ok: false, erros: [F] };
+var G = [], H = [];
+(E.arquivos || []).forEach(function (P) {
+var Q = C[P.nome];
+if (!Q) G.push(P.nome);
+else if (Q.length !== P.bytes || i(Q) !== P.sha256) H.push(P.nome);
+});
+if (G.length || H.length) return { ok: false, erros: ["o projeto está incompleto ou foi alterado: " + G.concat(H).join(", ")] };
+var I; try { I = m("projeto", E); } catch (P) { return { ok: false, erros: [P.message] }; }
+var J = n(v(C["modelo.json"] || new Uint8Array(0))) || {};
+var K = I.avisos.slice(), L = [], M = [], N = [], O = {};
+Object.keys(C).sort().forEach(function (P) {
+if (/^familias\//.test(P)) {
+var Q = q(v(C[P]), B.validarFamilia);
+if (Q.ok) L.push(Q.familia); else K.push(P + ": " + Q.erros.join("; "));
+} else if (/^ifc\//.test(P)) M.push({ nome: P.slice(4), bytes: C[P] });
+else if (/^malhas\//.test(P)) N.push({ nome: P.slice(7), bytes: C[P] });
+else if (/^extras\//.test(P)) O[P.slice(7)] = n(v(C[P]));
+});
+return { ok: true, nome: J.nome || E.nome || "", modelo: J.modelo || {}, familias: L, ifcs: M, malhas: N, extras: O,
+meta: { autor: E.autor, criadoEm: E.criadoEm, app: E.app }, avisos: K };
+}).catch(function (C) { return { ok: false, erros: ["não consegui ler o projeto: " + C.message] }; });
+}
+function x(z, A) {
+var B = f(z).toLowerCase(), C = null;
+Object.keys(b).forEach(function (D) { if (B.slice(-b[D].length) === b[D]) C = D; });
+if (C) return C;
+if (A && A[0] === 0x50 && A[1] === 0x4b) return "zip";
+return null;
+}
+var y = {
+EXT: b, FORMATO: c, VERSAO: d, NOMES: e, _MIGRAR: l,
+sha256: i, utf8: g,
+familiaParaArquivo: p, lerFamilia: q,
+templateParaArquivo: r, lerTemplate: s,
+projetoParaZip: u, lerProjeto: w, tipoDoArquivo: x, nomeSeguro: t
+};
+a.OpFormato = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

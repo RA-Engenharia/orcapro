@@ -1,326 +1,219 @@
-/* =====================================================================
- * cronocal.js — CronoCal: os CALENDÁRIOS das frentes (turnos, sábado meio
- * período, exceções): capacidade por dia, consumo, o primeiro dia de
- * trabalho, o recuo a partir de um término e a régua de desenho.
- *
- * Planejador, fatia 1A (motor), commit CAL. Espec: ESPEC-planejador.md
- * (rev. 4) §1.3, §1.9, §2.3-E5/E6, §2.4, §2.8, O11, O14, O27, I15, I16; o
- * desenho da frente: calendario.md §b e §c.
- *
- * POR QUE ESTE MÓDULO EXISTE
- * A obra tem UMA régua (5, 6 ou 7 dias por semana, com feriados): é ela que
- * o motor de sempre usa, e é ela que a 1.2.81 lê da sombra. Uma FRENTE pode
- * trabalhar noutro ritmo (montagem 7×7, civil com sábado até 12h, parada de
- * planta). Este módulo é a régua ÚNICA dessa segunda contagem: quantas
- * "horas de dia cheio" cada frente tem num dia, quantos dias corridos ela
- * gasta para cumprir N dias de trabalho, e em que dia real ela começa.
- *
- * ⚠ A RÉGUA DA OBRA NUNCA MUDA. O calendário da frente devolve DATAS REAIS;
- *   quem converte data real em índice da obra é o `phi` do motor
- *   (`Cronograma._regua`), e é essa conversão que faz a 1.2.81, lendo a
- *   sombra, cair no mesmo lugar. Espera e sobreposição são SEMPRE contadas em
- *   dias úteis da obra (decisão técnica da §5.1: medido 85 × 80 DU).
- * ⚠ SEM TETO NA CONVERSÃO (I15): a guarda do consumo é de 10 anos, e ela
- *   PARA com aviso — nunca trava a aba. `cal.indice(ms, totalDias)` prende no
- *   fim do plano e o resultado depende de quanto a tabela já cresceu; por
- *   isso o motor usa `phi` com o limite grande, nunca o índice por piso.
- * ⚠ LEITURA SEMPRE EM CÓPIA: `contexto`/`validar` nunca escrevem no
- *   cronograma (nada grava ao abrir, I6). Forma torta vira aviso, nunca
- *   exceção.
- * ⚠ ES5 (sem const/let/arrow/template/class/includes/find/Object.assign):
- *   o produto roda em WebView de instalador antigo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* módulo irmão resolvido NA HORA da chamada (em Node, pelo require relativo) */
-  function dep(nome, arq) {
-    var m = global[nome];
-    if (!m && typeof require !== "undefined") { try { m = require(arq); } catch (e) { m = null; } }
-    return m || null;
-  }
-  function own(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
-  function ehLista(v) { return Object.prototype.toString.call(v) === "[object Array]"; }
-  function ehObj(v) { return !!v && typeof v === "object" && !ehLista(v); }
-  function numOk(v, a, b) { return typeof v === "number" && isFinite(v) && v >= a && v <= b; }
-  function chDia(ms) {
-    var d = new Date(ms);
-    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
-  }
-  function msDeData(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s == null ? "" : s));
-    if (!m) return null;
-    var d = new Date(+m[1], +m[2] - 1, +m[3]);
-    if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return null;
-    return d.getTime();
-  }
-  function meiaNoite(ms) { var d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
-  function maisDias(ms, n) { var d = new Date(ms); d.setDate(d.getDate() + n); return meiaNoite(d.getTime()); }
-
-  /* guarda de 10 anos, a mesma de `addDiasUteis` (js/cronograma.js:203-216):
-     um calendário torto que nenhuma validação pegou não pode travar a aba */
-  var GIRO_MAX = 3660;
-
-  /* Os cinco modelos do botão "Novo calendário". `h[0..6]` = horas de
-     domingo a sábado, na ordem de `Date.getDay()`. */
-  var MODELOS = [
-    { id: "m_7x7", nome: "Montagem 7x7", h: [8, 8, 8, 8, 8, 8, 8], turnos: 1, fer: "obra" },
-    { id: "m_sab", nome: "Sábado até 12h", h: [0, 8, 8, 8, 8, 8, 4], turnos: 1, fer: "obra" },
-    { id: "m_5x8", nome: "Seg a sex, 8h", h: [0, 8, 8, 8, 8, 8, 0], turnos: 1, fer: "obra" },
-    { id: "m_2t", nome: "Dois turnos (seg a sex)", h: [0, 8, 8, 8, 8, 8, 0], turnos: 2, fer: "obra" },
-    { id: "m_par", nome: "Parada de planta (24h, feriado trabalha)", h: [12, 12, 12, 12, 12, 12, 12], turnos: 2, fer: "trabalha" }
-  ];
-
-  var CronoCal = {
-    pronto: true,
-    _dep: dep,
-    MODELOS: MODELOS,
-    GIRO_MAX: GIRO_MAX,
-
-    /* VALIDA um calendário do disco (ou do formulário). Devolve
-       {ok, valor (normalizado), erros: [{campo, msg}]}.
-       ⚠ Calendário sem NENHUM dia de trabalho é inválido: com ele a linha
-         consumiria para sempre. A leitura o descarta e a linha volta para a
-         régua da obra, com o aviso `calendario-invalido` (§1.9). */
-    validar: function (c) {
-      var e = [], i;
-      if (!ehObj(c)) return { ok: false, valor: null, erros: [{ campo: "forma", msg: "Calendário em formato inválido." }] };
-      var id = typeof c.id === "string" ? c.id : "";
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) e.push({ campo: "id", msg: "Identificador do calendário inválido." });
-      var nome = typeof c.nome === "string" ? c.nome.replace(/\s+/g, " ").trim().slice(0, 60) : "";
-      if (!nome) e.push({ campo: "nome", msg: "O calendário precisa de nome." });
-      var h = [], somaH = 0;
-      if (!ehLista(c.h) || c.h.length !== 7) e.push({ campo: "h", msg: "As horas por dia da semana precisam ser sete números (domingo a sábado)." });
-      else {
-        for (i = 0; i < 7; i++) {
-          if (!numOk(c.h[i], 0, 24)) { e.push({ campo: "h", msg: "Horas do dia " + i + " fora de 0 a 24." }); h.push(0); continue; }
-          h.push(c.h[i]); somaH += c.h[i];
-        }
-        if (somaH <= 0) e.push({ campo: "h", msg: "Este calendário não trabalha nenhum dia da semana — a frente nunca terminaria." });
-      }
-      var turnos = numOk(c.turnos, 1, 3) && Math.floor(c.turnos) === c.turnos ? c.turnos : 1;
-      if (own(c, "turnos") && turnos !== c.turnos) e.push({ campo: "turnos", msg: "Turnos precisa ser 1, 2 ou 3." });
-      var fer = c.fer === "trabalha" ? "trabalha" : "obra";
-      var exc = [];
-      if (own(c, "exc")) {
-        if (!ehLista(c.exc)) e.push({ campo: "exc", msg: "As exceções precisam ser uma lista." });
-        else c.exc.forEach(function (x, k) {
-          if (!ehObj(x)) { e.push({ campo: "exc", msg: "Exceção " + (k + 1) + " em formato inválido." }); return; }
-          var de = msDeData(x.de), ate = own(x, "ate") && x.ate ? msDeData(x.ate) : de;
-          if (de == null || ate == null) { e.push({ campo: "exc", msg: "Exceção " + (k + 1) + " com data inválida." }); return; }
-          if (ate < de) { e.push({ campo: "exc", msg: "Exceção " + (k + 1) + ": o fim é antes do começo." }); return; }
-          if (!numOk(x.h, 0, 24)) { e.push({ campo: "exc", msg: "Exceção " + (k + 1) + ": horas fora de 0 a 24." }); return; }
-          exc.push({ de: chDia(de), ate: chDia(ate), h: x.h, m: typeof x.m === "string" ? x.m.slice(0, 60) : "" });
-        });
-      }
-      if (e.length) return { ok: false, valor: null, erros: e };
-      var v = { id: id, nome: nome, h: h, turnos: turnos, fer: fer };
-      if (exc.length) v.exc = exc;
-      return { ok: true, valor: v, erros: [] };
-    },
-
-    /* O DIA CHEIO da frente: o maior `h` da semana (e das exceções que
-       trabalham mais). É o divisor da capacidade: num calendário de 8h, o
-       sábado de 4h vale meio dia de trabalho (decisão D11). */
-    diaCheio: function (c) {
-      var m = 0, i;
-      for (i = 0; i < 7; i++) if (c.h[i] > m) m = c.h[i];
-      return m > 0 ? m : 1;
-    },
-
-    /* A CAPACIDADE de um dia real, em "dias cheios da frente" (0 a 1+).
-       `feriado(ms)` = função que diz se o dia é feriado da obra.
-       ⚠ A exceção MANDA sobre o dia da semana e sobre o feriado: é ela que
-         permite "a planta para no Natal" e "o fim de semana da parada
-         trabalha". Exceção com mais horas que o dia cheio é limitada a 1:
-         senão um dia valeria por dois na conta do consumo, e o desenho e a
-         sombra discordariam. */
-    capacidade: function (ctxCal, ms) {
-      var c = ctxCal.cal, d = new Date(ms), i, x, dia = chDia(ms);
-      if (c.exc) for (i = 0; i < c.exc.length; i++) {
-        x = c.exc[i];
-        if (dia >= x.de && dia <= x.ate) return Math.min(1, x.h / ctxCal.cheio);
-      }
-      if (c.fer === "obra" && ctxCal.feriado(ms)) return 0;
-      return Math.min(1, c.h[d.getDay()] / ctxCal.cheio);
-    },
-
-    /* trabalha? (sombreamento por linha, histograma, programação semanal) */
-    trabalha: function (ctxCal, ms) { return this.capacidade(ctxCal, meiaNoite(ms)) > 0; },
-
-    /* O PRIMEIRO DIA DE TRABALHO >= `ms`. Sem nenhum em 10 anos, devolve
-       null e o chamador avisa (nunca trava). */
-    primeiroDia: function (ctxCal, ms) {
-      var d = meiaNoite(ms), giros = 0;
-      while (this.capacidade(ctxCal, d) <= 0) {
-        if (giros++ >= GIRO_MAX) return null;
-        d = maisDias(d, 1);
-      }
-      return d;
-    },
-
-    /* CONSUMIR: a partir de `ms`, o ÚLTIMO DIA TRABALHADO para cumprir `dur`
-       dias de trabalho da frente. `dur <= 0` devolve o próprio primeiro dia
-       (o marco cai no dia do evento).
-       ⚠ A tolerância de 1e-9 existe por causa do dia curto: 0,5 + 0,5 em
-         ponto flutuante pode dar 0,9999999999999999 e pedir um dia a mais. */
-    consumir: function (ctxCal, ms, dur) {
-      var p = this.primeiroDia(ctxCal, ms);
-      if (p == null) return null;
-      if (!(dur > 0)) return p;
-      var acum = 0, d = p, ult = p, giros = 0, cap;
-      while (acum < dur - 1e-9) {
-        cap = this.capacidade(ctxCal, d);
-        if (cap > 0) { acum += cap; ult = d; }
-        if (acum >= dur - 1e-9) break;
-        if (giros++ >= GIRO_MAX + Math.ceil(dur) * 3) return null;
-        d = maisDias(d, 1);
-      }
-      return ult;
-    },
-
-    /* AVANÇAR: o dia em que a frente RETOMA depois de ter feito `feito` dias
-       de trabalho a partir de `ms`. `feito == 0` → o próprio `ms` (a tarefa
-       iniciada com 0% retoma onde parou). */
-    avancar: function (ctxCal, ms, feito) {
-      if (!(feito > 0)) return meiaNoite(ms);
-      var u = this.consumir(ctxCal, ms, feito);
-      return u == null ? null : maisDias(u, 1);
-    },
-
-    /* RECUAR (O27): o PRIMEIRO dia de uma tarefa de `dur` dias de trabalho
-       que termina no último dia trabalhado <= `u`.
-       ⚠ É o que torna "deve terminar em" exato numa frente 7×7: pela régua da
-         obra o resultado erra o dia da semana em que a frente começa
-         (medido: 04/11..13/11 contra 02/11..11/11). */
-    recuar: function (ctxCal, u, dur) {
-      var d = meiaNoite(u), giros = 0;
-      while (this.capacidade(ctxCal, d) <= 0) {           // o último dia TRABALHADO <= u
-        if (giros++ >= GIRO_MAX) return null;
-        d = maisDias(d, -1);
-      }
-      if (!(dur > 0)) return d;
-      var acum = 0, pri = d, cap;
-      giros = 0;
-      while (acum < dur - 1e-9) {
-        cap = this.capacidade(ctxCal, d);
-        if (cap > 0) { acum += cap; pri = d; }
-        if (acum >= dur - 1e-9) break;
-        if (giros++ >= GIRO_MAX + Math.ceil(dur) * 3) return null;
-        d = maisDias(d, -1);
-      }
-      return pri;
-    },
-
-    /* Quantos dias de TRABALHO da frente cabem entre duas datas reais
-       (inclusive). O arrasto usa para virar largura de barra em duração. */
-    diasDaFrente: function (ctxCal, msDe, msAte) {
-      var d = meiaNoite(msDe), fim = meiaNoite(msAte), acum = 0, giros = 0;
-      while (d <= fim) {
-        acum += this.capacidade(ctxCal, d);
-        if (giros++ >= GIRO_MAX) break;
-        d = maisDias(d, 1);
-      }
-      return acum;
-    },
-
-    /* O CONTEXTO da leitura (§2.3-E5). `cal` = `cronograma.cal` do disco;
-       `feriado` = função (ms → bool) da obra; `nos` = {id: true} dos nós que
-       existem (etapa, folha, grupo de soltos, tarefa sem preço) — a
-       atribuição a quem não existe mais sai, com aviso.
-       Devolve {lista, porId, de, dur, agente, padrao, usados, avisos, ctxDe}
-       ou `null` quando não há NENHUMA atribuição válida (I2: sem dado, o
-       código de hoje).
-       ⚠ CÓPIA: nunca escreve em `cal`. */
-    contexto: function (cal, feriado, nos) {
-      if (!ehObj(cal)) return null;
-      var self = this, out = { lista: [], porId: {}, de: {}, dur: {}, agente: {}, padrao: null, usados: [], avisos: [], ctxDe: {} };
-      var fer = typeof feriado === "function" ? feriado : function () { return false; };
-      var temNos = ehObj(nos);
-      arr(cal.lista).forEach(function (c, k) {
-        var v = self.validar(c);
-        if (!v.ok) {
-          out.avisos.push({ tipo: "calendario-invalido", indice: k, id: (ehObj(c) && typeof c.id === "string") ? c.id : null,
-            nome: (ehObj(c) && typeof c.nome === "string") ? c.nome : null, erros: v.erros.map(function (q) { return q.msg; }) });
-          return;
-        }
-        if (own(out.porId, v.valor.id)) { out.avisos.push({ tipo: "calendario-repetido", id: v.valor.id }); return; }
-        out.porId[v.valor.id] = v.valor;
-        out.lista.push(v.valor);
-      });
-      if (!out.lista.length) return out.avisos.length ? out : null;
-      /* o contexto de consumo de cada calendário: o dia cheio e o feriado da
-         obra resolvidos uma vez (o consumo roda por dia, num laço) */
-      out.lista.forEach(function (c) {
-        out.ctxDe[c.id] = { cal: c, cheio: self.diaCheio(c), feriado: fer };
-      });
-      if (typeof cal.padrao === "string" && own(out.porId, cal.padrao)) out.padrao = cal.padrao;
-      else if (cal.padrao != null && cal.padrao !== "") out.avisos.push({ tipo: "calendario-padrao-invalido", id: cal.padrao });
-      var deM = ehObj(cal.de) ? cal.de : {}, usados = {};
-      Object.keys(deM).forEach(function (id) {
-        var cid = deM[id];
-        if (typeof cid !== "string" || !own(out.porId, cid)) { out.avisos.push({ tipo: "calendario-atribuicao-invalida", id: id, cal: cid == null ? null : String(cid) }); return; }
-        if (temNos && !own(nos, id)) { out.avisos.push({ tipo: "calendario-no-sumiu", id: id, cal: cid }); return; }
-        out.de[id] = cid; usados[cid] = true;
-      });
-      if (out.padrao) usados[out.padrao] = true;
-      out.usados = Object.keys(usados);
-      var durM = ehObj(cal.dur) ? cal.dur : {}, agM = ehObj(cal.agente) ? cal.agente : {};
-      Object.keys(durM).forEach(function (id) {
-        var v = durM[id];
-        if (numOk(v, 0.01, 9999)) out.dur[id] = Math.round(v * 100) / 100;
-        else out.avisos.push({ tipo: "calendario-duracao-invalida", id: id });
-      });
-      Object.keys(agM).forEach(function (id) { if (typeof agM[id] === "string") out.agente[id] = agM[id]; });
-      if (!out.usados.length) return out.avisos.length ? out : null;
-      return out;
-    },
-
-    /* o calendário EFETIVO de um nó: a atribuição dele, a herança
-       (folha ← etapa; grupo de soltos ← etapa) ou o padrão. `null` = a régua
-       da obra. */
-    calDe: function (cc, id, donoId) {
-      if (!cc) return null;
-      if (own(cc.de, id)) return cc.de[id];
-      if (donoId != null && own(cc.de, donoId)) return cc.de[donoId];
-      return cc.padrao || null;
-    },
-
-    /* A RÉGUA DE DESENHO (`r.eixo`): a UNIÃO dos dias da obra com os dias em
-       que algum calendário usado trabalha, entre duas datas reais. Devolve
-       {total, dias: [ms], indiceDe: {chave: k}, porSemana, mascara} — o eixo
-       do Gantt e do papel. Sem calendário usado, devolve null e a tela fica
-       com a régua da obra (`Cronograma.calendario`, que NÃO muda). */
-    eixo: function (cc, diaObra, msIni, msFim) {
-      if (!cc || !cc.usados.length) return null;
-      var self = this, dias = [], indiceDe = {}, mascara = [], d = meiaNoite(msIni), fim = meiaNoite(msFim), giros = 0;
-      while (d <= fim) {
-        var eObra = typeof diaObra === "function" ? !!diaObra(d) : false, eFrente = false, i;
-        for (i = 0; i < cc.usados.length && !eFrente; i++) if (self.capacidade(cc.ctxDe[cc.usados[i]], d) > 0) eFrente = true;
-        if (eObra || eFrente) { indiceDe[chDia(d)] = dias.length; dias.push(d); mascara.push(eObra ? (eFrente ? 3 : 1) : 2); }
-        if (giros++ >= GIRO_MAX * 2) break;
-        d = maisDias(d, 1);
-      }
-      return { total: dias.length, dias: dias, indiceDe: indiceDe, mascara: mascara,
-        porSemana: dias.length ? Math.round((dias.length / Math.max(1, (fim - meiaNoite(msIni)) / 86400000 + 1)) * 7 * 10) / 10 : 0 };
-    },
-
-    /* o que vai ao disco (a forma enxuta da lista; a régua é a `validar`) */
-    itemDisco: function (c) {
-      var o = { id: c.id, nome: c.nome, h: c.h.slice(), turnos: c.turnos, fer: c.fer };
-      if (c.exc && c.exc.length) o.exc = c.exc.map(function (x) {
-        var q = { de: x.de };
-        if (x.ate && x.ate !== x.de) q.ate = x.ate;
-        q.h = x.h;
-        if (x.m) q.m = x.m;
-        return q;
-      });
-      return o;
-    }
-  };
-
-  function arr(v) { return ehLista(v) ? v : []; }
-
-  global.CronoCal = CronoCal;
-  if (typeof module !== "undefined" && module.exports) module.exports = CronoCal;
+/*RA:6f7f6dbd7facad0cfa05fa9c3e57ae00:5590ddb7b5abac69beacaafe3ef1a5b8*/
+(function (a) {
+"use strict";
+function b(o, p) {
+var q = a[o];
+if (!q && typeof require !== "undefined") { try { q = require(p); } catch (r) { q = null; } }
+return q || null;
+}
+function c(o, p) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, p); }
+function d(o) { return Object.prototype.toString.call(o) === "[object Array]"; }
+function e(o) { return !!o && typeof o === "object" && !d(o); }
+function f(o, p, q) { return typeof o === "number" && isFinite(o) && o >= p && o <= q; }
+function g(o) {
+var p = new Date(o);
+return p.getFullYear() + "-" + ("0" + (p.getMonth() + 1)).slice(-2) + "-" + ("0" + p.getDate()).slice(-2);
+}
+function h(o) {
+var p = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(o == null ? "" : o));
+if (!p) return null;
+var q = new Date(+p[1], +p[2] - 1, +p[3]);
+if (q.getFullYear() !== +p[1] || q.getMonth() !== +p[2] - 1 || q.getDate() !== +p[3]) return null;
+return q.getTime();
+}
+function i(o) { var p = new Date(o); return new Date(p.getFullYear(), p.getMonth(), p.getDate()).getTime(); }
+function j(o, p) { var q = new Date(o); q.setDate(q.getDate() + p); return i(q.getTime()); }
+var k = 3660;
+var l = [
+{ id: "m_7x7", nome: "Montagem 7x7", h: [8, 8, 8, 8, 8, 8, 8], turnos: 1, fer: "obra" },
+{ id: "m_sab", nome: "Sábado até 12h", h: [0, 8, 8, 8, 8, 8, 4], turnos: 1, fer: "obra" },
+{ id: "m_5x8", nome: "Seg a sex, 8h", h: [0, 8, 8, 8, 8, 8, 0], turnos: 1, fer: "obra" },
+{ id: "m_2t", nome: "Dois turnos (seg a sex)", h: [0, 8, 8, 8, 8, 8, 0], turnos: 2, fer: "obra" },
+{ id: "m_par", nome: "Parada de planta (24h, feriado trabalha)", h: [12, 12, 12, 12, 12, 12, 12], turnos: 2, fer: "trabalha" }
+];
+var m = {
+pronto: true,
+_dep: b,
+MODELOS: l,
+GIRO_MAX: k,
+validar: function (o) {
+var p = [], q;
+if (!e(o)) return { ok: false, valor: null, erros: [{ campo: "forma", msg: "Calendário em formato inválido." }] };
+var r = typeof o.id === "string" ? o.id : "";
+if (!/^[A-Za-z0-9_-]{1,40}$/.test(r)) p.push({ campo: "id", msg: "Identificador do calendário inválido." });
+var s = typeof o.nome === "string" ? o.nome.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+if (!s) p.push({ campo: "nome", msg: "O calendário precisa de nome." });
+var t = [], u = 0;
+if (!d(o.h) || o.h.length !== 7) p.push({ campo: "h", msg: "As horas por dia da semana precisam ser sete números (domingo a sábado)." });
+else {
+for (q = 0; q < 7; q++) {
+if (!f(o.h[q], 0, 24)) { p.push({ campo: "h", msg: "Horas do dia " + q + " fora de 0 a 24." }); t.push(0); continue; }
+t.push(o.h[q]); u += o.h[q];
+}
+if (u <= 0) p.push({ campo: "h", msg: "Este calendário não trabalha nenhum dia da semana — a frente nunca terminaria." });
+}
+var v = f(o.turnos, 1, 3) && Math.floor(o.turnos) === o.turnos ? o.turnos : 1;
+if (c(o, "turnos") && v !== o.turnos) p.push({ campo: "turnos", msg: "Turnos precisa ser 1, 2 ou 3." });
+var w = o.fer === "trabalha" ? "trabalha" : "obra";
+var x = [];
+if (c(o, "exc")) {
+if (!d(o.exc)) p.push({ campo: "exc", msg: "As exceções precisam ser uma lista." });
+else o.exc.forEach(function (z, A) {
+if (!e(z)) { p.push({ campo: "exc", msg: "Exceção " + (A + 1) + " em formato inválido." }); return; }
+var B = h(z.de), C = c(z, "ate") && z.ate ? h(z.ate) : B;
+if (B == null || C == null) { p.push({ campo: "exc", msg: "Exceção " + (A + 1) + " com data inválida." }); return; }
+if (C < B) { p.push({ campo: "exc", msg: "Exceção " + (A + 1) + ": o fim é antes do começo." }); return; }
+if (!f(z.h, 0, 24)) { p.push({ campo: "exc", msg: "Exceção " + (A + 1) + ": horas fora de 0 a 24." }); return; }
+x.push({ de: g(B), ate: g(C), h: z.h, m: typeof z.m === "string" ? z.m.slice(0, 60) : "" });
+});
+}
+if (p.length) return { ok: false, valor: null, erros: p };
+var y = { id: r, nome: s, h: t, turnos: v, fer: w };
+if (x.length) y.exc = x;
+return { ok: true, valor: y, erros: [] };
+},
+diaCheio: function (o) {
+var p = 0, q;
+for (q = 0; q < 7; q++) if (o.h[q] > p) p = o.h[q];
+return p > 0 ? p : 1;
+},
+capacidade: function (o, p) {
+var q = o.cal, r = new Date(p), s, t, u = g(p);
+if (q.exc) for (s = 0; s < q.exc.length; s++) {
+t = q.exc[s];
+if (u >= t.de && u <= t.ate) return Math.min(1, t.h / o.cheio);
+}
+if (q.fer === "obra" && o.feriado(p)) return 0;
+return Math.min(1, q.h[r.getDay()] / o.cheio);
+},
+trabalha: function (o, p) { return this.capacidade(o, i(p)) > 0; },
+primeiroDia: function (o, p) {
+var q = i(p), r = 0;
+while (this.capacidade(o, q) <= 0) {
+if (r++ >= k) return null;
+q = j(q, 1);
+}
+return q;
+},
+consumir: function (o, p, q) {
+var r = this.primeiroDia(o, p);
+if (r == null) return null;
+if (!(q > 0)) return r;
+var s = 0, t = r, u = r, v = 0, w;
+while (s < q - 1e-9) {
+w = this.capacidade(o, t);
+if (w > 0) { s += w; u = t; }
+if (s >= q - 1e-9) break;
+if (v++ >= k + Math.ceil(q) * 3) return null;
+t = j(t, 1);
+}
+return u;
+},
+avancar: function (o, p, q) {
+if (!(q > 0)) return i(p);
+var r = this.consumir(o, p, q);
+return r == null ? null : j(r, 1);
+},
+recuar: function (o, p, q) {
+var r = i(p), s = 0;
+while (this.capacidade(o, r) <= 0) {
+if (s++ >= k) return null;
+r = j(r, -1);
+}
+if (!(q > 0)) return r;
+var t = 0, u = r, v;
+s = 0;
+while (t < q - 1e-9) {
+v = this.capacidade(o, r);
+if (v > 0) { t += v; u = r; }
+if (t >= q - 1e-9) break;
+if (s++ >= k + Math.ceil(q) * 3) return null;
+r = j(r, -1);
+}
+return u;
+},
+diasDaFrente: function (o, p, q) {
+var r = i(p), s = i(q), t = 0, u = 0;
+while (r <= s) {
+t += this.capacidade(o, r);
+if (u++ >= k) break;
+r = j(r, 1);
+}
+return t;
+},
+contexto: function (o, p, q) {
+if (!e(o)) return null;
+var r = this, s = { lista: [], porId: {}, de: {}, dur: {}, agente: {}, padrao: null, usados: [], avisos: [], ctxDe: {} };
+var t = typeof p === "function" ? p : function () { return false; };
+var u = e(q);
+n(o.lista).forEach(function (z, A) {
+var B = r.validar(z);
+if (!B.ok) {
+s.avisos.push({ tipo: "calendario-invalido", indice: A, id: (e(z) && typeof z.id === "string") ? z.id : null,
+nome: (e(z) && typeof z.nome === "string") ? z.nome : null, erros: B.erros.map(function (C) { return C.msg; }) });
+return;
+}
+if (c(s.porId, B.valor.id)) { s.avisos.push({ tipo: "calendario-repetido", id: B.valor.id }); return; }
+s.porId[B.valor.id] = B.valor;
+s.lista.push(B.valor);
+});
+if (!s.lista.length) return s.avisos.length ? s : null;
+s.lista.forEach(function (z) {
+s.ctxDe[z.id] = { cal: z, cheio: r.diaCheio(z), feriado: t };
+});
+if (typeof o.padrao === "string" && c(s.porId, o.padrao)) s.padrao = o.padrao;
+else if (o.padrao != null && o.padrao !== "") s.avisos.push({ tipo: "calendario-padrao-invalido", id: o.padrao });
+var v = e(o.de) ? o.de : {}, w = {};
+Object.keys(v).forEach(function (z) {
+var A = v[z];
+if (typeof A !== "string" || !c(s.porId, A)) { s.avisos.push({ tipo: "calendario-atribuicao-invalida", id: z, cal: A == null ? null : String(A) }); return; }
+if (u && !c(q, z)) { s.avisos.push({ tipo: "calendario-no-sumiu", id: z, cal: A }); return; }
+s.de[z] = A; w[A] = true;
+});
+if (s.padrao) w[s.padrao] = true;
+s.usados = Object.keys(w);
+var x = e(o.dur) ? o.dur : {}, y = e(o.agente) ? o.agente : {};
+Object.keys(x).forEach(function (z) {
+var A = x[z];
+if (f(A, 0.01, 9999)) s.dur[z] = Math.round(A * 100) / 100;
+else s.avisos.push({ tipo: "calendario-duracao-invalida", id: z });
+});
+Object.keys(y).forEach(function (z) { if (typeof y[z] === "string") s.agente[z] = y[z]; });
+if (!s.usados.length) return s.avisos.length ? s : null;
+return s;
+},
+calDe: function (o, p, q) {
+if (!o) return null;
+if (c(o.de, p)) return o.de[p];
+if (q != null && c(o.de, q)) return o.de[q];
+return o.padrao || null;
+},
+eixo: function (o, p, q, r) {
+if (!o || !o.usados.length) return null;
+var s = this, t = [], u = {}, v = [], w = i(q), x = i(r), y = 0;
+while (w <= x) {
+var z = typeof p === "function" ? !!p(w) : false, A = false, B;
+for (B = 0; B < o.usados.length && !A; B++) if (s.capacidade(o.ctxDe[o.usados[B]], w) > 0) A = true;
+if (z || A) { u[g(w)] = t.length; t.push(w); v.push(z ? (A ? 3 : 1) : 2); }
+if (y++ >= k * 2) break;
+w = j(w, 1);
+}
+return { total: t.length, dias: t, indiceDe: u, mascara: v,
+porSemana: t.length ? Math.round((t.length / Math.max(1, (x - i(q)) / 86400000 + 1)) * 7 * 10) / 10 : 0 };
+},
+itemDisco: function (o) {
+var p = { id: o.id, nome: o.nome, h: o.h.slice(), turnos: o.turnos, fer: o.fer };
+if (o.exc && o.exc.length) p.exc = o.exc.map(function (q) {
+var r = { de: q.de };
+if (q.ate && q.ate !== q.de) r.ate = q.ate;
+r.h = q.h;
+if (q.m) r.m = q.m;
+return r;
+});
+return p;
+}
+};
+function n(o) { return d(o) ? o : []; }
+a.CronoCal = m;
+if (typeof module !== "undefined" && module.exports) module.exports = m;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,928 +1,619 @@
-/* =====================================================================
- * lob.js — LINHA DE BALANÇO (Line of Balance) da parte REPETITIVA da obra
- *
- * O QUE É. O Gantt responde QUANDO; a linha de balanço responde em que
- * RITMO e onde as equipes se atropelam. Eixo Y = LOCAL (pavimento, casa,
- * trecho), eixo X = tempo, uma linha por serviço. Linha mais inclinada =
- * equipe mais rápida; duas linhas que se cruzam = a ordem das equipes se
- * inverte entre dois locais — e, quando as janelas coincidem no MESMO
- * local, são dois times no mesmo lugar no mesmo dia.
- *
- * POR QUE ESTE ARQUIVO EXISTE ASSIM (11/09/2026)
- * O OrçaPRO NÃO TEM CADASTRO DE LOCAIS. A EAP é etapa › subetapa › serviço,
- * e não há campo de pavimento, torre ou trecho em lugar nenhum (medido:
- * `Cronograma.eap` não emite nenhum, e nenhum dos 22 orçamentos reais dos
- * backups tem esse dado). Criar o campo atravessa orçamento, cronograma,
- * RDO e medição — é decisão de modelo de dados, não cabe aqui.
- * O caminho honesto que sobra é UM só: descobrir a repetição no PRÓPRIO
- * NOME das etapas/subetapas/serviços. E aí vem a regra que manda em tudo
- * neste arquivo:
- *
- *   ⚠ NUNCA INVENTAR LOCAL. Se o nome não disser, o local não existe.
- *     Nada é interpolado, nada é completado: um serviço que não aparece num
- *     local vira LACUNA declarada, nunca um ponto estimado na reta.
- *
- * O ROTEIRO DO DEFEITO QUE ESTA DOUTRINA IMPEDE (medido nos backups reais)
- * Uma varredura ingênua por /pavimento|bloco|módulo/ acha 13 "locais" nos
- * 192 nomes de serviço reais — e os 13 são falsos:
- *   "PRÉDIO COM ATÉ 4 PAVIMENTOS"          → 4 é QUANTIDADE, não local
- *   "TOMADA MÉDIA DE EMBUTIR (1 MÓDULO)"   → 1 é QUANTIDADE, não local
- *   "ARMAÇÃO DE BLOCO E SAPATA..."         → "BLOCO E" é conjunção, não "Bloco E"
- *   "CONCRETAGEM DE BLOCO DE COROAMENTO"   → "BLOCO DE" não é ordinal
- *   "ESTACA BROCA DE CONCRETO"             → "BROCA" não é ordinal
- * Um LOB montado sobre isso desenharia obra repetitiva onde não há, e o
- * engenheiro levaria para a reunião um gráfico que não existe. Por isso as
- * quatro travas abaixo, cada uma com o caso real que a motivou:
- *
- *   T1 SÉRIE     Local só existe em SÉRIE: ≥ `MIN_LOCAIS` (3) ordinais
- *                DISTINTOS sob o mesmo texto. Um "1 MÓDULO" repetido em 40
- *                tomadas é um ordinal só — não é série.
- *   T2 ORDEM     "<palavra> <ordinal>" ("Pavimento 1", "Torre A") vale.
- *                "<ordinal> <palavra>" só vale COM marca de ordinal
- *                ("1º Pavimento"). Sem a marca é quantidade — foi o que
- *                matou "ATÉ 4 PAVIMENTOS" e "(1 MÓDULO)".
- *   T3 PLURAL    "pavimentos"/"blocos" nunca é local (é contagem).
- *   T4 SEPARADOR Ordinal em LETRA ou ROMANO exige fim do nome ou separador
- *                depois ("Torre A", "Torre A - Fundação"). Foi o que matou
- *                "BLOCO E SAPATA": "E" seguido de mais palavras é texto.
- *   T5 TETO      Romano vai até 100: "MIX" vale 1009 e "MMM" vale 3000 em
- *                romano canônico. Obra com 3.000 torres não existe; sigla
- *                de três letras existe aos montes.
- *
- * ⚠ CADA TRAVA ESTÁ MEDIDA, não suposta. Derrubando uma trava por vez em
- * js/lob.js e recontando os 484 nomes reais dos backups (o controle
- * negativo de tools/test-lob.js, executado):
- *   sem T3 → 11 dos 484 nomes viram "local"
- *   sem T2 →  4 (todos "(1 MÓDULO)" de tomada e interruptor)
- *   sem T4 →  1 ("BLOCO E SAPATA")
- *   com as travas de pé → 0
- * Trava que ninguém provou derrubar é trava que talvez não exista.
- *
- * O VOCABULÁRIO É FECHADO e três palavras estão FORA de propósito:
- *   "piso"      — é serviço (revestimento), não andar;
- *   "cobertura" — é serviço (telhado) e aparece assim nos dados reais;
- *   "fase"/"etapa" — é tempo, não lugar; LOB de fase não existe.
- * Palavra nova só entra com nome real que a justifique (a mesma régua do
- * dicionário de sinônimos: vocabulário da base ≠ vocabulário da obra).
- *
- * MOTOR PURO: sem DOM, sem Store, sem Cronograma. Roda em Node.
- *   LOB.locaisDe(orc|resultado|nós, opc) → que locais existem, com que
- *        confiança, e O QUE NÃO CASOU (nunca só "não achei").
- *   LOB.montar(r, plano, opc)            → retas, ritmo, cruzamentos,
- *        sobreposições e folgas entre equipes, a partir das DATAS que o
- *        `Cronograma.estimar(orc, null, {eap:true})` já calculou.
- *   LOB.de(orc, r, opc)                  → os dois em sequência.
- * Sem repetição detectável devolve {temLob:false, motivo} — a tela NÃO
- * desenha gráfico vazio (tela vazia com "cadastre locais" em obra que não é
- * repetitiva vira ruído, e ruído a pessoa aprende a ignorar).
- *
- * ⚠ NENHUM NÚMERO DE PRODUTIVIDADE NASCE AQUI. Ritmo e folga são DERIVADOS
- * das datas do motor do cronograma. Este arquivo não estima duração, não
- * converte quantidade em dias e não sabe o que é equipe-dia.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  // chave própria: um id "constructor"/"toString" não pode achar o protótipo
-  function own(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
-  function txt(v) { return String(v == null ? "" : v); }
-  // a chave de nó carrega id de subetapa vindo do orçamento: escapar para que
-  // um id com "|" não colida com a chave de outro nó (id é uuid hoje, mas o
-  // importador de pacote aceita o que vier de fora)
-  function esc(v) { return txt(v).replace(/[\\|]/g, function (c) { return "\\" + c; }); }
-
-  /* Dobra acentos SEM MUDAR O COMPRIMENTO — cada caractere vira exatamente
-     um caractere. É condição para o resto: os índices do casamento na string
-     dobrada são usados para recortar o rótulo do local (e o tronco do
-     serviço) da string ORIGINAL, que é a que a pessoa lê. `normalize("NFD")`
-     também preserva o comprimento depois de tirar as marcas, mas é ES6 e
-     este arquivo roda em WebView de instalador antigo. */
-  var COM = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ";
-  var SEM = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN";
-  function fold(s) {
-    s = txt(s);
-    var out = "", i, j;
-    for (i = 0; i < s.length; i++) {
-      j = COM.indexOf(s.charAt(i));
-      out += j > -1 ? SEM.charAt(j) : s.charAt(i);
-    }
-    return out.toLowerCase();
-  }
-  var RE_SEP_BORDA = /^[\s:;,.\-–—\/|()\[\]]+|[\s:;,.\-–—\/|()\[\]]+$/g;
-  function limpa(s) {
-    return txt(s).replace(RE_SEP_BORDA, "")
-      .replace(/\s*[-–—]\s*[-–—]\s*/g, " - ")
-      .replace(/\(\s*\)/g, "")
-      .replace(/\s{2,}/g, " ")
-      .replace(RE_SEP_BORDA, "");
-  }
-  function arred(v, n) {
-    if (v == null || !isFinite(v)) return null;
-    var f = Math.pow(10, n || 0);
-    return Math.round(v * f) / f;
-  }
-  function dma(d) {
-    if (!d || typeof d.getTime !== "function" || isNaN(d.getTime())) return "";
-    var dd = d.getDate(), mm = d.getMonth() + 1;
-    return (dd < 10 ? "0" : "") + dd + "/" + (mm < 10 ? "0" : "") + mm + "/" + d.getFullYear();
-  }
-  function plural(n, um, muitos) { return n + " " + (n === 1 ? um : muitos); }
-
-  /* ---------------------------------------------------------------- ordinais
-     Três famílias, e a família é da SÉRIE INTEIRA, não do item: "Torre A" e
-     "Torre 2" na mesma obra são dois eixos diferentes, não um só. O item que
-     não é da família eleita sai em `foraDoPadrao` com o motivo — item que
-     some calado é pior que item recusado. */
-  var ROM_V = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
-  var ROM_T = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"],
-    [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
-  function paraRomano(n) {
-    var s = "", i;
-    if (!(n > 0) || n > 3999) return "";
-    for (i = 0; i < ROM_T.length; i++) while (n >= ROM_T[i][0]) { s += ROM_T[i][1]; n -= ROM_T[i][0]; }
-    return s;
-  }
-  /* romano canônico, e só ele: "iiii" e "vx" existem em texto solto e não são
-     numeral — aceitar formas tortas abriria a porta para qualquer sigla de
-     três letras virar local ("MMM", "CDI"). */
-  function valorRomano(s) {
-    if (!/^[ivxlcdm]{1,7}$/.test(s)) return 0;
-    var tot = 0, maior = 0, i, v;
-    for (i = s.length - 1; i >= 0; i--) {
-      v = ROM_V[s.charAt(i)];
-      if (v < maior) tot -= v; else { tot += v; maior = v; }
-    }
-    return (tot > 0 && paraRomano(tot) === s) ? tot : 0;
-  }
-  /* ⚠ ROMANO VAI ATÉ 100, e o motivo é medido, não estético: "MIX" vale 1009
-     em romano canônico, "DIX" vale 509, "MMM" vale 3000 — e todos passariam
-     como local, porque a forma É canônica. Obra com mais de cem torres
-     numeradas em romano não existe; sigla de três letras existe aos montes.
-     O teto de 100 troca um falso positivo certo por um falso negativo que
-     ninguém vai encontrar. Número árabe não tem esse teto (lote 250 é
-     comum). Achado rodando a suíte: "Bloco MMM" entrava como local. */
-  function familiasDe(ord) {
-    var f = [], vr;
-    if (/^[0-9]{1,3}$/.test(ord)) f.push("numero");
-    vr = valorRomano(ord);
-    if (vr > 0 && vr <= 100) f.push("romano");
-    if (/^[a-z]$/.test(ord)) f.push("letra");
-    return f;
-  }
-  function valorNa(ord, fam) {
-    if (fam === "numero") return parseInt(ord, 10);
-    if (fam === "romano") return valorRomano(ord);
-    if (fam === "letra") return ord.charCodeAt(0) - 96;
-    return 0;
-  }
-  var NOME_FAM = { numero: "número", romano: "algarismo romano", letra: "letra" };
-
-  /* ------------------------------------------------------- vocabulário fechado
-     Ver o cabeçalho: "piso", "cobertura", "fase" e "etapa" estão FORA de
-     propósito (são serviço ou tempo, não lugar). A ordem importa: alternativa
-     mais longa primeiro, senão "pav" casaria dentro de "pavimento". */
-  var PALAVRAS = ["pavimento", "pav", "subsolo", "andar", "nivel", "casa", "torre", "bloco",
-    "lote", "quadra", "trecho", "apartamento", "apto", "unidade", "modulo", "galpao",
-    "ala", "setor", "estaca", "eixo", "vao", "km", "loja", "sala", "quarto", "suite",
-    "banheiro", "predio", "edificio"];
-  /* unidades que podem vir DEPOIS do número: "Trecho 50 M" é medida, não o
-     local nº 50. Fora da lista de propósito: "a", "v", "t", "g", "l" — letra
-     solta ambígua demais para vetar um local por causa dela. */
-  var RE_UNIDADE = /^\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|un|und|pol|kw|kva|cv|min|hh|h)(?![a-z0-9])/;
-  /* 23/12/2026, achados nos nomes reais: "VÃO 3 A 7m" é faixa de medida, "BLOCO 16 FACES" é a peça do piso intertravado
-     e "1 PAVIMENTO P/ALOJAMENTO" é "para" (idem "BLOCO C/ GRAUTE" e "S/"), não o pavimento P nem o bloco C. */
-  /* sem o hífen: "Casa 1 - 60 m²" é o local e a área dele */
-  var RE_FAIXA = /^\s*(a|ate)\s*[0-9]+([.,][0-9]+)?\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|pol)(?![a-z0-9])/;
-  var RE_CONTAGEM = /^\s*(faces?|furos?)(?![a-z0-9])/;
-  var RE_ABREV = /^\/\s*[a-z0-9]/;
-  var ALT = PALAVRAS.join("|");
-  /* T2/T3 embutidas: `(?![a-z])` depois da palavra mata o plural ("pavimentos")
-     e a palavra maior ("pavto"); o ordinal é `[0-9]{1,3}`, romano ou UMA letra
-     — "bloco de" não casa porque "de" não é nenhum dos três. */
-  var RE_POS = new RegExp("(^|[^a-z0-9])(" + ALT + ")(?![a-z])[\\s:.\\-\\u2013\\u2014]*([0-9]{1,3}|[ivxlcdm]{1,7}|[a-z])(?![a-z0-9])", "g");
-  /* forma invertida: SÓ com marca de ordinal (º, °, ª). Sem a marca é
-     quantidade — "ATÉ 4 PAVIMENTOS", "(1 MÓDULO)". */
-  var RE_PRE = new RegExp("(^|[^a-z0-9])([0-9]{1,3})\\s*[\\u00ba\\u00b0\\u00aa]\\s*(" + ALT + ")(?![a-z])", "g");
-  // T4: letra/romano exige fim do nome ou separador depois
-  var RE_DEPOIS_OK = /^\s*([\-–—\/:;,()\[\]]|$)/;
-
-  var LOB = {
-    VERSAO: 1,
-    PALAVRAS: PALAVRAS,
-    /* ⚠ 3, e o porquê: com DOIS locais a "linha" de balanço é uma reta entre
-       dois pontos — não mostra ritmo, não mostra cruzamento e qualquer par de
-       nomes parecidos vira obra repetitiva. Três ordinais distintos sob o
-       mesmo texto é padrão; dois é coincidência. Ajustável em `opc.minLocais`
-       para quem quiser ver o caso limite, nunca por baixo dos panos. */
-    MIN_LOCAIS: 3,
-    ROTULO_HEURISTICA: "locais deduzidos dos NOMES — o OrçaPRO não tem cadastro de locais",
-
-    /* --------------------------------------------------------------- tokens
-       Acha os candidatos a local em UM nome. Devolve os aceitos e também os
-       VETADOS com o motivo: é o que permite a tela dizer "achei 'Bloco E' e
-       recusei porque vem seguido de mais palavras" em vez de calar. */
-    _tokens: function (nome) {
-      var orig = txt(nome), f = fold(orig), achados = [], vetados = [], m, ini, fim, ord, depois;
-      /* ⚠ o recorte do rótulo sai da string ORIGINAL pelos índices da dobrada.
-         Só é válido porque `fold` preserva o comprimento (ver o comentário
-         dela). Se um dia deixar de preservar, o rótulo sai torto — a guarda
-         abaixo devolve o nome inteiro em vez de um pedaço errado. */
-      var alinhado = f.length === orig.length;
-      function trecho(a, b) { return alinhado ? orig.slice(a, b) : f.slice(a, b); }
-
-      RE_POS.lastIndex = 0;
-      while ((m = RE_POS.exec(f)) !== null) {
-        ini = m.index + m[1].length;
-        fim = ini + (m[0].length - m[1].length);
-        ord = m[3];
-        depois = f.slice(fim);
-        if (/^[0-9]+$/.test(ord)) {
-          // dimensão/fração: "Bloco 14x19x39" já morre no `(?![a-z0-9])`, mas
-          // "Trecho 1,5" e "Lote 3/4" passariam — número partido não é local
-          if (/^\s*[\/,.]\s*[0-9]/.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "parece medida ou fração, não um local" }); continue; }
-          if (RE_UNIDADE.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "seguido de unidade — é medida, não local" }); continue; }
-          if (RE_FAIXA.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "faixa de medida, não local" }); continue; }
-          if (RE_CONTAGEM.test(depois)) { vetados.push({ trecho: trecho(ini, fim), motivo: "número de faces ou furos da peça, não local" }); continue; }
-        } else if (!RE_DEPOIS_OK.test(depois)) {
-          // T4 — o roteiro do "ARMAÇÃO DE BLOCO E SAPATA"
-          vetados.push({ trecho: trecho(ini, fim), motivo: "letra seguida de mais palavras — é texto, não um local" });
-          continue;
-        } else if (/^[pcs]$/.test(ord) && RE_ABREV.test(depois) && !(alinhado && /^\/[A-ZÀ-Ý][a-zà-ÿ]/.test(orig.slice(fim)))) {   /* "Bloco C/Fundação" (inicial maiúscula colada) é o bloco C */
-          vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "/\" é abreviação (para, com, sem), não um local" });
-          continue;
-        }
-        if (!familiasDe(ord).length) { vetados.push({ trecho: trecho(ini, fim), motivo: "\"" + ord + "\" não é número, romano nem letra" }); continue; }
-        achados.push({ palavra: m[2], ordinal: ord, ini: ini, fim: fim, rotulo: limpa(trecho(ini, fim)) });
-      }
-
-      RE_PRE.lastIndex = 0;
-      while ((m = RE_PRE.exec(f)) !== null) {
-        ini = m.index + m[1].length;
-        fim = ini + (m[0].length - m[1].length);
-        achados.push({ palavra: m[3], ordinal: m[2], ini: ini, fim: fim, rotulo: limpa(trecho(ini, fim)) });
-      }
-      achados.sort(function (a, b) { return a.ini - b.ini; });
-      return { achados: achados, vetados: vetados };
-    },
-
-    /* ------------------------------------------------------------------ nós
-       Normaliza as três entradas possíveis para a MESMA lista de nós com a
-       MESMA chave, para que o plano feito sobre o orçamento case com o
-       resultado do cronograma sem replicar a regra de id do `Cronograma.eap`
-       (id de item pode ser nulo lá; aqui a chave é sempre por ÍNDICE, que os
-       dois lados têm). */
-    _nos: function (alvo) {
-      var lista = [], fonte = "";
-      function chaveEt(i) { return "E" + i; }
-      function chaveSub(i, sid) { return "E" + i + "|S" + esc(sid); }
-      function chaveServ(i, j) { return "E" + i + "|I" + j; }
-
-      var nos = null;
-      if (Array.isArray(alvo)) nos = alvo;
-      else if (alvo && Array.isArray(alvo.atividades)) nos = alvo.atividades;
-
-      if (nos) {
-        fonte = "atividades";
-        nos.forEach(function (n) {
-          if (!n || n.tipo === "soltos") return; // nó sintético do agrupador: não tem nome de obra
-          var i = n.etapaIdx;
-          if (!(i >= 0)) return;
-          if (n.tipo === "etapa") lista.push({ chave: chaveEt(i), tipo: "etapa", nome: txt(n.nome), paiChave: null, no: n });
-          else if (n.tipo === "subetapa") lista.push({ chave: chaveSub(i, n.subEtapaId), tipo: "subetapa", nome: txt(n.nome), paiChave: chaveEt(i), no: n });
-          else if (n.tipo === "servico") lista.push({ chave: chaveServ(i, n.itemIdx), tipo: "servico", nome: txt(n.nome),
-            paiChave: n.subEtapaId ? chaveSub(i, n.subEtapaId) : chaveEt(i), no: n });
-        });
-        return { lista: lista, fonte: fonte };
-      }
-
-      fonte = "orcamento";
-      arr(alvo && alvo.etapas).forEach(function (e, i) {
-        if (!e) return;
-        lista.push({ chave: chaveEt(i), tipo: "etapa", nome: txt(e.nome), paiChave: null, no: null });
-        var valido = {};
-        arr(e.subetapas).forEach(function (s) {
-          if (!s || s.id == null) return;
-          valido[s.id] = true;
-          lista.push({ chave: chaveSub(i, s.id), tipo: "subetapa", nome: txt(s.nome), paiChave: chaveEt(i), no: null });
-        });
-        arr(e.itens).forEach(function (it, j) {
-          if (!it) return;
-          // a MESMA regra do `eap`: subetapa que não existe mais devolve o item
-          // ao colo da etapa (senão o serviço ficaria órfão de pai e sem irmãos)
-          var sid = (it.subEtapaId && own(valido, it.subEtapaId)) ? it.subEtapaId : "";
-          lista.push({ chave: chaveServ(i, j), tipo: "servico", nome: txt(it.descricao),
-            paiChave: sid ? chaveSub(i, sid) : chaveEt(i), no: null });
-        });
-      });
-      return { lista: lista, fonte: fonte };
-    },
-
-    /* ------------------------------------------------------------ locaisDe
-       Descobre a repetição por local nos NOMES. Devolve o PLANO que o
-       `montar` consome: quais são os locais, na ordem, e qual nó é o ponto de
-       cada serviço em cada local.
-       Sem repetição, devolve `temLocais:false` com um motivo que diz o que
-       falta e como resolver — aviso genérico a pessoa lê como formalidade. */
-    locaisDe: function (alvo, opc) {
-      var self = this;
-      opc = opc || {};
-      var min = (opc.minLocais > 0) ? Math.floor(opc.minLocais) : this.MIN_LOCAIS;
-      var N = this._nos(alvo), lista = N.lista;
-      if (!lista.length) {
-        return { temLocais: false, minLocais: min, locais: [], servicos: [], foraDoPadrao: [], alternativas: [],
-          motivo: "Não há etapas neste orçamento — sem EAP não há nome onde procurar local." };
-      }
-
-      var porChave = {}, filhos = {}, tok = {};
-      lista.forEach(function (n) {
-        porChave[n.chave] = n;
-        if (n.paiChave) { if (!own(filhos, n.paiChave)) filhos[n.paiChave] = []; filhos[n.paiChave].push(n); }
-        tok[n.chave] = self._tokens(n.nome);
-      });
-
-      var EIXOS = ["subetapa", "etapa", "servico"];
-      var cands = [], quase = [];
-      EIXOS.forEach(function (eixo) {
-        if (opc.eixo && opc.eixo !== eixo) return;
-        var doEixo = lista.filter(function (n) { return n.tipo === eixo; });
-        /* ⚠ NÃO cortar o eixo por ter menos nós que o mínimo. Cortava, e o
-           orçamento com "Pavimento 1"/"Pavimento 2" caía no motivo genérico
-           ("nenhum nome traz um local numerado") — que é FALSO: os dois nomes
-           trazem. A pessoa lia "o app não entendeu" quando a verdade era "são
-           dois, preciso de três". Recado que mente é pior que recado nenhum. */
-        if (!doEixo.length) return;
-        var pals = {};
-        doEixo.forEach(function (n) { tok[n.chave].achados.forEach(function (a) { pals[a.palavra] = true; }); });
-        Object.keys(pals).forEach(function (p) {
-          if (opc.palavra && fold(opc.palavra) !== p) return;
-          var c = self._avaliar(eixo, doEixo, p, min, tok, filhos, porChave, opc);
-          if (c && c.ok) cands.push(c);
-          else if (c) quase.push(c);
-        });
-      });
-
-      if (!cands.length) return this._semLocais(lista, tok, quase, min, opc);
-
-      // melhor candidato: confiança, depois nº de locais, depois a ordem dos
-      // eixos (subetapa é o eixo natural da LBS em orçamento brasileiro)
-      cands.sort(function (a, b) {
-        if (b.confianca !== a.confianca) return b.confianca - a.confianca;
-        if (b.locais.length !== a.locais.length) return b.locais.length - a.locais.length;
-        return EIXOS.indexOf(a.eixo) - EIXOS.indexOf(b.eixo);
-      });
-      var v = cands[0];
-      v.alternativas = cands.slice(1).map(function (c) {
-        return { eixo: c.eixo, palavra: c.palavra, modo: c.modo, granularidade: c.granularidade,
-          locais: c.locais.length, servicos: c.servicos.length, confianca: c.confianca, nivel: c.nivel };
-      });
-      delete v.ok;
-      return v;
-    },
-
-    /* Avalia UM par (eixo, palavra). Devolve o candidato com `ok:true` quando
-       passa na trava da SÉRIE, ou com `ok:false` + `motivo` quando chegou
-       perto — o "chegou perto" é o que a tela mostra para a pessoa entender
-       por que a linha de balanço não apareceu. */
-    _avaliar: function (eixo, doEixo, palavra, min, tok, filhos, porChave, opc) {
-      var comTok = [], fora = [], i;
-      doEixo.forEach(function (n) {
-        var achados = tok[n.chave].achados.filter(function (a) { return a.palavra === palavra; });
-        if (achados.length === 1) comTok.push({ no: n, a: achados[0] });
-        else if (achados.length > 1) fora.push({ chave: n.chave, nome: n.nome, motivo: "mais de um \"" + palavra + "\" no nome — não dá para saber qual é o local" });
-      });
-      if (comTok.length < min) {
-        return { ok: false, eixo: eixo, palavra: palavra, achou: comTok.length,
-          motivo: "\"" + palavra + "\" aparece em " + plural(comTok.length, "nome", "nomes") + " deste nível — abaixo do mínimo de " + min + " locais." };
-      }
-
-      // FAMÍLIA da série (a maioria manda; empate: número > romano > letra)
-      var cont = { numero: 0, romano: 0, letra: 0 };
-      comTok.forEach(function (x) { familiasDe(x.a.ordinal).forEach(function (f) { cont[f]++; }); });
-      var fam = ["numero", "romano", "letra"].reduce(function (m, f) { return cont[f] > cont[m] ? f : m; }, "numero");
-      if (!cont[fam]) return { ok: false, eixo: eixo, palavra: palavra, motivo: "nenhum ordinal reconhecível depois de \"" + palavra + "\"." };
-      var bons = [];
-      comTok.forEach(function (x) {
-        if (familiasDe(x.a.ordinal).indexOf(fam) > -1) { x.valor = valorNa(x.a.ordinal, fam); bons.push(x); }
-        else fora.push({ chave: x.no.chave, nome: x.no.nome, motivo: "\"" + x.a.rotulo + "\" não é " + NOME_FAM[fam] + " — a série deste orçamento é em " + NOME_FAM[fam] });
-      });
-
-      /* TRONCO: o nome sem o pedaço do local. Tronco vazio = o nó É o local
-         ("Pavimento 3" e nada mais) — é a LBS clássica, modo "no". Tronco
-         cheio = o local está no nome do serviço ("Alvenaria - Casa 03"),
-         modo "sufixo". */
-      var stems = {}, ordemStem = [];
-      bons.forEach(function (x) {
-        var cru = limpa(x.no.nome.slice(0, x.a.ini) + x.no.nome.slice(x.a.fim));
-        var k = fold(cru).replace(/\s{2,}/g, " ");
-        if (!own(stems, k)) { stems[k] = { chave: k, nome: cru, itens: [], valores: {} }; ordemStem.push(k); }
-        stems[k].itens.push(x);
-        stems[k].valores[x.valor] = true;
-      });
-      function nDist(s) { return Object.keys(s.valores).length; }
-      var puro = own(stems, "") ? stems[""] : null;
-      var modo = (puro && nDist(puro) >= min) ? "no" : "sufixo";
-
-      var repetidos = [], maior = 0;
-      ordemStem.forEach(function (k) {
-        var s = stems[k], d = nDist(s);
-        if (d > maior) maior = d;
-        if (modo === "no") { if (k === "") repetidos.push(s); return; }
-        if (d >= 2 && k !== "") repetidos.push(s);
-        else if (k !== "") fora.push({ chave: s.itens[0].no.chave, nome: s.itens[0].no.nome, motivo: "\"" + s.nome + "\" aparece em um único local — sem repetição não entra na linha de balanço" });
-      });
-      if (modo === "sufixo" && maior < min) {
-        return { ok: false, eixo: eixo, palavra: palavra,
-          motivo: "\"" + palavra + "\" aparece em " + plural(bons.length, "nome", "nomes") + ", mas nenhum serviço se repete em " + min + " locais (o maior repete em " + maior + ")." };
-      }
-      if (!repetidos.length) return { ok: false, eixo: eixo, palavra: palavra, motivo: "\"" + palavra + "\" não formou série repetida." };
-
-      // LOCAIS: união dos ordinais dos troncos repetidos, na ordem do ordinal
-      var locMap = {}, vals = [];
-      repetidos.forEach(function (s) {
-        s.itens.forEach(function (x) {
-          if (!own(locMap, x.valor)) { locMap[x.valor] = { valor: x.valor, rotulo: x.a.rotulo, variantes: {} }; vals.push(x.valor); }
-          locMap[x.valor].variantes[x.a.rotulo] = true;
-        });
-      });
-      vals.sort(function (a, b) { return a - b; });
-      if (vals.length < min) {
-        return { ok: false, eixo: eixo, palavra: palavra,
-          motivo: "\"" + palavra + "\" formou " + plural(vals.length, "local", "locais") + " — abaixo do mínimo de " + min + "." };
-      }
-      var locais = vals.map(function (v, idx) {
-        var L = locMap[v], vr = Object.keys(L.variantes);
-        return { idx: idx, valor: v, rotulo: L.rotulo, ordinal: String(v), variantes: vr.length > 1 ? vr : null };
-      });
-      var idxDe = {};
-      vals.forEach(function (v, idx) { idxDe[v] = idx; });
-
-      // SERVIÇOS (as linhas do gráfico) + o ponto de cada um em cada local
-      var servicos = [], semRepeticao = 0, granularidade = eixo;
-      if (modo === "sufixo") {
-        repetidos.forEach(function (s, si) {
-          var pontos = {}, dup = 0;
-          s.itens.forEach(function (x) {
-            var li = idxDe[x.valor];
-            if (own(pontos, li)) { dup++; fora.push({ chave: x.no.chave, nome: x.no.nome, motivo: "segundo \"" + x.a.rotulo + "\" para o mesmo serviço — só o primeiro entra" }); return; }
-            pontos[li] = x.no.chave;
-          });
-          if (Object.keys(pontos).length < 2) { semRepeticao++; return; }
-          servicos.push({ chave: "s" + si, nome: s.nome || "(sem nome)", pontosChave: pontos });
-        });
-      } else {
-        /* modo "no": o nó É o local. Quem vira LINHA?
-           - se os locais estão sob PAIS DIFERENTES ("Alvenaria > Pav 1..12",
-             "Reboco > Pav 1..12"), a linha é o PAI — uma linha por trade, que
-             é a leitura clássica da LOB;
-           - se estão todos sob UM pai, a linha é o FILHO (os serviços dentro
-             de cada local). Forçável por `opc.granularidade`. */
-        var paisSet = {}, nPais = 0;
-        puro.itens.forEach(function (x) { if (x.no.paiChave && !own(paisSet, x.no.paiChave)) { paisSet[x.no.paiChave] = true; nPais++; } });
-        var temFilho = false;
-        puro.itens.forEach(function (x) { if (own(filhos, x.no.chave) && filhos[x.no.chave].length) temFilho = true; });
-        var gran = opc.granularidade === "pai" ? "pai" : (opc.granularidade === "filho" ? "filho" : (nPais >= 2 ? "pai" : "filho"));
-        if (gran === "filho" && !temFilho) gran = "pai";
-        if (gran === "pai" && !nPais) gran = "filho";
-
-        if (gran === "pai") {
-          granularidade = "pai";
-          var porPai = {}, ordemPai = [];
-          puro.itens.forEach(function (x) {
-            var pk = x.no.paiChave || "";
-            if (!own(porPai, pk)) { porPai[pk] = { chave: pk, nome: (porChave[pk] && porChave[pk].nome) || "(sem etapa)", pontos: {} }; ordemPai.push(pk); }
-            var li = idxDe[x.valor];
-            if (own(porPai[pk].pontos, li)) { fora.push({ chave: x.no.chave, nome: x.no.nome, motivo: "segundo \"" + x.a.rotulo + "\" na mesma etapa — só o primeiro entra" }); return; }
-            porPai[pk].pontos[li] = x.no.chave;
-          });
-          ordemPai.forEach(function (pk) {
-            var P = porPai[pk];
-            if (Object.keys(P.pontos).length < 2) { semRepeticao++; return; }
-            servicos.push({ chave: "p" + pk, nome: P.nome, pontosChave: P.pontos });
-          });
-        } else {
-          granularidade = "filho";
-          var porNome = {}, ordemNome = [];
-          puro.itens.forEach(function (x) {
-            var li = idxDe[x.valor];
-            (filhos[x.no.chave] || []).forEach(function (fn) {
-              var k = fold(limpa(fn.nome));
-              if (!k) return;
-              if (!own(porNome, k)) { porNome[k] = { chave: k, nome: limpa(fn.nome), pontos: {} }; ordemNome.push(k); }
-              if (own(porNome[k].pontos, li)) return; // dois serviços de mesmo nome no mesmo local: o primeiro manda
-              porNome[k].pontos[li] = fn.chave;
-            });
-          });
-          ordemNome.forEach(function (k) {
-            var S = porNome[k];
-            if (Object.keys(S.pontos).length < 2) { semRepeticao++; return; }
-            servicos.push({ chave: "f" + k, nome: S.nome, pontosChave: S.pontos });
-          });
-        }
-      }
-      if (!servicos.length) {
-        return { ok: false, eixo: eixo, palavra: palavra,
-          motivo: "\"" + palavra + "\" formou " + plural(locais.length, "local", "locais") + ", mas nenhum serviço aparece em dois locais — uma linha precisa de dois pontos." };
-      }
-
-      /* ------------------------------------------------- confiança (heurística)
-         ⚠ É ESTIMATIVA, e sai rotulada como tal. Quatro parcelas, cada uma
-         em [0;1], todas devolvidas em `parcelas` para a tela poder dizer POR
-         QUE a confiança é essa — confiança que não se explica a pessoa não
-         usa (ou pior: usa achando que é medida). */
-      var grupos = {}, noGrupo = 0, comLocalNoGrupo = 0;
-      comTok.forEach(function (x) { grupos[x.no.paiChave || ""] = true; });
-      doEixo.forEach(function (n) { if (own(grupos, n.paiChave || "")) noGrupo++; });
-      bons.forEach(function (x) { if (own(grupos, x.no.paiChave || "")) comLocalNoGrupo++; });
-      var fCob = noGrupo > 0 ? Math.min(1, comLocalNoGrupo / noGrupo) : 0;
-      var fSer = locais.length / (vals[vals.length - 1] - vals[0] + 1);
-      var somaRep = 0;
-      servicos.forEach(function (s) { somaRep += Object.keys(s.pontosChave).length / locais.length; });
-      var fRep = servicos.length ? somaRep / servicos.length : 0;
-      var fQtd = Math.min(1, locais.length / 6);
-      var conf = arred(0.30 * fCob + 0.30 * fSer + 0.25 * fRep + 0.15 * fQtd, 3);
-
-      return {
-        ok: true, temLocais: true,
-        eixo: eixo, modo: modo, granularidade: granularidade, palavra: palavra, familia: fam,
-        minLocais: min, locais: locais, servicos: servicos,
-        confianca: conf, nivel: conf >= 0.75 ? "alta" : (conf >= 0.5 ? "media" : "baixa"),
-        heuristica: true, rotulo: LOB.ROTULO_HEURISTICA,
-        parcelas: { cobertura: arred(fCob, 3), serie: arred(fSer, 3), repeticao: arred(fRep, 3), quantidade: arred(fQtd, 3) },
-        cobertura: { comLocal: bons.length, noEixo: doEixo.length, noGrupo: noGrupo, comLocalNoGrupo: comLocalNoGrupo },
-        semRepeticao: semRepeticao,
-        foraDoPadrao: fora,
-        alternativas: [],
-        motivo: ""
-      };
-    },
-
-    /* Sem série nenhuma: o motivo tem de CONTAR o que foi visto. "Não achei"
-       manda a pessoa procurar defeito no app; "achei Pavimento em 2 nomes,
-       preciso de 3" manda ela renomear — e é verdade. */
-    _semLocais: function (lista, tok, quase, min, opc) {
-      var vet = [], nVet = 0, porTipo = { etapa: 0, subetapa: 0, servico: 0 };
-      lista.forEach(function (n) {
-        if (own(porTipo, n.tipo)) porTipo[n.tipo]++;
-        tok[n.chave].vetados.forEach(function (v) { nVet++; if (vet.length < 12) vet.push({ chave: n.chave, nome: n.nome, trecho: v.trecho, motivo: v.motivo }); });
-      });
-      quase.sort(function (a, b) { return (b.achou || 0) - (a.achou || 0); });
-      var motivo;
-      if (quase.length && quase[0].motivo) {
-        motivo = "Não há repetição por local suficiente: " + quase[0].motivo +
-          " A linha de balanço precisa de pelo menos " + min + " locais com o mesmo serviço (ex.: \"Pavimento 1\", \"Pavimento 2\", \"Pavimento 3\").";
-      } else {
-        motivo = "Nenhum local nos nomes: entre " + plural(porTipo.subetapa, "subetapa", "subetapas") + " e " +
-          plural(porTipo.servico, "serviço", "serviços") + " deste orçamento, nenhum nome traz um local numerado." +
-          " A linha de balanço só existe em obra repetitiva — para usá-la, nomeie o que repete com o local" +
-          " (ex.: \"Pavimento 1\", \"Casa 03\", \"Torre A\").";
-      }
-      return { temLocais: false, minLocais: min, eixo: null, modo: null, palavra: null,
-        locais: [], servicos: [], foraDoPadrao: [], alternativas: [],
-        quase: quase.map(function (q) { return { eixo: q.eixo, palavra: q.palavra, motivo: q.motivo }; }),
-        vetados: vet, vetadosTotal: nVet,
-        confianca: 0, nivel: "nenhuma", heuristica: true, rotulo: LOB.ROTULO_HEURISTICA,
-        motivo: motivo };
-    },
-
-    /* -------------------------------------------------------------- montar
-       `r`     = `Cronograma.estimar(orc, null, {eap:true})` — as DATAS vêm
-                 todas de lá; este arquivo não calcula duração nenhuma.
-       `plano` = o retorno de `locaisDe`.
-       `opc.dia(k)` = opcional, índice de dia útil → Date (ex.:
-                 `Cronograma.calendario(r).dia`). Sem ela, a data de um ponto
-                 interpolado fica NULA em vez de inventada. */
-    montar: function (r, plano, opc) {
-      var self = this;
-      opc = opc || {};
-      if (!r || !Array.isArray(r.atividades)) {
-        return { temLob: false, servicos: [], locais: [], cruzamentos: [], sobreposicoes: [], folgas: [], avisos: [],
-          motivo: "O cronograma foi calculado sem a árvore de subetapas — chame Cronograma.estimar(orc, null, {eap:true}). Sem ela não há data por subetapa nem por serviço, e a linha de balanço não tem pontos." };
-      }
-      if (!plano || !plano.temLocais) {
-        return { temLob: false, servicos: [], locais: [], cruzamentos: [], sobreposicoes: [], folgas: [], avisos: [],
-          motivo: (plano && plano.motivo) || "Sem locais detectados — chame LOB.locaisDe primeiro." };
-      }
-
-      var N = this._nos(r), porChave = {};
-      N.lista.forEach(function (n) { porChave[n.chave] = n.no; });
-      // dia útil → data, usando as datas que o motor já pôs nos nós; é exato
-      // onde existe e NULO onde não existe (ver o ⚠ do cabeçalho)
-      var calNo = {};
-      N.lista.forEach(function (n) {
-        var o = n.no;
-        if (!o) return;
-        if (o.inicio != null && o.dataInicio && !own(calNo, o.inicio)) calNo[o.inicio] = o.dataInicio;
-        if (o.fim != null && o.dataFim && !own(calNo, o.fim)) calNo[o.fim] = o.dataFim;
-      });
-      function diaData(k) {
-        if (k == null || !isFinite(k)) return null;
-        if (typeof opc.dia === "function") { try { return opc.dia(k) || null; } catch (e) { return null; } }
-        return own(calNo, k) ? calNo[k] : null;
-      }
-
-      var locais = plano.locais, avisos = [], servicos = [], semData = 0;
-      plano.servicos.forEach(function (S) {
-        var pontos = [], lacunas = [];
-        locais.forEach(function (L) {
-          if (!own(S.pontosChave, L.idx)) { lacunas.push({ idx: L.idx, rotulo: L.rotulo, motivo: "o serviço não existe neste local" }); return; }
-          var no = porChave[S.pontosChave[L.idx]];
-          if (!no) { lacunas.push({ idx: L.idx, rotulo: L.rotulo, motivo: "o nó não está no cronograma calculado" }); return; }
-          /* ⚠ serviço sem quantidade sai do motor com inicio/fim NULOS
-             (`_distribuir`). Ele NÃO vira ponto: uma reta traçada por cima de
-             um buraco seria exatamente o "local inventado" que este arquivo
-             existe para impedir. Vira lacuna declarada. */
-          if (no.inicio == null || no.fim == null) {
-            semData++;
-            lacunas.push({ idx: L.idx, rotulo: L.rotulo, motivo: "sem data no cronograma (serviço sem quantidade ou sem base)" });
-            return;
-          }
-          pontos.push({ idx: L.idx, local: L.rotulo, inicio: no.inicio, fim: no.fim, dias: no.fim - no.inicio,
-            dataInicio: no.dataInicio || null, dataFim: no.dataFim || null,
-            de: dma(no.dataInicio), ate: dma(no.dataFim),
-            noId: no.id, numero: no.numero, nome: no.nome, cor: no.cor || null, critico: !!no.critico });
-        });
-        pontos.sort(function (a, b) { return a.idx - b.idx; });
-        var rt = self._reta(pontos), simples = self._ritmoSimples(pontos);
-        var ini = null, fim = null;
-        pontos.forEach(function (p) {
-          if (ini == null || p.inicio < ini) ini = p.inicio;
-          if (fim == null || p.fim > fim) fim = p.fim;
-        });
-        servicos.push({
-          chave: S.chave, nome: S.nome, cor: (pontos[0] && pontos[0].cor) || null,
-          pontos: pontos, lacunas: lacunas,
-          inicio: ini, fim: fim, dias: (ini != null && fim != null) ? fim - ini : null,
-          dataInicio: diaData(ini), dataFim: diaData(fim),
-          reta: rt, ritmo: rt ? arred(rt.a, 4) : null,
-          ritmoSimples: simples != null ? arred(simples, 4) : null,
-          diasPorLocal: (rt && rt.a > 0) ? arred(1 / rt.a, 2) : null,
-          r2: rt && rt.r2 != null ? arred(rt.r2, 3) : null,
-          r2Motivo: (rt && rt.r2 == null) ? (rt.r2Motivo || "") : "",
-          semRitmo: !rt,
-          // quantos locais do plano esta linha realmente cobre — é o que
-          // separa "ritmo medido" de "reta por cima de buraco"
-          locaisDoPlano: locais.length, pontosComData: pontos.length,
-          cobertura: locais.length ? arred(pontos.length / locais.length, 3) : 0,
-          parcial: pontos.length < locais.length,
-          ritmoTexto: self._ritmoTexto(rt, pontos, locais.length)
-        });
-      });
-
-      if (!servicos.length) {
-        return { temLob: false, servicos: [], locais: locais, cruzamentos: [], sobreposicoes: [], folgas: [], avisos: avisos,
-          motivo: "Os locais existem, mas nenhum serviço deles tem data no cronograma — nada a desenhar." };
-      }
-      if (semData) avisos.push({ tipo: "sem-data", n: semData,
-        msg: plural(semData, "ponto ficou", "pontos ficaram") + " de fora: o serviço não tem data no cronograma (sem quantidade ou sem base). A linha é traçada só pelos pontos que existem — nada é interpolado." });
-      if (servicos.length === 1) avisos.push({ tipo: "uma-linha",
-        msg: "Só um serviço repete por local: a linha de balanço mostra uma linha só, e sem duas linhas não há cruzamento de equipe a mostrar." });
-
-      // ordem de plano: quem começa antes. É a ordem em que as equipes entram
-      // na obra, e é sobre ela que a folga entre equipes faz sentido.
-      var ordem = servicos.slice().sort(function (a, b) {
-        if (a.inicio !== b.inicio) return (a.inicio == null ? 1e9 : a.inicio) - (b.inicio == null ? 1e9 : b.inicio);
-        return a.nome < b.nome ? -1 : (a.nome > b.nome ? 1 : 0);
-      });
-      var max = opc.maxLinhas > 0 ? opc.maxLinhas : 500;
-      var cr = this._cruzamentos(servicos, locais, diaData, max);
-      var sb = this._sobreposicoes(servicos, locais, diaData, max);
-      var fg = this._folgas(ordem, locais, diaData);
-
-      var janela = { dias: r.totalDias != null ? r.totalDias : null,
-        de: r.dataInicio || null, ate: r.dataFim || null,
-        deTexto: dma(r.dataInicio), ateTexto: dma(r.dataFim) };
-      var apertadas = fg.filter(function (f) { return f.folgaMinima != null && f.folgaMinima < 0; }).length;
-      /* ⚠ O RESUMO NÃO PODE DIZER O NÚMERO DA LISTA CORTADA. Medido num prédio
-         de 12 pavimentos com 60 serviços: a lista para em 500 (`maxLinhas`) e
-         o resumo dizia "500 sobreposições de local" quando eram 708 — errado
-         por 208, com cara de exato, e `avisos` voltava VAZIO. O objeto já
-         sabia (`sobreposicoesTruncado: true`); quem lia a frase, não. */
-      function conta(lista, truncado, s1, s2) {
-        return truncado ? ("as primeiras " + lista.length + " " + s2 + " (há mais)") : plural(lista.length, s1, s2);
-      }
-      var resumo = plural(locais.length, "local", "locais") + " (" + plano.palavra + "), " +
-        plural(servicos.length, "serviço", "serviços") + " repetido" + (servicos.length === 1 ? "" : "s") + ", " +
-        conta(cr.lista, cr.truncado, "cruzamento", "cruzamentos") + " e " +
-        conta(sb.lista, sb.truncado, "sobreposição de local", "sobreposições de local") + ".";
-      if (cr.truncado) avisos.push({ tipo: "truncado", o: "cruzamentos", n: cr.lista.length, max: max,
-        msg: "Parei de listar em " + cr.lista.length + " cruzamentos — há mais. Os números desta tela contam só os listados; aumente opc.maxLinhas para ver todos." });
-      if (sb.truncado) avisos.push({ tipo: "truncado", o: "sobreposicoes", n: sb.lista.length, max: max,
-        msg: "Parei de listar em " + sb.lista.length + " sobreposições de local — há mais. Os números desta tela contam só as listadas; aumente opc.maxLinhas para ver todas." });
-
-      /* ⚠ A CONFIANÇA DO PLANO NÃO SABE DOS BURACOS. Ela é calculada sobre os
-         NOMES (o `locaisDe` nem viu o cronograma) e o `montar` a copiava
-         inteira — então uma obra em que metade dos pontos não tem data saía
-         com confiança 1 e nível "alta" ao lado de um gráfico furado.
-         Confiança que não se explica não se usa: aqui ela é REBAIXADA pela
-         fração de pontos que viraram ponto com data, e as duas parcelas vão
-         separadas para a tela poder dizer de onde veio cada uma. */
-      var ptsPlano = 0, ptsComData = 0;
-      servicos.forEach(function (s) { ptsPlano += locais.length; ptsComData += s.pontos.length; });
-      var cobPontos = ptsPlano > 0 ? arred(ptsComData / ptsPlano, 3) : 0;
-      var confBruta = plano.confianca, conf = arred(confBruta * cobPontos, 3);
-      var nivel = conf >= 0.75 ? "alta" : (conf >= 0.5 ? "media" : "baixa");
-      if (cobPontos < 1) avisos.push({ tipo: "confianca", msg: "Confiança rebaixada de " + confBruta + " para " + conf
-        + ": " + ptsComData + " de " + ptsPlano + " pontos do gráfico têm data no cronograma. O resto é lacuna declarada — nada foi interpolado." });
-
-      return {
-        temLob: true, motivo: "",
-        eixo: plano.eixo, modo: plano.modo, granularidade: plano.granularidade, palavra: plano.palavra,
-        confianca: conf, confiancaDoPlano: confBruta, coberturaPontos: cobPontos,
-        pontosDoPlano: ptsPlano, pontosComData: ptsComData,
-        nivel: nivel, heuristica: true, rotulo: plano.rotulo,
-        locais: locais, servicos: servicos, ordem: ordem.map(function (s) { return s.chave; }),
-        cruzamentos: cr.lista, cruzamentosTruncado: cr.truncado,
-        sobreposicoes: sb.lista, sobreposicoesTruncado: sb.truncado,
-        folgas: fg, equipesApertadas: apertadas,
-        janela: janela, avisos: avisos, resumo: resumo,
-        foraDoPadrao: plano.foraDoPadrao || []
-      };
-    },
-
-    // atalho de fiação: descobre e monta numa chamada só
-    de: function (orc, r, opc) {
-      var plano = this.locaisDe(orc, opc);
-      var m = this.montar(r, plano, opc);
-      m.plano = plano;
-      return m;
-    },
-
-    /* --------------------------------------------------------------- retas
-       Mínimos quadrados de localIdx (y) sobre o dia de início (x): a
-       inclinação É o ritmo em LOCAIS POR DIA ÚTIL. O R² sai junto de
-       propósito — é ele que diz se aquilo é ritmo mesmo ou é ruído com
-       cara de reta, e ritmo sem R² a pessoa lê como promessa.
-
-       ⚠ COM 2 PONTOS NÃO HÁ R² A DAR, E ELE SAÍA 1. A reta passa EXATA por
-       dois pontos por construção: o ajuste perfeito não é prova de ritmo, é
-       aritmética. E era justamente a linha com menos dado que saía com o
-       selo máximo de qualidade — medido numa obra de 6 pavimentos em que o
-       reboco só existe no 1º e no 6º: alvenaria com 6 de 6 pontos dava
-       R² 0,987 e o reboco com 2 de 6 dava R² 1. É a mesma doutrina do
-       MIN_LOCAIS = 3 deste arquivo, aplicada ao ajuste: com dois, a "linha"
-       de balanço é uma reta entre dois pontos. `a` e `b` continuam saindo
-       (a inclinação entre dois pontos é o que é); o que não sai é o SELO. */
-    R2_MIN_PONTOS: 3,
-    R2_MOTIVO_2: "dois pontos: a reta passa exata por eles, o R² não mede nada",
-    _reta: function (pontos) {
-      var n = pontos.length;
-      if (n < 2) return null;
-      var sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, i, x, y;
-      for (i = 0; i < n; i++) {
-        x = pontos[i].inicio; y = pontos[i].idx;
-        sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y;
-      }
-      var den = n * sxx - sx * sx;
-      // todos os locais começam no mesmo dia: não há ritmo a medir (e dividir
-      // por zero aqui devolveria Infinity com cara de "muito rápido")
-      if (!(Math.abs(den) > 1e-9)) return null;
-      var a = (n * sxy - sx * sy) / den, b = (sy - a * sx) / n;
-      var denR = den * (n * syy - sy * sy);
-      var out = { a: a, b: b, r2: denR > 1e-9 ? (n * sxy - sx * sy) * (n * sxy - sx * sy) / denR : null, n: n };
-      if (n < this.R2_MIN_PONTOS) { out.r2 = null; out.r2Motivo = this.R2_MOTIVO_2; }
-      return out;
-    },
-    // ritmo do primeiro ao último local, sem ajuste — o número que o
-    // engenheiro confere na mão ("do 1º ao 12º andar foram 66 dias")
-    _ritmoSimples: function (pontos) {
-      if (pontos.length < 2) return null;
-      var a = pontos[0], b = pontos[pontos.length - 1], dx = b.inicio - a.inicio;
-      if (!(Math.abs(dx) > 1e-9)) return null;
-      return (b.idx - a.idx) / dx;
-    },
-    /* ⚠ A FRASE DIZ SOBRE QUANTOS LOCAIS O RITMO FOI MEDIDO. Sem isso, o
-       serviço com 2 pontos de 6 locais tinha a MESMA frase do serviço com 6
-       de 6 — e a frase é o que vai para a tela. "Um local a cada 8 dias
-       úteis" lido ao lado de um gráfico com quatro buracos é promessa, não
-       medida. `nLocais` é o total do plano; quando ele não vier (chamada
-       isolada), a frase volta a ser a curta, sem inventar denominador. */
-    _ritmoTexto: function (rt, pontos, nLocais) {
-      if (!rt) return pontos.length < 2 ? "um ponto só — sem ritmo" : "todos os locais começam no mesmo dia — sem ritmo";
-      if (!(rt.a > 0)) return "a ordem dos locais não avança no tempo — confira a sequência";
-      var d = arred(1 / rt.a, 1);
-      var s = "um local a cada " + d + (d === 1 ? " dia útil" : " dias úteis");
-      if (nLocais > 0 && pontos.length < nLocais) {
-        var a = pontos[0], b = pontos[pontos.length - 1];
-        s += ", medido entre " + txt(a.local) + " e " + txt(b.local) + " — " + (nLocais - pontos.length)
-          + " dos " + nLocais + " locais não têm data (nada foi interpolado)";
-      }
-      return s;
-    },
-
-    /* ---------------------------------------------------------- cruzamentos
-       Duas linhas se cruzam quando a ORDEM das equipes se inverte entre dois
-       locais: B começa depois de A no local i e antes de A no local i+1.
-       ⚠ É medido nos PONTOS REAIS, nunca nas retas ajustadas — a reta é um
-       resumo, e um cruzamento que só existe no resumo é cruzamento que não
-       existe na obra. A data do cruzamento fica NULA quando cai entre dois
-       dias úteis que nenhum nó ocupa: os dois locais-âncora vão junto com as
-       datas de verdade, que é o que se leva para a reunião. */
-    _cruzamentos: function (servicos, locais, diaData, max) {
-      var lista = [], truncado = false, i, j;
-      for (i = 0; i < servicos.length && !truncado; i++) {
-        for (j = i + 1; j < servicos.length && !truncado; j++) {
-          var A = servicos[i], B = servicos[j], comuns = this._comuns(A, B), k;
-          /* ⚠ o sinal ZERO não fecha nem abre cruzamento: ele é empate. Guardar
-             o último sinal NÃO-ZERO é o que faz um platô no meio da série
-             (dois locais começando no mesmo dia) parar de esconder a inversão
-             que vem depois dele — e é o que impede "começaram juntos e um
-             puxou na frente" de ser contado como troca de ordem, porque aí
-             nunca houve um sinal anterior a inverter. */
-          var ant = null, antIdx = -1;
-          for (k = 0; k < comuns.length; k++) {
-            var pc = comuns[k], d = pc.b.inicio - pc.a.inicio;
-            if (d === 0) continue;
-            var sinal = d > 0 ? 1 : -1;
-            if (ant === null || sinal === ant) { ant = sinal; antIdx = k; continue; }
-            var p1 = comuns[antIdx], p2 = pc;
-            var d1 = p1.b.inicio - p1.a.inicio, d2 = d;
-            ant = sinal; antIdx = k;
-            var t = d1 / (d1 - d2);
-            var dia = Math.round(p1.a.inicio + t * (p2.a.inicio - p1.a.inicio));
-            lista.push({
-              a: A.chave, b: B.chave, aNome: A.nome, bNome: B.nome,
-              entre: [p1.idx, p2.idx], locais: [p1.rotulo, p2.rotulo],
-              diaAprox: dia, dataAprox: diaData(dia), dataAproxTexto: dma(diaData(dia)),
-              ancoras: [{ local: p1.rotulo, a: p1.a.de, b: p1.b.de }, { local: p2.rotulo, a: p2.a.de, b: p2.b.de }],
-              msg: "\"" + A.nome + "\" e \"" + B.nome + "\" trocam de ordem entre " + p1.rotulo + " e " + p2.rotulo + " — as equipes se atropelam nesse trecho."
-            });
-            if (lista.length >= max) { truncado = true; break; }
-          }
-        }
-      }
-      return { lista: lista, truncado: truncado };
-    },
-
-    /* ------------------------------------------------------- sobreposições
-       Dois serviços ocupando o MESMO local ao mesmo tempo. Não é sentença:
-       elétrica e hidráulica no mesmo pavimento pode ser de propósito. Por
-       isso sai como fato medido (quantos dias, onde, quando) e o julgamento
-       fica com quem conhece a obra — recado que decide no lugar da pessoa é
-       recado que ela desliga. */
-    _sobreposicoes: function (servicos, locais, diaData, max) {
-      var lista = [], truncado = false, i, j;
-      for (i = 0; i < servicos.length && !truncado; i++) {
-        for (j = i + 1; j < servicos.length && !truncado; j++) {
-          var A = servicos[i], B = servicos[j], comuns = this._comuns(A, B), k;
-          for (k = 0; k < comuns.length; k++) {
-            var c = comuns[k];
-            var de = Math.max(c.a.inicio, c.b.inicio), ate = Math.min(c.a.fim, c.b.fim);
-            // fim é exclusivo: encostar (fimA === iniB) não é sobrepor
-            if (!(ate > de)) continue;
-            lista.push({
-              a: A.chave, b: B.chave, aNome: A.nome, bNome: B.nome,
-              idx: c.idx, local: c.rotulo, dias: ate - de,
-              de: diaData(de), ate: diaData(ate), deTexto: dma(diaData(de)), ateTexto: dma(diaData(ate)),
-              msg: "\"" + A.nome + "\" e \"" + B.nome + "\" dividem " + c.rotulo + " por " + plural(ate - de, "dia útil", "dias úteis") + "."
-            });
-            if (lista.length >= max) { truncado = true; break; }
-          }
-        }
-      }
-      return { lista: lista, truncado: truncado };
-    },
-
-    /* --------------------------------------------------------------- folgas
-       Folga entre equipes CONSECUTIVAS (na ordem em que entram na obra): em
-       cada local, quantos dias úteis a equipe seguinte espera depois que a
-       anterior sai. Negativa = as duas no mesmo local. É o número que vira
-       pulmão — e é MEDIDO, não sugerido: este arquivo não propõe pulmão
-       nenhum, porque propor exigiria produtividade que ele não tem. */
-    _folgas: function (ordem, locais, diaData) {
-      var out = [], i;
-      for (i = 0; i + 1 < ordem.length; i++) {
-        var A = ordem[i], B = ordem[i + 1], comuns = this._comuns(A, B);
-        if (!comuns.length) {
-          out.push({ a: A.chave, b: B.chave, aNome: A.nome, bNome: B.nome, folgaMinima: null, porLocal: [],
-            msg: "\"" + A.nome + "\" e \"" + B.nome + "\" não dividem nenhum local — não há folga entre eles a medir." });
-          continue;
-        }
-        var porLocal = comuns.map(function (c) { return { idx: c.idx, local: c.rotulo, folga: c.b.inicio - c.a.fim }; });
-        var pior = porLocal[0];
-        porLocal.forEach(function (p) { if (p.folga < pior.folga) pior = p; });
-        out.push({
-          a: A.chave, b: B.chave, aNome: A.nome, bNome: B.nome,
-          folgaMinima: pior.folga, idx: pior.idx, local: pior.local, negativa: pior.folga < 0,
-          porLocal: porLocal,
-          msg: pior.folga < 0
-            ? "\"" + B.nome + "\" entra em " + pior.local + " " + plural(-pior.folga, "dia útil", "dias úteis") + " antes de \"" + A.nome + "\" sair."
-            : "menor espera entre \"" + A.nome + "\" e \"" + B.nome + "\": " + plural(pior.folga, "dia útil", "dias úteis") + " em " + pior.local + "."
-        });
-      }
-      return out;
-    },
-
-    // locais onde OS DOIS serviços têm ponto, na ordem dos locais
-    _comuns: function (A, B) {
-      var mb = {}, out = [];
-      B.pontos.forEach(function (p) { mb[p.idx] = p; });
-      A.pontos.forEach(function (p) { if (own(mb, p.idx)) out.push({ idx: p.idx, rotulo: p.local, a: p, b: mb[p.idx] }); });
-      out.sort(function (x, y) { return x.idx - y.idx; });
-      return out;
-    }
-  };
-
-  global.LOB = LOB;
-  if (typeof module !== "undefined" && module.exports) module.exports = LOB;
+/*RA:9a16f3d769ac7ace2f02eb0bbd4c945f:f7252337a6b4c14bdbf0985a1c50aca1*/
+(function (a) {
+"use strict";
+function b(E) { return Array.isArray(E) ? E : []; }
+function c(E, F) { return !!E && typeof E === "object" && Object.prototype.hasOwnProperty.call(E, F); }
+function d(E) { return String(E == null ? "" : E); }
+function e(E) { return d(E).replace(/[\\|]/g, function (F) { return "\\" + F; }); }
+var f = "áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ";
+var g = "aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN";
+function h(E) {
+E = d(E);
+var F = "", G, H;
+for (G = 0; G < E.length; G++) {
+H = f.indexOf(E.charAt(G));
+F += H > -1 ? g.charAt(H) : E.charAt(G);
+}
+return F.toLowerCase();
+}
+var i = /^[\s:;,.\-–—\/|()\[\]]+|[\s:;,.\-–—\/|()\[\]]+$/g;
+function j(E) {
+return d(E).replace(i, "")
+.replace(/\s*[-–—]\s*[-–—]\s*/g, " - ")
+.replace(/\(\s*\)/g, "")
+.replace(/\s{2,}/g, " ")
+.replace(i, "");
+}
+function k(E, F) {
+if (E == null || !isFinite(E)) return null;
+var G = Math.pow(10, F || 0);
+return Math.round(E * G) / G;
+}
+function l(E) {
+if (!E || typeof E.getTime !== "function" || isNaN(E.getTime())) return "";
+var F = E.getDate(), G = E.getMonth() + 1;
+return (F < 10 ? "0" : "") + F + "/" + (G < 10 ? "0" : "") + G + "/" + E.getFullYear();
+}
+function m(E, F, G) { return E + " " + (E === 1 ? F : G); }
+var n = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+var o = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"],
+[50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+function p(E) {
+var F = "", G;
+if (!(E > 0) || E > 3999) return "";
+for (G = 0; G < o.length; G++) while (E >= o[G][0]) { F += o[G][1]; E -= o[G][0]; }
+return F;
+}
+function q(E) {
+if (!/^[ivxlcdm]{1,7}$/.test(E)) return 0;
+var F = 0, G = 0, H, I;
+for (H = E.length - 1; H >= 0; H--) {
+I = n[E.charAt(H)];
+if (I < G) F -= I; else { F += I; G = I; }
+}
+return (F > 0 && p(F) === E) ? F : 0;
+}
+function r(E) {
+var F = [], G;
+if (/^[0-9]{1,3}$/.test(E)) F.push("numero");
+G = q(E);
+if (G > 0 && G <= 100) F.push("romano");
+if (/^[a-z]$/.test(E)) F.push("letra");
+return F;
+}
+function s(E, F) {
+if (F === "numero") return parseInt(E, 10);
+if (F === "romano") return q(E);
+if (F === "letra") return E.charCodeAt(0) - 96;
+return 0;
+}
+var t = { numero: "número", romano: "algarismo romano", letra: "letra" };
+var u = ["pavimento", "pav", "subsolo", "andar", "nivel", "casa", "torre", "bloco",
+"lote", "quadra", "trecho", "apartamento", "apto", "unidade", "modulo", "galpao",
+"ala", "setor", "estaca", "eixo", "vao", "km", "loja", "sala", "quarto", "suite",
+"banheiro", "predio", "edificio"];
+var v = /^\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|un|und|pol|kw|kva|cv|min|hh|h)(?![a-z0-9])/;
+var w = /^\s*(a|ate)\s*[0-9]+([.,][0-9]+)?\s*(m|m2|m3|mm|cm|km|kg|mpa|kpa|pol)(?![a-z0-9])/;
+var x = /^\s*(faces?|furos?)(?![a-z0-9])/;
+var y = /^\/\s*[a-z0-9]/;
+var z = u.join("|");
+var A = new RegExp("(^|[^a-z0-9])(" + z + ")(?![a-z])[\\s:.\\-\\u2013\\u2014]*([0-9]{1,3}|[ivxlcdm]{1,7}|[a-z])(?![a-z0-9])", "g");
+var B = new RegExp("(^|[^a-z0-9])([0-9]{1,3})\\s*[\\u00ba\\u00b0\\u00aa]\\s*(" + z + ")(?![a-z])", "g");
+var C = /^\s*([\-–—\/:;,()\[\]]|$)/;
+var D = {
+VERSAO: 1,
+PALAVRAS: u,
+MIN_LOCAIS: 3,
+ROTULO_HEURISTICA: "locais deduzidos dos NOMES — o OrçaPRO não tem cadastro de locais",
+_tokens: function (E) {
+var F = d(E), G = h(F), H = [], I = [], J, K, L, M, N;
+var O = G.length === F.length;
+function P(Q, R) { return O ? F.slice(Q, R) : G.slice(Q, R); }
+A.lastIndex = 0;
+while ((J = A.exec(G)) !== null) {
+K = J.index + J[1].length;
+L = K + (J[0].length - J[1].length);
+M = J[3];
+N = G.slice(L);
+if (/^[0-9]+$/.test(M)) {
+if (/^\s*[\/,.]\s*[0-9]/.test(N)) { I.push({ trecho: P(K, L), motivo: "parece medida ou fração, não um local" }); continue; }
+if (v.test(N)) { I.push({ trecho: P(K, L), motivo: "seguido de unidade — é medida, não local" }); continue; }
+if (w.test(N)) { I.push({ trecho: P(K, L), motivo: "faixa de medida, não local" }); continue; }
+if (x.test(N)) { I.push({ trecho: P(K, L), motivo: "número de faces ou furos da peça, não local" }); continue; }
+} else if (!C.test(N)) {
+I.push({ trecho: P(K, L), motivo: "letra seguida de mais palavras — é texto, não um local" });
+continue;
+} else if (/^[pcs]$/.test(M) && y.test(N) && !(O && /^\/[A-ZÀ-Ý][a-zà-ÿ]/.test(F.slice(L)))) {
+I.push({ trecho: P(K, L), motivo: "\"" + M + "/\" é abreviação (para, com, sem), não um local" });
+continue;
+}
+if (!r(M).length) { I.push({ trecho: P(K, L), motivo: "\"" + M + "\" não é número, romano nem letra" }); continue; }
+H.push({ palavra: J[2], ordinal: M, ini: K, fim: L, rotulo: j(P(K, L)) });
+}
+B.lastIndex = 0;
+while ((J = B.exec(G)) !== null) {
+K = J.index + J[1].length;
+L = K + (J[0].length - J[1].length);
+H.push({ palavra: J[3], ordinal: J[2], ini: K, fim: L, rotulo: j(P(K, L)) });
+}
+H.sort(function (Q, R) { return Q.ini - R.ini; });
+return { achados: H, vetados: I };
+},
+_nos: function (E) {
+var F = [], G = "";
+function H(L) { return "E" + L; }
+function I(L, M) { return "E" + L + "|S" + e(M); }
+function J(L, M) { return "E" + L + "|I" + M; }
+var K = null;
+if (Array.isArray(E)) K = E;
+else if (E && Array.isArray(E.atividades)) K = E.atividades;
+if (K) {
+G = "atividades";
+K.forEach(function (L) {
+if (!L || L.tipo === "soltos") return;
+var M = L.etapaIdx;
+if (!(M >= 0)) return;
+if (L.tipo === "etapa") F.push({ chave: H(M), tipo: "etapa", nome: d(L.nome), paiChave: null, no: L });
+else if (L.tipo === "subetapa") F.push({ chave: I(M, L.subEtapaId), tipo: "subetapa", nome: d(L.nome), paiChave: H(M), no: L });
+else if (L.tipo === "servico") F.push({ chave: J(M, L.itemIdx), tipo: "servico", nome: d(L.nome),
+paiChave: L.subEtapaId ? I(M, L.subEtapaId) : H(M), no: L });
+});
+return { lista: F, fonte: G };
+}
+G = "orcamento";
+b(E && E.etapas).forEach(function (L, M) {
+if (!L) return;
+F.push({ chave: H(M), tipo: "etapa", nome: d(L.nome), paiChave: null, no: null });
+var N = {};
+b(L.subetapas).forEach(function (O) {
+if (!O || O.id == null) return;
+N[O.id] = true;
+F.push({ chave: I(M, O.id), tipo: "subetapa", nome: d(O.nome), paiChave: H(M), no: null });
+});
+b(L.itens).forEach(function (O, P) {
+if (!O) return;
+var Q = (O.subEtapaId && c(N, O.subEtapaId)) ? O.subEtapaId : "";
+F.push({ chave: J(M, P), tipo: "servico", nome: d(O.descricao),
+paiChave: Q ? I(M, Q) : H(M), no: null });
+});
+});
+return { lista: F, fonte: G };
+},
+locaisDe: function (E, F) {
+var G = this;
+F = F || {};
+var H = (F.minLocais > 0) ? Math.floor(F.minLocais) : this.MIN_LOCAIS;
+var I = this._nos(E), J = I.lista;
+if (!J.length) {
+return { temLocais: false, minLocais: H, locais: [], servicos: [], foraDoPadrao: [], alternativas: [],
+motivo: "Não há etapas neste orçamento — sem EAP não há nome onde procurar local." };
+}
+var K = {}, L = {}, M = {};
+J.forEach(function (R) {
+K[R.chave] = R;
+if (R.paiChave) { if (!c(L, R.paiChave)) L[R.paiChave] = []; L[R.paiChave].push(R); }
+M[R.chave] = G._tokens(R.nome);
+});
+var N = ["subetapa", "etapa", "servico"];
+var O = [], P = [];
+N.forEach(function (R) {
+if (F.eixo && F.eixo !== R) return;
+var S = J.filter(function (U) { return U.tipo === R; });
+if (!S.length) return;
+var T = {};
+S.forEach(function (U) { M[U.chave].achados.forEach(function (V) { T[V.palavra] = true; }); });
+Object.keys(T).forEach(function (U) {
+if (F.palavra && h(F.palavra) !== U) return;
+var V = G._avaliar(R, S, U, H, M, L, K, F);
+if (V && V.ok) O.push(V);
+else if (V) P.push(V);
+});
+});
+if (!O.length) return this._semLocais(J, M, P, H, F);
+O.sort(function (R, S) {
+if (S.confianca !== R.confianca) return S.confianca - R.confianca;
+if (S.locais.length !== R.locais.length) return S.locais.length - R.locais.length;
+return N.indexOf(R.eixo) - N.indexOf(S.eixo);
+});
+var Q = O[0];
+Q.alternativas = O.slice(1).map(function (R) {
+return { eixo: R.eixo, palavra: R.palavra, modo: R.modo, granularidade: R.granularidade,
+locais: R.locais.length, servicos: R.servicos.length, confianca: R.confianca, nivel: R.nivel };
+});
+delete Q.ok;
+return Q;
+},
+_avaliar: function (E, F, G, H, I, J, K, L) {
+var M = [], N = [], O;
+F.forEach(function (va) {
+var wa = I[va.chave].achados.filter(function (xa) { return xa.palavra === G; });
+if (wa.length === 1) M.push({ no: va, a: wa[0] });
+else if (wa.length > 1) N.push({ chave: va.chave, nome: va.nome, motivo: "mais de um \"" + G + "\" no nome — não dá para saber qual é o local" });
+});
+if (M.length < H) {
+return { ok: false, eixo: E, palavra: G, achou: M.length,
+motivo: "\"" + G + "\" aparece em " + m(M.length, "nome", "nomes") + " deste nível — abaixo do mínimo de " + H + " locais." };
+}
+var P = { numero: 0, romano: 0, letra: 0 };
+M.forEach(function (va) { r(va.a.ordinal).forEach(function (wa) { P[wa]++; }); });
+var Q = ["numero", "romano", "letra"].reduce(function (va, wa) { return P[wa] > P[va] ? wa : va; }, "numero");
+if (!P[Q]) return { ok: false, eixo: E, palavra: G, motivo: "nenhum ordinal reconhecível depois de \"" + G + "\"." };
+var R = [];
+M.forEach(function (va) {
+if (r(va.a.ordinal).indexOf(Q) > -1) { va.valor = s(va.a.ordinal, Q); R.push(va); }
+else N.push({ chave: va.no.chave, nome: va.no.nome, motivo: "\"" + va.a.rotulo + "\" não é " + t[Q] + " — a série deste orçamento é em " + t[Q] });
+});
+var S = {}, T = [];
+R.forEach(function (va) {
+var wa = j(va.no.nome.slice(0, va.a.ini) + va.no.nome.slice(va.a.fim));
+var xa = h(wa).replace(/\s{2,}/g, " ");
+if (!c(S, xa)) { S[xa] = { chave: xa, nome: wa, itens: [], valores: {} }; T.push(xa); }
+S[xa].itens.push(va);
+S[xa].valores[va.valor] = true;
+});
+function U(va) { return Object.keys(va.valores).length; }
+var V = c(S, "") ? S[""] : null;
+var W = (V && U(V) >= H) ? "no" : "sufixo";
+var X = [], Y = 0;
+T.forEach(function (va) {
+var wa = S[va], xa = U(wa);
+if (xa > Y) Y = xa;
+if (W === "no") { if (va === "") X.push(wa); return; }
+if (xa >= 2 && va !== "") X.push(wa);
+else if (va !== "") N.push({ chave: wa.itens[0].no.chave, nome: wa.itens[0].no.nome, motivo: "\"" + wa.nome + "\" aparece em um único local — sem repetição não entra na linha de balanço" });
+});
+if (W === "sufixo" && Y < H) {
+return { ok: false, eixo: E, palavra: G,
+motivo: "\"" + G + "\" aparece em " + m(R.length, "nome", "nomes") + ", mas nenhum serviço se repete em " + H + " locais (o maior repete em " + Y + ")." };
+}
+if (!X.length) return { ok: false, eixo: E, palavra: G, motivo: "\"" + G + "\" não formou série repetida." };
+var Z = {}, _ = [];
+X.forEach(function (va) {
+va.itens.forEach(function (wa) {
+if (!c(Z, wa.valor)) { Z[wa.valor] = { valor: wa.valor, rotulo: wa.a.rotulo, variantes: {} }; _.push(wa.valor); }
+Z[wa.valor].variantes[wa.a.rotulo] = true;
+});
+});
+_.sort(function (va, wa) { return va - wa; });
+if (_.length < H) {
+return { ok: false, eixo: E, palavra: G,
+motivo: "\"" + G + "\" formou " + m(_.length, "local", "locais") + " — abaixo do mínimo de " + H + "." };
+}
+var $ = _.map(function (va, wa) {
+var xa = Z[va], ya = Object.keys(xa.variantes);
+return { idx: wa, valor: va, rotulo: xa.rotulo, ordinal: String(va), variantes: ya.length > 1 ? ya : null };
+});
+var aa = {};
+_.forEach(function (va, wa) { aa[va] = wa; });
+var ba = [], ca = 0, da = E;
+if (W === "sufixo") {
+X.forEach(function (va, wa) {
+var xa = {}, ya = 0;
+va.itens.forEach(function (za) {
+var Aa = aa[za.valor];
+if (c(xa, Aa)) { ya++; N.push({ chave: za.no.chave, nome: za.no.nome, motivo: "segundo \"" + za.a.rotulo + "\" para o mesmo serviço — só o primeiro entra" }); return; }
+xa[Aa] = za.no.chave;
+});
+if (Object.keys(xa).length < 2) { ca++; return; }
+ba.push({ chave: "s" + wa, nome: va.nome || "(sem nome)", pontosChave: xa });
+});
+} else {
+var ea = {}, fa = 0;
+V.itens.forEach(function (va) { if (va.no.paiChave && !c(ea, va.no.paiChave)) { ea[va.no.paiChave] = true; fa++; } });
+var ga = false;
+V.itens.forEach(function (va) { if (c(J, va.no.chave) && J[va.no.chave].length) ga = true; });
+var ha = L.granularidade === "pai" ? "pai" : (L.granularidade === "filho" ? "filho" : (fa >= 2 ? "pai" : "filho"));
+if (ha === "filho" && !ga) ha = "pai";
+if (ha === "pai" && !fa) ha = "filho";
+if (ha === "pai") {
+da = "pai";
+var ia = {}, ja = [];
+V.itens.forEach(function (va) {
+var wa = va.no.paiChave || "";
+if (!c(ia, wa)) { ia[wa] = { chave: wa, nome: (K[wa] && K[wa].nome) || "(sem etapa)", pontos: {} }; ja.push(wa); }
+var xa = aa[va.valor];
+if (c(ia[wa].pontos, xa)) { N.push({ chave: va.no.chave, nome: va.no.nome, motivo: "segundo \"" + va.a.rotulo + "\" na mesma etapa — só o primeiro entra" }); return; }
+ia[wa].pontos[xa] = va.no.chave;
+});
+ja.forEach(function (va) {
+var wa = ia[va];
+if (Object.keys(wa.pontos).length < 2) { ca++; return; }
+ba.push({ chave: "p" + va, nome: wa.nome, pontosChave: wa.pontos });
+});
+} else {
+da = "filho";
+var ka = {}, la = [];
+V.itens.forEach(function (va) {
+var wa = aa[va.valor];
+(J[va.no.chave] || []).forEach(function (xa) {
+var ya = h(j(xa.nome));
+if (!ya) return;
+if (!c(ka, ya)) { ka[ya] = { chave: ya, nome: j(xa.nome), pontos: {} }; la.push(ya); }
+if (c(ka[ya].pontos, wa)) return;
+ka[ya].pontos[wa] = xa.chave;
+});
+});
+la.forEach(function (va) {
+var wa = ka[va];
+if (Object.keys(wa.pontos).length < 2) { ca++; return; }
+ba.push({ chave: "f" + va, nome: wa.nome, pontosChave: wa.pontos });
+});
+}
+}
+if (!ba.length) {
+return { ok: false, eixo: E, palavra: G,
+motivo: "\"" + G + "\" formou " + m($.length, "local", "locais") + ", mas nenhum serviço aparece em dois locais — uma linha precisa de dois pontos." };
+}
+var ma = {}, na = 0, oa = 0;
+M.forEach(function (va) { ma[va.no.paiChave || ""] = true; });
+F.forEach(function (va) { if (c(ma, va.paiChave || "")) na++; });
+R.forEach(function (va) { if (c(ma, va.no.paiChave || "")) oa++; });
+var pa = na > 0 ? Math.min(1, oa / na) : 0;
+var qa = $.length / (_[_.length - 1] - _[0] + 1);
+var ra = 0;
+ba.forEach(function (va) { ra += Object.keys(va.pontosChave).length / $.length; });
+var sa = ba.length ? ra / ba.length : 0;
+var ta = Math.min(1, $.length / 6);
+var ua = k(0.30 * pa + 0.30 * qa + 0.25 * sa + 0.15 * ta, 3);
+return {
+ok: true, temLocais: true,
+eixo: E, modo: W, granularidade: da, palavra: G, familia: Q,
+minLocais: H, locais: $, servicos: ba,
+confianca: ua, nivel: ua >= 0.75 ? "alta" : (ua >= 0.5 ? "media" : "baixa"),
+heuristica: true, rotulo: D.ROTULO_HEURISTICA,
+parcelas: { cobertura: k(pa, 3), serie: k(qa, 3), repeticao: k(sa, 3), quantidade: k(ta, 3) },
+cobertura: { comLocal: R.length, noEixo: F.length, noGrupo: na, comLocalNoGrupo: oa },
+semRepeticao: ca,
+foraDoPadrao: N,
+alternativas: [],
+motivo: ""
+};
+},
+_semLocais: function (E, F, G, H, I) {
+var J = [], K = 0, L = { etapa: 0, subetapa: 0, servico: 0 };
+E.forEach(function (N) {
+if (c(L, N.tipo)) L[N.tipo]++;
+F[N.chave].vetados.forEach(function (O) { K++; if (J.length < 12) J.push({ chave: N.chave, nome: N.nome, trecho: O.trecho, motivo: O.motivo }); });
+});
+G.sort(function (N, O) { return (O.achou || 0) - (N.achou || 0); });
+var M;
+if (G.length && G[0].motivo) {
+M = "Não há repetição por local suficiente: " + G[0].motivo +
+" A linha de balanço precisa de pelo menos " + H + " locais com o mesmo serviço (ex.: \"Pavimento 1\", \"Pavimento 2\", \"Pavimento 3\").";
+} else {
+M = "Nenhum local nos nomes: entre " + m(L.subetapa, "subetapa", "subetapas") + " e " +
+m(L.servico, "serviço", "serviços") + " deste orçamento, nenhum nome traz um local numerado." +
+" A linha de balanço só existe em obra repetitiva — para usá-la, nomeie o que repete com o local" +
+" (ex.: \"Pavimento 1\", \"Casa 03\", \"Torre A\").";
+}
+return { temLocais: false, minLocais: H, eixo: null, modo: null, palavra: null,
+locais: [], servicos: [], foraDoPadrao: [], alternativas: [],
+quase: G.map(function (N) { return { eixo: N.eixo, palavra: N.palavra, motivo: N.motivo }; }),
+vetados: J, vetadosTotal: K,
+confianca: 0, nivel: "nenhuma", heuristica: true, rotulo: D.ROTULO_HEURISTICA,
+motivo: M };
+},
+montar: function (E, F, G) {
+var H = this;
+G = G || {};
+if (!E || !Array.isArray(E.atividades)) {
+return { temLob: false, servicos: [], locais: [], cruzamentos: [], sobreposicoes: [], folgas: [], avisos: [],
+motivo: "O cronograma foi calculado sem a árvore de subetapas — chame Cronograma.estimar(orc, null, {eap:true}). Sem ela não há data por subetapa nem por serviço, e a linha de balanço não tem pontos." };
+}
+if (!F || !F.temLocais) {
+return { temLob: false, servicos: [], locais: [], cruzamentos: [], sobreposicoes: [], folgas: [], avisos: [],
+motivo: (F && F.motivo) || "Sem locais detectados — chame LOB.locaisDe primeiro." };
+}
+var I = this._nos(E), J = {};
+I.lista.forEach(function (da) { J[da.chave] = da.no; });
+var K = {};
+I.lista.forEach(function (da) {
+var ea = da.no;
+if (!ea) return;
+if (ea.inicio != null && ea.dataInicio && !c(K, ea.inicio)) K[ea.inicio] = ea.dataInicio;
+if (ea.fim != null && ea.dataFim && !c(K, ea.fim)) K[ea.fim] = ea.dataFim;
+});
+function L(da) {
+if (da == null || !isFinite(da)) return null;
+if (typeof G.dia === "function") { try { return G.dia(da) || null; } catch (ea) { return null; } }
+return c(K, da) ? K[da] : null;
+}
+var M = F.locais, N = [], O = [], P = 0;
+F.servicos.forEach(function (da) {
+var ea = [], fa = [];
+M.forEach(function (ka) {
+if (!c(da.pontosChave, ka.idx)) { fa.push({ idx: ka.idx, rotulo: ka.rotulo, motivo: "o serviço não existe neste local" }); return; }
+var la = J[da.pontosChave[ka.idx]];
+if (!la) { fa.push({ idx: ka.idx, rotulo: ka.rotulo, motivo: "o nó não está no cronograma calculado" }); return; }
+if (la.inicio == null || la.fim == null) {
+P++;
+fa.push({ idx: ka.idx, rotulo: ka.rotulo, motivo: "sem data no cronograma (serviço sem quantidade ou sem base)" });
+return;
+}
+ea.push({ idx: ka.idx, local: ka.rotulo, inicio: la.inicio, fim: la.fim, dias: la.fim - la.inicio,
+dataInicio: la.dataInicio || null, dataFim: la.dataFim || null,
+de: l(la.dataInicio), ate: l(la.dataFim),
+noId: la.id, numero: la.numero, nome: la.nome, cor: la.cor || null, critico: !!la.critico });
+});
+ea.sort(function (ka, la) { return ka.idx - la.idx; });
+var ga = H._reta(ea), ha = H._ritmoSimples(ea);
+var ia = null, ja = null;
+ea.forEach(function (ka) {
+if (ia == null || ka.inicio < ia) ia = ka.inicio;
+if (ja == null || ka.fim > ja) ja = ka.fim;
+});
+O.push({
+chave: da.chave, nome: da.nome, cor: (ea[0] && ea[0].cor) || null,
+pontos: ea, lacunas: fa,
+inicio: ia, fim: ja, dias: (ia != null && ja != null) ? ja - ia : null,
+dataInicio: L(ia), dataFim: L(ja),
+reta: ga, ritmo: ga ? k(ga.a, 4) : null,
+ritmoSimples: ha != null ? k(ha, 4) : null,
+diasPorLocal: (ga && ga.a > 0) ? k(1 / ga.a, 2) : null,
+r2: ga && ga.r2 != null ? k(ga.r2, 3) : null,
+r2Motivo: (ga && ga.r2 == null) ? (ga.r2Motivo || "") : "",
+semRitmo: !ga,
+locaisDoPlano: M.length, pontosComData: ea.length,
+cobertura: M.length ? k(ea.length / M.length, 3) : 0,
+parcial: ea.length < M.length,
+ritmoTexto: H._ritmoTexto(ga, ea, M.length)
+});
+});
+if (!O.length) {
+return { temLob: false, servicos: [], locais: M, cruzamentos: [], sobreposicoes: [], folgas: [], avisos: N,
+motivo: "Os locais existem, mas nenhum serviço deles tem data no cronograma — nada a desenhar." };
+}
+if (P) N.push({ tipo: "sem-data", n: P,
+msg: m(P, "ponto ficou", "pontos ficaram") + " de fora: o serviço não tem data no cronograma (sem quantidade ou sem base). A linha é traçada só pelos pontos que existem — nada é interpolado." });
+if (O.length === 1) N.push({ tipo: "uma-linha",
+msg: "Só um serviço repete por local: a linha de balanço mostra uma linha só, e sem duas linhas não há cruzamento de equipe a mostrar." });
+var Q = O.slice().sort(function (da, ea) {
+if (da.inicio !== ea.inicio) return (da.inicio == null ? 1e9 : da.inicio) - (ea.inicio == null ? 1e9 : ea.inicio);
+return da.nome < ea.nome ? -1 : (da.nome > ea.nome ? 1 : 0);
+});
+var R = G.maxLinhas > 0 ? G.maxLinhas : 500;
+var S = this._cruzamentos(O, M, L, R);
+var T = this._sobreposicoes(O, M, L, R);
+var U = this._folgas(Q, M, L);
+var V = { dias: E.totalDias != null ? E.totalDias : null,
+de: E.dataInicio || null, ate: E.dataFim || null,
+deTexto: l(E.dataInicio), ateTexto: l(E.dataFim) };
+var W = U.filter(function (da) { return da.folgaMinima != null && da.folgaMinima < 0; }).length;
+function X(da, ea, fa, ga) {
+return ea ? ("as primeiras " + da.length + " " + ga + " (há mais)") : m(da.length, fa, ga);
+}
+var Y = m(M.length, "local", "locais") + " (" + F.palavra + "), " +
+m(O.length, "serviço", "serviços") + " repetido" + (O.length === 1 ? "" : "s") + ", " +
+X(S.lista, S.truncado, "cruzamento", "cruzamentos") + " e " +
+X(T.lista, T.truncado, "sobreposição de local", "sobreposições de local") + ".";
+if (S.truncado) N.push({ tipo: "truncado", o: "cruzamentos", n: S.lista.length, max: R,
+msg: "Parei de listar em " + S.lista.length + " cruzamentos — há mais. Os números desta tela contam só os listados; aumente opc.maxLinhas para ver todos." });
+if (T.truncado) N.push({ tipo: "truncado", o: "sobreposicoes", n: T.lista.length, max: R,
+msg: "Parei de listar em " + T.lista.length + " sobreposições de local — há mais. Os números desta tela contam só as listadas; aumente opc.maxLinhas para ver todas." });
+var Z = 0, _ = 0;
+O.forEach(function (da) { Z += M.length; _ += da.pontos.length; });
+var $ = Z > 0 ? k(_ / Z, 3) : 0;
+var aa = F.confianca, ba = k(aa * $, 3);
+var ca = ba >= 0.75 ? "alta" : (ba >= 0.5 ? "media" : "baixa");
+if ($ < 1) N.push({ tipo: "confianca", msg: "Confiança rebaixada de " + aa + " para " + ba
++ ": " + _ + " de " + Z + " pontos do gráfico têm data no cronograma. O resto é lacuna declarada — nada foi interpolado." });
+return {
+temLob: true, motivo: "",
+eixo: F.eixo, modo: F.modo, granularidade: F.granularidade, palavra: F.palavra,
+confianca: ba, confiancaDoPlano: aa, coberturaPontos: $,
+pontosDoPlano: Z, pontosComData: _,
+nivel: ca, heuristica: true, rotulo: F.rotulo,
+locais: M, servicos: O, ordem: Q.map(function (da) { return da.chave; }),
+cruzamentos: S.lista, cruzamentosTruncado: S.truncado,
+sobreposicoes: T.lista, sobreposicoesTruncado: T.truncado,
+folgas: U, equipesApertadas: W,
+janela: V, avisos: N, resumo: Y,
+foraDoPadrao: F.foraDoPadrao || []
+};
+},
+de: function (E, F, G) {
+var H = this.locaisDe(E, G);
+var I = this.montar(F, H, G);
+I.plano = H;
+return I;
+},
+R2_MIN_PONTOS: 3,
+R2_MOTIVO_2: "dois pontos: a reta passa exata por eles, o R² não mede nada",
+_reta: function (E) {
+var F = E.length;
+if (F < 2) return null;
+var G = 0, H = 0, I = 0, J = 0, K = 0, L, M, N;
+for (L = 0; L < F; L++) {
+M = E[L].inicio; N = E[L].idx;
+G += M; H += N; I += M * M; J += M * N; K += N * N;
+}
+var O = F * I - G * G;
+if (!(Math.abs(O) > 1e-9)) return null;
+var P = (F * J - G * H) / O, Q = (H - P * G) / F;
+var R = O * (F * K - H * H);
+var S = { a: P, b: Q, r2: R > 1e-9 ? (F * J - G * H) * (F * J - G * H) / R : null, n: F };
+if (F < this.R2_MIN_PONTOS) { S.r2 = null; S.r2Motivo = this.R2_MOTIVO_2; }
+return S;
+},
+_ritmoSimples: function (E) {
+if (E.length < 2) return null;
+var F = E[0], G = E[E.length - 1], H = G.inicio - F.inicio;
+if (!(Math.abs(H) > 1e-9)) return null;
+return (G.idx - F.idx) / H;
+},
+_ritmoTexto: function (E, F, G) {
+if (!E) return F.length < 2 ? "um ponto só — sem ritmo" : "todos os locais começam no mesmo dia — sem ritmo";
+if (!(E.a > 0)) return "a ordem dos locais não avança no tempo — confira a sequência";
+var H = k(1 / E.a, 1);
+var I = "um local a cada " + H + (H === 1 ? " dia útil" : " dias úteis");
+if (G > 0 && F.length < G) {
+var J = F[0], K = F[F.length - 1];
+I += ", medido entre " + d(J.local) + " e " + d(K.local) + " — " + (G - F.length)
++ " dos " + G + " locais não têm data (nada foi interpolado)";
+}
+return I;
+},
+_cruzamentos: function (E, F, G, H) {
+var I = [], J = false, K, L;
+for (K = 0; K < E.length && !J; K++) {
+for (L = K + 1; L < E.length && !J; L++) {
+var M = E[K], N = E[L], O = this._comuns(M, N), P;
+var Q = null, R = -1;
+for (P = 0; P < O.length; P++) {
+var S = O[P], T = S.b.inicio - S.a.inicio;
+if (T === 0) continue;
+var U = T > 0 ? 1 : -1;
+if (Q === null || U === Q) { Q = U; R = P; continue; }
+var V = O[R], W = S;
+var X = V.b.inicio - V.a.inicio, Y = T;
+Q = U; R = P;
+var Z = X / (X - Y);
+var _ = Math.round(V.a.inicio + Z * (W.a.inicio - V.a.inicio));
+I.push({
+a: M.chave, b: N.chave, aNome: M.nome, bNome: N.nome,
+entre: [V.idx, W.idx], locais: [V.rotulo, W.rotulo],
+diaAprox: _, dataAprox: G(_), dataAproxTexto: l(G(_)),
+ancoras: [{ local: V.rotulo, a: V.a.de, b: V.b.de }, { local: W.rotulo, a: W.a.de, b: W.b.de }],
+msg: "\"" + M.nome + "\" e \"" + N.nome + "\" trocam de ordem entre " + V.rotulo + " e " + W.rotulo + " — as equipes se atropelam nesse trecho."
+});
+if (I.length >= H) { J = true; break; }
+}
+}
+}
+return { lista: I, truncado: J };
+},
+_sobreposicoes: function (E, F, G, H) {
+var I = [], J = false, K, L;
+for (K = 0; K < E.length && !J; K++) {
+for (L = K + 1; L < E.length && !J; L++) {
+var M = E[K], N = E[L], O = this._comuns(M, N), P;
+for (P = 0; P < O.length; P++) {
+var Q = O[P];
+var R = Math.max(Q.a.inicio, Q.b.inicio), S = Math.min(Q.a.fim, Q.b.fim);
+if (!(S > R)) continue;
+I.push({
+a: M.chave, b: N.chave, aNome: M.nome, bNome: N.nome,
+idx: Q.idx, local: Q.rotulo, dias: S - R,
+de: G(R), ate: G(S), deTexto: l(G(R)), ateTexto: l(G(S)),
+msg: "\"" + M.nome + "\" e \"" + N.nome + "\" dividem " + Q.rotulo + " por " + m(S - R, "dia útil", "dias úteis") + "."
+});
+if (I.length >= H) { J = true; break; }
+}
+}
+}
+return { lista: I, truncado: J };
+},
+_folgas: function (E, F, G) {
+var H = [], I;
+for (I = 0; I + 1 < E.length; I++) {
+var J = E[I], K = E[I + 1], L = this._comuns(J, K);
+if (!L.length) {
+H.push({ a: J.chave, b: K.chave, aNome: J.nome, bNome: K.nome, folgaMinima: null, porLocal: [],
+msg: "\"" + J.nome + "\" e \"" + K.nome + "\" não dividem nenhum local — não há folga entre eles a medir." });
+continue;
+}
+var M = L.map(function (O) { return { idx: O.idx, local: O.rotulo, folga: O.b.inicio - O.a.fim }; });
+var N = M[0];
+M.forEach(function (O) { if (O.folga < N.folga) N = O; });
+H.push({
+a: J.chave, b: K.chave, aNome: J.nome, bNome: K.nome,
+folgaMinima: N.folga, idx: N.idx, local: N.local, negativa: N.folga < 0,
+porLocal: M,
+msg: N.folga < 0
+? "\"" + K.nome + "\" entra em " + N.local + " " + m(-N.folga, "dia útil", "dias úteis") + " antes de \"" + J.nome + "\" sair."
+: "menor espera entre \"" + J.nome + "\" e \"" + K.nome + "\": " + m(N.folga, "dia útil", "dias úteis") + " em " + N.local + "."
+});
+}
+return H;
+},
+_comuns: function (E, F) {
+var G = {}, H = [];
+F.pontos.forEach(function (I) { G[I.idx] = I; });
+E.pontos.forEach(function (I) { if (c(G, I.idx)) H.push({ idx: I.idx, rotulo: I.local, a: I, b: G[I.idx] }); });
+H.sort(function (I, J) { return I.idx - J.idx; });
+return H;
+}
+};
+a.LOB = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

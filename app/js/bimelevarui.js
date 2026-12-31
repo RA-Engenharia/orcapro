@@ -1,217 +1,180 @@
-/* =====================================================================
- * bimelevarui.js — ELEVAR NA TELA (fiação fina; a conta é do
- * js/bimelevar.js). 15/10/2026, frente F1 da 1.2.147 (item 41).
- *
- * O que mora aqui:
- *   · o COMANDO "Elevar" (fita › Arquitetura › Modificar, botão direito na
- *     seleção, tecla EL): um diálogo com as três maneiras — subir/descer X m,
- *     levar a base (ou o topo) a um nível com deslocamento, e alinhar o topo
- *     com o topo da peça de apoio (viga sobre/entre pilares);
- *   · a seção "Elevação" das PROPRIEDADES (paleta do registro, js/bimpropsui.js,
- *     e as Propriedades da peça metálica, js/metalcriarui.js): Elevação da
- *     base e do topo, Nível de referência e Deslocamento — ‹vários› com mais de
- *     uma peça em cotas diferentes;
- *   · GRAVAR — o plano passa pelos VÍNCULOS (js/bimvinculos.js): o que está
- *     amarrado acompanha; Alt segurado (ou "Só a seleção") move só a seleção.
- *     Sai UM lote: um Ctrl+Z desfaz tudo.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function B() { return global.BIM || null; }
-  function EL() { return global.BimElevar || null; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
-  var VARIOS = "‹vários›";
-  /* as categorias que já têm "Nível base" + "Deslocamento" nas Propriedades (P1-B, js/bimarq.js RESTR_TIPO) */
-  var COM_RESTR = { parede: 1, pilar: 1, escada: 1, laje: 1, viga: 1, cobertura: 1 };
-
-  var BimElevarUI = {
-    _G: null, _seq: 0, _ultimo: null, _tecla: "", _teclaT: 0, _ouvindo: false,
-    estado: function () { var b = B(), e = null; try { e = b && b.editarEstado ? b.editarEstado() : null; } catch (x) { e = null; } return e ? e.estado : null; },
-    niveis: function () {
-      try { var U = global.BimArqUI; return U && U.niveis ? U.niveis().map(function (n) { return { id: String(n.id), nome: n.nome, elevacao: +n.elevacao || 0 }; }) : []; } catch (e) { return []; }
-    },
-    novoId: function (p) { BimElevarUI._seq++; return (p || "l") + "elv" + Date.now().toString(36) + BimElevarUI._seq; },
-    /* a seleção: a do desenho de precisão (Ctrl+clique soma) e a do 3D (clique, botão direito) */
-    selecao: function () {
-      var b = B(), ids = [], vistos = {};
-      function add(x) { x = String(x).replace(/^edit:/, ""); if (!vistos[x]) { vistos[x] = 1; ids.push(x); } }
-      try { var p = b && b.precisao ? b.precisao() : null; if (p && p.selecao) p.selecao().forEach(add); } catch (e) {}
-      try { var s = b && b.selecao ? b.selecao().uids : []; arr(s).forEach(function (u) { if (/^edit:/.test(String(u))) add(u); }); } catch (e2) {}
-      if (!ids.length) { var G = this._G || global.Gestao, u = G && G._bimSelecao && G._bimSelecao.uid; if (u && /^edit:/.test(u)) add(u); }
-      return ids;
-    },
-    /* as peças prontas cortadas pela seleção: [{chave, nome, ids (todas), nSel}] */
-    prontasParciais: function (st, ids) {
-      var sel = {}, por = {}, out = [];
-      ids.forEach(function (id) { sel[String(id)] = 1; });
-      arr(st && st.caixas).forEach(function (c) { if (c && c.pronta != null) { var k = String(c.pronta); (por[k] = por[k] || []).push(String(c.id)); } });
-      Object.keys(por).forEach(function (k) {
-        var n = por[k].filter(function (id) { return sel[id]; }).length;
-        if (n && n < por[k].length) { var c0 = arr(st.caixas).filter(function (c) { return String(c.id) === por[k][0]; })[0]; out.push({ chave: k, nome: (c0 && (c0.prontaNome || (c0.metal && c0.metal.prontaNome))) || "peça pronta", ids: por[k], nSel: n }); }
-      });
-      return out;
-    },
-    expandirProntas: function (st, ids) {
-      var out = ids.slice(), na = {}; out.forEach(function (x) { na[x] = 1; });
-      this.prontasParciais(st, ids).forEach(function (p) { p.ids.forEach(function (x) { if (!na[x]) { na[x] = 1; out.push(x); } }); });
-      return out;
-    },
-
-    /* ------------------------------------------------ o plano e o gravar
-     * modo = 'delta' | 'nivel' | 'apoio' | 'topo' | 'campo'; par = { dy | valor, nivel, ref, desloc, campo, bruto }.
-     * → { ok, plano, op, res, texto, erro } (a porta do e2e: o diálogo chama isto) */
-    planejar: function (modo, par, ids) {
-      var M = EL(), st = this.estado(); par = par || {};
-      if (!M || !st) return { ok: false, erro: "O editor do modelo não está aberto." };
-      ids = ids || this.selecao();
-      if (!ids.length) return { ok: false, erro: "Selecione as peças (clique; Ctrl+clique soma) e use Elevar." };
-      if (par.prontaInteira) ids = this.expandirProntas(st, ids);
-      var p;
-      if (modo === "delta") { var l = typeof par.dy === "number" ? { ok: true, valor: par.dy } : M.lerMetros(par.dy); if (!l.ok) return { ok: false, erro: l.erro }; p = M.planoDelta(st, ids, l.valor); }
-      else if (modo === "nivel") { var d = par.desloc == null || par.desloc === "" ? { ok: true, valor: 0 } : (typeof par.desloc === "number" ? { ok: true, valor: par.desloc } : M.lerMetros(par.desloc)); if (!d.ok) return { ok: false, erro: d.erro }; p = M.planoNivel(st, ids, par.nivel, { ref: par.ref, desloc: d.valor, niveis: this.niveis() }); }
-      else if (modo === "apoio") p = M.planoApoio(st, ids);
-      else if (modo === "campo") p = M.planoCampo(st, ids, par.campo, par.bruto, this.niveis());
-      else return { ok: false, erro: "Modo desconhecido." };
-      return { ok: !!p.ok, plano: p, ids: ids, st: st, erro: p.ok ? null : p.erro };
-    },
-    gravar: function (modo, par, o) {
-      o = o || {};
-      var pl = this.planejar(modo, par, o.ids), M = EL(), b = B();
-      if (!pl.ok) { status(pl.erro); this._ultimo = { ok: false, erro: pl.erro, plano: pl.plano || null }; return this._ultimo; }
-      var VU = global.BimVinculosUI, solto = !!(par && par.solto) || (VU && (!VU.ligado() || VU.sozinho(o.evento)));
-      var f = M.opFinal(pl.st, pl.plano, { solto: solto, novoId: this.novoId, pedido: o.pedido || "Elevar", nome: null });
-      if (!f.op || !b || !b.editarLote || !b.editarLote(f.op)) { var er = "O editor recusou a mudança."; status(er); this._ultimo = { ok: false, erro: er }; return this._ultimo; }
-      var base = pl.plano.resumo + (solto && VU && VU.ligado() ? " (Alt: só a seleção)" : "");
-      var texto = VU && VU.falar ? VU.falar(f.res, base, function (t) { if (f.res && f.res.avisos.length) toast(t, "aviso"); }) : base + " (Ctrl+Z desfaz).";
-      if (!VU) status(texto);
-      this._ultimo = { ok: true, plano: pl.plano, op: f.op, res: f.res, texto: texto, solto: solto };
-      return this._ultimo;
-    },
-
-    /* ------------------------------------------------ o diálogo */
-    abrir: function () {
-      var U = global.UI, d = global.document, self = this, st = this.estado(), M = EL();
-      if (!M || !st) { status("Abra o editor do modelo para elevar peças."); return false; }
-      var ids = this.selecao();
-      if (!ids.length) { status("Elevar: selecione as peças (clique; Ctrl+clique soma) e chame Elevar (EL)."); toast("Selecione as peças que vão subir ou descer.", "aviso"); return false; }
-      if (!U || !U.modal) return false;
-      var cp = M.campos(st, ids, this.niveis()), L = this.niveis(), parc = this.prontasParciais(st, ids);
-      var n = ids.length, faixa = cp && isFinite(cp.menorBase) ? "base " + (cp.base !== undefined ? M.br(cp.base) + " m" : "de " + M.br(cp.menorBase) + " m (várias cotas)") + (cp.topo !== undefined && cp.topo != null ? " · topo " + M.br(cp.topo) + " m" : "") : "";
-      var opN = L.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.nome) + " (" + M.sinal(x.elevacao) + " m)</option>"; }).join("");
-      var h = '<div data-bel="dlg" style="font-size:12.5px;min-width:340px">' +
-        '<p style="margin:0 0 10px"><b>' + n + (n === 1 ? " peça selecionada" : " peças selecionadas") + "</b>" + (faixa ? ' <span class="muted">— ' + esc(faixa) + "</span>" : "") + "</p>" +
-        '<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="radio" name="bel-modo" value="delta" data-bel="m-delta" checked> Subir/descer <input data-bel="dy" inputmode="decimal" placeholder="0,50" style="width:6em" aria-label="Distância em metros (negativo desce)"> m <span class="muted">(negativo desce)</span></label>' +
-        '<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><input type="radio" name="bel-modo" value="nivel" data-bel="m-nivel"' + (L.length ? "" : " disabled") + "> Levar a " +
-          '<select data-bel="ref" aria-label="Base ou topo"><option value="base">base</option><option value="topo">topo</option></select> ao nível ' +
-          (L.length ? '<select data-bel="nivel" aria-label="Nível">' + opN + "</select>" : '<span class="muted">(a obra não tem níveis)</span>') +
-          ' com deslocamento <input data-bel="desloc" inputmode="decimal" placeholder="0,00" style="width:5em" aria-label="Deslocamento em metros"> m</label>' +
-        '<label style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><input type="radio" name="bel-modo" value="apoio" data-bel="m-apoio"> Alinhar o topo com o topo da peça de apoio <span class="muted">(viga sobre/entre pilares)</span></label>' +
-        (parc.length ? '<label style="display:flex;gap:8px;align-items:center;margin:0 0 6px"><input type="checkbox" data-bel="pronta" checked> Levar a peça pronta inteira (' + parc.map(function (p) { return p.nSel + " de " + p.ids.length + " de " + esc(p.nome); }).join("; ") + ")</label>" : "") +
-        '<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" data-bel="solto"> Só a seleção — as peças ligadas não acompanham (o mesmo que segurar Alt)</label>' +
-        '<p data-bel="previa" class="muted" style="margin:6px 0 0;min-height:1.3em" aria-live="polite"></p>' +
-        '<p data-bel="erro" role="alert" style="margin:4px 0 0;color:var(--erro,#b42318)" hidden></p></div>';
-      function q(k) { return d.querySelector('[data-bel="' + k + '"]'); }
-      function ler() {
-        var m = (d.querySelector('input[name="bel-modo"]:checked') || {}).value || "delta";
-        return { modo: m, par: { dy: (q("dy") || {}).value || "", nivel: (q("nivel") || {}).value, ref: (q("ref") || {}).value, desloc: (q("desloc") || {}).value || "", prontaInteira: !!(q("pronta") && q("pronta").checked), solto: !!(q("solto") && q("solto").checked) } };
-      }
-      function previa() {
-        var r = ler(), pv = q("previa"), er = q("erro"); if (!pv) return;
-        if (r.modo === "delta" && !String(r.par.dy).trim()) { pv.textContent = "Digite quanto sobe (negativo desce)."; if (er) er.hidden = true; return; }
-        var pl = self.planejar(r.modo, r.par, ids);
-        pv.textContent = pl.ok ? "Prévia: " + pl.plano.resumo + "." : "";
-        if (er) { er.textContent = pl.ok ? "" : (pl.erro || ""); er.hidden = !!pl.ok; }
-      }
-      function aplicar(ev) {
-        var r = ler(), res = self.gravar(r.modo, r.par, { ids: ids, evento: ev, pedido: "Elevar " + ids.length + (ids.length === 1 ? " peça" : " peças") });
-        if (!res.ok) { var er = q("erro"); if (er) { er.textContent = res.erro; er.hidden = false; } return; }
-        U.fecharModal();
-      }
-      U.modal("Elevar", h, [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); status("Elevar: nada mudou."); } },
-        { texto: "Aplicar", classe: "primary", onClick: function (ev) { aplicar(ev || global.event); } }
-      ]);
-      var raiz = q("dlg");
-      if (raiz) {
-        raiz.addEventListener("input", previa); raiz.addEventListener("change", previa);
-        raiz.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.target && ev.target.tagName === "INPUT" && ev.target.type !== "checkbox" && ev.target.type !== "radio") { ev.preventDefault(); aplicar(ev); } });
-        ["nivel", "ref", "desloc"].forEach(function (k) { var x = q(k); if (x) x.addEventListener("focus", function () { var r0 = q("m-nivel"); if (r0 && !r0.disabled) r0.checked = true; }); });
-        var dy = q("dy"); if (dy) { dy.addEventListener("focus", function () { var r1 = q("m-delta"); if (r1) r1.checked = true; }); try { dy.focus(); } catch (eF) {} }
-      }
-      previa();
-      return true;
-    },
-
-    /* ------------------------------------------------ Propriedades: a seção "Elevação"
-     * ids = as peças; o = { semNivel (a categoria já tem Nível base/Deslocamento) }.
-     * → seção no formato da casca ({ nome, params }) | null */
-    secao: function (ids, o) {
-      o = o || {};
-      var M = EL(), st = this.estado(); if (!M || !st || !arr(ids).length) return null;
-      var L = this.niveis(), cp = M.campos(st, ids, L); if (!cp) return null;
-      function num(v) { return v === undefined ? "" : (v == null ? "" : M.br(v, 3).replace(/0$/, "")); }
-      var dica = cp.n > 1 ? "Várias peças: +0,30 sobe todas 30 cm; um valor sem sinal leva a mais baixa até ele e as outras andam o mesmo tanto." : "Em metros (vírgula); Enter aplica. As peças ligadas acompanham (Alt: só esta).";
-      var ps = [{ id: "elev:base", rotulo: "Elevação da base", unidade: "m", tipo: "texto", valor: num(cp.base), placeholder: cp.base === undefined ? VARIOS : "", title: dica }];
-      if (cp.temTopo) ps.push({ id: "elev:topo", rotulo: "Elevação do topo", unidade: "m", tipo: "texto", valor: num(cp.topo), placeholder: cp.topo === undefined ? VARIOS : "", title: cp.vertical ? "Na peça vertical (pilar, parede) o topo muda a altura; a base fica." : "A peça inteira vai junto." });
-      if (!o.semNivel && cp.comNivel && L.length) {
-        ps.push({ id: "elev:nivel", rotulo: "Nível de referência", tipo: "lista", valor: cp.nivel ? String(cp.nivel.id) : "", opcoes: (cp.nivel ? [] : [{ id: "", rotulo: VARIOS }]).concat(L.map(function (x) { return { id: x.id, rotulo: x.nome + " (" + M.sinal(x.elevacao) + " m)" }; })) });
-        ps.push({ id: "elev:desl", rotulo: "Deslocamento", unidade: "m", tipo: "texto", valor: num(cp.desloc), placeholder: cp.desloc === undefined ? VARIOS : "", title: "A base em relação ao nível de referência. " + dica });
-      }
-      return { nome: "Elevação", params: ps };
-    },
-    /* a seção para a paleta do registro (js/bimpropsui.js): só quando alguma peça NÃO está presa a nível */
-    secaoPaleta: function (ids) {
-      var st = this.estado(), M = EL(); if (!st || !M) return null;
-      var fs = arr(ids).map(function (id) { return M.info(st, id); }).filter(function (f) { return f && f.el && !f.motivo && (f.k === "caixa" || f.k === "familia" || f.k === "cobertura"); });
-      if (!fs.length || fs.every(function (f) { return M.presa(f.el); })) return null;
-      return this.secao(fs.map(function (f) { return f.id; }), { semNivel: fs.some(function (f) { return COM_RESTR[f.el.tipo] || f.k === "cobertura"; }) });
-    },
-    /* uma mudança num campo da seção → { ok, erro } */
-    mudarCampo: function (ids, pid, valor, ev) {
-      var campo = String(pid).replace(/^elev:/, "");
-      if (["base", "topo", "nivel", "desl"].indexOf(campo) < 0) return { ok: false, erro: "Campo desconhecido." };
-      if (campo === "nivel" && !valor) return { ok: false, erro: "Escolha um nível." };
-      if (campo !== "nivel" && String(valor == null ? "" : valor).trim() === "") return { ok: false, erro: "Digite a cota." };
-      var r = this.gravar("campo", { campo: campo === "desl" ? "desloc" : campo, bruto: valor }, { ids: arr(ids).map(String), evento: ev, pedido: "Propriedades — elevação" });
-      if (!r.ok) { status(r.erro); toast(r.erro, "aviso"); }
-      return r;
-    },
-
-    /* ------------------------------------------------ a fita, o atalho e o menu */
-    registrar: function (reg, G) {
-      this._G = G || this._G;
-      var self = this;
-      reg.elevar = function () { self.abrir(); return true; };
-      try { var P = global.BimPrecisao; if (P) { P.ATALHOS_CMD = P.ATALHOS_CMD || {}; if (!P.ATALHOS_CMD.EL) P.ATALHOS_CMD.EL = "elevar"; } } catch (eA) {}
-      this._ouvir();
-      return true;
-    },
-    /* EL fora do modo de edição (no modo de edição quem atende é o js/bimprecisaoui.js, pelo ATALHOS_CMD, e ele
-       para o evento: aqui não dispara de novo) */
-    _ouvir: function () {
-      if (this._ouvindo || typeof document === "undefined") return;
-      this._ouvindo = true;
-      var self = this;
-      document.addEventListener("keydown", function (e) {
-        if (e.ctrlKey || e.metaKey || e.altKey || !/^[a-zA-Z]$/.test(e.key || "")) return;
-        var t = e.target || {};
-        if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
-        if (document.getElementById("modal-bg")) return;
-        var S = global.BimShell, raiz = S && S._raiz;
-        if (!raiz || !document.body.contains(raiz) || raiz.offsetParent === null) return;
-        var agora = Date.now(); self._tecla = (agora - self._teclaT < 1200 ? self._tecla : "") + e.key.toUpperCase(); self._teclaT = agora;
-        if (self._tecla.slice(-2) !== "EL") return;
-        self._tecla = "";
-        if (!self.selecao().length) return;
-        e.preventDefault();
-        try { if (S.executar) S.executar("elevar"); else self.abrir(); } catch (eX) { self.abrir(); }
-      });
-    }
-  };
-
-  global.BimElevarUI = BimElevarUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimElevarUI;
+/*RA:bb9eb422e981ce908aff48bb84941663:78f39520c766889b9b692bbab818a661*/
+(function (a) {
+"use strict";
+function b() { return a.BIM || null; }
+function c() { return a.BimElevar || null; }
+function d(k) { return Array.isArray(k) ? k : []; }
+function e(k) { return String(k == null ? "" : k).replace(/[&<>"]/g, function (l) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[l]; }); }
+function f(k) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(k); } catch (l) {} }
+function g(k, l) { try { if (a.UI && a.UI.toast) a.UI.toast(k, l || "info"); } catch (m) {} }
+var h = "‹vários›";
+var i = { parede: 1, pilar: 1, escada: 1, laje: 1, viga: 1, cobertura: 1 };
+var j = {
+_G: null, _seq: 0, _ultimo: null, _tecla: "", _teclaT: 0, _ouvindo: false,
+estado: function () { var k = b(), l = null; try { l = k && k.editarEstado ? k.editarEstado() : null; } catch (m) { l = null; } return l ? l.estado : null; },
+niveis: function () {
+try { var k = a.BimArqUI; return k && k.niveis ? k.niveis().map(function (l) { return { id: String(l.id), nome: l.nome, elevacao: +l.elevacao || 0 }; }) : []; } catch (l) { return []; }
+},
+novoId: function (k) { j._seq++; return (k || "l") + "elv" + Date.now().toString(36) + j._seq; },
+selecao: function () {
+var k = b(), l = [], m = {};
+function n(s) { s = String(s).replace(/^edit:/, ""); if (!m[s]) { m[s] = 1; l.push(s); } }
+try { var o = k && k.precisao ? k.precisao() : null; if (o && o.selecao) o.selecao().forEach(n); } catch (s) {}
+try { var p = k && k.selecao ? k.selecao().uids : []; d(p).forEach(function (s) { if (/^edit:/.test(String(s))) n(s); }); } catch (s) {}
+if (!l.length) { var q = this._G || a.Gestao, r = q && q._bimSelecao && q._bimSelecao.uid; if (r && /^edit:/.test(r)) n(r); }
+return l;
+},
+prontasParciais: function (k, l) {
+var m = {}, n = {}, o = [];
+l.forEach(function (p) { m[String(p)] = 1; });
+d(k && k.caixas).forEach(function (p) { if (p && p.pronta != null) { var q = String(p.pronta); (n[q] = n[q] || []).push(String(p.id)); } });
+Object.keys(n).forEach(function (p) {
+var q = n[p].filter(function (s) { return m[s]; }).length;
+if (q && q < n[p].length) { var r = d(k.caixas).filter(function (s) { return String(s.id) === n[p][0]; })[0]; o.push({ chave: p, nome: (r && (r.prontaNome || (r.metal && r.metal.prontaNome))) || "peça pronta", ids: n[p], nSel: q }); }
+});
+return o;
+},
+expandirProntas: function (k, l) {
+var m = l.slice(), n = {}; m.forEach(function (o) { n[o] = 1; });
+this.prontasParciais(k, l).forEach(function (o) { o.ids.forEach(function (p) { if (!n[p]) { n[p] = 1; m.push(p); } }); });
+return m;
+},
+planejar: function (k, l, m) {
+var n = c(), o = this.estado(); l = l || {};
+if (!n || !o) return { ok: false, erro: "O editor do modelo não está aberto." };
+m = m || this.selecao();
+if (!m.length) return { ok: false, erro: "Selecione as peças (clique; Ctrl+clique soma) e use Elevar." };
+if (l.prontaInteira) m = this.expandirProntas(o, m);
+var p;
+if (k === "delta") { var q = typeof l.dy === "number" ? { ok: true, valor: l.dy } : n.lerMetros(l.dy); if (!q.ok) return { ok: false, erro: q.erro }; p = n.planoDelta(o, m, q.valor); }
+else if (k === "nivel") { var r = l.desloc == null || l.desloc === "" ? { ok: true, valor: 0 } : (typeof l.desloc === "number" ? { ok: true, valor: l.desloc } : n.lerMetros(l.desloc)); if (!r.ok) return { ok: false, erro: r.erro }; p = n.planoNivel(o, m, l.nivel, { ref: l.ref, desloc: r.valor, niveis: this.niveis() }); }
+else if (k === "apoio") p = n.planoApoio(o, m);
+else if (k === "campo") p = n.planoCampo(o, m, l.campo, l.bruto, this.niveis());
+else return { ok: false, erro: "Modo desconhecido." };
+return { ok: !!p.ok, plano: p, ids: m, st: o, erro: p.ok ? null : p.erro };
+},
+gravar: function (k, l, m) {
+m = m || {};
+var n = this.planejar(k, l, m.ids), o = c(), p = b();
+if (!n.ok) { f(n.erro); this._ultimo = { ok: false, erro: n.erro, plano: n.plano || null }; return this._ultimo; }
+var q = a.BimVinculosUI, r = !!(l && l.solto) || (q && (!q.ligado() || q.sozinho(m.evento)));
+var s = o.opFinal(n.st, n.plano, { solto: r, novoId: this.novoId, pedido: m.pedido || "Elevar", nome: null });
+if (!s.op || !p || !p.editarLote || !p.editarLote(s.op)) { var t = "O editor recusou a mudança."; f(t); this._ultimo = { ok: false, erro: t }; return this._ultimo; }
+var u = n.plano.resumo + (r && q && q.ligado() ? " (Alt: só a seleção)" : "");
+var v = q && q.falar ? q.falar(s.res, u, function (w) { if (s.res && s.res.avisos.length) g(w, "aviso"); }) : u + " (Ctrl+Z desfaz).";
+if (!q) f(v);
+this._ultimo = { ok: true, plano: n.plano, op: s.op, res: s.res, texto: v, solto: r };
+return this._ultimo;
+},
+abrir: function () {
+var k = a.UI, l = a.document, m = this, n = this.estado(), o = c();
+if (!o || !n) { f("Abra o editor do modelo para elevar peças."); return false; }
+var p = this.selecao();
+if (!p.length) { f("Elevar: selecione as peças (clique; Ctrl+clique soma) e chame Elevar (EL)."); g("Selecione as peças que vão subir ou descer.", "aviso"); return false; }
+if (!k || !k.modal) return false;
+var q = o.campos(n, p, this.niveis()), r = this.niveis(), s = this.prontasParciais(n, p);
+var t = p.length, u = q && isFinite(q.menorBase) ? "base " + (q.base !== undefined ? o.br(q.base) + " m" : "de " + o.br(q.menorBase) + " m (várias cotas)") + (q.topo !== undefined && q.topo != null ? " · topo " + o.br(q.topo) + " m" : "") : "";
+var v = r.map(function (D) { return '<option value="' + e(D.id) + '">' + e(D.nome) + " (" + o.sinal(D.elevacao) + " m)</option>"; }).join("");
+var w = '<div data-bel="dlg" style="font-size:12.5px;min-width:340px">' +
+'<p style="margin:0 0 10px"><b>' + t + (t === 1 ? " peça selecionada" : " peças selecionadas") + "</b>" + (u ? ' <span class="muted">— ' + e(u) + "</span>" : "") + "</p>" +
+'<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="radio" name="bel-modo" value="delta" data-bel="m-delta" checked> Subir/descer <input data-bel="dy" inputmode="decimal" placeholder="0,50" style="width:6em" aria-label="Distância em metros (negativo desce)"> m <span class="muted">(negativo desce)</span></label>' +
+'<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><input type="radio" name="bel-modo" value="nivel" data-bel="m-nivel"' + (r.length ? "" : " disabled") + "> Levar a " +
+'<select data-bel="ref" aria-label="Base ou topo"><option value="base">base</option><option value="topo">topo</option></select> ao nível ' +
+(r.length ? '<select data-bel="nivel" aria-label="Nível">' + v + "</select>" : '<span class="muted">(a obra não tem níveis)</span>') +
+' com deslocamento <input data-bel="desloc" inputmode="decimal" placeholder="0,00" style="width:5em" aria-label="Deslocamento em metros"> m</label>' +
+'<label style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><input type="radio" name="bel-modo" value="apoio" data-bel="m-apoio"> Alinhar o topo com o topo da peça de apoio <span class="muted">(viga sobre/entre pilares)</span></label>' +
+(s.length ? '<label style="display:flex;gap:8px;align-items:center;margin:0 0 6px"><input type="checkbox" data-bel="pronta" checked> Levar a peça pronta inteira (' + s.map(function (D) { return D.nSel + " de " + D.ids.length + " de " + e(D.nome); }).join("; ") + ")</label>" : "") +
+'<label style="display:flex;gap:8px;align-items:center;margin:0 0 8px"><input type="checkbox" data-bel="solto"> Só a seleção — as peças ligadas não acompanham (o mesmo que segurar Alt)</label>' +
+'<p data-bel="previa" class="muted" style="margin:6px 0 0;min-height:1.3em" aria-live="polite"></p>' +
+'<p data-bel="erro" role="alert" style="margin:4px 0 0;color:var(--erro,#b42318)" hidden></p></div>';
+function x(D) { return l.querySelector('[data-bel="' + D + '"]'); }
+function y() {
+var D = (l.querySelector('input[name="bel-modo"]:checked') || {}).value || "delta";
+return { modo: D, par: { dy: (x("dy") || {}).value || "", nivel: (x("nivel") || {}).value, ref: (x("ref") || {}).value, desloc: (x("desloc") || {}).value || "", prontaInteira: !!(x("pronta") && x("pronta").checked), solto: !!(x("solto") && x("solto").checked) } };
+}
+function z() {
+var D = y(), E = x("previa"), F = x("erro"); if (!E) return;
+if (D.modo === "delta" && !String(D.par.dy).trim()) { E.textContent = "Digite quanto sobe (negativo desce)."; if (F) F.hidden = true; return; }
+var G = m.planejar(D.modo, D.par, p);
+E.textContent = G.ok ? "Prévia: " + G.plano.resumo + "." : "";
+if (F) { F.textContent = G.ok ? "" : (G.erro || ""); F.hidden = !!G.ok; }
+}
+function A(D) {
+var E = y(), F = m.gravar(E.modo, E.par, { ids: p, evento: D, pedido: "Elevar " + p.length + (p.length === 1 ? " peça" : " peças") });
+if (!F.ok) { var G = x("erro"); if (G) { G.textContent = F.erro; G.hidden = false; } return; }
+k.fecharModal();
+}
+k.modal("Elevar", w, [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { k.fecharModal(); f("Elevar: nada mudou."); } },
+{ texto: "Aplicar", classe: "primary", onClick: function (D) { A(D || a.event); } }
+]);
+var B = x("dlg");
+if (B) {
+B.addEventListener("input", z); B.addEventListener("change", z);
+B.addEventListener("keydown", function (D) { if (D.key === "Enter" && D.target && D.target.tagName === "INPUT" && D.target.type !== "checkbox" && D.target.type !== "radio") { D.preventDefault(); A(D); } });
+["nivel", "ref", "desloc"].forEach(function (D) { var E = x(D); if (E) E.addEventListener("focus", function () { var F = x("m-nivel"); if (F && !F.disabled) F.checked = true; }); });
+var C = x("dy"); if (C) { C.addEventListener("focus", function () { var D = x("m-delta"); if (D) D.checked = true; }); try { C.focus(); } catch (D) {} }
+}
+z();
+return true;
+},
+secao: function (k, l) {
+l = l || {};
+var m = c(), n = this.estado(); if (!m || !n || !d(k).length) return null;
+var o = this.niveis(), p = m.campos(n, k, o); if (!p) return null;
+function q(t) { return t === undefined ? "" : (t == null ? "" : m.br(t, 3).replace(/0$/, "")); }
+var r = p.n > 1 ? "Várias peças: +0,30 sobe todas 30 cm; um valor sem sinal leva a mais baixa até ele e as outras andam o mesmo tanto." : "Em metros (vírgula); Enter aplica. As peças ligadas acompanham (Alt: só esta).";
+var s = [{ id: "elev:base", rotulo: "Elevação da base", unidade: "m", tipo: "texto", valor: q(p.base), placeholder: p.base === undefined ? h : "", title: r }];
+if (p.temTopo) s.push({ id: "elev:topo", rotulo: "Elevação do topo", unidade: "m", tipo: "texto", valor: q(p.topo), placeholder: p.topo === undefined ? h : "", title: p.vertical ? "Na peça vertical (pilar, parede) o topo muda a altura; a base fica." : "A peça inteira vai junto." });
+if (!l.semNivel && p.comNivel && o.length) {
+s.push({ id: "elev:nivel", rotulo: "Nível de referência", tipo: "lista", valor: p.nivel ? String(p.nivel.id) : "", opcoes: (p.nivel ? [] : [{ id: "", rotulo: h }]).concat(o.map(function (t) { return { id: t.id, rotulo: t.nome + " (" + m.sinal(t.elevacao) + " m)" }; })) });
+s.push({ id: "elev:desl", rotulo: "Deslocamento", unidade: "m", tipo: "texto", valor: q(p.desloc), placeholder: p.desloc === undefined ? h : "", title: "A base em relação ao nível de referência. " + r });
+}
+return { nome: "Elevação", params: s };
+},
+secaoPaleta: function (k) {
+var l = this.estado(), m = c(); if (!l || !m) return null;
+var n = d(k).map(function (o) { return m.info(l, o); }).filter(function (o) { return o && o.el && !o.motivo && (o.k === "caixa" || o.k === "familia" || o.k === "cobertura"); });
+if (!n.length || n.every(function (o) { return m.presa(o.el); })) return null;
+return this.secao(n.map(function (o) { return o.id; }), { semNivel: n.some(function (o) { return i[o.el.tipo] || o.k === "cobertura"; }) });
+},
+mudarCampo: function (k, l, m, n) {
+var o = String(l).replace(/^elev:/, "");
+if (["base", "topo", "nivel", "desl"].indexOf(o) < 0) return { ok: false, erro: "Campo desconhecido." };
+if (o === "nivel" && !m) return { ok: false, erro: "Escolha um nível." };
+if (o !== "nivel" && String(m == null ? "" : m).trim() === "") return { ok: false, erro: "Digite a cota." };
+var p = this.gravar("campo", { campo: o === "desl" ? "desloc" : o, bruto: m }, { ids: d(k).map(String), evento: n, pedido: "Propriedades — elevação" });
+if (!p.ok) { f(p.erro); g(p.erro, "aviso"); }
+return p;
+},
+registrar: function (k, l) {
+this._G = l || this._G;
+var m = this;
+k.elevar = function () { m.abrir(); return true; };
+try { var n = a.BimPrecisao; if (n) { n.ATALHOS_CMD = n.ATALHOS_CMD || {}; if (!n.ATALHOS_CMD.EL) n.ATALHOS_CMD.EL = "elevar"; } } catch (o) {}
+this._ouvir();
+return true;
+},
+_ouvir: function () {
+if (this._ouvindo || typeof document === "undefined") return;
+this._ouvindo = true;
+var k = this;
+document.addEventListener("keydown", function (l) {
+if (l.ctrlKey || l.metaKey || l.altKey || !/^[a-zA-Z]$/.test(l.key || "")) return;
+var m = l.target || {};
+if (/^(INPUT|TEXTAREA|SELECT)$/.test(m.tagName || "") || m.isContentEditable) return;
+if (document.getElementById("modal-bg")) return;
+var n = a.BimShell, o = n && n._raiz;
+if (!o || !document.body.contains(o) || o.offsetParent === null) return;
+var p = Date.now(); k._tecla = (p - k._teclaT < 1200 ? k._tecla : "") + l.key.toUpperCase(); k._teclaT = p;
+if (k._tecla.slice(-2) !== "EL") return;
+k._tecla = "";
+if (!k.selecao().length) return;
+l.preventDefault();
+try { if (n.executar) n.executar("elevar"); else k.abrir(); } catch (q) { k.abrir(); }
+});
+}
+};
+a.BimElevarUI = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

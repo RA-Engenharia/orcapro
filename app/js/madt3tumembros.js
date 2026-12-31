@@ -1,449 +1,400 @@
-/* =====================================================================
- * madt3tumembros.js — ETAPA 1b da T3TU: MEMBROS (barras) do telhado de 4 águas em planta ORTOGONAL em L, T e U, no MESMO formato do `lGeometria` do madt3l.js
- * ({ id, g, p0, p1, nos, ... }, ponto = [X, Z da planta, altura]), para o cálculo 3D de barras (etapa 2) reaproveitar as saídas. Motor PURO, ES5, Node-testável.
- * NÃO está ligado ao fluxo de cálculo. O madt3l.js continua sendo o motor do L; aqui o L entra só como CONTROLE (os membros saem iguais; tools/test-mad-eng-tu.js).
- *
- * PLANTA CANÔNICA (quadro local; `canonizar` acha o quadro a partir do contorno, girando/espelhando): barra A = [0, a] × [0, b] ao longo de X (a LARGA) e até 2 PERNAS
- *   perna j = [x0_j, x0_j + w_j] × [b, c_j] ao longo de Z (w_j ≤ b). Perna ENCOSTADA numa ponta da barra (x0 = 0 ou x0 + w = a): a água da ponta da barra é COMUM à perna (como o L:
- *   caibro de meio CB + tirante MI + cumeeira da perna estendida sobre essa água). Perna solta (T): rincão nos DOIS lados, cumeeira da perna nasce no vértice V = (xc, b − w/2).
- *   L = 1 perna encostada · T = 1 perna solta · U = 2 pernas encostadas (os braços).
- * REGRAS (as do L, generalizadas): mesma inclinação e mesmo beiral; tesouras principais da barra só onde há parede nos DOIS lados (fora da boca das pernas, com assento >= 0,30 m do
- *   canto côncavo), tesouras de cada perna de z = b + assento até a ponta da cumeeira da perna; meias-tesouras nas cabeceiras LIVRES (pontas da barra sem perna e ponta das pernas);
- *   terças em k·dz de todas as águas, de espigão/rincão a espigão/rincão (as pontas saem da própria geometria das águas, `madt3tu.js`); frechal por lado do contorno; linhas
- *   longitudinais do banzo inferior (LB), contraventamento em X (DX, DV, DP). Onde o L tinha nome próprio por água (F, Q, L, W, I, N) aqui a água leva o id "A#" da geometria.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function req(nome, arq) { return global[nome] || (typeof require === "function" ? require("./" + arq) : null); }
-  var TU = req("MadT3TU", "madt3tu.js"), TL = req("MadT3L", "madt3l.js"), U = TL._util, D = U.D, rd = U.rd, linspace = U.linspace, ext = U.ext, norm = U.norm, mescla = U.mescla, subdiv = U.subdiv, hyp = U.hyp, br = U.br;
-  var EPS = 1e-6;
-
-  var PAD = ext({}, TL.PADRAO); delete PAD.a; delete PAD.b; delete PAD.c; delete PAD.bb; PAD.nome = "Telhado de 4 águas em L/T/U";
-
-  /* ----------------------------------------------------------------- parâmetros */
-  function tuParametros(pp) {
-    var q = mescla(PAD, pp || {}), be = q.beiral, a, b, legs;
-    if (be && typeof be === "object") { var v = [be.frente, be.fundo, be.esq, be.dir].filter(function (x) { return x != null; }); if (!v.length) be = 0.8; else { if (v.some(function (x) { return Math.abs(x - v[0]) > 1e-9; })) throw new Error("madt3tu: o espigão e o rincão a 45° exigem o MESMO beiral em todos os lados (informado: " + v.join("; ") + ")"); be = v[0]; } }
-    q.assento = Math.max(0.30, Number(q.assento) || 0); q.beiral = Number(be); a = q.a = Number(pp.a); b = q.b = Number(pp.b);
-    if (pp.anel) {      /* PÁTIO (anel): b = faixa N e S; wV = faixa L e O; c = profundidade externa. As duas faixas verticais viram 2 "pernas" encostadas nas duas pontas da barra N e na barra S (4 asas unidas nos cantos) */
-      var cA = q.c = Number(pp.c), wV = q.wV = Number(pp.wV); q.anel = true;
-      if (!(b >= 3) || !(wV >= 3)) throw new Error("madt3tu: faixa do anel de " + br(Math.min(b, wV)) + " m: mínimo de 3 m em cada lado");
-      if (wV > b + 1e-9) throw new Error("madt3tu: as faixas N e S (ao longo de X) são as LARGAS: faixa L/O de " + br(wV) + " m > " + br(b) + " m; gire a planta");
-      if (b - wV > 1e-6 && b - wV < 0.5) throw new Error("madt3tu: faixas de " + br(b) + " e " + br(wV) + " m (diferença entre 0 e 0,5 m): use larguras IGUAIS ou afaste-as de pelo menos 0,5 m");
-      var be0 = Number(be); if (!(a - 2 * wV >= 2 * be0 + 0.5 - 1e-9 && cA - 2 * b >= 2 * be0 + 0.5 - 1e-9)) throw new Error("madt3tu: pátio de " + br(a - 2 * wV) + " × " + br(cA - 2 * b) + " m pequeno: com beiral de " + br(be0) + " m exige >= 2 x beiral + 0,5 = " + br(2 * be0 + 0.5) + " m em cada lado (os beirais do pátio se encontram)");
-      pp = ext({}, pp); pp.legs = [{ x0: 0, w: wV, c: cA }, { x0: a - wV, w: wV, c: cA }];
-    }
-    legs = (pp.legs || []).map(function (L) { return { x0: Number(L.x0), w: Number(L.w), c: Number(L.c) }; }).sort(function (u, w) { return u.x0 - w.x0; });
-    if (!(q.beiral >= 0 && q.beiral <= 2.5)) throw new Error("madt3tu: beiral fora de 0 a 2,5 m");
-    if (!(q.incl > 0.05)) throw new Error("madt3tu: inclinação mínima de 5 % (telha)");
-    if (!legs.length || legs.length > 2) throw new Error("madt3tu: a planta precisa de 1 ou 2 pernas (L, T ou U)");
-    if (!(b >= 3)) throw new Error("madt3tu: vão mínimo de 3 m na barra");
-    if (a < b + 0.5 - 1e-9) throw new Error("madt3tu: comprimento da barra a = " + br(a) + " m curto: exige a >= b + 0,5 m");
-    legs.forEach(function (L, j) {
-      L.flushL = L.x0 < 1e-6; L.flushR = Math.abs(L.x0 + L.w - a) < 1e-6; L.xl = L.x0; L.xr = L.x0 + L.w; L.xc = L.x0 + L.w / 2; L.zE = q.anel ? L.c - b - q.assento : L.c - L.w / 2; L.zm = b + q.assento; L.igual = Math.abs(b - L.w) < 1e-6; L.j = j; L.sf = j === 0 ? "b" : "c"; L.asa = j === 0 ? "B" : "C";
-      if (!(L.w >= 3)) throw new Error("madt3tu: vão mínimo de 3 m em cada perna");
-      if (L.w > b + 1e-9) throw new Error("madt3tu: a barra (ao longo de X) é a LARGA: perna de " + br(L.w) + " m > barra de " + br(b) + " m; gire a planta");
-      if (b - L.w > 1e-6 && b - L.w < 0.5) throw new Error("madt3tu: b − w = " + br(b - L.w) + " m (entre 0 e 0,5 m): use larguras IGUAIS ou afaste-as de pelo menos 0,5 m");
-      if (!q.anel && L.c < b + q.assento + L.w / 2 - 1e-9) throw new Error("madt3tu: comprimento da perna c = " + br(L.c) + " m curto: exige c >= b + assento + w/2 = " + br(b + q.assento + L.w / 2) + " m");
-      if (q.anel && L.zE - L.zm > 1e-6 && L.zE - L.zm < 0.5) throw new Error("madt3tu: pátio de " + br(L.c - 2 * b) + " m de altura: as tesouras das faixas L/O ficariam a menos de 0,5 m (aumente o pátio)");
-      if (!q.anel && L.c - L.w / 2 - L.zm > 1e-6 && L.c - L.w / 2 - L.zm < 0.5) throw new Error("madt3tu: comprimento da perna c = " + br(L.c) + " m curto: a tesoura da boca e a da ponta ficariam a menos de 0,5 m (exige c >= " + br(b + q.assento + L.w / 2 + 0.5) + " m ou c = " + br(b + q.assento + L.w / 2) + " m)");
-      if (L.xl < -1e-9 || L.xr > a + 1e-9) throw new Error("madt3tu: perna fora da barra");
-      if (j > 0 && L.xl < legs[j - 1].xr + 1e-9) throw new Error("madt3tu: pernas sobrepostas");
-    });
-    if (legs.length === 2 && !(legs[0].flushL && legs[1].flushR)) throw new Error("madt3tu: duas pernas só são calculadas como U (uma em cada ponta da barra)");
-    if (legs.length === 2 && !q.anel) { var fenda = legs[1].xl - legs[0].xr; if (fenda < 2 * q.beiral + 0.5 - 1e-9) throw new Error("madt3tu: fenda do U de " + br(fenda) + " m entre os braços é estreita: com beiral de " + br(q.beiral) + " m exige fenda >= 2 x beiral + 0,5 = " + br(2 * q.beiral + 0.5) + " m (os beirais dos dois braços se encontram)"); }
-    if (q.tesoura.tipo !== "pratt" && q.tesoura.tipo !== "howe") throw new Error("madt3tu: tesoura.tipo deve ser \"pratt\" ou \"howe\"");
-    q.legs = legs; q._tu = true; q.planta = q.anel ? "P" : legs.length === 2 ? "U" : (legs[0].flushL || legs[0].flushR ? "L" : "T"); return q;
-  }
-  /** contorno [[x,z]...] a partir dos parâmetros canônicos */
-  function contornoDe(p) {
-    var a = p.a, b = p.b, perfil = [], x = 0, legs = p.legs;
-    if (p.anel) return [[0, 0], [a, 0], [a, p.c], [0, p.c]];
-    legs.forEach(function (L) { if (L.x0 > x + EPS) perfil.push([x, L.x0, b]); perfil.push([L.x0, L.x0 + L.w, L.c]); x = L.x0 + L.w; });
-    if (x < a - EPS) perfil.push([x, a, b]);
-    var P = [[0, 0], [a, 0]], k;
-    for (k = perfil.length - 1; k >= 0; k--) { P.push([perfil[k][1], perfil[k][2]]); P.push([perfil[k][0], perfil[k][2]]); }
-    var o = []; P.forEach(function (q) { var n = o.length; if (n && Math.abs(o[n - 1][0] - q[0]) < EPS && Math.abs(o[n - 1][1] - q[1]) < EPS) return; o.push(q); });
-    var ok = true; while (ok) { ok = false; for (k = 0; k < o.length; k++) { var A = o[(k + o.length - 1) % o.length], B = o[k], C = o[(k + 1) % o.length]; if ((Math.abs(A[0] - B[0]) < EPS && Math.abs(B[0] - C[0]) < EPS) || (Math.abs(A[1] - B[1]) < EPS && Math.abs(B[1] - C[1]) < EPS)) { o.splice(k, 1); ok = true; break; } } }
-    return o;
-  }
-  /** furo do pátio (retângulo interno, horário) em quadro canônico; null sem anel */
-  function furoDe(p) { return p && p.anel ? [[p.wV, p.b], [p.wV, p.c - p.b], [p.a - p.wV, p.c - p.b], [p.a - p.wV, p.b]] : null; }
-  /** acha o quadro canônico de um ANEL: contorno externo retângulo + furo retângulo, lados paralelos. Gira 90° se as faixas L/O forem as largas. Devolve { ok, a, b, c, wV, quadro } ou { ok:false, motivo } */
-  function canonizarAnel(ext0, furo0, tol) {
-    tol = tol == null ? 0.02 : tol;
-    function caixa(P) { var xs = P.map(function (q) { return q[0]; }), zs = P.map(function (q) { return q[1]; }); return [Math.min.apply(null, xs), Math.max.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, zs)]; }
-    function retang(P) { if (P.length !== 4) return false; var c = caixa(P); return P.every(function (q) { return (Math.abs(q[0] - c[0]) < tol || Math.abs(q[0] - c[1]) < tol) && (Math.abs(q[1] - c[2]) < tol || Math.abs(q[1] - c[3]) < tol); }); }
-    if (!retang(ext0)) return { ok: false, motivo: "o contorno externo do anel não é um retângulo" };
-    if (!retang(furo0)) return { ok: false, motivo: "o furo (pátio) não é retangular com lados paralelos ao contorno" };
-    var E = caixa(ext0), F = caixa(furo0), wW = F[0] - E[0], wE = E[1] - F[1], wN = F[2] - E[2], wS = E[3] - F[3];
-    if (!(wW > 0 && wE > 0 && wN > 0 && wS > 0)) return { ok: false, motivo: "o furo não está inteiro dentro do contorno externo" };
-    if (Math.abs(wW - wE) > 0.5 || Math.abs(wN - wS) > 0.5) return { ok: false, motivo: "faixas do anel diferentes entre lados opostos (leste/oeste " + br(wE) + " e " + br(wW) + " m; norte/sul " + br(wN) + " e " + br(wS) + " m): o motor aceita lados opostos IGUAIS (diferença de até 0,5 m é tomada pela média)" };
-    var wV = (wW + wE) / 2, wH = (wN + wS) / 2, a = E[1] - E[0], c = E[3] - E[2], av = [];
-    /* lados opostos: diferença até 2 cm é ruído (média calada); de 2 cm a 50 cm a MÉDIA é adotada e o aviso vai para o memorial e para o motivo PRELIMINAR */
-    if (Math.abs(wW - wE) > 0.02 + 1e-9) av.push("faixas leste/oeste do anel diferentes (" + br(wW) + " e " + br(wE) + " m): adotada a média de " + br(wV) + " m nas duas");
-    if (Math.abs(wN - wS) > 0.02 + 1e-9) av.push("faixas norte/sul do anel diferentes (" + br(wN) + " e " + br(wS) + " m): adotada a média de " + br(wH) + " m nas duas");
-    var avisoFaixas = av.length ? av.join("; ") : null;
-    if (wV > wH + 1e-6) { /* gira 90°: x' = z, z' = x */ return { ok: true, a: c, b: wV, c: a, wV: wH, quadro: { O: [E[0], E[2]], u: [0, 1], v: [1, 0] }, girado: true, avisoFaixas: avisoFaixas }; }
-    return { ok: true, a: a, b: wH, c: c, wV: wV, quadro: { O: [E[0], E[2]], u: [1, 0], v: [0, 1] }, girado: false, avisoFaixas: avisoFaixas };
-  }
-  /** acha o quadro canônico (girando/espelhando) de um contorno ortogonal em L, T ou U. Devolve { ok, a, b, legs, quadro:{O,u,v} } ou { ok:false, motivo }. quadro: mundo = O + x·u + z·v */
-  function canonizar(contorno) {
-    var P0 = (contorno || []).map(function (q) { return [Number(q[0]), Number(q[1])]; }), n = P0.length, t, motivo = "o contorno não é uma barra com 1 ou 2 pernas (L, T ou U)";
-    if (n < 6) return { ok: false, motivo: "contorno com menos de 6 vértices" };
-    for (t = 0; t < 8; t++) {
-      var rot = t % 4, esp = t >= 4, us = [[1, 0], [0, 1], [-1, 0], [0, -1]][rot], vs = [[0, 1], [-1, 0], [0, -1], [1, 0]][rot];
-      if (esp) vs = [-vs[0], -vs[1]];
-      var Q = P0.map(function (q) { return [q[0] * us[0] + q[1] * us[1], q[0] * vs[0] + q[1] * vs[1]]; });
-      var xm = Math.min.apply(null, Q.map(function (q) { return q[0]; })), zm = Math.min.apply(null, Q.map(function (q) { return q[1]; })); Q = Q.map(function (q) { return [q[0] - xm, q[1] - zm]; });
-      var xs = Q.map(function (q) { return q[0]; }).sort(function (u, w) { return u - w; }).filter(function (v, k, A) { return !k || v - A[k - 1] > EPS; }), cols = [], ok = true;
-      xs.forEach(function (x, k) {
-        if (k + 1 >= xs.length) return; var xm2 = (x + xs[k + 1]) / 2, zl = [];
-        Q.forEach(function (A, q) { var B = Q[(q + 1) % Q.length]; if (Math.abs(A[1] - B[1]) < EPS && Math.min(A[0], B[0]) < xm2 && Math.max(A[0], B[0]) > xm2) zl.push(A[1]); });
-        zl.sort(function (u, w) { return u - w; }); if (zl.length !== 2 || Math.abs(zl[0]) > EPS) ok = false; else cols.push([x, xs[k + 1], zl[1]]);
-      });
-      if (!ok || !cols.length) continue;
-      var a = xs[xs.length - 1], b = Math.min.apply(null, cols.map(function (c) { return c[2]; })), legs = [];
-      cols.forEach(function (c) { if (c[2] > b + EPS) { var l = legs[legs.length - 1]; if (l && Math.abs(l.x0 + l.w - c[0]) < EPS && Math.abs(l.c - c[2]) < EPS) l.w += c[1] - c[0]; else legs.push({ x0: c[0], w: c[1] - c[0], c: c[2] }); } });
-      if (!legs.length || legs.length > 2) continue;
-      var rec = contornoDe({ a: a, b: b, legs: legs }); if (rec.length !== Q.length) continue;
-      var casa = rec.every(function (r) { return Q.some(function (q) { return Math.abs(q[0] - r[0]) < 1e-4 && Math.abs(q[1] - r[1]) < 1e-4; }); }); if (!casa) continue;
-      if (legs.some(function (L) { return L.w > b + 1e-6; })) { motivo = "a barra (ao longo de X) precisa ser a LARGA (perna mais larga que a barra)"; continue; }
-      if (legs.length === 2 && !(legs[0].x0 < EPS && Math.abs(legs[1].x0 + legs[1].w - a) < EPS)) { motivo = "duas pernas só como U (uma em cada ponta da barra)"; continue; }
-      /* mundo = O + x·u + z·v, com (x, z) = ((q·us) − xm, (q·vs) − zm)  ⇒  q = us·(x + xm) + vs·(z + zm) (us e vs são ortonormais) */
-      return { ok: true, a: a, b: b, legs: legs, quadro: { O: [us[0] * xm + vs[0] * zm, us[1] * xm + vs[1] * zm], u: us, v: vs } };
-    }
-    return { ok: false, motivo: motivo };
-  }
-
-  /* ----------------------------------------------------------------- utilitários geométricos das águas */
-  function dd(f, x, z) { return f[0] * x + f[1] * z + f[2]; }
-  function recorta(poly, f) { var out = [], n = poly.length, k; for (k = 0; k < n; k++) { var p = poly[k], q = poly[(k + 1) % n], fp = dd(f, p[0], p[1]), fq = dd(f, q[0], q[1]), ip = fp <= 1e-12, iq = fq <= 1e-12; if (ip) out.push(p); if (ip !== iq) { var t = fp / (fp - fq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } } return out; }
-  function areaP(P) { var s = 0, k; for (k = 0; k < P.length; k++) { var A = P[k], B = P[(k + 1) % P.length]; s += A[0] * B[1] - B[0] * A[1]; } return Math.abs(s / 2); }
-  function areaFaixa(agua, f, lo, hi) {      /* área projetada da água entre os níveis lo <= d <= hi (d medido do beiral) */
-    var s = 0; agua.pecas.forEach(function (pc) { var q = recorta(pc, [f[0], f[1], f[2] - hi]); if (q.length >= 3) q = recorta(q, [-f[0], -f[1], -f[2] + lo]); if (q.length >= 3) s += areaP(q); }); return s;
-  }
-  /* trechos da água sobre a linha d = dm (nível do plano) — fundidos; cada um { a:[x,z], b:[x,z] } em ordem crescente */
-  function trechos(agua, f, dm) {
-    var dirX = f[0] === 0, out = [];       /* plano com normal em z (f[1] != 0): a linha corre em X */
-    agua.pecas.forEach(function (poly) {
-      var pts = [], n = poly.length, k;
-      for (k = 0; k < n; k++) {
-        var A = poly[k], B = poly[(k + 1) % n], fa = dd(f, A[0], A[1]) - dm, fb = dd(f, B[0], B[1]) - dm;
-        if (Math.abs(fa) < 1e-7) pts.push(A);
-        if ((fa < -1e-7 && fb > 1e-7) || (fa > 1e-7 && fb < -1e-7)) { var t = fa / (fa - fb); pts.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
-      }
-      if (pts.length < 2) return;
-      var ix = dirX ? 0 : 1; pts.sort(function (u, w) { return u[ix] - w[ix]; });
-      var lo = pts[0], hi = pts[pts.length - 1]; if (hi[ix] - lo[ix] > 1e-6) out.push({ a: lo, b: hi, ix: ix });
-    });
-    out.sort(function (u, w) { return u.a[u.ix] - w.a[w.ix]; });
-    var res = [];
-    out.forEach(function (sg) { var l = res[res.length - 1]; if (l && sg.a[sg.ix] <= l.b[l.ix] + 1e-6) { if (sg.b[sg.ix] > l.b[l.ix]) l.b = sg.b; } else res.push({ a: sg.a, b: sg.b, ix: sg.ix }); });
-    return res;
-  }
-
-  /* ----------------------------------------------------------------- MEMBROS */
-  function geometriaMembros(pp) {
-    var p = pp && pp._tu ? pp : tuParametros(pp), a = p.a, b = p.b, legs = p.legs, Hp = p.peDireito + p.baseZ, i = p.incl, sc = Math.sqrt(1 + i * i), e = p.beiral, cob = p.cobertura, tipE = e * sc, howe = p.tesoura.tipo === "howe", M = [], j, k;
-    var poly = contornoDe(p), G = TU.geometria(poly, { incl: i, beiral: e, peDireito: p.peDireito, baseZ: p.baseZ, furo: furoDe(p) }), C = p.anel ? p.c : 0, an = !!p.anel, P3 = function (x, z, y) { return [x, z, y]; };
-    if (p.avisoFaixas) G.avisos.push("Anel (pátio): " + p.avisoFaixas);
-    var nH = Math.max(2, Math.ceil((b / 2) * sc / cob.sTercaMax - 1e-9)), dz = (b / 2) / nH, lp = dz * sc, yD = function (d) { return Hp + i * d; };
-    var dlA = [0]; for (k = 1; k <= nH; k++) dlA.push(k * dz);
-    legs.forEach(function (L) {
-      var kB = Math.ceil(L.w / 2 / dz - 1e-9) - 1; if (kB > 1 && L.w / 2 - kB * dz < 0.3 * dz) kB--; if (kB < 0) kB = 0; L.kB = kB;      /* braço estreito (w/2 <= dz): nenhuma terça intermediária; antes forçava kB=1 e a terça caía ALÉM da cumeeira (dl não monotônico) -> nós de DX/DV soltos = mecanismo. O L não passa por aqui */
-      L.dl = [0]; for (k = 1; k <= kB; k++) L.dl.push(k * dz); L.dl.push(L.w / 2); L.nHB = L.dl.length - 1;
-      L.zs = L.zE - L.zm < 1e-6 ? [L.zE] : linspace(L.zm, L.zE, Math.max(1, Math.ceil((L.zE - L.zm) / p.tesoura.sTes - 1e-9)) + 1);
-      L.hB = yD(L.w / 2); L.V = P3(L.xc, b - L.w / 2, L.hB);
-    });
-    /* tesouras da barra: intervalos permitidos (parede dos dois lados + assento do canto côncavo) */
-    var ivs = [[b / 2, a - b / 2]];
-    legs.forEach(function (L) {
-      if (L.flushL) ivs[0][0] = Math.max(ivs[0][0], L.xr + p.assento);
-      else if (L.flushR) ivs[ivs.length - 1][1] = Math.min(ivs[ivs.length - 1][1], L.xl - p.assento);
-    });
-    legs.forEach(function (L) {
-      if (L.flushL || L.flushR) return; var z0 = L.xl - p.assento, z1 = L.xr + p.assento, nv = [];
-      ivs.forEach(function (iv) { if (z1 <= iv[0] || z0 >= iv[1]) { nv.push(iv); return; } if (iv[0] < z0 - 1e-9) nv.push([iv[0], z0]); if (iv[1] > z1 + 1e-9) nv.push([z1, iv[1]]); }); ivs = nv;
-    });
-    ivs = ivs.filter(function (iv) { return iv[1] >= iv[0] - 1e-9; });
-    if (!ivs.length) throw new Error("madt3tu: a barra não tem posição para tesoura (pernas muito largas/próximas das pontas): aumente a barra");
-    var grupos = ivs.map(function (iv) { return iv[1] - iv[0] < 1e-6 ? [iv[1]] : linspace(iv[0], iv[1], Math.max(1, Math.ceil((iv[1] - iv[0]) / p.tesoura.sTes - 1e-9)) + 1); });
-    var xs = []; grupos.forEach(function (g) { xs = xs.concat(g); });
-    var temFlushL = legs.some(function (L) { return L.flushL; }), temFlushR = legs.some(function (L) { return L.flushR; });
-    var hA = yD(b / 2), ATOPw = P3(b / 2, b / 2, hA), ATOPe = P3(a - b / 2, b / 2, hA);
-    var yTs = function (s, span) { return s < 0 ? Hp + i * s : (s > span ? Hp + i * (span - s) : Hp + i * Math.min(s, span - s)); };
-    function add(o) { o.p0 = o.p0.map(function (v) { return rd(v, 4); }); o.p1 = o.p1.map(function (v) { return rd(v, 4); }); if (o.nos) o.nos = o.nos.map(function (P) { return P.map(function (v) { return rd(v, 4); }); }); M.push(o); return o; }
-    var planosTesoura = [];   /* planos das tesouras/meias: { o: "x"|"z", t, lat: [lo, hi] } (para os nós das terças) */
-
-    /* ---------------- pilares: perímetro ---------------- */
-    var n = G.contorno.length + (G.furo ? G.furo.length : 0), EDGES = [];
-    for (k = 0; k < n; k++) {
-      var lpE = k < G.contorno.length ? G.contorno : G.furo, kl = k < G.contorno.length ? k : k - G.contorno.length;
-      var A = lpE[kl], B = lpE[(kl + 1) % lpE.length], hor = Math.abs(A[1] - B[1]) < EPS, nx = hor ? 0 : 0, face;
-      var dx = B[0] - A[0], dzz = B[1] - A[1], ox = dzz, oz = -dx;         /* normal externa (contorno anti-horário) */
-      face = hor ? (oz > 0 ? "direita" : "esquerda") : (ox > 0 ? "fundo" : "frente");
-      var lo = hor ? Math.min(A[0], B[0]) : Math.min(A[1], B[1]), hi = hor ? Math.max(A[0], B[0]) : Math.max(A[1], B[1]), brk = [lo, hi], cz = A[1], cx = A[0];
-      if (hor) {
-        if (Math.abs(cz) < EPS || Math.abs(cz - b) < EPS || (an && (Math.abs(cz - (C - b)) < EPS || Math.abs(cz - C) < EPS))) xs.forEach(function (x) { brk.push(x); });
-        if (!an) legs.forEach(function (L) { if (Math.abs(cz - L.c) < EPS) brk.push(L.xc); });
-      } else {
-        if (Math.abs(cx) < EPS || Math.abs(cx - a) < EPS) { brk.push(b / 2); if (an) brk.push(C - b / 2); }
-        legs.forEach(function (L) { if (Math.abs(cx - L.xl) < EPS || Math.abs(cx - L.xr) < EPS) L.zs.forEach(function (z) { brk.push(z); }); });
-      }
-      var ordem = [], S;
-      brk = brk.filter(function (v) { return v >= lo - 1e-9 && v <= hi + 1e-9; }).sort(function (u, w) { return u - w; }).filter(function (v, q, AA) { return !q || v - AA[q - 1] > 1e-6; });
-      S = subdiv(brk, p.vMaxPilar);
-      EDGES.push({ id: "E" + (k + 1), p0: hor ? [lo, cz] : [cx, lo], p1: hor ? [hi, cz] : [cx, hi], t: hor ? "x" : "z", face: face, S: S, k: k });
-    }
-    var pil = {}, ordemP = [];
-    EDGES.forEach(function (E) {
-      E.S.forEach(function (s, q) {
-        var pt = E.t === "x" ? [s, E.p0[1]] : [E.p0[0], s], key = Math.round(pt[0] * 1e4) + "," + Math.round(pt[1] * 1e4), tr = ((q > 0 ? s - E.S[q - 1] : 0) + (q < E.S.length - 1 ? E.S[q + 1] - s : 0)) / 2;
-        if (!pil[key]) { pil[key] = { pt: pt, partes: [], vertice: (q === 0 || q === E.S.length - 1), emX: false }; ordemP.push(key); }
-        pil[key].partes.push([E.face, s, tr]); if (E.t === "x" || q === 0 || q === E.S.length - 1) pil[key].emX = true;
-      });
-    });
-    var nP = 0, nO = 0;
-    ordemP.forEach(function (key) { var o = pil[key], g = o.emX ? "P" : "PO"; add({ id: g + (g === "P" ? ++nP : ++nO), g: g, p0: P3(o.pt[0], o.pt[1], p.baseZ), p1: P3(o.pt[0], o.pt[1], Hp), partes: o.partes, pinJ: true }); });
-
-    /* ---------------- tesouras principais ---------------- */
-    function tesoura(asa, sf, pos, kk, span, dl, plano, Pt, ovS0, ovS1, ids) {
-      var nHt = dl.length - 1, mid = span / 2, nosBI = [];
-      for (j = 1; j < nHt; j++) nosBI.push(Pt(dl[j], Hp)); nosBI.push(Pt(mid, Hp)); for (j = nHt - 1; j >= 1; j--) nosBI.push(Pt(span - dl[j], Hp));
-      add({ id: "BI" + sf + kk, g: "BI", tes: kk, asa: asa, plano: plano, p0: Pt(0, Hp), p1: Pt(span, Hp), nos: nosBI, pinI: true, pinJ: true });
-      [[ids[0], -1, ovS0], [ids[1], 1, ovS1]].forEach(function (S) {
-        var ag = S[0], sg = S[1], ov = S[2], sOf = function (jj) { return sg < 0 ? dl[jj] : span - dl[jj]; }, zt = ov ? (sg < 0 ? -tipE / sc : span + tipE / sc) : (sg < 0 ? 0 : span), nos = (ov && tipE > 0) ? [Pt(sg < 0 ? 0 : span, Hp)] : [];
-        for (j = 1; j < nHt; j++) nos.push(Pt(sOf(j), yD(dl[j])));
-        add({ id: "BS" + ag + sf + kk, g: "BS", tes: kk, asa: asa, plano: plano, agua: ag, p0: Pt(zt, ov ? yTs(zt, span) : Hp), p1: Pt(mid, yTs(mid, span)), nos: nos });
-        for (j = 1; j <= nHt; j++) {
-          if (j < nHt || sg < 0) add({ id: "PD" + ag + j + "_" + sf + kk, g: "PD", tes: kk, asa: asa, plano: plano, p0: Pt(sOf(j), Hp), p1: Pt(sOf(j), yD(dl[j])), pinI: true, pinJ: true });
-          if (j >= 2) add({ id: "DG" + ag + j + "_" + sf + kk, g: "DG", tes: kk, asa: asa, plano: plano, agua: ag, p0: howe ? Pt(sOf(j - 1), yD(dl[j - 1])) : Pt(sOf(j - 1), Hp), p1: howe ? Pt(sOf(j), Hp) : Pt(sOf(j), yD(dl[j])), pinI: true, pinJ: true });
-        }
-      });
-    }
-    var nosN = function (x) { return legs.every(function (L) { return x >= L.xr + e - 1e-9 || x <= L.xl - e + 1e-9; }); };
-    xs.forEach(function (x, kx) { tesoura("A", "", x, kx, b, dlA, "z", function (s, y) { return P3(x, s, y); }, true, nosN(x), ["F", "B"]); planosTesoura.push({ o: "x", t: x, lat: [-e - 1e-9, b + e + 1e-9] }); });
-    if (an) xs.forEach(function (x, kx) { tesoura("A", "d", x, kx, b, dlA, "z", function (s, y) { return P3(x, C - s, y); }, true, nosN(x), ["B", "F"]); planosTesoura.push({ o: "x", t: x, lat: [C - b - e - 1e-9, C + e + 1e-9] }); });      /* barra SUL: a mesma tesoura espelhada em z (s = C - z) */
-    legs.forEach(function (L) {
-      L.zs.forEach(function (z, kz) { var ok2 = z >= b + e - 1e-9 && (!an || z <= C - b - e + 1e-9); tesoura(L.asa, L.sf, z, kz, L.w, L.dl, "x", function (s, y) { return P3(L.xl + s, z, y); }, L.flushL || ok2, L.flushR || ok2, ["W" + (L.j ? "2" : ""), "I" + (L.j ? "2" : "")]); planosTesoura.push({ o: "z", t: z, lat: [L.xl - e - 1e-9, L.xr + e + 1e-9] }); });
-    });
-    /* ---------------- meias-tesouras nas cabeceiras livres ---------------- */
-    function meia(tag, agua, Pm, dl, plano) {
-      var nHt = dl.length - 1, mid = dl[nHt], nosS = e > 0 ? [Pm(0, Hp)] : [];
-      for (j = 1; j < nHt; j++) nosS.push(Pm(dl[j], yD(dl[j])));
-      add({ id: "MS" + tag, g: "MS", plano: plano, agua: agua, pinJ: true, p0: Pm(-e, yD(-e)), p1: Pm(mid, yD(mid)), nos: nosS });
-      var nosI = []; for (j = 1; j < nHt; j++) nosI.push(Pm(dl[j], Hp));
-      add({ id: "MI" + tag, g: "MI", plano: plano, agua: agua, p0: Pm(0, Hp), p1: Pm(mid, Hp), nos: nosI, pinI: true, pinJ: true });
-      for (j = 1; j < nHt; j++) add({ id: "MP" + tag + j, g: "MP", plano: plano, agua: agua, p0: Pm(dl[j], Hp), p1: Pm(dl[j], yD(dl[j])), pinI: true, pinJ: true });
-      for (j = 2; j <= nHt; j++) add({ id: "MG" + tag + j, g: "MG", plano: plano, agua: agua, p0: howe ? Pm(dl[j - 1], yD(dl[j - 1])) : Pm(dl[j - 1], Hp), p1: howe ? Pm(dl[j], Hp) : Pm(dl[j], yD(dl[j])), pinI: true, pinJ: true });
-    }
-    if (!an && !temFlushR) { meia("E", "E", function (u, y) { return P3(a - u, b / 2, y); }, dlA, "x"); planosTesoura.push({ o: "z", t: b / 2, lat: [a - b / 2 - 1e-9, a + e + 1e-9] }); }
-    if (!an && !temFlushL) { meia("W", "W", function (u, y) { return P3(u, b / 2, y); }, dlA, "x"); planosTesoura.push({ o: "z", t: b / 2, lat: [-e - 1e-9, b / 2 + 1e-9] }); }
-    if (!an) legs.forEach(function (L) { meia("N" + (L.j ? "2" : ""), "N", function (u, y) { return P3(L.xc, L.c - u, y); }, L.dl, "z"); planosTesoura.push({ o: "x", t: L.xc, lat: [L.c - L.w / 2 - 1e-9, L.c + e + 1e-9] }); });
-    /* ---------------- caibro de meio (CB) + tirante (MI) nas pontas da barra encostadas a uma perna ---------------- */
-    [false, true].forEach(function (mir) { if (mir && !an) return; legs.forEach(function (L) {
-      if (!L.flushL && !L.flushR) return;
-      var Zb = mir ? C - b / 2 : b / 2, west = L.flushL, sg = west ? 1 : -1, X = function (d) { return west ? d : a - d; }, top = west ? (mir ? P3(b / 2, Zb, hA) : ATOPw) : (mir ? P3(a - b / 2, Zb, hA) : ATOPe), tag = (west ? "W" : "E") + (mir ? "s" : ""), grp = west ? grupos[0] : grupos[grupos.length - 1], xt = west ? grp[0] : grp[grp.length - 1];
-      var cbNos = e > 0 ? [P3(X(0), Zb, Hp)] : [], dW = []; for (k = 1; k < nH; k++) dW.push(k * dz);
-      var dCB = dW.concat([L.w / 2]).filter(function (d, q, AA) { return AA.indexOf(d) === q; }).sort(function (u, w) { return u - w; }); dCB.forEach(function (d) { if (d > 1e-6 && d < b / 2 - 1e-6) cbNos.push(P3(X(d), Zb, yD(d))); });
-      add({ id: "CB" + tag, g: "CB", agua: tag.charAt(0), pinJ: true, p0: P3(X(-e), Zb, yD(-e)), p1: top, nos: cbNos, pe: P3(X(0), Zb, Hp) });
-      var nosT = [], sLB = []; for (j = 1; j < 2 * L.nHB; j++) if (j !== L.nHB) sLB.push(j <= L.nHB ? L.dl[j] : L.w - L.dl[2 * L.nHB - j]);
-      sLB.forEach(function (s) { var xx = L.xl + s; if (west ? xx < xt - 1e-6 : xx > xt + 1e-6) nosT.push(P3(xx, Zb, Hp)); });
-      add({ id: "MI" + tag, g: "MI", plano: "x", agua: tag.charAt(0), p0: P3(west ? 0 : a, Zb, Hp), p1: P3(xt, Zb, Hp), nos: nosT, pinI: true, pinJ: true });
-      planosTesoura.push({ o: "z", t: Zb, lat: west ? [-e - 1e-9, b / 2 + 1e-9] : [a - b / 2 - 1e-9, a + e + 1e-9] });
-    }); });
-
-    /* ---------------- espigões e rincões (das linhas da geometria das águas) ---------------- */
-    var vertParede = G.furo ? G.contorno.concat(G.furo) : G.contorno;
-    function vertMaisPerto(pt) { var best = null, bd = 1e9; vertParede.forEach(function (v) { var d = Math.sqrt(Math.pow(v[0] - pt[0], 2) + Math.pow(v[1] - pt[1], 2)); if (d < bd) { bd = d; best = v; } }); return [best, bd]; }
-    function viga(l, id, g) {
-      var p0 = l.p0.slice(), p1 = l.p1.slice(); if (p1[2] < p0[2] - 1e-6) { var t = p0; p0 = p1; p1 = t; }
-      var baixo = Math.abs(p0[2] - (Hp - i * e)) < 1e-6, vm = vertMaisPerto(p0), canto = null, tip = null, sx = 1, sz = 1;
-      if (baixo && vm[1] < e * Math.SQRT2 + 1e-4) { canto = vm[0].slice(); tip = e > 0 ? P3(canto[0], canto[1], Hp) : null; }
-      if (canto) { var ddx = g === "RC" ? p0[0] - canto[0] : canto[0] - p0[0], ddz = g === "RC" ? p0[1] - canto[1] : canto[1] - p0[1]; sx = ddx >= 0 ? 1 : -1; sz = ddz >= 0 ? 1 : -1; if (e === 0) { sx = p1[0] >= p0[0] ? (g === "RC" ? -1 : 1) : (g === "RC" ? 1 : -1); sz = p1[1] >= p0[1] ? (g === "RC" ? -1 : 1) : (g === "RC" ? 1 : -1); } }
-      else { sx = p1[0] >= p0[0] ? 1 : -1; sz = p1[1] >= p0[1] ? 1 : -1; }
-      var nos = tip ? [tip] : [];
-      var o = { id: id, g: g, p0: p0, p1: p1, nos: nos, canto: canto, sx: sx, sz: sz, pinJ: true, tip: tip };
-      if (g === "E" && !canto) o.interior = true; if (g === "RC") o.concavo = true; return add(o);
-    }
-    G.espigoes.forEach(function (l, q) { viga(l, "E" + (q + 1), "E"); });
-    G.rincoes.forEach(function (l, q) { viga(l, "RC" + (q + 1), "RC"); });
-
-    /* ---------------- águas: terças, frechal, cumeeiras ---------------- */
-    var aguas = G.aguas, slDe = function (f) { return f[0] > 0 ? "W" : f[0] < 0 ? "E" : f[1] > 0 ? "F" : "B"; };
-    var cumVis = G.cumeeiras.map(function (l) { return { a: [l.p0[0], l.p0[1]], b: [l.p1[0], l.p1[1]], planos: l.planos }; });
-    aguas.forEach(function (w) {
-      var f = G.planos[w.plano].f; w.f = f; w.sl = slDe(f); w.topo = 0;
-      w.pecas.forEach(function (pc) { pc.forEach(function (q) { var d = dd(f, q[0], q[1]); if (d > w.topo) w.topo = d; }); }); w.topo -= e;
-      w.ridges = [];     /* níveis (d do muro) das cumeeiras que tocam esta água */
-      cumVis.forEach(function (c) {
-        if (c.planos.indexOf(w.plano) < 0) return; var toca = false;
-        w.pecas.forEach(function (pc) { var m = pc.length, q; for (q = 0; q < m; q++) { var ov = Math.sqrt(Math.pow(pc[(q + 1) % m][0] - pc[q][0], 2) + Math.pow(pc[(q + 1) % m][1] - pc[q][1], 2)); if (ov > 1e-6 && sobreSeg(pc[q], pc[(q + 1) % m], c.a, c.b) > 1e-6) toca = true; } });
-        if (toca) { var lv = rd(dd(f, (c.a[0] + c.b[0]) / 2, (c.a[1] + c.b[1]) / 2) - e, 5); if (w.ridges.indexOf(lv) < 0) w.ridges.push(lv); }
-      });
-    });
-    function sobreSeg(a0, a1, b0, b1) { var dx = a1[0] - a0[0], dzz = a1[1] - a0[1], L = Math.sqrt(dx * dx + dzz * dzz); if (L < EPS) return 0; var ux = dx / L, uz = dzz / L; function pe2(P) { return Math.abs((P[0] - a0[0]) * uz - (P[1] - a0[1]) * ux); } if (pe2(b0) > 1e-6 || pe2(b1) > 1e-6) return 0; var t0 = (b0[0] - a0[0]) * ux + (b0[1] - a0[1]) * uz, t1 = (b1[0] - a0[0]) * ux + (b1[1] - a0[1]) * uz; return Math.max(0, Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1))); }
-    var cmSeg = [], nFR = 0, nCM = 0;      /* cumeeiras = visíveis + trechos da linha do nível sobre a água comum */
-    cumVis.forEach(function (c) { cmSeg.push({ a: c.a, b: c.b, planos: c.planos, faces: [] }); });
-    aguas.forEach(function (w) {
-      var f = w.f, topoRidge = w.ridges.some(function (r) { return Math.abs(r - w.topo) < 1e-6; });
-      var dsL = (e > 0 ? [{ d: -e, nome: "tip" }] : []).concat([{ d: 0, nome: "fr" }]);
-      for (k = 1; ; k++) {
-        var d = k * dz; if (d >= w.topo - 1e-6) break;
-        var okl = true; w.ridges.concat([w.topo]).forEach(function (r) { if (Math.abs(r - d) < 1e-6) okl = false; if (r - d > 1e-9 && r - d < 0.3 * dz - 1e-9 && k > 1) okl = false; });
-        if (okl) dsL.push({ d: d, nome: "t" });
-      }
-      w.ridges.forEach(function (r) { if (r < w.topo - 1e-6) dsL.push({ d: r, nome: "cm" }); });
-      dsL.sort(function (u, v) { return u.d - v.d; });
-      var lastReal = dsL[dsL.length - 1].d, topLast = topoRidge ? lastReal + (w.topo - lastReal) / 2 : w.topo;
-      if (Math.abs(lastReal - w.topo) < 1e-9) topLast = w.topo;
-      dsL.forEach(function (fE, q) {
-        var lo = q === 0 ? fE.d : (dsL[q - 1].d + fE.d) / 2, hi = q === dsL.length - 1 ? topLast : (fE.d + dsL[q + 1].d) / 2, arP = areaFaixa(w, f, lo + e, hi + e), ar = arP * sc, arIn = areaFaixa(w, f, e, hi + e) * sc;
-        var segs = trechos(w, f, fE.d + e), y = fE.nome === "fr" ? Hp : yD(fE.d); if (fE.nome === "fr") w.frSegs = segs;
-        if (fE.nome === "cm") { segs.forEach(function (sg) { cmSeg.push({ a: sg.a, b: sg.b, planos: [w.plano], faces: [], interno: true, w: w, ar: ar, nivel: fE.d }); }); return; }
-        var Ltot = 0; segs.forEach(function (sg) { Ltot += Math.sqrt(Math.pow(sg.b[0] - sg.a[0], 2) + Math.pow(sg.b[1] - sg.a[1], 2)); }); if (!(Ltot > 0)) return;
-        var ws = ar / Ltot, wsIn = fE.nome === "tip" ? 0 : (fE.nome === "fr" ? arIn / Ltot : ws);
-        segs.forEach(function (sg, sq) {
-          var A0 = P3(sg.a[0], sg.a[1], y), B0 = P3(sg.b[0], sg.b[1], y), m;
-          if (fE.nome === "fr") m = add({ id: "FR" + (++nFR), g: "FR", pinI: true, pinJ: true, p0: A0, p1: B0, nos: [] });      /* como no L: o frechal NÃO leva aguaId (a pressão do telhado nele usa a regra "água indefinida": barra onde z <= b, envoltória com as pernas) */
-          else {
-            var sup = [], vert = f[0] !== 0, t0 = vert ? A0[1] : A0[0], t1 = vert ? B0[1] : B0[0];
-            planosTesoura.forEach(function (pt) { if ((pt.o === "z") !== vert) return; var cst = vert ? A0[0] : A0[1]; if (cst < pt.lat[0] || cst > pt.lat[1]) return; if (pt.t > Math.min(t0, t1) + 1e-6 && pt.t < Math.max(t0, t1) - 1e-6) sup.push(vert ? P3(A0[0], pt.t, y) : P3(pt.t, A0[1], y)); });
-            m = add({ id: "T" + w.id + "_" + (fE.nome === "tip" ? 0 : Math.round(fE.d / dz)) + (segs.length > 1 ? "_" + (sq + 1) : ""), g: "T", agua: w.sl, aguaId: w.id, p0: A0, p1: B0, nos: sup, artic: true, ends: true });
-          }
-          m.faces = [{ sl: w.sl, ws: ws, wsIn: wsIn }]; m.ws = ws; m.wp = ws / sc; m.d = fE.d; m.linha = fE.d;
-        });
-      });
-      if (topoRidge) { var lr = dsL[dsL.length - 1].d, loR = lr + (w.topo - lr) / 2; w.faixaCumeeira = { ar: areaFaixa(w, f, loR + e, w.topo + e) * sc, lo: loR, hi: w.topo }; }
-      w.dsL = dsL;
-    });
-    /* a que asas pertence cada água: as asas cuja PLANTA (barra [0,a]×[0,b]; perna [xl,xr]×[b,c]) contém trecho do frechal da água; água em 2 asas = comum (ponta da barra encostada a uma perna) */
-    function sobreRet(sg, R0) { var x0 = Math.max(Math.min(sg.a[0], sg.b[0]), R0[0]), x1 = Math.min(Math.max(sg.a[0], sg.b[0]), R0[1]), z0 = Math.max(Math.min(sg.a[1], sg.b[1]), R0[2]), z1 = Math.min(Math.max(sg.a[1], sg.b[1]), R0[3]); return Math.max(0, x1 - x0) + Math.max(0, z1 - z0) > 1e-6 && (x1 - x0 >= -1e-9) && (z1 - z0 >= -1e-9) ? Math.max(0, x1 - x0) + Math.max(0, z1 - z0) : 0; }
-    var plantas = [{ asa: "A", r: [0, a, 0, b] }].concat(legs.map(function (L) { return { asa: L.asa, r: [L.xl, L.xr, b, L.c] }; })).concat(an ? [{ asa: "D", r: [0, a, C - b, C] }] : []);
-    aguas.forEach(function (w) {
-      w.asas = []; plantas.forEach(function (pl) { if ((w.frSegs || []).some(function (sg) { return sobreRet(sg, pl.r) > 1e-6; })) w.asas.push(pl.asa); }); if (!w.asas.length) w.asas = ["A"];
-      w.cabeceira = (w.sl === "W" || w.sl === "E") && w.asas.indexOf("A") >= 0 && (w.frSegs || []).some(function (sg) { return Math.abs(sg.a[0] - sg.b[0]) < 1e-6 && (Math.abs(sg.a[0]) < 1e-6 || Math.abs(sg.a[0] - a) < 1e-6); });
-    });
-    /* funde os trechos de cumeeira colineares (visível + sobre a água comum) em membros CM */
-    var CMs = [];
-    cmSeg.forEach(function (sg) {
-      var ix = Math.abs(sg.b[0] - sg.a[0]) > Math.abs(sg.b[1] - sg.a[1]) ? 0 : 1, oi = 1 - ix, s0 = Math.min(sg.a[ix], sg.b[ix]), s1 = Math.max(sg.a[ix], sg.b[ix]), cst = sg.a[oi], achou = null;
-      CMs.forEach(function (c) { if (c.ix === ix && Math.abs(c.cst - cst) < 1e-4 && s0 <= c.s1 + 1e-6 && s1 >= c.s0 - 1e-6) achou = c; });
-      if (achou) { achou.s0 = Math.min(achou.s0, s0); achou.s1 = Math.max(achou.s1, s1); achou.planos = achou.planos.concat(sg.planos); achou.itens.push(sg); }
-      else CMs.push({ ix: ix, cst: cst, s0: s0, s1: s1, planos: sg.planos.slice(), itens: [sg] });
-    });
-    CMs.sort(function (u, v) { return u.ix - v.ix || u.cst - v.cst || u.s0 - v.s0; });
-    CMs.forEach(function (c) {
-      var pt = function (s) { return c.ix === 0 ? [s, c.cst] : [c.cst, s]; }, A0 = pt(c.s0), B0 = pt(c.s1), Lm = c.s1 - c.s0, nivel = rd(dd(G.planos[c.planos[0]].f, A0[0], A0[1]) - e, 5), y = yD(nivel), faces = [], ws = 0;
-      aguas.forEach(function (w) {
-        var toca = w.ridges.some(function (r) { return Math.abs(r - nivel) < 1e-4; }) && c.planos.indexOf(w.plano) >= 0 && w.pecas.some(function (pc) { var m = pc.length, q; for (q = 0; q < m; q++) if (sobreSeg(pc[q], pc[(q + 1) % m], A0, B0) > 1e-6) return true; return false; });
-        if (!toca) return; var ar;
-        if (Math.abs(w.topo - nivel) < 1e-6 && w.faixaCumeeira) ar = w.faixaCumeeira.ar;
-        else { var q2 = w.dsL.filter(function (x) { return Math.abs(x.d - nivel) < 1e-6 && x.nome === "cm"; })[0], iq = w.dsL.indexOf(q2), lo = (w.dsL[iq - 1].d + nivel) / 2, hi = iq === w.dsL.length - 1 ? w.topo : (nivel + w.dsL[iq + 1].d) / 2; ar = areaFaixa(w, w.f, lo + e, hi + e) * sc; }
-        faces.push({ sl: w.sl, ws: ar / Lm, wsIn: ar / Lm, aguaId: w.id }); ws += ar / Lm;
-      });
-      var nos = []; planosTesoura.forEach(function (ptn) { if ((ptn.o === "x") !== (c.ix === 0)) return; if (ptn.t >= c.s0 - 1e-6 && ptn.t <= c.s1 + 1e-6 && c.cst >= ptn.lat[0] - 1e-6 && c.cst <= ptn.lat[1] + 1e-6) nos.push(c.ix === 0 ? P3(ptn.t, c.cst, y) : P3(c.cst, ptn.t, y)); });
-      add({ id: "CM" + (++nCM), g: "CM", agua: "R", p0: P3(A0[0], A0[1], y), p1: P3(B0[0], B0[1], y), nos: nos, faces: faces, artic: true, ends: true, ws: ws, wp: ws / sc, d: nivel, linha: nivel });
-    });
-    var nosCM = {}; M.forEach(function (m) { if (m.g === "CM") nosCM[m.id] = m; });
-
-    /* ---------------- linhas longitudinais do banzo inferior (LB; articuladas) ---------------- */
-    var xsMin = xs[0], xsMax = xs[xs.length - 1];
-    for (j = 1; j < 2 * nH; j++) {
-      var zj = j * dz, x0lb = temFlushL ? xsMin : 0, x1lb = temFlushR ? xsMax : a;
-      if (j === nH) { if (xs.length >= 2) add({ id: "LB" + j, g: "LB", uni: true, asa: "A", p0: P3(xsMin, zj, Hp), p1: P3(xsMax, zj, Hp), nos: xs.slice(1, xs.length - 1).map(function (x) { return P3(x, zj, Hp); }), linha: zj }); }
-      else add({ id: "LB" + j, g: "LB", uni: true, asa: "A", p0: P3(x0lb, zj, Hp), p1: P3(x1lb, zj, Hp), nos: xs.filter(function (x) { return x > x0lb + 1e-6 && x < x1lb + 1e-6 || (x1lb === xsMax && x === xsMax); }).map(function (x) { return P3(x, zj, Hp); }), linha: zj });
-      if (an) { var zS = C - zj; if (j === nH) { if (xs.length >= 2) add({ id: "LBd" + j, g: "LB", uni: true, asa: "A", p0: P3(xsMin, zS, Hp), p1: P3(xsMax, zS, Hp), nos: xs.slice(1, xs.length - 1).map(function (x) { return P3(x, zS, Hp); }), linha: zj }); }
-        else add({ id: "LBd" + j, g: "LB", uni: true, asa: "A", p0: P3(x0lb, zS, Hp), p1: P3(x1lb, zS, Hp), nos: xs.filter(function (x) { return x > x0lb + 1e-6 && x < x1lb + 1e-6 || (x1lb === xsMax && x === xsMax); }).map(function (x) { return P3(x, zS, Hp); }), linha: zj }); }
-    }
-    legs.forEach(function (L) {
-      var flush = L.flushL || L.flushR, sj;
-      for (j = 1; j < 2 * L.nHB; j++) {
-        sj = j <= L.nHB ? L.dl[j] : L.w - L.dl[2 * L.nHB - j]; var xx = L.xl + sj;
-        if (j === L.nHB) { if (L.zs.length >= 2) add({ id: "LB" + L.sf + j, g: "LB", uni: true, asa: L.asa, p0: P3(xx, L.zs[0], Hp), p1: P3(xx, L.zs[L.zs.length - 1], Hp), nos: L.zs.slice(1, L.zs.length - 1).map(function (z) { return P3(xx, z, Hp); }), linha: sj }); }
-        else add({ id: "LB" + L.sf + j, g: "LB", uni: true, asa: L.asa, p0: P3(xx, flush ? 0 : L.zs[0], Hp), p1: P3(xx, L.c, Hp), nos: L.zs.map(function (z) { return P3(xx, z, Hp); }).concat(flush ? [P3(xx, b / 2, Hp)] : []).concat(an ? [P3(xx, C - b / 2, Hp)] : []), linha: sj });
-      }
-    });
-    /* ---------------- contraventamento: diagonais em X (só tração) ---------------- */
-    var fx = 0, fv = 0, MTp = D().MT.T2;
-    function baiasDe(lista) { var o = []; lista.forEach(function (g) { for (k = 0; k < g.length - 1; k++) o.push([g[k], g[k + 1]]); }); return o; }
-    function sel(baias) { return baias.length < 2 ? baias : MTp.baiasContraventadas(baias).map(function (ix) { return baias[ix]; }); }
-    var selBar = []; grupos.forEach(function (g) { selBar = selBar.concat(sel(baiasDe([g]))); });      /* cada GRUPO de tesouras (fora da boca de uma perna solta) é contraventado por si: o X de um grupo não trava o outro */
-    /* vãos travadas pelo X da boca da perna solta (T), calculadas antes do X de água */
-    var bocaVao = {};
-    legs.forEach(function (L) {
-      if (L.flushL || L.flushR) return;
-      grupos.forEach(function (g) { if (g.length < 2) return; var lado = g[g.length - 1] <= L.xl + 1e-6 ? "esq" : (g[0] >= L.xr - 1e-6 ? "dir" : null); if (!lado) return; bocaVao[(lado === "esq" ? g[g.length - 2] : g[0]) + "|" + (lado === "esq" ? g[g.length - 1] : g[1])] = 1; });
-    });
-    selBar.forEach(function (bay) {
-      [["F", 0, 1], ["B", b, -1]].forEach(function (S) {
-        var zl = [S[1]], jj; for (jj = 1; jj <= nH; jj++) zl.push(S[1] + S[2] * dlA[jj]);
-        zl.slice(0, zl.length - 1).forEach(function (za, q) { var zb = zl[q + 1]; if (q === 0 && (bocaVao[bay[0] + "|" + bay[1]] || bocaVao[bay[1] + "|" + bay[0]])) return;      /* vão da BOCA: o painel de beiral do X de água (z = 0 até a 1ª linha) cruzaria o X da boca no mesmo nó do beiral (interpenetração); a boca já trava esse painel no plano do banzo inferior e o X de água segue nos demais */ [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DX" + (++fx), g: "DX", agua: S[0], asa: "A", p0: P3(d2[0], za, yTs(za, b)), p1: P3(d2[1], zb, yTs(zb, b)), tracao: true, mad: true }); }); });
-      });
-      for (k = 1; k < 2 * nH; k++) { var zk = k * dz; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DV" + (++fv), g: "DV", asa: "A", p0: P3(d2[0], zk, Hp), p1: P3(d2[1], zk, yTs(zk, b)), tracao: true, mad: true }); }); }
-    });
-    if (an) selBar.forEach(function (bay) {      /* barra SUL: o mesmo X de água e DV, espelhados em z (z = C - s) */
-      [["B", C, -1], ["F", C - b, 1]].forEach(function (S) {
-        var zl = [S[1]], jj; for (jj = 1; jj <= nH; jj++) zl.push(S[1] + S[2] * dlA[jj]);
-        zl.slice(0, zl.length - 1).forEach(function (za, q) { var zb = zl[q + 1]; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DX" + (++fx), g: "DX", agua: S[0], asa: "A", p0: P3(d2[0], za, yTs(C - za, b)), p1: P3(d2[1], zb, yTs(C - zb, b)), tracao: true, mad: true }); }); });
-      });
-      for (k = 1; k < 2 * nH; k++) { var zk = C - k * dz; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DV" + (++fv), g: "DV", asa: "A", p0: P3(d2[0], zk, Hp), p1: P3(d2[1], zk, yTs(k * dz, b)), tracao: true, mad: true }); }); }
-    });
-    /* TRAVAMENTO NA BOCA DA PERNA SOLTA (T): o grupo de tesouras junto à abertura não tem tirante/meia-tesoura do lado da boca; as pontas internas dos grupos levam X no plano do banzo inferior (tração) até a tesoura vizinha do grupo, painel a painel entre as linhas do banzo (família do contraventamento DX, dimensionada pelo laço). O L não tem perna solta: não muda. */
-    legs.forEach(function (L) {
-      if (L.flushL || L.flushR) return;
-      grupos.forEach(function (g) {
-        if (g.length < 2) return; var lado = g[g.length - 1] <= L.xl + 1e-6 ? "esq" : (g[0] >= L.xr - 1e-6 ? "dir" : null); if (!lado) return;
-        var xin = lado === "esq" ? g[g.length - 1] : g[0], xnb = lado === "esq" ? g[g.length - 2] : g[1], zl = [0], q3; for (q3 = 1; q3 < 2 * nH; q3++) zl.push(q3 * dz); zl.push(b);
-        zl.slice(0, zl.length - 1).forEach(function (za, q2) { var zb = zl[q2 + 1]; [[xin, xnb], [xnb, xin]].forEach(function (d2) { add({ id: "DX" + (++fx), g: "DX", asa: "A", boca: true, p0: P3(d2[0], za, Hp), p1: P3(d2[1], zb, Hp), tracao: true, mad: true }); }); });
-      });
-    });
-    legs.forEach(function (L) {
-      sel(baiasDe([L.zs])).forEach(function (bay) {
-        /* painel cujo X fica quase paralelo à terça (ângulo < 10° com ela: vão de terça muito mais longo que o painel) não leva X próprio — o X encostaria na terça (interpenetração); o último painel de cada água é então JUNTADO com o do outro lado, terça a terça através da cumeeira */
-        var Lb = Math.abs(bay[1] - bay[0]), angP = function (xa, xb) { return Math.atan2(Math.sqrt(Math.pow(xb - xa, 2) + Math.pow(yTs(xb, L.w) - yTs(xa, L.w), 2)), Lb) * 180 / Math.PI; },
-          xlW = [0], xlI = [L.w], jj2; for (jj2 = 1; jj2 <= L.nHB; jj2++) { xlW.push(L.dl[jj2]); xlI.push(L.w - L.dl[jj2]); }
-        var curto = angP(xlW[L.nHB - 1], xlW[L.nHB]) < 10;
-        [["W" + (L.j ? "2" : ""), xlW], ["I" + (L.j ? "2" : ""), xlI]].forEach(function (S) {
-          var xl = S[1];
-          xl.slice(0, xl.length - 1).forEach(function (xa, q) { var xb = xl[q + 1]; if (curto && q === xl.length - 2) return; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DX" + (++fx), g: "DX", agua: S[0], asa: L.asa, p0: P3(L.xl + xa, d2[0], yTs(xa, L.w)), p1: P3(L.xl + xb, d2[1], yTs(xb, L.w)), tracao: true, mad: true }); }); });
-        });
-        if (curto) { var xj0 = xlW[L.nHB - 1], xj1 = xlI[L.nHB - 1]; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DX" + (++fx), g: "DX", agua: "W" + (L.j ? "2" : ""), asa: L.asa, p0: P3(L.xl + xj0, d2[0], yTs(xj0, L.w)), p1: P3(L.xl + xj1, d2[1], yTs(xj1, L.w)), tracao: true, mad: true }); }); }
-        for (k = 1; k < 2 * L.nHB; k++) { var sk = k <= L.nHB ? L.dl[k] : L.w - L.dl[2 * L.nHB - k]; [[bay[0], bay[1]], [bay[1], bay[0]]].forEach(function (d2) { add({ id: "DV" + (++fv), g: "DV", asa: L.asa, p0: P3(L.xl + sk, d2[0], Hp), p1: P3(L.xl + sk, d2[1], yTs(sk, L.w)), tracao: true, mad: true }); }); }
-      });
-    });
-    var dpCurto = [];
-    if (!p.vedacaoRigida) {
-      var fxp = 0;
-      EDGES.forEach(function (E) {
-        var pares = TL.paineisDP(E.S); if (pares.curto) dpCurto.push(E.id);
-        pares.forEach(function (pr) { [[pr[0], pr[1]], [pr[1], pr[0]]].forEach(function (e2) { fxp++; var A2 = E.t === "x" ? P3(e2[0], E.p0[1], p.baseZ) : P3(E.p0[0], e2[0], p.baseZ), B2 = E.t === "x" ? P3(e2[1], E.p0[1], Hp) : P3(E.p0[0], e2[1], Hp); add({ id: "DP" + fxp, g: "DP", p0: A2, p1: B2, tracao: true, mad: true }); }); });
-      });
-    }
-    /* ---------------- nós implícitos (como no L) ---------------- */
-    var pontas = []; M.forEach(function (m) { if (m.tracao) return; pontas.push(m.p0); pontas.push(m.p1); (m.nos || []).forEach(function (P) { pontas.push(P); }); });
-    M.forEach(function (m) {
-      if (!/^(FR|E|RC|CM|CB|MI|MS|T|LB)$/.test(m.g)) return;
-      var d3 = [m.p1[0] - m.p0[0], m.p1[1] - m.p0[1], m.p1[2] - m.p0[2]], L2 = d3[0] * d3[0] + d3[1] * d3[1] + d3[2] * d3[2], vistos = {};
-      (m.nos || []).concat([m.p0, m.p1]).forEach(function (P) { vistos[P.map(function (v) { return Math.round(v * 1e3); }).join(",")] = 1; });
-      pontas.forEach(function (P) {
-        var t = ((P[0] - m.p0[0]) * d3[0] + (P[1] - m.p0[1]) * d3[1] + (P[2] - m.p0[2]) * d3[2]) / L2; if (t < 1e-6 || t > 1 - 1e-6) return;
-        var q = [m.p0[0] + d3[0] * t, m.p0[1] + d3[1] * t, m.p0[2] + d3[2] * t]; if (norm(q, P) > 2e-3) return; var key = P.map(function (v) { return Math.round(v * 1e3); }).join(","); if (vistos[key]) return; vistos[key] = 1; (m.nos = m.nos || []).push(P.slice());
-      });
-    });
-    var info = { tipologia: "T3TU", planta: p.planta, tesouraTipo: howe ? "howe" : "pratt", xs: xs, grupos: grupos, nH: nH, dz: dz, lp: lp, sc: sc, Hp: Hp, a: a, b: b, incl: i, beiral: e, hA: hA, La: a - b, pir: false,
-      pernas: legs.map(function (L) { return { j: L.j, asa: L.asa, xl: L.xl, xr: L.xr, xc: L.xc, w: L.w, c: L.c, zs: L.zs, dl: L.dl, nHB: L.nHB, kB: L.kB, hB: L.hB, V: L.V, zE: L.zE, flushL: L.flushL, flushR: L.flushR, igual: L.igual }; }),
-      dlA: dlA, yT: function (z) { return yTs(z, b); }, yTs: yTs, cmax: Math.max.apply(null, legs.map(function (L) { return L.c; })), zsTotal: legs.reduce(function (s0, L) { return s0 + L.zs.length; }, 0),
-      reflexos: (function () { var o = [], nn = G.contorno.length, q2; for (q2 = 0; q2 < nn; q2++) { var A0 = G.contorno[(q2 + nn - 1) % nn], B0 = G.contorno[q2], C0 = G.contorno[(q2 + 1) % nn]; if ((B0[0] - A0[0]) * (C0[1] - B0[1]) - (B0[1] - A0[1]) * (C0[0] - B0[0]) < 0) o.push([B0[0], B0[1]]); } if (G.furo) G.furo.forEach(function (q3) { o.push([q3[0], q3[1]]); }); return o; })(),
-      anel: an ? { c: C, wV: p.wV, b: b, furo: G.furo } : null,
-      assento: p.assento, dpCurto: dpCurto, edges: EDGES.map(function (E) { return { id: E.id, p0: E.p0, p1: E.p1, S: E.S, t: E.t }; }),
-      areaTotal: G.areaInc, areaEsperada: G.areaIncEsperada, areaPlantaL: G.areaPlanta, aguas: aguas.map(function (w) { return { id: w.id, plano: w.plano, sl: w.sl, topo: w.topo, ridges: w.ridges, areaProj: w.areaProj, areaInc: w.areaInc, asas: w.asas, compartilhada: w.asas.length > 1, cabeceira: w.cabeceira }; }), avisos: G.avisos };
-    return { p: p, membros: M, info: info, roof: G };
-  }
-
-  var MadT3TUMembros = { parametros: tuParametros, canonizar: canonizar, canonizarAnel: canonizarAnel, furoDe: furoDe, contornoDe: contornoDe, geometriaMembros: geometriaMembros, PADRAO: PAD };
-  if (typeof module !== "undefined" && module.exports) module.exports = MadT3TUMembros;
-  else global.MadT3TUMembros = MadT3TUMembros;
+/*RA:e58808080ef62a1a01899758e41cd37b:3d68ad761573db33c047b51a53dbceb0*/
+(function (a) {
+"use strict";
+function b(C, D) { return a[C] || (typeof require === "function" ? require("./" + D) : null); }
+var c = b("MadT3TU", "madt3tu.js"), d = b("MadT3L", "madt3l.js"), e = d._util, f = e.D, g = e.rd, h = e.linspace, i = e.ext, j = e.norm, k = e.mescla, l = e.subdiv, m = e.hyp, n = e.br;
+var o = 1e-6;
+var p = i({}, d.PADRAO); delete p.a; delete p.b; delete p.c; delete p.bb; p.nome = "Telhado de 4 águas em L/T/U";
+function q(C) {
+var D = k(p, C || {}), E = D.beiral, F, G, H;
+if (E && typeof E === "object") { var I = [E.frente, E.fundo, E.esq, E.dir].filter(function (N) { return N != null; }); if (!I.length) E = 0.8; else { if (I.some(function (N) { return Math.abs(N - I[0]) > 1e-9; })) throw new Error("madt3tu: o espigão e o rincão a 45° exigem o MESMO beiral em todos os lados (informado: " + I.join("; ") + ")"); E = I[0]; } }
+D.assento = Math.max(0.30, Number(D.assento) || 0); D.beiral = Number(E); F = D.a = Number(C.a); G = D.b = Number(C.b);
+if (C.anel) {
+var J = D.c = Number(C.c), K = D.wV = Number(C.wV); D.anel = true;
+if (!(G >= 3) || !(K >= 3)) throw new Error("madt3tu: faixa do anel de " + n(Math.min(G, K)) + " m: mínimo de 3 m em cada lado");
+if (K > G + 1e-9) throw new Error("madt3tu: as faixas N e S (ao longo de X) são as LARGAS: faixa L/O de " + n(K) + " m > " + n(G) + " m; gire a planta");
+if (G - K > 1e-6 && G - K < 0.5) throw new Error("madt3tu: faixas de " + n(G) + " e " + n(K) + " m (diferença entre 0 e 0,5 m): use larguras IGUAIS ou afaste-as de pelo menos 0,5 m");
+var L = Number(E); if (!(F - 2 * K >= 2 * L + 0.5 - 1e-9 && J - 2 * G >= 2 * L + 0.5 - 1e-9)) throw new Error("madt3tu: pátio de " + n(F - 2 * K) + " × " + n(J - 2 * G) + " m pequeno: com beiral de " + n(L) + " m exige >= 2 x beiral + 0,5 = " + n(2 * L + 0.5) + " m em cada lado (os beirais do pátio se encontram)");
+C = i({}, C); C.legs = [{ x0: 0, w: K, c: J }, { x0: F - K, w: K, c: J }];
+}
+H = (C.legs || []).map(function (N) { return { x0: Number(N.x0), w: Number(N.w), c: Number(N.c) }; }).sort(function (N, O) { return N.x0 - O.x0; });
+if (!(D.beiral >= 0 && D.beiral <= 2.5)) throw new Error("madt3tu: beiral fora de 0 a 2,5 m");
+if (!(D.incl > 0.05)) throw new Error("madt3tu: inclinação mínima de 5 % (telha)");
+if (!H.length || H.length > 2) throw new Error("madt3tu: a planta precisa de 1 ou 2 pernas (L, T ou U)");
+if (!(G >= 3)) throw new Error("madt3tu: vão mínimo de 3 m na barra");
+if (F < G + 0.5 - 1e-9) throw new Error("madt3tu: comprimento da barra a = " + n(F) + " m curto: exige a >= b + 0,5 m");
+H.forEach(function (N, O) {
+N.flushL = N.x0 < 1e-6; N.flushR = Math.abs(N.x0 + N.w - F) < 1e-6; N.xl = N.x0; N.xr = N.x0 + N.w; N.xc = N.x0 + N.w / 2; N.zE = D.anel ? N.c - G - D.assento : N.c - N.w / 2; N.zm = G + D.assento; N.igual = Math.abs(G - N.w) < 1e-6; N.j = O; N.sf = O === 0 ? "b" : "c"; N.asa = O === 0 ? "B" : "C";
+if (!(N.w >= 3)) throw new Error("madt3tu: vão mínimo de 3 m em cada perna");
+if (N.w > G + 1e-9) throw new Error("madt3tu: a barra (ao longo de X) é a LARGA: perna de " + n(N.w) + " m > barra de " + n(G) + " m; gire a planta");
+if (G - N.w > 1e-6 && G - N.w < 0.5) throw new Error("madt3tu: b − w = " + n(G - N.w) + " m (entre 0 e 0,5 m): use larguras IGUAIS ou afaste-as de pelo menos 0,5 m");
+if (!D.anel && N.c < G + D.assento + N.w / 2 - 1e-9) throw new Error("madt3tu: comprimento da perna c = " + n(N.c) + " m curto: exige c >= b + assento + w/2 = " + n(G + D.assento + N.w / 2) + " m");
+if (D.anel && N.zE - N.zm > 1e-6 && N.zE - N.zm < 0.5) throw new Error("madt3tu: pátio de " + n(N.c - 2 * G) + " m de altura: as tesouras das faixas L/O ficariam a menos de 0,5 m (aumente o pátio)");
+if (!D.anel && N.c - N.w / 2 - N.zm > 1e-6 && N.c - N.w / 2 - N.zm < 0.5) throw new Error("madt3tu: comprimento da perna c = " + n(N.c) + " m curto: a tesoura da boca e a da ponta ficariam a menos de 0,5 m (exige c >= " + n(G + D.assento + N.w / 2 + 0.5) + " m ou c = " + n(G + D.assento + N.w / 2) + " m)");
+if (N.xl < -1e-9 || N.xr > F + 1e-9) throw new Error("madt3tu: perna fora da barra");
+if (O > 0 && N.xl < H[O - 1].xr + 1e-9) throw new Error("madt3tu: pernas sobrepostas");
+});
+if (H.length === 2 && !(H[0].flushL && H[1].flushR)) throw new Error("madt3tu: duas pernas só são calculadas como U (uma em cada ponta da barra)");
+if (H.length === 2 && !D.anel) { var M = H[1].xl - H[0].xr; if (M < 2 * D.beiral + 0.5 - 1e-9) throw new Error("madt3tu: fenda do U de " + n(M) + " m entre os braços é estreita: com beiral de " + n(D.beiral) + " m exige fenda >= 2 x beiral + 0,5 = " + n(2 * D.beiral + 0.5) + " m (os beirais dos dois braços se encontram)"); }
+if (D.tesoura.tipo !== "pratt" && D.tesoura.tipo !== "howe") throw new Error("madt3tu: tesoura.tipo deve ser \"pratt\" ou \"howe\"");
+D.legs = H; D._tu = true; D.planta = D.anel ? "P" : H.length === 2 ? "U" : (H[0].flushL || H[0].flushR ? "L" : "T"); return D;
+}
+function r(C) {
+var D = C.a, E = C.b, F = [], G = 0, H = C.legs;
+if (C.anel) return [[0, 0], [D, 0], [D, C.c], [0, C.c]];
+H.forEach(function (P) { if (P.x0 > G + o) F.push([G, P.x0, E]); F.push([P.x0, P.x0 + P.w, P.c]); G = P.x0 + P.w; });
+if (G < D - o) F.push([G, D, E]);
+var I = [[0, 0], [D, 0]], J;
+for (J = F.length - 1; J >= 0; J--) { I.push([F[J][1], F[J][2]]); I.push([F[J][0], F[J][2]]); }
+var K = []; I.forEach(function (P) { var Q = K.length; if (Q && Math.abs(K[Q - 1][0] - P[0]) < o && Math.abs(K[Q - 1][1] - P[1]) < o) return; K.push(P); });
+var L = true; while (L) { L = false; for (J = 0; J < K.length; J++) { var M = K[(J + K.length - 1) % K.length], N = K[J], O = K[(J + 1) % K.length]; if ((Math.abs(M[0] - N[0]) < o && Math.abs(N[0] - O[0]) < o) || (Math.abs(M[1] - N[1]) < o && Math.abs(N[1] - O[1]) < o)) { K.splice(J, 1); L = true; break; } } }
+return K;
+}
+function s(C) { return C && C.anel ? [[C.wV, C.b], [C.wV, C.c - C.b], [C.a - C.wV, C.c - C.b], [C.a - C.wV, C.b]] : null; }
+function t(C, D, E) {
+E = E == null ? 0.02 : E;
+function F(T) { var U = T.map(function (W) { return W[0]; }), V = T.map(function (W) { return W[1]; }); return [Math.min.apply(null, U), Math.max.apply(null, U), Math.min.apply(null, V), Math.max.apply(null, V)]; }
+function G(T) { if (T.length !== 4) return false; var U = F(T); return T.every(function (V) { return (Math.abs(V[0] - U[0]) < E || Math.abs(V[0] - U[1]) < E) && (Math.abs(V[1] - U[2]) < E || Math.abs(V[1] - U[3]) < E); }); }
+if (!G(C)) return { ok: false, motivo: "o contorno externo do anel não é um retângulo" };
+if (!G(D)) return { ok: false, motivo: "o furo (pátio) não é retangular com lados paralelos ao contorno" };
+var H = F(C), I = F(D), J = I[0] - H[0], K = H[1] - I[1], L = I[2] - H[2], M = H[3] - I[3];
+if (!(J > 0 && K > 0 && L > 0 && M > 0)) return { ok: false, motivo: "o furo não está inteiro dentro do contorno externo" };
+if (Math.abs(J - K) > 0.5 || Math.abs(L - M) > 0.5) return { ok: false, motivo: "faixas do anel diferentes entre lados opostos (leste/oeste " + n(K) + " e " + n(J) + " m; norte/sul " + n(L) + " e " + n(M) + " m): o motor aceita lados opostos IGUAIS (diferença de até 0,5 m é tomada pela média)" };
+var N = (J + K) / 2, O = (L + M) / 2, P = H[1] - H[0], Q = H[3] - H[2], R = [];
+if (Math.abs(J - K) > 0.02 + 1e-9) R.push("faixas leste/oeste do anel diferentes (" + n(J) + " e " + n(K) + " m): adotada a média de " + n(N) + " m nas duas");
+if (Math.abs(L - M) > 0.02 + 1e-9) R.push("faixas norte/sul do anel diferentes (" + n(L) + " e " + n(M) + " m): adotada a média de " + n(O) + " m nas duas");
+var S = R.length ? R.join("; ") : null;
+if (N > O + 1e-6) { return { ok: true, a: Q, b: N, c: P, wV: O, quadro: { O: [H[0], H[2]], u: [0, 1], v: [1, 0] }, girado: true, avisoFaixas: S }; }
+return { ok: true, a: P, b: O, c: Q, wV: N, quadro: { O: [H[0], H[2]], u: [1, 0], v: [0, 1] }, girado: false, avisoFaixas: S };
+}
+function u(C) {
+var D = (C || []).map(function (W) { return [Number(W[0]), Number(W[1])]; }), E = D.length, F, G = "o contorno não é uma barra com 1 ou 2 pernas (L, T ou U)";
+if (E < 6) return { ok: false, motivo: "contorno com menos de 6 vértices" };
+for (F = 0; F < 8; F++) {
+var H = F % 4, I = F >= 4, J = [[1, 0], [0, 1], [-1, 0], [0, -1]][H], K = [[0, 1], [-1, 0], [0, -1], [1, 0]][H];
+if (I) K = [-K[0], -K[1]];
+var L = D.map(function (W) { return [W[0] * J[0] + W[1] * J[1], W[0] * K[0] + W[1] * K[1]]; });
+var M = Math.min.apply(null, L.map(function (W) { return W[0]; })), N = Math.min.apply(null, L.map(function (W) { return W[1]; })); L = L.map(function (W) { return [W[0] - M, W[1] - N]; });
+var O = L.map(function (W) { return W[0]; }).sort(function (W, X) { return W - X; }).filter(function (W, X, Y) { return !X || W - Y[X - 1] > o; }), P = [], Q = true;
+O.forEach(function (W, X) {
+if (X + 1 >= O.length) return; var Y = (W + O[X + 1]) / 2, Z = [];
+L.forEach(function (_, $) { var aa = L[($ + 1) % L.length]; if (Math.abs(_[1] - aa[1]) < o && Math.min(_[0], aa[0]) < Y && Math.max(_[0], aa[0]) > Y) Z.push(_[1]); });
+Z.sort(function (_, $) { return _ - $; }); if (Z.length !== 2 || Math.abs(Z[0]) > o) Q = false; else P.push([W, O[X + 1], Z[1]]);
+});
+if (!Q || !P.length) continue;
+var R = O[O.length - 1], S = Math.min.apply(null, P.map(function (W) { return W[2]; })), T = [];
+P.forEach(function (W) { if (W[2] > S + o) { var X = T[T.length - 1]; if (X && Math.abs(X.x0 + X.w - W[0]) < o && Math.abs(X.c - W[2]) < o) X.w += W[1] - W[0]; else T.push({ x0: W[0], w: W[1] - W[0], c: W[2] }); } });
+if (!T.length || T.length > 2) continue;
+var U = r({ a: R, b: S, legs: T }); if (U.length !== L.length) continue;
+var V = U.every(function (W) { return L.some(function (X) { return Math.abs(X[0] - W[0]) < 1e-4 && Math.abs(X[1] - W[1]) < 1e-4; }); }); if (!V) continue;
+if (T.some(function (W) { return W.w > S + 1e-6; })) { G = "a barra (ao longo de X) precisa ser a LARGA (perna mais larga que a barra)"; continue; }
+if (T.length === 2 && !(T[0].x0 < o && Math.abs(T[1].x0 + T[1].w - R) < o)) { G = "duas pernas só como U (uma em cada ponta da barra)"; continue; }
+return { ok: true, a: R, b: S, legs: T, quadro: { O: [J[0] * M + K[0] * N, J[1] * M + K[1] * N], u: J, v: K } };
+}
+return { ok: false, motivo: G };
+}
+function v(C, D, E) { return C[0] * D + C[1] * E + C[2]; }
+function w(C, D) { var E = [], F = C.length, G; for (G = 0; G < F; G++) { var H = C[G], I = C[(G + 1) % F], J = v(D, H[0], H[1]), K = v(D, I[0], I[1]), L = J <= 1e-12, M = K <= 1e-12; if (L) E.push(H); if (L !== M) { var N = J / (J - K); E.push([H[0] + (I[0] - H[0]) * N, H[1] + (I[1] - H[1]) * N]); } } return E; }
+function x(C) { var D = 0, E; for (E = 0; E < C.length; E++) { var F = C[E], G = C[(E + 1) % C.length]; D += F[0] * G[1] - G[0] * F[1]; } return Math.abs(D / 2); }
+function y(C, D, E, F) {
+var G = 0; C.pecas.forEach(function (H) { var I = w(H, [D[0], D[1], D[2] - F]); if (I.length >= 3) I = w(I, [-D[0], -D[1], -D[2] + E]); if (I.length >= 3) G += x(I); }); return G;
+}
+function z(C, D, E) {
+var F = D[0] === 0, G = [];
+C.pecas.forEach(function (I) {
+var J = [], K = I.length, L;
+for (L = 0; L < K; L++) {
+var M = I[L], N = I[(L + 1) % K], O = v(D, M[0], M[1]) - E, P = v(D, N[0], N[1]) - E;
+if (Math.abs(O) < 1e-7) J.push(M);
+if ((O < -1e-7 && P > 1e-7) || (O > 1e-7 && P < -1e-7)) { var Q = O / (O - P); J.push([M[0] + (N[0] - M[0]) * Q, M[1] + (N[1] - M[1]) * Q]); }
+}
+if (J.length < 2) return;
+var R = F ? 0 : 1; J.sort(function (U, V) { return U[R] - V[R]; });
+var S = J[0], T = J[J.length - 1]; if (T[R] - S[R] > 1e-6) G.push({ a: S, b: T, ix: R });
+});
+G.sort(function (I, J) { return I.a[I.ix] - J.a[J.ix]; });
+var H = [];
+G.forEach(function (I) { var J = H[H.length - 1]; if (J && I.a[I.ix] <= J.b[J.ix] + 1e-6) { if (I.b[I.ix] > J.b[J.ix]) J.b = I.b; } else H.push({ a: I.a, b: I.b, ix: I.ix }); });
+return H;
+}
+function A(C) {
+var D = C && C._tu ? C : q(C), E = D.a, F = D.b, G = D.legs, H = D.peDireito + D.baseZ, I = D.incl, J = Math.sqrt(1 + I * I), K = D.beiral, L = D.cobertura, M = K * J, N = D.tesoura.tipo === "howe", O = [], P, Q;
+var R = r(D), S = c.geometria(R, { incl: I, beiral: K, peDireito: D.peDireito, baseZ: D.baseZ, furo: s(D) }), T = D.anel ? D.c : 0, U = !!D.anel, V = function (ob, pb, qb) { return [ob, pb, qb]; };
+if (D.avisoFaixas) S.avisos.push("Anel (pátio): " + D.avisoFaixas);
+var W = Math.max(2, Math.ceil((F / 2) * J / L.sTercaMax - 1e-9)), X = (F / 2) / W, Y = X * J, Z = function (ob) { return H + I * ob; };
+var _ = [0]; for (Q = 1; Q <= W; Q++) _.push(Q * X);
+G.forEach(function (ob) {
+var pb = Math.ceil(ob.w / 2 / X - 1e-9) - 1; if (pb > 1 && ob.w / 2 - pb * X < 0.3 * X) pb--; if (pb < 0) pb = 0; ob.kB = pb;
+ob.dl = [0]; for (Q = 1; Q <= pb; Q++) ob.dl.push(Q * X); ob.dl.push(ob.w / 2); ob.nHB = ob.dl.length - 1;
+ob.zs = ob.zE - ob.zm < 1e-6 ? [ob.zE] : h(ob.zm, ob.zE, Math.max(1, Math.ceil((ob.zE - ob.zm) / D.tesoura.sTes - 1e-9)) + 1);
+ob.hB = Z(ob.w / 2); ob.V = V(ob.xc, F - ob.w / 2, ob.hB);
+});
+var $ = [[F / 2, E - F / 2]];
+G.forEach(function (ob) {
+if (ob.flushL) $[0][0] = Math.max($[0][0], ob.xr + D.assento);
+else if (ob.flushR) $[$.length - 1][1] = Math.min($[$.length - 1][1], ob.xl - D.assento);
+});
+G.forEach(function (ob) {
+if (ob.flushL || ob.flushR) return; var pb = ob.xl - D.assento, qb = ob.xr + D.assento, rb = [];
+$.forEach(function (sb) { if (qb <= sb[0] || pb >= sb[1]) { rb.push(sb); return; } if (sb[0] < pb - 1e-9) rb.push([sb[0], pb]); if (sb[1] > qb + 1e-9) rb.push([qb, sb[1]]); }); $ = rb;
+});
+$ = $.filter(function (ob) { return ob[1] >= ob[0] - 1e-9; });
+if (!$.length) throw new Error("madt3tu: a barra não tem posição para tesoura (pernas muito largas/próximas das pontas): aumente a barra");
+var aa = $.map(function (ob) { return ob[1] - ob[0] < 1e-6 ? [ob[1]] : h(ob[0], ob[1], Math.max(1, Math.ceil((ob[1] - ob[0]) / D.tesoura.sTes - 1e-9)) + 1); });
+var ba = []; aa.forEach(function (ob) { ba = ba.concat(ob); });
+var ca = G.some(function (ob) { return ob.flushL; }), da = G.some(function (ob) { return ob.flushR; });
+var ea = Z(F / 2), fa = V(F / 2, F / 2, ea), ga = V(E - F / 2, F / 2, ea);
+var ha = function (ob, pb) { return ob < 0 ? H + I * ob : (ob > pb ? H + I * (pb - ob) : H + I * Math.min(ob, pb - ob)); };
+function ia(ob) { ob.p0 = ob.p0.map(function (pb) { return g(pb, 4); }); ob.p1 = ob.p1.map(function (pb) { return g(pb, 4); }); if (ob.nos) ob.nos = ob.nos.map(function (pb) { return pb.map(function (qb) { return g(qb, 4); }); }); O.push(ob); return ob; }
+var ja = [];
+var ka = S.contorno.length + (S.furo ? S.furo.length : 0), la = [];
+for (Q = 0; Q < ka; Q++) {
+var ma = Q < S.contorno.length ? S.contorno : S.furo, na = Q < S.contorno.length ? Q : Q - S.contorno.length;
+var oa = ma[na], pa = ma[(na + 1) % ma.length], qa = Math.abs(oa[1] - pa[1]) < o, ra = qa ? 0 : 0, sa;
+var ta = pa[0] - oa[0], ua = pa[1] - oa[1], va = ua, wa = -ta;
+sa = qa ? (wa > 0 ? "direita" : "esquerda") : (va > 0 ? "fundo" : "frente");
+var xa = qa ? Math.min(oa[0], pa[0]) : Math.min(oa[1], pa[1]), ya = qa ? Math.max(oa[0], pa[0]) : Math.max(oa[1], pa[1]), za = [xa, ya], Aa = oa[1], Ba = oa[0];
+if (qa) {
+if (Math.abs(Aa) < o || Math.abs(Aa - F) < o || (U && (Math.abs(Aa - (T - F)) < o || Math.abs(Aa - T) < o))) ba.forEach(function (ob) { za.push(ob); });
+if (!U) G.forEach(function (ob) { if (Math.abs(Aa - ob.c) < o) za.push(ob.xc); });
+} else {
+if (Math.abs(Ba) < o || Math.abs(Ba - E) < o) { za.push(F / 2); if (U) za.push(T - F / 2); }
+G.forEach(function (ob) { if (Math.abs(Ba - ob.xl) < o || Math.abs(Ba - ob.xr) < o) ob.zs.forEach(function (pb) { za.push(pb); }); });
+}
+var Ca = [], Da;
+za = za.filter(function (ob) { return ob >= xa - 1e-9 && ob <= ya + 1e-9; }).sort(function (ob, pb) { return ob - pb; }).filter(function (ob, pb, qb) { return !pb || ob - qb[pb - 1] > 1e-6; });
+Da = l(za, D.vMaxPilar);
+la.push({ id: "E" + (Q + 1), p0: qa ? [xa, Aa] : [Ba, xa], p1: qa ? [ya, Aa] : [Ba, ya], t: qa ? "x" : "z", face: sa, S: Da, k: Q });
+}
+var Ea = {}, Fa = [];
+la.forEach(function (ob) {
+ob.S.forEach(function (pb, qb) {
+var rb = ob.t === "x" ? [pb, ob.p0[1]] : [ob.p0[0], pb], sb = Math.round(rb[0] * 1e4) + "," + Math.round(rb[1] * 1e4), tb = ((qb > 0 ? pb - ob.S[qb - 1] : 0) + (qb < ob.S.length - 1 ? ob.S[qb + 1] - pb : 0)) / 2;
+if (!Ea[sb]) { Ea[sb] = { pt: rb, partes: [], vertice: (qb === 0 || qb === ob.S.length - 1), emX: false }; Fa.push(sb); }
+Ea[sb].partes.push([ob.face, pb, tb]); if (ob.t === "x" || qb === 0 || qb === ob.S.length - 1) Ea[sb].emX = true;
+});
+});
+var Ga = 0, Ha = 0;
+Fa.forEach(function (ob) { var pb = Ea[ob], qb = pb.emX ? "P" : "PO"; ia({ id: qb + (qb === "P" ? ++Ga : ++Ha), g: qb, p0: V(pb.pt[0], pb.pt[1], D.baseZ), p1: V(pb.pt[0], pb.pt[1], H), partes: pb.partes, pinJ: true }); });
+function Ia(ob, pb, qb, rb, sb, tb, ub, vb, wb, xb, yb) {
+var zb = tb.length - 1, Ab = sb / 2, Bb = [];
+for (P = 1; P < zb; P++) Bb.push(vb(tb[P], H)); Bb.push(vb(Ab, H)); for (P = zb - 1; P >= 1; P--) Bb.push(vb(sb - tb[P], H));
+ia({ id: "BI" + pb + rb, g: "BI", tes: rb, asa: ob, plano: ub, p0: vb(0, H), p1: vb(sb, H), nos: Bb, pinI: true, pinJ: true });
+[[yb[0], -1, wb], [yb[1], 1, xb]].forEach(function (Cb) {
+var Db = Cb[0], Eb = Cb[1], Fb = Cb[2], Gb = function (Jb) { return Eb < 0 ? tb[Jb] : sb - tb[Jb]; }, Hb = Fb ? (Eb < 0 ? -M / J : sb + M / J) : (Eb < 0 ? 0 : sb), Ib = (Fb && M > 0) ? [vb(Eb < 0 ? 0 : sb, H)] : [];
+for (P = 1; P < zb; P++) Ib.push(vb(Gb(P), Z(tb[P])));
+ia({ id: "BS" + Db + pb + rb, g: "BS", tes: rb, asa: ob, plano: ub, agua: Db, p0: vb(Hb, Fb ? ha(Hb, sb) : H), p1: vb(Ab, ha(Ab, sb)), nos: Ib });
+for (P = 1; P <= zb; P++) {
+if (P < zb || Eb < 0) ia({ id: "PD" + Db + P + "_" + pb + rb, g: "PD", tes: rb, asa: ob, plano: ub, p0: vb(Gb(P), H), p1: vb(Gb(P), Z(tb[P])), pinI: true, pinJ: true });
+if (P >= 2) ia({ id: "DG" + Db + P + "_" + pb + rb, g: "DG", tes: rb, asa: ob, plano: ub, agua: Db, p0: N ? vb(Gb(P - 1), Z(tb[P - 1])) : vb(Gb(P - 1), H), p1: N ? vb(Gb(P), H) : vb(Gb(P), Z(tb[P])), pinI: true, pinJ: true });
+}
+});
+}
+var Ja = function (ob) { return G.every(function (pb) { return ob >= pb.xr + K - 1e-9 || ob <= pb.xl - K + 1e-9; }); };
+ba.forEach(function (ob, pb) { Ia("A", "", ob, pb, F, _, "z", function (qb, rb) { return V(ob, qb, rb); }, true, Ja(ob), ["F", "B"]); ja.push({ o: "x", t: ob, lat: [-K - 1e-9, F + K + 1e-9] }); });
+if (U) ba.forEach(function (ob, pb) { Ia("A", "d", ob, pb, F, _, "z", function (qb, rb) { return V(ob, T - qb, rb); }, true, Ja(ob), ["B", "F"]); ja.push({ o: "x", t: ob, lat: [T - F - K - 1e-9, T + K + 1e-9] }); });
+G.forEach(function (ob) {
+ob.zs.forEach(function (pb, qb) { var rb = pb >= F + K - 1e-9 && (!U || pb <= T - F - K + 1e-9); Ia(ob.asa, ob.sf, pb, qb, ob.w, ob.dl, "x", function (sb, tb) { return V(ob.xl + sb, pb, tb); }, ob.flushL || rb, ob.flushR || rb, ["W" + (ob.j ? "2" : ""), "I" + (ob.j ? "2" : "")]); ja.push({ o: "z", t: pb, lat: [ob.xl - K - 1e-9, ob.xr + K + 1e-9] }); });
+});
+function Ka(ob, pb, qb, rb, sb) {
+var tb = rb.length - 1, ub = rb[tb], vb = K > 0 ? [qb(0, H)] : [];
+for (P = 1; P < tb; P++) vb.push(qb(rb[P], Z(rb[P])));
+ia({ id: "MS" + ob, g: "MS", plano: sb, agua: pb, pinJ: true, p0: qb(-K, Z(-K)), p1: qb(ub, Z(ub)), nos: vb });
+var wb = []; for (P = 1; P < tb; P++) wb.push(qb(rb[P], H));
+ia({ id: "MI" + ob, g: "MI", plano: sb, agua: pb, p0: qb(0, H), p1: qb(ub, H), nos: wb, pinI: true, pinJ: true });
+for (P = 1; P < tb; P++) ia({ id: "MP" + ob + P, g: "MP", plano: sb, agua: pb, p0: qb(rb[P], H), p1: qb(rb[P], Z(rb[P])), pinI: true, pinJ: true });
+for (P = 2; P <= tb; P++) ia({ id: "MG" + ob + P, g: "MG", plano: sb, agua: pb, p0: N ? qb(rb[P - 1], Z(rb[P - 1])) : qb(rb[P - 1], H), p1: N ? qb(rb[P], H) : qb(rb[P], Z(rb[P])), pinI: true, pinJ: true });
+}
+if (!U && !da) { Ka("E", "E", function (ob, pb) { return V(E - ob, F / 2, pb); }, _, "x"); ja.push({ o: "z", t: F / 2, lat: [E - F / 2 - 1e-9, E + K + 1e-9] }); }
+if (!U && !ca) { Ka("W", "W", function (ob, pb) { return V(ob, F / 2, pb); }, _, "x"); ja.push({ o: "z", t: F / 2, lat: [-K - 1e-9, F / 2 + 1e-9] }); }
+if (!U) G.forEach(function (ob) { Ka("N" + (ob.j ? "2" : ""), "N", function (pb, qb) { return V(ob.xc, ob.c - pb, qb); }, ob.dl, "z"); ja.push({ o: "x", t: ob.xc, lat: [ob.c - ob.w / 2 - 1e-9, ob.c + K + 1e-9] }); });
+[false, true].forEach(function (ob) { if (ob && !U) return; G.forEach(function (pb) {
+if (!pb.flushL && !pb.flushR) return;
+var qb = ob ? T - F / 2 : F / 2, rb = pb.flushL, sb = rb ? 1 : -1, tb = function (Db) { return rb ? Db : E - Db; }, ub = rb ? (ob ? V(F / 2, qb, ea) : fa) : (ob ? V(E - F / 2, qb, ea) : ga), vb = (rb ? "W" : "E") + (ob ? "s" : ""), wb = rb ? aa[0] : aa[aa.length - 1], xb = rb ? wb[0] : wb[wb.length - 1];
+var yb = K > 0 ? [V(tb(0), qb, H)] : [], zb = []; for (Q = 1; Q < W; Q++) zb.push(Q * X);
+var Ab = zb.concat([pb.w / 2]).filter(function (Db, Eb, Fb) { return Fb.indexOf(Db) === Eb; }).sort(function (Db, Eb) { return Db - Eb; }); Ab.forEach(function (Db) { if (Db > 1e-6 && Db < F / 2 - 1e-6) yb.push(V(tb(Db), qb, Z(Db))); });
+ia({ id: "CB" + vb, g: "CB", agua: vb.charAt(0), pinJ: true, p0: V(tb(-K), qb, Z(-K)), p1: ub, nos: yb, pe: V(tb(0), qb, H) });
+var Bb = [], Cb = []; for (P = 1; P < 2 * pb.nHB; P++) if (P !== pb.nHB) Cb.push(P <= pb.nHB ? pb.dl[P] : pb.w - pb.dl[2 * pb.nHB - P]);
+Cb.forEach(function (Db) { var Eb = pb.xl + Db; if (rb ? Eb < xb - 1e-6 : Eb > xb + 1e-6) Bb.push(V(Eb, qb, H)); });
+ia({ id: "MI" + vb, g: "MI", plano: "x", agua: vb.charAt(0), p0: V(rb ? 0 : E, qb, H), p1: V(xb, qb, H), nos: Bb, pinI: true, pinJ: true });
+ja.push({ o: "z", t: qb, lat: rb ? [-K - 1e-9, F / 2 + 1e-9] : [E - F / 2 - 1e-9, E + K + 1e-9] });
+}); });
+var La = S.furo ? S.contorno.concat(S.furo) : S.contorno;
+function Ma(ob) { var pb = null, qb = 1e9; La.forEach(function (rb) { var sb = Math.sqrt(Math.pow(rb[0] - ob[0], 2) + Math.pow(rb[1] - ob[1], 2)); if (sb < qb) { qb = sb; pb = rb; } }); return [pb, qb]; }
+function Na(ob, pb, qb) {
+var rb = ob.p0.slice(), sb = ob.p1.slice(); if (sb[2] < rb[2] - 1e-6) { var tb = rb; rb = sb; sb = tb; }
+var ub = Math.abs(rb[2] - (H - I * K)) < 1e-6, vb = Ma(rb), wb = null, xb = null, yb = 1, zb = 1;
+if (ub && vb[1] < K * Math.SQRT2 + 1e-4) { wb = vb[0].slice(); xb = K > 0 ? V(wb[0], wb[1], H) : null; }
+if (wb) { var Ab = qb === "RC" ? rb[0] - wb[0] : wb[0] - rb[0], Bb = qb === "RC" ? rb[1] - wb[1] : wb[1] - rb[1]; yb = Ab >= 0 ? 1 : -1; zb = Bb >= 0 ? 1 : -1; if (K === 0) { yb = sb[0] >= rb[0] ? (qb === "RC" ? -1 : 1) : (qb === "RC" ? 1 : -1); zb = sb[1] >= rb[1] ? (qb === "RC" ? -1 : 1) : (qb === "RC" ? 1 : -1); } }
+else { yb = sb[0] >= rb[0] ? 1 : -1; zb = sb[1] >= rb[1] ? 1 : -1; }
+var Cb = xb ? [xb] : [];
+var Db = { id: pb, g: qb, p0: rb, p1: sb, nos: Cb, canto: wb, sx: yb, sz: zb, pinJ: true, tip: xb };
+if (qb === "E" && !wb) Db.interior = true; if (qb === "RC") Db.concavo = true; return ia(Db);
+}
+S.espigoes.forEach(function (ob, pb) { Na(ob, "E" + (pb + 1), "E"); });
+S.rincoes.forEach(function (ob, pb) { Na(ob, "RC" + (pb + 1), "RC"); });
+var Oa = S.aguas, Pa = function (ob) { return ob[0] > 0 ? "W" : ob[0] < 0 ? "E" : ob[1] > 0 ? "F" : "B"; };
+var Qa = S.cumeeiras.map(function (ob) { return { a: [ob.p0[0], ob.p0[1]], b: [ob.p1[0], ob.p1[1]], planos: ob.planos }; });
+Oa.forEach(function (ob) {
+var pb = S.planos[ob.plano].f; ob.f = pb; ob.sl = Pa(pb); ob.topo = 0;
+ob.pecas.forEach(function (qb) { qb.forEach(function (rb) { var sb = v(pb, rb[0], rb[1]); if (sb > ob.topo) ob.topo = sb; }); }); ob.topo -= K;
+ob.ridges = [];
+Qa.forEach(function (qb) {
+if (qb.planos.indexOf(ob.plano) < 0) return; var rb = false;
+ob.pecas.forEach(function (tb) { var ub = tb.length, vb; for (vb = 0; vb < ub; vb++) { var wb = Math.sqrt(Math.pow(tb[(vb + 1) % ub][0] - tb[vb][0], 2) + Math.pow(tb[(vb + 1) % ub][1] - tb[vb][1], 2)); if (wb > 1e-6 && Ra(tb[vb], tb[(vb + 1) % ub], qb.a, qb.b) > 1e-6) rb = true; } });
+if (rb) { var sb = g(v(pb, (qb.a[0] + qb.b[0]) / 2, (qb.a[1] + qb.b[1]) / 2) - K, 5); if (ob.ridges.indexOf(sb) < 0) ob.ridges.push(sb); }
+});
+});
+function Ra(ob, pb, qb, rb) { var sb = pb[0] - ob[0], tb = pb[1] - ob[1], ub = Math.sqrt(sb * sb + tb * tb); if (ub < o) return 0; var vb = sb / ub, wb = tb / ub; function xb(Ab) { return Math.abs((Ab[0] - ob[0]) * wb - (Ab[1] - ob[1]) * vb); } if (xb(qb) > 1e-6 || xb(rb) > 1e-6) return 0; var yb = (qb[0] - ob[0]) * vb + (qb[1] - ob[1]) * wb, zb = (rb[0] - ob[0]) * vb + (rb[1] - ob[1]) * wb; return Math.max(0, Math.min(ub, Math.max(yb, zb)) - Math.max(0, Math.min(yb, zb))); }
+var Sa = [], Ta = 0, Ua = 0;
+Qa.forEach(function (ob) { Sa.push({ a: ob.a, b: ob.b, planos: ob.planos, faces: [] }); });
+Oa.forEach(function (ob) {
+var pb = ob.f, qb = ob.ridges.some(function (yb) { return Math.abs(yb - ob.topo) < 1e-6; });
+var rb = (K > 0 ? [{ d: -K, nome: "tip" }] : []).concat([{ d: 0, nome: "fr" }]);
+for (Q = 1; ; Q++) {
+var sb = Q * X; if (sb >= ob.topo - 1e-6) break;
+var tb = true; ob.ridges.concat([ob.topo]).forEach(function (yb) { if (Math.abs(yb - sb) < 1e-6) tb = false; if (yb - sb > 1e-9 && yb - sb < 0.3 * X - 1e-9 && Q > 1) tb = false; });
+if (tb) rb.push({ d: sb, nome: "t" });
+}
+ob.ridges.forEach(function (yb) { if (yb < ob.topo - 1e-6) rb.push({ d: yb, nome: "cm" }); });
+rb.sort(function (yb, zb) { return yb.d - zb.d; });
+var ub = rb[rb.length - 1].d, vb = qb ? ub + (ob.topo - ub) / 2 : ob.topo;
+if (Math.abs(ub - ob.topo) < 1e-9) vb = ob.topo;
+rb.forEach(function (yb, zb) {
+var Ab = zb === 0 ? yb.d : (rb[zb - 1].d + yb.d) / 2, Bb = zb === rb.length - 1 ? vb : (yb.d + rb[zb + 1].d) / 2, Cb = y(ob, pb, Ab + K, Bb + K), Db = Cb * J, Eb = y(ob, pb, K, Bb + K) * J;
+var Fb = z(ob, pb, yb.d + K), Gb = yb.nome === "fr" ? H : Z(yb.d); if (yb.nome === "fr") ob.frSegs = Fb;
+if (yb.nome === "cm") { Fb.forEach(function (Kb) { Sa.push({ a: Kb.a, b: Kb.b, planos: [ob.plano], faces: [], interno: true, w: ob, ar: Db, nivel: yb.d }); }); return; }
+var Hb = 0; Fb.forEach(function (Kb) { Hb += Math.sqrt(Math.pow(Kb.b[0] - Kb.a[0], 2) + Math.pow(Kb.b[1] - Kb.a[1], 2)); }); if (!(Hb > 0)) return;
+var Ib = Db / Hb, Jb = yb.nome === "tip" ? 0 : (yb.nome === "fr" ? Eb / Hb : Ib);
+Fb.forEach(function (Kb, Lb) {
+var Mb = V(Kb.a[0], Kb.a[1], Gb), Nb = V(Kb.b[0], Kb.b[1], Gb), Ob;
+if (yb.nome === "fr") Ob = ia({ id: "FR" + (++Ta), g: "FR", pinI: true, pinJ: true, p0: Mb, p1: Nb, nos: [] });
+else {
+var Pb = [], Qb = pb[0] !== 0, Rb = Qb ? Mb[1] : Mb[0], Sb = Qb ? Nb[1] : Nb[0];
+ja.forEach(function (Tb) { if ((Tb.o === "z") !== Qb) return; var Ub = Qb ? Mb[0] : Mb[1]; if (Ub < Tb.lat[0] || Ub > Tb.lat[1]) return; if (Tb.t > Math.min(Rb, Sb) + 1e-6 && Tb.t < Math.max(Rb, Sb) - 1e-6) Pb.push(Qb ? V(Mb[0], Tb.t, Gb) : V(Tb.t, Mb[1], Gb)); });
+Ob = ia({ id: "T" + ob.id + "_" + (yb.nome === "tip" ? 0 : Math.round(yb.d / X)) + (Fb.length > 1 ? "_" + (Lb + 1) : ""), g: "T", agua: ob.sl, aguaId: ob.id, p0: Mb, p1: Nb, nos: Pb, artic: true, ends: true });
+}
+Ob.faces = [{ sl: ob.sl, ws: Ib, wsIn: Jb }]; Ob.ws = Ib; Ob.wp = Ib / J; Ob.d = yb.d; Ob.linha = yb.d;
+});
+});
+if (qb) { var wb = rb[rb.length - 1].d, xb = wb + (ob.topo - wb) / 2; ob.faixaCumeeira = { ar: y(ob, pb, xb + K, ob.topo + K) * J, lo: xb, hi: ob.topo }; }
+ob.dsL = rb;
+});
+function Va(ob, pb) { var qb = Math.max(Math.min(ob.a[0], ob.b[0]), pb[0]), rb = Math.min(Math.max(ob.a[0], ob.b[0]), pb[1]), sb = Math.max(Math.min(ob.a[1], ob.b[1]), pb[2]), tb = Math.min(Math.max(ob.a[1], ob.b[1]), pb[3]); return Math.max(0, rb - qb) + Math.max(0, tb - sb) > 1e-6 && (rb - qb >= -1e-9) && (tb - sb >= -1e-9) ? Math.max(0, rb - qb) + Math.max(0, tb - sb) : 0; }
+var Wa = [{ asa: "A", r: [0, E, 0, F] }].concat(G.map(function (ob) { return { asa: ob.asa, r: [ob.xl, ob.xr, F, ob.c] }; })).concat(U ? [{ asa: "D", r: [0, E, T - F, T] }] : []);
+Oa.forEach(function (ob) {
+ob.asas = []; Wa.forEach(function (pb) { if ((ob.frSegs || []).some(function (qb) { return Va(qb, pb.r) > 1e-6; })) ob.asas.push(pb.asa); }); if (!ob.asas.length) ob.asas = ["A"];
+ob.cabeceira = (ob.sl === "W" || ob.sl === "E") && ob.asas.indexOf("A") >= 0 && (ob.frSegs || []).some(function (pb) { return Math.abs(pb.a[0] - pb.b[0]) < 1e-6 && (Math.abs(pb.a[0]) < 1e-6 || Math.abs(pb.a[0] - E) < 1e-6); });
+});
+var Xa = [];
+Sa.forEach(function (ob) {
+var pb = Math.abs(ob.b[0] - ob.a[0]) > Math.abs(ob.b[1] - ob.a[1]) ? 0 : 1, qb = 1 - pb, rb = Math.min(ob.a[pb], ob.b[pb]), sb = Math.max(ob.a[pb], ob.b[pb]), tb = ob.a[qb], ub = null;
+Xa.forEach(function (vb) { if (vb.ix === pb && Math.abs(vb.cst - tb) < 1e-4 && rb <= vb.s1 + 1e-6 && sb >= vb.s0 - 1e-6) ub = vb; });
+if (ub) { ub.s0 = Math.min(ub.s0, rb); ub.s1 = Math.max(ub.s1, sb); ub.planos = ub.planos.concat(ob.planos); ub.itens.push(ob); }
+else Xa.push({ ix: pb, cst: tb, s0: rb, s1: sb, planos: ob.planos.slice(), itens: [ob] });
+});
+Xa.sort(function (ob, pb) { return ob.ix - pb.ix || ob.cst - pb.cst || ob.s0 - pb.s0; });
+Xa.forEach(function (ob) {
+var pb = function (yb) { return ob.ix === 0 ? [yb, ob.cst] : [ob.cst, yb]; }, qb = pb(ob.s0), rb = pb(ob.s1), sb = ob.s1 - ob.s0, tb = g(v(S.planos[ob.planos[0]].f, qb[0], qb[1]) - K, 5), ub = Z(tb), vb = [], wb = 0;
+Oa.forEach(function (yb) {
+var zb = yb.ridges.some(function (Fb) { return Math.abs(Fb - tb) < 1e-4; }) && ob.planos.indexOf(yb.plano) >= 0 && yb.pecas.some(function (Fb) { var Gb = Fb.length, Hb; for (Hb = 0; Hb < Gb; Hb++) if (Ra(Fb[Hb], Fb[(Hb + 1) % Gb], qb, rb) > 1e-6) return true; return false; });
+if (!zb) return; var Ab;
+if (Math.abs(yb.topo - tb) < 1e-6 && yb.faixaCumeeira) Ab = yb.faixaCumeeira.ar;
+else { var Bb = yb.dsL.filter(function (Fb) { return Math.abs(Fb.d - tb) < 1e-6 && Fb.nome === "cm"; })[0], Cb = yb.dsL.indexOf(Bb), Db = (yb.dsL[Cb - 1].d + tb) / 2, Eb = Cb === yb.dsL.length - 1 ? yb.topo : (tb + yb.dsL[Cb + 1].d) / 2; Ab = y(yb, yb.f, Db + K, Eb + K) * J; }
+vb.push({ sl: yb.sl, ws: Ab / sb, wsIn: Ab / sb, aguaId: yb.id }); wb += Ab / sb;
+});
+var xb = []; ja.forEach(function (yb) { if ((yb.o === "x") !== (ob.ix === 0)) return; if (yb.t >= ob.s0 - 1e-6 && yb.t <= ob.s1 + 1e-6 && ob.cst >= yb.lat[0] - 1e-6 && ob.cst <= yb.lat[1] + 1e-6) xb.push(ob.ix === 0 ? V(yb.t, ob.cst, ub) : V(ob.cst, yb.t, ub)); });
+ia({ id: "CM" + (++Ua), g: "CM", agua: "R", p0: V(qb[0], qb[1], ub), p1: V(rb[0], rb[1], ub), nos: xb, faces: vb, artic: true, ends: true, ws: wb, wp: wb / J, d: tb, linha: tb });
+});
+var Ya = {}; O.forEach(function (ob) { if (ob.g === "CM") Ya[ob.id] = ob; });
+var Za = ba[0], _a = ba[ba.length - 1];
+for (P = 1; P < 2 * W; P++) {
+var $a = P * X, ab = ca ? Za : 0, bb = da ? _a : E;
+if (P === W) { if (ba.length >= 2) ia({ id: "LB" + P, g: "LB", uni: true, asa: "A", p0: V(Za, $a, H), p1: V(_a, $a, H), nos: ba.slice(1, ba.length - 1).map(function (ob) { return V(ob, $a, H); }), linha: $a }); }
+else ia({ id: "LB" + P, g: "LB", uni: true, asa: "A", p0: V(ab, $a, H), p1: V(bb, $a, H), nos: ba.filter(function (ob) { return ob > ab + 1e-6 && ob < bb + 1e-6 || (bb === _a && ob === _a); }).map(function (ob) { return V(ob, $a, H); }), linha: $a });
+if (U) { var cb = T - $a; if (P === W) { if (ba.length >= 2) ia({ id: "LBd" + P, g: "LB", uni: true, asa: "A", p0: V(Za, cb, H), p1: V(_a, cb, H), nos: ba.slice(1, ba.length - 1).map(function (ob) { return V(ob, cb, H); }), linha: $a }); }
+else ia({ id: "LBd" + P, g: "LB", uni: true, asa: "A", p0: V(ab, cb, H), p1: V(bb, cb, H), nos: ba.filter(function (ob) { return ob > ab + 1e-6 && ob < bb + 1e-6 || (bb === _a && ob === _a); }).map(function (ob) { return V(ob, cb, H); }), linha: $a }); }
+}
+G.forEach(function (ob) {
+var pb = ob.flushL || ob.flushR, qb;
+for (P = 1; P < 2 * ob.nHB; P++) {
+qb = P <= ob.nHB ? ob.dl[P] : ob.w - ob.dl[2 * ob.nHB - P]; var rb = ob.xl + qb;
+if (P === ob.nHB) { if (ob.zs.length >= 2) ia({ id: "LB" + ob.sf + P, g: "LB", uni: true, asa: ob.asa, p0: V(rb, ob.zs[0], H), p1: V(rb, ob.zs[ob.zs.length - 1], H), nos: ob.zs.slice(1, ob.zs.length - 1).map(function (sb) { return V(rb, sb, H); }), linha: qb }); }
+else ia({ id: "LB" + ob.sf + P, g: "LB", uni: true, asa: ob.asa, p0: V(rb, pb ? 0 : ob.zs[0], H), p1: V(rb, ob.c, H), nos: ob.zs.map(function (sb) { return V(rb, sb, H); }).concat(pb ? [V(rb, F / 2, H)] : []).concat(U ? [V(rb, T - F / 2, H)] : []), linha: qb });
+}
+});
+var db = 0, eb = 0, fb = f().MT.T2;
+function gb(ob) { var pb = []; ob.forEach(function (qb) { for (Q = 0; Q < qb.length - 1; Q++) pb.push([qb[Q], qb[Q + 1]]); }); return pb; }
+function hb(ob) { return ob.length < 2 ? ob : fb.baiasContraventadas(ob).map(function (pb) { return ob[pb]; }); }
+var ib = []; aa.forEach(function (ob) { ib = ib.concat(hb(gb([ob]))); });
+var jb = {};
+G.forEach(function (ob) {
+if (ob.flushL || ob.flushR) return;
+aa.forEach(function (pb) { if (pb.length < 2) return; var qb = pb[pb.length - 1] <= ob.xl + 1e-6 ? "esq" : (pb[0] >= ob.xr - 1e-6 ? "dir" : null); if (!qb) return; jb[(qb === "esq" ? pb[pb.length - 2] : pb[0]) + "|" + (qb === "esq" ? pb[pb.length - 1] : pb[1])] = 1; });
+});
+ib.forEach(function (ob) {
+[["F", 0, 1], ["B", F, -1]].forEach(function (qb) {
+var rb = [qb[1]], sb; for (sb = 1; sb <= W; sb++) rb.push(qb[1] + qb[2] * _[sb]);
+rb.slice(0, rb.length - 1).forEach(function (tb, ub) { var vb = rb[ub + 1]; if (ub === 0 && (jb[ob[0] + "|" + ob[1]] || jb[ob[1] + "|" + ob[0]])) return; [[ob[0], ob[1]], [ob[1], ob[0]]].forEach(function (wb) { ia({ id: "DX" + (++db), g: "DX", agua: qb[0], asa: "A", p0: V(wb[0], tb, ha(tb, F)), p1: V(wb[1], vb, ha(vb, F)), tracao: true, mad: true }); }); });
+});
+for (Q = 1; Q < 2 * W; Q++) { var pb = Q * X; [[ob[0], ob[1]], [ob[1], ob[0]]].forEach(function (qb) { ia({ id: "DV" + (++eb), g: "DV", asa: "A", p0: V(qb[0], pb, H), p1: V(qb[1], pb, ha(pb, F)), tracao: true, mad: true }); }); }
+});
+if (U) ib.forEach(function (ob) {
+[["B", T, -1], ["F", T - F, 1]].forEach(function (qb) {
+var rb = [qb[1]], sb; for (sb = 1; sb <= W; sb++) rb.push(qb[1] + qb[2] * _[sb]);
+rb.slice(0, rb.length - 1).forEach(function (tb, ub) { var vb = rb[ub + 1]; [[ob[0], ob[1]], [ob[1], ob[0]]].forEach(function (wb) { ia({ id: "DX" + (++db), g: "DX", agua: qb[0], asa: "A", p0: V(wb[0], tb, ha(T - tb, F)), p1: V(wb[1], vb, ha(T - vb, F)), tracao: true, mad: true }); }); });
+});
+for (Q = 1; Q < 2 * W; Q++) { var pb = T - Q * X; [[ob[0], ob[1]], [ob[1], ob[0]]].forEach(function (qb) { ia({ id: "DV" + (++eb), g: "DV", asa: "A", p0: V(qb[0], pb, H), p1: V(qb[1], pb, ha(Q * X, F)), tracao: true, mad: true }); }); }
+});
+G.forEach(function (ob) {
+if (ob.flushL || ob.flushR) return;
+aa.forEach(function (pb) {
+if (pb.length < 2) return; var qb = pb[pb.length - 1] <= ob.xl + 1e-6 ? "esq" : (pb[0] >= ob.xr - 1e-6 ? "dir" : null); if (!qb) return;
+var rb = qb === "esq" ? pb[pb.length - 1] : pb[0], sb = qb === "esq" ? pb[pb.length - 2] : pb[1], tb = [0], ub; for (ub = 1; ub < 2 * W; ub++) tb.push(ub * X); tb.push(F);
+tb.slice(0, tb.length - 1).forEach(function (vb, wb) { var xb = tb[wb + 1]; [[rb, sb], [sb, rb]].forEach(function (yb) { ia({ id: "DX" + (++db), g: "DX", asa: "A", boca: true, p0: V(yb[0], vb, H), p1: V(yb[1], xb, H), tracao: true, mad: true }); }); });
+});
+});
+G.forEach(function (ob) {
+hb(gb([ob.zs])).forEach(function (pb) {
+var qb = Math.abs(pb[1] - pb[0]), rb = function (zb, Ab) { return Math.atan2(Math.sqrt(Math.pow(Ab - zb, 2) + Math.pow(ha(Ab, ob.w) - ha(zb, ob.w), 2)), qb) * 180 / Math.PI; },
+sb = [0], tb = [ob.w], ub; for (ub = 1; ub <= ob.nHB; ub++) { sb.push(ob.dl[ub]); tb.push(ob.w - ob.dl[ub]); }
+var vb = rb(sb[ob.nHB - 1], sb[ob.nHB]) < 10;
+[["W" + (ob.j ? "2" : ""), sb], ["I" + (ob.j ? "2" : ""), tb]].forEach(function (zb) {
+var Ab = zb[1];
+Ab.slice(0, Ab.length - 1).forEach(function (Bb, Cb) { var Db = Ab[Cb + 1]; if (vb && Cb === Ab.length - 2) return; [[pb[0], pb[1]], [pb[1], pb[0]]].forEach(function (Eb) { ia({ id: "DX" + (++db), g: "DX", agua: zb[0], asa: ob.asa, p0: V(ob.xl + Bb, Eb[0], ha(Bb, ob.w)), p1: V(ob.xl + Db, Eb[1], ha(Db, ob.w)), tracao: true, mad: true }); }); });
+});
+if (vb) { var wb = sb[ob.nHB - 1], xb = tb[ob.nHB - 1]; [[pb[0], pb[1]], [pb[1], pb[0]]].forEach(function (zb) { ia({ id: "DX" + (++db), g: "DX", agua: "W" + (ob.j ? "2" : ""), asa: ob.asa, p0: V(ob.xl + wb, zb[0], ha(wb, ob.w)), p1: V(ob.xl + xb, zb[1], ha(xb, ob.w)), tracao: true, mad: true }); }); }
+for (Q = 1; Q < 2 * ob.nHB; Q++) { var yb = Q <= ob.nHB ? ob.dl[Q] : ob.w - ob.dl[2 * ob.nHB - Q]; [[pb[0], pb[1]], [pb[1], pb[0]]].forEach(function (zb) { ia({ id: "DV" + (++eb), g: "DV", asa: ob.asa, p0: V(ob.xl + yb, zb[0], H), p1: V(ob.xl + yb, zb[1], ha(yb, ob.w)), tracao: true, mad: true }); }); }
+});
+});
+var kb = [];
+if (!D.vedacaoRigida) {
+var lb = 0;
+la.forEach(function (ob) {
+var pb = d.paineisDP(ob.S); if (pb.curto) kb.push(ob.id);
+pb.forEach(function (qb) { [[qb[0], qb[1]], [qb[1], qb[0]]].forEach(function (rb) { lb++; var sb = ob.t === "x" ? V(rb[0], ob.p0[1], D.baseZ) : V(ob.p0[0], rb[0], D.baseZ), tb = ob.t === "x" ? V(rb[1], ob.p0[1], H) : V(ob.p0[0], rb[1], H); ia({ id: "DP" + lb, g: "DP", p0: sb, p1: tb, tracao: true, mad: true }); }); });
+});
+}
+var mb = []; O.forEach(function (ob) { if (ob.tracao) return; mb.push(ob.p0); mb.push(ob.p1); (ob.nos || []).forEach(function (pb) { mb.push(pb); }); });
+O.forEach(function (ob) {
+if (!/^(FR|E|RC|CM|CB|MI|MS|T|LB)$/.test(ob.g)) return;
+var pb = [ob.p1[0] - ob.p0[0], ob.p1[1] - ob.p0[1], ob.p1[2] - ob.p0[2]], qb = pb[0] * pb[0] + pb[1] * pb[1] + pb[2] * pb[2], rb = {};
+(ob.nos || []).concat([ob.p0, ob.p1]).forEach(function (sb) { rb[sb.map(function (tb) { return Math.round(tb * 1e3); }).join(",")] = 1; });
+mb.forEach(function (sb) {
+var tb = ((sb[0] - ob.p0[0]) * pb[0] + (sb[1] - ob.p0[1]) * pb[1] + (sb[2] - ob.p0[2]) * pb[2]) / qb; if (tb < 1e-6 || tb > 1 - 1e-6) return;
+var ub = [ob.p0[0] + pb[0] * tb, ob.p0[1] + pb[1] * tb, ob.p0[2] + pb[2] * tb]; if (j(ub, sb) > 2e-3) return; var vb = sb.map(function (wb) { return Math.round(wb * 1e3); }).join(","); if (rb[vb]) return; rb[vb] = 1; (ob.nos = ob.nos || []).push(sb.slice());
+});
+});
+var nb = { tipologia: "T3TU", planta: D.planta, tesouraTipo: N ? "howe" : "pratt", xs: ba, grupos: aa, nH: W, dz: X, lp: Y, sc: J, Hp: H, a: E, b: F, incl: I, beiral: K, hA: ea, La: E - F, pir: false,
+pernas: G.map(function (ob) { return { j: ob.j, asa: ob.asa, xl: ob.xl, xr: ob.xr, xc: ob.xc, w: ob.w, c: ob.c, zs: ob.zs, dl: ob.dl, nHB: ob.nHB, kB: ob.kB, hB: ob.hB, V: ob.V, zE: ob.zE, flushL: ob.flushL, flushR: ob.flushR, igual: ob.igual }; }),
+dlA: _, yT: function (ob) { return ha(ob, F); }, yTs: ha, cmax: Math.max.apply(null, G.map(function (ob) { return ob.c; })), zsTotal: G.reduce(function (ob, pb) { return ob + pb.zs.length; }, 0),
+reflexos: (function () { var ob = [], pb = S.contorno.length, qb; for (qb = 0; qb < pb; qb++) { var rb = S.contorno[(qb + pb - 1) % pb], sb = S.contorno[qb], tb = S.contorno[(qb + 1) % pb]; if ((sb[0] - rb[0]) * (tb[1] - sb[1]) - (sb[1] - rb[1]) * (tb[0] - sb[0]) < 0) ob.push([sb[0], sb[1]]); } if (S.furo) S.furo.forEach(function (ub) { ob.push([ub[0], ub[1]]); }); return ob; })(),
+anel: U ? { c: T, wV: D.wV, b: F, furo: S.furo } : null,
+assento: D.assento, dpCurto: kb, edges: la.map(function (ob) { return { id: ob.id, p0: ob.p0, p1: ob.p1, S: ob.S, t: ob.t }; }),
+areaTotal: S.areaInc, areaEsperada: S.areaIncEsperada, areaPlantaL: S.areaPlanta, aguas: Oa.map(function (ob) { return { id: ob.id, plano: ob.plano, sl: ob.sl, topo: ob.topo, ridges: ob.ridges, areaProj: ob.areaProj, areaInc: ob.areaInc, asas: ob.asas, compartilhada: ob.asas.length > 1, cabeceira: ob.cabeceira }; }), avisos: S.avisos };
+return { p: D, membros: O, info: nb, roof: S };
+}
+var B = { parametros: q, canonizar: u, canonizarAnel: t, furoDe: s, contornoDe: r, geometriaMembros: A, PADRAO: p };
+if (typeof module !== "undefined" && module.exports) module.exports = B;
+else a.MadT3TUMembros = B;
 })(typeof window !== "undefined" ? window : this);

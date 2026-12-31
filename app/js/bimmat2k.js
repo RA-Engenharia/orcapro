@@ -1,743 +1,572 @@
-/* =====================================================================
- * bimmat2k.js — MATERIAIS 2K DO RENDER AO VIVO (módulo ES, frente G da onda 2, 20/10/2026)
- *
- * Os 45 materiais da biblioteca em 2K (img/texturas2k/, manifesto data/texturas2k.json) com relevo,
- * sem pesar:
- *   1. SÓ OS MATERIAIS DA CENA: lê o manifesto e baixa o 2K apenas do que a cena usa, dos de maior área para os
- *      menores, até o TETO DE MEMÓRIA da qualidade (planejar). O resto fica no 1K de sempre.
- *   2. O 1K É A RESERVA: o material nasce com os nós ligados às texturas 1K (as mesmas do motor) e, quando o 2K
- *      chega, só o `value` dos nós troca — o shader NÃO recompila (o padrão do LuzObraNos). Um material por vez,
- *      com pausa: o upload + mipmaps de 3 texturas 2K custa uns 20 ms, espalhado não vira soluço.
- *   3. RELEVO: normal 2K; rugosidade por mapa; OCLUSÃO de ambiente do mapa AO (nó `aoNode`: abate a luz indireta e o
- *      reflexo nas frestas, normalizada pela média do próprio mapa para o brilho médio da parede não cair);
- *      PARALAXE (parallax occlusion mapping em TSL: 8 a 12 passos, some com a distância) só nos materiais de relevo
- *      forte (tijolo, pedra, telha, brita…). O `parallaxUV` do three r186 é um passo só (deslocamento simples) e
- *      deforma no ângulo rasante; aqui é a busca linear + interpolação.
- *   4. ANTI-REPETIÇÃO nas superfícies grandes: variação de luminosidade/croma em escala de metros (ruído 3D no
- *      mundo, por categoria — madeira e porcelanato quase nada) e, nas superfícies aleatórias (reboco, concreto,
- *      asfalto, areia), mistura de duas amostras deslocadas (Quilez, "texture repetition").
- *   5. ANISOTROPIA no máximo nas texturas de piso.
- *
- * MAPAS: cor (sRGB) · normal · ORM empacotado numa textura só — R = AO, G = rugosidade, B = altura (rugosidade e
- * AO são os canais que o three já lê; a altura vai no B, que ninguém usa). Uma textura em vez de três: o limite
- * de 16 texturas amostradas por estágio do WebGPU não aguenta mais bindings (sondas 6 + atlas + sombras + ambiente).
- *
- * [frente T, 21/10/2026] TEXTURAS CERTAS EM TUDO:
- *   6. NADA PULADO POR MEMÓRIA: o orçamento é dividido por DEGRAUS (2k = cor 2048 + normal 2048 · med = cor 2048 + normal
- *      1024 · peq = só normal 1024 + ORM 1024, a cor fica na reserva). Começa todo mundo em 2k e rebaixa de baixo para
- *      cima (menor área primeiro) até caber: a maior área ganha 2K, a pequena ganha 1K e longe a mipmap resolve.
- *      Antes o orçamento cortava os últimos da fila (cascalho, mármore, São Tomé, cimento queimado ficavam sem AO/relevo).
- *   7. TINTA QUE FUNCIONA NO ESCURO: o `tinta` do bimtextura limita o fator a 0,2..5; laca grafite sobre madeira clara
- *      saía marrom. Quando a tinta bate no teto (ou o matiz muda demais) o grafo usa SÓ A LUMINÂNCIA da foto como
- *      detalhe e a cor do material como cor (modo "luma"); madeira nesse modo vira laca (veio a 25 %).
- *   8. REJUNTE ANALÍTICO (porcelanato, cerâmica, azulejo): peça, junta e chanfro calculados no shader, em metros —
- *      nítido a qualquer distância, sem textura de 1024 px por material (eram ~17 MB cada) e cada peça sorteia um
- *      pedaço da foto de porcelanato.
- *   9. VEIO NA DIREÇÃO CERTA: a projeção planar põe u na horizontal; a foto de MDF/PVC amadeirado tem veio em u, então
- *      nas faces VERTICAIS (porta, lateral de armário) u e v trocam (e o X/Y do normal junto).
- *  10. METAL ESCOVADO com reflexo anisotrópico simples (`anisotropy` do MeshPhysicalNodeMaterial), na direção das escovadas.
- *
- * ⚠ Sem import no topo: o three e o TSL entram por `configurar`/construtor (o teste em node carrega só a parte pura).
- * ⚠ Dentro de If/Loop do WGSL não pode haver derivada implícita: o TBN (dFdx) e os gradientes das UVs são calculados
- *   ANTES do If e toda amostra lá dentro usa `.grad()`. Ver `_grafo`.
- * ===================================================================== */
-
-/* ---------------------------------------------------------------------
- * PARTE PURA (testada em node: tools/test-bimmat2k.js)
- * --------------------------------------------------------------------- */
-
-/* TETO DE MEMÓRIA DE TEXTURA NA PLACA, em MB (cor + normal + ORM, com mipmaps, RGBA8). Leve = nenhum 2K
-   (notebook/celular: o 1K de sempre). O número é DECLARADO aqui e MEDIDO no roteiro (foto-render-vivo --memoria). */
+/*RA:7c598ae19909c2b5d02eb4c71bea49fc:09a3b9fd9d939d42cdda8a78ecdf4925*/
 export const TETO_MB = { leve: 0, alta: 320, ultra: 640 };
-/* passos da paralaxe por qualidade (0 = desligada) */
 export const PASSOS_POM = { leve: 0, alta: 8, ultra: 12 };
-/* a paralaxe vale inteira até d0 e some em d1 (metros do olho): relevo de centímetros não se vê além disso */
 export const POM_DIST = { d0: 3.5, d1: 9 };
-/* abaixo disto a superfície é detalhe de canto: fica no 1K */
 export const AREA_MIN_M2 = 0.25;
-
-/* categoria → variação anti-repetição: lum = amplitude de luminosidade (±), esc = escala do ruído (m), croma = desvio
-   de matiz (±), mist = mistura de 2 amostras (só superfície sem "desenho": reboco, concreto liso, asfalto…),
-   ao = quanto do AO entra (0..1), aniso = anisotropia máxima (piso) */
-const CAT = {
-  parede:    { lum: 0.060, esc: 2.6, croma: 0.020, mist: 1, ao: 0.7 },
-  alvenaria: { lum: 0.090, esc: 1.8, croma: 0.030, mist: 0, ao: 1.0 },
-  pedra:     { lum: 0.080, esc: 2.0, croma: 0.025, mist: 0, ao: 1.0 },
-  madeira:   { lum: 0.035, esc: 1.4, croma: 0.012, mist: 0, ao: 0.8 },
-  cobertura: { lum: 0.070, esc: 2.2, croma: 0.025, mist: 0, ao: 1.0 },
-  piso:      { lum: 0.020, esc: 3.0, croma: 0.008, mist: 0, ao: 0.7, aniso: 1 },
-  concreto:  { lum: 0.070, esc: 3.0, croma: 0.015, mist: 1, ao: 0.8 },
-  externo:   { lum: 0.090, esc: 3.5, croma: 0.030, mist: 0, ao: 0.9, aniso: 1 },
-  metal:     { lum: 0.015, esc: 2.0, croma: 0.000, mist: 0, ao: 0.6 },
-  tecido:    { lum: 0.030, esc: 1.5, croma: 0.010, mist: 0, ao: 0.6 },     /* [frente T] estofado, couro */
-  plastico:  { lum: 0.015, esc: 2.0, croma: 0.000, mist: 0, ao: 0.5 },     /* [frente T] PVC, laminado branco, borracha, louça */
-  casca:     { lum: 0.060, esc: 1.2, croma: 0.030, mist: 0, ao: 1.0 }      /* [frente T] tronco */
+const a = {
+parede: { lum: 0.060, esc: 2.6, croma: 0.020, mist: 1, ao: 0.7 },
+alvenaria: { lum: 0.090, esc: 1.8, croma: 0.030, mist: 0, ao: 1.0 },
+pedra: { lum: 0.080, esc: 2.0, croma: 0.025, mist: 0, ao: 1.0 },
+madeira: { lum: 0.035, esc: 1.4, croma: 0.012, mist: 0, ao: 0.8 },
+cobertura: { lum: 0.070, esc: 2.2, croma: 0.025, mist: 0, ao: 1.0 },
+piso: { lum: 0.020, esc: 3.0, croma: 0.008, mist: 0, ao: 0.7, aniso: 1 },
+concreto: { lum: 0.070, esc: 3.0, croma: 0.015, mist: 1, ao: 0.8 },
+externo: { lum: 0.090, esc: 3.5, croma: 0.030, mist: 0, ao: 0.9, aniso: 1 },
+metal: { lum: 0.015, esc: 2.0, croma: 0.000, mist: 0, ao: 0.6 },
+tecido: { lum: 0.030, esc: 1.5, croma: 0.010, mist: 0, ao: 0.6 },
+plastico: { lum: 0.015, esc: 2.0, croma: 0.000, mist: 0, ao: 0.5 },
+casca: { lum: 0.060, esc: 1.2, croma: 0.030, mist: 0, ao: 1.0 }
 };
-/* [frente T] o REJUNTE analítico: id do material do render → foto de porcelanato que dá o "rosto" de cada peça
-   (null = esmalte liso: só variação de tom). `forca` = quanto da luminância da foto entra (0..1). */
 export const REJ_FACE = {
-  porcelanato_polido: { slug: 'porcelanato_acetinado_claro', forca: 0.45 },
-  porcelanato_acetinado: { slug: 'porcelanato_acetinado_claro', forca: 0.55 },
-  ceramica_piso: null,
-  azulejo: null
+porcelanato_polido: { slug: 'porcelanato_acetinado_claro', forca: 0.45 },
+porcelanato_acetinado: { slug: 'porcelanato_acetinado_claro', forca: 0.55 },
+ceramica_piso: null,
+azulejo: null
 };
-/* slug → [categoria, profundidade da paralaxe em metros (0 = sem), ajustes] */
-const SLUGS = {
-  reboco_rustico_offwhite: ['parede'], pintura_lisa: ['parede'],
-  tijolo_macico_colonial_palha: ['alvenaria', 0.010], tijolinho_laranja: ['alvenaria', 0.009],
-  bloco_ceramico_furado: ['alvenaria', 0.008], bloco_concreto: ['alvenaria', 0.007],
-  pedra_moledo_clara: ['pedra', 0.018], pedra_rachao: ['pedra', 0.030],
-  pedra_sao_tome: ['pedra', 0, { aniso: 1 }], granito_cinza: ['pedra', 0, { aniso: 1 }], marmore_branco: ['pedra', 0, { aniso: 1 }],
-  madeira_tabua_vertical_avela: ['madeira'], madeira_angelim_pedra: ['madeira'], pvc_amadeirado_caramelo: ['madeira', 0, { veio: 1 }],
-  forro_madeira_lambri: ['madeira'], madeira_escura_imbuia: ['madeira'], madeira_clara_freijo: ['madeira', 0, { veio: 1 }],
-  madeira_deck: ['madeira', 0, { aniso: 1 }], piso_laminado_claro: ['madeira', 0, { aniso: 1 }], taco_espinha: ['madeira', 0, { aniso: 1 }],
-  telha_shingle_marrom: ['cobertura', 0.012], telha_ceramica: ['cobertura', 0.030], telha_colonial: ['cobertura', 0.035],
-  telha_fibrocimento: ['cobertura'], telha_metalica: ['cobertura'],
-  porcelanato_acetinado_claro: ['piso'], porcelanato_antiderrapante_externo: ['piso'], azulejo_porcelanato_bwc: ['piso'],
-  porcelanato_branco_60: ['piso'], porcelanato_grafite: ['piso'], pastilha_vidro: ['piso'], ladrilho_hidraulico: ['piso'],
-  concreto_natural_greige: ['concreto'], concreto_aparente_formas: ['concreto', 0, { mist: 0 }], concreto_liso_claro: ['concreto', 0, { mist: 0 }],
-  cimento_queimado: ['concreto', 0, { aniso: 1 }],
-  piso_tijolo_macico: ['externo', 0.009], piso_permeavel: ['externo', 0.010], cascalho: ['externo', 0.025],
-  grama: ['externo'], terra: ['externo', 0, { mist: 0 }], areia: ['externo', 0, { mist: 1 }], asfalto: ['externo', 0, { mist: 1 }],
-  /* [INF pavimentação] o CBUQ da via (img/texturas2k/asfalto_cbuq): agregado miúdo sem desenho — mesmo perfil do asfalto, sem paralaxe */
-  asfalto_cbuq: ['externo', 0, { mist: 1 }],
-  metal_preto_fosco: ['metal'], aluminio_escovado: ['metal', 0, { aniEsp: 0.6 }],
-  /* [frente T] a leva de 21/10/2026 (tools/gerar-texturas-t.py) */
-  tecido_estofado: ['tecido'], couro_claro: ['tecido'], aco_pintado_liso: ['metal'], aco_galvanizado: ['metal', 0, { aniEsp: 0.3 }], inox_escovado: ['metal', 0, { aniEsp: 0.6 }],
-  plastico_liso_branco: ['plastico'], borracha_preta: ['plastico'], louca_porcelana: ['plastico'], casca_arvore: ['casca', 0.020]
+const b = {
+reboco_rustico_offwhite: ['parede'], pintura_lisa: ['parede'],
+tijolo_macico_colonial_palha: ['alvenaria', 0.010], tijolinho_laranja: ['alvenaria', 0.009],
+bloco_ceramico_furado: ['alvenaria', 0.008], bloco_concreto: ['alvenaria', 0.007],
+pedra_moledo_clara: ['pedra', 0.018], pedra_rachao: ['pedra', 0.030],
+pedra_sao_tome: ['pedra', 0, { aniso: 1 }], granito_cinza: ['pedra', 0, { aniso: 1 }], marmore_branco: ['pedra', 0, { aniso: 1 }],
+madeira_tabua_vertical_avela: ['madeira'], madeira_angelim_pedra: ['madeira'], pvc_amadeirado_caramelo: ['madeira', 0, { veio: 1 }],
+forro_madeira_lambri: ['madeira'], madeira_escura_imbuia: ['madeira'], madeira_clara_freijo: ['madeira', 0, { veio: 1 }],
+madeira_deck: ['madeira', 0, { aniso: 1 }], piso_laminado_claro: ['madeira', 0, { aniso: 1 }], taco_espinha: ['madeira', 0, { aniso: 1 }],
+telha_shingle_marrom: ['cobertura', 0.012], telha_ceramica: ['cobertura', 0.030], telha_colonial: ['cobertura', 0.035],
+telha_fibrocimento: ['cobertura'], telha_metalica: ['cobertura'],
+porcelanato_acetinado_claro: ['piso'], porcelanato_antiderrapante_externo: ['piso'], azulejo_porcelanato_bwc: ['piso'],
+porcelanato_branco_60: ['piso'], porcelanato_grafite: ['piso'], pastilha_vidro: ['piso'], ladrilho_hidraulico: ['piso'],
+concreto_natural_greige: ['concreto'], concreto_aparente_formas: ['concreto', 0, { mist: 0 }], concreto_liso_claro: ['concreto', 0, { mist: 0 }],
+cimento_queimado: ['concreto', 0, { aniso: 1 }],
+piso_tijolo_macico: ['externo', 0.009], piso_permeavel: ['externo', 0.010], cascalho: ['externo', 0.025],
+grama: ['externo'], terra: ['externo', 0, { mist: 0 }], areia: ['externo', 0, { mist: 1 }], asfalto: ['externo', 0, { mist: 1 }],
+asfalto_cbuq: ['externo', 0, { mist: 1 }],
+metal_preto_fosco: ['metal'], aluminio_escovado: ['metal', 0, { aniEsp: 0.6 }],
+tecido_estofado: ['tecido'], couro_claro: ['tecido'], aco_pintado_liso: ['metal'], aco_galvanizado: ['metal', 0, { aniEsp: 0.3 }], inox_escovado: ['metal', 0, { aniEsp: 0.6 }],
+plastico_liso_branco: ['plastico'], borracha_preta: ['plastico'], louca_porcelana: ['plastico'], casca_arvore: ['casca', 0.020]
 };
-
-/* o perfil de um slug (categoria + ajustes); null = slug fora da biblioteca */
-export function perfilDe(slug) {
-  const e = SLUGS[slug]; if (!e) return null;
-  const c = CAT[e[0]];
-  return Object.assign({ slug, cat: e[0], prof: e[1] || 0 }, c, e[2] || {}, { aniso: (e[2] && e[2].aniso != null ? e[2].aniso : c.aniso) ? 1 : 0 });
+export function perfilDe(f) {
+const g = b[f]; if (!g) return null;
+const h = a[g[0]];
+return Object.assign({ slug:f, cat: g[0], prof: g[1] || 0 }, h, g[2] || {}, { aniso: (g[2] && g[2].aniso != null ? g[2].aniso : h.aniso) ? 1 : 0 });
 }
-export function slugsDoPerfil() { return Object.keys(SLUGS); }
-
-/* bytes de uma textura RGBA8 com a cadeia de mipmaps (≈ 4/3) */
-export function bytesTextura(w, h) { return Math.round(w * h * 4 * 4 / 3); }
-/* [frente T] OS DEGRAUS de resolução (o que SOBE à placa além da reserva 1K do pacote, que já está lá):
-     2k  = cor 2048 + normal 2048 + ORM 1024        med = cor 2048 + normal 1024 + ORM 1024
-     peq = normal 1024 + ORM 1024 (a cor fica na reserva de 1024 — repetir a mesma resolução seria desperdício; o ganho
-           do degrau é o AO, a altura/paralaxe, a rugosidade e o normal a 1024 em vez de 512)
-   soCor (só a foto de porcelanato do rejunte): cor 2048 e nada mais. */
+export function slugsDoPerfil() { return Object.keys(b); }
+export function bytesTextura(f, g) { return Math.round(f * g * 4 * 4 / 3); }
 export const DEGRAUS = ['2k', 'med', 'peq'];
-export function bytesDegrau(degrau, comNormal, soCor) {
-  const cor2k = bytesTextura(2048, 2048), n1k = bytesTextura(1024, 1024);
-  if (soCor) return degrau === 'peq' ? 0 : cor2k;
-  if (degrau === 'peq') return (comNormal ? n1k : 0) + n1k;
-  return cor2k + (comNormal ? (degrau === '2k' ? cor2k : n1k) : 0) + n1k;
+export function bytesDegrau(f, g, h) {
+const i = bytesTextura(2048, 2048), j = bytesTextura(1024, 1024);
+if (h) return f === 'peq' ? 0 : i;
+if (f === 'peq') return (g ? j : 0) + j;
+return i + (g ? (f === '2k' ? i : j) : 0) + j;
 }
-/* estimativa ANTES de baixar (o manifesto não traz as dimensões) */
-export function estimativaBytes(comNormal, degrau, soCor) { return bytesDegrau(degrau || '2k', comNormal, soCor); }
-
-/* área (m²) por índice de material, somando os triângulos dos grupos da cena (pos Float32 xyz, idx Uint32 opcional) */
-export function areasPorMaterial(grupos) {
-  const out = {};
-  (grupos || []).forEach((g) => {
-    if (!g || !g.pos || !g.pos.length) return;
-    const P = g.pos, I = g.idx, n = I ? I.length : P.length / 3;
-    let s = 0;
-    for (let t = 0; t + 2 < n; t += 3) {
-      const a = (I ? I[t] : t) * 3, b = (I ? I[t + 1] : t + 1) * 3, c = (I ? I[t + 2] : t + 2) * 3;
-      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
-      s += 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
-    }
-    out[g.mat] = (out[g.mat] || 0) + s;
-  });
-  return out;
+export function estimativaBytes(f, g, h) { return bytesDegrau(g || '2k', f, h); }
+export function areasPorMaterial(f) {
+const g = {};
+(f || []).forEach((h) => {
+if (!h || !h.pos || !h.pos.length) return;
+const i = h.pos, j = h.idx, k = j ? j.length : i.length / 3;
+let l = 0;
+for (let m = 0; m + 2 < k; m += 3) {
+const n = (j ? j[m] : m) * 3, o = (j ? j[m + 1] : m + 1) * 3, p = (j ? j[m + 2] : m + 2) * 3;
+const q = i[o] - i[n], r = i[o + 1] - i[n + 1], s = i[o + 2] - i[n + 2], t = i[p] - i[n], u = i[p + 1] - i[n + 1], v = i[p + 2] - i[n + 2];
+const w = r * v - s * u, x = s * t - q * v, y = q * u - r * t;
+l += 0.5 * Math.sqrt(w * w + x * x + y * y);
 }
-
-/* O PLANO (frente T): de quais slugs subir mapas maiores, em que degrau e em que ordem.
-   entradas = [{ slug, area, normal, soCor }] (uma por slug, área somada); o manifesto diz quem TEM 2K.
-   NADA É CORTADO PELO FIM DA FILA: todo slug começa no degrau mais barato (peq: normal e ORM a 1024, a cor fica na reserva)
-   e a memória que sobra compra UPGRADES, na ordem do melhor custo-benefício (valor ÷ MB):
-     peq → med (cor 2048): valor = log2(1 + área m²)          med → 2k (normal 2048): 0,3 × isso
-   (log, para o terreno de 75 mil m² não comer o orçamento de uma cozinha de 20 m²). Assim a maior área ganha 2K, a pequena fica
-   no 1K e longe a mipmap resolve. Só se nem o degrau barato de todos couber é que o de MENOR área fica na reserva 1K.
-   Detalhe de canto (< AREA_MIN_M2) fica na reserva. Devolve `degraus` { slug: 'peq'|'med'|'2k' } e `previstoMB`. */
-export function planejar(entradas, manifesto, qualidade) {
-  const teto = (TETO_MB[qualidade] != null ? TETO_MB[qualidade] : 0) * 1048576;
-  const slugs = (manifesto && manifesto.slugs) || {};
-  const lista = (entradas || []).filter((e) => e && e.slug && slugs[e.slug] && perfilDe(e.slug)).sort((a, b) => (b.area || 0) - (a.area || 0));
-  const pulados = [], cand = [];
-  lista.forEach((e) => {
-    if (teto <= 0) pulados.push({ slug: e.slug, motivo: 'qualidade sem 2K' });
-    else if ((e.area || 0) < AREA_MIN_M2) pulados.push({ slug: e.slug, motivo: 'área < ' + AREA_MIN_M2 + ' m²' });
-    else cand.push(e);
-  });
-  const c = (e, g) => bytesDegrau(g, !!e.normal, !!e.soCor);
-  const nivel = {};          /* 'peq' | 'med' | '2k' | 'fora' */
-  let previsto = 0;
-  cand.forEach((e) => { nivel[e.slug] = 'peq'; previsto += c(e, 'peq'); });
-  /* nem o degrau barato de todos cabe: sai o de menor área (cand está do maior para o menor) */
-  for (let i = cand.length - 1; i >= 0 && previsto > teto; i--) { previsto -= c(cand[i], 'peq'); nivel[cand[i].slug] = 'fora'; }
-  const opcoes = [];
-  cand.forEach((e) => {
-    if (nivel[e.slug] === 'fora') return;
-    const w = Math.log2(1 + (e.area || 0));
-    opcoes.push({ e, de: 'peq', para: 'med', d: c(e, 'med') - c(e, 'peq'), v: w });
-    opcoes.push({ e, de: 'med', para: '2k', d: c(e, '2k') - c(e, 'med'), v: w * 0.3 });
-  });
-  opcoes.forEach((o) => { o.r = o.d > 0 ? o.v / o.d : Infinity; });
-  opcoes.sort((a, b) => b.r - a.r || (b.e.area || 0) - (a.e.area || 0));
-  for (let k = 0; k < opcoes.length; k++) {
-    const o = opcoes[k];
-    if (nivel[o.e.slug] !== o.de) continue;               /* o 2k só depois do med (a ordem por razão pode trazer o 2k antes: volta no laço abaixo) */
-    if (previsto + o.d > teto) continue;
-    previsto += o.d; nivel[o.e.slug] = o.para;
-  }
-  /* uma segunda volta pega os 2k cujo med só foi comprado depois deles na ordem */
-  for (let k = 0; k < opcoes.length; k++) {
-    const o = opcoes[k];
-    if (nivel[o.e.slug] !== o.de || previsto + o.d > teto) continue;
-    previsto += o.d; nivel[o.e.slug] = o.para;
-  }
-  const carregar = [], degraus = {};
-  cand.forEach((e) => {
-    const g = nivel[e.slug];
-    if (g === 'fora') { pulados.push({ slug: e.slug, motivo: 'teto de memória (fica na reserva 1K)' }); return; }
-    if (e.soCor && g === 'peq') return;      /* só a foto do rejunte: sem cor nova não há o que subir */
-    carregar.push(e.slug); degraus[e.slug] = g;
-  });
-  return { carregar, degraus, pulados, previstoMB: Math.round(previsto / 1048576), tetoMB: Math.round(teto / 1048576) };
+g[h.mat] = (g[h.mat] || 0) + l;
+});
+return g;
 }
-
-/* [frente T] COMO TINGIR: o bimtextura.tinta leva a média da foto à cor do material, mas limita o fator a 0,2..5.
-   Laca grafite (cor 0,13) sobre madeira clara pedia fator 0,04 e saía marrom; branco sobre foto escura pedia > 5.
-   tx = { tinta, alvoSrgb, mediaSrgb }. Modo 'razao' = a tinta de sempre (por canal); modo 'luma' = a cor do material
-   multiplicada pela LUMINÂNCIA da foto normalizada (o detalhe da foto, a cor do projeto). 'luma' também quando o matiz muda
-   muito (razão entre o maior e o menor fator > 2,5: o ruído de croma da foto seria esticado). */
-const linS = (c) => { c = Math.min(1, Math.max(0, +c || 0)); return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-export function modoTinta(tx) {
-  const t = (tx && tx.tinta) || [1, 1, 1];
-  if (!tx || !tx.alvoSrgb || !tx.mediaSrgb) return { modo: 'razao' };
-  if (t[0] === 1 && t[1] === 1 && t[2] === 1) return { modo: 'razao' };          /* sem tinta (cinza genérico sobre foto natural, ou material que não tinge) */
-  const alvo = tx.alvoSrgb.map(linS), media = tx.mediaSrgb.map(linS);
-  const raw = [0, 1, 2].map((i) => alvo[i] / Math.max(media[i], 0.002));
-  const maior = Math.max(raw[0], raw[1], raw[2]), menor = Math.max(Math.min(raw[0], raw[1], raw[2]), 1e-4);
-  const bateuNoTeto = raw.some((v) => v < 0.2 || v > 5);
-  if (!bateuNoTeto && maior / menor <= 2.5) return { modo: 'razao' };
-  const lumM = Math.max(0.2126 * media[0] + 0.7152 * media[1] + 0.0722 * media[2], 0.002);
-  const lumA = 0.2126 * alvo[0] + 0.7152 * alvo[1] + 0.0722 * alvo[2];
-  const mx = Math.max(alvo[0], alvo[1], alvo[2]), mn = Math.min(alvo[0], alvo[1], alvo[2]);
-  const sat = mx > 1e-4 ? (mx - mn) / mx : 0;
-  return { modo: 'luma', k: alvo.map((v) => v / lumM), lumM, lumA, sat, raw, neutra: sat < 0.18 };
+export function planejar(f, g, h) {
+const i = (TETO_MB[h] != null ? TETO_MB[h] : 0) * 1048576;
+const j = (g && g.slugs) || {};
+const k = (f || []).filter((t) => t && t.slug && j[t.slug] && perfilDe(t.slug)).sort((t, u) => (u.area || 0) - (t.area || 0));
+const l = [], m = [];
+k.forEach((t) => {
+if (i <= 0) l.push({ slug: t.slug, motivo: 'qualidade sem 2K' });
+else if ((t.area || 0) < AREA_MIN_M2) l.push({ slug: t.slug, motivo: 'área < ' + AREA_MIN_M2 + ' m²' });
+else m.push(t);
+});
+const n = (t, u) => bytesDegrau(u, !!t.normal, !!t.soCor);
+const o = {};
+let p = 0;
+m.forEach((t) => { o[t.slug] = 'peq'; p += n(t, 'peq'); });
+for (let t = m.length - 1; t >= 0 && p > i; t--) { p -= n(m[t], 'peq'); o[m[t].slug] = 'fora'; }
+const q = [];
+m.forEach((t) => {
+if (o[t.slug] === 'fora') return;
+const u = Math.log2(1 + (t.area || 0));
+q.push({ e:t, de: 'peq', para: 'med', d: n(t, 'med') - n(t, 'peq'), v: u });
+q.push({ e:t, de: 'med', para: '2k', d: n(t, '2k') - n(t, 'med'), v: u * 0.3 });
+});
+q.forEach((t) => { t.r = t.d > 0 ? t.v / t.d : Infinity; });
+q.sort((t, u) => u.r - t.r || (u.e.area || 0) - (t.e.area || 0));
+for (let t = 0; t < q.length; t++) {
+const u = q[t];
+if (o[u.e.slug] !== u.de) continue;
+if (p + u.d > i) continue;
+p += u.d; o[u.e.slug] = u.para;
 }
-
-/* as URLs dos mapas de um slug (a pasta pode ser apelido de outra: porcelanato_branco_60 lê a do azulejo) */
-export function urlsDe(slug, manifesto, base) {
-  const m = manifesto && manifesto.slugs && manifesto.slugs[slug]; if (!m) return null;
-  const pasta = base + (m.pasta || slug) + '/', a = m.arquivos || {}, o = {};
-  ['cor', 'normal', 'rugosidade', 'ao', 'altura'].forEach((k) => { if (a[k]) o[k] = pasta + a[k]; });
-  return o.cor ? o : null;
+for (let t = 0; t < q.length; t++) {
+const u = q[t];
+if (o[u.e.slug] !== u.de || p + u.d > i) continue;
+p += u.d; o[u.e.slug] = u.para;
 }
-
-/* [entrega pesada, 25/10/2026] os arquivos que o _carregarSlug vai pedir de um slug, no degrau dele — a MESMA regra
-   (peq sem a cor; soCor só a cor; normal só com relevo). É o que a Cena baixa sob demanda (js/bimpesado.js). */
-export function arquivosDoSlug(u, comNormal, degrau, soCor) {
-  if (!u) return [];
-  const semCor = degrau === 'peq' && !soCor, o = [];
-  if (!semCor && u.cor) o.push(u.cor);
-  if (!soCor && comNormal && u.normal) o.push(u.normal);
-  if (!soCor) ['rugosidade', 'ao', 'altura'].forEach((k) => { if (u[k]) o.push(u[k]); });
-  return o;
+const r = [], s = {};
+m.forEach((t) => {
+const u = o[t.slug];
+if (u === 'fora') { l.push({ slug: t.slug, motivo: 'teto de memória (fica na reserva 1K)' }); return; }
+if (t.soCor && u === 'peq') return;
+r.push(t.slug); s[t.slug] = u;
+});
+return { carregar:r, degraus:s, pulados:l, previstoMB: Math.round(p / 1048576), tetoMB: Math.round(i / 1048576) };
 }
-/* o caminho das peças 2K como o repositório (e o data/render-pesado.json) as chama */
+const c = (f) => { f = Math.min(1, Math.max(0, +f || 0)); return f <= 0.04045 ? f / 12.92 : Math.pow((f + 0.055) / 1.055, 2.4); };
+export function modoTinta(f) {
+const g = (f && f.tinta) || [1, 1, 1];
+if (!f || !f.alvoSrgb || !f.mediaSrgb) return { modo: 'razao' };
+if (g[0] === 1 && g[1] === 1 && g[2] === 1) return { modo: 'razao' };
+const h = f.alvoSrgb.map(c), i = f.mediaSrgb.map(c);
+const j = [0, 1, 2].map((s) => h[s] / Math.max(i[s], 0.002));
+const k = Math.max(j[0], j[1], j[2]), l = Math.max(Math.min(j[0], j[1], j[2]), 1e-4);
+const m = j.some((s) => s < 0.2 || s > 5);
+if (!m && k / l <= 2.5) return { modo: 'razao' };
+const n = Math.max(0.2126 * i[0] + 0.7152 * i[1] + 0.0722 * i[2], 0.002);
+const o = 0.2126 * h[0] + 0.7152 * h[1] + 0.0722 * h[2];
+const p = Math.max(h[0], h[1], h[2]), q = Math.min(h[0], h[1], h[2]);
+const r = p > 1e-4 ? (p - q) / p : 0;
+return { modo: 'luma', k: h.map((s) => s / n), lumM:n, lumA:o, sat:r, raw:j, neutra: r < 0.18 };
+}
+export function urlsDe(f, g, h) {
+const i = g && g.slugs && g.slugs[f]; if (!i) return null;
+const j = h + (i.pasta || f) + '/', k = i.arquivos || {}, l = {};
+['cor', 'normal', 'rugosidade', 'ao', 'altura'].forEach((m) => { if (k[m]) l[m] = j + k[m]; });
+return l.cor ? l : null;
+}
+export function arquivosDoSlug(f, g, h, i) {
+if (!f) return [];
+const j = h === 'peq' && !i, k = [];
+if (!j && f.cor) k.push(f.cor);
+if (!i && g && f.normal) k.push(f.normal);
+if (!i) ['rugosidade', 'ao', 'altura'].forEach((l) => { if (f[l]) k.push(f[l]); });
+return k;
+}
 export const REL_2K = 'img/texturas2k/';
-
-/* ORM: R = AO, G = rugosidade, B = altura (8 bits cada, w × h). Mapa ausente: AO 255 (sem oclusão), rugosidade 255, altura 128.
-   Mapas de tamanhos diferentes são reamostrados (vizinho mais próximo) para o da rugosidade. Devolve também a média do AO. */
-export function empacotarORM(ao, rug, alt, w, h, wa, ha, wb, hb) {
-  const px = new Uint8Array(w * h * 4), n = w * h;
-  let somaAO = 0;
-  const igualA = ao && (wa || w) === w && (ha || h) === h, igualB = alt && (wb || w) === w && (hb || h) === h;
-  const amostra = (m, mw, mh, x, y) => m[Math.min(mh - 1, Math.floor(y * mh / h)) * mw + Math.min(mw - 1, Math.floor(x * mw / w))];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const k = y * w + x, i = k * 4;
-      const a = !ao ? 255 : (igualA ? ao[k] : amostra(ao, wa, ha, x, y));
-      px[i] = a; px[i + 1] = rug ? rug[k] : 255;
-      px[i + 2] = !alt ? 128 : (igualB ? alt[k] : amostra(alt, wb, hb, x, y));
-      px[i + 3] = 255; somaAO += a;
-    }
-  }
-  return { px, mediaAO: somaAO / (n * 255) };
+export function empacotarORM(f, g, h, i, j, k, l, m, n) {
+const o = new Uint8Array(i * j * 4), p = i * j;
+let q = 0;
+const r = f && (k || i) === i && (l || j) === j, s = h && (m || i) === i && (n || j) === j;
+const t = (u, v, w, x, y) => u[Math.min(w - 1, Math.floor(y * w / j)) * v + Math.min(v - 1, Math.floor(x * v / i))];
+for (let u = 0; u < j; u++) {
+for (let v = 0; v < i; v++) {
+const w = u * i + v, x = w * 4;
+const y = !f ? 255 : (r ? f[w] : t(f, k, l, v, u));
+o[x] = y; o[x + 1] = g ? g[w] : 255;
+o[x + 2] = !h ? 128 : (s ? h[w] : t(h, m, n, v, u));
+o[x + 3] = 255; q += y;
 }
-
-/* quanto o AO do mapa é "esticado": 1 / média, limitado (a média do AO de ambientCG fica entre 0,75 e 0,95) */
-export function fatorAO(media) { return 1 / Math.min(1, Math.max(0.35, media || 1)); }
-
-/* ---------------------------------------------------------------------
- * PARTE DO NAVEGADOR (three r186 WebGPU + TSL)
- * --------------------------------------------------------------------- */
-let THREE = null, T = null;
-export function configurar(tres, tsl) { THREE = tres; T = tsl; }
-
-
-/* [frente T] reflexo anisotrópico dos metais escovados (aluminio_escovado, aco_galvanizado). Precisa de um atributo `tangent` na
-   malha (ver `tangentes`): é a direção u da projeção planar, que o bimtextura sabe de cabeça. false = desliga o ramo todo. */
+}
+return { px:o, mediaAO: q / (p * 255) };
+}
+export function fatorAO(f) { return 1 / Math.min(1, Math.max(0.35, f || 1)); }
+let d = null, e = null;
+export function configurar(f, g) { d = f; e = g; }
 export const ANISO_ESPECULAR = true;
-
 export class Mat2K {
-  /* o: { qualidade: 'leve'|'alta'|'ultra', aniso: n, base: URL da pasta das texturas 2K, manifestoUrl, THREE, TSL } */
-  constructor(o) {
-    o = o || {};
-    if (o.THREE && o.TSL) configurar(o.THREE, o.TSL);
-    this.qualidade = TETO_MB[o.qualidade] != null ? o.qualidade : 'alta';
-    this.aniso = o.aniso || 8; this.anisoMax = Math.min(16, o.anisoMax || 16);
-    this.rejunte = o.rejunte !== false;          /* [frente T] false = o rejunte volta a ser o das texturas CPU (o ANTES) */
-    this.anisoEsp = o.anisoEsp !== false && ANISO_ESPECULAR;
-    const aqui = (typeof import.meta !== 'undefined' && import.meta.url) ? import.meta.url : 'http://localhost/js/bimmat2k.js';
-    this.base = o.base || new URL('../img/texturas2k/', aqui).href;
-    /* [entrega pesada, 25/10/2026] o 2K NÃO vem mais no pacote: sem `base` explícita, as peças vêm do js/bimpesado.js (baixadas
-       sob demanda, guardadas no IndexedDB). `fonte: false` = o caminho antigo (pasta local), para teste e ferramenta. */
-    this.fonte = o.fonte === false || o.base ? null : (o.fonte || 'auto');
-    this._urls = null; this.pesado = null;
-    this.manifestoUrl = o.manifestoUrl || new URL('../data/texturas2k.json', aqui).href;
-    this.manifesto = null; this.erroManifesto = null;
-    this._zerar();
-  }
-  _zerar() {
-    this.entradas = [];            /* um por material da cena que ganhou o grafo */
-    this.texturas = [];            /* o que este módulo criou (e desfaz) */
-    this.pacotes = {};             /* slug → { cor, normal, orm, mediaAO } já criados */
-    this.bytes = 0; this.falhas = []; this.plano = null; this.aplicados = []; this.pom = 0; this.nRejunte = 0; this.nLuma = 0; this.nAniso = 0;
-    this._tok = (this._tok || 0) + 1;
-    this.fase = 'vazio'; this.ms = null;
-  }
-  get ativo() { return this.qualidade !== 'leve' && !!this.manifesto && !!THREE && !!T; }
-  get passos() { return PASSOS_POM[this.qualidade] || 0; }
-
-  async carregarManifesto() {
-    if (this.manifesto || this.erroManifesto) return this.manifesto;
-    try {
-      const r = await fetch(this.manifestoUrl);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      this.manifesto = await r.json();
-    } catch (e) { this.erroManifesto = String(e && e.message || e); }
-    return this.manifesto;
-  }
-  /* uma cena nova: desfaz o que a anterior criou */
-  nova() { this.descartar(); this._zerar(); }
-
-  /* [frente T] este material vai pelo rejunte ANALÍTICO? (o motor, nesse caso, nem monta as 3 texturas de 1024 px da CPU) */
-  querRejunte(p) { return !!(this.ativo && this.rejunte && p && p.textura && p.textura.tipo === 'rejunte' && p.textura.peca && p.textura.peca.length === 2); }
-
-  /* ------------------------------------------------------------ o grafo do material */
-  /* chamado pelo `_material` do motor: m já tem o 1K ligado (map/normalMap/roughnessMap); `base(url, srgb)` devolve a textura
-     1K COMPARTILHADA do motor (sem repetição, sem clone). O grafo nasce ligado ao 1K; o 2K entra trocando o value. */
-  registrar(m, p, base) {
-    if (!this.ativo || (p && p.vertice)) return false;   /* o revestimento com volume já traz o relevo na peça e o veio na direção da ripa: fica no 1K */
-    const tx = p && p.textura;
-    if (this.querRejunte(p)) return this._registrarRejunte(m, p, tx, base);
-    if (!tx || tx.tipo !== 'cc0' || !tx.arquivos || !tx.slug) return false;
-    const perfil = perfilDe(tx.slug); if (!perfil || !this.manifesto.slugs[tx.slug]) return false;
-    const a = tx.arquivos, comNormal = p.relevo > 0 && !!a.normal;
-    const cor = base(a.cor, true), nor = comNormal ? base(a.normal, false) : null, rug = a.rugosidade ? base(a.rugosidade, false) : null;
-    if (!cor || !rug) return false;
-    if (perfil.aniso) [cor, nor, rug].forEach((t) => { if (t) t.anisotropy = this.anisoMax; });   /* piso: anisotropia máxima já na reserva 1K */
-    const veg = p.id === 'grama' || p.id === 'terra';
-    const lt = modoTinta(tx);
-    const e = {
-      m, p, slug: tx.slug, perfil, comNormal, veg, lt, nos: { cor: [], normal: [], orm: [] }, res: { cor, normal: nor, orm: rug },
-      uAo: T.uniform(0), uPom: T.uniform(0), uAoK: T.uniform(1),
-      pom: this.passos > 0 && perfil.prof > 0 && !veg
-    };
-    try { this._grafo(e, tx); } catch (err) { this.falhas.push({ slug: tx.slug, erro: 'grafo: ' + String(err && err.message || err) }); return false; }
-    /* [frente E2] a luz da obra e a luz assada tiram o ALBEDO da cor média do mapa (albedoDe, js/bimluzobra.js): sem o map ele
-       caía na cor do material (branca) → 0,9 em madeira, tijolo e piso, e o rebote saía claro demais (21/10/2026) */
-    m.mapaAlbedo = cor;   /* ⚠ fora do userData: Material.copy/clone serializa o userData em JSON (uma Texture lá dentro vira imagem) */
-    m.map = null; m.normalMap = null; m.roughnessMap = null;
-    m.userData.mat2k = true;
-    /* [frente T] O ALBEDO PARA A LUZ DE REBOTE. O `albedoDe` (bimluzobra.js) = cor do material × média da imagem em m.map; o grafo do 2K
-       zera m.map e a cor virou o FATOR de tinta (≈ 1): toda parede de madeira, telha e tijolo rebatia a luz como se fosse branca (albedo ≈ 0,9
-       em vez de 0,3). Aqui o albedo vai pronto: a média da foto × a tinta (razão) ou a própria cor do material (luma), com o desconto do metal. */
-    { const med = (tx.mediaSrgb || [0.5, 0.5, 0.5]).map(linS), tt = tx.tinta || [1, 1, 1];
-      const alb = lt.modo === 'luma' ? lt.k.map((v) => v * lt.lumM) : med.map((v, i) => v * tt[i]), metal = m.metalness || 0;
-      m.userData.albedo = alb.map((v) => Math.min(0.9, v * (1 - 0.8 * metal))); }
-    this.entradas.push(e);
-    if (e.pom) this.pom++;
-    if (lt.modo === 'luma') this.nLuma++;
-    return true;
-  }
-
-  _grafo(e, tx) {
-    const { Fn, If, Loop, Break, uv, vec2, vec3, float, mix, clamp, floor, fract, sin, smoothstep, normalize, max, dFdx, dFdy, length, positionView, positionWorld, normalWorld, parallaxDirection, texture, normalMap, mx_fractal_noise_float, dot, select } = T;
-    const { m, p, perfil, res, lt } = e;
-    const escala = tx.escala > 0 ? tx.escala : 1, asp = tx.asp > 0 ? tx.asp : 1;
-    /* ⚠ grama e terra: o motor sempre as amostrou SEM a repetição da textura (uv em metros, 1 m por ladrilho) — o aspecto aprovado.
-       Mantido: o mesmo uv serve a cor, o normal e o ORM (antes o normal usava 2 m e a cor 1 m: descasados). */
-    const rep = e.veg ? vec2(1, 1) : vec2(1 / escala, 1 / (escala * asp));
-    /* um nó de amostra por uso; todos entram na lista do slot para a troca de value */
-    const amostra = (slot, uvNo, grad) => {
-      let n = texture(res[slot]).sample(uvNo);     /* res[slot] é sempre a textura ATUAL do slot: nó criado depois da troca já nasce 2K */
-      if (grad) n = n.grad(grad[0], grad[1]);
-      e.nos[slot].push(n);
-      return n;
-    };
-    const N = this.passos, prof = perfil.prof, d0 = POM_DIST.d0, d1 = POM_DIST.d1;
-    const uPom = e.uPom, uAo = e.uAo, uAoK = e.uAoK;
-    const luma = lt.modo === 'luma', laca = luma && perfil.cat === 'madeira' && lt.neutra;   /* madeira pintada de grafite/branco = laca, não veio */
-
-    /* ---- [frente T] a base das coordenadas: veio na direção certa nas faces verticais (u e v trocam) ---- */
-    const uvBase0 = uv().mul(rep);
-    const vert = perfil.veio ? normalWorld.y.abs().lessThan(0.5) : null;
-    const uvBase = vert ? select(vert, vec2(uvBase0.y, uvBase0.x), uvBase0) : uvBase0;
-
-    /* ---- as coordenadas (com a paralaxe, quando é material de relevo forte) ---- */
-    const uvFinal = Fn(() => {
-      const uvT = uvBase.toVar('m2kUV');
-      const dx = dFdx(uvT).toVar('m2kDx'), dy = dFdy(uvT).toVar('m2kDy');
-      const vd = normalize(parallaxDirection).toVar('m2kVd');            /* derivadas do TBN: FORA do If */
-      const dist = length(positionView).toVar('m2kDist');
-      const fade = float(1).sub(smoothstep(d0, d1, dist)).mul(uPom).toVar('m2kFade');
-      const out = uvT.toVar('m2kOut');
-      If(fade.greaterThan(0.02).and(vd.z.greaterThan(0.05)), () => {
-        const altura = (c) => amostra('orm', c, [dx, dy]).b;
-        const total = vd.xy.div(max(vd.z, 0.22)).mul(prof).mul(fade).mul(rep);   /* deslocamento em coordenadas de textura na profundidade máxima */
-        const passo = total.div(N), camada = 1 / N;
-        const cur = uvT.toVar('m2kCur'), curD = float(0).toVar('m2kCurD');
-        const h = float(1).sub(altura(cur)).toVar('m2kH');                         /* profundidade da superfície = 1 − altura */
-        Loop(N, () => {
-          If(curD.greaterThanEqual(h), () => { Break(); });
-          cur.subAssign(passo);
-          h.assign(float(1).sub(altura(cur)));
-          curD.addAssign(camada);
-        });
-        const prev = cur.add(passo);
-        const depois = h.sub(curD);                                                /* ≤ 0: já dentro do relevo */
-        const antes = float(1).sub(altura(prev)).sub(curD.sub(camada));            /* > 0: ainda fora */
-        const w = clamp(depois.div(depois.sub(antes).sub(1e-5)), 0, 1);
-        out.assign(mix(cur, prev, w));
-      });
-      return out;
-    });
-    const uvP = e.pom ? uvFinal().toVar('m2kUVP') : uvBase;
-    /* gradientes da UV SEM deslocamento: a mip e a anisotropia vêm daqui (a paralaxe não pode "pular" de nível) */
-    const gx = dFdx(uvBase), gy = dFdy(uvBase);
-
-    /* ---- cor: variação anti-repetição + (superfície aleatória) mistura de duas amostras ---- */
-    /* [frente T] modo 'luma': só a luminância da foto vira detalhe e a cor do material (k = alvo ÷ luminância média) é a cor */
-    const tinta = luma ? vec3(lt.k[0], lt.k[1], lt.k[2]) : vec3(m.color.r, m.color.g, m.color.b);
-    const detalhe = (rgb) => {
-      if (!luma) return rgb;
-      const l = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-      const l2 = laca ? mix(float(lt.lumM), l, 0.25) : l;          /* laca: o veio fica a 25 % */
-      return vec3(l2, l2, l2);
-    };
-    let corNo;
-    if (e.veg) {
-      /* o mesmo ruído que o motor já usava no chão (gramado chapado de longe) */
-      const v1 = mx_fractal_noise_float(positionWorld.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
-      const v2 = mx_fractal_noise_float(positionWorld.xz.mul(0.35), 2, 2.0, 0.5).mul(0.5).add(0.5);
-      corNo = detalhe(amostra('cor', uvP, [gx, gy]).rgb).mul(tinta).mul(mix(0.72, 1.2, v1)).mul(mix(0.9, 1.08, v2));
-    } else {
-      let amo;
-      const n3 = mx_fractal_noise_float(positionWorld.mul(1 / perfil.esc), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
-      if (perfil.mist) {
-        const idx = n3.mul(16.0), i0 = floor(idx), f = fract(idx);
-        const oA = sin(vec2(3.0, 7.0).mul(i0)), oB = sin(vec2(3.0, 7.0).mul(i0.add(1.0)));
-        const cA = amostra('cor', uvP.add(oA), [gx, gy]).rgb, cB = amostra('cor', uvP.add(oB), [gx, gy]).rgb;
-        const t = smoothstep(0.2, 0.8, f.sub(dot(cA.sub(cB), vec3(0.1, 0.1, 0.1))));
-        amo = mix(cA, cB, t);
-      } else amo = amostra('cor', uvP, [gx, gy]).rgb;
-      amo = detalhe(amo);
-      const n2 = mx_fractal_noise_float(positionWorld.mul(1 / (perfil.esc * 0.37)).add(vec3(17.3, 5.1, 9.7)), 2, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
-      const al = laca ? 0.3 : 1;
-      const lum = mix(1 - perfil.lum * al, 1 + perfil.lum * al, n3);
-      const cr = n2.sub(0.5).mul(2 * perfil.croma * al);
-      corNo = amo.mul(tinta).mul(lum).mul(vec3(float(1).add(cr), 1, float(1).sub(cr)));
-    }
-    m.colorNode = corNo;
-
-    /* ---- normal 2K (no mesmo uv deslocado) ---- */
-    if (e.comNormal) {
-      let nrm = amostra('normal', uvP, [gx, gy]).rgb;
-      if (vert) nrm = select(vert, vec3(nrm.y, nrm.x, nrm.z), nrm);        /* [frente T] u e v trocados: o X e o Y do normal trocam junto */
-      const esc = p.relevo * (laca ? 0.3 : 1);
-      m.normalNode = normalMap(nrm, vec2(esc, esc));
-    }
-
-    /* ---- ORM: rugosidade (G) sempre; AO (R) e altura (B) só depois do 2K (até lá o "ORM" é a rugosidade 1K em cinza) ---- */
-    const orm = amostra('orm', uvP, [gx, gy]);
-    m.roughnessNode = float(p.rugosidade * (laca ? 0.75 : 1)).mul(orm.g);
-    const aoBruto = clamp(orm.r.mul(uAoK), 0, 1);
-    m.aoNode = mix(float(1), aoBruto, uAo.mul(perfil.ao));
-
-    /* ---- [frente T] metal escovado: o brilho se estica na direção das escovadas (u) ---- */
-    if (this.anisoEsp && perfil.aniEsp > 0 && p.metalicidade > 0.5) {
-      m.anisotropy = perfil.aniEsp; m.anisotropyRotation = 0;
-      m.userData.mat2kAniso = true; this.nAniso++;
-    }
-  }
-
-  /* [frente T] a tangente da projeção planar (u horizontal ao longo da face; piso: X) para a malha de material anisotrópico */
-  tangentes(geo) {
-    try {
-      if (!THREE || !geo || geo.getAttribute('tangent')) return;
-      const nor = geo.getAttribute('normal'); if (!nor) return;
-      const n = nor.count, t = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) {
-        const nx = nor.getX(i), nz = nor.getZ(i), tl = Math.sqrt(nx * nx + nz * nz);
-        if (tl < 0.05) { t[i * 4] = 1; t[i * 4 + 1] = 0; t[i * 4 + 2] = 0; }
-        else { t[i * 4] = nz / tl; t[i * 4 + 1] = 0; t[i * 4 + 2] = -nx / tl; }
-        t[i * 4 + 3] = 1;
-      }
-      geo.setAttribute('tangent', new THREE.BufferAttribute(t, 4));
-    } catch (err) { /* sem tangente o anisotrópico some; o desenho segue */ }
-  }
-
-  /* ------------------------------------------------------------ [frente T] rejunte analítico */
-  _registrarRejunte(m, p, tx, base) {
-    const face = REJ_FACE[p.id] || null, man = face && this.manifesto.slugs[face.slug];
-    const e = {
-      m, p, slug: null, perfil: null, comNormal: false, rej: true, soCor: true, veg: false, lt: { modo: 'razao' }, nos: { cor: [], normal: [], orm: [] }, res: {},
-      uAo: null, uPom: null, uAoK: null, pom: false
-    };
-    if (man) {
-      const BT = (typeof globalThis !== 'undefined' && globalThis.BimTextura) || null;
-      const arq = BT && BT.arquivos ? BT.arquivos(face.slug, true) : null;
-      const t = arq && base(arq.cor, true);
-      if (t) {
-        t.anisotropy = this.anisoMax;
-        e.slug = face.slug; e.res.cor = t; e.faceM = man.m > 0 ? man.m : 1.2; e.forca = face.forca;
-        const med = BT && BT.BIB && BT.BIB[face.slug] && BT.BIB[face.slug].media;
-        e.faceLum = med ? Math.max(0.2126 * linS(med[0]) + 0.7152 * linS(med[1]) + 0.0722 * linS(med[2]), 0.05) : 0.6;
-      }
-    }
-    try { this._grafoRejunte(e, tx, p); } catch (err) { this.falhas.push({ slug: 'rejunte:' + p.id, erro: 'grafo: ' + String(err && err.message || err) }); return false; }
-    m.map = null; m.normalMap = null; m.roughnessMap = null; m.clearcoatMap = null;
-    m.userData.mat2k = true; m.userData.rejunteAnalitico = true;
-    this.entradas.push(e); this.nRejunte++;
-    return true;
-  }
-
-  _grafoRejunte(e, tx, p) {
-    const { uv, vec2, vec3, float, mix, clamp, floor, fract, sin, smoothstep, min, max, dFdx, dFdy, length, texture, normalMap, mx_fractal_noise_float, dot, select, positionWorld } = T;
-    const m = e.m, pw = tx.peca[0], ph = tx.peca[1], hw = Math.max(0.0005, tx.junta || 0.002) / 2;
-    const cj = (tx.corJunta || [0.7, 0.68, 0.64]).map(linS), rugJ = tx.rugJunta != null ? tx.rugJunta : 0.9, vari = tx.variacao != null ? tx.variacao : 0.02;
-    const uvM = uv();                                                    /* metros do modelo (projeção planar do bimtextura) */
-    const q = uvM.div(vec2(pw, ph)), id = floor(q), f = fract(q);
-    const dx = min(f.x, float(1).sub(f.x)).mul(pw), dy = min(f.y, float(1).sub(f.y)).mul(ph);
-    const d = min(dx, dy);                                               /* distância (m) até a junta mais próxima */
-    const gxm = dFdx(uvM), gym = dFdy(uvM);
-    const aa = max(length(gxm), length(gym)).add(1e-5);                  /* o pixel em metros */
-    /* cobertura da junta (largura 2·hw) por um pixel de largura aa — filtro de caixa EXATO: some com a distância sem inchar */
-    const hi = min(float(hw), d.add(aa.mul(0.5))), lo = max(float(-hw), d.sub(aa.mul(0.5)));
-    const grout = clamp(hi.sub(lo), 0, aa).div(aa);
-    /* cada peça sorteia o seu tom e um pedaço (às vezes girado) da foto de porcelanato */
-    const h = fract(sin(dot(id, vec2(127.1, 311.7))).mul(43758.5453)), h2 = fract(h.mul(97.13).add(0.31));
-    let faceDet = float(1);
-    if (e.slug) {
-      const mF = e.faceM, rot = h2.greaterThan(0.5);
-      const loc = f.mul(vec2(pw, ph)).div(mF).add(vec2(h.mul(9.7), h2.mul(7.3)));
-      const uvF = select(rot, loc.yx, loc);
-      const gxF = select(rot, gxm.yx, gxm).div(mF), gyF = select(rot, gym.yx, gym).div(mF);
-      const tf = texture(e.res.cor).sample(uvF).grad(gxF, gyF); e.nos.cor.push(tf);
-      faceDet = mix(float(1), dot(tf.rgb, vec3(0.2126, 0.7152, 0.0722)).div(e.faceLum), e.forca);
-    }
-    const mot = mix(float(0.985), float(1.015), mx_fractal_noise_float(positionWorld.mul(1.1), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1));
-    const base = vec3(m.color.r, m.color.g, m.color.b);                  /* a cor do material (linear) */
-    const peca = base.mul(mix(float(1 - vari), float(1 + vari), h)).mul(faceDet).mul(mot);
-    m.colorNode = mix(peca, vec3(cj[0], cj[1], cj[2]), grout);
-    m.roughnessNode = mix(float(p.rugosidade).mul(mix(float(0.9), float(1.1), h2)), float(rugJ), grout);
-    if (p.clearcoat > 0) m.clearcoatNode = float(p.clearcoat).mul(float(1).sub(grout));
-    m.aoNode = float(1).sub(grout.mul(0.45));
-    /* o chanfro: a borda da peça desce 0,7 mm em 0,9 mm até a junta (o vale que a luz rasante vê); some quando o pixel é maior que ele */
-    const bev = 0.0009, prof = 0.0007;
-    const t = clamp(d.sub(hw).div(bev), 0, 1);
-    const slope = t.mul(float(1).sub(t)).mul(6 * prof / bev);
-    const fade = float(1).sub(smoothstep(bev * 0.8, bev * 3.0, aa));
-    const sx = select(f.x.lessThan(0.5), float(1), float(-1)), sy = select(f.y.lessThan(0.5), float(1), float(-1));
-    const alongU = dx.lessThan(dy);
-    const nx = select(alongU, slope.mul(sx).negate(), float(0)), ny = select(alongU, float(0), slope.mul(sy).negate());
-    const k = fade.mul(Math.max(0.3, (p.relevo || 0.25) * 2));
-    m.normalNode = normalMap(vec3(nx.mul(k), ny.mul(k), float(1)).normalize().mul(0.5).add(0.5));
-  }
-
-  /* ------------------------------------------------------------ carga assíncrona */
-  _tex(img, srgb, w, h) {
-    const t = new THREE.Texture(img);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
-    t.flipY = false;   /* o bitmap já nasce de cabeça para baixo (imageOrientation: 'flipY') */
-    this.texturas.push(t);
-    this.bytes += bytesTextura(w, h);
-    return t;
-  }
-  /* larg: reduz na decodificação (o bitmap de 2048 nem chega a existir inteiro na memória da página) */
-  async _bitmap(url, larg) {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + url);
-    const blob = await r.blob();
-    const o = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
-    if (larg) { o.resizeWidth = larg; o.resizeQuality = 'high'; }
-    return createImageBitmap(blob, o);
-  }
-  /* o canal de cinza (8 bits) de um mapa — o JPEG de 1 canal decodifica com R = G = B */
-  async _cinza(url) {
-    const bm = await this._bitmap(url), w = bm.width, h = bm.height;
-    const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const cx = cv.getContext('2d', { willReadFrequently: true });
-    cx.drawImage(bm, 0, 0); bm.close();
-    const d = cx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-    for (let i = 0; i < g.length; i++) g[i] = d[i * 4];
-    return { g, w, h };
-  }
-  /* as URLs de um slug: da pasta local (fonte desligada) ou os blob: do que o js/bimpesado.js já guardou */
-  _urlsDe(slug) {
-    if (!this.fonte) return urlsDe(slug, this.manifesto, this.base);
-    const r = urlsDe(slug, this.manifesto, REL_2K); if (!r || !this._urls) return null;
-    const o = {};
-    for (const k of Object.keys(r)) { if (this._urls[r[k]]) o[k] = this._urls[r[k]]; }
-    return o.cor || o.normal ? o : null;
-  }
-  async _fonte() {
-    if (this.fonte && this.fonte !== 'auto') return this.fonte;
-    try { this.fonte = await import('./bimpesado.js'); } catch (e) { this.fonte = null; this.pesado = { erro: 'bimpesado: ' + String(e && e.message || e) }; }
-    return this.fonte;
-  }
-  /* o degrau diz o que sobe: 2k (cor + normal 2048) · med (cor 2048 + normal 1024) · peq (normal 1024; a cor fica na reserva) · soCor (a foto do rejunte) */
-  async _carregarSlug(slug, comNormal, degrau, soCor) {
-    const u = this._urlsDe(slug); if (!u) throw new Error('sem URLs');
-    const tok = this._tok, semCor = degrau === 'peq' && !soCor;
-    const [cor, nor, rug, ao, alt] = await Promise.all([
-      semCor ? null : this._bitmap(u.cor), !soCor && comNormal && u.normal ? this._bitmap(u.normal, degrau === '2k' ? 0 : 1024) : null,
-      !soCor && u.rugosidade ? this._cinza(u.rugosidade) : null, !soCor && u.ao ? this._cinza(u.ao) : null, !soCor && u.altura ? this._cinza(u.altura) : null
-    ]);
-    if (tok !== this._tok) { if (cor) cor.close(); if (nor) nor.close(); throw new Error('cena trocada'); }
-    const base = rug || ao || alt;
-    const pk = { cor: null, normal: null, orm: null, mediaAO: 1, degrau };
-    if (cor) {
-      pk.cor = this._tex(cor, true, cor.width, cor.height);
-      pk.cor.onUpdate = () => { try { cor.close(); } catch (x) { /* já fechado */ } pk.cor.image = null; pk.cor.onUpdate = null; };
-    }
-    if (nor) { pk.normal = this._tex(nor, false, nor.width, nor.height); pk.normal.onUpdate = () => { try { nor.close(); } catch (x) { /* já fechado */ } pk.normal.image = null; pk.normal.onUpdate = null; }; }
-    if (base) {
-      const w = (rug || base).w, h = (rug || base).h;
-      const emp = empacotarORM(ao && ao.g, rug && rug.g, alt && alt.g, w, h, ao && ao.w, ao && ao.h, alt && alt.w, alt && alt.h);
-      const t = new THREE.DataTexture(emp.px, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.generateMipmaps = true; t.needsUpdate = false;
-      this.texturas.push(t); this.bytes += bytesTextura(w, h);
-      pk.orm = t; pk.mediaAO = emp.mediaAO; pk.temAO = !!ao; pk.temAltura = !!alt;
-    }
-    return pk;
-  }
-
-  /* Depois que o 1K terminou de baixar: reserva que falhou (offline, 404) vira textura neutra — nunca amostra de imagem vazia */
-  conferir() {
-    const neutra = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; this.texturas.push(t); return t; };
-    const cache = {};
-    this.entradas.forEach((e) => {
-      [['cor', 255, 255, 255], ['normal', 128, 128, 255], ['orm', 255, 255, 255]].forEach(([k, r, g, b]) => {
-        const t = e.res[k];
-        if (t && (t.userData.erro || !t.image)) {
-          const n = cache[k] || (cache[k] = neutra(r, g, b));
-          e.res[k] = n; e.nos[k].forEach((no) => { no.value = n; });
-          this.falhas.push({ slug: e.slug || ('rejunte:' + e.p.id), erro: 'reserva 1K de ' + k + ' não carregou' });
-        }
-      });
-    });
-  }
-
-  /* Planeja e carrega: não bloqueia a abertura da cena (o 1K já está na tela). `grupos` = os da cena (áreas),
-     `mats` = os materiais do motor na ordem de cena.materiais (o índice de cada um liga ao grupo). */
-  async iniciar(grupos, mats) {
-    if (!this.ativo || !this.entradas.length) { this.fase = 'sem 2K'; return this.info(); }
-    const tok = this._tok, t0 = performance.now();
-    const areaMat = areasPorMaterial(grupos), porSlug = {};
-    this.entradas.forEach((e) => {
-      if (!e.slug) return;
-      const idx = (mats || []).indexOf(e.m), s = porSlug[e.slug] || (porSlug[e.slug] = { slug: e.slug, area: 0, normal: false, soCor: true });
-      s.area += areaMat[idx] || 0; s.normal = s.normal || e.comNormal; s.soCor = s.soCor && !!e.soCor;
-    });
-    this.plano = planejar(Object.keys(porSlug).map((k) => porSlug[k]), this.manifesto, this.qualidade);
-    /* [entrega pesada] as peças que o plano pede: o que já está guardado vira blob:, o que falta é baixado AGORA (o 1K segue na tela);
-       sem rede ou falhou, a cena fica no 1K — sem pedido perdido, sem 404 */
-    let lista = this.plano.carregar.slice();
-    if (this.fonte) {
-      const F = await this._fonte();
-      if (tok !== this._tok) return null;
-      if (!F) { this.fase = 'sem 2K (módulo de download não carregou)'; return this.info(); }
-      const arqs = {}, rels = [];
-      lista.forEach((slug) => { arqs[slug] = arquivosDoSlug(urlsDe(slug, this.manifesto, REL_2K), porSlug[slug].normal, this.plano.degraus[slug] || '2k', porSlug[slug].soCor); arqs[slug].forEach((r) => { if (rels.indexOf(r) < 0) rels.push(r); }); });
-      let d = await F.disponiveis(rels);
-      if (tok !== this._tok) return null;
-      this.pesado = { pedidas: rels.length, guardadas: rels.length - d.faltam.length, mbFaltando: Math.round(d.bytesFaltam / 1048576), baixou: 0 };
-      if (d.faltam.length) {
-        this.fase = 'baixando 2K';
-        const r = await F.baixar(d.faltam, { rotulo: 'texturas de alta qualidade' });
-        if (tok !== this._tok) return null;
-        this.pesado.baixou = r.baixados || 0; this.pesado.offline = !!r.offline; this.pesado.motivo = r.motivo || null; this.pesado.falhas = (r.falhas || []).length;
-        d = await F.disponiveis(rels);
-        if (tok !== this._tok) return null;
-      }
-      this._urls = d.urls;
-      const falta = {}; d.faltam.concat(d.desconhecidos).forEach((r) => { falta[r] = 1; });
-      lista = lista.filter((slug) => !arqs[slug].some((r) => falta[r]));   /* slug com peça faltando fica inteiro no 1K */
-      if (!lista.length) { this.fase = this.pesado.offline ? 'sem 2K (sem rede: fica o 1K)' : 'sem 2K (fica o 1K)'; return this.info(); }
-    }
-    this.fase = 'carregando';
-    const fila = lista, total = fila.length, pausa = (ms) => new Promise((r) => setTimeout(r, ms));
-    const pronto = [];
-    let tratados = 0;
-    const aplicar = (slug, pk) => {
-      /* as texturas entram primeiro (needsUpdate UMA vez por textura) e depois os nós de todos os materiais do slug */
-      const af = Math.min(this.anisoMax, Math.max(this.aniso, this.entradas.some((e) => e.slug === slug && (e.rej || e.perfil.aniso)) ? 16 : 0));
-      [pk.cor, pk.normal, pk.orm].forEach((t) => { if (t) { t.anisotropy = af; t.needsUpdate = true; } });
-      this.entradas.filter((e) => e.slug === slug).forEach((e) => {
-        if (pk.cor) { e.res.cor = pk.cor; e.nos.cor.forEach((n) => { n.value = pk.cor; }); }
-        if (pk.normal && e.comNormal) { e.res.normal = pk.normal; e.nos.normal.forEach((n) => { n.value = pk.normal; }); }
-        if (pk.orm && e.uAoK) {
-          e.res.orm = pk.orm; e.nos.orm.forEach((n) => { n.value = pk.orm; });
-          e.uAoK.value = fatorAO(pk.mediaAO);
-          if (pk.temAO) e.uAo.value = 1;
-          if (pk.temAltura && e.pom) e.uPom.value = 1;
-        }
-      });
-      this.aplicados.push(slug);
-    };
-    /* dois por vez (rede + decodificação fora da thread principal); o upload à placa é um material por vez, com pausa */
-    const trabalhador = async () => {
-      while (fila.length && tok === this._tok) {
-        const slug = fila.shift();
-        try { const pk = await this._carregarSlug(slug, porSlug[slug].normal, this.plano.degraus[slug] || '2k', porSlug[slug].soCor); if (tok !== this._tok) return; this.pacotes[slug] = pk; pronto.push(slug); }
-        catch (err) { if (tok === this._tok) { this.falhas.push({ slug, erro: String(err && err.message || err) }); tratados++; } }
-      }
-    };
-    const aplicador = async () => {
-      while (tok === this._tok && tratados < total) {
-        if (pronto.length) { const s = pronto.shift(); aplicar(s, this.pacotes[s]); tratados++; await pausa(140); }
-        else await pausa(60);
-      }
-    };
-    await Promise.all([trabalhador(), trabalhador(), aplicador()]);
-    if (tok !== this._tok) return null;
-    this.fase = 'pronto'; this.ms = Math.round(performance.now() - t0);
-    return this.info();
-  }
-
-  info() {
-    return {
-      ativo: this.ativo, qualidade: this.qualidade, fase: this.fase, materiais: this.entradas.length, paralaxe: this.pom, passos: this.passos,
-      rejunte: this.nRejunte, luma: this.nLuma, aniso: this.nAniso,
-      aplicados: this.aplicados.slice(), plano: this.plano, texturasMB: Math.round(this.bytes / 1048576), tetoMB: TETO_MB[this.qualidade],
-      falhas: this.falhas.slice(), ms: this.ms, erroManifesto: this.erroManifesto, pesado: this.pesado
-    };
-  }
-
-  /* devolve TUDO à placa: textura, bitmap, ORM. Chamar ao trocar de cena e ao fechar a aba (a régua da memória). */
-  descartar() {
-    this._tok = (this._tok || 0) + 1;
-    this.texturas.forEach((t) => {
-      try { if (t.image && t.image.close) t.image.close(); } catch (x) { /* já fechado */ }
-      try { t.onUpdate = null; t.dispose(); } catch (x) { /* já descartado */ }
-      t.image = null;
-    });
-    this.texturas = []; this.pacotes = {}; this.entradas = []; this.bytes = 0; this.aplicados = []; this.fase = 'descartado';
-  }
+constructor(f) {
+f = f || {};
+if (f.THREE && f.TSL) configurar(f.THREE, f.TSL);
+this.qualidade = TETO_MB[f.qualidade] != null ? f.qualidade : 'alta';
+this.aniso = f.aniso || 8; this.anisoMax = Math.min(16, f.anisoMax || 16);
+this.rejunte = f.rejunte !== false;
+this.anisoEsp = f.anisoEsp !== false && ANISO_ESPECULAR;
+const g = (typeof import.meta !== 'undefined' && import.meta.url) ? import.meta.url : 'http://localhost/js/bimmat2k.js';
+this.base = f.base || new URL('../img/texturas2k/', g).href;
+this.fonte = f.fonte === false || f.base ? null : (f.fonte || 'auto');
+this._urls = null; this.pesado = null;
+this.manifestoUrl = f.manifestoUrl || new URL('../data/texturas2k.json', g).href;
+this.manifesto = null; this.erroManifesto = null;
+this._zerar();
+}
+_zerar() {
+this.entradas = [];
+this.texturas = [];
+this.pacotes = {};
+this.bytes = 0; this.falhas = []; this.plano = null; this.aplicados = []; this.pom = 0; this.nRejunte = 0; this.nLuma = 0; this.nAniso = 0;
+this._tok = (this._tok || 0) + 1;
+this.fase = 'vazio'; this.ms = null;
+}
+get ativo() { return this.qualidade !== 'leve' && !!this.manifesto && !!d && !!e; }
+get passos() { return PASSOS_POM[this.qualidade] || 0; }
+async carregarManifesto() {
+if (this.manifesto || this.erroManifesto) return this.manifesto;
+try {
+const f = await fetch(this.manifestoUrl);
+if (!f.ok) throw new Error('HTTP ' + f.status);
+this.manifesto = await f.json();
+} catch (f) { this.erroManifesto = String(f && f.message || f); }
+return this.manifesto;
+}
+nova() { this.descartar(); this._zerar(); }
+querRejunte(f) { return !!(this.ativo && this.rejunte && f && f.textura && f.textura.tipo === 'rejunte' && f.textura.peca && f.textura.peca.length === 2); }
+registrar(f, g, h) {
+if (!this.ativo || (g && g.vertice)) return false;
+const i = g && g.textura;
+if (this.querRejunte(g)) return this._registrarRejunte(f, g, i, h);
+if (!i || i.tipo !== 'cc0' || !i.arquivos || !i.slug) return false;
+const j = perfilDe(i.slug); if (!j || !this.manifesto.slugs[i.slug]) return false;
+const k = i.arquivos, l = g.relevo > 0 && !!k.normal;
+const m = h(k.cor, true), n = l ? h(k.normal, false) : null, o = k.rugosidade ? h(k.rugosidade, false) : null;
+if (!m || !o) return false;
+if (j.aniso) [m, n, o].forEach((s) => { if (s) s.anisotropy = this.anisoMax; });
+const p = g.id === 'grama' || g.id === 'terra';
+const q = modoTinta(i);
+const r = {
+m:f, p:g, slug: i.slug, perfil:j, comNormal:l, veg:p, lt:q, nos: { cor: [], normal: [], orm: [] }, res: { cor:m, normal: n, orm: o },
+uAo: e.uniform(0), uPom: e.uniform(0), uAoK: e.uniform(1),
+pom: this.passos > 0 && j.prof > 0 && !p
+};
+try { this._grafo(r, i); } catch (s) { this.falhas.push({ slug: i.slug, erro: 'grafo: ' + String(s && s.message || s) }); return false; }
+f.mapaAlbedo = m;
+f.map = null; f.normalMap = null; f.roughnessMap = null;
+f.userData.mat2k = true;
+{ const s = (i.mediaSrgb || [0.5, 0.5, 0.5]).map(c), t = i.tinta || [1, 1, 1];
+const u = q.modo === 'luma' ? q.k.map((w) => w * q.lumM) : s.map((w, x) => w * t[x]), v = f.metalness || 0;
+f.userData.albedo = u.map((w) => Math.min(0.9, w * (1 - 0.8 * v))); }
+this.entradas.push(r);
+if (r.pom) this.pom++;
+if (q.modo === 'luma') this.nLuma++;
+return true;
+}
+_grafo(f, g) {
+const { Fn:h, If:i, Loop:j, Break:k, uv:l, vec2:m, vec3:n, float:o, mix:p, clamp:q, floor:r, fract:s, sin:t, smoothstep:u, normalize:v, max:w, dFdx:x, dFdy:y, length:z, positionView:A, positionWorld:B, normalWorld:C, parallaxDirection:D, texture:E, normalMap:F, mx_fractal_noise_float:G, dot:H, select:I } = e;
+const { m:J, p:K, perfil:L, res:M, lt:N } = f;
+const O = g.escala > 0 ? g.escala : 1, P = g.asp > 0 ? g.asp : 1;
+const Q = f.veg ? m(1, 1) : m(1 / O, 1 / (O * P));
+const R = (la, ma, na) => {
+let oa = E(M[la]).sample(ma);
+if (na) oa = oa.grad(na[0], na[1]);
+f.nos[la].push(oa);
+return oa;
+};
+const S = this.passos, T = L.prof, U = POM_DIST.d0, V = POM_DIST.d1;
+const W = f.uPom, X = f.uAo, Y = f.uAoK;
+const Z = N.modo === 'luma', _ = Z && L.cat === 'madeira' && N.neutra;
+const $ = l().mul(Q);
+const aa = L.veio ? C.y.abs().lessThan(0.5) : null;
+const ba = aa ? I(aa, m($.y, $.x), $) : $;
+const ca = h(() => {
+const la = ba.toVar('m2kUV');
+const ma = x(la).toVar('m2kDx'), na = y(la).toVar('m2kDy');
+const oa = v(D).toVar('m2kVd');
+const pa = z(A).toVar('m2kDist');
+const qa = o(1).sub(u(U, V, pa)).mul(W).toVar('m2kFade');
+const ra = la.toVar('m2kOut');
+i(qa.greaterThan(0.02).and(oa.z.greaterThan(0.05)), () => {
+const sa = (Da) => R('orm', Da, [ma, na]).b;
+const ta = oa.xy.div(w(oa.z, 0.22)).mul(T).mul(qa).mul(Q);
+const ua = ta.div(S), va = 1 / S;
+const wa = la.toVar('m2kCur'), xa = o(0).toVar('m2kCurD');
+const ya = o(1).sub(sa(wa)).toVar('m2kH');
+j(S, () => {
+i(xa.greaterThanEqual(ya), () => { k(); });
+wa.subAssign(ua);
+ya.assign(o(1).sub(sa(wa)));
+xa.addAssign(va);
+});
+const za = wa.add(ua);
+const Aa = ya.sub(xa);
+const Ba = o(1).sub(sa(za)).sub(xa.sub(va));
+const Ca = q(Aa.div(Aa.sub(Ba).sub(1e-5)), 0, 1);
+ra.assign(p(wa, za, Ca));
+});
+return ra;
+});
+const da = f.pom ? ca().toVar('m2kUVP') : ba;
+const ea = x(ba), fa = y(ba);
+const ga = Z ? n(N.k[0], N.k[1], N.k[2]) : n(J.color.r, J.color.g, J.color.b);
+const ha = (la) => {
+if (!Z) return la;
+const ma = H(la, n(0.2126, 0.7152, 0.0722));
+const na = _ ? p(o(N.lumM), ma, 0.25) : ma;
+return n(na, na, na);
+};
+let ia;
+if (f.veg) {
+const la = G(B.xz.mul(0.045), 3, 2.0, 0.5).mul(0.5).add(0.5);
+const ma = G(B.xz.mul(0.35), 2, 2.0, 0.5).mul(0.5).add(0.5);
+ia = ha(R('cor', da, [ea, fa]).rgb).mul(ga).mul(p(0.72, 1.2, la)).mul(p(0.9, 1.08, ma));
+} else {
+let la;
+const ma = G(B.mul(1 / L.esc), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
+if (L.mist) {
+const ra = ma.mul(16.0), sa = r(ra), ta = s(ra);
+const ua = t(m(3.0, 7.0).mul(sa)), va = t(m(3.0, 7.0).mul(sa.add(1.0)));
+const wa = R('cor', da.add(ua), [ea, fa]).rgb, xa = R('cor', da.add(va), [ea, fa]).rgb;
+const ya = u(0.2, 0.8, ta.sub(H(wa.sub(xa), n(0.1, 0.1, 0.1))));
+la = p(wa, xa, ya);
+} else la = R('cor', da, [ea, fa]).rgb;
+la = ha(la);
+const na = G(B.mul(1 / (L.esc * 0.37)).add(n(17.3, 5.1, 9.7)), 2, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1);
+const oa = _ ? 0.3 : 1;
+const pa = p(1 - L.lum * oa, 1 + L.lum * oa, ma);
+const qa = na.sub(0.5).mul(2 * L.croma * oa);
+ia = la.mul(ga).mul(pa).mul(n(o(1).add(qa), 1, o(1).sub(qa)));
+}
+J.colorNode = ia;
+if (f.comNormal) {
+let la = R('normal', da, [ea, fa]).rgb;
+if (aa) la = I(aa, n(la.y, la.x, la.z), la);
+const ma = K.relevo * (_ ? 0.3 : 1);
+J.normalNode = F(la, m(ma, ma));
+}
+const ja = R('orm', da, [ea, fa]);
+J.roughnessNode = o(K.rugosidade * (_ ? 0.75 : 1)).mul(ja.g);
+const ka = q(ja.r.mul(Y), 0, 1);
+J.aoNode = p(o(1), ka, X.mul(L.ao));
+if (this.anisoEsp && L.aniEsp > 0 && K.metalicidade > 0.5) {
+J.anisotropy = L.aniEsp; J.anisotropyRotation = 0;
+J.userData.mat2kAniso = true; this.nAniso++;
+}
+}
+tangentes(f) {
+try {
+if (!d || !f || f.getAttribute('tangent')) return;
+const g = f.getAttribute('normal'); if (!g) return;
+const h = g.count, i = new Float32Array(h * 4);
+for (let j = 0; j < h; j++) {
+const k = g.getX(j), l = g.getZ(j), m = Math.sqrt(k * k + l * l);
+if (m < 0.05) { i[j * 4] = 1; i[j * 4 + 1] = 0; i[j * 4 + 2] = 0; }
+else { i[j * 4] = l / m; i[j * 4 + 1] = 0; i[j * 4 + 2] = -k / m; }
+i[j * 4 + 3] = 1;
+}
+f.setAttribute('tangent', new d.BufferAttribute(i, 4));
+} catch (g) { }
+}
+_registrarRejunte(f, g, h, i) {
+const j = REJ_FACE[g.id] || null, k = j && this.manifesto.slugs[j.slug];
+const l = {
+m:f, p:g, slug: null, perfil: null, comNormal: false, rej: true, soCor: true, veg: false, lt: { modo: 'razao' }, nos: { cor: [], normal: [], orm: [] }, res: {},
+uAo: null, uPom: null, uAoK: null, pom: false
+};
+if (k) {
+const m = (typeof globalThis !== 'undefined' && globalThis.BimTextura) || null;
+const n = m && m.arquivos ? m.arquivos(j.slug, true) : null;
+const o = n && i(n.cor, true);
+if (o) {
+o.anisotropy = this.anisoMax;
+l.slug = j.slug; l.res.cor = o; l.faceM = k.m > 0 ? k.m : 1.2; l.forca = j.forca;
+const p = m && m.BIB && m.BIB[j.slug] && m.BIB[j.slug].media;
+l.faceLum = p ? Math.max(0.2126 * c(p[0]) + 0.7152 * c(p[1]) + 0.0722 * c(p[2]), 0.05) : 0.6;
+}
+}
+try { this._grafoRejunte(l, h, g); } catch (m) { this.falhas.push({ slug: 'rejunte:' + g.id, erro: 'grafo: ' + String(m && m.message || m) }); return false; }
+f.map = null; f.normalMap = null; f.roughnessMap = null; f.clearcoatMap = null;
+f.userData.mat2k = true; f.userData.rejunteAnalitico = true;
+this.entradas.push(l); this.nRejunte++;
+return true;
+}
+_grafoRejunte(f, g, h) {
+const { uv:i, vec2:j, vec3:k, float:l, mix:m, clamp:n, floor:o, fract:p, sin:q, smoothstep:r, min:s, max:t, dFdx:u, dFdy:v, length:w, texture:x, normalMap:y, mx_fractal_noise_float:z, dot:A, select:B, positionWorld:C } = e;
+const D = f.m, E = g.peca[0], F = g.peca[1], G = Math.max(0.0005, g.junta || 0.002) / 2;
+const H = (g.corJunta || [0.7, 0.68, 0.64]).map(c), I = g.rugJunta != null ? g.rugJunta : 0.9, J = g.variacao != null ? g.variacao : 0.02;
+const K = i();
+const L = K.div(j(E, F)), M = o(L), N = p(L);
+const O = s(N.x, l(1).sub(N.x)).mul(E), P = s(N.y, l(1).sub(N.y)).mul(F);
+const Q = s(O, P);
+const R = u(K), S = v(K);
+const T = t(w(R), w(S)).add(1e-5);
+const U = s(l(G), Q.add(T.mul(0.5))), V = t(l(-G), Q.sub(T.mul(0.5)));
+const W = n(U.sub(V), 0, T).div(T);
+const X = p(q(A(M, j(127.1, 311.7))).mul(43758.5453)), Y = p(X.mul(97.13).add(0.31));
+let Z = l(1);
+if (f.slug) {
+const ma = f.faceM, na = Y.greaterThan(0.5);
+const oa = N.mul(j(E, F)).div(ma).add(j(X.mul(9.7), Y.mul(7.3)));
+const pa = B(na, oa.yx, oa);
+const qa = B(na, R.yx, R).div(ma), ra = B(na, S.yx, S).div(ma);
+const sa = x(f.res.cor).sample(pa).grad(qa, ra); f.nos.cor.push(sa);
+Z = m(l(1), A(sa.rgb, k(0.2126, 0.7152, 0.0722)).div(f.faceLum), f.forca);
+}
+const _ = m(l(0.985), l(1.015), z(C.mul(1.1), 3, 2.0, 0.5).mul(0.5).add(0.5).clamp(0, 1));
+const $ = k(D.color.r, D.color.g, D.color.b);
+const aa = $.mul(m(l(1 - J), l(1 + J), X)).mul(Z).mul(_);
+D.colorNode = m(aa, k(H[0], H[1], H[2]), W);
+D.roughnessNode = m(l(h.rugosidade).mul(m(l(0.9), l(1.1), Y)), l(I), W);
+if (h.clearcoat > 0) D.clearcoatNode = l(h.clearcoat).mul(l(1).sub(W));
+D.aoNode = l(1).sub(W.mul(0.45));
+const ba = 0.0009, ca = 0.0007;
+const da = n(Q.sub(G).div(ba), 0, 1);
+const ea = da.mul(l(1).sub(da)).mul(6 * ca / ba);
+const fa = l(1).sub(r(ba * 0.8, ba * 3.0, T));
+const ga = B(N.x.lessThan(0.5), l(1), l(-1)), ha = B(N.y.lessThan(0.5), l(1), l(-1));
+const ia = O.lessThan(P);
+const ja = B(ia, ea.mul(ga).negate(), l(0)), ka = B(ia, l(0), ea.mul(ha).negate());
+const la = fa.mul(Math.max(0.3, (h.relevo || 0.25) * 2));
+D.normalNode = y(k(ja.mul(la), ka.mul(la), l(1)).normalize().mul(0.5).add(0.5));
+}
+_tex(f, g, h, i) {
+const j = new d.Texture(f);
+j.wrapS = j.wrapT = d.RepeatWrapping; j.colorSpace = g ? d.SRGBColorSpace : d.NoColorSpace;
+j.magFilter = d.LinearFilter; j.minFilter = d.LinearMipmapLinearFilter; j.generateMipmaps = true;
+j.flipY = false;
+this.texturas.push(j);
+this.bytes += bytesTextura(h, i);
+return j;
+}
+async _bitmap(f, g) {
+const h = await fetch(f);
+if (!h.ok) throw new Error('HTTP ' + h.status + ' ' + f);
+const i = await h.blob();
+const j = { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+if (g) { j.resizeWidth = g; j.resizeQuality = 'high'; }
+return createImageBitmap(i, j);
+}
+async _cinza(f) {
+const g = await this._bitmap(f), h = g.width, i = g.height;
+const j = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(h, i) : Object.assign(document.createElement('canvas'), { width: h, height: i });
+const k = j.getContext('2d', { willReadFrequently: true });
+k.drawImage(g, 0, 0); g.close();
+const l = k.getImageData(0, 0, h, i).data, m = new Uint8Array(h * i);
+for (let n = 0; n < m.length; n++) m[n] = l[n * 4];
+return { g:m, w:h, h:i };
+}
+_urlsDe(f) {
+if (!this.fonte) return urlsDe(f, this.manifesto, this.base);
+const g = urlsDe(f, this.manifesto, REL_2K); if (!g || !this._urls) return null;
+const h = {};
+for (const i of Object.keys(g)) { if (this._urls[g[i]]) h[i] = this._urls[g[i]]; }
+return h.cor || h.normal ? h : null;
+}
+async _fonte() {
+if (this.fonte && this.fonte !== 'auto') return this.fonte;
+try { this.fonte = await import('./bimpesado.js'); } catch (f) { this.fonte = null; this.pesado = { erro: 'bimpesado: ' + String(f && f.message || f) }; }
+return this.fonte;
+}
+async _carregarSlug(f, g, h, i) {
+const j = this._urlsDe(f); if (!j) throw new Error('sem URLs');
+const k = this._tok, l = h === 'peq' && !i;
+const [m, n, o, p, q] = await Promise.all([
+l ? null : this._bitmap(j.cor), !i && g && j.normal ? this._bitmap(j.normal, h === '2k' ? 0 : 1024) : null,
+!i && j.rugosidade ? this._cinza(j.rugosidade) : null, !i && j.ao ? this._cinza(j.ao) : null, !i && j.altura ? this._cinza(j.altura) : null
+]);
+if (k !== this._tok) { if (m) m.close(); if (n) n.close(); throw new Error('cena trocada'); }
+const r = o || p || q;
+const s = { cor: null, normal: null, orm: null, mediaAO: 1, degrau:h };
+if (m) {
+s.cor = this._tex(m, true, m.width, m.height);
+s.cor.onUpdate = () => { try { m.close(); } catch (t) { } s.cor.image = null; s.cor.onUpdate = null; };
+}
+if (n) { s.normal = this._tex(n, false, n.width, n.height); s.normal.onUpdate = () => { try { n.close(); } catch (t) { } s.normal.image = null; s.normal.onUpdate = null; }; }
+if (r) {
+const t = (o || r).w, u = (o || r).h;
+const v = empacotarORM(p && p.g, o && o.g, q && q.g, t, u, p && p.w, p && p.h, q && q.w, q && q.h);
+const w = new d.DataTexture(v.px, t, u, d.RGBAFormat, d.UnsignedByteType);
+w.wrapS = w.wrapT = d.RepeatWrapping; w.colorSpace = d.NoColorSpace; w.magFilter = d.LinearFilter; w.minFilter = d.LinearMipmapLinearFilter;
+w.generateMipmaps = true; w.needsUpdate = false;
+this.texturas.push(w); this.bytes += bytesTextura(t, u);
+s.orm = w; s.mediaAO = v.mediaAO; s.temAO = !!p; s.temAltura = !!q;
+}
+return s;
+}
+conferir() {
+const f = (h, i, j) => { const k = new d.DataTexture(new Uint8Array([h, i, j, 255]), 1, 1, d.RGBAFormat, d.UnsignedByteType); k.wrapS = k.wrapT = d.RepeatWrapping; k.needsUpdate = true; this.texturas.push(k); return k; };
+const g = {};
+this.entradas.forEach((h) => {
+[['cor', 255, 255, 255], ['normal', 128, 128, 255], ['orm', 255, 255, 255]].forEach(([i, j, k, l]) => {
+const m = h.res[i];
+if (m && (m.userData.erro || !m.image)) {
+const n = g[i] || (g[i] = f(j, k, l));
+h.res[i] = n; h.nos[i].forEach((o) => { o.value = n; });
+this.falhas.push({ slug: h.slug || ('rejunte:' + h.p.id), erro: 'reserva 1K de ' + i + ' não carregou' });
+}
+});
+});
+}
+async iniciar(f, g) {
+if (!this.ativo || !this.entradas.length) { this.fase = 'sem 2K'; return this.info(); }
+const h = this._tok, i = performance.now();
+const j = areasPorMaterial(f), k = {};
+this.entradas.forEach((u) => {
+if (!u.slug) return;
+const v = (g || []).indexOf(u.m), w = k[u.slug] || (k[u.slug] = { slug: u.slug, area: 0, normal: false, soCor: true });
+w.area += j[v] || 0; w.normal = w.normal || u.comNormal; w.soCor = w.soCor && !!u.soCor;
+});
+this.plano = planejar(Object.keys(k).map((u) => k[u]), this.manifesto, this.qualidade);
+let l = this.plano.carregar.slice();
+if (this.fonte) {
+const u = await this._fonte();
+if (h !== this._tok) return null;
+if (!u) { this.fase = 'sem 2K (módulo de download não carregou)'; return this.info(); }
+const v = {}, w = [];
+l.forEach((z) => { v[z] = arquivosDoSlug(urlsDe(z, this.manifesto, REL_2K), k[z].normal, this.plano.degraus[z] || '2k', k[z].soCor); v[z].forEach((A) => { if (w.indexOf(A) < 0) w.push(A); }); });
+let x = await u.disponiveis(w);
+if (h !== this._tok) return null;
+this.pesado = { pedidas: w.length, guardadas: w.length - x.faltam.length, mbFaltando: Math.round(x.bytesFaltam / 1048576), baixou: 0 };
+if (x.faltam.length) {
+this.fase = 'baixando 2K';
+const z = await u.baixar(x.faltam, { rotulo: 'texturas de alta qualidade' });
+if (h !== this._tok) return null;
+this.pesado.baixou = z.baixados || 0; this.pesado.offline = !!z.offline; this.pesado.motivo = z.motivo || null; this.pesado.falhas = (z.falhas || []).length;
+x = await u.disponiveis(w);
+if (h !== this._tok) return null;
+}
+this._urls = x.urls;
+const y = {}; x.faltam.concat(x.desconhecidos).forEach((z) => { y[z] = 1; });
+l = l.filter((z) => !v[z].some((A) => y[A]));
+if (!l.length) { this.fase = this.pesado.offline ? 'sem 2K (sem rede: fica o 1K)' : 'sem 2K (fica o 1K)'; return this.info(); }
+}
+this.fase = 'carregando';
+const m = l, n = m.length, o = (u) => new Promise((v) => setTimeout(v, u));
+const p = [];
+let q = 0;
+const r = (u, v) => {
+const w = Math.min(this.anisoMax, Math.max(this.aniso, this.entradas.some((x) => x.slug === u && (x.rej || x.perfil.aniso)) ? 16 : 0));
+[v.cor, v.normal, v.orm].forEach((x) => { if (x) { x.anisotropy = w; x.needsUpdate = true; } });
+this.entradas.filter((x) => x.slug === u).forEach((x) => {
+if (v.cor) { x.res.cor = v.cor; x.nos.cor.forEach((y) => { y.value = v.cor; }); }
+if (v.normal && x.comNormal) { x.res.normal = v.normal; x.nos.normal.forEach((y) => { y.value = v.normal; }); }
+if (v.orm && x.uAoK) {
+x.res.orm = v.orm; x.nos.orm.forEach((y) => { y.value = v.orm; });
+x.uAoK.value = fatorAO(v.mediaAO);
+if (v.temAO) x.uAo.value = 1;
+if (v.temAltura && x.pom) x.uPom.value = 1;
+}
+});
+this.aplicados.push(u);
+};
+const s = async () => {
+while (m.length && h === this._tok) {
+const u = m.shift();
+try { const v = await this._carregarSlug(u, k[u].normal, this.plano.degraus[u] || '2k', k[u].soCor); if (h !== this._tok) return; this.pacotes[u] = v; p.push(u); }
+catch (v) { if (h === this._tok) { this.falhas.push({ slug:u, erro: String(v && v.message || v) }); q++; } }
+}
+};
+const t = async () => {
+while (h === this._tok && q < n) {
+if (p.length) { const u = p.shift(); r(u, this.pacotes[u]); q++; await o(140); }
+else await o(60);
+}
+};
+await Promise.all([s(), s(), t()]);
+if (h !== this._tok) return null;
+this.fase = 'pronto'; this.ms = Math.round(performance.now() - i);
+return this.info();
+}
+info() {
+return {
+ativo: this.ativo, qualidade: this.qualidade, fase: this.fase, materiais: this.entradas.length, paralaxe: this.pom, passos: this.passos,
+rejunte: this.nRejunte, luma: this.nLuma, aniso: this.nAniso,
+aplicados: this.aplicados.slice(), plano: this.plano, texturasMB: Math.round(this.bytes / 1048576), tetoMB: TETO_MB[this.qualidade],
+falhas: this.falhas.slice(), ms: this.ms, erroManifesto: this.erroManifesto, pesado: this.pesado
+};
+}
+descartar() {
+this._tok = (this._tok || 0) + 1;
+this.texturas.forEach((f) => {
+try { if (f.image && f.image.close) f.image.close(); } catch (g) { }
+try { f.onUpdate = null; f.dispose(); } catch (g) { }
+f.image = null;
+});
+this.texturas = []; this.pacotes = {}; this.entradas = []; this.bytes = 0; this.aplicados = []; this.fase = 'descartado';
+}
 }

@@ -1,75 +1,53 @@
-/* =====================================================================
- * alvprevia.js — OS BLOCOS ENQUANTO A PAREDE É PUXADA (26/12/2026, pedido do Rogério: "quando a gente estiver modelando,
- * na planta baixa, ele vai mostrando os blocos").
- *
- * Motor puro: recebe a parede que o clique vai criar e as que já existem, devolve a 1ª fiada em planta e o recado do módulo.
- * Quem desenha é o js/bimplantamodelar.js. Só vale para parede de bloco ESTRUTURAL.
- *
- * Com o traço ENCADEADO a ponta solta conta como canto: a próxima parede nasce dela. Sem isso a prévia fechava a ponta livre
- * e os blocos mudavam todos assim que a parede seguinte era puxada.
- *
- * Teste: node tools/test-alvprevia.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function num(v, d) { var n = Number(v); return v == null || v === "" || !isFinite(n) ? d : n; }
-  function fmt(v) { return v.toFixed(2).replace(".", ","); }
-  var ult = { chave: "", r: null };
-
-  function pontas(c) { var L = num(c.comprimento, 0) / 2, co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)); return [{ x: c.cx - L * co, z: c.cz + L * si }, { x: c.cx + L * co, z: c.cz - L * si }]; }
-  function distSeg(p, a, b) { var vx = b.x - a.x, vz = b.z - a.z, q = vx * vx + vz * vz, t = q > 1e-12 ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.z - a.z) * vz) / q)) : 0, dx = p.x - a.x - t * vx, dz = p.z - a.z - t * vz; return Math.sqrt(dx * dx + dz * dz); }
-
-  /* a parede encosta nesta outra? (uma ponta de uma perto do eixo da outra, ou os eixos se cruzam) */
-  function encosta(c, o) {
-    var a = pontas(c), b = pontas(o), m = (num(c.espessura, 0.14) + num(o.espessura, 0.14)) / 2 + 0.05;
-    if (Math.min(distSeg(a[0], b[0], b[1]), distSeg(a[1], b[0], b[1]), distSeg(b[0], a[0], a[1]), distSeg(b[1], a[0], a[1])) < m) return true;
-    function lado(p, q, r) { return (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x); }
-    return lado(a[0], a[1], b[0]) * lado(a[0], a[1], b[1]) < 0 && lado(b[0], b[1], a[0]) * lado(b[0], b[1], a[1]) < 0;
-  }
-
-  function foraDoModulo(r) { return r.juntasFora.length > 0 || r.pecas.some(function (p) { return p.k < 2 && (p.papel === "compensador" || p.papel === "cortado"); }); }
-  /* fecha só com 39 e meio bloco no pano (34 só na amarração): é a medida que vale sugerir */
-  function redonda(r) { return !foraDoModulo(r) && !r.pecas.some(function (p) { return p.k < 2 && p.papel === "amarracao-l" && p.pano; }); }
-  function copia(o, k, v) { var n = {}; Object.keys(o).forEach(function (q) { n[q] = o[q]; }); n[k] = v; return n; }
-
-  /* c = a caixa que o clique vai criar; caixas = as do modelo; o = { encadeado, frameDe, aMundo, vaos }.
-     Devolve null (não é bloco estrutural) ou { blocos, noModulo, texto, familia, medidas } */
-  function calcular(c, caixas, o) {
-    var U = dep("AlvUnidades", "./alvunidades.js"), A = dep("AlvAssentamento", "./alvassentamento.js"), A3 = dep("AlvAssentamento3D", "./alvassentamento3d.js"), P = dep("AlvPlanta", "./alvplanta.js"), PC = global.ParedeCamadas;
-    if (!c || !U || !A || !A3 || !P || c.arco || !(num(c.comprimento, 0) >= 0.4)) return null;
-    var fam = A3.familiaDe(c, false), F = fam && U.familia(fam); if (!F || F.funcao !== "estrutural") return null;
-    var nova = copia(copia(c, "id", "~nova"), "tipo", "parede"), viz = (caixas || []).filter(function (k) { return k && k.tipo === "parede" && !k.arco && A3.familiaDe(k, false) && encosta(nova, k); });
-    var chave = JSON.stringify([c.cx, c.cz, c.rotY, c.comprimento, fam, !!o.encadeado, viz.map(function (k) { return [k.id, k.cx, k.cz, k.rotY, k.comprimento]; })]);
-    if (ult.chave === chave) return ult.r;
-    var todas = [nova].concat(viz), pp = pontas(nova);
-    /* a ponta solta do traço encadeado: uma parede curta, em esquadro, faz o papel da próxima */
-    var solta = pp.map(function (q) { return !viz.some(function (k) { var b = pontas(k); return distSeg(q, b[0], b[1]) < (num(k.espessura, 0.14)) / 2 + 0.04; }); });
-    if (o.encadeado) pp.forEach(function (q, i) {
-      if (!solta[i]) return;
-      var r = num(c.rotY, 0) + Math.PI / 2, L = 1.15;
-      todas.push(copia(copia(copia(copia(copia(nova, "id", "~canto" + i), "rotY", r), "comprimento", L), "cx", q.x + Math.cos(r) * L / 2), "cz", q.z - Math.sin(r) * L / 2));
-    });
-    var w = A3.paredesDoEstado({ caixas: todas }, o.vaos || {}, true, o.frameDe, o.aMundo, false).filter(function (x) { return x.id === "~nova"; })[0]; if (!w) return null;
-    var jj = w.junta ? { junta: w.junta } : null, ent = copia(copia(w.entrada, "H", 0.61), "apoios", []), r = A.paginar(ent, jj); if (!r.ok) return null;
-    var wN = 0; if (PC && PC.ehCamadas && PC.ehCamadas(c)) { var Lc = PC.layout(c), k = Lc.camadas[Lc.nucleo]; if (k) wN = (k.w0 + k.w1) / 2 * Lc.sgn; }
-    var out = { familia: fam, blocos: P.planta(nova, r, { fiada: 1, wN: wN }).blocos, noModulo: redonda(r), medidas: [], texto: "" };
-    if (out.noModulo) out.texto = "blocos no módulo";
-    else {
-      /* com outra medida o canto da ponta pode trocar a fiada que passa: vale a que fechar */
-      var f = ent.fim, troca = f && f.fiadas ? copia(ent, "fim", copia(copia(f, "fiadas", [f.fiadas[1], f.fiadas[0]]), "passa", f.passa === "par" ? "impar" : (f.passa === "impar" ? "par" : f.passa))) : null;
-      if (solta[1]) [-1, 1].forEach(function (s) {   /* a medida mais perto que fecha só com bloco de linha, para menos e para mais */
-        var L0 = s < 0 ? Math.ceil(w.entrada.L / 0.05 - 1e-6) * 0.05 : Math.floor(w.entrada.L / 0.05 + 1e-6) * 0.05;
-        for (var q = 1; q <= 5; q++) { var L1 = Math.round((L0 + s * q * 0.05) * 100) / 100; if (L1 < 0.5) return; if ([ent, troca].some(function (e) { var r1 = e && A.paginar(copia(e, "L", L1), jj); return r1 && r1.ok && redonda(r1); })) { out.medidas.push(L1); return; } }
-      });
-      var comp = r.pecas.some(function (p) { return p.k < 2 && p.papel === "compensador"; });
-      out.texto = (comp ? "com compensador" : (foraDoModulo(r) ? "junta fora de 1 cm" : "com bloco 34 no pano")) + (out.medidas.length ? " (no módulo: " + out.medidas.map(fmt).join(" ou ") + " m)" : "");
-    }
-    ult = { chave: chave, r: out };
-    return out;
-  }
-
-  var AlvPrevia = { calcular: calcular, encosta: encosta };
-  global.AlvPrevia = AlvPrevia;
-  if (typeof module !== "undefined" && module.exports) module.exports = AlvPrevia;
+/*RA:e02b15757a1cc1843e49f4a4cc6841d0:0b17079f125373937f83209113279157*/
+(function (a) {
+"use strict";
+function b(n, o) { if (a[n]) return a[n]; if (typeof require === "function") { try { return require(o); } catch (p) {} } return null; }
+function c(n, o) { var p = Number(n); return n == null || n === "" || !isFinite(p) ? o : p; }
+function d(n) { return n.toFixed(2).replace(".", ","); }
+var e = { chave: "", r: null };
+function f(n) { var o = c(n.comprimento, 0) / 2, p = Math.cos(c(n.rotY, 0)), q = Math.sin(c(n.rotY, 0)); return [{ x: n.cx - o * p, z: n.cz + o * q }, { x: n.cx + o * p, z: n.cz - o * q }]; }
+function g(n, o, p) { var q = p.x - o.x, r = p.z - o.z, s = q * q + r * r, t = s > 1e-12 ? Math.max(0, Math.min(1, ((n.x - o.x) * q + (n.z - o.z) * r) / s)) : 0, u = n.x - o.x - t * q, v = n.z - o.z - t * r; return Math.sqrt(u * u + v * v); }
+function h(n, o) {
+var p = f(n), q = f(o), r = (c(n.espessura, 0.14) + c(o.espessura, 0.14)) / 2 + 0.05;
+if (Math.min(g(p[0], q[0], q[1]), g(p[1], q[0], q[1]), g(q[0], p[0], p[1]), g(q[1], p[0], p[1])) < r) return true;
+function s(t, u, v) { return (u.x - t.x) * (v.z - t.z) - (u.z - t.z) * (v.x - t.x); }
+return s(p[0], p[1], q[0]) * s(p[0], p[1], q[1]) < 0 && s(q[0], q[1], p[0]) * s(q[0], q[1], p[1]) < 0;
+}
+function i(n) { return n.juntasFora.length > 0 || n.pecas.some(function (o) { return o.k < 2 && (o.papel === "compensador" || o.papel === "cortado"); }); }
+function j(n) { return !i(n) && !n.pecas.some(function (o) { return o.k < 2 && o.papel === "amarracao-l" && o.pano; }); }
+function k(n, o, p) { var q = {}; Object.keys(n).forEach(function (r) { q[r] = n[r]; }); q[o] = p; return q; }
+function l(n, o, p) {
+var q = b("AlvUnidades", "./alvunidades.js"), r = b("AlvAssentamento", "./alvassentamento.js"), s = b("AlvAssentamento3D", "./alvassentamento3d.js"), t = b("AlvPlanta", "./alvplanta.js"), u = a.ParedeCamadas;
+if (!n || !q || !r || !s || !t || n.arco || !(c(n.comprimento, 0) >= 0.4)) return null;
+var v = s.familiaDe(n, false), w = v && q.familia(v); if (!w || w.funcao !== "estrutural") return null;
+var x = k(k(n, "id", "~nova"), "tipo", "parede"), y = (o || []).filter(function (O) { return O && O.tipo === "parede" && !O.arco && s.familiaDe(O, false) && h(x, O); });
+var z = JSON.stringify([n.cx, n.cz, n.rotY, n.comprimento, v, !!p.encadeado, y.map(function (O) { return [O.id, O.cx, O.cz, O.rotY, O.comprimento]; })]);
+if (e.chave === z) return e.r;
+var A = [x].concat(y), B = f(x);
+var C = B.map(function (O) { return !y.some(function (P) { var Q = f(P); return g(O, Q[0], Q[1]) < (c(P.espessura, 0.14)) / 2 + 0.04; }); });
+if (p.encadeado) B.forEach(function (O, P) {
+if (!C[P]) return;
+var Q = c(n.rotY, 0) + Math.PI / 2, R = 1.15;
+A.push(k(k(k(k(k(x, "id", "~canto" + P), "rotY", Q), "comprimento", R), "cx", O.x + Math.cos(Q) * R / 2), "cz", O.z - Math.sin(Q) * R / 2));
+});
+var D = s.paredesDoEstado({ caixas: A }, p.vaos || {}, true, p.frameDe, p.aMundo, false).filter(function (O) { return O.id === "~nova"; })[0]; if (!D) return null;
+var E = D.junta ? { junta: D.junta } : null, F = k(k(D.entrada, "H", 0.61), "apoios", []), G = r.paginar(F, E); if (!G.ok) return null;
+var H = 0; if (u && u.ehCamadas && u.ehCamadas(n)) { var I = u.layout(n), J = I.camadas[I.nucleo]; if (J) H = (J.w0 + J.w1) / 2 * I.sgn; }
+var K = { familia: v, blocos: t.planta(x, G, { fiada: 1, wN: H }).blocos, noModulo: j(G), medidas: [], texto: "" };
+if (K.noModulo) K.texto = "blocos no módulo";
+else {
+var L = F.fim, M = L && L.fiadas ? k(F, "fim", k(k(L, "fiadas", [L.fiadas[1], L.fiadas[0]]), "passa", L.passa === "par" ? "impar" : (L.passa === "impar" ? "par" : L.passa))) : null;
+if (C[1]) [-1, 1].forEach(function (O) {
+var P = O < 0 ? Math.ceil(D.entrada.L / 0.05 - 1e-6) * 0.05 : Math.floor(D.entrada.L / 0.05 + 1e-6) * 0.05;
+for (var Q = 1; Q <= 5; Q++) { var R = Math.round((P + O * Q * 0.05) * 100) / 100; if (R < 0.5) return; if ([F, M].some(function (S) { var T = S && r.paginar(k(S, "L", R), E); return T && T.ok && j(T); })) { K.medidas.push(R); return; } }
+});
+var N = G.pecas.some(function (O) { return O.k < 2 && O.papel === "compensador"; });
+K.texto = (N ? "com compensador" : (i(G) ? "junta fora de 1 cm" : "com bloco 34 no pano")) + (K.medidas.length ? " (no módulo: " + K.medidas.map(d).join(" ou ") + " m)" : "");
+}
+e = { chave: z, r: K };
+return K;
+}
+var m = { calcular: l, encosta: h };
+a.AlvPrevia = m;
+if (typeof module !== "undefined" && module.exports) module.exports = m;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

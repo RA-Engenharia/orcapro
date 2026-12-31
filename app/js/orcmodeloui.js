@@ -1,729 +1,626 @@
-/* =====================================================================
- * orcmodeloui.js — ORÇAMENTO PELO MODELO, na tela do BIM (F1, 07/10/2026)
- *
- * Só na prévia (?previa=visual), como o resto do BIM novo. O motor é o
- * js/orcmodelo.js (puro); aqui é só a tela:
- *   • Propriedades da peça › "Orçamento": código, descrição, quantidade,
- *     MO/MAT/EQ, horas por função, duração e peso — e a escolha das
- *     composições (o tipo da família, os serviços dela, as camadas da peça,
- *     os serviços da parede/laje/pilar/viga/cobertura criadas no editor);
- *   • painel "Orçamento do modelo" (gaveta da direita): soma AO VIVO por
- *     composição, horas por função, prazo, peso, pendências — e o botão que
- *     cria o orçamento da obra com os itens.
- *
- * ⚠ ENVIAR AO ORÇAMENTO CRIA UM ORÇAMENTO NOVO — nunca escreve num que já
- *   existe. O orçamento da obra pode estar aprovado, travado, com proposta
- *   emitida; mexer nele por baixo é o tipo de coisa que esta base proíbe. O
- *   caminho é o mesmo do "Levantamento BIM" (App.criarOrcamentoDoBIM) e da
- *   importação de planilha: Orcamento.novo → addEtapa → addItem com o item
- *   da base SINAPI (preço vigente) e MO/MAT/EQ pela proporção do analítico
- *   (Analitico.quebra) → Store.salvarOrcamento. As composições que não
- *   fecharam (sem código, pendente, unidade) são MOSTRADAS antes de lançar e
- *   não entram — nada some calado.
- * ⚠ A família nunca leva preço: a conta é feita com a base carregada agora.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var CHAVE = "orcapro:bim:orcmodelo:v1";   /* só conveniência deste aparelho: equipe e horas/dia */
-
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function U() { return global.Util; }
-  function fmt(n, c) { var u = U(); return u && u.fmtNum ? u.fmtNum(n, c == null ? 2 : c) : String(Math.round(Number(n || 0) * 100) / 100).replace(".", ","); }
-  function moeda(n) { var u = U(); return u && u.fmtMoeda ? u.fmtMoeda(n) : "R$ " + fmt(n, 2); }
-  function toast(t, k, ms) { try { if (global.UI && UI.toast) UI.toast(t, k || "info", ms); } catch (e) {} }
-  function curto(s, n) { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
-  function unTela(u) { var k = String(u || "").toLowerCase(); return k === "m2" ? "m²" : k === "m3" ? "m³" : k; }
-  function ro(id, rot, v, motivo) { return { id: id, rotulo: rot, leitura: true, valor: v == null || v === "" ? "—" : v, motivo: motivo }; }
-  /* hora pequena com 2 casas: o pilar de 0,18 m³ dá 0,02 h de pedreiro, e "0,0 h" leria como zero */
-  function horasTxt(hs) { return (hs || []).map(function (h) { return h.funcao + " " + fmt(h.h, h.h < 10 ? 2 : 1) + " h"; }).join(" · ") || "—"; }
-
-  var OrcModeloUI = {
-    _prefs: null, _carregando: false, _t: null,
-
-    ativo: function () { try { return document.documentElement.getAttribute("data-visual") === "nova"; } catch (e) { return false; } },
-    prefs: function () {
-      if (!this._prefs) {
-        var o = {}; try { o = JSON.parse(localStorage.getItem(CHAVE) || "{}") || {}; } catch (e) { o = {}; }
-        this._prefs = { equipe: (o.equipe && typeof o.equipe === "object") ? o.equipe : {}, horasDia: o.horasDia > 0 && o.horasDia <= 24 ? +o.horasDia : 8, marmTabela: o.marmTabela === true };
-      }
-      return this._prefs;
-    },
-    gravarPrefs: function () { try { localStorage.setItem(CHAVE, JSON.stringify(this.prefs())); } catch (e) {} },
-    opcoes: function () {
-      var p = this.prefs(), o = { equipe: p.equipe, horasDia: p.horasDia, classeDe: global.SinapiMapa ? SinapiMapa.classeDe : null };
-      /* P10 (js/bimfases.js): a categoria da família (porta/janela demolida) e a fase da vista */
-      if (global.BIM && BIM.familiaCategoria) o.categoriaFamFases = function (id) { return BIM.familiaCategoria(id); };
-      try { if (global.BimP10UI && BimP10UI.ativo() && BimP10UI.fase) o.fase = BimP10UI.fase(); } catch (eF) {}
-      /* módulo Marmoraria: as bancadas de pedra pela tabela da empresa (só com o módulo liberado; sem ele, o caminho de sempre) */
-      try { if (p.marmTabela && global.MarmPrecos && global.MarmModulo && MarmModulo.liberado()) o.marmoraria = { tabela: MarmPrecos.tabela() }; } catch (eM) {}
-      return o;
-    },
-
-    /* ------------------------------------------------------------ BASE */
-    baseCarregada: function () { return !!(global.Analitico && Analitico.carregado); },
-    base: function () {
-      if (!this.baseCarregada() || !global.OrcModelo) return null;
-      var prop = { obter: function (c) { var x = null; try { x = global.Bases && Bases.obter ? Bases.obter("PROPRIA", c) : null; } catch (e) { x = null; } return x || (global.PropriasRA ? PropriasRA.obter(c) : null) || (global.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(c) : null); } };   /* 25/10/2026: e as da Metálica (PROP-MET-90xx, js/metalorc.js) — o perfil do abrigo orçado por kg na peça */   /* composição própria (PROP-…): a do cliente; faltando, a de fábrica RA (js/propriasra.js) */
-      return OrcModelo.baseComPreco(Analitico, global.Sinapi && Sinapi.obter ? Sinapi : null, prop);
-    },
-    rotuloBase: function () {
-      if (!this.baseCarregada()) return "base SINAPI analítica não carregada";
-      return "SINAPI analítico " + (Analitico.uf || "") + " " + (Analitico.competencia || "") + (Analitico.desonerado ? " (desonerado)" : "");
-    },
-    /* o MESMO caminho da aba Insumos do orçamento: App._prepararAnalitico dá
-       a lista de arquivos do estado e do regime; Analitico carrega uma vez */
-    carregarBase: function (depois) {
-      var self = this;
-      if (this.baseCarregada()) { if (depois) depois(); return; }
-      if (this._carregando) return;
-      if (!global.App || !App._prepararAnalitico || !global.Analitico || !Analitico.carregarArquivo) { toast("O detalhamento SINAPI não está disponível nesta instalação.", "erro"); return; }
-      var urls = App._prepararAnalitico();
-      if (!urls || !urls.alts || !urls.alts.length) { toast("Sem estado para a base SINAPI: escolha a UF em Tabelas de Preço e volte aqui.", "erro"); return; }
-      this._carregando = true; this.renderPainel(); this._repintarProps();
-      try { if (global.BimShell) BimShell.status("Carregando a base SINAPI analítica…"); } catch (eS) {}
-      Analitico.carregarArquivo(urls.alts).then(function () {
-        self._carregando = false; self.renderPainel(); self._repintarProps();
-        try { if (global.BimShell) BimShell.status("Base carregada: " + self.rotuloBase() + "."); } catch (eS2) {}
-        if (depois) depois();
-      })["catch"](function (e) {
-        self._carregando = false; self.renderPainel(); self._repintarProps();
-        if (e && e.message === "cancelado") return;
-        toast("Não consegui carregar a base SINAPI analítica. Confira a internet ou baixe a base do estado em Tabelas de Preço.", "erro");
-      });
-    },
-    descricao: function (cod) {
-      var a = global.Analitico && Analitico.obter ? Analitico.obter(cod) : null; if (a) return a.descricao || "";
-      var s = global.Sinapi && Sinapi.obter ? Sinapi.obter(cod) : null; return s ? s.descricao || "" : "";
-    },
-    rotuloCod: function (cod) { var d = this.descricao(cod); return cod + (d ? " — " + curto(d, 96) : ""); },
-    /* composições da classe que existem na base carregada e estão na unidade pedida */
-    candidatos: function (classe, un) {
-      var M = global.SinapiMapa, l = M && M.porClasse && M.porClasse[classe] ? M.porClasse[classe] : [];
-      if (!this.baseCarregada()) return l.slice();
-      var OM = global.OrcModelo;
-      return l.filter(function (c) { var a = Analitico.obter(c); return !!a && (!un || !OM || OM.mesmaUnidade(a.unidade, un)); });
-    },
-    _opcoesCod: function (classe, un, atual) {
-      var self = this, l = classe ? this.candidatos(classe, un) : [];
-      if (atual && l.indexOf(String(atual)) < 0) l = [String(atual)].concat(l);
-      return [{ id: "", rotulo: "— sem composição —" }].concat(l.map(function (c) { return { id: c, rotulo: self.rotuloCod(c) }; }));
-    },
-    _repintarProps: function () {
-      try {
-        var G = global.Gestao;
-        if (G && G._bimSelecao && /^edit:/.test(String(G._bimSelecao.uid || "")) && global.BimShell) BimShell.pintarProps(G._bimPropsPeca(G._bimSelecao));
-      } catch (e) {}
-    },
-
-    /* ----------------------------------------------- LINHAS COMUNS (Propriedades) */
-    _linhaResultado: function (pid, l) {
-      if (!l) return [];
-      var out = [];
-      if (l.status !== "ok") { out.push(ro(pid + ":st", "Situação", l.status === "pendente" ? "Pendente — código fora da base" : l.status === "unidade" ? "Unidade não bate" : l.status === "sem-base" ? "Base não carregada" : l.status === "fora-escopo" ? "Fora do escopo da obra" : "Sem código", (l.avisos || []).join(" · "))); return out; }
-      out.push(ro(pid + ":q", "Quantidade", fmt(l.quantidade, 3) + " " + unTela(l.unidadeQto) + " × " + moeda(l.unitario.total)));
-      out.push(ro(pid + ":c", "Custo (MO / MAT / EQ)", moeda(l.custo.total) + " (" + moeda(l.custo.mo) + " / " + moeda(l.custo.mat) + " / " + moeda(l.custo.eq) + ")"));
-      out.push(ro(pid + ":h", "Horas", horasTxt(l.horas)));
-      return out;
-    },
-    _linhasResumo: function (r) {
-      if (!r || !r.resumo) return [];
-      var s = r.resumo, out = [ro("orc:tot", "Total da peça", moeda(s.custo.total)), ro("orc:tot-h", "Horas da peça", fmt(s.horasTotal, 1) + " h — " + horasTxt(s.horas))];
-      out.push(ro("orc:dur", "Duração (equipe)", s.funcaoCritica ? fmt(s.prazoSequencialDias, 2) + " dia(s) — crítica: " + s.funcaoCritica + ", " + fmt(s.horasDia, 1) + " h/dia" : "—", "Pessoas por função e horas por dia: no painel Orçamento do modelo"));
-      out.push(ro("orc:peso", "Peso", r.peso && r.peso.ok ? fmt(r.peso.kg, 1) + " kg" : "sem peso", r.peso && !r.peso.ok ? r.peso.motivo : (r.peso && r.peso.porMaterial ? r.peso.porMaterial.map(function (p) { return p.material + " " + fmt(p.kNm3, 1) + " kN/m³ (" + p.ref + ")"; }).join("; ") : "")));
-      var av = []; (r.linhas || []).forEach(function (l) { (l.avisos || []).forEach(function (a) { if (av.indexOf(a) < 0) av.push(a); }); });
-      av.slice(0, 4).forEach(function (a, i) { out.push(ro("orc:av" + i, "Aviso", curto(a, 90), a)); });
-      return out;
-    },
-    _botaoBase: function () {
-      var self = this;
-      return { id: "orc:carregar", rotulo: "Base SINAPI", tipo: "botao", rotuloBotao: this._carregando ? "Carregando…" : "Carregar a base", fn: function () { self.carregarBase(); } };
-    },
-
-    /* ------------------------------------------------- FAMÍLIA COLOCADA */
-    secoesFamilia: function (id) {
-      if (!this.ativo() || !global.BIM || !BIM.instanciaInfo || !global.OrcModelo) return [];
-      var info = BIM.instanciaInfo(id); if (!info || !info.avaliado || !info.avaliado.quantitativo) return [];
-      var self = this, av = info.avaliado, inst = info.instancia, q = av.quantitativo, base = this.base();
-      var fam = global.FamiliaUI && FamiliaUI.obter ? FamiliaUI.obter(inst.famId) : null;
-      var r = base ? OrcModelo.daFamilia(av, base, this.opcoes(), inst.servicos) : null;
-      var ps = [];
-      if (!base) ps.push(this._botaoBase());
-      ps.push(ro("orc:cod", "Código", q.codigo ? q.codigo + (q.codigoOrigem === "tipo" ? " (do tipo)" : " (da família)") : "— sem código: troque o tipo ou edite a família"));
-      /* js/orcmodelo.js daFamilia: a composição posta nesta peça já é a peça inteira. Sem esta linha a tela mostrava o código do tipo como se ele somasse */
-      if (r && r.pecaDaInstancia) ps.push(ro("orc:inst", "Vale a composição desta peça", "a camada abaixo já traz a louça inteira; o código do tipo e os itens dele não somam"));
-      if (q.codigo) ps.push(ro("orc:desc", "Descrição", curto(this.descricao(q.codigo) || q.descricao, 90), this.descricao(q.codigo)));
-      if (r) ps = ps.concat(this._linhaResultado("orc:p", r.linhas[0]));
-      else ps.push(ro("orc:q0", "Quantidade", fmt(q.quantidade, 3) + " " + unTela(q.unidade)));
-      /* serviços da família (fôrma, armação…): a peça escolhe a composição */
-      var sobre = {}; (inst.servicos || []).forEach(function (s) { var m = /^servico:(.+)$/.exec(s.medida); if (m) sobre[m[1]] = s; });
-      var defs = {}; ((fam && fam.servicos) || []).forEach(function (s) { defs[s.id] = s; });
-      (av.servicos || []).forEach(function (s) {
-        var d = defs[s.id] || {}, atual = sobre[s.id] ? sobre[s.id].codigo : s.codigo;
-        ps.push({ id: "orc:fs:" + s.id, rotulo: s.descricao + " (" + fmt(s.quantidade, 2) + " " + unTela(s.unidade) + ")", tipo: "lista", valor: atual || "", opcoes: self._opcoesCod(d.classe, s.unidade, atual) });
-        if (r && atual) { var l = r.linhas.filter(function (x) { return x.servico === s.id; })[0]; if (l) ps = ps.concat(self._linhaResultado("orc:fs:" + s.id, l)); }
-      });
-      /* camadas da peça sobre a quantidade da família (ex.: reboco nas 2 faces) */
-      var extras = (inst.servicos || []).map(function (s, i) { return { s: s, i: i }; }).filter(function (x) { return x.s.medida === "quantidade"; });
-      var M = global.SinapiMapa, hosp = "familia:" + ((fam && fam.categoria) || "generico");
-      extras.forEach(function (x, k) {
-        var cl = M ? M.classeDe(x.s.codigo) : null;
-        ps.push({ id: "orc:cx:" + x.i, rotulo: "Camada " + (k + 1) + (cl && M.classes[cl] ? " — " + M.classes[cl].nome : ""), tipo: "lista", valor: x.s.codigo, opcoes: self._opcoesCod(cl, q.unidade, x.s.codigo) });
-        ps.push({ id: "orc:cf:" + x.i, rotulo: "Camada " + (k + 1) + " — fator (faces)", tipo: "numero", passo: 1, valor: x.s.fator || 1 });
-        if (r) { var l2 = r.linhas.filter(function (y) { return y.servico === "inst" + k; })[0]; if (l2) ps = ps.concat(self._linhaResultado("orc:cx:" + x.i, l2)); }
-        ps.push({ id: "orc:cr:" + x.i, rotulo: "Camada " + (k + 1), tipo: "botao", rotuloBotao: "Tirar", fn: function () { self.mudarFamilia(id, "orc:cr:" + x.i); self._repintarProps(); } });
-      });
-      var cls = this._classesPorUnidade(M ? M.classesPara(q.unidade === "m2" && /parede/.test(hosp) ? "parede" : hosp) : [], q.unidade);
-      if (cls.length) ps.push({ id: "orc:cadd", rotulo: "Adicionar camada", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher —" }].concat(cls.map(function (k) { return { id: k, rotulo: M.classes[k].nome }; })) });
-      ps.push({ id: "orc:cdig", rotulo: "Camada por código", tipo: "texto", valor: "" });
-      if (r) ps = ps.concat(this._linhasResumo(r));
-      return [{ nome: "Orçamento", params: ps }];
-    },
-    _classesPorUnidade: function (classes, un) {
-      var M = global.SinapiMapa, OM = global.OrcModelo;
-      return (classes || []).filter(function (k) { var c = M && M.classes[k]; return c && c.medida !== null && (!un || !OM || OM.mesmaUnidade(c.un, un)); });
-    },
-    /* mudança vinda de Propriedades na família colocada → op "orcar" (desfaz como as outras) */
-    mudarFamilia: function (id, pid, valor) {
-      if (!global.BIM || !BIM.instanciaInfo || !BIM.elementoOrcar) return false;
-      var info = BIM.instanciaInfo(id); if (!info) return false;
-      var lista = JSON.parse(JSON.stringify(info.instancia.servicos || [])), M = global.SinapiMapa, m;
-      if ((m = /^orc:fs:(.+)$/.exec(pid))) {
-        lista = lista.filter(function (s) { return s.medida !== "servico:" + m[1]; });
-        if (String(valor || "").trim()) lista.push({ codigo: String(valor).trim(), medida: "servico:" + m[1], fator: 1 });
-      } else if ((m = /^orc:cx:(\d+)$/.exec(pid))) { if (lista[+m[1]]) lista[+m[1]].codigo = String(valor || "").trim(); if (!lista[+m[1]].codigo) lista.splice(+m[1], 1); }
-      else if ((m = /^orc:cf:(\d+)$/.exec(pid))) { var f = parseFloat(String(valor).replace(",", ".")); if (lista[+m[1]] && f > 0) lista[+m[1]].fator = f; }
-      else if ((m = /^orc:cr:(\d+)$/.exec(pid))) { lista.splice(+m[1], 1); }
-      else if (pid === "orc:cadd") {
-        var cl = M && M.classes[valor]; if (!cl) return false;
-        var un = info.avaliado && info.avaliado.quantitativo ? info.avaliado.quantitativo.unidade : "", c0 = this.candidatos(valor, un)[0];
-        if (!c0) { toast("Não há composição de \"" + cl.nome + "\" em " + unTela(un) + " na base carregada.", "aviso"); return false; }
-        lista.push({ codigo: c0, medida: "quantidade", fator: cl.fator || 1 });
-      } else if (pid === "orc:cdig") {
-        var cd = String(valor || "").trim(); if (!cd) return false;
-        lista.push({ codigo: cd, medida: "quantidade", fator: 1 });
-      } else return false;
-      return BIM.elementoOrcar(id, lista);
-    },
-
-    /* ------------------------------------- ELEMENTO DO EDITOR (parede, laje…) */
-    _elemento: function (id) {
-      var est = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; if (!est) return null;
-      var st = est.estado, el = (st.caixas || []).filter(function (c) { return c.id === id; })[0] || (st.coberturas || []).filter(function (c) { return c.id === id; })[0];
-      /* volume livre (B4): a classe de serviço segue a CATEGORIA escolhida
-         (volume "parede" oferece alvenaria; "genérico", as medidas de volume) */
-      var vol = !el && (st.volumes || []).filter(function (c) { return c.id === id; })[0];
-      if (vol) return { el: vol, tipo: vol.categoria && vol.categoria !== "generico" ? vol.categoria : "volume", areaVaos: 0, volume: true };
-      /* P3: telhado, borda do telhado e fundação (js/bimtelhado.js, js/bimfundacao.js) — o tipo é a categoria do registro */
-      if (!el) el = ["telhados", "bordas", "fundacoes"].map(function (k) { return (st[k] || []).filter(function (c) { return c && c.id === id; })[0]; }).filter(Boolean)[0] || null;
-      if (!el) return null;
-      var vaos = global.BimEdit && BimEdit.vaosDasParedes ? BimEdit.vaosDasParedes(st, BIM.familiaAvaliar) : {};
-      return { el: el, tipo: el.tipo || "cobertura", areaVaos: vaos[id] ? vaos[id].areaVaos : 0 };
-    },
-    /* P1-D: as medidas que o orçamento oferece por categoria vêm do REGISTRO
-       (js/bimparam.js, as definições com `orc`) — OrcModelo.medidasDaCategoria.
-       Só o volume livre (B4), que não é categoria do registro, fica aqui:
-       área = superfície da malha; comprimento = caminho da varredura ou altura
-       da extrusão. A lista na tela só oferece a medida que a peça TEM. */
-    MEDIDAS_VOLUME: ["volume", "area", "areaProjecao", "comprimento", "un", "kgPorM3"],
-    medidasPorTipo: function (tipo, volume, el) {
-      if (volume) return this.MEDIDAS_VOLUME;
-      return (global.OrcModelo && OrcModelo.medidasDaCategoria ? OrcModelo.medidasDaCategoria(tipo, el) : null) || ["area", "volume", "comprimento", "un"];
-    },
-    secoesElemento: function (id) {
-      if (!this.ativo() || !global.OrcModelo || !global.BimEdit) return [];
-      var x = this._elemento(id); if (!x) return [];
-      var self = this, el = x.el, base = this.base(), M = global.SinapiMapa, MU = BimEdit.MEDIDAS_ORC, ROT = BimEdit.MEDIDAS_ROTULO;
-      var r = OrcModelo.daElemento(el, x.areaVaos, base, this.opcoes()), med = r.medidas || {};
-      var ps = [];
-      if (!base) ps.push(this._botaoBase());
-      ps.push(ro("orc:med", "Medidas", ["area", "volume", "comprimento", "areaForma"].filter(function (k) { return med[k] != null; }).map(function (k) { return ROT[k] + " " + fmt(med[k], 2) + " " + unTela(MU[k]); }).join(" · ")));
-      var meds = this.medidasPorTipo(x.tipo, x.volume, el).filter(function (k) { return k === "kgPorM3" ? med.volume != null : med[k] != null; });
-      (el.servicos || []).forEach(function (s, i) {
-        var cl = M ? M.classeDe(s.codigo) : null, n = i === 0 ? "Principal" : "Serviço " + (i + 1);
-        var un = s.medida === "kgPorM3" ? "kg" : MU[s.medida];
-        ps.push({ id: "orc:ex:" + i, rotulo: n + (cl && M.classes[cl] ? " — " + M.classes[cl].nome : ""), tipo: "lista", valor: s.codigo, opcoes: self._opcoesCod(cl, un, s.codigo) });
-        ps.push({ id: "orc:em:" + i, rotulo: n + " — medida", tipo: "lista", valor: s.medida, opcoes: meds.map(function (k) { return { id: k, rotulo: ROT[k] + " (" + unTela(MU[k]) + ")" }; }) });
-        ps.push({ id: "orc:ef:" + i, rotulo: n + (s.medida === "kgPorM3" ? " — taxa (kg/m³)" : " — fator"), tipo: "numero", passo: s.medida === "kgPorM3" ? 5 : 1, valor: s.fator || 1 });
-        ps = ps.concat(self._linhaResultado("orc:ex:" + i, r.linhas[i]));
-        ps.push({ id: "orc:ed:" + i, rotulo: n, tipo: "botao", rotuloBotao: "Tirar", fn: function () { self.mudarElemento(id, "orc:ed:" + i); self._repintarProps(); } });
-      });
-      var cls = M ? M.classesPara(x.tipo).filter(function (k) { return M.classes[k].medida; }) : [];
-      if (cls.length) ps.push({ id: "orc:eadd", rotulo: (el.servicos || []).length ? "Adicionar serviço" : "Composição (tipo)", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher a classe —" }].concat(cls.map(function (k) { return { id: k, rotulo: M.classes[k].nome }; })) });
-      ps.push({ id: "orc:edig", rotulo: "Serviço por código", tipo: "texto", valor: "" });
-      ps = ps.concat(this._linhasResumo(r));
-      return [{ nome: "Orçamento", params: ps }];
-    },
-    mudarElemento: function (id, pid, valor) {
-      if (!global.BIM || !BIM.elementoOrcar) return false;
-      var x = this._elemento(id); if (!x) return false;
-      var lista = JSON.parse(JSON.stringify(x.el.servicos || [])), M = global.SinapiMapa, MU = BimEdit.MEDIDAS_ORC, m;
-      if ((m = /^orc:ex:(\d+)$/.exec(pid))) { if (!lista[+m[1]]) return false; lista[+m[1]].codigo = String(valor || "").trim(); if (!lista[+m[1]].codigo) lista.splice(+m[1], 1); }
-      else if ((m = /^orc:em:(\d+)$/.exec(pid))) { if (!lista[+m[1]] || !BimEdit.medidaValida(valor)) return false; lista[+m[1]].medida = valor; }
-      else if ((m = /^orc:ef:(\d+)$/.exec(pid))) { var f = parseFloat(String(valor).replace(",", ".")); if (!lista[+m[1]] || !(f > 0)) return false; lista[+m[1]].fator = f; }
-      else if ((m = /^orc:ed:(\d+)$/.exec(pid))) { lista.splice(+m[1], 1); }
-      else if (pid === "orc:eadd") {
-        var cl = M && M.classes[valor]; if (!cl || !cl.medida) return false;
-        var un = cl.medida === "kgPorM3" ? "kg" : MU[cl.medida], c0 = this.candidatos(valor, un)[0];
-        if (!c0) { toast("Não há composição de \"" + cl.nome + "\" na base carregada.", "aviso"); return false; }
-        lista.push({ codigo: c0, medida: cl.medida, fator: cl.medida === "kgPorM3" ? 1 : (cl.fator || 1) });
-        if (cl.medida === "kgPorM3") toast("Armação: informe a TAXA de aço (kg/m³) do projeto estrutural no campo ao lado — o modelo não sabe a armadura.", "aviso", 8000);
-      } else if (pid === "orc:edig") {
-        var cd = String(valor || "").trim(); if (!cd) return false;
-        var pad = { parede: "area", laje: "area", cobertura: "area", pilar: "volume", viga: "volume", telhado: "area", fundacao: "volume", borda: "comprimento" };   /* P3: telhado, fundação, borda */
-        lista.push({ codigo: cd, medida: x.volume ? "volume" : (pad[x.tipo] || "area"), fator: 1 });
-      } else return false;
-      return BIM.elementoOrcar(id, lista);
-    },
-    /* a Gestao chama aqui para os pids "orc:"; devolve true = repintar */
-    mudar: function (uid, pid, valor) {
-      var id = String(uid || "").replace(/^edit:/, "");
-      if (/^orc:carregar$/.test(pid)) { this.carregarBase(); return true; }
-      if (/^acab:/.test(pid)) return this.mudarAmbiente(id, pid, valor);   /* P2-C: rascunho do acabamento (só grava no Aplicar) */
-      var ehFam = /^f\d+$/.test(id);
-      var ok = ehFam ? this.mudarFamilia(id, pid, valor) : this.mudarElemento(id, pid, valor);
-      if (ok) this.aoMudarModelo();
-      return ok;
-    },
-
-    /* ------------------------------------- P2-C: ACABAMENTO POR AMBIENTE
-     * Propriedades do ambiente › "Acabamentos": os 4 acabamentos
-     * (piso, base, parede, forro) + a composição de cada serviço (piso,
-     * contrapiso, rodapé, parede, teto). A escolha fica num RASCUNHO na tela
-     * até "Aplicar por ambiente", que grava UMA op ajustarAmbiente (serviços
-     * + textos) — Ctrl+Z desfaz tudo. As quantidades vêm do
-     * js/bimacabamento.js; as linhas, do OrcModelo.daAmbiente (as mesmas do
-     * painel Orçamento do modelo). */
-    _acab: {},
-    _ambiente: function (id) {
-      var est = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; if (!est) return null;
-      var a = (est.estado.ambientes || []).filter(function (x) { return x && String(x.id) === String(id); })[0];
-      return a ? { a: a, estado: est.estado } : null;
-    },
-    ehAmbiente: function (id) { return !!this._ambiente(String(id || "").replace(/^edit:/, "")); },
-    _rascunho: function (id, a) {
-      var r = this._acab[id], BA = global.BimAcabamento;
-      if (!r || !r.sujo) {
-        var tx = {}; ((BA && BA.ACABS) || []).forEach(function (x) { tx[x.campo] = a[x.campo] || ""; });
-        r = this._acab[id] = { servicos: JSON.parse(JSON.stringify(a.servicos || [])), textos: tx, sujo: false, codMedida: (r && r.codMedida) || "areaPiso" };
-      }
-      return r;
-    },
-    _quant: function (x) {
-      var BA = global.BimAcabamento; if (!BA) return null;
-      var vaos = global.BimEdit && BimEdit.vaosDasParedes ? BimEdit.vaosDasParedes(x.estado, BIM.familiaAvaliar) : {};
-      return BA.quantidades(x.estado, { avaliarFam: BIM.familiaAvaliar, vaos: vaos }).porId[String(x.a.id)] || null;
-    },
-    /* as composições de um item (piso, rodapé…): as classes do mapa, na unidade da medida, agrupadas pela classe */
-    _opcoesItem: function (it, atual) {
-      var self = this, M = global.SinapiMapa, un = global.BimEdit && BimEdit.MEDIDAS_AMBIENTE ? BimEdit.MEDIDAS_AMBIENTE[it.medida] : "", vistos = {}, out = [{ id: "", rotulo: "— sem composição —" }];
-      if (atual) { vistos[atual] = 1; out.push({ id: String(atual), rotulo: self.rotuloCod(atual) }); }
-      it.classes.forEach(function (cl) {
-        var nome = M && M.classes[cl] ? M.classes[cl].nome : cl;
-        self.candidatos(cl, un).forEach(function (c) { if (vistos[c]) return; vistos[c] = 1; out.push({ id: c, rotulo: self.rotuloCod(c), grupo: nome }); });
-      });
-      return out;
-    },
-    secoesAmbiente: function (id) {
-      if (!this.ativo() || !global.OrcModelo || !global.BimAcabamento || !global.BimEdit) return [];
-      var x = this._ambiente(id); if (!x) return [];
-      var self = this, BA = BimAcabamento, a = x.a, r = this._rascunho(String(id), a), base = this.base(), Q = this._quant(x), ps = [];
-      if (!base) ps.push(this._botaoBase());
-      ps.push(ro("acab:q", "Quantidades", BA.resumoTexto(Q, function (v) { return fmt(v, 2); }), Q && Q.portas && Q.portas.length ? "Rodapé sem " + Q.portas.length + " porta(s): " + Q.portas.map(function (p) { return fmt(p.largura, 2) + " m"; }).join(", ") : ""));
-      BA.ACABS.forEach(function (ac) { ps.push({ id: "acab:tx:" + ac.campo, rotulo: ac.nome, tipo: "texto", valor: r.textos[ac.campo] || "" }); });
-      /* as linhas do rascunho (o mesmo motor do painel): quantidade, custo, situação */
-      var linhas = OrcModelo.daAmbiente({ nome: a.nome, servicos: r.servicos }, Q, base, this.opcoes()).linhas;
-      BA.ITENS.forEach(function (it) {
-        var meus = [];
-        r.servicos.forEach(function (s, i) { if (BA.itemDoServico(s) === it) meus.push(i); });
-        meus.forEach(function (i, j) {
-          var s = r.servicos[i], rot = it.rotulo + (meus.length > 1 ? " " + (j + 1) : "") + (s.rotulo && s.rotulo !== it.rotulo ? " (" + String(s.rotulo).replace(/^[^—]*—\s*/, "") + ")" : "");
-          ps.push({ id: "acab:sv:" + i, rotulo: rot + " — composição", tipo: "lista", valor: s.codigo, opcoes: self._opcoesItem(it, s.codigo) });
-          var l = linhas.filter(function (q) { return q.servico === "a" + i; })[0];
-          if (l) ps = ps.concat(self._linhaResultado("acab:sv:" + i, l));
-          ps.push({ id: "acab:rm:" + i, rotulo: rot, tipo: "botao", rotuloBotao: "Tirar", fn: function () { self.mudarAmbiente(id, "acab:rm:" + i); self._repintarProps(); } });
-        });
-        if (!meus.length || it.id === "parede") ps.push({ id: "acab:add:" + it.id, rotulo: it.rotulo + (meus.length ? " — mais uma camada" : " — composição"), tipo: "lista", valor: "", opcoes: self._opcoesItem(it, null) });
-      });
-      /* PARTE DO PISO (25/12/2026): cada área delimitada com a sua metragem e a composição dela. A escolha grava na hora (um Ctrl+Z desfaz) */
-      var RCp = global.BimRevestCena, partes = RCp && RCp.partesDe ? RCp.partesDe(a) : [];
-      partes.forEach(function (p, n) {
-        var q = Q && Q.partesPiso ? Q.partesPiso.filter(function (z) { return z.id === p.id; })[0] : null, rot = "Parte do piso " + (n + 1);
-        ps.push(ro("acab:pt:m:" + p.id, rot, p.material + (q ? " — " + fmt(q.area, 2) + " m²" : "")));
-        ps.push({ id: "acab:parte:cod:" + p.id, rotulo: rot + " — composição", tipo: "lista", valor: p.codigo || "", opcoes: self._opcoesItem(BA.itemPorId("piso"), p.codigo || null) });
-        var l = linhas.filter(function (z) { return z.servico === "parte:" + p.id; })[0];
-        if (l && p.codigo) ps = ps.concat(self._linhaResultado("acab:pt:" + p.id, l));
-        ps.push({ id: "acab:pt:ed:" + p.id, rotulo: rot, tipo: "botao", rotuloBotao: "Editar área", fn: function () { if (global.BimDelimitaUI) global.BimDelimitaUI.abrir({ id: a.id, face: "topo", camada: p.id, regiao: 0, comodo: true }); } });
-        ps.push({ id: "acab:pt:rm:" + p.id, rotulo: rot, tipo: "botao", rotuloBotao: "Remover parte", fn: function () { self.removerParte(id, p.id); } });
-      });
-      if (global.ParedeCebola && ParedeCebola.receitas) ps.push({ id: "acab:receita", rotulo: "Camadas da parede (Parede-Cebola)", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher a receita —" }].concat(ParedeCebola.receitas().map(function (k) { return { id: k.id, rotulo: k.rotulo }; })) });
-      ps.push({ id: "acab:cmed", rotulo: "Serviço por código — medida", tipo: "lista", valor: r.codMedida, opcoes: Object.keys(BA.MEDIDAS).map(function (k) { return { id: k, rotulo: BA.MEDIDAS[k].rotulo }; }) });
-      ps.push({ id: "acab:cod", rotulo: "Serviço por código", tipo: "texto", valor: "" });
-      var tot = 0, nOk = 0; linhas.forEach(function (l) { if (l.status === "ok") { tot += l.custo.total; nOk++; } });
-      ps.push(ro("acab:tot", "Total do ambiente", nOk ? moeda(tot) : "—"));
-      ps.push(ro("acab:st", "Situação", r.sujo ? "Rascunho — clique Aplicar por ambiente" : (r.servicos.length ? "Aplicado (" + r.servicos.length + " serviço(s))" : "Sem acabamento aplicado")));
-      ps.push({ id: "acab:aplicar", rotulo: "Acabamentos", tipo: "botao", rotuloBotao: "Aplicar por ambiente", fn: function () { self.aplicarAmbiente(id); } });
-      return [{ nome: "Acabamentos", params: ps }];
-    },
-    /* grava a lista de partes do piso mudada por `f` (uma op: Ctrl+Z desfaz) */
-    _gravarPartes: function (id, f) {
-      var x = this._ambiente(id), RCp = global.BimRevestCena; if (!x || !RCp || !global.BIM || !BIM.b2Op) return false;
-      var L = f(RCp.partesDe(x.a).map(function (p) { var o = {}, k; for (k in p) o[k] = p[k]; return o; }));
-      if (!BIM.b2Op({ op: "ajustarAmbiente", id: x.a.id, campos: { partesPiso: L.length ? L : null } })) { toast("O editor recusou a mudança do ambiente.", "erro"); return false; }
-      this.aoMudarModelo(); this._repintarProps();
-      return true;
-    },
-    removerParte: function (id, parte) { return this._gravarPartes(id, function (L) { return L.filter(function (p) { return p.id !== parte; }); }); },
-    mudarAmbiente: function (id, pid, valor) {
-      var x = this._ambiente(id), BA = global.BimAcabamento; if (!x || !BA) return false;
-      var cp = /^acab:parte:cod:(.+)$/.exec(pid);
-      if (cp) return this._gravarPartes(id, function (L) { L.forEach(function (p) { if (p.id !== cp[1]) return; var c = String(valor == null ? "" : valor).trim(); if (c) p.codigo = c.slice(0, 24); else delete p.codigo; }); return L; });
-      var r = this._rascunho(String(id), x.a), L = r.servicos, m, v = String(valor == null ? "" : valor).trim();
-      function item(med) { for (var i = 0; i < BA.ITENS.length; i++) if (BA.ITENS[i].medida === med) return BA.ITENS[i]; return null; }
-      if ((m = /^acab:sv:(\d+)$/.exec(pid))) { if (!L[+m[1]]) return false; if (v) L[+m[1]].codigo = v; else L.splice(+m[1], 1); }
-      else if ((m = /^acab:rm:(\d+)$/.exec(pid))) { if (!L[+m[1]]) return false; L.splice(+m[1], 1); }
-      else if ((m = /^acab:add:(\w+)$/.exec(pid))) { var it = BA.itemPorId(m[1]); if (!it || !v) return false; L.push({ codigo: v, medida: it.medida, fator: 1, acab: it.acab, rotulo: it.rotulo }); }
-      else if ((m = /^acab:tx:(\w+)$/.exec(pid))) { r.textos[m[1]] = v; }
-      else if (pid === "acab:cmed") { if (!BA.MEDIDAS[v]) return false; r.codMedida = v; return true; }
-      else if (pid === "acab:cod") { if (!v) return false; var ic = item(r.codMedida) || BA.ITENS[0]; L.push({ codigo: v, medida: ic.medida, fator: 1, acab: ic.acab, rotulo: ic.rotulo }); }
-      else if (pid === "acab:receita") {
-        if (!v || !global.ParedeCebola) return false;
-        var pc = ParedeCebola.camadasAmbiente(v, global.App && App._fontesExcluidas ? { excluirFontes: App._fontesExcluidas() } : undefined);
-        r.servicos = L = L.filter(function (s) { return s.medida !== "areaParede"; }).concat(pc.servicos);
-        if (pc.pendentes.length) toast("Parede-Cebola: " + pc.pendentes.length + " camada(s) sem composição — " + pc.pendentes.map(function (p) { return p.camada + " (" + p.motivo + ")"; }).join("; ") + ". Escolha à mão ou deixe de fora.", "aviso", 9000);
-      } else return false;
-      if (L.length > 16) { L.splice(16); toast("No máximo 16 serviços por ambiente.", "aviso"); }
-      r.sujo = true;
-      return true;
-    },
-    /* grava o rascunho no ambiente (UMA op) — o texto do acabamento vazio ganha a descrição da composição */
-    aplicarAmbiente: function (id) {
-      var x = this._ambiente(id), BA = global.BimAcabamento; if (!x || !BA || !global.BIM || !BIM.b2Op) return false;
-      var self = this, r = this._rascunho(String(id), x.a), tx = {};
-      BA.ACABS.forEach(function (ac) {
-        var t = String(r.textos[ac.campo] || "").trim();
-        if (!t) { var s = r.servicos.filter(function (q) { return q.acab === ac.id || (!q.acab && q.medida === ac.medida); })[0]; if (s) t = curto(self.descricao(s.codigo) || "", 120); }
-        tx[ac.campo] = t;
-      });
-      var op = BA.opAplicar(x.a.id, r.servicos, tx);
-      if (!op.ok) { toast(op.motivo, "erro"); return false; }
-      if (!BIM.b2Op(op.op)) { toast("O editor recusou a mudança do ambiente.", "erro"); return false; }
-      r.sujo = false; delete this._acab[String(id)];
-      try { if (global.BimShell) BimShell.status("Acabamentos aplicados ao ambiente " + ((x.a.nome || "Ambiente") + " " + (global.BimAmbiente && BimAmbiente.numero ? BimAmbiente.numero(x.a) || "" : "")).trim() + ": " + op.op.campos.servicos.length + " serviço(s) — as linhas estão no Orçamento do modelo (Ctrl+Z desfaz)."); } catch (e) {}
-      this.aoMudarModelo(); this._repintarProps();
-      return true;
-    },
-
-    /* ------------------------------------------------ PAINEL DO MODELO */
-    calcular: function () {
-      var base = this.base(), est = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
-      if (!base || !est || !global.OrcModelo) return null;
-      var r = OrcModelo.doModelo(est.estado, BIM.familiaAvaliar, base, this.opcoes()), self = this;
-      /* ⚠ a fita e o driver da sanca (SINAPI sem preço na UF) levam o material pela referência de mercado (js/hidprecomercado.js), que mora
-         no grupo "hidro", sob demanda. Sem ele as linhas ficam pendentes (faltaMercado): carrega o grupo UMA vez e recalcula — sem isto o
-         mesmo modelo dava totais diferentes conforme a tela aberta antes (revisão adversarial 18/12/2026) */
-      var K = global.Carregar, falta = r && (r.elementos || []).some(function (x) { return (x.linhas || []).some(function (l) { return l && l.faltaMercado; }); });
-      if (falta && !global.HidPrecoMercado && !this._hidroPedido && K && K.grupo && K.temGrupo && K.temGrupo("hidro")) {
-        this._hidroPedido = true;
-        K.grupo("hidro").then(function () { self.aoMudarModelo(); }, function () { self._hidroPedido = false; });
-      }
-      return r;
-    },
-    aoMudarModelo: function () {
-      var self = this; clearTimeout(this._t);
-      this._t = setTimeout(function () { var el = document.getElementById("bim-orcmod"); if (el && el.style.display !== "none") self.renderPainel(); }, 150);
-    },
-    /* o estilo do painel mora aqui (e não no css do BIM) para a mudança ficar num arquivo só */
-    _css: function () {
-      if (document.getElementById("om-css")) return;
-      var s = document.createElement("style"); s.id = "om-css";
-      s.textContent = "#bim-orcmod-corpo{font-size:12.5px}.om-cab{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}" +
-        ".om-base{opacity:.8}.om-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}" +
-        ".om-card{border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}.om-card b{font-size:16px}.om-card span{opacity:.75;font-size:11.5px}" +
-        ".om-mmq{opacity:.85;margin:2px 0 8px}.om-tab-env{overflow-x:auto}#bim-orcmod .om-tab{width:100%}#bim-orcmod .om-tab td,#bim-orcmod .om-tab th{padding:4px 8px}#bim-orcmod .om-tab .om-n{text-align:right;font-variant-numeric:tabular-nums}.om-tab td.om-d small{display:block;opacity:.7;font-size:10.5px;margin-top:1px}.om-tab td,.om-tab th{padding:3px 5px;font-size:12px;vertical-align:top;white-space:nowrap}" +
-        ".om-tab td.om-d{white-space:normal;min-width:150px}.om-tab td.om-d span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11px;line-height:1.3;text-transform:none}" +
-        "#bim-orcmod .om-eq{width:100%}#bim-orcmod .om-eq td{padding:3px 6px;font-size:12px;white-space:nowrap}#bim-orcmod .om-eq td:first-child{white-space:normal}" +
-        ".om-sec{margin-top:10px}.om-eq input{width:52px}.om-hd input{width:52px}.om-nota{font-size:11.5px;margin:4px 0}.om-pend ul{margin:4px 0;padding-left:18px}" +
-        ".om-acoes{display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}" +
-        ".om-disc{border:1px solid rgba(127,127,127,.35);border-radius:10px;margin:6px 0;overflow:hidden}.om-disc>summary{display:flex;gap:8px;align-items:center;padding:8px 10px;cursor:pointer;list-style:none}.om-disc>summary::-webkit-details-marker{display:none}" +
-        ".om-disc>summary b{flex:1;min-width:0}.om-disc>summary span{white-space:nowrap}.om-disc .om-pct{opacity:.75;font-size:11.5px;width:44px;text-align:right}.om-disc>summary:before{content:'';border:4px solid transparent;border-left-color:currentColor;opacity:.6}.om-disc[open]>summary:before{transform:rotate(90deg)}" +
-        ".om-barra{height:3px;background:rgba(127,127,127,.18)}.om-barra i{display:block;height:100%;background:var(--verde,#2e9e5b)}.om-et{display:flex;justify-content:space-between;gap:8px;padding:7px 10px 3px;font-weight:600}.om-disc .om-tab{margin:0 0 4px}";
-      document.head.appendChild(s);
-    },
-    /* O ORÇAMENTO POR DISCIPLINA: cada disciplina abre nas etapas dela, com o subtotal e a parte no custo direto (OrcModelo.porDisciplina) */
-    _disciplinasHtml: function (mod) {
-      var L = OrcModelo.porDisciplina(mod, this.opcoes()), g = {}, ordem = [], tot = mod.resumo.custo.total, aberto = this._abertas || (this._abertas = {}), h = "";
-      L.forEach(function (e) {
-        var l = e.porComposicao.filter(function (x) { return x.status === "ok"; }); if (!l.length) return;
-        if (!g[e.disciplina]) { g[e.disciplina] = { total: 0, etapas: [] }; ordem.push(e.disciplina); }
-        g[e.disciplina].total += e.custo.total; g[e.disciplina].etapas.push({ nome: e.nome, total: e.custo.total, linhas: l });
-      });
-      ordem.forEach(function (d) {
-        var x = g[d], pct = tot > 0 ? 100 * x.total / tot : 0;
-        h += '<details class="om-disc" data-om-disc="' + esc(d) + '"' + (aberto[d] ? " open" : "") + '><summary><b>' + esc(d) + '</b><span data-om="disc-total">' + moeda(x.total) + '</span><span class="om-pct">' + fmt(pct, 1) + '%</span></summary><div class="om-barra"><i style="width:' + Math.min(100, Math.max(0, pct)).toFixed(1) + '%"></i></div>';
-        x.etapas.forEach(function (et) {
-          h += '<div class="om-et"><span>' + esc(et.nome.replace(/^(Hidrossanitário|Elétrica): (.)/, function (m, a, c) { return c.toUpperCase(); })) + '</span><span>' + moeda(et.total) + '</span></div><div class="om-tab-env"><table class="tbl om-tab"><thead><tr><th>Código</th><th>Descrição</th><th class="om-n">Qtd</th><th class="om-n">Unit.</th><th class="om-n">Total</th></tr></thead><tbody>';
-          et.linhas.forEach(function (c) {
-            h += '<tr data-om-linha="' + esc(c.codigo) + '"' + (c.bloco ? ' data-om-bloco="' + esc(c.bloco) + '"' : "") + '><td>' + esc(c.codigo) + '</td><td class="om-d" title="' + esc(c.descricao) + '"><span>' + (c.bloco === "demolicao" ? "<b>Demolição</b> · " : "") + esc(c.descricao) + '</span><small title="' + esc(horasTxt(c.horas)) + '">' + fmt(c.horasTotal, 1) + " h · " + fmt(c.duracaoDias, 2) + " dia(s) · " + c.elementos.length + ' peça(s)</small></td><td class="om-n">' + fmt(c.quantidade, 2) + " " + esc(unTela(c.unidade)) + '</td><td class="om-n">' + (c.quantidade > 0 ? moeda(c.custo.total / c.quantidade) : "—") + '</td><td class="om-n">' + moeda(c.custo.total) + "</td></tr>";
-          });
-          h += "</tbody></table></div>";
-        });
-        h += "</details>";
-      });
-      return h;
-    },
-    renderPainel: function () {
-      var corpo = document.getElementById("bim-orcmod-corpo"); if (!corpo) return;
-      this._css();
-      var self = this, h = "";
-      h += '<div class="om-cab"><span class="om-base" data-om="base">' + esc(this.rotuloBase()) + "</span>" +
-        (this.baseCarregada() ? "" : '<button class="btn sm primary" data-om="carregar"' + (this._carregando ? ' disabled title="A base está carregando, aguarde."' : "") + ">" + (this._carregando ? "Carregando…" : "Carregar a base SINAPI") + "</button>") + "</div>";
-      var mod = this.calcular();
-      if (!mod) {
-        h += '<p class="muted" style="font-size:12.5px">' + (this.baseCarregada() ? "Abra o BIM e modele: paredes, lajes, pilares, vigas, coberturas e famílias criadas aqui entram no orçamento." : "O orçamento do modelo usa a base SINAPI ANALÍTICA do estado (insumos, horas de cada função). Carregue-a para ver custo, horas e prazo.") + "</p>";
-        corpo.innerHTML = h; this._ligar(corpo); return;
-      }
-      var s = mod.resumo, p = this.prefs();
-      h += '<div class="om-cards">' +
-        '<div class="om-card"><b data-om="total">' + moeda(s.custo.total) + '</b><span>custo direto (sem BDI)</span></div>' +
-        '<div class="om-card"><b data-om="horas">' + fmt(s.horasTotal, 1) + ' h</b><span>de mão de obra</span></div>' +
-        '<div class="om-card"><b data-om="prazo">' + fmt(s.prazoParaleloDias, 1) + "–" + fmt(s.prazoSequencialDias, 1) + ' dias</b><span>em paralelo – em sequência</span></div>' +
-        '<div class="om-card"><b data-om="peso">' + fmt(mod.peso.kg / 1000, 2) + ' t</b><span>' + mod.peso.comPeso + " peça(s) com peso" + (mod.peso.semPeso ? ", " + mod.peso.semPeso + " sem" : "") + "</span></div></div>";
-      h += '<div class="om-mmq">MO ' + moeda(s.custo.mo) + " · MAT " + moeda(s.custo.mat) + " · EQ " + moeda(s.custo.eq) + "</div>";
-      var ok = mod.porComposicao.filter(function (g) { return g.status === "ok"; });
-      h += this._disciplinasHtml(mod);
-      if (!ok.length) h += '<p class="muted">Nenhuma peça com composição ainda. Escolha a composição em Propriedades › Orçamento.</p>';
-      /* equipe: uma linha por função que o modelo pede */
-      if (s.horas.length) {
-        h += '<div class="om-sec"><b>Equipe</b> <label class="om-hd">horas/dia <input type="number" min="1" max="24" step="0.5" data-om="hd" value="' + p.horasDia + '"></label><table class="tbl om-eq"><tbody>';
-        s.horas.forEach(function (x) {
-          h += '<tr><td>' + esc(x.funcao) + "</td><td>" + fmt(x.h, 1) + ' h</td><td><input type="number" min="1" step="1" data-om-eq="' + esc(x.chave) + '" value="' + x.pessoas + '" aria-label="pessoas — ' + esc(x.funcao) + '"> pessoa(s)</td><td>' + fmt(x.dias, 2) + " dia(s)" + (x.funcao === s.funcaoCritica ? " · crítica" : "") + "</td></tr>";
-        });
-        h += '</tbody></table><p class="muted om-nota">Em paralelo: cada função sem esperar a outra (o piso). Em sequência: um serviço depois do outro (o teto). A sequência real é a do cronograma.</p></div>';
-      }
-      /* P10 (js/bimfases.js): a REFORMA em três blocos — construção, demolição e o existente (fora) */
-      if (mod.fases) {
-        var fz = mod.fases;
-        h += '<div class="om-sec" data-om="fases"><b>Reforma — fase "' + esc(fz.fase) + '"</b><div class="om-nota">Construção: <b data-om="fase-construcao">' + moeda(fz.construcao) + '</b> · Demolição: <b data-om="fase-demolicao">' + moeda(fz.demolicao) + "</b> (" + fz.demolidos.length + " peça(s))</div>" +
-          (fz.existentes.length ? '<div class="om-nota" data-om="fase-existentes">Existente, fora do orçamento (' + fz.existentes.length + "): " + esc(fz.existentes.map(function (x) { return x.rotulo; }).join(", ")) + "</div>" : "") + "</div>";
-      }
-      /* revisão A1: PREÇO PROVISÓRIO (mobiliário sob consulta) — entra no total com o maior preço da categoria, mas listado para cotar */
-      if (mod.pendenciasPreco && mod.pendenciasPreco.length) {
-        h += '<div class="om-sec om-pend" data-om="pendencias-preco"><b>Preço provisório — cotar com o fornecedor (' + mod.pendenciasPreco.length + ")</b><ul>" +
-          mod.pendenciasPreco.map(function (g) { return "<li><b>" + esc(g.codigo) + "</b> " + esc(curto(g.descricao.split(" — PREÇO PROVISÓRIO")[0], 90)) + " — " + moeda(g.custo.total) + " — " + esc(g.provisorio.motivo) + "</li>"; }).join("") + "</ul></div>";
-      }
-      var semPreco = mod.pendencias.filter(function (g) { return g.semPrecoBase && g.status === "pendente" && g.quantidade > 0; });
-      var foraOrc = mod.pendencias.filter(function (g) { return semPreco.indexOf(g) < 0; });
-      if (semPreco.length) {
-        h += '<div class="om-sec om-pend" data-om="sem-preco"><b>Entram no orçamento SEM PREÇO (' + semPreco.length + ") — o total acima não as contém</b><ul>" +
-          semPreco.map(function (g) { return "<li><b>" + esc(curto(g.descricao, 70)) + "</b> — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) + " — " + esc((g.avisos || [])[0] || g.status) + "</li>"; }).join("") + "</ul></div>";
-      }
-      if (foraOrc.length) {
-        h += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + foraOrc.length + ")</b><ul>";
-        /* P11: a pendência com quantidade (o volume de corte/aterro sem composição) mostra a quantidade */
-        foraOrc.forEach(function (g) { h += "<li" + (g.quantidade > 0 ? ' data-om-pend-qtd="' + esc(String(g.quantidade)) + '"' : "") + "><b>" + esc(g.codigo || "sem código") + "</b> " + esc(curto(g.descricao, 70)) + (g.quantidade > 0 ? " — " + fmt(g.quantidade, 2) + " " + esc(unTela(g.unidade)) : "") + " — " + g.elementos.length + " peça(s): " + esc((g.avisos || [])[0] || g.status) + "</li>"; });
-        h += "</ul></div>";
-      }
-      /* FORA DO ESCOPO DA OBRA (04/12/2026): decisão de escopo com o motivo — não é pendência e não entra no total; listado à parte para se ver */
-      if (mod.foraEscopo && mod.foraEscopo.length) {
-        h += '<div class="om-sec" data-om="fora-escopo"><b>Fora do escopo da obra (' + mod.foraEscopo.length + ")</b><ul>";
-        mod.foraEscopo.forEach(function (g) { h += "<li>" + esc(curto(String(g.descricao || "").replace(/^Fora do escopo da obra — /, ""), 90)) + " — " + g.elementos.length + " peça(s)</li>"; });
-        h += "</ul></div>";
-      }
-      /* módulo Marmoraria: escolher a tabela da marmoraria para as bancadas de pedra (substitui, não soma) */
-      try {
-        if (global.MarmModulo && MarmModulo.liberado() && global.MarmorariaUI && MarmorariaUI.bancadas().length)
-          h += '<div class="om-sec" data-om="marm-sec"><label><input type="checkbox" data-om="marm"' + (p.marmTabela ? " checked" : "") + '> Bancadas de pedra: usar a <b>tabela de preços da marmoraria</b> (no lugar da composição de cada bancada — não soma as duas)</label></div>';
-      } catch (eM2) {}
-      h += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm" data-om="planilha"' + (ok.length || semPreco.length ? "" : ' disabled title="Nenhum serviço está pronto para a planilha."') + '>Baixar planilha (.xlsx)</button><button class="btn sm primary" data-om="enviar"' + (ok.length || semPreco.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
-      corpo.innerHTML = h;
-      this._ultimo = mod;
-      this._ligar(corpo);
-    },
-    _ligar: function (corpo) {
-      var self = this;
-      corpo.onclick = function (e) {
-        var b = e.target.closest ? e.target.closest("[data-om]") : null; if (!b || b.tagName === "INPUT") return;
-        var k = b.getAttribute("data-om");
-        if (k === "carregar") self.carregarBase();
-        else if (k === "atualizar") self.renderPainel();
-        else if (k === "enviar") self.enviar();
-        else if (k === "planilha") self.baixarPlanilha();
-      };
-      /* a disciplina que a pessoa abriu continua aberta quando o modelo muda e o painel se refaz (o "toggle" não sobe: escuta na captura) */
-      if (!corpo._omToggle) { corpo._omToggle = true; corpo.addEventListener("toggle", function (e) { var d = e.target && e.target.getAttribute && e.target.getAttribute("data-om-disc"); if (d) (self._abertas = self._abertas || {})[d] = !!e.target.open; }, true); }
-      corpo.onchange = function (e) {
-        var t = e.target, p = self.prefs(), v = parseFloat(String(t.value).replace(",", "."));
-        if (t.getAttribute("data-om") === "marm") p.marmTabela = !!t.checked;
-        else if (t.getAttribute("data-om") === "hd") { if (v > 0 && v <= 24) p.horasDia = v; }
-        else if (t.getAttribute("data-om-eq")) { if (v >= 1) p.equipe[t.getAttribute("data-om-eq")] = Math.round(v); }
-        else return;
-        self.gravarPrefs(); self.renderPainel(); self._repintarProps();
-      };
-    },
-
-    /* ------------------------------------------------ ENVIAR AO ORÇAMENTO */
-    enviar: function () {
-      /* #87 + 22/12/2026: o orçamento sai do DESENHO e nunca o altera. Trecho com DN abaixo do exigido (ou água fria sem cálculo) → a mesma janela
-         dos documentos (HidCalcUI.porta): lista, "Gerar com os diâmetros do desenho" ou troca só do que a pessoa marcar */
-      var IU = global.BimInstUI, selfE = this, estE = null;
-      try { estE = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; } catch (e0) { estE = null; }
-      if (IU && IU.esperaConferencia && IU.esperaConferencia(estE && estE.estado, function () { selfE.enviar(); })) return;
-      var HC = global.HidCalcUI, tvD = HC && HC.travaDn ? HC.travaDn() : null;
-      if (tvD && tvD.bloqueia) {
-        var selfT = this;
-        if (!HC.porta || !HC.porta(function () { selfT.enviar(); }, "enviar ao orçamento")) toast(tvD.texto, "aviso");
-        return;
-      }
-      var self = this, mod = this.calcular();
-      if (!mod) { toast("Carregue a base SINAPI primeiro.", "aviso"); return; }
-      var seed = OrcModelo.paraOrcamento(mod, { nomeEtapa: "Modelo BIM — orçamento pelo modelo", porDisciplina: true, opcoes: this.opcoes() });
-      /* o mesmo código em duas disciplinas vira duas linhas: se isso sozinho passar do limite de itens do plano, vai a lista única de antes */
-      var limE = global.Auth && Auth.limite ? Auth.limite("limiteItensPorOrcamento") : Infinity;
-      if (seed.itens.length > limE) { var uni = OrcModelo.paraOrcamento(mod, { nomeEtapa: "Modelo BIM — orçamento pelo modelo" }); if (uni.itens.length <= limE) seed = uni; }
-      if (!seed.itens.length) { toast("Nada para lançar: nenhuma peça tem composição orçada.", "aviso"); return; }
-      var G = global.Gestao, obra = null;
-      try { obra = G && G._bimSel ? Store.obter(Auth.empresaId(), "obras", G._bimSel) : null; } catch (e) {}
-      var antes = []; try { antes = (Store.listarOrcamentos(Auth.empresaId()) || []).filter(function (o) { return o && o.origemBim && o.origemBim.obraId === (G && G._bimSel || null); }); } catch (e2) {}
-      /* o total da prévia = as composições que vão (status ok e quantidade > 0); por código pegava só a 1ª quando o mesmo código
-         vem em duas linhas (demolição, ESTIMATIVA do pré-lançamento de estrutura) */
-      var tot = 0; mod.porComposicao.forEach(function (g) { if (g.status === "ok" && g.quantidade > 0 && g.custo) tot += g.custo.total; });
-      var nSemPreco = seed.itens.filter(function (it) { return it.semPreco; }).length;
-      var html = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (obra ? " para a obra <b>" + esc(obra.nome) + "</b>" : "") + " com <b>" + seed.itens.length + " composição(ões)</b> do modelo — " + moeda(tot) + (nSemPreco ? " (parcial)" : "") + " de custo direto na base " + esc(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
-        '<div style="max-height:260px;overflow:auto"><table class="tbl" data-om="previa"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th></tr></thead><tbody>' +
-        seed.itens.map(function (it, iP) { return (it.etapa && (!iP || seed.itens[iP - 1].etapa !== it.etapa) ? '<tr data-om="previa-etapa"><td colspan="3"><b>' + esc(it.etapa) + "</b></td></tr>" : "") + "<tr><td>" + (it.semPreco ? "<b>SEM PREÇO</b>" : esc(it.codigo)) + "</td><td>" + esc(curto(it.descricao, 70)) + "</td><td>" + fmt(it.quantidade, 2) + " " + esc(unTela(it.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
-        (nSemPreco ? '<p data-om="previa-sem-preco" style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>' + nSemPreco + " item(ns) entram SEM PREÇO</b> (a SINAPI não tem composição): o total fica <b>parcial</b> até você informar o custo na planilha, e a proposta fica bloqueada.</p>" : "") +
-        (seed.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + seed.fora.length + "):</b> " + seed.fora.map(function (f) { return esc((f.codigo || "sem código") + " — " + f.motivo); }).join("; ") + "</p>" : "") +
-        (seed.foraEscopo && seed.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + seed.foraEscopo.length + "):</b> " + seed.foraEscopo.map(function (f) { return esc(String(f.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + f.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
-        (antes.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + antes.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
-        '<p class="muted" style="font-size:12px">O orçamento atual da obra não é tocado. Para trocá-lo por este, vincule em Obras › Vincular a um orçamento.</p>';
-      if (!global.UI || !UI.modal) return;
-      UI.modal("Enviar ao orçamento da obra", html, [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-        { texto: "Criar o orçamento", classe: "primary", onClick: function () { UI.fecharModal(); self.criarOrcamento(seed, obra); } }
-      ]);
-    },
-    /* MONTA o orçamento e NÃO grava: é o mesmo objeto que "Enviar ao orçamento" grava e que a planilha do painel e do ZIP das pranchas exporta */
-    montarOrc: function (seed, obra) {
-      var G = global.Gestao, orc = Orcamento.novo({ nome: "Orçamento do modelo — " + (obra ? obra.nome : "BIM"), obra: obra ? obra.nome : "" });
-      var porNome = {}, etapa = null, semPreco = 0;
-      seed.itens.forEach(function (it) {
-        /* uma etapa por disciplina e sistema (28/12/2026); a demolição da reforma também é etapa própria (P10) */
-        var nmE = it.etapa || (it.bloco === "demolicao" ? "Demolição (reforma)" : seed.nome);
-        etapa = porNome[nmE]; if (!etapa) { Orcamento.addEtapa(orc, nmE); etapa = porNome[nmE] = orc.etapas[orc.etapas.length - 1]; }
-        /* cruzeta / junção dupla: sem composição SINAPI — linha própria zerada e marcada, nunca procurada em base nenhuma */
-        if (it.semPreco) {
-          Orcamento.addItem(orc, etapa.id, { codigo: "", descricao: it.descricao, unidade: it.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, it.quantidade);
-          var nvS = etapa.itens[etapa.itens.length - 1]; if (nvS) { nvS.bimElementos = (it.elementos || []).slice(0, 200); nvS.semPrecoBase = { motivo: it.semPreco.motivo }; }
-          semPreco++;
-          return;
-        }
-        /* hidro (pendências finais, 18/10/2026): a REFERÊNCIA DE MERCADO entra como item próprio (fonte "MERCADO"), com o preço
-           de varejo levantado — só material; nunca procurada na SINAPI */
-        if (it.mercado) {
-          Orcamento.addItem(orc, etapa.id, { codigo: it.codigo, descricao: it.descricao, unidade: it.unidade, custoUnitario: it.mercado.custoUnitario, custoMO: it.mercado.custoMO || 0, custoMAT: it.mercado.custoMO ? 0 : it.mercado.custoUnitario, custoEQ: 0, baseFonte: it.mercado.baseFonte || "MERCADO" }, it.quantidade);
-          var nvM = etapa.itens[etapa.itens.length - 1]; if (nvM) nvM.bimElementos = (it.elementos || []).slice(0, 200);
-          if (nvM && it.mercado.provisorio) nvM.precoProvisorio = { motivo: it.mercado.provisorio.motivo, desde: "modelo" };   /* revisão A1: pendência de preço (cotar com o fornecedor) */
-          return;
-        }
-        var b = null;
-        if (/^PROP-/i.test(String(it.codigo))) {   /* composição própria (armário planejado PROP-MOB-90xx): da base PRÓPRIA, com os insumos */
-          var pr = null; try { pr = global.Bases && Bases.obter ? Bases.obter("PROPRIA", it.codigo) : null; } catch (eP) { pr = null; } if (!pr && global.PropriasRA) pr = PropriasRA.obter(it.codigo);
-          if (pr) { var itP = JSON.parse(JSON.stringify(pr)); itP.baseFonte = "PROPRIA"; if (!(Number(itP.custoUnitario) > 0)) semPreco++; Orcamento.addItem(orc, etapa.id, itP, it.quantidade); var nvP = etapa.itens[etapa.itens.length - 1]; if (nvP) nvP.bimElementos = (it.elementos || []).slice(0, 200); return; }
-        }
-        try { b = global.Bases && Bases.obter ? Bases.obter("SINAPI", it.codigo) : null; } catch (e) { b = null; }
-        if (!b && global.Sinapi && Sinapi.obter) b = Sinapi.obter(it.codigo);
-        var item;
-        if (b) {
-          item = JSON.parse(JSON.stringify(b)); item.baseFonte = "SINAPI";
-          var qb = Analitico.quebra(it.codigo, b.custoUnitario); item.custoMO = qb.custoMO; item.custoMAT = qb.custoMAT; item.custoEQ = qb.custoEQ;
-        } else {
-          /* a base sintética não tem o código (outra competência?): o preço é o do analítico carregado */
-          var a = Analitico.obter(it.codigo);
-          if (!a) { semPreco++; return; }   /* nem a sintética nem o analítico têm o código: não lança linha quebrada */
-          item = { codigo: a.codigo, descricao: a.descricao, unidade: a.unidade, custoUnitario: a.custoUnitario, custoMO: a.custoMO, custoMAT: a.custoMAT, custoEQ: a.custoEQ, baseFonte: "SINAPI" };
-        }
-        if (!(Number(item.custoUnitario) > 0)) semPreco++;
-        /* pré-lançamento de estrutura (js/conclanc.js): a quantidade é ESTIMATIVA de pré-dimensionamento — a marca vai na
-           descrição da linha (relatório e proposta mostram) e no campo estimativa (revisão 21/10/2026) */
-        if (it.estimativa && it.estimativa.motivo) item.descricao = String(item.descricao || "") + " — " + it.estimativa.motivo;
-        Orcamento.addItem(orc, etapa.id, item, it.quantidade);
-        var nv = etapa.itens[etapa.itens.length - 1];
-        if (nv && it.estimativa) nv.estimativa = { motivo: it.estimativa.motivo, desde: "modelo" };
-        if (nv) nv.bimElementos = (it.elementos || []).slice(0, 200);   /* de que peças do modelo a quantidade veio */
-      });
-      /* o carimbo da origem é a auditoria: quando, de que obra, de que base */
-      orc.origemBim = { obraId: (G && G._bimSel) || null, em: (U() && U().agoraISO) ? U().agoraISO() : new Date().toISOString(),
-                        base: this.rotuloBase(), composicoes: seed.itens.length, fora: seed.fora.length };
-      return { orc: orc, semPreco: semPreco };
-    },
-    /* A PLANILHA do orçamento do modelo sem criar orçamento nenhum. disciplinas: ["Hidrossanitário", ...] ou nada para todas.
-       Devolve Promise({ nome, blob, bytes, itens, semPreco, fora }). A base que falta é carregada antes; se não der, a promessa falha com o motivo. */
-    planilhaXlsx: function (disciplinas) {
-      var self = this;
-      return this._garantirBase().then(function () {
-        if (global.App && App._trialBloqueado && App._trialBloqueado()) throw new Error("o período de teste terminou");
-        if (global.Auth && Auth.podeUsar && !Auth.podeUsar("exportar")) throw new Error("exportar o orçamento é recurso do plano PRO");
-        if (!global.ExcelOrc || !ExcelOrc.gerar || !global.Orcamento) throw new Error("o gerador de planilha não carregou");
-        var mod = self.calcular(); if (!mod) throw new Error("abra o modelo no BIM");
-        var seed = OrcModelo.paraOrcamento(mod, { porDisciplina: true, opcoes: self.opcoes(), disciplinas: disciplinas });
-        if (!seed.itens.length) throw new Error("nenhuma peça tem composição orçada");
-        var obra = null; try { obra = global.Gestao && Gestao._bimSel ? Store.obter(Auth.empresaId(), "obras", Gestao._bimSel) : null; } catch (e) { obra = null; }
-        var mt = self.montarOrc(seed, obra);
-        return new Promise(function (ok, falha) {
-          ExcelOrc.gerar(mt.orc, { aoErro: falha, aoBlob: function (blob) {
-            var fr = new FileReader(); fr.onerror = function () { falha(new Error("não li a planilha gerada")); };
-            fr.onload = function () { ok({ nome: "orcamento-por-disciplina.xlsx", blob: blob, bytes: new Uint8Array(fr.result), itens: seed.itens.length, semPreco: mt.semPreco, fora: seed.fora.length, orc: mt.orc }); };
-            fr.readAsArrayBuffer(blob);
-          } });
-        });
-      });
-    },
-    _garantirBase: function () {
-      if (this.baseCarregada()) return Promise.resolve();
-      if (!global.App || !App._prepararAnalitico || !global.Analitico || !Analitico.carregarArquivo) return Promise.reject(new Error("a base SINAPI analítica não está nesta instalação"));
-      var urls = App._prepararAnalitico(); if (!urls || !urls.alts || !urls.alts.length) return Promise.reject(new Error("escolha o estado da base SINAPI em Tabelas de Preço"));
-      return Analitico.carregarArquivo(urls.alts).then(function () {}, function () { throw new Error("não carregou a base SINAPI analítica (confira a internet)"); });
-    },
-    /* o preço de UM código na base SINAPI instalada, pela MESMA ordem do montarOrc (sintética, depois analítica): a lista de material do pacote sai com o preço do orçamento do pacote.
-       Devolve Promise(consulta(codigo) → { valor, unidade, data } ou null); sem base, a promessa falha e quem chama fica com o preço da ficha. */
-    precosSinapi: function () {
-      return this._garantirBase().then(function () {
-        return function (cod) {
-          var b = null, d = ""; try { b = global.Bases && Bases.obter ? Bases.obter("SINAPI", cod) : null; } catch (e) { b = null; }
-          if (!b && global.Sinapi && Sinapi.obter) b = Sinapi.obter(cod);
-          if (b) d = global.Sinapi ? Sinapi.competencia : ""; else { b = Analitico.obter(cod); d = Analitico.competencia; }
-          return b && Number(b.custoUnitario) > 0 ? { valor: Number(b.custoUnitario), unidade: b.unidade, data: d || "" } : null;
-        };
-      });
-    },
-    baixarPlanilha: function () {
-      var A = global.App, self = this; if (this._baixando) return null;
-      if (A && A._trialBloqueado && A._trialBloqueado()) { if (A._avisoTrial) A._avisoTrial(); return null; }
-      this._baixando = true; toast("Gerando a planilha do orçamento…", "info");
-      return this.planilhaXlsx().then(function (r) {
-        self._baixando = false;
-        var u = URL.createObjectURL(r.blob), a = document.createElement("a"); a.href = u; a.download = r.nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
-        toast("Planilha gerada: " + r.itens + " serviço(s) por disciplina" + (r.semPreco ? ", " + r.semPreco + " sem preço (o total está parcial)" : "") + ".", r.semPreco ? "aviso" : "ok", 7000);
-        return r;
-      }, function (e) { self._baixando = false; toast("A planilha não saiu: " + (e && e.message || e) + ".", "erro", 8000); return null; });
-    },
-    criarOrcamento: function (seed, obra) {
-      var A = global.App, G = global.Gestao;
-      if (A && A._trialBloqueado && A._trialBloqueado()) { if (A._avisoTrial) A._avisoTrial(); return null; }
-      if (A && A._orcNovoRecusado && A._orcNovoRecusado()) return null;
-      if (!global.Orcamento || !global.Store || !global.Auth) { toast("O módulo de orçamento não carregou.", "erro"); return null; }
-      var lim = Auth.limite ? Auth.limite("limiteItensPorOrcamento") : Infinity;
-      if (seed.itens.length > lim) { toast("O modelo tem " + seed.itens.length + " composições e o seu plano aceita " + lim + " itens por orçamento.", "erro", 9000); return null; }
-      var mt = this.montarOrc(seed, obra), orc = mt.orc, semPreco = mt.semPreco;
-      var g = Store.salvarOrcamento(Auth.empresaId(), orc);
-      if (!g) { toast("Não gravei o orçamento (armazenamento cheio ou lista ilegível). Nada foi criado.", "erro", 9000); return null; }
-      try { console.info("[orcmodelo] orçamento criado " + orc.id + " (" + seed.itens.length + " itens, obra " + orc.origemBim.obraId + ")"); } catch (eC) {}
-      toast("Orçamento \"" + orc.nome + "\" criado: " + seed.itens.length + " composição(ões)" + (semPreco ? ", " + semPreco + " sem preço — o total está PARCIAL, revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
-      return orc;
-    }
-  };
-
-  global.OrcModeloUI = OrcModeloUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = OrcModeloUI;
+/*RA:54cd08020c419e575e523589d5e7e1a5:76ee8bcba488d3d1b8ef9d3b845248fd*/
+(function (a) {
+"use strict";
+var b = "orcapro:bim:orcmodelo:v1";
+function c(m) { return String(m == null ? "" : m).replace(/[&<>"]/g, function (n) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[n]; }); }
+function d() { return a.Util; }
+function e(m, n) { var o = d(); return o && o.fmtNum ? o.fmtNum(m, n == null ? 2 : n) : String(Math.round(Number(m || 0) * 100) / 100).replace(".", ","); }
+function f(m) { var n = d(); return n && n.fmtMoeda ? n.fmtMoeda(m) : "R$ " + e(m, 2); }
+function g(m, n, o) { try { if (a.UI && UI.toast) UI.toast(m, n || "info", o); } catch (p) {} }
+function h(m, n) { m = String(m || ""); return m.length > n ? m.slice(0, n - 1) + "…" : m; }
+function i(m) { var n = String(m || "").toLowerCase(); return n === "m2" ? "m²" : n === "m3" ? "m³" : n; }
+function j(m, n, o, p) { return { id: m, rotulo: n, leitura: true, valor: o == null || o === "" ? "—" : o, motivo: p }; }
+function k(m) { return (m || []).map(function (n) { return n.funcao + " " + e(n.h, n.h < 10 ? 2 : 1) + " h"; }).join(" · ") || "—"; }
+var l = {
+_prefs: null, _carregando: false, _t: null,
+ativo: function () { try { return document.documentElement.getAttribute("data-visual") === "nova"; } catch (m) { return false; } },
+prefs: function () {
+if (!this._prefs) {
+var m = {}; try { m = JSON.parse(localStorage.getItem(b) || "{}") || {}; } catch (n) { m = {}; }
+this._prefs = { equipe: (m.equipe && typeof m.equipe === "object") ? m.equipe : {}, horasDia: m.horasDia > 0 && m.horasDia <= 24 ? +m.horasDia : 8, marmTabela: m.marmTabela === true };
+}
+return this._prefs;
+},
+gravarPrefs: function () { try { localStorage.setItem(b, JSON.stringify(this.prefs())); } catch (m) {} },
+opcoes: function () {
+var m = this.prefs(), n = { equipe: m.equipe, horasDia: m.horasDia, classeDe: a.SinapiMapa ? SinapiMapa.classeDe : null };
+if (a.BIM && BIM.familiaCategoria) n.categoriaFamFases = function (o) { return BIM.familiaCategoria(o); };
+try { if (a.BimP10UI && BimP10UI.ativo() && BimP10UI.fase) n.fase = BimP10UI.fase(); } catch (o) {}
+try { if (m.marmTabela && a.MarmPrecos && a.MarmModulo && MarmModulo.liberado()) n.marmoraria = { tabela: MarmPrecos.tabela() }; } catch (o) {}
+return n;
+},
+baseCarregada: function () { return !!(a.Analitico && Analitico.carregado); },
+base: function () {
+if (!this.baseCarregada() || !a.OrcModelo) return null;
+var m = { obter: function (n) { var o = null; try { o = a.Bases && Bases.obter ? Bases.obter("PROPRIA", n) : null; } catch (p) { o = null; } return o || (a.PropriasRA ? PropriasRA.obter(n) : null) || (a.MetalOrc && MetalOrc.Propria && MetalOrc.Propria.obter ? MetalOrc.Propria.obter(n) : null); } };
+return OrcModelo.baseComPreco(Analitico, a.Sinapi && Sinapi.obter ? Sinapi : null, m);
+},
+rotuloBase: function () {
+if (!this.baseCarregada()) return "base SINAPI analítica não carregada";
+return "SINAPI analítico " + (Analitico.uf || "") + " " + (Analitico.competencia || "") + (Analitico.desonerado ? " (desonerado)" : "");
+},
+carregarBase: function (m) {
+var n = this;
+if (this.baseCarregada()) { if (m) m(); return; }
+if (this._carregando) return;
+if (!a.App || !App._prepararAnalitico || !a.Analitico || !Analitico.carregarArquivo) { g("O detalhamento SINAPI não está disponível nesta instalação.", "erro"); return; }
+var o = App._prepararAnalitico();
+if (!o || !o.alts || !o.alts.length) { g("Sem estado para a base SINAPI: escolha a UF em Tabelas de Preço e volte aqui.", "erro"); return; }
+this._carregando = true; this.renderPainel(); this._repintarProps();
+try { if (a.BimShell) BimShell.status("Carregando a base SINAPI analítica…"); } catch (p) {}
+Analitico.carregarArquivo(o.alts).then(function () {
+n._carregando = false; n.renderPainel(); n._repintarProps();
+try { if (a.BimShell) BimShell.status("Base carregada: " + n.rotuloBase() + "."); } catch (p) {}
+if (m) m();
+})["catch"](function (p) {
+n._carregando = false; n.renderPainel(); n._repintarProps();
+if (p && p.message === "cancelado") return;
+g("Não consegui carregar a base SINAPI analítica. Confira a internet ou baixe a base do estado em Tabelas de Preço.", "erro");
+});
+},
+descricao: function (m) {
+var n = a.Analitico && Analitico.obter ? Analitico.obter(m) : null; if (n) return n.descricao || "";
+var o = a.Sinapi && Sinapi.obter ? Sinapi.obter(m) : null; return o ? o.descricao || "" : "";
+},
+rotuloCod: function (m) { var n = this.descricao(m); return m + (n ? " — " + h(n, 96) : ""); },
+candidatos: function (m, n) {
+var o = a.SinapiMapa, p = o && o.porClasse && o.porClasse[m] ? o.porClasse[m] : [];
+if (!this.baseCarregada()) return p.slice();
+var q = a.OrcModelo;
+return p.filter(function (r) { var s = Analitico.obter(r); return !!s && (!n || !q || q.mesmaUnidade(s.unidade, n)); });
+},
+_opcoesCod: function (m, n, o) {
+var p = this, q = m ? this.candidatos(m, n) : [];
+if (o && q.indexOf(String(o)) < 0) q = [String(o)].concat(q);
+return [{ id: "", rotulo: "— sem composição —" }].concat(q.map(function (r) { return { id: r, rotulo: p.rotuloCod(r) }; }));
+},
+_repintarProps: function () {
+try {
+var m = a.Gestao;
+if (m && m._bimSelecao && /^edit:/.test(String(m._bimSelecao.uid || "")) && a.BimShell) BimShell.pintarProps(m._bimPropsPeca(m._bimSelecao));
+} catch (n) {}
+},
+_linhaResultado: function (m, n) {
+if (!n) return [];
+var o = [];
+if (n.status !== "ok") { o.push(j(m + ":st", "Situação", n.status === "pendente" ? "Pendente — código fora da base" : n.status === "unidade" ? "Unidade não bate" : n.status === "sem-base" ? "Base não carregada" : n.status === "fora-escopo" ? "Fora do escopo da obra" : "Sem código", (n.avisos || []).join(" · "))); return o; }
+o.push(j(m + ":q", "Quantidade", e(n.quantidade, 3) + " " + i(n.unidadeQto) + " × " + f(n.unitario.total)));
+o.push(j(m + ":c", "Custo (MO / MAT / EQ)", f(n.custo.total) + " (" + f(n.custo.mo) + " / " + f(n.custo.mat) + " / " + f(n.custo.eq) + ")"));
+o.push(j(m + ":h", "Horas", k(n.horas)));
+return o;
+},
+_linhasResumo: function (m) {
+if (!m || !m.resumo) return [];
+var n = m.resumo, o = [j("orc:tot", "Total da peça", f(n.custo.total)), j("orc:tot-h", "Horas da peça", e(n.horasTotal, 1) + " h — " + k(n.horas))];
+o.push(j("orc:dur", "Duração (equipe)", n.funcaoCritica ? e(n.prazoSequencialDias, 2) + " dia(s) — crítica: " + n.funcaoCritica + ", " + e(n.horasDia, 1) + " h/dia" : "—", "Pessoas por função e horas por dia: no painel Orçamento do modelo"));
+o.push(j("orc:peso", "Peso", m.peso && m.peso.ok ? e(m.peso.kg, 1) + " kg" : "sem peso", m.peso && !m.peso.ok ? m.peso.motivo : (m.peso && m.peso.porMaterial ? m.peso.porMaterial.map(function (q) { return q.material + " " + e(q.kNm3, 1) + " kN/m³ (" + q.ref + ")"; }).join("; ") : "")));
+var p = []; (m.linhas || []).forEach(function (q) { (q.avisos || []).forEach(function (r) { if (p.indexOf(r) < 0) p.push(r); }); });
+p.slice(0, 4).forEach(function (q, r) { o.push(j("orc:av" + r, "Aviso", h(q, 90), q)); });
+return o;
+},
+_botaoBase: function () {
+var m = this;
+return { id: "orc:carregar", rotulo: "Base SINAPI", tipo: "botao", rotuloBotao: this._carregando ? "Carregando…" : "Carregar a base", fn: function () { m.carregarBase(); } };
+},
+secoesFamilia: function (m) {
+if (!this.ativo() || !a.BIM || !BIM.instanciaInfo || !a.OrcModelo) return [];
+var n = BIM.instanciaInfo(m); if (!n || !n.avaliado || !n.avaliado.quantitativo) return [];
+var o = this, p = n.avaliado, q = n.instancia, r = p.quantitativo, s = this.base();
+var t = a.FamiliaUI && FamiliaUI.obter ? FamiliaUI.obter(q.famId) : null;
+var u = s ? OrcModelo.daFamilia(p, s, this.opcoes(), q.servicos) : null;
+var v = [];
+if (!s) v.push(this._botaoBase());
+v.push(j("orc:cod", "Código", r.codigo ? r.codigo + (r.codigoOrigem === "tipo" ? " (do tipo)" : " (da família)") : "— sem código: troque o tipo ou edite a família"));
+if (u && u.pecaDaInstancia) v.push(j("orc:inst", "Vale a composição desta peça", "a camada abaixo já traz a louça inteira; o código do tipo e os itens dele não somam"));
+if (r.codigo) v.push(j("orc:desc", "Descrição", h(this.descricao(r.codigo) || r.descricao, 90), this.descricao(r.codigo)));
+if (u) v = v.concat(this._linhaResultado("orc:p", u.linhas[0]));
+else v.push(j("orc:q0", "Quantidade", e(r.quantidade, 3) + " " + i(r.unidade)));
+var w = {}; (q.servicos || []).forEach(function (C) { var D = /^servico:(.+)$/.exec(C.medida); if (D) w[D[1]] = C; });
+var x = {}; ((t && t.servicos) || []).forEach(function (C) { x[C.id] = C; });
+(p.servicos || []).forEach(function (C) {
+var D = x[C.id] || {}, E = w[C.id] ? w[C.id].codigo : C.codigo;
+v.push({ id: "orc:fs:" + C.id, rotulo: C.descricao + " (" + e(C.quantidade, 2) + " " + i(C.unidade) + ")", tipo: "lista", valor: E || "", opcoes: o._opcoesCod(D.classe, C.unidade, E) });
+if (u && E) { var F = u.linhas.filter(function (G) { return G.servico === C.id; })[0]; if (F) v = v.concat(o._linhaResultado("orc:fs:" + C.id, F)); }
+});
+var y = (q.servicos || []).map(function (C, D) { return { s: C, i: D }; }).filter(function (C) { return C.s.medida === "quantidade"; });
+var z = a.SinapiMapa, A = "familia:" + ((t && t.categoria) || "generico");
+y.forEach(function (C, D) {
+var E = z ? z.classeDe(C.s.codigo) : null;
+v.push({ id: "orc:cx:" + C.i, rotulo: "Camada " + (D + 1) + (E && z.classes[E] ? " — " + z.classes[E].nome : ""), tipo: "lista", valor: C.s.codigo, opcoes: o._opcoesCod(E, r.unidade, C.s.codigo) });
+v.push({ id: "orc:cf:" + C.i, rotulo: "Camada " + (D + 1) + " — fator (faces)", tipo: "numero", passo: 1, valor: C.s.fator || 1 });
+if (u) { var F = u.linhas.filter(function (G) { return G.servico === "inst" + D; })[0]; if (F) v = v.concat(o._linhaResultado("orc:cx:" + C.i, F)); }
+v.push({ id: "orc:cr:" + C.i, rotulo: "Camada " + (D + 1), tipo: "botao", rotuloBotao: "Tirar", fn: function () { o.mudarFamilia(m, "orc:cr:" + C.i); o._repintarProps(); } });
+});
+var B = this._classesPorUnidade(z ? z.classesPara(r.unidade === "m2" && /parede/.test(A) ? "parede" : A) : [], r.unidade);
+if (B.length) v.push({ id: "orc:cadd", rotulo: "Adicionar camada", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher —" }].concat(B.map(function (C) { return { id: C, rotulo: z.classes[C].nome }; })) });
+v.push({ id: "orc:cdig", rotulo: "Camada por código", tipo: "texto", valor: "" });
+if (u) v = v.concat(this._linhasResumo(u));
+return [{ nome: "Orçamento", params: v }];
+},
+_classesPorUnidade: function (m, n) {
+var o = a.SinapiMapa, p = a.OrcModelo;
+return (m || []).filter(function (q) { var r = o && o.classes[q]; return r && r.medida !== null && (!n || !p || p.mesmaUnidade(r.un, n)); });
+},
+mudarFamilia: function (m, n, o) {
+if (!a.BIM || !BIM.instanciaInfo || !BIM.elementoOrcar) return false;
+var p = BIM.instanciaInfo(m); if (!p) return false;
+var q = JSON.parse(JSON.stringify(p.instancia.servicos || [])), r = a.SinapiMapa, s;
+if ((s = /^orc:fs:(.+)$/.exec(n))) {
+q = q.filter(function (y) { return y.medida !== "servico:" + s[1]; });
+if (String(o || "").trim()) q.push({ codigo: String(o).trim(), medida: "servico:" + s[1], fator: 1 });
+} else if ((s = /^orc:cx:(\d+)$/.exec(n))) { if (q[+s[1]]) q[+s[1]].codigo = String(o || "").trim(); if (!q[+s[1]].codigo) q.splice(+s[1], 1); }
+else if ((s = /^orc:cf:(\d+)$/.exec(n))) { var t = parseFloat(String(o).replace(",", ".")); if (q[+s[1]] && t > 0) q[+s[1]].fator = t; }
+else if ((s = /^orc:cr:(\d+)$/.exec(n))) { q.splice(+s[1], 1); }
+else if (n === "orc:cadd") {
+var u = r && r.classes[o]; if (!u) return false;
+var v = p.avaliado && p.avaliado.quantitativo ? p.avaliado.quantitativo.unidade : "", w = this.candidatos(o, v)[0];
+if (!w) { g("Não há composição de \"" + u.nome + "\" em " + i(v) + " na base carregada.", "aviso"); return false; }
+q.push({ codigo: w, medida: "quantidade", fator: u.fator || 1 });
+} else if (n === "orc:cdig") {
+var x = String(o || "").trim(); if (!x) return false;
+q.push({ codigo: x, medida: "quantidade", fator: 1 });
+} else return false;
+return BIM.elementoOrcar(m, q);
+},
+_elemento: function (m) {
+var n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null; if (!n) return null;
+var o = n.estado, p = (o.caixas || []).filter(function (s) { return s.id === m; })[0] || (o.coberturas || []).filter(function (s) { return s.id === m; })[0];
+var q = !p && (o.volumes || []).filter(function (s) { return s.id === m; })[0];
+if (q) return { el: q, tipo: q.categoria && q.categoria !== "generico" ? q.categoria : "volume", areaVaos: 0, volume: true };
+if (!p) p = ["telhados", "bordas", "fundacoes"].map(function (s) { return (o[s] || []).filter(function (t) { return t && t.id === m; })[0]; }).filter(Boolean)[0] || null;
+if (!p) return null;
+var r = a.BimEdit && BimEdit.vaosDasParedes ? BimEdit.vaosDasParedes(o, BIM.familiaAvaliar) : {};
+return { el: p, tipo: p.tipo || "cobertura", areaVaos: r[m] ? r[m].areaVaos : 0 };
+},
+MEDIDAS_VOLUME: ["volume", "area", "areaProjecao", "comprimento", "un", "kgPorM3"],
+medidasPorTipo: function (m, n, o) {
+if (n) return this.MEDIDAS_VOLUME;
+return (a.OrcModelo && OrcModelo.medidasDaCategoria ? OrcModelo.medidasDaCategoria(m, o) : null) || ["area", "volume", "comprimento", "un"];
+},
+secoesElemento: function (m) {
+if (!this.ativo() || !a.OrcModelo || !a.BimEdit) return [];
+var n = this._elemento(m); if (!n) return [];
+var o = this, p = n.el, q = this.base(), r = a.SinapiMapa, s = BimEdit.MEDIDAS_ORC, t = BimEdit.MEDIDAS_ROTULO;
+var u = OrcModelo.daElemento(p, n.areaVaos, q, this.opcoes()), v = u.medidas || {};
+var w = [];
+if (!q) w.push(this._botaoBase());
+w.push(j("orc:med", "Medidas", ["area", "volume", "comprimento", "areaForma"].filter(function (z) { return v[z] != null; }).map(function (z) { return t[z] + " " + e(v[z], 2) + " " + i(s[z]); }).join(" · ")));
+var x = this.medidasPorTipo(n.tipo, n.volume, p).filter(function (z) { return z === "kgPorM3" ? v.volume != null : v[z] != null; });
+(p.servicos || []).forEach(function (z, A) {
+var B = r ? r.classeDe(z.codigo) : null, C = A === 0 ? "Principal" : "Serviço " + (A + 1);
+var D = z.medida === "kgPorM3" ? "kg" : s[z.medida];
+w.push({ id: "orc:ex:" + A, rotulo: C + (B && r.classes[B] ? " — " + r.classes[B].nome : ""), tipo: "lista", valor: z.codigo, opcoes: o._opcoesCod(B, D, z.codigo) });
+w.push({ id: "orc:em:" + A, rotulo: C + " — medida", tipo: "lista", valor: z.medida, opcoes: x.map(function (E) { return { id: E, rotulo: t[E] + " (" + i(s[E]) + ")" }; }) });
+w.push({ id: "orc:ef:" + A, rotulo: C + (z.medida === "kgPorM3" ? " — taxa (kg/m³)" : " — fator"), tipo: "numero", passo: z.medida === "kgPorM3" ? 5 : 1, valor: z.fator || 1 });
+w = w.concat(o._linhaResultado("orc:ex:" + A, u.linhas[A]));
+w.push({ id: "orc:ed:" + A, rotulo: C, tipo: "botao", rotuloBotao: "Tirar", fn: function () { o.mudarElemento(m, "orc:ed:" + A); o._repintarProps(); } });
+});
+var y = r ? r.classesPara(n.tipo).filter(function (z) { return r.classes[z].medida; }) : [];
+if (y.length) w.push({ id: "orc:eadd", rotulo: (p.servicos || []).length ? "Adicionar serviço" : "Composição (tipo)", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher a classe —" }].concat(y.map(function (z) { return { id: z, rotulo: r.classes[z].nome }; })) });
+w.push({ id: "orc:edig", rotulo: "Serviço por código", tipo: "texto", valor: "" });
+w = w.concat(this._linhasResumo(u));
+return [{ nome: "Orçamento", params: w }];
+},
+mudarElemento: function (m, n, o) {
+if (!a.BIM || !BIM.elementoOrcar) return false;
+var p = this._elemento(m); if (!p) return false;
+var q = JSON.parse(JSON.stringify(p.el.servicos || [])), r = a.SinapiMapa, s = BimEdit.MEDIDAS_ORC, t;
+if ((t = /^orc:ex:(\d+)$/.exec(n))) { if (!q[+t[1]]) return false; q[+t[1]].codigo = String(o || "").trim(); if (!q[+t[1]].codigo) q.splice(+t[1], 1); }
+else if ((t = /^orc:em:(\d+)$/.exec(n))) { if (!q[+t[1]] || !BimEdit.medidaValida(o)) return false; q[+t[1]].medida = o; }
+else if ((t = /^orc:ef:(\d+)$/.exec(n))) { var u = parseFloat(String(o).replace(",", ".")); if (!q[+t[1]] || !(u > 0)) return false; q[+t[1]].fator = u; }
+else if ((t = /^orc:ed:(\d+)$/.exec(n))) { q.splice(+t[1], 1); }
+else if (n === "orc:eadd") {
+var v = r && r.classes[o]; if (!v || !v.medida) return false;
+var w = v.medida === "kgPorM3" ? "kg" : s[v.medida], x = this.candidatos(o, w)[0];
+if (!x) { g("Não há composição de \"" + v.nome + "\" na base carregada.", "aviso"); return false; }
+q.push({ codigo: x, medida: v.medida, fator: v.medida === "kgPorM3" ? 1 : (v.fator || 1) });
+if (v.medida === "kgPorM3") g("Armação: informe a TAXA de aço (kg/m³) do projeto estrutural no campo ao lado — o modelo não sabe a armadura.", "aviso", 8000);
+} else if (n === "orc:edig") {
+var y = String(o || "").trim(); if (!y) return false;
+var z = { parede: "area", laje: "area", cobertura: "area", pilar: "volume", viga: "volume", telhado: "area", fundacao: "volume", borda: "comprimento" };
+q.push({ codigo: y, medida: p.volume ? "volume" : (z[p.tipo] || "area"), fator: 1 });
+} else return false;
+return BIM.elementoOrcar(m, q);
+},
+mudar: function (m, n, o) {
+var p = String(m || "").replace(/^edit:/, "");
+if (/^orc:carregar$/.test(n)) { this.carregarBase(); return true; }
+if (/^acab:/.test(n)) return this.mudarAmbiente(p, n, o);
+var q = /^f\d+$/.test(p);
+var r = q ? this.mudarFamilia(p, n, o) : this.mudarElemento(p, n, o);
+if (r) this.aoMudarModelo();
+return r;
+},
+_acab: {},
+_ambiente: function (m) {
+var n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null; if (!n) return null;
+var o = (n.estado.ambientes || []).filter(function (p) { return p && String(p.id) === String(m); })[0];
+return o ? { a: o, estado: n.estado } : null;
+},
+ehAmbiente: function (m) { return !!this._ambiente(String(m || "").replace(/^edit:/, "")); },
+_rascunho: function (m, n) {
+var o = this._acab[m], p = a.BimAcabamento;
+if (!o || !o.sujo) {
+var q = {}; ((p && p.ACABS) || []).forEach(function (r) { q[r.campo] = n[r.campo] || ""; });
+o = this._acab[m] = { servicos: JSON.parse(JSON.stringify(n.servicos || [])), textos: q, sujo: false, codMedida: (o && o.codMedida) || "areaPiso" };
+}
+return o;
+},
+_quant: function (m) {
+var n = a.BimAcabamento; if (!n) return null;
+var o = a.BimEdit && BimEdit.vaosDasParedes ? BimEdit.vaosDasParedes(m.estado, BIM.familiaAvaliar) : {};
+return n.quantidades(m.estado, { avaliarFam: BIM.familiaAvaliar, vaos: o }).porId[String(m.a.id)] || null;
+},
+_opcoesItem: function (m, n) {
+var o = this, p = a.SinapiMapa, q = a.BimEdit && BimEdit.MEDIDAS_AMBIENTE ? BimEdit.MEDIDAS_AMBIENTE[m.medida] : "", r = {}, s = [{ id: "", rotulo: "— sem composição —" }];
+if (n) { r[n] = 1; s.push({ id: String(n), rotulo: o.rotuloCod(n) }); }
+m.classes.forEach(function (t) {
+var u = p && p.classes[t] ? p.classes[t].nome : t;
+o.candidatos(t, q).forEach(function (v) { if (r[v]) return; r[v] = 1; s.push({ id: v, rotulo: o.rotuloCod(v), grupo: u }); });
+});
+return s;
+},
+secoesAmbiente: function (m) {
+if (!this.ativo() || !a.OrcModelo || !a.BimAcabamento || !a.BimEdit) return [];
+var n = this._ambiente(m); if (!n) return [];
+var o = this, p = BimAcabamento, q = n.a, r = this._rascunho(String(m), q), s = this.base(), t = this._quant(n), u = [];
+if (!s) u.push(this._botaoBase());
+u.push(j("acab:q", "Quantidades", p.resumoTexto(t, function (A) { return e(A, 2); }), t && t.portas && t.portas.length ? "Rodapé sem " + t.portas.length + " porta(s): " + t.portas.map(function (A) { return e(A.largura, 2) + " m"; }).join(", ") : ""));
+p.ACABS.forEach(function (A) { u.push({ id: "acab:tx:" + A.campo, rotulo: A.nome, tipo: "texto", valor: r.textos[A.campo] || "" }); });
+var v = OrcModelo.daAmbiente({ nome: q.nome, servicos: r.servicos }, t, s, this.opcoes()).linhas;
+p.ITENS.forEach(function (A) {
+var B = [];
+r.servicos.forEach(function (C, D) { if (p.itemDoServico(C) === A) B.push(D); });
+B.forEach(function (C, D) {
+var E = r.servicos[C], F = A.rotulo + (B.length > 1 ? " " + (D + 1) : "") + (E.rotulo && E.rotulo !== A.rotulo ? " (" + String(E.rotulo).replace(/^[^—]*—\s*/, "") + ")" : "");
+u.push({ id: "acab:sv:" + C, rotulo: F + " — composição", tipo: "lista", valor: E.codigo, opcoes: o._opcoesItem(A, E.codigo) });
+var G = v.filter(function (H) { return H.servico === "a" + C; })[0];
+if (G) u = u.concat(o._linhaResultado("acab:sv:" + C, G));
+u.push({ id: "acab:rm:" + C, rotulo: F, tipo: "botao", rotuloBotao: "Tirar", fn: function () { o.mudarAmbiente(m, "acab:rm:" + C); o._repintarProps(); } });
+});
+if (!B.length || A.id === "parede") u.push({ id: "acab:add:" + A.id, rotulo: A.rotulo + (B.length ? " — mais uma camada" : " — composição"), tipo: "lista", valor: "", opcoes: o._opcoesItem(A, null) });
+});
+var w = a.BimRevestCena, x = w && w.partesDe ? w.partesDe(q) : [];
+x.forEach(function (A, B) {
+var C = t && t.partesPiso ? t.partesPiso.filter(function (F) { return F.id === A.id; })[0] : null, D = "Parte do piso " + (B + 1);
+u.push(j("acab:pt:m:" + A.id, D, A.material + (C ? " — " + e(C.area, 2) + " m²" : "")));
+u.push({ id: "acab:parte:cod:" + A.id, rotulo: D + " — composição", tipo: "lista", valor: A.codigo || "", opcoes: o._opcoesItem(p.itemPorId("piso"), A.codigo || null) });
+var E = v.filter(function (F) { return F.servico === "parte:" + A.id; })[0];
+if (E && A.codigo) u = u.concat(o._linhaResultado("acab:pt:" + A.id, E));
+u.push({ id: "acab:pt:ed:" + A.id, rotulo: D, tipo: "botao", rotuloBotao: "Editar área", fn: function () { if (a.BimDelimitaUI) a.BimDelimitaUI.abrir({ id: q.id, face: "topo", camada: A.id, regiao: 0, comodo: true }); } });
+u.push({ id: "acab:pt:rm:" + A.id, rotulo: D, tipo: "botao", rotuloBotao: "Remover parte", fn: function () { o.removerParte(m, A.id); } });
+});
+if (a.ParedeCebola && ParedeCebola.receitas) u.push({ id: "acab:receita", rotulo: "Camadas da parede (Parede-Cebola)", tipo: "lista", valor: "", opcoes: [{ id: "", rotulo: "— escolher a receita —" }].concat(ParedeCebola.receitas().map(function (A) { return { id: A.id, rotulo: A.rotulo }; })) });
+u.push({ id: "acab:cmed", rotulo: "Serviço por código — medida", tipo: "lista", valor: r.codMedida, opcoes: Object.keys(p.MEDIDAS).map(function (A) { return { id: A, rotulo: p.MEDIDAS[A].rotulo }; }) });
+u.push({ id: "acab:cod", rotulo: "Serviço por código", tipo: "texto", valor: "" });
+var y = 0, z = 0; v.forEach(function (A) { if (A.status === "ok") { y += A.custo.total; z++; } });
+u.push(j("acab:tot", "Total do ambiente", z ? f(y) : "—"));
+u.push(j("acab:st", "Situação", r.sujo ? "Rascunho — clique Aplicar por ambiente" : (r.servicos.length ? "Aplicado (" + r.servicos.length + " serviço(s))" : "Sem acabamento aplicado")));
+u.push({ id: "acab:aplicar", rotulo: "Acabamentos", tipo: "botao", rotuloBotao: "Aplicar por ambiente", fn: function () { o.aplicarAmbiente(m); } });
+return [{ nome: "Acabamentos", params: u }];
+},
+_gravarPartes: function (m, n) {
+var o = this._ambiente(m), p = a.BimRevestCena; if (!o || !p || !a.BIM || !BIM.b2Op) return false;
+var q = n(p.partesDe(o.a).map(function (r) { var s = {}, t; for (t in r) s[t] = r[t]; return s; }));
+if (!BIM.b2Op({ op: "ajustarAmbiente", id: o.a.id, campos: { partesPiso: q.length ? q : null } })) { g("O editor recusou a mudança do ambiente.", "erro"); return false; }
+this.aoMudarModelo(); this._repintarProps();
+return true;
+},
+removerParte: function (m, n) { return this._gravarPartes(m, function (o) { return o.filter(function (p) { return p.id !== n; }); }); },
+mudarAmbiente: function (m, n, o) {
+var p = this._ambiente(m), q = a.BimAcabamento; if (!p || !q) return false;
+var r = /^acab:parte:cod:(.+)$/.exec(n);
+if (r) return this._gravarPartes(m, function (A) { A.forEach(function (B) { if (B.id !== r[1]) return; var C = String(o == null ? "" : o).trim(); if (C) B.codigo = C.slice(0, 24); else delete B.codigo; }); return A; });
+var s = this._rascunho(String(m), p.a), t = s.servicos, u, v = String(o == null ? "" : o).trim();
+function w(A) { for (var B = 0; B < q.ITENS.length; B++) if (q.ITENS[B].medida === A) return q.ITENS[B]; return null; }
+if ((u = /^acab:sv:(\d+)$/.exec(n))) { if (!t[+u[1]]) return false; if (v) t[+u[1]].codigo = v; else t.splice(+u[1], 1); }
+else if ((u = /^acab:rm:(\d+)$/.exec(n))) { if (!t[+u[1]]) return false; t.splice(+u[1], 1); }
+else if ((u = /^acab:add:(\w+)$/.exec(n))) { var x = q.itemPorId(u[1]); if (!x || !v) return false; t.push({ codigo: v, medida: x.medida, fator: 1, acab: x.acab, rotulo: x.rotulo }); }
+else if ((u = /^acab:tx:(\w+)$/.exec(n))) { s.textos[u[1]] = v; }
+else if (n === "acab:cmed") { if (!q.MEDIDAS[v]) return false; s.codMedida = v; return true; }
+else if (n === "acab:cod") { if (!v) return false; var y = w(s.codMedida) || q.ITENS[0]; t.push({ codigo: v, medida: y.medida, fator: 1, acab: y.acab, rotulo: y.rotulo }); }
+else if (n === "acab:receita") {
+if (!v || !a.ParedeCebola) return false;
+var z = ParedeCebola.camadasAmbiente(v, a.App && App._fontesExcluidas ? { excluirFontes: App._fontesExcluidas() } : undefined);
+s.servicos = t = t.filter(function (A) { return A.medida !== "areaParede"; }).concat(z.servicos);
+if (z.pendentes.length) g("Parede-Cebola: " + z.pendentes.length + " camada(s) sem composição — " + z.pendentes.map(function (A) { return A.camada + " (" + A.motivo + ")"; }).join("; ") + ". Escolha à mão ou deixe de fora.", "aviso", 9000);
+} else return false;
+if (t.length > 16) { t.splice(16); g("No máximo 16 serviços por ambiente.", "aviso"); }
+s.sujo = true;
+return true;
+},
+aplicarAmbiente: function (m) {
+var n = this._ambiente(m), o = a.BimAcabamento; if (!n || !o || !a.BIM || !BIM.b2Op) return false;
+var p = this, q = this._rascunho(String(m), n.a), r = {};
+o.ACABS.forEach(function (t) {
+var u = String(q.textos[t.campo] || "").trim();
+if (!u) { var v = q.servicos.filter(function (w) { return w.acab === t.id || (!w.acab && w.medida === t.medida); })[0]; if (v) u = h(p.descricao(v.codigo) || "", 120); }
+r[t.campo] = u;
+});
+var s = o.opAplicar(n.a.id, q.servicos, r);
+if (!s.ok) { g(s.motivo, "erro"); return false; }
+if (!BIM.b2Op(s.op)) { g("O editor recusou a mudança do ambiente.", "erro"); return false; }
+q.sujo = false; delete this._acab[String(m)];
+try { if (a.BimShell) BimShell.status("Acabamentos aplicados ao ambiente " + ((n.a.nome || "Ambiente") + " " + (a.BimAmbiente && BimAmbiente.numero ? BimAmbiente.numero(n.a) || "" : "")).trim() + ": " + s.op.campos.servicos.length + " serviço(s) — as linhas estão no Orçamento do modelo (Ctrl+Z desfaz)."); } catch (t) {}
+this.aoMudarModelo(); this._repintarProps();
+return true;
+},
+calcular: function () {
+var m = this.base(), n = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null;
+if (!m || !n || !a.OrcModelo) return null;
+var o = OrcModelo.doModelo(n.estado, BIM.familiaAvaliar, m, this.opcoes()), p = this;
+var q = a.Carregar, r = o && (o.elementos || []).some(function (s) { return (s.linhas || []).some(function (t) { return t && t.faltaMercado; }); });
+if (r && !a.HidPrecoMercado && !this._hidroPedido && q && q.grupo && q.temGrupo && q.temGrupo("hidro")) {
+this._hidroPedido = true;
+q.grupo("hidro").then(function () { p.aoMudarModelo(); }, function () { p._hidroPedido = false; });
+}
+return o;
+},
+aoMudarModelo: function () {
+var m = this; clearTimeout(this._t);
+this._t = setTimeout(function () { var n = document.getElementById("bim-orcmod"); if (n && n.style.display !== "none") m.renderPainel(); }, 150);
+},
+_css: function () {
+if (document.getElementById("om-css")) return;
+var m = document.createElement("style"); m.id = "om-css";
+m.textContent = "#bim-orcmod-corpo{font-size:12.5px}.om-cab{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}" +
+".om-base{opacity:.8}.om-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}" +
+".om-card{border:1px solid rgba(127,127,127,.35);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}.om-card b{font-size:16px}.om-card span{opacity:.75;font-size:11.5px}" +
+".om-mmq{opacity:.85;margin:2px 0 8px}.om-tab-env{overflow-x:auto}#bim-orcmod .om-tab{width:100%}#bim-orcmod .om-tab td,#bim-orcmod .om-tab th{padding:4px 8px}#bim-orcmod .om-tab .om-n{text-align:right;font-variant-numeric:tabular-nums}.om-tab td.om-d small{display:block;opacity:.7;font-size:10.5px;margin-top:1px}.om-tab td,.om-tab th{padding:3px 5px;font-size:12px;vertical-align:top;white-space:nowrap}" +
+".om-tab td.om-d{white-space:normal;min-width:150px}.om-tab td.om-d span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11px;line-height:1.3;text-transform:none}" +
+"#bim-orcmod .om-eq{width:100%}#bim-orcmod .om-eq td{padding:3px 6px;font-size:12px;white-space:nowrap}#bim-orcmod .om-eq td:first-child{white-space:normal}" +
+".om-sec{margin-top:10px}.om-eq input{width:52px}.om-hd input{width:52px}.om-nota{font-size:11.5px;margin:4px 0}.om-pend ul{margin:4px 0;padding-left:18px}" +
+".om-acoes{display:flex;gap:6px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap}" +
+".om-disc{border:1px solid rgba(127,127,127,.35);border-radius:10px;margin:6px 0;overflow:hidden}.om-disc>summary{display:flex;gap:8px;align-items:center;padding:8px 10px;cursor:pointer;list-style:none}.om-disc>summary::-webkit-details-marker{display:none}" +
+".om-disc>summary b{flex:1;min-width:0}.om-disc>summary span{white-space:nowrap}.om-disc .om-pct{opacity:.75;font-size:11.5px;width:44px;text-align:right}.om-disc>summary:before{content:'';border:4px solid transparent;border-left-color:currentColor;opacity:.6}.om-disc[open]>summary:before{transform:rotate(90deg)}" +
+".om-barra{height:3px;background:rgba(127,127,127,.18)}.om-barra i{display:block;height:100%;background:var(--verde,#2e9e5b)}.om-et{display:flex;justify-content:space-between;gap:8px;padding:7px 10px 3px;font-weight:600}.om-disc .om-tab{margin:0 0 4px}";
+document.head.appendChild(m);
+},
+_disciplinasHtml: function (m) {
+var n = OrcModelo.porDisciplina(m, this.opcoes()), o = {}, p = [], q = m.resumo.custo.total, r = this._abertas || (this._abertas = {}), s = "";
+n.forEach(function (t) {
+var u = t.porComposicao.filter(function (v) { return v.status === "ok"; }); if (!u.length) return;
+if (!o[t.disciplina]) { o[t.disciplina] = { total: 0, etapas: [] }; p.push(t.disciplina); }
+o[t.disciplina].total += t.custo.total; o[t.disciplina].etapas.push({ nome: t.nome, total: t.custo.total, linhas: u });
+});
+p.forEach(function (t) {
+var u = o[t], v = q > 0 ? 100 * u.total / q : 0;
+s += '<details class="om-disc" data-om-disc="' + c(t) + '"' + (r[t] ? " open" : "") + '><summary><b>' + c(t) + '</b><span data-om="disc-total">' + f(u.total) + '</span><span class="om-pct">' + e(v, 1) + '%</span></summary><div class="om-barra"><i style="width:' + Math.min(100, Math.max(0, v)).toFixed(1) + '%"></i></div>';
+u.etapas.forEach(function (w) {
+s += '<div class="om-et"><span>' + c(w.nome.replace(/^(Hidrossanitário|Elétrica): (.)/, function (x, y, z) { return z.toUpperCase(); })) + '</span><span>' + f(w.total) + '</span></div><div class="om-tab-env"><table class="tbl om-tab"><thead><tr><th>Código</th><th>Descrição</th><th class="om-n">Qtd</th><th class="om-n">Unit.</th><th class="om-n">Total</th></tr></thead><tbody>';
+w.linhas.forEach(function (x) {
+s += '<tr data-om-linha="' + c(x.codigo) + '"' + (x.bloco ? ' data-om-bloco="' + c(x.bloco) + '"' : "") + '><td>' + c(x.codigo) + '</td><td class="om-d" title="' + c(x.descricao) + '"><span>' + (x.bloco === "demolicao" ? "<b>Demolição</b> · " : "") + c(x.descricao) + '</span><small title="' + c(k(x.horas)) + '">' + e(x.horasTotal, 1) + " h · " + e(x.duracaoDias, 2) + " dia(s) · " + x.elementos.length + ' peça(s)</small></td><td class="om-n">' + e(x.quantidade, 2) + " " + c(i(x.unidade)) + '</td><td class="om-n">' + (x.quantidade > 0 ? f(x.custo.total / x.quantidade) : "—") + '</td><td class="om-n">' + f(x.custo.total) + "</td></tr>";
+});
+s += "</tbody></table></div>";
+});
+s += "</details>";
+});
+return s;
+},
+renderPainel: function () {
+var m = document.getElementById("bim-orcmod-corpo"); if (!m) return;
+this._css();
+var n = this, o = "";
+o += '<div class="om-cab"><span class="om-base" data-om="base">' + c(this.rotuloBase()) + "</span>" +
+(this.baseCarregada() ? "" : '<button class="btn sm primary" data-om="carregar"' + (this._carregando ? ' disabled title="A base está carregando, aguarde."' : "") + ">" + (this._carregando ? "Carregando…" : "Carregar a base SINAPI") + "</button>") + "</div>";
+var p = this.calcular();
+if (!p) {
+o += '<p class="muted" style="font-size:12.5px">' + (this.baseCarregada() ? "Abra o BIM e modele: paredes, lajes, pilares, vigas, coberturas e famílias criadas aqui entram no orçamento." : "O orçamento do modelo usa a base SINAPI ANALÍTICA do estado (insumos, horas de cada função). Carregue-a para ver custo, horas e prazo.") + "</p>";
+m.innerHTML = o; this._ligar(m); return;
+}
+var q = p.resumo, r = this.prefs();
+o += '<div class="om-cards">' +
+'<div class="om-card"><b data-om="total">' + f(q.custo.total) + '</b><span>custo direto (sem BDI)</span></div>' +
+'<div class="om-card"><b data-om="horas">' + e(q.horasTotal, 1) + ' h</b><span>de mão de obra</span></div>' +
+'<div class="om-card"><b data-om="prazo">' + e(q.prazoParaleloDias, 1) + "–" + e(q.prazoSequencialDias, 1) + ' dias</b><span>em paralelo – em sequência</span></div>' +
+'<div class="om-card"><b data-om="peso">' + e(p.peso.kg / 1000, 2) + ' t</b><span>' + p.peso.comPeso + " peça(s) com peso" + (p.peso.semPeso ? ", " + p.peso.semPeso + " sem" : "") + "</span></div></div>";
+o += '<div class="om-mmq">MO ' + f(q.custo.mo) + " · MAT " + f(q.custo.mat) + " · EQ " + f(q.custo.eq) + "</div>";
+var s = p.porComposicao.filter(function (w) { return w.status === "ok"; });
+o += this._disciplinasHtml(p);
+if (!s.length) o += '<p class="muted">Nenhuma peça com composição ainda. Escolha a composição em Propriedades › Orçamento.</p>';
+if (q.horas.length) {
+o += '<div class="om-sec"><b>Equipe</b> <label class="om-hd">horas/dia <input type="number" min="1" max="24" step="0.5" data-om="hd" value="' + r.horasDia + '"></label><table class="tbl om-eq"><tbody>';
+q.horas.forEach(function (w) {
+o += '<tr><td>' + c(w.funcao) + "</td><td>" + e(w.h, 1) + ' h</td><td><input type="number" min="1" step="1" data-om-eq="' + c(w.chave) + '" value="' + w.pessoas + '" aria-label="pessoas — ' + c(w.funcao) + '"> pessoa(s)</td><td>' + e(w.dias, 2) + " dia(s)" + (w.funcao === q.funcaoCritica ? " · crítica" : "") + "</td></tr>";
+});
+o += '</tbody></table><p class="muted om-nota">Em paralelo: cada função sem esperar a outra (o piso). Em sequência: um serviço depois do outro (o teto). A sequência real é a do cronograma.</p></div>';
+}
+if (p.fases) {
+var t = p.fases;
+o += '<div class="om-sec" data-om="fases"><b>Reforma — fase "' + c(t.fase) + '"</b><div class="om-nota">Construção: <b data-om="fase-construcao">' + f(t.construcao) + '</b> · Demolição: <b data-om="fase-demolicao">' + f(t.demolicao) + "</b> (" + t.demolidos.length + " peça(s))</div>" +
+(t.existentes.length ? '<div class="om-nota" data-om="fase-existentes">Existente, fora do orçamento (' + t.existentes.length + "): " + c(t.existentes.map(function (w) { return w.rotulo; }).join(", ")) + "</div>" : "") + "</div>";
+}
+if (p.pendenciasPreco && p.pendenciasPreco.length) {
+o += '<div class="om-sec om-pend" data-om="pendencias-preco"><b>Preço provisório — cotar com o fornecedor (' + p.pendenciasPreco.length + ")</b><ul>" +
+p.pendenciasPreco.map(function (w) { return "<li><b>" + c(w.codigo) + "</b> " + c(h(w.descricao.split(" — PREÇO PROVISÓRIO")[0], 90)) + " — " + f(w.custo.total) + " — " + c(w.provisorio.motivo) + "</li>"; }).join("") + "</ul></div>";
+}
+var u = p.pendencias.filter(function (w) { return w.semPrecoBase && w.status === "pendente" && w.quantidade > 0; });
+var v = p.pendencias.filter(function (w) { return u.indexOf(w) < 0; });
+if (u.length) {
+o += '<div class="om-sec om-pend" data-om="sem-preco"><b>Entram no orçamento SEM PREÇO (' + u.length + ") — o total acima não as contém</b><ul>" +
+u.map(function (w) { return "<li><b>" + c(h(w.descricao, 70)) + "</b> — " + e(w.quantidade, 2) + " " + c(i(w.unidade)) + " — " + c((w.avisos || [])[0] || w.status) + "</li>"; }).join("") + "</ul></div>";
+}
+if (v.length) {
+o += '<div class="om-sec om-pend" data-om="pendencias"><b>Fora do orçamento (' + v.length + ")</b><ul>";
+v.forEach(function (w) { o += "<li" + (w.quantidade > 0 ? ' data-om-pend-qtd="' + c(String(w.quantidade)) + '"' : "") + "><b>" + c(w.codigo || "sem código") + "</b> " + c(h(w.descricao, 70)) + (w.quantidade > 0 ? " — " + e(w.quantidade, 2) + " " + c(i(w.unidade)) : "") + " — " + w.elementos.length + " peça(s): " + c((w.avisos || [])[0] || w.status) + "</li>"; });
+o += "</ul></div>";
+}
+if (p.foraEscopo && p.foraEscopo.length) {
+o += '<div class="om-sec" data-om="fora-escopo"><b>Fora do escopo da obra (' + p.foraEscopo.length + ")</b><ul>";
+p.foraEscopo.forEach(function (w) { o += "<li>" + c(h(String(w.descricao || "").replace(/^Fora do escopo da obra — /, ""), 90)) + " — " + w.elementos.length + " peça(s)</li>"; });
+o += "</ul></div>";
+}
+try {
+if (a.MarmModulo && MarmModulo.liberado() && a.MarmorariaUI && MarmorariaUI.bancadas().length)
+o += '<div class="om-sec" data-om="marm-sec"><label><input type="checkbox" data-om="marm"' + (r.marmTabela ? " checked" : "") + '> Bancadas de pedra: usar a <b>tabela de preços da marmoraria</b> (no lugar da composição de cada bancada — não soma as duas)</label></div>';
+} catch (w) {}
+o += '<div class="om-acoes"><button class="btn sm" data-om="atualizar">Atualizar</button><button class="btn sm" data-om="planilha"' + (s.length || u.length ? "" : ' disabled title="Nenhum serviço está pronto para a planilha."') + '>Baixar planilha (.xlsx)</button><button class="btn sm primary" data-om="enviar"' + (s.length || u.length ? "" : ' disabled title="Nenhum serviço está pronto para enviar ao orçamento."') + ">Enviar ao orçamento da obra</button></div>";
+m.innerHTML = o;
+this._ultimo = p;
+this._ligar(m);
+},
+_ligar: function (m) {
+var n = this;
+m.onclick = function (o) {
+var p = o.target.closest ? o.target.closest("[data-om]") : null; if (!p || p.tagName === "INPUT") return;
+var q = p.getAttribute("data-om");
+if (q === "carregar") n.carregarBase();
+else if (q === "atualizar") n.renderPainel();
+else if (q === "enviar") n.enviar();
+else if (q === "planilha") n.baixarPlanilha();
+};
+if (!m._omToggle) { m._omToggle = true; m.addEventListener("toggle", function (o) { var p = o.target && o.target.getAttribute && o.target.getAttribute("data-om-disc"); if (p) (n._abertas = n._abertas || {})[p] = !!o.target.open; }, true); }
+m.onchange = function (o) {
+var p = o.target, q = n.prefs(), r = parseFloat(String(p.value).replace(",", "."));
+if (p.getAttribute("data-om") === "marm") q.marmTabela = !!p.checked;
+else if (p.getAttribute("data-om") === "hd") { if (r > 0 && r <= 24) q.horasDia = r; }
+else if (p.getAttribute("data-om-eq")) { if (r >= 1) q.equipe[p.getAttribute("data-om-eq")] = Math.round(r); }
+else return;
+n.gravarPrefs(); n.renderPainel(); n._repintarProps();
+};
+},
+enviar: function () {
+var m = a.BimInstUI, n = this, o = null;
+try { o = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null; } catch (D) { o = null; }
+if (m && m.esperaConferencia && m.esperaConferencia(o && o.estado, function () { n.enviar(); })) return;
+var p = a.HidCalcUI, q = p && p.travaDn ? p.travaDn() : null;
+if (q && q.bloqueia) {
+var r = this;
+if (!p.porta || !p.porta(function () { r.enviar(); }, "enviar ao orçamento")) g(q.texto, "aviso");
+return;
+}
+var s = this, t = this.calcular();
+if (!t) { g("Carregue a base SINAPI primeiro.", "aviso"); return; }
+var u = OrcModelo.paraOrcamento(t, { nomeEtapa: "Modelo BIM — orçamento pelo modelo", porDisciplina: true, opcoes: this.opcoes() });
+var v = a.Auth && Auth.limite ? Auth.limite("limiteItensPorOrcamento") : Infinity;
+if (u.itens.length > v) { var w = OrcModelo.paraOrcamento(t, { nomeEtapa: "Modelo BIM — orçamento pelo modelo" }); if (w.itens.length <= v) u = w; }
+if (!u.itens.length) { g("Nada para lançar: nenhuma peça tem composição orçada.", "aviso"); return; }
+var x = a.Gestao, y = null;
+try { y = x && x._bimSel ? Store.obter(Auth.empresaId(), "obras", x._bimSel) : null; } catch (D) {}
+var z = []; try { z = (Store.listarOrcamentos(Auth.empresaId()) || []).filter(function (D) { return D && D.origemBim && D.origemBim.obraId === (x && x._bimSel || null); }); } catch (D) {}
+var A = 0; t.porComposicao.forEach(function (D) { if (D.status === "ok" && D.quantidade > 0 && D.custo) A += D.custo.total; });
+var B = u.itens.filter(function (D) { return D.semPreco; }).length;
+var C = '<p style="font-size:13px">Vai ser criado um <b>orçamento novo</b>' + (y ? " para a obra <b>" + c(y.nome) + "</b>" : "") + " com <b>" + u.itens.length + " composição(ões)</b> do modelo — " + f(A) + (B ? " (parcial)" : "") + " de custo direto na base " + c(this.rotuloBase()) + ". O BDI e as condições entram no orçamento, como sempre.</p>" +
+'<div style="max-height:260px;overflow:auto"><table class="tbl" data-om="previa"><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th></tr></thead><tbody>' +
+u.itens.map(function (D, E) { return (D.etapa && (!E || u.itens[E - 1].etapa !== D.etapa) ? '<tr data-om="previa-etapa"><td colspan="3"><b>' + c(D.etapa) + "</b></td></tr>" : "") + "<tr><td>" + (D.semPreco ? "<b>SEM PREÇO</b>" : c(D.codigo)) + "</td><td>" + c(h(D.descricao, 70)) + "</td><td>" + e(D.quantidade, 2) + " " + c(i(D.unidade)) + "</td></tr>"; }).join("") + "</tbody></table></div>" +
+(B ? '<p data-om="previa-sem-preco" style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>' + B + " item(ns) entram SEM PREÇO</b> (a SINAPI não tem composição): o total fica <b>parcial</b> até você informar o custo na planilha, e a proposta fica bloqueada.</p>" : "") +
+(u.fora.length ? '<p style="font-size:12.5px;color:var(--amarelo,#b45309)"><b>Não entram (' + u.fora.length + "):</b> " + u.fora.map(function (D) { return c((D.codigo || "sem código") + " — " + D.motivo); }).join("; ") + "</p>" : "") +
+(u.foraEscopo && u.foraEscopo.length ? '<p class="muted" style="font-size:12.5px" data-om="previa-fora-escopo"><b>Fora do escopo da obra (' + u.foraEscopo.length + "):</b> " + u.foraEscopo.map(function (D) { return c(String(D.descricao || "").replace(/^Fora do escopo da obra — /, "") + " (" + D.elementos.length + " peça(s))"); }).join("; ") + "</p>" : "") +
+(z.length ? '<p class="muted" style="font-size:12.5px">Já existe ' + z.length + " orçamento(s) feito(s) do modelo desta obra. Ele(s) fica(m) como está(ão): este é OUTRO.</p>" : "") +
+'<p class="muted" style="font-size:12px">O orçamento atual da obra não é tocado. Para trocá-lo por este, vincule em Obras › Vincular a um orçamento.</p>';
+if (!a.UI || !UI.modal) return;
+UI.modal("Enviar ao orçamento da obra", C, [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Criar o orçamento", classe: "primary", onClick: function () { UI.fecharModal(); s.criarOrcamento(u, y); } }
+]);
+},
+montarOrc: function (m, n) {
+var o = a.Gestao, p = Orcamento.novo({ nome: "Orçamento do modelo — " + (n ? n.nome : "BIM"), obra: n ? n.nome : "" });
+var q = {}, r = null, s = 0;
+m.itens.forEach(function (t) {
+var u = t.etapa || (t.bloco === "demolicao" ? "Demolição (reforma)" : m.nome);
+r = q[u]; if (!r) { Orcamento.addEtapa(p, u); r = q[u] = p.etapas[p.etapas.length - 1]; }
+if (t.semPreco) {
+Orcamento.addItem(p, r.id, { codigo: "", descricao: t.descricao, unidade: t.unidade, custoUnitario: 0, custoMO: 0, custoMAT: 0, custoEQ: 0 }, t.quantidade);
+var v = r.itens[r.itens.length - 1]; if (v) { v.bimElementos = (t.elementos || []).slice(0, 200); v.semPrecoBase = { motivo: t.semPreco.motivo }; }
+s++;
+return;
+}
+if (t.mercado) {
+Orcamento.addItem(p, r.id, { codigo: t.codigo, descricao: t.descricao, unidade: t.unidade, custoUnitario: t.mercado.custoUnitario, custoMO: t.mercado.custoMO || 0, custoMAT: t.mercado.custoMO ? 0 : t.mercado.custoUnitario, custoEQ: 0, baseFonte: t.mercado.baseFonte || "MERCADO" }, t.quantidade);
+var w = r.itens[r.itens.length - 1]; if (w) w.bimElementos = (t.elementos || []).slice(0, 200);
+if (w && t.mercado.provisorio) w.precoProvisorio = { motivo: t.mercado.provisorio.motivo, desde: "modelo" };
+return;
+}
+var x = null;
+if (/^PROP-/i.test(String(t.codigo))) {
+var y = null; try { y = a.Bases && Bases.obter ? Bases.obter("PROPRIA", t.codigo) : null; } catch (F) { y = null; } if (!y && a.PropriasRA) y = PropriasRA.obter(t.codigo);
+if (y) { var z = JSON.parse(JSON.stringify(y)); z.baseFonte = "PROPRIA"; if (!(Number(z.custoUnitario) > 0)) s++; Orcamento.addItem(p, r.id, z, t.quantidade); var A = r.itens[r.itens.length - 1]; if (A) A.bimElementos = (t.elementos || []).slice(0, 200); return; }
+}
+try { x = a.Bases && Bases.obter ? Bases.obter("SINAPI", t.codigo) : null; } catch (F) { x = null; }
+if (!x && a.Sinapi && Sinapi.obter) x = Sinapi.obter(t.codigo);
+var B;
+if (x) {
+B = JSON.parse(JSON.stringify(x)); B.baseFonte = "SINAPI";
+var C = Analitico.quebra(t.codigo, x.custoUnitario); B.custoMO = C.custoMO; B.custoMAT = C.custoMAT; B.custoEQ = C.custoEQ;
+} else {
+var D = Analitico.obter(t.codigo);
+if (!D) { s++; return; }
+B = { codigo: D.codigo, descricao: D.descricao, unidade: D.unidade, custoUnitario: D.custoUnitario, custoMO: D.custoMO, custoMAT: D.custoMAT, custoEQ: D.custoEQ, baseFonte: "SINAPI" };
+}
+if (!(Number(B.custoUnitario) > 0)) s++;
+if (t.estimativa && t.estimativa.motivo) B.descricao = String(B.descricao || "") + " — " + t.estimativa.motivo;
+Orcamento.addItem(p, r.id, B, t.quantidade);
+var E = r.itens[r.itens.length - 1];
+if (E && t.estimativa) E.estimativa = { motivo: t.estimativa.motivo, desde: "modelo" };
+if (E) E.bimElementos = (t.elementos || []).slice(0, 200);
+});
+p.origemBim = { obraId: (o && o._bimSel) || null, em: (d() && d().agoraISO) ? d().agoraISO() : new Date().toISOString(),
+base: this.rotuloBase(), composicoes: m.itens.length, fora: m.fora.length };
+return { orc: p, semPreco: s };
+},
+planilhaXlsx: function (m) {
+var n = this;
+return this._garantirBase().then(function () {
+if (a.App && App._trialBloqueado && App._trialBloqueado()) throw new Error("o período de teste terminou");
+if (a.Auth && Auth.podeUsar && !Auth.podeUsar("exportar")) throw new Error("exportar o orçamento é recurso do plano PRO");
+if (!a.ExcelOrc || !ExcelOrc.gerar || !a.Orcamento) throw new Error("o gerador de planilha não carregou");
+var o = n.calcular(); if (!o) throw new Error("abra o modelo no BIM");
+var p = OrcModelo.paraOrcamento(o, { porDisciplina: true, opcoes: n.opcoes(), disciplinas: m });
+if (!p.itens.length) throw new Error("nenhuma peça tem composição orçada");
+var q = null; try { q = a.Gestao && Gestao._bimSel ? Store.obter(Auth.empresaId(), "obras", Gestao._bimSel) : null; } catch (s) { q = null; }
+var r = n.montarOrc(p, q);
+return new Promise(function (s, t) {
+ExcelOrc.gerar(r.orc, { aoErro: t, aoBlob: function (u) {
+var v = new FileReader(); v.onerror = function () { t(new Error("não li a planilha gerada")); };
+v.onload = function () { s({ nome: "orcamento-por-disciplina.xlsx", blob: u, bytes: new Uint8Array(v.result), itens: p.itens.length, semPreco: r.semPreco, fora: p.fora.length, orc: r.orc }); };
+v.readAsArrayBuffer(u);
+} });
+});
+});
+},
+_garantirBase: function () {
+if (this.baseCarregada()) return Promise.resolve();
+if (!a.App || !App._prepararAnalitico || !a.Analitico || !Analitico.carregarArquivo) return Promise.reject(new Error("a base SINAPI analítica não está nesta instalação"));
+var m = App._prepararAnalitico(); if (!m || !m.alts || !m.alts.length) return Promise.reject(new Error("escolha o estado da base SINAPI em Tabelas de Preço"));
+return Analitico.carregarArquivo(m.alts).then(function () {}, function () { throw new Error("não carregou a base SINAPI analítica (confira a internet)"); });
+},
+precosSinapi: function () {
+return this._garantirBase().then(function () {
+return function (m) {
+var n = null, o = ""; try { n = a.Bases && Bases.obter ? Bases.obter("SINAPI", m) : null; } catch (p) { n = null; }
+if (!n && a.Sinapi && Sinapi.obter) n = Sinapi.obter(m);
+if (n) o = a.Sinapi ? Sinapi.competencia : ""; else { n = Analitico.obter(m); o = Analitico.competencia; }
+return n && Number(n.custoUnitario) > 0 ? { valor: Number(n.custoUnitario), unidade: n.unidade, data: o || "" } : null;
+};
+});
+},
+baixarPlanilha: function () {
+var m = a.App, n = this; if (this._baixando) return null;
+if (m && m._trialBloqueado && m._trialBloqueado()) { if (m._avisoTrial) m._avisoTrial(); return null; }
+this._baixando = true; g("Gerando a planilha do orçamento…", "info");
+return this.planilhaXlsx().then(function (o) {
+n._baixando = false;
+var p = URL.createObjectURL(o.blob), q = document.createElement("a"); q.href = p; q.download = o.nome; document.body.appendChild(q); q.click(); q.remove(); setTimeout(function () { URL.revokeObjectURL(p); }, 5000);
+g("Planilha gerada: " + o.itens + " serviço(s) por disciplina" + (o.semPreco ? ", " + o.semPreco + " sem preço (o total está parcial)" : "") + ".", o.semPreco ? "aviso" : "ok", 7000);
+return o;
+}, function (o) { n._baixando = false; g("A planilha não saiu: " + (o && o.message || o) + ".", "erro", 8000); return null; });
+},
+criarOrcamento: function (m, n) {
+var o = a.App, p = a.Gestao;
+if (o && o._trialBloqueado && o._trialBloqueado()) { if (o._avisoTrial) o._avisoTrial(); return null; }
+if (o && o._orcNovoRecusado && o._orcNovoRecusado()) return null;
+if (!a.Orcamento || !a.Store || !a.Auth) { g("O módulo de orçamento não carregou.", "erro"); return null; }
+var q = Auth.limite ? Auth.limite("limiteItensPorOrcamento") : Infinity;
+if (m.itens.length > q) { g("O modelo tem " + m.itens.length + " composições e o seu plano aceita " + q + " itens por orçamento.", "erro", 9000); return null; }
+var r = this.montarOrc(m, n), s = r.orc, t = r.semPreco;
+var u = Store.salvarOrcamento(Auth.empresaId(), s);
+if (!u) { g("Não gravei o orçamento (armazenamento cheio ou lista ilegível). Nada foi criado.", "erro", 9000); return null; }
+try { console.info("[orcmodelo] orçamento criado " + s.id + " (" + m.itens.length + " itens, obra " + s.origemBim.obraId + ")"); } catch (v) {}
+g("Orçamento \"" + s.nome + "\" criado: " + m.itens.length + " composição(ões)" + (t ? ", " + t + " sem preço — o total está PARCIAL, revise" : "") + ". Abra em Orçamentos.", "ok", 9000);
+return s;
+}
+};
+a.OrcModeloUI = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

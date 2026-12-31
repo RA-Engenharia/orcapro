@@ -1,279 +1,207 @@
-/* =====================================================================
- * sinapi.js — Motor SINAPI: carregar, indexar e buscar composições/insumos
- * Consome EXATAMENTE o formato do sinapi-fetcher do ERP:
- *   { tabela, mes, uf, count, dados: [ { codigo, descricao, unidade,
- *     custoUnitario, custoMO, custoMAT, custoEQ, tipoItem, categoria, desonerado } ] }
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var Sinapi = {
-    carregado: false,
-    competencia: null,
-    uf: null,
-    _itens: [],          // todos os registros
-    _porCodigo: {},      // índice código -> item
-    _tokens: [],         // descrição normalizada por item (mesma ordem de _itens)
-
-    /* ==================================================================
-     * ⚠ CONSERTA O REGIME DE PACOTE ANTIGO, NA CARGA.
-     *
-     * Até a v1.1.203 os pacotes gravavam `desonerado: true` em todos os
-     * itens, mas o dado vem das abas CSD/ISD — que a CAIXA publica como
-     * "ENCARGOS SOCIAIS SEM DESONERAÇÃO", ou seja, ONERADO. O gerador foi
-     * corrigido na v1.1.204, só que **o pacote de atualização não leva
-     * `data/`** (de propósito: preserva as bases do cliente). Sem isto,
-     * quem atualiza pelo caminho silencioso ficaria com código novo e dado
-     * velho — e a mensagem nova da busca ("a SINAPI que vem no app é a NÃO
-     * DESONERADA") passaria a mentir justamente para essa pessoa.
-     *
-     * Não é chute nem invenção: o regime é DERIVADO do campo `fonte`, que é
-     * o nome da aba de onde cada linha saiu e está gravado item a item nos
-     * pacotes antigos (CSD/ISD = sem desoneração; CCD/ICD = com). Item sem
-     * `fonte` reconhecível fica exatamente como está.
-     *
-     * Idempotente: em pacote novo (que já traz `desonerado` no topo) não há
-     * nada a fazer e a função sai na primeira linha.
-     * ================================================================== */
-    ABA_REGIME: { CSD: false, ISD: false, CCD: true, ICD: true },
-    _corrigirRegime: function (pacote, itens) {
-      if (pacote && typeof pacote.desonerado === "boolean") return 0;   // pacote já corrigido
-      var mapa = this.ABA_REGIME, n = 0;
-      for (var i = 0; i < itens.length; i++) {
-        var certo = mapa[String(itens[i].fonte || "").toUpperCase()];
-        if (certo === undefined) continue;                              // aba desconhecida: não mexe
-        if (itens[i].desonerado !== certo) { itens[i].desonerado = certo; n++; }
-      }
-      if (n) {
-        try { console.warn("[SINAPI] regime corrigido na carga em " + n + " itens (pacote anterior à v1.1.204 gravava o flag invertido)."); } catch (e) {}
-      }
-      return n;
-    },
-
-    /* Carrega de um objeto já parseado (ou {dados:[...]}) */
-    carregarDe: function (pacote) {
-      var dados = pacote && pacote.dados ? pacote.dados : (Array.isArray(pacote) ? pacote : []);
-      var todos = Util.arr(dados).filter(function (d) { return d && Util.naoVazio(d.codigo); });
-      /* ⚠ ITEM SEM PREÇO NA UF FICA À PARTE (v1.2.350). A base passou a trazer
-         as composições que a CAIXA publica sem preço no estado (semPrecoUF).
-         Elas NÃO entram em _itens/_porCodigo: Escopo, orçamento guiado, BIM e
-         quem mais lê a base continuam sem vê-las e não lançam item a R$ 0.
-         Só a busca manual (buscarSemPreco/obterSemPreco) as mostra. */
-      this._itens = todos.filter(function (d) { return !d.semPrecoUF; });
-      this._semPreco = todos.filter(function (d) { return !!d.semPrecoUF; });
-      this.regimeCorrigidos = this._corrigirRegime(pacote, this._itens);
-      this._corrigirRegime(pacote, this._semPreco);
-      this.competencia = (pacote && pacote.mes) || CONFIG.sinapi.competenciaPadrao;
-      this.uf = (pacote && pacote.uf) || CONFIG.sinapi.ufPadrao;
-      this._indexar();
-      this.carregado = true;
-      return this._itens.length;
-    },
-
-    /* Carrega via fetch do arquivo principal; cai na amostra se falhar.
-     * semFallback=true (troca de estado): NÃO cai na amostra — propaga o erro e
-     * mantém a base atual carregada (evita clobber com a base didática de 30 itens). */
-    carregarArquivo: function (url, semFallback) {
-      var self = this;
-      var principal = url || CONFIG.sinapi.arquivoDemo;
-      return fetch(principal)
-        .then(function (r) {
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          return r.json();
-        })
-        .then(function (j) { return self.carregarDe(j); })
-        .catch(function (e) {
-          if (semFallback) throw e; // propaga: quem chamou preserva a base anterior
-          console.warn("[SINAPI] falhou base principal (" + principal + "): " + e.message + " — usando amostra.");
-          return fetch(CONFIG.sinapi.arquivoAmostra)
-            .then(function (r) { return r.json(); })
-            .then(function (j) { return self.carregarDe(j); });
-        });
-    },
-
-    _indexar: function () {
-      this._porCodigo = {};
-      this._tokens = new Array(this._itens.length);
-      for (var i = 0; i < this._itens.length; i++) {
-        var it = this._itens[i];
-        this._porCodigo[String(it.codigo)] = it;
-        this._tokens[i] = Util.normalizar(it.codigo + " " + it.descricao);
-      }
-      var sp = this._semPreco || [];
-      this._semPrecoPorCodigo = {};
-      this._semPrecoTokens = new Array(sp.length);
-      for (var j = 0; j < sp.length; j++) {
-        this._semPrecoPorCodigo[String(sp[j].codigo)] = sp[j];
-        this._semPrecoTokens[j] = Util.normalizar(sp[j].codigo + " " + sp[j].descricao);
-      }
-    },
-
-    obter: function (codigo) { return this._porCodigo[String(codigo)] || null; },
-
-    /* Itens que a CAIXA publica SEM preço nesta UF. Só para a busca manual:
-       o usuário vê, e o lançamento obedece "Permitir preço zerado". */
-    obterSemPreco: function (codigo) { return (this._semPrecoPorCodigo || {})[String(codigo)] || null; },
-    /* RESERVA PARA BASE ANTIGA (v1.2.362). O pacote de atualização não leva
-       data/: quem atualiza o app continua com o sintético de antes, sem os
-       itens semPrecoUF. Mas o ANALÍTICO instalado tem todas as composições da
-       UF — as que faltam no sintético são justamente as sem preço (MG: 2.052
-       de 2.052). Aqui elas viram itens sem preço, custo 0, À PARTE como os
-       do pacote novo. Nunca usa o custo do analítico (é preço atribuído de
-       outra UF, não o oficial do estado). Devolve quantos acrescentou. */
-    completarSemPrecoDoAnalitico: function (A) {
-      if (!A || !A.carregado || !A.todos) return 0;
-      if ((this._semPreco || []).length) return 0;               // pacote novo já traz
-      if (A.uf && this.uf && String(A.uf).toUpperCase() !== String(this.uf).toUpperCase()) return 0;
-      /* mesma competência — o analítico grava "06/2026" e o sintético "2026-06" */
-      var nc = function (c) { c = String(c || "").trim(); var m = c.match(/^(\d{2})[\/\-](\d{4})$/); return m ? m[2] + "-" + m[1] : c; };
-      if (A.competencia && this.competencia && nc(A.competencia) !== nc(this.competencia)) return 0;
-      var self = this, novos = [];
-      A.todos().forEach(function (c) {
-        var cod = String(c && c.codigo || "");
-        if (!cod || self._porCodigo[cod]) return;
-        novos.push({ codigo: cod, descricao: String(c.descricao || ""), unidade: String(c.unidade || ""),
-          custoUnitario: 0, tipo: "composicao", fonte: "CSD", desonerado: !!A.desonerado, semPrecoUF: true, origem: "analitico" });
-      });
-      this._semPreco = novos;
-      this._indexar();
-      return novos.length;
-    },
-
-    buscarSemPreco: function (texto, filtro) {
-      filtro = filtro || {};
-      var max = filtro.max || 20, out = [];
-      var termos = Util.normalizar(texto).split(" ").filter(Boolean);
-      var lista = this._semPreco || [], tok = this._semPrecoTokens || [];
-      if (!termos.length) return out;
-      for (var i = 0; i < lista.length && out.length < max; i++) {
-        var it = lista[i];
-        if (filtro.tipo && String(it.tipoItem || it.tipo || it.categoria).indexOf(filtro.tipo) === -1) continue;
-        if (filtro.desonerado != null && !!it.desonerado !== !!filtro.desonerado) continue;
-        var ok = true;
-        for (var t = 0; t < termos.length; t++) { if (tok[i].indexOf(termos[t]) === -1) { ok = false; break; } }
-        if (ok) out.push(it);
-      }
-      return out;
-    },
-
-    /* Busca por código ou palavras-chave (todas precisam aparecer).
-     * filtro: { tipo: "composicao"|"insumo"|null, desonerado: bool|null, max: N }
-     */
-    buscar: function (texto, filtro) {
-      filtro = filtro || {};
-      var max = filtro.max || 60;
-      var alvo = Util.normalizar(texto);
-      var termos = alvo.split(" ").filter(Boolean);
-      var out = [];
-      if (!termos.length) return out;
-
-      for (var i = 0; i < this._itens.length && out.length < max; i++) {
-        var it = this._itens[i];
-        if (filtro.tipo && String(it.tipoItem || it.tipo || it.categoria).indexOf(filtro.tipo) === -1) continue;
-        if (filtro.desonerado != null && !!it.desonerado !== !!filtro.desonerado) continue;
-        var hay = this._tokens[i];
-        var ok = true;
-        for (var t = 0; t < termos.length; t++) {
-          if (hay.indexOf(termos[t]) === -1) { ok = false; break; }
-        }
-        if (ok) out.push(it);
-      }
-      // Ordena: código exato primeiro, depois descrição mais curta (mais específica)
-      out.sort(function (a, b) {
-        var ea = (String(a.codigo) === texto.trim()) ? 0 : 1;
-        var eb = (String(b.codigo) === texto.trim()) ? 0 : 1;
-        if (ea !== eb) return ea - eb;
-        return (a.descricao || "").length - (b.descricao || "").length;
-      });
-      return out;
-    },
-
-    resumo: function () {
-      return { carregado: this.carregado, total: this._itens.length, competencia: this.competencia, uf: this.uf };
-    },
-
-    /* Importa de texto colado/arquivo. Detecta JSON (formato do fetcher) ou CSV.
-     * opts: { competencia, uf } sobrescreve metadados (útil p/ CSV). */
-    importarTexto: function (texto, nome, opts) {
-      opts = opts || {};
-      texto = String(texto || "").replace(/^﻿/, "").trim();
-      if (!texto) return { ok: false, erro: "Conteúdo vazio." };
-
-      var pacote = null;
-      var pareceJson = texto.charAt(0) === "{" || texto.charAt(0) === "[" || /\.json$/i.test(nome || "");
-      if (pareceJson) {
-        try {
-          var j = JSON.parse(texto);
-          pacote = j && j.dados ? j : { dados: Array.isArray(j) ? j : [] };
-        } catch (e) { return { ok: false, erro: "JSON inválido: " + e.message }; }
-      } else {
-        pacote = this._parseCSV(texto);
-        if (!pacote) return { ok: false, erro: "Não reconheci as colunas do CSV (preciso de Código, Descrição e Custo)." };
-      }
-
-      if (opts.competencia) pacote.mes = opts.competencia;
-      if (opts.uf) pacote.uf = opts.uf;
-
-      var n = this.carregarDe(pacote);
-      if (!n) return { ok: false, erro: "Nenhum item válido encontrado." };
-      return { ok: true, total: n, competencia: this.competencia, uf: this.uf, pacote: pacote };
-    },
-
-    /* CSV simples com cabeçalho. Detecta delimitador ; ou , e mapeia colunas. */
-    _parseCSV: function (texto) {
-      var linhas = texto.split(/\r?\n/).filter(function (l) { return l.trim(); });
-      if (linhas.length < 2) return null;
-      var delim = (linhas[0].split(";").length >= linhas[0].split(",").length) ? ";" : ",";
-      var head = this._splitCSV(linhas[0], delim).map(Util.normalizar);
-
-      function acharCol(aliases) {
-        for (var i = 0; i < head.length; i++) {
-          for (var a = 0; a < aliases.length; a++) { if (head[i].indexOf(aliases[a]) > -1) return i; }
-        }
-        return -1;
-      }
-      var iCod = acharCol(["codigo", "cod"]);
-      var iDesc = acharCol(["descricao", "servico", "insumo"]);
-      var iUn = acharCol(["unidade", "und", "unid"]);
-      var iCusto = acharCol(["custo unitario", "custounitario", "custo total", "custo", "preco", "valor"]);
-      var iMO = acharCol(["mao de obra", "mo "]);
-      var iMAT = acharCol(["material", "mat "]);
-      var iEQ = acharCol(["equipamento", "eq "]);
-      if (iCod < 0 || iCusto < 0) return null;
-
-      var dados = [];
-      for (var r = 1; r < linhas.length; r++) {
-        var c = this._splitCSV(linhas[r], delim);
-        var cod = (c[iCod] || "").trim();
-        var custo = Util.num(c[iCusto]);
-        if (!cod || custo <= 0) continue; // descarta cabeçalhos/linhas vazias/totais
-        dados.push({
-          codigo: cod,
-          descricao: iDesc > -1 ? (c[iDesc] || "").trim() : "",
-          unidade: iUn > -1 ? (c[iUn] || "un").trim() : "un",
-          custoUnitario: custo,
-          custoMO: iMO > -1 ? Util.num(c[iMO]) : 0,
-          custoMAT: iMAT > -1 ? Util.num(c[iMAT]) : 0,
-          custoEQ: iEQ > -1 ? Util.num(c[iEQ]) : 0,
-          tipo: "composicao"
-        });
-      }
-      return dados.length ? { tabela: "composicoes", count: dados.length, dados: dados } : null;
-    },
-
-    /* Split de linha CSV respeitando aspas duplas. */
-    _splitCSV: function (linha, delim) {
-      var out = [], cur = "", emAspas = false;
-      for (var i = 0; i < linha.length; i++) {
-        var ch = linha[i];
-        if (ch === '"') { if (emAspas && linha[i + 1] === '"') { cur += '"'; i++; } else emAspas = !emAspas; }
-        else if (ch === delim && !emAspas) { out.push(cur); cur = ""; }
-        else cur += ch;
-      }
-      out.push(cur);
-      return out;
-    }
-  };
-
-  global.Sinapi = Sinapi;
+/*RA:caa07cc99c3a13c85ccdafb4ea030964:f59022cd25142c53c5c0b7a461035d16*/
+(function (a) {
+"use strict";
+var b = {
+carregado: false,
+competencia: null,
+uf: null,
+_itens: [],
+_porCodigo: {},
+_tokens: [],
+ABA_REGIME: { CSD: false, ISD: false, CCD: true, ICD: true },
+_corrigirRegime: function (c, d) {
+if (c && typeof c.desonerado === "boolean") return 0;
+var e = this.ABA_REGIME, f = 0;
+for (var g = 0; g < d.length; g++) {
+var h = e[String(d[g].fonte || "").toUpperCase()];
+if (h === undefined) continue;
+if (d[g].desonerado !== h) { d[g].desonerado = h; f++; }
+}
+if (f) {
+try { console.warn("[SINAPI] regime corrigido na carga em " + f + " itens (pacote anterior à v1.1.204 gravava o flag invertido)."); } catch (i) {}
+}
+return f;
+},
+carregarDe: function (c) {
+var d = c && c.dados ? c.dados : (Array.isArray(c) ? c : []);
+var e = Util.arr(d).filter(function (f) { return f && Util.naoVazio(f.codigo); });
+this._itens = e.filter(function (f) { return !f.semPrecoUF; });
+this._semPreco = e.filter(function (f) { return !!f.semPrecoUF; });
+this.regimeCorrigidos = this._corrigirRegime(c, this._itens);
+this._corrigirRegime(c, this._semPreco);
+this.competencia = (c && c.mes) || CONFIG.sinapi.competenciaPadrao;
+this.uf = (c && c.uf) || CONFIG.sinapi.ufPadrao;
+this._indexar();
+this.carregado = true;
+return this._itens.length;
+},
+carregarArquivo: function (c, d) {
+var e = this;
+var f = c || CONFIG.sinapi.arquivoDemo;
+return fetch(f)
+.then(function (g) {
+if (!g.ok) throw new Error("HTTP " + g.status);
+return g.json();
+})
+.then(function (g) { return e.carregarDe(g); })
+.catch(function (g) {
+if (d) throw g;
+console.warn("[SINAPI] falhou base principal (" + f + "): " + g.message + " — usando amostra.");
+return fetch(CONFIG.sinapi.arquivoAmostra)
+.then(function (h) { return h.json(); })
+.then(function (h) { return e.carregarDe(h); });
+});
+},
+_indexar: function () {
+this._porCodigo = {};
+this._tokens = new Array(this._itens.length);
+for (var c = 0; c < this._itens.length; c++) {
+var d = this._itens[c];
+this._porCodigo[String(d.codigo)] = d;
+this._tokens[c] = Util.normalizar(d.codigo + " " + d.descricao);
+}
+var e = this._semPreco || [];
+this._semPrecoPorCodigo = {};
+this._semPrecoTokens = new Array(e.length);
+for (var f = 0; f < e.length; f++) {
+this._semPrecoPorCodigo[String(e[f].codigo)] = e[f];
+this._semPrecoTokens[f] = Util.normalizar(e[f].codigo + " " + e[f].descricao);
+}
+},
+obter: function (c) { return this._porCodigo[String(c)] || null; },
+obterSemPreco: function (c) { return (this._semPrecoPorCodigo || {})[String(c)] || null; },
+completarSemPrecoDoAnalitico: function (c) {
+if (!c || !c.carregado || !c.todos) return 0;
+if ((this._semPreco || []).length) return 0;
+if (c.uf && this.uf && String(c.uf).toUpperCase() !== String(this.uf).toUpperCase()) return 0;
+var d = function (g) { g = String(g || "").trim(); var h = g.match(/^(\d{2})[\/\-](\d{4})$/); return h ? h[2] + "-" + h[1] : g; };
+if (c.competencia && this.competencia && d(c.competencia) !== d(this.competencia)) return 0;
+var e = this, f = [];
+c.todos().forEach(function (g) {
+var h = String(g && g.codigo || "");
+if (!h || e._porCodigo[h]) return;
+f.push({ codigo: h, descricao: String(g.descricao || ""), unidade: String(g.unidade || ""),
+custoUnitario: 0, tipo: "composicao", fonte: "CSD", desonerado: !!c.desonerado, semPrecoUF: true, origem: "analitico" });
+});
+this._semPreco = f;
+this._indexar();
+return f.length;
+},
+buscarSemPreco: function (c, d) {
+d = d || {};
+var e = d.max || 20, f = [];
+var g = Util.normalizar(c).split(" ").filter(Boolean);
+var h = this._semPreco || [], i = this._semPrecoTokens || [];
+if (!g.length) return f;
+for (var j = 0; j < h.length && f.length < e; j++) {
+var k = h[j];
+if (d.tipo && String(k.tipoItem || k.tipo || k.categoria).indexOf(d.tipo) === -1) continue;
+if (d.desonerado != null && !!k.desonerado !== !!d.desonerado) continue;
+var l = true;
+for (var m = 0; m < g.length; m++) { if (i[j].indexOf(g[m]) === -1) { l = false; break; } }
+if (l) f.push(k);
+}
+return f;
+},
+buscar: function (c, d) {
+d = d || {};
+var e = d.max || 60;
+var f = Util.normalizar(c);
+var g = f.split(" ").filter(Boolean);
+var h = [];
+if (!g.length) return h;
+for (var i = 0; i < this._itens.length && h.length < e; i++) {
+var j = this._itens[i];
+if (d.tipo && String(j.tipoItem || j.tipo || j.categoria).indexOf(d.tipo) === -1) continue;
+if (d.desonerado != null && !!j.desonerado !== !!d.desonerado) continue;
+var k = this._tokens[i];
+var l = true;
+for (var m = 0; m < g.length; m++) {
+if (k.indexOf(g[m]) === -1) { l = false; break; }
+}
+if (l) h.push(j);
+}
+h.sort(function (n, o) {
+var p = (String(n.codigo) === c.trim()) ? 0 : 1;
+var q = (String(o.codigo) === c.trim()) ? 0 : 1;
+if (p !== q) return p - q;
+return (n.descricao || "").length - (o.descricao || "").length;
+});
+return h;
+},
+resumo: function () {
+return { carregado: this.carregado, total: this._itens.length, competencia: this.competencia, uf: this.uf };
+},
+importarTexto: function (c, d, e) {
+e = e || {};
+c = String(c || "").replace(/^﻿/, "").trim();
+if (!c) return { ok: false, erro: "Conteúdo vazio." };
+var f = null;
+var g = c.charAt(0) === "{" || c.charAt(0) === "[" || /\.json$/i.test(d || "");
+if (g) {
+try {
+var h = JSON.parse(c);
+f = h && h.dados ? h : { dados: Array.isArray(h) ? h : [] };
+} catch (j) { return { ok: false, erro: "JSON inválido: " + j.message }; }
+} else {
+f = this._parseCSV(c);
+if (!f) return { ok: false, erro: "Não reconheci as colunas do CSV (preciso de Código, Descrição e Custo)." };
+}
+if (e.competencia) f.mes = e.competencia;
+if (e.uf) f.uf = e.uf;
+var i = this.carregarDe(f);
+if (!i) return { ok: false, erro: "Nenhum item válido encontrado." };
+return { ok: true, total: i, competencia: this.competencia, uf: this.uf, pacote: f };
+},
+_parseCSV: function (c) {
+var d = c.split(/\r?\n/).filter(function (t) { return t.trim(); });
+if (d.length < 2) return null;
+var e = (d[0].split(";").length >= d[0].split(",").length) ? ";" : ",";
+var f = this._splitCSV(d[0], e).map(Util.normalizar);
+function g(t) {
+for (var u = 0; u < f.length; u++) {
+for (var v = 0; v < t.length; v++) { if (f[u].indexOf(t[v]) > -1) return u; }
+}
+return -1;
+}
+var h = g(["codigo", "cod"]);
+var i = g(["descricao", "servico", "insumo"]);
+var j = g(["unidade", "und", "unid"]);
+var k = g(["custo unitario", "custounitario", "custo total", "custo", "preco", "valor"]);
+var l = g(["mao de obra", "mo "]);
+var m = g(["material", "mat "]);
+var n = g(["equipamento", "eq "]);
+if (h < 0 || k < 0) return null;
+var o = [];
+for (var p = 1; p < d.length; p++) {
+var q = this._splitCSV(d[p], e);
+var r = (q[h] || "").trim();
+var s = Util.num(q[k]);
+if (!r || s <= 0) continue;
+o.push({
+codigo: r,
+descricao: i > -1 ? (q[i] || "").trim() : "",
+unidade: j > -1 ? (q[j] || "un").trim() : "un",
+custoUnitario: s,
+custoMO: l > -1 ? Util.num(q[l]) : 0,
+custoMAT: m > -1 ? Util.num(q[m]) : 0,
+custoEQ: n > -1 ? Util.num(q[n]) : 0,
+tipo: "composicao"
+});
+}
+return o.length ? { tabela: "composicoes", count: o.length, dados: o } : null;
+},
+_splitCSV: function (c, d) {
+var e = [], f = "", g = false;
+for (var h = 0; h < c.length; h++) {
+var i = c[h];
+if (i === '"') { if (g && c[h + 1] === '"') { f += '"'; h++; } else g = !g; }
+else if (i === d && !g) { e.push(f); f = ""; }
+else f += i;
+}
+e.push(f);
+return e;
+}
+};
+a.Sinapi = b;
 })(window);

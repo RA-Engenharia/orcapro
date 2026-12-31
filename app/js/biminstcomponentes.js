@@ -1,484 +1,408 @@
-/* =====================================================================
- * biminstcomponentes.js (HidComponentes) — o catálogo ÚNICO de componentes do hidrossanitário (27/10/2026, frente 3).
- *
- * Pedido do Rogério: "quero encontrar tudo num só lugar para modelar à mão". A modelagem manual estava espalhada em seis lugares
- * (fita Instalações, seletor de tipos, Famílias paramétricas, Banco de famílias, Biblioteca do escritório, Templates RA). Este
- * motor LÊ de todos eles — não copia dado: cada chamada monta o catálogo a partir das fontes que existem carregadas.
- *
- *   todos()                    todos os itens (cópia rasa da lista; o item é o mesmo objeto)
- *   grupos()                   [{ grupo, n }] na ordem da tela (inclui os vazios, com n = 0)
- *   buscar(texto, filtros)     sem acento, por sinônimo simples ("azul" acha o joelho com bucha de latão); filtros
- *                              { sistema, grupo, material, fabricante, soComCota }
- *   item(id)                   um item pelo id, ou null
- *   filtrosDisponiveis()       { sistemas, materiais, fabricantes } para os seletores da tela
- *   alvoDaAcao(acao)           [global, função] que a ação chama (a tela e o teste conferem que existe)
- *
- * Cada item: id, nome, grupo, sistemas[], material, materialNome, dns[], fabricante, fonte (texto com a página), portas[]
- *   ({ id, nome, papel, dir:[x,y,z], dn, junta, opcional, sistema }), selos[] (texto: "sem cota de catálogo", "a conferir"…),
- *   comCota (bool), icone, sinonimos[], acao { tipo: armarTubo | armarPeca | colocarFamilia | armarAcessorio | conexaoManual |
- *   abrirTemplate, + argumentos }, origem.
- *
- * CONEXÃO MANUAL (puro): noEm(rede, p), opsForcar(estado, no, tipo), opsAutomatico(estado, no), escolhaDoNo(estado, no) — a conexão
- * escolhida fica gravada como peça FORÇADA na ponta do trecho (pecaIni/pecaFim, o mesmo campo da união/tê de inspeção); o motor
- * (BimInst.decidir) a honra quando serve ao nó e avisa quando não serve.
- *
- * Teste: node tools/test-hid-componentes.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function norm(s) { s = txt(s); return (s.normalize ? s.normalize("NFD").replace(/[̀-ͯ]/g, "") : s).toLowerCase(); }
-  function BI() { return dep("BimInst", "./biminst.js"); }
-  function HP() { return dep("HidPortas", "./biminstportas.js"); }
-  function GD() { return dep("HidGeoDados", "./biminstgeodados.js"); }
-  function TI() { return dep("BimInstTipos", "./biminsttipos.js"); }
-
-  var GRUPOS = ["Tubos", "Conexões", "Registros e válvulas", "Louças e metais", "Ralos e caixas", "Reservatórios e tanques",
-                "Equipamentos", "Incêndio", "Climatização", "Piscina", "Escritório", "Templates"];
-  var PASTA_ICONES = "img/hid-pecas/";
-
-  /* ------------------------------------------------------------- sinônimos (simples, por tipo e por trecho do nome) */
-  var SIN_TIPO = {
-    joelho90: ["cotovelo"], joelho45: ["cotovelo"], curva90: ["cotovelo"], curva45: ["cotovelo"],
-    te: ["tee"], juncao: ["derivacao", "junção simples"], juncao_reducao: ["derivacao"], juncao_dupla: ["derivacao"], juncao_invertida: ["derivacao"],
-    luva: ["emenda"], luva_correr: ["emenda"], uniao: ["desmontavel"], uniao_mista: ["desmontavel"],
-    uniao_flangeada: ["flange"], adaptador_caixa: ["flange", "caixa dagua", "reservatorio"], adaptador: ["niple", "soldavel rosca"], luva_bucha: ["azul", "ponto de agua", "rosca femea"],
-    cap: ["tampao"], plug: ["tampao"], reducao: ["redutor"], bucha: ["redutor"], bucha_longa: ["redutor"], luva_reducao: ["redutor"],
-    terminal_ventilacao: ["respiro", "chapeu"], te_inspecao: ["visita", "limpeza"], curva_pe_coluna: ["pe de coluna"], cruzeta: ["quatro vias"]
-  };
-  /* "azul" é o apelido de obra da peça PVC com bucha de latão (junta azul): joelho/tê/luva com bucha de latão */
-  function sinonimosNome(nome) {
-    var n = norm(nome), s = [];
-    if (/bucha de lat/.test(n)) s.push("azul", "bucha azul", "ponto de agua");
-    if (/sifon/.test(n)) s.push("sifao");
-    if (/caixa d.?agua|reservatorio|cisterna/.test(n)) s.push("boia", "caixa dagua");
-    if (/flang/.test(n)) s.push("flange");
-    return s;
-  }
-
-  /* ------------------------------------------------------------- utilidades */
-  function primeiroNumero(s) { var m = /\d+(\.\d+)?/.exec(txt(s)); return m ? Number(m[0]) : 0; }
-  function ordenaDns(l) { return l.slice().sort(function (a, b) { return primeiroNumero(a) - primeiroNumero(b) || (a < b ? -1 : a > b ? 1 : 0); }); }
-  function unicos(l) { return l.filter(function (v, i, a) { return v !== "" && a.indexOf(v) === i; }); }
-  function fabricanteDe(fonteTxt) {
-    var t = norm(fonteTxt);
-    if (/amanco|wavin/.test(t)) return "Amanco Wavin";
-    if (/tigre/.test(t)) return "Tigre";
-    if (/krona/.test(t)) return "Krona";
-    if (/deca/.test(t)) return "Deca";
-    return "";
-  }
-  function sistemasDoMaterial(mat) {
-    var B = BI(); if (!B) return [];
-    return Object.keys(B.SISTEMAS).filter(function (s) { return arr(B.SISTEMAS[s].materiais).indexOf(mat) >= 0; });
-  }
-  /* 23/12/2026: na hora de ESCOLHER a peça aparece a FOTO DO CATÁLOGO (js/hidgaleria.js), não a figura do nosso modelo; sem foto do próprio produto, a figura fica.
-     q = o que a galeria precisa para achar a foto, a prateleira e o nome curto */
-  function comFoto(it, q) {
-    var G = dep("HidGaleria", "./hidgaleria.js"); q.nome = q.nome || it.nome; q.grupo = it.grupo; q.materialNome = it.materialNome; it.galeria = q; it.foto = null;
-    if (!G) return it;
-    var f = G.foto(q); if (f) { it.foto = f; it.iconeModelo = it.icone; it.icone = f.src; }
-    it.curto = G.nomeCurto(q); it.bitolas = G.bitolas(it.dns);
-    return it;
-  }
-  /* a categoria da galeria pelo grupo do catálogo */
-  var CAT_GAL = { "Tubos": "tubo", "Conexões": "conexao", "Registros e válvulas": "acessorio", "Louças e metais": "aparelho", "Ralos e caixas": "aparelho", "Reservatórios e tanques": "aparelho", "Equipamentos": "aparelho" };
-  function mk(o) {
-    var it = { id: "", nome: "", grupo: "", sistemas: [], material: "", materialNome: "", dns: [], fabricante: "", fonte: "", portas: [],
-               selos: [], comCota: false, icone: "", sinonimos: [], acao: null, origem: "RA", descricao: "" };
-    Object.keys(o).forEach(function (k) { it[k] = o[k]; });
-    it.sinonimos = unicos(arr(it.sinonimos).concat(sinonimosNome(it.nome)));
-    return it;
-  }
-
-  /* ------------------------------------------------------------- 1) TUBOS */
-  function itensTubos() {
-    var B = BI(), T = TI(), out = [];
-    if (!B || !T) return out;
-    arr(T.TUBOS).forEach(function (t) {
-      var M = B.MATERIAIS[t.material], S = B.SISTEMAS[t.sistema], selos = [];
-      var ok = !!(M && S && arr(S.materiais).indexOf(t.material) >= 0);
-      if (!ok) selos.push("indisponível: " + (t.semMaterial || ("material " + t.material + " fora do sistema " + t.sistema)));
-      if (t.pn && M && arr(M.pns).indexOf(t.pn) < 0) selos.push("a conferir: série PN" + t.pn + " fora das séries do material");
-      out.push(comFoto(mk({ id: "tubo:" + t.id, nome: t.nome, grupo: "Tubos", sistemas: [t.sistema], material: t.material, materialNome: M ? M.nome : t.material,
-        dns: M ? arr(M.dns).map(String) : [], fonte: M && M.norma ? M.norma : "", selos: selos, comCota: ok,
-        icone: PASTA_ICONES + "tubo-" + t.material.replace(/_/g, "-") + "-256.webp", sinonimos: ["tubulacao", "cano"],
-        acao: { tipo: "armarTubo", sistema: t.sistema, material: t.material, pn: t.pn || "", tuboId: t.id, disponivel: ok } }), { cat: "tubo", sistema: t.sistema, sistemaNome: S ? S.nome : "", material: t.material, tipo: "tubo" }));
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------- 2) CONEXÕES (HidPortas × catálogo dos fabricantes) */
-  function itensConexoes() {
-    var B = BI(), P = HP(), G = GD(), out = [];
-    if (!B || !P) return out;
-    var mats = ["pvc_soldavel", "pvc_esgoto", "pvc_serie_r"];
-    if (G) [G.conexoes, G.conexoesBrutas].forEach(function (q) { Object.keys(q || {}).forEach(function (m) { if (mats.indexOf(m) < 0) mats.push(m); }); });
-    var Pec = dep("HidPecas", "./hidpecas.js"), icones = {};
-    try { arr(Pec && Pec.todas ? Pec.todas() : []).forEach(function (f) { if (f.classe === "conexao" && f.icone) icones[f.tipo + "|" + f.material] = f.icone; }); } catch (e) {}
-    P.tipos().forEach(function (tipo) {
-      var achou = false;
-      mats.forEach(function (mat) {
-        var cota = G && G.conexoes && G.conexoes[mat] && G.conexoes[mat][tipo] ? Object.keys(G.conexoes[mat][tipo]) : [];
-        var brut = G && G.conexoesBrutas && G.conexoesBrutas[mat] && G.conexoesBrutas[mat][tipo] ? Object.keys(G.conexoesBrutas[mat][tipo]) : [];
-        var sem = G ? arr(G.semCota).filter(function (s) { return s.material === mat && s.tipo === tipo; }) : [];
-        var dns = ordenaDns(unicos(cota.concat(brut, sem.map(function (s) { return txt(s.dn); }))));
-        if (!dns.length) return;
-        achou = true;
-        var ref = cota.length ? G.conexoes[mat][tipo][cota[0]] : (brut.length ? G.conexoesBrutas[mat][tipo][brut[0]] : sem[0]);
-        var fonteTxt = ref && ref.f && G.fontes && G.fontes[ref.f] ? G.fontes[ref.f] : "", pag = ref && ref.pag ? ref.pag : null;
-        var selos = [];
-        if (!cota.length) selos.push("sem cota de catálogo");
-        if (!cota.length && brut.length && G.conexoesBrutas[mat][tipo][brut[0]].interpretacao) selos.push("a conferir: letras brutas da ficha");
-        var M = B.MATERIAIS[mat], nome = B.nomeConexao(tipo, mat) + " — " + (M ? M.nome : mat);
-        out.push(comFoto(mk({ id: "conexao:" + tipo + ":" + mat, nome: nome, grupo: "Conexões", sistemas: sistemasDoMaterial(mat), material: mat, materialNome: M ? M.nome : mat,
-          dns: dns, fabricante: fabricanteDe(fonteTxt), fonte: fonteTxt ? fonteTxt + (pag ? ", p. " + pag : "") : "", portas: P.portasDe(tipo, mat, dns[0]),
-          selos: selos, comCota: cota.length > 0, icone: icones[tipo + "|" + mat] ? PASTA_ICONES + icones[tipo + "|" + mat] + "-256.webp" : "",
-          sinonimos: SIN_TIPO[tipo] || [], descricao: "DN de exemplo das portas: " + dns[0],
-          acao: { tipo: "conexaoManual", conexao: tipo, material: mat } }), { cat: "conexao", material: mat, tipo: tipo }));
-      });
-      if (!achou) {
-        out.push(comFoto(mk({ id: "conexao:" + tipo + ":", nome: B.nomeConexao(tipo, "") + " — sem catálogo", grupo: "Conexões", portas: P.portasDe(tipo, "", ""),
-          selos: ["sem peça no catálogo dos fabricantes", "sem cota de catálogo"], comCota: false, sinonimos: SIN_TIPO[tipo] || [],
-          acao: { tipo: "conexaoManual", conexao: tipo, material: "" } }), { cat: "conexao", material: "", tipo: tipo }));
-      }
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------- 3) REGISTROS E VÁLVULAS (BimInst.ACESSORIOS × variantes) */
-  var SIN_ACESSORIO = { registro_gaveta: ["gaveta"], registro_esfera: ["bola"], registro_pressao: ["chuveiro", "pressao"], valvula_retencao: ["retencao", "pe de crivo"] };
-  function itensAcessorios() {
-    var B = BI(), out = [];
-    if (!B) return out;
-    Object.keys(B.ACESSORIOS).forEach(function (k) {
-      var A = B.ACESSORIOS[k];
-      Object.keys(A.variantes).forEach(function (v) {
-        var V = A.variantes[v], junta = V.rosca ? "rosca" : "soldavel";
-        out.push(comFoto(mk({ id: "acessorio:" + A.fam + ":" + v, nome: A.nome + " — " + V.rot, grupo: "Registros e válvulas", sistemas: arr(A.sistemas), material: V.material,
-          materialNome: V.material, dns: [], fabricante: "", fonte: "Família RA " + A.fam + " (entra no eixo do tubo; o DN é o do tubo)", comCota: true,
-          portas: [{ id: "face1", nome: "Face 1", papel: "entrada", dir: [-1, 0, 0], dn: "= DN do tubo", junta: junta, opcional: false },
-                   { id: "face2", nome: "Face 2", papel: "saida", dir: [1, 0, 0], dn: "= DN do tubo", junta: junta, opcional: false }],
-          icone: PASTA_ICONES + "ac-" + k.replace(/_/g, "-") + "-256.webp", sinonimos: SIN_ACESSORIO[k] || [],
-          acao: { tipo: "armarAcessorio", famId: A.fam, tipoId: v } }), { cat: "acessorio", tipo: k, variante: v }));
-      });
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------- 4) PEÇAS DO TRAÇADO (BimInst.PECAS) */
-  var GRUPO_PECA = { ralo_sifonado: "Ralos e caixas", ralo_seco: "Ralos e caixas", caixa_sifonada: "Ralos e caixas", caixa_inspecao: "Ralos e caixas",
-    terminal_ventilacao: "Ralos e caixas", espera_maquina: "Ralos e caixas", hidrante_abrigo: "Incêndio", extintor: "Incêndio", chuveiro_automatico: "Incêndio", registro_recalque: "Incêndio",
-    lira_expansao: "Registros e válvulas", purgador: "Registros e válvulas", valvula_bloqueio: "Registros e válvulas", reservatorio_ar: "Equipamentos" };
-  function itensPecas() {
-    var B = BI(), out = [];
-    if (!B) return out;
-    Object.keys(B.PECAS).forEach(function (k) {
-      var P = B.PECAS[k], mats = arr(P.materiais);
-      out.push(comFoto(mk({ id: "peca:" + k, nome: P.nome, grupo: GRUPO_PECA[k] || "Equipamentos", sistemas: arr(P.sistemas), material: mats.length ? mats[0] : txt(P.material),
-        materialNome: mats.length ? mats.join(" / ") : txt(P.material), dns: arr(P.dns).map(String), fonte: "Peça do traçado (BimInst.PECAS)", comCota: true,
-        icone: PASTA_ICONES + "pc-" + k.replace(/_/g, "-") + "-256.webp", sinonimos: k === "caixa_sifonada" ? ["sifao", "caixa sifonada"] : [],
-        acao: { tipo: "armarPeca", peca: k, sistema: arr(P.sistemas)[0] } }), { cat: CAT_GAL[GRUPO_PECA[k] || "Equipamentos"] || "", peca: k }));
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------- 5) FAMÍLIAS */
-  function grupoHid(f) {
-    var id = txt(f.id), n = norm(f.nome);
-    if (/^hid-am-/.test(id)) return "Ralos e caixas";
-    if (/^hid-tg-(grelha|tampa-cega|porta-grelha|ralo-|girafacil|antiespuma|anti-infiltracao|luva-fixadores|prolongamento-cs|adaptador-linear)/.test(id)) return "Ralos e caixas";
-    if (/^hid-(sn|tg)-/.test(id)) return "Conexões";   /* as 5 conexões da ficha de esgoto série normal (js/hidfamilias.js, 15/11/2026): conexão colocada, não equipamento */
-    if (/registro|valvula/.test(id) && !/descarga/.test(id)) return "Registros e válvulas";
-    if (/caixa-dagua|cisterna|reservatorio|base-caixa|tanque-ret|tanque-cil|sumidouro|vala/.test(id) && !/tanque-lavar/.test(id)) return "Reservatórios e tanques";
-    if (/hidrante|extintor|sprinkler/.test(id)) return "Incêndio";
-    if (/caixa-sifonada|ralo|caixa-gordura|caixa-inspecao|caixa-areia/.test(id)) return "Ralos e caixas";
-    if (f.categoria === "loucas" || /torneira|misturador|chuveiro|ducha|bacia|lavatorio|cuba|pia|tanque-lavar|mictorio|descarga/.test(id)) return "Louças e metais";
-    if (/pisc/.test(id) || /piscina/.test(n)) return "Piscina";
-    return "Equipamentos";
-  }
-  function junta0(c) { return txt(c.junta || ""); }
-  function portasDaFamilia(f, tp) {
-    tp = tp || arr(f.tipos)[0]; var v = tp && tp.valores ? tp.valores : {};
-    return arr(f.conectores).map(function (c) {
-      var dn = c.dn;
-      if (typeof dn === "string" && v[dn] != null) dn = v[dn];
-      var d = c.dir || {};
-      return { id: txt(c.id), nome: txt(c.nome), papel: txt(c.papel), sistema: txt(c.sistema), dir: [Number(d.x) || 0, Number(d.y) || 0, Number(d.z) || 0],
-               dn: dn == null ? "" : dn, junta: junta0(c), opcional: !!c.opcional, aConferir: !!c.aConferir };
-    });
-  }
-  /* o item do "Conferir" do tipo (js/hidfamilias.js montarGenerico / tipos de ficha): DN de regra/dimensionamento = normal; letra lida ou interpretação da ficha = tem fonte */
-  /* revisão 08/11/2026: só a LETRA lida na ficha é fonte; a posição "interpretada da ficha" continua aviso ("a conferir: posição interpretada") */
-  var DN_REGRA = /DN: o dimensionamento define|DN vindo de regra/i, COM_FONTE = /\((letra [A-Z0-9]+|interpretad[oa] da ficha[^)]*)\)\s*$/i, INTERPRETADO = /\(interpretad[oa] da ficha[^)]*\)\s*$/i;
-  /* TIPO ESCOLHÍVEL NO CARTÃO (14/11/2026, print do Rogério: "Inserir sempre põe a Amanco, eu quero a Tigre"): o cartão da família lista os
-     tipos NÃO legados; ficha, portas, fonte e selos são os do tipo escolhido e o Inserir põe esse tipo. O PADRÃO DA TELA (1º ao abrir) da caixa
-     de gordura e da caixa de inspeção é o Tigre "-ficha" (decisão do Rogério: "gosto dessas, acho muito prático"). Só a TELA muda: a ordem dos
-     tipos na família (o 1º = o padrão do motor/traçado automático) e os projetos salvos ficam como estão. */
-  var PADRAO_TELA = { "hid-caixa-gordura": /^t-tigre-100019323.*-ficha$/, "hid-caixa-inspecao": /^t-tigre-27801056.*-ficha$/ };
-  var MINIATURA_DO_TIPO = { "hid-torneira-boia": /^t-fortlev-/ };   /* os tipos com a figura própria em img/hid-pecas */
-  function tiposVisiveis(f) { return arr(f.tipos).filter(function (t) { return t && t.id && !t.legado && !t.oculta; }); }
-  function tipoPadraoTela(f) {
-    var vis = tiposVisiveis(f), re = PADRAO_TELA[f.id], i;
-    if (re) for (i = 0; i < vis.length; i++) if (re.test(vis[i].id)) return vis[i].id;
-    return vis.length ? vis[0].id : (arr(f.tipos)[0] ? f.tipos[0].id : "");
-  }
-  function resumoTipo(t) { var v = t.valores || {}; return { id: t.id, nome: txt(t.nome), fabricante: txt(v.Fabricante), codigo: txt(v.Codigo), aConferir: !!v.A_conferir }; }
-  function itemFamilia(f, grupo, origem, tipoPedido) {
-    var todosT = arr(f.tipos), vis = tiposVisiveis(f), padrao = tipoPadraoTela(f), i;
-    var tSel = vis.filter(function (t) { return t.id === tipoPedido; })[0] || todosT.filter(function (t) { return t && t.id === padrao; })[0] || todosT[0] || null;
-    var tipos = tSel ? [tSel] : [], v0 = null;   /* selos, cota, fonte e portas: do tipo ESCOLHIDO */
-    if (tSel && tSel.valores && (tSel.valores.Fabricante || tSel.valores.Cotas_ficha)) v0 = tSel.valores;
-    else for (i = 0; i < todosT.length; i++) if (todosT[i] && todosT[i].valores && (todosT[i].valores.Fabricante || todosT[i].valores.Cotas_ficha)) { v0 = todosT[i].valores; break; }
-    var fab = v0 ? txt(v0.Fabricante) : "", fonte = v0 ? [txt(v0.Fabricante), txt(v0.Edicao_ficha), v0.Pagina_ficha ? "p. " + v0.Pagina_ficha : ""].filter(function (s) { return s; }).join(", ") : "";
-    var dns = [];
-    todosT.forEach(function (t) { var v = t && t.valores; if (!v) return; Object.keys(v).forEach(function (k) { if (/^DN_/.test(k) && typeof v[k] === "number" && v[k] > 0) dns.push(String(v[k])); }); });
-    var portas = portasDaFamilia(f, tSel), selos = [];
-    var comCota = tipos.some(function (t) { return t && t.valores && t.valores.Cotas_ficha; });
-    if (!comCota) selos.push("sem cota de catálogo");
-    /* 07/11/2026 (o Rogério: "NÃO ESTOU CONSEGUINDO USAR OS MODELOS DOS COMPONENTES"): o selo "a conferir" só acende quando há COTA ou POSIÇÃO sem
-       fonte (padrão de reserva, letra descartada). O DN que o dimensionamento define ou que vem da regra é o normal da peça — vira texto neutro na
-       ficha, nunca aviso. A posição de boca marcada "a conferir" no conector só conta quando a família não tem tipo de ficha com as cotas lidas. */
-    var dnRegra = false, interp = false, pendente = tipos.some(function (t) {
-      var v = t && t.valores; if (!v || !v.A_conferir) return false;
-      var itens = txt(v.Conferir).split(/;\s*/).filter(function (x) { return x; });
-      if (!itens.length) return !v.Cotas_ficha;
-      return itens.some(function (x) {
-        if (DN_REGRA.test(x)) { dnRegra = true; return false; }
-        if (INTERPRETADO.test(x) && !/descartad/i.test(x)) interp = true;
-        return !COM_FONTE.test(x) || /descartad/i.test(x);
-      });
-    });
-    if (pendente || (!comCota && portas.some(function (p) { return p.aConferir; }))) selos.push("a conferir: posição de bocas ou cotas");
-    if (interp) selos.push("a conferir: posição interpretada");
-    if (dnRegra) selos.push("DN: o dimensionamento define");
-    if (!portas.length && !/^(Escritório)$/.test(grupo)) selos.push("sem ponto de ligação declarado");
-    /* as MEDIDAS sem cota na ficha (proporção do modelo), para o tooltip do "a conferir" (16/11/2026): o texto de cada item do "Conferir" que gera o aviso */
-    var cotasConf = [];
-    if (tSel && tSel.valores && tSel.valores.A_conferir) txt(tSel.valores.Conferir).split(/;\s*/).forEach(function (x) {
-      if (!x || DN_REGRA.test(x)) return;
-      var nome = x.replace(/_/g, " ").trim(); if (nome && cotasConf.indexOf(nome) < 0) cotasConf.push(nome);
-    });
-    var tipo0 = tSel ? tSel.id : "";
-    var itF = comFoto(mk({ conferirCotas: cotasConf, tipos: vis.map(resumoTipo), tipoId: tipo0, tipoPadrao: padrao, famId: f.id, id: "familia:" + f.id, nome: txt(f.nome), grupo: grupo, sistemas: arr(f.sistemas), material: "", dns: ordenaDns(unicos(dns)), fabricante: fab, fonte: fonte,
-      portas: portas, selos: selos, comCota: comCota, icone: PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.webp",
-      origem: origem, descricao: txt(f.descricao), sinonimos: [],
-      acao: { tipo: "colocarFamilia", famId: f.id, tipoId: tipo0 } }), { cat: /boia/.test(norm(f.nome)) ? "acessorio" : CAT_GAL[grupo] || "", famId: f.id, tipoNome: tSel ? txt(tSel.nome) : "", fabricante: fab, codigo: tSel && tSel.valores ? txt(tSel.valores.Codigo) : "" });
-    /* 28/12/2026: a torneira de boia Fortlev tem forma própria; sem foto dela no programa, a figura da família mostrava a da Docol */
-    if (!itF.foto && tSel && MINIATURA_DO_TIPO[f.id] && MINIATURA_DO_TIPO[f.id].test(tSel.id)) itF.icone = itF.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(tSel.id).replace(/^t-/, "") + "-256.webp";
-    return itF;
-  }
-  /* CAIXAS E RALOS TIGRE NA LISTA (15/11/2026, o Rogério: "testei e não consegui ver as caixas da Tigre... clicou, colocou, tem de ir o MESMO modelo"):
-     cada tipo Tigre da caixa sifonada, da caixa de gordura, da caixa de inspeção e do ralo seco que está na biblioteca (não legado, não oculto) ganha o
-     PRÓPRIO cartão: nome com a bitola e o código, a miniatura DO TIPO (img/hid-pecas/fam-<família>--<tipo>-256.webp: tools/gerar-hid-icones.js --caixas-tigre) e
-     o Inserir leva exatamente famId + tipoId deste tipo (sem seletor: o que se vê é o que entra). O cartão da família segue com o seletor de tipos. */
-  var CAIXAS_TIGRE = { "hid-caixa-sifonada": "Caixa sifonada", "hid-ralo": "Ralo seco", "hid-caixa-gordura": "Caixa de gordura", "hid-caixa-inspecao": "Caixa de inspeção" };
-  function itensTipoTigre(f, grupo, origem) {
-    var out = [];
-    if (!CAIXAS_TIGRE[f.id]) return out;
-    tiposVisiveis(f).forEach(function (t) {
-      var v = t.valores || {}; if (!/Tigre/i.test(txt(v.Fabricante))) return;
-      var it = itemFamilia(f, grupo, origem, t.id), m = /^nominal ([\d x]+?) \(/.exec(txt(v.Cotas_ficha));
-      it.id = "familia:" + f.id + ":" + t.id; it.tipos = []; it.tipoPadrao = ""; it.tipoId = t.id;
-      it.nome = (m ? CAIXAS_TIGRE[f.id] + " Tigre " + m[1] : txt(v.Descricao_ficha) + " Tigre") + (/Inox/i.test(txt(v.Descricao_ficha)) ? ", grelha inox" : "") + " (cód. " + txt(v.Codigo) + ")";
-      it.portas = it.portas.filter(function (p) { var e = /^entrada(\d+)$/.exec(p.id); return !e || +e[1] <= (+v.Entradas || 1); });   /* a lista de portas é a da família (7 bocas): o tipo mostra só as que tem */
-      it.icone = it.iconeModelo = PASTA_ICONES + "fam-" + txt(f.id).replace(/^hid-/, "") + "--" + txt(t.id).replace(/^t-/, "") + "-256.webp";
-      comFoto(it, { cat: "aparelho", famId: f.id, tipoNome: txt(t.nome), fabricante: it.fabricante, codigo: txt(v.Codigo), nome: it.nome });
-      it.sinonimos = unicos(arr(it.sinonimos).concat(["tigre", txt(v.Codigo), CAIXAS_TIGRE[f.id]]));
-      it.acao = { tipo: "colocarFamilia", famId: f.id, tipoId: t.id };
-      out.push(it);
-    });
-    return out;
-  }
-  function itensFamilias() {
-    var vistos = {}, out = [];
-    function juntar(lista, grupoFn, origem) {
-      arr(lista).forEach(function (f) {
-        if (!f || !f.id || vistos[f.id] || f.oculta) return;   /* família SUBSTITUÍDA (js/famhidmigra.js): alias do projeto antigo, fora do menu */
-        var g = grupoFn(f); if (!g) return;
-        vistos[f.id] = 1; _fam["familia:" + f.id] = [f, g, origem]; out.push(itemFamilia(f, g, origem));
-        if (origem === "HidFamilias") itensTipoTigre(f, g, origem).forEach(function (x) { out.push(x); });
-      });
-    }
-    var HF = dep("HidFamilias", "./hidfamilias.js"), CF = dep("ClimFamilias", "./climfamilias.js"), HT = dep("HidTanques", "./hidtanques.js"), PF = dep("HidPiscinaFam", "./hidpiscinafam.js"), FR = dep("FamiliasRA", "./familiasra.js");
-    var B = BI(), noAcessorio = B ? B.ACESSORIO_DA_FAM || {} : {};
-    try { if (HF && HF.todas) juntar(HF.todas(), grupoHid, "HidFamilias"); } catch (e1) {}
-    try { if (HT && HT.familias) juntar(HT.familias(), function () { return "Reservatórios e tanques"; }, "HidTanques"); } catch (e2) {}
-    try { if (PF && PF.todas) juntar(PF.todas(), function () { return "Piscina"; }, "HidPiscinaFam"); } catch (e3) {}
-    try { if (CF && CF.todas) juntar(CF.todas(), function () { return "Climatização"; }, "ClimFamilias"); } catch (e4) {}
-    /* as famílias RA que são do hidro (louça e caixa d'água); os registros já entram em "Registros e válvulas" pela variante */
-    try { if (FR && FR.lista) juntar(FR.listaMenu ? FR.listaMenu() : FR.lista(), function (f) { if (noAcessorio[f.id]) return null; return /^ra-(bacia|lavatorio|chuveiro|pia|tanque|torneira)/.test(f.id) ? "Louças e metais" : (/^ra-caixa-dagua/.test(f.id) ? "Reservatórios e tanques" : null); }, "FamiliasRA"); } catch (e5) {}
-    /* o que o escritório importou (FamiliaUI.biblioteca, via BimInstTipos.fontesEscritorio) — com a origem */
-    var T = TI();
-    try {
-      arr(T && T.fontesEscritorio ? T.fontesEscritorio() : []).forEach(function (f) {
-        if (!f || !f.id || vistos[f.id]) return;
-        vistos[f.id] = 1; _fam["familia:" + f.id] = [f, "Escritório", f.origemImportacao || f.fabricante || "Escritório", true];
-        var it = itemFamilia(f, "Escritório", f.origemImportacao || f.fabricante || "Escritório");
-        it.selos.unshift("do escritório");
-        out.push(it);
-      });
-    } catch (e6) {}
-    return out;
-  }
-
-  /* ------------------------------------------------------------- 6) TEMPLATES (abrir, não inserir) */
-  function itensTemplates() {
-    var HT = dep("HidTemplates", "./hidtemplates.js"), out = [];
-    try {
-      arr(HT && HT.disciplinas ? HT.disciplinas() : []).forEach(function (d) {
-        out.push(mk({ id: "template:" + d.id, nome: "Template RA — " + d.nome, grupo: "Templates", sistemas: arr(d.sistemas), fonte: "Templates RA (js/hidtemplates.js)",
-          comCota: true, selos: ["abre a lista de templates; não insere peça"], descricao: txt(d.descricao), sinonimos: ["modelo", "projeto novo"],
-          acao: { tipo: "abrirTemplate", id: d.id } }));
-      });
-    } catch (e) {}
-    return out;
-  }
-
-  /* ------------------------------------------------------------- catálogo (cache por assinatura das fontes) */
-  var _cache = null, _sig = "", _fam = {};
-  /* o item da família com OUTRO tipo (o seletor do cartão); sem família ou tipo desconhecido = o item do catálogo */
-  function itemComTipo(id, tipoId, base0) {
-    var base = base0 && base0.id === id ? base0 : item(id), r = _fam[id];   /* base0: o item já em mãos (a lista não procura um a um) */ if (!base || !r || !tipoId || tipoId === base.tipoId) return base;
-    var it = itemFamilia(r[0], r[1], r[2], tipoId); if (r[3]) it.selos.unshift("do escritório");
-    return it;
-  }
-  function assinatura() {
-    var B = BI(), T = TI(), P = HP(), G = GD(), HF = global.HidFamilias, CF = global.ClimFamilias, HT = global.HidTanques, PF = global.HidPiscinaFam;
-    var n = 0; try { n = T && T.fontesEscritorio ? T.fontesEscritorio().length : 0; } catch (e) {}
-    function q(f) { try { return f ? f().length : 0; } catch (e2) { return -1; } }
-    return [B ? Object.keys(B.PECAS).length : 0, P ? P.tipos().length : 0, G ? 1 : 0, q(HF && HF.todas ? function () { return HF.todas(); } : null), q(CF && CF.todas ? function () { return CF.todas(); } : null),
-            q(HT && HT.familias ? function () { return HT.familias(); } : null), q(PF && PF.todas ? function () { return PF.todas(); } : null), n,
-            global.HidTemplates ? 1 : 0, global.FamiliasRA && global.FamiliasRA.lista ? global.FamiliasRA.lista().length : 0].join("|");
-  }
-  function todos() {
-    var s = assinatura();
-    if (_cache && s === _sig) return _cache.slice();
-    var l = [].concat(itensTubos(), itensConexoes(), itensAcessorios(), itensPecas(), itensFamilias(), itensTemplates());
-    var ids = {}; l = l.filter(function (it) { if (ids[it.id]) return false; ids[it.id] = 1; return true; });
-    l.sort(function (a, b) { var ga = GRUPOS.indexOf(a.grupo), gb = GRUPOS.indexOf(b.grupo); if (ga !== gb) return ga - gb; return norm(a.nome) < norm(b.nome) ? -1 : norm(a.nome) > norm(b.nome) ? 1 : 0; });
-    _cache = l; _sig = s;
-    return l.slice();
-  }
-  function grupos() {
-    var c = {}; todos().forEach(function (it) { c[it.grupo] = (c[it.grupo] || 0) + 1; });
-    return GRUPOS.map(function (g) { return { grupo: g, n: c[g] || 0 }; });
-  }
-  function item(id) { var l = todos(), i; for (i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
-  function haystack(it) {
-    return norm([it.nome, it.grupo, it.materialNome, it.material, it.fabricante, it.origem, it.sistemas.join(" "), it.sinonimos.join(" "), it.dns.join(" ")].join(" "));
-  }
-  function buscar(texto, filtros) {
-    var f = filtros || {}, pal = norm(texto).split(/\s+/).filter(function (p) { return p; });
-    var fab = norm(f.fabricante);
-    var l = todos().filter(function (it) {
-      if (f.grupo && it.grupo !== f.grupo) return false;
-      if (f.sistema && it.sistemas.indexOf(f.sistema) < 0) return false;
-      if (f.material && it.material !== f.material) return false;
-      if (fab && norm(it.fabricante) !== fab) return false;
-      if (f.soComCota && !it.comCota) return false;
-      return true;
-    });
-    if (!pal.length) return l;
-    var pont = [];
-    l.forEach(function (it) {
-      var h = haystack(it), nome = norm(it.nome), s = 0, i;
-      for (i = 0; i < pal.length; i++) { if (h.indexOf(pal[i]) < 0) return; s += nome.indexOf(pal[i]) >= 0 ? 2 : 1; }
-      pont.push({ it: it, s: s });
-    });
-    pont.sort(function (a, b) { return b.s - a.s; });   /* estável o bastante: a ordem de grupo/nome já vem de todos() */
-    return pont.map(function (p) { return p.it; });
-  }
-  function filtrosDisponiveis() {
-    var B = BI(), s = {}, m = {}, fab = {};
-    todos().forEach(function (it) {
-      it.sistemas.forEach(function (x) { s[x] = 1; });
-      if (it.material) m[it.material] = it.materialNome || it.material;
-      if (it.fabricante) fab[it.fabricante] = 1;
-    });
-    return { sistemas: Object.keys(s).sort().map(function (x) { return { id: x, nome: B && B.SISTEMAS[x] ? B.SISTEMAS[x].nome : x }; }),
-             materiais: Object.keys(m).sort().map(function (x) { return { id: x, nome: m[x] }; }), fabricantes: Object.keys(fab).sort() };
-  }
-  /* o alvo (global, função) que cada ação chama — a tela executa por aqui e o teste confere que existe */
-  var ALVOS = { armarTubo: ["BimInstUI", "armar"], armarPeca: ["BimInstUI", "armar"], armarAcessorio: ["BimInstUI", "armar"], colocarFamilia: ["BimInstUI", "colocarFamilia"],
-                conexaoManual: ["BimInstUI", "armarConexaoManual"], abrirTemplate: ["HidComponentesUI", "abrirTemplate"] };
-  /* OS MENUS DA FITA (14/11/2026, pedido do Rogério: "essas peças todas têm que ficar lá em Aparelho sanitário… Caixa d'água, tudo ali facinho"):
-     cada botão do grupo Hidrossanitário abre a lista da sua categoria. null = só no catálogo completo (Componentes). */
-  var CAT_GRUPO = { "Tubos": "tubo", "Conexões": "conexao", "Registros e válvulas": "acessorio", "Louças e metais": "aparelho", "Ralos e caixas": "aparelho",
-                    "Reservatórios e tanques": "aparelho", "Equipamentos": "aparelho" };
-  function categoriasFita(it) {
-    if (!it) return [];
-    var c = CAT_GRUPO[it.grupo] || null, n = norm(it.nome), out = c ? [c] : [];
-    if (/boia/.test(n) && out.indexOf("acessorio") < 0) out = ["acessorio"];   /* torneira de boia: acessório de tubo */
-    if (/^conexao:(uniao|adaptador)/.test(it.id)) out.push("acessorio");     /* união e adaptadores: também em Acessório de tubo */
-    return out;
-  }
-  function daCategoria(cat, texto) { return buscar(texto || "", {}).filter(function (it) { return categoriasFita(it).indexOf(cat) >= 0; }); }
-  function alvoDaAcao(acao) { return acao && ALVOS[acao.tipo] ? ALVOS[acao.tipo].slice() : null; }
-
-  /* ============================================================= CONEXÃO MANUAL (puro) */
-  var TOL_PONTA = 0.021;     /* o mesmo raio de "mesmo nó" do motor (BimInst.TOL = 2 cm) */
-  function dist3(a, b) { var dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z; return Math.sqrt(dx * dx + dy * dy + dz * dz); }
-  /* o nó (conexão da rede) mais perto de `p` em planta (até `tol`, 25 cm), desempate pela cota; rede = BimInst.rede(...) */
-  function noEm(rede, p, tol) {
-    var melhor = null, dm = tol == null ? 0.25 : tol;
-    if (!rede || !p) return null;
-    arr(rede.conexoes).forEach(function (c) {
-      var dx = c.x - p.x, dz = c.z - p.z, d = Math.sqrt(dx * dx + dz * dz);
-      if (p.y != null && isFinite(p.y)) d += Math.abs(c.y - p.y) * 0.01;
-      if (d < dm) { dm = d; melhor = c; }
-    });
-    return melhor;
-  }
-  /* as pontas de trecho que se tocam neste nó: [{ trecho, campo: "pecaIni"|"pecaFim", valor }] */
-  function pontasDoNo(estado, no) {
-    var out = [], ids = arr(no && no.ramos).map(String);
-    arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
-      if (ids.indexOf(String(t.id)) < 0) return;
-      if (t.sistema !== no.sistema) return;
-      if (dist3(t.p1, no) <= TOL_PONTA) out.push({ trecho: t.id, campo: "pecaIni", valor: t.pecaIni || "" });
-      if (dist3(t.p2, no) <= TOL_PONTA) out.push({ trecho: t.id, campo: "pecaFim", valor: t.pecaFim || "" });
-    });
-    return out;
-  }
-  function escolhaDoNo(estado, no) {
-    var p = pontasDoNo(estado, no), i;
-    for (i = 0; i < p.length; i++) if (p[i].valor) return p[i].valor;
-    return null;
-  }
-  function enc(ops) { return ops.length === 1 ? ops[0] : { op: "lote", id: "cm" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), origem: "conexao-manual", pedido: "Conexão escolhida no nó", ops: ops }; }
-  /* a(s) op(s) que gravam `tipo` como a peça forçada do nó. Grava numa ponta só (a primeira) e limpa as outras; devolve { ok, op, motivo } */
-  function opsForcar(estado, no, tipo) {
-    var B = BI(), P = HP();
-    if (!B || !P) return { ok: false, motivo: "O motor de conexões ainda não carregou." };
-    if (!no) return { ok: false, motivo: "Clique num nó da rede (onde dois ou mais trechos se encontram)." };
-    if (!P.info(tipo)) return { ok: false, motivo: "Tipo de conexão desconhecido: " + tipo + "." };
-    var grupo = (B.SISTEMAS[no.sistema] || {}).grupo;
-    var pl = B.PECAS_LINHA[tipo];
-    if (pl && pl.indexOf(grupo) < 0) return { ok: false, motivo: B.nomeConexao(tipo, no.material) + " só vale em " + pl.join(", ") + "; este nó é de " + ((B.SISTEMAS[no.sistema] || {}).nome || no.sistema).toLowerCase() + "." };
-    if (!pl && ["agua", "esgoto", "ventilacao", "pluvial"].indexOf(grupo) < 0) return { ok: false, motivo: "A conexão manual vale nos sistemas de água, esgoto, ventilação e pluvial." };
-    var pts = pontasDoNo(estado, no);
-    if (!pts.length) return { ok: false, motivo: "Este nó não tem ponta de trecho para guardar a escolha (tubo que passa direto não vale)." };
-    var ops = pts.map(function (q, i) { var o = { op: "instAlterar", id: q.trecho }; o[q.campo] = i === 0 ? tipo : ""; return o; })
-                 .filter(function (o, i) { return i === 0 || pts[i].valor; });
-    return { ok: true, op: enc(ops), ponta: pts[0].trecho + "/" + pts[0].campo };
-  }
-  function opsAutomatico(estado, no) {
-    var ops = pontasDoNo(estado, no).filter(function (q) { return q.valor; }).map(function (q) { var o = { op: "instAlterar", id: q.trecho }; o[q.campo] = ""; return o; });
-    if (!ops.length) return { ok: false, motivo: "Este nó já está no automático." };
-    return { ok: true, op: enc(ops) };
-  }
-
-  var HidComponentes = { GRUPOS: GRUPOS, todos: todos, grupos: grupos, buscar: buscar, item: item, filtrosDisponiveis: filtrosDisponiveis, itemComTipo: itemComTipo, categoriasFita: categoriasFita, daCategoria: daCategoria, PADRAO_TELA: PADRAO_TELA, alvoDaAcao: alvoDaAcao, ALVOS: ALVOS,
-                         noEm: noEm, pontasDoNo: pontasDoNo, escolhaDoNo: escolhaDoNo, opsForcar: opsForcar, opsAutomatico: opsAutomatico,
-                         esquecer: function () { _cache = null; _sig = ""; } };
-  global.HidComponentes = HidComponentes;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidComponentes;
+/*RA:53d281834fc94a61012e88bb7e5cdd5e:92c0a29bc0805557ff142ddee0cea359*/
+(function (a) {
+"use strict";
+function b(oa) { return Array.isArray(oa) ? oa : []; }
+function c(oa) { return oa == null ? "" : String(oa); }
+function d(oa, pa) {
+if (a[oa]) return a[oa];
+if (typeof require === "function") { try { return require(pa); } catch (qa) { } }
+return null;
+}
+function e(oa) { oa = c(oa); return (oa.normalize ? oa.normalize("NFD").replace(/[̀-ͯ]/g, "") : oa).toLowerCase(); }
+function f() { return d("BimInst", "./biminst.js"); }
+function g() { return d("HidPortas", "./biminstportas.js"); }
+function h() { return d("HidGeoDados", "./biminstgeodados.js"); }
+function i() { return d("BimInstTipos", "./biminsttipos.js"); }
+var j = ["Tubos", "Conexões", "Registros e válvulas", "Louças e metais", "Ralos e caixas", "Reservatórios e tanques",
+"Equipamentos", "Incêndio", "Climatização", "Piscina", "Escritório", "Templates"];
+var k = "img/hid-pecas/";
+var l = {
+joelho90: ["cotovelo"], joelho45: ["cotovelo"], curva90: ["cotovelo"], curva45: ["cotovelo"],
+te: ["tee"], juncao: ["derivacao", "junção simples"], juncao_reducao: ["derivacao"], juncao_dupla: ["derivacao"], juncao_invertida: ["derivacao"],
+luva: ["emenda"], luva_correr: ["emenda"], uniao: ["desmontavel"], uniao_mista: ["desmontavel"],
+uniao_flangeada: ["flange"], adaptador_caixa: ["flange", "caixa dagua", "reservatorio"], adaptador: ["niple", "soldavel rosca"], luva_bucha: ["azul", "ponto de agua", "rosca femea"],
+cap: ["tampao"], plug: ["tampao"], reducao: ["redutor"], bucha: ["redutor"], bucha_longa: ["redutor"], luva_reducao: ["redutor"],
+terminal_ventilacao: ["respiro", "chapeu"], te_inspecao: ["visita", "limpeza"], curva_pe_coluna: ["pe de coluna"], cruzeta: ["quatro vias"]
+};
+function m(oa) {
+var pa = e(oa), qa = [];
+if (/bucha de lat/.test(pa)) qa.push("azul", "bucha azul", "ponto de agua");
+if (/sifon/.test(pa)) qa.push("sifao");
+if (/caixa d.?agua|reservatorio|cisterna/.test(pa)) qa.push("boia", "caixa dagua");
+if (/flang/.test(pa)) qa.push("flange");
+return qa;
+}
+function n(oa) { var pa = /\d+(\.\d+)?/.exec(c(oa)); return pa ? Number(pa[0]) : 0; }
+function o(oa) { return oa.slice().sort(function (pa, qa) { return n(pa) - n(qa) || (pa < qa ? -1 : pa > qa ? 1 : 0); }); }
+function p(oa) { return oa.filter(function (pa, qa, ra) { return pa !== "" && ra.indexOf(pa) === qa; }); }
+function q(oa) {
+var pa = e(oa);
+if (/amanco|wavin/.test(pa)) return "Amanco Wavin";
+if (/tigre/.test(pa)) return "Tigre";
+if (/krona/.test(pa)) return "Krona";
+if (/deca/.test(pa)) return "Deca";
+return "";
+}
+function r(oa) {
+var pa = f(); if (!pa) return [];
+return Object.keys(pa.SISTEMAS).filter(function (qa) { return b(pa.SISTEMAS[qa].materiais).indexOf(oa) >= 0; });
+}
+function s(oa, pa) {
+var qa = d("HidGaleria", "./hidgaleria.js"); pa.nome = pa.nome || oa.nome; pa.grupo = oa.grupo; pa.materialNome = oa.materialNome; oa.galeria = pa; oa.foto = null;
+if (!qa) return oa;
+var ra = qa.foto(pa); if (ra) { oa.foto = ra; oa.iconeModelo = oa.icone; oa.icone = ra.src; }
+oa.curto = qa.nomeCurto(pa); oa.bitolas = qa.bitolas(oa.dns);
+return oa;
+}
+var t = { "Tubos": "tubo", "Conexões": "conexao", "Registros e válvulas": "acessorio", "Louças e metais": "aparelho", "Ralos e caixas": "aparelho", "Reservatórios e tanques": "aparelho", "Equipamentos": "aparelho" };
+function u(oa) {
+var pa = { id: "", nome: "", grupo: "", sistemas: [], material: "", materialNome: "", dns: [], fabricante: "", fonte: "", portas: [],
+selos: [], comCota: false, icone: "", sinonimos: [], acao: null, origem: "RA", descricao: "" };
+Object.keys(oa).forEach(function (qa) { pa[qa] = oa[qa]; });
+pa.sinonimos = p(b(pa.sinonimos).concat(m(pa.nome)));
+return pa;
+}
+function v() {
+var oa = f(), pa = i(), qa = [];
+if (!oa || !pa) return qa;
+b(pa.TUBOS).forEach(function (ra) {
+var sa = oa.MATERIAIS[ra.material], ta = oa.SISTEMAS[ra.sistema], ua = [];
+var va = !!(sa && ta && b(ta.materiais).indexOf(ra.material) >= 0);
+if (!va) ua.push("indisponível: " + (ra.semMaterial || ("material " + ra.material + " fora do sistema " + ra.sistema)));
+if (ra.pn && sa && b(sa.pns).indexOf(ra.pn) < 0) ua.push("a conferir: série PN" + ra.pn + " fora das séries do material");
+qa.push(s(u({ id: "tubo:" + ra.id, nome: ra.nome, grupo: "Tubos", sistemas: [ra.sistema], material: ra.material, materialNome: sa ? sa.nome : ra.material,
+dns: sa ? b(sa.dns).map(String) : [], fonte: sa && sa.norma ? sa.norma : "", selos: ua, comCota: va,
+icone: k + "tubo-" + ra.material.replace(/_/g, "-") + "-256.webp", sinonimos: ["tubulacao", "cano"],
+acao: { tipo: "armarTubo", sistema: ra.sistema, material: ra.material, pn: ra.pn || "", tuboId: ra.id, disponivel: va } }), { cat: "tubo", sistema: ra.sistema, sistemaNome: ta ? ta.nome : "", material: ra.material, tipo: "tubo" }));
+});
+return qa;
+}
+function w() {
+var oa = f(), pa = g(), qa = h(), ra = [];
+if (!oa || !pa) return ra;
+var sa = ["pvc_soldavel", "pvc_esgoto", "pvc_serie_r"];
+if (qa) [qa.conexoes, qa.conexoesBrutas].forEach(function (va) { Object.keys(va || {}).forEach(function (wa) { if (sa.indexOf(wa) < 0) sa.push(wa); }); });
+var ta = d("HidPecas", "./hidpecas.js"), ua = {};
+try { b(ta && ta.todas ? ta.todas() : []).forEach(function (va) { if (va.classe === "conexao" && va.icone) ua[va.tipo + "|" + va.material] = va.icone; }); } catch (va) {}
+pa.tipos().forEach(function (va) {
+var wa = false;
+sa.forEach(function (xa) {
+var ya = qa && qa.conexoes && qa.conexoes[xa] && qa.conexoes[xa][va] ? Object.keys(qa.conexoes[xa][va]) : [];
+var za = qa && qa.conexoesBrutas && qa.conexoesBrutas[xa] && qa.conexoesBrutas[xa][va] ? Object.keys(qa.conexoesBrutas[xa][va]) : [];
+var Aa = qa ? b(qa.semCota).filter(function (Ia) { return Ia.material === xa && Ia.tipo === va; }) : [];
+var Ba = o(p(ya.concat(za, Aa.map(function (Ia) { return c(Ia.dn); }))));
+if (!Ba.length) return;
+wa = true;
+var Ca = ya.length ? qa.conexoes[xa][va][ya[0]] : (za.length ? qa.conexoesBrutas[xa][va][za[0]] : Aa[0]);
+var Da = Ca && Ca.f && qa.fontes && qa.fontes[Ca.f] ? qa.fontes[Ca.f] : "", Ea = Ca && Ca.pag ? Ca.pag : null;
+var Fa = [];
+if (!ya.length) Fa.push("sem cota de catálogo");
+if (!ya.length && za.length && qa.conexoesBrutas[xa][va][za[0]].interpretacao) Fa.push("a conferir: letras brutas da ficha");
+var Ga = oa.MATERIAIS[xa], Ha = oa.nomeConexao(va, xa) + " — " + (Ga ? Ga.nome : xa);
+ra.push(s(u({ id: "conexao:" + va + ":" + xa, nome: Ha, grupo: "Conexões", sistemas: r(xa), material: xa, materialNome: Ga ? Ga.nome : xa,
+dns: Ba, fabricante: q(Da), fonte: Da ? Da + (Ea ? ", p. " + Ea : "") : "", portas: pa.portasDe(va, xa, Ba[0]),
+selos: Fa, comCota: ya.length > 0, icone: ua[va + "|" + xa] ? k + ua[va + "|" + xa] + "-256.webp" : "",
+sinonimos: l[va] || [], descricao: "DN de exemplo das portas: " + Ba[0],
+acao: { tipo: "conexaoManual", conexao: va, material: xa } }), { cat: "conexao", material: xa, tipo: va }));
+});
+if (!wa) {
+ra.push(s(u({ id: "conexao:" + va + ":", nome: oa.nomeConexao(va, "") + " — sem catálogo", grupo: "Conexões", portas: pa.portasDe(va, "", ""),
+selos: ["sem peça no catálogo dos fabricantes", "sem cota de catálogo"], comCota: false, sinonimos: l[va] || [],
+acao: { tipo: "conexaoManual", conexao: va, material: "" } }), { cat: "conexao", material: "", tipo: va }));
+}
+});
+return ra;
+}
+var x = { registro_gaveta: ["gaveta"], registro_esfera: ["bola"], registro_pressao: ["chuveiro", "pressao"], valvula_retencao: ["retencao", "pe de crivo"] };
+function y() {
+var oa = f(), pa = [];
+if (!oa) return pa;
+Object.keys(oa.ACESSORIOS).forEach(function (qa) {
+var ra = oa.ACESSORIOS[qa];
+Object.keys(ra.variantes).forEach(function (sa) {
+var ta = ra.variantes[sa], ua = ta.rosca ? "rosca" : "soldavel";
+pa.push(s(u({ id: "acessorio:" + ra.fam + ":" + sa, nome: ra.nome + " — " + ta.rot, grupo: "Registros e válvulas", sistemas: b(ra.sistemas), material: ta.material,
+materialNome: ta.material, dns: [], fabricante: "", fonte: "Família RA " + ra.fam + " (entra no eixo do tubo; o DN é o do tubo)", comCota: true,
+portas: [{ id: "face1", nome: "Face 1", papel: "entrada", dir: [-1, 0, 0], dn: "= DN do tubo", junta: ua, opcional: false },
+{ id: "face2", nome: "Face 2", papel: "saida", dir: [1, 0, 0], dn: "= DN do tubo", junta: ua, opcional: false }],
+icone: k + "ac-" + qa.replace(/_/g, "-") + "-256.webp", sinonimos: x[qa] || [],
+acao: { tipo: "armarAcessorio", famId: ra.fam, tipoId: sa } }), { cat: "acessorio", tipo: qa, variante: sa }));
+});
+});
+return pa;
+}
+var z = { ralo_sifonado: "Ralos e caixas", ralo_seco: "Ralos e caixas", caixa_sifonada: "Ralos e caixas", caixa_inspecao: "Ralos e caixas",
+terminal_ventilacao: "Ralos e caixas", espera_maquina: "Ralos e caixas", hidrante_abrigo: "Incêndio", extintor: "Incêndio", chuveiro_automatico: "Incêndio", registro_recalque: "Incêndio",
+lira_expansao: "Registros e válvulas", purgador: "Registros e válvulas", valvula_bloqueio: "Registros e válvulas", reservatorio_ar: "Equipamentos" };
+function A() {
+var oa = f(), pa = [];
+if (!oa) return pa;
+Object.keys(oa.PECAS).forEach(function (qa) {
+var ra = oa.PECAS[qa], sa = b(ra.materiais);
+pa.push(s(u({ id: "peca:" + qa, nome: ra.nome, grupo: z[qa] || "Equipamentos", sistemas: b(ra.sistemas), material: sa.length ? sa[0] : c(ra.material),
+materialNome: sa.length ? sa.join(" / ") : c(ra.material), dns: b(ra.dns).map(String), fonte: "Peça do traçado (BimInst.PECAS)", comCota: true,
+icone: k + "pc-" + qa.replace(/_/g, "-") + "-256.webp", sinonimos: qa === "caixa_sifonada" ? ["sifao", "caixa sifonada"] : [],
+acao: { tipo: "armarPeca", peca: qa, sistema: b(ra.sistemas)[0] } }), { cat: t[z[qa] || "Equipamentos"] || "", peca: qa }));
+});
+return pa;
+}
+function B(oa) {
+var pa = c(oa.id), qa = e(oa.nome);
+if (/^hid-am-/.test(pa)) return "Ralos e caixas";
+if (/^hid-tg-(grelha|tampa-cega|porta-grelha|ralo-|girafacil|antiespuma|anti-infiltracao|luva-fixadores|prolongamento-cs|adaptador-linear)/.test(pa)) return "Ralos e caixas";
+if (/^hid-(sn|tg)-/.test(pa)) return "Conexões";
+if (/registro|valvula/.test(pa) && !/descarga/.test(pa)) return "Registros e válvulas";
+if (/caixa-dagua|cisterna|reservatorio|base-caixa|tanque-ret|tanque-cil|sumidouro|vala/.test(pa) && !/tanque-lavar/.test(pa)) return "Reservatórios e tanques";
+if (/hidrante|extintor|sprinkler/.test(pa)) return "Incêndio";
+if (/caixa-sifonada|ralo|caixa-gordura|caixa-inspecao|caixa-areia/.test(pa)) return "Ralos e caixas";
+if (oa.categoria === "loucas" || /torneira|misturador|chuveiro|ducha|bacia|lavatorio|cuba|pia|tanque-lavar|mictorio|descarga/.test(pa)) return "Louças e metais";
+if (/pisc/.test(pa) || /piscina/.test(qa)) return "Piscina";
+return "Equipamentos";
+}
+function C(oa) { return c(oa.junta || ""); }
+function D(oa, pa) {
+pa = pa || b(oa.tipos)[0]; var qa = pa && pa.valores ? pa.valores : {};
+return b(oa.conectores).map(function (ra) {
+var sa = ra.dn;
+if (typeof sa === "string" && qa[sa] != null) sa = qa[sa];
+var ta = ra.dir || {};
+return { id: c(ra.id), nome: c(ra.nome), papel: c(ra.papel), sistema: c(ra.sistema), dir: [Number(ta.x) || 0, Number(ta.y) || 0, Number(ta.z) || 0],
+dn: sa == null ? "" : sa, junta: C(ra), opcional: !!ra.opcional, aConferir: !!ra.aConferir };
+});
+}
+var E = /DN: o dimensionamento define|DN vindo de regra/i, F = /\((letra [A-Z0-9]+|interpretad[oa] da ficha[^)]*)\)\s*$/i, G = /\(interpretad[oa] da ficha[^)]*\)\s*$/i;
+var H = { "hid-caixa-gordura": /^t-tigre-100019323.*-ficha$/, "hid-caixa-inspecao": /^t-tigre-27801056.*-ficha$/ };
+var I = { "hid-torneira-boia": /^t-fortlev-/ };
+function J(oa) { return b(oa.tipos).filter(function (pa) { return pa && pa.id && !pa.legado && !pa.oculta; }); }
+function K(oa) {
+var pa = J(oa), qa = H[oa.id], ra;
+if (qa) for (ra = 0; ra < pa.length; ra++) if (qa.test(pa[ra].id)) return pa[ra].id;
+return pa.length ? pa[0].id : (b(oa.tipos)[0] ? oa.tipos[0].id : "");
+}
+function L(oa) { var pa = oa.valores || {}; return { id: oa.id, nome: c(oa.nome), fabricante: c(pa.Fabricante), codigo: c(pa.Codigo), aConferir: !!pa.A_conferir }; }
+function M(oa, pa, qa, ra) {
+var sa = b(oa.tipos), ta = J(oa), ua = K(oa), va;
+var wa = ta.filter(function (La) { return La.id === ra; })[0] || sa.filter(function (La) { return La && La.id === ua; })[0] || sa[0] || null;
+var xa = wa ? [wa] : [], ya = null;
+if (wa && wa.valores && (wa.valores.Fabricante || wa.valores.Cotas_ficha)) ya = wa.valores;
+else for (va = 0; va < sa.length; va++) if (sa[va] && sa[va].valores && (sa[va].valores.Fabricante || sa[va].valores.Cotas_ficha)) { ya = sa[va].valores; break; }
+var za = ya ? c(ya.Fabricante) : "", Aa = ya ? [c(ya.Fabricante), c(ya.Edicao_ficha), ya.Pagina_ficha ? "p. " + ya.Pagina_ficha : ""].filter(function (La) { return La; }).join(", ") : "";
+var Ba = [];
+sa.forEach(function (La) { var Ma = La && La.valores; if (!Ma) return; Object.keys(Ma).forEach(function (Na) { if (/^DN_/.test(Na) && typeof Ma[Na] === "number" && Ma[Na] > 0) Ba.push(String(Ma[Na])); }); });
+var Ca = D(oa, wa), Da = [];
+var Ea = xa.some(function (La) { return La && La.valores && La.valores.Cotas_ficha; });
+if (!Ea) Da.push("sem cota de catálogo");
+var Fa = false, Ga = false, Ha = xa.some(function (La) {
+var Ma = La && La.valores; if (!Ma || !Ma.A_conferir) return false;
+var Na = c(Ma.Conferir).split(/;\s*/).filter(function (Oa) { return Oa; });
+if (!Na.length) return !Ma.Cotas_ficha;
+return Na.some(function (Oa) {
+if (E.test(Oa)) { Fa = true; return false; }
+if (G.test(Oa) && !/descartad/i.test(Oa)) Ga = true;
+return !F.test(Oa) || /descartad/i.test(Oa);
+});
+});
+if (Ha || (!Ea && Ca.some(function (La) { return La.aConferir; }))) Da.push("a conferir: posição de bocas ou cotas");
+if (Ga) Da.push("a conferir: posição interpretada");
+if (Fa) Da.push("DN: o dimensionamento define");
+if (!Ca.length && !/^(Escritório)$/.test(pa)) Da.push("sem ponto de ligação declarado");
+var Ia = [];
+if (wa && wa.valores && wa.valores.A_conferir) c(wa.valores.Conferir).split(/;\s*/).forEach(function (La) {
+if (!La || E.test(La)) return;
+var Ma = La.replace(/_/g, " ").trim(); if (Ma && Ia.indexOf(Ma) < 0) Ia.push(Ma);
+});
+var Ja = wa ? wa.id : "";
+var Ka = s(u({ conferirCotas: Ia, tipos: ta.map(L), tipoId: Ja, tipoPadrao: ua, famId: oa.id, id: "familia:" + oa.id, nome: c(oa.nome), grupo: pa, sistemas: b(oa.sistemas), material: "", dns: o(p(Ba)), fabricante: za, fonte: Aa,
+portas: Ca, selos: Da, comCota: Ea, icone: k + "fam-" + c(oa.id).replace(/^hid-/, "").replace(/^ra-/, "") + "-256.webp",
+origem: qa, descricao: c(oa.descricao), sinonimos: [],
+acao: { tipo: "colocarFamilia", famId: oa.id, tipoId: Ja } }), { cat: /boia/.test(e(oa.nome)) ? "acessorio" : t[pa] || "", famId: oa.id, tipoNome: wa ? c(wa.nome) : "", fabricante: za, codigo: wa && wa.valores ? c(wa.valores.Codigo) : "" });
+if (!Ka.foto && wa && I[oa.id] && I[oa.id].test(wa.id)) Ka.icone = Ka.iconeModelo = k + "fam-" + c(oa.id).replace(/^hid-/, "") + "--" + c(wa.id).replace(/^t-/, "") + "-256.webp";
+return Ka;
+}
+var N = { "hid-caixa-sifonada": "Caixa sifonada", "hid-ralo": "Ralo seco", "hid-caixa-gordura": "Caixa de gordura", "hid-caixa-inspecao": "Caixa de inspeção" };
+function O(oa, pa, qa) {
+var ra = [];
+if (!N[oa.id]) return ra;
+J(oa).forEach(function (sa) {
+var ta = sa.valores || {}; if (!/Tigre/i.test(c(ta.Fabricante))) return;
+var ua = M(oa, pa, qa, sa.id), va = /^nominal ([\d x]+?) \(/.exec(c(ta.Cotas_ficha));
+ua.id = "familia:" + oa.id + ":" + sa.id; ua.tipos = []; ua.tipoPadrao = ""; ua.tipoId = sa.id;
+ua.nome = (va ? N[oa.id] + " Tigre " + va[1] : c(ta.Descricao_ficha) + " Tigre") + (/Inox/i.test(c(ta.Descricao_ficha)) ? ", grelha inox" : "") + " (cód. " + c(ta.Codigo) + ")";
+ua.portas = ua.portas.filter(function (wa) { var xa = /^entrada(\d+)$/.exec(wa.id); return !xa || +xa[1] <= (+ta.Entradas || 1); });
+ua.icone = ua.iconeModelo = k + "fam-" + c(oa.id).replace(/^hid-/, "") + "--" + c(sa.id).replace(/^t-/, "") + "-256.webp";
+s(ua, { cat: "aparelho", famId: oa.id, tipoNome: c(sa.nome), fabricante: ua.fabricante, codigo: c(ta.Codigo), nome: ua.nome });
+ua.sinonimos = p(b(ua.sinonimos).concat(["tigre", c(ta.Codigo), N[oa.id]]));
+ua.acao = { tipo: "colocarFamilia", famId: oa.id, tipoId: sa.id };
+ra.push(ua);
+});
+return ra;
+}
+function P() {
+var oa = {}, pa = [];
+function qa(za, Aa, Ba) {
+b(za).forEach(function (Ca) {
+if (!Ca || !Ca.id || oa[Ca.id] || Ca.oculta) return;
+var Da = Aa(Ca); if (!Da) return;
+oa[Ca.id] = 1; T["familia:" + Ca.id] = [Ca, Da, Ba]; pa.push(M(Ca, Da, Ba));
+if (Ba === "HidFamilias") O(Ca, Da, Ba).forEach(function (Ea) { pa.push(Ea); });
+});
+}
+var ra = d("HidFamilias", "./hidfamilias.js"), sa = d("ClimFamilias", "./climfamilias.js"), ta = d("HidTanques", "./hidtanques.js"), ua = d("HidPiscinaFam", "./hidpiscinafam.js"), va = d("FamiliasRA", "./familiasra.js");
+var wa = f(), xa = wa ? wa.ACESSORIO_DA_FAM || {} : {};
+try { if (ra && ra.todas) qa(ra.todas(), B, "HidFamilias"); } catch (za) {}
+try { if (ta && ta.familias) qa(ta.familias(), function () { return "Reservatórios e tanques"; }, "HidTanques"); } catch (za) {}
+try { if (ua && ua.todas) qa(ua.todas(), function () { return "Piscina"; }, "HidPiscinaFam"); } catch (za) {}
+try { if (sa && sa.todas) qa(sa.todas(), function () { return "Climatização"; }, "ClimFamilias"); } catch (za) {}
+try { if (va && va.lista) qa(va.listaMenu ? va.listaMenu() : va.lista(), function (za) { if (xa[za.id]) return null; return /^ra-(bacia|lavatorio|chuveiro|pia|tanque|torneira)/.test(za.id) ? "Louças e metais" : (/^ra-caixa-dagua/.test(za.id) ? "Reservatórios e tanques" : null); }, "FamiliasRA"); } catch (za) {}
+var ya = i();
+try {
+b(ya && ya.fontesEscritorio ? ya.fontesEscritorio() : []).forEach(function (za) {
+if (!za || !za.id || oa[za.id]) return;
+oa[za.id] = 1; T["familia:" + za.id] = [za, "Escritório", za.origemImportacao || za.fabricante || "Escritório", true];
+var Aa = M(za, "Escritório", za.origemImportacao || za.fabricante || "Escritório");
+Aa.selos.unshift("do escritório");
+pa.push(Aa);
+});
+} catch (za) {}
+return pa;
+}
+function Q() {
+var oa = d("HidTemplates", "./hidtemplates.js"), pa = [];
+try {
+b(oa && oa.disciplinas ? oa.disciplinas() : []).forEach(function (qa) {
+pa.push(u({ id: "template:" + qa.id, nome: "Template RA — " + qa.nome, grupo: "Templates", sistemas: b(qa.sistemas), fonte: "Templates RA (js/hidtemplates.js)",
+comCota: true, selos: ["abre a lista de templates; não insere peça"], descricao: c(qa.descricao), sinonimos: ["modelo", "projeto novo"],
+acao: { tipo: "abrirTemplate", id: qa.id } }));
+});
+} catch (qa) {}
+return pa;
+}
+var R = null, S = "", T = {};
+function U(oa, pa, qa) {
+var ra = qa && qa.id === oa ? qa : Y(oa), sa = T[oa]; if (!ra || !sa || !pa || pa === ra.tipoId) return ra;
+var ta = M(sa[0], sa[1], sa[2], pa); if (sa[3]) ta.selos.unshift("do escritório");
+return ta;
+}
+function V() {
+var oa = f(), pa = i(), qa = g(), ra = h(), sa = a.HidFamilias, ta = a.ClimFamilias, ua = a.HidTanques, va = a.HidPiscinaFam;
+var wa = 0; try { wa = pa && pa.fontesEscritorio ? pa.fontesEscritorio().length : 0; } catch (ya) {}
+function xa(ya) { try { return ya ? ya().length : 0; } catch (za) { return -1; } }
+return [oa ? Object.keys(oa.PECAS).length : 0, qa ? qa.tipos().length : 0, ra ? 1 : 0, xa(sa && sa.todas ? function () { return sa.todas(); } : null), xa(ta && ta.todas ? function () { return ta.todas(); } : null),
+xa(ua && ua.familias ? function () { return ua.familias(); } : null), xa(va && va.todas ? function () { return va.todas(); } : null), wa,
+a.HidTemplates ? 1 : 0, a.FamiliasRA && a.FamiliasRA.lista ? a.FamiliasRA.lista().length : 0].join("|");
+}
+function W() {
+var oa = V();
+if (R && oa === S) return R.slice();
+var pa = [].concat(v(), w(), y(), A(), P(), Q());
+var qa = {}; pa = pa.filter(function (ra) { if (qa[ra.id]) return false; qa[ra.id] = 1; return true; });
+pa.sort(function (ra, sa) { var ta = j.indexOf(ra.grupo), ua = j.indexOf(sa.grupo); if (ta !== ua) return ta - ua; return e(ra.nome) < e(sa.nome) ? -1 : e(ra.nome) > e(sa.nome) ? 1 : 0; });
+R = pa; S = oa;
+return pa.slice();
+}
+function X() {
+var oa = {}; W().forEach(function (pa) { oa[pa.grupo] = (oa[pa.grupo] || 0) + 1; });
+return j.map(function (pa) { return { grupo: pa, n: oa[pa] || 0 }; });
+}
+function Y(oa) { var pa = W(), qa; for (qa = 0; qa < pa.length; qa++) if (pa[qa].id === oa) return pa[qa]; return null; }
+function Z(oa) {
+return e([oa.nome, oa.grupo, oa.materialNome, oa.material, oa.fabricante, oa.origem, oa.sistemas.join(" "), oa.sinonimos.join(" "), oa.dns.join(" ")].join(" "));
+}
+function _(oa, pa) {
+var qa = pa || {}, ra = e(oa).split(/\s+/).filter(function (va) { return va; });
+var sa = e(qa.fabricante);
+var ta = W().filter(function (va) {
+if (qa.grupo && va.grupo !== qa.grupo) return false;
+if (qa.sistema && va.sistemas.indexOf(qa.sistema) < 0) return false;
+if (qa.material && va.material !== qa.material) return false;
+if (sa && e(va.fabricante) !== sa) return false;
+if (qa.soComCota && !va.comCota) return false;
+return true;
+});
+if (!ra.length) return ta;
+var ua = [];
+ta.forEach(function (va) {
+var wa = Z(va), xa = e(va.nome), ya = 0, za;
+for (za = 0; za < ra.length; za++) { if (wa.indexOf(ra[za]) < 0) return; ya += xa.indexOf(ra[za]) >= 0 ? 2 : 1; }
+ua.push({ it: va, s: ya });
+});
+ua.sort(function (va, wa) { return wa.s - va.s; });
+return ua.map(function (va) { return va.it; });
+}
+function $() {
+var oa = f(), pa = {}, qa = {}, ra = {};
+W().forEach(function (sa) {
+sa.sistemas.forEach(function (ta) { pa[ta] = 1; });
+if (sa.material) qa[sa.material] = sa.materialNome || sa.material;
+if (sa.fabricante) ra[sa.fabricante] = 1;
+});
+return { sistemas: Object.keys(pa).sort().map(function (sa) { return { id: sa, nome: oa && oa.SISTEMAS[sa] ? oa.SISTEMAS[sa].nome : sa }; }),
+materiais: Object.keys(qa).sort().map(function (sa) { return { id: sa, nome: qa[sa] }; }), fabricantes: Object.keys(ra).sort() };
+}
+var aa = { armarTubo: ["BimInstUI", "armar"], armarPeca: ["BimInstUI", "armar"], armarAcessorio: ["BimInstUI", "armar"], colocarFamilia: ["BimInstUI", "colocarFamilia"],
+conexaoManual: ["BimInstUI", "armarConexaoManual"], abrirTemplate: ["HidComponentesUI", "abrirTemplate"] };
+var ba = { "Tubos": "tubo", "Conexões": "conexao", "Registros e válvulas": "acessorio", "Louças e metais": "aparelho", "Ralos e caixas": "aparelho",
+"Reservatórios e tanques": "aparelho", "Equipamentos": "aparelho" };
+function ca(oa) {
+if (!oa) return [];
+var pa = ba[oa.grupo] || null, qa = e(oa.nome), ra = pa ? [pa] : [];
+if (/boia/.test(qa) && ra.indexOf("acessorio") < 0) ra = ["acessorio"];
+if (/^conexao:(uniao|adaptador)/.test(oa.id)) ra.push("acessorio");
+return ra;
+}
+function da(oa, pa) { return _(pa || "", {}).filter(function (qa) { return ca(qa).indexOf(oa) >= 0; }); }
+function ea(oa) { return oa && aa[oa.tipo] ? aa[oa.tipo].slice() : null; }
+var fa = 0.021;
+function ga(oa, pa) { var qa = oa.x - pa.x, ra = oa.y - pa.y, sa = oa.z - pa.z; return Math.sqrt(qa * qa + ra * ra + sa * sa); }
+function ha(oa, pa, qa) {
+var ra = null, sa = qa == null ? 0.25 : qa;
+if (!oa || !pa) return null;
+b(oa.conexoes).forEach(function (ta) {
+var ua = ta.x - pa.x, va = ta.z - pa.z, wa = Math.sqrt(ua * ua + va * va);
+if (pa.y != null && isFinite(pa.y)) wa += Math.abs(ta.y - pa.y) * 0.01;
+if (wa < sa) { sa = wa; ra = ta; }
+});
+return ra;
+}
+function ia(oa, pa) {
+var qa = [], ra = b(pa && pa.ramos).map(String);
+b(oa && oa.instalacoes && oa.instalacoes.trechos).forEach(function (sa) {
+if (ra.indexOf(String(sa.id)) < 0) return;
+if (sa.sistema !== pa.sistema) return;
+if (ga(sa.p1, pa) <= fa) qa.push({ trecho: sa.id, campo: "pecaIni", valor: sa.pecaIni || "" });
+if (ga(sa.p2, pa) <= fa) qa.push({ trecho: sa.id, campo: "pecaFim", valor: sa.pecaFim || "" });
+});
+return qa;
+}
+function ja(oa, pa) {
+var qa = ia(oa, pa), ra;
+for (ra = 0; ra < qa.length; ra++) if (qa[ra].valor) return qa[ra].valor;
+return null;
+}
+function ka(oa) { return oa.length === 1 ? oa[0] : { op: "lote", id: "cm" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), origem: "conexao-manual", pedido: "Conexão escolhida no nó", ops: oa }; }
+function la(oa, pa, qa) {
+var ra = f(), sa = g();
+if (!ra || !sa) return { ok: false, motivo: "O motor de conexões ainda não carregou." };
+if (!pa) return { ok: false, motivo: "Clique num nó da rede (onde dois ou mais trechos se encontram)." };
+if (!sa.info(qa)) return { ok: false, motivo: "Tipo de conexão desconhecido: " + qa + "." };
+var ta = (ra.SISTEMAS[pa.sistema] || {}).grupo;
+var ua = ra.PECAS_LINHA[qa];
+if (ua && ua.indexOf(ta) < 0) return { ok: false, motivo: ra.nomeConexao(qa, pa.material) + " só vale em " + ua.join(", ") + "; este nó é de " + ((ra.SISTEMAS[pa.sistema] || {}).nome || pa.sistema).toLowerCase() + "." };
+if (!ua && ["agua", "esgoto", "ventilacao", "pluvial"].indexOf(ta) < 0) return { ok: false, motivo: "A conexão manual vale nos sistemas de água, esgoto, ventilação e pluvial." };
+var va = ia(oa, pa);
+if (!va.length) return { ok: false, motivo: "Este nó não tem ponta de trecho para guardar a escolha (tubo que passa direto não vale)." };
+var wa = va.map(function (xa, ya) { var za = { op: "instAlterar", id: xa.trecho }; za[xa.campo] = ya === 0 ? qa : ""; return za; })
+.filter(function (xa, ya) { return ya === 0 || va[ya].valor; });
+return { ok: true, op: ka(wa), ponta: va[0].trecho + "/" + va[0].campo };
+}
+function ma(oa, pa) {
+var qa = ia(oa, pa).filter(function (ra) { return ra.valor; }).map(function (ra) { var sa = { op: "instAlterar", id: ra.trecho }; sa[ra.campo] = ""; return sa; });
+if (!qa.length) return { ok: false, motivo: "Este nó já está no automático." };
+return { ok: true, op: ka(qa) };
+}
+var na = { GRUPOS: j, todos: W, grupos: X, buscar: _, item: Y, filtrosDisponiveis: $, itemComTipo: U, categoriasFita: ca, daCategoria: da, PADRAO_TELA: H, alvoDaAcao: ea, ALVOS: aa,
+noEm: ha, pontasDoNo: ia, escolhaDoNo: ja, opsForcar: la, opsAutomatico: ma,
+esquecer: function () { R = null; S = ""; } };
+a.HidComponentes = na;
+if (typeof module !== "undefined" && module.exports) module.exports = na;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,19 +1,7 @@
-/* =====================================================================
- * bimcorescat.css — CORES POR CATEGORIA (js/bimcorescatui.js, 14/10/2026):
- * o botão "Cores" da barra de baixo e a LEGENDA flutuante. Só tokens da casca
- * (--rv-*): o tema escuro do BIM vem junto, sem cor escrita aqui — as únicas
- * cores "de verdade" são as das categorias, que vêm do motor (inline).
- * ===================================================================== */
-
-/* o botão da barra de controle da vista: ícone + palavra, como o do Estilo */
+/*RA:61bdeb24eb98db93c0523e55ff3a1ff2:8786f2146336cef309573520700a0b92*/
 .rv-vb.rv-vb-cores { width: auto; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
 .rv-vb[data-rv-vb="cores-cat"] { width: auto; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
 .rv-vb[data-rv-vb="cores-cat"] span { font-size: inherit; white-space: nowrap; }
-
-/* ------------------------------------------------------------- a legenda */
-/* ⚠ NO CANTO, PEQUENA E RECOLHÍVEL: o desenho é o que importa. Fica presa ao canto superior esquerdo
-   da vista, sem cobrir o centro; recolhida, sobra só o título. Em "lado a lado" desce um pouco para
-   não cobrir o nome da vista. */
 .cc-leg {
   position: absolute; left: 10px; top: 10px; z-index: 7; box-sizing: border-box;
   width: 236px; max-width: calc(100% - 20px); max-height: calc(100% - 20px); overflow: auto;
@@ -22,7 +10,6 @@
   box-shadow: 0 4px 14px var(--rv-sombra, rgba(0,0,0,.18)); font-size: var(--t-micro); line-height: 1.25;
   opacity: .97; user-select: none;
 }
-/* lado a lado: cada vista é pequena, então a legenda encolhe (fonte e largura) e a dica sai — a pessoa ainda pode recolher */
 .bim-grade[data-modo="lado"] .cc-leg { top: 30px; width: 190px; font-size: var(--t-mini); }
 .bim-grade[data-modo="lado"] .cc-leg .cc-nm { font-size: var(--t-mini); min-height: 18px; }
 .bim-grade[data-modo="lado"] .cc-leg .cc-pe .cc-dica { display: none; }
@@ -41,7 +28,7 @@
 .cc-it { display: flex; align-items: center; gap: 6px; padding: 0 3px; }
 .cc-cor {
   position: relative; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 3px; overflow: hidden; cursor: pointer;
-  border: 1px solid rgba(0,0,0,.4); box-shadow: 0 0 0 1px rgba(255,255,255,.55);   /* legível no claro e no escuro */
+  border: 1px solid rgba(0,0,0,.4); box-shadow: 0 0 0 1px rgba(255,255,255,.55);
 }
 .cc-pick { position: absolute; inset: -4px; width: 160%; height: 160%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .cc-nm {
@@ -56,11 +43,7 @@
 .cc-pe { padding: 3px 9px 6px; border-top: 1px solid var(--rv-linha, #d4d4d4); color: var(--rv-tx-fraco, #6a6a6a); font-size: var(--t-mini); }
 .cc-todas { width: 100%; padding: 3px 6px; border: 1px solid var(--rv-ativo-borda, #7aaddc); border-radius: 3px; background: var(--rv-ativo, #cce4f7); color: var(--rv-painel-tx, #1a1a1a); font: inherit; cursor: pointer; }
 .cc-vazio { padding: 8px 10px; color: var(--rv-tx-fraco, #6a6a6a); max-width: 220px; }
-
-/* ⚠ a legenda é ferramenta de modelagem: não sai na impressão da tela */
 @media print { .cc-leg { display: none !important; } }
-
-/* ------------------------------------------------------------- a legenda das bitolas da armadura (js/bimarmadura3d.js) */
 .ar-leg {
   position: absolute; left: 10px; bottom: 52px; z-index: 7; box-sizing: border-box; min-width: 196px; max-height: calc(100% - 80px); overflow: auto; padding: 4px;
   background: var(--rv-painel-bg, #f0f0f0); color: var(--rv-painel-tx, #1a1a1a); border: 1px solid var(--rv-linha-forte, #b4b4b4); border-radius: 6px;

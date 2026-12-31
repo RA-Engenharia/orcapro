@@ -1,776 +1,673 @@
-/* =====================================================================
- * climpranchas.js — PRANCHAS DO PROJETO DE CLIMATIZAÇÃO (frente C2).
- * Motor PURO, ES5, sem DOM, Node-testável.
- *
- *   ClimPranchas.gerar(resultado, modelo, opcoes) → { ok, folhas: [{ id, rotulo,
- *       numero, titulo, formato, escala, svg, caixasTexto }], avisos, verificacao, fixture }
- *   resultado = ClimDimensionar.calcular(...)  (docs/hidro/CONTRATO-CLIMA.md §4)
- *   modelo    = { estado, avaliarFam }   (o mesmo de entrada.modelo; só para ler os
- *               ambientes) — ou opcoes.ambientes = lista AmbienteClim (CONTRATO-CLIMA §2.1)
- *   opcoes    = { pavimentos: [{ id?, nome, cota }], formato ("A1"), codigo, revisao, data,
- *                 empresa, responsavel, registro, obra, proprietario, contratante, local,
- *                 logo, anguloNorte }
- *   ClimPranchas.exportar(r, "pdf" | "svg")
- *
- * O jogo (docs/hidro/PADRAO-PRANCHA-CLIMA.md):
- *   CLI-01…  PLANTA DE CLIMATIZAÇÃO por pavimento (evaporadoras, condensadoras, linhas
- *            frigorígenas, drenos, pontos de força)
- *   CLI-nn   ESQUEMA FRIGORÍGENO (unifilar por sistema)
- *   CLI-nn   DUTOS (só se o resultado traz duto)
- *   CLI-nn   DETALHES TÍPICOS (suporte, dreno com sifão, passagem de tubo, evaporadora)
- *   CLI-nn   QUADRO DE CARGAS E EQUIPAMENTOS (por ambiente: carga, equipamento, folga)
- *
- * PADRÃO: papel, moldura e CARIMBO RA vêm do js/prancha.js (o carimbo não muda); letra,
- * tabela e título do desenho da casa (js/acopranchas.js); os rótulos da planta passam pelo
- * mesmo algoritmo de afastamento do hidrossanitário (HidIsometrico.afastar) e TODA folha
- * sai com a conferência de sobreposição de texto no fim (regra da RA).
- *
- * ⚠ NADA É INVENTADO: capacidade, diâmetro, comprimento, inclinação, carga do suporte e
- *   vazão do duto vêm do RESULTADO; o que o cálculo não fechou sai em VERMELHO como
- *   "não verificado: falta <o quê>" — nunca como atendido. Dimensão de manual de
- *   fabricante que o catálogo não trouxe fica "a conferir".
- * Teste: node tools/test-clim-pranchas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* clim:fisica-inicio — GEOMETRIA DE DESENHO da prancha (mm de papel). Não é valor de norma nem de fabricante. */
-  var K2 = {
-    escalas: [25, 50, 75, 100, 125, 150, 200, 250, 300],
-    titulo: 16, folgaFolha: 6, margem: 8, tolPiso_m: 0.05,
-    evap: [7, 2.6], cond: [6, 6], rFan: 2.2, rPf: 1.3, term: 3, seta: 1.6,
-    offLiq: 0, offSuc: 1.1, offDre: -1.2, dutoMin: 1.6,
-    pena: { LIQ: 0.25, SUC: 0.35, DRE: 0.25, INS: 0.35, RET: 0.35, EQUIP: 0.35, simbolo: 0.25, cota: 0.13, fina: 0.18, tabela: 0.25, titulo: 0.35, moldura: 0.5, contexto: 0.13, eixo: 0.13 },
-    cor: { LIQ: "#D9731E", SUC: "#7B3FA0", DRE: "#1E6FD9", INS: "#1B7F3B", RET: "#9A7B00" },
-    tracoDRE: "6 2", tracoRET: "8 2 2 2", tracoEixo: "9.6 1.6 0.4 1.6", vermelho: "#c00000",
-    legLinha: 5.2, legSimbolo: 5, legTexto: 12, notaLinha: 1.42, notaEntre: 0.7, blocoEntre: 3.5, tituloQuadro: 0.62, tituloEntre: 1.31,
-    maxPend: 14, maxNorma: 150, erroX: 10, erroY: 20, parEx: 5, parAviso: 3,
-    /* esquema frigorígeno */
-    es: { evW: 62, evH: 17, condW: 62, condMin: 34, linhaEntre: 6, bandaTit: 9, bandaEntre: 8, txtEntre: 1.45, folgaLinha: 3.5, colTexto: 8, txtOff: 2.6 },
-    /* detalhes típicos */
-    det: { gap: 8, txtY: 70, parede: 3, mao: 14, caixa: [26, 20] },
-    /* tabela */
-    tb: { padX: 1.6, padY: 1.2, linhaH: 1.4, cols: [0.15, 0.06, 0.1, 0.1, 0.08, 0.2, 0.09, 0.07, 0.15] }
-  };
-  /* conversão de unidade: 1 pol = 25,4 mm (definição); fração em 16 avos, aceita se o arredondamento do catálogo cabe na tolerância */
-  var POL = { mm: 25.4, den: 16, tol_mm: 0.15 };
-  /* clim:fisica-fim */
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function HI() { return dep("HidIsometrico", "./hidisometrico.js"); }
-  function CD() { return dep("ClimDimensionar", "./climdimensionar.js"); }
-  function PDF() { return dep("SvgPdf", "./svgpdf.js"); }
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function obj0(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
-  /* ⚠ A prancha vai ao cliente: chave interna de tabela ou de catálogo ("catalogo.clim.peso_condensadora[38TVCB185S]",
-     "cl.exaustao.vazao") saía impressa em vermelho na coluna de pendências. Aqui ela vira o NOME do dado que falta.
-     Só o texto muda: nenhuma pendência é escondida, e o memorial segue mostrando a chave para quem audita. */
-  var ROT_CHAVE = {
-    "cl.exaustao.vazao": "taxa de exaustão por uso (fonte)",
-    "cl.simultaneidade": "fator de simultaneidade da central (fonte)",
-    "cl.nbr16655_3.shgf_outras_latitudes": "fator solar do vidro para a latitude da obra (NBR 16655-3)",
-    "cl.equipamentos.densidade": "carga de equipamentos por área (fonte)",
-    "cl.ocupacao.densidade": "densidade de ocupação (fonte)",
-    "cl.duto.perda_unitaria": "perda de carga unitária do duto (fonte)",
-    "catalogo.clim.afastamentos_condensadora": "afastamentos da condensadora no catálogo",
-    "catalogo.clim.disjuntor": "disjuntor recomendado no catálogo",
-    "catalogo.clim.peso_condensadora": "peso da condensadora no catálogo",
-    "ambiente.pessoas": "número de pessoas do ambiente",
-    "ambiente.equipamentos": "equipamentos do ambiente",
-    "ambiente.equipamentos_w": "potência dos equipamentos do ambiente",
-    "ambiente.iluminacao_w": "potência de iluminação do ambiente",
-    "ambiente.paredes.azimute": "orientação da parede do ambiente",
-    "ambiente.vidros.azimute": "orientação do vidro do ambiente"
-  };
-  var ROT_USO = { dormitorio: "dormitório", escritorio: "escritório", comercio: "comércio", refeicao: "refeição" };
-  function humano(s) {
-    return txt(s).replace(/\b(cl|catalogo|ambiente)\.[A-Za-z0-9_.]*[A-Za-z0-9_](\[[^\]]*\](\.[A-Za-z_]+)?)?/g, function (m) {
-      var det = (m.match(/\[([^\]]*)\]/) || [])[1], base = m.replace(/\[[^\]]*\]/, ""), k = base.toLowerCase();
-      var r = ROT_CHAVE[k] || base.split(".").pop().replace(/_/g, " ");
-      if (det && !/^ambiente\./.test(k)) { var u = /^uso=(.*)$/.exec(det); r += u ? " - uso " + (ROT_USO[u[1]] || u[1].replace(/_/g, " ")) : " (" + det + ")"; }
-      return r;
-    });
-  }
-  function n(v) { return fin(v) ? String(Math.round(v * 1000) / 1000) : "NaN"; }   // clim:ok casas do SVG
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function dois(k) { return ("0" + k).slice(-2); }   // clim:ok rótulo nn
-  function br(v, c) {
-    if (!fin(v)) return "-";
-    var f = Math.pow(10, c == null ? 0 : c), s = (Math.round(v * f) / f).toFixed(c == null ? 0 : c);   // clim:ok potência de 10 para arredondar casas
-    return s.replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");   // clim:ok agrupamento de milhar (apresentação)
-  }
-  function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
-  function larg(s, h) { var A = AP(); return A && A.largTexto ? A.largTexto(s, h) : txt(s).length * h * HI().K.larg; }
-  function corta(s, max) { s = txt(s); return s.length > max ? s.slice(0, max - 1) + "…" : s; }   // clim:ok corte de mensagem (apresentação)
-
-  var NOME_TIPO = { janela: "JANELA", hiwall: "HI-WALL", pisoteto: "PISO-TETO", cassete: "CASSETE", duto: "DUTO" };
-  var NOME_COND = { fachada: "FACHADA (SUPORTE)", piso_externo: "PISO EXTERNO", cobertura: "COBERTURA", area_tecnica: "ÁREA TÉCNICA" };
-  var FONTE = "RomanS, ISOCPEUR, Arial, Helvetica, sans-serif";
-
-  /* polegada do diâmetro (o catálogo traz mm convertidos: 6,35 · 9,52 · 12,70…) — null se não é fração comercial */
-  /* clim:fisica-inicio */
-  function pol(mm) {
-    if (!fin(mm)) return null;
-    var k = Math.round(mm / POL.mm * POL.den);
-    if (k <= 0 || Math.abs(k * POL.mm / POL.den - mm) > POL.tol_mm) return null;
-    var inteiro = Math.floor(k / POL.den), r = k % POL.den, d = POL.den;
-    while (r && r % 2 === 0) { r = r / 2; d = d / 2; }
-    return (inteiro ? inteiro + (r ? " " : "") : "") + (r ? r + "/" + d : "") + '"';
-  }
-  /* clim:fisica-fim */
-  function diam(sigla, mm) {
-    if (!fin(mm)) return sigla + " não verificado: falta o diâmetro";
-    var p = pol(mm);
-    return sigla + " Ø " + (p ? p + " (" + br(mm, 2) + " mm)" : br(mm, 2) + " mm");
-  }
-
-  /* ------------------------------------------------------------ ESTILO (camadas CLI-* sobre o estilo da casa) */
-  function estilo() {
-    var A = AP(), E = A.estilo(), P = K2.pena;
-    function cam(nome, mm, cor, dash) { E.camadas[nome] = { mm: mm, dash: dash || null, cor: cor || "#000" }; }
-    cam("CLI-LIQ-TUBO", P.LIQ, K2.cor.LIQ); cam("CLI-SUC-TUBO", P.SUC, K2.cor.SUC); cam("CLI-DRE-TUBO", P.DRE, K2.cor.DRE, K2.tracoDRE);
-    cam("CLI-INS-DUTO", P.INS, K2.cor.INS); cam("CLI-RET-DUTO", P.RET, K2.cor.RET, K2.tracoRET);
-    cam("CLI-EQUIP", P.EQUIP); cam("CLI-SIMBOLO", P.simbolo); cam("CLI-COTA", P.cota); cam("CLI-TEXTO", P.fina); cam("CLI-EIXO", P.eixo, "#000", K2.tracoEixo);
-    cam("CLI-CONTEXTO", P.contexto, "#7f7f7f"); cam("CLI-TABELA", P.tabela); cam("CLI-TITULO", P.titulo); cam("CLI-MOLDURA", P.moldura);
-    cam("CLI-PEND", P.simbolo, K2.vermelho, "3 1.5");
-    E.camadas["MET-TABELA"] = E.camadas["CLI-TABELA"]; E.camadas["MET-TITULO"] = E.camadas["CLI-TITULO"]; E.camadas["MET-FINA"] = E.camadas["CLI-COTA"];
-    return E;
-  }
-
-  /* ------------------------------------------------------------ DADOS: sistemas (uma evaporadora cada), condensadoras, pavimentos */
-  function montarSistemas(r, ambs) {
-    var porId = {}; ambs.forEach(function (a) { porId[a.id] = a; });
-    var out = [], conds = [], idxCond = {};
-    arr(r.ambientes).forEach(function (it) {
-      var e = it && it.escolha; if (!e || !e.evaporadora || !fin(e.evaporadora.x)) return;
-      var s = { id: it.id, nome: txt(it.nome), item: it, esc: e, amb: porId[it.id] || null, n: out.length + 1, tipo: e.tipo, eq: e.equipamento };
-      s.rot = "EV-" + s.n;
-      var vcs = arr(r.verificacoes).filter(function (v) { return v && v.alvo === it.id && /^carga térmica por componentes/.test(txt(v.nome)); });
-      var vc = vcs.filter(function (v) { return v.status !== "ok"; })[0] || vcs.filter(function (v) { return v.motivo; })[0] || vcs[0];
-      s.cargaVer = vc || null;
-      s.cargaPend = !!(vc && vc.status !== "ok") || (obj0(it.carga).status != null && it.carga.status !== "ok");
-      s.cargaMotivo = vc && vc.motivo ? txt(vc.motivo) : "";
-      var mc = /confirmada pelo RT (.+)$/.exec(s.cargaMotivo); s.confRT = mc && vc && vc.status === "ok" ? mc[1] : "";
-      var c = e.condensadora, ck = c && c.id ? c.id : "sem-cond-" + s.id;
-      if (!(ck in idxCond)) { idxCond[ck] = conds.length; conds.push({ id: ck, pos: c || null, rot: "CD-" + (conds.length + 1), sis: [] }); }
-      s.cond = conds[idxCond[ck]]; s.cond.sis.push(s);
-      out.push(s);
-    });
-    return { sis: out, conds: conds };
-  }
-  function capEq(s) { return s.eq && fin(s.eq.capacidade_BTUh) ? s.eq.capacidade_BTUh : null; }
-  function rotuloEq(s) {
-    var cap = capEq(s), t = NOME_TIPO[s.tipo] || txt(s.tipo).toUpperCase();
-    return s.rot + " " + t + (cap != null ? "  " + br(cap, 0) + " BTU/h" + (s.cargaPend ? "  (carga não verificada)" : "") : "  não verificado: falta equipamento do catálogo");
-  }
-  function ehPend(s) { return capEq(s) == null || s.cargaPend; }
-
-  /* pendências locais: texto -> sistemas; o texto vem do cálculo, nunca digitado aqui */
-  function pendLocais(S) {
-    var mapa = {}, ordem = [];
-    function add(t, id) { t = txt(t); if (!t) return; if (!mapa[t]) { mapa[t] = []; ordem.push(t); } if (mapa[t].indexOf(id) < 0) mapa[t].push(id); }
-    S.sis.forEach(function (s) {
-      var e = s.esc;
-      if (capEq(s) == null) add("equipamento do catálogo para a carga do ambiente", s.rot);
-      arr(obj0(e.evaporadora).pendencias).forEach(function (p) { add(p, s.rot); });
-      if (e.equipamento && !e.rede) add("rede frigorígena", s.rot);
-      arr(obj0(e.rede).pendencias).forEach(function (p) { add(p, s.rot); });
-      if (obj0(e.rede).extras && obj0(e.rede.extras).cargaAdicional_pendente) add(e.rede.extras.cargaAdicional_pendente, s.rot);
-      arr(obj0(e.dreno).pendencias).forEach(function (p) { add(p, s.rot); });
-      if (e.suporte && e.suporte.status === "pendente") add("carga de cálculo do suporte da condensadora (peso da condensadora no catálogo)", s.rot);
-      if (e.eletrica && e.eletrica.disjuntor_A == null && e.equipamento) add("disjuntor recomendado do catálogo", s.rot);
-      if (e.duto) arr(e.duto.pendencias).forEach(function (p) { add(p, s.rot); });
-      if (e.duto && e.duto.terminais && e.duto.terminais.status === "pendente") add("seleção de grelha/difusor (catálogo)", s.rot);
-    });
-    return ordem.map(function (t) { return "não verificado: falta " + humano(t) + (mapa[t].length ? " (" + mapa[t].join(", ") + ")" : ""); });
-  }
-
-  /* ------------------------------------------------------------ PRIMITIVAS da planta */
-  /* clim:fisica-inicio — diagramação (geometria de desenho em mm): nenhum valor de norma; capacidade, DN e vazão vêm sempre do RESULTADO */
-  function desenhar(D, prim, ox, oy) {
-    arr(prim.polis).forEach(function (p) { D.poli(p.pts.map(function (q) { return [q[0] + ox, q[1] + oy]; }), p.camada, p.fechado !== false); });
-    arr(prim.linhas).forEach(function (l) { D.linha(l.x1 + ox, l.y1 + oy, l.x2 + ox, l.y2 + oy, l.camada, ' data-trecho="' + esc(l.trecho) + '"'); });
-    arr(prim.simbolos).forEach(function (s) {
-      var x = s.x + ox, y = s.y + oy;
-      if (s.tipo === "evap") { D.poli(s.pts.map(function (q) { return [q[0] + ox, q[1] + oy]; }), "CLI-EQUIP", true); D.cheio(s.seta.map(function (q) { return [q[0] + ox, q[1] + oy]; }), "#000"); }
-      else if (s.tipo === "cond") {
-        D.poli(s.pts.map(function (q) { return [q[0] + ox, q[1] + oy]; }), "CLI-EQUIP", true); D.circ(x, y, K2.rFan, "CLI-SIMBOLO");
-        D.linha(x - K2.rFan, y, x + K2.rFan, y, "CLI-SIMBOLO"); D.linha(x, y - K2.rFan, x, y + K2.rFan, "CLI-SIMBOLO");
-      }
-      else if (s.tipo === "pf") { D.circ(x, y, K2.rPf, "CLI-SIMBOLO"); D.ponto(x, y, K2.rPf / 2, "#000"); }
-      else if (s.tipo === "terminal") { D.ret(x - K2.term / 2, y - K2.term / 2, K2.term, K2.term, "CLI-SIMBOLO"); D.linha(x - K2.term / 2, y - K2.term / 2, x + K2.term / 2, y + K2.term / 2, "CLI-SIMBOLO"); D.linha(x - K2.term / 2, y + K2.term / 2, x + K2.term / 2, y - K2.term / 2, "CLI-SIMBOLO"); }
-    });
-    arr(prim.textos).forEach(function (t) { D.texto(t.x + ox, t.y + oy, t.s, t.h, { al: t.al || "C", cor: t.tipo === "pend" ? K2.vermelho : undefined, attr: ' data-rotulo="' + esc(t.tipo) + '"' }); });
-  }
-  function hip(a, b) { return Math.sqrt(a * a + b * b); }
-  /* retângulo orientado: centro, eixo unitário u (comprimento), v perpendicular (profundidade) */
-  function retOri(cx, cy, ux, uy, w, h) {
-    var vx = -uy, vy = ux, a = w / 2, b = h / 2;
-    return [[cx - ux * a - vx * b, cy - uy * a - vy * b], [cx + ux * a - vx * b, cy + uy * a - vy * b], [cx + ux * a + vx * b, cy + uy * a + vy * b], [cx - ux * a + vx * b, cy - uy * a + vy * b]];
-  }
-  function boxDe(pts) { var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; }); return [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)]; }
-  /* a linha deslocada de d mm, à esquerda do sentido p1→p2 */
-  function desloca(a, b, d) {
-    var dx = b[0] - a[0], dy = b[1] - a[1], L = hip(dx, dy);
-    if (L < 1e-9) return [a, b];
-    var nx = dy / L * d, ny = -dx / L * d;
-    return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]];
-  }
-  /* clim:fisica-fim */
-
-  /* pavimentos: agrupa os ambientes por pavimento e dá o nome */
-  function pavimentosDe(ambs, opcoes) {
-    var lista = [], porId = {};
-    ambs.forEach(function (a) {
-      var id = txt(a.pavimento) || "PISO";
-      if (!porId[id]) { porId[id] = { id: id, nome: id, cota: num(a.cota_m, 0), ambs: [] }; lista.push(porId[id]); }
-      porId[id].ambs.push(a);
-    });
-    arr(opcoes.pavimentos).forEach(function (p) {
-      lista.forEach(function (q) {
-        if (txt(p.id) === q.id || (p.id == null && Math.abs(num(p.cota, NaN) - q.cota) < K2.tolPiso_m)) q.nome = txt(p.nome) || q.nome;
-      });
-    });
-    lista.sort(function (a, b) { return a.cota - b.cota; });
-    return lista;
-  }
-
-  /* ------------------------------------------------------------ PLANTA */
-  function plantaPrim(c, pv, sis, s) {
-    var H = HI(), KI = H.K, polis = [], L = [], S = [], T = [], seg = [], pend = [], avisos = [];
-    var x0 = c.x0, z0 = c.z0;
-    function pp(x, z) { return [(x - x0) * s, (z - z0) * s]; }
-    pv.ambs.forEach(function (a) {
-      var pts = arr(a.contorno).map(function (q) { return pp(q.x, q.z); });
-      if (pts.length > 2) {
-        polis.push({ pts: pts, camada: "CLI-CONTEXTO", fechado: true });
-        for (var i = 0; i < pts.length; i++) { var p = pts[i], q = pts[(i + 1) % pts.length]; seg.push([p[0], p[1], q[0], q[1]]); }
-      }
-      var ctr = a.centro ? pp(a.centro.x, a.centro.z) : (pts[0] || [0, 0]);
-      var it = arr(c.r.ambientes).filter(function (q) { return q.id === a.id; })[0];
-      var climat = it && it.climatizar, sem = !c.S.sis.some(function (q) { return q.id === a.id; });
-      var nome = txt(a.nome) + "  " + br(a.area_m2, 1) + " m²" + (climat === false ? "  (NÃO CLIMATIZADO)" : "");
-      pend.push({ s: nome, h: KI.hPeq, tipo: "ambiente", camada: "CLI-TEXTO", trecho: "amb-" + a.id, anchors: [ctr], prio: 4, d0: 0.5 });   // clim:ok geometria de desenho (mm de papel)
-      if (climat && sem) pend.push({ s: txt(a.nome) + ": não verificado: falta equipamento no resultado do cálculo", h: KI.hPeq, tipo: "pend", camada: "CLI-TEXTO", trecho: "amb-pend-" + a.id, anchors: [[ctr[0], ctr[1] + KI.h * 2]], prio: 3, d0: 0.5 });   // clim:ok geometria de desenho (mm de papel)
-    });
-    sis.forEach(function (sy) {
-      var e = sy.esc, ev = e.evaporadora, p = pp(ev.x, ev.z), jx = Math.sin(num(ev.rotY, 0)), jz = Math.cos(num(ev.rotY, 0));
-      var ux = jz, uy = -jx;   /* eixo comprido da evaporadora: perpendicular ao jato */
-      var pts = retOri(p[0], p[1], ux, uy, K2.evap[0], K2.evap[1]), fx = p[0] + jx * K2.evap[1] / 2, fy = p[1] + jz * K2.evap[1] / 2;
-      var seta = [[fx + jx * K2.seta, fy + jz * K2.seta], [fx - jz * K2.seta / 2, fy + jx * K2.seta / 2], [fx + jz * K2.seta / 2, fy - jx * K2.seta / 2]];
-      S.push({ tipo: "evap", x: p[0], y: p[1], pts: pts, seta: seta, box: boxDe(pts.concat(seta)), id: sy.rot });
-      pend.push({ s: rotuloEq(sy), h: KI.hPeq, tipo: ehPend(sy) ? "pend" : "equip", camada: "CLI-TEXTO", trecho: sy.rot, anchors: [p], prio: 0, d0: K2.evap[0] / 2 });
-      /* ponto de força junto à evaporadora (ao lado, ao longo da parede) */
-      var pf = [p[0] + ux * (K2.evap[0] / 2 + K2.rPf * 2), p[1] + uy * (K2.evap[0] / 2 + K2.rPf * 2)];
-      S.push({ tipo: "pf", x: pf[0], y: pf[1], box: [pf[0] - K2.rPf, pf[1] - K2.rPf, pf[0] + K2.rPf, pf[1] + K2.rPf], id: sy.rot + "-PF" });
-      var alim = obj0(e.eletrica).alimentacao;
-      pend.push({ s: "PF " + sy.rot + (alim ? "  " + alim : ""), h: KI.hPeq, tipo: "forca", camada: "CLI-TEXTO", trecho: sy.rot + "-PF", anchors: [pf], prio: 1, d0: K2.rPf + 0.6 });   // clim:ok geometria de desenho (mm de papel)
-      /* linhas frigorígenas (projeção em planta; trechos verticais viram ponto) */
-      var rd = e.rede;
-      if (rd) {
-        var hor = [];
-        arr(rd.segmentos).forEach(function (sg, i) {
-          var a = pp(sg.p1.x, sg.p1.z), b = pp(sg.p2.x, sg.p2.z);
-          if (hip(b[0] - a[0], b[1] - a[1]) < 1e-6) return;   // clim:ok geometria de desenho (mm de papel)
-          var la = desloca(a, b, K2.offLiq), sa = desloca(a, b, K2.offSuc);
-          L.push({ x1: la[0][0], y1: la[0][1], x2: la[1][0], y2: la[1][1], camada: "CLI-LIQ-TUBO", trecho: sy.rot + "-L" + i });
-          L.push({ x1: sa[0][0], y1: sa[0][1], x2: sa[1][0], y2: sa[1][1], camada: "CLI-SUC-TUBO", trecho: sy.rot + "-S" + i });
-          seg.push([la[0][0], la[0][1], la[1][0], la[1][1]], [sa[0][0], sa[0][1], sa[1][0], sa[1][1]]);
-          hor.push({ a: a, b: b, L: hip(b[0] - a[0], b[1] - a[1]) });
-        });
-        var rot = diam("L", rd.liquido_mm) + "  " + diam("S", rd.succao_mm) + "  C=" + br(rd.comprimento_m, 1) + " m";
-        var maior = hor.slice().sort(function (u, v) { return v.L - u.L; })[0] || { a: p, b: p, L: 0 };
-        var an = KI.ancoras.map(function (f) { return [maior.a[0] + (maior.b[0] - maior.a[0]) * f, maior.a[1] + (maior.b[1] - maior.a[1]) * f]; });
-        pend.push({ s: rot, h: KI.hPeq, tipo: fin(rd.liquido_mm) && fin(rd.succao_mm) ? "linha" : "pend", camada: "CLI-TEXTO", trecho: sy.rot + "-LF", anchors: an, prio: 2, comprimento: maior.L });
-      } else pend.push({ s: sy.rot + ": linha frigorígena não verificada: falta equipamento", h: KI.hPeq, tipo: "pend", camada: "CLI-TEXTO", trecho: sy.rot + "-LF", anchors: [p], prio: 2, d0: K2.evap[0] / 2 });
-      /* dreno */
-      var dr = e.dreno;
-      if (dr) {
-        var hd = [];
-        arr(dr.segmentos).forEach(function (sg, i) {
-          var a = pp(sg.p1.x, sg.p1.z), b = pp(sg.p2.x, sg.p2.z);
-          if (hip(b[0] - a[0], b[1] - a[1]) < 1e-6) return;   // clim:ok geometria de desenho (mm de papel)
-          var da = desloca(a, b, K2.offDre);
-          L.push({ x1: da[0][0], y1: da[0][1], x2: da[1][0], y2: da[1][1], camada: "CLI-DRE-TUBO", trecho: sy.rot + "-D" + i });
-          seg.push([da[0][0], da[0][1], da[1][0], da[1][1]]);
-          hd.push({ a: a, b: b, L: hip(b[0] - a[0], b[1] - a[1]) });
-        });
-        var maiorD = hd.slice().sort(function (u, v) { return v.L - u.L; })[0];
-        if (maiorD) {
-          var inc = fin(dr.inclinacaoMin_pct) ? "i ≥ " + br(dr.inclinacaoMin_pct, 1) + "%" : "i não verificado: falta inclinação mínima";
-          var dnT = fin(dr.dn) ? "DN " + dr.dn : "DN não verificado";
-          var dest = dr.bomba ? "BOMBA DE DRENO" : (dr.destino ? (dr.destino.tipo === "externo" ? "destino EXTERNO (não verificado: ligar a pluvial/esgoto)" : "destino " + txt(dr.destino.tipo).toUpperCase() + (dr.sifao ? " COM SIFÃO" : "")) : "destino não verificado");
-          var pdr = dr.status !== "ok" || !fin(dr.dn) || !fin(dr.inclinacaoMin_pct) || (dr.destino && dr.destino.tipo === "externo");
-          var an2 = KI.ancoras.map(function (f) { return [maiorD.a[0] + (maiorD.b[0] - maiorD.a[0]) * f, maiorD.a[1] + (maiorD.b[1] - maiorD.a[1]) * f]; });
-          pend.push({ s: "DR " + sy.rot + "  " + dnT + "  " + inc + "  " + dest, h: KI.hPeq, tipo: pdr ? "pend" : "dreno", camada: "CLI-TEXTO", trecho: sy.rot + "-DR", anchors: an2, prio: 2, comprimento: maiorD.L });
-        }
-      }
-    });
-    /* condensadoras */
-    c.conds.forEach(function (cd) {
-      if (!cd.pos || !sis.some(function (q) { return q.cond === cd; })) return;
-      var p = pp(cd.pos.x, cd.pos.z), pts = retOri(p[0], p[1], 1, 0, K2.cond[0], K2.cond[1]);
-      S.push({ tipo: "cond", x: p[0], y: p[1], pts: pts, box: boxDe(pts), id: cd.rot });
-      var s0 = cd.sis[0], cap = s0 && s0.eq && fin(s0.eq.capacidade_BTUh) ? br(s0.eq.capacidade_BTUh, 0) + " BTU/h" : null;
-      var soma = cd.sis.length > 1 ? cd.sis.map(function (q) { return capEq(q); }) : null;
-      var capT = soma ? (soma.every(fin) ? "" : "não verificado: falta equipamento") : (cap || "não verificado: falta equipamento do catálogo");
-      pend.push({ s: cd.rot + " " + (NOME_COND[cd.pos.tipo] || txt(cd.pos.tipo).toUpperCase()) + (capT ? "  " + capT : ""), h: KI.hPeq, tipo: capT.indexOf("não verificado") >= 0 ? "pend" : "equip", camada: "CLI-TEXTO", trecho: cd.rot, anchors: [p], prio: 0, d0: K2.cond[0] / 2 });
-    });
-    /* dutos */
-    sis.forEach(function (sy) {
-      var du = sy.esc.duto, ins = sy.esc.evaporadora.insuflamento; if (!du || !ins) return;
-      var a = pp(sy.esc.evaporadora.x, sy.esc.evaporadora.z), b = pp(ins.x, ins.z);
-      var w = fin(du.a_mm) ? Math.max(du.a_mm / 1000 * s, K2.dutoMin) : K2.dutoMin;
-      var d1 = desloca(a, b, w / 2), d2 = desloca(a, b, -w / 2);
-      if (hip(b[0] - a[0], b[1] - a[1]) > 1e-6) {   // clim:ok geometria de desenho (mm de papel)
-        L.push({ x1: d1[0][0], y1: d1[0][1], x2: d1[1][0], y2: d1[1][1], camada: "CLI-INS-DUTO", trecho: sy.rot + "-U1" }, { x1: d2[0][0], y1: d2[0][1], x2: d2[1][0], y2: d2[1][1], camada: "CLI-INS-DUTO", trecho: sy.rot + "-U2" });
-        seg.push([d1[0][0], d1[0][1], d1[1][0], d1[1][1]], [d2[0][0], d2[0][1], d2[1][0], d2[1][1]]);
-      }
-      S.push({ tipo: "terminal", x: b[0], y: b[1], box: [b[0] - K2.term / 2, b[1] - K2.term / 2, b[0] + K2.term / 2, b[1] + K2.term / 2], id: sy.rot + "-GR" });
-      var dt = fin(du.a_mm) && fin(du.b_mm) ? du.a_mm + "x" + du.b_mm + " mm" : "dimensão não verificada";
-      var q = fin(du.vazao_m3h) ? br(du.vazao_m3h, 0) + " m³/h" : "vazão não verificada";
-      pend.push({ s: "DUTO " + sy.rot + "  " + dt + "  " + q, h: KI.hPeq, tipo: fin(du.a_mm) ? "duto" : "pend", camada: "CLI-TEXTO", trecho: sy.rot + "-DU", anchors: [[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b], prio: 2, d0: w });
-    });
-    H.afastar(pend, S, L, T, seg, avisos);
-    return { polis: polis, linhas: L, simbolos: S, textos: T, avisos: avisos };
-  }
-  function bbox(prim) {
-    var xs = [], ys = [];
-    arr(prim.polis).forEach(function (p) { p.pts.forEach(function (q) { xs.push(q[0]); ys.push(q[1]); }); });
-    arr(prim.linhas).forEach(function (l) { xs.push(l.x1, l.x2); ys.push(l.y1, l.y2); });
-    arr(prim.simbolos).forEach(function (s) { xs.push(s.box[0], s.box[2]); ys.push(s.box[1], s.box[3]); });   // clim:ok geometria de desenho (mm de papel)
-    arr(prim.textos).forEach(function (t) { xs.push(t.box[0], t.box[2]); ys.push(t.box[1], t.box[3]); });   // clim:ok geometria de desenho (mm de papel)
-    return xs.length ? { x0: Math.min.apply(null, xs), y0: Math.min.apply(null, ys), x1: Math.max.apply(null, xs), y1: Math.max.apply(null, ys) } : null;
-  }
-  /* limites do pavimento em metros: ambientes + equipamentos + linhas */
-  function limitesPav(c, pv, sis) {
-    var xs = [], zs = [];
-    pv.ambs.forEach(function (a) { arr(a.contorno).forEach(function (q) { xs.push(q.x); zs.push(q.z); }); });
-    sis.forEach(function (sy) {
-      var e = sy.esc; xs.push(e.evaporadora.x); zs.push(e.evaporadora.z);
-      if (e.condensadora && fin(e.condensadora.x)) { xs.push(e.condensadora.x); zs.push(e.condensadora.z); }
-      arr(obj0(e.rede).segmentos).concat(arr(obj0(e.dreno).segmentos)).forEach(function (sg) { xs.push(sg.p1.x, sg.p2.x); zs.push(sg.p1.z, sg.p2.z); });
-    });
-    xs = xs.filter(fin); zs = zs.filter(fin);
-    if (!xs.length) return null;
-    return { x0: Math.min.apply(null, xs), z0: Math.min.apply(null, zs), W: Math.max.apply(null, xs) - Math.min.apply(null, xs), Hh: Math.max.apply(null, zs) - Math.min.apply(null, zs) };
-  }
-  function folhaPlanta(c) {
-    var D = c.D, a = c.geo.area, pv = c.pv, sis = c.sis, lim = limitesPav(c, pv, sis), esc0 = null, i;
-    if (!lim) { D.texto(a.x + K2.erroX, a.y + K2.erroY, "Pavimento sem geometria de ambiente.", D.E.T.nota, { cor: K2.vermelho }); return { escala: "INDICADA" }; }
-    var folga = HI().K.margem * 2 + K2.folgaFolha;
-    for (i = 0; i < K2.escalas.length; i++) {
-      var s0 = 1000 / K2.escalas[i];
-      if (lim.W * s0 + folga <= a.w && lim.Hh * s0 + folga + K2.titulo <= a.h) { esc0 = K2.escalas[i]; break; }
-    }
-    if (!esc0) { esc0 = K2.escalas[K2.escalas.length - 1]; c.avisos.push("Folha " + dois(c.n) + ": a planta não cabe nem na menor escala (1:" + esc0 + ") - dividir por ala."); }
-    var s = 1000 / esc0, pr;
-    c.x0 = lim.x0; c.z0 = lim.z0;
-    pr = plantaPrim(c, pv, sis, s);
-    arr(pr.avisos).forEach(function (m) { c.avisos.push("Folha " + dois(c.n) + ": " + m); });
-    var bb = bbox(pr), ox = a.x + (a.w - (bb.x1 - bb.x0)) / 2 - bb.x0, oy = a.y + K2.titulo + (a.h - K2.titulo - (bb.y1 - bb.y0)) / 2 - bb.y0;
-    c.AP.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "ESC 1:" + esc0);   // clim:ok geometria de desenho (mm de papel)
-    desenhar(D, pr, ox, oy);
-    return { escala: "1:" + esc0 };
-  }
-
-  /* ------------------------------------------------------------ texto em bloco (empilhado, com quebra) */
-  /* clim:fisica-inicio */
-  function bloco(D, A, x, y, wmax, linhas, h) {
-    linhas.forEach(function (ln) {
-      var o = typeof ln === "string" ? { t: ln } : ln, hh = o.h || h;
-      A.quebrar(o.t, hh, wmax).forEach(function (s) { y += hh * HI().K.base; D.texto(x, y, s, hh, { cor: o.cor, peso: o.peso }); y += hh * (K2.es.txtEntre - HI().K.base); });
-    });
-    return y;
-  }
-  function alturaBloco(A, wmax, linhas, h) {
-    var y = 0;
-    linhas.forEach(function (ln) { var o = typeof ln === "string" ? { t: ln } : ln, hh = o.h || h; y += A.quebrar(o.t, hh, wmax).length * hh * K2.es.txtEntre; });
-    return y;
-  }
-  /* clim:fisica-fim */
-
-  /* ------------------------------------------------------------ ESQUEMA FRIGORÍGENO (unifilar por condensadora) */
-  function linhasSistema(sy) {
-    var rd = sy.esc.rede, out = [];
-    if (!rd) return [{ t: sy.rot + ": linha frigorígena não verificada: falta equipamento do catálogo", cor: K2.vermelho }];
-    out.push({ t: diam("L", rd.liquido_mm) + "   " + diam("S", rd.succao_mm), cor: fin(rd.liquido_mm) && fin(rd.succao_mm) ? undefined : K2.vermelho });
-    out.push("comprimento da linha C = " + br(rd.comprimento_m, 2) + " m   (" + rd.conexoes + " conexão(ões))");
-    var dv = rd.desnivel_m;
-    out.push(fin(dv) ? "desnível = " + br(Math.abs(dv), 2) + " m (" + (dv < 0 ? "condensadora abaixo da evaporadora" : (dv > 0 ? "condensadora acima da evaporadora" : "mesmo nível")) + ")" : { t: "desnível não verificado", cor: K2.vermelho });
-    var ex = obj0(rd.extras);
-    if (ex.cargaAdicional_pendente) out.push({ t: "carga adicional de gás: não verificado: falta " + humano(ex.cargaAdicional_pendente), cor: K2.vermelho });
-    else if (fin(ex.cargaAdicional_g)) out.push("carga adicional de gás: " + br(ex.cargaAdicional_g, 0) + " g" + (arr(ex.cargaAdicionalPassos)[0] ? "  (" + arr(ex.cargaAdicionalPassos)[0] + ")" : ""));
-    else out.push({ t: "carga adicional de gás: não verificado: falta o dado do catálogo", cor: K2.vermelho });
-    var iso = obj0(rd.isolamento);
-    out.push(iso.status === "ok" && fin(iso.espessura_mm) ? "isolamento térmico: espessura " + br(iso.espessura_mm, 0) + " mm" : { t: "isolamento: não verificado: falta espessura (fonte)", cor: K2.vermelho });
-    arr(rd.verificacoes).forEach(function (v) {
-      var ok = v.status === "ok", base = txt(v.nome) + ": " + (fin(v.valor) ? br(v.valor, 2) : "-") + (fin(v.limite) ? " (limite " + br(v.limite, 1) + ")" : "") + " " + txt(v.unidade);
-      out.push(ok ? base + " - atende" : { t: base + (v.status === "reprovado" ? " - NÃO ATENDE" : " - não verificado"), cor: K2.vermelho });
-    });
-    return out;
-  }
-  function bandaAltura(A, c, cd, wTexto) {
-    var H = 0;
-    cd.sis.forEach(function (sy) { H += Math.max(K2.es.evH + K2.es.linhaEntre, alturaBloco(A, wTexto, linhasSistema(sy), c.hPeq) + K2.es.evH / 2 + K2.es.txtOff + K2.es.folgaLinha); });
-    return Math.max(H, K2.es.condMin) + K2.es.bandaTit + K2.es.bandaEntre;
-  }
-  function folhaEsquema(c) {
-    var D = c.D, a = c.geo.area, A = c.AP, E = D.E, hP = c.hPeq, y = a.y + 2;
-    y += A.tituloVista(D, a.x + 4, y, c.titulo, "UNIFILAR - SEM ESCALA");   // clim:ok geometria de desenho (mm de papel)
-    var xe = a.x + 6, xc = a.x + a.w - K2.es.condW - 6, xl = xe + K2.es.evW + K2.es.colTexto, wTexto = xc - xl - K2.es.colTexto, grupos = c.grupo;   // clim:ok geometria de desenho (mm de papel)
-    grupos.forEach(function (cd) {
-      var yb = y + K2.es.bandaTit, yTop = yb;
-      var pos = cd.pos, cap = cd.sis.map(capEq), capOk = cap.every(fin);
-      var ttl = cd.rot + " - " + (pos ? (NOME_COND[pos.tipo] || txt(pos.tipo).toUpperCase()) : "POSIÇÃO NÃO VERIFICADA") + "  -  " + cd.sis.length + " evaporadora(s)";
-      D.texto(xe, y + HI().K.h * HI().K.base, ttl, HI().K.h, { peso: 0.16 });   // clim:ok geometria de desenho (mm de papel)
-      var ys = [];
-      cd.sis.forEach(function (sy) {
-        var lin = linhasSistema(sy), hTxt = alturaBloco(A, wTexto, lin, hP), alt = Math.max(K2.es.evH + K2.es.linhaEntre, hTxt + K2.es.evH / 2 + K2.es.txtOff + K2.es.folgaLinha), yl = yb + K2.es.evH / 2;
-        /* caixa da evaporadora */
-        D.ret(xe, yb, K2.es.evW, K2.es.evH, "CLI-EQUIP");
-        var tt = NOME_TIPO[sy.tipo] || txt(sy.tipo).toUpperCase(), ln1 = capEq(sy) != null ? br(capEq(sy), 0) + " BTU/h" + (sy.cargaPend ? " (carga não verificada)" : "") : "não verificado: falta equipamento";
-        D.texto(xe + 2, yb + 5, sy.rot + " " + tt, hP, { peso: 0.16 });   // clim:ok geometria de desenho (mm de papel)
-        D.texto(xe + 2, yb + 9.5, corta(sy.nome, K2.maxNorma), hP, {});   // clim:ok geometria de desenho (mm de papel)
-        D.texto(xe + 2, yb + 14, ln1, hP, { cor: ehPend(sy) ? K2.vermelho : undefined });   // clim:ok geometria de desenho (mm de papel)
-        /* líquido e sucção (duas linhas paralelas) */
-        D.linha(xe + K2.es.evW, yl - 1, xc, yl - 1, "CLI-LIQ-TUBO"); D.linha(xe + K2.es.evW, yl + 1, xc, yl + 1, "CLI-SUC-TUBO");
-        bloco(D, A, xl, yl + K2.es.txtOff, wTexto, lin, hP);
-        ys.push(yl);
-        yb += alt;
-      });
-      /* condensadora */
-      var hC = Math.max(yb - yTop, K2.es.condMin);
-      D.ret(xc, yTop, K2.es.condW, hC, "CLI-EQUIP");
-      var ccx = xc + K2.es.condW / 2, ccy = yTop + hC / 2;
-      D.circ(ccx, ccy - 4, K2.rFan * 2, "CLI-SIMBOLO");   // clim:ok geometria de desenho (mm de papel)
-      D.texto(xc + 2, yTop + 5, cd.rot + " CONDENSADORA", hP, { peso: 0.16 });   // clim:ok geometria de desenho (mm de papel)
-      D.texto(xc + 2, yTop + hC - 10, capOk && cap.length === 1 ? br(cap[0], 0) + " BTU/h" : (capOk ? cap.map(function (q) { return br(q, 0); }).join(" + ") + " BTU/h" : "não verificado: falta equipamento"), hP, { cor: capOk ? undefined : K2.vermelho });   // clim:ok geometria de desenho (mm de papel)
-      var s0 = cd.sis[0], cods = s0 && s0.eq ? txt(s0.eq.condensadora) : "";
-      D.texto(xc + 2, yTop + hC - 5.5, cods ? "mod. " + cods : "modelo: não verificado", hP, { cor: cods ? undefined : K2.vermelho });   // clim:ok geometria de desenho (mm de papel)
-      y = Math.max(yb, yTop + hC) + K2.es.bandaEntre;
-    });
-    return { escala: "SEM ESCALA" };
-  }
-
-  /* ------------------------------------------------------------ DUTOS (planta dos dutos por pavimento) */
-  function folhaDutos(c) {
-    var r = folhaPlanta(c), D = c.D, a = c.geo.area, hP = c.hPeq;
-    D.texto(a.x + a.w - 4, a.y + K2.titulo / 2, "Retorno do ar: não dimensionado no cálculo (não verificado: falta o dimensionamento do retorno).", hP, { al: "D", cor: K2.vermelho });   // clim:ok geometria de desenho (mm de papel)
-    return r;
-  }
-
-  /* ------------------------------------------------------------ DETALHES TÍPICOS */
-  /* clim:fisica-inicio */
-  function painelBase(D, x, y, w, h, titulo, c) {
-    D.ret(x, y, w, h, "CLI-TABELA");
-    D.texto(x + 3, y + 5, titulo, D.E.T.titulo * 0.8, { peso: 0.16 });
-  }
-  function folhaDetalhes(c) {
-    var D = c.D, a = c.geo.area, A = c.AP, hP = c.hPeq, T = D.E.T, G = K2.det, S = c.S;
-    A.tituloVista(D, a.x + 4, a.y + 2, "DETALHES TÍPICOS - SUPORTE DA CONDENSADORA, DRENO COM SIFÃO, PASSAGEM DE TUBO E EVAPORADORA", "ESQUEMÁTICO - SEM ESCALA");
-    var topo = a.y + K2.titulo + G.gap, pw = (a.w - 3 * G.gap) / 2, ph = (a.h - K2.titulo - 3 * G.gap) / 2, wt = pw - 8, x1 = a.x + G.gap, x2 = x1 + pw + G.gap, y1 = topo, y2 = topo + ph + G.gap;
-    function geo(px, py, i) { return { x: px, y: py, w: pw, h: ph }; }
-    /* 1) suporte da condensadora */
-    painelBase(D, x1, y1, pw, ph, "1 - SUPORTE DA CONDENSADORA (MÃO-FRANCESA)", c);
-    var px = x1 + 12, py = y1 + 24;
-    D.linha(px, py, px, py + G.mao * 2.4, "CLI-TITULO"); D.linha(px + G.parede, py, px + G.parede, py + G.mao * 2.4, "CLI-TITULO");
-    D.linha(px + G.parede, py + 3, px + G.parede + G.mao, py + 3, "CLI-EQUIP"); D.linha(px + G.parede, py + 3 + G.mao, px + G.parede + G.mao * 0.8, py + 3, "CLI-EQUIP");
-    D.ret(px + G.parede + 1, py - G.caixa[1] + 3, G.caixa[0], G.caixa[1], "CLI-EQUIP"); D.circ(px + G.parede + 1 + G.caixa[0] / 2, py - G.caixa[1] / 2 + 3, K2.rFan * 1.6, "CLI-SIMBOLO");
-    D.texto(px + G.parede + 4 + G.mao, py + 7, "MÃO-FRANCESA", hP, {});
-    D.texto(px - 3, py - G.caixa[1] / 2, "PAREDE", hP, { al: "D" });
-    var tx = px + G.caixa[0] + G.mao + 22, linhasSup = [];
-    c.sis.forEach(function (sy) {
-      var su = sy.esc.suporte;
-      if (!su) return;
-      if (su.status === "ok" && fin(su.cargaPorMaoFrancesa_kg)) linhasSup.push(sy.cond.rot + ": carga de cálculo por mão-francesa = " + br(su.cargaPorMaoFrancesa_kg, 1) + " kg (peso " + br(su.peso_kg, 1) + " kg x " + su.fator + ", NBR 16655-1 apud ABRAVA - fonte secundária)");
-      else linhasSup.push({ t: sy.cond.rot + ": carga de cálculo: não verificado: falta o peso da condensadora no catálogo" + (fin(su.cargaMinima_kg) ? "; mínimo da norma (não é a verificação): " + br(su.cargaMinima_kg, 1) + " kg por mão-francesa" : ""), cor: K2.vermelho });
-    });
-    if (!linhasSup.length) linhasSup.push({ t: "Nenhuma condensadora em fachada neste resultado: suporte não dimensionado. Apoio no piso/cobertura: não verificado (a definir pelo RT).", cor: K2.vermelho });
-    linhasSup.push("Fixação e chumbador: a conferir no manual do fabricante e no projeto estrutural (não extraído).");
-    bloco(D, A, x1 + 4, y1 + G.txtY, wt, linhasSup, hP);
-    /* 2) dreno com sifão */
-    painelBase(D, x2, y1, pw, ph, "2 - DRENO COM SIFÃO", c);
-    var dx = x2 + 12, dy = y1 + 14;
-    D.ret(dx, dy, G.caixa[0], 8, "CLI-EQUIP"); D.texto(dx + G.caixa[0] + 3, dy + 5, "EVAPORADORA", hP, {});
-    D.linha(dx + 4, dy + 8, dx + 4, dy + 20, "CLI-DRE-TUBO");
-    D.linha(dx + 4, dy + 20, dx + 4, dy + 26, "CLI-DRE-TUBO"); D.linha(dx + 4, dy + 26, dx + 12, dy + 26, "CLI-DRE-TUBO"); D.linha(dx + 12, dy + 26, dx + 12, dy + 21, "CLI-DRE-TUBO");
-    D.texto(dx + 15, dy + 26, "SIFÃO (fecho hídrico)", hP, {});
-    D.linha(dx + 12, dy + 21, dx + 12, dy + 18, "CLI-DRE-TUBO"); D.linha(dx + 12, dy + 18, dx + 38, dy + 18 + 3, "CLI-DRE-TUBO"); D.texto(dx + 40, dy + 21, "ao destino (inclinação ≥ mínima)", hP, {});
-    var linhasDr = [], incs = [];
-    c.sis.forEach(function (sy) {
-      var dr = sy.esc.dreno; if (!dr) return;
-      var inc = fin(dr.inclinacaoMin_pct) ? "i ≥ " + br(dr.inclinacaoMin_pct, 1) + "%" : null;
-      if (inc && incs.indexOf(inc) < 0) incs.push(inc);
-      var dest = dr.bomba ? "bomba de dreno" : (dr.destino ? (dr.destino.tipo === "externo" ? "destino externo" : dr.destino.tipo + (dr.sifao ? ", com sifão" : "")) : "destino");
-      var pend = dr.destino && dr.destino.tipo === "externo";
-      linhasDr.push({ t: sy.rot + ": " + (fin(dr.dn) ? "DN " + dr.dn : "DN não verificado") + "; " + (inc || "inclinação mínima não verificada") + "; " + dest + (pend ? " - não verificado: ligar a pluvial/esgoto" : ""), cor: (pend || !inc || !fin(dr.dn)) ? K2.vermelho : undefined });
-    });
-    linhasDr.push("Dreno ligado a esgoto: sempre com sifão (decisão de projeto do cálculo, CONTRATO-CLIMA §7.12). Altura do fecho hídrico: a conferir (sem fonte no cálculo).");
-    bloco(D, A, x2 + 4, y1 + G.txtY, wt, linhasDr, hP);
-    /* 3) passagem de tubo em parede/laje */
-    painelBase(D, x1, y2, pw, ph, "3 - PASSAGEM DE TUBO EM PAREDE / LAJE", c);
-    var qx = x1 + 20, qy = y2 + 14;
-    D.ret(qx, qy, 14, 26, "CLI-TITULO"); D.linha(qx - 14, qy + 11, qx + 40, qy + 11, "CLI-LIQ-TUBO"); D.linha(qx - 14, qy + 14, qx + 40, qy + 14, "CLI-SUC-TUBO");
-    D.ret(qx - 1, qy + 8, 16, 9, "CLI-SIMBOLO"); D.texto(qx + 20, qy + 5, "LUVA", hP, {}); D.texto(qx + 20, qy + 24, "VEDAÇÃO / SELANTE", hP, {});
-    var linhasPas = [];
-    c.sis.forEach(function (sy) {
-      var rd = sy.esc.rede; if (!rd) return;
-      var iso = obj0(rd.isolamento);
-      linhasPas.push(sy.rot + ": " + diam("L", rd.liquido_mm) + "; " + diam("S", rd.succao_mm) + "; " + (iso.status === "ok" ? "isolamento " + br(iso.espessura_mm, 0) + " mm" : "isolamento não verificado"));
-    });
-    linhasPas.push({ t: "Diâmetro da luva e furo: não verificado: falta a dimensão (a conferir no manual do fabricante e com a estrutura). Furo em viga/laje só com autorização do RT.", cor: K2.vermelho });
-    bloco(D, A, x1 + 4, y2 + G.txtY, wt, linhasPas, hP);
-    /* 4) instalação da evaporadora */
-    painelBase(D, x2, y2, pw, ph, "4 - INSTALAÇÃO DA EVAPORADORA (AFASTAMENTOS)", c);
-    var ex = x2 + 16, ey = y2 + 14;
-    D.linha(ex - 8, ey, ex + 50, ey, "CLI-TITULO"); D.ret(ex, ey + 6, 36, 9, "CLI-EQUIP");
-    D.linha(ex + 18, ey, ex + 18, ey + 6, "CLI-COTA"); D.texto(ex + 21, ey + 4, "A (teto)", hP, {});
-    D.linha(ex, ey + 15, ex, ey + 22, "CLI-COTA"); D.texto(ex - 2, ey + 22, "B (parede)", hP, { al: "D" });
-    D.linha(ex + 36, ey + 15, ex + 36, ey + 22, "CLI-COTA"); D.texto(ex + 38, ey + 22, "C (lateral)", hP, {});
-    var linhasEv = [];
-    var vistos = {};
-    c.sis.forEach(function (sy) { arr(obj0(sy.esc.evaporadora).pendencias).forEach(function (p) { if (!vistos[p]) { vistos[p] = 1; linhasEv.push({ t: "não verificado: falta " + humano(p), cor: K2.vermelho }); } }); });
-    linhasEv.push({ t: "Cotas A, B e C: a conferir no manual de instalação do fabricante (afastamentos ao teto, à parede lateral e ao piso não extraídos do catálogo). Não executar sem conferir.", cor: K2.vermelho });
-    bloco(D, A, x2 + 4, y2 + G.txtY, wt, linhasEv, hP);
-    return { escala: "SEM ESCALA" };
-  }
-  /* clim:fisica-fim */
-
-  /* ------------------------------------------------------------ QUADRO DE CARGAS E EQUIPAMENTOS */
-  function folhaQuadro(c) {
-    var D = c.D, a = c.geo.area, A = c.AP, hP = c.hPeq, T = D.E.T, TB = K2.tb;
-    A.tituloVista(D, a.x + 4, a.y + 2, c.titulo, "TABELA - SEM ESCALA");   // clim:ok geometria de desenho (mm de papel)
-    var cab = ["AMBIENTE", "ÁREA (m²)", "CARGA ADOTADA (BTU/h)", "BASE DA CARGA", "TIPO", "EQUIPAMENTO", "CAPACIDADE (BTU/h)", "FOLGA (%)", "SITUAÇÃO"];
-    var W = a.w - 8, x = a.x + 4, y = a.y + K2.titulo + 4, ws = TB.cols.map(function (f) { return f * W; });   // clim:ok geometria de desenho (mm de papel)
-    var linhas = [], totCarga = 0, totCap = 0, completo = true;
-    arr(c.r.ambientes).forEach(function (it) {
-      if (!it.climatizar) return;
-      var cg = obj0(it.carga), req = cg.requerida_BTUh, sy = c.sis.filter(function (q) { return q.id === it.id; })[0], cap = sy ? capEq(sy) : null, parcial = cg.status !== "ok";
-      var folga = fin(req) && fin(cap) && req > 0 ? (cap - req) / req * 100 : null;   // clim:ok percentual (cap-req)/req
-      var base = cg.base === "componentes" ? "componentes" : (cg.base === "regra_fabricante" ? "regra de fabricante" : (cg.base === "maior_das_duas" ? "maior entre componentes e regra" : txt(cg.base)));
-      var sit = [], ruim = [], dv = sy && sy.cargaVer && sy.cargaVer.status !== "ok" ? sy.cargaVer : null;
-      if (parcial) sit.push("carga por componentes não verificada (parcial)");
-      if (dv) sit.push(txt(dv.motivo) || "verificação da carga térmica pendente");
-      if (!sy) sit.push("sem equipamento"); else if (cap == null) sit.push("equipamento não verificado");
-      if (folga != null && folga < 0) ruim.push("capacidade MENOR que a carga");
-      var vm = ruim.length ? "NÃO ATENDE: " + ruim.join("; ") + (sit.length ? "; não verificado: " + sit.join("; ") : "") : (sit.length ? "não verificado: " + sit.join("; ") : (sy && sy.confRT ? "confirmado pelo RT " + sy.confRT : "atende"));
-      linhas.push({ cel: [txt(it.nome), br(it.area_m2, 1), fin(req) ? br(req, 0) : "não verificado", base || "-", sy ? (NOME_TIPO[sy.tipo] || txt(sy.tipo).toUpperCase()) : "-",
-                         sy ? (sy.rot + (sy.eq ? "  " + txt(sy.eq.fabricante) + " " + txt(sy.eq.evaporadora) + " / " + txt(sy.eq.condensadora) : "")) : "-", cap != null ? br(cap, 0) : "não verificado", folga != null ? br(folga, 1) : "-",
-                         vm], pend: sit.length > 0 || ruim.length > 0 });
-      if (dv) completo = false;
-      if (ruim.length) completo = false;
-      if (fin(req)) totCarga += req; else completo = false;
-      if (cap != null) totCap += cap; else completo = false;
-      if (parcial) completo = false;
-    });
-    /* cabeçalho */
-    var xs = [x]; ws.forEach(function (w) { xs.push(xs[xs.length - 1] + w); });
-    var hh = cab.map(function (t, i) { return A.quebrar(t, hP, ws[i] - 2 * TB.padX).length; }), hCab = Math.max.apply(null, hh) * hP * TB.linhaH + 2 * TB.padY;
-    cab.forEach(function (t, i) { D.ret(xs[i], y, ws[i], hCab, "CLI-TABELA"); A.quebrar(t, hP, ws[i] - 2 * TB.padX).forEach(function (s, q) { D.texto(xs[i] + TB.padX, y + TB.padY + hP * HI().K.base + q * hP * TB.linhaH, s, hP, { peso: 0.16 }); }); });   // clim:ok geometria de desenho (mm de papel)
-    y += hCab;
-    function linhaTab(cels, pend, forte) {
-      var qs = cels.map(function (t, i) { return A.quebrar(t, hP, ws[i] - 2 * TB.padX); }), hl = Math.max.apply(null, qs.map(function (q) { return q.length; }).concat([1])) * hP * TB.linhaH + 2 * TB.padY;
-      cels.forEach(function (t, i) {
-        D.ret(xs[i], y, ws[i], hl, "CLI-TABELA");
-        qs[i].forEach(function (s, q) { D.texto(xs[i] + TB.padX, y + TB.padY + hP * HI().K.base + q * hP * TB.linhaH, s, hP, { cor: (pend && (i === cels.length - 1 || /não verificado/.test(t))) ? K2.vermelho : undefined, peso: forte ? 0.16 : undefined }); });   // clim:ok geometria de desenho (mm de papel)
-      });
-      y += hl;
-    }
-    if (!linhas.length) linhaTab(["Nenhum ambiente climatizado no resultado.", "-", "-", "-", "-", "-", "-", "-", "-"], true);
-    linhas.forEach(function (l) { linhaTab(l.cel, l.pend); });
-    linhaTab(["TOTAL", "-", completo ? br(totCarga, 0) : "não verificado (parcial)", "-", "-", "-", completo ? br(totCap, 0) : "não verificado (parcial)", "-", completo ? "-" : "não verificado: há ambiente sem carga ou sem equipamento"], !completo, true);
-    y += 4;   // clim:ok respiro entre a tabela e a nota
-    var nota = ["Folga = (capacidade do equipamento - carga adotada) / carga adotada. A carga adotada é a do dimensionamento (base indicada); capacidade e modelo são os do catálogo escolhido.",
-                "Onde a carga por componentes está parcial (falta coeficiente de norma), a capacidade foi dimensionada pela regra de fabricante e a situação sai NÃO VERIFICADO: não executar como definitivo."];
-    bloco(D, A, x, y, W, nota, hP);
-    return { escala: "SEM ESCALA" };
-  }
-
-  /* ------------------------------------------------------------ COLUNA: legenda + notas + normas + pendências */
-  function legendaItens(S, temDuto) {
-    var l = [["linhaLIQ", "Linha de líquido (L) - Ø em polegada"], ["linhaSUC", "Linha de sucção (S) - isolada"], ["linhaDRE", "Dreno de condensado - i ≥ inclinação mínima do cálculo"],
-             ["evap", "Evaporadora (EV-n) - seta = sentido do jato"], ["cond", "Condensadora (CD-n)"], ["pf", "Ponto de força (PF)"]];
-    if (temDuto) l.push(["duto", "Duto de insuflamento - dimensão e vazão"], ["terminal", "Grelha / difusor"]);
-    l.push(["pend", "Vermelho = não verificado (falta dado do cálculo)"]);
-    return l;
-  }
-  /* clim:fisica-inicio */
-  function simboloLeg(D, tipo, x, y) {
-    if (tipo === "linhaLIQ") D.linha(x - 2.5, y, x + 2.5, y, "CLI-LIQ-TUBO");
-    else if (tipo === "linhaSUC") D.linha(x - 2.5, y, x + 2.5, y, "CLI-SUC-TUBO");
-    else if (tipo === "linhaDRE") D.linha(x - 2.5, y, x + 2.5, y, "CLI-DRE-TUBO");
-    else if (tipo === "evap") { D.ret(x - 2.5, y - 1, 5, 2, "CLI-EQUIP"); D.cheio([[x, y + 2.6], [x - 0.7, y + 1.2], [x + 0.7, y + 1.2]], "#000"); }
-    else if (tipo === "cond") { D.ret(x - 1.8, y - 1.8, 3.6, 3.6, "CLI-EQUIP"); D.circ(x, y, 1.2, "CLI-SIMBOLO"); }
-    else if (tipo === "pf") { D.circ(x, y, K2.rPf, "CLI-SIMBOLO"); D.ponto(x, y, K2.rPf / 2, "#000"); }
-    else if (tipo === "duto") { D.linha(x - 2.5, y - 0.7, x + 2.5, y - 0.7, "CLI-INS-DUTO"); D.linha(x - 2.5, y + 0.7, x + 2.5, y + 0.7, "CLI-INS-DUTO"); }
-    else if (tipo === "terminal") { D.ret(x - 1.2, y - 1.2, 2.4, 2.4, "CLI-SIMBOLO"); D.linha(x - 1.2, y - 1.2, x + 1.2, y + 1.2, "CLI-SIMBOLO"); D.linha(x - 1.2, y + 1.2, x + 1.2, y - 1.2, "CLI-SIMBOLO"); }
-    else if (tipo === "pend") D.linha(x - 2.5, y, x + 2.5, y, "CLI-PEND");
-  }
-  /* clim:fisica-fim */
-  function notasDe(c) {
-    var r = c.r, out = [];
-    out.push({ titulo: "NOTAS GERAIS", numerar: true, itens: [
-      "Capacidades em BTU/h; diâmetros dos tubos frigorígenos em polegadas (mm entre parênteses); comprimentos em m; alturas em m do piso acabado.",
-      "L = linha de líquido; S = linha de sucção. Diâmetros, comprimentos e desníveis são os do dimensionamento e do manual do fabricante escolhido: conferir antes de executar.",
-      "Dreno com inclinação mínima indicada (i ≥); nunca executar com inclinação menor. Dreno ligado a esgoto sempre com sifão.",
-      "Afastamentos mínimos da evaporadora e da condensadora: conferir no manual do fabricante onde estiver \"a conferir\".",
-      "Conferir compatibilização com arquitetura, estrutura e elétrica antes de furar ou cortar elemento estrutural; furos em viga/laje só com autorização do RT.",
-      "Texto em vermelho = não verificado: o cálculo não fechou o dado. Não executar o que está em vermelho antes de resolver a pendência."
-    ] });
-    var vistos = {}, normas = [];
-    arr(r && r.normas).forEach(function (q) {
-      var t = corta(q.titulo || q.norma || q.chave, K2.maxNorma) + (q.tipo ? " - fonte " + (q.tipo === "secundaria" ? "SECUNDÁRIA" : q.tipo) : "");
-      if (!vistos[t]) { vistos[t] = 1; normas.push(t); }
-    });
-    out.push({ titulo: "NORMAS E FONTES DO CÁLCULO", itens: normas.length ? normas : [{ t: "Nenhuma tabela de norma carregada no cálculo.", cor: K2.vermelho }] });
-    var pend = [];
-    if (r && r.fixture) pend.push({ t: "TABELAS DE TESTE - NÃO É NORMA. PRANCHA NÃO PODE SER EMITIDA.", cor: K2.vermelho });
-    var porChave = {};
-    arr(r && r.pendencias).forEach(function (p) { var k = txt(p.chave); if (porChave[k]) return; porChave[k] = 1; pend.push({ t: "não verificado: falta " + humano(k), cor: K2.vermelho }); });
-    c.locais.forEach(function (t) { pend.push({ t: t, cor: K2.vermelho }); });
-    arr(r && r.verificacoes).forEach(function (v) { if (v && v.status === "pendente" && v.motivo) pend.push({ t: "não verificado: " + txt(v.nome) + " - " + humano(v.motivo), cor: K2.vermelho }); });
-    arr(r && r.avisos).filter(function (q) { return q.gravidade === "erro"; }).forEach(function (q) { pend.push({ t: "Erro de cálculo: " + corta(humano(q.texto), K2.maxNorma), cor: K2.vermelho }); });
-    var total = pend.length;
-    if (total > K2.maxPend) { pend = pend.slice(0, K2.maxPend); pend.push({ t: "+" + (total - K2.maxPend) + " pendência(s) não listadas - ver o memorial, seção de pendências.", cor: K2.vermelho }); }
-    if (pend.length) out.push({ titulo: "PENDÊNCIAS", itens: pend, cor: K2.vermelho });
-    return out;
-  }
-  function colunaLegenda(D, g, blocos, leg) {
-    var col = g.coluna, car = g.carimbo, T = D.E.T, x0 = col.x + 4, wmax = col.w - 7, yMin = col.y + 4, yMax = car.y - 3, A0 = AP(), KB = HI().K.base;   // clim:ok geometria de desenho (mm de papel)
-    D.linha(col.x, col.y, col.x, car.y, "CLI-MOLDURA");
-    var hLegTit = T.quadro * K2.tituloQuadro;
-    function medir(h) {
-      var tot = hLegTit * K2.tituloEntre + 1.5;   // clim:ok geometria de desenho (mm de papel)
-      leg.forEach(function (it) { tot += Math.max(K2.legLinha, A0.quebrar(it[1], h, wmax - K2.legTexto).length * h * K2.notaLinha + K2.notaEntre); });
-      tot += K2.blocoEntre;
-      blocos.forEach(function (b) {
-        tot += hLegTit * K2.tituloEntre + 1.5;   // clim:ok geometria de desenho (mm de papel)
-        b.itens.forEach(function (it, i) { var t = it && typeof it === "object" ? it.t : it, pre = b.numerar ? (i + 1) + "- " : "- "; tot += A0.quebrar(t, h, wmax - larg(pre, h)).length * h * K2.notaLinha + K2.notaEntre; });
-        tot += K2.blocoEntre;
-      });
-      return tot;
-    }
-    var hs = [T.nota, T.nota * 0.92, T.nota * 0.84, T.minimo], h = T.minimo, coube = false;   // clim:ok passos de redução da letra
-    for (var i = 0; i < hs.length; i++) { if (hs[i] >= T.minimo - 1e-9 && medir(hs[i]) <= yMax - yMin) { h = hs[i]; coube = true; break; } }   // clim:ok geometria de desenho (mm de papel)
-    var y = yMin;
-    D.texto(x0, y + hLegTit * KB, "LEGENDA", hLegTit, { peso: 0.26 }); y += hLegTit * K2.tituloEntre + 1.5;   // clim:ok geometria de desenho (mm de papel)
-    leg.forEach(function (it) {
-      var ls = A0.quebrar(it[1], h, wmax - K2.legTexto), alt = Math.max(K2.legLinha, ls.length * h * K2.notaLinha + K2.notaEntre);
-      simboloLeg(D, it[0], x0 + K2.legSimbolo, y + alt / 2);
-      ls.forEach(function (s, q) { D.texto(x0 + K2.legTexto, y + h * KB + q * h * K2.notaLinha + (alt - ls.length * h * K2.notaLinha) / 2, s, h, { cor: it[0] === "pend" ? K2.vermelho : undefined }); });
-      y += alt;
-    });
-    y += K2.blocoEntre;
-    blocos.forEach(function (b) {
-      D.texto(x0, y + hLegTit * KB, b.titulo, hLegTit, { peso: 0.26, cor: b.cor });   // clim:ok geometria de desenho (mm de papel)
-      y += hLegTit * K2.tituloEntre + 1.5;   // clim:ok geometria de desenho (mm de papel)
-      b.itens.forEach(function (it, i) {
-        var o = it && typeof it === "object" ? it : { t: txt(it) }, pre = b.numerar ? (i + 1) + "- " : "- ", rec = larg(pre, h);
-        D.texto(x0, y + h * KB, pre, h, { cor: o.cor || b.cor });
-        A0.quebrar(o.t, h, wmax - rec).forEach(function (s) { if (y + h < yMax + 0.5) D.texto(x0 + rec, y + h * KB, s, h, { cor: o.cor || b.cor }); y += h * K2.notaLinha; });   // clim:ok geometria de desenho (mm de papel)
-        y += K2.notaEntre;
-      });
-      y += K2.blocoEntre;
-    });
-    return coube;
-  }
-
-  /* ------------------------------------------------------------ GERAR */
-  function gerar(resultado, modelo, opcoes) {
-    opcoes = opcoes || {};
-    var avisos = [], P = PR(), A = AP(), H = HI(), CDm = CD();
-    if (!P || !P.carimboRA || !A || !H) return { ok: false, folhas: [], avisos: ["Motores de prancha (prancha.js, acopranchas.js, hidisometrico.js) não carregados."] };
-    if (!resultado || !Array.isArray(resultado.ambientes)) return { ok: false, folhas: [], avisos: ["Resultado do cálculo de climatização vazio: não há pranchas para gerar."] };
-    var ambs = arr(opcoes.ambientes);
-    if (!ambs.length && modelo && modelo.estado && CDm) ambs = arr(CDm.lerModelo(modelo.estado, modelo.avaliarFam, { anguloNorte: num(opcoes.anguloNorte, 0) }));
-    if (!ambs.length) return { ok: false, folhas: [], avisos: ["Sem modelo nem ambientes: não há geometria para a planta de climatização."] };
-    var S = montarSistemas(resultado, ambs);
-    if (!S.sis.length) return { ok: false, folhas: [], avisos: ["Nenhuma evaporadora no resultado do cálculo: nada a desenhar."] };
-    var E = estilo(), formato = P.FORMATOS && P.FORMATOS[opcoes.formato] ? opcoes.formato : "A1", geo = P.geometria(formato, "paisagem", "RA");
-    var codigo = txt(opcoes.codigo).trim() || "EST-CLI", rev = (txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = txt(opcoes.data).trim() || hoje();
-    var pavs = pavimentosDe(ambs, opcoes), temDuto = S.sis.some(function (q) { return q.esc.duto; });
-    var locais = pendLocais(S), hPeq = H.K.hPeq, defs = [];
-    pavs.forEach(function (pv) {
-      var sis = S.sis.filter(function (q) { return q.amb && txt(q.amb.pavimento || "PISO") === pv.id; });
-      if (sis.length) defs.push({ id: "planta-" + defs.length, titulo: "PLANTA DE CLIMATIZAÇÃO - " + pv.nome.toUpperCase(), tipo: "planta", pv: pv, sis: sis });
-    });
-    var semPav = S.sis.filter(function (q) { return !q.amb; });
-    if (semPav.length) avisos.push("Evaporadora(s) sem ambiente na geometria (" + semPav.map(function (q) { return q.rot; }).join(", ") + "): fora da planta; ver esquema e quadro.");
-    /* esquema frigorígeno: paginado por altura */
-    var area = geo.area, wTexto = area.w - 12 - K2.es.condW - K2.es.evW - 2 * K2.es.colTexto, hMax = area.h - K2.titulo - 10, paginas = [], atual = [], usado = 0;   // clim:ok margens do esquema
-    S.conds.forEach(function (cd) {
-      var hb = bandaAltura(A, { hPeq: hPeq }, cd, wTexto);
-      if (atual.length && usado + hb > hMax) { paginas.push(atual); atual = []; usado = 0; }
-      atual.push(cd); usado += hb;
-    });
-    if (atual.length) paginas.push(atual);
-    paginas.forEach(function (g, i) { defs.push({ id: "esquema-" + (i + 1), titulo: "ESQUEMA FRIGORÍGENO" + (paginas.length > 1 ? " (" + (i + 1) + "/" + paginas.length + ")" : ""), tipo: "esquema", grupo: g, sis: S.sis }); });
-    if (temDuto) pavs.forEach(function (pv) {
-      var sis = S.sis.filter(function (q) { return q.esc.duto && q.amb && txt(q.amb.pavimento || "PISO") === pv.id; });
-      if (sis.length) defs.push({ id: "dutos-" + defs.length, titulo: "DUTOS DE AR - INSUFLAMENTO - " + pv.nome.toUpperCase(), tipo: "dutos", pv: pv, sis: sis });
-    });
-    else avisos.push("Sem dutos no resultado do cálculo: folha de dutos não emitida.");
-    defs.push({ id: "detalhes", titulo: "DETALHES TÍPICOS", tipo: "detalhes", sis: S.sis });
-    defs.push({ id: "quadro", titulo: "QUADRO DE CARGAS E EQUIPAMENTOS POR AMBIENTE", tipo: "quadro", sis: S.sis });
-    var feitas = [];
-    defs.forEach(function (df, i) {
-      var D = new A.Desenho(E, []), c = { D: D, geo: geo, r: resultado, conds: S.conds, S: S, sis: df.sis, pv: df.pv, grupo: df.grupo, avisos: avisos, n: i + 1, AP: A, titulo: df.titulo, hPeq: hPeq }, res = {};
-      try {
-        if (df.tipo === "planta") res = folhaPlanta(c);
-        else if (df.tipo === "dutos") res = folhaDutos(c);
-        else if (df.tipo === "esquema") res = folhaEsquema(c);
-        else if (df.tipo === "detalhes") res = folhaDetalhes(c);
-        else res = folhaQuadro(c);
-      } catch (e) { avisos.push("Folha " + dois(i + 1) + " (" + df.titulo + "): " + (e && e.message ? e.message : String(e))); D.texto(geo.area.x + K2.erroX, geo.area.y + K2.erroY, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: K2.vermelho }); }
-      feitas.push({ def: df, D: D, escala: (res && res.escala) || "INDICADA", rotulo: dois(i + 1) });
-    });
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
-    var pr = P.normalizar({ id: "climpranchas", nome: "Projeto de climatização", formato: formato, orientacao: "paisagem", origem: "clim",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : txt(emp), responsavel: txt(opcoes.responsavel), registro: txt(opcoes.registro), titulo: txt(opcoes.tituloProfissional),
-                 obra: txt(opcoes.obra), proprietario: txt(opcoes.proprietario), contratante: txt(opcoes.contratante), local: txt(opcoes.local),
-                 codigo: codigo, data: data, revisoes: [[revNum, txt(opcoes.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", data]] },
-      folhas: feitas.map(function (f, i) { return { id: f.def.id, n: i + 1, conteudo: f.def.titulo, escala: f.escala, numero: codigo + " " + rev }; }) });
-    var blocos = notasDe({ r: resultado, locais: locais }), nPrinc = feitas.length, verif = { folhas: [], sobreposicoes: 0 };
-    var leg = legendaItens(S, temDuto);
-    var folhas = feitas.map(function (f, i) {
-      var D = f.D, fl = pr.folhas[i], W = geo.papel.w, Hp = geo.papel.h, M = geo.moldura, Fd = new A.Desenho(E, null);
-      Fd.ret(M.x, M.y, M.w, M.h, "CLI-MOLDURA");
-      if (!colunaLegenda(Fd, geo, blocos, leg) && i === 0) avisos.push("Legenda e notas não cabem na coluna com a letra mínima do padrão: conferir.");
-      A.carimbo(Fd, pr, fl, geo, empObj, opcoes.logo || null, f.rotulo + "/" + dois(nPrinc));
-      var numero = codigo + "-" + f.rotulo;
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(Hp) + 'mm" viewBox="0 0 ' + n(W) + " " + n(Hp) + '" font-family="' + FONTE + '" data-folha="' + esc(f.def.id) + '" data-numero="' + esc(numero) + '">' +
-        "<title>" + esc(numero + " - " + f.def.titulo + " - " + rev) + "</title>" +
-        '<rect x="0" y="0" width="' + n(W) + '" height="' + n(Hp) + '" fill="#fff"/>' + '<g data-corpo="1">' + D.svg() + "</g>" + Fd.svg() + "</svg>";
-      var cx = D.caixas || [], pares = A.sobreposicoes(cx);
-      verif.folhas.push({ numero: numero, textos: cx.length, sobreposicoes: pares.length, pares: pares.slice(0, K2.parEx) });
-      verif.sobreposicoes += pares.length;
-      if (pares.length) avisos.push("Folha " + numero + ": " + pares.length + " par(es) de textos sobrepostos (ex.: " + pares.slice(0, K2.parAviso).map(function (q) { return q[0] + " x " + q[1]; }).join("; ") + ").");
-      return { id: f.def.id, rotulo: f.rotulo, numero: numero, titulo: f.def.titulo, formato: formato, escala: f.escala, svg: svg, caixasTexto: cx };
-    });
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-    return { ok: true, folhas: folhas, avisos: avisos, verificacao: verif, fixture: !!resultado.fixture, sistemas: S.sis.map(function (q) { return { rot: q.rot, ambiente: q.id }; }) };
-  }
-
-  /* ------------------------------------------------------------ EXPORTAR (SVG → SvgPdf, como as outras pranchas) */
-  function exportar(r, formato) {
-    if (!r || !r.ok) return null;
-    if (formato === "svg") return r.folhas.map(function (f) { return { nome: f.numero + " " + f.titulo + ".svg", svg: f.svg }; });
-    if (formato === "pdf") { var Sp = PDF(); return Sp ? Sp.pdf(r.folhas.map(function (f) { return f.svg; }), { titulo: "Projeto de climatização" }) : null; }
-    return null;
-  }
-
-  var ClimPranchas = { VERSAO: 1, K2: K2, gerar: gerar, exportar: exportar, estilo: estilo, pol: pol, humano: humano };
-  global.ClimPranchas = ClimPranchas;
-  if (typeof module !== "undefined" && module.exports) module.exports = ClimPranchas;
+/*RA:d5888d334b30628c9cf04ff5e5868a03:93b514980953ee66ed05796a83a9babf*/
+(function (a) {
+"use strict";
+var b = {
+escalas: [25, 50, 75, 100, 125, 150, 200, 250, 300],
+titulo: 16, folgaFolha: 6, margem: 8, tolPiso_m: 0.05,
+evap: [7, 2.6], cond: [6, 6], rFan: 2.2, rPf: 1.3, term: 3, seta: 1.6,
+offLiq: 0, offSuc: 1.1, offDre: -1.2, dutoMin: 1.6,
+pena: { LIQ: 0.25, SUC: 0.35, DRE: 0.25, INS: 0.35, RET: 0.35, EQUIP: 0.35, simbolo: 0.25, cota: 0.13, fina: 0.18, tabela: 0.25, titulo: 0.35, moldura: 0.5, contexto: 0.13, eixo: 0.13 },
+cor: { LIQ: "#D9731E", SUC: "#7B3FA0", DRE: "#1E6FD9", INS: "#1B7F3B", RET: "#9A7B00" },
+tracoDRE: "6 2", tracoRET: "8 2 2 2", tracoEixo: "9.6 1.6 0.4 1.6", vermelho: "#c00000",
+legLinha: 5.2, legSimbolo: 5, legTexto: 12, notaLinha: 1.42, notaEntre: 0.7, blocoEntre: 3.5, tituloQuadro: 0.62, tituloEntre: 1.31,
+maxPend: 14, maxNorma: 150, erroX: 10, erroY: 20, parEx: 5, parAviso: 3,
+es: { evW: 62, evH: 17, condW: 62, condMin: 34, linhaEntre: 6, bandaTit: 9, bandaEntre: 8, txtEntre: 1.45, folgaLinha: 3.5, colTexto: 8, txtOff: 2.6 },
+det: { gap: 8, txtY: 70, parede: 3, mao: 14, caixa: [26, 20] },
+tb: { padX: 1.6, padY: 1.2, linhaH: 1.4, cols: [0.15, 0.06, 0.1, 0.1, 0.08, 0.2, 0.09, 0.07, 0.15] }
+};
+var c = { mm: 25.4, den: 16, tol_mm: 0.15 };
+function d(ha, ia) {
+if (a[ha]) return a[ha];
+if (typeof require === "function") { try { return require(ia); } catch (ja) { } }
+return null;
+}
+function e() { return d("Prancha", "./prancha.js"); }
+function f() { return d("AcoPranchas", "./acopranchas.js"); }
+function g() { return d("HidIsometrico", "./hidisometrico.js"); }
+function h() { return d("ClimDimensionar", "./climdimensionar.js"); }
+function i() { return d("SvgPdf", "./svgpdf.js"); }
+function j(ha) { return Array.isArray(ha) ? ha : []; }
+function k(ha) { return ha && typeof ha === "object" && !Array.isArray(ha) ? ha : {}; }
+function l(ha) { return ha == null ? "" : String(ha); }
+function m(ha) { return typeof ha === "number" && isFinite(ha); }
+function n(ha, ia) { var ja = Number(ha); return ha != null && ha !== "" && isFinite(ja) ? ja : ia; }
+var o = {
+"cl.exaustao.vazao": "taxa de exaustão por uso (fonte)",
+"cl.simultaneidade": "fator de simultaneidade da central (fonte)",
+"cl.nbr16655_3.shgf_outras_latitudes": "fator solar do vidro para a latitude da obra (NBR 16655-3)",
+"cl.equipamentos.densidade": "carga de equipamentos por área (fonte)",
+"cl.ocupacao.densidade": "densidade de ocupação (fonte)",
+"cl.duto.perda_unitaria": "perda de carga unitária do duto (fonte)",
+"catalogo.clim.afastamentos_condensadora": "afastamentos da condensadora no catálogo",
+"catalogo.clim.disjuntor": "disjuntor recomendado no catálogo",
+"catalogo.clim.peso_condensadora": "peso da condensadora no catálogo",
+"ambiente.pessoas": "número de pessoas do ambiente",
+"ambiente.equipamentos": "equipamentos do ambiente",
+"ambiente.equipamentos_w": "potência dos equipamentos do ambiente",
+"ambiente.iluminacao_w": "potência de iluminação do ambiente",
+"ambiente.paredes.azimute": "orientação da parede do ambiente",
+"ambiente.vidros.azimute": "orientação do vidro do ambiente"
+};
+var p = { dormitorio: "dormitório", escritorio: "escritório", comercio: "comércio", refeicao: "refeição" };
+function q(ha) {
+return l(ha).replace(/\b(cl|catalogo|ambiente)\.[A-Za-z0-9_.]*[A-Za-z0-9_](\[[^\]]*\](\.[A-Za-z_]+)?)?/g, function (ia) {
+var ja = (ia.match(/\[([^\]]*)\]/) || [])[1], ka = ia.replace(/\[[^\]]*\]/, ""), la = ka.toLowerCase();
+var ma = o[la] || ka.split(".").pop().replace(/_/g, " ");
+if (ja && !/^ambiente\./.test(la)) { var na = /^uso=(.*)$/.exec(ja); ma += na ? " - uso " + (p[na[1]] || na[1].replace(/_/g, " ")) : " (" + ja + ")"; }
+return ma;
+});
+}
+function r(ha) { return m(ha) ? String(Math.round(ha * 1000) / 1000) : "NaN"; }
+function s(ha) { return l(ha).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function t(ha) { return ("0" + ha).slice(-2); }
+function u(ha, ia) {
+if (!m(ha)) return "-";
+var ja = Math.pow(10, ia == null ? 0 : ia), ka = (Math.round(ha * ja) / ja).toFixed(ia == null ? 0 : ia);
+return ka.replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+function v() { var ha = new Date(); return t(ha.getDate()) + "/" + t(ha.getMonth() + 1) + "/" + ha.getFullYear(); }
+function w(ha, ia) { var ja = f(); return ja && ja.largTexto ? ja.largTexto(ha, ia) : l(ha).length * ia * g().K.larg; }
+function x(ha, ia) { ha = l(ha); return ha.length > ia ? ha.slice(0, ia - 1) + "…" : ha; }
+var y = { janela: "JANELA", hiwall: "HI-WALL", pisoteto: "PISO-TETO", cassete: "CASSETE", duto: "DUTO" };
+var z = { fachada: "FACHADA (SUPORTE)", piso_externo: "PISO EXTERNO", cobertura: "COBERTURA", area_tecnica: "ÁREA TÉCNICA" };
+var A = "RomanS, ISOCPEUR, Arial, Helvetica, sans-serif";
+function B(ha) {
+if (!m(ha)) return null;
+var ia = Math.round(ha / c.mm * c.den);
+if (ia <= 0 || Math.abs(ia * c.mm / c.den - ha) > c.tol_mm) return null;
+var ja = Math.floor(ia / c.den), ka = ia % c.den, la = c.den;
+while (ka && ka % 2 === 0) { ka = ka / 2; la = la / 2; }
+return (ja ? ja + (ka ? " " : "") : "") + (ka ? ka + "/" + la : "") + '"';
+}
+function C(ha, ia) {
+if (!m(ia)) return ha + " não verificado: falta o diâmetro";
+var ja = B(ia);
+return ha + " Ø " + (ja ? ja + " (" + u(ia, 2) + " mm)" : u(ia, 2) + " mm");
+}
+function D() {
+var ha = f(), ia = ha.estilo(), ja = b.pena;
+function ka(la, ma, na, oa) { ia.camadas[la] = { mm: ma, dash: oa || null, cor: na || "#000" }; }
+ka("CLI-LIQ-TUBO", ja.LIQ, b.cor.LIQ); ka("CLI-SUC-TUBO", ja.SUC, b.cor.SUC); ka("CLI-DRE-TUBO", ja.DRE, b.cor.DRE, b.tracoDRE);
+ka("CLI-INS-DUTO", ja.INS, b.cor.INS); ka("CLI-RET-DUTO", ja.RET, b.cor.RET, b.tracoRET);
+ka("CLI-EQUIP", ja.EQUIP); ka("CLI-SIMBOLO", ja.simbolo); ka("CLI-COTA", ja.cota); ka("CLI-TEXTO", ja.fina); ka("CLI-EIXO", ja.eixo, "#000", b.tracoEixo);
+ka("CLI-CONTEXTO", ja.contexto, "#7f7f7f"); ka("CLI-TABELA", ja.tabela); ka("CLI-TITULO", ja.titulo); ka("CLI-MOLDURA", ja.moldura);
+ka("CLI-PEND", ja.simbolo, b.vermelho, "3 1.5");
+ia.camadas["MET-TABELA"] = ia.camadas["CLI-TABELA"]; ia.camadas["MET-TITULO"] = ia.camadas["CLI-TITULO"]; ia.camadas["MET-FINA"] = ia.camadas["CLI-COTA"];
+return ia;
+}
+function E(ha, ia) {
+var ja = {}; ia.forEach(function (na) { ja[na.id] = na; });
+var ka = [], la = [], ma = {};
+j(ha.ambientes).forEach(function (na) {
+var oa = na && na.escolha; if (!oa || !oa.evaporadora || !m(oa.evaporadora.x)) return;
+var pa = { id: na.id, nome: l(na.nome), item: na, esc: oa, amb: ja[na.id] || null, n: ka.length + 1, tipo: oa.tipo, eq: oa.equipamento };
+pa.rot = "EV-" + pa.n;
+var qa = j(ha.verificacoes).filter(function (va) { return va && va.alvo === na.id && /^carga térmica por componentes/.test(l(va.nome)); });
+var ra = qa.filter(function (va) { return va.status !== "ok"; })[0] || qa.filter(function (va) { return va.motivo; })[0] || qa[0];
+pa.cargaVer = ra || null;
+pa.cargaPend = !!(ra && ra.status !== "ok") || (k(na.carga).status != null && na.carga.status !== "ok");
+pa.cargaMotivo = ra && ra.motivo ? l(ra.motivo) : "";
+var sa = /confirmada pelo RT (.+)$/.exec(pa.cargaMotivo); pa.confRT = sa && ra && ra.status === "ok" ? sa[1] : "";
+var ta = oa.condensadora, ua = ta && ta.id ? ta.id : "sem-cond-" + pa.id;
+if (!(ua in ma)) { ma[ua] = la.length; la.push({ id: ua, pos: ta || null, rot: "CD-" + (la.length + 1), sis: [] }); }
+pa.cond = la[ma[ua]]; pa.cond.sis.push(pa);
+ka.push(pa);
+});
+return { sis: ka, conds: la };
+}
+function F(ha) { return ha.eq && m(ha.eq.capacidade_BTUh) ? ha.eq.capacidade_BTUh : null; }
+function G(ha) {
+var ia = F(ha), ja = y[ha.tipo] || l(ha.tipo).toUpperCase();
+return ha.rot + " " + ja + (ia != null ? "  " + u(ia, 0) + " BTU/h" + (ha.cargaPend ? "  (carga não verificada)" : "") : "  não verificado: falta equipamento do catálogo");
+}
+function H(ha) { return F(ha) == null || ha.cargaPend; }
+function I(ha) {
+var ia = {}, ja = [];
+function ka(la, ma) { la = l(la); if (!la) return; if (!ia[la]) { ia[la] = []; ja.push(la); } if (ia[la].indexOf(ma) < 0) ia[la].push(ma); }
+ha.sis.forEach(function (la) {
+var ma = la.esc;
+if (F(la) == null) ka("equipamento do catálogo para a carga do ambiente", la.rot);
+j(k(ma.evaporadora).pendencias).forEach(function (na) { ka(na, la.rot); });
+if (ma.equipamento && !ma.rede) ka("rede frigorígena", la.rot);
+j(k(ma.rede).pendencias).forEach(function (na) { ka(na, la.rot); });
+if (k(ma.rede).extras && k(ma.rede.extras).cargaAdicional_pendente) ka(ma.rede.extras.cargaAdicional_pendente, la.rot);
+j(k(ma.dreno).pendencias).forEach(function (na) { ka(na, la.rot); });
+if (ma.suporte && ma.suporte.status === "pendente") ka("carga de cálculo do suporte da condensadora (peso da condensadora no catálogo)", la.rot);
+if (ma.eletrica && ma.eletrica.disjuntor_A == null && ma.equipamento) ka("disjuntor recomendado do catálogo", la.rot);
+if (ma.duto) j(ma.duto.pendencias).forEach(function (na) { ka(na, la.rot); });
+if (ma.duto && ma.duto.terminais && ma.duto.terminais.status === "pendente") ka("seleção de grelha/difusor (catálogo)", la.rot);
+});
+return ja.map(function (la) { return "não verificado: falta " + q(la) + (ia[la].length ? " (" + ia[la].join(", ") + ")" : ""); });
+}
+function J(ha, ia, ja, ka) {
+j(ia.polis).forEach(function (la) { ha.poli(la.pts.map(function (ma) { return [ma[0] + ja, ma[1] + ka]; }), la.camada, la.fechado !== false); });
+j(ia.linhas).forEach(function (la) { ha.linha(la.x1 + ja, la.y1 + ka, la.x2 + ja, la.y2 + ka, la.camada, ' data-trecho="' + s(la.trecho) + '"'); });
+j(ia.simbolos).forEach(function (la) {
+var ma = la.x + ja, na = la.y + ka;
+if (la.tipo === "evap") { ha.poli(la.pts.map(function (oa) { return [oa[0] + ja, oa[1] + ka]; }), "CLI-EQUIP", true); ha.cheio(la.seta.map(function (oa) { return [oa[0] + ja, oa[1] + ka]; }), "#000"); }
+else if (la.tipo === "cond") {
+ha.poli(la.pts.map(function (oa) { return [oa[0] + ja, oa[1] + ka]; }), "CLI-EQUIP", true); ha.circ(ma, na, b.rFan, "CLI-SIMBOLO");
+ha.linha(ma - b.rFan, na, ma + b.rFan, na, "CLI-SIMBOLO"); ha.linha(ma, na - b.rFan, ma, na + b.rFan, "CLI-SIMBOLO");
+}
+else if (la.tipo === "pf") { ha.circ(ma, na, b.rPf, "CLI-SIMBOLO"); ha.ponto(ma, na, b.rPf / 2, "#000"); }
+else if (la.tipo === "terminal") { ha.ret(ma - b.term / 2, na - b.term / 2, b.term, b.term, "CLI-SIMBOLO"); ha.linha(ma - b.term / 2, na - b.term / 2, ma + b.term / 2, na + b.term / 2, "CLI-SIMBOLO"); ha.linha(ma - b.term / 2, na + b.term / 2, ma + b.term / 2, na - b.term / 2, "CLI-SIMBOLO"); }
+});
+j(ia.textos).forEach(function (la) { ha.texto(la.x + ja, la.y + ka, la.s, la.h, { al: la.al || "C", cor: la.tipo === "pend" ? b.vermelho : undefined, attr: ' data-rotulo="' + s(la.tipo) + '"' }); });
+}
+function K(ha, ia) { return Math.sqrt(ha * ha + ia * ia); }
+function L(ha, ia, ja, ka, la, ma) {
+var na = -ka, oa = ja, pa = la / 2, qa = ma / 2;
+return [[ha - ja * pa - na * qa, ia - ka * pa - oa * qa], [ha + ja * pa - na * qa, ia + ka * pa - oa * qa], [ha + ja * pa + na * qa, ia + ka * pa + oa * qa], [ha - ja * pa + na * qa, ia - ka * pa + oa * qa]];
+}
+function M(ha) { var ia = ha.map(function (ka) { return ka[0]; }), ja = ha.map(function (ka) { return ka[1]; }); return [Math.min.apply(null, ia), Math.min.apply(null, ja), Math.max.apply(null, ia), Math.max.apply(null, ja)]; }
+function N(ha, ia, ja) {
+var ka = ia[0] - ha[0], la = ia[1] - ha[1], ma = K(ka, la);
+if (ma < 1e-9) return [ha, ia];
+var na = la / ma * ja, oa = -ka / ma * ja;
+return [[ha[0] + na, ha[1] + oa], [ia[0] + na, ia[1] + oa]];
+}
+function O(ha, ia) {
+var ja = [], ka = {};
+ha.forEach(function (la) {
+var ma = l(la.pavimento) || "PISO";
+if (!ka[ma]) { ka[ma] = { id: ma, nome: ma, cota: n(la.cota_m, 0), ambs: [] }; ja.push(ka[ma]); }
+ka[ma].ambs.push(la);
+});
+j(ia.pavimentos).forEach(function (la) {
+ja.forEach(function (ma) {
+if (l(la.id) === ma.id || (la.id == null && Math.abs(n(la.cota, NaN) - ma.cota) < b.tolPiso_m)) ma.nome = l(la.nome) || ma.nome;
+});
+});
+ja.sort(function (la, ma) { return la.cota - ma.cota; });
+return ja;
+}
+function P(ha, ia, ja, ka) {
+var la = g(), ma = la.K, na = [], oa = [], pa = [], qa = [], ra = [], sa = [], ta = [];
+var ua = ha.x0, va = ha.z0;
+function wa(xa, ya) { return [(xa - ua) * ka, (ya - va) * ka]; }
+ia.ambs.forEach(function (xa) {
+var ya = j(xa.contorno).map(function (Ha) { return wa(Ha.x, Ha.z); });
+if (ya.length > 2) {
+na.push({ pts: ya, camada: "CLI-CONTEXTO", fechado: true });
+for (var za = 0; za < ya.length; za++) { var Aa = ya[za], Ba = ya[(za + 1) % ya.length]; ra.push([Aa[0], Aa[1], Ba[0], Ba[1]]); }
+}
+var Ca = xa.centro ? wa(xa.centro.x, xa.centro.z) : (ya[0] || [0, 0]);
+var Da = j(ha.r.ambientes).filter(function (Ha) { return Ha.id === xa.id; })[0];
+var Ea = Da && Da.climatizar, Fa = !ha.S.sis.some(function (Ha) { return Ha.id === xa.id; });
+var Ga = l(xa.nome) + "  " + u(xa.area_m2, 1) + " m²" + (Ea === false ? "  (NÃO CLIMATIZADO)" : "");
+sa.push({ s: Ga, h: ma.hPeq, tipo: "ambiente", camada: "CLI-TEXTO", trecho: "amb-" + xa.id, anchors: [Ca], prio: 4, d0: 0.5 });
+if (Ea && Fa) sa.push({ s: l(xa.nome) + ": não verificado: falta equipamento no resultado do cálculo", h: ma.hPeq, tipo: "pend", camada: "CLI-TEXTO", trecho: "amb-pend-" + xa.id, anchors: [[Ca[0], Ca[1] + ma.h * 2]], prio: 3, d0: 0.5 });
+});
+ja.forEach(function (xa) {
+var ya = xa.esc, za = ya.evaporadora, Aa = wa(za.x, za.z), Ba = Math.sin(n(za.rotY, 0)), Ca = Math.cos(n(za.rotY, 0));
+var Da = Ca, Ea = -Ba;
+var Fa = L(Aa[0], Aa[1], Da, Ea, b.evap[0], b.evap[1]), Ga = Aa[0] + Ba * b.evap[1] / 2, Ha = Aa[1] + Ca * b.evap[1] / 2;
+var Ia = [[Ga + Ba * b.seta, Ha + Ca * b.seta], [Ga - Ca * b.seta / 2, Ha + Ba * b.seta / 2], [Ga + Ca * b.seta / 2, Ha - Ba * b.seta / 2]];
+pa.push({ tipo: "evap", x: Aa[0], y: Aa[1], pts: Fa, seta: Ia, box: M(Fa.concat(Ia)), id: xa.rot });
+sa.push({ s: G(xa), h: ma.hPeq, tipo: H(xa) ? "pend" : "equip", camada: "CLI-TEXTO", trecho: xa.rot, anchors: [Aa], prio: 0, d0: b.evap[0] / 2 });
+var Ja = [Aa[0] + Da * (b.evap[0] / 2 + b.rPf * 2), Aa[1] + Ea * (b.evap[0] / 2 + b.rPf * 2)];
+pa.push({ tipo: "pf", x: Ja[0], y: Ja[1], box: [Ja[0] - b.rPf, Ja[1] - b.rPf, Ja[0] + b.rPf, Ja[1] + b.rPf], id: xa.rot + "-PF" });
+var Ka = k(ya.eletrica).alimentacao;
+sa.push({ s: "PF " + xa.rot + (Ka ? "  " + Ka : ""), h: ma.hPeq, tipo: "forca", camada: "CLI-TEXTO", trecho: xa.rot + "-PF", anchors: [Ja], prio: 1, d0: b.rPf + 0.6 });
+var La = ya.rede;
+if (La) {
+var Ma = [];
+j(La.segmentos).forEach(function (Ya, Za) {
+var _a = wa(Ya.p1.x, Ya.p1.z), $a = wa(Ya.p2.x, Ya.p2.z);
+if (K($a[0] - _a[0], $a[1] - _a[1]) < 1e-6) return;
+var ab = N(_a, $a, b.offLiq), bb = N(_a, $a, b.offSuc);
+oa.push({ x1: ab[0][0], y1: ab[0][1], x2: ab[1][0], y2: ab[1][1], camada: "CLI-LIQ-TUBO", trecho: xa.rot + "-L" + Za });
+oa.push({ x1: bb[0][0], y1: bb[0][1], x2: bb[1][0], y2: bb[1][1], camada: "CLI-SUC-TUBO", trecho: xa.rot + "-S" + Za });
+ra.push([ab[0][0], ab[0][1], ab[1][0], ab[1][1]], [bb[0][0], bb[0][1], bb[1][0], bb[1][1]]);
+Ma.push({ a: _a, b: $a, L: K($a[0] - _a[0], $a[1] - _a[1]) });
+});
+var Na = C("L", La.liquido_mm) + "  " + C("S", La.succao_mm) + "  C=" + u(La.comprimento_m, 1) + " m";
+var Oa = Ma.slice().sort(function (Ya, Za) { return Za.L - Ya.L; })[0] || { a: Aa, b: Aa, L: 0 };
+var Pa = ma.ancoras.map(function (Ya) { return [Oa.a[0] + (Oa.b[0] - Oa.a[0]) * Ya, Oa.a[1] + (Oa.b[1] - Oa.a[1]) * Ya]; });
+sa.push({ s: Na, h: ma.hPeq, tipo: m(La.liquido_mm) && m(La.succao_mm) ? "linha" : "pend", camada: "CLI-TEXTO", trecho: xa.rot + "-LF", anchors: Pa, prio: 2, comprimento: Oa.L });
+} else sa.push({ s: xa.rot + ": linha frigorígena não verificada: falta equipamento", h: ma.hPeq, tipo: "pend", camada: "CLI-TEXTO", trecho: xa.rot + "-LF", anchors: [Aa], prio: 2, d0: b.evap[0] / 2 });
+var Qa = ya.dreno;
+if (Qa) {
+var Ra = [];
+j(Qa.segmentos).forEach(function (Ya, Za) {
+var _a = wa(Ya.p1.x, Ya.p1.z), $a = wa(Ya.p2.x, Ya.p2.z);
+if (K($a[0] - _a[0], $a[1] - _a[1]) < 1e-6) return;
+var ab = N(_a, $a, b.offDre);
+oa.push({ x1: ab[0][0], y1: ab[0][1], x2: ab[1][0], y2: ab[1][1], camada: "CLI-DRE-TUBO", trecho: xa.rot + "-D" + Za });
+ra.push([ab[0][0], ab[0][1], ab[1][0], ab[1][1]]);
+Ra.push({ a: _a, b: $a, L: K($a[0] - _a[0], $a[1] - _a[1]) });
+});
+var Sa = Ra.slice().sort(function (Ya, Za) { return Za.L - Ya.L; })[0];
+if (Sa) {
+var Ta = m(Qa.inclinacaoMin_pct) ? "i ≥ " + u(Qa.inclinacaoMin_pct, 1) + "%" : "i não verificado: falta inclinação mínima";
+var Ua = m(Qa.dn) ? "DN " + Qa.dn : "DN não verificado";
+var Va = Qa.bomba ? "BOMBA DE DRENO" : (Qa.destino ? (Qa.destino.tipo === "externo" ? "destino EXTERNO (não verificado: ligar a pluvial/esgoto)" : "destino " + l(Qa.destino.tipo).toUpperCase() + (Qa.sifao ? " COM SIFÃO" : "")) : "destino não verificado");
+var Wa = Qa.status !== "ok" || !m(Qa.dn) || !m(Qa.inclinacaoMin_pct) || (Qa.destino && Qa.destino.tipo === "externo");
+var Xa = ma.ancoras.map(function (Ya) { return [Sa.a[0] + (Sa.b[0] - Sa.a[0]) * Ya, Sa.a[1] + (Sa.b[1] - Sa.a[1]) * Ya]; });
+sa.push({ s: "DR " + xa.rot + "  " + Ua + "  " + Ta + "  " + Va, h: ma.hPeq, tipo: Wa ? "pend" : "dreno", camada: "CLI-TEXTO", trecho: xa.rot + "-DR", anchors: Xa, prio: 2, comprimento: Sa.L });
+}
+}
+});
+ha.conds.forEach(function (xa) {
+if (!xa.pos || !ja.some(function (Ea) { return Ea.cond === xa; })) return;
+var ya = wa(xa.pos.x, xa.pos.z), za = L(ya[0], ya[1], 1, 0, b.cond[0], b.cond[1]);
+pa.push({ tipo: "cond", x: ya[0], y: ya[1], pts: za, box: M(za), id: xa.rot });
+var Aa = xa.sis[0], Ba = Aa && Aa.eq && m(Aa.eq.capacidade_BTUh) ? u(Aa.eq.capacidade_BTUh, 0) + " BTU/h" : null;
+var Ca = xa.sis.length > 1 ? xa.sis.map(function (Ea) { return F(Ea); }) : null;
+var Da = Ca ? (Ca.every(m) ? "" : "não verificado: falta equipamento") : (Ba || "não verificado: falta equipamento do catálogo");
+sa.push({ s: xa.rot + " " + (z[xa.pos.tipo] || l(xa.pos.tipo).toUpperCase()) + (Da ? "  " + Da : ""), h: ma.hPeq, tipo: Da.indexOf("não verificado") >= 0 ? "pend" : "equip", camada: "CLI-TEXTO", trecho: xa.rot, anchors: [ya], prio: 0, d0: b.cond[0] / 2 });
+});
+ja.forEach(function (xa) {
+var ya = xa.esc.duto, za = xa.esc.evaporadora.insuflamento; if (!ya || !za) return;
+var Aa = wa(xa.esc.evaporadora.x, xa.esc.evaporadora.z), Ba = wa(za.x, za.z);
+var Ca = m(ya.a_mm) ? Math.max(ya.a_mm / 1000 * ka, b.dutoMin) : b.dutoMin;
+var Da = N(Aa, Ba, Ca / 2), Ea = N(Aa, Ba, -Ca / 2);
+if (K(Ba[0] - Aa[0], Ba[1] - Aa[1]) > 1e-6) {
+oa.push({ x1: Da[0][0], y1: Da[0][1], x2: Da[1][0], y2: Da[1][1], camada: "CLI-INS-DUTO", trecho: xa.rot + "-U1" }, { x1: Ea[0][0], y1: Ea[0][1], x2: Ea[1][0], y2: Ea[1][1], camada: "CLI-INS-DUTO", trecho: xa.rot + "-U2" });
+ra.push([Da[0][0], Da[0][1], Da[1][0], Da[1][1]], [Ea[0][0], Ea[0][1], Ea[1][0], Ea[1][1]]);
+}
+pa.push({ tipo: "terminal", x: Ba[0], y: Ba[1], box: [Ba[0] - b.term / 2, Ba[1] - b.term / 2, Ba[0] + b.term / 2, Ba[1] + b.term / 2], id: xa.rot + "-GR" });
+var Fa = m(ya.a_mm) && m(ya.b_mm) ? ya.a_mm + "x" + ya.b_mm + " mm" : "dimensão não verificada";
+var Ga = m(ya.vazao_m3h) ? u(ya.vazao_m3h, 0) + " m³/h" : "vazão não verificada";
+sa.push({ s: "DUTO " + xa.rot + "  " + Fa + "  " + Ga, h: ma.hPeq, tipo: m(ya.a_mm) ? "duto" : "pend", camada: "CLI-TEXTO", trecho: xa.rot + "-DU", anchors: [[(Aa[0] + Ba[0]) / 2, (Aa[1] + Ba[1]) / 2], Ba], prio: 2, d0: Ca });
+});
+la.afastar(sa, pa, oa, qa, ra, ta);
+return { polis: na, linhas: oa, simbolos: pa, textos: qa, avisos: ta };
+}
+function Q(ha) {
+var ia = [], ja = [];
+j(ha.polis).forEach(function (ka) { ka.pts.forEach(function (la) { ia.push(la[0]); ja.push(la[1]); }); });
+j(ha.linhas).forEach(function (ka) { ia.push(ka.x1, ka.x2); ja.push(ka.y1, ka.y2); });
+j(ha.simbolos).forEach(function (ka) { ia.push(ka.box[0], ka.box[2]); ja.push(ka.box[1], ka.box[3]); });
+j(ha.textos).forEach(function (ka) { ia.push(ka.box[0], ka.box[2]); ja.push(ka.box[1], ka.box[3]); });
+return ia.length ? { x0: Math.min.apply(null, ia), y0: Math.min.apply(null, ja), x1: Math.max.apply(null, ia), y1: Math.max.apply(null, ja) } : null;
+}
+function R(ha, ia, ja) {
+var ka = [], la = [];
+ia.ambs.forEach(function (ma) { j(ma.contorno).forEach(function (na) { ka.push(na.x); la.push(na.z); }); });
+ja.forEach(function (ma) {
+var na = ma.esc; ka.push(na.evaporadora.x); la.push(na.evaporadora.z);
+if (na.condensadora && m(na.condensadora.x)) { ka.push(na.condensadora.x); la.push(na.condensadora.z); }
+j(k(na.rede).segmentos).concat(j(k(na.dreno).segmentos)).forEach(function (oa) { ka.push(oa.p1.x, oa.p2.x); la.push(oa.p1.z, oa.p2.z); });
+});
+ka = ka.filter(m); la = la.filter(m);
+if (!ka.length) return null;
+return { x0: Math.min.apply(null, ka), z0: Math.min.apply(null, la), W: Math.max.apply(null, ka) - Math.min.apply(null, ka), Hh: Math.max.apply(null, la) - Math.min.apply(null, la) };
+}
+function S(ha) {
+var ia = ha.D, ja = ha.geo.area, ka = ha.pv, la = ha.sis, ma = R(ha, ka, la), na = null, oa;
+if (!ma) { ia.texto(ja.x + b.erroX, ja.y + b.erroY, "Pavimento sem geometria de ambiente.", ia.E.T.nota, { cor: b.vermelho }); return { escala: "INDICADA" }; }
+var pa = g().K.margem * 2 + b.folgaFolha;
+for (oa = 0; oa < b.escalas.length; oa++) {
+var qa = 1000 / b.escalas[oa];
+if (ma.W * qa + pa <= ja.w && ma.Hh * qa + pa + b.titulo <= ja.h) { na = b.escalas[oa]; break; }
+}
+if (!na) { na = b.escalas[b.escalas.length - 1]; ha.avisos.push("Folha " + t(ha.n) + ": a planta não cabe nem na menor escala (1:" + na + ") - dividir por ala."); }
+var ra = 1000 / na, sa;
+ha.x0 = ma.x0; ha.z0 = ma.z0;
+sa = P(ha, ka, la, ra);
+j(sa.avisos).forEach(function (wa) { ha.avisos.push("Folha " + t(ha.n) + ": " + wa); });
+var ta = Q(sa), ua = ja.x + (ja.w - (ta.x1 - ta.x0)) / 2 - ta.x0, va = ja.y + b.titulo + (ja.h - b.titulo - (ta.y1 - ta.y0)) / 2 - ta.y0;
+ha.AP.tituloVista(ia, ja.x + 4, ja.y + 2, ha.titulo, "ESC 1:" + na);
+J(ia, sa, ua, va);
+return { escala: "1:" + na };
+}
+function T(ha, ia, ja, ka, la, ma, na) {
+ma.forEach(function (oa) {
+var pa = typeof oa === "string" ? { t: oa } : oa, qa = pa.h || na;
+ia.quebrar(pa.t, qa, la).forEach(function (ra) { ka += qa * g().K.base; ha.texto(ja, ka, ra, qa, { cor: pa.cor, peso: pa.peso }); ka += qa * (b.es.txtEntre - g().K.base); });
+});
+return ka;
+}
+function U(ha, ia, ja, ka) {
+var la = 0;
+ja.forEach(function (ma) { var na = typeof ma === "string" ? { t: ma } : ma, oa = na.h || ka; la += ha.quebrar(na.t, oa, ia).length * oa * b.es.txtEntre; });
+return la;
+}
+function V(ha) {
+var ia = ha.esc.rede, ja = [];
+if (!ia) return [{ t: ha.rot + ": linha frigorígena não verificada: falta equipamento do catálogo", cor: b.vermelho }];
+ja.push({ t: C("L", ia.liquido_mm) + "   " + C("S", ia.succao_mm), cor: m(ia.liquido_mm) && m(ia.succao_mm) ? undefined : b.vermelho });
+ja.push("comprimento da linha C = " + u(ia.comprimento_m, 2) + " m   (" + ia.conexoes + " conexão(ões))");
+var ka = ia.desnivel_m;
+ja.push(m(ka) ? "desnível = " + u(Math.abs(ka), 2) + " m (" + (ka < 0 ? "condensadora abaixo da evaporadora" : (ka > 0 ? "condensadora acima da evaporadora" : "mesmo nível")) + ")" : { t: "desnível não verificado", cor: b.vermelho });
+var la = k(ia.extras);
+if (la.cargaAdicional_pendente) ja.push({ t: "carga adicional de gás: não verificado: falta " + q(la.cargaAdicional_pendente), cor: b.vermelho });
+else if (m(la.cargaAdicional_g)) ja.push("carga adicional de gás: " + u(la.cargaAdicional_g, 0) + " g" + (j(la.cargaAdicionalPassos)[0] ? "  (" + j(la.cargaAdicionalPassos)[0] + ")" : ""));
+else ja.push({ t: "carga adicional de gás: não verificado: falta o dado do catálogo", cor: b.vermelho });
+var ma = k(ia.isolamento);
+ja.push(ma.status === "ok" && m(ma.espessura_mm) ? "isolamento térmico: espessura " + u(ma.espessura_mm, 0) + " mm" : { t: "isolamento: não verificado: falta espessura (fonte)", cor: b.vermelho });
+j(ia.verificacoes).forEach(function (na) {
+var oa = na.status === "ok", pa = l(na.nome) + ": " + (m(na.valor) ? u(na.valor, 2) : "-") + (m(na.limite) ? " (limite " + u(na.limite, 1) + ")" : "") + " " + l(na.unidade);
+ja.push(oa ? pa + " - atende" : { t: pa + (na.status === "reprovado" ? " - NÃO ATENDE" : " - não verificado"), cor: b.vermelho });
+});
+return ja;
+}
+function W(ha, ia, ja, ka) {
+var la = 0;
+ja.sis.forEach(function (ma) { la += Math.max(b.es.evH + b.es.linhaEntre, U(ha, ka, V(ma), ia.hPeq) + b.es.evH / 2 + b.es.txtOff + b.es.folgaLinha); });
+return Math.max(la, b.es.condMin) + b.es.bandaTit + b.es.bandaEntre;
+}
+function X(ha) {
+var ia = ha.D, ja = ha.geo.area, ka = ha.AP, la = ia.E, ma = ha.hPeq, na = ja.y + 2;
+na += ka.tituloVista(ia, ja.x + 4, na, ha.titulo, "UNIFILAR - SEM ESCALA");
+var oa = ja.x + 6, pa = ja.x + ja.w - b.es.condW - 6, qa = oa + b.es.evW + b.es.colTexto, ra = pa - qa - b.es.colTexto, sa = ha.grupo;
+sa.forEach(function (ta) {
+var ua = na + b.es.bandaTit, va = ua;
+var wa = ta.pos, xa = ta.sis.map(F), ya = xa.every(m);
+var za = ta.rot + " - " + (wa ? (z[wa.tipo] || l(wa.tipo).toUpperCase()) : "POSIÇÃO NÃO VERIFICADA") + "  -  " + ta.sis.length + " evaporadora(s)";
+ia.texto(oa, na + g().K.h * g().K.base, za, g().K.h, { peso: 0.16 });
+var Aa = [];
+ta.sis.forEach(function (Ga) {
+var Ha = V(Ga), Ia = U(ka, ra, Ha, ma), Ja = Math.max(b.es.evH + b.es.linhaEntre, Ia + b.es.evH / 2 + b.es.txtOff + b.es.folgaLinha), Ka = ua + b.es.evH / 2;
+ia.ret(oa, ua, b.es.evW, b.es.evH, "CLI-EQUIP");
+var La = y[Ga.tipo] || l(Ga.tipo).toUpperCase(), Ma = F(Ga) != null ? u(F(Ga), 0) + " BTU/h" + (Ga.cargaPend ? " (carga não verificada)" : "") : "não verificado: falta equipamento";
+ia.texto(oa + 2, ua + 5, Ga.rot + " " + La, ma, { peso: 0.16 });
+ia.texto(oa + 2, ua + 9.5, x(Ga.nome, b.maxNorma), ma, {});
+ia.texto(oa + 2, ua + 14, Ma, ma, { cor: H(Ga) ? b.vermelho : undefined });
+ia.linha(oa + b.es.evW, Ka - 1, pa, Ka - 1, "CLI-LIQ-TUBO"); ia.linha(oa + b.es.evW, Ka + 1, pa, Ka + 1, "CLI-SUC-TUBO");
+T(ia, ka, qa, Ka + b.es.txtOff, ra, Ha, ma);
+Aa.push(Ka);
+ua += Ja;
+});
+var Ba = Math.max(ua - va, b.es.condMin);
+ia.ret(pa, va, b.es.condW, Ba, "CLI-EQUIP");
+var Ca = pa + b.es.condW / 2, Da = va + Ba / 2;
+ia.circ(Ca, Da - 4, b.rFan * 2, "CLI-SIMBOLO");
+ia.texto(pa + 2, va + 5, ta.rot + " CONDENSADORA", ma, { peso: 0.16 });
+ia.texto(pa + 2, va + Ba - 10, ya && xa.length === 1 ? u(xa[0], 0) + " BTU/h" : (ya ? xa.map(function (Ga) { return u(Ga, 0); }).join(" + ") + " BTU/h" : "não verificado: falta equipamento"), ma, { cor: ya ? undefined : b.vermelho });
+var Ea = ta.sis[0], Fa = Ea && Ea.eq ? l(Ea.eq.condensadora) : "";
+ia.texto(pa + 2, va + Ba - 5.5, Fa ? "mod. " + Fa : "modelo: não verificado", ma, { cor: Fa ? undefined : b.vermelho });
+na = Math.max(ua, va + Ba) + b.es.bandaEntre;
+});
+return { escala: "SEM ESCALA" };
+}
+function Y(ha) {
+var ia = S(ha), ja = ha.D, ka = ha.geo.area, la = ha.hPeq;
+ja.texto(ka.x + ka.w - 4, ka.y + b.titulo / 2, "Retorno do ar: não dimensionado no cálculo (não verificado: falta o dimensionamento do retorno).", la, { al: "D", cor: b.vermelho });
+return ia;
+}
+function Z(ha, ia, ja, ka, la, ma, na) {
+ha.ret(ia, ja, ka, la, "CLI-TABELA");
+ha.texto(ia + 3, ja + 5, ma, ha.E.T.titulo * 0.8, { peso: 0.16 });
+}
+function _(ha) {
+var ia = ha.D, ja = ha.geo.area, ka = ha.AP, la = ha.hPeq, ma = ia.E.T, na = b.det, oa = ha.S;
+ka.tituloVista(ia, ja.x + 4, ja.y + 2, "DETALHES TÍPICOS - SUPORTE DA CONDENSADORA, DRENO COM SIFÃO, PASSAGEM DE TUBO E EVAPORADORA", "ESQUEMÁTICO - SEM ESCALA");
+var pa = ja.y + b.titulo + na.gap, qa = (ja.w - 3 * na.gap) / 2, ra = (ja.h - b.titulo - 3 * na.gap) / 2, sa = qa - 8, ta = ja.x + na.gap, ua = ta + qa + na.gap, va = pa, wa = pa + ra + na.gap;
+function xa(Na, Oa, Pa) { return { x: Na, y: Oa, w: qa, h: ra }; }
+Z(ia, ta, va, qa, ra, "1 - SUPORTE DA CONDENSADORA (MÃO-FRANCESA)", ha);
+var ya = ta + 12, za = va + 24;
+ia.linha(ya, za, ya, za + na.mao * 2.4, "CLI-TITULO"); ia.linha(ya + na.parede, za, ya + na.parede, za + na.mao * 2.4, "CLI-TITULO");
+ia.linha(ya + na.parede, za + 3, ya + na.parede + na.mao, za + 3, "CLI-EQUIP"); ia.linha(ya + na.parede, za + 3 + na.mao, ya + na.parede + na.mao * 0.8, za + 3, "CLI-EQUIP");
+ia.ret(ya + na.parede + 1, za - na.caixa[1] + 3, na.caixa[0], na.caixa[1], "CLI-EQUIP"); ia.circ(ya + na.parede + 1 + na.caixa[0] / 2, za - na.caixa[1] / 2 + 3, b.rFan * 1.6, "CLI-SIMBOLO");
+ia.texto(ya + na.parede + 4 + na.mao, za + 7, "MÃO-FRANCESA", la, {});
+ia.texto(ya - 3, za - na.caixa[1] / 2, "PAREDE", la, { al: "D" });
+var Aa = ya + na.caixa[0] + na.mao + 22, Ba = [];
+ha.sis.forEach(function (Na) {
+var Oa = Na.esc.suporte;
+if (!Oa) return;
+if (Oa.status === "ok" && m(Oa.cargaPorMaoFrancesa_kg)) Ba.push(Na.cond.rot + ": carga de cálculo por mão-francesa = " + u(Oa.cargaPorMaoFrancesa_kg, 1) + " kg (peso " + u(Oa.peso_kg, 1) + " kg x " + Oa.fator + ", NBR 16655-1 apud ABRAVA - fonte secundária)");
+else Ba.push({ t: Na.cond.rot + ": carga de cálculo: não verificado: falta o peso da condensadora no catálogo" + (m(Oa.cargaMinima_kg) ? "; mínimo da norma (não é a verificação): " + u(Oa.cargaMinima_kg, 1) + " kg por mão-francesa" : ""), cor: b.vermelho });
+});
+if (!Ba.length) Ba.push({ t: "Nenhuma condensadora em fachada neste resultado: suporte não dimensionado. Apoio no piso/cobertura: não verificado (a definir pelo RT).", cor: b.vermelho });
+Ba.push("Fixação e chumbador: a conferir no manual do fabricante e no projeto estrutural (não extraído).");
+T(ia, ka, ta + 4, va + na.txtY, sa, Ba, la);
+Z(ia, ua, va, qa, ra, "2 - DRENO COM SIFÃO", ha);
+var Ca = ua + 12, Da = va + 14;
+ia.ret(Ca, Da, na.caixa[0], 8, "CLI-EQUIP"); ia.texto(Ca + na.caixa[0] + 3, Da + 5, "EVAPORADORA", la, {});
+ia.linha(Ca + 4, Da + 8, Ca + 4, Da + 20, "CLI-DRE-TUBO");
+ia.linha(Ca + 4, Da + 20, Ca + 4, Da + 26, "CLI-DRE-TUBO"); ia.linha(Ca + 4, Da + 26, Ca + 12, Da + 26, "CLI-DRE-TUBO"); ia.linha(Ca + 12, Da + 26, Ca + 12, Da + 21, "CLI-DRE-TUBO");
+ia.texto(Ca + 15, Da + 26, "SIFÃO (fecho hídrico)", la, {});
+ia.linha(Ca + 12, Da + 21, Ca + 12, Da + 18, "CLI-DRE-TUBO"); ia.linha(Ca + 12, Da + 18, Ca + 38, Da + 18 + 3, "CLI-DRE-TUBO"); ia.texto(Ca + 40, Da + 21, "ao destino (inclinação ≥ mínima)", la, {});
+var Ea = [], Fa = [];
+ha.sis.forEach(function (Na) {
+var Oa = Na.esc.dreno; if (!Oa) return;
+var Pa = m(Oa.inclinacaoMin_pct) ? "i ≥ " + u(Oa.inclinacaoMin_pct, 1) + "%" : null;
+if (Pa && Fa.indexOf(Pa) < 0) Fa.push(Pa);
+var Qa = Oa.bomba ? "bomba de dreno" : (Oa.destino ? (Oa.destino.tipo === "externo" ? "destino externo" : Oa.destino.tipo + (Oa.sifao ? ", com sifão" : "")) : "destino");
+var Ra = Oa.destino && Oa.destino.tipo === "externo";
+Ea.push({ t: Na.rot + ": " + (m(Oa.dn) ? "DN " + Oa.dn : "DN não verificado") + "; " + (Pa || "inclinação mínima não verificada") + "; " + Qa + (Ra ? " - não verificado: ligar a pluvial/esgoto" : ""), cor: (Ra || !Pa || !m(Oa.dn)) ? b.vermelho : undefined });
+});
+Ea.push("Dreno ligado a esgoto: sempre com sifão (decisão de projeto do cálculo, CONTRATO-CLIMA §7.12). Altura do fecho hídrico: a conferir (sem fonte no cálculo).");
+T(ia, ka, ua + 4, va + na.txtY, sa, Ea, la);
+Z(ia, ta, wa, qa, ra, "3 - PASSAGEM DE TUBO EM PAREDE / LAJE", ha);
+var Ga = ta + 20, Ha = wa + 14;
+ia.ret(Ga, Ha, 14, 26, "CLI-TITULO"); ia.linha(Ga - 14, Ha + 11, Ga + 40, Ha + 11, "CLI-LIQ-TUBO"); ia.linha(Ga - 14, Ha + 14, Ga + 40, Ha + 14, "CLI-SUC-TUBO");
+ia.ret(Ga - 1, Ha + 8, 16, 9, "CLI-SIMBOLO"); ia.texto(Ga + 20, Ha + 5, "LUVA", la, {}); ia.texto(Ga + 20, Ha + 24, "VEDAÇÃO / SELANTE", la, {});
+var Ia = [];
+ha.sis.forEach(function (Na) {
+var Oa = Na.esc.rede; if (!Oa) return;
+var Pa = k(Oa.isolamento);
+Ia.push(Na.rot + ": " + C("L", Oa.liquido_mm) + "; " + C("S", Oa.succao_mm) + "; " + (Pa.status === "ok" ? "isolamento " + u(Pa.espessura_mm, 0) + " mm" : "isolamento não verificado"));
+});
+Ia.push({ t: "Diâmetro da luva e furo: não verificado: falta a dimensão (a conferir no manual do fabricante e com a estrutura). Furo em viga/laje só com autorização do RT.", cor: b.vermelho });
+T(ia, ka, ta + 4, wa + na.txtY, sa, Ia, la);
+Z(ia, ua, wa, qa, ra, "4 - INSTALAÇÃO DA EVAPORADORA (AFASTAMENTOS)", ha);
+var Ja = ua + 16, Ka = wa + 14;
+ia.linha(Ja - 8, Ka, Ja + 50, Ka, "CLI-TITULO"); ia.ret(Ja, Ka + 6, 36, 9, "CLI-EQUIP");
+ia.linha(Ja + 18, Ka, Ja + 18, Ka + 6, "CLI-COTA"); ia.texto(Ja + 21, Ka + 4, "A (teto)", la, {});
+ia.linha(Ja, Ka + 15, Ja, Ka + 22, "CLI-COTA"); ia.texto(Ja - 2, Ka + 22, "B (parede)", la, { al: "D" });
+ia.linha(Ja + 36, Ka + 15, Ja + 36, Ka + 22, "CLI-COTA"); ia.texto(Ja + 38, Ka + 22, "C (lateral)", la, {});
+var La = [];
+var Ma = {};
+ha.sis.forEach(function (Na) { j(k(Na.esc.evaporadora).pendencias).forEach(function (Oa) { if (!Ma[Oa]) { Ma[Oa] = 1; La.push({ t: "não verificado: falta " + q(Oa), cor: b.vermelho }); } }); });
+La.push({ t: "Cotas A, B e C: a conferir no manual de instalação do fabricante (afastamentos ao teto, à parede lateral e ao piso não extraídos do catálogo). Não executar sem conferir.", cor: b.vermelho });
+T(ia, ka, ua + 4, wa + na.txtY, sa, La, la);
+return { escala: "SEM ESCALA" };
+}
+function $(ha) {
+var ia = ha.D, ja = ha.geo.area, ka = ha.AP, la = ha.hPeq, ma = ia.E.T, na = b.tb;
+ka.tituloVista(ia, ja.x + 4, ja.y + 2, ha.titulo, "TABELA - SEM ESCALA");
+var oa = ["AMBIENTE", "ÁREA (m²)", "CARGA ADOTADA (BTU/h)", "BASE DA CARGA", "TIPO", "EQUIPAMENTO", "CAPACIDADE (BTU/h)", "FOLGA (%)", "SITUAÇÃO"];
+var pa = ja.w - 8, qa = ja.x + 4, ra = ja.y + b.titulo + 4, sa = na.cols.map(function (Ca) { return Ca * pa; });
+var ta = [], ua = 0, va = 0, wa = true;
+j(ha.r.ambientes).forEach(function (Ca) {
+if (!Ca.climatizar) return;
+var Da = k(Ca.carga), Ea = Da.requerida_BTUh, Fa = ha.sis.filter(function (Oa) { return Oa.id === Ca.id; })[0], Ga = Fa ? F(Fa) : null, Ha = Da.status !== "ok";
+var Ia = m(Ea) && m(Ga) && Ea > 0 ? (Ga - Ea) / Ea * 100 : null;
+var Ja = Da.base === "componentes" ? "componentes" : (Da.base === "regra_fabricante" ? "regra de fabricante" : (Da.base === "maior_das_duas" ? "maior entre componentes e regra" : l(Da.base)));
+var Ka = [], La = [], Ma = Fa && Fa.cargaVer && Fa.cargaVer.status !== "ok" ? Fa.cargaVer : null;
+if (Ha) Ka.push("carga por componentes não verificada (parcial)");
+if (Ma) Ka.push(l(Ma.motivo) || "verificação da carga térmica pendente");
+if (!Fa) Ka.push("sem equipamento"); else if (Ga == null) Ka.push("equipamento não verificado");
+if (Ia != null && Ia < 0) La.push("capacidade MENOR que a carga");
+var Na = La.length ? "NÃO ATENDE: " + La.join("; ") + (Ka.length ? "; não verificado: " + Ka.join("; ") : "") : (Ka.length ? "não verificado: " + Ka.join("; ") : (Fa && Fa.confRT ? "confirmado pelo RT " + Fa.confRT : "atende"));
+ta.push({ cel: [l(Ca.nome), u(Ca.area_m2, 1), m(Ea) ? u(Ea, 0) : "não verificado", Ja || "-", Fa ? (y[Fa.tipo] || l(Fa.tipo).toUpperCase()) : "-",
+Fa ? (Fa.rot + (Fa.eq ? "  " + l(Fa.eq.fabricante) + " " + l(Fa.eq.evaporadora) + " / " + l(Fa.eq.condensadora) : "")) : "-", Ga != null ? u(Ga, 0) : "não verificado", Ia != null ? u(Ia, 1) : "-",
+Na], pend: Ka.length > 0 || La.length > 0 });
+if (Ma) wa = false;
+if (La.length) wa = false;
+if (m(Ea)) ua += Ea; else wa = false;
+if (Ga != null) va += Ga; else wa = false;
+if (Ha) wa = false;
+});
+var xa = [qa]; sa.forEach(function (Ca) { xa.push(xa[xa.length - 1] + Ca); });
+var ya = oa.map(function (Ca, Da) { return ka.quebrar(Ca, la, sa[Da] - 2 * na.padX).length; }), za = Math.max.apply(null, ya) * la * na.linhaH + 2 * na.padY;
+oa.forEach(function (Ca, Da) { ia.ret(xa[Da], ra, sa[Da], za, "CLI-TABELA"); ka.quebrar(Ca, la, sa[Da] - 2 * na.padX).forEach(function (Ea, Fa) { ia.texto(xa[Da] + na.padX, ra + na.padY + la * g().K.base + Fa * la * na.linhaH, Ea, la, { peso: 0.16 }); }); });
+ra += za;
+function Aa(Ca, Da, Ea) {
+var Fa = Ca.map(function (Ha, Ia) { return ka.quebrar(Ha, la, sa[Ia] - 2 * na.padX); }), Ga = Math.max.apply(null, Fa.map(function (Ha) { return Ha.length; }).concat([1])) * la * na.linhaH + 2 * na.padY;
+Ca.forEach(function (Ha, Ia) {
+ia.ret(xa[Ia], ra, sa[Ia], Ga, "CLI-TABELA");
+Fa[Ia].forEach(function (Ja, Ka) { ia.texto(xa[Ia] + na.padX, ra + na.padY + la * g().K.base + Ka * la * na.linhaH, Ja, la, { cor: (Da && (Ia === Ca.length - 1 || /não verificado/.test(Ha))) ? b.vermelho : undefined, peso: Ea ? 0.16 : undefined }); });
+});
+ra += Ga;
+}
+if (!ta.length) Aa(["Nenhum ambiente climatizado no resultado.", "-", "-", "-", "-", "-", "-", "-", "-"], true);
+ta.forEach(function (Ca) { Aa(Ca.cel, Ca.pend); });
+Aa(["TOTAL", "-", wa ? u(ua, 0) : "não verificado (parcial)", "-", "-", "-", wa ? u(va, 0) : "não verificado (parcial)", "-", wa ? "-" : "não verificado: há ambiente sem carga ou sem equipamento"], !wa, true);
+ra += 4;
+var Ba = ["Folga = (capacidade do equipamento - carga adotada) / carga adotada. A carga adotada é a do dimensionamento (base indicada); capacidade e modelo são os do catálogo escolhido.",
+"Onde a carga por componentes está parcial (falta coeficiente de norma), a capacidade foi dimensionada pela regra de fabricante e a situação sai NÃO VERIFICADO: não executar como definitivo."];
+T(ia, ka, qa, ra, pa, Ba, la);
+return { escala: "SEM ESCALA" };
+}
+function aa(ha, ia) {
+var ja = [["linhaLIQ", "Linha de líquido (L) - Ø em polegada"], ["linhaSUC", "Linha de sucção (S) - isolada"], ["linhaDRE", "Dreno de condensado - i ≥ inclinação mínima do cálculo"],
+["evap", "Evaporadora (EV-n) - seta = sentido do jato"], ["cond", "Condensadora (CD-n)"], ["pf", "Ponto de força (PF)"]];
+if (ia) ja.push(["duto", "Duto de insuflamento - dimensão e vazão"], ["terminal", "Grelha / difusor"]);
+ja.push(["pend", "Vermelho = não verificado (falta dado do cálculo)"]);
+return ja;
+}
+function ba(ha, ia, ja, ka) {
+if (ia === "linhaLIQ") ha.linha(ja - 2.5, ka, ja + 2.5, ka, "CLI-LIQ-TUBO");
+else if (ia === "linhaSUC") ha.linha(ja - 2.5, ka, ja + 2.5, ka, "CLI-SUC-TUBO");
+else if (ia === "linhaDRE") ha.linha(ja - 2.5, ka, ja + 2.5, ka, "CLI-DRE-TUBO");
+else if (ia === "evap") { ha.ret(ja - 2.5, ka - 1, 5, 2, "CLI-EQUIP"); ha.cheio([[ja, ka + 2.6], [ja - 0.7, ka + 1.2], [ja + 0.7, ka + 1.2]], "#000"); }
+else if (ia === "cond") { ha.ret(ja - 1.8, ka - 1.8, 3.6, 3.6, "CLI-EQUIP"); ha.circ(ja, ka, 1.2, "CLI-SIMBOLO"); }
+else if (ia === "pf") { ha.circ(ja, ka, b.rPf, "CLI-SIMBOLO"); ha.ponto(ja, ka, b.rPf / 2, "#000"); }
+else if (ia === "duto") { ha.linha(ja - 2.5, ka - 0.7, ja + 2.5, ka - 0.7, "CLI-INS-DUTO"); ha.linha(ja - 2.5, ka + 0.7, ja + 2.5, ka + 0.7, "CLI-INS-DUTO"); }
+else if (ia === "terminal") { ha.ret(ja - 1.2, ka - 1.2, 2.4, 2.4, "CLI-SIMBOLO"); ha.linha(ja - 1.2, ka - 1.2, ja + 1.2, ka + 1.2, "CLI-SIMBOLO"); ha.linha(ja - 1.2, ka + 1.2, ja + 1.2, ka - 1.2, "CLI-SIMBOLO"); }
+else if (ia === "pend") ha.linha(ja - 2.5, ka, ja + 2.5, ka, "CLI-PEND");
+}
+function ca(ha) {
+var ia = ha.r, ja = [];
+ja.push({ titulo: "NOTAS GERAIS", numerar: true, itens: [
+"Capacidades em BTU/h; diâmetros dos tubos frigorígenos em polegadas (mm entre parênteses); comprimentos em m; alturas em m do piso acabado.",
+"L = linha de líquido; S = linha de sucção. Diâmetros, comprimentos e desníveis são os do dimensionamento e do manual do fabricante escolhido: conferir antes de executar.",
+"Dreno com inclinação mínima indicada (i ≥); nunca executar com inclinação menor. Dreno ligado a esgoto sempre com sifão.",
+"Afastamentos mínimos da evaporadora e da condensadora: conferir no manual do fabricante onde estiver \"a conferir\".",
+"Conferir compatibilização com arquitetura, estrutura e elétrica antes de furar ou cortar elemento estrutural; furos em viga/laje só com autorização do RT.",
+"Texto em vermelho = não verificado: o cálculo não fechou o dado. Não executar o que está em vermelho antes de resolver a pendência."
+] });
+var ka = {}, la = [];
+j(ia && ia.normas).forEach(function (pa) {
+var qa = x(pa.titulo || pa.norma || pa.chave, b.maxNorma) + (pa.tipo ? " - fonte " + (pa.tipo === "secundaria" ? "SECUNDÁRIA" : pa.tipo) : "");
+if (!ka[qa]) { ka[qa] = 1; la.push(qa); }
+});
+ja.push({ titulo: "NORMAS E FONTES DO CÁLCULO", itens: la.length ? la : [{ t: "Nenhuma tabela de norma carregada no cálculo.", cor: b.vermelho }] });
+var ma = [];
+if (ia && ia.fixture) ma.push({ t: "TABELAS DE TESTE - NÃO É NORMA. PRANCHA NÃO PODE SER EMITIDA.", cor: b.vermelho });
+var na = {};
+j(ia && ia.pendencias).forEach(function (pa) { var qa = l(pa.chave); if (na[qa]) return; na[qa] = 1; ma.push({ t: "não verificado: falta " + q(qa), cor: b.vermelho }); });
+ha.locais.forEach(function (pa) { ma.push({ t: pa, cor: b.vermelho }); });
+j(ia && ia.verificacoes).forEach(function (pa) { if (pa && pa.status === "pendente" && pa.motivo) ma.push({ t: "não verificado: " + l(pa.nome) + " - " + q(pa.motivo), cor: b.vermelho }); });
+j(ia && ia.avisos).filter(function (pa) { return pa.gravidade === "erro"; }).forEach(function (pa) { ma.push({ t: "Erro de cálculo: " + x(q(pa.texto), b.maxNorma), cor: b.vermelho }); });
+var oa = ma.length;
+if (oa > b.maxPend) { ma = ma.slice(0, b.maxPend); ma.push({ t: "+" + (oa - b.maxPend) + " pendência(s) não listadas - ver o memorial, seção de pendências.", cor: b.vermelho }); }
+if (ma.length) ja.push({ titulo: "PENDÊNCIAS", itens: ma, cor: b.vermelho });
+return ja;
+}
+function da(ha, ia, ja, ka) {
+var la = ia.coluna, ma = ia.carimbo, na = ha.E.T, oa = la.x + 4, pa = la.w - 7, qa = la.y + 4, ra = ma.y - 3, sa = f(), ta = g().K.base;
+ha.linha(la.x, la.y, la.x, ma.y, "CLI-MOLDURA");
+var ua = na.quadro * b.tituloQuadro;
+function va(Ba) {
+var Ca = ua * b.tituloEntre + 1.5;
+ka.forEach(function (Da) { Ca += Math.max(b.legLinha, sa.quebrar(Da[1], Ba, pa - b.legTexto).length * Ba * b.notaLinha + b.notaEntre); });
+Ca += b.blocoEntre;
+ja.forEach(function (Da) {
+Ca += ua * b.tituloEntre + 1.5;
+Da.itens.forEach(function (Ea, Fa) { var Ga = Ea && typeof Ea === "object" ? Ea.t : Ea, Ha = Da.numerar ? (Fa + 1) + "- " : "- "; Ca += sa.quebrar(Ga, Ba, pa - w(Ha, Ba)).length * Ba * b.notaLinha + b.notaEntre; });
+Ca += b.blocoEntre;
+});
+return Ca;
+}
+var wa = [na.nota, na.nota * 0.92, na.nota * 0.84, na.minimo], xa = na.minimo, ya = false;
+for (var za = 0; za < wa.length; za++) { if (wa[za] >= na.minimo - 1e-9 && va(wa[za]) <= ra - qa) { xa = wa[za]; ya = true; break; } }
+var Aa = qa;
+ha.texto(oa, Aa + ua * ta, "LEGENDA", ua, { peso: 0.26 }); Aa += ua * b.tituloEntre + 1.5;
+ka.forEach(function (Ba) {
+var Ca = sa.quebrar(Ba[1], xa, pa - b.legTexto), Da = Math.max(b.legLinha, Ca.length * xa * b.notaLinha + b.notaEntre);
+ba(ha, Ba[0], oa + b.legSimbolo, Aa + Da / 2);
+Ca.forEach(function (Ea, Fa) { ha.texto(oa + b.legTexto, Aa + xa * ta + Fa * xa * b.notaLinha + (Da - Ca.length * xa * b.notaLinha) / 2, Ea, xa, { cor: Ba[0] === "pend" ? b.vermelho : undefined }); });
+Aa += Da;
+});
+Aa += b.blocoEntre;
+ja.forEach(function (Ba) {
+ha.texto(oa, Aa + ua * ta, Ba.titulo, ua, { peso: 0.26, cor: Ba.cor });
+Aa += ua * b.tituloEntre + 1.5;
+Ba.itens.forEach(function (Ca, Da) {
+var Ea = Ca && typeof Ca === "object" ? Ca : { t: l(Ca) }, Fa = Ba.numerar ? (Da + 1) + "- " : "- ", Ga = w(Fa, xa);
+ha.texto(oa, Aa + xa * ta, Fa, xa, { cor: Ea.cor || Ba.cor });
+sa.quebrar(Ea.t, xa, pa - Ga).forEach(function (Ha) { if (Aa + xa < ra + 0.5) ha.texto(oa + Ga, Aa + xa * ta, Ha, xa, { cor: Ea.cor || Ba.cor }); Aa += xa * b.notaLinha; });
+Aa += b.notaEntre;
+});
+Aa += b.blocoEntre;
+});
+return ya;
+}
+function ea(ha, ia, ja) {
+ja = ja || {};
+var ka = [], la = e(), ma = f(), na = g(), oa = h();
+if (!la || !la.carimboRA || !ma || !na) return { ok: false, folhas: [], avisos: ["Motores de prancha (prancha.js, acopranchas.js, hidisometrico.js) não carregados."] };
+if (!ha || !Array.isArray(ha.ambientes)) return { ok: false, folhas: [], avisos: ["Resultado do cálculo de climatização vazio: não há pranchas para gerar."] };
+var pa = j(ja.ambientes);
+if (!pa.length && ia && ia.estado && oa) pa = j(oa.lerModelo(ia.estado, ia.avaliarFam, { anguloNorte: n(ja.anguloNorte, 0) }));
+if (!pa.length) return { ok: false, folhas: [], avisos: ["Sem modelo nem ambientes: não há geometria para a planta de climatização."] };
+var qa = E(ha, pa);
+if (!qa.sis.length) return { ok: false, folhas: [], avisos: ["Nenhuma evaporadora no resultado do cálculo: nada a desenhar."] };
+var ra = D(), sa = la.FORMATOS && la.FORMATOS[ja.formato] ? ja.formato : "A1", ta = la.geometria(sa, "paisagem", "RA");
+var ua = l(ja.codigo).trim() || "EST-CLI", va = (l(ja.revisao).trim() || "R00").toUpperCase(), wa = l(ja.data).trim() || v();
+var xa = O(pa, ja), ya = qa.sis.some(function (Ta) { return Ta.esc.duto; });
+var za = I(qa), Aa = na.K.hPeq, Ba = [];
+xa.forEach(function (Ta) {
+var Ua = qa.sis.filter(function (Va) { return Va.amb && l(Va.amb.pavimento || "PISO") === Ta.id; });
+if (Ua.length) Ba.push({ id: "planta-" + Ba.length, titulo: "PLANTA DE CLIMATIZAÇÃO - " + Ta.nome.toUpperCase(), tipo: "planta", pv: Ta, sis: Ua });
+});
+var Ca = qa.sis.filter(function (Ta) { return !Ta.amb; });
+if (Ca.length) ka.push("Evaporadora(s) sem ambiente na geometria (" + Ca.map(function (Ta) { return Ta.rot; }).join(", ") + "): fora da planta; ver esquema e quadro.");
+var Da = ta.area, Ea = Da.w - 12 - b.es.condW - b.es.evW - 2 * b.es.colTexto, Fa = Da.h - b.titulo - 10, Ga = [], Ha = [], Ia = 0;
+qa.conds.forEach(function (Ta) {
+var Ua = W(ma, { hPeq: Aa }, Ta, Ea);
+if (Ha.length && Ia + Ua > Fa) { Ga.push(Ha); Ha = []; Ia = 0; }
+Ha.push(Ta); Ia += Ua;
+});
+if (Ha.length) Ga.push(Ha);
+Ga.forEach(function (Ta, Ua) { Ba.push({ id: "esquema-" + (Ua + 1), titulo: "ESQUEMA FRIGORÍGENO" + (Ga.length > 1 ? " (" + (Ua + 1) + "/" + Ga.length + ")" : ""), tipo: "esquema", grupo: Ta, sis: qa.sis }); });
+if (ya) xa.forEach(function (Ta) {
+var Ua = qa.sis.filter(function (Va) { return Va.esc.duto && Va.amb && l(Va.amb.pavimento || "PISO") === Ta.id; });
+if (Ua.length) Ba.push({ id: "dutos-" + Ba.length, titulo: "DUTOS DE AR - INSUFLAMENTO - " + Ta.nome.toUpperCase(), tipo: "dutos", pv: Ta, sis: Ua });
+});
+else ka.push("Sem dutos no resultado do cálculo: folha de dutos não emitida.");
+Ba.push({ id: "detalhes", titulo: "DETALHES TÍPICOS", tipo: "detalhes", sis: qa.sis });
+Ba.push({ id: "quadro", titulo: "QUADRO DE CARGAS E EQUIPAMENTOS POR AMBIENTE", tipo: "quadro", sis: qa.sis });
+var Ja = [];
+Ba.forEach(function (Ta, Ua) {
+var Va = new ma.Desenho(ra, []), Wa = { D: Va, geo: ta, r: ha, conds: qa.conds, S: qa, sis: Ta.sis, pv: Ta.pv, grupo: Ta.grupo, avisos: ka, n: Ua + 1, AP: ma, titulo: Ta.titulo, hPeq: Aa }, Xa = {};
+try {
+if (Ta.tipo === "planta") Xa = S(Wa);
+else if (Ta.tipo === "dutos") Xa = Y(Wa);
+else if (Ta.tipo === "esquema") Xa = X(Wa);
+else if (Ta.tipo === "detalhes") Xa = _(Wa);
+else Xa = $(Wa);
+} catch (Ya) { ka.push("Folha " + t(Ua + 1) + " (" + Ta.titulo + "): " + (Ya && Ya.message ? Ya.message : String(Ya))); Va.texto(ta.area.x + b.erroX, ta.area.y + b.erroY, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", ra.T.titulo, { cor: b.vermelho }); }
+Ja.push({ def: Ta, D: Va, escala: (Xa && Xa.escala) || "INDICADA", rotulo: t(Ua + 1) });
+});
+var Ka = ja.empresa, La = Ka && typeof Ka === "object" ? Ka : null, Ma = va.replace(/^R/i, "") || "00";
+var Na = la.normalizar({ id: "climpranchas", nome: "Projeto de climatização", formato: sa, orientacao: "paisagem", origem: "clim",
+carimbo: { modelo: "RA", empresa: La ? "" : l(Ka), responsavel: l(ja.responsavel), registro: l(ja.registro), titulo: l(ja.tituloProfissional),
+obra: l(ja.obra), proprietario: l(ja.proprietario), contratante: l(ja.contratante), local: l(ja.local),
+codigo: ua, data: wa, revisoes: [[Ma, l(ja.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", wa]] },
+folhas: Ja.map(function (Ta, Ua) { return { id: Ta.def.id, n: Ua + 1, conteudo: Ta.def.titulo, escala: Ta.escala, numero: ua + " " + va }; }) });
+var Oa = ca({ r: ha, locais: za }), Pa = Ja.length, Qa = { folhas: [], sobreposicoes: 0 };
+var Ra = aa(qa, ya);
+var Sa = Ja.map(function (Ta, Ua) {
+var Va = Ta.D, Wa = Na.folhas[Ua], Xa = ta.papel.w, Ya = ta.papel.h, Za = ta.moldura, _a = new ma.Desenho(ra, null);
+_a.ret(Za.x, Za.y, Za.w, Za.h, "CLI-MOLDURA");
+if (!da(_a, ta, Oa, Ra) && Ua === 0) ka.push("Legenda e notas não cabem na coluna com a letra mínima do padrão: conferir.");
+ma.carimbo(_a, Na, Wa, ta, La, ja.logo || null, Ta.rotulo + "/" + t(Pa));
+var $a = ua + "-" + Ta.rotulo;
+var ab = '<svg xmlns="http://www.w3.org/2000/svg" width="' + r(Xa) + 'mm" height="' + r(Ya) + 'mm" viewBox="0 0 ' + r(Xa) + " " + r(Ya) + '" font-family="' + A + '" data-folha="' + s(Ta.def.id) + '" data-numero="' + s($a) + '">' +
+"<title>" + s($a + " - " + Ta.def.titulo + " - " + va) + "</title>" +
+'<rect x="0" y="0" width="' + r(Xa) + '" height="' + r(Ya) + '" fill="#fff"/>' + '<g data-corpo="1">' + Va.svg() + "</g>" + _a.svg() + "</svg>";
+var bb = Va.caixas || [], cb = ma.sobreposicoes(bb);
+Qa.folhas.push({ numero: $a, textos: bb.length, sobreposicoes: cb.length, pares: cb.slice(0, b.parEx) });
+Qa.sobreposicoes += cb.length;
+if (cb.length) ka.push("Folha " + $a + ": " + cb.length + " par(es) de textos sobrepostos (ex.: " + cb.slice(0, b.parAviso).map(function (db) { return db[0] + " x " + db[1]; }).join("; ") + ").");
+return { id: Ta.def.id, rotulo: Ta.rotulo, numero: $a, titulo: Ta.def.titulo, formato: sa, escala: Ta.escala, svg: ab, caixasTexto: bb };
+});
+Sa.forEach(function (Ta) { if (/NaN|undefined/.test(Ta.svg)) ka.push("Folha " + Ta.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+return { ok: true, folhas: Sa, avisos: ka, verificacao: Qa, fixture: !!ha.fixture, sistemas: qa.sis.map(function (Ta) { return { rot: Ta.rot, ambiente: Ta.id }; }) };
+}
+function fa(ha, ia) {
+if (!ha || !ha.ok) return null;
+if (ia === "svg") return ha.folhas.map(function (ka) { return { nome: ka.numero + " " + ka.titulo + ".svg", svg: ka.svg }; });
+if (ia === "pdf") { var ja = i(); return ja ? ja.pdf(ha.folhas.map(function (ka) { return ka.svg; }), { titulo: "Projeto de climatização" }) : null; }
+return null;
+}
+var ga = { VERSAO: 1, K2: b, gerar: ea, exportar: fa, estilo: D, pol: B, humano: q };
+a.ClimPranchas = ga;
+if (typeof module !== "undefined" && module.exports) module.exports = ga;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

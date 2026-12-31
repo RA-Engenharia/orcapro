@@ -1,1336 +1,1187 @@
-/* =====================================================================
- * hidmemorial.js — MEMORIAL DE CÁLCULO HIDROSSANITÁRIO (água fria, esgoto
- * e recalque) — motor PURO, ES5, sem DOM, Node-testável. Mesma arquitetura
- * do js/madmemorial.js: funções de formato copiadas e adaptadas.
- *
- *   HidMemorial.gerar(resultado, opcoes) → { ok, html, titulo, secoes,
- *        tabelas, avisos, conferencias, naoAbrangidos }
- *
- *   resultado  o de HidDimensionar.calcular (docs/hidro/CONTRATO.md §4).
- *              O memorial NÃO recalcula: apresenta valores, `passos` e
- *              `fonte` que vieram prontos.
- *   opcoes     obra { nome, endereco, cidade, proprietario, contratante } ·
- *              documento { numero, revisao, data, situacao } ·
- *              revisoes [{ rev, data, descricao, por }] ·
- *              responsavel { nome, titulo, abrev, conselho, crea, empresa,
- *              cnpj } · contratanteAssinatura { empresa, nome, cargo } ·
- *              local · logos { ra, contratante, proprietario } (data URL) ·
- *              clima (resultado do ClimDimensionar: entra como seção do MESMO memorial —
- *              o memorial único da tela "Gerar documentos", 17/10/2026) ·
- *              links (js/hiddoclinks.js: a página da norma no catálogo da ABNT, só URL conferida).
- *              Nada de obra/responsável fica fixo aqui: faltou → [PLACEHOLDER]
- *              em vermelho.
- *
- * REGRAS (registro formal de engenharia — não afrouxar):
- *   · Pendência = "não verificado: falta <chave>". Recado que mente é pior
- *     que nenhum: verificação pendente NUNCA aparece como OK; sem η não há
- *     "OK" numérico.
- *   · Resultado calculado com tabela de teste (fixture) leva o selo
- *     "TABELAS DE TESTE — NÃO É NORMA" na capa e em cada seção de cálculo.
- *   · Texto do motor com undefined/NaN/null vira "[valor indefinido]" E
- *     entra nas conferências internas (esconder o defeito seria pior).
- *   · Norma citada com edição e TIPO DE FONTE (primária/secundária) vindos
- *     do resultado; nenhum valor de norma é escrito aqui.
- * Teste: node tools/test-hid-memorial.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* hid:fisica-inicio — APRESENTAÇÃO, não física: todo número deste arquivo é casa decimal, índice de coluna/célula, largura, tamanho de fonte, cor ou tolerância de comparação de ponto flutuante. Valor de norma NUNCA é escrito aqui: chega pronto no resultado do HidDimensionar (verificado por tools/test-hid-memorial.js / test-hid-planilhas.js, que comparam com o resultado). Fonte da regra de leitura: CONTRATO §5. */
-
-  /* ================================================================ LIMPEZA PARA O CLIENTE (F8, 28/10/2026)
-     O documento vai ao cliente: não carrega bastidor (nome de arquivo de código, ordem do Rogério, licença de cópia de norma,
-     TCC/apostila/blog, página de PDF). A fonte secundária fica como "referência bibliográfica secundária". */
-  var REF_SEC = "referência bibliográfica secundária";
-  var LIMPA_FONTE = [
-    [/[A-ZÀ-Ú][A-ZÀ-Ú-]{2,},\s*(?:[A-Z]\.\s*){1,3}[^|<()]*?…,\s*p\.\s*\d+\s*\(TCC p\.\s*\d+\)/g, REF_SEC],
-    [/[A-ZÀ-Ú][A-ZÀ-Ú-]{2,},\s*(?:[A-Z]\.\s*){1,3}[^|<]*?\bTCC\b[^|<]*?((?:19|20)\d\d)/g, REF_SEC + " ($1)"],
-    [/\bTCC\b,?\s*(?:[A-Z]{2,8},\s*)?(?:[A-ZÀ-Ú][\wÀ-ú]+(?: [A-ZÀ-Ú][\wÀ-ú]+)*,\s*)?((?:19|20)\d\d)/g, REF_SEC + " ($1)"],
-    [/(?:Figura|Tabela|Quadro)\s+\d+\s+do\s+TCC\s*=\s*/g, ""],
-    [/(?:Figura|Tabela|Quadro)\s+\d+\s+do\s+TCC\s*\(/g, "("],
-    [/\s*\(TCC p\.\s*\d+\)/g, ""],
-    [/NOVACAP\/DF\.[^|<]*?(?:\(R\d+\)|…)/g, REF_SEC + " (memorial de projeto de instalações hidrossanitárias de órgão público)"],
-    [/(?:Tabela|Figura|Quadro)\s+(\d+)\s+do\s+memorial\b/g, "$&"],
-    [/,?\s*p\.\s*PDF p\.\s*\d+/g, ""],
-    [/\bPDF p\.\s*\d+/g, ""],
-    [/(?:[A-ZÀ-Ú]{3,},\s*(?:[A-Z]\.\s*){1,3};?\s*)+(?=apostila|referência bibliográfica secundária)/g, ""],
-    [/\bapostila\b[^|<.;()]*(?:PUC[^|<.;()]*)?/gi, REF_SEC],
-    [/(referência bibliográfica secundária)\.?\s*PUC Goi[áa]s/g, "$1"],
-    [/(?:(?:na|no|em|da|do) )?c[óo]pia hospedada no blog[^|<.;()]*/gi, REF_SEC],
-    [/\bblog\b[^|<.;()]*/gi, REF_SEC],
-    [/;?\s*exemplar pr[óo]prio pendente[^|<]*?(?=\s*[|<]|$)/g, ""],
-    [/\(c[óo]pia n[ãa]o arquivada[^)]*\)/gi, ""],
-    [/\s*\(via TCC[^)]*\)/g, ""],
-    [/\s*\((?:parametros|opcoes|config)\.[\w.]+\)/g, ""],
-    [/\(\s*HidNormas:[^)]*\)/g, "(tabelas de norma do cálculo)"],
-    [/\bHidNormas\b/g, "acervo de normas"],
-    [/\bpadrão do motor\b/g, "padrão do cálculo"],
-    [/Decisão do RT \(gerente do hidro\)/g, "Decisão do responsável técnico"],
-    [/\bgerente do hidro\b/g, "responsável técnico"],
-    [/\s*\(valores com o item; exemplarLicenciado: false\)/g, ""],
-    [/leitura do motor, o texto/g, "leitura adotada no projeto; o texto"],
-    [/pelo motor da piscina/g, "pelo cálculo da piscina"],
-    [/informada pelo chamador/g, "informada no projeto"],
-    [/\bos motores\b/g, "o cálculo"],
-    [/\(NR-24, NR-18, MEC 2006, RDC 50\)/g, "(cada linha com a sua fonte)"],
-    [/sólido "c487-coz-inferior:\d+" do móvel \(o cooktop desenhado\)/g, "cooktop desenhado no móvel da cozinha"],
-    [/c487-parede-E-MURO-E1/g, "no muro esquerdo (E1)"],
-    [/\bfogao\b/g, "fogão"],
-    [/Os ábacos \(a\) aresta viva e \(b\) funil de saída da NBR 10844 \(Figura 5 da norma; Figura 4\.5 do UFSM\) são desenhos e não foram digitalizados em tabela\. Só há a tabela de Botelho & Ribeiro Jr\. \(secundária, do livro-texto\)\./g, "Os ábacos da NBR 10844 (aresta viva e funil de saída) não estão digitalizados em tabela; o condutor vertical foi conferido pela tabela de capacidade do livro-texto (fonte secundária)."],
-    [/(parede )?\bc487-parede-([A-Z][A-Za-z0-9-]*)/g, "parede $2"],
-    [/\bind\.dilatacao\.pontos_fixos(?:\[cobre\])?/g, "distância máxima entre pontos fixos (cobre)"],
-    [/\bap\.condutor_vertical\.abacos\b/g, "ábaco do condutor vertical"],
-    [/;\s*informe opcoes\.[\w.]+[^)|<]*/g, ""],
-    [/\s*\([a-z][a-z0-9_]+(?:\.[a-z0-9_]+){2,}\)/g, ""],
-    [/\s*\([a-z][a-z0-9]+\.[a-z0-9]*_[a-z0-9_]*\)/g, ""],
-    [/\bTCC\b/g, REF_SEC],
-    [/(?:dados-fonte|docs|tools|js)\/[\w./-]+/g, ""]
-  ];
-  /* Casa 487 (F9): chave de código (material, peça, aparelho) nunca vai ao cliente: nome em português; as demais "palavra_palavra" perdem o sublinhado */
-  var NOME_CHAVE = { pvc_soldavel: "PVC soldável", pvc_roscavel: "PVC roscável", pvc_serie_r: "PVC série reforçada", pvc_esgoto: "PVC esgoto (série normal)", pvc_esgoto_enterrado: "PVC ocre enterrado (NBR 7362)",
-    condutor_horizontal: "condutor horizontal", condutor_vertical: "condutor vertical", pia_cozinha: "pia de cozinha", bacia_caixa_acoplada: "bacia com caixa acoplada", caixa_inspecao: "caixa de inspeção",
-    maquina_lavar_roupa: "máquina de lavar roupa", ducha_higienica: "ducha higiênica", ralo_seco: "ralo seco", ralo_sifonado: "ralo sifonado", caixa_sifonada: "caixa sifonada", agua_fria: "água fria",
-    registro_gaveta: "registro de gaveta", registro_esfera: "registro de esfera", registro_pressao: "registro de pressão", gas_residencial: "gás residencial" };
-  function humanizaChaves(x) {
-    return x.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g, function (m, off, str) {
-      var prev = off > 0 ? str.charAt(off - 1) : "", nxt = str.substr(off + m.length, 2);
-      if (/[\w.\/\-\[:#]/.test(prev) || /^(?:\.[A-Za-z0-9]|[\/\-\[\]])/.test(nxt)) return m;   /* parte de chave pontuada, caminho, id com hífen: fica (outro filtro cuida) */
-      return Object.prototype.hasOwnProperty.call(NOME_CHAVE, m) ? NOME_CHAVE[m] : m.replace(/_/g, " ");
-    });
-  }
-  function textoDoc() { return global.HidTextoDoc || (typeof require === "function" ? (function () { try { return require("./hidtextodoc.js"); } catch (e) { return null; } })() : null); }
-  function limpaFonte(s) {
-    var x = String(s == null ? "" : s);
-    LIMPA_FONTE.forEach(function (r) { x = x.replace(r[0], r[1]); });
-    x = humanizaChaves(x);
-    var TD = textoDoc(); if (TD) x = TD.texto(x);   /* 28/12/2026 (241): plural, acento e jargão, um lugar só (js/hidtextodoc.js) */
-    return x.replace(/\(\s*\)/g, "").replace(/,\s*,/g, ",").replace(/\s+([,.;])/g, "$1").replace(/[ \t]{2,}/g, " ");
-  }
-  /* ⚠ 25/12/2026: a pendência IMPRESSA (prancha e memorial) é para quem RECEBE o documento. O texto cru do cálculo fala com quem DIGITA e saía inteiro na folha
-     ("informe aguaQuente.distanciaMaxSemRetorno_m COM a fonte (aguaQuente.fonteDistancia)", "não está na biblioteca da RA"). Aqui sai o pedido de preenchimento, o
-     nome de variável e o bastidor; na TELA o texto do cálculo segue inteiro. Unidade não é variável: "kPa" passa. */
-  var RE_VARIAVEL = /(?:\b(?:entrada|opcoes|config|cfg)\.|\b[a-z]+_[a-z0-9_]+|\b[a-z]{3,}[A-Z][a-z]\w*|\.js\b|\binform(?:e|ar)\b)/;
-  function textoPendencia(x) {
-    return String(x == null ? "" : x)
-      .replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, function (par) { return RE_VARIAVEL.test(par) ? "" : par; })
-      .replace(/(?:\s*[—–;:,]|\s+-|\s+e|\s+ou)\s*\binform(?:e|ar)\b[\s\S]*$/i, "")
-      .replace(/,?\s*que N[ÃA]O est[áa] na biblioteca da RA/gi, "")
-      .replace(/:\s*o (?:valor|crit[ée]rio) num[ée]rico n[ãa]o est[áa] no texto lido/gi, "")
-      .trim();
-  }
-  /* decisão do projetista: some a frase que cita código, ferramenta, a ordem do Rogério ou o estrutural */
-  var RE_BASTIDOR = /(?:\b(?:tools|js|dados-fonte)\/|\.js\b|\bBim[A-Z]\w*\.|\bHid[A-Z]\w*\.|\bClim[A-Z]\w*\.|ordem direta|vale como regra do projeto|\(F\d\)|\bo motor\b|a ferramenta|o TA\b|\bTA punha|\bTraçar automaticamente\b|Corrigir sozinho|DECIS[ÃA]O DO ROG|ESTADO DO MODELO|AUTOCORRE[ÇC][ÃA]O|\bRogério\b|ROG[ÉE]RIO)/;
-  var RE_ESTRUTURAL = /^\s*(?:PILARES|preparo estrutural)/i;
-  function decisaoCliente(texto) {
-    var x = String(texto == null ? "" : texto).replace(/^DECIS[ÃA]O DO ROG[ÉE]RIO[^:]*:\s*/i, "");
-    if (RE_ESTRUTURAL.test(x)) return "";
-    var partes = x.split(/\s*\|\s*/).map(function (seg) {
-      var frases = seg.match(/[\s\S]+?(?:[.!?](?=\s+[A-ZÀ-Ú"(]|\s*$)|$)/g) || [];
-      return limpaFonte(frases.filter(function (f) { return !RE_BASTIDOR.test(f); }).join(" ")).trim();
-    }).filter(Boolean);
-    return partes.join(" | ");
-  }
-  /* texto do usuário/nº de conselho: "CREA 1420606204" → { conselho: "CREA", num: "1420606204" } (evita "CREA nº CREA 1420606204") */
-  function creaPartes(rp) {
-    rp = rp || {};
-    var bruto = String(rp.crea == null ? "" : rp.crea).trim(), cons = String(rp.conselho || "").trim();
-    var m = /^(CREA|CAU|CRT)(?:[\s\-\/]*(?:n[ºo°.]*))?[\s:\-]*(.*)$/i.exec(bruto);
-    if (m) { if (!cons) cons = m[1].toUpperCase(); bruto = m[2].trim(); }
-    return { conselho: cons || "CREA", num: bruto };
-  }
-  function creaTxt(rp) { var c = creaPartes(rp); return c.conselho + " nº " + (c.num || "[Nº]"); }
-  /* endereço sem repetir a cidade ("Rua X, 487 — Uberlândia/MG" + cidade "Uberlândia/MG") */
-  function enderecoTxt(ob) {
-    ob = ob || {};
-    var e = String(ob.endereco || "").trim(), c = String(ob.cidade || "").trim();
-    if (!e) return c;
-    if (c && e.toLowerCase().indexOf(c.toLowerCase()) >= 0) return e;
-    return [e, c].filter(Boolean).join(" — ");
-  }
-
-  /* ================================================================ FORMATO */
-  var NB = String.fromCharCode(160), MENOS = "−";
-  var estado = { indefinidos: [] };
-  var RE_INDEF = /\b(undefined|nan|null|infinity)\b/i, RE_INDEF_G = /\b(undefined|nan|null|infinity)\b/gi;
-  var COR = { azul: "#00406A", marrom: "#6F5F48", verde: "#3F7818", areia: "#A89868", falha: "#a3352b", alerta: "#c27c2c" };
-
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function objs(v) { return arr(v).filter(function (x) { return x && typeof x === "object" && !Array.isArray(x); }); }
-  function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
-  function br(v, c) {
-    if (!fin(v)) return "—";
-    c = c == null ? 2 : c;
-    var s = Math.abs(v).toFixed(c), p = s.split("."), i = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return (v < 0 && Number(s) !== 0 ? MENOS : "") + i + (p.length > 1 ? "," + p[1] : "");
-  }
-  /* número de tabela sem zero à toa: "70,000 mm" e "310,000 L" pareciam setenta mil e trezentos e dez mil */
-  function brx(v, c) { return br(v, c).replace(/(,\d*?)0+$/, "$1").replace(/,$/, ""); }
-  function un(v, c, u) { return fin(v) ? br(v, c) + NB + u : "—"; }
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
-  /* texto que veio do motor: ponto decimal antes de unidade → vírgula; escapa e denuncia valor indefinido */
-  /* Casa 487 (F9): "1.000 L" é MIL litros, não "1,000 L" (um litro): para litros só vira vírgula com 1 ou 2 casas ("0.5 L"); as demais unidades seguem como antes */
-  var RE_DEC = /(\d)\.(\d{1,3})(?=\s?(?:m|cm|mm|kPa|m\/s|L\/s|m³\/h|m³|h|%)(?![\wÀ-ú]))|(\d)\.(\d{1,2})(?=\s?L(?![\wÀ-ú\/]))/g;
-  function viraVirgula(m, a, b, c, d) { return a != null && a !== undefined && b !== undefined ? a + "," + b : c + "," + d; }
-  function t(s, onde) {
-    var x = limpaFonte(s).replace(RE_DEC, viraVirgula);
-    if (RE_INDEF.test(x)) { x = x.replace(RE_INDEF_G, "[valor indefinido]"); estado.indefinidos.push((onde ? onde + ": " : "") + x.slice(0, 90)); }
-    return esc(x);
-  }
-  function ph(v, rotulo) { var s = v == null ? "" : String(v).trim(); return s ? esc(s) : '<span class="ph">[' + esc(rotulo) + "]</span>"; }
-  function dataTxt(d) {
-    function dois(n) { return (n < 10 ? "0" : "") + n; }
-    if (d instanceof Date && !isNaN(d.getTime())) return dois(d.getDate()) + "/" + dois(d.getMonth() + 1) + "/" + d.getFullYear();
-    if (typeof d === "string" && d.trim()) return d.trim();
-    return dataTxt(new Date());
-  }
-  function cssStr(s) { return '"' + String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ") + '"'; }
-  function imgOk(s) { return typeof s === "string" && (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(s) || /^https?:\/\/\S+$/i.test(s)); }
-  function plural(n, um, varios) { return br(n, 0) + " " + (n === 1 ? um : varios); }
-  function unicos(l) { var o = []; l.forEach(function (x) { if (x != null && x !== "" && o.indexOf(x) < 0) o.push(x); }); return o; }
-
-  /* ================================================================ SEÇÕES */
-  var SECOES = [
-    { id: "objeto", titulo: "Objeto e escopo desta emissão" },
-    { id: "normas", titulo: "Método de cálculo, normas e tabelas, com tipo de fonte" },
-    { id: "premissas", titulo: "Premissas e decisões de engenharia" },
-    { id: "confirmacoes", titulo: "Confirmações do responsável técnico" },
-    { id: "programa", titulo: "Programa de necessidades" },
-    { id: "af", titulo: "Água fria" },
-    { id: "es", titulo: "Esgoto sanitário e ventilação" },
-    { id: "recalque", titulo: "Recalque" },
-    { id: "aq", titulo: "Água quente" },
-    { id: "ap", titulo: "Águas pluviais e aproveitamento de água de chuva" },
-    { id: "incendio", titulo: "Incêndio (hidrantes, extintores e reserva técnica)" },
-    { id: "tratamento", titulo: "Tratamento (fossa, ETE ou ETA) e unidades cotadas" },
-    { id: "industrial", titulo: "Fluidos industriais (ar comprimido, vapor, óleo, gás)" },
-    { id: "gas", titulo: "Gás combustível (GLP) — abrigo e rede embutida" },
-    { id: "clima", titulo: "Climatização" },
-    { id: "materiais", titulo: "Materiais e peças especificados" },
-    { id: "verificacoes", titulo: "Verificações" },
-    { id: "decisoes", titulo: "Decisões de projeto" },
-    { id: "pendencias", titulo: "Avisos e pendências" },
-    { id: "conclusao", titulo: "Conclusão" },
-    { id: "referencias", titulo: "Referências" },
-    { id: "termo", titulo: "Responsabilidade técnica" }
-  ];
-  function S(id) { for (var i = 0; i < SECOES.length; i++) if (SECOES[i].id === id) return i + 1; return "—"; }
-
-  function Doc() { this.nTab = 0; this.avisos = []; this.conf = []; this.naoAbr = []; }
-  Doc.prototype.tab = function (legenda, cab, linhas, op) {
-    op = op || {};
-    if (!linhas || !linhas.length) return op.vazio ? '<p class="nota">' + op.vazio + "</p>" : "";
-    this.nTab++;
-    var h = '<table class="t' + (op.classe ? " " + op.classe : "") + (linhas.length <= 10 ? " curta" : "") + '"><caption><b>Tabela ' + this.nTab + "</b> — " + legenda + "</caption>";
-    if (cab) h += "<thead><tr>" + cab.map(function (c) { return typeof c === "string" ? "<th>" + c + "</th>" : '<th class="' + c.c + '">' + c.t + "</th>"; }).join("") + "</tr></thead>";
-    h += "<tbody>" + linhas.join("") + "</tbody></table>";
-    if (op.nota) h += '<p class="nota">' + op.nota + "</p>";
-    return h;
-  };
-  Doc.prototype.aviso = function (x) { if (this.avisos.indexOf(x) < 0) this.avisos.push(x); };
-  Doc.prototype.conferir = function (id, ok, texto) { this.conf.push({ id: id, ok: !!ok, texto: texto }); if (!ok) this.aviso("Conferência falhou — " + texto); };
-  Doc.prototype.naoAbrangido = function (x) { if (this.naoAbr.indexOf(x) < 0) this.naoAbr.push(x); };
-  function td(h, cls) { return "<td" + (cls ? ' class="' + cls + '"' : "") + ">" + (h == null ? "" : h) + "</td>"; }
-  function tn(h) { return td(h, "n"); }
-  function trw(cells, cls) { return "<tr" + (cls ? ' class="' + cls + '"' : "") + ">" + cells.join("") + "</tr>"; }
-  function thn(tx) { return { t: tx, c: "n" }; }
-  function h3(tx) { return "<h3>" + tx + "</h3>"; }
-  function caixa(h, tipo) { return '<div class="caixa' + (tipo ? " " + tipo : "") + '">' + h + "</div>"; }
-  function naoAbrCaixa(d, tx, item) { d.naoAbrangido(item || tx); return caixa("<b>Não abrangido nesta emissão.</b> " + tx.charAt(0).toUpperCase() + tx.slice(1), "neutra"); }
-  /* situação: pendente NUNCA vira OK */
-  function sit(status) {
-    if (status === "ok") return '<span class="ok">OK</span>';
-    if (status === "reprovado") return '<span class="falha">NÃO ATENDE</span>';
-    if (status === "pendente") return '<span class="pend">PENDENTE</span>';
-    if (status === "nao_aplicavel") return '<span class="neutro">NÃO SE APLICA</span>';
-    if (status === "recomendacao") return '<span class="pend">ACIMA DO RECOMENDADO</span>';
-    return '<span class="pend">NÃO VERIFICADO</span>';
-  }
-  function clsLinha(status) { return status === "reprovado" ? "linha-falha" : (status === "pendente" || status === "recomendacao" || status === "sem_preco_uf" ? "linha-alerta" : ""); }
-  /* coluna SINAPI dos itens do orçamento: o código (com a competência) ou "pendente: motivo"; composição sem preço na UF aparece como tal (nunca como ok) */
-  function sinapiTxt(x, onde) {
-    if (x.status === "vinculado" && x.codigoSinapi) return "<b>" + t(x.codigoSinapi, onde) + "</b> (" + t((x.ufSinapi || "") + " " + (x.competenciaSinapi || ""), onde) + ")";
-    if (x.status === "sem_preco_uf" && x.codigoSinapi) return "<b>" + t(x.codigoSinapi, onde) + "</b> — <b>sem preço na UF</b> (informar o custo)";
-    return "pendente: " + t(x.motivoPendente || "sem composição equivalente na SINAPI", onde);
-  }
-  function tabItensOrc(d, titulo, io, onde) {
-    return d.tab(titulo, ["Item", thn("Quantidade"), "Un.", "SINAPI", "Observação"],
-      io.map(function (x) { return trw([td(t(x.item, onde)), tn(fin(x.quantidade) ? br(x.quantidade, 0) : "<b>não verificado</b>"), td(t(x.unidade, onde)), td(sinapiTxt(x, onde)), td(t(x.obs, onde))], clsLinha(x.status)); }), { classe: "compacta" });
-  }
-  function tipoFonte(f) { f = obj(f); return f.tipo === "primaria" ? "primária" : (f.tipo === "secundaria" ? "SECUNDÁRIA" : "não informado"); }
-  function fonteCurta(f) {
-    f = obj(f);
-    if (!f.chave && !f.norma) return "—";
-    return t([f.norma, f.edicao ? "ed. " + f.edicao : "", f.tabela ? "tab. " + f.tabela : "", f.pagina ? "p. " + f.pagina : ""].filter(Boolean).join(", ")) + " <i>(" + tipoFonte(f) + ")</i>";
-  }
-  function passosLista(p, onde) { p = arr(p); return p.length ? p.map(function (x) { return t(x, onde); }).join("<br>") : "—"; }
-  function dedupSeq(l) { var o = []; arr(l).forEach(function (x) { if (o[o.length - 1] !== x) o.push(x); }); return o; }
-  function faltaTxt(chaves) { return arr(chaves).length ? "não verificado: falta " + arr(chaves).map(function (k) { return "<code>" + esc(k) + "</code>"; }).join(", ") : ""; }
-
-  /* ================================================================ CONTEXTO */
-  function contexto(r, op) {
-    var ob = obj(op.obra), rp = obj(op.responsavel), dc = obj(op.documento);
-    var af = obj(obj(r.sistemas).agua_fria), es = obj(obj(r.sistemas).esgoto);
-    return {
-      r: r, op: op, ob: ob, rp: rp, d: dc,
-      obraNome: ob.nome ? String(ob.nome) : "[OBRA]",
-      num: dc.numero || "", rev: dc.revisao || "R00", data: dataTxt(dc.data),
-      af: af, es: es, rc: r.recalque && typeof r.recalque === "object" ? r.recalque : null,
-      aq: obj(r.sistemas).agua_quente && typeof r.sistemas.agua_quente === "object" ? r.sistemas.agua_quente : null,
-      ap: obj(r.sistemas).pluvial && typeof r.sistemas.pluvial === "object" ? r.sistemas.pluvial : null,
-      inc: obj(r.sistemas).incendio && typeof r.sistemas.incendio === "object" ? r.sistemas.incendio : null,
-      tr: obj(r.sistemas).tratamento && typeof r.sistemas.tratamento === "object" ? r.sistemas.tratamento : null,
-      ind: obj(r.sistemas).industrial && typeof r.sistemas.industrial === "object" ? r.sistemas.industrial : null,
-      gas: obj(r.sistemas).gas && typeof r.sistemas.gas === "object" ? r.sistemas.gas : null,
-      ch: obj(r.sistemas).chuva && typeof r.sistemas.chuva === "object" ? r.sistemas.chuva : null,   /* V9: aproveitamento de água de chuva e reúso (js/hidchuva.js) */
-      verifs: objs(r.verificacoes), fixture: r.fixture === true,
-      clima: op.clima && typeof op.clima === "object" && Array.isArray(op.clima.ambientes) ? op.clima : null
-    };
-  }
-  /* ITENS A CONFIRMAR (F8, 28/10/2026): o que o cálculo não fechou por falta de dado/fonte, cada um com a premissa adotada.
-     Entra na capa ("com N itens a confirmar"), na conclusão e no quadro da seção "Confirmações do responsável técnico".
-     Reprovação de cálculo NÃO é item a confirmar: continua sendo "Não atende". */
-  var ROT_CHAVE = { "af.aparelhos": "tabela de aparelhos de água fria", "es.aparelhos": "tabela de aparelhos de esgoto", "ind.dilatacao.pontos_fixos": "distância máxima entre pontos fixos (dilatação da tubulação)", "ap.condutor_vertical.abacos": "ábaco do condutor vertical", "entrada.alimentador": "alimentador predial" };
-  function chaveHumana(x) {
-    return String(x == null ? "" : x).replace(/\[([a-z_]+)=([^\]]*)\]/g, function (m, k, v) { return "(" + k.replace(/_/g, " ") + ": " + v.replace(/_/g, " ") + ")"; }).replace(/\b([a-z]{2,}(?:\.[a-z][a-z_0-9]*)+)(\[[^\]]*\])?/g, function (m, k, q) {
-      var r = ROT_CHAVE[k] || k.split(".").pop().replace(/_/g, " ");
-      return r + (q ? " (" + q.slice(1, -1).replace(/=/g, ": ").replace(/_/g, " ") + ")" : "");
-    });
-  }
-  var PREMISSA_PADRAO = "Prevalece o dimensionamento adotado no projeto; o responsável técnico confere este item antes da execução e registra a confirmação.";
-  /* premissa por tipo de item (o que o projeto ADOTA enquanto o dado/fonte não chega); sem tipo conhecido, a padrão. Nenhum valor de norma aqui. */
-  var PREMISSA_TIPO = [
-    [/ducha/i, "Adotados a vazão e o peso da ficha do fabricante da ducha higiênica instalada (valor a registrar pelo responsável técnico na compra); a rede segue dimensionada com esse ponto."],
-    [/[áa]baco|condutor vertical/i, "Condutores verticais conferidos pela tabela de capacidade disponível (fonte secundária), com folga nas verificações; o ábaco da norma é conferido pelo responsável técnico."],
-    [/pontos fixos|dilata/i, "Rede embutida em parede e piso, sem trecho aparente: a verificação é tratada como não aplicável; o responsável técnico confirma."],
-    [/alimentador/i, "Pressão mínima da rede pública e traçado do ramal a obter da concessionária; o projeto prevê a espera da boia na cota indicada e o alimentador é dimensionado com esses dados."],
-    [/press[ãa]o din[âa]mica|press[ãa]o m[íi]nima/i, "Pressão dinâmica a conferir pelo responsável técnico no ponto mais desfavorável (vazão de projeto, perdas e a carga das caixas indicada nas pranchas) antes da execução."]
-  ];
-  function premissaDe(item, dada) {
-    if (dada) return dada;
-    for (var i = 0; i < PREMISSA_TIPO.length; i++) if (PREMISSA_TIPO[i][0].test(item)) return PREMISSA_TIPO[i][1];
-    return PREMISSA_PADRAO;
-  }
-  /* Casa 487 (F9): a mesma questão aparecia 2 vezes (a pendência de fonte e a verificação não concluída): um item por TEMA, com rótulo curto */
-  var TEMAS_CONFIRMAR = [[/[áa]bacos?/i, "Condutor vertical pelo ábaco da NBR 10844"], [/pontos fixos/i, "Distância máxima entre pontos fixos da tubulação de cobre (dilatação)"],
-                         [/alimentador predial|pressão mínima da rede pública/i, "Alimentador predial: pressão mínima da rede pública e traçado do ramal (concessionária)"]];
-  /* rótulo curto do TEMA (ábaco, pontos fixos, alimentador) para a prancha: o texto cru da pendência cita fontes e figuras que não são do cliente */
-  function rotuloTema(x) { for (var ti = 0; ti < TEMAS_CONFIRMAR.length; ti++) if (TEMAS_CONFIRMAR[ti][0].test(String(x))) return TEMAS_CONFIRMAR[ti][1]; return null; }
-  function itensConfirmar(r, k) {
-    var out = [], vistos = {}, grupos = {}, temasVistos = {};
-    function add(item, motivo, premissa) {
-      var it = chaveHumana(limpaFonte(textoPendencia(item))).replace(/\s+/g, " ").trim(); if (!it || vistos[it]) return;
-      for (var ti = 0; ti < TEMAS_CONFIRMAR.length; ti++) if (TEMAS_CONFIRMAR[ti][0].test(it)) { if (temasVistos[ti]) return; temasVistos[ti] = 1; it = TEMAS_CONFIRMAR[ti][1]; break; }
-      if (vistos[it]) return;
-      /* a mesma verificação em vários alvos ("… — gas-t1", "… — gas-t4") vira UM item com a lista dos alvos */
-      var m = /^(.*?)\s+—\s+(\S+)$/.exec(it);
-      if (m) {
-        var g = grupos[m[1] + "|" + motivo];
-        if (g) { if (g.alvos.indexOf(m[2]) < 0) g.alvos.push(m[2]); vistos[it] = 1; return; }
-        grupos[m[1] + "|" + motivo] = { alvos: [m[2]], idx: out.length };
-        vistos[it] = 1; out.push({ item: it, base: m[1], motivo: chaveHumana(limpaFonte(motivo || "")).trim(), premissa: limpaFonte(premissaDe(m[1], premissa)) }); return;
-      }
-      vistos[it] = 1; out.push({ item: it, motivo: chaveHumana(limpaFonte(motivo || "")).trim(), premissa: limpaFonte(premissaDe(it, premissa)) });
-    }
-    objs(obj(r).premissas).filter(function (p) { return p.origem === "confirmacao_rt"; }).forEach(function (p) { add(p.item, p.projeto ? "item do projeto a confirmar com o responsável técnico" : "", p.valor); });
-    objs(obj(r).pendencias).forEach(function (p) { add(p.texto || p.motivo || p.chave, "dado ou fonte não disponível", p.premissa); });
-    objs(obj(r).verificacoes).filter(function (v) { return v.status === "pendente" && !v.aConfirmar; }).forEach(function (v) { add(String(v.nome || v.id || "") + (v.alvo ? " — " + v.alvo : ""), "verificação não concluída por falta de dado", v.premissa); });
-    if (k) {
-      objs(k.pendencias).forEach(function (p) { add("Climatização: " + (p.texto || p.motivo || p.chave), "dado ou fonte não disponível", p.premissa); });
-      objs(k.verificacoes).filter(function (v) { return v.status === "pendente"; }).forEach(function (v) { add("Climatização: " + String(v.nome || v.id || "") + (v.alvo ? " — " + v.alvo : ""), "verificação não concluída por falta de dado", v.premissa); });
-    }
-    Object.keys(grupos).forEach(function (kk) { var g = grupos[kk], o = out[g.idx]; if (g.alvos.length > 1) o.item = o.base + " — " + g.alvos.join(", "); });
-    return out;
-  }
-  /* situação da climatização (resultado do ClimDimensionar), para a capa e a conclusão do memorial único */
-  function climaSit(c) {
-    var k = c.clima; if (!k) return null;
-    var rep = objs(k.verificacoes).filter(function (v) { return v.status === "reprovado"; }).length + objs(k.avisos).filter(function (a) { return a.gravidade === "erro"; }).length;
-    var pen = objs(k.pendencias).length + objs(k.verificacoes).filter(function (v) { return v.status === "pendente"; }).length;
-    return { rep: rep, pen: pen, fixture: k.fixture === true, ok: k.ok === true && !rep && !pen };
-  }
-  /* os sistemas que o resultado TRAZ (o memorial único fala deles; os ausentes saem numa linha, sem página própria) */
-  var NOMES_SIS = { af: "água fria", es: "esgoto sanitário com ventilação", recalque: "recalque", aq: "água quente", ap: "águas pluviais", incendio: "incêndio", tratamento: "tratamento de esgoto/água", industrial: "fluidos industriais", gas: "gás GLP", clima: "climatização" };
-  /* o pior de dois status (reprovado > pendente > ok); um só vale ele mesmo */
-  function pior(a, b) { if (!a) return b; if (!b) return a; var O = { reprovado: 3, pendente: 2, nao_aplicavel: 1, ok: 0 }; return (O[b] || 0) > (O[a] || 0) ? b : a; }
-  function presentes(c) {
-    var o = [];
-    if (objs(c.af.trechos).length || objs(c.af.pontos).length) o.push("af");
-    if (objs(c.es.trechos).length) o.push("es");
-    if (c.rc) o.push("recalque"); if (c.aq) o.push("aq"); if (c.ap || c.ch) o.push("ap"); if (c.inc) o.push("incendio"); if (c.tr) o.push("tratamento"); if (c.ind) o.push("industrial"); if (c.gas) o.push("gas"); if (c.clima) o.push("clima");
-    return o;
-  }
-  function ausente(c, id) { var DEP = { recalque: "rc", aq: "aq", ap: "apch", incendio: "inc", tratamento: "tr", industrial: "ind", gas: "gas", clima: "clima" }; return DEP[id] ? (DEP[id] === "apch" ? !(c.ap || c.ch) : !c[DEP[id]]) : false; }
-  function listaPt(l) { return l.length > 1 ? l.slice(0, -1).join(", ") + " e " + l[l.length - 1] : (l[0] || ""); }
-  function seloFixture(c) {
-    return c.fixture ? caixa("<b>TABELAS DE TESTE — NÃO É NORMA.</b> Este resultado foi calculado com tabelas de teste (fixture) e <b>não pode ser usado como memorial de projeto</b>. Os valores abaixo servem só para conferir o funcionamento do cálculo.", "erro") : "";
-  }
-
-  /* ================================================================ CAPA */
-  function logoBox(src, rot, alt) {
-    /* sem imagem: a RA sai com o nome por extenso; contratante/proprietário sem logo NÃO deixam caixa nem "[LOGO]" (pessoa física não tem logo) */
-    if (!imgOk(src)) return alt === "RA Engenharia" ? '<div class="logo-box"><div class="logo-txt">RA Engenharia Especial</div><div class="logo-rot">' + esc(rot) + "</div></div>" : "";
-    return '<div class="logo-box"><img class="logo" src="' + esc(src) + '" alt="' + esc(alt) + '"><div class="logo-rot">' + esc(rot) + "</div></div>";
-  }
-  function situacaoGeral(c) {
-    var r = c.r, rep = c.verifs.filter(function (v) { return v.status === "reprovado"; }).length, pen = arr(r.pendencias).length + c.verifs.filter(function (v) { return v.status === "pendente"; }).length;
-    var erros = arr(r.avisos).filter(function (a) { return a.gravidade === "erro"; }).length;
-    var ks = climaSit(c);
-    if (ks) { rep += ks.rep; pen += ks.pen; if (ks.fixture) return { ok: false, txt: '<span class="falha">NÃO É NORMA</span> — climatização calculada com tabelas de teste' }; }
-    if (c.fixture) return { ok: false, txt: '<span class="falha">NÃO É NORMA</span> — calculado com tabelas de teste' };
-    /* STATUS = o cálculo real (F8, 28/10/2026): reprovação/erro de cálculo → "Não atende"; só item de fonte/confirmação →
-       "Emitido para execução — com N itens a confirmar"; nada → "Atende". Continua proibido dizer "Atende" com item a confirmar. */
-    var itens = itensConfirmar(r, c.clima);
-    if (rep || erros) {
-      return { ok: false, tipo: "reprovado", n: itens.length, txt: '<span class="falha">Não atende — ver seção ' + S("pendencias") + "</span>: " +
-        [rep ? plural(rep, "verificação reprovada", "verificações reprovadas") : "", itens.length ? plural(itens.length, "item a confirmar", "itens a confirmar") : "", erros ? plural(erros, "aviso de erro", "avisos de erro") : ""].filter(Boolean).join("; ") + "." };
-    }
-    if (itens.length) {
-      return { ok: false, tipo: "emitido", n: itens.length, txt: '<span class="pend">' + (global.HidStatusEmissao || "Emitido para execução") + ' — com ' + plural(itens.length, "item a confirmar", "itens a confirmar") + "</span> (ver quadro na seção " + S("confirmacoes") + ")." };
-    }
-    if (r.ok !== true || (ks && !ks.ok)) {
-      return { ok: false, tipo: "incompleto", n: 0, txt: '<span class="falha">Não verificado — situação incompleta</span> (ver seção ' + S("pendencias") + ")." };
-    }
-    return { ok: true, tipo: "atende", n: 0, txt: '<span class="ok">Atende — todas as verificações desta emissão atendem</span>; partes não abrangidas na seção ' + S("pendencias") + "." };
-  }
-  function capa(c) {
-    var op = c.op, lg = obj(op.logos), ob = c.ob, rp = c.rp, g = situacaoGeral(c);
-    var revs = objs(op.revisoes);
-    if (!revs.length) revs = [{ rev: c.rev, data: c.data, descricao: "Emissão inicial" }];
-    return '<section class="capa" id="sec-capa">' +
-      '<div class="capa-logos">' + logoBox(lg.ra, "Projeto e cálculo", "RA Engenharia") + logoBox(lg.contratante, "Contratante", "Contratante") + (lg.proprietario && lg.proprietario !== lg.contratante ? logoBox(lg.proprietario, "Proprietário", "Proprietário") : "") + "</div>" +
-      '<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
-      '<div class="capa-tit"><div class="sobre">MEMORIAL DE CÁLCULO</div><h1>Instalações hidrossanitárias' + (c.clima ? " e climatização" : "") + " — " + esc(c.obraNome) + "</h1>" +
-      '<div class="sub">' + esc((function (l) { var x = listaPt(l.map(function (k) { return NOMES_SIS[k]; })); return x ? x.charAt(0).toUpperCase() + x.slice(1) : "Sistemas prediais"; })(presentes(c))) + "</div></div>" +
-      (c.fixture ? '<div class="capa-sit">TABELAS DE TESTE — NÃO É NORMA — NÃO USAR COMO MEMORIAL DE PROJETO</div>' : "") +
-      (c.d.situacao ? '<div class="capa-sit2">' + t(c.d.situacao) + "</div>" : "") +
-      '<div class="capa-vazio"></div>' +
-      '<table class="capa-ficha"><tbody>' +
-      "<tr><td>Documento</td><td><b>" + esc(c.num || "MC-HID") + " " + esc(c.rev) + "</b> — " + esc(c.data) + "</td></tr>" +
-      "<tr><td>Obra</td><td>" + ph(ob.nome, "OBRA") + "</td></tr>" +
-      "<tr><td>Endereço</td><td>" + ph(enderecoTxt(ob), "ENDEREÇO") + "</td></tr>" +
-      "<tr><td>Proprietário</td><td>" + ph(ob.proprietario || ob.cliente, "PROPRIETÁRIO") + "</td></tr>" +
-      (ob.contratante && ob.contratante !== (ob.proprietario || ob.cliente) ? "<tr><td>Contratante</td><td>" + ph(ob.contratante, "CONTRATANTE") + "</td></tr>" : "") +
-      "<tr><td>Responsável técnico</td><td>" + ph(rp.abrev || rp.titulo, "TÍTULO") + " " + ph(rp.nome, "NOME") + " — " + esc(creaTxt(rp)) + " — " + ph(rp.empresa, "EMPRESA") + (rp.cnpj ? " (CNPJ " + esc(rp.cnpj) + ")" : "") + "</td></tr>" +
-      "<tr><td>Situação do cálculo</td><td" + (g.ok ? "" : ' class="sit-falha"') + ">" + g.txt + "</td></tr>" +
-      "</tbody></table>" +
-      '<table class="capa-rev"><caption>Quadro de revisões</caption><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th></tr></thead><tbody>' +
-      revs.map(function (x) { return "<tr><td>" + esc(x.rev) + "</td><td>" + esc(x.data) + "</td><td>" + t(x.descricao) + "</td><td>" + esc(x.por || "") + "</td></tr>"; }).join("") + "</tbody></table>" +
-      "</section>";
-  }
-  function sumario(c, d) {
-    return '<section class="sumario" id="sumario"><h2 class="sem-num">Sumário</h2><ol class="sum">' +
-      SECOES.map(function (s, i) { return '<li><a href="#sec-' + s.id + '"><span class="sn">' + (i + 1) + "</span>" + esc(s.titulo) + "</a></li>"; }).join("") + "</ol>" +
-      '<p class="nota">Este memorial contém ' + SECOES.length + " seções numeradas e " + d.nTab + " tabelas. Documento " + esc(c.num || "MC-HID") + " " + esc(c.rev) + " de " + esc(c.data) + ".</p></section>";
-  }
-
-  /* ================================================================ 1 OBJETO */
-  function secObjeto(c, d) {
-    var r = c.r, rs = obj(r.resumo), h = seloFixture(c);
-    h += "<p>Este memorial apresenta o dimensionamento das instalações prediais da obra <b>" + ph(c.ob.nome, "OBRA") + "</b>: " + esc(listaPt(presentes(c).map(function (k) { return NOMES_SIS[k]; })) || "água fria e esgoto sanitário") + ". Os valores vêm do cálculo executado sobre o modelo; este documento apresenta, por extenso, o que foi calculado, com que dados e com que fonte, e <b>não recalcula</b>.</p>";
-    h += d.tab("Resumo do cálculo", ["Item", thn("Quantidade")], [
-      trw([td("Trechos de água fria"), tn(br(fin(rs.trechosAF) ? rs.trechosAF : arr(c.af.trechos).length, 0))]),
-      trw([td("Trechos de esgoto"), tn(br(fin(rs.trechosES) ? rs.trechosES : arr(c.es.trechos).length, 0))]),
-      trw([td("Trechos com DN alterado pelo cálculo (a aplicar no modelo)"), tn(br(fin(rs.alterados) ? rs.alterados : arr(r.ops).length, 0))]),
-      trw([td("Verificações"), tn(br(c.verifs.length, 0))]),
-      trw([td("Verificações que não atendem"), tn(br(c.verifs.filter(function (v) { return v.status === "reprovado"; }).length, 0))], c.verifs.some(function (v) { return v.status === "reprovado"; }) ? "linha-falha" : ""),
-      trw([td("Verificações pendentes (não verificado)"), tn(br(c.verifs.filter(function (v) { return v.status === "pendente"; }).length, 0))]),
-      trw([td("Valores de norma pendentes (chaves)"), tn(br(arr(r.pendencias).length, 0))], arr(r.pendencias).length ? "linha-alerta" : "")
-    ], { classe: "ficha", nota: "Situação por sistema — água fria: " + sit(c.af.status) + "; esgoto: " + sit(c.es.status) + "; recalque: " + (c.rc ? sit(c.rc.status) : "não calculado") + "." });
-    var pr = presentes(c), aus = ["recalque", "aq", "ap", "incendio", "tratamento", "industrial", "clima"].filter(function (k) { return pr.indexOf(k) < 0; });
-    h += "<p><b>Sistemas calculados nesta emissão:</b> " + esc(listaPt(pr.map(function (k) { return NOMES_SIS[k]; }))) + "." + (aus.length ? " Sistemas não presentes no modelo (seções sem cálculo, mantidas para a numeração): " + esc(listaPt(aus.map(function (k) { return NOMES_SIS[k]; }))) + "." : "") + "</p>";
-    return h;
-  }
-
-  /* Casa 487 (F9): a NR-24 é de local de TRABALHO; numa residência não se aplica — a tabela do programa de necessidades que a cita não vai à lista de normas do cliente */
-  function semNr24(ns) { return ns.filter(function (n) { return !/^\s*NR-24\b/.test(String(n && n.doc || "")); }); }
-  /* ================================================================ 2 NORMAS */
-  function secNormas(c, d) {
-    var r = c.r, ns = semNr24(objs(r.normas)), h = seloFixture(c);
-    if (!ns.length) return h + naoAbrCaixa(d, "o resultado não trouxe a lista de tabelas de norma utilizadas; nenhum valor de norma pode ser atribuído a uma fonte neste documento.", "lista de normas e tabelas utilizadas");
-    var sec = ns.filter(function (n) { return n.tipo === "secundaria"; }).length, pri = ns.filter(function (n) { return n.tipo === "primaria"; }).length;
-    h += "<p>Foram utilizadas " + plural(ns.length, "tabela", "tabelas") + " de norma: " + plural(pri, "de fonte primária", "de fonte primária") + " (texto da norma consultado) e " + plural(sec, "de fonte secundária", "de fonte secundária") + " (transcrição de terceiros, com página).</p>";
-    if (sec) h += caixa("<b>Fonte secundária.</b> " + plural(sec, "tabela vem", "tabelas vêm") + " de transcrição de terceiros. Cada valor deve ser conferido no texto da norma antes da assinatura do projeto.", "alerta");
-    /* a ressalva de exemplar (cópia sem licença) é controle INTERNO da RA, não entra no documento do cliente (F8, 28/10/2026) */
-    h += d.tab("Tabelas de norma utilizadas", ["Título", "Norma / edição", "Documento de origem", "Tabela / página", "Tipo de fonte"],
-      ns.map(function (n) {
-        return trw([td(t(n.titulo, "normas")), td(t(n.norma, "normas") + (n.edicao ? ", ed. " + t(n.edicao, "normas") : "")),
-          td(t(n.doc, "normas")), td(t([n.tabela, n.pagina ? "p. " + n.pagina : ""].filter(Boolean).join(", ") || "—", "normas")),
-          td((n.tipo === "primaria" ? "primária" : (n.tipo === "secundaria" ? '<b class="alerta-tx">secundária</b>' : "não informado")) + linkNorma(c, n.norma))], n.tipo === "secundaria" ? "linha-alerta" : "");
-      }), { classe: "normas compacta" });
-    return h;
-  }
-
-  /* página da norma no catálogo da ABNT — SÓ a URL que o registro conferido traz (js/hiddoclinks.js); sem registro, nada */
-  function linkNorma(c, norma) {
-    var L = c.op.links || global.HidDocLinks || null, u = L && L.norma ? L.norma(norma) : null;
-    /* o catálogo da ABNT não tem endereço fixo por norma (18/10/2026): link ao catálogo + a edição vigente conferida */
-    return u ? '<br><small><a href="' + esc(u.url) + '">catálogo ABNT</a>: vigente ' + esc(u.edicao) + (u.emVigor === false ? " (fora de vigor)" : "") + "</small>" : "";
-  }
-
-  /* ================================================================ 3 PREMISSAS */
-  function secConfirmacoes(c, d) {
-    var itens = itensConfirmar(c.r, c.clima);
-    if (!itens.length) return seloFixture(c) + "<p>Nenhum item a confirmar nesta emissão: todas as verificações têm dado e fonte.</p>";
-    return seloFixture(c) + "<p>Itens que o cálculo não fecha sozinho (dado do local, da concessionária ou do fabricante, ou fonte fora do acervo). Para cada um está a premissa adotada no projeto; o responsável técnico confirma antes da execução.</p>" +
-      d.tab("Itens a confirmar, com a premissa adotada", ["#", "Item a confirmar", "Por quê", "Premissa adotada", "Confirma"],
-        itens.map(function (x, i) { return trw([td(String(i + 1)), td(t(x.item, "confirmações")), td(t(x.motivo || "—", "confirmações")), td(t(x.premissa, "confirmações")), td("Responsável técnico")], "linha-alerta"); }), { classe: "compacta" });
-  }
-  function secPremissas(c, d) {
-    var r = c.r, h = seloFixture(c), af = c.af;
-    var dec = [];
-    if (af.metodoVazao === "pesos") dec.push("<b>Vazão de projeto da água fria:</b> método dos pesos da NBR 5626:1998 (Anexo A), Q = C·√ΣP, adotado como <b>método reconhecido</b>. A NBR 5626:2020 retirou o roteiro e as tabelas de pesos e deixa a escolha do método ao projetista. No ramal de um aparelho só, Q não fica abaixo da vazão daquele aparelho.");
-    else if (af.metodoVazao) dec.push("<b>Vazão de projeto da água fria:</b> método <i>" + t(af.metodoVazao, "premissas") + "</i>, conforme escolhido nas opções do cálculo.");
-    if (c.es.trechos && c.es.trechos.length) dec.push("<b>Esgoto:</b> dimensionamento pelo <b>método tabular</b> da NBR 8160 (unidades Hunter de contribuição × diâmetro). O método hidráulico (anexos B e D) não foi aplicado nesta emissão.");
-    if (af.formulaPerda) dec.push("<b>Perda de carga distribuída:</b> " + t(af.formulaPerda, "premissas") + " (fórmula adotada por material). A fórmula de Fair-Whipple-Hsiao é utilizada com os coeficientes tabelados quando não há rugosidade tabelada para o material.");
-    dec.push("<b>Perdas localizadas:</b> por comprimento equivalente (ou coeficiente K) da tabela de norma indicada na seção " + S("normas") + ". Luvas e reduções são tratadas como <b>perda desprezada</b> (sem comprimento equivalente nas tabelas utilizadas); registro de pressão considerado como globo aberto e retenção como tipo pesado, as maiores perdas. Tubulação de <b>PPR</b>: método do fabricante, Δh = ΣK·v²/2g com o coeficiente K de cada conexão (sem converter em comprimento equivalente); conexão sem K no manual do fabricante fica <b>pendente</b>.");
-    dec.push("<b>Pressão mínima por ponto:</b> vale a maior entre a mínima da tabela de norma e a requerida pela peça no catálogo do fabricante, quando existir.");
-    dec.push("<b>Exceção da NBR 5626:2020</b> à pressão mínima de 5 kPa (trechos verticais de tomada d'água na saída de reservatório elevado): <b>não aplicada</b>; o cálculo avisa o ponto e quanto subir o nível, e a decisão é do responsável técnico.");
-    h += "<p>As decisões abaixo foram tomadas pelo projeto e valem para todo o cálculo:</p><ol class=\"regras\">" + dec.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ol>";
-    /* PROJETO INTELIGENTE (js/hidkit.js, js/hidambiente.js): o que o sistema decidiu sozinho ao posicionar os aparelhos e ligar
-       os ambientes — válvula e prumada, alturas dos pontos, posição da caixa sifonada, ventilação (distâncias da NBR 8160), espera
-       do ramal. Cada linha diz a fonte; o que ficou sem fonte aparece como pendência (nunca vira número). */
-    var da = objs(r.decisoesAutomaticas);
-    if (da.length) h += '<p>As decisões que o sistema tomou ao posicionar os aparelhos e ligar os ambientes (válvula e prumada, alturas dos pontos, caixa sifonada, ventilação, esperas) estão na <a href="#sec-decisoes">seção ' + S("decisoes") + "</a>, com a fonte de cada uma.</p>";
-    var pr = objs(r.premissas).filter(function (p) { return p.origem !== "confirmacao_rt"; }).concat(objs(af.premissas)).concat(c.es.premissas ? objs(c.es.premissas) : []).concat(c.rc ? objs(c.rc.premissas) : []);
-    /* a mesma premissa vinha do cálculo geral e do sistema: cada uma sai uma vez */
-    var jaP = {}; pr = pr.filter(function (p) { var k = [p.item, p.valor, p.origem].join("|"); if (jaP[k]) return false; jaP[k] = 1; return true; });
-    h += d.tab("Premissas registradas pelo cálculo", ["Item", "Valor", "Origem"],
-      pr.map(function (p) { return trw([td(t(p.item, "premissas")), td(t(p.valor, "premissas")), td(p.origem === "entrada" ? "dado de entrada" : (p.origem === "norma" ? "tabela de norma" : (p.origem === "padrao_motor" ? "padrão do cálculo" : (p.origem === "criterio_projetista" ? "critério do projetista (não normativo)" : t(p.origem || "—")))))]); }),
-      { classe: "compacta", vazio: "O resultado não registrou premissas." });
-    var o = obj(r.opcoes); void o;
-    h += "<p>Temperatura da água: " + un(af.temperatura_C, 0, "°C") + "; massa específica " + un(obj(af.fluido).rho, 2, "kg/m³") + "; viscosidade cinemática " + (fin(obj(af.fluido).nu) ? br(obj(af.fluido).nu * 1e6, 4) + NB + "mm²/s" : "—") + (obj(af.fluido).fonte ? " (fonte: " + t(af.fluido.fonte, "premissas") + ")." : ".") + "</p>";
-    /* CRITÉRIO DE PROJETISTA (js/hidcriterios.js): a qualidade do traçado do modelo e o que um projetista conferiria */
-    var Q = c.op.criterios;
-    if (Q && typeof Q === "object" && Q.apontamentos) {
-      var rotG = { dura: "PROIBIDO", alerta: "alerta", sugestao: "sugestão" };
-      h += "<h3>Qualidade do traçado (critério de projetista)</h3><p>Nota <b>" + esc(String(Q.nota)) + "/100</b> (" + esc(Q.conceito) + ") — " + Q.contagem.dura + " proibido(s), " + Q.contagem.alerta + " alerta(s), " + Q.contagem.sugestao + " sugestão(ões). Critérios em docs/hidro/CRITERIOS-DE-PROJETISTA.md (fonte de cada regra na tabela).</p>";
-      if (Q.apontamentos.length) h += d.tab("Apontamentos do critério de projetista", ["Gravidade", "Apontamento", "Ação recomendada", "Fonte"], Q.apontamentos.map(function (a) { return trw([td(rotG[a.gravidade] || a.gravidade), td("<b>" + esc(a.titulo) + ":</b> " + esc(a.texto)), td(esc(a.corrigir && a.corrigir.texto ? a.corrigir.texto : "Decisão do RT")), td(esc(a.fonte))]); }), { classe: "compacta", vazio: "Nenhum." });
-    }
-    return h;
-  }
-
-  /* ================================================================ 4 PROGRAMA */
-  function secPrograma(c, d) {
-    var p = c.r.programa, h = seloFixture(c);
-    if (!p || typeof p !== "object") return h + naoAbrCaixa(d, "o cálculo foi executado sem programa de necessidades (uso, população, consumo e reservação).", "programa de necessidades (população, consumo diário e reservação)");
-    h += "<p>Uso: <b>" + t(p.uso, "programa") + "</b>. Situação do programa: " + sit(p.status) + ".</p>";
-    var pop = obj(p.populacao), cons = obj(p.consumoDiario), res = obj(p.reservacao);
-    h += d.tab("População, consumo diário e reservação", ["Grandeza", thn("Valor"), "Cálculo", "Fonte"], [
-      trw([td("População"), tn(pop.status === "pendente" ? "não verificado" : un(pop.valor, 0, "pessoas")), td(passosLista(pop.passos, "programa")), td(fonteCurta(pop.fonte))], clsLinha(pop.status)),
-      trw([td("Consumo diário"), tn(cons.status === "pendente" ? "não verificado" : un(cons.L, 0, "L/dia")), td(passosLista(cons.passos, "programa")), td(fonteCurta(cons.fonte))], clsLinha(cons.status)),
-      trw([td("Reservação mínima"), tn(res.status === "pendente" ? "não verificado" : un(res.minimo_L, 0, "L")), td(passosLista(res.passos, "programa")), td(fonteCurta(res.fonte))], clsLinha(res.status)),
-      trw([td("Reservação máxima"), tn(res.status === "pendente" ? "não verificado" : un(res.maximo_L, 0, "L")), td("—"), td("—")]),
-      trw([td("Reserva de incêndio somada"), tn(un(res.incendio_L, 0, "L")), td(res.incendioOrigem ? t(res.incendioOrigem, "programa") : (res.incendio_L ? "informada na entrada" : "—")), td("—")]),
-      trw([td("<b>Reservação total mínima</b>"), tn(res.status === "pendente" ? "não verificado" : "<b>" + un(res.total_min_L, 0, "L") + "</b>"), td("mínima + incêndio"), td("—")], "tot")
-    ], { classe: "compacta" });
-    var ap = objs(p.aparelhosMinimos);
-    h += d.tab("Aparelhos mínimos × aparelhos do modelo", ["Aparelho", thn("Exigido"), thn("No modelo"), thn("Falta"), "Regra", "Fonte", "Situação"],
-      ap.map(function (a) { return trw([td(t(a.aparelho, "programa")), tn(br(a.exigido, 0)), tn(br(a.noModelo, 0)), tn(br(a.falta, 0)), td(t(a.regra, "programa")), td(fonteCurta(a.fonte)), td(a.status === "ok" ? sit("ok") : (a.status === "pendente" ? sit("pendente") : '<span class="falha">FALTA</span>'))], a.falta > 0 ? "linha-falha" : clsLinha(a.status)); }),
-      { classe: "compacta", vazio: "O programa não listou aparelhos mínimos para este uso (<b>não verificado</b>: falta a tabela de aparelhos mínimos)." });
-    arr(p.pendencias).forEach(function (x) { d.naoAbrangido("programa: " + (typeof x === "string" ? x : (x && (x.chave || x.motivo)) || "pendência")); });
-    return h;
-  }
-
-  /* ================================================================ 5 ÁGUA FRIA */
-  function secAF(c, d) {
-    var af = c.af, h = seloFixture(c);
-    var trs = objs(af.trechos);
-    if (!trs.length) return h + naoAbrCaixa(d, "o resultado não trouxe trechos de água fria.", "água fria (trechos)");
-    var al = obj(af.alimentacao);
-    h += "<p>Situação da água fria: " + sit(af.status) + ". Método de vazão: <b>" + t(af.metodoVazao || "—", "af") + "</b>. Fórmula de perda de carga: <b>" + t(af.formulaPerda || "—", "af") + "</b>.</p>";
-    h += d.tab("Alimentação", ["Item", thn("Valor")], [
-      trw([td("Tipo"), tn(t(al.tipo || "—", "af"))]),
-      trw([td("Nó de partida"), tn(t(al.no || "—", "af"))]),
-      trw([td("Cota da saída"), tn(un(al.cota, 2, "m"))]),
-      trw([td("Cota do nível d'água mínimo"), tn(un(al.nivelAgua, 2, "m"))]),
-      trw([td("Pressão disponível (rede pública)"), tn(un(al.pressao_kpa, 1, "kPa"))])
-    ], { classe: "ficha", nota: al.aviso ? "<b>Aviso:</b> " + t(al.aviso, "af") : "" });
-    h += h3(S("af") + ".1 Dimensionamento trecho a trecho");
-    h += d.tab("Água fria — dimensionamento por trecho (montante → jusante)",
-      ["Trecho", "De → para", "Mat.", thn("DN modelo"), thn("DN calc."), thn("Di (mm)"), thn("L (m)"), thn("Desn. (m)"), thn("ΣP"), thn("Q (L/s)"), thn("v (m/s)"), thn("J (m/m)"), thn("hf (m)"), thn("P mont. (kPa)"), thn("P jus. (kPa)"), "Situação"],
-      trs.map(function (x) {
-        var pend = x.status === "pendente";
-        return trw([td("<b>" + t(x.aresta || x.id, "af") + "</b>" + (x.travado ? " (travado)" : "")), td(t(x.de, "af") + " → " + t(x.para, "af")), td(t(x.material, "af")), tn(br(x.dnModelo, 0)), tn("<b>" + br(x.dn, 0) + "</b>"),
-          tn(br(x.di_mm, 1)), tn(br(x.comprimento_m, 2)), tn(br(x.desnivel_m, 2)), tn(br(x.somaPesos, 2)), tn(br(x.vazao_ls, 3)), tn(br(x.velocidade_ms, 2)), tn(br(x.J_m_m, 4)), tn(br(x.perda_m, 3)),
-          tn(br(x.pressaoMontante_kpa, 1)), tn(br(x.pressaoJusante_kpa, 1)), td(sit(x.status) + (pend && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status));
-      }), { classe: "resumo", nota: "ΣP: soma dos pesos relativos acumulados a jusante. hf = perda distribuída + localizada. A pressão em kPa é dinâmica (com escoamento)." });
-    h += h3(S("af") + ".2 Memória de cálculo por trecho");
-    h += d.tab("Água fria — passos do cálculo", ["Trecho", "Conexões (perda localizada)", "Passos"],
-      trs.map(function (x) {
-        var cx = objs(x.conexoes).map(function (k) { return t(k.tipo, "af") + (fin(k.leq_m) ? " (Leq " + br(k.leq_m, 2) + " m)" : (fin(k.k) ? " (K " + br(k.k, 2) + ")" : "")) + ": " + br(k.perda_m, 4) + " m" + pecaTxt(k); });
-        return trw([td("<b>" + t(x.aresta || x.id, "af") + "</b>"), td(cx.length ? cx.join("<br>") : "nenhuma"), td(passosLista(x.passos, "af trecho " + x.id))], clsLinha(x.status));
-      }), { classe: "compacta" });
-    var pts = objs(af.pontos);
-    h += h3(S("af") + ".3 Pontos de utilização e pressões");
-    h += d.tab("Pontos de utilização — pressão dinâmica × mínima",
-      ["Ponto", "Aparelho", thn("Cota (m)"), thn("Q (L/s)"), thn("Peso"), thn("P dinâmica (kPa)"), thn("P estática (kPa)"), thn("P mínima (kPa)"), thn("η"), "Situação"],
-      pts.map(function (p) {
-        return trw([td(t(p.famInst || p.no, "af")), td(t(p.aparelho, "af")), tn(br(p.cota, 2)), tn(br(p.vazao_ls, 2)), tn(br(p.peso, 2)), tn(br(p.pressaoDinamica_kpa, 1)), tn(br(p.pressaoEstatica_kpa, 1)),
-          tn(fin(p.pressaoMinima_kpa) ? br(p.pressaoMinima_kpa, 1) : "não verificado"), tn(br(p.eta, 2)), td(sit(p.status || (p.ok === true ? "ok" : (p.ok === false ? "reprovado" : "pendente"))))], clsLinha(p.status));
-      }), { classe: "resumo", vazio: "O resultado não trouxe pontos de utilização (<b>não verificado</b>: pressão nos aparelhos).", nota: "η = pressão mínima ÷ pressão dinâmica disponível (≤ 1 atende)." });
-    var pc = obj(af.pontoCritico);
-    if (pc.no) {
-      h += caixa("<b>Ponto mais desfavorável:</b> " + t(pc.famInst || pc.no, "af") + " (" + t(pc.aparelho || "—", "af") + "), folga de pressão de " + un(pc.folga_kpa, 2, "kPa") + ". Caminho crítico: " + dedupSeq(pc.caminho).map(function (x) { return t(x, "af"); }).join(" → ") + ".");
-    } else if (pts.length) {
-      h += naoAbrCaixa(d, "o resultado não identificou o ponto mais desfavorável.", "ponto mais desfavorável da água fria");
-    }
-    /* golpe de aríete na válvula de descarga (NBR 5626:2020, 6.9.6 e 6.17.1) */
-    var gps = objs(af.golpe);
-    if (gps.length) {
-      h += h3(S("af") + ".3b Golpe de aríete — válvulas e registros de fechamento");
-      h += d.tab("Golpe de aríete (Joukowsky/Michaud)", ["Ponto", thn("a (m/s)"), thn("L (m)"), thn("2L/a (s)"), thn("t adotado (s)"), "Regime", thn("Δp (kPa)"), thn("Pressão total (kPa)"), thn("Limite (kPa)"), "Situação"],
-        gps.map(function (g) { return trw([td(t(g.ponto, "af")), tn(fin(g.a_ms) ? br(g.a_ms, 1) : "—"), tn(fin(g.L_m) ? br(g.L_m, 2) : "—"), tn(fin(g.tCritico_s) ? br(g.tCritico_s, 4) : "—"), tn(g.tcInformado ? br(g.tc_s, 2) : "0 (instantâneo)"), td(g.regime === "michaud" ? "Michaud" : "Joukowsky"),
-          tn(fin(g.dp_kpa) ? br(g.dp_kpa, 1) + (g.porPremissa ? " (limite superior teórico)" : "") : "não calculado"), tn(fin(g.pTotal_kpa) && !g.porPremissa ? br(g.pTotal_kpa, 1) : "—"), tn(br(g.limite_kpa, 0)), td(g.porPremissa ? "Atende por premissa (NBR 15857)" : sit(g.status))], clsLinha(g.porPremissa ? "ok" : g.status)); }),
-        { classe: "compacta", nota: "Δp = ρ·a·v (Joukowsky) se t ≤ 2L/a; Δp = 2·ρ·L·v/t (Michaud) se mais lento. Limite: sobrepressão ≤ 200 kPa acima da pressão dinâmica de projeto (NBR 5626:2020, 6.9.6; 6.17.1). Pressão total = estática do ponto + Δp. Na válvula de descarga sem o tempo do fabricante o Δp de Joukowsky é só o limite superior teórico (informativo, não reprova)." });
-      gps.filter(function (g) { return g.premissa; }).forEach(function (g) { h += caixa("<b>Premissa (" + t(g.ponto, "af") + "):</b> " + t(g.premissa, "af") + " Com o tempo de fechamento do fabricante o cálculo passa a ser o de Michaud."); });
-    }
-    /* estática / VRP */
-    var maxEst = null; pts.forEach(function (p) { if (fin(p.pressaoEstatica_kpa) && (maxEst === null || p.pressaoEstatica_kpa > maxEst)) maxEst = p.pressaoEstatica_kpa; });
-    var vEst = c.verifs.filter(function (v) { return v.sistema === "agua_fria" && /est[áa]tic/i.test(String(v.nome)); });
-    h += h3(S("af") + ".4 Pressão estática e válvula redutora (VRP)");
-    if (vEst.length) {
-      h += d.tab("Verificação da pressão estática", ["Alvo", thn("Valor"), thn("Limite"), thn("η"), "Situação", "Fonte"],
-        vEst.map(function (v) { return trw([td(t(v.alvo, "af")), tn(v.status === "pendente" ? "não verificado" : un(v.valor, 1, v.unidade || "kPa")), tn(fin(v.limite) ? un(v.limite, 1, v.unidade || "kPa") : "—"), tn(br(v.eta, 2)), td(sit(v.status)), td(fonteCurta(v.fonte))], clsLinha(v.status)); }), { classe: "compacta" });
-      if (vEst.some(function (v) { return v.status === "reprovado"; })) h += caixa("Há ponto com pressão estática acima do limite: prever válvula redutora de pressão (VRP) ou reservatório intermediário na(s) coluna(s) indicada(s).", "alerta");
-    } else {
-      h += naoAbrCaixa(d, "a verificação da pressão estática máxima não consta no resultado" + (maxEst !== null ? " (maior pressão estática calculada nos pontos: " + un(maxEst, 1, "kPa") + ")" : "") + " — não verificado: falta <code>af.pressao.estatica_maxima</code> ou o cálculo da verificação.", "verificação da pressão estática máxima (VRP)");
-    }
-    return h + secPressao(c, d);
-  }
-  /* PRESSURIZAÇÃO (js/hidpressao.js, 18/10/2026): memorial PARAMETRIZADO — entradas, seleção na curva de cada
-     candidato, escolhido com o ponto de operação, verificação final da rede e especificação da instalação */
-  function secPressao(c, d) {
-    var PZ = global.HidPressao || (typeof require === "function" ? (function () { try { return require("./hidpressao.js"); } catch (e) { return null; } })() : null);
-    var M = PZ && PZ.memorial ? PZ.memorial(c.r) : null; if (!M || !arr(M.secoes).length) return "";
-    var h = h3(S("af") + ".5 Pressurização");
-    M.secoes.forEach(function (s) {
-      h += "<h4>" + esc(s.titulo) + "</h4>";
-      arr(s.tabelas).forEach(function (tb) {
-        h += d.tab(esc(tb.titulo), arr(tb.cab).map(esc), arr(tb.linhas).map(function (ln) { return trw(arr(ln).map(function (x) { return td(t(x, "pressurização")); }), /não atende|não resolve/.test(arr(ln).join(" ")) ? "linha-falha" : ""); }), { classe: "compacta" });
-      });
-      arr(s.paragrafos).forEach(function (p) { h += "<p>" + t(p, "pressurização") + "</p>"; });
-    });
-    return h;
-  }
-
-  /* ================================================================ 6 ESGOTO */
-  /* a peça da ficha (js/hidpecas.js) que deu o coeficiente, com a fonte — "joelho90 … ← Joelho 90° PVC soldável DE 25 (Tigre, p. 36)" */
-  function pecaTxt(k) {
-    var p = obj(k.peca); if (!p.id) return "";
-    var f = obj(k.fonteFicha), fo = f.doc ? String(f.doc).split(" (")[0].split(",")[0] + (f.pagina ? ", " + String(f.pagina).replace(/^PDF\s*/i, "") : "") : "";
-    return " <small class=\"peca\">← " + esc(p.descricao || p.id) + (fo ? " · " + esc(fo) : "") + (k.semValorTabelado ? " · sem valor tabelado (premissa)" : "") + "</small>";
-  }
-  /* MATERIAIS E PEÇAS ESPECIFICADOS — pedido do Rogério (17/10/2026): cada peça com o ícone renderizado, a descrição,
-     o código, a norma do produto e o coeficiente usado no cálculo. A lista vem de opcoes.materiais (a tela monta com
-     HidPecas.listaMaterial sobre o quantitativo do modelo); sem ela, das peças que o próprio resultado usou. Os ícones
-     chegam em opcoes.icones ({ nome: data URL }) — o memorial sai com as imagens DENTRO (vale impresso e em PDF). */
-  function secMateriais(c, d) {
-    var PC = global.HidPecas || (typeof require === "function" ? (function () { try { return require("./hidpecas.js"); } catch (e) { return null; } })() : null);
-    var ic = obj(c.op.icones), lista = PC && PC.agrupar ? PC.agrupar(objs(c.op.materiais)) : objs(c.op.materiais),   /* a mesma peça em 3 aplicações do SINAPI saía em 3 linhas iguais */ usadas = PC && PC.doResultado ? PC.doResultado(c.r) : [], h = "";
-    if (!lista.length && usadas.length) lista = usadas.map(function (u) { var fc = PC.ficha(u.ficha); return { ficha: u.ficha, icone: u.icone, descricao: u.descricao, quantidade: null, unidade: fc ? fc.identificacao.unidade : "", fabricante: fc ? arr(fc.comercial.fabricante).map(function (x) { return x.fabricante + " " + x.codigo; }) : [], norma: u.norma, coeficientes: u.coeficientes, preco: fc ? PC.precoPara(fc) : null }; });
-    if (!lista.length) return naoAbrCaixa(d, "o modelo não trouxe a lista de material e o resultado não usou peça com ficha técnica.", "materiais e peças especificados");
-    var semIcone = 0;
-    h += "<p>Peças do modelo com a ficha técnica do catálogo: a imagem é a geometria da própria peça; o código SINAPI é o da composição da aplicação (data-base indicada) e o coeficiente é o que o cálculo leu da ficha, com a fonte.</p>";
-    h += d.tab("Materiais e peças especificados", ["Peça", "Descrição", thn("Qtd."), "Fabricante (código)", "SINAPI (data-base)", "Norma do produto", "Coeficientes usados no cálculo (fonte)"],
-      lista.map(function (l) {
-        var src = l.icone ? ic[l.icone] : null; if (!src) semIcone++;
-        var img = src && imgOk(src) ? '<img class="peca-ico" src="' + esc(src) + '" alt="' + esc(l.descricao) + '">' : '<span class="peca-ico vazio">sem ícone</span>';
-        var pr = obj(l.preco), prs = objs(l.precos).filter(function (x) { return x.codigo; }), umCod = function (x) { return "<b>" + esc(x.codigo) + "</b>" + (x.data ? " (" + esc(String(x.data).split("-").reverse().join("/")) + ")" : ""); }, sin = prs.length ? prs.map(umCod).join("<br>") : pr.codigo ? umCod(pr) : (pr.estimativa ? "sem composição própria (preço estimado pelo mais alto, ref. " + esc(pr.codigoReferencia || "") + ")" : (l.incluso ? esc(l.incluso) : (pr.referenciaMercado ? "sem composição SINAPI (preço de mercado)" : '<span class="pend">sem composição SINAPI</span>')));
-        var co = objs(l.coeficientes).map(function (k) { return esc(k.rotulo) + ": " + (k.pendente ? '<span class="pend">' + esc(k.texto) + "</span>" : "<b>" + esc(k.texto) + "</b>" + (k.fonte ? " <small>(" + esc(k.fonte) + ")</small>" : "")); });
-        return trw([td(img, "ico"), td("<b>" + t(l.descricao, "materiais") + "</b>" + (l.produto ? "<br><small>" + t(l.produto, "materiais") + "</small>" : "") + (l.origem === "importada" ? "<br><small>família importada mapeada para o tipo nativo</small>" : "")),
-          tn(fin(l.quantidade) ? br(l.quantidade, l.unidade === "m" ? 2 : 0) + NB + esc(l.unidade || "") : "—"), td(arr(l.fabricante).length ? arr(l.fabricante).map(esc).join("<br>") : "—"), td(sin),
-          td(l.norma ? esc(l.norma) : '<span class="pend">não consta no catálogo</span>'), td(co.length ? co.join("<br>") : "—")]);
-      }), { classe: "catalogo", nota: "Coeficiente pendente = a tabela da fonte necessária ainda não está no acervo (nunca valor de memória)." });
-    if (usadas.length) {
-      h += h3(S("materiais") + ".1 Peças lidas pelo cálculo");
-      h += d.tab("Coeficiente de cada peça no cálculo, trecho a trecho", ["Peça", "Uso no cálculo", "Trechos / pontos"],
-        usadas.map(function (u) { var src = u.icone ? ic[u.icone] : null; return trw([td((src && imgOk(src) ? '<img class="peca-ico mini" src="' + esc(src) + '" alt=""> ' : "") + "<b>" + esc(u.descricao) + "</b>"), td(u.usos.map(function (x) { return esc(x); }).join("<br>")), td(u.trechos.map(function (x) { return esc(x); }).join(", "))]); }),
-        { classe: "compacta", nota: "Água fria e quente: comprimento equivalente (Leq) ou K da ficha da peça real do nó. Esgoto: UHC da ficha da família do aparelho." });
-    }
-    d.semIcone = semIcone; d.nMateriais = lista.length;   /* a tela confere (não é divergência de cálculo: a célula já diz "sem ícone") */
-    return h;
-  }
-  function secES(c, d) {
-    var es = c.es, h = seloFixture(c), trs = objs(es.trechos);
-    if (!trs.length) return h + naoAbrCaixa(d, "o resultado não trouxe trechos de esgoto.", "esgoto (trechos)");
-    h += "<p>Situação do esgoto: " + sit(es.status) + ". Dimensionamento pelo método tabular da NBR 8160: DN pela soma das unidades Hunter de contribuição (UHC) a jusante, sem diminuição de diâmetro no sentido do escoamento.</p>";
-    var pts = objs(es.pontos);
-    h += d.tab("Unidades Hunter de contribuição por aparelho", ["Ponto", "Aparelho", thn("UHC"), thn("DN mín. (mm)"), "Situação"],
-      pts.map(function (p) { return trw([td(t(p.famInst || p.peca || p.no, "es")), td(t(p.aparelho, "es")), tn(fin(p.uhc) ? br(p.uhc, 0) : "não verificado"), tn(fin(p.dnMin) ? br(p.dnMin, 0) : "—"), td(sit(p.status))], clsLinha(p.status)); }),
-      { classe: "compacta", vazio: "O resultado não trouxe os pontos de esgoto (<b>não verificado</b>: UHC por aparelho)." });
-    var NCLASSE = { ramal_descarga: "ramal de descarga", ramal_esgoto: "ramal de esgoto", tubo_queda: "tubo de queda", subcoletor: "subcoletor / coletor" };
-    h += h3(S("es") + ".1 Ramais, tubos de queda e subcoletores");
-    h += d.tab("Esgoto — dimensionamento por trecho", ["Trecho", "Classe", "Mat.", thn("DN modelo"), thn("DN calc."), thn("UHC"), thn("Decl. (%)"), thn("Decl. mín. (%)"), "Situação"],
-      trs.map(function (x) {
-        return trw([td("<b>" + t(x.aresta || x.id, "es") + "</b>" + (x.travado ? " (travado)" : "")), td(NCLASSE[x.classe] || t(x.classe, "es")), td(t(x.material, "es")), tn(br(x.dnModelo, 0)), tn("<b>" + br(x.dn, 0) + "</b>"), tn(br(x.uhc, 0)),
-          tn(fin(x.declividade_pct) ? br(x.declividade_pct, 1) : "—"), tn(fin(x.declividadeMin_pct) ? br(x.declividadeMin_pct, 1) : "—"), td(sit(x.status) + (x.status === "pendente" && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status));
-      }), { classe: "resumo", nota: "Declividade em branco: trecho vertical (ramal de descarga, tubo de queda). Subcoletor e coletor: declividade do modelo × mínima da tabela." });
-    h += d.tab("Esgoto — passos do cálculo", ["Trecho", "Passos"], trs.map(function (x) { return trw([td("<b>" + t(x.aresta || x.id, "es") + "</b>"), td(passosLista(x.passos, "es trecho " + x.id))], clsLinha(x.status)); }), { classe: "compacta" });
-    var vt = objs(es.ventilacao);
-    h += h3(S("es") + ".2 Ventilação");
-    h += d.tab("Ventilação — primária, ramais e colunas", ["Elemento", "Tipo", thn("DN modelo"), thn("DN exigido"), thn("UHC"), thn("Compr. (m)"), "Passos", "Situação"],
-      vt.map(function (v) { return trw([td("<b>" + t(v.id, "es") + "</b>"), td(t(v.tipo, "es")), tn(br(v.dnModelo, 0)), tn(fin(v.dnReq) ? br(v.dnReq, 0) : "—"), tn(br(v.uhc, 0)), tn(br(v.comprimento_m, 2)), td(passosLista(v.passos, "es ventilação " + v.id)), td(sit(v.status))], clsLinha(v.status)); }),
-      { classe: "compacta", vazio: "O resultado não trouxe elementos de ventilação (<b>não verificado</b>: ventilação)." });
-    var tq = objs(es.tubosQueda);
-    if (tq.length) h += "<p>Tubos de queda identificados: " + tq.map(function (q) { return t(typeof q === "object" ? (q.id || q.nome || JSON.stringify(q)) : q, "es"); }).join(", ") + ".</p>";
-    h += h3(S("es") + ".3 Desconectores e caixas");
-    h += naoAbrCaixa(d, "o resultado não dimensiona caixas de inspeção, fossa/filtro/sumidouro nem a distância do coletor ao ponto de lançamento (a caixa de gordura tem tipo e capacidade pelas decisões do projeto, NBR 8160, 5.1.5.1). Esses itens ficam para emissão posterior ou para cálculo à parte. Os avisos de desconector (distância à ventilação) constam na seção " + S("pendencias") + ".", "caixas de inspeção e destino final do esgoto (a caixa de gordura consta nas decisões do projeto)");
-    return h;
-  }
-
-  /* ================================================================ 7 RECALQUE */
-  function secRecalque(c, d) {
-    var rc = c.rc, h = seloFixture(c);
-    if (!rc) return h + naoAbrCaixa(d, "o cálculo foi executado sem dados de recalque (níveis, vazão, bombas).", "recalque (AMT, NPSH e escolha da bomba)");
-    h += "<p>Situação do recalque: " + sit(rc.status) + ".</p>";
-    h += d.tab("Altura manométrica total e NPSH disponível", ["Grandeza", thn("Valor")], [
-      trw([td("Vazão de projeto"), tn(un(rc.vazao_m3h, 2, "m³/h"))]),
-      trw([td("Altura geométrica Hg"), tn(un(rc.Hg_m, 2, "m"))]),
-      trw([td("Perda de carga na sucção"), tn(un(rc.perdaSuccao_m, 2, "m"))]),
-      trw([td("Perda de carga no recalque"), tn(un(rc.perdaRecalque_m, 2, "m"))]),
-      trw([td("<b>Altura manométrica total (AMT)</b>"), tn("<b>" + un(rc.AMT_m, 2, "m") + "</b>")], "tot"),
-      trw([td("<b>NPSH disponível</b>"), tn("<b>" + un(rc.NPSHd_m, 2, "m") + "</b>")], "tot")
-    ], { classe: "ficha" });
-    var dz = obj(rc.dimensionamento), lnR = obj(dz.recalque), lnS = obj(dz.succao), esc0 = obj(rc.escolha);
-    if (lnR.dn != null) {
-      h += d.tab("Diâmetros do recalque e da sucção", ["Item", thn("Valor")], [
-        trw([td("Fórmula"), tn(t(lnR.origem === "Forchheimer" || lnS.origem !== "informado" ? "Forchheimer: D = c · X^0,25 · √Q (D em m, Q em m³/s, X = horas de funcionamento ÷ 24)" : "DN informado pelo projetista (só conferido)", "recalque"))]),
-        trw([td("Coeficiente c"), tn(fin(dz.coeficiente) ? br(dz.coeficiente, 2) : "—")]),
-        trw([td("Horas de funcionamento por dia (origem)"), tn(fin(dz.horas) ? br(dz.horas, 1) + " h (" + t(dz.horasOrigem || "—", "recalque") + ")" : "—")]),
-        trw([td("X = horas ÷ 24"), tn(fin(dz.X) ? br(dz.X, 4) : "—")]),
-        trw([td("Q de projeto"), tn(fin(dz.Q_m3s) ? br(dz.Q_m3s, 6) + NB + "m³/s (" + un(rc.vazao_m3h, 2, "m³/h") + ")" : "—")]),
-        trw([td("D calculado"), tn(fin(dz.D_calc_m) ? br(dz.D_calc_m * 1000, 2) + NB + "mm" : "—")]),
-        trw([td("<b>DN adotado — recalque</b>"), tn("<b>DN " + br(lnR.dn, 0) + "</b> (" + t(lnR.origem || "—", "recalque") + (fin(lnR.di_mm) ? "; DI " + br(lnR.di_mm, 1) + NB + "mm" : "") + ")")], "tot"),
-        trw([td("<b>DN adotado — sucção</b>"), tn("<b>DN " + br(lnS.dn, 0) + "</b> (" + t(lnS.origem || "—", "recalque") + (fin(lnS.di_mm) ? "; DI " + br(lnS.di_mm, 1) + NB + "mm" : "") + ")")], "tot"),
-        trw([td("Velocidade no recalque / na sucção"), tn(un(dz.velocidadeRecalque_ms, 2, "m/s") + " / " + un(dz.velocidadeSuccao_ms, 2, "m/s"))]),
-        trw([td("AMT / NPSH disponível"), tn(un(rc.AMT_m, 2, "m") + " / " + un(rc.NPSHd_m, 2, "m"))]),
-        trw([td("Potência da bomba escolhida"), tn(fin(esc0.potencia_cv) ? br(esc0.potencia_cv, 2) + NB + "cv (informada no catálogo)" : "—")])
-      ], { classe: "ficha", nota: dz.coeficiente != null ? "<b>Fonte:</b> " + t(dz.nota || "", "recalque") : "" });
-      var gr_ = obj(dz.golpeRecalque);
-      if (fin(gr_.dp_kpa)) h += caixa("<b>Golpe na parada da bomba (informativo, pior caso):</b> celeridade " + un(gr_.a_ms, 0, "m/s") + ", 2L/a = " + un(gr_.tCritico_s, 3, "s") + ", Joukowsky Δp = " + un(gr_.dp_kpa, 1, "kPa") + (fin(gr_.limite_kpa) ? " (limite de sobrepressão de " + un(gr_.limite_kpa, 0, "kPa") + ", NBR 5626:2020, 6.9.6)" : "") + ".");
-    }
-    h += "<h3>Memória de cálculo</h3><ol class=\"regras\">" + arr(rc.passos).map(function (x) { return "<li>" + t(x, "recalque") + "</li>"; }).join("") + "</ol>";
-    var cs = arr(rc.curvaSistema);
-    h += d.tab("Curva do sistema (altura necessária × vazão)", [thn("Q (m³/h)"), thn("H (m)")], cs.map(function (p) { return trw([tn(br(p.q_m3h, 2)), tn(br(p.h_m, 2))]); }), { classe: "compacta", vazio: "O resultado não trouxe a curva do sistema (<b>não verificado</b>)." });
-    var esc_ = obj(rc.escolha);
-    if (esc_.id) {
-      h += caixa("<b>Bomba escolhida:</b> " + t(esc_.nome || esc_.id, "recalque") + ". Ponto de operação: Q = " + un(esc_.q_op, 2, "m³/h") + ", H = " + un(esc_.h_op, 2, "m") + "; NPSH requerido " + un(esc_.npshr, 2, "m") + " × disponível " + un(esc_.npshd, 2, "m") + (fin(esc_.potencia_cv) ? "; potência informada " + un(esc_.potencia_cv, 1, "cv") : "") + ". " + (esc_.aprovada === true ? sit("ok") : (esc_.aprovada === false ? sit("reprovado") : sit("pendente"))));
-    } else {
-      h += naoAbrCaixa(d, "nenhuma bomba foi escolhida (sem catálogo informado ou nenhuma atende).", "escolha da bomba de recalque");
-    }
-    var rk = objs(rc.ranking);
-    h += d.tab("Bombas avaliadas", ["Bomba", thn("Q op. (m³/h)"), thn("H op. (m)"), thn("NPSHr (m)"), thn("NPSHd (m)"), "Situação", "Motivos"],
-      rk.map(function (b) { return trw([td(t(b.nome || b.id, "recalque")), tn(br(b.q_op, 2)), tn(br(b.h_op, 2)), tn(br(b.npshr, 2)), tn(br(b.npshd, 2)), td(b.aprovada === true ? sit("ok") : (b.aprovada === false ? sit("reprovado") : sit("pendente"))), td(arr(b.motivos).map(function (m) { return t(m, "recalque"); }).join("; ") || "—")], b.aprovada === false ? "linha-falha" : ""); }),
-      { classe: "compacta" });
-    return h;
-  }
-
-
-  /* ================================================================ ÁGUA QUENTE (fase 2) */
-  function secAQ(c, d) {
-    var aq = c.aq, h = seloFixture(c);
-    if (!aq) return h + naoAbrCaixa(d, "o cálculo foi executado sem água quente (nem rede no modelo, nem dados de consumo/aquecimento).", "água quente");
-    var S0 = S("aq");
-    h += "<p>Situação da água quente: " + sit(aq.status) + ". Vazões por aparelho: <b>" + t(aq.fonteVazoes === "envoltoria" ? "envoltória (o maior entre o manual Tigre 2025 e a USP 1994/NBR 7198:1993, por aparelho)" : aq.fonteVazoes, "aq") + "</b>.</p>";
-    var T = obj(aq.temperaturas);
-    h += h3(S0 + ".1 Temperaturas e mistura");
-    h += "<ol class=\"regras\">" + arr(T.passos).map(function (x) { return "<li>" + t(x, "aq") + "</li>"; }).join("") + "</ol>";
-    var cs = obj(aq.consumo);
-    if (aq.consumo) {
-      h += h3(S0 + ".2 Consumo diário");
-      var ps = arr(cs.passosPopulacao).concat(cs.porUso ? arr(cs.porUso.passos) : []).concat(cs.porAquecedor ? arr(cs.porAquecedor.passos) : []);
-      h += "<ol class=\"regras\">" + ps.map(function (x) { return "<li>" + t(x, "aq") + "</li>"; }).join("") + "</ol>";
-      h += "<p>Volume diário de água quente adotado: " + (fin(cs.volumeNecessario_L) ? "<b>" + un(cs.volumeNecessario_L, 1, "L") + "</b> (" + t(cs.metodoAdotado, "aq") + ")" : "<b>não verificado</b>") + ".</p>";
-    }
-    var ah = aq.aquecimento;
-    if (ah) {
-      h += h3(S0 + ".3 Aquecimento (" + t(ah.tipo || "—", "aq") + ")");
-      h += "<ol class=\"regras\">" + arr(ah.passos).map(function (x) { return "<li>" + t(x, "aq") + "</li>"; }).join("") + "</ol><p>Situação: " + sit(ah.status) + ".</p>";
-    }
-    var dv = objs(aq.divergencias);
-    if (dv.length) h += d.tab("Água quente — divergência entre as fontes de vazão/peso (adotado o maior)", ["Aparelho", "Grandeza", thn("Tigre 2025"), thn("USP 1994"), "Adotado"],
-      dv.map(function (x) { return trw([td(t(x.aparelho, "aq")), td(t(x.coluna, "aq")), tn(br(x.tigre, 3)), tn(br(x.usp1994, 3)), td(t(x.adotado, "aq"))]); }), { classe: "compacta" });
-    var trs = objs(aq.trechos);
-    if (trs.length) {
-      var al = obj(aq.alimentacao);
-      h += h3(S0 + ".4 Rede de água quente trecho a trecho");
-      h += "<p>Alimentação: " + t(al.tipo || "—", "aq") + (fin(al.carga_m) ? ", carga " + un(al.carga_m, 3, "m") : "") + (al.origemNivelMax ? "; estática pelo " + t(al.origemNivelMax, "aq") : "") + ". Método e limites: os da água fria (NBR 5626:2020, que trata água fria e quente); propriedades da água a " + un(aq.temperatura_C, 0, "°C") + ".</p>";
-      h += d.tab("Água quente — dimensionamento por trecho (aquecedor → pontos)",
-        ["Trecho", "Mat.", thn("DN modelo"), thn("DN calc."), thn("Di (mm)"), thn("L (m)"), thn("ΣP"), thn("Q (L/s)"), thn("v (m/s)"), thn("hf (m)"), thn("P jus. (kPa)"), "Situação"],
-        trs.map(function (x) {
-          return trw([td("<b>" + t(x.aresta || x.id, "aq") + "</b>" + (x.travado ? " (travado)" : "")), td(t(x.material, "aq")), tn(br(x.dnModelo, 0)), tn("<b>" + br(x.dn, 0) + "</b>"), tn(br(x.di_mm, 1)), tn(br(x.comprimento_m, 2)),
-            tn(br(x.somaPesos, 2)), tn(br(x.vazao_ls, 3)), tn(br(x.velocidade_ms, 2)), tn(br(x.perda_m, 3)), tn(br(x.pressaoJusante_kpa, 1)), td(sit(x.status) + (x.status === "pendente" && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status));
-        }), { classe: "resumo" });
-      h += d.tab("Água quente — passos do cálculo", ["Trecho", "Passos"], trs.map(function (x) { return trw([td("<b>" + t(x.aresta || x.id, "aq") + "</b>"), td(passosLista(x.passos, "aq trecho " + x.id))], clsLinha(x.status)); }), { classe: "compacta" });
-      h += d.tab("Água quente — pontos de utilização", ["Ponto", "Aparelho", thn("Q (L/s)"), thn("Peso"), thn("P dinâmica (kPa)"), thn("P mínima (kPa)"), "Situação"],
-        objs(aq.pontos).map(function (p) { return trw([td(t(p.famInst || p.no, "aq")), td(t(p.aparelho, "aq")), tn(br(p.vazao_ls, 2)), tn(br(p.peso, 2)), tn(br(p.pressaoDinamica_kpa, 1)), tn(fin(p.pressaoMinima_kpa) ? br(p.pressaoMinima_kpa, 1) : "não verificado"), td(sit(p.status))], clsLinha(p.status)); }), { classe: "compacta" });
-    }
-    var mx = objs(aq.misturadores);
-    if (mx.length) h += d.tab("Misturadores — pressão da água fria × da quente no mesmo ponto", ["Ponto", thn("p AF (kPa)"), thn("p AQ (kPa)"), thn("|Δp| (kPa)"), thn("Limite (kPa)"), "Situação"],
-      mx.map(function (m) { return trw([td(t(m.famInst, "aq")), tn(br(m.pAF_kpa, 1)), tn(br(m.pAQ_kpa, 1)), tn(br(m.dif_kpa, 1)), tn(fin(m.limite_kpa) ? br(m.limite_kpa, 1) : "sem fonte"), td(sit(m.status))], clsLinha(m.status)); }), { classe: "compacta" });
-    var rc = aq.recirculacao;
-    if (rc && rc.maior) h += "<p>Retorno (recirculação): maior comprimento aquecedor → ponto = " + un(rc.maior.comprimento_m, 2, "m") + " (" + t(rc.maior.famInst, "aq") + ")" + (fin(rc.maior.volume_L) ? ", com " + un(rc.maior.volume_L, 2, "L") + " de água parada no tubo" : "") + "; limite " + (fin(rc.limite_m) ? un(rc.limite_m, 1, "m") + (rc.origemLimite === "entrada" ? " (informado pelo projetista)" : "") : "<b>sem fonte — não verificado</b>") + ".</p>";
-    var rt = aq.retorno;
-    if (rt) h += "<p><b>Rede de retorno e bomba de recirculação</b> (" + sit(rt.status) + "):</p><ol class=\"regras\">" + arr(rt.passos).map(function (x) { return "<li>" + t(x, "aq") + "</li>"; }).join("") + "</ol>";
-    var sl = aq.solar;
-    if (sl) {
-      h += h3(S0 + ".5 Aquecimento solar (" + t(sl.edicao, "aq") + ")") + "<p>Situação: " + sit(sl.status) + ". Valores e requisitos de cópia de consulta NÃO licenciada à RA; conferir no exemplar licenciado e contra a Emenda 1 (06/2021).</p>";
-      h += "<ol class=\"regras\">" + arr(sl.passos).map(function (x) { return "<li>" + t(x, "aq") + "</li>"; }).join("") + "</ol>";
-      var dc = objs(sl.documentacao);
-      if (dc.length) h += d.tab("Solar — documentação mínima do projeto (NBR 15569:2020, item 4.1)", ["Item", "Conteúdo", "Situação"], dc.map(function (x) { return trw([td(t(x.letra + ")", "aq")), td(t(x.texto, "aq")), td(t(x.situacao, "aq"))], /^pendente/.test(x.situacao) ? "linha-alerta" : ""); }), { classe: "compacta" });
-    }
-    var pt = objs(aq.pressaoTubo);
-    if (pt.length) h += "<p>Pressão de serviço dos tubos na temperatura da água (catálogo): " + pt.map(function (x) { return t(x.material + " " + (x.classe || ""), "aq") + " " + un(x.pressao_kpa, 1, "kPa") + " a " + x.temperatura_C + " °C"; }).join("; ") + ".</p>";
-    var dl = objs(aq.dilatacao).filter(function (x) { return fin(x.deltaL_mm); });
-    if (dl.length) h += d.tab("Dilatação térmica por trecho (ΔL = α·L·ΔT)", ["Trecho", "Mat.", thn("L (m)"), thn("α (mm/m·°C)"), thn("ΔT (°C)"), thn("ΔL (mm)")],
-      dl.map(function (x) { return trw([td(t(x.aresta || x.trecho, "aq")), td(t(x.material, "aq")), tn(br(x.comprimento_m, 2)), tn(br(x.alfa_mm_m_C, 3)), tn(br(x.deltaT_C, 0)), tn(br(x.deltaL_mm, 1))]); }), { classe: "compacta" });
-    var iso = obj(aq.isolamento);
-    if (aq.isolamento) h += caixa("<b>Isolamento térmico:</b> " + t(iso.exigencia || "exigência não lida", "aq") + ". " + t(iso.perdaCalor, "aq") + ".", "neutra");
-    if (trs.length) {
-      d.naoAbrangido("água quente: DN mínimo dos sub-ramais (tabela em polegada sem correspondência de DE para PPR/CPVC na base)");
-      d.naoAbrangido("água quente: liras e juntas de dilatação (tabela de liras do fabricante com unidade a conferir) e perda de calor (fórmula pendente na fonte)");
-    }
-    return h;
-  }
-
-  /* ================================================================ PLUVIAL (fase 2) */
-  function secAP(c, d) {
-    var ap = c.ap, h = seloFixture(c);
-    if (!ap && c.ch) return h + secCH(c, d, S("ap"));
-    if (!ap) return h + naoAbrCaixa(d, "o cálculo foi executado sem águas pluviais (nem condutores no modelo, nem áreas/calhas).", "águas pluviais");
-    var S0 = S("ap"), I = obj(ap.intensidade);
-    h += "<p>Situação das águas pluviais: " + sit(ap.status) + ".</p>";
-    h += h3(S0 + ".1 Intensidade pluviométrica");
-    h += "<ol class=\"regras\">" + arr(I.passos).map(function (x) { return "<li>" + t(x, "ap") + "</li>"; }).join("") + "</ol>";
-    h += "<p>I = " + (fin(I.valor_mm_h) ? "<b>" + un(I.valor_mm_h, 0, "mm/h") + "</b> — " + (I.origem === "informada" ? "<b>informada pelo projetista</b>: " + t(obj(I.fonte).doc, "ap") : fonteCurta(I.fonte)) : "<b>não verificado</b> (sem intensidade com fonte)") + ".</p>";
-    var as = objs(ap.areas);
-    h += d.tab("Áreas de contribuição e vazões (Q = I·A/60)", ["Área", "Caso", thn("A (m²)"), thn("Q (L/min)"), "Passos", "Situação"],
-      as.map(function (a) { return trw([td(t(a.id, "ap")), td(t(a.caso || "informada", "ap")), tn(br(a.area_m2, 2)), tn(br(a.vazao_l_min, 1)), td(passosLista(a.passos, "ap área " + a.id)), td(sit(a.status))], clsLinha(a.status)); }),
-      { classe: "compacta", vazio: "Nenhuma área de contribuição informada." });
-    var chs = objs(ap.calhas);
-    if (chs.length) h += d.tab("Calhas", ["Calha", "Seção", thn("i (%)"), thn("Q projeto (L/min)"), thn("Capacidade (L/min)"), "Método", "Situação"],
-      chs.map(function (x) { return trw([td(t(x.id, "ap")), td(t(x.secao, "ap") + (fin(x.lamina_mm) ? "<br>lâmina " + un(x.lamina_mm, 0, "mm") : (x.secao === "retangular" ? "<br><b>lâmina não verificada</b>" : ""))), tn(br(x.declividade_pct, 2)), tn(br(x.vazaoProjeto_l_min, 1)), tn(br(x.capacidade_l_min, 1)), td(t(x.metodoCapacidade || "—", "ap") + "<br>" + passosLista(x.passos, "ap calha")), td(sit(x.status))], clsLinha(x.status)); }), { classe: "compacta" });
-    var trs = objs(ap.trechos);
-    if (trs.length) {
-      h += h3(S0 + ".2 Condutores");
-      h += d.tab("Condutores verticais e horizontais", ["Trecho", "Classe", "Mat.", thn("DN modelo"), thn("DN calc."), thn("Q (L/min)"), thn("i (%)"), thn("i mín. (%)"), "Situação"],
-        trs.map(function (x) { return trw([td("<b>" + t(x.aresta || x.id, "ap") + "</b>" + (x.travado ? " (travado)" : "")), td(t(x.classe, "ap")), td(t(x.material, "ap")), tn(br(x.dnModelo, 0)), tn("<b>" + br(x.dn, 0) + "</b>"), tn(br(x.vazao_l_min, 1)), tn(br(x.declividade_pct, 2)), tn(br(x.declividadeMin_pct, 2)),
-          td(sit(x.status) + (x.status === "pendente" && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status)); }), { classe: "resumo", nota: "DN nunca diminui no sentido do escoamento. Condutor vertical pela tabela DN × vazão (Botelho & Ribeiro Jr.); horizontal pela tabela DN × n × declividade, na coluna de declividade não acima da do trecho." });
-      h += d.tab("Condutores — passos do cálculo", ["Trecho", "Passos"], trs.map(function (x) { return trw([td("<b>" + t(x.aresta || x.id, "ap") + "</b>"), td(passosLista(x.passos, "ap trecho " + x.id))], clsLinha(x.status)); }), { classe: "compacta" });
-    }
-    var apr = ap.aproveitamento;
-    if (apr) {
-      h += h3(S0 + ".3 Aproveitamento de água de chuva (NBR 15527)");
-      h += caixa("<b>Edição:</b> os métodos e coeficientes foram lidos em fontes que citam a NBR 15527:2007; a vigente é a 2019 — conferir antes de assinar.", "alerta");
-      h += "<ol class=\"regras\">" + arr(apr.passos).map(function (x) { return "<li>" + t(x, "ap") + "</li>"; }).join("") + "</ol>";
-      h += d.tab("Reservatório de água de chuva — métodos", ["Método", thn("Volume (L)"), "Passos", "Situação"],
-        objs(apr.metodos).map(function (m) { return trw([td(t(m.metodo, "ap")), tn(br(m.volume_L, 0)), td(passosLista(m.passos, "ap método")), td(sit(m.status))], clsLinha(m.status)); }), { classe: "compacta", vazio: "Métodos não calculados (<b>não verificado</b>)." });
-    }
-    if (c.ch) h += secCH(c, d, S0);
-    if (chs.length && !chs.some(function (c0) { return c0 && c0.bocal; })) d.naoAbrangido("pluvial: bocal de saída das calhas pelo ábaco da NBR 10844 (lâmina × comprimento) — ábaco não digitalizado");
-    d.naoAbrangido("pluvial: calhas de piso e grelhas (tabela do fabricante não transcrita)");
-    return h;
-  }
-  /* ================================================================ CHUVA E REÚSO (V9) */
-  function secCH(c, d, S0) {
-    var ch = c.ch, cp = obj(ch.captacao), ds = obj(ch.descarte), dm = obj(ch.demanda), rs = obj(ch.reservatorio), rd = obj(ch.rede), ru = ch.reuso, h = "";
-    h += h3(S0 + ".4 Aproveitamento de água de chuva (NBR 15527:2019)");
-    h += "<p>Situação do aproveitamento de água de chuva: " + sit(ch.status) + ".</p>";
-    h += caixa("<b>Edição e conferência:</b> o texto da NBR 15527:2019 foi consultado em cópia de consulta; os valores devem ser conferidos no exemplar da norma antes da assinatura do projeto. A edição 2019 não traz método de dimensionamento do reservatório nem tabela de coeficiente de escoamento: o volume decorre da simulação do balanço de massa (premissa do responsável técnico, itens 4.4.2 e 4.4.10), com a chuva, o coeficiente de escoamento e a demanda informados no projeto. Os métodos da edição 2007 não foram usados.", "alerta");
-    if (cp.fatorLitrosPorMm != null) {
-      h += "<ol class=\"regras\">" + arr(cp.passos).map(function (x) { return "<li>" + t(x, "ch") + "</li>"; }).join("") + "</ol>";
-      h += d.tab("Captação (V_disp = P × A × C × η, item 4.1.6)", ["Grandeza", thn("Valor"), "Origem"], [
-        trw([td("Área de captação A"), tn(br(cp.area_m2, 2) + " m²"), td("projeto")]),
-        trw([td("Coeficiente de escoamento C"), tn(br(cp.C, 2)), td(cp.fonteCoeficiente ? t(cp.fonteCoeficiente, "ch") : "<b>fonte não informada</b>")]),
-        trw([td("Eficiência do sistema de captação η"), tn(br(cp.eta, 2)), td(cp.etaOrigem === "entrada" ? "<b>informado pelo projetista</b>" + (cp.fonteEta ? ": " + t(cp.fonteEta, "ch") : " (fonte não informada)") + "; deve já incluir o descarte do escoamento inicial" : "item 4.1.6 (na falta de dados); já inclui o descarte do escoamento inicial")])
-      ], { classe: "compacta" });
-    }
-    if (ds.porChuva_L != null) h += "<p>Descarte do escoamento inicial: <b>" + un(ds.mm, 1, "mm") + "</b> × área = <b>" + un(ds.porChuva_L, 0, "L") + "</b> por chuva (item 4.3.5).</p>";
-    var pts = objs(dm.pontos);
-    if (pts.length) h += d.tab("Demanda não potável (entrada do projetista)", ["Uso (item 4.1.7)", "Descrição", thn("Qtd"), thn("Usos/dia"), thn("L por uso"), thn("L/dia")],
-      pts.map(function (p) { return trw([td(t(p.tipo, "ch")), td(t(p.descricao, "ch")), tn(br(p.quantidade, 0)), tn(br(p.usosDia, 1)), tn(br(p.volumeUso_L, 1)), tn(br(p.demanda_L_dia, 1))]); }), { classe: "compacta", nota: "A NBR 15527:2019 não traz demanda por uso: os valores são do projetista." });
-    if (rs.volumeAdotado_L != null || rs.volumeMinimo_L != null) {
-      h += "<ol class=\"regras\">" + arr(rs.passosCalculo).map(function (x) { return "<li>" + t(x, "ch") + "</li>"; }).join("") + "</ol>";
-      h += "<p>Reservatório de água de chuva: volume mínimo para a meta <b>" + un(rs.volumeMinimo_L, 0, "L") + "</b>; adotado <b>" + un(rs.volumeAdotado_L, 0, "L") + "</b>; atendimento da demanda <b>" + (fin(rs.atendimento) ? br(rs.atendimento * 100, 1) + NB + "%" : "não verificado") + "</b> (meta " + (fin(rs.metaAtendimento) ? br(rs.metaAtendimento * 100, 1) + NB + "%" : "não informada") + ").</p>";
-    } else h += "<p>Reservatório de água de chuva: <b>não verificado</b> (faltam dados de entrada; ver as pendências).</p>";
-    var bl = objs(ch.balanco);
-    if (bl.length) h += d.tab("Balanço da simulação (reservatório vazio no início)", ["Passo", thn("Chuva (L)"), thn("Demanda (L)"), thn("Atendido (L)"), thn("Falta (L)"), thn("Extravasado (L)"), thn("Saldo (L)")],
-      bl.map(function (x) { return trw([td(br(x.passo, 0)), tn(br(x.chuva_L, 0)), tn(br(x.demanda_L, 0)), tn(br(x.atendido_L, 0)), tn(br(x.falta_L, 0)), tn(br(x.extravasado_L, 0)), tn(br(x.saldo_L, 0))]); }), { classe: "compacta" });
-    var bo = ch.bomba;
-    if (bo && fin(bo.AMT_m)) h += "<p>Bomba de recalque da água não potável: vazão <b>" + un(bo.vazao_m3h, 2, "m³/h") + "</b>, altura manométrica total <b>" + un(bo.AMT_m, 2, "m") + "</b>" + (bo.escolha ? "; escolhida: " + t(bo.escolha.nome || bo.escolha.id, "ch") : "; bomba de catálogo <b>não escolhida</b>") + " (situação " + sit(bo.status) + ").</p>";
-    else h += "<p>Bomba de recalque da água não potável: <b>não verificado</b> (recalque não informado).</p>";
-    h += h3(S0 + ".5 Rede não potável separada, reservatório e identificação (NBR 15527:2019, itens 4.4 e 4.5)");
-    h += d.tab("Requisitos de projeto", ["Item", "Requisito / adoção", "Item da norma"],
-      objs(rd.requisitos).map(function (x) { return trw([td(t(x.descricao, "ch")), td("<b>" + t(x.item === "cor_tubulacao" ? "roxa (opcional, 4.5.5) e/ou identificação gráfica" : x.valor, "ch") + "</b>" + (x.unidade ? " " + t(x.unidade, "ch") : "")), td(t(x.itemNorma, "ch"))]); }), { classe: "compacta", vazio: "Requisitos não carregados (<b>não verificado</b>)." });
-    var vc = objs(ch.verificacoes).filter(function (v) { return v.sistema === "chuva" && v.alvo !== "reservatório de água de chuva" && !/^chuva-/.test(String(v.id)); });
-    if (vc.length) h += d.tab("Verificações da rede e do reservatório", ["Verificação", thn("Valor"), thn("Limite"), "Passos", "Situação"],
-      vc.map(function (v) { return trw([td(t(v.nome, "ch")), tn(br(v.valor, 1)), tn(br(v.limite, 1)), td(passosLista(v.passos, "ch")), td(sit(v.status))], clsLinha(v.status)); }), { classe: "compacta" });
-    h += d.tab("Qualidade e monitoramento (Tabela 1 e itens 4.6.5 a 4.6.8)", ["Parâmetro", "Valor"], objs(ch.qualidade).map(function (x) { return trw([td(t(x.descricao || x.parametro, "ch")), td("<b>" + t(x.valor, "ch") + "</b>")]); }), { classe: "compacta" });
-    h += d.tab("Manutenção (Tabela 2, item 4.8.2)", ["Componente", "Frequência"], objs(ch.manutencao).map(function (x) { return trw([td(t(x.componente, "ch")), td(t(x.frequencia, "ch"))]); }), { classe: "compacta" });
-    if (ru) {
-      h += h3(S0 + ".6 Reúso de águas cinzas");
-      h += caixa("<b>NBR 16783:2019 não consultada:</b> o exemplar não está disponível. Este item só encaminha o reúso (fontes, tratamento informado pelo projetista e rede não potável separada); qualidade, tratamento mínimo, volumes e identificação <b>não foram verificados</b> — conferir vigência e valores no exemplar da norma.", "alerta");
-      h += d.tab("Fontes de água cinza (entrada do projetista)", ["Fonte", thn("Qtd"), thn("Usos/dia"), thn("L por uso"), thn("L/dia")],
-        objs(ru.fontes).map(function (x) { return trw([td(t(x.tipo, "ch")), tn(br(x.quantidade, 0)), tn(br(x.usosDia, 1)), tn(br(x.volumeUso_L, 1)), tn(br(x.geracao_L_dia, 1))]); }), { classe: "compacta", vazio: "Nenhuma fonte informada (<b>não verificado</b>)." });
-      h += "<p>Tratamento: " + (ru.tratamento ? t(ru.tratamento.descricao, "ch") + " (informado pelo projetista)" : "<b>não informado</b>") + ". " + t(ru.redeNaoPotavel, "ch") + "</p>";
-    }
-    var io = objs(ch.itensOrcamento);
-    if (io.length) h += tabItensOrc(d, "Itens para o orçamento (SINAPI)", io, "ch");
-    d.naoAbrangido("chuva: qualidade da água monitorada em operação, projeto da calha/condutor (NBR 10844) e dispositivo de descarte de fabricante são do projeto executivo");
-    if (ru) d.naoAbrangido("reúso de águas cinzas: NBR 16783:2019 sem exemplar — nenhum critério normativo verificado");
-    return h;
-  }
-  /* ================================================================ INCÊNDIO (F3) */
-  function txt0(v) { return v == null ? "" : String(v); }
-  function secIN(c, d) {
-    var inc = c.inc, h = seloFixture(c);
-    if (!inc) return h + naoAbrCaixa(d, "o cálculo foi executado sem a entrada de incêndio (ocupação, área e altura).", "incêndio");
-    var S0 = S("incendio"), en = obj(inc.enquadramento), rv = obj(inc.reserva), hd = obj(inc.hidrantes), ex = obj(inc.extintores), ch = obj(inc.chuveiros);
-    h += "<p>Situação do incêndio: " + sit(inc.status) + ". Ocupação <b>" + t(en.divisao || "—", "in") + "</b>" + (en.descricao ? " — " + t(en.descricao, "in") : "") + ", área " + un(en.area_m2, 0, "m²") + ", altura " + un(en.altura_m, 2, "m") + (en.faixaAltura ? " (faixa " + t(en.faixaAltura, "in") + ")" : "") + ".</p>";
-    h += h3(S0 + ".1 Enquadramento (IT 01 do CBMMG)");
-    var ms = obj(en.medidas), NOM = { extintores: "Extintores", hidrantes_mangotinhos: "Hidrantes e mangotinhos", chuveiros_automaticos: "Chuveiros automáticos" };
-    h += d.tab("Exigências da IT 01" + (obj(en.tabela).tabela ? " — " + t(en.tabela.tabela, "in") + (en.tabela.pagina ? " (PDF p." + t(en.tabela.pagina, "in") + ")" : "") : ""), ["Medida", "Exigida", "Linha da tabela e passos", "Fonte"],
-      Object.keys(NOM).map(function (k) { var m = obj(ms[k]); return trw([td(NOM[k]), td(m.exigido === true ? "<b>sim</b>" : (m.exigido === false ? "não" : "<b>não verificado</b>")), td(passosLista(m.passos, "in " + k) + (arr(m.notas).length ? "<br>notas: " + arr(m.notas).map(function (x) { return t(typeof x === "string" ? x : JSON.stringify(x), "in"); }).join("; ") : "")), td(fonteCurta(m.fonte))], m.exigido == null ? "linha-alerta" : ""); }),
-      { classe: "compacta", vazio: "Enquadramento não calculado (<b>não verificado</b>)." });
-    if (arr(en.isencoes).length) h += "<p>Isenções declaradas pelo RT: " + arr(en.isencoes).map(function (x) { return t(typeof x === "string" ? x : (x.id || JSON.stringify(x)), "in"); }).join("; ") + ".</p>";
-    h += h3(S0 + ".2 Hidrantes e mangotinhos (IT 17)");
-    if (hd.exigido === false) h += "<p>Não exigidos para esta ocupação e altura.</p>";
-    else {
-      h += "<p>Sistema: <b>" + t(hd.sistema || "—", "in") + "</b>" + (hd.tipo != null ? " (Tipo " + t(hd.tipo, "in") + ")" : "") + "; vazão mínima por saída " + un(hd.vazaoMin_lpm, 0, "L/min") + "; alcance da mangueira " + un(hd.alcance_m, 1, "m") + "; esguichos por ponto " + br(hd.esguichosPorPonto, 0) + ".</p>";
-      h += "<ol class=\"regras\">" + arr(hd.passosVazao).map(function (x) { return "<li>" + t(x, "in") + "</li>"; }).join("") + "</ol>";
-      h += d.tab("Pontos de hidrante/mangotinho (modelo ou propostos)", ["Id", "Pavimento", thn("x (m)"), thn("z (m)"), "Origem"],
-        objs(hd.pontos).map(function (p) { return trw([td(t(p.id, "in")), td(t(p.pavimento, "in")), tn(br(p.x, 2)), tn(br(p.z, 2)), td(t(p.origem, "in"))]); }), { classe: "compacta", vazio: "Nenhum ponto definido (sem pavimentos com geometria): <b>não verificado</b> a cobertura." });
-      h += d.tab("Cobertura por pavimento (alcance da mangueira pelos caminhos da planta)", ["Pavimento", "Situação", thn("Área descoberta (m²)")],
-        objs(hd.cobertura).map(function (x) { return trw([td(t(x.pavimento, "in")), td(sit(x.status)), tn(br(x.area_descoberta_m2, 1))], clsLinha(x.status)); }), { classe: "compacta" });
-      var cl = obj(hd.calculo);
-      if (hd.calculo) {
-        h += h3(S0 + ".3 Dois jatos mais desfavoráveis");
-        h += "<p>Hidrante A: <b>" + t(cl.A, "in") + "</b> (Q = " + un(cl.QA, 1, "L/min") + "); hidrante B: <b>" + t(cl.B, "in") + "</b> (Q = " + un(cl.QB, 1, "L/min") + "); junção: " + t(cl.juncao, "in") + ".</p>";
-        h += "<ol class=\"regras\">" + arr(cl.passos).map(function (x) { return "<li>" + t(x, "in") + "</li>"; }).join("") + "</ol>";
-      }
-      var trs = objs(hd.trechos);
-      if (trs.length) {
-        h += h3(S0 + ".4 Perda de carga na rede (Hazen-Williams)");
-        h += d.tab("Rede de incêndio — trechos", ["Trecho", "Mat.", thn("DN modelo"), thn("DN calc."), thn("Q (L/min)"), thn("v (m/s)"), thn("J (m/m)"), thn("Perda (m)"), thn("P jus. (mca)"), "Situação"],
-          trs.map(function (x) { return trw([td("<b>" + t(x.id, "in") + "</b>"), td(t(x.material, "in")), tn(br(x.dnModelo, 0)), tn("<b>" + br(x.dn, 0) + "</b>"), tn(br(x.vazao_lpm, 1)), tn(br(x.velocidade_ms, 2)), tn(br(x.J_m_m, 4)), tn(br(x.perda_m, 3)), tn(br(x.pressaoJusante_mca, 1)), td(sit(x.status) + (x.status === "pendente" ? "<br>" + passosLista(x.passos, "in trecho " + x.id) : ""))], clsLinha(x.status)); }), { classe: "resumo" });
-      }
-      var bb = hd.bomba;
-      if (bb) {
-        h += h3(S0 + ".5 Bomba de incêndio");
-        h += "<p>Vazão " + un(bb.vazao_lpm, 0, "L/min") + ", AMT " + un(bb.AMT_m, 2, "m") + "; perda na sucção " + un(bb.perdaSuccao_m, 2, "m") + ".</p><ol class=\"regras\">" + arr(bb.passos).map(function (x) { return "<li>" + t(x, "in") + "</li>"; }).join("") + "</ol>";
-        if (bb.escolha) h += "<p>Bomba do catálogo: <b>" + t(bb.escolha.nome || bb.escolha.id, "in") + "</b>" + (bb.escolha.aConferir ? " (<b>a conferir</b> com o fabricante)" : "") + ".</p>";
-      }
-    }
-    h += h3(S0 + ".6 Reserva técnica de incêndio");
-    h += "<ol class=\"regras\">" + arr(rv.passos).map(function (x) { return "<li>" + t(x, "in") + "</li>"; }).join("") + "</ol><p>Reserva técnica: " + (fin(rv.total_L) ? "<b>" + un(rv.total_L, 0, "L") + "</b> (hidrantes " + un(rv.hidrantes_m3, 2, "m³") + (fin(rv.chuveiros_m3) && rv.chuveiros_m3 > 0 ? " + chuveiros " + un(rv.chuveiros_m3, 2, "m³") : "") + "), somada à reservação da água fria" : "<b>não verificado</b>") + ".</p>";
-    h += h3(S0 + ".7 Extintores (IT 16)");
-    if (ex.exigido === false) h += "<p>Não exigidos.</p>";
-    else {
-      h += "<p>Risco: " + t(ex.risco || "não verificado (informe a carga de incêndio ou o risco)", "in") + "; classes de fogo " + arr(ex.classes).map(function (x) { return t(x, "in"); }).join(", ") + (fin(ex.distanciaMax_m) ? "; distância máxima a percorrer " + un(ex.distanciaMax_m, 1, "m") : "") + ".</p>";
-      h += d.tab("Extintores por pavimento", ["Pavimento", thn("Mínimo"), thn("Existentes"), thn("Propostos"), thn("Total"), "Situação"],
-        objs(ex.porPavimento).map(function (x) { return trw([td(t(x.pavimento, "in")), tn(br(x.minimo, 0)), tn(br(x.existentes, 0)), tn(br(x.propostos, 0)), tn(br(x.total, 0)), td(sit(x.status))], clsLinha(x.status)); }), { classe: "compacta", vazio: "Sem pavimentos informados: <b>não verificado</b> o número de extintores." });
-    }
-    h += h3(S0 + ".8 Chuveiros automáticos (NBR 10897:2020)");
-    if (ch.exigido === true) {
-      var vch = objs(inc.verificacoes).filter(function (v) { return /chuveiro|densidade|área de operação|ponto do piso|cálculo hidráulico/i.test(txt0(v.nome)); }), dm = obj(ch.demanda);
-      h += "<p>Exigidos pela IT 01 do CBMMG. Classe de risco: <b>" + t(ch.risco || "não verificado", "in") + "</b> (sem classe informada, o cálculo sugere pela Tabela A.1 e o RT confirma). Situação: " + sit(ch.status === "calculado" ? "ok" : (ch.status || "pendente")) + ".</p>";
-      h += d.tab("Chuveiros — resultado", ["Grandeza", thn("Valor"), "Observação"], [
-        trw([td("Densidade de projeto"), tn(fin(ch.densidade) ? br(ch.densidade, 1) + NB + "mm/min" : "<b>não verificado</b>"), td("Figura 42 — <b>lido em gráfico, ±0,1 L/min/m²</b> (lado seguro: maior densidade lida)")]),
-        trw([td("Área de operação"), tn(un(ch.areaOperacao_m2, 0, "m²")), td("com os ajustes de 8.5.5 (resposta rápida, teto, ação prévia)")]),
-        trw([td("Área por chuveiro (S × L)"), tn(un(ch.areaPorChuveiro_m2, 1, "m²")), td("Tabela 10")]),
-        trw([td("Chuveiros na área / por ramal"), tn(fin(ch.nChuveirosArea) ? br(ch.nChuveirosArea, 0) + " / " + br(ch.porRamal, 0) : "<b>não verificado</b>"), td("9.4.4.2")]),
-        trw([td("Fator K e vazão mínima"), tn(fin(ch.k) ? br(ch.k, 0) + " / " + un(ch.vazaoMinChuveiro_lpm, 1, "L/min") : "<b>não verificado</b>"), td("Tabela 1; K·√48 kPa")]),
-        trw([td("Cálculo hidráulico (9.4)"), tn(ch.hidraulico ? "calculado" : "<b>não verificado: falta a rede</b>"), td("informe a rede (nós, trechos, chuveiros) e a pressão disponível")]),
-        trw([td("Reserva dos chuveiros"), tn(fin(obj(inc.reserva).chuveiros_m3) ? un(inc.reserva.chuveiros_m3, 2, "m³") : "<b>não verificado</b>"), td(fin(dm.duracao_min) ? "duração " + br(dm.duracao_min, 0) + " min (Tabela 27)" : "—")])
-      ], { classe: "compacta" });
-      h += d.tab("Chuveiros — verificações e passos", ["Verificação", "Situação", "Passos"], vch.map(function (v) { return trw([td(t(v.nome, "in")), td(sit(v.status)), td(passosLista(v.passos, "in " + v.id))], clsLinha(v.status)); }), { classe: "compacta" });
-      h += passosOl(dm.passos, "in reserva");
-      d.naoAbrangido("incêndio: obstruções fora da Tabela 15 e tetos das Tabelas 16–22 da NBR 10897 (pendentes por tabela não transcrita)");
-    } else if (ch.exigido === false) h += "<p>Não exigidos para esta ocupação e altura.</p>";
-    else h += "<p><b>Não verificado</b> se são exigidos.</p>";
-    var ob = objs(inc.avisos).filter(function (a) { return a.gravidade !== "info"; });
-    if (ob.length) h += caixa("<b>Avisos do incêndio:</b><ul>" + ob.map(function (a) { return "<li>" + t(a.texto, "in") + "</li>"; }).join("") + "</ul>", "alerta");
-    h += caixa("<b>Legislação:</b> as ITs 16 e 17 citam os Decretos 44.746/2008 e 44.270/2006, revogados pelo Decreto 47.998/2020 (vigente); a IT 16 cita a NBR 12693:2013, cuja vigente é a de 2021. Conferir decreto posterior antes de emitir o PSCIP.", "neutra");
-    d.naoAbrangido("incêndio: projeto técnico (PSCIP) e demais medidas (saídas de emergência, sinalização, alarme, iluminação de emergência) — fora do escopo hidráulico");
-    return h;
-  }
-
-  /* ================================================================ TRATAMENTO (fossa+filtro+sumidouro | ETE | ETA) */
-  function passosOl(l, onde) { l = arr(l); return l.length ? "<ol class=\"regras\">" + l.map(function (x) { return "<li>" + t(x, onde) + "</li>"; }).join("") + "</ol>" : ""; }
-  function dimsTxt(m) {
-    m = obj(m); var p = [];
-    if (fin(m.comprimento_m)) p.push("C " + un(m.comprimento_m, 2, "m"));
-    if (fin(m.largura_m)) p.push("L " + un(m.largura_m, 2, "m"));
-    if (fin(m.diametro_m)) p.push("Ø " + un(m.diametro_m, 2, "m"));
-    if (fin(m.profundidade_m)) p.push("H " + un(m.profundidade_m, 2, "m"));
-    if (fin(m.altura_m)) p.push("H " + un(m.altura_m, 2, "m"));
-    if (fin(m.volume_m3)) p.push("V " + un(m.volume_m3, 3, "m³"));
-    return p.length ? p.join(" · ") : "<b>não verificado</b> (sem dimensões calculadas)";
-  }
-  function secTR(c, d) {
-    var tr = c.tr, h = seloFixture(c);
-    if (!tr) return h + naoAbrCaixa(d, "o cálculo foi executado sem a entrada de tratamento (fossa, ETE ou ETA).", "tratamento");
-    var S0 = S("tratamento"), nome = tr.sistema === "ete" ? "ETE (estação de tratamento de esgoto)" : (tr.sistema === "eta" ? "ETA (estação de tratamento de água)" : "fossa séptica + filtro anaeróbio + disposição");
-    h += "<p>Sistema: <b>" + t(nome, "tr") + "</b>. Situação: " + sit(tr.status) + ".</p>";
-    if (tr.fonteAviso) h += caixa("<b>Fonte dos valores:</b> " + t(tr.fonteAviso, "tr"), "alerta");
-    h += h3(S0 + ".1 Parâmetros, com a edição da norma");
-    h += d.tab("Parâmetros adotados", ["Parâmetro", thn("Valor"), "Unidade", "Edição", "Fonte"],
-      objs(tr.parametros).map(function (p) { return trw([td(t(p.nome, "tr")), tn(typeof p.valor === "number" ? br(p.valor, 3) : t(p.valor, "tr")), td(t(p.unidade || "—", "tr")), td(t(p.edicao || "—", "tr")), td(fonteCurta(p.fonte))]); }),
-      { classe: "compacta", vazio: "Nenhum parâmetro registrado (<b>não verificado</b>)." });
-    h += h3(S0 + ".2 Passos do cálculo");
-    var bl = [["Contribuição", obj(tr.contribuicao).passos], ["Tanque séptico", obj(obj(tr.tanque).calculo).passos], ["Tanque — geometria", obj(obj(tr.tanque).geometria).passos], ["Filtro anaeróbio", obj(tr.filtro).passos], ["Disposição final", obj(tr.disposicao).passos],
-              ["Vazões", obj(tr.vazoes).passos], ["Reator UASB", obj(tr.uasb).passos], ["Floculador", obj(tr.floculador).passos], ["Decantador", obj(tr.decantador).passos], ["Filtros", obj(tr.filtros).passos]];
-    bl.forEach(function (b) { if (arr(b[1]).length) h += "<p><b>" + b[0] + "</b></p>" + passosOl(b[1], "tr " + b[0]); });
-    if (tr.linhasParalelas > 1) h += caixa("<b>" + br(tr.linhasParalelas) + " linhas de tanque em paralelo</b> (a parcela fixa do volume vale em cada uma). O limite de vazão por linha é critério do projetista, não normativo.", "alerta");
-    h += h3(S0 + ".3 Unidades dimensionadas e cotadas (planta e corte na prancha de tratamento)");
-    h += d.tab("Unidades do tratamento", ["Unidade", "Tipo", "Forma", "Dimensões (cotas)", "Produto de catálogo", "Situação"],
-      objs(tr.unidades).map(function (u) {
-        var pr = obj(u.produto), dm = u.dims || (u.id === "tanque" ? obj(obj(tr.tanque).geometria) : null);
-        return trw([td("<b>" + t(u.id, "tr") + "</b> " + t(u.nome, "tr")), td(t(u.tipo, "tr")), td(t(u.forma || "—", "tr")), td(dm ? dimsTxt(dm) : (u.param && fin(u.param.Diametro_produto) ? "Ø " + un(u.param.Diametro_produto, 2, "m") + " · H " + un(u.param.Altura_produto, 2, "m") + " (produto)" : "<b>não verificado</b> (sem dimensões calculadas)")),
-          td(pr.codigo ? t(pr.fabricante, "tr") + " " + t(pr.codigo, "tr") + " — " + un(pr.vazao_L_dia, 0, "L/dia") : "—"), td(sit(u.status || (dm ? "ok" : "pendente")))], clsLinha(u.status || (dm ? "ok" : "pendente")));
-      }), { classe: "resumo", vazio: "Nenhuma unidade dimensionada (<b>não verificado</b>)." });
-    h += d.tab("Afastamentos mínimos", ["Unidade", thn("Distância mínima (m)"), "Alvos", "Edição", thn("Medido (m)"), "Situação"],
-      objs(tr.afastamentos).map(function (a) { return trw([td(t(a.unidade, "tr")), tn(br(a.distancia_m, 2)), td(t(a.alvos, "tr")), td(t(a.edicao || "—", "tr")), tn(fin(a.medido_m) ? br(a.medido_m, 2) : "não verificado"), td(sit(a.status || "pendente"))], clsLinha(a.status || "pendente")); }),
-      { classe: "compacta" });
-    var ob = objs(tr.avisos).filter(function (a) { return a.gravidade !== "info"; });
-    if (ob.length) h += caixa("<b>Avisos do tratamento:</b><ul>" + ob.map(function (a) { return "<li>" + t(a.texto, "tr") + "</li>"; }).join("") + "</ul>", "alerta");
-    d.naoAbrangido("tratamento: ensaio de infiltração, lençol freático e licenciamento ambiental são dados do RT; sem eles a disposição fica 'não verificado'");
-    return h;
-  }
-  /* ================================================================ FLUIDOS INDUSTRIAIS */
-  function secIND(c, d) {
-    var ind = c.ind, h = seloFixture(c);
-    if (!ind) return h + naoAbrCaixa(d, "o cálculo foi executado sem a entrada de fluido industrial.", "fluidos industriais");
-    var S0 = S("industrial"), fl = obj(ind.fluido);
-    h += "<p>Fluido: <b>" + t(fl.tipo || "—", "ind") + "</b>" + (fl.estado && fl.estado !== "gas" ? " (" + t(fl.estado, "ind") + ")" : "") + ", " + un(fl.temperatura_C, 1, "°C") + ", " + un(fl.pressao_kPa, 0, "kPa") + " manométrica; serviço " + t(ind.servico || "—", "ind") + "; material " + t(ind.material || "—", "ind") + "; método " + t(ind.metodo || "—", "ind") + ". Situação: " + sit(ind.status) + ".</p>";
-    h += h3(S0 + ".1 Fluido na origem");
-    h += passosOl(fl.passos, "ind fluido");
-    h += h3(S0 + ".2 Rede trecho a trecho");
-    h += d.tab("Rede industrial — dimensionamento por trecho", ["Trecho", "Série", thn("DN modelo"), thn("DN calc."), thn("De × e (mm)"), thn("Di (mm)"), thn("L (m)"), thn("v (m/s)"), thn("Perda (kPa)"), thn("P jus. (kPa)"), "Classe de pressão", "Situação"],
-      objs(ind.trechos).map(function (x) {
-        var cl = obj(x.classe);
-        return trw([td("<b>" + t(x.id, "ind") + "</b>" + (x.travado ? " (travado)" : "")), td(t(x.serie || "—", "ind")), tn(t(x.dnModelo == null ? "—" : x.dnModelo, "ind")), tn("<b>" + t(x.dn == null ? "—" : x.dn, "ind") + "</b>"), tn(br(x.de_mm, 2) + " × " + br(x.e_mm, 2)), tn(br(x.di_mm, 1)), tn(br(x.comprimento_m, 2)), tn(br(x.velocidade_ms, 2)), tn(br(x.perda_kPa, 2)), tn(br(x.pressaoJusante_kPa, 1)),
-          td(cl.ok === true ? "atende (" + un(cl.Pmax_kPa, 0, "kPa") + ")" : (cl.ok === false ? "<b>NÃO ATENDE</b>" : "<b>não verificado</b>")), td(sit(x.status) + (x.status === "pendente" && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status));
-      }), { classe: "resumo", vazio: "Nenhum trecho calculado (<b>não verificado</b>)." });
-    h += d.tab("Rede industrial — passos do cálculo", ["Trecho", "Passos"], objs(ind.trechos).map(function (x) { return trw([td("<b>" + t(x.id, "ind") + "</b>"), td(passosLista(x.passos, "ind trecho " + x.id))], clsLinha(x.status)); }), { classe: "compacta" });
-    h += d.tab("Consumidores", ["Consumidor", "Nó", thn("Vazão (kg/h)"), thn("Pressão (kPa)"), thn("Perda total (kPa)"), "Caminho"],
-      objs(ind.consumidores).map(function (k) { return trw([td(t(k.id, "ind")), td(t(k.no, "ind")), tn(br(k.vazao_kg_h, 1)), tn(br(k.pressao_kPa, 1)), tn(br(k.perdaTotal_kPa, 2)), td(arr(k.caminho).map(function (x) { return t(x, "ind"); }).join(" → "))]); }), { classe: "compacta" });
-    var gp = objs(ind.golpe);
-    if (gp.length) h += d.tab("Golpe de aríete (líquidos com válvula)", ["Consumidor", thn("a (m/s)"), thn("L (m)"), thn("Tcrit (s)"), thn("Fechamento (s)"), thn("Sobrepressão (kPa)"), "Situação"], gp.map(function (g) { return trw([td(t(g.consumidor, "ind")), tn(br(g.a_ms, 0)), tn(br(g.L_m, 1)), tn(br(g.Tcrit_s, 2)), tn(br(g.tc_s, 2)), tn(br(g.sobrepressao_kPa, 0)), td(sit(g.status))], clsLinha(g.status)); }), { classe: "compacta" });
-    var dl = objs(ind.dilatacao);
-    if (dl.length) h += d.tab("Dilatação térmica e liras", ["Trecho", thn("ΔT (K)"), thn("ΔL (mm)"), "Lira", "Situação"], dl.map(function (x) { return trw([td(t(x.trecho, "ind")), tn(br(x.dT_K, 0)), tn(br(x.dL_mm, 1)), td(x.lira ? "perna " + un(x.lira.perna_m, 2, "m") : "—"), td(sit(x.status))], clsLinha(x.status)); }), { classe: "compacta" });
-    var ar = ind.arComprimido;
-    if (ar) { h += h3(S0 + ".3 Ar comprimido"); h += "<p>Demanda " + un(ar.demanda_l_s, 2, "L/s") + "; reservatório mínimo " + (ar.reservatorio && fin(ar.reservatorio.volume_L) ? "<b>" + un(ar.reservatorio.volume_L, 0, "L") + "</b>" : "<b>não verificado</b>") + ".</p>" + passosOl(arr(ar.passos).concat(obj(ar.reservatorio).passos || []), "ind ar"); }
-    var gI = ind.gas;
-    if (gI && gI.norma) {
-      h += h3(S0 + ".4 Gás combustível — " + t("NBR " + gI.norma, "ind"));
-      h += "<p>Norma adotada: <b>NBR " + t(gI.norma, "ind") + "</b> — " + t(gI.normaMotivo || "—", "ind") + ". Edição: " + t(gI.normaEdicao || "—", "ind") + ".</p>";
-      h += d.tab("Ensaio de estanqueidade (antes de pôr em uso)", ["Etapa", thn("Pressão (kPa)"), thn("Tempo (min)"), thn("Estabilização (min)"), "Base"], objs(gI.estanqueidade).map(function (e) { return trw([td(t(e.etapa, "ind")), tn(br(e.pressao_kPa, 1)), tn(br(e.tempo_min, 0)), tn(br(e.estabilizacao_min, 0)), td(t(e.base || "—", "ind"))]); }), { classe: "compacta", vazio: "Ensaio <b>não verificado</b> (tabela indisponível)." });
-      if (objs(gI.procedimento).length) h += d.tab("Procedimento do ensaio de estanqueidade (item da norma)", ["Passo", "Procedimento", "Item"], objs(gI.procedimento).map(function (p) { return trw([td(t(p.ordem, "ind")), td(t(p.texto, "ind")), td(t(p.item, "ind"))]); }), { classe: "compacta" });
-      if (objs(gI.laudo).length) h += d.tab("Laudo do ensaio — checklist (a preencher na obra)", ["N.", "Campo do laudo", "Item", "Preenchido"], objs(gI.laudo).map(function (p) { return trw([td(t(p.ordem, "ind")), td(t(p.campo, "ind")), td(t(p.item, "ind")), td("[ ]")]); }), { classe: "compacta" });
-      if (gI.purga) h += "<p>Purga: volume hidráulico da rede " + un(gI.purga.volume_total_L, 1, "L") + " (maior trecho " + un(gI.purga.maior_trecho_L, 1, "L") + "; limite " + un(gI.purga.limite_L, 0, "L") + ") — " + (gI.purga.inerte ? "<b>purga com gás inerte</b>" : "purga direta com o gás combustível") + " (item " + t(gI.purga.item, "ind") + ").</p>";
-      objs(gI.ambientes13103).forEach(function (am) { h += d.tab("NBR 13103:2024 — ambiente " + t(am.id, "ind") + " (" + t(am.uso || "—", "ind") + ")", ["Item", "Requisito", "Exigido", "Informado", "Situação"], objs(am.itens).map(function (x) { return trw([td(t(x.item, "ind")), td(t(x.requisito, "ind")), td(t(x.exigido == null ? "—" : x.exigido, "ind")), td(t(x.informado == null ? "—" : x.informado, "ind")), td(x.situacao === "substituida" ? '<span class="neutro">SUBSTITUÍDA PELO RECUO</span>' : sit(x.situacao === "ok" ? "ok" : (x.situacao === "erro" ? "reprovado" : "pendente")))], clsLinha(x.situacao === "erro" ? "reprovado" : (x.situacao === "pendencia" ? "pendente" : "ok"))); }), { classe: "compacta" }); });
-      if (arr(gI.ressalvas).length) h += caixa("<b>Ressalvas de fonte:</b><ul>" + arr(gI.ressalvas).map(function (x) { return "<li>" + t(x, "ind") + "</li>"; }).join("") + "</ul>", "alerta");
-    }
-    var ob = objs(ind.avisos).filter(function (a) { return a.gravidade !== "info"; });
-    if (ob.length) h += caixa("<b>Avisos da rede industrial:</b><ul>" + ob.map(function (a) { return "<li>" + t(a.texto, "ind") + "</li>"; }).join("") + "</ul>", "alerta");
-    return h;
-  }
-  /* ================================================================ GÁS GLP (F3, Casa 487, 27/10/2026) */
-  /* r.sistemas.gas = o resultado do HidInd (NBR 15526, GLP) com `projetoGas` anexado por HidGasRede.anexar (premissas, local do abrigo, rota,
-     verificações de traçado, estanqueidade, pendências de fonte). O memorial não recalcula: apresenta. */
-  function secGAS(c, d) {
-    var g = c.gas, h = seloFixture(c);
-    if (!g) return h + naoAbrCaixa(d, "o projeto não tem rede de gás.", "gás combustível");
-    var S0 = S("gas"), pj = obj(g.projetoGas), ab = obj(pj.abrigo), rd = obj(pj.rede), mm = obj(pj.memorial), fl = obj(g.fluido);
-    h += "<p>Gás <b>GLP</b> em botijões P13, " + un(fl.pressao_kPa, 2, "kPa") + " manométrica na saída do regulador; tubo de <b>cobre classe " + t(g.serie || "A", "gas") + "</b> embutido (parede e piso), dimensionado pela <b>ABNT NBR 15526</b> (Anexo B, GLP, perda ≤ 10 % da pressão). Situação: " + sit(g.status) + ".</p>";
-    h += h3(S0 + ".1 Premissas e decisões");
-    h += d.tab("Premissas do gás", ["Item", "Valor adotado", "Origem", "Conferir"], objs(pj.premissas).map(function (p) { return trw([td("<b>" + t(p.item, "gas") + "</b>"), td(t(p.valor, "gas")), td(t(p.origem, "gas")), td(t(p.conferir || "—", "gas"))]); }), { classe: "compacta", vazio: "Sem premissas registradas (<b>não verificado</b>)." });
-    h += h3(S0 + ".2 Consumidor, vazão e local do abrigo");
-    h += d.tab("Consumidor e vazão", ["Aparelho", "Potência (kcal/h)", "Potência (kW)", "Vazão (m³/h a 20 °C, 1 atm)", "PCI do GLP (kcal/m³)"],
-      objs(pj.consumidores).map(function (k) { return trw([td(t(k.id + " — " + String(k.aparelho || "").replace(/_/g, " "), "gas")), tn(br(k.kcal_h, 0)), tn(br(k.kW, 1)), tn(br(mm.vazao_m3_h, 3)), tn(br(mm.pci, 0))]); }), { classe: "compacta", vazio: "Sem consumidor (<b>não verificado</b>)." });
-    h += "<p>O abrigo de 2 botijões P13 (um em uso, um reserva) fica <b>" + t(ab.parede || "—", "gas") + "</b>, no ponto (" + br(ab.x, 2) + " ; " + br(-num0(ab.z), 2) + ") m do projeto, <b>fora da projeção da edificação</b>, ao ar livre, com área livre à frente para a troca e sem a fachada da rua à vista. Afastamento ao mais próximo (" + t(ab.afastDe || "—", "gas") + "): " + un(ab.afastamento_m, 2, "m") + ". Percurso da rede: " + un(rd.comprimento_m, 2, "m") + " até o cooktop; " + br(rd.cotovelos, 0) + " mudanças de direção (cotovelos 90°).</p>";
-    h += h3(S0 + ".3 Dimensionamento trecho a trecho (NBR 15526)");
-    h += d.tab("Rede de gás — dimensionamento por trecho", ["Trecho", thn("DN"), thn("Di (mm)"), thn("L (m)"), "Fórmula", thn("v (m/s)"), thn("Perda (kPa)"), thn("P jus. (kPa)"), "Situação"],
-      objs(g.trechos).map(function (x) { var gs = obj(x.gas); return trw([td("<b>" + t(x.id, "gas") + "</b>"), tn(t(x.dn == null ? "—" : x.dn, "gas")), tn(br(x.di_mm, 1)), tn(br(x.comprimento_m, 2)), td(t(gs.formula || "—", "gas")), tn(br(x.velocidade_ms, 2)), tn(br(x.perda_kPa, 4)), tn(br(x.pressaoJusante_kPa, 3)), td(sit(x.status) + (x.status === "pendente" && arr(x.pendencias).length ? "<br>" + faltaTxt(x.pendencias) : ""))], clsLinha(x.status)); }), { classe: "resumo", vazio: "Nenhum trecho calculado (<b>não verificado</b>)." });
-    h += d.tab("Rede de gás — passos do cálculo", ["Trecho", "Passos"], objs(g.trechos).map(function (x) { return trw([td("<b>" + t(x.id, "gas") + "</b>"), td(passosLista(x.passos, "gas trecho " + x.id))], clsLinha(x.status)); }), { classe: "compacta" });
-    h += h3(S0 + ".4 Verificações do local e do traçado");
-    h += d.tab("Local do abrigo e traçado embutido", ["Verificação", "Situação", "Como foi conferido"], objs(pj.verificacoes).map(function (v) { return trw([td(t(v.nome, "gas")), td(sit(v.status)), td(t(v.texto, "gas"))], clsLinha(v.status)); }), { classe: "compacta", vazio: "Sem verificações de traçado (<b>não verificado</b>)." });
-    var es = obj(mm.estanqueidade);
-    h += h3(S0 + ".5 Teste de estanqueidade (antes de pôr em uso)");
-    h += "<p>" + (es.etapa1 ? "<b>1ª etapa:</b> " + t(es.etapa1.regra, "gas") + " → pressão de ensaio mínima de <b>" + un(es.etapa1.pressao_kPa, 1, "kPa") + "</b>. " : "<b>1ª etapa:</b> <b>não verificado</b> (tabela de estanqueidade indisponível). ") +
-         (es.etapa2 ? "<b>2ª etapa:</b> " + t(es.etapa2.regra, "gas") + ". " : "") + "Fonte: " + t(es.fonte || "NBR 15526 8.1", "gas") + ". O ensaio é executado e registrado na obra — este memorial não o substitui.</p>";
-    var ioG = objs(pj.itensOrcamento);
-    if (ioG.length) { h += h3(S0 + ".6 Itens para o orçamento (SINAPI)"); h += tabItensOrc(d, "Itens do gás para o orçamento (SINAPI)", ioG, "gas"); }
-    var pm = objs(pj.pendencias);
-    if (pm.length) h += caixa("<b>Pendências de fonte e de conferência do gás:</b><ul>" + pm.map(function (x) { return "<li>" + t(x.texto, "gas") + "</li>"; }).join("") + "</ul>", "alerta");
-    var ob = objs(g.avisos).filter(function (a) { return a.gravidade !== "info"; });
-    if (ob.length) h += caixa("<b>Avisos do cálculo do gás:</b><ul>" + ob.map(function (a) { return "<li>" + t(a.texto, "gas") + "</li>"; }).join("") + "</ul>", "alerta");
-    return h;
-  }
-  function num0(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
-  /* ================================================================ 8 VERIFICAÇÕES */
-  /* ================================================================ CLIMATIZAÇÃO (memorial único) */
-  function secClima(c, d, n) {
-    if (!c.clima) return naoAbrCaixa(d, "o projeto não tem climatização dimensionada (sem resultado do painel Climatização).", "climatização");
-    var CM = global.ClimMemorial || (typeof require === "function" ? (function () { try { return require("./climmemorial.js"); } catch (e) { return null; } })() : null);
-    if (!CM || !CM.corpo) return caixa("<b>Climatização não apresentada:</b> o módulo do memorial da climatização (js/climmemorial.js) não carregou. O resultado existe e <b>não foi verificado</b> neste documento.", "erro");
-    var k = CM.corpo(c.clima, c.op, { prefixo: n, tabela: d.nTab });
-    if (!k.ok) return caixa("<b>Climatização não apresentada:</b> " + esc(k.motivo || "resultado inválido") + ".", "erro");
-    d.nTab = k.tabelas;
-    k.conferencias.forEach(function (x) { d.conferir(x.id, x.ok, x.texto); });
-    k.avisos.forEach(function (a) { d.aviso(a); });
-    return "<p>Climatização dimensionada sobre os ambientes do modelo (carga térmica, solução, equipamento, rede frigorígena e dreno). Situação: " + sit(k.situacao === "ok" ? "ok" : (k.situacao === "reprovado" ? "reprovado" : "pendente")) + ".</p>" + k.html;
-  }
-
-  /* ================================================================ DECISÕES AUTOMÁTICAS */
-  /* decisão do projetista como linha limpa: "Decisão | Motivo: … | Fonte: …" (convenção do texto da config); sem a convenção, só a decisão */
-  function decisaoPartes(texto) {
-    var x = decisaoCliente(texto); if (!x) return null;
-    var m = /^(.*?)(?:\s*\|\s*Motivo:\s*(.*?))?(?:\s*\|\s*(?:Fonte|Norma)[^:]*:\s*(.*))?$/.exec(x);
-    return { decisao: (m && m[1]) || x, motivo: (m && m[2]) || "", fonte: (m && m[3]) || "" };
-  }
-  function secDecisoes(c, d) {
-    var da = objs(c.r.decisoesAutomaticas), h = seloFixture(c);
-    if (!da.length) return h + "<p>Nenhuma decisão registrada nesta emissão: os aparelhos, as caixas e a ventilação estão como foram desenhados no modelo.</p>";
-    var linhas = [], pend = [];
-    da.forEach(function (x) {
-      objs(x.decisoes).forEach(function (y) {
-        var p = decisaoPartes(y.texto); if (!p) return;
-        linhas.push([x.elemento, p.decisao, p.motivo || y.motivo || "", p.fonte || y.fonte || ""]);
-      });
-      objs(x.pendencias).forEach(function (y) {
-        var m = decisaoCliente(y.motivo || y.chave); if (!m) return;
-        pend.push(trw([td(t(x.elemento, "decisões")), td(t(chaveHumana(m), "decisões"))], "linha-alerta"));
-      });
-    });
-    h += "<p>Decisões de projeto que valem para a execução, com o motivo ou a norma quando há. O que ficou sem fonte está na tabela seguinte e <b>não foi adotado como valor</b>.</p>";
-    /* coluna vazia em todas as linhas (o motivo e a norma já vêm dentro da decisão) não sai */
-    var colD = [0, 1, 2, 3].filter(function (k) { return k < 2 || linhas.some(function (l) { return l[k]; }); });   // hid:ok índices das colunas da tabela
-    linhas = linhas.map(function (l) { return trw(colD.map(function (k) { return td(t(l[k] || "—", "decisões")); })); });
-    h += d.tab("Decisões de projeto", colD.map(function (k) { return ["Elemento", "Decisão", "Motivo", "Norma / fonte"][k]; }), linhas, { classe: "compacta", vazio: "Nenhuma decisão de projeto registrada." });
-    if (pend.length) h += d.tab("Itens em aberto das decisões de projeto", ["Elemento", "Em aberto"], pend, { classe: "compacta" });
-    return h;
-  }
-
-  /* ================================================================ CONCLUSÃO */
-  function secConclusao(c, d) {
-    var r = c.r, g = situacaoGeral(c), h = seloFixture(c), ks = climaSit(c);
-    var linhas = [], ST = { af: c.af.status, es: c.es.status, recalque: c.rc && c.rc.status, aq: c.aq && c.aq.status, ap: pior(c.ap && c.ap.status, c.ch && c.ch.status), incendio: c.inc && c.inc.status, tratamento: c.tr && c.tr.status, industrial: c.ind && c.ind.status };
-    presentes(c).forEach(function (k) {
-      var st = k === "clima" ? (ks.ok ? "ok" : (ks.rep ? "reprovado" : "pendente")) : ST[k];
-      linhas.push(trw([td('<a href="#sec-' + k + '">' + esc(NOMES_SIS[k].charAt(0).toUpperCase() + NOMES_SIS[k].slice(1)) + "</a>"), td(sit(st || "pendente"))], clsLinha(st || "pendente")));
-    });
-    h += "<p>Situação do cálculo nesta emissão: " + g.txt + "</p>";
-    h += d.tab("Situação por sistema", ["Sistema", "Situação"], linhas, { classe: "ficha" });
-    var rep = c.verifs.filter(function (v) { return v.status === "reprovado"; }).length + (ks ? ks.rep : 0);
-    var pen = arr(r.pendencias).length + c.verifs.filter(function (v) { return v.status === "pendente"; }).length + (ks ? ks.pen : 0);
-    if (g.tipo === "emitido") h += "<p>O projeto está <b>" + (global.HidStatusEmissao ? global.HidStatusEmissao.toLowerCase() : "emitido para execução") + "</b>: sem reprovação nos sistemas calculados. " + plural(g.n, "item depende", "itens dependem") + " de confirmação do responsável técnico, cada um com a premissa adotada (<a href=\"#sec-confirmacoes\">seção " + S("confirmacoes") + "</a>). Confirmado ou corrigido o item, a revisão seguinte registra a confirmação.</p>";
-    else if (g.ok) h += "<p>As verificações desta emissão atendem aos critérios indicados na seção " + S("normas") + ". Os itens não abrangidos estão listados na seção " + S("pendencias") + " e não fazem parte desta conclusão.</p>";
-    else h += "<p>O projeto <b>não pode ser declarado conforme</b> nesta emissão: " + ([rep ? plural(rep, "verificação não atende", "verificações não atendem") : "", pen ? plural(pen, "item não verificado", "itens não verificados") : ""].filter(Boolean).join(" e ") || "a situação do cálculo está incompleta") +
-      ' (<a href="#sec-pendencias">seção ' + S("pendencias") + "</a>). Corrigidos esses itens, o cálculo deve ser refeito e o memorial reemitido em nova revisão.</p>";
-    return h;
-  }
-
-  /* o id do cálculo ("rs-v0") não diz nada a quem lê: vai o número da linha; o id fica no atributo, que é onde a conferência "verificacoes" o procura */
-  function numVerif(v, i) { return '<span data-v="' + esc(v.id) + '">' + (i + 1) + "</span>"; }
-  function secVerif(c, d) {
-    var h = seloFixture(c), vs = c.verifs;
-    if (!vs.length) return h + naoAbrCaixa(d, "o resultado não trouxe verificações.", "verificações");
-    var sis = { agua_fria: "água fria", esgoto: "esgoto", recalque: "recalque", programa: "programa", agua_quente: "água quente", pluvial: "pluvial", incendio: "incêndio", tratamento: "tratamento", ete: "ETE", eta: "ETA", industrial: "fluido industrial" };
-    var rep = vs.filter(function (v) { return v.status === "reprovado"; }).length, pen = vs.filter(function (v) { return v.status === "pendente"; }).length;
-    h += "<p>" + plural(vs.length, "verificação", "verificações") + ": " + (vs.length - rep - pen) + (vs.length - rep - pen === 1 ? " atende, " : " atendem, ") + rep + (rep === 1 ? " não atende e " : " não atendem e ") + plural(pen, "pendente", "pendentes") + " (<b>não verificado</b>). η = valor ÷ limite, no sentido em que η ≤ 1 atende.</p>";
-    h += d.tab("Verificações com passos", ["Nº", "Sistema", "Alvo", "Verificação", thn("Valor"), thn("Limite"), thn("η"), "Situação", "Passos", "Fonte"],
-      vs.map(function (v, i) {
-        var pend = v.status === "pendente";
-        return trw([td(numVerif(v, i)), td(sis[v.sistema] || t(v.sistema, "verificações")), td(t(v.alvo, "verificações")), td(t(v.nome, "verificações")),
-          tn(pend || !fin(v.valor) ? "não verificado" : brx(v.valor, 3) + NB + t(v.unidade || "", "verificações")), tn(fin(v.limite) ? brx(v.limite, 3) : "—"), tn(br(v.eta, 2)),
-          td(v.aConfirmar ? '<span class="pend">A CONFIRMAR</span>' : sit(v.status)), td(passosLista(v.passos, "verificação " + v.id)), td(fonteCurta(v.fonte))], clsLinha(v.status));
-      }), { classe: "resumo" });
-    return h;
-  }
-
-  /* ================================================================ 9 AVISOS E PENDÊNCIAS */
-  function secPend(c, d) {
-    var r = c.r, h = seloFixture(c);
-    /* avisos de CONTROLE INTERNO da RA (licença de exemplar de norma, convênio de compra) não vão ao cliente */
-    var RE_INTERNO_AV = /licenciad|exemplarLicenciado|conv[êe]nio Confea|comprar\/consultar a norma/i;
-    var av = objs(r.avisos).filter(function (a) { return !RE_INTERNO_AV.test(String(a.texto || "") + " " + String(a.corrigir && a.corrigir.texto || "")); }), pen = objs(r.pendencias);
-    var ORD = { erro: 0, aviso: 1, info: 2 };
-    av = av.slice().sort(function (a, b) { return (ORD[a.gravidade] == null ? 3 : ORD[a.gravidade]) - (ORD[b.gravidade] == null ? 3 : ORD[b.gravidade]); });
-    h += h3(S("pendencias") + ".1 Avisos");
-    h += av.length ? d.tab("Avisos do cálculo", ["Gravidade", "Sistema", "Aviso", "Elementos", "Como corrigir"],
-      av.map(function (a) {
-        return trw([td(a.gravidade === "erro" ? '<span class="falha">ERRO</span>' : (a.gravidade === "aviso" ? '<span class="pend">AVISO</span>' : "INFO")), td(t(a.sistema, "avisos")), td(t(a.texto, "avisos")),
-          td(arr(a.elementos).map(function (x) { return t(x, "avisos"); }).join(", ") || "—"), td(a.corrigir && a.corrigir.texto ? t(a.corrigir.texto, "avisos") : "—")], a.gravidade === "erro" ? "linha-falha" : (a.gravidade === "aviso" ? "linha-alerta" : ""));
-      }), { classe: "compacta" }) : "<p>O cálculo não emitiu avisos.</p>";
-    h += h3(S("pendencias") + ".2 Pendências: não verificado");
-    if (pen.length) {
-      h += caixa("<b>Valores de norma que faltaram.</b> A verificação que depende de cada um deles <b>não foi feita</b> e não pode ser considerada atendida.", "alerta");
-      h += d.tab("Pendências por chave de tabela", ["Chave que falta", "Motivo", "Não verificado em"],
-        pen.map(function (p) { return trw([td("<code>não verificado: falta " + t(p.chave, "pendências") + "</code>"), td(t(p.motivo, "pendências")), td(arr(p.usadoEm).map(function (x) { return t(x, "pendências"); }).join("<br>") || "—")], "linha-alerta"); }), { classe: "compacta" });
-    } else h += "<p>Nenhuma chave de tabela de norma ficou pendente.</p>";
-    var vp = c.verifs.filter(function (v) { return v.status === "pendente"; });
-    if (vp.length) h += d.tab("Verificações pendentes", ["Nº", "Alvo", "Verificação", "Fonte"], vp.map(function (v) { return trw([td(numVerif(v, c.verifs.indexOf(v))), td(t(v.alvo, "pendências")), td(t(v.nome, "pendências") + " — <b>não verificado</b>"), td(fonteCurta(v.fonte))], "linha-alerta"); }), { classe: "compacta" });
-    /* peça "só desenho" (família do escritório sem tipo do motor) em projeto com memorial: listada aqui e em "não abrangidos"; não reprova o resto */
-    var psc = objs(r.pecasSemCalculo);
-    if (psc.length) {
-      h += caixa("<b>Peças que não entram no cálculo (só desenho).</b> A família do escritório não foi reconhecida nem mapeada para um tipo do motor: o cálculo <b>não a considerou</b> (ponto de utilização, perda ou desconector). O restante das verificações segue valendo.", "alerta");
-      h += d.tab("Peças sem cálculo", ["Peça", "Família", "Motivo", "Como resolver"], psc.map(function (p) {
-        d.naoAbrangido("peça sem cálculo (só desenho): " + p.nome + " (" + p.id + ")");
-        return trw([td(t(p.id, "pendências")), td(t(p.nome, "pendências")), td(t(p.motivo, "pendências")), td(p.equivalente ? "mapear ou trocar por " + t(p.equivalente.nome, "pendências") : "mapear para um tipo do motor")], "linha-alerta");
-      }), { classe: "compacta" });
-    }
-    var tp = objs(c.af.trechos).concat(objs(c.es.trechos)).concat(c.aq ? objs(c.aq.trechos) : []).concat(c.ap ? objs(c.ap.trechos) : []).filter(function (x) { return x.status === "pendente"; });
-    if (tp.length) h += d.tab("Trechos com cálculo pendente", ["Trecho", "O que falta"], tp.map(function (x) { return trw([td("<b>" + t(x.aresta || x.id, "pendências") + "</b>"), td(faltaTxt(x.pendencias) || "não verificado")], "linha-alerta"); }), { classe: "compacta" });
-    h += h3(S("pendencias") + ".3 Itens não abrangidos nesta emissão");
-    h += "@@NAO_ABRANGIDOS@@";
-    h += "@@CONFERENCIAS@@";   /* só aparece se houver divergência (F9: a lista de conferências internas é controle da RA, não do cliente) */
-    if (arr(r.ops).length) h += "<p>O cálculo propõe alterar o DN de " + plural(arr(r.ops).length, "trecho", "trechos") + " no modelo (operação desfazível): " + arr(r.ops).map(function (o) { return t(o.id, "ops") + " → DN " + br(o.dn, 0); }).join("; ") + ".</p>";
-    return h;
-  }
-
-  /* ================================================================ 10 REFERÊNCIAS / 11 TERMO */
-  function secRef(c, d) {
-    var ns = semNr24(objs(c.r.normas)), docs = unicos(ns.map(function (n) { return [n.norma, n.edicao ? "ed. " + n.edicao : "", n.doc].filter(Boolean).join(" — "); }));
-    var h = seloFixture(c) + "<p>Documentos de origem dos valores de norma (vindos do resultado do cálculo):</p>";
-    h += docs.length ? '<ul class="refs">' + docs.map(function (x) { return "<li>" + t(x, "referências") + "</li>"; }).join("") + "</ul>" : "<p>Nenhum documento de origem informado pelo resultado (<b>não verificado</b>: fonte das tabelas).</p>";
-    /* só as fórmulas que o cálculo USOU (revisão F7 B4: listava Darcy-Weisbach mesmo com FWH) */
-    var fp = String(c.af.formulaPerda || ""), usou = { darcy: /darcy/.test(fp), fwh: /fwh/.test(fp), hw: /hw/.test(fp) };
-    h += "<p>Métodos físicos utilizados (sem valor de norma embutido):</p><ul class=\"refs\">" +
-      (usou.darcy ? "<li>Equação de Darcy-Weisbach com fator de atrito de Colebrook-White (perda distribuída).</li>" : "") +
-      (usou.fwh ? "<li>Equação de Fair-Whipple-Hsiao (tubo liso), com os coeficientes da fonte da tabela (perda distribuída).</li>" : "") +
-      (usou.hw ? "<li>Equação de Hazen-Williams (perda distribuída).</li>" : "") +
-      (!usou.darcy && !usou.fwh && !usou.hw ? "<li>Perda distribuída: <b>não verificado</b> (fórmula não informada pelo resultado).</li>" : "") +
-      "<li>Propriedades da água por temperatura" + (obj(c.af.fluido).fonte ? ": " + t(c.af.fluido.fonte, "referências") + "." : ".") + "</li></ul>";
-    return h;
-  }
-  /* cargo do contratante na assinatura: o informado; senão "Proprietário" quando o contratante é o próprio proprietário */
-  function assinCargo(c, ca) {
-    if (ca && ca.cargo) return String(ca.cargo);
-    var nome = (ca && ca.nome) || c.ob.contratante || c.ob.proprietario || "";
-    return nome && nome === (c.ob.proprietario || c.ob.cliente) ? "Proprietário" : "";
-  }
-  function secTermo(c, d) {
-    var rp = c.rp, ca = obj(c.op.contratanteAssinatura), g = situacaoGeral(c);
-    var h = seloFixture(c) + "<p>O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicadas. Situação do cálculo nesta emissão: " + g.txt + (g.tipo === "emitido" ? " Os itens a confirmar (seção " + S("confirmacoes") + ") seguem com a premissa registrada e serão conferidos antes da execução; os itens não abrangidos (seção " + S("pendencias") + ") não estão cobertos por esta declaração." : " Os itens não verificados e não abrangidos (seção " + S("pendencias") + ") não estão cobertos por esta declaração.") + "</p>";
-    h += '<div class="assin-grade">' +
-      '<div class="assin"><div class="assin-linha"></div><div><b>' + ph(rp.nome, "NOME DO RESPONSÁVEL TÉCNICO") + "</b></div><div>" + ph(rp.titulo, "TÍTULO") + " — " + esc(creaTxt(rp)) + "</div><div>" + ph(rp.empresa, "EMPRESA") + (rp.cnpj ? " — CNPJ " + esc(rp.cnpj) : "") + '</div><div class="assin-tit">Responsável técnico</div></div>' +
-      '<div class="assin"><div class="assin-linha"></div><div><b>' + ph(ca.nome || c.ob.contratante || c.ob.proprietario, "NOME DO CONTRATANTE") + "</b></div>" + (assinCargo(c, ca) ? "<div>" + esc(assinCargo(c, ca)) + "</div>" : "") + (ca.empresa ? "<div>" + esc(ca.empresa) + "</div>" : "") + '<div class="assin-tit">Contratante</div></div></div>';
-    h += '<p class="local">' + (c.op.local ? esc(c.op.local) + ", " : "") + esc(c.data) + ".</p>";   /* sem cidade no cadastro sai só a data: "[LOCAL]" ia assinado ao cliente */
-    return h;
-  }
-
-  /* ================================================================ CSS */
-  function css(c) {
-    var rp = c.rp, A = COR.azul;
-    var topoE = c.obraNome + " — Instalações hidrossanitárias" + (c.clima ? " e climatização" : "") + (c.fixture ? " — TABELAS DE TESTE" : ""), topoD = "Memorial de cálculo " + (c.num ? c.num + " " : "") + c.rev;
-    var rodE = [rp.empresa || "RA Engenharia", rp.nome ? "Resp. técnico: " + (rp.abrev ? rp.abrev + " " : "") + rp.nome + (rp.crea ? " — " + creaTxt(rp) : "") : ""].filter(Boolean).join(" · ");
-    var mb = "font: 7.3pt 'Segoe UI', Helvetica, Arial, sans-serif; color: #5b6774;";
-    return "@page { size: A4; margin: 20mm 12mm 17mm 16mm;" +
-      " @top-left { content: " + cssStr(topoE) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + COR.areia + "; }" +
-      " @top-right { content: " + cssStr(topoD) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + COR.areia + "; }" +
-      " @bottom-left { content: " + cssStr(rodE) + "; " + mb + " vertical-align: top; padding-top: 3mm; }" +
-      " @bottom-right { content: \"Página \" counter(page) \" de \" counter(pages); " + mb + " vertical-align: top; padding-top: 3mm; } }" +
-      "@page :first { @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-left { content: none; } @bottom-right { content: none; } }" +
-      "html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" +
-      "body { font: 9.2pt/1.42 'Segoe UI', Helvetica, Arial, sans-serif; color: #1d2733; background: #ffffff; margin: 0; }" +
-      "@media screen { body { max-width: 190mm; margin: 10mm auto; padding: 0 8mm; } .sec, .sumario { border-top: 1px dashed #c9d2dc; margin-top: 10mm; padding-top: 6mm; } }" +
-      "h1 { font-size: 20pt; font-weight: 600; margin: 2mm 0; color: " + A + "; }" +
-      "h2 { font-size: 13.5pt; font-weight: 600; margin: 0 0 4mm; padding-bottom: 1.6mm; border-bottom: 1.4pt solid " + A + "; color: #1d2733; break-after: avoid; }" +
-      "h2 .num { color: " + A + "; margin-right: 3mm; } h2 .de { float: right; font-size: 7.2pt; font-weight: 400; color: #8a95a3; margin-top: 2.6mm; }" +
-      "h3 { font-size: 10.6pt; font-weight: 600; margin: 5mm 0 2mm; color: " + A + "; break-after: avoid; }" +
-      "p { margin: 0 0 2.2mm; text-align: justify; } ul, ol { margin: 0 0 2.4mm; padding-left: 5mm; } li { margin-bottom: 0.8mm; } code { font-size: 8pt; }" +
-      ".sec { break-before: page; } .sec.curta { break-before: auto; margin-top: 6mm; }" +
-      "table.t { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 7.9pt; line-height: 1.3; font-variant-numeric: tabular-nums; }" +
-      "table.t caption { caption-side: top; text-align: left; font-size: 8.1pt; padding-bottom: 1.2mm; }" +
-      "table.t th { background: #e6edf3; color: " + A + "; font-weight: 600; text-align: left; border: 0.5pt solid #b8c4d0; padding: 1mm 1.3mm; vertical-align: bottom; }" +
-      "table.t td { border: 0.5pt solid #ccd5de; padding: 0.85mm 1.3mm; vertical-align: top; overflow-wrap: break-word; }" +
-      "table.t tbody tr:nth-child(even) td { background: #f6f8fa; } table.t tr.tot td { background: #eef3f8; border-top: 0.9pt solid #8a97a6; }" +
-      "table.t tr.linha-falha td { background: #fbefed; } table.t tr.linha-alerta td { background: #fbf6ea; }" +
-      "table.t th.n, table.t td.n { text-align: right; white-space: nowrap; }" +
-      "table.compacta { font-size: 7.3pt; } table.compacta td { padding: 0.6mm 1.1mm; } table.resumo { font-size: 6.6pt; } table.resumo th, table.resumo td { padding: 0.6mm 0.8mm; }" +
-      "table.ficha td:first-child { width: 42%; color: #3a4654; } table.normas { table-layout: fixed; }" +
-      "table.catalogo td.ico { width: 19mm; padding: 0.6mm; text-align: center; vertical-align: middle; background: #fff !important; } img.peca-ico { width: 17mm; height: 17mm; object-fit: contain; display: block; margin: 0 auto; } img.peca-ico.mini { width: 7mm; height: 7mm; display: inline-block; vertical-align: middle; margin: 0 1mm 0 0; } span.peca-ico.vazio { display: inline-block; width: 17mm; font-size: 6pt; color: #9aa4af; } table.catalogo td { vertical-align: middle; } small.peca { color: #4a5664; }" +
-      "table.curta { break-inside: avoid; } thead { display: table-header-group; } tr { break-inside: avoid; } caption { break-after: avoid; }" +
-      ".nota { font-size: 7.6pt; color: #4a5664; } p.nota { margin-top: -2mm; }" +
-      ".ok { color: " + COR.verde + "; font-weight: 700; } .falha { color: " + COR.falha + "; font-weight: 700; } .pend { color: #9a5b12; font-weight: 700; } .neutro { color: #555; font-weight: 700; } .ph { color: #b3261e; font-weight: 600; } .alerta-tx { color: #9a5b12; }" +
-      ".caixa { border: 0.6pt solid #b8c4d0; border-left: 2.4pt solid " + A + "; background: #f3f6f9; padding: 2.2mm 3mm; margin: 2mm 0 4mm; break-inside: avoid; }" +
-      ".caixa.alerta { border-left-color: " + COR.alerta + "; background: #fbf6ea; } .caixa.neutra { border-left-color: " + COR.areia + "; background: #f7f4ee; } .caixa.erro { border-left-color: " + COR.falha + "; background: #fbf1ef; } .caixa ul { margin: 1.5mm 0 0; }" +
-      "a { color: " + A + "; text-decoration: none; } ul.refs li { margin-bottom: 1.6mm; } ol.regras li { margin-bottom: 1.4mm; text-align: justify; }" +
-      ".capa { height: 258mm; display: flex; flex-direction: column; break-after: page; }" +
-      ".capa-logos { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; } .logo-box { flex: 1; text-align: center; }" +
-      ".logo-box .logo { max-height: 24mm; max-width: 56mm; } .logo-txt { font-size: 13pt; font-weight: 600; color: " + A + "; padding: 4mm 0; } .logo-ph { height: 20mm; display: flex; align-items: center; justify-content: center; border: 0.6pt dashed #c9b9a0; font-size: 10pt; }" +
-      ".logo-rot { font-size: 6.8pt; letter-spacing: 0.12em; text-transform: uppercase; color: #8a7a62; margin-top: 1.2mm; }" +
-      ".capa-faixa { display: flex; height: 1.3mm; margin: 5mm 0 7mm; } .capa-faixa span { display: block; height: 100%; } .capa-faixa .f1 { flex: 6; background: " + A + "; } .capa-faixa .f2 { flex: 2; background: " + COR.areia + "; } .capa-faixa .f3 { flex: 1; background: " + COR.verde + "; }" +
-      ".capa-tit .sobre { font-size: 8.5pt; letter-spacing: 0.2em; color: " + COR.marrom + "; font-weight: 600; } .capa-tit .sub { color: #4a5664; font-size: 9.6pt; }" +
-      ".capa-sit { margin-top: 3mm; border: 1.2pt solid " + COR.falha + "; color: " + COR.falha + "; font-weight: 700; font-size: 9pt; text-align: center; padding: 2mm; letter-spacing: 0.04em; }" +
-      ".capa-sit2 { margin-top: 3mm; font-size: 8.4pt; text-align: center; color: #4a5664; } .capa-vazio { flex: 1; }" +
-      ".capa-ficha, .capa-rev { width: 100%; border-collapse: collapse; font-size: 8.1pt; margin-top: 1.5mm; } .capa-ficha td { border-bottom: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; vertical-align: top; } .capa-ficha td:first-child { width: 26%; color: #5b6774; }" +
-      ".capa-rev caption { text-align: left; font-weight: 600; color: " + A + "; font-size: 8.2pt; padding: 2mm 0 1mm; } .capa-rev th { background: #e6edf3; border: 0.5pt solid #b8c4d0; padding: 1mm 1.5mm; text-align: left; font-weight: 600; } .capa-rev td { border: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; }" +
-      ".capa-ficha td.sit-falha { background: #fbefed; color: #a3352b; }" +
-      ".sumario { break-after: page; } ol.sum { list-style: none; padding: 0; margin: 3mm 0 6mm; font-size: 10.4pt; }" +
-      "ol.sum li { padding: 1.6mm 0; border-bottom: 0.5pt solid #e1e7ed; } ol.sum .sn { display: inline-block; width: 9mm; color: " + A + "; font-weight: 600; } ol.sum a { color: #1d2733; }" +
-      ".assin-grade { display: flex; justify-content: space-between; gap: 6mm; margin: 26mm 0 6mm; break-inside: avoid; } .assin { flex: 1; text-align: center; font-size: 8.2pt; }" +
-      ".assin-linha { border-top: 0.7pt solid #1d2733; margin-bottom: 2mm; } .assin div { margin-bottom: 0.6mm; } .assin-tit { margin-top: 1.5mm; font-size: 7pt; letter-spacing: 0.14em; text-transform: uppercase; color: " + COR.marrom + "; }" +
-      "p.local { margin-top: 10mm; text-align: center; }";
-  }
-
-  /* ================================================================ GERAR */
-  function gerar(r, opcoes) {
-    opcoes = opcoes || {};
-    estado.indefinidos = [];
-    if (!r || typeof r !== "object" || !r.sistemas) return { ok: false, motivo: "Sem resultado de cálculo para gerar o memorial.", html: "", titulo: "", secoes: [], tabelas: 0, avisos: [], conferencias: [], naoAbrangidos: [] };
-    var TD = textoDoc(), rotula = TD ? TD.trocador(TD.mapaIds(r, obj(opcoes).nomesAmbientes)) : function (x) { return x; };
-    if (TD) r = TD.preparar(r);   /* cópia rasa: o resultado do cálculo não muda; a tabela sai no sentido do escoamento (T-01, T-02…) */
-    var c = contexto(r, opcoes), d = new Doc();
-    var FN = { objeto: secObjeto, normas: secNormas, premissas: secPremissas, confirmacoes: secConfirmacoes, programa: secPrograma, af: secAF, es: secES, recalque: secRecalque, aq: secAQ, ap: secAP, incendio: secIN, tratamento: secTR, industrial: secIND, gas: secGAS, clima: secClima, materiais: secMateriais, verificacoes: secVerif, decisoes: secDecisoes, pendencias: secPend, conclusao: secConclusao, referencias: secRef, termo: secTermo };
-    var corpo = SECOES.map(function (s, i) {
-      var n = i + 1, h;
-      try { h = FN[s.id](c, d, n); }
-      catch (e) { d.aviso("Seção " + n + " (" + s.titulo + ") gerada com erro: " + (e && e.message)); h = caixa("<b>Esta seção não pôde ser gerada:</b> " + esc(e && e.message) + ".", "erro"); }
-      /* sistema ausente: a seção fica (numeração estável, o leitor vê que não há), mas sem página própria */
-      return '<section class="sec' + (ausente(c, s.id) ? " curta" : "") + '" id="sec-' + s.id + '"><h2><span class="num">' + n + "</span>" + esc(s.titulo) + '<span class="de">seção ' + n + " de " + SECOES.length + " · " + esc(c.rev) + "</span></h2>" + h + "</section>";
-    }).join("");
-
-    /* conferências internas: o memorial apresenta, não recalcula, mas confere que apresentou tudo */
-    var trAF = objs(c.af.trechos), trES = objs(c.es.trechos);
-    d.conferir("trechos-af", trAF.every(function (x) { return corpo.indexOf("<b>" + esc(x.aresta || x.id) + "</b>") >= 0; }), "todos os " + trAF.length + " trechos de água fria do resultado aparecem no memorial");
-    var trAQ = c.aq ? objs(c.aq.trechos) : [], trAP = c.ap ? objs(c.ap.trechos) : [];
-    if (c.aq) d.conferir("trechos-aq", trAQ.every(function (x) { return corpo.indexOf("<b>" + esc(x.aresta || x.id) + "</b>") >= 0; }), "todos os " + trAQ.length + " trechos de água quente do resultado aparecem no memorial");
-    if (c.ind) d.conferir("trechos-industrial", objs(c.ind.trechos).every(function (x) { return corpo.indexOf("<b>" + esc(x.id) + "</b>") >= 0; }), "todos os " + objs(c.ind.trechos).length + " trechos da rede industrial do resultado aparecem no memorial");
-    if (c.gas) d.conferir("trechos-gas", objs(c.gas.trechos).every(function (x) { return corpo.indexOf("<b>" + esc(x.id) + "</b>") >= 0; }), "todos os " + objs(c.gas.trechos).length + " trechos da rede de gás do resultado aparecem no memorial");
-    if (c.tr) d.conferir("unidades-tratamento", objs(c.tr.unidades).every(function (u) { return corpo.indexOf("<b>" + esc(u.id) + "</b>") >= 0; }), "todas as " + objs(c.tr.unidades).length + " unidades do tratamento aparecem no memorial");
-    if (c.inc) d.conferir("trechos-incendio", objs(obj(c.inc.hidrantes).trechos).every(function (x) { return corpo.indexOf("<b>" + esc(x.id) + "</b>") >= 0; }), "todos os trechos da rede de incêndio do resultado aparecem no memorial");
-    if (c.ap) d.conferir("trechos-ap", trAP.every(function (x) { return corpo.indexOf("<b>" + esc(x.aresta || x.id) + "</b>") >= 0; }), "todos os " + trAP.length + " condutores de pluvial do resultado aparecem no memorial");
-    d.conferir("trechos-es", trES.every(function (x) { return corpo.indexOf(esc(x.aresta || x.id)) >= 0 || corpo.indexOf(esc(limpaFonte(x.aresta || x.id))) >= 0; }), "todos os " + trES.length + " trechos de esgoto do resultado aparecem no memorial");
-    d.conferir("verificacoes", c.verifs.every(function (v) { return corpo.indexOf(esc(v.id)) >= 0; }), "todas as " + c.verifs.length + " verificações do resultado aparecem no memorial");
-    d.conferir("pendencias", objs(r.pendencias).every(function (p) { return corpo.indexOf(esc(p.chave)) >= 0 || corpo.indexOf(esc(limpaFonte(p.chave))) >= 0; }), "toda pendência de norma do resultado aparece como 'não verificado'");   /* F9: a chave sai em português (limpaFonte) */
-    d.conferir("fixture", !c.fixture || corpo.indexOf("NÃO É NORMA") >= 0, "resultado calculado com tabelas de teste leva o selo de aviso na capa e nas seções");
-    d.conferir("textos", estado.indefinidos.length === 0, "textos dos motores sem valor indefinido" + (estado.indefinidos.length ? ": " + estado.indefinidos.length + " ocorrência(s)" : ""));
-    estado.indefinidos.forEach(function (x) { d.aviso("Texto do motor com valor indefinido — " + x); });
-
-    var confHtml = '<ul class="conf">' + d.conf.map(function (k) { return "<li>" + (k.ok ? '<span class="ok">verdadeira</span>' : '<span class="falha">FALSA</span>') + " — " + esc(k.texto) + "</li>"; }).join("") + "</ul>";
-    var divs = d.avisos.slice();
-    confHtml += divs.length ? caixa("<b>Divergências encontradas:</b><ul>" + divs.map(function (a) { return "<li>" + esc(a) + "</li>"; }).join("") + "</ul>", "erro") : caixa("Todas as conferências internas passaram.");
-    corpo = corpo.replace("@@CONFERENCIAS@@", divs.length ? h3(S("pendencias") + ".4 Conferências internas do memorial") + confHtml : "");
-    corpo = corpo.replace("@@NAO_ABRANGIDOS@@", d.naoAbr.length ? "<ul>" + d.naoAbr.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "<p>Nenhum.</p>");
-    var titulo = "Memorial de cálculo — Instalações hidrossanitárias" + (c.clima ? " e climatização" : "") + " — " + c.obraNome;
-    function limpaHtml(h) { return h.replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (m, st, tx) { return st ? st : ">" + limpaFonte(rotula(tx)) + "<"; }); }   /* ⚠ o rótulo entra só aqui: as conferências acima procuram o id do resultado */
-    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — HidMemorial"><title>' + esc(titulo) + "</title><style>" + css(c) + "</style></head><body>" +
-      capa(c) + sumario(c, d) + corpo + "</body></html>";
-    html = limpaHtml(TD ? TD.plural(html) : html);   /* plural no HTML inteiro: o número pode estar em <b> */
-    return {
-      ok: true, html: html, titulo: titulo,
-      secoes: [{ id: "capa", numero: null, titulo: "Capa" }].concat(SECOES.map(function (s, i) { return { id: s.id, numero: i + 1, titulo: s.titulo }; })),
-      tabelas: d.nTab, avisos: divs, conferencias: d.conf.slice(), naoAbrangidos: d.naoAbr.slice(), materiais: { linhas: d.nMateriais || 0, semIcone: d.semIcone || 0 }
-    };
-  }
-
-  /* hid:fisica-fim */
-
-  var HidMemorial = { rotuloTema: rotuloTema, textoPendencia: textoPendencia, chaveHumana: chaveHumana, itensConfirmar: itensConfirmar, gerar: gerar, SECOES: SECOES, CORES: COR, limpaFonte: limpaFonte, decisaoCliente: decisaoCliente, creaTxt: creaTxt, enderecoTxt: enderecoTxt };
-  global.HidMemorial = HidMemorial;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidMemorial;
+/*RA:56f6b70c077ac5ba856f288ef2a10680:e4495d627b13d231b2639b4c6e3e4cf1*/
+(function (a) {
+"use strict";
+var b = "referência bibliográfica secundária";
+var c = [
+[/[A-ZÀ-Ú][A-ZÀ-Ú-]{2,},\s*(?:[A-Z]\.\s*){1,3}[^|<()]*?…,\s*p\.\s*\d+\s*\(TCC p\.\s*\d+\)/g, b],
+[/[A-ZÀ-Ú][A-ZÀ-Ú-]{2,},\s*(?:[A-Z]\.\s*){1,3}[^|<]*?\bTCC\b[^|<]*?((?:19|20)\d\d)/g, b + " ($1)"],
+[/\bTCC\b,?\s*(?:[A-Z]{2,8},\s*)?(?:[A-ZÀ-Ú][\wÀ-ú]+(?: [A-ZÀ-Ú][\wÀ-ú]+)*,\s*)?((?:19|20)\d\d)/g, b + " ($1)"],
+[/(?:Figura|Tabela|Quadro)\s+\d+\s+do\s+TCC\s*=\s*/g, ""],
+[/(?:Figura|Tabela|Quadro)\s+\d+\s+do\s+TCC\s*\(/g, "("],
+[/\s*\(TCC p\.\s*\d+\)/g, ""],
+[/NOVACAP\/DF\.[^|<]*?(?:\(R\d+\)|…)/g, b + " (memorial de projeto de instalações hidrossanitárias de órgão público)"],
+[/(?:Tabela|Figura|Quadro)\s+(\d+)\s+do\s+memorial\b/g, "$&"],
+[/,?\s*p\.\s*PDF p\.\s*\d+/g, ""],
+[/\bPDF p\.\s*\d+/g, ""],
+[/(?:[A-ZÀ-Ú]{3,},\s*(?:[A-Z]\.\s*){1,3};?\s*)+(?=apostila|referência bibliográfica secundária)/g, ""],
+[/\bapostila\b[^|<.;()]*(?:PUC[^|<.;()]*)?/gi, b],
+[/(referência bibliográfica secundária)\.?\s*PUC Goi[áa]s/g, "$1"],
+[/(?:(?:na|no|em|da|do) )?c[óo]pia hospedada no blog[^|<.;()]*/gi, b],
+[/\bblog\b[^|<.;()]*/gi, b],
+[/;?\s*exemplar pr[óo]prio pendente[^|<]*?(?=\s*[|<]|$)/g, ""],
+[/\(c[óo]pia n[ãa]o arquivada[^)]*\)/gi, ""],
+[/\s*\(via TCC[^)]*\)/g, ""],
+[/\s*\((?:parametros|opcoes|config)\.[\w.]+\)/g, ""],
+[/\(\s*HidNormas:[^)]*\)/g, "(tabelas de norma do cálculo)"],
+[/\bHidNormas\b/g, "acervo de normas"],
+[/\bpadrão do motor\b/g, "padrão do cálculo"],
+[/Decisão do RT \(gerente do hidro\)/g, "Decisão do responsável técnico"],
+[/\bgerente do hidro\b/g, "responsável técnico"],
+[/\s*\(valores com o item; exemplarLicenciado: false\)/g, ""],
+[/leitura do motor, o texto/g, "leitura adotada no projeto; o texto"],
+[/pelo motor da piscina/g, "pelo cálculo da piscina"],
+[/informada pelo chamador/g, "informada no projeto"],
+[/\bos motores\b/g, "o cálculo"],
+[/\(NR-24, NR-18, MEC 2006, RDC 50\)/g, "(cada linha com a sua fonte)"],
+[/sólido "c487-coz-inferior:\d+" do móvel \(o cooktop desenhado\)/g, "cooktop desenhado no móvel da cozinha"],
+[/c487-parede-E-MURO-E1/g, "no muro esquerdo (E1)"],
+[/\bfogao\b/g, "fogão"],
+[/Os ábacos \(a\) aresta viva e \(b\) funil de saída da NBR 10844 \(Figura 5 da norma; Figura 4\.5 do UFSM\) são desenhos e não foram digitalizados em tabela\. Só há a tabela de Botelho & Ribeiro Jr\. \(secundária, do livro-texto\)\./g, "Os ábacos da NBR 10844 (aresta viva e funil de saída) não estão digitalizados em tabela; o condutor vertical foi conferido pela tabela de capacidade do livro-texto (fonte secundária)."],
+[/(parede )?\bc487-parede-([A-Z][A-Za-z0-9-]*)/g, "parede $2"],
+[/\bind\.dilatacao\.pontos_fixos(?:\[cobre\])?/g, "distância máxima entre pontos fixos (cobre)"],
+[/\bap\.condutor_vertical\.abacos\b/g, "ábaco do condutor vertical"],
+[/;\s*informe opcoes\.[\w.]+[^)|<]*/g, ""],
+[/\s*\([a-z][a-z0-9_]+(?:\.[a-z0-9_]+){2,}\)/g, ""],
+[/\s*\([a-z][a-z0-9]+\.[a-z0-9]*_[a-z0-9_]*\)/g, ""],
+[/\bTCC\b/g, b],
+[/(?:dados-fonte|docs|tools|js)\/[\w./-]+/g, ""]
+];
+var d = { pvc_soldavel: "PVC soldável", pvc_roscavel: "PVC roscável", pvc_serie_r: "PVC série reforçada", pvc_esgoto: "PVC esgoto (série normal)", pvc_esgoto_enterrado: "PVC ocre enterrado (NBR 7362)",
+condutor_horizontal: "condutor horizontal", condutor_vertical: "condutor vertical", pia_cozinha: "pia de cozinha", bacia_caixa_acoplada: "bacia com caixa acoplada", caixa_inspecao: "caixa de inspeção",
+maquina_lavar_roupa: "máquina de lavar roupa", ducha_higienica: "ducha higiênica", ralo_seco: "ralo seco", ralo_sifonado: "ralo sifonado", caixa_sifonada: "caixa sifonada", agua_fria: "água fria",
+registro_gaveta: "registro de gaveta", registro_esfera: "registro de esfera", registro_pressao: "registro de pressão", gas_residencial: "gás residencial" };
+function e(gb) {
+return gb.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g, function (hb, ib, jb) {
+var kb = ib > 0 ? jb.charAt(ib - 1) : "", lb = jb.substr(ib + hb.length, 2);
+if (/[\w.\/\-\[:#]/.test(kb) || /^(?:\.[A-Za-z0-9]|[\/\-\[\]])/.test(lb)) return hb;
+return Object.prototype.hasOwnProperty.call(d, hb) ? d[hb] : hb.replace(/_/g, " ");
+});
+}
+function f() { return a.HidTextoDoc || (typeof require === "function" ? (function () { try { return require("./hidtextodoc.js"); } catch (gb) { return null; } })() : null); }
+function g(gb) {
+var hb = String(gb == null ? "" : gb);
+c.forEach(function (jb) { hb = hb.replace(jb[0], jb[1]); });
+hb = e(hb);
+var ib = f(); if (ib) hb = ib.texto(hb);
+return hb.replace(/\(\s*\)/g, "").replace(/,\s*,/g, ",").replace(/\s+([,.;])/g, "$1").replace(/[ \t]{2,}/g, " ");
+}
+var h = /(?:\b(?:entrada|opcoes|config|cfg)\.|\b[a-z]+_[a-z0-9_]+|\b[a-z]{3,}[A-Z][a-z]\w*|\.js\b|\binform(?:e|ar)\b)/;
+function i(gb) {
+return String(gb == null ? "" : gb)
+.replace(/\s*\((?:[^()]|\([^()]*\))*\)/g, function (hb) { return h.test(hb) ? "" : hb; })
+.replace(/(?:\s*[—–;:,]|\s+-|\s+e|\s+ou)\s*\binform(?:e|ar)\b[\s\S]*$/i, "")
+.replace(/,?\s*que N[ÃA]O est[áa] na biblioteca da RA/gi, "")
+.replace(/:\s*o (?:valor|crit[ée]rio) num[ée]rico n[ãa]o est[áa] no texto lido/gi, "")
+.trim();
+}
+var j = /(?:\b(?:tools|js|dados-fonte)\/|\.js\b|\bBim[A-Z]\w*\.|\bHid[A-Z]\w*\.|\bClim[A-Z]\w*\.|ordem direta|vale como regra do projeto|\(F\d\)|\bo motor\b|a ferramenta|o TA\b|\bTA punha|\bTraçar automaticamente\b|Corrigir sozinho|DECIS[ÃA]O DO ROG|ESTADO DO MODELO|AUTOCORRE[ÇC][ÃA]O|\bRogério\b|ROG[ÉE]RIO)/;
+var k = /^\s*(?:PILARES|preparo estrutural)/i;
+function l(gb) {
+var hb = String(gb == null ? "" : gb).replace(/^DECIS[ÃA]O DO ROG[ÉE]RIO[^:]*:\s*/i, "");
+if (k.test(hb)) return "";
+var ib = hb.split(/\s*\|\s*/).map(function (jb) {
+var kb = jb.match(/[\s\S]+?(?:[.!?](?=\s+[A-ZÀ-Ú"(]|\s*$)|$)/g) || [];
+return g(kb.filter(function (lb) { return !j.test(lb); }).join(" ")).trim();
+}).filter(Boolean);
+return ib.join(" | ");
+}
+function m(gb) {
+gb = gb || {};
+var hb = String(gb.crea == null ? "" : gb.crea).trim(), ib = String(gb.conselho || "").trim();
+var jb = /^(CREA|CAU|CRT)(?:[\s\-\/]*(?:n[ºo°.]*))?[\s:\-]*(.*)$/i.exec(hb);
+if (jb) { if (!ib) ib = jb[1].toUpperCase(); hb = jb[2].trim(); }
+return { conselho: ib || "CREA", num: hb };
+}
+function n(gb) { var hb = m(gb); return hb.conselho + " nº " + (hb.num || "[Nº]"); }
+function o(gb) {
+gb = gb || {};
+var hb = String(gb.endereco || "").trim(), ib = String(gb.cidade || "").trim();
+if (!hb) return ib;
+if (ib && hb.toLowerCase().indexOf(ib.toLowerCase()) >= 0) return hb;
+return [hb, ib].filter(Boolean).join(" — ");
+}
+var p = String.fromCharCode(160), q = "−";
+var r = { indefinidos: [] };
+var s = /\b(undefined|nan|null|infinity)\b/i, t = /\b(undefined|nan|null|infinity)\b/gi;
+var u = { azul: "#00406A", marrom: "#6F5F48", verde: "#3F7818", areia: "#A89868", falha: "#a3352b", alerta: "#c27c2c" };
+function v(gb) { return typeof gb === "number" && isFinite(gb); }
+function w(gb) { return Array.isArray(gb) ? gb : []; }
+function x(gb) { return w(gb).filter(function (hb) { return hb && typeof hb === "object" && !Array.isArray(hb); }); }
+function y(gb) { return gb && typeof gb === "object" && !Array.isArray(gb) ? gb : {}; }
+function z(gb, hb) {
+if (!v(gb)) return "—";
+hb = hb == null ? 2 : hb;
+var ib = Math.abs(gb).toFixed(hb), jb = ib.split("."), kb = jb[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+return (gb < 0 && Number(ib) !== 0 ? q : "") + kb + (jb.length > 1 ? "," + jb[1] : "");
+}
+function A(gb, hb) { return z(gb, hb).replace(/(,\d*?)0+$/, "$1").replace(/,$/, ""); }
+function B(gb, hb, ib) { return v(gb) ? z(gb, hb) + p + ib : "—"; }
+function C(gb) { return String(gb == null ? "" : gb).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+var D = /(\d)\.(\d{1,3})(?=\s?(?:m|cm|mm|kPa|m\/s|L\/s|m³\/h|m³|h|%)(?![\wÀ-ú]))|(\d)\.(\d{1,2})(?=\s?L(?![\wÀ-ú\/]))/g;
+function E(gb, hb, ib, jb, kb) { return hb != null && hb !== undefined && ib !== undefined ? hb + "," + ib : jb + "," + kb; }
+function F(gb, hb) {
+var ib = g(gb).replace(D, E);
+if (s.test(ib)) { ib = ib.replace(t, "[valor indefinido]"); r.indefinidos.push((hb ? hb + ": " : "") + ib.slice(0, 90)); }
+return C(ib);
+}
+function G(gb, hb) { var ib = gb == null ? "" : String(gb).trim(); return ib ? C(ib) : '<span class="ph">[' + C(hb) + "]</span>"; }
+function H(gb) {
+function hb(ib) { return (ib < 10 ? "0" : "") + ib; }
+if (gb instanceof Date && !isNaN(gb.getTime())) return hb(gb.getDate()) + "/" + hb(gb.getMonth() + 1) + "/" + gb.getFullYear();
+if (typeof gb === "string" && gb.trim()) return gb.trim();
+return H(new Date());
+}
+function I(gb) { return '"' + String(gb == null ? "" : gb).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ") + '"'; }
+function J(gb) { return typeof gb === "string" && (/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/i.test(gb) || /^https?:\/\/\S+$/i.test(gb)); }
+function K(gb, hb, ib) { return z(gb, 0) + " " + (gb === 1 ? hb : ib); }
+function L(gb) { var hb = []; gb.forEach(function (ib) { if (ib != null && ib !== "" && hb.indexOf(ib) < 0) hb.push(ib); }); return hb; }
+var M = [
+{ id: "objeto", titulo: "Objeto e escopo desta emissão" },
+{ id: "normas", titulo: "Método de cálculo, normas e tabelas, com tipo de fonte" },
+{ id: "premissas", titulo: "Premissas e decisões de engenharia" },
+{ id: "confirmacoes", titulo: "Confirmações do responsável técnico" },
+{ id: "programa", titulo: "Programa de necessidades" },
+{ id: "af", titulo: "Água fria" },
+{ id: "es", titulo: "Esgoto sanitário e ventilação" },
+{ id: "recalque", titulo: "Recalque" },
+{ id: "aq", titulo: "Água quente" },
+{ id: "ap", titulo: "Águas pluviais e aproveitamento de água de chuva" },
+{ id: "incendio", titulo: "Incêndio (hidrantes, extintores e reserva técnica)" },
+{ id: "tratamento", titulo: "Tratamento (fossa, ETE ou ETA) e unidades cotadas" },
+{ id: "industrial", titulo: "Fluidos industriais (ar comprimido, vapor, óleo, gás)" },
+{ id: "gas", titulo: "Gás combustível (GLP) — abrigo e rede embutida" },
+{ id: "clima", titulo: "Climatização" },
+{ id: "materiais", titulo: "Materiais e peças especificados" },
+{ id: "verificacoes", titulo: "Verificações" },
+{ id: "decisoes", titulo: "Decisões de projeto" },
+{ id: "pendencias", titulo: "Avisos e pendências" },
+{ id: "conclusao", titulo: "Conclusão" },
+{ id: "referencias", titulo: "Referências" },
+{ id: "termo", titulo: "Responsabilidade técnica" }
+];
+function N(gb) { for (var hb = 0; hb < M.length; hb++) if (M[hb].id === gb) return hb + 1; return "—"; }
+function O() { this.nTab = 0; this.avisos = []; this.conf = []; this.naoAbr = []; }
+O.prototype.tab = function (gb, hb, ib, jb) {
+jb = jb || {};
+if (!ib || !ib.length) return jb.vazio ? '<p class="nota">' + jb.vazio + "</p>" : "";
+this.nTab++;
+var kb = '<table class="t' + (jb.classe ? " " + jb.classe : "") + (ib.length <= 10 ? " curta" : "") + '"><caption><b>Tabela ' + this.nTab + "</b> — " + gb + "</caption>";
+if (hb) kb += "<thead><tr>" + hb.map(function (lb) { return typeof lb === "string" ? "<th>" + lb + "</th>" : '<th class="' + lb.c + '">' + lb.t + "</th>"; }).join("") + "</tr></thead>";
+kb += "<tbody>" + ib.join("") + "</tbody></table>";
+if (jb.nota) kb += '<p class="nota">' + jb.nota + "</p>";
+return kb;
+};
+O.prototype.aviso = function (gb) { if (this.avisos.indexOf(gb) < 0) this.avisos.push(gb); };
+O.prototype.conferir = function (gb, hb, ib) { this.conf.push({ id: gb, ok: !!hb, texto: ib }); if (!hb) this.aviso("Conferência falhou — " + ib); };
+O.prototype.naoAbrangido = function (gb) { if (this.naoAbr.indexOf(gb) < 0) this.naoAbr.push(gb); };
+function P(gb, hb) { return "<td" + (hb ? ' class="' + hb + '"' : "") + ">" + (gb == null ? "" : gb) + "</td>"; }
+function Q(gb) { return P(gb, "n"); }
+function R(gb, hb) { return "<tr" + (hb ? ' class="' + hb + '"' : "") + ">" + gb.join("") + "</tr>"; }
+function S(gb) { return { t: gb, c: "n" }; }
+function T(gb) { return "<h3>" + gb + "</h3>"; }
+function U(gb, hb) { return '<div class="caixa' + (hb ? " " + hb : "") + '">' + gb + "</div>"; }
+function V(gb, hb, ib) { gb.naoAbrangido(ib || hb); return U("<b>Não abrangido nesta emissão.</b> " + hb.charAt(0).toUpperCase() + hb.slice(1), "neutra"); }
+function W(gb) {
+if (gb === "ok") return '<span class="ok">OK</span>';
+if (gb === "reprovado") return '<span class="falha">NÃO ATENDE</span>';
+if (gb === "pendente") return '<span class="pend">PENDENTE</span>';
+if (gb === "nao_aplicavel") return '<span class="neutro">NÃO SE APLICA</span>';
+if (gb === "recomendacao") return '<span class="pend">ACIMA DO RECOMENDADO</span>';
+return '<span class="pend">NÃO VERIFICADO</span>';
+}
+function X(gb) { return gb === "reprovado" ? "linha-falha" : (gb === "pendente" || gb === "recomendacao" || gb === "sem_preco_uf" ? "linha-alerta" : ""); }
+function Y(gb, hb) {
+if (gb.status === "vinculado" && gb.codigoSinapi) return "<b>" + F(gb.codigoSinapi, hb) + "</b> (" + F((gb.ufSinapi || "") + " " + (gb.competenciaSinapi || ""), hb) + ")";
+if (gb.status === "sem_preco_uf" && gb.codigoSinapi) return "<b>" + F(gb.codigoSinapi, hb) + "</b> — <b>sem preço na UF</b> (informar o custo)";
+return "pendente: " + F(gb.motivoPendente || "sem composição equivalente na SINAPI", hb);
+}
+function Z(gb, hb, ib, jb) {
+return gb.tab(hb, ["Item", S("Quantidade"), "Un.", "SINAPI", "Observação"],
+ib.map(function (kb) { return R([P(F(kb.item, jb)), Q(v(kb.quantidade) ? z(kb.quantidade, 0) : "<b>não verificado</b>"), P(F(kb.unidade, jb)), P(Y(kb, jb)), P(F(kb.obs, jb))], X(kb.status)); }), { classe: "compacta" });
+}
+function _(gb) { gb = y(gb); return gb.tipo === "primaria" ? "primária" : (gb.tipo === "secundaria" ? "SECUNDÁRIA" : "não informado"); }
+function $(gb) {
+gb = y(gb);
+if (!gb.chave && !gb.norma) return "—";
+return F([gb.norma, gb.edicao ? "ed. " + gb.edicao : "", gb.tabela ? "tab. " + gb.tabela : "", gb.pagina ? "p. " + gb.pagina : ""].filter(Boolean).join(", ")) + " <i>(" + _(gb) + ")</i>";
+}
+function aa(gb, hb) { gb = w(gb); return gb.length ? gb.map(function (ib) { return F(ib, hb); }).join("<br>") : "—"; }
+function ba(gb) { var hb = []; w(gb).forEach(function (ib) { if (hb[hb.length - 1] !== ib) hb.push(ib); }); return hb; }
+function ca(gb) { return w(gb).length ? "não verificado: falta " + w(gb).map(function (hb) { return "<code>" + C(hb) + "</code>"; }).join(", ") : ""; }
+function da(gb, hb) {
+var ib = y(hb.obra), jb = y(hb.responsavel), kb = y(hb.documento);
+var lb = y(y(gb.sistemas).agua_fria), mb = y(y(gb.sistemas).esgoto);
+return {
+r: gb, op: hb, ob: ib, rp: jb, d: kb,
+obraNome: ib.nome ? String(ib.nome) : "[OBRA]",
+num: kb.numero || "", rev: kb.revisao || "R00", data: H(kb.data),
+af: lb, es: mb, rc: gb.recalque && typeof gb.recalque === "object" ? gb.recalque : null,
+aq: y(gb.sistemas).agua_quente && typeof gb.sistemas.agua_quente === "object" ? gb.sistemas.agua_quente : null,
+ap: y(gb.sistemas).pluvial && typeof gb.sistemas.pluvial === "object" ? gb.sistemas.pluvial : null,
+inc: y(gb.sistemas).incendio && typeof gb.sistemas.incendio === "object" ? gb.sistemas.incendio : null,
+tr: y(gb.sistemas).tratamento && typeof gb.sistemas.tratamento === "object" ? gb.sistemas.tratamento : null,
+ind: y(gb.sistemas).industrial && typeof gb.sistemas.industrial === "object" ? gb.sistemas.industrial : null,
+gas: y(gb.sistemas).gas && typeof gb.sistemas.gas === "object" ? gb.sistemas.gas : null,
+ch: y(gb.sistemas).chuva && typeof gb.sistemas.chuva === "object" ? gb.sistemas.chuva : null,
+verifs: x(gb.verificacoes), fixture: gb.fixture === true,
+clima: hb.clima && typeof hb.clima === "object" && Array.isArray(hb.clima.ambientes) ? hb.clima : null
+};
+}
+var ea = { "af.aparelhos": "tabela de aparelhos de água fria", "es.aparelhos": "tabela de aparelhos de esgoto", "ind.dilatacao.pontos_fixos": "distância máxima entre pontos fixos (dilatação da tubulação)", "ap.condutor_vertical.abacos": "ábaco do condutor vertical", "entrada.alimentador": "alimentador predial" };
+function fa(gb) {
+return String(gb == null ? "" : gb).replace(/\[([a-z_]+)=([^\]]*)\]/g, function (hb, ib, jb) { return "(" + ib.replace(/_/g, " ") + ": " + jb.replace(/_/g, " ") + ")"; }).replace(/\b([a-z]{2,}(?:\.[a-z][a-z_0-9]*)+)(\[[^\]]*\])?/g, function (hb, ib, jb) {
+var kb = ea[ib] || ib.split(".").pop().replace(/_/g, " ");
+return kb + (jb ? " (" + jb.slice(1, -1).replace(/=/g, ": ").replace(/_/g, " ") + ")" : "");
+});
+}
+var ga = "Prevalece o dimensionamento adotado no projeto; o responsável técnico confere este item antes da execução e registra a confirmação.";
+var ha = [
+[/ducha/i, "Adotados a vazão e o peso da ficha do fabricante da ducha higiênica instalada (valor a registrar pelo responsável técnico na compra); a rede segue dimensionada com esse ponto."],
+[/[áa]baco|condutor vertical/i, "Condutores verticais conferidos pela tabela de capacidade disponível (fonte secundária), com folga nas verificações; o ábaco da norma é conferido pelo responsável técnico."],
+[/pontos fixos|dilata/i, "Rede embutida em parede e piso, sem trecho aparente: a verificação é tratada como não aplicável; o responsável técnico confirma."],
+[/alimentador/i, "Pressão mínima da rede pública e traçado do ramal a obter da concessionária; o projeto prevê a espera da boia na cota indicada e o alimentador é dimensionado com esses dados."],
+[/press[ãa]o din[âa]mica|press[ãa]o m[íi]nima/i, "Pressão dinâmica a conferir pelo responsável técnico no ponto mais desfavorável (vazão de projeto, perdas e a carga das caixas indicada nas pranchas) antes da execução."]
+];
+function ia(gb, hb) {
+if (hb) return hb;
+for (var ib = 0; ib < ha.length; ib++) if (ha[ib][0].test(gb)) return ha[ib][1];
+return ga;
+}
+var ja = [[/[áa]bacos?/i, "Condutor vertical pelo ábaco da NBR 10844"], [/pontos fixos/i, "Distância máxima entre pontos fixos da tubulação de cobre (dilatação)"],
+[/alimentador predial|pressão mínima da rede pública/i, "Alimentador predial: pressão mínima da rede pública e traçado do ramal (concessionária)"]];
+function ka(gb) { for (var hb = 0; hb < ja.length; hb++) if (ja[hb][0].test(String(gb))) return ja[hb][1]; return null; }
+function la(gb, hb) {
+var ib = [], jb = {}, kb = {}, lb = {};
+function mb(nb, ob, pb) {
+var qb = fa(g(i(nb))).replace(/\s+/g, " ").trim(); if (!qb || jb[qb]) return;
+for (var rb = 0; rb < ja.length; rb++) if (ja[rb][0].test(qb)) { if (lb[rb]) return; lb[rb] = 1; qb = ja[rb][1]; break; }
+if (jb[qb]) return;
+var sb = /^(.*?)\s+—\s+(\S+)$/.exec(qb);
+if (sb) {
+var tb = kb[sb[1] + "|" + ob];
+if (tb) { if (tb.alvos.indexOf(sb[2]) < 0) tb.alvos.push(sb[2]); jb[qb] = 1; return; }
+kb[sb[1] + "|" + ob] = { alvos: [sb[2]], idx: ib.length };
+jb[qb] = 1; ib.push({ item: qb, base: sb[1], motivo: fa(g(ob || "")).trim(), premissa: g(ia(sb[1], pb)) }); return;
+}
+jb[qb] = 1; ib.push({ item: qb, motivo: fa(g(ob || "")).trim(), premissa: g(ia(qb, pb)) });
+}
+x(y(gb).premissas).filter(function (nb) { return nb.origem === "confirmacao_rt"; }).forEach(function (nb) { mb(nb.item, nb.projeto ? "item do projeto a confirmar com o responsável técnico" : "", nb.valor); });
+x(y(gb).pendencias).forEach(function (nb) { mb(nb.texto || nb.motivo || nb.chave, "dado ou fonte não disponível", nb.premissa); });
+x(y(gb).verificacoes).filter(function (nb) { return nb.status === "pendente" && !nb.aConfirmar; }).forEach(function (nb) { mb(String(nb.nome || nb.id || "") + (nb.alvo ? " — " + nb.alvo : ""), "verificação não concluída por falta de dado", nb.premissa); });
+if (hb) {
+x(hb.pendencias).forEach(function (nb) { mb("Climatização: " + (nb.texto || nb.motivo || nb.chave), "dado ou fonte não disponível", nb.premissa); });
+x(hb.verificacoes).filter(function (nb) { return nb.status === "pendente"; }).forEach(function (nb) { mb("Climatização: " + String(nb.nome || nb.id || "") + (nb.alvo ? " — " + nb.alvo : ""), "verificação não concluída por falta de dado", nb.premissa); });
+}
+Object.keys(kb).forEach(function (nb) { var ob = kb[nb], pb = ib[ob.idx]; if (ob.alvos.length > 1) pb.item = pb.base + " — " + ob.alvos.join(", "); });
+return ib;
+}
+function ma(gb) {
+var hb = gb.clima; if (!hb) return null;
+var ib = x(hb.verificacoes).filter(function (kb) { return kb.status === "reprovado"; }).length + x(hb.avisos).filter(function (kb) { return kb.gravidade === "erro"; }).length;
+var jb = x(hb.pendencias).length + x(hb.verificacoes).filter(function (kb) { return kb.status === "pendente"; }).length;
+return { rep: ib, pen: jb, fixture: hb.fixture === true, ok: hb.ok === true && !ib && !jb };
+}
+var na = { af: "água fria", es: "esgoto sanitário com ventilação", recalque: "recalque", aq: "água quente", ap: "águas pluviais", incendio: "incêndio", tratamento: "tratamento de esgoto/água", industrial: "fluidos industriais", gas: "gás GLP", clima: "climatização" };
+function oa(gb, hb) { if (!gb) return hb; if (!hb) return gb; var ib = { reprovado: 3, pendente: 2, nao_aplicavel: 1, ok: 0 }; return (ib[hb] || 0) > (ib[gb] || 0) ? hb : gb; }
+function pa(gb) {
+var hb = [];
+if (x(gb.af.trechos).length || x(gb.af.pontos).length) hb.push("af");
+if (x(gb.es.trechos).length) hb.push("es");
+if (gb.rc) hb.push("recalque"); if (gb.aq) hb.push("aq"); if (gb.ap || gb.ch) hb.push("ap"); if (gb.inc) hb.push("incendio"); if (gb.tr) hb.push("tratamento"); if (gb.ind) hb.push("industrial"); if (gb.gas) hb.push("gas"); if (gb.clima) hb.push("clima");
+return hb;
+}
+function qa(gb, hb) { var ib = { recalque: "rc", aq: "aq", ap: "apch", incendio: "inc", tratamento: "tr", industrial: "ind", gas: "gas", clima: "clima" }; return ib[hb] ? (ib[hb] === "apch" ? !(gb.ap || gb.ch) : !gb[ib[hb]]) : false; }
+function ra(gb) { return gb.length > 1 ? gb.slice(0, -1).join(", ") + " e " + gb[gb.length - 1] : (gb[0] || ""); }
+function sa(gb) {
+return gb.fixture ? U("<b>TABELAS DE TESTE — NÃO É NORMA.</b> Este resultado foi calculado com tabelas de teste (fixture) e <b>não pode ser usado como memorial de projeto</b>. Os valores abaixo servem só para conferir o funcionamento do cálculo.", "erro") : "";
+}
+function ta(gb, hb, ib) {
+if (!J(gb)) return ib === "RA Engenharia" ? '<div class="logo-box"><div class="logo-txt">RA Engenharia Especial</div><div class="logo-rot">' + C(hb) + "</div></div>" : "";
+return '<div class="logo-box"><img class="logo" src="' + C(gb) + '" alt="' + C(ib) + '"><div class="logo-rot">' + C(hb) + "</div></div>";
+}
+function ua(gb) {
+var hb = gb.r, ib = gb.verifs.filter(function (nb) { return nb.status === "reprovado"; }).length, jb = w(hb.pendencias).length + gb.verifs.filter(function (nb) { return nb.status === "pendente"; }).length;
+var kb = w(hb.avisos).filter(function (nb) { return nb.gravidade === "erro"; }).length;
+var lb = ma(gb);
+if (lb) { ib += lb.rep; jb += lb.pen; if (lb.fixture) return { ok: false, txt: '<span class="falha">NÃO É NORMA</span> — climatização calculada com tabelas de teste' }; }
+if (gb.fixture) return { ok: false, txt: '<span class="falha">NÃO É NORMA</span> — calculado com tabelas de teste' };
+var mb = la(hb, gb.clima);
+if (ib || kb) {
+return { ok: false, tipo: "reprovado", n: mb.length, txt: '<span class="falha">Não atende — ver seção ' + N("pendencias") + "</span>: " +
+[ib ? K(ib, "verificação reprovada", "verificações reprovadas") : "", mb.length ? K(mb.length, "item a confirmar", "itens a confirmar") : "", kb ? K(kb, "aviso de erro", "avisos de erro") : ""].filter(Boolean).join("; ") + "." };
+}
+if (mb.length) {
+return { ok: false, tipo: "emitido", n: mb.length, txt: '<span class="pend">' + (a.HidStatusEmissao || "Emitido para execução") + ' — com ' + K(mb.length, "item a confirmar", "itens a confirmar") + "</span> (ver quadro na seção " + N("confirmacoes") + ")." };
+}
+if (hb.ok !== true || (lb && !lb.ok)) {
+return { ok: false, tipo: "incompleto", n: 0, txt: '<span class="falha">Não verificado — situação incompleta</span> (ver seção ' + N("pendencias") + ")." };
+}
+return { ok: true, tipo: "atende", n: 0, txt: '<span class="ok">Atende — todas as verificações desta emissão atendem</span>; partes não abrangidas na seção ' + N("pendencias") + "." };
+}
+function va(gb) {
+var hb = gb.op, ib = y(hb.logos), jb = gb.ob, kb = gb.rp, lb = ua(gb);
+var mb = x(hb.revisoes);
+if (!mb.length) mb = [{ rev: gb.rev, data: gb.data, descricao: "Emissão inicial" }];
+return '<section class="capa" id="sec-capa">' +
+'<div class="capa-logos">' + ta(ib.ra, "Projeto e cálculo", "RA Engenharia") + ta(ib.contratante, "Contratante", "Contratante") + (ib.proprietario && ib.proprietario !== ib.contratante ? ta(ib.proprietario, "Proprietário", "Proprietário") : "") + "</div>" +
+'<div class="capa-faixa"><span class="f1"></span><span class="f2"></span><span class="f3"></span></div>' +
+'<div class="capa-tit"><div class="sobre">MEMORIAL DE CÁLCULO</div><h1>Instalações hidrossanitárias' + (gb.clima ? " e climatização" : "") + " — " + C(gb.obraNome) + "</h1>" +
+'<div class="sub">' + C((function (nb) { var ob = ra(nb.map(function (pb) { return na[pb]; })); return ob ? ob.charAt(0).toUpperCase() + ob.slice(1) : "Sistemas prediais"; })(pa(gb))) + "</div></div>" +
+(gb.fixture ? '<div class="capa-sit">TABELAS DE TESTE — NÃO É NORMA — NÃO USAR COMO MEMORIAL DE PROJETO</div>' : "") +
+(gb.d.situacao ? '<div class="capa-sit2">' + F(gb.d.situacao) + "</div>" : "") +
+'<div class="capa-vazio"></div>' +
+'<table class="capa-ficha"><tbody>' +
+"<tr><td>Documento</td><td><b>" + C(gb.num || "MC-HID") + " " + C(gb.rev) + "</b> — " + C(gb.data) + "</td></tr>" +
+"<tr><td>Obra</td><td>" + G(jb.nome, "OBRA") + "</td></tr>" +
+"<tr><td>Endereço</td><td>" + G(o(jb), "ENDEREÇO") + "</td></tr>" +
+"<tr><td>Proprietário</td><td>" + G(jb.proprietario || jb.cliente, "PROPRIETÁRIO") + "</td></tr>" +
+(jb.contratante && jb.contratante !== (jb.proprietario || jb.cliente) ? "<tr><td>Contratante</td><td>" + G(jb.contratante, "CONTRATANTE") + "</td></tr>" : "") +
+"<tr><td>Responsável técnico</td><td>" + G(kb.abrev || kb.titulo, "TÍTULO") + " " + G(kb.nome, "NOME") + " — " + C(n(kb)) + " — " + G(kb.empresa, "EMPRESA") + (kb.cnpj ? " (CNPJ " + C(kb.cnpj) + ")" : "") + "</td></tr>" +
+"<tr><td>Situação do cálculo</td><td" + (lb.ok ? "" : ' class="sit-falha"') + ">" + lb.txt + "</td></tr>" +
+"</tbody></table>" +
+'<table class="capa-rev"><caption>Quadro de revisões</caption><thead><tr><th>Rev.</th><th>Data</th><th>Descrição</th><th>Por</th></tr></thead><tbody>' +
+mb.map(function (nb) { return "<tr><td>" + C(nb.rev) + "</td><td>" + C(nb.data) + "</td><td>" + F(nb.descricao) + "</td><td>" + C(nb.por || "") + "</td></tr>"; }).join("") + "</tbody></table>" +
+"</section>";
+}
+function wa(gb, hb) {
+return '<section class="sumario" id="sumario"><h2 class="sem-num">Sumário</h2><ol class="sum">' +
+M.map(function (ib, jb) { return '<li><a href="#sec-' + ib.id + '"><span class="sn">' + (jb + 1) + "</span>" + C(ib.titulo) + "</a></li>"; }).join("") + "</ol>" +
+'<p class="nota">Este memorial contém ' + M.length + " seções numeradas e " + hb.nTab + " tabelas. Documento " + C(gb.num || "MC-HID") + " " + C(gb.rev) + " de " + C(gb.data) + ".</p></section>";
+}
+function xa(gb, hb) {
+var ib = gb.r, jb = y(ib.resumo), kb = sa(gb);
+kb += "<p>Este memorial apresenta o dimensionamento das instalações prediais da obra <b>" + G(gb.ob.nome, "OBRA") + "</b>: " + C(ra(pa(gb).map(function (nb) { return na[nb]; })) || "água fria e esgoto sanitário") + ". Os valores vêm do cálculo executado sobre o modelo; este documento apresenta, por extenso, o que foi calculado, com que dados e com que fonte, e <b>não recalcula</b>.</p>";
+kb += hb.tab("Resumo do cálculo", ["Item", S("Quantidade")], [
+R([P("Trechos de água fria"), Q(z(v(jb.trechosAF) ? jb.trechosAF : w(gb.af.trechos).length, 0))]),
+R([P("Trechos de esgoto"), Q(z(v(jb.trechosES) ? jb.trechosES : w(gb.es.trechos).length, 0))]),
+R([P("Trechos com DN alterado pelo cálculo (a aplicar no modelo)"), Q(z(v(jb.alterados) ? jb.alterados : w(ib.ops).length, 0))]),
+R([P("Verificações"), Q(z(gb.verifs.length, 0))]),
+R([P("Verificações que não atendem"), Q(z(gb.verifs.filter(function (nb) { return nb.status === "reprovado"; }).length, 0))], gb.verifs.some(function (nb) { return nb.status === "reprovado"; }) ? "linha-falha" : ""),
+R([P("Verificações pendentes (não verificado)"), Q(z(gb.verifs.filter(function (nb) { return nb.status === "pendente"; }).length, 0))]),
+R([P("Valores de norma pendentes (chaves)"), Q(z(w(ib.pendencias).length, 0))], w(ib.pendencias).length ? "linha-alerta" : "")
+], { classe: "ficha", nota: "Situação por sistema — água fria: " + W(gb.af.status) + "; esgoto: " + W(gb.es.status) + "; recalque: " + (gb.rc ? W(gb.rc.status) : "não calculado") + "." });
+var lb = pa(gb), mb = ["recalque", "aq", "ap", "incendio", "tratamento", "industrial", "clima"].filter(function (nb) { return lb.indexOf(nb) < 0; });
+kb += "<p><b>Sistemas calculados nesta emissão:</b> " + C(ra(lb.map(function (nb) { return na[nb]; }))) + "." + (mb.length ? " Sistemas não presentes no modelo (seções sem cálculo, mantidas para a numeração): " + C(ra(mb.map(function (nb) { return na[nb]; }))) + "." : "") + "</p>";
+return kb;
+}
+function ya(gb) { return gb.filter(function (hb) { return !/^\s*NR-24\b/.test(String(hb && hb.doc || "")); }); }
+function za(gb, hb) {
+var ib = gb.r, jb = ya(x(ib.normas)), kb = sa(gb);
+if (!jb.length) return kb + V(hb, "o resultado não trouxe a lista de tabelas de norma utilizadas; nenhum valor de norma pode ser atribuído a uma fonte neste documento.", "lista de normas e tabelas utilizadas");
+var lb = jb.filter(function (nb) { return nb.tipo === "secundaria"; }).length, mb = jb.filter(function (nb) { return nb.tipo === "primaria"; }).length;
+kb += "<p>Foram utilizadas " + K(jb.length, "tabela", "tabelas") + " de norma: " + K(mb, "de fonte primária", "de fonte primária") + " (texto da norma consultado) e " + K(lb, "de fonte secundária", "de fonte secundária") + " (transcrição de terceiros, com página).</p>";
+if (lb) kb += U("<b>Fonte secundária.</b> " + K(lb, "tabela vem", "tabelas vêm") + " de transcrição de terceiros. Cada valor deve ser conferido no texto da norma antes da assinatura do projeto.", "alerta");
+kb += hb.tab("Tabelas de norma utilizadas", ["Título", "Norma / edição", "Documento de origem", "Tabela / página", "Tipo de fonte"],
+jb.map(function (nb) {
+return R([P(F(nb.titulo, "normas")), P(F(nb.norma, "normas") + (nb.edicao ? ", ed. " + F(nb.edicao, "normas") : "")),
+P(F(nb.doc, "normas")), P(F([nb.tabela, nb.pagina ? "p. " + nb.pagina : ""].filter(Boolean).join(", ") || "—", "normas")),
+P((nb.tipo === "primaria" ? "primária" : (nb.tipo === "secundaria" ? '<b class="alerta-tx">secundária</b>' : "não informado")) + Aa(gb, nb.norma))], nb.tipo === "secundaria" ? "linha-alerta" : "");
+}), { classe: "normas compacta" });
+return kb;
+}
+function Aa(gb, hb) {
+var ib = gb.op.links || a.HidDocLinks || null, jb = ib && ib.norma ? ib.norma(hb) : null;
+return jb ? '<br><small><a href="' + C(jb.url) + '">catálogo ABNT</a>: vigente ' + C(jb.edicao) + (jb.emVigor === false ? " (fora de vigor)" : "") + "</small>" : "";
+}
+function Ba(gb, hb) {
+var ib = la(gb.r, gb.clima);
+if (!ib.length) return sa(gb) + "<p>Nenhum item a confirmar nesta emissão: todas as verificações têm dado e fonte.</p>";
+return sa(gb) + "<p>Itens que o cálculo não fecha sozinho (dado do local, da concessionária ou do fabricante, ou fonte fora do acervo). Para cada um está a premissa adotada no projeto; o responsável técnico confirma antes da execução.</p>" +
+hb.tab("Itens a confirmar, com a premissa adotada", ["#", "Item a confirmar", "Por quê", "Premissa adotada", "Confirma"],
+ib.map(function (jb, kb) { return R([P(String(kb + 1)), P(F(jb.item, "confirmações")), P(F(jb.motivo || "—", "confirmações")), P(F(jb.premissa, "confirmações")), P("Responsável técnico")], "linha-alerta"); }), { classe: "compacta" });
+}
+function Ca(gb, hb) {
+var ib = gb.r, jb = sa(gb), kb = gb.af;
+var lb = [];
+if (kb.metodoVazao === "pesos") lb.push("<b>Vazão de projeto da água fria:</b> método dos pesos da NBR 5626:1998 (Anexo A), Q = C·√ΣP, adotado como <b>método reconhecido</b>. A NBR 5626:2020 retirou o roteiro e as tabelas de pesos e deixa a escolha do método ao projetista. No ramal de um aparelho só, Q não fica abaixo da vazão daquele aparelho.");
+else if (kb.metodoVazao) lb.push("<b>Vazão de projeto da água fria:</b> método <i>" + F(kb.metodoVazao, "premissas") + "</i>, conforme escolhido nas opções do cálculo.");
+if (gb.es.trechos && gb.es.trechos.length) lb.push("<b>Esgoto:</b> dimensionamento pelo <b>método tabular</b> da NBR 8160 (unidades Hunter de contribuição × diâmetro). O método hidráulico (anexos B e D) não foi aplicado nesta emissão.");
+if (kb.formulaPerda) lb.push("<b>Perda de carga distribuída:</b> " + F(kb.formulaPerda, "premissas") + " (fórmula adotada por material). A fórmula de Fair-Whipple-Hsiao é utilizada com os coeficientes tabelados quando não há rugosidade tabelada para o material.");
+lb.push("<b>Perdas localizadas:</b> por comprimento equivalente (ou coeficiente K) da tabela de norma indicada na seção " + N("normas") + ". Luvas e reduções são tratadas como <b>perda desprezada</b> (sem comprimento equivalente nas tabelas utilizadas); registro de pressão considerado como globo aberto e retenção como tipo pesado, as maiores perdas. Tubulação de <b>PPR</b>: método do fabricante, Δh = ΣK·v²/2g com o coeficiente K de cada conexão (sem converter em comprimento equivalente); conexão sem K no manual do fabricante fica <b>pendente</b>.");
+lb.push("<b>Pressão mínima por ponto:</b> vale a maior entre a mínima da tabela de norma e a requerida pela peça no catálogo do fabricante, quando existir.");
+lb.push("<b>Exceção da NBR 5626:2020</b> à pressão mínima de 5 kPa (trechos verticais de tomada d'água na saída de reservatório elevado): <b>não aplicada</b>; o cálculo avisa o ponto e quanto subir o nível, e a decisão é do responsável técnico.");
+jb += "<p>As decisões abaixo foram tomadas pelo projeto e valem para todo o cálculo:</p><ol class=\"regras\">" + lb.map(function (sb) { return "<li>" + sb + "</li>"; }).join("") + "</ol>";
+var mb = x(ib.decisoesAutomaticas);
+if (mb.length) jb += '<p>As decisões que o sistema tomou ao posicionar os aparelhos e ligar os ambientes (válvula e prumada, alturas dos pontos, caixa sifonada, ventilação, esperas) estão na <a href="#sec-decisoes">seção ' + N("decisoes") + "</a>, com a fonte de cada uma.</p>";
+var nb = x(ib.premissas).filter(function (sb) { return sb.origem !== "confirmacao_rt"; }).concat(x(kb.premissas)).concat(gb.es.premissas ? x(gb.es.premissas) : []).concat(gb.rc ? x(gb.rc.premissas) : []);
+var ob = {}; nb = nb.filter(function (sb) { var tb = [sb.item, sb.valor, sb.origem].join("|"); if (ob[tb]) return false; ob[tb] = 1; return true; });
+jb += hb.tab("Premissas registradas pelo cálculo", ["Item", "Valor", "Origem"],
+nb.map(function (sb) { return R([P(F(sb.item, "premissas")), P(F(sb.valor, "premissas")), P(sb.origem === "entrada" ? "dado de entrada" : (sb.origem === "norma" ? "tabela de norma" : (sb.origem === "padrao_motor" ? "padrão do cálculo" : (sb.origem === "criterio_projetista" ? "critério do projetista (não normativo)" : F(sb.origem || "—")))))]); }),
+{ classe: "compacta", vazio: "O resultado não registrou premissas." });
+var pb = y(ib.opcoes); void pb;
+jb += "<p>Temperatura da água: " + B(kb.temperatura_C, 0, "°C") + "; massa específica " + B(y(kb.fluido).rho, 2, "kg/m³") + "; viscosidade cinemática " + (v(y(kb.fluido).nu) ? z(y(kb.fluido).nu * 1e6, 4) + p + "mm²/s" : "—") + (y(kb.fluido).fonte ? " (fonte: " + F(kb.fluido.fonte, "premissas") + ")." : ".") + "</p>";
+var qb = gb.op.criterios;
+if (qb && typeof qb === "object" && qb.apontamentos) {
+var rb = { dura: "PROIBIDO", alerta: "alerta", sugestao: "sugestão" };
+jb += "<h3>Qualidade do traçado (critério de projetista)</h3><p>Nota <b>" + C(String(qb.nota)) + "/100</b> (" + C(qb.conceito) + ") — " + qb.contagem.dura + " proibido(s), " + qb.contagem.alerta + " alerta(s), " + qb.contagem.sugestao + " sugestão(ões). Critérios em docs/hidro/CRITERIOS-DE-PROJETISTA.md (fonte de cada regra na tabela).</p>";
+if (qb.apontamentos.length) jb += hb.tab("Apontamentos do critério de projetista", ["Gravidade", "Apontamento", "Ação recomendada", "Fonte"], qb.apontamentos.map(function (sb) { return R([P(rb[sb.gravidade] || sb.gravidade), P("<b>" + C(sb.titulo) + ":</b> " + C(sb.texto)), P(C(sb.corrigir && sb.corrigir.texto ? sb.corrigir.texto : "Decisão do RT")), P(C(sb.fonte))]); }), { classe: "compacta", vazio: "Nenhum." });
+}
+return jb;
+}
+function Da(gb, hb) {
+var ib = gb.r.programa, jb = sa(gb);
+if (!ib || typeof ib !== "object") return jb + V(hb, "o cálculo foi executado sem programa de necessidades (uso, população, consumo e reservação).", "programa de necessidades (população, consumo diário e reservação)");
+jb += "<p>Uso: <b>" + F(ib.uso, "programa") + "</b>. Situação do programa: " + W(ib.status) + ".</p>";
+var kb = y(ib.populacao), lb = y(ib.consumoDiario), mb = y(ib.reservacao);
+jb += hb.tab("População, consumo diário e reservação", ["Grandeza", S("Valor"), "Cálculo", "Fonte"], [
+R([P("População"), Q(kb.status === "pendente" ? "não verificado" : B(kb.valor, 0, "pessoas")), P(aa(kb.passos, "programa")), P($(kb.fonte))], X(kb.status)),
+R([P("Consumo diário"), Q(lb.status === "pendente" ? "não verificado" : B(lb.L, 0, "L/dia")), P(aa(lb.passos, "programa")), P($(lb.fonte))], X(lb.status)),
+R([P("Reservação mínima"), Q(mb.status === "pendente" ? "não verificado" : B(mb.minimo_L, 0, "L")), P(aa(mb.passos, "programa")), P($(mb.fonte))], X(mb.status)),
+R([P("Reservação máxima"), Q(mb.status === "pendente" ? "não verificado" : B(mb.maximo_L, 0, "L")), P("—"), P("—")]),
+R([P("Reserva de incêndio somada"), Q(B(mb.incendio_L, 0, "L")), P(mb.incendioOrigem ? F(mb.incendioOrigem, "programa") : (mb.incendio_L ? "informada na entrada" : "—")), P("—")]),
+R([P("<b>Reservação total mínima</b>"), Q(mb.status === "pendente" ? "não verificado" : "<b>" + B(mb.total_min_L, 0, "L") + "</b>"), P("mínima + incêndio"), P("—")], "tot")
+], { classe: "compacta" });
+var nb = x(ib.aparelhosMinimos);
+jb += hb.tab("Aparelhos mínimos × aparelhos do modelo", ["Aparelho", S("Exigido"), S("No modelo"), S("Falta"), "Regra", "Fonte", "Situação"],
+nb.map(function (ob) { return R([P(F(ob.aparelho, "programa")), Q(z(ob.exigido, 0)), Q(z(ob.noModelo, 0)), Q(z(ob.falta, 0)), P(F(ob.regra, "programa")), P($(ob.fonte)), P(ob.status === "ok" ? W("ok") : (ob.status === "pendente" ? W("pendente") : '<span class="falha">FALTA</span>'))], ob.falta > 0 ? "linha-falha" : X(ob.status)); }),
+{ classe: "compacta", vazio: "O programa não listou aparelhos mínimos para este uso (<b>não verificado</b>: falta a tabela de aparelhos mínimos)." });
+w(ib.pendencias).forEach(function (ob) { hb.naoAbrangido("programa: " + (typeof ob === "string" ? ob : (ob && (ob.chave || ob.motivo)) || "pendência")); });
+return jb;
+}
+function Ea(gb, hb) {
+var ib = gb.af, jb = sa(gb);
+var kb = x(ib.trechos);
+if (!kb.length) return jb + V(hb, "o resultado não trouxe trechos de água fria.", "água fria (trechos)");
+var lb = y(ib.alimentacao);
+jb += "<p>Situação da água fria: " + W(ib.status) + ". Método de vazão: <b>" + F(ib.metodoVazao || "—", "af") + "</b>. Fórmula de perda de carga: <b>" + F(ib.formulaPerda || "—", "af") + "</b>.</p>";
+jb += hb.tab("Alimentação", ["Item", S("Valor")], [
+R([P("Tipo"), Q(F(lb.tipo || "—", "af"))]),
+R([P("Nó de partida"), Q(F(lb.no || "—", "af"))]),
+R([P("Cota da saída"), Q(B(lb.cota, 2, "m"))]),
+R([P("Cota do nível d'água mínimo"), Q(B(lb.nivelAgua, 2, "m"))]),
+R([P("Pressão disponível (rede pública)"), Q(B(lb.pressao_kpa, 1, "kPa"))])
+], { classe: "ficha", nota: lb.aviso ? "<b>Aviso:</b> " + F(lb.aviso, "af") : "" });
+jb += T(N("af") + ".1 Dimensionamento trecho a trecho");
+jb += hb.tab("Água fria — dimensionamento por trecho (montante → jusante)",
+["Trecho", "De → para", "Mat.", S("DN modelo"), S("DN calc."), S("Di (mm)"), S("L (m)"), S("Desn. (m)"), S("ΣP"), S("Q (L/s)"), S("v (m/s)"), S("J (m/m)"), S("hf (m)"), S("P mont. (kPa)"), S("P jus. (kPa)"), "Situação"],
+kb.map(function (rb) {
+var sb = rb.status === "pendente";
+return R([P("<b>" + F(rb.aresta || rb.id, "af") + "</b>" + (rb.travado ? " (travado)" : "")), P(F(rb.de, "af") + " → " + F(rb.para, "af")), P(F(rb.material, "af")), Q(z(rb.dnModelo, 0)), Q("<b>" + z(rb.dn, 0) + "</b>"),
+Q(z(rb.di_mm, 1)), Q(z(rb.comprimento_m, 2)), Q(z(rb.desnivel_m, 2)), Q(z(rb.somaPesos, 2)), Q(z(rb.vazao_ls, 3)), Q(z(rb.velocidade_ms, 2)), Q(z(rb.J_m_m, 4)), Q(z(rb.perda_m, 3)),
+Q(z(rb.pressaoMontante_kpa, 1)), Q(z(rb.pressaoJusante_kpa, 1)), P(W(rb.status) + (sb && w(rb.pendencias).length ? "<br>" + ca(rb.pendencias) : ""))], X(rb.status));
+}), { classe: "resumo", nota: "ΣP: soma dos pesos relativos acumulados a jusante. hf = perda distribuída + localizada. A pressão em kPa é dinâmica (com escoamento)." });
+jb += T(N("af") + ".2 Memória de cálculo por trecho");
+jb += hb.tab("Água fria — passos do cálculo", ["Trecho", "Conexões (perda localizada)", "Passos"],
+kb.map(function (rb) {
+var sb = x(rb.conexoes).map(function (tb) { return F(tb.tipo, "af") + (v(tb.leq_m) ? " (Leq " + z(tb.leq_m, 2) + " m)" : (v(tb.k) ? " (K " + z(tb.k, 2) + ")" : "")) + ": " + z(tb.perda_m, 4) + " m" + Ga(tb); });
+return R([P("<b>" + F(rb.aresta || rb.id, "af") + "</b>"), P(sb.length ? sb.join("<br>") : "nenhuma"), P(aa(rb.passos, "af trecho " + rb.id))], X(rb.status));
+}), { classe: "compacta" });
+var mb = x(ib.pontos);
+jb += T(N("af") + ".3 Pontos de utilização e pressões");
+jb += hb.tab("Pontos de utilização — pressão dinâmica × mínima",
+["Ponto", "Aparelho", S("Cota (m)"), S("Q (L/s)"), S("Peso"), S("P dinâmica (kPa)"), S("P estática (kPa)"), S("P mínima (kPa)"), S("η"), "Situação"],
+mb.map(function (rb) {
+return R([P(F(rb.famInst || rb.no, "af")), P(F(rb.aparelho, "af")), Q(z(rb.cota, 2)), Q(z(rb.vazao_ls, 2)), Q(z(rb.peso, 2)), Q(z(rb.pressaoDinamica_kpa, 1)), Q(z(rb.pressaoEstatica_kpa, 1)),
+Q(v(rb.pressaoMinima_kpa) ? z(rb.pressaoMinima_kpa, 1) : "não verificado"), Q(z(rb.eta, 2)), P(W(rb.status || (rb.ok === true ? "ok" : (rb.ok === false ? "reprovado" : "pendente"))))], X(rb.status));
+}), { classe: "resumo", vazio: "O resultado não trouxe pontos de utilização (<b>não verificado</b>: pressão nos aparelhos).", nota: "η = pressão mínima ÷ pressão dinâmica disponível (≤ 1 atende)." });
+var nb = y(ib.pontoCritico);
+if (nb.no) {
+jb += U("<b>Ponto mais desfavorável:</b> " + F(nb.famInst || nb.no, "af") + " (" + F(nb.aparelho || "—", "af") + "), folga de pressão de " + B(nb.folga_kpa, 2, "kPa") + ". Caminho crítico: " + ba(nb.caminho).map(function (rb) { return F(rb, "af"); }).join(" → ") + ".");
+} else if (mb.length) {
+jb += V(hb, "o resultado não identificou o ponto mais desfavorável.", "ponto mais desfavorável da água fria");
+}
+var ob = x(ib.golpe);
+if (ob.length) {
+jb += T(N("af") + ".3b Golpe de aríete — válvulas e registros de fechamento");
+jb += hb.tab("Golpe de aríete (Joukowsky/Michaud)", ["Ponto", S("a (m/s)"), S("L (m)"), S("2L/a (s)"), S("t adotado (s)"), "Regime", S("Δp (kPa)"), S("Pressão total (kPa)"), S("Limite (kPa)"), "Situação"],
+ob.map(function (rb) { return R([P(F(rb.ponto, "af")), Q(v(rb.a_ms) ? z(rb.a_ms, 1) : "—"), Q(v(rb.L_m) ? z(rb.L_m, 2) : "—"), Q(v(rb.tCritico_s) ? z(rb.tCritico_s, 4) : "—"), Q(rb.tcInformado ? z(rb.tc_s, 2) : "0 (instantâneo)"), P(rb.regime === "michaud" ? "Michaud" : "Joukowsky"),
+Q(v(rb.dp_kpa) ? z(rb.dp_kpa, 1) + (rb.porPremissa ? " (limite superior teórico)" : "") : "não calculado"), Q(v(rb.pTotal_kpa) && !rb.porPremissa ? z(rb.pTotal_kpa, 1) : "—"), Q(z(rb.limite_kpa, 0)), P(rb.porPremissa ? "Atende por premissa (NBR 15857)" : W(rb.status))], X(rb.porPremissa ? "ok" : rb.status)); }),
+{ classe: "compacta", nota: "Δp = ρ·a·v (Joukowsky) se t ≤ 2L/a; Δp = 2·ρ·L·v/t (Michaud) se mais lento. Limite: sobrepressão ≤ 200 kPa acima da pressão dinâmica de projeto (NBR 5626:2020, 6.9.6; 6.17.1). Pressão total = estática do ponto + Δp. Na válvula de descarga sem o tempo do fabricante o Δp de Joukowsky é só o limite superior teórico (informativo, não reprova)." });
+ob.filter(function (rb) { return rb.premissa; }).forEach(function (rb) { jb += U("<b>Premissa (" + F(rb.ponto, "af") + "):</b> " + F(rb.premissa, "af") + " Com o tempo de fechamento do fabricante o cálculo passa a ser o de Michaud."); });
+}
+var pb = null; mb.forEach(function (rb) { if (v(rb.pressaoEstatica_kpa) && (pb === null || rb.pressaoEstatica_kpa > pb)) pb = rb.pressaoEstatica_kpa; });
+var qb = gb.verifs.filter(function (rb) { return rb.sistema === "agua_fria" && /est[áa]tic/i.test(String(rb.nome)); });
+jb += T(N("af") + ".4 Pressão estática e válvula redutora (VRP)");
+if (qb.length) {
+jb += hb.tab("Verificação da pressão estática", ["Alvo", S("Valor"), S("Limite"), S("η"), "Situação", "Fonte"],
+qb.map(function (rb) { return R([P(F(rb.alvo, "af")), Q(rb.status === "pendente" ? "não verificado" : B(rb.valor, 1, rb.unidade || "kPa")), Q(v(rb.limite) ? B(rb.limite, 1, rb.unidade || "kPa") : "—"), Q(z(rb.eta, 2)), P(W(rb.status)), P($(rb.fonte))], X(rb.status)); }), { classe: "compacta" });
+if (qb.some(function (rb) { return rb.status === "reprovado"; })) jb += U("Há ponto com pressão estática acima do limite: prever válvula redutora de pressão (VRP) ou reservatório intermediário na(s) coluna(s) indicada(s).", "alerta");
+} else {
+jb += V(hb, "a verificação da pressão estática máxima não consta no resultado" + (pb !== null ? " (maior pressão estática calculada nos pontos: " + B(pb, 1, "kPa") + ")" : "") + " — não verificado: falta <code>af.pressao.estatica_maxima</code> ou o cálculo da verificação.", "verificação da pressão estática máxima (VRP)");
+}
+return jb + Fa(gb, hb);
+}
+function Fa(gb, hb) {
+var ib = a.HidPressao || (typeof require === "function" ? (function () { try { return require("./hidpressao.js"); } catch (lb) { return null; } })() : null);
+var jb = ib && ib.memorial ? ib.memorial(gb.r) : null; if (!jb || !w(jb.secoes).length) return "";
+var kb = T(N("af") + ".5 Pressurização");
+jb.secoes.forEach(function (lb) {
+kb += "<h4>" + C(lb.titulo) + "</h4>";
+w(lb.tabelas).forEach(function (mb) {
+kb += hb.tab(C(mb.titulo), w(mb.cab).map(C), w(mb.linhas).map(function (nb) { return R(w(nb).map(function (ob) { return P(F(ob, "pressurização")); }), /não atende|não resolve/.test(w(nb).join(" ")) ? "linha-falha" : ""); }), { classe: "compacta" });
+});
+w(lb.paragrafos).forEach(function (mb) { kb += "<p>" + F(mb, "pressurização") + "</p>"; });
+});
+return kb;
+}
+function Ga(gb) {
+var hb = y(gb.peca); if (!hb.id) return "";
+var ib = y(gb.fonteFicha), jb = ib.doc ? String(ib.doc).split(" (")[0].split(",")[0] + (ib.pagina ? ", " + String(ib.pagina).replace(/^PDF\s*/i, "") : "") : "";
+return " <small class=\"peca\">← " + C(hb.descricao || hb.id) + (jb ? " · " + C(jb) : "") + (gb.semValorTabelado ? " · sem valor tabelado (premissa)" : "") + "</small>";
+}
+function Ha(gb, hb) {
+var ib = a.HidPecas || (typeof require === "function" ? (function () { try { return require("./hidpecas.js"); } catch (qb) { return null; } })() : null);
+var jb = y(gb.op.icones), kb = x(gb.op.materiais).filter(function (qb) { return qb.classe === "montagem"; }), lb = x(gb.op.materiais).filter(function (qb) { return qb.classe !== "montagem"; }), mb = ib && ib.agrupar ? ib.agrupar(lb) : lb, nb = ib && ib.doResultado ? ib.doResultado(gb.r) : [], ob = "";
+if (!mb.length && nb.length) mb = nb.map(function (qb) { var rb = ib.ficha(qb.ficha); return { ficha: qb.ficha, icone: qb.icone, descricao: qb.descricao, quantidade: null, unidade: rb ? rb.identificacao.unidade : "", fabricante: rb ? w(rb.comercial.fabricante).map(function (sb) { return sb.fabricante + " " + sb.codigo; }) : [], norma: qb.norma, coeficientes: qb.coeficientes, preco: rb ? ib.precoPara(rb) : null }; });
+if (!mb.length) return V(hb, "o modelo não trouxe a lista de material e o resultado não usou peça com ficha técnica.", "materiais e peças especificados");
+var pb = 0;
+ob += "<p>Peças do modelo com a ficha técnica do catálogo: a imagem é a geometria da própria peça; o código SINAPI é o da composição da aplicação (data-base indicada) e o coeficiente é o que o cálculo leu da ficha, com a fonte.</p>";
+ob += hb.tab("Materiais e peças especificados", ["Peça", "Descrição", S("Qtd."), "Fabricante (código)", "SINAPI (data-base)", "Norma do produto", "Coeficientes usados no cálculo (fonte)"],
+mb.map(function (qb) {
+var rb = qb.icone ? jb[qb.icone] : null; if (!rb) pb++;
+var sb = rb && J(rb) ? '<img class="peca-ico" src="' + C(rb) + '" alt="' + C(qb.descricao) + '">' : '<span class="peca-ico vazio">sem ícone</span>';
+var tb = y(qb.preco), ub = x(qb.precos).filter(function (yb) { return yb.codigo; }), vb = function (yb) { return "<b>" + C(yb.codigo) + "</b>" + (yb.data ? " (" + C(String(yb.data).split("-").reverse().join("/")) + ")" : ""); }, wb = ub.length ? ub.map(vb).join("<br>") : tb.codigo ? vb(tb) : (tb.estimativa ? "sem composição própria (preço estimado pelo mais alto, ref. " + C(tb.codigoReferencia || "") + ")" : (qb.incluso ? C(qb.incluso) : (tb.referenciaMercado ? "sem composição SINAPI (preço de mercado)" : '<span class="pend">sem composição SINAPI</span>')));
+var xb = x(qb.coeficientes).map(function (yb) { return C(yb.rotulo) + ": " + (yb.pendente ? '<span class="pend">' + C(yb.texto) + "</span>" : "<b>" + C(yb.texto) + "</b>" + (yb.fonte ? " <small>(" + C(yb.fonte) + ")</small>" : "")); });
+return R([P(sb, "ico"), P("<b>" + F(qb.descricao, "materiais") + "</b>" + (qb.produto ? "<br><small>" + F(qb.produto, "materiais") + "</small>" : "") + (qb.origem === "importada" ? "<br><small>família importada mapeada para o tipo nativo</small>" : "")),
+Q(v(qb.quantidade) ? z(qb.quantidade, qb.unidade === "m" ? 2 : 0) + p + C(qb.unidade || "") : "—"), P(w(qb.fabricante).length ? w(qb.fabricante).map(C).join("<br>") : "—"), P(wb),
+P(qb.norma ? C(qb.norma) : '<span class="pend">não consta no catálogo</span>'), P(xb.length ? xb.join("<br>") : "—")]);
+}), { classe: "catalogo", nota: "Coeficiente pendente = a tabela da fonte necessária ainda não está no acervo (nunca valor de memória)." });
+if (kb.length) ob += hb.tab("Materiais de montagem e ferramentas", ["Item", S("Qtd."), "Preço"], kb.map(function (qb) { return R([P(C(qb.descricao)), Q(z(qb.quantidade, qb.unidade === "kg" ? 1 : 0) + p + C(qb.unidade)), P(C(qb.incluso))]); }), { classe: "compacta" });
+if (nb.length) {
+ob += T(N("materiais") + ".1 Peças lidas pelo cálculo");
+ob += hb.tab("Coeficiente de cada peça no cálculo, trecho a trecho", ["Peça", "Uso no cálculo", "Trechos / pontos"],
+nb.map(function (qb) { var rb = qb.icone ? jb[qb.icone] : null; return R([P((rb && J(rb) ? '<img class="peca-ico mini" src="' + C(rb) + '" alt=""> ' : "") + "<b>" + C(qb.descricao) + "</b>"), P(qb.usos.map(function (sb) { return C(sb); }).join("<br>")), P(qb.trechos.map(function (sb) { return C(sb); }).join(", "))]); }),
+{ classe: "compacta", nota: "Água fria e quente: comprimento equivalente (Leq) ou K da ficha da peça real do nó. Esgoto: UHC da ficha da família do aparelho." });
+}
+hb.semIcone = pb; hb.nMateriais = mb.length;
+return ob;
+}
+function Ia(gb, hb) {
+var ib = gb.es, jb = sa(gb), kb = x(ib.trechos);
+if (!kb.length) return jb + V(hb, "o resultado não trouxe trechos de esgoto.", "esgoto (trechos)");
+jb += "<p>Situação do esgoto: " + W(ib.status) + ". Dimensionamento pelo método tabular da NBR 8160: DN pela soma das unidades Hunter de contribuição (UHC) a jusante, sem diminuição de diâmetro no sentido do escoamento.</p>";
+var lb = x(ib.pontos);
+jb += hb.tab("Unidades Hunter de contribuição por aparelho", ["Ponto", "Aparelho", S("UHC"), S("DN mín. (mm)"), "Situação"],
+lb.map(function (pb) { return R([P(F(pb.famInst || pb.peca || pb.no, "es")), P(F(pb.aparelho, "es")), Q(v(pb.uhc) ? z(pb.uhc, 0) : "não verificado"), Q(v(pb.dnMin) ? z(pb.dnMin, 0) : "—"), P(W(pb.status))], X(pb.status)); }),
+{ classe: "compacta", vazio: "O resultado não trouxe os pontos de esgoto (<b>não verificado</b>: UHC por aparelho)." });
+var mb = { ramal_descarga: "ramal de descarga", ramal_esgoto: "ramal de esgoto", tubo_queda: "tubo de queda", subcoletor: "subcoletor / coletor" };
+jb += T(N("es") + ".1 Ramais, tubos de queda e subcoletores");
+jb += hb.tab("Esgoto — dimensionamento por trecho", ["Trecho", "Classe", "Mat.", S("DN modelo"), S("DN calc."), S("UHC"), S("Decl. (%)"), S("Decl. mín. (%)"), "Situação"],
+kb.map(function (pb) {
+return R([P("<b>" + F(pb.aresta || pb.id, "es") + "</b>" + (pb.travado ? " (travado)" : "")), P(mb[pb.classe] || F(pb.classe, "es")), P(F(pb.material, "es")), Q(z(pb.dnModelo, 0)), Q("<b>" + z(pb.dn, 0) + "</b>"), Q(z(pb.uhc, 0)),
+Q(v(pb.declividade_pct) ? z(pb.declividade_pct, 1) : "—"), Q(v(pb.declividadeMin_pct) ? z(pb.declividadeMin_pct, 1) : "—"), P(W(pb.status) + (pb.status === "pendente" && w(pb.pendencias).length ? "<br>" + ca(pb.pendencias) : ""))], X(pb.status));
+}), { classe: "resumo", nota: "Declividade em branco: trecho vertical (ramal de descarga, tubo de queda). Subcoletor e coletor: declividade do modelo × mínima da tabela." });
+jb += hb.tab("Esgoto — passos do cálculo", ["Trecho", "Passos"], kb.map(function (pb) { return R([P("<b>" + F(pb.aresta || pb.id, "es") + "</b>"), P(aa(pb.passos, "es trecho " + pb.id))], X(pb.status)); }), { classe: "compacta" });
+var nb = x(ib.ventilacao);
+jb += T(N("es") + ".2 Ventilação");
+jb += hb.tab("Ventilação — primária, ramais e colunas", ["Elemento", "Tipo", S("DN modelo"), S("DN exigido"), S("UHC"), S("Compr. (m)"), "Passos", "Situação"],
+nb.map(function (pb) { return R([P("<b>" + F(pb.id, "es") + "</b>"), P(F(pb.tipo, "es")), Q(z(pb.dnModelo, 0)), Q(v(pb.dnReq) ? z(pb.dnReq, 0) : "—"), Q(z(pb.uhc, 0)), Q(z(pb.comprimento_m, 2)), P(aa(pb.passos, "es ventilação " + pb.id)), P(W(pb.status))], X(pb.status)); }),
+{ classe: "compacta", vazio: "O resultado não trouxe elementos de ventilação (<b>não verificado</b>: ventilação)." });
+var ob = x(ib.tubosQueda);
+if (ob.length) jb += "<p>Tubos de queda identificados: " + ob.map(function (pb) { return F(typeof pb === "object" ? (pb.id || pb.nome || JSON.stringify(pb)) : pb, "es"); }).join(", ") + ".</p>";
+jb += T(N("es") + ".3 Desconectores e caixas");
+jb += V(hb, "o resultado não dimensiona caixas de inspeção, fossa/filtro/sumidouro nem a distância do coletor ao ponto de lançamento (a caixa de gordura tem tipo e capacidade pelas decisões do projeto, NBR 8160, 5.1.5.1). Esses itens ficam para emissão posterior ou para cálculo à parte. Os avisos de desconector (distância à ventilação) constam na seção " + N("pendencias") + ".", "caixas de inspeção e destino final do esgoto (a caixa de gordura consta nas decisões do projeto)");
+return jb;
+}
+function Ja(gb, hb) {
+var ib = gb.rc, jb = sa(gb);
+if (!ib) return jb + V(hb, "o cálculo foi executado sem dados de recalque (níveis, vazão, bombas).", "recalque (AMT, NPSH e escolha da bomba)");
+jb += "<p>Situação do recalque: " + W(ib.status) + ".</p>";
+jb += hb.tab("Altura manométrica total e NPSH disponível", ["Grandeza", S("Valor")], [
+R([P("Vazão de projeto"), Q(B(ib.vazao_m3h, 2, "m³/h"))]),
+R([P("Altura geométrica Hg"), Q(B(ib.Hg_m, 2, "m"))]),
+R([P("Perda de carga na sucção"), Q(B(ib.perdaSuccao_m, 2, "m"))]),
+R([P("Perda de carga no recalque"), Q(B(ib.perdaRecalque_m, 2, "m"))]),
+R([P("<b>Altura manométrica total (AMT)</b>"), Q("<b>" + B(ib.AMT_m, 2, "m") + "</b>")], "tot"),
+R([P("<b>NPSH disponível</b>"), Q("<b>" + B(ib.NPSHd_m, 2, "m") + "</b>")], "tot")
+], { classe: "ficha" });
+var kb = y(ib.dimensionamento), lb = y(kb.recalque), mb = y(kb.succao), nb = y(ib.escolha);
+if (lb.dn != null) {
+jb += hb.tab("Diâmetros do recalque e da sucção", ["Item", S("Valor")], [
+R([P("Fórmula"), Q(F(lb.origem === "Forchheimer" || mb.origem !== "informado" ? "Forchheimer: D = c · X^0,25 · √Q (D em m, Q em m³/s, X = horas de funcionamento ÷ 24)" : "DN informado pelo projetista (só conferido)", "recalque"))]),
+R([P("Coeficiente c"), Q(v(kb.coeficiente) ? z(kb.coeficiente, 2) : "—")]),
+R([P("Horas de funcionamento por dia (origem)"), Q(v(kb.horas) ? z(kb.horas, 1) + " h (" + F(kb.horasOrigem || "—", "recalque") + ")" : "—")]),
+R([P("X = horas ÷ 24"), Q(v(kb.X) ? z(kb.X, 4) : "—")]),
+R([P("Q de projeto"), Q(v(kb.Q_m3s) ? z(kb.Q_m3s, 6) + p + "m³/s (" + B(ib.vazao_m3h, 2, "m³/h") + ")" : "—")]),
+R([P("D calculado"), Q(v(kb.D_calc_m) ? z(kb.D_calc_m * 1000, 2) + p + "mm" : "—")]),
+R([P("<b>DN adotado — recalque</b>"), Q("<b>DN " + z(lb.dn, 0) + "</b> (" + F(lb.origem || "—", "recalque") + (v(lb.di_mm) ? "; DI " + z(lb.di_mm, 1) + p + "mm" : "") + ")")], "tot"),
+R([P("<b>DN adotado — sucção</b>"), Q("<b>DN " + z(mb.dn, 0) + "</b> (" + F(mb.origem || "—", "recalque") + (v(mb.di_mm) ? "; DI " + z(mb.di_mm, 1) + p + "mm" : "") + ")")], "tot"),
+R([P("Velocidade no recalque / na sucção"), Q(B(kb.velocidadeRecalque_ms, 2, "m/s") + " / " + B(kb.velocidadeSuccao_ms, 2, "m/s"))]),
+R([P("AMT / NPSH disponível"), Q(B(ib.AMT_m, 2, "m") + " / " + B(ib.NPSHd_m, 2, "m"))]),
+R([P("Potência da bomba escolhida"), Q(v(nb.potencia_cv) ? z(nb.potencia_cv, 2) + p + "cv (informada no catálogo)" : "—")])
+], { classe: "ficha", nota: kb.coeficiente != null ? "<b>Fonte:</b> " + F(kb.nota || "", "recalque") : "" });
+var ob = y(kb.golpeRecalque);
+if (v(ob.dp_kpa)) jb += U("<b>Golpe na parada da bomba (informativo, pior caso):</b> celeridade " + B(ob.a_ms, 0, "m/s") + ", 2L/a = " + B(ob.tCritico_s, 3, "s") + ", Joukowsky Δp = " + B(ob.dp_kpa, 1, "kPa") + (v(ob.limite_kpa) ? " (limite de sobrepressão de " + B(ob.limite_kpa, 0, "kPa") + ", NBR 5626:2020, 6.9.6)" : "") + ".");
+}
+jb += "<h3>Memória de cálculo</h3><ol class=\"regras\">" + w(ib.passos).map(function (sb) { return "<li>" + F(sb, "recalque") + "</li>"; }).join("") + "</ol>";
+var pb = w(ib.curvaSistema);
+jb += hb.tab("Curva do sistema (altura necessária × vazão)", [S("Q (m³/h)"), S("H (m)")], pb.map(function (sb) { return R([Q(z(sb.q_m3h, 2)), Q(z(sb.h_m, 2))]); }), { classe: "compacta", vazio: "O resultado não trouxe a curva do sistema (<b>não verificado</b>)." });
+var qb = y(ib.escolha);
+if (qb.id) {
+jb += U("<b>Bomba escolhida:</b> " + F(qb.nome || qb.id, "recalque") + ". Ponto de operação: Q = " + B(qb.q_op, 2, "m³/h") + ", H = " + B(qb.h_op, 2, "m") + "; NPSH requerido " + B(qb.npshr, 2, "m") + " × disponível " + B(qb.npshd, 2, "m") + (v(qb.potencia_cv) ? "; potência informada " + B(qb.potencia_cv, 1, "cv") : "") + ". " + (qb.aprovada === true ? W("ok") : (qb.aprovada === false ? W("reprovado") : W("pendente"))));
+} else {
+jb += V(hb, "nenhuma bomba foi escolhida (sem catálogo informado ou nenhuma atende).", "escolha da bomba de recalque");
+}
+var rb = x(ib.ranking);
+jb += hb.tab("Bombas avaliadas", ["Bomba", S("Q op. (m³/h)"), S("H op. (m)"), S("NPSHr (m)"), S("NPSHd (m)"), "Situação", "Motivos"],
+rb.map(function (sb) { return R([P(F(sb.nome || sb.id, "recalque")), Q(z(sb.q_op, 2)), Q(z(sb.h_op, 2)), Q(z(sb.npshr, 2)), Q(z(sb.npshd, 2)), P(sb.aprovada === true ? W("ok") : (sb.aprovada === false ? W("reprovado") : W("pendente"))), P(w(sb.motivos).map(function (tb) { return F(tb, "recalque"); }).join("; ") || "—")], sb.aprovada === false ? "linha-falha" : ""); }),
+{ classe: "compacta" });
+return jb;
+}
+function Ka(gb, hb) {
+var ib = gb.aq, jb = sa(gb);
+if (!ib) return jb + V(hb, "o cálculo foi executado sem água quente (nem rede no modelo, nem dados de consumo/aquecimento).", "água quente");
+var kb = N("aq");
+jb += "<p>Situação da água quente: " + W(ib.status) + ". Vazões por aparelho: <b>" + F(ib.fonteVazoes === "envoltoria" ? "envoltória (o maior entre o manual Tigre 2025 e a USP 1994/NBR 7198:1993, por aparelho)" : ib.fonteVazoes, "aq") + "</b>.</p>";
+var lb = y(ib.temperaturas);
+jb += T(kb + ".1 Temperaturas e mistura");
+jb += "<ol class=\"regras\">" + w(lb.passos).map(function (Ab) { return "<li>" + F(Ab, "aq") + "</li>"; }).join("") + "</ol>";
+var mb = y(ib.consumo);
+if (ib.consumo) {
+jb += T(kb + ".2 Consumo diário");
+var nb = w(mb.passosPopulacao).concat(mb.porUso ? w(mb.porUso.passos) : []).concat(mb.porAquecedor ? w(mb.porAquecedor.passos) : []);
+jb += "<ol class=\"regras\">" + nb.map(function (Ab) { return "<li>" + F(Ab, "aq") + "</li>"; }).join("") + "</ol>";
+jb += "<p>Volume diário de água quente adotado: " + (v(mb.volumeNecessario_L) ? "<b>" + B(mb.volumeNecessario_L, 1, "L") + "</b> (" + F(mb.metodoAdotado, "aq") + ")" : "<b>não verificado</b>") + ".</p>";
+}
+var ob = ib.aquecimento;
+if (ob) {
+jb += T(kb + ".3 Aquecimento (" + F(ob.tipo || "—", "aq") + ")");
+jb += "<ol class=\"regras\">" + w(ob.passos).map(function (Ab) { return "<li>" + F(Ab, "aq") + "</li>"; }).join("") + "</ol><p>Situação: " + W(ob.status) + ".</p>";
+}
+var pb = x(ib.divergencias);
+if (pb.length) jb += hb.tab("Água quente — divergência entre as fontes de vazão/peso (adotado o maior)", ["Aparelho", "Grandeza", S("Tigre 2025"), S("USP 1994"), "Adotado"],
+pb.map(function (Ab) { return R([P(F(Ab.aparelho, "aq")), P(F(Ab.coluna, "aq")), Q(z(Ab.tigre, 3)), Q(z(Ab.usp1994, 3)), P(F(Ab.adotado, "aq"))]); }), { classe: "compacta" });
+var qb = x(ib.trechos);
+if (qb.length) {
+var rb = y(ib.alimentacao);
+jb += T(kb + ".4 Rede de água quente trecho a trecho");
+jb += "<p>Alimentação: " + F(rb.tipo || "—", "aq") + (v(rb.carga_m) ? ", carga " + B(rb.carga_m, 3, "m") : "") + (rb.origemNivelMax ? "; estática pelo " + F(rb.origemNivelMax, "aq") : "") + ". Método e limites: os da água fria (NBR 5626:2020, que trata água fria e quente); propriedades da água a " + B(ib.temperatura_C, 0, "°C") + ".</p>";
+jb += hb.tab("Água quente — dimensionamento por trecho (aquecedor → pontos)",
+["Trecho", "Mat.", S("DN modelo"), S("DN calc."), S("Di (mm)"), S("L (m)"), S("ΣP"), S("Q (L/s)"), S("v (m/s)"), S("hf (m)"), S("P jus. (kPa)"), "Situação"],
+qb.map(function (Ab) {
+return R([P("<b>" + F(Ab.aresta || Ab.id, "aq") + "</b>" + (Ab.travado ? " (travado)" : "")), P(F(Ab.material, "aq")), Q(z(Ab.dnModelo, 0)), Q("<b>" + z(Ab.dn, 0) + "</b>"), Q(z(Ab.di_mm, 1)), Q(z(Ab.comprimento_m, 2)),
+Q(z(Ab.somaPesos, 2)), Q(z(Ab.vazao_ls, 3)), Q(z(Ab.velocidade_ms, 2)), Q(z(Ab.perda_m, 3)), Q(z(Ab.pressaoJusante_kpa, 1)), P(W(Ab.status) + (Ab.status === "pendente" && w(Ab.pendencias).length ? "<br>" + ca(Ab.pendencias) : ""))], X(Ab.status));
+}), { classe: "resumo" });
+jb += hb.tab("Água quente — passos do cálculo", ["Trecho", "Passos"], qb.map(function (Ab) { return R([P("<b>" + F(Ab.aresta || Ab.id, "aq") + "</b>"), P(aa(Ab.passos, "aq trecho " + Ab.id))], X(Ab.status)); }), { classe: "compacta" });
+jb += hb.tab("Água quente — pontos de utilização", ["Ponto", "Aparelho", S("Q (L/s)"), S("Peso"), S("P dinâmica (kPa)"), S("P mínima (kPa)"), "Situação"],
+x(ib.pontos).map(function (Ab) { return R([P(F(Ab.famInst || Ab.no, "aq")), P(F(Ab.aparelho, "aq")), Q(z(Ab.vazao_ls, 2)), Q(z(Ab.peso, 2)), Q(z(Ab.pressaoDinamica_kpa, 1)), Q(v(Ab.pressaoMinima_kpa) ? z(Ab.pressaoMinima_kpa, 1) : "não verificado"), P(W(Ab.status))], X(Ab.status)); }), { classe: "compacta" });
+}
+var sb = x(ib.misturadores);
+if (sb.length) jb += hb.tab("Misturadores — pressão da água fria × da quente no mesmo ponto", ["Ponto", S("p AF (kPa)"), S("p AQ (kPa)"), S("|Δp| (kPa)"), S("Limite (kPa)"), "Situação"],
+sb.map(function (Ab) { return R([P(F(Ab.famInst, "aq")), Q(z(Ab.pAF_kpa, 1)), Q(z(Ab.pAQ_kpa, 1)), Q(z(Ab.dif_kpa, 1)), Q(v(Ab.limite_kpa) ? z(Ab.limite_kpa, 1) : "sem fonte"), P(W(Ab.status))], X(Ab.status)); }), { classe: "compacta" });
+var tb = ib.recirculacao;
+if (tb && tb.maior) jb += "<p>Retorno (recirculação): maior comprimento aquecedor → ponto = " + B(tb.maior.comprimento_m, 2, "m") + " (" + F(tb.maior.famInst, "aq") + ")" + (v(tb.maior.volume_L) ? ", com " + B(tb.maior.volume_L, 2, "L") + " de água parada no tubo" : "") + "; limite " + (v(tb.limite_m) ? B(tb.limite_m, 1, "m") + (tb.origemLimite === "entrada" ? " (informado pelo projetista)" : "") : "<b>sem fonte — não verificado</b>") + ".</p>";
+var ub = ib.retorno;
+if (ub) jb += "<p><b>Rede de retorno e bomba de recirculação</b> (" + W(ub.status) + "):</p><ol class=\"regras\">" + w(ub.passos).map(function (Ab) { return "<li>" + F(Ab, "aq") + "</li>"; }).join("") + "</ol>";
+var vb = ib.solar;
+if (vb) {
+jb += T(kb + ".5 Aquecimento solar (" + F(vb.edicao, "aq") + ")") + "<p>Situação: " + W(vb.status) + ". Valores e requisitos de cópia de consulta NÃO licenciada à RA; conferir no exemplar licenciado e contra a Emenda 1 (06/2021).</p>";
+jb += "<ol class=\"regras\">" + w(vb.passos).map(function (Ab) { return "<li>" + F(Ab, "aq") + "</li>"; }).join("") + "</ol>";
+var wb = x(vb.documentacao);
+if (wb.length) jb += hb.tab("Solar — documentação mínima do projeto (NBR 15569:2020, item 4.1)", ["Item", "Conteúdo", "Situação"], wb.map(function (Ab) { return R([P(F(Ab.letra + ")", "aq")), P(F(Ab.texto, "aq")), P(F(Ab.situacao, "aq"))], /^pendente/.test(Ab.situacao) ? "linha-alerta" : ""); }), { classe: "compacta" });
+}
+var xb = x(ib.pressaoTubo);
+if (xb.length) jb += "<p>Pressão de serviço dos tubos na temperatura da água (catálogo): " + xb.map(function (Ab) { return F(Ab.material + " " + (Ab.classe || ""), "aq") + " " + B(Ab.pressao_kpa, 1, "kPa") + " a " + Ab.temperatura_C + " °C"; }).join("; ") + ".</p>";
+var yb = x(ib.dilatacao).filter(function (Ab) { return v(Ab.deltaL_mm); });
+if (yb.length) jb += hb.tab("Dilatação térmica por trecho (ΔL = α·L·ΔT)", ["Trecho", "Mat.", S("L (m)"), S("α (mm/m·°C)"), S("ΔT (°C)"), S("ΔL (mm)")],
+yb.map(function (Ab) { return R([P(F(Ab.aresta || Ab.trecho, "aq")), P(F(Ab.material, "aq")), Q(z(Ab.comprimento_m, 2)), Q(z(Ab.alfa_mm_m_C, 3)), Q(z(Ab.deltaT_C, 0)), Q(z(Ab.deltaL_mm, 1))]); }), { classe: "compacta" });
+var zb = y(ib.isolamento);
+if (ib.isolamento) jb += U("<b>Isolamento térmico:</b> " + F(zb.exigencia || "exigência não lida", "aq") + ". " + F(zb.perdaCalor, "aq") + ".", "neutra");
+if (qb.length) {
+hb.naoAbrangido("água quente: DN mínimo dos sub-ramais (tabela em polegada sem correspondência de DE para PPR/CPVC na base)");
+hb.naoAbrangido("água quente: liras e juntas de dilatação (tabela de liras do fabricante com unidade a conferir) e perda de calor (fórmula pendente na fonte)");
+}
+return jb;
+}
+function La(gb, hb) {
+var ib = gb.ap, jb = sa(gb);
+if (!ib && gb.ch) return jb + Ma(gb, hb, N("ap"));
+if (!ib) return jb + V(hb, "o cálculo foi executado sem águas pluviais (nem condutores no modelo, nem áreas/calhas).", "águas pluviais");
+var kb = N("ap"), lb = y(ib.intensidade);
+jb += "<p>Situação das águas pluviais: " + W(ib.status) + ".</p>";
+jb += T(kb + ".1 Intensidade pluviométrica");
+jb += "<ol class=\"regras\">" + w(lb.passos).map(function (qb) { return "<li>" + F(qb, "ap") + "</li>"; }).join("") + "</ol>";
+jb += "<p>I = " + (v(lb.valor_mm_h) ? "<b>" + B(lb.valor_mm_h, 0, "mm/h") + "</b> — " + (lb.origem === "informada" ? "<b>informada pelo projetista</b>: " + F(y(lb.fonte).doc, "ap") : $(lb.fonte)) : "<b>não verificado</b> (sem intensidade com fonte)") + ".</p>";
+var mb = x(ib.areas);
+jb += hb.tab("Áreas de contribuição e vazões (Q = I·A/60)", ["Área", "Caso", S("A (m²)"), S("Q (L/min)"), "Passos", "Situação"],
+mb.map(function (qb) { return R([P(F(qb.id, "ap")), P(F(qb.caso || "informada", "ap")), Q(z(qb.area_m2, 2)), Q(z(qb.vazao_l_min, 1)), P(aa(qb.passos, "ap área " + qb.id)), P(W(qb.status))], X(qb.status)); }),
+{ classe: "compacta", vazio: "Nenhuma área de contribuição informada." });
+var nb = x(ib.calhas);
+if (nb.length) jb += hb.tab("Calhas", ["Calha", "Seção", S("i (%)"), S("Q projeto (L/min)"), S("Capacidade (L/min)"), "Método", "Situação"],
+nb.map(function (qb) { return R([P(F(qb.id, "ap")), P(F(qb.secao, "ap") + (v(qb.lamina_mm) ? "<br>lâmina " + B(qb.lamina_mm, 0, "mm") : (qb.secao === "retangular" ? "<br><b>lâmina não verificada</b>" : ""))), Q(z(qb.declividade_pct, 2)), Q(z(qb.vazaoProjeto_l_min, 1)), Q(z(qb.capacidade_l_min, 1)), P(F(qb.metodoCapacidade || "—", "ap") + "<br>" + aa(qb.passos, "ap calha")), P(W(qb.status))], X(qb.status)); }), { classe: "compacta" });
+var ob = x(ib.trechos);
+if (ob.length) {
+jb += T(kb + ".2 Condutores");
+jb += hb.tab("Condutores verticais e horizontais", ["Trecho", "Classe", "Mat.", S("DN modelo"), S("DN calc."), S("Q (L/min)"), S("i (%)"), S("i mín. (%)"), "Situação"],
+ob.map(function (qb) { return R([P("<b>" + F(qb.aresta || qb.id, "ap") + "</b>" + (qb.travado ? " (travado)" : "")), P(F(qb.classe, "ap")), P(F(qb.material, "ap")), Q(z(qb.dnModelo, 0)), Q("<b>" + z(qb.dn, 0) + "</b>"), Q(z(qb.vazao_l_min, 1)), Q(z(qb.declividade_pct, 2)), Q(z(qb.declividadeMin_pct, 2)),
+P(W(qb.status) + (qb.status === "pendente" && w(qb.pendencias).length ? "<br>" + ca(qb.pendencias) : ""))], X(qb.status)); }), { classe: "resumo", nota: "DN nunca diminui no sentido do escoamento. Condutor vertical pela tabela DN × vazão (Botelho & Ribeiro Jr.); horizontal pela tabela DN × n × declividade, na coluna de declividade não acima da do trecho." });
+jb += hb.tab("Condutores — passos do cálculo", ["Trecho", "Passos"], ob.map(function (qb) { return R([P("<b>" + F(qb.aresta || qb.id, "ap") + "</b>"), P(aa(qb.passos, "ap trecho " + qb.id))], X(qb.status)); }), { classe: "compacta" });
+}
+var pb = ib.aproveitamento;
+if (pb) {
+jb += T(kb + ".3 Aproveitamento de água de chuva (NBR 15527)");
+jb += U("<b>Edição:</b> os métodos e coeficientes foram lidos em fontes que citam a NBR 15527:2007; a vigente é a 2019 — conferir antes de assinar.", "alerta");
+jb += "<ol class=\"regras\">" + w(pb.passos).map(function (qb) { return "<li>" + F(qb, "ap") + "</li>"; }).join("") + "</ol>";
+jb += hb.tab("Reservatório de água de chuva — métodos", ["Método", S("Volume (L)"), "Passos", "Situação"],
+x(pb.metodos).map(function (qb) { return R([P(F(qb.metodo, "ap")), Q(z(qb.volume_L, 0)), P(aa(qb.passos, "ap método")), P(W(qb.status))], X(qb.status)); }), { classe: "compacta", vazio: "Métodos não calculados (<b>não verificado</b>)." });
+}
+if (gb.ch) jb += Ma(gb, hb, kb);
+if (nb.length && !nb.some(function (qb) { return qb && qb.bocal; })) hb.naoAbrangido("pluvial: bocal de saída das calhas pelo ábaco da NBR 10844 (lâmina × comprimento) — ábaco não digitalizado");
+hb.naoAbrangido("pluvial: calhas de piso e grelhas (tabela do fabricante não transcrita)");
+return jb;
+}
+function Ma(gb, hb, ib) {
+var jb = gb.ch, kb = y(jb.captacao), lb = y(jb.descarte), mb = y(jb.demanda), nb = y(jb.reservatorio), ob = y(jb.rede), pb = jb.reuso, qb = "";
+qb += T(ib + ".4 Aproveitamento de água de chuva (NBR 15527:2019)");
+qb += "<p>Situação do aproveitamento de água de chuva: " + W(jb.status) + ".</p>";
+qb += U("<b>Edição e conferência:</b> o texto da NBR 15527:2019 foi consultado em cópia de consulta; os valores devem ser conferidos no exemplar da norma antes da assinatura do projeto. A edição 2019 não traz método de dimensionamento do reservatório nem tabela de coeficiente de escoamento: o volume decorre da simulação do balanço de massa (premissa do responsável técnico, itens 4.4.2 e 4.4.10), com a chuva, o coeficiente de escoamento e a demanda informados no projeto. Os métodos da edição 2007 não foram usados.", "alerta");
+if (kb.fatorLitrosPorMm != null) {
+qb += "<ol class=\"regras\">" + w(kb.passos).map(function (wb) { return "<li>" + F(wb, "ch") + "</li>"; }).join("") + "</ol>";
+qb += hb.tab("Captação (V_disp = P × A × C × η, item 4.1.6)", ["Grandeza", S("Valor"), "Origem"], [
+R([P("Área de captação A"), Q(z(kb.area_m2, 2) + " m²"), P("projeto")]),
+R([P("Coeficiente de escoamento C"), Q(z(kb.C, 2)), P(kb.fonteCoeficiente ? F(kb.fonteCoeficiente, "ch") : "<b>fonte não informada</b>")]),
+R([P("Eficiência do sistema de captação η"), Q(z(kb.eta, 2)), P(kb.etaOrigem === "entrada" ? "<b>informado pelo projetista</b>" + (kb.fonteEta ? ": " + F(kb.fonteEta, "ch") : " (fonte não informada)") + "; deve já incluir o descarte do escoamento inicial" : "item 4.1.6 (na falta de dados); já inclui o descarte do escoamento inicial")])
+], { classe: "compacta" });
+}
+if (lb.porChuva_L != null) qb += "<p>Descarte do escoamento inicial: <b>" + B(lb.mm, 1, "mm") + "</b> × área = <b>" + B(lb.porChuva_L, 0, "L") + "</b> por chuva (item 4.3.5).</p>";
+var rb = x(mb.pontos);
+if (rb.length) qb += hb.tab("Demanda não potável (entrada do projetista)", ["Uso (item 4.1.7)", "Descrição", S("Qtd"), S("Usos/dia"), S("L por uso"), S("L/dia")],
+rb.map(function (wb) { return R([P(F(wb.tipo, "ch")), P(F(wb.descricao, "ch")), Q(z(wb.quantidade, 0)), Q(z(wb.usosDia, 1)), Q(z(wb.volumeUso_L, 1)), Q(z(wb.demanda_L_dia, 1))]); }), { classe: "compacta", nota: "A NBR 15527:2019 não traz demanda por uso: os valores são do projetista." });
+if (nb.volumeAdotado_L != null || nb.volumeMinimo_L != null) {
+qb += "<ol class=\"regras\">" + w(nb.passosCalculo).map(function (wb) { return "<li>" + F(wb, "ch") + "</li>"; }).join("") + "</ol>";
+qb += "<p>Reservatório de água de chuva: volume mínimo para a meta <b>" + B(nb.volumeMinimo_L, 0, "L") + "</b>; adotado <b>" + B(nb.volumeAdotado_L, 0, "L") + "</b>; atendimento da demanda <b>" + (v(nb.atendimento) ? z(nb.atendimento * 100, 1) + p + "%" : "não verificado") + "</b> (meta " + (v(nb.metaAtendimento) ? z(nb.metaAtendimento * 100, 1) + p + "%" : "não informada") + ").</p>";
+} else qb += "<p>Reservatório de água de chuva: <b>não verificado</b> (faltam dados de entrada; ver as pendências).</p>";
+var sb = x(jb.balanco);
+if (sb.length) qb += hb.tab("Balanço da simulação (reservatório vazio no início)", ["Passo", S("Chuva (L)"), S("Demanda (L)"), S("Atendido (L)"), S("Falta (L)"), S("Extravasado (L)"), S("Saldo (L)")],
+sb.map(function (wb) { return R([P(z(wb.passo, 0)), Q(z(wb.chuva_L, 0)), Q(z(wb.demanda_L, 0)), Q(z(wb.atendido_L, 0)), Q(z(wb.falta_L, 0)), Q(z(wb.extravasado_L, 0)), Q(z(wb.saldo_L, 0))]); }), { classe: "compacta" });
+var tb = jb.bomba;
+if (tb && v(tb.AMT_m)) qb += "<p>Bomba de recalque da água não potável: vazão <b>" + B(tb.vazao_m3h, 2, "m³/h") + "</b>, altura manométrica total <b>" + B(tb.AMT_m, 2, "m") + "</b>" + (tb.escolha ? "; escolhida: " + F(tb.escolha.nome || tb.escolha.id, "ch") : "; bomba de catálogo <b>não escolhida</b>") + " (situação " + W(tb.status) + ").</p>";
+else qb += "<p>Bomba de recalque da água não potável: <b>não verificado</b> (recalque não informado).</p>";
+qb += T(ib + ".5 Rede não potável separada, reservatório e identificação (NBR 15527:2019, itens 4.4 e 4.5)");
+qb += hb.tab("Requisitos de projeto", ["Item", "Requisito / adoção", "Item da norma"],
+x(ob.requisitos).map(function (wb) { return R([P(F(wb.descricao, "ch")), P("<b>" + F(wb.item === "cor_tubulacao" ? "roxa (opcional, 4.5.5) e/ou identificação gráfica" : wb.valor, "ch") + "</b>" + (wb.unidade ? " " + F(wb.unidade, "ch") : "")), P(F(wb.itemNorma, "ch"))]); }), { classe: "compacta", vazio: "Requisitos não carregados (<b>não verificado</b>)." });
+var ub = x(jb.verificacoes).filter(function (wb) { return wb.sistema === "chuva" && wb.alvo !== "reservatório de água de chuva" && !/^chuva-/.test(String(wb.id)); });
+if (ub.length) qb += hb.tab("Verificações da rede e do reservatório", ["Verificação", S("Valor"), S("Limite"), "Passos", "Situação"],
+ub.map(function (wb) { return R([P(F(wb.nome, "ch")), Q(z(wb.valor, 1)), Q(z(wb.limite, 1)), P(aa(wb.passos, "ch")), P(W(wb.status))], X(wb.status)); }), { classe: "compacta" });
+qb += hb.tab("Qualidade e monitoramento (Tabela 1 e itens 4.6.5 a 4.6.8)", ["Parâmetro", "Valor"], x(jb.qualidade).map(function (wb) { return R([P(F(wb.descricao || wb.parametro, "ch")), P("<b>" + F(wb.valor, "ch") + "</b>")]); }), { classe: "compacta" });
+qb += hb.tab("Manutenção (Tabela 2, item 4.8.2)", ["Componente", "Frequência"], x(jb.manutencao).map(function (wb) { return R([P(F(wb.componente, "ch")), P(F(wb.frequencia, "ch"))]); }), { classe: "compacta" });
+if (pb) {
+qb += T(ib + ".6 Reúso de águas cinzas");
+qb += U("<b>NBR 16783:2019 não consultada:</b> o exemplar não está disponível. Este item só encaminha o reúso (fontes, tratamento informado pelo projetista e rede não potável separada); qualidade, tratamento mínimo, volumes e identificação <b>não foram verificados</b> — conferir vigência e valores no exemplar da norma.", "alerta");
+qb += hb.tab("Fontes de água cinza (entrada do projetista)", ["Fonte", S("Qtd"), S("Usos/dia"), S("L por uso"), S("L/dia")],
+x(pb.fontes).map(function (wb) { return R([P(F(wb.tipo, "ch")), Q(z(wb.quantidade, 0)), Q(z(wb.usosDia, 1)), Q(z(wb.volumeUso_L, 1)), Q(z(wb.geracao_L_dia, 1))]); }), { classe: "compacta", vazio: "Nenhuma fonte informada (<b>não verificado</b>)." });
+qb += "<p>Tratamento: " + (pb.tratamento ? F(pb.tratamento.descricao, "ch") + " (informado pelo projetista)" : "<b>não informado</b>") + ". " + F(pb.redeNaoPotavel, "ch") + "</p>";
+}
+var vb = x(jb.itensOrcamento);
+if (vb.length) qb += Z(hb, "Itens para o orçamento (SINAPI)", vb, "ch");
+hb.naoAbrangido("chuva: qualidade da água monitorada em operação, projeto da calha/condutor (NBR 10844) e dispositivo de descarte de fabricante são do projeto executivo");
+if (pb) hb.naoAbrangido("reúso de águas cinzas: NBR 16783:2019 sem exemplar — nenhum critério normativo verificado");
+return qb;
+}
+function Na(gb) { return gb == null ? "" : String(gb); }
+function Oa(gb, hb) {
+var ib = gb.inc, jb = sa(gb);
+if (!ib) return jb + V(hb, "o cálculo foi executado sem a entrada de incêndio (ocupação, área e altura).", "incêndio");
+var kb = N("incendio"), lb = y(ib.enquadramento), mb = y(ib.reserva), nb = y(ib.hidrantes), ob = y(ib.extintores), pb = y(ib.chuveiros);
+jb += "<p>Situação do incêndio: " + W(ib.status) + ". Ocupação <b>" + F(lb.divisao || "—", "in") + "</b>" + (lb.descricao ? " — " + F(lb.descricao, "in") : "") + ", área " + B(lb.area_m2, 0, "m²") + ", altura " + B(lb.altura_m, 2, "m") + (lb.faixaAltura ? " (faixa " + F(lb.faixaAltura, "in") + ")" : "") + ".</p>";
+jb += T(kb + ".1 Enquadramento (IT 01 do CBMMG)");
+var qb = y(lb.medidas), rb = { extintores: "Extintores", hidrantes_mangotinhos: "Hidrantes e mangotinhos", chuveiros_automaticos: "Chuveiros automáticos" };
+jb += hb.tab("Exigências da IT 01" + (y(lb.tabela).tabela ? " — " + F(lb.tabela.tabela, "in") + (lb.tabela.pagina ? " (PDF p." + F(lb.tabela.pagina, "in") + ")" : "") : ""), ["Medida", "Exigida", "Linha da tabela e passos", "Fonte"],
+Object.keys(rb).map(function (yb) { var zb = y(qb[yb]); return R([P(rb[yb]), P(zb.exigido === true ? "<b>sim</b>" : (zb.exigido === false ? "não" : "<b>não verificado</b>")), P(aa(zb.passos, "in " + yb) + (w(zb.notas).length ? "<br>notas: " + w(zb.notas).map(function (Ab) { return F(typeof Ab === "string" ? Ab : JSON.stringify(Ab), "in"); }).join("; ") : "")), P($(zb.fonte))], zb.exigido == null ? "linha-alerta" : ""); }),
+{ classe: "compacta", vazio: "Enquadramento não calculado (<b>não verificado</b>)." });
+if (w(lb.isencoes).length) jb += "<p>Isenções declaradas pelo RT: " + w(lb.isencoes).map(function (yb) { return F(typeof yb === "string" ? yb : (yb.id || JSON.stringify(yb)), "in"); }).join("; ") + ".</p>";
+jb += T(kb + ".2 Hidrantes e mangotinhos (IT 17)");
+if (nb.exigido === false) jb += "<p>Não exigidos para esta ocupação e altura.</p>";
+else {
+jb += "<p>Sistema: <b>" + F(nb.sistema || "—", "in") + "</b>" + (nb.tipo != null ? " (Tipo " + F(nb.tipo, "in") + ")" : "") + "; vazão mínima por saída " + B(nb.vazaoMin_lpm, 0, "L/min") + "; alcance da mangueira " + B(nb.alcance_m, 1, "m") + "; esguichos por ponto " + z(nb.esguichosPorPonto, 0) + ".</p>";
+jb += "<ol class=\"regras\">" + w(nb.passosVazao).map(function (yb) { return "<li>" + F(yb, "in") + "</li>"; }).join("") + "</ol>";
+jb += hb.tab("Pontos de hidrante/mangotinho (modelo ou propostos)", ["Id", "Pavimento", S("x (m)"), S("z (m)"), "Origem"],
+x(nb.pontos).map(function (yb) { return R([P(F(yb.id, "in")), P(F(yb.pavimento, "in")), Q(z(yb.x, 2)), Q(z(yb.z, 2)), P(F(yb.origem, "in"))]); }), { classe: "compacta", vazio: "Nenhum ponto definido (sem pavimentos com geometria): <b>não verificado</b> a cobertura." });
+jb += hb.tab("Cobertura por pavimento (alcance da mangueira pelos caminhos da planta)", ["Pavimento", "Situação", S("Área descoberta (m²)")],
+x(nb.cobertura).map(function (yb) { return R([P(F(yb.pavimento, "in")), P(W(yb.status)), Q(z(yb.area_descoberta_m2, 1))], X(yb.status)); }), { classe: "compacta" });
+var sb = y(nb.calculo);
+if (nb.calculo) {
+jb += T(kb + ".3 Dois jatos mais desfavoráveis");
+jb += "<p>Hidrante A: <b>" + F(sb.A, "in") + "</b> (Q = " + B(sb.QA, 1, "L/min") + "); hidrante B: <b>" + F(sb.B, "in") + "</b> (Q = " + B(sb.QB, 1, "L/min") + "); junção: " + F(sb.juncao, "in") + ".</p>";
+jb += "<ol class=\"regras\">" + w(sb.passos).map(function (yb) { return "<li>" + F(yb, "in") + "</li>"; }).join("") + "</ol>";
+}
+var tb = x(nb.trechos);
+if (tb.length) {
+jb += T(kb + ".4 Perda de carga na rede (Hazen-Williams)");
+jb += hb.tab("Rede de incêndio — trechos", ["Trecho", "Mat.", S("DN modelo"), S("DN calc."), S("Q (L/min)"), S("v (m/s)"), S("J (m/m)"), S("Perda (m)"), S("P jus. (mca)"), "Situação"],
+tb.map(function (yb) { return R([P("<b>" + F(yb.id, "in") + "</b>"), P(F(yb.material, "in")), Q(z(yb.dnModelo, 0)), Q("<b>" + z(yb.dn, 0) + "</b>"), Q(z(yb.vazao_lpm, 1)), Q(z(yb.velocidade_ms, 2)), Q(z(yb.J_m_m, 4)), Q(z(yb.perda_m, 3)), Q(z(yb.pressaoJusante_mca, 1)), P(W(yb.status) + (yb.status === "pendente" ? "<br>" + aa(yb.passos, "in trecho " + yb.id) : ""))], X(yb.status)); }), { classe: "resumo" });
+}
+var ub = nb.bomba;
+if (ub) {
+jb += T(kb + ".5 Bomba de incêndio");
+jb += "<p>Vazão " + B(ub.vazao_lpm, 0, "L/min") + ", AMT " + B(ub.AMT_m, 2, "m") + "; perda na sucção " + B(ub.perdaSuccao_m, 2, "m") + ".</p><ol class=\"regras\">" + w(ub.passos).map(function (yb) { return "<li>" + F(yb, "in") + "</li>"; }).join("") + "</ol>";
+if (ub.escolha) jb += "<p>Bomba do catálogo: <b>" + F(ub.escolha.nome || ub.escolha.id, "in") + "</b>" + (ub.escolha.aConferir ? " (<b>a conferir</b> com o fabricante)" : "") + ".</p>";
+}
+}
+jb += T(kb + ".6 Reserva técnica de incêndio");
+jb += "<ol class=\"regras\">" + w(mb.passos).map(function (yb) { return "<li>" + F(yb, "in") + "</li>"; }).join("") + "</ol><p>Reserva técnica: " + (v(mb.total_L) ? "<b>" + B(mb.total_L, 0, "L") + "</b> (hidrantes " + B(mb.hidrantes_m3, 2, "m³") + (v(mb.chuveiros_m3) && mb.chuveiros_m3 > 0 ? " + chuveiros " + B(mb.chuveiros_m3, 2, "m³") : "") + "), somada à reservação da água fria" : "<b>não verificado</b>") + ".</p>";
+jb += T(kb + ".7 Extintores (IT 16)");
+if (ob.exigido === false) jb += "<p>Não exigidos.</p>";
+else {
+jb += "<p>Risco: " + F(ob.risco || "não verificado (informe a carga de incêndio ou o risco)", "in") + "; classes de fogo " + w(ob.classes).map(function (yb) { return F(yb, "in"); }).join(", ") + (v(ob.distanciaMax_m) ? "; distância máxima a percorrer " + B(ob.distanciaMax_m, 1, "m") : "") + ".</p>";
+jb += hb.tab("Extintores por pavimento", ["Pavimento", S("Mínimo"), S("Existentes"), S("Propostos"), S("Total"), "Situação"],
+x(ob.porPavimento).map(function (yb) { return R([P(F(yb.pavimento, "in")), Q(z(yb.minimo, 0)), Q(z(yb.existentes, 0)), Q(z(yb.propostos, 0)), Q(z(yb.total, 0)), P(W(yb.status))], X(yb.status)); }), { classe: "compacta", vazio: "Sem pavimentos informados: <b>não verificado</b> o número de extintores." });
+}
+jb += T(kb + ".8 Chuveiros automáticos (NBR 10897:2020)");
+if (pb.exigido === true) {
+var vb = x(ib.verificacoes).filter(function (yb) { return /chuveiro|densidade|área de operação|ponto do piso|cálculo hidráulico/i.test(Na(yb.nome)); }), wb = y(pb.demanda);
+jb += "<p>Exigidos pela IT 01 do CBMMG. Classe de risco: <b>" + F(pb.risco || "não verificado", "in") + "</b> (sem classe informada, o cálculo sugere pela Tabela A.1 e o RT confirma). Situação: " + W(pb.status === "calculado" ? "ok" : (pb.status || "pendente")) + ".</p>";
+jb += hb.tab("Chuveiros — resultado", ["Grandeza", S("Valor"), "Observação"], [
+R([P("Densidade de projeto"), Q(v(pb.densidade) ? z(pb.densidade, 1) + p + "mm/min" : "<b>não verificado</b>"), P("Figura 42 — <b>lido em gráfico, ±0,1 L/min/m²</b> (lado seguro: maior densidade lida)")]),
+R([P("Área de operação"), Q(B(pb.areaOperacao_m2, 0, "m²")), P("com os ajustes de 8.5.5 (resposta rápida, teto, ação prévia)")]),
+R([P("Área por chuveiro (S × L)"), Q(B(pb.areaPorChuveiro_m2, 1, "m²")), P("Tabela 10")]),
+R([P("Chuveiros na área / por ramal"), Q(v(pb.nChuveirosArea) ? z(pb.nChuveirosArea, 0) + " / " + z(pb.porRamal, 0) : "<b>não verificado</b>"), P("9.4.4.2")]),
+R([P("Fator K e vazão mínima"), Q(v(pb.k) ? z(pb.k, 0) + " / " + B(pb.vazaoMinChuveiro_lpm, 1, "L/min") : "<b>não verificado</b>"), P("Tabela 1; K·√48 kPa")]),
+R([P("Cálculo hidráulico (9.4)"), Q(pb.hidraulico ? "calculado" : "<b>não verificado: falta a rede</b>"), P("informe a rede (nós, trechos, chuveiros) e a pressão disponível")]),
+R([P("Reserva dos chuveiros"), Q(v(y(ib.reserva).chuveiros_m3) ? B(ib.reserva.chuveiros_m3, 2, "m³") : "<b>não verificado</b>"), P(v(wb.duracao_min) ? "duração " + z(wb.duracao_min, 0) + " min (Tabela 27)" : "—")])
+], { classe: "compacta" });
+jb += hb.tab("Chuveiros — verificações e passos", ["Verificação", "Situação", "Passos"], vb.map(function (yb) { return R([P(F(yb.nome, "in")), P(W(yb.status)), P(aa(yb.passos, "in " + yb.id))], X(yb.status)); }), { classe: "compacta" });
+jb += Pa(wb.passos, "in reserva");
+hb.naoAbrangido("incêndio: obstruções fora da Tabela 15 e tetos das Tabelas 16–22 da NBR 10897 (pendentes por tabela não transcrita)");
+} else if (pb.exigido === false) jb += "<p>Não exigidos para esta ocupação e altura.</p>";
+else jb += "<p><b>Não verificado</b> se são exigidos.</p>";
+var xb = x(ib.avisos).filter(function (yb) { return yb.gravidade !== "info"; });
+if (xb.length) jb += U("<b>Avisos do incêndio:</b><ul>" + xb.map(function (yb) { return "<li>" + F(yb.texto, "in") + "</li>"; }).join("") + "</ul>", "alerta");
+jb += U("<b>Legislação:</b> as ITs 16 e 17 citam os Decretos 44.746/2008 e 44.270/2006, revogados pelo Decreto 47.998/2020 (vigente); a IT 16 cita a NBR 12693:2013, cuja vigente é a de 2021. Conferir decreto posterior antes de emitir o PSCIP.", "neutra");
+hb.naoAbrangido("incêndio: projeto técnico (PSCIP) e demais medidas (saídas de emergência, sinalização, alarme, iluminação de emergência) — fora do escopo hidráulico");
+return jb;
+}
+function Pa(gb, hb) { gb = w(gb); return gb.length ? "<ol class=\"regras\">" + gb.map(function (ib) { return "<li>" + F(ib, hb) + "</li>"; }).join("") + "</ol>" : ""; }
+function Qa(gb) {
+gb = y(gb); var hb = [];
+if (v(gb.comprimento_m)) hb.push("C " + B(gb.comprimento_m, 2, "m"));
+if (v(gb.largura_m)) hb.push("L " + B(gb.largura_m, 2, "m"));
+if (v(gb.diametro_m)) hb.push("Ø " + B(gb.diametro_m, 2, "m"));
+if (v(gb.profundidade_m)) hb.push("H " + B(gb.profundidade_m, 2, "m"));
+if (v(gb.altura_m)) hb.push("H " + B(gb.altura_m, 2, "m"));
+if (v(gb.volume_m3)) hb.push("V " + B(gb.volume_m3, 3, "m³"));
+return hb.length ? hb.join(" · ") : "<b>não verificado</b> (sem dimensões calculadas)";
+}
+function Ra(gb, hb) {
+var ib = gb.tr, jb = sa(gb);
+if (!ib) return jb + V(hb, "o cálculo foi executado sem a entrada de tratamento (fossa, ETE ou ETA).", "tratamento");
+var kb = N("tratamento"), lb = ib.sistema === "ete" ? "ETE (estação de tratamento de esgoto)" : (ib.sistema === "eta" ? "ETA (estação de tratamento de água)" : "fossa séptica + filtro anaeróbio + disposição");
+jb += "<p>Sistema: <b>" + F(lb, "tr") + "</b>. Situação: " + W(ib.status) + ".</p>";
+if (ib.fonteAviso) jb += U("<b>Fonte dos valores:</b> " + F(ib.fonteAviso, "tr"), "alerta");
+jb += T(kb + ".1 Parâmetros, com a edição da norma");
+jb += hb.tab("Parâmetros adotados", ["Parâmetro", S("Valor"), "Unidade", "Edição", "Fonte"],
+x(ib.parametros).map(function (ob) { return R([P(F(ob.nome, "tr")), Q(typeof ob.valor === "number" ? z(ob.valor, 3) : F(ob.valor, "tr")), P(F(ob.unidade || "—", "tr")), P(F(ob.edicao || "—", "tr")), P($(ob.fonte))]); }),
+{ classe: "compacta", vazio: "Nenhum parâmetro registrado (<b>não verificado</b>)." });
+jb += T(kb + ".2 Passos do cálculo");
+var mb = [["Contribuição", y(ib.contribuicao).passos], ["Tanque séptico", y(y(ib.tanque).calculo).passos], ["Tanque — geometria", y(y(ib.tanque).geometria).passos], ["Filtro anaeróbio", y(ib.filtro).passos], ["Disposição final", y(ib.disposicao).passos],
+["Vazões", y(ib.vazoes).passos], ["Reator UASB", y(ib.uasb).passos], ["Floculador", y(ib.floculador).passos], ["Decantador", y(ib.decantador).passos], ["Filtros", y(ib.filtros).passos]];
+mb.forEach(function (ob) { if (w(ob[1]).length) jb += "<p><b>" + ob[0] + "</b></p>" + Pa(ob[1], "tr " + ob[0]); });
+if (ib.linhasParalelas > 1) jb += U("<b>" + z(ib.linhasParalelas) + " linhas de tanque em paralelo</b> (a parcela fixa do volume vale em cada uma). O limite de vazão por linha é critério do projetista, não normativo.", "alerta");
+jb += T(kb + ".3 Unidades dimensionadas e cotadas (planta e corte na prancha de tratamento)");
+jb += hb.tab("Unidades do tratamento", ["Unidade", "Tipo", "Forma", "Dimensões (cotas)", "Produto de catálogo", "Situação"],
+x(ib.unidades).map(function (ob) {
+var pb = y(ob.produto), qb = ob.dims || (ob.id === "tanque" ? y(y(ib.tanque).geometria) : null);
+return R([P("<b>" + F(ob.id, "tr") + "</b> " + F(ob.nome, "tr")), P(F(ob.tipo, "tr")), P(F(ob.forma || "—", "tr")), P(qb ? Qa(qb) : (ob.param && v(ob.param.Diametro_produto) ? "Ø " + B(ob.param.Diametro_produto, 2, "m") + " · H " + B(ob.param.Altura_produto, 2, "m") + " (produto)" : "<b>não verificado</b> (sem dimensões calculadas)")),
+P(pb.codigo ? F(pb.fabricante, "tr") + " " + F(pb.codigo, "tr") + " — " + B(pb.vazao_L_dia, 0, "L/dia") : "—"), P(W(ob.status || (qb ? "ok" : "pendente")))], X(ob.status || (qb ? "ok" : "pendente")));
+}), { classe: "resumo", vazio: "Nenhuma unidade dimensionada (<b>não verificado</b>)." });
+jb += hb.tab("Afastamentos mínimos", ["Unidade", S("Distância mínima (m)"), "Alvos", "Edição", S("Medido (m)"), "Situação"],
+x(ib.afastamentos).map(function (ob) { return R([P(F(ob.unidade, "tr")), Q(z(ob.distancia_m, 2)), P(F(ob.alvos, "tr")), P(F(ob.edicao || "—", "tr")), Q(v(ob.medido_m) ? z(ob.medido_m, 2) : "não verificado"), P(W(ob.status || "pendente"))], X(ob.status || "pendente")); }),
+{ classe: "compacta" });
+var nb = x(ib.avisos).filter(function (ob) { return ob.gravidade !== "info"; });
+if (nb.length) jb += U("<b>Avisos do tratamento:</b><ul>" + nb.map(function (ob) { return "<li>" + F(ob.texto, "tr") + "</li>"; }).join("") + "</ul>", "alerta");
+hb.naoAbrangido("tratamento: ensaio de infiltração, lençol freático e licenciamento ambiental são dados do RT; sem eles a disposição fica 'não verificado'");
+return jb;
+}
+function Sa(gb, hb) {
+var ib = gb.ind, jb = sa(gb);
+if (!ib) return jb + V(hb, "o cálculo foi executado sem a entrada de fluido industrial.", "fluidos industriais");
+var kb = N("industrial"), lb = y(ib.fluido);
+jb += "<p>Fluido: <b>" + F(lb.tipo || "—", "ind") + "</b>" + (lb.estado && lb.estado !== "gas" ? " (" + F(lb.estado, "ind") + ")" : "") + ", " + B(lb.temperatura_C, 1, "°C") + ", " + B(lb.pressao_kPa, 0, "kPa") + " manométrica; serviço " + F(ib.servico || "—", "ind") + "; material " + F(ib.material || "—", "ind") + "; método " + F(ib.metodo || "—", "ind") + ". Situação: " + W(ib.status) + ".</p>";
+jb += T(kb + ".1 Fluido na origem");
+jb += Pa(lb.passos, "ind fluido");
+jb += T(kb + ".2 Rede trecho a trecho");
+jb += hb.tab("Rede industrial — dimensionamento por trecho", ["Trecho", "Série", S("DN modelo"), S("DN calc."), S("De × e (mm)"), S("Di (mm)"), S("L (m)"), S("v (m/s)"), S("Perda (kPa)"), S("P jus. (kPa)"), "Classe de pressão", "Situação"],
+x(ib.trechos).map(function (rb) {
+var sb = y(rb.classe);
+return R([P("<b>" + F(rb.id, "ind") + "</b>" + (rb.travado ? " (travado)" : "")), P(F(rb.serie || "—", "ind")), Q(F(rb.dnModelo == null ? "—" : rb.dnModelo, "ind")), Q("<b>" + F(rb.dn == null ? "—" : rb.dn, "ind") + "</b>"), Q(z(rb.de_mm, 2) + " × " + z(rb.e_mm, 2)), Q(z(rb.di_mm, 1)), Q(z(rb.comprimento_m, 2)), Q(z(rb.velocidade_ms, 2)), Q(z(rb.perda_kPa, 2)), Q(z(rb.pressaoJusante_kPa, 1)),
+P(sb.ok === true ? "atende (" + B(sb.Pmax_kPa, 0, "kPa") + ")" : (sb.ok === false ? "<b>NÃO ATENDE</b>" : "<b>não verificado</b>")), P(W(rb.status) + (rb.status === "pendente" && w(rb.pendencias).length ? "<br>" + ca(rb.pendencias) : ""))], X(rb.status));
+}), { classe: "resumo", vazio: "Nenhum trecho calculado (<b>não verificado</b>)." });
+jb += hb.tab("Rede industrial — passos do cálculo", ["Trecho", "Passos"], x(ib.trechos).map(function (rb) { return R([P("<b>" + F(rb.id, "ind") + "</b>"), P(aa(rb.passos, "ind trecho " + rb.id))], X(rb.status)); }), { classe: "compacta" });
+jb += hb.tab("Consumidores", ["Consumidor", "Nó", S("Vazão (kg/h)"), S("Pressão (kPa)"), S("Perda total (kPa)"), "Caminho"],
+x(ib.consumidores).map(function (rb) { return R([P(F(rb.id, "ind")), P(F(rb.no, "ind")), Q(z(rb.vazao_kg_h, 1)), Q(z(rb.pressao_kPa, 1)), Q(z(rb.perdaTotal_kPa, 2)), P(w(rb.caminho).map(function (sb) { return F(sb, "ind"); }).join(" → "))]); }), { classe: "compacta" });
+var mb = x(ib.golpe);
+if (mb.length) jb += hb.tab("Golpe de aríete (líquidos com válvula)", ["Consumidor", S("a (m/s)"), S("L (m)"), S("Tcrit (s)"), S("Fechamento (s)"), S("Sobrepressão (kPa)"), "Situação"], mb.map(function (rb) { return R([P(F(rb.consumidor, "ind")), Q(z(rb.a_ms, 0)), Q(z(rb.L_m, 1)), Q(z(rb.Tcrit_s, 2)), Q(z(rb.tc_s, 2)), Q(z(rb.sobrepressao_kPa, 0)), P(W(rb.status))], X(rb.status)); }), { classe: "compacta" });
+var nb = x(ib.dilatacao);
+if (nb.length) jb += hb.tab("Dilatação térmica e liras", ["Trecho", S("ΔT (K)"), S("ΔL (mm)"), "Lira", "Situação"], nb.map(function (rb) { return R([P(F(rb.trecho, "ind")), Q(z(rb.dT_K, 0)), Q(z(rb.dL_mm, 1)), P(rb.lira ? "perna " + B(rb.lira.perna_m, 2, "m") : "—"), P(W(rb.status))], X(rb.status)); }), { classe: "compacta" });
+var ob = ib.arComprimido;
+if (ob) { jb += T(kb + ".3 Ar comprimido"); jb += "<p>Demanda " + B(ob.demanda_l_s, 2, "L/s") + "; reservatório mínimo " + (ob.reservatorio && v(ob.reservatorio.volume_L) ? "<b>" + B(ob.reservatorio.volume_L, 0, "L") + "</b>" : "<b>não verificado</b>") + ".</p>" + Pa(w(ob.passos).concat(y(ob.reservatorio).passos || []), "ind ar"); }
+var pb = ib.gas;
+if (pb && pb.norma) {
+jb += T(kb + ".4 Gás combustível — " + F("NBR " + pb.norma, "ind"));
+jb += "<p>Norma adotada: <b>NBR " + F(pb.norma, "ind") + "</b> — " + F(pb.normaMotivo || "—", "ind") + ". Edição: " + F(pb.normaEdicao || "—", "ind") + ".</p>";
+jb += hb.tab("Ensaio de estanqueidade (antes de pôr em uso)", ["Etapa", S("Pressão (kPa)"), S("Tempo (min)"), S("Estabilização (min)"), "Base"], x(pb.estanqueidade).map(function (rb) { return R([P(F(rb.etapa, "ind")), Q(z(rb.pressao_kPa, 1)), Q(z(rb.tempo_min, 0)), Q(z(rb.estabilizacao_min, 0)), P(F(rb.base || "—", "ind"))]); }), { classe: "compacta", vazio: "Ensaio <b>não verificado</b> (tabela indisponível)." });
+if (x(pb.procedimento).length) jb += hb.tab("Procedimento do ensaio de estanqueidade (item da norma)", ["Passo", "Procedimento", "Item"], x(pb.procedimento).map(function (rb) { return R([P(F(rb.ordem, "ind")), P(F(rb.texto, "ind")), P(F(rb.item, "ind"))]); }), { classe: "compacta" });
+if (x(pb.laudo).length) jb += hb.tab("Laudo do ensaio — checklist (a preencher na obra)", ["N.", "Campo do laudo", "Item", "Preenchido"], x(pb.laudo).map(function (rb) { return R([P(F(rb.ordem, "ind")), P(F(rb.campo, "ind")), P(F(rb.item, "ind")), P("[ ]")]); }), { classe: "compacta" });
+if (pb.purga) jb += "<p>Purga: volume hidráulico da rede " + B(pb.purga.volume_total_L, 1, "L") + " (maior trecho " + B(pb.purga.maior_trecho_L, 1, "L") + "; limite " + B(pb.purga.limite_L, 0, "L") + ") — " + (pb.purga.inerte ? "<b>purga com gás inerte</b>" : "purga direta com o gás combustível") + " (item " + F(pb.purga.item, "ind") + ").</p>";
+x(pb.ambientes13103).forEach(function (rb) { jb += hb.tab("NBR 13103:2024 — ambiente " + F(rb.id, "ind") + " (" + F(rb.uso || "—", "ind") + ")", ["Item", "Requisito", "Exigido", "Informado", "Situação"], x(rb.itens).map(function (sb) { return R([P(F(sb.item, "ind")), P(F(sb.requisito, "ind")), P(F(sb.exigido == null ? "—" : sb.exigido, "ind")), P(F(sb.informado == null ? "—" : sb.informado, "ind")), P(sb.situacao === "substituida" ? '<span class="neutro">SUBSTITUÍDA PELO RECUO</span>' : W(sb.situacao === "ok" ? "ok" : (sb.situacao === "erro" ? "reprovado" : "pendente")))], X(sb.situacao === "erro" ? "reprovado" : (sb.situacao === "pendencia" ? "pendente" : "ok"))); }), { classe: "compacta" }); });
+if (w(pb.ressalvas).length) jb += U("<b>Ressalvas de fonte:</b><ul>" + w(pb.ressalvas).map(function (rb) { return "<li>" + F(rb, "ind") + "</li>"; }).join("") + "</ul>", "alerta");
+}
+var qb = x(ib.avisos).filter(function (rb) { return rb.gravidade !== "info"; });
+if (qb.length) jb += U("<b>Avisos da rede industrial:</b><ul>" + qb.map(function (rb) { return "<li>" + F(rb.texto, "ind") + "</li>"; }).join("") + "</ul>", "alerta");
+return jb;
+}
+function Ta(gb, hb) {
+var ib = gb.gas, jb = sa(gb);
+if (!ib) return jb + V(hb, "o projeto não tem rede de gás.", "gás combustível");
+var kb = N("gas"), lb = y(ib.projetoGas), mb = y(lb.abrigo), nb = y(lb.rede), ob = y(lb.memorial), pb = y(ib.fluido);
+jb += "<p>Gás <b>GLP</b> em botijões P13, " + B(pb.pressao_kPa, 2, "kPa") + " manométrica na saída do regulador; tubo de <b>cobre classe " + F(ib.serie || "A", "gas") + "</b> embutido (parede e piso), dimensionado pela <b>ABNT NBR 15526</b> (Anexo B, GLP, perda ≤ 10 % da pressão). Situação: " + W(ib.status) + ".</p>";
+jb += T(kb + ".1 Premissas e decisões");
+jb += hb.tab("Premissas do gás", ["Item", "Valor adotado", "Origem", "Conferir"], x(lb.premissas).map(function (ub) { return R([P("<b>" + F(ub.item, "gas") + "</b>"), P(F(ub.valor, "gas")), P(F(ub.origem, "gas")), P(F(ub.conferir || "—", "gas"))]); }), { classe: "compacta", vazio: "Sem premissas registradas (<b>não verificado</b>)." });
+jb += T(kb + ".2 Consumidor, vazão e local do abrigo");
+jb += hb.tab("Consumidor e vazão", ["Aparelho", "Potência (kcal/h)", "Potência (kW)", "Vazão (m³/h a 20 °C, 1 atm)", "PCI do GLP (kcal/m³)"],
+x(lb.consumidores).map(function (ub) { return R([P(F(ub.id + " — " + String(ub.aparelho || "").replace(/_/g, " "), "gas")), Q(z(ub.kcal_h, 0)), Q(z(ub.kW, 1)), Q(z(ob.vazao_m3_h, 3)), Q(z(ob.pci, 0))]); }), { classe: "compacta", vazio: "Sem consumidor (<b>não verificado</b>)." });
+jb += "<p>O abrigo de 2 botijões P13 (um em uso, um reserva) fica <b>" + F(mb.parede || "—", "gas") + "</b>, no ponto (" + z(mb.x, 2) + " ; " + z(-Ua(mb.z), 2) + ") m do projeto, <b>fora da projeção da edificação</b>, ao ar livre, com área livre à frente para a troca e sem a fachada da rua à vista. Afastamento ao mais próximo (" + F(mb.afastDe || "—", "gas") + "): " + B(mb.afastamento_m, 2, "m") + ". Percurso da rede: " + B(nb.comprimento_m, 2, "m") + " até o cooktop; " + z(nb.cotovelos, 0) + " mudanças de direção (cotovelos 90°).</p>";
+jb += T(kb + ".3 Dimensionamento trecho a trecho (NBR 15526)");
+jb += hb.tab("Rede de gás — dimensionamento por trecho", ["Trecho", S("DN"), S("Di (mm)"), S("L (m)"), "Fórmula", S("v (m/s)"), S("Perda (kPa)"), S("P jus. (kPa)"), "Situação"],
+x(ib.trechos).map(function (ub) { var vb = y(ub.gas); return R([P("<b>" + F(ub.id, "gas") + "</b>"), Q(F(ub.dn == null ? "—" : ub.dn, "gas")), Q(z(ub.di_mm, 1)), Q(z(ub.comprimento_m, 2)), P(F(vb.formula || "—", "gas")), Q(z(ub.velocidade_ms, 2)), Q(z(ub.perda_kPa, 4)), Q(z(ub.pressaoJusante_kPa, 3)), P(W(ub.status) + (ub.status === "pendente" && w(ub.pendencias).length ? "<br>" + ca(ub.pendencias) : ""))], X(ub.status)); }), { classe: "resumo", vazio: "Nenhum trecho calculado (<b>não verificado</b>)." });
+jb += hb.tab("Rede de gás — passos do cálculo", ["Trecho", "Passos"], x(ib.trechos).map(function (ub) { return R([P("<b>" + F(ub.id, "gas") + "</b>"), P(aa(ub.passos, "gas trecho " + ub.id))], X(ub.status)); }), { classe: "compacta" });
+jb += T(kb + ".4 Verificações do local e do traçado");
+jb += hb.tab("Local do abrigo e traçado embutido", ["Verificação", "Situação", "Como foi conferido"], x(lb.verificacoes).map(function (ub) { return R([P(F(ub.nome, "gas")), P(W(ub.status)), P(F(ub.texto, "gas"))], X(ub.status)); }), { classe: "compacta", vazio: "Sem verificações de traçado (<b>não verificado</b>)." });
+var qb = y(ob.estanqueidade);
+jb += T(kb + ".5 Teste de estanqueidade (antes de pôr em uso)");
+jb += "<p>" + (qb.etapa1 ? "<b>1ª etapa:</b> " + F(qb.etapa1.regra, "gas") + " → pressão de ensaio mínima de <b>" + B(qb.etapa1.pressao_kPa, 1, "kPa") + "</b>. " : "<b>1ª etapa:</b> <b>não verificado</b> (tabela de estanqueidade indisponível). ") +
+(qb.etapa2 ? "<b>2ª etapa:</b> " + F(qb.etapa2.regra, "gas") + ". " : "") + "Fonte: " + F(qb.fonte || "NBR 15526 8.1", "gas") + ". O ensaio é executado e registrado na obra — este memorial não o substitui.</p>";
+var rb = x(lb.itensOrcamento);
+if (rb.length) { jb += T(kb + ".6 Itens para o orçamento (SINAPI)"); jb += Z(hb, "Itens do gás para o orçamento (SINAPI)", rb, "gas"); }
+var sb = x(lb.pendencias);
+if (sb.length) jb += U("<b>Pendências de fonte e de conferência do gás:</b><ul>" + sb.map(function (ub) { return "<li>" + F(ub.texto, "gas") + "</li>"; }).join("") + "</ul>", "alerta");
+var tb = x(ib.avisos).filter(function (ub) { return ub.gravidade !== "info"; });
+if (tb.length) jb += U("<b>Avisos do cálculo do gás:</b><ul>" + tb.map(function (ub) { return "<li>" + F(ub.texto, "gas") + "</li>"; }).join("") + "</ul>", "alerta");
+return jb;
+}
+function Ua(gb) { return typeof gb === "number" && isFinite(gb) ? gb : 0; }
+function Va(gb, hb, ib) {
+if (!gb.clima) return V(hb, "o projeto não tem climatização dimensionada (sem resultado do painel Climatização).", "climatização");
+var jb = a.ClimMemorial || (typeof require === "function" ? (function () { try { return require("./climmemorial.js"); } catch (lb) { return null; } })() : null);
+if (!jb || !jb.corpo) return U("<b>Climatização não apresentada:</b> o módulo do memorial da climatização (js/climmemorial.js) não carregou. O resultado existe e <b>não foi verificado</b> neste documento.", "erro");
+var kb = jb.corpo(gb.clima, gb.op, { prefixo: ib, tabela: hb.nTab });
+if (!kb.ok) return U("<b>Climatização não apresentada:</b> " + C(kb.motivo || "resultado inválido") + ".", "erro");
+hb.nTab = kb.tabelas;
+kb.conferencias.forEach(function (lb) { hb.conferir(lb.id, lb.ok, lb.texto); });
+kb.avisos.forEach(function (lb) { hb.aviso(lb); });
+return "<p>Climatização dimensionada sobre os ambientes do modelo (carga térmica, solução, equipamento, rede frigorígena e dreno). Situação: " + W(kb.situacao === "ok" ? "ok" : (kb.situacao === "reprovado" ? "reprovado" : "pendente")) + ".</p>" + kb.html;
+}
+function Wa(gb) {
+var hb = l(gb); if (!hb) return null;
+var ib = /^(.*?)(?:\s*\|\s*Motivo:\s*(.*?))?(?:\s*\|\s*(?:Fonte|Norma)[^:]*:\s*(.*))?$/.exec(hb);
+return { decisao: (ib && ib[1]) || hb, motivo: (ib && ib[2]) || "", fonte: (ib && ib[3]) || "" };
+}
+function Xa(gb, hb) {
+var ib = x(gb.r.decisoesAutomaticas), jb = sa(gb);
+if (!ib.length) return jb + "<p>Nenhuma decisão registrada nesta emissão: os aparelhos, as caixas e a ventilação estão como foram desenhados no modelo.</p>";
+var kb = [], lb = [];
+ib.forEach(function (nb) {
+x(nb.decisoes).forEach(function (ob) {
+var pb = Wa(ob.texto); if (!pb) return;
+kb.push([nb.elemento, pb.decisao, pb.motivo || ob.motivo || "", pb.fonte || ob.fonte || ""]);
+});
+x(nb.pendencias).forEach(function (ob) {
+var pb = l(ob.motivo || ob.chave); if (!pb) return;
+lb.push(R([P(F(nb.elemento, "decisões")), P(F(fa(pb), "decisões"))], "linha-alerta"));
+});
+});
+jb += "<p>Decisões de projeto que valem para a execução, com o motivo ou a norma quando há. O que ficou sem fonte está na tabela seguinte e <b>não foi adotado como valor</b>.</p>";
+var mb = [0, 1, 2, 3].filter(function (nb) { return nb < 2 || kb.some(function (ob) { return ob[nb]; }); });
+kb = kb.map(function (nb) { return R(mb.map(function (ob) { return P(F(nb[ob] || "—", "decisões")); })); });
+jb += hb.tab("Decisões de projeto", mb.map(function (nb) { return ["Elemento", "Decisão", "Motivo", "Norma / fonte"][nb]; }), kb, { classe: "compacta", vazio: "Nenhuma decisão de projeto registrada." });
+if (lb.length) jb += hb.tab("Itens em aberto das decisões de projeto", ["Elemento", "Em aberto"], lb, { classe: "compacta" });
+return jb;
+}
+function Ya(gb, hb) {
+var ib = gb.r, jb = ua(gb), kb = sa(gb), lb = ma(gb);
+var mb = [], nb = { af: gb.af.status, es: gb.es.status, recalque: gb.rc && gb.rc.status, aq: gb.aq && gb.aq.status, ap: oa(gb.ap && gb.ap.status, gb.ch && gb.ch.status), incendio: gb.inc && gb.inc.status, tratamento: gb.tr && gb.tr.status, industrial: gb.ind && gb.ind.status };
+pa(gb).forEach(function (qb) {
+var rb = qb === "clima" ? (lb.ok ? "ok" : (lb.rep ? "reprovado" : "pendente")) : nb[qb];
+mb.push(R([P('<a href="#sec-' + qb + '">' + C(na[qb].charAt(0).toUpperCase() + na[qb].slice(1)) + "</a>"), P(W(rb || "pendente"))], X(rb || "pendente")));
+});
+kb += "<p>Situação do cálculo nesta emissão: " + jb.txt + "</p>";
+kb += hb.tab("Situação por sistema", ["Sistema", "Situação"], mb, { classe: "ficha" });
+var ob = gb.verifs.filter(function (qb) { return qb.status === "reprovado"; }).length + (lb ? lb.rep : 0);
+var pb = w(ib.pendencias).length + gb.verifs.filter(function (qb) { return qb.status === "pendente"; }).length + (lb ? lb.pen : 0);
+if (jb.tipo === "emitido") kb += "<p>O projeto está <b>" + (a.HidStatusEmissao ? a.HidStatusEmissao.toLowerCase() : "emitido para execução") + "</b>: sem reprovação nos sistemas calculados. " + K(jb.n, "item depende", "itens dependem") + " de confirmação do responsável técnico, cada um com a premissa adotada (<a href=\"#sec-confirmacoes\">seção " + N("confirmacoes") + "</a>). Confirmado ou corrigido o item, a revisão seguinte registra a confirmação.</p>";
+else if (jb.ok) kb += "<p>As verificações desta emissão atendem aos critérios indicados na seção " + N("normas") + ". Os itens não abrangidos estão listados na seção " + N("pendencias") + " e não fazem parte desta conclusão.</p>";
+else kb += "<p>O projeto <b>não pode ser declarado conforme</b> nesta emissão: " + ([ob ? K(ob, "verificação não atende", "verificações não atendem") : "", pb ? K(pb, "item não verificado", "itens não verificados") : ""].filter(Boolean).join(" e ") || "a situação do cálculo está incompleta") +
+' (<a href="#sec-pendencias">seção ' + N("pendencias") + "</a>). Corrigidos esses itens, o cálculo deve ser refeito e o memorial reemitido em nova revisão.</p>";
+return kb;
+}
+function Za(gb, hb) { return '<span data-v="' + C(gb.id) + '">' + (hb + 1) + "</span>"; }
+function _a(gb, hb) {
+var ib = sa(gb), jb = gb.verifs;
+if (!jb.length) return ib + V(hb, "o resultado não trouxe verificações.", "verificações");
+var kb = { agua_fria: "água fria", esgoto: "esgoto", recalque: "recalque", programa: "programa", agua_quente: "água quente", pluvial: "pluvial", incendio: "incêndio", tratamento: "tratamento", ete: "ETE", eta: "ETA", industrial: "fluido industrial" };
+var lb = jb.filter(function (nb) { return nb.status === "reprovado"; }).length, mb = jb.filter(function (nb) { return nb.status === "pendente"; }).length;
+ib += "<p>" + K(jb.length, "verificação", "verificações") + ": " + (jb.length - lb - mb) + (jb.length - lb - mb === 1 ? " atende, " : " atendem, ") + lb + (lb === 1 ? " não atende e " : " não atendem e ") + K(mb, "pendente", "pendentes") + " (<b>não verificado</b>). η = valor ÷ limite, no sentido em que η ≤ 1 atende.</p>";
+ib += hb.tab("Verificações com passos", ["Nº", "Sistema", "Alvo", "Verificação", S("Valor"), S("Limite"), S("η"), "Situação", "Passos", "Fonte"],
+jb.map(function (nb, ob) {
+var pb = nb.status === "pendente";
+return R([P(Za(nb, ob)), P(kb[nb.sistema] || F(nb.sistema, "verificações")), P(F(nb.alvo, "verificações")), P(F(nb.nome, "verificações")),
+Q(pb || !v(nb.valor) ? "não verificado" : A(nb.valor, 3) + p + F(nb.unidade || "", "verificações")), Q(v(nb.limite) ? A(nb.limite, 3) : "—"), Q(z(nb.eta, 2)),
+P(nb.aConfirmar ? '<span class="pend">A CONFIRMAR</span>' : W(nb.status)), P(aa(nb.passos, "verificação " + nb.id)), P($(nb.fonte))], X(nb.status));
+}), { classe: "resumo" });
+return ib;
+}
+function $a(gb, hb) {
+var ib = gb.r, jb = sa(gb);
+var kb = /licenciad|exemplarLicenciado|conv[êe]nio Confea|comprar\/consultar a norma/i;
+var lb = x(ib.avisos).filter(function (rb) { return !kb.test(String(rb.texto || "") + " " + String(rb.corrigir && rb.corrigir.texto || "")); }), mb = x(ib.pendencias);
+var nb = { erro: 0, aviso: 1, info: 2 };
+lb = lb.slice().sort(function (rb, sb) { return (nb[rb.gravidade] == null ? 3 : nb[rb.gravidade]) - (nb[sb.gravidade] == null ? 3 : nb[sb.gravidade]); });
+jb += T(N("pendencias") + ".1 Avisos");
+jb += lb.length ? hb.tab("Avisos do cálculo", ["Gravidade", "Sistema", "Aviso", "Elementos", "Como corrigir"],
+lb.map(function (rb) {
+return R([P(rb.gravidade === "erro" ? '<span class="falha">ERRO</span>' : (rb.gravidade === "aviso" ? '<span class="pend">AVISO</span>' : "INFO")), P(F(rb.sistema, "avisos")), P(F(rb.texto, "avisos")),
+P(w(rb.elementos).map(function (sb) { return F(sb, "avisos"); }).join(", ") || "—"), P(rb.corrigir && rb.corrigir.texto ? F(rb.corrigir.texto, "avisos") : "—")], rb.gravidade === "erro" ? "linha-falha" : (rb.gravidade === "aviso" ? "linha-alerta" : ""));
+}), { classe: "compacta" }) : "<p>O cálculo não emitiu avisos.</p>";
+jb += T(N("pendencias") + ".2 Pendências: não verificado");
+if (mb.length) {
+jb += U("<b>Valores de norma que faltaram.</b> A verificação que depende de cada um deles <b>não foi feita</b> e não pode ser considerada atendida.", "alerta");
+jb += hb.tab("Pendências por chave de tabela", ["Chave que falta", "Motivo", "Não verificado em"],
+mb.map(function (rb) { return R([P("<code>não verificado: falta " + F(rb.chave, "pendências") + "</code>"), P(F(rb.motivo, "pendências")), P(w(rb.usadoEm).map(function (sb) { return F(sb, "pendências"); }).join("<br>") || "—")], "linha-alerta"); }), { classe: "compacta" });
+} else jb += "<p>Nenhuma chave de tabela de norma ficou pendente.</p>";
+var ob = gb.verifs.filter(function (rb) { return rb.status === "pendente"; });
+if (ob.length) jb += hb.tab("Verificações pendentes", ["Nº", "Alvo", "Verificação", "Fonte"], ob.map(function (rb) { return R([P(Za(rb, gb.verifs.indexOf(rb))), P(F(rb.alvo, "pendências")), P(F(rb.nome, "pendências") + " — <b>não verificado</b>"), P($(rb.fonte))], "linha-alerta"); }), { classe: "compacta" });
+var pb = x(ib.pecasSemCalculo);
+if (pb.length) {
+jb += U("<b>Peças que não entram no cálculo (só desenho).</b> A família do escritório não foi reconhecida nem mapeada para um tipo do motor: o cálculo <b>não a considerou</b> (ponto de utilização, perda ou desconector). O restante das verificações segue valendo.", "alerta");
+jb += hb.tab("Peças sem cálculo", ["Peça", "Família", "Motivo", "Como resolver"], pb.map(function (rb) {
+hb.naoAbrangido("peça sem cálculo (só desenho): " + rb.nome + " (" + rb.id + ")");
+return R([P(F(rb.id, "pendências")), P(F(rb.nome, "pendências")), P(F(rb.motivo, "pendências")), P(rb.equivalente ? "mapear ou trocar por " + F(rb.equivalente.nome, "pendências") : "mapear para um tipo do motor")], "linha-alerta");
+}), { classe: "compacta" });
+}
+var qb = x(gb.af.trechos).concat(x(gb.es.trechos)).concat(gb.aq ? x(gb.aq.trechos) : []).concat(gb.ap ? x(gb.ap.trechos) : []).filter(function (rb) { return rb.status === "pendente"; });
+if (qb.length) jb += hb.tab("Trechos com cálculo pendente", ["Trecho", "O que falta"], qb.map(function (rb) { return R([P("<b>" + F(rb.aresta || rb.id, "pendências") + "</b>"), P(ca(rb.pendencias) || "não verificado")], "linha-alerta"); }), { classe: "compacta" });
+jb += T(N("pendencias") + ".3 Itens não abrangidos nesta emissão");
+jb += "@@NAO_ABRANGIDOS@@";
+jb += "@@CONFERENCIAS@@";
+if (w(ib.ops).length) jb += "<p>O cálculo propõe alterar o DN de " + K(w(ib.ops).length, "trecho", "trechos") + " no modelo (operação desfazível): " + w(ib.ops).map(function (rb) { return F(rb.id, "ops") + " → DN " + z(rb.dn, 0); }).join("; ") + ".</p>";
+return jb;
+}
+function ab(gb, hb) {
+var ib = ya(x(gb.r.normas)), jb = L(ib.map(function (nb) { return [nb.norma, nb.edicao ? "ed. " + nb.edicao : "", nb.doc].filter(Boolean).join(" — "); }));
+var kb = sa(gb) + "<p>Documentos de origem dos valores de norma (vindos do resultado do cálculo):</p>";
+kb += jb.length ? '<ul class="refs">' + jb.map(function (nb) { return "<li>" + F(nb, "referências") + "</li>"; }).join("") + "</ul>" : "<p>Nenhum documento de origem informado pelo resultado (<b>não verificado</b>: fonte das tabelas).</p>";
+var lb = String(gb.af.formulaPerda || ""), mb = { darcy: /darcy/.test(lb), fwh: /fwh/.test(lb), hw: /hw/.test(lb) };
+kb += "<p>Métodos físicos utilizados (sem valor de norma embutido):</p><ul class=\"refs\">" +
+(mb.darcy ? "<li>Equação de Darcy-Weisbach com fator de atrito de Colebrook-White (perda distribuída).</li>" : "") +
+(mb.fwh ? "<li>Equação de Fair-Whipple-Hsiao (tubo liso), com os coeficientes da fonte da tabela (perda distribuída).</li>" : "") +
+(mb.hw ? "<li>Equação de Hazen-Williams (perda distribuída).</li>" : "") +
+(!mb.darcy && !mb.fwh && !mb.hw ? "<li>Perda distribuída: <b>não verificado</b> (fórmula não informada pelo resultado).</li>" : "") +
+"<li>Propriedades da água por temperatura" + (y(gb.af.fluido).fonte ? ": " + F(gb.af.fluido.fonte, "referências") + "." : ".") + "</li></ul>";
+return kb;
+}
+function bb(gb, hb) {
+if (hb && hb.cargo) return String(hb.cargo);
+var ib = (hb && hb.nome) || gb.ob.contratante || gb.ob.proprietario || "";
+return ib && ib === (gb.ob.proprietario || gb.ob.cliente) ? "Proprietário" : "";
+}
+function cb(gb, hb) {
+var ib = gb.rp, jb = y(gb.op.contratanteAssinatura), kb = ua(gb);
+var lb = sa(gb) + "<p>O responsável técnico declara que o cálculo acima segue os métodos e as fontes indicadas. Situação do cálculo nesta emissão: " + kb.txt + (kb.tipo === "emitido" ? " Os itens a confirmar (seção " + N("confirmacoes") + ") seguem com a premissa registrada e serão conferidos antes da execução; os itens não abrangidos (seção " + N("pendencias") + ") não estão cobertos por esta declaração." : " Os itens não verificados e não abrangidos (seção " + N("pendencias") + ") não estão cobertos por esta declaração.") + "</p>";
+lb += '<div class="assin-grade">' +
+'<div class="assin"><div class="assin-linha"></div><div><b>' + G(ib.nome, "NOME DO RESPONSÁVEL TÉCNICO") + "</b></div><div>" + G(ib.titulo, "TÍTULO") + " — " + C(n(ib)) + "</div><div>" + G(ib.empresa, "EMPRESA") + (ib.cnpj ? " — CNPJ " + C(ib.cnpj) : "") + '</div><div class="assin-tit">Responsável técnico</div></div>' +
+'<div class="assin"><div class="assin-linha"></div><div><b>' + G(jb.nome || gb.ob.contratante || gb.ob.proprietario, "NOME DO CONTRATANTE") + "</b></div>" + (bb(gb, jb) ? "<div>" + C(bb(gb, jb)) + "</div>" : "") + (jb.empresa ? "<div>" + C(jb.empresa) + "</div>" : "") + '<div class="assin-tit">Contratante</div></div></div>';
+lb += '<p class="local">' + (gb.op.local ? C(gb.op.local) + ", " : "") + C(gb.data) + ".</p>";
+return lb;
+}
+function db(gb) {
+var hb = gb.rp, ib = u.azul;
+var jb = gb.obraNome + " — Instalações hidrossanitárias" + (gb.clima ? " e climatização" : "") + (gb.fixture ? " — TABELAS DE TESTE" : ""), kb = "Memorial de cálculo " + (gb.num ? gb.num + " " : "") + gb.rev;
+var lb = [hb.empresa || "RA Engenharia", hb.nome ? "Resp. técnico: " + (hb.abrev ? hb.abrev + " " : "") + hb.nome + (hb.crea ? " — " + n(hb) : "") : ""].filter(Boolean).join(" · ");
+var mb = "font: 7.3pt 'Segoe UI', Helvetica, Arial, sans-serif; color: #5b6774;";
+return "@page { size: A4; margin: 20mm 12mm 17mm 16mm;" +
+" @top-left { content: " + I(jb) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + u.areia + "; }" +
+" @top-right { content: " + I(kb) + "; " + mb + " vertical-align: bottom; padding-bottom: 3mm; border-bottom: 0.6pt solid " + u.areia + "; }" +
+" @bottom-left { content: " + I(lb) + "; " + mb + " vertical-align: top; padding-top: 3mm; }" +
+" @bottom-right { content: \"Página \" counter(page) \" de \" counter(pages); " + mb + " vertical-align: top; padding-top: 3mm; } }" +
+"@page :first { @top-left { content: none; border: none; } @top-right { content: none; border: none; } @bottom-left { content: none; } @bottom-right { content: none; } }" +
+"html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }" +
+"body { font: 9.2pt/1.42 'Segoe UI', Helvetica, Arial, sans-serif; color: #1d2733; background: #ffffff; margin: 0; }" +
+"@media screen { body { max-width: 190mm; margin: 10mm auto; padding: 0 8mm; } .sec, .sumario { border-top: 1px dashed #c9d2dc; margin-top: 10mm; padding-top: 6mm; } }" +
+"h1 { font-size: 20pt; font-weight: 600; margin: 2mm 0; color: " + ib + "; }" +
+"h2 { font-size: 13.5pt; font-weight: 600; margin: 0 0 4mm; padding-bottom: 1.6mm; border-bottom: 1.4pt solid " + ib + "; color: #1d2733; break-after: avoid; }" +
+"h2 .num { color: " + ib + "; margin-right: 3mm; } h2 .de { float: right; font-size: 7.2pt; font-weight: 400; color: #8a95a3; margin-top: 2.6mm; }" +
+"h3 { font-size: 10.6pt; font-weight: 600; margin: 5mm 0 2mm; color: " + ib + "; break-after: avoid; }" +
+"p { margin: 0 0 2.2mm; text-align: justify; } ul, ol { margin: 0 0 2.4mm; padding-left: 5mm; } li { margin-bottom: 0.8mm; } code { font-size: 8pt; }" +
+".sec { break-before: page; } .sec.curta { break-before: auto; margin-top: 6mm; }" +
+"table.t { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 7.9pt; line-height: 1.3; font-variant-numeric: tabular-nums; }" +
+"table.t caption { caption-side: top; text-align: left; font-size: 8.1pt; padding-bottom: 1.2mm; }" +
+"table.t th { background: #e6edf3; color: " + ib + "; font-weight: 600; text-align: left; border: 0.5pt solid #b8c4d0; padding: 1mm 1.3mm; vertical-align: bottom; }" +
+"table.t td { border: 0.5pt solid #ccd5de; padding: 0.85mm 1.3mm; vertical-align: top; overflow-wrap: break-word; }" +
+"table.t tbody tr:nth-child(even) td { background: #f6f8fa; } table.t tr.tot td { background: #eef3f8; border-top: 0.9pt solid #8a97a6; }" +
+"table.t tr.linha-falha td { background: #fbefed; } table.t tr.linha-alerta td { background: #fbf6ea; }" +
+"table.t th.n, table.t td.n { text-align: right; white-space: nowrap; }" +
+"table.compacta { font-size: 7.3pt; } table.compacta td { padding: 0.6mm 1.1mm; } table.resumo { font-size: 6.6pt; } table.resumo th, table.resumo td { padding: 0.6mm 0.8mm; }" +
+"table.ficha td:first-child { width: 42%; color: #3a4654; } table.normas { table-layout: fixed; }" +
+"table.catalogo td.ico { width: 19mm; padding: 0.6mm; text-align: center; vertical-align: middle; background: #fff !important; } img.peca-ico { width: 17mm; height: 17mm; object-fit: contain; display: block; margin: 0 auto; } img.peca-ico.mini { width: 7mm; height: 7mm; display: inline-block; vertical-align: middle; margin: 0 1mm 0 0; } span.peca-ico.vazio { display: inline-block; width: 17mm; font-size: 6pt; color: #9aa4af; } table.catalogo td { vertical-align: middle; } small.peca { color: #4a5664; }" +
+"table.curta { break-inside: avoid; } thead { display: table-header-group; } tr { break-inside: avoid; } caption { break-after: avoid; }" +
+".nota { font-size: 7.6pt; color: #4a5664; } p.nota { margin-top: -2mm; }" +
+".ok { color: " + u.verde + "; font-weight: 700; } .falha { color: " + u.falha + "; font-weight: 700; } .pend { color: #9a5b12; font-weight: 700; } .neutro { color: #555; font-weight: 700; } .ph { color: #b3261e; font-weight: 600; } .alerta-tx { color: #9a5b12; }" +
+".caixa { border: 0.6pt solid #b8c4d0; border-left: 2.4pt solid " + ib + "; background: #f3f6f9; padding: 2.2mm 3mm; margin: 2mm 0 4mm; break-inside: avoid; }" +
+".caixa.alerta { border-left-color: " + u.alerta + "; background: #fbf6ea; } .caixa.neutra { border-left-color: " + u.areia + "; background: #f7f4ee; } .caixa.erro { border-left-color: " + u.falha + "; background: #fbf1ef; } .caixa ul { margin: 1.5mm 0 0; }" +
+"a { color: " + ib + "; text-decoration: none; } ul.refs li { margin-bottom: 1.6mm; } ol.regras li { margin-bottom: 1.4mm; text-align: justify; }" +
+".capa { height: 258mm; display: flex; flex-direction: column; break-after: page; }" +
+".capa-logos { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm; } .logo-box { flex: 1; text-align: center; }" +
+".logo-box .logo { max-height: 24mm; max-width: 56mm; } .logo-txt { font-size: 13pt; font-weight: 600; color: " + ib + "; padding: 4mm 0; } .logo-ph { height: 20mm; display: flex; align-items: center; justify-content: center; border: 0.6pt dashed #c9b9a0; font-size: 10pt; }" +
+".logo-rot { font-size: 6.8pt; letter-spacing: 0.12em; text-transform: uppercase; color: #8a7a62; margin-top: 1.2mm; }" +
+".capa-faixa { display: flex; height: 1.3mm; margin: 5mm 0 7mm; } .capa-faixa span { display: block; height: 100%; } .capa-faixa .f1 { flex: 6; background: " + ib + "; } .capa-faixa .f2 { flex: 2; background: " + u.areia + "; } .capa-faixa .f3 { flex: 1; background: " + u.verde + "; }" +
+".capa-tit .sobre { font-size: 8.5pt; letter-spacing: 0.2em; color: " + u.marrom + "; font-weight: 600; } .capa-tit .sub { color: #4a5664; font-size: 9.6pt; }" +
+".capa-sit { margin-top: 3mm; border: 1.2pt solid " + u.falha + "; color: " + u.falha + "; font-weight: 700; font-size: 9pt; text-align: center; padding: 2mm; letter-spacing: 0.04em; }" +
+".capa-sit2 { margin-top: 3mm; font-size: 8.4pt; text-align: center; color: #4a5664; } .capa-vazio { flex: 1; }" +
+".capa-ficha, .capa-rev { width: 100%; border-collapse: collapse; font-size: 8.1pt; margin-top: 1.5mm; } .capa-ficha td { border-bottom: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; vertical-align: top; } .capa-ficha td:first-child { width: 26%; color: #5b6774; }" +
+".capa-rev caption { text-align: left; font-weight: 600; color: " + ib + "; font-size: 8.2pt; padding: 2mm 0 1mm; } .capa-rev th { background: #e6edf3; border: 0.5pt solid #b8c4d0; padding: 1mm 1.5mm; text-align: left; font-weight: 600; } .capa-rev td { border: 0.5pt solid #ccd5de; padding: 1.1mm 1.5mm; }" +
+".capa-ficha td.sit-falha { background: #fbefed; color: #a3352b; }" +
+".sumario { break-after: page; } ol.sum { list-style: none; padding: 0; margin: 3mm 0 6mm; font-size: 10.4pt; }" +
+"ol.sum li { padding: 1.6mm 0; border-bottom: 0.5pt solid #e1e7ed; } ol.sum .sn { display: inline-block; width: 9mm; color: " + ib + "; font-weight: 600; } ol.sum a { color: #1d2733; }" +
+".assin-grade { display: flex; justify-content: space-between; gap: 6mm; margin: 26mm 0 6mm; break-inside: avoid; } .assin { flex: 1; text-align: center; font-size: 8.2pt; }" +
+".assin-linha { border-top: 0.7pt solid #1d2733; margin-bottom: 2mm; } .assin div { margin-bottom: 0.6mm; } .assin-tit { margin-top: 1.5mm; font-size: 7pt; letter-spacing: 0.14em; text-transform: uppercase; color: " + u.marrom + "; }" +
+"p.local { margin-top: 10mm; text-align: center; }";
+}
+function eb(gb, hb) {
+hb = hb || {};
+r.indefinidos = [];
+if (!gb || typeof gb !== "object" || !gb.sistemas) return { ok: false, motivo: "Sem resultado de cálculo para gerar o memorial.", html: "", titulo: "", secoes: [], tabelas: 0, avisos: [], conferencias: [], naoAbrangidos: [] };
+var ib = f(), jb = ib ? ib.trocador(ib.mapaIds(gb, y(hb).nomesAmbientes)) : function (xb) { return xb; };
+if (ib) gb = ib.preparar(gb);
+var kb = da(gb, hb), lb = new O();
+var mb = { objeto: xa, normas: za, premissas: Ca, confirmacoes: Ba, programa: Da, af: Ea, es: Ia, recalque: Ja, aq: Ka, ap: La, incendio: Oa, tratamento: Ra, industrial: Sa, gas: Ta, clima: Va, materiais: Ha, verificacoes: _a, decisoes: Xa, pendencias: $a, conclusao: Ya, referencias: ab, termo: cb };
+var nb = M.map(function (xb, yb) {
+var zb = yb + 1, Ab;
+try { Ab = mb[xb.id](kb, lb, zb); }
+catch (Bb) { lb.aviso("Seção " + zb + " (" + xb.titulo + ") gerada com erro: " + (Bb && Bb.message)); Ab = U("<b>Esta seção não pôde ser gerada:</b> " + C(Bb && Bb.message) + ".", "erro"); }
+return '<section class="sec' + (qa(kb, xb.id) ? " curta" : "") + '" id="sec-' + xb.id + '"><h2><span class="num">' + zb + "</span>" + C(xb.titulo) + '<span class="de">seção ' + zb + " de " + M.length + " · " + C(kb.rev) + "</span></h2>" + Ab + "</section>";
+}).join("");
+var ob = x(kb.af.trechos), pb = x(kb.es.trechos);
+lb.conferir("trechos-af", ob.every(function (xb) { return nb.indexOf("<b>" + C(xb.aresta || xb.id) + "</b>") >= 0; }), "todos os " + ob.length + " trechos de água fria do resultado aparecem no memorial");
+var qb = kb.aq ? x(kb.aq.trechos) : [], rb = kb.ap ? x(kb.ap.trechos) : [];
+if (kb.aq) lb.conferir("trechos-aq", qb.every(function (xb) { return nb.indexOf("<b>" + C(xb.aresta || xb.id) + "</b>") >= 0; }), "todos os " + qb.length + " trechos de água quente do resultado aparecem no memorial");
+if (kb.ind) lb.conferir("trechos-industrial", x(kb.ind.trechos).every(function (xb) { return nb.indexOf("<b>" + C(xb.id) + "</b>") >= 0; }), "todos os " + x(kb.ind.trechos).length + " trechos da rede industrial do resultado aparecem no memorial");
+if (kb.gas) lb.conferir("trechos-gas", x(kb.gas.trechos).every(function (xb) { return nb.indexOf("<b>" + C(xb.id) + "</b>") >= 0; }), "todos os " + x(kb.gas.trechos).length + " trechos da rede de gás do resultado aparecem no memorial");
+if (kb.tr) lb.conferir("unidades-tratamento", x(kb.tr.unidades).every(function (xb) { return nb.indexOf("<b>" + C(xb.id) + "</b>") >= 0; }), "todas as " + x(kb.tr.unidades).length + " unidades do tratamento aparecem no memorial");
+if (kb.inc) lb.conferir("trechos-incendio", x(y(kb.inc.hidrantes).trechos).every(function (xb) { return nb.indexOf("<b>" + C(xb.id) + "</b>") >= 0; }), "todos os trechos da rede de incêndio do resultado aparecem no memorial");
+if (kb.ap) lb.conferir("trechos-ap", rb.every(function (xb) { return nb.indexOf("<b>" + C(xb.aresta || xb.id) + "</b>") >= 0; }), "todos os " + rb.length + " condutores de pluvial do resultado aparecem no memorial");
+lb.conferir("trechos-es", pb.every(function (xb) { return nb.indexOf(C(xb.aresta || xb.id)) >= 0 || nb.indexOf(C(g(xb.aresta || xb.id))) >= 0; }), "todos os " + pb.length + " trechos de esgoto do resultado aparecem no memorial");
+lb.conferir("verificacoes", kb.verifs.every(function (xb) { return nb.indexOf(C(xb.id)) >= 0; }), "todas as " + kb.verifs.length + " verificações do resultado aparecem no memorial");
+lb.conferir("pendencias", x(gb.pendencias).every(function (xb) { return nb.indexOf(C(xb.chave)) >= 0 || nb.indexOf(C(g(xb.chave))) >= 0; }), "toda pendência de norma do resultado aparece como 'não verificado'");
+lb.conferir("fixture", !kb.fixture || nb.indexOf("NÃO É NORMA") >= 0, "resultado calculado com tabelas de teste leva o selo de aviso na capa e nas seções");
+lb.conferir("textos", r.indefinidos.length === 0, "textos dos motores sem valor indefinido" + (r.indefinidos.length ? ": " + r.indefinidos.length + " ocorrência(s)" : ""));
+r.indefinidos.forEach(function (xb) { lb.aviso("Texto do motor com valor indefinido — " + xb); });
+var sb = '<ul class="conf">' + lb.conf.map(function (xb) { return "<li>" + (xb.ok ? '<span class="ok">verdadeira</span>' : '<span class="falha">FALSA</span>') + " — " + C(xb.texto) + "</li>"; }).join("") + "</ul>";
+var tb = lb.avisos.slice();
+sb += tb.length ? U("<b>Divergências encontradas:</b><ul>" + tb.map(function (xb) { return "<li>" + C(xb) + "</li>"; }).join("") + "</ul>", "erro") : U("Todas as conferências internas passaram.");
+nb = nb.replace("@@CONFERENCIAS@@", tb.length ? T(N("pendencias") + ".4 Conferências internas do memorial") + sb : "");
+nb = nb.replace("@@NAO_ABRANGIDOS@@", lb.naoAbr.length ? "<ul>" + lb.naoAbr.map(function (xb) { return "<li>" + C(xb) + "</li>"; }).join("") + "</ul>" : "<p>Nenhum.</p>");
+var ub = "Memorial de cálculo — Instalações hidrossanitárias" + (kb.clima ? " e climatização" : "") + " — " + kb.obraNome;
+function vb(xb) { return xb.replace(/(<style[\s\S]*?<\/style>)|>([^<]+)</g, function (yb, zb, Ab) { return zb ? zb : ">" + g(jb(Ab)) + "<"; }); }
+var wb = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="generator" content="OrçaPRO — HidMemorial"><title>' + C(ub) + "</title><style>" + db(kb) + "</style></head><body>" +
+va(kb) + wa(kb, lb) + nb + "</body></html>";
+wb = vb(ib ? ib.plural(wb) : wb);
+return {
+ok: true, html: wb, titulo: ub,
+secoes: [{ id: "capa", numero: null, titulo: "Capa" }].concat(M.map(function (xb, yb) { return { id: xb.id, numero: yb + 1, titulo: xb.titulo }; })),
+tabelas: lb.nTab, avisos: tb, conferencias: lb.conf.slice(), naoAbrangidos: lb.naoAbr.slice(), materiais: { linhas: lb.nMateriais || 0, semIcone: lb.semIcone || 0 }
+};
+}
+var fb = { rotuloTema: ka, textoPendencia: i, chaveHumana: fa, itensConfirmar: la, gerar: eb, SECOES: M, CORES: u, limpaFonte: g, decisaoCliente: l, creaTxt: n, enderecoTxt: o };
+a.HidMemorial = fb;
+if (typeof module !== "undefined" && module.exports) module.exports = fb;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

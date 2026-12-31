@@ -1,718 +1,598 @@
-/* =====================================================================
- * concdetalhe.js — DETALHAMENTO DAS ARMADURAS de concreto armado (fase C5, 16/11/2026). Motor PURO (ES5, Node-testável, sem DOM, sem desenho).
- * Cálculo de apoio — o engenheiro responsável confere e assina (ART). Todo número vem de js/concdadoscalc.js (com fonte, item e página);
- * o que não foi conferido ('sem-fonte') aparece em ConcDadosCalc.semFonte() e vira pendência no memorial. O DESENHO das pranchas é a C8.
- *
- * Entrada = o RESULTADO dos motores: ConcViga.dimensionarTramo/dimensionarDeAnalise (C2), ConcLaje.dimensionarLaje (C3) e ConcPilar.dimensionarPilar (C4).
- * Saída = POSIÇÕES de barra (N1, N2…) com φ, aço, quantidade, comprimento unitário, ganchos e a regra (critério do calculo.json) de cada uma, mais a TABELA DE AÇO
- * (por elemento e resumo por bitola: comprimento total, kg, + perda editável).
- *
- * O QUE FAZ
- *  VIGAS   cobertura do diagrama pela decalagem a (17.4.2.2) e corte de barras (18.3.2.3.1: ℓb,nec além do ponto A e ≥ 10φ além do ponto B), positivas e negativas;
- *          ancoragem reta/com gancho no apoio (9.4.2, 9.4.2.3 ganchos, piso 25φ já no motor), apoio extremo pela Em1 18.3.2.4-b/d e 18.3.2.4.1 (Fsd = MSd/z + (aℓ/d)·VSd + NSd;
- *          ancoragem desde a face), apoio intermediário 10φ só sem risco de momento positivo; emendas por traspasse (9.5.2); estribos com comprimento (ganchos de 135°/90°,
- *          9.4.6.1) por zona de cortante; porta-estribos e barras de amarração (18.3.3.2 Em1); armadura de pele (17.3.5.2.3, h > 60 cm); suspensão (18.3.6 Em1)
- *  LAJES   barras positivas por direção (20.1: ≥ 4 cm além do eixo), negativas (0,25ℓx a cada lado + ℓb com gancho — critério do livro, decisão do produto), distribuição,
- *          negativas de borda sem continuidade, armadura inferior anticolapso do balanço (20.6 Em1), estribo de laje (20.4 Em1: φ ≤ h/20)
- *  PILARES barras do lance com espera/traspasse comprimido (9.5.2.3) e armadura transversal na emenda (9.5.2.4), estribos (18.4.3), grampos (18.2.4 + Fig. 18.2 Em1)
- *  AÇO     tabelaAco: por posição e resumo por bitola (CA-50/CA-60), kg pela massa linear φ²·0,006165 (Tabela A-3 do Bastos; NBR 7480 fora da biblioteca), + perda
- *
- * LIMITES DECLARADOS (viram aviso/pendência, nunca silêncio): só barras de CA-50 nas longitudinais e CA-60 de 5 mm nos estribos; comprimentos = trecho reto + pontas retas, SEM acréscimo
- * de curva (convenção do Bastos); cada barra do modelo é um tramo apoiado nos extremos (a continuidade entre barras vizinhas só é fundida em detalharViga com tramos informados);
- * o diagrama de cobertura vem das envoltórias ELU (kN·m) das estações; MRd dos grupos de barras com o d do projeto (as camadas externas têm d um pouco maior: a favor da segurança);
- * sem barra dobrada (17.4.1.1.3 não se aplica: só estribos); sem estribo de torção (18.3.4: o motor não calcula torção); sem punção (19.5.2.3); arranque na fundação é da C9;
- * lajes: sem momentos volventes (armadura de canto, pendência já da C3), furos e lajes não retangulares ficam fora; comprimento da negativa é critério do livro (NB-1/78), não da 6118.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function D() { return dep("ConcDadosCalc", "./concdadoscalc.js"); }
-  function VG() { return dep("ConcViga", "./concviga.js"); }
-  function cv(k, d) { var X = D(); return X ? X.v(k, d) : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function fmt(v, n) { return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toString().replace(".", ","); }
-  function areaBarra(phiMm) { return Math.PI * (phiMm / 10) * (phiMm / 10) / 4; }
-  function passo(R, id, nome, valor, unidade, formula, item) { R.push({ id: id, nome: nome, valor: valor, unidade: unidade, formula: formula, item: item }); return valor; }
-  var ROTULO = "Cálculo de apoio — o engenheiro responsável confere e assina (ART)";
-
-  /* ---------------------------------------------------------------- arredondamento e contagem */
-  function passoCm(opc) { return opc && opc.passoCm != null ? opc.passoCm : cv("detalheArredondaCm", 5); }
-  function acima(x, p) { return p > 1 ? Math.ceil(x / p - 1e-9) * p : x; }
-  function proximo(x, p) { return p > 1 ? Math.round(x / p) * p : x; }
-  /* nº de peças num trecho: ⌈trecho/s⌉ (padrão, a favor da segurança) ou o inteiro mais próximo (opc.contagem = "arredondar", como o livro) */
-  function conta(trecho, s, opc) {
-    if (!(s > 0) || !(trecho > 0)) return 0;
-    var modoLivro = opc && opc.contagem === "arredondar" || (opc && opc.contagem == null && !(cv("detalheContagemCima", 1) > 0));
-    return Math.max(1, modoLivro ? Math.round(trecho / s) : Math.ceil(trecho / s - 1e-9));
-  }
-
-  /* ---------------------------------------------------------------- aço: massa linear e classe */
-  function massaLinear(phiMm) { return cv("massaLinearCoef", 0.006165) * phiMm * phiMm; }
-  function acoDe(phiMm, aco) { return aco || (phiMm <= cv("acoCA60PhiMaxMm", 5) + 1e-9 ? "CA-60" : "CA-50"); }
-
-  /* ---------------------------------------------------------------- ganchos e estribos */
-  /* ponta reta do gancho do estribo (cm): 135° = max(5φt; 5 cm); 90° = max(10φt; 7 cm) — 9.4.6.1 */
-  function ganchoEstribo(phiTmm, angulo) {
-    if (angulo === 90) return Math.max(cv("estriboGancho90Phi", 10) * phiTmm / 10, cv("estriboGancho90MinCm", 7));
-    return Math.max(cv("estriboGanchoPhi", 5) * phiTmm / 10, cv("estriboGanchoMinCm", 5));
-  }
-  /* diâmetro do pino de dobramento do estribo (Tabela 9.2), em mm */
-  function pinoEstribo(phiTmm, aco) {
-    var k = aco === "CA-60" || aco === "CA60" ? cv("pinoEstriboPhiCA60", 3) : (phiTmm <= 10 ? cv("pinoEstriboPhiCA50Ate10", 3) : (phiTmm < 20 ? cv("pinoEstriboPhiCA50De10a20", 5) : cv("pinoEstriboPhiCA50Mais20", 8)));
-    return k * phiTmm;
-  }
-  /* ponta reta do gancho de barra tracionada (cm): 180° 2φ, 45° 4φ, 90° 8φ — 9.4.2.3; opc.passoCm arredonda para cima */
-  function ganchoTracao(phiMm, angulo, opc) {
-    var k = angulo === 45 ? cv("ganchoTracao45Phi", 4) : (angulo === 180 ? cv("ganchoTracaoSemicircularPhi", 2) : cv("ganchoTracao90Phi", 8));
-    return acima(k * phiMm / 10, passoCm(opc));
-  }
-  /* comprimento do estribo fechado retangular (cm): perímetro externo + 2 pontas (convenção do Bastos: C = 2(bw−2c + h−2c) + 2·ponta; sem acréscimo de curva) */
-  function comprimentoEstribo(b, h, cob, phiTmm, angulo) { return 2 * ((b - 2 * cob) + (h - 2 * cob)) + 2 * ganchoEstribo(phiTmm, angulo || 135); }
-  /* estribo suplementar (grampo) de barra reta com ganchos de 135° a 180° nas duas pontas (18.2.4 Em1), atravessando uma dimensão `dim` (cm) */
-  function comprimentoGrampo(dim, cob, phiTmm, angulo) { return (dim - 2 * cob) + 2 * ganchoEstribo(phiTmm, angulo || cv("grampoGanchoAnguloMin", 135)); }
-
-  /* ---------------------------------------------------------------- ancoragem e emenda */
-  function matDe(fck, fyk, opc) { var V = VG(); return V ? V.material(fck, fyk, opc || {}) : { ok: false, motivo: "ConcViga ausente" }; }
-  function alfa0t(pct) {
-    var lim = cv("traspasseAlfa0tPct", [20, 25, 33, 50]), val = cv("traspasseAlfa0tValores", [1.2, 1.4, 1.6, 1.8, 2.0]), i;
-    for (i = 0; i < lim.length; i++) if (pct <= lim[i] + 1e-9) return val[i];
-    return val[val.length - 1];
-  }
-  /* comprimento de traspasse de barras TRACIONADAS (9.5.2.2.1): ℓ0t = α0t·ℓb,nec ≥ ℓ0t,mín = max(0,3·α0t·ℓb; 15φ; 200 mm); pct = % de barras emendadas na mesma seção;
-   * distância livre > 4φ entre as barras: soma-se a distância livre (9.5.2.2.2). Diâmetros diferentes: usar a barra de MENOR diâmetro (9.5.2.1, 2023). */
-  function traspasseTracionada(phiMm, mat, pct, opc) {
-    opc = opc || {};
-    /* 9.5.2.1 (2023): diâmetros diferentes → o comprimento ℓ0 vale pela barra de MENOR diâmetro (phiL). Os LIMIARES (32 mm, φ ≥ 16 mm da armadura transversal) seguem pelo MAIOR (phiMax). Pendência: conferir a p. 60 no exemplar licenciado. */
-    var phiL = opc.phiOutroMm ? Math.min(phiMm, opc.phiOutroMm) : phiMm, phiMax = opc.phiOutroMm ? Math.max(phiMm, opc.phiOutroMm) : phiMm; phiMm = phiL;
-    var V = VG(), R = [], anc = V.ancoragemNecessaria(phiMm, mat, opc.AsCalc != null ? opc.AsCalc : 1, opc.AsEf != null ? opc.AsEf : 1, { aderencia: opc.aderencia || "boa", gancho: false });
-    var al = alfa0t(pct), avisos = [], ok = true;
-    var min = Math.max(cv("traspasseMinFracaoLb", 0.3) * al * anc.lb, cv("traspasseMinPhi", 15) * phiMm / 10, cv("traspasseMinMm", 200) / 10);
-    var l0t = Math.max(al * anc.lbNec, min);
-    if (phiMax > cv("traspasseBitolaMaxMm", 32)) { ok = false; avisos.push("φ " + fmt(phiMax, 1) + " mm > 32 mm: emenda por traspasse não permitida (9.5.2); use luva ou solda."); }
-    var dl = num(opc.distLivreCm, 0), lim = cv("traspasseDistLivrePhi", 4) * phiMm / 10;
-    if (dl > lim + 1e-9) { l0t += dl; passo(R, "tr.dl", "Distância livre acrescida", dl, "cm", "distância livre > 4φ: soma-se ao ℓ0t", "NBR 6118 9.5.2.2.2"); }
-    var max = opc.camadas > 1 ? cv("traspasseProporcaoMaisCamadas", 0.5) : cv("traspasseProporcaoUmaCamada", 1.0);
-    if (pct / 100 > max + 1e-9) avisos.push("Proporção de barras emendadas na mesma seção (" + fmt(pct, 0) + " %) acima da Tabela 9.3 (" + fmt(100 * max, 0) + " %): justifique (9.5.2.1).");
-    passo(R, "tr.a0t", "Coeficiente α0t", al, "-", "Tabela 9.4, " + fmt(pct, 0) + " % de barras emendadas na mesma seção", "NBR 6118 9.5.2.2.1");
-    passo(R, "tr.min", "Traspasse mínimo", min, "cm", "ℓ0t,mín = max(0,3·α0t·ℓb; 15φ; 20 cm)", "NBR 6118 9.5.2.2.1");
-    passo(R, "tr.l0t", "Comprimento de traspasse (tração)", l0t, "cm", "ℓ0t = α0t·ℓb,nec ≥ ℓ0t,mín", "NBR 6118 9.5.2.2.1");
-    return { ok: ok, l0t: l0t, l0tMin: min, alfa0t: al, lb: anc.lb, lbNec: anc.lbNec, phiLimiar: phiMax, passos: R, avisos: avisos, pendencia: opc.phiOutroMm ? "9.5.2.1: 'menor diâmetro' só para o ℓ0; limiares pelo maior — conferir a p. 60 da 6118:2023 no exemplar licenciado" : null };
-  }
-  /* barras COMPRIMIDAS (9.5.2.3): ℓ0c = ℓb,nec ≥ ℓ0c,mín = max(0,6·ℓb; 15φ; 200 mm); sempre sem gancho (9.4.2.1); todas as barras podem ser emendadas na mesma seção (nota da Tabela 9.3) */
-  function traspasseComprimida(phiMm, mat, opc) {
-    opc = opc || {};
-    var phiMax = opc.phiOutroMm ? Math.max(phiMm, opc.phiOutroMm) : phiMm; if (opc.phiOutroMm) phiMm = Math.min(phiMm, opc.phiOutroMm);   /* ℓ0 pelo MENOR; limiar de 32 mm pelo MAIOR (ver traspasseTracionada) */
-    var V = VG(), R = [], anc = V.ancoragemNecessaria(phiMm, mat, opc.AsCalc != null ? opc.AsCalc : 1, opc.AsEf != null ? opc.AsEf : 1, { aderencia: opc.aderencia || "boa", gancho: false }), avisos = [], ok = true;
-    var min = Math.max(cv("traspasseCompMinFracaoLb", 0.6) * anc.lb, cv("traspasseMinPhi", 15) * phiMm / 10, cv("traspasseMinMm", 200) / 10), l0c = Math.max(anc.lbNec, min);
-    if (phiMax > cv("traspasseBitolaMaxMm", 32)) { ok = false; avisos.push("φ " + fmt(phiMax, 1) + " mm > 32 mm: emenda por traspasse não permitida (9.5.2)."); }
-    passo(R, "tc.min", "Traspasse mínimo (compressão)", min, "cm", "ℓ0c,mín = max(0,6·ℓb; 15φ; 20 cm)", "NBR 6118 9.5.2.3");
-    passo(R, "tc.l0c", "Comprimento de traspasse (compressão)", l0c, "cm", "ℓ0c = ℓb,nec ≥ ℓ0c,mín", "NBR 6118 9.5.2.3");
-    return { ok: ok, l0c: l0c, l0cMin: min, lb: anc.lb, lbNec: anc.lbNec, passos: R, avisos: avisos };
-  }
-  /* armadura transversal na emenda (9.5.2.4): φ ≥ 16 mm ou ≥ 25 % emendadas → ΣAst ≥ área de UMA barra emendada (mesmo aço), nos terços extremos do ℓ0; compressão: uma barra 4φ além.
-   * Devolve quantos estribos cabem em cada terço com o espaçamento corrente e quantos faltam (extras). nPernas = ramos paralelos ao plano da emenda por estribo. */
-  function transversalEmenda(phiMm, pct, l0, phiTmm, sCorrente, nPernas, comprimida) {
-    var R = [], exige = phiMm >= cv("traspasseTransversalPhiLimiar", 16) || pct / 100 >= cv("traspasseTransversalProporcaoLimiar", 0.25) - 1e-9, terco = l0 * cv("traspasseTransversalTerco", 1 / 3);
-    var A1 = areaBarra(phiMm), At = areaBarra(phiTmm) * (nPernas || 2), nTerco = Math.floor(terco / sCorrente + 1e-9) + 1;
-    if (!exige) { passo(R, "te.ex", "Armadura transversal da emenda", 0, "-", "φ < 16 mm e < 25 % emendadas: basta o 9.4.2.6", "NBR 6118 9.5.2.4.1"); return { exige: false, extras: 0, nTerco: nTerco, passos: R }; }
-    var precisa = Math.ceil(A1 / (2 * At) - 1e-9), extras = Math.max(0, precisa - nTerco);
-    passo(R, "te.Ast", "ΣAst exigida (uma barra emendada)", A1, "cm²", "ΣAst ≥ A_barra; ΣAst/2 em cada terço de ℓ0; estribos por terço: " + nTerco + " (corrente), " + precisa + " (necessário)", "NBR 6118 9.5.2.4.1" + (comprimida ? " e 9.5.2.4.2" : ""));
-    return { exige: true, extras: extras, nTerco: nTerco, nPrecisa: precisa, terco: terco, alemEstribo: comprimida ? cv("traspasseTransversalCompPhiAlem", 4) * phiMm / 10 : 0, passos: R };
-  }
-
-  /* ---------------------------------------------------------------- apoio extremo (Em1 18.3.2.4-b) e grampo de ancoragem (Bastos) */
-  /* Fsd = MSd/z + (aℓ/d)·VSd + NSd, nunca menor que (aℓ/d)·VSd + NSd; MSd = momento POSITIVO na extremidade do vão efetivo (negativo ou nulo: vale só o piso); cm, kN. */
-  function forcaApoioExtremo(a) {
-    var R = [], d = a.d, z = a.z || 0.9 * d, M = Math.max(num(a.MSd, 0), 0), V = Math.abs(num(a.VSd, 0)), N = num(a.NSd, 0);
-    var piso = (a.al / d) * V + N, F = Math.max(M / z + piso, piso), fyd = a.fyd;
-    passo(R, "ap.F", "Força de tração a ancorar no apoio extremo", F, "kN", "Fsd = MSd/z + (aℓ/d)·VSd + NSd ≥ (aℓ/d)·VSd + NSd; MSd = " + fmt(r2(M), 1) + " kN·cm, z = " + fmt(r2(z), 1) + " cm, aℓ = " + fmt(r2(a.al), 1) + " cm", "NBR 6118:2023/Em1:2026 18.3.2.4-b");
-    passo(R, "ap.As", "Armadura a ancorar", F / fyd, "cm²", "As,anc = Fsd/fyd", "NBR 6118:2023/Em1:2026 18.3.2.4-b");
-    return { Fsd: F, piso: piso, As: F / fyd, passos: R };
-  }
-  /* alternativa do Bastos quando o gancho não cabe: grampo de φ gr que completa As,corr = 0,7·ℓb·As,anc/(ℓb,ef − φgr) (cm², cm) */
-  function grampoAncoragem(AsAnc, AsEf, lb, lbEf, phiGrMm, opc) {
-    opc = opc || {};
-    var R = [], alfa = cv("lbAlphaGancho", 0.7), corr = alfa * lb * AsAnc / (lbEf - phiGrMm / 10), AsGr = Math.max(corr - AsEf, 0), a1 = areaBarra(phiGrMm), nBarras = Math.ceil(AsGr / a1 - 1e-9), ramos = nBarras + (nBarras % 2);
-    passo(R, "gr.corr", "Armadura corrigida a ancorar com gancho", corr, "cm²", "As,corr = α·ℓb·As,anc/(ℓb,ef − φgr), α = " + alfa, "Bastos, Vigas, 19.11.1 (Eq. 45)");
-    passo(R, "gr.As", "Área do grampo", AsGr, "cm²", "As,gr = As,corr − As,ef", "Bastos, Vigas, 19.11.1 (Eq. 46)");
-    return { AsCorr: corr, AsGrampo: AsGr, nRamos: ramos, nGrampos: ramos / 2, AsGrampoEf: ramos * a1, comprimentoCm: cv("grampoAncoragemComprimentoPhi", 100) * phiGrMm / 10, passos: R };
-  }
-  /* suspensão (18.3.6 Em1): Asusp = Rd·(1 − hsusp/hviga de apoio)/fyd; ≥ 75 % nas faixas de h/2 de cada lado da viga apoiada, ≤ 25 % na interseção. cm, kN. */
-  function suspensao(RdKN, hApoioCm, hSuspCm, fydKNcm2, phiTmm, nPernas) {
-    var R = [], fator = Math.max(0, 1 - num(hSuspCm, 0) / hApoioCm), As = RdKN * fator / fydKNcm2, At = areaBarra(phiTmm) * (nPernas || 2), n = Math.ceil(As / At - 1e-9);
-    passo(R, "su.f", "Fator de redução da suspensão", fator, "-", "1 − hsusp/hviga de apoio = 1 − " + fmt(r2(num(hSuspCm, 0)), 1) + "/" + fmt(r2(hApoioCm), 1), "NBR 6118:2023/Em1:2026 18.3.6");
-    passo(R, "su.As", "Armadura de suspensão", As, "cm²", "Asusp = Rd·fator/fyd", "NBR 6118:2023/Em1:2026 18.3.6");
-    return { fator: fator, Asusp: As, nEstribos: n, AsLateral: cv("suspensaoFracaoLateral", 0.75) * As, AsInterseccao: cv("suspensaoFracaoInterseccao", 0.25) * As, zonaLateralCm: cv("suspensaoZonaFracaoH", 0.5) * hApoioCm,
-             nLateral: Math.ceil(cv("suspensaoFracaoLateral", 0.75) * n - 1e-9), passos: R };
-  }
-
-  /* ---------------------------------------------------------------- cobertura do diagrama (18.3.2.3.1, Figura 18.3) */
-  /* curva(x[cm], M[kN·cm]) → vetor por cm (0..N), interpolação linear das estações */
-  function curva(x, M, Lcm) {
-    var N = Math.round(Lcm), o = [], i, k = 0;
-    for (i = 0; i <= N; i++) {
-      while (k < x.length - 2 && x[k + 1] < i) k++;
-      var x0 = x[k], x1 = x[Math.min(k + 1, x.length - 1)], t = x1 > x0 ? Math.max(0, Math.min(1, (i - x0) / (x1 - x0))) : 0;
-      o.push(M[k] + (M[Math.min(k + 1, x.length - 1)] - M[k]) * t);
-    }
-    return o;
-  }
-  /* decalagem do diagrama (17.4.2.2): em cada seção vale o maior valor da curva a ±a (cm) */
-  function decalar(v, a) {
-    var N = v.length - 1, o = [], i, j, m;
-    a = Math.round(a);
-    for (i = 0; i <= N; i++) { m = -Infinity; for (j = Math.max(0, i - a); j <= Math.min(N, i + a); j++) if (v[j] > m) m = v[j]; o.push(m); }
-    return o;
-  }
-  /* faixa [l, r] (cm) onde v passa do nível; desde0 = só a faixa contígua que COMEÇA em 0 (o apoio): momento negativo junto ao apoio, sem pegar o apoio do outro lado */
-  function regiao(v, nivel, incluiIgual, desde0) {
-    var l = -1, r = -1, i, ok;
-    for (i = 0; i < v.length; i++) {
-      ok = incluiIgual ? v[i] >= nivel - 1e-9 : v[i] > nivel + 1e-9;
-      if (desde0) { if (ok) { if (l < 0) l = 0; r = i; } else break; }
-      else if (ok) { if (l < 0) l = i; r = i; }
-    }
-    return l < 0 ? null : [l, r];
-  }
-  /* cobre o diagrama (v = momento decalado ≥ 0, por cm a partir da origem) com grupos de barras. grupos = [n1, n2…] da mais longa para a mais curta; MRd(k) = momento resistente de k barras.
-   * Para o grupo g (k_ant barras antes dele, k_cum com ele): B = região onde v > MRd(k_ant) (barras do grupo necessárias); A = onde v ≥ min(MRd(k_cum); pico) (grupo a plena carga).
-   * Extremos: ini = min(A_esq − ℓb; B_esq − 10φ) e fim = max(A_dir + ℓb; B_dir + 10φ) — o ponto A abre o trecho de ancoragem, B o ponto de tensão nula (Figura 18.3). */
-  function cobrir(v, grupos, MRd, phiMm, lb, desde0) {
-    var pico = -Infinity, i, kAnt = 0, out = [], dez = 10 * phiMm / 10, N0 = v.length;
-    for (i = 0; i < N0; i++) if (v[i] > pico) pico = v[i];
-    if (desde0) { pico = v[0]; for (i = 0; i < N0 && (i === 0 || v[i] <= v[i - 1] + 1e-9); i++) pico = Math.max(pico, v[i]); }
-    grupos.forEach(function (n, g) {
-      var kCum = kAnt + n, B = regiao(v, kAnt > 0 ? MRd(kAnt) : 0, false, desde0), A = regiao(v, Math.min(MRd(kCum), pico * (1 - 1e-9)), true, desde0), o = { grupo: g + 1, n: n, kAnt: kAnt, kCum: kCum, B: B, A: A };
-      if (!B || !A) o.semNecessidade = true;
-      else { o.ini = Math.min(A[0] - lb, B[0] - dez); o.fim = Math.max(A[1] + lb, B[1] + dez); }
-      out.push(o); kAnt = kCum;
-    });
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- posições e tabela de aço */
-  function criarPos(lista, o) {
-    var p = { id: "N" + (lista.length + 1), elemento: o.elemento, tipo: o.tipo, nome: o.nome, phi: o.phi, aco: acoDe(o.phi, o.aco), qtd: o.qtd, comprimentoCm: o.comprimentoCm, ganchos: o.ganchos || [], trecho: o.trecho || null, criterios: o.criterios || [], obs: o.obs || null };
-    if (o.dobras != null) p.dobras = o.dobras;
-    if (o.lado) p.lado = o.lado;
-    /* C8 (pranchas): o que o desenho precisa e o texto não dá — espaçamento (cm), direção/borda da laje e zonas de estribo; só acrescenta campos, nada muda nos números */
-    if (o.s != null) p.s = o.s;
-    if (o.dir) p.dir = o.dir;
-    if (o.borda) p.borda = o.borda;
-    if (o.zonas) p.zonas = o.zonas;
-    p.totalM = p.qtd * p.comprimentoCm / 100; p.kg = p.totalM * massaLinear(p.phi);
-    lista.push(p); return p;
-  }
-  /* tabela de aço: linhas por posição e RESUMO por bitola e classe (comprimento total, kg líquido, kg com perda). opc.perda (fração; padrão acoPerdaFracao = 10 %) */
-  function tabelaAco(posicoes, opc) {
-    opc = opc || {};
-    var perda = opc.perda != null ? opc.perda : cv("acoPerdaFracao", 0.10), linhas = [], res = {}, tot = 0, porAco = {};
-    arr(posicoes).forEach(function (p) {
-      var kg = p.qtd * p.comprimentoCm / 100 * massaLinear(p.phi);
-      linhas.push({ id: p.id, elemento: p.elemento, nome: p.nome, aco: p.aco, phi: p.phi, qtd: p.qtd, comprimentoCm: p.comprimentoCm, totalM: p.qtd * p.comprimentoCm / 100, kg: kg });
-      var k = p.aco + "|" + p.phi, r = res[k] || (res[k] = { aco: p.aco, phi: p.phi, massaLinear: massaLinear(p.phi), comprimentoM: 0, kg: 0 });
-      r.comprimentoM += p.qtd * p.comprimentoCm / 100; r.kg += kg; tot += kg; porAco[p.aco] = (porAco[p.aco] || 0) + kg;
-    });
-    var resumo = Object.keys(res).map(function (k) { var r = res[k]; r.kgComPerda = r.kg * (1 + perda); return r; }).sort(function (a, b) { return a.aco < b.aco ? -1 : a.aco > b.aco ? 1 : a.phi - b.phi; });
-    return { linhas: linhas, resumo: resumo, totalKg: tot, perda: perda, totalKgComPerda: tot * (1 + perda), porAco: porAco, rotulo: ROTULO, massa: "φ²·" + cv("massaLinearCoef", 0.006165) + " kg/m (Tabela A-3 do Bastos, NBR 7480)" };
-  }
-
-  /* ---------------------------------------------------------------- VIGA: um tramo */
-  /* t = resultado de ConcViga.dimensionarTramo (ok); opc.diag = { x:[m], Mpos:[kN·m ≥ 0], Mneg:[kN·m ≥ 0 (módulo)], V:[kN ≥ 0] } (envoltória ELU ao longo do tramo, de apoio a apoio);
-   * opc.elemento (rótulo), opc.suspensoes = [{ id, RdKN, hApoioCm, hSuspCm }], opc.passoCm, opc.contagem ("arredondar" = como o livro), opc.ganchoPositivaCm (força o comprimento do gancho). */
-  function detalharTramo(t, opc) {
-    opc = opc || {};
-    var V = VG(), R = [], pos = [], avisos = [], pend = [], falhas = [], out = { id: t && t.id, ok: false, falhas: falhas, posicoes: pos, avisos: avisos, pendencias: pend, passos: R, rotulo: ROTULO };
-    if (!t || !t.ok || !t.entrada || !t.trechos) { out.motivo = "tramo sem resultado do dimensionamento (C2)"; return out; }
-    var en = t.entrada, mat = matDe(en.fck, en.fyk, {}); if (!mat.ok) { out.motivo = mat.motivo; return out; }
-    var el = opc.elemento || ("viga " + (t.id || "")), L = en.L, bw = en.bw, h = en.h, cob = en.cobrimento, p = passoCm(opc), tr = t.trechos, pp = tr.positivo, T = en.mesa;
-    var dRef = pp && pp.d ? pp.d : (tr.negEsq && tr.negEsq.d) || (tr.negDir && tr.negDir.d) || (h - cob - 2), dCis = Math.min(pp && pp.d || dRef, tr.negEsq && tr.negEsq.d || dRef, tr.negDir && tr.negDir.d || dRef);
-    var phiT = t.cisalhamento && t.cisalhamento.meio && t.cisalhamento.meio.estribo ? Math.max(t.cisalhamento.esq.estribo.phi, t.cisalhamento.meio.estribo.phi, t.cisalhamento.dir.estribo.phi) : 6.3;
-    var ap = t.apoios || {}, larg = {}, tipoAp = {};
-    ["esq", "dir"].forEach(function (k) { var i = ap[k] || {}; larg[k] = i.larg != null ? i.larg : (i.disponivel != null ? i.disponivel + cob : (opc.largurasCm && opc.largurasCm[k] != null ? opc.largurasCm[k] : null)); tipoAp[k] = i.tipo || "extremo"; });
-    var d = opc.diag, MxS = d ? (d.Mmax || d.Mpos) : null, diagOk = !!(d && arr(d.x).length >= 2 && arr(MxS).length === d.x.length), xcm = diagOk ? d.x.map(function (v) { return v * 100; }) : null, curvaPos = null, curvaNeg = null;
-    if (diagOk) {
-      curvaPos = curva(xcm, MxS.map(function (v) { return v * 100; }), L).map(function (v) { return Math.max(v, 0); });
-      curvaNeg = curva(xcm, (d.Mmin ? d.Mmin.map(function (v) { return -v * 100; }) : arr(d.Mneg).map(function (v) { return v * 100; })), L).map(function (v) { return Math.max(v, 0); });
-    }
-    /* decalagem aℓ: a do apoio calculada pelo C2 (17.4.2.2); se faltar, vale aℓ = d (o valor MÁXIMO da norma, a favor da segurança — NUNCA 0,5d nem 0) e fica pendência */
-    var dE = ap.esq && ap.esq.decalagem ? ap.esq.decalagem.a : null, dD = ap.dir && ap.dir.decalagem ? ap.dir.decalagem.a : null;
-    var al = Math.max(dE != null ? dE : dCis, dD != null ? dD : dCis);
-    if (dE == null || dD == null) pend.push("Decalagem do apoio ausente no resultado do tramo: adotado aℓ = d = " + fmt(r2(dCis), 1) + " cm (máximo do 17.4.2.2, a favor da segurança) — conferir.");
-    if (opc.aDecalagem != null) al = opc.aDecalagem;
-    passo(R, "dc.a", "Decalagem do diagrama", al, "cm", "a = maior dos dois apoios (17.4.2.2); sem o valor do apoio, aℓ = d", "NBR 6118 17.4.2.2");
-    var ext = { esq: 0, dir: 0 }, gancho = { esq: 0, dir: 0 };
-
-    /* --- extensões nos apoios das barras positivas que chegam (ancoragem desde a FACE do apoio, 18.3.2.4.1 / Em1) */
-    function extensaoApoio(lado, phi) {
-      var i = ap[lado] || {}, lg = larg[lado], gl = null;
-      if (tipoAp[lado] === "intermediario") {
-        var e = Math.max(cv("apoioInternoAlemEixoCm", 5), lg != null ? cv("apoioIntermediarioLbPhi", 10) * phi / 10 - lg / 2 : 0);
-        /* risco de momento positivo no apoio intermediário: informado por opc OU visto pelo motor (a armadura do momento positivo no apoio, As,apoio(a) > 0, vem de apoios[lado].As.AsB) */
-        var risco = opc.riscoMomentoPositivo === true || !!(i.As && i.As.intermediario && i.As.AsB > 1e-9);
-        if (risco) { var tl = traspasseTracionada(phi, mat, 50, { aderencia: "boa", camadas: 1 }); e = Math.max(e, tl.l0t / 2); avisos.push("Apoio " + lado + " intermediário com risco de momento positivo (vento, recalque): as barras devem ser CONTÍNUAS ou emendadas sobre o apoio (18.3.2.4.1 Em1) — ℓ0t = " + fmt(r2(tl.l0t), 1) + " cm com 50 % emendadas; o 10φ não vale — a barra passa " + fmt(r2(e), 1) + " cm do eixo (metade do traspasse, emendando com a do tramo vizinho)."); }
-        return { ext: e, gancho: 0, risco: risco, regra: risco ? "apoio intermediário COM risco de momento positivo: barra emendada sobre o apoio (ℓ0t/2 de cada lado, 18.3.2.4.1 Em1 e 9.5.2)" : "apoio intermediário: ≥ 10φ da face e 5 cm além do eixo (só sem risco de momento positivo, 18.3.2.4.1 Em1)" };
-      }
-      var usaGancho = !!(i.exigeGancho || i.comGancho);
-      if (lg != null) gl = usaGancho ? (opc.ganchoPositivaCm != null ? opc.ganchoPositivaCm : ganchoTracao(phi, 90, opc)) : 0;
-      return { ext: lg != null ? lg / 2 - cob : 10, gancho: gl || 0, regra: "apoio extremo: reta até a face externa − cobrimento" + (usaGancho ? " e gancho a 90° (ponta ≥ 8φ)" : "") + "; ancoragem desde a face (18.3.2.4.1 Em1)" };
-    }
-
-    /* --- barras positivas */
-    var nPos = 0, camadasPos = [];
-    if (pp && pp.barras) {
-      var B = pp.barras, A1 = areaBarra(B.phi), phi = B.phi, kA = Math.max(2, (ap.esq && ap.esq.nBarras) || 0, (ap.dir && ap.dir.nBarras) || 0); kA = Math.min(kA, B.n); nPos = B.n;
-      var secP = { bw: bw, h: h, d: pp.d, dl: pp.dl, bf: T ? en.bf : 0, hf: T ? en.hf : 0 }, AsL = t.trechos.positivo.barrasLinha ? t.trechos.positivo.barrasLinha.AsEf : 0;
-      function MRdP(k) { return V.resistente(secP, k * A1, AsL, mat).Mrd; }
-      var ancP = V.ancoragemBasica(phi, mat, { aderencia: V.aderencia(h, B.acg, false) }), lbP = ancP.lb;
-      /* Em1 18.3.2.4-b: Fsd com o momento positivo no apoio; confere as barras que chegam */
-      ["esq", "dir"].forEach(function (lado) {
-        var i = ap[lado]; if (!i || !i.As || tipoAp[lado] !== "extremo") return;
-        var Mapoio = diagOk ? Math.max(lado === "esq" ? curvaPos[0] : curvaPos[curvaPos.length - 1], 0) : 0, Vs = lado === "esq" ? num(t.esforcos.Vesq, 0) : num(t.esforcos.Vdir, 0);
-        var fa = forcaApoioExtremo({ MSd: Mapoio, z: 0.9 * pp.d, al: i.decalagem ? i.decalagem.a : al, d: pp.d, VSd: Vs, NSd: 0, fyd: mat.fyd }), nec = Math.max(fa.As, i.As.AsC || 0), nN = Math.ceil(nec / A1 - 1e-9);
-        R.push({ id: "apx." + lado, nome: "Em1 18.3.2.4-b, apoio " + lado, valor: fa.As, unidade: "cm²", formula: fa.passos[0].formula, item: "NBR 6118:2023/Em1:2026 18.3.2.4-b" });
-        if (nN > kA) { if (nN <= B.n) { kA = nN; avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² (MSd positivo no apoio): " + nN + " barras levadas ao apoio."); } else { falhas.push({ nome: "Barras de baixo no apoio " + lado + " (18.3.2.4-b, As necessária/As,ef)", valor: nec / B.AsEf }); avisos.push("Apoio " + lado + ": Em1 18.3.2.4-b pede " + fmt(r2(nec), 2) + " cm² > As,ef do vão — NÃO ATENDE: prolongue mais barras."); } }
-      });
-      var grp = [kA]; if (B.n > kA) { var resto = B.n - kA, c1 = Math.max(0, (B.camadas[0] || 0) - kA); if (c1 > 0 && c1 < resto) { grp.push(c1); resto -= c1; } if (resto > 0) grp.push(resto); }
-      var eE = extensaoApoio("esq", phi), eD = extensaoApoio("dir", phi); ext.esq = eE.ext; ext.dir = eD.ext; gancho.esq = eE.gancho; gancho.dir = eD.gancho;
-      var cortes = null;
-      if (diagOk && grp.length > 1) {
-        var Mv = decalar(curvaPos, al);
-        cortes = cobrir(Mv, grp, MRdP, phi, lbP);
-        out.cobertura = { positiva: cortes, decalagem: al, lb: lbP };
-      } else if (grp.length > 1) avisos.push("Sem o diagrama de momentos: barras positivas corridas de apoio a apoio (sem corte).");
-      /* grupo 1: barras corridas até os apoios */
-      var cFull = L + eE.ext + eD.ext + eE.gancho + eD.gancho;
-      var gFull = grp[0];
-      grp.forEach(function (n, g) {
-        if (g === 0) return;
-        var c = cortes && cortes[g], full = !c || c.semNecessidade || (c.ini <= 0 && c.fim >= L);
-        if (full) { gFull += n; if (c && c.semNecessidade) avisos.push("Barras do grupo " + (g + 1) + " não são necessárias pelo diagrama (As,mín): levadas corridas."); return; }
-        var xi = c.ini < 0 ? -eE.ext : c.ini, xf = c.fim > L ? L + eD.ext : c.fim, comp = acima(xf - xi + (c.ini < 0 ? eE.gancho : 0) + (c.fim > L ? eD.gancho : 0), p);
-        criarPos(pos, { elemento: el, tipo: "positiva-cortada", nome: "Positiva cortada (grupo " + (g + 1) + ")", phi: phi, qtd: n, comprimentoCm: comp, trecho: [xi, xf], ganchos: [],
-          criterios: ["lbAlphaGancho", "lb25Phi"], obs: "extremos = max(A ± ℓb; B ± 10φ) sobre o diagrama decalado de a = " + fmt(r2(al), 1) + " cm (18.3.2.3.1, ℓb = " + fmt(r2(lbP), 1) + " cm)" });
-      });
-      criarPos(pos, { elemento: el, tipo: "positiva-corrida", nome: "Positiva até os apoios", phi: phi, qtd: gFull, comprimentoCm: acima(cFull, p), trecho: [-eE.ext, L + eD.ext],
-        ganchos: [eE.gancho ? { lado: "esq", angulo: 90, pontaCm: eE.gancho } : null, eD.gancho ? { lado: "dir", angulo: 90, pontaCm: eD.gancho } : null].filter(Boolean),
-        criterios: ["apoioExtremoForcaEm1", "ganchoTracao90Phi", "apoioInternoAlemEixoCm"], obs: eE.regra + " | " + eD.regra });
-      pos.unshift(pos.pop()); pos.forEach(function (q, i) { q.id = "N" + (i + 1); });
-    }
-
-    /* --- barras negativas nos dois apoios */
-    var negCorner = { esq: null, dir: null };
-    [["esq", tr.negEsq, 1], ["dir", tr.negDir, -1]].forEach(function (a) {
-      var lado = a[0], n = a[1]; if (!n || !n.barras) return;
-      var Bn = n.barras, phi = Bn.phi, A1 = areaBarra(phi), secN = { bw: bw, h: h, d: n.d, dl: n.dl || 4, bf: 0, hf: 0 };
-      function MRdN(k) { return V.resistente(secN, k * A1, 0, mat).Mrd; }
-      var ancN = V.ancoragemBasica(phi, mat, { aderencia: V.aderencia(h, h - Bn.acg, false) }), lbN = ancN.lb, lg = larg[lado], interm = tipoAp[lado] === "intermediario";
-      var grp = Bn.camadas && Bn.camadas.length > 1 ? Bn.camadas.slice() : (Bn.n > 3 ? [2, Bn.n - 2] : [Bn.n]);
-      var cortes = null;
-      if (diagOk) {
-        var vv = curvaNeg.slice();
-        if (lado === "dir") vv.reverse();
-        vv = decalar(vv, al);
-        cortes = cobrir(vv, grp, MRdN, phi, lbN, true);
-        (out.cobertura = out.cobertura || {})["negativa-" + lado] = cortes;
-      } else avisos.push("Sem o diagrama de momentos: barras negativas do apoio " + lado + " levadas ao meio do vão (L/2).");
-      var fora = interm ? 0 : (lg != null ? lg / 2 - cob : 10), gl = interm ? 0 : Math.min(cv("ganchoNegativaExtremoPhi", 35) * phi / 10, h - 2 * cob);
-      if (!interm && lg != null) {   /* Em1 18.3.2.4-d: a negativa do apoio extremo ancora desde a FACE (18.3.2.4.1): trecho reto ≤ largura do apoio − cobrimento */
-        var tN = { valor: V.ancoragemTopoExtremo(n, h, mat, lg - cob).trecho };   /* a MESMA conta da verificação do cálculo */
-        passo(R, "an." + lado, "Ancoragem da negativa no apoio extremo " + lado, tN.valor, "cm", "max(ℓb,nec com gancho; r + 5,5φ; 6 cm) ≤ " + fmt(r2(lg - cob), 1) + " cm (largura − c, desde a face)", "NBR 6118:2023/Em1:2026 18.3.2.4-d e 18.3.2.4.1");
-        /* ⚠ MESMO nome da verificação do cálculo (js/concviga.js): é por ele que js/concedita.js e js/fundbaldrame.js não mostram a falha duas vezes */
-        if (tN.valor > lg - cob + 1e-9) falhas.push({ nome: "Ancoragem no apoio " + lado + ", barras de cima (necessária/disponível)", valor: tN.valor / Math.max(1e-6, lg - cob) });
-        if (tN.valor > lg - cob + 1e-9) avisos.push("Apoio " + lado + ": a negativa precisa de " + fmt(r2(tN.valor), 1) + " cm desde a face e o apoio só tem " + fmt(r2(lg - cob), 1) + " cm — NÃO ATENDE (18.3.2.4-d): alargue o apoio ou reduza φ.");
-      }
-      grp.forEach(function (nb, g) {
-        var c = cortes && cortes[g], extInt = c && !c.semNecessidade ? Math.max(c.fim, 0) : (c ? Math.max(c.fim || 0, 0) : L / 2);
-        if (c && c.semNecessidade) extInt = L / 2;
-        extInt = Math.min(extInt, L);
-        var comp = acima(fora + extInt + gl, p);
-        criarPos(pos, { elemento: el, tipo: interm ? "negativa-meia-barra" : "negativa", lado: lado, nome: "Negativa apoio " + lado + (grp.length > 1 ? " (grupo " + (g + 1) + ")" : ""), phi: phi, qtd: nb, comprimentoCm: comp, trecho: lado === "esq" ? [-fora, extInt] : [L - extInt, L + fora],
-          ganchos: gl ? [{ lado: lado, angulo: 90, pontaCm: gl, pinoMm: cv("pinoNegativaExtremoPhi", 15) * phi }] : [], criterios: ["ganchoNegativaExtremoPhi", "pinoNegativaExtremoPhi", "lb25Phi"],
-          obs: (interm ? "meia barra: continua no tramo vizinho (somar as duas metades no apoio intermediário); " : "") + "extremo = max(A + ℓb; B + 10φ) do diagrama negativo decalado (ℓb = " + fmt(r2(lbN), 1) + " cm, má aderência)" });
-        pos[pos.length - 1].extInterna = extInt;
-        if (g === 0) negCorner[lado] = { ext: extInt, phi: phi };
-      });
-    });
-
-    /* --- porta-estribos (e barras de amarração, 18.3.3.2 Em1): 2 barras nos cantos superiores; entre as negativas, com transpasse construtivo */
-    var phiPE = (function () { var l = cv("bitolasMm", []).filter(function (q) { return q >= Math.max(cv("portaEstriboPhiMinMm", 6.3), phiT * cv("amarracaoPhiMinFracaoEstribo", 1)) - 1e-9; }); return l.length ? l[0] : 8; })();
-    var tc = cv("transpasseConstrutivoCm", 40), xL = negCorner.esq ? negCorner.esq.ext : -ext.esq, xR = negCorner.dir ? L - negCorner.dir.ext : L + ext.dir, gap = xR - xL;
-    var nPE = cv("portaEstriboNumero", 2), dupla = t.trechos.positivo && t.trechos.positivo.barrasLinha;
-    if (t.fixo && t.fixo.porta) { nPE = t.fixo.porta.n; phiPE = t.fixo.porta.phi; }   /* escolhidos pela pessoa; o φ contra o estribo é verificação no ConcViga */
-    /* ⚠ o transpasse só existe onde há negativa para transpassar: sem ela (apoio extremo sem momento, caso do baldrame) o porta-estribo para no fim das positivas — somar 40 cm ali punha a barra fora do concreto */
-    var tcE = negCorner.esq ? tc : 0, tcD = negCorner.dir ? tc : 0;
-    if (!dupla && gap > 0) criarPos(pos, { elemento: el, tipo: "porta-estribo", nome: "Porta-estribo", phi: phiPE, qtd: nPE, comprimentoCm: acima(gap + tcE + tcD, p), trecho: [xL - tcE, xR + tcD],
-      criterios: ["portaEstriboNumero", "transpasseConstrutivoCm", "amarracaoPhiMinFracaoEstribo"], obs: "ocupa o vão entre as negativas, com " + tc + " cm de transpasse construtivo na ponta em que há negativa (Bastos, Figura 100); φ ≥ φ do estribo (18.3.3.2 Em1)" });
-    else if (dupla) { var bl = t.trechos.positivo.barrasLinha; criarPos(pos, { elemento: el, tipo: "armadura-comprimida", nome: "Armadura de compressão (A's) corrida", phi: bl.phi, qtd: bl.n, comprimentoCm: acima(L + ext.esq + ext.dir, p), trecho: [-ext.esq, L + ext.dir], criterios: ["amarracaoPhiMinFracaoEstribo"], obs: "A's da armadura dupla corrida de apoio a apoio (também amarra os cantos dos estribos)" }); }
-    passo(R, "am.phi", "Barras de amarração dos cantos do estribo", phiPE, "mm", "φ ≥ φ do estribo = " + fmt(phiT, 1) + " mm; cantos inferiores: barras positivas φ " + fmt(pp && pp.barras ? pp.barras.phi : 0, 1), "NBR 6118:2023/Em1:2026 18.3.3.2");
-    if (pp && pp.barras && pp.barras.phi + 1e-9 < phiT) avisos.push("Barras positivas de canto com φ menor que o estribo: viola 18.3.3.2 (Em1).");
-
-    /* --- estribos por zona de cortante */
-    var cis = t.cisalhamento, nEst = 0;
-    if (cis && cis.meio && cis.meio.estribo) {
-      var Lf = L - (larg.esq != null ? larg.esq / 2 : 0) - (larg.dir != null ? larg.dir / 2 : 0), x0 = larg.esq != null ? larg.esq / 2 : 0, aco = (cis.meio.estribo.aco === "CA60" || cis.meio.estribo.phi <= cv("acoCA60PhiMaxMm", 5)) ? "CA-60" : "CA-50";
-      var Cest = comprimentoEstribo(bw, h, cob, phiT, 135), esq = cis.esq.estribo, mei = cis.meio.estribo, dir = cis.dir.estribo, zonas = [];
-      var capMeio = cis.meio.Vc + mei.AswSEf / 100 * cv("bracoZCoef", 0.9) * dCis * cis.meio.fywd, zE = 0, zD = 0;
-      if (diagOk && arr(d.V).length === d.x.length) {
-        var Vs = curva(xcm, d.V, L), i;
-        for (i = 0; i <= L; i++) { if (Vs[i] > capMeio + 1e-9) zE = i; else break; }
-        for (i = L; i >= 0; i--) { if (Vs[i] > capMeio + 1e-9) zD = L - i; else break; }
-        zE = Math.max(0, acima(zE - x0, 5)); zD = Math.max(0, acima(zD - (larg.dir != null ? larg.dir / 2 : 0), 5));
-        if (zE + zD > Lf) { zE = Math.min(zE, Lf); zD = Math.max(0, Lf - zE); }
-        out.zonasEstribo = { esq: zE, dir: zD, capacidadeMeioKN: capMeio };
-      }
-      /* a pessoa pediu estribo mais junto nas pontas: vale em pelo menos um quarto do vão em cada ponta, mesmo que o cortante não peça (e sem diagrama) */
-      var fe = t.fixo && t.fixo.estribo, juntoNasPontas = !!(fe && fe.sPontas && fe.sPontas < fe.s);
-      if (juntoNasPontas) { var q4 = acima(Lf / 4, 5); zE = Math.min(Math.max(zE, q4), Lf); zD = Math.min(Math.max(zD, q4), Lf - zE); }
-      var emZonas = (diagOk && arr(d.V).length === d.x.length) || juntoNasPontas;
-      if (!emZonas) avisos.push("Sem o diagrama de V: estribo mais exigente (menor s) no vão inteiro.");
-      function pior(a, b) { return (a.AswSEf >= b.AswSEf) ? a : b; }
-      if (emZonas) {
-        zonas = [{ nome: "extremo esq.", len: zE, e: esq }, { nome: "meio", len: Lf - zE - zD, e: mei }, { nome: "extremo dir.", len: zD, e: dir }];
-      } else zonas = [{ nome: "vão inteiro", len: Lf, e: pior(pior(esq, mei), dir) }];
-      var agrup = {}, xZ = x0;
-      zonas.forEach(function (z) {
-        var xIni = xZ; xZ += Math.max(z.len, 0);
-        if (!(z.len > 1e-9)) return;
-        var e = z.e, n = conta(z.len, e.s, opc), chave = e.phi + "|" + e.s;
-        agrup[chave] = agrup[chave] || { phi: e.phi, s: e.s, n: 0, partes: [], zonas: [] };
-        agrup[chave].n += n; agrup[chave].partes.push(z.nome + " " + fmt(r2(z.len), 0) + " cm");
-        agrup[chave].zonas.push({ nome: z.nome, x0: xIni, len: z.len, n: n });
-      });
-      Object.keys(agrup).forEach(function (k) {
-        var g = agrup[k], Cg = comprimentoEstribo(bw, h, cob, g.phi, 135);
-        criarPos(pos, { elemento: el, tipo: "estribo", nome: "Estribo φ " + fmt(g.phi, 1) + " c/" + fmt(g.s, 1), phi: g.phi, aco: acoDe(g.phi, aco), qtd: g.n, comprimentoCm: Cg, s: g.s, zonas: g.zonas, ganchos: [{ angulo: 135, pontaCm: ganchoEstribo(g.phi, 135), pinoMm: pinoEstribo(g.phi, acoDe(g.phi, aco)) }, { angulo: 135, pontaCm: ganchoEstribo(g.phi, 135) }],
-          criterios: ["estriboGanchoPhi", "estriboGanchoMinCm", "pinoEstriboPhiCA50Ate10"], obs: "C = 2·((bw−2c)+(h−2c)) + 2·ponta de 135°; zonas: " + g.partes.join(", ") + "; contagem " + (opc.contagem === "arredondar" ? "arredondada (livro)" : "⌈trecho/s⌉") });
-        nEst += g.n;
-      });
-      void Cest;
-    } else pend.push("Estribos: sem o resultado do cisalhamento no tramo.");
-
-    /* --- armadura de pele (h > 60 cm) */
-    if (t.pele && t.pele.necessaria && t.pele.phi) {
-      criarPos(pos, { elemento: el, tipo: "pele", nome: "Armadura de pele", phi: t.pele.phi, qtd: 2 * t.pele.nPorFace, comprimentoCm: acima(L + ext.esq + ext.dir, p), trecho: [-ext.esq, L + ext.dir],
-        criterios: ["peleAlturaMinCm", "peleTaxaPorFace", "peleEspMaxCm"], obs: t.pele.nPorFace + " barras por face, s ≤ " + fmt(r2(t.pele.s), 1) + " cm (17.3.5.2.3 e 18.3.5); corrida de apoio a apoio" });
-    }
-
-    /* --- suspensão: viga apoiada em viga */
-    arr(opc.suspensoes).forEach(function (s) {
-      var sp = suspensao(s.RdKN, s.hApoioCm, s.hSuspCm, mat.fyd, phiT, 2), Cs = comprimentoEstribo(bw, h, cob, phiT, 135);
-      sp.passos.forEach(function (q) { R.push(q); });
-      criarPos(pos, { elemento: el, tipo: "suspensao", nome: "Estribos de suspensão" + (s.id ? " (" + s.id + ")" : ""), phi: phiT, aco: acoDe(phiT), qtd: sp.nEstribos, comprimentoCm: Cs, criterios: ["suspensaoReducao", "suspensaoFracaoLateral", "suspensaoFracaoInterseccao"],
-        obs: "Asusp = " + fmt(r2(sp.Asusp), 2) + " cm²; ≥ 75 % nas faixas de " + fmt(r2(sp.zonaLateralCm), 1) + " cm de cada lado da viga apoiada e ≤ 25 % na interseção (Fig. 18.4 Em1)" });
-      out.suspensoes = (out.suspensoes || []).concat([{ id: s.id, Asusp: sp.Asusp, nEstribos: sp.nEstribos, fator: sp.fator }]);
-    });
-
-    out.ok = true; out.entrada = { L: L, bw: bw, h: h, cob: cob, a: al, ext: ext, gancho: gancho, phiEstribo: phiT, nBarrasPositivas: nPos, nEstribos: nEst };
-    out.tabela = tabelaAco(pos, opc);
-    pend.push("Cada barra do modelo é detalhada como um tramo; a fusão das meias-barras dos apoios intermediários é feita em ConcDetalhe.detalharViga.");
-    return out;
-  }
-
-  /* viga contínua: detalha cada tramo (diags[i]) e funde as meias-barras negativas dos apoios intermediários (esq do tramo i+1 + dir do tramo i, grupo a grupo) */
-  function detalharViga(tramos, diags, opc) {
-    opc = opc || {};
-    var rs = arr(tramos).map(function (t, i) { var o = {}; Object.keys(opc).forEach(function (k) { o[k] = opc[k]; }); o.diag = arr(diags)[i]; o.elemento = (opc.elemento || "viga") + " tramo " + (i + 1); return detalharTramo(t, o); });
-    var fundidas = [];
-    rs.forEach(function (r, i) {
-      if (i === 0 || !r.ok || !rs[i - 1].ok) return;
-      var ant = rs[i - 1].posicoes.filter(function (q) { return q.tipo === "negativa-meia-barra" && q.lado === "dir"; }), atu = r.posicoes.filter(function (q) { return q.tipo === "negativa-meia-barra" && q.lado === "esq"; });
-      ant.sort(function (a, b) { return b.extInterna - a.extInterna; }); atu.sort(function (a, b) { return b.extInterna - a.extInterna; });
-      atu.forEach(function (b, g) {
-        var a = ant[g]; if (!a) return;
-        var q = Math.min(a.qtd, b.qtd), comp = acima(a.extInterna + b.extInterna, passoCm(opc));
-        fundidas.push({ apoio: "P" + (i + 1), phi: a.phi, qtd: q, comprimentoCm: comp, partes: [a.id, b.id], aco: a.aco });
-        a.qtd -= q; b.qtd -= q;
-      });
-    });
-    var todas = [], n = 0;
-    rs.forEach(function (r) { r.posicoes.forEach(function (q) { if (q.qtd > 0) { q.totalM = q.qtd * q.comprimentoCm / 100; q.kg = q.totalM * massaLinear(q.phi); todas.push(q); } }); });
-    fundidas.forEach(function (f) { todas.push({ id: "N", elemento: "viga apoio " + f.apoio, tipo: "negativa-intermediaria", nome: "Negativa no apoio intermediário " + f.apoio, phi: f.phi, aco: f.aco, qtd: f.qtd, comprimentoCm: f.comprimentoCm, totalM: f.qtd * f.comprimentoCm / 100, kg: f.qtd * f.comprimentoCm / 100 * massaLinear(f.phi), ganchos: [], criterios: ["lb25Phi"], obs: "soma das duas meias-barras (Bastos, Figuras 99 e 103)" }); });
-    todas.forEach(function (q) { n++; q.id = "N" + n; });
-    return { ok: rs.every(function (r) { return r.ok; }), tramos: rs, posicoes: todas, fundidas: fundidas, tabela: tabelaAco(todas, opc), rotulo: ROTULO };
-  }
-
-  /* ---------------------------------------------------------------- LAJE */
-  /* l = resultado de ConcLaje.dimensionarLaje; g = { fck?, fyk?, lxCm, lyCm (vãos de eixo a eixo), bordas: { x1:{tipo:"periferia"|"interna", bwCm, vizLxM?, vizHCm?, cotaCm?}, x2, y1, y2 }, bwCm (padrão) }
-   * bordas x1/x2 = ⟂ a x (comprimento ℓy); y1/y2 = ⟂ a y (comprimento ℓx). */
-  function detalharLaje(l, g, opc) {
-    opc = opc || {};
-    var V = VG(), R = [], pos = [], avisos = [], pend = [], out = { id: l && l.id, ok: false, posicoes: pos, avisos: avisos, pendencias: pend, passos: R, rotulo: ROTULO };
-    if (!l || !l.ok || !l.entrada) { out.motivo = "laje sem resultado do dimensionamento (C3)"; return out; }
-    g = g || {}; var en = l.entrada, h = en.h, cPos = en.cobrimentoPos, cNeg = en.cobrimentoNeg, p = passoCm(opc), mat = matDe(g.fck != null ? g.fck : en.fck, g.fyk, {}); if (!mat.ok) { out.motivo = mat.motivo; return out; }
-    var el = opc.elemento || ("laje " + (l.marca || l.id || "")), lx = g.lxCm != null ? g.lxCm : en.lx * 100, ly = g.lyCm != null ? g.lyCm : en.ly * 100, bwP = num(g.bwCm, 15), bd = g.bordas || {};
-    function bordaDe(id) { var b = bd[id] || {}; return { tipo: b.tipo || "interna", bw: num(b.bwCm, bwP), vizLx: b.vizLxM, vizH: b.vizHCm, cota: b.cotaCm, cedida: !!b.cedida }; }
-    function alemEixo(b) { return b.tipo === "periferia" ? Math.max(b.bw / 2 - cPos, cv("lajeArmPositivaAlemEixoApoioCm", 4)) : Math.max(cv("lajePositivaAlemEixoInternaCm", 5), cv("lajeArmPositivaAlemEixoApoioCm", 4)); }
-    function ancLaje(phi, gancho) {
-      var a = V.ancoragemBasica(phi, mat, { aderencia: V.aderencia(h, h - cNeg, false) });
-      return { lb: a.lb, lbGancho: (gancho ? cv("lbAlphaGancho", 0.7) : 1) * a.lb };
-    }
-    var gancho = Math.max(h - cv("lajeGanchoSubtraiCobrimentos", 2) / 2 * (cPos + cNeg), 0);
-    arr(l.armaduras).forEach(function (a) {
-      if (!a.ok || !a.barras) return;
-      var phi = a.barras.phi, s = a.barras.s, id = a.id, dir = id.indexOf("y") >= 0 ? "y" : "x", seg = id.charAt(0);
-      if (a.anticolapso) {
-        var b1 = bordaDe("x1"), la = ancLaje(phi, false), cAc = en.lx * 100 + b1.bw / 2 + la.lb - cPos;
-        var nAc = conta(ly - bwP, s, opc);
-        criarPos(pos, { elemento: el, tipo: "anticolapso", nome: "Armadura inferior anticolapso do balanço (Em1 20.6)", phi: phi, qtd: nAc, comprimentoCm: acima(cAc, p), s: s, dir: "x", criterios: ["lajeBalancoAnticolapso", "lajeBalancoAnticolapsoGammaG"],
-          obs: "ponta do balanço − c + ℓb,nec reto dentro da estrutura principal (ℓb = " + fmt(r2(la.lb), 1) + " cm); dimensionada com γg = 1,4 (decisão do produto)" });
-        return;
-      }
-      if (seg === "A" && id.charAt(1) === "+") {
-        /* positiva na direção dir: vão da direção + além do eixo em cada ponta; cota = outra dimensão face a face */
-        var bE = bordaDe(dir + "1"), bD = bordaDe(dir + "2"), Ldir = dir === "x" ? lx : ly, Lout = dir === "x" ? ly : lx, bO1 = bordaDe(dir === "x" ? "y1" : "x1"), bO2 = bordaDe(dir === "x" ? "y2" : "x2");
-        var comp = Ldir + alemEixo(bE) + alemEixo(bD), cota = Lout - bO1.bw / 2 - bO2.bw / 2;
-        var n = conta(cota, s, opc), sec = id.indexOf("y") >= 0 && !!(l.classificacao && l.classificacao.tipo === "uma-direcao");
-        criarPos(pos, { elemento: el, tipo: sec ? "distribuicao" : "positiva", nome: (sec ? "Distribuição (secundária) dir. " : "Positiva dir. ") + dir, phi: phi, qtd: n, comprimentoCm: acima(comp, p), s: s, dir: dir, trecho: [-alemEixo(bE), Ldir + alemEixo(bD)],
-          criterios: ["lajeArmPositivaAlemEixoApoioCm", "lajePositivaAlemEixoInternaCm"], obs: "vão " + fmt(r2(Ldir), 0) + " cm + além do eixo (≥ 4 cm, 20.1; adotado 5 cm interna / face − c na periferia); " + n + " barras = ⌈" + fmt(r2(cota), 0) + "/" + fmt(s, 1) + "⌉ (cota face a face; 1ª barra a s/2 = " + fmt(s / 2, 1) + " cm da face)" });
-        return;
-      }
-      if (l.balanco && id === "A-x") {
-        var lbB = ancLaje(phi, false), bB = bordaDe("x1"), lb100 = en.lx * 100, vizLxCm = bB.vizLx != null ? bB.vizLx * 100 : null, dentro = Math.max(cv("lajeBalancoNegativaDentroVizinhaFracao", 1.0) * lb100, vizLxCm != null ? cv("lajeNegativaFracaoVao", 0.25) * vizLxCm : 0) + lbB.lb, Cb = (lb100 - cNeg) + bB.bw + dentro + gancho;
-        if (vizLxCm == null) pend.push("Balanço: sem o ℓx da laje vizinha — a penetração usou só ℓbal + ℓb (falta o 0,25·ℓx,viz).");
-        criarPos(pos, { elemento: el, tipo: "negativa-balanco", nome: "Negativa do balanço", phi: phi, qtd: conta(ly - bwP, s, opc), comprimentoCm: acima(Cb, p), s: s, borda: "x1", ganchos: [{ angulo: 90, pontaCm: gancho }], criterios: ["lajeBalancoNegativaDentroVizinhaFracao", "lajeGanchoSubtraiCobrimentos"],
-          obs: "da ponta do balanço (− c) até " + fmt(r2(dentro), 0) + " cm dentro da laje vizinha = max(ℓbal; 0,25·ℓx,viz) + ℓb,nec (decisão do produto, sem fonte de norma) + gancho h − 2c na ponta" });
-        return;
-      }
-      if (l.balanco && id === "A-y") {
-        criarPos(pos, { elemento: el, tipo: "distribuicao", nome: "Distribuição do balanço", phi: phi, qtd: conta(en.lx * 100, s, opc), comprimentoCm: acima(ly + 2 * cv("lajeDistribuicaoAlemEixoCm", 5), p), s: s, dir: "y", criterios: ["lajeDistribuicaoAlemEixoCm"], obs: "perpendicular à negativa principal, ao longo do apoio" });
-        return;
-      }
-      if (seg === "A" && id.charAt(1) === "-") {
-        var ref = id.slice(2);
-        if (/^[xy]$/.test(ref)) { var ri2 = ["x1", "x2", "y1", "y2"].filter(function (r) { return r.charAt(0) === ref && bd[r] && bd[r].tipo === "interna"; }); if (ri2.length === 1) ref = ri2[0]; }   /* uma direção: a negativa fica na borda engastada */
-        var b = bordaDe(ref), ehX = ref.charAt(0) === "x", Lc = ehX ? ly : lx, cotaN = b.cota != null ? b.cota : Lc - bwP;
-        /* ⚠ 27/12/2026: `cedida` olha só o 1º vizinho. Borda com dois vizinhos em que só o 1º ficou com a barra saía inteira, e o outro encontro ficava SEM negativa em laje nenhuma
-           (9 % das plantas sorteadas). Com trechos, quem decide é cada trecho, logo abaixo. */
-        if (!a.construtiva && bd[ref] && bd[ref].cedida && arr(bd[ref].trechos).every(function (q) { return !q.vizId || q.cedida; })) { avisos.push("Negativa da borda " + ref + ": a barra da borda comum é detalhada na laje vizinha " + (bd[ref].vizId || "") + " (a de maior armadura), sem contar duas vezes."); return; }
-        if (a.construtiva) {
-          var ext1 = (a.extensao != null ? a.extensao : 0.15 * en.lx) * 100, cc = ext1 + b.bw - cNeg + gancho;
-          criarPos(pos, { elemento: el, tipo: "negativa-borda", nome: "Negativa de borda sem continuidade (" + ref + ")", phi: phi, qtd: conta(a.cotaCm != null ? a.cotaCm : cotaN, s, opc), comprimentoCm: acima(cc, p), s: s, borda: ref, criterios: ["lajeBordaNegativaExtensaoFracaoVaoMenor"],
-            obs: "0,15·ℓx a partir da face + a largura da viga − c + gancho h − 2c (19.3.3.2); quantidade ⌈cota/s⌉, 1ª barra a s/2 da face" });
-          /* o pedaço da borda engastada que não tem vizinha do outro lado (js/alvlaje.js) */
-          if (a.cotaCm != null) { pos[pos.length - 1].iniBordaCm = num(a.iniCm, 0); pos[pos.length - 1].trechosBorda = [{ vizId: null, cotaCm: a.cotaCm }]; }
-          return;
-        }
-        var trsB = arr(bd[ref] && bd[ref].trechos).filter(function (q) { return !!q.vizId; });
-        if (trsB.length && trsB.length === arr(bd[ref].trechos).length && !a.construtiva) {
-          var proprios = trsB.filter(function (q) { return !q.cedida; });
-          if (!proprios.length) { avisos.push("Negativa da borda " + ref + ": todos os trechos são detalhados nas lajes vizinhas (a de maior armadura), sem contar duas vezes."); return; }
-          var grupos = {}, ordemG = [];
-          proprios.forEach(function (q) { var kk = q.vizLxM + "|" + q.vizHCm; if (!grupos[kk]) { grupos[kk] = { vizLx: q.vizLxM, vizH: q.vizHCm, cota: 0, trechos: [] }; ordemG.push(kk); } grupos[kk].cota += q.cotaCm; grupos[kk].trechos.push({ vizId: q.vizId, cotaCm: q.cotaCm }); });
-          var sufixoB = ordemG.length > 1;
-          ordemG.forEach(function (kk, gi) {
-            var G = grupos[kk], an2 = ancLaje(phi, true), xv2 = Math.max(en.lx * 100, G.vizLx != null ? G.vizLx * 100 : en.lx * 100);
-            var c12 = cv("lajeNegativaFracaoVao", 0.25) * xv2 + an2.lbGancho, c12r = opc.arredondaNegativa === "livro" ? proximo(c12, cv("lajeNegativaArredondaLivroCm", 10)) : acima(c12, p), gV2 = G.vizH != null ? Math.max(G.vizH - cv("lajeGanchoSubtraiCobrimentos", 2) * cPos, 0) : gancho;
-            var Cn2 = 1.5 * c12r + gancho + gV2, ini2 = 0; for (var qi = 0; qi < gi; qi++) ini2 += grupos[ordemG[qi]].cota;
-            criarPos(pos, { elemento: el, tipo: "negativa", nome: "Negativa na borda " + ref + " (arranjo 3)" + (sufixoB ? ", trecho " + (gi + 1) + " de " + ordemG.length : ""), phi: phi, qtd: conta(G.cota, s, opc), comprimentoCm: Cn2, s: s, borda: ref, ganchos: [{ angulo: 90, pontaCm: gancho }, { angulo: 90, pontaCm: gV2 }], criterios: ["lajeNegativaFracaoVao", "lajeGanchoSubtraiCobrimentos", "lbAlphaGancho"],
-              obs: "C = 1,5·(0,25·ℓx + ℓb,gancho) + ganchos (h − 2c), ℓx = " + fmt(r2(xv2), 0) + " cm, ℓb,gancho = " + fmt(r2(an2.lbGancho), 1) + " cm (critério da NB-1/78 pelo Bastos — decisão do produto); borda com mais de um vizinho: trecho de " + fmt(r2(G.cota), 0) + " cm (" + G.trechos.map(function (q) { return q.vizId; }).join(", ") + "), contado UMA vez; quantidade ⌈trecho/s⌉" });
-            pos[pos.length - 1].trechosBorda = G.trechos; pos[pos.length - 1].iniBordaCm = ini2; pos[pos.length - 1].grupo = gi; pos[pos.length - 1].ngrupos = ordemG.length;
-          });
-          return;
-        }
-        var an = ancLaje(phi, true), xv = Math.max(en.lx * 100, b.vizLx != null ? b.vizLx * 100 : en.lx * 100);
-        var c1 = cv("lajeNegativaFracaoVao", 0.25) * xv + an.lbGancho, c1r = opc.arredondaNegativa === "livro" ? proximo(c1, cv("lajeNegativaArredondaLivroCm", 10)) : acima(c1, p), gV = b.vizH != null ? Math.max(b.vizH - cv("lajeGanchoSubtraiCobrimentos", 2) * cPos, 0) : gancho;
-        var Cn = 1.5 * c1r + gancho + gV;
-        criarPos(pos, { elemento: el, tipo: "negativa", nome: "Negativa na borda " + ref + " (arranjo 3)", phi: phi, qtd: conta(cotaN, s, opc), comprimentoCm: Cn, s: s, borda: ref, ganchos: [{ angulo: 90, pontaCm: gancho }, { angulo: 90, pontaCm: gV }], criterios: ["lajeNegativaFracaoVao", "lajeGanchoSubtraiCobrimentos", "lbAlphaGancho"],
-          obs: "C = 1,5·(0,25·ℓx + ℓb,gancho) + ganchos (h − 2c), ℓx = " + fmt(r2(xv), 0) + " cm, ℓb,gancho = " + fmt(r2(an.lbGancho), 1) + " cm (critério da NB-1/78 pelo Bastos — decisão do produto); quantidade ⌈cota/s⌉, 1ª barra a s/2 da face" });
-      }
-    });
-    if (l.balanco) pend.push("Laje em balanço: o comprimento da negativa dentro da laje vizinha é max(ℓbal; 0,25·ℓx,viz) + ℓb — a 6118 não fixa; DECISÃO DO PRODUTO sem fonte, conferir (lajeBalancoNegativaDentroVizinhaFracao).");
-    /* estribo de laje (20.4): só quando houver */
-    if (l.estribos && l.estribos.phi != null) {
-      var ok204 = l.estribos.phi <= cv("lajeEstriboPhiMaxFracaoH", 0.05) * h * 10 + 1e-9;
-      passo(R, "ls.phi", "Diâmetro do estribo de laje", l.estribos.phi, "mm", "φ ≤ h/20 = " + fmt(r2(h * 10 / 20), 2) + " mm" + (ok204 ? "" : " — NÃO ATENDE"), "NBR 6118:2023/Em1:2026 20.4");
-      if (!ok204) avisos.push("Estribo de laje φ " + fmt(l.estribos.phi, 1) + " mm > h/20 (20.4 Em1): NÃO ATENDE.");
-    }
-    pend.push("Armadura de canto para momentos volventes (Figura 25 do Bastos): NÃO detalhada (pendência da C3).");
-    out.ok = true; out.entrada = en; out.tabela = tabelaAco(pos, opc);
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- PILAR */
-  /* p = resultado de ConcPilar.dimensionarPilar (ok); g = { LCm (altura do lance), fck, caa, ultimoLance?, hVigaTopoCm?, cobCm? } */
-  function detalharPilar(p, g, opc) {
-    opc = opc || {};
-    var V = VG(), R = [], pos = [], avisos = [], pend = [], out = { id: p && p.id, ok: false, posicoes: pos, avisos: avisos, pendencias: pend, passos: R, rotulo: ROTULO };
-    if (!p || !p.ok || !p.armadura || !p.secao) { out.motivo = "pilar sem resultado do dimensionamento (C4)"; return out; }
-    g = g || {}; var mat = matDe(g.fck != null ? g.fck : 25, g.fyk, {}); if (!mat.ok) { out.motivo = mat.motivo; return out; }
-    var el = opc.elemento || ("pilar " + (p.marca || p.id || "")), a = p.armadura, e = p.estribos, hx = p.secao.hx, hy = p.secao.hy, L = g.LCm, pa = passoCm(opc), cob = g.cobCm != null ? g.cobCm : V.cobrimento(num(g.caa, 2), mat.fck, false);
-    if (!(L > 0)) { out.motivo = "falta a altura do lance (LCm)"; return out; }
-    var phi = a.phi, lc = traspasseComprimida(phi, mat, { AsCalc: Math.min(a.AsCalc, a.AsEf), AsEf: a.AsEf, aderencia: "boa" }), l0c = acima(lc.l0c, pa);
-    lc.passos.forEach(function (q) { R.push(q); }); lc.avisos.forEach(function (q) { avisos.push(q); });
-    var ultimo = !!g.ultimoLance, compBar = L + (ultimo ? 0 : l0c);
-    if (ultimo) {
-      var hv = num(g.hVigaTopoCm, 0), disp = hv - cob, lbn = lc.lbNec;
-      if (hv > 0) { compBar = L + Math.max(disp, 0); if (lbn > disp + 1e-9) avisos.push("Último lance: ℓb,nec = " + fmt(r2(lbn), 1) + " cm não cabe na viga de cobertura (" + fmt(r2(disp), 1) + " cm) sem gancho; barra comprimida é ancorada SEM gancho (9.4.2.1): aumente a viga ou use mais barras."); }
-      else { compBar = L + lbn; pend.push("Último lance sem a altura da viga de cobertura: adotado ℓb,nec reto acima do piso (" + fmt(r2(lbn), 1) + " cm)."); }
-    } else pend.push("Espera para o lance de cima: ℓ0c = " + fmt(l0c, 0) + " cm (9.5.2.3), todas as barras emendadas na mesma seção (permitido para armadura comprimida, Tabela 9.3).");
-    criarPos(pos, { elemento: el, tipo: "longitudinal", nome: "Longitudinal do lance" + (ultimo ? " (último)" : " + espera"), phi: phi, qtd: a.n, comprimentoCm: acima(compBar, pa), criterios: ["traspasseCompMinFracaoLb", "traspasseMinPhi", "traspasseMinMm", "barraComprimidaSemGancho", "traspasseBitolaMaxMm"],
-      obs: "lance " + fmt(L, 0) + " cm" + (ultimo ? "" : " + ℓ0c " + fmt(l0c, 0) + " cm") + "; ℓb = " + fmt(r2(lc.lb), 1) + " cm (boa aderência, vertical)" });
-    /* taxa na região de emenda: 2·As,ef ≤ 8 % Ac (a soma das armaduras sobrepostas) */
-    var Ac = hx * hy, tx = 2 * a.AsEf / Ac;
-    passo(R, "pe.taxa", "Taxa na região de emenda (todas as barras emendadas)", tx, "-", "2·As,ef/Ac ≤ 2·" + fmt(100 * cv("pilarAsMaxTaxa", 0.04), 0) + " %", "NBR 6118 17.3.5.3.2 (8 % incluindo a sobreposição)");
-    if (!ultimo && tx > 2 * cv("pilarAsMaxTaxa", 0.04) + 1e-9) avisos.push("Taxa de armadura na emenda " + fmt(r2(100 * tx), 2) + " % acima de 8 %: escalone as emendas.");
-    /* estribos e grampos */
-    if (e) {
-      var phiT = e.phiT, s = e.s, acoT = acoDe(phiT), Ce = comprimentoEstribo(hx, hy, cob, phiT, 135), nBase = conta(L, s, opc);
-      /* contagem no lance: ⌈L/s⌉ (Bastos, Pilares Fig. 81: lance de 300 cm com N2 – 15 c/20 = 300/20), L de eixo a eixo de viga — o trecho dentro da viga/laje também leva estribo (18.4.3). A EMENDA (espera do lance de baixo, no pé deste lance; não existe no térreo, arranque = C9)
-       * leva: extras para ΣAst nos terços (9.5.2.4.1) e UM estribo 4φ além de cada ponta da emenda comprimida (9.5.2.4.2) */
-      var te = transversalEmenda(phi, 100, l0c, phiT, s, 2, true), lapAqui = !g.primeiroLance, nAlem = lapAqui ? 2 : 0, nExtra = lapAqui ? 2 * te.extras + nAlem : 0;
-      te.passos.forEach(function (q) { R.push(q); });
-      criarPos(pos, { elemento: el, tipo: "estribo", nome: "Estribo φ " + fmt(phiT, 1) + " c/" + fmt(s, 1), phi: phiT, aco: acoT, qtd: nBase + nExtra, comprimentoCm: Ce, s: s, ganchos: [{ angulo: 135, pontaCm: ganchoEstribo(phiT, 135), pinoMm: pinoEstribo(phiT, acoT) }, { angulo: 135, pontaCm: ganchoEstribo(phiT, 135) }],
-        criterios: ["pilarEstriboPhiMinMm", "pilarEstriboSmaxMm", "estriboGanchoPhi"], obs: "18.4.3: φt ≥ max(5 mm; φ/4), s ≤ min(20 cm; menor lado; 12φ); " + nBase + " ao longo do lance (⌈L/s⌉, Bastos Fig. 81)" + (nExtra ? " + " + nExtra + " na emenda (9.5.2.4: " + (2 * te.extras) + " nos terços, " + nAlem + " a 4φ além das pontas)" : "") });
-      var semP = arr(e.semProtecao), xs = {}, ys = {};
-      semP.forEach(function (q) { var nx = Math.abs(q.x) / (hx / 2), ny = Math.abs(q.y) / (hy / 2); if (ny >= nx) xs[Math.round(q.x * 100)] = 1; else ys[Math.round(q.y * 100)] = 1; });
-      var porX = Object.keys(xs).length, porY = Object.keys(ys).length;
-      if (porX + porY !== e.grampos) avisos.push("Grampos: " + (porX + porY) + " pelas posições, " + e.grampos + " no C4 — conferir.");
-      [[porX, hy, "atravessa a dimensão de " + fmt(hy, 0) + " cm (barras das faces paralelas a x)"], [porY, hx, "atravessa a dimensão de " + fmt(hx, 0) + " cm (barras das faces paralelas a y)"]].forEach(function (q) {
-        if (q[0] <= 0) return;
-        var Cg = comprimentoGrampo(q[1], cob, phiT, cv("grampoGanchoAnguloMin", 135));
-        criarPos(pos, { elemento: el, tipo: "grampo", nome: "Grampo (estribo suplementar) φ " + fmt(phiT, 1), phi: phiT, aco: acoT, qtd: q[0] * (nBase + nExtra), comprimentoCm: Cg, s: s, dir: q[1] === hy ? "x" : "y", ganchos: [{ angulo: 135, pontaCm: ganchoEstribo(phiT, 135) }, { angulo: 135, pontaCm: ganchoEstribo(phiT, 135) }],
-          criterios: ["grampoGanchoAnguloMin", "pilarFlambagemDistPhiT"], obs: "18.2.4 + Fig. 18.2 (Em1): barra reta com ganchos de 135° a 180° envolvendo a longitudinal, mesmo φ e espaçamento do estribo; " + q[2] });
-      });
-    } else pend.push("Estribos do pilar ausentes no resultado (C4): detalhamento transversal pendente.");
-    pend.push("Arranque na fundação (térreo): C9 — o comprimento do lance térreo não inclui a espera da sapata/bloco.");
-    out.ok = true; out.entrada = { LCm: L, l0c: l0c, lb: lc.lb, cobrimento: cob }; out.tabela = tabelaAco(pos, opc);
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- integração com a C1–C4 (sobrado) */
-  function diagDeAnalise(an, bid) {
-    var ELU = arr(an.combinacoes).filter(function (c) { return c.tipo === "ELU"; }), o = null;
-    ELU.forEach(function (c) {
-      var r = an.resultados[c.id], s = r && r.esforcos[bid] ? r.esforcos[bid].estacoes : null; if (!s || !s.length) return;
-      if (!o) o = { x: s.map(function (q) { return q.x - s[0].x; }), Mmax: s.map(function () { return -Infinity; }), Mmin: s.map(function () { return Infinity; }), V: s.map(function () { return 0; }) };
-      s.forEach(function (q, i) { o.Mmax[i] = Math.max(o.Mmax[i], q.Mz); o.Mmin[i] = Math.min(o.Mmin[i], q.Mz); o.V[i] = Math.max(o.V[i], Math.abs(q.Vy)); });
-    });
-    return o;
-  }
-
-  /* geometria da laje do MODELO (ConcModelo) para o detalhamento: mesma ordem de bordas do ConcCalcular.entradaLaje (x1,x2 = bordas longas; y1,y2 = curtas), largura da viga de apoio e a laje
-   * vizinha de cada borda engastada (outra laje do outro lado da mesma viga) */
-  function gDeLajeModelo(an, lm) {
-    var m = an.modelo, ed = arr(lm.ed), L = ed.map(function (e) { return e.L; });
-    if (ed.length !== 4) return null;
-    var curtas = L[0] <= L[1] ? [0, 2] : [1, 3], longas = L[0] <= L[1] ? [1, 3] : [0, 2], map = { x1: longas[0], x2: longas[1], y1: curtas[0], y2: curtas[1] }, vigas = m.pecas.vigas, bordas = {}, bws = [];
-    Object.keys(map).forEach(function (ref) {
-      var e = ed[map[ref]], ap = arr(e.apoios)[0], bw = ap && vigas[ap.viga] ? vigas[ap.viga].b * 100 : null, viz = null;
-      if (bw != null) bws.push(bw);
-      if (e.tipo === "engastada") arr(m.lajes).forEach(function (o) {
-        if (o === lm || viz || Math.abs(o.topo - lm.topo) > 0.05) return;
-        arr(o.ed).forEach(function (oe) { if (viz) return; arr(oe.apoios).forEach(function (oa) { if (!viz && ap && oa.viga === ap.viga && oa.lado !== ap.lado && Math.min(oa.sb, ap.sb) - Math.max(oa.sa, ap.sa) > 0.05) viz = o; }); });
-      });
-      bordas[ref] = { tipo: e.tipo === "engastada" ? "interna" : "periferia", bwCm: bw, cotaCm: e.L * 100, vizLxM: viz ? Math.min.apply(null, viz.ed.map(function (q) { return q.L; })) : null, vizHCm: viz ? viz.h * 100 : null, vizId: viz ? viz.id : null };
-      /* C8: a borda pode ter MAIS DE UM vizinho (uma laje grande ao lado de duas menores): um trecho por apoio e por vizinho, com o comprimento da sobreposição (a barra negativa é contada uma vez por trecho) */
-      if (e.tipo === "engastada") {
-        var trs = [];
-        arr(e.apoios).forEach(function (ap2) {
-          var achou = false;
-          arr(m.lajes).forEach(function (o) {
-            if (o === lm || Math.abs(o.topo - lm.topo) > 0.05) return;
-            arr(o.ed).forEach(function (oe) { arr(oe.apoios).forEach(function (oa) {
-              var ov = Math.min(oa.sb, ap2.sb) - Math.max(oa.sa, ap2.sa);
-              if (oa.viga === ap2.viga && oa.lado !== ap2.lado && ov > 0.05) { achou = true; trs.push({ vizId: o.id, cotaCm: ov * 100, vizLxM: Math.min.apply(null, o.ed.map(function (q) { return q.L; })), vizHCm: o.h * 100, ini: Math.max(oa.sa, ap2.sa) - ap2.sa }); }
-            }); });
-          });
-          if (!achou) trs.push({ vizId: null, cotaCm: (ap2.sb - ap2.sa) * 100, vizLxM: null, vizHCm: null, ini: 0 });
-        });
-        if (trs.length) bordas[ref].trechos = trs;
-      }
-    });
-    var bwM = bws.length ? bws.reduce(function (a, b) { return a + b; }, 0) / bws.length : 15;
-    return { lxCm: Math.min(L[0], L[1]) * 100, lyCm: Math.max(L[0], L[1]) * 100, bwCm: bwM, bordas: bordas };
-  }
-
-  /* an = ConcAnalise.rodar (estacoes ≥ 21); dv = ConcViga.dimensionarDeAnalise; dp = ConcPilar.dimensionarDeAnalise; lajes = [{ res: dimensionarLaje, g }] (opcional).
-   * Volume de concreto = PP/γc do C1 (peso próprio do modelo ÷ 25 kN/m³). Devolve elementos, tabela total e a taxa kg/m³. */
-  function detalharDeAnalise(an, dv, dp, lajes, opc) {
-    opc = opc || {};
-    var out = { ok: true, vigas: [], pilares: [], lajes: [], avisos: [], pendencias: [], rotulo: ROTULO }, todas = [], semV = 0;
-    arr(dv && dv.vigas).forEach(function (v) {
-      v.tramos.forEach(function (t) {
-        var diag = diagDeAnalise(an, t.id), pv = an.modelo.pecas.vigas[(an.modelo.barras.filter(function (b) { return b.id === t.id; })[0] || {}).peca] || {};
-        var r = detalharTramo(t, { diag: diag, elemento: "viga " + (v.marca || pv.marca || t.id), passoCm: opc.passoCm, contagem: opc.contagem, perda: opc.perda });
-        if (!r.ok) { semV++; out.avisos.push("Viga " + (v.marca || t.id) + ": sem detalhamento (" + r.motivo + ")"); return; }
-        /* o tramo pode atender no cálculo e a barra de cima não ancorar no apoio: só o detalhamento vê, e o aviso ficava preso na peça, sem chegar ao memorial */
-        r.avisos.forEach(function (a) { if (/NÃO ATENDE/.test(a)) out.avisos.push("Viga " + (v.marca || pv.marca || t.id) + ": " + a); });
-        out.vigas.push(r); r.posicoes.forEach(function (q) { todas.push(q); });
-      });
-    });
-    var lanceL = {};
-    an.modelo.barras.forEach(function (b) { if (b.tipo === "pilar") lanceL[b.id] = b.L; });
-    var topo = Math.max.apply(null, an.modelo.nos.map(function (n) { return n.y; })), ymin = Math.min.apply(null, an.modelo.nos.map(function (n) { return n.y; }));
-    arr(dp && dp.pilares).forEach(function (q) {
-      if (!q.ok) { out.avisos.push("Pilar " + (q.marca || q.id) + ": sem detalhamento (sem resultado do C4)"); return; }
-      var Lm = q.lance && q.lance.L != null ? q.lance.L : lanceL[q.id], ult = q.lance ? Math.abs(q.lance.topo - topo) < 1e-6 : false;
-      var r = detalharPilar(q, { LCm: Lm * 100, fck: an.modelo.fck || opc.fck, caa: opc.caa, ultimoLance: ult, primeiroLance: q.lance && ymin != null ? Math.abs(q.lance.base - ymin) < 1e-6 : false, hVigaTopoCm: opc.hVigaTopoCm }, { passoCm: opc.passoCm, contagem: opc.contagem, perda: opc.perda });
-      if (!r.ok) { out.avisos.push("Pilar " + (q.marca || q.id) + ": " + r.motivo); return; }
-      out.pilares.push(r); r.posicoes.forEach(function (p) { todas.push(p); });
-    });
-    /* borda comum a duas lajes: a barra negativa é detalhada UMA vez, na laje de maior armadura na borda (empate: a de menor id) */
-    var asDe = {};
-    function refsInternas(g, dir) { return ["x1", "x2", "y1", "y2"].filter(function (r) { return r.charAt(0) === dir && g && g.bordas && g.bordas[r] && g.bordas[r].tipo === "interna"; }); }
-    arr(lajes).forEach(function (L) { arr(L.res && L.res.armaduras).forEach(function (a) {
-      if (!a.barras) return;
-      if (a.borda) asDe[(L.res.id) + "." + a.borda] = a.barras.AsEf;
-      else if (/^A-[xy]$/.test(a.id)) { var ri = refsInternas(L.g, a.id.charAt(2)); if (ri.length === 1) asDe[L.res.id + "." + ri[0]] = a.barras.AsEf; }   /* laje em UMA direção: a negativa "A-x" é a da borda interna (a engastada) */
-    }); });
-    arr(lajes).forEach(function (L) {
-      Object.keys(L.g && L.g.bordas || {}).forEach(function (ref) {
-        var b = L.g.bordas[ref]; if (!b.vizId) return;
-        var meu = asDe[L.res.id + "." + ref], outro = null;
-        arr(lajes).forEach(function (Q) { if (Q.res.id === b.vizId) Object.keys(Q.g && Q.g.bordas || {}).forEach(function (r2k) { if (Q.g.bordas[r2k].vizId === L.res.id && asDe[Q.res.id + "." + r2k] != null) outro = asDe[Q.res.id + "." + r2k]; }); });
-        if (meu == null || outro == null) return;
-        b.cedida = meu < outro - 1e-9 || (Math.abs(meu - outro) <= 1e-9 && String(L.res.id) > String(b.vizId));
-      });
-    });
-    /* por TRECHO de cada vizinho: a barra de um trecho é detalhada numa laje só (a de maior armadura na borda; empate: a de menor id) */
-    arr(lajes).forEach(function (L) {
-      Object.keys(L.g && L.g.bordas || {}).forEach(function (ref) {
-        var b = L.g.bordas[ref], meu = asDe[L.res.id + "." + ref];
-        arr(b.trechos).forEach(function (tr) {
-          if (!tr.vizId || meu == null) return;
-          var outro = null;
-          arr(lajes).forEach(function (Q) { if (Q.res.id === tr.vizId) Object.keys(Q.g && Q.g.bordas || {}).forEach(function (r2k) { arr(Q.g.bordas[r2k].trechos).forEach(function (t2) { if (t2.vizId === L.res.id && asDe[Q.res.id + "." + r2k] != null) outro = asDe[Q.res.id + "." + r2k]; }); }); });
-          if (outro == null) return;
-          tr.cedida = meu < outro - 1e-9 || (Math.abs(meu - outro) <= 1e-9 && String(L.res.id) > String(tr.vizId));
-        });
-      });
-    });
-    arr(lajes).forEach(function (L) {
-      var r = detalharLaje(L.res, L.g, { passoCm: opc.passoCm, contagem: opc.contagem, perda: opc.perda });
-      if (!r.ok) { out.avisos.push("Laje " + ((L.res && L.res.marca) || (L.res && L.res.id)) + ": sem detalhamento (" + r.motivo + ")"); return; }
-      out.lajes.push(r); r.posicoes.forEach(function (p) { todas.push(p); });
-    });
-    out.posicoes = todas; out.tabela = tabelaAco(todas, opc);
-    /* VOLUME só das peças DETALHADAS (bruto: soma b·h·L sem descontar as interseções viga/pilar/laje, o que deixa a taxa um pouco BAIXA). A taxa fica PARCIAL enquanto faltar qualquer coisa: nunca use taxaKgM3 como taxa do projeto. */
-    var vol = 0, faltou = [], idsLajeDet = {};
-    out.vigas.forEach(function (r) { vol += r.entrada.bw * r.entrada.h * r.entrada.L / 1e6; });
-    out.pilares.forEach(function (r) { var q = arr(dp.pilares).filter(function (z) { return z.id === r.id; })[0]; if (q) vol += q.secao.hx * q.secao.hy * r.entrada.LCm / 1e6; });
-    out.lajes.forEach(function (r) { idsLajeDet[r.id] = 1; vol += r.entrada.lx * r.entrada.ly * r.entrada.h / 100; });
-    arr(dv && dv.vigas).forEach(function (v) { if (!out.vigas.some(function (r) { return r.id === v.tramos[0].id; })) faltou.push("viga " + (v.marca || v.id) + " sem detalhamento"); });
-    arr(dp && dp.pilares).forEach(function (q) { if (!out.pilares.some(function (r) { return r.id === q.id; })) faltou.push("pilar " + (q.marca || q.id) + (q.atende === false ? " (reprovado no C4: sem armadura)" : " sem detalhamento")); });
-    arr(an.modelo.lajes).forEach(function (l) { if (!idsLajeDet[l.id]) faltou.push("laje " + (l.marca || l.id) + (l.tipo !== "macica" ? " (" + l.tipo + ": fora do motor)" : " sem detalhamento")); });
-    faltou.push("arranque na fundação / espera da sapata (C9)", "armadura de canto de laje (momentos volventes)", "escadas, reservatórios e peças fora do modelo estrutural");
-    out.volumeDetalhadoM3 = vol; out.faltou = faltou; out.taxaParcial = true;
-    out.taxaKgM3 = null;   /* de propósito: só existe taxaParcialKgM3 enquanto o resultado for parcial */
-    out.taxaParcialKgM3 = vol > 0 ? out.tabela.totalKg / vol : null; out.taxaParcialKgM3ComPerda = vol > 0 ? out.tabela.totalKgComPerda / vol : null;
-    out.avisoTaxa = "TAXA PARCIAL (" + (out.taxaParcialKgM3 != null ? fmt(r2(out.taxaParcialKgM3), 1) : "-") + " kg/m³ líquidos): volume só das peças detalhadas, bruto (sem descontar interseções); falta: " + faltou.join("; ") + ". NÃO usar como taxa do orçamento.";
-    var PP = an.cargas && an.cargas.totais ? an.cargas.totais.PP : null; if (PP != null) out.volumeConcretoModeloM3 = PP / cv("pesoConcretoArmado", 25);
-    out.avisos.push(out.avisoTaxa);
-    out.avisos.push("Cada barra de viga do modelo é um tramo com apoios nos extremos: nos apoios intermediários cada tramo leva a sua meia-barra e o gancho do extremo — a favor da segurança.");
-    return out;
-  }
-
-  var ConcDetalhe = {
-    massaLinear: massaLinear, acoDe: acoDe, ganchoEstribo: ganchoEstribo, pinoEstribo: pinoEstribo, ganchoTracao: ganchoTracao, comprimentoEstribo: comprimentoEstribo, comprimentoGrampo: comprimentoGrampo,
-    alfa0t: alfa0t, traspasseTracionada: traspasseTracionada, traspasseComprimida: traspasseComprimida, transversalEmenda: transversalEmenda, forcaApoioExtremo: forcaApoioExtremo,
-    grampoAncoragem: grampoAncoragem, suspensao: suspensao, curva: curva, decalar: decalar, cobrir: cobrir, criarPos: criarPos, tabelaAco: tabelaAco,
-    detalharTramo: detalharTramo, detalharViga: detalharViga, detalharLaje: detalharLaje, detalharPilar: detalharPilar, detalharDeAnalise: detalharDeAnalise, diagDeAnalise: diagDeAnalise, gDeLajeModelo: gDeLajeModelo, conta: conta
-  };
-  global.ConcDetalhe = ConcDetalhe;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcDetalhe;
+/*RA:ae260e90f2768381a0e451ca72346176:d85fe47c9bef8de4b54727eacac8b7aa*/
+(function (a) {
+"use strict";
+function b(T, U) { if (a[T]) return a[T]; if (typeof require === "function") { try { return require(U); } catch (V) {} } return null; }
+function c() { return b("ConcDadosCalc", "./concdadoscalc.js"); }
+function d() { return b("ConcViga", "./concviga.js"); }
+function e(T, U) { var V = c(); return V ? V.v(T, U) : U; }
+function f(T) { return Array.isArray(T) ? T : []; }
+function g(T, U) { if (T == null || T === "") return U; var V = Number(T); return isFinite(V) ? V : U; }
+function h(T) { return Math.round(T * 100) / 100; }
+function i(T, U) { return (Math.round(T * Math.pow(10, U)) / Math.pow(10, U)).toString().replace(".", ","); }
+function j(T) { return Math.PI * (T / 10) * (T / 10) / 4; }
+function k(T, U, V, W, X, Y, Z) { T.push({ id: U, nome: V, valor: W, unidade: X, formula: Y, item: Z }); return W; }
+var l = "Cálculo de apoio — o engenheiro responsável confere e assina (ART)";
+function m(T) { return T && T.passoCm != null ? T.passoCm : e("detalheArredondaCm", 5); }
+function n(T, U) { return U > 1 ? Math.ceil(T / U - 1e-9) * U : T; }
+function o(T, U) { return U > 1 ? Math.round(T / U) * U : T; }
+function p(T, U, V) {
+if (!(U > 0) || !(T > 0)) return 0;
+var W = V && V.contagem === "arredondar" || (V && V.contagem == null && !(e("detalheContagemCima", 1) > 0));
+return Math.max(1, W ? Math.round(T / U) : Math.ceil(T / U - 1e-9));
+}
+function q(T) { return e("massaLinearCoef", 0.006165) * T * T; }
+function r(T, U) { return U || (T <= e("acoCA60PhiMaxMm", 5) + 1e-9 ? "CA-60" : "CA-50"); }
+function s(T, U) {
+if (U === 90) return Math.max(e("estriboGancho90Phi", 10) * T / 10, e("estriboGancho90MinCm", 7));
+return Math.max(e("estriboGanchoPhi", 5) * T / 10, e("estriboGanchoMinCm", 5));
+}
+function t(T, U) {
+var V = U === "CA-60" || U === "CA60" ? e("pinoEstriboPhiCA60", 3) : (T <= 10 ? e("pinoEstriboPhiCA50Ate10", 3) : (T < 20 ? e("pinoEstriboPhiCA50De10a20", 5) : e("pinoEstriboPhiCA50Mais20", 8)));
+return V * T;
+}
+function u(T, U, V) {
+var W = U === 45 ? e("ganchoTracao45Phi", 4) : (U === 180 ? e("ganchoTracaoSemicircularPhi", 2) : e("ganchoTracao90Phi", 8));
+return n(W * T / 10, m(V));
+}
+function v(T, U, V, W, X) { return 2 * ((T - 2 * V) + (U - 2 * V)) + 2 * s(W, X || 135); }
+function w(T, U, V, W) { return (T - 2 * U) + 2 * s(V, W || e("grampoGanchoAnguloMin", 135)); }
+function x(T, U, V) { var W = d(); return W ? W.material(T, U, V || {}) : { ok: false, motivo: "ConcViga ausente" }; }
+function y(T) {
+var U = e("traspasseAlfa0tPct", [20, 25, 33, 50]), V = e("traspasseAlfa0tValores", [1.2, 1.4, 1.6, 1.8, 2.0]), W;
+for (W = 0; W < U.length; W++) if (T <= U[W] + 1e-9) return V[W];
+return V[V.length - 1];
+}
+function z(T, U, V, W) {
+W = W || {};
+var X = W.phiOutroMm ? Math.min(T, W.phiOutroMm) : T, Y = W.phiOutroMm ? Math.max(T, W.phiOutroMm) : T; T = X;
+var Z = d(), _ = [], $ = Z.ancoragemNecessaria(T, U, W.AsCalc != null ? W.AsCalc : 1, W.AsEf != null ? W.AsEf : 1, { aderencia: W.aderencia || "boa", gancho: false });
+var aa = y(V), ba = [], ca = true;
+var da = Math.max(e("traspasseMinFracaoLb", 0.3) * aa * $.lb, e("traspasseMinPhi", 15) * T / 10, e("traspasseMinMm", 200) / 10);
+var ea = Math.max(aa * $.lbNec, da);
+if (Y > e("traspasseBitolaMaxMm", 32)) { ca = false; ba.push("φ " + i(Y, 1) + " mm > 32 mm: emenda por traspasse não permitida (9.5.2); use luva ou solda."); }
+var fa = g(W.distLivreCm, 0), ga = e("traspasseDistLivrePhi", 4) * T / 10;
+if (fa > ga + 1e-9) { ea += fa; k(_, "tr.dl", "Distância livre acrescida", fa, "cm", "distância livre > 4φ: soma-se ao ℓ0t", "NBR 6118 9.5.2.2.2"); }
+var ha = W.camadas > 1 ? e("traspasseProporcaoMaisCamadas", 0.5) : e("traspasseProporcaoUmaCamada", 1.0);
+if (V / 100 > ha + 1e-9) ba.push("Proporção de barras emendadas na mesma seção (" + i(V, 0) + " %) acima da Tabela 9.3 (" + i(100 * ha, 0) + " %): justifique (9.5.2.1).");
+k(_, "tr.a0t", "Coeficiente α0t", aa, "-", "Tabela 9.4, " + i(V, 0) + " % de barras emendadas na mesma seção", "NBR 6118 9.5.2.2.1");
+k(_, "tr.min", "Traspasse mínimo", da, "cm", "ℓ0t,mín = max(0,3·α0t·ℓb; 15φ; 20 cm)", "NBR 6118 9.5.2.2.1");
+k(_, "tr.l0t", "Comprimento de traspasse (tração)", ea, "cm", "ℓ0t = α0t·ℓb,nec ≥ ℓ0t,mín", "NBR 6118 9.5.2.2.1");
+return { ok: ca, l0t: ea, l0tMin: da, alfa0t: aa, lb: $.lb, lbNec: $.lbNec, phiLimiar: Y, passos: _, avisos: ba, pendencia: W.phiOutroMm ? "9.5.2.1: 'menor diâmetro' só para o ℓ0; limiares pelo maior — conferir a p. 60 da 6118:2023 no exemplar licenciado" : null };
+}
+function A(T, U, V) {
+V = V || {};
+var W = V.phiOutroMm ? Math.max(T, V.phiOutroMm) : T; if (V.phiOutroMm) T = Math.min(T, V.phiOutroMm);
+var X = d(), Y = [], Z = X.ancoragemNecessaria(T, U, V.AsCalc != null ? V.AsCalc : 1, V.AsEf != null ? V.AsEf : 1, { aderencia: V.aderencia || "boa", gancho: false }), _ = [], $ = true;
+var aa = Math.max(e("traspasseCompMinFracaoLb", 0.6) * Z.lb, e("traspasseMinPhi", 15) * T / 10, e("traspasseMinMm", 200) / 10), ba = Math.max(Z.lbNec, aa);
+if (W > e("traspasseBitolaMaxMm", 32)) { $ = false; _.push("φ " + i(W, 1) + " mm > 32 mm: emenda por traspasse não permitida (9.5.2)."); }
+k(Y, "tc.min", "Traspasse mínimo (compressão)", aa, "cm", "ℓ0c,mín = max(0,6·ℓb; 15φ; 20 cm)", "NBR 6118 9.5.2.3");
+k(Y, "tc.l0c", "Comprimento de traspasse (compressão)", ba, "cm", "ℓ0c = ℓb,nec ≥ ℓ0c,mín", "NBR 6118 9.5.2.3");
+return { ok: $, l0c: ba, l0cMin: aa, lb: Z.lb, lbNec: Z.lbNec, passos: Y, avisos: _ };
+}
+function B(T, U, V, W, X, Y, Z) {
+var _ = [], $ = T >= e("traspasseTransversalPhiLimiar", 16) || U / 100 >= e("traspasseTransversalProporcaoLimiar", 0.25) - 1e-9, aa = V * e("traspasseTransversalTerco", 1 / 3);
+var ba = j(T), ca = j(W) * (Y || 2), da = Math.floor(aa / X + 1e-9) + 1;
+if (!$) { k(_, "te.ex", "Armadura transversal da emenda", 0, "-", "φ < 16 mm e < 25 % emendadas: basta o 9.4.2.6", "NBR 6118 9.5.2.4.1"); return { exige: false, extras: 0, nTerco: da, passos: _ }; }
+var ea = Math.ceil(ba / (2 * ca) - 1e-9), fa = Math.max(0, ea - da);
+k(_, "te.Ast", "ΣAst exigida (uma barra emendada)", ba, "cm²", "ΣAst ≥ A_barra; ΣAst/2 em cada terço de ℓ0; estribos por terço: " + da + " (corrente), " + ea + " (necessário)", "NBR 6118 9.5.2.4.1" + (Z ? " e 9.5.2.4.2" : ""));
+return { exige: true, extras: fa, nTerco: da, nPrecisa: ea, terco: aa, alemEstribo: Z ? e("traspasseTransversalCompPhiAlem", 4) * T / 10 : 0, passos: _ };
+}
+function C(T) {
+var U = [], V = T.d, W = T.z || 0.9 * V, X = Math.max(g(T.MSd, 0), 0), Y = Math.abs(g(T.VSd, 0)), Z = g(T.NSd, 0);
+var _ = (T.al / V) * Y + Z, $ = Math.max(X / W + _, _), aa = T.fyd;
+k(U, "ap.F", "Força de tração a ancorar no apoio extremo", $, "kN", "Fsd = MSd/z + (aℓ/d)·VSd + NSd ≥ (aℓ/d)·VSd + NSd; MSd = " + i(h(X), 1) + " kN·cm, z = " + i(h(W), 1) + " cm, aℓ = " + i(h(T.al), 1) + " cm", "NBR 6118:2023/Em1:2026 18.3.2.4-b");
+k(U, "ap.As", "Armadura a ancorar", $ / aa, "cm²", "As,anc = Fsd/fyd", "NBR 6118:2023/Em1:2026 18.3.2.4-b");
+return { Fsd: $, piso: _, As: $ / aa, passos: U };
+}
+function D(T, U, V, W, X, Y) {
+Y = Y || {};
+var Z = [], _ = e("lbAlphaGancho", 0.7), $ = _ * V * T / (W - X / 10), aa = Math.max($ - U, 0), ba = j(X), ca = Math.ceil(aa / ba - 1e-9), da = ca + (ca % 2);
+k(Z, "gr.corr", "Armadura corrigida a ancorar com gancho", $, "cm²", "As,corr = α·ℓb·As,anc/(ℓb,ef − φgr), α = " + _, "Bastos, Vigas, 19.11.1 (Eq. 45)");
+k(Z, "gr.As", "Área do grampo", aa, "cm²", "As,gr = As,corr − As,ef", "Bastos, Vigas, 19.11.1 (Eq. 46)");
+return { AsCorr: $, AsGrampo: aa, nRamos: da, nGrampos: da / 2, AsGrampoEf: da * ba, comprimentoCm: e("grampoAncoragemComprimentoPhi", 100) * X / 10, passos: Z };
+}
+function E(T, U, V, W, X, Y) {
+var Z = [], _ = Math.max(0, 1 - g(V, 0) / U), $ = T * _ / W, aa = j(X) * (Y || 2), ba = Math.ceil($ / aa - 1e-9);
+k(Z, "su.f", "Fator de redução da suspensão", _, "-", "1 − hsusp/hviga de apoio = 1 − " + i(h(g(V, 0)), 1) + "/" + i(h(U), 1), "NBR 6118:2023/Em1:2026 18.3.6");
+k(Z, "su.As", "Armadura de suspensão", $, "cm²", "Asusp = Rd·fator/fyd", "NBR 6118:2023/Em1:2026 18.3.6");
+return { fator: _, Asusp: $, nEstribos: ba, AsLateral: e("suspensaoFracaoLateral", 0.75) * $, AsInterseccao: e("suspensaoFracaoInterseccao", 0.25) * $, zonaLateralCm: e("suspensaoZonaFracaoH", 0.5) * U,
+nLateral: Math.ceil(e("suspensaoFracaoLateral", 0.75) * ba - 1e-9), passos: Z };
+}
+function F(T, U, V) {
+var W = Math.round(V), X = [], Y, Z = 0;
+for (Y = 0; Y <= W; Y++) {
+while (Z < T.length - 2 && T[Z + 1] < Y) Z++;
+var _ = T[Z], $ = T[Math.min(Z + 1, T.length - 1)], aa = $ > _ ? Math.max(0, Math.min(1, (Y - _) / ($ - _))) : 0;
+X.push(U[Z] + (U[Math.min(Z + 1, T.length - 1)] - U[Z]) * aa);
+}
+return X;
+}
+function G(T, U) {
+var V = T.length - 1, W = [], X, Y, Z;
+U = Math.round(U);
+for (X = 0; X <= V; X++) { Z = -Infinity; for (Y = Math.max(0, X - U); Y <= Math.min(V, X + U); Y++) if (T[Y] > Z) Z = T[Y]; W.push(Z); }
+return W;
+}
+function H(T, U, V, W) {
+var X = -1, Y = -1, Z, _;
+for (Z = 0; Z < T.length; Z++) {
+_ = V ? T[Z] >= U - 1e-9 : T[Z] > U + 1e-9;
+if (W) { if (_) { if (X < 0) X = 0; Y = Z; } else break; }
+else if (_) { if (X < 0) X = Z; Y = Z; }
+}
+return X < 0 ? null : [X, Y];
+}
+function I(T, U, V, W, X, Y) {
+var Z = -Infinity, _, $ = 0, aa = [], ba = 10 * W / 10, ca = T.length;
+for (_ = 0; _ < ca; _++) if (T[_] > Z) Z = T[_];
+if (Y) { Z = T[0]; for (_ = 0; _ < ca && (_ === 0 || T[_] <= T[_ - 1] + 1e-9); _++) Z = Math.max(Z, T[_]); }
+U.forEach(function (da, ea) {
+var fa = $ + da, ga = H(T, $ > 0 ? V($) : 0, false, Y), ha = H(T, Math.min(V(fa), Z * (1 - 1e-9)), true, Y), ia = { grupo: ea + 1, n: da, kAnt: $, kCum: fa, B: ga, A: ha };
+if (!ga || !ha) ia.semNecessidade = true;
+else { ia.ini = Math.min(ha[0] - X, ga[0] - ba); ia.fim = Math.max(ha[1] + X, ga[1] + ba); }
+aa.push(ia); $ = fa;
+});
+return aa;
+}
+function J(T, U) {
+var V = { id: "N" + (T.length + 1), elemento: U.elemento, tipo: U.tipo, nome: U.nome, phi: U.phi, aco: r(U.phi, U.aco), qtd: U.qtd, comprimentoCm: U.comprimentoCm, ganchos: U.ganchos || [], trecho: U.trecho || null, criterios: U.criterios || [], obs: U.obs || null };
+if (U.dobras != null) V.dobras = U.dobras;
+if (U.lado) V.lado = U.lado;
+if (U.s != null) V.s = U.s;
+if (U.dir) V.dir = U.dir;
+if (U.borda) V.borda = U.borda;
+if (U.zonas) V.zonas = U.zonas;
+V.totalM = V.qtd * V.comprimentoCm / 100; V.kg = V.totalM * q(V.phi);
+T.push(V); return V;
+}
+function K(T, U) {
+U = U || {};
+var V = U.perda != null ? U.perda : e("acoPerdaFracao", 0.10), W = [], X = {}, Y = 0, Z = {};
+f(T).forEach(function ($) {
+var aa = $.qtd * $.comprimentoCm / 100 * q($.phi);
+W.push({ id: $.id, elemento: $.elemento, nome: $.nome, aco: $.aco, phi: $.phi, qtd: $.qtd, comprimentoCm: $.comprimentoCm, totalM: $.qtd * $.comprimentoCm / 100, kg: aa });
+var ba = $.aco + "|" + $.phi, ca = X[ba] || (X[ba] = { aco: $.aco, phi: $.phi, massaLinear: q($.phi), comprimentoM: 0, kg: 0 });
+ca.comprimentoM += $.qtd * $.comprimentoCm / 100; ca.kg += aa; Y += aa; Z[$.aco] = (Z[$.aco] || 0) + aa;
+});
+var _ = Object.keys(X).map(function ($) { var aa = X[$]; aa.kgComPerda = aa.kg * (1 + V); return aa; }).sort(function ($, aa) { return $.aco < aa.aco ? -1 : $.aco > aa.aco ? 1 : $.phi - aa.phi; });
+return { linhas: W, resumo: _, totalKg: Y, perda: V, totalKgComPerda: Y * (1 + V), porAco: Z, rotulo: l, massa: "φ²·" + e("massaLinearCoef", 0.006165) + " kg/m (Tabela A-3 do Bastos, NBR 7480)" };
+}
+function L(T, U) {
+U = U || {};
+var V = d(), W = [], X = [], Y = [], Z = [], _ = [], $ = { id: T && T.id, ok: false, falhas: _, posicoes: X, avisos: Y, pendencias: Z, passos: W, rotulo: l };
+if (!T || !T.ok || !T.entrada || !T.trechos) { $.motivo = "tramo sem resultado do dimensionamento (C2)"; return $; }
+var aa = T.entrada, ba = x(aa.fck, aa.fyk, {}); if (!ba.ok) { $.motivo = ba.motivo; return $; }
+var ca = U.elemento || ("viga " + (T.id || "")), da = aa.L, ea = aa.bw, fa = aa.h, ga = aa.cobrimento, ha = m(U), ia = T.trechos, ja = ia.positivo, ka = aa.mesa;
+var la = ja && ja.d ? ja.d : (ia.negEsq && ia.negEsq.d) || (ia.negDir && ia.negDir.d) || (fa - ga - 2), ma = Math.min(ja && ja.d || la, ia.negEsq && ia.negEsq.d || la, ia.negDir && ia.negDir.d || la);
+var na = T.cisalhamento && T.cisalhamento.meio && T.cisalhamento.meio.estribo ? Math.max(T.cisalhamento.esq.estribo.phi, T.cisalhamento.meio.estribo.phi, T.cisalhamento.dir.estribo.phi) : 6.3;
+var oa = T.apoios || {}, pa = {}, qa = {};
+["esq", "dir"].forEach(function (Ab) { var Bb = oa[Ab] || {}; pa[Ab] = Bb.larg != null ? Bb.larg : (Bb.disponivel != null ? Bb.disponivel + ga : (U.largurasCm && U.largurasCm[Ab] != null ? U.largurasCm[Ab] : null)); qa[Ab] = Bb.tipo || "extremo"; });
+var ra = U.diag, sa = ra ? (ra.Mmax || ra.Mpos) : null, ta = !!(ra && f(ra.x).length >= 2 && f(sa).length === ra.x.length), ua = ta ? ra.x.map(function (Ab) { return Ab * 100; }) : null, va = null, wa = null;
+if (ta) {
+va = F(ua, sa.map(function (Ab) { return Ab * 100; }), da).map(function (Ab) { return Math.max(Ab, 0); });
+wa = F(ua, (ra.Mmin ? ra.Mmin.map(function (Ab) { return -Ab * 100; }) : f(ra.Mneg).map(function (Ab) { return Ab * 100; })), da).map(function (Ab) { return Math.max(Ab, 0); });
+}
+var xa = oa.esq && oa.esq.decalagem ? oa.esq.decalagem.a : null, ya = oa.dir && oa.dir.decalagem ? oa.dir.decalagem.a : null;
+var za = Math.max(xa != null ? xa : ma, ya != null ? ya : ma);
+if (xa == null || ya == null) Z.push("Decalagem do apoio ausente no resultado do tramo: adotado aℓ = d = " + i(h(ma), 1) + " cm (máximo do 17.4.2.2, a favor da segurança) — conferir.");
+if (U.aDecalagem != null) za = U.aDecalagem;
+k(W, "dc.a", "Decalagem do diagrama", za, "cm", "a = maior dos dois apoios (17.4.2.2); sem o valor do apoio, aℓ = d", "NBR 6118 17.4.2.2");
+var Aa = { esq: 0, dir: 0 }, Ba = { esq: 0, dir: 0 };
+function Ca(Ab, Bb) {
+var Cb = oa[Ab] || {}, Db = pa[Ab], Eb = null;
+if (qa[Ab] === "intermediario") {
+var Fb = Math.max(e("apoioInternoAlemEixoCm", 5), Db != null ? e("apoioIntermediarioLbPhi", 10) * Bb / 10 - Db / 2 : 0);
+var Gb = U.riscoMomentoPositivo === true || !!(Cb.As && Cb.As.intermediario && Cb.As.AsB > 1e-9);
+if (Gb) { var Hb = z(Bb, ba, 50, { aderencia: "boa", camadas: 1 }); Fb = Math.max(Fb, Hb.l0t / 2); Y.push("Apoio " + Ab + " intermediário com risco de momento positivo (vento, recalque): as barras devem ser CONTÍNUAS ou emendadas sobre o apoio (18.3.2.4.1 Em1) — ℓ0t = " + i(h(Hb.l0t), 1) + " cm com 50 % emendadas; o 10φ não vale — a barra passa " + i(h(Fb), 1) + " cm do eixo (metade do traspasse, emendando com a do tramo vizinho)."); }
+return { ext: Fb, gancho: 0, risco: Gb, regra: Gb ? "apoio intermediário COM risco de momento positivo: barra emendada sobre o apoio (ℓ0t/2 de cada lado, 18.3.2.4.1 Em1 e 9.5.2)" : "apoio intermediário: ≥ 10φ da face e 5 cm além do eixo (só sem risco de momento positivo, 18.3.2.4.1 Em1)" };
+}
+var Ib = !!(Cb.exigeGancho || Cb.comGancho);
+if (Db != null) Eb = Ib ? (U.ganchoPositivaCm != null ? U.ganchoPositivaCm : u(Bb, 90, U)) : 0;
+return { ext: Db != null ? Db / 2 - ga : 10, gancho: Eb || 0, regra: "apoio extremo: reta até a face externa − cobrimento" + (Ib ? " e gancho a 90° (ponta ≥ 8φ)" : "") + "; ancoragem desde a face (18.3.2.4.1 Em1)" };
+}
+var Da = 0, Ea = [];
+if (ja && ja.barras) {
+var Fa = ja.barras, Ga = j(Fa.phi), Ha = Fa.phi, Ia = Math.max(2, (oa.esq && oa.esq.nBarras) || 0, (oa.dir && oa.dir.nBarras) || 0); Ia = Math.min(Ia, Fa.n); Da = Fa.n;
+var Ja = { bw: ea, h: fa, d: ja.d, dl: ja.dl, bf: ka ? aa.bf : 0, hf: ka ? aa.hf : 0 }, Ka = T.trechos.positivo.barrasLinha ? T.trechos.positivo.barrasLinha.AsEf : 0;
+function MRdP(Ab) { return V.resistente(Ja, Ab * Ga, Ka, ba).Mrd; }
+var La = V.ancoragemBasica(Ha, ba, { aderencia: V.aderencia(fa, Fa.acg, false) }), Ma = La.lb;
+["esq", "dir"].forEach(function (Ab) {
+var Bb = oa[Ab]; if (!Bb || !Bb.As || qa[Ab] !== "extremo") return;
+var Cb = ta ? Math.max(Ab === "esq" ? va[0] : va[va.length - 1], 0) : 0, Db = Ab === "esq" ? g(T.esforcos.Vesq, 0) : g(T.esforcos.Vdir, 0);
+var Eb = C({ MSd: Cb, z: 0.9 * ja.d, al: Bb.decalagem ? Bb.decalagem.a : za, d: ja.d, VSd: Db, NSd: 0, fyd: ba.fyd }), Fb = Math.max(Eb.As, Bb.As.AsC || 0), Gb = Math.ceil(Fb / Ga - 1e-9);
+W.push({ id: "apx." + Ab, nome: "Em1 18.3.2.4-b, apoio " + Ab, valor: Eb.As, unidade: "cm²", formula: Eb.passos[0].formula, item: "NBR 6118:2023/Em1:2026 18.3.2.4-b" });
+if (Gb > Ia) { if (Gb <= Fa.n) { Ia = Gb; Y.push("Apoio " + Ab + ": Em1 18.3.2.4-b pede " + i(h(Fb), 2) + " cm² (MSd positivo no apoio): " + Gb + " barras levadas ao apoio."); } else { _.push({ nome: "Barras de baixo no apoio " + Ab + " (18.3.2.4-b, As necessária/As,ef)", valor: Fb / Fa.AsEf }); Y.push("Apoio " + Ab + ": Em1 18.3.2.4-b pede " + i(h(Fb), 2) + " cm² > As,ef do vão — NÃO ATENDE: prolongue mais barras."); } }
+});
+var Na = [Ia]; if (Fa.n > Ia) { var Oa = Fa.n - Ia, Pa = Math.max(0, (Fa.camadas[0] || 0) - Ia); if (Pa > 0 && Pa < Oa) { Na.push(Pa); Oa -= Pa; } if (Oa > 0) Na.push(Oa); }
+var Qa = Ca("esq", Ha), Ra = Ca("dir", Ha); Aa.esq = Qa.ext; Aa.dir = Ra.ext; Ba.esq = Qa.gancho; Ba.dir = Ra.gancho;
+var Sa = null;
+if (ta && Na.length > 1) {
+var Ta = G(va, za);
+Sa = I(Ta, Na, MRdP, Ha, Ma);
+$.cobertura = { positiva: Sa, decalagem: za, lb: Ma };
+} else if (Na.length > 1) Y.push("Sem o diagrama de momentos: barras positivas corridas de apoio a apoio (sem corte).");
+var Ua = da + Qa.ext + Ra.ext + Qa.gancho + Ra.gancho;
+var Va = Na[0];
+Na.forEach(function (Ab, Bb) {
+if (Bb === 0) return;
+var Cb = Sa && Sa[Bb], Db = !Cb || Cb.semNecessidade || (Cb.ini <= 0 && Cb.fim >= da);
+if (Db) { Va += Ab; if (Cb && Cb.semNecessidade) Y.push("Barras do grupo " + (Bb + 1) + " não são necessárias pelo diagrama (As,mín): levadas corridas."); return; }
+var Eb = Cb.ini < 0 ? -Qa.ext : Cb.ini, Fb = Cb.fim > da ? da + Ra.ext : Cb.fim, Gb = n(Fb - Eb + (Cb.ini < 0 ? Qa.gancho : 0) + (Cb.fim > da ? Ra.gancho : 0), ha);
+J(X, { elemento: ca, tipo: "positiva-cortada", nome: "Positiva cortada (grupo " + (Bb + 1) + ")", phi: Ha, qtd: Ab, comprimentoCm: Gb, trecho: [Eb, Fb], ganchos: [],
+criterios: ["lbAlphaGancho", "lb25Phi"], obs: "extremos = max(A ± ℓb; B ± 10φ) sobre o diagrama decalado de a = " + i(h(za), 1) + " cm (18.3.2.3.1, ℓb = " + i(h(Ma), 1) + " cm)" });
+});
+J(X, { elemento: ca, tipo: "positiva-corrida", nome: "Positiva até os apoios", phi: Ha, qtd: Va, comprimentoCm: n(Ua, ha), trecho: [-Qa.ext, da + Ra.ext],
+ganchos: [Qa.gancho ? { lado: "esq", angulo: 90, pontaCm: Qa.gancho } : null, Ra.gancho ? { lado: "dir", angulo: 90, pontaCm: Ra.gancho } : null].filter(Boolean),
+criterios: ["apoioExtremoForcaEm1", "ganchoTracao90Phi", "apoioInternoAlemEixoCm"], obs: Qa.regra + " | " + Ra.regra });
+X.unshift(X.pop()); X.forEach(function (Ab, Bb) { Ab.id = "N" + (Bb + 1); });
+}
+var Wa = { esq: null, dir: null };
+[["esq", ia.negEsq, 1], ["dir", ia.negDir, -1]].forEach(function (Ab) {
+var Bb = Ab[0], Cb = Ab[1]; if (!Cb || !Cb.barras) return;
+var Db = Cb.barras, Eb = Db.phi, Fb = j(Eb), Gb = { bw: ea, h: fa, d: Cb.d, dl: Cb.dl || 4, bf: 0, hf: 0 };
+function Hb(Sb) { return V.resistente(Gb, Sb * Fb, 0, ba).Mrd; }
+var Ib = V.ancoragemBasica(Eb, ba, { aderencia: V.aderencia(fa, fa - Db.acg, false) }), Jb = Ib.lb, Kb = pa[Bb], Lb = qa[Bb] === "intermediario";
+var Mb = Db.camadas && Db.camadas.length > 1 ? Db.camadas.slice() : (Db.n > 3 ? [2, Db.n - 2] : [Db.n]);
+var Nb = null;
+if (ta) {
+var Ob = wa.slice();
+if (Bb === "dir") Ob.reverse();
+Ob = G(Ob, za);
+Nb = I(Ob, Mb, Hb, Eb, Jb, true);
+($.cobertura = $.cobertura || {})["negativa-" + Bb] = Nb;
+} else Y.push("Sem o diagrama de momentos: barras negativas do apoio " + Bb + " levadas ao meio do vão (L/2).");
+var Pb = Lb ? 0 : (Kb != null ? Kb / 2 - ga : 10), Qb = Lb ? 0 : Math.min(e("ganchoNegativaExtremoPhi", 35) * Eb / 10, fa - 2 * ga);
+if (!Lb && Kb != null) {
+var Rb = { valor: V.ancoragemTopoExtremo(Cb, fa, ba, Kb - ga).trecho };
+k(W, "an." + Bb, "Ancoragem da negativa no apoio extremo " + Bb, Rb.valor, "cm", "max(ℓb,nec com gancho; r + 5,5φ; 6 cm) ≤ " + i(h(Kb - ga), 1) + " cm (largura − c, desde a face)", "NBR 6118:2023/Em1:2026 18.3.2.4-d e 18.3.2.4.1");
+if (Rb.valor > Kb - ga + 1e-9) _.push({ nome: "Ancoragem no apoio " + Bb + ", barras de cima (necessária/disponível)", valor: Rb.valor / Math.max(1e-6, Kb - ga) });
+if (Rb.valor > Kb - ga + 1e-9) Y.push("Apoio " + Bb + ": a negativa precisa de " + i(h(Rb.valor), 1) + " cm desde a face e o apoio só tem " + i(h(Kb - ga), 1) + " cm — NÃO ATENDE (18.3.2.4-d): alargue o apoio ou reduza φ.");
+}
+Mb.forEach(function (Sb, Tb) {
+var Ub = Nb && Nb[Tb], Vb = Ub && !Ub.semNecessidade ? Math.max(Ub.fim, 0) : (Ub ? Math.max(Ub.fim || 0, 0) : da / 2);
+if (Ub && Ub.semNecessidade) Vb = da / 2;
+Vb = Math.min(Vb, da);
+var Wb = n(Pb + Vb + Qb, ha);
+J(X, { elemento: ca, tipo: Lb ? "negativa-meia-barra" : "negativa", lado: Bb, nome: "Negativa apoio " + Bb + (Mb.length > 1 ? " (grupo " + (Tb + 1) + ")" : ""), phi: Eb, qtd: Sb, comprimentoCm: Wb, trecho: Bb === "esq" ? [-Pb, Vb] : [da - Vb, da + Pb],
+ganchos: Qb ? [{ lado: Bb, angulo: 90, pontaCm: Qb, pinoMm: e("pinoNegativaExtremoPhi", 15) * Eb }] : [], criterios: ["ganchoNegativaExtremoPhi", "pinoNegativaExtremoPhi", "lb25Phi"],
+obs: (Lb ? "meia barra: continua no tramo vizinho (somar as duas metades no apoio intermediário); " : "") + "extremo = max(A + ℓb; B + 10φ) do diagrama negativo decalado (ℓb = " + i(h(Jb), 1) + " cm, má aderência)" });
+X[X.length - 1].extInterna = Vb;
+if (Tb === 0) Wa[Bb] = { ext: Vb, phi: Eb };
+});
+});
+var Xa = (function () { var Ab = e("bitolasMm", []).filter(function (Bb) { return Bb >= Math.max(e("portaEstriboPhiMinMm", 6.3), na * e("amarracaoPhiMinFracaoEstribo", 1)) - 1e-9; }); return Ab.length ? Ab[0] : 8; })();
+var Ya = e("transpasseConstrutivoCm", 40), Za = Wa.esq ? Wa.esq.ext : -Aa.esq, _a = Wa.dir ? da - Wa.dir.ext : da + Aa.dir, $a = _a - Za;
+var ab = e("portaEstriboNumero", 2), bb = T.trechos.positivo && T.trechos.positivo.barrasLinha;
+if (T.fixo && T.fixo.porta) { ab = T.fixo.porta.n; Xa = T.fixo.porta.phi; }
+var cb = Wa.esq ? Ya : 0, db = Wa.dir ? Ya : 0;
+if (!bb && $a > 0) J(X, { elemento: ca, tipo: "porta-estribo", nome: "Porta-estribo", phi: Xa, qtd: ab, comprimentoCm: n($a + cb + db, ha), trecho: [Za - cb, _a + db],
+criterios: ["portaEstriboNumero", "transpasseConstrutivoCm", "amarracaoPhiMinFracaoEstribo"], obs: "ocupa o vão entre as negativas, com " + Ya + " cm de transpasse construtivo na ponta em que há negativa (Bastos, Figura 100); φ ≥ φ do estribo (18.3.3.2 Em1)" });
+else if (bb) { var eb = T.trechos.positivo.barrasLinha; J(X, { elemento: ca, tipo: "armadura-comprimida", nome: "Armadura de compressão (A's) corrida", phi: eb.phi, qtd: eb.n, comprimentoCm: n(da + Aa.esq + Aa.dir, ha), trecho: [-Aa.esq, da + Aa.dir], criterios: ["amarracaoPhiMinFracaoEstribo"], obs: "A's da armadura dupla corrida de apoio a apoio (também amarra os cantos dos estribos)" }); }
+k(W, "am.phi", "Barras de amarração dos cantos do estribo", Xa, "mm", "φ ≥ φ do estribo = " + i(na, 1) + " mm; cantos inferiores: barras positivas φ " + i(ja && ja.barras ? ja.barras.phi : 0, 1), "NBR 6118:2023/Em1:2026 18.3.3.2");
+if (ja && ja.barras && ja.barras.phi + 1e-9 < na) Y.push("Barras positivas de canto com φ menor que o estribo: viola 18.3.3.2 (Em1).");
+var fb = T.cisalhamento, gb = 0;
+if (fb && fb.meio && fb.meio.estribo) {
+var hb = da - (pa.esq != null ? pa.esq / 2 : 0) - (pa.dir != null ? pa.dir / 2 : 0), ib = pa.esq != null ? pa.esq / 2 : 0, jb = (fb.meio.estribo.aco === "CA60" || fb.meio.estribo.phi <= e("acoCA60PhiMaxMm", 5)) ? "CA-60" : "CA-50";
+var kb = v(ea, fa, ga, na, 135), lb = fb.esq.estribo, mb = fb.meio.estribo, nb = fb.dir.estribo, ob = [];
+var pb = fb.meio.Vc + mb.AswSEf / 100 * e("bracoZCoef", 0.9) * ma * fb.meio.fywd, qb = 0, rb = 0;
+if (ta && f(ra.V).length === ra.x.length) {
+var sb = F(ua, ra.V, da), tb;
+for (tb = 0; tb <= da; tb++) { if (sb[tb] > pb + 1e-9) qb = tb; else break; }
+for (tb = da; tb >= 0; tb--) { if (sb[tb] > pb + 1e-9) rb = da - tb; else break; }
+qb = Math.max(0, n(qb - ib, 5)); rb = Math.max(0, n(rb - (pa.dir != null ? pa.dir / 2 : 0), 5));
+if (qb + rb > hb) { qb = Math.min(qb, hb); rb = Math.max(0, hb - qb); }
+$.zonasEstribo = { esq: qb, dir: rb, capacidadeMeioKN: pb };
+}
+var ub = T.fixo && T.fixo.estribo, vb = !!(ub && ub.sPontas && ub.sPontas < ub.s);
+if (vb) { var wb = n(hb / 4, 5); qb = Math.min(Math.max(qb, wb), hb); rb = Math.min(Math.max(rb, wb), hb - qb); }
+var xb = (ta && f(ra.V).length === ra.x.length) || vb;
+if (!xb) Y.push("Sem o diagrama de V: estribo mais exigente (menor s) no vão inteiro.");
+function pior(Ab, Bb) { return (Ab.AswSEf >= Bb.AswSEf) ? Ab : Bb; }
+if (xb) {
+ob = [{ nome: "extremo esq.", len: qb, e: lb }, { nome: "meio", len: hb - qb - rb, e: mb }, { nome: "extremo dir.", len: rb, e: nb }];
+} else ob = [{ nome: "vão inteiro", len: hb, e: pior(pior(lb, mb), nb) }];
+var yb = {}, zb = ib;
+ob.forEach(function (Ab) {
+var Bb = zb; zb += Math.max(Ab.len, 0);
+if (!(Ab.len > 1e-9)) return;
+var Cb = Ab.e, Db = p(Ab.len, Cb.s, U), Eb = Cb.phi + "|" + Cb.s;
+yb[Eb] = yb[Eb] || { phi: Cb.phi, s: Cb.s, n: 0, partes: [], zonas: [] };
+yb[Eb].n += Db; yb[Eb].partes.push(Ab.nome + " " + i(h(Ab.len), 0) + " cm");
+yb[Eb].zonas.push({ nome: Ab.nome, x0: Bb, len: Ab.len, n: Db });
+});
+Object.keys(yb).forEach(function (Ab) {
+var Bb = yb[Ab], Cb = v(ea, fa, ga, Bb.phi, 135);
+J(X, { elemento: ca, tipo: "estribo", nome: "Estribo φ " + i(Bb.phi, 1) + " c/" + i(Bb.s, 1), phi: Bb.phi, aco: r(Bb.phi, jb), qtd: Bb.n, comprimentoCm: Cb, s: Bb.s, zonas: Bb.zonas, ganchos: [{ angulo: 135, pontaCm: s(Bb.phi, 135), pinoMm: t(Bb.phi, r(Bb.phi, jb)) }, { angulo: 135, pontaCm: s(Bb.phi, 135) }],
+criterios: ["estriboGanchoPhi", "estriboGanchoMinCm", "pinoEstriboPhiCA50Ate10"], obs: "C = 2·((bw−2c)+(h−2c)) + 2·ponta de 135°; zonas: " + Bb.partes.join(", ") + "; contagem " + (U.contagem === "arredondar" ? "arredondada (livro)" : "⌈trecho/s⌉") });
+gb += Bb.n;
+});
+void kb;
+} else Z.push("Estribos: sem o resultado do cisalhamento no tramo.");
+if (T.pele && T.pele.necessaria && T.pele.phi) {
+J(X, { elemento: ca, tipo: "pele", nome: "Armadura de pele", phi: T.pele.phi, qtd: 2 * T.pele.nPorFace, comprimentoCm: n(da + Aa.esq + Aa.dir, ha), trecho: [-Aa.esq, da + Aa.dir],
+criterios: ["peleAlturaMinCm", "peleTaxaPorFace", "peleEspMaxCm"], obs: T.pele.nPorFace + " barras por face, s ≤ " + i(h(T.pele.s), 1) + " cm (17.3.5.2.3 e 18.3.5); corrida de apoio a apoio" });
+}
+f(U.suspensoes).forEach(function (Ab) {
+var Bb = E(Ab.RdKN, Ab.hApoioCm, Ab.hSuspCm, ba.fyd, na, 2), Cb = v(ea, fa, ga, na, 135);
+Bb.passos.forEach(function (Db) { W.push(Db); });
+J(X, { elemento: ca, tipo: "suspensao", nome: "Estribos de suspensão" + (Ab.id ? " (" + Ab.id + ")" : ""), phi: na, aco: r(na), qtd: Bb.nEstribos, comprimentoCm: Cb, criterios: ["suspensaoReducao", "suspensaoFracaoLateral", "suspensaoFracaoInterseccao"],
+obs: "Asusp = " + i(h(Bb.Asusp), 2) + " cm²; ≥ 75 % nas faixas de " + i(h(Bb.zonaLateralCm), 1) + " cm de cada lado da viga apoiada e ≤ 25 % na interseção (Fig. 18.4 Em1)" });
+$.suspensoes = ($.suspensoes || []).concat([{ id: Ab.id, Asusp: Bb.Asusp, nEstribos: Bb.nEstribos, fator: Bb.fator }]);
+});
+$.ok = true; $.entrada = { L: da, bw: ea, h: fa, cob: ga, a: za, ext: Aa, gancho: Ba, phiEstribo: na, nBarrasPositivas: Da, nEstribos: gb };
+$.tabela = K(X, U);
+Z.push("Cada barra do modelo é detalhada como um tramo; a fusão das meias-barras dos apoios intermediários é feita em ConcDetalhe.detalharViga.");
+return $;
+}
+function M(T, U, V) {
+V = V || {};
+var W = f(T).map(function (_, $) { var aa = {}; Object.keys(V).forEach(function (ba) { aa[ba] = V[ba]; }); aa.diag = f(U)[$]; aa.elemento = (V.elemento || "viga") + " tramo " + ($ + 1); return L(_, aa); });
+var X = [];
+W.forEach(function (_, $) {
+if ($ === 0 || !_.ok || !W[$ - 1].ok) return;
+var aa = W[$ - 1].posicoes.filter(function (ca) { return ca.tipo === "negativa-meia-barra" && ca.lado === "dir"; }), ba = _.posicoes.filter(function (ca) { return ca.tipo === "negativa-meia-barra" && ca.lado === "esq"; });
+aa.sort(function (ca, da) { return da.extInterna - ca.extInterna; }); ba.sort(function (ca, da) { return da.extInterna - ca.extInterna; });
+ba.forEach(function (ca, da) {
+var ea = aa[da]; if (!ea) return;
+var fa = Math.min(ea.qtd, ca.qtd), ga = n(ea.extInterna + ca.extInterna, m(V));
+X.push({ apoio: "P" + ($ + 1), phi: ea.phi, qtd: fa, comprimentoCm: ga, partes: [ea.id, ca.id], aco: ea.aco });
+ea.qtd -= fa; ca.qtd -= fa;
+});
+});
+var Y = [], Z = 0;
+W.forEach(function (_) { _.posicoes.forEach(function ($) { if ($.qtd > 0) { $.totalM = $.qtd * $.comprimentoCm / 100; $.kg = $.totalM * q($.phi); Y.push($); } }); });
+X.forEach(function (_) { Y.push({ id: "N", elemento: "viga apoio " + _.apoio, tipo: "negativa-intermediaria", nome: "Negativa no apoio intermediário " + _.apoio, phi: _.phi, aco: _.aco, qtd: _.qtd, comprimentoCm: _.comprimentoCm, totalM: _.qtd * _.comprimentoCm / 100, kg: _.qtd * _.comprimentoCm / 100 * q(_.phi), ganchos: [], criterios: ["lb25Phi"], obs: "soma das duas meias-barras (Bastos, Figuras 99 e 103)" }); });
+Y.forEach(function (_) { Z++; _.id = "N" + Z; });
+return { ok: W.every(function (_) { return _.ok; }), tramos: W, posicoes: Y, fundidas: X, tabela: K(Y, V), rotulo: l };
+}
+function N(T, U, V) {
+V = V || {};
+var W = d(), X = [], Y = [], Z = [], _ = [], $ = { id: T && T.id, ok: false, posicoes: Y, avisos: Z, pendencias: _, passos: X, rotulo: l };
+if (!T || !T.ok || !T.entrada) { $.motivo = "laje sem resultado do dimensionamento (C3)"; return $; }
+U = U || {}; var aa = T.entrada, ba = aa.h, ca = aa.cobrimentoPos, da = aa.cobrimentoNeg, ea = m(V), fa = x(U.fck != null ? U.fck : aa.fck, U.fyk, {}); if (!fa.ok) { $.motivo = fa.motivo; return $; }
+var ga = V.elemento || ("laje " + (T.marca || T.id || "")), ha = U.lxCm != null ? U.lxCm : aa.lx * 100, ia = U.lyCm != null ? U.lyCm : aa.ly * 100, ja = g(U.bwCm, 15), ka = U.bordas || {};
+function la(qa) { var ra = ka[qa] || {}; return { tipo: ra.tipo || "interna", bw: g(ra.bwCm, ja), vizLx: ra.vizLxM, vizH: ra.vizHCm, cota: ra.cotaCm, cedida: !!ra.cedida }; }
+function ma(qa) { return qa.tipo === "periferia" ? Math.max(qa.bw / 2 - ca, e("lajeArmPositivaAlemEixoApoioCm", 4)) : Math.max(e("lajePositivaAlemEixoInternaCm", 5), e("lajeArmPositivaAlemEixoApoioCm", 4)); }
+function na(qa, ra) {
+var sa = W.ancoragemBasica(qa, fa, { aderencia: W.aderencia(ba, ba - da, false) });
+return { lb: sa.lb, lbGancho: (ra ? e("lbAlphaGancho", 0.7) : 1) * sa.lb };
+}
+var oa = Math.max(ba - e("lajeGanchoSubtraiCobrimentos", 2) / 2 * (ca + da), 0);
+f(T.armaduras).forEach(function (qa) {
+if (!qa.ok || !qa.barras) return;
+var ra = qa.barras.phi, sa = qa.barras.s, ta = qa.id, ua = ta.indexOf("y") >= 0 ? "y" : "x", va = ta.charAt(0);
+if (qa.anticolapso) {
+var wa = la("x1"), xa = na(ra, false), ya = aa.lx * 100 + wa.bw / 2 + xa.lb - ca;
+var za = p(ia - ja, sa, V);
+J(Y, { elemento: ga, tipo: "anticolapso", nome: "Armadura inferior anticolapso do balanço (Em1 20.6)", phi: ra, qtd: za, comprimentoCm: n(ya, ea), s: sa, dir: "x", criterios: ["lajeBalancoAnticolapso", "lajeBalancoAnticolapsoGammaG"],
+obs: "ponta do balanço − c + ℓb,nec reto dentro da estrutura principal (ℓb = " + i(h(xa.lb), 1) + " cm); dimensionada com γg = 1,4 (decisão do produto)" });
+return;
+}
+if (va === "A" && ta.charAt(1) === "+") {
+var Aa = la(ua + "1"), Ba = la(ua + "2"), Ca = ua === "x" ? ha : ia, Da = ua === "x" ? ia : ha, Ea = la(ua === "x" ? "y1" : "x1"), Fa = la(ua === "x" ? "y2" : "x2");
+var Ga = Ca + ma(Aa) + ma(Ba), Ha = Da - Ea.bw / 2 - Fa.bw / 2;
+var Ia = p(Ha, sa, V), Ja = ta.indexOf("y") >= 0 && !!(T.classificacao && T.classificacao.tipo === "uma-direcao");
+J(Y, { elemento: ga, tipo: Ja ? "distribuicao" : "positiva", nome: (Ja ? "Distribuição (secundária) dir. " : "Positiva dir. ") + ua, phi: ra, qtd: Ia, comprimentoCm: n(Ga, ea), s: sa, dir: ua, trecho: [-ma(Aa), Ca + ma(Ba)],
+criterios: ["lajeArmPositivaAlemEixoApoioCm", "lajePositivaAlemEixoInternaCm"], obs: "vão " + i(h(Ca), 0) + " cm + além do eixo (≥ 4 cm, 20.1; adotado 5 cm interna / face − c na periferia); " + Ia + " barras = ⌈" + i(h(Ha), 0) + "/" + i(sa, 1) + "⌉ (cota face a face; 1ª barra a s/2 = " + i(sa / 2, 1) + " cm da face)" });
+return;
+}
+if (T.balanco && ta === "A-x") {
+var Ka = na(ra, false), La = la("x1"), Ma = aa.lx * 100, Na = La.vizLx != null ? La.vizLx * 100 : null, Oa = Math.max(e("lajeBalancoNegativaDentroVizinhaFracao", 1.0) * Ma, Na != null ? e("lajeNegativaFracaoVao", 0.25) * Na : 0) + Ka.lb, Pa = (Ma - da) + La.bw + Oa + oa;
+if (Na == null) _.push("Balanço: sem o ℓx da laje vizinha — a penetração usou só ℓbal + ℓb (falta o 0,25·ℓx,viz).");
+J(Y, { elemento: ga, tipo: "negativa-balanco", nome: "Negativa do balanço", phi: ra, qtd: p(ia - ja, sa, V), comprimentoCm: n(Pa, ea), s: sa, borda: "x1", ganchos: [{ angulo: 90, pontaCm: oa }], criterios: ["lajeBalancoNegativaDentroVizinhaFracao", "lajeGanchoSubtraiCobrimentos"],
+obs: "da ponta do balanço (− c) até " + i(h(Oa), 0) + " cm dentro da laje vizinha = max(ℓbal; 0,25·ℓx,viz) + ℓb,nec (decisão do produto, sem fonte de norma) + gancho h − 2c na ponta" });
+return;
+}
+if (T.balanco && ta === "A-y") {
+J(Y, { elemento: ga, tipo: "distribuicao", nome: "Distribuição do balanço", phi: ra, qtd: p(aa.lx * 100, sa, V), comprimentoCm: n(ia + 2 * e("lajeDistribuicaoAlemEixoCm", 5), ea), s: sa, dir: "y", criterios: ["lajeDistribuicaoAlemEixoCm"], obs: "perpendicular à negativa principal, ao longo do apoio" });
+return;
+}
+if (va === "A" && ta.charAt(1) === "-") {
+var Qa = ta.slice(2);
+if (/^[xy]$/.test(Qa)) { var Ra = ["x1", "x2", "y1", "y2"].filter(function (hb) { return hb.charAt(0) === Qa && ka[hb] && ka[hb].tipo === "interna"; }); if (Ra.length === 1) Qa = Ra[0]; }
+var Sa = la(Qa), Ta = Qa.charAt(0) === "x", Ua = Ta ? ia : ha, Va = Sa.cota != null ? Sa.cota : Ua - ja;
+if (!qa.construtiva && ka[Qa] && ka[Qa].cedida && f(ka[Qa].trechos).every(function (hb) { return !hb.vizId || hb.cedida; })) { Z.push("Negativa da borda " + Qa + ": a barra da borda comum é detalhada na laje vizinha " + (ka[Qa].vizId || "") + " (a de maior armadura), sem contar duas vezes."); return; }
+if (qa.construtiva) {
+var Wa = (qa.extensao != null ? qa.extensao : 0.15 * aa.lx) * 100, Xa = Wa + Sa.bw - da + oa;
+J(Y, { elemento: ga, tipo: "negativa-borda", nome: "Negativa de borda sem continuidade (" + Qa + ")", phi: ra, qtd: p(qa.cotaCm != null ? qa.cotaCm : Va, sa, V), comprimentoCm: n(Xa, ea), s: sa, borda: Qa, criterios: ["lajeBordaNegativaExtensaoFracaoVaoMenor"],
+obs: "0,15·ℓx a partir da face + a largura da viga − c + gancho h − 2c (19.3.3.2); quantidade ⌈cota/s⌉, 1ª barra a s/2 da face" });
+if (qa.cotaCm != null) { Y[Y.length - 1].iniBordaCm = g(qa.iniCm, 0); Y[Y.length - 1].trechosBorda = [{ vizId: null, cotaCm: qa.cotaCm }]; }
+return;
+}
+var Ya = f(ka[Qa] && ka[Qa].trechos).filter(function (hb) { return !!hb.vizId; });
+if (Ya.length && Ya.length === f(ka[Qa].trechos).length && !qa.construtiva) {
+var Za = Ya.filter(function (hb) { return !hb.cedida; });
+if (!Za.length) { Z.push("Negativa da borda " + Qa + ": todos os trechos são detalhados nas lajes vizinhas (a de maior armadura), sem contar duas vezes."); return; }
+var _a = {}, $a = [];
+Za.forEach(function (hb) { var ib = hb.vizLxM + "|" + hb.vizHCm; if (!_a[ib]) { _a[ib] = { vizLx: hb.vizLxM, vizH: hb.vizHCm, cota: 0, trechos: [] }; $a.push(ib); } _a[ib].cota += hb.cotaCm; _a[ib].trechos.push({ vizId: hb.vizId, cotaCm: hb.cotaCm }); });
+var ab = $a.length > 1;
+$a.forEach(function (hb, ib) {
+var jb = _a[hb], kb = na(ra, true), lb = Math.max(aa.lx * 100, jb.vizLx != null ? jb.vizLx * 100 : aa.lx * 100);
+var mb = e("lajeNegativaFracaoVao", 0.25) * lb + kb.lbGancho, nb = V.arredondaNegativa === "livro" ? o(mb, e("lajeNegativaArredondaLivroCm", 10)) : n(mb, ea), ob = jb.vizH != null ? Math.max(jb.vizH - e("lajeGanchoSubtraiCobrimentos", 2) * ca, 0) : oa;
+var pb = 1.5 * nb + oa + ob, qb = 0; for (var rb = 0; rb < ib; rb++) qb += _a[$a[rb]].cota;
+J(Y, { elemento: ga, tipo: "negativa", nome: "Negativa na borda " + Qa + " (arranjo 3)" + (ab ? ", trecho " + (ib + 1) + " de " + $a.length : ""), phi: ra, qtd: p(jb.cota, sa, V), comprimentoCm: pb, s: sa, borda: Qa, ganchos: [{ angulo: 90, pontaCm: oa }, { angulo: 90, pontaCm: ob }], criterios: ["lajeNegativaFracaoVao", "lajeGanchoSubtraiCobrimentos", "lbAlphaGancho"],
+obs: "C = 1,5·(0,25·ℓx + ℓb,gancho) + ganchos (h − 2c), ℓx = " + i(h(lb), 0) + " cm, ℓb,gancho = " + i(h(kb.lbGancho), 1) + " cm (critério da NB-1/78 pelo Bastos — decisão do produto); borda com mais de um vizinho: trecho de " + i(h(jb.cota), 0) + " cm (" + jb.trechos.map(function (sb) { return sb.vizId; }).join(", ") + "), contado UMA vez; quantidade ⌈trecho/s⌉" });
+Y[Y.length - 1].trechosBorda = jb.trechos; Y[Y.length - 1].iniBordaCm = qb; Y[Y.length - 1].grupo = ib; Y[Y.length - 1].ngrupos = $a.length;
+});
+return;
+}
+var bb = na(ra, true), cb = Math.max(aa.lx * 100, Sa.vizLx != null ? Sa.vizLx * 100 : aa.lx * 100);
+var db = e("lajeNegativaFracaoVao", 0.25) * cb + bb.lbGancho, eb = V.arredondaNegativa === "livro" ? o(db, e("lajeNegativaArredondaLivroCm", 10)) : n(db, ea), fb = Sa.vizH != null ? Math.max(Sa.vizH - e("lajeGanchoSubtraiCobrimentos", 2) * ca, 0) : oa;
+var gb = 1.5 * eb + oa + fb;
+J(Y, { elemento: ga, tipo: "negativa", nome: "Negativa na borda " + Qa + " (arranjo 3)", phi: ra, qtd: p(Va, sa, V), comprimentoCm: gb, s: sa, borda: Qa, ganchos: [{ angulo: 90, pontaCm: oa }, { angulo: 90, pontaCm: fb }], criterios: ["lajeNegativaFracaoVao", "lajeGanchoSubtraiCobrimentos", "lbAlphaGancho"],
+obs: "C = 1,5·(0,25·ℓx + ℓb,gancho) + ganchos (h − 2c), ℓx = " + i(h(cb), 0) + " cm, ℓb,gancho = " + i(h(bb.lbGancho), 1) + " cm (critério da NB-1/78 pelo Bastos — decisão do produto); quantidade ⌈cota/s⌉, 1ª barra a s/2 da face" });
+}
+});
+if (T.balanco) _.push("Laje em balanço: o comprimento da negativa dentro da laje vizinha é max(ℓbal; 0,25·ℓx,viz) + ℓb — a 6118 não fixa; DECISÃO DO PRODUTO sem fonte, conferir (lajeBalancoNegativaDentroVizinhaFracao).");
+if (T.estribos && T.estribos.phi != null) {
+var pa = T.estribos.phi <= e("lajeEstriboPhiMaxFracaoH", 0.05) * ba * 10 + 1e-9;
+k(X, "ls.phi", "Diâmetro do estribo de laje", T.estribos.phi, "mm", "φ ≤ h/20 = " + i(h(ba * 10 / 20), 2) + " mm" + (pa ? "" : " — NÃO ATENDE"), "NBR 6118:2023/Em1:2026 20.4");
+if (!pa) Z.push("Estribo de laje φ " + i(T.estribos.phi, 1) + " mm > h/20 (20.4 Em1): NÃO ATENDE.");
+}
+_.push("Armadura de canto para momentos volventes (Figura 25 do Bastos): NÃO detalhada (pendência da C3).");
+$.ok = true; $.entrada = aa; $.tabela = K(Y, V);
+return $;
+}
+function O(T, U, V) {
+V = V || {};
+var W = d(), X = [], Y = [], Z = [], _ = [], $ = { id: T && T.id, ok: false, posicoes: Y, avisos: Z, pendencias: _, passos: X, rotulo: l };
+if (!T || !T.ok || !T.armadura || !T.secao) { $.motivo = "pilar sem resultado do dimensionamento (C4)"; return $; }
+U = U || {}; var aa = x(U.fck != null ? U.fck : 25, U.fyk, {}); if (!aa.ok) { $.motivo = aa.motivo; return $; }
+var ba = V.elemento || ("pilar " + (T.marca || T.id || "")), ca = T.armadura, da = T.estribos, ea = T.secao.hx, fa = T.secao.hy, ga = U.LCm, ha = m(V), ia = U.cobCm != null ? U.cobCm : W.cobrimento(g(U.caa, 2), aa.fck, false);
+if (!(ga > 0)) { $.motivo = "falta a altura do lance (LCm)"; return $; }
+var ja = ca.phi, ka = A(ja, aa, { AsCalc: Math.min(ca.AsCalc, ca.AsEf), AsEf: ca.AsEf, aderencia: "boa" }), la = n(ka.l0c, ha);
+ka.passos.forEach(function (Ha) { X.push(Ha); }); ka.avisos.forEach(function (Ha) { Z.push(Ha); });
+var ma = !!U.ultimoLance, na = ga + (ma ? 0 : la);
+if (ma) {
+var oa = g(U.hVigaTopoCm, 0), pa = oa - ia, qa = ka.lbNec;
+if (oa > 0) { na = ga + Math.max(pa, 0); if (qa > pa + 1e-9) Z.push("Último lance: ℓb,nec = " + i(h(qa), 1) + " cm não cabe na viga de cobertura (" + i(h(pa), 1) + " cm) sem gancho; barra comprimida é ancorada SEM gancho (9.4.2.1): aumente a viga ou use mais barras."); }
+else { na = ga + qa; _.push("Último lance sem a altura da viga de cobertura: adotado ℓb,nec reto acima do piso (" + i(h(qa), 1) + " cm)."); }
+} else _.push("Espera para o lance de cima: ℓ0c = " + i(la, 0) + " cm (9.5.2.3), todas as barras emendadas na mesma seção (permitido para armadura comprimida, Tabela 9.3).");
+J(Y, { elemento: ba, tipo: "longitudinal", nome: "Longitudinal do lance" + (ma ? " (último)" : " + espera"), phi: ja, qtd: ca.n, comprimentoCm: n(na, ha), criterios: ["traspasseCompMinFracaoLb", "traspasseMinPhi", "traspasseMinMm", "barraComprimidaSemGancho", "traspasseBitolaMaxMm"],
+obs: "lance " + i(ga, 0) + " cm" + (ma ? "" : " + ℓ0c " + i(la, 0) + " cm") + "; ℓb = " + i(h(ka.lb), 1) + " cm (boa aderência, vertical)" });
+var ra = ea * fa, sa = 2 * ca.AsEf / ra;
+k(X, "pe.taxa", "Taxa na região de emenda (todas as barras emendadas)", sa, "-", "2·As,ef/Ac ≤ 2·" + i(100 * e("pilarAsMaxTaxa", 0.04), 0) + " %", "NBR 6118 17.3.5.3.2 (8 % incluindo a sobreposição)");
+if (!ma && sa > 2 * e("pilarAsMaxTaxa", 0.04) + 1e-9) Z.push("Taxa de armadura na emenda " + i(h(100 * sa), 2) + " % acima de 8 %: escalone as emendas.");
+if (da) {
+var ta = da.phiT, ua = da.s, va = r(ta), wa = v(ea, fa, ia, ta, 135), xa = p(ga, ua, V);
+var ya = B(ja, 100, la, ta, ua, 2, true), za = !U.primeiroLance, Aa = za ? 2 : 0, Ba = za ? 2 * ya.extras + Aa : 0;
+ya.passos.forEach(function (Ha) { X.push(Ha); });
+J(Y, { elemento: ba, tipo: "estribo", nome: "Estribo φ " + i(ta, 1) + " c/" + i(ua, 1), phi: ta, aco: va, qtd: xa + Ba, comprimentoCm: wa, s: ua, ganchos: [{ angulo: 135, pontaCm: s(ta, 135), pinoMm: t(ta, va) }, { angulo: 135, pontaCm: s(ta, 135) }],
+criterios: ["pilarEstriboPhiMinMm", "pilarEstriboSmaxMm", "estriboGanchoPhi"], obs: "18.4.3: φt ≥ max(5 mm; φ/4), s ≤ min(20 cm; menor lado; 12φ); " + xa + " ao longo do lance (⌈L/s⌉, Bastos Fig. 81)" + (Ba ? " + " + Ba + " na emenda (9.5.2.4: " + (2 * ya.extras) + " nos terços, " + Aa + " a 4φ além das pontas)" : "") });
+var Ca = f(da.semProtecao), Da = {}, Ea = {};
+Ca.forEach(function (Ha) { var Ia = Math.abs(Ha.x) / (ea / 2), Ja = Math.abs(Ha.y) / (fa / 2); if (Ja >= Ia) Da[Math.round(Ha.x * 100)] = 1; else Ea[Math.round(Ha.y * 100)] = 1; });
+var Fa = Object.keys(Da).length, Ga = Object.keys(Ea).length;
+if (Fa + Ga !== da.grampos) Z.push("Grampos: " + (Fa + Ga) + " pelas posições, " + da.grampos + " no C4 — conferir.");
+[[Fa, fa, "atravessa a dimensão de " + i(fa, 0) + " cm (barras das faces paralelas a x)"], [Ga, ea, "atravessa a dimensão de " + i(ea, 0) + " cm (barras das faces paralelas a y)"]].forEach(function (Ha) {
+if (Ha[0] <= 0) return;
+var Ia = w(Ha[1], ia, ta, e("grampoGanchoAnguloMin", 135));
+J(Y, { elemento: ba, tipo: "grampo", nome: "Grampo (estribo suplementar) φ " + i(ta, 1), phi: ta, aco: va, qtd: Ha[0] * (xa + Ba), comprimentoCm: Ia, s: ua, dir: Ha[1] === fa ? "x" : "y", ganchos: [{ angulo: 135, pontaCm: s(ta, 135) }, { angulo: 135, pontaCm: s(ta, 135) }],
+criterios: ["grampoGanchoAnguloMin", "pilarFlambagemDistPhiT"], obs: "18.2.4 + Fig. 18.2 (Em1): barra reta com ganchos de 135° a 180° envolvendo a longitudinal, mesmo φ e espaçamento do estribo; " + Ha[2] });
+});
+} else _.push("Estribos do pilar ausentes no resultado (C4): detalhamento transversal pendente.");
+_.push("Arranque na fundação (térreo): C9 — o comprimento do lance térreo não inclui a espera da sapata/bloco.");
+$.ok = true; $.entrada = { LCm: ga, l0c: la, lb: ka.lb, cobrimento: ia }; $.tabela = K(Y, V);
+return $;
+}
+function P(T, U) {
+var V = f(T.combinacoes).filter(function (X) { return X.tipo === "ELU"; }), W = null;
+V.forEach(function (X) {
+var Y = T.resultados[X.id], Z = Y && Y.esforcos[U] ? Y.esforcos[U].estacoes : null; if (!Z || !Z.length) return;
+if (!W) W = { x: Z.map(function (_) { return _.x - Z[0].x; }), Mmax: Z.map(function () { return -Infinity; }), Mmin: Z.map(function () { return Infinity; }), V: Z.map(function () { return 0; }) };
+Z.forEach(function (_, $) { W.Mmax[$] = Math.max(W.Mmax[$], _.Mz); W.Mmin[$] = Math.min(W.Mmin[$], _.Mz); W.V[$] = Math.max(W.V[$], Math.abs(_.Vy)); });
+});
+return W;
+}
+function Q(T, U) {
+var V = T.modelo, W = f(U.ed), X = W.map(function (da) { return da.L; });
+if (W.length !== 4) return null;
+var Y = X[0] <= X[1] ? [0, 2] : [1, 3], Z = X[0] <= X[1] ? [1, 3] : [0, 2], _ = { x1: Z[0], x2: Z[1], y1: Y[0], y2: Y[1] }, $ = V.pecas.vigas, aa = {}, ba = [];
+Object.keys(_).forEach(function (da) {
+var ea = W[_[da]], fa = f(ea.apoios)[0], ga = fa && $[fa.viga] ? $[fa.viga].b * 100 : null, ha = null;
+if (ga != null) ba.push(ga);
+if (ea.tipo === "engastada") f(V.lajes).forEach(function (ja) {
+if (ja === U || ha || Math.abs(ja.topo - U.topo) > 0.05) return;
+f(ja.ed).forEach(function (ka) { if (ha) return; f(ka.apoios).forEach(function (la) { if (!ha && fa && la.viga === fa.viga && la.lado !== fa.lado && Math.min(la.sb, fa.sb) - Math.max(la.sa, fa.sa) > 0.05) ha = ja; }); });
+});
+aa[da] = { tipo: ea.tipo === "engastada" ? "interna" : "periferia", bwCm: ga, cotaCm: ea.L * 100, vizLxM: ha ? Math.min.apply(null, ha.ed.map(function (ja) { return ja.L; })) : null, vizHCm: ha ? ha.h * 100 : null, vizId: ha ? ha.id : null };
+if (ea.tipo === "engastada") {
+var ia = [];
+f(ea.apoios).forEach(function (ja) {
+var ka = false;
+f(V.lajes).forEach(function (la) {
+if (la === U || Math.abs(la.topo - U.topo) > 0.05) return;
+f(la.ed).forEach(function (ma) { f(ma.apoios).forEach(function (na) {
+var oa = Math.min(na.sb, ja.sb) - Math.max(na.sa, ja.sa);
+if (na.viga === ja.viga && na.lado !== ja.lado && oa > 0.05) { ka = true; ia.push({ vizId: la.id, cotaCm: oa * 100, vizLxM: Math.min.apply(null, la.ed.map(function (pa) { return pa.L; })), vizHCm: la.h * 100, ini: Math.max(na.sa, ja.sa) - ja.sa }); }
+}); });
+});
+if (!ka) ia.push({ vizId: null, cotaCm: (ja.sb - ja.sa) * 100, vizLxM: null, vizHCm: null, ini: 0 });
+});
+if (ia.length) aa[da].trechos = ia;
+}
+});
+var ca = ba.length ? ba.reduce(function (da, ea) { return da + ea; }, 0) / ba.length : 15;
+return { lxCm: Math.min(X[0], X[1]) * 100, lyCm: Math.max(X[0], X[1]) * 100, bwCm: ca, bordas: aa };
+}
+function R(T, U, V, W, X) {
+X = X || {};
+var Y = { ok: true, vigas: [], pilares: [], lajes: [], avisos: [], pendencias: [], rotulo: l }, Z = [], _ = 0;
+f(U && U.vigas).forEach(function (ia) {
+ia.tramos.forEach(function (ja) {
+var ka = P(T, ja.id), la = T.modelo.pecas.vigas[(T.modelo.barras.filter(function (na) { return na.id === ja.id; })[0] || {}).peca] || {};
+var ma = L(ja, { diag: ka, elemento: "viga " + (ia.marca || la.marca || ja.id), passoCm: X.passoCm, contagem: X.contagem, perda: X.perda });
+if (!ma.ok) { _++; Y.avisos.push("Viga " + (ia.marca || ja.id) + ": sem detalhamento (" + ma.motivo + ")"); return; }
+ma.avisos.forEach(function (na) { if (/NÃO ATENDE/.test(na)) Y.avisos.push("Viga " + (ia.marca || la.marca || ja.id) + ": " + na); });
+Y.vigas.push(ma); ma.posicoes.forEach(function (na) { Z.push(na); });
+});
+});
+var $ = {};
+T.modelo.barras.forEach(function (ia) { if (ia.tipo === "pilar") $[ia.id] = ia.L; });
+var aa = Math.max.apply(null, T.modelo.nos.map(function (ia) { return ia.y; })), ba = Math.min.apply(null, T.modelo.nos.map(function (ia) { return ia.y; }));
+f(V && V.pilares).forEach(function (ia) {
+if (!ia.ok) { Y.avisos.push("Pilar " + (ia.marca || ia.id) + ": sem detalhamento (sem resultado do C4)"); return; }
+var ja = ia.lance && ia.lance.L != null ? ia.lance.L : $[ia.id], ka = ia.lance ? Math.abs(ia.lance.topo - aa) < 1e-6 : false;
+var la = O(ia, { LCm: ja * 100, fck: T.modelo.fck || X.fck, caa: X.caa, ultimoLance: ka, primeiroLance: ia.lance && ba != null ? Math.abs(ia.lance.base - ba) < 1e-6 : false, hVigaTopoCm: X.hVigaTopoCm }, { passoCm: X.passoCm, contagem: X.contagem, perda: X.perda });
+if (!la.ok) { Y.avisos.push("Pilar " + (ia.marca || ia.id) + ": " + la.motivo); return; }
+Y.pilares.push(la); la.posicoes.forEach(function (ma) { Z.push(ma); });
+});
+var ca = {};
+function da(ia, ja) { return ["x1", "x2", "y1", "y2"].filter(function (ka) { return ka.charAt(0) === ja && ia && ia.bordas && ia.bordas[ka] && ia.bordas[ka].tipo === "interna"; }); }
+f(W).forEach(function (ia) { f(ia.res && ia.res.armaduras).forEach(function (ja) {
+if (!ja.barras) return;
+if (ja.borda) ca[(ia.res.id) + "." + ja.borda] = ja.barras.AsEf;
+else if (/^A-[xy]$/.test(ja.id)) { var ka = da(ia.g, ja.id.charAt(2)); if (ka.length === 1) ca[ia.res.id + "." + ka[0]] = ja.barras.AsEf; }
+}); });
+f(W).forEach(function (ia) {
+Object.keys(ia.g && ia.g.bordas || {}).forEach(function (ja) {
+var ka = ia.g.bordas[ja]; if (!ka.vizId) return;
+var la = ca[ia.res.id + "." + ja], ma = null;
+f(W).forEach(function (na) { if (na.res.id === ka.vizId) Object.keys(na.g && na.g.bordas || {}).forEach(function (oa) { if (na.g.bordas[oa].vizId === ia.res.id && ca[na.res.id + "." + oa] != null) ma = ca[na.res.id + "." + oa]; }); });
+if (la == null || ma == null) return;
+ka.cedida = la < ma - 1e-9 || (Math.abs(la - ma) <= 1e-9 && String(ia.res.id) > String(ka.vizId));
+});
+});
+f(W).forEach(function (ia) {
+Object.keys(ia.g && ia.g.bordas || {}).forEach(function (ja) {
+var ka = ia.g.bordas[ja], la = ca[ia.res.id + "." + ja];
+f(ka.trechos).forEach(function (ma) {
+if (!ma.vizId || la == null) return;
+var na = null;
+f(W).forEach(function (oa) { if (oa.res.id === ma.vizId) Object.keys(oa.g && oa.g.bordas || {}).forEach(function (pa) { f(oa.g.bordas[pa].trechos).forEach(function (qa) { if (qa.vizId === ia.res.id && ca[oa.res.id + "." + pa] != null) na = ca[oa.res.id + "." + pa]; }); }); });
+if (na == null) return;
+ma.cedida = la < na - 1e-9 || (Math.abs(la - na) <= 1e-9 && String(ia.res.id) > String(ma.vizId));
+});
+});
+});
+f(W).forEach(function (ia) {
+var ja = N(ia.res, ia.g, { passoCm: X.passoCm, contagem: X.contagem, perda: X.perda });
+if (!ja.ok) { Y.avisos.push("Laje " + ((ia.res && ia.res.marca) || (ia.res && ia.res.id)) + ": sem detalhamento (" + ja.motivo + ")"); return; }
+Y.lajes.push(ja); ja.posicoes.forEach(function (ka) { Z.push(ka); });
+});
+Y.posicoes = Z; Y.tabela = K(Z, X);
+var ea = 0, fa = [], ga = {};
+Y.vigas.forEach(function (ia) { ea += ia.entrada.bw * ia.entrada.h * ia.entrada.L / 1e6; });
+Y.pilares.forEach(function (ia) { var ja = f(V.pilares).filter(function (ka) { return ka.id === ia.id; })[0]; if (ja) ea += ja.secao.hx * ja.secao.hy * ia.entrada.LCm / 1e6; });
+Y.lajes.forEach(function (ia) { ga[ia.id] = 1; ea += ia.entrada.lx * ia.entrada.ly * ia.entrada.h / 100; });
+f(U && U.vigas).forEach(function (ia) { if (!Y.vigas.some(function (ja) { return ja.id === ia.tramos[0].id; })) fa.push("viga " + (ia.marca || ia.id) + " sem detalhamento"); });
+f(V && V.pilares).forEach(function (ia) { if (!Y.pilares.some(function (ja) { return ja.id === ia.id; })) fa.push("pilar " + (ia.marca || ia.id) + (ia.atende === false ? " (reprovado no C4: sem armadura)" : " sem detalhamento")); });
+f(T.modelo.lajes).forEach(function (ia) { if (!ga[ia.id]) fa.push("laje " + (ia.marca || ia.id) + (ia.tipo !== "macica" ? " (" + ia.tipo + ": fora do motor)" : " sem detalhamento")); });
+fa.push("arranque na fundação / espera da sapata (C9)", "armadura de canto de laje (momentos volventes)", "escadas, reservatórios e peças fora do modelo estrutural");
+Y.volumeDetalhadoM3 = ea; Y.faltou = fa; Y.taxaParcial = true;
+Y.taxaKgM3 = null;
+Y.taxaParcialKgM3 = ea > 0 ? Y.tabela.totalKg / ea : null; Y.taxaParcialKgM3ComPerda = ea > 0 ? Y.tabela.totalKgComPerda / ea : null;
+Y.avisoTaxa = "TAXA PARCIAL (" + (Y.taxaParcialKgM3 != null ? i(h(Y.taxaParcialKgM3), 1) : "-") + " kg/m³ líquidos): volume só das peças detalhadas, bruto (sem descontar interseções); falta: " + fa.join("; ") + ". NÃO usar como taxa do orçamento.";
+var ha = T.cargas && T.cargas.totais ? T.cargas.totais.PP : null; if (ha != null) Y.volumeConcretoModeloM3 = ha / e("pesoConcretoArmado", 25);
+Y.avisos.push(Y.avisoTaxa);
+Y.avisos.push("Cada barra de viga do modelo é um tramo com apoios nos extremos: nos apoios intermediários cada tramo leva a sua meia-barra e o gancho do extremo — a favor da segurança.");
+return Y;
+}
+var S = {
+massaLinear: q, acoDe: r, ganchoEstribo: s, pinoEstribo: t, ganchoTracao: u, comprimentoEstribo: v, comprimentoGrampo: w,
+alfa0t: y, traspasseTracionada: z, traspasseComprimida: A, transversalEmenda: B, forcaApoioExtremo: C,
+grampoAncoragem: D, suspensao: E, curva: F, decalar: G, cobrir: I, criarPos: J, tabelaAco: K,
+detalharTramo: L, detalharViga: M, detalharLaje: N, detalharPilar: O, detalharDeAnalise: R, diagDeAnalise: P, gDeLajeModelo: Q, conta: p
+};
+a.ConcDetalhe = S;
+if (typeof module !== "undefined" && module.exports) module.exports = S;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

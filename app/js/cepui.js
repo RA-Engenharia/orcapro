@@ -1,87 +1,68 @@
-/* =====================================================================
- * cepui.js — FIAÇÃO do endereço pelo CEP e da lista de cidades por UF (motor: js/cep.js)
- *
- * Funciona por DELEGAÇÃO no documento: não precisa de código em cada formulário, só dos ids dos campos (tabela FORMS).
- * Quem não tem os campos na tela não sofre nada. Nada é chamado ao abrir o formulário:
- *   • CEP com 8 dígitos + ~600 ms sem digitar → UMA consulta ao ViaCEP (cache de 30 dias);
- *   • foco no campo Cidade com a UF escolhida → UMA consulta ao IBGE (lista da UF, cache de 30 dias) vira sugestão (datalist).
- * Preenche cidade e UF sempre (vêm do CEP); a rua só se o campo estiver VAZIO (não apaga o que a pessoa digitou); o código IBGE
- * do município vai para o campo `ibge` quando o formulário tem um. Cada resposta mostra a fonte. Falha de rede = recado e segue digitando.
- * ES5.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var doc = global.document;
-  if (!doc || !global.Cep) return;
-
-  /* ids dos campos por formulário. cep dispara a busca; rua/bairro/cidade/uf/ibge são os destinos. */
-  var FORMS = [
-    { cep: "g-cep", rua: "g-end", cidade: "g-cidade", uf: "g-uf" },                                              /* cliente */
-    { cep: "g-obracep", rua: "g-local", ruaFn: function (p) { return [p.logradouro, p.bairro].filter(Boolean).join(", "); }, cidade: "g-obracidade", uf: "g-obrauf", ibge: "g-obraibge" },   /* obra */
-    { cidade: "g-cidade", uf: "g-uf" }                                                                          /* fornecedor (sem CEP): só a lista de cidades */
-  ];
-  var timer = null, cidadesCarregando = {};
-
-  function el(id) { return id ? doc.getElementById(id) : null; }
-  function formDoCampo(campo, chave) { var i; for (i = 0; i < FORMS.length; i++) if (FORMS[i][chave] && FORMS[i][chave] === campo.id && el(FORMS[i].uf)) return FORMS[i]; return null; }
-  function msgDe(inputCep) {
-    var m = inputCep.parentNode.querySelector("[data-cepmsg]");
-    if (!m) { m = doc.createElement("div"); m.setAttribute("data-cepmsg", "1"); m.className = "muted"; m.style.cssText = "font-size:11.5px;margin-top:3px"; inputCep.parentNode.appendChild(m); }
-    return m;
-  }
-  function escrever(campo, valor) { if (!campo) return; campo.value = valor; try { campo.dispatchEvent(new global.Event("change", { bubbles: true })); } catch (e) {} }
-
-  function buscar(f, inputCep) {
-    var cep = global.Cep.normalizar(inputCep.value), m = msgDe(inputCep);
-    if (!cep) { m.textContent = ""; return; }
-    m.textContent = "Consultando o CEP…"; m.style.color = "";
-    global.Cep.consultarCep(cep).then(function (p) {
-      if (!doc.body.contains(inputCep) || global.Cep.normalizar(inputCep.value) !== cep) return;   /* a pessoa já mudou/fechou */
-      if (!p.ok) { m.textContent = p.erro; m.style.color = "#b45309"; return; }
-      var cid = el(f.cidade), uf = el(f.uf), rua = el(f.rua), ib = el(f.ibge);
-      escrever(cid, p.cidade); escrever(uf, p.uf);
-      if (ib) ib.value = p.ibge;
-      if (rua && !String(rua.value).replace(/\s/g, "")) escrever(rua, f.ruaFn ? f.ruaFn(p) : p.logradouro);
-      m.style.color = "#166534";
-      m.textContent = "✔ " + [p.logradouro, p.bairro].filter(Boolean).join(", ") + (p.logradouro || p.bairro ? " — " : "") + p.cidade + "/" + p.uf + (p.ibge ? " · IBGE " + p.ibge : "") + " · fonte: ViaCEP" + (p.deCache ? " (guardado neste computador)" : "");
-    }, function (e) {
-      if (!doc.body.contains(inputCep)) return;
-      m.style.color = "#b45309"; m.textContent = e && e.message ? e.message : "Não consegui consultar o CEP — preencha à mão.";
-    });
-  }
-
-  /* lista de municípios da UF como sugestão no campo Cidade; e o código IBGE quando o nome bate com um só município */
-  function carregarCidades(f, inputCidade) {
-    var uf = el(f.uf) ? el(f.uf).value : "";
-    if (!uf || cidadesCarregando[uf]) return;
-    cidadesCarregando[uf] = true;
-    global.Cep.municipios(uf).then(function (r) {
-      cidadesCarregando[uf] = false;
-      if (!r.ok || !doc.body.contains(inputCidade)) return;
-      var id = "cepui-dl-" + uf, dl = el(id);
-      if (!dl) { dl = doc.createElement("datalist"); dl.id = id; dl.innerHTML = r.lista.map(function (m) { return '<option value="' + m.nome.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '">'; }).join(""); doc.body.appendChild(dl); }
-      inputCidade.setAttribute("list", id);
-      inputCidade._cepLista = r.lista;
-    }, function () { cidadesCarregando[uf] = false; /* sem rede: segue digitando à mão, sem recado a cada foco */ });
-  }
-
-  doc.addEventListener("input", function (e) {
-    var t = e.target; if (!t || !t.id) return;
-    var f = formDoCampo(t, "cep"); if (!f) return;
-    clearTimeout(timer);
-    timer = setTimeout(function () { buscar(f, t); }, 600);
-  });
-  doc.addEventListener("focusin", function (e) {
-    var t = e.target; if (!t || !t.id) return;
-    var f = formDoCampo(t, "cidade"); if (f) carregarCidades(f, t);
-  });
-  /* escolheu/digitou a cidade: o código IBGE acompanha, se o formulário tem o campo e a lista já veio */
-  doc.addEventListener("change", function (e) {
-    var t = e.target; if (!t || !t.id) return;
-    var f = formDoCampo(t, "cidade"); if (!f || !f.ibge || !t._cepLista) return;
-    var ib = el(f.ibge), cod = global.Cep.ibgeDe(t._cepLista, t.value);
-    if (ib && cod) ib.value = cod;   /* nome que não casa NÃO apaga o código que o CEP trouxe */
-  });
-
-  global.CepUI = { FORMS: FORMS, _buscar: buscar };
+/*RA:177798206e6c6fa3d1b25f6377680b15:1b138eff31a3c84ba01da37dbaaab713*/
+(function (a) {
+"use strict";
+var b = a.document;
+if (!b || !a.Cep) return;
+var c = [
+{ cep: "g-cep", rua: "g-end", cidade: "g-cidade", uf: "g-uf" },
+{ cep: "g-obracep", rua: "g-local", ruaFn: function (l) { return [l.logradouro, l.bairro].filter(Boolean).join(", "); }, cidade: "g-obracidade", uf: "g-obrauf", ibge: "g-obraibge" },
+{ cidade: "g-cidade", uf: "g-uf" }
+];
+var d = null, e = {};
+function f(l) { return l ? b.getElementById(l) : null; }
+function g(l, m) { var n; for (n = 0; n < c.length; n++) if (c[n][m] && c[n][m] === l.id && f(c[n].uf)) return c[n]; return null; }
+function h(l) {
+var m = l.parentNode.querySelector("[data-cepmsg]");
+if (!m) { m = b.createElement("div"); m.setAttribute("data-cepmsg", "1"); m.className = "muted"; m.style.cssText = "font-size:11.5px;margin-top:3px"; l.parentNode.appendChild(m); }
+return m;
+}
+function i(l, m) { if (!l) return; l.value = m; try { l.dispatchEvent(new a.Event("change", { bubbles: true })); } catch (n) {} }
+function j(l, m) {
+var n = a.Cep.normalizar(m.value), o = h(m);
+if (!n) { o.textContent = ""; return; }
+o.textContent = "Consultando o CEP…"; o.style.color = "";
+a.Cep.consultarCep(n).then(function (p) {
+if (!b.body.contains(m) || a.Cep.normalizar(m.value) !== n) return;
+if (!p.ok) { o.textContent = p.erro; o.style.color = "#b45309"; return; }
+var q = f(l.cidade), r = f(l.uf), s = f(l.rua), t = f(l.ibge);
+i(q, p.cidade); i(r, p.uf);
+if (t) t.value = p.ibge;
+if (s && !String(s.value).replace(/\s/g, "")) i(s, l.ruaFn ? l.ruaFn(p) : p.logradouro);
+o.style.color = "#166534";
+o.textContent = "✔ " + [p.logradouro, p.bairro].filter(Boolean).join(", ") + (p.logradouro || p.bairro ? " — " : "") + p.cidade + "/" + p.uf + (p.ibge ? " · IBGE " + p.ibge : "") + " · fonte: ViaCEP" + (p.deCache ? " (guardado neste computador)" : "");
+}, function (p) {
+if (!b.body.contains(m)) return;
+o.style.color = "#b45309"; o.textContent = p && p.message ? p.message : "Não consegui consultar o CEP — preencha à mão.";
+});
+}
+function k(l, m) {
+var n = f(l.uf) ? f(l.uf).value : "";
+if (!n || e[n]) return;
+e[n] = true;
+a.Cep.municipios(n).then(function (o) {
+e[n] = false;
+if (!o.ok || !b.body.contains(m)) return;
+var p = "cepui-dl-" + n, q = f(p);
+if (!q) { q = b.createElement("datalist"); q.id = p; q.innerHTML = o.lista.map(function (r) { return '<option value="' + r.nome.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '">'; }).join(""); b.body.appendChild(q); }
+m.setAttribute("list", p);
+m._cepLista = o.lista;
+}, function () { e[n] = false; });
+}
+b.addEventListener("input", function (l) {
+var m = l.target; if (!m || !m.id) return;
+var n = g(m, "cep"); if (!n) return;
+clearTimeout(d);
+d = setTimeout(function () { j(n, m); }, 600);
+});
+b.addEventListener("focusin", function (l) {
+var m = l.target; if (!m || !m.id) return;
+var n = g(m, "cidade"); if (n) k(n, m);
+});
+b.addEventListener("change", function (l) {
+var m = l.target; if (!m || !m.id) return;
+var n = g(m, "cidade"); if (!n || !n.ibge || !m._cepLista) return;
+var o = f(n.ibge), p = a.Cep.ibgeDe(m._cepLista, m.value);
+if (o && p) o.value = p;
+});
+a.CepUI = { FORMS: c, _buscar: j };
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,570 +1,446 @@
-/* =====================================================================
- * alvassentamento3d.js — A PAREDE CRUA NO 3D, COMO É ASSENTADA.
- *
- * Pedido do Rogério (20/10/2026): "para quando estivermos mostrando uma
- * parede crua, sem reboco" — os blocos com os furos na orientação real,
- * fiadas, juntas de 1 cm com a argamassa recuada, amarração nos cantos e
- * encontros, verga e contraverga nos vãos, peça cortada na ponta.
- *
- * QUANDO APARECE
- *   · sozinho, na parede de tipo CRU (sem camada de revestimento: os tipos
- *     "Crua · …" do js/alvtipos.js) cujo núcleo tem família de assentamento;
- *   · em TODAS as paredes de alvenaria com o comando "Alvenaria assentada"
- *     (Alvenaria › Paginação) — a vista da obra antes do reboco.
- *   O Blocok (painel EPS) é OUTRO sistema e tem o desenho dele
- *   (js/blocokexecui.js): aqui ele nunca entra.
- *
- * MEMÓRIA E TRIÂNGULOS (a lição do Out of Memory de 20/10/2026)
- *   · INSTANCING: cada TIPO de peça (unidade × comprimento × altura, em mm)
- *     tem UMA geometria (casca + septos, js/alvunidades.js geometria) e um
- *     InstancedMesh por parede; cada peça custa só a matriz (64 bytes).
- *     A argamassa e o graute são caixas unitárias instanciadas.
- *   · NÍVEL DE DETALHE: de longe (> TETO.distanciaDetalhe da caixa da parede),
- *     na planta, no corte e na câmera ortográfica, a parede volta ao desenho
- *     de sempre (com a textura de bloco corrigida); de perto, as peças.
- *   · TETO: a cena inteira não passa de TETO.triangulosCena; se passaria, a
- *     peça sai em caixa simples (12 triângulos) e a tela avisa. A parede de
- *     30 m × 3 m no 8 furos (o mais detalhado) é a prova — tools/test-alvassentamento.js.
- *
- * Gancho: js/bim.js S._alv = AlvAssentamento3D.montar3d({THREE, S, edit,
- * scene, vaos}) e S._alv.aposRebuild(st) no fim de cada reconstrução.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function AU() { return global.AlvUnidades || null; }
-  function AS() { return global.AlvAssentamento || null; }
-  function dep(n, a) { if (global[n]) return global[n]; if (typeof require === "function") { try { return require(a); } catch (e) {} } return null; }
-  function AT() { return global.AlvTipos || null; }
-
-  var CORES = {
-    ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
-    tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d, viga: 0xa7a49d,
-    /* 30/11/2026: as unidades novas do catálogo (concreto celular, gesso, solo-cimento, vidro, cobogó) — mesmas cores do PC_MATS do bim.js */
-    concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
-  };
-
-  /* --------------------------------------------- a família de uma parede */
-  function nucleoDe(c) {
-    var tp = c && c.tipoParede; if (!tp) return null;
-    return arr(tp.camadas).filter(function (k) { return k.face === "nucleo"; })[0] || null;
-  }
-  function ehBlocok(c) {
-    var tp = c && c.tipoParede; if (!tp) return false;
-    if (/^blk-/.test(String(tp.id || ""))) return true;
-    var n = nucleoDe(c); return !!(n && /^blocok_/.test(String(n.id || "")));
-  }
-  function familiaDe(c, todas) {
-    if (!c || c.tipo !== "parede" || ehBlocok(c)) return null;
-    if (c.alvFamilia && AU() && AU().familia(c.alvFamilia)) return String(c.alvFamilia);
-    /* ALVENARIA PARAMÉTRICA (29/11/2026): a unidade escolhida na parede/tipo (js/alvtipos.js `alv.familia`) vale sobre a do núcleo */
-    var alvT = c.tipoParede && c.tipoParede.alv;
-    if (alvT && alvT.familia && AU() && AU().familia(alvT.familia)) return String(alvT.familia);
-    var T = AT(), n = nucleoDe(c);
-    if (n && T && T.NUCLEOS[n.id]) {
-      var nu = T.NUCLEOS[n.id];
-      if (nu.alv) return nu.alv;
-      if (nu.alvPorFuncao) {
-        var tipo = T.TIPOS[String(c.tipoParede.id || "")], f = c.tipoParede.funcao || (tipo && tipo.funcao) || "vedacao";   /* a função da FOTO (parede editada) vence */
-        return nu.alvPorFuncao[f] || nu.alvPorFuncao.vedacao || null;
-      }
-      return null;   /* núcleo conhecido sem bloco (concreto, drywall): não assenta */
-    }
-    if (!todas) return null;
-    if (n && n.material && /concreto|drywall|seco/i.test(String(n.material))) return null;
-    /* parede sem tipo: pela espessura, o cerâmico de vedação de mesma largura (a obra corrente) */
-    var t = num(n ? n.e : c.espessura, 0);
-    if (!(t > 0.05)) return null;
-    return t <= 0.105 ? "cv-8f-9" : (t <= 0.13 ? "cv-8f-11" : (t <= 0.165 ? "cv-9f-14" : (t <= 0.21 ? "cv-9f-19" : null)));
-  }
-  function ehCrua(c) {
-    var tp = c && c.tipoParede; if (!tp) return false;
-    return !arr(tp.camadas).some(function (k) { return k.face !== "nucleo"; });
-  }
-
-  /* --------------------------------------------- as paredes do estado → entradas do motor */
-  /* PAREDE EM CAMADAS (29/11/2026 — "quando eu fizer um corte no 3D eu quero ver o tijolo"): com a CAIXA DE CORTE ligada, a parede
-     REVESTIDA também assenta os blocos — só na faixa do NÚCLEO (o reboco, a cerâmica e a pintura continuam desenhados pelo
-     js/paredecamadas.js). wN = o centro do núcleo no referencial da parede; soNucleo = o material do núcleo (só ele some de perto). */
-  function nucleoDaParede(c) {
-    var PC = global.ParedeCamadas; if (!PC || !PC.ehCamadas(c) || c.arco) return null;   /* curva: as camadas não fatiam o arco — sem blocos na corda */
-    var L = PC.layout(c), k = L.camadas[L.nucleo]; if (!k) return null;
-    return { wN: (k.w0 + k.w1) / 2 * L.sgn, mat3d: k.mat3d };
-  }
-  /* a regra de "que laje apoia e de que lado" é a do cálculo (js/alvestrutural.js, grupo bim: só existe com o BIM na tela) */
-  function apoiosDaLaje(st, c) {
-    var E = global.AlvEstrutural;
-    if (!E && typeof require === "function") { try { E = require("./alvestrutural.js"); } catch (e) { E = null; } }
-    return E && E.apoiosDaLaje ? E.apoiosDaLaje(st, c) : [];
-  }
-  function paredesDoEstado(st, vaosMap, todas, frameDe, aMundo, corte) {
-    var U = AU(), lista = [];
-    arr(st && st.caixas).forEach(function (c) {
-      if (!c || c.tipo !== "parede") return;
-      var nuC = !todas && !ehCrua(c) && corte ? nucleoDaParede(c) : null;
-      if (!todas && !ehCrua(c) && !nuC) return;
-      var fam = familiaDe(c, todas); if (!fam) return;
-      var F = U.familia(fam); if (!F) return;
-      var f = frameDe(c), p1 = aMundo(f, -f.L / 2, 0), p2 = aMundo(f, f.L / 2, 0);
-      var vr = vaosMap[c.id] || {}, ac = vr.aceitos || [];
-      var uI = U.unidade(F.pecas.inteiro), VC = dep("AlvVergaConc", "./alvvergaconc.js"), esc = VC && c.graute && c.graute.vergas ? VC.lerEscolhas(c.graute.vergas) : {};
-      var alvJ = c.tipoParede && c.tipoParede.alv && Number(c.tipoParede.alv.junta) > 0 ? Number(c.tipoParede.alv.junta) / 1000 : null;
-      lista.push({ c: c, f: f, fam: fam, l: uI.l, id: String(c.id), p1: { x: p1[0], y: p1[1] }, p2: { x: p2[0], y: p2[1] }, wN: nuC ? nuC.wN : 0, soNucleo: nuC ? nuC.mat3d : null, junta: alvJ,
-                   entrada: { id: String(c.id), L: f.L, H: f.H, familia: fam, ini: { tipo: "livre" }, fim: { tipo: "livre" }, interrupcoes: [], fixas: [],
-                              vaos: ac.map(function (v) { return { tipo: num(v.y0, 0) < 0.05 ? "porta" : "janela", x0: num(v.x0, 0) + f.L / 2, x1: num(v.x1, 0) + f.L / 2, y0: num(v.y0, 0), y1: num(v.y1, 0), concreto: v.id != null && esc[v.id] ? esc[v.id] : null }; }),
-                              /* onde a laje chega de um lado só no topo: ali a cinta vai em canaleta J (só na estrutural) */
-                              apoios: F.funcao === "estrutural" ? apoiosDaLaje(st, c) : [] } });
-    });
-    encontrar(lista);
-    return lista;
-  }
-
-  /* ENCONTROS (js/alvpaginador.js): canto, T, cruzamento e parede partida em duas, com a ponta no eixo OU na face da outra parede.
-     Na estrutural, quem atravessa em cada fiada sai do menor custo da paginação; na vedação, a de id menor atravessa nas ímpares (1ª, 3ª…).
-     A escolha fica guardada: a planta, o 3D e o caderno chamam isto a cada desenho e o custo só muda quando a parede muda. */
-  var _par = { chaves: [], v: {} };
-  /* a parede vista em planta, sem o pavimento: a do andar repetido tem a mesma chave (desenhada em qualquer sentido) */
-  function chaveDaParede(w) {
-    function p(q) { return Math.round(q.x * 200) + "_" + Math.round(q.y * 200); }
-    function vs(inv) { return w.entrada.vaos.map(function (v) { return [inv ? w.entrada.L - v.x1 : v.x0, inv ? w.entrada.L - v.x0 : v.x1, v.y0, v.y1].map(function (n) { return Math.round(n * 200); }).join("_"); }).sort().join(","); }
-    var a = p(w.p1), b = p(w.p2), inv = a > b;
-    return [inv ? b : a, inv ? a : b, w.fam, w.junta || "", Math.round(num(w.f.H, 0) * 200), vs(inv)].join(";");
-  }
-  function encontrar(lista) {
-    var P = global.AlvPaginador || (typeof require === "function" ? require("./alvpaginador.js") : null), U = AU(), A = AS();
-    if (!P || lista.length < 2) return;
-    var porId = {}, algumaEstr = false;
-    var ps = lista.map(function (w) {
-      var F = U.familia(w.fam), T = U.unidade(F.pecas["amarracao-t"] || F.pecas.inteiro); porId[w.id] = w; if (F.funcao === "estrutural") algumaEstr = true;
-      return { id: w.id, p1: w.p1, p2: w.p2, l: w.l, T: T ? T.c : 0.39, junta: w.junta || U.JUNTA, solto: w.c && w.c.vinculoSolto ? { p1: !!w.c.vinculoSolto.a, p2: !!w.c.vinculoSolto.b } : null,
-               chave: chaveDaParede(w), info: { est: F.funcao === "estrutural", a: U.unidade(F.pecas.inteiro).a, y0: num(w.f.y0, 0), H: num(w.f.H, 0) } };
-    });
-    var ns = P.nos(ps); if (!ns.length) return;
-    var TE = global.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), inf = {}; ps.forEach(function (q) { inf[q.id] = q.info; });
-    if (TE && algumaEstr) TE.marcar(ns, function (id) { return inf[id]; });
-    ns.forEach(function (n) {
-      var a = n.linhas[0], b = n.linhas[1];
-      n.v = n.tipo === "T" ? 1 : (n.tipo === "L" && String(a.a.w.id) > String(b.a.w.id) ? 1 : 0);
-    });
-    if (!algumaEstr || !A || !A.custo) { P.aplicar(ns, porId); return; }
-    var ch = lista.map(function (w) { return [w.id, w.fam, w.junta, w.p1.x.toFixed(4), w.p1.y.toFixed(4), w.p2.x.toFixed(4), w.p2.y.toFixed(4), num(w.f.y0, 0).toFixed(3), num(w.f.H, 0).toFixed(3), w.c && w.c.vinculoSolto ? (w.c.vinculoSolto.a ? "a" : "") + (w.c.vinculoSolto.b ? "b" : "") : "", w.entrada.vaos.map(function (v) { return v.x0.toFixed(4) + "_" + v.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
-    if (_par.v[ch]) { ns.forEach(function (n, i) { n.v = _par.v[ch][i]; }); P.aplicar(ns, porId); return; }
-    P.acertarParidades(ns, porId, function (e) { return A.custo(e, { junta: porId[e.id].junta }); });
-    _par.v[ch] = ns.map(function (n) { return n.v; }); _par.chaves.push(ch);
-    if (_par.chaves.length > 12) delete _par.v[_par.chaves.shift()];
-  }
-
-  /* --------------------------------------------- geometria de uma peça (cache por tipo) */
-  function geoDaPeca(T, cache, uid, c, a, simples, inv) {
-    var k = uid + "|" + Math.round(c * 1000) + "|" + Math.round(a * 1000) + (simples ? "|s" : "") + (inv ? "|i" : "");
-    if (cache[k]) return cache[k];
-    var U = AU(), u = U.unidade(uid);
-    var g = U.geometria(u, { c: c, a: a, simples: simples, inv: inv });
-    var pos = [], nor = [];
-    function face(p0, p1, p2, p3, n) {
-      [p0, p1, p2, p0, p2, p3].forEach(function (p) { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); });
-    }
-    g.caixas.forEach(function (b) {
-      var x0 = b.x, x1 = b.x + b.w, y0 = b.y, y1 = b.y + b.h, z0 = b.z, z1 = b.z + b.d;
-      face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
-      face([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]);
-      face([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]);
-      face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]);
-      face([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0]);
-      face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0]);
-    });
-    var geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-    geo.setAttribute("normal", new T.Float32BufferAttribute(nor, 3));
-    geo.userData = { tri: pos.length / 9 };
-    cache[k] = geo;
-    return geo;
-  }
-
-  /* ===================================================================== */
-  var estado = { ligado: false, api: null, grupos: [], cache: {}, escondidas: [], ultimo: null, quadro: 0, resumo: null, mats: null };
-
-  function materiais(T) {
-    if (estado.mats) return estado.mats;
-    var m = {};
-    Object.keys(CORES).forEach(function (k) {
-      m[k] = new T.MeshStandardMaterial({ color: CORES[k], roughness: k === "graute" ? 0.95 : (k === "vidro" ? 0.15 : 0.88), metalness: 0, transparent: k === "vidro", opacity: k === "vidro" ? 0.55 : 1 });
-    });
-    estado.mats = m;
-    if (estado.opViga < 1) { m.viga.opacity = estado.opViga; m.viga.transparent = true; m.viga.depthWrite = false; }
-    return m;
-  }
-
-  /* a peça cortada numa medida que o desenho não usa mais sai da memória. ⚠ Sem isto, cada centímetro arrastado de uma parede deixava uma geometria para sempre na
-     placa de vídeo (tools/test-alvassentamento3d-memoria.mjs). Só roda DEPOIS de montar a cena nova: antes, jogaria fora e refaria os blocos de sempre. */
-  function varrerCache(usadas) {
-    Object.keys(estado.cache).forEach(function (k) { var g = estado.cache[k]; if (usadas[g.uuid]) return; try { g.dispose(); } catch (e) {} delete estado.cache[k]; });
-  }
-
-  function limpar() {
-    /* dispose() de CADA InstancedMesh: no three r150 é o evento "dispose" dele que libera o buffer da
-       instanceMatrix na placa (WebGLObjects). Sem isso cada reconstrução deixava os buffers da anterior
-       (revisão de 21/10/2026 — tools/test-alvassentamento3d-memoria.mjs). A geometria (cache por tipo de
-       peça) e a caixa unitária são compartilhadas: não levam dispose aqui. */
-    estado.grupos.forEach(function (g) {
-      if (g.grupo.parent) g.grupo.parent.remove(g.grupo);
-      var ims = []; g.grupo.traverse(function (o) { if (o.isInstancedMesh) ims.push(o); });
-      ims.forEach(function (o) { try { o.dispose(); } catch (e) {} });
-    });
-    estado.grupos = [];
-    estado.escondidas.forEach(function (m) { m.visible = !(m.userData && m.userData._p10oculta); if (m.userData) m.userData._alvOculta = false; }); estado.escondidas = [];
-  }
-
-  /* ARGAMASSA E GRAUTE DO 3D (26/12/2026). A argamassa é uma caixa por fiada atrás das peças (é o que aparece na junta). Na
-     fiada de canaleta essa caixa enchia a peça até o topo: a canaleta J saía na tela como um bloco fechado (a aba baixa, o
-     canal e o apoio da laje sumiam). Aqui ela para no pé da canaleta, a junta EM PÉ entre duas canaletas ganha a argamassa no
-     perfil da própria peça, e o graute ocupa o canal (largura e posição do catálogo), corrido por cima da junta.
-     Puro: z/d são em relação ao meio da parede; a J do lado z− vai espelhada, como a peça. */
-  function preenchimento(pecas, argamassa, U) {
-    var VAO = 0.03, cans = [], out = { argamassa: [], juntas: [], graute: [] };
-    arr(pecas).forEach(function (p) {
-      if (!p.graute && !/canaleta/.test(p.papel)) return;
-      var g = U.geometria(p.u, { c: p.c, a: p.a }); if (!g || !g.furos.some(function (h) { return h.canal; })) return;
-      cans.push({ p: p, g: g, z: p.lado === -1 ? -1 : 1 });
-    });
-    cans.sort(function (a, b) { return a.p.y - b.p.y || a.p.x - b.p.x; });
-    cans.forEach(function (c, i) {
-      var p = c.p, n = cans[i + 1], vizinha = n && Math.abs(n.p.y - p.y) < 1e-4 && n.p.x - (p.x + p.c) <= VAO ? n.p.x : null;
-      c.g.furos.forEach(function (h) {
-        if (!h.canal) return;
-        var z = c.z * (h.z + h.d / 2);
-        out.graute.push({ x0: p.x, x1: vizinha != null ? Math.max(vizinha, p.x + p.c) : p.x + p.c, y0: p.y + h.y, y1: p.y + h.y + h.h - 0.01, z: z, d: h.d });
-      });
-      if (vizinha != null && vizinha - (p.x + p.c) > 0.001) c.g.caixas.forEach(function (b) {
-        out.juntas.push({ x0: p.x + p.c, x1: vizinha, y0: p.y + b.y, y1: p.y + b.y + b.h, z: c.z * (b.z + b.d / 2), d: b.d });
-      });
-    });
-    /* a caixa de argamassa da fiada: onde há canaleta por cima dela, ela termina no pé da canaleta (a junta deitada fica) */
-    arr(argamassa).forEach(function (a) {
-      /* ⚠ a ponta da faixa que cai na ponta de um bloco entra 5 mm, como na face: no mesmo plano as duas brigavam e o canto da casa e o
-         lado do vão tremiam em bege (27/12/2026). Onde a faixa encosta em outra parede ela continua até o fim */
-      var naPonta0 = false, naPonta1 = false; arr(pecas).forEach(function (p) { if (!(p.y > a.y0 - 1e-4 && p.y < a.y1 - 0.02)) return; if (Math.abs(p.x - a.x0) < 1e-3) naPonta0 = true; if (Math.abs(p.x + p.c - a.x1) < 1e-3) naPonta1 = true; });
-      if (a.x1 - a.x0 > 0.03) a = { x0: a.x0 + (naPonta0 ? 0.005 : 0), x1: a.x1 - (naPonta1 ? 0.005 : 0), y0: a.y0, y1: a.y1 };
-      var seg = [];
-      cans.forEach(function (c) {
-        var p = c.p; if (!(p.y > a.y0 - 1e-4 && p.y < a.y1 - 0.02) || p.x + p.c < a.x0 + 1e-4 || p.x > a.x1 - 1e-4) return;
-        seg.push({ x0: Math.max(a.x0, p.x), x1: Math.min(a.x1, p.x + p.c), y: p.y });
-      });
-      seg.sort(function (s, t) { return s.x0 - t.x0; });
-      var junto = [];
-      seg.forEach(function (s) { var u = junto[junto.length - 1]; if (u && s.x0 - u.x1 <= VAO) { u.x1 = Math.max(u.x1, s.x1); u.y = Math.min(u.y, s.y); } else junto.push({ x0: s.x0, x1: s.x1, y: s.y }); });
-      var x = a.x0;
-      function cheia(x0, x1) { if (x1 - x0 > 0.001) out.argamassa.push({ x0: x0, x1: x1, y0: a.y0, y1: a.y1 }); }
-      junto.forEach(function (s) {
-        cheia(x, s.x0);
-        if (s.y - a.y0 > 0.001) out.argamassa.push({ x0: s.x0, x1: s.x1, y0: a.y0, y1: s.y });
-        x = s.x1;
-      });
-      cheia(x, a.x1);
-    });
-    return out;
-  }
-
-  /* TELA DE AMARRAÇÃO EM DESTAQUE (27/12/2026): o botão "Ver no 3D" da tela leva à parede, mas a faixa fica dentro da junta e ninguém a via.
-     Aqui ela sai por cima da parede enquanto a parede está escolhida; trocou a escolha ou o modelo, some. A altura é de 2 cm (e não os
-     milímetros da peça) porque de lado a faixa real vira um fio. */
-  function apagarTelas() {
-    var g = estado.realce; if (!g) return; estado.realce = null;
-    if (g.grupo.parent) g.grupo.parent.remove(g.grupo);
-  }
-  function chaveSel() { try { return (global.BIM.selecao().uids || []).slice().sort().join("|"); } catch (e) { return ""; } }
-  function realcarTelas(st, ids) {
-    apagarTelas();
-    var api = estado.api, A = AS(); if (!api || !api.THREE || !A || !global.BimArq || !BimArq.frameDe) return 0;
-    var T = api.THREE, S = api.S, root = (S && S.modelRoot) || api.scene || (S && S.scene), quer = {}, vaosMap = {}, n = 0;
-    arr(ids).forEach(function (i) { quer[String(i)] = 1; });
-    try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
-    var unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1)), g = new T.Group(); g.name = "alv-telas-realce";
-    var mat = estado.matRealce || (estado.matRealce = new T.MeshBasicMaterial({ color: CORES.tela, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
-    paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).forEach(function (w) {
-      if (!quer[w.id] || !arr(w.entrada.telas).length) return;
-      var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null), f = w.f; if (!r || !r.ok) return;
-      arr(r.telas).forEach(function (t) {
-        var x = (t.x0 + t.x1) / 2 - f.L / 2, z = w.wN || 0, m = new T.Mesh(unit, mat);
-        m.position.set(f.cx + x * f.co + z * f.si, f.y0 + t.y, f.cz - x * f.si + z * f.co); m.rotation.y = Math.atan2(f.si, f.co);
-        m.scale.set(Math.max(1e-4, t.x1 - t.x0), 0.02, t.larg); m.renderOrder = 990; m.raycast = function () {}; m.userData = { unitBox: true, alvTela: true };
-        g.add(m); n++;
-      });
-    });
-    if (!n || !root) return 0;
-    root.add(g); estado.realce = { grupo: g, sel: chaveSel(), n: n };
-    return n;
-  }
-
-  function desenhar(st) {
-    var api = estado.api; if (!api || !api.THREE) return null;
-    var T = api.THREE, S = api.S, U = AU(), A = AS();
-    limpar(); apagarTelas();
-    if (!U || !A || !global.BimArq || !BimArq.frameDe) return null;
-    var vaosMap = {};
-    try { vaosMap = api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
-    var corte = !!(S && S._cxMain && S._cxMain.on); estado.corte = corte;
-    var lista = paredesDoEstado(st, vaosMap, estado.ligado, BimArq.frameDe, BimArq.aMundo, corte);
-    if (!lista.length) { varrerCache({}); estado.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return estado.resumo; }
-    var M = materiais(T), unit = estado.unit || (estado.unit = new T.BoxGeometry(1, 1, 1));
-    /* 1ª passada: paginar e somar triângulos para decidir o detalhe */
-    var res = lista.map(function (w) { return A.paginar(w.entrada, w.junta ? { junta: w.junta } : null); });
-    var triTot = 0, pecTot = 0;
-    res.forEach(function (r) { if (r && r.ok) { triTot += r.triangulos; pecTot += r.pecas.length; } });
-    var simples = triTot > A.TETO.triangulosCena || pecTot > A.TETO.pecasCena;
-    /* dentro do modelRoot: as peças herdam a mesma transformação do modelo do editor (as coordenadas são as dele) */
-    var root = (S && S.modelRoot) || api.scene || (S && S.scene);
-    var triReal = 0, avisos = [], usadas = {};
-    lista.forEach(function (w, iw) {
-      var r = res[iw]; if (!r || !r.ok) { if (r && r.motivo) avisos.push(w.id + ": " + r.motivo); return; }
-      var f = w.f, F = U.familia(w.fam);
-      var co = f.co, si = f.si;
-      /* referencial da parede: x ao longo (co, 0, −si), y para cima, z na espessura (si, 0, co); origem no centro do eixo, na base */
-      var mw = new T.Matrix4().set(co, 0, si, f.cx, 0, 1, 0, f.y0, -si, 0, co, f.cz, 0, 0, 0, 1);
-      var grupo = new T.Group(); grupo.name = "alv-assentada-" + w.id; grupo.userData = { alvParede: w.id };
-      var porGeo = {};
-      r.pecas.forEach(function (p) {
-        var geo = geoDaPeca(T, estado.cache, p.u, p.c, p.a, simples, p.inv);
-        var k = geo.uuid; usadas[k] = 1;
-        /* a J nasce com a aba baixa em z+ (a face de dentro). Laje do lado z−: gira meia volta em pé, em torno da própria peça */
-        var m = p.lado === -1 ? new T.Matrix4().makeRotationY(Math.PI).setPosition(p.x + p.c - f.L / 2, p.y, w.wN || 0) : new T.Matrix4().makeTranslation(p.x - f.L / 2, p.y, w.wN || 0);
-        (porGeo[k] = porGeo[k] || { geo: geo, grupoCor: U.unidade(p.u).grupo, ms: [] }).ms.push(m.premultiply(mw));
-      });
-      Object.keys(porGeo).forEach(function (k) {
-        var g = porGeo[k], im = new T.InstancedMesh(g.geo, M[g.grupoCor] || M.ceramico_vedacao, g.ms.length);
-        g.ms.forEach(function (m, i) { im.setMatrixAt(i, m); });
-        im.instanceMatrix.needsUpdate = true; im.raycast = function () {}; im.userData = { alvPecas: true };
-        im.computeBoundingSphere && im.computeBoundingSphere();
-        grupo.add(im); triReal += g.geo.userData.tri * g.ms.length;
-      });
-      /* argamassa: caixas recuadas 5 mm de cada face — a junta aparece */
-      var lA = r.espessura - 2 * A.RECUO_JUNTA;
-      function caixas(lst, mat, prof) {
-        if (!lst.length) return;
-        var im = new T.InstancedMesh(unit, mat, lst.length);
-        lst.forEach(function (b, i) {
-          var m = new T.Matrix4().compose(new T.Vector3((b.x0 + b.x1) / 2 - f.L / 2, (b.y0 + b.y1) / 2, (w.wN || 0) + (b.z || 0)), new T.Quaternion(), new T.Vector3(Math.max(1e-4, b.x1 - b.x0), Math.max(1e-4, b.y1 - b.y0), b.d || prof));
-          im.setMatrixAt(i, m.premultiply(mw));
-        });
-        im.instanceMatrix.needsUpdate = true; im.raycast = function () {}; im.userData = { unitBox: true };
-        grupo.add(im); triReal += 12 * lst.length;
-      }
-      var pre = preenchimento(r.pecas, r.argamassa, U);
-      caixas(pre.argamassa, M.argamassa, lA);
-      caixas(pre.juntas, M.argamassa);
-      caixas(r.vergas.filter(function (v) { return v.modo !== "canaleta" && v.modo !== "concreto"; }), M.verga, r.espessura);
-      /* viga de concreto do cálculo: material só dela, para o comando Armadura deixá-la translúcida (opaca, ela escondia o ferro do vão) */
-      caixas(r.vergas.filter(function (v) { return v.modo === "concreto"; }), M.viga, r.espessura);
-      caixas(r.enchimentos || [], M.verga, r.espessura);   /* o que sobra entre o vão e a fiada inteira da verga ou da contraverga */
-      /* o graute dentro da canaleta (verga, contraverga, respaldo) */
-      caixas(pre.graute, M.graute);
-      /* tela de amarração: no comando "Alvenaria assentada" aparece através do bloco (dentro da massa ninguém a veria); fora dele fica na junta, como na obra */
-      if ((r.telas || []).length) { M.tela.depthTest = !estado.ligado; M.tela.transparent = !!estado.ligado; M.tela.needsUpdate = true; r.telas.forEach(function (t) { caixas([{ x0: t.x0, x1: t.x1, y0: t.y - 0.002, y1: t.y + 0.002 }], M.tela, t.larg); }); }
-      root.add(grupo);
-      estado.grupos.push({ id: w.id, grupo: grupo, centro: new T.Vector3(f.cx, f.y0 + f.H / 2, f.cz), raio: Math.max(f.L, f.H) / 2, res: r, soNucleo: w.soNucleo });
-    });
-    varrerCache(usadas);
-    estado.resumo = { paredes: estado.grupos.length, pecas: pecTot, triangulos: triReal, simples: simples, avisos: avisos,
-                      porParede: estado.grupos.map(function (g) { return { id: g.id, familia: g.res.familia, pecas: g.res.pecas.length, porPapel: g.res.porPapel, avisos: g.res.avisos, triangulos: g.res.triangulos }; }) };
-    if (simples) avisos.push("Cena grande: as peças saem em caixa simples (teto de " + A.TETO.triangulosCena + " triângulos).");
-    lod(true);
-    return estado.resumo;
-  }
-
-  /* --------------------------------------------- blocos × parede lisa (30/12/2026)
-     Os blocos têm material próprio e ficavam de fora do estilo de vista: em Linha oculta a obra ia para o branco e a parede
-     continuava com o desenho do tijolo, sem jeito de tirar. "estilo" (o padrão) = blocos nos estilos com cor de material, parede
-     lisa em Linha oculta e nos modelos de vista de desenho; "sempre" e "nunca" são a escolha da pessoa (menu Blocos e ferragem). */
-  var PREF_BLOCOS = "orcapro:bim:alv:blocos", _quer = null;
-  function blocosQuer() {
-    if (_quer == null) { try { _quer = global.localStorage.getItem(PREF_BLOCOS); } catch (e) {} if (_quer !== "sempre" && _quer !== "nunca") _quer = "estilo"; }
-    return _quer;
-  }
-  function blocosCabem() {
-    var q = blocosQuer(), S = estado.api && estado.api.S; if (q !== "estilo") return q === "sempre";
-    return !(S && S._estiloClaro && S._estiloClaro());
-  }
-  function redesenharCena() { var S = estado.api && estado.api.S; if (S) S._cenaMudouEm = global.performance ? global.performance.now() : 0; }
-
-  /* --------------------------------------------- nível de detalhe */
-  var _v = null;
-  function lod(forcar) {
-    var api = estado.api; if (!api || !estado.grupos.length) return;
-    var S = api.S, T = api.THREE, cam = S && S.camera; if (!cam) return;
-    var desenho = !cam.isPerspectiveCamera || (S.planta && S.planta.on) || (S.corteL && S.corteL.on) || !blocosCabem();
-    var D = AS().TETO.distanciaDetalhe;
-    _v = _v || new T.Vector3();
-    estado.grupos.forEach(function (g) {
-      _v.copy(g.centro); if (S.modelRoot) { S.modelRoot.updateMatrixWorld(); _v.applyMatrix4(S.modelRoot.matrixWorld); }
-      var perto = !desenho && (_v.distanceTo(cam.position) - g.raio) < D;
-      var fora = !!(estado.modos && estado.modos[g.id] === "oculta"), ver = perto && !fora;
-      if (g.grupo.visible !== ver || forcar) {
-        g.grupo.visible = ver;
-        mostrarOriginal(g.id, !perto && !fora, g.soNucleo);
-      }
-    });
-    reocultar();
-  }
-  /* ⚠ aplicar um ponto de vista (ou "restaurar") escreve a visibilidade peça por peça, e uma reconstrução troca as malhas:
-     a parede lisa volta a acender POR CIMA dos blocos e a tela fica chuviscada. Visto no link do celular em 27/12/2026; o
-     nível de detalhe só agia quando o grupo mudava. Uma passada só pelo modelo. */
-  function reocultar() {
-    var api = estado.api, S = api && api.S; if (!S || !S.modelRoot) return;
-    var cobre = {}, tem = false;
-    estado.grupos.forEach(function (g) { if (g.grupo.visible) { cobre[String(g.id)] = g; tem = true; } });
-    if (!tem) return;
-    S.modelRoot.traverse(function (m) {
-      if (!m.isMesh || !m.visible) return; var ud = m.userData || {}, g = ud.mid === "edit" ? cobre[String(ud.expressID)] : null;
-      if (!g || (g.soNucleo && ud.pcCamada !== g.soNucleo)) return;
-      m.visible = false; m.userData._alvOculta = true; if (estado.escondidas.indexOf(m) < 0) estado.escondidas.push(m);
-    });
-  }
-  function mostrarOriginal(id, mostra, soNucleo) {
-    var api = estado.api, S = api && api.S; if (!S || !S.modelRoot) return;
-    S.modelRoot.traverse(function (m) {
-      if (!m.isMesh) return; var ud = m.userData || {};
-      if (ud.mid === "edit" && String(ud.expressID) === String(id) && (!soNucleo || ud.pcCamada === soNucleo)) {
-        /* _alvOculta: a peça está escondida SÓ por causa dos blocos — o raio do clique ainda a acerta (js/bim.js visivelParaRaio) */
-        if (!mostra) { if (m.visible) { m.visible = false; m.userData._alvOculta = true; estado.escondidas.push(m); } }
-        else if (!m.visible && estado.escondidas.indexOf(m) >= 0) { m.visible = !(m.userData && m.userData._p10oculta); m.userData._alvOculta = false; estado.escondidas.splice(estado.escondidas.indexOf(m), 1); }
-      }
-    });
-  }
-
-  var timer = null;
-  var AlvAssentamento3D = {
-    familiaDe: familiaDe, ehCrua: ehCrua, paredesDoEstado: paredesDoEstado, apoiosDaLaje: apoiosDaLaje, preenchimento: preenchimento,
-    /* A PAGINAÇÃO DE UMA PAREDE (30/11/2026 — a prancha de paginação, js/paredepaginacao.js): o MESMO assentamento que o corte
-       desenha — com os cantos, os encontros em T/X e os vãos aceitos do modelo —, só que de uma parede e sem 3D. */
-    paginacaoDe: function (st, id) {
-      var A = AS(), api = estado.api; if (!A || !AU() || !global.BimArq || !BimArq.frameDe) return null;
-      var vaosMap = {};
-      try { vaosMap = api && api.vaos ? api.vaos(st) : {}; } catch (e) { vaosMap = {}; }
-      var w = paredesDoEstado(st, vaosMap, true, BimArq.frameDe, BimArq.aMundo, false).filter(function (x) { return x.id === String(id); })[0];
-      if (!w) return null;
-      var r = A.paginar(w.entrada, w.junta ? { junta: w.junta } : null);
-      return r && r.ok ? { res: r, familia: w.fam, entrada: w.entrada } : (r || null);
-    },
-    realcarTelas: function (st, ids) { return realcarTelas(st || estado.ultimo, ids); },
-    telasEmDestaque: function () { return estado.realce ? estado.realce.n : 0; },
-    montar3d: function (api) {
-      estado.api = api || null;
-      try {
-        if (api && api.S && api.S._tickExtra) api.S._tickExtra.push(function () {
-          /* em todo quadro: parado, o 3D desenha poucos quadros por segundo e esperar 15 deixava a faixa na tela por segundos depois de soltar */
-          if (estado.realce && estado.realce.sel !== chaveSel()) apagarTelas();
-          if (++estado.quadro % 15) return;
-          /* a caixa de corte ligou/desligou: a parede revestida entra/sai do assentamento (sem esperar a próxima reconstrução) */
-          var cOn = !!(api.S._cxMain && api.S._cxMain.on);
-          if (estado.ultimo && cOn !== !!estado.corte) { try { desenhar(estado.ultimo); } catch (eC) {} return; }
-          lod(false);
-        });
-      } catch (e) {}
-      return {
-        aposRebuild: function (st) {
-          estado.ultimo = st || null;
-          clearTimeout(timer);
-          timer = setTimeout(function () { try { desenhar(estado.ultimo); } catch (e) { try { console.warn("[alvenaria assentada]", e); } catch (_) {} } }, 250);
-        }
-      };
-    },
-    /* o comando "Alvenaria assentada": todas as paredes de alvenaria cruas (sem o revestimento) */
-    alternar: function (liga) {
-      estado.ligado = liga == null ? !estado.ligado : !!liga;
-      var st = estado.ultimo;
-      if (!st) { try { var e = global.BIM && BIM.editarEstado ? BIM.editarEstado() : null; st = e && e.estado ? e.estado : null; } catch (e2) {} }
-      var r = desenhar(st);
-      return { ligado: estado.ligado, resumo: r };
-    },
-    ligado: function () { return estado.ligado; },
-    /* blocos no 3D: sem valor, diz a escolha; "estilo" | "sempre" | "nunca" grava e aplica na hora */
-    blocos: function (v) {
-      if (v === "estilo" || v === "sempre" || v === "nunca") { _quer = v; try { global.localStorage.setItem(PREF_BLOCOS, v); } catch (e) {} lod(true); redesenharCena(); }
-      return blocosQuer();
-    },
-    blocosNoEstilo: blocosCabem,
-    /* o estilo de vista mudou (js/bim.js estiloVisual): sem isto a troca esperava o próximo passo do nível de detalhe */
-    aoEstilo: function () { lod(true); redesenharCena(); },
-    redesenhar: function () { return desenhar(estado.ultimo); },
-    resumo: function () { return estado.resumo; },
-    /* gancho de teste (e2e): põe a câmera num ponto olhando um alvo, e o nível de detalhe recalcula.
-       pos/alvo em coordenadas do MODELO; mundo = true → já estão no MUNDO (as de BIM._caixaMalha e da caixa de corte).
-       30/11/2026: os prints do bloco de gesso e da fachada ventilada saíam vazios ou de quina porque o e2e passava a caixa
-       da malha (mundo) aqui e ela levava a transformação do modelo por cima. */
-    _camera: function (pos, alvo, mundo) {
-      var S = estado.api && estado.api.S; if (!S || !S.camera || !S.orbit) return false;
-      var T = estado.api.THREE, P = new T.Vector3(pos[0], pos[1], pos[2]), A = new T.Vector3(alvo[0], alvo[1], alvo[2]);
-      if (S.modelRoot && !mundo) { S.modelRoot.updateMatrixWorld(true); P.applyMatrix4(S.modelRoot.matrixWorld); A.applyMatrix4(S.modelRoot.matrixWorld); }
-      S.camera.position.copy(P); S.orbit.target.copy(A); S.orbit.update(); lod(true); return true;
-    },
-    /* gancho de teste (e2e): onde a caixa min/max (MUNDO) cai na tela — os 8 cantos projetados pela câmera atual, em
-       coordenadas de tela de -1 a 1 (x da esquerda para a direita, y de baixo para cima); atras = cantos atrás da câmera */
-    _naTela: function (min, max) {
-      var S = estado.api && estado.api.S; if (!S || !S.camera) return null;
-      var T = estado.api.THREE, r = { x0: 9, x1: -9, y0: 9, y1: -9, atras: 0 }, i, v;
-      S.camera.updateMatrixWorld(true);
-      for (i = 0; i < 8; i++) {
-        v = new T.Vector3(i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]);
-        if (v.clone().applyMatrix4(S.camera.matrixWorldInverse).z > 0) { r.atras++; continue; }
-        v.project(S.camera);
-        r.x0 = Math.min(r.x0, v.x); r.x1 = Math.max(r.x1, v.x); r.y0 = Math.min(r.y0, v.y); r.y1 = Math.max(r.y1, v.y);
-      }
-      return r;
-    },
-    /* ⚠ A VISTA 2D NÃO É O {3D} DE PERTO (26/10/2026, defeito da 1.2.182). O nível de detalhe acima troca a parede pelos
-       blocos com a câmera a menos de TETO.distanciaDetalhe (18 m) — e troca ESCONDENDO a malha original (visible = false,
-       _alvOculta) e pondo os grupos de blocos (InstancedMesh) dentro do modelRoot. A planta, o corte e a elevação
-       (js/bim.js vista2d) leem a cena e respeitam a visibilidade: extraídas com o 3D de perto, as paredes cruas SUMIAM da
-       planta (o Rogério: "volto para a planta baixa e as paredes somem ou aparecem só algumas" — só as que estavam a mais
-       de 18 m da câmera ficavam) e um bloco e uma caixa de 1 m da argamassa (a geometria da instância sem a matriz dela)
-       apareciam soltos na origem. Não era da fluidez: com o segundo plano desligado o mesmo acontecia na hora do clique
-       (tools/e2e-bim-planta-paredes.js, PAREDES_CN_FILA=1).
-       paraDesenho(fn) roda fn com a cena como o desenho técnico a vê — a parede original no lugar, os blocos fora — e
-       devolve a visibilidade EXATA de antes (não recalcula o nível de detalhe: nada muda no 3D). Síncrono; aninhado vale. */
-    paraDesenho: function (fn) {
-      var trocas = [];
-      estado.grupos.forEach(function (g) { if (g.grupo && g.grupo.visible !== false) { trocas.push([g.grupo, g.grupo.visible]); g.grupo.visible = false; } });
-      estado.escondidas.forEach(function (m) { if (m && m.visible === false && m.userData && m.userData._alvOculta === true && !m.userData._p10oculta) { trocas.push([m, false]); m.visible = true; } });
-      try { return fn(); } finally { for (var i = trocas.length - 1; i >= 0; i--) trocas[i][0].visible = trocas[i][1]; }
-    },
-    /* comando Armadura (js/bimarmadura3d.js): op = opacidade da viga de concreto; null devolve a opaca */
-    verFerro: function (op) {
-      estado.opViga = op == null ? 1 : op; if (!estado.mats) return;
-      var v = estado.mats.viga, t = estado.opViga < 1; if (v.opacity === estado.opViga && v.transparent === t) return;
-      v.opacity = estado.opViga; v.transparent = t; v.depthWrite = !t; v.needsUpdate = true;
-    },
-    /* "Ver como" do link (js/bim.js _aparencia3d): por parede, "oculta" | "transparente" | "fantasma"; {} devolve os blocos opacos */
-    modos: function (mapa) {
-      estado.modos = mapa || {};
-      estado.grupos.forEach(function (g) {
-        var md = estado.modos[g.id], op = md === "transparente" ? 0.22 : md === "fantasma" ? 0.1 : 0;
-        g.grupo.traverse(function (o) {
-          if (!o.isMesh) return;
-          if (o.userData._matCheio) { if (o.material !== o.userData._matCheio && o.material.dispose) o.material.dispose(); o.material = o.userData._matCheio; delete o.userData._matCheio; }
-          if (!op || Array.isArray(o.material)) return;
-          var c = o.material.clone(); c.transparent = true; c.depthWrite = false; c.opacity = op;
-          o.userData._matCheio = o.material; o.material = c;
-        });
-      });
-      lod(true);
-    },
-    /* a RA nativa (arquivo) leva os blocos de TODAS as paredes que não estão ocultas, perto ou longe da câmera; depois o nível de detalhe volta */
-    paraArquivo: function (fn) {
-      if (!estado.grupos.length || blocosQuer() === "nunca") return fn();
-      estado.grupos.forEach(function (g) {
-        if (estado.modos && estado.modos[g.id] === "oculta") return;
-        g.grupo.visible = true; mostrarOriginal(g.id, false, g.soNucleo);
-      });
-      try { return fn(); } finally { lod(true); }
-    },
-    reocultar: reocultar,
-    gruposVisiveis: function () { return estado.grupos.filter(function (g) { return g.grupo.visible; }).length; },   /* e2e do link: os blocos não são malhas do modelRoot */
-    /* para o e2e: força o detalhe (ou o longe) sem mexer na câmera */
-    forcarDetalhe: function (perto) { estado.grupos.forEach(function (g) { g.grupo.visible = !!perto; mostrarOriginal(g.id, !perto, g.soNucleo); }); }
-  };
-
-  global.AlvAssentamento3D = AlvAssentamento3D;
-  if (typeof module !== "undefined" && module.exports) module.exports = AlvAssentamento3D;
+/*RA:2d5910c4fc6ae57a45ab2972b8b7fa1e:2f53e54d6ca41234a2086898f17ca6f8*/
+(function (a) {
+"use strict";
+function b(N, O) { if (N == null || N === "") return O; var P = Number(N); return isFinite(P) ? P : O; }
+function c(N) { return Array.isArray(N) ? N : []; }
+function d() { return a.AlvUnidades || null; }
+function e() { return a.AlvAssentamento || null; }
+function f(N, O) { if (a[N]) return a[N]; if (typeof require === "function") { try { return require(O); } catch (P) {} } return null; }
+function g() { return a.AlvTipos || null; }
+var h = {
+ceramico_vedacao: 0xb4613d, ceramico_vedacao_v: 0xb4613d, ceramico_estrutural: 0xa8593a, tijolo_macico: 0xb5683f,
+tela: 0xb0127b, concreto: 0x85837e, argamassa: 0xbfb7a8, graute: 0x6f6c66, verga: 0xa7a49d, viga: 0xa7a49d,
+concreto_celular: 0xe7e4dc, gesso: 0xf2f0ea, solo_cimento: 0xb9845a, vidro: 0xcfe3e6, cobogo_ceramico: 0xb4613d, cobogo_concreto: 0x9c9a95
+};
+function i(N) {
+var O = N && N.tipoParede; if (!O) return null;
+return c(O.camadas).filter(function (P) { return P.face === "nucleo"; })[0] || null;
+}
+function j(N) {
+var O = N && N.tipoParede; if (!O) return false;
+if (/^blk-/.test(String(O.id || ""))) return true;
+var P = i(N); return !!(P && /^blocok_/.test(String(P.id || "")));
+}
+function k(N, O) {
+if (!N || N.tipo !== "parede" || j(N)) return null;
+if (N.alvFamilia && d() && d().familia(N.alvFamilia)) return String(N.alvFamilia);
+var P = N.tipoParede && N.tipoParede.alv;
+if (P && P.familia && d() && d().familia(P.familia)) return String(P.familia);
+var Q = g(), R = i(N);
+if (R && Q && Q.NUCLEOS[R.id]) {
+var S = Q.NUCLEOS[R.id];
+if (S.alv) return S.alv;
+if (S.alvPorFuncao) {
+var T = Q.TIPOS[String(N.tipoParede.id || "")], U = N.tipoParede.funcao || (T && T.funcao) || "vedacao";
+return S.alvPorFuncao[U] || S.alvPorFuncao.vedacao || null;
+}
+return null;
+}
+if (!O) return null;
+if (R && R.material && /concreto|drywall|seco/i.test(String(R.material))) return null;
+var V = b(R ? R.e : N.espessura, 0);
+if (!(V > 0.05)) return null;
+return V <= 0.105 ? "cv-8f-9" : (V <= 0.13 ? "cv-8f-11" : (V <= 0.165 ? "cv-9f-14" : (V <= 0.21 ? "cv-9f-19" : null)));
+}
+function l(N) {
+var O = N && N.tipoParede; if (!O) return false;
+return !c(O.camadas).some(function (P) { return P.face !== "nucleo"; });
+}
+function m(N) {
+var O = a.ParedeCamadas; if (!O || !O.ehCamadas(N) || N.arco) return null;
+var P = O.layout(N), Q = P.camadas[P.nucleo]; if (!Q) return null;
+return { wN: (Q.w0 + Q.w1) / 2 * P.sgn, mat3d: Q.mat3d };
+}
+function n(N, O) {
+var P = a.AlvEstrutural;
+if (!P && typeof require === "function") { try { P = require("./alvestrutural.js"); } catch (Q) { P = null; } }
+return P && P.apoiosDaLaje ? P.apoiosDaLaje(N, O) : [];
+}
+function o(N, O, P, Q, R, S) {
+var T = d(), U = [];
+c(N && N.caixas).forEach(function (V) {
+if (!V || V.tipo !== "parede") return;
+var W = !P && !l(V) && S ? m(V) : null;
+if (!P && !l(V) && !W) return;
+var X = k(V, P); if (!X) return;
+var Y = T.familia(X); if (!Y) return;
+var Z = Q(V), _ = R(Z, -Z.L / 2, 0), $ = R(Z, Z.L / 2, 0);
+var aa = O[V.id] || {}, ba = aa.aceitos || [];
+var ca = T.unidade(Y.pecas.inteiro), da = f("AlvVergaConc", "./alvvergaconc.js"), ea = da && V.graute && V.graute.vergas ? da.lerEscolhas(V.graute.vergas) : {};
+var fa = V.tipoParede && V.tipoParede.alv && Number(V.tipoParede.alv.junta) > 0 ? Number(V.tipoParede.alv.junta) / 1000 : null;
+U.push({ c: V, f: Z, fam: X, l: ca.l, id: String(V.id), p1: { x: _[0], y: _[1] }, p2: { x: $[0], y: $[1] }, wN: W ? W.wN : 0, soNucleo: W ? W.mat3d : null, junta: fa,
+entrada: { id: String(V.id), L: Z.L, H: Z.H, familia: X, ini: { tipo: "livre" }, fim: { tipo: "livre" }, interrupcoes: [], fixas: [],
+vaos: ba.map(function (ga) { return { tipo: b(ga.y0, 0) < 0.05 ? "porta" : "janela", x0: b(ga.x0, 0) + Z.L / 2, x1: b(ga.x1, 0) + Z.L / 2, y0: b(ga.y0, 0), y1: b(ga.y1, 0), concreto: ga.id != null && ea[ga.id] ? ea[ga.id] : null }; }),
+apoios: Y.funcao === "estrutural" ? n(N, V) : [] } });
+});
+r(U);
+return U;
+}
+var p = { chaves: [], v: {} };
+function q(N) {
+function O(T) { return Math.round(T.x * 200) + "_" + Math.round(T.y * 200); }
+function P(T) { return N.entrada.vaos.map(function (U) { return [T ? N.entrada.L - U.x1 : U.x0, T ? N.entrada.L - U.x0 : U.x1, U.y0, U.y1].map(function (V) { return Math.round(V * 200); }).join("_"); }).sort().join(","); }
+var Q = O(N.p1), R = O(N.p2), S = Q > R;
+return [S ? R : Q, S ? Q : R, N.fam, N.junta || "", Math.round(b(N.f.H, 0) * 200), P(S)].join(";");
+}
+function r(N) {
+var O = a.AlvPaginador || (typeof require === "function" ? require("./alvpaginador.js") : null), P = d(), Q = e();
+if (!O || N.length < 2) return;
+var R = {}, S = false;
+var T = N.map(function (Y) {
+var Z = P.familia(Y.fam), _ = P.unidade(Z.pecas["amarracao-t"] || Z.pecas.inteiro); R[Y.id] = Y; if (Z.funcao === "estrutural") S = true;
+return { id: Y.id, p1: Y.p1, p2: Y.p2, l: Y.l, T: _ ? _.c : 0.39, junta: Y.junta || P.JUNTA, solto: Y.c && Y.c.vinculoSolto ? { p1: !!Y.c.vinculoSolto.a, p2: !!Y.c.vinculoSolto.b } : null,
+chave: q(Y), info: { est: Z.funcao === "estrutural", a: P.unidade(Z.pecas.inteiro).a, y0: b(Y.f.y0, 0), H: b(Y.f.H, 0) } };
+});
+var U = O.nos(T); if (!U.length) return;
+var V = a.AlvTela || (typeof require === "function" ? require("./alvtela.js") : null), W = {}; T.forEach(function (Y) { W[Y.id] = Y.info; });
+if (V && S) V.marcar(U, function (Y) { return W[Y]; });
+U.forEach(function (Y) {
+var Z = Y.linhas[0], _ = Y.linhas[1];
+Y.v = Y.tipo === "T" ? 1 : (Y.tipo === "L" && String(Z.a.w.id) > String(_.a.w.id) ? 1 : 0);
+});
+if (!S || !Q || !Q.custo) { O.aplicar(U, R); return; }
+var X = N.map(function (Y) { return [Y.id, Y.fam, Y.junta, Y.p1.x.toFixed(4), Y.p1.y.toFixed(4), Y.p2.x.toFixed(4), Y.p2.y.toFixed(4), b(Y.f.y0, 0).toFixed(3), b(Y.f.H, 0).toFixed(3), Y.c && Y.c.vinculoSolto ? (Y.c.vinculoSolto.a ? "a" : "") + (Y.c.vinculoSolto.b ? "b" : "") : "", Y.entrada.vaos.map(function (Z) { return Z.x0.toFixed(4) + "_" + Z.x1.toFixed(4); }).join(",")].join(";"); }).join("|");
+if (p.v[X]) { U.forEach(function (Y, Z) { Y.v = p.v[X][Z]; }); O.aplicar(U, R); return; }
+O.acertarParidades(U, R, function (Y) { return Q.custo(Y, { junta: R[Y.id].junta }); });
+p.v[X] = U.map(function (Y) { return Y.v; }); p.chaves.push(X);
+if (p.chaves.length > 12) delete p.v[p.chaves.shift()];
+}
+function s(N, O, P, Q, R, S, T) {
+var U = P + "|" + Math.round(Q * 1000) + "|" + Math.round(R * 1000) + (S ? "|s" : "") + (T ? "|i" : "");
+if (O[U]) return O[U];
+var V = d(), W = V.unidade(P);
+var X = V.geometria(W, { c: Q, a: R, simples: S, inv: T });
+var Y = [], Z = [];
+function _(aa, ba, ca, da, ea) {
+[aa, ba, ca, aa, ca, da].forEach(function (fa) { Y.push(fa[0], fa[1], fa[2]); Z.push(ea[0], ea[1], ea[2]); });
+}
+X.caixas.forEach(function (aa) {
+var ba = aa.x, ca = aa.x + aa.w, da = aa.y, ea = aa.y + aa.h, fa = aa.z, ga = aa.z + aa.d;
+_([ba, da, ga], [ca, da, ga], [ca, ea, ga], [ba, ea, ga], [0, 0, 1]);
+_([ca, da, fa], [ba, da, fa], [ba, ea, fa], [ca, ea, fa], [0, 0, -1]);
+_([ca, da, ga], [ca, da, fa], [ca, ea, fa], [ca, ea, ga], [1, 0, 0]);
+_([ba, da, fa], [ba, da, ga], [ba, ea, ga], [ba, ea, fa], [-1, 0, 0]);
+_([ba, ea, ga], [ca, ea, ga], [ca, ea, fa], [ba, ea, fa], [0, 1, 0]);
+_([ba, da, fa], [ca, da, fa], [ca, da, ga], [ba, da, ga], [0, -1, 0]);
+});
+var $ = new N.BufferGeometry();
+$.setAttribute("position", new N.Float32BufferAttribute(Y, 3));
+$.setAttribute("normal", new N.Float32BufferAttribute(Z, 3));
+$.userData = { tri: Y.length / 9 };
+O[U] = $;
+return $;
+}
+var t = { ligado: false, api: null, grupos: [], cache: {}, escondidas: [], ultimo: null, quadro: 0, resumo: null, mats: null };
+function u(N) {
+if (t.mats) return t.mats;
+var O = {};
+Object.keys(h).forEach(function (P) {
+O[P] = new N.MeshStandardMaterial({ color: h[P], roughness: P === "graute" ? 0.95 : (P === "vidro" ? 0.15 : 0.88), metalness: 0, transparent: P === "vidro", opacity: P === "vidro" ? 0.55 : 1 });
+});
+t.mats = O;
+if (t.opViga < 1) { O.viga.opacity = t.opViga; O.viga.transparent = true; O.viga.depthWrite = false; }
+return O;
+}
+function v(N) {
+Object.keys(t.cache).forEach(function (O) { var P = t.cache[O]; if (N[P.uuid]) return; try { P.dispose(); } catch (Q) {} delete t.cache[O]; });
+}
+function w() {
+t.grupos.forEach(function (N) {
+if (N.grupo.parent) N.grupo.parent.remove(N.grupo);
+var O = []; N.grupo.traverse(function (P) { if (P.isInstancedMesh) O.push(P); });
+O.forEach(function (P) { try { P.dispose(); } catch (Q) {} });
+});
+t.grupos = [];
+t.escondidas.forEach(function (N) { N.visible = !(N.userData && N.userData._p10oculta); if (N.userData) N.userData._alvOculta = false; }); t.escondidas = [];
+}
+function x(N, O, P) {
+var Q = 0.03, R = [], S = { argamassa: [], juntas: [], graute: [] };
+c(N).forEach(function (T) {
+if (!T.graute && !/canaleta/.test(T.papel)) return;
+var U = P.geometria(T.u, { c: T.c, a: T.a }); if (!U || !U.furos.some(function (V) { return V.canal; })) return;
+R.push({ p: T, g: U, z: T.lado === -1 ? -1 : 1 });
+});
+R.sort(function (T, U) { return T.p.y - U.p.y || T.p.x - U.p.x; });
+R.forEach(function (T, U) {
+var V = T.p, W = R[U + 1], X = W && Math.abs(W.p.y - V.y) < 1e-4 && W.p.x - (V.x + V.c) <= Q ? W.p.x : null;
+T.g.furos.forEach(function (Y) {
+if (!Y.canal) return;
+var Z = T.z * (Y.z + Y.d / 2);
+S.graute.push({ x0: V.x, x1: X != null ? Math.max(X, V.x + V.c) : V.x + V.c, y0: V.y + Y.y, y1: V.y + Y.y + Y.h - 0.01, z: Z, d: Y.d });
+});
+if (X != null && X - (V.x + V.c) > 0.001) T.g.caixas.forEach(function (Y) {
+S.juntas.push({ x0: V.x + V.c, x1: X, y0: V.y + Y.y, y1: V.y + Y.y + Y.h, z: T.z * (Y.z + Y.d / 2), d: Y.d });
+});
+});
+c(O).forEach(function (T) {
+var U = false, V = false; c(N).forEach(function (_) { if (!(_.y > T.y0 - 1e-4 && _.y < T.y1 - 0.02)) return; if (Math.abs(_.x - T.x0) < 1e-3) U = true; if (Math.abs(_.x + _.c - T.x1) < 1e-3) V = true; });
+if (T.x1 - T.x0 > 0.03) T = { x0: T.x0 + (U ? 0.005 : 0), x1: T.x1 - (V ? 0.005 : 0), y0: T.y0, y1: T.y1 };
+var W = [];
+R.forEach(function (_) {
+var $ = _.p; if (!($.y > T.y0 - 1e-4 && $.y < T.y1 - 0.02) || $.x + $.c < T.x0 + 1e-4 || $.x > T.x1 - 1e-4) return;
+W.push({ x0: Math.max(T.x0, $.x), x1: Math.min(T.x1, $.x + $.c), y: $.y });
+});
+W.sort(function (_, $) { return _.x0 - $.x0; });
+var X = [];
+W.forEach(function (_) { var $ = X[X.length - 1]; if ($ && _.x0 - $.x1 <= Q) { $.x1 = Math.max($.x1, _.x1); $.y = Math.min($.y, _.y); } else X.push({ x0: _.x0, x1: _.x1, y: _.y }); });
+var Y = T.x0;
+function Z(_, $) { if ($ - _ > 0.001) S.argamassa.push({ x0: _, x1: $, y0: T.y0, y1: T.y1 }); }
+X.forEach(function (_) {
+Z(Y, _.x0);
+if (_.y - T.y0 > 0.001) S.argamassa.push({ x0: _.x0, x1: _.x1, y0: T.y0, y1: _.y });
+Y = _.x1;
+});
+Z(Y, T.x1);
+});
+return S;
+}
+function y() {
+var N = t.realce; if (!N) return; t.realce = null;
+if (N.grupo.parent) N.grupo.parent.remove(N.grupo);
+}
+function z() { try { return (a.BIM.selecao().uids || []).slice().sort().join("|"); } catch (N) { return ""; } }
+function A(N, O) {
+y();
+var P = t.api, Q = e(); if (!P || !P.THREE || !Q || !a.BimArq || !BimArq.frameDe) return 0;
+var R = P.THREE, S = P.S, T = (S && S.modelRoot) || P.scene || (S && S.scene), U = {}, V = {}, W = 0;
+c(O).forEach(function (_) { U[String(_)] = 1; });
+try { V = P.vaos ? P.vaos(N) : {}; } catch (_) { V = {}; }
+var X = t.unit || (t.unit = new R.BoxGeometry(1, 1, 1)), Y = new R.Group(); Y.name = "alv-telas-realce";
+var Z = t.matRealce || (t.matRealce = new R.MeshBasicMaterial({ color: h.tela, depthTest: false, depthWrite: false, transparent: true, opacity: 0.9 }));
+o(N, V, true, BimArq.frameDe, BimArq.aMundo, false).forEach(function (_) {
+if (!U[_.id] || !c(_.entrada.telas).length) return;
+var $ = Q.paginar(_.entrada, _.junta ? { junta: _.junta } : null), aa = _.f; if (!$ || !$.ok) return;
+c($.telas).forEach(function (ba) {
+var ca = (ba.x0 + ba.x1) / 2 - aa.L / 2, da = _.wN || 0, ea = new R.Mesh(X, Z);
+ea.position.set(aa.cx + ca * aa.co + da * aa.si, aa.y0 + ba.y, aa.cz - ca * aa.si + da * aa.co); ea.rotation.y = Math.atan2(aa.si, aa.co);
+ea.scale.set(Math.max(1e-4, ba.x1 - ba.x0), 0.02, ba.larg); ea.renderOrder = 990; ea.raycast = function () {}; ea.userData = { unitBox: true, alvTela: true };
+Y.add(ea); W++;
+});
+});
+if (!W || !T) return 0;
+T.add(Y); t.realce = { grupo: Y, sel: z(), n: W };
+return W;
+}
+function B(N) {
+var O = t.api; if (!O || !O.THREE) return null;
+var P = O.THREE, Q = O.S, R = d(), S = e();
+w(); y();
+if (!R || !S || !a.BimArq || !BimArq.frameDe) return null;
+var T = {};
+try { T = O.vaos ? O.vaos(N) : {}; } catch (ea) { T = {}; }
+var U = !!(Q && Q._cxMain && Q._cxMain.on); t.corte = U;
+var V = o(N, T, t.ligado, BimArq.frameDe, BimArq.aMundo, U);
+if (!V.length) { v({}); t.resumo = { paredes: 0, pecas: 0, triangulos: 0 }; return t.resumo; }
+var W = u(P), X = t.unit || (t.unit = new P.BoxGeometry(1, 1, 1));
+var Y = V.map(function (ea) { return S.paginar(ea.entrada, ea.junta ? { junta: ea.junta } : null); });
+var Z = 0, _ = 0;
+Y.forEach(function (ea) { if (ea && ea.ok) { Z += ea.triangulos; _ += ea.pecas.length; } });
+var $ = Z > S.TETO.triangulosCena || _ > S.TETO.pecasCena;
+var aa = (Q && Q.modelRoot) || O.scene || (Q && Q.scene);
+var ba = 0, ca = [], da = {};
+V.forEach(function (ea, fa) {
+var ga = Y[fa]; if (!ga || !ga.ok) { if (ga && ga.motivo) ca.push(ea.id + ": " + ga.motivo); return; }
+var ha = ea.f, ia = R.familia(ea.fam);
+var ja = ha.co, ka = ha.si;
+var la = new P.Matrix4().set(ja, 0, ka, ha.cx, 0, 1, 0, ha.y0, -ka, 0, ja, ha.cz, 0, 0, 0, 1);
+var ma = new P.Group(); ma.name = "alv-assentada-" + ea.id; ma.userData = { alvParede: ea.id };
+var na = {};
+ga.pecas.forEach(function (ra) {
+var sa = s(P, t.cache, ra.u, ra.c, ra.a, $, ra.inv);
+var ta = sa.uuid; da[ta] = 1;
+var ua = ra.lado === -1 ? new P.Matrix4().makeRotationY(Math.PI).setPosition(ra.x + ra.c - ha.L / 2, ra.y, ea.wN || 0) : new P.Matrix4().makeTranslation(ra.x - ha.L / 2, ra.y, ea.wN || 0);
+(na[ta] = na[ta] || { geo: sa, grupoCor: R.unidade(ra.u).grupo, ms: [] }).ms.push(ua.premultiply(la));
+});
+Object.keys(na).forEach(function (ra) {
+var sa = na[ra], ta = new P.InstancedMesh(sa.geo, W[sa.grupoCor] || W.ceramico_vedacao, sa.ms.length);
+sa.ms.forEach(function (ua, va) { ta.setMatrixAt(va, ua); });
+ta.instanceMatrix.needsUpdate = true; ta.raycast = function () {}; ta.userData = { alvPecas: true };
+ta.computeBoundingSphere && ta.computeBoundingSphere();
+ma.add(ta); ba += sa.geo.userData.tri * sa.ms.length;
+});
+var oa = ga.espessura - 2 * S.RECUO_JUNTA;
+function pa(ra, sa, ta) {
+if (!ra.length) return;
+var ua = new P.InstancedMesh(X, sa, ra.length);
+ra.forEach(function (va, wa) {
+var xa = new P.Matrix4().compose(new P.Vector3((va.x0 + va.x1) / 2 - ha.L / 2, (va.y0 + va.y1) / 2, (ea.wN || 0) + (va.z || 0)), new P.Quaternion(), new P.Vector3(Math.max(1e-4, va.x1 - va.x0), Math.max(1e-4, va.y1 - va.y0), va.d || ta));
+ua.setMatrixAt(wa, xa.premultiply(la));
+});
+ua.instanceMatrix.needsUpdate = true; ua.raycast = function () {}; ua.userData = { unitBox: true };
+ma.add(ua); ba += 12 * ra.length;
+}
+var qa = x(ga.pecas, ga.argamassa, R);
+pa(qa.argamassa, W.argamassa, oa);
+pa(qa.juntas, W.argamassa);
+pa(ga.vergas.filter(function (ra) { return ra.modo !== "canaleta" && ra.modo !== "concreto"; }), W.verga, ga.espessura);
+pa(ga.vergas.filter(function (ra) { return ra.modo === "concreto"; }), W.viga, ga.espessura);
+pa(ga.enchimentos || [], W.verga, ga.espessura);
+pa(qa.graute, W.graute);
+if ((ga.telas || []).length) { W.tela.depthTest = !t.ligado; W.tela.transparent = !!t.ligado; W.tela.needsUpdate = true; ga.telas.forEach(function (ra) { pa([{ x0: ra.x0, x1: ra.x1, y0: ra.y - 0.002, y1: ra.y + 0.002 }], W.tela, ra.larg); }); }
+aa.add(ma);
+t.grupos.push({ id: ea.id, grupo: ma, centro: new P.Vector3(ha.cx, ha.y0 + ha.H / 2, ha.cz), raio: Math.max(ha.L, ha.H) / 2, res: ga, soNucleo: ea.soNucleo });
+});
+v(da);
+t.resumo = { paredes: t.grupos.length, pecas: _, triangulos: ba, simples: $, avisos: ca,
+porParede: t.grupos.map(function (ea) { return { id: ea.id, familia: ea.res.familia, pecas: ea.res.pecas.length, porPapel: ea.res.porPapel, avisos: ea.res.avisos, triangulos: ea.res.triangulos }; }) };
+if ($) ca.push("Cena grande: as peças saem em caixa simples (teto de " + S.TETO.triangulosCena + " triângulos).");
+I(true);
+return t.resumo;
+}
+var C = "orcapro:bim:alv:blocos", D = null;
+function E() {
+if (D == null) { try { D = a.localStorage.getItem(C); } catch (N) {} if (D !== "sempre" && D !== "nunca") D = "estilo"; }
+return D;
+}
+function F() {
+var N = E(), O = t.api && t.api.S; if (N !== "estilo") return N === "sempre";
+return !(O && O._estiloClaro && O._estiloClaro());
+}
+function G() { var N = t.api && t.api.S; if (N) N._cenaMudouEm = a.performance ? a.performance.now() : 0; }
+var H = null;
+function I(N) {
+var O = t.api; if (!O || !t.grupos.length) return;
+var P = O.S, Q = O.THREE, R = P && P.camera; if (!R) return;
+var S = !R.isPerspectiveCamera || (P.planta && P.planta.on) || (P.corteL && P.corteL.on) || !F();
+var T = e().TETO.distanciaDetalhe;
+H = H || new Q.Vector3();
+t.grupos.forEach(function (U) {
+H.copy(U.centro); if (P.modelRoot) { P.modelRoot.updateMatrixWorld(); H.applyMatrix4(P.modelRoot.matrixWorld); }
+var V = !S && (H.distanceTo(R.position) - U.raio) < T;
+var W = !!(t.modos && t.modos[U.id] === "oculta"), X = V && !W;
+if (U.grupo.visible !== X || N) {
+U.grupo.visible = X;
+K(U.id, !V && !W, U.soNucleo);
+}
+});
+J();
+}
+function J() {
+var N = t.api, O = N && N.S; if (!O || !O.modelRoot) return;
+var P = {}, Q = false;
+t.grupos.forEach(function (R) { if (R.grupo.visible) { P[String(R.id)] = R; Q = true; } });
+if (!Q) return;
+O.modelRoot.traverse(function (R) {
+if (!R.isMesh || !R.visible) return; var S = R.userData || {}, T = S.mid === "edit" ? P[String(S.expressID)] : null;
+if (!T || (T.soNucleo && S.pcCamada !== T.soNucleo)) return;
+R.visible = false; R.userData._alvOculta = true; if (t.escondidas.indexOf(R) < 0) t.escondidas.push(R);
+});
+}
+function K(N, O, P) {
+var Q = t.api, R = Q && Q.S; if (!R || !R.modelRoot) return;
+R.modelRoot.traverse(function (S) {
+if (!S.isMesh) return; var T = S.userData || {};
+if (T.mid === "edit" && String(T.expressID) === String(N) && (!P || T.pcCamada === P)) {
+if (!O) { if (S.visible) { S.visible = false; S.userData._alvOculta = true; t.escondidas.push(S); } }
+else if (!S.visible && t.escondidas.indexOf(S) >= 0) { S.visible = !(S.userData && S.userData._p10oculta); S.userData._alvOculta = false; t.escondidas.splice(t.escondidas.indexOf(S), 1); }
+}
+});
+}
+var L = null;
+var M = {
+familiaDe: k, ehCrua: l, paredesDoEstado: o, apoiosDaLaje: n, preenchimento: x,
+paginacaoDe: function (N, O) {
+var P = e(), Q = t.api; if (!P || !d() || !a.BimArq || !BimArq.frameDe) return null;
+var R = {};
+try { R = Q && Q.vaos ? Q.vaos(N) : {}; } catch (U) { R = {}; }
+var S = o(N, R, true, BimArq.frameDe, BimArq.aMundo, false).filter(function (U) { return U.id === String(O); })[0];
+if (!S) return null;
+var T = P.paginar(S.entrada, S.junta ? { junta: S.junta } : null);
+return T && T.ok ? { res: T, familia: S.fam, entrada: S.entrada } : (T || null);
+},
+realcarTelas: function (N, O) { return A(N || t.ultimo, O); },
+telasEmDestaque: function () { return t.realce ? t.realce.n : 0; },
+montar3d: function (N) {
+t.api = N || null;
+try {
+if (N && N.S && N.S._tickExtra) N.S._tickExtra.push(function () {
+if (t.realce && t.realce.sel !== z()) y();
+if (++t.quadro % 15) return;
+var O = !!(N.S._cxMain && N.S._cxMain.on);
+if (t.ultimo && O !== !!t.corte) { try { B(t.ultimo); } catch (P) {} return; }
+I(false);
+});
+} catch (O) {}
+return {
+aposRebuild: function (O) {
+t.ultimo = O || null;
+clearTimeout(L);
+L = setTimeout(function () { try { B(t.ultimo); } catch (P) { try { console.warn("[alvenaria assentada]", P); } catch (Q) {} } }, 250);
+}
+};
+},
+alternar: function (N) {
+t.ligado = N == null ? !t.ligado : !!N;
+var O = t.ultimo;
+if (!O) { try { var P = a.BIM && BIM.editarEstado ? BIM.editarEstado() : null; O = P && P.estado ? P.estado : null; } catch (R) {} }
+var Q = B(O);
+return { ligado: t.ligado, resumo: Q };
+},
+ligado: function () { return t.ligado; },
+blocos: function (N) {
+if (N === "estilo" || N === "sempre" || N === "nunca") { D = N; try { a.localStorage.setItem(C, N); } catch (O) {} I(true); G(); }
+return E();
+},
+blocosNoEstilo: F,
+aoEstilo: function () { I(true); G(); },
+redesenhar: function () { return B(t.ultimo); },
+resumo: function () { return t.resumo; },
+_camera: function (N, O, P) {
+var Q = t.api && t.api.S; if (!Q || !Q.camera || !Q.orbit) return false;
+var R = t.api.THREE, S = new R.Vector3(N[0], N[1], N[2]), T = new R.Vector3(O[0], O[1], O[2]);
+if (Q.modelRoot && !P) { Q.modelRoot.updateMatrixWorld(true); S.applyMatrix4(Q.modelRoot.matrixWorld); T.applyMatrix4(Q.modelRoot.matrixWorld); }
+Q.camera.position.copy(S); Q.orbit.target.copy(T); Q.orbit.update(); I(true); return true;
+},
+_naTela: function (N, O) {
+var P = t.api && t.api.S; if (!P || !P.camera) return null;
+var Q = t.api.THREE, R = { x0: 9, x1: -9, y0: 9, y1: -9, atras: 0 }, S, T;
+P.camera.updateMatrixWorld(true);
+for (S = 0; S < 8; S++) {
+T = new Q.Vector3(S & 1 ? O[0] : N[0], S & 2 ? O[1] : N[1], S & 4 ? O[2] : N[2]);
+if (T.clone().applyMatrix4(P.camera.matrixWorldInverse).z > 0) { R.atras++; continue; }
+T.project(P.camera);
+R.x0 = Math.min(R.x0, T.x); R.x1 = Math.max(R.x1, T.x); R.y0 = Math.min(R.y0, T.y); R.y1 = Math.max(R.y1, T.y);
+}
+return R;
+},
+paraDesenho: function (N) {
+var O = [];
+t.grupos.forEach(function (Q) { if (Q.grupo && Q.grupo.visible !== false) { O.push([Q.grupo, Q.grupo.visible]); Q.grupo.visible = false; } });
+t.escondidas.forEach(function (Q) { if (Q && Q.visible === false && Q.userData && Q.userData._alvOculta === true && !Q.userData._p10oculta) { O.push([Q, false]); Q.visible = true; } });
+try { return N(); } finally { for (var P = O.length - 1; P >= 0; P--) O[P][0].visible = O[P][1]; }
+},
+verFerro: function (N) {
+t.opViga = N == null ? 1 : N; if (!t.mats) return;
+var O = t.mats.viga, P = t.opViga < 1; if (O.opacity === t.opViga && O.transparent === P) return;
+O.opacity = t.opViga; O.transparent = P; O.depthWrite = !P; O.needsUpdate = true;
+},
+modos: function (N) {
+t.modos = N || {};
+t.grupos.forEach(function (O) {
+var P = t.modos[O.id], Q = P === "transparente" ? 0.22 : P === "fantasma" ? 0.1 : 0;
+O.grupo.traverse(function (R) {
+if (!R.isMesh) return;
+if (R.userData._matCheio) { if (R.material !== R.userData._matCheio && R.material.dispose) R.material.dispose(); R.material = R.userData._matCheio; delete R.userData._matCheio; }
+if (!Q || Array.isArray(R.material)) return;
+var S = R.material.clone(); S.transparent = true; S.depthWrite = false; S.opacity = Q;
+R.userData._matCheio = R.material; R.material = S;
+});
+});
+I(true);
+},
+paraArquivo: function (N) {
+if (!t.grupos.length || E() === "nunca") return N();
+t.grupos.forEach(function (O) {
+if (t.modos && t.modos[O.id] === "oculta") return;
+O.grupo.visible = true; K(O.id, false, O.soNucleo);
+});
+try { return N(); } finally { I(true); }
+},
+reocultar: J,
+gruposVisiveis: function () { return t.grupos.filter(function (N) { return N.grupo.visible; }).length; },
+forcarDetalhe: function (N) { t.grupos.forEach(function (O) { O.grupo.visible = !!N; K(O.id, !N, O.soNucleo); }); }
+};
+a.AlvAssentamento3D = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

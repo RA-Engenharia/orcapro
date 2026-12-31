@@ -1,466 +1,398 @@
-/* =====================================================================
- * dxf.js — Parser de DXF ASCII (motor PURO, Node-testável). window.DXF.
- * Primeiro degrau da reconstrução 2D→3D (Fase C): lê a planta baixa
- * exportada do AutoCAD/QCAD/LibreCAD e devolve os SEGMENTOS em METROS,
- * por layer, prontos pro detector de paredes (js/planta3d.js).
- *
- * Suporte (o que uma planta baixa 2D realmente usa):
- *   LINE · LWPOLYLINE · POLYLINE+VERTEX/SEQEND · ARC · CIRCLE (discretizados)
- *   TEXT/MTEXT (rótulos de ambientes) · $INSUNITS do HEADER (unidade)
- *   P11 (terreno, 09/10/2026): a COTA (z) — LINE (30/31), LWPOLYLINE
- *   (elevação 38), POLYLINE 3D (30 do VERTEX; 30 do cabeçalho na 2D) e
- *   POINT (ponto cotado do levantamento, em `pontos`). O segmento ganha
- *   z1/z2 só quando o arquivo diz a cota; sem cota, fica como era.
- *   Projeto→orçamento (14/11/2026):
- *   · BLOCKS + INSERT: cada inserção sai em `inserts` (nome do bloco, ponto, rotação, escala, espelho,
- *     ATRIBUTOS, caixa do bloco no mundo, nível de aninhamento). Blocos aninhados são seguidos (até 8 níveis,
- *     com trava de ciclo). A GEOMETRIA de dentro dos blocos só vira segmento com `opts.blocos: true` —
- *     sem a opção, a saída de segmentos é a de sempre (quem já usa o parser não muda).
- *   · Extrusão (0,0,-1) — bloco espelhado pelo CAD: aplicada (OCS → mundo).
- *   · HATCH: o CONTORNO (caminhos polilinha e arestas linha/arco) sai em `hachuras`, com a área; não vira segmento.
- *   · DIMENSION: não é desenhada (é cota), mas é CONTADA em stats.dimensoes.
- *   · Leitura em fluxo: varre o texto por posição (indexOf), sem montar a lista de pares do arquivo inteiro.
- * DXF é pares de linhas (código, valor). DWG é binário — NÃO suportado
- * (instrução honesta na UI: converter pra DXF no próprio CAD).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  // $INSUNITS -> metros por unidade do arquivo (0 = sem unidade declarada)
-  var INSUNITS = { 0: 0, 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 7: 1000, 8: 0.0000254, 9: 0.0254 / 1000, 10: 0.9144 };
-  var MAX_NIVEL = 8;
-  var GEOM = { LINE: 1, LWPOLYLINE: 1, POLYLINE: 1, ARC: 1, CIRCLE: 1, POINT: 1, VERTEX: 1, SEQEND: 1 };
-  /* entidades cujas coordenadas estão no OCS (a extrusão 0,0,-1 espelha o X); LINE e POINT estão no mundo */
-  var OCS = { LWPOLYLINE: 1, ARC: 1, CIRCLE: 1, TEXT: 1, MTEXT: 1, INSERT: 1, HATCH: 1, ATTRIB: 1 };
-
-  /* leitor de pares em fluxo: (código, valor) por posição no texto */
-  function Leitor(texto) {
-    var t = String(texto || "");
-    if (t.indexOf("\n") < 0 && t.indexOf("\r") >= 0) t = t.replace(/\r/g, "\n");
-    this.t = t; this.p = 0; this.n = t.length;
-  }
-  Leitor.prototype.linha = function () {
-    if (this.p >= this.n) return null;
-    var q = this.t.indexOf("\n", this.p); if (q < 0) q = this.n;
-    var s = this.t.slice(this.p, q); this.p = q + 1;
-    if (s.length && s.charCodeAt(s.length - 1) === 13) s = s.slice(0, -1);
-    return s;
-  };
-  /* devolve [cod, valor] ou null. Linha de código ilegível: pula UMA linha e tenta de novo (re-sincroniza) */
-  Leitor.prototype.par = function () {
-    for (;;) {
-      var c = this.linha(); if (c === null) return null;
-      var cod = parseInt(c, 10);
-      if (isNaN(cod)) continue;
-      var v = this.linha(); if (v === null) return null;
-      return [cod, v.trim()];
-    }
-  };
-
-  function discretizarArco(cx, cy, r, a0, a1, out, layer) {
-    // ângulos do DXF em GRAUS, sentido anti-horário; a1 < a0 significa cruzar 0°
-    var ini = a0 * Math.PI / 180, fim = a1 * Math.PI / 180;
-    while (fim <= ini) fim += Math.PI * 2;
-    var n = Math.max(4, Math.ceil((fim - ini) / (Math.PI / 8))); // ~22,5° por segmento
-    var px = cx + r * Math.cos(ini), py = cy + r * Math.sin(ini);
-    for (var i = 1; i <= n; i++) {
-      var a = ini + (fim - ini) * i / n;
-      var qx = cx + r * Math.cos(a), qy = cy + r * Math.sin(a);
-      out.push({ x1: px, y1: py, x2: qx, y2: qy, layer: layer, curva: true });
-      px = qx; py = qy;
-    }
-  }
-
-  /* afim 2D: x' = a·x + c·y + e ; y' = b·x + d·y + f */
-  var IDENT = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, id: true };
-  function mul(T, M) {
-    return { a: T.a * M.a + T.c * M.b, b: T.b * M.a + T.d * M.b, c: T.a * M.c + T.c * M.d, d: T.b * M.c + T.d * M.d, e: T.a * M.e + T.c * M.f + T.e, f: T.b * M.e + T.d * M.f + T.f };
-  }
-  var ESPELHO_X = { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-
-  /* ---------------------------------------------------------------- leitura de uma entidade (par a par) */
-  function alimentar(ent, cod, val) {
-    var f = parseFloat(val);
-    if (ent.tipo === "HATCH") { if (cod === 8) ent.layer = val; else if (cod === 67) { if (parseInt(val, 10) === 1) ent.paper = true; } else if (cod === 230) ent.ez = f; else if (cod === 2 && !ent.padrao) ent.padrao = val; ent.raw.push([cod, f, val]); return; }
-    if (ent.tipo === "POLYLINE" && ent._vert) {
-      if (cod === 10) ent._vert.x = f;
-      else if (cod === 20) { ent._vert.y = f; if (ent._vert.x != null) { ent.verts.push([ent._vert.x, ent._vert.y]); ent._vert = { x: null, y: null }; } }
-      else if (cod === 30) { var uz = ent.verts[ent.verts.length - 1]; if (uz && ent._vert.x == null) uz[3] = f; }   /* P11: a cota do vértice 3D */
-      else if (cod === 42) { var ub = ent.verts[ent.verts.length - 1]; if (ub) ub[2] = f; }
-      else if (cod === 8) ent.layer = val;
-      else if (cod === 70 && (parseInt(val, 10) & 1)) ent.fechada = true;
-      return;
-    }
-    var ins = ent.tipo === "INSERT";
-    if (ent.tipo === "DIMENSION") { if (cod === 13) ent.x13 = f; else if (cod === 23) ent.y23 = f; else if (cod === 14) ent.x14 = f; else if (cod === 24) ent.y24 = f; else if (cod === 42) ent.medida = f; else if (cod === 1) { ent.txt = val; return; } }
-    switch (cod) {
-      case 8: ent.layer = val; break;
-      case 67: if (parseInt(val, 10) === 1) ent.paper = true; break;
-      case 2: if (ins || ent.tipo === "ATTRIB") ent.nome = val; break;
-      case 10: if (ent.tipo === "LWPOLYLINE") ent.verts.push([f, null, 0]); else ent.x10 = f; break;
-      case 20:
-        if (ent.tipo === "LWPOLYLINE") { var ult = ent.verts[ent.verts.length - 1]; if (ult && ult[1] === null) ult[1] = f; }
-        else ent.y20 = f; break;
-      case 11: ent.x11 = f; break;
-      case 21: ent.y21 = f; break;
-      case 30: ent.z10 = f; break;   /* P11: cota (LINE, POINT, cabeçalho da POLYLINE 2D, centro do ARC/CIRCLE) */
-      case 31: ent.z11 = f; break;
-      case 38: ent.elev = f; break;  /* P11: elevação da LWPOLYLINE (curva de nível) */
-      case 40: ent.r = f; break;
-      case 41: if (ins) ent.sx = f; break;
-      case 42: if (ent.tipo === "LWPOLYLINE") { var uv = ent.verts[ent.verts.length - 1]; if (uv) uv[2] = f; } else if (ins) ent.sy = f; break;
-      case 43: if (ins) ent.sz = f; break;
-      case 44: if (ins) ent.dc = f; break;
-      case 45: if (ins) ent.dl = f; break;
-      case 50: ent.a0 = f; break;
-      case 51: ent.a1 = f; break;
-      case 66: if (ins && parseInt(val, 10) === 1) ent.temAtrib = true; break;
-      case 70: if (ins) ent.nc = parseInt(val, 10) || 1; else if (parseInt(val, 10) & 1) ent.fechada = true; break;
-      case 71: if (ins) ent.nl = parseInt(val, 10) || 1; break;
-      case 230: ent.ez = f; break;
-      case 1: ent.txt = (ent.txt || "") + val; break;
-      case 3: ent.txt = (ent.txt || "") + val; break; // continuação do MTEXT
-    }
-  }
-
-  /* ---------------------------------------------------------------- HATCH: contornos crus → [[x,y],…] */
-  function contornosHatch(raw) {
-    var out = [], i = 0, n = raw.length;
-    while (i < n && raw[i][0] !== 91) i++;
-    if (i >= n) return out;
-    var nPaths = raw[i][1] | 0; i++;
-    function arcoPts(cx, cy, r, a0, a1, ccw, pts) {
-      if (!ccw) { var t0 = -a1, t1 = -a0; a0 = t0; a1 = t1; }
-      var ini = a0 * Math.PI / 180, fim = a1 * Math.PI / 180; while (fim <= ini) fim += Math.PI * 2;
-      var k = Math.max(3, Math.ceil((fim - ini) / (Math.PI / 8)));
-      for (var s = 0; s <= k; s++) { var a = ini + (fim - ini) * s / k; pts.push([cx + r * Math.cos(a), ccw ? cy + r * Math.sin(a) : cy - r * Math.sin(a)]); }
-      if (!ccw) { /* sentido horário: a lista foi gerada espelhada em y; corrige a ordem */ }
-    }
-    for (var p = 0; p < nPaths && i < n; p++) {
-      while (i < n && raw[i][0] !== 92) i++;
-      if (i >= n) break;
-      var flag = raw[i][1] | 0; i++;
-      var pts = [];
-      if (flag & 2) {
-        var temBulge = 0, nv = 0;
-        while (i < n && raw[i][0] !== 93) { if (raw[i][0] === 72) temBulge = raw[i][1] | 0; i++; }
-        nv = i < n ? raw[i][1] | 0 : 0; i++;
-        for (var v = 0; v < nv && i < n; v++) {
-          var x = null, y = null;
-          while (i < n && raw[i][0] !== 10) i++;
-          if (i < n) { x = raw[i][1]; i++; }
-          if (i < n && raw[i][0] === 20) { y = raw[i][1]; i++; }
-          if (temBulge && i < n && raw[i][0] === 42) i++;
-          if (x != null && y != null) pts.push([x, y]);
-        }
-      } else {
-        while (i < n && raw[i][0] !== 93) i++;
-        var ne = i < n ? raw[i][1] | 0 : 0; i++;
-        for (var e = 0; e < ne && i < n; e++) {
-          while (i < n && raw[i][0] !== 72) i++;
-          if (i >= n) break;
-          var tp = raw[i][1] | 0; i++;
-          var g = {};
-          while (i < n && raw[i][0] !== 72 && raw[i][0] !== 97 && raw[i][0] !== 92) {
-            var cd = raw[i][0];
-            if (g[cd] === undefined) g[cd] = raw[i][1];
-            i++;
-            if (tp === 1 && g[21] !== undefined) break;
-            if (tp === 2 && g[73] !== undefined) break;
-          }
-          if (tp === 1 && g[10] !== undefined) { if (!pts.length) pts.push([g[10], g[20]]); pts.push([g[11], g[21]]); }
-          else if (tp === 2 && g[40] > 0) { var ap = []; arcoPts(g[10], g[20], g[40], g[50] || 0, g[51] || 0, g[73] !== 0, ap); for (var q = 0; q < ap.length; q++) pts.push(ap[q]); }
-        }
-      }
-      while (i < n && raw[i][0] !== 97) { if (raw[i][0] === 92) break; i++; }
-      if (pts.length >= 3) out.push(pts);
-    }
-    return out;
-  }
-  /* escape unicode do AutoCAD (\U+00C1) e códigos de controle (%%c, %%d, %%p, %%%) → caractere */
-  function decodTxt(t) {
-    return String(t || "").replace(/\\U\+([0-9A-Fa-f]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); })
-      .replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%%/g, "%");
-  }
-  function areaPoli(pts) { var s = 0; for (var i = 0; i < pts.length; i++) { var a = pts[i], b = pts[(i + 1) % pts.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; }
-
-  var DXF = {
-    UNIDADES: INSUNITS,
-    _decodTxt: decodTxt,
-
-    // texto DXF -> { segmentos:[{x1,y1,x2,y2,layer,curva?,bloco?}], textos:[{txt,x,y,layer}],
-    //   layers:{nome:qtd}, unidade:{insunits,fator,origem}, extents:{x0,y0,x1,y1}, stats,
-    //   inserts:[{nome,layer,x,y,rot,sx,sy,espelhado,atribs,cx,cy,w,h,nivel,pai}], hachuras:[{layer,padrao,contornos,area}],
-    //   blocos:{nome:{n, usos}} }
-    // opts.fatorUnidade: override do usuário (metros por unidade do arquivo)
-    // opts.blocos: true → a geometria de dentro dos blocos vira segmento (com `bloco`)
-    /* ⚠ _job: a mesma leitura de sempre, só que PARTIDA em passos (passo1 = fluxo de pares, passo2 = emissão da geometria, concluir = unidade/extents).
-       parse() roda os três de uma vez (comportamento idêntico ao de antes); parseAsync() roda em fatias com setTimeout para a tela respirar e
-       para a barra de progresso (js/mor/progresso.js) mostrar o avanço de verdade. */
-    _job: function (texto, opts) {
-      opts = opts || {};
-      var L0 = new Leitor(texto);
-      var segs = [], textos = [], layers = {}, insunits = 0, pontos = [];   /* P11: pontos cotados (POINT) */
-      var inserts = [], hachuras = [], blocos = {}, topo = [], cotas = [];   /* cotas: DIMENSION com os pontos medidos (13/14) e a medida (42) */
-      var sem = { ignoradas: {} }, stats2 = { dimensoes: 0, blocosFaltando: {}, ciclos: 0, profundos: 0, atributos: 0 };
-
-      /* ---- 1ª passada (fluxo): HEADER ($INSUNITS), BLOCKS (definições) e ENTITIES (lista de entidades) */
-      var secao = "", pr, esperaNomeSecao = false, insuFlag = false;
-      var bloco = null, emCabBloco = false, ent = null, ultimoInsert = null, alvo = null;
-      function fechar() {
-        if (!ent) return;
-        var e = ent; ent = null;
-        if (e.tipo === "ATTRIB") { if (ultimoInsert && e.nome) { ultimoInsert.atribs = ultimoInsert.atribs || {}; ultimoInsert.atribs[e.nome] = decodTxt(e.txt); } if (alvo === topo) stats2.atributos++; return; }
-        if (e.tipo === "SEQEND" && ultimoInsert) { ultimoInsert = null; return; }
-        if (e.tipo === "VERTEX" || e.tipo === "SEQEND" || e.tipo === "ENDBLK" || e.tipo === "ATTDEF") { if (e.tipo === "ATTDEF") sem.ignoradas.ATTDEF = (sem.ignoradas.ATTDEF || 0) + 0; return; }
-        ultimoInsert = (e.tipo === "INSERT" && e.temAtrib) ? e : null;
-        if (alvo) alvo.push(e);
-      }
-      var fim1 = false;
-      function passo1(limite) {
-      var n0 = 0;
-      while (!fim1 && n0++ < limite) {
-        pr = L0.par(); if (pr === null) { fechar(); fim1 = true; break; }
-        var cod = pr[0], val = pr[1];
-        if (cod === 0 && val === "SECTION") { fechar(); esperaNomeSecao = true; secao = ""; continue; }
-        if (esperaNomeSecao && cod === 2) { secao = val; esperaNomeSecao = false; alvo = secao === "ENTITIES" ? topo : null; continue; }
-        if (cod === 0 && val === "ENDSEC") { fechar(); if (secao === "ENTITIES") { secao = ""; alvo = null; } else { secao = ""; alvo = null; } bloco = null; continue; }
-        if (cod === 0 && val === "EOF") { fechar(); fim1 = true; break; }
-        if (secao === "HEADER") {
-          if (cod === 9) insuFlag = val === "$INSUNITS";
-          else if (insuFlag && cod === 70) { insunits = parseInt(val, 10) || 0; insuFlag = false; }
-          continue;
-        }
-        if (secao === "BLOCKS") {
-          if (cod === 0 && val === "BLOCK") { fechar(); bloco = { nome: "", bx: 0, by: 0, ents: [] }; emCabBloco = true; alvo = null; continue; }
-          if (cod === 0 && val === "ENDBLK") { fechar(); if (bloco && bloco.nome) blocos[bloco.nome] = bloco; bloco = null; emCabBloco = false; alvo = null; continue; }
-          if (emCabBloco) {
-            if (cod === 0) { emCabBloco = false; alvo = bloco ? bloco.ents : null; }
-            else { if (cod === 2 && bloco) bloco.nome = val; else if (cod === 10 && bloco) bloco.bx = parseFloat(val) || 0; else if (cod === 20 && bloco) bloco.by = parseFloat(val) || 0; continue; }
-          }
-          if (!bloco) continue;
-        } else if (secao !== "ENTITIES") continue;
-        if (cod === 0) {
-          // VERTEX pertence à POLYLINE aberta; SEQEND a encerra
-          if (val === "VERTEX" && ent && ent.tipo === "POLYLINE") { ent._vert = { x: null, y: null }; continue; }
-          if (val === "SEQEND" && ent && ent.tipo === "POLYLINE") { fechar(); continue; }
-          fechar();
-          ent = { tipo: val, verts: [] };
-          if (val === "HATCH") ent.raw = [];
-          continue;
-        }
-        if (ent) alimentar(ent, cod, val);
-      }
-      return fim1;
-      }
-
-      /* ---- 2ª passada: emitir a geometria (topo + blocos expandidos) com a transformação de cada inserção */
-      var caixaCache = {};
-      function caixaBloco(nome, pilha) {
-        if (caixaCache[nome] !== undefined) return caixaCache[nome];
-        caixaCache[nome] = null;   /* trava de ciclo durante o cálculo */
-        var B = blocos[nome]; if (!B) return null;
-        var col = { segs: [], x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-        var T = { a: 1, b: 0, c: 0, d: 1, e: -B.bx, f: -B.by };
-        B.ents.forEach(function (e) { emitir(e, T, null, 1, nome, pilha.concat([nome]), col); });
-        var cx = isFinite(col.x0) ? { x0: col.x0, y0: col.y0, x1: col.x1, y1: col.y1 } : null;
-        caixaCache[nome] = cx;
-        return cx;
-      }
-      function emitir(ent, T, layerPai, nivel, nomeBloco, pilha, coletor) {
-        if (nivel === 0 && ent.paper) { sem.ignoradas["paper-space"] = (sem.ignoradas["paper-space"] || 0) + 1; return; } // 67=1: margem/carimbo da prancha, não é planta
-        var L = ent.layer || "0";
-        if (layerPai && L === "0") L = layerPai;   /* camada 0 dentro do bloco herda a da inserção (regra do DXF) */
-        if (ent.ez < 0 && OCS[ent.tipo]) T = mul(T, ESPELHO_X);
-        var geo = !!coletor || nivel === 0 || opts.blocos === true;
-        var ident = T === IDENT;
-        function tx(x, y) { return ident ? [x, y] : [T.a * x + T.c * y + T.e, T.b * x + T.d * y + T.f]; }
-        /* P11: a cota da entidade (LWPOLYLINE 38; POLYLINE/CIRCLE/ARC 30) quando o vértice não traz a dele */
-        var zEnt = isFinite(ent.elev) ? ent.elev : (isFinite(ent.z10) ? ent.z10 : null);
-        function addSeg(x1, y1, x2, y2, curva, z1, z2) {
-          if (!isFinite(x1) || !isFinite(y1) || !isFinite(x2) || !isFinite(y2)) return;
-          if (x1 === x2 && y1 === y2) return; // degenerado
-          if (!ident) { var p = tx(x1, y1), q = tx(x2, y2); x1 = p[0]; y1 = p[1]; x2 = q[0]; y2 = q[1]; }
-          if (coletor) {
-            if (x1 < coletor.x0) coletor.x0 = x1; if (x2 < coletor.x0) coletor.x0 = x2; if (y1 < coletor.y0) coletor.y0 = y1; if (y2 < coletor.y0) coletor.y0 = y2;
-            if (x1 > coletor.x1) coletor.x1 = x1; if (x2 > coletor.x1) coletor.x1 = x2; if (y1 > coletor.y1) coletor.y1 = y1; if (y2 > coletor.y1) coletor.y1 = y2;
-            return;
-          }
-          var sg = { x1: x1, y1: y1, x2: x2, y2: y2, layer: L, curva: !!curva };
-          if (nomeBloco) sg.bloco = nomeBloco;
-          if (ident && z1 != null && z2 != null && isFinite(z1) && isFinite(z2)) { sg.z1 = z1; sg.z2 = z2; }   /* P11 */
-          segs.push(sg);
-          layers[L] = (layers[L] || 0) + 1;
-        }
-        var t = ent.tipo;
-        if (t === "INSERT") { emitirInsert(ent, T, L, nivel, nomeBloco, pilha, coletor); return; }
-        if (t === "DIMENSION") { if (!coletor) { stats2.dimensoes++; if (isFinite(ent.x13) && isFinite(ent.x14)) { var c1 = tx(ent.x13, ent.y23 || 0), c2 = tx(ent.x14, ent.y24 || 0); cotas.push({ x1: c1[0], y1: c1[1], x2: c2[0], y2: c2[1], medida: isFinite(ent.medida) ? ent.medida : null, texto: ent.txt ? decodTxt(ent.txt) : "", layer: L }); } if (nivel === 0) sem.ignoradas.DIMENSION = (sem.ignoradas.DIMENSION || 0) + 1; } return; }
-        if (t === "HATCH") {
-          if (!coletor && geo) {
-            var cs = contornosHatch(ent.raw || []).map(function (pts) { return pts.map(function (p) { return tx(p[0], p[1]); }); });
-            if (cs.length) hachuras.push({ layer: L, padrao: ent.padrao || "", contornos: cs, bloco: nomeBloco || "" });
-          }
-          if (nivel === 0) sem.ignoradas.HATCH = (sem.ignoradas.HATCH || 0) + 1;
-          return;
-        }
-        if (!geo) return;
-        if (t === "LINE") addSeg(ent.x10, ent.y20, ent.x11, ent.y21, false, ent.z10, isFinite(ent.z11) ? ent.z11 : ent.z10);
-        else if (t === "POINT") { if (!coletor && isFinite(ent.x10) && isFinite(ent.y20)) { var pp = tx(ent.x10, ent.y20); pontos.push({ x: pp[0], y: pp[1], z: isFinite(ent.z10) ? ent.z10 : null, layer: L }); } }   /* P11 */
-        else if (t === "LWPOLYLINE" || t === "POLYLINE") {
-          var vs = ent.verts || [];
-          var trecho = function (p, q) {
-            var b = p[2] || 0; // bulge (código 42): arco entre p e q — achado do gate: ignorar virava corda reta MUDA
-            var zp = isFinite(p[3]) ? p[3] : zEnt, zq = isFinite(q[3]) ? q[3] : zEnt;   /* P11: a cota do vértice (POLYLINE 3D) ou a da entidade */
-            if (!b || !isFinite(b)) { addSeg(p[0], p[1], q[0], q[1], false, zp, zq); return; }
-            var th = 4 * Math.atan(b); // ângulo central (sinal = sentido)
-            var dx = q[0] - p[0], dy = q[1] - p[1], d = Math.sqrt(dx * dx + dy * dy) / 2;
-            if (!(d > 0)) return;
-            var h = b * d; // sagitta assinada
-            var r = (d * d + h * h) / (2 * Math.abs(h) || 1e-12);
-            var mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-            var nx2 = -dy / (2 * d), ny2 = dx / (2 * d); // normal unitária à corda
-            var lado = b > 0 ? 1 : -1;
-            var cxA = mx - nx2 * (r - Math.abs(h)) * lado, cyA = my - ny2 * (r - Math.abs(h)) * lado;
-            var a0 = Math.atan2(p[1] - cyA, p[0] - cxA), nseg = Math.max(3, Math.ceil(Math.abs(th) / (Math.PI / 8)));
-            var px2 = p[0], py2 = p[1];
-            for (var s2 = 1; s2 <= nseg; s2++) {
-              var aa = a0 + th * s2 / nseg;
-              var qx2 = cxA + r * Math.cos(aa), qy2 = cyA + r * Math.sin(aa);
-              addSeg(px2, py2, qx2, qy2, true, zp, zq); px2 = qx2; py2 = qy2;
-            }
-          };
-          for (var v = 0; v + 1 < vs.length; v++) trecho(vs[v], vs[v + 1]);
-          if (ent.fechada && vs.length > 2) trecho(vs[vs.length - 1], vs[0]);
-        }
-        else if ((t === "ARC" || t === "CIRCLE") && ent.r > 0) {
-          var tmp = [];
-          discretizarArco(ent.x10, ent.y20, ent.r, t === "ARC" ? (ent.a0 || 0) : 0, t === "ARC" ? (ent.a1 != null ? ent.a1 : 360) : 360, tmp, L);
-          for (var ia = 0; ia < tmp.length; ia++) addSeg(tmp[ia].x1, tmp[ia].y1, tmp[ia].x2, tmp[ia].y2, true, zEnt, zEnt);   /* P11: arco/círculo na cota da entidade */
-        }
-        if (coletor) return;
-        if ((t === "TEXT" || t === "MTEXT") && ent.txt) {
-          var pt = tx(ent.x10 || 0, ent.y20 || 0);
-          var tt = { txt: decodTxt(ent.txt).replace(/\\P/g, " ").replace(/\{[^}]*\}|\\[A-Za-z][^;]*;/g, "").trim(), x: pt[0], y: pt[1], layer: L };
-          if (nomeBloco) tt.bloco = nomeBloco;
-          textos.push(tt);
-        }
-        else if (nivel === 0 && t && !GEOM[t] && t !== "TEXT" && t !== "MTEXT") sem.ignoradas[t] = (sem.ignoradas[t] || 0) + 1;
-      }
-      function emitirInsert(ent, T, L, nivel, nomeBloco, pilha, coletor) {
-        if (nivel === 0) sem.ignoradas.INSERT = (sem.ignoradas.INSERT || 0) + 1;   /* contagem de sempre (a geometria só entra com opts.blocos) */
-        var nome = ent.nome || "", B = blocos[nome];
-        if (!B) { if (!coletor) stats2.blocosFaltando[nome] = (stats2.blocosFaltando[nome] || 0) + 1; return; }
-        if (pilha.indexOf(nome) >= 0) { stats2.ciclos++; return; }
-        if (nivel >= MAX_NIVEL) { stats2.profundos++; return; }
-        var sx = isFinite(ent.sx) && ent.sx !== 0 ? ent.sx : 1, sy = isFinite(ent.sy) && ent.sy !== 0 ? ent.sy : 1;
-        var rot = (ent.a0 || 0) * Math.PI / 180, co = Math.cos(rot), si = Math.sin(rot);
-        var nc = Math.max(1, ent.nc || 1), nl = Math.max(1, ent.nl || 1), dc = ent.dc || 0, dl = ent.dl || 0;
-        for (var ic = 0; ic < nc; ic++) for (var il = 0; il < nl; il++) {
-          var ox = ic * dc, oy = il * dl;   /* MINSERT: grade no sistema girado da inserção */
-          var ix = (ent.x10 || 0) + ox * co - oy * si, iy = (ent.y20 || 0) + ox * si + oy * co;
-          var a = sx * co, b = sx * si, c = -sy * si, d = sy * co;
-          var M = { a: a, b: b, c: c, d: d, e: ix - (a * B.bx + c * B.by), f: iy - (b * B.bx + d * B.by) };
-          var T2 = mul(T, M);
-          if (!coletor) {
-            var cx = caixaBloco(nome, pilha), rec = { nome: nome, layer: L, x: 0, y: 0, rot: 0, sx: sx, sy: sy, espelhado: (T2.a * T2.d - T2.b * T2.c) < 0, atribs: ent.atribs ? JSON.parse(JSON.stringify(ent.atribs)) : {}, nivel: nivel, pai: nomeBloco || "" };
-            rec.x = T.a * ix + T.c * iy + T.e; rec.y = T.b * ix + T.d * iy + T.f;
-            rec.rot = Math.round(Math.atan2(T2.b, T2.a) * 180 / Math.PI * 1000) / 1000;
-            if (cx) {
-              /* caixa do bloco (no sistema do bloco, já sem o ponto-base) levada ao mundo: centro e tamanho */
-              var mx = (cx.x0 + cx.x1) / 2, my = (cx.y0 + cx.y1) / 2;
-              var Tb = mul(T2, { a: 1, b: 0, c: 0, d: 1, e: B.bx, f: B.by });
-              rec.cx = Tb.a * mx + Tb.c * my + Tb.e; rec.cy = Tb.b * mx + Tb.d * my + Tb.f;
-              var esc = Math.sqrt(Math.abs(T2.a * T2.d - T2.b * T2.c)) || 1, ex = Math.sqrt(T2.a * T2.a + T2.b * T2.b), ey = Math.sqrt(T2.c * T2.c + T2.d * T2.d);
-              rec.w = (cx.x1 - cx.x0) * (ex || esc); rec.h = (cx.y1 - cx.y0) * (ey || esc);
-            }
-            inserts.push(rec);
-            blocos[nome].usos = (blocos[nome].usos || 0) + 1;
-            if (opts.blocos === true && ent.atribs) Object.keys(ent.atribs).forEach(function (tg) { if (ent.atribs[tg]) textos.push({ txt: ent.atribs[tg], x: rec.x, y: rec.y, layer: L, bloco: nome, atrib: tg }); });
-          }
-          var p2 = pilha.concat([nome]);
-          for (var k = 0; k < B.ents.length; k++) emitir(B.ents[k], T2, L, nivel + 1, nome, p2, coletor);
-        }
-      }
-      var iTopo = 0;
-      function passo2(limite) {
-        var n1 = 0;
-        while (iTopo < topo.length && n1++ < limite) emitir(topo[iTopo++], IDENT, null, 0, "", [], null);
-        return iTopo >= topo.length;
-      }
-
-      function concluir() {
-
-      // extents (na unidade CRUA do arquivo)
-      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      segs.forEach(function (s) {
-        if (s.x1 < x0) x0 = s.x1; if (s.x2 < x0) x0 = s.x2;
-        if (s.y1 < y0) y0 = s.y1; if (s.y2 < y0) y0 = s.y2;
-        if (s.x1 > x1) x1 = s.x1; if (s.x2 > x1) x1 = s.x2;
-        if (s.y1 > y1) y1 = s.y1; if (s.y2 > y1) y1 = s.y2;
-      });
-
-      // unidade -> METROS. Prioridade: override do usuário > $INSUNITS > heurística pela extensão
-      // (uma edificação tem 3–300 m de envergadura; extents de 3000–300000 = milímetros, 300–30000 = cm)
-      var fator, origem;
-      if (opts.fatorUnidade > 0) { fator = opts.fatorUnidade; origem = "usuario"; }
-      else if (insunits && INSUNITS[insunits]) { fator = INSUNITS[insunits]; origem = "insunits"; }
-      else {
-        var env = Math.max(x1 - x0, y1 - y0) || 0;
-        if (env > 2000) { fator = 0.001; origem = "heuristica-mm"; }
-        else if (env > 200) { fator = 0.01; origem = "heuristica-cm"; }
-        else { fator = 1; origem = "heuristica-m"; }
-      }
-      if (fator > 0 && fator !== 1) {
-        segs.forEach(function (s) { s.x1 *= fator; s.y1 *= fator; s.x2 *= fator; s.y2 *= fator; if (s.z1 != null) { s.z1 *= fator; s.z2 *= fator; } });
-        pontos.forEach(function (q) { q.x *= fator; q.y *= fator; if (q.z != null) q.z *= fator; });   /* P11 */
-        textos.forEach(function (t) { t.x *= fator; t.y *= fator; });
-        cotas.forEach(function (c) { c.x1 *= fator; c.y1 *= fator; c.x2 *= fator; c.y2 *= fator; if (c.medida != null) c.medida *= fator; });
-        inserts.forEach(function (r) { r.x *= fator; r.y *= fator; if (r.cx != null) { r.cx *= fator; r.cy *= fator; r.w *= fator; r.h *= fator; } });
-        hachuras.forEach(function (h) { h.contornos.forEach(function (c) { c.forEach(function (p) { p[0] *= fator; p[1] *= fator; }); }); });
-        x0 *= fator; y0 *= fator; x1 *= fator; y1 *= fator;
-      }
-      hachuras.forEach(function (h) { h.area = h.contornos.reduce(function (s, c) { return s + areaPoli(c); }, 0); });
-      var resBlocos = {};
-      Object.keys(blocos).forEach(function (k) { resBlocos[k] = { n: blocos[k].ents.length, usos: blocos[k].usos || 0 }; });
-
-      return {
-        segmentos: segs, textos: textos, layers: layers, pontos: pontos,
-        unidade: { insunits: insunits, fator: fator, origem: origem },
-        extents: segs.length ? { x0: x0, y0: y0, x1: x1, y1: y1 } : null,
-        inserts: inserts, hachuras: hachuras, blocos: resBlocos, cotas: cotas,
-        stats: { segmentos: segs.length, textos: textos.length, ignoradas: sem.ignoradas, inserts: inserts.length, hachuras: hachuras.length, dimensoes: stats2.dimensoes, blocos: Object.keys(blocos).length, blocosFaltando: stats2.blocosFaltando, ciclos: stats2.ciclos, profundos: stats2.profundos, atributos: stats2.atributos }
-      };
-      }
-      return {
-        passo1: passo1, passo2: passo2, concluir: concluir,
-        prog: function () { return { pos: L0.p, n: L0.n, topo: iTopo, ntopo: topo.length }; }
-      };
-    }
-  };
-
-  /* leitura de uma vez (o que sempre existiu) */
-  DXF.parse = function (texto, opts) {
-    var j = DXF._job(texto, opts);
-    while (!j.passo1(1e9)) { /* até o EOF */ }
-    while (!j.passo2(1e9)) { /* até a última entidade */ }
-    return j.concluir();
-  };
-  /* leitura em fatias: aoProg(fracao 0..1, fase) a cada fatia; cancelado() → cb(null, "cancelado"); cb(resultado, erro) */
-  DXF.parseAsync = function (texto, opts, aoProg, cb, cancelado) {
-    var j, fase = 1;
-    try { j = DXF._job(texto, opts); } catch (e) { cb(null, e.message || String(e)); return; }
-    function tique() {
-      try {
-        if (cancelado && cancelado()) { cb(null, "cancelado"); return; }
-        var pg, feito;
-        if (fase === 1) { feito = j.passo1(20000); pg = j.prog(); if (aoProg) aoProg(pg.n ? Math.min(1, pg.pos / pg.n) * 0.6 : 0, "linhas"); if (feito) fase = 2; }
-        else { feito = j.passo2(4000); pg = j.prog(); if (aoProg) aoProg(0.6 + (pg.ntopo ? pg.topo / pg.ntopo : 1) * 0.4, "geometria"); if (feito) { cb(j.concluir(), null); return; } }
-        setTimeout(tique, 0);
-      } catch (e2) { cb(null, e2.message || String(e2)); }
-    }
-    tique();
-  };
-
-  global.DXF = DXF;
-  if (typeof module !== "undefined" && module.exports) module.exports = DXF;
+/*RA:1b62af2893f44abc2633a28502cbdc53:c7de54b1a6fad080325dfac8d53920ca*/
+(function (a) {
+"use strict";
+var b = { 0: 0, 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1, 7: 1000, 8: 0.0000254, 9: 0.0254 / 1000, 10: 0.9144 };
+var c = 8;
+var d = { LINE: 1, LWPOLYLINE: 1, POLYLINE: 1, ARC: 1, CIRCLE: 1, POINT: 1, VERTEX: 1, SEQEND: 1 };
+var e = { LWPOLYLINE: 1, ARC: 1, CIRCLE: 1, TEXT: 1, MTEXT: 1, INSERT: 1, HATCH: 1, ATTRIB: 1 };
+function f(p) {
+var q = String(p || "");
+if (q.indexOf("\n") < 0 && q.indexOf("\r") >= 0) q = q.replace(/\r/g, "\n");
+this.t = q; this.p = 0; this.n = q.length;
+}
+f.prototype.linha = function () {
+if (this.p >= this.n) return null;
+var p = this.t.indexOf("\n", this.p); if (p < 0) p = this.n;
+var q = this.t.slice(this.p, p); this.p = p + 1;
+if (q.length && q.charCodeAt(q.length - 1) === 13) q = q.slice(0, -1);
+return q;
+};
+f.prototype.par = function () {
+for (;;) {
+var p = this.linha(); if (p === null) return null;
+var q = parseInt(p, 10);
+if (isNaN(q)) continue;
+var r = this.linha(); if (r === null) return null;
+return [q, r.trim()];
+}
+};
+function g(p, q, r, s, t, u, v) {
+var w = s * Math.PI / 180, x = t * Math.PI / 180;
+while (x <= w) x += Math.PI * 2;
+var y = Math.max(4, Math.ceil((x - w) / (Math.PI / 8)));
+var z = p + r * Math.cos(w), A = q + r * Math.sin(w);
+for (var B = 1; B <= y; B++) {
+var C = w + (x - w) * B / y;
+var D = p + r * Math.cos(C), E = q + r * Math.sin(C);
+u.push({ x1: z, y1: A, x2: D, y2: E, layer: v, curva: true });
+z = D; A = E;
+}
+}
+var h = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, id: true };
+function i(p, q) {
+return { a: p.a * q.a + p.c * q.b, b: p.b * q.a + p.d * q.b, c: p.a * q.c + p.c * q.d, d: p.b * q.c + p.d * q.d, e: p.a * q.e + p.c * q.f + p.e, f: p.b * q.e + p.d * q.f + p.f };
+}
+var j = { a: -1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+function k(p, q, r) {
+var s = parseFloat(r);
+if (p.tipo === "HATCH") { if (q === 8) p.layer = r; else if (q === 67) { if (parseInt(r, 10) === 1) p.paper = true; } else if (q === 230) p.ez = s; else if (q === 2 && !p.padrao) p.padrao = r; p.raw.push([q, s, r]); return; }
+if (p.tipo === "POLYLINE" && p._vert) {
+if (q === 10) p._vert.x = s;
+else if (q === 20) { p._vert.y = s; if (p._vert.x != null) { p.verts.push([p._vert.x, p._vert.y]); p._vert = { x: null, y: null }; } }
+else if (q === 30) { var t = p.verts[p.verts.length - 1]; if (t && p._vert.x == null) t[3] = s; }
+else if (q === 42) { var u = p.verts[p.verts.length - 1]; if (u) u[2] = s; }
+else if (q === 8) p.layer = r;
+else if (q === 70 && (parseInt(r, 10) & 1)) p.fechada = true;
+return;
+}
+var v = p.tipo === "INSERT";
+if (p.tipo === "DIMENSION") { if (q === 13) p.x13 = s; else if (q === 23) p.y23 = s; else if (q === 14) p.x14 = s; else if (q === 24) p.y24 = s; else if (q === 42) p.medida = s; else if (q === 1) { p.txt = r; return; } }
+switch (q) {
+case 8: p.layer = r; break;
+case 67: if (parseInt(r, 10) === 1) p.paper = true; break;
+case 2: if (v || p.tipo === "ATTRIB") p.nome = r; break;
+case 10: if (p.tipo === "LWPOLYLINE") p.verts.push([s, null, 0]); else p.x10 = s; break;
+case 20:
+if (p.tipo === "LWPOLYLINE") { var w = p.verts[p.verts.length - 1]; if (w && w[1] === null) w[1] = s; }
+else p.y20 = s; break;
+case 11: p.x11 = s; break;
+case 21: p.y21 = s; break;
+case 30: p.z10 = s; break;
+case 31: p.z11 = s; break;
+case 38: p.elev = s; break;
+case 40: p.r = s; break;
+case 41: if (v) p.sx = s; break;
+case 42: if (p.tipo === "LWPOLYLINE") { var x = p.verts[p.verts.length - 1]; if (x) x[2] = s; } else if (v) p.sy = s; break;
+case 43: if (v) p.sz = s; break;
+case 44: if (v) p.dc = s; break;
+case 45: if (v) p.dl = s; break;
+case 50: p.a0 = s; break;
+case 51: p.a1 = s; break;
+case 66: if (v && parseInt(r, 10) === 1) p.temAtrib = true; break;
+case 70: if (v) p.nc = parseInt(r, 10) || 1; else if (parseInt(r, 10) & 1) p.fechada = true; break;
+case 71: if (v) p.nl = parseInt(r, 10) || 1; break;
+case 230: p.ez = s; break;
+case 1: p.txt = (p.txt || "") + r; break;
+case 3: p.txt = (p.txt || "") + r; break;
+}
+}
+function l(p) {
+var q = [], r = 0, s = p.length;
+while (r < s && p[r][0] !== 91) r++;
+if (r >= s) return q;
+var t = p[r][1] | 0; r++;
+function u(K, L, M, N, O, P, Q) {
+if (!P) { var R = -O, S = -N; N = R; O = S; }
+var T = N * Math.PI / 180, U = O * Math.PI / 180; while (U <= T) U += Math.PI * 2;
+var V = Math.max(3, Math.ceil((U - T) / (Math.PI / 8)));
+for (var W = 0; W <= V; W++) { var X = T + (U - T) * W / V; Q.push([K + M * Math.cos(X), P ? L + M * Math.sin(X) : L - M * Math.sin(X)]); }
+if (!P) { }
+}
+for (var v = 0; v < t && r < s; v++) {
+while (r < s && p[r][0] !== 92) r++;
+if (r >= s) break;
+var w = p[r][1] | 0; r++;
+var x = [];
+if (w & 2) {
+var y = 0, z = 0;
+while (r < s && p[r][0] !== 93) { if (p[r][0] === 72) y = p[r][1] | 0; r++; }
+z = r < s ? p[r][1] | 0 : 0; r++;
+for (var A = 0; A < z && r < s; A++) {
+var B = null, C = null;
+while (r < s && p[r][0] !== 10) r++;
+if (r < s) { B = p[r][1]; r++; }
+if (r < s && p[r][0] === 20) { C = p[r][1]; r++; }
+if (y && r < s && p[r][0] === 42) r++;
+if (B != null && C != null) x.push([B, C]);
+}
+} else {
+while (r < s && p[r][0] !== 93) r++;
+var D = r < s ? p[r][1] | 0 : 0; r++;
+for (var E = 0; E < D && r < s; E++) {
+while (r < s && p[r][0] !== 72) r++;
+if (r >= s) break;
+var F = p[r][1] | 0; r++;
+var G = {};
+while (r < s && p[r][0] !== 72 && p[r][0] !== 97 && p[r][0] !== 92) {
+var H = p[r][0];
+if (G[H] === undefined) G[H] = p[r][1];
+r++;
+if (F === 1 && G[21] !== undefined) break;
+if (F === 2 && G[73] !== undefined) break;
+}
+if (F === 1 && G[10] !== undefined) { if (!x.length) x.push([G[10], G[20]]); x.push([G[11], G[21]]); }
+else if (F === 2 && G[40] > 0) { var I = []; u(G[10], G[20], G[40], G[50] || 0, G[51] || 0, G[73] !== 0, I); for (var J = 0; J < I.length; J++) x.push(I[J]); }
+}
+}
+while (r < s && p[r][0] !== 97) { if (p[r][0] === 92) break; r++; }
+if (x.length >= 3) q.push(x);
+}
+return q;
+}
+function m(p) {
+return String(p || "").replace(/\\U\+([0-9A-Fa-f]{4})/g, function (q, r) { return String.fromCharCode(parseInt(r, 16)); })
+.replace(/%%[cC]/g, "Ø").replace(/%%[dD]/g, "°").replace(/%%[pP]/g, "±").replace(/%%%/g, "%");
+}
+function n(p) { var q = 0; for (var r = 0; r < p.length; r++) { var s = p[r], t = p[(r + 1) % p.length]; q += s[0] * t[1] - t[0] * s[1]; } return Math.abs(q) / 2; }
+var o = {
+UNIDADES: b,
+_decodTxt: m,
+_job: function (p, q) {
+q = q || {};
+var r = new f(p);
+var s = [], t = [], u = {}, v = 0, w = [];
+var x = [], y = [], z = {}, A = [], B = [];
+var C = { ignoradas: {} }, D = { dimensoes: 0, blocosFaltando: {}, ciclos: 0, profundos: 0, atributos: 0 };
+var E = "", F, G = false, H = false;
+var I = null, J = false, K = null, L = null, M = null;
+function N() {
+if (!K) return;
+var X = K; K = null;
+if (X.tipo === "ATTRIB") { if (L && X.nome) { L.atribs = L.atribs || {}; L.atribs[X.nome] = m(X.txt); } if (M === A) D.atributos++; return; }
+if (X.tipo === "SEQEND" && L) { L = null; return; }
+if (X.tipo === "VERTEX" || X.tipo === "SEQEND" || X.tipo === "ENDBLK" || X.tipo === "ATTDEF") { if (X.tipo === "ATTDEF") C.ignoradas.ATTDEF = (C.ignoradas.ATTDEF || 0) + 0; return; }
+L = (X.tipo === "INSERT" && X.temAtrib) ? X : null;
+if (M) M.push(X);
+}
+var O = false;
+function P(X) {
+var Y = 0;
+while (!O && Y++ < X) {
+F = r.par(); if (F === null) { N(); O = true; break; }
+var Z = F[0], _ = F[1];
+if (Z === 0 && _ === "SECTION") { N(); G = true; E = ""; continue; }
+if (G && Z === 2) { E = _; G = false; M = E === "ENTITIES" ? A : null; continue; }
+if (Z === 0 && _ === "ENDSEC") { N(); if (E === "ENTITIES") { E = ""; M = null; } else { E = ""; M = null; } I = null; continue; }
+if (Z === 0 && _ === "EOF") { N(); O = true; break; }
+if (E === "HEADER") {
+if (Z === 9) H = _ === "$INSUNITS";
+else if (H && Z === 70) { v = parseInt(_, 10) || 0; H = false; }
+continue;
+}
+if (E === "BLOCKS") {
+if (Z === 0 && _ === "BLOCK") { N(); I = { nome: "", bx: 0, by: 0, ents: [] }; J = true; M = null; continue; }
+if (Z === 0 && _ === "ENDBLK") { N(); if (I && I.nome) z[I.nome] = I; I = null; J = false; M = null; continue; }
+if (J) {
+if (Z === 0) { J = false; M = I ? I.ents : null; }
+else { if (Z === 2 && I) I.nome = _; else if (Z === 10 && I) I.bx = parseFloat(_) || 0; else if (Z === 20 && I) I.by = parseFloat(_) || 0; continue; }
+}
+if (!I) continue;
+} else if (E !== "ENTITIES") continue;
+if (Z === 0) {
+if (_ === "VERTEX" && K && K.tipo === "POLYLINE") { K._vert = { x: null, y: null }; continue; }
+if (_ === "SEQEND" && K && K.tipo === "POLYLINE") { N(); continue; }
+N();
+K = { tipo: _, verts: [] };
+if (_ === "HATCH") K.raw = [];
+continue;
+}
+if (K) k(K, Z, _);
+}
+return O;
+}
+var Q = {};
+function R(X, Y) {
+if (Q[X] !== undefined) return Q[X];
+Q[X] = null;
+var Z = z[X]; if (!Z) return null;
+var _ = { segs: [], x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+var $ = { a: 1, b: 0, c: 0, d: 1, e: -Z.bx, f: -Z.by };
+Z.ents.forEach(function (ba) { S(ba, $, null, 1, X, Y.concat([X]), _); });
+var aa = isFinite(_.x0) ? { x0: _.x0, y0: _.y0, x1: _.x1, y1: _.y1 } : null;
+Q[X] = aa;
+return aa;
+}
+function S(X, Y, Z, _, $, aa, ba) {
+if (_ === 0 && X.paper) { C.ignoradas["paper-space"] = (C.ignoradas["paper-space"] || 0) + 1; return; }
+var ca = X.layer || "0";
+if (Z && ca === "0") ca = Z;
+if (X.ez < 0 && e[X.tipo]) Y = i(Y, j);
+var da = !!ba || _ === 0 || q.blocos === true;
+var ea = Y === h;
+function fa(ua, va) { return ea ? [ua, va] : [Y.a * ua + Y.c * va + Y.e, Y.b * ua + Y.d * va + Y.f]; }
+var ga = isFinite(X.elev) ? X.elev : (isFinite(X.z10) ? X.z10 : null);
+function ha(ua, va, wa, xa, ya, za, Aa) {
+if (!isFinite(ua) || !isFinite(va) || !isFinite(wa) || !isFinite(xa)) return;
+if (ua === wa && va === xa) return;
+if (!ea) { var Ba = fa(ua, va), Ca = fa(wa, xa); ua = Ba[0]; va = Ba[1]; wa = Ca[0]; xa = Ca[1]; }
+if (ba) {
+if (ua < ba.x0) ba.x0 = ua; if (wa < ba.x0) ba.x0 = wa; if (va < ba.y0) ba.y0 = va; if (xa < ba.y0) ba.y0 = xa;
+if (ua > ba.x1) ba.x1 = ua; if (wa > ba.x1) ba.x1 = wa; if (va > ba.y1) ba.y1 = va; if (xa > ba.y1) ba.y1 = xa;
+return;
+}
+var Da = { x1: ua, y1: va, x2: wa, y2: xa, layer: ca, curva: !!ya };
+if ($) Da.bloco = $;
+if (ea && za != null && Aa != null && isFinite(za) && isFinite(Aa)) { Da.z1 = za; Da.z2 = Aa; }
+s.push(Da);
+u[ca] = (u[ca] || 0) + 1;
+}
+var ia = X.tipo;
+if (ia === "INSERT") { T(X, Y, ca, _, $, aa, ba); return; }
+if (ia === "DIMENSION") { if (!ba) { D.dimensoes++; if (isFinite(X.x13) && isFinite(X.x14)) { var ja = fa(X.x13, X.y23 || 0), ka = fa(X.x14, X.y24 || 0); B.push({ x1: ja[0], y1: ja[1], x2: ka[0], y2: ka[1], medida: isFinite(X.medida) ? X.medida : null, texto: X.txt ? m(X.txt) : "", layer: ca }); } if (_ === 0) C.ignoradas.DIMENSION = (C.ignoradas.DIMENSION || 0) + 1; } return; }
+if (ia === "HATCH") {
+if (!ba && da) {
+var la = l(X.raw || []).map(function (ua) { return ua.map(function (va) { return fa(va[0], va[1]); }); });
+if (la.length) y.push({ layer: ca, padrao: X.padrao || "", contornos: la, bloco: $ || "" });
+}
+if (_ === 0) C.ignoradas.HATCH = (C.ignoradas.HATCH || 0) + 1;
+return;
+}
+if (!da) return;
+if (ia === "LINE") ha(X.x10, X.y20, X.x11, X.y21, false, X.z10, isFinite(X.z11) ? X.z11 : X.z10);
+else if (ia === "POINT") { if (!ba && isFinite(X.x10) && isFinite(X.y20)) { var ma = fa(X.x10, X.y20); w.push({ x: ma[0], y: ma[1], z: isFinite(X.z10) ? X.z10 : null, layer: ca }); } }
+else if (ia === "LWPOLYLINE" || ia === "POLYLINE") {
+var na = X.verts || [];
+var oa = function (ua, va) {
+var wa = ua[2] || 0;
+var xa = isFinite(ua[3]) ? ua[3] : ga, ya = isFinite(va[3]) ? va[3] : ga;
+if (!wa || !isFinite(wa)) { ha(ua[0], ua[1], va[0], va[1], false, xa, ya); return; }
+var za = 4 * Math.atan(wa);
+var Aa = va[0] - ua[0], Ba = va[1] - ua[1], Ca = Math.sqrt(Aa * Aa + Ba * Ba) / 2;
+if (!(Ca > 0)) return;
+var Da = wa * Ca;
+var Ea = (Ca * Ca + Da * Da) / (2 * Math.abs(Da) || 1e-12);
+var Fa = (ua[0] + va[0]) / 2, Ga = (ua[1] + va[1]) / 2;
+var Ha = -Ba / (2 * Ca), Ia = Aa / (2 * Ca);
+var Ja = wa > 0 ? 1 : -1;
+var Ka = Fa - Ha * (Ea - Math.abs(Da)) * Ja, La = Ga - Ia * (Ea - Math.abs(Da)) * Ja;
+var Ma = Math.atan2(ua[1] - La, ua[0] - Ka), Na = Math.max(3, Math.ceil(Math.abs(za) / (Math.PI / 8)));
+var Oa = ua[0], Pa = ua[1];
+for (var Qa = 1; Qa <= Na; Qa++) {
+var Ra = Ma + za * Qa / Na;
+var Sa = Ka + Ea * Math.cos(Ra), Ta = La + Ea * Math.sin(Ra);
+ha(Oa, Pa, Sa, Ta, true, xa, ya); Oa = Sa; Pa = Ta;
+}
+};
+for (var pa = 0; pa + 1 < na.length; pa++) oa(na[pa], na[pa + 1]);
+if (X.fechada && na.length > 2) oa(na[na.length - 1], na[0]);
+}
+else if ((ia === "ARC" || ia === "CIRCLE") && X.r > 0) {
+var qa = [];
+g(X.x10, X.y20, X.r, ia === "ARC" ? (X.a0 || 0) : 0, ia === "ARC" ? (X.a1 != null ? X.a1 : 360) : 360, qa, ca);
+for (var ra = 0; ra < qa.length; ra++) ha(qa[ra].x1, qa[ra].y1, qa[ra].x2, qa[ra].y2, true, ga, ga);
+}
+if (ba) return;
+if ((ia === "TEXT" || ia === "MTEXT") && X.txt) {
+var sa = fa(X.x10 || 0, X.y20 || 0);
+var ta = { txt: m(X.txt).replace(/\\P/g, " ").replace(/\{[^}]*\}|\\[A-Za-z][^;]*;/g, "").trim(), x: sa[0], y: sa[1], layer: ca };
+if ($) ta.bloco = $;
+t.push(ta);
+}
+else if (_ === 0 && ia && !d[ia] && ia !== "TEXT" && ia !== "MTEXT") C.ignoradas[ia] = (C.ignoradas[ia] || 0) + 1;
+}
+function T(X, Y, Z, _, $, aa, ba) {
+if (_ === 0) C.ignoradas.INSERT = (C.ignoradas.INSERT || 0) + 1;
+var ca = X.nome || "", da = z[ca];
+if (!da) { if (!ba) D.blocosFaltando[ca] = (D.blocosFaltando[ca] || 0) + 1; return; }
+if (aa.indexOf(ca) >= 0) { D.ciclos++; return; }
+if (_ >= c) { D.profundos++; return; }
+var ea = isFinite(X.sx) && X.sx !== 0 ? X.sx : 1, fa = isFinite(X.sy) && X.sy !== 0 ? X.sy : 1;
+var ga = (X.a0 || 0) * Math.PI / 180, ha = Math.cos(ga), ia = Math.sin(ga);
+var ja = Math.max(1, X.nc || 1), ka = Math.max(1, X.nl || 1), la = X.dc || 0, ma = X.dl || 0;
+for (var na = 0; na < ja; na++) for (var oa = 0; oa < ka; oa++) {
+var pa = na * la, qa = oa * ma;
+var ra = (X.x10 || 0) + pa * ha - qa * ia, sa = (X.y20 || 0) + pa * ia + qa * ha;
+var ta = ea * ha, ua = ea * ia, va = -fa * ia, wa = fa * ha;
+var xa = { a: ta, b: ua, c: va, d: wa, e: ra - (ta * da.bx + va * da.by), f: sa - (ua * da.bx + wa * da.by) };
+var ya = i(Y, xa);
+if (!ba) {
+var za = R(ca, aa), Aa = { nome: ca, layer: Z, x: 0, y: 0, rot: 0, sx: ea, sy: fa, espelhado: (ya.a * ya.d - ya.b * ya.c) < 0, atribs: X.atribs ? JSON.parse(JSON.stringify(X.atribs)) : {}, nivel: _, pai: $ || "" };
+Aa.x = Y.a * ra + Y.c * sa + Y.e; Aa.y = Y.b * ra + Y.d * sa + Y.f;
+Aa.rot = Math.round(Math.atan2(ya.b, ya.a) * 180 / Math.PI * 1000) / 1000;
+if (za) {
+var Ba = (za.x0 + za.x1) / 2, Ca = (za.y0 + za.y1) / 2;
+var Da = i(ya, { a: 1, b: 0, c: 0, d: 1, e: da.bx, f: da.by });
+Aa.cx = Da.a * Ba + Da.c * Ca + Da.e; Aa.cy = Da.b * Ba + Da.d * Ca + Da.f;
+var Ea = Math.sqrt(Math.abs(ya.a * ya.d - ya.b * ya.c)) || 1, Fa = Math.sqrt(ya.a * ya.a + ya.b * ya.b), Ga = Math.sqrt(ya.c * ya.c + ya.d * ya.d);
+Aa.w = (za.x1 - za.x0) * (Fa || Ea); Aa.h = (za.y1 - za.y0) * (Ga || Ea);
+}
+x.push(Aa);
+z[ca].usos = (z[ca].usos || 0) + 1;
+if (q.blocos === true && X.atribs) Object.keys(X.atribs).forEach(function (Ja) { if (X.atribs[Ja]) t.push({ txt: X.atribs[Ja], x: Aa.x, y: Aa.y, layer: Z, bloco: ca, atrib: Ja }); });
+}
+var Ha = aa.concat([ca]);
+for (var Ia = 0; Ia < da.ents.length; Ia++) S(da.ents[Ia], ya, Z, _ + 1, ca, Ha, ba);
+}
+}
+var U = 0;
+function V(X) {
+var Y = 0;
+while (U < A.length && Y++ < X) S(A[U++], h, null, 0, "", [], null);
+return U >= A.length;
+}
+function W() {
+var X = Infinity, Y = Infinity, Z = -Infinity, _ = -Infinity;
+s.forEach(function (da) {
+if (da.x1 < X) X = da.x1; if (da.x2 < X) X = da.x2;
+if (da.y1 < Y) Y = da.y1; if (da.y2 < Y) Y = da.y2;
+if (da.x1 > Z) Z = da.x1; if (da.x2 > Z) Z = da.x2;
+if (da.y1 > _) _ = da.y1; if (da.y2 > _) _ = da.y2;
+});
+var $, aa;
+if (q.fatorUnidade > 0) { $ = q.fatorUnidade; aa = "usuario"; }
+else if (v && b[v]) { $ = b[v]; aa = "insunits"; }
+else {
+var ba = Math.max(Z - X, _ - Y) || 0;
+if (ba > 2000) { $ = 0.001; aa = "heuristica-mm"; }
+else if (ba > 200) { $ = 0.01; aa = "heuristica-cm"; }
+else { $ = 1; aa = "heuristica-m"; }
+}
+if ($ > 0 && $ !== 1) {
+s.forEach(function (da) { da.x1 *= $; da.y1 *= $; da.x2 *= $; da.y2 *= $; if (da.z1 != null) { da.z1 *= $; da.z2 *= $; } });
+w.forEach(function (da) { da.x *= $; da.y *= $; if (da.z != null) da.z *= $; });
+t.forEach(function (da) { da.x *= $; da.y *= $; });
+B.forEach(function (da) { da.x1 *= $; da.y1 *= $; da.x2 *= $; da.y2 *= $; if (da.medida != null) da.medida *= $; });
+x.forEach(function (da) { da.x *= $; da.y *= $; if (da.cx != null) { da.cx *= $; da.cy *= $; da.w *= $; da.h *= $; } });
+y.forEach(function (da) { da.contornos.forEach(function (ea) { ea.forEach(function (fa) { fa[0] *= $; fa[1] *= $; }); }); });
+X *= $; Y *= $; Z *= $; _ *= $;
+}
+y.forEach(function (da) { da.area = da.contornos.reduce(function (ea, fa) { return ea + n(fa); }, 0); });
+var ca = {};
+Object.keys(z).forEach(function (da) { ca[da] = { n: z[da].ents.length, usos: z[da].usos || 0 }; });
+return {
+segmentos: s, textos: t, layers: u, pontos: w,
+unidade: { insunits: v, fator: $, origem: aa },
+extents: s.length ? { x0: X, y0: Y, x1: Z, y1: _ } : null,
+inserts: x, hachuras: y, blocos: ca, cotas: B,
+stats: { segmentos: s.length, textos: t.length, ignoradas: C.ignoradas, inserts: x.length, hachuras: y.length, dimensoes: D.dimensoes, blocos: Object.keys(z).length, blocosFaltando: D.blocosFaltando, ciclos: D.ciclos, profundos: D.profundos, atributos: D.atributos }
+};
+}
+return {
+passo1: P, passo2: V, concluir: W,
+prog: function () { return { pos: r.p, n: r.n, topo: U, ntopo: A.length }; }
+};
+}
+};
+o.parse = function (p, q) {
+var r = o._job(p, q);
+while (!r.passo1(1e9)) { }
+while (!r.passo2(1e9)) { }
+return r.concluir();
+};
+o.parseAsync = function (p, q, r, s, t) {
+var u, v = 1;
+try { u = o._job(p, q); } catch (x) { s(null, x.message || String(x)); return; }
+function w() {
+try {
+if (t && t()) { s(null, "cancelado"); return; }
+var x, y;
+if (v === 1) { y = u.passo1(20000); x = u.prog(); if (r) r(x.n ? Math.min(1, x.pos / x.n) * 0.6 : 0, "linhas"); if (y) v = 2; }
+else { y = u.passo2(4000); x = u.prog(); if (r) r(0.6 + (x.ntopo ? x.topo / x.ntopo : 1) * 0.4, "geometria"); if (y) { s(u.concluir(), null); return; } }
+setTimeout(w, 0);
+} catch (z) { s(null, z.message || String(z)); }
+}
+w();
+};
+a.DXF = o;
+if (typeof module !== "undefined" && module.exports) module.exports = o;
 })(typeof window !== "undefined" ? window : globalThis);

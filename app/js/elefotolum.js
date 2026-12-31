@@ -1,418 +1,337 @@
-/* =====================================================================
- * elefotolum.js (EleFotoLum) — LUMINÁRIAS COMO NA FOTO DO CATÁLOGO (motor puro, Node-testável, sem three.js).
- *
- * Pedido do Rogério (28/12/2026): as peças elétricas no mesmo padrão das caixas de esgoto do catálogo, porque a prancha mostra o detalhe real delas.
- * O plafon era uma chapa com outra chapa em cima e, no de sobrepor, o corpo subia para dentro da laje; o spot era um cilindro com um disco preto.
- * Mesmo núcleo das outras peças (js/hidpecafoto.js).
- *
- * ⚠ ORIGEM DAS MEDIDAS (nenhum arquivo do fabricante é lido ou embutido; a malha é nossa)
- *   As cotas gerais (lado, diâmetro, altura, nicho) vêm do TIPO da família, com a página do produto escrita nele. O que a página não cota foi medido na
- *   foto de frente do mesmo produto e vale como PROPORÇÃO: moldura do plafon (0,075 do diâmetro no redondo de sobrepor, 0,067 no quadrado, 0,10 nos de embutir,
- *   0,08 no painel 62 × 62), rasgos de ventilação, furo, anel e lente do spot, golas e furos do bocal, barras da arandela, janela e placa de LED do refletor.
- *   A espessura da aba de embutir (3,6 mm), as molas e a caixa da fonte acima do forro não aparecem cotadas em lugar nenhum: forma usual.
- *
- * SISTEMA: mm, a peça olhada de FRENTE. x para a direita, y para cima, z = 0 na face de fixação (forro, laje ou parede) e z crescendo para o ambiente;
- *   z negativo = dentro do forro ou da parede. As peças de teto viram no fim (o que é frente vira para baixo). O refletor e o spot de trilho têm eixo próprio.
- *   o.nivel: 0 = perto (e folha) · 1 = médio · 2 = longe
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  /* hid:geometria-inicio — DESENHO: proporção de forma, chanfro e segmentos de malha; nenhum valor de norma */
-  var PI = Math.PI, TAU = PI * 2, RAD = PI / 180;
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } } return null; }
-  function F() { return dep("HidPecaFoto", "./hidpecafoto.js"); }
-  function DI() { return dep("EleFotoDin", "./elefotodin.js"); }
-
-  /* ------------------------------------------------------------------ CONTORNOS: função do recuo d para dentro, sempre com a mesma contagem de pontos */
-  function fRet(w, h, r, k) {   /* rm = raio mínimo no recuo (o canto de dentro da moldura é redondo mesmo quando o de fora é vivo) */
-    return function (d, rm) {
-      var a = w / 2 - d, b = h / 2 - d, o = []; if (!k) return [[-a, -b], [a, -b], [a, b], [-a, b]];
-      var q = Math.max(0.02, Math.min(Math.max(r - d, rm || 0), a - 0.02, b - 0.02));
-      [[1, -1, -90], [1, 1, 0], [-1, 1, 90], [-1, -1, 180]].forEach(function (c) { for (var i = 0; i <= k; i++) { var g = (c[2] + 90 * i / k) * RAD; o.push([c[0] * (a - q) + q * Math.cos(g), c[1] * (b - q) + q * Math.sin(g)]); } });
-      return o;
-    };
-  }
-  function fCirc(r, n, fase) { return function (d) { var o = [], i; for (i = 0; i < n; i++) { var a = TAU * i / n + (fase || 0); o.push([(r - d) * Math.cos(a), (r - d) * Math.sin(a)]); } return o; }; }
-  function fOval(w, h, k) { return fRet(w, h, 1e6, k); }   /* lados retos e pontas em meio círculo */
-
-  /* ------------------------------------------------------------------ PELE: anéis [forma, d, z, luz, rm] costurados um no outro, tampa nas duas pontas.
-   * Anéis de contagem diferente no mesmo plano (a moldura quadrada com o furo redondo) são ligados por triangulação */
-  function pele(m, L, o) {
-    var H = F(), cx = (o && o.x) || 0, cy = (o && o.y) || 0, R; H.abrir(m); m.luz = true;
-    R = L.map(function (l) { var p = l[0](l[1], l[4]); return { p: p, a: H.anel(m, p.map(function (q) { return [q[0] + cx, q[1] + cy, l[2], l[3] || 0]; })) }; });
-    for (var i = 1; i < R.length; i++) {
-      var A = R[i - 1], B = R[i]; if (A.p.length === B.p.length && !(o && o.tri === i)) { H.liga(m, A.a, B.a); continue; }
-      (function (A, B) {
-        var pts = A.p.concat(B.p), n = A.p.length;
-        H.chapa.triangular(pts, A.p.map(function (q, j) { return j; }), [B.p.map(function (q, j) { return n + j; })]).forEach(function (t) { var v = t.map(function (x) { return x < n ? A.a.i + x : B.a.i + x - n; }); H.tri(m, v[0], v[1], v[2]); });
-      })(A, B);
-    }
-    if (o && o.furo) {   /* vazada: em vez das tampas, a face de trás liga a borda de fora (a primeira) na do furo (a última), no mesmo plano */
-      var P0 = R[0], P1 = R[R.length - 1], n0 = P0.p.length; H.chapa.triangular(P0.p.concat(P1.p), P0.p.map(function (q, j) { return j; }), [P1.p.map(function (q, j) { return n0 + j; })]).forEach(function (t) { var v = t.map(function (x) { return x < n0 ? P0.a.i + x : P1.a.i + x - n0; }); H.tri(m, v[0], v[2], v[1]); });
-    } else { H.tampa(m, R[0].a, true); H.tampa(m, R[R.length - 1].a, false); }
-    H.fechar(m);
-  }
-  function caixinha(m, x, y, w, h, z0, z1, ch, k) { var f = fRet(w, h, ch || 0, k || 0); pele(m, ch ? [[f, 0, z0], [f, 0, z1 - ch * 0.6], [f, ch * 0.6, z1]] : [[f, 0, z0], [f, 0, z1]], { x: x, y: y }); }
-  function disco(m, x, y, r, z0, z1, n) { pele(m, [[fCirc(r, n), 0, z0], [fCirc(r, n), 0, z1]], { x: x, y: y }); }
-  /* chapado (não entra na sombra de contato): polígono convexo na face `poe` */
-  function chapado(m, P, poe, luz) { var i0 = m.v.length, i; P.forEach(function (q) { var p = poe(q[0], q[1]); m.v.push([p[0], p[1], p[2], luz || 0]); }); for (i = 1; i + 1 < P.length; i++) F().tri(m, i0, i0 + i, i0 + i + 1); m.luz = true; }
-  function pil(x, y, w, h, k) { return fOval(w, h, k)(0).map(function (q) { return [q[0] + x, q[1] + y]; }); }
-  function emZ(z) { return function (x, y) { return [x, y, z]; }; }
-
-  /* CANO: seção redonda de raio r ao longo de um caminho; cima = direção fora do plano do caminho. volta = caminho fechado */
-  function cano(m, P, r, n, cima, volta) {
-    var H = F(), N = P.length, R = [], i, j; H.abrir(m); m.luz = true;
-    function su(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; } function un(a) { var l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
-    for (i = 0; i < N; i++) {
-      var t = un(su(P[volta ? (i + 1) % N : Math.min(N - 1, i + 1)], P[volta ? (i + N - 1) % N : Math.max(0, i - 1)])), s = un([cima[1] * t[2] - cima[2] * t[1], cima[2] * t[0] - cima[0] * t[2], cima[0] * t[1] - cima[1] * t[0]]), u = [t[1] * s[2] - t[2] * s[1], t[2] * s[0] - t[0] * s[2], t[0] * s[1] - t[1] * s[0]], o = [];
-      for (j = 0; j < n; j++) { var a = TAU * (j + 0.5) / n, c = Math.cos(a) * r, e = Math.sin(a) * r; o.push([P[i][0] + s[0] * c + u[0] * e, P[i][1] + s[1] * c + u[1] * e, P[i][2] + s[2] * c + u[2] * e, 0]); }
-      R.push(H.anel(m, o));
-    }
-    for (i = 1; i < N; i++) H.liga(m, R[i - 1], R[i]);
-    if (volta) H.liga(m, R[N - 1], R[0]); else { H.tampa(m, R[0], true); H.tampa(m, R[N - 1], false); }
-    H.fechar(m);
-  }
-  function novas(l) { var G = {}, H = F(); l.forEach(function (d) { G[d[0]] = H.Bruta(); G[d[0]].luz = true; }); return G; }
-  function cada(G, f) { Object.keys(G).forEach(function (k) { G[k].v = G[k].v.map(function (p) { var q = f(p); return [q[0], q[1], q[2], p[3] || 0]; }); }); return G; }
-  function noTeto(G) { return cada(G, function (p) { return [p[0], -p[2], p[1]]; }); }   /* a frente vira para baixo; o y da foto vira +Z da planta */
-  function mede(o) { Object.keys(o).forEach(function (k) { if (!(o[k][0] >= o[k][1] && o[k][0] <= o[k][2])) throw new Error("medida fora do esperado: " + k + " = " + Math.round(o[k][0] * 10) / 10 + " mm"); }); }
-
-  /* a marca como está gravada na peça: as letras e a barra do T passando por cima de todas */
-  function marca(m, xc, y, ht, poe) { var T = DI(), w = T.larguraTexto("TASCHIBRA", ht, 0.18); T.texto(m, "TASCHIBRA", xc, y, ht, poe, { alinha: "centro", peso: 0.24, esp: 0.18 }); chapado(m, [[xc - w / 2 - ht * 0.15, y + ht * 0.62], [xc + w / 2 + ht * 0.15, y + ht * 0.62], [xc + w / 2 + ht * 0.15, y + ht * 0.8], [xc - w / 2 - ht * 0.15, y + ht * 0.8]], poe); }
-  /* cruz do parafuso Phillips */
-  function cruz(m, x, y, r, z) { chapado(m, [[x - r, y - r * 0.2], [x + r, y - r * 0.2], [x + r, y + r * 0.2], [x - r, y + r * 0.2]], emZ(z)); chapado(m, [[x - r * 0.2, y - r], [x + r * 0.2, y - r], [x + r * 0.2, y + r], [x - r * 0.2, y + r]], emZ(z)); }
-
-  /* ------------------------------------------------------------------ 1. PLAFON E PAINEL
-   * P (m): { red 0|1, W (lado ou diâmetro), H (altura total do corpo), emb 0|1, nicho (recorte; embutir), b (largura da moldura) } */
-  var MOLDURA = { sobrepor_redondo: 0.075, sobrepor_quadrado: 0.067, embutir_redondo: 0.1, embutir_quadrado: 0.1, painel_62: 0.08 }, ABA = 3.6, ACIMA = 30;
-  var MAT_PLAFON = [["corpo", "corpo", "Corpo e moldura", "aço pintado branco"], ["difusor", "difusor", "Difusor", "difusor leitoso"], ["fonte", "fonte", "Fonte (driver) e molas", "Plástico branco"], ["metal", "metal", "Molas", "aço galvanizado estampado"], ["cabo", "cabo", "Cabo da fonte", "Borracha preta"], ["escuro", "rasgo", "Rasgos de ventilação", "borracha preta", "plana"]];
-  function plafon(P, nv) {
-    var G = novas(MAT_PLAFON), W = P.W * 1000, H = P.H * 1000, red = P.red === 1, emb = P.emb === 1, b = P.b * 1000, i;
-    mede({ lado: [W, 40, 1600], altura: [H, 2, 300], moldura: [b, 1, W * 0.45] });
-    var n = nv === 0 ? 56 : nv === 1 ? 24 : 12, k = nv === 0 ? 3 : nv === 1 ? 1 : 0, f = red ? fCirc(W / 2, n) : fRet(W, W, emb ? 0.9 : 5, k), ri = emb && !red ? Math.min(7, W * 0.03) : 0;
-    if (!emb) {
-      if (nv === 2) { pele(G.corpo, [[f, 0, 0], [f, 0, H - 0.4]]); pele(G.difusor, [[f, b, H - 1], [f, b, H]]); return [noTeto(G), MAT_PLAFON]; }
-      pele(G.corpo, (nv === 0 ? [[f, 0.7, 0], [f, 0, 0.7], [f, 0, H - 2.6], [f, 0.7, H - 0.8, 0.12], [f, 2.6, H, 0.05]] : [[f, 0, 0], [f, 0, H - 2], [f, 2, H]]).concat([[f, b - 0.6, H], [f, b, H - 0.7, -0.12], [f, b + 0.2, H - 1.7, -0.22]]));
-      pele(G.difusor, [[f, b + 0.4, H - 1.68], [f, b + 0.4, H - 1.1], [f, b + 3, H - 0.7]]);
-      if (nv === 0) {   /* os rasgos num lado só: dois (ou três) finos, o oval da entrada do cabo no meio */
-        var y0 = -W / 2 - 0.06, zc = H * 0.5, hz = Math.min(10, H * 0.42), R = W / 2 + 0.06, X = red ? [[-30, 2.4], [-21.5, 2.4], [0, 4.4], [21.5, 2.4], [30, 2.4]] : [[-31, 2.4], [-24.5, 2.4], [-18, 2.4], [0, 4.4], [18, 2.4], [24.5, 2.4], [31, 2.4]];
-        X.forEach(function (q) { if (Math.abs(q[0]) + 4 < W / 2 - 6) chapado(G.escuro, pil(q[0], zc, q[1], hz, 3), function (u, v) { return red ? [R * Math.sin(u / R), -R * Math.cos(u / R), v] : [u, y0, v]; }); });
-      }
-      return [noTeto(G), MAT_PLAFON];
-    }
-    /* embutir: só a aba fica no ambiente; o corpo entra no recorte */
-    var e = Math.min(ABA, Math.max(1.6, H * 0.45)), nic = P.nicho > 0 ? P.nicho * 1000 : W * 0.93, dn = Math.min(Math.max((W - nic) / 2 + 1, 1.5), b - 0.4), hc = Math.max(2, H - e);
-    if (nv === 2) { pele(G.corpo, [[f, dn, -hc], [f, dn, 0], [f, 0, 0], [f, 0, e - 0.4]]); pele(G.difusor, [[f, b, e - 1], [f, b, e]]); return [noTeto(G), MAT_PLAFON]; }
-    pele(G.corpo, (nv === 0 ? [[f, dn, -hc], [f, dn, 0], [f, 0.4, 0], [f, 0, 0.3], [f, 0, 0.8, 0.1], [f, 1.2, 1.5], [f, b * 0.7, e - 0.25]] : [[f, dn, -hc], [f, dn, 0], [f, 0, 0], [f, 0, 0.9]]).concat([[f, b - 1, e, 0, ri], [f, b - 0.2, e - 0.5, -0.16, ri], [f, b, e - 1.5, -0.24, ri]]));
-    pele(G.difusor, [[f, b + 0.25, e - 1.48, 0, ri], [f, b + 0.25, e - 1, 0, ri], [f, b + 3, e - 0.6, 0, ri]]);
-    /* a caixa da fonte vai solta sobre o forro, ligada por um cabo curto; aqui fica apoiada no corpo. Espessura: o que cabe até a caixa de ligação (30 mm) */
-    var hd = Math.min(20, ACIMA - 0.5 - hc), wd = Math.min(86, W * 0.45), dd = Math.min(42, W * 0.22);
-    if (hd >= 6) { caixinha(G.fonte, 0, -W * 0.12, wd, dd, -hc - hd, -hc + 0.2, 0, 0); if (nv === 0) cano(G.cabo, [[wd / 2 - 1, -W * 0.12, -hc - hd / 2], [wd / 2 + 7, -W * 0.12, -hc - hd / 2], [wd / 2 + 13, -W * 0.09, -hc - hd * 0.3], [wd / 2 + 13, -W * 0.03, -hc - 2], [wd / 2 + 13, W * 0.01, -hc + 0.6]], 2.1, 6, [0.3, 0.2, 1]); }
-    if (nv === 0 && dn > 3.5) [-1, 1].forEach(function (s) {   /* mola de chapa dobrada: sai do corpo e aperta o forro por cima, sem passar da aba */
-      var x0 = s * (W / 2 - dn), x1 = s * (W / 2 - 1); caixinha(G.metal, (x0 + x1) / 2 - s * 0.6, 0, Math.abs(x1 - x0) + 1.2, 14, -Math.min(hc - 0.4, 11.5) - 0.9, -Math.min(hc - 0.4, 11.5), 0, 0); });
-    void i;
-    return [noTeto(G), MAT_PLAFON];
-  }
-
-  /* ------------------------------------------------------------------ 2. SPOT DE EMBUTIR
-   * P (m): { W, H (altura total), red, nicho, rec 0|1 } — rec 0: o de LED integrado, com o anel que gira rente à moldura; rec 1: o recuado de soquete, com a lâmpada no fundo */
-  var MAT_SPOT = [["corpo", "corpo", "Moldura e corpo", "Plástico branco"], ["anel", "anel", "Anel móvel", "Plástico branco"], ["lente", "lente", "Lente e refletor", "alumínio facetado do refletor"], ["led", "led", "LED", "acrílico creme do led"], ["presilha", "presilha", "Presilhas", "plástico laranja da presilha"], ["escuro", "vao", "Vãos do anel", "borracha preta", "plana"]];
-  /* a lente vista de frente: coroa de gomos em volta e a pastilha amarela no meio. R = raio da lente; os gomos são tom (na foto são riscos radiais), não relevo */
-  function lente(G, R, z, nv, x, y, nl) {
-    if (nv === 2) { disco(G.lente, x || 0, y || 0, R, z - 1, z, 10); disco(G.led, x || 0, y || 0, R * 0.3, z - 0.2, z + 0.15, 6); return; }
-    var n = nv === 0 ? nl || 64 : 20, H = F(), m = G.lente, i, L; H.abrir(m);
-    function an(r, zz, l0, l1) { var o = []; for (i = 0; i < n; i++) { var a = TAU * i / n; o.push([(x || 0) + r * Math.cos(a), (y || 0) + r * Math.sin(a), zz, i % 2 ? l1 : l0]); } return H.anel(m, o); }
-    L = [an(R, z - 3, 0, 0), an(R, z - 0.4, 0, 0), an(R * 0.965, z, 0, 0), an(R * 0.93, z - 0.2, 0.02, -0.07), an(R * 0.74, z - 0.7, 0.02, -0.17), an(R * 0.55, z - 1.1, -0.04, -0.12), an(R * 0.52, z - 1, 0.02, 0.02)].concat(nv === 0 ? [an(R * 0.45, z - 0.95, -0.09, -0.09), an(R * 0.41, z - 0.9, 0.02, 0.02)] : [], [an(R * 0.34, z - 0.9, -0.1, -0.1)]);
-    H.tampa(m, L[0], true); for (i = 1; i < L.length; i++) H.liga(m, L[i - 1], L[i]); H.tampa(m, L[L.length - 1], false); H.fechar(m);
-    H.torno(G.led, [[z - 1.4, R * 0.3], [z - 0.35, R * 0.3], [z + 0.15, R * 0.24], [z + 0.3, R * 0.12]], nv === 0 ? 24 : 10, { eixo: [0, 0, 1], c: [x || 0, y || 0, 0] });
-  }
-  function aneis(m, sec, n) { F().torno(m, sec, n, { volta: true, eixo: [0, 0, 1] }); }
-  function spot(P, nv) {
-    var G = novas(MAT_SPOT), W = P.W * 1000, H = P.H * 1000, red = P.red === 1, rec = P.rec === 1, k = nv === 0 ? 3 : nv === 1 ? 1 : 0, n = nv === 0 ? 48 : nv === 1 ? 20 : 10, nic = P.nicho > 0 ? P.nicho * 1000 : W * 0.82;
-    mede({ lado: [W, 30, 600], altura: [H, 8, 300], recorte: [nic, 15, W] });
-    var f = red ? fCirc(W / 2, n) : fRet(W, W, 1.2, k), e = Math.min(3, H * 0.2), hc = H - e, rb = Math.min(nic / 2 - 1, W * 0.42);
-    if (!rec) {
-      /* em volta do anel a moldura desce numa concha rasa (raio 0,38 a 0,33 do lado, na foto de frente) e o vão do anel é um fio claro, escuro só nos três encaixes */
-      var ra = W * 0.32, rl = W * 0.3, rc = Math.min(W * 0.385, W / 2 - 2.5), c = fCirc(rc, n), dc = rc - ra;
-      pele(G.corpo, (nv === 2 ? [[f, 0, 0], [f, 0, e]] : [[f, 0, 0], [f, 0, e - 1.1], [f, 0.9, e, 0.08]]).concat(nv === 2 ? [[c, dc - 0.9, e], [c, dc - 0.7, e - 1.5, -0.1]] : [[c, 0, e, -0.02], [c, dc * 0.22, e - 0.5, -0.07], [c, dc * 0.6, e - 1.1, -0.02], [c, dc - 1, e - 1.4, 0.03], [c, dc - 0.7, e - 2, -0.12]]), { tri: nv === 2 ? 2 : 3 });
-      disco(G.corpo, 0, 0, rb, -hc, 0.05, n);
-      if (nv < 2) { aneis(G.anel, [[-1.2, ra], [e - 1.1, ra], [e - 0.4, ra - 0.6], [e - 0.5, rl + 0.1], [-1.2, rl + 0.1]], n);
-        if (nv === 0) [[0, 1], [180, 1], [90, 0.45]].forEach(function (q) { var a0 = q[0] * RAD, da = q[1] * 0.17, r0 = ra + 0.1, r1 = ra + 0.75, zz = e - 1.02, i, m = G.escuro, i0 = m.v.length; for (i = 0; i <= 4; i++) { var a = a0 - da + 2 * da * i / 4; m.v.push([r0 * Math.cos(a), r0 * Math.sin(a), zz, 0], [r1 * Math.cos(a), r1 * Math.sin(a), zz, 0]); } for (i = 0; i < 4; i++) { F().tri(m, i0 + 2 * i, i0 + 2 * i + 1, i0 + 2 * i + 3); F().tri(m, i0 + 2 * i, i0 + 2 * i + 3, i0 + 2 * i + 2); } }); }
-      lente(G, rl, e - 0.8, nv);
-      if (nv < 2) [-1, 1].forEach(function (s) { caixinha(G.corpo, s * (W / 2 - 3 + W * 0.045), 0, W * 0.09 + 6, W * 0.2, -4.2, -2.4, 0, 0); });   /* as abas de mola, que na foto passam da moldura */
-      return [noTeto(G), MAT_SPOT];
-    }
-    /* recuado: moldura quadrada, funil até o fundo e os dois anéis que inclinam a lâmpada */
-    var b = W * 0.123, zp = -Math.min(18, hc * 0.55), r1 = Math.min(W * 0.362, W / 2 - b - 3.6), r2 = Math.min(W * 0.295, r1 - 2.4), r3 = W * 0.21, cf = fCirc(r1, n);
-    pele(G.corpo, (nv === 2 ? [[f, b - 1.5, zp - 3], [f, b - 1.5, 0], [f, 0, 0], [f, 0, e]] : [[f, b - 1.5, zp - 3], [f, b - 1.5, 0], [f, 0, 0], [f, 0, e - 0.8], [f, 0.8, e, 0.06]]).concat([[f, b, e], [f, b + 0.4, e - 0.6, -0.05], [f, b + 2.6, zp, -0.08], [cf, 0, zp], [cf, 0.3, nv === 2 ? zp - 2.6 : zp - 3, -0.3]]), { tri: nv === 2 ? 7 : 8, furo: nv < 2 });   /* ⚠ vazada: com tampa o fundo cobria os anéis, a lente e o LED */
-    if (nv === 2) { disco(G.lente, 0, 0, r3, zp - 2, zp - 1, n); return [noTeto(G), MAT_SPOT]; }
-    aneis(G.anel, [[zp - 2.5, r1 - 0.9], [zp + 0.4, r1 - 0.9], [zp + 0.4, r2 + 0.5], [zp - 2.5, r2 + 0.5]], n); aneis(G.anel, [[zp - 8.5, r2], [zp + 0.7, r2], [zp + 0.7, r2 - 1.4], [zp - 7, r3 + 1.2], [zp - 8.5, r3], [zp - 9.5, r3]], n);
-    aneis(G.corpo, [[-hc, r3 + 3], [zp - 2, r1], [zp - 2, r1 - 1.6], [-hc + 1.6, r3 + 1.4]], n);
-    lente(G, r3 - 0.4, zp - 8.6, nv);
-    [-1, 1].forEach(function (s) { caixinha(G.presilha, s * (W / 2 + W * 0.01), 0, W * 0.05, W * 0.115, -7.4, -0.6, 1.2, nv === 0 ? 2 : 0); });
-    if (nv === 0) [35, 215].forEach(function (g) { var a = g * RAD, r = (r1 + r2) / 2 - 0.2; chapado(G.escuro, pil(0, 0, 5, 1.1, 2), function (u, v) { return [r * Math.cos(a) - u * Math.sin(a) + v * Math.cos(a), r * Math.sin(a) + u * Math.cos(a) + v * Math.sin(a), zp + 0.46]; }); });
-    return [noTeto(G), MAT_SPOT];
-  }
-
-  /* ------------------------------------------------------------------ 3. ARANDELA TARTARUGA
-   * P (m): { W, H, D (saliência), mod } — mod 0: corpo escuro, oval de barra na frente e quatro barras até a base; mod 1: corpo branco, seis barras atravessadas em U.
-   * O lado comprido manda: W > H desenha deitada */
-  function matsTart(mod) { var c = mod === 1 ? "aço pintado branco" : "alumínio pintado preto"; return [["corpo", "corpo", "Base", c], ["barra", "barra", "Grade", c], ["vidro", "vidro", "Vidro", "vidro fosco da arandela", "vidro"], ["friso", "friso", "Frisos do vidro", "vidro fosco da arandela", "plana"], ["lampada", "lampada", "Lâmpada", "difusor leitoso"], ["fundo", "refletor", "Refletor", mod === 1 ? "aço pintado branco" : "plástico cinza da marca", "plana"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "fenda", "Fendas e furos", "borracha preta", "plana"]]; }
-  function tartaruga(P, nv) {
-    var mod = P.mod === 1 ? 1 : 0, M = matsTart(mod), G = novas(M), dei = P.W > P.H, W = Math.min(P.W, P.H) * 1000, H = Math.max(P.W, P.H) * 1000, D = P.D * 1000, k = nv === 0 ? 14 : nv === 1 ? 5 : 2, f = fOval(W, H, k), u = W / 140;
-    mede({ largura: [W, 40, 400], altura: [H, 60, 600], profundidade: [D, 25, 300] });
-    var zb = D * 0.33, dg = W * (mod ? 0.18 : 0.15), zv = D * (mod ? 0.93 : 0.9);
-    if (mod) pele(G.corpo, nv === 2 ? [[f, 0, 0], [f, W * 0.04, zb], [f, dg + 1, zb], [f, dg + 1, zb - 3]] : [[f, 0, 0], [f, 0, 1.6], [f, 1.6 * u, 6 * u, -0.05], [f, 2.4 * u, zb * 0.55], [f, 3.6 * u, zb * 0.82], [f, 7 * u, zb * 0.97, 0.06], [f, 11 * u, zb], [f, W * 0.118, zb], [f, W * 0.125, zb + 1.8 * u, 0.06], [f, dg - 1.2, zb + 1.8 * u], [f, dg - 0.6, zb - 9, -0.2]]);
-    else pele(G.corpo, nv === 2 ? [[f, 0, 0], [f, 0, zb * 0.5], [f, dg, zb], [f, dg + 1, zb - 3]] : [[f, 0, 0], [f, 0, zb * 0.42], [f, 1.4 * u, zb * 0.52, 0.12], [f, dg * 0.62, zb * 0.82], [f, dg * 0.72, zb * 0.95, 0.08], [f, dg - 1, zb], [f, dg - 0.4, zb - 9, -0.2]]);
-    var tf = mod ? -0.42 : 0;   /* o fundo atrás do vidro: cinza claro na branca, cinza médio na preta (amostrados na foto) */
-    if (nv < 2) pele(G.fundo, [[f, dg - 0.2, zb - 9, tf], [f, dg - 0.2, zb - 6, tf]]);   /* chapado: a sombra de contato, que varia de ponto a ponto da borda, virava riscos até o centro. ⚠ 3 mm atrás do vidro, com o corpo aberto até ele: a tampa do corpo ficava no mesmo plano do vidro, as duas disputavam o lugar no 3D e apareciam faixas em leque */
-    /* o vidro: laterais quase retas, ombro redondo e a frente levemente abaulada; os frisos verticais são tom alternado por ponto do contorno (a tampa da frente fica sem ele: o leque da tampa o espalharia em riscos até o centro). Atrás ele é aberto: com a tampa de trás eram duas camadas claras e o fundo sumia */
-    var fr = mod ? 0.05 : 0.13, tv = mod ? -0.2 : -0.36, V = nv === 2 ? [[0, zb - 1.5], [0.6, zv * 0.8], [W * 0.09, zv]] : [[0, zb - 3], [0.8, zb + (zv - zb) * 0.45], [2.4 * u, zb + (zv - zb) * 0.7], [6.5 * u, zb + (zv - zb) * 0.88], [12.5 * u, zb + (zv - zb) * 0.975], [20 * u, zv], [20.6 * u, zv + 0.01]], nf = V.length - 1;
-    (function () { var H0 = F(), m = G.vidro, R; H0.abrir(m); R = V.map(function (q) { return H0.anel(m, f(dg + q[0]).map(function (p, i) { return [p[0], p[1], q[1], tv + (nv === 0 && i % 2 && V.indexOf(q) > 0 && V.indexOf(q) < nf ? -fr : 0)]; })); }); if (nv === 2) H0.tampa(m, R[0], true); for (var i = 1; i < R.length; i++) H0.liga(m, R[i - 1], R[i]); H0.tampa(m, R[R.length - 1], false); m.v[m.v.length - 1][3] = tv; H0.fechar(m); })();
-    if (nv === 0 && !mod) for (var iy = 0; iy < 22; iy++) {   /* na frente os frisos do vidro correm atravessados */
-      var yy = -H / 2 + dg + 22 * u + iy * (H - 2 * dg - 44 * u) / 21, me = W / 2 - dg - 21 * u, dy = Math.max(0, Math.abs(yy) - (H / 2 - W / 2)), xx = Math.sqrt(Math.max(1, me * me - dy * dy)); chapado(G.friso, [[-xx, yy - 0.75 * u], [xx, yy - 0.75 * u], [xx, yy + 0.75 * u], [-xx, yy + 0.75 * u]], emZ(zv + 0.12)); }
-    if (nv < 2) F().torno(G.lampada, bulbo(W * 0.19, H * 0.4, nv), nv === 0 ? 20 : 8, { eixo: [0, 1, 0], c: [0, -H * 0.17, zb + W * 0.19 + 3], u: [1, 0, 0] });
-    var rb = 2.3 * u, ns = nv === 0 ? 8 : 4;
-    if (nv < 2 && mod) [[0.13, 0.255, 0.8], [0.243, 0.32, 0.95], [0.325, 0.345, 1]].forEach(function (b) { [-1, 1].forEach(function (s) {   /* três de cada lado; a de fora nasce mais aberta e sai mais baixa */
-      var y = s * H * (0.5 - b[0] - 0.045), a = W * b[1], zt = D * b[2] - rb, q = Math.min(16 * u, a * 0.4), y0 = s * (Math.abs(y) + (b[2] < 0.9 ? 6 * u : 0)), z0 = zb - 0.5, Q = [[-a, y0, z0], [-a, y, zt - q]], i, nn = nv === 0 ? 4 : 1;
-      for (i = 1; i <= nn; i++) { var g = PI / 2 * i / nn; Q.push([-a + q * (1 - Math.cos(g)), y, zt - q + q * Math.sin(g)]); } Q = Q.concat(Q.slice().reverse().map(function (p) { return [-p[0], p[1], p[2]]; })); cano(G.barra, Q, rb, ns, [0, 1, 0]);
-    }); });
-    if (nv < 2 && !mod) {
-      var dr = W * 0.27, zr = D - rb, O = f(dr).filter(function (p, i) { return nv === 0 ? i % 2 === 0 : i % 2 === 0; }).map(function (p) { return [p[0], p[1], zr]; }), yr = H / 2 - W / 2; cano(G.barra, O, rb, ns, [0, 0, 1], true);
-      [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(function (s) { var a = W / 2 - dr, c = W / 2 - dg + 1.2, y = s[1] * yr; cano(G.barra, [[s[0] * a, y, zr], [s[0] * (a + (c - a) * 0.55), y, zr - (zr - zb) * 0.13], [s[0] * (c - 0.4), y, zr - (zr - zb) * 0.42], [s[0] * (c + 0.8), y, zb - 0.5]], rb, ns, [0, 1, 0]); });
-      [-1, 1].forEach(function (s) { cano(G.barra, [[0, s * (H / 2 - dr), zr], [0, s * (H / 2 - dg - 4 * u), zr - (zr - zb) * 0.16], [0, s * (H / 2 - dg + 1), zr - (zr - zb) * 0.5], [0, s * (H / 2 - dg + 1.6), zb - 0.5]], rb, ns, [1, 0, 0]); });
-    }
-    if (nv === 0) (mod ? [[0.32, 0.225], [-0.32, 0.225], [0.32, -0.225], [-0.32, -0.225]] : [[0.46, 0], [-0.46, 0]]).forEach(function (q) {
-      var x = q[0] * W, y = q[1] * H, z = mod ? zb + 1.8 * u : zb * 0.62; F().torno(G.metal, [[z - 2, 3.4 * u], [z + 1.2, 3.4 * u], [z + 2.4, 2 * u]], 14, { eixo: [0, 0, 1], c: [x, y, 0] }); cruz(G.escuro, x, y, 2 * u, z + 2.45); });
-    if (dei) cada(G, function (p) { return [-p[1], p[0], p[2]]; });
-    return [G, M];
-  }
-  /* lâmpada bulbo: [s, r] do pescoço (s = 0) à ponta (s = alt). O corpo branco até perto do meio, o globo depois */
-  function bulbo(R, alt, nv) {
-    var o = [[0, R * 0.45], [alt * 0.12, R * 0.47], [alt * 0.3, R * 0.68], [alt * 0.46, R * 0.93]], n = nv === 0 ? 9 : 3, c = alt - R, i; for (i = 0; i <= n; i++) { var a = -0.12 + (PI / 2 + 0.12) * i / n; o.push([c + R * Math.sin(a), R * Math.cos(a)]); } o[o.length - 1][1] = 0; return o;
-  }
-
-  /* ------------------------------------------------------------------ 4. BOCAL DE TETO COM LÂMPADA
-   * P (m): { D (diâmetro da base), H (altura até a boca), db (diâmetro do bulbo), hl (altura da lâmpada com a rosca) } */
-  var MAT_BOCAL = [["corpo", "corpo", "Base e soquete", "Plástico branco"], ["casca", "casca", "Corpo da lâmpada", "Plástico branco"], ["globo", "globo", "Globo da lâmpada", "difusor leitoso"], ["metal", "rosca", "Rosca", "latão borne"], ["furo", "furo", "Furos de fixação", "Plástico branco", "plana"]];
-  function bocal(P, nv) {
-    var G = novas(MAT_BOCAL), R = P.D * 500, h = P.H * 1000, k = h / 45, u = R / 67.5, rb = P.db * 500, hl = P.hl * 1000 - 30, n = nv === 0 ? 48 : nv === 1 ? 20 : 10, H = F();
-    mede({ base: [R, 20, 200], altura: [h, 20, 150], bulbo: [rb, 12, 90], "lâmpada": [hl, 25, 260] });
-    var rs = Math.min(22, R * 0.62), S = nv === 2 ? [[0, R], [6 * k, R * 0.9], [12 * k, rs * 1.35], [h, rs]]
-      : [[0, R], [2.4 * k, R], [5 * k, R - 1.6 * u], [6.8 * k, R - 5 * u], [8 * k, R - 12 * u], [9.6 * k, rs + (R - rs) * 0.42], [12.5 * k, rs + (R - rs) * 0.2], [17 * k, rs + (R - rs) * 0.09], [24 * k, rs + 1.4], [31 * k, rs - 0.2], [35.5 * k, rs - 0.4], [36 * k, rs + 1.6], [41.5 * k, rs + 1.6], [42 * k, rs - 0.6], [h - 0.8, rs - 0.8], [h, rs - 1.6], [h, 15], [h - 6, 14.4]];
-    H.torno(G.corpo, S, n, { eixo: [0, 0, 1] });
-    var B = bulbo(rb, hl, nv), c = nv === 2 ? 2 : 4; if (nv === 2) B = [[0, rb * 0.45], [hl * 0.46, rb], [hl * 0.75, rb * 0.95], [hl, 0]];
-    function sobe(q) { return [q[0] + h, q[1]]; }
-    H.torno(G.casca, B.slice(0, c).map(sobe), n, { eixo: [0, 0, 1] }); H.torno(G.globo, [[B[c - 1][0] - 1.2, B[c - 1][1] - 1.2]].concat(B.slice(c - 1)).map(sobe), n, { eixo: [0, 0, 1] });
-    if (nv < 2) H.torno(G.metal, [[h - 6, 13.6], [h + 0.6, 13.6]], n, { eixo: [0, 0, 1] });
-    if (nv === 0) [-1, 1].forEach(function (s) { var x = s * 45 * u, z = 8.7 * k; chapado(G.furo, pil(x, 0, 13 * u, 8 * u, 5), emZ(z), -0.34); chapado(G.furo, pil(x + s * 0.8 * u, 0, 9 * u, 5 * u, 4), emZ(z + 0.04), -0.55); });   /* na foto o oblongo é um rebaixo cinza, não um furo preto */
-    return [noTeto(G), MAT_BOCAL];
-  }
-
-  /* ------------------------------------------------------------------ 5. CALHA DE TUBOS E LUMINÁRIA LINEAR
-   * P (m): { L, W, H, n (tubos), al 1 = com as aletas de arame } */
-  var MAT_CALHA = [["corpo", "corpo", "Corpo de chapa", "aço pintado branco"], ["ponta", "ponta", "Tampas das pontas", "aço pintado branco"], ["tubo", "tubo", "Tubos de LED", "difusor leitoso"], ["soquete", "soquete", "Soquetes", "Plástico branco"], ["metal", "metal", "Ponteiras dos tubos", "metal cromado"], ["aleta", "aleta", "Aletas", "aço galvanizado estampado"], ["escuro", "rasgo", "Rasgos das tampas", "borracha preta", "plana"]];
-  function calha(P, nv) {
-    var G = novas(MAT_CALHA), L = P.L * 1000, W = P.W * 1000, H = P.H * 1000, n = Math.round(P.n || 1), al = P.al === 1, i;
-    mede({ comprimento: [L, 200, 3200], largura: [W, 25, 500], altura: [H, 18, 200], tubos: [n, 1, 4] });
-    var B = DI().barra, t = 1.2, rt = 13, hc = Math.min(H * 0.55, H - 16), zt = Math.min(H - rt - 1, Math.max(rt + 5, H * 0.56)), V = F().chapa.virado, passo = n > 1 ? Math.min(W / n, 42) : 0, giro = function (z, y) { return [z, y]; };
-    /* perfil: fundo, abas inclinadas para fora e a dobra da borda */
-    var a = W / 2, c = W / 2 - Math.min(12, W * 0.14), pf = nv === 2 ? [[0, -c], [t + 0.5, -c], [hc, -a], [H * 0.62, -a], [H * 0.62, a], [hc, a], [t + 0.5, c], [0, c]] : [[0, -c], [2, -c - 0.6], [hc, -a], [hc + 1.4, -a], [hc + 1.4, -a + 4], [hc, -a + 4], [t + 2, -c + 2.4], [t + 2, c - 2.4], [hc, a - 4], [hc + 1.4, a - 4], [hc + 1.4, a], [hc, a], [2, c + 0.6], [0, c]];
-    B(G.corpo, V(pf), -L / 2 + 2, L / 2 - 2, 0, giro);
-    if (nv === 2) { [-1, 1].forEach(function (s) { caixinha(G.ponta, s * (L / 2 - 10), 0, 20, W, 0, H, 0, 0); }); caixinha(G.tubo, 0, 0, L - 60, n * 24, H * 0.6, H - 1, 0, 0); return [noTeto(G), MAT_CALHA]; }
-    var lp = al ? 50 : 24, ch = nv === 0 ? 1 : 0; [-1, 1].forEach(function (s) { var x0 = s > 0 ? L / 2 - lp : -L / 2, x1 = x0 + lp; B(G.ponta, V([[0, -a], [H - 3, -a], [H, -a + 3], [H, a - 3], [H - 3, a], [0, a]]), x0, x1, ch, giro); });
-    var seg = nv === 0 ? 16 : 8, X = L / 2 - lp;
-    for (i = 0; i < n; i++) { var y = (i - (n - 1) / 2) * passo; F().torno(G.tubo, [[-X + 10, rt], [X - 10, rt]], seg, { eixo: [1, 0, 0], c: [0, y, zt] }); [-1, 1].forEach(function (s) { F().torno(G.metal, [[s * (X - 10.2), rt + 0.05], [s * (X - 1), rt + 0.05]], seg, { eixo: [1, 0, 0], c: [0, y, zt] }); caixinha(G.soquete, s * (X - 2.5), y, 7, 2 * rt + 1, t, zt + rt * 0.75, 0, 0); }); }
-    if (nv === 0 && al) {   /* aletas de arame: um arco a cada 32 mm e a fita no meio */
-      var na = Math.floor((2 * X - 40) / 32), w2 = a - 7; for (i = 0; i <= na; i++) { var x = -na * 16 + i * 32; cano(G.aleta, [[x, -w2, hc + 1], [x, -w2 * 0.8, H - 7], [x, -w2 * 0.45, H - 1.6], [x, 0, H - 9], [x, w2 * 0.45, H - 1.6], [x, w2 * 0.8, H - 7], [x, w2, hc + 1]], 0.9, 3, [1, 0, 0]); } caixinha(G.aleta, 0, 0, 2 * X - 8, 5, H - 10.4, H - 9.6, 0, 0);
-    }
-    if (nv === 0 && al) [-1, 1].forEach(function (s) { for (i = -2; i <= 2; i++) chapado(G.escuro, pil(i * W * 0.15, H * 0.42, 2.6, H * 0.5, 2).map(function (q) { return s > 0 ? q : [-q[0], q[1]]; }), function (u, v) { return [s * (L / 2 + 0.05), u, v]; }); });
-    return [noTeto(G), MAT_CALHA];
-  }
-  /* linear de LED integrado: base de alumínio, difusor em meia cana e as duas tampas. P (m): { L, W, H, ip 1 = a vedada, com as presilhas } */
-  var MAT_LINEAR = [["corpo", "corpo", "Base de alumínio", "alumínio natural da peça"], ["difusor", "difusor", "Difusor", "difusor leitoso"], ["ponta", "ponta", "Tampas", "Plástico branco"]];
-  var MAT_VEDADA = [["corpo", "corpo", "Base", "Plástico branco"], MAT_LINEAR[1], ["ponta", "ponta", "Tampas e colares", "Plástico branco"]];   /* na foto da vedada não há metal à vista: base, colar e tampa são brancos */
-  function linear(P, nv) {
-    var ip = P.ip === 1, ML = ip ? MAT_VEDADA : MAT_LINEAR, G = novas(ML), L = P.L * 1000, W = P.W * 1000, H = P.H * 1000, V = F().chapa.virado, B = DI().barra, k = nv === 0 ? 14 : nv === 1 ? 7 : 3, i;
-    mede({ comprimento: [L, 150, 3200], largura: [W, 20, 300], altura: [H, 10, 200] });
-    function sec(d, z0) { var o = [[z0, W / 2 - d], [z0, -W / 2 + d]]; for (i = 0; i <= k; i++) { var a = -PI / 2 + PI * i / k; o.push([Math.max(z0 + 0.4, H * 0.3 + (H * 0.7 - d) * Math.cos(a)), (W / 2 - d) * Math.sin(a)]); } return V(o); }
-    var lp = Math.min(L * 0.06, ip ? 62 : 48), hb = H * (ip ? 0.28 : 0.14);   /* de baixo, na foto, o alumínio da base quase não aparece */
-    if (nv < 2) B(G.corpo, V([[0, -W / 2 + 2], [hb, -W / 2 + 1], [hb, W / 2 - 1], [0, W / 2 - 2]]), -L / 2 + 3, L / 2 - 3, 0);
-    B(G.difusor, sec(nv === 2 ? 0 : 0.8, nv === 2 ? 0 : hb), -L / 2 + lp - 2, L / 2 - lp + 2, 0);
-    [-1, 1].forEach(function (s) { B(G.ponta, sec(0, 0), s > 0 ? L / 2 - lp : -L / 2, s > 0 ? L / 2 : -L / 2 + lp, nv === 0 ? 0.8 : 0); });
-    if (ip && nv === 0) [-1, 1].forEach(function (s) { var x = s * (L / 2 - lp - 5); B(G.ponta, sec(0.35, 0.2), x - 5, x + 5, 0.4); [-1, 1].forEach(function (q) { caixinha(G.ponta, x, q * (W / 2 - 3), 9, 5, 0, H * 0.24, 1, 1); }); });
-    return [noTeto(G), ML];
-  }
-
-  /* ------------------------------------------------------------------ 6. EMERGÊNCIA
-   * bloco de LEDs: P (m): { W, H, D, tele 1 = o portátil TLE-06, com a marca }. O lado comprido manda (na horizontal, os comandos ficam embaixo) */
-  var MAT_EMERG = [["corpo", "corpo", "Corpo", "Plástico branco"], ["placa", "placa", "Refletor dos LEDs", "plástico branco azulado"], ["led", "led", "LEDs", "acrílico amarelo do led", "plana"], ["lente", "lente", "Lente", "lente cristal", "vidro"], ["costura", "grade", "Divisórias", "plástico branco azulado", "plana"], ["escuro", "gravacao", "Gravação e botão", "borracha preta", "plana"], ["verm", "carga", "Luz de carga", "manípulo vermelho", "plana"]];
-  function emergencia(P, nv) {
-    var G = novas(MAT_EMERG), dei = P.W > P.H, W = Math.min(P.W, P.H) * 1000, H = Math.max(P.W, P.H) * 1000, D = P.D * 1000, k = nv === 0 ? 3 : nv === 1 ? 1 : 0, r = Math.min(5, W * 0.12), f = fRet(W, H, r, k), i, j;
-    mede({ largura: [W, 20, 300], altura: [H, 60, 900], profundidade: [D, 10, 200] });
-    var b = W * 0.1, zl = D * 0.55, fi = fRet(W - 2 * b, H - 2 * b, r * 0.7, k), nl = 10, nc = 3, pw = (W - 2 * b - 1) / nc, ph = (H - 2 * b - 1) / nl, zp = D * 0.72;
-    if (nv === 2) { pele(G.corpo, [[f, 0, 0], [f, 0, D * 0.9]]); pele(G.placa, [[f, b, D * 0.9 - 0.5], [f, b, D]]); if (dei) cada(G, function (p) { return [-p[1], p[0], p[2]]; }); return [G, MAT_EMERG]; }
-    pele(G.corpo, [[f, 0.8, 0], [f, 0, 0.8], [f, 0, zl], [f, 1, zl + 0.2, -0.2], [f, 1.1, zl - 1]]);
-    pele(G.placa, [[fi, 0, zl - 1], [fi, 0, zp - 1.2], [fi, 0.6, zp]]);
-    /* a lente: cuba transparente que cobre a frente e desce pelos lados */
-    pele(G.lente, [[f, 0.6, zl + 0.3], [f, 0.5, D - 2.4], [f, 1.2, D - 0.7, 0.2], [f, 3, D], [f, b * 0.8, D], [f, b * 0.9, D - 0.8, -0.1]]);
-    if (nv === 0) for (i = 0; i <= nl; i++) { var yg = -nl / 2 * ph + i * ph; chapado(G.costura, [[-pw * nc / 2, yg - 0.5], [pw * nc / 2, yg - 0.5], [pw * nc / 2, yg + 0.5], [-pw * nc / 2, yg + 0.5]], emZ(zp + 0.06), -0.18); }
-    if (nv === 0) for (j = 0; j <= nc; j++) { var xg = -nc / 2 * pw + j * pw; chapado(G.costura, [[xg - 0.4, -ph * nl / 2], [xg + 0.4, -ph * nl / 2], [xg + 0.4, ph * nl / 2], [xg - 0.4, ph * nl / 2]], emZ(zp + 0.06), -0.16); }
-    var q = Math.min(pw, ph) * 0.17; for (i = 0; i < nl; i++) for (j = 0; j < nc; j++) { var x = (j - (nc - 1) / 2) * pw, y = (i - (nl - 1) / 2) * ph; chapado(G.led, [[x - q, y - q], [x + q, y - q], [x + q, y + q], [x - q, y + q]], emZ(zp + 0.12)); }
-    if (nv === 0) {   /* o lado dos comandos (à esquerda; com a peça deitada fica embaixo): luz de carga, chave e botão de teste */
-      var lado = function (u, v) { return [-W / 2 - 0.05, v, u]; }, zc = Math.min(zl - 4, D * 0.3), T = DI(); chapado(G.verm, pil(zc, -H * 0.06, 2.6, 2.6, 4), lado); chapado(G.escuro, pil(zc, -H * 0.38, 3, 3, 4), lado);
-      chapado(G.costura, pil(zc, -H * 0.22, 5.4, H * 0.17, 4), lado, -0.14); for (i = 0; i < 6; i++) chapado(G.costura, pil(zc, -H * 0.255 + i * 2.6, 4, 0.7, 1), function (u, v) { return [-W / 2 - 0.09, v, u]; }, -0.32);
-      if (P.tele === 1) marca(G.escuro, 0, 0, 5, function (u, v) { return [-W / 2 - 0.06, H * 0.3 - u, zc + v]; });
-      [["CARGA", -0.06], ["MIN", -0.13], ["DESL", -0.21], ["MAX", -0.29], ["TESTE", -0.38]].forEach(function (t) { T.texto(G.escuro, t[0], 0, 0, 1.7, function (u, v) { return [-W / 2 - 0.06, H * t[1] - u, zc + 4.6 + v]; }, { alinha: "centro" }); });
-    }
-    if (dei) cada(G, function (p) { return [-p[1], p[0], p[2]]; });
-    return [G, MAT_EMERG];
-  }
-  /* o cromado da foto reflete três faixas escuras do estúdio (à esquerda, embaixo e em cima à direita); no 3D de fundo claro ele sairia branco liso. É tom, por ângulo */
-  function reflexo(m, i0, c) { m.luz = true; for (var i = i0; i < m.v.length; i++) { var p = m.v[i], a = Math.atan2(p[1] - c[1], p[0] - c[0]) / RAD, l = 0; [[180, 15, 0.6], [-88, 16, 0.62], [100, 14, 0.3], [20, 34, 0.26]].forEach(function (q) { var d = Math.abs(((a - q[0] + 540) % 360) - 180); l -= q[2] * Math.exp(-d * d / (2 * q[1] * q[1])); }); p[3] = Math.max(-0.7, l); } }
-  /* bloco autônomo de dois faróis: P (m): { W, H (total, com os faróis), D } */
-  var MAT_BLOCO = [["corpo", "corpo", "Corpo", "Plástico branco"], ["cromo", "refletor", "Refletores", "plástico metalizado do farol"], ["lente", "lente", "Lentes", "lente cristal", "vidro"], ["placa", "placa", "Placas de LED", "plástico branco azulado"], ["led", "led", "LEDs", "acrílico amarelo vivo do led", "plana"], ["costura", "relevo", "Relevos", "Plástico branco", "plana"], ["escuro", "gravacao", "Gravação e furos", "borracha preta", "plana"]];
-  function blocoEmerg(P, nv) {
-    var G = novas(MAT_BLOCO), W = P.W * 1000, H = P.H * 1000, D = P.D * 1000, k = nv === 0 ? 6 : nv === 1 ? 2 : 0, i, n = nv === 0 ? 32 : nv === 1 ? 14 : 8;
-    mede({ largura: [W, 120, 600], altura: [H, 120, 600], profundidade: [D, 25, 250] });
-    var hc = H * 0.545, yc = -H / 2 + hc / 2, f = fRet(W, hc, hc * 0.19, k), R = W * 0.19, yf = H / 2 - R, zf = D * 0.5;
-    pele(G.corpo, nv === 2 ? [[f, 0, 0], [f, 0, D]] : [[f, 1.5, 0], [f, 0, 2], [f, 0, D * 0.34], [f, 0.9, D * 0.36, -0.25], [f, 0, D * 0.38], [f, 0, D - 10], [f, 3, D - 3, 0.05], [f, 9, D]], { y: yc });
-    [-1, 1].forEach(function (s) {
-      var x = s * W * 0.245, c = [x, yf, 0], e = { eixo: [0, 0, 1], c: c };
-      F().torno(G.corpo, [[zf - 16, R * 0.45], [zf - 9, R * 0.85], [zf + 4, R], [zf + 6, R], [zf + 6, R * 0.94], [zf + 3, R * 0.94]], n, e);
-      var i0 = G.cromo.v.length; F().torno(G.cromo, nv === 2 ? [[zf + 3, R * 0.93], [zf + 5.8, R * 0.93]] : [[zf + 2, R * 0.93], [zf + 5.8, R * 0.93], [zf + 5, R * 0.86], [zf + 3.4, R * 0.62], [zf + 3, R * 0.5]], n, e); if (nv === 0) reflexo(G.cromo, i0, c);
-      disco(G.placa, x, yf, R * 0.47, zf + 2.6, zf + 5.2, n);
-      if (nv < 2) { F().torno(G.lente, [[zf + 6, R * 0.95], [zf + 12, R * 0.93], [zf + 14, R * 0.86], [zf + 14, R * 0.8], [zf + 12.6, R * 0.8], [zf + 6.4, R * 0.88]], n, { volta: true, eixo: [0, 0, 1], c: c });
-        [[16, 0.31], [8, 0.155]].forEach(function (a) { for (i = 0; i < a[0]; i++) { var g = TAU * i / a[0], u = x + R * a[1] * Math.cos(g), v = yf + R * a[1] * Math.sin(g), q = R * 0.034; chapado(G.led, [[u - q, v - q], [u + q, v - q], [u + q, v + q], [u - q, v + q]], emZ(zf + 5.3)); } }); }
-      caixinha(G.corpo, x, (yc + hc / 2 + yf - R * 0.94) / 2, 12, Math.max(4, yf - R * 0.94 - yc - hc / 2 + 6), zf - 9, zf + 3, 1, nv === 0 ? 2 : 0);
-      if (nv === 0) F().torno(G.cromo, [[6, 2.2], [8.4, 2.2], [9, 1.4]], 10, { eixo: [1, 0, 0], c: [x, (yc + hc / 2 + yf - R * 0.94) / 2, zf - 3] });   /* o parafuso que trava o farol */
-    });
-    if (nv < 2) caixinha(G.corpo, W * 0.355, yc + hc / 2 + 5, 4, 13, D * 0.45, D * 0.45 + 4, 1, 1);   /* a chavinha de cima */
-    if (nv === 0) {
-      var z = D + 0.05, y = yc + hc * 0.36, x0 = W * 0.13, T = DI(); marca(G.escuro, -W * 0.26, yc + hc * 0.32, 8.5, emZ(z));
-      /* o relevo da frente: um trapézio de cantos redondos com a boca para cima */
-      var tr = [[-0.275, 0.07], [-0.222, -0.31], [-0.2, -0.365], [-0.16, -0.385], [0.16, -0.385], [0.2, -0.365], [0.222, -0.31], [0.275, 0.07]].map(function (q) { return [q[0] * W, yc + q[1] * hc]; });
-      for (i = 1; i < tr.length; i++) { var A = tr[i - 1], B = tr[i], dx = B[0] - A[0], dy = B[1] - A[1], l = Math.sqrt(dx * dx + dy * dy), nx = dy / l * 0.8, ny = -dx / l * 0.8; chapado(G.costura, [[A[0] - nx, A[1] - ny], [A[0] + nx, A[1] + ny], [B[0] + nx, B[1] + ny], [B[0] - nx, B[1] - ny]], emZ(D + 0.03), -0.15); }
-      chapado(G.costura, pil(x0 + 23, y, 62, 13, 5), emZ(z), -0.09); [x0, x0 + 11].forEach(function (x) { chapado(G.escuro, pil(x, y, 5.4, 5.4, 5), emZ(z + 0.06)); }); chapado(G.costura, pil(x0 + 21, y, 6, 6, 5), emZ(z + 0.06), -0.22); chapado(G.costura, pil(x0 + 39, y, 21, 7, 4), emZ(z + 0.06), -0.2); for (i = 0; i < 6; i++) chapado(G.costura, pil(x0 + 36 + i * 1.6, y, 0.7, 5, 1), emZ(z + 0.1), -0.42);
-      [["CARREGANDO", -1], ["LIGADO", 11], ["TESTE", 21.5], ["DESLIGAR", 39]].forEach(function (t) { T.texto(G.escuro, t[0], x0 + t[1], y - 10.5, 1.8, emZ(z), { alinha: "centro", lx: 0.8 }); });
-    }
-    return [G, MAT_BLOCO];
-  }
-
-  /* ------------------------------------------------------------------ 7. REFLETOR
-   * P (m): { W, H, D (espessura do corpo), g (inclinação para baixo, graus), mod } — mod 0: corpo preto, janela alta; mod 1: corpo branco com a marca.
-   * Origem no apoio da parede, na altura do pivô */
-  function matsRef(mod) { var c = mod === 1 ? "aço pintado branco" : "alumínio pintado preto"; return [["corpo", "corpo", "Carcaça", c], ["vidro", "face", "Vidro frontal pintado", mod === 1 ? "aço pintado branco" : "alumínio pintado preto"], ["funil", "refletor", "Refletor", "plástico branco azulado"], ["placa", "placa", "Placa de LED", "plástico branco azulado"], ["base", "base", "Base dos LEDs", "alumínio facetado do refletor", "plana"], ["led", "led", "LEDs", "acrílico amarelo do led", "plana"], ["suporte", "suporte", "Suporte em U", mod === 1 ? c : "metal preto"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "marca", "Marca e rasgos", mod === 1 ? "plástico cinza da marca" : "borracha preta", "plana"]]; }
-  function refletor(P, nv) {
-    var mod = P.mod === 1 ? 1 : 0, M = matsRef(mod), G = novas(M), S = novas(M), W = P.W * 1000, H = P.H * 1000, D = P.D * 1000, g = (P.g || 0) * RAD, k = nv === 0 ? 3 : nv === 1 ? 1 : 0, f = fRet(W, H, 3, k), i, j, u = W / 200;
-    mede({ largura: [W, 60, 700], altura: [H, 50, 700], profundidade: [D, 12, 200], "inclinação": [P.g || 0, 0, 80] });
-    var J = mod ? { x: 0, y: 0, w: 0.78, h: 0.745 } : { x: 0, y: 0.105, w: 0.81, h: 0.585 }, Q = mod ? { w: 0.55, h: 0.42, nx: 8, ny: 6 } : { w: 0.7, h: 0.47, nx: 11, ny: 8 }, jx = J.x * W, jy = J.y * H, jw = J.w * W, jh = J.h * H, fj = fRet(jw, jh, 2, k), cv = function (d, rm) { return fj(d, rm).map(function (p) { return [p[0] + jx, p[1] + jy]; }); }, qw = Q.w * W, qh = Q.h * H, zq = -D * 0.42, i0;
-    if (nv === 2) { pele(G.corpo, [[f, 0, -D], [f, 0, -0.4]]); caixinha(G.funil, jx, jy, jw, jh, -1, 0, 0, 0); }
-    else {
-      pele(G.corpo, [[f, 7 * u, -D], [f, 1.5, -D * 0.6], [f, 0, -D * 0.5], [f, 0, -0.8], [f, 0.8, 0, 0.12], [f, 2.2, 0], [f, 2.5, -0.9, -0.2], [cv, -0.8, -0.95], [cv, -0.8, zq - 1.2]]);   /* ⚠ a carcaça é uma cuba aberta na janela: fechada na frente, ela tapava o funil e os LEDs */
-      /* o vidro cobre a frente toda; pintado por trás menos na janela, por onde se vê o funil e a placa */
-      F().abrir(G.vidro); (function () { var m = G.vidro, H0 = F(), A = f(2.5), Bj = fj(0).map(function (p) { return [p[0] + jx, p[1] + jy]; }), a = H0.anel(m, A.map(function (p) { return [p[0], p[1], -0.85, 0]; })), b = H0.anel(m, Bj.map(function (p) { return [p[0], p[1], -0.85, 0]; })), na = A.length; H0.chapa.triangular(A.concat(Bj), A.map(function (p, q) { return q; }), [Bj.map(function (p, q) { return na + q; })]).forEach(function (t) { var v = t.map(function (x) { return x < na ? a.i + x : b.i + x - na; }); H0.tri(m, v[0], v[1], v[2]); }); m.cascas = m.cascas || []; m.cascas.push([m.ini, m.f.length]); })();
-      i0 = fRet(qw, qh, 4.6, k);   /* o canto precisa passar do maior recuo da placa (3,6): canto que fecha em zero deixa risco na folha de detalhes */
-      (function () { var m = G.funil, H0 = F(); H0.abrir(m); var a = H0.anel(m, fj(-0.4).map(function (p) { return [p[0] + jx, p[1] + jy, -0.95, 0]; })), b = H0.anel(m, i0(0).map(function (p) { return [p[0] + jx, p[1] + jy, zq, -0.05]; })); H0.liga(m, a, b); m.cascas = m.cascas || []; m.cascas.push([m.ini, m.f.length]); })();
-      pele(G.placa, [[i0, -0.3, zq - 1], [i0, -0.3, zq], [i0, 1.4, zq + 0.9, 0.05], [i0, 3, zq + 0.9], [i0, 3.6, zq + 0.3, -0.08]], { x: jx, y: jy });
-      var px = (qw - 10) / Q.nx, py = (qh - 10) / Q.ny, lw = Math.min(px * 0.26, 2.6), lh = lw * 0.78, zl = zq + 0.6;
-      for (i = 0; i < Q.nx; i++) for (j = 0; j < Q.ny; j++) { var x = jx + (i - (Q.nx - 1) / 2) * px, y = jy + (j - (Q.ny - 1) / 2) * py; if (nv === 0) chapado(G.base, [[x - lw * 1.25, y - lh], [x + lw * 1.25, y - lh], [x + lw * 1.25, y + lh], [x - lw * 1.25, y + lh]], emZ(zl), -0.12); chapado(G.led, [[x - lw * 0.9, y - lh * 0.8], [x + lw * 0.9, y - lh * 0.8], [x + lw * 0.9, y + lh * 0.8], [x - lw * 0.9, y + lh * 0.8]], emZ(zl + 0.06)); }
-      if (nv === 0) for (i = 0; i < 9; i++) caixinha(G.corpo, (i - 4) * (W - 44 * u) / 8, 0, 2.6, H - 40 * u, -D - 4 * u, -D + 0.6, 0, 0);   /* as nervuras baixas do dissipador */
-      if (nv === 0 && mod) { marca(G.escuro, 0, -H * 0.445, H * 0.055, emZ(-0.78)); }
-    }
-    /* o corpo gira no pivô: 0,63 da altura a partir de cima e meia espessura atrás da frente (foto) */
-    var yp = -H * 0.13, zp = -D * 0.5, Z = H * 0.63 + 14, c = Math.cos(g), s = Math.sin(g), aw = W / 2 + 2.6, bw = 24 * Math.max(0.8, Math.min(1.5, u));
-    cada(G, function (p) { var y = p[1] - yp, z = p[2] - zp; return [p[0], c * y - s * z, Z + s * y + c * z]; });
-    /* suporte em U: a chapa na parede e os dois braços até o pivô */
-    [-1, 1].forEach(function (q) { DI().barra(S.suporte, F().chapa.virado([[2.4, -bw / 2], [Z, -bw / 2], [Z + bw * 0.35, -bw * 0.35], [Z + bw / 2, 0], [Z + bw * 0.35, bw * 0.35], [Z, bw / 2], [2.4, bw / 2]]), q > 0 ? aw : -aw - 2.4, q > 0 ? aw + 2.4 : -aw, 0); if (nv < 2) { F().torno(S.metal, [[q * (aw - 3), 3], [q * (aw + 3.4), 3], [q * (aw + 3.4), 8.4], [q * (aw + 4.8), 8.4], [q * (aw + 4.8), 5.6], [q * (aw + 9), 5.6]], nv === 0 ? 12 : 6, { eixo: [1, 0, 0], c: [0, 0, Z] }); } });
-    caixinha(S.suporte, 0, 0, 2 * aw + 4.8, bw, 0, 2.4, 0, 0); if (nv === 0) [-1, 0, 1].forEach(function (q) { chapado(S.escuro, pil(q * aw * 0.62, 0, q ? 16 * u : 9 * u, 6.5 * u, 4), emZ(2.46)); });
-    Object.keys(G).forEach(function (a) { var m = G[a], b = S[a], n = m.v.length, nf = m.f.length; b.v.forEach(function (p) { m.v.push([p[0], p[1], p[2], p[3] || 0]); }); b.f.forEach(function (t) { m.f.push([t[0] + n, t[1] + n, t[2] + n]); }); if (b.cascas) m.cascas = (m.cascas || []).concat(b.cascas.map(function (z) { return [z[0] + nf, z[1] + nf]; })); });
-    return [G, M];
-  }
-
-  /* ------------------------------------------------------------------ 8. BALIZADOR
-   * P (m): { W, H, D, mod } — mod 0: moldura preta com a grade de aletas (a caixa atrás tem D); mod 1: placa 4 × 2 com a janela de aletas; mod 2: a mesma placa com o difusor liso;
-   * mod 3: o de solo, corpo preto redondo com o anel de luz. No piso (o mod 3 e o mod 0 com piso = 1) a frente vira para cima */
-  function matsBal(mod) { var c = mod === 0 || mod === 3 ? "alumínio pintado preto" : "Plástico branco"; return [["corpo", "corpo", "Moldura e corpo", c], ["aleta", "aleta", "Aletas", c], ["difusor", "difusor", "Difusor", mod === 0 || mod === 2 ? "acrílico leitoso cinza" : "difusor leitoso"], ["friso", "friso", "Sombra dos degraus", c, "plana"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "fenda", "Fendas", "borracha preta", "plana"]]; }
-  function balizador(P, nv) {
-    var mod = Math.round(P.mod || 0), M = matsBal(mod), G = novas(M), W = P.W * 1000, H = P.H * 1000, D = P.D * 1000, k = nv === 0 ? 3 : nv === 1 ? 1 : 0, i, piso = P.piso === 1 || mod === 3;
-    mede({ largura: [W, 25, 600], altura: [H, 25, 600], profundidade: [D, 15, 400] });
-    if (mod === 3) {
-      var n = nv === 0 ? 40 : nv === 1 ? 18 : 10, R = W / 2, ha = Math.min(8, D * 0.09), ht = 2, rn = P.nicho > 0 ? P.nicho * 500 : R * 0.86, T = F().torno, z = { eixo: [0, 0, 1] };
-      T(G.corpo, nv === 2 ? [[ha, R], [ha + ht, R]] : [[ha, R - 0.5], [ha + 0.4, R], [ha + ht - 0.7, R], [ha + ht, R - 0.8]], n, z); T(G.difusor, [[0, R - 1.2], [ha, R - 1.2]], n, z);
-      var hb = D - ha - ht, hr = nv === 0 ? hb * 0.15 : 0; T(G.corpo, [[-hb + hr, rn], [0.2, rn]], n, z);
-      if (hr) {   /* o pé tem o rasgo por onde o cabo sai: um anel aberto de 46 graus */
-        var an = [], q0 = 205 * RAD + 23 * RAD, dq = TAU - 46 * RAD, ns = 34, Cb = F().Bruta(); for (i = 0; i <= ns; i++) an.push([rn * Math.cos(q0 + dq * i / ns), rn * Math.sin(q0 + dq * i / ns)]); for (i = ns; i >= 0; i--) an.push([(rn - 2.2) * Math.cos(q0 + dq * i / ns), (rn - 2.2) * Math.sin(q0 + dq * i / ns)]);
-        DI().barra(Cb, F().chapa.virado(an), -hb, -hb + hr + 0.1, 0); var n0 = G.corpo.v.length, nf = G.corpo.f.length; Cb.v.forEach(function (p) { G.corpo.v.push([p[1], p[2], p[0], 0]); }); Cb.f.forEach(function (t) { G.corpo.f.push([t[0] + n0, t[1] + n0, t[2] + n0]); }); if (Cb.cascas) G.corpo.cascas = (G.corpo.cascas || []).concat(Cb.cascas.map(function (c) { return [c[0] + nf, c[1] + nf]; }));
-      }
-    } else if (mod === 0) {
-      var e = Math.min(9, D * 0.14), b = Math.min(H * 0.15, 16), lx = W * 0.09, f = fRet(W, H, 2, k), jw = W - 2 * lx, jh = H - 2 * b, fj = fRet(jw, jh, 1.2, k), na = 5, pa = jh / (na + 1);
-      if (nv === 2) { pele(G.corpo, [[f, 1, 0], [f, 0, D - 1]]); caixinha(G.difusor, 0, 0, jw, jh, D - 2, D - 0.4, 0, 0); for (i = 1; i <= na; i += 2) caixinha(G.aleta, 0, -jh / 2 + i * pa, jw, pa * 0.5, D - 1, D, 0, 0); }
-      else {
-        pele(G.corpo, [[f, 4, 0], [f, 4, D - e], [f, 0, D - e], [f, 0, D - e + 1.6], [f, Math.min(b, lx) * 0.55, D - 0.8, 0.05], [f, Math.min(b, lx) * 0.62, D], [fj, 0, D], [fj, 0, D - e * 0.9, -0.25]], { tri: 6 }); pele(G.difusor, [[fj, 0.2, D - e - 1], [fj, 0.2, D - e * 0.85]]);
-        for (i = 1; i <= na; i++) DI().barra(G.aleta, F().chapa.virado([[D - e * 0.8, -jh / 2 + i * pa - pa * 0.05], [D - 1.2, -jh / 2 + i * pa - pa * 0.3], [D - 0.2, -jh / 2 + i * pa - pa * 0.24], [D - 0.2, -jh / 2 + i * pa + pa * 0.12], [D - e * 0.8, -jh / 2 + i * pa + pa * 0.2]]), -jw / 2 - 0.4, jw / 2 + 0.4, 0);
-        if (nv === 0) [-1, 1].forEach(function (s) { var x = s * (W / 2 - lx * 0.52), z = D - 1; F().torno(G.metal, [[z - 1, 2.8], [z + 0.6, 2.8], [z + 1, 1.8]], 12, { eixo: [0, 0, 1], c: [x, 0, 0] }); cruz(G.escuro, x, 0, 1.6, z + 1.05); });
-      }
-    } else {
-      /* a placa da foto: lados em arco (a barriga é 1,02 da largura das pontas) e a frente abaulada */
-      var kk = nv === 0 ? 10 : nv === 1 ? 4 : 1, zf = 9.5, fp = function (d) { var o = [], a = W / 2 - d, y = H / 2 - d, q; for (q = 0; q <= kk; q++) { var v = -1 + 2 * q / kk; o.push([a * (1 - 0.055 * v * v), y * v]); } for (q = 0; q <= kk; q++) { var w = 1 - 2 * q / kk; o.push([-a * (1 - 0.055 * w * w), y * w]); } return o; }, jx = W * (mod === 1 ? 0.49 : 0.4), jy = H * (mod === 1 ? 0.36 : 0.465), yj = mod === 1 ? -H * 0.085 : 0, fw = fRet(jx, jy, 1.8, nv === 2 ? 0 : k);
-      if (nv === 2) { pele(G.corpo, [[fp, 0, 0], [fp, 0, 3], [fp, 4, zf]]); caixinha(G.difusor, 0, yj, jx, jy, zf - 1, zf + 0.2, 0, 0); }
-      else {
-        pele(G.corpo, [[fp, 0.6, 0], [fp, 0, 0.8], [fp, 0.2, 3.2], [fp, 2.6, 6.2, 0.04], [fp, 8, 8.2], [fp, 15, zf], [function () { return fw(0).map(function (q) { return [q[0], q[1] + yj]; }); }, 0, zf], [function () { return fw(mod === 1 ? 0.3 : 1.6).map(function (q) { return [q[0], q[1] + yj]; }); }, 0, mod === 1 ? zf - 7 : zf - 2.6, -0.12]], { tri: 6 });
-        if (mod === 2) pele(G.difusor, [[fw, 1.4, zf - 2.7], [fw, 1.4, zf - 2.2]], { y: yj });
-        else {   /* a rampa de degraus: embaixo quase na face, em cima no fundo da janela. Uma peça só; a sombra de cada degrau é tom (com sulco de verdade a linha sumia e voltava conforme a distância) */
-          var nb = nv === 0 ? 14 : 5, pb = jy / nb, Pr = [[zf - 7.2, yj - jy / 2 + 0.2]];
-          for (i = 0; i < nb; i++) { var y0 = yj - jy / 2 + i * pb, zt = zf - 6.6 + 5.8 * (1 - (i + 0.5) / nb); Pr.push([zt, y0 + (i ? 0 : 0.2)], [zt - 0.1, y0 + pb - 0.02]);
-            if (nv === 0) (function (a, b, z) { chapado(G.friso, [[-jx / 2 + 0.4, a], [jx / 2 - 0.4, a], [jx / 2 - 0.4, b], [-jx / 2 + 0.4, b]], emZ(z + 0.03), -0.13); })(y0 + pb * 0.68, y0 + pb - 0.05, zt); }
-          Pr.push([zf - 7.2, yj + jy / 2 - 0.2]); DI().barra(G.aleta, F().chapa.virado(Pr), -jx / 2 + 0.35, jx / 2 - 0.35, 0);
-        }
-        caixinha(G.corpo, 0, 0, Math.min(W * 0.72, 52), H * 0.62, -(D - zf), 0.4, 2, nv === 0 ? 2 : 0);
-      }
-    }
-    if (piso) cada(G, function (p) { return [p[0], p[2] - (mod === 0 ? D - 3 : 0), -p[1]]; });   /* a frente olha para cima; o da grade fica rente ao piso (3 mm) */
-    return [G, M];
-  }
-
-  /* ------------------------------------------------------------------ 9. TRILHO E SPOT
-   * trilho: P (m): { L }. Perfil de 30 × 25 mm com as duas canaletas dos condutores; tampa numa ponta, alimentação na outra (x negativo) */
-  var MAT_TRILHO = [["corpo", "corpo", "Trilho", "aço pintado branco"], ["ponta", "ponta", "Tampas e alimentação", "Plástico branco"], ["metal", "metal", "Condutores", "cobre"], ["escuro", "vao", "Vão do trilho", "borracha preta", "plana"]];
-  function trilho(P, nv) {
-    var G = novas(MAT_TRILHO), L = P.L * 1000, B = DI().barra, V = F().chapa.virado; mede({ comprimento: [L, 150, 6000] });
-    if (nv === 2) caixinha(G.corpo, 0, 0, L, 30, 0, 25, 0, 0);
-    else { B(G.corpo, V([[0, -15], [25, -15], [25, -6.5], [21.5, -6.5], [21.5, -11], [4, -11], [4, 11], [21.5, 11], [21.5, 6.5], [25, 6.5], [25, 15], [0, 15]]), -L / 2 + 0.6, L / 2 - 0.6, 0); [-1, 1].forEach(function (s) { caixinha(G.metal, 0, s * 9.9, L - 8, 1.6, 11, 13, 0, 0); }); chapado(G.escuro, [[-L / 2 + 1, -10.8], [L / 2 - 1, -10.8], [L / 2 - 1, 10.8], [-L / 2 + 1, 10.8]], emZ(4.08)); }
-    caixinha(G.ponta, L / 2 - 3, 0, 6, 32, 0, 26, nv === 0 ? 1 : 0, nv === 0 ? 2 : 0); caixinha(G.ponta, -L / 2 + 31, 0, 62, 32, 0, 26, nv === 0 ? 1 : 0, nv === 0 ? 2 : 0);
-    return [noTeto(G), MAT_TRILHO];
-  }
-  /* spot de trilho: P (m): { D (diâmetro), L (comprimento do corpo), g (inclinação a partir da vertical), a (giro em planta), zt (onde o adaptador encosta: a boca do trilho, ou 0 na laje), leve (1 = vários spots no mesmo trilho: menos facetas em cada um), lat (1 = o do kit, preso pela lateral) }.
-     O corpo é o cilindro de fundo redondo da foto; o adaptador (43 × 43 × 30 no corpo de Ø 59), a gola e o braço de Ø 20 foram medidos nas fotos de trás e de lado e crescem com o diâmetro */
-  function pivo(D, noTrilho) { return D / 0.059 * (noTrilho ? 0.045 : 0.065); }   /* de onde o adaptador encosta até o ponto em que o corpo gira (m) */
-  var MAT_CABECA = [["corpo", "corpo", "Corpo e braço", "Plástico branco"], ["adaptador", "adaptador", "Adaptador", "Plástico branco"], ["lente", "lente", "Lente e refletor", "alumínio facetado do refletor"], ["led", "led", "LED", "acrílico creme do led"]];
-  function cabeca(P, nv) {
-    var G = novas(MAT_CABECA), R = P.D * 500, L = P.L * 1000, z0 = (P.zt || 0) * 1000, g = (P.g || 0) * RAD, az = (P.a || 0) * RAD, leve = P.leve > 0, n = nv === 0 ? (leve ? 20 : 36) : nv === 1 ? 16 : 8, u = R / 29.5, i, H = F();
-    mede({ "diâmetro": [R, 8, 200], comprimento: [L, 20, 700], "inclinação": [P.g || 0, 0, 90] });
-    var S = [], q = nv === 0 ? (leve ? 5 : 7) : nv === 1 ? 3 : 2, rf = Math.min(R, L * 0.5); for (i = 0; i <= q; i++) { var a = PI / 2 * i / q; S.push([rf * (1 - Math.cos(a)) * 0.9, R * Math.sin(a)]); }
-    S = S.concat(nv === 2 ? [[L, R]] : [[L - 0.8, R], [L, R - 0.8], [L, R * 0.86], [L - 0.7, R * 0.84], [L - 6 * u, R * 0.82]]);
-    H.torno(G.corpo, S, n, { eixo: [0, 0, 1] }); lente(G, R * 0.82, nv === 2 ? L + 0.3 : L - 5 * u, nv, 0, 0, leve ? 24 : 64);
-    /* o adaptador encosta no teto ou entra no trilho; o corpo inclina em volta do ponto de trás (o facho sai do pivô) e gira em planta */
-    var lat = P.lat === 1, ha = lat ? 33 * u : z0 > 0 ? 20 * u : 30 * u, za = z0 + ha, py = z0 + 1000 * pivo(P.D, z0 > 0), cg = Math.cos(g), sg = Math.sin(g), ca = Math.cos(az), sa = Math.sin(az), y0 = 0, w0 = 0;
-    if (lat) { y0 = R; w0 = -L * 0.3; py = za + 8 * u; }   /* o do kit prende pela lateral, a 0,3 do comprimento a partir do fundo */
-    var rot = function (p) { var a = p[1] + y0, b = p[2] + w0, y = a * cg + b * sg, z = -a * sg + b * cg; if (lat) { y = -a * cg + b * sg; z = a * sg + b * cg; } return [p[0] * ca + y * sa, -p[0] * sa + y * ca, z + py]; };
-    ["corpo", "lente", "led"].forEach(function (k) { G[k].v = G[k].v.map(function (p) { var q = rot(lat ? [-p[0], p[1], p[2]] : p); return [q[0], q[1], q[2], p[3] || 0]; }); });
-    var wa = (lat ? 33 : 43) * u, d0 = z0 > 0 ? z0 - 0.2 : 0; caixinha(G.adaptador, 0, 0, wa, wa, d0, za, nv === 0 ? 3 : 0, nv === 0 ? 2 : 0);
-    var ng = nv === 0 ? (leve ? 12 : 24) : 8; if (lat) disco(G.adaptador, 0, 0, 7 * u, za - 0.3, py + 1.2 * u, ng);
-    else { var hg = (z0 > 0 ? 4 : 6) * u; H.torno(G.adaptador, nv === 2 ? [[za - 0.3, 10 * u], [py, 9 * u]] : [[za - 0.3, 16.5 * u], [za + hg * 0.45, 16 * u], [za + hg, 13.5 * u], [za + hg, 10.4 * u], [py - 2 * u, 9.6 * u], [py + 3 * u, 7.6 * u], [py + 5.5 * u, 3.6 * u]], ng, { eixo: [0, 0, 1] }); }
-    return [noTeto(G), MAT_CABECA];
-  }
-
-  /* ------------------------------------------------------------------ a peça é branca e fica acesa: na foto a sombra de contato quase não aparece (0,35 dela); nas pretas ela não muda nada */
-  function claro() { return 0.35; }
-  var GERADORES = { ele_plafon: plafon, ele_spot: spot, ele_tartaruga: tartaruga, ele_bocal: bocal, ele_calha: calha, ele_linear: linear, ele_emergencia: emergencia, ele_bloco_emerg: blocoEmerg, ele_refletor: refletor, ele_balizador: balizador, ele_trilho: trilho, ele_spot_trilho: cabeca };
-  var EleFotoLum = {
-    VERSAO: 1, GERADORES: GERADORES, MOLDURA: MOLDURA, TOM_A_PARTE: true, pivoSpot: pivo,
-    ORCAMENTO: { ele_plafon: 2200, ele_spot: 3600, ele_tartaruga: 5200, ele_bocal: 3600, ele_calha: 5200, ele_linear: 900, ele_emergencia: 3400, ele_bloco_emerg: 4600, ele_refletor: 3000, ele_balizador: 2600, ele_trilho: 700, ele_spot_trilho: 3200 },
-    SOMBRA: { ele_plafon: claro, ele_spot: function (P) { return P.rec === 1 ? 0.22 : 0.4; }, ele_bocal: claro, ele_linear: claro, ele_calha: function () { return 0.5; }, ele_emergencia: claro, ele_bloco_emerg: function () { return 0.7; }, ele_trilho: function () { return 0.5; }, ele_spot_trilho: function () { return 0.5; }, ele_refletor: function () { return 0.14; }, ele_tartaruga: function (P) { return P.mod === 1 ? 0.75 : 0.35; }, ele_balizador: function (P) { return P.mod === 0 ? 0.6 : 0.4; } }
-  };
-  /* hid:geometria-fim */
-  if (typeof module !== "undefined" && module.exports) module.exports = EleFotoLum;
-  global.EleFotoLum = EleFotoLum;
+/*RA:14e595db6e2125fb403cc43a3bc02556:0f7dc9d50844f16bb1b7f64a75af7e01*/
+(function (a) {
+"use strict";
+var b = Math.PI, c = b * 2, d = b / 180;
+function e(fa, ga) { if (a[fa]) return a[fa]; if (typeof require === "function") { try { return require(ga); } catch (ha) { return null; } } return null; }
+function f() { return e("HidPecaFoto", "./hidpecafoto.js"); }
+function g() { return e("EleFotoDin", "./elefotodin.js"); }
+function h(fa, ga, ha, ia) {
+return function (ja, ka) {
+var la = fa / 2 - ja, ma = ga / 2 - ja, na = []; if (!ia) return [[-la, -ma], [la, -ma], [la, ma], [-la, ma]];
+var oa = Math.max(0.02, Math.min(Math.max(ha - ja, ka || 0), la - 0.02, ma - 0.02));
+[[1, -1, -90], [1, 1, 0], [-1, 1, 90], [-1, -1, 180]].forEach(function (pa) { for (var qa = 0; qa <= ia; qa++) { var ra = (pa[2] + 90 * qa / ia) * d; na.push([pa[0] * (la - oa) + oa * Math.cos(ra), pa[1] * (ma - oa) + oa * Math.sin(ra)]); } });
+return na;
+};
+}
+function i(fa, ga, ha) { return function (ia) { var ja = [], ka; for (ka = 0; ka < ga; ka++) { var la = c * ka / ga + (ha || 0); ja.push([(fa - ia) * Math.cos(la), (fa - ia) * Math.sin(la)]); } return ja; }; }
+function j(fa, ga, ha) { return h(fa, ga, 1e6, ha); }
+function k(fa, ga, ha) {
+var ia = f(), ja = (ha && ha.x) || 0, ka = (ha && ha.y) || 0, la; ia.abrir(fa); fa.luz = true;
+la = ga.map(function (sa) { var ta = sa[0](sa[1], sa[4]); return { p: ta, a: ia.anel(fa, ta.map(function (ua) { return [ua[0] + ja, ua[1] + ka, sa[2], sa[3] || 0]; })) }; });
+for (var ma = 1; ma < la.length; ma++) {
+var na = la[ma - 1], oa = la[ma]; if (na.p.length === oa.p.length && !(ha && ha.tri === ma)) { ia.liga(fa, na.a, oa.a); continue; }
+(function (sa, ta) {
+var ua = sa.p.concat(ta.p), va = sa.p.length;
+ia.chapa.triangular(ua, sa.p.map(function (wa, xa) { return xa; }), [ta.p.map(function (wa, xa) { return va + xa; })]).forEach(function (wa) { var xa = wa.map(function (ya) { return ya < va ? sa.a.i + ya : ta.a.i + ya - va; }); ia.tri(fa, xa[0], xa[1], xa[2]); });
+})(na, oa);
+}
+if (ha && ha.furo) {
+var pa = la[0], qa = la[la.length - 1], ra = pa.p.length; ia.chapa.triangular(pa.p.concat(qa.p), pa.p.map(function (sa, ta) { return ta; }), [qa.p.map(function (sa, ta) { return ra + ta; })]).forEach(function (sa) { var ta = sa.map(function (ua) { return ua < ra ? pa.a.i + ua : qa.a.i + ua - ra; }); ia.tri(fa, ta[0], ta[2], ta[1]); });
+} else { ia.tampa(fa, la[0].a, true); ia.tampa(fa, la[la.length - 1].a, false); }
+ia.fechar(fa);
+}
+function l(fa, ga, ha, ia, ja, ka, la, ma, na) { var oa = h(ia, ja, ma || 0, na || 0); k(fa, ma ? [[oa, 0, ka], [oa, 0, la - ma * 0.6], [oa, ma * 0.6, la]] : [[oa, 0, ka], [oa, 0, la]], { x: ga, y: ha }); }
+function m(fa, ga, ha, ia, ja, ka, la) { k(fa, [[i(ia, la), 0, ja], [i(ia, la), 0, ka]], { x: ga, y: ha }); }
+function n(fa, ga, ha, ia) { var ja = fa.v.length, ka; ga.forEach(function (la) { var ma = ha(la[0], la[1]); fa.v.push([ma[0], ma[1], ma[2], ia || 0]); }); for (ka = 1; ka + 1 < ga.length; ka++) f().tri(fa, ja, ja + ka, ja + ka + 1); fa.luz = true; }
+function o(fa, ga, ha, ia, ja) { return j(ha, ia, ja)(0).map(function (ka) { return [ka[0] + fa, ka[1] + ga]; }); }
+function p(fa) { return function (ga, ha) { return [ga, ha, fa]; }; }
+function q(fa, ga, ha, ia, ja, ka) {
+var la = f(), ma = ga.length, na = [], oa, pa; la.abrir(fa); fa.luz = true;
+function qa(za, Aa) { return [za[0] - Aa[0], za[1] - Aa[1], za[2] - Aa[2]]; } function ra(za) { var Aa = Math.sqrt(za[0] * za[0] + za[1] * za[1] + za[2] * za[2]) || 1; return [za[0] / Aa, za[1] / Aa, za[2] / Aa]; }
+for (oa = 0; oa < ma; oa++) {
+var sa = ra(qa(ga[ka ? (oa + 1) % ma : Math.min(ma - 1, oa + 1)], ga[ka ? (oa + ma - 1) % ma : Math.max(0, oa - 1)])), ta = ra([ja[1] * sa[2] - ja[2] * sa[1], ja[2] * sa[0] - ja[0] * sa[2], ja[0] * sa[1] - ja[1] * sa[0]]), ua = [sa[1] * ta[2] - sa[2] * ta[1], sa[2] * ta[0] - sa[0] * ta[2], sa[0] * ta[1] - sa[1] * ta[0]], va = [];
+for (pa = 0; pa < ia; pa++) { var wa = c * (pa + 0.5) / ia, xa = Math.cos(wa) * ha, ya = Math.sin(wa) * ha; va.push([ga[oa][0] + ta[0] * xa + ua[0] * ya, ga[oa][1] + ta[1] * xa + ua[1] * ya, ga[oa][2] + ta[2] * xa + ua[2] * ya, 0]); }
+na.push(la.anel(fa, va));
+}
+for (oa = 1; oa < ma; oa++) la.liga(fa, na[oa - 1], na[oa]);
+if (ka) la.liga(fa, na[ma - 1], na[0]); else { la.tampa(fa, na[0], true); la.tampa(fa, na[ma - 1], false); }
+la.fechar(fa);
+}
+function r(fa) { var ga = {}, ha = f(); fa.forEach(function (ia) { ga[ia[0]] = ha.Bruta(); ga[ia[0]].luz = true; }); return ga; }
+function s(fa, ga) { Object.keys(fa).forEach(function (ha) { fa[ha].v = fa[ha].v.map(function (ia) { var ja = ga(ia); return [ja[0], ja[1], ja[2], ia[3] || 0]; }); }); return fa; }
+function t(fa) { return s(fa, function (ga) { return [ga[0], -ga[2], ga[1]]; }); }
+function u(fa) { Object.keys(fa).forEach(function (ga) { if (!(fa[ga][0] >= fa[ga][1] && fa[ga][0] <= fa[ga][2])) throw new Error("medida fora do esperado: " + ga + " = " + Math.round(fa[ga][0] * 10) / 10 + " mm"); }); }
+function v(fa, ga, ha, ia, ja) { var ka = g(), la = ka.larguraTexto("TASCHIBRA", ia, 0.18); ka.texto(fa, "TASCHIBRA", ga, ha, ia, ja, { alinha: "centro", peso: 0.24, esp: 0.18 }); n(fa, [[ga - la / 2 - ia * 0.15, ha + ia * 0.62], [ga + la / 2 + ia * 0.15, ha + ia * 0.62], [ga + la / 2 + ia * 0.15, ha + ia * 0.8], [ga - la / 2 - ia * 0.15, ha + ia * 0.8]], ja); }
+function w(fa, ga, ha, ia, ja) { n(fa, [[ga - ia, ha - ia * 0.2], [ga + ia, ha - ia * 0.2], [ga + ia, ha + ia * 0.2], [ga - ia, ha + ia * 0.2]], p(ja)); n(fa, [[ga - ia * 0.2, ha - ia], [ga + ia * 0.2, ha - ia], [ga + ia * 0.2, ha + ia], [ga - ia * 0.2, ha + ia]], p(ja)); }
+var x = { sobrepor_redondo: 0.075, sobrepor_quadrado: 0.067, embutir_redondo: 0.1, embutir_quadrado: 0.1, painel_62: 0.08 }, y = 3.6, z = 30;
+var A = [["corpo", "corpo", "Corpo e moldura", "aço pintado branco"], ["difusor", "difusor", "Difusor", "difusor leitoso"], ["fonte", "fonte", "Fonte (driver) e molas", "Plástico branco"], ["metal", "metal", "Molas", "aço galvanizado estampado"], ["cabo", "cabo", "Cabo da fonte", "Borracha preta"], ["escuro", "rasgo", "Rasgos de ventilação", "borracha preta", "plana"]];
+function B(fa, ga) {
+var ha = r(A), ia = fa.W * 1000, ja = fa.H * 1000, ka = fa.red === 1, la = fa.emb === 1, ma = fa.b * 1000, na;
+u({ lado: [ia, 40, 1600], altura: [ja, 2, 300], moldura: [ma, 1, ia * 0.45] });
+var oa = ga === 0 ? 56 : ga === 1 ? 24 : 12, pa = ga === 0 ? 3 : ga === 1 ? 1 : 0, qa = ka ? i(ia / 2, oa) : h(ia, ia, la ? 0.9 : 5, pa), ra = la && !ka ? Math.min(7, ia * 0.03) : 0;
+if (!la) {
+if (ga === 2) { k(ha.corpo, [[qa, 0, 0], [qa, 0, ja - 0.4]]); k(ha.difusor, [[qa, ma, ja - 1], [qa, ma, ja]]); return [t(ha), A]; }
+k(ha.corpo, (ga === 0 ? [[qa, 0.7, 0], [qa, 0, 0.7], [qa, 0, ja - 2.6], [qa, 0.7, ja - 0.8, 0.12], [qa, 2.6, ja, 0.05]] : [[qa, 0, 0], [qa, 0, ja - 2], [qa, 2, ja]]).concat([[qa, ma - 0.6, ja], [qa, ma, ja - 0.7, -0.12], [qa, ma + 0.2, ja - 1.7, -0.22]]));
+k(ha.difusor, [[qa, ma + 0.4, ja - 1.68], [qa, ma + 0.4, ja - 1.1], [qa, ma + 3, ja - 0.7]]);
+if (ga === 0) {
+var sa = -ia / 2 - 0.06, ta = ja * 0.5, ua = Math.min(10, ja * 0.42), va = ia / 2 + 0.06, wa = ka ? [[-30, 2.4], [-21.5, 2.4], [0, 4.4], [21.5, 2.4], [30, 2.4]] : [[-31, 2.4], [-24.5, 2.4], [-18, 2.4], [0, 4.4], [18, 2.4], [24.5, 2.4], [31, 2.4]];
+wa.forEach(function (Ea) { if (Math.abs(Ea[0]) + 4 < ia / 2 - 6) n(ha.escuro, o(Ea[0], ta, Ea[1], ua, 3), function (Fa, Ga) { return ka ? [va * Math.sin(Fa / va), -va * Math.cos(Fa / va), Ga] : [Fa, sa, Ga]; }); });
+}
+return [t(ha), A];
+}
+var xa = Math.min(y, Math.max(1.6, ja * 0.45)), ya = fa.nicho > 0 ? fa.nicho * 1000 : ia * 0.93, za = Math.min(Math.max((ia - ya) / 2 + 1, 1.5), ma - 0.4), Aa = Math.max(2, ja - xa);
+if (ga === 2) { k(ha.corpo, [[qa, za, -Aa], [qa, za, 0], [qa, 0, 0], [qa, 0, xa - 0.4]]); k(ha.difusor, [[qa, ma, xa - 1], [qa, ma, xa]]); return [t(ha), A]; }
+k(ha.corpo, (ga === 0 ? [[qa, za, -Aa], [qa, za, 0], [qa, 0.4, 0], [qa, 0, 0.3], [qa, 0, 0.8, 0.1], [qa, 1.2, 1.5], [qa, ma * 0.7, xa - 0.25]] : [[qa, za, -Aa], [qa, za, 0], [qa, 0, 0], [qa, 0, 0.9]]).concat([[qa, ma - 1, xa, 0, ra], [qa, ma - 0.2, xa - 0.5, -0.16, ra], [qa, ma, xa - 1.5, -0.24, ra]]));
+k(ha.difusor, [[qa, ma + 0.25, xa - 1.48, 0, ra], [qa, ma + 0.25, xa - 1, 0, ra], [qa, ma + 3, xa - 0.6, 0, ra]]);
+var Ba = Math.min(20, z - 0.5 - Aa), Ca = Math.min(86, ia * 0.45), Da = Math.min(42, ia * 0.22);
+if (Ba >= 6) { l(ha.fonte, 0, -ia * 0.12, Ca, Da, -Aa - Ba, -Aa + 0.2, 0, 0); if (ga === 0) q(ha.cabo, [[Ca / 2 - 1, -ia * 0.12, -Aa - Ba / 2], [Ca / 2 + 7, -ia * 0.12, -Aa - Ba / 2], [Ca / 2 + 13, -ia * 0.09, -Aa - Ba * 0.3], [Ca / 2 + 13, -ia * 0.03, -Aa - 2], [Ca / 2 + 13, ia * 0.01, -Aa + 0.6]], 2.1, 6, [0.3, 0.2, 1]); }
+if (ga === 0 && za > 3.5) [-1, 1].forEach(function (Ea) {
+var Fa = Ea * (ia / 2 - za), Ga = Ea * (ia / 2 - 1); l(ha.metal, (Fa + Ga) / 2 - Ea * 0.6, 0, Math.abs(Ga - Fa) + 1.2, 14, -Math.min(Aa - 0.4, 11.5) - 0.9, -Math.min(Aa - 0.4, 11.5), 0, 0); });
+void na;
+return [t(ha), A];
+}
+var C = [["corpo", "corpo", "Moldura e corpo", "Plástico branco"], ["anel", "anel", "Anel móvel", "Plástico branco"], ["lente", "lente", "Lente e refletor", "alumínio facetado do refletor"], ["led", "led", "LED", "acrílico creme do led"], ["presilha", "presilha", "Presilhas", "plástico laranja da presilha"], ["escuro", "vao", "Vãos do anel", "borracha preta", "plana"]];
+function D(fa, ga, ha, ia, ja, ka, la) {
+if (ia === 2) { m(fa.lente, ja || 0, ka || 0, ga, ha - 1, ha, 10); m(fa.led, ja || 0, ka || 0, ga * 0.3, ha - 0.2, ha + 0.15, 6); return; }
+var ma = ia === 0 ? la || 64 : 20, na = f(), oa = fa.lente, pa, qa; na.abrir(oa);
+function ra(sa, ta, ua, va) { var wa = []; for (pa = 0; pa < ma; pa++) { var xa = c * pa / ma; wa.push([(ja || 0) + sa * Math.cos(xa), (ka || 0) + sa * Math.sin(xa), ta, pa % 2 ? va : ua]); } return na.anel(oa, wa); }
+qa = [ra(ga, ha - 3, 0, 0), ra(ga, ha - 0.4, 0, 0), ra(ga * 0.965, ha, 0, 0), ra(ga * 0.93, ha - 0.2, 0.02, -0.07), ra(ga * 0.74, ha - 0.7, 0.02, -0.17), ra(ga * 0.55, ha - 1.1, -0.04, -0.12), ra(ga * 0.52, ha - 1, 0.02, 0.02)].concat(ia === 0 ? [ra(ga * 0.45, ha - 0.95, -0.09, -0.09), ra(ga * 0.41, ha - 0.9, 0.02, 0.02)] : [], [ra(ga * 0.34, ha - 0.9, -0.1, -0.1)]);
+na.tampa(oa, qa[0], true); for (pa = 1; pa < qa.length; pa++) na.liga(oa, qa[pa - 1], qa[pa]); na.tampa(oa, qa[qa.length - 1], false); na.fechar(oa);
+na.torno(fa.led, [[ha - 1.4, ga * 0.3], [ha - 0.35, ga * 0.3], [ha + 0.15, ga * 0.24], [ha + 0.3, ga * 0.12]], ia === 0 ? 24 : 10, { eixo: [0, 0, 1], c: [ja || 0, ka || 0, 0] });
+}
+function E(fa, ga, ha) { f().torno(fa, ga, ha, { volta: true, eixo: [0, 0, 1] }); }
+function F(fa, ga) {
+var ha = r(C), ia = fa.W * 1000, ja = fa.H * 1000, ka = fa.red === 1, la = fa.rec === 1, ma = ga === 0 ? 3 : ga === 1 ? 1 : 0, na = ga === 0 ? 48 : ga === 1 ? 20 : 10, oa = fa.nicho > 0 ? fa.nicho * 1000 : ia * 0.82;
+u({ lado: [ia, 30, 600], altura: [ja, 8, 300], recorte: [oa, 15, ia] });
+var pa = ka ? i(ia / 2, na) : h(ia, ia, 1.2, ma), qa = Math.min(3, ja * 0.2), ra = ja - qa, sa = Math.min(oa / 2 - 1, ia * 0.42);
+if (!la) {
+var ta = ia * 0.32, ua = ia * 0.3, va = Math.min(ia * 0.385, ia / 2 - 2.5), wa = i(va, na), xa = va - ta;
+k(ha.corpo, (ga === 2 ? [[pa, 0, 0], [pa, 0, qa]] : [[pa, 0, 0], [pa, 0, qa - 1.1], [pa, 0.9, qa, 0.08]]).concat(ga === 2 ? [[wa, xa - 0.9, qa], [wa, xa - 0.7, qa - 1.5, -0.1]] : [[wa, 0, qa, -0.02], [wa, xa * 0.22, qa - 0.5, -0.07], [wa, xa * 0.6, qa - 1.1, -0.02], [wa, xa - 1, qa - 1.4, 0.03], [wa, xa - 0.7, qa - 2, -0.12]]), { tri: ga === 2 ? 2 : 3 });
+m(ha.corpo, 0, 0, sa, -ra, 0.05, na);
+if (ga < 2) { E(ha.anel, [[-1.2, ta], [qa - 1.1, ta], [qa - 0.4, ta - 0.6], [qa - 0.5, ua + 0.1], [-1.2, ua + 0.1]], na);
+if (ga === 0) [[0, 1], [180, 1], [90, 0.45]].forEach(function (Ea) { var Fa = Ea[0] * d, Ga = Ea[1] * 0.17, Ha = ta + 0.1, Ia = ta + 0.75, Ja = qa - 1.02, Ka, La = ha.escuro, Ma = La.v.length; for (Ka = 0; Ka <= 4; Ka++) { var Na = Fa - Ga + 2 * Ga * Ka / 4; La.v.push([Ha * Math.cos(Na), Ha * Math.sin(Na), Ja, 0], [Ia * Math.cos(Na), Ia * Math.sin(Na), Ja, 0]); } for (Ka = 0; Ka < 4; Ka++) { f().tri(La, Ma + 2 * Ka, Ma + 2 * Ka + 1, Ma + 2 * Ka + 3); f().tri(La, Ma + 2 * Ka, Ma + 2 * Ka + 3, Ma + 2 * Ka + 2); } }); }
+D(ha, ua, qa - 0.8, ga);
+if (ga < 2) [-1, 1].forEach(function (Ea) { l(ha.corpo, Ea * (ia / 2 - 3 + ia * 0.045), 0, ia * 0.09 + 6, ia * 0.2, -4.2, -2.4, 0, 0); });
+return [t(ha), C];
+}
+var ya = ia * 0.123, za = -Math.min(18, ra * 0.55), Aa = Math.min(ia * 0.362, ia / 2 - ya - 3.6), Ba = Math.min(ia * 0.295, Aa - 2.4), Ca = ia * 0.21, Da = i(Aa, na);
+k(ha.corpo, (ga === 2 ? [[pa, ya - 1.5, za - 3], [pa, ya - 1.5, 0], [pa, 0, 0], [pa, 0, qa]] : [[pa, ya - 1.5, za - 3], [pa, ya - 1.5, 0], [pa, 0, 0], [pa, 0, qa - 0.8], [pa, 0.8, qa, 0.06]]).concat([[pa, ya, qa], [pa, ya + 0.4, qa - 0.6, -0.05], [pa, ya + 2.6, za, -0.08], [Da, 0, za], [Da, 0.3, ga === 2 ? za - 2.6 : za - 3, -0.3]]), { tri: ga === 2 ? 7 : 8, furo: ga < 2 });
+if (ga === 2) { m(ha.lente, 0, 0, Ca, za - 2, za - 1, na); return [t(ha), C]; }
+E(ha.anel, [[za - 2.5, Aa - 0.9], [za + 0.4, Aa - 0.9], [za + 0.4, Ba + 0.5], [za - 2.5, Ba + 0.5]], na); E(ha.anel, [[za - 8.5, Ba], [za + 0.7, Ba], [za + 0.7, Ba - 1.4], [za - 7, Ca + 1.2], [za - 8.5, Ca], [za - 9.5, Ca]], na);
+E(ha.corpo, [[-ra, Ca + 3], [za - 2, Aa], [za - 2, Aa - 1.6], [-ra + 1.6, Ca + 1.4]], na);
+D(ha, Ca - 0.4, za - 8.6, ga);
+[-1, 1].forEach(function (Ea) { l(ha.presilha, Ea * (ia / 2 + ia * 0.01), 0, ia * 0.05, ia * 0.115, -7.4, -0.6, 1.2, ga === 0 ? 2 : 0); });
+if (ga === 0) [35, 215].forEach(function (Ea) { var Fa = Ea * d, Ga = (Aa + Ba) / 2 - 0.2; n(ha.escuro, o(0, 0, 5, 1.1, 2), function (Ha, Ia) { return [Ga * Math.cos(Fa) - Ha * Math.sin(Fa) + Ia * Math.cos(Fa), Ga * Math.sin(Fa) + Ha * Math.cos(Fa) + Ia * Math.sin(Fa), za + 0.46]; }); });
+return [t(ha), C];
+}
+function G(fa) { var ga = fa === 1 ? "aço pintado branco" : "alumínio pintado preto"; return [["corpo", "corpo", "Base", ga], ["barra", "barra", "Grade", ga], ["vidro", "vidro", "Vidro", "vidro fosco da arandela", "vidro"], ["friso", "friso", "Frisos do vidro", "vidro fosco da arandela", "plana"], ["lampada", "lampada", "Lâmpada", "difusor leitoso"], ["fundo", "refletor", "Refletor", fa === 1 ? "aço pintado branco" : "plástico cinza da marca", "plana"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "fenda", "Fendas e furos", "borracha preta", "plana"]]; }
+function H(fa, ga) {
+var ha = fa.mod === 1 ? 1 : 0, ia = G(ha), ja = r(ia), ka = fa.W > fa.H, la = Math.min(fa.W, fa.H) * 1000, ma = Math.max(fa.W, fa.H) * 1000, na = fa.D * 1000, oa = ga === 0 ? 14 : ga === 1 ? 5 : 2, pa = j(la, ma, oa), qa = la / 140;
+u({ largura: [la, 40, 400], altura: [ma, 60, 600], profundidade: [na, 25, 300] });
+var ra = na * 0.33, sa = la * (ha ? 0.18 : 0.15), ta = na * (ha ? 0.93 : 0.9);
+if (ha) k(ja.corpo, ga === 2 ? [[pa, 0, 0], [pa, la * 0.04, ra], [pa, sa + 1, ra], [pa, sa + 1, ra - 3]] : [[pa, 0, 0], [pa, 0, 1.6], [pa, 1.6 * qa, 6 * qa, -0.05], [pa, 2.4 * qa, ra * 0.55], [pa, 3.6 * qa, ra * 0.82], [pa, 7 * qa, ra * 0.97, 0.06], [pa, 11 * qa, ra], [pa, la * 0.118, ra], [pa, la * 0.125, ra + 1.8 * qa, 0.06], [pa, sa - 1.2, ra + 1.8 * qa], [pa, sa - 0.6, ra - 9, -0.2]]);
+else k(ja.corpo, ga === 2 ? [[pa, 0, 0], [pa, 0, ra * 0.5], [pa, sa, ra], [pa, sa + 1, ra - 3]] : [[pa, 0, 0], [pa, 0, ra * 0.42], [pa, 1.4 * qa, ra * 0.52, 0.12], [pa, sa * 0.62, ra * 0.82], [pa, sa * 0.72, ra * 0.95, 0.08], [pa, sa - 1, ra], [pa, sa - 0.4, ra - 9, -0.2]]);
+var ua = ha ? -0.42 : 0;
+if (ga < 2) k(ja.fundo, [[pa, sa - 0.2, ra - 9, ua], [pa, sa - 0.2, ra - 6, ua]]);
+var va = ha ? 0.05 : 0.13, wa = ha ? -0.2 : -0.36, xa = ga === 2 ? [[0, ra - 1.5], [0.6, ta * 0.8], [la * 0.09, ta]] : [[0, ra - 3], [0.8, ra + (ta - ra) * 0.45], [2.4 * qa, ra + (ta - ra) * 0.7], [6.5 * qa, ra + (ta - ra) * 0.88], [12.5 * qa, ra + (ta - ra) * 0.975], [20 * qa, ta], [20.6 * qa, ta + 0.01]], ya = xa.length - 1;
+(function () { var Ka = f(), La = ja.vidro, Ma; Ka.abrir(La); Ma = xa.map(function (Oa) { return Ka.anel(La, pa(sa + Oa[0]).map(function (Pa, Qa) { return [Pa[0], Pa[1], Oa[1], wa + (ga === 0 && Qa % 2 && xa.indexOf(Oa) > 0 && xa.indexOf(Oa) < ya ? -va : 0)]; })); }); if (ga === 2) Ka.tampa(La, Ma[0], true); for (var Na = 1; Na < Ma.length; Na++) Ka.liga(La, Ma[Na - 1], Ma[Na]); Ka.tampa(La, Ma[Ma.length - 1], false); La.v[La.v.length - 1][3] = wa; Ka.fechar(La); })();
+if (ga === 0 && !ha) for (var za = 0; za < 22; za++) {
+var Aa = -ma / 2 + sa + 22 * qa + za * (ma - 2 * sa - 44 * qa) / 21, Ba = la / 2 - sa - 21 * qa, Ca = Math.max(0, Math.abs(Aa) - (ma / 2 - la / 2)), Da = Math.sqrt(Math.max(1, Ba * Ba - Ca * Ca)); n(ja.friso, [[-Da, Aa - 0.75 * qa], [Da, Aa - 0.75 * qa], [Da, Aa + 0.75 * qa], [-Da, Aa + 0.75 * qa]], p(ta + 0.12)); }
+if (ga < 2) f().torno(ja.lampada, I(la * 0.19, ma * 0.4, ga), ga === 0 ? 20 : 8, { eixo: [0, 1, 0], c: [0, -ma * 0.17, ra + la * 0.19 + 3], u: [1, 0, 0] });
+var Ea = 2.3 * qa, Fa = ga === 0 ? 8 : 4;
+if (ga < 2 && ha) [[0.13, 0.255, 0.8], [0.243, 0.32, 0.95], [0.325, 0.345, 1]].forEach(function (Ka) { [-1, 1].forEach(function (La) {
+var Ma = La * ma * (0.5 - Ka[0] - 0.045), Na = la * Ka[1], Oa = na * Ka[2] - Ea, Pa = Math.min(16 * qa, Na * 0.4), Qa = La * (Math.abs(Ma) + (Ka[2] < 0.9 ? 6 * qa : 0)), Ra = ra - 0.5, Sa = [[-Na, Qa, Ra], [-Na, Ma, Oa - Pa]], Ta, Ua = ga === 0 ? 4 : 1;
+for (Ta = 1; Ta <= Ua; Ta++) { var Va = b / 2 * Ta / Ua; Sa.push([-Na + Pa * (1 - Math.cos(Va)), Ma, Oa - Pa + Pa * Math.sin(Va)]); } Sa = Sa.concat(Sa.slice().reverse().map(function (Wa) { return [-Wa[0], Wa[1], Wa[2]]; })); q(ja.barra, Sa, Ea, Fa, [0, 1, 0]);
+}); });
+if (ga < 2 && !ha) {
+var Ga = la * 0.27, Ha = na - Ea, Ia = pa(Ga).filter(function (Ka, La) { return ga === 0 ? La % 2 === 0 : La % 2 === 0; }).map(function (Ka) { return [Ka[0], Ka[1], Ha]; }), Ja = ma / 2 - la / 2; q(ja.barra, Ia, Ea, Fa, [0, 0, 1], true);
+[[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(function (Ka) { var La = la / 2 - Ga, Ma = la / 2 - sa + 1.2, Na = Ka[1] * Ja; q(ja.barra, [[Ka[0] * La, Na, Ha], [Ka[0] * (La + (Ma - La) * 0.55), Na, Ha - (Ha - ra) * 0.13], [Ka[0] * (Ma - 0.4), Na, Ha - (Ha - ra) * 0.42], [Ka[0] * (Ma + 0.8), Na, ra - 0.5]], Ea, Fa, [0, 1, 0]); });
+[-1, 1].forEach(function (Ka) { q(ja.barra, [[0, Ka * (ma / 2 - Ga), Ha], [0, Ka * (ma / 2 - sa - 4 * qa), Ha - (Ha - ra) * 0.16], [0, Ka * (ma / 2 - sa + 1), Ha - (Ha - ra) * 0.5], [0, Ka * (ma / 2 - sa + 1.6), ra - 0.5]], Ea, Fa, [1, 0, 0]); });
+}
+if (ga === 0) (ha ? [[0.32, 0.225], [-0.32, 0.225], [0.32, -0.225], [-0.32, -0.225]] : [[0.46, 0], [-0.46, 0]]).forEach(function (Ka) {
+var La = Ka[0] * la, Ma = Ka[1] * ma, Na = ha ? ra + 1.8 * qa : ra * 0.62; f().torno(ja.metal, [[Na - 2, 3.4 * qa], [Na + 1.2, 3.4 * qa], [Na + 2.4, 2 * qa]], 14, { eixo: [0, 0, 1], c: [La, Ma, 0] }); w(ja.escuro, La, Ma, 2 * qa, Na + 2.45); });
+if (ka) s(ja, function (Ka) { return [-Ka[1], Ka[0], Ka[2]]; });
+return [ja, ia];
+}
+function I(fa, ga, ha) {
+var ia = [[0, fa * 0.45], [ga * 0.12, fa * 0.47], [ga * 0.3, fa * 0.68], [ga * 0.46, fa * 0.93]], ja = ha === 0 ? 9 : 3, ka = ga - fa, la; for (la = 0; la <= ja; la++) { var ma = -0.12 + (b / 2 + 0.12) * la / ja; ia.push([ka + fa * Math.sin(ma), fa * Math.cos(ma)]); } ia[ia.length - 1][1] = 0; return ia;
+}
+var J = [["corpo", "corpo", "Base e soquete", "Plástico branco"], ["casca", "casca", "Corpo da lâmpada", "Plástico branco"], ["globo", "globo", "Globo da lâmpada", "difusor leitoso"], ["metal", "rosca", "Rosca", "latão borne"], ["furo", "furo", "Furos de fixação", "Plástico branco", "plana"]];
+function K(fa, ga) {
+var ha = r(J), ia = fa.D * 500, ja = fa.H * 1000, ka = ja / 45, la = ia / 67.5, ma = fa.db * 500, na = fa.hl * 1000 - 30, oa = ga === 0 ? 48 : ga === 1 ? 20 : 10, pa = f();
+u({ base: [ia, 20, 200], altura: [ja, 20, 150], bulbo: [ma, 12, 90], "lâmpada": [na, 25, 260] });
+var qa = Math.min(22, ia * 0.62), ra = ga === 2 ? [[0, ia], [6 * ka, ia * 0.9], [12 * ka, qa * 1.35], [ja, qa]]
+: [[0, ia], [2.4 * ka, ia], [5 * ka, ia - 1.6 * la], [6.8 * ka, ia - 5 * la], [8 * ka, ia - 12 * la], [9.6 * ka, qa + (ia - qa) * 0.42], [12.5 * ka, qa + (ia - qa) * 0.2], [17 * ka, qa + (ia - qa) * 0.09], [24 * ka, qa + 1.4], [31 * ka, qa - 0.2], [35.5 * ka, qa - 0.4], [36 * ka, qa + 1.6], [41.5 * ka, qa + 1.6], [42 * ka, qa - 0.6], [ja - 0.8, qa - 0.8], [ja, qa - 1.6], [ja, 15], [ja - 6, 14.4]];
+pa.torno(ha.corpo, ra, oa, { eixo: [0, 0, 1] });
+var sa = I(ma, na, ga), ta = ga === 2 ? 2 : 4; if (ga === 2) sa = [[0, ma * 0.45], [na * 0.46, ma], [na * 0.75, ma * 0.95], [na, 0]];
+function ua(va) { return [va[0] + ja, va[1]]; }
+pa.torno(ha.casca, sa.slice(0, ta).map(ua), oa, { eixo: [0, 0, 1] }); pa.torno(ha.globo, [[sa[ta - 1][0] - 1.2, sa[ta - 1][1] - 1.2]].concat(sa.slice(ta - 1)).map(ua), oa, { eixo: [0, 0, 1] });
+if (ga < 2) pa.torno(ha.metal, [[ja - 6, 13.6], [ja + 0.6, 13.6]], oa, { eixo: [0, 0, 1] });
+if (ga === 0) [-1, 1].forEach(function (va) { var wa = va * 45 * la, xa = 8.7 * ka; n(ha.furo, o(wa, 0, 13 * la, 8 * la, 5), p(xa), -0.34); n(ha.furo, o(wa + va * 0.8 * la, 0, 9 * la, 5 * la, 4), p(xa + 0.04), -0.55); });
+return [t(ha), J];
+}
+var L = [["corpo", "corpo", "Corpo de chapa", "aço pintado branco"], ["ponta", "ponta", "Tampas das pontas", "aço pintado branco"], ["tubo", "tubo", "Tubos de LED", "difusor leitoso"], ["soquete", "soquete", "Soquetes", "Plástico branco"], ["metal", "metal", "Ponteiras dos tubos", "metal cromado"], ["aleta", "aleta", "Aletas", "aço galvanizado estampado"], ["escuro", "rasgo", "Rasgos das tampas", "borracha preta", "plana"]];
+function M(fa, ga) {
+var ha = r(L), ia = fa.L * 1000, ja = fa.W * 1000, ka = fa.H * 1000, la = Math.round(fa.n || 1), ma = fa.al === 1, na;
+u({ comprimento: [ia, 200, 3200], largura: [ja, 25, 500], altura: [ka, 18, 200], tubos: [la, 1, 4] });
+var oa = g().barra, pa = 1.2, qa = 13, ra = Math.min(ka * 0.55, ka - 16), sa = Math.min(ka - qa - 1, Math.max(qa + 5, ka * 0.56)), ta = f().chapa.virado, ua = la > 1 ? Math.min(ja / la, 42) : 0, va = function (Ha, Ia) { return [Ha, Ia]; };
+var wa = ja / 2, xa = ja / 2 - Math.min(12, ja * 0.14), ya = ga === 2 ? [[0, -xa], [pa + 0.5, -xa], [ra, -wa], [ka * 0.62, -wa], [ka * 0.62, wa], [ra, wa], [pa + 0.5, xa], [0, xa]] : [[0, -xa], [2, -xa - 0.6], [ra, -wa], [ra + 1.4, -wa], [ra + 1.4, -wa + 4], [ra, -wa + 4], [pa + 2, -xa + 2.4], [pa + 2, xa - 2.4], [ra, wa - 4], [ra + 1.4, wa - 4], [ra + 1.4, wa], [ra, wa], [2, xa + 0.6], [0, xa]];
+oa(ha.corpo, ta(ya), -ia / 2 + 2, ia / 2 - 2, 0, va);
+if (ga === 2) { [-1, 1].forEach(function (Ha) { l(ha.ponta, Ha * (ia / 2 - 10), 0, 20, ja, 0, ka, 0, 0); }); l(ha.tubo, 0, 0, ia - 60, la * 24, ka * 0.6, ka - 1, 0, 0); return [t(ha), L]; }
+var za = ma ? 50 : 24, Aa = ga === 0 ? 1 : 0; [-1, 1].forEach(function (Ha) { var Ia = Ha > 0 ? ia / 2 - za : -ia / 2, Ja = Ia + za; oa(ha.ponta, ta([[0, -wa], [ka - 3, -wa], [ka, -wa + 3], [ka, wa - 3], [ka - 3, wa], [0, wa]]), Ia, Ja, Aa, va); });
+var Ba = ga === 0 ? 16 : 8, Ca = ia / 2 - za;
+for (na = 0; na < la; na++) { var Da = (na - (la - 1) / 2) * ua; f().torno(ha.tubo, [[-Ca + 10, qa], [Ca - 10, qa]], Ba, { eixo: [1, 0, 0], c: [0, Da, sa] }); [-1, 1].forEach(function (Ha) { f().torno(ha.metal, [[Ha * (Ca - 10.2), qa + 0.05], [Ha * (Ca - 1), qa + 0.05]], Ba, { eixo: [1, 0, 0], c: [0, Da, sa] }); l(ha.soquete, Ha * (Ca - 2.5), Da, 7, 2 * qa + 1, pa, sa + qa * 0.75, 0, 0); }); }
+if (ga === 0 && ma) {
+var Ea = Math.floor((2 * Ca - 40) / 32), Fa = wa - 7; for (na = 0; na <= Ea; na++) { var Ga = -Ea * 16 + na * 32; q(ha.aleta, [[Ga, -Fa, ra + 1], [Ga, -Fa * 0.8, ka - 7], [Ga, -Fa * 0.45, ka - 1.6], [Ga, 0, ka - 9], [Ga, Fa * 0.45, ka - 1.6], [Ga, Fa * 0.8, ka - 7], [Ga, Fa, ra + 1]], 0.9, 3, [1, 0, 0]); } l(ha.aleta, 0, 0, 2 * Ca - 8, 5, ka - 10.4, ka - 9.6, 0, 0);
+}
+if (ga === 0 && ma) [-1, 1].forEach(function (Ha) { for (na = -2; na <= 2; na++) n(ha.escuro, o(na * ja * 0.15, ka * 0.42, 2.6, ka * 0.5, 2).map(function (Ia) { return Ha > 0 ? Ia : [-Ia[0], Ia[1]]; }), function (Ia, Ja) { return [Ha * (ia / 2 + 0.05), Ia, Ja]; }); });
+return [t(ha), L];
+}
+var N = [["corpo", "corpo", "Base de alumínio", "alumínio natural da peça"], ["difusor", "difusor", "Difusor", "difusor leitoso"], ["ponta", "ponta", "Tampas", "Plástico branco"]];
+var O = [["corpo", "corpo", "Base", "Plástico branco"], N[1], ["ponta", "ponta", "Tampas e colares", "Plástico branco"]];
+function P(fa, ga) {
+var ha = fa.ip === 1, ia = ha ? O : N, ja = r(ia), ka = fa.L * 1000, la = fa.W * 1000, ma = fa.H * 1000, na = f().chapa.virado, oa = g().barra, pa = ga === 0 ? 14 : ga === 1 ? 7 : 3, qa;
+u({ comprimento: [ka, 150, 3200], largura: [la, 20, 300], altura: [ma, 10, 200] });
+function ra(ua, va) { var wa = [[va, la / 2 - ua], [va, -la / 2 + ua]]; for (qa = 0; qa <= pa; qa++) { var xa = -b / 2 + b * qa / pa; wa.push([Math.max(va + 0.4, ma * 0.3 + (ma * 0.7 - ua) * Math.cos(xa)), (la / 2 - ua) * Math.sin(xa)]); } return na(wa); }
+var sa = Math.min(ka * 0.06, ha ? 62 : 48), ta = ma * (ha ? 0.28 : 0.14);
+if (ga < 2) oa(ja.corpo, na([[0, -la / 2 + 2], [ta, -la / 2 + 1], [ta, la / 2 - 1], [0, la / 2 - 2]]), -ka / 2 + 3, ka / 2 - 3, 0);
+oa(ja.difusor, ra(ga === 2 ? 0 : 0.8, ga === 2 ? 0 : ta), -ka / 2 + sa - 2, ka / 2 - sa + 2, 0);
+[-1, 1].forEach(function (ua) { oa(ja.ponta, ra(0, 0), ua > 0 ? ka / 2 - sa : -ka / 2, ua > 0 ? ka / 2 : -ka / 2 + sa, ga === 0 ? 0.8 : 0); });
+if (ha && ga === 0) [-1, 1].forEach(function (ua) { var va = ua * (ka / 2 - sa - 5); oa(ja.ponta, ra(0.35, 0.2), va - 5, va + 5, 0.4); [-1, 1].forEach(function (wa) { l(ja.ponta, va, wa * (la / 2 - 3), 9, 5, 0, ma * 0.24, 1, 1); }); });
+return [t(ja), ia];
+}
+var Q = [["corpo", "corpo", "Corpo", "Plástico branco"], ["placa", "placa", "Refletor dos LEDs", "plástico branco azulado"], ["led", "led", "LEDs", "acrílico amarelo do led", "plana"], ["lente", "lente", "Lente", "lente cristal", "vidro"], ["costura", "grade", "Divisórias", "plástico branco azulado", "plana"], ["escuro", "gravacao", "Gravação e botão", "borracha preta", "plana"], ["verm", "carga", "Luz de carga", "manípulo vermelho", "plana"]];
+function R(fa, ga) {
+var ha = r(Q), ia = fa.W > fa.H, ja = Math.min(fa.W, fa.H) * 1000, ka = Math.max(fa.W, fa.H) * 1000, la = fa.D * 1000, ma = ga === 0 ? 3 : ga === 1 ? 1 : 0, na = Math.min(5, ja * 0.12), oa = h(ja, ka, na, ma), pa, qa;
+u({ largura: [ja, 20, 300], altura: [ka, 60, 900], profundidade: [la, 10, 200] });
+var ra = ja * 0.1, sa = la * 0.55, ta = h(ja - 2 * ra, ka - 2 * ra, na * 0.7, ma), ua = 10, va = 3, wa = (ja - 2 * ra - 1) / va, xa = (ka - 2 * ra - 1) / ua, ya = la * 0.72;
+if (ga === 2) { k(ha.corpo, [[oa, 0, 0], [oa, 0, la * 0.9]]); k(ha.placa, [[oa, ra, la * 0.9 - 0.5], [oa, ra, la]]); if (ia) s(ha, function (Ha) { return [-Ha[1], Ha[0], Ha[2]]; }); return [ha, Q]; }
+k(ha.corpo, [[oa, 0.8, 0], [oa, 0, 0.8], [oa, 0, sa], [oa, 1, sa + 0.2, -0.2], [oa, 1.1, sa - 1]]);
+k(ha.placa, [[ta, 0, sa - 1], [ta, 0, ya - 1.2], [ta, 0.6, ya]]);
+k(ha.lente, [[oa, 0.6, sa + 0.3], [oa, 0.5, la - 2.4], [oa, 1.2, la - 0.7, 0.2], [oa, 3, la], [oa, ra * 0.8, la], [oa, ra * 0.9, la - 0.8, -0.1]]);
+if (ga === 0) for (pa = 0; pa <= ua; pa++) { var za = -ua / 2 * xa + pa * xa; n(ha.costura, [[-wa * va / 2, za - 0.5], [wa * va / 2, za - 0.5], [wa * va / 2, za + 0.5], [-wa * va / 2, za + 0.5]], p(ya + 0.06), -0.18); }
+if (ga === 0) for (qa = 0; qa <= va; qa++) { var Aa = -va / 2 * wa + qa * wa; n(ha.costura, [[Aa - 0.4, -xa * ua / 2], [Aa + 0.4, -xa * ua / 2], [Aa + 0.4, xa * ua / 2], [Aa - 0.4, xa * ua / 2]], p(ya + 0.06), -0.16); }
+var Ba = Math.min(wa, xa) * 0.17; for (pa = 0; pa < ua; pa++) for (qa = 0; qa < va; qa++) { var Ca = (qa - (va - 1) / 2) * wa, Da = (pa - (ua - 1) / 2) * xa; n(ha.led, [[Ca - Ba, Da - Ba], [Ca + Ba, Da - Ba], [Ca + Ba, Da + Ba], [Ca - Ba, Da + Ba]], p(ya + 0.12)); }
+if (ga === 0) {
+var Ea = function (Ha, Ia) { return [-ja / 2 - 0.05, Ia, Ha]; }, Fa = Math.min(sa - 4, la * 0.3), Ga = g(); n(ha.verm, o(Fa, -ka * 0.06, 2.6, 2.6, 4), Ea); n(ha.escuro, o(Fa, -ka * 0.38, 3, 3, 4), Ea);
+n(ha.costura, o(Fa, -ka * 0.22, 5.4, ka * 0.17, 4), Ea, -0.14); for (pa = 0; pa < 6; pa++) n(ha.costura, o(Fa, -ka * 0.255 + pa * 2.6, 4, 0.7, 1), function (Ha, Ia) { return [-ja / 2 - 0.09, Ia, Ha]; }, -0.32);
+if (fa.tele === 1) v(ha.escuro, 0, 0, 5, function (Ha, Ia) { return [-ja / 2 - 0.06, ka * 0.3 - Ha, Fa + Ia]; });
+[["CARGA", -0.06], ["MIN", -0.13], ["DESL", -0.21], ["MAX", -0.29], ["TESTE", -0.38]].forEach(function (Ha) { Ga.texto(ha.escuro, Ha[0], 0, 0, 1.7, function (Ia, Ja) { return [-ja / 2 - 0.06, ka * Ha[1] - Ia, Fa + 4.6 + Ja]; }, { alinha: "centro" }); });
+}
+if (ia) s(ha, function (Ha) { return [-Ha[1], Ha[0], Ha[2]]; });
+return [ha, Q];
+}
+function S(fa, ga, ha) { fa.luz = true; for (var ia = ga; ia < fa.v.length; ia++) { var ja = fa.v[ia], ka = Math.atan2(ja[1] - ha[1], ja[0] - ha[0]) / d, la = 0; [[180, 15, 0.6], [-88, 16, 0.62], [100, 14, 0.3], [20, 34, 0.26]].forEach(function (ma) { var na = Math.abs(((ka - ma[0] + 540) % 360) - 180); la -= ma[2] * Math.exp(-na * na / (2 * ma[1] * ma[1])); }); ja[3] = Math.max(-0.7, la); } }
+var T = [["corpo", "corpo", "Corpo", "Plástico branco"], ["cromo", "refletor", "Refletores", "plástico metalizado do farol"], ["lente", "lente", "Lentes", "lente cristal", "vidro"], ["placa", "placa", "Placas de LED", "plástico branco azulado"], ["led", "led", "LEDs", "acrílico amarelo vivo do led", "plana"], ["costura", "relevo", "Relevos", "Plástico branco", "plana"], ["escuro", "gravacao", "Gravação e furos", "borracha preta", "plana"]];
+function U(fa, ga) {
+var ha = r(T), ia = fa.W * 1000, ja = fa.H * 1000, ka = fa.D * 1000, la = ga === 0 ? 6 : ga === 1 ? 2 : 0, ma, na = ga === 0 ? 32 : ga === 1 ? 14 : 8;
+u({ largura: [ia, 120, 600], altura: [ja, 120, 600], profundidade: [ka, 25, 250] });
+var oa = ja * 0.545, pa = -ja / 2 + oa / 2, qa = h(ia, oa, oa * 0.19, la), ra = ia * 0.19, sa = ja / 2 - ra, ta = ka * 0.5;
+k(ha.corpo, ga === 2 ? [[qa, 0, 0], [qa, 0, ka]] : [[qa, 1.5, 0], [qa, 0, 2], [qa, 0, ka * 0.34], [qa, 0.9, ka * 0.36, -0.25], [qa, 0, ka * 0.38], [qa, 0, ka - 10], [qa, 3, ka - 3, 0.05], [qa, 9, ka]], { y: pa });
+[-1, 1].forEach(function (Ga) {
+var Ha = Ga * ia * 0.245, Ia = [Ha, sa, 0], Ja = { eixo: [0, 0, 1], c: Ia };
+f().torno(ha.corpo, [[ta - 16, ra * 0.45], [ta - 9, ra * 0.85], [ta + 4, ra], [ta + 6, ra], [ta + 6, ra * 0.94], [ta + 3, ra * 0.94]], na, Ja);
+var Ka = ha.cromo.v.length; f().torno(ha.cromo, ga === 2 ? [[ta + 3, ra * 0.93], [ta + 5.8, ra * 0.93]] : [[ta + 2, ra * 0.93], [ta + 5.8, ra * 0.93], [ta + 5, ra * 0.86], [ta + 3.4, ra * 0.62], [ta + 3, ra * 0.5]], na, Ja); if (ga === 0) S(ha.cromo, Ka, Ia);
+m(ha.placa, Ha, sa, ra * 0.47, ta + 2.6, ta + 5.2, na);
+if (ga < 2) { f().torno(ha.lente, [[ta + 6, ra * 0.95], [ta + 12, ra * 0.93], [ta + 14, ra * 0.86], [ta + 14, ra * 0.8], [ta + 12.6, ra * 0.8], [ta + 6.4, ra * 0.88]], na, { volta: true, eixo: [0, 0, 1], c: Ia });
+[[16, 0.31], [8, 0.155]].forEach(function (La) { for (ma = 0; ma < La[0]; ma++) { var Ma = c * ma / La[0], Na = Ha + ra * La[1] * Math.cos(Ma), Oa = sa + ra * La[1] * Math.sin(Ma), Pa = ra * 0.034; n(ha.led, [[Na - Pa, Oa - Pa], [Na + Pa, Oa - Pa], [Na + Pa, Oa + Pa], [Na - Pa, Oa + Pa]], p(ta + 5.3)); } }); }
+l(ha.corpo, Ha, (pa + oa / 2 + sa - ra * 0.94) / 2, 12, Math.max(4, sa - ra * 0.94 - pa - oa / 2 + 6), ta - 9, ta + 3, 1, ga === 0 ? 2 : 0);
+if (ga === 0) f().torno(ha.cromo, [[6, 2.2], [8.4, 2.2], [9, 1.4]], 10, { eixo: [1, 0, 0], c: [Ha, (pa + oa / 2 + sa - ra * 0.94) / 2, ta - 3] });
+});
+if (ga < 2) l(ha.corpo, ia * 0.355, pa + oa / 2 + 5, 4, 13, ka * 0.45, ka * 0.45 + 4, 1, 1);
+if (ga === 0) {
+var ua = ka + 0.05, va = pa + oa * 0.36, wa = ia * 0.13, xa = g(); v(ha.escuro, -ia * 0.26, pa + oa * 0.32, 8.5, p(ua));
+var ya = [[-0.275, 0.07], [-0.222, -0.31], [-0.2, -0.365], [-0.16, -0.385], [0.16, -0.385], [0.2, -0.365], [0.222, -0.31], [0.275, 0.07]].map(function (Ga) { return [Ga[0] * ia, pa + Ga[1] * oa]; });
+for (ma = 1; ma < ya.length; ma++) { var za = ya[ma - 1], Aa = ya[ma], Ba = Aa[0] - za[0], Ca = Aa[1] - za[1], Da = Math.sqrt(Ba * Ba + Ca * Ca), Ea = Ca / Da * 0.8, Fa = -Ba / Da * 0.8; n(ha.costura, [[za[0] - Ea, za[1] - Fa], [za[0] + Ea, za[1] + Fa], [Aa[0] + Ea, Aa[1] + Fa], [Aa[0] - Ea, Aa[1] - Fa]], p(ka + 0.03), -0.15); }
+n(ha.costura, o(wa + 23, va, 62, 13, 5), p(ua), -0.09); [wa, wa + 11].forEach(function (Ga) { n(ha.escuro, o(Ga, va, 5.4, 5.4, 5), p(ua + 0.06)); }); n(ha.costura, o(wa + 21, va, 6, 6, 5), p(ua + 0.06), -0.22); n(ha.costura, o(wa + 39, va, 21, 7, 4), p(ua + 0.06), -0.2); for (ma = 0; ma < 6; ma++) n(ha.costura, o(wa + 36 + ma * 1.6, va, 0.7, 5, 1), p(ua + 0.1), -0.42);
+[["CARREGANDO", -1], ["LIGADO", 11], ["TESTE", 21.5], ["DESLIGAR", 39]].forEach(function (Ga) { xa.texto(ha.escuro, Ga[0], wa + Ga[1], va - 10.5, 1.8, p(ua), { alinha: "centro", lx: 0.8 }); });
+}
+return [ha, T];
+}
+function V(fa) { var ga = fa === 1 ? "aço pintado branco" : "alumínio pintado preto"; return [["corpo", "corpo", "Carcaça", ga], ["vidro", "face", "Vidro frontal pintado", fa === 1 ? "aço pintado branco" : "alumínio pintado preto"], ["funil", "refletor", "Refletor", "plástico branco azulado"], ["placa", "placa", "Placa de LED", "plástico branco azulado"], ["base", "base", "Base dos LEDs", "alumínio facetado do refletor", "plana"], ["led", "led", "LEDs", "acrílico amarelo do led", "plana"], ["suporte", "suporte", "Suporte em U", fa === 1 ? ga : "metal preto"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "marca", "Marca e rasgos", fa === 1 ? "plástico cinza da marca" : "borracha preta", "plana"]]; }
+function W(fa, ga) {
+var ha = fa.mod === 1 ? 1 : 0, ia = V(ha), ja = r(ia), ka = r(ia), la = fa.W * 1000, ma = fa.H * 1000, na = fa.D * 1000, oa = (fa.g || 0) * d, pa = ga === 0 ? 3 : ga === 1 ? 1 : 0, qa = h(la, ma, 3, pa), ra, sa, ta = la / 200;
+u({ largura: [la, 60, 700], altura: [ma, 50, 700], profundidade: [na, 12, 200], "inclinação": [fa.g || 0, 0, 80] });
+var ua = ha ? { x: 0, y: 0, w: 0.78, h: 0.745 } : { x: 0, y: 0.105, w: 0.81, h: 0.585 }, va = ha ? { w: 0.55, h: 0.42, nx: 8, ny: 6 } : { w: 0.7, h: 0.47, nx: 11, ny: 8 }, wa = ua.x * la, xa = ua.y * ma, ya = ua.w * la, za = ua.h * ma, Aa = h(ya, za, 2, pa), Ba = function (Ua, Va) { return Aa(Ua, Va).map(function (Wa) { return [Wa[0] + wa, Wa[1] + xa]; }); }, Ca = va.w * la, Da = va.h * ma, Ea = -na * 0.42, Fa;
+if (ga === 2) { k(ja.corpo, [[qa, 0, -na], [qa, 0, -0.4]]); l(ja.funil, wa, xa, ya, za, -1, 0, 0, 0); }
+else {
+k(ja.corpo, [[qa, 7 * ta, -na], [qa, 1.5, -na * 0.6], [qa, 0, -na * 0.5], [qa, 0, -0.8], [qa, 0.8, 0, 0.12], [qa, 2.2, 0], [qa, 2.5, -0.9, -0.2], [Ba, -0.8, -0.95], [Ba, -0.8, Ea - 1.2]]);
+f().abrir(ja.vidro); (function () { var Ua = ja.vidro, Va = f(), Wa = qa(2.5), Xa = Aa(0).map(function ($a) { return [$a[0] + wa, $a[1] + xa]; }), Ya = Va.anel(Ua, Wa.map(function ($a) { return [$a[0], $a[1], -0.85, 0]; })), Za = Va.anel(Ua, Xa.map(function ($a) { return [$a[0], $a[1], -0.85, 0]; })), _a = Wa.length; Va.chapa.triangular(Wa.concat(Xa), Wa.map(function ($a, ab) { return ab; }), [Xa.map(function ($a, ab) { return _a + ab; })]).forEach(function ($a) { var ab = $a.map(function (bb) { return bb < _a ? Ya.i + bb : Za.i + bb - _a; }); Va.tri(Ua, ab[0], ab[1], ab[2]); }); Ua.cascas = Ua.cascas || []; Ua.cascas.push([Ua.ini, Ua.f.length]); })();
+Fa = h(Ca, Da, 4.6, pa);
+(function () { var Ua = ja.funil, Va = f(); Va.abrir(Ua); var Wa = Va.anel(Ua, Aa(-0.4).map(function (Ya) { return [Ya[0] + wa, Ya[1] + xa, -0.95, 0]; })), Xa = Va.anel(Ua, Fa(0).map(function (Ya) { return [Ya[0] + wa, Ya[1] + xa, Ea, -0.05]; })); Va.liga(Ua, Wa, Xa); Ua.cascas = Ua.cascas || []; Ua.cascas.push([Ua.ini, Ua.f.length]); })();
+k(ja.placa, [[Fa, -0.3, Ea - 1], [Fa, -0.3, Ea], [Fa, 1.4, Ea + 0.9, 0.05], [Fa, 3, Ea + 0.9], [Fa, 3.6, Ea + 0.3, -0.08]], { x: wa, y: xa });
+var Ga = (Ca - 10) / va.nx, Ha = (Da - 10) / va.ny, Ia = Math.min(Ga * 0.26, 2.6), Ja = Ia * 0.78, Ka = Ea + 0.6;
+for (ra = 0; ra < va.nx; ra++) for (sa = 0; sa < va.ny; sa++) { var La = wa + (ra - (va.nx - 1) / 2) * Ga, Ma = xa + (sa - (va.ny - 1) / 2) * Ha; if (ga === 0) n(ja.base, [[La - Ia * 1.25, Ma - Ja], [La + Ia * 1.25, Ma - Ja], [La + Ia * 1.25, Ma + Ja], [La - Ia * 1.25, Ma + Ja]], p(Ka), -0.12); n(ja.led, [[La - Ia * 0.9, Ma - Ja * 0.8], [La + Ia * 0.9, Ma - Ja * 0.8], [La + Ia * 0.9, Ma + Ja * 0.8], [La - Ia * 0.9, Ma + Ja * 0.8]], p(Ka + 0.06)); }
+if (ga === 0) for (ra = 0; ra < 9; ra++) l(ja.corpo, (ra - 4) * (la - 44 * ta) / 8, 0, 2.6, ma - 40 * ta, -na - 4 * ta, -na + 0.6, 0, 0);
+if (ga === 0 && ha) { v(ja.escuro, 0, -ma * 0.445, ma * 0.055, p(-0.78)); }
+}
+var Na = -ma * 0.13, Oa = -na * 0.5, Pa = ma * 0.63 + 14, Qa = Math.cos(oa), Ra = Math.sin(oa), Sa = la / 2 + 2.6, Ta = 24 * Math.max(0.8, Math.min(1.5, ta));
+s(ja, function (Ua) { var Va = Ua[1] - Na, Wa = Ua[2] - Oa; return [Ua[0], Qa * Va - Ra * Wa, Pa + Ra * Va + Qa * Wa]; });
+[-1, 1].forEach(function (Ua) { g().barra(ka.suporte, f().chapa.virado([[2.4, -Ta / 2], [Pa, -Ta / 2], [Pa + Ta * 0.35, -Ta * 0.35], [Pa + Ta / 2, 0], [Pa + Ta * 0.35, Ta * 0.35], [Pa, Ta / 2], [2.4, Ta / 2]]), Ua > 0 ? Sa : -Sa - 2.4, Ua > 0 ? Sa + 2.4 : -Sa, 0); if (ga < 2) { f().torno(ka.metal, [[Ua * (Sa - 3), 3], [Ua * (Sa + 3.4), 3], [Ua * (Sa + 3.4), 8.4], [Ua * (Sa + 4.8), 8.4], [Ua * (Sa + 4.8), 5.6], [Ua * (Sa + 9), 5.6]], ga === 0 ? 12 : 6, { eixo: [1, 0, 0], c: [0, 0, Pa] }); } });
+l(ka.suporte, 0, 0, 2 * Sa + 4.8, Ta, 0, 2.4, 0, 0); if (ga === 0) [-1, 0, 1].forEach(function (Ua) { n(ka.escuro, o(Ua * Sa * 0.62, 0, Ua ? 16 * ta : 9 * ta, 6.5 * ta, 4), p(2.46)); });
+Object.keys(ja).forEach(function (Ua) { var Va = ja[Ua], Wa = ka[Ua], Xa = Va.v.length, Ya = Va.f.length; Wa.v.forEach(function (Za) { Va.v.push([Za[0], Za[1], Za[2], Za[3] || 0]); }); Wa.f.forEach(function (Za) { Va.f.push([Za[0] + Xa, Za[1] + Xa, Za[2] + Xa]); }); if (Wa.cascas) Va.cascas = (Va.cascas || []).concat(Wa.cascas.map(function (Za) { return [Za[0] + Ya, Za[1] + Ya]; })); });
+return [ja, ia];
+}
+function X(fa) { var ga = fa === 0 || fa === 3 ? "alumínio pintado preto" : "Plástico branco"; return [["corpo", "corpo", "Moldura e corpo", ga], ["aleta", "aleta", "Aletas", ga], ["difusor", "difusor", "Difusor", fa === 0 || fa === 2 ? "acrílico leitoso cinza" : "difusor leitoso"], ["friso", "friso", "Sombra dos degraus", ga, "plana"], ["metal", "metal", "Parafusos", "metal cromado"], ["escuro", "fenda", "Fendas", "borracha preta", "plana"]]; }
+function Y(fa, ga) {
+var ha = Math.round(fa.mod || 0), ia = X(ha), ja = r(ia), ka = fa.W * 1000, la = fa.H * 1000, ma = fa.D * 1000, na = ga === 0 ? 3 : ga === 1 ? 1 : 0, oa, pa = fa.piso === 1 || ha === 3;
+u({ largura: [ka, 25, 600], altura: [la, 25, 600], profundidade: [ma, 15, 400] });
+if (ha === 3) {
+var qa = ga === 0 ? 40 : ga === 1 ? 18 : 10, ra = ka / 2, sa = Math.min(8, ma * 0.09), ta = 2, ua = fa.nicho > 0 ? fa.nicho * 500 : ra * 0.86, va = f().torno, wa = { eixo: [0, 0, 1] };
+va(ja.corpo, ga === 2 ? [[sa, ra], [sa + ta, ra]] : [[sa, ra - 0.5], [sa + 0.4, ra], [sa + ta - 0.7, ra], [sa + ta, ra - 0.8]], qa, wa); va(ja.difusor, [[0, ra - 1.2], [sa, ra - 1.2]], qa, wa);
+var xa = ma - sa - ta, ya = ga === 0 ? xa * 0.15 : 0; va(ja.corpo, [[-xa + ya, ua], [0.2, ua]], qa, wa);
+if (ya) {
+var za = [], Aa = 205 * d + 23 * d, Ba = c - 46 * d, Ca = 34, Da = f().Bruta(); for (oa = 0; oa <= Ca; oa++) za.push([ua * Math.cos(Aa + Ba * oa / Ca), ua * Math.sin(Aa + Ba * oa / Ca)]); for (oa = Ca; oa >= 0; oa--) za.push([(ua - 2.2) * Math.cos(Aa + Ba * oa / Ca), (ua - 2.2) * Math.sin(Aa + Ba * oa / Ca)]);
+g().barra(Da, f().chapa.virado(za), -xa, -xa + ya + 0.1, 0); var Ea = ja.corpo.v.length, Fa = ja.corpo.f.length; Da.v.forEach(function ($a) { ja.corpo.v.push([$a[1], $a[2], $a[0], 0]); }); Da.f.forEach(function ($a) { ja.corpo.f.push([$a[0] + Ea, $a[1] + Ea, $a[2] + Ea]); }); if (Da.cascas) ja.corpo.cascas = (ja.corpo.cascas || []).concat(Da.cascas.map(function ($a) { return [$a[0] + Fa, $a[1] + Fa]; }));
+}
+} else if (ha === 0) {
+var Ga = Math.min(9, ma * 0.14), Ha = Math.min(la * 0.15, 16), Ia = ka * 0.09, Ja = h(ka, la, 2, na), Ka = ka - 2 * Ia, La = la - 2 * Ha, Ma = h(Ka, La, 1.2, na), Na = 5, Oa = La / (Na + 1);
+if (ga === 2) { k(ja.corpo, [[Ja, 1, 0], [Ja, 0, ma - 1]]); l(ja.difusor, 0, 0, Ka, La, ma - 2, ma - 0.4, 0, 0); for (oa = 1; oa <= Na; oa += 2) l(ja.aleta, 0, -La / 2 + oa * Oa, Ka, Oa * 0.5, ma - 1, ma, 0, 0); }
+else {
+k(ja.corpo, [[Ja, 4, 0], [Ja, 4, ma - Ga], [Ja, 0, ma - Ga], [Ja, 0, ma - Ga + 1.6], [Ja, Math.min(Ha, Ia) * 0.55, ma - 0.8, 0.05], [Ja, Math.min(Ha, Ia) * 0.62, ma], [Ma, 0, ma], [Ma, 0, ma - Ga * 0.9, -0.25]], { tri: 6 }); k(ja.difusor, [[Ma, 0.2, ma - Ga - 1], [Ma, 0.2, ma - Ga * 0.85]]);
+for (oa = 1; oa <= Na; oa++) g().barra(ja.aleta, f().chapa.virado([[ma - Ga * 0.8, -La / 2 + oa * Oa - Oa * 0.05], [ma - 1.2, -La / 2 + oa * Oa - Oa * 0.3], [ma - 0.2, -La / 2 + oa * Oa - Oa * 0.24], [ma - 0.2, -La / 2 + oa * Oa + Oa * 0.12], [ma - Ga * 0.8, -La / 2 + oa * Oa + Oa * 0.2]]), -Ka / 2 - 0.4, Ka / 2 + 0.4, 0);
+if (ga === 0) [-1, 1].forEach(function ($a) { var ab = $a * (ka / 2 - Ia * 0.52), bb = ma - 1; f().torno(ja.metal, [[bb - 1, 2.8], [bb + 0.6, 2.8], [bb + 1, 1.8]], 12, { eixo: [0, 0, 1], c: [ab, 0, 0] }); w(ja.escuro, ab, 0, 1.6, bb + 1.05); });
+}
+} else {
+var Pa = ga === 0 ? 10 : ga === 1 ? 4 : 1, Qa = 9.5, Ra = function ($a) { var ab = [], bb = ka / 2 - $a, cb = la / 2 - $a, db; for (db = 0; db <= Pa; db++) { var eb = -1 + 2 * db / Pa; ab.push([bb * (1 - 0.055 * eb * eb), cb * eb]); } for (db = 0; db <= Pa; db++) { var fb = 1 - 2 * db / Pa; ab.push([-bb * (1 - 0.055 * fb * fb), cb * fb]); } return ab; }, Sa = ka * (ha === 1 ? 0.49 : 0.4), Ta = la * (ha === 1 ? 0.36 : 0.465), Ua = ha === 1 ? -la * 0.085 : 0, Va = h(Sa, Ta, 1.8, ga === 2 ? 0 : na);
+if (ga === 2) { k(ja.corpo, [[Ra, 0, 0], [Ra, 0, 3], [Ra, 4, Qa]]); l(ja.difusor, 0, Ua, Sa, Ta, Qa - 1, Qa + 0.2, 0, 0); }
+else {
+k(ja.corpo, [[Ra, 0.6, 0], [Ra, 0, 0.8], [Ra, 0.2, 3.2], [Ra, 2.6, 6.2, 0.04], [Ra, 8, 8.2], [Ra, 15, Qa], [function () { return Va(0).map(function ($a) { return [$a[0], $a[1] + Ua]; }); }, 0, Qa], [function () { return Va(ha === 1 ? 0.3 : 1.6).map(function ($a) { return [$a[0], $a[1] + Ua]; }); }, 0, ha === 1 ? Qa - 7 : Qa - 2.6, -0.12]], { tri: 6 });
+if (ha === 2) k(ja.difusor, [[Va, 1.4, Qa - 2.7], [Va, 1.4, Qa - 2.2]], { y: Ua });
+else {
+var Wa = ga === 0 ? 14 : 5, Xa = Ta / Wa, Ya = [[Qa - 7.2, Ua - Ta / 2 + 0.2]];
+for (oa = 0; oa < Wa; oa++) { var Za = Ua - Ta / 2 + oa * Xa, _a = Qa - 6.6 + 5.8 * (1 - (oa + 0.5) / Wa); Ya.push([_a, Za + (oa ? 0 : 0.2)], [_a - 0.1, Za + Xa - 0.02]);
+if (ga === 0) (function ($a, ab, bb) { n(ja.friso, [[-Sa / 2 + 0.4, $a], [Sa / 2 - 0.4, $a], [Sa / 2 - 0.4, ab], [-Sa / 2 + 0.4, ab]], p(bb + 0.03), -0.13); })(Za + Xa * 0.68, Za + Xa - 0.05, _a); }
+Ya.push([Qa - 7.2, Ua + Ta / 2 - 0.2]); g().barra(ja.aleta, f().chapa.virado(Ya), -Sa / 2 + 0.35, Sa / 2 - 0.35, 0);
+}
+l(ja.corpo, 0, 0, Math.min(ka * 0.72, 52), la * 0.62, -(ma - Qa), 0.4, 2, ga === 0 ? 2 : 0);
+}
+}
+if (pa) s(ja, function ($a) { return [$a[0], $a[2] - (ha === 0 ? ma - 3 : 0), -$a[1]]; });
+return [ja, ia];
+}
+var Z = [["corpo", "corpo", "Trilho", "aço pintado branco"], ["ponta", "ponta", "Tampas e alimentação", "Plástico branco"], ["metal", "metal", "Condutores", "cobre"], ["escuro", "vao", "Vão do trilho", "borracha preta", "plana"]];
+function _(fa, ga) {
+var ha = r(Z), ia = fa.L * 1000, ja = g().barra, ka = f().chapa.virado; u({ comprimento: [ia, 150, 6000] });
+if (ga === 2) l(ha.corpo, 0, 0, ia, 30, 0, 25, 0, 0);
+else { ja(ha.corpo, ka([[0, -15], [25, -15], [25, -6.5], [21.5, -6.5], [21.5, -11], [4, -11], [4, 11], [21.5, 11], [21.5, 6.5], [25, 6.5], [25, 15], [0, 15]]), -ia / 2 + 0.6, ia / 2 - 0.6, 0); [-1, 1].forEach(function (la) { l(ha.metal, 0, la * 9.9, ia - 8, 1.6, 11, 13, 0, 0); }); n(ha.escuro, [[-ia / 2 + 1, -10.8], [ia / 2 - 1, -10.8], [ia / 2 - 1, 10.8], [-ia / 2 + 1, 10.8]], p(4.08)); }
+l(ha.ponta, ia / 2 - 3, 0, 6, 32, 0, 26, ga === 0 ? 1 : 0, ga === 0 ? 2 : 0); l(ha.ponta, -ia / 2 + 31, 0, 62, 32, 0, 26, ga === 0 ? 1 : 0, ga === 0 ? 2 : 0);
+return [t(ha), Z];
+}
+function $(fa, ga) { return fa / 0.059 * (ga ? 0.045 : 0.065); }
+var aa = [["corpo", "corpo", "Corpo e braço", "Plástico branco"], ["adaptador", "adaptador", "Adaptador", "Plástico branco"], ["lente", "lente", "Lente e refletor", "alumínio facetado do refletor"], ["led", "led", "LED", "acrílico creme do led"]];
+function ba(fa, ga) {
+var ha = r(aa), ia = fa.D * 500, ja = fa.L * 1000, ka = (fa.zt || 0) * 1000, la = (fa.g || 0) * d, ma = (fa.a || 0) * d, na = fa.leve > 0, oa = ga === 0 ? (na ? 20 : 36) : ga === 1 ? 16 : 8, pa = ia / 29.5, qa, ra = f();
+u({ "diâmetro": [ia, 8, 200], comprimento: [ja, 20, 700], "inclinação": [fa.g || 0, 0, 90] });
+var sa = [], ta = ga === 0 ? (na ? 5 : 7) : ga === 1 ? 3 : 2, ua = Math.min(ia, ja * 0.5); for (qa = 0; qa <= ta; qa++) { var va = b / 2 * qa / ta; sa.push([ua * (1 - Math.cos(va)) * 0.9, ia * Math.sin(va)]); }
+sa = sa.concat(ga === 2 ? [[ja, ia]] : [[ja - 0.8, ia], [ja, ia - 0.8], [ja, ia * 0.86], [ja - 0.7, ia * 0.84], [ja - 6 * pa, ia * 0.82]]);
+ra.torno(ha.corpo, sa, oa, { eixo: [0, 0, 1] }); D(ha, ia * 0.82, ga === 2 ? ja + 0.3 : ja - 5 * pa, ga, 0, 0, na ? 24 : 64);
+var wa = fa.lat === 1, xa = wa ? 33 * pa : ka > 0 ? 20 * pa : 30 * pa, ya = ka + xa, za = ka + 1000 * $(fa.D, ka > 0), Aa = Math.cos(la), Ba = Math.sin(la), Ca = Math.cos(ma), Da = Math.sin(ma), Ea = 0, Fa = 0;
+if (wa) { Ea = ia; Fa = -ja * 0.3; za = ya + 8 * pa; }
+var Ga = function (La) { var Ma = La[1] + Ea, Na = La[2] + Fa, Oa = Ma * Aa + Na * Ba, Pa = -Ma * Ba + Na * Aa; if (wa) { Oa = -Ma * Aa + Na * Ba; Pa = Ma * Ba + Na * Aa; } return [La[0] * Ca + Oa * Da, -La[0] * Da + Oa * Ca, Pa + za]; };
+["corpo", "lente", "led"].forEach(function (La) { ha[La].v = ha[La].v.map(function (Ma) { var Na = Ga(wa ? [-Ma[0], Ma[1], Ma[2]] : Ma); return [Na[0], Na[1], Na[2], Ma[3] || 0]; }); });
+var Ha = (wa ? 33 : 43) * pa, Ia = ka > 0 ? ka - 0.2 : 0; l(ha.adaptador, 0, 0, Ha, Ha, Ia, ya, ga === 0 ? 3 : 0, ga === 0 ? 2 : 0);
+var Ja = ga === 0 ? (na ? 12 : 24) : 8; if (wa) m(ha.adaptador, 0, 0, 7 * pa, ya - 0.3, za + 1.2 * pa, Ja);
+else { var Ka = (ka > 0 ? 4 : 6) * pa; ra.torno(ha.adaptador, ga === 2 ? [[ya - 0.3, 10 * pa], [za, 9 * pa]] : [[ya - 0.3, 16.5 * pa], [ya + Ka * 0.45, 16 * pa], [ya + Ka, 13.5 * pa], [ya + Ka, 10.4 * pa], [za - 2 * pa, 9.6 * pa], [za + 3 * pa, 7.6 * pa], [za + 5.5 * pa, 3.6 * pa]], Ja, { eixo: [0, 0, 1] }); }
+return [t(ha), aa];
+}
+function ca() { return 0.35; }
+var da = { ele_plafon: B, ele_spot: F, ele_tartaruga: H, ele_bocal: K, ele_calha: M, ele_linear: P, ele_emergencia: R, ele_bloco_emerg: U, ele_refletor: W, ele_balizador: Y, ele_trilho: _, ele_spot_trilho: ba };
+var ea = {
+VERSAO: 1, GERADORES: da, MOLDURA: x, TOM_A_PARTE: true, pivoSpot: $,
+ORCAMENTO: { ele_plafon: 2200, ele_spot: 3600, ele_tartaruga: 5200, ele_bocal: 3600, ele_calha: 5200, ele_linear: 900, ele_emergencia: 3400, ele_bloco_emerg: 4600, ele_refletor: 3000, ele_balizador: 2600, ele_trilho: 700, ele_spot_trilho: 3200 },
+SOMBRA: { ele_plafon: ca, ele_spot: function (fa) { return fa.rec === 1 ? 0.22 : 0.4; }, ele_bocal: ca, ele_linear: ca, ele_calha: function () { return 0.5; }, ele_emergencia: ca, ele_bloco_emerg: function () { return 0.7; }, ele_trilho: function () { return 0.5; }, ele_spot_trilho: function () { return 0.5; }, ele_refletor: function () { return 0.14; }, ele_tartaruga: function (fa) { return fa.mod === 1 ? 0.75 : 0.35; }, ele_balizador: function (fa) { return fa.mod === 0 ? 0.6 : 0.4; } }
+};
+if (typeof module !== "undefined" && module.exports) module.exports = ea;
+a.EleFotoLum = ea;
 })(typeof window !== "undefined" ? window : globalThis);

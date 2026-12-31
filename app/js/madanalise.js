@@ -1,1530 +1,1262 @@
-/* =====================================================================
- * madanalise.js — PÓRTICO ESPACIAL 3D linear (6 gdl por nó) para a
- * estrutura de madeira: motor PURO, ES5, sem DOM, Node-testável.
- *
- * É o MESMO cálculo de checar_mecanismo_V18.py + analise_previa_V18.py
- * (quiosque de referência, modelo CYPE V18, 08/10/2026), refeito em JS para o
- * sistema rodar a análise prévia sozinho, sem o Python. O teste
- * tools/test-mad-analise.js exige as MESMAS reações por pilarete e por
- * hipótese que o reacoes_pilaretes_PREVIA_V18.json — se mudar algo aqui,
- * a prova diz o que mudou. Convenções reproduzidas do Python (não "melhorar"):
- *
- *   · Barra: Euler-Bernoulli 12×12 local. EA/L axial; GJ/L torção com
- *     J = a·c³·(1/3 − 0,21·c/a·(1 − c⁴/(12a⁴))), a = max(b,h), c = min(b,h);
- *     flexão em z local (gdl 2,4,8,10) com Iy = b·h³/12 e sinal −;
- *     flexão em y local (gdl 1,5,7,11) com Iz = h·b³/12 e sinal +.
- *   · E da seção = E_MPa·1000 (kN/m²) se houver, senão tabela por material
- *     (C40 Dicotiledônea 19,5e6 · C25 Conífera 8,5e6 kN/m²). G = E/(2(1+ν))
- *     se a seção tem "nu", senão E/16 (madeira). Placas: G = E/2,6.
- *   · Eixos locais: ex = j − i; ey = ey_ref projetado ⟂ ex (se a barra traz
- *     rot_livre) ou, sem referência, cross(ref, ex) com ref = Z, trocada
- *     por X se |ex_z| ≥ 0,95; ez = cross(ex, ey). T = 4 blocos 3×3.
- *   · Liberações por condensação estática: art_ini = rótula nos 2 planos
- *     no nó i (gdl 4,5); garfo_fim = só o giro em torno de rot_livre no
- *     nó j (gdl 10, com ey = rot_livre).
- *   · Placas: malha triangulada de barras com o E da placa, seção t×t,
- *     costurando a cadeia de baixo (z < zm) e a de cima (z ≥ zm), ordenadas
- *     ao longo da direção horizontal baixo[último] − baixo[0]; arestas
- *     repetidas dentro da mesma placa entram uma vez só.
- *   · Apoios: os 6 gdl do nó do apoio engastados.
- *   · Cargas: peso próprio por γ do MATERIAL (10 kN/m³ C40 Tatajuba
- *     1.000 kg/m³ · 6 kN/m³ C25 Pinus 600 kg/m³ — analise_previa_V18.py
- *     linha 22), concentrado a L/2; ops uniforme/faixa/concentrada viram
- *     força no nó pela regra da alavanca (soma exata; momentos de
- *     engastamento perfeito desprezados). Hipóteses: ["PP"] + as do
- *     ops_cargas em ordem numérica da chave.
- *   · Solução: (K_livre + 1e-6·I) u = F. Reação = K[fixos,:]·u − F[fixos],
- *     somada por pilarete (Rz = N, Rx = Vx, Ry = Vy, Mx, My).
- *
- * SOLVER: Cholesky em PERFIL (skyline) após reordenação Reverse
- * Cuthill–McKee do grafo dos gdl livres; uma fatoração serve a todas as
- * hipóteses. ~8.700 gdl rodam em poucos segundos.
- *
- * MECANISMO: partes sem apoio → erro claro com os nós; deslocamento > 100 m
- * (a única coisa que segura é a mola de 1e-6) → erro com os nós suspeitos,
- * como o checar_mecanismo_V18.py.
- *
- * OPÇÕES ALÉM DO PYTHON (padrão = igual ao Python; a regressão exige isso):
- *   · placa: "casca" → cada placa vira uma malha de CASCA PLANA de 4 nós
- *     (membrana Q4 + modos incompatíveis com a correção de Taylor; flexão
- *     MITC4; giro no plano por penalidade de Hughes–Brezzi), gerada do
- *     polígono (cadeia de baixo = dormente, de cima = guia), com E, t, ν da
- *     placa, ligada à estrutura SÓ pelos vértices do polígono (os nós
- *     internos e os do contorno entre vértices são da placa), como o CYPE.
- *     malha = tamanho do elemento (m, padrão 0,3 — convergido: 0,15 muda
- *     as reações < 0,15 kN); drilling = alfa da penalidade (padrão 1e-3,
- *     insensível de 1e-5 a 1).
- *   · cortante: true → barras de Timoshenko (Φ = 12EI/(κGA L²), κ = 5/6).
- *     No Quiosque pesa muito: há vãos curtos e altos (barrote 12×16 com vão
- *     de 0,26 m entre as VP D e C; VP 12×30 sobre pares de apoios a
- *     0,10–0,20 m) e a madeira tem G = E/16.
- *   · cargas(..., {cargaNodal: "consistente"}) → forças E momentos de
- *     engastamento perfeito (Hermite, com condensação nas liberações) em
- *     vez da regra da alavanca; peso próprio distribuído.
- *
- * API
- *   MadAnalise.montar(modelo, placas, opcoes) -> M (montado)
- *       modelo  = modelo_V18.json ({nos, barras, secoes, apoios})
- *       placas  = placas_V18.json ({placas:[...]}) ou o array, ou null
- *       opcoes  = {gama:{material:kN/m³}, E_MAT:{material:kN/m²},
- *                  regularizacao:1e-6, placa:"barras"|"casca", malha:0.3,
- *                  drilling:1e-3, cortante:false}
- *   MadAnalise.cargas(M, ops, opcoes) -> C ({hips, F[hip] Float64Array, tot})
- *       ops = ops_cargas_V18.json ({hipoteses:{"1":"CP",...}, ops:[...]})
- *       opcoes.cargaNodal = "alavanca" (padrão, Python) | "consistente"
- *   MadAnalise.resolver(M, C) -> {hips, U, reacoes[], somas[], ms}
- *       reacoes[] = [{id, casos:{hip:{N,Vx,Vy,Mx,My}}}] ordenado como o Python
- *   MadAnalise.esforcos(M, C, R, opcoes) -> esforços por barra e hipótese (eixos locais; N>0 tração; ver a
- *       convenção de sinais no bloco "esforços nas barras") nas pontas e em estações;
- *       MadAnalise.combinar(esf, [{nome, fatores:{hip:coef}}]) soma linear (ELU/ELS)
- *   MadAnalise.estabilidade(M, C, R, opcoes) -> {combinacoes:[{nome, alphaCr, modo, pilares:[{barra,N,L,I,L0,beta}]}],
- *       alphaCrMin, betaPorPilar} flambagem GLOBAL por autovalor (porta de estabilidade_V18.py; ver o bloco
- *       "ESTABILIDADE GLOBAL" para o método, a Kg de corda e o que entra com placa = barras / casca)
- *   MadAnalise.checarMecanismo(M) -> {partesSoltas, nosFlexiveis, ok}
- *       (mesma checagem do checar_mecanismo_V18.py: carga unitária −Z,+X,+Y)
- *   MadAnalise.casca.{elemento, sistema, resolver, esforcos} → casca isolada
- *       (provas: patch tests, Navier, viga-parede — ver o fim do arquivo)
- *
- * UNIDADES: m, kN, kN·m. Teste: node tools/test-mad-analise.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var MadAnalise = {};
-
-  var E_MAT = { "Dicotiledônea C40, 2ª categoria": 19.5e6, "Conífera C25": 8.5e6 };
-  var GAMA = { "Dicotiledônea C40, 2ª categoria": 10.0, "Conífera C25": 6.0 };
-  var DIRS = { "+X": [0, 1], "-X": [0, -1], "+Y": [1, 1], "-Y": [1, -1], "+Z": [2, 1], "-Z": [2, -1] };
-
-  /* ---------- vetores 3D ---------- */
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function cross(a, b) {
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  }
-  function norma(a) { return Math.sqrt(dot(a, a)); }
-  function unit(a) { var n = norma(a); return [a[0] / n, a[1] / n, a[2] / n]; }
-
-  /* ---------- seção ---------- */
-  function secao(modelo, g, tabE) {
-    var s = modelo.secoes[g];
-    if (!s) throw new Error("Seção '" + g + "' não existe em modelo.secoes");
-    var E = (s.E_MPa || 0) * 1000.0;
-    if (!E) {
-      E = tabE[s.material];
-      if (!E) throw new Error("Seção '" + g + "': sem E_MPa e material '" + s.material + "' sem E na tabela");
-    }
-    var G = (s.nu !== undefined && s.nu !== null) ? E / (2 * (1 + s.nu)) : E / 16.0;
-    return { E: E, G: G, b: s.b_cm / 100.0, h: s.h_cm / 100.0 };
-  }
-
-  /* ---------- matriz local 12×12 (com liberações por condensação) ---------- */
-  function zeros12() {
-    var k = [], i;
-    for (i = 0; i < 12; i++) k.push(new Float64Array(12));
-    return k;
-  }
-
-  /** resolve A x = B (A n×n, B n×m) por eliminação com pivô parcial; A, B pequenos */
-  function resolverPequeno(A, B) {
-    var n = A.length, m = B[0].length, i, j, k, p, t, f;
-    var a = [], b = [];
-    for (i = 0; i < n; i++) { a.push(A[i].slice()); b.push(B[i].slice()); }
-    for (i = 0; i < n; i++) {
-      p = i;
-      for (j = i + 1; j < n; j++) if (Math.abs(a[j][i]) > Math.abs(a[p][i])) p = j;
-      if (Math.abs(a[p][i]) < 1e-300) throw new Error("Liberação singular na condensação da barra");
-      t = a[i]; a[i] = a[p]; a[p] = t; t = b[i]; b[i] = b[p]; b[p] = t;
-      for (j = i + 1; j < n; j++) {
-        f = a[j][i] / a[i][i];
-        for (k = i; k < n; k++) a[j][k] -= f * a[i][k];
-        for (k = 0; k < m; k++) b[j][k] -= f * b[i][k];
-      }
-    }
-    for (i = n - 1; i >= 0; i--) {
-      for (k = 0; k < m; k++) {
-        t = b[i][k];
-        for (j = i + 1; j < n; j++) t -= a[i][j] * b[j][k];
-        b[i][k] = t / a[i][i];
-      }
-    }
-    return b;
-  }
-
-  /** cortante = true → Timoshenko (Przemieniecki): Φ = 12EI/(κGA·L²), κ = 5/6 (seção retangular) */
-  function kLocal(L, E, G, b, h, liberar, cortante) {
-    var A = b * h, Iy = b * h * h * h / 12, Iz = h * b * b * b / 12;
-    var a_ = Math.max(b, h), c_ = Math.min(b, h);
-    var J = a_ * Math.pow(c_, 3) * (1 / 3 - 0.21 * c_ / a_ * (1 - Math.pow(c_, 4) / (12 * Math.pow(a_, 4))));
-    var k = zeros12(), p, q;
-    function put(idx, m) {
-      for (p = 0; p < idx.length; p++) for (q = 0; q < idx.length; q++) k[idx[p]][idx[q]] += m[p][q];
-    }
-    var ea = E * A / L, gj = G * J / L;
-    put([0, 6], [[ea, -ea], [-ea, ea]]);
-    put([3, 9], [[gj, -gj], [-gj, gj]]);
-    var jobs = [[Iz, [1, 5, 7, 11], 1], [Iy, [2, 4, 8, 10], -1]], n, I_, idx, s, c, m;
-    for (n = 0; n < 2; n++) {
-      I_ = jobs[n][0]; idx = jobs[n][1]; s = jobs[n][2];
-      var fi = cortante ? 12 * E * I_ / (5 / 6 * G * A * L * L) : 0;
-      c = E * I_ / ((1 + fi) * L * L * L);
-      m = [[12, 6 * L * s, -12, 6 * L * s], [6 * L * s, (4 + fi) * L * L, -6 * L * s, (2 - fi) * L * L],
-           [-12, -6 * L * s, 12, -6 * L * s], [6 * L * s, (2 - fi) * L * L, -6 * L * s, (4 + fi) * L * L]];
-      for (p = 0; p < 4; p++) for (q = 0; q < 4; q++) m[p][q] *= c;
-      put(idx, m);
-    }
-    if (liberar && liberar.length) {
-      var keep = [], i, j;
-      for (i = 0; i < 12; i++) if (liberar.indexOf(i) < 0) keep.push(i);
-      var Krr = [], Kkr = [], r;
-      for (i = 0; i < liberar.length; i++) {
-        r = [];
-        for (j = 0; j < liberar.length; j++) r.push(k[liberar[i]][liberar[j]]);
-        Krr.push(r);
-      }
-      // Krr·X = Krk  (Krk = Kkr^T), X (nr × nk)
-      var Krk = [];
-      for (i = 0; i < liberar.length; i++) {
-        r = [];
-        for (j = 0; j < keep.length; j++) r.push(k[liberar[i]][keep[j]]);
-        Krk.push(r);
-      }
-      var X = resolverPequeno(Krr, Krk), k2 = zeros12(), v, t;
-      for (i = 0; i < keep.length; i++) {
-        for (j = 0; j < keep.length; j++) {
-          v = k[keep[i]][keep[j]];
-          for (t = 0; t < liberar.length; t++) v -= k[keep[i]][liberar[t]] * X[t][j];
-          k2[keep[i]][keep[j]] = v;
-        }
-      }
-      k = k2;
-    }
-    return k;
-  }
-
-  /** linhas da rotação R (ex, ey, ez); mesma escolha de eixos do Python */
-  function rotacao(p, q, eyRef) {
-    var d = sub(q, p), L = norma(d), ex = [d[0] / L, d[1] / L, d[2] / L], ey;
-    if (eyRef) {
-      var r = [eyRef[0], eyRef[1], eyRef[2]], pr = dot(r, ex);
-      ey = [r[0] - pr * ex[0], r[1] - pr * ex[1], r[2] - pr * ex[2]];
-    } else {
-      var ref = Math.abs(ex[2]) < 0.95 ? [0, 0, 1.0] : [1.0, 0, 0];
-      ey = cross(ref, ex);
-    }
-    ey = unit(ey);
-    var ez = cross(ex, ey);
-    return { R: [ex, ey, ez], L: L };
-  }
-
-  /** k_global = Tᵀ k T com T = diag(R,R,R,R) */
-  function kGlobal(kl, R) {
-    var tmp = zeros12(), kg = zeros12(), i, j, a, bI, bJ, s, r, c;
-    // tmp = kl · T   (T[i][j] = R[i%3][j%3] se mesmo bloco)
-    for (i = 0; i < 12; i++) {
-      for (j = 0; j < 12; j++) {
-        bJ = j - (j % 3); s = 0;
-        for (a = 0; a < 3; a++) s += kl[i][bJ + a] * R[a][j % 3];
-        tmp[i][j] = s;
-      }
-    }
-    // kg = Tᵀ · tmp
-    for (i = 0; i < 12; i++) {
-      bI = i - (i % 3);
-      for (j = 0; j < 12; j++) {
-        s = 0;
-        for (a = 0; a < 3; a++) s += R[a][i % 3] * tmp[bI + a][j];
-        kg[i][j] = s;
-      }
-    }
-    return kg;
-  }
-
-  /** k_global = Tᵀ k T para nb blocos 3×3 iguais a R (k denso nb·3 × nb·3) */
-  function transformar(kl, R, nb) {
-    var n = 3 * nb, tmp = [], kg = [], i, j, a, s, bI, bJ;
-    for (i = 0; i < n; i++) { tmp.push(new Float64Array(n)); kg.push(new Float64Array(n)); }
-    for (i = 0; i < n; i++) {
-      for (j = 0; j < n; j++) {
-        bJ = j - (j % 3); s = 0;
-        for (a = 0; a < 3; a++) s += kl[i][bJ + a] * R[a][j % 3];
-        tmp[i][j] = s;
-      }
-    }
-    for (i = 0; i < n; i++) {
-      bI = i - (i % 3);
-      for (j = 0; j < n; j++) {
-        s = 0;
-        for (a = 0; a < 3; a++) s += R[a][i % 3] * tmp[bI + a][j];
-        kg[i][j] = s;
-      }
-    }
-    return kg;
-  }
-
-  /* =====================================================================
-   * CASCA PLANA de 4 nós (opcoes.placa = "casca"), 6 gdl por nó
-   * (ux, uy, uz, rx, ry, rz), elemento plano no plano médio dos 4 nós:
-   *   · MEMBRANA: Q4 isoparamétrico + 2 modos incompatíveis por direção
-   *     (Wilson, com a correção de Taylor–Beresford–Wilson 1976: derivadas
-   *     dos modos com J do centro e fator detJ0/detJ → passa no patch test
-   *     em malha distorcida; flexão no plano sem travamento por cortante,
-   *     que é o que importa numa parede de contraventamento).
-   *   · FLEXÃO: MITC4 (Dvorkin–Bathe 1984), Reissner–Mindlin com cortante
-   *     transversal interpolada nos pontos de amarração (meio dos lados):
-   *     sem travamento em placa fina, passa no patch test de momento
-   *     constante, κ = 5/6.
-   *   · GIRO NO PLANO ("drilling"): penalidade de Hughes–Brezzi
-   *     γ·t·∫(θz − ω)² dA, ω = ½(∂v/∂x − ∂u/∂y) da parte compatível,
-   *     γ = alfa·G (alfa = opcoes.drilling, padrão 1e-3): zero energia em
-   *     movimento de corpo rígido, só tira a singularidade do rz.
-   * Convenção local: βx = θy, βy = −θx (u = z·θy, v = −z·θx).
-   * ===================================================================== */
-  var GQ = 1 / Math.sqrt(3), GPT = [[-GQ, -GQ], [GQ, -GQ], [GQ, GQ], [-GQ, GQ]];
-  var XI4 = [-1, 1, 1, -1], ETA4 = [-1, -1, 1, 1];
-
-  function q4(xi, eta, xl, yl) {
-    var N = [], Nxi = [], Neta = [], i, j11 = 0, j12 = 0, j21 = 0, j22 = 0;
-    for (i = 0; i < 4; i++) {
-      N.push(0.25 * (1 + XI4[i] * xi) * (1 + ETA4[i] * eta));
-      Nxi.push(0.25 * XI4[i] * (1 + ETA4[i] * eta));
-      Neta.push(0.25 * ETA4[i] * (1 + XI4[i] * xi));
-    }
-    for (i = 0; i < 4; i++) { j11 += Nxi[i] * xl[i]; j12 += Nxi[i] * yl[i]; j21 += Neta[i] * xl[i]; j22 += Neta[i] * yl[i]; }
-    var det = j11 * j22 - j12 * j21;
-    if (!(det > 0)) throw new Error("Elemento de casca distorcido ou com nós fora de ordem (det J = " + det + ")");
-    var i11 = j22 / det, i12 = -j12 / det, i21 = -j21 / det, i22 = j11 / det, Nx = [], Ny = [];
-    for (i = 0; i < 4; i++) { Nx.push(i11 * Nxi[i] + i12 * Neta[i]); Ny.push(i21 * Nxi[i] + i22 * Neta[i]); }
-    return { N: N, Nxi: Nxi, Neta: Neta, j11: j11, j12: j12, j21: j21, j22: j22, det: det,
-             i11: i11, i12: i12, i21: i21, i22: i22, Nx: Nx, Ny: Ny };
-  }
-
-  /** modos incompatíveis no ponto (xi, eta): linhas de B (3×4) sobre (a5u, a6u, a5v, a6v) */
-  function bIncomp(q, q0, xi, eta) {
-    var f = q0.det / q.det;
-    var p5x = q0.i11 * (-2 * xi) * f, p5y = q0.i21 * (-2 * xi) * f;
-    var p6x = q0.i12 * (-2 * eta) * f, p6y = q0.i22 * (-2 * eta) * f;
-    return [[p5x, p6x, 0, 0], [0, 0, p5y, p6y], [p5y, p6y, p5x, p6x]];
-  }
-  function bMembrana(q) {           // 3×8 sobre (u1, v1, ..., u4, v4)
-    var B = [new Float64Array(8), new Float64Array(8), new Float64Array(8)], i;
-    for (i = 0; i < 4; i++) {
-      B[0][2 * i] = q.Nx[i]; B[1][2 * i + 1] = q.Ny[i];
-      B[2][2 * i] = q.Ny[i]; B[2][2 * i + 1] = q.Nx[i];
-    }
-    return B;
-  }
-  function bFlexao(q) {             // 3×12 sobre (w, θx, θy) por nó: curvaturas κx, κy, κxy
-    var B = [new Float64Array(12), new Float64Array(12), new Float64Array(12)], i;
-    for (i = 0; i < 4; i++) {
-      B[0][3 * i + 2] = q.Nx[i];
-      B[1][3 * i + 1] = -q.Ny[i];
-      B[2][3 * i + 1] = -q.Nx[i]; B[2][3 * i + 2] = q.Ny[i];
-    }
-    return B;
-  }
-  /** cortante covariante γξz (dir 0) ou γηz (dir 1) no ponto (xi, eta), linha sobre (w, θx, θy)·4 */
-  function gCov(xi, eta, xl, yl, dir) {
-    var q = q4(xi, eta, xl, yl), g = new Float64Array(12), i;
-    var dx = dir === 0 ? q.j11 : q.j21, dy = dir === 0 ? q.j12 : q.j22;
-    for (i = 0; i < 4; i++) {
-      g[3 * i] = dir === 0 ? q.Nxi[i] : q.Neta[i];
-      g[3 * i + 1] = -q.N[i] * dy;
-      g[3 * i + 2] = q.N[i] * dx;
-    }
-    return g;
-  }
-  function amarracao(xl, yl) {      // pontos MITC4: A(0,1), C(0,−1) para γξz; D(1,0), B(−1,0) para γηz
-    return { A: gCov(0, 1, xl, yl, 0), C: gCov(0, -1, xl, yl, 0), D: gCov(1, 0, xl, yl, 1), B: gCov(-1, 0, xl, yl, 1) };
-  }
-  function bCortante(q, tp, xi, eta) {   // 2×12: γxz, γyz cartesianas
-    var gx = new Float64Array(12), gy = new Float64Array(12), k, ge, gn;
-    for (k = 0; k < 12; k++) {
-      ge = 0.5 * (1 - eta) * tp.C[k] + 0.5 * (1 + eta) * tp.A[k];
-      gn = 0.5 * (1 - xi) * tp.B[k] + 0.5 * (1 + xi) * tp.D[k];
-      gx[k] = q.i11 * ge + q.i12 * gn;
-      gy[k] = q.i21 * ge + q.i22 * gn;
-    }
-    return [gx, gy];
-  }
-  function somaBtDB(K, B, D, f, idx) {   // K[idx,idx] += f·Bᵀ D B
-    var nr = B.length, nc = B[0].length, DB = [], r, s, a, b, v;
-    for (r = 0; r < nr; r++) {
-      DB.push(new Float64Array(nc));
-      for (a = 0; a < nc; a++) { v = 0; for (s = 0; s < nr; s++) v += D[r][s] * B[s][a]; DB[r][a] = v; }
-    }
-    for (a = 0; a < nc; a++) {
-      for (b = 0; b < nc; b++) {
-        v = 0;
-        for (r = 0; r < nr; r++) v += B[r][a] * DB[r][b];
-        if (v !== 0) K[idx ? idx[a] : a][idx ? idx[b] : b] += f * v;
-      }
-    }
-  }
-
-  /** elemento de casca de 4 nós P[0..3] (pontos 3D, ordem em volta do contorno) */
-  function quadCasca(P, E, nu, t, alfaDrill) {
-    var a = [P[1][0] - P[0][0] + P[2][0] - P[3][0], P[1][1] - P[0][1] + P[2][1] - P[3][1], P[1][2] - P[0][2] + P[2][2] - P[3][2]];
-    var b = [P[2][0] - P[1][0] + P[3][0] - P[0][0], P[2][1] - P[1][1] + P[3][1] - P[0][1], P[2][2] - P[1][2] + P[3][2] - P[0][2]];
-    var ez = unit(cross(a, b)), ex = unit(a), ey = cross(ez, ex), c = [0, 0, 0], xl = [], yl = [], i, k, g;
-    for (i = 0; i < 4; i++) for (k = 0; k < 3; k++) c[k] += P[i][k] / 4;
-    for (i = 0; i < 4; i++) { xl.push(dot(sub(P[i], c), ex)); yl.push(dot(sub(P[i], c), ey)); }
-    var Dm = E / (1 - nu * nu) * t, G = E / (2 * (1 + nu)), Db = E * t * t * t / (12 * (1 - nu * nu)), Gs = 5 / 6 * G * t;
-    var DM = [[Dm, nu * Dm, 0], [nu * Dm, Dm, 0], [0, 0, (1 - nu) / 2 * Dm]];
-    var DBf = [[Db, nu * Db, 0], [nu * Db, Db, 0], [0, 0, (1 - nu) / 2 * Db]];
-    var DS = [[Gs, 0], [0, Gs]], gam = (alfaDrill === undefined ? 1e-3 : alfaDrill) * G * t;
-    var q0 = q4(0, 0, xl, yl), tp = amarracao(xl, yl);
-    var Kcc = [], Kci = [], Kii = [], K = [];
-    for (i = 0; i < 8; i++) Kcc.push(new Float64Array(8));
-    for (i = 0; i < 24; i++) K.push(new Float64Array(24));
-    for (i = 0; i < 4; i++) Kii.push(new Float64Array(4));
-    var Kfull = [];                  // 12×12 de membrana [compatível 8 | incompatível 4]
-    for (i = 0; i < 12; i++) Kfull.push(new Float64Array(12));
-    var idxPl = [], idxDr = [];
-    for (i = 0; i < 4; i++) { idxPl.push(6 * i + 2, 6 * i + 3, 6 * i + 4); idxDr.push(6 * i, 6 * i + 1, 6 * i + 5); }
-    for (g = 0; g < 4; g++) {
-      var xi = GPT[g][0], eta = GPT[g][1], q = q4(xi, eta, xl, yl), Bc = bMembrana(q), Bi = bIncomp(q, q0, xi, eta);
-      var Bm = [], r;
-      for (r = 0; r < 3; r++) {
-        var row = new Float64Array(12);
-        for (k = 0; k < 8; k++) row[k] = Bc[r][k];
-        for (k = 0; k < 4; k++) row[8 + k] = Bi[r][k];
-        Bm.push(row);
-      }
-      somaBtDB(Kfull, Bm, DM, q.det, null);
-      somaBtDB(K, bFlexao(q), DBf, q.det, idxPl);
-      somaBtDB(K, bCortante(q, tp, xi, eta), DS, q.det, idxPl);
-      var bd = new Float64Array(12);  // θz − ω sobre (u, v, θz) por nó
-      for (i = 0; i < 4; i++) { bd[3 * i] = 0.5 * q.Ny[i]; bd[3 * i + 1] = -0.5 * q.Nx[i]; bd[3 * i + 2] = q.N[i]; }
-      somaBtDB(K, [bd], [[gam]], q.det, idxDr);
-    }
-    // condensação dos modos incompatíveis
-    var Kic = [], Xc, j;
-    for (i = 0; i < 4; i++) {
-      Kic.push([]);
-      for (j = 0; j < 4; j++) Kii[i][j] = Kfull[8 + i][8 + j];
-      for (j = 0; j < 8; j++) Kic[i].push(Kfull[8 + i][j]);
-    }
-    var KiiA = []; for (i = 0; i < 4; i++) KiiA.push(Array.prototype.slice.call(Kii[i]));
-    Xc = resolverPequeno(KiiA, Kic);         // α = −Xc·uc
-    for (i = 0; i < 8; i++) {
-      for (j = 0; j < 8; j++) {
-        var v = Kfull[i][j];
-        for (k = 0; k < 4; k++) v -= Kfull[i][8 + k] * Xc[k][j];
-        K[6 * (i >> 1) + (i & 1)][6 * (j >> 1) + (j & 1)] += v;
-      }
-    }
-    var R = [ex, ey, ez];
-    return { K: transformar(K, R, 8), R: R, xl: xl, yl: yl, Xc: Xc, DM: DM, DB: DBf, DS: DS, tp: tp, q0: q0, t: t };
-  }
-
-  /** esforços no ponto (xi, eta) (padrão: centro): N = [Nx, Ny, Nxy] (kN/m), M = [Mx, My, Mxy] (kN·m/m),
-   *  Q = [Qx, Qy] (kN/m), no sistema local do elemento; ug = 24 deslocamentos globais do elemento */
-  function esforcosCasca(el, ug, xi, eta) {
-    xi = xi || 0; eta = eta || 0;
-    var ul = new Float64Array(24), i, a, b, r, k;
-    for (i = 0; i < 8; i++) for (a = 0; a < 3; a++) { var s = 0; for (b = 0; b < 3; b++) s += el.R[a][b] * ug[3 * i + b]; ul[3 * i + a] = s; }
-    var q = q4(xi, eta, el.xl, el.yl), uc = [], pl = [];
-    for (i = 0; i < 4; i++) { uc.push(ul[6 * i], ul[6 * i + 1]); pl.push(ul[6 * i + 2], ul[6 * i + 3], ul[6 * i + 4]); }
-    var al = [];
-    for (k = 0; k < 4; k++) { var s2 = 0; for (i = 0; i < 8; i++) s2 -= el.Xc[k][i] * uc[i]; al.push(s2); }
-    var Bc = bMembrana(q), Bi = bIncomp(q, el.q0, xi, eta), eps = [0, 0, 0], kap = [0, 0, 0], gam = [0, 0];
-    for (r = 0; r < 3; r++) {
-      for (i = 0; i < 8; i++) eps[r] += Bc[r][i] * uc[i];
-      for (i = 0; i < 4; i++) eps[r] += Bi[r][i] * al[i];
-    }
-    var Bb = bFlexao(q), Bs = bCortante(q, el.tp, xi, eta);
-    for (r = 0; r < 3; r++) for (i = 0; i < 12; i++) kap[r] += Bb[r][i] * pl[i];
-    for (r = 0; r < 2; r++) for (i = 0; i < 12; i++) gam[r] += Bs[r][i] * pl[i];
-    function mul(D, v) { return D.map(function (row) { var s3 = 0; for (var c = 0; c < v.length; c++) s3 += row[c] * v[c]; return s3; }); }
-    return { N: mul(el.DM, eps), M: mul(el.DB, kap), Q: mul(el.DS, gam), eps: eps, kap: kap, gam: gam };
-  }
-
-  function somarK(rows, dofs, kg) {
-    var n = dofs.length, p, q, v, row;
-    for (p = 0; p < n; p++) {
-      row = rows[dofs[p]];
-      for (q = 0; q < n; q++) {
-        v = kg[p][q];
-        if (v !== 0) row.set(dofs[q], (row.get(dofs[q]) || 0) + v);
-      }
-    }
-  }
-
-  /** malha estruturada da placa a partir do polígono (cadeia de baixo = dormente, de cima = guia).
-   *  Colunas em todos os vértices das duas cadeias (parâmetro normalizado em cada cadeia) mais
-   *  subdivisões até o tamanho h; linhas retas entre a cadeia de baixo e a de cima. Só os nós nos
-   *  vértices do polígono são da estrutura; os outros (inclusive no contorno) são da placa. */
-  function malhaPlaca(baixo, cima, X, h) {
-    var d = sub(X[baixo[baixo.length - 1]], X[baixo[0]]);
-    d[2] = 0; d = unit(d);
-    function ch(k) { return dot(X[k], d); }
-    function cmp(a, b) { return ch(a) - ch(b); }
-    baixo = baixo.slice().sort(cmp); cima = cima.slice().sort(cmp);
-    function params(c) {
-      var s0 = ch(c[0]), L = ch(c[c.length - 1]) - s0;
-      return c.map(function (k) { return L > 0 ? (ch(k) - s0) / L : 0; });
-    }
-    var xb = params(baixo), xt = params(cima), nb = baixo.length, nt = cima.length, k, i, j;
-    var Lref = 0.5 * (ch(baixo[nb - 1]) - ch(baixo[0]) + ch(cima[nt - 1]) - ch(cima[0])), tol = Math.min(0.3 * h, 0.06);
-    // 1) pares vértice de baixo × vértice de cima a menos de tol (mais próximos primeiro, sem cruzar); as pontas sempre
-    var cand = [], parB = new Int32Array(nb).fill(-1), parT = new Int32Array(nt).fill(-1);
-    for (i = 0; i < nb; i++) for (j = 0; j < nt; j++) {
-      var dd = Math.abs(xb[i] - xt[j]) * Lref;
-      if (dd < tol || (i === 0 && j === 0) || (i === nb - 1 && j === nt - 1)) cand.push([((i === 0 && j === 0) || (i === nb - 1 && j === nt - 1)) ? -1 : dd, i, j]);
-    }
-    cand.sort(function (p, q) { return p[0] - q[0]; });
-    for (k = 0; k < cand.length; k++) {
-      i = cand[k][1]; j = cand[k][2];
-      if (parB[i] >= 0 || parT[j] >= 0) continue;
-      var cruza = false, ii;
-      for (ii = 0; ii < nb && !cruza; ii++) if (parB[ii] >= 0 && ((ii < i) !== (parB[ii] < j))) cruza = true;
-      if (!cruza) { parB[i] = j; parT[j] = i; }
-    }
-    // 2) entre pares consecutivos, intercala os vértices sem par pelo parâmetro local de cada cadeia
-    var cols = [];
-    var pares = [];
-    for (i = 0; i < nb; i++) if (parB[i] >= 0) pares.push([i, parB[i]]);
-    for (k = 0; k < pares.length; k++) {
-      var P = pares[k];
-      cols.push({ xib: xb[P[0]], xit: xt[P[1]], nb: baixo[P[0]], nt: cima[P[1]] });
-      if (k === pares.length - 1) break;
-      var Q = pares[k + 1], sol = [];
-      for (i = P[0] + 1; i < Q[0]; i++) sol.push({ u: (xb[i] - xb[P[0]]) / (xb[Q[0]] - xb[P[0]]), b: i, t: -1 });
-      for (j = P[1] + 1; j < Q[1]; j++) sol.push({ u: (xt[j] - xt[P[1]]) / (xt[Q[1]] - xt[P[1]]), b: -1, t: j });
-      sol.sort(function (p, q) { return p.u - q.u; });
-      for (i = 0; i < sol.length; i++) {
-        var s = sol[i], u = Math.min(Math.max(s.u, 1e-6), 1 - 1e-6);
-        cols.push({ xib: s.b >= 0 ? xb[s.b] : xb[P[0]] + u * (xb[Q[0]] - xb[P[0]]),
-                    xit: s.t >= 0 ? xt[s.t] : xt[P[1]] + u * (xt[Q[1]] - xt[P[1]]),
-                    nb: s.b >= 0 ? baixo[s.b] : -1, nt: s.t >= 0 ? cima[s.t] : -1 });
-      }
-    }
-    function pontoCadeia(c, xs, xi) {
-      var i2 = 0;
-      while (i2 < xs.length - 2 && xi > xs[i2 + 1]) i2++;
-      var f = xs[i2 + 1] > xs[i2] ? (xi - xs[i2]) / (xs[i2 + 1] - xs[i2]) : 0, A = X[c[i2]], B = X[c[i2 + 1]];
-      return [A[0] + f * (B[0] - A[0]), A[1] + f * (B[1] - A[1]), A[2] + f * (B[2] - A[2])];
-    }
-    // 3) subdivisões até o tamanho h
-    var todas = [];
-    for (k = 0; k < cols.length; k++) {
-      var cc = cols[k];
-      cc.pb = cc.nb >= 0 ? X[cc.nb] : pontoCadeia(baixo, xb, cc.xib);
-      cc.pt = cc.nt >= 0 ? X[cc.nt] : pontoCadeia(cima, xt, cc.xit);
-      if (k > 0) {
-        var p0 = cols[k - 1], dx = 0.5 * (norma(sub(cc.pb, p0.pb)) + norma(sub(cc.pt, p0.pt))), ns = Math.max(1, Math.ceil(dx / h - 1e-9)), m;
-        for (m = 1; m < ns; m++) {
-          var f2 = m / ns;
-          todas.push({ pb: pontoCadeia(baixo, xb, p0.xib + f2 * (cc.xib - p0.xib)), pt: pontoCadeia(cima, xt, p0.xit + f2 * (cc.xit - p0.xit)), nb: -1, nt: -1 });
-        }
-      }
-      todas.push(cc);
-    }
-    var Hm = 0;
-    for (k = 0; k < todas.length; k++) Hm += norma(sub(todas[k].pt, todas[k].pb)) / todas.length;
-    return { colunas: todas, ny: Math.max(1, Math.ceil(Hm / h - 1e-9)) };
-  }
-
-  /* ---------- montagem ---------- */
-  MadAnalise.montar = function (modelo, placas, opcoes) {
-    opcoes = opcoes || {};
-    var tabE = opcoes.E_MAT || E_MAT;
-    var reg = opcoes.regularizacao === undefined ? 1e-6 : opcoes.regularizacao;
-    var modoPlaca = opcoes.placa || "barras";
-    if (modoPlaca !== "barras" && modoPlaca !== "casca") throw new Error("opcoes.placa deve ser \"barras\" ou \"casca\"");
-    var NN = modelo.nos.length, ND = 6 * NN, ID = {}, X = [], i, j, k;
-    for (k = 0; k < NN; k++) {
-      var n = modelo.nos[k];
-      ID[n.id] = k;
-      X.push([n.x, n.y, n.z]);
-    }
-    var rows = [];
-    for (k = 0; k < ND; k++) rows.push(new Map());
-    var arestas = [], nElem = 0, rotulo = {}, cascas = [], barrasPlaca = [];
-
-    var cortante = !!opcoes.cortante;
-    function elemento(a, b, E, G, bb, hh, liberar, ey) {
-      var rt = rotacao(X[a], X[b], ey);
-      var kg = kGlobal(kLocal(rt.L, E, G, bb, hh, liberar, cortante), rt.R);
-      var dofs = [], p, q, v, row;
-      for (p = 0; p < 6; p++) dofs.push(6 * a + p);
-      for (p = 0; p < 6; p++) dofs.push(6 * b + p);
-      for (p = 0; p < 12; p++) {
-        row = rows[dofs[p]];
-        for (q = 0; q < 12; q++) {
-          v = kg[p][q];
-          if (v !== 0) row.set(dofs[q], (row.get(dofs[q]) || 0) + v);
-        }
-      }
-      arestas.push([a, b]);
-      nElem++;
-    }
-
-    var barraPorId = {};
-    for (k = 0; k < modelo.barras.length; k++) {
-      var br = modelo.barras[k];
-      barraPorId[br.id] = br;
-      if (ID[br.i] === undefined || ID[br.j] === undefined) throw new Error("Barra " + br.id + " liga nó inexistente");
-      i = ID[br.i]; j = ID[br.j];
-      var s = secao(modelo, br.grupo, tabE);
-      if (br.garfo_fim) elemento(i, j, s.E, s.G, s.b, s.h, [10], br.rot_livre);
-      else if (br.art_ini) elemento(i, j, s.E, s.G, s.b, s.h, [4, 5], null);
-      else elemento(i, j, s.E, s.G, s.b, s.h, [], null);
-    }
-
-    // placas: costura em triângulos entre a cadeia de baixo e a de cima
-    var PL = placas ? (placas.placas || placas) : [];
-    var nPl = 0, ip;
-    for (ip = 0; ip < PL.length; ip++) {
-      var pl = PL[ip], vs = [], zmin = Infinity, zmax = -Infinity;
-      for (k = 0; k < pl.vertices.length; k++) {
-        if (ID[pl.vertices[k]] === undefined) throw new Error("Placa " + pl.painel + ": vértice " + pl.vertices[k] + " inexistente");
-        vs.push(ID[pl.vertices[k]]);
-        zmin = Math.min(zmin, X[vs[k]][2]); zmax = Math.max(zmax, X[vs[k]][2]);
-      }
-      var zm = (zmin + zmax) / 2, baixo = [], cima = [];
-      for (k = 0; k < vs.length; k++) { if (X[vs[k]][2] < zm) baixo.push(vs[k]); else cima.push(vs[k]); }
-      var d = sub(X[baixo[baixo.length - 1]], X[baixo[0]]);
-      d[2] = 0; d = unit(d);
-      var chave = function (kk) { return dot(X[kk], d); };
-      var cmp = function (a, b) { return chave(a) - chave(b); };
-      baixo.sort(cmp); cima.sort(cmp);
-      var Ep = pl.E_MPa * 1000.0, Gp = Ep / 2.6, tp = pl.t_m, a_ = 0, b_ = 0, tri = [];
-      if (modoPlaca === "casca") {
-        var nuP = (pl.nu === undefined || pl.nu === null) ? 0.3 : pl.nu;
-        var mh = malhaPlaca(baixo, cima, X, opcoes.malha || 0.3), cl = mh.colunas, ny = mh.ny, grade = [], c, r;
-        for (c = 0; c < cl.length; c++) {
-          grade.push([]);
-          for (r = 0; r <= ny; r++) {
-            if (r === 0 && cl[c].nb >= 0) grade[c].push(cl[c].nb);
-            else if (r === ny && cl[c].nt >= 0) grade[c].push(cl[c].nt);
-            else {
-              var f = r / ny, pb = cl[c].pb, pt = cl[c].pt;
-              X.push([pb[0] + f * (pt[0] - pb[0]), pb[1] + f * (pt[1] - pb[1]), pb[2] + f * (pt[2] - pb[2])]);
-              for (k = 0; k < 6; k++) rows.push(new Map());
-              rotulo[X.length - 1] = "placa PN-" + pl.painel + " (nó interno " + c + "," + r + ")";
-              grade[c].push(X.length - 1);
-            }
-          }
-        }
-        var els = [];
-        for (c = 0; c < cl.length - 1; c++) {
-          for (r = 0; r < ny; r++) {
-            var qn = [grade[c][r], grade[c + 1][r], grade[c + 1][r + 1], grade[c][r + 1]];
-            var el = quadCasca([X[qn[0]], X[qn[1]], X[qn[2]], X[qn[3]]], Ep, nuP, tp, opcoes.drilling);
-            var dofs = [];
-            for (k = 0; k < 4; k++) for (e = 0; e < 6; e++) dofs.push(6 * qn[k] + e);
-            somarK(rows, dofs, el.K);
-            els.push({ nos: qn, el: el });
-            arestas.push([qn[0], qn[1]], [qn[1], qn[2]], [qn[2], qn[3]]);
-            nElem++;
-          }
-        }
-        cascas.push({ painel: pl.painel, elementos: els, colunas: cl.length, linhas: ny });
-        nPl++;
-        continue;
-      }
-      while (a_ < baixo.length - 1 || b_ < cima.length - 1) {
-        if (b_ === cima.length - 1 || (a_ < baixo.length - 1 && chave(baixo[a_ + 1]) <= chave(cima[b_ + 1]))) {
-          tri.push([baixo[a_], baixo[a_ + 1], cima[b_]]); a_++;
-        } else {
-          tri.push([baixo[a_], cima[b_ + 1], cima[b_]]); b_++;
-        }
-      }
-      var feitas = {}, t3, e, pq, p, q, ka, kb;
-      for (k = 0; k < tri.length; k++) {
-        t3 = tri[k];
-        for (e = 0; e < 3; e++) {
-          p = t3[e]; q = t3[(e + 1) % 3];
-          ka = p + "," + q; kb = q + "," + p;
-          if (feitas[ka] || feitas[kb] || p === q) continue;
-          feitas[ka] = true;
-          elemento(p, q, Ep, Gp, tp, tp, [], null);
-          barrasPlaca.push([p, q, Ep, Gp, tp]);
-        }
-      }
-      nPl++;
-    }
-
-    NN = X.length; ND = 6 * NN;
-    var fixo = new Uint8Array(ND), apoiadas = [];
-    for (k = 0; k < modelo.apoios.length; k++) {
-      var no = ID[modelo.apoios[k].no];
-      if (no === undefined) throw new Error("Apoio no nó inexistente " + modelo.apoios[k].no);
-      for (j = 0; j < 6; j++) fixo[6 * no + j] = 1;
-      apoiadas.push(no);
-    }
-    return { modelo: modelo, nn: NN, nd: ND, X: X, ID: ID, rows: rows, arestas: arestas, barraPorId: barraPorId,
-             fixo: fixo, apoiadas: apoiadas, nPlacas: nPl, nElementos: nElem, reg: reg,
-             gama: opcoes.gama || GAMA, E_MAT: tabE, placa: modoPlaca, cascas: cascas, rotulo: rotulo, cortante: cortante,
-             barrasPlaca: barrasPlaca };
-  };
-
-  /* ---------- cargas (peso próprio + ops) ---------- */
-  MadAnalise.cargas = function (M, ops, opcoes) {
-    opcoes = opcoes || {};
-    var gama = opcoes.gama || M.gama, modelo = M.modelo, X = M.X, ID = M.ID;
-    var chaves = Object.keys(ops.hipoteses).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); });
-    var hips = ["PP"], k, h;
-    for (k = 0; k < chaves.length; k++) hips.push(ops.hipoteses[chaves[k]]);
-    var F = [], tot = {}, vao = [], feqL = [];
-    for (h = 0; h < hips.length; h++) { F.push(new Float64Array(M.nd)); tot[hips[h]] = 0; vao.push({}); feqL.push({}); }
-
-    var consistente = opcoes.cargaNodal === "consistente";
-    if (opcoes.cargaNodal && !consistente && opcoes.cargaNodal !== "alavanca") throw new Error("opcoes.cargaNodal deve ser \"alavanca\" ou \"consistente\"");
-    function nodal(bid, a, fv, hh) {
-      var b = M.barraPorId[bid];
-      if (!b) throw new Error("Carga em barra inexistente: " + bid);
-      var i = ID[b.i], j = ID[b.j], L = norma(sub(X[j], X[i]));
-      var t = Math.min(Math.max(a / L, 0.0), 1.0), c;
-      for (c = 0; c < 3; c++) { F[hh][6 * i + c] += fv[c] * (1 - t); F[hh][6 * j + c] += fv[c] * t; }
-    }
-    /* cargas nodais EQUIVALENTES (consistentes) de Euler–Bernoulli: forças + momentos de engastamento
-     * perfeito pelas funções de Hermite; barra com liberação → condensação (f_k − K_kr·K_rr⁻¹·f_r).
-     * pts = [[a (m desde o nó i), fv (força global kN)], ...] */
-    function equivalente(bid, pts, hh) {
-      var b = M.barraPorId[bid];
-      if (!b) throw new Error("Carga em barra inexistente: " + bid);
-      var i = ID[b.i], j = ID[b.j], rt = rotacao(X[i], X[j], b.garfo_fim ? b.rot_livre : null), L = rt.L, R = rt.R;
-      var f = new Float64Array(12), p, a, c, r;
-      for (p = 0; p < pts.length; p++) {
-        var xi = Math.min(Math.max(pts[p][0] / L, 0), 1), fv = pts[p][1], fl = [0, 0, 0];
-        for (a = 0; a < 3; a++) for (c = 0; c < 3; c++) fl[a] += R[a][c] * fv[c];
-        var N1 = 1 - 3 * xi * xi + 2 * xi * xi * xi, N2 = L * (xi - 2 * xi * xi + xi * xi * xi),
-            N3 = 3 * xi * xi - 2 * xi * xi * xi, N4 = L * (-xi * xi + xi * xi * xi);
-        f[0] += fl[0] * (1 - xi); f[6] += fl[0] * xi;
-        f[1] += fl[1] * N1; f[5] += fl[1] * N2; f[7] += fl[1] * N3; f[11] += fl[1] * N4;
-        f[2] += fl[2] * N1; f[4] -= fl[2] * N2; f[8] += fl[2] * N3; f[10] -= fl[2] * N4;
-      }
-      var lib = b.garfo_fim ? [10] : (b.art_ini ? [4, 5] : []);
-      if (lib.length) {
-        var sc = secao(modelo, b.grupo, opcoes.E_MAT || E_MAT), k0 = kLocal(L, sc.E, sc.G, sc.b, sc.h, [], M.cortante), Krr = [], fr = [];
-        for (r = 0; r < lib.length; r++) { Krr.push(lib.map(function (q) { return k0[lib[r]][q]; })); fr.push([f[lib[r]]]); }
-        var y = resolverPequeno(Krr, fr);
-        for (a = 0; a < 12; a++) {
-          if (lib.indexOf(a) >= 0) continue;
-          for (r = 0; r < lib.length; r++) f[a] -= k0[a][lib[r]] * y[r][0];
-        }
-        for (r = 0; r < lib.length; r++) f[lib[r]] = 0;
-      }
-      var acc = feqL[hh][bid] || (feqL[hh][bid] = new Float64Array(12));    // f local (condensado) p/ MadAnalise.esforcos
-      for (a = 0; a < 12; a++) acc[a] += f[a];
-      for (var B = 0; B < 4; B++) {
-        var no = B < 2 ? i : j, off = (B % 2) * 3;
-        for (c = 0; c < 3; c++) {
-          var v = 0;
-          for (a = 0; a < 3; a++) v += R[a][c] * f[3 * B + a];
-          F[hh][6 * no + off + c] += v;
-        }
-      }
-    }
-    var G3 = [[-Math.sqrt(0.6), 5 / 9], [0, 8 / 9], [Math.sqrt(0.6), 5 / 9]];
-    /** carga distribuída q (força/m, vetor global) em [a0, a1]: Gauss de 3 pontos (exato p/ Hermite cúbica) */
-    function distribuida(bid, a0, a1, qv, hh) {
-      var pts = [], m = 0.5 * (a0 + a1), hl = 0.5 * (a1 - a0), g2;
-      (vao[hh][bid] = vao[hh][bid] || []).push({ t: "d", a0: a0, a1: a1, q: qv.slice() });
-      for (g2 = 0; g2 < 3; g2++) pts.push([m + G3[g2][0] * hl, [qv[0] * G3[g2][1] * hl, qv[1] * G3[g2][1] * hl, qv[2] * G3[g2][1] * hl]]);
-      equivalente(bid, pts, hh);
-    }
-
-    var b, s, g, L, W;
-    for (k = 0; k < modelo.barras.length; k++) {
-      b = modelo.barras[k];
-      s = modelo.secoes[b.grupo];
-      g = gama[s.material];
-      if (!g) continue;
-      L = norma(sub(X[ID[b.j]], X[ID[b.i]]));
-      W = g * s.b_cm * s.h_cm / 1e4 * L;
-      if (consistente) distribuida(b.id, 0, L, [0, 0, -W / L], 0);    // peso próprio é distribuído
-      else nodal(b.id, L / 2, [0, 0, -W], 0);                          // Python: concentrado a L/2
-      tot.PP += W;
-    }
-    var o, dd, kk, sg, bi, a0, a1, P, fv, nm;
-    for (k = 0; k < ops.ops.length; k++) {
-      o = ops.ops[k];
-      nm = ops.hipoteses[String(o.hip)];
-      h = hips.indexOf(nm);
-      if (h < 0) throw new Error("Operação de carga com hipótese desconhecida: " + o.hip);
-      dd = DIRS[o.dir];
-      if (!dd) throw new Error("Direção de carga desconhecida: " + o.dir);
-      kk = dd[0]; sg = dd[1];
-      for (bi = 0; bi < o.barras.length; bi++) {
-        b = M.barraPorId[o.barras[bi]];
-        if (!b) throw new Error("Carga em barra inexistente: " + o.barras[bi]);
-        L = norma(sub(X[ID[b.j]], X[ID[b.i]]));
-        if (o.tipo === "uniforme") { a0 = 0.0; a1 = L; P = o.q * L; }
-        else if (o.tipo === "faixa") { a0 = o.a; a1 = o.b; P = o.q * (o.b - o.a); }
-        else { a0 = a1 = o.a; P = o.F; }
-        fv = [0, 0, 0]; fv[kk] = sg * P;
-        if (!consistente) nodal(o.barras[bi], (a0 + a1) / 2, fv, h);
-        else if (o.tipo === "uniforme" || o.tipo === "faixa") {
-          var qv = [0, 0, 0]; qv[kk] = sg * o.q;
-          distribuida(o.barras[bi], Math.max(0, a0), Math.min(L, a1), qv, h);
-        } else {
-          (vao[h][o.barras[bi]] = vao[h][o.barras[bi]] || []).push({ t: "p", a: Math.min(Math.max(a0, 0), L), f: fv.slice() });
-          equivalente(o.barras[bi], [[a0, fv]], h);
-        }
-        tot[hips[h]] += P;
-      }
-    }
-    return { hips: hips, F: F, tot: tot, consistente: consistente, vao: vao, feq: feqL };
-  };
-
-  /* ---------- grafo, componentes, RCM ---------- */
-  function partesSoltas(M) {
-    var pai = [], k;
-    for (k = 0; k < M.nn; k++) pai.push(k);
-    function raiz(x) { while (pai[x] !== x) { pai[x] = pai[pai[x]]; x = pai[x]; } return x; }
-    for (k = 0; k < M.arestas.length; k++) pai[raiz(M.arestas[k][0])] = raiz(M.arestas[k][1]);
-    var comp = {}, r;
-    for (k = 0; k < M.nn; k++) { r = raiz(k); (comp[r] = comp[r] || []).push(k); }
-    var ap = {};
-    for (k = 0; k < M.apoiadas.length; k++) ap[raiz(M.apoiadas[k])] = true;
-    var soltas = [];
-    Object.keys(comp).forEach(function (rr) { if (!ap[rr]) soltas.push(comp[rr]); });
-    return soltas;
-  }
-
-  /** id do nó no modelo; nó interno de placa (casca) ou de sistema sem modelo → "#índice" */
-  function idNo(M, k) {
-    return (M.modelo && k < M.modelo.nos.length) ? M.modelo.nos[k].id : "#" + k;
-  }
-  function descNo(M, k) {
-    var p = M.X[k], nome = (M.modelo && k < M.modelo.nos.length) ? "nó " + M.modelo.nos[k].id
-      : ((M.rotulo && M.rotulo[k]) || "nó #" + k);
-    return nome + " (" + p[0].toFixed(3) + ", " + p[1].toFixed(3) + ", " + p[2].toFixed(3) + ")";
-  }
-
-  function rcm(adj) {
-    var n = adj.length, grau = new Int32Array(n), i, j;
-    for (i = 0; i < n; i++) grau[i] = adj[i].length;
-    var visit = new Uint8Array(n), nivel = new Int32Array(n).fill(-1), ordem = [];
-    // BFS de níveis a partir de s; devolve {ult: nós do último nível, ecc}
-    function niveis(s) {
-      var fila = [s], ini = 0, touched = [s];
-      nivel[s] = 0;
-      var ult = [s], ecc = 0, u, v, e;
-      while (ini < fila.length) {
-        u = fila[ini++];
-        if (nivel[u] > ecc) { ecc = nivel[u]; ult = []; }
-        if (nivel[u] === ecc) ult.push(u);
-        for (e = 0; e < adj[u].length; e++) {
-          v = adj[u][e];
-          if (nivel[v] < 0) { nivel[v] = nivel[u] + 1; fila.push(v); touched.push(v); }
-        }
-      }
-      for (e = 0; e < touched.length; e++) nivel[touched[e]] = -1;
-      return { ult: ult, ecc: ecc };
-    }
-    for (i = 0; i < n; i++) {
-      if (visit[i]) continue;
-      // início: nó de menor grau não visitado do componente (via i) refinado pseudo-periférico
-      var s = i, res = niveis(s), it, melhor, t;
-      for (it = 0; it < 6; it++) {
-        melhor = res.ult[0];
-        for (j = 1; j < res.ult.length; j++) if (grau[res.ult[j]] < grau[melhor]) melhor = res.ult[j];
-        t = niveis(melhor);
-        if (t.ecc > res.ecc) { s = melhor; res = t; } else break;
-      }
-      var fila = [s], ini = 0, u, vizinhos;
-      visit[s] = 1;
-      while (ini < fila.length) {
-        u = fila[ini++]; ordem.push(u);
-        vizinhos = [];
-        for (j = 0; j < adj[u].length; j++) if (!visit[adj[u][j]]) { visit[adj[u][j]] = 1; vizinhos.push(adj[u][j]); }
-        vizinhos.sort(function (a, b) { return grau[a] - grau[b]; });
-        for (j = 0; j < vizinhos.length; j++) fila.push(vizinhos[j]);
-      }
-    }
-    ordem.reverse();
-    return ordem;
-  }
-
-  /** fatora (K_livre + reg·I) em perfil; devolve função resolver(vetor livre original) */
-  function fatorar(M, reg, extraDiag) {
-    var livres = [], idxLivre = new Int32Array(M.nd).fill(-1), d;
-    for (d = 0; d < M.nd; d++) if (!M.fixo[d]) { idxLivre[d] = livres.length; livres.push(d); }
-    var n = livres.length, adj = [], i, c, row, lst;
-    for (i = 0; i < n; i++) {
-      lst = [];
-      M.rows[livres[i]].forEach(function (v, col) {
-        var q = idxLivre[col];
-        if (q >= 0 && q !== i && v !== 0) lst.push(q);
-      });
-      adj.push(lst);
-    }
-    var ordem = rcm(adj), inv = new Int32Array(n);
-    for (i = 0; i < n; i++) inv[ordem[i]] = i;
-    var first = new Int32Array(n), off = new Float64Array(n + 1), p, mn, total = 0;
-    for (p = 0; p < n; p++) {
-      mn = p;
-      for (c = 0; c < adj[ordem[p]].length; c++) { var pq = inv[adj[ordem[p]][c]]; if (pq < mn) mn = pq; }
-      first[p] = mn; off[p] = total; total += p - mn + 1;
-    }
-    var L = new Float64Array(total);
-    for (p = 0; p < n; p++) {
-      var dof = livres[ordem[p]], f0 = first[p], o0 = off[p];
-      M.rows[dof].forEach(function (v, col) {
-        var q = idxLivre[col];
-        if (q < 0) return;
-        var pq = inv[q];
-        if (pq <= p) L[o0 + pq - f0] += v;
-      });
-      L[o0 + p - f0] += reg + (extraDiag ? extraDiag(dof) : 0);
-    }
-    // Cholesky em perfil, por linhas
-    var j, jj, k, s, oj, fj, k0, di;
-    for (i = 0; i < n; i++) {
-      var fi = first[i], oi = off[i];
-      for (j = fi; j <= i; j++) {
-        fj = first[j]; oj = off[j];
-        k0 = fi > fj ? fi : fj;
-        s = L[oi + j - fi];
-        for (k = k0; k < j; k++) s -= L[oi + k - fi] * L[oj + k - fj];
-        if (j < i) L[oi + j - fi] = s / L[oj + j - fj];
-        else {
-          if (!(s > 0)) {
-            var e = new Error("Matriz singular (mecanismo) no " + descNo(M, Math.floor(livres[ordem[i]] / 6)) +
-                              ", gdl " + (livres[ordem[i]] % 6) + " (pivô " + s + ")");
-            e.mecanismo = true; throw e;
-          }
-          L[oi + i - fi] = Math.sqrt(s);
-        }
-      }
-    }
-    return {
-      livres: livres, n: n,
-      resolver: function (b) {            // b: Float64Array tamanho nd (usa só livres); devolve u nd
-        var y = new Float64Array(n), ii, kk, ss, fi2, oi2;
-        for (ii = 0; ii < n; ii++) {
-          ss = b[livres[ordem[ii]]]; fi2 = first[ii]; oi2 = off[ii];
-          for (kk = fi2; kk < ii; kk++) ss -= L[oi2 + kk - fi2] * y[kk];
-          y[ii] = ss / L[oi2 + ii - fi2];
-        }
-        for (ii = n - 1; ii >= 0; ii--) {
-          fi2 = first[ii]; oi2 = off[ii];
-          y[ii] = y[ii] / L[oi2 + ii - fi2];
-          for (kk = fi2; kk < ii; kk++) y[kk] -= L[oi2 + kk - fi2] * y[ii];
-        }
-        var u = new Float64Array(M.nd);
-        for (ii = 0; ii < n; ii++) u[livres[ordem[ii]]] = y[ii];
-        return u;
-      }
-    };
-  }
-
-  function deslocNos(M, u) {
-    var r = new Float64Array(M.nn), k;
-    for (k = 0; k < M.nn; k++) r[k] = Math.sqrt(u[6 * k] * u[6 * k] + u[6 * k + 1] * u[6 * k + 1] + u[6 * k + 2] * u[6 * k + 2]);
-    return r;
-  }
-
-  function erroMecanismo(M, ruins) {
-    var lista = ruins.slice(0, 15).map(function (r) { return descNo(M, r[0]) + " desloc " + r[1].toExponential(1) + " m"; });
-    var e = new Error("MECANISMO: " + ruins.length + " nó(s) com deslocamento > 100 m (só a mola de 1e-6 os segura). Suspeitos: " + lista.join("; "));
-    e.mecanismo = true; e.nos = ruins.map(function (r) { return idNo(M, r[0]); });
-    return e;
-  }
-
-  function erroSoltas(M, soltas) {
-    var lista = soltas.slice(0, 10).map(function (c) { return c.length + " nó(s), ex. " + descNo(M, c[0]); });
-    var e = new Error("MECANISMO: " + soltas.length + " parte(s) sem apoio: " + lista.join("; "));
-    e.mecanismo = true; e.nos = [].concat.apply([], soltas.map(function (c) { return c.map(function (k) { return idNo(M, k); }); }));
-    return e;
-  }
-
-  /* ---------- solução ---------- */
-  MadAnalise.resolver = function (M, C) {
-    var t0 = Date.now(), soltas = partesSoltas(M);
-    if (soltas.length) throw erroSoltas(M, soltas);
-    var fat = fatorar(M, M.reg, null), nh = C.hips.length, h, U = [], k, ruins = [], u, dn;
-    for (h = 0; h < nh; h++) {
-      u = fat.resolver(C.F[h]);
-      dn = deslocNos(M, u);
-      for (k = 0; k < M.nn; k++) if (dn[k] > 100.0) ruins.push([k, dn[k]]);
-      if (ruins.length) throw erroMecanismo(M, ruins.sort(function (a, b) { return b[1] - a[1]; }));
-      U.push(u);
-    }
-    // reações: R = K[fixos,:]·u − F[fixos]
-    var Rn = {}, d, v, rr, acc, sum;
-    for (k = 0; k < M.apoiadas.length; k++) {
-      var no = M.apoiadas[k];
-      if (Rn[no]) continue;
-      Rn[no] = [];
-      for (h = 0; h < nh; h++) Rn[no].push([0, 0, 0, 0, 0, 0]);
-      for (d = 0; d < 6; d++) {
-        rr = M.rows[6 * no + d];
-        for (h = 0; h < nh; h++) {
-          sum = 0;
-          rr.forEach(function (val, col) { if (!M.fixo[col]) sum += val * U[h][col]; });
-          Rn[no][h][d] = sum - C.F[h][6 * no + d];
-        }
-      }
-    }
-    var por = {}, ids = [], a, pid;
-    for (k = 0; k < M.modelo.apoios.length; k++) {
-      a = M.modelo.apoios[k]; pid = a.pilarete;
-      if (!por[pid]) {
-        por[pid] = []; ids.push(pid);
-        for (h = 0; h < nh; h++) por[pid].push([0, 0, 0, 0, 0, 0]);
-      }
-      var no2 = M.ID[a.no];
-      // apoio repetido no mesmo nó soma só uma vez por entrada do modelo, como o Python
-      for (h = 0; h < nh; h++) for (d = 0; d < 6; d++) por[pid][h][d] += Rn[no2][h][d];
-    }
-    ids.sort(function (x, y) {
-      var sx = x.slice(3), sy = y.slice(3);
-      if (sx !== sy) return sx < sy ? -1 : 1;
-      return x < y ? -1 : (x > y ? 1 : 0);
-    });
-    var reacoes = ids.map(function (pid2) {
-      var casos = {};
-      C.hips.forEach(function (nome, hh) {
-        var v2 = por[pid2][hh];
-        casos[nome] = { N: v2[2], Vx: v2[0], Vy: v2[1], Mx: v2[3], My: v2[4] };
-      });
-      return { id: pid2, casos: casos };
-    });
-    var somas = C.hips.map(function (nome, hh) {
-      var Rz = 0, Rx = 0, Ry = 0, dm = 0, dnh = deslocNos(M, U[hh]);
-      ids.forEach(function (p) { Rz += por[p][hh][2]; Rx += por[p][hh][0]; Ry += por[p][hh][1]; });
-      for (k = 0; k < M.nn; k++) if (dnh[k] > dm) dm = dnh[k];
-      return { hip: nome, cargas: C.tot[nome], Rz: Rz, Rx: Rx, Ry: Ry, deslocMaxMm: dm * 1000 };
-    });
-    return { hips: C.hips, U: U, reacoes: reacoes, somas: somas, ms: Date.now() - t0, gdlLivres: fat.n };
-  };
-
-  /* ---------- esforços nas barras (eixos locais) ----------
-   * MadAnalise.esforcos(M, C, R, opcoes) -> { hips, estacoes, barras: [...], porId: {id: barra} }
-   *   barra = { id, grupo, L, nos: [idI, idJ], R: [ex, ey, ez] (linhas, em coordenadas globais), casos: { hip: { ini, fim, est: [{x, N, Vy, Vz, T, My, Mz}], max } } }
-   * CONVENÇÃO (esforço SOLICITANTE de seção, nos eixos locais ex = i→j, ey, ez da barra):
-   *   é a ação que a parte da barra do lado +x exerce sobre a face de normal +ex (vetor força e vetor
-   *   momento, regra da mão direita, decompostos em ex, ey, ez):
-   *     N  > 0 tração · Vy, Vz = componentes de força na face +x · T = momento em torno de ex
-   *     My = momento em torno de ey: My > 0 TRACIONA a fibra de z local positivo (balanço com carga para
-   *          baixo: My > 0 no engaste, tração em cima, se ez aponta para cima)
-   *     Mz = momento em torno de ez: Mz > 0 traciona a fibra de y local negativo.
-   *   "ini" é a seção em x = 0 (nó i) e "fim" em x = L (nó j), no MESMO critério (face +x), logo na ponta i os
-   *   valores são o oposto da força de ponta que o nó aplica na barra, e na ponta j são a própria força de ponta.
-   * ORIGEM: força de ponta f = k_cond·u_local − f_eq (k_cond = rigidez já condensada das liberações, portanto o
-   *   momento na ponta rotulada sai ZERO; f_eq = cargas equivalentes condensadas, só existem com
-   *   cargaNodal = "consistente"). Estações: x = k·L/(n−1), n = opcoes.estacoes (padrão 5, mínimo 2), pelo
-   *   equilíbrio do trecho [0, x] com as cargas aplicadas no vão (C.vao). Com cargaNodal = "alavanca" (padrão,
-   *   como o Python) a barra NÃO tem carga no vão (a carga foi para os nós): N, V, T constantes e M linear.
-   *   As PONTAS (x = 0 e x = L) são as faces externas da barra: carga concentrada exatamente sobre o nó i não entra
-   *   em x = 0 (vai direto ao nó); em x = L a estação já está depois da carga (= força de ponta j). Em estação
-   *   coincidente com carga concentrada vale o valor DEPOIS da carga.
-   *   max = máximo ABSOLUTO de cada componente entre as estações e as pontas.
-   * opcoes.hips = lista de nomes (padrão: todas). Só as barras de modelo.barras (não os elementos das placas). */
-  var COMP = ["N", "Vy", "Vz", "T", "My", "Mz"];
-  MadAnalise.esforcos = function (M, C, R, opcoes) {
-    opcoes = opcoes || {};
-    var nest = Math.max(2, Math.floor(opcoes.estacoes || 5)), modelo = M.modelo, X = M.X, ID = M.ID;
-    var tabE = M.E_MAT || E_MAT, nomes = opcoes.hips || C.hips, hidx = [], h, k, a, c, q;
-    for (h = 0; h < nomes.length; h++) {
-      q = C.hips.indexOf(nomes[h]);
-      if (q < 0) throw new Error("Hipótese desconhecida em esforcos: " + nomes[h]);
-      hidx.push(q);
-    }
-    var barras = [], porId = {}, ul = new Float64Array(12), f = new Float64Array(12);
-    function loc(Rm, v) {
-      return [Rm[0][0] * v[0] + Rm[0][1] * v[1] + Rm[0][2] * v[2], Rm[1][0] * v[0] + Rm[1][1] * v[1] + Rm[1][2] * v[2],
-              Rm[2][0] * v[0] + Rm[2][1] * v[1] + Rm[2][2] * v[2]];
-    }
-    function vetor(S) { var o = {}, t; for (t = 0; t < 6; t++) o[COMP[t]] = S[t]; return o; }
-    for (k = 0; k < modelo.barras.length; k++) {
-      var b = modelo.barras[k], i = ID[b.i], j = ID[b.j], s = secao(modelo, b.grupo, tabE);
-      var rt = rotacao(X[i], X[j], b.garfo_fim ? b.rot_livre : null), L = rt.L, Rm = rt.R;
-      var lib = b.garfo_fim ? [10] : (b.art_ini ? [4, 5] : []);
-      var kl = kLocal(L, s.E, s.G, s.b, s.h, lib, M.cortante), casos = {};
-      for (h = 0; h < nomes.length; h++) {
-        var hi = hidx[h], u = R.U[hi], blk, p;
-        for (blk = 0; blk < 4; blk++) {
-          var no = blk < 2 ? i : j, off = 6 * no + 3 * (blk % 2);
-          for (a = 0; a < 3; a++) ul[3 * blk + a] = Rm[a][0] * u[off] + Rm[a][1] * u[off + 1] + Rm[a][2] * u[off + 2];
-        }
-        for (p = 0; p < 12; p++) { var sm = 0; for (c = 0; c < 12; c++) sm += kl[p][c] * ul[c]; f[p] = sm; }
-        var feq = C.feq && C.feq[hi] ? C.feq[hi][b.id] : null;
-        if (feq) for (p = 0; p < 12; p++) f[p] -= feq[p];
-        // cargas do vão em eixos locais
-        var cv = (C.vao && C.vao[hi] && C.vao[hi][b.id]) || [], lv = [];
-        for (p = 0; p < cv.length; p++) {
-          if (cv[p].t === "p") lv.push({ t: "p", a: cv[p].a, f: loc(Rm, cv[p].f) });
-          else lv.push({ t: "d", a0: cv[p].a0, a1: cv[p].a1, q: loc(Rm, cv[p].q) });
-        }
-        var est = [], mx = [0, 0, 0, 0, 0, 0], ie;
-        for (ie = 0; ie < nest; ie++) {
-          var x = L * ie / (nest - 1), Fi = [-f[0], -f[1], -f[2]], Mi = [-f[3], -f[4], -f[5]], w;
-          // equilíbrio do trecho [0, x] em torno do ponto x: o termo (−x·ex)×f_i = (0, x·f_z, −x·f_y) passa com sinal trocado
-          Mi[1] -= x * f[2]; Mi[2] += x * f[1];
-          for (w = 0; w < lv.length; w++) {
-            var ld = lv[w], Qv, cen;
-            if (ld.t === "p") { if (ld.a > x || x === 0) continue; Qv = ld.f; cen = ld.a; }
-            else {
-              var ll = Math.min(Math.max(x - ld.a0, 0), ld.a1 - ld.a0);
-              if (ll <= 0) continue;
-              Qv = [ld.q[0] * ll, ld.q[1] * ll, ld.q[2] * ll]; cen = ld.a0 + ll / 2;
-            }
-            Fi[0] -= Qv[0]; Fi[1] -= Qv[1]; Fi[2] -= Qv[2];
-            Mi[1] -= (cen - x) * (-Qv[2]); Mi[2] -= (cen - x) * Qv[1];   // −(cen−x)·(ex×Q), ex×Q = (0, −Qz, Qy)
-          }
-          var S = [Fi[0], Fi[1], Fi[2], Mi[0], Mi[1], Mi[2]], e = vetor(S);
-          e.x = x; est.push(e);
-          for (p = 0; p < 6; p++) if (Math.abs(S[p]) > mx[p]) mx[p] = Math.abs(S[p]);
-        }
-        var ini = vetor([-f[0], -f[1], -f[2], -f[3], -f[4], -f[5]]), fim = vetor([f[6], f[7], f[8], f[9], f[10], f[11]]);
-        for (p = 0; p < 6; p++) mx[p] = Math.max(mx[p], Math.abs(ini[COMP[p]]), Math.abs(fim[COMP[p]]));
-        casos[nomes[h]] = { ini: ini, fim: fim, est: est, max: vetor(mx) };
-      }
-      var br = { id: b.id, grupo: b.grupo, L: L, nos: [b.i, b.j], R: Rm, casos: casos };
-      barras.push(br); porId[b.id] = br;
-    }
-    return { hips: nomes.slice(), estacoes: nest, barras: barras, porId: porId };
-  };
-
-  /* MadAnalise.combinar(esf, combinacoes) com combinacoes = [{nome, fatores: {hip: coef}}] → mesmo formato de
-   * esforcos(), com hips = nomes das combinações (soma linear de pontas e estações; max recalculado sobre
-   * as estações/pontas combinadas, isto é, o máximo da combinação, não a soma dos máximos). */
-  MadAnalise.combinar = function (esf, combinacoes) {
-    var nomes = combinacoes.map(function (cb) { return cb.nome; }), out = [], porId = {}, k, g, t, e, w;
-    combinacoes.forEach(function (cb) {
-      Object.keys(cb.fatores).forEach(function (hn) {
-        if (esf.hips.indexOf(hn) < 0) throw new Error("Combinação " + cb.nome + ": hipótese '" + hn + "' não está nos esforços");
-      });
-    });
-    function soma(casosB, fat, campo) {
-      var o = { N: 0, Vy: 0, Vz: 0, T: 0, My: 0, Mz: 0 }, hn;
-      for (hn in fat) for (t = 0; t < 6; t++) o[COMP[t]] += fat[hn] * campo(casosB[hn])[COMP[t]];
-      return o;
-    }
-    for (k = 0; k < esf.barras.length; k++) {
-      var b = esf.barras[k], casos = {};
-      for (g = 0; g < combinacoes.length; g++) {
-        var cb = combinacoes[g], fat = cb.fatores, est = [], mx = { N: 0, Vy: 0, Vz: 0, T: 0, My: 0, Mz: 0 };
-        for (e = 0; e < esf.estacoes; e++) {
-          var o = soma(b.casos, fat, function (cs) { return cs.est[e]; });
-          o.x = b.L * e / (esf.estacoes - 1);
-          est.push(o);
-        }
-        var ini = soma(b.casos, fat, function (cs) { return cs.ini; }), fim = soma(b.casos, fat, function (cs) { return cs.fim; });
-        [ini, fim].concat(est).forEach(function (o2) { for (w = 0; w < 6; w++) if (Math.abs(o2[COMP[w]]) > mx[COMP[w]]) mx[COMP[w]] = Math.abs(o2[COMP[w]]); });
-        casos[cb.nome] = { ini: ini, fim: fim, est: est, max: mx };
-      }
-      var nb = { id: b.id, grupo: b.grupo, L: b.L, nos: b.nos, R: b.R, casos: casos };
-      out.push(nb); porId[b.id] = nb;
-    }
-    return { hips: nomes, estacoes: esf.estacoes, barras: out, porId: porId };
-  };
-
-  /* ---------- ESTABILIDADE GLOBAL (flambagem por autovalor) ----------
-   * MadAnalise.estabilidade(M, C, R, opcoes) -> { combinacoes: [...], alphaCrMin, alphaRefPilares, betaPorPilar, ... }
-   * Porta de estabilidade_V18.py (09/10/2026): para cada combinação ELU com vento, os esforços normais N das barras
-   * (1ª ordem, linear na combinação) montam a matriz geométrica Kg e o problema (K + α·Kg)·φ = 0 dá o fator de carga
-   * crítica α_cr (menor α positivo). Por pilar: L0 = π·√(E·I / (α_ref·N)) e β = L0 / L.
-   *   · Kg "DE CORDA" (só os deslocamentos transversais v, w de cada barra; P/L·[1 −1; −1 1] em cada plano). A forma
-   *     completa, com os giros, em barra ROTULADA cria instabilidade falsa nos giros liberados (α ≈ 0 no 1º teste do
-   *     Python); a de corda vale para qualquer liberação e capta o deslocamento lateral do pórtico (P-Δ). O P-δ entre
-   *     nós (a barra longa sem nó no meio) NÃO entra: o local fica na verificação da peça. A de corda converge para o
-   *     exato com a malha (erro ~ 1/n²; ver os testes de coluna).
-   *   · K é a mesma matriz fatorada da análise (+ reg·I; gdl sem rigidez ganham mola 1e-3, como o Python).
-   *   · AUTOVALOR: Lanczos generalizado no produto interno de K (operador A = K⁻¹·(−Kg), autoadjunto em <x,y>_K),
-   *     reortogonalização completa (2 passadas), reaproveitando a fatoração Cholesky em perfil + RCM de resolver()
-   *     (cada passo = 1 retrossubstituição). Valores de Ritz por QL implícito de matriz tridiagonal; convergência
-   *     pelo resíduo |β·s_último| ≤ tol·μ dos `modos` maiores μ = 1/α positivos (padrão 40, como o k=40 do Python).
-   *   · "modo dos pilares": 1º dos `modos` modos em que os nós dos pilares levam ≥ 30 % do deslocamento (o 1º modo pode
-   *     ser local: forro/guia). alphaRef de cada combinação = alphaCrPilares, senão alphaCr (como o Python).
-   * PLACAS: com placa = "barras" a malha de barras das placas só entra na rigidez K (como no Python: o Kg do Python é
-   *   montado SÓ com as barras do modelo). opcoes.kgPlacas = true põe também o Kg das barras da malha (padrão false =
-   *   Python; a regressão exige false). Com placa = "casca" a casca entra só na rigidez K (membrana + flexão): NÃO há Kg
-   *   da casca (membrana sob compressão não implementada) — a parede de casca age como diafragma de contraventamento
-   *   sem perder rigidez pela própria compressão. O α com casca é, portanto, não-conservador na parcela de flambagem
-   *   da própria parede (efeito medido no teste: α com a casca × α com a malha de barras).
-   * OPÇÕES: combinacoes [{nome, fatores:{hip:coef}}] (padrão: as 2 ELU com vento do Python × V1..Vn),
-   *   grupos (lista de grupos de seção que entram na Kg; padrão = todas as barras, como o Python — ver abaixo),
-   *   modos (40), maxIter (400), tol (1e-7), grupoPilar ("PILAR"), Eef (kN/m²: E usado em L0; padrão = E da seção;
-   *   o Python usa kmod·E0,m = 0,48 · 19,5e6), Nmin (0,5 kN: N mínimo p/ betaPorPilar), kgPlacas.
-   * ATENÇÃO — barras soltas: com a Kg de TODAS as barras, uma viga comprimida cujo único travamento lateral é um nó sem rigidez
-   *   nesse sentido (corrente de vigas biarticuladas na linha, sem piso/contraventamento no modelo) vira modo de α ≈ 1e-6: não é
-   *   flambagem da estrutura, é mecanismo do modelo (o 1º-ordem passa porque nada o carrega lateralmente). O resultado traz
-   *   `modoNos` (nós de maior deslocamento do 1º modo e os grupos que neles chegam, como o `modo_nos` do Python) para diagnosticar;
-   *   `grupos: ["PILAR"]` calcula a estabilidade global só com a Kg dos pilares (P-Δ do pórtico), sem esses modos locais.
-   * Unidades: m, kN. */
-  function tqli(d, e, z) {            // QL implícito (autovalores em d; z = linhas a rotacionar, ou null)
-    var n = d.length, m, l, it, i, k, s, c, p, g, f, dd, r, b;
-    for (l = 0; l < n; l++) {
-      it = 0;
-      do {
-        for (m = l; m < n - 1; m++) { dd = Math.abs(d[m]) + Math.abs(d[m + 1]); if (Math.abs(e[m]) <= 1e-16 * dd) break; }
-        if (m !== l) {
-          if (it++ === 80) throw new Error("tqli: sem convergência");
-          g = (d[l + 1] - d[l]) / (2 * e[l]); r = Math.sqrt(g * g + 1);
-          g = d[m] - d[l] + e[l] / (g + (g >= 0 ? Math.abs(r) : -Math.abs(r)));
-          s = 1; c = 1; p = 0;
-          for (i = m - 1; i >= l; i--) {
-            f = s * e[i]; b = c * e[i];
-            r = Math.sqrt(f * f + g * g); e[i + 1] = r;
-            if (r === 0) { d[i + 1] -= p; e[m] = 0; break; }
-            s = f / r; c = g / r; g = d[i + 1] - p;
-            r = (d[i] - g) * s + 2 * c * b; p = s * r; d[i + 1] = g + p; g = c * r - b;
-            if (z) for (k = 0; k < z.length; k++) { f = z[k][i + 1]; z[k][i + 1] = s * z[k][i] + c * f; z[k][i] = c * z[k][i] - s * f; }
-          }
-          if (r === 0 && i >= l) continue;
-          d[l] -= p; e[l] = g; e[m] = 0;
-        }
-      } while (m !== l);
-    }
-  }
-
-  /** Lanczos no produto <x,y>_K para K·φ = α·G·φ (G = −Kg): maiores μ = 1/α positivos.
-   *  Kmul, Gmul: x -> vetor; Kinv: x -> K⁻¹x (todos em índices livres compactos, tamanho n). */
-  function lanczosFlambagem(n, Kmul, Gmul, Kinv, nw, mMax, tol) {
-    var Q = [], KQ = [], al = [], be = [], k, i, j, pass;
-    function dot(a, b) { var s = 0, t; for (t = 0; t < n; t++) s += a[t] * b[t]; return s; }
-    var q = new Float64Array(n);
-    for (k = 0; k < n; k++) q[k] = 1 + 0.37 * Math.sin(1.7 * k + 3);
-    var Kq = Kmul(q), nr = Math.sqrt(dot(q, Kq));
-    for (k = 0; k < n; k++) { q[k] /= nr; Kq[k] /= nr; }
-    mMax = Math.min(mMax, n);
-    var resultado = null, esc = 0;
-    function checar(m, invariante, fim) {
-      var d = new Float64Array(m), e = new Float64Array(m), zr = [new Float64Array(m)], t;
-      for (t = 0; t < m; t++) { d[t] = al[t]; e[t] = t < m - 1 ? be[t] : 0; }
-      zr[0][m - 1] = 1;
-      tqli(d, e, zr);
-      var pos = [];
-      for (t = 0; t < m; t++) if (d[t] > 1e-9) pos.push({ mu: d[t], idx: t, res: invariante ? 0 : Math.abs(be[m - 1] * zr[0][t]) });
-      pos.sort(function (a, b) { return b.mu - a.mu; });
-      var top = pos.slice(0, nw), conv = top.length > 0 && top.every(function (p) { return p.res <= tol * p.mu; });
-      if (conv && top.length < nw && !invariante && !fim) conv = false;      // pode haver mais modos positivos ainda não vistos
-      if (conv || invariante || fim) {
-        var dd = new Float64Array(m), ee = new Float64Array(m), Z = [];
-        for (t = 0; t < m; t++) { dd[t] = al[t]; ee[t] = t < m - 1 ? be[t] : 0; var row = new Float64Array(m); row[t] = 1; Z.push(row); }
-        tqli(dd, ee, Z);
-        resultado = { m: m, convergiu: conv, modos: top.map(function (p) {
-          return { alpha: 1 / dd[p.idx], mu: dd[p.idx], res: p.res, col: p.idx };
-        }), Z: Z, positivos: pos.length };
-        return true;
-      }
-      return false;
-    }
-    for (j = 0; j < mMax; j++) {
-      Q.push(q); KQ.push(Kq);
-      var Gq = Gmul(q), a = dot(q, Gq), w;
-      for (k = 0; k < n; k++) if (Math.abs(Gq[k]) > esc) esc = Math.abs(Gq[k]);
-      if (j === 0 && esc === 0) return { m: 0, convergiu: true, modos: [], Q: Q, Z: null, positivos: 0 };
-      w = Kinv(Gq);
-      al.push(a);
-      for (k = 0; k < n; k++) w[k] -= a * q[k] + (j > 0 ? be[j - 1] * Q[j - 1][k] : 0);
-      for (pass = 0; pass < 2; pass++) for (i = 0; i <= j; i++) { var cc = dot(KQ[i], w); for (k = 0; k < n; k++) w[k] -= cc * Q[i][k]; }
-      var Kw = Kmul(w), b = Math.sqrt(Math.max(0, dot(w, Kw))), amax = 0;
-      for (k = 0; k <= j; k++) amax = Math.max(amax, Math.abs(al[k]));
-      var invariante = b <= 1e-11 * Math.max(amax, 1e-300), fim = (j + 1 === mMax);
-      be.push(invariante ? 0 : b);
-      if (invariante || fim || (j + 1 >= 20 && (j + 1) % 10 === 0)) if (checar(j + 1, invariante, fim)) break;
-      for (k = 0; k < n; k++) { w[k] /= b; Kw[k] /= b; }
-      q = w; Kq = Kw;
-    }
-    resultado.Q = Q;
-    return resultado;
-  }
-
-  var COMBS_ELU_VENTO = [
-    { nome: "1,4G+1,4Q+0,84V", fatores: { PP: 1.4, CP: 1.4, SCpiso: 1.4, SCcob: 1.4 }, vento: 0.84 },
-    { nome: "1,4G+0,98Q+1,4V", fatores: { PP: 1.4, CP: 1.4, SCpiso: 0.98, SCcob: 0.98 }, vento: 1.4 }];
-
-  MadAnalise.estabilidade = function (M, C, R, opcoes) {
-    opcoes = opcoes || {};
-    var t0 = Date.now(), modelo = M.modelo, X = M.X, ID = M.ID, tabE = M.E_MAT || E_MAT, nd = M.nd;
-    var nw = Math.max(1, Math.floor(opcoes.modos || 40)), mMax = Math.floor(opcoes.maxIter || 400), tol = opcoes.tol || 1e-7;
-    var gruposKg = opcoes.grupos ? {} : null;
-    if (opcoes.grupos) opcoes.grupos.forEach(function (g0) { gruposKg[g0] = true; });
-    var grupoPil = opcoes.grupoPilar || "PILAR", Nmin = opcoes.Nmin === undefined ? 0.5 : opcoes.Nmin, kgPlacas = !!opcoes.kgPlacas;
-    var hips = C.hips, k, h, c, a;
-    var avisos = [];
-    if (M.placa === "casca") avisos.push("placa = casca: a casca entra só na rigidez K; não há Kg da casca (membrana sob compressão não implementada)");
-    if (kgPlacas && M.placa === "casca") avisos.push("kgPlacas ignorado com placa = casca");
-
-    // combinações
-    var combs = [];
-    if (opcoes.combinacoes) combs = opcoes.combinacoes.map(function (cb) { return { nome: cb.nome, fatores: cb.fatores }; });
-    else {
-      var ventos = hips.filter(function (x) { return /^V[0-9]+$/.test(x); });
-      COMBS_ELU_VENTO.forEach(function (cb) {
-        ventos.forEach(function (v) {
-          var f = {};
-          Object.keys(cb.fatores).forEach(function (hn) { if (hips.indexOf(hn) >= 0) f[hn] = cb.fatores[hn]; });
-          f[v] = cb.vento;
-          combs.push({ nome: cb.nome + "/" + v, fatores: f });
-        });
-      });
-    }
-    combs.forEach(function (cb) {
-      Object.keys(cb.fatores).forEach(function (hn) { if (hips.indexOf(hn) < 0) throw new Error("Combinação " + cb.nome + ": hipótese '" + hn + "' desconhecida"); });
-    });
-
-    // elementos: barras do modelo (+ malha das placas se kgPlacas): ponta j, linha 6 de k_local (N = f[6], tração +)
-    var els = [], bi, ul = new Float64Array(12);
-    function addEl(a_, b_, rt, kl, extra) {
-      els.push({ i: a_, j: b_, L: rt.L, R: rt.R, k6: new Float64Array(kl[6]), ex: rt.R[0], x: extra });
-    }
-    for (bi = 0; bi < modelo.barras.length; bi++) {
-      var br = modelo.barras[bi], s = secao(modelo, br.grupo, tabE);
-      var rt = rotacao(X[ID[br.i]], X[ID[br.j]], br.garfo_fim ? br.rot_livre : null);
-      var lib = br.garfo_fim ? [10] : (br.art_ini ? [4, 5] : []);
-      addEl(ID[br.i], ID[br.j], rt, kLocal(rt.L, s.E, s.G, s.b, s.h, lib, M.cortante), { b: br, s: s });
-    }
-    var nModelo = els.length;
-    if (kgPlacas && M.placa !== "casca") {
-      for (bi = 0; bi < (M.barrasPlaca || []).length; bi++) {
-        var bp = M.barrasPlaca[bi], rp = rotacao(X[bp[0]], X[bp[1]], null);
-        addEl(bp[0], bp[1], rp, kLocal(rp.L, bp[2], bp[3], bp[4], bp[4], [], M.cortante), null);
-      }
-    }
-    // N por elemento e hipótese (f6 = k6·u_local − feq6)
-    var f6 = [];
-    for (h = 0; h < hips.length; h++) {
-      var u = R.U[h], fe = C.feq && C.feq[h] ? C.feq[h] : null, v6 = new Float64Array(els.length);
-      for (k = 0; k < els.length; k++) {
-        var el = els[k], sm = 0, blk, off;
-        for (blk = 0; blk < 4; blk++) {
-          var no = blk < 2 ? el.i : el.j; off = 6 * no + 3 * (blk % 2);
-          for (a = 0; a < 3; a++) ul[3 * blk + a] = el.R[a][0] * u[off] + el.R[a][1] * u[off + 1] + el.R[a][2] * u[off + 2];
-        }
-        for (c = 0; c < 12; c++) sm += el.k6[c] * ul[c];
-        if (fe && el.x && fe[el.x.b.id]) sm -= fe[el.x.b.id][6];
-        v6[k] = sm;
-      }
-      f6.push(v6);
-    }
-
-    // K livre (CSR) + operador de solução
-    function diagFraca(dof) { var dg = M.rows[dof].get(dof) || 0; return dg < 1e-6 ? 1e-3 : 0; }
-    var fat = fatorar(M, M.reg, diagFraca), livres = fat.livres, n = fat.n, idx = new Int32Array(nd).fill(-1);
-    for (k = 0; k < n; k++) idx[livres[k]] = k;
-    var kptr = new Int32Array(n + 1), kcol = [], kval = [], kdiag = new Float64Array(n);
-    for (k = 0; k < n; k++) {
-      kptr[k] = kcol.length;
-      M.rows[livres[k]].forEach(function (v, col) { var q = idx[col]; if (q >= 0 && v !== 0) { kcol.push(q); kval.push(v); } });
-      kdiag[k] = M.reg + diagFraca(livres[k]);
-    }
-    kptr[n] = kcol.length;
-    kcol = new Int32Array(kcol); kval = new Float64Array(kval);
-    function Kmul(x) {
-      var y = new Float64Array(n), r, t, sm;
-      for (r = 0; r < n; r++) { sm = kdiag[r] * x[r]; for (t = kptr[r]; t < kptr[r + 1]; t++) sm += kval[t] * x[kcol[t]]; y[r] = sm; }
-      return y;
-    }
-    var buf = new Float64Array(nd);
-    function Kinv(x) {
-      var t, uu, y = new Float64Array(n);
-      for (t = 0; t < n; t++) buf[livres[t]] = x[t];
-      uu = fat.resolver(buf);
-      for (t = 0; t < n; t++) y[t] = uu[livres[t]];
-      return y;
-    }
-    // nós dos pilares e pilares
-    var nosPil = {}, pilares = {}, ordemPil = [];
-    for (k = 0; k < nModelo; k++) {
-      var e0 = els[k];
-      if (e0.x.b.grupo !== grupoPil) continue;
-      nosPil[e0.i] = true; nosPil[e0.j] = true;
-      var bd = e0.x.b, nome = bd.desc ? String(bd.desc).split(/\s+/).pop() : (grupoPil + "#" + bd.id);
-      if (!pilares[nome]) { pilares[nome] = { nome: nome, grupo: bd.grupo, elems: [], L: 0, s: e0.x.s }; ordemPil.push(nome); }
-      pilares[nome].elems.push(k); pilares[nome].L += e0.L;
-    }
-    function fracPilares(phi) {
-      var tot = 0, pil = 0, q, d2, dof;
-      for (q = 0; q < M.nn; q++) {
-        d2 = 0;
-        for (c = 0; c < 3; c++) { dof = idx[6 * q + c]; if (dof >= 0) d2 += phi[dof] * phi[dof]; }
-        tot += d2; if (nosPil[q]) pil += d2;
-      }
-      return tot > 0 ? pil / tot : 0;
-    }
-    function modoNormal(phi) {
-      var mx = 0, q, dof, out = { nos: [], u: [] };
-      for (q = 0; q < M.nn; q++) for (c = 0; c < 3; c++) { dof = idx[6 * q + c]; if (dof >= 0 && Math.abs(phi[dof]) > mx) mx = Math.abs(phi[dof]); }
-      for (q = 0; q < modelo.nos.length; q++) {
-        var tr = [0, 0, 0];
-        for (c = 0; c < 3; c++) { dof = idx[6 * q + c]; tr[c] = dof >= 0 && mx > 0 ? phi[dof] / mx : 0; }
-        out.nos.push(modelo.nos[q].id); out.u.push(tr);
-      }
-      return out;
-    }
-    var incGrupos = {};
-    for (k = 0; k < nModelo; k++) [els[k].i, els[k].j].forEach(function (nn) { (incGrupos[nn] = incGrupos[nn] || {})[els[k].x.b.grupo] = true; });
-    function modoNos(phi) {
-      var q, lst = [], dof, d2, ord;
-      for (q = 0; q < modelo.nos.length; q++) {
-        d2 = 0;
-        for (c = 0; c < 3; c++) { dof = idx[6 * q + c]; if (dof >= 0) d2 += phi[dof] * phi[dof]; }
-        lst.push([d2, q]);
-      }
-      lst.sort(function (a1, b1) { return b1[0] - a1[0]; });
-      ord = lst.slice(0, 5).map(function (t) { return { no: modelo.nos[t[1]].id, grupos: Object.keys(incGrupos[t[1]] || {}).sort() }; });
-      return ord;
-    }
-    function I_(s) { return Math.min(s.b * s.h * s.h * s.h / 12, s.h * s.b * s.b * s.b / 12); }
-
-    var saida = [], alphaRefG = Infinity, Nmax = {};
-    combs.forEach(function (cb) {
-      var tc = Date.now(), P = new Float64Array(els.length), hn, hi;
-      for (hn in cb.fatores) {
-        hi = hips.indexOf(hn);
-        for (k = 0; k < els.length; k++) P[k] += cb.fatores[hn] * f6[hi][k];
-      }
-      // G = −Kg em COO (índices livres): −P/L·(I − ex·exᵀ) nos blocos de translação [ii +; jj +; ij −; ji −]
-      var gr = [], gc = [], gv = [];
-      function somaG(da, db, S) {
-        var p0, q0, ra, cb2;
-        for (p0 = 0; p0 < 3; p0++) {
-          ra = idx[da + p0]; if (ra < 0) continue;
-          for (q0 = 0; q0 < 3; q0++) {
-            cb2 = idx[db + q0]; if (cb2 < 0) continue;
-            if (Math.abs(S[p0][q0]) > 1e-12) { gr.push(ra); gc.push(cb2); gv.push(S[p0][q0]); }
-          }
-        }
-      }
-      var temComp = false;
-      for (k = 0; k < els.length; k++) {
-        var el2 = els[k], coef = -P[k] / el2.L, ex = el2.ex, S = [], S2 = [], p1, q1;
-        if (coef === 0) continue;
-        if (gruposKg && !(el2.x && gruposKg[el2.x.b.grupo])) continue;
-        if (coef > 0) temComp = true;
-        for (p1 = 0; p1 < 3; p1++) {
-          S.push([]); S2.push([]);
-          for (q1 = 0; q1 < 3; q1++) { S[p1].push(coef * ((p1 === q1 ? 1 : 0) - ex[p1] * ex[q1])); S2[p1].push(-S[p1][q1]); }
-        }
-        somaG(6 * el2.i, 6 * el2.i, S); somaG(6 * el2.j, 6 * el2.j, S); somaG(6 * el2.i, 6 * el2.j, S2); somaG(6 * el2.j, 6 * el2.i, S2);
-      }
-      var G_r = new Int32Array(gr), G_c = new Int32Array(gc), G_v = new Float64Array(gv);
-      function Gmul(x) {
-        var y = new Float64Array(n), t;
-        for (t = 0; t < G_v.length; t++) y[G_r[t]] += G_v[t] * x[G_c[t]];
-        return y;
-      }
-      var res = { nome: cb.nome, fatores: cb.fatores, alphaCr: null, alphaCrPilares: null, alphaRef: null, modo: null, modoNos: null, modoPilares: null,
-                  modos: [], convergiu: true, iteracoes: 0, pilares: [] };
-      var Npil = {};
-      ordemPil.forEach(function (nm) {
-        var mxN = 0;
-        pilares[nm].elems.forEach(function (ke) { mxN = Math.max(mxN, -P[ke]); });
-        Npil[nm] = mxN;
-      });
-      if (temComp) {
-        var L1 = lanczosFlambagem(n, Kmul, Gmul, Kinv, nw, mMax, tol);
-        res.convergiu = L1.convergiu; res.iteracoes = L1.m;
-        var modos = L1.modos, jj;
-        for (jj = 0; jj < modos.length; jj++) {
-          var phi = new Float64Array(n), z = L1.Z, qq, mm;
-          for (mm = 0; mm < L1.m; mm++) {
-            var zz = z[mm][modos[jj].col];
-            if (zz !== 0) { var Qm = L1.Q[mm]; for (qq = 0; qq < n; qq++) phi[qq] += zz * Qm[qq]; }
-          }
-          var fr = fracPilares(phi);
-          res.modos.push({ alpha: modos[jj].alpha, fracPilares: fr, residuo: modos[jj].res });
-          if (jj === 0) { res.alphaCr = modos[0].alpha; res.modo = modoNormal(phi); res.modoNos = modoNos(phi); }
-          if (res.alphaCrPilares === null && fr >= 0.30) { res.alphaCrPilares = modos[jj].alpha; res.modoPilares = modoNormal(phi); }
-        }
-        res.alphaRef = res.alphaCrPilares !== null ? res.alphaCrPilares : res.alphaCr;
-      }
-      ordemPil.forEach(function (nm) {
-        var pl = pilares[nm], N = Npil[nm], Ee = opcoes.Eef || pl.s.E, I = I_(pl.s);
-        var it = { barra: nm, barras: pl.elems.map(function (ke) { return els[ke].x.b.id; }), grupo: pl.grupo, N: N, L: pl.L, I: I, E: Ee, L0: null, beta: null };
-        if (res.alphaRef !== null && N > 0) { it.L0 = Math.PI * Math.sqrt(Ee * I / (res.alphaRef * N)); it.beta = it.L0 / pl.L; }
-        res.pilares.push(it);
-        Nmax[nm] = Math.max(Nmax[nm] || 0, N);
-      });
-      if (res.alphaRef !== null && res.alphaRef < alphaRefG) alphaRefG = res.alphaRef;
-      res.ms = Date.now() - tc;
-      saida.push(res);
-    });
-    var alphaMin = null, crit = null;
-    saida.forEach(function (r) { if (r.alphaCr !== null && (alphaMin === null || r.alphaCr < alphaMin)) { alphaMin = r.alphaCr; crit = r.nome; } });
-    var betaPor = {};
-    ordemPil.forEach(function (nm) {
-      var pl = pilares[nm], N = Nmax[nm], Ee = opcoes.Eef || pl.s.E, I = I_(pl.s);
-      if (N > Nmin && isFinite(alphaRefG)) {
-        var L0 = Math.PI * Math.sqrt(Ee * I / (alphaRefG * N));
-        betaPor[nm] = { N: N, L: pl.L, I: I, E: Ee, L0: L0, beta: L0 / pl.L };
-      }
-    });
-    return { combinacoes: saida, alphaCrMin: alphaMin, combinacaoCritica: crit, alphaRefPilares: isFinite(alphaRefG) ? alphaRefG : null,
-             betaPorPilar: betaPor, kgPlacas: kgPlacas && M.placa !== "casca", placa: M.placa, gdlLivres: n, avisos: avisos, ms: Date.now() - t0 };
-  };
-
-  /* ---------- checagem de mecanismo (checar_mecanismo_V18.py) ---------- */
-  MadAnalise.checarMecanismo = function (M) {
-    var soltas = partesSoltas(M), k, h;
-    // gdl sem rigidez (diag < 1e-6) ganham mola 1e-3, como no Python
-    var diagFraca = function (dof) {
-      var dg = M.rows[dof].get(dof) || 0;
-      return dg < 1e-6 ? 1e-3 : 0;
-    };
-    var fat = fatorar(M, M.reg, diagFraca), F = [new Float64Array(M.nd), new Float64Array(M.nd), new Float64Array(M.nd)];
-    for (k = 0; k < M.nn; k++) { F[0][6 * k + 2] = -1.0; F[1][6 * k] = 1.0; F[2][6 * k + 1] = 1.0; }
-    var ruins = {}, flex = [];
-    for (h = 0; h < 3; h++) {
-      var dn = deslocNos(M, fat.resolver(F[h]));
-      for (k = 0; k < M.nn; k++) {
-        if (dn[k] > 100.0) ruins[k] = Math.max(ruins[k] || 0, dn[k]);
-        else if (dn[k] > 0.5) flex.push(k);
-      }
-    }
-    var nosRuins = Object.keys(ruins).map(function (x) { return [parseInt(x, 10), ruins[x]]; })
-      .sort(function (a, b) { return b[1] - a[1]; });
-    return { partesSoltas: soltas.map(function (c) { return c.map(function (kk) { return idNo(M, kk); }); }),
-             nosMecanismo: nosRuins.map(function (r) { return { no: idNo(M, r[0]), desloc: r[1] }; }),
-             nosFlexiveis: flex.length, ok: !soltas.length && !nosRuins.length };
-  };
-
-  /* ---------- casca isolada (provas do elemento: patch test, Navier, viga-parede) ----------
-   * MadAnalise.casca.sistema(nos [[x,y,z]], quads [[a,b,c,d]] (índices), {E, nu, t, drilling})
-   *   -> S (malha só de casca, 6 gdl por nó, mesma estrutura de M)
-   * MadAnalise.casca.resolver(S, F, prescritos {gdl: valor}) -> {u, R} (R = reações nos gdl prescritos)
-   * MadAnalise.casca.esforcos(S, e, u, xi, eta) -> {N, M, Q} do elemento e no ponto (xi, eta) */
-  MadAnalise.casca = {
-    elemento: quadCasca,
-    sistema: function (nos, quads, mat) {
-      var nn = nos.length, rows = [], k, e, els = [], arestas = [];
-      for (k = 0; k < 6 * nn; k++) rows.push(new Map());
-      for (e = 0; e < quads.length; e++) {
-        var qn = quads[e], el = quadCasca(qn.map(function (i) { return nos[i]; }), mat.E, mat.nu, mat.t, mat.drilling), dofs = [];
-        for (k = 0; k < 4; k++) for (var g = 0; g < 6; g++) dofs.push(6 * qn[k] + g);
-        somarK(rows, dofs, el.K);
-        els.push({ nos: qn, el: el });
-        arestas.push([qn[0], qn[1]], [qn[1], qn[2]], [qn[2], qn[3]]);
-      }
-      return { modelo: null, nn: nn, nd: 6 * nn, X: nos, rows: rows, arestas: arestas, elementos: els, fixo: new Uint8Array(6 * nn) };
-    },
-    resolver: function (S, F, presc) {
-      var fixo = new Uint8Array(S.nd), up = new Float64Array(S.nd), Fl = new Float64Array(S.nd), d;
-      Object.keys(presc || {}).forEach(function (kk) { fixo[+kk] = 1; up[+kk] = presc[kk]; });
-      for (d = 0; d < S.nd; d++) Fl[d] = F[d] || 0;
-      // F_livre −= K_livre,prescrito · u_prescrito (K simétrica: usa a linha do prescrito)
-      for (d = 0; d < S.nd; d++) {
-        if (!fixo[d] || up[d] === 0) continue;
-        S.rows[d].forEach(function (v, col) { if (!fixo[col]) Fl[col] -= v * up[d]; });
-      }
-      var S2 = { modelo: null, nn: S.nn, nd: S.nd, X: S.X, rows: S.rows, fixo: fixo };
-      var u = fatorar(S2, 0, null).resolver(Fl), R = {};
-      for (d = 0; d < S.nd; d++) if (fixo[d]) u[d] = up[d];
-      for (d = 0; d < S.nd; d++) {
-        if (!fixo[d]) continue;
-        var s = -(F[d] || 0);
-        S.rows[d].forEach(function (v, col) { s += v * u[col]; });
-        R[d] = s;
-      }
-      return { u: u, R: R };
-    },
-    esforcos: function (S, e, u, xi, eta) {
-      var it = S.elementos[e], ug = new Float64Array(24), k, g;
-      for (k = 0; k < 4; k++) for (g = 0; g < 6; g++) ug[6 * k + g] = u[6 * it.nos[k] + g];
-      return esforcosCasca(it.el, ug, xi, eta);
-    }
-  };
-
-  global.MadAnalise = MadAnalise;
-  if (typeof module !== "undefined" && module.exports) module.exports = MadAnalise;
+/*RA:bacdf9030b9387210be29ff23eac55d6:8b03b8717919db113d2d422fe3b5c6c3*/
+(function (a) {
+"use strict";
+var b = {};
+var c = { "Dicotiledônea C40, 2ª categoria": 19.5e6, "Conífera C25": 8.5e6 };
+var d = { "Dicotiledônea C40, 2ª categoria": 10.0, "Conífera C25": 6.0 };
+var e = { "+X": [0, 1], "-X": [0, -1], "+Y": [1, 1], "-Y": [1, -1], "+Z": [2, 1], "-Z": [2, -1] };
+function f(T, U) { return [T[0] - U[0], T[1] - U[1], T[2] - U[2]]; }
+function g(T, U) { return T[0] * U[0] + T[1] * U[1] + T[2] * U[2]; }
+function h(T, U) {
+return [T[1] * U[2] - T[2] * U[1], T[2] * U[0] - T[0] * U[2], T[0] * U[1] - T[1] * U[0]];
+}
+function i(T) { return Math.sqrt(g(T, T)); }
+function j(T) { var U = i(T); return [T[0] / U, T[1] / U, T[2] / U]; }
+function k(T, U, V) {
+var W = T.secoes[U];
+if (!W) throw new Error("Seção '" + U + "' não existe em modelo.secoes");
+var X = (W.E_MPa || 0) * 1000.0;
+if (!X) {
+X = V[W.material];
+if (!X) throw new Error("Seção '" + U + "': sem E_MPa e material '" + W.material + "' sem E na tabela");
+}
+var Y = (W.nu !== undefined && W.nu !== null) ? X / (2 * (1 + W.nu)) : X / 16.0;
+return { E: X, G: Y, b: W.b_cm / 100.0, h: W.h_cm / 100.0 };
+}
+function l() {
+var T = [], U;
+for (U = 0; U < 12; U++) T.push(new Float64Array(12));
+return T;
+}
+function m(T, U) {
+var V = T.length, W = U[0].length, X, Y, Z, _, $, aa;
+var ba = [], ca = [];
+for (X = 0; X < V; X++) { ba.push(T[X].slice()); ca.push(U[X].slice()); }
+for (X = 0; X < V; X++) {
+_ = X;
+for (Y = X + 1; Y < V; Y++) if (Math.abs(ba[Y][X]) > Math.abs(ba[_][X])) _ = Y;
+if (Math.abs(ba[_][X]) < 1e-300) throw new Error("Liberação singular na condensação da barra");
+$ = ba[X]; ba[X] = ba[_]; ba[_] = $; $ = ca[X]; ca[X] = ca[_]; ca[_] = $;
+for (Y = X + 1; Y < V; Y++) {
+aa = ba[Y][X] / ba[X][X];
+for (Z = X; Z < V; Z++) ba[Y][Z] -= aa * ba[X][Z];
+for (Z = 0; Z < W; Z++) ca[Y][Z] -= aa * ca[X][Z];
+}
+}
+for (X = V - 1; X >= 0; X--) {
+for (Z = 0; Z < W; Z++) {
+$ = ca[X][Z];
+for (Y = X + 1; Y < V; Y++) $ -= ba[X][Y] * ca[Y][Z];
+ca[X][Z] = $ / ba[X][X];
+}
+}
+return ca;
+}
+function n(T, U, V, W, X, Y, Z) {
+var _ = W * X, $ = W * X * X * X / 12, aa = X * W * W * W / 12;
+var ba = Math.max(W, X), ca = Math.min(W, X);
+var da = ba * Math.pow(ca, 3) * (1 / 3 - 0.21 * ca / ba * (1 - Math.pow(ca, 4) / (12 * Math.pow(ba, 4))));
+var ea = l(), fa, ga;
+function ha(Da, Ea) {
+for (fa = 0; fa < Da.length; fa++) for (ga = 0; ga < Da.length; ga++) ea[Da[fa]][Da[ga]] += Ea[fa][ga];
+}
+var ia = U * _ / T, ja = V * da / T;
+ha([0, 6], [[ia, -ia], [-ia, ia]]);
+ha([3, 9], [[ja, -ja], [-ja, ja]]);
+var ka = [[aa, [1, 5, 7, 11], 1], [$, [2, 4, 8, 10], -1]], la, ma, na, oa, pa, qa;
+for (la = 0; la < 2; la++) {
+ma = ka[la][0]; na = ka[la][1]; oa = ka[la][2];
+var ra = Z ? 12 * U * ma / (5 / 6 * V * _ * T * T) : 0;
+pa = U * ma / ((1 + ra) * T * T * T);
+qa = [[12, 6 * T * oa, -12, 6 * T * oa], [6 * T * oa, (4 + ra) * T * T, -6 * T * oa, (2 - ra) * T * T],
+[-12, -6 * T * oa, 12, -6 * T * oa], [6 * T * oa, (2 - ra) * T * T, -6 * T * oa, (4 + ra) * T * T]];
+for (fa = 0; fa < 4; fa++) for (ga = 0; ga < 4; ga++) qa[fa][ga] *= pa;
+ha(na, qa);
+}
+if (Y && Y.length) {
+var sa = [], ta, ua;
+for (ta = 0; ta < 12; ta++) if (Y.indexOf(ta) < 0) sa.push(ta);
+var va = [], wa = [], xa;
+for (ta = 0; ta < Y.length; ta++) {
+xa = [];
+for (ua = 0; ua < Y.length; ua++) xa.push(ea[Y[ta]][Y[ua]]);
+va.push(xa);
+}
+var ya = [];
+for (ta = 0; ta < Y.length; ta++) {
+xa = [];
+for (ua = 0; ua < sa.length; ua++) xa.push(ea[Y[ta]][sa[ua]]);
+ya.push(xa);
+}
+var za = m(va, ya), Aa = l(), Ba, Ca;
+for (ta = 0; ta < sa.length; ta++) {
+for (ua = 0; ua < sa.length; ua++) {
+Ba = ea[sa[ta]][sa[ua]];
+for (Ca = 0; Ca < Y.length; Ca++) Ba -= ea[sa[ta]][Y[Ca]] * za[Ca][ua];
+Aa[sa[ta]][sa[ua]] = Ba;
+}
+}
+ea = Aa;
+}
+return ea;
+}
+function o(T, U, V) {
+var W = f(U, T), X = i(W), Y = [W[0] / X, W[1] / X, W[2] / X], Z;
+if (V) {
+var _ = [V[0], V[1], V[2]], $ = g(_, Y);
+Z = [_[0] - $ * Y[0], _[1] - $ * Y[1], _[2] - $ * Y[2]];
+} else {
+var aa = Math.abs(Y[2]) < 0.95 ? [0, 0, 1.0] : [1.0, 0, 0];
+Z = h(aa, Y);
+}
+Z = j(Z);
+var ba = h(Y, Z);
+return { R: [Y, Z, ba], L: X };
+}
+function p(T, U) {
+var V = l(), W = l(), X, Y, Z, _, $, aa, ba, ca;
+for (X = 0; X < 12; X++) {
+for (Y = 0; Y < 12; Y++) {
+$ = Y - (Y % 3); aa = 0;
+for (Z = 0; Z < 3; Z++) aa += T[X][$ + Z] * U[Z][Y % 3];
+V[X][Y] = aa;
+}
+}
+for (X = 0; X < 12; X++) {
+_ = X - (X % 3);
+for (Y = 0; Y < 12; Y++) {
+aa = 0;
+for (Z = 0; Z < 3; Z++) aa += U[Z][X % 3] * V[_ + Z][Y];
+W[X][Y] = aa;
+}
+}
+return W;
+}
+function q(T, U, V) {
+var W = 3 * V, X = [], Y = [], Z, _, $, aa, ba, ca;
+for (Z = 0; Z < W; Z++) { X.push(new Float64Array(W)); Y.push(new Float64Array(W)); }
+for (Z = 0; Z < W; Z++) {
+for (_ = 0; _ < W; _++) {
+ca = _ - (_ % 3); aa = 0;
+for ($ = 0; $ < 3; $++) aa += T[Z][ca + $] * U[$][_ % 3];
+X[Z][_] = aa;
+}
+}
+for (Z = 0; Z < W; Z++) {
+ba = Z - (Z % 3);
+for (_ = 0; _ < W; _++) {
+aa = 0;
+for ($ = 0; $ < 3; $++) aa += U[$][Z % 3] * X[ba + $][_];
+Y[Z][_] = aa;
+}
+}
+return Y;
+}
+var r = 1 / Math.sqrt(3), s = [[-r, -r], [r, -r], [r, r], [-r, r]];
+var t = [-1, 1, 1, -1], u = [-1, -1, 1, 1];
+function v(T, U, V, W) {
+var X = [], Y = [], Z = [], _, $ = 0, aa = 0, ba = 0, ca = 0;
+for (_ = 0; _ < 4; _++) {
+X.push(0.25 * (1 + t[_] * T) * (1 + u[_] * U));
+Y.push(0.25 * t[_] * (1 + u[_] * U));
+Z.push(0.25 * u[_] * (1 + t[_] * T));
+}
+for (_ = 0; _ < 4; _++) { $ += Y[_] * V[_]; aa += Y[_] * W[_]; ba += Z[_] * V[_]; ca += Z[_] * W[_]; }
+var da = $ * ca - aa * ba;
+if (!(da > 0)) throw new Error("Elemento de casca distorcido ou com nós fora de ordem (det J = " + da + ")");
+var ea = ca / da, fa = -aa / da, ga = -ba / da, ha = $ / da, ia = [], ja = [];
+for (_ = 0; _ < 4; _++) { ia.push(ea * Y[_] + fa * Z[_]); ja.push(ga * Y[_] + ha * Z[_]); }
+return { N: X, Nxi: Y, Neta: Z, j11: $, j12: aa, j21: ba, j22: ca, det: da,
+i11: ea, i12: fa, i21: ga, i22: ha, Nx: ia, Ny: ja };
+}
+function w(T, U, V, W) {
+var X = U.det / T.det;
+var Y = U.i11 * (-2 * V) * X, Z = U.i21 * (-2 * V) * X;
+var _ = U.i12 * (-2 * W) * X, $ = U.i22 * (-2 * W) * X;
+return [[Y, _, 0, 0], [0, 0, Z, $], [Z, $, Y, _]];
+}
+function x(T) {
+var U = [new Float64Array(8), new Float64Array(8), new Float64Array(8)], V;
+for (V = 0; V < 4; V++) {
+U[0][2 * V] = T.Nx[V]; U[1][2 * V + 1] = T.Ny[V];
+U[2][2 * V] = T.Ny[V]; U[2][2 * V + 1] = T.Nx[V];
+}
+return U;
+}
+function y(T) {
+var U = [new Float64Array(12), new Float64Array(12), new Float64Array(12)], V;
+for (V = 0; V < 4; V++) {
+U[0][3 * V + 2] = T.Nx[V];
+U[1][3 * V + 1] = -T.Ny[V];
+U[2][3 * V + 1] = -T.Nx[V]; U[2][3 * V + 2] = T.Ny[V];
+}
+return U;
+}
+function z(T, U, V, W, X) {
+var Y = v(T, U, V, W), Z = new Float64Array(12), _;
+var $ = X === 0 ? Y.j11 : Y.j21, aa = X === 0 ? Y.j12 : Y.j22;
+for (_ = 0; _ < 4; _++) {
+Z[3 * _] = X === 0 ? Y.Nxi[_] : Y.Neta[_];
+Z[3 * _ + 1] = -Y.N[_] * aa;
+Z[3 * _ + 2] = Y.N[_] * $;
+}
+return Z;
+}
+function A(T, U) {
+return { A: z(0, 1, T, U, 0), C: z(0, -1, T, U, 0), D: z(1, 0, T, U, 1), B: z(-1, 0, T, U, 1) };
+}
+function B(T, U, V, W) {
+var X = new Float64Array(12), Y = new Float64Array(12), Z, _, $;
+for (Z = 0; Z < 12; Z++) {
+_ = 0.5 * (1 - W) * U.C[Z] + 0.5 * (1 + W) * U.A[Z];
+$ = 0.5 * (1 - V) * U.B[Z] + 0.5 * (1 + V) * U.D[Z];
+X[Z] = T.i11 * _ + T.i12 * $;
+Y[Z] = T.i21 * _ + T.i22 * $;
+}
+return [X, Y];
+}
+function C(T, U, V, W, X) {
+var Y = U.length, Z = U[0].length, _ = [], $, aa, ba, ca, da;
+for ($ = 0; $ < Y; $++) {
+_.push(new Float64Array(Z));
+for (ba = 0; ba < Z; ba++) { da = 0; for (aa = 0; aa < Y; aa++) da += V[$][aa] * U[aa][ba]; _[$][ba] = da; }
+}
+for (ba = 0; ba < Z; ba++) {
+for (ca = 0; ca < Z; ca++) {
+da = 0;
+for ($ = 0; $ < Y; $++) da += U[$][ba] * _[$][ca];
+if (da !== 0) T[X ? X[ba] : ba][X ? X[ca] : ca] += W * da;
+}
+}
+}
+function D(T, U, V, W, X) {
+var Y = [T[1][0] - T[0][0] + T[2][0] - T[3][0], T[1][1] - T[0][1] + T[2][1] - T[3][1], T[1][2] - T[0][2] + T[2][2] - T[3][2]];
+var Z = [T[2][0] - T[1][0] + T[3][0] - T[0][0], T[2][1] - T[1][1] + T[3][1] - T[0][1], T[2][2] - T[1][2] + T[3][2] - T[0][2]];
+var _ = j(h(Y, Z)), $ = j(Y), aa = h(_, $), ba = [0, 0, 0], ca = [], da = [], ea, fa, ga;
+for (ea = 0; ea < 4; ea++) for (fa = 0; fa < 3; fa++) ba[fa] += T[ea][fa] / 4;
+for (ea = 0; ea < 4; ea++) { ca.push(g(f(T[ea], ba), $)); da.push(g(f(T[ea], ba), aa)); }
+var ha = U / (1 - V * V) * W, ia = U / (2 * (1 + V)), ja = U * W * W * W / (12 * (1 - V * V)), ka = 5 / 6 * ia * W;
+var la = [[ha, V * ha, 0], [V * ha, ha, 0], [0, 0, (1 - V) / 2 * ha]];
+var ma = [[ja, V * ja, 0], [V * ja, ja, 0], [0, 0, (1 - V) / 2 * ja]];
+var na = [[ka, 0], [0, ka]], oa = (X === undefined ? 1e-3 : X) * ia * W;
+var pa = v(0, 0, ca, da), qa = A(ca, da);
+var ra = [], sa = [], ta = [], ua = [];
+for (ea = 0; ea < 8; ea++) ra.push(new Float64Array(8));
+for (ea = 0; ea < 24; ea++) ua.push(new Float64Array(24));
+for (ea = 0; ea < 4; ea++) ta.push(new Float64Array(4));
+var va = [];
+for (ea = 0; ea < 12; ea++) va.push(new Float64Array(12));
+var wa = [], xa = [];
+for (ea = 0; ea < 4; ea++) { wa.push(6 * ea + 2, 6 * ea + 3, 6 * ea + 4); xa.push(6 * ea, 6 * ea + 1, 6 * ea + 5); }
+for (ga = 0; ga < 4; ga++) {
+var ya = s[ga][0], za = s[ga][1], Aa = v(ya, za, ca, da), Ba = x(Aa), Ca = w(Aa, pa, ya, za);
+var Da = [], Ea;
+for (Ea = 0; Ea < 3; Ea++) {
+var Fa = new Float64Array(12);
+for (fa = 0; fa < 8; fa++) Fa[fa] = Ba[Ea][fa];
+for (fa = 0; fa < 4; fa++) Fa[8 + fa] = Ca[Ea][fa];
+Da.push(Fa);
+}
+C(va, Da, la, Aa.det, null);
+C(ua, y(Aa), ma, Aa.det, wa);
+C(ua, B(Aa, qa, ya, za), na, Aa.det, wa);
+var Ga = new Float64Array(12);
+for (ea = 0; ea < 4; ea++) { Ga[3 * ea] = 0.5 * Aa.Ny[ea]; Ga[3 * ea + 1] = -0.5 * Aa.Nx[ea]; Ga[3 * ea + 2] = Aa.N[ea]; }
+C(ua, [Ga], [[oa]], Aa.det, xa);
+}
+var Ha = [], Ia, Ja;
+for (ea = 0; ea < 4; ea++) {
+Ha.push([]);
+for (Ja = 0; Ja < 4; Ja++) ta[ea][Ja] = va[8 + ea][8 + Ja];
+for (Ja = 0; Ja < 8; Ja++) Ha[ea].push(va[8 + ea][Ja]);
+}
+var Ka = []; for (ea = 0; ea < 4; ea++) Ka.push(Array.prototype.slice.call(ta[ea]));
+Ia = m(Ka, Ha);
+for (ea = 0; ea < 8; ea++) {
+for (Ja = 0; Ja < 8; Ja++) {
+var La = va[ea][Ja];
+for (fa = 0; fa < 4; fa++) La -= va[ea][8 + fa] * Ia[fa][Ja];
+ua[6 * (ea >> 1) + (ea & 1)][6 * (Ja >> 1) + (Ja & 1)] += La;
+}
+}
+var Ma = [$, aa, _];
+return { K: q(ua, Ma, 8), R: Ma, xl: ca, yl: da, Xc: Ia, DM: la, DB: ma, DS: na, tp: qa, q0: pa, t: W };
+}
+function E(T, U, V, W) {
+V = V || 0; W = W || 0;
+var X = new Float64Array(24), Y, Z, _, $, aa;
+for (Y = 0; Y < 8; Y++) for (Z = 0; Z < 3; Z++) { var ba = 0; for (_ = 0; _ < 3; _++) ba += T.R[Z][_] * U[3 * Y + _]; X[3 * Y + Z] = ba; }
+var ca = v(V, W, T.xl, T.yl), da = [], ea = [];
+for (Y = 0; Y < 4; Y++) { da.push(X[6 * Y], X[6 * Y + 1]); ea.push(X[6 * Y + 2], X[6 * Y + 3], X[6 * Y + 4]); }
+var fa = [];
+for (aa = 0; aa < 4; aa++) { var ga = 0; for (Y = 0; Y < 8; Y++) ga -= T.Xc[aa][Y] * da[Y]; fa.push(ga); }
+var ha = x(ca), ia = w(ca, T.q0, V, W), ja = [0, 0, 0], ka = [0, 0, 0], la = [0, 0];
+for ($ = 0; $ < 3; $++) {
+for (Y = 0; Y < 8; Y++) ja[$] += ha[$][Y] * da[Y];
+for (Y = 0; Y < 4; Y++) ja[$] += ia[$][Y] * fa[Y];
+}
+var ma = y(ca), na = B(ca, T.tp, V, W);
+for ($ = 0; $ < 3; $++) for (Y = 0; Y < 12; Y++) ka[$] += ma[$][Y] * ea[Y];
+for ($ = 0; $ < 2; $++) for (Y = 0; Y < 12; Y++) la[$] += na[$][Y] * ea[Y];
+function oa(pa, qa) { return pa.map(function (ra) { var sa = 0; for (var ta = 0; ta < qa.length; ta++) sa += ra[ta] * qa[ta]; return sa; }); }
+return { N: oa(T.DM, ja), M: oa(T.DB, ka), Q: oa(T.DS, la), eps: ja, kap: ka, gam: la };
+}
+function F(T, U, V) {
+var W = U.length, X, Y, Z, _;
+for (X = 0; X < W; X++) {
+_ = T[U[X]];
+for (Y = 0; Y < W; Y++) {
+Z = V[X][Y];
+if (Z !== 0) _.set(U[Y], (_.get(U[Y]) || 0) + Z);
+}
+}
+}
+function G(T, U, V, W) {
+var X = f(V[T[T.length - 1]], V[T[0]]);
+X[2] = 0; X = j(X);
+function Y(Ea) { return g(V[Ea], X); }
+function Z(Ea, Fa) { return Y(Ea) - Y(Fa); }
+T = T.slice().sort(Z); U = U.slice().sort(Z);
+function _(Ea) {
+var Fa = Y(Ea[0]), Ga = Y(Ea[Ea.length - 1]) - Fa;
+return Ea.map(function (Ha) { return Ga > 0 ? (Y(Ha) - Fa) / Ga : 0; });
+}
+var $ = _(T), aa = _(U), ba = T.length, ca = U.length, da, ea, fa;
+var ga = 0.5 * (Y(T[ba - 1]) - Y(T[0]) + Y(U[ca - 1]) - Y(U[0])), ha = Math.min(0.3 * W, 0.06);
+var ia = [], ja = new Int32Array(ba).fill(-1), ka = new Int32Array(ca).fill(-1);
+for (ea = 0; ea < ba; ea++) for (fa = 0; fa < ca; fa++) {
+var la = Math.abs($[ea] - aa[fa]) * ga;
+if (la < ha || (ea === 0 && fa === 0) || (ea === ba - 1 && fa === ca - 1)) ia.push([((ea === 0 && fa === 0) || (ea === ba - 1 && fa === ca - 1)) ? -1 : la, ea, fa]);
+}
+ia.sort(function (Ea, Fa) { return Ea[0] - Fa[0]; });
+for (da = 0; da < ia.length; da++) {
+ea = ia[da][1]; fa = ia[da][2];
+if (ja[ea] >= 0 || ka[fa] >= 0) continue;
+var ma = false, na;
+for (na = 0; na < ba && !ma; na++) if (ja[na] >= 0 && ((na < ea) !== (ja[na] < fa))) ma = true;
+if (!ma) { ja[ea] = fa; ka[fa] = ea; }
+}
+var oa = [];
+var pa = [];
+for (ea = 0; ea < ba; ea++) if (ja[ea] >= 0) pa.push([ea, ja[ea]]);
+for (da = 0; da < pa.length; da++) {
+var qa = pa[da];
+oa.push({ xib: $[qa[0]], xit: aa[qa[1]], nb: T[qa[0]], nt: U[qa[1]] });
+if (da === pa.length - 1) break;
+var ra = pa[da + 1], sa = [];
+for (ea = qa[0] + 1; ea < ra[0]; ea++) sa.push({ u: ($[ea] - $[qa[0]]) / ($[ra[0]] - $[qa[0]]), b: ea, t: -1 });
+for (fa = qa[1] + 1; fa < ra[1]; fa++) sa.push({ u: (aa[fa] - aa[qa[1]]) / (aa[ra[1]] - aa[qa[1]]), b: -1, t: fa });
+sa.sort(function (Ea, Fa) { return Ea.u - Fa.u; });
+for (ea = 0; ea < sa.length; ea++) {
+var ta = sa[ea], ua = Math.min(Math.max(ta.u, 1e-6), 1 - 1e-6);
+oa.push({ xib: ta.b >= 0 ? $[ta.b] : $[qa[0]] + ua * ($[ra[0]] - $[qa[0]]),
+xit: ta.t >= 0 ? aa[ta.t] : aa[qa[1]] + ua * (aa[ra[1]] - aa[qa[1]]),
+nb: ta.b >= 0 ? T[ta.b] : -1, nt: ta.t >= 0 ? U[ta.t] : -1 });
+}
+}
+function va(Ea, Fa, Ga) {
+var Ha = 0;
+while (Ha < Fa.length - 2 && Ga > Fa[Ha + 1]) Ha++;
+var Ia = Fa[Ha + 1] > Fa[Ha] ? (Ga - Fa[Ha]) / (Fa[Ha + 1] - Fa[Ha]) : 0, Ja = V[Ea[Ha]], Ka = V[Ea[Ha + 1]];
+return [Ja[0] + Ia * (Ka[0] - Ja[0]), Ja[1] + Ia * (Ka[1] - Ja[1]), Ja[2] + Ia * (Ka[2] - Ja[2])];
+}
+var wa = [];
+for (da = 0; da < oa.length; da++) {
+var xa = oa[da];
+xa.pb = xa.nb >= 0 ? V[xa.nb] : va(T, $, xa.xib);
+xa.pt = xa.nt >= 0 ? V[xa.nt] : va(U, aa, xa.xit);
+if (da > 0) {
+var ya = oa[da - 1], za = 0.5 * (i(f(xa.pb, ya.pb)) + i(f(xa.pt, ya.pt))), Aa = Math.max(1, Math.ceil(za / W - 1e-9)), Ba;
+for (Ba = 1; Ba < Aa; Ba++) {
+var Ca = Ba / Aa;
+wa.push({ pb: va(T, $, ya.xib + Ca * (xa.xib - ya.xib)), pt: va(U, aa, ya.xit + Ca * (xa.xit - ya.xit)), nb: -1, nt: -1 });
+}
+}
+wa.push(xa);
+}
+var Da = 0;
+for (da = 0; da < wa.length; da++) Da += i(f(wa[da].pt, wa[da].pb)) / wa.length;
+return { colunas: wa, ny: Math.max(1, Math.ceil(Da / W - 1e-9)) };
+}
+b.montar = function (T, U, V) {
+V = V || {};
+var W = V.E_MAT || c;
+var X = V.regularizacao === undefined ? 1e-6 : V.regularizacao;
+var Y = V.placa || "barras";
+if (Y !== "barras" && Y !== "casca") throw new Error("opcoes.placa deve ser \"barras\" ou \"casca\"");
+var Z = T.nos.length, _ = 6 * Z, $ = {}, aa = [], ba, ca, da;
+for (da = 0; da < Z; da++) {
+var ea = T.nos[da];
+$[ea.id] = da;
+aa.push([ea.x, ea.y, ea.z]);
+}
+var fa = [];
+for (da = 0; da < _; da++) fa.push(new Map());
+var ga = [], ha = 0, ia = {}, ja = [], ka = [];
+var la = !!V.cortante;
+function ma(gb, hb, ib, jb, kb, lb, mb, nb) {
+var ob = o(aa[gb], aa[hb], nb);
+var pb = p(n(ob.L, ib, jb, kb, lb, mb, la), ob.R);
+var qb = [], rb, sb, tb, ub;
+for (rb = 0; rb < 6; rb++) qb.push(6 * gb + rb);
+for (rb = 0; rb < 6; rb++) qb.push(6 * hb + rb);
+for (rb = 0; rb < 12; rb++) {
+ub = fa[qb[rb]];
+for (sb = 0; sb < 12; sb++) {
+tb = pb[rb][sb];
+if (tb !== 0) ub.set(qb[sb], (ub.get(qb[sb]) || 0) + tb);
+}
+}
+ga.push([gb, hb]);
+ha++;
+}
+var na = {};
+for (da = 0; da < T.barras.length; da++) {
+var oa = T.barras[da];
+na[oa.id] = oa;
+if ($[oa.i] === undefined || $[oa.j] === undefined) throw new Error("Barra " + oa.id + " liga nó inexistente");
+ba = $[oa.i]; ca = $[oa.j];
+var pa = k(T, oa.grupo, W);
+if (oa.garfo_fim) ma(ba, ca, pa.E, pa.G, pa.b, pa.h, [10], oa.rot_livre);
+else if (oa.art_ini) ma(ba, ca, pa.E, pa.G, pa.b, pa.h, [4, 5], null);
+else ma(ba, ca, pa.E, pa.G, pa.b, pa.h, [], null);
+}
+var qa = U ? (U.placas || U) : [];
+var ra = 0, sa;
+for (sa = 0; sa < qa.length; sa++) {
+var ta = qa[sa], ua = [], va = Infinity, wa = -Infinity;
+for (da = 0; da < ta.vertices.length; da++) {
+if ($[ta.vertices[da]] === undefined) throw new Error("Placa " + ta.painel + ": vértice " + ta.vertices[da] + " inexistente");
+ua.push($[ta.vertices[da]]);
+va = Math.min(va, aa[ua[da]][2]); wa = Math.max(wa, aa[ua[da]][2]);
+}
+var xa = (va + wa) / 2, ya = [], za = [];
+for (da = 0; da < ua.length; da++) { if (aa[ua[da]][2] < xa) ya.push(ua[da]); else za.push(ua[da]); }
+var Aa = f(aa[ya[ya.length - 1]], aa[ya[0]]);
+Aa[2] = 0; Aa = j(Aa);
+var Ba = function (gb) { return g(aa[gb], Aa); };
+var Ca = function (gb, hb) { return Ba(gb) - Ba(hb); };
+ya.sort(Ca); za.sort(Ca);
+var Da = ta.E_MPa * 1000.0, Ea = Da / 2.6, Fa = ta.t_m, Ga = 0, Ha = 0, Ia = [];
+if (Y === "casca") {
+var Ja = (ta.nu === undefined || ta.nu === null) ? 0.3 : ta.nu;
+var Ka = G(ya, za, aa, V.malha || 0.3), La = Ka.colunas, Ma = Ka.ny, Na = [], Oa, Pa;
+for (Oa = 0; Oa < La.length; Oa++) {
+Na.push([]);
+for (Pa = 0; Pa <= Ma; Pa++) {
+if (Pa === 0 && La[Oa].nb >= 0) Na[Oa].push(La[Oa].nb);
+else if (Pa === Ma && La[Oa].nt >= 0) Na[Oa].push(La[Oa].nt);
+else {
+var Qa = Pa / Ma, Ra = La[Oa].pb, Sa = La[Oa].pt;
+aa.push([Ra[0] + Qa * (Sa[0] - Ra[0]), Ra[1] + Qa * (Sa[1] - Ra[1]), Ra[2] + Qa * (Sa[2] - Ra[2])]);
+for (da = 0; da < 6; da++) fa.push(new Map());
+ia[aa.length - 1] = "placa PN-" + ta.painel + " (nó interno " + Oa + "," + Pa + ")";
+Na[Oa].push(aa.length - 1);
+}
+}
+}
+var Ta = [];
+for (Oa = 0; Oa < La.length - 1; Oa++) {
+for (Pa = 0; Pa < Ma; Pa++) {
+var Ua = [Na[Oa][Pa], Na[Oa + 1][Pa], Na[Oa + 1][Pa + 1], Na[Oa][Pa + 1]];
+var Va = D([aa[Ua[0]], aa[Ua[1]], aa[Ua[2]], aa[Ua[3]]], Da, Ja, Fa, V.drilling);
+var Wa = [];
+for (da = 0; da < 4; da++) for (Za = 0; Za < 6; Za++) Wa.push(6 * Ua[da] + Za);
+F(fa, Wa, Va.K);
+Ta.push({ nos: Ua, el: Va });
+ga.push([Ua[0], Ua[1]], [Ua[1], Ua[2]], [Ua[2], Ua[3]]);
+ha++;
+}
+}
+ja.push({ painel: ta.painel, elementos: Ta, colunas: La.length, linhas: Ma });
+ra++;
+continue;
+}
+while (Ga < ya.length - 1 || Ha < za.length - 1) {
+if (Ha === za.length - 1 || (Ga < ya.length - 1 && Ba(ya[Ga + 1]) <= Ba(za[Ha + 1]))) {
+Ia.push([ya[Ga], ya[Ga + 1], za[Ha]]); Ga++;
+} else {
+Ia.push([ya[Ga], za[Ha + 1], za[Ha]]); Ha++;
+}
+}
+var Xa = {}, Ya, Za, _a, $a, ab, bb, cb;
+for (da = 0; da < Ia.length; da++) {
+Ya = Ia[da];
+for (Za = 0; Za < 3; Za++) {
+$a = Ya[Za]; ab = Ya[(Za + 1) % 3];
+bb = $a + "," + ab; cb = ab + "," + $a;
+if (Xa[bb] || Xa[cb] || $a === ab) continue;
+Xa[bb] = true;
+ma($a, ab, Da, Ea, Fa, Fa, [], null);
+ka.push([$a, ab, Da, Ea, Fa]);
+}
+}
+ra++;
+}
+Z = aa.length; _ = 6 * Z;
+var db = new Uint8Array(_), eb = [];
+for (da = 0; da < T.apoios.length; da++) {
+var fb = $[T.apoios[da].no];
+if (fb === undefined) throw new Error("Apoio no nó inexistente " + T.apoios[da].no);
+for (ca = 0; ca < 6; ca++) db[6 * fb + ca] = 1;
+eb.push(fb);
+}
+return { modelo: T, nn: Z, nd: _, X: aa, ID: $, rows: fa, arestas: ga, barraPorId: na,
+fixo: db, apoiadas: eb, nPlacas: ra, nElementos: ha, reg: X,
+gama: V.gama || d, E_MAT: W, placa: Y, cascas: ja, rotulo: ia, cortante: la,
+barrasPlaca: ka };
+};
+b.cargas = function (T, U, V) {
+V = V || {};
+var W = V.gama || T.gama, X = T.modelo, Y = T.X, Z = T.ID;
+var _ = Object.keys(U.hipoteses).sort(function (Ba, Ca) { return parseInt(Ba, 10) - parseInt(Ca, 10); });
+var $ = ["PP"], aa, ba;
+for (aa = 0; aa < _.length; aa++) $.push(U.hipoteses[_[aa]]);
+var ca = [], da = {}, ea = [], fa = [];
+for (ba = 0; ba < $.length; ba++) { ca.push(new Float64Array(T.nd)); da[$[ba]] = 0; ea.push({}); fa.push({}); }
+var ga = V.cargaNodal === "consistente";
+if (V.cargaNodal && !ga && V.cargaNodal !== "alavanca") throw new Error("opcoes.cargaNodal deve ser \"alavanca\" ou \"consistente\"");
+function ha(Ba, Ca, Da, Ea) {
+var Fa = T.barraPorId[Ba];
+if (!Fa) throw new Error("Carga em barra inexistente: " + Ba);
+var Ga = Z[Fa.i], Ha = Z[Fa.j], Ia = i(f(Y[Ha], Y[Ga]));
+var Ja = Math.min(Math.max(Ca / Ia, 0.0), 1.0), Ka;
+for (Ka = 0; Ka < 3; Ka++) { ca[Ea][6 * Ga + Ka] += Da[Ka] * (1 - Ja); ca[Ea][6 * Ha + Ka] += Da[Ka] * Ja; }
+}
+function ia(Ba, Ca, Da) {
+var Ea = T.barraPorId[Ba];
+if (!Ea) throw new Error("Carga em barra inexistente: " + Ba);
+var Fa = Z[Ea.i], Ga = Z[Ea.j], Ha = o(Y[Fa], Y[Ga], Ea.garfo_fim ? Ea.rot_livre : null), Ia = Ha.L, Ja = Ha.R;
+var Ka = new Float64Array(12), La, Ma, Na, Oa;
+for (La = 0; La < Ca.length; La++) {
+var Pa = Math.min(Math.max(Ca[La][0] / Ia, 0), 1), Qa = Ca[La][1], Ra = [0, 0, 0];
+for (Ma = 0; Ma < 3; Ma++) for (Na = 0; Na < 3; Na++) Ra[Ma] += Ja[Ma][Na] * Qa[Na];
+var Sa = 1 - 3 * Pa * Pa + 2 * Pa * Pa * Pa, Ta = Ia * (Pa - 2 * Pa * Pa + Pa * Pa * Pa),
+Ua = 3 * Pa * Pa - 2 * Pa * Pa * Pa, Va = Ia * (-Pa * Pa + Pa * Pa * Pa);
+Ka[0] += Ra[0] * (1 - Pa); Ka[6] += Ra[0] * Pa;
+Ka[1] += Ra[1] * Sa; Ka[5] += Ra[1] * Ta; Ka[7] += Ra[1] * Ua; Ka[11] += Ra[1] * Va;
+Ka[2] += Ra[2] * Sa; Ka[4] -= Ra[2] * Ta; Ka[8] += Ra[2] * Ua; Ka[10] -= Ra[2] * Va;
+}
+var Wa = Ea.garfo_fim ? [10] : (Ea.art_ini ? [4, 5] : []);
+if (Wa.length) {
+var Xa = k(X, Ea.grupo, V.E_MAT || c), Ya = n(Ia, Xa.E, Xa.G, Xa.b, Xa.h, [], T.cortante), Za = [], _a = [];
+for (Oa = 0; Oa < Wa.length; Oa++) { Za.push(Wa.map(function (fb) { return Ya[Wa[Oa]][fb]; })); _a.push([Ka[Wa[Oa]]]); }
+var $a = m(Za, _a);
+for (Ma = 0; Ma < 12; Ma++) {
+if (Wa.indexOf(Ma) >= 0) continue;
+for (Oa = 0; Oa < Wa.length; Oa++) Ka[Ma] -= Ya[Ma][Wa[Oa]] * $a[Oa][0];
+}
+for (Oa = 0; Oa < Wa.length; Oa++) Ka[Wa[Oa]] = 0;
+}
+var ab = fa[Da][Ba] || (fa[Da][Ba] = new Float64Array(12));
+for (Ma = 0; Ma < 12; Ma++) ab[Ma] += Ka[Ma];
+for (var bb = 0; bb < 4; bb++) {
+var cb = bb < 2 ? Fa : Ga, db = (bb % 2) * 3;
+for (Na = 0; Na < 3; Na++) {
+var eb = 0;
+for (Ma = 0; Ma < 3; Ma++) eb += Ja[Ma][Na] * Ka[3 * bb + Ma];
+ca[Da][6 * cb + db + Na] += eb;
+}
+}
+}
+var ja = [[-Math.sqrt(0.6), 5 / 9], [0, 8 / 9], [Math.sqrt(0.6), 5 / 9]];
+function ka(Ba, Ca, Da, Ea, Fa) {
+var Ga = [], Ha = 0.5 * (Ca + Da), Ia = 0.5 * (Da - Ca), Ja;
+(ea[Fa][Ba] = ea[Fa][Ba] || []).push({ t: "d", a0: Ca, a1: Da, q: Ea.slice() });
+for (Ja = 0; Ja < 3; Ja++) Ga.push([Ha + ja[Ja][0] * Ia, [Ea[0] * ja[Ja][1] * Ia, Ea[1] * ja[Ja][1] * Ia, Ea[2] * ja[Ja][1] * Ia]]);
+ia(Ba, Ga, Fa);
+}
+var la, ma, na, oa, pa;
+for (aa = 0; aa < X.barras.length; aa++) {
+la = X.barras[aa];
+ma = X.secoes[la.grupo];
+na = W[ma.material];
+if (!na) continue;
+oa = i(f(Y[Z[la.j]], Y[Z[la.i]]));
+pa = na * ma.b_cm * ma.h_cm / 1e4 * oa;
+if (ga) ka(la.id, 0, oa, [0, 0, -pa / oa], 0);
+else ha(la.id, oa / 2, [0, 0, -pa], 0);
+da.PP += pa;
+}
+var qa, ra, sa, ta, ua, va, wa, xa, ya, za;
+for (aa = 0; aa < U.ops.length; aa++) {
+qa = U.ops[aa];
+za = U.hipoteses[String(qa.hip)];
+ba = $.indexOf(za);
+if (ba < 0) throw new Error("Operação de carga com hipótese desconhecida: " + qa.hip);
+ra = e[qa.dir];
+if (!ra) throw new Error("Direção de carga desconhecida: " + qa.dir);
+sa = ra[0]; ta = ra[1];
+for (ua = 0; ua < qa.barras.length; ua++) {
+la = T.barraPorId[qa.barras[ua]];
+if (!la) throw new Error("Carga em barra inexistente: " + qa.barras[ua]);
+oa = i(f(Y[Z[la.j]], Y[Z[la.i]]));
+if (qa.tipo === "uniforme") { va = 0.0; wa = oa; xa = qa.q * oa; }
+else if (qa.tipo === "faixa") { va = qa.a; wa = qa.b; xa = qa.q * (qa.b - qa.a); }
+else { va = wa = qa.a; xa = qa.F; }
+ya = [0, 0, 0]; ya[sa] = ta * xa;
+if (!ga) ha(qa.barras[ua], (va + wa) / 2, ya, ba);
+else if (qa.tipo === "uniforme" || qa.tipo === "faixa") {
+var Aa = [0, 0, 0]; Aa[sa] = ta * qa.q;
+ka(qa.barras[ua], Math.max(0, va), Math.min(oa, wa), Aa, ba);
+} else {
+(ea[ba][qa.barras[ua]] = ea[ba][qa.barras[ua]] || []).push({ t: "p", a: Math.min(Math.max(va, 0), oa), f: ya.slice() });
+ia(qa.barras[ua], [[va, ya]], ba);
+}
+da[$[ba]] += xa;
+}
+}
+return { hips: $, F: ca, tot: da, consistente: ga, vao: ea, feq: fa };
+};
+function H(T) {
+var U = [], V;
+for (V = 0; V < T.nn; V++) U.push(V);
+function W($) { while (U[$] !== $) { U[$] = U[U[$]]; $ = U[$]; } return $; }
+for (V = 0; V < T.arestas.length; V++) U[W(T.arestas[V][0])] = W(T.arestas[V][1]);
+var X = {}, Y;
+for (V = 0; V < T.nn; V++) { Y = W(V); (X[Y] = X[Y] || []).push(V); }
+var Z = {};
+for (V = 0; V < T.apoiadas.length; V++) Z[W(T.apoiadas[V])] = true;
+var _ = [];
+Object.keys(X).forEach(function ($) { if (!Z[$]) _.push(X[$]); });
+return _;
+}
+function I(T, U) {
+return (T.modelo && U < T.modelo.nos.length) ? T.modelo.nos[U].id : "#" + U;
+}
+function J(T, U) {
+var V = T.X[U], W = (T.modelo && U < T.modelo.nos.length) ? "nó " + T.modelo.nos[U].id
+: ((T.rotulo && T.rotulo[U]) || "nó #" + U);
+return W + " (" + V[0].toFixed(3) + ", " + V[1].toFixed(3) + ", " + V[2].toFixed(3) + ")";
+}
+function K(T) {
+var U = T.length, V = new Int32Array(U), W, X;
+for (W = 0; W < U; W++) V[W] = T[W].length;
+var Y = new Uint8Array(U), Z = new Int32Array(U).fill(-1), _ = [];
+function $(ja) {
+var ka = [ja], la = 0, ma = [ja];
+Z[ja] = 0;
+var na = [ja], oa = 0, pa, qa, ra;
+while (la < ka.length) {
+pa = ka[la++];
+if (Z[pa] > oa) { oa = Z[pa]; na = []; }
+if (Z[pa] === oa) na.push(pa);
+for (ra = 0; ra < T[pa].length; ra++) {
+qa = T[pa][ra];
+if (Z[qa] < 0) { Z[qa] = Z[pa] + 1; ka.push(qa); ma.push(qa); }
+}
+}
+for (ra = 0; ra < ma.length; ra++) Z[ma[ra]] = -1;
+return { ult: na, ecc: oa };
+}
+for (W = 0; W < U; W++) {
+if (Y[W]) continue;
+var aa = W, ba = $(aa), ca, da, ea;
+for (ca = 0; ca < 6; ca++) {
+da = ba.ult[0];
+for (X = 1; X < ba.ult.length; X++) if (V[ba.ult[X]] < V[da]) da = ba.ult[X];
+ea = $(da);
+if (ea.ecc > ba.ecc) { aa = da; ba = ea; } else break;
+}
+var fa = [aa], ga = 0, ha, ia;
+Y[aa] = 1;
+while (ga < fa.length) {
+ha = fa[ga++]; _.push(ha);
+ia = [];
+for (X = 0; X < T[ha].length; X++) if (!Y[T[ha][X]]) { Y[T[ha][X]] = 1; ia.push(T[ha][X]); }
+ia.sort(function (ja, ka) { return V[ja] - V[ka]; });
+for (X = 0; X < ia.length; X++) fa.push(ia[X]);
+}
+}
+_.reverse();
+return _;
+}
+function L(T, U, V) {
+var W = [], X = new Int32Array(T.nd).fill(-1), Y;
+for (Y = 0; Y < T.nd; Y++) if (!T.fixo[Y]) { X[Y] = W.length; W.push(Y); }
+var Z = W.length, _ = [], $, aa, ba, ca;
+for ($ = 0; $ < Z; $++) {
+ca = [];
+T.rows[W[$]].forEach(function (Aa, Ba) {
+var Ca = X[Ba];
+if (Ca >= 0 && Ca !== $ && Aa !== 0) ca.push(Ca);
+});
+_.push(ca);
+}
+var da = K(_), ea = new Int32Array(Z);
+for ($ = 0; $ < Z; $++) ea[da[$]] = $;
+var fa = new Int32Array(Z), ga = new Float64Array(Z + 1), ha, ia, ja = 0;
+for (ha = 0; ha < Z; ha++) {
+ia = ha;
+for (aa = 0; aa < _[da[ha]].length; aa++) { var ka = ea[_[da[ha]][aa]]; if (ka < ia) ia = ka; }
+fa[ha] = ia; ga[ha] = ja; ja += ha - ia + 1;
+}
+var la = new Float64Array(ja);
+for (ha = 0; ha < Z; ha++) {
+var ma = W[da[ha]], na = fa[ha], oa = ga[ha];
+T.rows[ma].forEach(function (Aa, Ba) {
+var Ca = X[Ba];
+if (Ca < 0) return;
+var Da = ea[Ca];
+if (Da <= ha) la[oa + Da - na] += Aa;
+});
+la[oa + ha - na] += U + (V ? V(ma) : 0);
+}
+var pa, qa, ra, sa, ta, ua, va, wa;
+for ($ = 0; $ < Z; $++) {
+var xa = fa[$], ya = ga[$];
+for (pa = xa; pa <= $; pa++) {
+ua = fa[pa]; ta = ga[pa];
+va = xa > ua ? xa : ua;
+sa = la[ya + pa - xa];
+for (ra = va; ra < pa; ra++) sa -= la[ya + ra - xa] * la[ta + ra - ua];
+if (pa < $) la[ya + pa - xa] = sa / la[ta + pa - ua];
+else {
+if (!(sa > 0)) {
+var za = new Error("Matriz singular (mecanismo) no " + J(T, Math.floor(W[da[$]] / 6)) +
+", gdl " + (W[da[$]] % 6) + " (pivô " + sa + ")");
+za.mecanismo = true; throw za;
+}
+la[ya + $ - xa] = Math.sqrt(sa);
+}
+}
+}
+return {
+livres: W, n: Z,
+resolver: function (Aa) {
+var Ba = new Float64Array(Z), Ca, Da, Ea, Fa, Ga;
+for (Ca = 0; Ca < Z; Ca++) {
+Ea = Aa[W[da[Ca]]]; Fa = fa[Ca]; Ga = ga[Ca];
+for (Da = Fa; Da < Ca; Da++) Ea -= la[Ga + Da - Fa] * Ba[Da];
+Ba[Ca] = Ea / la[Ga + Ca - Fa];
+}
+for (Ca = Z - 1; Ca >= 0; Ca--) {
+Fa = fa[Ca]; Ga = ga[Ca];
+Ba[Ca] = Ba[Ca] / la[Ga + Ca - Fa];
+for (Da = Fa; Da < Ca; Da++) Ba[Da] -= la[Ga + Da - Fa] * Ba[Ca];
+}
+var Ha = new Float64Array(T.nd);
+for (Ca = 0; Ca < Z; Ca++) Ha[W[da[Ca]]] = Ba[Ca];
+return Ha;
+}
+};
+}
+function M(T, U) {
+var V = new Float64Array(T.nn), W;
+for (W = 0; W < T.nn; W++) V[W] = Math.sqrt(U[6 * W] * U[6 * W] + U[6 * W + 1] * U[6 * W + 1] + U[6 * W + 2] * U[6 * W + 2]);
+return V;
+}
+function N(T, U) {
+var V = U.slice(0, 15).map(function (X) { return J(T, X[0]) + " desloc " + X[1].toExponential(1) + " m"; });
+var W = new Error("MECANISMO: " + U.length + " nó(s) com deslocamento > 100 m (só a mola de 1e-6 os segura). Suspeitos: " + V.join("; "));
+W.mecanismo = true; W.nos = U.map(function (X) { return I(T, X[0]); });
+return W;
+}
+function O(T, U) {
+var V = U.slice(0, 10).map(function (X) { return X.length + " nó(s), ex. " + J(T, X[0]); });
+var W = new Error("MECANISMO: " + U.length + " parte(s) sem apoio: " + V.join("; "));
+W.mecanismo = true; W.nos = [].concat.apply([], U.map(function (X) { return X.map(function (Y) { return I(T, Y); }); }));
+return W;
+}
+b.resolver = function (T, U) {
+var V = Date.now(), W = H(T);
+if (W.length) throw O(T, W);
+var X = L(T, T.reg, null), Y = U.hips.length, Z, _ = [], $, aa = [], ba, ca;
+for (Z = 0; Z < Y; Z++) {
+ba = X.resolver(U.F[Z]);
+ca = M(T, ba);
+for ($ = 0; $ < T.nn; $++) if (ca[$] > 100.0) aa.push([$, ca[$]]);
+if (aa.length) throw N(T, aa.sort(function (ra, sa) { return sa[1] - ra[1]; }));
+_.push(ba);
+}
+var da = {}, ea, fa, ga, ha, ia;
+for ($ = 0; $ < T.apoiadas.length; $++) {
+var ja = T.apoiadas[$];
+if (da[ja]) continue;
+da[ja] = [];
+for (Z = 0; Z < Y; Z++) da[ja].push([0, 0, 0, 0, 0, 0]);
+for (ea = 0; ea < 6; ea++) {
+ga = T.rows[6 * ja + ea];
+for (Z = 0; Z < Y; Z++) {
+ia = 0;
+ga.forEach(function (ra, sa) { if (!T.fixo[sa]) ia += ra * _[Z][sa]; });
+da[ja][Z][ea] = ia - U.F[Z][6 * ja + ea];
+}
+}
+}
+var ka = {}, la = [], ma, na;
+for ($ = 0; $ < T.modelo.apoios.length; $++) {
+ma = T.modelo.apoios[$]; na = ma.pilarete;
+if (!ka[na]) {
+ka[na] = []; la.push(na);
+for (Z = 0; Z < Y; Z++) ka[na].push([0, 0, 0, 0, 0, 0]);
+}
+var oa = T.ID[ma.no];
+for (Z = 0; Z < Y; Z++) for (ea = 0; ea < 6; ea++) ka[na][Z][ea] += da[oa][Z][ea];
+}
+la.sort(function (ra, sa) {
+var ta = ra.slice(3), ua = sa.slice(3);
+if (ta !== ua) return ta < ua ? -1 : 1;
+return ra < sa ? -1 : (ra > sa ? 1 : 0);
+});
+var pa = la.map(function (ra) {
+var sa = {};
+U.hips.forEach(function (ta, ua) {
+var va = ka[ra][ua];
+sa[ta] = { N: va[2], Vx: va[0], Vy: va[1], Mx: va[3], My: va[4] };
+});
+return { id: ra, casos: sa };
+});
+var qa = U.hips.map(function (ra, sa) {
+var ta = 0, ua = 0, va = 0, wa = 0, xa = M(T, _[sa]);
+la.forEach(function (ya) { ta += ka[ya][sa][2]; ua += ka[ya][sa][0]; va += ka[ya][sa][1]; });
+for ($ = 0; $ < T.nn; $++) if (xa[$] > wa) wa = xa[$];
+return { hip: ra, cargas: U.tot[ra], Rz: ta, Rx: ua, Ry: va, deslocMaxMm: wa * 1000 };
+});
+return { hips: U.hips, U: _, reacoes: pa, somas: qa, ms: Date.now() - V, gdlLivres: X.n };
+};
+var P = ["N", "Vy", "Vz", "T", "My", "Mz"];
+b.esforcos = function (T, U, V, W) {
+W = W || {};
+var X = Math.max(2, Math.floor(W.estacoes || 5)), Y = T.modelo, Z = T.X, _ = T.ID;
+var $ = T.E_MAT || c, aa = W.hips || U.hips, ba = [], ca, da, ea, fa, ga;
+for (ca = 0; ca < aa.length; ca++) {
+ga = U.hips.indexOf(aa[ca]);
+if (ga < 0) throw new Error("Hipótese desconhecida em esforcos: " + aa[ca]);
+ba.push(ga);
+}
+var ha = [], ia = {}, ja = new Float64Array(12), ka = new Float64Array(12);
+function la(Xa, Ya) {
+return [Xa[0][0] * Ya[0] + Xa[0][1] * Ya[1] + Xa[0][2] * Ya[2], Xa[1][0] * Ya[0] + Xa[1][1] * Ya[1] + Xa[1][2] * Ya[2],
+Xa[2][0] * Ya[0] + Xa[2][1] * Ya[1] + Xa[2][2] * Ya[2]];
+}
+function ma(Xa) { var Ya = {}, Za; for (Za = 0; Za < 6; Za++) Ya[P[Za]] = Xa[Za]; return Ya; }
+for (da = 0; da < Y.barras.length; da++) {
+var na = Y.barras[da], oa = _[na.i], pa = _[na.j], qa = k(Y, na.grupo, $);
+var ra = o(Z[oa], Z[pa], na.garfo_fim ? na.rot_livre : null), sa = ra.L, ta = ra.R;
+var ua = na.garfo_fim ? [10] : (na.art_ini ? [4, 5] : []);
+var va = n(sa, qa.E, qa.G, qa.b, qa.h, ua, T.cortante), wa = {};
+for (ca = 0; ca < aa.length; ca++) {
+var xa = ba[ca], ya = V.U[xa], za, Aa;
+for (za = 0; za < 4; za++) {
+var Ba = za < 2 ? oa : pa, Ca = 6 * Ba + 3 * (za % 2);
+for (ea = 0; ea < 3; ea++) ja[3 * za + ea] = ta[ea][0] * ya[Ca] + ta[ea][1] * ya[Ca + 1] + ta[ea][2] * ya[Ca + 2];
+}
+for (Aa = 0; Aa < 12; Aa++) { var Da = 0; for (fa = 0; fa < 12; fa++) Da += va[Aa][fa] * ja[fa]; ka[Aa] = Da; }
+var Ea = U.feq && U.feq[xa] ? U.feq[xa][na.id] : null;
+if (Ea) for (Aa = 0; Aa < 12; Aa++) ka[Aa] -= Ea[Aa];
+var Fa = (U.vao && U.vao[xa] && U.vao[xa][na.id]) || [], Ga = [];
+for (Aa = 0; Aa < Fa.length; Aa++) {
+if (Fa[Aa].t === "p") Ga.push({ t: "p", a: Fa[Aa].a, f: la(ta, Fa[Aa].f) });
+else Ga.push({ t: "d", a0: Fa[Aa].a0, a1: Fa[Aa].a1, q: la(ta, Fa[Aa].q) });
+}
+var Ha = [], Ia = [0, 0, 0, 0, 0, 0], Ja;
+for (Ja = 0; Ja < X; Ja++) {
+var Ka = sa * Ja / (X - 1), La = [-ka[0], -ka[1], -ka[2]], Ma = [-ka[3], -ka[4], -ka[5]], Na;
+Ma[1] -= Ka * ka[2]; Ma[2] += Ka * ka[1];
+for (Na = 0; Na < Ga.length; Na++) {
+var Oa = Ga[Na], Pa, Qa;
+if (Oa.t === "p") { if (Oa.a > Ka || Ka === 0) continue; Pa = Oa.f; Qa = Oa.a; }
+else {
+var Ra = Math.min(Math.max(Ka - Oa.a0, 0), Oa.a1 - Oa.a0);
+if (Ra <= 0) continue;
+Pa = [Oa.q[0] * Ra, Oa.q[1] * Ra, Oa.q[2] * Ra]; Qa = Oa.a0 + Ra / 2;
+}
+La[0] -= Pa[0]; La[1] -= Pa[1]; La[2] -= Pa[2];
+Ma[1] -= (Qa - Ka) * (-Pa[2]); Ma[2] -= (Qa - Ka) * Pa[1];
+}
+var Sa = [La[0], La[1], La[2], Ma[0], Ma[1], Ma[2]], Ta = ma(Sa);
+Ta.x = Ka; Ha.push(Ta);
+for (Aa = 0; Aa < 6; Aa++) if (Math.abs(Sa[Aa]) > Ia[Aa]) Ia[Aa] = Math.abs(Sa[Aa]);
+}
+var Ua = ma([-ka[0], -ka[1], -ka[2], -ka[3], -ka[4], -ka[5]]), Va = ma([ka[6], ka[7], ka[8], ka[9], ka[10], ka[11]]);
+for (Aa = 0; Aa < 6; Aa++) Ia[Aa] = Math.max(Ia[Aa], Math.abs(Ua[P[Aa]]), Math.abs(Va[P[Aa]]));
+wa[aa[ca]] = { ini: Ua, fim: Va, est: Ha, max: ma(Ia) };
+}
+var Wa = { id: na.id, grupo: na.grupo, L: sa, nos: [na.i, na.j], R: ta, casos: wa };
+ha.push(Wa); ia[na.id] = Wa;
+}
+return { hips: aa.slice(), estacoes: X, barras: ha, porId: ia };
+};
+b.combinar = function (T, U) {
+var V = U.map(function (ma) { return ma.nome; }), W = [], X = {}, Y, Z, _, $, aa;
+U.forEach(function (ma) {
+Object.keys(ma.fatores).forEach(function (na) {
+if (T.hips.indexOf(na) < 0) throw new Error("Combinação " + ma.nome + ": hipótese '" + na + "' não está nos esforços");
+});
+});
+function ba(ma, na, oa) {
+var pa = { N: 0, Vy: 0, Vz: 0, T: 0, My: 0, Mz: 0 }, qa;
+for (qa in na) for (_ = 0; _ < 6; _++) pa[P[_]] += na[qa] * oa(ma[qa])[P[_]];
+return pa;
+}
+for (Y = 0; Y < T.barras.length; Y++) {
+var ca = T.barras[Y], da = {};
+for (Z = 0; Z < U.length; Z++) {
+var ea = U[Z], fa = ea.fatores, ga = [], ha = { N: 0, Vy: 0, Vz: 0, T: 0, My: 0, Mz: 0 };
+for ($ = 0; $ < T.estacoes; $++) {
+var ia = ba(ca.casos, fa, function (ma) { return ma.est[$]; });
+ia.x = ca.L * $ / (T.estacoes - 1);
+ga.push(ia);
+}
+var ja = ba(ca.casos, fa, function (ma) { return ma.ini; }), ka = ba(ca.casos, fa, function (ma) { return ma.fim; });
+[ja, ka].concat(ga).forEach(function (ma) { for (aa = 0; aa < 6; aa++) if (Math.abs(ma[P[aa]]) > ha[P[aa]]) ha[P[aa]] = Math.abs(ma[P[aa]]); });
+da[ea.nome] = { ini: ja, fim: ka, est: ga, max: ha };
+}
+var la = { id: ca.id, grupo: ca.grupo, L: ca.L, nos: ca.nos, R: ca.R, casos: da };
+W.push(la); X[ca.id] = la;
+}
+return { hips: V, estacoes: T.estacoes, barras: W, porId: X };
+};
+function Q(T, U, V) {
+var W = T.length, X, Y, Z, _, $, aa, ba, ca, da, ea, fa, ga, ha;
+for (Y = 0; Y < W; Y++) {
+Z = 0;
+do {
+for (X = Y; X < W - 1; X++) { fa = Math.abs(T[X]) + Math.abs(T[X + 1]); if (Math.abs(U[X]) <= 1e-16 * fa) break; }
+if (X !== Y) {
+if (Z++ === 80) throw new Error("tqli: sem convergência");
+da = (T[Y + 1] - T[Y]) / (2 * U[Y]); ga = Math.sqrt(da * da + 1);
+da = T[X] - T[Y] + U[Y] / (da + (da >= 0 ? Math.abs(ga) : -Math.abs(ga)));
+aa = 1; ba = 1; ca = 0;
+for (_ = X - 1; _ >= Y; _--) {
+ea = aa * U[_]; ha = ba * U[_];
+ga = Math.sqrt(ea * ea + da * da); U[_ + 1] = ga;
+if (ga === 0) { T[_ + 1] -= ca; U[X] = 0; break; }
+aa = ea / ga; ba = da / ga; da = T[_ + 1] - ca;
+ga = (T[_] - da) * aa + 2 * ba * ha; ca = aa * ga; T[_ + 1] = da + ca; da = ba * ga - ha;
+if (V) for ($ = 0; $ < V.length; $++) { ea = V[$][_ + 1]; V[$][_ + 1] = aa * V[$][_] + ba * ea; V[$][_] = ba * V[$][_] - aa * ea; }
+}
+if (ga === 0 && _ >= Y) continue;
+T[Y] -= ca; U[Y] = da; U[X] = 0;
+}
+} while (X !== Y);
+}
+}
+function R(T, U, V, W, X, Y, Z) {
+var _ = [], $ = [], aa = [], ba = [], ca, da, ea, fa;
+function ga(wa, xa) { var ya = 0, za; for (za = 0; za < T; za++) ya += wa[za] * xa[za]; return ya; }
+var ha = new Float64Array(T);
+for (ca = 0; ca < T; ca++) ha[ca] = 1 + 0.37 * Math.sin(1.7 * ca + 3);
+var ia = U(ha), ja = Math.sqrt(ga(ha, ia));
+for (ca = 0; ca < T; ca++) { ha[ca] /= ja; ia[ca] /= ja; }
+Y = Math.min(Y, T);
+var ka = null, la = 0;
+function ma(wa, xa, ya) {
+var za = new Float64Array(wa), Aa = new Float64Array(wa), Ba = [new Float64Array(wa)], Ca;
+for (Ca = 0; Ca < wa; Ca++) { za[Ca] = aa[Ca]; Aa[Ca] = Ca < wa - 1 ? ba[Ca] : 0; }
+Ba[0][wa - 1] = 1;
+Q(za, Aa, Ba);
+var Da = [];
+for (Ca = 0; Ca < wa; Ca++) if (za[Ca] > 1e-9) Da.push({ mu: za[Ca], idx: Ca, res: xa ? 0 : Math.abs(ba[wa - 1] * Ba[0][Ca]) });
+Da.sort(function (Ka, La) { return La.mu - Ka.mu; });
+var Ea = Da.slice(0, X), Fa = Ea.length > 0 && Ea.every(function (Ka) { return Ka.res <= Z * Ka.mu; });
+if (Fa && Ea.length < X && !xa && !ya) Fa = false;
+if (Fa || xa || ya) {
+var Ga = new Float64Array(wa), Ha = new Float64Array(wa), Ia = [];
+for (Ca = 0; Ca < wa; Ca++) { Ga[Ca] = aa[Ca]; Ha[Ca] = Ca < wa - 1 ? ba[Ca] : 0; var Ja = new Float64Array(wa); Ja[Ca] = 1; Ia.push(Ja); }
+Q(Ga, Ha, Ia);
+ka = { m: wa, convergiu: Fa, modos: Ea.map(function (Ka) {
+return { alpha: 1 / Ga[Ka.idx], mu: Ga[Ka.idx], res: Ka.res, col: Ka.idx };
+}), Z: Ia, positivos: Da.length };
+return true;
+}
+return false;
+}
+for (ea = 0; ea < Y; ea++) {
+_.push(ha); $.push(ia);
+var na = V(ha), oa = ga(ha, na), pa;
+for (ca = 0; ca < T; ca++) if (Math.abs(na[ca]) > la) la = Math.abs(na[ca]);
+if (ea === 0 && la === 0) return { m: 0, convergiu: true, modos: [], Q: _, Z: null, positivos: 0 };
+pa = W(na);
+aa.push(oa);
+for (ca = 0; ca < T; ca++) pa[ca] -= oa * ha[ca] + (ea > 0 ? ba[ea - 1] * _[ea - 1][ca] : 0);
+for (fa = 0; fa < 2; fa++) for (da = 0; da <= ea; da++) { var qa = ga($[da], pa); for (ca = 0; ca < T; ca++) pa[ca] -= qa * _[da][ca]; }
+var ra = U(pa), sa = Math.sqrt(Math.max(0, ga(pa, ra))), ta = 0;
+for (ca = 0; ca <= ea; ca++) ta = Math.max(ta, Math.abs(aa[ca]));
+var ua = sa <= 1e-11 * Math.max(ta, 1e-300), va = (ea + 1 === Y);
+ba.push(ua ? 0 : sa);
+if (ua || va || (ea + 1 >= 20 && (ea + 1) % 10 === 0)) if (ma(ea + 1, ua, va)) break;
+for (ca = 0; ca < T; ca++) { pa[ca] /= sa; ra[ca] /= sa; }
+ha = pa; ia = ra;
+}
+ka.Q = _;
+return ka;
+}
+var S = [
+{ nome: "1,4G+1,4Q+0,84V", fatores: { PP: 1.4, CP: 1.4, SCpiso: 1.4, SCcob: 1.4 }, vento: 0.84 },
+{ nome: "1,4G+0,98Q+1,4V", fatores: { PP: 1.4, CP: 1.4, SCpiso: 0.98, SCcob: 0.98 }, vento: 1.4 }];
+b.estabilidade = function (T, U, V, W) {
+W = W || {};
+var X = Date.now(), Y = T.modelo, Z = T.X, _ = T.ID, $ = T.E_MAT || c, aa = T.nd;
+var ba = Math.max(1, Math.floor(W.modos || 40)), ca = Math.floor(W.maxIter || 400), da = W.tol || 1e-7;
+var ea = W.grupos ? {} : null;
+if (W.grupos) W.grupos.forEach(function (lb) { ea[lb] = true; });
+var fa = W.grupoPilar || "PILAR", ga = W.Nmin === undefined ? 0.5 : W.Nmin, ha = !!W.kgPlacas;
+var ia = U.hips, ja, ka, la, ma;
+var na = [];
+if (T.placa === "casca") na.push("placa = casca: a casca entra só na rigidez K; não há Kg da casca (membrana sob compressão não implementada)");
+if (ha && T.placa === "casca") na.push("kgPlacas ignorado com placa = casca");
+var oa = [];
+if (W.combinacoes) oa = W.combinacoes.map(function (lb) { return { nome: lb.nome, fatores: lb.fatores }; });
+else {
+var pa = ia.filter(function (lb) { return /^V[0-9]+$/.test(lb); });
+S.forEach(function (lb) {
+pa.forEach(function (mb) {
+var nb = {};
+Object.keys(lb.fatores).forEach(function (ob) { if (ia.indexOf(ob) >= 0) nb[ob] = lb.fatores[ob]; });
+nb[mb] = lb.vento;
+oa.push({ nome: lb.nome + "/" + mb, fatores: nb });
+});
+});
+}
+oa.forEach(function (lb) {
+Object.keys(lb.fatores).forEach(function (mb) { if (ia.indexOf(mb) < 0) throw new Error("Combinação " + lb.nome + ": hipótese '" + mb + "' desconhecida"); });
+});
+var qa = [], ra, sa = new Float64Array(12);
+function ta(lb, mb, nb, ob, pb) {
+qa.push({ i: lb, j: mb, L: nb.L, R: nb.R, k6: new Float64Array(ob[6]), ex: nb.R[0], x: pb });
+}
+for (ra = 0; ra < Y.barras.length; ra++) {
+var ua = Y.barras[ra], va = k(Y, ua.grupo, $);
+var wa = o(Z[_[ua.i]], Z[_[ua.j]], ua.garfo_fim ? ua.rot_livre : null);
+var xa = ua.garfo_fim ? [10] : (ua.art_ini ? [4, 5] : []);
+ta(_[ua.i], _[ua.j], wa, n(wa.L, va.E, va.G, va.b, va.h, xa, T.cortante), { b: ua, s: va });
+}
+var ya = qa.length;
+if (ha && T.placa !== "casca") {
+for (ra = 0; ra < (T.barrasPlaca || []).length; ra++) {
+var za = T.barrasPlaca[ra], Aa = o(Z[za[0]], Z[za[1]], null);
+ta(za[0], za[1], Aa, n(Aa.L, za[2], za[3], za[4], za[4], [], T.cortante), null);
+}
+}
+var Ba = [];
+for (ka = 0; ka < ia.length; ka++) {
+var Ca = V.U[ka], Da = U.feq && U.feq[ka] ? U.feq[ka] : null, Ea = new Float64Array(qa.length);
+for (ja = 0; ja < qa.length; ja++) {
+var Fa = qa[ja], Ga = 0, Ha, Ia;
+for (Ha = 0; Ha < 4; Ha++) {
+var Ja = Ha < 2 ? Fa.i : Fa.j; Ia = 6 * Ja + 3 * (Ha % 2);
+for (ma = 0; ma < 3; ma++) sa[3 * Ha + ma] = Fa.R[ma][0] * Ca[Ia] + Fa.R[ma][1] * Ca[Ia + 1] + Fa.R[ma][2] * Ca[Ia + 2];
+}
+for (la = 0; la < 12; la++) Ga += Fa.k6[la] * sa[la];
+if (Da && Fa.x && Da[Fa.x.b.id]) Ga -= Da[Fa.x.b.id][6];
+Ea[ja] = Ga;
+}
+Ba.push(Ea);
+}
+function Ka(lb) { var mb = T.rows[lb].get(lb) || 0; return mb < 1e-6 ? 1e-3 : 0; }
+var La = L(T, T.reg, Ka), Ma = La.livres, Na = La.n, Oa = new Int32Array(aa).fill(-1);
+for (ja = 0; ja < Na; ja++) Oa[Ma[ja]] = ja;
+var Pa = new Int32Array(Na + 1), Qa = [], Ra = [], Sa = new Float64Array(Na);
+for (ja = 0; ja < Na; ja++) {
+Pa[ja] = Qa.length;
+T.rows[Ma[ja]].forEach(function (lb, mb) { var nb = Oa[mb]; if (nb >= 0 && lb !== 0) { Qa.push(nb); Ra.push(lb); } });
+Sa[ja] = T.reg + Ka(Ma[ja]);
+}
+Pa[Na] = Qa.length;
+Qa = new Int32Array(Qa); Ra = new Float64Array(Ra);
+function Ta(lb) {
+var mb = new Float64Array(Na), nb, ob, pb;
+for (nb = 0; nb < Na; nb++) { pb = Sa[nb] * lb[nb]; for (ob = Pa[nb]; ob < Pa[nb + 1]; ob++) pb += Ra[ob] * lb[Qa[ob]]; mb[nb] = pb; }
+return mb;
+}
+var Ua = new Float64Array(aa);
+function Va(lb) {
+var mb, nb, ob = new Float64Array(Na);
+for (mb = 0; mb < Na; mb++) Ua[Ma[mb]] = lb[mb];
+nb = La.resolver(Ua);
+for (mb = 0; mb < Na; mb++) ob[mb] = nb[Ma[mb]];
+return ob;
+}
+var Wa = {}, Xa = {}, Ya = [];
+for (ja = 0; ja < ya; ja++) {
+var Za = qa[ja];
+if (Za.x.b.grupo !== fa) continue;
+Wa[Za.i] = true; Wa[Za.j] = true;
+var _a = Za.x.b, $a = _a.desc ? String(_a.desc).split(/\s+/).pop() : (fa + "#" + _a.id);
+if (!Xa[$a]) { Xa[$a] = { nome: $a, grupo: _a.grupo, elems: [], L: 0, s: Za.x.s }; Ya.push($a); }
+Xa[$a].elems.push(ja); Xa[$a].L += Za.L;
+}
+function ab(lb) {
+var mb = 0, nb = 0, ob, pb, qb;
+for (ob = 0; ob < T.nn; ob++) {
+pb = 0;
+for (la = 0; la < 3; la++) { qb = Oa[6 * ob + la]; if (qb >= 0) pb += lb[qb] * lb[qb]; }
+mb += pb; if (Wa[ob]) nb += pb;
+}
+return mb > 0 ? nb / mb : 0;
+}
+function bb(lb) {
+var mb = 0, nb, ob, pb = { nos: [], u: [] };
+for (nb = 0; nb < T.nn; nb++) for (la = 0; la < 3; la++) { ob = Oa[6 * nb + la]; if (ob >= 0 && Math.abs(lb[ob]) > mb) mb = Math.abs(lb[ob]); }
+for (nb = 0; nb < Y.nos.length; nb++) {
+var qb = [0, 0, 0];
+for (la = 0; la < 3; la++) { ob = Oa[6 * nb + la]; qb[la] = ob >= 0 && mb > 0 ? lb[ob] / mb : 0; }
+pb.nos.push(Y.nos[nb].id); pb.u.push(qb);
+}
+return pb;
+}
+var cb = {};
+for (ja = 0; ja < ya; ja++) [qa[ja].i, qa[ja].j].forEach(function (lb) { (cb[lb] = cb[lb] || {})[qa[ja].x.b.grupo] = true; });
+function db(lb) {
+var mb, nb = [], ob, pb, qb;
+for (mb = 0; mb < Y.nos.length; mb++) {
+pb = 0;
+for (la = 0; la < 3; la++) { ob = Oa[6 * mb + la]; if (ob >= 0) pb += lb[ob] * lb[ob]; }
+nb.push([pb, mb]);
+}
+nb.sort(function (rb, sb) { return sb[0] - rb[0]; });
+qb = nb.slice(0, 5).map(function (rb) { return { no: Y.nos[rb[1]].id, grupos: Object.keys(cb[rb[1]] || {}).sort() }; });
+return qb;
+}
+function eb(lb) { return Math.min(lb.b * lb.h * lb.h * lb.h / 12, lb.h * lb.b * lb.b * lb.b / 12); }
+var fb = [], gb = Infinity, hb = {};
+oa.forEach(function (lb) {
+var mb = Date.now(), nb = new Float64Array(qa.length), ob, pb;
+for (ob in lb.fatores) {
+pb = ia.indexOf(ob);
+for (ja = 0; ja < qa.length; ja++) nb[ja] += lb.fatores[ob] * Ba[pb][ja];
+}
+var qb = [], rb = [], sb = [];
+function tb(Sb, Tb, Ub) {
+var Vb, Wb, Xb, Yb;
+for (Vb = 0; Vb < 3; Vb++) {
+Xb = Oa[Sb + Vb]; if (Xb < 0) continue;
+for (Wb = 0; Wb < 3; Wb++) {
+Yb = Oa[Tb + Wb]; if (Yb < 0) continue;
+if (Math.abs(Ub[Vb][Wb]) > 1e-12) { qb.push(Xb); rb.push(Yb); sb.push(Ub[Vb][Wb]); }
+}
+}
+}
+var ub = false;
+for (ja = 0; ja < qa.length; ja++) {
+var vb = qa[ja], wb = -nb[ja] / vb.L, xb = vb.ex, yb = [], zb = [], Ab, Bb;
+if (wb === 0) continue;
+if (ea && !(vb.x && ea[vb.x.b.grupo])) continue;
+if (wb > 0) ub = true;
+for (Ab = 0; Ab < 3; Ab++) {
+yb.push([]); zb.push([]);
+for (Bb = 0; Bb < 3; Bb++) { yb[Ab].push(wb * ((Ab === Bb ? 1 : 0) - xb[Ab] * xb[Bb])); zb[Ab].push(-yb[Ab][Bb]); }
+}
+tb(6 * vb.i, 6 * vb.i, yb); tb(6 * vb.j, 6 * vb.j, yb); tb(6 * vb.i, 6 * vb.j, zb); tb(6 * vb.j, 6 * vb.i, zb);
+}
+var Cb = new Int32Array(qb), Db = new Int32Array(rb), Eb = new Float64Array(sb);
+function Fb(Sb) {
+var Tb = new Float64Array(Na), Ub;
+for (Ub = 0; Ub < Eb.length; Ub++) Tb[Cb[Ub]] += Eb[Ub] * Sb[Db[Ub]];
+return Tb;
+}
+var Gb = { nome: lb.nome, fatores: lb.fatores, alphaCr: null, alphaCrPilares: null, alphaRef: null, modo: null, modoNos: null, modoPilares: null,
+modos: [], convergiu: true, iteracoes: 0, pilares: [] };
+var Hb = {};
+Ya.forEach(function (Sb) {
+var Tb = 0;
+Xa[Sb].elems.forEach(function (Ub) { Tb = Math.max(Tb, -nb[Ub]); });
+Hb[Sb] = Tb;
+});
+if (ub) {
+var Ib = R(Na, Ta, Fb, Va, ba, ca, da);
+Gb.convergiu = Ib.convergiu; Gb.iteracoes = Ib.m;
+var Jb = Ib.modos, Kb;
+for (Kb = 0; Kb < Jb.length; Kb++) {
+var Lb = new Float64Array(Na), Mb = Ib.Z, Nb, Ob;
+for (Ob = 0; Ob < Ib.m; Ob++) {
+var Pb = Mb[Ob][Jb[Kb].col];
+if (Pb !== 0) { var Qb = Ib.Q[Ob]; for (Nb = 0; Nb < Na; Nb++) Lb[Nb] += Pb * Qb[Nb]; }
+}
+var Rb = ab(Lb);
+Gb.modos.push({ alpha: Jb[Kb].alpha, fracPilares: Rb, residuo: Jb[Kb].res });
+if (Kb === 0) { Gb.alphaCr = Jb[0].alpha; Gb.modo = bb(Lb); Gb.modoNos = db(Lb); }
+if (Gb.alphaCrPilares === null && Rb >= 0.30) { Gb.alphaCrPilares = Jb[Kb].alpha; Gb.modoPilares = bb(Lb); }
+}
+Gb.alphaRef = Gb.alphaCrPilares !== null ? Gb.alphaCrPilares : Gb.alphaCr;
+}
+Ya.forEach(function (Sb) {
+var Tb = Xa[Sb], Ub = Hb[Sb], Vb = W.Eef || Tb.s.E, Wb = eb(Tb.s);
+var Xb = { barra: Sb, barras: Tb.elems.map(function (Yb) { return qa[Yb].x.b.id; }), grupo: Tb.grupo, N: Ub, L: Tb.L, I: Wb, E: Vb, L0: null, beta: null };
+if (Gb.alphaRef !== null && Ub > 0) { Xb.L0 = Math.PI * Math.sqrt(Vb * Wb / (Gb.alphaRef * Ub)); Xb.beta = Xb.L0 / Tb.L; }
+Gb.pilares.push(Xb);
+hb[Sb] = Math.max(hb[Sb] || 0, Ub);
+});
+if (Gb.alphaRef !== null && Gb.alphaRef < gb) gb = Gb.alphaRef;
+Gb.ms = Date.now() - mb;
+fb.push(Gb);
+});
+var ib = null, jb = null;
+fb.forEach(function (lb) { if (lb.alphaCr !== null && (ib === null || lb.alphaCr < ib)) { ib = lb.alphaCr; jb = lb.nome; } });
+var kb = {};
+Ya.forEach(function (lb) {
+var mb = Xa[lb], nb = hb[lb], ob = W.Eef || mb.s.E, pb = eb(mb.s);
+if (nb > ga && isFinite(gb)) {
+var qb = Math.PI * Math.sqrt(ob * pb / (gb * nb));
+kb[lb] = { N: nb, L: mb.L, I: pb, E: ob, L0: qb, beta: qb / mb.L };
+}
+});
+return { combinacoes: fb, alphaCrMin: ib, combinacaoCritica: jb, alphaRefPilares: isFinite(gb) ? gb : null,
+betaPorPilar: kb, kgPlacas: ha && T.placa !== "casca", placa: T.placa, gdlLivres: Na, avisos: na, ms: Date.now() - X };
+};
+b.checarMecanismo = function (T) {
+var U = H(T), V, W;
+var X = function (ca) {
+var da = T.rows[ca].get(ca) || 0;
+return da < 1e-6 ? 1e-3 : 0;
+};
+var Y = L(T, T.reg, X), Z = [new Float64Array(T.nd), new Float64Array(T.nd), new Float64Array(T.nd)];
+for (V = 0; V < T.nn; V++) { Z[0][6 * V + 2] = -1.0; Z[1][6 * V] = 1.0; Z[2][6 * V + 1] = 1.0; }
+var _ = {}, $ = [];
+for (W = 0; W < 3; W++) {
+var aa = M(T, Y.resolver(Z[W]));
+for (V = 0; V < T.nn; V++) {
+if (aa[V] > 100.0) _[V] = Math.max(_[V] || 0, aa[V]);
+else if (aa[V] > 0.5) $.push(V);
+}
+}
+var ba = Object.keys(_).map(function (ca) { return [parseInt(ca, 10), _[ca]]; })
+.sort(function (ca, da) { return da[1] - ca[1]; });
+return { partesSoltas: U.map(function (ca) { return ca.map(function (da) { return I(T, da); }); }),
+nosMecanismo: ba.map(function (ca) { return { no: I(T, ca[0]), desloc: ca[1] }; }),
+nosFlexiveis: $.length, ok: !U.length && !ba.length };
+};
+b.casca = {
+elemento: D,
+sistema: function (T, U, V) {
+var W = T.length, X = [], Y, Z, _ = [], $ = [];
+for (Y = 0; Y < 6 * W; Y++) X.push(new Map());
+for (Z = 0; Z < U.length; Z++) {
+var aa = U[Z], ba = D(aa.map(function (ea) { return T[ea]; }), V.E, V.nu, V.t, V.drilling), ca = [];
+for (Y = 0; Y < 4; Y++) for (var da = 0; da < 6; da++) ca.push(6 * aa[Y] + da);
+F(X, ca, ba.K);
+_.push({ nos: aa, el: ba });
+$.push([aa[0], aa[1]], [aa[1], aa[2]], [aa[2], aa[3]]);
+}
+return { modelo: null, nn: W, nd: 6 * W, X: T, rows: X, arestas: $, elementos: _, fixo: new Uint8Array(6 * W) };
+},
+resolver: function (T, U, V) {
+var W = new Uint8Array(T.nd), X = new Float64Array(T.nd), Y = new Float64Array(T.nd), Z;
+Object.keys(V || {}).forEach(function (ca) { W[+ca] = 1; X[+ca] = V[ca]; });
+for (Z = 0; Z < T.nd; Z++) Y[Z] = U[Z] || 0;
+for (Z = 0; Z < T.nd; Z++) {
+if (!W[Z] || X[Z] === 0) continue;
+T.rows[Z].forEach(function (ca, da) { if (!W[da]) Y[da] -= ca * X[Z]; });
+}
+var _ = { modelo: null, nn: T.nn, nd: T.nd, X: T.X, rows: T.rows, fixo: W };
+var $ = L(_, 0, null).resolver(Y), aa = {};
+for (Z = 0; Z < T.nd; Z++) if (W[Z]) $[Z] = X[Z];
+for (Z = 0; Z < T.nd; Z++) {
+if (!W[Z]) continue;
+var ba = -(U[Z] || 0);
+T.rows[Z].forEach(function (ca, da) { ba += ca * $[da]; });
+aa[Z] = ba;
+}
+return { u: $, R: aa };
+},
+esforcos: function (T, U, V, W, X) {
+var Y = T.elementos[U], Z = new Float64Array(24), _, $;
+for (_ = 0; _ < 4; _++) for ($ = 0; $ < 6; $++) Z[6 * _ + $] = V[6 * Y.nos[_] + $];
+return E(Y.el, Z, W, X);
+}
+};
+a.MadAnalise = b;
+if (typeof module !== "undefined" && module.exports) module.exports = b;
 })(typeof window !== "undefined" ? window : this);

@@ -1,16 +1,5 @@
-/* =====================================================================
- * bimprops.css — a paleta de Propriedades (P1-C,
- * js/bimpropsui.js, prévia ?previa=modelador).
- *
- * Só tokens: os da casca do BIM (--rv-*, css/bim-revit.css), que já mudam
- * com o tema claro/escuro, e o --vermelho do css/app.css para o
- * erro da linha. Nenhuma cor escrita aqui. A tabela reaproveita a .rv-params
- * da casca: a paleta nova tem a mesma cara da de antes.
- * ===================================================================== */
-
+/*RA:71b25a9f303c1e91ceb990f8b43c4d39:9fb476bbfa3f97105e1bdf5acafcaeaa*/
 .bp1-paleta { display: flex; flex-direction: column; min-height: 0; }
-
-/* ---- topo: o tipo (família : tipo), com busca */
 .bp1-tipo-sel { position: relative; }
 .bp1-tipo {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
@@ -23,9 +12,7 @@
 .bp1-tipo:hover { background: var(--rv-hover); }
 .bp1-tipo:disabled { cursor: default; color: var(--rv-tx-off); }
 .bp1-tipo-fam { font-size: var(--t-mini); color: var(--rv-tx-fraco); }
-.bp1-tipo-nome { font-weight: var(--p-forte); overflow-wrap: anywhere; max-width: 100%; }   /* o nome INTEIRO, em quantas linhas precisar */
-/* a janela de TROCAR O TIPO (js/bimtipocartoes.js): ao lado do painel, um cartão por tipo com a miniatura, o nome inteiro e a espessura.
-   position: fixed porque o painel é estreito e rola: dentro dele o nome saía cortado */
+.bp1-tipo-nome { font-weight: var(--p-forte); overflow-wrap: anywhere; max-width: 100%; }
 .bp1-tipos {
   position: fixed; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; outline: 0;
   background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: var(--t-mini);
@@ -52,7 +39,6 @@
 .bp1-tipos-item { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 8px; border: 1px solid var(--rv-linha); border-radius: 5px; background: var(--rv-tela); cursor: pointer; line-height: 1.3; }
 .bp1-tipos-item.bp1-ativo { border-color: var(--rv-painel-tx); background: var(--rv-hover); }
 .bp1-tipos-item.bp1-atual { box-shadow: inset 0 0 0 2px var(--rv-ativo-borda); }
-/* o fundo da miniatura é claro nos dois temas: as cores dela são as do material (branco da massa, cinza do bloco), não as da tela */
 .bp1-tipos-img { display: block; width: 100%; aspect-ratio: 176 / 132; box-sizing: border-box; object-fit: contain; border-radius: 3px; background: #f3f5f7; overflow: hidden; }
 .bp1-tipos-img svg { display: block; width: 100%; height: 100%; }
 .bp1-tipos-img:not([src]):is(img) { color: transparent; }
@@ -67,8 +53,6 @@
 .bp1-tipos-nota { color: var(--rv-tx-fraco); }
 .rv-tipo-mini.bp1-mini-parede { width: 62px; height: 46px; padding: 1px; box-sizing: border-box; background: #f3f5f7; cursor: pointer; }
 .bp1-mini-parede svg { width: 100%; height: 100%; display: block; }
-
-/* o retrato da peça no alto (js/retratopeca.js) e a foto de cada tipo na lista */
 .bp1-topo-foto { flex-wrap: wrap; }
 .bp1-topo-foto > .rv-foto { flex: 0 0 100%; }
 .rv-foto { position: relative; width: 100%; box-sizing: border-box; overflow: hidden; border-radius: 6px; border: 1px solid var(--rv-linha); background: #dcdfe1; }
@@ -76,8 +60,6 @@
 .rv-foto img:not([src]) { visibility: hidden; }
 .rv-foto-icone { background: #fff; }
 .rv-foto-icone img { object-fit: contain; padding: 12% 0; box-sizing: border-box; opacity: .75; }
-
-/* ---- linha do filtro, Editar tipo e menu */
 .bp1-linha { flex-wrap: wrap; }
 .bp1-filtro {
   flex: 1; min-width: 0; font: inherit; font-size: var(--t-mini);
@@ -96,10 +78,6 @@
   background: transparent; color: var(--rv-painel-tx); border: 0;
 }
 .bp1-menu-item:hover, .bp1-menu-item:focus { background: var(--rv-hover); }
-
-/* ---- grupos recolhíveis (o cabeçalho é um botão: Tab chega nele) */
-/* sem cabeçalho grudado: com vários grupos, os títulos grudados se
-   sobrepunham no topo (por isso o cabeçalho não gruda) */
 .bp1-params th { padding: 0; position: static; }
 .bp1-g-btn {
   display: block; width: 100%; text-align: left; padding: 4px 8px;
@@ -107,8 +85,6 @@
 }
 .bp1-params tbody.bp1-fechado tr:not(.bp1-g) { display: none; }
 .bp1-extra th { font-style: italic; }
-
-/* ---- linhas */
 .bp1-orc { margin-left: 5px; font-size: var(--t-mini); font-weight: var(--p-forte); color: var(--rv-tx-fraco); cursor: help; }
 .bp1-num { display: flex; align-items: center; gap: 4px; }
 .bp1-num input { flex: 1; min-width: 0; }
@@ -121,14 +97,10 @@
 .bp1-params td.rv-p-val input[aria-invalid="true"] { border-color: var(--vermelho); }
 .bp1-erro { margin-top: 2px; font-size: var(--t-mini); line-height: 1.35; color: var(--vermelho); }
 .bp1-erro[hidden] { display: none; }
-
-/* ---- foco visível em tudo o que se alcança com Tab */
 .bp1-paleta button:focus-visible, .bp1-paleta input:focus-visible, .bp1-paleta select:focus-visible,
 .bp1-dlg button:focus-visible, .bp1-dlg input:focus-visible, .bp1-dlg select:focus-visible {
   outline: 2px solid var(--rv-foco); outline-offset: 1px;
 }
-
-/* ---- diálogo Propriedades de tipo */
 .bp1-dlg-fundo {
   position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
   background: var(--rv-sombra);
@@ -153,7 +125,6 @@
 .bp1-dlg-erro { padding: 4px 10px; }
 .bp1-dlg-pe { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--rv-linha); background: var(--rv-painel-cab); }
 .bp1-primario { font-weight: var(--p-forte); border-color: var(--rv-foco); }
-
 @media (max-width: 640px) {
   .bp1-dlg { width: calc(100% - 16px); max-height: calc(100% - 16px); }
   .bp1-dlg-nome input { min-width: 0; flex: 1; }

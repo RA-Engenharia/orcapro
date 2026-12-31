@@ -1,678 +1,586 @@
-/* =====================================================================
- * prodpremioui.js — A TELA de "Produtividade e prêmio"
- *
- * O motor está em js/prodpremio.js; aqui só há tela e gravação.
- * Módulo SOB DEMANDA (js/perfis.js SOB_DEMANDA): só aparece para o perfil que
- * o NOMEIA — não entra no perfil completo de todo cliente.
- *
- * ⚠ O PRÊMIO É DA PESSOA NO MÊS, NÃO DA OBRA: a conta junta todos os dias dela
- *   em todas as obras (cada obra com a sua fonte) e a obra só recebe a parte
- *   proporcional aos dias que a pessoa trabalhou nela.
- * ⚠ MÊS HOMOLOGADO TRAVA a obra naquele mês (lançamento, aprovação, ocorrência
- *   e fonte). A porta é "Reabrir" no Fechamento, só da gestão, com histórico.
- *
- * Entidades (sincronizam; imunes à exclusão da obra, porque são prova de
- * pagamento a pessoa física — a obra some, o registro do prêmio não):
- *   pp_config  um registro só: parâmetros, funções, equipes, metas, vínculos
- *   pp_lanc    lançamento diário de equipe (rascunho → encarregado → gestão)
- *   pp_oc      ocorrência do dia (falta, presença, apoio, retrabalho, EPI, sem frente)
- *   pp_fech    fechamento homologado do mês (id determinístico obra × mês)
- *
- * ⚠ NADA AQUI LANÇA NO FINANCEIRO. A saída é o ARQUIVO para a folha. Lançar
- *   dinheiro exigiria o carimbo docTipo/docId e as portas de baixa da skill
- *   `dinheiro` — isso é outra entrega, e meia integração de dinheiro é pior
- *   que nenhuma.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  if (typeof global.Gestao === "undefined") return;
-
-  var G = global.Gestao, K = G.ui, PP = global.ProdPremio, M = global.Modulo;
-  /* uma constante por linha, terminando em `;` — é o formato que o
-     tools/test-v12-escopo.js reconhece como USO da entidade (senão ele acusa
-     a chave de morta no mapa de escopo por obra) */
-  var ENT_CFG = "pp_config";
-  var ENT_LANC = "pp_lanc";
-  var ENT_OC = "pp_oc";
-  var ENT_FECH = "pp_fech";
-  var ID_CFG = "pp-config";
-  var MODULO = "prodpremio";
-
-  function eid() { return (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : "default"; }
-  function esc(s) { return Util.esc(s == null ? "" : String(s)); }
-  function moeda(v) { return v == null ? "—" : Util.fmtMoeda(v); }
-  function n(v, c) { return v == null ? "—" : Util.fmtNum(v, c == null ? 2 : c); }
-  function pct(v) { return v == null ? "—" : Util.fmtNum(v, 1) + " %"; }
-  function arr(x) { return Array.isArray(x) ? x : []; }
-  /* ⚠ DATA E MÊS LOCAIS, nunca `toISOString()`: das 21h à meia-noite o ISO
-     já está em amanhã (mesma nota do js/remunvarui.js). */
-  function hoje() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-  function compHoje() { return hoje().slice(0, 7); }
-
-  function cfg() { var l = K.lista(ENT_CFG); return l.length ? l[0] : null; }
-  function ehGestor() { return typeof Auth === "undefined" || !Auth.papel || Auth.papel() !== "usuario"; }
-  function ehAprovador() {
-    if (ehGestor()) return true;
-    var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || null;
-    return !!(u && (u.aprovador === true || u._aprovador === true));
-  }
-  function exigir(cond, msg) { if (!cond) { UI.toast(msg, "erro"); return false; } return true; }
-  function quem() {
-    var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
-    return (typeof Auth !== "undefined" && Auth.nome && Auth.nome()) || u.email || u.usuarioId || "";
-  }
-  function travado(obraId, comp) { return PP.mesHomologado(K.lista(ENT_FECH), obraId, comp); }
-  /* ⚠ GUARDA EM FUNÇÃO: mês homologado não aceita lançamento, aprovação,
-     ocorrência nem troca de fonte da obra. A porta é reabrir (só gestão). */
-  function exigirAberto(obraId, data) {
-    if (travado(obraId, String(data || "").slice(0, 7))) { UI.toast(PP.MSG_MES_TRAVADO, "erro"); return false; }
-    return true;
-  }
-
-  G._ppAba = G._ppAba || "painel";
-  G._ppObra = G._ppObra || "";
-  G._ppComp = G._ppComp || "";
-  G._ppEq = G._ppEq || "";
-  G._ppEdit = null;
-
-  function fonteDaObra(c, obraId) {
-    var o = arr(c && c.obras).filter(function (x) { return x && x.id === obraId; })[0];
-    return o && o.fonte === "rdo" ? "rdo" : "lancamento";
-  }
-  /* pessoa do módulo = cadastro de Colaboradores (nome) + função/equipe deste módulo */
-  function colaboradores(c) {
-    var map = {}; arr(c && c.colaboradores).forEach(function (x) { if (x && x.id) map[x.id] = x; });
-    var out = [];
-    K.lista("colaboradores").forEach(function (cb) {
-      var m = map[cb.id] || {};
-      out.push({ id: cb.id, nome: cb.nome || cb.id, funcaoId: m.funcaoId || "", equipeId: m.equipeId || "" });
-      delete map[cb.id];
-    });
-    Object.keys(map).forEach(function (k) { out.push({ id: k, nome: map[k].nome || k, funcaoId: map[k].funcaoId || "", equipeId: map[k].equipeId || "", semCadastro: true }); });
-    return out;
-  }
-
-  function estado() {
-    if (!G._ppComp) G._ppComp = compHoje();
-    var c = cfg(), per = PP.periodoDe(G._ppComp), obra = G._ppObra;
-    if (!c) return { cfg: null, per: per };
-    /* ⚠ A CONTA É DA PESSOA NO MÊS: junta as TODAS as obras (cada uma com a
-       sua fonte) e só depois recorta a obra escolhida. Olhar uma obra de cada
-       vez pagaria o prêmio máximo da pessoa uma vez por obra. */
-    var todasLancs = K.lista(ENT_LANC).filter(function (l) { return l.data >= per.de && l.data <= per.ate; });
-    var todasOcs = K.lista(ENT_OC).filter(function (o) { return o.data >= per.de && o.data <= per.ate; });
-    var rdos = K.lista("rdo"), ids = {};
-    K.lista("obras").forEach(function (o) { if (o && o.id) ids[o.id] = 1; });
-    todasLancs.forEach(function (l) { if (l.obraId) ids[l.obraId] = 1; });
-    todasOcs.forEach(function (o) { if (o.obraId) ids[o.obraId] = 1; });
-    rdos.forEach(function (rd) { if (rd && rd.obraId && rd.data >= per.de && rd.data <= per.ate) ids[rd.obraId] = 1; });
-    if (obra) ids[obra] = 1;
-    /* ocorrência não aprovada pela gestão NÃO entra na conta */
-    var ocsOk = PP.ocorrenciasAprovadas(todasOcs);
-    var ocsDia = ocsOk.filter(function (o) { return o.tipo !== "sem_frente"; });
-    var semFrente = ocsOk.filter(function (o) { return o.tipo === "sem_frente"; });
-    var aps = [], pendRdo = [], semV = {}, fontes = {};
-    Object.keys(ids).forEach(function (oid) {
-      var fonte = fontes[oid] = fonteDaObra(c, oid);
-      if (fonte === "rdo") {
-        var rr = PP.apontamentosDoRdo(rdos, c.vinculos || {}, { obraId: oid, de: per.de, ate: per.ate, parametros: c.parametros });
-        aps = aps.concat(rr.apontamentos);
-        if (!obra || obra === oid) {
-          pendRdo = pendRdo.concat(rr.pendentes);
-          rr.semVinculo.forEach(function (sv) {
-            var x = semV[sv.identidade] || (semV[sv.identidade] = { identidade: sv.identidade, servico: sv.servico, unidade: sv.unidade, qtd: 0 });
-            x.qtd += sv.qtd;
-          });
-        }
-      } else {
-        todasLancs.filter(function (l) { return l.obraId === oid && PP.ESTADOS[l.estado] && PP.ESTADOS[l.estado].conta; })
-          .forEach(function (l) { aps = aps.concat(PP.apontamentosDoLancamento(l, c.parametros, ocsDia)); });
-      }
-    });
-    var lancs = todasLancs.filter(function (l) { return !obra || l.obraId === obra; });
-    var ocs = todasOcs.filter(function (o) { return !obra || o.obraId === obra; });
-    aps = PP.aplicarOcorrencias(aps, ocsDia);
-    var colabs = colaboradores(c);
-    var conf = {}; for (var k in c) if (Object.prototype.hasOwnProperty.call(c, k)) conf[k] = c[k];
-    conf.colaboradores = colabs;
-    var res = PP.apurar({ config: conf, apontamentos: aps, diasSemFrente: semFrente, obraId: obra || undefined, de: per.de, ate: per.ate });
-    return { cfg: c, conf: conf, per: per, fonte: obra ? fonteDaObra(c, obra) : "", lancs: lancs, ocs: ocs, res: res, colabs: colabs, pendRdo: pendRdo,
-      semVinculo: Object.keys(semV).map(function (x) { return semV[x]; }),
-      naoAprovados: lancs.filter(function (l) { return fontes[l.obraId] !== "rdo" && !(PP.ESTADOS[l.estado] && PP.ESTADOS[l.estado].conta); }).length,
-      ocsPendentes: ocs.filter(function (o) { return !PP.ocorrenciaAprovada(o); }).length };
-  }
-
-  /* ================================================================ TELA */
-  G.renderProdPremio = function () {
-    /* Fechamento, CSV da folha e configuração exportada são da gestão: o
-       encarregado não vê o dinheiro de ninguém (a guarda também está nas funções) */
-    var gest = ehGestor();
-    var abas = [["painel", "Painel"], ["lancar", "Lançar o dia"], ["metas", "Metas"], ["equipe", "Equipe e custos"]];
-    if (gest) abas.push(["fechamento", "Fechamento"]);
-    if (G._ppAba === "fechamento" && !gest) G._ppAba = "painel";
-    var obras = K.lista("obras");
-    var c = cfg();
-    var html = M.cab({ iconeHtml: K.svg("prodpremio", 22), titulo: "Produtividade e prêmio",
-      sub: "Meta por serviço, medição diária e prêmio do mês",
-      obraHtml: '<select id="pp-obra" data-gacao="pp-obra" aria-label="Obra">' + K.optsRec(obras, "nome", G._ppObra, "Todas as obras") + "</select>",
-      acoes: [gest ? '<button class="btn" data-gacao="pp-importar">Importar configuração</button>' : "",
-              c && gest ? '<button class="btn" data-gacao="pp-exportar-cfg">Exportar configuração</button>' : ""],
-      primariaHtml: c ? '<button class="btn primary" data-gacao="pp-aba" data-aba="lancar">+ Lançar o dia</button>' : "" });
-    html += '<input type="file" id="pp-arq" accept=".json,application/json" hidden>';
-    if (!c) {
-      return html + M.secao({ corpoHtml: M.vazio({ icone: "grafico", titulo: "Nenhuma configuração de produtividade",
-        texto: "Importe o arquivo de configuração (funções, equipes, metas por serviço e regra do prêmio). Depois vincule os colaboradores às equipes.",
-        acaoHtml: '<button class="btn primary" data-gacao="pp-importar">Importar configuração</button>' }) });
-    }
-    html += M.abas(abas.map(function (a) { return { id: a[0], rotulo: a[1], ativa: a[0] === G._ppAba, attrs: 'data-gacao="pp-aba"' }; }));
-    var st = estado();
-    if (G._ppAba === "lancar") return html + _lancar(st);
-    if (G._ppAba === "metas") return html + _metas(st);
-    if (G._ppAba === "equipe") return html + _equipe(st);
-    if (G._ppAba === "fechamento") return html + _fechamento(st);
-    return html + _painel(st);
-  };
-
-  function barra(p) {
-    var v = Math.max(0, Math.min(100, p || 0));
-    return '<div style="height:8px;border-radius:4px;background:var(--linha);min-width:80px"><div style="height:8px;border-radius:4px;width:' + v + '%;background:' + (v >= 100 ? "var(--verde)" : "var(--aco)") + '"></div></div>';
-  }
-  function filtroMes(st) {
-    return M.filtros([K.campo("Mês", '<input id="pp-comp" type="month" value="' + esc(G._ppComp) + '">'),
-      K.campo("Período", '<div style="padding-top:9px" class="muted">' + esc(Util.fmtDia(st.per.de)) + " a " + esc(Util.fmtDia(st.per.ate)) + "</div>")]);
-  }
-  function avisoTopo(st) {
-    var r = st.res, itens = r.pendencias.slice();
-    if (st.semVinculo.length) itens.push(st.semVinculo.length + " serviço(s) do diário sem vínculo com meta — veja a aba Metas.");
-    if (st.pendRdo.length) itens.push(st.pendRdo.length + " lançamento(s) de diário ainda não aprovado(s) — não entram até o encarregado aprovar.");
-    if (st.ocsPendentes) itens.push(st.ocsPendentes + " ocorrência(s) aguardando aprovação da gestão — não entram na conta.");
-    if (st.naoAprovados) itens.push(st.naoAprovados + " lançamento(s) do mês ainda sem aprovação da gestão — não entram na conta.");
-    var rv = K.lista("remun_param")[0];
-    if (rv && rv.porM2 != null && rv.porM2 !== "") itens.push("A Remuneração variável por m² também está configurada. Se as duas valerem, o mesmo m² paga duas vezes — confirme qual regra vale.");
-    if (!itens.length) return "";
-    return M.aviso({ tom: "alerta", titulo: "Antes de fechar o mês", textoHtml: '<ul style="margin:4px 0 0 18px">' + itens.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" });
-  }
-
-  /* ---------- PAINEL ---------- */
-  function _painel(st) {
-    var r = st.res, html = avisoTopo(st) + filtroMes(st);
-    var melhor = r.ranking[0], seq = r.pessoas.reduce(function (m, p) { return Math.max(m, p.sequencia || 0); }, 0);
-    html += M.kpis([
-      { rotulo: "Atingimento da obra", valor: pct(r.atingimentoObraPct), tom: r.atingimentoObraPct >= 100 ? "pos" : (r.atingimentoObraPct != null && r.atingimentoObraPct < r.parametros.gatilhoPct ? "alerta" : "info"), sub: "meta = 100 %" },
-      { rotulo: "Melhor equipe", valor: melhor ? melhor.nome : "—", sub: melhor ? pct(melhor.atingimentoPct) : "sem lançamento" },
-      { rotulo: "Maior sequência", valor: seq + " dia(s)", sub: "seguidos com nota ≥ 100 %" },
-      { rotulo: "Prêmio projetado", valor: ehGestor() ? moeda(r.totalPremio) : "—", sub: ehGestor() ? "se o mês fechasse hoje" : "visível só para a gestão" }
-    ]);
-    var rk = r.ranking.length ? '<table class="tbl"><thead><tr><th>#</th><th>EQUIPE</th><th class="num">PESSOAS</th><th>ATINGIMENTO</th><th class="num">%</th><th>SELO</th></tr></thead><tbody>' +
-      r.ranking.map(function (q, i) {
-        return "<tr><td>" + (i + 1) + "</td><td><b>" + esc(q.nome) + '</b></td><td class="num">' + q.pessoas + "</td><td>" + barra(q.atingimentoPct) + '</td><td class="num">' + pct(q.atingimentoPct) + "</td><td>" +
-          (q.semPortao ? M.pilula("Mês sem retrabalho", "ok") : M.pilula("Teve portão", "neutro")) + "</td></tr>";
-      }).join("") + "</tbody></table>"
-      : M.vazio({ icone: "grafico", titulo: "Ainda sem produção aprovada neste mês", texto: "O ranking aparece quando o primeiro lançamento é aprovado pela gestão." });
-    html += M.secao({ titulo: "Ranking das equipes", sub: "Por equipe, nunca por pessoa: a meta é coletiva.", corpoHtml: rk });
-    var metas = r.metas, servs = arr(st.cfg.servicos);
-    var prog = r.progresso.length ? '<table class="tbl"><thead><tr><th>SERVIÇO</th><th class="num">FEITO</th><th class="num">TOTAL</th><th>PROGRESSO</th></tr></thead><tbody>' +
-      r.progresso.map(function (g) { return "<tr><td>" + esc(g.nome) + '</td><td class="num">' + n(g.feito) + " " + esc(g.unidade) + '</td><td class="num">' + (g.total ? n(g.total) + " " + esc(g.unidade) : "—") + "</td><td>" + (g.pct != null ? barra(g.pct) : "") + "</td></tr>"; }).join("") + "</tbody></table>"
-      : '<p class="muted" style="margin:0">Nenhum serviço medido no mês.</p>';
-    html += M.secao({ titulo: "Progresso da obra no mês", corpoHtml: prog });
-    html += M.secao({ titulo: "Meta do dia por serviço", sub: "Para a equipe padrão completa, em 8,8 h.",
-      corpoHtml: '<table class="tbl"><thead><tr><th>SERVIÇO</th><th>EQUIPE</th><th class="num">META / DIA</th></tr></thead><tbody>' +
-        servs.map(function (s) { var m = metas[s.id] || {}, q = arr(st.cfg.equipes).filter(function (x) { return x.id === s.equipePadrao; })[0]; return "<tr><td>" + esc(s.nome) + "</td><td>" + esc((q && q.nome) || s.equipePadrao) + '</td><td class="num"><b>' + (m.metaDia ? n(m.metaDia) + " " + esc(s.unidade) : M.pilula("sem meta", "alerta")) + "</b></td></tr>"; }).join("") + "</tbody></table>" });
-    if (ehGestor()) html += M.secao({ titulo: "Prêmio projetado por pessoa", sub: "Só a gestão vê esta lista. O portal do cliente nunca recebe nome nem metragem." + (G._ppObra ? " O teto é da pessoa no mês: o prêmio dela se divide entre as obras pelos dias trabalhados em cada uma." : ""), corpoHtml: _tabelaPessoas(r.pessoas) });
-    return html;
-  }
-  function _tabelaPessoas(pessoas) {
-    if (!pessoas.length) return '<p class="muted" style="margin:0">Ninguém com dia apurado no mês.</p>';
-    return '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th class="num">DIAS</th><th class="num">ATINGIMENTO</th><th class="num">FRAÇÃO</th><th class="num">PRÊMIO</th><th></th></tr></thead><tbody>' +
-      pessoas.map(function (P) {
-        return "<tr><td><b>" + esc(P.nome) + "</b></td><td>" + esc(P.funcaoNome || P.funcaoId || "—") + '</td><td class="num">' + P.diasQueContam + '</td><td class="num">' + pct(P.atingimentoPct) +
-          '</td><td class="num">' + pct(100 * P.fracaoMes) + '</td><td class="num"><b>' + (P.premio == null ? M.pilula("pendente", "alerta") : moeda(P.premio)) + "</b></td><td>" + (P.pendencia ? esc(P.pendencia) : "") + "</td></tr>";
-      }).join("") + "</tbody></table>";
-  }
-
-  /* ---------- LANÇAR ---------- */
-  function _lancar(st) {
-    var c = st.cfg, html = filtroMes(st);
-    if (!G._ppObra) return html + M.secao({ corpoHtml: M.vazio({ icone: "obra", titulo: "Escolha a obra no alto da tela", texto: "O lançamento é sempre de uma obra." }) });
-    if (st.fonte === "rdo") html += M.aviso({ tom: "info", titulo: "Nesta obra a produção vem do Diário (RDO).", texto: "Lance a produção no diário; aqui ficam só as ocorrências (falta, retrabalho, EPI, chuva). Para lançar por aqui, troque a fonte na aba Metas." });
-    if (travado(G._ppObra, G._ppComp)) html += M.aviso({ tom: "alerta", titulo: "Mês homologado.", texto: PP.MSG_MES_TRAVADO });
-    var ed = G._ppEdit ? Store.obter(eid(), ENT_LANC, G._ppEdit) : null;
-    if (st.fonte === "lancamento") {
-      var eqs = arr(c.equipes), eqSel = (ed && ed.equipeId) || G._ppEq || (eqs[0] && eqs[0].id) || "";
-      var membros = st.colabs.filter(function (x) { return x.equipeId === eqSel; });
-      var mEd = {}; arr(ed && ed.membros).forEach(function (m) { mEd[m.colaboradorId] = m; });
-      var epiEd = {}; arr(ed && ed.semEpi).forEach(function (id) { epiEd[id] = 1; });
-      var corpo = '<div class="flex" style="gap:12px;flex-wrap:wrap">' +
-        K.campo("Data *", '<input id="pp-l-data" type="date" value="' + esc((ed && ed.data) || hoje()) + '">') +
-        K.campo("Equipe *", '<select id="pp-l-eq" data-gacao="pp-l-eq" style="min-width:220px">' + eqs.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === eqSel ? " selected" : "") + ">" + esc(q.nome || q.id) + "</option>"; }).join("") + "</select>") + "</div>";
-      corpo += membros.length ? '<table class="tbl" style="margin-top:8px"><thead><tr><th>ESTAVA</th><th>COLABORADOR</th><th class="num">HORAS</th><th class="num">APOIO (H)</th><th>FALTA</th><th>SEM EPI</th></tr></thead><tbody>' +
-        membros.map(function (x) {
-          var m = mEd[x.id], estava = !ed || !!m;
-          return '<tr><td><input type="checkbox" id="pp-m-' + esc(x.id) + '"' + (estava ? " checked" : "") + "></td><td>" + esc(x.nome) + "</td>" +
-            '<td class="num"><input id="pp-h-' + esc(x.id) + '" inputmode="decimal" style="width:70px" value="' + esc(m && m.horas != null ? Util.fmtNum(m.horas, 1) : Util.fmtNum(PP.parametros(c.parametros).horasDia, 1)) + '"></td>' +
-            '<td class="num"><input id="pp-a-' + esc(x.id) + '" inputmode="decimal" style="width:70px" value="' + esc(m && m.apoio ? Util.fmtNum(m.apoio, 1) : "") + '"></td>' +
-            '<td><select id="pp-f-' + esc(x.id) + '"><option value="">—</option><option value="injustificada"' + (m && m.falta === "injustificada" ? " selected" : "") + '>Injustificada</option><option value="justificada"' + (m && m.falta === "justificada" ? " selected" : "") + ">Justificada</option></select></td>" +
-            '<td><input type="checkbox" id="pp-e-' + esc(x.id) + '"' + (epiEd[x.id] ? " checked" : "") + "></td></tr>";
-        }).join("") + "</tbody></table>"
-        : '<p class="muted">Ninguém vinculado a esta equipe. Vincule os colaboradores na aba "Equipe e custos".</p>';
-      var itEd = arr(ed && ed.itens);
-      corpo += '<table class="tbl" style="margin-top:8px"><thead><tr><th>SERVIÇO PRODUZIDO</th><th class="num">QUANTIDADE</th></tr></thead><tbody>';
-      for (var i = 0; i < 4; i++) {
-        var it = itEd[i] || {};
-        corpo += '<tr><td><select id="pp-s-' + i + '" style="min-width:320px"><option value="">—</option>' + arr(c.servicos).map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === it.servicoId ? " selected" : "") + ">" + esc(s.nome) + " (" + esc(s.unidade) + ")</option>"; }).join("") + "</select></td>" +
-          '<td class="num"><input id="pp-q-' + i + '" inputmode="decimal" style="width:100px" value="' + esc(it.qtd ? Util.fmtNum(it.qtd, 2) : "") + '"></td></tr>';
-      }
-      corpo += "</tbody></table>";
-      corpo += '<label style="display:inline-flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="pp-l-ret"' + (ed && ed.retrabalho ? " checked" : "") + "> Houve retrabalho apontado pelo encarregado (o dia vale zero para a equipe)</label>";
-      corpo += '<div class="flex mt" style="gap:8px"><button class="btn" data-gacao="pp-l-salvar">' + (ed ? "Salvar correção" : "Salvar rascunho") + '</button><button class="btn primary" data-gacao="pp-l-salvar" data-enviar="1">Salvar e enviar ao encarregado</button>' +
-        (ed ? '<button class="btn ghost" data-gacao="pp-l-cancelar">Cancelar edição</button>' : "") + "</div>";
-      html += M.secao({ titulo: ed ? "Corrigir lançamento" : "Produção do dia por equipe", sub: "A produção da equipe se divide pelas horas de quem estava. Só conta depois do encarregado e da gestão.", corpoHtml: corpo });
-      html += M.secao({ titulo: "Lançamentos do mês", corpoHtml: _tabelaLancs(st) });
-    }
-    html += M.secao({ titulo: "Ocorrências do dia", sub: "Falta, presença do encarregado, horas de apoio, retrabalho, EPI e dia sem frente (chuva).", corpoHtml: _ocorrencias(st) });
-    return html;
-  }
-  function _atingLanc(l, c) {
-    var aps = PP.apontamentosDoLancamento(l, c.parametros), metas = PP.metas(c), g = 0, t = 0, p = PP.parametros(c.parametros);
-    aps.forEach(function (a) {
-      if (a.falta) return;
-      t += Math.max(0, a.horas - (a.apoio || 0)) / p.horasDia;
-      arr(a.itens).forEach(function (it) { var m = metas[it.servicoId]; if (m && m.metaDia && m.pessoasPadrao) g += it.qtd * m.pessoasPadrao / m.metaDia; });
-    });
-    return t > 0 ? 100 * g / t : null;
-  }
-  function _tabelaLancs(st) {
-    var c = st.cfg, servs = {}; arr(c.servicos).forEach(function (s) { servs[s.id] = s; });
-    var eqs = {}; arr(c.equipes).forEach(function (q) { eqs[q.id] = q; });
-    var l = st.lancs.slice().sort(function (a, b) { return a.data < b.data ? 1 : -1; });
-    if (!l.length) return '<p class="muted" style="margin:0">Nenhum lançamento neste mês.</p>';
-    var tom = { rascunho: "neutro", enviado: "alerta", aprovado_encarregado: "info", aprovado: "ok", devolvido: "erro" };
-    return '<table class="tbl"><thead><tr><th>DATA</th><th>EQUIPE</th><th>PRODUÇÃO</th><th class="num">ATINGIMENTO</th><th>SITUAÇÃO</th><th></th></tr></thead><tbody>' +
-      l.map(function (x) {
-        var e = x.estado || "rascunho", bt = [];
-        if (e === "rascunho" || e === "devolvido") { bt.push('<button class="btn sm" data-gacao="pp-l-editar" data-id="' + esc(x.id) + '">Corrigir</button>'); bt.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="enviar" data-id="' + esc(x.id) + '">Enviar</button>'); }
-        if (e === "enviado" || e === "aprovado_encarregado") { bt.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="aprovar" data-id="' + esc(x.id) + '">Aprovar</button>'); bt.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="devolver" data-id="' + esc(x.id) + '">Devolver</button>'); }
-        if (e === "rascunho") bt.push('<button class="btn sm ghost" data-gacao="pp-l-excluir" data-id="' + esc(x.id) + '">Excluir</button>');
-        if (e === "aprovado" && ehGestor() && !travado(x.obraId, String(x.data || "").slice(0, 7))) bt.push('<button class="btn sm ghost" data-gacao="pp-l-mover" data-acao="reabrir" data-id="' + esc(x.id) + '">Reabrir lançamento</button>');
-        return "<tr><td>" + esc(Util.fmtDia(x.data)) + "</td><td>" + esc((eqs[x.equipeId] || {}).nome || x.equipeId) + "</td><td>" +
-          arr(x.itens).map(function (it) { var s = servs[it.servicoId] || {}; return esc(n(it.qtd)) + " " + esc(s.unidade || "") + " " + esc(s.nome || it.servicoId); }).join("<br>") +
-          (x.retrabalho ? "<br>" + M.pilula("retrabalho", "erro") : "") + '</td><td class="num">' + pct(_atingLanc(x, c)) + "</td><td>" + M.pilula((PP.ESTADOS[e] || {}).rotulo || e, tom[e] || "neutro") + "</td><td>" + bt.join(" ") + "</td></tr>";
-      }).join("") + "</tbody></table>";
-  }
-  var TIPOS_OC = [["falta_injustificada", "Falta injustificada (conta zero)"], ["falta_justificada", "Falta justificada (fora da conta)"], ["presenca", "Presença sem produção (encarregado)"],
-    ["apoio", "Horas de apoio (saem da conta)"], ["retrabalho", "Retrabalho (portão)"], ["sem_epi", "Sem EPI (portão)"], ["sem_frente", "Dia sem frente / chuva (obra toda)"]];
-  function _ocorrencias(st) {
-    var rot = {}; TIPOS_OC.forEach(function (t) { rot[t[0]] = t[1]; });
-    var nomes = {}; st.colabs.forEach(function (x) { nomes[x.id] = x.nome; });
-    var h = G._ppObra ? '<div class="flex" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' +
-      K.campo("Data", '<input id="pp-o-data" type="date" value="' + esc(hoje()) + '">') +
-      K.campo("Tipo", '<select id="pp-o-tipo">' + TIPOS_OC.map(function (t) { return '<option value="' + t[0] + '">' + esc(t[1]) + "</option>"; }).join("") + "</select>") +
-      K.campo("Colaborador", '<select id="pp-o-col"><option value="">— (obra toda)</option>' + st.colabs.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.nome) + "</option>"; }).join("") + "</select>") +
-      K.campo("Horas (apoio)", '<input id="pp-o-h" inputmode="decimal" style="width:80px">') +
-      '<button class="btn" data-gacao="pp-o-salvar">Registrar</button></div>' : "";
-    var l = st.ocs.slice().sort(function (a, b) { return a.data < b.data ? 1 : -1; });
-    h += l.length ? '<table class="tbl" style="margin-top:8px"><thead><tr><th>DATA</th><th>TIPO</th><th>COLABORADOR</th><th class="num">HORAS</th><th>SITUAÇÃO</th><th></th></tr></thead><tbody>' +
-      l.map(function (o) {
-        var ok = PP.ocorrenciaAprovada(o), bt = [];
-        if (!ok && ehGestor()) bt.push('<button class="btn sm" data-gacao="pp-o-aprovar" data-id="' + esc(o.id) + '">Aprovar</button>');
-        bt.push('<button class="btn sm ghost" data-gacao="pp-o-excluir" data-id="' + esc(o.id) + '">Excluir</button>');
-        return "<tr><td>" + esc(Util.fmtDia(o.data)) + "</td><td>" + esc(rot[o.tipo] || o.tipo) + "</td><td>" + esc(o.colaboradorId ? (nomes[o.colaboradorId] || o.colaboradorId) : "obra toda") + '</td><td class="num">' + (o.horas ? n(o.horas, 1) : "") + "</td><td>" +
-          (ok ? M.pilula("aprovada por " + o.aprovadoPor, "ok") : M.pilula("aguardando gestão", "alerta")) + (o.autorNome ? '<div class="muted" style="font-size:var(--t-mini)">registrada por ' + esc(o.autorNome) + "</div>" : "") + "</td><td>" + bt.join(" ") + "</td></tr>";
-      }).join("") + "</tbody></table>"
-      : '<p class="muted" style="margin:8px 0 0">Nenhuma ocorrência no mês.</p>';
-    return h;
-  }
-
-  /* ---------- METAS ---------- */
-  function _metas(st) {
-    var c = st.cfg, metas = PP.metas(c), p = PP.parametros(c.parametros), html = "";
-    if (G._ppObra) {
-      html += M.secao({ titulo: "De onde vem a produção desta obra",
-        sub: "Uma fonte só por obra: se o diário e esta tela contassem juntos, o mesmo m² entraria duas vezes.",
-        corpoHtml: '<select id="pp-fonte" data-gacao="pp-fonte"><option value="lancamento"' + (st.fonte === "lancamento" ? " selected" : "") + '>Lançamento de equipe nesta tela</option><option value="rdo"' + (st.fonte === "rdo" ? " selected" : "") + ">Diário de obra (RDO) aprovado</option></select>" });
-    }
-    html += M.secao({ titulo: "Metas por serviço", sub: "Meta = referência da fonte × " + Util.fmtNum(p.fatorMeta, 2) + ". O gatilho de " + n(p.gatilhoPct, 0) + " % da meta é a produtividade de referência.",
-      acoesHtml: '<button class="btn sm" data-gacao="pp-metas-salvar">Salvar metas manuais</button>',
-      corpoHtml: '<table class="tbl"><thead><tr><th>SERVIÇO</th><th>UN</th><th>EQUIPE</th><th class="num">REFERÊNCIA / DIA</th><th class="num">META / DIA</th><th class="num">META MANUAL</th><th class="num">QTD DA OBRA</th><th>FONTE</th></tr></thead><tbody>' +
-        arr(c.servicos).map(function (s) {
-          var m = metas[s.id] || {};
-          return "<tr><td><b>" + esc(s.nome) + "</b>" + (s.observacao ? '<div class="muted" style="font-size:var(--t-mini)">' + esc(s.observacao) + "</div>" : "") + "</td><td>" + esc(s.unidade) + "</td><td>" + esc(s.equipePadrao) +
-            '</td><td class="num">' + n(m.referenciaDia, 3) + '</td><td class="num"><b>' + (m.metaDia ? n(m.metaDia, 3) : M.pilula("sem meta", "alerta")) + "</b></td>" +
-            '<td class="num"><input id="pp-mm-' + esc(s.id) + '" inputmode="decimal" style="width:80px" value="' + esc(s.metaDiaManual ? Util.fmtNum(s.metaDiaManual, 3) : "") + '"></td>' +
-            '<td class="num">' + (s.qtdObra ? n(s.qtdObra, 3) : "—") + "</td><td>" + (s.tipoFonte === "adocao" ? M.pilula("adoção", "alerta") + " " : "") + esc(s.fonte || "") + "</td></tr>";
-        }).join("") + "</tbody></table>" });
-    if (st.fonte === "rdo") {
-      var vinc = c.vinculos || {};
-      var sem = st.semVinculo;
-      html += M.secao({ titulo: "Serviços do diário sem meta", sub: "Vínculo explícito, um a um. O sistema nunca liga por semelhança de descrição.",
-        corpoHtml: sem.length ? '<table class="tbl"><thead><tr><th>SERVIÇO NO DIÁRIO</th><th>UN</th><th class="num">QTD NO MÊS</th><th>META</th></tr></thead><tbody>' +
-          sem.map(function (x, i) {
-            return "<tr><td>" + esc(x.servico) + "</td><td>" + esc(x.unidade) + '</td><td class="num">' + n(x.qtd) + '</td><td><select data-gacao="pp-vinc"><option value="">— vincular a —</option>' +
-              /* ⚠ o <select> com data-gacao entrega SÓ `{value}` ao despachante
-                 (js/app.js, evento change) — a identidade do serviço do diário
-                 viaja dentro do valor, junto com a meta escolhida */
-              arr(c.servicos).map(function (s) { return '<option value="' + esc(x.identidade + "||" + s.id) + '">' + esc(s.nome) + "</option>"; }).join("") + "</select></td></tr>";
-          }).join("") + "</tbody></table>" : '<p class="muted" style="margin:0">Todos os serviços do diário deste mês estão vinculados.' + (Object.keys(vinc).length ? " (" + Object.keys(vinc).length + " vínculo(s) gravado(s))" : "") + "</p>" });
-    }
-    return html;
-  }
-
-  /* ---------- EQUIPE E CUSTOS ---------- */
-  function _equipe(st) {
-    var c = st.cfg, p = PP.parametros(c.parametros), cs = PP.custosDaEquipe(c), H = PP.horasProdutivas(p), e = PP.encargosAtivos(p);
-    var html = M.kpis([
-      { rotulo: "Encargos sociais", valor: e ? Util.fmtNum(e.mensalista, 2) + " %" : "—", sub: e ? "mensalista · " + (p.regimeEncargos === "com_desoneracao" ? "com" : "sem") + " desoneração" : "sem fonte: pendente", tom: e ? "" : "alerta" },
-      { rotulo: "Horas produtivas / mês", valor: H ? Util.fmtNum(H, 2) : "—", sub: "220 × (1+ES mens.) ÷ (1+ES hor.)" },
-      { rotulo: "Regra do prêmio", valor: (PP.MODOS[p.modo] || p.modo), sub: "gatilho " + n(p.gatilhoPct, 0) + " % · teto " + n(p.tetoPct, 0) + " %" },
-      { rotulo: "Equipe / obra", valor: n(p.pesoIndividualPct, 0) + " / " + n(p.pesoObraPct, 0), sub: "peso individual / obra (%)" }
-    ]);
-    html += M.secao({ titulo: "Custo por função", sub: (c.parametros && c.parametros.fonteEncargos) ? "Encargos: " + c.parametros.fonteEncargos : "",
-      corpoHtml: '<table class="tbl"><thead><tr><th>FUNÇÃO</th><th class="num">CARTEIRA</th><th class="num">PRÊMIO MÁX.</th><th class="num">MÊS NA META</th><th class="num">R$/H NA META</th><th class="num">R$/H ESPERADO</th><th>SITUAÇÃO</th></tr></thead><tbody>' +
-        cs.map(function (x, i) {
-          var f = arr(c.funcoes)[i] || {};
-          return "<tr><td><b>" + esc(x.nome || x.id) + '</b></td><td class="num">' + moeda(f.salarioCarteira) + '</td><td class="num">' + moeda(f.premioMax) + '</td><td class="num">' + (x.meta.ok ? moeda(x.meta.mes) : "—") +
-            '</td><td class="num"><b>' + (x.meta.ok ? moeda(x.meta.hora) : "—") + '</b></td><td class="num">' + (x.esperado.ok ? moeda(x.esperado.hora) : "—") + "</td><td>" + (x.meta.ok ? (f.status && /ADOC/i.test(f.status) ? M.pilula("adoção, a confirmar", "alerta") : M.pilula("ok", "ok")) : esc(x.meta.pendencias.join("; "))) + "</td></tr>";
-        }).join("") + "</tbody></table>" });
-    var fOpts = arr(c.funcoes), qOpts = arr(c.equipes);
-    html += M.secao({ titulo: "Colaboradores no módulo", sub: "Cada pessoa do cadastro recebe uma função (define o prêmio máximo) e uma equipe (define o ranking).",
-      acoesHtml: '<button class="btn sm primary" data-gacao="pp-colab-salvar">Salvar vínculos</button>',
-      corpoHtml: st.colabs.length ? '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th>EQUIPE</th></tr></thead><tbody>' +
-        st.colabs.map(function (x) {
-          return "<tr><td>" + esc(x.nome) + (x.semCadastro ? " " + M.pilula("fora do cadastro", "alerta") : "") + '</td><td><select id="pp-cf-' + esc(x.id) + '"><option value="">—</option>' + fOpts.map(function (f) { return '<option value="' + esc(f.id) + '"' + (f.id === x.funcaoId ? " selected" : "") + ">" + esc(f.nome || f.id) + "</option>"; }).join("") + "</select></td>" +
-            '<td><select id="pp-ce-' + esc(x.id) + '"><option value="">—</option>' + qOpts.map(function (q) { return '<option value="' + esc(q.id) + '"' + (q.id === x.equipeId ? " selected" : "") + ">" + esc(q.nome || q.id) + "</option>"; }).join("") + "</select></td></tr>";
-        }).join("") + "</tbody></table>" : '<p class="muted" style="margin:0">Nenhum colaborador cadastrado. Cadastre a equipe em Colaboradores.</p>' });
-    return html;
-  }
-
-  /* ---------- FECHAMENTO ---------- */
-  function _historico(f) {
-    var h = arr(f && f.historico);
-    if (!h.length) return "";
-    var rot = { homologar: "Homologado", reabrir: "Reaberto" };
-    return M.secao({ titulo: "Histórico do fechamento", sub: "Nada é apagado: cada homologação e cada reabertura fica registrada.",
-      corpoHtml: '<table class="tbl" id="pp-historico"><thead><tr><th>AÇÃO</th><th>POR</th><th>QUANDO</th><th class="num">PESSOAS</th><th class="num">TOTAL</th></tr></thead><tbody>' +
-        h.slice().reverse().map(function (x) { return "<tr><td>" + esc(rot[x.acao] || x.acao) + "</td><td>" + esc(x.por || "—") + "</td><td>" + esc(Util.fmtData(x.em) || "—") + '</td><td class="num">' + esc(x.pessoas == null ? "" : x.pessoas) + '</td><td class="num">' + moeda((x.totalCent || 0) / 100) + "</td></tr>"; }).join("") + "</tbody></table>" });
-  }
-  function _fechamento(st) {
-    var html = filtroMes(st);
-    if (!ehGestor()) return html + M.aviso({ tom: "alerta", titulo: "O fechamento é da gestão.", texto: "O encarregado lança e aprova o dia; o prêmio do mês só a gestão vê." });
-    var r = st.res, idF = PP.idFechamento(G._ppObra, G._ppComp), f = Store.obter(eid(), ENT_FECH, idF);
-    if (!G._ppObra) return html + M.secao({ corpoHtml: M.vazio({ icone: "obra", titulo: "Escolha a obra no alto da tela", texto: "O fechamento é por obra e por mês." }) });
-    if (f && f.estado === "homologado") {
-      html += M.aviso({ tom: "ok", titulo: "Mês homologado.", texto: "Por " + (f.homologadoPor || "—") + " em " + (Util.fmtData(f.homologadoEm) || "—") + ". Os valores abaixo estão congelados: lançamento novo neste mês não muda este fechamento, e a obra fica travada neste mês até a gestão reabrir." });
-      html += M.secao({ titulo: "Prêmio do mês (congelado)", acoesHtml: '<button class="btn sm" data-gacao="pp-csv" data-congelado="1">Exportar para a folha (CSV)</button> <button class="btn sm ghost" data-gacao="pp-reabrir">Reabrir</button>',
-        corpoHtml: _tabelaFolha(f.linhas, f.totalCent) });
-      return html + _historico(f);
-    }
-    if (f && f.estado === "reaberto") html += M.aviso({ tom: "info", titulo: "Mês reaberto.", texto: "Reaberto por " + (f.reabertoPor || "—") + " em " + (Util.fmtData(f.reabertoEm) || "—") + ". Ajuste o que for preciso e homologue de novo; o histórico guarda as duas homologações." });
-    html += avisoTopo(st);
-    html += M.kpis([{ rotulo: "Pessoas", valor: String(r.pessoas.length) }, { rotulo: "Prêmio do mês", valor: moeda(r.totalPremio), tom: "info", sub: "soma dos arredondados" },
-      { rotulo: "Atingimento da obra", valor: pct(r.atingimentoObraPct) }, { rotulo: "Pendências", valor: String(r.pendencias.length), tom: r.pendencias.length ? "alerta" : "" }]);
-    html += M.secao({ titulo: "Prêmio do mês (não homologado)", sub: "Exportar gera o arquivo para a folha. Nada é lançado no Financeiro.",
-      acoesHtml: '<button class="btn sm" data-gacao="pp-csv">Exportar (CSV)</button> <button class="btn sm primary" data-gacao="pp-homologar">Homologar mês</button>',
-      corpoHtml: _tabelaFolha(PP.linhasFolha(r), r.totalPremioCent) });
-    return html + _historico(f);
-  }
-  function _tabelaFolha(linhas, totCent) {
-    linhas = arr(linhas);
-    if (!linhas.length) return M.vazio({ icone: "grafico", titulo: "Nada a fechar neste mês", texto: "Só entra produção aprovada pela gestão (ou diário aprovado, se a obra usa o RDO)." });
-    return '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th class="num">CARTEIRA</th><th class="num">DIAS</th><th class="num">ATINGIMENTO</th><th class="num">FRAÇÃO</th><th class="num">PRÊMIO</th><th>PENDÊNCIA</th></tr></thead><tbody>' +
-      linhas.map(function (x) {
-        return "<tr><td><b>" + esc(x.nome) + "</b></td><td>" + esc(x.funcao) + '</td><td class="num">' + moeda(x.salarioCarteira) + '</td><td class="num">' + x.diasQueContam + '</td><td class="num">' + pct(x.atingimentoPct) +
-          '</td><td class="num">' + pct(x.fracaoPct) + '</td><td class="num"><b>' + (x.premio == null ? M.pilula("pendente", "alerta") : moeda(x.premio)) + "</b></td><td>" + esc(x.pendencia || "") + "</td></tr>";
-      }).join("") + '<tr><td colspan="6"><b>Total</b></td><td class="num"><b>' + moeda((totCent || 0) / 100) + "</b></td><td></td></tr></tbody></table>";
-  }
-
-  /* ================================================================ AÇÕES */
-  function salvarCfg(c) { c.id = ID_CFG; return Store.salvar(eid(), ENT_CFG, c); }
-  function lerNum(id) { var t = K.v(id); return t === "" ? null : Util.num(t); }
-
-  G.registrarAcoes(MODULO, {
-    "pp-aba": function (ds) { G._ppAba = ds.aba || "painel"; App.render(); },
-    "pp-obra": function (ds) { G._ppObra = ds && ds.value != null ? String(ds.value) : ""; G._ppEdit = null; App.render(); },
-    "pp-l-eq": function (ds) { G._ppEq = ds && ds.value != null ? String(ds.value) : ""; App.render(); },
-    "pp-importar": function () {
-      if (!exigir(ehGestor(), "Só a gestão importa a configuração do prêmio.")) return;
-      var el = document.getElementById("pp-arq"); if (el) el.click();
-    },
-    "pp-exportar-cfg": function () {
-      if (!exigir(ehGestor(), "Só a gestão exporta a configuração (ela traz salário e prêmio de cada função).")) return;
-      var c = cfg(); if (!c) return;
-      Util.baixar("produtividade-config.json", JSON.stringify(c, null, 2), "application/json;charset=utf-8");
-    },
-    "pp-fonte": function (ds) {
-      if (!exigir(ehGestor(), "Só a gestão troca a fonte da produção.")) return;
-      var c = cfg(); if (!c || !G._ppObra) return;
-      if (!exigirAberto(G._ppObra, G._ppComp)) return;
-      var v = ds && ds.value === "rdo" ? "rdo" : "lancamento";
-      c.obras = arr(c.obras).filter(function (o) { return o && o.id !== G._ppObra; });
-      c.obras.push({ id: G._ppObra, fonte: v });
-      salvarCfg(c); UI.toast(v === "rdo" ? "A produção desta obra passa a vir do Diário aprovado." : "A produção desta obra passa a vir do lançamento de equipe.", "ok"); App.render();
-    },
-    "pp-vinc": function (ds) {
-      if (!exigir(ehAprovador(), "Só a gestão ou o aprovador vincula serviço a meta.")) return;
-      /* o id da meta nunca tem "||"; a identidade do diário pode ter qualquer coisa — corta pelo ÚLTIMO */
-      var c = cfg(), vv = String((ds && ds.value) || ""), corte = vv.lastIndexOf("||"), partes = corte > 0 ? [vv.slice(0, corte), vv.slice(corte + 2)] : [];
-      if (!c || partes.length !== 2 || !partes[0] || !partes[1]) return;
-      c.vinculos = c.vinculos || {}; c.vinculos[partes[0]] = partes[1];
-      salvarCfg(c); UI.toast("Serviço vinculado à meta.", "ok"); App.render();
-    },
-    "pp-metas-salvar": function () {
-      if (!exigir(ehGestor(), "Só a gestão muda meta — meta é dinheiro de prêmio.")) return;
-      var c = cfg(); if (!c) return;
-      arr(c.servicos).forEach(function (s) { var v = lerNum("pp-mm-" + s.id); if (v != null && v > 0) s.metaDiaManual = v; else delete s.metaDiaManual; });
-      salvarCfg(c); UI.toast("Metas salvas.", "ok"); App.render();
-    },
-    "pp-colab-salvar": function () {
-      if (!exigir(ehGestor(), "Só a gestão vincula função e equipe (a função define o prêmio máximo).")) return;
-      var c = cfg(); if (!c) return;
-      c.colaboradores = colaboradores(c).map(function (x) { return { id: x.id, nome: x.nome, funcaoId: K.v("pp-cf-" + x.id), equipeId: K.v("pp-ce-" + x.id) }; })
-        .filter(function (x) { return x.funcaoId || x.equipeId; });
-      salvarCfg(c); UI.toast("Vínculos salvos.", "ok"); App.render();
-    },
-    "pp-l-salvar": function (ds) {
-      var c = cfg(); if (!c || !G._ppObra) return;
-      var data = K.v("pp-l-data"), eq = K.v("pp-l-eq");
-      if (!exigir(/^\d{4}-\d{2}-\d{2}$/.test(data), "Informe a data do lançamento.")) return;
-      if (!exigir(!!eq, "Escolha a equipe.")) return;
-      if (!exigirAberto(G._ppObra, data)) return;
-      var membros = [], semEpi = [], horasRuins = [];
-      colaboradores(c).filter(function (x) { return x.equipeId === eq; }).forEach(function (x) {
-        var ck = document.getElementById("pp-m-" + x.id); if (!ck || !ck.checked) return;
-        var h = lerNum("pp-h-" + x.id), ap = lerNum("pp-a-" + x.id), ft = K.v("pp-f-" + x.id);
-        /* ⚠ horas fora de 0–24 são RECUSADAS com aviso. Antes viravam o padrão
-           (8,8 h) calado: quem digitou 80 em vez de 8 levava o dia de 8,8 h sem saber. */
-        if (!PP.horasValidas(h)) horasRuins.push(x.nome + " (" + Util.fmtNum(h, 1) + " h)");
-        membros.push({ colaboradorId: x.id, nome: x.nome, horas: h, apoio: ap || 0, falta: ft || null });
-        var epi = document.getElementById("pp-e-" + x.id); if (epi && epi.checked) semEpi.push(x.id);
-      });
-      if (!exigir(!horasRuins.length, "Horas fora de 0 a 24: " + horasRuins.join(", ") + ". Corrija antes de salvar.")) return;
-      if (!exigir(membros.length > 0, "Marque quem estava na equipe.")) return;
-      var itens = [];
-      for (var i = 0; i < 4; i++) { var s = K.v("pp-s-" + i), q = lerNum("pp-q-" + i); if (s && q != null && q > 0) itens.push({ servicoId: s, qtd: q }); }
-      var todosFaltaram = membros.every(function (m) { return !!m.falta; });
-      if (!exigir(itens.length > 0 || todosFaltaram, "Informe o que a equipe produziu (serviço e quantidade).")) return;
-      var ant = G._ppEdit ? Store.obter(eid(), ENT_LANC, G._ppEdit) : null;
-      /* ⚠ lançamento já aprovado não se corrige por aqui: o valor dele pode
-         estar num fechamento. Reabrir é ação da gestão, com estado próprio. */
-      if (ant && !exigir(ant.estado === "rascunho" || ant.estado === "devolvido", "Este lançamento já saiu do rascunho; peça para devolverem antes de corrigir.")) return;
-      /* ⚠ UM LANÇAMENTO ATIVO POR OBRA + EQUIPE + DATA: dois somariam a mesma
-         produção duas vezes. Corrija ou exclua o que já existe. */
-      var dup = PP.lancamentoDuplicado(K.lista(ENT_LANC), { id: ant && ant.id, obraId: G._ppObra, equipeId: eq, data: data });
-      if (!exigir(!dup, "Já existe um lançamento desta equipe nesta obra em " + Util.fmtDia(data) + " (" + ((PP.ESTADOS[dup && dup.estado] || {}).rotulo || "rascunho").toLowerCase() + "). Corrija esse ou, se for rascunho, exclua antes de lançar outro.")) return;
-      var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
-      var l = ant || { obraId: G._ppObra, autorId: u.usuarioId || u.email || "", autorNome: (typeof Auth !== "undefined" && Auth.nome) ? Auth.nome() : "" };
-      l.data = data; l.equipeId = eq; l.membros = membros; l.semEpi = semEpi; l.itens = itens; l.retrabalho = !!(document.getElementById("pp-l-ret") || {}).checked;
-      l.estado = ds && ds.enviar ? "enviado" : (l.estado || "rascunho");
-      if (l.estado === "devolvido" && ds && ds.enviar) l.estado = "enviado";
-      if (!Store.salvar(eid(), ENT_LANC, l)) { UI.toast("Não consegui gravar o lançamento.", "erro"); return; }
-      G._ppEdit = null; G._ppEq = eq;
-      UI.toast(l.estado === "enviado" ? "Lançamento enviado ao encarregado." : "Rascunho salvo.", "ok"); App.render();
-    },
-    "pp-l-editar": function (ds) { G._ppEdit = ds.id; App.render(); },
-    "pp-l-cancelar": function () { G._ppEdit = null; App.render(); },
-    "pp-l-excluir": function (ds) {
-      var l = Store.obter(eid(), ENT_LANC, ds.id); if (!l) return;
-      if (!exigirAberto(l.obraId, l.data)) return;
-      if (!exigir(l.estado === "rascunho" || !l.estado, "Só rascunho pode ser excluído.")) return;
-      Store.excluir(eid(), ENT_LANC, ds.id); UI.toast("Rascunho excluído.", "ok"); App.render();
-    },
-    "pp-l-mover": function (ds) {
-      var l = Store.obter(eid(), ENT_LANC, ds.id); if (!l) return;
-      if (!exigirAberto(l.obraId, l.data)) return;
-      var de = l.estado || "rascunho", acao = ds.acao;
-      if (acao === "reabrir" && !exigir(ehGestor(), "Só a gestão reabre um lançamento aprovado.")) return;
-      /* ⚠ GUARDA EM FUNÇÃO (o dispatcher é global): o 1º nível é do
-         encarregado/aprovador; o 2º, que faz o lançamento contar, só da gestão */
-      if (acao === "aprovar" || acao === "devolver") {
-        if (de === "aprovado_encarregado" && !exigir(ehGestor(), "A segunda aprovação é da gestão.")) return;
-        if (!exigir(ehAprovador(), "Só o encarregado nomeado aprovador ou a gestão aprova lançamento.")) return;
-        var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {}, eu = u.usuarioId || u.email || "";
-        if (de === "enviado" && l.autorId && eu && l.autorId === eu && !ehGestor() && !exigir(false, "Quem lançou não aprova o próprio lançamento.")) return;
-      }
-      var t = PP.transicao(de, acao); if (!exigir(t.ok, t.erro || "Ação inválida.")) return;
-      l.estado = t.estado;
-      l.historico = arr(l.historico).concat([{ acao: acao, de: de, para: t.estado, em: Util.agoraISO(), por: quem() }]);
-      if (!Store.salvar(eid(), ENT_LANC, l)) { UI.toast("Não consegui gravar a mudança do lançamento.", "erro"); return; }
-      UI.toast("Lançamento: " + PP.ESTADOS[t.estado].rotulo.toLowerCase() + ".", "ok"); App.render();
-    },
-    "pp-o-salvar": function () {
-      if (!G._ppObra) return;
-      var data = K.v("pp-o-data"), tipo = K.v("pp-o-tipo"), col = K.v("pp-o-col"), h = lerNum("pp-o-h");
-      if (!exigir(/^\d{4}-\d{2}-\d{2}$/.test(data), "Informe a data.")) return;
-      if (!exigir(tipo === "sem_frente" || !!col, "Escolha o colaborador.")) return;
-      if (!exigir(tipo !== "apoio" || (h != null && h > 0), "Informe as horas de apoio.")) return;
-      if (tipo === "sem_frente" && !exigir(ehAprovador(), "Dia sem frente é registrado pelo encarregado ou pela gestão.")) return;
-      if (!exigirAberto(G._ppObra, data)) return;
-      /* ⚠ OCORRÊNCIA SÓ VALE COM APROVADOR DA GESTÃO, EM TODOS OS TIPOS. Grava
-         quem registrou e quando; a gestão registrando já aprova (aprovador é
-         ela mesma, e fica escrito). O resto fica "aguardando" e fora da conta. */
-      var u = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {}, agora = Util.agoraISO(), eu = quem();
-      var oc = { obraId: G._ppObra, data: data, tipo: tipo, colaboradorId: tipo === "sem_frente" ? "" : col, horas: h || 0,
-        autorId: u.usuarioId || u.email || "", autorNome: eu, autorEm: agora };
-      if (ehGestor()) { oc.aprovadoPor = eu || "gestão"; oc.aprovadoEm = agora; }
-      if (!Store.salvar(eid(), ENT_OC, oc)) { UI.toast("Não consegui gravar a ocorrência.", "erro"); return; }
-      UI.toast(ehGestor() ? "Ocorrência registrada e aprovada." : "Ocorrência registrada. Só entra na conta depois que a gestão aprovar.", "ok"); App.render();
-    },
-    "pp-o-aprovar": function (ds) {
-      if (!exigir(ehGestor(), "Só a gestão aprova ocorrência.")) return;
-      var o = Store.obter(eid(), ENT_OC, ds.id); if (!o || PP.ocorrenciaAprovada(o)) return;
-      if (!exigirAberto(o.obraId, o.data)) return;
-      o.aprovadoPor = quem() || "gestão"; o.aprovadoEm = Util.agoraISO();
-      if (!Store.salvar(eid(), ENT_OC, o)) { UI.toast("Não consegui gravar a aprovação.", "erro"); return; }
-      UI.toast("Ocorrência aprovada.", "ok"); App.render();
-    },
-    "pp-o-excluir": function (ds) {
-      if (!exigir(ehAprovador(), "Só o encarregado aprovador ou a gestão exclui ocorrência.")) return;
-      var o = Store.obter(eid(), ENT_OC, ds.id); if (!o) return;
-      if (!exigirAberto(o.obraId, o.data)) return;
-      if (PP.ocorrenciaAprovada(o) && !exigir(ehGestor(), "Ocorrência já aprovada: só a gestão exclui.")) return;
-      Store.excluir(eid(), ENT_OC, ds.id); App.render();
-    },
-    "pp-csv": function (ds) {
-      if (!exigir(ehGestor(), "Só a gestão exporta o arquivo da folha.")) return;
-      var st = estado(), obra = Store.obter(eid(), "obras", G._ppObra) || {}, csv;
-      if (ds && ds.congelado) {
-        /* congelado: as linhas vêm do fechamento, não da conta de hoje */
-        var f = Store.obter(eid(), ENT_FECH, PP.idFechamento(G._ppObra, G._ppComp)); if (!f) return;
-        csv = PP.csvLinhas(f.linhas, f.totalCent, { competencia: G._ppComp, obra: obra.nome || G._ppObra });
-      } else {
-        csv = PP.csvFolha(st.res, { competencia: G._ppComp + " (não homologado)", obra: obra.nome || G._ppObra });
-      }
-      Util.baixar("premio-" + G._ppComp + ".csv", csv, "text/csv;charset=utf-8");
-    },
-    "pp-homologar": function () {
-      if (!exigir(ehGestor(), "Só a gestão homologa o mês.")) return;
-      var idF = PP.idFechamento(G._ppObra, G._ppComp);
-      var jaFeito = Store.obter(eid(), ENT_FECH, idF);
-      if (!exigir(!(jaFeito && jaFeito.estado === "homologado"), "Este mês já está homologado. Atualize a tela; para alterar, reabra o mês.")) return;
-      /* o fechamento junta a conta de hoje com o que a mesma pessoa já tem
-         HOMOLOGADO em outras obras no mesmo mês: soma ≤ prêmio máximo */
-      function preparar() {
-        var st = estado(), r = st.res;
-        var outros = K.lista(ENT_FECH).filter(function (x) { return x.competencia === G._ppComp && x.obraId !== G._ppObra; });
-        return { st: st, r: r, lim: PP.limitarAoTeto(PP.linhasFolha(r), outros) };
-      }
-      var pr = preparar(), r = pr.r, st = pr.st;
-      if (!exigir(r.pessoas.length > 0, "Não há produção aprovada neste mês para homologar.")) return;
-      var travas = r.pessoas.filter(function (P) { return P.premio == null; });
-      if (!exigir(!travas.length, travas.length + " pessoa(s) com prêmio pendente (sem função ou sem prêmio máximo). Resolva antes de homologar.")) return;
-      UI.modal("Homologar o prêmio de " + esc(G._ppComp) + "?",
-        "<p>Isto congela os valores do mês: <b>" + r.pessoas.length + " pessoa(s)</b>, total de <b>" + moeda(pr.lim.totalCent / 100) + "</b>. Depois disso a obra fica travada neste mês até a gestão reabrir.</p>" +
-        (pr.lim.cortes.length ? "<p><b>" + pr.lim.cortes.length + " pessoa(s) passariam do prêmio máximo do mês somando as outras obras já homologadas</b> e foram cortadas no que sobrou (o motivo fica na linha): " + pr.lim.cortes.map(function (x) { return esc(x.nome); }).join(", ") + ".</p>" : "") +
-        (st.naoAprovados ? "<p><b>" + st.naoAprovados + " lançamento(s) do mês ainda não foram aprovados</b> e ficam de fora deste fechamento.</p>" : "") +
-        (st.ocsPendentes ? "<p><b>" + st.ocsPendentes + " ocorrência(s) aguardando a gestão</b> ficam de fora deste fechamento.</p>" : "") +
-        "<p>Nada é lançado no Financeiro: a saída é o arquivo para a folha.</p>",
-        [{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-         { texto: "Homologar", classe: "primary", onClick: function () {
-           /* relê tudo na hora do clique: outro aparelho pode ter homologado,
-              e a conta pode ter mudado com o modal aberto */
-           var p2 = preparar(), atual = Store.obter(eid(), ENT_FECH, idF);
-           var h = PP.homologarFechamento(atual, { obraId: G._ppObra, competencia: G._ppComp, linhas: p2.lim.linhas, totalCent: p2.lim.totalCent,
-             parametros: { modo: p2.r.parametros.modo, gatilhoPct: p2.r.parametros.gatilhoPct, tetoPct: p2.r.parametros.tetoPct, pesoIndividualPct: p2.r.parametros.pesoIndividualPct },
-             por: quem(), em: Util.agoraISO() });
-           UI.fecharModal();
-           if (!h.ok) { UI.toast(h.erro, "erro"); App.render(); return; }
-           /* "homologado" só aparece DEPOIS que a gravação confirmar */
-           if (!Store.salvar(eid(), ENT_FECH, h.f)) { UI.toast("Não consegui gravar o fechamento: nada foi homologado.", "erro"); App.render(); return; }
-           UI.toast("Mês homologado.", "ok"); App.render();
-         } }]);
-    },
-    "pp-reabrir": function () {
-      if (!exigir(ehGestor(), "Só a gestão reabre o mês.")) return;
-      var idF = PP.idFechamento(G._ppObra, G._ppComp);
-      var f = Store.obter(eid(), ENT_FECH, idF); if (!f) return;
-      if (!exigir(f.estado === "homologado", "Este mês não está homologado.")) return;
-      UI.modal("Reabrir o fechamento de " + esc(G._ppComp) + "?",
-        "<p>O fechamento homologado soma <b>" + moeda(f.totalCent / 100) + "</b> (homologado em " + esc(Util.fmtData(f.homologadoEm) || "—") + "). Se esse valor já foi para a folha, reabrir não desfaz o pagamento. Nada é apagado: o fechamento e o histórico ficam guardados.</p>",
-        [{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
-         { texto: "Reabrir", classe: "primary", onClick: function () {
-           var rr = PP.reabrirFechamento(Store.obter(eid(), ENT_FECH, idF), quem(), Util.agoraISO());
-           UI.fecharModal();
-           if (!rr.ok) { UI.toast(rr.erro, "erro"); App.render(); return; }
-           if (!Store.salvar(eid(), ENT_FECH, rr.f)) { UI.toast("Não consegui gravar: o mês continua homologado.", "erro"); App.render(); return; }
-           UI.toast("Mês reaberto.", "ok"); App.render();
-         } }]);
-    }
-  });
-
-  /* campos que não podem ter data-gacao (mês e arquivo): ligam aqui, depois
-     do DOM existir — ver a nota do `registrarWire` no gestao.js */
-  G.registrarWire(MODULO, function () {
-    var mes = document.getElementById("pp-comp");
-    if (mes) mes.onchange = function () { if (!this.value) return; G._ppComp = this.value; App.render(); };
-    var arq = document.getElementById("pp-arq");
-    if (arq) arq.onchange = function () {
-      var f = this.files && this.files[0]; if (!f) return;
-      var rd = new FileReader();
-      rd.onload = function () {
-        var dado = null;
-        try { dado = JSON.parse(String(rd.result || "")); } catch (e) { UI.toast("O arquivo não é um JSON válido.", "erro"); return; }
-        /* o arquivo vem de fora: só entram os campos do formato */
-        dado = PP.filtrarConfig(dado);
-        var v = PP.validarConfig(dado);
-        if (!v.ok) { UI.toast("Configuração recusada: " + v.erros.join(" "), "erro"); return; }
-        var atual = cfg();
-        /* reimportar não apaga o que a tela já decidiu: vínculos de
-           colaborador, fonte por obra e vínculos do diário ficam */
-        if (atual) {
-          if (!arr(dado.colaboradores).length && arr(atual.colaboradores).length) dado.colaboradores = atual.colaboradores;
-          if (atual.vinculos && !dado.vinculos) dado.vinculos = atual.vinculos;
-          /* ⚠ A BONIFICAÇÃO (js/bonificacaoui.js) MORA NO MESMO REGISTRO. Reimportar o JSON do modelo antigo
-             substitui o registro inteiro; sem esta linha o salário, os fatores e as metas combinados sumiriam
-             calados. O que já está configurado vale mais que o que vem no arquivo. */
-          if (atual.bonificacao) dado.bonificacao = atual.bonificacao;
-          var porId = {}; arr(dado.obras).forEach(function (o) { porId[o.id] = o; }); arr(atual.obras).forEach(function (o) { porId[o.id] = o; });
-          dado.obras = Object.keys(porId).map(function (k) { return porId[k]; });
-        }
-        dado.importadoEm = Util.agoraISO();
-        salvarCfg(dado);
-        UI.toast("Configuração importada." + (v.avisos.length ? " " + v.avisos.length + " aviso(s): " + v.avisos.slice(0, 2).join(" ") : ""), v.avisos.length ? "aviso" : "ok");
-        App.render();
-      };
-      rd.readAsText(f);
-    };
-  });
-
+/*RA:0df7ccce4e9fb2090da50f189780f12c:3f15b1dc24a2e65395d050923c42e00a*/
+(function (a) {
+"use strict";
+if (typeof a.Gestao === "undefined") return;
+var b = a.Gestao, c = b.ui, d = a.ProdPremio, e = a.Modulo;
+var f = "pp_config";
+var g = "pp_lanc";
+var h = "pp_oc";
+var i = "pp_fech";
+var j = "pp-config";
+var k = "prodpremio";
+function l() { return (typeof Auth !== "undefined" && Auth.empresaId) ? Auth.empresaId() : "default"; }
+function m(U) { return Util.esc(U == null ? "" : String(U)); }
+function n(U) { return U == null ? "—" : Util.fmtMoeda(U); }
+function o(U, V) { return U == null ? "—" : Util.fmtNum(U, V == null ? 2 : V); }
+function p(U) { return U == null ? "—" : Util.fmtNum(U, 1) + " %"; }
+function q(U) { return Array.isArray(U) ? U : []; }
+function r() { var U = new Date(); return U.getFullYear() + "-" + ("0" + (U.getMonth() + 1)).slice(-2) + "-" + ("0" + U.getDate()).slice(-2); }
+function s() { return r().slice(0, 7); }
+function t() { var U = c.lista(f); return U.length ? U[0] : null; }
+function u() { return typeof Auth === "undefined" || !Auth.papel || Auth.papel() !== "usuario"; }
+function v() {
+if (u()) return true;
+var U = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || null;
+return !!(U && (U.aprovador === true || U._aprovador === true));
+}
+function w(U, V) { if (!U) { UI.toast(V, "erro"); return false; } return true; }
+function x() {
+var U = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
+return (typeof Auth !== "undefined" && Auth.nome && Auth.nome()) || U.email || U.usuarioId || "";
+}
+function y(U, V) { return d.mesHomologado(c.lista(i), U, V); }
+function z(U, V) {
+if (y(U, String(V || "").slice(0, 7))) { UI.toast(d.MSG_MES_TRAVADO, "erro"); return false; }
+return true;
+}
+b._ppAba = b._ppAba || "painel";
+b._ppObra = b._ppObra || "";
+b._ppComp = b._ppComp || "";
+b._ppEq = b._ppEq || "";
+b._ppEdit = null;
+function A(U, V) {
+var W = q(U && U.obras).filter(function (X) { return X && X.id === V; })[0];
+return W && W.fonte === "rdo" ? "rdo" : "lancamento";
+}
+function B(U) {
+var V = {}; q(U && U.colaboradores).forEach(function (X) { if (X && X.id) V[X.id] = X; });
+var W = [];
+c.lista("colaboradores").forEach(function (X) {
+var Y = V[X.id] || {};
+W.push({ id: X.id, nome: X.nome || X.id, funcaoId: Y.funcaoId || "", equipeId: Y.equipeId || "" });
+delete V[X.id];
+});
+Object.keys(V).forEach(function (X) { W.push({ id: X, nome: V[X].nome || X, funcaoId: V[X].funcaoId || "", equipeId: V[X].equipeId || "", semCadastro: true }); });
+return W;
+}
+function C() {
+if (!b._ppComp) b._ppComp = s();
+var U = t(), V = d.periodoDe(b._ppComp), W = b._ppObra;
+if (!U) return { cfg: null, per: V };
+var X = c.lista(g).filter(function (ma) { return ma.data >= V.de && ma.data <= V.ate; });
+var Y = c.lista(h).filter(function (ma) { return ma.data >= V.de && ma.data <= V.ate; });
+var Z = c.lista("rdo"), _ = {};
+c.lista("obras").forEach(function (ma) { if (ma && ma.id) _[ma.id] = 1; });
+X.forEach(function (ma) { if (ma.obraId) _[ma.obraId] = 1; });
+Y.forEach(function (ma) { if (ma.obraId) _[ma.obraId] = 1; });
+Z.forEach(function (ma) { if (ma && ma.obraId && ma.data >= V.de && ma.data <= V.ate) _[ma.obraId] = 1; });
+if (W) _[W] = 1;
+var $ = d.ocorrenciasAprovadas(Y);
+var aa = $.filter(function (ma) { return ma.tipo !== "sem_frente"; });
+var ba = $.filter(function (ma) { return ma.tipo === "sem_frente"; });
+var ca = [], da = [], ea = {}, fa = {};
+Object.keys(_).forEach(function (ma) {
+var na = fa[ma] = A(U, ma);
+if (na === "rdo") {
+var oa = d.apontamentosDoRdo(Z, U.vinculos || {}, { obraId: ma, de: V.de, ate: V.ate, parametros: U.parametros });
+ca = ca.concat(oa.apontamentos);
+if (!W || W === ma) {
+da = da.concat(oa.pendentes);
+oa.semVinculo.forEach(function (pa) {
+var qa = ea[pa.identidade] || (ea[pa.identidade] = { identidade: pa.identidade, servico: pa.servico, unidade: pa.unidade, qtd: 0 });
+qa.qtd += pa.qtd;
+});
+}
+} else {
+X.filter(function (pa) { return pa.obraId === ma && d.ESTADOS[pa.estado] && d.ESTADOS[pa.estado].conta; })
+.forEach(function (pa) { ca = ca.concat(d.apontamentosDoLancamento(pa, U.parametros, aa)); });
+}
+});
+var ga = X.filter(function (ma) { return !W || ma.obraId === W; });
+var ha = Y.filter(function (ma) { return !W || ma.obraId === W; });
+ca = d.aplicarOcorrencias(ca, aa);
+var ia = B(U);
+var ja = {}; for (var ka in U) if (Object.prototype.hasOwnProperty.call(U, ka)) ja[ka] = U[ka];
+ja.colaboradores = ia;
+var la = d.apurar({ config: ja, apontamentos: ca, diasSemFrente: ba, obraId: W || undefined, de: V.de, ate: V.ate });
+return { cfg: U, conf: ja, per: V, fonte: W ? A(U, W) : "", lancs: ga, ocs: ha, res: la, colabs: ia, pendRdo: da,
+semVinculo: Object.keys(ea).map(function (ma) { return ea[ma]; }),
+naoAprovados: ga.filter(function (ma) { return fa[ma.obraId] !== "rdo" && !(d.ESTADOS[ma.estado] && d.ESTADOS[ma.estado].conta); }).length,
+ocsPendentes: ha.filter(function (ma) { return !d.ocorrenciaAprovada(ma); }).length };
+}
+b.renderProdPremio = function () {
+var U = u();
+var V = [["painel", "Painel"], ["lancar", "Lançar o dia"], ["metas", "Metas"], ["equipe", "Equipe e custos"]];
+if (U) V.push(["fechamento", "Fechamento"]);
+if (b._ppAba === "fechamento" && !U) b._ppAba = "painel";
+var W = c.lista("obras");
+var X = t();
+var Y = e.cab({ iconeHtml: c.svg("prodpremio", 22), titulo: "Produtividade e prêmio",
+sub: "Meta por serviço, medição diária e prêmio do mês",
+obraHtml: '<select id="pp-obra" data-gacao="pp-obra" aria-label="Obra">' + c.optsRec(W, "nome", b._ppObra, "Todas as obras") + "</select>",
+acoes: [U ? '<button class="btn" data-gacao="pp-importar">Importar configuração</button>' : "",
+X && U ? '<button class="btn" data-gacao="pp-exportar-cfg">Exportar configuração</button>' : ""],
+primariaHtml: X ? '<button class="btn primary" data-gacao="pp-aba" data-aba="lancar">+ Lançar o dia</button>' : "" });
+Y += '<input type="file" id="pp-arq" accept=".json,application/json" hidden>';
+if (!X) {
+return Y + e.secao({ corpoHtml: e.vazio({ icone: "grafico", titulo: "Nenhuma configuração de produtividade",
+texto: "Importe o arquivo de configuração (funções, equipes, metas por serviço e regra do prêmio). Depois vincule os colaboradores às equipes.",
+acaoHtml: '<button class="btn primary" data-gacao="pp-importar">Importar configuração</button>' }) });
+}
+Y += e.abas(V.map(function (_) { return { id: _[0], rotulo: _[1], ativa: _[0] === b._ppAba, attrs: 'data-gacao="pp-aba"' }; }));
+var Z = C();
+if (b._ppAba === "lancar") return Y + I(Z);
+if (b._ppAba === "metas") return Y + N(Z);
+if (b._ppAba === "equipe") return Y + O(Z);
+if (b._ppAba === "fechamento") return Y + Q(Z);
+return Y + G(Z);
+};
+function D(U) {
+var V = Math.max(0, Math.min(100, U || 0));
+return '<div style="height:8px;border-radius:4px;background:var(--linha);min-width:80px"><div style="height:8px;border-radius:4px;width:' + V + '%;background:' + (V >= 100 ? "var(--verde)" : "var(--aco)") + '"></div></div>';
+}
+function E(U) {
+return e.filtros([c.campo("Mês", '<input id="pp-comp" type="month" value="' + m(b._ppComp) + '">'),
+c.campo("Período", '<div style="padding-top:9px" class="muted">' + m(Util.fmtDia(U.per.de)) + " a " + m(Util.fmtDia(U.per.ate)) + "</div>")]);
+}
+function F(U) {
+var V = U.res, W = V.pendencias.slice();
+if (U.semVinculo.length) W.push(U.semVinculo.length + " serviço(s) do diário sem vínculo com meta — veja a aba Metas.");
+if (U.pendRdo.length) W.push(U.pendRdo.length + " lançamento(s) de diário ainda não aprovado(s) — não entram até o encarregado aprovar.");
+if (U.ocsPendentes) W.push(U.ocsPendentes + " ocorrência(s) aguardando aprovação da gestão — não entram na conta.");
+if (U.naoAprovados) W.push(U.naoAprovados + " lançamento(s) do mês ainda sem aprovação da gestão — não entram na conta.");
+var X = c.lista("remun_param")[0];
+if (X && X.porM2 != null && X.porM2 !== "") W.push("A Remuneração variável por m² também está configurada. Se as duas valerem, o mesmo m² paga duas vezes — confirme qual regra vale.");
+if (!W.length) return "";
+return e.aviso({ tom: "alerta", titulo: "Antes de fechar o mês", textoHtml: '<ul style="margin:4px 0 0 18px">' + W.map(function (Y) { return "<li>" + m(Y) + "</li>"; }).join("") + "</ul>" });
+}
+function G(U) {
+var V = U.res, W = F(U) + E(U);
+var X = V.ranking[0], Y = V.pessoas.reduce(function (ba, ca) { return Math.max(ba, ca.sequencia || 0); }, 0);
+W += e.kpis([
+{ rotulo: "Atingimento da obra", valor: p(V.atingimentoObraPct), tom: V.atingimentoObraPct >= 100 ? "pos" : (V.atingimentoObraPct != null && V.atingimentoObraPct < V.parametros.gatilhoPct ? "alerta" : "info"), sub: "meta = 100 %" },
+{ rotulo: "Melhor equipe", valor: X ? X.nome : "—", sub: X ? p(X.atingimentoPct) : "sem lançamento" },
+{ rotulo: "Maior sequência", valor: Y + " dia(s)", sub: "seguidos com nota ≥ 100 %" },
+{ rotulo: "Prêmio projetado", valor: u() ? n(V.totalPremio) : "—", sub: u() ? "se o mês fechasse hoje" : "visível só para a gestão" }
+]);
+var Z = V.ranking.length ? '<table class="tbl"><thead><tr><th>#</th><th>EQUIPE</th><th class="num">PESSOAS</th><th>ATINGIMENTO</th><th class="num">%</th><th>SELO</th></tr></thead><tbody>' +
+V.ranking.map(function (ba, ca) {
+return "<tr><td>" + (ca + 1) + "</td><td><b>" + m(ba.nome) + '</b></td><td class="num">' + ba.pessoas + "</td><td>" + D(ba.atingimentoPct) + '</td><td class="num">' + p(ba.atingimentoPct) + "</td><td>" +
+(ba.semPortao ? e.pilula("Mês sem retrabalho", "ok") : e.pilula("Teve portão", "neutro")) + "</td></tr>";
+}).join("") + "</tbody></table>"
+: e.vazio({ icone: "grafico", titulo: "Ainda sem produção aprovada neste mês", texto: "O ranking aparece quando o primeiro lançamento é aprovado pela gestão." });
+W += e.secao({ titulo: "Ranking das equipes", sub: "Por equipe, nunca por pessoa: a meta é coletiva.", corpoHtml: Z });
+var _ = V.metas, $ = q(U.cfg.servicos);
+var aa = V.progresso.length ? '<table class="tbl"><thead><tr><th>SERVIÇO</th><th class="num">FEITO</th><th class="num">TOTAL</th><th>PROGRESSO</th></tr></thead><tbody>' +
+V.progresso.map(function (ba) { return "<tr><td>" + m(ba.nome) + '</td><td class="num">' + o(ba.feito) + " " + m(ba.unidade) + '</td><td class="num">' + (ba.total ? o(ba.total) + " " + m(ba.unidade) : "—") + "</td><td>" + (ba.pct != null ? D(ba.pct) : "") + "</td></tr>"; }).join("") + "</tbody></table>"
+: '<p class="muted" style="margin:0">Nenhum serviço medido no mês.</p>';
+W += e.secao({ titulo: "Progresso da obra no mês", corpoHtml: aa });
+W += e.secao({ titulo: "Meta do dia por serviço", sub: "Para a equipe padrão completa, em 8,8 h.",
+corpoHtml: '<table class="tbl"><thead><tr><th>SERVIÇO</th><th>EQUIPE</th><th class="num">META / DIA</th></tr></thead><tbody>' +
+$.map(function (ba) { var ca = _[ba.id] || {}, da = q(U.cfg.equipes).filter(function (ea) { return ea.id === ba.equipePadrao; })[0]; return "<tr><td>" + m(ba.nome) + "</td><td>" + m((da && da.nome) || ba.equipePadrao) + '</td><td class="num"><b>' + (ca.metaDia ? o(ca.metaDia) + " " + m(ba.unidade) : e.pilula("sem meta", "alerta")) + "</b></td></tr>"; }).join("") + "</tbody></table>" });
+if (u()) W += e.secao({ titulo: "Prêmio projetado por pessoa", sub: "Só a gestão vê esta lista. O portal do cliente nunca recebe nome nem metragem." + (b._ppObra ? " O teto é da pessoa no mês: o prêmio dela se divide entre as obras pelos dias trabalhados em cada uma." : ""), corpoHtml: H(V.pessoas) });
+return W;
+}
+function H(U) {
+if (!U.length) return '<p class="muted" style="margin:0">Ninguém com dia apurado no mês.</p>';
+return '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th class="num">DIAS</th><th class="num">ATINGIMENTO</th><th class="num">FRAÇÃO</th><th class="num">PRÊMIO</th><th></th></tr></thead><tbody>' +
+U.map(function (V) {
+return "<tr><td><b>" + m(V.nome) + "</b></td><td>" + m(V.funcaoNome || V.funcaoId || "—") + '</td><td class="num">' + V.diasQueContam + '</td><td class="num">' + p(V.atingimentoPct) +
+'</td><td class="num">' + p(100 * V.fracaoMes) + '</td><td class="num"><b>' + (V.premio == null ? e.pilula("pendente", "alerta") : n(V.premio)) + "</b></td><td>" + (V.pendencia ? m(V.pendencia) : "") + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+function I(U) {
+var V = U.cfg, W = E(U);
+if (!b._ppObra) return W + e.secao({ corpoHtml: e.vazio({ icone: "obra", titulo: "Escolha a obra no alto da tela", texto: "O lançamento é sempre de uma obra." }) });
+if (U.fonte === "rdo") W += e.aviso({ tom: "info", titulo: "Nesta obra a produção vem do Diário (RDO).", texto: "Lance a produção no diário; aqui ficam só as ocorrências (falta, retrabalho, EPI, chuva). Para lançar por aqui, troque a fonte na aba Metas." });
+if (y(b._ppObra, b._ppComp)) W += e.aviso({ tom: "alerta", titulo: "Mês homologado.", texto: d.MSG_MES_TRAVADO });
+var X = b._ppEdit ? Store.obter(l(), g, b._ppEdit) : null;
+if (U.fonte === "lancamento") {
+var Y = q(V.equipes), Z = (X && X.equipeId) || b._ppEq || (Y[0] && Y[0].id) || "";
+var _ = U.colabs.filter(function (fa) { return fa.equipeId === Z; });
+var $ = {}; q(X && X.membros).forEach(function (fa) { $[fa.colaboradorId] = fa; });
+var aa = {}; q(X && X.semEpi).forEach(function (fa) { aa[fa] = 1; });
+var ba = '<div class="flex" style="gap:12px;flex-wrap:wrap">' +
+c.campo("Data *", '<input id="pp-l-data" type="date" value="' + m((X && X.data) || r()) + '">') +
+c.campo("Equipe *", '<select id="pp-l-eq" data-gacao="pp-l-eq" style="min-width:220px">' + Y.map(function (fa) { return '<option value="' + m(fa.id) + '"' + (fa.id === Z ? " selected" : "") + ">" + m(fa.nome || fa.id) + "</option>"; }).join("") + "</select>") + "</div>";
+ba += _.length ? '<table class="tbl" style="margin-top:8px"><thead><tr><th>ESTAVA</th><th>COLABORADOR</th><th class="num">HORAS</th><th class="num">APOIO (H)</th><th>FALTA</th><th>SEM EPI</th></tr></thead><tbody>' +
+_.map(function (fa) {
+var ga = $[fa.id], ha = !X || !!ga;
+return '<tr><td><input type="checkbox" id="pp-m-' + m(fa.id) + '"' + (ha ? " checked" : "") + "></td><td>" + m(fa.nome) + "</td>" +
+'<td class="num"><input id="pp-h-' + m(fa.id) + '" inputmode="decimal" style="width:70px" value="' + m(ga && ga.horas != null ? Util.fmtNum(ga.horas, 1) : Util.fmtNum(d.parametros(V.parametros).horasDia, 1)) + '"></td>' +
+'<td class="num"><input id="pp-a-' + m(fa.id) + '" inputmode="decimal" style="width:70px" value="' + m(ga && ga.apoio ? Util.fmtNum(ga.apoio, 1) : "") + '"></td>' +
+'<td><select id="pp-f-' + m(fa.id) + '"><option value="">—</option><option value="injustificada"' + (ga && ga.falta === "injustificada" ? " selected" : "") + '>Injustificada</option><option value="justificada"' + (ga && ga.falta === "justificada" ? " selected" : "") + ">Justificada</option></select></td>" +
+'<td><input type="checkbox" id="pp-e-' + m(fa.id) + '"' + (aa[fa.id] ? " checked" : "") + "></td></tr>";
+}).join("") + "</tbody></table>"
+: '<p class="muted">Ninguém vinculado a esta equipe. Vincule os colaboradores na aba "Equipe e custos".</p>';
+var ca = q(X && X.itens);
+ba += '<table class="tbl" style="margin-top:8px"><thead><tr><th>SERVIÇO PRODUZIDO</th><th class="num">QUANTIDADE</th></tr></thead><tbody>';
+for (var da = 0; da < 4; da++) {
+var ea = ca[da] || {};
+ba += '<tr><td><select id="pp-s-' + da + '" style="min-width:320px"><option value="">—</option>' + q(V.servicos).map(function (fa) { return '<option value="' + m(fa.id) + '"' + (fa.id === ea.servicoId ? " selected" : "") + ">" + m(fa.nome) + " (" + m(fa.unidade) + ")</option>"; }).join("") + "</select></td>" +
+'<td class="num"><input id="pp-q-' + da + '" inputmode="decimal" style="width:100px" value="' + m(ea.qtd ? Util.fmtNum(ea.qtd, 2) : "") + '"></td></tr>';
+}
+ba += "</tbody></table>";
+ba += '<label style="display:inline-flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="pp-l-ret"' + (X && X.retrabalho ? " checked" : "") + "> Houve retrabalho apontado pelo encarregado (o dia vale zero para a equipe)</label>";
+ba += '<div class="flex mt" style="gap:8px"><button class="btn" data-gacao="pp-l-salvar">' + (X ? "Salvar correção" : "Salvar rascunho") + '</button><button class="btn primary" data-gacao="pp-l-salvar" data-enviar="1">Salvar e enviar ao encarregado</button>' +
+(X ? '<button class="btn ghost" data-gacao="pp-l-cancelar">Cancelar edição</button>' : "") + "</div>";
+W += e.secao({ titulo: X ? "Corrigir lançamento" : "Produção do dia por equipe", sub: "A produção da equipe se divide pelas horas de quem estava. Só conta depois do encarregado e da gestão.", corpoHtml: ba });
+W += e.secao({ titulo: "Lançamentos do mês", corpoHtml: K(U) });
+}
+W += e.secao({ titulo: "Ocorrências do dia", sub: "Falta, presença do encarregado, horas de apoio, retrabalho, EPI e dia sem frente (chuva).", corpoHtml: M(U) });
+return W;
+}
+function J(U, V) {
+var W = d.apontamentosDoLancamento(U, V.parametros), X = d.metas(V), Y = 0, Z = 0, _ = d.parametros(V.parametros);
+W.forEach(function ($) {
+if ($.falta) return;
+Z += Math.max(0, $.horas - ($.apoio || 0)) / _.horasDia;
+q($.itens).forEach(function (aa) { var ba = X[aa.servicoId]; if (ba && ba.metaDia && ba.pessoasPadrao) Y += aa.qtd * ba.pessoasPadrao / ba.metaDia; });
+});
+return Z > 0 ? 100 * Y / Z : null;
+}
+function K(U) {
+var V = U.cfg, W = {}; q(V.servicos).forEach(function (_) { W[_.id] = _; });
+var X = {}; q(V.equipes).forEach(function (_) { X[_.id] = _; });
+var Y = U.lancs.slice().sort(function (_, $) { return _.data < $.data ? 1 : -1; });
+if (!Y.length) return '<p class="muted" style="margin:0">Nenhum lançamento neste mês.</p>';
+var Z = { rascunho: "neutro", enviado: "alerta", aprovado_encarregado: "info", aprovado: "ok", devolvido: "erro" };
+return '<table class="tbl"><thead><tr><th>DATA</th><th>EQUIPE</th><th>PRODUÇÃO</th><th class="num">ATINGIMENTO</th><th>SITUAÇÃO</th><th></th></tr></thead><tbody>' +
+Y.map(function (_) {
+var $ = _.estado || "rascunho", aa = [];
+if ($ === "rascunho" || $ === "devolvido") { aa.push('<button class="btn sm" data-gacao="pp-l-editar" data-id="' + m(_.id) + '">Corrigir</button>'); aa.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="enviar" data-id="' + m(_.id) + '">Enviar</button>'); }
+if ($ === "enviado" || $ === "aprovado_encarregado") { aa.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="aprovar" data-id="' + m(_.id) + '">Aprovar</button>'); aa.push('<button class="btn sm" data-gacao="pp-l-mover" data-acao="devolver" data-id="' + m(_.id) + '">Devolver</button>'); }
+if ($ === "rascunho") aa.push('<button class="btn sm ghost" data-gacao="pp-l-excluir" data-id="' + m(_.id) + '">Excluir</button>');
+if ($ === "aprovado" && u() && !y(_.obraId, String(_.data || "").slice(0, 7))) aa.push('<button class="btn sm ghost" data-gacao="pp-l-mover" data-acao="reabrir" data-id="' + m(_.id) + '">Reabrir lançamento</button>');
+return "<tr><td>" + m(Util.fmtDia(_.data)) + "</td><td>" + m((X[_.equipeId] || {}).nome || _.equipeId) + "</td><td>" +
+q(_.itens).map(function (ba) { var ca = W[ba.servicoId] || {}; return m(o(ba.qtd)) + " " + m(ca.unidade || "") + " " + m(ca.nome || ba.servicoId); }).join("<br>") +
+(_.retrabalho ? "<br>" + e.pilula("retrabalho", "erro") : "") + '</td><td class="num">' + p(J(_, V)) + "</td><td>" + e.pilula((d.ESTADOS[$] || {}).rotulo || $, Z[$] || "neutro") + "</td><td>" + aa.join(" ") + "</td></tr>";
+}).join("") + "</tbody></table>";
+}
+var L = [["falta_injustificada", "Falta injustificada (conta zero)"], ["falta_justificada", "Falta justificada (fora da conta)"], ["presenca", "Presença sem produção (encarregado)"],
+["apoio", "Horas de apoio (saem da conta)"], ["retrabalho", "Retrabalho (portão)"], ["sem_epi", "Sem EPI (portão)"], ["sem_frente", "Dia sem frente / chuva (obra toda)"]];
+function M(U) {
+var V = {}; L.forEach(function (Z) { V[Z[0]] = Z[1]; });
+var W = {}; U.colabs.forEach(function (Z) { W[Z.id] = Z.nome; });
+var X = b._ppObra ? '<div class="flex" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' +
+c.campo("Data", '<input id="pp-o-data" type="date" value="' + m(r()) + '">') +
+c.campo("Tipo", '<select id="pp-o-tipo">' + L.map(function (Z) { return '<option value="' + Z[0] + '">' + m(Z[1]) + "</option>"; }).join("") + "</select>") +
+c.campo("Colaborador", '<select id="pp-o-col"><option value="">— (obra toda)</option>' + U.colabs.map(function (Z) { return '<option value="' + m(Z.id) + '">' + m(Z.nome) + "</option>"; }).join("") + "</select>") +
+c.campo("Horas (apoio)", '<input id="pp-o-h" inputmode="decimal" style="width:80px">') +
+'<button class="btn" data-gacao="pp-o-salvar">Registrar</button></div>' : "";
+var Y = U.ocs.slice().sort(function (Z, _) { return Z.data < _.data ? 1 : -1; });
+X += Y.length ? '<table class="tbl" style="margin-top:8px"><thead><tr><th>DATA</th><th>TIPO</th><th>COLABORADOR</th><th class="num">HORAS</th><th>SITUAÇÃO</th><th></th></tr></thead><tbody>' +
+Y.map(function (Z) {
+var _ = d.ocorrenciaAprovada(Z), $ = [];
+if (!_ && u()) $.push('<button class="btn sm" data-gacao="pp-o-aprovar" data-id="' + m(Z.id) + '">Aprovar</button>');
+$.push('<button class="btn sm ghost" data-gacao="pp-o-excluir" data-id="' + m(Z.id) + '">Excluir</button>');
+return "<tr><td>" + m(Util.fmtDia(Z.data)) + "</td><td>" + m(V[Z.tipo] || Z.tipo) + "</td><td>" + m(Z.colaboradorId ? (W[Z.colaboradorId] || Z.colaboradorId) : "obra toda") + '</td><td class="num">' + (Z.horas ? o(Z.horas, 1) : "") + "</td><td>" +
+(_ ? e.pilula("aprovada por " + Z.aprovadoPor, "ok") : e.pilula("aguardando gestão", "alerta")) + (Z.autorNome ? '<div class="muted" style="font-size:var(--t-mini)">registrada por ' + m(Z.autorNome) + "</div>" : "") + "</td><td>" + $.join(" ") + "</td></tr>";
+}).join("") + "</tbody></table>"
+: '<p class="muted" style="margin:8px 0 0">Nenhuma ocorrência no mês.</p>';
+return X;
+}
+function N(U) {
+var V = U.cfg, W = d.metas(V), X = d.parametros(V.parametros), Y = "";
+if (b._ppObra) {
+Y += e.secao({ titulo: "De onde vem a produção desta obra",
+sub: "Uma fonte só por obra: se o diário e esta tela contassem juntos, o mesmo m² entraria duas vezes.",
+corpoHtml: '<select id="pp-fonte" data-gacao="pp-fonte"><option value="lancamento"' + (U.fonte === "lancamento" ? " selected" : "") + '>Lançamento de equipe nesta tela</option><option value="rdo"' + (U.fonte === "rdo" ? " selected" : "") + ">Diário de obra (RDO) aprovado</option></select>" });
+}
+Y += e.secao({ titulo: "Metas por serviço", sub: "Meta = referência da fonte × " + Util.fmtNum(X.fatorMeta, 2) + ". O gatilho de " + o(X.gatilhoPct, 0) + " % da meta é a produtividade de referência.",
+acoesHtml: '<button class="btn sm" data-gacao="pp-metas-salvar">Salvar metas manuais</button>',
+corpoHtml: '<table class="tbl"><thead><tr><th>SERVIÇO</th><th>UN</th><th>EQUIPE</th><th class="num">REFERÊNCIA / DIA</th><th class="num">META / DIA</th><th class="num">META MANUAL</th><th class="num">QTD DA OBRA</th><th>FONTE</th></tr></thead><tbody>' +
+q(V.servicos).map(function ($) {
+var aa = W[$.id] || {};
+return "<tr><td><b>" + m($.nome) + "</b>" + ($.observacao ? '<div class="muted" style="font-size:var(--t-mini)">' + m($.observacao) + "</div>" : "") + "</td><td>" + m($.unidade) + "</td><td>" + m($.equipePadrao) +
+'</td><td class="num">' + o(aa.referenciaDia, 3) + '</td><td class="num"><b>' + (aa.metaDia ? o(aa.metaDia, 3) : e.pilula("sem meta", "alerta")) + "</b></td>" +
+'<td class="num"><input id="pp-mm-' + m($.id) + '" inputmode="decimal" style="width:80px" value="' + m($.metaDiaManual ? Util.fmtNum($.metaDiaManual, 3) : "") + '"></td>' +
+'<td class="num">' + ($.qtdObra ? o($.qtdObra, 3) : "—") + "</td><td>" + ($.tipoFonte === "adocao" ? e.pilula("adoção", "alerta") + " " : "") + m($.fonte || "") + "</td></tr>";
+}).join("") + "</tbody></table>" });
+if (U.fonte === "rdo") {
+var Z = V.vinculos || {};
+var _ = U.semVinculo;
+Y += e.secao({ titulo: "Serviços do diário sem meta", sub: "Vínculo explícito, um a um. O sistema nunca liga por semelhança de descrição.",
+corpoHtml: _.length ? '<table class="tbl"><thead><tr><th>SERVIÇO NO DIÁRIO</th><th>UN</th><th class="num">QTD NO MÊS</th><th>META</th></tr></thead><tbody>' +
+_.map(function ($, aa) {
+return "<tr><td>" + m($.servico) + "</td><td>" + m($.unidade) + '</td><td class="num">' + o($.qtd) + '</td><td><select data-gacao="pp-vinc"><option value="">— vincular a —</option>' +
+q(V.servicos).map(function (ba) { return '<option value="' + m($.identidade + "||" + ba.id) + '">' + m(ba.nome) + "</option>"; }).join("") + "</select></td></tr>";
+}).join("") + "</tbody></table>" : '<p class="muted" style="margin:0">Todos os serviços do diário deste mês estão vinculados.' + (Object.keys(Z).length ? " (" + Object.keys(Z).length + " vínculo(s) gravado(s))" : "") + "</p>" });
+}
+return Y;
+}
+function O(U) {
+var V = U.cfg, W = d.parametros(V.parametros), X = d.custosDaEquipe(V), Y = d.horasProdutivas(W), Z = d.encargosAtivos(W);
+var _ = e.kpis([
+{ rotulo: "Encargos sociais", valor: Z ? Util.fmtNum(Z.mensalista, 2) + " %" : "—", sub: Z ? "mensalista · " + (W.regimeEncargos === "com_desoneracao" ? "com" : "sem") + " desoneração" : "sem fonte: pendente", tom: Z ? "" : "alerta" },
+{ rotulo: "Horas produtivas / mês", valor: Y ? Util.fmtNum(Y, 2) : "—", sub: "220 × (1+ES mens.) ÷ (1+ES hor.)" },
+{ rotulo: "Regra do prêmio", valor: (d.MODOS[W.modo] || W.modo), sub: "gatilho " + o(W.gatilhoPct, 0) + " % · teto " + o(W.tetoPct, 0) + " %" },
+{ rotulo: "Equipe / obra", valor: o(W.pesoIndividualPct, 0) + " / " + o(W.pesoObraPct, 0), sub: "peso individual / obra (%)" }
+]);
+_ += e.secao({ titulo: "Custo por função", sub: (V.parametros && V.parametros.fonteEncargos) ? "Encargos: " + V.parametros.fonteEncargos : "",
+corpoHtml: '<table class="tbl"><thead><tr><th>FUNÇÃO</th><th class="num">CARTEIRA</th><th class="num">PRÊMIO MÁX.</th><th class="num">MÊS NA META</th><th class="num">R$/H NA META</th><th class="num">R$/H ESPERADO</th><th>SITUAÇÃO</th></tr></thead><tbody>' +
+X.map(function (ba, ca) {
+var da = q(V.funcoes)[ca] || {};
+return "<tr><td><b>" + m(ba.nome || ba.id) + '</b></td><td class="num">' + n(da.salarioCarteira) + '</td><td class="num">' + n(da.premioMax) + '</td><td class="num">' + (ba.meta.ok ? n(ba.meta.mes) : "—") +
+'</td><td class="num"><b>' + (ba.meta.ok ? n(ba.meta.hora) : "—") + '</b></td><td class="num">' + (ba.esperado.ok ? n(ba.esperado.hora) : "—") + "</td><td>" + (ba.meta.ok ? (da.status && /ADOC/i.test(da.status) ? e.pilula("adoção, a confirmar", "alerta") : e.pilula("ok", "ok")) : m(ba.meta.pendencias.join("; "))) + "</td></tr>";
+}).join("") + "</tbody></table>" });
+var $ = q(V.funcoes), aa = q(V.equipes);
+_ += e.secao({ titulo: "Colaboradores no módulo", sub: "Cada pessoa do cadastro recebe uma função (define o prêmio máximo) e uma equipe (define o ranking).",
+acoesHtml: '<button class="btn sm primary" data-gacao="pp-colab-salvar">Salvar vínculos</button>',
+corpoHtml: U.colabs.length ? '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th>EQUIPE</th></tr></thead><tbody>' +
+U.colabs.map(function (ba) {
+return "<tr><td>" + m(ba.nome) + (ba.semCadastro ? " " + e.pilula("fora do cadastro", "alerta") : "") + '</td><td><select id="pp-cf-' + m(ba.id) + '"><option value="">—</option>' + $.map(function (ca) { return '<option value="' + m(ca.id) + '"' + (ca.id === ba.funcaoId ? " selected" : "") + ">" + m(ca.nome || ca.id) + "</option>"; }).join("") + "</select></td>" +
+'<td><select id="pp-ce-' + m(ba.id) + '"><option value="">—</option>' + aa.map(function (ca) { return '<option value="' + m(ca.id) + '"' + (ca.id === ba.equipeId ? " selected" : "") + ">" + m(ca.nome || ca.id) + "</option>"; }).join("") + "</select></td></tr>";
+}).join("") + "</tbody></table>" : '<p class="muted" style="margin:0">Nenhum colaborador cadastrado. Cadastre a equipe em Colaboradores.</p>' });
+return _;
+}
+function P(U) {
+var V = q(U && U.historico);
+if (!V.length) return "";
+var W = { homologar: "Homologado", reabrir: "Reaberto" };
+return e.secao({ titulo: "Histórico do fechamento", sub: "Nada é apagado: cada homologação e cada reabertura fica registrada.",
+corpoHtml: '<table class="tbl" id="pp-historico"><thead><tr><th>AÇÃO</th><th>POR</th><th>QUANDO</th><th class="num">PESSOAS</th><th class="num">TOTAL</th></tr></thead><tbody>' +
+V.slice().reverse().map(function (X) { return "<tr><td>" + m(W[X.acao] || X.acao) + "</td><td>" + m(X.por || "—") + "</td><td>" + m(Util.fmtData(X.em) || "—") + '</td><td class="num">' + m(X.pessoas == null ? "" : X.pessoas) + '</td><td class="num">' + n((X.totalCent || 0) / 100) + "</td></tr>"; }).join("") + "</tbody></table>" });
+}
+function Q(U) {
+var V = E(U);
+if (!u()) return V + e.aviso({ tom: "alerta", titulo: "O fechamento é da gestão.", texto: "O encarregado lança e aprova o dia; o prêmio do mês só a gestão vê." });
+var W = U.res, X = d.idFechamento(b._ppObra, b._ppComp), Y = Store.obter(l(), i, X);
+if (!b._ppObra) return V + e.secao({ corpoHtml: e.vazio({ icone: "obra", titulo: "Escolha a obra no alto da tela", texto: "O fechamento é por obra e por mês." }) });
+if (Y && Y.estado === "homologado") {
+V += e.aviso({ tom: "ok", titulo: "Mês homologado.", texto: "Por " + (Y.homologadoPor || "—") + " em " + (Util.fmtData(Y.homologadoEm) || "—") + ". Os valores abaixo estão congelados: lançamento novo neste mês não muda este fechamento, e a obra fica travada neste mês até a gestão reabrir." });
+V += e.secao({ titulo: "Prêmio do mês (congelado)", acoesHtml: '<button class="btn sm" data-gacao="pp-csv" data-congelado="1">Exportar para a folha (CSV)</button> <button class="btn sm ghost" data-gacao="pp-reabrir">Reabrir</button>',
+corpoHtml: R(Y.linhas, Y.totalCent) });
+return V + P(Y);
+}
+if (Y && Y.estado === "reaberto") V += e.aviso({ tom: "info", titulo: "Mês reaberto.", texto: "Reaberto por " + (Y.reabertoPor || "—") + " em " + (Util.fmtData(Y.reabertoEm) || "—") + ". Ajuste o que for preciso e homologue de novo; o histórico guarda as duas homologações." });
+V += F(U);
+V += e.kpis([{ rotulo: "Pessoas", valor: String(W.pessoas.length) }, { rotulo: "Prêmio do mês", valor: n(W.totalPremio), tom: "info", sub: "soma dos arredondados" },
+{ rotulo: "Atingimento da obra", valor: p(W.atingimentoObraPct) }, { rotulo: "Pendências", valor: String(W.pendencias.length), tom: W.pendencias.length ? "alerta" : "" }]);
+V += e.secao({ titulo: "Prêmio do mês (não homologado)", sub: "Exportar gera o arquivo para a folha. Nada é lançado no Financeiro.",
+acoesHtml: '<button class="btn sm" data-gacao="pp-csv">Exportar (CSV)</button> <button class="btn sm primary" data-gacao="pp-homologar">Homologar mês</button>',
+corpoHtml: R(d.linhasFolha(W), W.totalPremioCent) });
+return V + P(Y);
+}
+function R(U, V) {
+U = q(U);
+if (!U.length) return e.vazio({ icone: "grafico", titulo: "Nada a fechar neste mês", texto: "Só entra produção aprovada pela gestão (ou diário aprovado, se a obra usa o RDO)." });
+return '<table class="tbl"><thead><tr><th>COLABORADOR</th><th>FUNÇÃO</th><th class="num">CARTEIRA</th><th class="num">DIAS</th><th class="num">ATINGIMENTO</th><th class="num">FRAÇÃO</th><th class="num">PRÊMIO</th><th>PENDÊNCIA</th></tr></thead><tbody>' +
+U.map(function (W) {
+return "<tr><td><b>" + m(W.nome) + "</b></td><td>" + m(W.funcao) + '</td><td class="num">' + n(W.salarioCarteira) + '</td><td class="num">' + W.diasQueContam + '</td><td class="num">' + p(W.atingimentoPct) +
+'</td><td class="num">' + p(W.fracaoPct) + '</td><td class="num"><b>' + (W.premio == null ? e.pilula("pendente", "alerta") : n(W.premio)) + "</b></td><td>" + m(W.pendencia || "") + "</td></tr>";
+}).join("") + '<tr><td colspan="6"><b>Total</b></td><td class="num"><b>' + n((V || 0) / 100) + "</b></td><td></td></tr></tbody></table>";
+}
+function S(U) { U.id = j; return Store.salvar(l(), f, U); }
+function T(U) { var V = c.v(U); return V === "" ? null : Util.num(V); }
+b.registrarAcoes(k, {
+"pp-aba": function (U) { b._ppAba = U.aba || "painel"; App.render(); },
+"pp-obra": function (U) { b._ppObra = U && U.value != null ? String(U.value) : ""; b._ppEdit = null; App.render(); },
+"pp-l-eq": function (U) { b._ppEq = U && U.value != null ? String(U.value) : ""; App.render(); },
+"pp-importar": function () {
+if (!w(u(), "Só a gestão importa a configuração do prêmio.")) return;
+var U = document.getElementById("pp-arq"); if (U) U.click();
+},
+"pp-exportar-cfg": function () {
+if (!w(u(), "Só a gestão exporta a configuração (ela traz salário e prêmio de cada função).")) return;
+var U = t(); if (!U) return;
+Util.baixar("produtividade-config.json", JSON.stringify(U, null, 2), "application/json;charset=utf-8");
+},
+"pp-fonte": function (U) {
+if (!w(u(), "Só a gestão troca a fonte da produção.")) return;
+var V = t(); if (!V || !b._ppObra) return;
+if (!z(b._ppObra, b._ppComp)) return;
+var W = U && U.value === "rdo" ? "rdo" : "lancamento";
+V.obras = q(V.obras).filter(function (X) { return X && X.id !== b._ppObra; });
+V.obras.push({ id: b._ppObra, fonte: W });
+S(V); UI.toast(W === "rdo" ? "A produção desta obra passa a vir do Diário aprovado." : "A produção desta obra passa a vir do lançamento de equipe.", "ok"); App.render();
+},
+"pp-vinc": function (U) {
+if (!w(v(), "Só a gestão ou o aprovador vincula serviço a meta.")) return;
+var V = t(), W = String((U && U.value) || ""), X = W.lastIndexOf("||"), Y = X > 0 ? [W.slice(0, X), W.slice(X + 2)] : [];
+if (!V || Y.length !== 2 || !Y[0] || !Y[1]) return;
+V.vinculos = V.vinculos || {}; V.vinculos[Y[0]] = Y[1];
+S(V); UI.toast("Serviço vinculado à meta.", "ok"); App.render();
+},
+"pp-metas-salvar": function () {
+if (!w(u(), "Só a gestão muda meta — meta é dinheiro de prêmio.")) return;
+var U = t(); if (!U) return;
+q(U.servicos).forEach(function (V) { var W = T("pp-mm-" + V.id); if (W != null && W > 0) V.metaDiaManual = W; else delete V.metaDiaManual; });
+S(U); UI.toast("Metas salvas.", "ok"); App.render();
+},
+"pp-colab-salvar": function () {
+if (!w(u(), "Só a gestão vincula função e equipe (a função define o prêmio máximo).")) return;
+var U = t(); if (!U) return;
+U.colaboradores = B(U).map(function (V) { return { id: V.id, nome: V.nome, funcaoId: c.v("pp-cf-" + V.id), equipeId: c.v("pp-ce-" + V.id) }; })
+.filter(function (V) { return V.funcaoId || V.equipeId; });
+S(U); UI.toast("Vínculos salvos.", "ok"); App.render();
+},
+"pp-l-salvar": function (U) {
+var V = t(); if (!V || !b._ppObra) return;
+var W = c.v("pp-l-data"), X = c.v("pp-l-eq");
+if (!w(/^\d{4}-\d{2}-\d{2}$/.test(W), "Informe a data do lançamento.")) return;
+if (!w(!!X, "Escolha a equipe.")) return;
+if (!z(b._ppObra, W)) return;
+var Y = [], Z = [], _ = [];
+B(V).filter(function (ia) { return ia.equipeId === X; }).forEach(function (ia) {
+var ja = document.getElementById("pp-m-" + ia.id); if (!ja || !ja.checked) return;
+var ka = T("pp-h-" + ia.id), la = T("pp-a-" + ia.id), ma = c.v("pp-f-" + ia.id);
+if (!d.horasValidas(ka)) _.push(ia.nome + " (" + Util.fmtNum(ka, 1) + " h)");
+Y.push({ colaboradorId: ia.id, nome: ia.nome, horas: ka, apoio: la || 0, falta: ma || null });
+var na = document.getElementById("pp-e-" + ia.id); if (na && na.checked) Z.push(ia.id);
+});
+if (!w(!_.length, "Horas fora de 0 a 24: " + _.join(", ") + ". Corrija antes de salvar.")) return;
+if (!w(Y.length > 0, "Marque quem estava na equipe.")) return;
+var $ = [];
+for (var aa = 0; aa < 4; aa++) { var ba = c.v("pp-s-" + aa), ca = T("pp-q-" + aa); if (ba && ca != null && ca > 0) $.push({ servicoId: ba, qtd: ca }); }
+var da = Y.every(function (ia) { return !!ia.falta; });
+if (!w($.length > 0 || da, "Informe o que a equipe produziu (serviço e quantidade).")) return;
+var ea = b._ppEdit ? Store.obter(l(), g, b._ppEdit) : null;
+if (ea && !w(ea.estado === "rascunho" || ea.estado === "devolvido", "Este lançamento já saiu do rascunho; peça para devolverem antes de corrigir.")) return;
+var fa = d.lancamentoDuplicado(c.lista(g), { id: ea && ea.id, obraId: b._ppObra, equipeId: X, data: W });
+if (!w(!fa, "Já existe um lançamento desta equipe nesta obra em " + Util.fmtDia(W) + " (" + ((d.ESTADOS[fa && fa.estado] || {}).rotulo || "rascunho").toLowerCase() + "). Corrija esse ou, se for rascunho, exclua antes de lançar outro.")) return;
+var ga = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {};
+var ha = ea || { obraId: b._ppObra, autorId: ga.usuarioId || ga.email || "", autorNome: (typeof Auth !== "undefined" && Auth.nome) ? Auth.nome() : "" };
+ha.data = W; ha.equipeId = X; ha.membros = Y; ha.semEpi = Z; ha.itens = $; ha.retrabalho = !!(document.getElementById("pp-l-ret") || {}).checked;
+ha.estado = U && U.enviar ? "enviado" : (ha.estado || "rascunho");
+if (ha.estado === "devolvido" && U && U.enviar) ha.estado = "enviado";
+if (!Store.salvar(l(), g, ha)) { UI.toast("Não consegui gravar o lançamento.", "erro"); return; }
+b._ppEdit = null; b._ppEq = X;
+UI.toast(ha.estado === "enviado" ? "Lançamento enviado ao encarregado." : "Rascunho salvo.", "ok"); App.render();
+},
+"pp-l-editar": function (U) { b._ppEdit = U.id; App.render(); },
+"pp-l-cancelar": function () { b._ppEdit = null; App.render(); },
+"pp-l-excluir": function (U) {
+var V = Store.obter(l(), g, U.id); if (!V) return;
+if (!z(V.obraId, V.data)) return;
+if (!w(V.estado === "rascunho" || !V.estado, "Só rascunho pode ser excluído.")) return;
+Store.excluir(l(), g, U.id); UI.toast("Rascunho excluído.", "ok"); App.render();
+},
+"pp-l-mover": function (U) {
+var V = Store.obter(l(), g, U.id); if (!V) return;
+if (!z(V.obraId, V.data)) return;
+var W = V.estado || "rascunho", X = U.acao;
+if (X === "reabrir" && !w(u(), "Só a gestão reabre um lançamento aprovado.")) return;
+if (X === "aprovar" || X === "devolver") {
+if (W === "aprovado_encarregado" && !w(u(), "A segunda aprovação é da gestão.")) return;
+if (!w(v(), "Só o encarregado nomeado aprovador ou a gestão aprova lançamento.")) return;
+var Y = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {}, Z = Y.usuarioId || Y.email || "";
+if (W === "enviado" && V.autorId && Z && V.autorId === Z && !u() && !w(false, "Quem lançou não aprova o próprio lançamento.")) return;
+}
+var _ = d.transicao(W, X); if (!w(_.ok, _.erro || "Ação inválida.")) return;
+V.estado = _.estado;
+V.historico = q(V.historico).concat([{ acao: X, de: W, para: _.estado, em: Util.agoraISO(), por: x() }]);
+if (!Store.salvar(l(), g, V)) { UI.toast("Não consegui gravar a mudança do lançamento.", "erro"); return; }
+UI.toast("Lançamento: " + d.ESTADOS[_.estado].rotulo.toLowerCase() + ".", "ok"); App.render();
+},
+"pp-o-salvar": function () {
+if (!b._ppObra) return;
+var U = c.v("pp-o-data"), V = c.v("pp-o-tipo"), W = c.v("pp-o-col"), X = T("pp-o-h");
+if (!w(/^\d{4}-\d{2}-\d{2}$/.test(U), "Informe a data.")) return;
+if (!w(V === "sem_frente" || !!W, "Escolha o colaborador.")) return;
+if (!w(V !== "apoio" || (X != null && X > 0), "Informe as horas de apoio.")) return;
+if (V === "sem_frente" && !w(v(), "Dia sem frente é registrado pelo encarregado ou pela gestão.")) return;
+if (!z(b._ppObra, U)) return;
+var Y = (typeof Auth !== "undefined" && Auth.usuario && Auth.usuario()) || {}, Z = Util.agoraISO(), _ = x();
+var $ = { obraId: b._ppObra, data: U, tipo: V, colaboradorId: V === "sem_frente" ? "" : W, horas: X || 0,
+autorId: Y.usuarioId || Y.email || "", autorNome: _, autorEm: Z };
+if (u()) { $.aprovadoPor = _ || "gestão"; $.aprovadoEm = Z; }
+if (!Store.salvar(l(), h, $)) { UI.toast("Não consegui gravar a ocorrência.", "erro"); return; }
+UI.toast(u() ? "Ocorrência registrada e aprovada." : "Ocorrência registrada. Só entra na conta depois que a gestão aprovar.", "ok"); App.render();
+},
+"pp-o-aprovar": function (U) {
+if (!w(u(), "Só a gestão aprova ocorrência.")) return;
+var V = Store.obter(l(), h, U.id); if (!V || d.ocorrenciaAprovada(V)) return;
+if (!z(V.obraId, V.data)) return;
+V.aprovadoPor = x() || "gestão"; V.aprovadoEm = Util.agoraISO();
+if (!Store.salvar(l(), h, V)) { UI.toast("Não consegui gravar a aprovação.", "erro"); return; }
+UI.toast("Ocorrência aprovada.", "ok"); App.render();
+},
+"pp-o-excluir": function (U) {
+if (!w(v(), "Só o encarregado aprovador ou a gestão exclui ocorrência.")) return;
+var V = Store.obter(l(), h, U.id); if (!V) return;
+if (!z(V.obraId, V.data)) return;
+if (d.ocorrenciaAprovada(V) && !w(u(), "Ocorrência já aprovada: só a gestão exclui.")) return;
+Store.excluir(l(), h, U.id); App.render();
+},
+"pp-csv": function (U) {
+if (!w(u(), "Só a gestão exporta o arquivo da folha.")) return;
+var V = C(), W = Store.obter(l(), "obras", b._ppObra) || {}, X;
+if (U && U.congelado) {
+var Y = Store.obter(l(), i, d.idFechamento(b._ppObra, b._ppComp)); if (!Y) return;
+X = d.csvLinhas(Y.linhas, Y.totalCent, { competencia: b._ppComp, obra: W.nome || b._ppObra });
+} else {
+X = d.csvFolha(V.res, { competencia: b._ppComp + " (não homologado)", obra: W.nome || b._ppObra });
+}
+Util.baixar("premio-" + b._ppComp + ".csv", X, "text/csv;charset=utf-8");
+},
+"pp-homologar": function () {
+if (!w(u(), "Só a gestão homologa o mês.")) return;
+var U = d.idFechamento(b._ppObra, b._ppComp);
+var V = Store.obter(l(), i, U);
+if (!w(!(V && V.estado === "homologado"), "Este mês já está homologado. Atualize a tela; para alterar, reabra o mês.")) return;
+function W() {
+var $ = C(), aa = $.res;
+var ba = c.lista(i).filter(function (ca) { return ca.competencia === b._ppComp && ca.obraId !== b._ppObra; });
+return { st: $, r: aa, lim: d.limitarAoTeto(d.linhasFolha(aa), ba) };
+}
+var X = W(), Y = X.r, Z = X.st;
+if (!w(Y.pessoas.length > 0, "Não há produção aprovada neste mês para homologar.")) return;
+var _ = Y.pessoas.filter(function ($) { return $.premio == null; });
+if (!w(!_.length, _.length + " pessoa(s) com prêmio pendente (sem função ou sem prêmio máximo). Resolva antes de homologar.")) return;
+UI.modal("Homologar o prêmio de " + m(b._ppComp) + "?",
+"<p>Isto congela os valores do mês: <b>" + Y.pessoas.length + " pessoa(s)</b>, total de <b>" + n(X.lim.totalCent / 100) + "</b>. Depois disso a obra fica travada neste mês até a gestão reabrir.</p>" +
+(X.lim.cortes.length ? "<p><b>" + X.lim.cortes.length + " pessoa(s) passariam do prêmio máximo do mês somando as outras obras já homologadas</b> e foram cortadas no que sobrou (o motivo fica na linha): " + X.lim.cortes.map(function ($) { return m($.nome); }).join(", ") + ".</p>" : "") +
+(Z.naoAprovados ? "<p><b>" + Z.naoAprovados + " lançamento(s) do mês ainda não foram aprovados</b> e ficam de fora deste fechamento.</p>" : "") +
+(Z.ocsPendentes ? "<p><b>" + Z.ocsPendentes + " ocorrência(s) aguardando a gestão</b> ficam de fora deste fechamento.</p>" : "") +
+"<p>Nada é lançado no Financeiro: a saída é o arquivo para a folha.</p>",
+[{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Homologar", classe: "primary", onClick: function () {
+var $ = W(), aa = Store.obter(l(), i, U);
+var ba = d.homologarFechamento(aa, { obraId: b._ppObra, competencia: b._ppComp, linhas: $.lim.linhas, totalCent: $.lim.totalCent,
+parametros: { modo: $.r.parametros.modo, gatilhoPct: $.r.parametros.gatilhoPct, tetoPct: $.r.parametros.tetoPct, pesoIndividualPct: $.r.parametros.pesoIndividualPct },
+por: x(), em: Util.agoraISO() });
+UI.fecharModal();
+if (!ba.ok) { UI.toast(ba.erro, "erro"); App.render(); return; }
+if (!Store.salvar(l(), i, ba.f)) { UI.toast("Não consegui gravar o fechamento: nada foi homologado.", "erro"); App.render(); return; }
+UI.toast("Mês homologado.", "ok"); App.render();
+} }]);
+},
+"pp-reabrir": function () {
+if (!w(u(), "Só a gestão reabre o mês.")) return;
+var U = d.idFechamento(b._ppObra, b._ppComp);
+var V = Store.obter(l(), i, U); if (!V) return;
+if (!w(V.estado === "homologado", "Este mês não está homologado.")) return;
+UI.modal("Reabrir o fechamento de " + m(b._ppComp) + "?",
+"<p>O fechamento homologado soma <b>" + n(V.totalCent / 100) + "</b> (homologado em " + m(Util.fmtData(V.homologadoEm) || "—") + "). Se esse valor já foi para a folha, reabrir não desfaz o pagamento. Nada é apagado: o fechamento e o histórico ficam guardados.</p>",
+[{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); } },
+{ texto: "Reabrir", classe: "primary", onClick: function () {
+var W = d.reabrirFechamento(Store.obter(l(), i, U), x(), Util.agoraISO());
+UI.fecharModal();
+if (!W.ok) { UI.toast(W.erro, "erro"); App.render(); return; }
+if (!Store.salvar(l(), i, W.f)) { UI.toast("Não consegui gravar: o mês continua homologado.", "erro"); App.render(); return; }
+UI.toast("Mês reaberto.", "ok"); App.render();
+} }]);
+}
+});
+b.registrarWire(k, function () {
+var U = document.getElementById("pp-comp");
+if (U) U.onchange = function () { if (!this.value) return; b._ppComp = this.value; App.render(); };
+var V = document.getElementById("pp-arq");
+if (V) V.onchange = function () {
+var W = this.files && this.files[0]; if (!W) return;
+var X = new FileReader();
+X.onload = function () {
+var Y = null;
+try { Y = JSON.parse(String(X.result || "")); } catch (aa) { UI.toast("O arquivo não é um JSON válido.", "erro"); return; }
+Y = d.filtrarConfig(Y);
+var Z = d.validarConfig(Y);
+if (!Z.ok) { UI.toast("Configuração recusada: " + Z.erros.join(" "), "erro"); return; }
+var _ = t();
+if (_) {
+if (!q(Y.colaboradores).length && q(_.colaboradores).length) Y.colaboradores = _.colaboradores;
+if (_.vinculos && !Y.vinculos) Y.vinculos = _.vinculos;
+if (_.bonificacao) Y.bonificacao = _.bonificacao;
+var $ = {}; q(Y.obras).forEach(function (aa) { $[aa.id] = aa; }); q(_.obras).forEach(function (aa) { $[aa.id] = aa; });
+Y.obras = Object.keys($).map(function (aa) { return $[aa]; });
+}
+Y.importadoEm = Util.agoraISO();
+S(Y);
+UI.toast("Configuração importada." + (Z.avisos.length ? " " + Z.avisos.length + " aviso(s): " + Z.avisos.slice(0, 2).join(" ") : ""), Z.avisos.length ? "aviso" : "ok");
+App.render();
+};
+X.readAsText(W);
+};
+});
 })(typeof window !== "undefined" ? window : this);

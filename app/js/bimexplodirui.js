@@ -1,1185 +1,1009 @@
-/* =====================================================================
- * bimexplodirui.js — a vista EXPLODIDA, as COTAS VIVAS e o FOCO NA PEÇA no 3D (03/11/2026). A fiação: o motor é o
- * js/bimexplodir.js (carimbos, deslocamento, animação) e o js/bimcotaviva.js (qual aresta cotar e onde pôr o texto).
- * Padrão de `BimControle.criar(S, THREE)`: empurra um tick em `S._tickExtra` e devolve a API que o js/bim.js põe em
- * `window.BIM` (explodirInfo, explodir, explodirMontar, explodirEstado, cotasVivas, focoPeca, focoSair, dadosPeca,
- * _cotasVivasDiag). Vale também para o visitante (link/placa).
- *
- * COMO AS PEÇAS ANDAM (decidido, não trocar por `_solta` em tudo): as peças ficam no MESCLADO.
- *   1. mesclado: cada parte tem `malha.geometry.attributes.position` e `faixas[{iniVert, nVert, ref}]` (js/bimagreg.js).
- *      Guarda-se uma cópia da base na 1ª vez e, a cada quadro, `pos = base + k·d(ref)`. Soma em float: a origem do
- *      mesclado já foi subtraída antes do float32, então o deslocamento (metros) não perde precisão.
- *   2. arestas da linha oculta (`S._arestasDoModelo(mid)`): a mesma conta, só se estiverem montadas.
- *   3. a malha REAL (o clique, o raio da trena, a RA, a caixa) ganha `userData._matFechada` (o mesclado reconstrói por
- *      ela) e a posição somada de k·d. Ao chegar em k = 0 a posição volta EXATA e o `_matFechada` que a explodida criou
- *      é apagado (o de porta que já existia NÃO se mexe).
- *   4. mesclado reconstruído (raio-X, troca de textura) com a explodida ligada: o buffer novo é detectado pela identidade
- *      do array e o deslocamento é reaplicado.
- *   5. modelo grande (> 400 mil vértices no conjunto): sem animação, vai direto ao fim em um passo.
- *   6. caches de encaixe/trena: NÃO precisam ser invalidados — `arestasDe(geo)` e `centrosCache` guardam coordenada LOCAL
- *      da geometria e a consulta aplica `obj.matrixWorld` na hora (que já leva a posição somada).
- * ⚠ O deslocamento vive no referencial do modelRoot (o mesmo da geometria); o mesclado e as peças reais andam pelo
- *   mesmo vetor, e o modelRoot (que o imersivo move e escala) leva os dois juntos.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var GRANDE = 400000;      /* vértices: acima disto não anima */
-  var COTA_MS = 100;        /* no máximo 10 cálculos de cota por segundo */
-  var TETO_TEX = 96;        /* texturas de texto guardadas */
-  var MAX_ITENS = 72;
-
-  function criar(S, THREE) {
-    var E = global.BimExplodir, C = global.BimCotaViva;
-    var est = E.novoEstado(), modoId = null, dMap = {}, gen = 0, tocadas = [], ativoAplicado = false;
-    /* ⚠ O SEGUNDO CANAL (o GRUPO, 03/11/2026): pos = base + k · d(uid) + k2 · s(uid). `est2` é um estado próprio (mesma duração), `dMap2` o
-       plano do grupo aberto (E.planoDoGrupo). Tudo que usava só `dMap` (mesclado, arestas, malha real, cota, foco, RA) usa o TOTAL. Montar
-       zera os dois e a posição volta EXATA (k2 = 0 e k = 0 → base). */
-    var est2 = E.novoEstado(), dMap2 = {}, grupo = null, grupoCfg = { cotasAuto: true, cartao: true, clique: true, base: 0, topo: null }, camGrp = null, camEnq2 = null, grupoEnqAoFim = false, grupoCotasNos = false, grupoOuvinte = null;
-    var plano = null, sig = null, malhas = {}, grande = false;
-    var cotas = { on: false, g: null, lin: null, linPos: null, sprites: [], tex: {}, nTex: 0, ordemTex: [], nDispose: 0, ultimo: 0, sigCam: null, k: -1, itens: [], marcas: [], seq: 0, foco: -1 };
-    var foco = null;
-    /* a câmera: `camGuardada` = a de antes de explodir; `camEnq` = onde o enquadramento da explodida a deixou (e quando) */
-    var camGuardada = null, camEnq = null, movAntes = false, serialId = 0, listaUids = [];
-    var _m4 = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-
-    function modelos() { return S.modelos || []; }
-    function matriz() {
-      var m = null;
-      try { m = global.BIM && global.BIM._coordMatriz ? global.BIM._coordMatriz() : null; } catch (_) { m = null; }
-      /* ⚠ o web-ifc devolve a IDENTIDADE (medido): a troca de eixo está na geometria, não numa matriz que dê para ler.
-         Identidade ou ausente → a permutação padrão (x, z, −y) */
-      return (m && m.length === 16 && !E.ehIdentidade(m)) ? m : null;
-    }
-
-    /* ---------------------------------------------------------------- o plano e os índices */
-    /* ⚠ a identidade do grupo e da lista de elementos entra na assinatura (03/11/2026, revisão): o modelo do editor refeito com a
-       MESMA contagem de peças dava a mesma assinatura, e o índice (malhas, caixas) ficava apontando para as malhas de antes */
-    function idDe(o) {
-      if (!o || typeof o !== "object") return 0;
-      if (!o.__explId) { try { Object.defineProperty(o, "__explId", { value: ++serialId, enumerable: false }); } catch (_) { return 0; } }
-      return o.__explId;
-    }
-    function assinatura() {
-      var s = "";
-      modelos().forEach(function (mo) { s += mo.mid + ":" + idDe(mo.grupo) + ":" + idDe(mo.elementos) + ":" + (mo.elementos ? mo.elementos.length : 0) + ":" + (mo.grupo ? mo.grupo.children.length : 0) + "|"; });
-      if (modelos().some(semPavimento)) s += niveisDoProjeto().map(function (n) { return n.nome + "@" + n.y + "/" + (n.pe || ""); }).join(",");
-      return s;
-    }
-    /* o modelo feito no editor não traz `pavimentos` com as peças (o IFC traz): o pavimento sai da cota, pelos níveis do projeto */
-    function semPavimento(mo) { return !!(mo && mo.editor && !(mo.pavimentos || []).some(function (p) { return p && p.eids; })); }
-    function niveisDoProjeto() {
-      var L = []; try { L = global.Bim2D && global.Bim2D.niveis ? global.Bim2D.niveis() || [] : []; } catch (_) { L = []; }
-      return L.map(function (n) { return { nome: n.nome, y: +n.y, pe: +(n.pe || n.peDireito || n.peDireitoDeclarado) || null }; });
-    }
-    var _cx = new THREE.Box3();
-    function pavimentosPelaCota(mo, pavPorUid) {
-      var F = E.faixasDosNiveis(niveisDoProjeto()), pes = {};
-      if (!F.length || !mo.grupo) return;
-      mo.grupo.children.forEach(function (m) {
-        if (!m.isMesh || m.userData.expressID == null || !m.geometry || !m.geometry.attributes || !m.geometry.attributes.position) return;
-        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-        _cx.copy(m.geometry.boundingBox).applyMatrix4(m.userData._matFechada || m.matrix);
-        var u = mo.mid + ":" + m.userData.expressID; if (isFinite(_cx.min.y) && !(pes[u] <= _cx.min.y)) pes[u] = _cx.min.y;
-      });
-      Object.keys(pes).forEach(function (u) { pavPorUid[u] = E.pavimentoDaCota(pes[u], F); });
-    }
-    function reindexar() {
-      var s = assinatura();
-      if (s === sig && plano) return plano;
-      sig = s; malhas = {}; caixas = {}; listaUids = [];
-      var pecas = [], nVol = 0, pavPorUid = {}, doEditor = false;
-      modelos().forEach(function (mo) {
-        if (semPavimento(mo)) { pavimentosPelaCota(mo, pavPorUid); doEditor = true; }
-        var pvs = (mo.pavimentos || []).filter(function (p) { return p && p.eids; }).slice();
-        pvs.sort(function (a, b) { return (a.y0 == null ? 1e9 : a.y0) - (b.y0 == null ? 1e9 : b.y0); });
-        pvs.forEach(function (pv, i) {
-          var prox = null; for (var j = i + 1; j < pvs.length; j++) if (pvs[j].y0 != null && pv.y0 != null && pvs[j].y0 > pv.y0 + 0.2) { prox = pvs[j].y0; break; }
-          pv.eids.forEach(function (eid) { pavPorUid[mo.mid + ":" + eid] = { nome: pv.nome, y0: pv.y0, y1: prox }; });
-        });
-        if (mo.grupo) mo.grupo.children.forEach(function (m) {
-          if (!m.isMesh || m.userData.expressID == null) return;
-          var u = mo.mid + ":" + m.userData.expressID; if (!malhas[u]) listaUids.push(u); (malhas[u] = malhas[u] || []).push(m);
-        });
-      });
-      modelos().forEach(function (mo) {
-        (mo.elementos || []).forEach(function (e) {
-          var pv = pavPorUid[e.uid] || {};
-          if (e.vol) nVol++;
-          pecas.push({ uid: e.uid, modulo: e.vol ? e.vol.modulo : null, carimbo: e.vol ? (e.vol.explodir || "") : "", pav: pv.nome, y0: pv.y0, y1: pv.y1 });
-        });
-      });
-      plano = E.plano(pecas, { matriz: matriz(), folga: doEditor ? E.FOLGA_EDITOR : 0 });
-      plano.nVol = nVol; plano.nPecas = pecas.length;
-      return plano;
-    }
-    var caixas = {};
-
-    function elementoDe(uid) {
-      var r = null;
-      modelos().forEach(function (mo) { if (r) return; (mo.elementos || []).forEach(function (e) { if (!r && e.uid === uid) r = e; }); });
-      return r;
-    }
-    function dadosPeca(uid) {
-      var e = elementoDe(uid); if (!e || !e.vol) return null;
-      var v = e.vol, fu = E.lerFuros(v.furos), lg = E.lerLigacoes(v.ligacoes), fi = E.lerFicha(v.ficha, global.location && global.location.origin);
-      return { uid: uid, chave: e.chave, globalId: e.globalId, marca: v.marca || "", modulo: v.modulo || "", tipo: v.tipo || "", secao: v.secao || "",
-        comprimento: v.comprimento || "", furos: fu, ligacoes: lg, ficha: fi, nFuros: fu.length, nome: e.nome || "" };
-    }
-
-    function info() {
-      var p = reindexar();
-      return { modos: p.modos.map(function (m) { return { id: m.id, nome: m.nome, n: m.n }; }), auto: !!p.auto, nPecas: p.nPecas, nVol: p.nVol,
-        motivo: p.modos.length ? "" : (p.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
-    }
-
-    /* ---------------------------------------------------------------- mover */
-    function contarVertices() {
-      var n = 0, temAg = false;
-      modelos().forEach(function (mo) { if (mo._agreg) { temAg = true; mescladas(mo._agreg).forEach(function (p) { n += p.malha.geometry.attributes.position.count; }); } });
-      if (!temAg) Object.keys(malhas).forEach(function (u) { malhas[u].forEach(function (m) { if (m.geometry && m.geometry.attributes.position) n += m.geometry.attributes.position.count; }); });
-      return n;
-    }
-    /* as malhas mescladas do modelo: as por cor (partes) e as POR MATERIAL (ag.porMat: a gravação do fabricante e o metal das
-       instalações, js/bim.js porMatMesclar — mesmas faixas {iniVert, nVert, ref}). Sem as por material, a peça explodida andava
-       e a gravação/bucha dela ficava parada no lugar (revisão de 07/11/2026). */
-    function mescladas(ag) { return ag ? ag.partes.concat(ag.porMat || []) : []; }
-    function uidDe(ref) { return ref && ref.userData ? (ref.userData.mid + ":" + ref.userData.expressID) : null; }
-
-    /* a conta sobre um buffer de posições com faixas {ini, n, ref}: pos = base + k·d */
-    function moverBuffer(holder, attr, faixas, k, k2, iniKey, nKey) {
-      var arr = attr.array, b = holder._explBase, refez = false;
-      if (!b || b.arr !== arr) { b = holder._explBase = { arr: arr, base: new Float32Array(arr), gen: -1, lista: null }; }
-      if (b.gen !== gen) {
-        /* o modo mudou (ou o buffer é novo): o que estava deslocado volta à base antes de contar de novo */
-        arr.set(b.base);
-        b.lista = [];
-        for (var i = 0; i < faixas.length; i++) {
-          var f = faixas[i], u = uidDe(f.ref), d = u ? dMap[u] : null, s = u ? dMap2[u] : null;
-          if (d || s) b.lista.push({ ini: f[iniKey], n: f[nKey], d: d, s: s });
-        }
-        b.gen = gen; refez = true;
-      }
-      var base = b.base, L = b.lista;
-      for (var q = 0; q < L.length; q++) {
-        var it = L[q], d0 = (it.d ? it.d[0] * k : 0) + (it.s ? it.s[0] * k2 : 0), d1 = (it.d ? it.d[1] * k : 0) + (it.s ? it.s[1] * k2 : 0), d2 = (it.d ? it.d[2] * k : 0) + (it.s ? it.s[2] * k2 : 0), o = it.ini * 3, fim = o + it.n * 3;
-        for (; o < fim; o += 3) { arr[o] = base[o] + d0; arr[o + 1] = base[o + 1] + d1; arr[o + 2] = base[o + 2] + d2; }
-      }
-      /* ⚠ `refez` (03/11/2026, revisão): parte sem peça no plano de agora volta à base mas tem L vazio com k ≠ 0 — o buffer da GPU ficava com o deslocamento de antes */
-      if (L.length || k === 0 || refez) attr.needsUpdate = true;
-    }
-    function soltarBase(holder, attr) {
-      var b = holder._explBase; if (!b) return;
-      if (b.arr === attr.array) { attr.array.set(b.base); attr.needsUpdate = true; }
-      holder._explBase = null;
-    }
-
-    /* o fundo translúcido da disciplina ativa (js/bim.js focoFantasmaMontar): o cheio e os traços, com os trechos de cada peça */
-    function fantasma(f) {
-      var g = S._focoFantasma ? S._focoFantasma() : null; if (!g || !g.cheio) return;
-      f(g.cheio, g.geo.attributes.position, "iniVert", "nVert");
-      if (g.linhasGeo) f(g.tracos, g.linhasGeo.attributes.position, "ini", "n");
-    }
-    /* as peças que andam: as do modo (dMap) e as do grupo aberto (dMap2) */
-    function movel() { var ks = Object.keys(dMap); Object.keys(dMap2).forEach(function (u) { if (!dMap[u]) ks.push(u); }); return ks; }
-    function aplicar(k, k2) {
-      if (k2 === undefined) k2 = est2.k;
-      /* 1) as malhas reais */
-      movel().forEach(function (u) {
-        var d = dMap[u], s = dMap2[u], ms = malhas[u] || [];
-        var tx = (d ? d[0] * k : 0) + (s ? s[0] * k2 : 0), ty = (d ? d[1] * k : 0) + (s ? s[1] * k2 : 0), tz = (d ? d[2] * k : 0) + (s ? s[2] * k2 : 0);
-        for (var i = 0; i < ms.length; i++) {
-          var m = ms[i], ud = m.userData;
-          if (!ud._explPos0) {
-            /* ⚠ a POSE inteira, não só a posição (03/11/2026, revisão): a porta que abria no meio da explodida girava a malha, e o
-               Montar devolvia só a posição — a folha ficava na pose errada até recarregar */
-            ud._explPos0 = m.position.clone(); ud._explQuat0 = m.quaternion.clone(); ud._explEsc0 = m.scale.clone();
-            if (!ud._matFechada) { ud._matFechada = m.matrix.clone(); ud._explCriouMat = true; }
-            tocadas.push(m);
-          }
-          m.position.set(ud._explPos0.x + tx, ud._explPos0.y + ty, ud._explPos0.z + tz);
-          m.updateMatrix(); m.matrixWorldNeedsUpdate = true;
-        }
-      });
-      /* 2) o mesclado e 3) as arestas */
-      modelos().forEach(function (mo) {
-        if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { moverBuffer(pt, pt.malha.geometry.attributes.position, pt.faixas, k, k2, "iniVert", "nVert"); });
-        var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
-        if (ar && ar.ls) moverBuffer(ar, ar.ls.geometry.attributes.position, ar.faixas, k, k2, "ini", "n");
-      });
-      fantasma(function (h, attr, a, b) { moverBuffer(h, attr, h.faixas, k, k2, a, b); });
-      ativoAplicado = true;
-    }
-    function finalizar() {
-      /* k = 0: a posição volta EXATA, o _matFechada que a explodida criou some, as bases são largadas */
-      tocadas.forEach(function (m) {
-        var ud = m.userData;
-        if (ud._explPos0) { m.position.copy(ud._explPos0); delete ud._explPos0; }
-        if (ud._explQuat0) { m.quaternion.copy(ud._explQuat0); delete ud._explQuat0; }
-        if (ud._explEsc0) { m.scale.copy(ud._explEsc0); delete ud._explEsc0; }
-        if (ud._explCriouMat) { delete ud._matFechada; delete ud._explCriouMat; }
-        m.updateMatrix(); m.matrixWorldNeedsUpdate = true;
-      });
-      tocadas = [];
-      modelos().forEach(function (mo) {
-        if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { soltarBase(pt, pt.malha.geometry.attributes.position); });
-        var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
-        if (ar && ar.ls) soltarBase(ar, ar.ls.geometry.attributes.position);
-      });
-      fantasma(function (h, attr) { soltarBase(h, attr); });
-      ativoAplicado = false;
-    }
-    /* buffer reconstruído com a explodida ligada (raio-X, troca de textura): a identidade do array muda */
-    function precisaReaplicar() {
-      var r = false;
-      modelos().forEach(function (mo) {
-        if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) { var b = pt._explBase; if (!b || b.arr !== pt.malha.geometry.attributes.position.array) r = true; });
-        var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
-        if (ar && ar.ls) { var b2 = ar._explBase; if (!b2 || b2.arr !== ar.ls.geometry.attributes.position.array) r = true; }
-      });
-      fantasma(function (h, attr) { if (!h._explBase || h._explBase.arr !== attr.array) r = true; });
-      movel().forEach(function (u) { (malhas[u] || []).forEach(function (m) { if (!m.userData._explPos0) r = true; }); });
-      return r;
-    }
-
-    /* ⚠ A CÂMERA (03/11/2026, revisão + decisão do Rogério): o Explodir guarda a câmera de antes (posição e alvo) e, ao fim do movimento,
-       enquadra o conjunto (a explodida ocupa várias vezes o modelo montado e ficava pequena, com as cotas amontoadas). O Montar NÃO
-       enquadra: se a câmera ainda está onde o enquadramento a deixou, voa de volta para a guardada; se a pessoa a moveu nesse meio
-       tempo, fica onde está. Trocar de modo com a explodida ligada mantém a guardada original e reenquadra. Com a peça em foco o
-       conjunto não é enquadrado (o foco tem o enquadramento dele) e ao fim do movimento a PEÇA é reenquadrada. */
-    var enquadrarAoFim = false;
-    function agoraMs() { return (typeof performance !== "undefined") ? performance.now() : Date.now(); }
-    /* câmera livre para voar: o imersivo, o caminhar, a planta, o corte livre e a trava mandam na câmera (js/bim.js proíbe voar neles) */
-    function voavel() {
-      if (!S.camera || !S.orbit || !S._voarCam) return false;
-      if ((S.xr && S.xr.on) || (S.fly && S.fly.on) || (S.planta && S.planta.on) || (S.corteL && S.corteL.on) || (S.trava && S.trava.on)) return false;
-      return true;
-    }
-    function enquadrarConjunto() {
-      var cam = S.camera; if (!voavel()) return;
-      var bb = new THREE.Box3().setFromObject(S.modelRoot); if (bb.isEmpty()) return;
-      /* os cantos de cada PEÇA, não os da caixa do conjunto (ver voarParaCaber) */
-      var cs = [], q = new THREE.Vector3(), nMalhas = 0;
-      S.modelRoot.traverseVisible(function (m) { if (m.isMesh) nMalhas++; });
-      if (nMalhas <= 20000) {
-        S.modelRoot.updateMatrixWorld(true);
-        S.modelRoot.traverseVisible(function (m) {
-          if (!m.isMesh || !m.geometry) return;
-          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-          var g = m.geometry.boundingBox; if (!g) return;
-          [g.min.x, g.max.x].forEach(function (x) { [g.min.y, g.max.y].forEach(function (y) { [g.min.z, g.max.z].forEach(function (z) { q.set(x, y, z).applyMatrix4(m.matrixWorld); cs.push([q.x, q.y, q.z]); }); }); });
-        });
-      }
-      if (!cs.length) [bb.min.x, bb.max.x].forEach(function (x) { [bb.min.y, bb.max.y].forEach(function (y) { [bb.min.z, bb.max.z].forEach(function (z) { cs.push([x, y, z]); }); }); });
-      camEnq = voarParaCaber(cs, bb);
-    }
-    /* a câmera voa até a distância em que TODOS os cantos (no mundo) cabem na tela, olhando para o centro do desenho. Devolve onde a deixou. */
-    function voarParaCaber(cs, bb, livre) {
-      var cam = S.camera;
-      var c = bb.getCenter(new THREE.Vector3()), dir = cam.position.clone().sub(S.orbit.target);
-      if (!(dir.lengthSq() > 1e-6)) dir.set(0.7, 0.55, 0.8);
-      dir.normalize();
-      var dd = new THREE.Vector3().crossVectors(cam.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, dd).normalize();
-      /* ⚠ são os cantos de cada PEÇA, não os da caixa do conjunto: na explodida o canto da caixa não existe, fica vazio, e em perspectiva
-         ele sozinho afastava a câmera até o conjunto ocupar um terço da tela. Modelo enorme: a caixa mesmo (quem chama decide). */
-      /* o centro é o do desenho na tela: o do conjunto em 3D deixava sobra de um lado só */
-      var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      cs.forEach(function (p) { var rx = p[0] - c.x, ry = p[1] - c.y, rz = p[2] - c.z, px = rx * dd.x + ry * dd.y + rz * dd.z, py = rx * up.x + ry * up.y + rz * up.z; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; });
-      c.addScaledVector(dd, (x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2);
-      var d = E.distanciaParaCaber(cs, [c.x, c.y, c.z], [dir.x, dir.y, dir.z], [dd.x, dd.y, dd.z], [up.x, up.y, up.z], cam.fov, cam.aspect || 1, 1.06 / ((livre && livre.frac) || 1));
-      /* o desenho sobe ou desce para o meio da parte livre da tela */
-      if (livre && livre.desc) c.addScaledVector(up, -livre.desc * 2 * d * Math.tan(cam.fov * Math.PI / 360));
-      var raio = bb.getSize(new THREE.Vector3()).length() / 2;
-      if (cam.far < d + raio * 4) { cam.far = d + raio * 4; cam.updateProjectionMatrix(); }
-      var destino = c.clone().add(dir.multiplyScalar(d));
-      S._voarCam(destino, c, 0.55);
-      return { p: destino.clone(), t: c.clone(), em: agoraMs() };
-    }
-    /* a câmera ainda está onde o enquadramento a deixou? (700 ms de voo contam como "ainda nossa") */
-    function ehNossa(en) {
-      var tol = Math.max(0.02, en.p.distanceTo(en.t) * 0.01);
-      return (agoraMs() - en.em < 700) || (S.camera.position.distanceTo(en.p) <= tol && S.orbit.target.distanceTo(en.t) <= tol);
-    }
-    /* o Montar: de volta à câmera de antes, se a pessoa não a mexeu desde o enquadramento */
-    function voltarCamera() {
-      var g = camGuardada, en = camEnq; camGuardada = null; camEnq = null;
-      if (!g || !en || !voavel()) return false;
-      if (!ehNossa(en)) return false;
-      S._voarCam(g.p, g.t, 0.55);
-      return true;
-    }
-    /* o Agrupar: a mesma regra, com a câmera de antes de abrir o grupo */
-    function mesmaCamera(a, b) { var tol = Math.max(0.02, b.p.distanceTo(b.t) * 0.01); return a.p.distanceTo(b.p) <= tol && a.t.distanceTo(b.t) <= tol; }
-    function voltarCameraGrupo() {
-      var g = camGrp, en = camEnq2; camGrp = null; camEnq2 = null; grupoEnqAoFim = false;
-      if (!g || !en || !voavel()) return false;
-      if (!ehNossa(en)) return false;
-      S._voarCam(g.p, g.t, 0.55);
-      return true;
-    }
-    /* o grupo aberto: a câmera enquadra as peças DO GRUPO nas posições de agora */
-    function enquadrarGrupo() {
-      if (!voavel()) return;
-      var bb = new THREE.Box3(), cs = [], M = S.modelRoot.matrixWorld, q = new THREE.Vector3();
-      S.modelRoot.updateMatrixWorld(true);
-      Object.keys(dMap2).forEach(function (u) {
-        var cx = caixaDe(u); if (!cx) return;
-        E.cantos(E.desloca(cx, deslAtual(u))).forEach(function (p) { q.set(p[0], p[1], p[2]).applyMatrix4(M); cs.push([q.x, q.y, q.z]); bb.expandByPoint(q); });
-      });
-      if (!cs.length || bb.isEmpty()) return;
-      camEnq2 = voarParaCaber(cs, bb, parteLivre());
-    }
-    /* ⚠ o cartão fica por cima do desenho (03/11/2026, modelo real: cobria o terço de baixo do painel aberto). frac = fração da altura que sobra;
-       desc = quanto o meio da parte livre está acima (+) ou abaixo (−) do meio da tela, em fração da altura */
-    function parteLivre() {
-      var cv = S.renderer && S.renderer.domElement; if (!cv || !cartaoEl || cartaoEl.hidden || !cv.getBoundingClientRect) return null;
-      var r = cartaoEl.getBoundingClientRect(), t = cv.getBoundingClientRect();
-      if (!(t.height > 0) || r.left >= t.right || r.right <= t.left) return null;
-      var meio = (r.top + r.bottom) / 2 > (t.top + t.bottom) / 2, cobre = meio ? t.bottom - r.top : r.bottom - t.top;
-      cobre = Math.max(0, Math.min(t.height * 0.5, cobre)); if (!cobre) return null;
-      return { frac: 1 - cobre / t.height, desc: (meio ? 1 : -1) * cobre / (2 * t.height) };
-    }
-    function ligada() { return est.alvo === 1 || est.k > 0 || !!est.movendo || ativoAplicado; }
-    function temGrupoMovel() { return Object.keys(dMap2).length > 0; }
-    /* ⚠ o contorno verde da seleção é uma cópia da matriz da peça no instante em que foi desenhado: ao fim do movimento ele ficava
-       onde a peça estava (03/11/2026, revisão). A matrixWorld da peça é atualizada antes, senão a cópia sairia a de antes do passo */
-    function contornoDeNovo() {
-      var sel = S.selected; if (!sel || !S._contornoSelecao) return;
-      try { sel.updateMatrixWorld(true); S._contornoSelecao(sel); } catch (_) {}
-    }
-    function enquadrarPecaFoco() {
-      if (!foco) return;
-      var cx = caixaDe(foco.uid); if (!cx) return;
-      var c = E.desloca(cx, deslAtual(foco.uid)), cs = E.cantos(c), bb = new THREE.Box3();
-      cs.forEach(function (p) { bb.expandByPoint(new THREE.Vector3(p[0], p[1], p[2])); });
-      bb.applyMatrix4(S.modelRoot.matrixWorld);
-      if (S._enquadrarObj) S._enquadrarObj(bb, 1.5);
-    }
-    function explodir(id) {
-      var p = reindexar();
-      if (!p.modos.length) return { ok: false, motivo: info().motivo };
-      var ok = false; p.modos.forEach(function (m) { if (m.id === id) ok = true; });
-      var alvo = ok ? id : (modoId && p.modos.some(function (m) { return m.id === modoId; }) ? modoId : p.modos[0].id);
-      var jaLigada = ligada(), mudou = alvo !== modoId;
-      /* ⚠ a porta aberta fecha NA HORA, sem animação, antes de a explodida guardar a pose das malhas (03/11/2026, revisão): aberta, a
-         folha girava junto e o Montar a devolvia na pose errada. Com a explodida ligada a porta não abre (js/bim.js abrirFechar) */
-      if (!ativoAplicado && S._fecharPortasAgora) { try { S._fecharPortasAgora(); } catch (_) {} }
-      if (mudou) {
-        grupoSnapFechar();   /* trocar de modo fecha o grupo (os vetores do grupo foram calculados sobre o modo de antes) */
-        if (ativoAplicado) { est.t = 0; est.k = 0; est.movendo = false; aplicar(0, 0); finalizar(); }
-        modoId = alvo; dMap = p.desl[alvo] || {}; gen++;
-      }
-      grande = contarVertices() > ((BimExplodirUI && BimExplodirUI.GRANDE) || GRANDE);   /* o teto se lê na hora (o teste o baixa para provar o caminho do modelo grande) */
-      if (!jaLigada && !foco && voavel()) camGuardada = { p: S.camera.position.clone(), t: S.orbit.target.clone() };
-      E.ir(est, 1);
-      if (grande) { est.t = 1; est.k = 1; est.movendo = false; aplicar(1); contornoDeNovo(); }
-      cotas.k = -1;
-      /* ⚠ só LIGA, nunca desliga: o 2º pedido idêntico (jaLigada, sem mudar de modo) apagava o enquadramento que o 1º, no mesmo quadro, já pedira */
-      if (foco) enquadrarAoFim = false; else if (voavel() && (!jaLigada || mudou)) enquadrarAoFim = true;
-      if (foco) foco.reenq = true;
-      return { ok: true, modo: alvo, n: Object.keys(dMap).length, grande: grande, auto: !!p.auto };
-    }
-    /* o = {semEnquadrar:true}: não volta a câmera (quem chama já devolve a dele, como a Prancha Viva ao sair do cenário); o = {agora:true}: monta na hora */
-    function montar(o) {
-      if (o && o.agora) { var f = montarAgora(); return { ok: true, desfeita: f }; }   /* sem animação nem câmera: a Prancha Viva e os desenhos */
-      /* ⚠ Montar fecha o grupo junto: k2 e k voltam a zero (os dois animam juntos, na mesma duração) e a posição volta EXATA */
-      E.ir(est, 0); E.ir(est2, 0);
-      if (grande || !ativoAplicado) {
-        est.t = 0; est.k = 0; est.movendo = false;
-        est2.t = 0; est2.k = 0; est2.alvo = 0; est2.movendo = false; dMap2 = {}; gen++;
-        if (ativoAplicado) { aplicar(0, 0); finalizar(); contornoDeNovo(); }
-      }
-      cotas.k = -1;
-      enquadrarAoFim = false; grupoEnqAoFim = false;
-      /* ⚠ com o grupo aberto a câmera está no enquadramento DO GRUPO: se a pessoa não a moveu, ela conta como "ainda nossa" para o Montar
-         voltar à câmera de antes de explodir (e não ficar onde o grupo a deixou) */
-      if (camEnq2 && !(o && o.semEnquadrar) && camEnq && voavel() && ehNossa(camEnq2)) camEnq = camEnq2;
-      camGrp = null; camEnq2 = null;
-      if (o && o.semEnquadrar) { camGuardada = null; camEnq = null; } else voltarCamera();
-      grupoLimparTela();
-      if (foco) foco.reenq = true;
-      return { ok: true };
-    }
-    /* o desenho técnico, a planta, o corte e a vista 2D medem o modelo MONTADO: monta na hora, sem animação nem câmera */
-    function montarAgora() {
-      if (!ligada()) return false;
-      est.t = 0; est.k = 0; est.alvo = 0; est.movendo = false;
-      grupoSnapFechar();
-      if (ativoAplicado) { aplicar(0, 0); finalizar(); }
-      cotas.k = -1; enquadrarAoFim = false; camGuardada = null; camEnq = null; if (foco) foco.reenq = false;
-      try { S.modelRoot.updateMatrixWorld(true); } catch (_) {}
-      contornoDeNovo();
-      return true;
-    }
-    /* a chave do arquivo da RA: o que a explodida muda no arquivo (modo, quanto abriu, as cotas) */
-    function chaveRA() { return (ligada() ? (modoId || "-") + ":" + est.k.toFixed(3) + ":" + est2.k.toFixed(3) + (temGrupoMovel() ? ":" + (grupo ? grupo.modulo : "g") : "") : "-") + ":" + (cotas.on ? 1 : 0); }
-    function estado() {
-      return { ativo: est.k > 0 || est.movendo || est.alvo === 1, modo: modoId, k: est.k, t: est.t, alvo: est.alvo, movendo: est.movendo, auto: plano ? !!plano.auto : false,
-        grande: grande, nMover: Object.keys(dMap).length, aplicado: ativoAplicado, cotas: cotas.on, foco: foco ? foco.uid : null,
-        camGuardada: camGuardada ? [camGuardada.p.x, camGuardada.p.y, camGuardada.p.z] : null, camEnq: !!camEnq,
-        camGrupo: camGrp ? [camGrp.p.x, camGrp.p.y, camGrp.p.z] : null, camEnqGrupo: !!camEnq2, k2: est2.k, grupo: grupoEstado(), gancho: S._aoClicarPeca === gancho };
-    }
-
-    /* ---------------------------------------------------------------- cotas: alvos */
-    function caixaDe(uid) {
-      if (caixas[uid] !== undefined) return caixas[uid];
-      var e = elementoDe(uid), c = null;
-      if (e && e.vol && e.vol.caixa) c = E.caixaDoCarimbo(e.vol.caixa, matriz(), true);
-      caixas[uid] = c; return c;
-    }
-    /* o deslocamento TOTAL de agora: k · d (o modo) + k2 · s (o grupo aberto) */
-    function deslAtual(uid) {
-      var d = dMap[uid], s = dMap2[uid];
-      return [(d ? d[0] * est.k : 0) + (s ? s[0] * est2.k : 0), (d ? d[1] * est.k : 0) + (s ? s[1] * est2.k : 0), (d ? d[2] * est.k : 0) + (s ? s[2] * est2.k : 0)];
-    }
-
-    /* ⚠ visível = a malha da peça e todos os pais visíveis (ocultar, isolar, disciplina desligada, 4D): cota de peça escondida mede o que a
-       pessoa não vê (03/11/2026, revisão). Peça sem malha no índice conta como visível. */
-    function malhaVisivel(m) { for (var o = m; o && o !== S.scene; o = o.parent) if (o.visible === false) return false; return true; }
-    function pecaVisivel(uid) {
-      var ms = malhas[uid]; if (!ms || !ms.length) return true;
-      for (var i = 0; i < ms.length; i++) if (malhaVisivel(ms[i])) return true;
-      return false;
-    }
-    /* o que está visível, resumido num número: entra na assinatura do recálculo das cotas (esconder uma peça refaz a conta) */
-    function assinaturaVis() {
-      var h = 2166136261;
-      for (var i = 0; i < listaUids.length; i++) if (pecaVisivel(listaUids[i])) h = Math.imul(h ^ (i + 1), 16777619) >>> 0;
-      return h;
-    }
-
-    /* alvos = um por módulo + vetor de afastamento (js/bimexplodir.js alvosPorModuloEVetor), só com as peças visíveis; sem carimbo,
-       um por pavimento */
-    function alvosGerais() {
-      var itens = [], algum = false;
-      modelos().forEach(function (mo) {
-        (mo.elementos || []).forEach(function (e) {
-          if (!e.vol || !e.vol.modulo) return;
-          var cx = caixaDe(e.uid); if (!cx) return;
-          algum = true;
-          if (!pecaVisivel(e.uid)) return;
-          itens.push({ modulo: e.vol.modulo, caixa: cx, d: dMap[e.uid] || [0, 0, 0] });
-        });
-      });
-      if (algum) return E.alvosPorModuloEVetor(itens, est.k);
-      /* sem carimbo: por pavimento, pela caixa das malhas (a geometria local × a matriz da malha de agora) */
-      var porPav = {}, out = [];
-      modelos().forEach(function (mo) {
-        (mo.pavimentos || []).forEach(function (pv) {
-          (pv.eids || []).forEach(function (eid) {
-            var u = mo.mid + ":" + eid, ms = malhas[u] || [];
-            ms.forEach(function (m) {
-              if (!m.geometry || !malhaVisivel(m)) return;
-              if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-              var bb = m.geometry.boundingBox; if (!bb) return;
-              var g = porPav[pv.nome] = porPav[pv.nome] || { min: [1e30, 1e30, 1e30], max: [-1e30, -1e30, -1e30], n: 0 };
-              for (var a = 0; a < 8; a++) {
-                _v.set((a & 1) ? bb.max.x : bb.min.x, (a & 2) ? bb.max.y : bb.min.y, (a & 4) ? bb.max.z : bb.min.z).applyMatrix4(m.matrix);
-                g.min[0] = Math.min(g.min[0], _v.x); g.min[1] = Math.min(g.min[1], _v.y); g.min[2] = Math.min(g.min[2], _v.z);
-                g.max[0] = Math.max(g.max[0], _v.x); g.max[1] = Math.max(g.max[1], _v.y); g.max[2] = Math.max(g.max[2], _v.z);
-              }
-              g.n++;
-            });
-          });
-        });
-      });
-      Object.keys(porPav).forEach(function (n) { var g = porPav[n]; if (g.n) out.push({ id: n, caixa: E.caixaDosPontos(g.min, g.max), desl: [0, 0, 0], prioridade: g.n }); });
-      return out;
-    }
-    /* com o grupo aberto: um alvo por PEÇA do grupo (visível), no máximo 40, as maiores primeiro; ao fechar, voltam os módulos */
-    function alvosGrupo() {
-      var L = [];
-      Object.keys(dMap2).forEach(function (u) {
-        var cx = caixaDe(u); if (!cx || !pecaVisivel(u)) return;
-        L.push({ id: u, caixa: cx, desl: deslAtual(u), vol: cx.meia[0] * cx.meia[1] * cx.meia[2] });
-      });
-      L.sort(function (a, b) { return (b.vol - a.vol) || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)); });
-      L = L.slice(0, 40);
-      return L.map(function (a, i) { return { id: a.id, caixa: a.caixa, desl: a.desl, prioridade: L.length - i }; });
-    }
-    function alvosFoco() {
-      var cx = caixaDe(foco.uid); if (!cx) return [];
-      return [{ id: foco.uid, caixa: E.desloca(cx, deslAtual(foco.uid)), desl: [0, 0, 0], prioridade: 1 }];
-    }
-
-    /* ---------------------------------------------------------------- cotas: a tela */
-    function textoTex(txt) {
-      if (cotas.tex[txt]) return cotas.tex[txt];
-      /* ⚠ no teto sai a MAIS ANTIGA, com dispose (03/11/2026, revisão): esvaziar o cache inteiro soltava no meio do quadro as texturas que os
-         sprites ainda estavam usando, e a textura trocada sem dispose ficava na placa de vídeo. O teto se lê na hora (o teste o baixa). */
-      var teto = (BimExplodirUI && BimExplodirUI.TETO_TEX) || TETO_TEX;
-      while (cotas.nTex >= teto && cotas.ordemTex.length) {
-        var velho = cotas.ordemTex.shift();
-        if (cotas.tex[velho]) { cotas.tex[velho].dispose(); delete cotas.tex[velho]; cotas.nTex--; cotas.nDispose++; }
-      }
-      var cv = document.createElement("canvas"), fs = 40, pad = 10, g = cv.getContext("2d");
-      g.font = "bold " + fs + "px Arial"; cv.width = Math.ceil(g.measureText(txt).width) + pad * 2; cv.height = fs + pad * 2;
-      g = cv.getContext("2d"); g.font = "bold " + fs + "px Arial"; g.textBaseline = "middle"; g.textAlign = "center";
-      var cor = corContorno(), clara = cor === "#e6e6e6";
-      g.lineJoin = "round"; g.lineWidth = 9; g.strokeStyle = clara ? "rgba(0,0,0,.85)" : "rgba(255,255,255,.92)"; g.strokeText(txt, cv.width / 2, cv.height / 2 + 2);   /* o halo, sem caixa */
-      g.fillStyle = cor; g.fillText(txt, cv.width / 2, cv.height / 2 + 2);
-      var t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
-      if (THREE.sRGBEncoding != null) t.encoding = THREE.sRGBEncoding;
-      t.userData = { razao: cv.width / cv.height };
-      cotas.tex[txt] = t; cotas.nTex++; cotas.ordemTex.push(txt); return t;
-    }
-    function corContorno() {
-      var h = 0x151515; try { if (global.BimFundo) h = global.BimFundo.contorno(global.BimFundo.ler().fundo, 0x151515); } catch (_) {}
-      return "#" + ("000000" + h.toString(16)).slice(-6);
-    }
-    function montarCotas() {
-      if (cotas.g) return;
-      cotas.g = new THREE.Group(); cotas.g.name = "cotas-vivas";
-      cotas.linPos = new Float32Array(MAX_ITENS * 5 * 6 + 64 * 12);
-      var geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(cotas.linPos, 3)); geo.setDrawRange(0, 0);
-      cotas.lin = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(corContorno()), depthTest: false, transparent: true }));
-      cotas.lin.frustumCulled = false; cotas.lin.renderOrder = 997; cotas.lin.raycast = function () {};
-      cotas.g.add(cotas.lin); S.scene.add(cotas.g);
-    }
-    function sprite(i) {
-      var sp = cotas.sprites[i];
-      if (!sp) {
-        sp = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true }));
-        sp.renderOrder = 999; sp.raycast = function () {}; sp.frustumCulled = false; cotas.g.add(sp); cotas.sprites[i] = sp;
-      }
-      return sp;
-    }
-    function desmontarCotas() {
-      if (cotas.g) {
-        S.scene.remove(cotas.g);
-        if (cotas.lin) { cotas.lin.geometry.dispose(); cotas.lin.material.dispose(); }
-        cotas.sprites.forEach(function (sp) { if (sp && sp.material) sp.material.dispose(); });
-        Object.keys(cotas.tex).forEach(function (k) { cotas.tex[k].dispose(); });
-      }
-      cotas.g = null; cotas.lin = null; cotas.sprites = []; cotas.tex = {}; cotas.nTex = 0; cotas.ordemTex = []; cotas.itens = []; cotas.marcas = []; cotas.sigCam = null; cotas.k = -1;
-    }
-
-    /* o mundo a partir de um deslocamento em pixels em torno de um ponto de referência (plano paralelo à câmera) */
-    function mundoDoPx(ref, pxRef, px, cam, canvasH) {
-      var depth, wpp;
-      _v.copy(ref).sub(cam.position);
-      cam.getWorldDirection(_v2);
-      depth = _v.dot(_v2);
-      wpp = cam.isOrthographicCamera ? ((cam.top - cam.bottom) / (cam.zoom || 1)) / canvasH : (2 * Math.tan(cam.fov * Math.PI / 360) * Math.max(depth, 1e-4)) / canvasH;
-      _v3.setFromMatrixColumn(cam.matrixWorld, 0);   /* direita */
-      var up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
-      return new THREE.Vector3().copy(ref).addScaledVector(_v3, (px[0] - pxRef[0]) * wpp).addScaledVector(up, -(px[1] - pxRef[1]) * wpp);
-    }
-    function pxEscala(ref, cam, canvasH) {
-      _v.copy(ref).sub(cam.position); cam.getWorldDirection(_v2);
-      var depth = _v.dot(_v2);
-      return cam.isOrthographicCamera ? ((cam.top - cam.bottom) / (cam.zoom || 1)) / canvasH : (2 * Math.tan(cam.fov * Math.PI / 360) * Math.max(depth, 1e-4)) / canvasH;
-    }
-
-    function atualizarCotas(forcar) {
-      if (!cotas.on) return;
-      var cam = S.camera, el = S.renderer.domElement, W = el.clientWidth, H = el.clientHeight;
-      if (!(W > 0 && H > 0)) return;
-      var agora = (typeof performance !== "undefined") ? performance.now() : Date.now();
-      reindexar();
-      cam.updateMatrixWorld(); S.modelRoot.updateMatrixWorld();
-      var s = cam.matrixWorld.elements.join(",") + "|" + cam.projectionMatrix.elements.join(",") + "|" + S.modelRoot.matrixWorld.elements.join(",") + "|" + W + "x" + H + "|" + est.k + "|" + est2.k + "|" + (temGrupoMovel() ? "G" : "") + "|" + (foco ? foco.uid : "") + "|" + assinaturaVis();
-      if (!forcar && (s === cotas.sigCam || agora - cotas.ultimo < COTA_MS)) return;
-      cotas.ultimo = agora; cotas.sigCam = s; cotas.k = est.k;
-      montarCotas();
-      /* a câmera no referencial do modelo: vp = projeção × vista × modelRoot */
-      _m4.copy(cam.projectionMatrix).multiply(cam.matrixWorldInverse).multiply(S.modelRoot.matrixWorld);
-      _inv.copy(S.modelRoot.matrixWorld).invert();
-      var pos = new THREE.Vector3().copy(cam.position).applyMatrix4(_inv);
-      var alvos = foco ? alvosFoco() : (temGrupoMovel() ? alvosGrupo() : alvosGerais());
-      var t0 = agora;
-      var res = C.escolher(alvos, { pos: [pos.x, pos.y, pos.z], vp: _m4.elements.slice(), w: W, h: H }, foco ? { anterior: cotas.anterior || {}, fontePx: 13, folgaPx: 16, minPx: 4, minM: 0.005 } : { anterior: cotas.anterior || {}, fontePx: 13, folgaPx: 16 });
-      cotas.anterior = C.memoria(res);
-      var cor = corContorno(); cotas.lin.material.color.set(cor);
-      var P = cotas.linPos, n = 0, nSp = 0, M = S.modelRoot.matrixWorld;
-      for (var i = 0; i < res.length && i < MAX_ITENS; i++) {
-        var r = res[i];
-        var A = new THREE.Vector3(r.pa[0], r.pa[1], r.pa[2]).applyMatrix4(M), B = new THREE.Vector3(r.pb[0], r.pb[1], r.pb[2]).applyMatrix4(M);
-        var A2 = mundoDoPx(A, r.ea, r.a, cam, H), B2 = mundoDoPx(B, r.eb, r.b, cam, H);
-        n = seg(P, n, A, A2); n = seg(P, n, B, B2); n = seg(P, n, A2, B2);
-        /* traço a 45° nos extremos (5 px) */
-        var dx = r.b[0] - r.a[0], dy = r.b[1] - r.a[1], l = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / l, uy = dy / l, px2 = -uy, py2 = ux, tk = 5;
-        var tx = (ux + px2) * tk / Math.SQRT2 * 1.0, ty = (uy + py2) * tk / Math.SQRT2 * 1.0;
-        n = seg(P, n, mundoDoPx(A2, r.a, [r.a[0] - tx, r.a[1] - ty], cam, H), mundoDoPx(A2, r.a, [r.a[0] + tx, r.a[1] + ty], cam, H));
-        n = seg(P, n, mundoDoPx(B2, r.b, [r.b[0] - tx, r.b[1] - ty], cam, H), mundoDoPx(B2, r.b, [r.b[0] + tx, r.b[1] + ty], cam, H));
-        /* o texto: no ponto do meio da linha, deslocado em px, girado pelo ângulo normalizado */
-        var mid = new THREE.Vector3().addVectors(A2, B2).multiplyScalar(0.5), midPx = [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2];
-        var T = mundoDoPx(mid, midPx, r.xy, cam, H);
-        var sp = sprite(nSp++), tex = textoTex(r.txt);
-        sp.material.map = tex; sp.material.rotation = r.ang * Math.PI / 180; sp.material.needsUpdate = true;
-        var hMundo = 13 * 1.35 * pxEscala(T, cam, H);
-        sp.position.copy(T); sp.scale.set(hMundo * tex.userData.razao, hMundo, 1); sp.visible = true;
-        sp.center.set(0.5, 0.5); sp.userData.texto = r.txt; delete sp.userData._rotOc; delete sp.userData._rotDesl;   /* a separação de rótulos (js/bim.js) refaz o seu desvio sobre a posição NOVA */
-      }
-      /* as marcas dos furos (só no foco) */
-      var marcas = foco ? marcasDosFuros(cam, W, H) : [];
-      cotas.marcas = marcas;
-      for (var q = 0; q < marcas.length && n + 12 <= P.length; q++) { var mk = marcas[q]; n = seg(P, n, mk.a, mk.b); n = seg(P, n, mk.c, mk.d); }
-      for (var z = nSp; z < cotas.sprites.length; z++) cotas.sprites[z].visible = false;
-      cotas.lin.geometry.attributes.position.needsUpdate = true; cotas.lin.geometry.setDrawRange(0, n / 3);
-      S._vivasRev = (S._vivasRev || 0) + 1;
-      cotas.itens = res; cotas.ms = Math.round(((typeof performance !== "undefined") ? performance.now() : Date.now()) - t0);
-    }
-    function seg(P, n, a, b) { P[n++] = a.x; P[n++] = a.y; P[n++] = a.z; P[n++] = b.x; P[n++] = b.y; P[n++] = b.z; return n; }
-
-    /* as marcas dos furos da peça em foco: uma cruz de 8 px em cada furo (s ao longo do comprimento; y, z na seção, em mm,
-       a partir do canto da seção: E.pontoDoFuro) */
-    function marcasDosFuros(cam, W, H) {
-      var d = dadosPeca(foco.uid), cx = caixaDe(foco.uid), out = [];
-      if (!d || !cx || !d.furos.length) return out;
-      var c = E.desloca(cx, deslAtual(foco.uid)), M = S.modelRoot.matrixWorld;
-      d.furos.forEach(function (f) {
-        var q = E.pontoDoFuro(c, f);
-        var p = new THREE.Vector3(q[0], q[1], q[2]).applyMatrix4(M);
-        var k = 6 * pxEscala(p, cam, H), r = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).multiplyScalar(k), u = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).multiplyScalar(k);
-        out.push({ a: p.clone().sub(r), b: p.clone().add(r), c: p.clone().sub(u), d: p.clone().add(u), furo: f });
-      });
-      return out;
-    }
-
-    function cotasVivas(ligar) {
-      var novo = (ligar === undefined) ? !cotas.on : !!ligar;
-      if (novo === cotas.on) return cotas.on;
-      cotas.on = novo;
-      if (novo) { atualizarCotas(true); } else desmontarCotas();
-      pintarBotaoCotas(cotas.on);
-      return cotas.on;
-    }
-    /* ⚠ o botão "Cotas vivas" da fita segue o ESTADO, não o clique (03/11/2026, revisão): a Prancha Viva desliga as cotas ao sair do
-       cenário e o botão ficava aceso com as cotas apagadas */
-    function pintarBotaoCotas(on) { try { var R = global.BimRibbon; if (R && R.setAtivo) R.setAtivo("cotas-vivas", !!on); } catch (_) {} }
-    function diag() {
-      var el = S.renderer.domElement;
-      return { on: cotas.on, k: est.k, w: el.clientWidth, h: el.clientHeight, n: cotas.itens.length, ms: cotas.ms || 0,
-        sprites: cotas.sprites.filter(function (s) { return s && s.visible; }).length, texturas: cotas.nTex, descartadas: cotas.nDispose, marcas: cotas.marcas.length,
-        itens: cotas.itens.map(function (r) { return { alvo: r.alvo, eixo: r.eixo, aresta: r.aresta, txt: r.txt, ang: r.ang, xy: r.xy, a: r.a, b: r.b, caixaTexto: r.caixaTexto }; }) };
-    }
-    /* o teste vira a câmera e pede o cálculo na hora */
-    function recalcular() { cotas.ultimo = 0; cotas.sigCam = null; atualizarCotas(true); return diag(); }
-
-    /* ---------------------------------------------------------------- foco na peça */
-    function focoPeca(uid) {
-      var e = elementoDe(uid), cx = caixaDe(uid);
-      if (!e || !e.vol || !cx) return { ok: false, motivo: "a peça não traz a caixa do carimbo" };
-      if (!foco) foco = { uid: uid, p: S.camera.position.clone(), t: S.orbit.target.clone(), reenq: false };
-      else foco.uid = uid;
-      enquadrarPecaFoco();
-      var n = S._raioXChaves ? S._raioXChaves([e.chave], false) : 0; semRecado();
-      foco.sel = S._selN || 0; foco.chave = e.chave;
-      cotas.anterior = {};
-      cotasVivas(true); cotas.sigCam = null;
-      return { ok: true, uid: uid, raioX: n };
-    }
-    function focoSair() {
-      if (!foco) return { ok: false };
-      var f = foco; foco = null;
-      if (S._limparRaioX) S._limparRaioX();
-      if (grupo) grupoRaio();   /* o grupo escolhido segue em destaque */
-      if (S._voarCam) S._voarCam(f.p, f.t, 0.55);
-      cotas.anterior = {}; cotas.sigCam = null;
-      return { ok: true };
-    }
-
-    /* ---------------------------------------------------------------- o GRUPO (um módulo aberto sozinho, 03/11/2026)
-       escolher → destaque (raio-X no resto) e o cartão de 2 opções · abrir → as camadas se afastam (canal k2), a câmera enquadra e as cotas
-       passam às peças · agrupar → fecha animado, a câmera volta se a pessoa não a moveu · fechar → tira tudo.
-       ⚠ Só existe grupo com `vol` (carimbo do projeto); o modo automático, sem carimbo, segue como era. */
-    function notificarGrupo() { try { pintarCartao(); } catch (_) {} if (grupoOuvinte) { try { grupoOuvinte(); } catch (_) {} } }
-    /* ⚠ o recado do 3D fica até outro o trocar: o de um raio-X anterior ficava por cima do desenho (03/11/2026). O cartão já diz o que está em destaque */
-    function semRecado() { if (S._hint) { try { S._hint(""); } catch (_) {} } }
-    function grupoRaio() {
-      if (!grupo || !S._raioXChaves) return 0;
-      var n = S._raioXChaves(grupo.chaves, grupoCfg.cartao ? false : grupo.titulo + " em destaque; o resto fica translúcido. Fechar tira o destaque."); if (grupoCfg.cartao) semRecado(); grupo.sel = S._selN || 0; return n;
-    }
-    /* ⚠ o grupo é "as peças do MESMO módulo no MESMO modelo" que são visíveis. Nome, título e ficha saem do carimbo, nunca de texto da obra. */
-    function grupoDaPeca(uid) {
-      var e = elementoDe(uid); if (!e || !e.vol || !e.vol.modulo) return null;
-      var mod = e.vol.modulo, uids = [], chaves = [], fichas = {}, ordemF = [], dono = null;
-      modelos().forEach(function (mo) {
-        if (dono) return;
-        var tem = (mo.elementos || []).some(function (x) { return x.uid === uid; });
-        if (tem) dono = mo;
-      });
-      if (!dono) return null;
-      (dono.elementos || []).forEach(function (x) {
-        if (!x.vol || x.vol.modulo !== mod || !pecaVisivel(x.uid)) return;
-        uids.push(x.uid); chaves.push(x.chave);
-        var f = E.lerFicha(x.vol.ficha, global.location && global.location.origin);
-        if (f) { if (!fichas[f.url]) { fichas[f.url] = { f: f, n: 0 }; ordemF.push(f.url); } fichas[f.url].n++; }
-      });
-      /* ⚠ um módulo pode ter várias folhas (uma parede longa, 03/11/2026: a fachada tem 4): a ficha é a da PEÇA clicada, e as outras ficam a um botão */
-      var melhor = null; ordemF.forEach(function (u) { if (!melhor || fichas[u].n > fichas[melhor].n) melhor = u; });
-      var daPeca = E.lerFicha(e.vol.ficha, global.location && global.location.origin);
-      if (daPeca && fichas[daPeca.url]) melhor = daPeca.url;
-      var rotulo = function (fi) { return { titulo: fi.titulo, url: fi.url, pagina: fi.pagina, rotulo: fi.titulo + (fi.pagina ? ", página " + fi.pagina : "") }; };
-      var lista = ordemF.map(function (u) { return rotulo(fichas[u].f); }).sort(function (a, b) { return (Number(a.pagina) || 0) - (Number(b.pagina) || 0); });
-      return { modulo: mod, mid: dono.mid, titulo: E.tituloDoGrupo(mod), n: uids.length, ficha: melhor ? rotulo(fichas[melhor].f) : null, fichas: lista, uids: uids, chaves: chaves };
-    }
-    function grupoEstado() {
-      var g = grupo;
-      return { escolhido: !!g, aberto: !!(g && g.aberto), modulo: g ? g.modulo : null, mid: g ? g.mid : null, titulo: g ? g.titulo : "", n: g ? g.n : 0, temFicha: !!(g && g.ficha), ficha: g ? g.ficha : null,
-        k2: est2.k, movendo: !!est2.movendo, nMoveis: Object.keys(dMap2).length, uids: g ? g.uids.slice() : [], raioX: S._raioXAtivo ? S._raioXAtivo() : 0 };
-    }
-    /* zera o canal do grupo NA HORA (sem animação): trocar de modo, montar sem animação, modelo trocado, outro grupo */
-    function grupoSnapFechar() {
-      var tinha = !!grupo || temGrupoMovel() || est2.k > 0 || est2.movendo;
-      est2.t = 0; est2.k = 0; est2.alvo = 0; est2.movendo = false; est2.mudou = false;
-      /* ⚠ aplicar(k, 0) ANTES de esvaziar dMap2 (03/11/2026, revisão): movel() só enxerga o que está em dMap/dMap2, e a peça do grupo sem vetor no modo ficava na malha real em pos0 + k2·s */
-      if (temGrupoMovel()) { if (ativoAplicado) aplicar(est.k, 0); dMap2 = {}; gen++; contornoDeNovo(); }
-      camGrp = null; camEnq2 = null; grupoEnqAoFim = false;
-      grupoLimparTela();
-      if (tinha) { cotas.k = -1; cotas.anterior = {}; cotas.sigCam = null; }
-    }
-    /* o destaque, o cartão e as cotas que o grupo ligou sozinho */
-    function grupoLimparTela() {
-      var tinha = !!grupo; grupo = null; cartaoPeca = null;
-      if (tinha && !foco && S._limparRaioX) S._limparRaioX();
-      if (grupoCotasNos) { grupoCotasNos = false; if (!foco) cotasVivas(false); }
-      if (tinha) notificarGrupo();
-    }
-    function grupoEscolher(uid) {
-      if (est.alvo !== 1) return { ok: false, motivo: "Abra a vista explodida antes de escolher um módulo." };
-      var g = grupoDaPeca(uid);
-      if (!g) return { ok: false, motivo: "Esta peça não faz parte de um módulo com volumetria." };
-      /* ⚠ o MESMO grupo = mesmo módulo no mesmo modelo (03/11/2026, revisão: o mesmo código em dois modelos federados virava um grupo só). A ficha é a da peça clicada: sem atualizar, ficava a da 1ª peça */
-      if (grupo && grupo.modulo === g.modulo && grupo.mid === g.mid) { grupo.ficha = g.ficha; grupo.fichas = g.fichas; notificarGrupo(); return { ok: true, igual: true, grupo: grupoEstado() }; }
-      if (grupo || temGrupoMovel()) grupoSnapFechar();
-      if (foco) focoSair();
-      g.aberto = false; g.sel = null; grupo = g;
-      grupoRaio();
-      cotas.k = -1;
-      notificarGrupo();
-      return { ok: true, raioX: S._raioXAtivo ? S._raioXAtivo() : 0, grupo: grupoEstado() };
-    }
-    function grupoAbrir() {
-      if (!grupo) return { ok: false, motivo: "Escolha um módulo antes." };
-      if (grupo.aberto) return { ok: true, igual: true, grupo: grupoEstado() };
-      if (grupo.n < 2) return { ok: false, motivo: "Este módulo tem uma peça só: não há o que abrir." };
-      if (temGrupoMovel()) { var gg = grupo; grupoSnapFechar(); grupo = gg; grupoRaio(); }   /* um grupo antigo ainda fechando: sai na hora */
-      /* o plano sobre a posição EXPLODIDA (k = 1), não a de agora: o resultado não depende de em que ponto da animação a pessoa clicou */
-      var pecas = [];
-      grupo.uids.forEach(function (u) {
-        var cx = caixaDe(u); if (!cx) return;
-        var d = dMap[u] || [0, 0, 0];
-        pecas.push({ uid: u, caixa: E.desloca(cx, d) });
-      });
-      var plano2 = E.planoDoGrupo(pecas, {});
-      if (!Object.keys(plano2).length) return { ok: false, motivo: "As peças deste módulo não trazem a caixa para abrir." };
-      /* a câmera: guarda a de agora; se o enquadramento da explodida ainda não aconteceu, ele conta como feito (o Montar volta pela guardada) */
-      if (voavel()) {
-        if (enquadrarAoFim) { enquadrarAoFim = false; if (!camEnq) camEnq = { p: S.camera.position.clone(), t: S.orbit.target.clone(), em: agoraMs() }; }
-        camGrp = { p: S.camera.position.clone(), t: S.orbit.target.clone() };
-        grupoEnqAoFim = true;
-      }
-      dMap2 = plano2; gen++;
-      grupo.aberto = true;
-      E.ir(est2, 1);
-      if (grande) { est2.t = 1; est2.k = 1; est2.movendo = false; aplicar(est.k, 1); contornoDeNovo(); }
-      if (grupoCfg.cotasAuto && !cotas.on) { cotasVivas(true); grupoCotasNos = true; }
-      cotas.k = -1; cotas.anterior = {}; cotas.sigCam = null;
-      notificarGrupo();
-      return { ok: true, n: Object.keys(plano2).length, grupo: grupoEstado() };
-    }
-    /* Agrupar: fecha animado e volta ao cartão de 2 opções (o destaque fica) */
-    function grupoAgrupar() {
-      if (!grupo || !grupo.aberto) return { ok: false };
-      /* ⚠ a peça em foco sai ANTES (03/11/2026, revisão): Agrupar com foco deixava o foco, as cotas da peça e o painel dela com o grupo já fechado. A câmera que o foco devolve é a do enquadramento do grupo: conta como nossa */
-      if (foco) { var cf = foco; focoSair(); if (camEnq2 && mesmaCamera(cf, camEnq2)) camEnq2.em = agoraMs(); }
-      grupo.aberto = false; cartaoPeca = null;
-      E.ir(est2, 0);
-      if (grande) { est2.t = 0; est2.k = 0; est2.movendo = false; if (ativoAplicado) aplicar(est.k, 0); dMap2 = {}; gen++; contornoDeNovo(); }
-      voltarCameraGrupo();
-      if (grupoCotasNos) { grupoCotasNos = false; cotasVivas(false); }
-      cotas.k = -1; cotas.anterior = {}; cotas.sigCam = null;
-      notificarGrupo();
-      return { ok: true, grupo: grupoEstado() };
-    }
-    /* Fechar (vazio, Esc, botão): agrupa antes, se estiver aberto, e tira o destaque */
-    function grupoFechar() {
-      var tinha = !!grupo || temGrupoMovel();
-      if (!tinha) return { ok: false };
-      if (foco) focoSair();
-      if (grupo && grupo.aberto) grupoAgrupar();
-      grupoLimparTela();
-      return { ok: true };
-    }
-
-
-    /* ---------------------------------------------------------------- o CARTÃO do grupo e a FICHA (um componente só, nas 3 telas)
-       O cartão mora no <body> (fora do canvas, sem herdar nada do layout de quem o chama), CSS próprio `.bimexp-`, claro e escuro, acima da
-       Prancha Viva (z 9000), alvo de toque ≥ 44 px, e em largura < 600 px vira folha embaixo. */
-    var cartaoEl = null, fichaEl = null, cartaoPeca = null, gancho = null, ganchoAnterior = null, teclaOn = false;
-    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]; }); }
-    function escuro() {
-      var d = global.document; if (!d) return false;
-      try {
-        if (d.documentElement.getAttribute("data-tema") === "dark") return true;
-        if (S._visitante) return true;   /* o visor do celular é escuro */
-        if (d.querySelector(".pviva-escuro")) return true;
-      } catch (_) {}
-      return false;
-    }
-    function injetarCss() {
-      var d = global.document; if (!d || d.getElementById("bimexp-css")) return;
-      var st = d.createElement("style"); st.id = "bimexp-css";
-      st.textContent = [
-        ".bimexp-cartao{--bx-bg:#ffffff;--bx-tx:#1c2733;--bx-sub:#5b6875;--bx-bd:#c9d3de;--bx-pri:#1d5f9c;--bx-pri-tx:#ffffff;--bx-bt:#f2f6fa;position:fixed;left:50%;bottom:max(84px,var(--bimexp-base,0px));transform:translateX(-50%);z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:60vh;overflow:auto;box-sizing:border-box;background:var(--bx-bg);color:var(--bx-tx);border:1px solid var(--bx-bd);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.28);padding:12px 14px;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
-        ".bimexp-cartao.bimexp-escuro,.bimexp-ficha.bimexp-escuro{--bx-bg:#12263b;--bx-tx:#e3edf7;--bx-sub:#9fb2c8;--bx-bd:#24435f;--bx-pri:#5aa9e6;--bx-pri-tx:#06121f;--bx-bt:#183452}",
-        ".bimexp-cartao[hidden],.bimexp-ficha[hidden]{display:none}",
-        ".bimexp-cartao *{box-sizing:border-box}",
-        ".bimexp-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 2px}.bimexp-tit b{font-size:16px}.bimexp-tit span{color:var(--bx-sub);font-size:12.5px}",
-        ".bimexp-sub{color:var(--bx-sub);font-size:12.5px;margin:0 0 8px}",
-        ".bimexp-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}",
-        ".bimexp-bt{flex:1 1 130px;min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--bx-bd);border-radius:10px;background:var(--bx-bt);color:var(--bx-tx);font:inherit;font-weight:600;cursor:pointer}",
-        ".bimexp-bt.pri{background:var(--bx-pri);border-color:var(--bx-pri);color:var(--bx-pri-tx)}",
-        ".bimexp-bt:focus-visible{outline:3px solid var(--bx-pri);outline-offset:2px}",
-        ".bimexp-bt[disabled]{opacity:.55;cursor:not-allowed}",
-        ".bimexp-motivo{color:var(--bx-sub);font-size:12.5px;margin:6px 0 0}",
-        ".bimexp-peca{margin:8px 0 0;padding:8px 10px;border:1px solid var(--bx-bd);border-radius:10px}.bimexp-peca dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:4px 0}.bimexp-peca dt{color:var(--bx-sub)}.bimexp-peca dd{margin:0}",
-        ".bimexp-peca table{width:100%;border-collapse:collapse;font-size:12.5px}.bimexp-peca th,.bimexp-peca td{text-align:left;padding:2px 6px;border-bottom:1px solid var(--bx-bd)}",
-        /* o cartão no TOPO (o visor do celular tem a barra de baixo e o cartão da peça embaixo): fica logo abaixo do cabeçalho */
-        ".bimexp-cartao.bimexp-topo{top:var(--bimexp-topo,60px);bottom:auto;max-height:50vh}",
-        "@media (max-width:599px){.bimexp-cartao{left:0;right:0;bottom:var(--bimexp-base,0px);transform:none;width:auto;max-height:55vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}.bimexp-cartao.bimexp-topo{left:8px;right:8px;top:var(--bimexp-topo,60px);bottom:auto;border-radius:12px;padding-bottom:12px}}",
-        ".bimexp-ficha{--bx-bg:#ffffff;--bx-tx:#1c2733;--bx-bd:#c9d3de;--bx-pri:#1d5f9c;--bx-pri-tx:#fff;--bx-bt:#f2f6fa;position:fixed;inset:0;z-index:2147483300;display:flex;flex-direction:column;background:rgba(8,14,22,.94);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
-        ".bimexp-ficha-topo{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--bx-bg);color:var(--bx-tx);border-bottom:1px solid var(--bx-bd);flex-wrap:wrap}.bimexp-ficha-topo b{flex:1;min-width:120px}",
-        ".bimexp-ficha-topo .bimexp-bt{flex:0 0 auto;min-width:44px}",
-        ".bimexp-ficha-palco{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab}.bimexp-ficha-palco img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;background:#fff;user-select:none;-webkit-user-drag:none}",
-        ".bimexp-ficha-erro{position:absolute;left:12px;right:12px;top:70px;background:#fff8e6;border:1px solid #f3c77a;color:#6b4300;border-radius:10px;padding:12px}"
-      ].join("\n");
-      (d.head || d.documentElement).appendChild(st);
-    }
-
-    /* A FICHA: a imagem do endereço do carimbo, com zoom (roda, +, − e a pinça) e arrasto; sem rede, o recado diz qual é a ficha.
-       ⚠ O endereço vem do arquivo do projeto: só entra o que passa em E.urlFichaOk (https, relativo ou a mesma origem). */
-    function fecharFicha() { if (fichaEl) { try { fichaEl.parentNode.removeChild(fichaEl); } catch (_) {} fichaEl = null; } }
-    function abrirFicha(fi, lista) {
-      var d = global.document; if (!d || !fi) return false;
-      var folhas = (lista || []).filter(function (x) { return E.urlFichaOk(x.url, global.location && global.location.origin); }), ix = -1;
-      folhas.forEach(function (x, i) { if (x.url === fi.url) ix = i; });
-      if (folhas.length < 2 || ix < 0) { folhas = null; ix = 0; }
-      if (!E.urlFichaOk(fi.url, global.location && global.location.origin)) return false;
-      fecharFicha(); injetarCss();
-      var ov = d.createElement("div"); ov.className = "bimexp-ficha" + (escuro() ? " bimexp-escuro" : ""); ov.setAttribute("data-bimexp", "ficha"); ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Ficha");
-      ov.innerHTML = '<div class="bimexp-ficha-topo"><b data-bimexp="ficha-tit">' + esc(fi.rotulo || fi.titulo) + '</b>' +
-        (folhas ? '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ant" aria-label="Folha anterior">\u2039</button><span data-bimexp="ficha-n"></span><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-prox" aria-label="Próxima folha">\u203A</button>' : "") +
-        '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-menos" aria-label="Afastar">\u2212</button><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-mais" aria-label="Aproximar">+</button>' +
-        '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ajustar">Ajustar</button><button type="button" class="bimexp-bt pri" data-bimexp-acao="ficha-fechar">Fechar</button></div>' +
-        '<div class="bimexp-ficha-palco" data-bimexp="ficha-palco"><img alt="" data-bimexp="ficha-img"></div><div class="bimexp-ficha-erro" data-bimexp="ficha-erro" hidden></div>';
-      d.body.appendChild(ov); fichaEl = ov;
-      var palco = ov.querySelector(".bimexp-ficha-palco"), img = ov.querySelector("img"), er = ov.querySelector(".bimexp-ficha-erro"), v = { s: 1, tx: 0, ty: 0 };
-      function pintar() { img.style.transform = "translate(" + v.tx + "px," + v.ty + "px) scale(" + v.s + ")"; }
-      function ajustar() {
-        if (!img.naturalWidth) return;
-        var s = Math.min(palco.clientWidth / img.naturalWidth, palco.clientHeight / img.naturalHeight, 1) || 1;
-        v.s = s; v.tx = (palco.clientWidth - img.naturalWidth * s) / 2; v.ty = (palco.clientHeight - img.naturalHeight * s) / 2; pintar();
-      }
-      function zoom(k, cx, cy) { var s2 = Math.max(0.05, Math.min(12, v.s * k)), f = s2 / v.s; v.tx = cx - (cx - v.tx) * f; v.ty = cy - (cy - v.ty) * f; v.s = s2; pintar(); }
-      img.onload = ajustar;
-      img.onerror = function () {
-        er.innerHTML = "<b>N\u00E3o consegui abrir a ficha pela rede.</b><br>" + esc(fi.titulo) + (fi.pagina ? ", p\u00E1gina " + esc(fi.pagina) : "") + ". Confira a conex\u00E3o e tente de novo.";
-        er.hidden = false;
-      };
-      function mostrarFolha(i) {
-        ix = (i + folhas.length) % folhas.length; fi = folhas[ix]; er.hidden = true;
-        ov.querySelector('[data-bimexp="ficha-tit"]').textContent = fi.rotulo || fi.titulo;
-        ov.querySelector('[data-bimexp="ficha-n"]').textContent = (ix + 1) + " de " + folhas.length;
-        img.src = fi.url;
-      }
-      if (folhas) mostrarFolha(ix); else img.src = fi.url;
-      ov.addEventListener("click", function (e) {
-        var b = e.target.closest ? e.target.closest("[data-bimexp-acao]") : null; if (!b) return; var a = b.getAttribute("data-bimexp-acao");
-        if (a === "ficha-fechar") fecharFicha(); else if (a === "ficha-ajustar") ajustar();
-        else if (a === "ficha-ant" && folhas) mostrarFolha(ix - 1); else if (a === "ficha-prox" && folhas) mostrarFolha(ix + 1);
-        else if (a === "ficha-mais" || a === "ficha-menos") zoom(a === "ficha-mais" ? 1.4 : 1 / 1.4, palco.clientWidth / 2, palco.clientHeight / 2);
-      });
-      palco.addEventListener("wheel", function (e) { e.preventDefault(); var r = palco.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
-      /* arrasto com um ponteiro; a pinça com dois (a distância entre eles escala em torno do ponto médio) */
-      var pts = {}, p0 = null, dist0 = 0;
-      function n() { return Object.keys(pts).length; }
-      palco.addEventListener("pointerdown", function (e) {
-        pts[e.pointerId] = { x: e.clientX, y: e.clientY }; try { palco.setPointerCapture(e.pointerId); } catch (e1) {}
-        if (n() === 1) p0 = { x: e.clientX, y: e.clientY, tx: v.tx, ty: v.ty };
-        else if (n() === 2) { var k = Object.keys(pts); dist0 = Math.hypot(pts[k[0]].x - pts[k[1]].x, pts[k[0]].y - pts[k[1]].y); p0 = null; }
-      });
-      palco.addEventListener("pointermove", function (e) {
-        if (!pts[e.pointerId]) return; pts[e.pointerId] = { x: e.clientX, y: e.clientY };
-        if (n() === 1 && p0) { v.tx = p0.tx + e.clientX - p0.x; v.ty = p0.ty + e.clientY - p0.y; pintar(); }
-        else if (n() === 2 && dist0 > 0) {
-          var k = Object.keys(pts), a = pts[k[0]], b = pts[k[1]], dn = Math.hypot(a.x - b.x, a.y - b.y), r = palco.getBoundingClientRect();
-          if (dn > 0) { zoom(dn / dist0, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); dist0 = dn; }
-        }
-      });
-      function solta(e) { delete pts[e.pointerId]; dist0 = 0; p0 = n() === 1 ? (function () { var k = Object.keys(pts)[0]; return { x: pts[k].x, y: pts[k].y, tx: v.tx, ty: v.ty }; })() : null; }
-      palco.addEventListener("pointerup", solta); palco.addEventListener("pointercancel", solta);
-      return true;
-    }
-
-    function pecaHtml(uid) {
-      var dp = dadosPeca(uid); if (!dp) return "";
-      var vi = null; try { vi = global.PranchaViva && global.PranchaViva.volInfo ? global.PranchaViva.volInfo(dp) : null; } catch (_) { vi = null; }
-      var comp = vi ? vi.comprimentoTxt : (dp.comprimento ? String(dp.comprimento).replace(".", ",") + " m" : "");
-      var h = '<div class="bimexp-peca" data-bimexp="peca"><b>Pe\u00E7a ' + esc(dp.marca) + '</b><dl>' +
-        (dp.tipo ? "<dt>Tipo</dt><dd>" + esc(dp.tipo) + "</dd>" : "") + (dp.secao ? "<dt>Se\u00E7\u00E3o</dt><dd>" + esc(dp.secao) + "</dd>" : "") +
-        (comp ? "<dt>Comprimento</dt><dd>" + esc(comp) + "</dd>" : "") + "<dt>Furos</dt><dd>" + dp.nFuros + "</dd></dl>";
-      if (dp.nFuros) {
-        h += '<table data-bimexp="furos"><tr><th>s</th><th>\u00F8</th><th>Face</th><th>Liga\u00E7\u00E3o</th></tr>' + dp.furos.map(function (f) {
-          return "<tr><td>" + Math.round(f.s) + " mm</td><td>\u00F8" + (Math.round(f.d * 10) / 10 + "").replace(".", ",") + " mm</td><td>" + esc(f.face) + (f.passante ? " \u00B7 passante" : (f.prof ? " \u00B7 " + Math.round(f.prof) + " mm" : "")) + "</td><td>" + esc(f.ligacao || "\u2014") + "</td></tr>";
-        }).join("") + "</table>";
-      }
-      if (dp.ligacoes.length) h += '<div style="margin-top:6px"><span style="color:var(--bx-sub)">Liga\u00E7\u00F5es</span><ul data-bimexp="ligacoes" style="margin:2px 0 0 18px;padding:0">' + dp.ligacoes.map(function (l) { return "<li><b>" + esc(l.codigo) + "</b> \u00B7 " + esc(l.tipo) + "</li>"; }).join("") + "</ul></div>";
-      h += '<div class="bimexp-acoes">' + (dp.ficha ? '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-ficha">Abrir a ficha da pe\u00E7a</button>' : "") + '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-voltar">Voltar ao grupo</button></div></div>';
-      return h;
-    }
-    function cartaoOculto() { if (cartaoEl) cartaoEl.hidden = true; }
-    /* ⚠ o cartão e a ficha moram no <body>, acima de tudo (03/11/2026, revisão): com o 3D escondido (a tela do ERP, a Prancha Viva em 2D, outra aba de vista) eles ficavam por cima do que a pessoa está vendo. O 3D segue desenhando o tick com o canvas fora, então é o tick que confere. */
-    function canvasFora() {
-      if (S._principalOculta) return true;
-      var cv = S.renderer && S.renderer.domElement; if (!cv) return false;
-      if (cv.isConnected === false) return true;
-      return !!(cv.getClientRects && !cv.getClientRects().length);
-    }
-    var foraAntes = false;
-    function vigiarCanvas() {
-      var fora = canvasFora(); if (fora === foraAntes) return; foraAntes = fora;
-      if (fora) { cartaoOculto(); fecharFicha(); } else pintarCartao();   /* volta com o grupo ainda escolhido, ou segue escondido */
-    }
-    function pintarCartao() {
-      var d = global.document; if (!d || !d.body) return;
-      var g = grupo;
-      if (!g || !grupoCfg.cartao || canvasFora()) { cartaoOculto(); return; }
-      injetarCss();
-      if (!cartaoEl) {
-        cartaoEl = d.createElement("div"); cartaoEl.className = "bimexp-cartao"; cartaoEl.setAttribute("data-bimexp", "cartao"); cartaoEl.setAttribute("role", "dialog");
-        d.body.appendChild(cartaoEl);
-        cartaoEl.addEventListener("click", function (e) {
-          var b = e.target.closest ? e.target.closest("[data-bimexp-acao]") : null; if (!b || b.disabled) return;
-          var a = b.getAttribute("data-bimexp-acao");
-          if (a === "detalhar") { if (grupo && grupo.ficha) abrirFicha(grupo.ficha, grupo.fichas); }
-          else if (a === "explodir") { var r = grupoAbrir(); if (r && !r.ok && r.motivo) aviso(r.motivo); }
-          else if (a === "agrupar") { cartaoPeca = null; grupoAgrupar(); }
-          else if (a === "fechar") grupoFechar();
-          else if (a === "peca-voltar") { cartaoPeca = null; pintarCartao(); }
-          else if (a === "peca-ficha") { var dp = cartaoPeca ? dadosPeca(cartaoPeca) : null; if (dp && dp.ficha) abrirFicha({ titulo: dp.ficha.titulo, url: dp.ficha.url, pagina: dp.ficha.pagina, rotulo: dp.ficha.titulo + (dp.ficha.pagina ? ", p\u00E1gina " + dp.ficha.pagina : "") }); }
-        });
-      }
-      cartaoEl.className = "bimexp-cartao" + (escuro() ? " bimexp-escuro" : "") + (grupoCfg.topo != null ? " bimexp-topo" : "");
-      cartaoEl.style.setProperty("--bimexp-base", (grupoCfg.base || 0) + "px");
-      if (grupoCfg.topo != null) cartaoEl.style.setProperty("--bimexp-topo", grupoCfg.topo + "px");
-      cartaoEl.setAttribute("aria-label", g.titulo);
-      var semFicha = !g.ficha, aberto = g.aberto;
-      var h = '<div class="bimexp-tit"><b data-bimexp="titulo">' + esc(g.titulo) + '</b><span data-bimexp="n">' + g.n + (g.n === 1 ? " pe\u00E7a" : " pe\u00E7as") + (aberto ? " \u00B7 aberto" : "") + '</span></div>';
-      h += '<p class="bimexp-sub">' + (aberto ? "As pe\u00E7as est\u00E3o afastadas em camadas. Toque numa pe\u00E7a para ver os dados dela." : "M\u00F3dulo em destaque. Veja a ficha dele ou abra as pe\u00E7as.") + '</p>';
-      if (aberto && cartaoPeca) h += pecaHtml(cartaoPeca);
-      h += '<div class="bimexp-acoes">';
-      if (aberto) h += '<button type="button" class="bimexp-bt pri" data-bimexp-acao="agrupar">Agrupar</button>';
-      h += '<button type="button" class="bimexp-bt' + (aberto ? "" : " pri") + '" data-bimexp-acao="detalhar"' + (semFicha ? ' disabled title="Este grupo n\u00E3o tem ficha ligada"' : "") + '>Ver detalhamento</button>';
-      if (!aberto) h += '<button type="button" class="bimexp-bt" data-bimexp-acao="explodir"' + (g.n < 2 ? ' disabled title="Este m\u00F3dulo tem uma pe\u00E7a s\u00F3"' : "") + '>Ver explodida</button>';
-      h += '<button type="button" class="bimexp-bt" data-bimexp-acao="fechar">Fechar</button></div>';
-      if (semFicha) h += '<p class="bimexp-motivo" data-bimexp="motivo">Este grupo n\u00E3o tem ficha ligada.</p>';
-      cartaoEl.innerHTML = h; cartaoEl.hidden = false;
-    }
-    function aviso(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (_) {} try { if (S._hint) S._hint(t); } catch (_) {} }
-    function removerCartaoFicha() { fecharFicha(); if (cartaoEl) { try { cartaoEl.parentNode.removeChild(cartaoEl); } catch (_) {} cartaoEl = null; } }
-
-    /* O CLIQUE (a porta existente do js/bim.js: `S._aoClicarPeca`). Ligada só com a explodida pedida, com o modelo trazendo `vol`, e só se NINGUÉM
-       mais a usa (o coletor de peso/içamento manda); o js/bim.js já respeita as ferramentas de clique (trena, corte, área, ângulo, editor): com
-       elas ativas o clique é delas e este gancho nem é chamado. Peça sem volumetria e o vazio caem no clique de sempre (`S._cliqueNormal`). */
-    function cliqueNormal(e) { if (e && S._cliqueNormal) { try { S._cliqueNormal(e); } catch (_) {} } }
-    gancho = function (p, e) {
-      var uid = p && p.uid;
-      if (!uid) {   /* o vazio: tira o destaque; com o grupo aberto, agrupa antes */
-        if (grupo || temGrupoMovel()) grupoFechar();
-        cliqueNormal(e); return;
-      }
-      var g = grupoDaPeca(uid);
-      if (!g) { if (grupo || temGrupoMovel()) grupoFechar(); cliqueNormal(e); return; }
-      if (!grupo) { grupoEscolher(uid); return; }
-      if (grupo.modulo !== g.modulo || grupo.mid !== g.mid) { grupoFechar(); grupoEscolher(uid); return; }
-      if (!grupo.aberto) { grupoEscolher(uid); return; }   /* o cartão de 2 opções já está aberto: só a ficha passa a ser a da peça tocada */
-      /* grupo aberto, peça do grupo: seleção de sempre (o contorno, e no visor o cartão da peça que já existe); no BIM o cartão da peça é o nosso */
-      cliqueNormal(e);
-      if (!S._visitante) { cartaoPeca = uid; pintarCartao(); }
-    };
-    gancho._grupo = true;
-    function manterGancho() {
-      var quer = grupoCfg.clique && est.alvo === 1 && plano && plano.nVol > 0;
-      if (quer) { if (!S._aoClicarPeca) { ganchoAnterior = null; S._aoClicarPeca = gancho; } }
-      else if (S._aoClicarPeca === gancho) { S._aoClicarPeca = ganchoAnterior; ganchoAnterior = null; }
-    }
-    /* o Esc do grupo: fecha a ficha primeiro; depois agrupa e tira o destaque. Devolve true se tratou (a tela que tem Esc próprio — a Prancha Viva — pergunta antes) */
-    function grupoEsc() {
-      if (fichaEl) { fecharFicha(); return true; }
-      if (!(grupo || temGrupoMovel())) return false;
-      if (S._ferramentaClique && S._ferramentaClique()) return false;   /* a ferramenta de clique ativa é dona do Esc */
-      cartaoPeca = null; grupoFechar(); return true;
-    }
-    function aoTecla(e) {
-      if (!e || (e.key !== "Escape" && e.keyCode !== 27)) return;
-      /* ⚠ a mesma guarda do Esc da Prancha Viva (03/11/2026, revisão): o Esc de um modal, de um campo de texto ou de um 3D que não está na página não é do grupo */
-      var alvoE = e.target && e.target.tagName; if (/^(INPUT|TEXTAREA|SELECT)$/.test(alvoE || "")) return;
-      if (global.document.getElementById("modal-bg") || canvasFora()) return;
-      if (grupoEsc()) { e.stopPropagation(); e.preventDefault(); }
-    }
-    if (global.document && global.document.addEventListener) { global.document.addEventListener("keydown", aoTecla, true); teclaOn = true; }
-
-    /* ---------------------------------------------------------------- a RA nativa: o número em GEOMETRIA, um por módulo */
-    function pecasDeCotas() {
-      if (!cotas.on) return [];
-      var alvos = foco ? alvosFoco() : (temGrupoMovel() ? alvosGrupo() : alvosGerais()), out = [], mn = [1e30, 1e30, 1e30], mx = [-1e30, -1e30, -1e30];
-      alvos.forEach(function (a) { E.cantos(E.desloca(a.caixa, a.desl || [0, 0, 0])).forEach(function (p) { for (var i = 0; i < 3; i++) { if (p[i] < mn[i]) mn[i] = p[i]; if (p[i] > mx[i]) mx[i] = p[i]; } }); });
-      var lado = Math.max(mx[0] - mn[0], mx[2] - mn[2]); if (!(lado > 0)) return out;
-      var altura = lado * 0.012;
-      alvos.forEach(function (a) {
-        var m = Math.max(a.caixa.meia[0], a.caixa.meia[1], a.caixa.meia[2]) * 2, dz = a.desl || [0, 0, 0];
-        var centro = [a.caixa.c[0] + dz[0], a.caixa.c[1] + dz[1] + a.caixa.meia[1] + altura * 1.2, a.caixa.c[2] + dz[2]];
-        C.numeroPecas(C.fmtM(m), { centro: centro, altura: altura }).forEach(function (g) { out.push(g); });
-      });
-      return out;
-    }
-
-    /* ---------------------------------------------------------------- o tick */
-    function tick(dt) {
-      /* modelo trocado/refeito com a explodida ligada. ⚠ Se o modelo novo não tem o modo (dMap vazio), o estado ZERA (03/11/2026, revisão):
-         com `alvo = 1` e nada para mover, "Explodir" pedia o que já estava pedido e ficava morto até recarregar a página */
-      if ((ativoAplicado || est.alvo === 1) && assinatura() !== sig) {
-        if (ativoAplicado) finalizar();
-        grupoSnapFechar();   /* o grupo é de um modelo que acabou de mudar */
-        plano = null; var p2 = reindexar(); dMap = (modoId && p2.desl[modoId]) || {}; gen++;
-        if (!Object.keys(dMap).length) { est.t = 0; est.k = 0; est.alvo = 0; est.movendo = false; modoId = null; enquadrarAoFim = false; camGuardada = null; camEnq = null; cotas.k = -1; }
-        else if (est.alvo === 1) aplicar(est.k);
-      }
-      if (est.movendo || est2.movendo || ativoAplicado) {
-        E.passo(est, (dt || 0) * 1000); E.passo(est2, (dt || 0) * 1000);
-        if (est.mudou || est2.mudou || (ativoAplicado && precisaReaplicar())) aplicar(est.k, est2.k);
-        /* o grupo terminou de fechar: sai do canal (a posição já é a do modo) */
-        if (est2.k === 0 && !est2.movendo && est2.alvo === 0 && temGrupoMovel()) { dMap2 = {}; gen++; if (ativoAplicado) aplicar(est.k, 0); cotas.k = -1; }
-        if (est.k === 0 && est2.k === 0 && !est.movendo && !est2.movendo && ativoAplicado) finalizar();
-      }
-      var movendoAgora = !!(est.movendo || est2.movendo);
-      if (movAntes && !movendoAgora) contornoDeNovo();   /* o fim do movimento: o contorno da seleção acompanha a peça */
-      movAntes = movendoAgora;
-      if (grupoEnqAoFim && !est.movendo && !est2.movendo) { grupoEnqAoFim = false; if (!foco) { try { enquadrarGrupo(); } catch (eG) {} } }
-      /* ⚠ mesma regra do foco: toda seleção nova limpa o raio-X (js/bim.js), e o clique que escolhe o grupo também seleciona */
-      if (grupo && !foco && (S._selN || 0) !== grupo.sel) grupoRaio();
-      if (enquadrarAoFim && !est.movendo) { enquadrarAoFim = false; if (!foco) { try { enquadrarConjunto(); } catch (eF) {} } }
-      if (foco && foco.reenq && !est.movendo) { foco.reenq = false; try { enquadrarPecaFoco(); } catch (eP) {} }   /* a peça em foco acompanha o Explodir/Montar */
-      /* ⚠ o clique que chamou o foco também seleciona a peça, e toda seleção nova limpa o raio-X (js/bim.js, "nova seleção reseta"):
-         sem isto o resto do modelo voltava opaco um instante depois do toque. Só quando a SELEÇÃO muda: o botão Restaurar segue valendo. */
-      if (foco && (S._selN || 0) !== foco.sel) { foco.sel = S._selN || 0; if (S._raioXChaves) S._raioXChaves([foco.chave], false); semRecado(); }
-      manterGancho(); vigiarCanvas();
-      if (cotas.on) atualizarCotas(false);
-      vigiarFita(dt);
-    }
-    /* o botão Explodir se desabilita sozinho, com o MOTIVO, quando o modelo não tem o que explodir (uma vez por segundo) */
-    var _fitaSig = null, _fitaAcc = 0;
-    function vigiarFita(dt) {
-      _fitaAcc += dt || 0; if (_fitaAcc < 1) return; _fitaAcc = 0;
-      var R = global.BimRibbon; if (!R || !R.desabilitar) return;
-      var i = info(), mot = i.modos.length ? "" : i.motivo, sg = mot + "|" + i.modos.map(function (m) { return m.id; }).join();
-      if (sg === _fitaSig) return; _fitaSig = sg;
-      R.desabilitar("explodir", mot); R.desabilitar("explodir-montar", mot);
-      E.ORDEM.forEach(function (m) { var tem = i.modos.some(function (x) { return x.id === m.id; }); R.desabilitar("explodir-" + m.id, tem ? "" : "Este modelo não tem o modo " + m.nome + "."); });
-      try { if (global.BimShell && global.BimShell.pintarFita) global.BimShell.pintarFita(); } catch (_) {}
-    }
-    S._tickExtra.push(tick);
-
-    /* gancho de teste: o estado BYTE A BYTE do que a explodida mexe — o hash dos buffers de posição (mesclado e arestas) e
-       o das matrizes das malhas reais. "Montar volta exato" é comparar dois destes. `uids` pede o 1º vértice do mesclado
-       de cada peça (em coordenadas do modelo: a posição do buffer + a origem do mesclado) */
-    function prova(uids) {
-      function fnv(h, u8) { for (var i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619) >>> 0; } return h; }
-      var hb = 2166136261, hm = 2166136261, ha = 2166136261, nA = 0, nP = 0, nM = 0, mf = 0, ex = 0, verts = {}, arVerts = {}, pedidos = {}, vers = [];
-      (uids || []).forEach(function (u) { pedidos[u] = 1; });
-      modelos().forEach(function (mo) {
-        if (mo._agreg) mescladas(mo._agreg).forEach(function (pt) {
-          var a = pt.malha.geometry.attributes.position.array; hb = fnv(hb, new Uint8Array(a.buffer, a.byteOffset, a.byteLength)); nP++; vers.push(pt.malha.geometry.attributes.position.version);
-          pt.faixas.forEach(function (f) { var u = uidDe(f.ref); if (u && pedidos[u] && !verts[u]) { var o = f.iniVert * 3; verts[u] = [a[o] + pt.malha.position.x, a[o + 1] + pt.malha.position.y, a[o + 2] + pt.malha.position.z]; } });
-        });
-        var ar = S._arestasDoModelo ? S._arestasDoModelo(mo.mid) : null;
-        if (ar && ar.ls) {
-          var b = ar.ls.geometry.attributes.position.array; hb = fnv(hb, new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); ha = fnv(ha, new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); nA++;
-          ar.faixas.forEach(function (f) { var u = uidDe(f.ref); if (u && pedidos[u] && !arVerts[u]) { var o2 = f.ini * 3; arVerts[u] = [b[o2] + ar.ls.position.x, b[o2 + 1] + ar.ls.position.y, b[o2 + 2] + ar.ls.position.z]; } });
-        }
-      });
-      Object.keys(malhas).forEach(function (u) { malhas[u].forEach(function (m) {
-        var e = new Float64Array(m.matrix.elements); hm = fnv(hm, new Uint8Array(e.buffer)); nM++;
-        if (m.userData._matFechada) mf++; if (m.userData._explPos0) ex++;
-      }); });
-      var meshes = {};
-      var mats = {}, quats = {}, escs = {};
-      Object.keys(pedidos).forEach(function (u) { var m = (malhas[u] || [])[0]; if (m) { meshes[u] = [m.position.x, m.position.y, m.position.z]; mats[u] = m.matrix.elements.slice(); quats[u] = [m.quaternion.x, m.quaternion.y, m.quaternion.z, m.quaternion.w]; escs[u] = [m.scale.x, m.scale.y, m.scale.z]; } });
-      return { mats: mats, quats: quats, escs: escs, buf: hb.toString(16), mat: hm.toString(16), ha: nA ? ha.toString(16) : "0", arestas: nA, arVerts: arVerts, partes: nP, malhas: nM, matFechadas: mf, explPos0: ex, verts: verts, meshes: meshes, vers: vers };
-    }
-
-    function dispor() {
-      grupoSnapFechar();
-      if (S._aoClicarPeca === gancho) S._aoClicarPeca = ganchoAnterior;
-      if (teclaOn && global.document) { try { global.document.removeEventListener("keydown", aoTecla, true); } catch (_) {} teclaOn = false; }
-      removerCartaoFicha();
-      if (ativoAplicado) { est.t = 0; est.k = 0; est.movendo = false; try { aplicar(0, 0); finalizar(); } catch (_) {} }
-      desmontarCotas(); cotas.on = false; foco = null; grupo = null; pintarBotaoCotas(false);
-      var i = S._tickExtra.indexOf(tick); if (i !== -1) S._tickExtra.splice(i, 1);
-    }
-
-    return { tick: tick, info: info, explodir: explodir, montar: montar, montarAgora: montarAgora, ligada: ligada, chaveRA: chaveRA, estado: estado, cotasVivas: function (l) { grupoCotasNos = false; return cotasVivas(l); }, cotasLigadas: function () { return cotas.on; },
-      focoPeca: focoPeca, focoSair: focoSair, focoAtual: function () { return foco ? foco.uid : null; }, dadosPeca: dadosPeca, diag: diag, recalcular: recalcular,
-      pecasDeCotas: pecasDeCotas, dispor: dispor, prova: prova, _estado: est, _estado2: est2,
-      grupoDaPeca: function (uid) { var g = grupoDaPeca(uid); return g ? { modulo: g.modulo, mid: g.mid, titulo: g.titulo, n: g.n, ficha: g.ficha, uids: g.uids } : null; },
-      grupoEscolher: grupoEscolher, grupoAbrir: grupoAbrir, grupoAgrupar: grupoAgrupar, grupoFechar: grupoFechar, grupoEstado: grupoEstado,
-      grupoOpcoes: function (o) {
-        if (o && typeof o.cotasAuto === "boolean") grupoCfg.cotasAuto = o.cotasAuto;
-        if (o && typeof o.cartao === "boolean") { grupoCfg.cartao = o.cartao; pintarCartao(); }
-        if (o && typeof o.clique === "boolean") { grupoCfg.clique = o.clique; manterGancho(); }
-        /* onde o cartão fica: `base` = px livres embaixo (barras da tela que o chama); `topo` = px do cabeçalho (o cartão passa para cima) */
-        if (o && typeof o.base === "number" && isFinite(o.base)) { grupoCfg.base = o.base; pintarCartao(); }
-        if (o && (typeof o.topo === "number" || o.topo === null)) { grupoCfg.topo = o.topo; pintarCartao(); }
-        return { cotasAuto: grupoCfg.cotasAuto, cartao: grupoCfg.cartao, clique: grupoCfg.clique, base: grupoCfg.base, topo: grupoCfg.topo };
-      },
-      grupoEsc: grupoEsc, abrirFicha: abrirFicha, fecharFicha: fecharFicha, cartaoAtual: function () { return cartaoEl && !cartaoEl.hidden ? cartaoEl : null; },
-      grupoOuvir: function (fn) { grupoOuvinte = typeof fn === "function" ? fn : null; } };
-  }
-
-  /* ---------------------------------------------------------------- a fita: Vista › Explodida */
-  var ROTULO_MODO = { geral: "Explodida geral", paineis: "Painéis", niveis: "Níveis", coberturas: "Coberturas" };
-  function registrar(reg, g) {
-    var R = global.BimRibbon;
-    if (!reg) return false;
-    function B() { return global.BIM; }
-    function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (_) {} }
-    function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "aviso"); } catch (_) {} }
-    if (R && R.acrescentar) R.acrescentar("vista", "Vista", "Explodida", [
-      { id: "explodir", rotulo: "Explodir", icone: "camadas", grande: true, tipo: "menu", requer: "modelo",
-        /* os ids dos itens ficam LITERAIS aqui dentro: o test-bimdisciplinas lê o código-fonte da chamada e confere cada um com a disciplina */
-        itens: [{ id: "explodir-geral", rotulo: "Explodida geral", icone: "camadas" }, { id: "explodir-paineis", rotulo: "Painéis", icone: "camadas" },
-          { id: "explodir-niveis", rotulo: "Níveis", icone: "camadas" }, { id: "explodir-coberturas", rotulo: "Coberturas", icone: "camadas" }],
-        dica: "Afasta as peças do modelo para ver cada uma: explodida geral, só os painéis, os níveis ou as coberturas — o afastamento que o projeto traz. Sem isso no arquivo, os pavimentos se afastam uns dos outros. Montar volta tudo ao lugar." },
-      { id: "explodir-montar", rotulo: "Montar", icone: "voltar", requer: "modelo", dica: "Devolve as peças à posição original (exatamente a de antes de explodir)." },
-      { id: "cotas-vivas", rotulo: "Cotas\nvivas", icone: "regua", tipo: "alterna", requer: "modelo",
-        dica: "Mede cada módulo na tela, em tempo real: a cota fica na aresta de silhueta, afastada da peça, com o texto sempre legível, e acompanha a câmera e a explodida. Com uma peça em foco, mostra comprimento, altura, largura e os furos." }
-    ]);
-    function modo(id) {
-      return function () {
-        var b = B(), r = b && b.explodir ? b.explodir(id) : { ok: false, motivo: "O 3D não está aberto." };
-        if (!r.ok) { toast(r.motivo || "Não há o que explodir neste modelo.", "aviso"); return false; }
-        if (r.modo !== id) status("Este modelo não tem o modo " + (ROTULO_MODO[id] || id) + ": usei " + (ROTULO_MODO[r.modo] || r.modo) + ".");
-        else status("Explodida: " + (ROTULO_MODO[r.modo] || r.modo) + (r.auto ? " (automática: o arquivo não traz afastamentos, os pavimentos se afastam)" : "") + ". Montar volta ao original.");
-        return true;
-      };
-    }
-    global.BimExplodir.ORDEM.forEach(function (m) { reg["explodir-" + m.id] = modo(m.id); });
-    reg.explodir = function () { var i = B() && B().explodirInfo ? B().explodirInfo() : null; return modo(i && i.modos.length ? i.modos[0].id : "geral")(); };
-    reg["explodir-montar"] = function () { var b = B(); if (!b || !b.explodirMontar) return false; b.explodirMontar(); status("Peças de volta ao lugar."); return true; };
-    reg["cotas-vivas"] = function (e) {
-      var b = B(); if (!b || !b.cotasVivas) return false;
-      var on = b.cotasVivas(!!e.ligado);
-      try { R.setAtivo("cotas-vivas", !!on); } catch (_) {}
-      status(on ? "Cotas vivas ligadas: acompanham a câmera e a explodida." : "Cotas vivas desligadas.");
-      return true;
-    };
-    return true;
-  }
-
-  var BimExplodirUI = { criar: criar, registrar: registrar, GRANDE: GRANDE, TETO_TEX: TETO_TEX };
-  global.BimExplodirUI = BimExplodirUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimExplodirUI;
+/*RA:33835f6acf6841abf610d158683370f5:bb40cb073d0d6aec6fce6ec6730e81c9*/
+(function (a) {
+"use strict";
+var b = 400000;
+var c = 100;
+var d = 96;
+var e = 72;
+function f(j, k) {
+var l = a.BimExplodir, m = a.BimCotaViva;
+var n = l.novoEstado(), o = null, p = {}, q = 0, r = [], s = false;
+var t = l.novoEstado(), u = {}, v = null, w = { cotasAuto: true, cartao: true, clique: true, base: 0, topo: null }, x = null, y = null, z = false, A = false, B = null;
+var C = null, D = null, E = {}, F = false;
+var G = { on: false, g: null, lin: null, linPos: null, sprites: [], tex: {}, nTex: 0, ordemTex: [], nDispose: 0, ultimo: 0, sigCam: null, k: -1, itens: [], marcas: [], seq: 0, foco: -1 };
+var H = null;
+var I = null, J = null, K = false, L = 0, M = [];
+var N = new k.Matrix4(), O = new k.Matrix4(), P = new k.Vector3(), Q = new k.Vector3(), R = new k.Vector3();
+function S() { return j.modelos || []; }
+function T() {
+var Sb = null;
+try { Sb = a.BIM && a.BIM._coordMatriz ? a.BIM._coordMatriz() : null; } catch (Tb) { Sb = null; }
+return (Sb && Sb.length === 16 && !l.ehIdentidade(Sb)) ? Sb : null;
+}
+function U(Sb) {
+if (!Sb || typeof Sb !== "object") return 0;
+if (!Sb.__explId) { try { Object.defineProperty(Sb, "__explId", { value: ++L, enumerable: false }); } catch (Tb) { return 0; } }
+return Sb.__explId;
+}
+function V() {
+var Sb = "";
+S().forEach(function (Tb) { Sb += Tb.mid + ":" + U(Tb.grupo) + ":" + U(Tb.elementos) + ":" + (Tb.elementos ? Tb.elementos.length : 0) + ":" + (Tb.grupo ? Tb.grupo.children.length : 0) + "|"; });
+if (S().some(W)) Sb += X().map(function (Tb) { return Tb.nome + "@" + Tb.y + "/" + (Tb.pe || ""); }).join(",");
+return Sb;
+}
+function W(Sb) { return !!(Sb && Sb.editor && !(Sb.pavimentos || []).some(function (Tb) { return Tb && Tb.eids; })); }
+function X() {
+var Sb = []; try { Sb = a.Bim2D && a.Bim2D.niveis ? a.Bim2D.niveis() || [] : []; } catch (Tb) { Sb = []; }
+return Sb.map(function (Tb) { return { nome: Tb.nome, y: +Tb.y, pe: +(Tb.pe || Tb.peDireito || Tb.peDireitoDeclarado) || null }; });
+}
+var Y = new k.Box3();
+function Z(Sb, Tb) {
+var Ub = l.faixasDosNiveis(X()), Vb = {};
+if (!Ub.length || !Sb.grupo) return;
+Sb.grupo.children.forEach(function (Wb) {
+if (!Wb.isMesh || Wb.userData.expressID == null || !Wb.geometry || !Wb.geometry.attributes || !Wb.geometry.attributes.position) return;
+if (!Wb.geometry.boundingBox) Wb.geometry.computeBoundingBox();
+Y.copy(Wb.geometry.boundingBox).applyMatrix4(Wb.userData._matFechada || Wb.matrix);
+var Xb = Sb.mid + ":" + Wb.userData.expressID; if (isFinite(Y.min.y) && !(Vb[Xb] <= Y.min.y)) Vb[Xb] = Y.min.y;
+});
+Object.keys(Vb).forEach(function (Wb) { Tb[Wb] = l.pavimentoDaCota(Vb[Wb], Ub); });
+}
+function _() {
+var Sb = V();
+if (Sb === D && C) return C;
+D = Sb; E = {}; $ = {}; M = [];
+var Tb = [], Ub = 0, Vb = {}, Wb = false;
+S().forEach(function (Xb) {
+if (W(Xb)) { Z(Xb, Vb); Wb = true; }
+var Yb = (Xb.pavimentos || []).filter(function (Zb) { return Zb && Zb.eids; }).slice();
+Yb.sort(function (Zb, _b) { return (Zb.y0 == null ? 1e9 : Zb.y0) - (_b.y0 == null ? 1e9 : _b.y0); });
+Yb.forEach(function (Zb, _b) {
+var $b = null; for (var ac = _b + 1; ac < Yb.length; ac++) if (Yb[ac].y0 != null && Zb.y0 != null && Yb[ac].y0 > Zb.y0 + 0.2) { $b = Yb[ac].y0; break; }
+Zb.eids.forEach(function (bc) { Vb[Xb.mid + ":" + bc] = { nome: Zb.nome, y0: Zb.y0, y1: $b }; });
+});
+if (Xb.grupo) Xb.grupo.children.forEach(function (Zb) {
+if (!Zb.isMesh || Zb.userData.expressID == null) return;
+var _b = Xb.mid + ":" + Zb.userData.expressID; if (!E[_b]) M.push(_b); (E[_b] = E[_b] || []).push(Zb);
+});
+});
+S().forEach(function (Xb) {
+(Xb.elementos || []).forEach(function (Yb) {
+var Zb = Vb[Yb.uid] || {};
+if (Yb.vol) Ub++;
+Tb.push({ uid: Yb.uid, modulo: Yb.vol ? Yb.vol.modulo : null, carimbo: Yb.vol ? (Yb.vol.explodir || "") : "", pav: Zb.nome, y0: Zb.y0, y1: Zb.y1 });
+});
+});
+C = l.plano(Tb, { matriz: T(), folga: Wb ? l.FOLGA_EDITOR : 0 });
+C.nVol = Ub; C.nPecas = Tb.length;
+return C;
+}
+var $ = {};
+function aa(Sb) {
+var Tb = null;
+S().forEach(function (Ub) { if (Tb) return; (Ub.elementos || []).forEach(function (Vb) { if (!Tb && Vb.uid === Sb) Tb = Vb; }); });
+return Tb;
+}
+function ba(Sb) {
+var Tb = aa(Sb); if (!Tb || !Tb.vol) return null;
+var Ub = Tb.vol, Vb = l.lerFuros(Ub.furos), Wb = l.lerLigacoes(Ub.ligacoes), Xb = l.lerFicha(Ub.ficha, a.location && a.location.origin);
+return { uid: Sb, chave: Tb.chave, globalId: Tb.globalId, marca: Ub.marca || "", modulo: Ub.modulo || "", tipo: Ub.tipo || "", secao: Ub.secao || "",
+comprimento: Ub.comprimento || "", furos: Vb, ligacoes: Wb, ficha: Xb, nFuros: Vb.length, nome: Tb.nome || "" };
+}
+function ca() {
+var Sb = _();
+return { modos: Sb.modos.map(function (Tb) { return { id: Tb.id, nome: Tb.nome, n: Tb.n }; }), auto: !!Sb.auto, nPecas: Sb.nPecas, nVol: Sb.nVol,
+motivo: Sb.modos.length ? "" : (Sb.nPecas ? "As peças deste modelo estão todas no mesmo pavimento e nenhuma traz afastamento definido: não há o que explodir." : "Nenhum modelo aberto.") };
+}
+function da() {
+var Sb = 0, Tb = false;
+S().forEach(function (Ub) { if (Ub._agreg) { Tb = true; ea(Ub._agreg).forEach(function (Vb) { Sb += Vb.malha.geometry.attributes.position.count; }); } });
+if (!Tb) Object.keys(E).forEach(function (Ub) { E[Ub].forEach(function (Vb) { if (Vb.geometry && Vb.geometry.attributes.position) Sb += Vb.geometry.attributes.position.count; }); });
+return Sb;
+}
+function ea(Sb) { return Sb ? Sb.partes.concat(Sb.porMat || []) : []; }
+function fa(Sb) { return Sb && Sb.userData ? (Sb.userData.mid + ":" + Sb.userData.expressID) : null; }
+function ga(Sb, Tb, Ub, Vb, Wb, Xb, Yb) {
+var Zb = Tb.array, _b = Sb._explBase, $b = false;
+if (!_b || _b.arr !== Zb) { _b = Sb._explBase = { arr: Zb, base: new Float32Array(Zb), gen: -1, lista: null }; }
+if (_b.gen !== q) {
+Zb.set(_b.base);
+_b.lista = [];
+for (var ac = 0; ac < Ub.length; ac++) {
+var bc = Ub[ac], cc = fa(bc.ref), dc = cc ? p[cc] : null, ec = cc ? u[cc] : null;
+if (dc || ec) _b.lista.push({ ini: bc[Xb], n: bc[Yb], d: dc, s: ec });
+}
+_b.gen = q; $b = true;
+}
+var fc = _b.base, gc = _b.lista;
+for (var hc = 0; hc < gc.length; hc++) {
+var ic = gc[hc], jc = (ic.d ? ic.d[0] * Vb : 0) + (ic.s ? ic.s[0] * Wb : 0), kc = (ic.d ? ic.d[1] * Vb : 0) + (ic.s ? ic.s[1] * Wb : 0), lc = (ic.d ? ic.d[2] * Vb : 0) + (ic.s ? ic.s[2] * Wb : 0), mc = ic.ini * 3, nc = mc + ic.n * 3;
+for (; mc < nc; mc += 3) { Zb[mc] = fc[mc] + jc; Zb[mc + 1] = fc[mc + 1] + kc; Zb[mc + 2] = fc[mc + 2] + lc; }
+}
+if (gc.length || Vb === 0 || $b) Tb.needsUpdate = true;
+}
+function ha(Sb, Tb) {
+var Ub = Sb._explBase; if (!Ub) return;
+if (Ub.arr === Tb.array) { Tb.array.set(Ub.base); Tb.needsUpdate = true; }
+Sb._explBase = null;
+}
+function ia(Sb) {
+var Tb = j._focoFantasma ? j._focoFantasma() : null; if (!Tb || !Tb.cheio) return;
+Sb(Tb.cheio, Tb.geo.attributes.position, "iniVert", "nVert");
+if (Tb.linhasGeo) Sb(Tb.tracos, Tb.linhasGeo.attributes.position, "ini", "n");
+}
+function ja() { var Sb = Object.keys(p); Object.keys(u).forEach(function (Tb) { if (!p[Tb]) Sb.push(Tb); }); return Sb; }
+function ka(Sb, Tb) {
+if (Tb === undefined) Tb = t.k;
+ja().forEach(function (Ub) {
+var Vb = p[Ub], Wb = u[Ub], Xb = E[Ub] || [];
+var Yb = (Vb ? Vb[0] * Sb : 0) + (Wb ? Wb[0] * Tb : 0), Zb = (Vb ? Vb[1] * Sb : 0) + (Wb ? Wb[1] * Tb : 0), _b = (Vb ? Vb[2] * Sb : 0) + (Wb ? Wb[2] * Tb : 0);
+for (var $b = 0; $b < Xb.length; $b++) {
+var ac = Xb[$b], bc = ac.userData;
+if (!bc._explPos0) {
+bc._explPos0 = ac.position.clone(); bc._explQuat0 = ac.quaternion.clone(); bc._explEsc0 = ac.scale.clone();
+if (!bc._matFechada) { bc._matFechada = ac.matrix.clone(); bc._explCriouMat = true; }
+r.push(ac);
+}
+ac.position.set(bc._explPos0.x + Yb, bc._explPos0.y + Zb, bc._explPos0.z + _b);
+ac.updateMatrix(); ac.matrixWorldNeedsUpdate = true;
+}
+});
+S().forEach(function (Ub) {
+if (Ub._agreg) ea(Ub._agreg).forEach(function (Wb) { ga(Wb, Wb.malha.geometry.attributes.position, Wb.faixas, Sb, Tb, "iniVert", "nVert"); });
+var Vb = j._arestasDoModelo ? j._arestasDoModelo(Ub.mid) : null;
+if (Vb && Vb.ls) ga(Vb, Vb.ls.geometry.attributes.position, Vb.faixas, Sb, Tb, "ini", "n");
+});
+ia(function (Ub, Vb, Wb, Xb) { ga(Ub, Vb, Ub.faixas, Sb, Tb, Wb, Xb); });
+s = true;
+}
+function la() {
+r.forEach(function (Sb) {
+var Tb = Sb.userData;
+if (Tb._explPos0) { Sb.position.copy(Tb._explPos0); delete Tb._explPos0; }
+if (Tb._explQuat0) { Sb.quaternion.copy(Tb._explQuat0); delete Tb._explQuat0; }
+if (Tb._explEsc0) { Sb.scale.copy(Tb._explEsc0); delete Tb._explEsc0; }
+if (Tb._explCriouMat) { delete Tb._matFechada; delete Tb._explCriouMat; }
+Sb.updateMatrix(); Sb.matrixWorldNeedsUpdate = true;
+});
+r = [];
+S().forEach(function (Sb) {
+if (Sb._agreg) ea(Sb._agreg).forEach(function (Ub) { ha(Ub, Ub.malha.geometry.attributes.position); });
+var Tb = j._arestasDoModelo ? j._arestasDoModelo(Sb.mid) : null;
+if (Tb && Tb.ls) ha(Tb, Tb.ls.geometry.attributes.position);
+});
+ia(function (Sb, Tb) { ha(Sb, Tb); });
+s = false;
+}
+function ma() {
+var Sb = false;
+S().forEach(function (Tb) {
+if (Tb._agreg) ea(Tb._agreg).forEach(function (Wb) { var Xb = Wb._explBase; if (!Xb || Xb.arr !== Wb.malha.geometry.attributes.position.array) Sb = true; });
+var Ub = j._arestasDoModelo ? j._arestasDoModelo(Tb.mid) : null;
+if (Ub && Ub.ls) { var Vb = Ub._explBase; if (!Vb || Vb.arr !== Ub.ls.geometry.attributes.position.array) Sb = true; }
+});
+ia(function (Tb, Ub) { if (!Tb._explBase || Tb._explBase.arr !== Ub.array) Sb = true; });
+ja().forEach(function (Tb) { (E[Tb] || []).forEach(function (Ub) { if (!Ub.userData._explPos0) Sb = true; }); });
+return Sb;
+}
+var na = false;
+function oa() { return (typeof performance !== "undefined") ? performance.now() : Date.now(); }
+function pa() {
+if (!j.camera || !j.orbit || !j._voarCam) return false;
+if ((j.xr && j.xr.on) || (j.fly && j.fly.on) || (j.planta && j.planta.on) || (j.corteL && j.corteL.on) || (j.trava && j.trava.on)) return false;
+return true;
+}
+function qa() {
+var Sb = j.camera; if (!pa()) return;
+var Tb = new k.Box3().setFromObject(j.modelRoot); if (Tb.isEmpty()) return;
+var Ub = [], Vb = new k.Vector3(), Wb = 0;
+j.modelRoot.traverseVisible(function (Xb) { if (Xb.isMesh) Wb++; });
+if (Wb <= 20000) {
+j.modelRoot.updateMatrixWorld(true);
+j.modelRoot.traverseVisible(function (Xb) {
+if (!Xb.isMesh || !Xb.geometry) return;
+if (!Xb.geometry.boundingBox) Xb.geometry.computeBoundingBox();
+var Yb = Xb.geometry.boundingBox; if (!Yb) return;
+[Yb.min.x, Yb.max.x].forEach(function (Zb) { [Yb.min.y, Yb.max.y].forEach(function (_b) { [Yb.min.z, Yb.max.z].forEach(function ($b) { Vb.set(Zb, _b, $b).applyMatrix4(Xb.matrixWorld); Ub.push([Vb.x, Vb.y, Vb.z]); }); }); });
+});
+}
+if (!Ub.length) [Tb.min.x, Tb.max.x].forEach(function (Xb) { [Tb.min.y, Tb.max.y].forEach(function (Yb) { [Tb.min.z, Tb.max.z].forEach(function (Zb) { Ub.push([Xb, Yb, Zb]); }); }); });
+J = ra(Ub, Tb);
+}
+function ra(Sb, Tb, Ub) {
+var Vb = j.camera;
+var Wb = Tb.getCenter(new k.Vector3()), Xb = Vb.position.clone().sub(j.orbit.target);
+if (!(Xb.lengthSq() > 1e-6)) Xb.set(0.7, 0.55, 0.8);
+Xb.normalize();
+var Yb = new k.Vector3().crossVectors(Vb.up, Xb).normalize(), Zb = new k.Vector3().crossVectors(Xb, Yb).normalize();
+var _b = Infinity, $b = -Infinity, ac = Infinity, bc = -Infinity;
+Sb.forEach(function (fc) { var gc = fc[0] - Wb.x, hc = fc[1] - Wb.y, ic = fc[2] - Wb.z, jc = gc * Yb.x + hc * Yb.y + ic * Yb.z, kc = gc * Zb.x + hc * Zb.y + ic * Zb.z; if (jc < _b) _b = jc; if (jc > $b) $b = jc; if (kc < ac) ac = kc; if (kc > bc) bc = kc; });
+Wb.addScaledVector(Yb, (_b + $b) / 2).addScaledVector(Zb, (ac + bc) / 2);
+var cc = l.distanciaParaCaber(Sb, [Wb.x, Wb.y, Wb.z], [Xb.x, Xb.y, Xb.z], [Yb.x, Yb.y, Yb.z], [Zb.x, Zb.y, Zb.z], Vb.fov, Vb.aspect || 1, 1.06 / ((Ub && Ub.frac) || 1));
+if (Ub && Ub.desc) Wb.addScaledVector(Zb, -Ub.desc * 2 * cc * Math.tan(Vb.fov * Math.PI / 360));
+var dc = Tb.getSize(new k.Vector3()).length() / 2;
+if (Vb.far < cc + dc * 4) { Vb.far = cc + dc * 4; Vb.updateProjectionMatrix(); }
+var ec = Wb.clone().add(Xb.multiplyScalar(cc));
+j._voarCam(ec, Wb, 0.55);
+return { p: ec.clone(), t: Wb.clone(), em: oa() };
+}
+function sa(Sb) {
+var Tb = Math.max(0.02, Sb.p.distanceTo(Sb.t) * 0.01);
+return (oa() - Sb.em < 700) || (j.camera.position.distanceTo(Sb.p) <= Tb && j.orbit.target.distanceTo(Sb.t) <= Tb);
+}
+function ta() {
+var Sb = I, Tb = J; I = null; J = null;
+if (!Sb || !Tb || !pa()) return false;
+if (!sa(Tb)) return false;
+j._voarCam(Sb.p, Sb.t, 0.55);
+return true;
+}
+function ua(Sb, Tb) { var Ub = Math.max(0.02, Tb.p.distanceTo(Tb.t) * 0.01); return Sb.p.distanceTo(Tb.p) <= Ub && Sb.t.distanceTo(Tb.t) <= Ub; }
+function va() {
+var Sb = x, Tb = y; x = null; y = null; z = false;
+if (!Sb || !Tb || !pa()) return false;
+if (!sa(Tb)) return false;
+j._voarCam(Sb.p, Sb.t, 0.55);
+return true;
+}
+function wa() {
+if (!pa()) return;
+var Sb = new k.Box3(), Tb = [], Ub = j.modelRoot.matrixWorld, Vb = new k.Vector3();
+j.modelRoot.updateMatrixWorld(true);
+Object.keys(u).forEach(function (Wb) {
+var Xb = Ha(Wb); if (!Xb) return;
+l.cantos(l.desloca(Xb, Ia(Wb))).forEach(function (Yb) { Vb.set(Yb[0], Yb[1], Yb[2]).applyMatrix4(Ub); Tb.push([Vb.x, Vb.y, Vb.z]); Sb.expandByPoint(Vb); });
+});
+if (!Tb.length || Sb.isEmpty()) return;
+y = ra(Tb, Sb, xa());
+}
+function xa() {
+var Sb = j.renderer && j.renderer.domElement; if (!Sb || !ob || ob.hidden || !Sb.getBoundingClientRect) return null;
+var Tb = ob.getBoundingClientRect(), Ub = Sb.getBoundingClientRect();
+if (!(Ub.height > 0) || Tb.left >= Ub.right || Tb.right <= Ub.left) return null;
+var Vb = (Tb.top + Tb.bottom) / 2 > (Ub.top + Ub.bottom) / 2, Wb = Vb ? Ub.bottom - Tb.top : Tb.bottom - Ub.top;
+Wb = Math.max(0, Math.min(Ub.height * 0.5, Wb)); if (!Wb) return null;
+return { frac: 1 - Wb / Ub.height, desc: (Vb ? 1 : -1) * Wb / (2 * Ub.height) };
+}
+function ya() { return n.alvo === 1 || n.k > 0 || !!n.movendo || s; }
+function za() { return Object.keys(u).length > 0; }
+function Aa() {
+var Sb = j.selected; if (!Sb || !j._contornoSelecao) return;
+try { Sb.updateMatrixWorld(true); j._contornoSelecao(Sb); } catch (Tb) {}
+}
+function Ba() {
+if (!H) return;
+var Sb = Ha(H.uid); if (!Sb) return;
+var Tb = l.desloca(Sb, Ia(H.uid)), Ub = l.cantos(Tb), Vb = new k.Box3();
+Ub.forEach(function (Wb) { Vb.expandByPoint(new k.Vector3(Wb[0], Wb[1], Wb[2])); });
+Vb.applyMatrix4(j.modelRoot.matrixWorld);
+if (j._enquadrarObj) j._enquadrarObj(Vb, 1.5);
+}
+function Ca(Sb) {
+var Tb = _();
+if (!Tb.modos.length) return { ok: false, motivo: ca().motivo };
+var Ub = false; Tb.modos.forEach(function (Yb) { if (Yb.id === Sb) Ub = true; });
+var Vb = Ub ? Sb : (o && Tb.modos.some(function (Yb) { return Yb.id === o; }) ? o : Tb.modos[0].id);
+var Wb = ya(), Xb = Vb !== o;
+if (!s && j._fecharPortasAgora) { try { j._fecharPortasAgora(); } catch (Yb) {} }
+if (Xb) {
+ib();
+if (s) { n.t = 0; n.k = 0; n.movendo = false; ka(0, 0); la(); }
+o = Vb; p = Tb.desl[Vb] || {}; q++;
+}
+F = da() > ((i && i.GRANDE) || b);
+if (!Wb && !H && pa()) I = { p: j.camera.position.clone(), t: j.orbit.target.clone() };
+l.ir(n, 1);
+if (F) { n.t = 1; n.k = 1; n.movendo = false; ka(1); Aa(); }
+G.k = -1;
+if (H) na = false; else if (pa() && (!Wb || Xb)) na = true;
+if (H) H.reenq = true;
+return { ok: true, modo: Vb, n: Object.keys(p).length, grande: F, auto: !!Tb.auto };
+}
+function Da(Sb) {
+if (Sb && Sb.agora) { var Tb = Ea(); return { ok: true, desfeita: Tb }; }
+l.ir(n, 0); l.ir(t, 0);
+if (F || !s) {
+n.t = 0; n.k = 0; n.movendo = false;
+t.t = 0; t.k = 0; t.alvo = 0; t.movendo = false; u = {}; q++;
+if (s) { ka(0, 0); la(); Aa(); }
+}
+G.k = -1;
+na = false; z = false;
+if (y && !(Sb && Sb.semEnquadrar) && J && pa() && sa(y)) J = y;
+x = null; y = null;
+if (Sb && Sb.semEnquadrar) { I = null; J = null; } else ta();
+jb();
+if (H) H.reenq = true;
+return { ok: true };
+}
+function Ea() {
+if (!ya()) return false;
+n.t = 0; n.k = 0; n.alvo = 0; n.movendo = false;
+ib();
+if (s) { ka(0, 0); la(); }
+G.k = -1; na = false; I = null; J = null; if (H) H.reenq = false;
+try { j.modelRoot.updateMatrixWorld(true); } catch (Sb) {}
+Aa();
+return true;
+}
+function Fa() { return (ya() ? (o || "-") + ":" + n.k.toFixed(3) + ":" + t.k.toFixed(3) + (za() ? ":" + (v ? v.modulo : "g") : "") : "-") + ":" + (G.on ? 1 : 0); }
+function Ga() {
+return { ativo: n.k > 0 || n.movendo || n.alvo === 1, modo: o, k: n.k, t: n.t, alvo: n.alvo, movendo: n.movendo, auto: C ? !!C.auto : false,
+grande: F, nMover: Object.keys(p).length, aplicado: s, cotas: G.on, foco: H ? H.uid : null,
+camGuardada: I ? [I.p.x, I.p.y, I.p.z] : null, camEnq: !!J,
+camGrupo: x ? [x.p.x, x.p.y, x.p.z] : null, camEnqGrupo: !!y, k2: t.k, grupo: hb(), gancho: j._aoClicarPeca === rb };
+}
+function Ha(Sb) {
+if ($[Sb] !== undefined) return $[Sb];
+var Tb = aa(Sb), Ub = null;
+if (Tb && Tb.vol && Tb.vol.caixa) Ub = l.caixaDoCarimbo(Tb.vol.caixa, T(), true);
+$[Sb] = Ub; return Ub;
+}
+function Ia(Sb) {
+var Tb = p[Sb], Ub = u[Sb];
+return [(Tb ? Tb[0] * n.k : 0) + (Ub ? Ub[0] * t.k : 0), (Tb ? Tb[1] * n.k : 0) + (Ub ? Ub[1] * t.k : 0), (Tb ? Tb[2] * n.k : 0) + (Ub ? Ub[2] * t.k : 0)];
+}
+function Ja(Sb) { for (var Tb = Sb; Tb && Tb !== j.scene; Tb = Tb.parent) if (Tb.visible === false) return false; return true; }
+function Ka(Sb) {
+var Tb = E[Sb]; if (!Tb || !Tb.length) return true;
+for (var Ub = 0; Ub < Tb.length; Ub++) if (Ja(Tb[Ub])) return true;
+return false;
+}
+function La() {
+var Sb = 2166136261;
+for (var Tb = 0; Tb < M.length; Tb++) if (Ka(M[Tb])) Sb = Math.imul(Sb ^ (Tb + 1), 16777619) >>> 0;
+return Sb;
+}
+function Ma() {
+var Sb = [], Tb = false;
+S().forEach(function (Wb) {
+(Wb.elementos || []).forEach(function (Xb) {
+if (!Xb.vol || !Xb.vol.modulo) return;
+var Yb = Ha(Xb.uid); if (!Yb) return;
+Tb = true;
+if (!Ka(Xb.uid)) return;
+Sb.push({ modulo: Xb.vol.modulo, caixa: Yb, d: p[Xb.uid] || [0, 0, 0] });
+});
+});
+if (Tb) return l.alvosPorModuloEVetor(Sb, n.k);
+var Ub = {}, Vb = [];
+S().forEach(function (Wb) {
+(Wb.pavimentos || []).forEach(function (Xb) {
+(Xb.eids || []).forEach(function (Yb) {
+var Zb = Wb.mid + ":" + Yb, _b = E[Zb] || [];
+_b.forEach(function ($b) {
+if (!$b.geometry || !Ja($b)) return;
+if (!$b.geometry.boundingBox) $b.geometry.computeBoundingBox();
+var ac = $b.geometry.boundingBox; if (!ac) return;
+var bc = Ub[Xb.nome] = Ub[Xb.nome] || { min: [1e30, 1e30, 1e30], max: [-1e30, -1e30, -1e30], n: 0 };
+for (var cc = 0; cc < 8; cc++) {
+P.set((cc & 1) ? ac.max.x : ac.min.x, (cc & 2) ? ac.max.y : ac.min.y, (cc & 4) ? ac.max.z : ac.min.z).applyMatrix4($b.matrix);
+bc.min[0] = Math.min(bc.min[0], P.x); bc.min[1] = Math.min(bc.min[1], P.y); bc.min[2] = Math.min(bc.min[2], P.z);
+bc.max[0] = Math.max(bc.max[0], P.x); bc.max[1] = Math.max(bc.max[1], P.y); bc.max[2] = Math.max(bc.max[2], P.z);
+}
+bc.n++;
+});
+});
+});
+});
+Object.keys(Ub).forEach(function (Wb) { var Xb = Ub[Wb]; if (Xb.n) Vb.push({ id: Wb, caixa: l.caixaDosPontos(Xb.min, Xb.max), desl: [0, 0, 0], prioridade: Xb.n }); });
+return Vb;
+}
+function Na() {
+var Sb = [];
+Object.keys(u).forEach(function (Tb) {
+var Ub = Ha(Tb); if (!Ub || !Ka(Tb)) return;
+Sb.push({ id: Tb, caixa: Ub, desl: Ia(Tb), vol: Ub.meia[0] * Ub.meia[1] * Ub.meia[2] });
+});
+Sb.sort(function (Tb, Ub) { return (Ub.vol - Tb.vol) || (Tb.id < Ub.id ? -1 : (Tb.id > Ub.id ? 1 : 0)); });
+Sb = Sb.slice(0, 40);
+return Sb.map(function (Tb, Ub) { return { id: Tb.id, caixa: Tb.caixa, desl: Tb.desl, prioridade: Sb.length - Ub }; });
+}
+function Oa() {
+var Sb = Ha(H.uid); if (!Sb) return [];
+return [{ id: H.uid, caixa: l.desloca(Sb, Ia(H.uid)), desl: [0, 0, 0], prioridade: 1 }];
+}
+function Pa(Sb) {
+if (G.tex[Sb]) return G.tex[Sb];
+var Tb = (i && i.TETO_TEX) || d;
+while (G.nTex >= Tb && G.ordemTex.length) {
+var Ub = G.ordemTex.shift();
+if (G.tex[Ub]) { G.tex[Ub].dispose(); delete G.tex[Ub]; G.nTex--; G.nDispose++; }
+}
+var Vb = document.createElement("canvas"), Wb = 40, Xb = 10, Yb = Vb.getContext("2d");
+Yb.font = "bold " + Wb + "px Arial"; Vb.width = Math.ceil(Yb.measureText(Sb).width) + Xb * 2; Vb.height = Wb + Xb * 2;
+Yb = Vb.getContext("2d"); Yb.font = "bold " + Wb + "px Arial"; Yb.textBaseline = "middle"; Yb.textAlign = "center";
+var Zb = Qa(), _b = Zb === "#e6e6e6";
+Yb.lineJoin = "round"; Yb.lineWidth = 9; Yb.strokeStyle = _b ? "rgba(0,0,0,.85)" : "rgba(255,255,255,.92)"; Yb.strokeText(Sb, Vb.width / 2, Vb.height / 2 + 2);
+Yb.fillStyle = Zb; Yb.fillText(Sb, Vb.width / 2, Vb.height / 2 + 2);
+var $b = new k.CanvasTexture(Vb); $b.minFilter = k.LinearFilter; $b.generateMipmaps = false;
+if (k.sRGBEncoding != null) $b.encoding = k.sRGBEncoding;
+$b.userData = { razao: Vb.width / Vb.height };
+G.tex[Sb] = $b; G.nTex++; G.ordemTex.push(Sb); return $b;
+}
+function Qa() {
+var Sb = 0x151515; try { if (a.BimFundo) Sb = a.BimFundo.contorno(a.BimFundo.ler().fundo, 0x151515); } catch (Tb) {}
+return "#" + ("000000" + Sb.toString(16)).slice(-6);
+}
+function Ra() {
+if (G.g) return;
+G.g = new k.Group(); G.g.name = "cotas-vivas";
+G.linPos = new Float32Array(e * 5 * 6 + 64 * 12);
+var Sb = new k.BufferGeometry(); Sb.setAttribute("position", new k.BufferAttribute(G.linPos, 3)); Sb.setDrawRange(0, 0);
+G.lin = new k.LineSegments(Sb, new k.LineBasicMaterial({ color: new k.Color(Qa()), depthTest: false, transparent: true }));
+G.lin.frustumCulled = false; G.lin.renderOrder = 997; G.lin.raycast = function () {};
+G.g.add(G.lin); j.scene.add(G.g);
+}
+function Sa(Sb) {
+var Tb = G.sprites[Sb];
+if (!Tb) {
+Tb = new k.Sprite(new k.SpriteMaterial({ depthTest: false, transparent: true }));
+Tb.renderOrder = 999; Tb.raycast = function () {}; Tb.frustumCulled = false; G.g.add(Tb); G.sprites[Sb] = Tb;
+}
+return Tb;
+}
+function Ta() {
+if (G.g) {
+j.scene.remove(G.g);
+if (G.lin) { G.lin.geometry.dispose(); G.lin.material.dispose(); }
+G.sprites.forEach(function (Sb) { if (Sb && Sb.material) Sb.material.dispose(); });
+Object.keys(G.tex).forEach(function (Sb) { G.tex[Sb].dispose(); });
+}
+G.g = null; G.lin = null; G.sprites = []; G.tex = {}; G.nTex = 0; G.ordemTex = []; G.itens = []; G.marcas = []; G.sigCam = null; G.k = -1;
+}
+function Ua(Sb, Tb, Ub, Vb, Wb) {
+var Xb, Yb;
+P.copy(Sb).sub(Vb.position);
+Vb.getWorldDirection(Q);
+Xb = P.dot(Q);
+Yb = Vb.isOrthographicCamera ? ((Vb.top - Vb.bottom) / (Vb.zoom || 1)) / Wb : (2 * Math.tan(Vb.fov * Math.PI / 360) * Math.max(Xb, 1e-4)) / Wb;
+R.setFromMatrixColumn(Vb.matrixWorld, 0);
+var Zb = new k.Vector3().setFromMatrixColumn(Vb.matrixWorld, 1);
+return new k.Vector3().copy(Sb).addScaledVector(R, (Ub[0] - Tb[0]) * Yb).addScaledVector(Zb, -(Ub[1] - Tb[1]) * Yb);
+}
+function Va(Sb, Tb, Ub) {
+P.copy(Sb).sub(Tb.position); Tb.getWorldDirection(Q);
+var Vb = P.dot(Q);
+return Tb.isOrthographicCamera ? ((Tb.top - Tb.bottom) / (Tb.zoom || 1)) / Ub : (2 * Math.tan(Tb.fov * Math.PI / 360) * Math.max(Vb, 1e-4)) / Ub;
+}
+function Wa(Sb) {
+if (!G.on) return;
+var Tb = j.camera, Ub = j.renderer.domElement, Vb = Ub.clientWidth, Wb = Ub.clientHeight;
+if (!(Vb > 0 && Wb > 0)) return;
+var Xb = (typeof performance !== "undefined") ? performance.now() : Date.now();
+_();
+Tb.updateMatrixWorld(); j.modelRoot.updateMatrixWorld();
+var Yb = Tb.matrixWorld.elements.join(",") + "|" + Tb.projectionMatrix.elements.join(",") + "|" + j.modelRoot.matrixWorld.elements.join(",") + "|" + Vb + "x" + Wb + "|" + n.k + "|" + t.k + "|" + (za() ? "G" : "") + "|" + (H ? H.uid : "") + "|" + La();
+if (!Sb && (Yb === G.sigCam || Xb - G.ultimo < c)) return;
+G.ultimo = Xb; G.sigCam = Yb; G.k = n.k;
+Ra();
+N.copy(Tb.projectionMatrix).multiply(Tb.matrixWorldInverse).multiply(j.modelRoot.matrixWorld);
+O.copy(j.modelRoot.matrixWorld).invert();
+var Zb = new k.Vector3().copy(Tb.position).applyMatrix4(O);
+var _b = H ? Oa() : (za() ? Na() : Ma());
+var $b = Xb;
+var ac = m.escolher(_b, { pos: [Zb.x, Zb.y, Zb.z], vp: N.elements.slice(), w: Vb, h: Wb }, H ? { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16, minPx: 4, minM: 0.005 } : { anterior: G.anterior || {}, fontePx: 13, folgaPx: 16 });
+G.anterior = m.memoria(ac);
+var bc = Qa(); G.lin.material.color.set(bc);
+var cc = G.linPos, dc = 0, ec = 0, fc = j.modelRoot.matrixWorld;
+for (var gc = 0; gc < ac.length && gc < e; gc++) {
+var hc = ac[gc];
+var ic = new k.Vector3(hc.pa[0], hc.pa[1], hc.pa[2]).applyMatrix4(fc), jc = new k.Vector3(hc.pb[0], hc.pb[1], hc.pb[2]).applyMatrix4(fc);
+var kc = Ua(ic, hc.ea, hc.a, Tb, Wb), lc = Ua(jc, hc.eb, hc.b, Tb, Wb);
+dc = Xa(cc, dc, ic, kc); dc = Xa(cc, dc, jc, lc); dc = Xa(cc, dc, kc, lc);
+var mc = hc.b[0] - hc.a[0], nc = hc.b[1] - hc.a[1], oc = Math.sqrt(mc * mc + nc * nc) || 1, pc = mc / oc, qc = nc / oc, rc = -qc, sc = pc, tc = 5;
+var uc = (pc + rc) * tc / Math.SQRT2 * 1.0, vc = (qc + sc) * tc / Math.SQRT2 * 1.0;
+dc = Xa(cc, dc, Ua(kc, hc.a, [hc.a[0] - uc, hc.a[1] - vc], Tb, Wb), Ua(kc, hc.a, [hc.a[0] + uc, hc.a[1] + vc], Tb, Wb));
+dc = Xa(cc, dc, Ua(lc, hc.b, [hc.b[0] - uc, hc.b[1] - vc], Tb, Wb), Ua(lc, hc.b, [hc.b[0] + uc, hc.b[1] + vc], Tb, Wb));
+var wc = new k.Vector3().addVectors(kc, lc).multiplyScalar(0.5), xc = [(hc.a[0] + hc.b[0]) / 2, (hc.a[1] + hc.b[1]) / 2];
+var yc = Ua(wc, xc, hc.xy, Tb, Wb);
+var zc = Sa(ec++), Ac = Pa(hc.txt);
+zc.material.map = Ac; zc.material.rotation = hc.ang * Math.PI / 180; zc.material.needsUpdate = true;
+var Bc = 13 * 1.35 * Va(yc, Tb, Wb);
+zc.position.copy(yc); zc.scale.set(Bc * Ac.userData.razao, Bc, 1); zc.visible = true;
+zc.center.set(0.5, 0.5); zc.userData.texto = hc.txt; delete zc.userData._rotOc; delete zc.userData._rotDesl;
+}
+var Cc = H ? Ya(Tb, Vb, Wb) : [];
+G.marcas = Cc;
+for (var Dc = 0; Dc < Cc.length && dc + 12 <= cc.length; Dc++) { var Ec = Cc[Dc]; dc = Xa(cc, dc, Ec.a, Ec.b); dc = Xa(cc, dc, Ec.c, Ec.d); }
+for (var Fc = ec; Fc < G.sprites.length; Fc++) G.sprites[Fc].visible = false;
+G.lin.geometry.attributes.position.needsUpdate = true; G.lin.geometry.setDrawRange(0, dc / 3);
+j._vivasRev = (j._vivasRev || 0) + 1;
+G.itens = ac; G.ms = Math.round(((typeof performance !== "undefined") ? performance.now() : Date.now()) - $b);
+}
+function Xa(Sb, Tb, Ub, Vb) { Sb[Tb++] = Ub.x; Sb[Tb++] = Ub.y; Sb[Tb++] = Ub.z; Sb[Tb++] = Vb.x; Sb[Tb++] = Vb.y; Sb[Tb++] = Vb.z; return Tb; }
+function Ya(Sb, Tb, Ub) {
+var Vb = ba(H.uid), Wb = Ha(H.uid), Xb = [];
+if (!Vb || !Wb || !Vb.furos.length) return Xb;
+var Yb = l.desloca(Wb, Ia(H.uid)), Zb = j.modelRoot.matrixWorld;
+Vb.furos.forEach(function (_b) {
+var $b = l.pontoDoFuro(Yb, _b);
+var ac = new k.Vector3($b[0], $b[1], $b[2]).applyMatrix4(Zb);
+var bc = 6 * Va(ac, Sb, Ub), cc = new k.Vector3().setFromMatrixColumn(Sb.matrixWorld, 0).multiplyScalar(bc), dc = new k.Vector3().setFromMatrixColumn(Sb.matrixWorld, 1).multiplyScalar(bc);
+Xb.push({ a: ac.clone().sub(cc), b: ac.clone().add(cc), c: ac.clone().sub(dc), d: ac.clone().add(dc), furo: _b });
+});
+return Xb;
+}
+function Za(Sb) {
+var Tb = (Sb === undefined) ? !G.on : !!Sb;
+if (Tb === G.on) return G.on;
+G.on = Tb;
+if (Tb) { Wa(true); } else Ta();
+_a(G.on);
+return G.on;
+}
+function _a(Sb) { try { var Tb = a.BimRibbon; if (Tb && Tb.setAtivo) Tb.setAtivo("cotas-vivas", !!Sb); } catch (Ub) {} }
+function $a() {
+var Sb = j.renderer.domElement;
+return { on: G.on, k: n.k, w: Sb.clientWidth, h: Sb.clientHeight, n: G.itens.length, ms: G.ms || 0,
+sprites: G.sprites.filter(function (Tb) { return Tb && Tb.visible; }).length, texturas: G.nTex, descartadas: G.nDispose, marcas: G.marcas.length,
+itens: G.itens.map(function (Tb) { return { alvo: Tb.alvo, eixo: Tb.eixo, aresta: Tb.aresta, txt: Tb.txt, ang: Tb.ang, xy: Tb.xy, a: Tb.a, b: Tb.b, caixaTexto: Tb.caixaTexto }; }) };
+}
+function ab() { G.ultimo = 0; G.sigCam = null; Wa(true); return $a(); }
+function bb(Sb) {
+var Tb = aa(Sb), Ub = Ha(Sb);
+if (!Tb || !Tb.vol || !Ub) return { ok: false, motivo: "a peça não traz a caixa do carimbo" };
+if (!H) H = { uid: Sb, p: j.camera.position.clone(), t: j.orbit.target.clone(), reenq: false };
+else H.uid = Sb;
+Ba();
+var Vb = j._raioXChaves ? j._raioXChaves([Tb.chave], false) : 0; eb();
+H.sel = j._selN || 0; H.chave = Tb.chave;
+G.anterior = {};
+Za(true); G.sigCam = null;
+return { ok: true, uid: Sb, raioX: Vb };
+}
+function cb() {
+if (!H) return { ok: false };
+var Sb = H; H = null;
+if (j._limparRaioX) j._limparRaioX();
+if (v) fb();
+if (j._voarCam) j._voarCam(Sb.p, Sb.t, 0.55);
+G.anterior = {}; G.sigCam = null;
+return { ok: true };
+}
+function db() { try { Eb(); } catch (Sb) {} if (B) { try { B(); } catch (Sb) {} } }
+function eb() { if (j._hint) { try { j._hint(""); } catch (Sb) {} } }
+function fb() {
+if (!v || !j._raioXChaves) return 0;
+var Sb = j._raioXChaves(v.chaves, w.cartao ? false : v.titulo + " em destaque; o resto fica translúcido. Fechar tira o destaque."); if (w.cartao) eb(); v.sel = j._selN || 0; return Sb;
+}
+function gb(Sb) {
+var Tb = aa(Sb); if (!Tb || !Tb.vol || !Tb.vol.modulo) return null;
+var Ub = Tb.vol.modulo, Vb = [], Wb = [], Xb = {}, Yb = [], Zb = null;
+S().forEach(function (cc) {
+if (Zb) return;
+var dc = (cc.elementos || []).some(function (ec) { return ec.uid === Sb; });
+if (dc) Zb = cc;
+});
+if (!Zb) return null;
+(Zb.elementos || []).forEach(function (cc) {
+if (!cc.vol || cc.vol.modulo !== Ub || !Ka(cc.uid)) return;
+Vb.push(cc.uid); Wb.push(cc.chave);
+var dc = l.lerFicha(cc.vol.ficha, a.location && a.location.origin);
+if (dc) { if (!Xb[dc.url]) { Xb[dc.url] = { f: dc, n: 0 }; Yb.push(dc.url); } Xb[dc.url].n++; }
+});
+var _b = null; Yb.forEach(function (cc) { if (!_b || Xb[cc].n > Xb[_b].n) _b = cc; });
+var $b = l.lerFicha(Tb.vol.ficha, a.location && a.location.origin);
+if ($b && Xb[$b.url]) _b = $b.url;
+var ac = function (cc) { return { titulo: cc.titulo, url: cc.url, pagina: cc.pagina, rotulo: cc.titulo + (cc.pagina ? ", página " + cc.pagina : "") }; };
+var bc = Yb.map(function (cc) { return ac(Xb[cc].f); }).sort(function (cc, dc) { return (Number(cc.pagina) || 0) - (Number(dc.pagina) || 0); });
+return { modulo: Ub, mid: Zb.mid, titulo: l.tituloDoGrupo(Ub), n: Vb.length, ficha: _b ? ac(Xb[_b].f) : null, fichas: bc, uids: Vb, chaves: Wb };
+}
+function hb() {
+var Sb = v;
+return { escolhido: !!Sb, aberto: !!(Sb && Sb.aberto), modulo: Sb ? Sb.modulo : null, mid: Sb ? Sb.mid : null, titulo: Sb ? Sb.titulo : "", n: Sb ? Sb.n : 0, temFicha: !!(Sb && Sb.ficha), ficha: Sb ? Sb.ficha : null,
+k2: t.k, movendo: !!t.movendo, nMoveis: Object.keys(u).length, uids: Sb ? Sb.uids.slice() : [], raioX: j._raioXAtivo ? j._raioXAtivo() : 0 };
+}
+function ib() {
+var Sb = !!v || za() || t.k > 0 || t.movendo;
+t.t = 0; t.k = 0; t.alvo = 0; t.movendo = false; t.mudou = false;
+if (za()) { if (s) ka(n.k, 0); u = {}; q++; Aa(); }
+x = null; y = null; z = false;
+jb();
+if (Sb) { G.k = -1; G.anterior = {}; G.sigCam = null; }
+}
+function jb() {
+var Sb = !!v; v = null; qb = null;
+if (Sb && !H && j._limparRaioX) j._limparRaioX();
+if (A) { A = false; if (!H) Za(false); }
+if (Sb) db();
+}
+function kb(Sb) {
+if (n.alvo !== 1) return { ok: false, motivo: "Abra a vista explodida antes de escolher um módulo." };
+var Tb = gb(Sb);
+if (!Tb) return { ok: false, motivo: "Esta peça não faz parte de um módulo com volumetria." };
+if (v && v.modulo === Tb.modulo && v.mid === Tb.mid) { v.ficha = Tb.ficha; v.fichas = Tb.fichas; db(); return { ok: true, igual: true, grupo: hb() }; }
+if (v || za()) ib();
+if (H) cb();
+Tb.aberto = false; Tb.sel = null; v = Tb;
+fb();
+G.k = -1;
+db();
+return { ok: true, raioX: j._raioXAtivo ? j._raioXAtivo() : 0, grupo: hb() };
+}
+function lb() {
+if (!v) return { ok: false, motivo: "Escolha um módulo antes." };
+if (v.aberto) return { ok: true, igual: true, grupo: hb() };
+if (v.n < 2) return { ok: false, motivo: "Este módulo tem uma peça só: não há o que abrir." };
+if (za()) { var Sb = v; ib(); v = Sb; fb(); }
+var Tb = [];
+v.uids.forEach(function (Vb) {
+var Wb = Ha(Vb); if (!Wb) return;
+var Xb = p[Vb] || [0, 0, 0];
+Tb.push({ uid: Vb, caixa: l.desloca(Wb, Xb) });
+});
+var Ub = l.planoDoGrupo(Tb, {});
+if (!Object.keys(Ub).length) return { ok: false, motivo: "As peças deste módulo não trazem a caixa para abrir." };
+if (pa()) {
+if (na) { na = false; if (!J) J = { p: j.camera.position.clone(), t: j.orbit.target.clone(), em: oa() }; }
+x = { p: j.camera.position.clone(), t: j.orbit.target.clone() };
+z = true;
+}
+u = Ub; q++;
+v.aberto = true;
+l.ir(t, 1);
+if (F) { t.t = 1; t.k = 1; t.movendo = false; ka(n.k, 1); Aa(); }
+if (w.cotasAuto && !G.on) { Za(true); A = true; }
+G.k = -1; G.anterior = {}; G.sigCam = null;
+db();
+return { ok: true, n: Object.keys(Ub).length, grupo: hb() };
+}
+function mb() {
+if (!v || !v.aberto) return { ok: false };
+if (H) { var Sb = H; cb(); if (y && ua(Sb, y)) y.em = oa(); }
+v.aberto = false; qb = null;
+l.ir(t, 0);
+if (F) { t.t = 0; t.k = 0; t.movendo = false; if (s) ka(n.k, 0); u = {}; q++; Aa(); }
+va();
+if (A) { A = false; Za(false); }
+G.k = -1; G.anterior = {}; G.sigCam = null;
+db();
+return { ok: true, grupo: hb() };
+}
+function nb() {
+var Sb = !!v || za();
+if (!Sb) return { ok: false };
+if (H) cb();
+if (v && v.aberto) mb();
+jb();
+return { ok: true };
+}
+var ob = null, pb = null, qb = null, rb = null, sb = null, tb = false;
+function ub(Sb) { return String(Sb == null ? "" : Sb).replace(/[&<>"']/g, function (Tb) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[Tb]; }); }
+function vb() {
+var Sb = a.document; if (!Sb) return false;
+try {
+if (Sb.documentElement.getAttribute("data-tema") === "dark") return true;
+if (j._visitante) return true;
+if (Sb.querySelector(".pviva-escuro")) return true;
+} catch (Tb) {}
+return false;
+}
+function wb() {
+var Sb = a.document; if (!Sb || Sb.getElementById("bimexp-css")) return;
+var Tb = Sb.createElement("style"); Tb.id = "bimexp-css";
+Tb.textContent = [
+".bimexp-cartao{--bx-bg:#ffffff;--bx-tx:#1c2733;--bx-sub:#5b6875;--bx-bd:#c9d3de;--bx-pri:#1d5f9c;--bx-pri-tx:#ffffff;--bx-bt:#f2f6fa;position:fixed;left:50%;bottom:max(84px,var(--bimexp-base,0px));transform:translateX(-50%);z-index:2147483000;width:min(440px,calc(100vw - 24px));max-height:60vh;overflow:auto;box-sizing:border-box;background:var(--bx-bg);color:var(--bx-tx);border:1px solid var(--bx-bd);border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.28);padding:12px 14px;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
+".bimexp-cartao.bimexp-escuro,.bimexp-ficha.bimexp-escuro{--bx-bg:#12263b;--bx-tx:#e3edf7;--bx-sub:#9fb2c8;--bx-bd:#24435f;--bx-pri:#5aa9e6;--bx-pri-tx:#06121f;--bx-bt:#183452}",
+".bimexp-cartao[hidden],.bimexp-ficha[hidden]{display:none}",
+".bimexp-cartao *{box-sizing:border-box}",
+".bimexp-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 2px}.bimexp-tit b{font-size:16px}.bimexp-tit span{color:var(--bx-sub);font-size:12.5px}",
+".bimexp-sub{color:var(--bx-sub);font-size:12.5px;margin:0 0 8px}",
+".bimexp-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}",
+".bimexp-bt{flex:1 1 130px;min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--bx-bd);border-radius:10px;background:var(--bx-bt);color:var(--bx-tx);font:inherit;font-weight:600;cursor:pointer}",
+".bimexp-bt.pri{background:var(--bx-pri);border-color:var(--bx-pri);color:var(--bx-pri-tx)}",
+".bimexp-bt:focus-visible{outline:3px solid var(--bx-pri);outline-offset:2px}",
+".bimexp-bt[disabled]{opacity:.55;cursor:not-allowed}",
+".bimexp-motivo{color:var(--bx-sub);font-size:12.5px;margin:6px 0 0}",
+".bimexp-peca{margin:8px 0 0;padding:8px 10px;border:1px solid var(--bx-bd);border-radius:10px}.bimexp-peca dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:4px 0}.bimexp-peca dt{color:var(--bx-sub)}.bimexp-peca dd{margin:0}",
+".bimexp-peca table{width:100%;border-collapse:collapse;font-size:12.5px}.bimexp-peca th,.bimexp-peca td{text-align:left;padding:2px 6px;border-bottom:1px solid var(--bx-bd)}",
+".bimexp-cartao.bimexp-topo{top:var(--bimexp-topo,60px);bottom:auto;max-height:50vh}",
+"@media (max-width:599px){.bimexp-cartao{left:0;right:0;bottom:var(--bimexp-base,0px);transform:none;width:auto;max-height:55vh;border-radius:14px 14px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}.bimexp-cartao.bimexp-topo{left:8px;right:8px;top:var(--bimexp-topo,60px);bottom:auto;border-radius:12px;padding-bottom:12px}}",
+".bimexp-ficha{--bx-bg:#ffffff;--bx-tx:#1c2733;--bx-bd:#c9d3de;--bx-pri:#1d5f9c;--bx-pri-tx:#fff;--bx-bt:#f2f6fa;position:fixed;inset:0;z-index:2147483300;display:flex;flex-direction:column;background:rgba(8,14,22,.94);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
+".bimexp-ficha-topo{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--bx-bg);color:var(--bx-tx);border-bottom:1px solid var(--bx-bd);flex-wrap:wrap}.bimexp-ficha-topo b{flex:1;min-width:120px}",
+".bimexp-ficha-topo .bimexp-bt{flex:0 0 auto;min-width:44px}",
+".bimexp-ficha-palco{position:relative;flex:1;overflow:hidden;touch-action:none;cursor:grab}.bimexp-ficha-palco img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;background:#fff;user-select:none;-webkit-user-drag:none}",
+".bimexp-ficha-erro{position:absolute;left:12px;right:12px;top:70px;background:#fff8e6;border:1px solid #f3c77a;color:#6b4300;border-radius:10px;padding:12px}"
+].join("\n");
+(Sb.head || Sb.documentElement).appendChild(Tb);
+}
+function xb() { if (pb) { try { pb.parentNode.removeChild(pb); } catch (Sb) {} pb = null; } }
+function yb(Sb, Tb) {
+var Ub = a.document; if (!Ub || !Sb) return false;
+var Vb = (Tb || []).filter(function (jc) { return l.urlFichaOk(jc.url, a.location && a.location.origin); }), Wb = -1;
+Vb.forEach(function (jc, kc) { if (jc.url === Sb.url) Wb = kc; });
+if (Vb.length < 2 || Wb < 0) { Vb = null; Wb = 0; }
+if (!l.urlFichaOk(Sb.url, a.location && a.location.origin)) return false;
+xb(); wb();
+var Xb = Ub.createElement("div"); Xb.className = "bimexp-ficha" + (vb() ? " bimexp-escuro" : ""); Xb.setAttribute("data-bimexp", "ficha"); Xb.setAttribute("role", "dialog"); Xb.setAttribute("aria-label", "Ficha");
+Xb.innerHTML = '<div class="bimexp-ficha-topo"><b data-bimexp="ficha-tit">' + ub(Sb.rotulo || Sb.titulo) + '</b>' +
+(Vb ? '<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ant" aria-label="Folha anterior">\u2039</button><span data-bimexp="ficha-n"></span><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-prox" aria-label="Próxima folha">\u203A</button>' : "") +
+'<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-menos" aria-label="Afastar">\u2212</button><button type="button" class="bimexp-bt" data-bimexp-acao="ficha-mais" aria-label="Aproximar">+</button>' +
+'<button type="button" class="bimexp-bt" data-bimexp-acao="ficha-ajustar">Ajustar</button><button type="button" class="bimexp-bt pri" data-bimexp-acao="ficha-fechar">Fechar</button></div>' +
+'<div class="bimexp-ficha-palco" data-bimexp="ficha-palco"><img alt="" data-bimexp="ficha-img"></div><div class="bimexp-ficha-erro" data-bimexp="ficha-erro" hidden></div>';
+Ub.body.appendChild(Xb); pb = Xb;
+var Yb = Xb.querySelector(".bimexp-ficha-palco"), Zb = Xb.querySelector("img"), _b = Xb.querySelector(".bimexp-ficha-erro"), $b = { s: 1, tx: 0, ty: 0 };
+function ac() { Zb.style.transform = "translate(" + $b.tx + "px," + $b.ty + "px) scale(" + $b.s + ")"; }
+function bc() {
+if (!Zb.naturalWidth) return;
+var jc = Math.min(Yb.clientWidth / Zb.naturalWidth, Yb.clientHeight / Zb.naturalHeight, 1) || 1;
+$b.s = jc; $b.tx = (Yb.clientWidth - Zb.naturalWidth * jc) / 2; $b.ty = (Yb.clientHeight - Zb.naturalHeight * jc) / 2; ac();
+}
+function cc(jc, kc, lc) { var mc = Math.max(0.05, Math.min(12, $b.s * jc)), nc = mc / $b.s; $b.tx = kc - (kc - $b.tx) * nc; $b.ty = lc - (lc - $b.ty) * nc; $b.s = mc; ac(); }
+Zb.onload = bc;
+Zb.onerror = function () {
+_b.innerHTML = "<b>N\u00E3o consegui abrir a ficha pela rede.</b><br>" + ub(Sb.titulo) + (Sb.pagina ? ", p\u00E1gina " + ub(Sb.pagina) : "") + ". Confira a conex\u00E3o e tente de novo.";
+_b.hidden = false;
+};
+function dc(jc) {
+Wb = (jc + Vb.length) % Vb.length; Sb = Vb[Wb]; _b.hidden = true;
+Xb.querySelector('[data-bimexp="ficha-tit"]').textContent = Sb.rotulo || Sb.titulo;
+Xb.querySelector('[data-bimexp="ficha-n"]').textContent = (Wb + 1) + " de " + Vb.length;
+Zb.src = Sb.url;
+}
+if (Vb) dc(Wb); else Zb.src = Sb.url;
+Xb.addEventListener("click", function (jc) {
+var kc = jc.target.closest ? jc.target.closest("[data-bimexp-acao]") : null; if (!kc) return; var lc = kc.getAttribute("data-bimexp-acao");
+if (lc === "ficha-fechar") xb(); else if (lc === "ficha-ajustar") bc();
+else if (lc === "ficha-ant" && Vb) dc(Wb - 1); else if (lc === "ficha-prox" && Vb) dc(Wb + 1);
+else if (lc === "ficha-mais" || lc === "ficha-menos") cc(lc === "ficha-mais" ? 1.4 : 1 / 1.4, Yb.clientWidth / 2, Yb.clientHeight / 2);
+});
+Yb.addEventListener("wheel", function (jc) { jc.preventDefault(); var kc = Yb.getBoundingClientRect(); cc(jc.deltaY < 0 ? 1.2 : 1 / 1.2, jc.clientX - kc.left, jc.clientY - kc.top); }, { passive: false });
+var ec = {}, fc = null, gc = 0;
+function hc() { return Object.keys(ec).length; }
+Yb.addEventListener("pointerdown", function (jc) {
+ec[jc.pointerId] = { x: jc.clientX, y: jc.clientY }; try { Yb.setPointerCapture(jc.pointerId); } catch (lc) {}
+if (hc() === 1) fc = { x: jc.clientX, y: jc.clientY, tx: $b.tx, ty: $b.ty };
+else if (hc() === 2) { var kc = Object.keys(ec); gc = Math.hypot(ec[kc[0]].x - ec[kc[1]].x, ec[kc[0]].y - ec[kc[1]].y); fc = null; }
+});
+Yb.addEventListener("pointermove", function (jc) {
+if (!ec[jc.pointerId]) return; ec[jc.pointerId] = { x: jc.clientX, y: jc.clientY };
+if (hc() === 1 && fc) { $b.tx = fc.tx + jc.clientX - fc.x; $b.ty = fc.ty + jc.clientY - fc.y; ac(); }
+else if (hc() === 2 && gc > 0) {
+var kc = Object.keys(ec), lc = ec[kc[0]], mc = ec[kc[1]], nc = Math.hypot(lc.x - mc.x, lc.y - mc.y), oc = Yb.getBoundingClientRect();
+if (nc > 0) { cc(nc / gc, (lc.x + mc.x) / 2 - oc.left, (lc.y + mc.y) / 2 - oc.top); gc = nc; }
+}
+});
+function ic(jc) { delete ec[jc.pointerId]; gc = 0; fc = hc() === 1 ? (function () { var kc = Object.keys(ec)[0]; return { x: ec[kc].x, y: ec[kc].y, tx: $b.tx, ty: $b.ty }; })() : null; }
+Yb.addEventListener("pointerup", ic); Yb.addEventListener("pointercancel", ic);
+return true;
+}
+function zb(Sb) {
+var Tb = ba(Sb); if (!Tb) return "";
+var Ub = null; try { Ub = a.PranchaViva && a.PranchaViva.volInfo ? a.PranchaViva.volInfo(Tb) : null; } catch (Xb) { Ub = null; }
+var Vb = Ub ? Ub.comprimentoTxt : (Tb.comprimento ? String(Tb.comprimento).replace(".", ",") + " m" : "");
+var Wb = '<div class="bimexp-peca" data-bimexp="peca"><b>Pe\u00E7a ' + ub(Tb.marca) + '</b><dl>' +
+(Tb.tipo ? "<dt>Tipo</dt><dd>" + ub(Tb.tipo) + "</dd>" : "") + (Tb.secao ? "<dt>Se\u00E7\u00E3o</dt><dd>" + ub(Tb.secao) + "</dd>" : "") +
+(Vb ? "<dt>Comprimento</dt><dd>" + ub(Vb) + "</dd>" : "") + "<dt>Furos</dt><dd>" + Tb.nFuros + "</dd></dl>";
+if (Tb.nFuros) {
+Wb += '<table data-bimexp="furos"><tr><th>s</th><th>\u00F8</th><th>Face</th><th>Liga\u00E7\u00E3o</th></tr>' + Tb.furos.map(function (Xb) {
+return "<tr><td>" + Math.round(Xb.s) + " mm</td><td>\u00F8" + (Math.round(Xb.d * 10) / 10 + "").replace(".", ",") + " mm</td><td>" + ub(Xb.face) + (Xb.passante ? " \u00B7 passante" : (Xb.prof ? " \u00B7 " + Math.round(Xb.prof) + " mm" : "")) + "</td><td>" + ub(Xb.ligacao || "\u2014") + "</td></tr>";
+}).join("") + "</table>";
+}
+if (Tb.ligacoes.length) Wb += '<div style="margin-top:6px"><span style="color:var(--bx-sub)">Liga\u00E7\u00F5es</span><ul data-bimexp="ligacoes" style="margin:2px 0 0 18px;padding:0">' + Tb.ligacoes.map(function (Xb) { return "<li><b>" + ub(Xb.codigo) + "</b> \u00B7 " + ub(Xb.tipo) + "</li>"; }).join("") + "</ul></div>";
+Wb += '<div class="bimexp-acoes">' + (Tb.ficha ? '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-ficha">Abrir a ficha da pe\u00E7a</button>' : "") + '<button type="button" class="bimexp-bt" data-bimexp-acao="peca-voltar">Voltar ao grupo</button></div></div>';
+return Wb;
+}
+function Ab() { if (ob) ob.hidden = true; }
+function Bb() {
+if (j._principalOculta) return true;
+var Sb = j.renderer && j.renderer.domElement; if (!Sb) return false;
+if (Sb.isConnected === false) return true;
+return !!(Sb.getClientRects && !Sb.getClientRects().length);
+}
+var Cb = false;
+function Db() {
+var Sb = Bb(); if (Sb === Cb) return; Cb = Sb;
+if (Sb) { Ab(); xb(); } else Eb();
+}
+function Eb() {
+var Sb = a.document; if (!Sb || !Sb.body) return;
+var Tb = v;
+if (!Tb || !w.cartao || Bb()) { Ab(); return; }
+wb();
+if (!ob) {
+ob = Sb.createElement("div"); ob.className = "bimexp-cartao"; ob.setAttribute("data-bimexp", "cartao"); ob.setAttribute("role", "dialog");
+Sb.body.appendChild(ob);
+ob.addEventListener("click", function (Xb) {
+var Yb = Xb.target.closest ? Xb.target.closest("[data-bimexp-acao]") : null; if (!Yb || Yb.disabled) return;
+var Zb = Yb.getAttribute("data-bimexp-acao");
+if (Zb === "detalhar") { if (v && v.ficha) yb(v.ficha, v.fichas); }
+else if (Zb === "explodir") { var _b = lb(); if (_b && !_b.ok && _b.motivo) Fb(_b.motivo); }
+else if (Zb === "agrupar") { qb = null; mb(); }
+else if (Zb === "fechar") nb();
+else if (Zb === "peca-voltar") { qb = null; Eb(); }
+else if (Zb === "peca-ficha") { var $b = qb ? ba(qb) : null; if ($b && $b.ficha) yb({ titulo: $b.ficha.titulo, url: $b.ficha.url, pagina: $b.ficha.pagina, rotulo: $b.ficha.titulo + ($b.ficha.pagina ? ", p\u00E1gina " + $b.ficha.pagina : "") }); }
+});
+}
+ob.className = "bimexp-cartao" + (vb() ? " bimexp-escuro" : "") + (w.topo != null ? " bimexp-topo" : "");
+ob.style.setProperty("--bimexp-base", (w.base || 0) + "px");
+if (w.topo != null) ob.style.setProperty("--bimexp-topo", w.topo + "px");
+ob.setAttribute("aria-label", Tb.titulo);
+var Ub = !Tb.ficha, Vb = Tb.aberto;
+var Wb = '<div class="bimexp-tit"><b data-bimexp="titulo">' + ub(Tb.titulo) + '</b><span data-bimexp="n">' + Tb.n + (Tb.n === 1 ? " pe\u00E7a" : " pe\u00E7as") + (Vb ? " \u00B7 aberto" : "") + '</span></div>';
+Wb += '<p class="bimexp-sub">' + (Vb ? "As pe\u00E7as est\u00E3o afastadas em camadas. Toque numa pe\u00E7a para ver os dados dela." : "M\u00F3dulo em destaque. Veja a ficha dele ou abra as pe\u00E7as.") + '</p>';
+if (Vb && qb) Wb += zb(qb);
+Wb += '<div class="bimexp-acoes">';
+if (Vb) Wb += '<button type="button" class="bimexp-bt pri" data-bimexp-acao="agrupar">Agrupar</button>';
+Wb += '<button type="button" class="bimexp-bt' + (Vb ? "" : " pri") + '" data-bimexp-acao="detalhar"' + (Ub ? ' disabled title="Este grupo n\u00E3o tem ficha ligada"' : "") + '>Ver detalhamento</button>';
+if (!Vb) Wb += '<button type="button" class="bimexp-bt" data-bimexp-acao="explodir"' + (Tb.n < 2 ? ' disabled title="Este m\u00F3dulo tem uma pe\u00E7a s\u00F3"' : "") + '>Ver explodida</button>';
+Wb += '<button type="button" class="bimexp-bt" data-bimexp-acao="fechar">Fechar</button></div>';
+if (Ub) Wb += '<p class="bimexp-motivo" data-bimexp="motivo">Este grupo n\u00E3o tem ficha ligada.</p>';
+ob.innerHTML = Wb; ob.hidden = false;
+}
+function Fb(Sb) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(Sb); } catch (Tb) {} try { if (j._hint) j._hint(Sb); } catch (Tb) {} }
+function Gb() { xb(); if (ob) { try { ob.parentNode.removeChild(ob); } catch (Sb) {} ob = null; } }
+function Hb(Sb) { if (Sb && j._cliqueNormal) { try { j._cliqueNormal(Sb); } catch (Tb) {} } }
+rb = function (Sb, Tb) {
+var Ub = Sb && Sb.uid;
+if (!Ub) {
+if (v || za()) nb();
+Hb(Tb); return;
+}
+var Vb = gb(Ub);
+if (!Vb) { if (v || za()) nb(); Hb(Tb); return; }
+if (!v) { kb(Ub); return; }
+if (v.modulo !== Vb.modulo || v.mid !== Vb.mid) { nb(); kb(Ub); return; }
+if (!v.aberto) { kb(Ub); return; }
+Hb(Tb);
+if (!j._visitante) { qb = Ub; Eb(); }
+};
+rb._grupo = true;
+function Ib() {
+var Sb = w.clique && n.alvo === 1 && C && C.nVol > 0;
+if (Sb) { if (!j._aoClicarPeca) { sb = null; j._aoClicarPeca = rb; } }
+else if (j._aoClicarPeca === rb) { j._aoClicarPeca = sb; sb = null; }
+}
+function Jb() {
+if (pb) { xb(); return true; }
+if (!(v || za())) return false;
+if (j._ferramentaClique && j._ferramentaClique()) return false;
+qb = null; nb(); return true;
+}
+function Kb(Sb) {
+if (!Sb || (Sb.key !== "Escape" && Sb.keyCode !== 27)) return;
+var Tb = Sb.target && Sb.target.tagName; if (/^(INPUT|TEXTAREA|SELECT)$/.test(Tb || "")) return;
+if (a.document.getElementById("modal-bg") || Bb()) return;
+if (Jb()) { Sb.stopPropagation(); Sb.preventDefault(); }
+}
+if (a.document && a.document.addEventListener) { a.document.addEventListener("keydown", Kb, true); tb = true; }
+function Lb() {
+if (!G.on) return [];
+var Sb = H ? Oa() : (za() ? Na() : Ma()), Tb = [], Ub = [1e30, 1e30, 1e30], Vb = [-1e30, -1e30, -1e30];
+Sb.forEach(function (Yb) { l.cantos(l.desloca(Yb.caixa, Yb.desl || [0, 0, 0])).forEach(function (Zb) { for (var _b = 0; _b < 3; _b++) { if (Zb[_b] < Ub[_b]) Ub[_b] = Zb[_b]; if (Zb[_b] > Vb[_b]) Vb[_b] = Zb[_b]; } }); });
+var Wb = Math.max(Vb[0] - Ub[0], Vb[2] - Ub[2]); if (!(Wb > 0)) return Tb;
+var Xb = Wb * 0.012;
+Sb.forEach(function (Yb) {
+var Zb = Math.max(Yb.caixa.meia[0], Yb.caixa.meia[1], Yb.caixa.meia[2]) * 2, _b = Yb.desl || [0, 0, 0];
+var $b = [Yb.caixa.c[0] + _b[0], Yb.caixa.c[1] + _b[1] + Yb.caixa.meia[1] + Xb * 1.2, Yb.caixa.c[2] + _b[2]];
+m.numeroPecas(m.fmtM(Zb), { centro: $b, altura: Xb }).forEach(function (ac) { Tb.push(ac); });
+});
+return Tb;
+}
+function Mb(Sb) {
+if ((s || n.alvo === 1) && V() !== D) {
+if (s) la();
+ib();
+C = null; var Tb = _(); p = (o && Tb.desl[o]) || {}; q++;
+if (!Object.keys(p).length) { n.t = 0; n.k = 0; n.alvo = 0; n.movendo = false; o = null; na = false; I = null; J = null; G.k = -1; }
+else if (n.alvo === 1) ka(n.k);
+}
+if (n.movendo || t.movendo || s) {
+l.passo(n, (Sb || 0) * 1000); l.passo(t, (Sb || 0) * 1000);
+if (n.mudou || t.mudou || (s && ma())) ka(n.k, t.k);
+if (t.k === 0 && !t.movendo && t.alvo === 0 && za()) { u = {}; q++; if (s) ka(n.k, 0); G.k = -1; }
+if (n.k === 0 && t.k === 0 && !n.movendo && !t.movendo && s) la();
+}
+var Ub = !!(n.movendo || t.movendo);
+if (K && !Ub) Aa();
+K = Ub;
+if (z && !n.movendo && !t.movendo) { z = false; if (!H) { try { wa(); } catch (Vb) {} } }
+if (v && !H && (j._selN || 0) !== v.sel) fb();
+if (na && !n.movendo) { na = false; if (!H) { try { qa(); } catch (Vb) {} } }
+if (H && H.reenq && !n.movendo) { H.reenq = false; try { Ba(); } catch (Vb) {} }
+if (H && (j._selN || 0) !== H.sel) { H.sel = j._selN || 0; if (j._raioXChaves) j._raioXChaves([H.chave], false); eb(); }
+Ib(); Db();
+if (G.on) Wa(false);
+Pb(Sb);
+}
+var Nb = null, Ob = 0;
+function Pb(Sb) {
+Ob += Sb || 0; if (Ob < 1) return; Ob = 0;
+var Tb = a.BimRibbon; if (!Tb || !Tb.desabilitar) return;
+var Ub = ca(), Vb = Ub.modos.length ? "" : Ub.motivo, Wb = Vb + "|" + Ub.modos.map(function (Xb) { return Xb.id; }).join();
+if (Wb === Nb) return; Nb = Wb;
+Tb.desabilitar("explodir", Vb); Tb.desabilitar("explodir-montar", Vb);
+l.ORDEM.forEach(function (Xb) { var Yb = Ub.modos.some(function (Zb) { return Zb.id === Xb.id; }); Tb.desabilitar("explodir-" + Xb.id, Yb ? "" : "Este modelo não tem o modo " + Xb.nome + "."); });
+try { if (a.BimShell && a.BimShell.pintarFita) a.BimShell.pintarFita(); } catch (Xb) {}
+}
+j._tickExtra.push(Mb);
+function Qb(Sb) {
+function Tb(ic, jc) { for (var kc = 0; kc < jc.length; kc++) { ic ^= jc[kc]; ic = Math.imul(ic, 16777619) >>> 0; } return ic; }
+var Ub = 2166136261, Vb = 2166136261, Wb = 2166136261, Xb = 0, Yb = 0, Zb = 0, _b = 0, $b = 0, ac = {}, bc = {}, cc = {}, dc = [];
+(Sb || []).forEach(function (ic) { cc[ic] = 1; });
+S().forEach(function (ic) {
+if (ic._agreg) ea(ic._agreg).forEach(function (lc) {
+var mc = lc.malha.geometry.attributes.position.array; Ub = Tb(Ub, new Uint8Array(mc.buffer, mc.byteOffset, mc.byteLength)); Yb++; dc.push(lc.malha.geometry.attributes.position.version);
+lc.faixas.forEach(function (nc) { var oc = fa(nc.ref); if (oc && cc[oc] && !ac[oc]) { var pc = nc.iniVert * 3; ac[oc] = [mc[pc] + lc.malha.position.x, mc[pc + 1] + lc.malha.position.y, mc[pc + 2] + lc.malha.position.z]; } });
+});
+var jc = j._arestasDoModelo ? j._arestasDoModelo(ic.mid) : null;
+if (jc && jc.ls) {
+var kc = jc.ls.geometry.attributes.position.array; Ub = Tb(Ub, new Uint8Array(kc.buffer, kc.byteOffset, kc.byteLength)); Wb = Tb(Wb, new Uint8Array(kc.buffer, kc.byteOffset, kc.byteLength)); Xb++;
+jc.faixas.forEach(function (lc) { var mc = fa(lc.ref); if (mc && cc[mc] && !bc[mc]) { var nc = lc.ini * 3; bc[mc] = [kc[nc] + jc.ls.position.x, kc[nc + 1] + jc.ls.position.y, kc[nc + 2] + jc.ls.position.z]; } });
+}
+});
+Object.keys(E).forEach(function (ic) { E[ic].forEach(function (jc) {
+var kc = new Float64Array(jc.matrix.elements); Vb = Tb(Vb, new Uint8Array(kc.buffer)); Zb++;
+if (jc.userData._matFechada) _b++; if (jc.userData._explPos0) $b++;
+}); });
+var ec = {};
+var fc = {}, gc = {}, hc = {};
+Object.keys(cc).forEach(function (ic) { var jc = (E[ic] || [])[0]; if (jc) { ec[ic] = [jc.position.x, jc.position.y, jc.position.z]; fc[ic] = jc.matrix.elements.slice(); gc[ic] = [jc.quaternion.x, jc.quaternion.y, jc.quaternion.z, jc.quaternion.w]; hc[ic] = [jc.scale.x, jc.scale.y, jc.scale.z]; } });
+return { mats: fc, quats: gc, escs: hc, buf: Ub.toString(16), mat: Vb.toString(16), ha: Xb ? Wb.toString(16) : "0", arestas: Xb, arVerts: bc, partes: Yb, malhas: Zb, matFechadas: _b, explPos0: $b, verts: ac, meshes: ec, vers: dc };
+}
+function Rb() {
+ib();
+if (j._aoClicarPeca === rb) j._aoClicarPeca = sb;
+if (tb && a.document) { try { a.document.removeEventListener("keydown", Kb, true); } catch (Tb) {} tb = false; }
+Gb();
+if (s) { n.t = 0; n.k = 0; n.movendo = false; try { ka(0, 0); la(); } catch (Tb) {} }
+Ta(); G.on = false; H = null; v = null; _a(false);
+var Sb = j._tickExtra.indexOf(Mb); if (Sb !== -1) j._tickExtra.splice(Sb, 1);
+}
+return { tick: Mb, info: ca, explodir: Ca, montar: Da, montarAgora: Ea, ligada: ya, chaveRA: Fa, estado: Ga, cotasVivas: function (Sb) { A = false; return Za(Sb); }, cotasLigadas: function () { return G.on; },
+focoPeca: bb, focoSair: cb, focoAtual: function () { return H ? H.uid : null; }, dadosPeca: ba, diag: $a, recalcular: ab,
+pecasDeCotas: Lb, dispor: Rb, prova: Qb, _estado: n, _estado2: t,
+grupoDaPeca: function (Sb) { var Tb = gb(Sb); return Tb ? { modulo: Tb.modulo, mid: Tb.mid, titulo: Tb.titulo, n: Tb.n, ficha: Tb.ficha, uids: Tb.uids } : null; },
+grupoEscolher: kb, grupoAbrir: lb, grupoAgrupar: mb, grupoFechar: nb, grupoEstado: hb,
+grupoOpcoes: function (Sb) {
+if (Sb && typeof Sb.cotasAuto === "boolean") w.cotasAuto = Sb.cotasAuto;
+if (Sb && typeof Sb.cartao === "boolean") { w.cartao = Sb.cartao; Eb(); }
+if (Sb && typeof Sb.clique === "boolean") { w.clique = Sb.clique; Ib(); }
+if (Sb && typeof Sb.base === "number" && isFinite(Sb.base)) { w.base = Sb.base; Eb(); }
+if (Sb && (typeof Sb.topo === "number" || Sb.topo === null)) { w.topo = Sb.topo; Eb(); }
+return { cotasAuto: w.cotasAuto, cartao: w.cartao, clique: w.clique, base: w.base, topo: w.topo };
+},
+grupoEsc: Jb, abrirFicha: yb, fecharFicha: xb, cartaoAtual: function () { return ob && !ob.hidden ? ob : null; },
+grupoOuvir: function (Sb) { B = typeof Sb === "function" ? Sb : null; } };
+}
+var g = { geral: "Explodida geral", paineis: "Painéis", niveis: "Níveis", coberturas: "Coberturas" };
+function h(j, k) {
+var l = a.BimRibbon;
+if (!j) return false;
+function m() { return a.BIM; }
+function n(q) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(q); } catch (r) {} }
+function o(q, r) { try { if (a.UI && a.UI.toast) a.UI.toast(q, r || "aviso"); } catch (s) {} }
+if (l && l.acrescentar) l.acrescentar("vista", "Vista", "Explodida", [
+{ id: "explodir", rotulo: "Explodir", icone: "camadas", grande: true, tipo: "menu", requer: "modelo",
+itens: [{ id: "explodir-geral", rotulo: "Explodida geral", icone: "camadas" }, { id: "explodir-paineis", rotulo: "Painéis", icone: "camadas" },
+{ id: "explodir-niveis", rotulo: "Níveis", icone: "camadas" }, { id: "explodir-coberturas", rotulo: "Coberturas", icone: "camadas" }],
+dica: "Afasta as peças do modelo para ver cada uma: explodida geral, só os painéis, os níveis ou as coberturas — o afastamento que o projeto traz. Sem isso no arquivo, os pavimentos se afastam uns dos outros. Montar volta tudo ao lugar." },
+{ id: "explodir-montar", rotulo: "Montar", icone: "voltar", requer: "modelo", dica: "Devolve as peças à posição original (exatamente a de antes de explodir)." },
+{ id: "cotas-vivas", rotulo: "Cotas\nvivas", icone: "regua", tipo: "alterna", requer: "modelo",
+dica: "Mede cada módulo na tela, em tempo real: a cota fica na aresta de silhueta, afastada da peça, com o texto sempre legível, e acompanha a câmera e a explodida. Com uma peça em foco, mostra comprimento, altura, largura e os furos." }
+]);
+function p(q) {
+return function () {
+var r = m(), s = r && r.explodir ? r.explodir(q) : { ok: false, motivo: "O 3D não está aberto." };
+if (!s.ok) { o(s.motivo || "Não há o que explodir neste modelo.", "aviso"); return false; }
+if (s.modo !== q) n("Este modelo não tem o modo " + (g[q] || q) + ": usei " + (g[s.modo] || s.modo) + ".");
+else n("Explodida: " + (g[s.modo] || s.modo) + (s.auto ? " (automática: o arquivo não traz afastamentos, os pavimentos se afastam)" : "") + ". Montar volta ao original.");
+return true;
+};
+}
+a.BimExplodir.ORDEM.forEach(function (q) { j["explodir-" + q.id] = p(q.id); });
+j.explodir = function () { var q = m() && m().explodirInfo ? m().explodirInfo() : null; return p(q && q.modos.length ? q.modos[0].id : "geral")(); };
+j["explodir-montar"] = function () { var q = m(); if (!q || !q.explodirMontar) return false; q.explodirMontar(); n("Peças de volta ao lugar."); return true; };
+j["cotas-vivas"] = function (q) {
+var r = m(); if (!r || !r.cotasVivas) return false;
+var s = r.cotasVivas(!!q.ligado);
+try { l.setAtivo("cotas-vivas", !!s); } catch (t) {}
+n(s ? "Cotas vivas ligadas: acompanham a câmera e a explodida." : "Cotas vivas desligadas.");
+return true;
+};
+return true;
+}
+var i = { criar: f, registrar: h, GRANDE: b, TETO_TEX: d };
+a.BimExplodirUI = i;
+if (typeof module !== "undefined" && module.exports) module.exports = i;
 })(typeof window !== "undefined" ? window : this);

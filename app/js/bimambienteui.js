@@ -1,896 +1,746 @@
-/* =====================================================================
- * bimambienteui.js — AMBIENTES NA TELA (prévia
- * `?previa=modelador`). Fase P2, Frente D do plano do BIM
- * (fase P2 e seção 6). O motor é o js/bimambiente.js (P2-A): o contorno, a
- * área, o perímetro e o volume saem no replay; aqui só se MOSTRA e se
- * GRAVA op.
- *
- * O QUE APARECE
- *   · Arquitetura › "Ambiente e área": Ambiente (clique dentro da região
- *     fechada; antes do clique a região fica realçada), Separador de ambiente (dois cliques), Identificador
- *     de ambiente (liga/desliga nas plantas) e Esquema de cores (por Nome ou
- *     por Departamento, com legenda). Atalho RM (convenção de mercado).
- *   · Planta 2D (js/desenho2d.js + js/bim2dui.js): o identificador de ambiente
- *     no ponto do ambiente — nome em cima, "número · área" embaixo
- *     ("Sala" / "1 · 18,67 m²"); ambiente não delimitado ou redundante leva
- *     o aviso no lugar da área. Clique no identificador seleciona.
- *   · 3D: o volume do ambiente translúcido (o volume interno) só do
- *     ambiente selecionado, ou de todos com Vista › "Ambientes no 3D". Fora
- *     do modelo (não entra no raio da seleção nem na malha mesclada).
- *   · Navegador de projeto: ramo "Ambientes" (Nível › Número – Nome – Área);
- *     clicar seleciona e enquadra.
- *   · Seleção → a paleta de Propriedades da P1-C (js/bimpropsui.js) monta
- *     pelo registro (categoria `ambiente`); editar grava `ajustarAmbiente`
- *     e o Ctrl+Z desfaz.
- *
- * PURO × TELA: o texto do identificador, o esquema de cores (determinístico:
- * a mesma lista de valores dá sempre as mesmas cores, sem repetir enquanto
- * houver cor), o que vai para a planta, a árvore do Navegador e as ops são
- * funções puras exportadas (tools/test-bimambienteui.js). A tela só desenha.
- * Sem a prévia, `ativo()` é falso, `montar3d` devolve null e nada muda.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function AM() { return dep("BimAmbiente", "./bimambiente.js"); }
-  function D2() { return dep("Desenho2D", "./desenho2d.js"); }
-  function B() { return global.BIM || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
-
-  /* número no padrão BR (1.234,56) — o mesmo do desenho técnico */
-  function fmtNum(v, casas) {
-    var D = D2(); if (D && D.fmtNum) return D.fmtNum(v, casas);
-    var s = (Math.round(v * Math.pow(10, casas)) / Math.pow(10, casas)).toFixed(casas), neg = s.charAt(0) === "-"; if (neg) s = s.slice(1);
-    var p = s.split("."); return (neg ? "-" : "") + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (p[1] ? "," + p[1] : "");
-  }
-  function fmtArea(a) { return fmtNum(a, 2) + " m²"; }
-
-  var NOME_PADRAO = "Ambiente";
-  var AVISOS = { naoDelimitado: "Não delimitado", redundante: "Redundante" };
-  /* "Esquema de cores": tons claros que deixam a linha e o texto legíveis no
-     papel branco; o token (--d2-amb-N, css/bim-revit.css) troca pelo tom
-     escuro no papel do tema escuro. 12 cores e o cinza do "sem valor". */
-  var PALETA = [
-    { token: "--d2-amb-1", cor: "#f6c9a8" }, { token: "--d2-amb-2", cor: "#b9dcf2" }, { token: "--d2-amb-3", cor: "#c8e6b5" },
-    { token: "--d2-amb-4", cor: "#f3e3a2" }, { token: "--d2-amb-5", cor: "#dcc8ef" }, { token: "--d2-amb-6", cor: "#f5bfcf" },
-    { token: "--d2-amb-7", cor: "#b5e3dc" }, { token: "--d2-amb-8", cor: "#e8d3b9" }, { token: "--d2-amb-9", cor: "#c9d3f5" },
-    { token: "--d2-amb-10", cor: "#e2efa8" }, { token: "--d2-amb-11", cor: "#f2c2b0" }, { token: "--d2-amb-12", cor: "#c4e0ee" }
-  ];
-  var SEM_VALOR = { token: "--d2-amb-0", cor: "#e3e5e8" };
-  var ESQUEMAS = { nenhum: "Nenhum", nome: "Por nome", departamento: "Por departamento" };
-  var ROT_ESQ = { nome: "Nome", departamento: "Departamento" };
-
-  /* hash estável (djb2) — a cor de um valor não depende da ordem de criação */
-  function hash(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h < 0 ? -h : h; }
-  function cmpTexto(a, b) { try { return String(a).localeCompare(String(b), "pt-BR", { sensitivity: "base", numeric: true }); } catch (e) { return a < b ? -1 : a > b ? 1 : 0; } }
-  /* número do ambiente para ordenar: 2 antes de 10; texto depois */
-  function cmpNumero(a, b) {
-    var x = parseFloat(a), y = parseFloat(b);
-    if (isFinite(x) && isFinite(y) && x !== y) return x - y;
-    return cmpTexto(a, b);
-  }
-
-  var BimAmbienteUI = {
-    PALETA: PALETA, SEM_VALOR: SEM_VALOR, ESQUEMAS: ESQUEMAS, AVISOS: AVISOS, NOME_PADRAO: NOME_PADRAO,
-    fmtArea: fmtArea,
-
-    /* ================================================================ PURO */
-
-    /* o número que o ambiente mostra (o dado à mão ou o automático) */
-    numero: function (a) {
-      var M = AM(); if (M && M.numero) return M.numero(a) || "";
-      return a ? txt(a.numero || (a.calc && a.calc.numeroAuto) || "") : "";
-    },
-    /* o IDENTIFICADOR do ambiente: { nome, numero, area, aviso, linha1, linha2, texto }
-       linha1 = nome; linha2 = "1 · 18,67 m²" (ou "1 · Não delimitado");
-       texto = "Sala · 1 · 18,67 m²" (Navegador, dica, status) */
-    textoIdentificador: function (a) {
-      var c = (a && a.calc) || {}, nome = txt(a && a.nome).trim() || NOME_PADRAO, numero = this.numero(a);
-      var deli = c.estado === "delimitado" && fin(c.area);
-      var aviso = deli ? null : (AVISOS[c.estado] || AVISOS.naoDelimitado);
-      var resto = deli ? fmtArea(c.area) : aviso, linha2 = (numero ? numero + " · " : "") + resto;
-      return { nome: nome, numero: numero, area: deli ? c.area : null, aviso: aviso, linha1: nome, linha2: linha2, texto: nome + " · " + linha2 };
-    },
-    /* o rótulo do Navegador: "1 – Sala – 18,67 m²" */
-    rotuloNavegador: function (a) {
-      var t = this.textoIdentificador(a);
-      return (t.numero ? t.numero + " – " : "") + t.nome + " – " + (t.area != null ? fmtArea(t.area) : t.aviso);
-    },
-
-    /* o valor que o esquema colore: o Nome (vazio = "Ambiente", o nome
-       padrão) ou o Departamento (vazio = sem valor) */
-    valorEsquema: function (a, por) {
-      if (por === "departamento") { var d = txt(a && a.departamento).trim(); return d || null; }
-      return txt(a && a.nome).trim() || NOME_PADRAO;
-    },
-    /* ESQUEMA DE CORES, DETERMINÍSTICO:
-       cada valor pega a cor pelo hash do texto e, se ela já foi dada a outro
-       valor desta lista, a próxima livre (em ordem alfabética dos valores).
-       Mesma lista → mesmas cores, em qualquer aparelho; até 12 valores sem
-       repetir cor. Devolve { por, titulo, itens:[{valor, rotulo, cor, token,
-       n, area}], porId:{id: item} } ou null (Nenhum). */
-    esquemaCores: function (ambs, por) {
-      if (por !== "nome" && por !== "departamento") return null;
-      var self = this, grupos = {}, chaves = [], semValor = null;
-      arr(ambs).forEach(function (a) {
-        if (!a || a.id == null) return;
-        var v = self.valorEsquema(a, por), c = a.calc || {};
-        var g;
-        if (v == null) g = semValor || (semValor = { valor: null, rotulo: "(sem " + ROT_ESQ[por].toLowerCase() + ")", n: 0, area: 0, ids: [] });
-        else { if (!grupos[v]) { grupos[v] = { valor: v, rotulo: v, n: 0, area: 0, ids: [] }; chaves.push(v); } g = grupos[v]; }
-        g.n++; g.ids.push(String(a.id));
-        if (c.estado === "delimitado" && fin(c.area)) g.area = Math.round((g.area + c.area) * 1e4) / 1e4;
-      });
-      chaves.sort(cmpTexto);
-      var usadas = {}, N = PALETA.length, itens = [];
-      chaves.forEach(function (k) {
-        var i = hash(k.toLowerCase()) % N, t = 0;
-        while (usadas[i] && t < N) { i = (i + 1) % N; t++; }
-        usadas[i] = 1;
-        var g = grupos[k]; g.cor = PALETA[i].cor; g.token = PALETA[i].token; itens.push(g);
-      });
-      if (semValor) { semValor.cor = SEM_VALOR.cor; semValor.token = SEM_VALOR.token; itens.push(semValor); }
-      var porId = {};
-      itens.forEach(function (it) { it.ids.forEach(function (id) { porId[id] = it; }); });
-      return { por: por, titulo: "Esquema de cores — " + ROT_ESQ[por], itens: itens, porId: porId };
-    },
-
-    /* os níveis em ordem de elevação: [{ id, nome, y }] (aceita y ou elevacao) */
-    _niveis: function (niveis) {
-      return arr(niveis).filter(function (n) { return n && n.id != null; })
-        .map(function (n) { return { id: String(n.id), nome: txt(n.nome) || String(n.id), y: num(n.y != null ? n.y : n.elevacao, 0) }; })
-        .sort(function (a, b) { return a.y - b.y; });
-    },
-    /* o nível em que o ambiente MORA: o dele, se existe; senão o mais alto
-       abaixo da base do ambiente (planta de obra sem níveis, ambiente antigo) */
-    nivelDe: function (a, niveis) {
-      var L = this._niveis(niveis); if (!L.length) return null;
-      if (a && a.nivelId != null && L.some(function (n) { return n.id === String(a.nivelId); })) return String(a.nivelId);
-      var base = a && a.calc && fin(a.calc.base) ? a.calc.base : num(a && a.deslocBase, 0), r = L[0];
-      L.forEach(function (n) { if (n.y <= base + 0.01) r = n; });
-      return r.id;
-    },
-    ambientesDoNivel: function (ambs, niveis, nivelId) {
-      var self = this, L = this._niveis(niveis);
-      if (!L.length) return arr(ambs).filter(function (a) { return a && a.id != null; });
-      return arr(ambs).filter(function (a) { return a && a.id != null && self.nivelDe(a, L) === String(nivelId); });
-    },
-
-    /* o que a planta 2D leva (js/desenho2d.js, d.ambientes) — coordenadas da
-       planta: X = x, Y = z do mundo */
-    /* os separadores do nível (a "Linha de separação de ambiente" aparece na planta, fina) */
-    separadoresDoNivel: function (seps, niveis, nivelId) {
-      var L = this._niveis(niveis), ids = {}; L.forEach(function (n) { ids[n.id] = 1; });
-      return arr(seps).filter(function (sp) {
-        if (!sp) return false;
-        if (!L.length) return true;
-        var k = sp.nivelId != null && ids[String(sp.nivelId)] ? String(sp.nivelId) : L[0].id;
-        return k === String(nivelId);
-      });
-    },
-    planta: function (estado, nivel, niveis, estilo, sel) {
-      var self = this, e = estilo || {}, ambs = this.ambientesDoNivel(arr(estado && estado.ambientes), niveis, nivel && nivel.id);
-      var seps = this.separadoresDoNivel(estado && estado.separadores, niveis, nivel && nivel.id).map(function (sp) { return [sp.x0, sp.z0, sp.x1, sp.z1]; });
-      if (!ambs.length && !seps.length) return null;
-      var esq = this.esquemaCores(ambs, e.esquemaCores);
-      var itens = ambs.map(function (a) {
-        var c = a.calc || {}, t = self.textoIdentificador(a), deli = c.estado === "delimitado";
-        var it = { id: String(a.id), pts: deli ? arr(c.contorno).map(function (q) { return [q.x, q.z]; }) : [],
-                   furos: deli ? arr(c.furos).map(function (f) { return arr(f).map(function (q) { return [q.x, q.z]; }); }) : [],
-                   linha1: t.linha1, linha2: t.linha2, aviso: t.aviso, x: a.ponto ? num(a.ponto.x, NaN) : NaN, y: a.ponto ? num(a.ponto.z, NaN) : NaN,
-                   sel: sel != null && String(sel) === String(a.id) };
-        if (esq && deli) { var ci = esq.porId[String(a.id)]; if (ci) { it.cor = ci.cor; it.token = ci.token; } }
-        return it;
-      });
-      return { itens: itens, separadores: seps, legenda: esq ? { titulo: esq.titulo, itens: esq.itens.map(function (i) { return { rotulo: i.rotulo, cor: i.cor, token: i.token }; }) } : null };
-    },
-
-    /* o ramo "Ambientes" do Navegador: Nível › "Número – Nome – Área".
-       Folha: { id:"amb:<id>", rotulo, icone, ambId, selecionado } */
-    arvore: function (ambs, niveis, sel) {
-      var self = this, L = this._niveis(niveis), lista = arr(ambs).filter(function (a) { return a && a.id != null; });
-      var grupos = {}, ordem = [];
-      lista.forEach(function (a) {
-        var nid = self.nivelDe(a, L), k = nid == null ? "" : nid;
-        if (!grupos[k]) { grupos[k] = []; ordem.push(k); }
-        grupos[k].push(a);
-      });
-      var posN = {}; L.forEach(function (n, i) { posN[n.id] = i; });
-      ordem.sort(function (a, b) { return (posN[a] != null ? posN[a] : -1) - (posN[b] != null ? posN[b] : -1); });
-      var nomeN = {}; L.forEach(function (n) { nomeN[n.id] = n.nome; });
-      var filhos = ordem.map(function (k) {
-        var g = grupos[k].slice().sort(function (a, b) { return cmpNumero(self.numero(a), self.numero(b)); });
-        return { id: "ambn:" + (k || "sem"), rotulo: k ? (nomeN[k] || k) : "Sem nível", icone: "niveis", n: g.length, aberto: true,
-                 filhos: g.map(function (a) { return { id: "amb:" + a.id, rotulo: self.rotuloNavegador(a), icone: "ambiente", ambId: String(a.id), selecionado: sel != null && String(sel) === String(a.id) }; }) };
-      });
-      return { id: "ambientes", rotulo: "Ambientes", icone: "ambiente", n: lista.length, aberto: lista.length > 0,
-               filhos: filhos.length ? filhos : [{ id: "amb:vazio", rotulo: "Nenhum — Arquitetura › Ambiente", icone: "ambiente", vazio: true }] };
-    },
-
-    /* a op do Separador de ambiente (dois pontos da planta, x/z do mundo) */
-    opSeparador: function (estado, a, b, nivelId) {
-      if (!a || !b || !fin(num(a.x, NaN)) || !fin(num(a.z, NaN)) || !fin(num(b.x, NaN)) || !fin(num(b.z, NaN))) return { ok: false, motivo: "Clique os dois pontos da linha de separação." };
-      var L = Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.z - a.z, 2));
-      if (!(L >= 0.05)) return { ok: false, motivo: "Linha de separação curta demais (mínimo 5 cm)." };
-      var M = AM(), id = M ? M.novoId(estado, "sep") : "sep" + Date.now().toString(36);
-      var o = { op: "separador", id: id, x0: r6(+a.x), z0: r6(+a.z), x1: r6(+b.x), z1: r6(+b.z) };
-      if (nivelId != null && nivelId !== "") o.nivelId = String(nivelId);
-      return { ok: true, op: o, comprimento: L };
-    },
-    /* a op do Ambiente no ponto; sem nível, a base vai pelo deslocamento
-       (o plano de cálculo tem de cortar as paredes do plano de trabalho) */
-    opAmbiente: function (estado, ponto, nivelId, base, nome) {
-      var M = AM(); if (!M) return { ok: false, motivo: "O motor do ambiente não carregou." };
-      var campos = {};
-      if (txt(nome).trim() && txt(nome).trim() !== NOME_PADRAO) campos.nome = txt(nome).trim();
-      if ((nivelId == null || nivelId === "") && fin(base) && Math.abs(base) > 1e-9 && Math.abs(base) <= 100) campos.deslocBase = r6(base);
-      return M.opAmbiente(estado, ponto, nivelId, campos);
-    },
-    /* a REGIÃO que o clique pegaria (o realce antes do clique): o estado com
-       os ambientes do mesmo nível + um provisório no ponto, calculado pelo
-       motor — { estado, contorno:[[x,z]], furos, area } */
-    previa: function (estado, ponto, nivelId, niveis, base) {
-      var M = AM(); if (!M || !estado || !ponto) return null;
-      var nk = nivelId == null ? "" : String(nivelId);
-      var ambs = arr(estado.ambientes).filter(function (a) { return a && (a.nivelId == null ? "" : String(a.nivelId)) === nk; })
-        .map(function (a) { var o = { id: a.id, ponto: a.ponto }; if (a.nivelId != null) o.nivelId = a.nivelId; if (fin(a.deslocBase)) o.deslocBase = a.deslocBase; return o; });
-      var tmp = { id: "__previa", ponto: { x: +ponto.x, z: +ponto.z } };
-      if (nk) tmp.nivelId = nk; else if (fin(base) && Math.abs(base) > 1e-9) tmp.deslocBase = base;
-      var st = { caixas: estado.caixas, separadores: estado.separadores, ambienteRegra: estado.ambienteRegra, ambientes: ambs.concat([tmp]) };
-      var c = M.calcular(st, { niveis: niveis }).porId.__previa;
-      if (!c) return null;
-      /* redundante: o motor não devolve o contorno — a região sai da conta sem os outros (o realce fica laranja) */
-      if (c.estado === "redundante") {
-        st.ambientes = [tmp];
-        var c2 = M.calcular(st, { niveis: niveis }).porId.__previa;
-        if (c2 && c2.estado === "delimitado") { c2.estado = "redundante"; c2.area = null; c = c2; }
-      }
-      return { estado: c.estado, area: c.area, regraNome: c.regraNome,
-               contorno: arr(c.contorno).map(function (q) { return [q.x, q.z]; }), furos: arr(c.furos).map(function (f) { return f.map(function (q) { return [q.x, q.z]; }); }) };
-    },
-    /* a "Situação" que o status mostra ao colocar */
-    resumoColocado: function (a) {
-      var t = this.textoIdentificador(a), c = (a && a.calc) || {};
-      if (t.area != null) return "Ambiente " + t.numero + " colocado: " + fmtArea(t.area) + " (" + (c.regraNome || "Na face da parede") + "), perímetro " + fmtNum(c.perimetro || 0, 2) + " m.";
-      if (c.estado === "redundante") return "Ambiente " + t.numero + " redundante: esta região já tem um ambiente (aviso). Ctrl+Z desfaz.";
-      return "Ambiente " + t.numero + " não delimitado: o ponto não está numa região fechada por paredes, pilares ou separadores. Ctrl+Z desfaz.";
-    },
-
-    /* ================================================================ TELA */
-    _G: null, _api: null, _m3d: null, _sel: null, _sep: null, _cfg: { nome: "" },
-    _ver3d: null, _assArv: "", _tPlanta: 0, _ultMov: 0,
-
-    ativo: function () { try { return !!(global.BimPrevia && global.BimPrevia.modelador() && AM()); } catch (e) { return false; } },
-    estado: function () { var b = B(); var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; },
-    niveisObra: function () {
-      try { return global.BimArqUI && global.BimArqUI.niveis ? global.BimArqUI.niveis().map(function (n) { return { id: n.id, nome: n.nome, elevacao: +n.elevacao || 0 }; }) : []; } catch (e) { return []; }
-    },
-    ambiente: function (id) { var s = String(id); return arr((this.estado() || {}).ambientes).filter(function (a) { return String(a.id) === s; })[0] || null; },
-    ver3d: function () {
-      if (this._ver3d == null) { var v = false; try { v = global.localStorage.getItem("orcapro:bim:ambientes3d") === "1"; } catch (e) { v = false; } this._ver3d = v; }
-      return this._ver3d;
-    },
-
-    /* ----------------------------------------------- fita e comandos */
-    registrar: function (reg, G) {
-      this._G = G || this._G;
-      if (!this.ativo() || !global.BimRibbon) return false;
-      var self = this, R = global.BimRibbon;
-      R.acrescentar("arquitetura", "Arquitetura", "Ambiente e área", [
-        { id: "gerar-ambientes", rotulo: "Gerar\nambientes", icone: "ambiente", grande: true, dica: "Gerar ambientes: acha toda região fechada por paredes, pilares e separadores (cômodo, corredor, área externa) e coloca um ambiente em cada, com nome sugerido pelas peças que estão dentro (louças → Banheiro, bancada → Cozinha, cama → Quarto/Suíte, estreita e longa → Circulação). Onde já tem ambiente não coloca outro; rodar de novo não empilha. Ctrl+Z desfaz tudo; é só renomear o que a sugestão errou." },
-        { id: "ambiente", rotulo: "Ambiente", icone: "ambiente", grande: true, tipo: "alterna", dica: "Ambiente (RM): passe o mouse e a região fechada pelas paredes, pilares e separadores fica realçada; clique dentro para colocar. Área, perímetro e volume saem das paredes e acompanham quando elas mudam. Funciona no 3D e na planta baixa." },
-        { id: "separador-ambiente", rotulo: "Separador\nde ambiente", icone: "regua", grande: true, tipo: "alterna", dica: "Linha de separação de ambiente: dois cliques. Divide uma região sem parede (sala e cozinha integradas) em dois ambientes." },
-        { id: "identificador-ambiente", rotulo: "Identificador\nde ambiente", icone: "alvo", grande: true, dica: "Liga e desliga o identificador dos ambientes nas plantas (nome; número · área)." },
-        { id: "esquema-cores", rotulo: "Esquema\nde cores", icone: "paleta", grande: true, dica: "Pinta a planta por ambiente — por Nome ou por Departamento — com a legenda ao lado." }
-      ]);
-      R.acrescentar("vista", "Vista", "Exibir", [
-        { id: "ambientes-3d", rotulo: "Ambientes\nno 3D", icone: "camadas", dica: "Mostra o volume de todos os ambientes no 3D, translúcido (o volume interno). Sem isto, só o ambiente selecionado aparece." }
-      ]);
-      ["ambiente", "separador-ambiente"].forEach(function (k) { if (R._EXCLUSIVOS && R._EXCLUSIVOS.indexOf(k) < 0) R._EXCLUSIVOS.push(k); });
-      function ferr(sub) {
-        return function (e) {
-          var b = B(); if (!b || !b.editarArmar) return false;
-          if (e && e.ligado === false) { b.editarArmar(null); status("Ferramenta desligada."); return true; }
-          try { if (global.BimArqUI && global.BimArqUI.enviar) global.BimArqUI.enviar(); } catch (eE) {}
-          var ok = b.editarArmar(sub);
-          try { if (global.BimShell) global.BimShell.pintarProps(self.esquemaFerramenta(sub)); } catch (eP) {}
-          status(sub === "ambiente" ? "Ambiente: passe o mouse sobre a região e clique dentro dela (no 3D ou na planta). Esc encerra." : "Separador de ambiente: clique as duas pontas da linha. Esc encerra.");
-          return ok !== false;
-        };
-      }
-      reg.ambiente = ferr("ambiente");
-      reg["separador-ambiente"] = ferr("separador");
-      reg["gerar-ambientes"] = function () { return self.gerarAmbientes(); };
-      reg["identificador-ambiente"] = function () {
-        var lig = !self.identLigado();
-        self.definirPlantas({ identAmbiente: lig });
-        status(lig ? "Identificadores de ambiente ligados nas plantas." : "Identificadores de ambiente desligados nas plantas.");
-        return true;
-      };
-      reg["esquema-cores"] = function () { self.escolherEsquema(); return true; };
-      reg["ambientes-3d"] = function () {
-        self._ver3d = !self.ver3d();
-        try { global.localStorage.setItem("orcapro:bim:ambientes3d", self._ver3d ? "1" : "0"); } catch (e) {}
-        if (self._m3d) self._m3d.desenhar();
-        status(self._ver3d ? "Ambientes no 3D: todos os volumes, translúcidos." : "Ambientes no 3D: só o ambiente selecionado.");
-        return true;
-      };
-      /* o atalho (duas letras, js/bimprecisaoui.js) */
-      try { if (global.BimPrecisao && global.BimPrecisao.ATALHOS && !global.BimPrecisao.ATALHOS.RM) global.BimPrecisao.ATALHOS.RM = "ambiente"; } catch (eA) {}
-      return true;
-    },
-    /* ----------------------------------------------- GERAR AMBIENTES (16/11/2026)
-     * O motor é o js/bimambauto.js (puro); aqui só escolhe o escopo (nível ativo × projeto todo), aplica as ops num
-     * LOTE (um Ctrl+Z desfaz tudo) e conta o que fez. escopo: "nivel" | "projeto". Devolve o resultado do motor
-     * (ou null quando não deu para rodar). */
-    calcularGerar: function (escopo, extra) {
-      var AA = global.BimAmbAuto, st = this.estado(); if (!AA || !st) return null;
-      var opts = { niveis: this.niveisObra() };
-      if (extra) Object.keys(extra).forEach(function (k) { opts[k] = extra[k]; });
-      if (escopo === "nivel") {
-        var nv = null; try { nv = global.BimArqUI && global.BimArqUI.nivelAtivo ? global.BimArqUI.nivelAtivo() : null; } catch (e) { nv = null; }
-        if (nv && nv.id != null) opts.nivelId = String(nv.id);
-        else if (!opts.niveis.length) { var ed = this._api && this._api.edit; opts.base = ed && fin(+ed.base) ? +ed.base : 0; }
-      }
-      return AA.gerar(st, opts);
-    },
-    aplicarGerar: function (escopo) {
-      var r = this.calcularGerar(escopo), b = B();
-      if (!r) { toast("Abra o editor do modelo primeiro.", "aviso"); return false; }
-      if (!r.ok) { toast(r.motivo || "Não consegui gerar os ambientes.", "aviso"); return false; }
-      var s = r.resumo;
-      if (!r.ops.length) {
-        var t0 = s.detectadas ? "Todas as " + s.detectadas + " regiões fechadas já têm ambiente: nada a gerar." : "Não achei região fechada por paredes, pilares ou separadores" + (escopo === "nivel" ? " neste nível" : "") + ".";
-        status(t0); toast(t0, "info"); return false;
-      }
-      var ok = !!(b && b.editarLote && b.editarLote({ op: "lote", id: "lamb" + Date.now().toString(36), origem: "ambientes", pedido: "Gerar ambientes", ops: r.ops }));
-      if (!ok) { toast("Não consegui aplicar os ambientes gerados.", "erro"); return false; }
-      this._ultimoGerar = s;
-      var nomes = Object.keys(s.porNome).map(function (k) { return s.porNome[k] > 1 ? k + " ×" + s.porNome[k] : k; }).join(", ");
-      status("Gerados " + s.novas + " ambientes" + (s.jaTinham ? " (" + s.jaTinham + " região(ões) já tinham)" : "") + (s.externas ? ", " + s.externas + " externo(s)" : "") + (s.circulacao ? ", " + s.circulacao + " circulação" : "") +
-             ": " + nomes + ". Renomeie o que a sugestão errou; Ctrl+Z desfaz tudo.");
-      return true;
-    },
-    gerarAmbientes: function () {
-      var self = this, ns = this.niveisObra();
-      if (ns.length < 2 || !global.UI || !global.UI.modal) return this.aplicarGerar(ns.length > 1 ? "projeto" : "nivel");
-      global.UI.modal("Gerar ambientes",
-        "<p>Coloca um ambiente em cada região fechada por paredes, pilares e separadores (cômodos, corredores e áreas externas), com nome sugerido pelo que há dentro. Onde já existe ambiente, não coloca outro. Ctrl+Z desfaz.</p>",
-        [{ texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-         { texto: "Só este nível", classe: "ghost", onClick: function () { global.UI.fecharModal(); self.aplicarGerar("nivel"); } },
-         { texto: "Projeto todo", classe: "primary", onClick: function () { global.UI.fecharModal(); self.aplicarGerar("projeto"); } }]);
-      return true;
-    },
-    /* Propriedades da ferramenta (a barra de opções da ferramenta) */
-    esquemaFerramenta: function (sub) {
-      var self = this, M = AM(), st = this.estado(), regra = (st && st.ambienteRegra) || (M ? M.REGRA_PADRAO : "face");
-      var nv = null; try { nv = global.BimArqUI && global.BimArqUI.nivelAtivo ? global.BimArqUI.nivelAtivo() : null; } catch (e) { nv = null; }
-      var ps = [];
-      if (sub === "ambiente") ps.push({ id: "p2d:nome", rotulo: "Nome do próximo ambiente", tipo: "texto", valor: this._cfg.nome || NOME_PADRAO });
-      ps.push({ id: "p2d:regra", rotulo: "Cálculos de área e volume", tipo: "lista", valor: regra,
-                opcoes: M ? Object.keys(M.REGRAS).map(function (k) { return { id: k, rotulo: M.REGRAS[k] }; }) : [] });
-      return { titulo: "Ferramenta: " + (sub === "ambiente" ? "Ambiente" : "Separador de ambiente"), icone: "ambiente", semEditarTipo: true,
-               secoes: [{ nome: "Nível", params: [{ id: "p2d:nivel", rotulo: "Nível", leitura: true, valor: nv ? nv.nome : "sem níveis (plano de trabalho)" }] },
-                        { nome: sub === "ambiente" ? "Ambiente" : "Separador", params: ps }],
-               onMudar: function (pid, valor) {
-                 if (pid === "p2d:nome") self._cfg.nome = txt(valor).trim();
-                 if (pid === "p2d:regra" && B() && B().b2Op) B().b2Op({ op: "ambienteRegra", regra: String(valor) });
-                 return self.esquemaFerramenta(sub);
-               } };
-    },
-
-    /* ----------------------------------------------- plantas (Bim2D) */
-    _plantaIds: function () {
-      var P = global.Bim2D; if (!P) return [];
-      try { return P.niveis().map(function (n) { return P.idPlanta(n.id); }); } catch (e) { return []; }
-    },
-    identLigado: function () {
-      var P = global.Bim2D, ids = this._plantaIds(); if (!P || !ids.length) return true;
-      try { return P.estilo(ids[0]).identAmbiente !== false; } catch (e) { return true; }
-    },
-    /* muda o estilo de TODAS as plantas da obra (identificador, esquema) e redesenha as abertas */
-    definirPlantas: function (mud) {
-      var P = global.Bim2D, D = D2(); if (!P || !D) return false;
-      try { if (this._G && this._G._d2Config) this._G._d2Config(); } catch (e) {}
-      var est = P.estado();
-      this._plantaIds().forEach(function (id) {
-        var e = est.estilos[id] || P.estilo(id);
-        Object.keys(mud).forEach(function (k) { e[k] = mud[k]; });
-        est.estilos[id] = D.normEstilo(e);
-      });
-      P._gravar();
-      this._redesenharPlantas(false);
-      return true;
-    },
-    aplicarEsquema: function (por) {
-      if (!ESQUEMAS[por]) por = "nenhum";
-      this.definirPlantas({ esquemaCores: por });
-      /* a legenda fica ao lado do desenho: as plantas abertas se enquadram para ela aparecer */
-      try { var P0 = global.Bim2D; if (por !== "nenhum" && P0) P0.plantasAbertas().forEach(function (k) { P0.ajustar(k); }); } catch (eAj) {}
-      /* sem planta aberta, abre a de trabalho para mostrar */
-      try {
-        var G = this._G, P = global.Bim2D;
-        if (por !== "nenhum" && G && G._d2PlantaPadrao && P && !P.plantasAbertas().length) {
-          var pid = G._d2PlantaPadrao(); if (pid) G._d2Abrir(pid, (P.def(pid) || {}).nome || "Planta baixa");
-        }
-      } catch (e) {}
-      status(por === "nenhum" ? "Esquema de cores desligado nas plantas." : "Esquema de cores " + ESQUEMAS[por].toLowerCase() + " nas plantas, com a legenda ao lado.");
-      return true;
-    },
-    escolherEsquema: function () {
-      var self = this, P = global.Bim2D, at = "nenhum";
-      try { var ids = this._plantaIds(); if (P && ids.length) at = P.estilo(ids[0]).esquemaCores || "nenhum"; } catch (e) {}
-      if (!global.UI || !global.UI.modal) { this.aplicarEsquema(at === "nome" ? "departamento" : (at === "nenhum" ? "nome" : "nenhum")); return; }
-      var h = '<p class="muted" style="margin:0 0 10px">Esquema de cores: cada ambiente da planta é pintado pela cor do valor escolhido, com a legenda ao lado. A cor de um valor é sempre a mesma.</p>' +
-        Object.keys(ESQUEMAS).map(function (k) {
-          return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="p2d-esq" value="' + k + '"' + (k === at ? " checked" : "") + "> " + ESQUEMAS[k] + "</label>";
-        }).join("");
-      global.UI.modal("Esquema de cores", h, [
-        { texto: "Cancelar", classe: "ghost", onClick: function () { global.UI.fecharModal(); } },
-        { texto: "Aplicar nas plantas", classe: "primary", onClick: function () {
-          var r = document.querySelector('input[name="p2d-esq"]:checked'); var v = r ? r.value : "nenhum";
-          global.UI.fecharModal(); self.aplicarEsquema(v);
-        } }
-      ]);
-    },
-    /* Propriedades da planta: a seção "Ambientes" (js/bim2dui.js props) */
-    secaoVista: function (e) {
-      if (!this.ativo()) return null;
-      return { nome: "Ambientes", params: [
-        { id: "esquemaCores", rotulo: "Esquema de cores", tipo: "lista", valor: e.esquemaCores || "nenhum", opcoes: Object.keys(ESQUEMAS).map(function (k) { return { id: k, rotulo: ESQUEMAS[k] }; }) },
-        { id: "identAmbiente", rotulo: "Identificadores de ambiente", tipo: "sim-nao", valor: e.identAmbiente !== false }
-      ] };
-    },
-    /* o que entra na planta (gancho no Bim2D._anotar) */
-    anotarPlanta: function (d, estilo, niveis) {
-      if (!this.ativo() || !d || !d.nivel) return null;
-      var st = this.estado(); if (!st || (!arr(st.ambientes).length && !arr(st.separadores).length)) return null;
-      var r = this.planta(st, d.nivel, niveis, estilo, this._sel);
-      if (r) this._chamarExtras("anotarPlanta", [r, st, d, estilo, niveis]);
-      return r;
-    },
-    /* ----------------------------------------------- EXTRAS do ambiente
-     * O que mora DENTRO do ambiente e precisa aparecer com ele (a PAGINAÇÃO de
-     * piso e revestimento, js/bimpaginacaoui.js) entra por aqui, sem um gancho
-     * novo no js/bim.js: { anotarPlanta(r, estado, d, estilo, niveis) — acrescenta
-     * ao que vai para a planta; montar3d(api); aposRebuild(estado) }. Extra com
-     * erro não derruba o ambiente (cada chamada isolada). */
-    _extras: [],
-    registrarExtra: function (x) {
-      if (!x || this._extras.indexOf(x) >= 0) return false;
-      this._extras.push(x);
-      if (this._api && typeof x.montar3d === "function") { try { x.montar3d(this._api); } catch (e) {} }
-      return true;
-    },
-    _chamarExtras: function (metodo, args) {
-      this._extras.forEach(function (x) { if (x && typeof x[metodo] === "function") { try { x[metodo].apply(x, args || []); } catch (e) {} } });
-    },
-    _redesenharPlantas: function (recalcular) {
-      var P = global.Bim2D; if (!P || !P.plantasAbertas) return;
-      /* C3 (16/11/2026): só o SVG (a seleção mudou) com o redesenho COMPLETO já agendado (_agendarPlantas): ele desenha a
-         seleção junto — eram dois redesenhos completos da planta por edição (~1,5 s cada com ~1.450 peças) */
-      if (!recalcular && this._tPlanta) return;
-      /* FLUIDEZ (17/10/2026): o CORTE e as outras vistas 2D (elevação, chamada) também acompanham o modelo — a troca de
-         DN no corte não aparecia no corte até reabrir a vista */
-      var ids = P.plantasAbertas();
-      if (recalcular && P._cache) Object.keys(P._cache).forEach(function (k) { if (/^d2[cv]-/.test(k) && ids.indexOf(k) < 0) ids.push(k); });
-      /* FLUIDEZ (25/10/2026): o modelo mudou — o desenho de antemão das vistas que ainda não abriram deixa de valer */
-      if (recalcular && P.mudou) { try { P.mudou(); } catch (eM) {} }
-      ids.forEach(function (k) {
-        try {
-          /* FLUIDEZ (17/10/2026): a planta ESCONDIDA (outra aba de vista na frente) não se refaz agora — fica marcada e se
-             refaz ao aparecer (Bim2D.montar). Antes cada troca de DN no 3D extraía de novo todas as plantas abertas.
-             (25/10/2026: Bim2D.sujar marca E chama a fila de segundo plano — com a pessoa parada ela já se refaz escondida) */
-          var c = P._cache && P._cache[k];
-          if (recalcular && c && c.el && P.visivel && !P.visivel(k)) { if (P.sujar) P.sujar(k); else c.sujo = true; return; }
-          if (recalcular) P.atualizar(k); else P.redesenhar(k, false);
-        } catch (e) {}
-      });
-    },
-    /* o modelo mudou: as plantas abertas se refazem (mantendo o zoom) — juntando rajadas. FLUIDEZ (17/10/2026): no
-       próximo quadro (as rajadas da mesma tarefa se juntam do mesmo jeito), não 120 ms depois — a planta acompanhava a
-       troca de parâmetro com atraso visível */
-    _agendarPlantas: function () {
-      var self = this, raf = global.requestAnimationFrame;
-      if (this._tPlanta) {
-        if (this._tPlantaCorrida) { if (global.cancelAnimationFrame) global.cancelAnimationFrame(this._tPlantaCorrida.raf); clearTimeout(this._tPlantaCorrida.to); this._tPlantaCorrida = null; }
-        else if (this._tPlantaRaf && global.cancelAnimationFrame) global.cancelAnimationFrame(this._tPlanta); else clearTimeout(this._tPlanta);
-      }
-      var fn = function () {
-        var cor = self._tPlantaCorrida; self._tPlantaCorrida = null;
-        if (cor) { if (global.cancelAnimationFrame) global.cancelAnimationFrame(cor.raf); clearTimeout(cor.to); }   /* a corrida: quem chegou primeiro cancela o outro */
-        self._tPlanta = 0; self._plantaEm = Date.now(); self._redesenharPlantas(true);
-      };
-      /* ⚠ DEBOUNCE NA RAJADA (15/11/2026): numa edição em curso (arrasto, troca seguida de parâmetro) cada rebuild refazia
-         a planta Alto inteira — no projeto hidro de ~1.000 peças eram ~30 GB de lixo por minuto e a página travava. A
-         1ª edição continua no próximo quadro (sem atraso visível); outra chegando menos de PLANTA_DEB_MS depois da última
-         planta espera a rajada parar e a planta sai UMA vez, igual à do cálculo completo (a última edição vale). */
-      var DEB = this.PLANTA_DEB_MS || 250, agora = Date.now();
-      if (this._plantaEm && agora - this._plantaEm < DEB) { this._tPlantaRaf = false; this._plantaEm = agora; this._tPlanta = setTimeout(fn, DEB); return; }
-      /* ⚠ C3 (16/11/2026, medido na e2e): com a planta no Worker, o próximo QUADRO chegou a demorar 6,2 s depois da edição
-         (a página ociosa, o navegador ainda rasterizando as ~1.450 imagens do desenho anterior) e a planta esperava por ele.
-         No modo Worker é uma CORRIDA entre o quadro e um setTimeout de 16 ms: o que chegar primeiro roda e cancela o outro.
-         Sem o Worker (síncrono) fica como antes: o quadro. */
-      var HSw = global.HidSombra, comWorker = !!(HSw && HSw._as && HSw._as.w && !HSw._as.falhou);
-      if (comWorker && typeof raf === "function" && global.document && !global.document.hidden) {
-        var corrida = { raf: 0, to: 0 }; this._tPlantaRaf = false; this._tPlantaCorrida = corrida;
-        corrida.raf = raf(fn); corrida.to = setTimeout(fn, 16); this._tPlanta = corrida.to;
-        return;
-      }
-      if (typeof raf === "function" && global.document && !global.document.hidden) { this._tPlantaRaf = true; this._tPlanta = raf(fn); }
-      else { this._tPlantaRaf = false; this._tPlanta = setTimeout(fn, 0); }
-    },
-
-    /* ----------------------------------------------- seleção */
-    _info: function (a) {
-      var t = this.textoIdentificador(a);
-      return { uid: "edit:" + a.id, id: String(a.id), mid: "edit", expressID: String(a.id), tipo: "IFCSPACE", nome: t.nome + " " + t.numero, ambiente: true };
-    },
-    selecionar: function (id, opts) {
-      var a = this.ambiente(id); if (!a) return false;
-      if (this._api && this._api.pick) this._api.pick(this._info(a)); else this.aoSelecionar(this._info(a));
-      if (this._sel !== String(a.id)) this.aoSelecionar(this._info(a));
-      if (opts && opts.enquadrar) this.enquadrar(a.id);
-      status("Selecionado: " + this.textoIdentificador(a).texto + ". As propriedades estão em Propriedades.");
-      return true;
-    },
-    selecionado: function () { return this._sel; },
-    /* a casca avisa toda seleção (Gestao onPick): ambiente ou não */
-    aoSelecionar: function (info) {
-      var uid = info && info.uid ? String(info.uid) : "", id = /^edit:/.test(uid) ? uid.slice(5) : null;
-      var novo = id && this.ambiente(id) ? id : null;
-      if (novo === this._sel) return;
-      this._sel = novo;
-      if (this._m3d) this._m3d.desenhar();
-      this._redesenharPlantas(false);
-      this._arvoreSeMudou();
-    },
-    enquadrar: function (id) {
-      var a = this.ambiente(id); if (!a) return false;
-      var c = a.calc || {}, P = arr(c.contorno).map(function (q) { return [q.x, q.z]; });
-      if (!P.length && a.ponto) P = [[a.ponto.x - 1.5, a.ponto.z - 1.5], [a.ponto.x + 1.5, a.ponto.z + 1.5]];
-      if (!P.length) return false;
-      var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-      P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); });
-      var G = this._G, ativa = null;
-      try { ativa = G && G._bimVxEst ? G._bimVxEst().ativa : null; } catch (e) { ativa = null; }
-      var Pd = global.Bim2D;
-      if (ativa && Pd && (Pd.ehPlanta ? Pd.ehPlanta(ativa) : /^d2p-/.test(ativa)) && Pd._cache[ativa] && Pd._cache[ativa].svg) {
-        var m = Math.max(1.5, (x1 - x0) * 0.4, (z1 - z0) * 0.4);
-        Pd._aplicarVb(ativa, { x: x0 - m, y: z0 - m, w: x1 - x0 + 2 * m, h: z1 - z0 + 2 * m });
-        return true;
-      }
-      if (this._api && this._api.enquadrar && this._api.THREE) {
-        var T = this._api.THREE, y0 = fin(c.base) ? c.base : 0, y1 = fin(c.topo) ? c.topo : y0 + 2.8;
-        this._api.enquadrar(new T.Box3(new T.Vector3(x0, y0, z0), new T.Vector3(x1, y1, z1)));
-        return true;
-      }
-      return false;
-    },
-
-    /* ----------------------------------------------- ações nas Propriedades (28/10/2026)
-     * Pedido do Rogério: "não consigo deletar a linha nem excluir o ambiente". O
-     * separador não tem peça no 3D para clicar (é linha fina, fora do raio): ele é
-     * apagado daqui, pelo ambiente que ele delimita ou que está perto. */
-    /* os separadores do ambiente: os que são lado do contorno e os do mesmo nível a até 0,5 m dele */
-    separadoresDoAmbiente: function (estado, a, niveis) {
-      if (!a) return [];
-      var c = a.calc || {}, ids = {}, P = arr(c.contorno).map(function (q) { return [q.x, q.z]; });
-      arr(c.lados).forEach(function (l) { if (l && l.fonte && l.fonte.tipo === "separador") ids[String(l.fonte.id)] = 1; });
-      if (!P.length && a.ponto) P = [[a.ponto.x, a.ponto.z]];
-      var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, m = 0.5;
-      P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); });
-      if (!c.contorno || !c.contorno.length) m = 2;
-      function perto(x, z) { return x >= x0 - m && x <= x1 + m && z >= z0 - m && z <= z1 + m; }
-      var nv = this.nivelDe(a, this._niveis(niveis));
-      return this.separadoresDoNivel(estado && estado.separadores, niveis, nv).filter(function (sp) {
-        return ids[String(sp.id)] || perto(sp.x0, sp.z0) || perto(sp.x1, sp.z1) || perto((sp.x0 + sp.x1) / 2, (sp.z0 + sp.z1) / 2);
-      });
-    },
-    /* a op que regrava o separador com o "Acompanhar paredes" trocado (as pontas CLICADAS, não as ajustadas) */
-    opAcompanhar: function (sp, sim) {
-      var k = sp.clicado || sp, o = { op: "separador", id: sp.id, x0: k.x0, z0: k.z0, x1: k.x1, z1: k.z1 };
-      if (sp.nivelId != null && sp.nivelId !== "") o.nivelId = String(sp.nivelId);
-      if (!sim) o.acompanhar = false;
-      return o;
-    },
-    secoesAcoes: function (id) {
-      var self = this, a = this.ambiente(id); if (!a) return [];
-      var seps = this.separadoresDoAmbiente(this.estado(), a, this.niveisObra()), ps = [];
-      seps.forEach(function (sp, i) {
-        var L = Math.sqrt(Math.pow(sp.x1 - sp.x0, 2) + Math.pow(sp.z1 - sp.z0, 2)), nome = "Separador " + (i + 1) + " (" + fmtNum(L, 2) + " m)";
-        ps.push({ id: "p2d-sep:acomp:" + sp.id, rotulo: nome + " — acompanhar paredes", tipo: "sim-nao", valor: sp.acompanhar !== false });
-        ps.push({ id: "p2d-sep:apagar:" + sp.id, rotulo: nome, tipo: "botao", rotuloBotao: "Apagar linha", fn: function () { self.apagarSeparador(sp.id); } });
-      });
-      var out = [];
-      if (ps.length) out.push({ nome: "Separadores de ambiente", params: ps });
-      out.push({ nome: "Excluir", params: [{ id: "p2d-amb:excluir", rotulo: "Ambiente", tipo: "botao", rotuloBotao: "Excluir ambiente", fn: function () { self.excluir(id); } }] });
-      return out;
-    },
-    mudarExtra: function (pid, valor) {
-      var m = /^p2d-sep:acomp:(.+)$/.exec(String(pid)); if (!m) return false;
-      var sp = arr((this.estado() || {}).separadores).filter(function (s) { return String(s.id) === m[1]; })[0], b = B();
-      if (!sp || !b || !b.b2Op) return false;
-      var sim = valor === true || valor === "sim" || valor === "true" || valor === 1;
-      var ok = b.b2Op(this.opAcompanhar(sp, sim));
-      status(sim ? "Separador acompanha as paredes: a ponta solta vai até a parede mais próxima." : "Separador fixo: as pontas ficam onde foram clicadas.");
-      return ok;
-    },
-    apagarSeparador: function (sid) {
-      var b = B(); if (!b || !b.b2Op) return false;
-      var ok = b.b2Op({ op: "apagar", id: String(sid) });
-      if (ok !== false) { status("Linha de separação apagada (Ctrl+Z volta)."); toast("Linha de separação apagada.", "ok"); }
-      return ok;
-    },
-    excluir: function (id) {
-      var b = B(), a = this.ambiente(id); if (!b || !b.b2Op || !a) return false;
-      var t = this.textoIdentificador(a).texto;
-      try { if (b.selecionar) b.selecionar([], "trocar"); } catch (e) {}
-      this._sel = null;
-      var ok = b.b2Op({ op: "apagar", id: String(id) });
-      if (ok !== false) { status("Ambiente " + t + " excluído (Ctrl+Z volta)."); toast("Ambiente excluído.", "ok"); }
-      return ok;
-    },
-
-    /* ----------------------------------------------- Navegador */
-    ramoNavegador: function () {
-      if (!this.ativo()) return null;
-      var self = this, st = this.estado(), r = this.arvore(arr(st && st.ambientes), this.niveisObra(), this._sel);
-      (function ligar(nos) { nos.forEach(function (n) { if (n.ambId) n.fn = function () { self.selecionar(n.ambId, { enquadrar: true }); }; else if (n.vazio) n.fn = function () { try { global.BimShell.executar("ambiente"); } catch (e) {} }; if (n.filhos) ligar(n.filhos); }); })([r]);
-      return r;
-    },
-    /* o Navegador só se refaz quando o ramo dos ambientes muda (rótulo, nível, seleção) */
-    _arvoreSeMudou: function () {
-      var st = this.estado(), ass = "";
-      try { ass = JSON.stringify(this.arvore(arr(st && st.ambientes), this.niveisObra(), this._sel)); } catch (e) { ass = ""; }
-      if (ass === this._assArv) return;
-      this._assArv = ass;
-      try { if (this._G && this._G._nivArvore) this._G._nivArvore(); } catch (e2) {}
-    },
-
-    /* ----------------------------------------------- colocar (3D e planta) */
-    /* nivel = { id, elevacao } (null = o nível ativo do editor) */
-    _colocar: function (sub, ponto, nivel) {
-      var api = this._api, st = this.estado(); if (!api || !st) return false;
-      var ed = api.edit, nv = nivel || (ed.b2 && ed.b2.nivel ? { id: ed.b2.nivel.id, elevacao: +ed.b2.nivel.elevacao } : null);
-      var nid = nv && nv.id != null && nv.id !== "" ? nv.id : null, base = nv && fin(nv.elevacao) ? nv.elevacao : ed.base;
-      if (sub === "ambiente") {
-        var r = this.opAmbiente(st, ponto, nid, base, this._cfg.nome);
-        if (!r.ok) { api.hint(r.motivo); return false; }
-        api.op(r.op); if (api.fechou) api.fechou();
-        var a = this.ambiente(r.op.id);
-        var msg = a ? this.resumoColocado(a) : "Ambiente colocado.";
-        api.hint(msg + " Clique em outra região, ou Esc."); status(msg);
-        return true;
-      }
-      if (sub === "separador") {
-        if (!this._sep) { this._sep = { x: ponto.x, z: ponto.z, nivel: nv }; api.hint("Separador de ambiente: agora a outra ponta da linha."); return true; }
-        var a0 = this._sep; this._sep = null;
-        var o = this.opSeparador(st, a0, ponto, a0.nivel && a0.nivel.id != null ? a0.nivel.id : nid);
-        this._limparPrevias();
-        if (!o.ok) { api.hint(o.motivo); return true; }
-        api.op(o.op); if (api.fechou) api.fechou();
-        api.hint("Separador de ambiente criado (" + fmtNum(o.comprimento, 2) + " m). Clique o início do próximo, ou Esc.");
-        status("Separador de ambiente criado: as regiões dos dois lados viram ambientes diferentes.");
-        return true;
-      }
-      return false;
-    },
-    ferramenta: function () { return this._m3d ? this._m3d.ferramenta() : null; },
-    _nivelPlanta: function (id) {
-      var P = global.Bim2D, d = P && P.def ? P.def(id) : null; if (!d || !d.nivel) return null;
-      var obra = this.niveisObra(), real = obra.some(function (n) { return String(n.id) === String(d.nivel.id); });
-      return { id: real ? d.nivel.id : null, elevacao: num(d.nivel.y, 0) };
-    },
-    /* planta 2D: com a ferramenta, o clique é o ponto; sem, o identificador seleciona */
-    clique2d: function (id, ev, p) {
-      var P2a = global.Bim2D; if (!this.ativo() || !(P2a && P2a.ehPlanta ? P2a.ehPlanta(id) : /^d2p-/.test(String(id)))) return false;
-      var f = this.ferramenta();
-      if (f) {
-        if (!p) return true;
-        var nv = this._nivelPlanta(id);
-        this._colocar(f, { x: p[0], z: p[1] }, nv);
-        return true;
-      }
-      var alvo = ev && ev.target && ev.target.closest ? ev.target.closest("[data-d2-amb]") : null;
-      if (alvo) { this.selecionar(alvo.getAttribute("data-d2-amb")); return true; }
-      return false;
-    },
-    mover2d: function (id, ev, p) {
-      var P = global.Bim2D, c = P && P._cache ? P._cache[id] : null; if (!c || !c.svg) return;
-      var f = this.ativo() ? this.ferramenta() : null;
-      if (!f || !(P.ehPlanta ? P.ehPlanta(id) : /^d2p-/.test(String(id)))) { if (c.el && c.el.hasAttribute("data-d2-amb-ferr")) { c.el.removeAttribute("data-d2-amb-ferr"); this._limparPrevia2d(c); } return; }
-      c.el.setAttribute("data-d2-amb-ferr", f);
-      if (!p) return;
-      var agora = Date.now(); if (agora - this._ultMov < 50) return; this._ultMov = agora;
-      var NS = "http://www.w3.org/2000/svg", g = c.svg.querySelector(".d2-amb-previa");
-      if (f === "separador") {
-        if (!this._sep) { if (g) g.parentNode.removeChild(g); return; }
-        if (!g || g.tagName.toLowerCase() !== "line") { if (g) g.parentNode.removeChild(g); g = document.createElementNS(NS, "line"); g.setAttribute("class", "d2-amb-previa"); g.setAttribute("vector-effect", "non-scaling-stroke"); c.svg.appendChild(g); }
-        g.setAttribute("x1", this._sep.x); g.setAttribute("y1", this._sep.z); g.setAttribute("x2", p[0]); g.setAttribute("y2", p[1]);
-        return;
-      }
-      var nv = this._nivelPlanta(id), pr = null;
-      try { pr = this.previa(this.estado(), { x: p[0], z: p[1] }, nv ? nv.id : null, this.niveisObra(), nv ? nv.elevacao : 0); } catch (e) { pr = null; }
-      if (!pr || pr.estado === "naoDelimitado" || !pr.contorno.length) { if (g) g.parentNode.removeChild(g); return; }
-      if (!g || g.tagName.toLowerCase() !== "path") { if (g) g.parentNode.removeChild(g); g = document.createElementNS(NS, "path"); g.setAttribute("class", "d2-amb-previa"); g.setAttribute("vector-effect", "non-scaling-stroke"); g.setAttribute("fill-rule", "evenodd"); c.svg.appendChild(g); }
-      var dd = ""; [pr.contorno].concat(pr.furos).forEach(function (q) { q.forEach(function (pt, i) { dd += (i ? "L" : "M") + pt[0] + " " + pt[1]; }); dd += "Z"; });
-      g.setAttribute("d", dd); g.setAttribute("data-estado", pr.estado);
-    },
-    _limparPrevia2d: function (c) { var g = c && c.svg ? c.svg.querySelector(".d2-amb-previa") : null; if (g) g.parentNode.removeChild(g); },
-    _limparPrevias: function () {
-      var P = global.Bim2D, self = this; if (!P || !P._cache) return;
-      Object.keys(P._cache).forEach(function (k) { var c = P._cache[k]; self._limparPrevia2d(c); if (c && c.el) c.el.removeAttribute("data-d2-amb-ferr"); });
-      if (this._m3d) this._m3d.limparPrevia();
-    },
-
-    /* ----------------------------------------------- 3D (gancho P2-D no js/bim.js) */
-    montar3d: function (api) {
-      if (!this.ativo() || !api || !api.THREE || !api.scene) return null;
-      var self = this, T = api.THREE, edit = api.edit;
-      this._api = api;
-      var grpV = new T.Group(); grpV.name = "p2d-ambientes"; api.scene.add(grpV);
-      var grpP = new T.Group(); grpP.name = "p2d-previa"; api.scene.add(grpP);
-      var mats = {};
-      function mat(k) {
-        if (mats[k]) return mats[k];
-        var M = {
-          vol: function () { return new T.MeshBasicMaterial({ color: 0x4a90d9, transparent: true, opacity: 0.10, depthWrite: false, side: T.DoubleSide }); },
-          volSel: function () { return new T.MeshBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.24, depthWrite: false, side: T.DoubleSide }); },
-          aresta: function () { return new T.LineBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.85, depthTest: false }); },
-          previa: function () { return new T.MeshBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.22, depthWrite: false, depthTest: false, side: T.DoubleSide }); },
-          previaRed: function () { return new T.MeshBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.26, depthWrite: false, depthTest: false, side: T.DoubleSide }); },
-          linha: function () { return new T.LineBasicMaterial({ color: 0x1a6cb5, depthTest: false }); },
-          separador: function () { return new T.LineBasicMaterial({ color: 0x5b6b7c }); }
-        };
-        mats[k] = M[k](); return mats[k];
-      }
-      function limpar(g) { g.children.slice().forEach(function (o) { g.remove(o); if (o.geometry) o.geometry.dispose(); }); }
-      function semRaio(o) { o.raycast = function () {}; return o; }
-      /* prisma do contorno (com furos) de y0 a y1; y1 == null = só a face (o realce) */
-      function prisma(C, F, y0, y1) {
-        var V2 = function (q) { return new T.Vector2(q[0], q[1]); }, todos = C.concat.apply(C.slice(), F), nC = C.length, pos = [];
-        var tris = []; try { tris = T.ShapeUtils.triangulateShape(C.map(V2), F.map(function (f) { return f.map(V2); })); } catch (e) { tris = []; }
-        function v(i, y) { pos.push(todos[i][0], y, todos[i][1]); }
-        tris.forEach(function (t) { v(t[0], y0); v(t[1], y0); v(t[2], y0); if (y1 != null) { v(t[0], y1); v(t[2], y1); v(t[1], y1); } });
-        if (y1 != null) {
-          var aneis = [[0, nC]], ini = nC; F.forEach(function (f) { aneis.push([ini, f.length]); ini += f.length; });
-          aneis.forEach(function (an) { for (var k = 0; k < an[1]; k++) { var i = an[0] + k, j = an[0] + (k + 1) % an[1]; v(i, y0); v(j, y0); v(j, y1); v(i, y0); v(j, y1); v(i, y1); } });
-        }
-        var g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); return g;
-      }
-      function arestas(C, F, y0, y1) {
-        var pos = [];
-        [C].concat(F).forEach(function (L) {
-          for (var i = 0; i < L.length; i++) {
-            var a = L[i], b = L[(i + 1) % L.length];
-            pos.push(a[0], y0, a[1], b[0], y0, b[1]);
-            if (y1 != null) { pos.push(a[0], y1, a[1], b[0], y1, b[1], a[0], y0, a[1], a[0], y1, a[1]); }
-          }
-        });
-        var g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); return g;
-      }
-      var chaveP = null;
-      var m3d = {
-        ferramenta: function () { return edit && edit.on && (edit.sub === "ambiente" || edit.sub === "separador") ? edit.sub : null; },
-        dica: function (sub) {
-          if (sub === "ambiente") return "Ambiente: passe o mouse — a região fechada fica realçada — e clique dentro dela. Esc encerra.";
-          if (sub === "separador") return "Separador de ambiente: clique as duas pontas da linha de separação. Esc encerra.";
-          return "";
-        },
-        /* o volume (o volume interno) do selecionado, ou de todos com Ambientes no 3D */
-        desenhar: function (st) {
-          limpar(grpV);
-          st = st || edit.estado;
-          var todos = self.ver3d();
-          arr(st && st.ambientes).forEach(function (a) {
-            var c = a.calc || {}, sel = self._sel != null && String(a.id) === String(self._sel);
-            if (c.estado !== "delimitado" || !(todos || sel)) return;
-            var C = arr(c.contorno).map(function (q) { return [q.x, q.z]; }), F = arr(c.furos).map(function (f) { return f.map(function (q) { return [q.x, q.z]; }); });
-            if (C.length < 3) return;
-            var y0 = fin(c.base) ? c.base : 0, y1 = fin(c.topo) && c.topo > y0 ? c.topo : y0 + 0.1;
-            /* o forro delimitador corta o volume (js/bimambiente.js, FORRO × VOLUME): o sólido vai até a altura equivalente */
-            if (fin(c.alturaVolume) && c.alturaVolume > 0.01) y1 = Math.min(y1, y0 + c.alturaVolume);
-            var m = semRaio(new T.Mesh(prisma(C, F, y0 + 0.002, y1), mat(sel ? "volSel" : "vol"))); m.renderOrder = 990; m.userData.ambienteId = String(a.id);
-            grpV.add(m);
-            if (sel) { var l = semRaio(new T.LineSegments(arestas(C, F, y0 + 0.002, y1), mat("aresta"))); l.renderOrder = 991; grpV.add(l); }
-          });
-          /* as linhas de separação de ambiente no piso do nível delas (sem elas, o separador some no 3D) */
-          var NV = {}; self.niveisObra().forEach(function (n) { NV[String(n.id)] = n.elevacao; });
-          var ps = [];
-          arr(st && st.separadores).forEach(function (sp) {
-            var y = (sp.nivelId != null && fin(NV[String(sp.nivelId)]) ? NV[String(sp.nivelId)] : (edit.base || 0)) + 0.012;
-            ps.push(sp.x0, y, sp.z0, sp.x1, y, sp.z1);
-          });
-          if (ps.length) {
-            var g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(ps, 3));
-            var ls = semRaio(new T.LineSegments(g, mat("separador"))); ls.renderOrder = 992; ls.name = "p2d-separadores"; grpV.add(ls);
-          }
-        },
-        limparPrevia: function () { limpar(grpP); chaveP = null; },
-        clique: function (sub, e, hit, p) {
-          if (sub !== "ambiente" && sub !== "separador") return false;
-          if (!p) { api.hint("Não achei o ponto no plano de trabalho: clique no chão do nível."); return true; }
-          m3d.limparPrevia();
-          self._colocar(sub, { x: p.x, z: p.z }, null);
-          return true;
-        },
-        mover: function (e) {
-          var f = m3d.ferramenta(); if (!f) return false;
-          var agora = Date.now(); if (agora - self._ultMov < 50) return true; self._ultMov = agora;
-          var p = api.planoPonto(e.clientX, e.clientY); if (!p) return true;
-          var y = (edit.base || 0) + 0.02;
-          if (f === "separador") {
-            limpar(grpP); chaveP = null;
-            if (self._sep) { var ln = semRaio(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(self._sep.x, y, self._sep.z), new T.Vector3(p.x, y, p.z)]), mat("linha"))); ln.renderOrder = 998; grpP.add(ln); }
-            return true;
-          }
-          var nv = edit.b2 && edit.b2.nivel ? edit.b2.nivel : null, pr = null;
-          try { pr = self.previa(edit.estado, { x: p.x, z: p.z }, nv ? nv.id : null, self.niveisObra(), edit.base); } catch (eP) { pr = null; }
-          var ch = pr && pr.contorno.length ? pr.estado + "|" + pr.area + "|" + pr.contorno.length : null;
-          if (ch === chaveP) return true;
-          limpar(grpP); chaveP = ch;
-          if (!ch) { api.hint("Ambiente: aqui não há região fechada (o ambiente ficaria não delimitado). Passe o mouse dentro de uma sala."); return true; }
-          var mf = semRaio(new T.Mesh(prisma(pr.contorno, pr.furos, y, null), mat(pr.estado === "redundante" ? "previaRed" : "previa"))); mf.renderOrder = 997; grpP.add(mf);
-          var la = semRaio(new T.LineSegments(arestas(pr.contorno, pr.furos, y, null), mat("linha"))); la.renderOrder = 998; grpP.add(la);
-          api.hint(pr.estado === "redundante" ? "Esta região já tem ambiente: o novo seria redundante (aviso de ambiente redundante)." : "Ambiente: " + fmtArea(pr.area) + " (" + (pr.regraNome || "Na face da parede") + "). Clique para colocar.");
-          return true;
-        },
-        aposRebuild: function (st) {
-          if (self._sel && !arr(st && st.ambientes).some(function (a) { return String(a.id) === String(self._sel); })) self._sel = null;
-          m3d.limparPrevia();
-          m3d.desenhar(st);
-          self._chamarExtras("aposRebuild", [st]);
-          if (arr(st && st.ambientes).length || self._assArv) self._arvoreSeMudou();
-          self._agendarPlantas();
-        },
-        aoSub: function (sub) {
-          self._sep = null;
-          self._limparPrevias();
-          if (sub !== "ambiente" && sub !== "separador") {
-            try { if (global.BimRibbon) { global.BimRibbon.setAtivo("ambiente", false); global.BimRibbon.setAtivo("separador-ambiente", false); } } catch (e) {}
-          }
-        }
-      };
-      this._m3d = m3d;
-      this._ligarDelete();
-      this._chamarExtras("montar3d", [api]);
-      return m3d;
-    },
-    /* DELETE APAGA O AMBIENTE (30/11/2026, Rogério: "se eu quiser deletar também um ambiente"): clicou no nome (ou no
-       volume, ou no Navegador) → Delete apaga, como a cota e a peça; Ctrl+Z volta. Antes só o botão "Excluir ambiente"
-       das Propriedades apagava. Fora do BIM, digitando num campo ou com a ferramenta Ambiente/Separador armada, a tecla segue
-       o caminho de sempre. */
-    _ligarDelete: function () {
-      if (this._delLigado || typeof document === "undefined") return; this._delLigado = true;
-      var self = this;
-      document.addEventListener("keydown", function (e) {
-        if (e.key !== "Delete" && e.key !== "Del") return;
-        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !self._sel || !self.ativo() || self.ferramenta()) return;
-        var t = e.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable) return;
-        var raiz = document.querySelector(".bim-revit"); if (!raiz || !raiz.getClientRects().length) return;
-        if (!self.ambiente(self._sel)) { self._sel = null; return; }
-        e.preventDefault(); e.stopPropagation();
-        self.excluir(self._sel);
-      }, true);
-    }
-  };
-
-  global.BimAmbienteUI = BimAmbienteUI;
-  /* P6: o ramo "Ambientes" entra pelo registro de ramos do Navegador (js/bimnavegador.js), logo depois de Tabelas */
-  try {
-    if (global.BimNavegador) global.BimNavegador.registrar({ id: "ambientes", depois: "tabelas", montar: function () { return BimAmbienteUI.ativo() ? BimAmbienteUI.ramoNavegador() : null; } });
-  } catch (eNav) {}
-  if (typeof module !== "undefined" && module.exports) module.exports = BimAmbienteUI;
+/*RA:8bc1a6b3b5b5f8a4ef2b0d0e70dada54:165d7e3b9fe6ffcaddd026eee082a345*/
+(function (a) {
+"use strict";
+function b(y) { return Array.isArray(y) ? y : []; }
+function c(y) { return y == null ? "" : String(y); }
+function d(y) { return typeof y === "number" && isFinite(y); }
+function e(y, z) { if (y == null || y === "") return z; var A = Number(y); return isFinite(A) ? A : z; }
+function f(y) { return Math.round(y * 1e6) / 1e6; }
+function g(y, z) {
+if (a[y]) return a[y];
+if (typeof require === "function") { try { return require(z); } catch (A) {} }
+return null;
+}
+function h() { return g("BimAmbiente", "./bimambiente.js"); }
+function i() { return g("Desenho2D", "./desenho2d.js"); }
+function j() { return a.BIM || null; }
+function k(y) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(y); } catch (z) {} }
+function l(y, z) { try { if (a.UI && a.UI.toast) a.UI.toast(y, z || "info"); } catch (A) {} }
+function m(y, z) {
+var A = i(); if (A && A.fmtNum) return A.fmtNum(y, z);
+var B = (Math.round(y * Math.pow(10, z)) / Math.pow(10, z)).toFixed(z), C = B.charAt(0) === "-"; if (C) B = B.slice(1);
+var D = B.split("."); return (C ? "-" : "") + D[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (D[1] ? "," + D[1] : "");
+}
+function n(y) { return m(y, 2) + " m²"; }
+var o = "Ambiente";
+var p = { naoDelimitado: "Não delimitado", redundante: "Redundante" };
+var q = [
+{ token: "--d2-amb-1", cor: "#f6c9a8" }, { token: "--d2-amb-2", cor: "#b9dcf2" }, { token: "--d2-amb-3", cor: "#c8e6b5" },
+{ token: "--d2-amb-4", cor: "#f3e3a2" }, { token: "--d2-amb-5", cor: "#dcc8ef" }, { token: "--d2-amb-6", cor: "#f5bfcf" },
+{ token: "--d2-amb-7", cor: "#b5e3dc" }, { token: "--d2-amb-8", cor: "#e8d3b9" }, { token: "--d2-amb-9", cor: "#c9d3f5" },
+{ token: "--d2-amb-10", cor: "#e2efa8" }, { token: "--d2-amb-11", cor: "#f2c2b0" }, { token: "--d2-amb-12", cor: "#c4e0ee" }
+];
+var r = { token: "--d2-amb-0", cor: "#e3e5e8" };
+var s = { nenhum: "Nenhum", nome: "Por nome", departamento: "Por departamento" };
+var t = { nome: "Nome", departamento: "Departamento" };
+function u(y) { var z = 5381; y = String(y); for (var A = 0; A < y.length; A++) z = ((z << 5) + z + y.charCodeAt(A)) | 0; return z < 0 ? -z : z; }
+function v(y, z) { try { return String(y).localeCompare(String(z), "pt-BR", { sensitivity: "base", numeric: true }); } catch (A) { return y < z ? -1 : y > z ? 1 : 0; } }
+function w(y, z) {
+var A = parseFloat(y), B = parseFloat(z);
+if (isFinite(A) && isFinite(B) && A !== B) return A - B;
+return v(y, z);
+}
+var x = {
+PALETA: q, SEM_VALOR: r, ESQUEMAS: s, AVISOS: p, NOME_PADRAO: o,
+fmtArea: n,
+numero: function (y) {
+var z = h(); if (z && z.numero) return z.numero(y) || "";
+return y ? c(y.numero || (y.calc && y.calc.numeroAuto) || "") : "";
+},
+textoIdentificador: function (y) {
+var z = (y && y.calc) || {}, A = c(y && y.nome).trim() || o, B = this.numero(y);
+var C = z.estado === "delimitado" && d(z.area);
+var D = C ? null : (p[z.estado] || p.naoDelimitado);
+var E = C ? n(z.area) : D, F = (B ? B + " · " : "") + E;
+return { nome: A, numero: B, area: C ? z.area : null, aviso: D, linha1: A, linha2: F, texto: A + " · " + F };
+},
+rotuloNavegador: function (y) {
+var z = this.textoIdentificador(y);
+return (z.numero ? z.numero + " – " : "") + z.nome + " – " + (z.area != null ? n(z.area) : z.aviso);
+},
+valorEsquema: function (y, z) {
+if (z === "departamento") { var A = c(y && y.departamento).trim(); return A || null; }
+return c(y && y.nome).trim() || o;
+},
+esquemaCores: function (y, z) {
+if (z !== "nome" && z !== "departamento") return null;
+var A = this, B = {}, C = [], D = null;
+b(y).forEach(function (I) {
+if (!I || I.id == null) return;
+var J = A.valorEsquema(I, z), K = I.calc || {};
+var L;
+if (J == null) L = D || (D = { valor: null, rotulo: "(sem " + t[z].toLowerCase() + ")", n: 0, area: 0, ids: [] });
+else { if (!B[J]) { B[J] = { valor: J, rotulo: J, n: 0, area: 0, ids: [] }; C.push(J); } L = B[J]; }
+L.n++; L.ids.push(String(I.id));
+if (K.estado === "delimitado" && d(K.area)) L.area = Math.round((L.area + K.area) * 1e4) / 1e4;
+});
+C.sort(v);
+var E = {}, F = q.length, G = [];
+C.forEach(function (I) {
+var J = u(I.toLowerCase()) % F, K = 0;
+while (E[J] && K < F) { J = (J + 1) % F; K++; }
+E[J] = 1;
+var L = B[I]; L.cor = q[J].cor; L.token = q[J].token; G.push(L);
+});
+if (D) { D.cor = r.cor; D.token = r.token; G.push(D); }
+var H = {};
+G.forEach(function (I) { I.ids.forEach(function (J) { H[J] = I; }); });
+return { por: z, titulo: "Esquema de cores — " + t[z], itens: G, porId: H };
+},
+_niveis: function (y) {
+return b(y).filter(function (z) { return z && z.id != null; })
+.map(function (z) { return { id: String(z.id), nome: c(z.nome) || String(z.id), y: e(z.y != null ? z.y : z.elevacao, 0) }; })
+.sort(function (z, A) { return z.y - A.y; });
+},
+nivelDe: function (y, z) {
+var A = this._niveis(z); if (!A.length) return null;
+if (y && y.nivelId != null && A.some(function (D) { return D.id === String(y.nivelId); })) return String(y.nivelId);
+var B = y && y.calc && d(y.calc.base) ? y.calc.base : e(y && y.deslocBase, 0), C = A[0];
+A.forEach(function (D) { if (D.y <= B + 0.01) C = D; });
+return C.id;
+},
+ambientesDoNivel: function (y, z, A) {
+var B = this, C = this._niveis(z);
+if (!C.length) return b(y).filter(function (D) { return D && D.id != null; });
+return b(y).filter(function (D) { return D && D.id != null && B.nivelDe(D, C) === String(A); });
+},
+separadoresDoNivel: function (y, z, A) {
+var B = this._niveis(z), C = {}; B.forEach(function (D) { C[D.id] = 1; });
+return b(y).filter(function (D) {
+if (!D) return false;
+if (!B.length) return true;
+var E = D.nivelId != null && C[String(D.nivelId)] ? String(D.nivelId) : B[0].id;
+return E === String(A);
+});
+},
+planta: function (y, z, A, B, C) {
+var D = this, E = B || {}, F = this.ambientesDoNivel(b(y && y.ambientes), A, z && z.id);
+var G = this.separadoresDoNivel(y && y.separadores, A, z && z.id).map(function (J) { return [J.x0, J.z0, J.x1, J.z1]; });
+if (!F.length && !G.length) return null;
+var H = this.esquemaCores(F, E.esquemaCores);
+var I = F.map(function (J) {
+var K = J.calc || {}, L = D.textoIdentificador(J), M = K.estado === "delimitado";
+var N = { id: String(J.id), pts: M ? b(K.contorno).map(function (P) { return [P.x, P.z]; }) : [],
+furos: M ? b(K.furos).map(function (P) { return b(P).map(function (Q) { return [Q.x, Q.z]; }); }) : [],
+linha1: L.linha1, linha2: L.linha2, aviso: L.aviso, x: J.ponto ? e(J.ponto.x, NaN) : NaN, y: J.ponto ? e(J.ponto.z, NaN) : NaN,
+sel: C != null && String(C) === String(J.id) };
+if (H && M) { var O = H.porId[String(J.id)]; if (O) { N.cor = O.cor; N.token = O.token; } }
+return N;
+});
+return { itens: I, separadores: G, legenda: H ? { titulo: H.titulo, itens: H.itens.map(function (J) { return { rotulo: J.rotulo, cor: J.cor, token: J.token }; }) } : null };
+},
+arvore: function (y, z, A) {
+var B = this, C = this._niveis(z), D = b(y).filter(function (J) { return J && J.id != null; });
+var E = {}, F = [];
+D.forEach(function (J) {
+var K = B.nivelDe(J, C), L = K == null ? "" : K;
+if (!E[L]) { E[L] = []; F.push(L); }
+E[L].push(J);
+});
+var G = {}; C.forEach(function (J, K) { G[J.id] = K; });
+F.sort(function (J, K) { return (G[J] != null ? G[J] : -1) - (G[K] != null ? G[K] : -1); });
+var H = {}; C.forEach(function (J) { H[J.id] = J.nome; });
+var I = F.map(function (J) {
+var K = E[J].slice().sort(function (L, M) { return w(B.numero(L), B.numero(M)); });
+return { id: "ambn:" + (J || "sem"), rotulo: J ? (H[J] || J) : "Sem nível", icone: "niveis", n: K.length, aberto: true,
+filhos: K.map(function (L) { return { id: "amb:" + L.id, rotulo: B.rotuloNavegador(L), icone: "ambiente", ambId: String(L.id), selecionado: A != null && String(A) === String(L.id) }; }) };
+});
+return { id: "ambientes", rotulo: "Ambientes", icone: "ambiente", n: D.length, aberto: D.length > 0,
+filhos: I.length ? I : [{ id: "amb:vazio", rotulo: "Nenhum — Arquitetura › Ambiente", icone: "ambiente", vazio: true }] };
+},
+opSeparador: function (y, z, A, B) {
+if (!z || !A || !d(e(z.x, NaN)) || !d(e(z.z, NaN)) || !d(e(A.x, NaN)) || !d(e(A.z, NaN))) return { ok: false, motivo: "Clique os dois pontos da linha de separação." };
+var C = Math.sqrt(Math.pow(A.x - z.x, 2) + Math.pow(A.z - z.z, 2));
+if (!(C >= 0.05)) return { ok: false, motivo: "Linha de separação curta demais (mínimo 5 cm)." };
+var D = h(), E = D ? D.novoId(y, "sep") : "sep" + Date.now().toString(36);
+var F = { op: "separador", id: E, x0: f(+z.x), z0: f(+z.z), x1: f(+A.x), z1: f(+A.z) };
+if (B != null && B !== "") F.nivelId = String(B);
+return { ok: true, op: F, comprimento: C };
+},
+opAmbiente: function (y, z, A, B, C) {
+var D = h(); if (!D) return { ok: false, motivo: "O motor do ambiente não carregou." };
+var E = {};
+if (c(C).trim() && c(C).trim() !== o) E.nome = c(C).trim();
+if ((A == null || A === "") && d(B) && Math.abs(B) > 1e-9 && Math.abs(B) <= 100) E.deslocBase = f(B);
+return D.opAmbiente(y, z, A, E);
+},
+previa: function (y, z, A, B, C) {
+var D = h(); if (!D || !y || !z) return null;
+var E = A == null ? "" : String(A);
+var F = b(y.ambientes).filter(function (K) { return K && (K.nivelId == null ? "" : String(K.nivelId)) === E; })
+.map(function (K) { var L = { id: K.id, ponto: K.ponto }; if (K.nivelId != null) L.nivelId = K.nivelId; if (d(K.deslocBase)) L.deslocBase = K.deslocBase; return L; });
+var G = { id: "__previa", ponto: { x: +z.x, z: +z.z } };
+if (E) G.nivelId = E; else if (d(C) && Math.abs(C) > 1e-9) G.deslocBase = C;
+var H = { caixas: y.caixas, separadores: y.separadores, ambienteRegra: y.ambienteRegra, ambientes: F.concat([G]) };
+var I = D.calcular(H, { niveis: B }).porId.__previa;
+if (!I) return null;
+if (I.estado === "redundante") {
+H.ambientes = [G];
+var J = D.calcular(H, { niveis: B }).porId.__previa;
+if (J && J.estado === "delimitado") { J.estado = "redundante"; J.area = null; I = J; }
+}
+return { estado: I.estado, area: I.area, regraNome: I.regraNome,
+contorno: b(I.contorno).map(function (K) { return [K.x, K.z]; }), furos: b(I.furos).map(function (K) { return K.map(function (L) { return [L.x, L.z]; }); }) };
+},
+resumoColocado: function (y) {
+var z = this.textoIdentificador(y), A = (y && y.calc) || {};
+if (z.area != null) return "Ambiente " + z.numero + " colocado: " + n(z.area) + " (" + (A.regraNome || "Na face da parede") + "), perímetro " + m(A.perimetro || 0, 2) + " m.";
+if (A.estado === "redundante") return "Ambiente " + z.numero + " redundante: esta região já tem um ambiente (aviso). Ctrl+Z desfaz.";
+return "Ambiente " + z.numero + " não delimitado: o ponto não está numa região fechada por paredes, pilares ou separadores. Ctrl+Z desfaz.";
+},
+_G: null, _api: null, _m3d: null, _sel: null, _sep: null, _cfg: { nome: "" },
+_ver3d: null, _assArv: "", _tPlanta: 0, _ultMov: 0,
+ativo: function () { try { return !!(a.BimPrevia && a.BimPrevia.modelador() && h()); } catch (y) { return false; } },
+estado: function () { var y = j(); var z = y && y.editarEstado ? y.editarEstado() : null; return z ? z.estado : null; },
+niveisObra: function () {
+try { return a.BimArqUI && a.BimArqUI.niveis ? a.BimArqUI.niveis().map(function (y) { return { id: y.id, nome: y.nome, elevacao: +y.elevacao || 0 }; }) : []; } catch (y) { return []; }
+},
+ambiente: function (y) { var z = String(y); return b((this.estado() || {}).ambientes).filter(function (A) { return String(A.id) === z; })[0] || null; },
+ver3d: function () {
+if (this._ver3d == null) { var y = false; try { y = a.localStorage.getItem("orcapro:bim:ambientes3d") === "1"; } catch (z) { y = false; } this._ver3d = y; }
+return this._ver3d;
+},
+registrar: function (y, z) {
+this._G = z || this._G;
+if (!this.ativo() || !a.BimRibbon) return false;
+var A = this, B = a.BimRibbon;
+B.acrescentar("arquitetura", "Arquitetura", "Ambiente e área", [
+{ id: "gerar-ambientes", rotulo: "Gerar\nambientes", icone: "ambiente", grande: true, dica: "Gerar ambientes: acha toda região fechada por paredes, pilares e separadores (cômodo, corredor, área externa) e coloca um ambiente em cada, com nome sugerido pelas peças que estão dentro (louças → Banheiro, bancada → Cozinha, cama → Quarto/Suíte, estreita e longa → Circulação). Onde já tem ambiente não coloca outro; rodar de novo não empilha. Ctrl+Z desfaz tudo; é só renomear o que a sugestão errou." },
+{ id: "ambiente", rotulo: "Ambiente", icone: "ambiente", grande: true, tipo: "alterna", dica: "Ambiente (RM): passe o mouse e a região fechada pelas paredes, pilares e separadores fica realçada; clique dentro para colocar. Área, perímetro e volume saem das paredes e acompanham quando elas mudam. Funciona no 3D e na planta baixa." },
+{ id: "separador-ambiente", rotulo: "Separador\nde ambiente", icone: "regua", grande: true, tipo: "alterna", dica: "Linha de separação de ambiente: dois cliques. Divide uma região sem parede (sala e cozinha integradas) em dois ambientes." },
+{ id: "identificador-ambiente", rotulo: "Identificador\nde ambiente", icone: "alvo", grande: true, dica: "Liga e desliga o identificador dos ambientes nas plantas (nome; número · área)." },
+{ id: "esquema-cores", rotulo: "Esquema\nde cores", icone: "paleta", grande: true, dica: "Pinta a planta por ambiente — por Nome ou por Departamento — com a legenda ao lado." }
+]);
+B.acrescentar("vista", "Vista", "Exibir", [
+{ id: "ambientes-3d", rotulo: "Ambientes\nno 3D", icone: "camadas", dica: "Mostra o volume de todos os ambientes no 3D, translúcido (o volume interno). Sem isto, só o ambiente selecionado aparece." }
+]);
+["ambiente", "separador-ambiente"].forEach(function (D) { if (B._EXCLUSIVOS && B._EXCLUSIVOS.indexOf(D) < 0) B._EXCLUSIVOS.push(D); });
+function C(D) {
+return function (E) {
+var F = j(); if (!F || !F.editarArmar) return false;
+if (E && E.ligado === false) { F.editarArmar(null); k("Ferramenta desligada."); return true; }
+try { if (a.BimArqUI && a.BimArqUI.enviar) a.BimArqUI.enviar(); } catch (H) {}
+var G = F.editarArmar(D);
+try { if (a.BimShell) a.BimShell.pintarProps(A.esquemaFerramenta(D)); } catch (H) {}
+k(D === "ambiente" ? "Ambiente: passe o mouse sobre a região e clique dentro dela (no 3D ou na planta). Esc encerra." : "Separador de ambiente: clique as duas pontas da linha. Esc encerra.");
+return G !== false;
+};
+}
+y.ambiente = C("ambiente");
+y["separador-ambiente"] = C("separador");
+y["gerar-ambientes"] = function () { return A.gerarAmbientes(); };
+y["identificador-ambiente"] = function () {
+var D = !A.identLigado();
+A.definirPlantas({ identAmbiente: D });
+k(D ? "Identificadores de ambiente ligados nas plantas." : "Identificadores de ambiente desligados nas plantas.");
+return true;
+};
+y["esquema-cores"] = function () { A.escolherEsquema(); return true; };
+y["ambientes-3d"] = function () {
+A._ver3d = !A.ver3d();
+try { a.localStorage.setItem("orcapro:bim:ambientes3d", A._ver3d ? "1" : "0"); } catch (D) {}
+if (A._m3d) A._m3d.desenhar();
+k(A._ver3d ? "Ambientes no 3D: todos os volumes, translúcidos." : "Ambientes no 3D: só o ambiente selecionado.");
+return true;
+};
+try { if (a.BimPrecisao && a.BimPrecisao.ATALHOS && !a.BimPrecisao.ATALHOS.RM) a.BimPrecisao.ATALHOS.RM = "ambiente"; } catch (D) {}
+return true;
+},
+calcularGerar: function (y, z) {
+var A = a.BimAmbAuto, B = this.estado(); if (!A || !B) return null;
+var C = { niveis: this.niveisObra() };
+if (z) Object.keys(z).forEach(function (F) { C[F] = z[F]; });
+if (y === "nivel") {
+var D = null; try { D = a.BimArqUI && a.BimArqUI.nivelAtivo ? a.BimArqUI.nivelAtivo() : null; } catch (F) { D = null; }
+if (D && D.id != null) C.nivelId = String(D.id);
+else if (!C.niveis.length) { var E = this._api && this._api.edit; C.base = E && d(+E.base) ? +E.base : 0; }
+}
+return A.gerar(B, C);
+},
+aplicarGerar: function (y) {
+var z = this.calcularGerar(y), A = j();
+if (!z) { l("Abra o editor do modelo primeiro.", "aviso"); return false; }
+if (!z.ok) { l(z.motivo || "Não consegui gerar os ambientes.", "aviso"); return false; }
+var B = z.resumo;
+if (!z.ops.length) {
+var C = B.detectadas ? "Todas as " + B.detectadas + " regiões fechadas já têm ambiente: nada a gerar." : "Não achei região fechada por paredes, pilares ou separadores" + (y === "nivel" ? " neste nível" : "") + ".";
+k(C); l(C, "info"); return false;
+}
+var D = !!(A && A.editarLote && A.editarLote({ op: "lote", id: "lamb" + Date.now().toString(36), origem: "ambientes", pedido: "Gerar ambientes", ops: z.ops }));
+if (!D) { l("Não consegui aplicar os ambientes gerados.", "erro"); return false; }
+this._ultimoGerar = B;
+var E = Object.keys(B.porNome).map(function (F) { return B.porNome[F] > 1 ? F + " ×" + B.porNome[F] : F; }).join(", ");
+k("Gerados " + B.novas + " ambientes" + (B.jaTinham ? " (" + B.jaTinham + " região(ões) já tinham)" : "") + (B.externas ? ", " + B.externas + " externo(s)" : "") + (B.circulacao ? ", " + B.circulacao + " circulação" : "") +
+": " + E + ". Renomeie o que a sugestão errou; Ctrl+Z desfaz tudo.");
+return true;
+},
+gerarAmbientes: function () {
+var y = this, z = this.niveisObra();
+if (z.length < 2 || !a.UI || !a.UI.modal) return this.aplicarGerar(z.length > 1 ? "projeto" : "nivel");
+a.UI.modal("Gerar ambientes",
+"<p>Coloca um ambiente em cada região fechada por paredes, pilares e separadores (cômodos, corredores e áreas externas), com nome sugerido pelo que há dentro. Onde já existe ambiente, não coloca outro. Ctrl+Z desfaz.</p>",
+[{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Só este nível", classe: "ghost", onClick: function () { a.UI.fecharModal(); y.aplicarGerar("nivel"); } },
+{ texto: "Projeto todo", classe: "primary", onClick: function () { a.UI.fecharModal(); y.aplicarGerar("projeto"); } }]);
+return true;
+},
+esquemaFerramenta: function (y) {
+var z = this, A = h(), B = this.estado(), C = (B && B.ambienteRegra) || (A ? A.REGRA_PADRAO : "face");
+var D = null; try { D = a.BimArqUI && a.BimArqUI.nivelAtivo ? a.BimArqUI.nivelAtivo() : null; } catch (F) { D = null; }
+var E = [];
+if (y === "ambiente") E.push({ id: "p2d:nome", rotulo: "Nome do próximo ambiente", tipo: "texto", valor: this._cfg.nome || o });
+E.push({ id: "p2d:regra", rotulo: "Cálculos de área e volume", tipo: "lista", valor: C,
+opcoes: A ? Object.keys(A.REGRAS).map(function (F) { return { id: F, rotulo: A.REGRAS[F] }; }) : [] });
+return { titulo: "Ferramenta: " + (y === "ambiente" ? "Ambiente" : "Separador de ambiente"), icone: "ambiente", semEditarTipo: true,
+secoes: [{ nome: "Nível", params: [{ id: "p2d:nivel", rotulo: "Nível", leitura: true, valor: D ? D.nome : "sem níveis (plano de trabalho)" }] },
+{ nome: y === "ambiente" ? "Ambiente" : "Separador", params: E }],
+onMudar: function (F, G) {
+if (F === "p2d:nome") z._cfg.nome = c(G).trim();
+if (F === "p2d:regra" && j() && j().b2Op) j().b2Op({ op: "ambienteRegra", regra: String(G) });
+return z.esquemaFerramenta(y);
+} };
+},
+_plantaIds: function () {
+var y = a.Bim2D; if (!y) return [];
+try { return y.niveis().map(function (z) { return y.idPlanta(z.id); }); } catch (z) { return []; }
+},
+identLigado: function () {
+var y = a.Bim2D, z = this._plantaIds(); if (!y || !z.length) return true;
+try { return y.estilo(z[0]).identAmbiente !== false; } catch (A) { return true; }
+},
+definirPlantas: function (y) {
+var z = a.Bim2D, A = i(); if (!z || !A) return false;
+try { if (this._G && this._G._d2Config) this._G._d2Config(); } catch (C) {}
+var B = z.estado();
+this._plantaIds().forEach(function (C) {
+var D = B.estilos[C] || z.estilo(C);
+Object.keys(y).forEach(function (E) { D[E] = y[E]; });
+B.estilos[C] = A.normEstilo(D);
+});
+z._gravar();
+this._redesenharPlantas(false);
+return true;
+},
+aplicarEsquema: function (y) {
+if (!s[y]) y = "nenhum";
+this.definirPlantas({ esquemaCores: y });
+try { var z = a.Bim2D; if (y !== "nenhum" && z) z.plantasAbertas().forEach(function (D) { z.ajustar(D); }); } catch (D) {}
+try {
+var A = this._G, B = a.Bim2D;
+if (y !== "nenhum" && A && A._d2PlantaPadrao && B && !B.plantasAbertas().length) {
+var C = A._d2PlantaPadrao(); if (C) A._d2Abrir(C, (B.def(C) || {}).nome || "Planta baixa");
+}
+} catch (D) {}
+k(y === "nenhum" ? "Esquema de cores desligado nas plantas." : "Esquema de cores " + s[y].toLowerCase() + " nas plantas, com a legenda ao lado.");
+return true;
+},
+escolherEsquema: function () {
+var y = this, z = a.Bim2D, A = "nenhum";
+try { var B = this._plantaIds(); if (z && B.length) A = z.estilo(B[0]).esquemaCores || "nenhum"; } catch (D) {}
+if (!a.UI || !a.UI.modal) { this.aplicarEsquema(A === "nome" ? "departamento" : (A === "nenhum" ? "nome" : "nenhum")); return; }
+var C = '<p class="muted" style="margin:0 0 10px">Esquema de cores: cada ambiente da planta é pintado pela cor do valor escolhido, com a legenda ao lado. A cor de um valor é sempre a mesma.</p>' +
+Object.keys(s).map(function (D) {
+return '<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="p2d-esq" value="' + D + '"' + (D === A ? " checked" : "") + "> " + s[D] + "</label>";
+}).join("");
+a.UI.modal("Esquema de cores", C, [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { a.UI.fecharModal(); } },
+{ texto: "Aplicar nas plantas", classe: "primary", onClick: function () {
+var D = document.querySelector('input[name="p2d-esq"]:checked'); var E = D ? D.value : "nenhum";
+a.UI.fecharModal(); y.aplicarEsquema(E);
+} }
+]);
+},
+secaoVista: function (y) {
+if (!this.ativo()) return null;
+return { nome: "Ambientes", params: [
+{ id: "esquemaCores", rotulo: "Esquema de cores", tipo: "lista", valor: y.esquemaCores || "nenhum", opcoes: Object.keys(s).map(function (z) { return { id: z, rotulo: s[z] }; }) },
+{ id: "identAmbiente", rotulo: "Identificadores de ambiente", tipo: "sim-nao", valor: y.identAmbiente !== false }
+] };
+},
+anotarPlanta: function (y, z, A) {
+if (!this.ativo() || !y || !y.nivel) return null;
+var B = this.estado(); if (!B || (!b(B.ambientes).length && !b(B.separadores).length)) return null;
+var C = this.planta(B, y.nivel, A, z, this._sel);
+if (C) this._chamarExtras("anotarPlanta", [C, B, y, z, A]);
+return C;
+},
+_extras: [],
+registrarExtra: function (y) {
+if (!y || this._extras.indexOf(y) >= 0) return false;
+this._extras.push(y);
+if (this._api && typeof y.montar3d === "function") { try { y.montar3d(this._api); } catch (z) {} }
+return true;
+},
+_chamarExtras: function (y, z) {
+this._extras.forEach(function (A) { if (A && typeof A[y] === "function") { try { A[y].apply(A, z || []); } catch (B) {} } });
+},
+_redesenharPlantas: function (y) {
+var z = a.Bim2D; if (!z || !z.plantasAbertas) return;
+if (!y && this._tPlanta) return;
+var A = z.plantasAbertas();
+if (y && z._cache) Object.keys(z._cache).forEach(function (B) { if (/^d2[cv]-/.test(B) && A.indexOf(B) < 0) A.push(B); });
+if (y && z.mudou) { try { z.mudou(); } catch (B) {} }
+A.forEach(function (B) {
+try {
+var C = z._cache && z._cache[B];
+if (y && C && C.el && z.visivel && !z.visivel(B)) { if (z.sujar) z.sujar(B); else C.sujo = true; return; }
+if (y) z.atualizar(B); else z.redesenhar(B, false);
+} catch (D) {}
+});
+},
+_agendarPlantas: function () {
+var y = this, z = a.requestAnimationFrame;
+if (this._tPlanta) {
+if (this._tPlantaCorrida) { if (a.cancelAnimationFrame) a.cancelAnimationFrame(this._tPlantaCorrida.raf); clearTimeout(this._tPlantaCorrida.to); this._tPlantaCorrida = null; }
+else if (this._tPlantaRaf && a.cancelAnimationFrame) a.cancelAnimationFrame(this._tPlanta); else clearTimeout(this._tPlanta);
+}
+var A = function () {
+var G = y._tPlantaCorrida; y._tPlantaCorrida = null;
+if (G) { if (a.cancelAnimationFrame) a.cancelAnimationFrame(G.raf); clearTimeout(G.to); }
+y._tPlanta = 0; y._plantaEm = Date.now(); y._redesenharPlantas(true);
+};
+var B = this.PLANTA_DEB_MS || 250, C = Date.now();
+if (this._plantaEm && C - this._plantaEm < B) { this._tPlantaRaf = false; this._plantaEm = C; this._tPlanta = setTimeout(A, B); return; }
+var D = a.HidSombra, E = !!(D && D._as && D._as.w && !D._as.falhou);
+if (E && typeof z === "function" && a.document && !a.document.hidden) {
+var F = { raf: 0, to: 0 }; this._tPlantaRaf = false; this._tPlantaCorrida = F;
+F.raf = z(A); F.to = setTimeout(A, 16); this._tPlanta = F.to;
+return;
+}
+if (typeof z === "function" && a.document && !a.document.hidden) { this._tPlantaRaf = true; this._tPlanta = z(A); }
+else { this._tPlantaRaf = false; this._tPlanta = setTimeout(A, 0); }
+},
+_info: function (y) {
+var z = this.textoIdentificador(y);
+return { uid: "edit:" + y.id, id: String(y.id), mid: "edit", expressID: String(y.id), tipo: "IFCSPACE", nome: z.nome + " " + z.numero, ambiente: true };
+},
+selecionar: function (y, z) {
+var A = this.ambiente(y); if (!A) return false;
+if (this._api && this._api.pick) this._api.pick(this._info(A)); else this.aoSelecionar(this._info(A));
+if (this._sel !== String(A.id)) this.aoSelecionar(this._info(A));
+if (z && z.enquadrar) this.enquadrar(A.id);
+k("Selecionado: " + this.textoIdentificador(A).texto + ". As propriedades estão em Propriedades.");
+return true;
+},
+selecionado: function () { return this._sel; },
+aoSelecionar: function (y) {
+var z = y && y.uid ? String(y.uid) : "", A = /^edit:/.test(z) ? z.slice(5) : null;
+var B = A && this.ambiente(A) ? A : null;
+if (B === this._sel) return;
+this._sel = B;
+if (this._m3d) this._m3d.desenhar();
+this._redesenharPlantas(false);
+this._arvoreSeMudou();
+},
+enquadrar: function (y) {
+var z = this.ambiente(y); if (!z) return false;
+var A = z.calc || {}, B = b(A.contorno).map(function (N) { return [N.x, N.z]; });
+if (!B.length && z.ponto) B = [[z.ponto.x - 1.5, z.ponto.z - 1.5], [z.ponto.x + 1.5, z.ponto.z + 1.5]];
+if (!B.length) return false;
+var C = Infinity, D = Infinity, E = -Infinity, F = -Infinity;
+B.forEach(function (N) { C = Math.min(C, N[0]); E = Math.max(E, N[0]); D = Math.min(D, N[1]); F = Math.max(F, N[1]); });
+var G = this._G, H = null;
+try { H = G && G._bimVxEst ? G._bimVxEst().ativa : null; } catch (N) { H = null; }
+var I = a.Bim2D;
+if (H && I && (I.ehPlanta ? I.ehPlanta(H) : /^d2p-/.test(H)) && I._cache[H] && I._cache[H].svg) {
+var J = Math.max(1.5, (E - C) * 0.4, (F - D) * 0.4);
+I._aplicarVb(H, { x: C - J, y: D - J, w: E - C + 2 * J, h: F - D + 2 * J });
+return true;
+}
+if (this._api && this._api.enquadrar && this._api.THREE) {
+var K = this._api.THREE, L = d(A.base) ? A.base : 0, M = d(A.topo) ? A.topo : L + 2.8;
+this._api.enquadrar(new K.Box3(new K.Vector3(C, L, D), new K.Vector3(E, M, F)));
+return true;
+}
+return false;
+},
+separadoresDoAmbiente: function (y, z, A) {
+if (!z) return [];
+var B = z.calc || {}, C = {}, D = b(B.contorno).map(function (L) { return [L.x, L.z]; });
+b(B.lados).forEach(function (L) { if (L && L.fonte && L.fonte.tipo === "separador") C[String(L.fonte.id)] = 1; });
+if (!D.length && z.ponto) D = [[z.ponto.x, z.ponto.z]];
+var E = Infinity, F = Infinity, G = -Infinity, H = -Infinity, I = 0.5;
+D.forEach(function (L) { E = Math.min(E, L[0]); G = Math.max(G, L[0]); F = Math.min(F, L[1]); H = Math.max(H, L[1]); });
+if (!B.contorno || !B.contorno.length) I = 2;
+function J(L, M) { return L >= E - I && L <= G + I && M >= F - I && M <= H + I; }
+var K = this.nivelDe(z, this._niveis(A));
+return this.separadoresDoNivel(y && y.separadores, A, K).filter(function (L) {
+return C[String(L.id)] || J(L.x0, L.z0) || J(L.x1, L.z1) || J((L.x0 + L.x1) / 2, (L.z0 + L.z1) / 2);
+});
+},
+opAcompanhar: function (y, z) {
+var A = y.clicado || y, B = { op: "separador", id: y.id, x0: A.x0, z0: A.z0, x1: A.x1, z1: A.z1 };
+if (y.nivelId != null && y.nivelId !== "") B.nivelId = String(y.nivelId);
+if (!z) B.acompanhar = false;
+return B;
+},
+secoesAcoes: function (y) {
+var z = this, A = this.ambiente(y); if (!A) return [];
+var B = this.separadoresDoAmbiente(this.estado(), A, this.niveisObra()), C = [];
+B.forEach(function (E, F) {
+var G = Math.sqrt(Math.pow(E.x1 - E.x0, 2) + Math.pow(E.z1 - E.z0, 2)), H = "Separador " + (F + 1) + " (" + m(G, 2) + " m)";
+C.push({ id: "p2d-sep:acomp:" + E.id, rotulo: H + " — acompanhar paredes", tipo: "sim-nao", valor: E.acompanhar !== false });
+C.push({ id: "p2d-sep:apagar:" + E.id, rotulo: H, tipo: "botao", rotuloBotao: "Apagar linha", fn: function () { z.apagarSeparador(E.id); } });
+});
+var D = [];
+if (C.length) D.push({ nome: "Separadores de ambiente", params: C });
+D.push({ nome: "Excluir", params: [{ id: "p2d-amb:excluir", rotulo: "Ambiente", tipo: "botao", rotuloBotao: "Excluir ambiente", fn: function () { z.excluir(y); } }] });
+return D;
+},
+mudarExtra: function (y, z) {
+var A = /^p2d-sep:acomp:(.+)$/.exec(String(y)); if (!A) return false;
+var B = b((this.estado() || {}).separadores).filter(function (F) { return String(F.id) === A[1]; })[0], C = j();
+if (!B || !C || !C.b2Op) return false;
+var D = z === true || z === "sim" || z === "true" || z === 1;
+var E = C.b2Op(this.opAcompanhar(B, D));
+k(D ? "Separador acompanha as paredes: a ponta solta vai até a parede mais próxima." : "Separador fixo: as pontas ficam onde foram clicadas.");
+return E;
+},
+apagarSeparador: function (y) {
+var z = j(); if (!z || !z.b2Op) return false;
+var A = z.b2Op({ op: "apagar", id: String(y) });
+if (A !== false) { k("Linha de separação apagada (Ctrl+Z volta)."); l("Linha de separação apagada.", "ok"); }
+return A;
+},
+excluir: function (y) {
+var z = j(), A = this.ambiente(y); if (!z || !z.b2Op || !A) return false;
+var B = this.textoIdentificador(A).texto;
+try { if (z.selecionar) z.selecionar([], "trocar"); } catch (D) {}
+this._sel = null;
+var C = z.b2Op({ op: "apagar", id: String(y) });
+if (C !== false) { k("Ambiente " + B + " excluído (Ctrl+Z volta)."); l("Ambiente excluído.", "ok"); }
+return C;
+},
+ramoNavegador: function () {
+if (!this.ativo()) return null;
+var y = this, z = this.estado(), A = this.arvore(b(z && z.ambientes), this.niveisObra(), this._sel);
+(function B(C) { C.forEach(function (D) { if (D.ambId) D.fn = function () { y.selecionar(D.ambId, { enquadrar: true }); }; else if (D.vazio) D.fn = function () { try { a.BimShell.executar("ambiente"); } catch (E) {} }; if (D.filhos) B(D.filhos); }); })([A]);
+return A;
+},
+_arvoreSeMudou: function () {
+var y = this.estado(), z = "";
+try { z = JSON.stringify(this.arvore(b(y && y.ambientes), this.niveisObra(), this._sel)); } catch (A) { z = ""; }
+if (z === this._assArv) return;
+this._assArv = z;
+try { if (this._G && this._G._nivArvore) this._G._nivArvore(); } catch (A) {}
+},
+_colocar: function (y, z, A) {
+var B = this._api, C = this.estado(); if (!B || !C) return false;
+var D = B.edit, E = A || (D.b2 && D.b2.nivel ? { id: D.b2.nivel.id, elevacao: +D.b2.nivel.elevacao } : null);
+var F = E && E.id != null && E.id !== "" ? E.id : null, G = E && d(E.elevacao) ? E.elevacao : D.base;
+if (y === "ambiente") {
+var H = this.opAmbiente(C, z, F, G, this._cfg.nome);
+if (!H.ok) { B.hint(H.motivo); return false; }
+B.op(H.op); if (B.fechou) B.fechou();
+var I = this.ambiente(H.op.id);
+var J = I ? this.resumoColocado(I) : "Ambiente colocado.";
+B.hint(J + " Clique em outra região, ou Esc."); k(J);
+return true;
+}
+if (y === "separador") {
+if (!this._sep) { this._sep = { x: z.x, z: z.z, nivel: E }; B.hint("Separador de ambiente: agora a outra ponta da linha."); return true; }
+var K = this._sep; this._sep = null;
+var L = this.opSeparador(C, K, z, K.nivel && K.nivel.id != null ? K.nivel.id : F);
+this._limparPrevias();
+if (!L.ok) { B.hint(L.motivo); return true; }
+B.op(L.op); if (B.fechou) B.fechou();
+B.hint("Separador de ambiente criado (" + m(L.comprimento, 2) + " m). Clique o início do próximo, ou Esc.");
+k("Separador de ambiente criado: as regiões dos dois lados viram ambientes diferentes.");
+return true;
+}
+return false;
+},
+ferramenta: function () { return this._m3d ? this._m3d.ferramenta() : null; },
+_nivelPlanta: function (y) {
+var z = a.Bim2D, A = z && z.def ? z.def(y) : null; if (!A || !A.nivel) return null;
+var B = this.niveisObra(), C = B.some(function (D) { return String(D.id) === String(A.nivel.id); });
+return { id: C ? A.nivel.id : null, elevacao: e(A.nivel.y, 0) };
+},
+clique2d: function (y, z, A) {
+var B = a.Bim2D; if (!this.ativo() || !(B && B.ehPlanta ? B.ehPlanta(y) : /^d2p-/.test(String(y)))) return false;
+var C = this.ferramenta();
+if (C) {
+if (!A) return true;
+var D = this._nivelPlanta(y);
+this._colocar(C, { x: A[0], z: A[1] }, D);
+return true;
+}
+var E = z && z.target && z.target.closest ? z.target.closest("[data-d2-amb]") : null;
+if (E) { this.selecionar(E.getAttribute("data-d2-amb")); return true; }
+return false;
+},
+mover2d: function (y, z, A) {
+var B = a.Bim2D, C = B && B._cache ? B._cache[y] : null; if (!C || !C.svg) return;
+var D = this.ativo() ? this.ferramenta() : null;
+if (!D || !(B.ehPlanta ? B.ehPlanta(y) : /^d2p-/.test(String(y)))) { if (C.el && C.el.hasAttribute("data-d2-amb-ferr")) { C.el.removeAttribute("data-d2-amb-ferr"); this._limparPrevia2d(C); } return; }
+C.el.setAttribute("data-d2-amb-ferr", D);
+if (!A) return;
+var E = Date.now(); if (E - this._ultMov < 50) return; this._ultMov = E;
+var F = "http://www.w3.org/2000/svg", G = C.svg.querySelector(".d2-amb-previa");
+if (D === "separador") {
+if (!this._sep) { if (G) G.parentNode.removeChild(G); return; }
+if (!G || G.tagName.toLowerCase() !== "line") { if (G) G.parentNode.removeChild(G); G = document.createElementNS(F, "line"); G.setAttribute("class", "d2-amb-previa"); G.setAttribute("vector-effect", "non-scaling-stroke"); C.svg.appendChild(G); }
+G.setAttribute("x1", this._sep.x); G.setAttribute("y1", this._sep.z); G.setAttribute("x2", A[0]); G.setAttribute("y2", A[1]);
+return;
+}
+var H = this._nivelPlanta(y), I = null;
+try { I = this.previa(this.estado(), { x: A[0], z: A[1] }, H ? H.id : null, this.niveisObra(), H ? H.elevacao : 0); } catch (K) { I = null; }
+if (!I || I.estado === "naoDelimitado" || !I.contorno.length) { if (G) G.parentNode.removeChild(G); return; }
+if (!G || G.tagName.toLowerCase() !== "path") { if (G) G.parentNode.removeChild(G); G = document.createElementNS(F, "path"); G.setAttribute("class", "d2-amb-previa"); G.setAttribute("vector-effect", "non-scaling-stroke"); G.setAttribute("fill-rule", "evenodd"); C.svg.appendChild(G); }
+var J = ""; [I.contorno].concat(I.furos).forEach(function (K) { K.forEach(function (L, M) { J += (M ? "L" : "M") + L[0] + " " + L[1]; }); J += "Z"; });
+G.setAttribute("d", J); G.setAttribute("data-estado", I.estado);
+},
+_limparPrevia2d: function (y) { var z = y && y.svg ? y.svg.querySelector(".d2-amb-previa") : null; if (z) z.parentNode.removeChild(z); },
+_limparPrevias: function () {
+var y = a.Bim2D, z = this; if (!y || !y._cache) return;
+Object.keys(y._cache).forEach(function (A) { var B = y._cache[A]; z._limparPrevia2d(B); if (B && B.el) B.el.removeAttribute("data-d2-amb-ferr"); });
+if (this._m3d) this._m3d.limparPrevia();
+},
+montar3d: function (y) {
+if (!this.ativo() || !y || !y.THREE || !y.scene) return null;
+var z = this, A = y.THREE, B = y.edit;
+this._api = y;
+var C = new A.Group(); C.name = "p2d-ambientes"; y.scene.add(C);
+var D = new A.Group(); D.name = "p2d-previa"; y.scene.add(D);
+var E = {};
+function F(M) {
+if (E[M]) return E[M];
+var N = {
+vol: function () { return new A.MeshBasicMaterial({ color: 0x4a90d9, transparent: true, opacity: 0.10, depthWrite: false, side: A.DoubleSide }); },
+volSel: function () { return new A.MeshBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.24, depthWrite: false, side: A.DoubleSide }); },
+aresta: function () { return new A.LineBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.85, depthTest: false }); },
+previa: function () { return new A.MeshBasicMaterial({ color: 0x1a6cb5, transparent: true, opacity: 0.22, depthWrite: false, depthTest: false, side: A.DoubleSide }); },
+previaRed: function () { return new A.MeshBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.26, depthWrite: false, depthTest: false, side: A.DoubleSide }); },
+linha: function () { return new A.LineBasicMaterial({ color: 0x1a6cb5, depthTest: false }); },
+separador: function () { return new A.LineBasicMaterial({ color: 0x5b6b7c }); }
+};
+E[M] = N[M](); return E[M];
+}
+function G(M) { M.children.slice().forEach(function (N) { M.remove(N); if (N.geometry) N.geometry.dispose(); }); }
+function H(M) { M.raycast = function () {}; return M; }
+function I(M, N, O, P) {
+var Q = function (Z) { return new A.Vector2(Z[0], Z[1]); }, R = M.concat.apply(M.slice(), N), S = M.length, T = [];
+var U = []; try { U = A.ShapeUtils.triangulateShape(M.map(Q), N.map(function (Z) { return Z.map(Q); })); } catch (Z) { U = []; }
+function V(Z, _) { T.push(R[Z][0], _, R[Z][1]); }
+U.forEach(function (Z) { V(Z[0], O); V(Z[1], O); V(Z[2], O); if (P != null) { V(Z[0], P); V(Z[2], P); V(Z[1], P); } });
+if (P != null) {
+var W = [[0, S]], X = S; N.forEach(function (Z) { W.push([X, Z.length]); X += Z.length; });
+W.forEach(function (Z) { for (var _ = 0; _ < Z[1]; _++) { var $ = Z[0] + _, aa = Z[0] + (_ + 1) % Z[1]; V($, O); V(aa, O); V(aa, P); V($, O); V(aa, P); V($, P); } });
+}
+var Y = new A.BufferGeometry(); Y.setAttribute("position", new A.Float32BufferAttribute(T, 3)); return Y;
+}
+function J(M, N, O, P) {
+var Q = [];
+[M].concat(N).forEach(function (S) {
+for (var T = 0; T < S.length; T++) {
+var U = S[T], V = S[(T + 1) % S.length];
+Q.push(U[0], O, U[1], V[0], O, V[1]);
+if (P != null) { Q.push(U[0], P, U[1], V[0], P, V[1], U[0], O, U[1], U[0], P, U[1]); }
+}
+});
+var R = new A.BufferGeometry(); R.setAttribute("position", new A.Float32BufferAttribute(Q, 3)); return R;
+}
+var K = null;
+var L = {
+ferramenta: function () { return B && B.on && (B.sub === "ambiente" || B.sub === "separador") ? B.sub : null; },
+dica: function (M) {
+if (M === "ambiente") return "Ambiente: passe o mouse — a região fechada fica realçada — e clique dentro dela. Esc encerra.";
+if (M === "separador") return "Separador de ambiente: clique as duas pontas da linha de separação. Esc encerra.";
+return "";
+},
+desenhar: function (M) {
+G(C);
+M = M || B.estado;
+var N = z.ver3d();
+b(M && M.ambientes).forEach(function (S) {
+var T = S.calc || {}, U = z._sel != null && String(S.id) === String(z._sel);
+if (T.estado !== "delimitado" || !(N || U)) return;
+var V = b(T.contorno).map(function ($) { return [$.x, $.z]; }), W = b(T.furos).map(function ($) { return $.map(function (aa) { return [aa.x, aa.z]; }); });
+if (V.length < 3) return;
+var X = d(T.base) ? T.base : 0, Y = d(T.topo) && T.topo > X ? T.topo : X + 0.1;
+if (d(T.alturaVolume) && T.alturaVolume > 0.01) Y = Math.min(Y, X + T.alturaVolume);
+var Z = H(new A.Mesh(I(V, W, X + 0.002, Y), F(U ? "volSel" : "vol"))); Z.renderOrder = 990; Z.userData.ambienteId = String(S.id);
+C.add(Z);
+if (U) { var _ = H(new A.LineSegments(J(V, W, X + 0.002, Y), F("aresta"))); _.renderOrder = 991; C.add(_); }
+});
+var O = {}; z.niveisObra().forEach(function (S) { O[String(S.id)] = S.elevacao; });
+var P = [];
+b(M && M.separadores).forEach(function (S) {
+var T = (S.nivelId != null && d(O[String(S.nivelId)]) ? O[String(S.nivelId)] : (B.base || 0)) + 0.012;
+P.push(S.x0, T, S.z0, S.x1, T, S.z1);
+});
+if (P.length) {
+var Q = new A.BufferGeometry(); Q.setAttribute("position", new A.Float32BufferAttribute(P, 3));
+var R = H(new A.LineSegments(Q, F("separador"))); R.renderOrder = 992; R.name = "p2d-separadores"; C.add(R);
+}
+},
+limparPrevia: function () { G(D); K = null; },
+clique: function (M, N, O, P) {
+if (M !== "ambiente" && M !== "separador") return false;
+if (!P) { y.hint("Não achei o ponto no plano de trabalho: clique no chão do nível."); return true; }
+L.limparPrevia();
+z._colocar(M, { x: P.x, z: P.z }, null);
+return true;
+},
+mover: function (M) {
+var N = L.ferramenta(); if (!N) return false;
+var O = Date.now(); if (O - z._ultMov < 50) return true; z._ultMov = O;
+var P = y.planoPonto(M.clientX, M.clientY); if (!P) return true;
+var Q = (B.base || 0) + 0.02;
+if (N === "separador") {
+G(D); K = null;
+if (z._sep) { var R = H(new A.Line(new A.BufferGeometry().setFromPoints([new A.Vector3(z._sep.x, Q, z._sep.z), new A.Vector3(P.x, Q, P.z)]), F("linha"))); R.renderOrder = 998; D.add(R); }
+return true;
+}
+var S = B.b2 && B.b2.nivel ? B.b2.nivel : null, T = null;
+try { T = z.previa(B.estado, { x: P.x, z: P.z }, S ? S.id : null, z.niveisObra(), B.base); } catch (X) { T = null; }
+var U = T && T.contorno.length ? T.estado + "|" + T.area + "|" + T.contorno.length : null;
+if (U === K) return true;
+G(D); K = U;
+if (!U) { y.hint("Ambiente: aqui não há região fechada (o ambiente ficaria não delimitado). Passe o mouse dentro de uma sala."); return true; }
+var V = H(new A.Mesh(I(T.contorno, T.furos, Q, null), F(T.estado === "redundante" ? "previaRed" : "previa"))); V.renderOrder = 997; D.add(V);
+var W = H(new A.LineSegments(J(T.contorno, T.furos, Q, null), F("linha"))); W.renderOrder = 998; D.add(W);
+y.hint(T.estado === "redundante" ? "Esta região já tem ambiente: o novo seria redundante (aviso de ambiente redundante)." : "Ambiente: " + n(T.area) + " (" + (T.regraNome || "Na face da parede") + "). Clique para colocar.");
+return true;
+},
+aposRebuild: function (M) {
+if (z._sel && !b(M && M.ambientes).some(function (N) { return String(N.id) === String(z._sel); })) z._sel = null;
+L.limparPrevia();
+L.desenhar(M);
+z._chamarExtras("aposRebuild", [M]);
+if (b(M && M.ambientes).length || z._assArv) z._arvoreSeMudou();
+z._agendarPlantas();
+},
+aoSub: function (M) {
+z._sep = null;
+z._limparPrevias();
+if (M !== "ambiente" && M !== "separador") {
+try { if (a.BimRibbon) { a.BimRibbon.setAtivo("ambiente", false); a.BimRibbon.setAtivo("separador-ambiente", false); } } catch (N) {}
+}
+}
+};
+this._m3d = L;
+this._ligarDelete();
+this._chamarExtras("montar3d", [y]);
+return L;
+},
+_ligarDelete: function () {
+if (this._delLigado || typeof document === "undefined") return; this._delLigado = true;
+var y = this;
+document.addEventListener("keydown", function (z) {
+if (z.key !== "Delete" && z.key !== "Del") return;
+if (z.ctrlKey || z.metaKey || z.altKey || z.shiftKey || !y._sel || !y.ativo() || y.ferramenta()) return;
+var A = z.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(A.tagName || "") || A.isContentEditable) return;
+var B = document.querySelector(".bim-revit"); if (!B || !B.getClientRects().length) return;
+if (!y.ambiente(y._sel)) { y._sel = null; return; }
+z.preventDefault(); z.stopPropagation();
+y.excluir(y._sel);
+}, true);
+}
+};
+a.BimAmbienteUI = x;
+try {
+if (a.BimNavegador) a.BimNavegador.registrar({ id: "ambientes", depois: "tabelas", montar: function () { return x.ativo() ? x.ramoNavegador() : null; } });
+} catch (y) {}
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

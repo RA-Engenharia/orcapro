@@ -1,441 +1,367 @@
-/* =====================================================================
- * arqcadplantasinst.js — AS FOLHAS DE INSTALAÇÕES E FORRO DO CADERNO EXECUTIVO (motor PURO, ES5, sem DOM) — Fase 2A, 20/12/2026.
- *   luminotécnico · mapa elétrico · mapa hidráulico · mapa de ar-condicionado · planta de forro
- * Chamado por js/arqcadplantas.js (o despachante), que entrega as ferramentas comuns (preparar a área, planta base, quadros, cores).
- *
- * TUDO VEM DO MODELO: luminárias (tipo, circuito, comando, comprimento da fita), dispositivos elétricos (tomada, interruptor, altura de montagem),
- * peças das instalações (ralo, caixa sifonada, registro…), louças e equipamentos de ar-condicionado (a pegada da família), forros e lajes.
- * O que o modelo NÃO traz (circuito, altura, pontos de água fria/quente/esgoto de cada louça, dreno, tomada alta) sai "informe" em VERMELHO
- * ou vira pendência na coluna de notas — nunca se chuta altura nem ponto. As cotas de eixo até a alvenaria ficam para a próxima fase.
- *
- * Teste: node tools/test-arq-cadplantas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function DS() { return dep("ArqDesenho", "./arqdesenho.js"); }
-  function PL() { return dep("ArqPlantas", "./arqplantas.js"); }
-  function QD() { return dep("ArqQuadros", "./arqquadros.js"); }
-  function GEO() { return dep("ArqGeo", "./arqgeo.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var x = Number(v); return v != null && v !== "" && isFinite(x) ? x : d; }
-  function n(v) { return (typeof v === "number" && isFinite(v)) ? String(Math.round(v * 1000) / 1000) : "NaN"; }
-  function br(v, c) { if (v == null || !isFinite(v)) return "-"; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function maiusc(s) { return txt(s).toUpperCase(); }
-  var VERMELHO = "#c00000", RE_AR = /ar.?condicionado|split|evaporadora|condensadora|cassete|fancoil/i, RE_HID = /bacia|lavatorio|lavat[oó]rio|chuveiro|tanque|pia\b|torneira|ducha|vaso|mictorio|bide|cuba/i;
-  var TOL_PAV_PECA = 0.1;   /* folga (m) entre a cota do piso do pavimento e a base da peça */
-  var ALT_PADRAO = { baixa: 0.4, media: 1.2 };   /* tomada baixa h=0,40 m e média h=1,20 m (a convenção do caderno); só se escreve a altura quando foge dela */
-
-  /* as camadas do mobiliário ficam CLARAS (fundo) enquanto a folha desenha; volta ao fim */
-  function mobiliarioClaro(c, fn) {
-    var E = c.E || (c.D && c.D.E), cam = E && E.camadas, salvo = {}, ks = ["ARQ-MOVEL", "ARQ-LOUCA"];
-    if (cam) ks.forEach(function (k) { if (cam[k]) { salvo[k] = cam[k]; cam[k] = { mm: cam[k].mm, dash: cam[k].dash, cor: "#c9c9c9" }; } });
-    try { return fn(); } finally { if (cam) ks.forEach(function (k) { if (salvo[k]) cam[k] = salvo[k]; }); }
-  }
-  /* ⚠ PAVIMENTO DA PEÇA DE INSTALAÇÃO (revisão 20/12/2026): a peça só tem x,z,y (cota absoluta) e, às vezes, alturaPiso. A folha hidráulica percorria as peças de
-     TODOS os pavimentos e testava só a posição em planta: banheiros sobrepostos em dois pavimentos mostravam o MESMO ponto nas duas folhas, e a cota absoluta
-     (pc.y) virava "altura de instalação" no pavimento de cima. Aqui: a BASE da peça (y menos a altura do piso, quando a peça a traz) cai no pavimento cuja cota de
-     piso é a maior que não passa dela. Peça sem cota e sem pavimento → null (não se chuta pavimento). Devolve { pav, alt } com alt = altura a partir do piso DAQUELE
-     pavimento (alturaPiso gravado, senão o nível deduzido y - cota do piso) ou null → "informe". */
-  /* ⚠ ACHADO 1 da revisão adversarial 3 (20/12/2026): a peça mais de 0,10 m ABAIXO do piso do térreo (caixa de inspeção no terreno, a -0,30) caía em "null" e sumia da folha sem aviso.
-     O projeto Hidro (HidPavimentos.nivelDaPeca) já resolve isso: (a) a marca `nivelId` ("Atribuir pavimento") manda quando o nível ainda existe e a cota da peça cabe na faixa dele
-     (do nível até o PRÓXIMO nível, mais a folga de 0,5 m) — forro/cobertura/terreno/fundação não são pavimento; (b) abaixo do primeiro piso a peça fica no PRIMEIRO pavimento (L[0]).
-     O caderno e o projeto hidro não podem discordar do pavimento. HidPavimentos fica fora do contexto do caderno em alguns cargas; aí `nivelMarcado` REPRODUZ a mesma regra
-     (mesmos filtros e mesma faixa; o teste prova que as duas concordam). A cota da peça sem marca segue a base (y menos alturaPiso) com 0,10 m de folga (contrato da revisão 2:
-     2,80 m → térreo, 2,95 m → superior); a folga de 0,5 m do Hidro não é usada aí porque jogaria a peça a 2,80 m no superior. */
-  var FORA_NIVEIS = /terreno|funda|sondag|cobertura|telhado/i, FOLGA_HID = 0.5, TOL_PONTA = 0.005;
-  function niveisProjeto(niveis) {
-    if (Array.isArray(niveis)) return niveis;
-    var E = global.BimEdit; try { var L = E && E.niveisAtuais ? E.niveisAtuais() : null; return Array.isArray(L) ? L : []; } catch (e) { return []; }
-  }
-  /* a cota do nível marcado na peça, se a marca ainda vale para a cota y da peça (NaN = sem cota: a marca basta); senão null */
-  function nivelMarcado(nivelId, y, niveis) {
-    if (nivelId == null || nivelId === "") return null;
-    var HP = dep("HidPavimentos", "./hidpavimentos.js"), cota = null, i;
-    if (HP && HP.faixaDoNivel) {
-      var fx = HP.faixaDoNivel(nivelId, niveis);
-      if (!fx || !fx.nivel || /forro/i.test(fx.nivel.nome)) return null;
-      if (isFinite(y) && !(y >= fx.lo - TOL_PONTA && y < fx.hi + FOLGA_HID - TOL_PONTA)) return null;
-      return fx.nivel.cota;
-    }
-    var n = null, prox = null;
-    arr(niveis).forEach(function (q) { if (q && q.id != null && String(q.id) === String(nivelId) && isFinite(+q.elevacao) && !FORA_NIVEIS.test(txt(q.nome)) && !/forro/i.test(txt(q.nome))) n = q; });
-    if (!n) return null;
-    cota = +n.elevacao;
-    arr(niveis).forEach(function (q) { if (!q || !isFinite(+q.elevacao)) return; var c = +q.elevacao; if (c > cota + 0.01 && (prox === null || c < prox)) prox = c; });
-    var lo = cota - FOLGA_HID, hi = prox === null ? Infinity : prox - FOLGA_HID;
-    if (isFinite(y) && !(y >= lo - TOL_PONTA && y < hi + FOLGA_HID - TOL_PONTA)) return null;
-    return Math.round(cota * 1e6) / 1e6;
-  }
-  function pavDaPeca(pavs, pc, niveis) {
-    var P = arr(pavs), y = pc && pc.y != null && pc.y !== "" ? Number(pc.y) : NaN, ap = pc && pc.alturaPiso != null && pc.alturaPiso !== "" && isFinite(Number(pc.alturaPiso)) ? Number(pc.alturaPiso) : null, i, k = -1;
-    if (pc && typeof pc.pav === "number" && P[pc.pav]) return { pav: pc.pav, alt: ap != null ? ap : (isFinite(y) ? y - num(P[pc.pav].cota, 0) : null) };
-    if (!P.length) return null;
-    if (pc && pc.nivelId != null && pc.nivelId !== "") {
-      var cm = nivelMarcado(pc.nivelId, y, niveisProjeto(niveis)), dm = Infinity;
-      if (cm != null) {
-        for (i = 0; i < P.length; i++) { var di = Math.abs(num(P[i].cota, 0) - cm); if (di <= 0.3 && di < dm) { dm = di; k = i; } }   /* o pavimento do caderno que é esse nível (0,3 m = a folga que o modelo usa para juntar pisos) */
-        if (k >= 0) return { pav: k, alt: ap != null ? ap : (isFinite(y) ? y - num(P[k].cota, 0) : null) };
-      }
-      k = -1;
-    }
-    if (!isFinite(y)) return null;
-    var base = ap != null ? y - ap : y;
-    for (i = 0; i < P.length; i++) if (base >= num(P[i].cota, 0) - TOL_PAV_PECA) k = i;
-    if (k < 0) k = 0;   /* abaixo do primeiro piso (terreno, fundação): fica no primeiro pavimento, como no Hidro (L[0]) — nunca descarta */
-    return { pav: k, alt: ap != null ? ap : y - num(P[k].cota, 0) };
-  }
-  function vivos(L, pav) { return arr(L).filter(function (x) { return x && x.status !== "demolido" && (x.pav == null || x.pav === pav); }); }
-  function ambienteDe(c, x, z, pav) { var G = GEO(), r = null; arr(c.depois.ambientes).forEach(function (a) { if (!r && a.pav === pav && G.pontoEmPol([x, z], a.pts)) r = a; }); return r; }
-  /* nome + sub sem repetir o que o nome já diz ("Tomada 2P+T" + "2P+T 10 A" = "Tomada 2P+T 10 A", não "2P+T 2P+T 10 A") */
-  function nomeSub(nome, sub) {
-    var a = txt(nome).replace(/\s+/g, " ").trim(), b = txt(sub).replace(/\s+/g, " ").trim(), ta = a.toLowerCase().split(" "), tb = b.split(" "), i, fora = [];
-    for (i = 0; i < tb.length; i++) if (ta.indexOf(tb[i].toLowerCase()) < 0) fora.push(tb[i]);
-    return fora.length ? (a + " " + fora.join(" ")).trim() : a;
-  }
-  /* ⚠ o ponto elétrico vem do CENTRO da caixa, que é o eixo da parede: o símbolo cairia em cima da linha da parede. Desliza para a FACE INTERNA
-     (a do lado que tem ambiente), com o raio do símbolo encostado nela. Fora de parede (ponto solto no piso) fica onde está. */
-  function naFace(c, pav, x, z, raioM) {
-    var best = null;
-    arr(c.dados.paredes).forEach(function (w) {
-      if (w.pav !== pav || w.muro || w.status === "demolido") return;
-      var a = num(w.rotY, 0), ux = Math.cos(a), uz = -Math.sin(a), nx = Math.sin(a), nz = Math.cos(a), dx = x - w.cx, dz = z - w.cz, s = dx * ux + dz * uz, d = dx * nx + dz * nz, h = num(w.espessura, 0) / 2;
-      if (Math.abs(s) > num(w.comprimento, 0) / 2 + 0.05 || Math.abs(d) > h + 0.03) return;
-      if (!best || Math.abs(d) < best.ad) best = { ad: Math.abs(d), w: w, nx: nx, nz: nz, d: d, h: h, s: s, ux: ux, uz: uz };
-    });
-    if (!best) return [x, z];
-    var passo = best.h + raioM + 0.005, lado = 0, k, sg;
-    for (k = 0; k < 2 && !lado; k++) {
-      sg = k === 0 ? (best.d >= 0 ? 1 : -1) : (best.d >= 0 ? -1 : 1);
-      if (ambienteDe(c, best.w.cx + best.ux * best.s + best.nx * sg * passo, best.w.cz + best.uz * best.s + best.nz * sg * passo, best.w.pav)) lado = sg;
-    }
-    if (!lado) lado = best.d >= 0 ? 1 : -1;
-    return [best.w.cx + best.ux * best.s + best.nx * lado * passo, best.w.cz + best.uz * best.s + best.nz * lado * passo];
-  }
-  function titulo(D, x, y, t, w) { D.texto(x, y + 3.2, t, 3.4, { negrito: true }); D.linha(x, y + 5, x + DS().largTexto(t, 3.4), y + 5, "MET-TITULO"); void w; return 8; }
-  function rotuloLivre(D, x, y, t, h, cor) {
-    var w = DS().largTexto(t, h) + 0.6, hh = h * 1.2, cands = [[2.2, -0.2], [-2.2 - w, -0.2], [2.2, 3.4], [-2.2 - w, 3.4], [-w / 2, -3.2], [-w / 2, 5.2]], i;
-    for (i = 0; i < cands.length; i++) { var bx = [x + cands[i][0], y + cands[i][1] - hh * 0.8, x + cands[i][0] + w, y + cands[i][1] + hh * 0.3]; if (D.livre(bx, 0.25)) { D.texto(x + cands[i][0], y + cands[i][1], t, h, { cor: cor, semCaixa: false }); return true; } }
-    return false;
-  }
-  /* uma legenda: linhas { amostra: function(x, y), t: texto, q: qtd } */
-  function legenda(D, ctx, x, y, w, tit, linhas, vazio) {
-    var T = D.E.T, yy = y + titulo(D, x, y, tit);
-    linhas.forEach(function (L) {
-      if (L.amostra) L.amostra(x + 4, yy + 2.4);
-      var t = L.t + (L.q != null ? "  -  " + L.q + " un" : ""), hh = T.tabela, wmax = w - 12; while (DS().largTexto(t, hh) > wmax && hh > 1.5) hh -= 0.1;
-      D.texto(x + 11, yy + 2.4, t, hh, { meio: true, cor: L.cor }); yy += 6;
-    });
-    if (!linhas.length && vazio) { D.texto(x, yy + 2.4, vazio, T.tabela, { cor: VERMELHO }); yy += 6; }
-    return yy - y + 2;
-  }
-
-  function CPL() { return dep("ArqCadPlantas", "./arqcadplantas.js"); }
-  /* ⚠ COTAS DE EIXO ATÉ A ALVENARIA (a referência): em cada ambiente com pontos, UMA cadeia horizontal e UMA vertical — da face interna da alvenaria, passando pelo eixo de cada ponto,
-     até a face oposta. A linha de referência passa pelo ponto mais ao topo (horizontal) e mais à esquerda (vertical); as faces vêm do contorno do ambiente (recortarSeg). Valores em cm
-     (ES.numeroCota, que respeita a chave do caderno). A cadeia tenta vários afastamentos (offs) e fica no primeiro com texto livre; com mais de maxPts eixos DISTINTOS num sentido
-     a cadeia é omitida e o aviso diz qual (cota ilegível é pior que cota ausente avisada). pts = [{x, z}] em metros do modelo. */
-  function cotasEixo(c, D, M, pav, pts, maxPts, nomeFolha) {
-    var CP = CPL(), S = DS().S, porAmb = {}, total = 0;
-    arr(pts).forEach(function (q) { var a = ambienteDe(c, q.x, q.z, pav); if (!a) return; (porAmb[a.id] || (porAmb[a.id] = { a: a, p: [] })).p.push(q); });
-    function distintos(v) { var o = [], s0 = v.slice().sort(function (p, q) { return p - q; }); s0.forEach(function (x) { if (!o.length || x - o[o.length - 1] > 0.02) o.push(x); }); return o; }
-    Object.keys(porAmb).forEach(function (k) {
-      var A = porAmb[k].a, P = porAmb[k].p, g;
-      [0, 1].forEach(function (eixo) {
-        var vs = distintos(P.map(function (q) { return eixo ? q.z : q.x; })), ref;
-        if (vs.length > maxPts) { c.avisos.push("Folha " + nomeFolha + ": cotas de eixo do ambiente " + txt(A.nome) + " omitidas (" + vs.length + " eixos " + (eixo ? "verticais" : "horizontais") + " em " + maxPts + " possíveis); informe."); return; }
-        /* a linha de referência passa pelo ponto mais ao topo (z mínimo) / mais à esquerda (x mínimo) */
-        var q0 = P.slice().sort(function (p, q) { return eixo ? p.x - q.x : p.z - q.z; })[0], seg;
-        if (eixo) seg = CP.recortarSeg(A.pts, q0.x, q0.z - 1000, q0.x, q0.z + 1000); else seg = CP.recortarSeg(A.pts, q0.x - 1000, q0.z, q0.x + 1000, q0.z);
-        seg = seg.filter(function (t) { var a0 = eixo ? t[1] : t[0], a1 = eixo ? t[3] : t[2], v0 = eixo ? q0.z : q0.x; return v0 >= Math.min(a0, a1) - 1e-6 && v0 <= Math.max(a0, a1) + 1e-6; })[0];
-        if (!seg) return;
-        var lo = eixo ? Math.min(seg[1], seg[3]) : Math.min(seg[0], seg[2]), hi = eixo ? Math.max(seg[1], seg[3]) : Math.max(seg[0], seg[2]), arr1 = [lo], pontos = [], val = [], j;
-        vs.forEach(function (v) { if (v > lo + 0.02 && v < hi - 0.02) arr1.push(v); }); arr1.push(hi);
-        for (j = 0; j < arr1.length; j++) pontos.push(eixo ? M.P(q0.x, arr1[j]) : M.P(arr1[j], q0.z));
-        for (j = 0; j + 1 < arr1.length; j++) val.push(S.numeroCota(arr1[j + 1] - arr1[j]));
-        if (arr1.length < 3) return;   /* eixo colado na parede: nada a cotar além da própria face */
-        /* o sentido p0→pn e o lado: horizontal vai para cima (off +), vertical vai para a esquerda; os demais afastamentos entram como alternativa */
-        /* ⚠ o afastamento é escolhido AQUI, pela faixa inteira (linha + texto, ±3 mm) livre de texto e de linha do desenho: a cadeia do estilo só confere o texto e a linha atravessava a
-           etiqueta do ambiente ("GOURMET × MET-COTA"). Sem faixa livre: omite e avisa (não se escreve cota por cima de outra coisa). */
-        var p0 = pontos[0], pn = pontos[pontos.length - 1], nx = (pn[1] - p0[1]) / Math.max(1e-9, Math.sqrt(Math.pow(pn[0] - p0[0], 2) + Math.pow(pn[1] - p0[1], 2))), ny = -(pn[0] - p0[0]) / Math.max(1e-9, Math.sqrt(Math.pow(pn[0] - p0[0], 2) + Math.pow(pn[1] - p0[1], 2))), escolhido = null, oi, cand = [5, -5, 9, -9, 13, -13, 18, -18, 24, -24];
-        for (oi = 0; oi < cand.length && escolhido == null; oi++) {
-          var ox = nx * cand[oi], oy = ny * cand[oi], bx = [Math.min(p0[0], pn[0]) + ox - 3, Math.min(p0[1], pn[1]) + oy - 3, Math.max(p0[0], pn[0]) + ox + 3, Math.max(p0[1], pn[1]) + oy + 3];
-          if (!D.tb.some(function (t) { return t[0] < bx[2] && t[2] > bx[0] && t[1] < bx[3] && t[3] > bx[1]; })) escolhido = cand[oi];   /* só TEXTO barra a faixa: a linha da cota sobre o mobiliário claro é a convenção */
-        }
-        if (escolhido == null) { c.avisos.push("Folha " + nomeFolha + ": sem lugar livre para a cota de eixo " + (eixo ? "vertical" : "horizontal") + " do ambiente " + txt(A.nome) + "; informe."); return; }
-        D.cadeia(pontos, escolhido, val, { desde: pontos.map(function () { return false; }) }); total++;
-      });
-      void g;
-    });
-    return total;
-  }
-
-  /* ---------------------------------------------------------------- luminotécnico */
-  var RE_FITA = /fita|led linear|perfil/i;
-  /* ⚠ RÓTULO LEGÍVEL DO COMANDO. O modelo guarda o comando como "cmd-<idDoAmbiente>-<slug>" (ex.: "cmd-amb3-spots"): ilegível na planta. O que o caderno mostra é o NÚMERO DO AMBIENTE
-     do caderno (de 1, mesma numeração das etiquetas) + uma LETRA por comando dentro do ambiente, em ordem alfabética do comando ("1A", "1B"), e a legenda traduz: "1A = SALA / SPOTS".
-     Quem já tem circuito de quadro (circuitoQuadro) mostra ESSE — é o dado de projeto; o l.circuito legado do render NÃO vale como circuito. Comando que não se acha ambiente (id que não bate
-     e luminária fora de ambiente) mostra o slug em maiúsculas, sem inventar letra. */
-  function mapaComandos(c, pav, listas) {
-    var amb = arr(c.depois && c.depois.ambientes), cmds = {}, out = {}, legenda = {};
-    function ambDoComando(cm, x, z) {
-      var i, a, pre; for (i = 0; i < amb.length; i++) { a = amb[i]; pre = "cmd-" + txt(a.id) + "-"; if (cm.indexOf(pre) === 0) return { a: a, slug: cm.slice(pre.length) }; }
-      var ap = x != null ? ambienteDe(c, x, z, pav) : null; return { a: ap, slug: cm.replace(/^cmd-[^-]*-/, "") };
-    }
-    listas.forEach(function (l) { txt(l.cm).split(/[,;]\s*/).forEach(function (cm) { cm = cm.trim(); if (!cm || cmds[cm]) return; var r = ambDoComando(cm, l.x, l.z); cmds[cm] = r; }); });
-    var porAmb = {}; Object.keys(cmds).sort().forEach(function (cm) { var r = cmds[cm], id = r.a ? r.a.id : "?"; (porAmb[id] || (porAmb[id] = [])).push(cm); });
-    Object.keys(porAmb).forEach(function (id) {
-      porAmb[id].forEach(function (cm, i) {
-        var r = cmds[cm], slug = txt(r.slug).replace(/[-_]+/g, " ").toUpperCase();
-        if (r.a && txt(r.a.numero) && i < 26) { out[cm] = txt(r.a.numero) + String.fromCharCode(65 + i); legenda[out[cm]] = txt(r.a.nome).toUpperCase() + " / " + slug; }
-        else out[cm] = slug || cm;
-      });
-    });
-    return { rotulo: function (cm) { return out[txt(cm).trim()] || txt(cm); }, legenda: legenda };
-  }
-  /* o mesmo mapa de comandos da legenda do luminotécnico (folha 104) para QUALQUER consumidor do pavimento (a tabela de pontos usa o mesmo código "2B" e a mesma tradução "SALA / SPOTS") */
-  function mapaComandosDoPav(c, pav) {
-    var Ls = vivos(c.dados.luminarias, pav), Es = vivos(c.dados.eletricos, pav).filter(function (e) { return e.tipo === "interruptor"; });
-    return mapaComandos(c, pav, Ls.map(function (l) { return { cm: l.comando, x: l.x, z: l.z }; }).concat(Es.map(function (e) { return { cm: arr(e.comandos).length ? arr(e.comandos).join(",") : e.comandos, x: e.x, z: e.z }; })));
-  }
-  function folhaLumino(c, D, p, K) {
-    return mobiliarioClaro(c, function () {
-      var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), res = b.res, prep = b.prep, M = res.M, Ls = vivos(c.dados.luminarias, p.pav), Es = vivos(c.dados.eletricos, p.pav).filter(function (e) { return e.tipo === "interruptor"; });
-      var tipos = {}, semCirc = 0, T = D.E.T, cmdMap = mapaComandos(c, p.pav, Ls.map(function (l) { return { cm: l.comando, x: l.x, z: l.z }; }).concat(Es.map(function (e) { return { cm: arr(e.comandos).length ? arr(e.comandos).join(",") : e.comandos, x: e.x, z: e.z }; }))), usadosCm = {}, pontosEixo = [], cortes = 0, rotulos = [];
-      try {
-        Ls.forEach(function (l) {
-          var q = M.P(l.x, l.z), fita = RE_FITA.test(txt(l.kind) + " " + txt(l.nomeFam) + " " + txt(l.nomeTipo)) && l.comprimento > 0, chave = (fita ? "fita|" : "") + txt(l.nomeFam || l.nome) + "|" + txt(l.nomeTipo);
-          if (fita) {
-            /* ⚠ A FITA DE LED FICA DENTRO DO AMBIENTE (ou da sanca): o trecho que passa da face da alvenaria é recortado (antes saía da casa). Sem ambiente sob o centro: não se desenha por chute — aviso. */
-            var a = num(l.rotY, 0), hlm = l.comprimento / 2, uxm = Math.cos(a), uzm = -Math.sin(a), ambF = ambienteDe(c, l.x, l.z, p.pav), trechos = ambF ? CPL().recortarSeg(ambF.pts, l.x - uxm * hlm, l.z - uzm * hlm, l.x + uxm * hlm, l.z + uzm * hlm) : [], somaT = 0;
-            if (!ambF) c.avisos.push("Folha " + p.numero + ": a fita de LED " + txt(l.id) + " não está dentro de nenhum ambiente do modelo: não foi desenhada; informe.");
-            trechos.forEach(function (t) {
-              var A1 = M.P(t[0], t[1]), B1 = M.P(t[2], t[3]); somaT += Math.sqrt((t[2] - t[0]) * (t[2] - t[0]) + (t[3] - t[1]) * (t[3] - t[1]));
-              D.add('<line x1="' + n(A1[0]) + '" y1="' + n(A1[1]) + '" x2="' + n(B1[0]) + '" y2="' + n(B1[1]) + '" stroke="' + K.COR.fitaLed + '" stroke-width="0.8" data-cam="ARQ-LUMINARIA"/>');
-              D.sg.push([A1[0], A1[1], B1[0], B1[1]]); D.sgc.push("ARQ-LUMINARIA");
-            });
-            if (ambF && somaT < l.comprimento - 0.02) { cortes++; if (trechos.length) q = M.P((trechos[0][0] + trechos[0][2]) / 2, (trechos[0][1] + trechos[0][3]) / 2); }
-          } else {
-            var r = /plafon|embutido_quadrado|painel/.test(txt(l.kind)) ? 2.2 : 1.4;
-            D.circ(q[0], q[1], r, "ARQ-LUMINARIA"); D.linha(q[0] - r, q[1], q[0] + r, q[1], "ARQ-LUMINARIA"); D.linha(q[0], q[1] - r, q[0], q[1] + r, "ARQ-LUMINARIA");
-          }
-          /* ⚠ COMANDO E CIRCUITO SEPARADOS (revisão Codex 21/12, item 6): "1A · C3", ou só o que existir. O circuito é SÓ o `Circuito_quadro` (js/elecircuitos.js campoCircuito: o `Circuito` da luminária é o
-             legado do render = o comando "cmd-…"); um comando não esconde a falta do circuito: sem `Circuito_quadro` a luminária vai para o check-list. */
-          var cmdL = txt(l.comando) ? cmdMap.rotulo(l.comando) : "", circQ = txt(l.circuitoQuadro), rot = [cmdL, circQ].filter(function (z) { return !!z; }).join(" · ");
-          if (rot) rotulos.push([q[0], q[1], rot, 1.9, K.COR.luz]);   /* os rótulos entram DEPOIS de todos os símbolos (um símbolo desenhado depois cairia em cima do rótulo) */
-          if (cmdL) usadosCm[cmdL] = (usadosCm[cmdL] || 0) + 1;
-          if (!circQ) semCirc++;
-          if (!fita) pontosEixo.push({ x: l.x, z: l.z });
-          var t0 = tipos[chave] || (tipos[chave] = { fita: fita, nome: txt(l.nomeFam || l.nome) + (l.nomeTipo ? " - " + l.nomeTipo : ""), q: 0 }); t0.q++;
-        });
-        Es.forEach(function (e) {
-          var fe = naFace(c, p.pav, e.x, e.z, 1.8 / M.k), q = M.P(fe[0], fe[1]); D.circ(q[0], q[1], 1.6, "ARQ-SIMBOLO"); D.texto(q[0], q[1], "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true });
-          var cmE = arr(e.comandos).length ? arr(e.comandos).join(",") : txt(e.comandos);
-          if (cmE) { var rE = cmE.split(/[,;]\s*/).map(function (z) { return cmdMap.rotulo(z); }); rotulos.push([q[0], q[1], rE.join(" "), 1.9, K.COR.chave]); rE.forEach(function (z) { usadosCm[z] = usadosCm[z] || 0; }); }
-        });
-        rotulos.forEach(function (rr) { rotuloLivre(D, rr[0], rr[1], rr[2], rr[3], rr[4]); });
-        K.rotulosDepois(c, D, M, p.pav);
-        cotasEixo(c, D, M, p.pav, pontosEixo, 6, p.numero);
-        if (cortes) c.avisos.push("Folha " + p.numero + ": " + cortes + " fita(s) de LED passavam da face da alvenaria e foram recortadas ao ambiente; confira o comprimento no modelo.");
-        var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
-        Object.keys(tipos).forEach(function (k) { var t = tipos[k]; L.push({ amostra: function (xx, yy) { if (t.fita) D.add('<line x1="' + n(xx - 3) + '" y1="' + n(yy) + '" x2="' + n(xx + 3) + '" y2="' + n(yy) + '" stroke="' + K.COR.fitaLed + '" stroke-width="0.8"/>'); else { D.circ(xx, yy, 1.8, "ARQ-LUMINARIA"); D.linha(xx - 1.8, yy, xx + 1.8, yy, "ARQ-LUMINARIA"); D.linha(xx, yy - 1.8, xx, yy + 1.8, "ARQ-LUMINARIA"); } }, t: maiusc(t.nome), q: t.q }); });
-        if (Es.length) L.push({ amostra: function (xx, yy) { D.circ(xx, yy, 1.8, "ARQ-SIMBOLO"); D.texto(xx, yy, "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true }); }, t: "INTERRUPTOR (ao lado: comandos que aciona)", q: Es.length });
-        Object.keys(usadosCm).sort().forEach(function (k) { if (cmdMap.legenda[k]) L.push({ t: k + " = " + cmdMap.legenda[k] }); });
-        if (L.length) L.push({ t: "Rótulo ao lado do ponto: comando · circuito do quadro" });
-        var h = legenda(D, null, x, y, wq, "LEGENDA LUMINOTÉCNICO", L, "o modelo não traz luminária neste pavimento");
-        var yy = y + h + 2, notas = ["Junto do ponto: comando da luminária (a legenda diz qual) e, separado por ponto, o circuito do quadro (ex.: 1A · C3); o interruptor S traz os comandos que aciona. Cotas de eixo em cm, da face da alvenaria."];
-        /* ⚠ a falta de Circuito_quadro vai SÓ para o check-list (c.avisos); a planta não imprime pendência (revisão Codex 21/12, volta 2, item 6) */
-        if (semCirc) c.avisos.push("Folha " + p.numero + ": " + semCirc + " luminária(s) sem circuito de quadro (Circuito_quadro): informe.");
-        K.notaAbaixo(c, D, x, yy, wq - 2, notas);
-        void T;
-      } finally { prep.restaurar(); }
-      return { escala: res.escala };
-    });
-  }
-
-  /* ---------------------------------------------------------------- mapa elétrico */
-  function folhaEletrico(c, D, p, K) {
-    return mobiliarioClaro(c, function () {
-      var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), res = b.res, prep = b.prep, M = res.M, Es = vivos(c.dados.eletricos, p.pav), grupos = {}, semAlt = 0;
-      try {
-        Es.forEach(function (e) {
-          var fe = naFace(c, p.pav, e.x, e.z, 1.8 / M.k), q = M.P(fe[0], fe[1]), alt = e.alt, padrao = alt != null && (Math.abs(alt - ALT_PADRAO.baixa) < 0.011 || Math.abs(alt - ALT_PADRAO.media) < 0.011), cor = K.COR.chave, ch;
-          if (e.tipo === "interruptor") { D.circ(q[0], q[1], 1.6, "ARQ-SIMBOLO"); D.texto(q[0], q[1], "S", 1.9, { al: "C", meio: true, cor: cor, semCaixa: true }); }
-          else if (e.tipo === "tomada") { D.cheio([[q[0] - 1.7, q[1] + 1.4], [q[0] + 1.7, q[1] + 1.4], [q[0], q[1] - 1.7]], cor); }
-          else { D.ret(q[0] - 1.4, q[1] - 1.4, 2.8, 2.8, "ARQ-SIMBOLO"); }
-          if (alt != null && !padrao) rotuloLivre(D, q[0], q[1], "h=" + Math.round(alt * 100), 1.8, "#444"); else if (alt == null) semAlt++;
-          ch = e.tipo + "|" + (alt == null ? "?" : Math.round(alt * 100)) + "|" + txt(e.nome) + "|" + txt(e.sub);
-          var g = grupos[ch] || (grupos[ch] = { tipo: e.tipo, alt: alt, nome: nomeSub(e.nome, e.sub), q: 0 }); g.q++;
-        });
-        K.rotulosDepois(c, D, M, p.pav);
-        cotasEixo(c, D, M, p.pav, Es.map(function (e) { return { x: e.x, z: e.z }; }), 8, p.numero);
-        var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
-        Object.keys(grupos).sort().forEach(function (k) {
-          var g = grupos[k];
-          L.push({ amostra: function (xx, yy) { if (g.tipo === "interruptor") { D.circ(xx, yy, 1.8, "ARQ-SIMBOLO"); D.texto(xx, yy, "S", 1.9, { al: "C", meio: true, cor: K.COR.chave, semCaixa: true }); } else if (g.tipo === "tomada") D.cheio([[xx - 1.8, yy + 1.5], [xx + 1.8, yy + 1.5], [xx, yy - 1.8]], K.COR.chave); else D.ret(xx - 1.5, yy - 1.5, 3, 3, "ARQ-SIMBOLO"); },
-            t: maiusc(g.nome) + (g.alt != null ? "  h=" + Math.round(g.alt * 100) + (Math.abs(g.alt - ALT_PADRAO.baixa) < 0.011 ? " (BAIXA)" : (Math.abs(g.alt - ALT_PADRAO.media) < 0.011 ? " (MÉDIA)" : "")) : "  h=informe"), q: g.q, cor: g.alt == null ? VERMELHO : null });
-        });
-        var h = legenda(D, null, x, y, wq, "LEGENDA PONTOS ELÉTRICOS", L, "o modelo não traz ponto elétrico neste pavimento"), yy = y + h + 2, notas = ["Altura (h) em centímetros, do piso ao centro da caixa: tomada baixa h=40 e média h=120 (padrão, só na legenda); ao lado do ponto só aparece quando foge do padrão. Cotas de eixo em cm, da face da alvenaria."];
-        if (semAlt) { notas.push(semAlt + " ponto(s) sem altura de montagem no modelo: informe antes de emitir."); c.avisos.push("Folha " + p.numero + ": " + semAlt + " ponto(s) elétrico(s) sem altura: informe."); }
-        K.notaAbaixo(c, D, x, yy, wq - 2, notas);
-      } finally { prep.restaurar(); }
-      return { escala: res.escala };
-    });
-  }
-
-  /* ---------------------------------------------------------------- mapa hidráulico */
-  var COR_SIS = { agua_fria: "af", agua_quente: "aq", esgoto: "esgoto" }, NOME_SIS = { agua_fria: "ÁGUA FRIA", agua_quente: "ÁGUA QUENTE", esgoto: "ESGOTO" };
-  /* os conectores das louças (os mesmos que o ímã do traço à mão usa: js/hidsugestao.js candidatosAgua lê BimInst.conectoresDoEstado). Sem o motor do BIM carregado ou sem avaliador de
-     família: lista vazia, e a folha cai no "informe" — nunca se inventa ponto. */
-  function conectoresLouca(c) {
-    /* ⚠ o motor se registra como `BimInst` (js/biminst.js); `BIMInst` nunca existiu: no navegador a busca falhava e a lista voltava vazia sem aviso (revisão Codex 21/12, item 1). Aceita os dois nomes. */
-    var I = null; try { I = dep("BimInst", "./biminst.js") || dep("BIMInst", "./biminst.js"); } catch (e) { I = null; }
-    if (!I || !I.conectoresDoEstado || !c.estadoDepois || typeof c.avaliarFam !== "function") return [];
-    try { return I.conectoresDoEstado(c.estadoDepois, c.avaliarFam) || []; } catch (e2) { return []; }
-  }
-  function folhaHidro(c, D, p, K) {
-    return mobiliarioClaro(c, function () {
-      var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), res = b.res, prep = b.prep, M = res.M, louças = vivos(c.dados.moveis, p.pav).filter(function (m) { return RE_HID.test(txt(m.famId) + " " + txt(m.nome)); });
-      var pecas = arr(c.estadoDepois && c.estadoDepois.instalacoes && c.estadoDepois.instalacoes.pecas).filter(function (pc) { return pc && pc.fase !== "demolido" && pc.sistema !== "eletrica"; }), G = GEO(), tipos = {}, nPec = 0, semAltHid = 0, pontosH = [];
-      try {
-        louças.forEach(function (m) {
-          var P = arr(m.pts).map(function (q) { return M.Pp(q); }); if (P.length >= 3) D.poli(P, "ARQ-LOUCA", true);
-          var t0 = tipos[m.nome] || (tipos[m.nome] = { q: 0 }); t0.q++;
-        });
-        pecas.forEach(function (pc) {
-          var pp = pavDaPeca(c.dados.pavimentos, pc); if (!pp || pp.pav !== p.pav) return;   /* só a peça DESTE pavimento */
-          if (pc.x == null || pc.z == null || !isFinite(Number(pc.x)) || !isFinite(Number(pc.z))) return;   /* sem posição não há o que desenhar */
-          var ptM = [num(pc.x, 0), num(pc.z, 0)];   /* peça fora de ambiente delimitado, com posição conhecida, também se desenha (a folha de pontos a conta) */
-          var cor = K.COR[COR_SIS[pc.sistema] || "esgoto"];
-          /* a altura é a do piso do pavimento da peça, nunca a cota absoluta */
-          pontosH.push({ x: ptM[0], z: ptM[1], sis: txt(pc.sistema), nome: txt(pc.peca).replace(/_/g, " ").toUpperCase(), alt: pp.alt, cor: cor, caixa: txt(pc.peca) === "caixa_inspecao", lancada: true, y: pc.y != null && pc.y !== "" && isFinite(Number(pc.y)) ? Number(pc.y) : NaN, fam: pc.famInst != null ? String(pc.famInst) : null, con: pc.conector != null && pc.conector !== "" ? String(pc.conector) : (pc.conectorId != null && pc.conectorId !== "" ? String(pc.conectorId) : null) });
-          nPec++;
-        });
-        /* ⚠ OS PONTOS DAS LOUÇAS vêm dos CONECTORES da família (água fria, quente e esgoto), os mesmos do ímã do traço. O PAVIMENTO do conector é o da FAMÍLIA DONA (famInst → estado.familias:
-           nivelId/pav/cota y dela), nunca só a cota absoluta do conector; a altura é a do piso desse pavimento (revisão Codex 21/12, item 3). A DEDUPLICAÇÃO junta o conector SÓ com a peça lançada que nomeia O MESMO conector: mesmo famInst E mesmo id/índice de conector (campo `conector`/`conectorId`, o id inteiro "fam:con" ou só o sufixo);
-           cada peça lançada absorve UM conector. Pertencer à mesma família, ou estar perto e na mesma altura, NÃO basta: um ralo a 10 cm da saída de esgoto da bacia são dois pontos (revisão Codex 21/12, volta 2, item 1).
-           Conectores entre si nunca se juntam por posição. Sem peça e sem conector: o aviso "informe" de baixo. */
-        var famPorId = {}; arr(c.estadoDepois && c.estadoDepois.familias).forEach(function (f0) { if (f0 && f0.id != null) famPorId[String(f0.id)] = f0; });
-        var idsCon = {};
-        conectoresLouca(c).forEach(function (k) {
-          if (!COR_SIS[k.sistema] || k.papel === "respiro" || !isFinite(k.x) || !isFinite(k.z)) return;
-          if (k.id != null && idsCon[String(k.id)]) return;   /* o MESMO conector listado duas vezes */
-          if (k.id != null) idsCon[String(k.id)] = 1;
-          var fd = k.famInst != null ? famPorId[String(k.famInst)] : null, cota = null;
-          var pk = fd ? pavDaPeca(c.dados.pavimentos, { y: fd.y, nivelId: fd.nivelId, pav: typeof fd.pav === "number" ? fd.pav : undefined, alturaPiso: null }) : pavDaPeca(c.dados.pavimentos, { y: k.y });
-          if (!pk || pk.pav !== p.pav) return;
-          cota = num(((c.dados.pavimentos || [])[pk.pav] || {}).cota, 0);
-          var altK = isFinite(Number(k.y)) ? Number(k.y) - cota : pk.alt;
-          var mesma = null, cidK = txt(k.id).split(":").slice(1).join(":");
-          pontosH.forEach(function (o) {
-            if (mesma || !o.lancada || o.usada || o.fam == null || o.con == null || k.famInst == null) return;
-            if (o.fam === String(k.famInst) && (o.con === txt(k.id) || (cidK !== "" && o.con === cidK))) mesma = o;   /* MESMO conector: mesma família E mesmo id de conector; posição e altura nunca bastam */
-          });
-          if (mesma) { mesma.usada = true; return; }
-          pontosH.push({ x: k.x, z: k.z, sis: k.sistema, nome: maiusc(txt(k.nome) || "PONTO DA LOUÇA"), alt: altK, cor: K.COR[COR_SIS[k.sistema]], caixa: false }); nPec++;
-        });
-        /* altura PADRÃO de cada tipo de ponto = a mais comum entre os pontos do mesmo tipo e sistema (do modelo, não inventada); ao lado do ponto só quando foge dela */
-        var modaH = {};
-        pontosH.forEach(function (o) { if (o.alt == null) return; var kk = o.sis + "|" + o.nome, cc = Math.round(o.alt * 100); (modaH[kk] || (modaH[kk] = {}))[cc] = (modaH[kk][cc] || 0) + 1; });
-        Object.keys(modaH).forEach(function (kk) { var best = null; Object.keys(modaH[kk]).forEach(function (cc) { if (best == null || modaH[kk][cc] > modaH[kk][best]) best = cc; }); modaH[kk] = +best; });
-        pontosH.forEach(function (o) {
-          var q = M.P(o.x, o.z), cm = o.alt == null ? null : Math.round(o.alt * 100), kk = o.sis + "|" + o.nome;
-          if (o.caixa) { D.add('<rect x="' + n(q[0] - 2) + '" y="' + n(q[1] - 2) + '" width="4" height="4" fill="' + o.cor + '" stroke="#111" stroke-width="0.15" data-cam="ARQ-SIMBOLO"/>'); D.sg.push([q[0] - 2, q[1] - 2, q[0] + 2, q[1] + 2]); D.sgc.push("ARQ-SIMBOLO"); }
-          else { D.add('<circle cx="' + n(q[0]) + '" cy="' + n(q[1]) + '" r="1.5" fill="' + o.cor + '" stroke="#111" stroke-width="0.1" data-cam="ARQ-SIMBOLO"/>'); D.sg.push([q[0] - 1.5, q[1] - 1.5, q[0] + 1.5, q[1] + 1.5]); D.sgc.push("ARQ-SIMBOLO"); }
-          if (cm == null) { rotuloLivre(D, q[0], q[1], "h=informe", 1.7, VERMELHO); semAltHid++; }
-          else if (cm !== modaH[kk]) rotuloLivre(D, q[0], q[1], "h=" + cm, 1.7, "#444");
-          var k = kk, t1 = tipos["peça:" + k] || (tipos["peça:" + k] = { q: 0, peca: o.nome, sistema: o.sis, cor: o.cor, caixa: o.caixa, h: modaH[kk] }); t1.q++;
-        });
-        void G; K.rotulosDepois(c, D, M, p.pav);
-        var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
-        Object.keys(tipos).forEach(function (k) {
-          var t = tipos[k];
-          if (/^peça:/.test(k)) L.push({ amostra: function (xx, yy) { if (t.caixa) D.add('<rect x="' + n(xx - 1.8) + '" y="' + n(yy - 1.8) + '" width="3.6" height="3.6" fill="' + t.cor + '" stroke="#111" stroke-width="0.1"/>'); else D.add('<circle cx="' + n(xx) + '" cy="' + n(yy) + '" r="1.5" fill="' + t.cor + '" stroke="#111" stroke-width="0.1"/>'); }, t: maiusc(t.peca) + (maiusc(t.peca).indexOf(NOME_SIS[t.sistema] || "\u0000") >= 0 ? "" : " (" + (NOME_SIS[t.sistema] || t.sistema.toUpperCase()) + ")") + (t.h != null ? "  h=" + t.h : ""), q: t.q });
-          else L.push({ amostra: function (xx, yy) { D.fundo(xx - 2, yy - 1.5, 4, 3, "#e4e4e4"); D.ret(xx - 2, yy - 1.5, 4, 3, "ARQ-FINA"); }, t: maiusc(k), q: t.q });
-        });
-        var h = legenda(D, null, x, y, wq, "LEGENDA PONTOS HIDRÁULICOS", L, "o modelo não traz ponto hidráulico neste pavimento"), yy = y + h + 2;
-        var notas = ["Cores: água fria azul, água quente vermelha, esgoto cinza; caixa de inspeção em quadrado. Altura (h) em centímetros, do piso ao centro: a padrão de cada ponto está na legenda; ao lado do ponto só quando foge dela.",
-          "Pontos das louças: os conectores da própria família; peças lançadas nas instalações entram junto. Ponto que o modelo não traz: informe antes de emitir."];
-        if (semAltHid) c.avisos.push("Folha " + p.numero + ": " + semAltHid + " peça(s) hidráulica(s) sem altura e sem cota no modelo: informe.");
-        if (louças.length && !nPec) c.avisos.push("Folha " + p.numero + ": há louças e nenhuma peça hidráulica lançada nas instalações: informe os pontos de água e esgoto.");
-        K.notaAbaixo(c, D, x, yy, wq - 2, notas, null);
-      } finally { prep.restaurar(); }
-      return { escala: res.escala };
-    });
-  }
-
-  /* ---------------------------------------------------------------- ar-condicionado */
-  function folhaClima(c, D, p, K) {
-    return mobiliarioClaro(c, function () {
-      var b = K.plantaBase(c, D, p, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), res = b.res, prep = b.prep, M = res.M, Ms = vivos(c.dados.moveis, p.pav).filter(function (m) { return RE_AR.test(txt(m.famId) + " " + txt(m.nome) + " " + txt(m.categoria)); }), L = [], i = 0;
-      try {
-        Ms.forEach(function (m) {
-          i++; var P = arr(m.pts).map(function (q) { return M.Pp(q); });
-          if (P.length >= 3) { D.cheio(P, "#cfe0f5"); D.poli(P, "ARQ-SIMBOLO", true); }
-          var q = M.P(m.x, m.z); D.texto(q[0], q[1], "AC" + i, 1.9, { al: "C", meio: true, cor: K.COR.ar, semCaixa: true });
-          var a = ambienteDe(c, m.x, m.z, p.pav), eixo = m.h0 != null && m.h1 != null ? Math.round((m.h0 + m.h1) / 2 * 100) : null;
-          L.push(["AC" + i, "1", maiusc(m.nome), eixo != null ? { t: String(eixo) + " cm" } : { t: "informe", cor: VERMELHO }, a ? maiusc(a.nome) : ""]);
-        });
-        K.rotulosDepois(c, D, M, p.pav);
-        var x = prep.xQ, y = prep.yQ, wq = prep.wQ, t = QD().tabela(D, x, y, wq, "AR CONDICIONADO", [{ t: "ITEM", f: 0.8 }, { t: "QTD", f: 0.6 }, { t: "ESPECIFICAÇÃO", f: 2.4, al: "E" }, { t: ["ALTURA", "EIXO"], f: 1.1 }, { t: "AMBIENTE", f: 1.6, al: "E" }], L);
-        K.notaAbaixo(c, D, x, y + t.h + 4, wq - 2, ["Máquina em retângulo azul, pela pegada da família do modelo; altura do eixo = metade da altura da máquina no modelo.", "O dreno (percurso e ponto) e a tomada alta o modelo não traz: informe antes de emitir."]);
-        c.avisos.push("Folha " + p.numero + ": dreno e tomada alta de ar-condicionado: o modelo não traz, informe.");
-      } finally { prep.restaurar(); }
-      return { escala: res.escala };
-    });
-  }
-
-  /* ---------------------------------------------------------------- forro */
-  var TOM_FORRO = { gesso: "#CFE3F3", madeira: "#D9BE9C", outro: "#DEDEDE" };
-  function famForro(tipo) { var t = txt(tipo); return /(gesso|drywall)/i.test(t) ? "gesso" : (/(madeira|ripado|lambri|deck)/i.test(t) ? "madeira" : "outro"); }
-  /* ⚠ PAVIMENTO DO FORRO (revisão 20/12/2026): o ArqModelo entrega o forro com ambienteId e SEM pav; tratá-lo como térreo jogava a área e a legenda de um forro do
-     pavimento superior na folha do térreo. Ordem: pav gravado → pavimento do AMBIENTE do forro (ambienteId) → null (sem ambiente nem pav: térreo, como antes). */
-  function pavDoForro(f, ambientes) { return PL().pavDoForro(f, ambientes); }   /* uma só regra, em js/arqplantas.js */
-  function folhaForro(c, D, p, K) {
-    var prep = K.preparar(c, { extra: 14 }), G = GEO(), res, Fs = arr(c.depois.forros).filter(function (f) { return f.status !== "demolido" && pavDoForro(f, c.depois.ambientes) === p.pav; });
-    try {
-      /* ⚠ o desenho de base (ArqPlantas.forro) desenhava TODOS os forros e luminárias e o quadro de forros lê o que ele devolve: com o forro do pavimento superior, o térreo
-         mostrava a área dele. Pede-se o filtro por pavimento por opção explícita (porPavimento) — a mesma que a folha "Forro de Gesso" usa; as pranchas comuns não mudam. */
-      res = K.F.desenharDef({ id: p.id, tipo: "forro", pav: p.pav, titulo: p.titulo, numero: p.numero, porPavimento: true });
-      var M = res.M, tipos = {}, fundos = [];
-      Fs.forEach(function (f) {
-        var P = arr(f.pts).map(function (q) { return M.Pp(q); }); if (P.length < 3) return;
-        var fam = famForro(f.tipo); fundos.push('<polygon points="' + DS().pts(P) + '" fill="' + TOM_FORRO[fam] + '" stroke="none"/>');
-        var t = tipos[txt(f.tipo)] || (tipos[txt(f.tipo)] = { fam: fam, area: 0 }); t.area += G.areaPol(arr(f.pts));
-      });
-      D.s = fundos.concat(D.s);   /* o tom por tipo vai por BAIXO de tudo (as linhas e o texto do forro seguem legíveis) */
-      var x = prep.xQ, y = prep.yQ, wq = prep.wQ, L = [];
-      Object.keys(tipos).forEach(function (k) { var t = tipos[k]; L.push({ amostra: function (xx, yy) { D.fundo(xx - 4, yy - 2, 8, 4, TOM_FORRO[t.fam]); D.ret(xx - 4, yy - 2, 8, 4, "ARQ-FINA"); }, t: maiusc(k || "forro") + "  -  " + br(t.area, 2) + " m\u00b2" }); });
-      var h = legenda(D, null, x, y, wq, "LEGENDA FORRO", L, "o modelo não traz forro neste pavimento"), yy = y + h + 2;
-      /* LAJE: as lajes do modelo acima deste pavimento */
-      var pavs = arr(c.dados.pavimentos), cota = num((pavs[p.pav] || {}).cota, 0), prox = pavs[p.pav + 1] ? num(pavs[p.pav + 1].cota, 1e9) : 1e9;
-      var lajes = arr(c.dados.lajes).filter(function (l) { return l.status !== "demolido" && !l.piso && l.topo > cota + 1.5 && l.topo <= prox + 0.5; }), LJ = lajes.map(function (l, i) { return ["L" + (i + 1), br(l.espessura * 100, 0) + " cm", br(l.topo, 2), br(l.area, 2)]; });
-      if (!LJ.length) LJ = [[{ t: "informe", cor: VERMELHO }, "", "", ""]];
-      var tl = QD().tabela(D, x, yy, wq, "LAJE", [{ t: "ITEM", f: 0.7 }, { t: "ESPESSURA", f: 1.2 }, { t: ["COTA TOPO", "(m)"], f: 1.1 }, { t: ["ÁREA", "(m²)"], f: 1.1, al: "D" }], LJ); yy += tl.h + 4;
-      var AP = dep("AcoPranchas", "./acopranchas.js"), T = D.E.T;
-      D.texto(prep.xQ, yy + 3, "IMPORTANTE", 4, { negrito: true }); yy += 6;
-      AP.quebrar("O nível do forro acabado está na etiqueta do ambiente (H = pé-direito). Conferir as alturas no local, com as instalações passadas, antes de executar. O detalhe da tabica (1:10) o modelo não traz: informe.", T.nota, wq - 2).forEach(function (ln) { D.texto(prep.xQ, yy + T.nota * 0.8, ln, T.nota); yy += T.nota * 1.45; });
-      c.avisos.push("Folha " + p.numero + ": detalhe da tabica metálica (1:10): o modelo não traz; informe.");
-    } finally { prep.restaurar(); }
-    return res;
-  }
-
-  function desenhar(c, D, p, K) {
-    if (p.tipo === "cp-lumino") return folhaLumino(c, D, p, K);
-    if (p.tipo === "cp-eletrico") return folhaEletrico(c, D, p, K);
-    if (p.tipo === "cp-hidro") return folhaHidro(c, D, p, K);
-    if (p.tipo === "cp-clima") return folhaClima(c, D, p, K);
-    if (p.tipo === "cp-forro") return folhaForro(c, D, p, K);
-    return { escala: "SEM ESCALA" };
-  }
-
-  var ArqCadPlantasInst = { pavDaPeca: pavDaPeca, pavDoForro: pavDoForro, desenhar: desenhar, famForro: famForro, TOM_FORRO: TOM_FORRO, ALT_PADRAO: ALT_PADRAO, nomeSub: nomeSub, naFace: naFace, conectoresLouca: conectoresLouca, mapaComandosDoPav: mapaComandosDoPav };
-  global.ArqCadPlantasInst = ArqCadPlantasInst;
-  if (typeof module !== "undefined" && module.exports) module.exports = ArqCadPlantasInst;
+/*RA:61342cdf220cb63a07ddc8aead0713d8:6ed3e3ecc39c8b97ace604288f164136*/
+(function (a) {
+"use strict";
+function b(X, Y) {
+if (a[X]) return a[X];
+if (typeof require === "function") { try { return require(Y); } catch (Z) { } }
+return null;
+}
+function c() { return b("ArqDesenho", "./arqdesenho.js"); }
+function d() { return b("ArqPlantas", "./arqplantas.js"); }
+function e() { return b("ArqQuadros", "./arqquadros.js"); }
+function f() { return b("ArqGeo", "./arqgeo.js"); }
+function g(X) { return Array.isArray(X) ? X : []; }
+function h(X) { return X == null ? "" : String(X); }
+function i(X, Y) { var Z = Number(X); return X != null && X !== "" && isFinite(Z) ? Z : Y; }
+function j(X) { return (typeof X === "number" && isFinite(X)) ? String(Math.round(X * 1000) / 1000) : "NaN"; }
+function k(X, Y) { if (X == null || !isFinite(X)) return "-"; return (Math.round(X * Math.pow(10, Y)) / Math.pow(10, Y)).toFixed(Y).replace(".", ","); }
+function l(X) { return h(X).toUpperCase(); }
+var m = "#c00000", n = /ar.?condicionado|split|evaporadora|condensadora|cassete|fancoil/i, o = /bacia|lavatorio|lavat[oó]rio|chuveiro|tanque|pia\b|torneira|ducha|vaso|mictorio|bide|cuba/i;
+var p = 0.1;
+var q = { baixa: 0.4, media: 1.2 };
+function r(X, Y) {
+var Z = X.E || (X.D && X.D.E), _ = Z && Z.camadas, $ = {}, aa = ["ARQ-MOVEL", "ARQ-LOUCA"];
+if (_) aa.forEach(function (ba) { if (_[ba]) { $[ba] = _[ba]; _[ba] = { mm: _[ba].mm, dash: _[ba].dash, cor: "#c9c9c9" }; } });
+try { return Y(); } finally { if (_) aa.forEach(function (ba) { if ($[ba]) _[ba] = $[ba]; }); }
+}
+var s = /terreno|funda|sondag|cobertura|telhado/i, t = 0.5, u = 0.005;
+function v(X) {
+if (Array.isArray(X)) return X;
+var Y = a.BimEdit; try { var Z = Y && Y.niveisAtuais ? Y.niveisAtuais() : null; return Array.isArray(Z) ? Z : []; } catch (_) { return []; }
+}
+function w(X, Y, Z) {
+if (X == null || X === "") return null;
+var _ = b("HidPavimentos", "./hidpavimentos.js"), $ = null, aa;
+if (_ && _.faixaDoNivel) {
+var ba = _.faixaDoNivel(X, Z);
+if (!ba || !ba.nivel || /forro/i.test(ba.nivel.nome)) return null;
+if (isFinite(Y) && !(Y >= ba.lo - u && Y < ba.hi + t - u)) return null;
+return ba.nivel.cota;
+}
+var ca = null, da = null;
+g(Z).forEach(function (ga) { if (ga && ga.id != null && String(ga.id) === String(X) && isFinite(+ga.elevacao) && !s.test(h(ga.nome)) && !/forro/i.test(h(ga.nome))) ca = ga; });
+if (!ca) return null;
+$ = +ca.elevacao;
+g(Z).forEach(function (ga) { if (!ga || !isFinite(+ga.elevacao)) return; var ha = +ga.elevacao; if (ha > $ + 0.01 && (da === null || ha < da)) da = ha; });
+var ea = $ - t, fa = da === null ? Infinity : da - t;
+if (isFinite(Y) && !(Y >= ea - u && Y < fa + t - u)) return null;
+return Math.round($ * 1e6) / 1e6;
+}
+function x(X, Y, Z) {
+var _ = g(X), $ = Y && Y.y != null && Y.y !== "" ? Number(Y.y) : NaN, aa = Y && Y.alturaPiso != null && Y.alturaPiso !== "" && isFinite(Number(Y.alturaPiso)) ? Number(Y.alturaPiso) : null, ba, ca = -1;
+if (Y && typeof Y.pav === "number" && _[Y.pav]) return { pav: Y.pav, alt: aa != null ? aa : (isFinite($) ? $ - i(_[Y.pav].cota, 0) : null) };
+if (!_.length) return null;
+if (Y && Y.nivelId != null && Y.nivelId !== "") {
+var da = w(Y.nivelId, $, v(Z)), ea = Infinity;
+if (da != null) {
+for (ba = 0; ba < _.length; ba++) { var fa = Math.abs(i(_[ba].cota, 0) - da); if (fa <= 0.3 && fa < ea) { ea = fa; ca = ba; } }
+if (ca >= 0) return { pav: ca, alt: aa != null ? aa : (isFinite($) ? $ - i(_[ca].cota, 0) : null) };
+}
+ca = -1;
+}
+if (!isFinite($)) return null;
+var ga = aa != null ? $ - aa : $;
+for (ba = 0; ba < _.length; ba++) if (ga >= i(_[ba].cota, 0) - p) ca = ba;
+if (ca < 0) ca = 0;
+return { pav: ca, alt: aa != null ? aa : $ - i(_[ca].cota, 0) };
+}
+function y(X, Y) { return g(X).filter(function (Z) { return Z && Z.status !== "demolido" && (Z.pav == null || Z.pav === Y); }); }
+function z(X, Y, Z, _) { var $ = f(), aa = null; g(X.depois.ambientes).forEach(function (ba) { if (!aa && ba.pav === _ && $.pontoEmPol([Y, Z], ba.pts)) aa = ba; }); return aa; }
+function A(X, Y) {
+var Z = h(X).replace(/\s+/g, " ").trim(), _ = h(Y).replace(/\s+/g, " ").trim(), $ = Z.toLowerCase().split(" "), aa = _.split(" "), ba, ca = [];
+for (ba = 0; ba < aa.length; ba++) if ($.indexOf(aa[ba].toLowerCase()) < 0) ca.push(aa[ba]);
+return ca.length ? (Z + " " + ca.join(" ")).trim() : Z;
+}
+function B(X, Y, Z, _, $) {
+var aa = null;
+g(X.dados.paredes).forEach(function (fa) {
+if (fa.pav !== Y || fa.muro || fa.status === "demolido") return;
+var ga = i(fa.rotY, 0), ha = Math.cos(ga), ia = -Math.sin(ga), ja = Math.sin(ga), ka = Math.cos(ga), la = Z - fa.cx, ma = _ - fa.cz, na = la * ha + ma * ia, oa = la * ja + ma * ka, pa = i(fa.espessura, 0) / 2;
+if (Math.abs(na) > i(fa.comprimento, 0) / 2 + 0.05 || Math.abs(oa) > pa + 0.03) return;
+if (!aa || Math.abs(oa) < aa.ad) aa = { ad: Math.abs(oa), w: fa, nx: ja, nz: ka, d: oa, h: pa, s: na, ux: ha, uz: ia };
+});
+if (!aa) return [Z, _];
+var ba = aa.h + $ + 0.005, ca = 0, da, ea;
+for (da = 0; da < 2 && !ca; da++) {
+ea = da === 0 ? (aa.d >= 0 ? 1 : -1) : (aa.d >= 0 ? -1 : 1);
+if (z(X, aa.w.cx + aa.ux * aa.s + aa.nx * ea * ba, aa.w.cz + aa.uz * aa.s + aa.nz * ea * ba, aa.w.pav)) ca = ea;
+}
+if (!ca) ca = aa.d >= 0 ? 1 : -1;
+return [aa.w.cx + aa.ux * aa.s + aa.nx * ca * ba, aa.w.cz + aa.uz * aa.s + aa.nz * ca * ba];
+}
+function C(X, Y, Z, _, $) { X.texto(Y, Z + 3.2, _, 3.4, { negrito: true }); X.linha(Y, Z + 5, Y + c().largTexto(_, 3.4), Z + 5, "MET-TITULO"); void $; return 8; }
+function D(X, Y, Z, _, $, aa) {
+var ba = c().largTexto(_, $) + 0.6, ca = $ * 1.2, da = [[2.2, -0.2], [-2.2 - ba, -0.2], [2.2, 3.4], [-2.2 - ba, 3.4], [-ba / 2, -3.2], [-ba / 2, 5.2]], ea;
+for (ea = 0; ea < da.length; ea++) { var fa = [Y + da[ea][0], Z + da[ea][1] - ca * 0.8, Y + da[ea][0] + ba, Z + da[ea][1] + ca * 0.3]; if (X.livre(fa, 0.25)) { X.texto(Y + da[ea][0], Z + da[ea][1], _, $, { cor: aa, semCaixa: false }); return true; } }
+return false;
+}
+function E(X, Y, Z, _, $, aa, ba, ca) {
+var da = X.E.T, ea = _ + C(X, Z, _, aa);
+ba.forEach(function (fa) {
+if (fa.amostra) fa.amostra(Z + 4, ea + 2.4);
+var ga = fa.t + (fa.q != null ? "  -  " + fa.q + " un" : ""), ha = da.tabela, ia = $ - 12; while (c().largTexto(ga, ha) > ia && ha > 1.5) ha -= 0.1;
+X.texto(Z + 11, ea + 2.4, ga, ha, { meio: true, cor: fa.cor }); ea += 6;
+});
+if (!ba.length && ca) { X.texto(Z, ea + 2.4, ca, da.tabela, { cor: m }); ea += 6; }
+return ea - _ + 2;
+}
+function F() { return b("ArqCadPlantas", "./arqcadplantas.js"); }
+function G(X, Y, Z, _, $, aa, ba) {
+var ca = F(), da = c().S, ea = {}, fa = 0;
+g($).forEach(function (ha) { var ia = z(X, ha.x, ha.z, _); if (!ia) return; (ea[ia.id] || (ea[ia.id] = { a: ia, p: [] })).p.push(ha); });
+function ga(ha) { var ia = [], ja = ha.slice().sort(function (ka, la) { return ka - la; }); ja.forEach(function (ka) { if (!ia.length || ka - ia[ia.length - 1] > 0.02) ia.push(ka); }); return ia; }
+Object.keys(ea).forEach(function (ha) {
+var ia = ea[ha].a, ja = ea[ha].p, ka;
+[0, 1].forEach(function (la) {
+var ma = ga(ja.map(function (Ga) { return la ? Ga.z : Ga.x; })), na;
+if (ma.length > aa) { X.avisos.push("Folha " + ba + ": cotas de eixo do ambiente " + h(ia.nome) + " omitidas (" + ma.length + " eixos " + (la ? "verticais" : "horizontais") + " em " + aa + " possíveis); informe."); return; }
+var oa = ja.slice().sort(function (Ga, Ha) { return la ? Ga.x - Ha.x : Ga.z - Ha.z; })[0], pa;
+if (la) pa = ca.recortarSeg(ia.pts, oa.x, oa.z - 1000, oa.x, oa.z + 1000); else pa = ca.recortarSeg(ia.pts, oa.x - 1000, oa.z, oa.x + 1000, oa.z);
+pa = pa.filter(function (Ga) { var Ha = la ? Ga[1] : Ga[0], Ia = la ? Ga[3] : Ga[2], Ja = la ? oa.z : oa.x; return Ja >= Math.min(Ha, Ia) - 1e-6 && Ja <= Math.max(Ha, Ia) + 1e-6; })[0];
+if (!pa) return;
+var qa = la ? Math.min(pa[1], pa[3]) : Math.min(pa[0], pa[2]), ra = la ? Math.max(pa[1], pa[3]) : Math.max(pa[0], pa[2]), sa = [qa], ta = [], ua = [], va;
+ma.forEach(function (Ga) { if (Ga > qa + 0.02 && Ga < ra - 0.02) sa.push(Ga); }); sa.push(ra);
+for (va = 0; va < sa.length; va++) ta.push(la ? Z.P(oa.x, sa[va]) : Z.P(sa[va], oa.z));
+for (va = 0; va + 1 < sa.length; va++) ua.push(da.numeroCota(sa[va + 1] - sa[va]));
+if (sa.length < 3) return;
+var wa = ta[0], xa = ta[ta.length - 1], ya = (xa[1] - wa[1]) / Math.max(1e-9, Math.sqrt(Math.pow(xa[0] - wa[0], 2) + Math.pow(xa[1] - wa[1], 2))), za = -(xa[0] - wa[0]) / Math.max(1e-9, Math.sqrt(Math.pow(xa[0] - wa[0], 2) + Math.pow(xa[1] - wa[1], 2))), Aa = null, Ba, Ca = [5, -5, 9, -9, 13, -13, 18, -18, 24, -24];
+for (Ba = 0; Ba < Ca.length && Aa == null; Ba++) {
+var Da = ya * Ca[Ba], Ea = za * Ca[Ba], Fa = [Math.min(wa[0], xa[0]) + Da - 3, Math.min(wa[1], xa[1]) + Ea - 3, Math.max(wa[0], xa[0]) + Da + 3, Math.max(wa[1], xa[1]) + Ea + 3];
+if (!Y.tb.some(function (Ga) { return Ga[0] < Fa[2] && Ga[2] > Fa[0] && Ga[1] < Fa[3] && Ga[3] > Fa[1]; })) Aa = Ca[Ba];
+}
+if (Aa == null) { X.avisos.push("Folha " + ba + ": sem lugar livre para a cota de eixo " + (la ? "vertical" : "horizontal") + " do ambiente " + h(ia.nome) + "; informe."); return; }
+Y.cadeia(ta, Aa, ua, { desde: ta.map(function () { return false; }) }); fa++;
+});
+void ka;
+});
+return fa;
+}
+var H = /fita|led linear|perfil/i;
+function I(X, Y, Z) {
+var _ = g(X.depois && X.depois.ambientes), $ = {}, aa = {}, ba = {};
+function ca(ea, fa, ga) {
+var ha, ia, ja; for (ha = 0; ha < _.length; ha++) { ia = _[ha]; ja = "cmd-" + h(ia.id) + "-"; if (ea.indexOf(ja) === 0) return { a: ia, slug: ea.slice(ja.length) }; }
+var ka = fa != null ? z(X, fa, ga, Y) : null; return { a: ka, slug: ea.replace(/^cmd-[^-]*-/, "") };
+}
+Z.forEach(function (ea) { h(ea.cm).split(/[,;]\s*/).forEach(function (fa) { fa = fa.trim(); if (!fa || $[fa]) return; var ga = ca(fa, ea.x, ea.z); $[fa] = ga; }); });
+var da = {}; Object.keys($).sort().forEach(function (ea) { var fa = $[ea], ga = fa.a ? fa.a.id : "?"; (da[ga] || (da[ga] = [])).push(ea); });
+Object.keys(da).forEach(function (ea) {
+da[ea].forEach(function (fa, ga) {
+var ha = $[fa], ia = h(ha.slug).replace(/[-_]+/g, " ").toUpperCase();
+if (ha.a && h(ha.a.numero) && ga < 26) { aa[fa] = h(ha.a.numero) + String.fromCharCode(65 + ga); ba[aa[fa]] = h(ha.a.nome).toUpperCase() + " / " + ia; }
+else aa[fa] = ia || fa;
+});
+});
+return { rotulo: function (ea) { return aa[h(ea).trim()] || h(ea); }, legenda: ba };
+}
+function J(X, Y) {
+var Z = y(X.dados.luminarias, Y), _ = y(X.dados.eletricos, Y).filter(function ($) { return $.tipo === "interruptor"; });
+return I(X, Y, Z.map(function ($) { return { cm: $.comando, x: $.x, z: $.z }; }).concat(_.map(function ($) { return { cm: g($.comandos).length ? g($.comandos).join(",") : $.comandos, x: $.x, z: $.z }; })));
+}
+function K(X, Y, Z, _) {
+return r(X, function () {
+var $ = _.plantaBase(X, Y, Z, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), aa = $.res, ba = $.prep, ca = aa.M, da = y(X.dados.luminarias, Z.pav), ea = y(X.dados.eletricos, Z.pav).filter(function (ua) { return ua.tipo === "interruptor"; });
+var fa = {}, ga = 0, ha = Y.E.T, ia = I(X, Z.pav, da.map(function (ua) { return { cm: ua.comando, x: ua.x, z: ua.z }; }).concat(ea.map(function (ua) { return { cm: g(ua.comandos).length ? g(ua.comandos).join(",") : ua.comandos, x: ua.x, z: ua.z }; }))), ja = {}, ka = [], la = 0, ma = [];
+try {
+da.forEach(function (ua) {
+var va = ca.P(ua.x, ua.z), wa = H.test(h(ua.kind) + " " + h(ua.nomeFam) + " " + h(ua.nomeTipo)) && ua.comprimento > 0, xa = (wa ? "fita|" : "") + h(ua.nomeFam || ua.nome) + "|" + h(ua.nomeTipo);
+if (wa) {
+var ya = i(ua.rotY, 0), za = ua.comprimento / 2, Aa = Math.cos(ya), Ba = -Math.sin(ya), Ca = z(X, ua.x, ua.z, Z.pav), Da = Ca ? F().recortarSeg(Ca.pts, ua.x - Aa * za, ua.z - Ba * za, ua.x + Aa * za, ua.z + Ba * za) : [], Ea = 0;
+if (!Ca) X.avisos.push("Folha " + Z.numero + ": a fita de LED " + h(ua.id) + " não está dentro de nenhum ambiente do modelo: não foi desenhada; informe.");
+Da.forEach(function (Ka) {
+var La = ca.P(Ka[0], Ka[1]), Ma = ca.P(Ka[2], Ka[3]); Ea += Math.sqrt((Ka[2] - Ka[0]) * (Ka[2] - Ka[0]) + (Ka[3] - Ka[1]) * (Ka[3] - Ka[1]));
+Y.add('<line x1="' + j(La[0]) + '" y1="' + j(La[1]) + '" x2="' + j(Ma[0]) + '" y2="' + j(Ma[1]) + '" stroke="' + _.COR.fitaLed + '" stroke-width="0.8" data-cam="ARQ-LUMINARIA"/>');
+Y.sg.push([La[0], La[1], Ma[0], Ma[1]]); Y.sgc.push("ARQ-LUMINARIA");
+});
+if (Ca && Ea < ua.comprimento - 0.02) { la++; if (Da.length) va = ca.P((Da[0][0] + Da[0][2]) / 2, (Da[0][1] + Da[0][3]) / 2); }
+} else {
+var Fa = /plafon|embutido_quadrado|painel/.test(h(ua.kind)) ? 2.2 : 1.4;
+Y.circ(va[0], va[1], Fa, "ARQ-LUMINARIA"); Y.linha(va[0] - Fa, va[1], va[0] + Fa, va[1], "ARQ-LUMINARIA"); Y.linha(va[0], va[1] - Fa, va[0], va[1] + Fa, "ARQ-LUMINARIA");
+}
+var Ga = h(ua.comando) ? ia.rotulo(ua.comando) : "", Ha = h(ua.circuitoQuadro), Ia = [Ga, Ha].filter(function (Ka) { return !!Ka; }).join(" · ");
+if (Ia) ma.push([va[0], va[1], Ia, 1.9, _.COR.luz]);
+if (Ga) ja[Ga] = (ja[Ga] || 0) + 1;
+if (!Ha) ga++;
+if (!wa) ka.push({ x: ua.x, z: ua.z });
+var Ja = fa[xa] || (fa[xa] = { fita: wa, nome: h(ua.nomeFam || ua.nome) + (ua.nomeTipo ? " - " + ua.nomeTipo : ""), q: 0 }); Ja.q++;
+});
+ea.forEach(function (ua) {
+var va = B(X, Z.pav, ua.x, ua.z, 1.8 / ca.k), wa = ca.P(va[0], va[1]); Y.circ(wa[0], wa[1], 1.6, "ARQ-SIMBOLO"); Y.texto(wa[0], wa[1], "S", 1.9, { al: "C", meio: true, cor: _.COR.chave, semCaixa: true });
+var xa = g(ua.comandos).length ? g(ua.comandos).join(",") : h(ua.comandos);
+if (xa) { var ya = xa.split(/[,;]\s*/).map(function (za) { return ia.rotulo(za); }); ma.push([wa[0], wa[1], ya.join(" "), 1.9, _.COR.chave]); ya.forEach(function (za) { ja[za] = ja[za] || 0; }); }
+});
+ma.forEach(function (ua) { D(Y, ua[0], ua[1], ua[2], ua[3], ua[4]); });
+_.rotulosDepois(X, Y, ca, Z.pav);
+G(X, Y, ca, Z.pav, ka, 6, Z.numero);
+if (la) X.avisos.push("Folha " + Z.numero + ": " + la + " fita(s) de LED passavam da face da alvenaria e foram recortadas ao ambiente; confira o comprimento no modelo.");
+var na = ba.xQ, oa = ba.yQ, pa = ba.wQ, qa = [];
+Object.keys(fa).forEach(function (ua) { var va = fa[ua]; qa.push({ amostra: function (wa, xa) { if (va.fita) Y.add('<line x1="' + j(wa - 3) + '" y1="' + j(xa) + '" x2="' + j(wa + 3) + '" y2="' + j(xa) + '" stroke="' + _.COR.fitaLed + '" stroke-width="0.8"/>'); else { Y.circ(wa, xa, 1.8, "ARQ-LUMINARIA"); Y.linha(wa - 1.8, xa, wa + 1.8, xa, "ARQ-LUMINARIA"); Y.linha(wa, xa - 1.8, wa, xa + 1.8, "ARQ-LUMINARIA"); } }, t: l(va.nome), q: va.q }); });
+if (ea.length) qa.push({ amostra: function (ua, va) { Y.circ(ua, va, 1.8, "ARQ-SIMBOLO"); Y.texto(ua, va, "S", 1.9, { al: "C", meio: true, cor: _.COR.chave, semCaixa: true }); }, t: "INTERRUPTOR (ao lado: comandos que aciona)", q: ea.length });
+Object.keys(ja).sort().forEach(function (ua) { if (ia.legenda[ua]) qa.push({ t: ua + " = " + ia.legenda[ua] }); });
+if (qa.length) qa.push({ t: "Rótulo ao lado do ponto: comando · circuito do quadro" });
+var ra = E(Y, null, na, oa, pa, "LEGENDA LUMINOTÉCNICO", qa, "o modelo não traz luminária neste pavimento");
+var sa = oa + ra + 2, ta = ["Junto do ponto: comando da luminária (a legenda diz qual) e, separado por ponto, o circuito do quadro (ex.: 1A · C3); o interruptor S traz os comandos que aciona. Cotas de eixo em cm, da face da alvenaria."];
+if (ga) X.avisos.push("Folha " + Z.numero + ": " + ga + " luminária(s) sem circuito de quadro (Circuito_quadro): informe.");
+_.notaAbaixo(X, Y, na, sa, pa - 2, ta);
+void ha;
+} finally { ba.restaurar(); }
+return { escala: aa.escala };
+});
+}
+function L(X, Y, Z, _) {
+return r(X, function () {
+var $ = _.plantaBase(X, Y, Z, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), aa = $.res, ba = $.prep, ca = aa.M, da = y(X.dados.eletricos, Z.pav), ea = {}, fa = 0;
+try {
+da.forEach(function (na) {
+var oa = B(X, Z.pav, na.x, na.z, 1.8 / ca.k), pa = ca.P(oa[0], oa[1]), qa = na.alt, ra = qa != null && (Math.abs(qa - q.baixa) < 0.011 || Math.abs(qa - q.media) < 0.011), sa = _.COR.chave, ta;
+if (na.tipo === "interruptor") { Y.circ(pa[0], pa[1], 1.6, "ARQ-SIMBOLO"); Y.texto(pa[0], pa[1], "S", 1.9, { al: "C", meio: true, cor: sa, semCaixa: true }); }
+else if (na.tipo === "tomada") { Y.cheio([[pa[0] - 1.7, pa[1] + 1.4], [pa[0] + 1.7, pa[1] + 1.4], [pa[0], pa[1] - 1.7]], sa); }
+else { Y.ret(pa[0] - 1.4, pa[1] - 1.4, 2.8, 2.8, "ARQ-SIMBOLO"); }
+if (qa != null && !ra) D(Y, pa[0], pa[1], "h=" + Math.round(qa * 100), 1.8, "#444"); else if (qa == null) fa++;
+ta = na.tipo + "|" + (qa == null ? "?" : Math.round(qa * 100)) + "|" + h(na.nome) + "|" + h(na.sub);
+var ua = ea[ta] || (ea[ta] = { tipo: na.tipo, alt: qa, nome: A(na.nome, na.sub), q: 0 }); ua.q++;
+});
+_.rotulosDepois(X, Y, ca, Z.pav);
+G(X, Y, ca, Z.pav, da.map(function (na) { return { x: na.x, z: na.z }; }), 8, Z.numero);
+var ga = ba.xQ, ha = ba.yQ, ia = ba.wQ, ja = [];
+Object.keys(ea).sort().forEach(function (na) {
+var oa = ea[na];
+ja.push({ amostra: function (pa, qa) { if (oa.tipo === "interruptor") { Y.circ(pa, qa, 1.8, "ARQ-SIMBOLO"); Y.texto(pa, qa, "S", 1.9, { al: "C", meio: true, cor: _.COR.chave, semCaixa: true }); } else if (oa.tipo === "tomada") Y.cheio([[pa - 1.8, qa + 1.5], [pa + 1.8, qa + 1.5], [pa, qa - 1.8]], _.COR.chave); else Y.ret(pa - 1.5, qa - 1.5, 3, 3, "ARQ-SIMBOLO"); },
+t: l(oa.nome) + (oa.alt != null ? "  h=" + Math.round(oa.alt * 100) + (Math.abs(oa.alt - q.baixa) < 0.011 ? " (BAIXA)" : (Math.abs(oa.alt - q.media) < 0.011 ? " (MÉDIA)" : "")) : "  h=informe"), q: oa.q, cor: oa.alt == null ? m : null });
+});
+var ka = E(Y, null, ga, ha, ia, "LEGENDA PONTOS ELÉTRICOS", ja, "o modelo não traz ponto elétrico neste pavimento"), la = ha + ka + 2, ma = ["Altura (h) em centímetros, do piso ao centro da caixa: tomada baixa h=40 e média h=120 (padrão, só na legenda); ao lado do ponto só aparece quando foge do padrão. Cotas de eixo em cm, da face da alvenaria."];
+if (fa) { ma.push(fa + " ponto(s) sem altura de montagem no modelo: informe antes de emitir."); X.avisos.push("Folha " + Z.numero + ": " + fa + " ponto(s) elétrico(s) sem altura: informe."); }
+_.notaAbaixo(X, Y, ga, la, ia - 2, ma);
+} finally { ba.restaurar(); }
+return { escala: aa.escala };
+});
+}
+var M = { agua_fria: "af", agua_quente: "aq", esgoto: "esgoto" }, N = { agua_fria: "ÁGUA FRIA", agua_quente: "ÁGUA QUENTE", esgoto: "ESGOTO" };
+function O(X) {
+var Y = null; try { Y = b("BimInst", "./biminst.js") || b("BIMInst", "./biminst.js"); } catch (Z) { Y = null; }
+if (!Y || !Y.conectoresDoEstado || !X.estadoDepois || typeof X.avaliarFam !== "function") return [];
+try { return Y.conectoresDoEstado(X.estadoDepois, X.avaliarFam) || []; } catch (Z) { return []; }
+}
+function P(X, Y, Z, _) {
+return r(X, function () {
+var $ = _.plantaBase(X, Y, Z, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), aa = $.res, ba = $.prep, ca = aa.M, da = y(X.dados.moveis, Z.pav).filter(function (ua) { return o.test(h(ua.famId) + " " + h(ua.nome)); });
+var ea = g(X.estadoDepois && X.estadoDepois.instalacoes && X.estadoDepois.instalacoes.pecas).filter(function (ua) { return ua && ua.fase !== "demolido" && ua.sistema !== "eletrica"; }), fa = f(), ga = {}, ha = 0, ia = 0, ja = [];
+try {
+da.forEach(function (ua) {
+var va = g(ua.pts).map(function (xa) { return ca.Pp(xa); }); if (va.length >= 3) Y.poli(va, "ARQ-LOUCA", true);
+var wa = ga[ua.nome] || (ga[ua.nome] = { q: 0 }); wa.q++;
+});
+ea.forEach(function (ua) {
+var va = x(X.dados.pavimentos, ua); if (!va || va.pav !== Z.pav) return;
+if (ua.x == null || ua.z == null || !isFinite(Number(ua.x)) || !isFinite(Number(ua.z))) return;
+var wa = [i(ua.x, 0), i(ua.z, 0)];
+var xa = _.COR[M[ua.sistema] || "esgoto"];
+ja.push({ x: wa[0], z: wa[1], sis: h(ua.sistema), nome: h(ua.peca).replace(/_/g, " ").toUpperCase(), alt: va.alt, cor: xa, caixa: h(ua.peca) === "caixa_inspecao", lancada: true, y: ua.y != null && ua.y !== "" && isFinite(Number(ua.y)) ? Number(ua.y) : NaN, fam: ua.famInst != null ? String(ua.famInst) : null, con: ua.conector != null && ua.conector !== "" ? String(ua.conector) : (ua.conectorId != null && ua.conectorId !== "" ? String(ua.conectorId) : null) });
+ha++;
+});
+var ka = {}; g(X.estadoDepois && X.estadoDepois.familias).forEach(function (ua) { if (ua && ua.id != null) ka[String(ua.id)] = ua; });
+var la = {};
+O(X).forEach(function (ua) {
+if (!M[ua.sistema] || ua.papel === "respiro" || !isFinite(ua.x) || !isFinite(ua.z)) return;
+if (ua.id != null && la[String(ua.id)]) return;
+if (ua.id != null) la[String(ua.id)] = 1;
+var va = ua.famInst != null ? ka[String(ua.famInst)] : null, wa = null;
+var xa = va ? x(X.dados.pavimentos, { y: va.y, nivelId: va.nivelId, pav: typeof va.pav === "number" ? va.pav : undefined, alturaPiso: null }) : x(X.dados.pavimentos, { y: ua.y });
+if (!xa || xa.pav !== Z.pav) return;
+wa = i(((X.dados.pavimentos || [])[xa.pav] || {}).cota, 0);
+var ya = isFinite(Number(ua.y)) ? Number(ua.y) - wa : xa.alt;
+var za = null, Aa = h(ua.id).split(":").slice(1).join(":");
+ja.forEach(function (Ba) {
+if (za || !Ba.lancada || Ba.usada || Ba.fam == null || Ba.con == null || ua.famInst == null) return;
+if (Ba.fam === String(ua.famInst) && (Ba.con === h(ua.id) || (Aa !== "" && Ba.con === Aa))) za = Ba;
+});
+if (za) { za.usada = true; return; }
+ja.push({ x: ua.x, z: ua.z, sis: ua.sistema, nome: l(h(ua.nome) || "PONTO DA LOUÇA"), alt: ya, cor: _.COR[M[ua.sistema]], caixa: false }); ha++;
+});
+var ma = {};
+ja.forEach(function (ua) { if (ua.alt == null) return; var va = ua.sis + "|" + ua.nome, wa = Math.round(ua.alt * 100); (ma[va] || (ma[va] = {}))[wa] = (ma[va][wa] || 0) + 1; });
+Object.keys(ma).forEach(function (ua) { var va = null; Object.keys(ma[ua]).forEach(function (wa) { if (va == null || ma[ua][wa] > ma[ua][va]) va = wa; }); ma[ua] = +va; });
+ja.forEach(function (ua) {
+var va = ca.P(ua.x, ua.z), wa = ua.alt == null ? null : Math.round(ua.alt * 100), xa = ua.sis + "|" + ua.nome;
+if (ua.caixa) { Y.add('<rect x="' + j(va[0] - 2) + '" y="' + j(va[1] - 2) + '" width="4" height="4" fill="' + ua.cor + '" stroke="#111" stroke-width="0.15" data-cam="ARQ-SIMBOLO"/>'); Y.sg.push([va[0] - 2, va[1] - 2, va[0] + 2, va[1] + 2]); Y.sgc.push("ARQ-SIMBOLO"); }
+else { Y.add('<circle cx="' + j(va[0]) + '" cy="' + j(va[1]) + '" r="1.5" fill="' + ua.cor + '" stroke="#111" stroke-width="0.1" data-cam="ARQ-SIMBOLO"/>'); Y.sg.push([va[0] - 1.5, va[1] - 1.5, va[0] + 1.5, va[1] + 1.5]); Y.sgc.push("ARQ-SIMBOLO"); }
+if (wa == null) { D(Y, va[0], va[1], "h=informe", 1.7, m); ia++; }
+else if (wa !== ma[xa]) D(Y, va[0], va[1], "h=" + wa, 1.7, "#444");
+var ya = xa, za = ga["peça:" + ya] || (ga["peça:" + ya] = { q: 0, peca: ua.nome, sistema: ua.sis, cor: ua.cor, caixa: ua.caixa, h: ma[xa] }); za.q++;
+});
+void fa; _.rotulosDepois(X, Y, ca, Z.pav);
+var na = ba.xQ, oa = ba.yQ, pa = ba.wQ, qa = [];
+Object.keys(ga).forEach(function (ua) {
+var va = ga[ua];
+if (/^peça:/.test(ua)) qa.push({ amostra: function (wa, xa) { if (va.caixa) Y.add('<rect x="' + j(wa - 1.8) + '" y="' + j(xa - 1.8) + '" width="3.6" height="3.6" fill="' + va.cor + '" stroke="#111" stroke-width="0.1"/>'); else Y.add('<circle cx="' + j(wa) + '" cy="' + j(xa) + '" r="1.5" fill="' + va.cor + '" stroke="#111" stroke-width="0.1"/>'); }, t: l(va.peca) + (l(va.peca).indexOf(N[va.sistema] || "\u0000") >= 0 ? "" : " (" + (N[va.sistema] || va.sistema.toUpperCase()) + ")") + (va.h != null ? "  h=" + va.h : ""), q: va.q });
+else qa.push({ amostra: function (wa, xa) { Y.fundo(wa - 2, xa - 1.5, 4, 3, "#e4e4e4"); Y.ret(wa - 2, xa - 1.5, 4, 3, "ARQ-FINA"); }, t: l(ua), q: va.q });
+});
+var ra = E(Y, null, na, oa, pa, "LEGENDA PONTOS HIDRÁULICOS", qa, "o modelo não traz ponto hidráulico neste pavimento"), sa = oa + ra + 2;
+var ta = ["Cores: água fria azul, água quente vermelha, esgoto cinza; caixa de inspeção em quadrado. Altura (h) em centímetros, do piso ao centro: a padrão de cada ponto está na legenda; ao lado do ponto só quando foge dela.",
+"Pontos das louças: os conectores da própria família; peças lançadas nas instalações entram junto. Ponto que o modelo não traz: informe antes de emitir."];
+if (ia) X.avisos.push("Folha " + Z.numero + ": " + ia + " peça(s) hidráulica(s) sem altura e sem cota no modelo: informe.");
+if (da.length && !ha) X.avisos.push("Folha " + Z.numero + ": há louças e nenhuma peça hidráulica lançada nas instalações: informe os pontos de água e esgoto.");
+_.notaAbaixo(X, Y, na, sa, pa - 2, ta, null);
+} finally { ba.restaurar(); }
+return { escala: aa.escala };
+});
+}
+function Q(X, Y, Z, _) {
+return r(X, function () {
+var $ = _.plantaBase(X, Y, Z, { modo: "layout", esquadrias: false, cotas: false, rotulosDepois: true, semEtiquetasVaos: true }), aa = $.res, ba = $.prep, ca = aa.M, da = y(X.dados.moveis, Z.pav).filter(function (ka) { return n.test(h(ka.famId) + " " + h(ka.nome) + " " + h(ka.categoria)); }), ea = [], fa = 0;
+try {
+da.forEach(function (ka) {
+fa++; var la = g(ka.pts).map(function (pa) { return ca.Pp(pa); });
+if (la.length >= 3) { Y.cheio(la, "#cfe0f5"); Y.poli(la, "ARQ-SIMBOLO", true); }
+var ma = ca.P(ka.x, ka.z); Y.texto(ma[0], ma[1], "AC" + fa, 1.9, { al: "C", meio: true, cor: _.COR.ar, semCaixa: true });
+var na = z(X, ka.x, ka.z, Z.pav), oa = ka.h0 != null && ka.h1 != null ? Math.round((ka.h0 + ka.h1) / 2 * 100) : null;
+ea.push(["AC" + fa, "1", l(ka.nome), oa != null ? { t: String(oa) + " cm" } : { t: "informe", cor: m }, na ? l(na.nome) : ""]);
+});
+_.rotulosDepois(X, Y, ca, Z.pav);
+var ga = ba.xQ, ha = ba.yQ, ia = ba.wQ, ja = e().tabela(Y, ga, ha, ia, "AR CONDICIONADO", [{ t: "ITEM", f: 0.8 }, { t: "QTD", f: 0.6 }, { t: "ESPECIFICAÇÃO", f: 2.4, al: "E" }, { t: ["ALTURA", "EIXO"], f: 1.1 }, { t: "AMBIENTE", f: 1.6, al: "E" }], ea);
+_.notaAbaixo(X, Y, ga, ha + ja.h + 4, ia - 2, ["Máquina em retângulo azul, pela pegada da família do modelo; altura do eixo = metade da altura da máquina no modelo.", "O dreno (percurso e ponto) e a tomada alta o modelo não traz: informe antes de emitir."]);
+X.avisos.push("Folha " + Z.numero + ": dreno e tomada alta de ar-condicionado: o modelo não traz, informe.");
+} finally { ba.restaurar(); }
+return { escala: aa.escala };
+});
+}
+var R = { gesso: "#CFE3F3", madeira: "#D9BE9C", outro: "#DEDEDE" };
+function S(X) { var Y = h(X); return /(gesso|drywall)/i.test(Y) ? "gesso" : (/(madeira|ripado|lambri|deck)/i.test(Y) ? "madeira" : "outro"); }
+function T(X, Y) { return d().pavDoForro(X, Y); }
+function U(X, Y, Z, _) {
+var $ = _.preparar(X, { extra: 14 }), aa = f(), ba, ca = g(X.depois.forros).filter(function (ua) { return ua.status !== "demolido" && T(ua, X.depois.ambientes) === Z.pav; });
+try {
+ba = _.F.desenharDef({ id: Z.id, tipo: "forro", pav: Z.pav, titulo: Z.titulo, numero: Z.numero, porPavimento: true });
+var da = ba.M, ea = {}, fa = [];
+ca.forEach(function (ua) {
+var va = g(ua.pts).map(function (ya) { return da.Pp(ya); }); if (va.length < 3) return;
+var wa = S(ua.tipo); fa.push('<polygon points="' + c().pts(va) + '" fill="' + R[wa] + '" stroke="none"/>');
+var xa = ea[h(ua.tipo)] || (ea[h(ua.tipo)] = { fam: wa, area: 0 }); xa.area += aa.areaPol(g(ua.pts));
+});
+Y.s = fa.concat(Y.s);
+var ga = $.xQ, ha = $.yQ, ia = $.wQ, ja = [];
+Object.keys(ea).forEach(function (ua) { var va = ea[ua]; ja.push({ amostra: function (wa, xa) { Y.fundo(wa - 4, xa - 2, 8, 4, R[va.fam]); Y.ret(wa - 4, xa - 2, 8, 4, "ARQ-FINA"); }, t: l(ua || "forro") + "  -  " + k(va.area, 2) + " m\u00b2" }); });
+var ka = E(Y, null, ga, ha, ia, "LEGENDA FORRO", ja, "o modelo não traz forro neste pavimento"), la = ha + ka + 2;
+var ma = g(X.dados.pavimentos), na = i((ma[Z.pav] || {}).cota, 0), oa = ma[Z.pav + 1] ? i(ma[Z.pav + 1].cota, 1e9) : 1e9;
+var pa = g(X.dados.lajes).filter(function (ua) { return ua.status !== "demolido" && !ua.piso && ua.topo > na + 1.5 && ua.topo <= oa + 0.5; }), qa = pa.map(function (ua, va) { return ["L" + (va + 1), k(ua.espessura * 100, 0) + " cm", k(ua.topo, 2), k(ua.area, 2)]; });
+if (!qa.length) qa = [[{ t: "informe", cor: m }, "", "", ""]];
+var ra = e().tabela(Y, ga, la, ia, "LAJE", [{ t: "ITEM", f: 0.7 }, { t: "ESPESSURA", f: 1.2 }, { t: ["COTA TOPO", "(m)"], f: 1.1 }, { t: ["ÁREA", "(m²)"], f: 1.1, al: "D" }], qa); la += ra.h + 4;
+var sa = b("AcoPranchas", "./acopranchas.js"), ta = Y.E.T;
+Y.texto($.xQ, la + 3, "IMPORTANTE", 4, { negrito: true }); la += 6;
+sa.quebrar("O nível do forro acabado está na etiqueta do ambiente (H = pé-direito). Conferir as alturas no local, com as instalações passadas, antes de executar. O detalhe da tabica (1:10) o modelo não traz: informe.", ta.nota, ia - 2).forEach(function (ua) { Y.texto($.xQ, la + ta.nota * 0.8, ua, ta.nota); la += ta.nota * 1.45; });
+X.avisos.push("Folha " + Z.numero + ": detalhe da tabica metálica (1:10): o modelo não traz; informe.");
+} finally { $.restaurar(); }
+return ba;
+}
+function V(X, Y, Z, _) {
+if (Z.tipo === "cp-lumino") return K(X, Y, Z, _);
+if (Z.tipo === "cp-eletrico") return L(X, Y, Z, _);
+if (Z.tipo === "cp-hidro") return P(X, Y, Z, _);
+if (Z.tipo === "cp-clima") return Q(X, Y, Z, _);
+if (Z.tipo === "cp-forro") return U(X, Y, Z, _);
+return { escala: "SEM ESCALA" };
+}
+var W = { pavDaPeca: x, pavDoForro: T, desenhar: V, famForro: S, TOM_FORRO: R, ALT_PADRAO: q, nomeSub: A, naFace: B, conectoresLouca: O, mapaComandosDoPav: J };
+a.ArqCadPlantasInst = W;
+if (typeof module !== "undefined" && module.exports) module.exports = W;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

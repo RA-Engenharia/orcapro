@@ -1,209 +1,169 @@
-/* =====================================================================
- * elequadroabre.js (EleQuadroAbre) — O QUADRO ELÉTRICO QUE ABRE NO CLIQUE (29/12/2026, ES5, fiação fina)
- *
- * Pedido 251 do Rogério, com a foto de um quadro fechado na parede: "precisa que mostre igual no projeto, os disjuntores ali dentro, o DR, os
- * barramentos. E coloca parâmetro para quando a gente clicar, a gente conseguir abrir a tampa para verificar lá dentro no 3D".
- * O quadro já era montado por dentro (js/elefamilias.js ele-quadro); faltava o jeito de abrir: os dois parâmetros ficavam no meio das Propriedades.
- *
- * CLICAR no quadro mostra a barrinha: Abrir a tampa · Ver por dentro · Ler o diagrama · Ver de perto. DUPLO CLIQUE abre e fecha. O clique direito traz os mesmos comandos.
- *   ⚠ O clique simples não abre sozinho: ele é o de selecionar e arrastar, e quem fosse mover o quadro abriria a tampa sem querer.
- *   Abrir e fechar NÃO é edição: gira a porta (parte móvel, js/partesmoveis.js) sem refazer a cena e sem entrar no desfazer. Vale também o botão
- *   Portas, a tecla O, o passeio e a apresentação, que já sabem abrir qualquer porta (js/bimabrirui.js).
- *   Ver por dentro tira o espelho (parâmetros Frente e Porta_aberta da peça): é uma op, e o Ctrl+Z desfaz.
- * O quadro de projeto antigo (ra-quadro-distribuicao) é uma peça fechada, sem porta que abra: a barrinha oferece trocar pelo que abre, no mesmo lugar.
- * Teste: node tools/test-ele-quadro-abre.js e tools/e2e-ele-quadro-abre.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var NOVO = "ele-quadro", ANTIGO = "ra-quadro-distribuicao";
-  var B = null;   /* a barrinha na tela: { id, no, larg, alt } */
-
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function status(t) { try { if (global.BimShell) global.BimShell.status(t); } catch (e) {} }
-  function sim(v) { return v === true || v === 1 || v === "1" || v === "sim" || v === "true"; }
-  function idDe(uid) { var m = /^edit:(.+)$/.exec(String(uid == null ? "" : uid)); return m ? m[1] : null; }
-
-  /* ------------------------------------------------------------ [PURO] */
-  /* "fechado" | "aberto" | "dentro" — girada = a porta foi aberta no 3D agora (null = ninguém mexeu, vale o salvo) */
-  function estadoDe(inst, girada) {
-    inst = inst || {};
-    if (inst.Frente !== undefined && !sim(inst.Frente)) return "dentro";
-    return (girada == null ? sim(inst.Porta_aberta) : girada) ? "aberto" : "fechado";
-  }
-  /* o que gravar na peça para ir a `alvo`; null = nada a gravar (basta girar a porta) */
-  function gravarPara(inst, alvo) {
-    inst = inst || {}; var sem = inst.Frente !== undefined && !sim(inst.Frente);
-    if (alvo === "dentro") return sem && sim(inst.Porta_aberta) ? null : { Frente: false, Porta_aberta: true };
-    if (alvo === "aberto") return sem ? { Frente: true, Porta_aberta: true } : null;
-    return sem || sim(inst.Porta_aberta) ? { Frente: true, Porta_aberta: false } : null;
-  }
-  function plural(n, um, muitos) { return n + " " + (n === 1 ? um : muitos); }
-  /* o que tem dentro, em uma linha. Só o que está no projeto gravado; sem projeto diz que falta */
-  function resumo(projeto) {
-    var p = null; try { p = typeof projeto === "string" ? JSON.parse(projeto) : projeto; } catch (e) { p = null; }
-    var c = p && p.circuitos && p.circuitos.length || 0, L = [], dr = p && p.drs && p.drs.length || 0, dps = p && p.dps && +p.dps.quantidade || 0;
-    if (!c) return { tem: false, texto: "Sem circuitos calculados: os disjuntores saem sem corrente e sem DR." };
-    if (p.geral && +p.geral.In > 0) L.push("geral de " + p.geral.In + " A");
-    if (dps) L.push(dps + " DPS"); if (dr) L.push(dr + " DR"); L.push(plural(c, "circuito", "circuitos"));
-    var t = L.length > 1 ? L.slice(0, -1).join(", ") + " e " + L[L.length - 1] : L[0];
-    return { tem: true, texto: t.charAt(0).toUpperCase() + t.slice(1) };
-  }
-  /* o projeto não coube no quadro: diz quantos módulos faltam. ⚠ Sem isto a barrinha anunciava "32 circuitos" num quadro que só mostrava os que couberam */
-  function falta(avisos) { var m = null; (avisos || []).forEach(function (a) { m = m || /não comporta o projeto: faltam (\d+)/.exec(a); }); return m ? "Faltam " + m[1] + (m[1] === "1" ? " módulo" : " módulos") + ": nem todos os disjuntores aparecem. Escolha um quadro maior." : ""; }
-  /* os comandos de cada estado: [id, ícone, rótulo, dica, forte] */
-  function comandos(famId, estado, temProjeto) {
-    if (famId === ANTIGO) return [["trocar", "ciclo", "Trocar pelo quadro que abre", "Põe no mesmo lugar o quadro montado, com a tampa que abre, os disjuntores, o DR e os barramentos. Ctrl+Z desfaz", true], ["perto", "olho", "Ver de perto", "Leva a câmera para a frente do quadro"]];
-    var L = estado === "fechado" ? [["abrir", "porta", "Abrir a tampa", "Abre a porta: disjuntores, DR e o diagrama dos circuitos colado por dentro (duplo clique)", true]] :
-      estado === "aberto" ? [["fechar", "porta", "Fechar a tampa", "Fecha a porta (duplo clique)", true]] : [["fechar", "porta", "Recolocar a frente", "Põe o espelho e a porta de volta (duplo clique)", true]];
-    if (estado !== "dentro") L.push(["dentro", "raio", "Ver por dentro", "Tira o espelho: trilho, disjuntores inteiros, barramento de fase, barras de neutro e de terra"]);
-    if (temProjeto && estado !== "dentro") L.push(["diagrama", "lista", "Ler o diagrama", "Abre a tampa e leva a câmera para a folha dos circuitos, colada por dentro da porta"]);
-    L.push(["perto", "olho", "Ver de perto", "Leva a câmera para a frente do quadro"]);
-    if (!temProjeto) L.push(["calcular", "calculadora", "Calcular circuitos", "Divide os circuitos e monta o quadro com o disjuntor, o DR e o DPS de cada um"]);
-    return L;
-  }
-  /* onde a barrinha fica: embaixo do quadro; sem lugar, em cima; sem lugar, ao lado. q = a caixa dele na tela, b = a barra, v = a vista */
-  function lugar(q, b, v) {
-    var G = 14, M = 8; function lim(n, max) { return Math.round(Math.max(M, Math.min(max, n))); }
-    var x = lim((q.x0 + q.x1) / 2 - b.w / 2, v.w - b.w - M);
-    if (q.y1 + G + b.h <= v.h - M) return { x: x, y: lim(q.y1 + G, v.h - b.h - M) };
-    if (q.y0 - G - b.h >= M) return { x: x, y: Math.round(q.y0 - G - b.h) };
-    if (q.x1 + G + b.w <= v.w - M) return { x: Math.round(q.x1 + G), y: lim((q.y0 + q.y1) / 2 - b.h / 2, v.h - b.h - M) };
-    return { x: x, y: Math.round(Math.max(M, v.h - b.h - M)) };
-  }
-  /* a barrinha não pode dividir o lugar com outro botão da vista (o "Girar 90°" caía em cima do título): vai para o lado dele. o = a caixa do outro botão */
-  function desviar(p, b, o, v) {
-    if (!o || p.x + b.w <= o.x0 || p.x >= o.x1 || p.y + b.h <= o.y0 || p.y >= o.y1) return p;
-    if (o.x1 + 10 + b.w <= v.w - 8) return { x: Math.round(o.x1 + 10), y: p.y };
-    if (o.x0 - 10 - b.w >= 8) return { x: Math.round(o.x0 - 10 - b.w), y: p.y };
-    return { x: p.x, y: Math.max(8, Math.round(o.y0 - 10 - b.h)) };
-  }
-  /* para onde olha a face de DENTRO da porta aberta: (0,0,-1) girado pelo movimento da parte (js/partesmoveis.js: eixoDir e ângulo com sinal) e depois pelo giro da peça */
-  function normalFolha(parte, giro) {
-    var a = (parte.angulo || 0) * Math.PI / 180, s = Math.sin(a), c = Math.cos(a), n = parte.eixoDir && Math.abs(parte.eixoDir[0]) > 0.5 ? [0, s, -c] : [-s, 0, -c], g = +giro || 0;
-    return [n[0] * Math.cos(g) + n[2] * Math.sin(g), n[1], -n[0] * Math.sin(g) + n[2] * Math.cos(g)];
-  }
-  /* a câmera em frente à folha: pontos = cantos da porta aberta no mundo; ela enche a vista */
-  function cameraFolha(pontos, n, fov, aspecto) {
-    var h = Math.sqrt(n[0] * n[0] + n[2] * n[2]) || 1, dr = [n[2] / h, 0, -n[0] / h], up = [n[1] * dr[2], n[2] * dr[0] - n[0] * dr[2], -n[1] * dr[0]];   /* up = n × dr */
-    function faixa(e) { var a = Infinity, b = -Infinity; pontos.forEach(function (p) { var q = p[0] * e[0] + p[1] * e[1] + p[2] * e[2]; a = Math.min(a, q); b = Math.max(b, q); }); return [(a + b) / 2, b - a, b]; }
-    /* H = altura da vista no plano da folha. ⚠ a folha ocupa no máximo 70 % dela e sobe 11 %: embaixo ficam a barrinha e o "Girar 90°", que cobriam o fim da lista */
-    var x = faixa(dr), y = faixa(up), z = faixa(n), tg = Math.tan((fov || 50) * Math.PI / 360), H = Math.max(y[1] / 0.7, x[1] / 0.92 / Math.max(0.4, aspecto || 1.5)), d = H / 2 / tg, y0 = y[0] - H * 0.11;
-    function em(k) { return [0, 1, 2].map(function (i) { return dr[i] * x[0] + up[i] * y0 + n[i] * k; }); }
-    return { alvo: em(z[0]), pos: em(z[2] + d) };
-  }
-  /* a câmera de frente, um pouco acima e à direita (a porta abre para a esquerda ou para cima). caixa = no mundo; giro = rotY da peça */
-  function cameraPerto(caixa, giro, fov, aspecto) {
-    var c = [0, 1, 2].map(function (i) { return (caixa.min[i] + caixa.max[i]) / 2; }), sx = caixa.max[0] - caixa.min[0], sy = caixa.max[1] - caixa.min[1], sz = caixa.max[2] - caixa.min[2];
-    var tg = Math.tan((fov || 50) * Math.PI / 360), larg = Math.sqrt(sx * sx + sz * sz), d = Math.max(sy, larg / Math.max(0.4, aspecto || 1.5)) * 0.5 / tg * 1.7 + 0.12, a = (+giro || 0) + 0.22;
-    return { alvo: c, pos: [c[0] + Math.sin(a) * d, c[1] + d * 0.12, c[2] + Math.cos(a) * d] };
-  }
-
-  /* ------------------------------------------------------------ o modelo */
-  function viva() { try { var i = global.BimAbrirUI && global.BimAbrirUI.atual(); return i && i.S && i.S.alive !== false ? i.S : null; } catch (e) { return null; } }
-  function pecaDe(uid) {
-    var id = idDe(uid), e, L, i; if (!id || !global.BIM || !global.BIM.editarEstado) return null;
-    try { e = global.BIM.editarEstado(); } catch (x) { return null; } L = e && e.estado && e.estado.familias || [];
-    for (i = 0; i < L.length; i++) if (String(L[i].id) === id) return L[i].famId === NOVO || L[i].famId === ANTIGO ? L[i] : null;
-    return null;
-  }
-  function portasDe(S, id) { return S && S._partes ? S._partes.lista().filter(function (p) { return String(p.id) === String(id); }) : []; }
-  function giradaDe(id) { var L = portasDe(viva(), id); return L.length ? L.some(function (p) { return p.alvo > 0; }) : null; }
-  function estado(f) { return estadoDe(f.inst, giradaDe(f.id)); }
-  function gravar(f, campos, extra, msg) {
-    var op = { op: "instancia", id: f.id, inst: campos }, k, ok; for (k in extra || {}) op[k] = extra[k];
-    try { ok = global.BIM.editarLote({ op: "lote", id: "eqa-" + Date.now().toString(36), origem: "quadro-eletrico", pedido: msg, ops: [op] }); } catch (e) { ok = false; }
-    status(ok ? msg + " (Ctrl+Z desfaz)." : "Não deu para mudar o quadro: abra o modelo para edição."); return !!ok;
-  }
-  function irPara(f, alvo) {
-    var c = gravarPara(f.inst, alvo), S = viva(), L;
-    if (c) return gravar(f, c, null, alvo === "dentro" ? "Quadro sem o espelho" : alvo === "aberto" ? "Tampa do quadro aberta" : "Quadro fechado");
-    L = portasDe(S, f.id); if (!L.length) { status("A porta deste quadro ainda não carregou no 3D. Tente de novo."); return false; }
-    if (S._explodirUI && S._explodirUI.ligada && S._explodirUI.ligada()) { status("Com a vista explodida aberta as portas ficam fechadas. Toque em Montar e abra o quadro."); return false; }
-    S._partes.abrir(L[0], alvo === "aberto"); status(alvo === "aberto" ? "Tampa do quadro aberta." : "Tampa do quadro fechada."); return true;
-  }
-  /* o quadro antigo pelo que abre, no mesmo lugar: o tamanho sai do que ele já declarava ou do que o projeto pede */
-  function trocar(f) {
-    var EC = global.EleCircuitos, EF = global.EleFamilias, av = null, v, pj = f.inst && f.inst.Projeto_eletrico, mods = 0, t, inst, k; if (!EC || !EC.instQuadroEle || !EF) return false;
-    try { av = global.BIM.familiaAvaliar(f.famId, f.tipoId, f.inst); } catch (e) {} v = av && av.valores || {};
-    try { mods = pj ? EF.montarQuadro(pj, {}).usados : 0; } catch (e2) {}
-    t = EC.instQuadroEle({ espacos: Math.round(+v.Disjuntores) || 12, material: v.Material_quadro === "aco" ? "aco" : "pvc", instalacao: v.Instalacao === "sobrepor" ? "sobrepor" : "embutir", corrente: v.Corrente || "" }, mods, function (a, b, c) { return global.BIM.familiaAvaliar(a, b, c); });
-    inst = { $tipo: t.$tipo }; for (k in f.inst || {}) if (k !== "$tipo") inst[k] = f.inst[k]; if (inst.Altura_montagem === undefined && +v.Altura_montagem > 0) inst.Altura_montagem = +v.Altura_montagem;
-    return gravar(f, inst, { famId: NOVO, tipoId: t.tipoId }, "Quadro trocado pelo que abre");
-  }
-  function perto(f) {
-    var S = viva(), cx = null, V; try { cx = global.BIM.caixaUids(["edit:" + f.id]); } catch (e) {} if (!S || !cx || !S._voarCam || !S.camera) return false;
-    var r = S.renderer.domElement, c = cameraPerto(cx, f.rotY, S.camera.fov, r.clientWidth / Math.max(1, r.clientHeight)); V = S.camera.position.clone();
-    S._voarCam(V.clone().set(c.pos[0], c.pos[1], c.pos[2]), V.clone().set(c.alvo[0], c.alvo[1], c.alvo[2]), 0.6); return true;
-  }
-  /* LER O DIAGRAMA: abre a tampa, espera ela parar e põe a câmera de frente para a folha. ⚠ Medir antes de parar mirava onde a porta estava no meio do caminho */
-  function lerDiagrama(f) {
-    var S = viva(), av = null, pm; if (estado(f) !== "aberto" && !irPara(f, "aberto")) return false;
-    try { av = global.BIM.familiaAvaliar(f.famId, f.tipoId, f.inst); } catch (e) {} pm = (av && av.partesMoveis || []).filter(function (p) { return /^porta/.test(p.id); })[0]; if (!S || !pm || !S._voarCam) return false;
-    var t0 = Date.now(); function olhar() {
-      var L = portasDe(S, f.id).filter(function (p) { return /^porta/.test(p.parte); }), i = S._tickExtra.indexOf(olhar), pts = [], V;
-      if ((!L.length || L.some(function (p) { return p.t < 1; })) && Date.now() - t0 < 2500) return; if (i >= 0) S._tickExtra.splice(i, 1); if (!L.length) return;
-      L.forEach(function (p) { p.folhas.forEach(function (h) { h.malhas.forEach(function (m) {
-        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); m.updateMatrixWorld(); var b = m.geometry.boundingBox, k, q;
-        for (k = 0; k < 8; k++) { q = b.min.clone().set(b[k & 1 ? "max" : "min"].x, b[k & 2 ? "max" : "min"].y, b[k & 4 ? "max" : "min"].z).applyMatrix4(m.matrixWorld); pts.push([q.x, q.y, q.z]); }
-      }); }); });
-      if (!pts.length) return; var r = S.renderer.domElement, c = cameraFolha(pts, normalFolha(pm, f.rotY), S.camera.fov, r.clientWidth / Math.max(1, r.clientHeight)); V = S.camera.position.clone();
-      S._voarCam(V.clone().set(c.pos[0], c.pos[1], c.pos[2]), V.clone().set(c.alvo[0], c.alvo[1], c.alvo[2]), 0.6);
-    }
-    S._tickExtra.push(olhar); return true;
-  }
-  function executar(id, ac) {
-    var f = pecaDe("edit:" + id), r = false; if (!f) { fechar(); return false; }
-    if (ac === "calcular") { if (global.EleCircuitosUI) global.EleCircuitosUI.lancar(); return true; }
-    if (ac === "perto") r = perto(f); else if (ac === "diagrama") r = lerDiagrama(f); else if (ac === "trocar") r = trocar(f); else r = irPara(f, ac === "abrir" ? "aberto" : ac === "dentro" ? "dentro" : "fechado");
-    if (B && B.id === String(id)) pintar(); return r;
-  }
-
-  /* ------------------------------------------------------------ a barrinha (o visual é o da barra dos revestimentos, css/bim-revest.css) */
-  function pintar() {
-    var f = B && pecaDe("edit:" + B.id); if (!B) return; if (!f) { fechar(); return; }
-    var r = resumo(f.inst && f.inst.Projeto_eletrico), I = global.Icones, e = f.famId === ANTIGO ? "fechado" : estado(f), t = f.famId === ANTIGO ? "Este modelo é uma peça fechada, sem a tampa que abre." : r.texto, pouco = "";
-    if (f.famId !== ANTIGO) try { pouco = falta(global.BIM.familiaAvaliar(f.famId, f.tipoId, f.inst).avisos); } catch (x) {}
-    B.no.innerHTML = '<div class="rvt-ba-tit"><div><b>' + esc(f.inst && f.inst.Nome || "Quadro de distribuição") + "</b><span>" + esc(t) + "</span>" + (pouco ? '<span class="rvt-aviso" data-qa-falta="1">' + esc(pouco) + "</span>" : "") + '</div><button type="button" class="rvt-x" data-qa="sair" title="Fechar (Esc)" aria-label="Fechar a barra">' + (I && I.solo ? I.solo("fechar", 14) : "×") + '</button></div><div class="rvt-ba-lin">' +
-      comandos(f.famId, e, r.tem).map(function (c) { return '<button type="button" class="rvt-bt' + (c[4] ? " rvt-bt-forte" : "") + '" data-qa="' + c[0] + '" title="' + esc(c[3]) + '">' + (I && I.solo ? I.solo(c[1], 14) : "") + "<span>" + esc(c[2]) + "</span></button>"; }).join("") + "</div>";
-    B.w = B.no.offsetWidth; B.h = B.no.offsetHeight; B.chave = ""; posicionar();
-  }
-  /* acompanha o quadro enquanto a câmera anda; fora da vista, some até ele voltar */
-  function posicionar() {
-    var S = viva(), h = S && S.host, cx, r, q, i, p, k; if (!B) return;
-    if (!h || !h.contains(B.no)) { fechar(); return; }
-    /* o modelo foi refeito (apagou o quadro, Ctrl+Z, mudou a peça): sem conferir aqui a barrinha ficava na tela falando de um quadro que não existe mais */
-    i = S.modelos.filter(function (m) { return m.editor; })[0]; i = i && i.grupo ? i.grupo.uuid + "|" + i.grupo.children.length : ""; if (B.mod !== i) { k = B.mod !== undefined; B.mod = i; if (k) { pintar(); return; } }
-    k = S.camera.matrixWorldInverse.elements.join() + S.camera.projectionMatrix.elements[0] + "|" + h.clientWidth + "|" + h.clientHeight; if (k === B.chave) return; B.chave = k;
-    try { cx = global.BIM.caixaUids(["edit:" + B.id]); } catch (e) { cx = null; } if (!cx) { B.no.style.visibility = "hidden"; return; }
-    r = h.getBoundingClientRect(); q = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (i = 0; i < 8; i++) { p = S._telaDe(cx[i & 1 ? "max" : "min"][0], cx[i & 2 ? "max" : "min"][1], cx[i & 4 ? "max" : "min"][2]); if (p.atras) { B.no.style.visibility = "hidden"; return; } q.x0 = Math.min(q.x0, p.x - r.left); q.x1 = Math.max(q.x1, p.x - r.left); q.y0 = Math.min(q.y0, p.y - r.top); q.y1 = Math.max(q.y1, p.y - r.top); }
-    if (q.x1 < 0 || q.y1 < 0 || q.x0 > r.width || q.y0 > r.height) { B.no.style.visibility = "hidden"; return; }
-    p = lugar(q, B, { w: r.width, h: r.height }); k = document.getElementById("bim-girar90"); k = k && k.getClientRects()[0];
-    if (k) p = desviar(p, B, { x0: k.left - r.left, x1: k.right - r.left, y0: k.top - r.top, y1: k.bottom - r.top }, { w: r.width, h: r.height });
-    B.no.style.left = p.x + "px"; B.no.style.top = p.y + "px"; B.no.style.visibility = "";
-  }
-  function fechar() { var b = B; B = null; if (!b) return; if (b.S && b.S._tickExtra) { var i = b.S._tickExtra.indexOf(posicionar); if (i >= 0) b.S._tickExtra.splice(i, 1); } if (b.no.parentNode) b.no.parentNode.removeChild(b.no); }
-  function abrirBarra(f) {
-    var S = viva(), h = S && S.host, n; if (B && B.id === String(f.id)) { pintar(); return true; } fechar();
-    if (!h || S._visitante || !h.getClientRects().length) return false;
-    n = document.createElement("div"); n.className = "rvt-barra"; n.setAttribute("role", "group"); n.setAttribute("aria-label", "Quadro elétrico"); h.appendChild(n);
-    ["pointerdown", "pointerup", "wheel", "dblclick", "contextmenu"].forEach(function (x) { n.addEventListener(x, function (e) { e.stopPropagation(); }); });   /* por cima do 3D: o clique nela não gira nem seleciona */
-    n.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.stopPropagation(); fechar(); } });
-    n.addEventListener("click", function (e) { var b = e.target && e.target.closest ? e.target.closest("[data-qa]") : null, a = b && b.getAttribute("data-qa"); if (!a) return; if (a === "sair") fechar(); else if (B) executar(B.id, a); });
-    B = { id: String(f.id), no: n, S: S, chave: "" }; S._tickExtra.push(posicionar); pintar(); return true;
-  }
-
-  /* ------------------------------------------------------------ as três entradas (uma linha em cada: js/bim.js e js/gestao.js) */
-  function aoSelecionar(uids) { var f = uids && uids.length === 1 ? pecaDe(uids[0]) : null; if (f) abrirBarra(f); else fechar(); }
-  /* duplo clique: abre o fechado, fecha o aberto. O modelo antigo segue o duplo clique comum (não tem o que abrir) */
-  function duplo(uid) { var f = pecaDe(uid); if (!f || f.famId === ANTIGO) return false; abrirBarra(f); executar(f.id, estado(f) === "fechado" ? "abrir" : "fechar"); return true; }
-  function itensMenu(o) {
-    var f = pecaDe(o && o.uid); if (!f) return [];
-    return comandos(f.famId, f.famId === ANTIGO ? "fechado" : estado(f), true).map(function (c) { return { id: "quadro-" + c[0], rotulo: c[2], fn: function () { executar(f.id, c[0]); } }; });
-  }
-
-  var EleQuadroAbre = { aoSelecionar: aoSelecionar, duplo: duplo, itensMenu: itensMenu, executar: executar, fechar: fechar, aberta: function () { return B ? B.id : null; },
-    estadoDe: estadoDe, gravarPara: gravarPara, resumo: resumo, falta: falta, comandos: comandos, lugar: lugar, desviar: desviar, cameraPerto: cameraPerto, normalFolha: normalFolha, cameraFolha: cameraFolha };
-  global.EleQuadroAbre = EleQuadroAbre;
-  if (typeof module !== "undefined" && module.exports) module.exports = EleQuadroAbre;
+/*RA:3c6308cc1ef20bb1df45649bb1d9e4f5:4892bb407d66a6c3208da8c6e0320a32*/
+(function (a) {
+"use strict";
+var b = "ele-quadro", c = "ra-quadro-distribuicao";
+var d = null;
+function e(M) { return String(M == null ? "" : M).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function f(M) { try { if (a.BimShell) a.BimShell.status(M); } catch (N) {} }
+function g(M) { return M === true || M === 1 || M === "1" || M === "sim" || M === "true"; }
+function h(M) { var N = /^edit:(.+)$/.exec(String(M == null ? "" : M)); return N ? N[1] : null; }
+function i(M, N) {
+M = M || {};
+if (M.Frente !== undefined && !g(M.Frente)) return "dentro";
+return (N == null ? g(M.Porta_aberta) : N) ? "aberto" : "fechado";
+}
+function j(M, N) {
+M = M || {}; var O = M.Frente !== undefined && !g(M.Frente);
+if (N === "dentro") return O && g(M.Porta_aberta) ? null : { Frente: false, Porta_aberta: true };
+if (N === "aberto") return O ? { Frente: true, Porta_aberta: true } : null;
+return O || g(M.Porta_aberta) ? { Frente: true, Porta_aberta: false } : null;
+}
+function k(M, N, O) { return M + " " + (M === 1 ? N : O); }
+function l(M) {
+var N = null; try { N = typeof M === "string" ? JSON.parse(M) : M; } catch (T) { N = null; }
+var O = N && N.circuitos && N.circuitos.length || 0, P = [], Q = N && N.drs && N.drs.length || 0, R = N && N.dps && +N.dps.quantidade || 0;
+if (!O) return { tem: false, texto: "Sem circuitos calculados: os disjuntores saem sem corrente e sem DR." };
+if (N.geral && +N.geral.In > 0) P.push("geral de " + N.geral.In + " A");
+if (R) P.push(R + " DPS"); if (Q) P.push(Q + " DR"); P.push(k(O, "circuito", "circuitos"));
+var S = P.length > 1 ? P.slice(0, -1).join(", ") + " e " + P[P.length - 1] : P[0];
+return { tem: true, texto: S.charAt(0).toUpperCase() + S.slice(1) };
+}
+function m(M) { var N = null; (M || []).forEach(function (O) { N = N || /não comporta o projeto: faltam (\d+)/.exec(O); }); return N ? "Faltam " + N[1] + (N[1] === "1" ? " módulo" : " módulos") + ": nem todos os disjuntores aparecem. Escolha um quadro maior." : ""; }
+function n(M, N, O) {
+if (M === c) return [["trocar", "ciclo", "Trocar pelo quadro que abre", "Põe no mesmo lugar o quadro montado, com a tampa que abre, os disjuntores, o DR e os barramentos. Ctrl+Z desfaz", true], ["perto", "olho", "Ver de perto", "Leva a câmera para a frente do quadro"]];
+var P = N === "fechado" ? [["abrir", "porta", "Abrir a tampa", "Abre a porta: disjuntores, DR e o diagrama dos circuitos colado por dentro (duplo clique)", true]] :
+N === "aberto" ? [["fechar", "porta", "Fechar a tampa", "Fecha a porta (duplo clique)", true]] : [["fechar", "porta", "Recolocar a frente", "Põe o espelho e a porta de volta (duplo clique)", true]];
+if (N !== "dentro") P.push(["dentro", "raio", "Ver por dentro", "Tira o espelho: trilho, disjuntores inteiros, barramento de fase, barras de neutro e de terra"]);
+if (O && N !== "dentro") P.push(["diagrama", "lista", "Ler o diagrama", "Abre a tampa e leva a câmera para a folha dos circuitos, colada por dentro da porta"]);
+P.push(["perto", "olho", "Ver de perto", "Leva a câmera para a frente do quadro"]);
+if (!O) P.push(["calcular", "calculadora", "Calcular circuitos", "Divide os circuitos e monta o quadro com o disjuntor, o DR e o DPS de cada um"]);
+return P;
+}
+function o(M, N, O) {
+var P = 14, Q = 8; function R(T, U) { return Math.round(Math.max(Q, Math.min(U, T))); }
+var S = R((M.x0 + M.x1) / 2 - N.w / 2, O.w - N.w - Q);
+if (M.y1 + P + N.h <= O.h - Q) return { x: S, y: R(M.y1 + P, O.h - N.h - Q) };
+if (M.y0 - P - N.h >= Q) return { x: S, y: Math.round(M.y0 - P - N.h) };
+if (M.x1 + P + N.w <= O.w - Q) return { x: Math.round(M.x1 + P), y: R((M.y0 + M.y1) / 2 - N.h / 2, O.h - N.h - Q) };
+return { x: S, y: Math.round(Math.max(Q, O.h - N.h - Q)) };
+}
+function p(M, N, O, P) {
+if (!O || M.x + N.w <= O.x0 || M.x >= O.x1 || M.y + N.h <= O.y0 || M.y >= O.y1) return M;
+if (O.x1 + 10 + N.w <= P.w - 8) return { x: Math.round(O.x1 + 10), y: M.y };
+if (O.x0 - 10 - N.w >= 8) return { x: Math.round(O.x0 - 10 - N.w), y: M.y };
+return { x: M.x, y: Math.max(8, Math.round(O.y0 - 10 - N.h)) };
+}
+function q(M, N) {
+var O = (M.angulo || 0) * Math.PI / 180, P = Math.sin(O), Q = Math.cos(O), R = M.eixoDir && Math.abs(M.eixoDir[0]) > 0.5 ? [0, P, -Q] : [-P, 0, -Q], S = +N || 0;
+return [R[0] * Math.cos(S) + R[2] * Math.sin(S), R[1], -R[0] * Math.sin(S) + R[2] * Math.cos(S)];
+}
+function r(M, N, O, P) {
+var Q = Math.sqrt(N[0] * N[0] + N[2] * N[2]) || 1, R = [N[2] / Q, 0, -N[0] / Q], S = [N[1] * R[2], N[2] * R[0] - N[0] * R[2], -N[1] * R[0]];
+function T(aa) { var ba = Infinity, ca = -Infinity; M.forEach(function (da) { var ea = da[0] * aa[0] + da[1] * aa[1] + da[2] * aa[2]; ba = Math.min(ba, ea); ca = Math.max(ca, ea); }); return [(ba + ca) / 2, ca - ba, ca]; }
+var U = T(R), V = T(S), W = T(N), X = Math.tan((O || 50) * Math.PI / 360), Y = Math.max(V[1] / 0.7, U[1] / 0.92 / Math.max(0.4, P || 1.5)), Z = Y / 2 / X, _ = V[0] - Y * 0.11;
+function $(aa) { return [0, 1, 2].map(function (ba) { return R[ba] * U[0] + S[ba] * _ + N[ba] * aa; }); }
+return { alvo: $(W[0]), pos: $(W[2] + Z) };
+}
+function s(M, N, O, P) {
+var Q = [0, 1, 2].map(function (Y) { return (M.min[Y] + M.max[Y]) / 2; }), R = M.max[0] - M.min[0], S = M.max[1] - M.min[1], T = M.max[2] - M.min[2];
+var U = Math.tan((O || 50) * Math.PI / 360), V = Math.sqrt(R * R + T * T), W = Math.max(S, V / Math.max(0.4, P || 1.5)) * 0.5 / U * 1.7 + 0.12, X = (+N || 0) + 0.22;
+return { alvo: Q, pos: [Q[0] + Math.sin(X) * W, Q[1] + W * 0.12, Q[2] + Math.cos(X) * W] };
+}
+function t() { try { var M = a.BimAbrirUI && a.BimAbrirUI.atual(); return M && M.S && M.S.alive !== false ? M.S : null; } catch (N) { return null; } }
+function u(M) {
+var N = h(M), O, P, Q; if (!N || !a.BIM || !a.BIM.editarEstado) return null;
+try { O = a.BIM.editarEstado(); } catch (R) { return null; } P = O && O.estado && O.estado.familias || [];
+for (Q = 0; Q < P.length; Q++) if (String(P[Q].id) === N) return P[Q].famId === b || P[Q].famId === c ? P[Q] : null;
+return null;
+}
+function v(M, N) { return M && M._partes ? M._partes.lista().filter(function (O) { return String(O.id) === String(N); }) : []; }
+function w(M) { var N = v(t(), M); return N.length ? N.some(function (O) { return O.alvo > 0; }) : null; }
+function x(M) { return i(M.inst, w(M.id)); }
+function y(M, N, O, P) {
+var Q = { op: "instancia", id: M.id, inst: N }, R, S; for (R in O || {}) Q[R] = O[R];
+try { S = a.BIM.editarLote({ op: "lote", id: "eqa-" + Date.now().toString(36), origem: "quadro-eletrico", pedido: P, ops: [Q] }); } catch (T) { S = false; }
+f(S ? P + " (Ctrl+Z desfaz)." : "Não deu para mudar o quadro: abra o modelo para edição."); return !!S;
+}
+function z(M, N) {
+var O = j(M.inst, N), P = t(), Q;
+if (O) return y(M, O, null, N === "dentro" ? "Quadro sem o espelho" : N === "aberto" ? "Tampa do quadro aberta" : "Quadro fechado");
+Q = v(P, M.id); if (!Q.length) { f("A porta deste quadro ainda não carregou no 3D. Tente de novo."); return false; }
+if (P._explodirUI && P._explodirUI.ligada && P._explodirUI.ligada()) { f("Com a vista explodida aberta as portas ficam fechadas. Toque em Montar e abra o quadro."); return false; }
+P._partes.abrir(Q[0], N === "aberto"); f(N === "aberto" ? "Tampa do quadro aberta." : "Tampa do quadro fechada."); return true;
+}
+function A(M) {
+var N = a.EleCircuitos, O = a.EleFamilias, P = null, Q, R = M.inst && M.inst.Projeto_eletrico, S = 0, T, U, V; if (!N || !N.instQuadroEle || !O) return false;
+try { P = a.BIM.familiaAvaliar(M.famId, M.tipoId, M.inst); } catch (W) {} Q = P && P.valores || {};
+try { S = R ? O.montarQuadro(R, {}).usados : 0; } catch (W) {}
+T = N.instQuadroEle({ espacos: Math.round(+Q.Disjuntores) || 12, material: Q.Material_quadro === "aco" ? "aco" : "pvc", instalacao: Q.Instalacao === "sobrepor" ? "sobrepor" : "embutir", corrente: Q.Corrente || "" }, S, function (W, X, Y) { return a.BIM.familiaAvaliar(W, X, Y); });
+U = { $tipo: T.$tipo }; for (V in M.inst || {}) if (V !== "$tipo") U[V] = M.inst[V]; if (U.Altura_montagem === undefined && +Q.Altura_montagem > 0) U.Altura_montagem = +Q.Altura_montagem;
+return y(M, U, { famId: b, tipoId: T.tipoId }, "Quadro trocado pelo que abre");
+}
+function B(M) {
+var N = t(), O = null, P; try { O = a.BIM.caixaUids(["edit:" + M.id]); } catch (S) {} if (!N || !O || !N._voarCam || !N.camera) return false;
+var Q = N.renderer.domElement, R = s(O, M.rotY, N.camera.fov, Q.clientWidth / Math.max(1, Q.clientHeight)); P = N.camera.position.clone();
+N._voarCam(P.clone().set(R.pos[0], R.pos[1], R.pos[2]), P.clone().set(R.alvo[0], R.alvo[1], R.alvo[2]), 0.6); return true;
+}
+function C(M) {
+var N = t(), O = null, P; if (x(M) !== "aberto" && !z(M, "aberto")) return false;
+try { O = a.BIM.familiaAvaliar(M.famId, M.tipoId, M.inst); } catch (S) {} P = (O && O.partesMoveis || []).filter(function (S) { return /^porta/.test(S.id); })[0]; if (!N || !P || !N._voarCam) return false;
+var Q = Date.now(); function R() {
+var S = v(N, M.id).filter(function (Y) { return /^porta/.test(Y.parte); }), T = N._tickExtra.indexOf(R), U = [], V;
+if ((!S.length || S.some(function (Y) { return Y.t < 1; })) && Date.now() - Q < 2500) return; if (T >= 0) N._tickExtra.splice(T, 1); if (!S.length) return;
+S.forEach(function (Y) { Y.folhas.forEach(function (Z) { Z.malhas.forEach(function (_) {
+if (!_.geometry.boundingBox) _.geometry.computeBoundingBox(); _.updateMatrixWorld(); var $ = _.geometry.boundingBox, aa, ba;
+for (aa = 0; aa < 8; aa++) { ba = $.min.clone().set($[aa & 1 ? "max" : "min"].x, $[aa & 2 ? "max" : "min"].y, $[aa & 4 ? "max" : "min"].z).applyMatrix4(_.matrixWorld); U.push([ba.x, ba.y, ba.z]); }
+}); }); });
+if (!U.length) return; var W = N.renderer.domElement, X = r(U, q(P, M.rotY), N.camera.fov, W.clientWidth / Math.max(1, W.clientHeight)); V = N.camera.position.clone();
+N._voarCam(V.clone().set(X.pos[0], X.pos[1], X.pos[2]), V.clone().set(X.alvo[0], X.alvo[1], X.alvo[2]), 0.6);
+}
+N._tickExtra.push(R); return true;
+}
+function D(M, N) {
+var O = u("edit:" + M), P = false; if (!O) { G(); return false; }
+if (N === "calcular") { if (a.EleCircuitosUI) a.EleCircuitosUI.lancar(); return true; }
+if (N === "perto") P = B(O); else if (N === "diagrama") P = C(O); else if (N === "trocar") P = A(O); else P = z(O, N === "abrir" ? "aberto" : N === "dentro" ? "dentro" : "fechado");
+if (d && d.id === String(M)) E(); return P;
+}
+function E() {
+var M = d && u("edit:" + d.id); if (!d) return; if (!M) { G(); return; }
+var N = l(M.inst && M.inst.Projeto_eletrico), O = a.Icones, P = M.famId === c ? "fechado" : x(M), Q = M.famId === c ? "Este modelo é uma peça fechada, sem a tampa que abre." : N.texto, R = "";
+if (M.famId !== c) try { R = m(a.BIM.familiaAvaliar(M.famId, M.tipoId, M.inst).avisos); } catch (S) {}
+d.no.innerHTML = '<div class="rvt-ba-tit"><div><b>' + e(M.inst && M.inst.Nome || "Quadro de distribuição") + "</b><span>" + e(Q) + "</span>" + (R ? '<span class="rvt-aviso" data-qa-falta="1">' + e(R) + "</span>" : "") + '</div><button type="button" class="rvt-x" data-qa="sair" title="Fechar (Esc)" aria-label="Fechar a barra">' + (O && O.solo ? O.solo("fechar", 14) : "×") + '</button></div><div class="rvt-ba-lin">' +
+n(M.famId, P, N.tem).map(function (S) { return '<button type="button" class="rvt-bt' + (S[4] ? " rvt-bt-forte" : "") + '" data-qa="' + S[0] + '" title="' + e(S[3]) + '">' + (O && O.solo ? O.solo(S[1], 14) : "") + "<span>" + e(S[2]) + "</span></button>"; }).join("") + "</div>";
+d.w = d.no.offsetWidth; d.h = d.no.offsetHeight; d.chave = ""; F();
+}
+function F() {
+var M = t(), N = M && M.host, O, P, Q, R, S, T; if (!d) return;
+if (!N || !N.contains(d.no)) { G(); return; }
+R = M.modelos.filter(function (U) { return U.editor; })[0]; R = R && R.grupo ? R.grupo.uuid + "|" + R.grupo.children.length : ""; if (d.mod !== R) { T = d.mod !== undefined; d.mod = R; if (T) { E(); return; } }
+T = M.camera.matrixWorldInverse.elements.join() + M.camera.projectionMatrix.elements[0] + "|" + N.clientWidth + "|" + N.clientHeight; if (T === d.chave) return; d.chave = T;
+try { O = a.BIM.caixaUids(["edit:" + d.id]); } catch (U) { O = null; } if (!O) { d.no.style.visibility = "hidden"; return; }
+P = N.getBoundingClientRect(); Q = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+for (R = 0; R < 8; R++) { S = M._telaDe(O[R & 1 ? "max" : "min"][0], O[R & 2 ? "max" : "min"][1], O[R & 4 ? "max" : "min"][2]); if (S.atras) { d.no.style.visibility = "hidden"; return; } Q.x0 = Math.min(Q.x0, S.x - P.left); Q.x1 = Math.max(Q.x1, S.x - P.left); Q.y0 = Math.min(Q.y0, S.y - P.top); Q.y1 = Math.max(Q.y1, S.y - P.top); }
+if (Q.x1 < 0 || Q.y1 < 0 || Q.x0 > P.width || Q.y0 > P.height) { d.no.style.visibility = "hidden"; return; }
+S = o(Q, d, { w: P.width, h: P.height }); T = document.getElementById("bim-girar90"); T = T && T.getClientRects()[0];
+if (T) S = p(S, d, { x0: T.left - P.left, x1: T.right - P.left, y0: T.top - P.top, y1: T.bottom - P.top }, { w: P.width, h: P.height });
+d.no.style.left = S.x + "px"; d.no.style.top = S.y + "px"; d.no.style.visibility = "";
+}
+function G() { var M = d; d = null; if (!M) return; if (M.S && M.S._tickExtra) { var N = M.S._tickExtra.indexOf(F); if (N >= 0) M.S._tickExtra.splice(N, 1); } if (M.no.parentNode) M.no.parentNode.removeChild(M.no); }
+function H(M) {
+var N = t(), O = N && N.host, P; if (d && d.id === String(M.id)) { E(); return true; } G();
+if (!O || N._visitante || !O.getClientRects().length) return false;
+P = document.createElement("div"); P.className = "rvt-barra"; P.setAttribute("role", "group"); P.setAttribute("aria-label", "Quadro elétrico"); O.appendChild(P);
+["pointerdown", "pointerup", "wheel", "dblclick", "contextmenu"].forEach(function (Q) { P.addEventListener(Q, function (R) { R.stopPropagation(); }); });
+P.addEventListener("keydown", function (Q) { if (Q.key === "Escape") { Q.stopPropagation(); G(); } });
+P.addEventListener("click", function (Q) { var R = Q.target && Q.target.closest ? Q.target.closest("[data-qa]") : null, S = R && R.getAttribute("data-qa"); if (!S) return; if (S === "sair") G(); else if (d) D(d.id, S); });
+d = { id: String(M.id), no: P, S: N, chave: "" }; N._tickExtra.push(F); E(); return true;
+}
+function I(M) { var N = M && M.length === 1 ? u(M[0]) : null; if (N) H(N); else G(); }
+function J(M) { var N = u(M); if (!N || N.famId === c) return false; H(N); D(N.id, x(N) === "fechado" ? "abrir" : "fechar"); return true; }
+function K(M) {
+var N = u(M && M.uid); if (!N) return [];
+return n(N.famId, N.famId === c ? "fechado" : x(N), true).map(function (O) { return { id: "quadro-" + O[0], rotulo: O[2], fn: function () { D(N.id, O[0]); } }; });
+}
+var L = { aoSelecionar: I, duplo: J, itensMenu: K, executar: D, fechar: G, aberta: function () { return d ? d.id : null; },
+estadoDe: i, gravarPara: j, resumo: l, falta: m, comandos: n, lugar: o, desviar: p, cameraPerto: s, normalFolha: q, cameraFolha: r };
+a.EleQuadroAbre = L;
+if (typeof module !== "undefined" && module.exports) module.exports = L;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

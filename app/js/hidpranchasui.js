@@ -1,608 +1,507 @@
-/* =====================================================================
- * hidpranchasui.js — "GERAR PRANCHAS" do hidrossanitário: UM lugar, UM clique (fiação fina sobre js/hidpranchas.js).
- * Pedido do Rogério (18/10/2026): "capricha nas pranchas, nas configurações de gerar os desenhos: tem que ser bem
- * prático para a gente gerar".
- *
- *   HidPranchasUI.abrir(ctx)    a tela: disciplinas/sistemas, folha (A0–A4 ou automática), escala (automática ou fixa),
- *                               prefixo da numeração (HID-01…), revisão, conjuntos (plantas, cortes, isométricos,
- *                               perspectivas 3D por ambiente, esquema, detalhes, quadro), ambientes da perspectiva e a
- *                               vista, nível da planta, QR do portal; o carimbo RA vem do cadastro da empresa e da obra.
- *                               A configuração fica MEMORIZADA por obra (localStorage orcapro:hid:pranchas:<obra>).
- *   HidPranchasUI.gerar(ctx, cfg)  gera, baixa o PDF vetorial e o DXF (todas as folhas com carimbo) e abre as folhas
- *                               nas ABAS DE FOLHA do BIM (registro "Pranchas do hidrossanitário", origem "hidro").
- *   HidPranchasUI.abrir3dAmbiente(amb)  a PRÉVIA 3D do ambiente na modelagem: caixa de corte justa no cômodo, vista
- *                               Instalações (arquitetura translúcida), câmera isométrica.
- *   ctx = { resultado, modelo: { estado, avaliarFam }, pavimentos, empresa, obra, logo, obraKey }
- *
- * Sem DOM nos cálculos: a montagem da configuração (configDaTela, chave, ambientesDoCtx) é pura e testada em Node.
- * Teste: node tools/test-hid-pranchas-gerar.js · e2e: node tools/e2e-hid-pranchas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function HP() { return dep("HidPranchas", "./hidpranchas.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-
-  var CHAVE = "orcapro:hid:pranchas:";
-  var NOME_SIS = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto e ventilação", pluvial: "Águas pluviais", incendio: "Incêndio", industrial: "Fluidos / gás", gas: "Gás GLP (abrigo e rede embutida)", tratamento: "Tratamento" };
-  var ESCALAS = ["auto", "20", "25", "50", "75", "100", "125"];   // hid:ok escalas de desenho oferecidas na tela (as mesmas do K2.escalas)
-  var ULTIMO = { r: null, ctx: null };
-  /* ETAPA 3: as fotos do 3D da geração (parte cara) ficam guardadas na SESSÃO: regerar para aplicar o ajuste de UMA vista só refaz a foto cuja entrada mudou.
-     O botão "Gerar pranchas" (e o Gerar documentos) começam do zero — o modelo pode ter mudado desde a última vez. */
-  var CACHE_FOTOS = {};
-  function limparCacheFotos() { Object.keys(CACHE_FOTOS).forEach(function (k) { delete CACHE_FOTOS[k]; }); }
-
-  /* ------------------------------------------------------------ puro */
-  function chave(obraKey) { return CHAVE + (txt(obraKey) || "geral"); }
-  function lerMemoria(obraKey, ls) {
-    var L = ls || (global.localStorage || null), v = null;
-    try { v = L ? JSON.parse(L.getItem(chave(obraKey)) || "null") : null; } catch (e) { v = null; }
-    /* ⚠ 17/12/2026 (PDF 11 do Rogério, gerado na 1.2.562): "Registro de Chuveiro Cromado 20 mm - TIGRE" continuou no isométrico. Até a 1.2.561 a caixa
-       "nome do produto" nascia MARCADA e a memória da obra gravou chamadaProduto = true sem ninguém escolher; a 1.2.562 mudou o padrão para desligado,
-       mas a memória velha seguia valendo. Só conta o true gravado DEPOIS da mudança (marca vChamada = 2, posta pelo gravarMemoria). */
-    if (v && v.chamadaProduto === true && v.vChamada !== 2) delete v.chamadaProduto;
-    /* ⚠ 17/12/2026 (PDF 13 do Rogério, o 3º seguido SEM PLANTA): "Plantas" desmarcado ficou gravado na memória da obra e o aviso da 1.2.563 passou
-       batido. A planta é a folha principal do projeto (a referência começa por ela): a escolha antiga não vale mais — só a gravada com vConj = 3. */
-    if (v && v.conjuntos && v.conjuntos.plantas === false && v.vConj !== 3) delete v.conjuntos.plantas;
-    /* ⚠ 27/12/2026: o cálculo no isométrico nascia MARCADO, e toda obra já gerada tem mostrarCalculo = true gravado sem ninguém ter escolhido: mudar só o
-       padrão deixaria a prancha velha igual. Vale o true gravado DEPOIS da mudança (marca vCalc = 1). */
-    if (v && v.mostrarCalculo === true && v.vCalc !== 1) delete v.mostrarCalculo;
-    return HP().normalizarConfig(v || {});
-  }
-  function gravarMemoria(obraKey, cfg, ls) {
-    var L = ls || (global.localStorage || null);
-    try { if (L) { var n = HP().normalizarConfig(cfg); n.vChamada = 2; n.vConj = 3; n.vCalc = 1; L.setItem(chave(obraKey), JSON.stringify(n)); } return true; } catch (e) { return false; }
-  }
-  /* os sistemas que o cálculo trouxe (a tela só oferece o que existe) */
-  function sistemasDoResultado(r) {
-    var S = (r && r.sistemas) || {}, out = ["agua_fria", "esgoto"];
-    ["agua_quente", "pluvial", "incendio", "industrial", "gas", "tratamento"].forEach(function (k) { if (S[k]) out.push(k); });
-    return out;
-  }
-  /* ⚠ AS CHAMADAS DE DETALHE das PLANTAS (16/12/2026, pedido do Rogério): o retângulo que a pessoa puxou na planta (Vista > Chamada de detalhe)
-     vira o detalhe da prancha, na ordem em que foi feito. Sem nenhuma, os ambientes automáticos de sempre. Chamada de corte/elevação não entra
-     (o retângulo dela não está em x/z da planta). */
-  function chamadasDoModelo() {
-    var M = global.BimModeloVista, P2 = global.Bim2D, out = [];
-    try { if (!M || !M.ativo || !M.ativo() || !M.estado) return out; } catch (e0) { return out; }
-    var vs = (M.estado() || {}).vistas || {};
-    Object.keys(vs).forEach(function (k) {
-      var v = vs[k], d = null; if (!v || v.tipo !== "chamada" || !v.ret) return;
-      try { d = P2 && P2.def ? P2.def(k) : null; } catch (e1) { d = null; }
-      if (!d || d.tipo !== "planta") return;
-      out.push({ id: k, nome: v.nome, numero: v.numero, ret: v.ret, nivelCota: d.nivel && isFinite(+d.nivel.y) ? +d.nivel.y : null, sistemas: arr(v.hidSistemas) });
-    });
-    return out;
-  }
-  function chamadasDe(ctx) { return ctx && ctx.chamadas !== undefined ? arr(ctx.chamadas) : chamadasDoModelo(); }
-  function ambientesDoCtx(ctx) {
-    var P = HP(); if (!P || !ctx || !ctx.modelo) return [];
-    var ch = chamadasDe(ctx);
-    if (ch.length && P.ambientesDeChamadas) { try { var L = P.ambientesDeChamadas(ch, ctx.modelo.estado); if (L.length) return L; } catch (eC) {} }
-    try { return P.ambientesAuto(ctx.modelo.estado, arr(ctx.pavimentos)); } catch (e) { return []; }
-  }
-  /* o objeto de opções do HidPranchas.gerar: a configuração + o CARIMBO (empresa, RT, obra) */
-  /* os ÍCONES das peças (img/hid-pecas: a imagem da peça gerada da geometria do modelo) para o QUADRO DE MATERIAIS: WebP → JPEG em
-     fundo branco (o PDF leva JPEG). Carrega uma vez, quando a tela abre; até chegar, o quadro usa o ícone vetorial. */
-  /* willReadFrequently: a tela é desenhada na memória e não na placa de vídeo. São ~300 fotos e cada toDataURL esperava a placa: até 1 s por foto em PC sem placa (26/12/2026) */
-  var ICONES_J = {}, icCarregando = null;
-  function precarregarIcones() {
-    var HPc = global.HidPecas, d = global.document; if (icCarregando || !HPc || !HPc.carregarIcones || !HPc.icones || !d) return icCarregando;
-    icCarregando = HPc.carregarIcones(HPc.icones(), 256, null, true).then(function (mapa) {   /* cru: o canvas abaixo já converte para JPEG; passar antes por PNG dobrava a espera */
-      return Promise.all(Object.keys(mapa || {}).map(function (nome) {
-        return new Promise(function (res) {
-          var im = new global.Image(); im.onload = function () {
-            try { var cv = d.createElement("canvas"), L = /--ft$/.test(nome) ? 256 : 128; cv.width = L; cv.height = L; var x = cv.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#ffffff"; x.fillRect(0, 0, L, L); x.drawImage(im, 0, 0, L, L);
-              var url = cv.toDataURL("image/jpeg", 0.9); ICONES_J[nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: L, pxH: L }; } catch (e) { /* ícone fica vetorial */ }
-            res();
-          }; im.onerror = function () { res(); }; im.src = mapa[nome];
-        });
-      }));
-    }).catch(function () { return null; }).then(carregarFiguras);
-    return icCarregando;
-  }
-  /* as FIGURAS do detalhe das caixas (img/hid-detalhes: a foto e o desenho do fabricante), no tamanho delas. Faltou o arquivo → o painel sai com o desenho vetorial */
-  function carregarFiguras() {
-    var d = global.document, HP = global.HidPranchas; if (!d || !HP || !HP.FIGURAS) return Promise.resolve(null);
-    return Promise.all(HP.FIGURAS.map(function (nome) {
-      if (ICONES_J["fig:" + nome]) return null;
-      return new Promise(function (res) {
-        var im = new global.Image(); im.onerror = function () { res(); }; im.onload = function () {
-          try { var cv = d.createElement("canvas"); cv.width = im.naturalWidth; cv.height = im.naturalHeight; var x = cv.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#ffffff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(im, 0, 0);
-            var url = cv.toDataURL("image/jpeg", 0.88); ICONES_J["fig:" + nome] = { url: url, jpeg: global.atob(url.replace(/^data:image\/jpeg;base64,/, "")), pxW: cv.width, pxH: cv.height }; } catch (e) { /* fica o vetorial */ }
-          res();
-        }; im.src = "img/" + (nome.indexOf("/") >= 0 ? "" : "hid-detalhes/") + nome + ".jpg";
-      });
-    })).then(function () { return ICONES_J; });
-  }
-  var SIS_CH = [["agua_fria", "AF"], ["agua_quente", "AQ"], ["esgoto", "ES"], ["pluvial", "AP"]];
-  function sisChamada(a, sis) {
-    var L = arr(a.sistemas);
-    return SIS_CH.filter(function (s) { return sis.indexOf(s[0]) >= 0; }).map(function (s) {
-      return '<label title="Mostrar ' + s[1] + ' neste detalhe" style="font-size:11px"><input type="checkbox" data-hpr-chsis="' + esc(a.chamada) + '" value="' + s[0] + '"' + marcado(!L.length || L.indexOf(s[0]) >= 0) + '>' + s[1] + '</label>';
-    }).join(" ");
-  }
-  /* grava na chamada (vista do BIM) os sistemas marcados; todos marcados = vazio (mostra tudo, inclusive sistema que surgir depois) */
-  function gravarSisChamada(raiz, idCh) {
-    var M = global.BimModeloVista; if (!M || !M.estado) return false;
-    var v = (M.estado().vistas || {})[idCh]; if (!v) return false;
-    var cx = [].slice.call(raiz.querySelectorAll('[data-hpr-chsis]')).filter(function (e) { return e.getAttribute("data-hpr-chsis") === idCh; });
-    var marc = cx.filter(function (e) { return e.checked; }).map(function (e) { return e.value; });
-    if (!marc.length) { cx.forEach(function (e) { e.checked = true; }); marc = cx.map(function (e) { return e.value; }); }   /* detalhe sem sistema nenhum não existe: volta a mostrar todos */
-    if (marc.length === cx.length) delete v.hidSistemas; else v.hidSistemas = marc;
-    try { if (M.gravar) M.gravar(); } catch (eG) {}
-    return true;
-  }
-  function opcoesDe(ctx, cfg) {
-    var em = (ctx && ctx.empresa) || {}, ob = (ctx && ctx.obra) || {}, c = HP().normalizarConfig(cfg);
-    return { pavimentos: arr(ctx && ctx.pavimentos), formato: c.formato, escala: c.escala, prefixo: c.prefixo, revisao: c.revisao, descricaoRevisao: c.descricaoRevisao,
-             sistemas: c.sistemas, conjuntos: c.conjuntos, isoFormato: c.isoFormato, nivelPlanta: c.nivelPlanta, arquitetura: c.arquitetura, mostrarCalculo: c.mostrarCalculo, cotaFundo: c.cotaFundo, etiquetasTela: c.etiquetasTela, chamadaProduto: c.chamadaProduto, qr: c.qr, portal: c.portal, perspectiva: c.perspectiva, contexto: c.contexto, mosaico: c.mosaico,
-             empresa: em.nome ? em : "", responsavel: txt(em.responsavel), registro: txt(em.crea), tituloProfissional: txt(em.titulo),
-             obra: txt(ob.nome), proprietario: txt(ob.clienteNome), contratante: txt(ob.clienteNome), local: txt(ob.local || ob.endereco), logo: (ctx && ctx.logo) || null,
-             ambientes: arr(ctx && ctx.ambientes).length ? ctx.ambientes : (chamadasDe(ctx).length ? ambientesDoCtx(ctx) : undefined),   /* as chamadas de detalhe da planta mandam; sem elas, o gerador faz os automáticos */
-             /* 14/11/2026: perspectiva e isométrico = FOTO da cena do BIM (a peça como está na tela), não um desenho refeito */
-             foto3d: global.BIM && global.BIM.fotoIso ? function (o) { return global.BIM.fotoIso(o); } : undefined, icones: ICONES_J,
-             /* ETAPA 3: o ajuste manual por vista (js/hidpranchasedit.js) vale em TODA geração (a tela, o Gerar documentos, o regerar da edição) */
-             ajustes: global.HidPranchasEdit ? global.HidPranchasEdit.ler(ctx && ctx.obraKey) : undefined, cacheFotos: CACHE_FOTOS };
-  }
-  /* o registro das folhas no BIM (Store bim_pranchas): as folhas prontas entram como IMAGEM INTEIRA (a folha gerada fora,
-     com carimbo); o desenho em si fica só na sessão (refeito pelo Gerar — a folha nunca guarda uma cópia velha) */
-  function mesclarRegistro(r, existente, obraId, o) {
-    o = o || {};
-    /* o papel de CADA folha: o que a pessoa desenha é em mm do papel dela, e os isométricos podem sair num formato diferente das plantas */
-    var folhas = r.folhas.map(function (f, i) { return { id: "hid-" + f.id, n: i + 1, conteudo: f.numero + " - " + f.titulo, escala: f.escala, blocos: [], imagemInteira: "hidsvg:" + f.id, formato: f.formato }; });
-    var reg = { nome: o.nome || "Pranchas do hidrossanitário", origem: o.origem || "hidro", formato: r.folhas[0] ? r.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: folhas };
-    if (existente && existente.id) { reg.id = existente.id; reg.criadoEm = existente.criadoEm; }
-    reg.obraId = txt(obraId);
-    /* ⚠ o desenho à mão e as folhas da pessoa passam para o registro novo (js/prancha.js manterDesenho). mesclar = a folha avulsa (perspectiva de UM ambiente):
-       as outras folhas do conjunto ficam como estão */
-    return PRN().manterDesenho(reg, existente, { parcial: !!o.mesclar });
-  }
-  function registroFolhas(r, existente, obraId, o) { return mesclarRegistro(r, existente, obraId, o).reg; }
-  function PRN() { return global.Prancha || require("./prancha.js"); }
-  function FPD() { return global.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null); }
-  /* o registro que já existe no BIM para esta geração (null = nunca gerou) */
-  function registroSalvo(ctx, o) {
-    var BF = global.BimFolhaUI, org = (o && o.origem) || "hidro", regs = [];
-    if (!BF || !BF.registros) return null;
-    try { regs = arr(BF.registros()); } catch (e) { regs = []; }
-    return regs.filter(function (x) { return x && x.origem === org; })[0] || null;   /* BF.registros() já é só o da obra aberta */
-  }
-  /* o mesmo r, com o que a pessoa desenhou dentro do SVG de cada folha (só para o que sai em arquivo: a aba de folha desenha por cima da imagem) */
-  function comDesenho(r, ctx, o) {
-    var ex = registroSalvo(ctx, o), FP = FPD(); if (!ex || !FP || !FP.comBlocos) return r;
-    var reg = registroFolhas(r, ex, txt(ex.obraId), o), por = {};
-    arr(reg.folhas).forEach(function (f) { if (arr(f.blocos).length && f.imagemInteira) por[f.imagemInteira] = f.blocos; });
-    if (!Object.keys(por).length) return r;
-    var r2 = {}; Object.keys(r).forEach(function (k) { r2[k] = r[k]; });
-    r2.folhas = r.folhas.map(function (f) {
-      var bl = por["hidsvg:" + f.id]; if (!bl) return f;
-      var q = {}; Object.keys(f).forEach(function (k) { q[k] = f[k]; }); q.svg = FP.comBlocos(f.svg, bl); return q;
-    });
-    return r2;
-  }
-  function dataUrlSvg(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
-
-  /* ------------------------------------------------------------ tela */
-  function marcado(v) { return v ? " checked" : ""; }
-  /* ⚠ 25/12/2026 (casa de referência: 6 desconectores longe da ventilação): o erro de cálculo não sai escrito na prancha (decisão do RT), então ele é avisado AQUI, antes de gerar.
-     Antes só aparecia depois, na pergunta de exportar. Gerar continua livre: o desenho não muda e a decisão é do calculista. */
-  function errosCalculoHtml(r) {
-    var e = arr(r && r.avisos).filter(function (a) { return a && a.gravidade === "erro"; });
-    if (!e.length) return "";
-    return '<div data-hpr="errocalc" role="alert" style="grid-column:1/-1;border:1px solid var(--vermelho);border-radius:var(--raio-sm);padding:8px"><b style="color:var(--vermelho)">Antes de gerar, conferir ' + e.length + (e.length > 1 ? " erros" : " erro") + ' de cálculo</b> <span class="muted">(não saem escritos nas pranchas)</span>' +
-      '<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + e.map(function (a) { return "<li>" + esc(a.texto) + "</li>"; }).join("") + "</ul></div>";
-  }
-  /* o que falta confirmar no projeto: saiu das pranchas (26/12/2026) e é aqui que a pessoa vê, antes de gerar; o memorial também lista */
-  function confirmarHtml(r) {
-    var P = HP(), L = P && P.listaConfirmar ? P.listaConfirmar(r) : [];
-    if (!L.length) return "";
-    return '<div data-hpr="confirmar" style="grid-column:1/-1;border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><b>' + L.length + (L.length > 1 ? " itens a confirmar" : " item a confirmar") + ' no projeto</b> <span class="muted">(não saem escritos nas pranchas; constam no memorial)</span>' +
-      '<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + L.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>";
-  }
-  function html(ctx, cfg) {
-    var P = HP(), sis = sistemasDoResultado(ctx.resultado), ambs = ambientesDoCtx(ctx), em = ctx.empresa || {}, ob = ctx.obra || {};
-    var h = '<div data-hpr="tela" data-modal-largo="1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px">';
-    h += errosCalculoHtml(ctx.resultado);
-    h += confirmarHtml(ctx.resultado);
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Disciplinas e sistemas</b></legend>' +
-      sis.map(function (s) { return '<label style="display:block"><input type="checkbox" data-hpr-sis="' + s + '"' + marcado(!cfg.sistemas.length || cfg.sistemas.indexOf(s) >= 0) + "> " + esc(NOME_SIS[s] || s) + "</label>"; }).join("") + "</fieldset>";
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
-      '<label>Folha <select data-hpr="formato">' + P.FORMATOS.map(function (f) { return '<option value="' + f + '"' + (cfg.formato === f ? " selected" : "") + ">" + (f === "AUTO" ? "Automática (a menor que cabe)" : f) + "</option>"; }).join("") + "</select></label><br>" +
-      '<label>Escala da planta <select data-hpr="escala">' + ESCALAS.map(function (e) { return '<option value="' + e + '"' + (String(cfg.escala) === e ? " selected" : "") + ">" + (e === "auto" ? "Automática (a maior que cabe)" : "1:" + e) + "</option>"; }).join("") + '</select></label> <span data-hpr="escdica" class="muted" style="font-size:11px"></span><br>' +
-      '<label>Planta <select data-hpr="nivel"><option value="medio"' + (cfg.nivelPlanta !== "baixo" ? " selected" : "") + '>Médio (tubo cheio, conexão cinza)</option><option value="baixo"' + (cfg.nivelPlanta === "baixo" ? " selected" : "") + ">Baixo (linha única)</option></select></label><br>" +
-      '<label><input type="checkbox" data-hpr="arq"' + marcado(cfg.arquitetura) + "> Arquitetura em meio-tom</label><br>" +
-      '<label><input type="checkbox" data-hpr="calc"' + marcado(cfg.mostrarCalculo === true) + "> Vista de cálculo: escrever pressões e UHC no isométrico (na de montagem o cálculo fica na tabela)</label><br>" +
-      '<label><input type="checkbox" data-hpr="cf"' + marcado(cfg.cotaFundo !== false) + "> Cota de fundo (CF) nas caixas e pontas do esgoto, relativa ao piso acabado</label><br>" +
-      '<label><input type="checkbox" data-hpr="etqtela"' + marcado(cfg.etiquetasTela !== false) + "> Usar na planta as etiquetas de tubo postas na planta da tela (texto e lugar)</label><br>" +
-      '<label><input type="checkbox" data-hpr="produto"' + marcado(cfg.chamadaProduto === true) + "> Chamada com o nome do produto nos registros (fabricante e descrição do catálogo)</label></fieldset>";
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Numeração e revisão</b></legend>' +
-      '<label>Prefixo <input data-hpr="prefixo" value="' + esc(cfg.prefixo) + '" size="6"></label> <span class="muted">→ ' + esc(cfg.prefixo) + "-01, " + esc(cfg.prefixo) + "-02…</span><br>" +
-      '<label>Revisão <input data-hpr="revisao" value="' + esc(cfg.revisao) + '" size="4"></label><br>' +
-      '<label>Descrição <input data-hpr="descrev" value="' + esc(cfg.descricaoRevisao) + '" style="width:100%"></label></fieldset>';
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>O que gerar</b></legend>' +
-      P.CONJUNTOS.map(function (k) { return '<label style="display:block"><input type="checkbox" data-hpr-cj="' + k + '"' + marcado(cfg.conjuntos[k] !== false) + "> " + esc(P.ROTULO_CONJUNTO[k]) + "</label>"; }).join("") +
-      '<label style="display:block;margin-top:6px">Folha dos isométricos (prancha única) <select data-hpr="isoformato">' + P.K2.isos.formatos.map(function (f) { return '<option value="' + f + '"' + (cfg.isoFormato === f ? " selected" : "") + ">" + f + "</option>"; }).join("") + "</select></label>" +
-      '<label>Parede, piso e louça <select data-hpr="contexto" title="Só linhas: a arquitetura e o contexto saem em arestas cinza bem claro, sem preenchimento — o tubo e a conexão ficam sempre por cima. Meio-tom: o preenchimento cinza translúcido de antes.">' + [["linhas", "Só linhas (padrão)"], ["translucido", "Meio-tom translúcido"]].map(function (v) { return '<option value="' + v[0] + '"' + (cfg.contexto === v[0] ? " selected" : "") + ">" + v[1] + "</option>"; }).join("") + "</select></label></fieldset>";
-    var deCh = ambs.length && ambs[0].chamada;
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>' + (deCh ? "Detalhes (chamadas da planta, na ordem)" : "Perspectiva 3D por ambiente") + '</b></legend>' +
-      (deCh ? '<p class="muted" style="font-size:11px;margin:0 0 4px">Cada chamada de detalhe que você puxou na planta vira um detalhe, na ordem em que foi feita. Desmarque o sistema que o detalhe não deve mostrar.</p>' : '') +
-      (ambs.length ? ambs.map(function (a) { return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label style="flex:1"><input type="checkbox" data-hpr-amb="' + esc(a.nome) + '"' + marcado(!cfg.perspectiva.ambientes.length || cfg.perspectiva.ambientes.indexOf(a.nome) >= 0) + "> " + (a.chamada ? esc(a.numero) + " · " : "") + esc(a.nome) + '</label>' + (a.chamada ? sisChamada(a, sis) : '') + '<button class="btn sm ghost" data-hpr-3d="' + esc(a.id) + '" title="Prévia: abre o 3D só deste ambiente (caixa de corte e arquitetura translúcida)">3D do ambiente</button></div>'; }).join("")
-        : '<p class="muted">Nenhum ambiente com aparelho no modelo.</p>') +
-      '<label>Vista <select data-hpr="vista" title="Automática: o sistema escolhe, entre SE, SO, NE e NO, a câmera com menos tubo oculto em cada ambiente">' + ["AUTO", "SE", "SO", "NO", "NE"].map(function (v) { return '<option value="' + v + '"' + ((v === "AUTO" ? cfg.perspectiva.auto : (!cfg.perspectiva.auto && cfg.perspectiva.vista === v)) ? " selected" : "") + ">" + (v === "AUTO" ? "Automática (menor oclusão)" : v) + "</option>"; }).join("") + "</select></label></fieldset>";
-    h += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Carimbo e saída</b></legend>' +
-      '<div class="muted" style="font-size:12px">Carimbo RA com o cadastro da empresa e da obra:<br>' + esc(em.nome || "(empresa sem nome no cadastro)") + " · RT " + esc(em.responsavel || "—") + " " + esc(em.crea || "") + "<br>Obra: " + esc(ob.nome || "—") + "</div>" +
-      '<label>QR do portal da obra (link) <input data-hpr="qr" value="' + esc(cfg.qr) + '" style="width:100%" placeholder="vazio = sem QR"></label>' +
-      '<label style="display:block"><input type="checkbox" data-hpr-out="pdf" checked> PDF vetorial</label><label style="display:block"><input type="checkbox" data-hpr-out="dxf" checked> DXF com carimbo (abre no CAD e salva em DWG)</label>' +
-      '<label style="display:block"><input type="checkbox" data-hpr-out="abas" checked> Abrir nas abas de folha do BIM</label>' +
-      '<label style="display:block"><input type="checkbox" data-hpr-out="zip"> <b>Pasta .zip com o projeto completo</b><br><span class="muted" style="font-size:11.5px">pranchas, memorial de cálculo, memorial descritivo, manual, planilhas e orçamento</span></label>' +
-      /* 16/11/2026: o CAD único (DXF) e o DWG com uma viewport por vista na escala (data-bloco/data-escala das folhas) — js/bimcadui.js só fornece o HTML, a sonda e a geração */
-      (global.BimCadUI && global.BimCadUI.opcoesHtml ? global.BimCadUI.opcoesHtml("bcad") : "") + '</fieldset>';
-    return h + '</div><div data-hpr="msg" class="muted" style="margin-top:8px;font-size:12.5px"></div>';
-  }
-  /* lê a tela → configuração (puro sobre um "leitor" de elementos; no navegador é o document) */
-  function configDaTela(raiz, base) {
-    var c = clone(base), q = function (s) { return raiz.querySelector(s); }, qa = function (s) { return Array.prototype.slice.call(raiz.querySelectorAll(s)); };
-    var sis = qa("[data-hpr-sis]"), marc = sis.filter(function (e) { return e.checked; }).map(function (e) { return e.getAttribute("data-hpr-sis"); });
-    c.sistemas = marc.length === sis.length ? [] : marc;
-    if (q('[data-hpr="formato"]')) c.formato = q('[data-hpr="formato"]').value;
-    if (q('[data-hpr="escala"]')) c.escala = q('[data-hpr="escala"]').value;
-    if (q('[data-hpr="isoformato"]')) c.isoFormato = q('[data-hpr="isoformato"]').value;
-    if (q('[data-hpr="nivel"]')) c.nivelPlanta = q('[data-hpr="nivel"]').value;
-    if (q('[data-hpr="arq"]')) c.arquitetura = !!q('[data-hpr="arq"]').checked;
-    if (q('[data-hpr="calc"]')) c.mostrarCalculo = !!q('[data-hpr="calc"]').checked;
-    if (q('[data-hpr="cf"]')) c.cotaFundo = !!q('[data-hpr="cf"]').checked;
-    if (q('[data-hpr="etqtela"]')) c.etiquetasTela = !!q('[data-hpr="etqtela"]').checked;
-    if (q('[data-hpr="produto"]')) c.chamadaProduto = !!q('[data-hpr="produto"]').checked;
-    if (q('[data-hpr="prefixo"]')) c.prefixo = q('[data-hpr="prefixo"]').value;
-    if (q('[data-hpr="revisao"]')) c.revisao = q('[data-hpr="revisao"]').value;
-    if (q('[data-hpr="descrev"]')) c.descricaoRevisao = q('[data-hpr="descrev"]').value;
-    if (q('[data-hpr="qr"]')) c.qr = q('[data-hpr="qr"]').value;
-    c.conjuntos = c.conjuntos || {}; qa("[data-hpr-cj]").forEach(function (e) { c.conjuntos[e.getAttribute("data-hpr-cj")] = !!e.checked; });
-    var am = qa("[data-hpr-amb]"), amM = am.filter(function (e) { return e.checked; }).map(function (e) { return e.getAttribute("data-hpr-amb"); });
-    var vSel = q('[data-hpr="vista"]') ? q('[data-hpr="vista"]').value : "AUTO";
-    c.contexto = q('[data-hpr="contexto"]') ? q('[data-hpr="contexto"]').value : "linhas";
-    c.perspectiva = { vista: vSel, auto: vSel === "AUTO", ambientes: amM.length === am.length ? [] : amM };
-    return HP().normalizarConfig(c);
-  }
-  function baixar(nome, dados, mime) {
-    /* teste de 1 hora (js/testemodulo.js): entregável em teste sai com a marca; módulo vencido não sai */
-    if (global.TesteModulo && TesteModulo.marcarArquivo) { var wT = TesteModulo.marcarArquivo(nome, dados, mime, "modela:hidraulica"); if (!wT) return false; nome = wT.nome; dados = wT.dados; }
-    var d = global.document; if (!d) return false;
-    try { var bl = new Blob([dados], { type: mime }), u = URL.createObjectURL(bl), a = d.createElement("a"); a.href = u; a.download = nome; d.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 5000); return true; } catch (e) { return false; }   // hid:ok 5 s até soltar a URL do arquivo
-  }
-  function toast(t, k) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info"); } catch (e) {} }
-
-  /* ------------------------------------------------------------ gerar */
-  function gerar(ctx, cfg, saida) {
-    var P = HP(); saida = saida || { pdf: true, dxf: true, abas: true };
-    if (!P) return { ok: false, avisos: ["js/hidpranchas.js não carregou."] };
-    if (!ctx || !ctx.resultado) return { ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
-    if (!saida.manterCache) limparCacheFotos();
-    var c = P.normalizarConfig(cfg), r = P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c));
-    return entregar(ctx, c, r, saida);
-  }
-  /* ⚠ O BOTÃO usa este (16/12/2026, o Rogério: "tem que mostrar a porcentagem, senão o cliente acha que travou"): a MESMA geração do gerar(), em passos
-     (HidPranchas.gerarPassos: uma folha por vez, a tela respira entre elas). aoProgresso(fração 0–1, texto). Devolve uma Promise com o mesmo r do gerar(). */
-  function gerarComBarra(ctx, cfg, saida, aoProgresso) {
-    var P = HP(); saida = saida || { pdf: true, dxf: true, abas: true };
-    if (!P) return Promise.resolve({ ok: false, avisos: ["js/hidpranchas.js não carregou."] });
-    if (!ctx || !ctx.resultado) return Promise.resolve({ ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] });
-    if (!saida.manterCache) limparCacheFotos();
-    var c = P.normalizarConfig(cfg);
-    if (!P.gerarPassos) return Promise.resolve(entregar(ctx, c, P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c)), saida));
-    /* as figuras das caixas antes da 1ª folha: quem gera logo depois de abrir a tela não pode ficar com o desenho de reserva */
-    /* o quadro de materiais leva a FOTO de cada peça: gerar logo ao abrir a janela saía com a figura vetorial, porque as fotos ainda estavam chegando */
-    return Promise.all([precarregarIcones(), carregarFiguras()]).then(null, function () {}).then(function () { return P.gerarPassos(ctx.resultado, ctx.modelo, opcoesDe(ctx, c), aoProgresso); }).then(function (r) {
-      if (typeof aoProgresso === "function") { try { aoProgresso(P.K2.passos.fim, "Gravando o PDF e o DXF"); } catch (e) {} }
-      return new Promise(function (ok) { setTimeout(function () { ok(entregar(ctx, c, r, saida)); }, 0); });
-    });
-  }
-  function entregar(ctx, c, r, saida) {
-    var P = HP();
-    if (!r || !r.ok) { ULTIMO.r = r; ULTIMO.ctx = ctx; return r || { ok: false, avisos: [] }; }
-    /* ⚠ o que a pessoa desenhou nas folhas não é apagado, mas se alguma sai, muda de escala ou de papel ela decide ANTES: cancelar não grava nem baixa nada */
-    if (saida.abas) {
-      var exD = registroSalvo(ctx, saida.registro);
-      var txD = exD ? PRN().textoAvisosDesenho(mesclarRegistro(r, exD, txt(exD.obraId), saida.registro).avisos) : "";
-      if (txD) {
-        var okD = true; try { okD = typeof global.confirm === "function" ? !!global.confirm(txD) : true; } catch (eD) { okD = true; }
-        if (!okD) return { ok: false, cancelado: true, folhas: [], avisos: ["Geração cancelada: as folhas ficaram como estavam."] };
-      }
-    }
-    ULTIMO.r = r; ULTIMO.ctx = ctx;
-    gravarMemoria(ctx.obraKey, c);
-    var nome = (r.prefixo || "HID") + "-" + (r.revisao || "R00") + " projeto hidrossanitario";
-    r.arquivos = [];
-    /* 17/11/2026: o auditor da folha é gate. Não liberado (folha reprovada ou erro de cálculo pendente) = pergunta antes de entregar o PDF/DXF "para obra" */
-    var audR = r.auditoria || {}, nRep = audR.reprovadas || 0;
-    if (r.liberado === false && (saida.pdf || saida.dxf || saida.zip)) {
-      var errNL = arr(r.avisos).filter(function (a) { return /^Erro de cálculo: /.test(a); }), txNL = "Conferir antes de emitir:" + (errNL.length ? "\n- " + errNL.length + " erro(s) de cálculo pendente(s)" : "") + (nRep ? "\n- " + nRep + " folha(s) com pendência no auditor" : "") + "\n\nIsso não sai escrito nas pranchas. Exportar o PDF/DXF?";
-      /* 17/12/2026: o PDF 11 saiu sem planta porque "Plantas" estava desmarcado na memória da obra, e nada avisou */
-      var avP = arr(r.avisos).filter(function (a0) { return /Plantas desmarcadas/.test(a0); })[0]; if (avP) txNL += "\n\nAtenção: " + avP;
-      var okExp = true; try { okExp = typeof global.confirm === "function" ? !!global.confirm(txNL) : true; } catch (eC) { okExp = true; }
-      if (!okExp) { saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro }; r.exportacaoRecusada = true; }
-    }
-    var rm = (saida.pdf || saida.dxf || saida.zip) ? comDesenho(r, ctx, saida.registro) : r;
-    /* ZIP marcado: o PDF (sempre, o manual aponta para ele) e o DXF vão DENTRO do pacote, em vez de baixar soltos; quem fecha o pacote é o js/hiddocumentosui.js */
-    if (saida.zip) {
-      r.paraZip = []; var pz = P.exportar(rm, "pdf"); if (pz) r.paraZip.push({ nome: "projeto-hidrossanitario.pdf", dados: pz, mime: "application/pdf", tipo: "pranchas" });
-      if (saida.dxf) { var dz = P.exportar(rm, "dxf"); if (dz) r.paraZip.push({ nome: "projeto-hidrossanitario.dxf", dados: dz, mime: "application/dxf", tipo: "pranchas" }); }
-      saida = { pdf: false, dxf: false, abas: saida.abas, registro: saida.registro };
-    }
-    if (saida.pdf) { var pdf = P.exportar(rm, "pdf"); if (pdf && baixar(nome + ".pdf", pdf, "application/pdf")) r.arquivos.push(nome + ".pdf"); }
-    if (saida.dxf) { var dxf = P.exportar(rm, "dxf"); if (dxf && baixar(nome + ".dxf", dxf, "application/dxf")) r.arquivos.push(nome + ".dxf"); }
-    if (saida.abas) r.abas = abrirNasAbas(r, ctx, saida.registro);
-    return r;
-  }
-  /* 15/11/2026: UMA fonte só para "gerar as folhas": o Gerar documentos (hiddocumentosui.js) chama aqui e leva as MESMAS opções do botão de
-     pranchas do BIM (foto do modelo, ícones, configuração memorizada da obra). Sem efeito colateral: não baixa, não grava, não abre aba. */
-  function montar(ctx, cfg) {
-    var P = HP(); if (!P) return { ok: false, folhas: [], avisos: ["js/hidpranchas.js não carregou."] };
-    if (!ctx || !ctx.resultado) return { ok: false, folhas: [], avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
-    var base = lerMemoria(ctx.obraKey), c; Object.keys(cfg || {}).forEach(function (k) { base[k] = cfg[k]; }); c = P.normalizarConfig(base);
-    limparCacheFotos();
-    var r = P.gerar(ctx.resultado, ctx.modelo, opcoesDe(ctx, c));
-    return r && r.ok ? comDesenho(r, ctx) : r;
-  }
-  /* as folhas nas ABAS DE FOLHA do BIM: um registro só por obra (o Gerar de novo SUBSTITUI as folhas — idempotente) */
-  function abrirNasAbas(r, ctx, o) {
-    o = o || {};
-    var BF = global.BimFolhaUI; if (!BF || !BF.salvarRegistro || !global.Store) return null;
-    var exist = registroSalvo(ctx, o);
-    var salvo = BF.salvarRegistro(registroFolhas(r, exist, ctx && ctx.obraId != null ? ctx.obraId : (ctx && ctx.obraKey), o));   /* a obra do BIM (o registro só aparece na obra dele) */
-    if (!salvo) return null;
-    BF._imagensExternas = BF._imagensExternas || {};
-    r.folhas.forEach(function (f) { BF._imagensExternas["hidsvg:" + f.id] = dataUrlSvg(f.svg); });
-    var id = BF.idFolha(salvo.id, "hid-" + r.folhas[0].id);
-    /* ETAPA 3: o desenho AUTOMÁTICO de cada folha fica guardado no projeto (IndexedDB, por obra): a folha reabre depois de recarregar o app e o ajuste manual
-       (viewport, rótulos, camadas) se aplica por cima dele sem refazer nada. Só o conjunto principal (a perspectiva avulsa de um ambiente não substitui o conjunto). */
-    if ((!o.origem || o.origem === "hidro") && !o.mesclar && global.HidPranchasEditUI) { try { global.HidPranchasEditUI.registrar(r, txt(ctx && ctx.obraKey) || "geral"); } catch (eR) { /* sem a edição: a folha segue como imagem */ } }
-    try { if (!o.semAbrir && BF.ativo && BF.ativo()) BF.abrir(id); } catch (e) { /* sem a casca do BIM: fica no registro */ }
-    return { registro: salvo.id, primeira: id, folhas: r.folhas.length };
-  }
-
-  /* ETAPA 3: refaz a geração com o ajuste manual atual (o da edição de folha), SEM baixar nada e SEM tirar o foco da aba; o cache de fotos faz refazer só o que mudou.
-     Contexto: o que está aberto agora (modelo e resultado vivos); sem Dimensionar depois de recarregar o app devolve null (o ajuste fica guardado e entra na próxima geração). */
-  function regerar() {
-    var ctx = null; try { ctx = ctxAtual(); } catch (e) { ctx = null; }
-    /* ⚠ 17/12/2026 (o Rogério: "cliquei no SO e não acontece mais nada; antes acontecia"): o resultado do cálculo só vive na SESSÃO. Depois de o app reiniciar
-       (atualização para a 1.2.567, ou recarregar), as folhas reabrem do registro mas o HidCalcUI.estado.resultado está vazio — o regerar desistia e o recado
-       "dimensione de novo" ficava no rodapé do painel, fora da vista. Com o modelo aberto, refaz o cálculo sozinho (modo automático: não mexe no projeto). */
-    if ((!ctx || !ctx.resultado) && ctx && ctx.modelo && global.HidCalcUI && global.HidCalcUI.dimensionar) { try { if (global.HidCalcUI.dimensionar(true)) ctx = ctxAtual(); } catch (eD) { /* segue sem */ } }
-    if (!ctx || !ctx.resultado || !ctx.modelo) ctx = ULTIMO.ctx;
-    if (!ctx || !ctx.resultado || !ctx.modelo) return null;
-    if (obraMudou(ctx)) return null;   /* a geração guardada é de outra obra */
-    /* a folha leva a nota do DN e substitui as que estavam: passa pela mesma trava/aceite da emissão; sem aceite, nada é gravado */
-    var CU = global.HidCalcUI, tv = CU && CU.travaDn ? CU.travaDn() : null;
-    if (tv && tv.bloqueia) return { ok: false, bloqueado: true, texto: tv.texto, avisos: [tv.texto] };
-    var r = null; try { r = gerar(ctx, lerMemoria(ctx.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (e2) { r = null; }
-    return r && (r.ok || r.cancelado) ? r : null;
-  }
-
-  /* ------------------------------------------------------------ prévia 3D do ambiente na modelagem */
-  function abrir3dAmbiente(amb, ctx, o) {
-    o = o || {};
-    var B = global.BIM; if (!amb || !B) return false;
-    var pv = arr(ctx && ctx.pavimentos)[0] || { cota: 0 }, base = isFinite(+amb.base) ? +amb.base : (+pv.cota || 0), Kp = HP().K2;
-    try { if (global.Gestao && global.Gestao._bimVxAtivar) global.Gestao._bimVxAtivar("3d"); } catch (eA) { /* sem abas */ }
-    var y0 = base - Kp.perspFundo, y1 = base + Kp.perspAltura;
-    /* a altura da caixa acompanha a rede do cômodo (o esgoto no rebaixo, o ramal no forro) */
-    try { arr(ctx.modelo.estado.instalacoes.trechos).forEach(function (t) { [t.p1, t.p2].forEach(function (p) { if (p.x >= amb.x0 && p.x <= amb.x1 && p.z >= amb.z0 && p.z <= amb.z1) { y0 = Math.min(y0, p.y - Kp.perspFundo); y1 = Math.max(y1, Math.min(p.y, base + Kp.perspAlturaMax)); } }); }); } catch (e0) { /* sem rede */ }
-    var min = [amb.x0, y0, amb.z0], max = [amb.x1, y1, amb.z1];
-    try { if (B.vistaInstalacoes) B.vistaInstalacoes(true); } catch (e) { /* sem a vista Instalações */ }
-    var ok = false;
-    try { ok = B.caixaCorteEm ? B.caixaCorteEm(min, max, HP().K2.iso3d) : false; } catch (e2) { ok = false; }
-    if (ok && o.salvar !== false) salvarVista3d(amb, min, max, ctx);
-    toast(ok ? "3D do ambiente " + amb.nome + ": caixa de corte no cômodo, arquitetura translúcida" + (o.salvar !== false ? " — salvo no Navegador como “3D — " + amb.nome + "”." : ".") : "Não consegui abrir o 3D do ambiente (a vista 3D ainda não abriu).", ok ? "ok" : "aviso");
-    return ok;
-  }
-  /* o "3D — <ambiente>" fica no Navegador de projeto (Pontos de vista): um registro por ambiente (abrir de novo SUBSTITUI);
-     a câmera isométrica e a CAIXA DE CORTE do cômodo (hid3d) — reabrir pelo Navegador refaz a caixa (reabrir3d) */
-  function salvarVista3d(amb, min, max, ctx) {
-    var St = global.Store, BV = global.BimVista, G = global.Gestao; if (!St || !BV) return null;
-    var eid = null; try { eid = global.Auth && global.Auth.empresaId ? global.Auth.empresaId() : null; } catch (e) { eid = null; }
-    var obra = ctx && ctx.obraId != null ? ctx.obraId : (G ? G._bimSel || "" : ""), c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-    var dd = Math.sqrt(Math.pow(max[0] - min[0], 2) + Math.pow(max[1] - min[1], 2) + Math.pow(max[2] - min[2], 2));
-    var v = BV.vista({ obraId: obra, nome: "3D — " + amb.nome, criadoEm: new Date().toISOString(), completa: false, camera: { pos: [c[0] + dd, c[1] + dd, c[2] + dd], alvo: c, up: [0, 1, 0], fov: HP().K2.fov3d } });
-    if (!v) return null;
-    var exist = []; try { exist = arr(St.listar(eid, "bim_vistas")).filter(function (x) { return x && x.hid3d && x.hid3d.ambiente === amb.id && String(x.obraId || "") === String(obra || ""); }); } catch (e2) { exist = []; }
-    if (exist[0]) v.id = exist[0].id;
-    v.hid3d = { ambiente: amb.id, nome: amb.nome, min: min, max: max };
-    var salvo = null; try { salvo = St.salvar(eid, "bim_vistas", v); } catch (e3) { salvo = null; }
-    try { if (G && G._bimVistaRender) G._bimVistaRender(); if (G && G._nivArvore) G._nivArvore(); } catch (e4) { /* sem navegador */ }
-    return salvo;
-  }
-  function reabrir3d(v) {
-    var B = global.BIM, h = v && v.hid3d; if (!B || !h) return false;
-    try { if (global.Gestao && global.Gestao._bimVxAtivar) global.Gestao._bimVxAtivar("3d"); } catch (e) { /* sem abas */ }
-    try { if (B.vistaInstalacoes) B.vistaInstalacoes(true); } catch (e2) { /* sem a vista Instalações */ }
-    var ok = false; try { ok = B.caixaCorteEm ? B.caixaCorteEm(h.min, h.max, HP().K2.iso3d) : false; } catch (e3) { ok = false; }
-    toast(ok ? "3D — " + h.nome + ": a caixa de corte do cômodo de volta." : "Não consegui reabrir o 3D do ambiente.", ok ? "ok" : "aviso");
-    return ok;
-  }
-  /* o AMBIENTE do BIM (o cômodo desenhado) pelo id: a caixa pelo contorno calculado e a base */
-  function ambienteBim(fid) {
-    var B = global.BIM, st = null; try { st = B && B.editarEstado ? B.editarEstado() : null; } catch (e) { st = null; }
-    var est = st && st.estado, id = txt(fid).replace(/^edit:/, ""), a = arr(est && est.ambientes).filter(function (x) { return x && x.id === id; })[0];
-    var ct = a && a.calc ? arr(a.calc.contorno) : []; if (!a || ct.length < HP().K2.minContorno) return null;
-    var xs = ct.map(function (q) { return +q.x; }), zs = ct.map(function (q) { return +q.z; });
-    return { id: "bim:" + a.id, ambienteBim: a.id, nome: txt(a.nome || "Ambiente").toUpperCase(), x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs),
-             base: a.calc && isFinite(+a.calc.base) ? +a.calc.base : null };
-  }
-  /* o contexto da tela a partir do que está aberto (para a ação do ambiente, fora da tela Gerar pranchas) */
-  function ctxAtual() {
-    var B = global.BIM, st = null; try { st = B && B.editarEstado ? B.editarEstado() : null; } catch (e) { st = null; }
-    var em = {}, ob = {}, logo = null, G = global.Gestao, pavs = [];
-    try { if (global.Empresa && global.Empresa.dados) em = global.Empresa.dados() || {}; if (global.Empresa && global.Empresa.logo) logo = global.Empresa.logo(); } catch (e1) {}
-    try { if (G && G._bimSel && global.Store && global.Auth) ob = global.Store.obter(global.Auth.empresaId(), "obras", G._bimSel) || {}; } catch (e2) {}
-    try { arr(global.BimEdit && global.BimEdit.niveisAtuais ? global.BimEdit.niveisAtuais() : []).forEach(function (n) { if (n && isFinite(n.elevacao) && !/terreno|funda|sondag|cobertura|telhado/i.test(n.nome || "")) pavs.push({ nome: n.nome || "Nível", cota: n.elevacao }); }); } catch (e3) {}
-    var R = global.HidCalcUI && global.HidCalcUI.estado ? global.HidCalcUI.estado.resultado : null;
-    if (R && global.HidCalcUI.resultadoDocumentos) R = global.HidCalcUI.resultadoDocumentos();   /* a folha leva o DN do desenho (conferência), nunca o calculado */
-    return { resultado: R, modelo: st ? { estado: st.estado, avaliarFam: B.familiaAvaliar } : null, pavimentos: pavs, empresa: em, obra: ob, logo: logo,
-             obraKey: String((G && G._bimSel) || "geral"), obraId: String((G && G._bimSel) || "") };
-  }
-  /* o contexto guardado (tela aberta, 3D do ambiente) → o mesmo com o cálculo e o modelo DE AGORA: cada arquivo sai de uma versão só */
-  function obraMudou(ctx) { var G = global.Gestao; return String((ctx && ctx.obraId) || "") !== String((G && G._bimSel) || ""); }
-  var MSG_OBRA = "A obra aberta mudou desde o pedido: pedido cancelado, nada foi salvo. Abra a obra certa e peça de novo.";
-  /* mesma obra: o contexto INTEIRO é lido de novo (pavimentos, obra, carimbo, cálculo e modelo). Obra trocada → null */
-  function ctxFresco(ctx) {
-    var C = global.HidCalcUI;
-    if (!ctx) return ctx;
-    if (obraMudou(ctx)) { toast(MSG_OBRA, "aviso"); return null; }
-    if (!C || !C.resultadoDocumentos || !C.estado || !C.estado.resultado) return ctx;
-    var agora = ctxAtual();
-    if (!agora.resultado) return ctx;
-    var cx = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) cx[k] = ctx[k];
-    for (k in agora) if (Object.prototype.hasOwnProperty.call(agora, k) && (k !== "modelo" || agora.modelo)) cx[k] = agora[k];
-    return cx;
-  }
-  /* "Para a prancha": a perspectiva SÓ deste ambiente, numa folha do registro "Perspectivas do hidrossanitário" */
-  function paraPrancha(amb, ctx) {
-    ctx = ctx || ctxAtual();
-    if (obraMudou(ctx)) { toast(MSG_OBRA, "aviso"); return null; }
-    if (!ctx.resultado) { toast("Dimensione primeiro (Instalações › Dimensionar): a perspectiva leva os DN do cálculo.", "aviso"); return null; }
-    var tvH = global.HidCalcUI && global.HidCalcUI.travaDn ? global.HidCalcUI.travaDn() : null;   /* #87: DN do modelo ≠ calculado → nada sai */
-    if (tvH && tvH.bloqueia) { if (!(global.HidCalcUI.porta && global.HidCalcUI.porta(function () { paraPrancha(amb, ctx); }, "levar a perspectiva para a prancha"))) toast(tvH.texto, "aviso"); return null; }
-    ctx = ctxFresco(ctx);
-    if (amb.ambienteBim && global.BIM && global.BIM.editarEstado) {   /* o ambiente é reachado pelo id: nome e contorno de agora */
-      var ambAgora = ambienteBim(amb.ambienteBim);
-      if (!ambAgora) { toast("O ambiente " + amb.nome + " não existe mais no modelo: nada foi salvo.", "aviso"); return null; }
-      amb = ambAgora;
-    }
-    var c = lerMemoria(ctx.obraKey), cj = {};
-    HP().CONJUNTOS.forEach(function (k) { cj[k] = k === "perspectivas"; });
-    c.conjuntos = cj; c.perspectiva = { vista: c.perspectiva.vista, ambientes: [amb.nome] };
-    var cx = {}; for (var k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) cx[k] = ctx[k];
-    cx.ambientes = [amb];
-    var r = HP().gerar(ctx.resultado, ctx.modelo, opcoesDe(cx, c));
-    if (!r || !r.ok) { toast("A perspectiva não saiu: " + arr(r && r.avisos).join(" "), "aviso"); return r; }
-    r.folhas = r.folhas.filter(function (f) { return f.tipo === "perspectiva"; });
-    r.folhas.forEach(function (f) { f.id = "persp-" + amb.id; });
-    if (!r.folhas.length) { toast("Sem tubulação neste ambiente para a perspectiva.", "aviso"); return r; }
-    r.abas = abrirNasAbas(r, cx, { origem: "hidro-perspectiva", nome: "Perspectivas do hidrossanitário", mesclar: true });
-    toast("Perspectiva de " + amb.nome + " na folha (aba de folha do BIM).", "ok");
-    return r;
-  }
-  /* PERFIL LONGITUDINAL (28/12/2026, js/hidperfil.js): riscou o caminho, a folha abre. Não pede o Dimensionar: o tubo do modelo já traz DN e cota, e a proposta não tem tubo nenhum; com cálculo
-     aberto, o caimento mínimo e o DN são os dele. A3 e A4 não comportam a planta mais o perfil em escala de obra: sai em A2 */
-  function perfilDesenho(refId) {
-    var P = HP(), ctx = ctxAtual(), c, cj = {}, r; if (!P || !ctx.modelo) return null;
-    c = lerMemoria(ctx.obraKey); P.CONJUNTOS.forEach(function (k) { cj[k] = k === "analista"; }); c.conjuntos = cj; if (!/^A[0-2]$/.test(txt(c.formato))) c.formato = "A2";
-    c.prefixo = "PL"; var op = opcoesDe(ctx, c); op.soPerfil = refId;
-    try { r = P.gerar(ctx.resultado || { ok: true, sistemas: {} }, ctx.modelo, op); } catch (e) { toast("A folha do perfil não saiu: " + (e && e.message || e), "erro"); return null; }
-    var pre = "perfil-" + refId; r.folhas = arr(r.folhas).filter(function (f) { return f.id === pre || f.id.indexOf(pre + "-") === 0; });
-    r.ctx = ctx; return r;
-  }
-  function perfilNaFolha(refId) {
-    var r = perfilDesenho(refId), ctx = r && r.ctx; if (!r) return null;
-    if (!r.folhas.length) { toast("A folha do perfil não saiu: " + arr(r.avisos).join(" "), "aviso"); return r; }
-    r.abas = abrirNasAbas(r, ctx, { origem: "hidro-perfil", nome: "Perfis longitudinais", mesclar: true });
-    return r;
-  }
-  /* a seção "Hidrossanitário" nas Propriedades do AMBIENTE selecionado (clique na planta, no corte ou no 3D) */
-  function secaoAmbiente(fid) {
-    var a = ambienteBim(fid); if (!a) return [];
-    return [{ nome: "Hidrossanitário", params: [
-      { id: "hid-3d-amb", rotulo: "3D do ambiente", tipo: "botao", rotuloBotao: "Abrir 3D do ambiente", fn: function () { abrir3dAmbiente(a, ctxAtual(), { salvar: true }); } },
-      { id: "hid-3d-prancha", rotulo: "Perspectiva", tipo: "botao", rotuloBotao: "Para a prancha", fn: function () { paraPrancha(a); } },
-      /* HIDRO-3D: as VISTAS salvas no sistema (a prancha só as coloca) */
-      { id: "hid-vista-iso", rotulo: "Vista", tipo: "botao", rotuloBotao: "Isométrico do ambiente", fn: function () { if (global.HidVistaIsoUI) global.HidVistaIsoUI.isometrico(a, ctxAtual()); } },
-      { id: "hid-vista-planta", rotulo: "Vista", tipo: "botao", rotuloBotao: "Planta do ambiente", fn: function () { if (global.HidVistaIsoUI) global.HidVistaIsoUI.planta(a, ctxAtual()); } }] }];
-  }
-
-  /* fecha o .zip com os documentos; se algum documento não puder sair, as pranchas não se perdem: baixam soltas, com o motivo na tela */
-  function pacoteZip(r, c) {
-    var D = global.HidDocumentosUI, soltas = function (m) { arr(r.paraZip).forEach(function (a) { baixar(a.nome, a.dados, a.mime); }); toast("O .zip não saiu: " + m + ". As pranchas foram baixadas sem ele.", "aviso"); return null; };
-    if (!D || !D.pacote) return Promise.resolve(soltas("a tela de documentos não carregou"));
-    return D.pacote({ rev: c.revisao || "R00", descricao: c.descricaoRevisao || "", portal: /^https:\/\/\S+$/i.test(txt(c.qr)) ? c.qr : "", pranchasProntas: { folhas: r.folhas, arquivos: r.paraZip } }).then(function (u) {
-      if (!u.zip) return soltas("o navegador não deixou baixar");
-      r.arquivos.push(u.zip); r.zip = u; toast("Pasta .zip pronta com " + u.arquivos.length + " arquivos" + (u.avisos.length ? ". Atenção: " + u.avisos.slice(0, 2).join("; ") : "") + ".", u.avisos.length ? "aviso" : "ok"); return u;   // hid:ok os dois primeiros avisos cabem no recado
-    }, function (e) { return soltas(e && e.message ? e.message : String(e)); });
-  }
-  var EM_CURSO = false;   /* uma geração de pranchas por vez (gerarComBarra) */
-  /* ⚠ 28/12/2026 (projeto real: a escala em 1:20, guardada de outra vez, e a folha saindo com metade vazia): escala fixa deixando a planta menor do que o Automático daria
-     é dito ao lado do campo, com a troca em um clique. Pura: devolve o HTML da linha, "" quando não há o que avisar */
-  function dicaEscala(fixa, auto) {
-    var f = Number(fixa), a = Number(auto); if (!(f > 0) || !(a > 0) || !(a < f)) return "";
-    return "Automática sairia 1:" + a + ' e ocuparia a folha. <a href="#" data-hpr="escauto">Usar Automática</a>';
-  }
-  var VEZ_ESC = 0;
-  /* roda o preparo do motor (alguns segundos): só com escala fixa escolhida, depois de a tela aparecer, e nunca durante uma geração (o estado do motor é um só) */
-  function conferirEscala(el, ctx, cfg) {
-    var sel = el.querySelector('[data-hpr="escala"]'), dica = el.querySelector('[data-hpr="escdica"]'); if (!sel || !dica) return;
-    var P = HP(), vez = ++VEZ_ESC; dica.innerHTML = "";
-    if (sel.value === "auto" || !P || !P.escalaAutomatica || !ctx || !ctx.resultado) return;
-    dica.textContent = "Conferindo a escala automática…";
-    setTimeout(function () {
-      if (vez !== VEZ_ESC || EM_CURSO || !el.parentNode) return;
-      var auto = null; try { auto = P.escalaAutomatica(ctx.resultado, ctx.modelo, opcoesDe(ctx, configDaTela(el.parentNode, cfg))); } catch (e) { auto = null; }
-      dica.innerHTML = dicaEscala(sel.value, auto);
-    }, 60);
-  }
-  function abrir(ctx) {
-    try { precarregarIcones(); } catch (eI) { /* sem ícone: vetorial */ }
-    var U = global.UI; if (!U || !U.modal) return false;
-    var cfg = lerMemoria(ctx.obraKey);
-    U.modal("Gerar pranchas — hidrossanitário", html(ctx, cfg), [
-      { texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); } },
-      { texto: "Padrão", onClick: function () { gravarMemoria(ctx.obraKey, HP().configPadrao()); U.fecharModal(); abrir(ctx); } },
-      { texto: "Gerar com pasta .zip", onClick: function () { var z = global.document.querySelector('[data-hpr-out="zip"]'); if (z) z.checked = true; return gerarDaTela(); } },   /* a caixa do .zip fica no fim da tela, fora da vista: o botão é o atalho dela */
-      { texto: "Gerar pranchas", classe: "primary", onClick: function () { return gerarDaTela(); } }
-    ]);
-    function gerarDaTela() {
-        var raiz = global.document.querySelector('[data-hpr="tela"]').parentNode, c = configDaTela(raiz, cfg), msg = raiz.querySelector('[data-hpr="msg"]');
-        var sa = {}; Array.prototype.forEach.call(raiz.querySelectorAll("[data-hpr-out]"), function (e) { sa[e.getAttribute("data-hpr-out")] = !!e.checked; });
-        var BCU = global.BimCadUI, qCad = BCU && BCU.lerQ ? BCU.lerQ(raiz) : null, r0 = ULTIMO ? ULTIMO.r : null;   /* opções do CAD/DWG lidas ANTES + a geração anterior (nunca reaproveitada) */
-        /* o modelo pode ter mudado desde que a tela abriu: a trava confere de novo e a geração lê o cálculo de agora */
-        if (obraMudou(ctx)) { U.fecharModal(); toast(MSG_OBRA, "aviso"); return; }
-        var CU = global.HidCalcUI, tvG = CU && CU.travaDn ? CU.travaDn() : null;
-        if (tvG && tvG.bloqueia) { U.fecharModal(); if (!(CU.porta && CU.porta(function () { var cxP = ctxFresco(ctx); if (cxP) abrir(cxP); }, "gerar as pranchas"))) toast(tvG.texto, "aviso"); return; }
-        var ctxG = ctxFresco(ctx);
-        VEZ_ESC++;   /* a conferência da escala que estiver na fila não roda */
-        if (EM_CURSO) return;   /* o clique duplo não começa uma segunda geração por cima da primeira (o estado do motor é um só) */
-        EM_CURSO = true;
-        var bar = null; try { if (U.progresso && msg) bar = U.progresso(msg, { titulo: "Gerando as pranchas", etapas: [{ id: "g", peso: 1, rotulo: "Pranchas" }] }); } catch (eB) { bar = null; }
-        var pr = function (f, t) { if (bar) bar.etapa("g", f, t); else if (msg) msg.textContent = t + " · " + Math.round(f * 100) + "%"; };
-        var fimErro = function (e) { EM_CURSO = false; var t = "Não gerou: " + (e && e.message ? e.message : String(e)); if (bar) bar.erro(t); else if (msg) msg.textContent = t; };
-        return gerarComBarra(ctxG, c, sa, pr).then(function (r) {
-          if (!sa.zip || !r || !r.ok || !r.paraZip) return r;
-          pr(1, "Montando o .zip: memoriais, planilhas e orçamento");
-          return pacoteZip(r, c).then(function () { return r; });
-        }).then(function (r) { EM_CURSO = false; if (bar) bar.fim(); depois(r); }, fimErro);
-        function depois(r) {
-        if (qCad && (qCad.cad || qCad.dwg)) { try { BCU.aposGerarHidro(qCad, r0, HidPranchasUI); } catch (eCad) { toast("O CAD não saiu: " + (eCad && eCad.message || eCad), "aviso"); } }
-        if (!r || !r.ok) { if (msg) msg.textContent = "Não gerou: " + arr(r && r.avisos).join(" "); return; }
-        U.fecharModal();
-        var v = r.verificacao || {};
-        toast(r.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + v.sobreposicoes + ", rótulo×tubo " + v.rotuloTubo + ", rótulo×cota " + v.rotuloCota + (arr(r.avisos).length ? " · " + r.avisos.length + " aviso(s)" : "") + (arr(r.confirmar).length ? " · " + r.confirmar.length + " item(ns) a confirmar (ver Gerar pranchas ou o memorial)" : "") + ((r.auditoria && r.auditoria.reprovadas) ? " · " + r.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (r.liberado === false ? " · conferir antes de emitir" : ""), (v.sobreposicoes || v.rotuloTubo || v.rotuloCota || r.liberado === false) ? "aviso" : "ok");
-        }
-    }
-    var el = global.document.querySelector('[data-hpr="tela"]');
-    try { if (el && global.BimCadUI && global.BimCadUI.ligar) { var xd = el.parentNode.querySelector('[data-hpr-out="dxf"]'); if (xd) xd.checked = false; global.BimCadUI.ligar(el.parentNode, "bcad"); } } catch (eLg) { /* sem a sonda do DWG: as opções ficam como vieram */ }
-    if (el) el.addEventListener("change", function (e) { var c = e.target, n0 = c && c.getAttribute ? c.getAttribute("data-hpr") : ""; if (n0 === "escala" || n0 === "formato" || (c && c.getAttribute && c.getAttribute("data-hpr-cj"))) conferirEscala(el, ctx, cfg); });
-    if (el) conferirEscala(el, ctx, cfg);
-    if (el) el.onclick = function (e) {
-      var au = e.target.closest ? e.target.closest('[data-hpr="escauto"]') : null;
-      if (au) { e.preventDefault(); el.querySelector('[data-hpr="escala"]').value = "auto"; conferirEscala(el, ctx, cfg); return; }
-      var b = e.target.closest ? e.target.closest("[data-hpr-3d]") : null; if (!b) return;
-      var id = b.getAttribute("data-hpr-3d"), a = ambientesDoCtx(ctx).filter(function (x) { return x.id === id; })[0];
-      if (a) abrir3dAmbiente(a, ctx);
-    };
-    if (el) el.addEventListener("change", function (e) { var c = e.target; if (c && c.getAttribute && c.getAttribute("data-hpr-chsis")) gravarSisChamada(el, c.getAttribute("data-hpr-chsis")); });
-    return true;
-  }
-
-  var HidPranchasUI = { perfilNaFolha: perfilNaFolha, perfilDesenho: perfilDesenho, carregarFiguras: carregarFiguras, precarregarIcones: precarregarIcones, abrir: abrir, gerar: gerar, gerarComBarra: gerarComBarra, montar: montar, comDesenho: comDesenho, errosCalculoHtml: errosCalculoHtml, regerar: regerar, abrir3dAmbiente: abrir3dAmbiente, reabrir3d: reabrir3d, secaoAmbiente: secaoAmbiente, paraPrancha: paraPrancha, ultimo: function () { return ULTIMO; },
-    _int: { dicaEscala: dicaEscala, cacheFotos: function () { return CACHE_FOTOS; }, nIcones: function () { return Object.keys(ICONES_J).length; }, ambienteBim: ambienteBim, ctxAtual: ctxAtual, chamadasDoModelo: chamadasDoModelo, ambientesDoCtx: ambientesDoCtx, opcoesDe: opcoesDe, sisChamada: sisChamada, gravarSisChamada: gravarSisChamada, salvarVista3d: salvarVista3d, chave: chave, lerMemoria: lerMemoria, gravarMemoria: gravarMemoria, opcoesDe: opcoesDe, registroFolhas: registroFolhas, sistemasDoResultado: sistemasDoResultado, ambientesDoCtx: ambientesDoCtx, configDaTela: configDaTela, html: html, dataUrlSvg: dataUrlSvg } };
-  global.HidPranchasUI = HidPranchasUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidPranchasUI;
+/*RA:876cfda3f4bd99f7ede38cfb3fcc960c:c3aec21d2767829ba596bd0251b5ccd2*/
+(function (a) {
+"use strict";
+function b(na, oa) {
+if (a[na]) return a[na];
+if (typeof require === "function") { try { return require(oa); } catch (pa) { } }
+return null;
+}
+function c() { return b("HidPranchas", "./hidpranchas.js"); }
+function d(na) { return Array.isArray(na) ? na : []; }
+function e(na) { return na == null ? "" : String(na); }
+function f(na) { return e(na).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function g(na) { return na == null ? na : JSON.parse(JSON.stringify(na)); }
+var h = "orcapro:hid:pranchas:";
+var i = { agua_fria: "Água fria", agua_quente: "Água quente", esgoto: "Esgoto e ventilação", pluvial: "Águas pluviais", incendio: "Incêndio", industrial: "Fluidos / gás", gas: "Gás GLP (abrigo e rede embutida)", tratamento: "Tratamento" };
+var j = ["auto", "20", "25", "50", "75", "100", "125"];
+var k = { r: null, ctx: null };
+var l = {};
+function m() { Object.keys(l).forEach(function (na) { delete l[na]; }); }
+function n(na) { return h + (e(na) || "geral"); }
+function o(na, oa) {
+var pa = oa || (a.localStorage || null), qa = null;
+try { qa = pa ? JSON.parse(pa.getItem(n(na)) || "null") : null; } catch (ra) { qa = null; }
+if (qa && qa.chamadaProduto === true && qa.vChamada !== 2) delete qa.chamadaProduto;
+if (qa && qa.conjuntos && qa.conjuntos.plantas === false && qa.vConj !== 3) delete qa.conjuntos.plantas;
+if (qa && qa.mostrarCalculo === true && qa.vCalc !== 1) delete qa.mostrarCalculo;
+return c().normalizarConfig(qa || {});
+}
+function p(na, oa, pa) {
+var qa = pa || (a.localStorage || null);
+try { if (qa) { var ra = c().normalizarConfig(oa); ra.vChamada = 2; ra.vConj = 3; ra.vCalc = 1; qa.setItem(n(na), JSON.stringify(ra)); } return true; } catch (sa) { return false; }
+}
+function q(na) {
+var oa = (na && na.sistemas) || {}, pa = ["agua_fria", "esgoto"];
+["agua_quente", "pluvial", "incendio", "industrial", "gas", "tratamento"].forEach(function (qa) { if (oa[qa]) pa.push(qa); });
+return pa;
+}
+function r() {
+var na = a.BimModeloVista, oa = a.Bim2D, pa = [];
+try { if (!na || !na.ativo || !na.ativo() || !na.estado) return pa; } catch (ra) { return pa; }
+var qa = (na.estado() || {}).vistas || {};
+Object.keys(qa).forEach(function (ra) {
+var sa = qa[ra], ta = null; if (!sa || sa.tipo !== "chamada" || !sa.ret) return;
+try { ta = oa && oa.def ? oa.def(ra) : null; } catch (ua) { ta = null; }
+if (!ta || ta.tipo !== "planta") return;
+pa.push({ id: ra, nome: sa.nome, numero: sa.numero, ret: sa.ret, nivelCota: ta.nivel && isFinite(+ta.nivel.y) ? +ta.nivel.y : null, sistemas: d(sa.hidSistemas) });
+});
+return pa;
+}
+function s(na) { return na && na.chamadas !== undefined ? d(na.chamadas) : r(); }
+function t(na) {
+var oa = c(); if (!oa || !na || !na.modelo) return [];
+var pa = s(na);
+if (pa.length && oa.ambientesDeChamadas) { try { var qa = oa.ambientesDeChamadas(pa, na.modelo.estado); if (qa.length) return qa; } catch (ra) {} }
+try { return oa.ambientesAuto(na.modelo.estado, d(na.pavimentos)); } catch (ra) { return []; }
+}
+var u = {}, v = null;
+function w() {
+var na = a.HidPecas, oa = a.document; if (v || !na || !na.carregarIcones || !na.icones || !oa) return v;
+v = na.carregarIcones(na.icones(), 256, null, true).then(function (pa) {
+return Promise.all(Object.keys(pa || {}).map(function (qa) {
+return new Promise(function (ra) {
+var sa = new a.Image(); sa.onload = function () {
+try { var ta = oa.createElement("canvas"), ua = /--ft$/.test(qa) ? 256 : 128; ta.width = ua; ta.height = ua; var va = ta.getContext("2d", { willReadFrequently: true }); va.fillStyle = "#ffffff"; va.fillRect(0, 0, ua, ua); va.drawImage(sa, 0, 0, ua, ua);
+var wa = ta.toDataURL("image/jpeg", 0.9); u[qa] = { url: wa, jpeg: a.atob(wa.replace(/^data:image\/jpeg;base64,/, "")), pxW: ua, pxH: ua }; } catch (xa) { }
+ra();
+}; sa.onerror = function () { ra(); }; sa.src = pa[qa];
+});
+}));
+}).catch(function () { return null; }).then(x);
+return v;
+}
+function x() {
+var na = a.document, oa = a.HidPranchas; if (!na || !oa || !oa.FIGURAS) return Promise.resolve(null);
+return Promise.all(oa.FIGURAS.map(function (pa) {
+if (u["fig:" + pa]) return null;
+return new Promise(function (qa) {
+var ra = new a.Image(); ra.onerror = function () { qa(); }; ra.onload = function () {
+try { var sa = na.createElement("canvas"); sa.width = ra.naturalWidth; sa.height = ra.naturalHeight; var ta = sa.getContext("2d", { willReadFrequently: true }); ta.fillStyle = "#ffffff"; ta.fillRect(0, 0, sa.width, sa.height); ta.drawImage(ra, 0, 0);
+var ua = sa.toDataURL("image/jpeg", 0.88); u["fig:" + pa] = { url: ua, jpeg: a.atob(ua.replace(/^data:image\/jpeg;base64,/, "")), pxW: sa.width, pxH: sa.height }; } catch (va) { }
+qa();
+}; ra.src = "img/" + (pa.indexOf("/") >= 0 ? "" : "hid-detalhes/") + pa + ".jpg";
+});
+})).then(function () { return u; });
+}
+var y = [["agua_fria", "AF"], ["agua_quente", "AQ"], ["esgoto", "ES"], ["pluvial", "AP"]];
+function z(na, oa) {
+var pa = d(na.sistemas);
+return y.filter(function (qa) { return oa.indexOf(qa[0]) >= 0; }).map(function (qa) {
+return '<label title="Mostrar ' + qa[1] + ' neste detalhe" style="font-size:11px"><input type="checkbox" data-hpr-chsis="' + f(na.chamada) + '" value="' + qa[0] + '"' + J(!pa.length || pa.indexOf(qa[0]) >= 0) + '>' + qa[1] + '</label>';
+}).join(" ");
+}
+function A(na, oa) {
+var pa = a.BimModeloVista; if (!pa || !pa.estado) return false;
+var qa = (pa.estado().vistas || {})[oa]; if (!qa) return false;
+var ra = [].slice.call(na.querySelectorAll('[data-hpr-chsis]')).filter(function (ta) { return ta.getAttribute("data-hpr-chsis") === oa; });
+var sa = ra.filter(function (ta) { return ta.checked; }).map(function (ta) { return ta.value; });
+if (!sa.length) { ra.forEach(function (ta) { ta.checked = true; }); sa = ra.map(function (ta) { return ta.value; }); }
+if (sa.length === ra.length) delete qa.hidSistemas; else qa.hidSistemas = sa;
+try { if (pa.gravar) pa.gravar(); } catch (ta) {}
+return true;
+}
+function B(na, oa) {
+var pa = (na && na.empresa) || {}, qa = (na && na.obra) || {}, ra = c().normalizarConfig(oa);
+return { pavimentos: d(na && na.pavimentos), formato: ra.formato, escala: ra.escala, prefixo: ra.prefixo, revisao: ra.revisao, descricaoRevisao: ra.descricaoRevisao,
+sistemas: ra.sistemas, conjuntos: ra.conjuntos, isoFormato: ra.isoFormato, nivelPlanta: ra.nivelPlanta, arquitetura: ra.arquitetura, mostrarCalculo: ra.mostrarCalculo, cotaFundo: ra.cotaFundo, etiquetasTela: ra.etiquetasTela, chamadaProduto: ra.chamadaProduto, qr: ra.qr, portal: ra.portal, perspectiva: ra.perspectiva, contexto: ra.contexto, mosaico: ra.mosaico,
+empresa: pa.nome ? pa : "", responsavel: e(pa.responsavel), registro: e(pa.crea), tituloProfissional: e(pa.titulo),
+obra: e(qa.nome), proprietario: e(qa.clienteNome), contratante: e(qa.clienteNome), local: e(qa.local || qa.endereco), logo: (na && na.logo) || null,
+ambientes: d(na && na.ambientes).length ? na.ambientes : (s(na).length ? t(na) : undefined),
+foto3d: a.BIM && a.BIM.fotoIso ? function (sa) { return a.BIM.fotoIso(sa); } : undefined, icones: u,
+ajustes: a.HidPranchasEdit ? a.HidPranchasEdit.ler(na && na.obraKey) : undefined, cacheFotos: l };
+}
+function C(na, oa, pa, qa) {
+qa = qa || {};
+var ra = na.folhas.map(function (ta, ua) { return { id: "hid-" + ta.id, n: ua + 1, conteudo: ta.numero + " - " + ta.titulo, escala: ta.escala, blocos: [], imagemInteira: "hidsvg:" + ta.id, formato: ta.formato }; });
+var sa = { nome: qa.nome || "Pranchas do hidrossanitário", origem: qa.origem || "hidro", formato: na.folhas[0] ? na.folhas[0].formato : "A1", orientacao: "paisagem", carimbo: { modelo: "RA" }, folhas: ra };
+if (oa && oa.id) { sa.id = oa.id; sa.criadoEm = oa.criadoEm; }
+sa.obraId = e(pa);
+return E().manterDesenho(sa, oa, { parcial: !!qa.mesclar });
+}
+function D(na, oa, pa, qa) { return C(na, oa, pa, qa).reg; }
+function E() { return a.Prancha || require("./prancha.js"); }
+function F() { return a.FolhaPdf || (typeof require === "function" ? require("./folhapdf.js") : null); }
+function G(na, oa) {
+var pa = a.BimFolhaUI, qa = (oa && oa.origem) || "hidro", ra = [];
+if (!pa || !pa.registros) return null;
+try { ra = d(pa.registros()); } catch (sa) { ra = []; }
+return ra.filter(function (sa) { return sa && sa.origem === qa; })[0] || null;
+}
+function H(na, oa, pa) {
+var qa = G(oa, pa), ra = F(); if (!qa || !ra || !ra.comBlocos) return na;
+var sa = D(na, qa, e(qa.obraId), pa), ta = {};
+d(sa.folhas).forEach(function (va) { if (d(va.blocos).length && va.imagemInteira) ta[va.imagemInteira] = va.blocos; });
+if (!Object.keys(ta).length) return na;
+var ua = {}; Object.keys(na).forEach(function (va) { ua[va] = na[va]; });
+ua.folhas = na.folhas.map(function (va) {
+var wa = ta["hidsvg:" + va.id]; if (!wa) return va;
+var xa = {}; Object.keys(va).forEach(function (ya) { xa[ya] = va[ya]; }); xa.svg = ra.comBlocos(va.svg, wa); return xa;
+});
+return ua;
+}
+function I(na) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(na); }
+function J(na) { return na ? " checked" : ""; }
+function K(na) {
+var oa = d(na && na.avisos).filter(function (pa) { return pa && pa.gravidade === "erro"; });
+if (!oa.length) return "";
+return '<div data-hpr="errocalc" role="alert" style="grid-column:1/-1;border:1px solid var(--vermelho);border-radius:var(--raio-sm);padding:8px"><b style="color:var(--vermelho)">Antes de gerar, conferir ' + oa.length + (oa.length > 1 ? " erros" : " erro") + ' de cálculo</b> <span class="muted">(não saem escritos nas pranchas)</span>' +
+'<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + oa.map(function (pa) { return "<li>" + f(pa.texto) + "</li>"; }).join("") + "</ul></div>";
+}
+function L(na) {
+var oa = c(), pa = oa && oa.listaConfirmar ? oa.listaConfirmar(na) : [];
+if (!pa.length) return "";
+return '<div data-hpr="confirmar" style="grid-column:1/-1;border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><b>' + pa.length + (pa.length > 1 ? " itens a confirmar" : " item a confirmar") + ' no projeto</b> <span class="muted">(não saem escritos nas pranchas; constam no memorial)</span>' +
+'<ul style="margin:6px 0 0;padding-left:18px;max-height:140px;overflow:auto">' + pa.map(function (qa) { return "<li>" + f(qa) + "</li>"; }).join("") + "</ul></div>";
+}
+function M(na, oa) {
+var pa = c(), qa = q(na.resultado), ra = t(na), sa = na.empresa || {}, ta = na.obra || {};
+var ua = '<div data-hpr="tela" data-modal-largo="1" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;font-size:13px">';
+ua += K(na.resultado);
+ua += L(na.resultado);
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Disciplinas e sistemas</b></legend>' +
+qa.map(function (wa) { return '<label style="display:block"><input type="checkbox" data-hpr-sis="' + wa + '"' + J(!oa.sistemas.length || oa.sistemas.indexOf(wa) >= 0) + "> " + f(i[wa] || wa) + "</label>"; }).join("") + "</fieldset>";
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Folha e escala</b></legend>' +
+'<label>Folha <select data-hpr="formato">' + pa.FORMATOS.map(function (wa) { return '<option value="' + wa + '"' + (oa.formato === wa ? " selected" : "") + ">" + (wa === "AUTO" ? "Automática (a menor que cabe)" : wa) + "</option>"; }).join("") + "</select></label><br>" +
+'<label>Escala da planta <select data-hpr="escala">' + j.map(function (wa) { return '<option value="' + wa + '"' + (String(oa.escala) === wa ? " selected" : "") + ">" + (wa === "auto" ? "Automática (a maior que cabe)" : "1:" + wa) + "</option>"; }).join("") + '</select></label> <span data-hpr="escdica" class="muted" style="font-size:11px"></span><br>' +
+'<label>Planta <select data-hpr="nivel"><option value="medio"' + (oa.nivelPlanta !== "baixo" ? " selected" : "") + '>Médio (tubo cheio, conexão cinza)</option><option value="baixo"' + (oa.nivelPlanta === "baixo" ? " selected" : "") + ">Baixo (linha única)</option></select></label><br>" +
+'<label><input type="checkbox" data-hpr="arq"' + J(oa.arquitetura) + "> Arquitetura em meio-tom</label><br>" +
+'<label><input type="checkbox" data-hpr="calc"' + J(oa.mostrarCalculo === true) + "> Vista de cálculo: escrever pressões e UHC no isométrico (na de montagem o cálculo fica na tabela)</label><br>" +
+'<label><input type="checkbox" data-hpr="cf"' + J(oa.cotaFundo !== false) + "> Cota de fundo (CF) nas caixas e pontas do esgoto, relativa ao piso acabado</label><br>" +
+'<label><input type="checkbox" data-hpr="etqtela"' + J(oa.etiquetasTela !== false) + "> Usar na planta as etiquetas de tubo postas na planta da tela (texto e lugar)</label><br>" +
+'<label><input type="checkbox" data-hpr="produto"' + J(oa.chamadaProduto === true) + "> Chamada com o nome do produto nos registros (fabricante e descrição do catálogo)</label></fieldset>";
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Numeração e revisão</b></legend>' +
+'<label>Prefixo <input data-hpr="prefixo" value="' + f(oa.prefixo) + '" size="6"></label> <span class="muted">→ ' + f(oa.prefixo) + "-01, " + f(oa.prefixo) + "-02…</span><br>" +
+'<label>Revisão <input data-hpr="revisao" value="' + f(oa.revisao) + '" size="4"></label><br>' +
+'<label>Descrição <input data-hpr="descrev" value="' + f(oa.descricaoRevisao) + '" style="width:100%"></label></fieldset>';
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>O que gerar</b></legend>' +
+pa.CONJUNTOS.map(function (wa) { return '<label style="display:block"><input type="checkbox" data-hpr-cj="' + wa + '"' + J(oa.conjuntos[wa] !== false) + "> " + f(pa.ROTULO_CONJUNTO[wa]) + "</label>"; }).join("") +
+'<label style="display:block;margin-top:6px">Folha dos isométricos (prancha única) <select data-hpr="isoformato">' + pa.K2.isos.formatos.map(function (wa) { return '<option value="' + wa + '"' + (oa.isoFormato === wa ? " selected" : "") + ">" + wa + "</option>"; }).join("") + "</select></label>" +
+'<label>Parede, piso e louça <select data-hpr="contexto" title="Só linhas: a arquitetura e o contexto saem em arestas cinza bem claro, sem preenchimento — o tubo e a conexão ficam sempre por cima. Meio-tom: o preenchimento cinza translúcido de antes.">' + [["linhas", "Só linhas (padrão)"], ["translucido", "Meio-tom translúcido"]].map(function (wa) { return '<option value="' + wa[0] + '"' + (oa.contexto === wa[0] ? " selected" : "") + ">" + wa[1] + "</option>"; }).join("") + "</select></label></fieldset>";
+var va = ra.length && ra[0].chamada;
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>' + (va ? "Detalhes (chamadas da planta, na ordem)" : "Perspectiva 3D por ambiente") + '</b></legend>' +
+(va ? '<p class="muted" style="font-size:11px;margin:0 0 4px">Cada chamada de detalhe que você puxou na planta vira um detalhe, na ordem em que foi feita. Desmarque o sistema que o detalhe não deve mostrar.</p>' : '') +
+(ra.length ? ra.map(function (wa) { return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><label style="flex:1"><input type="checkbox" data-hpr-amb="' + f(wa.nome) + '"' + J(!oa.perspectiva.ambientes.length || oa.perspectiva.ambientes.indexOf(wa.nome) >= 0) + "> " + (wa.chamada ? f(wa.numero) + " · " : "") + f(wa.nome) + '</label>' + (wa.chamada ? z(wa, qa) : '') + '<button class="btn sm ghost" data-hpr-3d="' + f(wa.id) + '" title="Prévia: abre o 3D só deste ambiente (caixa de corte e arquitetura translúcida)">3D do ambiente</button></div>'; }).join("")
+: '<p class="muted">Nenhum ambiente com aparelho no modelo.</p>') +
+'<label>Vista <select data-hpr="vista" title="Automática: o sistema escolhe, entre SE, SO, NE e NO, a câmera com menos tubo oculto em cada ambiente">' + ["AUTO", "SE", "SO", "NO", "NE"].map(function (wa) { return '<option value="' + wa + '"' + ((wa === "AUTO" ? oa.perspectiva.auto : (!oa.perspectiva.auto && oa.perspectiva.vista === wa)) ? " selected" : "") + ">" + (wa === "AUTO" ? "Automática (menor oclusão)" : wa) + "</option>"; }).join("") + "</select></label></fieldset>";
+ua += '<fieldset style="border:1px solid var(--linha);border-radius:var(--raio-sm);padding:8px"><legend><b>Carimbo e saída</b></legend>' +
+'<div class="muted" style="font-size:12px">Carimbo RA com o cadastro da empresa e da obra:<br>' + f(sa.nome || "(empresa sem nome no cadastro)") + " · RT " + f(sa.responsavel || "—") + " " + f(sa.crea || "") + "<br>Obra: " + f(ta.nome || "—") + "</div>" +
+'<label>QR do portal da obra (link) <input data-hpr="qr" value="' + f(oa.qr) + '" style="width:100%" placeholder="vazio = sem QR"></label>' +
+'<label style="display:block"><input type="checkbox" data-hpr-out="pdf" checked> PDF vetorial</label><label style="display:block"><input type="checkbox" data-hpr-out="dxf" checked> DXF com carimbo (abre no CAD e salva em DWG)</label>' +
+'<label style="display:block"><input type="checkbox" data-hpr-out="abas" checked> Abrir nas abas de folha do BIM</label>' +
+'<label style="display:block"><input type="checkbox" data-hpr-out="zip"> <b>Pasta .zip com o projeto completo</b><br><span class="muted" style="font-size:11.5px">pranchas, memorial de cálculo, memorial descritivo, manual, planilhas e orçamento</span></label>' +
+(a.BimCadUI && a.BimCadUI.opcoesHtml ? a.BimCadUI.opcoesHtml("bcad") : "") + '</fieldset>';
+return ua + '</div><div data-hpr="msg" class="muted" style="margin-top:8px;font-size:12.5px"></div>';
+}
+function N(na, oa) {
+var pa = g(oa), qa = function (xa) { return na.querySelector(xa); }, ra = function (xa) { return Array.prototype.slice.call(na.querySelectorAll(xa)); };
+var sa = ra("[data-hpr-sis]"), ta = sa.filter(function (xa) { return xa.checked; }).map(function (xa) { return xa.getAttribute("data-hpr-sis"); });
+pa.sistemas = ta.length === sa.length ? [] : ta;
+if (qa('[data-hpr="formato"]')) pa.formato = qa('[data-hpr="formato"]').value;
+if (qa('[data-hpr="escala"]')) pa.escala = qa('[data-hpr="escala"]').value;
+if (qa('[data-hpr="isoformato"]')) pa.isoFormato = qa('[data-hpr="isoformato"]').value;
+if (qa('[data-hpr="nivel"]')) pa.nivelPlanta = qa('[data-hpr="nivel"]').value;
+if (qa('[data-hpr="arq"]')) pa.arquitetura = !!qa('[data-hpr="arq"]').checked;
+if (qa('[data-hpr="calc"]')) pa.mostrarCalculo = !!qa('[data-hpr="calc"]').checked;
+if (qa('[data-hpr="cf"]')) pa.cotaFundo = !!qa('[data-hpr="cf"]').checked;
+if (qa('[data-hpr="etqtela"]')) pa.etiquetasTela = !!qa('[data-hpr="etqtela"]').checked;
+if (qa('[data-hpr="produto"]')) pa.chamadaProduto = !!qa('[data-hpr="produto"]').checked;
+if (qa('[data-hpr="prefixo"]')) pa.prefixo = qa('[data-hpr="prefixo"]').value;
+if (qa('[data-hpr="revisao"]')) pa.revisao = qa('[data-hpr="revisao"]').value;
+if (qa('[data-hpr="descrev"]')) pa.descricaoRevisao = qa('[data-hpr="descrev"]').value;
+if (qa('[data-hpr="qr"]')) pa.qr = qa('[data-hpr="qr"]').value;
+pa.conjuntos = pa.conjuntos || {}; ra("[data-hpr-cj]").forEach(function (xa) { pa.conjuntos[xa.getAttribute("data-hpr-cj")] = !!xa.checked; });
+var ua = ra("[data-hpr-amb]"), va = ua.filter(function (xa) { return xa.checked; }).map(function (xa) { return xa.getAttribute("data-hpr-amb"); });
+var wa = qa('[data-hpr="vista"]') ? qa('[data-hpr="vista"]').value : "AUTO";
+pa.contexto = qa('[data-hpr="contexto"]') ? qa('[data-hpr="contexto"]').value : "linhas";
+pa.perspectiva = { vista: wa, auto: wa === "AUTO", ambientes: va.length === ua.length ? [] : va };
+return c().normalizarConfig(pa);
+}
+function O(na, oa, pa) {
+if (a.TesteModulo && TesteModulo.marcarArquivo) { var qa = TesteModulo.marcarArquivo(na, oa, pa, "modela:hidraulica"); if (!qa) return false; na = qa.nome; oa = qa.dados; }
+var ra = a.document; if (!ra) return false;
+try { var sa = new Blob([oa], { type: pa }), ta = URL.createObjectURL(sa), ua = ra.createElement("a"); ua.href = ta; ua.download = na; ra.body.appendChild(ua); ua.click(); ua.remove(); setTimeout(function () { URL.revokeObjectURL(ta); }, 5000); return true; } catch (va) { return false; }
+}
+function P(na, oa) { try { if (a.UI && a.UI.toast) a.UI.toast(na, oa || "info"); } catch (pa) {} }
+function Q(na, oa, pa) {
+var qa = c(); pa = pa || { pdf: true, dxf: true, abas: true };
+if (!qa) return { ok: false, avisos: ["js/hidpranchas.js não carregou."] };
+if (!na || !na.resultado) return { ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
+if (!pa.manterCache) m();
+var ra = qa.normalizarConfig(oa), sa = qa.gerar(na.resultado, na.modelo, B(na, ra));
+return S(na, ra, sa, pa);
+}
+function R(na, oa, pa, qa) {
+var ra = c(); pa = pa || { pdf: true, dxf: true, abas: true };
+if (!ra) return Promise.resolve({ ok: false, avisos: ["js/hidpranchas.js não carregou."] });
+if (!na || !na.resultado) return Promise.resolve({ ok: false, avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] });
+if (!pa.manterCache) m();
+var sa = ra.normalizarConfig(oa);
+if (!ra.gerarPassos) return Promise.resolve(S(na, sa, ra.gerar(na.resultado, na.modelo, B(na, sa)), pa));
+return Promise.all([w(), x()]).then(null, function () {}).then(function () { return ra.gerarPassos(na.resultado, na.modelo, B(na, sa), qa); }).then(function (ta) {
+if (typeof qa === "function") { try { qa(ra.K2.passos.fim, "Gravando o PDF e o DXF"); } catch (ua) {} }
+return new Promise(function (ua) { setTimeout(function () { ua(S(na, sa, ta, pa)); }, 0); });
+});
+}
+function S(na, oa, pa, qa) {
+var ra = c();
+if (!pa || !pa.ok) { k.r = pa; k.ctx = na; return pa || { ok: false, avisos: [] }; }
+if (qa.abas) {
+var sa = G(na, qa.registro);
+var ta = sa ? E().textoAvisosDesenho(C(pa, sa, e(sa.obraId), qa.registro).avisos) : "";
+if (ta) {
+var ua = true; try { ua = typeof a.confirm === "function" ? !!a.confirm(ta) : true; } catch (Ha) { ua = true; }
+if (!ua) return { ok: false, cancelado: true, folhas: [], avisos: ["Geração cancelada: as folhas ficaram como estavam."] };
+}
+}
+k.r = pa; k.ctx = na;
+p(na.obraKey, oa);
+var va = (pa.prefixo || "HID") + "-" + (pa.revisao || "R00") + " projeto hidrossanitario";
+pa.arquivos = [];
+var wa = pa.auditoria || {}, xa = wa.reprovadas || 0;
+if (pa.liberado === false && (qa.pdf || qa.dxf || qa.zip)) {
+var ya = d(pa.avisos).filter(function (Ha) { return /^Erro de cálculo: /.test(Ha); }), za = "Conferir antes de emitir:" + (ya.length ? "\n- " + ya.length + " erro(s) de cálculo pendente(s)" : "") + (xa ? "\n- " + xa + " folha(s) com pendência no auditor" : "") + "\n\nIsso não sai escrito nas pranchas. Exportar o PDF/DXF?";
+var Aa = d(pa.avisos).filter(function (Ha) { return /Plantas desmarcadas/.test(Ha); })[0]; if (Aa) za += "\n\nAtenção: " + Aa;
+var Ba = true; try { Ba = typeof a.confirm === "function" ? !!a.confirm(za) : true; } catch (Ha) { Ba = true; }
+if (!Ba) { qa = { pdf: false, dxf: false, abas: qa.abas, registro: qa.registro }; pa.exportacaoRecusada = true; }
+}
+var Ca = (qa.pdf || qa.dxf || qa.zip) ? H(pa, na, qa.registro) : pa;
+if (qa.zip) {
+pa.paraZip = []; var Da = ra.exportar(Ca, "pdf"); if (Da) pa.paraZip.push({ nome: "projeto-hidrossanitario.pdf", dados: Da, mime: "application/pdf", tipo: "pranchas" });
+if (qa.dxf) { var Ea = ra.exportar(Ca, "dxf"); if (Ea) pa.paraZip.push({ nome: "projeto-hidrossanitario.dxf", dados: Ea, mime: "application/dxf", tipo: "pranchas" }); }
+qa = { pdf: false, dxf: false, abas: qa.abas, registro: qa.registro };
+}
+if (qa.pdf) { var Fa = ra.exportar(Ca, "pdf"); if (Fa && O(va + ".pdf", Fa, "application/pdf")) pa.arquivos.push(va + ".pdf"); }
+if (qa.dxf) { var Ga = ra.exportar(Ca, "dxf"); if (Ga && O(va + ".dxf", Ga, "application/dxf")) pa.arquivos.push(va + ".dxf"); }
+if (qa.abas) pa.abas = U(pa, na, qa.registro);
+return pa;
+}
+function T(na, oa) {
+var pa = c(); if (!pa) return { ok: false, folhas: [], avisos: ["js/hidpranchas.js não carregou."] };
+if (!na || !na.resultado) return { ok: false, folhas: [], avisos: ["Dimensione primeiro: sem resultado não há o que apresentar."] };
+var qa = o(na.obraKey), ra; Object.keys(oa || {}).forEach(function (ta) { qa[ta] = oa[ta]; }); ra = pa.normalizarConfig(qa);
+m();
+var sa = pa.gerar(na.resultado, na.modelo, B(na, ra));
+return sa && sa.ok ? H(sa, na) : sa;
+}
+function U(na, oa, pa) {
+pa = pa || {};
+var qa = a.BimFolhaUI; if (!qa || !qa.salvarRegistro || !a.Store) return null;
+var ra = G(oa, pa);
+var sa = qa.salvarRegistro(D(na, ra, oa && oa.obraId != null ? oa.obraId : (oa && oa.obraKey), pa));
+if (!sa) return null;
+qa._imagensExternas = qa._imagensExternas || {};
+na.folhas.forEach(function (ua) { qa._imagensExternas["hidsvg:" + ua.id] = I(ua.svg); });
+var ta = qa.idFolha(sa.id, "hid-" + na.folhas[0].id);
+if ((!pa.origem || pa.origem === "hidro") && !pa.mesclar && a.HidPranchasEditUI) { try { a.HidPranchasEditUI.registrar(na, e(oa && oa.obraKey) || "geral"); } catch (ua) { } }
+try { if (!pa.semAbrir && qa.ativo && qa.ativo()) qa.abrir(ta); } catch (ua) { }
+return { registro: sa.id, primeira: ta, folhas: na.folhas.length };
+}
+function V() {
+var na = null; try { na = _(); } catch (ra) { na = null; }
+if ((!na || !na.resultado) && na && na.modelo && a.HidCalcUI && a.HidCalcUI.dimensionar) { try { if (a.HidCalcUI.dimensionar(true)) na = _(); } catch (ra) { } }
+if (!na || !na.resultado || !na.modelo) na = k.ctx;
+if (!na || !na.resultado || !na.modelo) return null;
+if ($(na)) return null;
+var oa = a.HidCalcUI, pa = oa && oa.travaDn ? oa.travaDn() : null;
+if (pa && pa.bloqueia) return { ok: false, bloqueado: true, texto: pa.texto, avisos: [pa.texto] };
+var qa = null; try { qa = Q(na, o(na.obraKey), { pdf: false, dxf: false, abas: true, manterCache: true, registro: { semAbrir: true } }); } catch (ra) { qa = null; }
+return qa && (qa.ok || qa.cancelado) ? qa : null;
+}
+function W(na, oa, pa) {
+pa = pa || {};
+var qa = a.BIM; if (!na || !qa) return false;
+var ra = d(oa && oa.pavimentos)[0] || { cota: 0 }, sa = isFinite(+na.base) ? +na.base : (+ra.cota || 0), ta = c().K2;
+try { if (a.Gestao && a.Gestao._bimVxAtivar) a.Gestao._bimVxAtivar("3d"); } catch (za) { }
+var ua = sa - ta.perspFundo, va = sa + ta.perspAltura;
+try { d(oa.modelo.estado.instalacoes.trechos).forEach(function (za) { [za.p1, za.p2].forEach(function (Aa) { if (Aa.x >= na.x0 && Aa.x <= na.x1 && Aa.z >= na.z0 && Aa.z <= na.z1) { ua = Math.min(ua, Aa.y - ta.perspFundo); va = Math.max(va, Math.min(Aa.y, sa + ta.perspAlturaMax)); } }); }); } catch (za) { }
+var wa = [na.x0, ua, na.z0], xa = [na.x1, va, na.z1];
+try { if (qa.vistaInstalacoes) qa.vistaInstalacoes(true); } catch (za) { }
+var ya = false;
+try { ya = qa.caixaCorteEm ? qa.caixaCorteEm(wa, xa, c().K2.iso3d) : false; } catch (za) { ya = false; }
+if (ya && pa.salvar !== false) X(na, wa, xa, oa);
+P(ya ? "3D do ambiente " + na.nome + ": caixa de corte no cômodo, arquitetura translúcida" + (pa.salvar !== false ? " — salvo no Navegador como “3D — " + na.nome + "”." : ".") : "Não consegui abrir o 3D do ambiente (a vista 3D ainda não abriu).", ya ? "ok" : "aviso");
+return ya;
+}
+function X(na, oa, pa, qa) {
+var ra = a.Store, sa = a.BimVista, ta = a.Gestao; if (!ra || !sa) return null;
+var ua = null; try { ua = a.Auth && a.Auth.empresaId ? a.Auth.empresaId() : null; } catch (Ba) { ua = null; }
+var va = qa && qa.obraId != null ? qa.obraId : (ta ? ta._bimSel || "" : ""), wa = [(oa[0] + pa[0]) / 2, (oa[1] + pa[1]) / 2, (oa[2] + pa[2]) / 2];
+var xa = Math.sqrt(Math.pow(pa[0] - oa[0], 2) + Math.pow(pa[1] - oa[1], 2) + Math.pow(pa[2] - oa[2], 2));
+var ya = sa.vista({ obraId: va, nome: "3D — " + na.nome, criadoEm: new Date().toISOString(), completa: false, camera: { pos: [wa[0] + xa, wa[1] + xa, wa[2] + xa], alvo: wa, up: [0, 1, 0], fov: c().K2.fov3d } });
+if (!ya) return null;
+var za = []; try { za = d(ra.listar(ua, "bim_vistas")).filter(function (Ba) { return Ba && Ba.hid3d && Ba.hid3d.ambiente === na.id && String(Ba.obraId || "") === String(va || ""); }); } catch (Ba) { za = []; }
+if (za[0]) ya.id = za[0].id;
+ya.hid3d = { ambiente: na.id, nome: na.nome, min: oa, max: pa };
+var Aa = null; try { Aa = ra.salvar(ua, "bim_vistas", ya); } catch (Ba) { Aa = null; }
+try { if (ta && ta._bimVistaRender) ta._bimVistaRender(); if (ta && ta._nivArvore) ta._nivArvore(); } catch (Ba) { }
+return Aa;
+}
+function Y(na) {
+var oa = a.BIM, pa = na && na.hid3d; if (!oa || !pa) return false;
+try { if (a.Gestao && a.Gestao._bimVxAtivar) a.Gestao._bimVxAtivar("3d"); } catch (ra) { }
+try { if (oa.vistaInstalacoes) oa.vistaInstalacoes(true); } catch (ra) { }
+var qa = false; try { qa = oa.caixaCorteEm ? oa.caixaCorteEm(pa.min, pa.max, c().K2.iso3d) : false; } catch (ra) { qa = false; }
+P(qa ? "3D — " + pa.nome + ": a caixa de corte do cômodo de volta." : "Não consegui reabrir o 3D do ambiente.", qa ? "ok" : "aviso");
+return qa;
+}
+function Z(na) {
+var oa = a.BIM, pa = null; try { pa = oa && oa.editarEstado ? oa.editarEstado() : null; } catch (wa) { pa = null; }
+var qa = pa && pa.estado, ra = e(na).replace(/^edit:/, ""), sa = d(qa && qa.ambientes).filter(function (wa) { return wa && wa.id === ra; })[0];
+var ta = sa && sa.calc ? d(sa.calc.contorno) : []; if (!sa || ta.length < c().K2.minContorno) return null;
+var ua = ta.map(function (wa) { return +wa.x; }), va = ta.map(function (wa) { return +wa.z; });
+return { id: "bim:" + sa.id, ambienteBim: sa.id, nome: e(sa.nome || "Ambiente").toUpperCase(), x0: Math.min.apply(null, ua), x1: Math.max.apply(null, ua), z0: Math.min.apply(null, va), z1: Math.max.apply(null, va),
+base: sa.calc && isFinite(+sa.calc.base) ? +sa.calc.base : null };
+}
+function _() {
+var na = a.BIM, oa = null; try { oa = na && na.editarEstado ? na.editarEstado() : null; } catch (va) { oa = null; }
+var pa = {}, qa = {}, ra = null, sa = a.Gestao, ta = [];
+try { if (a.Empresa && a.Empresa.dados) pa = a.Empresa.dados() || {}; if (a.Empresa && a.Empresa.logo) ra = a.Empresa.logo(); } catch (va) {}
+try { if (sa && sa._bimSel && a.Store && a.Auth) qa = a.Store.obter(a.Auth.empresaId(), "obras", sa._bimSel) || {}; } catch (va) {}
+try { d(a.BimEdit && a.BimEdit.niveisAtuais ? a.BimEdit.niveisAtuais() : []).forEach(function (va) { if (va && isFinite(va.elevacao) && !/terreno|funda|sondag|cobertura|telhado/i.test(va.nome || "")) ta.push({ nome: va.nome || "Nível", cota: va.elevacao }); }); } catch (va) {}
+var ua = a.HidCalcUI && a.HidCalcUI.estado ? a.HidCalcUI.estado.resultado : null;
+if (ua && a.HidCalcUI.resultadoDocumentos) ua = a.HidCalcUI.resultadoDocumentos();
+return { resultado: ua, modelo: oa ? { estado: oa.estado, avaliarFam: na.familiaAvaliar } : null, pavimentos: ta, empresa: pa, obra: qa, logo: ra,
+obraKey: String((sa && sa._bimSel) || "geral"), obraId: String((sa && sa._bimSel) || "") };
+}
+function $(na) { var oa = a.Gestao; return String((na && na.obraId) || "") !== String((oa && oa._bimSel) || ""); }
+var aa = "A obra aberta mudou desde o pedido: pedido cancelado, nada foi salvo. Abra a obra certa e peça de novo.";
+function ba(na) {
+var oa = a.HidCalcUI;
+if (!na) return na;
+if ($(na)) { P(aa, "aviso"); return null; }
+if (!oa || !oa.resultadoDocumentos || !oa.estado || !oa.estado.resultado) return na;
+var pa = _();
+if (!pa.resultado) return na;
+var qa = {}, ra; for (ra in na) if (Object.prototype.hasOwnProperty.call(na, ra)) qa[ra] = na[ra];
+for (ra in pa) if (Object.prototype.hasOwnProperty.call(pa, ra) && (ra !== "modelo" || pa.modelo)) qa[ra] = pa[ra];
+return qa;
+}
+function ca(na, oa) {
+oa = oa || _();
+if ($(oa)) { P(aa, "aviso"); return null; }
+if (!oa.resultado) { P("Dimensione primeiro (Instalações › Dimensionar): a perspectiva leva os DN do cálculo.", "aviso"); return null; }
+var pa = a.HidCalcUI && a.HidCalcUI.travaDn ? a.HidCalcUI.travaDn() : null;
+if (pa && pa.bloqueia) { if (!(a.HidCalcUI.porta && a.HidCalcUI.porta(function () { ca(na, oa); }, "levar a perspectiva para a prancha"))) P(pa.texto, "aviso"); return null; }
+oa = ba(oa);
+if (na.ambienteBim && a.BIM && a.BIM.editarEstado) {
+var qa = Z(na.ambienteBim);
+if (!qa) { P("O ambiente " + na.nome + " não existe mais no modelo: nada foi salvo.", "aviso"); return null; }
+na = qa;
+}
+var ra = o(oa.obraKey), sa = {};
+c().CONJUNTOS.forEach(function (wa) { sa[wa] = wa === "perspectivas"; });
+ra.conjuntos = sa; ra.perspectiva = { vista: ra.perspectiva.vista, ambientes: [na.nome] };
+var ta = {}; for (var ua in oa) if (Object.prototype.hasOwnProperty.call(oa, ua)) ta[ua] = oa[ua];
+ta.ambientes = [na];
+var va = c().gerar(oa.resultado, oa.modelo, B(ta, ra));
+if (!va || !va.ok) { P("A perspectiva não saiu: " + d(va && va.avisos).join(" "), "aviso"); return va; }
+va.folhas = va.folhas.filter(function (wa) { return wa.tipo === "perspectiva"; });
+va.folhas.forEach(function (wa) { wa.id = "persp-" + na.id; });
+if (!va.folhas.length) { P("Sem tubulação neste ambiente para a perspectiva.", "aviso"); return va; }
+va.abas = U(va, ta, { origem: "hidro-perspectiva", nome: "Perspectivas do hidrossanitário", mesclar: true });
+P("Perspectiva de " + na.nome + " na folha (aba de folha do BIM).", "ok");
+return va;
+}
+function da(na) {
+var oa = c(), pa = _(), qa, ra = {}, sa; if (!oa || !pa.modelo) return null;
+qa = o(pa.obraKey); oa.CONJUNTOS.forEach(function (va) { ra[va] = va === "analista"; }); qa.conjuntos = ra; if (!/^A[0-2]$/.test(e(qa.formato))) qa.formato = "A2";
+qa.prefixo = "PL"; var ta = B(pa, qa); ta.soPerfil = na;
+try { sa = oa.gerar(pa.resultado || { ok: true, sistemas: {} }, pa.modelo, ta); } catch (va) { P("A folha do perfil não saiu: " + (va && va.message || va), "erro"); return null; }
+var ua = "perfil-" + na; sa.folhas = d(sa.folhas).filter(function (va) { return va.id === ua || va.id.indexOf(ua + "-") === 0; });
+sa.ctx = pa; return sa;
+}
+function ea(na) {
+var oa = da(na), pa = oa && oa.ctx; if (!oa) return null;
+if (!oa.folhas.length) { P("A folha do perfil não saiu: " + d(oa.avisos).join(" "), "aviso"); return oa; }
+oa.abas = U(oa, pa, { origem: "hidro-perfil", nome: "Perfis longitudinais", mesclar: true });
+return oa;
+}
+function fa(na) {
+var oa = Z(na); if (!oa) return [];
+return [{ nome: "Hidrossanitário", params: [
+{ id: "hid-3d-amb", rotulo: "3D do ambiente", tipo: "botao", rotuloBotao: "Abrir 3D do ambiente", fn: function () { W(oa, _(), { salvar: true }); } },
+{ id: "hid-3d-prancha", rotulo: "Perspectiva", tipo: "botao", rotuloBotao: "Para a prancha", fn: function () { ca(oa); } },
+{ id: "hid-vista-iso", rotulo: "Vista", tipo: "botao", rotuloBotao: "Isométrico do ambiente", fn: function () { if (a.HidVistaIsoUI) a.HidVistaIsoUI.isometrico(oa, _()); } },
+{ id: "hid-vista-planta", rotulo: "Vista", tipo: "botao", rotuloBotao: "Planta do ambiente", fn: function () { if (a.HidVistaIsoUI) a.HidVistaIsoUI.planta(oa, _()); } }] }];
+}
+function ga(na, oa) {
+var pa = a.HidDocumentosUI, qa = function (ra) { d(na.paraZip).forEach(function (sa) { O(sa.nome, sa.dados, sa.mime); }); P("O .zip não saiu: " + ra + ". As pranchas foram baixadas sem ele.", "aviso"); return null; };
+if (!pa || !pa.pacote) return Promise.resolve(qa("a tela de documentos não carregou"));
+return pa.pacote({ rev: oa.revisao || "R00", descricao: oa.descricaoRevisao || "", portal: /^https:\/\/\S+$/i.test(e(oa.qr)) ? oa.qr : "", pranchasProntas: { folhas: na.folhas, arquivos: na.paraZip } }).then(function (ra) {
+if (!ra.zip) return qa("o navegador não deixou baixar");
+na.arquivos.push(ra.zip); na.zip = ra; P("Pasta .zip pronta com " + ra.arquivos.length + " arquivos" + (ra.avisos.length ? ". Atenção: " + ra.avisos.slice(0, 2).join("; ") : "") + ".", ra.avisos.length ? "aviso" : "ok"); return ra;
+}, function (ra) { return qa(ra && ra.message ? ra.message : String(ra)); });
+}
+var ha = false;
+function ia(na, oa) {
+var pa = Number(na), qa = Number(oa); if (!(pa > 0) || !(qa > 0) || !(qa < pa)) return "";
+return "Automática sairia 1:" + qa + ' e ocuparia a folha. <a href="#" data-hpr="escauto">Usar Automática</a>';
+}
+var ja = 0;
+function ka(na, oa, pa) {
+var qa = na.querySelector('[data-hpr="escala"]'), ra = na.querySelector('[data-hpr="escdica"]'); if (!qa || !ra) return;
+var sa = c(), ta = ++ja; ra.innerHTML = "";
+if (qa.value === "auto" || !sa || !sa.escalaAutomatica || !oa || !oa.resultado) return;
+ra.textContent = "Conferindo a escala automática…";
+setTimeout(function () {
+if (ta !== ja || ha || !na.parentNode) return;
+var ua = null; try { ua = sa.escalaAutomatica(oa.resultado, oa.modelo, B(oa, N(na.parentNode, pa))); } catch (va) { ua = null; }
+ra.innerHTML = ia(qa.value, ua);
+}, 60);
+}
+function la(na) {
+try { w(); } catch (ta) { }
+var oa = a.UI; if (!oa || !oa.modal) return false;
+var pa = o(na.obraKey);
+oa.modal("Gerar pranchas — hidrossanitário", M(na, pa), [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { oa.fecharModal(); } },
+{ texto: "Padrão", onClick: function () { p(na.obraKey, c().configPadrao()); oa.fecharModal(); la(na); } },
+{ texto: "Gerar com pasta .zip", onClick: function () { var ta = a.document.querySelector('[data-hpr-out="zip"]'); if (ta) ta.checked = true; return qa(); } },
+{ texto: "Gerar pranchas", classe: "primary", onClick: function () { return qa(); } }
+]);
+function qa() {
+var ta = a.document.querySelector('[data-hpr="tela"]').parentNode, ua = N(ta, pa), va = ta.querySelector('[data-hpr="msg"]');
+var wa = {}; Array.prototype.forEach.call(ta.querySelectorAll("[data-hpr-out]"), function (Ha) { wa[Ha.getAttribute("data-hpr-out")] = !!Ha.checked; });
+var xa = a.BimCadUI, ya = xa && xa.lerQ ? xa.lerQ(ta) : null, za = k ? k.r : null;
+if ($(na)) { oa.fecharModal(); P(aa, "aviso"); return; }
+var Aa = a.HidCalcUI, Ba = Aa && Aa.travaDn ? Aa.travaDn() : null;
+if (Ba && Ba.bloqueia) { oa.fecharModal(); if (!(Aa.porta && Aa.porta(function () { var Ha = ba(na); if (Ha) la(Ha); }, "gerar as pranchas"))) P(Ba.texto, "aviso"); return; }
+var Ca = ba(na);
+ja++;
+if (ha) return;
+ha = true;
+var Da = null; try { if (oa.progresso && va) Da = oa.progresso(va, { titulo: "Gerando as pranchas", etapas: [{ id: "g", peso: 1, rotulo: "Pranchas" }] }); } catch (Ha) { Da = null; }
+var Ea = function (Ha, Ia) { if (Da) Da.etapa("g", Ha, Ia); else if (va) va.textContent = Ia + " · " + Math.round(Ha * 100) + "%"; };
+var Fa = function (Ha) { ha = false; var Ia = "Não gerou: " + (Ha && Ha.message ? Ha.message : String(Ha)); if (Da) Da.erro(Ia); else if (va) va.textContent = Ia; };
+return R(Ca, ua, wa, Ea).then(function (Ha) {
+if (!wa.zip || !Ha || !Ha.ok || !Ha.paraZip) return Ha;
+Ea(1, "Montando o .zip: memoriais, planilhas e orçamento");
+return ga(Ha, ua).then(function () { return Ha; });
+}).then(function (Ha) { ha = false; if (Da) Da.fim(); Ga(Ha); }, Fa);
+function Ga(Ha) {
+if (ya && (ya.cad || ya.dwg)) { try { xa.aposGerarHidro(ya, za, ma); } catch (Ja) { P("O CAD não saiu: " + (Ja && Ja.message || Ja), "aviso"); } }
+if (!Ha || !Ha.ok) { if (va) va.textContent = "Não gerou: " + d(Ha && Ha.avisos).join(" "); return; }
+oa.fecharModal();
+var Ia = Ha.verificacao || {};
+P(Ha.folhas.length + " folha(s) geradas · sobreposição: texto×texto " + Ia.sobreposicoes + ", rótulo×tubo " + Ia.rotuloTubo + ", rótulo×cota " + Ia.rotuloCota + (d(Ha.avisos).length ? " · " + Ha.avisos.length + " aviso(s)" : "") + (d(Ha.confirmar).length ? " · " + Ha.confirmar.length + " item(ns) a confirmar (ver Gerar pranchas ou o memorial)" : "") + ((Ha.auditoria && Ha.auditoria.reprovadas) ? " · " + Ha.auditoria.reprovadas + " folha(s) reprovada(s) pelo auditor" : "") + (Ha.liberado === false ? " · conferir antes de emitir" : ""), (Ia.sobreposicoes || Ia.rotuloTubo || Ia.rotuloCota || Ha.liberado === false) ? "aviso" : "ok");
+}
+}
+var ra = a.document.querySelector('[data-hpr="tela"]');
+try { if (ra && a.BimCadUI && a.BimCadUI.ligar) { var sa = ra.parentNode.querySelector('[data-hpr-out="dxf"]'); if (sa) sa.checked = false; a.BimCadUI.ligar(ra.parentNode, "bcad"); } } catch (ta) { }
+if (ra) ra.addEventListener("change", function (ta) { var ua = ta.target, va = ua && ua.getAttribute ? ua.getAttribute("data-hpr") : ""; if (va === "escala" || va === "formato" || (ua && ua.getAttribute && ua.getAttribute("data-hpr-cj"))) ka(ra, na, pa); });
+if (ra) ka(ra, na, pa);
+if (ra) ra.onclick = function (ta) {
+var ua = ta.target.closest ? ta.target.closest('[data-hpr="escauto"]') : null;
+if (ua) { ta.preventDefault(); ra.querySelector('[data-hpr="escala"]').value = "auto"; ka(ra, na, pa); return; }
+var va = ta.target.closest ? ta.target.closest("[data-hpr-3d]") : null; if (!va) return;
+var wa = va.getAttribute("data-hpr-3d"), xa = t(na).filter(function (ya) { return ya.id === wa; })[0];
+if (xa) W(xa, na);
+};
+if (ra) ra.addEventListener("change", function (ta) { var ua = ta.target; if (ua && ua.getAttribute && ua.getAttribute("data-hpr-chsis")) A(ra, ua.getAttribute("data-hpr-chsis")); });
+return true;
+}
+var ma = { perfilNaFolha: ea, perfilDesenho: da, carregarFiguras: x, precarregarIcones: w, abrir: la, gerar: Q, gerarComBarra: R, montar: T, comDesenho: H, errosCalculoHtml: K, regerar: V, abrir3dAmbiente: W, reabrir3d: Y, secaoAmbiente: fa, paraPrancha: ca, ultimo: function () { return k; },
+_int: { dicaEscala: ia, cacheFotos: function () { return l; }, nIcones: function () { return Object.keys(u).length; }, ambienteBim: Z, ctxAtual: _, chamadasDoModelo: r, ambientesDoCtx: t, opcoesDe: B, sisChamada: z, gravarSisChamada: A, salvarVista3d: X, chave: n, lerMemoria: o, gravarMemoria: p, opcoesDe: B, registroFolhas: D, sistemasDoResultado: q, ambientesDoCtx: t, configDaTela: N, html: M, dataUrlSvg: I } };
+a.HidPranchasUI = ma;
+if (typeof module !== "undefined" && module.exports) module.exports = ma;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

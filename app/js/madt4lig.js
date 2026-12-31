@@ -1,224 +1,189 @@
-/* =====================================================================
- * madt4lig.js — T4 (telhado sextavado/oitavado): ENCONTROS (folga construtiva ≥ 10 mm), LIGAÇÕES (espigão × cubo do ápice, cubo de aço, sela do canto + cinta, torção do frechal, terça × espigão,
- * caibro de meio e pilar central), AUDITOR e o PROJETO COMPLETO (projetarT4). Motor PURO, ES5, Node-testável. Reaproveita do T3 as caixas orientadas, os grupos de pinos (noChapa, noChapaM),
- * a chapa pela NBR 8800 e a base; o aparo usa a SIMETRIA rotacional (uma peça de cada tipo é medida, as outras repetem o aparo). Fontes e decisões: docs/madeira/T4-REFERENCIA.md.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function req(nome, arq) { return global[nome] || (typeof require === "function" ? require("./" + arq) : null); }
-  var T4 = req("MadT4", "madt4.js"), C4 = req("MadT4Calc", "madt4calc.js"), L3 = req("MadT3Lig", "madt3lig.js"), U = T4._util, D = U.D, copia = U.copia, ext = U.ext, br = U.br, norm = U.norm;
-  var FOLGA = T4.FOLGA, CUBO = T4.CUBO;
-
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function un(a) { var l = Math.sqrt(dot(a, a)) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
-  function mv(P, d, t) { return [P[0] + d[0] * t, P[1] + d[1] * t, P[2] + d[2] * t]; }
-
-  /* ---------------------------------------------------------------- APARAR: folga ≥ 10 mm nas pontas cortadas */
-  /** devolve { membros (cópia com p0/p1 aparados; o eixo de cálculo fica em eixo0/eixo1), folgas: [{ peca, contra, folga_mm, aparo_mm }], resumo, cubo }.
-   *  (a) espigão e caibro no CUBO do ápice: aparados até ≥ 10 mm do tubo do cubo e dos vizinhos (espigões e caibros adjacentes); (b) frechal nos 2 lados do canto: ≥ 10 mm do espigão (a tração do anel passa pela cinta);
-   *  (c) terça junto ao espigão: ≥ 10 mm (assenta em estribo); (d) o pilar central termina 0,40 m abaixo do nó (o tubo do cubo desce dentro dele): medida a distância aos espigões.
-   *  SIMETRIA: o polígono é regular e as seções do grupo são iguais — mede-se uma peça de cada tipo e o aparo se repete nas outras (o teste mede TODAS as pontas com outro método). */
-  function aparar(G, sec) {
-    var I = G.info, p = G.p, M = G.membros.map(function (m) { var c = {}; Object.keys(m).forEach(function (k) { c[k] = m[k]; }); c.eixo0 = m.p0.slice(); c.eixo1 = m.p1.slice(); return c; }), folgas = [], caixa = L3.caixa, dist = L3.distCaixas;
-    function secDe(m) { return sec[m.g] || { b: 0.1, h: 0.2 }; }
-    function cx(m) { return caixa(m.p0, m.p1, T4.upDe(m), secDe(m).b, secDe(m).h); }
-    function cxE(m) { return caixa(m.eixo0, m.eixo1, T4.upDe(m), secDe(m).b, secDe(m).h); }
-    var hubTopo = [I.cx, I.cz, I.Hap + CUBO.sobe], hubBase = [I.cx, I.cz, I.Hap - CUBO.desce], tubo = caixa(hubBase, hubTopo, [1, 0, 0], CUBO.d, CUBO.d);
-    var Es = M.filter(function (m) { return m.g === "E"; }), CBs = M.filter(function (m) { return m.g === "CB"; }), FRs = M.filter(function (m) { return m.g === "FR"; }), n = I.n;
-    /* menor t (m) tal que a peça `m`, aparada em t pela ponta `fim` (0 = eixo0, 1 = eixo1), fica ≥ FOLGA de todas as caixas `viz` (cada uma com a janela [t0, t1] do seu eixo); passo grosso e depois fino */
-    function achaAparo(m, fim, viz, janM, st) {
-      var ex = un(sub(m.eixo1, m.eixo0)), s = secDe(m), up = fim ? T4.upDe(m) : T4.upDe(m), L = norm(m.eixo0, m.eixo1), minD = 0, t = 0, passo = 0.01, k, fase;
-      function medir(tt) { var q0 = fim ? m.eixo0 : mv(m.eixo0, ex, tt), q1 = fim ? mv(m.eixo1, ex, -tt) : m.eixo1, Lq = norm(q0, q1), bM = caixa(q0, q1, up, s.b, s.h), jan = fim ? [Lq / 2 - janM, Lq / 2] : [-Lq / 2, -Lq / 2 + janM], md = Infinity; viz.forEach(function (v) { var d2 = dist(bM, v.b, jan, v.jan, st); if (d2 < md) md = d2; }); return md; }
-      for (fase = 0; fase < 2; fase++) { for (k = 0; k < 600; k++) { minD = medir(t); if (minD >= FOLGA - 1e-9) break; t += passo; } if (fase === 0) { t = Math.max(0, t - passo); passo = 0.002; } }
-      return { t: t, minD: minD };
-    }
-    function trecho(b, fimMais) { return fimMais ? [b.s[0] - 0.7, b.s[0]] : [-b.s[0], -b.s[0] + 0.7]; }
-    /* (a) ápice: espigão 0 e caibro 0 */
-    var apJ = [];
-    (function () {
-      var E0 = Es[0], viz = [{ b: tubo, jan: [-tubo.s[0], tubo.s[0]], id: "CUBO" }], nome = [];
-      [Es[1 % n], Es[(n - 1) % n]].forEach(function (v) { viz.push({ b: cxE(v), jan: trecho(cxE(v), true), id: v.id }); nome.push(v.id); }); CBs.slice(0, 1).concat(CBs.slice(n - 1)).forEach(function (v) { viz.push({ b: cxE(v), jan: trecho(cxE(v), true), id: v.id }); nome.push(v.id); });
-      var r = achaAparo(E0, 1, viz, 0.6, 0.004); Es.forEach(function (E) { var ex = un(sub(E.eixo1, E.eixo0)); E.p1 = mv(E.eixo1, ex, -r.t); E.bisel = { tipo: "espigao-cubo", aparo: r.t }; folgas.push({ peca: E.id, contra: "CUBO," + nome.join(","), folga_mm: r.minD * 1000, aparo_mm: r.t * 1000 }); });
-      if (CBs.length) {
-        var C0 = CBs[0], vz = [{ b: tubo, jan: [-tubo.s[0], tubo.s[0]], id: "CUBO" }], nm2 = []; [Es[0], Es[1 % n]].forEach(function (v) { vz.push({ b: cxE(v), jan: trecho(cxE(v), true), id: v.id }); nm2.push(v.id); }); [CBs[1 % n], CBs[(n - 1) % n]].forEach(function (v) { vz.push({ b: cxE(v), jan: trecho(cxE(v), true), id: v.id }); nm2.push(v.id); });
-        var rc = achaAparo(C0, 1, vz, 0.6, 0.004); CBs.forEach(function (C) { var ex = un(sub(C.eixo1, C.eixo0)); C.p1 = mv(C.eixo1, ex, -rc.t); C.bisel = { tipo: "caibro-cubo", aparo: rc.t }; folgas.push({ peca: C.id, contra: "CUBO," + nm2.join(","), folga_mm: rc.minD * 1000, aparo_mm: rc.t * 1000 }); });
-      }
-    })();
-    /* (b) frechal nos cantos (o frechal 0 começa no canto 0 e termina no canto 1; as pontas são simétricas) */
-    (function () {
-      var F0 = FRs[0], sF = secDe(F0), res = { 0: 0, 1: 0 }, eF = un(sub(F0.eixo1, F0.eixo0));
-      [[0, Es[0]], [1, Es[1 % n]]].forEach(function (w) {
-        var E = w[1], bE = cxE(E), fim = w[0], r = achaAparo(F0, fim, [{ b: bE, jan: [-bE.s[0], -bE.s[0] + 1.2], id: E.id }], 0.6, 0.004);
-        res[fim] = r; });
-      FRs.forEach(function (F, k) { var ex = un(sub(F.eixo1, F.eixo0)); F.p0 = mv(F.eixo0, ex, res[0].t); F.p1 = mv(F.eixo1, ex, -res[1].t); F.bisel = { tipo: "frechal-canto", aparo: [res[0].t, res[1].t] };
-        folgas.push({ peca: F.id + "/ini", contra: "E" + (k + 1), folga_mm: res[0].minD * 1000, aparo_mm: res[0].t * 1000 }); folgas.push({ peca: F.id + "/fim", contra: "E" + (((k + 1) % n) + 1), folga_mm: res[1].minD * 1000, aparo_mm: res[1].t * 1000 }); });
-    })();
-    /* (c) terças contra o espigão: por linha (a linha k da água 0; as outras águas repetem) */
-    (function () {
-      var Ts = M.filter(function (m) { return m.g === "T"; }), linhas = {};
-      Ts.forEach(function (T) { var k = T.id.split("_")[1]; if (T.agua === 0) linhas[k] = T; });
-      Object.keys(linhas).forEach(function (k) {
-        var T0 = linhas[k], r = {}; [[0, Es[0]], [1, Es[1 % n]]].forEach(function (w) { var bE = cxE(w[1]), c = w[1].eixo0, jE = [-bE.s[0], bE.s[0]]; r[w[0]] = achaAparo(T0, w[0], [{ b: bE, jan: jE, id: w[1].id }], 0.5, 0.006); });
-        Ts.forEach(function (T) { if (T.id.split("_")[1] !== k) return; var ex = un(sub(T.eixo1, T.eixo0)); T.p0 = mv(T.eixo0, ex, r[0].t); T.p1 = mv(T.eixo1, ex, -r[1].t); T.bisel = { tipo: "terca-espigao", angulo_graus: 90 - 180 / n, aparo: [r[0].t, r[1].t] };
-          folgas.push({ peca: T.id + "/ini", contra: "E" + (T.agua + 1), folga_mm: r[0].minD * 1000, aparo_mm: r[0].t * 1000 }); folgas.push({ peca: T.id + "/fim", contra: "E" + (((T.agua + 1) % n) + 1), folga_mm: r[1].minD * 1000, aparo_mm: r[1].t * 1000 }); });
-      });
-    })();
-    /* (d) pilar central × espigões (informativo: o tubo desce dentro do pilar; a madeira do pilar para CUBO.desce abaixo do nó) */
-    var PC = M.filter(function (m) { return m.g === "PC"; })[0];
-    if (PC) {
-      PC.p1 = [I.cx, I.cz, I.Hap - CUBO.desce]; PC.bisel = { tipo: "pilar-central-topo", aparo: CUBO.desce };
-      var bP = cx(PC), md = Infinity; Es.forEach(function (E) { var d2 = dist(bP, cx(E), [bP.s[0] - 0.5, bP.s[0]], [E.p1 ? norm(E.p0, E.p1) / 2 - 0.9 : 0, norm(E.p0, E.p1) / 2], 0.006); if (d2 < md) md = d2; });
-      folgas.push({ peca: "PC/topo", contra: "espigões", folga_mm: md * 1000, aparo_mm: CUBO.desce * 1000 });
-    }
-    var minF = Infinity; folgas.forEach(function (f) { if (f.folga_mm < minF) minF = f.folga_mm; });
-    return { membros: M, folgas: folgas, resumo: { n: folgas.length, minimo_mm: minF, ok: folgas.length > 0 && minF >= FOLGA * 1000 - 0.5 }, cubo: { d: CUBO.d, desce: CUBO.desce, sobe: CUBO.sobe } };
-  }
-
-  /** VENTO LOCAL nas arestas (cpe = −1,2 numa faixa wf = mín(2R; 2h)/10 ao longo do espigão; EN 1991-1-4, Tab. 7.5 — SECUNDÁRIA, a confirmar pelo RT), aplicado só nas LIGAÇÕES; líquido por m² de planta 1,4·q·(1,2 + cpi) − g2·√(1+i²).
-   *  A faixa cruza a terça num comprimento wf/cos β (a terça faz 90° − β com o espigão em planta; β = 45° dá wf·√2 da T3) × dz; a sela leva metade da faixa dos dois lados. */
-  var CPE10 = -1.2, CPE1 = -2.0;      /* EN 1991-1-4, zona de aresta de cobertura em águas: cpe,10 = −1,2 (T3) e cpe,1 = −2,0 — ADOÇÃO, valores não conferidos na transcrição (fonte SECUNDÁRIA, a confirmar pelo RT) */
-  /** interpolação por área (EN 1991-1-4, 7.2.1(2)): cpe = cpe,1 + (cpe,10 − cpe,1)·log10(A) entre 1 e 10 m²; A ≤ 1: cpe,1; A ≥ 10: cpe,10 */
-  function cpeArea(A) { return A <= 1 ? CPE1 : (A >= 10 ? CPE10 : CPE1 + (CPE10 - CPE1) * Math.log(A) / Math.LN10); }
-  function ventoLocal(q, r, G) {
-    var I = G.info, p = G.p, qd = (r.vento && r.vento.q) || 0, cpi = p.fechamento === "aberto" ? 0 : (r.vento && r.vento.cpiMax != null ? r.vento.cpiMax : 0), h = p.peDireito + I.incl * I.apotema, wf = Math.min(2 * I.R, 2 * h) / 10, g2 = p.telha.peso + ((q.cargas && q.cargas.outros) || 0), cb = Math.cos(I.beta);
-    var ell = wf / cb, Ater = ell * I.dz, Th = (I.apotema + I.beiral) / cb, Ase = wf * Th, cpeT = cpeArea(Ater), cpeS = cpeArea(Ase), pLoc = qd * (-cpeS + cpi), vNetT = Math.max(0, 1.4 * qd * (-cpeT + cpi) - g2 * I.sc), vNet = Math.max(0, 1.4 * pLoc - g2 * I.sc);
-    return { fonte: "EN 1991-1-4, Tabela 7.5 (cobertura em águas, zonas de aresta) — SECUNDÁRIA, a confirmar pelo RT", cpe: cpeS, cpe_terca: cpeT, cpe_sela: cpeS, cpe10: CPE10, cpe1: CPE1, cpi: cpi, q: qd, h_m: h, wf_m: wf, wf: wf, p_loc_kN_m2: pLoc, g2_plano_kN_m2: g2 * I.sc, vNet_kN_m2: vNet, ell_m: ell, A_terca_m2: Ater, A_sela_m2: Ase, V_terca: vNetT * Ater, V_sela: vNet * Ase,
-      passos: ["Zona e área: a faixa de largura wf ao longo do espigão é a zona de aresta (F) da cobertura em águas; cpe,10 = " + br(CPE10, 1) + " e cpe,1 = " + br(CPE1, 1) + " (EN 1991-1-4, Tab. 7.4a/7.5 — SECUNDÁRIA, ADOÇÃO, a confirmar pelo RT); cpe = cpe,1 + (cpe,10 − cpe,1)·log10(A) para 1 ≤ A ≤ 10 m² (7.2.1(2)): terça A = " + br(Ater, 2) + " m² → cpe = " + br(cpeT, 2) + "; sela A = " + br(Ase, 2) + " m² → cpe = " + br(cpeS, 2) + ".", "Vento local de aresta: wf = mín(2R; 2h)/10 = mín(" + br(2 * I.R) + "; " + br(2 * h) + ")/10 = " + br(wf, 2) + " m ao longo de cada espigão; cpe = −1,2 (EN 1991-1-4, Tab. 7.5, SECUNDÁRIA — a confirmar pelo RT); p = q·(1,2 + cpi) = " + br(qd, 3) + " × " + br(1.2 + cpi, 2) + " = " + br(pLoc, 3) + " kN/m²; líquido por m² de planta: 1,4·p − g2·√(1+i²) = " + br(vNet, 3) + " kN/m².", "Ponta da terça: ℓ = wf/cos β = " + br(ell, 2) + " m × dz = " + br(I.dz, 2) + " m → V = " + br(vNet * Ater) + " kN; sela: " + br(Ase, 2) + " m² → V = " + br(vNet * Ase) + " kN."] };
-  }
-
-  /* ---------------------------------------------------------------- LIGAÇÕES */
-  function t4Ligacoes(q, sec, r, G, ap) {
-    var Dm = D(), ML = Dm.ML, MM = Dm.MM, cl = MM.classe2022(q.classe), perf = require3().perfilFn(q), p = q.params, I = G.info, noChapa = L3.noChapa, noChapaM = L3.noChapaM;
-    var c = { kmod: r.kmodRef, kmod1: r.kmod1Ref, kmod2: r.kmod2Ref, rhok: cl.rhok, k90Tipo: cl.grupo === "dicotiledonea" ? "folhosa" : "conifera" }, cc = ML.cfg(c), L = { ligacoes: {}, apoios90: {}, tipologia: "T4" };
-    var E = r.espigao, tg = p.incl, cb = Math.cos(I.beta), k0 = ML.PARAFUSOS["WT-T-8,2"], RAX = ML.roscaRaxd({ Rk_ref: k0.RaxK_cruzado150, lefRef: k0.lefRef, lefA: k0.lefRef * 0.8, lefB: k0.lefRef * 0.8, kmod: cc.kmod }).Rd;
-    function eqv(x, k) { return x && x[k + "Eq"] != null ? x[k + "Eq"] : (x && x[k]) || 0; }
-    var vl = ventoLocal(q, r, G); L.ventoLocal = vl;
-    /* espigão × cubo do ápice: chapa interna em fenda + pinos; o cubo é de aço (a chapa radial soldada ao tubo é a outra metade da ligação: a "hospedeira" não tem grupo de pinos) */
-    L.ligacoes.espigaoApice = noChapa(ML, cc, "espigão × cubo do ápice", Math.max(0.05, E.apice.N), Math.max(0.05, E.apice.NEq), Math.max(0.05, E.apice.S), Math.max(0.05, E.apice.SEq), sec.E, { descricao: "Espigão no cubo de aço do ápice: chapa interna t = 8 mm em fenda no espigão + pinos inox; a chapa é a aba radial do cubo (soldada ao tubo Ø" + br(CUBO.d * 1000, 0) + " × " + br(CUBO.t * 1000, 1) + "); a ponta do espigão é aparada a ≥ 10 mm do tubo e dos vizinhos (carga SÓ por chapa e pinos)." });
-    /* cubo: tubo central — compressão do pilar central (se houver) e flexão por carga horizontal desbalanceada (um espigão carregado só: H do ápice × braço adotado 0,30 m); fy e γa1 de ML.cfg */
-    var Nt = r.pilarCentral ? r.pilarCentral.N : 0, Rdn = CUBO.A * cc.fy * 1e3 / cc.gamaA1, Wt = Math.PI / 32 * (Math.pow(CUBO.d, 4) - Math.pow(CUBO.d - 2 * CUBO.t, 4)) / CUBO.d, Mrd = Wt * cc.fy * 1e3 / cc.gamaA1;
-    var Hb = Math.max(0.05, (r.cubo && r.cubo.Hres) || 0), braco = CUBO.desce, Mt = Hb * braco, etaC = Nt / Rdn + Mt / Mrd;      /* braço = profundidade em que o tubo é preso no pilar (geometria do cubo), não adotado; H = RESULTANTE vetorial das barras do cubo por combinação */
-    L.ligacoes.cuboApice = { descricao: "Cubo do ápice: tubo de aço Ø" + br(CUBO.d * 1000, 1) + " × " + br(CUBO.t * 1000, 1) + " mm (A = " + br(CUBO.A * 1e4, 1) + " cm²) com " + (G.membros.filter(function (m) { return m.g === "E" || m.g === "CB"; }).length) + " chapas radiais t = 8 mm; detalhe do cubo e da solda de oficina: fabricante/RT.", N_kN: Nt, N_Rd_kN: Rdn, M_kNm: Mt, M_Rd_kNm: Mrd, braco_m: braco, H_res_kN: Hb, eta: etaC, w_cm3: Wt * 1e6,
-      passos: ["Tubo do cubo: N,Rd = A·fy/γa1 = " + br(Rdn) + " kN; M,Rd = W·fy/γa1 = " + br(Mrd, 2) + " kN·m; compressão do pilar central N = " + br(Nt) + " kN; flexão pela RESULTANTE vetorial das barras no nó, por combinação (não o máximo por barra): H,res = " + br(Hb, 2) + " kN × braço calculado " + br(braco, 2) + " m (o tubo é preso no pilar a " + br(CUBO.desce * 100, 0) + " cm abaixo do nó; sem pilar o nó está em equilíbrio, H,res = 0) → M = " + br(Mt, 2) + " kN·m; η = N/N,Rd + M/M,Rd = " + br(etaC, 3) + " (NBR 8800)."] };
-    L.ligacoes.cuboApice.ok = etaC <= 1 + 1e-9;
-    /* chapa RADIAL em balanço, do tubo ao centróide dos pinos do espigão: S·e, compressão com flambagem local (λ0, χ da NBR 8800) e SOLDA DE FILETE tubo–chapa (2 lados) */
-    (function () {
-      var pa = L.ligacoes.espigaoApice.pinos || {}, apE = ap && ap.membros ? ap.membros.filter(function (m) { return m.id === "E1"; })[0] : null, aparoE = apE && apE.bisel ? apE.bisel.aparo : 0.2, a1 = pa.a1 || 0.06, nr = pa.nr || 1, a3 = pa.a3 || 0.07;
-      var eR = Math.max(0.05, aparoE + a3 + (nr - 1) * a1 / 2 - CUBO.d / 2), tp = 0.008, hp = Math.max(0.03, ((L.ligacoes.espigaoApice.chapa && L.ligacoes.espigaoApice.chapa.largura_mm) || 100) / 1000), NA = Math.max(0.05, E.apice.N), SA = Math.max(0.05, E.apice.S), MA = SA * eR;
-      var Wp = tp * hp * hp / 6, MrdP = Wp * cc.fy * 1e3 / cc.gamaA1, A = tp * hp, rg = tp / Math.sqrt(12), lam0 = (2 * eR / rg) * Math.sqrt(cc.fy / 200000) / Math.PI, chi = lam0 <= 1.5 ? Math.pow(0.658, lam0 * lam0) : 0.877 / (lam0 * lam0), NrdP = chi * A * cc.fy * 1e3 / cc.gamaA1, etaP = NA / NrdP + MA / MrdP;
-      var fw = 485, legs = [0.005, 0.006, 0.008, 0.010, 0.012], w = legs[legs.length - 1], etaW = Infinity, k, fl = Math.sqrt(Math.pow(NA / (2 * hp) + 6 * MA / (2 * hp * hp), 2) + Math.pow(SA / (2 * hp), 2));
-      for (k = 0; k < legs.length; k++) { var Rw = 0.6 * fw * 0.707 * legs[k] * 1e3 / 1.35; if (fl / Rw <= 1) { w = legs[k]; etaW = fl / Rw; break; } if (k === legs.length - 1) { w = legs[k]; etaW = fl / Rw; } }
-      var eta = Math.max(etaP, etaW);
-      L.ligacoes.cuboRadial = { descricao: "Chapa radial do cubo (t = 8 mm, " + br(hp * 1000, 0) + " mm de largura) em balanço do tubo ao centróide dos pinos do espigão (e = " + br(eR * 1000, 0) + " mm) e solda de filete tubo–chapa de " + br(w * 1000, 0) + " mm nos 2 lados.", e_m: eR, N_kN: NA, S_kN: SA, M_kNm: MA, M_Rd_kNm: MrdP, chi: chi, lambda0: lam0, N_Rd_kN: NrdP, solda: { perna_mm: w * 1000, fw_MPa: fw, f_kN_m: fl, eta: etaW }, eta_chapa: etaP, eta: eta, ok: eta <= 1 + 1e-9,
-        passos: ["Chapa radial: e = aparo " + br(aparoE * 1000, 0) + " + a3 " + br(a3 * 1000, 0) + " + (nr − 1)·a1/2 " + br((nr - 1) * a1 / 2 * 1000, 0) + " − raio do tubo " + br(CUBO.d / 2 * 1000, 0) + " = " + br(eR * 1000, 0) + " mm; M = S·e = " + br(SA) + " × " + br(eR, 3) + " = " + br(MA, 3) + " kN·m ≤ M,Rd = " + br(MrdP, 3) + " kN·m.", "Compressão com flambagem local (balanço, KL = 2e, r = t/√12): λ0 = " + br(lam0, 3) + ", χ = " + br(chi, 3) + ", N,Rd = " + br(NrdP) + " kN; η = N/N,Rd + M/M,Rd = " + br(etaP, 3) + " (NBR 8800).", "Solda de filete (adoção: eletrodo fw = " + br(fw, 0) + " MPa, γw2 = 1,35; garganta 0,707·perna; 2 lados × " + br(hp * 1000, 0) + " mm): força por comprimento f = " + br(fl, 1) + " kN/m (N + flexão somados, a favor, com o cortante) × resistência " + br(0.6 * fw * 0.707 * w * 1e3 / 1.35, 1) + " kN/m (perna " + br(w * 1000, 0) + " mm) → η = " + br(etaW, 3) + "; símbolo e perna na folha E04 (N3)."] };
-    })();
-    /* espigão × canto: sela + momento da excentricidade (δ = h_FR/2), empuxo H resolvido pelo anel; arrancamento do vento (inclusive a faixa de aresta) */
-    var dlt = sec.FR.h / 2, tgH = tg * cb, cosH = 1 / Math.sqrt(1 + tgH * tgH);
-    var Sh = Math.max(0.05, E.heel.S || 0, vl.V_sela * cosH), Seqh = Math.max(0.05, E.heel.SEq || 0, vl.V_sela * cosH), Nh = Math.max(0.05, E.heel.N), Nheq = Math.max(0.05, E.heel.NEq), Mh = Nh * dlt, Mheq = Nheq * dlt;
-    L.ligacoes.espigaoCanto = noChapaM(ML, cc, "espigão × canto (sela sobre o frechal)", Nh, Nheq, Sh, Seqh, Mheq, sec.E, { descricao: "Espigão no canto: sela de aço (chapa em L, t = 8 mm) + pinos inox no espigão e no frechal/pilar; resiste ao empuxo (componente horizontal da compressão do espigão), ao arrancamento do vento (inclusive a faixa de aresta, cpe local −1,2) e ao MOMENTO da excentricidade da sela; a madeira do espigão fica a ≥ 10 mm do frechal (a sela ocupa a folga).", momentoSela: { delta_m: dlt, M_d_kNm: Mh, M_eq_kNm: Mheq } });
-    L.ligacoes.espigaoCanto.arrancamento_kN = Math.max(E.heel.V, vl.V_sela); L.ligacoes.espigaoCanto.empuxo_kN = E.heel.H; L.ligacoes.espigaoCanto.arrancamento_local_kN = vl.V_sela;
-    L.ligacoes.espigaoCanto.passos = ["Momento na sela: a sela apoia no topo do frechal, δ = h_FR/2 = " + br(dlt * 100, 0) + " cm acima do eixo do nó do modelo; M = N·δ = " + br(Nh) + " × " + br(dlt, 3) + " = " + br(Mh, 3) + " kN·m (equivalente da madeira " + br(Mheq, 3) + " kN·m) aplicado ao grupo de pinos do espigão como momento polar.", "Vento local de aresta (cpe = −1,2, faixa de " + br(vl.wf, 2) + " m; EN 1991-1-4, Tab. 7.5, SECUNDÁRIA — a confirmar pelo RT): arrancamento líquido na sela V = " + br(vl.V_sela) + " kN."].concat(L.ligacoes.espigaoCanto.passos);
-    var fim = r.cinta.fim, NancH = E.heel.H / (2 * Math.sin(I.beta)), NancEq = (E.heel.HEq || E.heel.H) / (2 * Math.sin(I.beta)), Nc = Math.max(0.05, fim.N, NancH), Nceq = Math.max(0.05, fim.NEq, NancEq), Scn = Math.max(0.05, fim.S), Sceq = Math.max(0.05, fim.SEq);
-    L.ligacoes.cintaCanto = noChapaM(ML, cc, "cinta do canto (frechal × frechal)", Nc, Nceq, Scn, Sceq, 0, sec.FR, { descricao: "Cinta de aço no canto do anel: os dois frechais param a ≥ 10 mm do espigão; a tração do anel (empuxo horizontal dos espigões) passa pela cinta (chapa interna t = 8 mm + pinos inox nos dois frechais). Chapa verificada pela seção bruta, LÍQUIDA (fu/γa2, γa2 = 1,35) e pelo esmagamento dos furos (NBR 8800)." });
-    L.ligacoes.cintaCanto.passos = ["O empuxo horizontal do espigão no canto (" + br(E.heel.H) + " kN) é resolvido pela tração do ANEL do frechal: N_anel = H/(2·sen β) = " + br(E.heel.H / (2 * Math.sin(I.beta))) + " kN por equilíbrio do nó (β = " + br(I.beta * 180 / Math.PI, 1) + "°); a cinta é dimensionada por MAX(N do modelo, envolvente a/b/d = " + br(fim.N) + " kN; H/(2·sen β) = " + br(NancH) + " kN) = " + br(Nc) + " kN e cortante de ponta " + br(Scn) + " kN."].concat(L.ligacoes.cintaCanto.passos);
-    L.ligacoes.cintaCanto.N_fim_kN = Nc; L.ligacoes.cintaCanto.N_max_barra_kN = r.cinta.N;
-    var tor = r.torcaoFR || C4.torcaoFR(sec, E, r.cinta, Dm.MD.perfilEResist(q.classe, perf("curta")).f.fvd, I.beta);
-    L.ligacoes.torcaoFrechal = { descricao: "Torção nas pontas do frechal no canto: o empuxo horizontal do espigão atua na sela (topo do frechal), a δ = " + br(tor.delta * 100, 0) + " cm do eixo; a componente perpendicular a cada frechal (H·cos β) gira a ponta.", T_kNm: tor.T, tau_T_MPa: tor.tau_T, tau_V_MPa: tor.tau_V, fvd_MPa: tor.fvd, alfa: tor.alfa, eta: tor.eta, ok: tor.ok,
-      passos: ["Torção na ponta do frechal: T = H·cos β·δ = " + br(tor.H) + " × " + br(Math.cos(I.beta), 3) + " × " + br(tor.delta, 3) + " = " + br(tor.T, 3) + " kN·m; τT = T/(α·a·c²) = " + br(tor.tau_T, 3) + " MPa (α = " + br(tor.alfa, 3) + "); τV = 1,5·V/(b·h) = " + br(tor.tau_V, 3) + " MPa; (τV + τT)/fv,d → η = " + br(tor.eta, 3) + " (NBR 7190-1:2022; soma linear, a favor; a seção do frechal cresce no laço se reprovar)."] };
-    L.detalheSela = r.detalheSela || "chapa";
-    if (L.detalheSela === "chapa") {
-      var ref = L.ligacoes.torcaoFrechal;
-      L.ligacoes.torcaoFrechal = { descricao: "Torção nas pontas do frechal: NÃO se aplica ao detalhe padrão (sela + cinta numa chapa única; madeira sem torção); a referência é a do detalhe alternativo (sela só sobre o frechal).", referencia: { T_kNm: ref.T_kNm, tau_T_MPa: ref.tau_T_MPa, eta: ref.eta }, eta: 0, ok: true, passos: ["Detalhe padrão: sela + cinta em chapa única — torção do frechal não considerada (referência do detalhe alternativo: η = " + br(ref.eta, 3) + ")."] };
-      var Hh2 = Math.max(E.heel.HEq || 0, E.heel.H || 0), cu = L3.chapaUnica(cc, Hh2, Nc, dlt, Math.max(0.03, sec.FR.h - 0.05), 0.008), apFR = ap && ap.membros ? ap.membros.filter(function (m) { return m.id === "FR1"; })[0] : null;
-      L.ligacoes.chapaUnicaCanto = ext({ descricao: "Chapa única sela + cinta: entra em fenda no espigão e nos dois frechais; pinos da cinta no eixo do frechal; verificada por M = H·e_v no plano (NBR 8800); a madeira do frechal fica sem torção." }, cu);
-      L.ligacoes.pontaFrechalCabe = ext({ descricao: "Os grupos de pinos da sela e da cinta cabem na ponta do frechal (espaçamentos da NBR 7190-1)." }, L3.pontaFrechalCabe(I.lado / I.nS, apFR && apFR.bisel ? apFR.bisel.aparo[0] : 0, L.ligacoes.cintaCanto.pinos, L.ligacoes.espigaoCanto.pinos));
-    }
-    /* terça × espigão: rosca total a 45° (par cruzado) pela reação da terça e pelo arrancamento da faixa de aresta; estribo para o esforço axial da terça (escora/tirante entre espigões) */
-    var eT = r.esf.T, Vt = eT ? (eT.VEq != null ? eT.VEq : eT.V) : 0, nS, tc, Vtu = Math.max(Vt, vl.V_terca);
-    for (nS = 2; nS <= 24; nS += 2) { tc = ML.roscaInclinada({ F: Vtu + Vtu * tg, n: nS, anguloGraus: 45, Rax_d: RAX }); if (tc.ok) break; }
-    L.ligacoes.tercaEspigao = { descricao: "Terça com ponta em bisel de " + br(90 - 180 / I.n, 1) + "° em planta assentada no espigão em estribo de aço; parafusos de rosca total a 45° (par cruzado).", parafuso: "SFS WT-T 8,2 × 300 (ETA-12/0063)", porApoio: nS, Rax_d: RAX, F_d: Vt, H_d: Vt * tg, eta: tc.eta, ok: tc.ok, vento_local: { V_terca: vl.V_terca, wf_m: vl.wf_m, cpe: vl.cpe_terca, fonte: vl.fonte }, passos: ["Reação do apoio da terça no espigão = " + br(Vt) + " kN; componente ao longo da água H = V·tgθ = " + br(Vt * tg) + " kN; arrancamento líquido da faixa de aresta = " + br(vl.V_terca) + " kN; dimensionado para V = " + br(Vtu) + " kN."].concat(tc.passos) };
-    var eTa = r.esf.T || { Nt: 0, Nc: 0, V: 0, NtEq: 0, NcEq: 0, VEq: 0 };
-    L.ligacoes.tercaEspigaoAxial = noChapa(ML, cc, "terça × espigão (esforço axial da terça pelo estribo)", Math.max(0.05, eTa.Nt, eTa.Nc), Math.max(0.05, eqv(eTa, "Nt"), eqv(eTa, "Nc")), Math.max(0.05, eTa.V, vl.V_terca), Math.max(0.05, eqv(eTa, "V"), vl.V_terca), sec.T, { descricao: "Estribo de aço na ponta da terça (chapa interna t = 8 mm + pinos inox): transmite ao espigão o esforço axial N da terça (anel de terças: escora/tirante entre espigões) sem contato de madeira." });
-    if (I.caibro) {
-      var cp = r.caibro, Fa = cp.apice, Fp = cp.pe;
-      L.ligacoes.caibroApice = noChapa(ML, cc, "caibro × cubo do ápice", Math.max(0.05, Fa.N), Math.max(0.05, Fa.NEq), Math.max(0.05, Fa.S), Math.max(0.05, Fa.SEq), sec.CB, { descricao: "Caibro de meio de água no cubo do ápice: chapa interna em fenda + pinos; ponta aparada a ≥ 10 mm do tubo e dos espigões vizinhos." });
-      L.ligacoes.caibroPe = noChapa(ML, cc, "caibro × frechal (pé)", Math.max(0.05, Fp.N), Math.max(0.05, Fp.NEq), Math.max(0.05, Fp.S, Fp.V), Math.max(0.05, Fp.SEq, Fp.VEq), sec.CB, { descricao: "Pé do caibro sobre o frechal/pilar do meio do lado: sela de aço (chapa em L) + pinos; resiste ao empuxo e ao arrancamento do vento." });
-      var Vc = 2 * (eT ? (eT.VEq != null ? eT.VEq : eT.V) : 0), nC, tcc; for (nC = 2; nC <= 24; nC += 2) { tcc = ML.roscaInclinada({ F: Math.max(0.1, Vc) * (1 + tg), n: nC, anguloGraus: 45, Rax_d: RAX }); if (tcc.ok) break; }
-      L.ligacoes.tercaCaibro = { descricao: "Terça contínua sobre o caibro de meio: parafusos de rosca total a 45° em cada cruzamento (reação do apoio intermediário da terça ≈ 2·V,máx).", parafuso: "SFS WT-T 8,2 × 300 (ETA-12/0063)", porApoio: nC, Rax_d: RAX, F_d: Vc, eta: tcc.eta, ok: tcc.ok, passos: ["Reação da terça contínua no caibro ≈ 2·V,máx = " + br(Vc) + " kN (a reação do apoio intermediário de viga de 2 vãos vale 1,25·w·L; o cortante junto ao apoio, 0,625·w·L)."].concat(tcc.passos) };
-    }
-    if (I.pilarCentral) {
-      var pc = r.pilarCentral;
-      L.ligacoes.pilarCentralTopo = noChapa(ML, cc, "pilar central × tubo do cubo (topo)", Math.max(0.05, pc.Nt || 0.05), Math.max(0.05, pc.NtEq || 0.05), Math.max(0.05, pc.S), Math.max(0.05, pc.SEq), sec.PC, { descricao: "Topo do pilar central: o tubo do cubo desce " + br(CUBO.desce * 100, 0) + " cm dentro do pilar (fenda + pinos inox) e transmite compressão por apoio da chapa de topo e tração/cortante pelos pinos." });
-      var fc0 = Dm.MD.perfilEResist(q.classe, perf("curta")).f.fc0d, Ap = 0.15 * 0.15, sg = pc.N / Ap / 1000;
-      L.apoios90.apoioPilarCentralTopo = { descricao: "Compressão na chapa de topo do pilar central (150 × 150 mm)", R_d: pc.N, area_cm2: Ap * 1e4, sigma_c0_MPa: sg, fc0d_MPa: fc0, eta: sg / fc0, ok: sg / fc0 <= 1 + 1e-9, passos: ["Chapa de topo do pilar central: σc,0 = " + br(pc.N) + " kN / " + br(Ap * 1e4, 0) + " cm² = " + br(sg, 3) + " MPa ≤ fc,0,d = " + br(fc0, 3) + " MPa → η = " + br(sg / fc0, 3) + " (NBR 7190-1:2022)."] };
-    }
-    /* compressão ⊥ às fibras do frechal sob a sela do espigão (200 mm) */
-    var Rv = Math.max(E.heel.V, 0.001), Ae = sec.E.b * 0.20, an = ML.alfaN(20), kmL = perf("longa").kmod, fc90d = Math.min(cl.fc90k * kmL / 1.4 * an, 0.25 * cl.fc0k * kmL / 1.4 * an), sg2 = Rv / Ae / 1000, etaA = sg2 / fc90d;
-    L.apoios90.apoioEspigaoSela = { descricao: "Compressão ⊥ às fibras do frechal sob a sela do espigão (200 mm)", R_d: Rv, area_cm2: Ae * 1e4, sigma_c90_MPa: sg2, fc90d_MPa: fc90d, alphaN: an, eta: etaA, ok: etaA <= 1 + 1e-9, passos: ["Sela do espigão sobre o frechal: σc,90 = " + br(Rv) + " kN / " + br(Ae * 1e4, 0) + " cm² = " + br(sg2, 3) + " MPa ≤ fc90,d·αn = " + br(fc90d, 3) + " MPa → η = " + br(etaA, 3) + " (NBR 7190-1:2022, 6.3.3)."] };
-    if (I.caibro) { var Rc = Math.max(r.caibro.pe.V, 0.001), Ae2 = sec.CB.b * 0.20, sg3 = Rc / Ae2 / 1000, et3 = sg3 / fc90d; L.apoios90.apoioCaibroPe = { descricao: "Compressão ⊥ às fibras do frechal sob o pé do caibro (200 mm)", R_d: Rc, area_cm2: Ae2 * 1e4, sigma_c90_MPa: sg3, fc90d_MPa: fc90d, eta: et3, ok: et3 <= 1 + 1e-9, passos: ["Pé do caibro sobre o frechal: σc,90 = " + br(Rc) + " kN / " + br(Ae2 * 1e4, 0) + " cm² = " + br(sg3, 3) + " MPa ≤ " + br(fc90d, 3) + " MPa → η = " + br(et3, 3) + "."] }; }
-    if (ap && ap.folgas) L.folgas = ap.resumo;
-    L.verificacoes = Object.keys(L.ligacoes).map(function (k) { return { nome: k, eta: L.ligacoes[k].eta, ok: L.ligacoes[k].ok !== false && L.ligacoes[k].eta <= 1 + 1e-9 }; }).concat(Object.keys(L.apoios90).map(function (k) { return { nome: k, eta: L.apoios90[k].eta, ok: L.apoios90[k].ok !== false && L.apoios90[k].eta <= 1 + 1e-9 }; }));
-    L.eta = Math.max.apply(null, L.verificacoes.map(function (v) { return v.eta; })); L.ok = L.verificacoes.every(function (v) { return v.ok; });
-    L.passos = []; Object.keys(L.ligacoes).forEach(function (k) { if (L.ligacoes[k].passos) L.passos = L.passos.concat(L.ligacoes[k].passos); }); Object.keys(L.apoios90).forEach(function (k) { L.passos = L.passos.concat(L.apoios90[k].passos); });
-    return L;
-  }
-
-  /* ---------------------------------------------------------------- AUDITOR */
-  function auditar(o) {
-    var A = [], G = o.G, I = G.info, ap = o.aparo;
-    function ach(regra, peca, msg, cor) { A.push({ regra: regra, peca: peca, mensagem: msg, correcao: cor }); }
-    G.membros.filter(function (m) { return m.g === "E"; }).forEach(function (E) { if (!(E.nos && E.nos.length)) ach("espigao-sem-no", E.id, "Espigão sem nós de apoio das terças.", "Revisar a geometria (nH ≥ 2)."); });
-    if (ap && ap.folgas) ap.folgas.forEach(function (f) { if (f.folga_mm < FOLGA * 1000 - 0.5) ach("folga-construtiva", f.peca, "Folga de " + f.folga_mm.toFixed(1).replace(".", ",") + " mm contra " + f.contra + " (mínimo 10 mm).", "Aumentar o aparo da ponta."); });
-    if (!ap || !ap.folgas || !ap.folgas.length) ach("folga-nao-medida", "T4", "As folgas construtivas não foram medidas.", "Rodar o aparo (aparar).");
-    if (o.res && o.res.cinta && o.res.cinta.N > 0 && o.lig && o.lig.ligacoes.cintaCanto && o.lig.ligacoes.cintaCanto.ok === false) ach("cinta", "cinta do canto", "A cinta do canto não atende a tração do anel.", "Aumentar a chapa/pinos da cinta ou a seção do frechal.");
-    Object.keys((o.res && o.res.esbeltez) || {}).forEach(function (g) { if (o.res.esbeltez[g].lambdaMax > 140) ach("esbeltez", g, "Esbeltez " + o.res.esbeltez[g].lambdaMax.toFixed(0) + " > 140 no grupo " + g + ".", "Engrossar a peça."); });
-    if (I.caibro && !G.membros.some(function (m) { return m.g === "P" && m.ptLado === I.nS / 2; })) ach("caibro-sem-pilar", "CB", "Caibro de meio sem pilar no meio do lado.", "Usar nS par.");
-    var rp = {}; A.forEach(function (a) { rp[a.regra] = (rp[a.regra] || 0) + 1; });
-    return { achados: A, porRegra: rp, ok: A.length === 0 };
-  }
-
-  /* ---------------------------------------------------------------- PROJETO COMPLETO */
-  /** CENÁRIO "SEM CINTA": o frechal sem rigidez axial (anel cortado). Terças da ponta, diagonais das paredes, pilares, espigões e estribos têm de continuar com η ≤ 1; se algum passar de 1 (ou o modelo virar mecanismo), a CINTA É OBRIGATÓRIA e isso vai para o memorial */
-  function semCintaCenario(proj, d, G, ap) {
-    var p2 = {}, r2, out = { etas: {}, ligacoes: {} }, mx = 0, k;
-    Object.keys(proj).forEach(function (k2) { if (k2.charAt(0) !== "_") p2[k2] = proj[k2]; }); p2.diagnostico = ext({}, proj.diagnostico || {}, { semCintaFR: true });
-    try { r2 = C4.rodar(p2, d.secoes); } catch (ex) { return { obrigatoria: true, mecanismo: true, etaMax: Infinity, etas: {}, ligacoes: {}, motivo: "sem a cinta o modelo não fecha (" + String(ex.message).slice(0, 80) + "): a cinta é OBRIGATÓRIA" }; }
-    var pior = require3().pior(r2, d.secoes); Object.keys(pior).forEach(function (g) { if (g === "FR") return; out.etas[g] = pior[g]; mx = Math.max(mx, pior[g]); });
-    var L2 = t4Ligacoes(p2._pad4, d.secoes, r2, G, ap); L2.verificacoes.forEach(function (v) { if (/cinta|torcao|chapaUnica|pontaFrechal/i.test(v.nome)) return; out.ligacoes[v.nome] = v.eta; mx = Math.max(mx, v.eta); });
-    out.etaMax = mx; out.obrigatoria = mx > 1 + 1e-9; out.mecanismo = false;
-    var pior1 = Object.keys(out.etas).concat(Object.keys(out.ligacoes)).sort(function (a, b) { return (out.etas[b] || out.ligacoes[b]) - (out.etas[a] || out.ligacoes[a]); })[0];
-    out.motivo = out.obrigatoria ? "sem a cinta (frechal sem rigidez axial) o η passa de 1 (" + mx.toFixed(2).replace(".", ",") + " em " + pior1 + "): a cinta é OBRIGATÓRIA" : "sem a cinta (frechal sem rigidez axial) as terças da ponta, as diagonais das paredes, os pilares, os espigões e os estribos continuam com η ≤ 1 (máx. " + mx.toFixed(2).replace(".", ",") + " em " + pior1 + "): o empuxo tem outras vias (diagonais das paredes, anel de terças); a cinta fica como projeto (redundância e continuidade do anel), não como única via";
-    return out;
-  }
-  function infoPuro(I) { var o = {}; Object.keys(I).forEach(function (k) { if (typeof I[k] !== "function") o[k] = I[k]; }); return o; }
-  function projetar(proj, partida, opcoes) {
-    opcoes = opcoes || {};
-    var kr = proj.krBase != null ? proj.krBase : (opcoes.kr0 || 8000), krMap = null, tent = [], d, b, k, conv = false;
-    for (k = 0; k < (opcoes.voltasBase || 3); k++) {
-      proj._krBase = krMap || kr; d = C4.dimensionar(proj, k ? d.secoes : partida, opcoes); b = C4.base(proj, d.resultado, d.secoes);
-      tent.push({ krUsado: krMap ? copia(krMap) : kr, Ktheta: b.Ktheta, porGrupo: Object.keys(b.porGrupo).reduce(function (o, g) { o[g] = b.porGrupo[g].Ktheta; return o; }, {}) });
-      if (proj.krBase != null) { conv = true; break; }
-      var nm = {}, tudo = true; Object.keys(b.porGrupo).forEach(function (g) { var kg = krMap && krMap[g] != null ? krMap[g] : kr, kt = b.porGrupo[g].Ktheta; if (kt && Math.abs(kt - kg) / kg >= 0.12) tudo = false; nm[g] = !kt ? kg : (Math.min(kg, kt) === kg ? 0.5 * (kg + kt) : kt); });
-      if (tudo) { conv = true; break; } krMap = nm;
-    }
-    var gv = b.grupoGov, krGov = krMap && krMap[gv] != null ? krMap[gv] : kr, rigidez = { auto: proj.krBase == null, krBase: krGov, Ktheta: b.Ktheta, convergiu: conv, voltas: tent, porGrupo: Object.keys(b.porGrupo).reduce(function (o, g) { o[g] = { krBase: krMap && krMap[g] != null ? krMap[g] : kr, Ktheta: b.porGrupo[g].Ktheta }; return o; }, {}) };
-    var vezesP = 0; while (b.LG && b.LG.ok === false && vezesP < 8) { var gr = false; ["P", "PC"].forEach(function (g) { if (d.secoes[g] && require3().crescer(proj._pad4, d.secoes, g, d.resultado)) gr = true; }); if (!gr) break; vezesP++; proj._krBase = krMap || kr; d = C4.dimensionar(proj, d.secoes, opcoes); b = C4.base(proj, d.resultado, d.secoes); d.resultado.avisos.push("T4: base reprovada — pilar crescido para " + Math.round(d.secoes.P.b * 100) + " cm (volta " + vezesP + ")."); }
-    if (!conv) d.resultado.avisos.push("N6/T4: a rigidez da base não convergiu em " + tent.length + " voltas — conferir.");
-    proj._krBase = null;
-    var q = proj._pad4, G = T4.geometria(q.params), ap = aparar(G, d.secoes), F = T4.fonte(q.params, d.secoes, { classe: q.classe }, ap);
-    var out = { secoes: d.secoes, resultado: d.resultado, historico: d.historico, semSolucao: d.semSolucao, pior: d.pior, ligacoes: b.LG, rigidezBase: rigidez, tipologia: "T4", aparo: { folgas: ap.folgas, resumo: ap.resumo, cubo: ap.cubo } };
-    out.fonte = { pecas: F.pecas, volume_por_material_m3: T4.volumePorMaterial(F.pecas) };
-    out.t4 = { params: q.params, info: infoPuro(G.info), membros: ap.membros.map(function (m) { return { id: m.id, g: m.g, agua: m.agua == null ? null : m.agua, p0: m.p0, p1: m.p1, eixo0: m.eixo0, eixo1: m.eixo1, nos: m.nos || [], bisel: m.bisel || null, canto: m.canto || null, pe: m.pe || null, ws: m.ws || null, d: m.d == null ? null : m.d }; }), folgas: ap.folgas };
-    out.ligacoesT4 = t4Ligacoes(q, d.secoes, d.resultado, G, ap);
-    out.auditoria = auditar({ G: G, sec: d.secoes, res: d.resultado, lig: out.ligacoesT4, aparo: ap });
-    out.semCinta = semCintaCenario(proj, d, G, ap);
-    return out;
-  }
-  function require3() { return global.MadT3Calc || require("./madt3calc.js"); }
-
-  var MadT4Lig = { aparar: aparar, ligacoes: t4Ligacoes, ventoLocal: ventoLocal, auditar: auditar, projetar: projetar };
-  if (typeof module !== "undefined" && module.exports) module.exports = MadT4Lig;
-  else global.MadT4Lig = MadT4Lig;
+/*RA:b384e3c7dd036a5877983abb1f95093e:823e866838ce446d55f209dc79592371*/
+(function (a) {
+"use strict";
+function b(D, E) { return a[D] || (typeof require === "function" ? require("./" + E) : null); }
+var c = b("MadT4", "madt4.js"), d = b("MadT4Calc", "madt4calc.js"), e = b("MadT3Lig", "madt3lig.js"), f = c._util, g = f.D, h = f.copia, i = f.ext, j = f.br, k = f.norm;
+var l = c.FOLGA, m = c.CUBO;
+function n(D, E) { return D[0] * E[0] + D[1] * E[1] + D[2] * E[2]; }
+function o(D, E) { return [D[0] - E[0], D[1] - E[1], D[2] - E[2]]; }
+function p(D) { var E = Math.sqrt(n(D, D)) || 1; return [D[0] / E, D[1] / E, D[2] / E]; }
+function q(D, E, F) { return [D[0] + E[0] * F, D[1] + E[1] * F, D[2] + E[2] * F]; }
+function r(D, E) {
+var F = D.info, G = D.p, H = D.membros.map(function (aa) { var ba = {}; Object.keys(aa).forEach(function (ca) { ba[ca] = aa[ca]; }); ba.eixo0 = aa.p0.slice(); ba.eixo1 = aa.p1.slice(); return ba; }), I = [], J = e.caixa, K = e.distCaixas;
+function L(aa) { return E[aa.g] || { b: 0.1, h: 0.2 }; }
+function M(aa) { return J(aa.p0, aa.p1, c.upDe(aa), L(aa).b, L(aa).h); }
+function N(aa) { return J(aa.eixo0, aa.eixo1, c.upDe(aa), L(aa).b, L(aa).h); }
+var O = [F.cx, F.cz, F.Hap + m.sobe], P = [F.cx, F.cz, F.Hap - m.desce], Q = J(P, O, [1, 0, 0], m.d, m.d);
+var R = H.filter(function (aa) { return aa.g === "E"; }), S = H.filter(function (aa) { return aa.g === "CB"; }), T = H.filter(function (aa) { return aa.g === "FR"; }), U = F.n;
+function V(aa, ba, ca, da, ea) {
+var fa = p(o(aa.eixo1, aa.eixo0)), ga = L(aa), ha = ba ? c.upDe(aa) : c.upDe(aa), ia = k(aa.eixo0, aa.eixo1), ja = 0, ka = 0, la = 0.01, ma, na;
+function oa(pa) { var qa = ba ? aa.eixo0 : q(aa.eixo0, fa, pa), ra = ba ? q(aa.eixo1, fa, -pa) : aa.eixo1, sa = k(qa, ra), ta = J(qa, ra, ha, ga.b, ga.h), ua = ba ? [sa / 2 - da, sa / 2] : [-sa / 2, -sa / 2 + da], va = Infinity; ca.forEach(function (wa) { var xa = K(ta, wa.b, ua, wa.jan, ea); if (xa < va) va = xa; }); return va; }
+for (na = 0; na < 2; na++) { for (ma = 0; ma < 600; ma++) { ja = oa(ka); if (ja >= l - 1e-9) break; ka += la; } if (na === 0) { ka = Math.max(0, ka - la); la = 0.002; } }
+return { t: ka, minD: ja };
+}
+function W(aa, ba) { return ba ? [aa.s[0] - 0.7, aa.s[0]] : [-aa.s[0], -aa.s[0] + 0.7]; }
+var X = [];
+(function () {
+var aa = R[0], ba = [{ b: Q, jan: [-Q.s[0], Q.s[0]], id: "CUBO" }], ca = [];
+[R[1 % U], R[(U - 1) % U]].forEach(function (ia) { ba.push({ b: N(ia), jan: W(N(ia), true), id: ia.id }); ca.push(ia.id); }); S.slice(0, 1).concat(S.slice(U - 1)).forEach(function (ia) { ba.push({ b: N(ia), jan: W(N(ia), true), id: ia.id }); ca.push(ia.id); });
+var da = V(aa, 1, ba, 0.6, 0.004); R.forEach(function (ia) { var ja = p(o(ia.eixo1, ia.eixo0)); ia.p1 = q(ia.eixo1, ja, -da.t); ia.bisel = { tipo: "espigao-cubo", aparo: da.t }; I.push({ peca: ia.id, contra: "CUBO," + ca.join(","), folga_mm: da.minD * 1000, aparo_mm: da.t * 1000 }); });
+if (S.length) {
+var ea = S[0], fa = [{ b: Q, jan: [-Q.s[0], Q.s[0]], id: "CUBO" }], ga = []; [R[0], R[1 % U]].forEach(function (ia) { fa.push({ b: N(ia), jan: W(N(ia), true), id: ia.id }); ga.push(ia.id); }); [S[1 % U], S[(U - 1) % U]].forEach(function (ia) { fa.push({ b: N(ia), jan: W(N(ia), true), id: ia.id }); ga.push(ia.id); });
+var ha = V(ea, 1, fa, 0.6, 0.004); S.forEach(function (ia) { var ja = p(o(ia.eixo1, ia.eixo0)); ia.p1 = q(ia.eixo1, ja, -ha.t); ia.bisel = { tipo: "caibro-cubo", aparo: ha.t }; I.push({ peca: ia.id, contra: "CUBO," + ga.join(","), folga_mm: ha.minD * 1000, aparo_mm: ha.t * 1000 }); });
+}
+})();
+(function () {
+var aa = T[0], ba = L(aa), ca = { 0: 0, 1: 0 }, da = p(o(aa.eixo1, aa.eixo0));
+[[0, R[0]], [1, R[1 % U]]].forEach(function (ea) {
+var fa = ea[1], ga = N(fa), ha = ea[0], ia = V(aa, ha, [{ b: ga, jan: [-ga.s[0], -ga.s[0] + 1.2], id: fa.id }], 0.6, 0.004);
+ca[ha] = ia; });
+T.forEach(function (ea, fa) { var ga = p(o(ea.eixo1, ea.eixo0)); ea.p0 = q(ea.eixo0, ga, ca[0].t); ea.p1 = q(ea.eixo1, ga, -ca[1].t); ea.bisel = { tipo: "frechal-canto", aparo: [ca[0].t, ca[1].t] };
+I.push({ peca: ea.id + "/ini", contra: "E" + (fa + 1), folga_mm: ca[0].minD * 1000, aparo_mm: ca[0].t * 1000 }); I.push({ peca: ea.id + "/fim", contra: "E" + (((fa + 1) % U) + 1), folga_mm: ca[1].minD * 1000, aparo_mm: ca[1].t * 1000 }); });
+})();
+(function () {
+var aa = H.filter(function (ca) { return ca.g === "T"; }), ba = {};
+aa.forEach(function (ca) { var da = ca.id.split("_")[1]; if (ca.agua === 0) ba[da] = ca; });
+Object.keys(ba).forEach(function (ca) {
+var da = ba[ca], ea = {}; [[0, R[0]], [1, R[1 % U]]].forEach(function (fa) { var ga = N(fa[1]), ha = fa[1].eixo0, ia = [-ga.s[0], ga.s[0]]; ea[fa[0]] = V(da, fa[0], [{ b: ga, jan: ia, id: fa[1].id }], 0.5, 0.006); });
+aa.forEach(function (fa) { if (fa.id.split("_")[1] !== ca) return; var ga = p(o(fa.eixo1, fa.eixo0)); fa.p0 = q(fa.eixo0, ga, ea[0].t); fa.p1 = q(fa.eixo1, ga, -ea[1].t); fa.bisel = { tipo: "terca-espigao", angulo_graus: 90 - 180 / U, aparo: [ea[0].t, ea[1].t] };
+I.push({ peca: fa.id + "/ini", contra: "E" + (fa.agua + 1), folga_mm: ea[0].minD * 1000, aparo_mm: ea[0].t * 1000 }); I.push({ peca: fa.id + "/fim", contra: "E" + (((fa.agua + 1) % U) + 1), folga_mm: ea[1].minD * 1000, aparo_mm: ea[1].t * 1000 }); });
+});
+})();
+var Y = H.filter(function (aa) { return aa.g === "PC"; })[0];
+if (Y) {
+Y.p1 = [F.cx, F.cz, F.Hap - m.desce]; Y.bisel = { tipo: "pilar-central-topo", aparo: m.desce };
+var Z = M(Y), _ = Infinity; R.forEach(function (aa) { var ba = K(Z, M(aa), [Z.s[0] - 0.5, Z.s[0]], [aa.p1 ? k(aa.p0, aa.p1) / 2 - 0.9 : 0, k(aa.p0, aa.p1) / 2], 0.006); if (ba < _) _ = ba; });
+I.push({ peca: "PC/topo", contra: "espigões", folga_mm: _ * 1000, aparo_mm: m.desce * 1000 });
+}
+var $ = Infinity; I.forEach(function (aa) { if (aa.folga_mm < $) $ = aa.folga_mm; });
+return { membros: H, folgas: I, resumo: { n: I.length, minimo_mm: $, ok: I.length > 0 && $ >= l * 1000 - 0.5 }, cubo: { d: m.d, desce: m.desce, sobe: m.sobe } };
+}
+var s = -1.2, t = -2.0;
+function u(D) { return D <= 1 ? t : (D >= 10 ? s : t + (s - t) * Math.log(D) / Math.LN10); }
+function v(D, E, F) {
+var G = F.info, H = F.p, I = (E.vento && E.vento.q) || 0, J = H.fechamento === "aberto" ? 0 : (E.vento && E.vento.cpiMax != null ? E.vento.cpiMax : 0), K = H.peDireito + G.incl * G.apotema, L = Math.min(2 * G.R, 2 * K) / 10, M = H.telha.peso + ((D.cargas && D.cargas.outros) || 0), N = Math.cos(G.beta);
+var O = L / N, P = O * G.dz, Q = (G.apotema + G.beiral) / N, R = L * Q, S = u(P), T = u(R), U = I * (-T + J), V = Math.max(0, 1.4 * I * (-S + J) - M * G.sc), W = Math.max(0, 1.4 * U - M * G.sc);
+return { fonte: "EN 1991-1-4, Tabela 7.5 (cobertura em águas, zonas de aresta) — SECUNDÁRIA, a confirmar pelo RT", cpe: T, cpe_terca: S, cpe_sela: T, cpe10: s, cpe1: t, cpi: J, q: I, h_m: K, wf_m: L, wf: L, p_loc_kN_m2: U, g2_plano_kN_m2: M * G.sc, vNet_kN_m2: W, ell_m: O, A_terca_m2: P, A_sela_m2: R, V_terca: V * P, V_sela: W * R,
+passos: ["Zona e área: a faixa de largura wf ao longo do espigão é a zona de aresta (F) da cobertura em águas; cpe,10 = " + j(s, 1) + " e cpe,1 = " + j(t, 1) + " (EN 1991-1-4, Tab. 7.4a/7.5 — SECUNDÁRIA, ADOÇÃO, a confirmar pelo RT); cpe = cpe,1 + (cpe,10 − cpe,1)·log10(A) para 1 ≤ A ≤ 10 m² (7.2.1(2)): terça A = " + j(P, 2) + " m² → cpe = " + j(S, 2) + "; sela A = " + j(R, 2) + " m² → cpe = " + j(T, 2) + ".", "Vento local de aresta: wf = mín(2R; 2h)/10 = mín(" + j(2 * G.R) + "; " + j(2 * K) + ")/10 = " + j(L, 2) + " m ao longo de cada espigão; cpe = −1,2 (EN 1991-1-4, Tab. 7.5, SECUNDÁRIA — a confirmar pelo RT); p = q·(1,2 + cpi) = " + j(I, 3) + " × " + j(1.2 + J, 2) + " = " + j(U, 3) + " kN/m²; líquido por m² de planta: 1,4·p − g2·√(1+i²) = " + j(W, 3) + " kN/m².", "Ponta da terça: ℓ = wf/cos β = " + j(O, 2) + " m × dz = " + j(G.dz, 2) + " m → V = " + j(W * P) + " kN; sela: " + j(R, 2) + " m² → V = " + j(W * R) + " kN."] };
+}
+function w(D, E, F, G, H) {
+var I = g(), J = I.ML, K = I.MM, L = K.classe2022(D.classe), M = B().perfilFn(D), N = D.params, O = G.info, P = e.noChapa, Q = e.noChapaM;
+var R = { kmod: F.kmodRef, kmod1: F.kmod1Ref, kmod2: F.kmod2Ref, rhok: L.rhok, k90Tipo: L.grupo === "dicotiledonea" ? "folhosa" : "conifera" }, S = J.cfg(R), T = { ligacoes: {}, apoios90: {}, tipologia: "T4" };
+var U = F.espigao, V = N.incl, W = Math.cos(O.beta), X = J.PARAFUSOS["WT-T-8,2"], Y = J.roscaRaxd({ Rk_ref: X.RaxK_cruzado150, lefRef: X.lefRef, lefA: X.lefRef * 0.8, lefB: X.lefRef * 0.8, kmod: S.kmod }).Rd;
+function Z(bb, cb) { return bb && bb[cb + "Eq"] != null ? bb[cb + "Eq"] : (bb && bb[cb]) || 0; }
+var _ = v(D, F, G); T.ventoLocal = _;
+T.ligacoes.espigaoApice = P(J, S, "espigão × cubo do ápice", Math.max(0.05, U.apice.N), Math.max(0.05, U.apice.NEq), Math.max(0.05, U.apice.S), Math.max(0.05, U.apice.SEq), E.E, { descricao: "Espigão no cubo de aço do ápice: chapa interna t = 8 mm em fenda no espigão + pinos inox; a chapa é a aba radial do cubo (soldada ao tubo Ø" + j(m.d * 1000, 0) + " × " + j(m.t * 1000, 1) + "); a ponta do espigão é aparada a ≥ 10 mm do tubo e dos vizinhos (carga SÓ por chapa e pinos)." });
+var $ = F.pilarCentral ? F.pilarCentral.N : 0, aa = m.A * S.fy * 1e3 / S.gamaA1, ba = Math.PI / 32 * (Math.pow(m.d, 4) - Math.pow(m.d - 2 * m.t, 4)) / m.d, ca = ba * S.fy * 1e3 / S.gamaA1;
+var da = Math.max(0.05, (F.cubo && F.cubo.Hres) || 0), ea = m.desce, fa = da * ea, ga = $ / aa + fa / ca;
+T.ligacoes.cuboApice = { descricao: "Cubo do ápice: tubo de aço Ø" + j(m.d * 1000, 1) + " × " + j(m.t * 1000, 1) + " mm (A = " + j(m.A * 1e4, 1) + " cm²) com " + (G.membros.filter(function (bb) { return bb.g === "E" || bb.g === "CB"; }).length) + " chapas radiais t = 8 mm; detalhe do cubo e da solda de oficina: fabricante/RT.", N_kN: $, N_Rd_kN: aa, M_kNm: fa, M_Rd_kNm: ca, braco_m: ea, H_res_kN: da, eta: ga, w_cm3: ba * 1e6,
+passos: ["Tubo do cubo: N,Rd = A·fy/γa1 = " + j(aa) + " kN; M,Rd = W·fy/γa1 = " + j(ca, 2) + " kN·m; compressão do pilar central N = " + j($) + " kN; flexão pela RESULTANTE vetorial das barras no nó, por combinação (não o máximo por barra): H,res = " + j(da, 2) + " kN × braço calculado " + j(ea, 2) + " m (o tubo é preso no pilar a " + j(m.desce * 100, 0) + " cm abaixo do nó; sem pilar o nó está em equilíbrio, H,res = 0) → M = " + j(fa, 2) + " kN·m; η = N/N,Rd + M/M,Rd = " + j(ga, 3) + " (NBR 8800)."] };
+T.ligacoes.cuboApice.ok = ga <= 1 + 1e-9;
+(function () {
+var bb = T.ligacoes.espigaoApice.pinos || {}, cb = H && H.membros ? H.membros.filter(function (Db) { return Db.id === "E1"; })[0] : null, db = cb && cb.bisel ? cb.bisel.aparo : 0.2, eb = bb.a1 || 0.06, fb = bb.nr || 1, gb = bb.a3 || 0.07;
+var hb = Math.max(0.05, db + gb + (fb - 1) * eb / 2 - m.d / 2), ib = 0.008, jb = Math.max(0.03, ((T.ligacoes.espigaoApice.chapa && T.ligacoes.espigaoApice.chapa.largura_mm) || 100) / 1000), kb = Math.max(0.05, U.apice.N), lb = Math.max(0.05, U.apice.S), mb = lb * hb;
+var nb = ib * jb * jb / 6, ob = nb * S.fy * 1e3 / S.gamaA1, pb = ib * jb, qb = ib / Math.sqrt(12), rb = (2 * hb / qb) * Math.sqrt(S.fy / 200000) / Math.PI, sb = rb <= 1.5 ? Math.pow(0.658, rb * rb) : 0.877 / (rb * rb), tb = sb * pb * S.fy * 1e3 / S.gamaA1, ub = kb / tb + mb / ob;
+var vb = 485, wb = [0.005, 0.006, 0.008, 0.010, 0.012], xb = wb[wb.length - 1], yb = Infinity, zb, Ab = Math.sqrt(Math.pow(kb / (2 * jb) + 6 * mb / (2 * jb * jb), 2) + Math.pow(lb / (2 * jb), 2));
+for (zb = 0; zb < wb.length; zb++) { var Bb = 0.6 * vb * 0.707 * wb[zb] * 1e3 / 1.35; if (Ab / Bb <= 1) { xb = wb[zb]; yb = Ab / Bb; break; } if (zb === wb.length - 1) { xb = wb[zb]; yb = Ab / Bb; } }
+var Cb = Math.max(ub, yb);
+T.ligacoes.cuboRadial = { descricao: "Chapa radial do cubo (t = 8 mm, " + j(jb * 1000, 0) + " mm de largura) em balanço do tubo ao centróide dos pinos do espigão (e = " + j(hb * 1000, 0) + " mm) e solda de filete tubo–chapa de " + j(xb * 1000, 0) + " mm nos 2 lados.", e_m: hb, N_kN: kb, S_kN: lb, M_kNm: mb, M_Rd_kNm: ob, chi: sb, lambda0: rb, N_Rd_kN: tb, solda: { perna_mm: xb * 1000, fw_MPa: vb, f_kN_m: Ab, eta: yb }, eta_chapa: ub, eta: Cb, ok: Cb <= 1 + 1e-9,
+passos: ["Chapa radial: e = aparo " + j(db * 1000, 0) + " + a3 " + j(gb * 1000, 0) + " + (nr − 1)·a1/2 " + j((fb - 1) * eb / 2 * 1000, 0) + " − raio do tubo " + j(m.d / 2 * 1000, 0) + " = " + j(hb * 1000, 0) + " mm; M = S·e = " + j(lb) + " × " + j(hb, 3) + " = " + j(mb, 3) + " kN·m ≤ M,Rd = " + j(ob, 3) + " kN·m.", "Compressão com flambagem local (balanço, KL = 2e, r = t/√12): λ0 = " + j(rb, 3) + ", χ = " + j(sb, 3) + ", N,Rd = " + j(tb) + " kN; η = N/N,Rd + M/M,Rd = " + j(ub, 3) + " (NBR 8800).", "Solda de filete (adoção: eletrodo fw = " + j(vb, 0) + " MPa, γw2 = 1,35; garganta 0,707·perna; 2 lados × " + j(jb * 1000, 0) + " mm): força por comprimento f = " + j(Ab, 1) + " kN/m (N + flexão somados, a favor, com o cortante) × resistência " + j(0.6 * vb * 0.707 * xb * 1e3 / 1.35, 1) + " kN/m (perna " + j(xb * 1000, 0) + " mm) → η = " + j(yb, 3) + "; símbolo e perna na folha E04 (N3)."] };
+})();
+var ha = E.FR.h / 2, ia = V * W, ja = 1 / Math.sqrt(1 + ia * ia);
+var ka = Math.max(0.05, U.heel.S || 0, _.V_sela * ja), la = Math.max(0.05, U.heel.SEq || 0, _.V_sela * ja), ma = Math.max(0.05, U.heel.N), na = Math.max(0.05, U.heel.NEq), oa = ma * ha, pa = na * ha;
+T.ligacoes.espigaoCanto = Q(J, S, "espigão × canto (sela sobre o frechal)", ma, na, ka, la, pa, E.E, { descricao: "Espigão no canto: sela de aço (chapa em L, t = 8 mm) + pinos inox no espigão e no frechal/pilar; resiste ao empuxo (componente horizontal da compressão do espigão), ao arrancamento do vento (inclusive a faixa de aresta, cpe local −1,2) e ao MOMENTO da excentricidade da sela; a madeira do espigão fica a ≥ 10 mm do frechal (a sela ocupa a folga).", momentoSela: { delta_m: ha, M_d_kNm: oa, M_eq_kNm: pa } });
+T.ligacoes.espigaoCanto.arrancamento_kN = Math.max(U.heel.V, _.V_sela); T.ligacoes.espigaoCanto.empuxo_kN = U.heel.H; T.ligacoes.espigaoCanto.arrancamento_local_kN = _.V_sela;
+T.ligacoes.espigaoCanto.passos = ["Momento na sela: a sela apoia no topo do frechal, δ = h_FR/2 = " + j(ha * 100, 0) + " cm acima do eixo do nó do modelo; M = N·δ = " + j(ma) + " × " + j(ha, 3) + " = " + j(oa, 3) + " kN·m (equivalente da madeira " + j(pa, 3) + " kN·m) aplicado ao grupo de pinos do espigão como momento polar.", "Vento local de aresta (cpe = −1,2, faixa de " + j(_.wf, 2) + " m; EN 1991-1-4, Tab. 7.5, SECUNDÁRIA — a confirmar pelo RT): arrancamento líquido na sela V = " + j(_.V_sela) + " kN."].concat(T.ligacoes.espigaoCanto.passos);
+var qa = F.cinta.fim, ra = U.heel.H / (2 * Math.sin(O.beta)), sa = (U.heel.HEq || U.heel.H) / (2 * Math.sin(O.beta)), ta = Math.max(0.05, qa.N, ra), ua = Math.max(0.05, qa.NEq, sa), va = Math.max(0.05, qa.S), wa = Math.max(0.05, qa.SEq);
+T.ligacoes.cintaCanto = Q(J, S, "cinta do canto (frechal × frechal)", ta, ua, va, wa, 0, E.FR, { descricao: "Cinta de aço no canto do anel: os dois frechais param a ≥ 10 mm do espigão; a tração do anel (empuxo horizontal dos espigões) passa pela cinta (chapa interna t = 8 mm + pinos inox nos dois frechais). Chapa verificada pela seção bruta, LÍQUIDA (fu/γa2, γa2 = 1,35) e pelo esmagamento dos furos (NBR 8800)." });
+T.ligacoes.cintaCanto.passos = ["O empuxo horizontal do espigão no canto (" + j(U.heel.H) + " kN) é resolvido pela tração do ANEL do frechal: N_anel = H/(2·sen β) = " + j(U.heel.H / (2 * Math.sin(O.beta))) + " kN por equilíbrio do nó (β = " + j(O.beta * 180 / Math.PI, 1) + "°); a cinta é dimensionada por MAX(N do modelo, envolvente a/b/d = " + j(qa.N) + " kN; H/(2·sen β) = " + j(ra) + " kN) = " + j(ta) + " kN e cortante de ponta " + j(va) + " kN."].concat(T.ligacoes.cintaCanto.passos);
+T.ligacoes.cintaCanto.N_fim_kN = ta; T.ligacoes.cintaCanto.N_max_barra_kN = F.cinta.N;
+var xa = F.torcaoFR || d.torcaoFR(E, U, F.cinta, I.MD.perfilEResist(D.classe, M("curta")).f.fvd, O.beta);
+T.ligacoes.torcaoFrechal = { descricao: "Torção nas pontas do frechal no canto: o empuxo horizontal do espigão atua na sela (topo do frechal), a δ = " + j(xa.delta * 100, 0) + " cm do eixo; a componente perpendicular a cada frechal (H·cos β) gira a ponta.", T_kNm: xa.T, tau_T_MPa: xa.tau_T, tau_V_MPa: xa.tau_V, fvd_MPa: xa.fvd, alfa: xa.alfa, eta: xa.eta, ok: xa.ok,
+passos: ["Torção na ponta do frechal: T = H·cos β·δ = " + j(xa.H) + " × " + j(Math.cos(O.beta), 3) + " × " + j(xa.delta, 3) + " = " + j(xa.T, 3) + " kN·m; τT = T/(α·a·c²) = " + j(xa.tau_T, 3) + " MPa (α = " + j(xa.alfa, 3) + "); τV = 1,5·V/(b·h) = " + j(xa.tau_V, 3) + " MPa; (τV + τT)/fv,d → η = " + j(xa.eta, 3) + " (NBR 7190-1:2022; soma linear, a favor; a seção do frechal cresce no laço se reprovar)."] };
+T.detalheSela = F.detalheSela || "chapa";
+if (T.detalheSela === "chapa") {
+var ya = T.ligacoes.torcaoFrechal;
+T.ligacoes.torcaoFrechal = { descricao: "Torção nas pontas do frechal: NÃO se aplica ao detalhe padrão (sela + cinta numa chapa única; madeira sem torção); a referência é a do detalhe alternativo (sela só sobre o frechal).", referencia: { T_kNm: ya.T_kNm, tau_T_MPa: ya.tau_T_MPa, eta: ya.eta }, eta: 0, ok: true, passos: ["Detalhe padrão: sela + cinta em chapa única — torção do frechal não considerada (referência do detalhe alternativo: η = " + j(ya.eta, 3) + ")."] };
+var za = Math.max(U.heel.HEq || 0, U.heel.H || 0), Aa = e.chapaUnica(S, za, ta, ha, Math.max(0.03, E.FR.h - 0.05), 0.008), Ba = H && H.membros ? H.membros.filter(function (bb) { return bb.id === "FR1"; })[0] : null;
+T.ligacoes.chapaUnicaCanto = i({ descricao: "Chapa única sela + cinta: entra em fenda no espigão e nos dois frechais; pinos da cinta no eixo do frechal; verificada por M = H·e_v no plano (NBR 8800); a madeira do frechal fica sem torção." }, Aa);
+T.ligacoes.pontaFrechalCabe = i({ descricao: "Os grupos de pinos da sela e da cinta cabem na ponta do frechal (espaçamentos da NBR 7190-1)." }, e.pontaFrechalCabe(O.lado / O.nS, Ba && Ba.bisel ? Ba.bisel.aparo[0] : 0, T.ligacoes.cintaCanto.pinos, T.ligacoes.espigaoCanto.pinos));
+}
+var Ca = F.esf.T, Da = Ca ? (Ca.VEq != null ? Ca.VEq : Ca.V) : 0, Ea, Fa, Ga = Math.max(Da, _.V_terca);
+for (Ea = 2; Ea <= 24; Ea += 2) { Fa = J.roscaInclinada({ F: Ga + Ga * V, n: Ea, anguloGraus: 45, Rax_d: Y }); if (Fa.ok) break; }
+T.ligacoes.tercaEspigao = { descricao: "Terça com ponta em bisel de " + j(90 - 180 / O.n, 1) + "° em planta assentada no espigão em estribo de aço; parafusos de rosca total a 45° (par cruzado).", parafuso: "SFS WT-T 8,2 × 300 (ETA-12/0063)", porApoio: Ea, Rax_d: Y, F_d: Da, H_d: Da * V, eta: Fa.eta, ok: Fa.ok, vento_local: { V_terca: _.V_terca, wf_m: _.wf_m, cpe: _.cpe_terca, fonte: _.fonte }, passos: ["Reação do apoio da terça no espigão = " + j(Da) + " kN; componente ao longo da água H = V·tgθ = " + j(Da * V) + " kN; arrancamento líquido da faixa de aresta = " + j(_.V_terca) + " kN; dimensionado para V = " + j(Ga) + " kN."].concat(Fa.passos) };
+var Ha = F.esf.T || { Nt: 0, Nc: 0, V: 0, NtEq: 0, NcEq: 0, VEq: 0 };
+T.ligacoes.tercaEspigaoAxial = P(J, S, "terça × espigão (esforço axial da terça pelo estribo)", Math.max(0.05, Ha.Nt, Ha.Nc), Math.max(0.05, Z(Ha, "Nt"), Z(Ha, "Nc")), Math.max(0.05, Ha.V, _.V_terca), Math.max(0.05, Z(Ha, "V"), _.V_terca), E.T, { descricao: "Estribo de aço na ponta da terça (chapa interna t = 8 mm + pinos inox): transmite ao espigão o esforço axial N da terça (anel de terças: escora/tirante entre espigões) sem contato de madeira." });
+if (O.caibro) {
+var Ia = F.caibro, Ja = Ia.apice, Ka = Ia.pe;
+T.ligacoes.caibroApice = P(J, S, "caibro × cubo do ápice", Math.max(0.05, Ja.N), Math.max(0.05, Ja.NEq), Math.max(0.05, Ja.S), Math.max(0.05, Ja.SEq), E.CB, { descricao: "Caibro de meio de água no cubo do ápice: chapa interna em fenda + pinos; ponta aparada a ≥ 10 mm do tubo e dos espigões vizinhos." });
+T.ligacoes.caibroPe = P(J, S, "caibro × frechal (pé)", Math.max(0.05, Ka.N), Math.max(0.05, Ka.NEq), Math.max(0.05, Ka.S, Ka.V), Math.max(0.05, Ka.SEq, Ka.VEq), E.CB, { descricao: "Pé do caibro sobre o frechal/pilar do meio do lado: sela de aço (chapa em L) + pinos; resiste ao empuxo e ao arrancamento do vento." });
+var La = 2 * (Ca ? (Ca.VEq != null ? Ca.VEq : Ca.V) : 0), Ma, Na; for (Ma = 2; Ma <= 24; Ma += 2) { Na = J.roscaInclinada({ F: Math.max(0.1, La) * (1 + V), n: Ma, anguloGraus: 45, Rax_d: Y }); if (Na.ok) break; }
+T.ligacoes.tercaCaibro = { descricao: "Terça contínua sobre o caibro de meio: parafusos de rosca total a 45° em cada cruzamento (reação do apoio intermediário da terça ≈ 2·V,máx).", parafuso: "SFS WT-T 8,2 × 300 (ETA-12/0063)", porApoio: Ma, Rax_d: Y, F_d: La, eta: Na.eta, ok: Na.ok, passos: ["Reação da terça contínua no caibro ≈ 2·V,máx = " + j(La) + " kN (a reação do apoio intermediário de viga de 2 vãos vale 1,25·w·L; o cortante junto ao apoio, 0,625·w·L)."].concat(Na.passos) };
+}
+if (O.pilarCentral) {
+var Oa = F.pilarCentral;
+T.ligacoes.pilarCentralTopo = P(J, S, "pilar central × tubo do cubo (topo)", Math.max(0.05, Oa.Nt || 0.05), Math.max(0.05, Oa.NtEq || 0.05), Math.max(0.05, Oa.S), Math.max(0.05, Oa.SEq), E.PC, { descricao: "Topo do pilar central: o tubo do cubo desce " + j(m.desce * 100, 0) + " cm dentro do pilar (fenda + pinos inox) e transmite compressão por apoio da chapa de topo e tração/cortante pelos pinos." });
+var Pa = I.MD.perfilEResist(D.classe, M("curta")).f.fc0d, Qa = 0.15 * 0.15, Ra = Oa.N / Qa / 1000;
+T.apoios90.apoioPilarCentralTopo = { descricao: "Compressão na chapa de topo do pilar central (150 × 150 mm)", R_d: Oa.N, area_cm2: Qa * 1e4, sigma_c0_MPa: Ra, fc0d_MPa: Pa, eta: Ra / Pa, ok: Ra / Pa <= 1 + 1e-9, passos: ["Chapa de topo do pilar central: σc,0 = " + j(Oa.N) + " kN / " + j(Qa * 1e4, 0) + " cm² = " + j(Ra, 3) + " MPa ≤ fc,0,d = " + j(Pa, 3) + " MPa → η = " + j(Ra / Pa, 3) + " (NBR 7190-1:2022)."] };
+}
+var Sa = Math.max(U.heel.V, 0.001), Ta = E.E.b * 0.20, Ua = J.alfaN(20), Va = M("longa").kmod, Wa = Math.min(L.fc90k * Va / 1.4 * Ua, 0.25 * L.fc0k * Va / 1.4 * Ua), Xa = Sa / Ta / 1000, Ya = Xa / Wa;
+T.apoios90.apoioEspigaoSela = { descricao: "Compressão ⊥ às fibras do frechal sob a sela do espigão (200 mm)", R_d: Sa, area_cm2: Ta * 1e4, sigma_c90_MPa: Xa, fc90d_MPa: Wa, alphaN: Ua, eta: Ya, ok: Ya <= 1 + 1e-9, passos: ["Sela do espigão sobre o frechal: σc,90 = " + j(Sa) + " kN / " + j(Ta * 1e4, 0) + " cm² = " + j(Xa, 3) + " MPa ≤ fc90,d·αn = " + j(Wa, 3) + " MPa → η = " + j(Ya, 3) + " (NBR 7190-1:2022, 6.3.3)."] };
+if (O.caibro) { var Za = Math.max(F.caibro.pe.V, 0.001), _a = E.CB.b * 0.20, $a = Za / _a / 1000, ab = $a / Wa; T.apoios90.apoioCaibroPe = { descricao: "Compressão ⊥ às fibras do frechal sob o pé do caibro (200 mm)", R_d: Za, area_cm2: _a * 1e4, sigma_c90_MPa: $a, fc90d_MPa: Wa, eta: ab, ok: ab <= 1 + 1e-9, passos: ["Pé do caibro sobre o frechal: σc,90 = " + j(Za) + " kN / " + j(_a * 1e4, 0) + " cm² = " + j($a, 3) + " MPa ≤ " + j(Wa, 3) + " MPa → η = " + j(ab, 3) + "."] }; }
+if (H && H.folgas) T.folgas = H.resumo;
+T.verificacoes = Object.keys(T.ligacoes).map(function (bb) { return { nome: bb, eta: T.ligacoes[bb].eta, ok: T.ligacoes[bb].ok !== false && T.ligacoes[bb].eta <= 1 + 1e-9 }; }).concat(Object.keys(T.apoios90).map(function (bb) { return { nome: bb, eta: T.apoios90[bb].eta, ok: T.apoios90[bb].ok !== false && T.apoios90[bb].eta <= 1 + 1e-9 }; }));
+T.eta = Math.max.apply(null, T.verificacoes.map(function (bb) { return bb.eta; })); T.ok = T.verificacoes.every(function (bb) { return bb.ok; });
+T.passos = []; Object.keys(T.ligacoes).forEach(function (bb) { if (T.ligacoes[bb].passos) T.passos = T.passos.concat(T.ligacoes[bb].passos); }); Object.keys(T.apoios90).forEach(function (bb) { T.passos = T.passos.concat(T.apoios90[bb].passos); });
+return T;
+}
+function x(D) {
+var E = [], F = D.G, G = F.info, H = D.aparo;
+function I(K, L, M, N) { E.push({ regra: K, peca: L, mensagem: M, correcao: N }); }
+F.membros.filter(function (K) { return K.g === "E"; }).forEach(function (K) { if (!(K.nos && K.nos.length)) I("espigao-sem-no", K.id, "Espigão sem nós de apoio das terças.", "Revisar a geometria (nH ≥ 2)."); });
+if (H && H.folgas) H.folgas.forEach(function (K) { if (K.folga_mm < l * 1000 - 0.5) I("folga-construtiva", K.peca, "Folga de " + K.folga_mm.toFixed(1).replace(".", ",") + " mm contra " + K.contra + " (mínimo 10 mm).", "Aumentar o aparo da ponta."); });
+if (!H || !H.folgas || !H.folgas.length) I("folga-nao-medida", "T4", "As folgas construtivas não foram medidas.", "Rodar o aparo (aparar).");
+if (D.res && D.res.cinta && D.res.cinta.N > 0 && D.lig && D.lig.ligacoes.cintaCanto && D.lig.ligacoes.cintaCanto.ok === false) I("cinta", "cinta do canto", "A cinta do canto não atende a tração do anel.", "Aumentar a chapa/pinos da cinta ou a seção do frechal.");
+Object.keys((D.res && D.res.esbeltez) || {}).forEach(function (K) { if (D.res.esbeltez[K].lambdaMax > 140) I("esbeltez", K, "Esbeltez " + D.res.esbeltez[K].lambdaMax.toFixed(0) + " > 140 no grupo " + K + ".", "Engrossar a peça."); });
+if (G.caibro && !F.membros.some(function (K) { return K.g === "P" && K.ptLado === G.nS / 2; })) I("caibro-sem-pilar", "CB", "Caibro de meio sem pilar no meio do lado.", "Usar nS par.");
+var J = {}; E.forEach(function (K) { J[K.regra] = (J[K.regra] || 0) + 1; });
+return { achados: E, porRegra: J, ok: E.length === 0 };
+}
+function y(D, E, F, G) {
+var H = {}, I, J = { etas: {}, ligacoes: {} }, K = 0, L;
+Object.keys(D).forEach(function (P) { if (P.charAt(0) !== "_") H[P] = D[P]; }); H.diagnostico = i({}, D.diagnostico || {}, { semCintaFR: true });
+try { I = d.rodar(H, E.secoes); } catch (P) { return { obrigatoria: true, mecanismo: true, etaMax: Infinity, etas: {}, ligacoes: {}, motivo: "sem a cinta o modelo não fecha (" + String(P.message).slice(0, 80) + "): a cinta é OBRIGATÓRIA" }; }
+var M = B().pior(I, E.secoes); Object.keys(M).forEach(function (P) { if (P === "FR") return; J.etas[P] = M[P]; K = Math.max(K, M[P]); });
+var N = w(H._pad4, E.secoes, I, F, G); N.verificacoes.forEach(function (P) { if (/cinta|torcao|chapaUnica|pontaFrechal/i.test(P.nome)) return; J.ligacoes[P.nome] = P.eta; K = Math.max(K, P.eta); });
+J.etaMax = K; J.obrigatoria = K > 1 + 1e-9; J.mecanismo = false;
+var O = Object.keys(J.etas).concat(Object.keys(J.ligacoes)).sort(function (P, Q) { return (J.etas[Q] || J.ligacoes[Q]) - (J.etas[P] || J.ligacoes[P]); })[0];
+J.motivo = J.obrigatoria ? "sem a cinta (frechal sem rigidez axial) o η passa de 1 (" + K.toFixed(2).replace(".", ",") + " em " + O + "): a cinta é OBRIGATÓRIA" : "sem a cinta (frechal sem rigidez axial) as terças da ponta, as diagonais das paredes, os pilares, os espigões e os estribos continuam com η ≤ 1 (máx. " + K.toFixed(2).replace(".", ",") + " em " + O + "): o empuxo tem outras vias (diagonais das paredes, anel de terças); a cinta fica como projeto (redundância e continuidade do anel), não como única via";
+return J;
+}
+function z(D) { var E = {}; Object.keys(D).forEach(function (F) { if (typeof D[F] !== "function") E[F] = D[F]; }); return E; }
+function A(D, E, F) {
+F = F || {};
+var G = D.krBase != null ? D.krBase : (F.kr0 || 8000), H = null, I = [], J, K, L, M = false;
+for (L = 0; L < (F.voltasBase || 3); L++) {
+D._krBase = H || G; J = d.dimensionar(D, L ? J.secoes : E, F); K = d.base(D, J.resultado, J.secoes);
+I.push({ krUsado: H ? h(H) : G, Ktheta: K.Ktheta, porGrupo: Object.keys(K.porGrupo).reduce(function (Z, _) { Z[_] = K.porGrupo[_].Ktheta; return Z; }, {}) });
+if (D.krBase != null) { M = true; break; }
+var N = {}, O = true; Object.keys(K.porGrupo).forEach(function (Z) { var _ = H && H[Z] != null ? H[Z] : G, $ = K.porGrupo[Z].Ktheta; if ($ && Math.abs($ - _) / _ >= 0.12) O = false; N[Z] = !$ ? _ : (Math.min(_, $) === _ ? 0.5 * (_ + $) : $); });
+if (O) { M = true; break; } H = N;
+}
+var P = K.grupoGov, Q = H && H[P] != null ? H[P] : G, R = { auto: D.krBase == null, krBase: Q, Ktheta: K.Ktheta, convergiu: M, voltas: I, porGrupo: Object.keys(K.porGrupo).reduce(function (Z, _) { Z[_] = { krBase: H && H[_] != null ? H[_] : G, Ktheta: K.porGrupo[_].Ktheta }; return Z; }, {}) };
+var S = 0; while (K.LG && K.LG.ok === false && S < 8) { var T = false; ["P", "PC"].forEach(function (Z) { if (J.secoes[Z] && B().crescer(D._pad4, J.secoes, Z, J.resultado)) T = true; }); if (!T) break; S++; D._krBase = H || G; J = d.dimensionar(D, J.secoes, F); K = d.base(D, J.resultado, J.secoes); J.resultado.avisos.push("T4: base reprovada — pilar crescido para " + Math.round(J.secoes.P.b * 100) + " cm (volta " + S + ")."); }
+if (!M) J.resultado.avisos.push("N6/T4: a rigidez da base não convergiu em " + I.length + " voltas — conferir.");
+D._krBase = null;
+var U = D._pad4, V = c.geometria(U.params), W = r(V, J.secoes), X = c.fonte(U.params, J.secoes, { classe: U.classe }, W);
+var Y = { secoes: J.secoes, resultado: J.resultado, historico: J.historico, semSolucao: J.semSolucao, pior: J.pior, ligacoes: K.LG, rigidezBase: R, tipologia: "T4", aparo: { folgas: W.folgas, resumo: W.resumo, cubo: W.cubo } };
+Y.fonte = { pecas: X.pecas, volume_por_material_m3: c.volumePorMaterial(X.pecas) };
+Y.t4 = { params: U.params, info: z(V.info), membros: W.membros.map(function (Z) { return { id: Z.id, g: Z.g, agua: Z.agua == null ? null : Z.agua, p0: Z.p0, p1: Z.p1, eixo0: Z.eixo0, eixo1: Z.eixo1, nos: Z.nos || [], bisel: Z.bisel || null, canto: Z.canto || null, pe: Z.pe || null, ws: Z.ws || null, d: Z.d == null ? null : Z.d }; }), folgas: W.folgas };
+Y.ligacoesT4 = w(U, J.secoes, J.resultado, V, W);
+Y.auditoria = x({ G: V, sec: J.secoes, res: J.resultado, lig: Y.ligacoesT4, aparo: W });
+Y.semCinta = y(D, J, V, W);
+return Y;
+}
+function B() { return a.MadT3Calc || require("./madt3calc.js"); }
+var C = { aparar: r, ligacoes: w, ventoLocal: v, auditar: x, projetar: A };
+if (typeof module !== "undefined" && module.exports) module.exports = C;
+else a.MadT4Lig = C;
 })(typeof window !== "undefined" ? window : this);

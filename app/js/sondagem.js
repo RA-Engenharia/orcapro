@@ -1,304 +1,220 @@
-/* =====================================================================
- * sondagem.js — motor puro da SONDAGEM SPT da obra (NBR 6484:2020)
- *
- * O que faz (sem tela, sem 3D — testável em Node):
- *   • normaliza o boletim (furos, camadas, golpes a cada 15 cm, N-SPT,
- *     nível d'água, unidades geotécnicas) e diz o que falta;
- *   • classifica cada camada pela tabela da NBR 6484 (fofo … muito
- *     compacto; muito mole … dura) e marca o SOLO CRÍTICO;
- *   • calcula a capacidade de uma estaca a cada profundidade pelos métodos
- *     semiempíricos de Aoki-Velloso (1975) e Décourt-Quaresma (1978/1996)
- *     com fator de segurança global (NBR 6122:2019) — a "régua" do
- *     simulador: até onde a estaca tem de ir para aguentar a carga;
- *   • monta os volumes 3D das unidades geotécnicas entre os furos
- *     (interpolação pelo inverso da distância) em coordenadas do IFC.
- *
- * ⚠ O total de cada método (Qu) reproduz, número a número, o cálculo em
- *   Python que gerou o memorial de fundação (mesma discretização de 5 cm,
- *   mesmo arredondamento "meio para o par" do Python na cota da ponta). O
- *   teste confere os dois.
- * ⚠ MÉTODO 2 (Sondagem.METODO). Da 1.2.103 em diante a tela dividia o menor
- *   dos dois totais por FS e só: com N de 80 na ponta, ou com a ponta
- *   mandando no Décourt-Quaresma, mostrava capacidade A MAIS. Agora:
- *     – N entra com teto de 50 nos dois métodos;
- *     – no Décourt vale também o critério do autor (lateral/1,3 + ponta/4);
- *     – acima de 60 cm, F1 = 1 + D/0,80 e F2 = 2·F1 (Aoki-Velloso);
- *     – não há resposta abaixo do trecho ensaiado.
- *   A conta antiga só existe em par.metodo = 1, para a tela dizer "antes era
- *   X, agora é Y" a quem já usou o número. NUNCA usar para dimensionar.
- * ⚠ Método semiempírico é ESTIMATIVA: a tela diz isso, mostra os dois
- *   métodos e nunca esconde o menor.
- * ===================================================================== */
-(function (global) {
-  'use strict';
-
-  /* tipos de solo: cor do 3D e do perfil, parâmetros de Aoki-Velloso (K kPa, α)
-     e o C de Décourt-Quaresma (kPa). Fonte: tabelas originais dos métodos. */
-  var TIPOS = {
-    vegetal:              { nome: 'Camada vegetal',          cor: '#6b8e3a', grupo: 'areia',  K: 1000, alfa: 0.014, C: 400 },
-    aterro:               { nome: 'Aterro',                  cor: '#b08d57', grupo: 'areia',  K: 700,  alfa: 0.024, C: 250 },
-    areia:                { nome: 'Areia',                   cor: '#f1d98a', grupo: 'areia',  K: 1000, alfa: 0.014, C: 400 },
-    areia_siltosa:        { nome: 'Areia siltosa',           cor: '#ead28e', grupo: 'areia',  K: 800,  alfa: 0.020, C: 400 },
-    areia_silto_argilosa: { nome: 'Areia silto-argilosa',    cor: '#d9c48d', grupo: 'areia',  K: 700,  alfa: 0.024, C: 250 },
-    areia_argilosa:       { nome: 'Areia argilosa',          cor: '#d6b97c', grupo: 'areia',  K: 600,  alfa: 0.030, C: 250 },
-    silte:                { nome: 'Silte',                   cor: '#c9b39a', grupo: 'argila', K: 400,  alfa: 0.030, C: 200 },
-    silte_argiloso:       { nome: 'Silte argiloso',          cor: '#c9a98a', grupo: 'argila', K: 230,  alfa: 0.034, C: 200 },
-    silte_arenoso:        { nome: 'Silte arenoso',           cor: '#d7c29a', grupo: 'argila', K: 550,  alfa: 0.022, C: 250 },
-    argila:               { nome: 'Argila',                  cor: '#9fb7a0', grupo: 'argila', K: 200,  alfa: 0.060, C: 120 },
-    argila_arenosa:       { nome: 'Argila arenosa',          cor: '#b5c29a', grupo: 'argila', K: 350,  alfa: 0.024, C: 120 },
-    argila_siltosa:       { nome: 'Argila siltosa',          cor: '#a4b0a5', grupo: 'argila', K: 220,  alfa: 0.040, C: 120 },
-    argila_organica:      { nome: 'Argila orgânica',         cor: '#6f6a73', grupo: 'argila', K: 200,  alfa: 0.060, C: 120, organica: true }
-  };
-  var AV_F1 = 1.75, AV_F2 = 3.50;   // estaca cravada (pré-moldada / madeira por analogia)
-  var METODO = 2, N_TETO = 50;      // ver ⚠ MÉTODO 2 no topo; mudou a conta → sobe o METODO, senão a tela não avisa
-
-  /* NBR 6484:2020, anexo A: índice de resistência à penetração → designação */
-  function designacao(N, grupo) {
-    if (N == null || isNaN(N)) return '';
-    if (grupo === 'argila') {
-      if (N <= 2) return 'muito mole'; if (N <= 5) return 'mole'; if (N <= 10) return 'média';
-      if (N <= 19) return 'rija'; if (N <= 30) return 'muito rija'; return 'dura';
-    }
-    if (N <= 4) return 'fofa'; if (N <= 8) return 'pouco compacta'; if (N <= 18) return 'medianamente compacta';
-    if (N <= 40) return 'compacta'; return 'muito compacta';
-  }
-
-  function num(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : null; }
-
-  /* arredondamento "meio para o par" — o round() do Python (ver ⚠ no topo) */
-  function roundPar(x) {
-    var f = Math.floor(x), d = x - f;
-    if (Math.abs(d - 0.5) < 1e-9) return (f % 2 === 0) ? f : f + 1;
-    return Math.round(x);
-  }
-
-  /* ---------------------------------------------------------------- *
-   * normalizar — o registro que a tela e o 3D consomem, e o que falta
-   * ---------------------------------------------------------------- */
-  function normalizar(d) {
-    d = d || {};
-    var avisos = [];
-    var furos = (d.furos || []).map(function (f, i) {
-      f = f || {};
-      var id = String(f.id || ('SP-' + (i < 9 ? '0' : '') + (i + 1)));
-      var camadas = (f.camadas || []).map(function (c) {
-        var tipo = TIPOS[c.tipo] ? c.tipo : null;
-        if (!tipo) avisos.push(id + ': tipo de solo "' + c.tipo + '" desconhecido — tratado como areia (a favor da tela, não do cálculo)');
-        return { de: num(c.de), ate: num(c.ate), descricao: String(c.descricao || ''), tipo: tipo || 'areia', unidade: c.unidade || null };
-      }).filter(function (c) { return c.de != null && c.ate != null && c.ate > c.de; });
-      camadas.sort(function (a, b) { return a.de - b.de; });
-      var spt = (f.spt || []).map(function (s) {
-        var g = (s.golpes || []).map(num), p = (s.pen || []).map(num);
-        var N = num(s.N);
-        if (N == null && g.length >= 3) N = (g[1] || 0) + (g[2] || 0);
-        return { prof: num(s.prof), golpes: g, pen: p, N: N == null ? null : N, bruto: s.bruto || null };
-      }).filter(function (s) { return s.prof != null; });
-      spt.sort(function (a, b) { return a.prof - b.prof; });
-      var fim = num(f.fim);
-      if (fim == null && camadas.length) fim = camadas[camadas.length - 1].ate;
-      if (!spt.length) avisos.push(id + ': sem ensaios SPT');
-      if (num(f.na) == null) avisos.push(id + ': nível d\'água não informado');
-      var pos = f.posicao || {};
-      if (pos.x == null || pos.y == null) avisos.push(id + ': sem posição no modelo — o 3D usa uma posição esquemática');
-      return {
-        id: id, nome: f.nome || id, na: num(f.na), naData: f.naData || '', fim: fim, inicio: f.inicio || '', termino: f.termino || '',
-        coordenadas: f.coordenadas || '', datum: f.datum || '', criterioParada: f.criterioParada || '',
-        equipe: f.equipe || {}, avanco: f.avanco || [], camadas: camadas, spt: spt,
-        posicao: { x: num(pos.x), y: num(pos.y), zBoca: num(pos.zBoca), fonte: pos.fonte || '' }
-      };
-    });
-    return {
-      id: d.id || null, nome: d.nome || 'Sondagem', empresa: d.empresa || '', trabalho: d.trabalho || '', data: d.data || '', norma: d.norma || 'NBR 6484:2020',
-      local: d.local || '', equipamento: d.equipamento || {}, unidades: d.unidades || [], furos: furos, avisos: avisos,
-      area: d.area || null, obs: d.obs || ''
-    };
-  }
-
-  function furo(s, id) { return (s.furos || []).filter(function (f) { return f.id === id; })[0] || null; }
-
-  function camadaEm(f, z) {
-    var cs = f.camadas || [];
-    for (var i = 0; i < cs.length; i++) if (cs[i].de <= z && z < cs[i].ate) return cs[i];
-    return cs.length ? cs[cs.length - 1] : null;
-  }
-
-  /* N do ensaio mais próximo: o ensaio da cota i representa o metro centrado em i */
-  function mapaN(f, teto) {
-    var m = {}, max = 0;
-    (f.spt || []).forEach(function (s) { var i = Math.round(s.prof); if (i >= 1 && s.N != null) { m[i] = teto ? Math.min(teto, s.N) : s.N; if (i > max) max = i; } });
-    return { m: m, max: max };
-  }
-  function Nz(M, z) { var i = Math.max(1, Math.min(roundPar(z), M.max)); return M.m[i] != null ? M.m[i] : 0; }
-
-  /* classifica cada camada (N médio dos ensaios dentro dela) e marca o crítico:
-     argila orgânica, ou N ≤ 2 em argila, ou N ≤ 4 em areia (fofa). */
-  function classificar(f) {
-    return (f.camadas || []).map(function (c) {
-      var Ns = (f.spt || []).filter(function (s) { return s.prof >= c.de && s.prof <= c.ate && s.N != null; }).map(function (s) { return s.N; });
-      var Nm = Ns.length ? Ns.reduce(function (a, b) { return a + b; }, 0) / Ns.length : null;
-      var T = TIPOS[c.tipo] || TIPOS.areia;
-      var crit = !!T.organica || (Nm != null && ((T.grupo === 'argila' && Nm <= 2) || (T.grupo === 'areia' && Nm <= 4 && c.ate > 1)));
-      return { de: c.de, ate: c.ate, descricao: c.descricao, tipo: c.tipo, cor: T.cor, grupo: T.grupo, Nmedio: Nm, Nmin: Ns.length ? Math.min.apply(null, Ns) : null,
-               designacao: designacao(Nm == null ? null : Math.round(Nm), T.grupo), critico: crit, unidade: c.unidade };
-    });
-  }
-
-  /* classe de solo dos fatores α e β de Décourt-Quaresma (1996): argila, solo intermediário (siltes) e areia */
-  function classeDecourt(tipo) { return /^argila/.test(tipo) ? 'argila' : (/^silte/.test(tipo) ? 'intermediario' : 'areia'); }
-
-  /* ---------------------------------------------------------------- *
-   * capacidade de UMA estaca com comprimento cravado L (m)
-   *   est = { dFuste, dPonta, ignorarTopo }   (m)
-   *   par = { F1, F2, FS }   (metodo: 1 = a conta antiga, só para comparar)
-   *     estaca moldada no local (js/fundestaca.js): alfa e beta = {argila, intermediario, areia} de Décourt;
-   *     pontaAteLateral = a ponta não passa do atrito lateral (escavada, NBR 6122 8.2.1.2); semPonta = ponta desprezada
-   *   manda: 'aoki' | 'decourt' | 'decourt-parcial' (qual deu o Qadm)
-   *   alemDoEnsaio: a ponta passa do último N medido — o número não vale
-   * ---------------------------------------------------------------- */
-  function capacidade(f, L, est, par) {
-    est = est || {}; par = par || {};
-    var D = est.dFuste || 0.20, Dp = est.dPonta || 0.16, ign = est.ignorarTopo != null ? est.ignorarTopo : 0.5;
-    var F1 = par.F1 || AV_F1, F2 = par.F2 || AV_F2, FS = par.FS || 2.0, antigo = par.metodo === 1;
-    if (!antigo && D > 0.60) { F1 = Math.max(F1, 1 + D / 0.80); F2 = Math.max(F2, 2 * F1); }
-    var U = Math.PI * D, Ap = Math.PI * Dp * Dp / 4;
-    var M = mapaN(f, antigo ? 0 : N_TETO), dz = 0.05, z = ign, QlAv = 0, somaBeta = 0, somaH = 0;
-    while (z < L - 1e-9) {
-      var h = Math.min(dz, L - z), zm = z + h / 2;
-      var c = camadaEm(f, zm), T = TIPOS[c ? c.tipo : 'areia'];
-      QlAv += U * h * T.alfa * T.K * Nz(M, zm) / F2;
-      somaBeta += h * (par.beta ? par.beta[classeDecourt(c ? c.tipo : 'areia')] : 1); somaH += h;
-      z += h;
-    }
-    var Ns = [];
-    for (var i = 1; i <= Math.floor(L); i++) if (i < L - 0.5 && i <= M.max && M.m[i] != null) Ns.push(Math.min(50, Math.max(3, M.m[i])));
-    var Nsm = Ns.length ? Ns.reduce(function (a, b) { return a + b; }, 0) / Ns.length : 3;
-    var Lf = Math.max(0, L - ign);
-    var betaM = somaH > 0 ? somaBeta / somaH : 1;   /* β por camada, pela espessura */
-    var QlDq = 10 * (Nsm / 3 + 1) * U * Lf * betaM;
-    var it = Math.max(1, Math.min(M.max, roundPar(L)));
-    var nA = M.m[Math.max(1, Math.min(M.max, Math.floor(L)))], nB = M.m[Math.max(1, Math.min(M.max, Math.ceil(L)))];
-    var NtipAv = Math.min(nA == null ? 0 : nA, nB == null ? 0 : nB);
-    var cp = camadaEm(f, L), Tp = TIPOS[cp ? cp.tipo : 'areia'];
-    var QpAv = Tp.K * NtipAv / F1 * Ap;
-    var sNp = 0; [it - 1, it, it + 1].forEach(function (k) { if (M.m[k] != null) sNp += M.m[k]; });
-    var Np = sNp / 3;   // ⚠ ÷3 sempre, como no cálculo do projeto (a favor na borda do furo)
-    var alfaP = par.alfa ? par.alfa[classeDecourt(cp ? cp.tipo : 'areia')] : 1;
-    var QpDq = Tp.C * Np * Ap * alfaP;
-    if (par.semPonta) { QpAv = 0; QpDq = 0; }
-    else if (par.pontaAteLateral) { QpAv = Math.min(QpAv, QlAv); QpDq = Math.min(QpDq, QlDq); }
-    var QuAv = QlAv + QpAv, QuDq = QlDq + QpDq;
-    var parcial = QlDq / 1.3 + QpDq / 4, Qadm = Math.min(QuAv, QuDq) / FS, manda = QuAv <= QuDq ? 'aoki' : 'decourt';
-    if (!antigo && parcial < Qadm - 1e-9) { Qadm = parcial; manda = 'decourt-parcial'; }
-    return {
-      L: L, camadaPonta: cp ? cp.descricao : '', tipoPonta: cp ? cp.tipo : '', criticoPonta: !!(cp && TIPOS[cp.tipo] && TIPOS[cp.tipo].organica),
-      aoki: { Ql: QlAv, Qp: QpAv, Qu: QuAv, Ntip: NtipAv },
-      decourt: { Ql: QlDq, Qp: QpDq, Qu: QuDq, Qparcial: parcial, Nsm: Nsm, Np: Np, alfa: alfaP, beta: betaM },
-      F1: F1, F2: F2, manda: manda, alemDoEnsaio: f.fim != null && L > fimUtil(f) + 1e-9,
-      Qadm: Qadm, Qtracao: 0.70 * Math.min(QlAv, QlDq) / FS
-    };
-  }
-
-  /* ⚠ abaixo do último ensaio a conta repetiria o último N para sempre: a régua acaba ali */
-  function fimUtil(f) { return Math.max(0, (f.fim || 0) - 0.5); }
-
-  /* curva capacidade × profundidade (a régua do simulador) */
-  function curva(f, est, par, opts) {
-    opts = opts || {};
-    var L0 = opts.de || 1.0, L1 = opts.ate != null ? opts.ate : Math.max(L0, (f.fim || 10) - 1.0), passo = opts.passo || 0.10;
-    if (f.fim != null && !(par && par.metodo === 1)) L1 = Math.min(L1, fimUtil(f));
-    var out = [], n = Math.round((L1 - L0) / passo);
-    for (var k = 0; k <= n; k++) {
-      var L = Math.round((L0 + k * passo) * 100) / 100;
-      var c = capacidade(f, L, est, par);
-      out.push({ L: L, aoki: c.aoki.Qu, decourt: c.decourt.Qu, Qadm: c.Qadm, ponta: c.tipoPonta, critico: c.criticoPonta });
-    }
-    return out;
-  }
-
-  /* profundidade mínima para a carga + o alerta de camada crítica logo abaixo.
-     Devolve null em L quando a carga não é atingida no trecho ensaiado. */
-  function profundidadeNecessaria(f, cargaKN, est, par, opts) {
-    var cv = curva(f, est, par, opts), L = null;
-    for (var i = 0; i < cv.length; i++) if (cv[i].Qadm >= cargaKN && !cv[i].critico) { L = cv[i].L; break; }
-    var crits = classificar(f).filter(function (c) { return c.critico && c.de > 0.5; });
-    var primeiroCritico = crits.length ? crits[0].de : null;
-    var aviso = '';
-    if (L == null) aviso = 'A carga não é atingida no trecho ensaiado com esta estaca.';
-    else if (primeiroCritico != null && L > primeiroCritico) aviso = 'A profundidade passa do topo do solo crítico (' + primeiroCritico.toFixed(2).replace('.', ',') + ' m).';
-    // melhor comprimento ANTES do solo crítico (o que a fundação curta explora)
-    var antes = cv.filter(function (p) { return primeiroCritico == null || p.L <= primeiroCritico - 0.5; });
-    var melhor = antes.reduce(function (m, p) { return (!m || p.Qadm > m.Qadm) ? p : m; }, null);
-    return { L: L, carga: cargaKN, primeiroCritico: primeiroCritico, melhorAntesDoCritico: melhor, aviso: aviso, curva: cv };
-  }
-
-  /* a mesma estaca pela conta antiga e pela de agora — só para o aviso da tela
-     (Lp = comprimento do projeto, opcional). mudou = o que a pessoa leu não vale mais */
-  function comparaMetodos(f, cargaKN, est, par, opts, Lp) {
-    function lado(m) {
-      var p = { metodo: m }, k; for (k in (par || {})) if (k !== 'metodo') p[k] = par[k];
-      return { L: profundidadeNecessaria(f, cargaKN, est, p, opts).L, Qproj: Lp ? capacidade(f, Lp, est, p).Qadm : null };
-    }
-    var a = lado(1), b = lado(METODO);
-    return { antes: a, agora: b, mudou: a.L !== b.L || (Lp ? Math.abs(a.Qproj - b.Qproj) > 0.05 : false) };
-  }
-
-  /* ---------------------------------------------------------------- *
-   * volumes 3D das unidades geotécnicas (coordenadas do IFC, z para cima)
-   *   area: [[x,y] ×4] retângulo em volta da obra; furos com posicao {x,y,zBoca}
-   *   devolve [{unidade, nome, cor, critico, v:[8 × [x,y,z]] }] — hexaedros
-   *   (topo e base interpolados nos 4 cantos pelo inverso da distância²)
-   * ---------------------------------------------------------------- */
-  function limitesUnidade(f, uid) {
-    var cs = (f.camadas || []).filter(function (c) { return c.unidade === uid; });
-    if (!cs.length) return null;
-    return { de: Math.min.apply(null, cs.map(function (c) { return c.de; })), ate: Math.max.apply(null, cs.map(function (c) { return c.ate; })) };
-  }
-  function idw(pts, x, y, chave) {
-    var sw = 0, s = 0;
-    for (var i = 0; i < pts.length; i++) {
-      var d2 = (pts[i].x - x) * (pts[i].x - x) + (pts[i].y - y) * (pts[i].y - y);
-      if (d2 < 1e-9) return pts[i][chave];
-      var w = 1 / d2; sw += w; s += w * pts[i][chave];
-    }
-    return sw ? s / sw : null;
-  }
-  function volumes3D(s, opts) {
-    opts = opts || {};
-    var area = opts.area || s.area;
-    var fs = (s.furos || []).filter(function (f) { return f.posicao && f.posicao.x != null && f.posicao.y != null && f.posicao.zBoca != null; });
-    if (!area || area.length < 4 || !fs.length) return [];
-    var us = (s.unidades || []).length ? s.unidades : [];
-    var out = [];
-    us.forEach(function (u) {
-      var pts = [];
-      fs.forEach(function (f) { var l = limitesUnidade(f, u.id); if (l) pts.push({ x: f.posicao.x, y: f.posicao.y, zt: f.posicao.zBoca - l.de, zb: f.posicao.zBoca - l.ate }); });
-      if (!pts.length) return;
-      var topo = area.map(function (p) { return [p[0], p[1], idw(pts, p[0], p[1], 'zt')]; });
-      var base = area.map(function (p) { return [p[0], p[1], idw(pts, p[0], p[1], 'zb')]; });
-      var T = TIPOS[u.tipo] || TIPOS.areia;
-      out.push({ unidade: u.id, nome: u.nome || T.nome, cor: u.cor || T.cor, critico: !!u.critico, v: base.concat(topo),
-                 zTopoMedio: topo.reduce(function (a, p) { return a + p[2]; }, 0) / 4, zBaseMedia: base.reduce(function (a, p) { return a + p[2]; }, 0) / 4 });
-    });
-    return out;
-  }
-
-  /* posição esquemática quando o boletim não amarra o furo ao modelo:
-     furos alinhados ao longo do maior lado da área, separados pela distância
-     dada (ou 1/3 do lado) — SEMPRE marcada como esquemática */
-  function posicaoEsquematica(area, n, sep) {
-    var a = area[0], b = area[1], c = area[2];
-    var cx = (a[0] + c[0]) / 2, cy = (a[1] + c[1]) / 2;
-    var ux = b[0] - a[0], uy = b[1] - a[1], L = Math.sqrt(ux * ux + uy * uy) || 1; ux /= L; uy /= L;
-    var passo = sep || L / 3, out = [];
-    for (var i = 0; i < n; i++) { var t = (i - (n - 1) / 2) * passo; out.push({ x: cx + ux * t, y: cy + uy * t, fonte: 'esquemática' }); }
-    return out;
-  }
-
-  var Sondagem = {
-    TIPOS: TIPOS, METODO: METODO, N_TETO: N_TETO, comparaMetodos: comparaMetodos, fimUtil: fimUtil, designacao: designacao, normalizar: normalizar, furo: furo, camadaEm: camadaEm, classificar: classificar,
-    capacidade: capacidade, classeDecourt: classeDecourt, curva: curva, profundidadeNecessaria: profundidadeNecessaria, volumes3D: volumes3D,
-    posicaoEsquematica: posicaoEsquematica, _roundPar: roundPar
-  };
-  global.Sondagem = Sondagem;
-  if (typeof module !== 'undefined' && module.exports) module.exports = Sondagem;
+/*RA:c7a503e459ca186f7f6ddee6892f26c4:e9302f0f5528fb23f0114ee6ab94d714*/
+(function (a) {
+'use strict';
+var b = {
+vegetal: { nome: 'Camada vegetal', cor: '#6b8e3a', grupo: 'areia', K: 1000, alfa: 0.014, C: 400 },
+aterro: { nome: 'Aterro', cor: '#b08d57', grupo: 'areia', K: 700, alfa: 0.024, C: 250 },
+areia: { nome: 'Areia', cor: '#f1d98a', grupo: 'areia', K: 1000, alfa: 0.014, C: 400 },
+areia_siltosa: { nome: 'Areia siltosa', cor: '#ead28e', grupo: 'areia', K: 800, alfa: 0.020, C: 400 },
+areia_silto_argilosa: { nome: 'Areia silto-argilosa', cor: '#d9c48d', grupo: 'areia', K: 700, alfa: 0.024, C: 250 },
+areia_argilosa: { nome: 'Areia argilosa', cor: '#d6b97c', grupo: 'areia', K: 600, alfa: 0.030, C: 250 },
+silte: { nome: 'Silte', cor: '#c9b39a', grupo: 'argila', K: 400, alfa: 0.030, C: 200 },
+silte_argiloso: { nome: 'Silte argiloso', cor: '#c9a98a', grupo: 'argila', K: 230, alfa: 0.034, C: 200 },
+silte_arenoso: { nome: 'Silte arenoso', cor: '#d7c29a', grupo: 'argila', K: 550, alfa: 0.022, C: 250 },
+argila: { nome: 'Argila', cor: '#9fb7a0', grupo: 'argila', K: 200, alfa: 0.060, C: 120 },
+argila_arenosa: { nome: 'Argila arenosa', cor: '#b5c29a', grupo: 'argila', K: 350, alfa: 0.024, C: 120 },
+argila_siltosa: { nome: 'Argila siltosa', cor: '#a4b0a5', grupo: 'argila', K: 220, alfa: 0.040, C: 120 },
+argila_organica: { nome: 'Argila orgânica', cor: '#6f6a73', grupo: 'argila', K: 200, alfa: 0.060, C: 120, organica: true }
+};
+var c = 1.75, d = 3.50;
+var e = 2, f = 50;
+function g(A, B) {
+if (A == null || isNaN(A)) return '';
+if (B === 'argila') {
+if (A <= 2) return 'muito mole'; if (A <= 5) return 'mole'; if (A <= 10) return 'média';
+if (A <= 19) return 'rija'; if (A <= 30) return 'muito rija'; return 'dura';
+}
+if (A <= 4) return 'fofa'; if (A <= 8) return 'pouco compacta'; if (A <= 18) return 'medianamente compacta';
+if (A <= 40) return 'compacta'; return 'muito compacta';
+}
+function h(A) { var B = typeof A === 'number' ? A : parseFloat(String(A == null ? '' : A).replace(',', '.')); return isFinite(B) ? B : null; }
+function i(A) {
+var B = Math.floor(A), C = A - B;
+if (Math.abs(C - 0.5) < 1e-9) return (B % 2 === 0) ? B : B + 1;
+return Math.round(A);
+}
+function j(A) {
+A = A || {};
+var B = [];
+var C = (A.furos || []).map(function (D, E) {
+D = D || {};
+var F = String(D.id || ('SP-' + (E < 9 ? '0' : '') + (E + 1)));
+var G = (D.camadas || []).map(function (K) {
+var L = b[K.tipo] ? K.tipo : null;
+if (!L) B.push(F + ': tipo de solo "' + K.tipo + '" desconhecido — tratado como areia (a favor da tela, não do cálculo)');
+return { de: h(K.de), ate: h(K.ate), descricao: String(K.descricao || ''), tipo: L || 'areia', unidade: K.unidade || null };
+}).filter(function (K) { return K.de != null && K.ate != null && K.ate > K.de; });
+G.sort(function (K, L) { return K.de - L.de; });
+var H = (D.spt || []).map(function (K) {
+var L = (K.golpes || []).map(h), M = (K.pen || []).map(h);
+var N = h(K.N);
+if (N == null && L.length >= 3) N = (L[1] || 0) + (L[2] || 0);
+return { prof: h(K.prof), golpes: L, pen: M, N: N == null ? null : N, bruto: K.bruto || null };
+}).filter(function (K) { return K.prof != null; });
+H.sort(function (K, L) { return K.prof - L.prof; });
+var I = h(D.fim);
+if (I == null && G.length) I = G[G.length - 1].ate;
+if (!H.length) B.push(F + ': sem ensaios SPT');
+if (h(D.na) == null) B.push(F + ': nível d\'água não informado');
+var J = D.posicao || {};
+if (J.x == null || J.y == null) B.push(F + ': sem posição no modelo — o 3D usa uma posição esquemática');
+return {
+id: F, nome: D.nome || F, na: h(D.na), naData: D.naData || '', fim: I, inicio: D.inicio || '', termino: D.termino || '',
+coordenadas: D.coordenadas || '', datum: D.datum || '', criterioParada: D.criterioParada || '',
+equipe: D.equipe || {}, avanco: D.avanco || [], camadas: G, spt: H,
+posicao: { x: h(J.x), y: h(J.y), zBoca: h(J.zBoca), fonte: J.fonte || '' }
+};
+});
+return {
+id: A.id || null, nome: A.nome || 'Sondagem', empresa: A.empresa || '', trabalho: A.trabalho || '', data: A.data || '', norma: A.norma || 'NBR 6484:2020',
+local: A.local || '', equipamento: A.equipamento || {}, unidades: A.unidades || [], furos: C, avisos: B,
+area: A.area || null, obs: A.obs || ''
+};
+}
+function k(A, B) { return (A.furos || []).filter(function (C) { return C.id === B; })[0] || null; }
+function l(A, B) {
+var C = A.camadas || [];
+for (var D = 0; D < C.length; D++) if (C[D].de <= B && B < C[D].ate) return C[D];
+return C.length ? C[C.length - 1] : null;
+}
+function m(A, B) {
+var C = {}, D = 0;
+(A.spt || []).forEach(function (E) { var F = Math.round(E.prof); if (F >= 1 && E.N != null) { C[F] = B ? Math.min(B, E.N) : E.N; if (F > D) D = F; } });
+return { m: C, max: D };
+}
+function n(A, B) { var C = Math.max(1, Math.min(i(B), A.max)); return A.m[C] != null ? A.m[C] : 0; }
+function o(A) {
+return (A.camadas || []).map(function (B) {
+var C = (A.spt || []).filter(function (G) { return G.prof >= B.de && G.prof <= B.ate && G.N != null; }).map(function (G) { return G.N; });
+var D = C.length ? C.reduce(function (G, H) { return G + H; }, 0) / C.length : null;
+var E = b[B.tipo] || b.areia;
+var F = !!E.organica || (D != null && ((E.grupo === 'argila' && D <= 2) || (E.grupo === 'areia' && D <= 4 && B.ate > 1)));
+return { de: B.de, ate: B.ate, descricao: B.descricao, tipo: B.tipo, cor: E.cor, grupo: E.grupo, Nmedio: D, Nmin: C.length ? Math.min.apply(null, C) : null,
+designacao: g(D == null ? null : Math.round(D), E.grupo), critico: F, unidade: B.unidade };
+});
+}
+function p(A) { return /^argila/.test(A) ? 'argila' : (/^silte/.test(A) ? 'intermediario' : 'areia'); }
+function q(A, B, C, D) {
+C = C || {}; D = D || {};
+var E = C.dFuste || 0.20, F = C.dPonta || 0.16, G = C.ignorarTopo != null ? C.ignorarTopo : 0.5;
+var H = D.F1 || c, I = D.F2 || d, J = D.FS || 2.0, K = D.metodo === 1;
+if (!K && E > 0.60) { H = Math.max(H, 1 + E / 0.80); I = Math.max(I, 2 * H); }
+var L = Math.PI * E, M = Math.PI * F * F / 4;
+var N = m(A, K ? 0 : f), O = 0.05, P = G, Q = 0, R = 0, S = 0;
+while (P < B - 1e-9) {
+var T = Math.min(O, B - P), U = P + T / 2;
+var V = l(A, U), W = b[V ? V.tipo : 'areia'];
+Q += L * T * W.alfa * W.K * n(N, U) / I;
+R += T * (D.beta ? D.beta[p(V ? V.tipo : 'areia')] : 1); S += T;
+P += T;
+}
+var X = [];
+for (var Y = 1; Y <= Math.floor(B); Y++) if (Y < B - 0.5 && Y <= N.max && N.m[Y] != null) X.push(Math.min(50, Math.max(3, N.m[Y])));
+var Z = X.length ? X.reduce(function (ra, sa) { return ra + sa; }, 0) / X.length : 3;
+var _ = Math.max(0, B - G);
+var $ = S > 0 ? R / S : 1;
+var aa = 10 * (Z / 3 + 1) * L * _ * $;
+var ba = Math.max(1, Math.min(N.max, i(B)));
+var ca = N.m[Math.max(1, Math.min(N.max, Math.floor(B)))], da = N.m[Math.max(1, Math.min(N.max, Math.ceil(B)))];
+var ea = Math.min(ca == null ? 0 : ca, da == null ? 0 : da);
+var fa = l(A, B), ga = b[fa ? fa.tipo : 'areia'];
+var ha = ga.K * ea / H * M;
+var ia = 0; [ba - 1, ba, ba + 1].forEach(function (ra) { if (N.m[ra] != null) ia += N.m[ra]; });
+var ja = ia / 3;
+var ka = D.alfa ? D.alfa[p(fa ? fa.tipo : 'areia')] : 1;
+var la = ga.C * ja * M * ka;
+if (D.semPonta) { ha = 0; la = 0; }
+else if (D.pontaAteLateral) { ha = Math.min(ha, Q); la = Math.min(la, aa); }
+var ma = Q + ha, na = aa + la;
+var oa = aa / 1.3 + la / 4, pa = Math.min(ma, na) / J, qa = ma <= na ? 'aoki' : 'decourt';
+if (!K && oa < pa - 1e-9) { pa = oa; qa = 'decourt-parcial'; }
+return {
+L: B, camadaPonta: fa ? fa.descricao : '', tipoPonta: fa ? fa.tipo : '', criticoPonta: !!(fa && b[fa.tipo] && b[fa.tipo].organica),
+aoki: { Ql: Q, Qp: ha, Qu: ma, Ntip: ea },
+decourt: { Ql: aa, Qp: la, Qu: na, Qparcial: oa, Nsm: Z, Np: ja, alfa: ka, beta: $ },
+F1: H, F2: I, manda: qa, alemDoEnsaio: A.fim != null && B > r(A) + 1e-9,
+Qadm: pa, Qtracao: 0.70 * Math.min(Q, aa) / J
+};
+}
+function r(A) { return Math.max(0, (A.fim || 0) - 0.5); }
+function s(A, B, C, D) {
+D = D || {};
+var E = D.de || 1.0, F = D.ate != null ? D.ate : Math.max(E, (A.fim || 10) - 1.0), G = D.passo || 0.10;
+if (A.fim != null && !(C && C.metodo === 1)) F = Math.min(F, r(A));
+var H = [], I = Math.round((F - E) / G);
+for (var J = 0; J <= I; J++) {
+var K = Math.round((E + J * G) * 100) / 100;
+var L = q(A, K, B, C);
+H.push({ L: K, aoki: L.aoki.Qu, decourt: L.decourt.Qu, Qadm: L.Qadm, ponta: L.tipoPonta, critico: L.criticoPonta });
+}
+return H;
+}
+function t(A, B, C, D, E) {
+var F = s(A, C, D, E), G = null;
+for (var H = 0; H < F.length; H++) if (F[H].Qadm >= B && !F[H].critico) { G = F[H].L; break; }
+var I = o(A).filter(function (N) { return N.critico && N.de > 0.5; });
+var J = I.length ? I[0].de : null;
+var K = '';
+if (G == null) K = 'A carga não é atingida no trecho ensaiado com esta estaca.';
+else if (J != null && G > J) K = 'A profundidade passa do topo do solo crítico (' + J.toFixed(2).replace('.', ',') + ' m).';
+var L = F.filter(function (N) { return J == null || N.L <= J - 0.5; });
+var M = L.reduce(function (N, O) { return (!N || O.Qadm > N.Qadm) ? O : N; }, null);
+return { L: G, carga: B, primeiroCritico: J, melhorAntesDoCritico: M, aviso: K, curva: F };
+}
+function u(A, B, C, D, E, F) {
+function G(J) {
+var K = { metodo: J }, L; for (L in (D || {})) if (L !== 'metodo') K[L] = D[L];
+return { L: t(A, B, C, K, E).L, Qproj: F ? q(A, F, C, K).Qadm : null };
+}
+var H = G(1), I = G(e);
+return { antes: H, agora: I, mudou: H.L !== I.L || (F ? Math.abs(H.Qproj - I.Qproj) > 0.05 : false) };
+}
+function v(A, B) {
+var C = (A.camadas || []).filter(function (D) { return D.unidade === B; });
+if (!C.length) return null;
+return { de: Math.min.apply(null, C.map(function (D) { return D.de; })), ate: Math.max.apply(null, C.map(function (D) { return D.ate; })) };
+}
+function w(A, B, C, D) {
+var E = 0, F = 0;
+for (var G = 0; G < A.length; G++) {
+var H = (A[G].x - B) * (A[G].x - B) + (A[G].y - C) * (A[G].y - C);
+if (H < 1e-9) return A[G][D];
+var I = 1 / H; E += I; F += I * A[G][D];
+}
+return E ? F / E : null;
+}
+function x(A, B) {
+B = B || {};
+var C = B.area || A.area;
+var D = (A.furos || []).filter(function (G) { return G.posicao && G.posicao.x != null && G.posicao.y != null && G.posicao.zBoca != null; });
+if (!C || C.length < 4 || !D.length) return [];
+var E = (A.unidades || []).length ? A.unidades : [];
+var F = [];
+E.forEach(function (G) {
+var H = [];
+D.forEach(function (L) { var M = v(L, G.id); if (M) H.push({ x: L.posicao.x, y: L.posicao.y, zt: L.posicao.zBoca - M.de, zb: L.posicao.zBoca - M.ate }); });
+if (!H.length) return;
+var I = C.map(function (L) { return [L[0], L[1], w(H, L[0], L[1], 'zt')]; });
+var J = C.map(function (L) { return [L[0], L[1], w(H, L[0], L[1], 'zb')]; });
+var K = b[G.tipo] || b.areia;
+F.push({ unidade: G.id, nome: G.nome || K.nome, cor: G.cor || K.cor, critico: !!G.critico, v: J.concat(I),
+zTopoMedio: I.reduce(function (L, M) { return L + M[2]; }, 0) / 4, zBaseMedia: J.reduce(function (L, M) { return L + M[2]; }, 0) / 4 });
+});
+return F;
+}
+function y(A, B, C) {
+var D = A[0], E = A[1], F = A[2];
+var G = (D[0] + F[0]) / 2, H = (D[1] + F[1]) / 2;
+var I = E[0] - D[0], J = E[1] - D[1], K = Math.sqrt(I * I + J * J) || 1; I /= K; J /= K;
+var L = C || K / 3, M = [];
+for (var N = 0; N < B; N++) { var O = (N - (B - 1) / 2) * L; M.push({ x: G + I * O, y: H + J * O, fonte: 'esquemática' }); }
+return M;
+}
+var z = {
+TIPOS: b, METODO: e, N_TETO: f, comparaMetodos: u, fimUtil: r, designacao: g, normalizar: j, furo: k, camadaEm: l, classificar: o,
+capacidade: q, classeDecourt: p, curva: s, profundidadeNecessaria: t, volumes3D: x,
+posicaoEsquematica: y, _roundPar: i
+};
+a.Sondagem = z;
+if (typeof module !== 'undefined' && module.exports) module.exports = z;
 })(typeof window !== 'undefined' ? window : this);

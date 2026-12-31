@@ -1,193 +1,159 @@
-/* =====================================================================
- * arqgeo.js — GEOMETRIA PLANA DAS PRANCHAS DE ARQUITETURA (motor PURO,
- * ES5, sem DOM, Node-testável).
- *
- * Polígono = lista de pontos [x, z] (planta da cena: x para a direita, z
- * para BAIXO/SUL). Unidade: metro.
- *
- *   areaPol(P) · areaSinal(P) · bbox(P) · centroide(P) · perimetro(P)
- *   retCaixa(cx, cz, comp, larg, rotY)   os 4 cantos de uma caixa do BimEdit (parede, laje, pilar)
- *   uniaoArea(lista)        ÁREA EXATA da união de polígonos (qualquer simples, côncavos incluídos)
- *   intersecaoArea(A, B)    área de (união de A) ∩ (união de B) = uA + uB − u(A ∪ B)
- *   diferencaArea(A, B)     área de (união de A) − (união de B)
- *   pontoEmPol(p, P) · distPontoSeg(p, a, b) · distPolSeg(P, a, b)
- *   recortarSeg(a, b, P)    os pedaços do segmento ab que ficam DENTRO de P → [[t0, t1]…] (0..1)
- *   interSegSeg(a, b, c, d) ponto de cruzamento de dois segmentos (ou null)
- *   hachuraLinhas(P, passo, ang)  segmentos de hachura (45° por padrão) dentro de um polígono qualquer
- *
- * A UNIÃO é exata (não é malha de pontos): corta-se o plano em faixas verticais entre
- * todos os x críticos (vértices e cruzamentos de aresta); dentro de uma faixa nenhuma
- * borda se cruza, então o comprimento coberto varia em linha reta e a regra do ponto
- * médio dá a área sem erro. O teste confere retângulos sobrepostos, em L e furos.
- * Teste: tools/ (índices das pranchas de arquitetura)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var EPS = 1e-9;
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-
-  function areaSinal(P) {
-    var s = 0, n = P.length;
-    for (var i = 0, j = n - 1; i < n; j = i++) s += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]);
-    return s / 2;
-  }
-  function areaPol(P) { return Math.abs(areaSinal(P)); }
-  function perimetro(P) {
-    var s = 0;
-    for (var i = 0; i < P.length; i++) { var a = P[i], b = P[(i + 1) % P.length]; s += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])); }
-    return s;
-  }
-  function bbox(P) {
-    var x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    arr(P).forEach(function (p) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; });
-    return x0 === Infinity ? null : [x0, z0, x1, z1];
-  }
-  function centroide(P) {
-    var a2 = 0, cx = 0, cz = 0;
-    for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
-      var f = P[j][0] * P[i][1] - P[i][0] * P[j][1];
-      a2 += f; cx += (P[j][0] + P[i][0]) * f; cz += (P[j][1] + P[i][1]) * f;
-    }
-    if (Math.abs(a2) < EPS) { var b = bbox(P); return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0]; }
-    return [cx / (3 * a2), cz / (3 * a2)];
-  }
-  /* a caixa do BimEdit no plano: comprimento no eixo X local, largura no Z local, centro (cx, cz) */
-  function retCaixa(cx, cz, comp, larg, rotY) {
-    var c = Math.cos(rotY || 0), s = Math.sin(rotY || 0), hu = comp / 2, hv = larg / 2, out = [];
-    [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].forEach(function (q) {
-      out.push([cx + q[0] * c + q[1] * s, cz - q[0] * s + q[1] * c]);
-    });
-    return out;
-  }
-  function pontoEmPol(p, P) {
-    var dentro = false;
-    for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
-      var xi = P[i][0], zi = P[i][1], xj = P[j][0], zj = P[j][1];
-      if ((zi > p[1]) !== (zj > p[1]) && p[0] < (xj - xi) * (p[1] - zi) / (zj - zi) + xi) dentro = !dentro;
-    }
-    return dentro;
-  }
-  function distPontoSeg(p, a, b) {
-    var dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 > EPS ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2 : 0;
-    t = Math.max(0, Math.min(1, t));
-    var qx = a[0] + t * dx, qz = a[1] + t * dz;
-    return Math.sqrt((p[0] - qx) * (p[0] - qx) + (p[1] - qz) * (p[1] - qz));
-  }
-  function interSegSeg(a, b, c, d) {
-    var r0 = b[0] - a[0], r1 = b[1] - a[1], s0 = d[0] - c[0], s1 = d[1] - c[1], den = r0 * s1 - r1 * s0;
-    if (Math.abs(den) < EPS) return null;
-    var t = ((c[0] - a[0]) * s1 - (c[1] - a[1]) * s0) / den, u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den;
-    if (t < -1e-9 || t > 1 + 1e-9 || u < -1e-9 || u > 1 + 1e-9) return null;
-    return [a[0] + t * r0, a[1] + t * r1, t, u];
-  }
-  /* menor distância entre o polígono (contorno) e o segmento ab; 0 quando se tocam ou se cruzam */
-  function distPolSeg(P, a, b) {
-    var m = Infinity, i, q;
-    for (i = 0; i < P.length; i++) {
-      var p1 = P[i], p2 = P[(i + 1) % P.length];
-      if (interSegSeg(p1, p2, a, b)) return 0;
-      q = distPontoSeg(p1, a, b); if (q < m) m = q;
-      q = distPontoSeg(a, p1, p2); if (q < m) m = q;
-      q = distPontoSeg(b, p1, p2); if (q < m) m = q;
-    }
-    return m;
-  }
-  /* os pedaços [t0, t1] (0..1) do segmento ab DENTRO de P (regra par-ímpar) */
-  function recortarSeg(a, b, P) {
-    var ts = [0, 1], i;
-    for (i = 0; i < P.length; i++) { var x = interSegSeg(a, b, P[i], P[(i + 1) % P.length]); if (x) ts.push(x[2]); }
-    ts.sort(function (p, q) { return p - q; });
-    var out = [];
-    for (i = 0; i + 1 < ts.length; i++) {
-      if (ts[i + 1] - ts[i] < 1e-9) continue;
-      var tm = (ts[i] + ts[i + 1]) / 2;
-      if (pontoEmPol([a[0] + tm * (b[0] - a[0]), a[1] + tm * (b[1] - a[1])], P)) {
-        if (out.length && Math.abs(out[out.length - 1][1] - ts[i]) < 1e-9) out[out.length - 1][1] = ts[i + 1]; else out.push([ts[i], ts[i + 1]]);
-      }
-    }
-    return out;
-  }
-
-  /* -------------------------------------------------------- UNIÃO EXATA */
-  function uniaoArea(lista) {
-    var polys = arr(lista).filter(function (P) { return P && P.length >= 3; });
-    if (!polys.length) return 0;
-    var edges = [], xs = [];
-    polys.forEach(function (P, ip) {
-      for (var i = 0; i < P.length; i++) {
-        var a = P[i], b = P[(i + 1) % P.length];
-        xs.push(a[0]);
-        if (Math.abs(b[0] - a[0]) < EPS) continue;   /* aresta vertical: não corta a faixa */
-        edges.push(a[0] < b[0] ? { p: ip, x0: a[0], z0: a[1], x1: b[0], z1: b[1] } : { p: ip, x0: b[0], z0: b[1], x1: a[0], z1: a[1] });
-      }
-    });
-    var i, j;
-    for (i = 0; i < edges.length; i++) for (j = i + 1; j < edges.length; j++) {
-      var e = edges[i], f = edges[j];
-      if (e.x1 <= f.x0 + EPS || f.x1 <= e.x0 + EPS) continue;
-      var x = interSegSeg([e.x0, e.z0], [e.x1, e.z1], [f.x0, f.z0], [f.x1, f.z1]);
-      if (x) xs.push(x[0]);
-    }
-    xs.sort(function (p, q) { return p - q; });
-    var area = 0;
-    for (var k = 0; k + 1 < xs.length; k++) {
-      var xa = xs[k], xb = xs[k + 1];
-      if (xb - xa < 1e-9) continue;
-      var xm = (xa + xb) / 2, porPol = {};
-      edges.forEach(function (ed) {
-        if (ed.x0 < xm && ed.x1 > xm) {
-          var z = ed.z0 + (ed.z1 - ed.z0) * (xm - ed.x0) / (ed.x1 - ed.x0);
-          (porPol[ed.p] = porPol[ed.p] || []).push(z);
-        }
-      });
-      var iv = [];
-      Object.keys(porPol).forEach(function (p) {
-        var zs = porPol[p].sort(function (q, r) { return q - r; });
-        for (var m = 0; m + 1 < zs.length; m += 2) iv.push([zs[m], zs[m + 1]]);
-      });
-      iv.sort(function (p, q) { return p[0] - q[0]; });
-      var tot = 0, fim = -Infinity;
-      iv.forEach(function (v) {
-        if (v[1] <= fim) return;
-        tot += v[1] - Math.max(v[0], fim); fim = v[1];
-      });
-      area += tot * (xb - xa);
-    }
-    return area;
-  }
-  function intersecaoArea(A, B) {
-    return Math.max(0, uniaoArea(A) + uniaoArea(B) - uniaoArea(arr(A).concat(arr(B))));
-  }
-  function diferencaArea(A, B) {
-    return Math.max(0, uniaoArea(A) - intersecaoArea(A, B));
-  }
-
-  /* HACHURA: linhas paralelas a `ang` graus (45 por padrão) dentro de um polígono qualquer (par-ímpar); passo em metros
-     do desenho (quem chama converte do papel). → [[x1, z1, x2, z2]…] */
-  function hachuraLinhas(P, passo, ang) {
-    var b = bbox(P); if (!b || !(passo > 0)) return [];
-    var a = (ang == null ? 45 : ang) * Math.PI / 180, dx = Math.cos(a), dz = -Math.sin(a), nx = -dz, nz = dx;   /* normal da família de retas */
-    var cs = P.map(function (p) { return p[0] * nx + p[1] * nz; }), c0 = Math.min.apply(null, cs), c1 = Math.max.apply(null, cs), out = [];
-    var tmax = Math.sqrt((b[2] - b[0]) * (b[2] - b[0]) + (b[3] - b[1]) * (b[3] - b[1])) + 1;
-    var ctr = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-    for (var c = Math.ceil(c0 / passo) * passo; c <= c1 + 1e-9; c += passo) {
-      /* um ponto da reta n·p = c: o do centro da caixa deslocado pela normal */
-      var cc = ctr[0] * nx + ctr[1] * nz, p0 = [ctr[0] + (c - cc) * nx, ctr[1] + (c - cc) * nz];
-      var A = [p0[0] - dx * tmax, p0[1] - dz * tmax], B = [p0[0] + dx * tmax, p0[1] + dz * tmax];
-      recortarSeg(A, B, P).forEach(function (t) {
-        out.push([A[0] + (B[0] - A[0]) * t[0], A[1] + (B[1] - A[1]) * t[0], A[0] + (B[0] - A[0]) * t[1], A[1] + (B[1] - A[1]) * t[1]]);
-      });
-    }
-    return out;
-  }
-
-  var ArqGeo = {
-    EPS: EPS, fin: fin, areaSinal: areaSinal, areaPol: areaPol, perimetro: perimetro, bbox: bbox, centroide: centroide, retCaixa: retCaixa,
-    pontoEmPol: pontoEmPol, distPontoSeg: distPontoSeg, interSegSeg: interSegSeg, distPolSeg: distPolSeg, recortarSeg: recortarSeg,
-    uniaoArea: uniaoArea, intersecaoArea: intersecaoArea, diferencaArea: diferencaArea, hachuraLinhas: hachuraLinhas
-  };
-  global.ArqGeo = ArqGeo;
-  if (typeof module !== "undefined" && module.exports) module.exports = ArqGeo;
+/*RA:f5260939cc7c18f580b76ed381499dbc:b5bf0886aaa21fd0b5cb6adaef68ac32*/
+(function (a) {
+"use strict";
+var b = 1e-9;
+function c(u) { return typeof u === "number" && isFinite(u); }
+function d(u) { return Array.isArray(u) ? u : []; }
+function e(u) {
+var v = 0, w = u.length;
+for (var x = 0, y = w - 1; x < w; y = x++) v += (u[y][0] + u[x][0]) * (u[y][1] - u[x][1]);
+return v / 2;
+}
+function f(u) { return Math.abs(e(u)); }
+function g(u) {
+var v = 0;
+for (var w = 0; w < u.length; w++) { var x = u[w], y = u[(w + 1) % u.length]; v += Math.sqrt((y[0] - x[0]) * (y[0] - x[0]) + (y[1] - x[1]) * (y[1] - x[1])); }
+return v;
+}
+function h(u) {
+var v = Infinity, w = Infinity, x = -Infinity, y = -Infinity;
+d(u).forEach(function (z) { if (z[0] < v) v = z[0]; if (z[0] > x) x = z[0]; if (z[1] < w) w = z[1]; if (z[1] > y) y = z[1]; });
+return v === Infinity ? null : [v, w, x, y];
+}
+function i(u) {
+var v = 0, w = 0, x = 0;
+for (var y = 0, z = u.length - 1; y < u.length; z = y++) {
+var A = u[z][0] * u[y][1] - u[y][0] * u[z][1];
+v += A; w += (u[z][0] + u[y][0]) * A; x += (u[z][1] + u[y][1]) * A;
+}
+if (Math.abs(v) < b) { var B = h(u); return B ? [(B[0] + B[2]) / 2, (B[1] + B[3]) / 2] : [0, 0]; }
+return [w / (3 * v), x / (3 * v)];
+}
+function j(u, v, w, x, y) {
+var z = Math.cos(y || 0), A = Math.sin(y || 0), B = w / 2, C = x / 2, D = [];
+[[-B, -C], [B, -C], [B, C], [-B, C]].forEach(function (E) {
+D.push([u + E[0] * z + E[1] * A, v - E[0] * A + E[1] * z]);
+});
+return D;
+}
+function k(u, v) {
+var w = false;
+for (var x = 0, y = v.length - 1; x < v.length; y = x++) {
+var z = v[x][0], A = v[x][1], B = v[y][0], C = v[y][1];
+if ((A > u[1]) !== (C > u[1]) && u[0] < (B - z) * (u[1] - A) / (C - A) + z) w = !w;
+}
+return w;
+}
+function l(u, v, w) {
+var x = w[0] - v[0], y = w[1] - v[1], z = x * x + y * y, A = z > b ? ((u[0] - v[0]) * x + (u[1] - v[1]) * y) / z : 0;
+A = Math.max(0, Math.min(1, A));
+var B = v[0] + A * x, C = v[1] + A * y;
+return Math.sqrt((u[0] - B) * (u[0] - B) + (u[1] - C) * (u[1] - C));
+}
+function m(u, v, w, x) {
+var y = v[0] - u[0], z = v[1] - u[1], A = x[0] - w[0], B = x[1] - w[1], C = y * B - z * A;
+if (Math.abs(C) < b) return null;
+var D = ((w[0] - u[0]) * B - (w[1] - u[1]) * A) / C, E = ((w[0] - u[0]) * z - (w[1] - u[1]) * y) / C;
+if (D < -1e-9 || D > 1 + 1e-9 || E < -1e-9 || E > 1 + 1e-9) return null;
+return [u[0] + D * y, u[1] + D * z, D, E];
+}
+function n(u, v, w) {
+var x = Infinity, y, z;
+for (y = 0; y < u.length; y++) {
+var A = u[y], B = u[(y + 1) % u.length];
+if (m(A, B, v, w)) return 0;
+z = l(A, v, w); if (z < x) x = z;
+z = l(v, A, B); if (z < x) x = z;
+z = l(w, A, B); if (z < x) x = z;
+}
+return x;
+}
+function o(u, v, w) {
+var x = [0, 1], y;
+for (y = 0; y < w.length; y++) { var z = m(u, v, w[y], w[(y + 1) % w.length]); if (z) x.push(z[2]); }
+x.sort(function (C, D) { return C - D; });
+var A = [];
+for (y = 0; y + 1 < x.length; y++) {
+if (x[y + 1] - x[y] < 1e-9) continue;
+var B = (x[y] + x[y + 1]) / 2;
+if (k([u[0] + B * (v[0] - u[0]), u[1] + B * (v[1] - u[1])], w)) {
+if (A.length && Math.abs(A[A.length - 1][1] - x[y]) < 1e-9) A[A.length - 1][1] = x[y + 1]; else A.push([x[y], x[y + 1]]);
+}
+}
+return A;
+}
+function p(u) {
+var v = d(u).filter(function (M) { return M && M.length >= 3; });
+if (!v.length) return 0;
+var w = [], x = [];
+v.forEach(function (M, N) {
+for (var O = 0; O < M.length; O++) {
+var P = M[O], Q = M[(O + 1) % M.length];
+x.push(P[0]);
+if (Math.abs(Q[0] - P[0]) < b) continue;
+w.push(P[0] < Q[0] ? { p: N, x0: P[0], z0: P[1], x1: Q[0], z1: Q[1] } : { p: N, x0: Q[0], z0: Q[1], x1: P[0], z1: P[1] });
+}
+});
+var y, z;
+for (y = 0; y < w.length; y++) for (z = y + 1; z < w.length; z++) {
+var A = w[y], B = w[z];
+if (A.x1 <= B.x0 + b || B.x1 <= A.x0 + b) continue;
+var C = m([A.x0, A.z0], [A.x1, A.z1], [B.x0, B.z0], [B.x1, B.z1]);
+if (C) x.push(C[0]);
+}
+x.sort(function (M, N) { return M - N; });
+var D = 0;
+for (var E = 0; E + 1 < x.length; E++) {
+var F = x[E], G = x[E + 1];
+if (G - F < 1e-9) continue;
+var H = (F + G) / 2, I = {};
+w.forEach(function (M) {
+if (M.x0 < H && M.x1 > H) {
+var N = M.z0 + (M.z1 - M.z0) * (H - M.x0) / (M.x1 - M.x0);
+(I[M.p] = I[M.p] || []).push(N);
+}
+});
+var J = [];
+Object.keys(I).forEach(function (M) {
+var N = I[M].sort(function (P, Q) { return P - Q; });
+for (var O = 0; O + 1 < N.length; O += 2) J.push([N[O], N[O + 1]]);
+});
+J.sort(function (M, N) { return M[0] - N[0]; });
+var K = 0, L = -Infinity;
+J.forEach(function (M) {
+if (M[1] <= L) return;
+K += M[1] - Math.max(M[0], L); L = M[1];
+});
+D += K * (G - F);
+}
+return D;
+}
+function q(u, v) {
+return Math.max(0, p(u) + p(v) - p(d(u).concat(d(v))));
+}
+function r(u, v) {
+return Math.max(0, p(u) - q(u, v));
+}
+function s(u, v, w) {
+var x = h(u); if (!x || !(v > 0)) return [];
+var y = (w == null ? 45 : w) * Math.PI / 180, z = Math.cos(y), A = -Math.sin(y), B = -A, C = z;
+var D = u.map(function (O) { return O[0] * B + O[1] * C; }), E = Math.min.apply(null, D), F = Math.max.apply(null, D), G = [];
+var H = Math.sqrt((x[2] - x[0]) * (x[2] - x[0]) + (x[3] - x[1]) * (x[3] - x[1])) + 1;
+var I = [(x[0] + x[2]) / 2, (x[1] + x[3]) / 2];
+for (var J = Math.ceil(E / v) * v; J <= F + 1e-9; J += v) {
+var K = I[0] * B + I[1] * C, L = [I[0] + (J - K) * B, I[1] + (J - K) * C];
+var M = [L[0] - z * H, L[1] - A * H], N = [L[0] + z * H, L[1] + A * H];
+o(M, N, u).forEach(function (O) {
+G.push([M[0] + (N[0] - M[0]) * O[0], M[1] + (N[1] - M[1]) * O[0], M[0] + (N[0] - M[0]) * O[1], M[1] + (N[1] - M[1]) * O[1]]);
+});
+}
+return G;
+}
+var t = {
+EPS: b, fin: c, areaSinal: e, areaPol: f, perimetro: g, bbox: h, centroide: i, retCaixa: j,
+pontoEmPol: k, distPontoSeg: l, interSegSeg: m, distPolSeg: n, recortarSeg: o,
+uniaoArea: p, intersecaoArea: q, diferencaArea: r, hachuraLinhas: s
+};
+a.ArqGeo = t;
+if (typeof module !== "undefined" && module.exports) module.exports = t;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

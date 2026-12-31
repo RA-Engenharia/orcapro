@@ -1,640 +1,560 @@
-/* =====================================================================
- * infviacorredor.js — CORREDOR DA VIA (INF-4, NativBIM Infra). Motor PURO (ES5, Node-testável).
- *
- * O QUE FAZ  eixo (js/infeixo.js) + greide (js/infeixoperfil.js) + seção-tipo (js/infviasecao.js) + terreno (BimTerreno.superficie) →
- *   · uma SEÇÃO a cada `passo` m, em cada ponto notável do eixo e do greide e nas fronteiras de região;
- *   · TALUDE até o terreno nas duas bordas (corte sobe a 1/corteH, aterro desce a 1/aterroH; banqueta opcional — as mesmas convenções e os mesmos padrões
- *     da terraplenagem, js/infterraplenagem.js; o pé é achado onde terreno = projeto: passos de 0,25 m, bissecção);
- *   · VOLUMES de corte e de aterro (plataforma até a FORMAÇÃO, e talude), volumes por CAMADA do pavimento (m³), ÁREAS (revestimento, sarjeta, calçada, canteiro, m²)
- *     e COMPRIMENTOS (meio-fio, sarjeta, m);
- *   · a malha 3D (pista, sarjeta, meio-fio, calçada, canteiro, talude) e o recorte do terreno sob a pista (sem sobreposição nem buraco);
- *   · Brückner pelo eixo (js/infterrabruckner.js).
- *
- * O MÉTODO DOS VOLUMES (é dinheiro, por isso escrito aqui)
- *   Em cada seção, a área é EXATA sobre a triangulação do terreno: o terreno ao longo da linha da seção é linear entre cruzamentos com as arestas do TIN; a diferença
- *   d = terreno − projeto é linear em cada pedaço, e a área e o momento ∫ off·dA saem em forma fechada. Entre duas seções:
- *        V = L · ( Ā − k · M̄ ),   Ā e M̄ = médias de área e de momento (∫ off dA, off + à direita) das duas seções, k = curvatura do eixo no meio do intervalo (1/m, + à direita)
- *   O termo k·M̄ é a correção de curvatura (teorema de Pappus): a faixa mais externa é mais longa que o eixo. Em reta (k = 0) é a média das áreas. Em curva circular com
- *   seção constante é EXATO. A média das áreas só é exata onde a área varia linearmente com a estaca: onde o terreno muda de plano entre seções a diferença para o volume
- *   verdadeiro fica no relatório da terraplenagem (mesma limitação, mesmo método de js/infeixosecao.js).
- *   Espessura de camada: VERTICAL (a normal ao greide difere por cos θ).
- *
- * Teste: node tools/test-infviacorredor.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function EX() { return dep("InfEixo", "./infeixo.js"); }
-  function PF() { return dep("InfEixoPerfil", "./infeixoperfil.js"); }
-  function SE() { return dep("InfEixoSecao", "./infeixosecao.js"); }
-  function VS() { return dep("InfViaSecao", "./infviasecao.js"); }
-  function BT() { return dep("BimTerreno", "./bimterreno.js"); }
-  function BR() { return dep("InfTerraBruckner", "./infterrabruckner.js"); }
-  function TP() { return dep("InfTerraplenagem", "./infterraplenagem.js"); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fmt(v, c) { return fin(v) ? (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ",") : "—"; }
-  var PADROES = { passo: 10, corteH: 1.0, aterroH: 1.5, passoPe: 0.25, distMax: 80 };
-
-  /* ------------------------------------------------------------------ ÁREA E MOMENTO (exatos) DE UMA POLILINHA DE PROJETO × TERRENO */
-  function acum(R, o0, d0, o1, d1) {
-    var L = o1 - o0; if (L <= 1e-12) return;
-    function pedaco(a, da, b, db, sinal) {   /* d linear ≥ 0 (sinal +1: corte) ou ≤ 0 (−1: aterro) em [a, b] */
-      var dd0 = Math.abs(da), dd1 = Math.abs(db), l = b - a; if (l <= 1e-15) return;
-      var A = (dd0 + dd1) / 2 * l, M = l / 6 * (dd0 * (2 * a + b) + dd1 * (a + 2 * b));
-      if (sinal > 0) { R.cA += A; R.cM += M; } else { R.aA += A; R.aM += M; }
-    }
-    if (d0 >= 0 && d1 >= 0) pedaco(o0, d0, o1, d1, 1);
-    else if (d0 <= 0 && d1 <= 0) pedaco(o0, d0, o1, d1, -1);
-    else { var tz = o0 + L * d0 / (d0 - d1); if (d0 > 0) { pedaco(o0, d0, tz, 0, 1); pedaco(tz, 0, o1, d1, -1); } else { pedaco(o0, d0, tz, 0, -1); pedaco(tz, 0, o1, d1, 1); } }
-  }
-  /* verts = [{off, y}] (projeto), crescente em off (degrau = dois pontos com o mesmo off). Terreno ao longo da normal da seção em sc. */
-  function integra(S, sc, nn, verts) {
-    var P = PF(), R = { cA: 0, cM: 0, aA: 0, aM: 0, falhas: 0 };
-    function pt(off) { return [sc.x + nn[0] * off, sc.z + nn[1] * off]; }
-    function ter(off) { var q = pt(off); return P.cotaTol(S, q[0], q[1], sc.x, sc.z); }
-    for (var i = 0; i + 1 < verts.length; i++) {
-      var a = verts[i], b = verts[i + 1], L = b.off - a.off; if (L <= 1e-9) continue;
-      var qa = pt(a.off), qb = pt(b.off), ts = P.cruzamentos(S, qa[0], qa[1], qb[0], qb[1]), os = [a.off], j;
-      for (j = 0; j < ts.length; j++) { var o = a.off + ts[j] * L; if (o - os[os.length - 1] > 1e-9 && b.off - o > 1e-9) os.push(o); }
-      os.push(b.off);
-      var yp = function (o) { return a.y + (b.y - a.y) * (o - a.off) / L; };
-      var dprev = null, oprev = null;
-      for (j = 0; j < os.length; j++) {
-        var t = ter(os[j]), d = t == null ? null : t - yp(os[j]);
-        if (j > 0) { if (d == null || dprev == null) R.falhas++; else acum(R, oprev, dprev, os[j], d); }
-        dprev = d; oprev = os[j];
-      }
-    }
-    return R;
-  }
-
-  /* ------------------------------------------------------------------ TALUDE */
-  /* o desnível acumulado F(dist) do talude com banqueta: sobe/desce a `alturaH` de desnível, segue `largura` na horizontal, repete */
-  function vertsTalude(H, bAlt, bLarg, dist) {
-    var v = [[0, 0]], x = 0, y = 0;
-    if (!(bAlt > 0 && bLarg > 0)) { v.push([dist, dist / H]); return v; }
-    var segH = bAlt * H;
-    while (x < dist - 1e-9) {
-      var dx = Math.min(segH, dist - x); x += dx; y += dx / H; v.push([x, y]);
-      if (x >= dist - 1e-9) break;
-      dx = Math.min(bLarg, dist - x); x += dx; v.push([x, y]);
-    }
-    return v;
-  }
-  function desnivel(H, bAlt, bLarg, d) {
-    if (!(bAlt > 0 && bLarg > 0)) return d / H;
-    var seg = bAlt * H, per = seg + bLarg, n = Math.floor(d / per), r = d - n * per;
-    return n * bAlt + Math.min(r, seg) / H;
-  }
-  /* pé do talude para um lado (lado = ±1); devolve { tipo, dist, pts: [{off, y}] (da borda ao pé, em ordem a partir da borda), aviso } */
-  function acharPe(S, sc, nn, lado, offB, yB, tal, avisos, estaca) {
-    var P = PF();
-    function ter(dist) { var o = offB + lado * dist, q = [sc.x + nn[0] * o, sc.z + nn[1] * o]; return P.cotaTol(S, q[0], q[1], sc.x, sc.z); }
-    var t0 = ter(0); if (t0 == null) { avisos.push("Estaca " + estaca + ": a borda da " + (lado > 0 ? "direita" : "esquerda") + " está fora da área levantada: sem talude."); return null; }
-    var g0 = t0 - yB;
-    if (Math.abs(g0) < 1e-9) return { tipo: "zero", dist: 0, pts: [{ off: offB, y: yB }] };
-    var corte = g0 > 0, H = corte ? tal.corteH : tal.aterroH, sg = corte ? 1 : -1;
-    function proj(d) { return yB + sg * desnivel(H, tal.bAlturaH, tal.bLargura, d); }
-    function gap(d) { var t = ter(d); return t == null ? null : t - proj(d); }
-    var st = tal.passoPe, d = 0, gprev = g0, achou = false, dmax = tal.distMax, dprev = 0;
-    while (d < dmax) {
-      var dn = Math.min(dmax, d + st), gg = gap(dn);
-      if (gg == null) { avisos.push("Estaca " + estaca + ": o talude da " + (lado > 0 ? "direita" : "esquerda") + " sai da área levantada: pé na borda do levantamento."); d = dprev = d; achou = true; break; }
-      if ((gprev > 0) !== (gg > 0) || Math.abs(gg) < 1e-12) {
-        var lo = d, hi = dn, glo = gprev;
-        for (var it = 0; it < 60; it++) { var mid = (lo + hi) / 2, gm = gap(mid); if (gm == null) { hi = mid; continue; } if ((glo > 0) === (gm > 0)) { lo = mid; glo = gm; } else hi = mid; }
-        d = (lo + hi) / 2; achou = true; break;
-      }
-      dprev = d; d = dn; gprev = gg;
-    }
-    if (!achou) { avisos.push("Estaca " + estaca + ": o talude da " + (lado > 0 ? "direita" : "esquerda") + " não encontrou o terreno em " + fmt(dmax, 0) + " m: pé limitado a esse alcance."); d = dmax; }
-    var pts = vertsTalude(H, tal.bAlturaH, tal.bLargura, d).map(function (p) { return { off: offB + lado * p[0], y: yB + sg * p[1] }; });
-    return { tipo: corte ? "corte" : "aterro", dist: d, pts: pts, H: H };
-  }
-
-  /* ------------------------------------------------------------------ AMOSTRAGEM */
-  function curvatura(A, s, passo) {
-    var X = EX(), d = Math.min(0.25, passo / 4), s0 = Math.max(A.def.estacaInicial, s - d), s1 = Math.min(A.sFim, s + d);
-    if (s1 - s0 < 1e-9) return 0;
-    var a0 = X.coordenada(A, s0, 0).az, a1 = X.coordenada(A, s1, 0).az, da = a1 - a0;
-    while (da > Math.PI) da -= 2 * Math.PI; while (da <= -Math.PI) da += 2 * Math.PI;
-    return da / (s1 - s0);   /* + horário = curva à direita */
-  }
-  function lista(def, A, G) {
-    var X = EX(), passo = def.passo > 0 ? def.passo : PADROES.passo, out = [], s0 = A.def.estacaInicial, s1 = A.sFim, k;
-    /* a faixa de estacas do corredor (interseção: a via secundária só existe a partir da esquina) e as marcas extras (fronteiras das aberturas) */
-    var lim0 = Math.max(s0, fin(def.sIni) ? def.sIni : s0), lim1 = Math.min(s1, fin(def.sFim) ? def.sFim : s1);
-    X.estacas(A, passo, true).forEach(function (e) { out.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo }); });
-    arr(G && G.notaveis).forEach(function (nv) { if ((nv.tipo === "PCV" || nv.tipo === "PTV" || nv.tipo === "MAX" || nv.tipo === "MIN") && nv.s >= s0 - 1e-9 && nv.s <= s1 + 1e-9) out.push({ s: nv.s, tipo: nv.tipo, rotulo: nv.rotulo }); });
-    var fronteiras = [];
-    regioesNorm(def).forEach(function (r) { [r.s0, r.s1].forEach(function (v) { if (fin(v) && v > s0 + 1e-9 && v < s1 - 1e-9) { out.push({ s: v, tipo: "REGIAO", rotulo: "região" }); fronteiras.push(v); } }); if (r.transicao > 0 && fin(r.s0)) out.push({ s: Math.min(s1, r.s0 + r.transicao), tipo: "REGIAO", rotulo: "fim da transição" }); });
-    arr(def.estacoesExtras).forEach(function (v) { if (fin(v) && v > lim0 + 1e-9 && v < lim1 - 1e-9) out.push({ s: v, tipo: "MARCA", rotulo: "marca" }); });
-    out.push({ s: lim0, tipo: "ESTACA", rotulo: "" }); out.push({ s: lim1, tipo: "ESTACA", rotulo: "" });
-    out = out.filter(function (e) { return e.s >= lim0 - 1e-9 && e.s <= lim1 + 1e-9; });
-    out.sort(function (a, b) { return a.s - b.s; });
-    var u = []; out.forEach(function (e) { var l = u[u.length - 1]; if (l && Math.abs(l.s - e.s) < 1e-6) { if (l.tipo === "ESTACA" && e.tipo !== "ESTACA") { l.tipo = e.tipo; l.rotulo = e.rotulo; } } else u.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo }); });
-    /* nas fronteiras de região há DUAS seções no mesmo ponto (a de antes e a de depois): o intervalo anterior fecha com a seção antiga, o seguinte abre com a nova */
-    var v2 = []; u.forEach(function (e) {
-      if (fronteiras.some(function (f) { return Math.abs(f - e.s) < 1e-6; })) { v2.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo, lado: -1 }); v2.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo, lado: 1 }); }
-      else v2.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo, lado: 0 });
-    });
-    /* RAMOS: os cortes (a pista que atravessa a interseção em cruz) separam o corredor em trechos que não se ligam */
-    var cortes = arr(def.cortes).filter(function (c) { return fin(c.s0) && fin(c.s1) && c.s1 > c.s0; }).sort(function (a, b) { return a.s0 - b.s0; });
-    if (!cortes.length) return v2;
-    var lim = [], cur = lim0;
-    cortes.forEach(function (c) { if (c.s0 > cur + 1e-9) lim.push([cur, c.s0]); cur = Math.max(cur, c.s1); });
-    if (cur < lim1 - 1e-9) lim.push([cur, lim1]);
-    var out2 = [];
-    lim.forEach(function (r, ri) {
-      var has0 = false, has1 = false;
-      v2.forEach(function (e) { if (e.s >= r[0] - 1e-9 && e.s <= r[1] + 1e-9) { out2.push({ s: e.s, tipo: e.tipo, rotulo: e.rotulo, lado: e.lado, ramo: ri }); if (Math.abs(e.s - r[0]) < 1e-9) has0 = true; if (Math.abs(e.s - r[1]) < 1e-9) has1 = true; } });
-      if (!has0) out2.push({ s: r[0], tipo: "MARCA", rotulo: "marca", lado: 0, ramo: ri }); if (!has1) out2.push({ s: r[1], tipo: "MARCA", rotulo: "marca", lado: 0, ramo: ri });
-    });
-    out2.sort(function (a, b) { return a.ramo - b.ramo || a.s - b.s || a.lado - b.lado; });
-    return out2;
-  }
-  function mesmo(a, b) { return a.regiao === b.regiao && (a.ramo || 0) === (b.ramo || 0); }
-  /* a abertura (def.aberturas: [{ s0, s1, lado }]) que cobre o intervalo [sa, sb]: { E: bool, D: bool } — lado ±1 (o lado do eixo onde a via secundária se abre) */
-  function aberto(def, sa, sb) {
-    var o = { E: false, D: false };
-    arr(def && def.aberturas).forEach(function (j) { if (sa >= num(j.s0, 1e18) - 1e-7 && sb <= num(j.s1, -1e18) + 1e-7) { if (j.lado < 0) o.E = true; else o.D = true; } });
-    return o;
-  }
-
-  /* ------------------------------------------------------------------ REGIÕES E TRANSIÇÃO */
-  function regioesNorm(def) {
-    var R = arr(def.regioes).map(function (r) { return { s0: num(r.s0, null), s1: num(r.s1, null), tipo: String(r.tipo), transicao: Math.max(0, num(r.transicao, 0)) }; }).filter(function (r) { return r.s0 != null && r.s1 != null && r.s1 > r.s0 && r.tipo; });
-    R.sort(function (a, b) { return a.s0 - b.s0; }); return R;
-  }
-  function tipoEm(def, s, tipos, avisos, lado) {
-    var R = regioesNorm(def), V = VS(), ida = null, i;
-    for (i = 0; i < R.length; i++) { if (lado < 0 ? (s > R[i].s0 + 1e-9 && s <= R[i].s1 + 1e-9) : (lado > 0 ? (s >= R[i].s0 - 1e-9 && s < R[i].s1 - 1e-9) : (s >= R[i].s0 - 1e-9 && s <= R[i].s1 + 1e-9))) ida = i; }
-    var padrao = def.tipoPadrao, tp = ida != null ? R[ida].tipo : padrao;
-    /* transição: nos primeiros `transicao` metros da região, mistura com o tipo anterior */
-    if (ida != null && R[ida].transicao > 0 && s < R[ida].s0 + R[ida].transicao) {
-      var ant = ida > 0 && R[ida - 1].s1 >= R[ida].s0 - 1e-6 ? R[ida - 1].tipo : padrao, A = tipos[ant], B = tipos[R[ida].tipo], f = (s - R[ida].s0) / R[ida].transicao;
-      if (A && B && mesmaEstrutura(A, B)) return { id: R[ida].tipo + "~" + ant + "@" + (Math.round(f * 1000) / 1000), tipo: misturar(A, B, f), regiao: ida, mistura: true };
-      if (avisos && avisos.indexOf("transicao-" + ida) < 0) { avisos.push("transicao-" + ida); avisos.push("Região " + (ida + 1) + ": as seções " + ant + " e " + R[ida].tipo + " têm estruturas diferentes; a mudança é brusca (sem transição)."); }
-    }
-    return { id: tp, tipo: tipos[tp], regiao: ida == null ? -1 : ida, mistura: false };
-  }
-  function mesmaEstrutura(A, B) {
-    function sig(L) { return L.map(function (e) { return e.tipo + (e.tipo === "meio_fio" ? e.sentido : ""); }).join("|"); }
-    return sig(A.lado) === sig(B.lado) && sig(A.ladoE) === sig(B.ladoE);
-  }
-  function misturar(A, B, f) {
-    var V = VS(), T = V.clone(B);
-    function mix(a, b) { return a + (b - a) * f; }
-    ["lado", "ladoE"].forEach(function (k) { T[k].forEach(function (e, i) { var a = A[k][i]; ["largura", "faixaServico", "faixaLivre", "faixaAcesso", "caimento", "altura", "topo", "base"].forEach(function (c) { if (typeof e[c] === "number" && typeof a[c] === "number") e[c] = mix(a[c], e[c]); }); if (e.tipo === "calcada") e.largura = e.faixaServico + e.faixaLivre + e.faixaAcesso; }); });
-    return T;
-  }
-
-  /* ------------------------------------------------------------------ UMA SEÇÃO DO CORREDOR */
-  function secaoDe(ctx, e, idxReg) {
-    var X = EX(), V = VS(), P = PF(), avisos = ctx.avisos;
-    var tp = tipoEm(ctx.def, e.s, ctx.tipos, ctx.avisosRegiao, e.lado);
-    if (!tp.tipo) return { s: e.s, ok: false, motivo: "seção-tipo '" + tp.id + "' não encontrada" };
-    var viaBase = ctx.via(tp.regiao >= 0 ? regioesNorm(ctx.def)[tp.regiao].tipo : ctx.def.tipoPadrao);
-    var sc = viaBase.secaoNoEixo(e.s), Tn = tp.tipo;
-    var slE = Math.max(0, sc.larguraE - viaBase.secao.larguraE), slD = Math.max(0, sc.larguraD - viaBase.secao.larguraD);
-    var sc2 = { cotaEixo: sc.cotaEixo, iE: sc.iE, iD: sc.iD, larguraE: V.larguraPista(Tn.ladoE) + slE, larguraD: V.larguraPista(Tn.lado) + slD };
-    var perf = V.perfil(Tn, sc2), M = V.medidasSecao(Tn, perf);
-    var nn = X.dirDireita(sc.az), est = X.estacaTxt(e.s, ctx.A.estaca);
-    var R = { s: e.s, estaca: est, tipoPonto: e.tipo, rotulo: e.rotulo, x: sc.x, z: sc.z, az: sc.az, cotaEixo: sc.cotaEixo, regime: sc.regime, tipoId: tp.id, regiao: tp.regiao, ramo: e.ramo || 0, nn: nn, perfil: perf, medidas: M, tipoSecao: Tn, k: 0, ok: true };
-    R.medidasLado = { E: V.medidasSecao(Tn, { trechos: perf.trechos.filter(function (t) { return t.lado < 0; }) }), D: V.medidasSecao(Tn, { trechos: perf.trechos.filter(function (t) { return t.lado > 0; }) }) };
-    R.k = curvatura(ctx.A, e.s, ctx.def.passo > 0 ? ctx.def.passo : PADROES.passo);
-    if (!ctx.S) return R;
-    /* PLATAFORMA até a formação: projeto = linha da formação */
-    var form = perf.formacao.map(function (p) { return { off: p.off, y: p.y }; });
-    var ip = integra(ctx.S, sc, nn, form);
-    R.plat = { cA: ip.cA, cM: ip.cM, aA: ip.aA, aM: ip.aM, falhas: ip.falhas };
-    /* terreno nos eixos e nas bordas (para as notas e a cota vermelha) */
-    var tEixo = P.cotaTol(ctx.S, sc.x, sc.z, sc.x, sc.z); R.cotaTerreno = tEixo; R.cotaVermelha = tEixo == null ? null : sc.cotaEixo - tEixo;
-    /* TALUDES nas duas bordas */
-    if (ctx.tal.ativo) {
-      var fE = perf.formacao[0], fD = perf.formacao[perf.formacao.length - 1];
-      R.taludeE = acharPe(ctx.S, sc, nn, -1, fE.off, fE.y, ctx.tal, avisos, est); R.taludeD = acharPe(ctx.S, sc, nn, 1, fD.off, fD.y, ctx.tal, avisos, est);
-      [R.taludeE, R.taludeD].forEach(function (td, ix) {
-        if (!td) return;
-        var vs = td.pts.map(function (p) { return { off: p.off, y: p.y }; }); if (ix === 0) vs.reverse();
-        var it = integra(ctx.S, sc, nn, vs); td.cA = it.cA; td.cM = it.cM; td.aA = it.aA; td.aM = it.aM; td.falhas = it.falhas;
-        var comp = 0, mid = 0; for (var q = 0; q + 1 < td.pts.length; q++) { var dx = td.pts[q + 1].off - td.pts[q].off, dy = td.pts[q + 1].y - td.pts[q].y, l = Math.sqrt(dx * dx + dy * dy); comp += l; mid += l * (td.pts[q].off + td.pts[q + 1].off) / 2; }
-        td.superficie = comp; td.superficieM = mid;   /* área de talude por m (m²/m) e seu momento */
-      });
-    }
-    /* o contorno do pé (para o recorte do terreno): pontos extremos */
-    var pE = R.taludeE ? R.taludeE.pts[R.taludeE.pts.length - 1] : { off: perf.formacao[0].off, y: perf.formacao[0].y }, pD = R.taludeD ? R.taludeD.pts[R.taludeD.pts.length - 1] : { off: perf.formacao[perf.formacao.length - 1].off, y: perf.formacao[perf.formacao.length - 1].y };
-    R.peE = { off: pE.off, x: sc.x + nn[0] * pE.off, z: sc.z + nn[1] * pE.off, y: pE.y }; R.peD = { off: pD.off, x: sc.x + nn[0] * pD.off, z: sc.z + nn[1] * pD.off, y: pD.y };
-    R.nn = nn;
-    return R;
-  }
-
-  /* ------------------------------------------------------------------ CORREDOR */
-  /* def = { A (InfEixo.calcular), G (greide), tipos: { id: secao-tipo }, tipoPadrao, regioes: [{ s0, s1, tipo, transicao }], super: [...] (superelevação por curva),
-             passo, talude: { ativo, corteH, aterroH, bAlturaH, bLargura }, fh, dmtBotaFora, dmtEmprestimo }
-     opts = { prev: corredor anterior (reaproveita as seções fora de [mudou.s0, mudou.s1]), mudou: { s0, s1 } } */
-  function calcular(def, S, opts) {
-    opts = opts || {}; var t0 = Date.now();
-    var X = EX(), V = VS(), SEg = SE(), avisos = [], pend = [];
-    var R = { ok: false, avisos: avisos, pendencias: pend, estacoes: [], intervalos: [] };
-    if (!def || !def.A || !def.A.ok) { R.motivo = "Eixo inválido."; return R; }
-    if (!def.G || !def.G.ok) { R.motivo = "Greide inválido."; return R; }
-    var tipos = {}; Object.keys(def.tipos || {}).forEach(function (k) { tipos[k] = V.normalizar(def.tipos[k]); });
-    if (!tipos[def.tipoPadrao]) { R.motivo = "Seção-tipo padrão '" + def.tipoPadrao + "' não encontrada."; return R; }
-    var tal = { ativo: !def.talude || def.talude.ativo !== false, corteH: Math.max(0.1, num(def.talude && def.talude.corteH, PADROES.corteH)), aterroH: Math.max(0.1, num(def.talude && def.talude.aterroH, PADROES.aterroH)), bAlturaH: num(def.talude && def.talude.bAlturaH, 0), bLargura: num(def.talude && def.talude.bLargura, 0), passoPe: PADROES.passoPe, distMax: Math.max(5, num(def.talude && def.talude.distMax, PADROES.distMax)) };
-    if (tal.ativo && !(def.talude && def.talude.corteH != null && def.talude.aterroH != null)) pend.push("Inclinação dos taludes: usado corte " + fmt(tal.corteH, 2) + " e aterro " + fmt(tal.aterroH, 2) + " (H:V) — valor inicial usual de projeto, confirmar com a geotecnia (não é norma). Estabilidade do talude não verificada.");
-    var vias = {};
-    function via(id) {
-      if (vias[id]) return vias[id];
-      var T = tipos[id] || tipos[def.tipoPadrao];
-      var sd = V.secaoParaVia(T, { super: def.super, superelevMax: def.superelevMax, fonte: def.fonteSuper });
-      var v = SEg.criarVia(def.A, def.G, sd); vias[id] = v; v.avisos.forEach(function (a) { if (avisos.indexOf(a) < 0) avisos.push(a); }); v.pendencias.forEach(function (p) { if (pend.indexOf(p) < 0) pend.push(p); });
-      return v;
-    }
-    Object.keys(tipos).forEach(function (id) { var vv = V.validar(tipos[id]); vv.avisos.forEach(function (a) { avisos.push("Seção " + id + ": " + a); }); vv.pendencias.forEach(function (p) { pend.push("Seção " + id + ": " + p); }); });
-    var ctx = { def: def, A: def.A, G: def.G, S: S, tipos: tipos, via: via, tal: tal, avisos: avisos, avisosRegiao: [] };
-    var lst = lista(def, def.A, def.G), prevMap = {}, mudou = opts.mudou || null;
-    if (opts.prev && opts.prev.estacoes) opts.prev.estacoes.forEach(function (e) { prevMap[e.s.toFixed(6) + "|" + e.tipoId + "|" + (e.ramo || 0)] = e; });
-    var reuse = 0, refeitas = 0;
-    lst.forEach(function (e) {
-      var tp = tipoEm(def, e.s, tipos, null, e.lado), key = e.s.toFixed(6) + "|" + tp.id + "|" + (e.ramo || 0), anterior = prevMap[key];
-      var dentro = !mudou || (e.s >= num(mudou.s0, -Infinity) - 1e-9 && e.s <= num(mudou.s1, Infinity) + 1e-9);
-      var st;
-      if (anterior && !dentro && opts.prev && opts.prev.S === S) { st = anterior; reuse++; }
-      else { st = secaoDe(ctx, e); refeitas++; }
-      R.estacoes.push(st);
-    });
-    ctx.avisosRegiao.forEach(function (a) { if (a.indexOf("transicao-") !== 0) avisos.push(a); });
-    R.reutilizadas = reuse; R.refeitas = refeitas; R.S = S; R.tipos = tipos; R.def = def; R.tal = tal;
-    if (!S) { pend.push("Sem terreno: sem volumes de corte e aterro, sem talude."); }
-    agregar(R, def);
-    R.ok = true; R.ms = Date.now() - t0;
-    R.texto = "Corredor do eixo " + (def.A.def.nome || "") + ": " + R.estacoes.length + " seções (passo " + fmt(def.passo > 0 ? def.passo : PADROES.passo, 1) + " m + pontos notáveis). Volume entre seções V = L·(Ā − k·M̄) (média das áreas exatas sobre a triangulação, com a correção de curvatura de Pappus); camadas com espessura vertical; plataforma até a formação (fundo das camadas), talude do bordo da formação até o terreno.";
-    return R;
-  }
-
-  /* soma pelos intervalos */
-  function agregar(R, def) {
-    var E = R.estacoes, i, tot = { corteP: 0, aterroP: 0, corteT: 0, aterroT: 0, taludeArea: 0, revestimento: 0, sarjeta: 0, calcada: 0, canteiro: 0, ciclo: 0, meioFioM: 0, sarjetaM: 0, concretoMeioFio: 0, camadas: {}, camadasCalcada: {}, comprimento: 0 };
-    R.intervalos = [];
-    var BRK = BR(), est = [];
-    for (i = 0; i < E.length; i++) {
-      var b = E[i], iv = null;
-      if (i > 0) {
-        var a = E[i - 1], L = b.s - a.s;
-        if (L > 1e-9 && a.ok && b.ok && mesmo(a, b)) {
-          var kmid = curvaMeio(def, a.s, b.s);
-          iv = { de: a.s, ate: b.s, L: L, k: kmid, estacaDe: a.estaca, estacaAte: b.estaca };
-          var V = function (qa, qb, ma, mb) { return L * ((qa + qb) / 2 - kmid * (ma + mb) / 2); };
-          var jan = aberto(def, a.s, b.s); if (jan.E || jan.D) iv.aberto = jan;
-          if (a.plat && b.plat) {
-            iv.corteP = V(a.plat.cA, b.plat.cA, a.plat.cM, b.plat.cM); iv.aterroP = V(a.plat.aA, b.plat.aA, a.plat.aM, b.plat.aM);
-            var cT = 0, aT = 0, sT = 0;
-            ["taludeE", "taludeD"].forEach(function (k) { var ta = a[k], tb = b[k]; if (!ta || !tb || jan[k.slice(-1)]) return; cT += V(ta.cA, tb.cA, ta.cM, tb.cM); aT += V(ta.aA, tb.aA, ta.aM, tb.aM); sT += L * ((ta.superficie + tb.superficie) / 2 - kmid * (ta.superficieM + tb.superficieM) / 2); });
-            iv.corteT = cT; iv.aterroT = aT; iv.taludeArea = sT;
-            tot.corteP += iv.corteP; tot.aterroP += iv.aterroP; tot.corteT += cT; tot.aterroT += aT; tot.taludeArea += sT;
-          }
-          var ma = a.medidas, mb = b.medidas;
-          ["revestimento", "sarjeta", "calcada", "canteiro", "ciclo"].forEach(function (k) { var v = V(ma[k].A, mb[k].A, ma[k].M, mb[k].M); iv[k] = v; tot[k] += v; });
-          Object.keys(ma.camadas).forEach(function (id) { var v = V(ma.camadas[id].A, mb.camadas[id] ? mb.camadas[id].A : 0, ma.camadas[id].M, mb.camadas[id] ? mb.camadas[id].M : 0); tot.camadas[id] = tot.camadas[id] || { volume: 0, material: ma.camadas[id].material, nome: ma.camadas[id].nome, espessura: ma.camadas[id].espessura }; tot.camadas[id].volume += v; (iv.camadas = iv.camadas || {})[id] = v; });
-          Object.keys(ma.camadasCalcada).forEach(function (id) { var v = V(ma.camadasCalcada[id].A, mb.camadasCalcada[id] ? mb.camadasCalcada[id].A : 0, ma.camadasCalcada[id].M, mb.camadasCalcada[id] ? mb.camadasCalcada[id].M : 0); tot.camadasCalcada[id] = tot.camadasCalcada[id] || { volume: 0, material: ma.camadasCalcada[id].material, nome: ma.camadasCalcada[id].nome, espessura: ma.camadasCalcada[id].espessura }; tot.camadasCalcada[id].volume += v; });
-          tot.concretoMeioFio += V(ma.concretoMeioFio.A, mb.concretoMeioFio.A, ma.concretoMeioFio.M, mb.concretoMeioFio.M);
-          /* comprimentos: meio-fio e sarjeta (linhas), cada uma com seu afastamento */
-          var fa = faces(a, "meio_fio"), fb = faces(b, "meio_fio"), sa = faces(a, "sarjeta"), sb = faces(b, "sarjeta");
-          iv.meioFioM = V(fa.n, fb.n, fa.m, fb.m); iv.sarjetaM = V(sa.n, sb.n, sa.m, sb.m); tot.meioFioM += iv.meioFioM; tot.sarjetaM += iv.sarjetaM;
-          /* ABERTURA (esquina de interseção): neste trecho o meio-fio, a sarjeta e o passeio do lado aberto não existem — saem das somas (a esquina os devolve pelo raio) */
-          ["E", "D"].forEach(function (lk) {
-            if (!jan[lk]) return;
-            var ld = lk === "E" ? -1 : 1, ms = a.medidasLado[lk], mt = b.medidasLado[lk];
-            ["calcada", "sarjeta"].forEach(function (k) { var v = V(ms[k].A, mt[k].A, ms[k].M, mt[k].M); iv[k] -= v; tot[k] -= v; });
-            Object.keys(ms.camadasCalcada).forEach(function (id) { var v = V(ms.camadasCalcada[id].A, mt.camadasCalcada[id] ? mt.camadasCalcada[id].A : 0, ms.camadasCalcada[id].M, mt.camadasCalcada[id] ? mt.camadasCalcada[id].M : 0); tot.camadasCalcada[id].volume -= v; });
-            Object.keys(ma.camadas).forEach(function (id) { var esp = ma.camadas[id].espessura, v = V(ms.sarjeta.A * esp, mt.sarjeta.A * esp, ms.sarjeta.M * esp, mt.sarjeta.M * esp); tot.camadas[id].volume -= v; iv.camadas[id] -= v; });
-            var cm = V(ms.concretoMeioFio.A, mt.concretoMeioFio.A, ms.concretoMeioFio.M, mt.concretoMeioFio.M); tot.concretoMeioFio -= cm;
-            var gA = faces(a, "meio_fio", ld), gB = faces(b, "meio_fio", ld), hA = faces(a, "sarjeta", ld), hB = faces(b, "sarjeta", ld);
-            var dm = V(gA.n, gB.n, gA.m, gB.m), ds = V(hA.n, hB.n, hA.m, hB.m); iv.meioFioM -= dm; iv.sarjetaM -= ds; tot.meioFioM -= dm; tot.sarjetaM -= ds;
-          });
-          tot.comprimento += L;
-        }
-      }
-      if (iv) R.intervalos.push(iv);
-      if (b.plat) { est.push({ s: b.s, volC: iv && iv.corteP != null ? iv.corteP + iv.corteT : 0, volA: iv && iv.aterroP != null ? iv.aterroP + iv.aterroT : 0, estaca: b.estaca }); }
-    }
-    R.totais = tot; R.volCorte = tot.corteP + tot.corteT; R.volAterro = tot.aterroP + tot.aterroT;
-    var fh = num(def.fh, null); if (fh == null || !(fh > 0)) { if (R.estacoes.some(function (e) { return e.plat; })) R.pendencias.push("Fh (fator de homogeneização) não informado: usado 1,000 — informar com a fonte (ensaio do solo)."); fh = 1; }
-    R.fh = fh;
-    if (est.length >= 2 && BRK) { R.linear = BRK.linear(est, { fh: fh }); R.resumo = R.linear.ok ? BRK.resumo(R.linear, { dmtBotaFora: def.dmtBotaFora, dmtEmprestimo: def.dmtEmprestimo }) : null; }
-  }
-  /* as linhas de meio-fio / sarjeta de uma seção (número e soma dos afastamentos do meio da linha) */
-  function faces(st, cls, lado) {
-    var n = 0, m = 0;
-    st.perfil.trechos.forEach(function (t) {
-      if (t.cls !== cls || (lado != null && t.lado !== lado)) return;
-      if (cls === "meio_fio") { n++; m += t.sinal > 0 ? (t.lado > 0 ? t.off0 : t.off1) : (t.lado > 0 ? t.off0 : t.off1); }
-      else { n++; m += (t.off0 + t.off1) / 2; }
-    });
-    return { n: n, m: m };
-  }
-  function curvaMeio(def, s0, s1) {
-    return curvatura(def.A, (s0 + s1) / 2, s1 - s0);
-  }
-
-  /* ------------------------------------------------------------------ MALHA 3D */
-  var MAT_TALUDE = { corte: "terra", aterro: "grama", zero: "grama" };
-  function FM() { return dep("InfFamilias", "./inffamilias.js"); }
-  function hash2(a, b) { var h = Math.imul((a * 73856093) ^ (b * 19349663), 2654435761) >>> 0; return h / 4294967296; }
-  function suave(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
-  /* cota da superfície da seção no afastamento `off` (interpolada entre os pontos do perfil) */
-  function yDoPerfil(st, off) {
-    var P = st.perfil.pontos, k;
-    for (k = 0; k + 1 < P.length; k++) if (off >= P[k].off - 1e-9 && off <= P[k + 1].off + 1e-9 && P[k + 1].off - P[k].off > 1e-9) return P[k].y + (P[k + 1].y - P[k].y) * (off - P[k].off) / (P[k + 1].off - P[k].off);
-    return P[P.length - 1].y;
-  }
-  /* funde a malha `src` (grupo da família) no grupo `dst` */
-  function fundir(dst, src) {
-    var n0 = dst.pos.length / 3, i;
-    for (i = 0; i < src.pos.length; i++) dst.pos.push(src.pos[i]); for (i = 0; i < src.nor.length; i++) dst.nor.push(src.nor[i]); for (i = 0; i < src.uv.length; i++) dst.uv.push(src.uv[i]);
-    for (i = 0; i < src.col.length; i++) dst.col.push(src.col[i]); for (i = 0; i < src.idx.length; i++) dst.idx.push(src.idx[i] + n0);
-  }
-  /* grupos de malha por material: { id, material, cls, pos: [], nor: [], uv: [], col: [], idx: [], pbr? } entre as seções [s0, s1] (padrão: o corredor inteiro).
-     opts: { s0, s1, rebaixos: [{ lado, s, largura, altura, rampa }] (o meio-fio é aberto ali: boca de lobo, rampa), sinalizacao (a da seção-tipo; padrão: a do tipo padrão do corredor),
-             meioFioSimples (true = a fita antiga do meio-fio, sem junta) }
-     O ASFALTO leva cor por vértice (trilhas de roda, manchas) e a SARJETA, a sujeira na junção com o asfalto; o MEIO-FIO vem da família (js/inffamilias.js): peças de 1,00 m com junta,
-     canto boleado e abertura onde há boca de lobo ou rampa; a SINALIZAÇÃO (linha central e de bordo) vira malha fina de 3,5 mm sobre a pista. */
-  function malha(R, opts) {
-    opts = opts || {};
-    var F = FM(), G = {}, E = R.estacoes, s0 = opts.s0 != null ? opts.s0 : -Infinity, s1 = opts.s1 != null ? opts.s1 : Infinity, nQ = 0;
-    var tipoR = R.def && R.def.tipos ? R.def.tipos[R.def.tipoPadrao] : null, sin = opts.sinalizacao || (tipoR && tipoR.sinalizacao) || null, kDesg = sin ? (sin.desgaste ? 1 : 0.3) : 1;
-    function grupo(cls, material, chave) {
-      var k = cls + "|" + material + "|" + (chave || "");
-      if (!G[k]) {
-        G[k] = { id: k, cls: cls, material: material, pos: [], nor: [], uv: [], col: [], idx: [] };
-        if (chave && F && F.MATERIAIS[chave]) { var m = F.MATERIAIS[chave]; G[k].materialKey = chave; G[k].pbr = { slug: m.slug, cor: m.cor, rug: m.rug, metal: m.metal, tom: m.tom || null, soRelevo: !!m.soRelevo }; }
-      }
-      return G[k];
-    }
-    function chaveDe(cls, slug, extra) { return F ? F.materialDaClasse(cls, slug, extra) : null; }
-    function quad(g, p00, p01, p10, p11, u0, u1, v0, v1, c00, c01, c10, c11) {   /* p0j = seção a, p1j = seção b; c = multiplicador de cor por vértice */
-      var n = g.pos.length / 3;
-      [p00, p01, p11, p10].forEach(function (p, i) { g.pos.push(p[0], p[1], p[2]); });
-      var ux = p01[0] - p00[0], uy = p01[1] - p00[1], uz = p01[2] - p00[2], vx = p10[0] - p00[0], vy = p10[1] - p00[1], vz = p10[2] - p00[2];
-      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-      if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-      nx /= l; ny /= l; nz /= l;
-      for (var i = 0; i < 4; i++) g.nor.push(nx, ny, nz);
-      var cs = [c00 == null ? 1 : c00, c01 == null ? 1 : c01, c11 == null ? 1 : c11, c10 == null ? 1 : c10]; cs.forEach(function (c) { g.col.push(c, c, c); });
-      g.uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
-      if (ny >= 0) g.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); else g.idx.push(n, n + 2, n + 1, n, n + 3, n + 2);
-      nQ++;
-    }
-    function P3(st, off, y) { return [st.x + st.nn[0] * off, y, st.z + st.nn[1] * off]; }
-    function mix3(p, q, f) { return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f]; }
-    /* faixa subdividida (nc colunas através, nr linhas ao longo) com cor por vértice colFn(offAbs, s) */
-    function faixaSub(g, a, b, ta, tb, nc, nr, colFn) {
-      var ia, jb;
-      for (ia = 0; ia < nr; ia++) {
-        var f0 = ia / nr, f1 = (ia + 1) / nr, sa = a.s + (b.s - a.s) * f0, sb = a.s + (b.s - a.s) * f1;
-        for (jb = 0; jb < nc; jb++) {
-          var u0 = jb / nc, u1 = (jb + 1) / nc;
-          function pt(u, f) { var Pa = P3(a, ta.off0 + (ta.off1 - ta.off0) * u, ta.y0 + (ta.y1 - ta.y0) * u), Pb = P3(b, tb.off0 + (tb.off1 - tb.off0) * u, tb.y0 + (tb.y1 - tb.y0) * u); return mix3(Pa, Pb, f); }
-          function of(u, f) { return (ta.off0 + (ta.off1 - ta.off0) * u) * (1 - f) + (tb.off0 + (tb.off1 - tb.off0) * u) * f; }
-          quad(g, pt(u0, f0), pt(u1, f0), pt(u0, f1), pt(u1, f1), of(u0, f0), of(u1, f0), sa, sb, colFn(of(u0, f0), sa, u0), colFn(of(u1, f0), sa, u1), colFn(of(u0, f1), sb, u0), colFn(of(u1, f1), sb, u1));
-        }
-      }
-    }
-    /* ---- meio-fio por trechos contínuos (peças de 1,00 m) */
-    var runs = { "-1": null, "1": null }, usaFamilia = !!F && !opts.meioFioSimples;
-    function fecha(L) {
-      var r = runs[String(L)]; runs[String(L)] = null; if (!r || r.pts.length < 2) return;
-      var Lc = [0], i; for (i = 1; i < r.pts.length; i++) Lc.push(Lc[i - 1] + Math.sqrt(Math.pow(r.pts[i][0] - r.pts[i - 1][0], 2) + Math.pow(r.pts[i][2] - r.pts[i - 1][2], 2)));
-      function Ldes(s) { var k = 1; while (k < r.ss.length - 1 && r.ss[k] < s) k++; var f = (s - r.ss[k - 1]) / ((r.ss[k] - r.ss[k - 1]) || 1); return Lc[k - 1] + (Lc[k] - Lc[k - 1]) * Math.max(0, Math.min(1, f)); }
-      var rb = []; arr(opts.rebaixos).forEach(function (x) { if (x.lado !== L) return; var h = (x.largura || 1) / 2; if (x.s + h < r.ss[0] || x.s - h > r.ss[r.ss.length - 1]) return; rb.push({ s0: Ldes(Math.max(r.ss[0], x.s - h)), s1: Ldes(Math.min(r.ss[r.ss.length - 1], x.s + h)), altura: x.altura == null ? 0 : x.altura, rampa: x.rampa == null ? 0.05 : x.rampa }); });
-      var mf = F.meioFio(r.pts, { lado: L, altura: r.t.altura, topo: r.t.topo, base: r.t.base, raio: r.t.raio, embutido: r.t.embutido, rebaixos: rb });
-      var g = grupo("meio_fio", r.t.material || "concreto_liso_claro", chaveDe("meio_fio", r.t.material || "concreto_liso_claro")); mf.grupos.forEach(function (gg) { fundir(g, gg); }); nQ += mf.medidas.nSegmentos;
-    }
-    for (var i = 1; i < E.length; i++) {
-      var a = E[i - 1], b = E[i];
-      if (!a.ok || !b.ok || !mesmo(a, b) || b.s - a.s < 1e-9 || b.s < s0 || a.s > s1 || a.perfil.trechos.length !== b.perfil.trechos.length) { fecha(-1); fecha(1); continue; }
-      var jan = aberto(R.def, a.s, b.s);   /* abertura de esquina: meio-fio, sarjeta, passeio, parede e talude do lado aberto saem (a interseção os redesenha pelo raio) */
-      var feitoMF = { "-1": false, "1": false };
-      a.perfil.trechos.forEach(function (ta, j) {
-        var aberta = ta.lado < 0 ? jan.E : jan.D;
-        if (aberta && (ta.cls === "meio_fio" || ta.cls === "sarjeta" || ta.cls === "calcada")) return;
-        var tb = b.perfil.trechos[j];
-        if (usaFamilia && ta.cls === "meio_fio" && ta.sinal > 0) {
-          var L = ta.lado, offA = L > 0 ? ta.off0 : ta.off1, yA = L > 0 ? ta.y0 : ta.y1, offB = L > 0 ? tb.off0 : tb.off1, yB = L > 0 ? tb.y0 : tb.y1, r = runs[String(L)];
-          if (!r || r.ult !== a) { fecha(L); r = runs[String(L)] = { t: ta, pts: [[a.x + a.nn[0] * offA, yA, a.z + a.nn[1] * offA]], ss: [a.s], ult: a }; }
-          r.pts.push([b.x + b.nn[0] * offB, yB, b.z + b.nn[1] * offB]); r.ss.push(b.s); r.ult = b; feitoMF[String(L)] = true; return;
-        }
-        var pa = ptsTrecho(ta), pb = ptsTrecho(tb);
-        if (pa.length !== pb.length) return;
-        var slug = ta.material || "concreto_liso_claro", g = grupo(ta.cls, slug, chaveDe(ta.cls, slug));
-        if (ta.cls === "pista" || ta.cls === "ciclo") {
-          var w = ta.off1 - ta.off0, cen = (ta.off0 + ta.off1) / 2, nc = Math.max(2, Math.ceil(w / 0.3)), nr = Math.max(1, Math.ceil((b.s - a.s) / 2.5));
-          /* a pista vizinha da sarjeta escurece junto à junção (pó, pneu e selante) */
-          var viz = a.perfil.trechos[ta.lado > 0 ? j + 1 : j - 1], junto = viz && viz.cls === "sarjeta" ? (ta.lado > 0 ? 1 : 0) : -1;
-          faixaSub(g, a, b, ta, tb, nc, nr, function (off, s, u) {
-            var v = F ? F.asfaltoVar(off - cen, s, w) : 1; v = 1 + (v - 1) * kDesg;
-            if (junto >= 0) { var d = junto === 1 ? 1 - u : u; v *= 0.84 + 0.16 * suave(d * w / 0.18); }
-            return v;
-          });
-          return;
-        }
-        if (ta.cls === "sarjeta") {
-          var ws = ta.off1 - ta.off0, ncs = Math.max(3, Math.ceil(ws / 0.06)), nrs = Math.max(1, Math.ceil((b.s - a.s) / 2.5)), ladoS = ta.lado;
-          faixaSub(g, a, b, ta, tb, ncs, nrs, function (off, s, u) {
-            var dP = ladoS > 0 ? u * ws : (1 - u) * ws, dM = ws - dP;   /* distância ao asfalto e ao meio-fio */
-            var v = 0.66 + 0.34 * suave(dP / 0.2); v *= 0.9 + 0.1 * suave(dM / 0.05);
-            return v * (1 + (hash2(Math.round(s * 2), 7) - 0.5) * 0.08);
-          });
-          return;
-        }
-        for (var q = 0; q + 1 < pa.length; q++) {
-          if (Math.abs(pa[q + 1][0] - pa[q][0]) < 1e-9 && Math.abs(pa[q + 1][1] - pa[q][1]) < 1e-9) continue;
-          quad(g, P3(a, pa[q][0], pa[q][1]), P3(a, pa[q + 1][0], pa[q + 1][1]), P3(b, pb[q][0], pb[q][1]), P3(b, pb[q + 1][0], pb[q + 1][1]), pa[q][0], pa[q + 1][0], a.s, b.s);
-        }
-      });
-      if (usaFamilia) { if (!feitoMF["-1"]) fecha(-1); if (!feitoMF["1"]) fecha(1); }
-      /* a parede externa do passeio (do topo à formação) e o talude */
-      ["E", "D"].forEach(function (lado) {
-        if (jan[lado]) return;
-        var ts = lado === "E" ? a.perfil.trechos[0] : a.perfil.trechos[a.perfil.trechos.length - 1], tb2 = lado === "E" ? b.perfil.trechos[0] : b.perfil.trechos[b.perfil.trechos.length - 1];
-        var oa = lado === "E" ? ts.off0 : ts.off1, ya = lado === "E" ? ts.y0 : ts.y1, yfa = lado === "E" ? ts.yf0 : ts.yf1, ob = lado === "E" ? tb2.off0 : tb2.off1, yb = lado === "E" ? tb2.y0 : tb2.y1, yfb = lado === "E" ? tb2.yf0 : tb2.yf1;
-        quad(grupo("parede", "concreto_liso_claro", chaveDe("parede", "concreto_liso_claro")), P3(a, oa, ya), P3(a, oa, yfa), P3(b, ob, yb), P3(b, ob, yfb), 0, 1, a.s, b.s);
-        var ta = a["talude" + lado], tb = b["talude" + lado];
-        if (ta && tb && ta.pts.length > 1 && tb.pts.length > 1) {
-          var K = 6, ra = resample(ta.pts, K), rb = resample(tb.pts, K), mt = MAT_TALUDE[ta.tipo] || "grama", g = grupo("talude", mt, chaveDe("talude", mt, ta.tipo));
-          for (var q = 0; q + 1 < K; q++) quad(g, P3(a, ra[q][0], ra[q][1]), P3(a, ra[q + 1][0], ra[q + 1][1]), P3(b, rb[q][0], rb[q][1]), P3(b, rb[q + 1][0], rb[q + 1][1]), ra[q][0], ra[q + 1][0], a.s, b.s);
-        }
-      });
-    }
-    if (usaFamilia) { fecha(-1); fecha(1); }
-    /* ---- sinalização horizontal: linha central e de bordo (3,5 mm acima do asfalto, com a lateral para dar o relevo da tinta) */
-    if (sin && F) {
-      var Gy = null, Gb = null, ESP = 0.0035;
-      function faixaTinta(g, a, b, sa, sb, off, w) {   /* trecho [sa, sb] dentro do intervalo de estações a→b; centro no afastamento `off`, largura w */
-        var fa = (sa - a.s) / (b.s - a.s), fb = (sb - a.s) / (b.s - a.s), h = w / 2;
-        function pt(st, o) { return P3(st, o, yDoPerfil(st, off) + ESP); }
-        function base(st, o) { return P3(st, o, yDoPerfil(st, off) + 0.0004); }
-        var A0 = mix3(pt(a, off - h), pt(b, off - h), fa), A1 = mix3(pt(a, off + h), pt(b, off + h), fa), B0 = mix3(pt(a, off - h), pt(b, off - h), fb), B1 = mix3(pt(a, off + h), pt(b, off + h), fb);
-        var a0 = mix3(base(a, off - h), base(b, off - h), fa), a1 = mix3(base(a, off + h), base(b, off + h), fa), b0 = mix3(base(a, off - h), base(b, off - h), fb), b1 = mix3(base(a, off + h), base(b, off + h), fb);
-        quad(g, A0, A1, B0, B1, off - h, off + h, sa, sb, 1.04, 1.04, 1.04, 1.04);
-        quad(g, a0, A0, b0, B0, off - h, off - h, sa, sb, 0.8, 0.8, 0.8, 0.8); quad(g, a1, A1, b1, B1, off + h, off + h, sa, sb, 0.8, 0.8, 0.8, 0.8);
-      }
-      function linhaCont(g, off, w, lado) {
-        for (var k = 1; k < E.length; k++) {
-          var a = E[k - 1], b = E[k]; if (!a.ok || !b.ok || !mesmo(a, b) || b.s - a.s < 1e-9 || b.s < s0 || a.s > s1) continue;
-          if (lado) { var jj = aberto(R.def, a.s, b.s); if (lado < 0 ? jj.E : jj.D) continue; }
-          faixaTinta(g, a, b, Math.max(a.s, s0), Math.min(b.s, s1), off, w);
-        }
-      }
-      function linhaTraco(g, off, w, traco, vao) {
-        var sIni = E.length ? E[0].s : 0, per = traco + vao;
-        for (var k = 1; k < E.length; k++) {
-          var a = E[k - 1], b = E[k]; if (!a.ok || !b.ok || !mesmo(a, b) || b.s - a.s < 1e-9 || b.s < s0 || a.s > s1) continue;
-          for (var n = Math.floor((a.s - sIni) / per) - 1; sIni + n * per < b.s; n++) {
-            var d0 = sIni + n * per + vao / 2, d1 = d0 + traco, sa = Math.max(d0, a.s, s0), sb = Math.min(d1, b.s, s1);
-            if (sb - sa > 0.05) faixaTinta(g, a, b, sa, sb, off, w);
-          }
-        }
-      }
-      var wl = sin.largura;
-      if (sin.central !== "nenhuma") {
-        Gy = grupo("marcacao", "faixa_amarela", "faixa_amarela");
-        if (sin.central === "dupla") { linhaCont(Gy, -wl, wl, 0); linhaCont(Gy, wl, wl, 0); }
-        else if (sin.central === "continua") linhaCont(Gy, 0, wl, 0);
-        else linhaTraco(Gy, 0, wl, sin.traco, sin.vao);
-      }
-      if (sin.bordas) {
-        Gb = grupo("marcacao", "faixa_branca", "faixa_branca");
-        var o1 = null, o2 = null; E.forEach(function (st) { if (st.ok && o1 == null) { var bd = st.perfil.trechos.filter(function (t) { return t.cls === "pista"; }); if (bd.length) { o1 = Math.max.apply(null, bd.map(function (t) { return t.off1; })); o2 = Math.min.apply(null, bd.map(function (t) { return t.off0; })); } } });
-        if (o1 != null) { linhaCont(Gb, o1 - 0.15, wl, 1); linhaCont(Gb, o2 + 0.15, wl, -1); }
-      }
-    }
-    return { grupos: Object.keys(G).map(function (k) { return G[k]; }).filter(function (g) { return g.idx.length; }), nQuads: nQ };
-  }
-  function ptsTrecho(t) { return t.sub ? t.sub : [[t.off0, t.y0], [t.off1, t.y1]]; }
-  function resample(pts, K) {
-    var out = [], n = pts.length, tot = 0, c = [0], i; for (i = 1; i < n; i++) { tot += Math.abs(pts[i].off - pts[i - 1].off) + 1e-12; c.push(tot); }
-    for (i = 0; i < K; i++) { var u = tot * i / (K - 1), j = 1; while (j < n - 1 && c[j] < u) j++; var f = (u - c[j - 1]) / (c[j] - c[j - 1] || 1); out.push([pts[j - 1].off + (pts[j].off - pts[j - 1].off) * f, pts[j - 1].y + (pts[j].y - pts[j - 1].y) * f]); }
-    return out;
-  }
-
-  /* ------------------------------------------------------------------ RECORTE DO TERRENO SOB O CORREDOR */
-  /* os triângulos do terreno recortados EXATAMENTE na linha do pé do corredor (cada triângulo do terreno menos a pegada, em peças convexas):
-     devolve { removidos: {índice: 1} (triângulos do terreno que tocam a pegada), pecas: [[x,y,z, x,y,z, x,y,z], …] (as partes de fora, na cota do próprio plano do terreno) } */
-  function area2(a, b, c) { return ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2; }
-  function cortaPor(Q, a, b) {   /* parte de Q (convexo) do lado ESQUERDO da reta a→b (dentro de um triângulo anti-horário) e parte do lado direito */
-    var dentro = [], fora = [], n = Q.length, i;
-    function lado(p) { return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); }
-    for (i = 0; i < n; i++) {
-      var p = Q[i], q = Q[(i + 1) % n], sp = lado(p), sq = lado(q);
-      if (sp >= 0) dentro.push(p); if (sp <= 0) fora.push(p);
-      if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) { var t = sp / (sp - sq), x = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; dentro.push(x); fora.push(x); }
-    }
-    return { dentro: dentro, fora: fora };
-  }
-  function subtrai(Q, E) {   /* Q convexo menos o triângulo convexo E (anti-horário) → lista de peças convexas de Q fora de E */
-    var pecas = [], resto = Q, k;
-    for (k = 0; k < 3 && resto.length >= 3; k++) {
-      var r = cortaPor(resto, E[k], E[(k + 1) % 3]);
-      if (r.fora.length >= 3 && Math.abs(area2n(r.fora)) > 1e-9) pecas.push(r.fora);
-      resto = r.dentro;
-    }
-    return pecas;
-  }
-  function area2n(P) { var s = 0, n = P.length; for (var i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
-  /* a face do meio-fio de um lado (o limite do corredor onde o passeio e o talude foram abertos pela interseção) */
-  function facePt(st, lado) {
-    var t = null; st.perfil.trechos.forEach(function (x) { if (x.cls === "meio_fio" && x.lado === lado && !t) t = x; });
-    var off = t ? (lado > 0 ? t.off0 : t.off1) : (lado > 0 ? st.perfil.offD : st.perfil.offE);
-    return [st.x + st.nn[0] * off, st.z + st.nn[1] * off];
-  }
-  /* polígono simples (x, z) → triângulos [[p, q, r]…] (orelhas; qualquer orientação) */
-  function triangular(P) {
-    var V = P.map(function (p) { return p.slice(); }), out = [], n, guard = 0;
-    if (V.length < 3) return out;
-    if (area2n(V) < 0) V.reverse();
-    function dentroTri(p, a, b, c) { var d1 = area2(p, a, b), d2 = area2(p, b, c), d3 = area2(p, c, a); return !((d1 < -1e-12 || d2 < -1e-12 || d3 < -1e-12) && (d1 > 1e-12 || d2 > 1e-12 || d3 > 1e-12)); }
-    while (V.length > 3 && guard++ < 20000) {
-      n = V.length; var cortou = false;
-      for (var i = 0; i < n; i++) {
-        var a = V[(i + n - 1) % n], b = V[i], c = V[(i + 1) % n];
-        if (area2(a, b, c) <= 1e-12) continue;
-        var livre = true; for (var j = 0; j < n; j++) { if (j === i || j === (i + 1) % n || j === (i + n - 1) % n) continue; var vj = V[j]; if ((vj[0] === a[0] && vj[1] === a[1]) || (vj[0] === b[0] && vj[1] === b[1]) || (vj[0] === c[0] && vj[1] === c[1])) continue; if (dentroTri(vj, a, b, c)) { livre = false; break; } }
-        if (!livre) continue;
-        out.push([a, b, c]); V.splice(i, 1); cortou = true; break;
-      }
-      if (!cortou) { out.push([V[0], V[1], V[2]]); V.splice(1, 1); }   /* polígono degenerado: segue sem travar */
-    }
-    if (V.length === 3 && Math.abs(area2(V[0], V[1], V[2])) > 1e-12) out.push([V[0], V[1], V[2]]);
-    return out;
-  }
-  /* R: um corredor ou uma LISTA de corredores (todos recortam o mesmo terreno de uma vez: sem triângulo cortado duas vezes) */
-  function recorteTerreno(S, R, extras) {
-    var out = { removidos: {}, pecas: [] }; if (!S || !S.ok) return out;
-    var Rl = (Array.isArray(R) ? R : [R]).filter(function (r) { return r && r.estacoes; }), tris = [], i;
-    if (!Rl.length && !arr(extras).length) return out;
-    Rl.forEach(function (RR) { var E = RR.estacoes;
-    for (i = 1; i < E.length; i++) {
-      var a = E[i - 1], b = E[i]; if (!a.ok || !b.ok || !a.peE || !b.peE || !mesmo(a, b) || b.s - a.s < 1e-9) continue;
-      var jan = aberto(RR.def, a.s, b.s), eA = jan.E ? facePt(a, -1) : [a.peE.x, a.peE.z], eB = jan.E ? facePt(b, -1) : [b.peE.x, b.peE.z], dA = jan.D ? facePt(a, 1) : [a.peD.x, a.peD.z], dB = jan.D ? facePt(b, 1) : [b.peD.x, b.peD.z];
-      var q = [eA, eB, dB, dA];
-      [[q[0], q[1], q[2]], [q[0], q[2], q[3]]].forEach(function (t) { var ar = area2(t[0], t[1], t[2]); if (Math.abs(ar) < 1e-10) return; tris.push(ar > 0 ? t : [t[0], t[2], t[1]]); });
-    }
-    });
-    arr(extras).forEach(function (P) { triangular(P).forEach(function (t) { var ar = area2(t[0], t[1], t[2]); if (Math.abs(ar) < 1e-10) return; tris.push(ar > 0 ? t : [t[0], t[2], t[1]]); }); });   /* as pegadas da interseção (esquina, boca, calçada de canto) */
-    /* grade de busca sobre a pegada */
-    var cel = 20, grade = {};
-    tris.forEach(function (t, k) {
-      var x0 = Math.min(t[0][0], t[1][0], t[2][0]), x1 = Math.max(t[0][0], t[1][0], t[2][0]), z0 = Math.min(t[0][1], t[1][1], t[2][1]), z1 = Math.max(t[0][1], t[1][1], t[2][1]);
-      for (var ci = Math.floor(x0 / cel); ci <= Math.floor(x1 / cel); ci++) for (var cj = Math.floor(z0 / cel); cj <= Math.floor(z1 / cel); cj++) (grade[ci + "|" + cj] = grade[ci + "|" + cj] || []).push(k);
-    });
-    S.T.forEach(function (t, kt) {
-      var V = [S.P[t[0]], S.P[t[1]], S.P[t[2]]], x0 = Math.min(V[0][0], V[1][0], V[2][0]), x1 = Math.max(V[0][0], V[1][0], V[2][0]), z0 = Math.min(V[0][1], V[1][1], V[2][1]), z1 = Math.max(V[0][1], V[1][1], V[2][1]);
-      var cand = {}, lc = [], ci, cj;
-      for (ci = Math.floor(x0 / cel); ci <= Math.floor(x1 / cel); ci++) for (cj = Math.floor(z0 / cel); cj <= Math.floor(z1 / cel); cj++) { var l = grade[ci + "|" + cj]; if (l) l.forEach(function (k) { if (!cand[k]) { cand[k] = 1; lc.push(k); } }); }
-      if (!lc.length) return;
-      var T2 = [[V[0][0], V[0][1]], [V[1][0], V[1][1]], [V[2][0], V[2][1]]]; if (area2(T2[0], T2[1], T2[2]) < 0) T2 = [T2[0], T2[2], T2[1]];
-      var lista = [T2], tocou = false;
-      lc.forEach(function (k) {
-        var E2 = tris[k], nova = [];
-        lista.forEach(function (Q) {
-          var bx0 = Math.min(E2[0][0], E2[1][0], E2[2][0]), bx1 = Math.max(E2[0][0], E2[1][0], E2[2][0]), bz0 = Math.min(E2[0][1], E2[1][1], E2[2][1]), bz1 = Math.max(E2[0][1], E2[1][1], E2[2][1]), qx0 = 1e18, qx1 = -1e18, qz0 = 1e18, qz1 = -1e18;
-          Q.forEach(function (p) { qx0 = Math.min(qx0, p[0]); qx1 = Math.max(qx1, p[0]); qz0 = Math.min(qz0, p[1]); qz1 = Math.max(qz1, p[1]); });
-          if (qx1 < bx0 || qx0 > bx1 || qz1 < bz0 || qz0 > bz1) { nova.push(Q); return; }
-          var pc = subtrai(Q, E2); var ar0 = Math.abs(area2n(Q)), ar1 = 0; pc.forEach(function (p) { ar1 += Math.abs(area2n(p)); });
-          if (ar1 < ar0 - 1e-9) tocou = true;
-          pc.forEach(function (p) { nova.push(p); });
-        });
-        lista = nova;
-      });
-      if (!tocou) return;
-      out.removidos[kt] = 1;
-      /* o plano do terreno neste triângulo: y = a + b x + c z */
-      var A = S.P[t[0]], B = S.P[t[1]], C = S.P[t[2]], pl = TP().plano3([A[0], A[1], A[2]], [B[0], B[1], B[2]], [C[0], C[1], C[2]]);
-      lista.forEach(function (Q) {
-        if (Q.length < 3 || Math.abs(area2n(Q)) < 1e-9) return;
-        var y = function (p) { return pl.a + pl.b * p[0] + pl.c * p[1]; };
-        for (var m = 1; m + 1 < Q.length; m++) out.pecas.push([Q[0][0], y(Q[0]), Q[0][1], Q[m][0], y(Q[m]), Q[m][1], Q[m + 1][0], y(Q[m + 1]), Q[m + 1][1]]);
-      });
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------------ MEDIDAS PARA O ORÇAMENTO E TABELA */
-  function tabela(R) {
-    var L = [];
-    R.estacoes.forEach(function (e, i) {
-      var iv = i > 0 ? R.intervalos.filter(function (x) { return Math.abs(x.ate - e.s) < 1e-9; })[0] : null;
-      L.push({ estaca: e.estaca, s: e.s, cotaEixo: e.cotaEixo, cotaTerreno: e.cotaTerreno, cotaVermelha: e.cotaVermelha, regime: e.regime, larguraTotal: e.perfil.larguraTotal, peE: e.taludeE ? e.taludeE.dist : null, peD: e.taludeD ? e.taludeD.dist : null,
-        corte: e.plat ? e.plat.cA : null, aterro: e.plat ? e.plat.aA : null, volCorte: iv && iv.corteP != null ? iv.corteP + iv.corteT : null, volAterro: iv && iv.aterroP != null ? iv.aterroP + iv.aterroT : null });
-    });
-    return L;
-  }
-
-  var InfViaCorredor = { VERSAO: 1, PADROES: PADROES, calcular: calcular, malha: malha, recorteTerreno: recorteTerreno, tabela: tabela, integra: integra, acharPe: acharPe, tipoEm: tipoEm, curvatura: curvatura, desnivel: desnivel, agregar: agregar, triangular: triangular, aberto: aberto, facePt: facePt, mesmo: mesmo };
-  global.InfViaCorredor = InfViaCorredor;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfViaCorredor;
+/*RA:052d3232503eb7e615553e5162b4946a:5e963e5744cea7bbb8cae622badb90a4*/
+(function (a) {
+"use strict";
+function b(Y, Z) { if (a[Y]) return a[Y]; if (typeof require === "function") { try { return require(Z); } catch (_) {} } return null; }
+function c() { return b("InfEixo", "./infeixo.js"); }
+function d() { return b("InfEixoPerfil", "./infeixoperfil.js"); }
+function e() { return b("InfEixoSecao", "./infeixosecao.js"); }
+function f() { return b("InfViaSecao", "./infviasecao.js"); }
+function g() { return b("BimTerreno", "./bimterreno.js"); }
+function h() { return b("InfTerraBruckner", "./infterrabruckner.js"); }
+function i() { return b("InfTerraplenagem", "./infterraplenagem.js"); }
+function j(Y) { return typeof Y === "number" && isFinite(Y); }
+function k(Y, Z) { if (Y == null || Y === "") return Z; var _ = Number(String(Y).replace(",", ".")); return isFinite(_) ? _ : Z; }
+function l(Y) { return Array.isArray(Y) ? Y : []; }
+function m(Y, Z) { return j(Y) ? (Math.round(Y * Math.pow(10, Z)) / Math.pow(10, Z)).toFixed(Z).replace(".", ",") : "—"; }
+var n = { passo: 10, corteH: 1.0, aterroH: 1.5, passoPe: 0.25, distMax: 80 };
+function o(Y, Z, _, $, aa) {
+var ba = $ - Z; if (ba <= 1e-12) return;
+function ca(ea, fa, ga, ha, ia) {
+var ja = Math.abs(fa), ka = Math.abs(ha), la = ga - ea; if (la <= 1e-15) return;
+var ma = (ja + ka) / 2 * la, na = la / 6 * (ja * (2 * ea + ga) + ka * (ea + 2 * ga));
+if (ia > 0) { Y.cA += ma; Y.cM += na; } else { Y.aA += ma; Y.aM += na; }
+}
+if (_ >= 0 && aa >= 0) ca(Z, _, $, aa, 1);
+else if (_ <= 0 && aa <= 0) ca(Z, _, $, aa, -1);
+else { var da = Z + ba * _ / (_ - aa); if (_ > 0) { ca(Z, _, da, 0, 1); ca(da, 0, $, aa, -1); } else { ca(Z, _, da, 0, -1); ca(da, 0, $, aa, 1); } }
+}
+function p(Y, Z, _, $) {
+var aa = d(), ba = { cA: 0, cM: 0, aA: 0, aM: 0, falhas: 0 };
+function ca(ta) { return [Z.x + _[0] * ta, Z.z + _[1] * ta]; }
+function da(ta) { var ua = ca(ta); return aa.cotaTol(Y, ua[0], ua[1], Z.x, Z.z); }
+for (var ea = 0; ea + 1 < $.length; ea++) {
+var fa = $[ea], ga = $[ea + 1], ha = ga.off - fa.off; if (ha <= 1e-9) continue;
+var ia = ca(fa.off), ja = ca(ga.off), ka = aa.cruzamentos(Y, ia[0], ia[1], ja[0], ja[1]), la = [fa.off], ma;
+for (ma = 0; ma < ka.length; ma++) { var na = fa.off + ka[ma] * ha; if (na - la[la.length - 1] > 1e-9 && ga.off - na > 1e-9) la.push(na); }
+la.push(ga.off);
+var oa = function (ta) { return fa.y + (ga.y - fa.y) * (ta - fa.off) / ha; };
+var pa = null, qa = null;
+for (ma = 0; ma < la.length; ma++) {
+var ra = da(la[ma]), sa = ra == null ? null : ra - oa(la[ma]);
+if (ma > 0) { if (sa == null || pa == null) ba.falhas++; else o(ba, qa, pa, la[ma], sa); }
+pa = sa; qa = la[ma];
+}
+}
+return ba;
+}
+function q(Y, Z, _, $) {
+var aa = [[0, 0]], ba = 0, ca = 0;
+if (!(Z > 0 && _ > 0)) { aa.push([$, $ / Y]); return aa; }
+var da = Z * Y;
+while (ba < $ - 1e-9) {
+var ea = Math.min(da, $ - ba); ba += ea; ca += ea / Y; aa.push([ba, ca]);
+if (ba >= $ - 1e-9) break;
+ea = Math.min(_, $ - ba); ba += ea; aa.push([ba, ca]);
+}
+return aa;
+}
+function r(Y, Z, _, $) {
+if (!(Z > 0 && _ > 0)) return $ / Y;
+var aa = Z * Y, ba = aa + _, ca = Math.floor($ / ba), da = $ - ca * ba;
+return ca * Z + Math.min(da, aa) / Y;
+}
+function s(Y, Z, _, $, aa, ba, ca, da, ea) {
+var fa = d();
+function ga(Da) { var Ea = aa + $ * Da, Fa = [Z.x + _[0] * Ea, Z.z + _[1] * Ea]; return fa.cotaTol(Y, Fa[0], Fa[1], Z.x, Z.z); }
+var ha = ga(0); if (ha == null) { da.push("Estaca " + ea + ": a borda da " + ($ > 0 ? "direita" : "esquerda") + " está fora da área levantada: sem talude."); return null; }
+var ia = ha - ba;
+if (Math.abs(ia) < 1e-9) return { tipo: "zero", dist: 0, pts: [{ off: aa, y: ba }] };
+var ja = ia > 0, ka = ja ? ca.corteH : ca.aterroH, la = ja ? 1 : -1;
+function ma(Da) { return ba + la * r(ka, ca.bAlturaH, ca.bLargura, Da); }
+function na(Da) { var Ea = ga(Da); return Ea == null ? null : Ea - ma(Da); }
+var oa = ca.passoPe, pa = 0, qa = ia, ra = false, sa = ca.distMax, ta = 0;
+while (pa < sa) {
+var ua = Math.min(sa, pa + oa), va = na(ua);
+if (va == null) { da.push("Estaca " + ea + ": o talude da " + ($ > 0 ? "direita" : "esquerda") + " sai da área levantada: pé na borda do levantamento."); pa = ta = pa; ra = true; break; }
+if ((qa > 0) !== (va > 0) || Math.abs(va) < 1e-12) {
+var wa = pa, xa = ua, ya = qa;
+for (var za = 0; za < 60; za++) { var Aa = (wa + xa) / 2, Ba = na(Aa); if (Ba == null) { xa = Aa; continue; } if ((ya > 0) === (Ba > 0)) { wa = Aa; ya = Ba; } else xa = Aa; }
+pa = (wa + xa) / 2; ra = true; break;
+}
+ta = pa; pa = ua; qa = va;
+}
+if (!ra) { da.push("Estaca " + ea + ": o talude da " + ($ > 0 ? "direita" : "esquerda") + " não encontrou o terreno em " + m(sa, 0) + " m: pé limitado a esse alcance."); pa = sa; }
+var Ca = q(ka, ca.bAlturaH, ca.bLargura, pa).map(function (Da) { return { off: aa + $ * Da[0], y: ba + la * Da[1] }; });
+return { tipo: ja ? "corte" : "aterro", dist: pa, pts: Ca, H: ka };
+}
+function t(Y, Z, _) {
+var $ = c(), aa = Math.min(0.25, _ / 4), ba = Math.max(Y.def.estacaInicial, Z - aa), ca = Math.min(Y.sFim, Z + aa);
+if (ca - ba < 1e-9) return 0;
+var da = $.coordenada(Y, ba, 0).az, ea = $.coordenada(Y, ca, 0).az, fa = ea - da;
+while (fa > Math.PI) fa -= 2 * Math.PI; while (fa <= -Math.PI) fa += 2 * Math.PI;
+return fa / (ca - ba);
+}
+function u(Y, Z, _) {
+var $ = c(), aa = Y.passo > 0 ? Y.passo : n.passo, ba = [], ca = Z.def.estacaInicial, da = Z.sFim, ea;
+var fa = Math.max(ca, j(Y.sIni) ? Y.sIni : ca), ga = Math.min(da, j(Y.sFim) ? Y.sFim : da);
+$.estacas(Z, aa, true).forEach(function (oa) { ba.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo }); });
+l(_ && _.notaveis).forEach(function (oa) { if ((oa.tipo === "PCV" || oa.tipo === "PTV" || oa.tipo === "MAX" || oa.tipo === "MIN") && oa.s >= ca - 1e-9 && oa.s <= da + 1e-9) ba.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo }); });
+var ha = [];
+x(Y).forEach(function (oa) { [oa.s0, oa.s1].forEach(function (pa) { if (j(pa) && pa > ca + 1e-9 && pa < da - 1e-9) { ba.push({ s: pa, tipo: "REGIAO", rotulo: "região" }); ha.push(pa); } }); if (oa.transicao > 0 && j(oa.s0)) ba.push({ s: Math.min(da, oa.s0 + oa.transicao), tipo: "REGIAO", rotulo: "fim da transição" }); });
+l(Y.estacoesExtras).forEach(function (oa) { if (j(oa) && oa > fa + 1e-9 && oa < ga - 1e-9) ba.push({ s: oa, tipo: "MARCA", rotulo: "marca" }); });
+ba.push({ s: fa, tipo: "ESTACA", rotulo: "" }); ba.push({ s: ga, tipo: "ESTACA", rotulo: "" });
+ba = ba.filter(function (oa) { return oa.s >= fa - 1e-9 && oa.s <= ga + 1e-9; });
+ba.sort(function (oa, pa) { return oa.s - pa.s; });
+var ia = []; ba.forEach(function (oa) { var pa = ia[ia.length - 1]; if (pa && Math.abs(pa.s - oa.s) < 1e-6) { if (pa.tipo === "ESTACA" && oa.tipo !== "ESTACA") { pa.tipo = oa.tipo; pa.rotulo = oa.rotulo; } } else ia.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo }); });
+var ja = []; ia.forEach(function (oa) {
+if (ha.some(function (pa) { return Math.abs(pa - oa.s) < 1e-6; })) { ja.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo, lado: -1 }); ja.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo, lado: 1 }); }
+else ja.push({ s: oa.s, tipo: oa.tipo, rotulo: oa.rotulo, lado: 0 });
+});
+var ka = l(Y.cortes).filter(function (oa) { return j(oa.s0) && j(oa.s1) && oa.s1 > oa.s0; }).sort(function (oa, pa) { return oa.s0 - pa.s0; });
+if (!ka.length) return ja;
+var la = [], ma = fa;
+ka.forEach(function (oa) { if (oa.s0 > ma + 1e-9) la.push([ma, oa.s0]); ma = Math.max(ma, oa.s1); });
+if (ma < ga - 1e-9) la.push([ma, ga]);
+var na = [];
+la.forEach(function (oa, pa) {
+var qa = false, ra = false;
+ja.forEach(function (sa) { if (sa.s >= oa[0] - 1e-9 && sa.s <= oa[1] + 1e-9) { na.push({ s: sa.s, tipo: sa.tipo, rotulo: sa.rotulo, lado: sa.lado, ramo: pa }); if (Math.abs(sa.s - oa[0]) < 1e-9) qa = true; if (Math.abs(sa.s - oa[1]) < 1e-9) ra = true; } });
+if (!qa) na.push({ s: oa[0], tipo: "MARCA", rotulo: "marca", lado: 0, ramo: pa }); if (!ra) na.push({ s: oa[1], tipo: "MARCA", rotulo: "marca", lado: 0, ramo: pa });
+});
+na.sort(function (oa, pa) { return oa.ramo - pa.ramo || oa.s - pa.s || oa.lado - pa.lado; });
+return na;
+}
+function v(Y, Z) { return Y.regiao === Z.regiao && (Y.ramo || 0) === (Z.ramo || 0); }
+function w(Y, Z, _) {
+var $ = { E: false, D: false };
+l(Y && Y.aberturas).forEach(function (aa) { if (Z >= k(aa.s0, 1e18) - 1e-7 && _ <= k(aa.s1, -1e18) + 1e-7) { if (aa.lado < 0) $.E = true; else $.D = true; } });
+return $;
+}
+function x(Y) {
+var Z = l(Y.regioes).map(function (_) { return { s0: k(_.s0, null), s1: k(_.s1, null), tipo: String(_.tipo), transicao: Math.max(0, k(_.transicao, 0)) }; }).filter(function (_) { return _.s0 != null && _.s1 != null && _.s1 > _.s0 && _.tipo; });
+Z.sort(function (_, $) { return _.s0 - $.s0; }); return Z;
+}
+function y(Y, Z, _, $, aa) {
+var ba = x(Y), ca = f(), da = null, ea;
+for (ea = 0; ea < ba.length; ea++) { if (aa < 0 ? (Z > ba[ea].s0 + 1e-9 && Z <= ba[ea].s1 + 1e-9) : (aa > 0 ? (Z >= ba[ea].s0 - 1e-9 && Z < ba[ea].s1 - 1e-9) : (Z >= ba[ea].s0 - 1e-9 && Z <= ba[ea].s1 + 1e-9))) da = ea; }
+var fa = Y.tipoPadrao, ga = da != null ? ba[da].tipo : fa;
+if (da != null && ba[da].transicao > 0 && Z < ba[da].s0 + ba[da].transicao) {
+var ha = da > 0 && ba[da - 1].s1 >= ba[da].s0 - 1e-6 ? ba[da - 1].tipo : fa, ia = _[ha], ja = _[ba[da].tipo], ka = (Z - ba[da].s0) / ba[da].transicao;
+if (ia && ja && z(ia, ja)) return { id: ba[da].tipo + "~" + ha + "@" + (Math.round(ka * 1000) / 1000), tipo: A(ia, ja, ka), regiao: da, mistura: true };
+if ($ && $.indexOf("transicao-" + da) < 0) { $.push("transicao-" + da); $.push("Região " + (da + 1) + ": as seções " + ha + " e " + ba[da].tipo + " têm estruturas diferentes; a mudança é brusca (sem transição)."); }
+}
+return { id: ga, tipo: _[ga], regiao: da == null ? -1 : da, mistura: false };
+}
+function z(Y, Z) {
+function _($) { return $.map(function (aa) { return aa.tipo + (aa.tipo === "meio_fio" ? aa.sentido : ""); }).join("|"); }
+return _(Y.lado) === _(Z.lado) && _(Y.ladoE) === _(Z.ladoE);
+}
+function A(Y, Z, _) {
+var $ = f(), aa = $.clone(Z);
+function ba(ca, da) { return ca + (da - ca) * _; }
+["lado", "ladoE"].forEach(function (ca) { aa[ca].forEach(function (da, ea) { var fa = Y[ca][ea]; ["largura", "faixaServico", "faixaLivre", "faixaAcesso", "caimento", "altura", "topo", "base"].forEach(function (ga) { if (typeof da[ga] === "number" && typeof fa[ga] === "number") da[ga] = ba(fa[ga], da[ga]); }); if (da.tipo === "calcada") da.largura = da.faixaServico + da.faixaLivre + da.faixaAcesso; }); });
+return aa;
+}
+function B(Y, Z, _) {
+var $ = c(), aa = f(), ba = d(), ca = Y.avisos;
+var da = y(Y.def, Z.s, Y.tipos, Y.avisosRegiao, Z.lado);
+if (!da.tipo) return { s: Z.s, ok: false, motivo: "seção-tipo '" + da.id + "' não encontrada" };
+var ea = Y.via(da.regiao >= 0 ? x(Y.def)[da.regiao].tipo : Y.def.tipoPadrao);
+var fa = ea.secaoNoEixo(Z.s), ga = da.tipo;
+var ha = Math.max(0, fa.larguraE - ea.secao.larguraE), ia = Math.max(0, fa.larguraD - ea.secao.larguraD);
+var ja = { cotaEixo: fa.cotaEixo, iE: fa.iE, iD: fa.iD, larguraE: aa.larguraPista(ga.ladoE) + ha, larguraD: aa.larguraPista(ga.lado) + ia };
+var ka = aa.perfil(ga, ja), la = aa.medidasSecao(ga, ka);
+var ma = $.dirDireita(fa.az), na = $.estacaTxt(Z.s, Y.A.estaca);
+var oa = { s: Z.s, estaca: na, tipoPonto: Z.tipo, rotulo: Z.rotulo, x: fa.x, z: fa.z, az: fa.az, cotaEixo: fa.cotaEixo, regime: fa.regime, tipoId: da.id, regiao: da.regiao, ramo: Z.ramo || 0, nn: ma, perfil: ka, medidas: la, tipoSecao: ga, k: 0, ok: true };
+oa.medidasLado = { E: aa.medidasSecao(ga, { trechos: ka.trechos.filter(function (wa) { return wa.lado < 0; }) }), D: aa.medidasSecao(ga, { trechos: ka.trechos.filter(function (wa) { return wa.lado > 0; }) }) };
+oa.k = t(Y.A, Z.s, Y.def.passo > 0 ? Y.def.passo : n.passo);
+if (!Y.S) return oa;
+var pa = ka.formacao.map(function (wa) { return { off: wa.off, y: wa.y }; });
+var qa = p(Y.S, fa, ma, pa);
+oa.plat = { cA: qa.cA, cM: qa.cM, aA: qa.aA, aM: qa.aM, falhas: qa.falhas };
+var ra = ba.cotaTol(Y.S, fa.x, fa.z, fa.x, fa.z); oa.cotaTerreno = ra; oa.cotaVermelha = ra == null ? null : fa.cotaEixo - ra;
+if (Y.tal.ativo) {
+var sa = ka.formacao[0], ta = ka.formacao[ka.formacao.length - 1];
+oa.taludeE = s(Y.S, fa, ma, -1, sa.off, sa.y, Y.tal, ca, na); oa.taludeD = s(Y.S, fa, ma, 1, ta.off, ta.y, Y.tal, ca, na);
+[oa.taludeE, oa.taludeD].forEach(function (wa, xa) {
+if (!wa) return;
+var ya = wa.pts.map(function (Ga) { return { off: Ga.off, y: Ga.y }; }); if (xa === 0) ya.reverse();
+var za = p(Y.S, fa, ma, ya); wa.cA = za.cA; wa.cM = za.cM; wa.aA = za.aA; wa.aM = za.aM; wa.falhas = za.falhas;
+var Aa = 0, Ba = 0; for (var Ca = 0; Ca + 1 < wa.pts.length; Ca++) { var Da = wa.pts[Ca + 1].off - wa.pts[Ca].off, Ea = wa.pts[Ca + 1].y - wa.pts[Ca].y, Fa = Math.sqrt(Da * Da + Ea * Ea); Aa += Fa; Ba += Fa * (wa.pts[Ca].off + wa.pts[Ca + 1].off) / 2; }
+wa.superficie = Aa; wa.superficieM = Ba;
+});
+}
+var ua = oa.taludeE ? oa.taludeE.pts[oa.taludeE.pts.length - 1] : { off: ka.formacao[0].off, y: ka.formacao[0].y }, va = oa.taludeD ? oa.taludeD.pts[oa.taludeD.pts.length - 1] : { off: ka.formacao[ka.formacao.length - 1].off, y: ka.formacao[ka.formacao.length - 1].y };
+oa.peE = { off: ua.off, x: fa.x + ma[0] * ua.off, z: fa.z + ma[1] * ua.off, y: ua.y }; oa.peD = { off: va.off, x: fa.x + ma[0] * va.off, z: fa.z + ma[1] * va.off, y: va.y };
+oa.nn = ma;
+return oa;
+}
+function C(Y, Z, _) {
+_ = _ || {}; var $ = Date.now();
+var aa = c(), ba = f(), ca = e(), da = [], ea = [];
+var fa = { ok: false, avisos: da, pendencias: ea, estacoes: [], intervalos: [] };
+if (!Y || !Y.A || !Y.A.ok) { fa.motivo = "Eixo inválido."; return fa; }
+if (!Y.G || !Y.G.ok) { fa.motivo = "Greide inválido."; return fa; }
+var ga = {}; Object.keys(Y.tipos || {}).forEach(function (qa) { ga[qa] = ba.normalizar(Y.tipos[qa]); });
+if (!ga[Y.tipoPadrao]) { fa.motivo = "Seção-tipo padrão '" + Y.tipoPadrao + "' não encontrada."; return fa; }
+var ha = { ativo: !Y.talude || Y.talude.ativo !== false, corteH: Math.max(0.1, k(Y.talude && Y.talude.corteH, n.corteH)), aterroH: Math.max(0.1, k(Y.talude && Y.talude.aterroH, n.aterroH)), bAlturaH: k(Y.talude && Y.talude.bAlturaH, 0), bLargura: k(Y.talude && Y.talude.bLargura, 0), passoPe: n.passoPe, distMax: Math.max(5, k(Y.talude && Y.talude.distMax, n.distMax)) };
+if (ha.ativo && !(Y.talude && Y.talude.corteH != null && Y.talude.aterroH != null)) ea.push("Inclinação dos taludes: usado corte " + m(ha.corteH, 2) + " e aterro " + m(ha.aterroH, 2) + " (H:V) — valor inicial usual de projeto, confirmar com a geotecnia (não é norma). Estabilidade do talude não verificada.");
+var ia = {};
+function ja(qa) {
+if (ia[qa]) return ia[qa];
+var ra = ga[qa] || ga[Y.tipoPadrao];
+var sa = ba.secaoParaVia(ra, { super: Y.super, superelevMax: Y.superelevMax, fonte: Y.fonteSuper });
+var ta = ca.criarVia(Y.A, Y.G, sa); ia[qa] = ta; ta.avisos.forEach(function (ua) { if (da.indexOf(ua) < 0) da.push(ua); }); ta.pendencias.forEach(function (ua) { if (ea.indexOf(ua) < 0) ea.push(ua); });
+return ta;
+}
+Object.keys(ga).forEach(function (qa) { var ra = ba.validar(ga[qa]); ra.avisos.forEach(function (sa) { da.push("Seção " + qa + ": " + sa); }); ra.pendencias.forEach(function (sa) { ea.push("Seção " + qa + ": " + sa); }); });
+var ka = { def: Y, A: Y.A, G: Y.G, S: Z, tipos: ga, via: ja, tal: ha, avisos: da, avisosRegiao: [] };
+var la = u(Y, Y.A, Y.G), ma = {}, na = _.mudou || null;
+if (_.prev && _.prev.estacoes) _.prev.estacoes.forEach(function (qa) { ma[qa.s.toFixed(6) + "|" + qa.tipoId + "|" + (qa.ramo || 0)] = qa; });
+var oa = 0, pa = 0;
+la.forEach(function (qa) {
+var ra = y(Y, qa.s, ga, null, qa.lado), sa = qa.s.toFixed(6) + "|" + ra.id + "|" + (qa.ramo || 0), ta = ma[sa];
+var ua = !na || (qa.s >= k(na.s0, -Infinity) - 1e-9 && qa.s <= k(na.s1, Infinity) + 1e-9);
+var va;
+if (ta && !ua && _.prev && _.prev.S === Z) { va = ta; oa++; }
+else { va = B(ka, qa); pa++; }
+fa.estacoes.push(va);
+});
+ka.avisosRegiao.forEach(function (qa) { if (qa.indexOf("transicao-") !== 0) da.push(qa); });
+fa.reutilizadas = oa; fa.refeitas = pa; fa.S = Z; fa.tipos = ga; fa.def = Y; fa.tal = ha;
+if (!Z) { ea.push("Sem terreno: sem volumes de corte e aterro, sem talude."); }
+D(fa, Y);
+fa.ok = true; fa.ms = Date.now() - $;
+fa.texto = "Corredor do eixo " + (Y.A.def.nome || "") + ": " + fa.estacoes.length + " seções (passo " + m(Y.passo > 0 ? Y.passo : n.passo, 1) + " m + pontos notáveis). Volume entre seções V = L·(Ā − k·M̄) (média das áreas exatas sobre a triangulação, com a correção de curvatura de Pappus); camadas com espessura vertical; plataforma até a formação (fundo das camadas), talude do bordo da formação até o terreno.";
+return fa;
+}
+function D(Y, Z) {
+var _ = Y.estacoes, $, aa = { corteP: 0, aterroP: 0, corteT: 0, aterroT: 0, taludeArea: 0, revestimento: 0, sarjeta: 0, calcada: 0, canteiro: 0, ciclo: 0, meioFioM: 0, sarjetaM: 0, concretoMeioFio: 0, camadas: {}, camadasCalcada: {}, comprimento: 0 };
+Y.intervalos = [];
+var ba = h(), ca = [];
+for ($ = 0; $ < _.length; $++) {
+var da = _[$], ea = null;
+if ($ > 0) {
+var fa = _[$ - 1], ga = da.s - fa.s;
+if (ga > 1e-9 && fa.ok && da.ok && v(fa, da)) {
+var ha = F(Z, fa.s, da.s);
+ea = { de: fa.s, ate: da.s, L: ga, k: ha, estacaDe: fa.estaca, estacaAte: da.estaca };
+var ia = function (ua, va, wa, xa) { return ga * ((ua + va) / 2 - ha * (wa + xa) / 2); };
+var ja = w(Z, fa.s, da.s); if (ja.E || ja.D) ea.aberto = ja;
+if (fa.plat && da.plat) {
+ea.corteP = ia(fa.plat.cA, da.plat.cA, fa.plat.cM, da.plat.cM); ea.aterroP = ia(fa.plat.aA, da.plat.aA, fa.plat.aM, da.plat.aM);
+var ka = 0, la = 0, ma = 0;
+["taludeE", "taludeD"].forEach(function (ua) { var va = fa[ua], wa = da[ua]; if (!va || !wa || ja[ua.slice(-1)]) return; ka += ia(va.cA, wa.cA, va.cM, wa.cM); la += ia(va.aA, wa.aA, va.aM, wa.aM); ma += ga * ((va.superficie + wa.superficie) / 2 - ha * (va.superficieM + wa.superficieM) / 2); });
+ea.corteT = ka; ea.aterroT = la; ea.taludeArea = ma;
+aa.corteP += ea.corteP; aa.aterroP += ea.aterroP; aa.corteT += ka; aa.aterroT += la; aa.taludeArea += ma;
+}
+var na = fa.medidas, oa = da.medidas;
+["revestimento", "sarjeta", "calcada", "canteiro", "ciclo"].forEach(function (ua) { var va = ia(na[ua].A, oa[ua].A, na[ua].M, oa[ua].M); ea[ua] = va; aa[ua] += va; });
+Object.keys(na.camadas).forEach(function (ua) { var va = ia(na.camadas[ua].A, oa.camadas[ua] ? oa.camadas[ua].A : 0, na.camadas[ua].M, oa.camadas[ua] ? oa.camadas[ua].M : 0); aa.camadas[ua] = aa.camadas[ua] || { volume: 0, material: na.camadas[ua].material, nome: na.camadas[ua].nome, espessura: na.camadas[ua].espessura }; aa.camadas[ua].volume += va; (ea.camadas = ea.camadas || {})[ua] = va; });
+Object.keys(na.camadasCalcada).forEach(function (ua) { var va = ia(na.camadasCalcada[ua].A, oa.camadasCalcada[ua] ? oa.camadasCalcada[ua].A : 0, na.camadasCalcada[ua].M, oa.camadasCalcada[ua] ? oa.camadasCalcada[ua].M : 0); aa.camadasCalcada[ua] = aa.camadasCalcada[ua] || { volume: 0, material: na.camadasCalcada[ua].material, nome: na.camadasCalcada[ua].nome, espessura: na.camadasCalcada[ua].espessura }; aa.camadasCalcada[ua].volume += va; });
+aa.concretoMeioFio += ia(na.concretoMeioFio.A, oa.concretoMeioFio.A, na.concretoMeioFio.M, oa.concretoMeioFio.M);
+var pa = E(fa, "meio_fio"), qa = E(da, "meio_fio"), ra = E(fa, "sarjeta"), sa = E(da, "sarjeta");
+ea.meioFioM = ia(pa.n, qa.n, pa.m, qa.m); ea.sarjetaM = ia(ra.n, sa.n, ra.m, sa.m); aa.meioFioM += ea.meioFioM; aa.sarjetaM += ea.sarjetaM;
+["E", "D"].forEach(function (ua) {
+if (!ja[ua]) return;
+var va = ua === "E" ? -1 : 1, wa = fa.medidasLado[ua], xa = da.medidasLado[ua];
+["calcada", "sarjeta"].forEach(function (Fa) { var Ga = ia(wa[Fa].A, xa[Fa].A, wa[Fa].M, xa[Fa].M); ea[Fa] -= Ga; aa[Fa] -= Ga; });
+Object.keys(wa.camadasCalcada).forEach(function (Fa) { var Ga = ia(wa.camadasCalcada[Fa].A, xa.camadasCalcada[Fa] ? xa.camadasCalcada[Fa].A : 0, wa.camadasCalcada[Fa].M, xa.camadasCalcada[Fa] ? xa.camadasCalcada[Fa].M : 0); aa.camadasCalcada[Fa].volume -= Ga; });
+Object.keys(na.camadas).forEach(function (Fa) { var Ga = na.camadas[Fa].espessura, Ha = ia(wa.sarjeta.A * Ga, xa.sarjeta.A * Ga, wa.sarjeta.M * Ga, xa.sarjeta.M * Ga); aa.camadas[Fa].volume -= Ha; ea.camadas[Fa] -= Ha; });
+var ya = ia(wa.concretoMeioFio.A, xa.concretoMeioFio.A, wa.concretoMeioFio.M, xa.concretoMeioFio.M); aa.concretoMeioFio -= ya;
+var za = E(fa, "meio_fio", va), Aa = E(da, "meio_fio", va), Ba = E(fa, "sarjeta", va), Ca = E(da, "sarjeta", va);
+var Da = ia(za.n, Aa.n, za.m, Aa.m), Ea = ia(Ba.n, Ca.n, Ba.m, Ca.m); ea.meioFioM -= Da; ea.sarjetaM -= Ea; aa.meioFioM -= Da; aa.sarjetaM -= Ea;
+});
+aa.comprimento += ga;
+}
+}
+if (ea) Y.intervalos.push(ea);
+if (da.plat) { ca.push({ s: da.s, volC: ea && ea.corteP != null ? ea.corteP + ea.corteT : 0, volA: ea && ea.aterroP != null ? ea.aterroP + ea.aterroT : 0, estaca: da.estaca }); }
+}
+Y.totais = aa; Y.volCorte = aa.corteP + aa.corteT; Y.volAterro = aa.aterroP + aa.aterroT;
+var ta = k(Z.fh, null); if (ta == null || !(ta > 0)) { if (Y.estacoes.some(function (ua) { return ua.plat; })) Y.pendencias.push("Fh (fator de homogeneização) não informado: usado 1,000 — informar com a fonte (ensaio do solo)."); ta = 1; }
+Y.fh = ta;
+if (ca.length >= 2 && ba) { Y.linear = ba.linear(ca, { fh: ta }); Y.resumo = Y.linear.ok ? ba.resumo(Y.linear, { dmtBotaFora: Z.dmtBotaFora, dmtEmprestimo: Z.dmtEmprestimo }) : null; }
+}
+function E(Y, Z, _) {
+var $ = 0, aa = 0;
+Y.perfil.trechos.forEach(function (ba) {
+if (ba.cls !== Z || (_ != null && ba.lado !== _)) return;
+if (Z === "meio_fio") { $++; aa += ba.sinal > 0 ? (ba.lado > 0 ? ba.off0 : ba.off1) : (ba.lado > 0 ? ba.off0 : ba.off1); }
+else { $++; aa += (ba.off0 + ba.off1) / 2; }
+});
+return { n: $, m: aa };
+}
+function F(Y, Z, _) {
+return t(Y.A, (Z + _) / 2, _ - Z);
+}
+var G = { corte: "terra", aterro: "grama", zero: "grama" };
+function H() { return b("InfFamilias", "./inffamilias.js"); }
+function I(Y, Z) { var _ = Math.imul((Y * 73856093) ^ (Z * 19349663), 2654435761) >>> 0; return _ / 4294967296; }
+function J(Y) { Y = Math.max(0, Math.min(1, Y)); return Y * Y * (3 - 2 * Y); }
+function K(Y, Z) {
+var _ = Y.perfil.pontos, $;
+for ($ = 0; $ + 1 < _.length; $++) if (Z >= _[$].off - 1e-9 && Z <= _[$ + 1].off + 1e-9 && _[$ + 1].off - _[$].off > 1e-9) return _[$].y + (_[$ + 1].y - _[$].y) * (Z - _[$].off) / (_[$ + 1].off - _[$].off);
+return _[_.length - 1].y;
+}
+function L(Y, Z) {
+var _ = Y.pos.length / 3, $;
+for ($ = 0; $ < Z.pos.length; $++) Y.pos.push(Z.pos[$]); for ($ = 0; $ < Z.nor.length; $++) Y.nor.push(Z.nor[$]); for ($ = 0; $ < Z.uv.length; $++) Y.uv.push(Z.uv[$]);
+for ($ = 0; $ < Z.col.length; $++) Y.col.push(Z.col[$]); for ($ = 0; $ < Z.idx.length; $++) Y.idx.push(Z.idx[$] + _);
+}
+function M(Y, Z) {
+Z = Z || {};
+var _ = H(), $ = {}, aa = Y.estacoes, ba = Z.s0 != null ? Z.s0 : -Infinity, ca = Z.s1 != null ? Z.s1 : Infinity, da = 0;
+var ea = Y.def && Y.def.tipos ? Y.def.tipos[Y.def.tipoPadrao] : null, fa = Z.sinalizacao || (ea && ea.sinalizacao) || null, ga = fa ? (fa.desgaste ? 1 : 0.3) : 1;
+function ha(Ba, Ca, Da) {
+var Ea = Ba + "|" + Ca + "|" + (Da || "");
+if (!$[Ea]) {
+$[Ea] = { id: Ea, cls: Ba, material: Ca, pos: [], nor: [], uv: [], col: [], idx: [] };
+if (Da && _ && _.MATERIAIS[Da]) { var Fa = _.MATERIAIS[Da]; $[Ea].materialKey = Da; $[Ea].pbr = { slug: Fa.slug, cor: Fa.cor, rug: Fa.rug, metal: Fa.metal, tom: Fa.tom || null, soRelevo: !!Fa.soRelevo }; }
+}
+return $[Ea];
+}
+function ia(Ba, Ca, Da) { return _ ? _.materialDaClasse(Ba, Ca, Da) : null; }
+function ja(Ba, Ca, Da, Ea, Fa, Ga, Ha, Ia, Ja, Ka, La, Ma, Na) {
+var Oa = Ba.pos.length / 3;
+[Ca, Da, Fa, Ea].forEach(function ($a, ab) { Ba.pos.push($a[0], $a[1], $a[2]); });
+var Pa = Da[0] - Ca[0], Qa = Da[1] - Ca[1], Ra = Da[2] - Ca[2], Sa = Ea[0] - Ca[0], Ta = Ea[1] - Ca[1], Ua = Ea[2] - Ca[2];
+var Va = Qa * Ua - Ra * Ta, Wa = Ra * Sa - Pa * Ua, Xa = Pa * Ta - Qa * Sa, Ya = Math.sqrt(Va * Va + Wa * Wa + Xa * Xa) || 1;
+if (Wa < 0) { Va = -Va; Wa = -Wa; Xa = -Xa; }
+Va /= Ya; Wa /= Ya; Xa /= Ya;
+for (var Za = 0; Za < 4; Za++) Ba.nor.push(Va, Wa, Xa);
+var _a = [Ka == null ? 1 : Ka, La == null ? 1 : La, Na == null ? 1 : Na, Ma == null ? 1 : Ma]; _a.forEach(function ($a) { Ba.col.push($a, $a, $a); });
+Ba.uv.push(Ga, Ia, Ha, Ia, Ha, Ja, Ga, Ja);
+if (Wa >= 0) Ba.idx.push(Oa, Oa + 1, Oa + 2, Oa, Oa + 2, Oa + 3); else Ba.idx.push(Oa, Oa + 2, Oa + 1, Oa, Oa + 3, Oa + 2);
+da++;
+}
+function ka(Ba, Ca, Da) { return [Ba.x + Ba.nn[0] * Ca, Da, Ba.z + Ba.nn[1] * Ca]; }
+function la(Ba, Ca, Da) { return [Ba[0] + (Ca[0] - Ba[0]) * Da, Ba[1] + (Ca[1] - Ba[1]) * Da, Ba[2] + (Ca[2] - Ba[2]) * Da]; }
+function ma(Ba, Ca, Da, Ea, Fa, Ga, Ha, Ia) {
+var Ja, Ka;
+for (Ja = 0; Ja < Ha; Ja++) {
+var La = Ja / Ha, Ma = (Ja + 1) / Ha, Na = Ca.s + (Da.s - Ca.s) * La, Oa = Ca.s + (Da.s - Ca.s) * Ma;
+for (Ka = 0; Ka < Ga; Ka++) {
+var Pa = Ka / Ga, Qa = (Ka + 1) / Ga;
+function pt(Ra, Sa) { var Ta = ka(Ca, Ea.off0 + (Ea.off1 - Ea.off0) * Ra, Ea.y0 + (Ea.y1 - Ea.y0) * Ra), Ua = ka(Da, Fa.off0 + (Fa.off1 - Fa.off0) * Ra, Fa.y0 + (Fa.y1 - Fa.y0) * Ra); return la(Ta, Ua, Sa); }
+function of(Ra, Sa) { return (Ea.off0 + (Ea.off1 - Ea.off0) * Ra) * (1 - Sa) + (Fa.off0 + (Fa.off1 - Fa.off0) * Ra) * Sa; }
+ja(Ba, pt(Pa, La), pt(Qa, La), pt(Pa, Ma), pt(Qa, Ma), of(Pa, La), of(Qa, La), Na, Oa, Ia(of(Pa, La), Na, Pa), Ia(of(Qa, La), Na, Qa), Ia(of(Pa, Ma), Oa, Pa), Ia(of(Qa, Ma), Oa, Qa));
+}
+}
+}
+var na = { "-1": null, "1": null }, oa = !!_ && !Z.meioFioSimples;
+function pa(Ba) {
+var Ca = na[String(Ba)]; na[String(Ba)] = null; if (!Ca || Ca.pts.length < 2) return;
+var Da = [0], Ea; for (Ea = 1; Ea < Ca.pts.length; Ea++) Da.push(Da[Ea - 1] + Math.sqrt(Math.pow(Ca.pts[Ea][0] - Ca.pts[Ea - 1][0], 2) + Math.pow(Ca.pts[Ea][2] - Ca.pts[Ea - 1][2], 2)));
+function Fa(Ja) { var Ka = 1; while (Ka < Ca.ss.length - 1 && Ca.ss[Ka] < Ja) Ka++; var La = (Ja - Ca.ss[Ka - 1]) / ((Ca.ss[Ka] - Ca.ss[Ka - 1]) || 1); return Da[Ka - 1] + (Da[Ka] - Da[Ka - 1]) * Math.max(0, Math.min(1, La)); }
+var Ga = []; l(Z.rebaixos).forEach(function (Ja) { if (Ja.lado !== Ba) return; var Ka = (Ja.largura || 1) / 2; if (Ja.s + Ka < Ca.ss[0] || Ja.s - Ka > Ca.ss[Ca.ss.length - 1]) return; Ga.push({ s0: Fa(Math.max(Ca.ss[0], Ja.s - Ka)), s1: Fa(Math.min(Ca.ss[Ca.ss.length - 1], Ja.s + Ka)), altura: Ja.altura == null ? 0 : Ja.altura, rampa: Ja.rampa == null ? 0.05 : Ja.rampa }); });
+var Ha = _.meioFio(Ca.pts, { lado: Ba, altura: Ca.t.altura, topo: Ca.t.topo, base: Ca.t.base, raio: Ca.t.raio, embutido: Ca.t.embutido, rebaixos: Ga });
+var Ia = ha("meio_fio", Ca.t.material || "concreto_liso_claro", ia("meio_fio", Ca.t.material || "concreto_liso_claro")); Ha.grupos.forEach(function (Ja) { L(Ia, Ja); }); da += Ha.medidas.nSegmentos;
+}
+for (var qa = 1; qa < aa.length; qa++) {
+var ra = aa[qa - 1], sa = aa[qa];
+if (!ra.ok || !sa.ok || !v(ra, sa) || sa.s - ra.s < 1e-9 || sa.s < ba || ra.s > ca || ra.perfil.trechos.length !== sa.perfil.trechos.length) { pa(-1); pa(1); continue; }
+var ta = w(Y.def, ra.s, sa.s);
+var ua = { "-1": false, "1": false };
+ra.perfil.trechos.forEach(function (Ba, Ca) {
+var Da = Ba.lado < 0 ? ta.E : ta.D;
+if (Da && (Ba.cls === "meio_fio" || Ba.cls === "sarjeta" || Ba.cls === "calcada")) return;
+var Ea = sa.perfil.trechos[Ca];
+if (oa && Ba.cls === "meio_fio" && Ba.sinal > 0) {
+var Fa = Ba.lado, Ga = Fa > 0 ? Ba.off0 : Ba.off1, Ha = Fa > 0 ? Ba.y0 : Ba.y1, Ia = Fa > 0 ? Ea.off0 : Ea.off1, Ja = Fa > 0 ? Ea.y0 : Ea.y1, Ka = na[String(Fa)];
+if (!Ka || Ka.ult !== ra) { pa(Fa); Ka = na[String(Fa)] = { t: Ba, pts: [[ra.x + ra.nn[0] * Ga, Ha, ra.z + ra.nn[1] * Ga]], ss: [ra.s], ult: ra }; }
+Ka.pts.push([sa.x + sa.nn[0] * Ia, Ja, sa.z + sa.nn[1] * Ia]); Ka.ss.push(sa.s); Ka.ult = sa; ua[String(Fa)] = true; return;
+}
+var La = N(Ba), Ma = N(Ea);
+if (La.length !== Ma.length) return;
+var Na = Ba.material || "concreto_liso_claro", Oa = ha(Ba.cls, Na, ia(Ba.cls, Na));
+if (Ba.cls === "pista" || Ba.cls === "ciclo") {
+var Pa = Ba.off1 - Ba.off0, Qa = (Ba.off0 + Ba.off1) / 2, Ra = Math.max(2, Math.ceil(Pa / 0.3)), Sa = Math.max(1, Math.ceil((sa.s - ra.s) / 2.5));
+var Ta = ra.perfil.trechos[Ba.lado > 0 ? Ca + 1 : Ca - 1], Ua = Ta && Ta.cls === "sarjeta" ? (Ba.lado > 0 ? 1 : 0) : -1;
+ma(Oa, ra, sa, Ba, Ea, Ra, Sa, function (_a, $a, ab) {
+var bb = _ ? _.asfaltoVar(_a - Qa, $a, Pa) : 1; bb = 1 + (bb - 1) * ga;
+if (Ua >= 0) { var cb = Ua === 1 ? 1 - ab : ab; bb *= 0.84 + 0.16 * J(cb * Pa / 0.18); }
+return bb;
+});
+return;
+}
+if (Ba.cls === "sarjeta") {
+var Va = Ba.off1 - Ba.off0, Wa = Math.max(3, Math.ceil(Va / 0.06)), Xa = Math.max(1, Math.ceil((sa.s - ra.s) / 2.5)), Ya = Ba.lado;
+ma(Oa, ra, sa, Ba, Ea, Wa, Xa, function (_a, $a, ab) {
+var bb = Ya > 0 ? ab * Va : (1 - ab) * Va, cb = Va - bb;
+var db = 0.66 + 0.34 * J(bb / 0.2); db *= 0.9 + 0.1 * J(cb / 0.05);
+return db * (1 + (I(Math.round($a * 2), 7) - 0.5) * 0.08);
+});
+return;
+}
+for (var Za = 0; Za + 1 < La.length; Za++) {
+if (Math.abs(La[Za + 1][0] - La[Za][0]) < 1e-9 && Math.abs(La[Za + 1][1] - La[Za][1]) < 1e-9) continue;
+ja(Oa, ka(ra, La[Za][0], La[Za][1]), ka(ra, La[Za + 1][0], La[Za + 1][1]), ka(sa, Ma[Za][0], Ma[Za][1]), ka(sa, Ma[Za + 1][0], Ma[Za + 1][1]), La[Za][0], La[Za + 1][0], ra.s, sa.s);
+}
+});
+if (oa) { if (!ua["-1"]) pa(-1); if (!ua["1"]) pa(1); }
+["E", "D"].forEach(function (Ba) {
+if (ta[Ba]) return;
+var Ca = Ba === "E" ? ra.perfil.trechos[0] : ra.perfil.trechos[ra.perfil.trechos.length - 1], Da = Ba === "E" ? sa.perfil.trechos[0] : sa.perfil.trechos[sa.perfil.trechos.length - 1];
+var Ea = Ba === "E" ? Ca.off0 : Ca.off1, Fa = Ba === "E" ? Ca.y0 : Ca.y1, Ga = Ba === "E" ? Ca.yf0 : Ca.yf1, Ha = Ba === "E" ? Da.off0 : Da.off1, Ia = Ba === "E" ? Da.y0 : Da.y1, Ja = Ba === "E" ? Da.yf0 : Da.yf1;
+ja(ha("parede", "concreto_liso_claro", ia("parede", "concreto_liso_claro")), ka(ra, Ea, Fa), ka(ra, Ea, Ga), ka(sa, Ha, Ia), ka(sa, Ha, Ja), 0, 1, ra.s, sa.s);
+var Ka = ra["talude" + Ba], La = sa["talude" + Ba];
+if (Ka && La && Ka.pts.length > 1 && La.pts.length > 1) {
+var Ma = 6, Na = O(Ka.pts, Ma), Oa = O(La.pts, Ma), Pa = G[Ka.tipo] || "grama", Qa = ha("talude", Pa, ia("talude", Pa, Ka.tipo));
+for (var Ra = 0; Ra + 1 < Ma; Ra++) ja(Qa, ka(ra, Na[Ra][0], Na[Ra][1]), ka(ra, Na[Ra + 1][0], Na[Ra + 1][1]), ka(sa, Oa[Ra][0], Oa[Ra][1]), ka(sa, Oa[Ra + 1][0], Oa[Ra + 1][1]), Na[Ra][0], Na[Ra + 1][0], ra.s, sa.s);
+}
+});
+}
+if (oa) { pa(-1); pa(1); }
+if (fa && _) {
+var va = null, wa = null, xa = 0.0035;
+function faixaTinta(Ba, Ca, Da, Ea, Fa, Ga, Ha) {
+var Ia = (Ea - Ca.s) / (Da.s - Ca.s), Ja = (Fa - Ca.s) / (Da.s - Ca.s), Ka = Ha / 2;
+function La(Va, Wa) { return ka(Va, Wa, K(Va, Ga) + xa); }
+function Ma(Va, Wa) { return ka(Va, Wa, K(Va, Ga) + 0.0004); }
+var Na = la(La(Ca, Ga - Ka), La(Da, Ga - Ka), Ia), Oa = la(La(Ca, Ga + Ka), La(Da, Ga + Ka), Ia), Pa = la(La(Ca, Ga - Ka), La(Da, Ga - Ka), Ja), Qa = la(La(Ca, Ga + Ka), La(Da, Ga + Ka), Ja);
+var Ra = la(Ma(Ca, Ga - Ka), Ma(Da, Ga - Ka), Ia), Sa = la(Ma(Ca, Ga + Ka), Ma(Da, Ga + Ka), Ia), Ta = la(Ma(Ca, Ga - Ka), Ma(Da, Ga - Ka), Ja), Ua = la(Ma(Ca, Ga + Ka), Ma(Da, Ga + Ka), Ja);
+ja(Ba, Na, Oa, Pa, Qa, Ga - Ka, Ga + Ka, Ea, Fa, 1.04, 1.04, 1.04, 1.04);
+ja(Ba, Ra, Na, Ta, Pa, Ga - Ka, Ga - Ka, Ea, Fa, 0.8, 0.8, 0.8, 0.8); ja(Ba, Sa, Oa, Ua, Qa, Ga + Ka, Ga + Ka, Ea, Fa, 0.8, 0.8, 0.8, 0.8);
+}
+function linhaCont(Ba, Ca, Da, Ea) {
+for (var Fa = 1; Fa < aa.length; Fa++) {
+var Ga = aa[Fa - 1], Ha = aa[Fa]; if (!Ga.ok || !Ha.ok || !v(Ga, Ha) || Ha.s - Ga.s < 1e-9 || Ha.s < ba || Ga.s > ca) continue;
+if (Ea) { var Ia = w(Y.def, Ga.s, Ha.s); if (Ea < 0 ? Ia.E : Ia.D) continue; }
+faixaTinta(Ba, Ga, Ha, Math.max(Ga.s, ba), Math.min(Ha.s, ca), Ca, Da);
+}
+}
+function linhaTraco(Ba, Ca, Da, Ea, Fa) {
+var Ga = aa.length ? aa[0].s : 0, Ha = Ea + Fa;
+for (var Ia = 1; Ia < aa.length; Ia++) {
+var Ja = aa[Ia - 1], Ka = aa[Ia]; if (!Ja.ok || !Ka.ok || !v(Ja, Ka) || Ka.s - Ja.s < 1e-9 || Ka.s < ba || Ja.s > ca) continue;
+for (var La = Math.floor((Ja.s - Ga) / Ha) - 1; Ga + La * Ha < Ka.s; La++) {
+var Ma = Ga + La * Ha + Fa / 2, Na = Ma + Ea, Oa = Math.max(Ma, Ja.s, ba), Pa = Math.min(Na, Ka.s, ca);
+if (Pa - Oa > 0.05) faixaTinta(Ba, Ja, Ka, Oa, Pa, Ca, Da);
+}
+}
+}
+var ya = fa.largura;
+if (fa.central !== "nenhuma") {
+va = ha("marcacao", "faixa_amarela", "faixa_amarela");
+if (fa.central === "dupla") { linhaCont(va, -ya, ya, 0); linhaCont(va, ya, ya, 0); }
+else if (fa.central === "continua") linhaCont(va, 0, ya, 0);
+else linhaTraco(va, 0, ya, fa.traco, fa.vao);
+}
+if (fa.bordas) {
+wa = ha("marcacao", "faixa_branca", "faixa_branca");
+var za = null, Aa = null; aa.forEach(function (Ba) { if (Ba.ok && za == null) { var Ca = Ba.perfil.trechos.filter(function (Da) { return Da.cls === "pista"; }); if (Ca.length) { za = Math.max.apply(null, Ca.map(function (Da) { return Da.off1; })); Aa = Math.min.apply(null, Ca.map(function (Da) { return Da.off0; })); } } });
+if (za != null) { linhaCont(wa, za - 0.15, ya, 1); linhaCont(wa, Aa + 0.15, ya, -1); }
+}
+}
+return { grupos: Object.keys($).map(function (Ba) { return $[Ba]; }).filter(function (Ba) { return Ba.idx.length; }), nQuads: da };
+}
+function N(Y) { return Y.sub ? Y.sub : [[Y.off0, Y.y0], [Y.off1, Y.y1]]; }
+function O(Y, Z) {
+var _ = [], $ = Y.length, aa = 0, ba = [0], ca; for (ca = 1; ca < $; ca++) { aa += Math.abs(Y[ca].off - Y[ca - 1].off) + 1e-12; ba.push(aa); }
+for (ca = 0; ca < Z; ca++) { var da = aa * ca / (Z - 1), ea = 1; while (ea < $ - 1 && ba[ea] < da) ea++; var fa = (da - ba[ea - 1]) / (ba[ea] - ba[ea - 1] || 1); _.push([Y[ea - 1].off + (Y[ea].off - Y[ea - 1].off) * fa, Y[ea - 1].y + (Y[ea].y - Y[ea - 1].y) * fa]); }
+return _;
+}
+function P(Y, Z, _) { return ((Z[0] - Y[0]) * (_[1] - Y[1]) - (_[0] - Y[0]) * (Z[1] - Y[1])) / 2; }
+function Q(Y, Z, _) {
+var $ = [], aa = [], ba = Y.length, ca;
+function da(ka) { return (_[0] - Z[0]) * (ka[1] - Z[1]) - (_[1] - Z[1]) * (ka[0] - Z[0]); }
+for (ca = 0; ca < ba; ca++) {
+var ea = Y[ca], fa = Y[(ca + 1) % ba], ga = da(ea), ha = da(fa);
+if (ga >= 0) $.push(ea); if (ga <= 0) aa.push(ea);
+if ((ga > 0 && ha < 0) || (ga < 0 && ha > 0)) { var ia = ga / (ga - ha), ja = [ea[0] + (fa[0] - ea[0]) * ia, ea[1] + (fa[1] - ea[1]) * ia]; $.push(ja); aa.push(ja); }
+}
+return { dentro: $, fora: aa };
+}
+function R(Y, Z) {
+var _ = [], $ = Y, aa;
+for (aa = 0; aa < 3 && $.length >= 3; aa++) {
+var ba = Q($, Z[aa], Z[(aa + 1) % 3]);
+if (ba.fora.length >= 3 && Math.abs(S(ba.fora)) > 1e-9) _.push(ba.fora);
+$ = ba.dentro;
+}
+return _;
+}
+function S(Y) { var Z = 0, _ = Y.length; for (var $ = 0; $ < _; $++) { var aa = Y[$], ba = Y[($ + 1) % _]; Z += aa[0] * ba[1] - ba[0] * aa[1]; } return Z / 2; }
+function T(Y, Z) {
+var _ = null; Y.perfil.trechos.forEach(function (aa) { if (aa.cls === "meio_fio" && aa.lado === Z && !_) _ = aa; });
+var $ = _ ? (Z > 0 ? _.off0 : _.off1) : (Z > 0 ? Y.perfil.offD : Y.perfil.offE);
+return [Y.x + Y.nn[0] * $, Y.z + Y.nn[1] * $];
+}
+function U(Y) {
+var Z = Y.map(function (ka) { return ka.slice(); }), _ = [], $, aa = 0;
+if (Z.length < 3) return _;
+if (S(Z) < 0) Z.reverse();
+function ba(ka, la, ma, na) { var oa = P(ka, la, ma), pa = P(ka, ma, na), qa = P(ka, na, la); return !((oa < -1e-12 || pa < -1e-12 || qa < -1e-12) && (oa > 1e-12 || pa > 1e-12 || qa > 1e-12)); }
+while (Z.length > 3 && aa++ < 20000) {
+$ = Z.length; var ca = false;
+for (var da = 0; da < $; da++) {
+var ea = Z[(da + $ - 1) % $], fa = Z[da], ga = Z[(da + 1) % $];
+if (P(ea, fa, ga) <= 1e-12) continue;
+var ha = true; for (var ia = 0; ia < $; ia++) { if (ia === da || ia === (da + 1) % $ || ia === (da + $ - 1) % $) continue; var ja = Z[ia]; if ((ja[0] === ea[0] && ja[1] === ea[1]) || (ja[0] === fa[0] && ja[1] === fa[1]) || (ja[0] === ga[0] && ja[1] === ga[1])) continue; if (ba(ja, ea, fa, ga)) { ha = false; break; } }
+if (!ha) continue;
+_.push([ea, fa, ga]); Z.splice(da, 1); ca = true; break;
+}
+if (!ca) { _.push([Z[0], Z[1], Z[2]]); Z.splice(1, 1); }
+}
+if (Z.length === 3 && Math.abs(P(Z[0], Z[1], Z[2])) > 1e-12) _.push([Z[0], Z[1], Z[2]]);
+return _;
+}
+function V(Y, Z, _) {
+var $ = { removidos: {}, pecas: [] }; if (!Y || !Y.ok) return $;
+var aa = (Array.isArray(Z) ? Z : [Z]).filter(function (fa) { return fa && fa.estacoes; }), ba = [], ca;
+if (!aa.length && !l(_).length) return $;
+aa.forEach(function (fa) { var ga = fa.estacoes;
+for (ca = 1; ca < ga.length; ca++) {
+var ha = ga[ca - 1], ia = ga[ca]; if (!ha.ok || !ia.ok || !ha.peE || !ia.peE || !v(ha, ia) || ia.s - ha.s < 1e-9) continue;
+var ja = w(fa.def, ha.s, ia.s), ka = ja.E ? T(ha, -1) : [ha.peE.x, ha.peE.z], la = ja.E ? T(ia, -1) : [ia.peE.x, ia.peE.z], ma = ja.D ? T(ha, 1) : [ha.peD.x, ha.peD.z], na = ja.D ? T(ia, 1) : [ia.peD.x, ia.peD.z];
+var oa = [ka, la, na, ma];
+[[oa[0], oa[1], oa[2]], [oa[0], oa[2], oa[3]]].forEach(function (pa) { var qa = P(pa[0], pa[1], pa[2]); if (Math.abs(qa) < 1e-10) return; ba.push(qa > 0 ? pa : [pa[0], pa[2], pa[1]]); });
+}
+});
+l(_).forEach(function (fa) { U(fa).forEach(function (ga) { var ha = P(ga[0], ga[1], ga[2]); if (Math.abs(ha) < 1e-10) return; ba.push(ha > 0 ? ga : [ga[0], ga[2], ga[1]]); }); });
+var da = 20, ea = {};
+ba.forEach(function (fa, ga) {
+var ha = Math.min(fa[0][0], fa[1][0], fa[2][0]), ia = Math.max(fa[0][0], fa[1][0], fa[2][0]), ja = Math.min(fa[0][1], fa[1][1], fa[2][1]), ka = Math.max(fa[0][1], fa[1][1], fa[2][1]);
+for (var la = Math.floor(ha / da); la <= Math.floor(ia / da); la++) for (var ma = Math.floor(ja / da); ma <= Math.floor(ka / da); ma++) (ea[la + "|" + ma] = ea[la + "|" + ma] || []).push(ga);
+});
+Y.T.forEach(function (fa, ga) {
+var ha = [Y.P[fa[0]], Y.P[fa[1]], Y.P[fa[2]]], ia = Math.min(ha[0][0], ha[1][0], ha[2][0]), ja = Math.max(ha[0][0], ha[1][0], ha[2][0]), ka = Math.min(ha[0][1], ha[1][1], ha[2][1]), la = Math.max(ha[0][1], ha[1][1], ha[2][1]);
+var ma = {}, na = [], oa, pa;
+for (oa = Math.floor(ia / da); oa <= Math.floor(ja / da); oa++) for (pa = Math.floor(ka / da); pa <= Math.floor(la / da); pa++) { var qa = ea[oa + "|" + pa]; if (qa) qa.forEach(function (ya) { if (!ma[ya]) { ma[ya] = 1; na.push(ya); } }); }
+if (!na.length) return;
+var ra = [[ha[0][0], ha[0][1]], [ha[1][0], ha[1][1]], [ha[2][0], ha[2][1]]]; if (P(ra[0], ra[1], ra[2]) < 0) ra = [ra[0], ra[2], ra[1]];
+var sa = [ra], ta = false;
+na.forEach(function (ya) {
+var za = ba[ya], Aa = [];
+sa.forEach(function (Ba) {
+var Ca = Math.min(za[0][0], za[1][0], za[2][0]), Da = Math.max(za[0][0], za[1][0], za[2][0]), Ea = Math.min(za[0][1], za[1][1], za[2][1]), Fa = Math.max(za[0][1], za[1][1], za[2][1]), Ga = 1e18, Ha = -1e18, Ia = 1e18, Ja = -1e18;
+Ba.forEach(function (Na) { Ga = Math.min(Ga, Na[0]); Ha = Math.max(Ha, Na[0]); Ia = Math.min(Ia, Na[1]); Ja = Math.max(Ja, Na[1]); });
+if (Ha < Ca || Ga > Da || Ja < Ea || Ia > Fa) { Aa.push(Ba); return; }
+var Ka = R(Ba, za); var La = Math.abs(S(Ba)), Ma = 0; Ka.forEach(function (Na) { Ma += Math.abs(S(Na)); });
+if (Ma < La - 1e-9) ta = true;
+Ka.forEach(function (Na) { Aa.push(Na); });
+});
+sa = Aa;
+});
+if (!ta) return;
+$.removidos[ga] = 1;
+var ua = Y.P[fa[0]], va = Y.P[fa[1]], wa = Y.P[fa[2]], xa = i().plano3([ua[0], ua[1], ua[2]], [va[0], va[1], va[2]], [wa[0], wa[1], wa[2]]);
+sa.forEach(function (ya) {
+if (ya.length < 3 || Math.abs(S(ya)) < 1e-9) return;
+var za = function (Ba) { return xa.a + xa.b * Ba[0] + xa.c * Ba[1]; };
+for (var Aa = 1; Aa + 1 < ya.length; Aa++) $.pecas.push([ya[0][0], za(ya[0]), ya[0][1], ya[Aa][0], za(ya[Aa]), ya[Aa][1], ya[Aa + 1][0], za(ya[Aa + 1]), ya[Aa + 1][1]]);
+});
+});
+return $;
+}
+function W(Y) {
+var Z = [];
+Y.estacoes.forEach(function (_, $) {
+var aa = $ > 0 ? Y.intervalos.filter(function (ba) { return Math.abs(ba.ate - _.s) < 1e-9; })[0] : null;
+Z.push({ estaca: _.estaca, s: _.s, cotaEixo: _.cotaEixo, cotaTerreno: _.cotaTerreno, cotaVermelha: _.cotaVermelha, regime: _.regime, larguraTotal: _.perfil.larguraTotal, peE: _.taludeE ? _.taludeE.dist : null, peD: _.taludeD ? _.taludeD.dist : null,
+corte: _.plat ? _.plat.cA : null, aterro: _.plat ? _.plat.aA : null, volCorte: aa && aa.corteP != null ? aa.corteP + aa.corteT : null, volAterro: aa && aa.aterroP != null ? aa.aterroP + aa.aterroT : null });
+});
+return Z;
+}
+var X = { VERSAO: 1, PADROES: n, calcular: C, malha: M, recorteTerreno: V, tabela: W, integra: p, acharPe: s, tipoEm: y, curvatura: t, desnivel: r, agregar: D, triangular: U, aberto: w, facePt: T, mesmo: v };
+a.InfViaCorredor = X;
+if (typeof module !== "undefined" && module.exports) module.exports = X;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

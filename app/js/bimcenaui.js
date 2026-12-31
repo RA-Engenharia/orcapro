@@ -1,1076 +1,970 @@
-/* =====================================================================
- * bimcenaui.js — OrçaPRO CENA: a tela do módulo de apresentação (ES5; os motores entram por import()
- * só quando a Cena abre).
- *
- * Entrada: botão "NativBIM Cena" em Vista › Apresentação e na barra de título do BIM (ao lado de Pranchas).
- * O que a pessoa faz aqui, sem sair do projeto:
- *   · Biblioteca: arrastar móveis, luminárias e árvores para dentro da cena (objetos DA CENA — não entram
- *     no BIM nem no orçamento); clicar para selecionar, arrastar para mover, girar, escalar, excluir;
- *   · Materiais: clicar numa superfície (ou escolher na lista) e mudar cor, rugosidade, metal, verniz,
- *     relevo e escala da textura, na hora;
- *   · Ambiente: hora, data/estação, nuvens, céu, exposição;
- *   · Luzes: as luminárias do projeto por comando (ligar/desligar) e dia/entardecer/noite;
- *   · Câmeras: salvar vistas com miniatura, ir de uma a outra com transição suave;
- *   · Efeitos: raios de sol, vento, água em movimento, fogueira;
- *   · Cena: nome, salvar NO PROJETO (entidade bim_cenas), abrir outra, exportar a imagem, qualidade do aparelho.
- * Antes × depois: marca a imagem de agora e compara com a cena editada, com um divisor.
- * Desfazer / refazer cobrem tudo isso (BimCena.Historico); a cena é salva sozinha (autosave) no projeto.
- *
- * MOTOR PURO + FIAÇÃO FINA: as regras (estado, validação, desfazer, qualidade, tamanhos) moram em js/bimcena.js e são
- * testadas em node; este arquivo só liga isso ao motor ao vivo (js/bimrendervivo.js) e desenha os controles.
- *
- * ⚠ QUALIDADE PELO APARELHO. Antes de abrir, BimCena.classificarAparelho escolhe leve/alta/ultra pela placa; depois, a cada
- * segundo, BimCena.Controlador olha os quadros por segundo e reduz a RESOLUÇÃO (sem recompilar nada) se a imagem
- * passar de 3 s abaixo de 24 qps. Se nem no mínimo ficar fluido, a tela AVISA e oferece o nível abaixo — nunca troca
- * sozinha (trocar recompila a cena e leva tempo). A taxa só é julgada com a cena "quieta" (sem calcular luz, sem
- * comparar, aba visível): julgar durante o carregamento rebaixaria para sempre um aparelho bom.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var NOME = "NativBIM Cena";
-  function CE() { return global.BimCena; }
-  function V() { return global.BimRenderVivo; }
-  function BR() { return global.BimRender; }
-  function OB() { return global.BimCenaObjs; }
-  function ARM() { return global.BimCenaArm; }
-  function url(arq) { try { return new URL("js/" + arq, document.baseURI).href; } catch (e) { return "js/" + arq; } }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function toast(t, k, ms) { try { if (global.UI && global.UI.toast) global.UI.toast(t, k || "info", ms); } catch (e) {} }
-  /* [INF-R2] hora padrão: obra de infraestrutura abre no fim de tarde (sol baixo dá volume ao relevo); casa segue 15:00 */
-  function horaPadrao() { try { if (S && S.vivo && S.vivo.infra && S.vivo.infra.ativo) return "17:15"; if (global.InfCena && global.InfCena.superficieDaObra && global.InfCena.superficieDaObra()) return "17:15"; } catch (e) {} return "15:00"; }
-  function agora() { return (global.performance && performance.now) ? performance.now() : Date.now(); }
-  function fmt(v, d) { return v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: d || 0, minimumFractionDigits: d || 0 }); }
-
-  /* ------------------------------------------------------------ estilo (uma vez) */
-  var CSS =
-    ".cn-barra{position:absolute;left:10px;right:362px;top:10px;z-index:6;display:flex;gap:6px;align-items:center;flex-wrap:wrap;pointer-events:none;font-size:12px;color:#eef0f4}" +
-    ".cn-barra>*{pointer-events:auto}" +
-    ".cn-chip{background:rgba(10,12,16,.8);border-radius:9px;padding:4px 10px;display:flex;gap:6px;align-items:center}" +
-    ".cn-titulo{font-weight:600;letter-spacing:.02em}" +
-    ".cn-btn{background:rgba(10,12,16,.88);color:#eef0f4;border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit}" +
-    ".cn-btn:hover{border-color:#6ea8ff}.cn-btn[disabled]{opacity:.38;cursor:default;border-color:rgba(255,255,255,.12)}.cn-btn.on{background:#2f6fd6;border-color:#2f6fd6}" +
-    ".cn-painel{position:absolute;right:10px;top:10px;bottom:10px;width:342px;z-index:6;background:rgba(10,12,16,.88);color:#eef0f4;border-radius:12px;display:flex;flex-direction:column;font-size:12.5px;overflow:hidden}" +
-    ".cn-abas{display:flex;flex-wrap:wrap;gap:2px;padding:6px 6px 0}" +
-    ".cn-aba{background:transparent;color:#cfd4dc;border:0;border-bottom:2px solid transparent;padding:6px 8px;font-size:12px;cursor:pointer;font-family:inherit}" +
-    ".cn-aba.on{color:#fff;border-bottom-color:#6ea8ff}" +
-    ".cn-corpo{flex:1;overflow:auto;padding:8px 10px 12px}" +
-    ".cn-corpo h4{margin:10px 0 4px;font-size:12px;color:#aeb6c4;font-weight:600;text-transform:uppercase;letter-spacing:.05em}" +
-    ".cn-lin{display:flex;align-items:center;gap:8px;margin:5px 0}.cn-lin>label{flex:0 0 96px;color:#cfd4dc}.cn-lin input[type=range]{flex:1;min-width:0}" +
-    ".cn-lin .cn-val{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:#cfd4dc}" +
-    ".cn-corpo input[type=text],.cn-corpo input[type=search],.cn-corpo input[type=date],.cn-corpo select{background:#161a21;color:#eef0f4;border:1px solid rgba(255,255,255,.2);border-radius:7px;padding:4px 7px;font-size:12px;font-family:inherit;min-width:0}" +
-    ".cn-lista{display:flex;flex-direction:column;gap:3px}" +
-    ".cn-item{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;background:rgba(255,255,255,.05);cursor:grab;user-select:none}" +
-    ".cn-item:hover{background:rgba(110,168,255,.18)}.cn-item.on{background:rgba(47,111,214,.45)}.cn-item small{color:#9aa3b2}" +
-    ".cn-item .cn-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-    ".cn-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.cn-chips .cn-btn{padding:2px 8px}" +
-    ".cn-nota{color:#9aa3b2;font-size:11.5px;margin:4px 0;line-height:1.4}.cn-aviso{background:rgba(255,170,60,.14);border:1px solid rgba(255,170,60,.38);border-radius:8px;padding:6px 8px;margin:6px 0}" +
-    ".cn-mini{width:64px;height:36px;object-fit:cover;border-radius:5px;background:#222;flex:0 0 auto}" +
-    ".cn-sel{position:absolute;left:50%;top:54px;transform:translateX(-50%);z-index:7;display:flex;gap:4px;background:rgba(10,12,16,.9);border-radius:10px;padding:5px 8px;color:#eef0f4;font-size:12px;align-items:center}" +
-    ".cn-dica{position:absolute;left:10px;bottom:10px;z-index:6;max-width:calc(100% - 380px);background:rgba(10,12,16,.7);color:#cfd4dc;border-radius:8px;padding:4px 10px;font-size:11.5px}" +
-    ".cn-comp{position:absolute;inset:0;z-index:5;touch-action:none;cursor:ew-resize}" +
-    ".cn-comp img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}" +
-    ".cn-comp .cn-div{position:absolute;top:0;bottom:0;width:3px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.6)}" +
-    ".cn-comp .cn-alca{position:absolute;top:50%;width:34px;height:34px;margin:-17px 0 0 -16px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-weight:700}" +
-    ".cn-comp .cn-rot{position:absolute;top:60px;background:rgba(10,12,16,.8);color:#fff;padding:3px 10px;border-radius:8px;font-size:12px}" +
-    ".cn-over{position:absolute;inset:0;z-index:9;background:rgba(6,8,12,.9);display:flex;align-items:center;justify-content:center}" +
-    ".cn-over>div{max-width:460px;background:#161a21;color:#eef0f4;border-radius:12px;padding:18px 20px;font-size:13px;line-height:1.5}";
-  function injetarCSS() {
-    if (document.getElementById("cn-css")) return;
-    var s = document.createElement("style"); s.id = "cn-css"; s.textContent = CSS; document.head.appendChild(s);
-  }
-
-  var S = null;   /* a sessão aberta (null = fechada) */
-
-  /* ------------------------------------------------------------ o aparelho */
-  function infoAparelho(sup) {
-    var i = { descricao: sup && sup.placa || "", fallback: !!(sup && sup.fallback), nucleos: navigator.hardwareConcurrency || 0, memoriaGB: navigator.deviceMemory || 0,
-      telaW: global.screen && screen.width || 1920, telaH: global.screen && screen.height || 1080, dpr: global.devicePixelRatio || 1,
-      mobile: /android|iphone|ipad|mobile/i.test(navigator.userAgent || "") };
-    if (!navigator.gpu) return Promise.resolve(i);
-    return navigator.gpu.requestAdapter({ powerPreference: "high-performance" }).then(function (a) {
-      if (a) {
-        var l = a.limits || {}; i.maxTexturas = l.maxSampledTexturesPerShaderStage || 16;
-        i.maxTextura2D = l.maxTextureDimension2D || 8192;
-        var inf = a.info || {}; i.vendor = inf.vendor || ""; i.arquitetura = inf.architecture || ""; i.dispositivo = inf.device || "";
-      }
-      return i;
-    }, function () { return i; });
-  }
-
-  /* ------------------------------------------------------------ entrada */
-  var Cena = {
-    nome: NOME,
-    ativo: function () { try { return !!(BR() && BR().ativo() && CE() && V()); } catch (e) { return false; } },
-    aberta: function () { return !!S; },
-    registrar: function (reg, G) {
-      var R = global.BimRibbon, self = this;
-      if (!this.ativo() || !R || !reg) return false;
-      R.acrescentar("vista", "Vista", "Apresentação", [
-        { id: "cena", rotulo: "NativBIM\nCena", icone: "apresentar", grande: true, dica: "NativBIM Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
-      ]);
-      reg.cena = function () { self.abrir(); return true; };
-      return true;
-    },
-    /* abre a cena: do projeto (a última, ou a que a pessoa escolheu em opc.cenaId) */
-    abrir: function (opc) {
-      var self = this, o = opc || {};
-      if (S && S.abrindo) return S.promessa;
-      if (!this.ativo()) { toast(NOME + " precisa do modelador BIM ligado e de um modelo aberto.", "aviso"); return Promise.resolve(null); }
-      injetarCSS();
-      var obra = BR().obraKey(), s = S = { abrindo: true, obra: obra, aba: "biblioteca", antes: null, comparar: false, armado: null, sel: null, filaObj: Promise.resolve(), busca: "", cat: "", mostrar: 60, fogoIds: {}, ultimoSalvo: "", t0: agora(), cenasLista: null };
-      toast("Abrindo o " + NOME + "…", "info", 2500);
-      s.promessa = import(url("bimrendervivo.js")).then(function (Mod) {
-        return Mod.suportado().then(function (sup) {
-          if (!sup.ok) { self._semWebGPU(sup.motivo); S = null; return null; }
-          return infoAparelho(sup).then(function (ap) { s.ap = ap; s.cls = CE().classificarAparelho(ap); return self._abrirMotor(o); });
-        });
-      })["catch"](function (err) { toast(NOME + " falhou ao abrir: " + (err && err.message || err), "erro", 9000); try { console.error(err); } catch (e) {} S = null; return null; });
-      return s.promessa;
-    },
-    _semWebGPU: function (motivo) {
-      var d = document.createElement("div"); d.className = "cn-over"; d.style.cssText += ";position:fixed;z-index:99999";
-      d.innerHTML = "<div><b>" + NOME + " precisa de WebGPU</b><p>" + esc(motivo || "Este navegador ou esta placa de vídeo não liberou o WebGPU.") + "</p>" +
-        "<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da aba Vista › Apresentação.</p>" +
-        '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="cn-btn" data-f="render">Abrir o Render</button><button type="button" class="cn-btn on" data-f="ok">Entendi</button></div></div>';
-      document.body.appendChild(d);
-      d.querySelector('[data-f="ok"]').onclick = function () { d.parentNode.removeChild(d); };
-      d.querySelector('[data-f="render"]').onclick = function () { d.parentNode.removeChild(d); try { BR().abrir(); } catch (e) {} };
-    },
-
-    _abrirMotor: function (o) {
-      var self = this, s = S, C = CE(), Vv = V(), B = BR();
-      /* o estado: o pedido (cenaId), a última da obra, ou uma cena nova */
-      var norm = { normalizarObjeto: OB() ? OB().normalizar : null }, estado = null, aviso = "";
-      try {
-        var lido = o.estado ? { estado: o.estado } : (o.cenaId && ARM() ? ARM().ler(o.cenaId) : (ARM() ? ARM().lerPadrao(s.obra) : null));
-        if (lido && (lido.erro || lido.aviso)) aviso = lido.erro || lido.aviso;
-        estado = lido && lido.estado ? C.normalizar(lido.estado, norm) : C.normalizar({}, norm);
-        s.cenaId = o.cenaId || null;
-        s.nomeCena = estado.nome;
-      } catch (e) { estado = C.normalizar({}, norm); }
-      s.estado = estado; s.hist = new C.Historico(estado);
-      var modo = estado.qualidade.modo, nivel = modo === "auto" ? s.cls.nivel : modo;
-      s.nivel = nivel; s.nivelMax = nivel;
-      s.ctrl = new C.Controlador({ nivel: nivel, escala: s.cls.escala });
-      if (aviso) toast(aviso, "aviso", 8000);
-      var ef = C.ambienteEfetivo(estado);
-      Vv.modoCena = true; Vv._nomeAba = NOME; Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: estado.ambiente.ceu };
-      var hora0 = estado.ambiente.hora || horaPadrao();
-      return Vv.abrir({ qualidade: nivel, hora: hora0, refino: false, estadoLuzes: estado.luzes, aposPreparar: function (vivo, tela, info) { return self._aposPreparar(vivo, tela, info); } }).then(function (info) {
-        if (!info) { self._limpar(); S = null; return null; }
-        /* o motor devolve antes de a Cena pôr a tela e aplicar o estado: espera (a promessa é a de _aposPreparar) */
-        return Promise.resolve(Vv._cenaPronta).then(function () { return self; });
-      });
-    },
-
-    _limpar: function () { var Vv = V(); if (Vv) { Vv.modoCena = false; Vv._nomeAba = null; Vv.sobreAmb = null; } },
-
-    /* ------------------------------------------------------------ a cena está montada: pôr a tela e aplicar o estado */
-    _aposPreparar: function (vivo, tela, info) {
-      var self = this, s = S; if (!s) return null;
-      s.vivo = vivo; s.tela = tela; s.palco = tela.querySelector('[data-rv="palco"]'); s.info = info;
-      return Promise.all([import(url("bimcenamat.js"))]).then(function (m) {
-        s.mats = new m[0].MateriaisCena(vivo);
-        self._montarTela();
-        self._ligarEventos();
-        /* o mapa da planta vai para o canto de baixo à ESQUERDA: o painel da Cena ocupa a direita inteira */
-        Promise.resolve(V()._mapaPronto).then(function () { var r = S && S.tela && S.tela.querySelector('[data-rv="mapa"]'); if (r) { r.style.right = "auto"; r.style.left = "10px"; r.style.bottom = "44px"; } });
-        s.abrindo = false;
-        s.t0 = agora();
-        return self._aplicarTudo(true);
-      }).then(function () {
-        s.timer = setInterval(function () { self._tique(); }, 1000);
-        self._pintarAba();
-        return true;
-      });
-    },
-
-    /* ------------------------------------------------------------ aplicar o estado ao motor */
-    origem: function () { var v = S && S.vivo; return (v && v._origemCena) || [0, 0, 0]; },
-    _aplicarTudo: function (primeira) {
-      var s = S, e = s.estado, C = CE(), vivo = s.vivo, self = this;
-      try { vivo.efeitos.definir(e.efeitos); } catch (x) { console.warn("efeitos:", x); }
-      vivo.definirComp(e.ambiente.exposicao || 0);
-      s.mats.varrer(); s.mats.sincronizar(e.materiais);
-      self._sincFogos();
-      var p = self._sincObjetos();
-      if (primeira) {
-        var c0 = e.camAtiva && e.cameras.filter(function (c) { return c.id === e.camAtiva; })[0];
-        var cam = c0 ? c0.camera : e.vista;
-        if (cam) vivo.definirCamera(C.cameraParaMotor(cam, self.origem()));
-      }
-      self._sincLuzes();
-      return Promise.all([p, self._sincInfra()]);
-    },
-    /* [INF-R2] curvas/foto/ondas do terreno e a vegetação por área (regerada da semente) */
-    _sincInfra: function () {
-      var s = S; if (!s || !s.vivo || !s.vivo.infra || !s.vivo.infra.ativo) return Promise.resolve(null);
-      var inf = s.vivo.infra, e = s.estado, r = inf.configurar(e.infra);
-      if (r.passoMudou) inf.recalcularCurvas(e.infra.passoCurvas);
-      var lista = e.plantios.slice();
-      s.filaInfra = (s.filaInfra || Promise.resolve()).then(function () { return S && S.vivo && S.vivo.infra ? S.vivo.infra.plantar(lista) : null; }).then(function (r2) { s.plantioInfo = r2; return r2; })["catch"](function (x) { try { console.warn("vegetação por área:", x); } catch (y) {} return null; });
-      return s.filaInfra;
-    },
-    _sincObjetos: function () {
-      var s = S; if (!s || !s.vivo || !s.vivo.objetos) return Promise.resolve(null);
-      var lista = s.estado.objetos.slice();
-      s.filaObj = s.filaObj.then(function () { return S && S.vivo && S.vivo.objetos ? S.vivo.objetos.sincronizar(lista) : null; })["catch"](function (e) { try { console.warn("objetos da cena:", e); } catch (x) {} return null; });
-      return s.filaObj;
-    },
-    _sincFogos: function () {
-      var s = S, ef = s.vivo.efeitos, C = CE(), O = this.origem(); if (!ef) return;
-      var queremos = {}; s.estado.fogos.forEach(function (f) { queremos[f.id] = f; });
-      Object.keys(s.fogoIds).forEach(function (id) { if (!queremos[id]) { ef.removerFogo(s.fogoIds[id]); delete s.fogoIds[id]; } });
-      s.estado.fogos.forEach(function (f) {
-        if (s.fogoIds[f.id]) return;
-        var eid = ef.adicionarFogo({ pos: [f.pos[0] - O[0], f.pos[1] - O[1], f.pos[2] - O[2]], escala: f.escala }); if (eid) s.fogoIds[f.id] = eid;
-      });
-    },
-    _sincLuzes: function () {
-      var s = S, c = s.vivo.circuitos; if (!c || !c.estado) return;
-      var e = s.estado.luzes, atual = c.estado();
-      Object.keys(e).forEach(function (id) { if (atual[id] !== undefined && atual[id] !== e[id]) c.ligar(id, e[id]); });
-    },
-    _sincAmbiente: function (imediato) {
-      var s = S, C = CE(), Vv = V(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.estado);
-      Vv.sobreAmb = { data: ef.data, nuvens: ef.nuvens, ceu: a.ceu };
-      s.vivo.definirComp(a.exposicao || 0);
-      clearTimeout(s.tAmb);
-      s.tAmb = setTimeout(function () { if (S) { Vv.hora(a.hora || horaPadrao()); desenharTrajSol(); } }, imediato ? 0 : 220);
-    },
-
-    /* ------------------------------------------------------------ mudar o estado (tudo passa por aqui) */
-    mudar: function (novo, chave, partes) {
-      var s = S; if (!s) return;
-      s.estado = novo; s.hist.registrar(novo, chave);
-      this._aplicarPartes(partes);
-      this._agendarSalvar(); this._pintarBarra();
-    },
-    _aplicarPartes: function (partes) {
-      var s = S, p = partes || [];
-      if (p.indexOf("ambiente") >= 0) this._sincAmbiente();
-      if (p.indexOf("materiais") >= 0) { s.mats.sincronizar(s.estado.materiais); }
-      if (p.indexOf("objetos") >= 0) {
-        this._sincObjetos();
-        /* só o contador: repintar a aba levaria a lista de itens de volta ao topo */
-        var ct = s.corpo && s.corpo.querySelector('[data-cn="contagem"]');
-        if (ct && OB()) { var orc = OB().orcamento(s.estado.objetos); ct.textContent = ct.textContent.replace(/\d+ objeto\(s\) na cena \([^)]*\)/, s.estado.objetos.length + " objeto(s) na cena (" + fmt(orc.triangulos) + " triângulos)"); }
-      }
-      if (p.indexOf("plantios") >= 0 || p.indexOf("infra") >= 0) this._sincInfra();
-      if (p.indexOf("efeitos") >= 0) s.vivo.efeitos.definir(s.estado.efeitos);
-      if (p.indexOf("fogos") >= 0) this._sincFogos();
-      if (p.indexOf("luzes") >= 0) this._sincLuzes();
-    },
-    desfazer: function () { var s = S; if (!s || !s.hist.podeDesfazer()) return; this._voltar(s.hist.desfazer()); },
-    refazer: function () { var s = S; if (!s || !s.hist.podeRefazer()) return; this._voltar(s.hist.refazer()); },
-    _voltar: function (e) {
-      var s = S; s.estado = e; s.sel = null;
-      this._aplicarPartes(["ambiente", "materiais", "objetos", "efeitos", "fogos", "luzes", "plantios", "infra"]);
-      this._agendarSalvar(); this._pintarBarra(); this._pintarAba(); this._pintarSel();
-    },
-
-    /* ------------------------------------------------------------ salvar no projeto */
-    _estadoParaSalvar: function () {
-      var s = S, C = CE(), e = C.copia(s.estado), v = s.vivo;
-      try { var cam = v.cameraAtual(); e.vista = C.cameraParaProjeto({ pos: cam.pos, alvo: cam.alvo, fov: cam.fov }, this.origem()); } catch (x) {}
-      try { if (v.circuitos && v.circuitos.estado) e.luzes = v.circuitos.estado(); } catch (x2) {}
-      e.nome = s.nomeCena || e.nome || "";
-      return e;
-    },
-    /* ⚠ RITMO (revisão adversarial 24/10/2026, js/bimcenaarm.js R4): cada gravação sobe a lista bim_cenas INTEIRA para a
-       nuvem — no máximo uma a cada BimCenaArm.INTERVALO_AUTO; o pendente vai na hora no fechar e ao esconder/sair da página */
-    _agendarSalvar: function () {
-      var s = S, self = this; clearTimeout(s.tSalvar);
-      var ms = ARM() && ARM().esperaAutosalvar ? ARM().esperaAutosalvar(Date.now(), s.ultimoAuto || 0) : 1500;
-      s.tSalvar = setTimeout(function () { self.salvarPadrao(); }, ms);
-      s.sujo = true; this._pintarSalvo();
-    },
-    salvarPadrao: function () {
-      var s = S; if (!s) return { ok: false };
-      clearTimeout(s.tSalvar);
-      var r = ARM() ? ARM().salvarPadrao(s.obra, this._estadoParaSalvar()) : { ok: false, motivo: "O armazenamento da cena não carregou." };
-      s.ultimoRes = r;
-      if (r.ok) { s.sujo = false; if (!r.igual) s.ultimoAuto = Date.now(); } else if (!s.avisouSalvar) { s.avisouSalvar = true; toast(r.motivo || "Não consegui salvar a cena.", "aviso", 8000); }
-      this._pintarSalvo(); return r;
-    },
-    /* fechar / esconder a página: o pendente vai agora; SEM mudança, só a posição da câmera vai para a última cena que
-       está no projeto (R3: nunca regrava por cima o que outro aparelho salvou depois que esta tela abriu) */
-    _gravarAoSair: function () {
-      var s = S; if (!s || !s.vivo || !s.estado) return null;
-      if (s.sujo) return this.salvarPadrao();
-      if (!ARM() || !ARM().salvarVistaPadrao) return null;
-      var vista = null;
-      try { vista = this._estadoParaSalvar().vista; } catch (e) { vista = null; }
-      return ARM().salvarVistaPadrao(s.obra, vista);
-    },
-    /* "Salvar cena": uma cena NOMEADA (além da automática), com miniatura */
-    salvarNomeada: function (nome, comoNova) {
-      var s = S, self = this; if (!s || !ARM()) return Promise.resolve({ ok: false });
-      return this._foto("image/jpeg", 0.7, 220).then(function (mini) {
-        var e = self._estadoParaSalvar(); e.nome = nome || s.nomeCena || "";
-        var r = ARM().salvar(s.obra, { id: comoNova ? undefined : s.cenaId, nome: e.nome, estado: e, miniatura: mini });
-        if (r.ok) { s.cenaId = r.id; s.nomeCena = e.nome || (r.registro && r.registro.nome) || ""; toast("Cena salva no projeto: " + (r.registro && r.registro.nome || s.nomeCena), "ok", 3500); if (r.semMiniaturas) toast("A cena ficou grande: as miniaturas das câmeras foram retiradas.", "aviso", 6000); }
-        else toast(r.motivo || "Não consegui salvar a cena.", "erro", 8000);
-        s.cenasLista = null; self._pintarAba(); return r;
-      });
-    },
-
-    /* ------------------------------------------------------------ imagem do quadro (só dentro do quadro: WebGPU invalida o buffer depois) */
-    _foto: function (tipo, qual, largura) {
-      var s = S; if (!s || !s.vivo) return Promise.resolve("");
-      return new Promise(function (resolve) {
-        (s.pedidos = s.pedidos || []).push({ tipo: tipo, qual: qual, largura: largura, resolve: resolve });
-        setTimeout(function () { var k = s.pedidos && s.pedidos.filter(function (p) { return p.resolve === resolve; })[0]; if (k) { s.pedidos.splice(s.pedidos.indexOf(k), 1); resolve(""); } }, 4000);
-      });
-    },
-    _noQuadro: function () {
-      var s = S; if (!s || !s.pedidos || !s.pedidos.length) return;
-      var v = s.vivo, cv = v.canvas, lista = s.pedidos.splice(0);
-      lista.forEach(function (p) {
-        var d = "";
-        try {
-          if (p.largura && cv.width > p.largura) {
-            var k = p.largura / cv.width, c2 = document.createElement("canvas"); c2.width = p.largura; c2.height = Math.max(1, Math.round(cv.height * k));
-            var g = c2.getContext("2d"); g.drawImage(cv, 0, 0, c2.width, c2.height); d = c2.toDataURL(p.tipo, p.qual);
-          } else d = cv.toDataURL(p.tipo, p.qual);
-        } catch (e) { d = ""; }
-        p.resolve(d);
-      });
-    },
-
-    /* ------------------------------------------------------------ o relógio de 1 s: fluidez, luzes mexidas por clique, salvo */
-    _tique: function () {
-      var s = S; if (!s || !s.vivo || !s.vivo.renderer) return;
-      var v = s.vivo, C = CE();
-      /* as luzes mudaram por clique no interruptor (3D)? entra no desfazer */
-      try {
-        if (v.circuitos && v.circuitos.estado) {
-          var at = v.circuitos.estado(), dif = false, e = s.estado;
-          Object.keys(at).forEach(function (id) { if (e.luzes[id] !== at[id]) dif = true; });
-          if (dif) { var luzes = Object.assign({}, e.luzes, at); this.mudar(C.normalizar(Object.assign({}, e, { luzes: luzes }), { normalizarObjeto: OB() && OB().normalizar }), "luzes", []); if (s.aba === "luzes") this._pintarAba(); }
-        }
-      } catch (x) {}
-      var ocupado = (agora() - s.t0 < 20000) || s.comparar || document.hidden || !!(v.assadaInfo && v.assadaInfo.calculando) || !!(v.luzInfo && v.luzInfo.calculando) || !!s.exportando || (v.circuitos && v.circuitos.info && !v.circuitos.info.pronto && v.circuitos.info.assados != null && false);
-      var r = s.ctrl.amostra(v.estado.qps, { ocupado: ocupado });
-      if (r.acao === "resolucao") { v.escalaDinamica(r.escala); s.avisoFluidez = r.motivo; this._pintarSistema(); }
-      else if (r.acao === "nivel") { s.avisoFluidez = r.motivo; s.sugerirNivel = r.nivel; this._pintarSistema(); }
-      else if (r.acao === "limite") { s.avisoFluidez = r.motivo; this._pintarSistema(); }
-      this._pintarBarra();
-    },
-
-    /* ------------------------------------------------------------ fechar */
-    fechar: function () {
-      var s = S; if (!s) return;
-      try { clearInterval(s.timer); clearTimeout(s.tSalvar); clearTimeout(s.tAmb); clearInterval(s.animSol); s.animSol = null; } catch (e) {}
-      try { this._gravarAoSair(); } catch (e2) {}
-      this._desligarEventos();
-      if (s.comp) this._sairComparar();
-      try { if (s.mats) s.mats.descartar(); } catch (e3) {}
-      var Vv = V();
-      try { if (s.painel && s.painel.parentNode) s.painel.parentNode.removeChild(s.painel); if (s.barra && s.barra.parentNode) s.barra.parentNode.removeChild(s.barra); if (s.dica && s.dica.parentNode) s.dica.parentNode.removeChild(s.dica); if (s.selBarra && s.selBarra.parentNode) s.selBarra.parentNode.removeChild(s.selBarra); } catch (e4) {}
-      S = null;
-      this._limpar();
-      try { Vv.fechar(); } catch (e5) {}
-    }
-  };
-
-  /* ================================================================ A TELA ================================================================ */
-  Cena._montarTela = function () {
-    var s = S, self = this, tela = s.tela;
-    var barra = s.barra = document.createElement("div"); barra.className = "cn-barra"; barra.setAttribute("data-cn", "barra");
-    barra.innerHTML =
-      '<div class="cn-chip"><span class="cn-titulo">' + NOME + '</span><span data-cn="nome" style="color:#aeb6c4"></span></div>' +
-      '<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="desfazer" title="Desfazer (Ctrl+Z)">Desfazer</button><button type="button" class="cn-btn" data-cn-a="refazer" title="Refazer (Ctrl+Y)">Refazer</button></div>' +
-      '<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="orbita">Órbita</button><button type="button" class="cn-btn" data-cn-a="caminhar" title="W A S D para andar, arrastar para olhar">Caminhar</button></div>' +
-      '<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="cam-ant" title="Câmera anterior (PageUp)">&lsaquo;</button><span data-cn="cam" style="min-width:90px;text-align:center">Câmera livre</span><button type="button" class="cn-btn" data-cn-a="cam-prox" title="Próxima câmera (PageDown)">&rsaquo;</button></div>' +
-      '<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="antes" title="Guarda a imagem de agora para comparar depois">Marcar antes</button><button type="button" class="cn-btn" data-cn-a="comparar" disabled title="Compara o antes com a cena editada">Antes / depois</button></div>' +
-      '<button type="button" class="cn-btn" data-cn-a="imagem" title="Salva a imagem da cena em PNG">Imagem</button>' +
-      '<button type="button" class="cn-btn" data-cn-a="fechar">Fechar</button>' +
-      '<span class="cn-chip" data-cn="estado" style="margin-left:auto;font-variant-numeric:tabular-nums"></span>';
-    tela.appendChild(barra);
-    var painel = s.painel = document.createElement("div"); painel.className = "cn-painel"; painel.setAttribute("data-cn", "painel");
-    var ABAS = [["biblioteca", "Biblioteca"], ["materiais", "Materiais"], ["ambiente", "Ambiente"], ["luzes", "Luzes"], ["cameras", "Câmeras"], ["efeitos", "Efeitos"], ["cena", "Cena"]];
-    if (s.vivo && s.vivo.infra && s.vivo.infra.ativo) ABAS.splice(3, 0, ["paisagem", "Paisagem"]);   /* [INF-R2] só em obra com superfície da infraestrutura */
-    painel.innerHTML = '<div class="cn-abas">' + ABAS.map(function (a) { return '<button type="button" class="cn-aba" data-cn-aba="' + a[0] + '">' + a[1] + "</button>"; }).join("") + '</div><div class="cn-corpo" data-cn="corpo"></div>';
-    tela.appendChild(painel);
-    s.corpo = painel.querySelector('[data-cn="corpo"]');
-    var dica = s.dica = document.createElement("div"); dica.className = "cn-dica"; dica.setAttribute("data-cn", "dica"); tela.appendChild(dica);
-    var sb = s.selBarra = document.createElement("div"); sb.className = "cn-sel"; sb.style.display = "none"; tela.appendChild(sb);
-    /* o painel de luzes antigo (rv5) fica atrás da aba Luzes: aqui ele começa escondido */
-    var antigo = tela.querySelector('[data-rv="luzes"]'); if (antigo) antigo.style.display = "none";
-    barra.onclick = function (ev) { var b = ev.target.closest ? ev.target.closest("[data-cn-a]") : null; if (b && !b.disabled) self._acaoBarra(b.getAttribute("data-cn-a")); };
-    painel.querySelector(".cn-abas").onclick = function (ev) { var b = ev.target.closest ? ev.target.closest("[data-cn-aba]") : null; if (b) { s.aba = b.getAttribute("data-cn-aba"); s.armado = null; self._pintarAba(); } };
-    this._pintarBarra();
-  };
-
-  Cena._acaoBarra = function (a) {
-    var s = S, self = this, C = CE(), v = s.vivo;
-    if (a === "desfazer") this.desfazer();
-    else if (a === "refazer") this.refazer();
-    else if (a === "orbita" || a === "caminhar") { v.modo(a); this._pintarBarra(); }
-    else if (a === "cam-ant" || a === "cam-prox") { var c = C.vizinhaCamera(s.estado, a === "cam-prox" ? 1 : -1); if (c) this.irParaCamera(c.id); else toast("Salve uma câmera na aba Câmeras para percorrer as vistas.", "info", 3500); }
-    else if (a === "antes") this.marcarAntes();
-    else if (a === "comparar") this.comparar();
-    else if (a === "imagem") { s.aba = "cena"; this._pintarAba(); }
-    else if (a === "fechar") this.fechar();
-  };
-
-  Cena._pintarBarra = function () {
-    var s = S; if (!s || !s.barra) return;
-    var b = s.barra, q = function (x) { return b.querySelector(x); };
-    q('[data-cn="nome"]').textContent = s.nomeCena ? "· " + s.nomeCena : "";
-    q('[data-cn-a="desfazer"]').disabled = !s.hist.podeDesfazer(); q('[data-cn-a="refazer"]').disabled = !s.hist.podeRefazer();
-    var modo = s.vivo && s.vivo.nav ? s.vivo.nav.modo : "orbita";
-    q('[data-cn-a="orbita"]').classList.toggle("on", modo === "orbita"); q('[data-cn-a="caminhar"]').classList.toggle("on", modo === "caminhar");
-    var ativa = s.estado.cameras.filter(function (c) { return c.id === s.estado.camAtiva; })[0];
-    q('[data-cn="cam"]').textContent = ativa ? ativa.nome : "Câmera livre";
-    q('[data-cn-a="comparar"]').disabled = !s.antes; q('[data-cn-a="comparar"]').classList.toggle("on", !!s.comparar);
-    var v = s.vivo, t = "";
-    if (v && v.estado) {
-      t = fmt(v.estado.qps) + " qps";
-      if (v.assadaInfo && v.assadaInfo.calculando) t += " · luz da obra " + Math.round((v.assadaInfo.progresso || 0) * 100) + "%";
-      else if (v.luzInfo && v.luzInfo.calculando) t += " · luz da obra " + Math.round((v.luzInfo.progresso || 0) * 100) + "%";
-    }
-    q('[data-cn="estado"]').textContent = t;
-    this._pintarSalvo(); this._pintarDica();
-  };
-  Cena._pintarSalvo = function () {
-    var s = S; if (!s || !s.barra) return; var e = s.barra.querySelector('[data-cn="estado"]'); if (!e) return;
-    var m = s.sujo ? "salvando…" : (s.ultimoRes && s.ultimoRes.ok ? "salva no projeto" : "");
-    e.setAttribute("data-salvo", s.sujo ? "0" : (s.ultimoRes && s.ultimoRes.ok ? "1" : ""));
-    if (m && e.textContent.indexOf(m) < 0) e.textContent = e.textContent.replace(/ · (salvando…|salva no projeto)/, "") + " · " + m;
-  };
-  Cena._pintarDica = function () {
-    var s = S; if (!s || !s.dica) return;
-    var t = "Arraste para girar · botão direito para mover · roda para aproximar";
-    if (s.armado === "plantar") t = "Clique no terreno para marcar os cantos da área (" + ((s.poli || []).length) + " marcados) · Enter ou duplo clique fecha · Esc cancela";
-    else if (s.armado === "fogo") t = "Clique no chão para acender a fogueira · Esc cancela";
-    else if (s.armado) t = "Clique na cena para colocar o item · Esc cancela";
-    else if (s.aba === "materiais") t = "Clique numa superfície para editar o material dela";
-    else if (s.aba === "biblioteca") t = "Arraste um item da lista para a cena · clique num objeto para selecionar · arraste para mover";
-    if (s.comparar) t = "Arraste o divisor · Esc sai da comparação";
-    s.dica.textContent = t;
-  };
-
-  /* ---------------------------------------------------------------- as abas */
-  Cena._pintarAba = function () {
-    var s = S; if (!s || !s.corpo) return;
-    [].forEach.call(s.painel.querySelectorAll("[data-cn-aba]"), function (b) { b.classList.toggle("on", b.getAttribute("data-cn-aba") === s.aba); });
-    var f = this["_aba_" + s.aba]; s.corpo.innerHTML = ""; if (f) f.call(this, s.corpo);
-    var antigo = s.tela.querySelector('[data-rv="luzes"]'); if (antigo) antigo.style.display = s.aba === "luzes" && s.luzesCompleto ? "" : "none";
-    this._pintarDica();
-  };
-  function slider(rot, chave, min, max, passo, valor, fmtv, extra) {
-    return '<div class="cn-lin"><label for="cn-' + chave + '">' + rot + '</label><input type="range" id="cn-' + chave + '" data-cn-r="' + chave + '" min="' + min + '" max="' + max + '" step="' + passo + '" value="' + valor + '"' + (extra || "") + '><span class="cn-val" data-cn-v="' + chave + '">' + fmtv(valor) + "</span></div>";
-  }
-  function onSliders(corpo, fn) {
-    [].forEach.call(corpo.querySelectorAll("[data-cn-r]"), function (r) {
-      var k = r.getAttribute("data-cn-r");
-      r.oninput = function () { var sp = corpo.querySelector('[data-cn-v="' + k + '"]'); fn(k, +r.value, sp, true); };
-      r.onchange = function () { fn(k, +r.value, null, false); };
-    });
-  }
-
-  /* ----- Biblioteca */
-  Cena._aba_biblioteca = function (el) {
-    var s = S, self = this, O = OB();
-    if (!O) { el.innerHTML = '<div class="cn-aviso">A biblioteca de objetos não carregou (js/bimcenaobjs.js).</div>'; return; }
-    var cats = O.categorias();
-    var lista = O.buscar(s.busca, s.cat || undefined), mostra = lista.slice(0, s.mostrar);
-    var orc = O.orcamento(s.estado.objetos);
-    el.innerHTML =
-      '<input type="search" data-cn="busca" placeholder="Buscar: sofá, mesa, carvalho, spot…" value="' + esc(s.busca) + '" style="width:100%;box-sizing:border-box">' +
-      '<div class="cn-chips"><button type="button" class="cn-btn' + (s.cat ? "" : " on") + '" data-cn-cat="">Tudo (' + O.catalogo().length + ")</button>" +
-      cats.map(function (c) { return '<button type="button" class="cn-btn' + (s.cat === c.cat ? " on" : "") + '" data-cn-cat="' + esc(c.cat) + '">' + esc(c.nome) + " (" + c.n + ")</button>"; }).join("") + "</div>" +
-      '<div class="cn-nota" data-cn="contagem">' + lista.length + " itens · arraste para a cena, ou clique no item e depois no chão. " + s.estado.objetos.length + " objeto(s) na cena (" + fmt(orc.triangulos) + " triângulos).</div>" +
-      '<div class="cn-lista" data-cn="itens">' + mostra.map(function (i) {
-        return '<div class="cn-item' + (s.armado === i.id ? " on" : "") + '" draggable="true" data-cn-item="' + esc(i.id) + '" title="' + esc(i.nome) + '"><span class="cn-n">' + esc(i.nome) + "</span><small>" + (i.dim ? fmt(i.dim[0] * 100) + "×" + fmt(i.dim[1] * 100) + "×" + fmt(i.dim[2] * 100) : "") + (i.falta ? " · sem luz" : "") + "</small></div>";
-      }).join("") + "</div>" + (lista.length > mostra.length ? '<button type="button" class="cn-btn" data-cn="mais" style="margin-top:6px">Mostrar mais (' + (lista.length - mostra.length) + ")</button>" : "") +
-      '<h4>Pessoas</h4><div class="cn-nota">' + esc(O.pendencias()[0]) + "</div>";
-    var bs = el.querySelector('[data-cn="busca"]');
-    bs.oninput = function () { s.busca = bs.value; clearTimeout(s.tBusca); s.tBusca = setTimeout(function () { s.mostrar = 60; self._pintarAba(); var b2 = s.corpo.querySelector('[data-cn="busca"]'); if (b2) { b2.focus(); b2.setSelectionRange(b2.value.length, b2.value.length); } }, 200); };
-    [].forEach.call(el.querySelectorAll("[data-cn-cat]"), function (b) { b.onclick = function () { s.cat = b.getAttribute("data-cn-cat"); s.mostrar = 60; self._pintarAba(); }; });
-    var mais = el.querySelector('[data-cn="mais"]'); if (mais) mais.onclick = function () { s.mostrar += 120; self._pintarAba(); };
-    [].forEach.call(el.querySelectorAll("[data-cn-item]"), function (d) {
-      var id = d.getAttribute("data-cn-item");
-      d.ondragstart = function (ev) { try { ev.dataTransfer.setData("text/x-orcapro-cena", id); ev.dataTransfer.setData("text/plain", id); ev.dataTransfer.effectAllowed = "copy"; } catch (e) {} s.arrastando = id; };
-      d.ondragend = function () { s.arrastando = null; };
-      d.onclick = function () { s.armado = s.armado === id ? null : id; self._pintarAba(); };
-    });
-  };
-
-  /* ----- Materiais */
-  Cena._aba_materiais = function (el) {
-    var s = S, self = this, C = CE();
-    var lista = s.mats.lista(), sel = s.matSel && lista.filter(function (m) { return m.id === s.matSel; })[0];
-    var q = (s.buscaMat || "").toLowerCase();
-    var filtrada = lista.filter(function (m) { return !q || m.nome.toLowerCase().indexOf(q) >= 0 || m.id.indexOf(q) >= 0; });
-    el.innerHTML = '<div class="cn-nota">Clique numa superfície da cena para escolher o material dela, ou escolha na lista. A mudança vale para todas as peças com esse material.</div>' +
-      '<input type="search" data-cn="buscamat" placeholder="Buscar material" value="' + esc(s.buscaMat || "") + '" style="width:100%;box-sizing:border-box">' +
-      '<div class="cn-lista" style="max-height:170px;overflow:auto;margin-top:6px" data-cn="mats">' + filtrada.map(function (m) {
-        var ed = s.estado.materiais[m.id];
-        return '<div class="cn-item' + (s.matSel === m.id ? " on" : "") + '" style="cursor:pointer" data-cn-mat="' + esc(m.id) + '"><span class="cn-n">' + esc(m.nome) + (ed ? " *" : "") + "</span><small>" + m.n + (m.textura ? " · textura" : "") + "</small></div>";
-      }).join("") + "</div>" + (sel ? '<div data-cn="editor"></div>' : "");
-    var bm = el.querySelector('[data-cn="buscamat"]'); bm.oninput = function () { s.buscaMat = bm.value; clearTimeout(s.tBM); s.tBM = setTimeout(function () { self._pintarAba(); var b2 = s.corpo.querySelector('[data-cn="buscamat"]'); if (b2) { b2.focus(); b2.setSelectionRange(b2.value.length, b2.value.length); } }, 200); };
-    [].forEach.call(el.querySelectorAll("[data-cn-mat]"), function (d) { d.onclick = function () { s.matSel = d.getAttribute("data-cn-mat"); self._pintarAba(); }; });
-    if (sel) this._editorMaterial(el.querySelector('[data-cn="editor"]'), sel);
-  };
-  Cena._editorMaterial = function (el, m) {
-    var s = S, self = this, C = CE(), ed = s.estado.materiais[m.id] || {}, val = function (k) { return ed[k] !== undefined ? ed[k] : m.valores[k]; };
-    var linha = function (k, rot, min, max, passo, d) { return m.cap[k] ? slider(rot, "m-" + k, min, max, passo, val(k), function (x) { return fmt(x, d); }) : '<div class="cn-nota">' + rot + ": este material não aceita (textura 2K ou liso)</div>"; };
-    el.innerHTML = "<h4>" + esc(m.nome) + "</h4>" +
-      '<div class="cn-lin"><label for="cn-cor">Cor</label><input type="color" id="cn-cor" data-cn="cor" value="' + esc(val("cor") || "#cccccc") + '"' + (m.cap.cor ? "" : " disabled") + '><input type="text" data-cn="corhex" value="' + esc(val("cor") || "") + '" style="width:80px"></div>' +
-      linha("rugosidade", "Rugosidade", 0, 1, 0.01, 2) + linha("metal", "Metal", 0, 1, 0.01, 2) + linha("verniz", "Verniz", 0, 1, 0.01, 2) +
-      (m.textura ? linha("relevo", "Relevo", 0, 2, 0.05, 2) + linha("escala", "Escala", 0.25, 4, 0.05, 2) : "") +
-      '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="cn-btn" data-cn="restaurar"' + (s.estado.materiais[m.id] ? "" : " disabled") + ">Voltar ao do projeto</button></div>" +
-      (m.vidro ? '<div class="cn-nota">Vidro: a cor tinge a transmissão.</div>' : "");
-    var rb = null;
-    var aplicar = function (campos, chave) {
-      var novo = C.definirMaterial(S.estado, m.id, campos, { normalizarObjeto: OB() && OB().normalizar });
-      S.mats.aplicar(m.id, campos); S.estado = novo; S.hist.registrar(novo, chave); self._agendarSalvar(); self._pintarBarra();
-      if (rb) rb.disabled = false;   /* ⚠ o botão nasce apagado quando o material ainda não foi editado: sem isto o 1º clique em "Voltar" não fazia nada */
-    };
-    var cor = el.querySelector('[data-cn="cor"]'), hex = el.querySelector('[data-cn="corhex"]');
-    cor.oninput = function () { hex.value = cor.value; aplicar({ cor: cor.value }, "mat:" + m.id + ":cor"); };
-    hex.onchange = function () { var h = C.corHex(hex.value, ""); if (h) { cor.value = h; aplicar({ cor: h }, "mat:" + m.id + ":cor"); } };
-    onSliders(el, function (k, v, sp) { var campo = k.slice(2); if (sp) sp.textContent = fmt(v, 2); var o = {}; o[campo] = v; aplicar(o, "mat:" + m.id + ":" + campo); });
-    rb = el.querySelector('[data-cn="restaurar"]');
-    rb.onclick = function () { var novo = C.restaurarMaterial(S.estado, m.id, { normalizarObjeto: OB() && OB().normalizar }); S.mats.restaurar(m.id); S.estado = novo; S.hist.registrar(novo, null); self._agendarSalvar(); self._pintarAba(); self._pintarBarra(); };
-  };
-
-  /* ----- Ambiente */
-  function horaDoSol(alvo) {
-    try {
-      var b = BR(), R = global.RenderMat, ef = CE().ambienteEfetivo(S.estado), L = b.local(), fz = b.fuso(L);
-      for (var m = 14 * 60; m <= 23 * 60; m += 5) { var h = CE().hm(m), so = R.sol({ lat: L.lat, lon: L.lon, data: ef.data, hora: h, fuso: fz, norte: L.norte }); if (so && so.elevacao <= alvo) return h; }
-    } catch (e) {}
-    return alvo > 0 ? "17:45" : "20:30";
-  }
-  /* ----- Estudo solar (insolação): solstícios/equinócios exatos, o quadro do dia, o arco no 3D e o dia animado */
-  function solDoDia(data) {
-    var b = BR(), R = global.RenderMat, L = b.local(), fz = b.fuso(L);
-    return { L: L, fz: fz, f: function (h) { return R.sol({ lat: L.lat, lon: L.lon, data: data, hora: h, fuso: fz, norte: L.norte }); } };
-  }
-  function estudoSolarHtml(ef) {
-    var C = CE(), h = "<h4>Estudo solar</h4>";
-    try {
-      var sd = solDoDia(ef.data), mk = C.marcosSolares(+String(ef.data).slice(0, 4), sd.fz), t = C.trajetoriaSol(sd.f, 10);
-      h += '<div class="cn-chips">' + mk.map(function (m) { return '<button type="button" class="cn-btn' + (m.data === ef.data ? " on" : "") + '" data-cn-marco="' + m.data + '" title="' + esc(m.nome + " — " + m.data.split("-").reverse().join("/") + " às " + m.hora) + '">' + esc(m.nome.replace(/ de (março|junho|setembro|dezembro)/, "").replace("Solstício", "Solst.").replace("Equinócio", "Equin.")) + "</button>"; }).join("") + "</div>";
-      h += '<label class="cn-lin"><input type="checkbox" data-cn="trajsol"' + (S.trajSol ? " checked" : "") + '> Mostrar a trajetória do sol no 3D</label>';
-      h += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn="animsol">' + (S.animSol ? "Parar" : "Animar o dia") + "</button></div>";
-      var g = function (v) { return v == null ? "—" : fmt(v, 0) + "°"; };
-      h += '<div class="cn-nota" data-cn="quadrosol">' + (sd.L.presumido ? "<b>Local presumido (Brasília)</b>: marque o endereço em Terreno › Norte e local. " : "") +
-        (t.semSol ? "Sem sol acima do horizonte nesta data." : "Nascer " + (t.nascer || "—") + " (azimute " + g(t.azNascer) + ") · pôr " + (t.por || "—") + " (" + g(t.azPor) + ") · " + (t.duracaoMin == null ? "sol o dia todo" : fmt(t.duracaoMin / 60, 1) + " h de sol") + "<br>Mais alto às " + t.horaMax + ": " + fmt(t.elevMax, 1) + "° de altura, azimute " + g(t.azMax) + " (0° = norte verdadeiro)") +
-        "<br>Norte do projeto girado " + fmt(sd.L.norte, 2) + "° do norte verdadeiro.</div>";
-    } catch (e) { h += '<div class="cn-nota">Estudo solar indisponível: ' + esc(String(e && e.message || e)) + "</div>"; }
-    return h;
-  }
-  function desenharTrajSol() {
-    var s = S; if (!s || !s.vivo || !s.vivo.objetos || !s.vivo.objetos.trajetoriaSol) return;
-    if (!s.trajSol) { s.vivo.objetos.trajetoriaSol(null); return; }
-    try {
-      var C = CE(), ef = C.ambienteEfetivo(s.estado), sd = solDoDia(ef.data), t = C.trajetoriaSol(sd.f, 10);
-      var bx = s.vivo.caixaCasa || s.vivo.caixa, c = [0, 0, 0], r = 20;
-      if (bx && !bx.isEmpty()) { c = [(bx.min.x + bx.max.x) / 2, bx.min.y, (bx.min.z + bx.max.z) / 2]; r = Math.max(8, 0.9 * Math.max(bx.max.x - bx.min.x, bx.max.z - bx.min.z)); }
-      var ag = sd.f(s.estado.ambiente.hora || horaPadrao());
-      s.vivo.objetos.trajetoriaSol(t.pontos, c, r, ag && ag.elevacao > 0 ? ag.direcao : null);
-    } catch (e) { try { console.warn("estudo solar:", e); } catch (x) {} }
-  }
-  function ligarEstudoSolar(el, self) {
-    var C = CE();
-    [].forEach.call(el.querySelectorAll("[data-cn-marco]"), function (b) {
-      b.onclick = function () { self.mudar(C.definirAmbiente(S.estado, { data: b.getAttribute("data-cn-marco"), estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
-    });
-    var cb = el.querySelector('[data-cn="trajsol"]'); if (cb) cb.onchange = function () { S.trajSol = cb.checked; desenharTrajSol(); };
-    var an = el.querySelector('[data-cn="animsol"]');
-    if (an) an.onclick = function () {
-      if (S.animSol) { clearInterval(S.animSol); S.animSol = null; self._pintarAba(); return; }
-      var ef = C.ambienteEfetivo(S.estado), t = C.trajetoriaSol(solDoDia(ef.data).f, 10); if (t.semSol || t.nascer == null || t.por == null) return;
-      var sess = S;
-      var m = C.minutos(t.nascer), fim = C.minutos(t.por);
-      S.animSol = setInterval(function () {
-        if (S !== sess || m > fim) { clearInterval(sess.animSol); sess.animSol = null; if (S === sess) self._pintarAba(); return; }
-        self.mudar(C.definirAmbiente(S.estado, { hora: C.hm(m) }, { normalizarObjeto: OB() && OB().normalizar }), "amb:hora", ["ambiente"]);
-        var sl = el.querySelector('[data-cn-r="hora"]'), sp = el.querySelector('[data-cn-v="hora"]'); if (sl) sl.value = m; if (sp) sp.textContent = C.hm(m);
-        m += 10;
-      }, 400);
-      self._pintarAba();
-    };
-  }
-  Cena._aba_ambiente = function (el) {
-    var s = S, self = this, C = CE(), a = s.estado.ambiente, ef = C.ambienteEfetivo(s.estado);
-    var min = C.minutos(a.hora || horaPadrao());
-    el.innerHTML =
-      slider("Hora", "hora", 0, 1435, 5, min, function (x) { return C.hm(x); }) +
-      '<div class="cn-chips"><button type="button" class="cn-btn" data-cn-per="manha">Manhã</button><button type="button" class="cn-btn" data-cn-per="dia">Meio-dia</button><button type="button" class="cn-btn" data-cn-per="tarde">Entardecer</button><button type="button" class="cn-btn" data-cn-per="noite">Noite</button></div>' +
-      "<h4>Estação e data</h4>" +
-      '<div class="cn-chips">' + ["auto", "verao", "outono", "inverno", "primavera"].map(function (k) { return '<button type="button" class="cn-btn' + (a.estacao === k ? " on" : "") + '" data-cn-est="' + k + '">' + (k === "auto" ? "Pela data" : C.ESTACOES[k].nome) + "</button>"; }).join("") + "</div>" +
-      '<div class="cn-lin"><label for="cn-data">Data</label><input type="date" id="cn-data" data-cn="data" value="' + esc(ef.data) + '"><span class="cn-nota" style="margin:0">' + esc(C.ESTACOES[ef.estacao] ? C.ESTACOES[ef.estacao].nome : "") + "</span></div>" +
-      '<div class="cn-nota">A data e a hora mudam a altura do sol (e a luz que entra) para o local do projeto.</div>' +
-      estudoSolarHtml(ef) +
-      "<h4>Céu</h4>" +
-      slider("Nuvens", "nuvens", 0, 100, 1, Math.round(a.nuvens * 100), function (x) { return x + "%"; }) +
-      '<div class="cn-lin"><label for="cn-ceu">Céu</label><select id="cn-ceu" data-cn="ceu" style="flex:1"><option value="auto">Automático (foto de céu real)</option><option value="calculado">Calculado</option></select></div>' +
-      slider("Exposição", "expo", -2, 2, 0.1, a.exposicao, function (x) { return (x > 0 ? "+" : "") + fmt(x, 1); });
-    onSliders(el, function (k, v, sp, vivo) {
-      var ch = null;
-      if (k === "hora") { if (sp) sp.textContent = C.hm(v); ch = { hora: C.hm(v) }; }
-      else if (k === "nuvens") { if (sp) sp.textContent = v + "%"; ch = { nuvens: v / 100 }; }
-      else if (k === "expo") { if (sp) sp.textContent = (v > 0 ? "+" : "") + fmt(v, 1); ch = { exposicao: v }; }
-      if (ch) self.mudar(C.definirAmbiente(S.estado, ch, { normalizarObjeto: OB() && OB().normalizar }), "amb:" + k, ["ambiente"]);
-    });
-    [].forEach.call(el.querySelectorAll("[data-cn-per]"), function (b) {
-      b.onclick = function () {
-        var p = b.getAttribute("data-cn-per"), h = p === "manha" ? "09:00" : p === "dia" ? "12:00" : p === "tarde" ? horaDoSol(4) : horaDoSol(-10);
-        self.mudar(C.definirAmbiente(S.estado, { hora: h }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba();
-      };
-    });
-    [].forEach.call(el.querySelectorAll("[data-cn-est]"), function (b) {
-      b.onclick = function () { var k = b.getAttribute("data-cn-est"); self.mudar(C.definirAmbiente(S.estado, k === "auto" ? { estacao: "auto", data: "" } : { estacao: k }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
-    });
-    ligarEstudoSolar(el, self);
-    el.querySelector('[data-cn="data"]').onchange = function () { var d = this.value; self.mudar(C.definirAmbiente(S.estado, { data: d, estacao: "auto" }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); self._pintarAba(); };
-    var sc = el.querySelector('[data-cn="ceu"]');
-    import(url("bimceuhdri.js")).then(function (H) { return H.manifesto(); }).then(function (m) {
-      if (!S || S.aba !== "ambiente") return;
-      (m.ceus || []).forEach(function (c) { var op = document.createElement("option"); op.value = c.id; op.textContent = c.nome + " (" + String(c.tipo || "").replace(/-/g, " ") + ")"; sc.appendChild(op); });
-      sc.value = a.ceu;
-    })["catch"](function () {});
-    sc.value = a.ceu;
-    sc.onchange = function () { self.mudar(C.definirAmbiente(S.estado, { ceu: sc.value }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); };
-  };
-
-  /* ----- Luzes */
-  Cena._aba_luzes = function (el) {
-    var s = S, self = this, C = CE(), c = s.vivo.circuitos;
-    var h = '<div class="cn-nota">As luminárias do projeto, ligadas por comando (o que o interruptor acende). Clique num interruptor ou luminária na cena para acender.</div>' +
-      '<div class="cn-chips"><button type="button" class="cn-btn" data-cn-per="dia">Dia</button><button type="button" class="cn-btn" data-cn-per="tarde">Entardecer</button><button type="button" class="cn-btn" data-cn-per="noite">Noite</button></div>';
-    if (c && c.comandos && c.comandos.length) {
-      h += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn-tudo="1">Tudo ligado</button><button type="button" class="cn-btn" data-cn-tudo="0">Tudo apagado</button></div>' +
-        '<div class="cn-nota">' + (c.info && c.info.pronto ? "Luz de " + c.comandos.length + " comando(s) gravada." : (c.info && c.info.assados ? "Gravando a luz: " + c.info.assados + " de " + c.comandos.length : "A luz por comando é gravada depois da luz do sol.")) + "</div>" +
-        '<div class="cn-lista">' + c.comandos.map(function (k) {
-          return '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-cmd="' + esc(k.id) + '"' + (k.ligado ? " checked" : "") + '><span class="cn-n">' + esc(k.nome) + "</span><small>" + k.luzes.length + (k.luzes.length === 1 ? " ponto" : " pontos") + "</small></label>";
-        }).join("") + "</div>";
-    } else h += '<div class="cn-aviso">Este projeto não tem luminárias. Arraste luminárias da Biblioteca ou use <b>Sugerir iluminação</b> para pôr as do catálogo em cada ambiente.</div>';
-    h += '<div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="cn-btn" data-cn="sugerir">Sugerir iluminação…</button></div>' +
-      '<h4>Luzes dos objetos</h4><div class="cn-nota">Luminárias arrastadas da biblioteca aparecem no desenho. Para que elas também iluminem a cena (luz de verdade) ligue abaixo — a primeira vez recompila a cena inteira e leva alguns minutos num computador comum.</div>' +
-      '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn="luzreal"' + (s.vivo.objetos && s.vivo.objetos.info && s.vivo.objetos.info().luzes && s.vivo.objetos.info().luzes.luzReal ? " checked" : "") + '><span class="cn-n">Luminárias da cena iluminam de verdade</span></label>';
-    el.innerHTML = h;
-    [].forEach.call(el.querySelectorAll("[data-cn-per]"), function (b) {
-      b.onclick = function () { var p = b.getAttribute("data-cn-per"), hh = p === "dia" ? "12:00" : p === "tarde" ? horaDoSol(4) : horaDoSol(-10); self.mudar(C.definirAmbiente(S.estado, { hora: hh }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]); };
-    });
-    [].forEach.call(el.querySelectorAll("[data-cn-cmd]"), function (cb) { cb.onchange = function () { c.ligar(cb.getAttribute("data-cn-cmd"), cb.checked); self._tique(); }; });
-    [].forEach.call(el.querySelectorAll("[data-cn-tudo]"), function (b) { b.onclick = function () { c.tudo(b.getAttribute("data-cn-tudo") === "1"); self._tique(); self._pintarAba(); }; });
-    var sg = el.querySelector('[data-cn="sugerir"]');
-    sg.onclick = function () { s.luzesCompleto = true; var antigo = s.tela.querySelector('[data-rv="luzes"]'); if (antigo) { antigo.style.display = ""; antigo.style.top = "54px"; antigo.style.left = "10px"; var b = antigo.querySelector('[data-luz-acao="sugerir"]'); if (b) b.click(); } else toast("O painel de sugestão ainda está carregando; tente de novo em instantes.", "info"); };
-    var lr = el.querySelector('[data-cn="luzreal"]');
-    lr.onchange = function () { try { s.vivo.objetos.luzesReais(lr.checked); toast(lr.checked ? "Luz real ligada: a cena está recompilando, aguarde." : "Luz real desligada.", "info", 4000); } catch (e) { toast("Não consegui mudar: " + (e && e.message || e), "erro"); } };
-  };
-
-  /* ----- Câmeras */
-  Cena._aba_cameras = function (el) {
-    var s = S, self = this, C = CE();
-    el.innerHTML = '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn on" data-cn="salvarcam">Salvar câmera atual</button><button type="button" class="cn-btn" data-cn="percurso"' + (s.estado.cameras.length < 2 ? " disabled" : "") + ">" + (s.percurso ? "Parar percurso" : "Percorrer câmeras") + "</button></div>" +
-      '<div class="cn-nota">Cada câmera guarda a posição, o ângulo e a hora. As setas da barra de cima vão de uma à outra com transição suave. ' + s.estado.cameras.length + " de " + C.TETO.cameras + ".</div>" +
-      '<div class="cn-lista">' + s.estado.cameras.map(function (c) {
-        return '<div class="cn-item' + (c.id === s.estado.camAtiva ? " on" : "") + '" style="cursor:default;flex-wrap:wrap" data-cn-cam="' + esc(c.id) + '">' + (c.miniatura ? '<img class="cn-mini" alt="" src="' + c.miniatura + '">' : '<span class="cn-mini"></span>') +
-          '<input type="text" value="' + esc(c.nome) + '" data-cn-camnome="' + esc(c.id) + '" style="flex:1;min-width:80px"><small>' + (c.hora || "") + "</small>" +
-          '<span style="display:flex;gap:3px;width:100%;justify-content:flex-end"><button type="button" class="cn-btn" data-cn-camacao="ir" title="Ir para esta câmera">Ir</button><button type="button" class="cn-btn" data-cn-camacao="atualizar" title="Regravar com a vista de agora">Atualizar</button><button type="button" class="cn-btn" data-cn-camacao="sobe" title="Subir na ordem">&uarr;</button><button type="button" class="cn-btn" data-cn-camacao="desce" title="Descer na ordem">&darr;</button><button type="button" class="cn-btn" data-cn-camacao="excluir">Excluir</button></span></div>';
-      }).join("") + "</div>";
-    el.querySelector('[data-cn="salvarcam"]').onclick = function () { self.salvarCamera(); };
-    el.querySelector('[data-cn="percurso"]').onclick = function () { self.percurso(); };
-    [].forEach.call(el.querySelectorAll("[data-cn-camnome]"), function (i) { i.onchange = function () { self.mudar(C.renomearCamera(S.estado, i.getAttribute("data-cn-camnome"), i.value, { normalizarObjeto: OB() && OB().normalizar }), null, []); self._pintarBarra(); }; });
-    [].forEach.call(el.querySelectorAll("[data-cn-camacao]"), function (b) {
-      b.onclick = function () {
-        var id = b.closest("[data-cn-cam]").getAttribute("data-cn-cam"), a = b.getAttribute("data-cn-camacao"), opc = { normalizarObjeto: OB() && OB().normalizar };
-        if (a === "ir") self.irParaCamera(id);
-        else if (a === "atualizar") self.atualizarCamera(id);
-        else if (a === "sobe" || a === "desce") { self.mudar(C.moverCamera(S.estado, id, a === "sobe" ? -1 : 1, opc), null, []); self._pintarAba(); }
-        else if (a === "excluir") { self.mudar(C.removerCamera(S.estado, id, opc), null, []); self._pintarAba(); }
-      };
-    });
-  };
-  Cena._camAtualProjeto = function () {
-    var v = S.vivo, c = v.cameraAtual(); return CE().cameraParaProjeto({ pos: c.pos, alvo: c.alvo, fov: c.fov }, this.origem());
-  };
-  Cena.salvarCamera = function () {
-    var s = S, self = this, C = CE();
-    return this._foto("image/jpeg", 0.6, 160).then(function (mini) {
-      var r = C.adicionarCamera(s.estado, { camera: self._camAtualProjeto(), hora: s.estado.ambiente.hora || undefined, miniatura: mini || undefined }, { normalizarObjeto: OB() && OB().normalizar });
-      if (r.erro) { toast(r.erro, "aviso", 5000); return null; }
-      self.mudar(r.estado, null, []); self._pintarAba(); toast("Câmera salva: " + r.estado.cameras[r.estado.cameras.length - 1].nome, "ok", 2500); return r.id;
-    });
-  };
-  Cena.atualizarCamera = function (id) {
-    var s = S, self = this, C = CE();
-    return this._foto("image/jpeg", 0.6, 160).then(function (mini) {
-      self.mudar(C.atualizarCamera(s.estado, id, self._camAtualProjeto(), { miniatura: mini || undefined, hora: s.estado.ambiente.hora || undefined }, { normalizarObjeto: OB() && OB().normalizar }), null, []); self._pintarAba();
-    });
-  };
-  /* transição suave (1,2 s): posição e alvo interpolados; o ângulo de visão também */
-  Cena.irParaCamera = function (id, semAnim) {
-    var s = S, self = this, C = CE(), c = s.estado.cameras.filter(function (x) { return x.id === id; })[0]; if (!c) return;
-    var v = s.vivo, alvo = C.cameraParaMotor(c.camera, this.origem());
-    s.estado = Object.assign({}, s.estado, { camAtiva: id }); s.hist.registrar(s.estado, null);
-    if (c.hora && c.hora !== s.estado.ambiente.hora) this.mudar(C.definirAmbiente(s.estado, { hora: c.hora }, { normalizarObjeto: OB() && OB().normalizar }), null, ["ambiente"]);
-    var a0 = v.cameraAtual(), p0 = a0.pos, t0 = a0.alvo, f0 = a0.fov, f1 = alvo.fov || 50;
-    if (!alvo.alvo) { var q = alvo.quat, d = [0, 0, -10]; /* quaternion → direção */ var x = q[0], y = q[1], z = q[2], w = q[3]; var vx = d[0], vy = d[1], vz = d[2]; var tx = 2 * (y * vz - z * vy), ty = 2 * (z * vx - x * vz), tz = 2 * (x * vy - y * vx); alvo.alvo = [alvo.pos[0] + vx + w * tx + (y * tz - z * ty), alvo.pos[1] + vy + w * ty + (z * tx - x * tz), alvo.pos[2] + vz + w * tz + (x * ty - y * tx)]; }
-    var ini = agora(), dur = semAnim ? 0 : 1200; clearTimeout(s.tCam); s.animCam = (s.animCam || 0) + 1; var tok = s.animCam;
-    var passo = function () {
-      if (!S || tok !== S.animCam) return;
-      var k = dur ? Math.min(1, (agora() - ini) / dur) : 1, e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-      var mix = function (a, b) { return [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e]; };
-      v.definirCamera({ pos: mix(p0, alvo.pos), alvo: mix(t0, alvo.alvo), fov: f0 + (f1 - f0) * e });
-      if (k < 1) requestAnimationFrame(passo); else { self._pintarBarra(); if (S.aba === "cameras") self._pintarAba(); }
-    };
-    passo();
-  };
-  Cena.percurso = function () {
-    var s = S, self = this, C = CE();
-    if (s.percurso) { clearInterval(s.percurso); s.percurso = null; this._pintarAba(); return; }
-    if (s.estado.cameras.length < 2) return;
-    var passo = function () { var c = C.vizinhaCamera(S.estado, 1); if (c) self.irParaCamera(c.id); };
-    s.percurso = setInterval(passo, 6000); passo(); this._pintarAba();
-  };
-
-  /* ----- Paisagem (INF-R2): o terreno da infraestrutura e a vegetação por área */
-  var ESP_ROT = { carvalho: "Carvalho", freixo: "Freixo", choupo: "Choupo", palmeira: "Palmeira", arbusto1: "Arbusto 1", arbusto2: "Arbusto 2" };
-  Cena._aba_paisagem = function (el) {
-    var s = S, self = this, C = CE(), inf = s.vivo.infra, e = s.estado, d = inf && inf.dados;
-    if (!inf || !inf.ativo || !d) { el.innerHTML = '<div class="cn-nota">Esta obra não tem superfície da infraestrutura. Crie uma em Massa e terreno › Terreno pelo mapa (ou importe um levantamento).</div>'; return; }
-    var pi = s.plantioInfo || {}, mudar = function (campos) { self.mudar(C.definirInfra(S.estado, campos, { normalizarObjeto: OB() && OB().normalizar }), null, ["infra"]); };
-    var passos = [[0, "Automático"], [0.5, "0,5 m"], [1, "1 m"], [2, "2 m"], [5, "5 m"], [10, "10 m"]];
-    var ps = s.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
-    el.innerHTML =
-      "<h4>Terreno</h4>" +
-      '<div class="cn-nota">' + esc(d.superficie.nome) + " · " + d.G.nx + "×" + d.G.nz + " nós a " + d.G.dx.toFixed(1).replace(".", ",") + " m · cotas de " + d.G.zmin.toFixed(1).replace(".", ",") + " a " + d.G.zmax.toFixed(1).replace(".", ",") + " m" + (d.foto ? " · com foto de satélite" : " · material por classe (grama, solo, brita, asfalto)") + "</div>" +
-      '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="curvas"' + (e.infra.curvas ? " checked" : "") + '><span class="cn-n">Curvas de nível</span></label>' +
-      '<div class="cn-lin"><label for="cn-pa-passo">Intervalo</label><select id="cn-pa-passo" data-cn-pa="passoCurvas">' + passos.map(function (p) { return '<option value="' + p[0] + '"' + (+e.infra.passoCurvas === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select></div>" +
-      (d.foto ? '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="foto"' + (e.infra.foto ? " checked" : "") + '><span class="cn-n">Foto de satélite no terreno</span></label>' : "") +
-      "<h4>Vegetação por área</h4>" +
-      '<div class="cn-nota">Árvores e arbustos da cena: não entram no BIM, no quantitativo nem no orçamento. Ficam fora de vias, do tanque/lago, de áreas de corte e de declive forte, e assentam na cota do terreno.</div>' +
-      (s.armado === "plantar"
-        ? '<div class="cn-nota"><b>' + (s.poli || []).length + ' canto(s) marcados.</b> Clique no terreno para marcar os cantos da área.</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
-          '<button type="button" class="cn-btn on" data-cn="pl-fechar"' + ((s.poli || []).length < 3 ? " disabled" : "") + '>Concluir área</button><button type="button" class="cn-btn" data-cn="pl-voltar">Desfazer canto</button><button type="button" class="cn-btn" data-cn="pl-cancelar">Cancelar</button></div>'
-        : '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn" data-cn="pl-novo">Plantar vegetação…</button></div>') +
-      '<div class="cn-lin"><label for="cn-pl-dens">Densidade</label><input type="number" id="cn-pl-dens" data-cn-pf="dens" min="2" max="1500" step="5" value="' + ps.dens + '" style="width:70px"> <span class="cn-nota" style="display:inline">árvores/ha</span></div>' +
-      '<div class="cn-lin"><label for="cn-pl-arb">Arbustos</label><input type="number" id="cn-pl-arb" data-cn-pf="arbustos" min="0" max="100" step="5" value="' + ps.arbustos + '" style="width:70px"> <span class="cn-nota" style="display:inline">% do total</span></div>' +
-      '<div class="cn-chips">' + Object.keys(ESP_ROT).map(function (k) { return '<label class="cn-chip" style="cursor:pointer"><input type="checkbox" data-cn-pe="' + k + '"' + (ps.especies[k] ? " checked" : "") + "> " + ESP_ROT[k] + "</label>"; }).join("") + "</div>" +
-      '<div class="cn-lista" style="margin-top:6px" data-cn="pl-lista">' + (e.plantios.length ? e.plantios.map(function (p) {
-        var r = (pi.plantios || []).filter(function (x) { return x.id === p.id; })[0];
-        return '<div class="cn-item" style="cursor:default"><span class="cn-n">' + esc(p.nome) + " · " + p.dens + "/ha · " + (r ? r.plantadas + " plantadas" + (r.cortadas ? " (+" + r.cortadas + " cortadas pelo limite do aparelho)" : "") : "…") + '</span><button type="button" class="cn-btn" data-cn-pl="' + esc(p.id) + '">Apagar</button></div>';
-      }).join("") : '<div class="cn-nota">Nenhuma área plantada ainda.</div>') + "</div>" +
-      (pi.arvores != null ? '<div class="cn-nota">' + pi.arvores + " árvores no total (limite da qualidade " + inf.dados.perfil.arvores + ").</div>" : "");
-    [].forEach.call(el.querySelectorAll("[data-cn-pa]"), function (c) {
-      c.onchange = function () { var k = c.getAttribute("data-cn-pa"), o = {}; o[k] = c.type === "checkbox" ? c.checked : +c.value; mudar(o); self._pintarAba(); };
-    });
-    [].forEach.call(el.querySelectorAll("[data-cn-pf]"), function (c) { c.onchange = function () { s.polForm = s.polForm || ps; s.polForm[c.getAttribute("data-cn-pf")] = +c.value; }; });
-    [].forEach.call(el.querySelectorAll("[data-cn-pe]"), function (c) { c.onchange = function () { s.polForm = s.polForm || ps; s.polForm.especies[c.getAttribute("data-cn-pe")] = c.checked; }; });
-    var bt = function (k, f) { var b = el.querySelector('[data-cn="' + k + '"]'); if (b) b.onclick = f; };
-    bt("pl-novo", function () { s.polForm = s.polForm || ps; s.armado = "plantar"; s.poli = []; self._pintarAba(); });
-    bt("pl-fechar", function () { self._fecharPlantio(); });
-    bt("pl-voltar", function () { if (s.poli && s.poli.length) { s.poli.pop(); inf.previa(s.poli); self._pintarAba(); } });
-    bt("pl-cancelar", function () { s.armado = null; s.poli = null; inf.previa(null); self._pintarAba(); });
-    [].forEach.call(el.querySelectorAll("[data-cn-pl]"), function (b) { b.onclick = function () { self.mudar(C.removerPlantio(S.estado, b.getAttribute("data-cn-pl"), { normalizarObjeto: OB() && OB().normalizar }), null, ["plantios"]); setTimeout(function () { if (S && S.aba === "paisagem") self._pintarAba(); }, 600); }; });
-  };
-  Cena._pontoPlantio = function (fx, fy) {
-    var s = S, vivo = s.vivo; if (!vivo.objetos) return;
-    var p = vivo.objetos.pontoNoChao(fx, fy); if (!p) { toast("Clique sobre o terreno.", "aviso", 2500); return; }
-    s.poli = (s.poli || []).concat([[Math.round(p[0] * 100) / 100, Math.round(p[2] * 100) / 100, p[1]]]);
-    if (s.poli.length > 40) s.poli.pop();
-    vivo.infra.previa(s.poli); this._pintarAba(); this._pintarDica();
-  };
-  Cena._fecharPlantio = function () {
-    var s = S, C = CE(); if (!s || s.armado !== "plantar" || !s.poli || s.poli.length < 3) { toast("Marque pelo menos 3 cantos.", "aviso", 2500); return null; }
-    var f = s.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
-    var esp = Object.keys(f.especies).filter(function (k) { return f.especies[k]; });
-    var id = "pl" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
-    var r = C.definirPlantio(s.estado, { id: id, nome: "Vegetação " + (s.estado.plantios.length + 1), poly: s.poli.map(function (q) { return [q[0], q[1]]; }), dens: f.dens, especies: esp, arbustos: f.arbustos / 100, semente: Math.floor(Math.random() * 99999) + 1 }, { normalizarObjeto: OB() && OB().normalizar });
-    if (r.erro) { toast(r.erro, "aviso", 5000); return null; }
-    s.armado = null; s.poli = null; s.vivo.infra.previa(null);
-    this.mudar(r.estado, null, ["plantios"]);
-    var self = this; setTimeout(function () { if (S && S.aba === "paisagem") self._pintarAba(); }, 900);
-    return id;
-  };
-
-  /* ----- Efeitos */
-  Cena._aba_efeitos = function (el) {
-    var s = S, self = this, C = CE(), e = s.estado.efeitos;
-    var sec = function (k, rot, nota, extra) {
-      return "<h4>" + rot + '</h4><label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-ef="' + k + '"' + (e[k].on ? " checked" : "") + '><span class="cn-n">Ligado</span></label>' +
-        slider("Força", k + "-forca", 0, 1, 0.05, e[k].forca, function (x) { return Math.round(x * 100) + "%"; }) + (extra || "") + '<div class="cn-nota">' + nota + "</div>";
-    };
-    el.innerHTML =
-      sec("raios", "Raios de sol", "Luz que atravessa o ar em direção à câmera quando o sol está à frente. Pesa um pouco na placa de vídeo.") +
-      sec("vento", "Vento", "Balança a grama, as árvores e as cortinas.", slider("Direção", "vento-dir", 0, 359, 1, Math.round(e.vento.dir), function (x) { return x + "°"; })) +
-      sec("agua", "Água em movimento", "Ondas na piscina e no espelho d'água.") +
-      "<h4>Fogueira e fumaça</h4>" +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn' + (s.armado === "fogo" ? " on" : "") + '" data-cn="acender">Colocar fogueira…</button></div>' +
-      '<div class="cn-lista" style="margin-top:6px">' + s.estado.fogos.map(function (f, i) { return '<div class="cn-item" style="cursor:default"><span class="cn-n">Fogueira ' + (i + 1) + "</span><button type=\"button\" class=\"cn-btn\" data-cn-fogo=\"" + esc(f.id) + '">Apagar</button></div>'; }).join("") + "</div>" +
-      '<div class="cn-nota">A chama ainda não ilumina o entorno e some atrás de paredes inteiras (não pela metade).</div>';
-    [].forEach.call(el.querySelectorAll("[data-cn-ef]"), function (cb) {
-      cb.onchange = function () { var o = {}; o[cb.getAttribute("data-cn-ef")] = { on: cb.checked }; self.mudar(C.definirEfeitos(S.estado, o, { normalizarObjeto: OB() && OB().normalizar }), null, ["efeitos"]); };
-    });
-    onSliders(el, function (k, v, sp) {
-      var o = {};
-      if (k === "vento-dir") { o.vento = { dir: v }; if (sp) sp.textContent = Math.round(v) + "°"; }
-      else { var g = k.replace("-forca", ""); o[g] = { forca: v }; if (sp) sp.textContent = Math.round(v * 100) + "%"; }
-      self.mudar(C.definirEfeitos(S.estado, o, { normalizarObjeto: OB() && OB().normalizar }), "ef:" + k, ["efeitos"]);
-    });
-    el.querySelector('[data-cn="acender"]').onclick = function () { s.armado = s.armado === "fogo" ? null : "fogo"; self._pintarAba(); };
-    [].forEach.call(el.querySelectorAll("[data-cn-fogo]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-cn-fogo"); self.mudar(C.normalizar(Object.assign({}, S.estado, { fogos: S.estado.fogos.filter(function (f) { return f.id !== id; }) }), { normalizarObjeto: OB() && OB().normalizar }), null, ["fogos"]); self._pintarAba(); }; });
-  };
-
-  /* ----- Cena (projeto, imagem, aparelho) */
-  Cena._aba_cena = function (el) {
-    var s = S, self = this, C = CE(), nivelMax = s.nivelMax;
-    var tetoPx = nivelMax === "ultra" ? 4096 : (nivelMax === "alta" ? 2560 : 1920);
-    var lista = ARM() ? ARM().listar(s.obra) : [];
-    el.innerHTML =
-      "<h4>Esta cena</h4>" +
-      '<div class="cn-lin"><label for="cn-nomecena">Nome</label><input type="text" id="cn-nomecena" data-cn="nomecena" value="' + esc(s.nomeCena || "") + '" placeholder="Ex.: Fachada ao entardecer" style="flex:1"></div>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn on" data-cn="salvar">Salvar cena</button><button type="button" class="cn-btn" data-cn="salvarcomo">Salvar como nova</button></div>' +
-      '<div class="cn-nota">A cena é salva sozinha no projeto a cada mudança (a "última cena" da obra). "Salvar cena" guarda uma versão com nome e miniatura.' + (s.obra === "geral" ? " <b>Abra uma obra</b> para a cena ficar guardada nela." : "") + "</div>" +
-      '<h4>Cenas salvas (' + lista.length + ")</h4><div class=\"cn-lista\">" + (lista.length ? lista.map(function (r) {
-        return '<div class="cn-item" style="cursor:default">' + (r.miniatura ? '<img class="cn-mini" alt="" src="' + r.miniatura + '">' : '<span class="cn-mini"></span>') + '<span class="cn-n">' + esc(r.nome) + '</span><button type="button" class="cn-btn" data-cn-abrir="' + esc(r.id) + '">Abrir</button><button type="button" class="cn-btn" data-cn-excl="' + esc(r.id) + '">Excluir</button></div>';
-      }).join("") : '<div class="cn-nota">Nenhuma cena salva com nome ainda.</div>') + "</div>" +
-      "<h4>Imagem</h4>" +
-      '<div class="cn-lin"><label for="cn-res">Tamanho</label><select id="cn-res" data-cn="res" style="flex:1">' + Object.keys(C.RESOLUCOES).filter(function (k) { return k === "tela" || C.RESOLUCOES[k].w <= tetoPx; }).map(function (k) { return '<option value="' + k + '"' + ((s.res || "tela") === k ? " selected" : "") + ">" + C.RESOLUCOES[k].nome + "</option>"; }).join("") + "</select></div>" +
-      '<div style="display:flex;gap:6px"><button type="button" class="cn-btn on" data-cn="exportar">Salvar imagem (PNG)</button></div><div class="cn-nota" data-cn="expmsg">O tamanho máximo segue a qualidade do aparelho (' + tetoPx + " px).</div>" +
-      "<h4>Aparelho e qualidade</h4><div data-cn=\"sistema\"></div>";
-    var nome = el.querySelector('[data-cn="nomecena"]'); nome.onchange = function () { s.nomeCena = nome.value.trim(); self._pintarBarra(); self._agendarSalvar(); };
-    el.querySelector('[data-cn="salvar"]').onclick = function () { s.nomeCena = nome.value.trim(); self.salvarNomeada(s.nomeCena, false); };
-    el.querySelector('[data-cn="salvarcomo"]').onclick = function () { s.nomeCena = nome.value.trim(); self.salvarNomeada(s.nomeCena, true); };
-    [].forEach.call(el.querySelectorAll("[data-cn-abrir]"), function (b) { b.onclick = function () { var id = b.getAttribute("data-cn-abrir"); self.fechar(); setTimeout(function () { Cena.abrir({ cenaId: id }); }, 300); }; });
-    [].forEach.call(el.querySelectorAll("[data-cn-excl]"), function (b) { b.onclick = function () { if (ARM().excluir(b.getAttribute("data-cn-excl"))) { toast("Cena excluída.", "info", 2500); self._pintarAba(); } }; });
-    var rs = el.querySelector('[data-cn="res"]'); rs.onchange = function () { s.res = rs.value; };
-    el.querySelector('[data-cn="exportar"]').onclick = function () { self.exportar(rs.value); };
-    this._pintarSistema();
-  };
-  Cena._pintarSistema = function () {
-    var s = S; if (!s || !s.corpo) return; var el = s.corpo.querySelector('[data-cn="sistema"]'); if (!el) return;
-    var C = CE(), v = s.vivo, cls = s.cls, mem = global.performance && performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null;
-    el.innerHTML =
-      '<div class="cn-nota">Placa: ' + esc(s.ap.descricao || "não informada") + (cls.software ? " (por software)" : "") + "<br>Qualidade em uso: <b>" + esc(s.nivel) + "</b> · resolução " + Math.round((v.escalaDin || 1) * 100) + "% · " + fmt(v.estado.qps) + " qps" + (mem != null ? " · memória da página " + fmt(mem) + " MB" : "") + "</div>" +
-      '<div class="cn-chips">' + ["auto", "leve", "alta", "ultra"].map(function (m) { return '<button type="button" class="cn-btn' + (s.estado.qualidade.modo === m ? " on" : "") + '" data-cn-q="' + m + '">' + (m === "auto" ? "Automática" : m.charAt(0).toUpperCase() + m.slice(1)) + "</button>"; }).join("") + "</div>" +
-      (s.avisoFluidez ? '<div class="cn-aviso">' + esc(s.avisoFluidez) + (s.sugerirNivel ? ' <button type="button" class="cn-btn" data-cn="trocarnivel">Usar ' + esc(s.sugerirNivel) + "</button>" : "") + "</div>" : "") +
-      '<div class="cn-nota">' + esc((cls.motivos || []).join(" · ")) + "</div>" +
-      '<div class="cn-nota">Automática: o OrçaPRO escolhe pela placa de vídeo e, se a imagem ficar abaixo de ' + s.ctrl.alvo + " quadros por segundo, reduz a resolução sozinho.</div>";
-    var self = this;
-    [].forEach.call(el.querySelectorAll("[data-cn-q]"), function (b) { b.onclick = function () { self._trocarQualidade(b.getAttribute("data-cn-q")); }; });
-    var tn = el.querySelector('[data-cn="trocarnivel"]'); if (tn) tn.onclick = function () { self._trocarQualidade(s.sugerirNivel); };
-  };
-  Cena._trocarQualidade = function (modo) {
-    var s = S, self = this, C = CE();
-    var novo = C.normalizar(Object.assign({}, s.estado, { qualidade: { modo: modo } }), { normalizarObjeto: OB() && OB().normalizar });
-    var nivel = modo === "auto" ? s.cls.nivel : modo;
-    s.estado = novo; s.hist.registrar(novo, null);
-    if (nivel === s.nivel) { s.avisoFluidez = null; s.sugerirNivel = null; this._pintarSistema(); this._agendarSalvar(); return; }
-    toast("Mudando a qualidade para " + nivel + ": a cena será remontada.", "info", 4000);
-    var e = this._estadoParaSalvar(); e.qualidade = { modo: modo };
-    if (ARM()) ARM().salvarPadrao(s.obra, e);
-    this.fechar(); setTimeout(function () { Cena.abrir({ estado: e }); }, 400);
-  };
-
-  /* ---------------------------------------------------------------- exportar a imagem */
-  Cena.exportar = function (resKey) {
-    var s = S, self = this, C = CE(), v = s.vivo, msg = s.corpo && s.corpo.querySelector('[data-cn="expmsg"]');
-    if (s.exportando) return Promise.resolve(null);
-    var razao = v.canvas.clientWidth / Math.max(1, v.canvas.clientHeight);
-    var teto = Math.min(s.ap.maxTextura2D || 8192, s.nivelMax === "ultra" ? 4096 : (s.nivelMax === "alta" ? 2560 : 1920));
-    var alvo = C.tamanhoSaida(resKey, razao, teto);
-    s.exportando = true; if (msg) msg.textContent = "Gerando a imagem…";
-    var restaura = function () { s.exportando = false; if (v.escalaSaida && v.escalaSaida !== 1) { v.escalaSaida = 1; v._redimensionar(); } };
-    var passo = Promise.resolve();
-    if (alvo) {
-      var base = Math.min(global.devicePixelRatio || 1, 2) * v.qual.escala * (v.escalaDin || 1);
-      v.escalaSaida = Math.max(0.5, Math.min(4, alvo.w / (Math.max(1, v.palco.clientWidth) * base))); v._redimensionar();   /* ⚠ o motor dimensiona pelo PALCO, não pelo canvas */
-      /* ~25 quadros: a suavização temporal (TRAA) precisa de amostras no tamanho novo */
-      passo = new Promise(function (r) { var q0 = v._quadros || 0, t = setInterval(function () { if ((v._quadros || 0) > q0 + 25 || !S) { clearInterval(t); r(); } }, 60); });
-    }
-    return passo.then(function () { return self._foto("image/png", undefined, 0); }).then(function (d) {
-      var w = v.canvas.width, h = v.canvas.height; restaura();
-      if (!d) { if (msg) msg.textContent = "Não consegui capturar a imagem (o navegador recusou). Tente de novo com a câmera parada."; return null; }
-      var cam = s.estado.cameras.filter(function (c) { return c.id === s.estado.camAtiva; })[0];
-      var a = document.createElement("a"); a.href = d; a.download = C.nomeArquivo({ nome: s.nomeCena }, cam && cam.nome, new Date());
-      document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
-      if (msg) msg.textContent = "Imagem salva: " + a.download + " (" + w + "×" + h + ").";
-      s.ultimaImagem = { arquivo: a.download, w: w, h: h, bytes: d.length };
-      return s.ultimaImagem;
-    });
-  };
-
-  /* ---------------------------------------------------------------- antes × depois */
-  Cena.marcarAntes = function () {
-    var s = S, self = this, C = CE();
-    return this._foto("image/jpeg", 0.85, 0).then(function (d) {
-      if (!d) { toast("Não consegui guardar a imagem de antes.", "aviso", 4000); return; }
-      s.antes = { img: d, estado: C.copia(s.estado), camera: s.vivo.cameraAtual() };
-      toast("Imagem de antes guardada. Faça as mudanças e use Antes / depois.", "ok", 4000); self._pintarBarra();
-    });
-  };
-  Cena.comparar = function () {
-    var s = S, self = this, C = CE(), v = s.vivo;
-    if (!s.antes) return;
-    if (s.comparar) { this._sairComparar(); return; }
-    s.comparar = true;
-    /* o "antes" é uma foto: a câmera tem de ser a mesma. Volta para a do antes (sem animação) e trava a navegação debaixo da camada */
-    v.definirCamera({ pos: s.antes.camera.pos, alvo: s.antes.camera.alvo, fov: s.antes.camera.fov });
-    var d = C.diferencas(s.antes.estado, s.estado);
-    var c = s.comp = document.createElement("div"); c.className = "cn-comp"; c.setAttribute("data-cn", "comparar");
-    c.innerHTML = '<img alt="Antes" src="' + s.antes.img + '"><div class="cn-div"></div><div class="cn-alca">&harr;</div><div class="cn-rot" style="left:12px">ANTES</div><div class="cn-rot" style="right:372px">DEPOIS</div>' +
-      '<div class="cn-rot" style="left:50%;bottom:10px;top:auto;transform:translateX(-50%);max-width:60%">' + (d.length ? esc(d.slice(0, 4).join(" · ") + (d.length > 4 ? " · +" + (d.length - 4) : "")) : "Sem diferenças entre o antes e agora") + "</div>";
-    s.tela.appendChild(c);
-    var pos = 0.5, img = c.querySelector("img"), div = c.querySelector(".cn-div"), alca = c.querySelector(".cn-alca");
-    var pintar = function () { var w = c.clientWidth; img.style.clipPath = "inset(0 " + Math.round((1 - pos) * w) + "px 0 0)"; div.style.left = Math.round(pos * w) + "px"; alca.style.left = Math.round(pos * w) + "px"; };
-    var mover = function (ev) { var r = c.getBoundingClientRect(); pos = C.posDivisor(ev.clientX - r.left, r.width); pintar(); };
-    var solta = function () { c.removeEventListener("pointermove", mover); };
-    c.onpointerdown = function (ev) { c.setPointerCapture(ev.pointerId); mover(ev); c.addEventListener("pointermove", mover); };
-    c.onpointerup = solta;
-    s.compRedim = pintar; global.addEventListener("resize", pintar); pintar();
-    this._pintarBarra();
-  };
-  Cena._sairComparar = function () {
-    var s = S; if (!s) return;
-    if (s.comp && s.comp.parentNode) s.comp.parentNode.removeChild(s.comp);
-    if (s.compRedim) global.removeEventListener("resize", s.compRedim);
-    s.comp = null; s.comparar = false; this._pintarBarra(); this._pintarDica();
-  };
-
-  /* ---------------------------------------------------------------- objetos: arrastar da biblioteca, selecionar, mover */
-  function fracao(ev, el) { var r = el.getBoundingClientRect(); return [(ev.clientX - r.left) / Math.max(1, r.width), (ev.clientY - r.top) / Math.max(1, r.height)]; }
-  Cena.colocar = function (itemId, fx, fy) {
-    var s = S, C = CE(), O = OB(), v = s.vivo; if (!O || !v.objetos) return null;
-    var it = O.item(itemId); if (!it) return null;
-    var p = v.objetos.pontoNoChao(fx, fy);
-    if (!p) { toast("Não achei o chão nesse ponto. Aponte para o piso ou o gramado.", "aviso", 3500); return null; }
-    var o = O.novo(itemId, p, 0);
-    var orc = O.orcamento(s.estado.objetos.concat([o]));
-    if (!orc.ok) { toast(orc.motivo, "aviso", 6000); return null; }
-    var novo = C.normalizar(Object.assign({}, s.estado, { objetos: s.estado.objetos.concat([o]) }), { normalizarObjeto: O.normalizar });
-    this.mudar(novo, null, ["objetos"]); this.selecionar(o.id);
-    return o.id;
-  };
-  Cena.selecionar = function (id) {
-    var s = S; s.sel = id; try { if (s.vivo.objetos) s.vivo.objetos.realcar(id); } catch (e) {}
-    this._pintarSel(); if (s.aba === "biblioteca") this._pintarDica();
-  };
-  Cena._pintarSel = function () {
-    var s = S, self = this, b = s.selBarra; if (!b) return;
-    var o = s.sel && s.estado.objetos.filter(function (x) { return x.id === s.sel; })[0], it = o && OB().item(o.item);
-    if (!o || !it) { b.style.display = "none"; return; }
-    b.style.display = "flex";
-    b.innerHTML = '<b style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(it.nome) + '</b><button type="button" class="cn-btn" data-cn-o="giraE" title="Girar 15° (R)">&#8634;</button><button type="button" class="cn-btn" data-cn-o="giraD">&#8635;</button><button type="button" class="cn-btn" data-cn-o="menor" title="Menor ([)">&minus;</button><button type="button" class="cn-btn" data-cn-o="maior" title="Maior (])">+</button><button type="button" class="cn-btn" data-cn-o="dup">Duplicar</button><button type="button" class="cn-btn" data-cn-o="del" title="Excluir (Delete)">Excluir</button><button type="button" class="cn-btn" data-cn-o="x">&times;</button>';
-    b.onclick = function (ev) { var k = ev.target.closest && ev.target.closest("[data-cn-o]"); if (k) self._acaoObjeto(k.getAttribute("data-cn-o")); };
-  };
-  Cena._acaoObjeto = function (a) {
-    var s = S, C = CE(), O = OB(), opc = { normalizarObjeto: O.normalizar };
-    var i = -1; s.estado.objetos.forEach(function (x, k) { if (x.id === s.sel) i = k; }); if (i < 0) return;
-    var o = Object.assign({}, s.estado.objetos[i]), lista = s.estado.objetos.slice();
-    if (a === "x") { this.selecionar(null); return; }
-    if (a === "giraE") o.rotY -= Math.PI / 12; else if (a === "giraD") o.rotY += Math.PI / 12;
-    else if (a === "menor") o.esc = Math.max(0.2, o.esc / 1.1); else if (a === "maior") o.esc = Math.min(5, o.esc * 1.1);
-    else if (a === "del") { lista.splice(i, 1); s.sel = null; }
-    else if (a === "dup") { var c = O.novo(o.item, [o.pos[0] + 0.6, o.pos[1], o.pos[2] + 0.6], o.rotY, { esc: o.esc, par: o.par }); lista.push(c); this.mudar(C.normalizar(Object.assign({}, s.estado, { objetos: lista }), opc), null, ["objetos"]); this.selecionar(c.id); return; }
-    if (a !== "del") lista[i] = o;
-    this.mudar(C.normalizar(Object.assign({}, s.estado, { objetos: lista }), opc), a === "del" ? null : "obj:" + o.id + ":" + a, ["objetos"]);
-    this._pintarSel();
-    if (a === "del") this.selecionar(null);
-  };
-
-  /* ---------------------------------------------------------------- eventos da cena (palco) */
-  Cena._ligarEventos = function () {
-    var s = S, self = this, palco = s.palco, C = CE(), O = OB();
-    var ev = s.ev = [];
-    var on = function (alvo, tipo, fn, cap) { alvo.addEventListener(tipo, fn, cap); ev.push([alvo, tipo, fn, cap]); };
-    on(palco, "dragover", function (e) { if (s.arrastando || (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "text/x-orcapro-cena") >= 0)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
-    on(palco, "drop", function (e) {
-      var id = ""; try { id = e.dataTransfer.getData("text/x-orcapro-cena"); } catch (x) {} id = id || s.arrastando; if (!id) return;
-      e.preventDefault(); var f = fracao(e, s.vivo.canvas); s.arrastando = null; self.colocar(id, f[0], f[1]);
-    });
-    /* clique: colocar (item armado / fogueira), escolher material ou selecionar objeto. Arrastar = navegar. */
-    var down = null;
-    on(palco, "pointerdown", function (e) {
-      if (s.comparar) return;
-      down = { x: e.clientX, y: e.clientY, t: agora(), b: e.button };
-      /* objeto selecionado sob o ponteiro: arrastar MOVE o objeto (a captura do palco vem antes da navegação) */
-      if (e.button === 0 && s.sel && s.vivo.objetos && !s.armado) {
-        var f = fracao(e, s.vivo.canvas), id = s.vivo.objetos.escolher(f[0], f[1]);
-        if (id === s.sel) { e.stopPropagation(); s.movendo = { id: id, moveu: false }; try { palco.setPointerCapture(e.pointerId); } catch (x) {} }
-      }
-    }, true);
-    on(palco, "pointermove", function (e) {
-      if (!s.movendo) return;
-      e.stopPropagation(); s.movendo.moveu = true;
-      var f = fracao(e, s.vivo.canvas), p = s.vivo.objetos.pontoNoChao(f[0], f[1]); if (!p) return;
-      var lista = s.estado.objetos.map(function (o) { return o.id === s.movendo.id ? Object.assign({}, o, { pos: [p[0], p[1], p[2]] }) : o; });
-      s.estado = Object.assign({}, s.estado, { objetos: lista });
-      if (!s.movQuadro) { s.movQuadro = true; requestAnimationFrame(function () { s.movQuadro = false; if (S) self._sincObjetos(); }); }
-    }, true);
-    on(palco, "pointerup", function (e) {
-      if (s.movendo) {
-        var m = s.movendo; s.movendo = null; e.stopPropagation();
-        if (m.moveu) { var novo = C.normalizar(s.estado, { normalizarObjeto: O.normalizar }); s.estado = novo; s.hist.registrar(novo, null); self._sincObjetos(); self._agendarSalvar(); self._pintarBarra(); }
-        down = null; return;
-      }
-      if (!down || s.comparar) return;
-      var d = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = agora() - down.t, b = down.b; down = null;
-      if (d > 4 || dt > 450 || b !== 0) return;
-      var f = fracao(e, s.vivo.canvas);
-      if (s.armado === "plantar") { self._pontoPlantio(f[0], f[1]); return; }   /* [INF-R2] */
-      if (s.armado === "fogo") { self._acenderFogo(f[0], f[1]); return; }
-      if (s.armado) { var nid = self.colocar(s.armado, f[0], f[1]); return; }
-      if (s.aba === "materiais" && s.mats) { var mid = s.mats.materialSob(f[0], f[1]); if (mid) { s.matSel = mid; self._pintarAba(); } return; }
-      if (s.vivo.objetos) { var oid = s.vivo.objetos.escolher(f[0], f[1]); self.selecionar(oid || null); }
-    });
-    /* a página some (fechar a aba, trocar de app no celular): grava o pendente na hora (R4) */
-    on(global, "pagehide", function () { try { self._gravarAoSair(); } catch (x) {} });
-    on(document, "visibilitychange", function () { if (document.hidden && S && S.sujo) { try { self.salvarPadrao(); } catch (x) {} } });
-    on(global, "keydown", function (e) {
-      if (!S || !S.vivo) return;
-      var alvo = (e.target && e.target.tagName) || ""; if (/input|select|textarea/i.test(alvo)) return;
-      var k = e.key;
-      if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z")) { e.preventDefault(); if (e.shiftKey) self.refazer(); else self.desfazer(); }
-      else if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) { e.preventDefault(); self.refazer(); }
-      else if (k === "Enter" && s.armado === "plantar") { self._fecharPlantio(); }
-      else if (k === "Escape") { if (s.comparar) self._sairComparar(); else if (s.armado) { s.armado = null; s.poli = null; if (s.vivo.infra) s.vivo.infra.previa(null); self._pintarAba(); } else if (s.sel) self.selecionar(null); }
-      else if (k === "Delete" && s.sel) self._acaoObjeto("del");
-      else if ((k === "r" || k === "R") && s.sel) self._acaoObjeto("giraD");
-      else if (k === "[" && s.sel) self._acaoObjeto("menor");
-      else if (k === "]" && s.sel) self._acaoObjeto("maior");
-      else if (k === "PageDown" || k === "PageUp") { var c = C.vizinhaCamera(s.estado, k === "PageDown" ? 1 : -1); if (c) { e.preventDefault(); self.irParaCamera(c.id); } }
-    });
-    /* cada quadro: capturas pedidas e a leitura de luzes */
-    var antes = s.vivo.aoQuadro;
-    s.vivo.aoQuadro = function (vv) { if (antes) antes(vv); self._noQuadro(); };
-    s.aoQuadroAntes = antes;
-  };
-  Cena._desligarEventos = function () {
-    var s = S; if (!s) return;
-    (s.ev || []).forEach(function (r) { try { r[0].removeEventListener(r[1], r[2], r[3]); } catch (e) {} });
-    s.ev = [];
-  };
-  Cena._acenderFogo = function (fx, fy) {
-    var s = S, C = CE(), v = s.vivo, p = v.objetos && v.objetos.pontoNoChao(fx, fy);
-    if (!p) { toast("Aponte para o chão para acender a fogueira.", "aviso", 3000); return; }
-    var O = this.origem(), ch = v.efeitos.chaoEm ? v.efeitos.chaoEm(p[0] - O[0], p[2] - O[2], p[1] - O[1] + 2) : null;
-    var pos = [p[0], ch != null ? ch + O[1] : p[1], p[2]];
-    var f = { id: C.novoId("fogo"), pos: pos, escala: 1 };
-    this.mudar(C.normalizar(Object.assign({}, s.estado, { fogos: s.estado.fogos.concat([f]) }), { normalizarObjeto: OB() && OB().normalizar }), null, ["fogos"]);
-    s.armado = null; if (s.aba === "efeitos") this._pintarAba();
-  };
-
-  /* ---------------------------------------------------------------- introspecção para teste e suporte */
-  Cena.diagnostico = function () {
-    var s = S; if (!s) return null; var v = s.vivo;
-    return { obra: s.obra, nivel: s.nivel, escalaDin: v && v.escalaDin || 1, qps: v && v.estado && v.estado.qps, estado: s.estado, sel: s.sel, armado: s.armado, comparar: s.comparar, antes: !!s.antes,
-      aparelho: s.ap, classe: s.cls, ctrl: s.ctrl && { escala: s.ctrl.escala, nivel: s.ctrl.nivel, historico: s.ctrl.historico }, ultimoSalvo: s.ultimoRes, ultimaImagem: s.ultimaImagem || null, aba: s.aba,
-      desfazer: s.hist && { pode: s.hist.podeDesfazer(), refaz: s.hist.podeRefazer(), n: s.hist.pilha.length } };
-  };
-
-  Cena.inspecionarMaterial = function (id) { return S && S.mats ? S.mats.inspecionar(id) : null; };
-
-  global.BimCenaUI = Cena;
-  if (typeof module !== "undefined" && module.exports) module.exports = Cena;
+/*RA:8aa276c74d7599b3cd7aa6482fe9610a:50382d4bdc000f0ebb79e0a63e9b35dd*/
+(function (a) {
+"use strict";
+var b = "NativBIM Cena";
+function c() { return a.BimCena; }
+function d() { return a.BimRenderVivo; }
+function e() { return a.BimRender; }
+function f() { return a.BimCenaObjs; }
+function g() { return a.BimCenaArm; }
+function h(B) { try { return new URL("js/" + B, document.baseURI).href; } catch (C) { return "js/" + B; } }
+function i(B) { return String(B == null ? "" : B).replace(/[&<>"']/g, function (C) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[C]; }); }
+function j(B, C, D) { try { if (a.UI && a.UI.toast) a.UI.toast(B, C || "info", D); } catch (E) {} }
+function k() { try { if (p && p.vivo && p.vivo.infra && p.vivo.infra.ativo) return "17:15"; if (a.InfCena && a.InfCena.superficieDaObra && a.InfCena.superficieDaObra()) return "17:15"; } catch (B) {} return "15:00"; }
+function l() { return (a.performance && performance.now) ? performance.now() : Date.now(); }
+function m(B, C) { return B == null || !isFinite(B) ? "—" : Number(B).toLocaleString("pt-BR", { maximumFractionDigits: C || 0, minimumFractionDigits: C || 0 }); }
+var n =
+".cn-barra{position:absolute;left:10px;right:362px;top:10px;z-index:6;display:flex;gap:6px;align-items:center;flex-wrap:wrap;pointer-events:none;font-size:12px;color:#eef0f4}" +
+".cn-barra>*{pointer-events:auto}" +
+".cn-chip{background:rgba(10,12,16,.8);border-radius:9px;padding:4px 10px;display:flex;gap:6px;align-items:center}" +
+".cn-titulo{font-weight:600;letter-spacing:.02em}" +
+".cn-btn{background:rgba(10,12,16,.88);color:#eef0f4;border:1px solid rgba(255,255,255,.22);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;font-family:inherit}" +
+".cn-btn:hover{border-color:#6ea8ff}.cn-btn[disabled]{opacity:.38;cursor:default;border-color:rgba(255,255,255,.12)}.cn-btn.on{background:#2f6fd6;border-color:#2f6fd6}" +
+".cn-painel{position:absolute;right:10px;top:10px;bottom:10px;width:342px;z-index:6;background:rgba(10,12,16,.88);color:#eef0f4;border-radius:12px;display:flex;flex-direction:column;font-size:12.5px;overflow:hidden}" +
+".cn-abas{display:flex;flex-wrap:wrap;gap:2px;padding:6px 6px 0}" +
+".cn-aba{background:transparent;color:#cfd4dc;border:0;border-bottom:2px solid transparent;padding:6px 8px;font-size:12px;cursor:pointer;font-family:inherit}" +
+".cn-aba.on{color:#fff;border-bottom-color:#6ea8ff}" +
+".cn-corpo{flex:1;overflow:auto;padding:8px 10px 12px}" +
+".cn-corpo h4{margin:10px 0 4px;font-size:12px;color:#aeb6c4;font-weight:600;text-transform:uppercase;letter-spacing:.05em}" +
+".cn-lin{display:flex;align-items:center;gap:8px;margin:5px 0}.cn-lin>label{flex:0 0 96px;color:#cfd4dc}.cn-lin input[type=range]{flex:1;min-width:0}" +
+".cn-lin .cn-val{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums;color:#cfd4dc}" +
+".cn-corpo input[type=text],.cn-corpo input[type=search],.cn-corpo input[type=date],.cn-corpo select{background:#161a21;color:#eef0f4;border:1px solid rgba(255,255,255,.2);border-radius:7px;padding:4px 7px;font-size:12px;font-family:inherit;min-width:0}" +
+".cn-lista{display:flex;flex-direction:column;gap:3px}" +
+".cn-item{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;background:rgba(255,255,255,.05);cursor:grab;user-select:none}" +
+".cn-item:hover{background:rgba(110,168,255,.18)}.cn-item.on{background:rgba(47,111,214,.45)}.cn-item small{color:#9aa3b2}" +
+".cn-item .cn-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+".cn-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.cn-chips .cn-btn{padding:2px 8px}" +
+".cn-nota{color:#9aa3b2;font-size:11.5px;margin:4px 0;line-height:1.4}.cn-aviso{background:rgba(255,170,60,.14);border:1px solid rgba(255,170,60,.38);border-radius:8px;padding:6px 8px;margin:6px 0}" +
+".cn-mini{width:64px;height:36px;object-fit:cover;border-radius:5px;background:#222;flex:0 0 auto}" +
+".cn-sel{position:absolute;left:50%;top:54px;transform:translateX(-50%);z-index:7;display:flex;gap:4px;background:rgba(10,12,16,.9);border-radius:10px;padding:5px 8px;color:#eef0f4;font-size:12px;align-items:center}" +
+".cn-dica{position:absolute;left:10px;bottom:10px;z-index:6;max-width:calc(100% - 380px);background:rgba(10,12,16,.7);color:#cfd4dc;border-radius:8px;padding:4px 10px;font-size:11.5px}" +
+".cn-comp{position:absolute;inset:0;z-index:5;touch-action:none;cursor:ew-resize}" +
+".cn-comp img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}" +
+".cn-comp .cn-div{position:absolute;top:0;bottom:0;width:3px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.6)}" +
+".cn-comp .cn-alca{position:absolute;top:50%;width:34px;height:34px;margin:-17px 0 0 -16px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-weight:700}" +
+".cn-comp .cn-rot{position:absolute;top:60px;background:rgba(10,12,16,.8);color:#fff;padding:3px 10px;border-radius:8px;font-size:12px}" +
+".cn-over{position:absolute;inset:0;z-index:9;background:rgba(6,8,12,.9);display:flex;align-items:center;justify-content:center}" +
+".cn-over>div{max-width:460px;background:#161a21;color:#eef0f4;border-radius:12px;padding:18px 20px;font-size:13px;line-height:1.5}";
+function o() {
+if (document.getElementById("cn-css")) return;
+var B = document.createElement("style"); B.id = "cn-css"; B.textContent = n; document.head.appendChild(B);
+}
+var p = null;
+function q(B) {
+var C = { descricao: B && B.placa || "", fallback: !!(B && B.fallback), nucleos: navigator.hardwareConcurrency || 0, memoriaGB: navigator.deviceMemory || 0,
+telaW: a.screen && screen.width || 1920, telaH: a.screen && screen.height || 1080, dpr: a.devicePixelRatio || 1,
+mobile: /android|iphone|ipad|mobile/i.test(navigator.userAgent || "") };
+if (!navigator.gpu) return Promise.resolve(C);
+return navigator.gpu.requestAdapter({ powerPreference: "high-performance" }).then(function (D) {
+if (D) {
+var E = D.limits || {}; C.maxTexturas = E.maxSampledTexturesPerShaderStage || 16;
+C.maxTextura2D = E.maxTextureDimension2D || 8192;
+var F = D.info || {}; C.vendor = F.vendor || ""; C.arquitetura = F.architecture || ""; C.dispositivo = F.device || "";
+}
+return C;
+}, function () { return C; });
+}
+var r = {
+nome: b,
+ativo: function () { try { return !!(e() && e().ativo() && c() && d()); } catch (B) { return false; } },
+aberta: function () { return !!p; },
+registrar: function (B, C) {
+var D = a.BimRibbon, E = this;
+if (!this.ativo() || !D || !B) return false;
+D.acrescentar("vista", "Vista", "Apresentação", [
+{ id: "cena", rotulo: "NativBIM\nCena", icone: "apresentar", grande: true, dica: "NativBIM Cena: o módulo de apresentação do projeto. Arraste móveis, luminárias e árvores, troque materiais, escolha hora, estação e céu, ligue as luzes do projeto, salve câmeras, compare antes e depois e exporte a imagem. A cena fica salva no projeto." }
+]);
+B.cena = function () { E.abrir(); return true; };
+return true;
+},
+abrir: function (B) {
+var C = this, D = B || {};
+if (p && p.abrindo) return p.promessa;
+if (!this.ativo()) { j(b + " precisa do modelador BIM ligado e de um modelo aberto.", "aviso"); return Promise.resolve(null); }
+o();
+var E = e().obraKey(), F = p = { abrindo: true, obra: E, aba: "biblioteca", antes: null, comparar: false, armado: null, sel: null, filaObj: Promise.resolve(), busca: "", cat: "", mostrar: 60, fogoIds: {}, ultimoSalvo: "", t0: l(), cenasLista: null };
+j("Abrindo o " + b + "…", "info", 2500);
+F.promessa = import(h("bimrendervivo.js")).then(function (G) {
+return G.suportado().then(function (H) {
+if (!H.ok) { C._semWebGPU(H.motivo); p = null; return null; }
+return q(H).then(function (I) { F.ap = I; F.cls = c().classificarAparelho(I); return C._abrirMotor(D); });
+});
+})["catch"](function (G) { j(b + " falhou ao abrir: " + (G && G.message || G), "erro", 9000); try { console.error(G); } catch (H) {} p = null; return null; });
+return F.promessa;
+},
+_semWebGPU: function (B) {
+var C = document.createElement("div"); C.className = "cn-over"; C.style.cssText += ";position:fixed;z-index:99999";
+C.innerHTML = "<div><b>" + b + " precisa de WebGPU</b><p>" + i(B || "Este navegador ou esta placa de vídeo não liberou o WebGPU.") + "</p>" +
+"<p>Use o Chrome ou o Edge atualizados no computador. Neste aparelho continua valendo o <b>Render</b> (foto fotorrealista calculada) da aba Vista › Apresentação.</p>" +
+'<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="cn-btn" data-f="render">Abrir o Render</button><button type="button" class="cn-btn on" data-f="ok">Entendi</button></div></div>';
+document.body.appendChild(C);
+C.querySelector('[data-f="ok"]').onclick = function () { C.parentNode.removeChild(C); };
+C.querySelector('[data-f="render"]').onclick = function () { C.parentNode.removeChild(C); try { e().abrir(); } catch (D) {} };
+},
+_abrirMotor: function (B) {
+var C = this, D = p, E = c(), F = d(), G = e();
+var H = { normalizarObjeto: f() ? f().normalizar : null }, I = null, J = "";
+try {
+var K = B.estado ? { estado: B.estado } : (B.cenaId && g() ? g().ler(B.cenaId) : (g() ? g().lerPadrao(D.obra) : null));
+if (K && (K.erro || K.aviso)) J = K.erro || K.aviso;
+I = K && K.estado ? E.normalizar(K.estado, H) : E.normalizar({}, H);
+D.cenaId = B.cenaId || null;
+D.nomeCena = I.nome;
+} catch (P) { I = E.normalizar({}, H); }
+D.estado = I; D.hist = new E.Historico(I);
+var L = I.qualidade.modo, M = L === "auto" ? D.cls.nivel : L;
+D.nivel = M; D.nivelMax = M;
+D.ctrl = new E.Controlador({ nivel: M, escala: D.cls.escala });
+if (J) j(J, "aviso", 8000);
+var N = E.ambienteEfetivo(I);
+F.modoCena = true; F._nomeAba = b; F.sobreAmb = { data: N.data, nuvens: N.nuvens, ceu: I.ambiente.ceu };
+var O = I.ambiente.hora || k();
+return F.abrir({ qualidade: M, hora: O, refino: false, estadoLuzes: I.luzes, aposPreparar: function (P, Q, R) { return C._aposPreparar(P, Q, R); } }).then(function (P) {
+if (!P) { C._limpar(); p = null; return null; }
+return Promise.resolve(F._cenaPronta).then(function () { return C; });
+});
+},
+_limpar: function () { var B = d(); if (B) { B.modoCena = false; B._nomeAba = null; B.sobreAmb = null; } },
+_aposPreparar: function (B, C, D) {
+var E = this, F = p; if (!F) return null;
+F.vivo = B; F.tela = C; F.palco = C.querySelector('[data-rv="palco"]'); F.info = D;
+return Promise.all([import(h("bimcenamat.js"))]).then(function (G) {
+F.mats = new G[0].MateriaisCena(B);
+E._montarTela();
+E._ligarEventos();
+Promise.resolve(d()._mapaPronto).then(function () { var H = p && p.tela && p.tela.querySelector('[data-rv="mapa"]'); if (H) { H.style.right = "auto"; H.style.left = "10px"; H.style.bottom = "44px"; } });
+F.abrindo = false;
+F.t0 = l();
+return E._aplicarTudo(true);
+}).then(function () {
+F.timer = setInterval(function () { E._tique(); }, 1000);
+E._pintarAba();
+return true;
+});
+},
+origem: function () { var B = p && p.vivo; return (B && B._origemCena) || [0, 0, 0]; },
+_aplicarTudo: function (B) {
+var C = p, D = C.estado, E = c(), F = C.vivo, G = this;
+try { F.efeitos.definir(D.efeitos); } catch (K) { console.warn("efeitos:", K); }
+F.definirComp(D.ambiente.exposicao || 0);
+C.mats.varrer(); C.mats.sincronizar(D.materiais);
+G._sincFogos();
+var H = G._sincObjetos();
+if (B) {
+var I = D.camAtiva && D.cameras.filter(function (K) { return K.id === D.camAtiva; })[0];
+var J = I ? I.camera : D.vista;
+if (J) F.definirCamera(E.cameraParaMotor(J, G.origem()));
+}
+G._sincLuzes();
+return Promise.all([H, G._sincInfra()]);
+},
+_sincInfra: function () {
+var B = p; if (!B || !B.vivo || !B.vivo.infra || !B.vivo.infra.ativo) return Promise.resolve(null);
+var C = B.vivo.infra, D = B.estado, E = C.configurar(D.infra);
+if (E.passoMudou) C.recalcularCurvas(D.infra.passoCurvas);
+var F = D.plantios.slice();
+B.filaInfra = (B.filaInfra || Promise.resolve()).then(function () { return p && p.vivo && p.vivo.infra ? p.vivo.infra.plantar(F) : null; }).then(function (G) { B.plantioInfo = G; return G; })["catch"](function (G) { try { console.warn("vegetação por área:", G); } catch (H) {} return null; });
+return B.filaInfra;
+},
+_sincObjetos: function () {
+var B = p; if (!B || !B.vivo || !B.vivo.objetos) return Promise.resolve(null);
+var C = B.estado.objetos.slice();
+B.filaObj = B.filaObj.then(function () { return p && p.vivo && p.vivo.objetos ? p.vivo.objetos.sincronizar(C) : null; })["catch"](function (D) { try { console.warn("objetos da cena:", D); } catch (E) {} return null; });
+return B.filaObj;
+},
+_sincFogos: function () {
+var B = p, C = B.vivo.efeitos, D = c(), E = this.origem(); if (!C) return;
+var F = {}; B.estado.fogos.forEach(function (G) { F[G.id] = G; });
+Object.keys(B.fogoIds).forEach(function (G) { if (!F[G]) { C.removerFogo(B.fogoIds[G]); delete B.fogoIds[G]; } });
+B.estado.fogos.forEach(function (G) {
+if (B.fogoIds[G.id]) return;
+var H = C.adicionarFogo({ pos: [G.pos[0] - E[0], G.pos[1] - E[1], G.pos[2] - E[2]], escala: G.escala }); if (H) B.fogoIds[G.id] = H;
+});
+},
+_sincLuzes: function () {
+var B = p, C = B.vivo.circuitos; if (!C || !C.estado) return;
+var D = B.estado.luzes, E = C.estado();
+Object.keys(D).forEach(function (F) { if (E[F] !== undefined && E[F] !== D[F]) C.ligar(F, D[F]); });
+},
+_sincAmbiente: function (B) {
+var C = p, D = c(), E = d(), F = C.estado.ambiente, G = D.ambienteEfetivo(C.estado);
+E.sobreAmb = { data: G.data, nuvens: G.nuvens, ceu: F.ceu };
+C.vivo.definirComp(F.exposicao || 0);
+clearTimeout(C.tAmb);
+C.tAmb = setTimeout(function () { if (p) { E.hora(F.hora || k()); x(); } }, B ? 0 : 220);
+},
+mudar: function (B, C, D) {
+var E = p; if (!E) return;
+E.estado = B; E.hist.registrar(B, C);
+this._aplicarPartes(D);
+this._agendarSalvar(); this._pintarBarra();
+},
+_aplicarPartes: function (B) {
+var C = p, D = B || [];
+if (D.indexOf("ambiente") >= 0) this._sincAmbiente();
+if (D.indexOf("materiais") >= 0) { C.mats.sincronizar(C.estado.materiais); }
+if (D.indexOf("objetos") >= 0) {
+this._sincObjetos();
+var E = C.corpo && C.corpo.querySelector('[data-cn="contagem"]');
+if (E && f()) { var F = f().orcamento(C.estado.objetos); E.textContent = E.textContent.replace(/\d+ objeto\(s\) na cena \([^)]*\)/, C.estado.objetos.length + " objeto(s) na cena (" + m(F.triangulos) + " triângulos)"); }
+}
+if (D.indexOf("plantios") >= 0 || D.indexOf("infra") >= 0) this._sincInfra();
+if (D.indexOf("efeitos") >= 0) C.vivo.efeitos.definir(C.estado.efeitos);
+if (D.indexOf("fogos") >= 0) this._sincFogos();
+if (D.indexOf("luzes") >= 0) this._sincLuzes();
+},
+desfazer: function () { var B = p; if (!B || !B.hist.podeDesfazer()) return; this._voltar(B.hist.desfazer()); },
+refazer: function () { var B = p; if (!B || !B.hist.podeRefazer()) return; this._voltar(B.hist.refazer()); },
+_voltar: function (B) {
+var C = p; C.estado = B; C.sel = null;
+this._aplicarPartes(["ambiente", "materiais", "objetos", "efeitos", "fogos", "luzes", "plantios", "infra"]);
+this._agendarSalvar(); this._pintarBarra(); this._pintarAba(); this._pintarSel();
+},
+_estadoParaSalvar: function () {
+var B = p, C = c(), D = C.copia(B.estado), E = B.vivo;
+try { var F = E.cameraAtual(); D.vista = C.cameraParaProjeto({ pos: F.pos, alvo: F.alvo, fov: F.fov }, this.origem()); } catch (G) {}
+try { if (E.circuitos && E.circuitos.estado) D.luzes = E.circuitos.estado(); } catch (G) {}
+D.nome = B.nomeCena || D.nome || "";
+return D;
+},
+_agendarSalvar: function () {
+var B = p, C = this; clearTimeout(B.tSalvar);
+var D = g() && g().esperaAutosalvar ? g().esperaAutosalvar(Date.now(), B.ultimoAuto || 0) : 1500;
+B.tSalvar = setTimeout(function () { C.salvarPadrao(); }, D);
+B.sujo = true; this._pintarSalvo();
+},
+salvarPadrao: function () {
+var B = p; if (!B) return { ok: false };
+clearTimeout(B.tSalvar);
+var C = g() ? g().salvarPadrao(B.obra, this._estadoParaSalvar()) : { ok: false, motivo: "O armazenamento da cena não carregou." };
+B.ultimoRes = C;
+if (C.ok) { B.sujo = false; if (!C.igual) B.ultimoAuto = Date.now(); } else if (!B.avisouSalvar) { B.avisouSalvar = true; j(C.motivo || "Não consegui salvar a cena.", "aviso", 8000); }
+this._pintarSalvo(); return C;
+},
+_gravarAoSair: function () {
+var B = p; if (!B || !B.vivo || !B.estado) return null;
+if (B.sujo) return this.salvarPadrao();
+if (!g() || !g().salvarVistaPadrao) return null;
+var C = null;
+try { C = this._estadoParaSalvar().vista; } catch (D) { C = null; }
+return g().salvarVistaPadrao(B.obra, C);
+},
+salvarNomeada: function (B, C) {
+var D = p, E = this; if (!D || !g()) return Promise.resolve({ ok: false });
+return this._foto("image/jpeg", 0.7, 220).then(function (F) {
+var G = E._estadoParaSalvar(); G.nome = B || D.nomeCena || "";
+var H = g().salvar(D.obra, { id: C ? undefined : D.cenaId, nome: G.nome, estado: G, miniatura: F });
+if (H.ok) { D.cenaId = H.id; D.nomeCena = G.nome || (H.registro && H.registro.nome) || ""; j("Cena salva no projeto: " + (H.registro && H.registro.nome || D.nomeCena), "ok", 3500); if (H.semMiniaturas) j("A cena ficou grande: as miniaturas das câmeras foram retiradas.", "aviso", 6000); }
+else j(H.motivo || "Não consegui salvar a cena.", "erro", 8000);
+D.cenasLista = null; E._pintarAba(); return H;
+});
+},
+_foto: function (B, C, D) {
+var E = p; if (!E || !E.vivo) return Promise.resolve("");
+return new Promise(function (F) {
+(E.pedidos = E.pedidos || []).push({ tipo: B, qual: C, largura: D, resolve: F });
+setTimeout(function () { var G = E.pedidos && E.pedidos.filter(function (H) { return H.resolve === F; })[0]; if (G) { E.pedidos.splice(E.pedidos.indexOf(G), 1); F(""); } }, 4000);
+});
+},
+_noQuadro: function () {
+var B = p; if (!B || !B.pedidos || !B.pedidos.length) return;
+var C = B.vivo, D = C.canvas, E = B.pedidos.splice(0);
+E.forEach(function (F) {
+var G = "";
+try {
+if (F.largura && D.width > F.largura) {
+var H = F.largura / D.width, I = document.createElement("canvas"); I.width = F.largura; I.height = Math.max(1, Math.round(D.height * H));
+var J = I.getContext("2d"); J.drawImage(D, 0, 0, I.width, I.height); G = I.toDataURL(F.tipo, F.qual);
+} else G = D.toDataURL(F.tipo, F.qual);
+} catch (K) { G = ""; }
+F.resolve(G);
+});
+},
+_tique: function () {
+var B = p; if (!B || !B.vivo || !B.vivo.renderer) return;
+var C = B.vivo, D = c();
+try {
+if (C.circuitos && C.circuitos.estado) {
+var E = C.circuitos.estado(), F = false, G = B.estado;
+Object.keys(E).forEach(function (K) { if (G.luzes[K] !== E[K]) F = true; });
+if (F) { var H = Object.assign({}, G.luzes, E); this.mudar(D.normalizar(Object.assign({}, G, { luzes: H }), { normalizarObjeto: f() && f().normalizar }), "luzes", []); if (B.aba === "luzes") this._pintarAba(); }
+}
+} catch (K) {}
+var I = (l() - B.t0 < 20000) || B.comparar || document.hidden || !!(C.assadaInfo && C.assadaInfo.calculando) || !!(C.luzInfo && C.luzInfo.calculando) || !!B.exportando || (C.circuitos && C.circuitos.info && !C.circuitos.info.pronto && C.circuitos.info.assados != null && false);
+var J = B.ctrl.amostra(C.estado.qps, { ocupado: I });
+if (J.acao === "resolucao") { C.escalaDinamica(J.escala); B.avisoFluidez = J.motivo; this._pintarSistema(); }
+else if (J.acao === "nivel") { B.avisoFluidez = J.motivo; B.sugerirNivel = J.nivel; this._pintarSistema(); }
+else if (J.acao === "limite") { B.avisoFluidez = J.motivo; this._pintarSistema(); }
+this._pintarBarra();
+},
+fechar: function () {
+var B = p; if (!B) return;
+try { clearInterval(B.timer); clearTimeout(B.tSalvar); clearTimeout(B.tAmb); clearInterval(B.animSol); B.animSol = null; } catch (D) {}
+try { this._gravarAoSair(); } catch (D) {}
+this._desligarEventos();
+if (B.comp) this._sairComparar();
+try { if (B.mats) B.mats.descartar(); } catch (D) {}
+var C = d();
+try { if (B.painel && B.painel.parentNode) B.painel.parentNode.removeChild(B.painel); if (B.barra && B.barra.parentNode) B.barra.parentNode.removeChild(B.barra); if (B.dica && B.dica.parentNode) B.dica.parentNode.removeChild(B.dica); if (B.selBarra && B.selBarra.parentNode) B.selBarra.parentNode.removeChild(B.selBarra); } catch (D) {}
+p = null;
+this._limpar();
+try { C.fechar(); } catch (D) {}
+}
+};
+r._montarTela = function () {
+var B = p, C = this, D = B.tela;
+var E = B.barra = document.createElement("div"); E.className = "cn-barra"; E.setAttribute("data-cn", "barra");
+E.innerHTML =
+'<div class="cn-chip"><span class="cn-titulo">' + b + '</span><span data-cn="nome" style="color:#aeb6c4"></span></div>' +
+'<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="desfazer" title="Desfazer (Ctrl+Z)">Desfazer</button><button type="button" class="cn-btn" data-cn-a="refazer" title="Refazer (Ctrl+Y)">Refazer</button></div>' +
+'<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="orbita">Órbita</button><button type="button" class="cn-btn" data-cn-a="caminhar" title="W A S D para andar, arrastar para olhar">Caminhar</button></div>' +
+'<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="cam-ant" title="Câmera anterior (PageUp)">&lsaquo;</button><span data-cn="cam" style="min-width:90px;text-align:center">Câmera livre</span><button type="button" class="cn-btn" data-cn-a="cam-prox" title="Próxima câmera (PageDown)">&rsaquo;</button></div>' +
+'<div class="cn-chip" style="padding:3px"><button type="button" class="cn-btn" data-cn-a="antes" title="Guarda a imagem de agora para comparar depois">Marcar antes</button><button type="button" class="cn-btn" data-cn-a="comparar" disabled title="Compara o antes com a cena editada">Antes / depois</button></div>' +
+'<button type="button" class="cn-btn" data-cn-a="imagem" title="Salva a imagem da cena em PNG">Imagem</button>' +
+'<button type="button" class="cn-btn" data-cn-a="fechar">Fechar</button>' +
+'<span class="cn-chip" data-cn="estado" style="margin-left:auto;font-variant-numeric:tabular-nums"></span>';
+D.appendChild(E);
+var F = B.painel = document.createElement("div"); F.className = "cn-painel"; F.setAttribute("data-cn", "painel");
+var G = [["biblioteca", "Biblioteca"], ["materiais", "Materiais"], ["ambiente", "Ambiente"], ["luzes", "Luzes"], ["cameras", "Câmeras"], ["efeitos", "Efeitos"], ["cena", "Cena"]];
+if (B.vivo && B.vivo.infra && B.vivo.infra.ativo) G.splice(3, 0, ["paisagem", "Paisagem"]);
+F.innerHTML = '<div class="cn-abas">' + G.map(function (K) { return '<button type="button" class="cn-aba" data-cn-aba="' + K[0] + '">' + K[1] + "</button>"; }).join("") + '</div><div class="cn-corpo" data-cn="corpo"></div>';
+D.appendChild(F);
+B.corpo = F.querySelector('[data-cn="corpo"]');
+var H = B.dica = document.createElement("div"); H.className = "cn-dica"; H.setAttribute("data-cn", "dica"); D.appendChild(H);
+var I = B.selBarra = document.createElement("div"); I.className = "cn-sel"; I.style.display = "none"; D.appendChild(I);
+var J = D.querySelector('[data-rv="luzes"]'); if (J) J.style.display = "none";
+E.onclick = function (K) { var L = K.target.closest ? K.target.closest("[data-cn-a]") : null; if (L && !L.disabled) C._acaoBarra(L.getAttribute("data-cn-a")); };
+F.querySelector(".cn-abas").onclick = function (K) { var L = K.target.closest ? K.target.closest("[data-cn-aba]") : null; if (L) { B.aba = L.getAttribute("data-cn-aba"); B.armado = null; C._pintarAba(); } };
+this._pintarBarra();
+};
+r._acaoBarra = function (B) {
+var C = p, D = this, E = c(), F = C.vivo;
+if (B === "desfazer") this.desfazer();
+else if (B === "refazer") this.refazer();
+else if (B === "orbita" || B === "caminhar") { F.modo(B); this._pintarBarra(); }
+else if (B === "cam-ant" || B === "cam-prox") { var G = E.vizinhaCamera(C.estado, B === "cam-prox" ? 1 : -1); if (G) this.irParaCamera(G.id); else j("Salve uma câmera na aba Câmeras para percorrer as vistas.", "info", 3500); }
+else if (B === "antes") this.marcarAntes();
+else if (B === "comparar") this.comparar();
+else if (B === "imagem") { C.aba = "cena"; this._pintarAba(); }
+else if (B === "fechar") this.fechar();
+};
+r._pintarBarra = function () {
+var B = p; if (!B || !B.barra) return;
+var C = B.barra, D = function (I) { return C.querySelector(I); };
+D('[data-cn="nome"]').textContent = B.nomeCena ? "· " + B.nomeCena : "";
+D('[data-cn-a="desfazer"]').disabled = !B.hist.podeDesfazer(); D('[data-cn-a="refazer"]').disabled = !B.hist.podeRefazer();
+var E = B.vivo && B.vivo.nav ? B.vivo.nav.modo : "orbita";
+D('[data-cn-a="orbita"]').classList.toggle("on", E === "orbita"); D('[data-cn-a="caminhar"]').classList.toggle("on", E === "caminhar");
+var F = B.estado.cameras.filter(function (I) { return I.id === B.estado.camAtiva; })[0];
+D('[data-cn="cam"]').textContent = F ? F.nome : "Câmera livre";
+D('[data-cn-a="comparar"]').disabled = !B.antes; D('[data-cn-a="comparar"]').classList.toggle("on", !!B.comparar);
+var G = B.vivo, H = "";
+if (G && G.estado) {
+H = m(G.estado.qps) + " qps";
+if (G.assadaInfo && G.assadaInfo.calculando) H += " · luz da obra " + Math.round((G.assadaInfo.progresso || 0) * 100) + "%";
+else if (G.luzInfo && G.luzInfo.calculando) H += " · luz da obra " + Math.round((G.luzInfo.progresso || 0) * 100) + "%";
+}
+D('[data-cn="estado"]').textContent = H;
+this._pintarSalvo(); this._pintarDica();
+};
+r._pintarSalvo = function () {
+var B = p; if (!B || !B.barra) return; var C = B.barra.querySelector('[data-cn="estado"]'); if (!C) return;
+var D = B.sujo ? "salvando…" : (B.ultimoRes && B.ultimoRes.ok ? "salva no projeto" : "");
+C.setAttribute("data-salvo", B.sujo ? "0" : (B.ultimoRes && B.ultimoRes.ok ? "1" : ""));
+if (D && C.textContent.indexOf(D) < 0) C.textContent = C.textContent.replace(/ · (salvando…|salva no projeto)/, "") + " · " + D;
+};
+r._pintarDica = function () {
+var B = p; if (!B || !B.dica) return;
+var C = "Arraste para girar · botão direito para mover · roda para aproximar";
+if (B.armado === "plantar") C = "Clique no terreno para marcar os cantos da área (" + ((B.poli || []).length) + " marcados) · Enter ou duplo clique fecha · Esc cancela";
+else if (B.armado === "fogo") C = "Clique no chão para acender a fogueira · Esc cancela";
+else if (B.armado) C = "Clique na cena para colocar o item · Esc cancela";
+else if (B.aba === "materiais") C = "Clique numa superfície para editar o material dela";
+else if (B.aba === "biblioteca") C = "Arraste um item da lista para a cena · clique num objeto para selecionar · arraste para mover";
+if (B.comparar) C = "Arraste o divisor · Esc sai da comparação";
+B.dica.textContent = C;
+};
+r._pintarAba = function () {
+var B = p; if (!B || !B.corpo) return;
+[].forEach.call(B.painel.querySelectorAll("[data-cn-aba]"), function (E) { E.classList.toggle("on", E.getAttribute("data-cn-aba") === B.aba); });
+var C = this["_aba_" + B.aba]; B.corpo.innerHTML = ""; if (C) C.call(this, B.corpo);
+var D = B.tela.querySelector('[data-rv="luzes"]'); if (D) D.style.display = B.aba === "luzes" && B.luzesCompleto ? "" : "none";
+this._pintarDica();
+};
+function s(B, C, D, E, F, G, H, I) {
+return '<div class="cn-lin"><label for="cn-' + C + '">' + B + '</label><input type="range" id="cn-' + C + '" data-cn-r="' + C + '" min="' + D + '" max="' + E + '" step="' + F + '" value="' + G + '"' + (I || "") + '><span class="cn-val" data-cn-v="' + C + '">' + H(G) + "</span></div>";
+}
+function t(B, C) {
+[].forEach.call(B.querySelectorAll("[data-cn-r]"), function (D) {
+var E = D.getAttribute("data-cn-r");
+D.oninput = function () { var F = B.querySelector('[data-cn-v="' + E + '"]'); C(E, +D.value, F, true); };
+D.onchange = function () { C(E, +D.value, null, false); };
+});
+}
+r._aba_biblioteca = function (B) {
+var C = p, D = this, E = f();
+if (!E) { B.innerHTML = '<div class="cn-aviso">A biblioteca de objetos não carregou (js/bimcenaobjs.js).</div>'; return; }
+var F = E.categorias();
+var G = E.buscar(C.busca, C.cat || undefined), H = G.slice(0, C.mostrar);
+var I = E.orcamento(C.estado.objetos);
+B.innerHTML =
+'<input type="search" data-cn="busca" placeholder="Buscar: sofá, mesa, carvalho, spot…" value="' + i(C.busca) + '" style="width:100%;box-sizing:border-box">' +
+'<div class="cn-chips"><button type="button" class="cn-btn' + (C.cat ? "" : " on") + '" data-cn-cat="">Tudo (' + E.catalogo().length + ")</button>" +
+F.map(function (L) { return '<button type="button" class="cn-btn' + (C.cat === L.cat ? " on" : "") + '" data-cn-cat="' + i(L.cat) + '">' + i(L.nome) + " (" + L.n + ")</button>"; }).join("") + "</div>" +
+'<div class="cn-nota" data-cn="contagem">' + G.length + " itens · arraste para a cena, ou clique no item e depois no chão. " + C.estado.objetos.length + " objeto(s) na cena (" + m(I.triangulos) + " triângulos).</div>" +
+'<div class="cn-lista" data-cn="itens">' + H.map(function (L) {
+return '<div class="cn-item' + (C.armado === L.id ? " on" : "") + '" draggable="true" data-cn-item="' + i(L.id) + '" title="' + i(L.nome) + '"><span class="cn-n">' + i(L.nome) + "</span><small>" + (L.dim ? m(L.dim[0] * 100) + "×" + m(L.dim[1] * 100) + "×" + m(L.dim[2] * 100) : "") + (L.falta ? " · sem luz" : "") + "</small></div>";
+}).join("") + "</div>" + (G.length > H.length ? '<button type="button" class="cn-btn" data-cn="mais" style="margin-top:6px">Mostrar mais (' + (G.length - H.length) + ")</button>" : "") +
+'<h4>Pessoas</h4><div class="cn-nota">' + i(E.pendencias()[0]) + "</div>";
+var J = B.querySelector('[data-cn="busca"]');
+J.oninput = function () { C.busca = J.value; clearTimeout(C.tBusca); C.tBusca = setTimeout(function () { C.mostrar = 60; D._pintarAba(); var L = C.corpo.querySelector('[data-cn="busca"]'); if (L) { L.focus(); L.setSelectionRange(L.value.length, L.value.length); } }, 200); };
+[].forEach.call(B.querySelectorAll("[data-cn-cat]"), function (L) { L.onclick = function () { C.cat = L.getAttribute("data-cn-cat"); C.mostrar = 60; D._pintarAba(); }; });
+var K = B.querySelector('[data-cn="mais"]'); if (K) K.onclick = function () { C.mostrar += 120; D._pintarAba(); };
+[].forEach.call(B.querySelectorAll("[data-cn-item]"), function (L) {
+var M = L.getAttribute("data-cn-item");
+L.ondragstart = function (N) { try { N.dataTransfer.setData("text/x-orcapro-cena", M); N.dataTransfer.setData("text/plain", M); N.dataTransfer.effectAllowed = "copy"; } catch (O) {} C.arrastando = M; };
+L.ondragend = function () { C.arrastando = null; };
+L.onclick = function () { C.armado = C.armado === M ? null : M; D._pintarAba(); };
+});
+};
+r._aba_materiais = function (B) {
+var C = p, D = this, E = c();
+var F = C.mats.lista(), G = C.matSel && F.filter(function (K) { return K.id === C.matSel; })[0];
+var H = (C.buscaMat || "").toLowerCase();
+var I = F.filter(function (K) { return !H || K.nome.toLowerCase().indexOf(H) >= 0 || K.id.indexOf(H) >= 0; });
+B.innerHTML = '<div class="cn-nota">Clique numa superfície da cena para escolher o material dela, ou escolha na lista. A mudança vale para todas as peças com esse material.</div>' +
+'<input type="search" data-cn="buscamat" placeholder="Buscar material" value="' + i(C.buscaMat || "") + '" style="width:100%;box-sizing:border-box">' +
+'<div class="cn-lista" style="max-height:170px;overflow:auto;margin-top:6px" data-cn="mats">' + I.map(function (K) {
+var L = C.estado.materiais[K.id];
+return '<div class="cn-item' + (C.matSel === K.id ? " on" : "") + '" style="cursor:pointer" data-cn-mat="' + i(K.id) + '"><span class="cn-n">' + i(K.nome) + (L ? " *" : "") + "</span><small>" + K.n + (K.textura ? " · textura" : "") + "</small></div>";
+}).join("") + "</div>" + (G ? '<div data-cn="editor"></div>' : "");
+var J = B.querySelector('[data-cn="buscamat"]'); J.oninput = function () { C.buscaMat = J.value; clearTimeout(C.tBM); C.tBM = setTimeout(function () { D._pintarAba(); var K = C.corpo.querySelector('[data-cn="buscamat"]'); if (K) { K.focus(); K.setSelectionRange(K.value.length, K.value.length); } }, 200); };
+[].forEach.call(B.querySelectorAll("[data-cn-mat]"), function (K) { K.onclick = function () { C.matSel = K.getAttribute("data-cn-mat"); D._pintarAba(); }; });
+if (G) this._editorMaterial(B.querySelector('[data-cn="editor"]'), G);
+};
+r._editorMaterial = function (B, C) {
+var D = p, E = this, F = c(), G = D.estado.materiais[C.id] || {}, H = function (N) { return G[N] !== undefined ? G[N] : C.valores[N]; };
+var I = function (N, O, P, Q, R, S) { return C.cap[N] ? s(O, "m-" + N, P, Q, R, H(N), function (T) { return m(T, S); }) : '<div class="cn-nota">' + O + ": este material não aceita (textura 2K ou liso)</div>"; };
+B.innerHTML = "<h4>" + i(C.nome) + "</h4>" +
+'<div class="cn-lin"><label for="cn-cor">Cor</label><input type="color" id="cn-cor" data-cn="cor" value="' + i(H("cor") || "#cccccc") + '"' + (C.cap.cor ? "" : " disabled") + '><input type="text" data-cn="corhex" value="' + i(H("cor") || "") + '" style="width:80px"></div>' +
+I("rugosidade", "Rugosidade", 0, 1, 0.01, 2) + I("metal", "Metal", 0, 1, 0.01, 2) + I("verniz", "Verniz", 0, 1, 0.01, 2) +
+(C.textura ? I("relevo", "Relevo", 0, 2, 0.05, 2) + I("escala", "Escala", 0.25, 4, 0.05, 2) : "") +
+'<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="cn-btn" data-cn="restaurar"' + (D.estado.materiais[C.id] ? "" : " disabled") + ">Voltar ao do projeto</button></div>" +
+(C.vidro ? '<div class="cn-nota">Vidro: a cor tinge a transmissão.</div>' : "");
+var J = null;
+var K = function (N, O) {
+var P = F.definirMaterial(p.estado, C.id, N, { normalizarObjeto: f() && f().normalizar });
+p.mats.aplicar(C.id, N); p.estado = P; p.hist.registrar(P, O); E._agendarSalvar(); E._pintarBarra();
+if (J) J.disabled = false;
+};
+var L = B.querySelector('[data-cn="cor"]'), M = B.querySelector('[data-cn="corhex"]');
+L.oninput = function () { M.value = L.value; K({ cor: L.value }, "mat:" + C.id + ":cor"); };
+M.onchange = function () { var N = F.corHex(M.value, ""); if (N) { L.value = N; K({ cor: N }, "mat:" + C.id + ":cor"); } };
+t(B, function (N, O, P) { var Q = N.slice(2); if (P) P.textContent = m(O, 2); var R = {}; R[Q] = O; K(R, "mat:" + C.id + ":" + Q); });
+J = B.querySelector('[data-cn="restaurar"]');
+J.onclick = function () { var N = F.restaurarMaterial(p.estado, C.id, { normalizarObjeto: f() && f().normalizar }); p.mats.restaurar(C.id); p.estado = N; p.hist.registrar(N, null); E._agendarSalvar(); E._pintarAba(); E._pintarBarra(); };
+};
+function u(B) {
+try {
+var C = e(), D = a.RenderMat, E = c().ambienteEfetivo(p.estado), F = C.local(), G = C.fuso(F);
+for (var H = 14 * 60; H <= 23 * 60; H += 5) { var I = c().hm(H), J = D.sol({ lat: F.lat, lon: F.lon, data: E.data, hora: I, fuso: G, norte: F.norte }); if (J && J.elevacao <= B) return I; }
+} catch (K) {}
+return B > 0 ? "17:45" : "20:30";
+}
+function v(B) {
+var C = e(), D = a.RenderMat, E = C.local(), F = C.fuso(E);
+return { L: E, fz: F, f: function (G) { return D.sol({ lat: E.lat, lon: E.lon, data: B, hora: G, fuso: F, norte: E.norte }); } };
+}
+function w(B) {
+var C = c(), D = "<h4>Estudo solar</h4>";
+try {
+var E = v(B.data), F = C.marcosSolares(+String(B.data).slice(0, 4), E.fz), G = C.trajetoriaSol(E.f, 10);
+D += '<div class="cn-chips">' + F.map(function (I) { return '<button type="button" class="cn-btn' + (I.data === B.data ? " on" : "") + '" data-cn-marco="' + I.data + '" title="' + i(I.nome + " — " + I.data.split("-").reverse().join("/") + " às " + I.hora) + '">' + i(I.nome.replace(/ de (março|junho|setembro|dezembro)/, "").replace("Solstício", "Solst.").replace("Equinócio", "Equin.")) + "</button>"; }).join("") + "</div>";
+D += '<label class="cn-lin"><input type="checkbox" data-cn="trajsol"' + (p.trajSol ? " checked" : "") + '> Mostrar a trajetória do sol no 3D</label>';
+D += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn="animsol">' + (p.animSol ? "Parar" : "Animar o dia") + "</button></div>";
+var H = function (I) { return I == null ? "—" : m(I, 0) + "°"; };
+D += '<div class="cn-nota" data-cn="quadrosol">' + (E.L.presumido ? "<b>Local presumido (Brasília)</b>: marque o endereço em Terreno › Norte e local. " : "") +
+(G.semSol ? "Sem sol acima do horizonte nesta data." : "Nascer " + (G.nascer || "—") + " (azimute " + H(G.azNascer) + ") · pôr " + (G.por || "—") + " (" + H(G.azPor) + ") · " + (G.duracaoMin == null ? "sol o dia todo" : m(G.duracaoMin / 60, 1) + " h de sol") + "<br>Mais alto às " + G.horaMax + ": " + m(G.elevMax, 1) + "° de altura, azimute " + H(G.azMax) + " (0° = norte verdadeiro)") +
+"<br>Norte do projeto girado " + m(E.L.norte, 2) + "° do norte verdadeiro.</div>";
+} catch (I) { D += '<div class="cn-nota">Estudo solar indisponível: ' + i(String(I && I.message || I)) + "</div>"; }
+return D;
+}
+function x() {
+var B = p; if (!B || !B.vivo || !B.vivo.objetos || !B.vivo.objetos.trajetoriaSol) return;
+if (!B.trajSol) { B.vivo.objetos.trajetoriaSol(null); return; }
+try {
+var C = c(), D = C.ambienteEfetivo(B.estado), E = v(D.data), F = C.trajetoriaSol(E.f, 10);
+var G = B.vivo.caixaCasa || B.vivo.caixa, H = [0, 0, 0], I = 20;
+if (G && !G.isEmpty()) { H = [(G.min.x + G.max.x) / 2, G.min.y, (G.min.z + G.max.z) / 2]; I = Math.max(8, 0.9 * Math.max(G.max.x - G.min.x, G.max.z - G.min.z)); }
+var J = E.f(B.estado.ambiente.hora || k());
+B.vivo.objetos.trajetoriaSol(F.pontos, H, I, J && J.elevacao > 0 ? J.direcao : null);
+} catch (K) { try { console.warn("estudo solar:", K); } catch (L) {} }
+}
+function y(B, C) {
+var D = c();
+[].forEach.call(B.querySelectorAll("[data-cn-marco]"), function (G) {
+G.onclick = function () { C.mudar(D.definirAmbiente(p.estado, { data: G.getAttribute("data-cn-marco"), estacao: "auto" }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); C._pintarAba(); };
+});
+var E = B.querySelector('[data-cn="trajsol"]'); if (E) E.onchange = function () { p.trajSol = E.checked; x(); };
+var F = B.querySelector('[data-cn="animsol"]');
+if (F) F.onclick = function () {
+if (p.animSol) { clearInterval(p.animSol); p.animSol = null; C._pintarAba(); return; }
+var G = D.ambienteEfetivo(p.estado), H = D.trajetoriaSol(v(G.data).f, 10); if (H.semSol || H.nascer == null || H.por == null) return;
+var I = p;
+var J = D.minutos(H.nascer), K = D.minutos(H.por);
+p.animSol = setInterval(function () {
+if (p !== I || J > K) { clearInterval(I.animSol); I.animSol = null; if (p === I) C._pintarAba(); return; }
+C.mudar(D.definirAmbiente(p.estado, { hora: D.hm(J) }, { normalizarObjeto: f() && f().normalizar }), "amb:hora", ["ambiente"]);
+var L = B.querySelector('[data-cn-r="hora"]'), M = B.querySelector('[data-cn-v="hora"]'); if (L) L.value = J; if (M) M.textContent = D.hm(J);
+J += 10;
+}, 400);
+C._pintarAba();
+};
+}
+r._aba_ambiente = function (B) {
+var C = p, D = this, E = c(), F = C.estado.ambiente, G = E.ambienteEfetivo(C.estado);
+var H = E.minutos(F.hora || k());
+B.innerHTML =
+s("Hora", "hora", 0, 1435, 5, H, function (J) { return E.hm(J); }) +
+'<div class="cn-chips"><button type="button" class="cn-btn" data-cn-per="manha">Manhã</button><button type="button" class="cn-btn" data-cn-per="dia">Meio-dia</button><button type="button" class="cn-btn" data-cn-per="tarde">Entardecer</button><button type="button" class="cn-btn" data-cn-per="noite">Noite</button></div>' +
+"<h4>Estação e data</h4>" +
+'<div class="cn-chips">' + ["auto", "verao", "outono", "inverno", "primavera"].map(function (J) { return '<button type="button" class="cn-btn' + (F.estacao === J ? " on" : "") + '" data-cn-est="' + J + '">' + (J === "auto" ? "Pela data" : E.ESTACOES[J].nome) + "</button>"; }).join("") + "</div>" +
+'<div class="cn-lin"><label for="cn-data">Data</label><input type="date" id="cn-data" data-cn="data" value="' + i(G.data) + '"><span class="cn-nota" style="margin:0">' + i(E.ESTACOES[G.estacao] ? E.ESTACOES[G.estacao].nome : "") + "</span></div>" +
+'<div class="cn-nota">A data e a hora mudam a altura do sol (e a luz que entra) para o local do projeto.</div>' +
+w(G) +
+"<h4>Céu</h4>" +
+s("Nuvens", "nuvens", 0, 100, 1, Math.round(F.nuvens * 100), function (J) { return J + "%"; }) +
+'<div class="cn-lin"><label for="cn-ceu">Céu</label><select id="cn-ceu" data-cn="ceu" style="flex:1"><option value="auto">Automático (foto de céu real)</option><option value="calculado">Calculado</option></select></div>' +
+s("Exposição", "expo", -2, 2, 0.1, F.exposicao, function (J) { return (J > 0 ? "+" : "") + m(J, 1); });
+t(B, function (J, K, L, M) {
+var N = null;
+if (J === "hora") { if (L) L.textContent = E.hm(K); N = { hora: E.hm(K) }; }
+else if (J === "nuvens") { if (L) L.textContent = K + "%"; N = { nuvens: K / 100 }; }
+else if (J === "expo") { if (L) L.textContent = (K > 0 ? "+" : "") + m(K, 1); N = { exposicao: K }; }
+if (N) D.mudar(E.definirAmbiente(p.estado, N, { normalizarObjeto: f() && f().normalizar }), "amb:" + J, ["ambiente"]);
+});
+[].forEach.call(B.querySelectorAll("[data-cn-per]"), function (J) {
+J.onclick = function () {
+var K = J.getAttribute("data-cn-per"), L = K === "manha" ? "09:00" : K === "dia" ? "12:00" : K === "tarde" ? u(4) : u(-10);
+D.mudar(E.definirAmbiente(p.estado, { hora: L }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); D._pintarAba();
+};
+});
+[].forEach.call(B.querySelectorAll("[data-cn-est]"), function (J) {
+J.onclick = function () { var K = J.getAttribute("data-cn-est"); D.mudar(E.definirAmbiente(p.estado, K === "auto" ? { estacao: "auto", data: "" } : { estacao: K }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); D._pintarAba(); };
+});
+y(B, D);
+B.querySelector('[data-cn="data"]').onchange = function () { var J = this.value; D.mudar(E.definirAmbiente(p.estado, { data: J, estacao: "auto" }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); D._pintarAba(); };
+var I = B.querySelector('[data-cn="ceu"]');
+import(h("bimceuhdri.js")).then(function (J) { return J.manifesto(); }).then(function (J) {
+if (!p || p.aba !== "ambiente") return;
+(J.ceus || []).forEach(function (K) { var L = document.createElement("option"); L.value = K.id; L.textContent = K.nome + " (" + String(K.tipo || "").replace(/-/g, " ") + ")"; I.appendChild(L); });
+I.value = F.ceu;
+})["catch"](function () {});
+I.value = F.ceu;
+I.onchange = function () { D.mudar(E.definirAmbiente(p.estado, { ceu: I.value }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); };
+};
+r._aba_luzes = function (B) {
+var C = p, D = this, E = c(), F = C.vivo.circuitos;
+var G = '<div class="cn-nota">As luminárias do projeto, ligadas por comando (o que o interruptor acende). Clique num interruptor ou luminária na cena para acender.</div>' +
+'<div class="cn-chips"><button type="button" class="cn-btn" data-cn-per="dia">Dia</button><button type="button" class="cn-btn" data-cn-per="tarde">Entardecer</button><button type="button" class="cn-btn" data-cn-per="noite">Noite</button></div>';
+if (F && F.comandos && F.comandos.length) {
+G += '<div class="cn-chips"><button type="button" class="cn-btn" data-cn-tudo="1">Tudo ligado</button><button type="button" class="cn-btn" data-cn-tudo="0">Tudo apagado</button></div>' +
+'<div class="cn-nota">' + (F.info && F.info.pronto ? "Luz de " + F.comandos.length + " comando(s) gravada." : (F.info && F.info.assados ? "Gravando a luz: " + F.info.assados + " de " + F.comandos.length : "A luz por comando é gravada depois da luz do sol.")) + "</div>" +
+'<div class="cn-lista">' + F.comandos.map(function (J) {
+return '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-cmd="' + i(J.id) + '"' + (J.ligado ? " checked" : "") + '><span class="cn-n">' + i(J.nome) + "</span><small>" + J.luzes.length + (J.luzes.length === 1 ? " ponto" : " pontos") + "</small></label>";
+}).join("") + "</div>";
+} else G += '<div class="cn-aviso">Este projeto não tem luminárias. Arraste luminárias da Biblioteca ou use <b>Sugerir iluminação</b> para pôr as do catálogo em cada ambiente.</div>';
+G += '<div style="display:flex;gap:6px;margin-top:10px"><button type="button" class="cn-btn" data-cn="sugerir">Sugerir iluminação…</button></div>' +
+'<h4>Luzes dos objetos</h4><div class="cn-nota">Luminárias arrastadas da biblioteca aparecem no desenho. Para que elas também iluminem a cena (luz de verdade) ligue abaixo — a primeira vez recompila a cena inteira e leva alguns minutos num computador comum.</div>' +
+'<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn="luzreal"' + (C.vivo.objetos && C.vivo.objetos.info && C.vivo.objetos.info().luzes && C.vivo.objetos.info().luzes.luzReal ? " checked" : "") + '><span class="cn-n">Luminárias da cena iluminam de verdade</span></label>';
+B.innerHTML = G;
+[].forEach.call(B.querySelectorAll("[data-cn-per]"), function (J) {
+J.onclick = function () { var K = J.getAttribute("data-cn-per"), L = K === "dia" ? "12:00" : K === "tarde" ? u(4) : u(-10); D.mudar(E.definirAmbiente(p.estado, { hora: L }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]); };
+});
+[].forEach.call(B.querySelectorAll("[data-cn-cmd]"), function (J) { J.onchange = function () { F.ligar(J.getAttribute("data-cn-cmd"), J.checked); D._tique(); }; });
+[].forEach.call(B.querySelectorAll("[data-cn-tudo]"), function (J) { J.onclick = function () { F.tudo(J.getAttribute("data-cn-tudo") === "1"); D._tique(); D._pintarAba(); }; });
+var H = B.querySelector('[data-cn="sugerir"]');
+H.onclick = function () { C.luzesCompleto = true; var J = C.tela.querySelector('[data-rv="luzes"]'); if (J) { J.style.display = ""; J.style.top = "54px"; J.style.left = "10px"; var K = J.querySelector('[data-luz-acao="sugerir"]'); if (K) K.click(); } else j("O painel de sugestão ainda está carregando; tente de novo em instantes.", "info"); };
+var I = B.querySelector('[data-cn="luzreal"]');
+I.onchange = function () { try { C.vivo.objetos.luzesReais(I.checked); j(I.checked ? "Luz real ligada: a cena está recompilando, aguarde." : "Luz real desligada.", "info", 4000); } catch (J) { j("Não consegui mudar: " + (J && J.message || J), "erro"); } };
+};
+r._aba_cameras = function (B) {
+var C = p, D = this, E = c();
+B.innerHTML = '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn on" data-cn="salvarcam">Salvar câmera atual</button><button type="button" class="cn-btn" data-cn="percurso"' + (C.estado.cameras.length < 2 ? " disabled" : "") + ">" + (C.percurso ? "Parar percurso" : "Percorrer câmeras") + "</button></div>" +
+'<div class="cn-nota">Cada câmera guarda a posição, o ângulo e a hora. As setas da barra de cima vão de uma à outra com transição suave. ' + C.estado.cameras.length + " de " + E.TETO.cameras + ".</div>" +
+'<div class="cn-lista">' + C.estado.cameras.map(function (F) {
+return '<div class="cn-item' + (F.id === C.estado.camAtiva ? " on" : "") + '" style="cursor:default;flex-wrap:wrap" data-cn-cam="' + i(F.id) + '">' + (F.miniatura ? '<img class="cn-mini" alt="" src="' + F.miniatura + '">' : '<span class="cn-mini"></span>') +
+'<input type="text" value="' + i(F.nome) + '" data-cn-camnome="' + i(F.id) + '" style="flex:1;min-width:80px"><small>' + (F.hora || "") + "</small>" +
+'<span style="display:flex;gap:3px;width:100%;justify-content:flex-end"><button type="button" class="cn-btn" data-cn-camacao="ir" title="Ir para esta câmera">Ir</button><button type="button" class="cn-btn" data-cn-camacao="atualizar" title="Regravar com a vista de agora">Atualizar</button><button type="button" class="cn-btn" data-cn-camacao="sobe" title="Subir na ordem">&uarr;</button><button type="button" class="cn-btn" data-cn-camacao="desce" title="Descer na ordem">&darr;</button><button type="button" class="cn-btn" data-cn-camacao="excluir">Excluir</button></span></div>';
+}).join("") + "</div>";
+B.querySelector('[data-cn="salvarcam"]').onclick = function () { D.salvarCamera(); };
+B.querySelector('[data-cn="percurso"]').onclick = function () { D.percurso(); };
+[].forEach.call(B.querySelectorAll("[data-cn-camnome]"), function (F) { F.onchange = function () { D.mudar(E.renomearCamera(p.estado, F.getAttribute("data-cn-camnome"), F.value, { normalizarObjeto: f() && f().normalizar }), null, []); D._pintarBarra(); }; });
+[].forEach.call(B.querySelectorAll("[data-cn-camacao]"), function (F) {
+F.onclick = function () {
+var G = F.closest("[data-cn-cam]").getAttribute("data-cn-cam"), H = F.getAttribute("data-cn-camacao"), I = { normalizarObjeto: f() && f().normalizar };
+if (H === "ir") D.irParaCamera(G);
+else if (H === "atualizar") D.atualizarCamera(G);
+else if (H === "sobe" || H === "desce") { D.mudar(E.moverCamera(p.estado, G, H === "sobe" ? -1 : 1, I), null, []); D._pintarAba(); }
+else if (H === "excluir") { D.mudar(E.removerCamera(p.estado, G, I), null, []); D._pintarAba(); }
+};
+});
+};
+r._camAtualProjeto = function () {
+var B = p.vivo, C = B.cameraAtual(); return c().cameraParaProjeto({ pos: C.pos, alvo: C.alvo, fov: C.fov }, this.origem());
+};
+r.salvarCamera = function () {
+var B = p, C = this, D = c();
+return this._foto("image/jpeg", 0.6, 160).then(function (E) {
+var F = D.adicionarCamera(B.estado, { camera: C._camAtualProjeto(), hora: B.estado.ambiente.hora || undefined, miniatura: E || undefined }, { normalizarObjeto: f() && f().normalizar });
+if (F.erro) { j(F.erro, "aviso", 5000); return null; }
+C.mudar(F.estado, null, []); C._pintarAba(); j("Câmera salva: " + F.estado.cameras[F.estado.cameras.length - 1].nome, "ok", 2500); return F.id;
+});
+};
+r.atualizarCamera = function (B) {
+var C = p, D = this, E = c();
+return this._foto("image/jpeg", 0.6, 160).then(function (F) {
+D.mudar(E.atualizarCamera(C.estado, B, D._camAtualProjeto(), { miniatura: F || undefined, hora: C.estado.ambiente.hora || undefined }, { normalizarObjeto: f() && f().normalizar }), null, []); D._pintarAba();
+});
+};
+r.irParaCamera = function (B, C) {
+var D = p, E = this, F = c(), G = D.estado.cameras.filter(function (ca) { return ca.id === B; })[0]; if (!G) return;
+var H = D.vivo, I = F.cameraParaMotor(G.camera, this.origem());
+D.estado = Object.assign({}, D.estado, { camAtiva: B }); D.hist.registrar(D.estado, null);
+if (G.hora && G.hora !== D.estado.ambiente.hora) this.mudar(F.definirAmbiente(D.estado, { hora: G.hora }, { normalizarObjeto: f() && f().normalizar }), null, ["ambiente"]);
+var J = H.cameraAtual(), K = J.pos, L = J.alvo, M = J.fov, N = I.fov || 50;
+if (!I.alvo) { var O = I.quat, P = [0, 0, -10]; var Q = O[0], R = O[1], S = O[2], T = O[3]; var U = P[0], V = P[1], W = P[2]; var X = 2 * (R * W - S * V), Y = 2 * (S * U - Q * W), Z = 2 * (Q * V - R * U); I.alvo = [I.pos[0] + U + T * X + (R * Z - S * Y), I.pos[1] + V + T * Y + (S * X - Q * Z), I.pos[2] + W + T * Z + (Q * Y - R * X)]; }
+var _ = l(), $ = C ? 0 : 1200; clearTimeout(D.tCam); D.animCam = (D.animCam || 0) + 1; var aa = D.animCam;
+var ba = function () {
+if (!p || aa !== p.animCam) return;
+var ca = $ ? Math.min(1, (l() - _) / $) : 1, da = ca < 0.5 ? 2 * ca * ca : 1 - Math.pow(-2 * ca + 2, 2) / 2;
+var ea = function (fa, ga) { return [fa[0] + (ga[0] - fa[0]) * da, fa[1] + (ga[1] - fa[1]) * da, fa[2] + (ga[2] - fa[2]) * da]; };
+H.definirCamera({ pos: ea(K, I.pos), alvo: ea(L, I.alvo), fov: M + (N - M) * da });
+if (ca < 1) requestAnimationFrame(ba); else { E._pintarBarra(); if (p.aba === "cameras") E._pintarAba(); }
+};
+ba();
+};
+r.percurso = function () {
+var B = p, C = this, D = c();
+if (B.percurso) { clearInterval(B.percurso); B.percurso = null; this._pintarAba(); return; }
+if (B.estado.cameras.length < 2) return;
+var E = function () { var F = D.vizinhaCamera(p.estado, 1); if (F) C.irParaCamera(F.id); };
+B.percurso = setInterval(E, 6000); E(); this._pintarAba();
+};
+var z = { carvalho: "Carvalho", freixo: "Freixo", choupo: "Choupo", palmeira: "Palmeira", arbusto1: "Arbusto 1", arbusto2: "Arbusto 2" };
+r._aba_paisagem = function (B) {
+var C = p, D = this, E = c(), F = C.vivo.infra, G = C.estado, H = F && F.dados;
+if (!F || !F.ativo || !H) { B.innerHTML = '<div class="cn-nota">Esta obra não tem superfície da infraestrutura. Crie uma em Massa e terreno › Terreno pelo mapa (ou importe um levantamento).</div>'; return; }
+var I = C.plantioInfo || {}, J = function (N) { D.mudar(E.definirInfra(p.estado, N, { normalizarObjeto: f() && f().normalizar }), null, ["infra"]); };
+var K = [[0, "Automático"], [0.5, "0,5 m"], [1, "1 m"], [2, "2 m"], [5, "5 m"], [10, "10 m"]];
+var L = C.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
+B.innerHTML =
+"<h4>Terreno</h4>" +
+'<div class="cn-nota">' + i(H.superficie.nome) + " · " + H.G.nx + "×" + H.G.nz + " nós a " + H.G.dx.toFixed(1).replace(".", ",") + " m · cotas de " + H.G.zmin.toFixed(1).replace(".", ",") + " a " + H.G.zmax.toFixed(1).replace(".", ",") + " m" + (H.foto ? " · com foto de satélite" : " · material por classe (grama, solo, brita, asfalto)") + "</div>" +
+'<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="curvas"' + (G.infra.curvas ? " checked" : "") + '><span class="cn-n">Curvas de nível</span></label>' +
+'<div class="cn-lin"><label for="cn-pa-passo">Intervalo</label><select id="cn-pa-passo" data-cn-pa="passoCurvas">' + K.map(function (N) { return '<option value="' + N[0] + '"' + (+G.infra.passoCurvas === N[0] ? " selected" : "") + ">" + N[1] + "</option>"; }).join("") + "</select></div>" +
+(H.foto ? '<label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-pa="foto"' + (G.infra.foto ? " checked" : "") + '><span class="cn-n">Foto de satélite no terreno</span></label>' : "") +
+"<h4>Vegetação por área</h4>" +
+'<div class="cn-nota">Árvores e arbustos da cena: não entram no BIM, no quantitativo nem no orçamento. Ficam fora de vias, do tanque/lago, de áreas de corte e de declive forte, e assentam na cota do terreno.</div>' +
+(C.armado === "plantar"
+? '<div class="cn-nota"><b>' + (C.poli || []).length + ' canto(s) marcados.</b> Clique no terreno para marcar os cantos da área.</div><div style="display:flex;gap:6px;flex-wrap:wrap">' +
+'<button type="button" class="cn-btn on" data-cn="pl-fechar"' + ((C.poli || []).length < 3 ? " disabled" : "") + '>Concluir área</button><button type="button" class="cn-btn" data-cn="pl-voltar">Desfazer canto</button><button type="button" class="cn-btn" data-cn="pl-cancelar">Cancelar</button></div>'
+: '<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn" data-cn="pl-novo">Plantar vegetação…</button></div>') +
+'<div class="cn-lin"><label for="cn-pl-dens">Densidade</label><input type="number" id="cn-pl-dens" data-cn-pf="dens" min="2" max="1500" step="5" value="' + L.dens + '" style="width:70px"> <span class="cn-nota" style="display:inline">árvores/ha</span></div>' +
+'<div class="cn-lin"><label for="cn-pl-arb">Arbustos</label><input type="number" id="cn-pl-arb" data-cn-pf="arbustos" min="0" max="100" step="5" value="' + L.arbustos + '" style="width:70px"> <span class="cn-nota" style="display:inline">% do total</span></div>' +
+'<div class="cn-chips">' + Object.keys(z).map(function (N) { return '<label class="cn-chip" style="cursor:pointer"><input type="checkbox" data-cn-pe="' + N + '"' + (L.especies[N] ? " checked" : "") + "> " + z[N] + "</label>"; }).join("") + "</div>" +
+'<div class="cn-lista" style="margin-top:6px" data-cn="pl-lista">' + (G.plantios.length ? G.plantios.map(function (N) {
+var O = (I.plantios || []).filter(function (P) { return P.id === N.id; })[0];
+return '<div class="cn-item" style="cursor:default"><span class="cn-n">' + i(N.nome) + " · " + N.dens + "/ha · " + (O ? O.plantadas + " plantadas" + (O.cortadas ? " (+" + O.cortadas + " cortadas pelo limite do aparelho)" : "") : "…") + '</span><button type="button" class="cn-btn" data-cn-pl="' + i(N.id) + '">Apagar</button></div>';
+}).join("") : '<div class="cn-nota">Nenhuma área plantada ainda.</div>') + "</div>" +
+(I.arvores != null ? '<div class="cn-nota">' + I.arvores + " árvores no total (limite da qualidade " + F.dados.perfil.arvores + ").</div>" : "");
+[].forEach.call(B.querySelectorAll("[data-cn-pa]"), function (N) {
+N.onchange = function () { var O = N.getAttribute("data-cn-pa"), P = {}; P[O] = N.type === "checkbox" ? N.checked : +N.value; J(P); D._pintarAba(); };
+});
+[].forEach.call(B.querySelectorAll("[data-cn-pf]"), function (N) { N.onchange = function () { C.polForm = C.polForm || L; C.polForm[N.getAttribute("data-cn-pf")] = +N.value; }; });
+[].forEach.call(B.querySelectorAll("[data-cn-pe]"), function (N) { N.onchange = function () { C.polForm = C.polForm || L; C.polForm.especies[N.getAttribute("data-cn-pe")] = N.checked; }; });
+var M = function (N, O) { var P = B.querySelector('[data-cn="' + N + '"]'); if (P) P.onclick = O; };
+M("pl-novo", function () { C.polForm = C.polForm || L; C.armado = "plantar"; C.poli = []; D._pintarAba(); });
+M("pl-fechar", function () { D._fecharPlantio(); });
+M("pl-voltar", function () { if (C.poli && C.poli.length) { C.poli.pop(); F.previa(C.poli); D._pintarAba(); } });
+M("pl-cancelar", function () { C.armado = null; C.poli = null; F.previa(null); D._pintarAba(); });
+[].forEach.call(B.querySelectorAll("[data-cn-pl]"), function (N) { N.onclick = function () { D.mudar(E.removerPlantio(p.estado, N.getAttribute("data-cn-pl"), { normalizarObjeto: f() && f().normalizar }), null, ["plantios"]); setTimeout(function () { if (p && p.aba === "paisagem") D._pintarAba(); }, 600); }; });
+};
+r._pontoPlantio = function (B, C) {
+var D = p, E = D.vivo; if (!E.objetos) return;
+var F = E.objetos.pontoNoChao(B, C); if (!F) { j("Clique sobre o terreno.", "aviso", 2500); return; }
+D.poli = (D.poli || []).concat([[Math.round(F[0] * 100) / 100, Math.round(F[2] * 100) / 100, F[1]]]);
+if (D.poli.length > 40) D.poli.pop();
+E.infra.previa(D.poli); this._pintarAba(); this._pintarDica();
+};
+r._fecharPlantio = function () {
+var B = p, C = c(); if (!B || B.armado !== "plantar" || !B.poli || B.poli.length < 3) { j("Marque pelo menos 3 cantos.", "aviso", 2500); return null; }
+var D = B.polForm || { dens: 60, arbustos: 25, especies: { carvalho: true, freixo: true, choupo: true, arbusto1: true, arbusto2: true } };
+var E = Object.keys(D.especies).filter(function (I) { return D.especies[I]; });
+var F = "pl" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+var G = C.definirPlantio(B.estado, { id: F, nome: "Vegetação " + (B.estado.plantios.length + 1), poly: B.poli.map(function (I) { return [I[0], I[1]]; }), dens: D.dens, especies: E, arbustos: D.arbustos / 100, semente: Math.floor(Math.random() * 99999) + 1 }, { normalizarObjeto: f() && f().normalizar });
+if (G.erro) { j(G.erro, "aviso", 5000); return null; }
+B.armado = null; B.poli = null; B.vivo.infra.previa(null);
+this.mudar(G.estado, null, ["plantios"]);
+var H = this; setTimeout(function () { if (p && p.aba === "paisagem") H._pintarAba(); }, 900);
+return F;
+};
+r._aba_efeitos = function (B) {
+var C = p, D = this, E = c(), F = C.estado.efeitos;
+var G = function (H, I, J, K) {
+return "<h4>" + I + '</h4><label class="cn-item" style="cursor:pointer"><input type="checkbox" data-cn-ef="' + H + '"' + (F[H].on ? " checked" : "") + '><span class="cn-n">Ligado</span></label>' +
+s("Força", H + "-forca", 0, 1, 0.05, F[H].forca, function (L) { return Math.round(L * 100) + "%"; }) + (K || "") + '<div class="cn-nota">' + J + "</div>";
+};
+B.innerHTML =
+G("raios", "Raios de sol", "Luz que atravessa o ar em direção à câmera quando o sol está à frente. Pesa um pouco na placa de vídeo.") +
+G("vento", "Vento", "Balança a grama, as árvores e as cortinas.", s("Direção", "vento-dir", 0, 359, 1, Math.round(F.vento.dir), function (H) { return H + "°"; })) +
+G("agua", "Água em movimento", "Ondas na piscina e no espelho d'água.") +
+"<h4>Fogueira e fumaça</h4>" +
+'<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn' + (C.armado === "fogo" ? " on" : "") + '" data-cn="acender">Colocar fogueira…</button></div>' +
+'<div class="cn-lista" style="margin-top:6px">' + C.estado.fogos.map(function (H, I) { return '<div class="cn-item" style="cursor:default"><span class="cn-n">Fogueira ' + (I + 1) + "</span><button type=\"button\" class=\"cn-btn\" data-cn-fogo=\"" + i(H.id) + '">Apagar</button></div>'; }).join("") + "</div>" +
+'<div class="cn-nota">A chama ainda não ilumina o entorno e some atrás de paredes inteiras (não pela metade).</div>';
+[].forEach.call(B.querySelectorAll("[data-cn-ef]"), function (H) {
+H.onchange = function () { var I = {}; I[H.getAttribute("data-cn-ef")] = { on: H.checked }; D.mudar(E.definirEfeitos(p.estado, I, { normalizarObjeto: f() && f().normalizar }), null, ["efeitos"]); };
+});
+t(B, function (H, I, J) {
+var K = {};
+if (H === "vento-dir") { K.vento = { dir: I }; if (J) J.textContent = Math.round(I) + "°"; }
+else { var L = H.replace("-forca", ""); K[L] = { forca: I }; if (J) J.textContent = Math.round(I * 100) + "%"; }
+D.mudar(E.definirEfeitos(p.estado, K, { normalizarObjeto: f() && f().normalizar }), "ef:" + H, ["efeitos"]);
+});
+B.querySelector('[data-cn="acender"]').onclick = function () { C.armado = C.armado === "fogo" ? null : "fogo"; D._pintarAba(); };
+[].forEach.call(B.querySelectorAll("[data-cn-fogo]"), function (H) { H.onclick = function () { var I = H.getAttribute("data-cn-fogo"); D.mudar(E.normalizar(Object.assign({}, p.estado, { fogos: p.estado.fogos.filter(function (J) { return J.id !== I; }) }), { normalizarObjeto: f() && f().normalizar }), null, ["fogos"]); D._pintarAba(); }; });
+};
+r._aba_cena = function (B) {
+var C = p, D = this, E = c(), F = C.nivelMax;
+var G = F === "ultra" ? 4096 : (F === "alta" ? 2560 : 1920);
+var H = g() ? g().listar(C.obra) : [];
+B.innerHTML =
+"<h4>Esta cena</h4>" +
+'<div class="cn-lin"><label for="cn-nomecena">Nome</label><input type="text" id="cn-nomecena" data-cn="nomecena" value="' + i(C.nomeCena || "") + '" placeholder="Ex.: Fachada ao entardecer" style="flex:1"></div>' +
+'<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="cn-btn on" data-cn="salvar">Salvar cena</button><button type="button" class="cn-btn" data-cn="salvarcomo">Salvar como nova</button></div>' +
+'<div class="cn-nota">A cena é salva sozinha no projeto a cada mudança (a "última cena" da obra). "Salvar cena" guarda uma versão com nome e miniatura.' + (C.obra === "geral" ? " <b>Abra uma obra</b> para a cena ficar guardada nela." : "") + "</div>" +
+'<h4>Cenas salvas (' + H.length + ")</h4><div class=\"cn-lista\">" + (H.length ? H.map(function (K) {
+return '<div class="cn-item" style="cursor:default">' + (K.miniatura ? '<img class="cn-mini" alt="" src="' + K.miniatura + '">' : '<span class="cn-mini"></span>') + '<span class="cn-n">' + i(K.nome) + '</span><button type="button" class="cn-btn" data-cn-abrir="' + i(K.id) + '">Abrir</button><button type="button" class="cn-btn" data-cn-excl="' + i(K.id) + '">Excluir</button></div>';
+}).join("") : '<div class="cn-nota">Nenhuma cena salva com nome ainda.</div>') + "</div>" +
+"<h4>Imagem</h4>" +
+'<div class="cn-lin"><label for="cn-res">Tamanho</label><select id="cn-res" data-cn="res" style="flex:1">' + Object.keys(E.RESOLUCOES).filter(function (K) { return K === "tela" || E.RESOLUCOES[K].w <= G; }).map(function (K) { return '<option value="' + K + '"' + ((C.res || "tela") === K ? " selected" : "") + ">" + E.RESOLUCOES[K].nome + "</option>"; }).join("") + "</select></div>" +
+'<div style="display:flex;gap:6px"><button type="button" class="cn-btn on" data-cn="exportar">Salvar imagem (PNG)</button></div><div class="cn-nota" data-cn="expmsg">O tamanho máximo segue a qualidade do aparelho (' + G + " px).</div>" +
+"<h4>Aparelho e qualidade</h4><div data-cn=\"sistema\"></div>";
+var I = B.querySelector('[data-cn="nomecena"]'); I.onchange = function () { C.nomeCena = I.value.trim(); D._pintarBarra(); D._agendarSalvar(); };
+B.querySelector('[data-cn="salvar"]').onclick = function () { C.nomeCena = I.value.trim(); D.salvarNomeada(C.nomeCena, false); };
+B.querySelector('[data-cn="salvarcomo"]').onclick = function () { C.nomeCena = I.value.trim(); D.salvarNomeada(C.nomeCena, true); };
+[].forEach.call(B.querySelectorAll("[data-cn-abrir]"), function (K) { K.onclick = function () { var L = K.getAttribute("data-cn-abrir"); D.fechar(); setTimeout(function () { r.abrir({ cenaId: L }); }, 300); }; });
+[].forEach.call(B.querySelectorAll("[data-cn-excl]"), function (K) { K.onclick = function () { if (g().excluir(K.getAttribute("data-cn-excl"))) { j("Cena excluída.", "info", 2500); D._pintarAba(); } }; });
+var J = B.querySelector('[data-cn="res"]'); J.onchange = function () { C.res = J.value; };
+B.querySelector('[data-cn="exportar"]').onclick = function () { D.exportar(J.value); };
+this._pintarSistema();
+};
+r._pintarSistema = function () {
+var B = p; if (!B || !B.corpo) return; var C = B.corpo.querySelector('[data-cn="sistema"]'); if (!C) return;
+var D = c(), E = B.vivo, F = B.cls, G = a.performance && performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null;
+C.innerHTML =
+'<div class="cn-nota">Placa: ' + i(B.ap.descricao || "não informada") + (F.software ? " (por software)" : "") + "<br>Qualidade em uso: <b>" + i(B.nivel) + "</b> · resolução " + Math.round((E.escalaDin || 1) * 100) + "% · " + m(E.estado.qps) + " qps" + (G != null ? " · memória da página " + m(G) + " MB" : "") + "</div>" +
+'<div class="cn-chips">' + ["auto", "leve", "alta", "ultra"].map(function (J) { return '<button type="button" class="cn-btn' + (B.estado.qualidade.modo === J ? " on" : "") + '" data-cn-q="' + J + '">' + (J === "auto" ? "Automática" : J.charAt(0).toUpperCase() + J.slice(1)) + "</button>"; }).join("") + "</div>" +
+(B.avisoFluidez ? '<div class="cn-aviso">' + i(B.avisoFluidez) + (B.sugerirNivel ? ' <button type="button" class="cn-btn" data-cn="trocarnivel">Usar ' + i(B.sugerirNivel) + "</button>" : "") + "</div>" : "") +
+'<div class="cn-nota">' + i((F.motivos || []).join(" · ")) + "</div>" +
+'<div class="cn-nota">Automática: o OrçaPRO escolhe pela placa de vídeo e, se a imagem ficar abaixo de ' + B.ctrl.alvo + " quadros por segundo, reduz a resolução sozinho.</div>";
+var H = this;
+[].forEach.call(C.querySelectorAll("[data-cn-q]"), function (J) { J.onclick = function () { H._trocarQualidade(J.getAttribute("data-cn-q")); }; });
+var I = C.querySelector('[data-cn="trocarnivel"]'); if (I) I.onclick = function () { H._trocarQualidade(B.sugerirNivel); };
+};
+r._trocarQualidade = function (B) {
+var C = p, D = this, E = c();
+var F = E.normalizar(Object.assign({}, C.estado, { qualidade: { modo: B } }), { normalizarObjeto: f() && f().normalizar });
+var G = B === "auto" ? C.cls.nivel : B;
+C.estado = F; C.hist.registrar(F, null);
+if (G === C.nivel) { C.avisoFluidez = null; C.sugerirNivel = null; this._pintarSistema(); this._agendarSalvar(); return; }
+j("Mudando a qualidade para " + G + ": a cena será remontada.", "info", 4000);
+var H = this._estadoParaSalvar(); H.qualidade = { modo: B };
+if (g()) g().salvarPadrao(C.obra, H);
+this.fechar(); setTimeout(function () { r.abrir({ estado: H }); }, 400);
+};
+r.exportar = function (B) {
+var C = p, D = this, E = c(), F = C.vivo, G = C.corpo && C.corpo.querySelector('[data-cn="expmsg"]');
+if (C.exportando) return Promise.resolve(null);
+var H = F.canvas.clientWidth / Math.max(1, F.canvas.clientHeight);
+var I = Math.min(C.ap.maxTextura2D || 8192, C.nivelMax === "ultra" ? 4096 : (C.nivelMax === "alta" ? 2560 : 1920));
+var J = E.tamanhoSaida(B, H, I);
+C.exportando = true; if (G) G.textContent = "Gerando a imagem…";
+var K = function () { C.exportando = false; if (F.escalaSaida && F.escalaSaida !== 1) { F.escalaSaida = 1; F._redimensionar(); } };
+var L = Promise.resolve();
+if (J) {
+var M = Math.min(a.devicePixelRatio || 1, 2) * F.qual.escala * (F.escalaDin || 1);
+F.escalaSaida = Math.max(0.5, Math.min(4, J.w / (Math.max(1, F.palco.clientWidth) * M))); F._redimensionar();
+L = new Promise(function (N) { var O = F._quadros || 0, P = setInterval(function () { if ((F._quadros || 0) > O + 25 || !p) { clearInterval(P); N(); } }, 60); });
+}
+return L.then(function () { return D._foto("image/png", undefined, 0); }).then(function (N) {
+var O = F.canvas.width, P = F.canvas.height; K();
+if (!N) { if (G) G.textContent = "Não consegui capturar a imagem (o navegador recusou). Tente de novo com a câmera parada."; return null; }
+var Q = C.estado.cameras.filter(function (S) { return S.id === C.estado.camAtiva; })[0];
+var R = document.createElement("a"); R.href = N; R.download = E.nomeArquivo({ nome: C.nomeCena }, Q && Q.nome, new Date());
+document.body.appendChild(R); R.click(); R.parentNode.removeChild(R);
+if (G) G.textContent = "Imagem salva: " + R.download + " (" + O + "×" + P + ").";
+C.ultimaImagem = { arquivo: R.download, w: O, h: P, bytes: N.length };
+return C.ultimaImagem;
+});
+};
+r.marcarAntes = function () {
+var B = p, C = this, D = c();
+return this._foto("image/jpeg", 0.85, 0).then(function (E) {
+if (!E) { j("Não consegui guardar a imagem de antes.", "aviso", 4000); return; }
+B.antes = { img: E, estado: D.copia(B.estado), camera: B.vivo.cameraAtual() };
+j("Imagem de antes guardada. Faça as mudanças e use Antes / depois.", "ok", 4000); C._pintarBarra();
+});
+};
+r.comparar = function () {
+var B = p, C = this, D = c(), E = B.vivo;
+if (!B.antes) return;
+if (B.comparar) { this._sairComparar(); return; }
+B.comparar = true;
+E.definirCamera({ pos: B.antes.camera.pos, alvo: B.antes.camera.alvo, fov: B.antes.camera.fov });
+var F = D.diferencas(B.antes.estado, B.estado);
+var G = B.comp = document.createElement("div"); G.className = "cn-comp"; G.setAttribute("data-cn", "comparar");
+G.innerHTML = '<img alt="Antes" src="' + B.antes.img + '"><div class="cn-div"></div><div class="cn-alca">&harr;</div><div class="cn-rot" style="left:12px">ANTES</div><div class="cn-rot" style="right:372px">DEPOIS</div>' +
+'<div class="cn-rot" style="left:50%;bottom:10px;top:auto;transform:translateX(-50%);max-width:60%">' + (F.length ? i(F.slice(0, 4).join(" · ") + (F.length > 4 ? " · +" + (F.length - 4) : "")) : "Sem diferenças entre o antes e agora") + "</div>";
+B.tela.appendChild(G);
+var H = 0.5, I = G.querySelector("img"), J = G.querySelector(".cn-div"), K = G.querySelector(".cn-alca");
+var L = function () { var O = G.clientWidth; I.style.clipPath = "inset(0 " + Math.round((1 - H) * O) + "px 0 0)"; J.style.left = Math.round(H * O) + "px"; K.style.left = Math.round(H * O) + "px"; };
+var M = function (O) { var P = G.getBoundingClientRect(); H = D.posDivisor(O.clientX - P.left, P.width); L(); };
+var N = function () { G.removeEventListener("pointermove", M); };
+G.onpointerdown = function (O) { G.setPointerCapture(O.pointerId); M(O); G.addEventListener("pointermove", M); };
+G.onpointerup = N;
+B.compRedim = L; a.addEventListener("resize", L); L();
+this._pintarBarra();
+};
+r._sairComparar = function () {
+var B = p; if (!B) return;
+if (B.comp && B.comp.parentNode) B.comp.parentNode.removeChild(B.comp);
+if (B.compRedim) a.removeEventListener("resize", B.compRedim);
+B.comp = null; B.comparar = false; this._pintarBarra(); this._pintarDica();
+};
+function A(B, C) { var D = C.getBoundingClientRect(); return [(B.clientX - D.left) / Math.max(1, D.width), (B.clientY - D.top) / Math.max(1, D.height)]; }
+r.colocar = function (B, C, D) {
+var E = p, F = c(), G = f(), H = E.vivo; if (!G || !H.objetos) return null;
+var I = G.item(B); if (!I) return null;
+var J = H.objetos.pontoNoChao(C, D);
+if (!J) { j("Não achei o chão nesse ponto. Aponte para o piso ou o gramado.", "aviso", 3500); return null; }
+var K = G.novo(B, J, 0);
+var L = G.orcamento(E.estado.objetos.concat([K]));
+if (!L.ok) { j(L.motivo, "aviso", 6000); return null; }
+var M = F.normalizar(Object.assign({}, E.estado, { objetos: E.estado.objetos.concat([K]) }), { normalizarObjeto: G.normalizar });
+this.mudar(M, null, ["objetos"]); this.selecionar(K.id);
+return K.id;
+};
+r.selecionar = function (B) {
+var C = p; C.sel = B; try { if (C.vivo.objetos) C.vivo.objetos.realcar(B); } catch (D) {}
+this._pintarSel(); if (C.aba === "biblioteca") this._pintarDica();
+};
+r._pintarSel = function () {
+var B = p, C = this, D = B.selBarra; if (!D) return;
+var E = B.sel && B.estado.objetos.filter(function (G) { return G.id === B.sel; })[0], F = E && f().item(E.item);
+if (!E || !F) { D.style.display = "none"; return; }
+D.style.display = "flex";
+D.innerHTML = '<b style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + i(F.nome) + '</b><button type="button" class="cn-btn" data-cn-o="giraE" title="Girar 15° (R)">&#8634;</button><button type="button" class="cn-btn" data-cn-o="giraD">&#8635;</button><button type="button" class="cn-btn" data-cn-o="menor" title="Menor ([)">&minus;</button><button type="button" class="cn-btn" data-cn-o="maior" title="Maior (])">+</button><button type="button" class="cn-btn" data-cn-o="dup">Duplicar</button><button type="button" class="cn-btn" data-cn-o="del" title="Excluir (Delete)">Excluir</button><button type="button" class="cn-btn" data-cn-o="x">&times;</button>';
+D.onclick = function (G) { var H = G.target.closest && G.target.closest("[data-cn-o]"); if (H) C._acaoObjeto(H.getAttribute("data-cn-o")); };
+};
+r._acaoObjeto = function (B) {
+var C = p, D = c(), E = f(), F = { normalizarObjeto: E.normalizar };
+var G = -1; C.estado.objetos.forEach(function (K, L) { if (K.id === C.sel) G = L; }); if (G < 0) return;
+var H = Object.assign({}, C.estado.objetos[G]), I = C.estado.objetos.slice();
+if (B === "x") { this.selecionar(null); return; }
+if (B === "giraE") H.rotY -= Math.PI / 12; else if (B === "giraD") H.rotY += Math.PI / 12;
+else if (B === "menor") H.esc = Math.max(0.2, H.esc / 1.1); else if (B === "maior") H.esc = Math.min(5, H.esc * 1.1);
+else if (B === "del") { I.splice(G, 1); C.sel = null; }
+else if (B === "dup") { var J = E.novo(H.item, [H.pos[0] + 0.6, H.pos[1], H.pos[2] + 0.6], H.rotY, { esc: H.esc, par: H.par }); I.push(J); this.mudar(D.normalizar(Object.assign({}, C.estado, { objetos: I }), F), null, ["objetos"]); this.selecionar(J.id); return; }
+if (B !== "del") I[G] = H;
+this.mudar(D.normalizar(Object.assign({}, C.estado, { objetos: I }), F), B === "del" ? null : "obj:" + H.id + ":" + B, ["objetos"]);
+this._pintarSel();
+if (B === "del") this.selecionar(null);
+};
+r._ligarEventos = function () {
+var B = p, C = this, D = B.palco, E = c(), F = f();
+var G = B.ev = [];
+var H = function (K, L, M, N) { K.addEventListener(L, M, N); G.push([K, L, M, N]); };
+H(D, "dragover", function (K) { if (B.arrastando || (K.dataTransfer && Array.prototype.indexOf.call(K.dataTransfer.types || [], "text/x-orcapro-cena") >= 0)) { K.preventDefault(); K.dataTransfer.dropEffect = "copy"; } });
+H(D, "drop", function (K) {
+var L = ""; try { L = K.dataTransfer.getData("text/x-orcapro-cena"); } catch (N) {} L = L || B.arrastando; if (!L) return;
+K.preventDefault(); var M = A(K, B.vivo.canvas); B.arrastando = null; C.colocar(L, M[0], M[1]);
+});
+var I = null;
+H(D, "pointerdown", function (K) {
+if (B.comparar) return;
+I = { x: K.clientX, y: K.clientY, t: l(), b: K.button };
+if (K.button === 0 && B.sel && B.vivo.objetos && !B.armado) {
+var L = A(K, B.vivo.canvas), M = B.vivo.objetos.escolher(L[0], L[1]);
+if (M === B.sel) { K.stopPropagation(); B.movendo = { id: M, moveu: false }; try { D.setPointerCapture(K.pointerId); } catch (N) {} }
+}
+}, true);
+H(D, "pointermove", function (K) {
+if (!B.movendo) return;
+K.stopPropagation(); B.movendo.moveu = true;
+var L = A(K, B.vivo.canvas), M = B.vivo.objetos.pontoNoChao(L[0], L[1]); if (!M) return;
+var N = B.estado.objetos.map(function (O) { return O.id === B.movendo.id ? Object.assign({}, O, { pos: [M[0], M[1], M[2]] }) : O; });
+B.estado = Object.assign({}, B.estado, { objetos: N });
+if (!B.movQuadro) { B.movQuadro = true; requestAnimationFrame(function () { B.movQuadro = false; if (p) C._sincObjetos(); }); }
+}, true);
+H(D, "pointerup", function (K) {
+if (B.movendo) {
+var L = B.movendo; B.movendo = null; K.stopPropagation();
+if (L.moveu) { var M = E.normalizar(B.estado, { normalizarObjeto: F.normalizar }); B.estado = M; B.hist.registrar(M, null); C._sincObjetos(); C._agendarSalvar(); C._pintarBarra(); }
+I = null; return;
+}
+if (!I || B.comparar) return;
+var N = Math.hypot(K.clientX - I.x, K.clientY - I.y), O = l() - I.t, P = I.b; I = null;
+if (N > 4 || O > 450 || P !== 0) return;
+var Q = A(K, B.vivo.canvas);
+if (B.armado === "plantar") { C._pontoPlantio(Q[0], Q[1]); return; }
+if (B.armado === "fogo") { C._acenderFogo(Q[0], Q[1]); return; }
+if (B.armado) { var R = C.colocar(B.armado, Q[0], Q[1]); return; }
+if (B.aba === "materiais" && B.mats) { var S = B.mats.materialSob(Q[0], Q[1]); if (S) { B.matSel = S; C._pintarAba(); } return; }
+if (B.vivo.objetos) { var T = B.vivo.objetos.escolher(Q[0], Q[1]); C.selecionar(T || null); }
+});
+H(a, "pagehide", function () { try { C._gravarAoSair(); } catch (K) {} });
+H(document, "visibilitychange", function () { if (document.hidden && p && p.sujo) { try { C.salvarPadrao(); } catch (K) {} } });
+H(a, "keydown", function (K) {
+if (!p || !p.vivo) return;
+var L = (K.target && K.target.tagName) || ""; if (/input|select|textarea/i.test(L)) return;
+var M = K.key;
+if ((K.ctrlKey || K.metaKey) && (M === "z" || M === "Z")) { K.preventDefault(); if (K.shiftKey) C.refazer(); else C.desfazer(); }
+else if ((K.ctrlKey || K.metaKey) && (M === "y" || M === "Y")) { K.preventDefault(); C.refazer(); }
+else if (M === "Enter" && B.armado === "plantar") { C._fecharPlantio(); }
+else if (M === "Escape") { if (B.comparar) C._sairComparar(); else if (B.armado) { B.armado = null; B.poli = null; if (B.vivo.infra) B.vivo.infra.previa(null); C._pintarAba(); } else if (B.sel) C.selecionar(null); }
+else if (M === "Delete" && B.sel) C._acaoObjeto("del");
+else if ((M === "r" || M === "R") && B.sel) C._acaoObjeto("giraD");
+else if (M === "[" && B.sel) C._acaoObjeto("menor");
+else if (M === "]" && B.sel) C._acaoObjeto("maior");
+else if (M === "PageDown" || M === "PageUp") { var N = E.vizinhaCamera(B.estado, M === "PageDown" ? 1 : -1); if (N) { K.preventDefault(); C.irParaCamera(N.id); } }
+});
+var J = B.vivo.aoQuadro;
+B.vivo.aoQuadro = function (K) { if (J) J(K); C._noQuadro(); };
+B.aoQuadroAntes = J;
+};
+r._desligarEventos = function () {
+var B = p; if (!B) return;
+(B.ev || []).forEach(function (C) { try { C[0].removeEventListener(C[1], C[2], C[3]); } catch (D) {} });
+B.ev = [];
+};
+r._acenderFogo = function (B, C) {
+var D = p, E = c(), F = D.vivo, G = F.objetos && F.objetos.pontoNoChao(B, C);
+if (!G) { j("Aponte para o chão para acender a fogueira.", "aviso", 3000); return; }
+var H = this.origem(), I = F.efeitos.chaoEm ? F.efeitos.chaoEm(G[0] - H[0], G[2] - H[2], G[1] - H[1] + 2) : null;
+var J = [G[0], I != null ? I + H[1] : G[1], G[2]];
+var K = { id: E.novoId("fogo"), pos: J, escala: 1 };
+this.mudar(E.normalizar(Object.assign({}, D.estado, { fogos: D.estado.fogos.concat([K]) }), { normalizarObjeto: f() && f().normalizar }), null, ["fogos"]);
+D.armado = null; if (D.aba === "efeitos") this._pintarAba();
+};
+r.diagnostico = function () {
+var B = p; if (!B) return null; var C = B.vivo;
+return { obra: B.obra, nivel: B.nivel, escalaDin: C && C.escalaDin || 1, qps: C && C.estado && C.estado.qps, estado: B.estado, sel: B.sel, armado: B.armado, comparar: B.comparar, antes: !!B.antes,
+aparelho: B.ap, classe: B.cls, ctrl: B.ctrl && { escala: B.ctrl.escala, nivel: B.ctrl.nivel, historico: B.ctrl.historico }, ultimoSalvo: B.ultimoRes, ultimaImagem: B.ultimaImagem || null, aba: B.aba,
+desfazer: B.hist && { pode: B.hist.podeDesfazer(), refaz: B.hist.podeRefazer(), n: B.hist.pilha.length } };
+};
+r.inspecionarMaterial = function (B) { return p && p.mats ? p.mats.inspecionar(B) : null; };
+a.BimCenaUI = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : this);

@@ -1,393 +1,312 @@
-/* =====================================================================
- * cronocomp.js — CronoComp: a COMPARAÇÃO entre linhas de base (A × B ×
- * realizado), por etapa, subetapa ou serviço.
- *
- * Planejador, fatia 1B (bases). Espec: ESPEC-planejador.md (rev. 4), §3.3
- * (1B), O15, D9, D17, D18; desenho BASES §c4 e §c5.
- *
- * Motor PURO: não lê o Store, não toca em DOM. A tela (CronoExecUI.basesPainel)
- * só desenha o que sai daqui; a fiação (App._cronoBasesDados) monta a entrada.
- *
- * ⚠ AS REGRAS QUE NÃO CEDEM
- *  1) NUNCA CASAR POR NOME, número ou descrição: nó e serviço se ligam SÓ
- *     pelo id. Roteiro do defeito que isso impede: a etapa "Fundação" é
- *     renomeada para "Fundações e contenções" entre a v1 e a v2; casando por
- *     nome, ela viraria "só na v1" + "só na v2" e o atraso dela sumiria da
- *     tabela do pleito. Com id, é a mesma linha, com o nome de hoje.
- *  2) UMA CONVENÇÃO DE TÉRMINO (O15, D9): o ÚLTIMO DIA TRABALHADO — a do MS
- *     Project do contratante (js/msproject.js). O `dataFim` do motor é
- *     exclusivo (o dia em que a etapa deixa de ocupar a equipe); para pleito
- *     em dias corridos a diferença entre as duas muda o Δ (sexta × segunda:
- *     3 dias pelo último dia, 1 pelo exclusivo). O rodapé diz qual vale.
- *  3) Δ EM DIAS ÚTEIS NO CALENDÁRIO DA A (declarado no rodapé): com 5 × 6
- *     dias por semana ou feriados diferentes não existe "o" dia útil — uma
- *     data da B num dia sem obra na A conta como o dia útil anterior.
- *  4) SEM SOMA DE ATRASOS. "Atraso total" somando tarefa é número sem
- *     sentido (tarefas paralelas contam duas vezes): os totais são término,
- *     prazo, contagens e o maior atraso no caminho crítico da A.
- *  5) REAL EM ANDAMENTO NUNCA SE CHAMA "REAL": sem fim, a data que aparece
- *     é a do plano atual, rotulada "previsto pelo plano atual".
- *  6) COBERTURA CONTRATUAL SEM VEREDITO (D18): a unidade do prazo dos
- *     aditivos (corridos ou úteis) não está no cadastro. Mostra o prazo dos
- *     aditivos aprovados com "confira a unidade do contrato" — nunca
- *     "coberta" ou "não coberta".
- *  7) Nada daqui é gravado (campo derivado sincronizado diverge entre
- *     versões): Δ e situação são recalculados a cada leitura.
- *
- * ⚠ ES5 (sem const/let/arrow/template/class/includes/find/Object.assign).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* módulo irmão resolvido NA HORA da chamada (em Node, pelo require relativo) */
-  function dep(nome, arq) {
-    var m = global[nome];
-    if (!m && typeof require !== "undefined") { try { m = require(arq); } catch (e) { m = null; } }
-    return m || null;
-  }
-  function Pl() { return dep("CronoPlan", "./cronoplan.js"); }
-  function Cr() { return dep("Cronograma", "./cronograma.js"); }
-
-  function ehLista(v) { return Object.prototype.toString.call(v) === "[object Array]"; }
-  function ehObj(v) { return !!v && typeof v === "object" && !ehLista(v); }
-  function own(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
-  function str(v) { return v == null ? "" : String(v); }
-  function arr(v) { return ehLista(v) ? v : []; }
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
-  function ch(d) { return (d && typeof d.getTime === "function" && !isNaN(d.getTime())) ? d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) : null; }
-  function dataLocal(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(s));
-    if (!m) return null;
-    var d = new Date(+m[1], +m[2] - 1, +m[3]);
-    return (d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3]) ? d : null;
-  }
-  /* dias CORRIDOS de a até b ("AAAA-MM-DD"); null sem um dos dois */
-  function dc(a, b) {
-    var da = dataLocal(a), db = dataLocal(b);
-    if (!da || !db) return null;
-    return Math.round((Date.UTC(db.getFullYear(), db.getMonth(), db.getDate()) - Date.UTC(da.getFullYear(), da.getMonth(), da.getDate())) / 86400000);
-  }
-  function br(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(s)); return m ? m[3] + "/" + m[2] + "/" + m[1] : str(s); }
-  /* texto sem acento e em minúsculas — a busca acha "fundacao" em "Fundação" */
-  function norm(s) {
-    return str(s).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i")
-      .replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ").trim();
-  }
-  function falha(msg) { return { ok: false, erro: msg }; }
-
-  var TERMINOS = { ultimoDia: 1, exclusivo: 1 };
-  var DETALHES = { etapa: 1, folha: 1, servico: 1 };
-  var FILTROS = { tudo: 1, mudou: 1, critico: 1, atrasadas: 1 };
-
-  /* ================================================================
-     UM LADO — {rot, cab, cal, porId, ordem, temServ, soEtapas, fimTotal}
-     `x` = {tipo:"base", base (registro COMPLETO — a lista completada pelo
-     CronoSelo), selo (o `CronoSelo.abrir` do selo desta base, ou null), rot}
-     | {tipo:"plano", r (Cronograma.estimar com {eap:true}), rot}.
-     ================================================================ */
-  function lado(x) {
-    if (!ehObj(x)) return { erro: "lado da comparação ausente." };
-    var L = { tipo: x.tipo, rot: str(x.rot), porId: {}, ordem: [], temServ: false, soEtapas: false, cab: null, cal: null, id: "" };
-    if (x.tipo === "plano") {
-      var r = x.r, C = Cr();
-      if (!r || !ehLista(r.atividades)) return { erro: "o plano atual não tem a árvore EAP — calcule com {eap: true}." };
-      L.cal = C ? C.calendario(r) : null;
-      if (!L.cal) return { erro: "o plano atual não tem data de início — sem ela não há data para comparar." };
-      L.id = "plano";
-      L.cab = { tipo: "plano", totalDias: r.totalDias, dataInicio: ch(r.dataInicio), orcamentoId: str(x.orcamentoId) };
-      arr(r.atividades).forEach(function (n) {
-        if (!n || n.id == null || n.inicio == null || n.fim == null) return;
-        var t = n.tipo === "etapa" ? "etapa" : (n.tipo === "servico" ? "servico" : (n.tipo === "subetapa" || n.tipo === "soltos" ? "folha" : null));
-        if (!t) return;
-        if (t === "servico" && n.semBase) return;
-        var id = str(n.id);
-        L.porId[id] = { id: id, tipo: t, num: str(n.numero), nome: str(n.nome), e: str(n.etapaId), folha: t === "servico" ? str(n.paiId) : (t === "folha" ? id : ""),
-          i: n.inicio, f: n.fim, crit: !!n.critico, marco: !!n.marco };
-        L.ordem.push(id);
-      });
-      L.temServ = true;
-      return L;
-    }
-    if (x.tipo !== "base" || !ehObj(x.base)) return { erro: "lado da comparação sem a linha de base." };
-    var b = x.base, P = Pl();
-    if (b.arquivada || !ehLista(b.nos) || !b.nos.length) return { erro: "a linha de base v" + str(b.versao) + " foi arquivada e não guarda as etapas neste aparelho — o selo dela não chegou ou está ilegível." };
-    L.cal = P && P.calendarioDaBase ? P.calendarioDaBase(b) : null;
-    if (!L.cal) return { erro: "a linha de base v" + str(b.versao) + " não tem calendário legível." };
-    L.id = str(b.id);
-    L.cab = { tipo: "base", id: str(b.id), versao: b.versao, totalDias: b.totalDias, dataInicio: b.cal ? str(b.cal.dataInicio) : "",
-      orcamentoId: str(b.orcamentoId), criadaEm: str(b.criadaEm), opcionaisFora: arr(b.opcionaisFora).slice() };
-    var critSelo = {}, sa = x.selo && !x.selo.erro ? x.selo : null;
-    if (sa) arr(sa.nos).forEach(function (n) { if (n.c) critSelo[str(n.id)] = true; });
-    var numDe = {};
-    arr(b.nos).forEach(function (n) {
-      if (!n || n.id == null) return;
-      var id = str(n.id);
-      numDe[id] = str(n.n);
-      L.porId[id] = { id: id, tipo: n.t === "e" ? "etapa" : "folha", num: str(n.n), nome: str(n.nm), e: str(n.e), folha: n.t === "e" ? "" : id,
-        i: Number(n.i), f: Number(n.f), crit: !!critSelo[id], marco: Number(n.f) === Number(n.i) };
-      L.ordem.push(id);
-    });
-    L.soEtapas = !L.ordem.some(function (id) { return L.porId[id].tipo === "folha"; });
-    if (sa && ehLista(sa.serv)) {
-      L.temServ = true;
-      sa.serv.forEach(function (s) {
-        var id = str(s.id);
-        if (own(L.porId, id)) return;
-        L.porId[id] = { id: id, tipo: "servico", num: "", nome: "", e: str(s.etapa), folha: str(s.folha), folhaNum: numDe[str(s.folha)] || "",
-          i: Number(s.i), f: Number(s.f), crit: false, marco: Number(s.f) === Number(s.i), q: s.q, u: s.u };
-        L.ordem.push(id);
-      });
-    }
-    return L;
-  }
-
-  /* datas de um nó no calendário do lado, na convenção pedida */
-  function datas(L, x, termino) {
-    var ini = L.cal.dia(Math.max(0, x.i)), fimK;
-    if (x.f > x.i) fimK = termino === "exclusivo" ? x.f : x.f - 1;
-    else fimK = x.i;
-    var fim = L.cal.dia(Math.max(0, fimK));
-    return { ini: ch(ini), fim: ch(fim), du: x.f - x.i, crit: !!x.crit, marco: x.f <= x.i };
-  }
-  /* índice de dia útil de uma data no calendário do lado: o maior k com
-     dia(k) ≤ data (−1 antes do início). ⚠ É a semântica do `indiceDe` do
-     CronoPlan: a data num dia sem obra conta como o dia útil anterior. */
-  function idx(L, iso, teto) {
-    var d = dataLocal(iso);
-    if (!d) return null;
-    return L.cal.indice(d.getTime(), Math.max(0, teto || 0) + 4000);
-  }
-  function totalDe(L, termino) {
-    var t = Number(L.cab.totalDias) || 0;
-    return datas(L, { i: 0, f: t, crit: false }, termino);
-  }
-  function mesmoLado(a, b) {
-    if (!ehObj(a) || !ehObj(b) || a.tipo !== b.tipo) return false;
-    if (a.tipo === "plano") return true;
-    return !!(a.base && b.base && str(a.base.id) === str(b.base.id));
-  }
-
-  /* ================================================================
-     A ORDEM DAS LINHAS — a do plano atual; o id que só existe numa base
-     entra logo depois do último irmão da MESMA etapa já posto, depois pela
-     ordem da base. ⚠ Nunca por nome.
-     ================================================================ */
-  function ordemDasLinhas(planoAtual, A, B, det) {
-    function vale(L, id) { var n = L.porId[id]; return !!n && (det === "servico" || (det === "folha" ? n.tipo !== "servico" : n.tipo === "etapa")); }
-    var out = [], posto = {};
-    function por(id) { if (!own(posto, id) && (vale(A, id) || vale(B, id))) { posto[id] = true; out.push(id); } }
-    if (planoAtual) arr(planoAtual.ordem).forEach(por);
-    [A, B].forEach(function (L) {
-      L.ordem.forEach(function (id) {
-        if (own(posto, id) || !vale(L, id)) return;
-        var e = L.porId[id].e, k = -1, j;
-        for (j = out.length - 1; j >= 0; j--) {
-          var o = A.porId[out[j]] || B.porId[out[j]] || (planoAtual && planoAtual.porId[out[j]]);
-          if (o && (o.e === e || out[j] === e)) { k = j; break; }
-        }
-        posto[id] = true;
-        if (k < 0) out.push(id); else out.splice(k + 1, 0, id);
-      });
-    });
-    return out;
-  }
-
-  /* ================================================================
-     O REALIZADO de um nó. `real` = {id: {ini, fim, pct}} (a fiação monta
-     do painel previsto × realizado — a mesma apuração, nunca uma segunda).
-     Sem fim e com o nó no plano atual → "em andamento", com o último dia
-     do plano atual ROTULADO (regra 5).
-     ================================================================ */
-  function realDe(id, real, plano, termino) {
-    var x = ehObj(real) && own(real, id) ? real[id] : null;
-    if (!x || !(x.ini || x.fim)) return null;
-    var o = { ini: str(x.ini) || null, fim: str(x.fim) || null, pct: x.pct == null ? null : Number(x.pct) };
-    if (!o.fim) {
-      o.estado = "andamento";
-      var p = plano && plano.porId[id];
-      if (p) { o.fimProj = datas(plano, p, termino).fim; o.rotulo = "previsto pelo plano atual"; }
-    } else o.estado = "concluido";
-    return o;
-  }
-
-  function comparar(e) {
-    e = e || {};
-    var termino = own(TERMINOS, e.termino) ? e.termino : "ultimoDia";
-    var det = own(DETALHES, e.detalhe) ? e.detalhe : "folha";
-    var filtro = own(FILTROS, e.filtro) ? e.filtro : "tudo";
-    if (!e.A || !e.B) return falha("escolha as duas linhas de base da comparação.");
-    if (mesmoLado(e.A, e.B)) return falha("escolha duas linhas de base diferentes.");
-    if (!Pl() || !Cr()) return falha("motores do cronograma não carregados (cronograma.js / cronoplan.js).");
-    var A = lado(e.A), B = lado(e.B);
-    if (A.erro) return falha(A.erro);
-    if (B.erro) return falha(B.erro);
-    var PA = null;
-    if (e.planoAtual) { PA = lado({ tipo: "plano", r: e.planoAtual }); if (PA.erro) PA = null; }
-    var avisos = [];
-    function aviso(cod, msg) { avisos.push({ tipo: cod, msg: msg }); }
-    if (det !== "etapa") {
-      [A, B].forEach(function (L) { if (L.soEtapas) aviso("so-etapas", "a " + L.rot + " guarda só as etapas (selo de uma versão antiga, já resumida) — nas subetapas e nos serviços ela não aparece."); });
-    }
-    var semServ = [];
-    if (det === "servico") {
-      [A, B].forEach(function (L) {
-        if (!L.temServ) { semServ.push(L); aviso("sem-servico", "a " + L.rot + " não guarda o detalhe por serviço — a comparação por serviço mostra só as subetapas dela."); }
-      });
-    }
-    if (A.cab.orcamentoId && B.cab.orcamentoId && A.cab.orcamentoId !== B.cab.orcamentoId) {
-      aviso("outro-orcamento", "as duas versões foram congeladas sobre orçamentos diferentes — só o que tem o mesmo id é comparado.");
-    }
-    var calIgual = (function () {
-      var ca = e.A.base ? e.A.base.cal : null, cb = e.B.base ? e.B.base.cal : null;
-      if (!ca || !cb) return false;
-      return Number(ca.diasUteisSemana || 5) === Number(cb.diasUteisSemana || 5) && JSON.stringify(arr(ca.feriados)) === JSON.stringify(arr(cb.feriados));
-    })();
-    var ordem = ordemDasLinhas(PA, A, B, det);
-    var foraA = {};
-    arr(A.cab.opcionaisFora).forEach(function (id) { foraA[str(id)] = true; });
-    var foraB = {};
-    arr(B.cab.opcionaisFora).forEach(function (id) { foraB[str(id)] = true; });
-    var teto = Math.max(Number(A.cab.totalDias) || 0, Number(B.cab.totalDias) || 0) * 4 + 400;
-    var linhas = ordem.map(function (id) {
-      var a = A.porId[id] || null, b = B.porId[id] || null, at = PA ? PA.porId[id] : null, ref = at || b || a;
-      if (a && det !== "servico" && a.tipo === "servico") a = null;
-      if (b && det !== "servico" && b.tipo === "servico") b = null;
-      var l = { id: id, tipo: ref.tipo, numero: at ? at.num : (ref.num || ""), nome: at ? at.nome : (ref.nome || ""), e: ref.e,
-        A: a ? datas(A, a, termino) : null, B: b ? datas(B, b, termino) : null, R: realDe(id, e.real, PA, termino),
-        presenca: a && b ? "ambas" : (a ? "so-A" : "so-B") };
-      if (!l.nome && ref.tipo === "servico") l.nome = "serviço que não está mais no orçamento";
-      if (ref.tipo === "servico") {
-        /* ⚠ serviço num lado SEM o detalhe: não é "saiu" nem "entrou" — é
-           "esta versão não guarda serviço" */
-        if (!a && A.temServ === false) l.semServico = "A";
-        if (!b && B.temServ === false) l.semServico = l.semServico ? "AB" : "B";
-        if (l.semServico) l.presenca = "sem-servico";
-      }
-      if (a && b) {
-        l.dIniDC = dc(l.A.ini, l.B.ini); l.dFimDC = dc(l.A.fim, l.B.fim);
-        var kb = idx(A, l.B.fim, teto), ka = idx(A, l.A.fim, teto);
-        l.dFimDU = (kb == null || ka == null) ? null : kb - ka;
-        l.dDurDU = (b.f - b.i) - (a.f - a.i);
-        l.mudou = l.dIniDC !== 0 || l.dFimDC !== 0 || l.dDurDU !== 0;
-        if (a.e !== b.e) { l.mudouDeEtapa = true; l.mudou = true; }
-        if (ref.tipo === "servico" && a.folha !== b.folha) {
-          l.mudouDeFolha = [a.folhaNum || (A.porId[a.folha] ? A.porId[a.folha].num : ""), b.folhaNum || (B.porId[b.folha] ? B.porId[b.folha].num : "")];
-          l.mudou = true;
-        }
-      } else if (l.presenca !== "sem-servico") l.mudou = true;
-      if (l.presenca === "so-B" && own(foraA, l.e)) l.opcional = "so-B";
-      if (l.presenca === "so-A" && own(foraB, l.e)) l.opcional = "so-A";
-      if (l.R && a) {
-        var fimR = l.R.fim || l.R.fimProj || null;
-        l.dRealA = fimR ? dc(l.A.fim, fimR) : null;
-        l.atrasada = l.dRealA != null && l.dRealA > 0;
-      } else if (a && e.dataCorte && !(l.R && l.R.fim)) {
-        /* sem fim real e com o término da A antes da data de corte: atrasada */
-        l.atrasada = str(e.dataCorte) > l.A.fim;
-      }
-      return l;
-    });
-    /* ---- TOTAIS (antes do filtro: o resumo é da comparação inteira) ---- */
-    var tA = totalDe(A, termino), tB = totalDe(B, termino);
-    var T = {
-      A: { ini: tA.ini, fim: tA.fim, du: Number(A.cab.totalDias) || 0 },
-      B: { ini: tB.ini, fim: tB.fim, du: Number(B.cab.totalDias) || 0 },
-      difTermino: { dc: dc(tA.fim, tB.fim), du: (function () { var k1 = idx(A, tB.fim, teto), k0 = idx(A, tA.fim, teto); return (k1 == null || k0 == null) ? null : k1 - k0; })() },
-      difPrazo: (Number(B.cab.totalDias) || 0) - (Number(A.cab.totalDias) || 0),
-      mudaram: 0, terminamDepois: 0, terminamAntes: 0, soA: 0, soB: 0, total: linhas.length, semServico: 0,
-      critico: { n: 0, maiorAtraso: null },
-      real: null, cobertura: null
-    };
-    linhas.forEach(function (l) {
-      if (l.presenca === "so-A") T.soA++;
-      else if (l.presenca === "so-B") T.soB++;
-      else if (l.presenca === "sem-servico") T.semServico++;
-      else {
-        if (l.dIniDC !== 0 || l.dFimDC !== 0 || l.dDurDU !== 0 || l.mudouDeEtapa || l.mudouDeFolha) T.mudaram++;
-        if (l.dFimDC > 0) T.terminamDepois++;
-        if (l.dFimDC < 0) T.terminamAntes++;
-      }
-      if (l.A && l.A.crit) {
-        T.critico.n++;
-        if (l.dFimDU != null && (!T.critico.maiorAtraso || l.dFimDU > T.critico.maiorAtraso.du)) T.critico.maiorAtraso = { du: l.dFimDU, id: l.id, numero: l.numero, nome: l.nome };
-      }
-    });
-    /* o realizado da obra: início = o 1º real; término = o real quando tudo
-       terminou, senão o do plano atual, ROTULADO (regra 5) */
-    var rIni = null, rFimTodos = null, faltou = false, algum = false;
-    linhas.forEach(function (l) {
-      if (l.tipo !== "etapa") return;
-      if (!l.R) { faltou = true; return; }
-      algum = true;
-      if (l.R.ini && (!rIni || l.R.ini < rIni)) rIni = l.R.ini;
-      if (!l.R.fim) faltou = true; else if (!rFimTodos || l.R.fim > rFimTodos) rFimTodos = l.R.fim;
-    });
-    if (algum) {
-      T.real = { ini: rIni, fim: faltou ? null : rFimTodos };
-      if (faltou && PA) {
-        var tp = totalDe(PA, termino);
-        T.real.fimProj = tp.fim; T.real.rotulo = "projeção do plano atual — a obra não terminou";
-      }
-      var fimRef = T.real.fim || T.real.fimProj || null;
-      T.difRealA = fimRef ? dc(tA.fim, fimRef) : null;
-    } else if (!ehObj(e.real) || !Object.keys(e.real).length) {
-      aviso("sem-diarios", "nenhum diário publicado — a coluna Real sai vazia.");
-    }
-    /* ---- COBERTURA CONTRATUAL (D17, D18): o prazo dos aditivos, sem veredito ---- */
-    if (ehObj(e.aditivos)) {
-      var ad = e.aditivos;
-      T.cobertura = { prazoDiasAprovado: Number(ad.prazoDiasAprovado) || 0, prazoDiasPendente: Number(ad.prazoDiasPendente) || 0,
-        nAprovados: Number(ad.nAprovados) || 0, nPendentes: Number(ad.nPendentes) || 0, difTerminoDC: T.difTermino.dc,
-        texto: (Number(ad.nAprovados) || 0)
-          ? "Aditivos de prazo aprovados: +" + (Number(ad.prazoDiasAprovado) || 0) + " dia(s) em " + ad.nAprovados + " termo(s). A B termina " + Math.abs(T.difTermino.dc || 0) + " dia(s) corrido(s) " + ((T.difTermino.dc || 0) >= 0 ? "depois" : "antes") + " da A. Confira a unidade do prazo no contrato (corridos ou úteis) — o cadastro não diz, e por isso esta tela não afirma se o aditivo cobre a diferença."
-          : "Nenhum aditivo de prazo aprovado nos contratos desta obra." + ((Number(ad.nPendentes) || 0) ? " Há " + ad.nPendentes + " aguardando aprovação (+" + (Number(ad.prazoDiasPendente) || 0) + " dia(s)) — não contam." : "") };
-    }
-    /* ---- FILTRO e BUSCA (só a lista; os totais já saíram) ---- */
-    var q = norm(e.busca);
-    var vis = linhas.filter(function (l) {
-      if (filtro === "mudou" && !l.mudou) return false;
-      if (filtro === "critico" && !(l.A && l.A.crit)) return false;
-      if (filtro === "atrasadas" && !l.atrasada) return false;
-      if (q && norm(l.numero + " " + l.nome).indexOf(q) < 0) return false;
-      return true;
-    });
-    var rodape = [
-      "Término = último dia trabalhado (a convenção do MS Project); o motor guarda o dia seguinte, e a data aqui é a de antes dele.",
-      "Δ em dias corridos = diferença de datas. Δ em dias úteis contado no calendário da " + A.rot + (calIgual ? "." : " (as duas versões têm calendários diferentes: uma data num dia sem obra na " + A.rot + " conta como o dia útil anterior).")
-    ];
-    return {
-      ok: true, detalhe: det, termino: termino, filtro: filtro,
-      cab: { A: A.cab, B: B.cab, rotA: A.rot, rotB: B.rot, temServA: A.temServ, temServB: B.temServ },
-      linhas: vis, omitidas: linhas.length - vis.length, totais: T, avisos: avisos, rodape: rodape
-    };
-  }
-
-  /* o Gantt comparativo lê as JANELAS em data: {id: {ini, fim}} de cada lado */
-  function janelas(comp) {
-    var a = {}, b = {};
-    if (!comp || !comp.ok) return { A: a, B: b };
-    arr(comp.linhas).forEach(function (l) {
-      if (l.A) a[l.id] = { ini: l.A.ini, fim: l.A.fim, marco: l.A.marco };
-      if (l.B) b[l.id] = { ini: l.B.ini, fim: l.B.fim, marco: l.B.marco };
-    });
-    return { A: a, B: b };
-  }
-
-  var CronoComp = {
-    pronto: true,
-    TERMINO_PADRAO: "ultimoDia",
-    comparar: comparar,
-    lado: lado,
-    ordemDasLinhas: ordemDasLinhas,
-    datas: datas,
-    realDe: realDe,
-    janelas: janelas,
-    diasCorridos: dc,
-    _norm: norm,
-    _br: br,
-    _dep: dep
-  };
-
-  global.CronoComp = CronoComp;
-  if (typeof module !== "undefined" && module.exports) module.exports = CronoComp;
+/*RA:98b4cca5e4a21eb35969c6ff3731d15e:b98e7179add1a298a8a46a9f2535ef5e*/
+(function (a) {
+"use strict";
+function b(D, E) {
+var F = a[D];
+if (!F && typeof require !== "undefined") { try { F = require(E); } catch (G) { F = null; } }
+return F || null;
+}
+function c() { return b("CronoPlan", "./cronoplan.js"); }
+function d() { return b("Cronograma", "./cronograma.js"); }
+function e(D) { return Object.prototype.toString.call(D) === "[object Array]"; }
+function f(D) { return !!D && typeof D === "object" && !e(D); }
+function g(D, E) { return !!D && typeof D === "object" && Object.prototype.hasOwnProperty.call(D, E); }
+function h(D) { return D == null ? "" : String(D); }
+function i(D) { return e(D) ? D : []; }
+function j(D) { return (D < 10 ? "0" : "") + D; }
+function k(D) { return (D && typeof D.getTime === "function" && !isNaN(D.getTime())) ? D.getFullYear() + "-" + j(D.getMonth() + 1) + "-" + j(D.getDate()) : null; }
+function l(D) {
+var E = /^(\d{4})-(\d{2})-(\d{2})/.exec(h(D));
+if (!E) return null;
+var F = new Date(+E[1], +E[2] - 1, +E[3]);
+return (F.getFullYear() === +E[1] && F.getMonth() === +E[2] - 1 && F.getDate() === +E[3]) ? F : null;
+}
+function m(D, E) {
+var F = l(D), G = l(E);
+if (!F || !G) return null;
+return Math.round((Date.UTC(G.getFullYear(), G.getMonth(), G.getDate()) - Date.UTC(F.getFullYear(), F.getMonth(), F.getDate())) / 86400000);
+}
+function n(D) { var E = /^(\d{4})-(\d{2})-(\d{2})/.exec(h(D)); return E ? E[3] + "/" + E[2] + "/" + E[1] : h(D); }
+function o(D) {
+return h(D).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i")
+.replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ").trim();
+}
+function p(D) { return { ok: false, erro: D }; }
+var q = { ultimoDia: 1, exclusivo: 1 };
+var r = { etapa: 1, folha: 1, servico: 1 };
+var s = { tudo: 1, mudou: 1, critico: 1, atrasadas: 1 };
+function t(D) {
+if (!f(D)) return { erro: "lado da comparação ausente." };
+var E = { tipo: D.tipo, rot: h(D.rot), porId: {}, ordem: [], temServ: false, soEtapas: false, cab: null, cal: null, id: "" };
+if (D.tipo === "plano") {
+var F = D.r, G = d();
+if (!F || !e(F.atividades)) return { erro: "o plano atual não tem a árvore EAP — calcule com {eap: true}." };
+E.cal = G ? G.calendario(F) : null;
+if (!E.cal) return { erro: "o plano atual não tem data de início — sem ela não há data para comparar." };
+E.id = "plano";
+E.cab = { tipo: "plano", totalDias: F.totalDias, dataInicio: k(F.dataInicio), orcamentoId: h(D.orcamentoId) };
+i(F.atividades).forEach(function (M) {
+if (!M || M.id == null || M.inicio == null || M.fim == null) return;
+var N = M.tipo === "etapa" ? "etapa" : (M.tipo === "servico" ? "servico" : (M.tipo === "subetapa" || M.tipo === "soltos" ? "folha" : null));
+if (!N) return;
+if (N === "servico" && M.semBase) return;
+var O = h(M.id);
+E.porId[O] = { id: O, tipo: N, num: h(M.numero), nome: h(M.nome), e: h(M.etapaId), folha: N === "servico" ? h(M.paiId) : (N === "folha" ? O : ""),
+i: M.inicio, f: M.fim, crit: !!M.critico, marco: !!M.marco };
+E.ordem.push(O);
+});
+E.temServ = true;
+return E;
+}
+if (D.tipo !== "base" || !f(D.base)) return { erro: "lado da comparação sem a linha de base." };
+var H = D.base, I = c();
+if (H.arquivada || !e(H.nos) || !H.nos.length) return { erro: "a linha de base v" + h(H.versao) + " foi arquivada e não guarda as etapas neste aparelho — o selo dela não chegou ou está ilegível." };
+E.cal = I && I.calendarioDaBase ? I.calendarioDaBase(H) : null;
+if (!E.cal) return { erro: "a linha de base v" + h(H.versao) + " não tem calendário legível." };
+E.id = h(H.id);
+E.cab = { tipo: "base", id: h(H.id), versao: H.versao, totalDias: H.totalDias, dataInicio: H.cal ? h(H.cal.dataInicio) : "",
+orcamentoId: h(H.orcamentoId), criadaEm: h(H.criadaEm), opcionaisFora: i(H.opcionaisFora).slice() };
+var J = {}, K = D.selo && !D.selo.erro ? D.selo : null;
+if (K) i(K.nos).forEach(function (M) { if (M.c) J[h(M.id)] = true; });
+var L = {};
+i(H.nos).forEach(function (M) {
+if (!M || M.id == null) return;
+var N = h(M.id);
+L[N] = h(M.n);
+E.porId[N] = { id: N, tipo: M.t === "e" ? "etapa" : "folha", num: h(M.n), nome: h(M.nm), e: h(M.e), folha: M.t === "e" ? "" : N,
+i: Number(M.i), f: Number(M.f), crit: !!J[N], marco: Number(M.f) === Number(M.i) };
+E.ordem.push(N);
+});
+E.soEtapas = !E.ordem.some(function (M) { return E.porId[M].tipo === "folha"; });
+if (K && e(K.serv)) {
+E.temServ = true;
+K.serv.forEach(function (M) {
+var N = h(M.id);
+if (g(E.porId, N)) return;
+E.porId[N] = { id: N, tipo: "servico", num: "", nome: "", e: h(M.etapa), folha: h(M.folha), folhaNum: L[h(M.folha)] || "",
+i: Number(M.i), f: Number(M.f), crit: false, marco: Number(M.f) === Number(M.i), q: M.q, u: M.u };
+E.ordem.push(N);
+});
+}
+return E;
+}
+function u(D, E, F) {
+var G = D.cal.dia(Math.max(0, E.i)), H;
+if (E.f > E.i) H = F === "exclusivo" ? E.f : E.f - 1;
+else H = E.i;
+var I = D.cal.dia(Math.max(0, H));
+return { ini: k(G), fim: k(I), du: E.f - E.i, crit: !!E.crit, marco: E.f <= E.i };
+}
+function v(D, E, F) {
+var G = l(E);
+if (!G) return null;
+return D.cal.indice(G.getTime(), Math.max(0, F || 0) + 4000);
+}
+function w(D, E) {
+var F = Number(D.cab.totalDias) || 0;
+return u(D, { i: 0, f: F, crit: false }, E);
+}
+function x(D, E) {
+if (!f(D) || !f(E) || D.tipo !== E.tipo) return false;
+if (D.tipo === "plano") return true;
+return !!(D.base && E.base && h(D.base.id) === h(E.base.id));
+}
+function y(D, E, F, G) {
+function H(L, M) { var N = L.porId[M]; return !!N && (G === "servico" || (G === "folha" ? N.tipo !== "servico" : N.tipo === "etapa")); }
+var I = [], J = {};
+function K(L) { if (!g(J, L) && (H(E, L) || H(F, L))) { J[L] = true; I.push(L); } }
+if (D) i(D.ordem).forEach(K);
+[E, F].forEach(function (L) {
+L.ordem.forEach(function (M) {
+if (g(J, M) || !H(L, M)) return;
+var N = L.porId[M].e, O = -1, P;
+for (P = I.length - 1; P >= 0; P--) {
+var Q = E.porId[I[P]] || F.porId[I[P]] || (D && D.porId[I[P]]);
+if (Q && (Q.e === N || I[P] === N)) { O = P; break; }
+}
+J[M] = true;
+if (O < 0) I.push(M); else I.splice(O + 1, 0, M);
+});
+});
+return I;
+}
+function z(D, E, F, G) {
+var H = f(E) && g(E, D) ? E[D] : null;
+if (!H || !(H.ini || H.fim)) return null;
+var I = { ini: h(H.ini) || null, fim: h(H.fim) || null, pct: H.pct == null ? null : Number(H.pct) };
+if (!I.fim) {
+I.estado = "andamento";
+var J = F && F.porId[D];
+if (J) { I.fimProj = u(F, J, G).fim; I.rotulo = "previsto pelo plano atual"; }
+} else I.estado = "concluido";
+return I;
+}
+function A(D) {
+D = D || {};
+var E = g(q, D.termino) ? D.termino : "ultimoDia";
+var F = g(r, D.detalhe) ? D.detalhe : "folha";
+var G = g(s, D.filtro) ? D.filtro : "tudo";
+if (!D.A || !D.B) return p("escolha as duas linhas de base da comparação.");
+if (x(D.A, D.B)) return p("escolha duas linhas de base diferentes.");
+if (!c() || !d()) return p("motores do cronograma não carregados (cronograma.js / cronoplan.js).");
+var H = t(D.A), I = t(D.B);
+if (H.erro) return p(H.erro);
+if (I.erro) return p(I.erro);
+var J = null;
+if (D.planoAtual) { J = t({ tipo: "plano", r: D.planoAtual }); if (J.erro) J = null; }
+var K = [];
+function L(ea, fa) { K.push({ tipo: ea, msg: fa }); }
+if (F !== "etapa") {
+[H, I].forEach(function (ea) { if (ea.soEtapas) L("so-etapas", "a " + ea.rot + " guarda só as etapas (selo de uma versão antiga, já resumida) — nas subetapas e nos serviços ela não aparece."); });
+}
+var M = [];
+if (F === "servico") {
+[H, I].forEach(function (ea) {
+if (!ea.temServ) { M.push(ea); L("sem-servico", "a " + ea.rot + " não guarda o detalhe por serviço — a comparação por serviço mostra só as subetapas dela."); }
+});
+}
+if (H.cab.orcamentoId && I.cab.orcamentoId && H.cab.orcamentoId !== I.cab.orcamentoId) {
+L("outro-orcamento", "as duas versões foram congeladas sobre orçamentos diferentes — só o que tem o mesmo id é comparado.");
+}
+var N = (function () {
+var ea = D.A.base ? D.A.base.cal : null, fa = D.B.base ? D.B.base.cal : null;
+if (!ea || !fa) return false;
+return Number(ea.diasUteisSemana || 5) === Number(fa.diasUteisSemana || 5) && JSON.stringify(i(ea.feriados)) === JSON.stringify(i(fa.feriados));
+})();
+var O = y(J, H, I, F);
+var P = {};
+i(H.cab.opcionaisFora).forEach(function (ea) { P[h(ea)] = true; });
+var Q = {};
+i(I.cab.opcionaisFora).forEach(function (ea) { Q[h(ea)] = true; });
+var R = Math.max(Number(H.cab.totalDias) || 0, Number(I.cab.totalDias) || 0) * 4 + 400;
+var S = O.map(function (ea) {
+var fa = H.porId[ea] || null, ga = I.porId[ea] || null, ha = J ? J.porId[ea] : null, ia = ha || ga || fa;
+if (fa && F !== "servico" && fa.tipo === "servico") fa = null;
+if (ga && F !== "servico" && ga.tipo === "servico") ga = null;
+var ja = { id: ea, tipo: ia.tipo, numero: ha ? ha.num : (ia.num || ""), nome: ha ? ha.nome : (ia.nome || ""), e: ia.e,
+A: fa ? u(H, fa, E) : null, B: ga ? u(I, ga, E) : null, R: z(ea, D.real, J, E),
+presenca: fa && ga ? "ambas" : (fa ? "so-A" : "so-B") };
+if (!ja.nome && ia.tipo === "servico") ja.nome = "serviço que não está mais no orçamento";
+if (ia.tipo === "servico") {
+if (!fa && H.temServ === false) ja.semServico = "A";
+if (!ga && I.temServ === false) ja.semServico = ja.semServico ? "AB" : "B";
+if (ja.semServico) ja.presenca = "sem-servico";
+}
+if (fa && ga) {
+ja.dIniDC = m(ja.A.ini, ja.B.ini); ja.dFimDC = m(ja.A.fim, ja.B.fim);
+var ka = v(H, ja.B.fim, R), la = v(H, ja.A.fim, R);
+ja.dFimDU = (ka == null || la == null) ? null : ka - la;
+ja.dDurDU = (ga.f - ga.i) - (fa.f - fa.i);
+ja.mudou = ja.dIniDC !== 0 || ja.dFimDC !== 0 || ja.dDurDU !== 0;
+if (fa.e !== ga.e) { ja.mudouDeEtapa = true; ja.mudou = true; }
+if (ia.tipo === "servico" && fa.folha !== ga.folha) {
+ja.mudouDeFolha = [fa.folhaNum || (H.porId[fa.folha] ? H.porId[fa.folha].num : ""), ga.folhaNum || (I.porId[ga.folha] ? I.porId[ga.folha].num : "")];
+ja.mudou = true;
+}
+} else if (ja.presenca !== "sem-servico") ja.mudou = true;
+if (ja.presenca === "so-B" && g(P, ja.e)) ja.opcional = "so-B";
+if (ja.presenca === "so-A" && g(Q, ja.e)) ja.opcional = "so-A";
+if (ja.R && fa) {
+var ma = ja.R.fim || ja.R.fimProj || null;
+ja.dRealA = ma ? m(ja.A.fim, ma) : null;
+ja.atrasada = ja.dRealA != null && ja.dRealA > 0;
+} else if (fa && D.dataCorte && !(ja.R && ja.R.fim)) {
+ja.atrasada = h(D.dataCorte) > ja.A.fim;
+}
+return ja;
+});
+var T = w(H, E), U = w(I, E);
+var V = {
+A: { ini: T.ini, fim: T.fim, du: Number(H.cab.totalDias) || 0 },
+B: { ini: U.ini, fim: U.fim, du: Number(I.cab.totalDias) || 0 },
+difTermino: { dc: m(T.fim, U.fim), du: (function () { var ea = v(H, U.fim, R), fa = v(H, T.fim, R); return (ea == null || fa == null) ? null : ea - fa; })() },
+difPrazo: (Number(I.cab.totalDias) || 0) - (Number(H.cab.totalDias) || 0),
+mudaram: 0, terminamDepois: 0, terminamAntes: 0, soA: 0, soB: 0, total: S.length, semServico: 0,
+critico: { n: 0, maiorAtraso: null },
+real: null, cobertura: null
+};
+S.forEach(function (ea) {
+if (ea.presenca === "so-A") V.soA++;
+else if (ea.presenca === "so-B") V.soB++;
+else if (ea.presenca === "sem-servico") V.semServico++;
+else {
+if (ea.dIniDC !== 0 || ea.dFimDC !== 0 || ea.dDurDU !== 0 || ea.mudouDeEtapa || ea.mudouDeFolha) V.mudaram++;
+if (ea.dFimDC > 0) V.terminamDepois++;
+if (ea.dFimDC < 0) V.terminamAntes++;
+}
+if (ea.A && ea.A.crit) {
+V.critico.n++;
+if (ea.dFimDU != null && (!V.critico.maiorAtraso || ea.dFimDU > V.critico.maiorAtraso.du)) V.critico.maiorAtraso = { du: ea.dFimDU, id: ea.id, numero: ea.numero, nome: ea.nome };
+}
+});
+var W = null, X = null, Y = false, Z = false;
+S.forEach(function (ea) {
+if (ea.tipo !== "etapa") return;
+if (!ea.R) { Y = true; return; }
+Z = true;
+if (ea.R.ini && (!W || ea.R.ini < W)) W = ea.R.ini;
+if (!ea.R.fim) Y = true; else if (!X || ea.R.fim > X) X = ea.R.fim;
+});
+if (Z) {
+V.real = { ini: W, fim: Y ? null : X };
+if (Y && J) {
+var _ = w(J, E);
+V.real.fimProj = _.fim; V.real.rotulo = "projeção do plano atual — a obra não terminou";
+}
+var $ = V.real.fim || V.real.fimProj || null;
+V.difRealA = $ ? m(T.fim, $) : null;
+} else if (!f(D.real) || !Object.keys(D.real).length) {
+L("sem-diarios", "nenhum diário publicado — a coluna Real sai vazia.");
+}
+if (f(D.aditivos)) {
+var aa = D.aditivos;
+V.cobertura = { prazoDiasAprovado: Number(aa.prazoDiasAprovado) || 0, prazoDiasPendente: Number(aa.prazoDiasPendente) || 0,
+nAprovados: Number(aa.nAprovados) || 0, nPendentes: Number(aa.nPendentes) || 0, difTerminoDC: V.difTermino.dc,
+texto: (Number(aa.nAprovados) || 0)
+? "Aditivos de prazo aprovados: +" + (Number(aa.prazoDiasAprovado) || 0) + " dia(s) em " + aa.nAprovados + " termo(s). A B termina " + Math.abs(V.difTermino.dc || 0) + " dia(s) corrido(s) " + ((V.difTermino.dc || 0) >= 0 ? "depois" : "antes") + " da A. Confira a unidade do prazo no contrato (corridos ou úteis) — o cadastro não diz, e por isso esta tela não afirma se o aditivo cobre a diferença."
+: "Nenhum aditivo de prazo aprovado nos contratos desta obra." + ((Number(aa.nPendentes) || 0) ? " Há " + aa.nPendentes + " aguardando aprovação (+" + (Number(aa.prazoDiasPendente) || 0) + " dia(s)) — não contam." : "") };
+}
+var ba = o(D.busca);
+var ca = S.filter(function (ea) {
+if (G === "mudou" && !ea.mudou) return false;
+if (G === "critico" && !(ea.A && ea.A.crit)) return false;
+if (G === "atrasadas" && !ea.atrasada) return false;
+if (ba && o(ea.numero + " " + ea.nome).indexOf(ba) < 0) return false;
+return true;
+});
+var da = [
+"Término = último dia trabalhado (a convenção do MS Project); o motor guarda o dia seguinte, e a data aqui é a de antes dele.",
+"Δ em dias corridos = diferença de datas. Δ em dias úteis contado no calendário da " + H.rot + (N ? "." : " (as duas versões têm calendários diferentes: uma data num dia sem obra na " + H.rot + " conta como o dia útil anterior).")
+];
+return {
+ok: true, detalhe: F, termino: E, filtro: G,
+cab: { A: H.cab, B: I.cab, rotA: H.rot, rotB: I.rot, temServA: H.temServ, temServB: I.temServ },
+linhas: ca, omitidas: S.length - ca.length, totais: V, avisos: K, rodape: da
+};
+}
+function B(D) {
+var E = {}, F = {};
+if (!D || !D.ok) return { A: E, B: F };
+i(D.linhas).forEach(function (G) {
+if (G.A) E[G.id] = { ini: G.A.ini, fim: G.A.fim, marco: G.A.marco };
+if (G.B) F[G.id] = { ini: G.B.ini, fim: G.B.fim, marco: G.B.marco };
+});
+return { A: E, B: F };
+}
+var C = {
+pronto: true,
+TERMINO_PADRAO: "ultimoDia",
+comparar: A,
+lado: t,
+ordemDasLinhas: y,
+datas: u,
+realDe: z,
+janelas: B,
+diasCorridos: m,
+_norm: o,
+_br: n,
+_dep: b
+};
+a.CronoComp = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

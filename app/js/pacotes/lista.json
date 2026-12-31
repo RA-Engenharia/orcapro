@@ -1,31 +1,31 @@
 {
  "gerador": "tools/construir-pacotes-js.js",
- "fonte": "c3374aac51cf6dd0dce086ca0231b74a",
+ "fonte": "ec7a13adb2560d4902d8107964edc3a6",
  "precache": [
   "js/pacotes/nucleo-1.js",
   "js/pacotes/nucleo-2.js",
-  "js/pacotes/bim.js?v=8759a23dfa",
-  "js/infarvoresmodelo-pacote.js?v=0a0cca00eb",
-  "js/infarvorestex-pacote.js?v=397b1012df",
-  "js/nativ3d-pacote.js?v=2fcbec7f1c",
-  "js/bim-pacote.js?v=b9cf1f773f",
-  "js/metalcalcvista-pacote.js?v=122abc30d5",
-  "js/pacotes/hidro.js?v=b5cf1abc28",
-  "js/pacotes/hidficha.js?v=48ce1632e6",
-  "js/pacotes/pesocarga.js?v=15e4186eb2"
+  "js/pacotes/bim.js?v=cec88231f1",
+  "js/infarvoresmodelo-pacote.js?v=edae570ef0",
+  "js/infarvorestex-pacote.js?v=0826a53f94",
+  "js/nativ3d-pacote.js?v=581319e091",
+  "js/bim-pacote.js?v=521989e444",
+  "js/metalcalcvista-pacote.js?v=65e7ab8025",
+  "js/pacotes/hidro.js?v=58cb54841f",
+  "js/pacotes/hidficha.js?v=2ad1a446d7",
+  "js/pacotes/pesocarga.js?v=993e66a927"
  ],
  "tamanhos": {
-  "js/pacotes/nucleo-1.js": 6085148,
-  "js/pacotes/nucleo-2.js": 6080499,
-  "js/pacotes/bim.js?v=8759a23dfa": 37586534,
-  "js/infarvoresmodelo-pacote.js?v=0a0cca00eb": 8541,
-  "js/infarvorestex-pacote.js?v=397b1012df": 12988,
-  "js/nativ3d-pacote.js?v=2fcbec7f1c": 17245,
-  "js/bim-pacote.js?v=b9cf1f773f": 1355149,
-  "js/metalcalcvista-pacote.js?v=122abc30d5": 174083,
-  "js/pacotes/hidro.js?v=b5cf1abc28": 12785805,
-  "js/pacotes/hidficha.js?v=48ce1632e6": 107732,
-  "js/pacotes/pesocarga.js?v=15e4186eb2": 36978
+  "js/pacotes/nucleo-1.js": 5657966,
+  "js/pacotes/nucleo-2.js": 5646813,
+  "js/pacotes/bim.js?v=cec88231f1": 35951374,
+  "js/infarvoresmodelo-pacote.js?v=edae570ef0": 7995,
+  "js/infarvorestex-pacote.js?v=0826a53f94": 11596,
+  "js/nativ3d-pacote.js?v=581319e091": 15583,
+  "js/bim-pacote.js?v=521989e444": 1263572,
+  "js/metalcalcvista-pacote.js?v=65e7ab8025": 170904,
+  "js/pacotes/hidro.js?v=58cb54841f": 12398474,
+  "js/pacotes/hidficha.js?v=2ad1a446d7": 105252,
+  "js/pacotes/pesocarga.js?v=993e66a927": 36323
  },
  "pulados": [
   "venda/perfis-clientes.js"

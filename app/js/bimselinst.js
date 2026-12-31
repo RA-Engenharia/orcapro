@@ -1,636 +1,517 @@
-/* =====================================================================
- * bimselinst.js — SELECIONAR TODAS AS INSTÂNCIAS pelo clique DIREITO na
- * peça (3D, planta, corte, elevação). 14/10/2026.
- *
- * Pedido do Rogério: "Quando eu clicar com o botão direito em cima de algum
- * elemento, ele traz as opções onde eu posso selecionar TODOS os elementos
- * daquele tipo — pela descrição, pelo tipo. Ex.: cliquei numa barra de um
- * corrimão: ele identifica todas as instâncias daquele corrimão que estão no
- * projeto, e eu tenho a opção de deletar, de ocultar, de tudo."
- *
- * O MENU (clique direito SEM arrastar; arrastar com o direito continua
- * movendo a vista no 3D):
- *   Selecionar todas as instâncias ▸
- *       do mesmo TIPO ........ tipo/família/perfil (ex.: os montantes HSS73X5.2;
- *                              as paredes do tipo "Parede 15 cm")
- *       com a mesma DESCRIÇÃO  a função da peça metálica ("Montante do
- *                              guarda-corpo"), o nome da peça do IFC
- *       da mesma PEÇA PRONTA . todas as barras daquele guarda-corpo/escada
- *                              (e do galpão gerado)
- *       da mesma CATEGORIA ... todas as vigas, todos os pilares, as barras…
- *     cada critério com DOIS botões e a contagem antes do clique:
- *       "Nesta vista (n)" — só o que está visível na vista do clique;
- *       "No projeto (N)"  — o modelo inteiro.
- *     Ctrl + clique no botão SOMA à seleção que já existe.
- *   Ações (na seleção): Apagar (um lote, um Ctrl+Z), Ocultar na vista, Isolar
- *   na vista, Ocultar categoria, Mostrar todos, Mover, Copiar, Propriedades,
- *   Trocar tipo/perfil, Lista da seleção. Depois, "Criar nível aqui…" (S8).
- *
- * PROTEÇÕES: peça FIXADA não sai sem aviso (o aviso diz quantas ficam e
- * apaga só as livres); apagar parte de uma PEÇA PRONTA pergunta: só as
- * selecionadas ou a peça pronta inteira (vale também para a tecla Delete).
- *
- * PEÇA DO IFC IMPORTADO: a seleção do 3D guarda UMA peça do IFC por vez. O
- * critério escolhido numa peça do IFC vira um GRUPO (a barra de status mostra
- * "N selecionados (critério)") que Ocultar/Isolar/Ocultar categoria usam;
- * apagar peça do IFC (menu, Delete) faz o mesmo do Modificar › Apagar: oculta e
- * marca como removida, o arquivo não muda (#85, 26/10/2026).
- *
- * OCULTAR/ISOLAR: temporário, a mesma visibilidade do painel Visibilidade
- * (malha escondida; "Mostrar todos" ou "Restaurar tudo" traz de volta). As
- * peças do editor são refeitas a cada op — `aposRebuild` esconde de novo o
- * que estava oculto. As vistas 2D abertas são redesenhadas.
- *
- * PURO × TELA: os critérios, as contagens, o agrupamento (escopo vista ×
- * projeto) e o plano de apagar são puros (tools/test-bimselinst.js). A tela
- * monta a lista de peças a partir do BIM e desenha o menu.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function esc(s) { return txt(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-
-  /* "dn" (F1 do hidro, 01/12/2026): o TUBO de instalação — mesmo sistema e mesmo DN (o item guarda `dn` = "sistema|DN" e `dnNome`) */
-  var CRIT = ["tipo", "desc", "pronta", "cat", "dn"];
-  var ROT = { tipo: "Do mesmo tipo", desc: "Com a mesma descrição", pronta: "Da mesma peça pronta", cat: "Da mesma categoria", dn: "Do mesmo sistema e DN" };
-  var ROT_CURTO = { tipo: "mesmo tipo", desc: "mesma descrição", pronta: "mesma peça pronta", cat: "mesma categoria", dn: "mesmo sistema e DN" };
-  /* a categoria pela classe IFC da peça (a mesma régua para a peça do editor, a metálica e a do IFC) */
-  var CATS = {
-    IFCWALL: "Paredes", IFCWALLSTANDARDCASE: "Paredes", IFCCURTAINWALL: "Fachadas-cortina", IFCSLAB: "Lajes e pisos", IFCCOLUMN: "Pilares",
-    IFCBEAM: "Vigas", IFCMEMBER: "Barras", IFCPLATE: "Chapas", IFCRAILING: "Guarda-corpos e corrimãos", IFCMECHANICALFASTENER: "Parafusos e chumbadores",
-    IFCFASTENER: "Fixadores", IFCDOOR: "Portas", IFCWINDOW: "Janelas", IFCSTAIR: "Escadas", IFCSTAIRFLIGHT: "Lances de escada", IFCRAMP: "Rampas",
-    IFCRAMPFLIGHT: "Lances de rampa", IFCROOF: "Coberturas", IFCCOVERING: "Revestimentos e forros", IFCFOOTING: "Fundações", IFCPILE: "Estacas",
-    IFCPIPESEGMENT: "Tubos", IFCPIPEFITTING: "Conexões", IFCFLOWTERMINAL: "Aparelhos", IFCSANITARYTERMINAL: "Louças e metais",
-    IFCDUCTSEGMENT: "Dutos", IFCDUCTFITTING: "Conexões de duto", IFCCABLECARRIERSEGMENT: "Eletrocalhas e eletrodutos", IFCCABLECARRIERFITTING: "Conexões elétricas",
-    IFCLIGHTFIXTURE: "Luminárias", IFCELECTRICAPPLIANCE: "Equipamentos elétricos", IFCOUTLET: "Tomadas", IFCSWITCHINGDEVICE: "Interruptores",
-    /* sem isto a aba saía "Modificar | Electricdistributionboard" (29/12/2026): todo tipo que o programa cria precisa de nome aqui */
-    IFCELECTRICDISTRIBUTIONBOARD: "Quadros elétricos", IFCPROTECTIVEDEVICE: "Dispositivos de proteção", IFCCABLESEGMENT: "Cabos", IFCJUNCTIONBOX: "Caixas de passagem", IFCCABLEFITTING: "Conexões elétricas",
-    IFCVALVE: "Registros e válvulas", IFCWASTETERMINAL: "Ralos e caixas", IFCFIRESUPPRESSIONTERMINAL: "Sprinklers e hidrantes", IFCFLOWSEGMENT: "Tubos", IFCFLOWFITTING: "Conexões", IFCFLOWSTORAGEDEVICE: "Reservatórios",
-    IFCBUILDINGELEMENTPROXY: "Elementos genéricos", IFCFURNISHINGELEMENT: "Mobiliário", IFCFURNITURE: "Mobiliário", IFCSPACE: "Ambientes",
-    IFCREINFORCINGBAR: "Armaduras", IFCREINFORCINGMESH: "Telas de armadura", IFCGEOGRAPHICELEMENT: "Terreno", IFCSITE: "Terreno", IFCTANK: "Tanques"
-  };
-  function nomeCat(ifc) {
-    var k = txt(ifc).toUpperCase();
-    if (CATS[k]) return CATS[k];
-    return k ? k.replace(/^IFC/, "").toLowerCase().replace(/^./, function (c) { return c.toUpperCase(); }) : "Sem categoria";
-  }
-
-  /* =================================================================
-   * PURO
-   * item = { uid, cat, catNome, tipo, tipoNome, desc, pronta, prontaNome,
-   *          vis (visível na vista do clique), fixo, editavel, nome }
-   * ================================================================= */
-  function valor(it, k) { var v = it ? it[k] : null; return v == null || v === "" ? null : String(v); }
-  function rotuloValor(it, k) {
-    if (k === "tipo") return txt(it.tipoNome || it.tipo);
-    if (k === "desc") return txt(it.desc);
-    if (k === "pronta") return txt(it.prontaNome || "peça pronta");
-    if (k === "cat") return txt(it.catNome || it.cat);
-    if (k === "dn") return txt(it.dnNome || it.dn);
-    return "";
-  }
-  /* as peças do critério k iguais à do alvo; escopo "vista" = só as visíveis na vista */
-  function agrupar(alvo, itens, k, escopo) {
-    var v = valor(alvo, k); if (!v) return [];
-    var out = [], vistos = {};
-    arr(itens).forEach(function (it) {
-      if (!it || !it.uid || vistos[it.uid]) return;
-      if (escopo === "vista" && !it.vis) return;
-      if (valor(it, k) !== v) return;
-      vistos[it.uid] = 1; out.push(it.uid);
-    });
-    return out;
-  }
-  /* os critérios que fazem sentido para o alvo, com as contagens (vista e projeto) */
-  function criterios(alvo, itens) {
-    if (!alvo) return [];
-    var out = [];
-    CRIT.forEach(function (k) {
-      if (!valor(alvo, k)) return;
-      out.push({ k: k, rotulo: ROT[k], valor: rotuloValor(alvo, k), nVista: agrupar(alvo, itens, k, "vista").length, nProjeto: agrupar(alvo, itens, k, "projeto").length });
-    });
-    return out;
-  }
-  function textoCriterio(k, alvo, escopo) {
-    return ROT_CURTO[k] + (alvo ? " · " + rotuloValor(alvo, k) : "") + " · " + (escopo === "vista" ? "nesta vista" : "no projeto");
-  }
-  function textoStatus(n, crit) { return n + (n === 1 ? " selecionado" : " selecionados") + (crit ? " (" + crit + ")" : ""); }
-  /* o plano de APAGAR: as livres, as fixadas (não saem sem aviso), as do IFC (não saem pelo Delete) e as
-     peças prontas com só uma parte selecionada (pergunta: só as selecionadas ou a peça pronta inteira) */
-  function planoApagar(uids, itens) {
-    var por = {}, total = {}, nomes = {};
-    arr(itens).forEach(function (it) {
-      if (!it || !it.uid) return; por[it.uid] = it;
-      var p = valor(it, "pronta"); if (p && /^pronta:/.test(p)) { (total[p] = total[p] || []).push(it.uid); nomes[p] = it.prontaNome || "peça pronta"; }
-    });
-    var r = { livres: [], fixas: [], ifc: [], parciais: [] }, selP = {}, sel = {};
-    arr(uids).forEach(function (u) {
-      if (sel[u]) return; sel[u] = 1;
-      var it = por[u];
-      if (!it || !it.editavel) { r.ifc.push(u); return; }
-      if (it.fixo) r.fixas.push(u); else r.livres.push(u);
-      var p = valor(it, "pronta"); if (p && total[p]) (selP[p] = selP[p] || []).push(u);
-    });
-    Object.keys(selP).forEach(function (p) {
-      if (selP[p].length >= total[p].length) return;
-      r.parciais.push({ pronta: p, nome: nomes[p], nSel: selP[p].length, nTotal: total[p].length, resto: total[p].filter(function (u) { return !sel[u]; }) });
-    });
-    return r;
-  }
-  /* uids → ops de apagar (o id do editor sem o "edit:") num lote só */
-  function opsApagar(uids, seq) {
-    var ops = arr(uids).filter(function (u) { return /^edit:/.test(u); }).map(function (u) { return { op: "apagar", id: u.slice(5) }; });
-    if (!ops.length) return null;
-    return { op: "lote", id: "si-" + (seq != null ? seq : Date.now().toString(36)), origem: "selecionar-instancias", pedido: "Apagar " + ops.length + (ops.length === 1 ? " elemento" : " elementos"), ops: ops };
-  }
-
-  /* =================================================================
-   * A TELA
-   * ================================================================= */
-  function B() { return global.BIM || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function toast(t, tipo) { try { if (global.UI && global.UI.toast) global.UI.toast(t, tipo || "info"); } catch (e) {} }
-  function modelador() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-  function semNum(s) { return txt(s).replace(/\s*\((sintétic[ao]|sintético)[^)]*\)\s*$/i, "").trim(); }
-
-  var st = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0, meiotom: {}, ctx3: false };
-
-  var BimSelInst = {
-    /* puro (testes) */
-    CRIT: CRIT, nomeCat: nomeCat, agrupar: agrupar, criterios: criterios, planoApagar: planoApagar, opsApagar: opsApagar,
-    textoStatus: textoStatus, textoCriterio: textoCriterio, rotuloValor: rotuloValor,
-
-    ativo: function () { var b = B(); return !!(b && b.editarEstado && b.selecionar); },
-
-    /* ------------------------------------------------ as peças do modelo (com o visível da vista) */
-    /* vista: "3d" ou o id da vista 2D */
-    visiveis: function (vista) {
-      var b = B(), vis = {};
-      if (vista == null) return vis;   /* null = não precisa do visível (apagar, ocultar categoria): o campo da câmera custa */
-      try {
-        if (vista === "3d") { (b && b.uidsNaVista3d ? b.uidsNaVista3d() : []).forEach(function (u) { vis[u] = 1; }); return vis; }
-        var P2 = global.Bim2D, c = P2 && P2._cache ? P2._cache[vista] : null, d = c && c.dados;
-        if (!d) return vis;
-        /* o que a vista DESENHA e que está dentro do enquadramento (o zoom da vista): a peça que a moldura toca */
-        var SL = global.BimSelecao, vb = c.vb;
-        if (SL && SL.pecasDoDesenho && SL.pegaJanela && vb && vb.w > 0 && vb.h > 0) {
-          SL.pegaJanela({ x0: vb.x, y0: vb.y, x1: vb.x + vb.w, y1: vb.y + vb.h, modo: "cruzando" }, SL.pecasDoDesenho(d)).forEach(function (u) { vis[u] = 1; });
-          return vis;
-        }
-        arr(d.cortes).forEach(function (x) { if (x && x.u) vis[x.u] = 1; arr(x && x.partes).forEach(function (q) { if (q && q.u) vis[q.u] = 1; }); });   /* o contorno da união de paredes guarda as peças de origem em `partes` (js/bimuniao.js) */
-        arr(d.linhasUd).forEach(function (x) { if (x && x.u) vis[x.u] = 1; });
-        arr(d.acima).forEach(function (x) { if (x && x.u) vis[x.u] = 1; });
-      } catch (e) {}
-      return vis;
-    },
-    itens: function (vista) {
-      var b = B(); if (!b) return [];
-      var els = []; try { els = arr(b.elementos); } catch (e0) { els = []; }
-      var est = null; try { est = b.editarEstado().estado; } catch (e1) { est = null; }
-      var cx = {}; arr(est && est.caixas).forEach(function (c) { if (c) cx[String(c.id)] = c; });
-      var res = null; try { var BP = global.BimPropsUI, ctx = BP && BP.ativo && BP.ativo() && BP.contextoTela ? BP.contextoTela() : null; res = ctx ? ctx.res : null; } catch (e2) { res = null; }
-      var MP = global.MetalProntas, prN = {};
-      try { if (MP && MP.prontas) MP.prontas(est ? est.caixas : []).forEach(function (p) { var T = p.tipo && MP.TIPOS ? MP.TIPOS[p.tipo] : null; prN[p.id] = T ? T.rotulo : "Peça pronta"; }); } catch (e3) {}
-      var Pr = global.BimPrecisao, vis = this.visiveis(vista), out = [], vistos = {}, trm = {};
-      arr(est && est.instalacoes && est.instalacoes.trechos).forEach(function (t) { if (t && t.id != null) trm["edit:" + t.id] = t; });
-      els.forEach(function (e) {
-        if (!e || !e.uid || vistos[e.uid]) return; vistos[e.uid] = 1;
-        var u = String(e.uid), it = { uid: u, cat: txt(e.tipo).toUpperCase() || null, catNome: nomeCat(e.tipo), tipo: null, tipoNome: null, desc: null, pronta: null, prontaNome: null,
-                                      vis: !!vis[u], fixo: false, editavel: /^edit:/.test(u), nome: semNum(e.nome) };
-        if (it.editavel) {
-          var id = u.slice(5), c = cx[id], p = res && res.porId ? res.porId[id] : null;
-          try { it.fixo = !!(Pr && Pr.fixado && est && Pr.fixado(est, id)); } catch (eF) { it.fixo = !!(c && c.fixo); }
-          if (c && c.tipo === "metal" && c.metal) {
-            var m = c.metal, perf = m.perfil && (m.perfil.cat || m.perfil.forma);
-            if (m.kind === "perfil") { it.tipo = "metal|perfil|" + txt(perf || m.perfilRotulo); it.tipoNome = txt(m.perfilRotulo || perf); }
-            else if (m.kind === "chapa") { var t = Math.round((+m.t || 0) * 10000) / 10; it.tipo = "metal|chapa|" + t; it.tipoNome = "Chapa #" + String(t).replace(".", ",") + " mm"; }
-            else if (m.kind) { it.tipo = "metal|" + m.kind + "|" + txt(m.id || m.D); it.tipoNome = semNum(global.BimMetal && global.BimMetal.nome ? global.BimMetal.nome(c) : m.papel); }
-            it.desc = txt(m.papel) || null;
-            it.nome = global.BimMetal && global.BimMetal.nome ? global.BimMetal.nome(c) : it.nome;
-          } else if (p) {
-            if (p.tipoId != null && p.tipoId !== "") { it.tipo = p.categoria + "|" + p.tipoId; it.tipoNome = txt(p.tipoNome || p.tipoId); }
-            if (p.nomeCategoria) it.catNome = it.catNome === "Sem categoria" ? p.nomeCategoria : it.catNome;
-            it.desc = c ? (txt(c.descricao || c.nome) || null) : null;
-          } else if (c) {
-            /* sem a paleta do registro (prévia desligada): o tipo pelo que define a peça */
-            var tp = c.tipoParede && (c.tipoParede.id || c.tipoParede.nome), pf = c.perfil && (c.perfil.cat || c.perfil.forma);
-            var chave = tp || pf || (isFinite(+c.espessura) ? "e" + Math.round(+c.espessura * 1000) : "");
-            if (chave) { it.tipo = c.tipo + "|" + chave; it.tipoNome = tp ? txt(c.tipoParede.nome || tp) : (pf ? txt(pf) : nomeCat(e.tipo) + " " + Math.round(+c.espessura * 100) + " cm"); }
-            it.desc = txt(c.descricao || c.nome) || null;
-          }
-          if (c && c.pronta) { it.pronta = "pronta:" + c.pronta; it.prontaNome = prN[String(c.pronta)] || "Peça pronta"; }
-          else if (c && c.galpao) { it.pronta = "galpao:" + c.galpao; it.prontaNome = "Galpão"; }
-        } else {
-          if (e.familia) { it.tipo = "ifc|" + it.cat + "|" + e.familia; it.tipoNome = txt(e.familia); }
-          it.desc = txt(e.nomeIfc || e.descricao) || null;
-        }
-        /* o tubo de instalação: o critério "mesmo sistema e DN" (js/hidselrede.js tem o mesmo conceito, testado contra este) */
-        var tI = trm[u];
-        if (tI && isFinite(+tI.dn) && +tI.dn > 0) { var sI = global.BimInst && global.BimInst.SISTEMAS ? global.BimInst.SISTEMAS[tI.sistema] : null; it.dn = txt(tI.sistema) + "|" + (+tI.dn); it.dnNome = (sI ? sI.nome : txt(tI.sistema)) + " DN " + (+tI.dn); }
-        out.push(it);
-      });
-      return out;
-    },
-    _porUid: function (itens) { var m = {}; arr(itens).forEach(function (it) { m[it.uid] = it; }); return m; },
-
-    /* ------------------------------------------------ a seleção (a fonte é o BIM) */
-    selecao: function () { var b = B(); try { return (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { return []; } },
-    /* o que as ações usam: o grupo do IFC (quando o alvo é dele) ou a seleção */
-    alvos: function () {
-      var s = this.selecao();
-      if (st.grupo && st.grupo.uids.length && (!s.length || s.every(function (u) { return st.grupo.uids.indexOf(u) >= 0; }))) return st.grupo.uids.slice();
-      return s;
-    },
-    /* seleciona pelo critério k (tipo|desc|pronta|cat) e escopo (vista|projeto) a partir do alvo */
-    selecionarPor: function (uidAlvo, k, escopo, vista, somar) {
-      var itens = this.itens(vista), alvo = this._porUid(itens)[uidAlvo]; if (!alvo) return [];
-      var uids = agrupar(alvo, itens, k, escopo), crit = textoCriterio(k, alvo, escopo), b = B();
-      var ed = uids.filter(function (u) { return /^edit:/.test(u); }), ifc = uids.filter(function (u) { return !/^edit:/.test(u); });
-      var feitos = [];
-      if (!alvo.editavel) {
-        /* peça do IFC: a seleção do 3D guarda uma por vez — o critério vira o GRUPO das ações */
-        st.grupo = { uids: ifc, crit: crit };
-        try { b.selecionar([uidAlvo], "trocar"); } catch (eI) {}
-        feitos = ifc;
-        status(textoStatus(ifc.length, crit) + " — peças do IFC importado: Ocultar, Isolar e Ocultar categoria e Apagar (oculta e marca como removida) valem para elas.");
-      } else {
-        st.grupo = null;
-        try { feitos = b.selecionar(ed, somar ? "somar" : "trocar") || []; } catch (eS) { feitos = []; }
-        status(textoStatus(feitos.length, crit) + ". Esc limpa; Delete apaga (Ctrl+Z desfaz).");
-      }
-      st.ultimo = { k: k, escopo: escopo, crit: crit, n: feitos.length, uids: feitos.slice(), alvo: uidAlvo };
-      return feitos;
-    },
-
-    /* ------------------------------------------------ AÇÕES */
-    _vistas2d: function () { var P2 = global.Bim2D; if (!P2 || !P2._cache) return; Object.keys(P2._cache).forEach(function (id) { if (/^d2t-/.test(id)) return; try { P2.atualizar(id); } catch (e) {} }); },
-    /* REVELAR OCULTOS (frente C, 01/12/2026): o que está oculto/isolado temporariamente VOLTA a aparecer, realçado em magenta nas vistas 2D
-       (js/bimmodelovista.js, chave "|rev"), para escolher o que reexibir. Desligar esconde de novo; Reexibir tira a peça da lista de ocultos. */
-    revelando: function () { return !!st.revelando; },
-    ocultosMapa: function () { return st.ocultos; },
-    revelar: function (on) {
-      var b = B(); st.revelando = on === undefined ? !st.revelando : !!on;
-      if (st.revelando) {
-        if (!Object.keys(st.ocultos).length) { st.revelando = false; status("Nada está oculto ou isolado temporariamente."); return false; }
-        /* ⚠ "Restaurar visibilidade" do BIM zera a lista de ocultos daqui (_limparOcultos): guardar e repor, senão revelar apagava o que ia mostrar */
-        var salvo = st.ocultos, iso = st.isolado, mtS = st.meiotom;
-        this._limpezaMuda = true; try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {} this._limpezaMuda = false;
-        st.ocultos = salvo; st.isolado = iso; st.revelando = true; st.meiotom = mtS;
-        this._vistas2d(); status("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
-      } else { this._aplicarOcultos(); status("Ocultos escondidos de novo."); }
-      return st.revelando;
-    },
-    reexibir: function (uids) {
-      var b = B(), n = 0; uids = arr(uids);
-      uids.forEach(function (u) { if (st.ocultos[u]) { delete st.ocultos[u]; n++; } });
-      var resta = st.ocultos, iso2 = st.isolado, rev2 = st.revelando, mt2 = st.meiotom;
-      this._limpezaMuda = true; try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {} this._limpezaMuda = false;   /* zera a lista: repõe o que sobrou */
-      st.ocultos = resta; st.isolado = iso2; st.revelando = rev2; st.meiotom = mt2;
-      if (!Object.keys(st.ocultos).length) { st.isolado = false; st.revelando = false; }
-      this._aplicarOcultos();
-      status(n ? n + (n === 1 ? " peça reexibida" : " peças reexibidas") + "." : "Nada para reexibir na seleção.");
-      return n;
-    },
-    _aplicarOcultos: function () { var b = B(), self = this; if (st.revelando) { self._vistas2d(); return 0; } if (!b || !b.ocultarUids) return 0; self._meioTom3d(); var u = Object.keys(st.ocultos); var n = u.length ? b.ocultarUids(u) : 0; self._vistas2d(); return n; },
-    /* MEIO-TOM no 3D (js/bim.js S._meioTom3d): só chama quando há contexto ou quando havia (desfazer) — ocultar/isolar comum não paga o refresh dos materiais */
-    _meioTom3d: function () { var b = B(), k = Object.keys(st.meiotom); if (!k.length && !st.ctx3) return 0; if (!b || !b.meioTom3d) return 0; var n = b.meioTom3d(k); st.ctx3 = k.length > 0; return n; },
-    meioTomMapa: function () { return st.meiotom; },
-    meioTom: function () { return Object.keys(st.meiotom); },
-    /* ISOLAR COM CONTEXTO (02/12/2026, rodada 2 do Hidro: "Isolar sistema"): `uids` ficam normais; `o.meiotom` ficam à vista em MEIO-TOM (claros, translúcidos, sem pegar clique no 3D);
-       `o.ocultar` somem (sem `o.ocultar`, some tudo que não está em nenhuma das duas listas). Temporário, nada vai ao projeto nem ao Ctrl+Z; Mostrar todos desfaz tudo. */
-    isolarComContexto: function (uids, o) {
-      uids = arr(uids); o = o || {}; if (!uids.length) { status("Nada selecionado para isolar."); return 0; }
-      var fica = {}, ctx = {}, self = this, b = B();
-      uids.forEach(function (u) { fica[u] = 1; });
-      arr(o.meiotom).forEach(function (u) { if (!fica[u]) ctx[u] = 1; });
-      /* peça que já estava oculta e agora volta: o ocultarUids só esconde — repõe a visibilidade antes (guardando a lista) */
-      var volta = Object.keys(st.ocultos).some(function (u) { return fica[u] || ctx[u]; });
-      if (volta && b && b.restaurarVisibilidade) { var salvo = st.ocultos; try { b.restaurarVisibilidade(); } catch (eR) {} st.ocultos = salvo; }
-      var somem = o.ocultar ? arr(o.ocultar) : this.itens(null).map(function (it) { return it.uid; });
-      somem.forEach(function (u) { if (!fica[u] && !ctx[u]) st.ocultos[u] = 1; });
-      Object.keys(fica).concat(Object.keys(ctx)).forEach(function (u) { delete st.ocultos[u]; });
-      st.meiotom = ctx; st.isolado = true; st.revelando = false;
-      this._tirarDaSelecao(Object.keys(ctx));
-      this._aplicarOcultos();
-      var nC = Object.keys(ctx).length;
-      status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " com a arquitetura de fundo em meio-tom (" + nC + (nC === 1 ? " peça" : " peças") + "; temporário). Mostrar todos traz o resto de volta.");
-      return uids.length;
-    },
-    ocultar: function (uids) {
-      uids = arr(uids); if (!uids.length) { status("Nada selecionado para ocultar."); return 0; }
-      uids.forEach(function (u) { st.ocultos[u] = 1; });
-      this._tirarDaSelecao(uids);
-      this._aplicarOcultos();
-      status(uids.length + (uids.length === 1 ? " peça oculta" : " peças ocultas") + " (temporário). Mostrar todos traz de volta.");
-      return uids.length;
-    },
-    isolar: function (uids) {
-      uids = arr(uids); if (!uids.length) { status("Nada selecionado para isolar."); return 0; }
-      var fica = {}; uids.forEach(function (u) { fica[u] = 1; });
-      this.itens(null).forEach(function (it) { if (!fica[it.uid]) st.ocultos[it.uid] = 1; });
-      uids.forEach(function (u) { delete st.ocultos[u]; });
-      st.isolado = true; st.meiotom = {};
-      this._aplicarOcultos();
-      status("Isoladas " + uids.length + (uids.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz o resto de volta.");
-      return uids.length;
-    },
-    ocultarCategoria: function (cat) {
-      if (!cat) return 0;
-      var u = this.itens(null).filter(function (it) { return it.cat === cat; }).map(function (it) { return it.uid; });
-      if (!u.length) return 0;
-      u.forEach(function (x) { st.ocultos[x] = 1; });
-      this._tirarDaSelecao(u);
-      this._aplicarOcultos();
-      status("Categoria " + nomeCat(cat) + " oculta: " + u.length + (u.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz de volta.");
-      return u.length;
-    },
-    mostrarTodos: function () {
-      var n = Object.keys(st.ocultos).length;
-      st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {};
-      var b = B(); try { if (b && b.restaurarVisibilidade) b.restaurarVisibilidade(); } catch (e) {}
-      this._meioTom3d();
-      this._vistas2d();
-      status("Tudo visível de novo" + (n ? " (" + n + (n === 1 ? " peça voltou)." : " peças voltaram).") : "."));
-      return n;
-    },
-    ocultos: function () { return Object.keys(st.ocultos); },
-    /* GUARDAR E DEVOLVER o estado temporário (rodada 3 do Hidro, M1): capturar uma vista 3D na folha aplica a vista (que zera ocultos e meio-tom) — a pessoa não perde o Isolar dela */
-    estadoTemp: function () {
-      var c = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k) { r[k] = o[k]; }); return r; };
-      return { ocultos: c(st.ocultos), meiotom: c(st.meiotom), isolado: !!st.isolado, revelando: !!st.revelando };
-    },
-    restaurarTemp: function (e) {
-      if (!e || !(Object.keys(e.ocultos || {}).length || Object.keys(e.meiotom || {}).length)) return 0;
-      st.ocultos = e.ocultos; st.meiotom = e.meiotom; st.isolado = !!e.isolado; st.revelando = !!e.revelando;
-      return this._aplicarOcultos();
-    },
-    /* "Restaurar tudo" do painel Visibilidade e o mostrarTudo do 4D (js/bim.js) também acabam com o ocultar daqui */
-    _limparOcultos: function () {
-      /* ⚠ (rodada 3 do Hidro, A4) quem limpa por QUALQUER caminho (Restaurar do painel Visibilidade, pavimentos › Todos, o 4D, remover modelo) deixava as vistas 2D com o desenho feito
-         enquanto o Isolar estava ligado — e a folha lia esse desenho velho. Havia algo = as vistas 2D se refazem logo depois de quem chamou terminar de escrever a visibilidade */
-      var tinha = !!(Object.keys(st.ocultos).length || Object.keys(st.meiotom).length || st.revelando), self = this;
-      st.ocultos = {}; st.isolado = false; st.revelando = false; st.meiotom = {};
-      if (tinha && !this._limpezaMuda) setTimeout(function () { try { self._vistas2d(); } catch (e) {} }, 0);   // hid:ok zero = o próximo ciclo
-    },
-    temTemp: function () { return !!(Object.keys(st.ocultos).length || Object.keys(st.meiotom).length || st.revelando); },
-    /* o editor refez a cena (op, desfazer): esconde de novo o que estava oculto */
-    aposRebuild: function () { if ((!Object.keys(st.ocultos).length && !Object.keys(st.meiotom).length) || st.revelando) return; var b = B(); try { if (Object.keys(st.meiotom).length) this._meioTom3d(); if (b && b.ocultarUids && Object.keys(st.ocultos).length) b.ocultarUids(Object.keys(st.ocultos)); } catch (e) {} },
-    _tirarDaSelecao: function (uids) {
-      var fora = {}; arr(uids).forEach(function (u) { fora[u] = 1; });
-      var s = this.selecao(), fica = s.filter(function (u) { return !fora[u]; });
-      if (fica.length !== s.length) { var b = B(); try { b.selecionar(fica, "trocar"); } catch (e) {} }
-      if (st.grupo) st.grupo.uids = st.grupo.uids.filter(function (u) { return !fora[u]; });
-    },
-
-    /* APAGAR: um lote, um Ctrl+Z. Fixada não sai sem aviso; parte de peça pronta pergunta. */
-    apagar: function (uids, escolha) {
-      uids = arr(uids); var self = this;
-      if (!uids.length) { status("Nada selecionado para apagar."); return { ok: false }; }
-      var itens = this.itens(null), pl = planoApagar(uids, itens);
-      /* #85 (26/10/2026): a peça do IFC importado também sai: a MESMA ação do Modificar › Apagar (oculta e marcada como removida; o arquivo não muda) */
-      if (!pl.livres.length && !pl.fixas.length && !pl.ifc.length) { status("Nada selecionado para apagar."); return { ok: false, ifc: 0 }; }
-      if (pl.parciais.length && !escolha) { this._dlgPronta(uids, pl); return { ok: false, pergunta: "pronta" }; }
-      if (pl.fixas.length && escolha !== "livres" && escolha !== "inteira-livres") { this._dlgFixas(uids, pl, escolha); return { ok: false, pergunta: "fixas" }; }
-      var ids = pl.livres.slice();
-      if (escolha === "inteira" || escolha === "inteira-livres") {
-        var por = this._porUid(itens);
-        pl.parciais.forEach(function (p) { p.resto.forEach(function (u) { if (por[u] && !por[u].fixo && ids.indexOf(u) < 0) ids.push(u); }); });
-      }
-      return this._executarApagar(ids, pl.fixas.length, pl.ifc);
-    },
-    _executarApagar: function (ids, nFixas, ifcUids) {
-      var b = B(), lote = opsApagar(ids, (++st.seq) + "-" + Date.now().toString(36)), opsI = [];
-      try { opsI = ifcUids && ifcUids.length && b && b.opsApagarIfc ? arr(b.opsApagarIfc(ifcUids)) : []; } catch (eI) { opsI = []; }
-      if (opsI.length) { lote = lote || { op: "lote", id: "si-" + (++st.seq) + "-" + Date.now().toString(36), origem: "selecionar-instancias", pedido: "Apagar", ops: [] }; lote.ops = lote.ops.concat(opsI); lote.pedido = "Apagar " + lote.ops.length + (lote.ops.length === 1 ? " elemento" : " elementos"); ids = ids.concat(ifcUids); }
-      if (!lote || !b || !b.editarLote) return { ok: false };
-      try { b.selecionar([], "trocar"); } catch (e) {}
-      var ok = !!b.editarLote(lote);
-      st.grupo = null;
-      status(ok ? ids.length + (ids.length === 1 ? " elemento apagado" : " elementos apagados") + " (Ctrl+Z desfaz" + (ids.length > 1 ? " de uma vez" : "") + ")." + (nFixas ? " " + nFixas + (nFixas === 1 ? " fixado ficou" : " fixados ficaram") + ": use Desafixar antes." : "") : "O editor recusou o apagar.");
-      return { ok: ok, n: ids.length, fixas: nFixas || 0 };
-    },
-    /* a tecla Delete (js/bimprecisaoui.js): parte de uma peça pronta → pergunta antes. true = tratou */
-    interceptarApagar: function (ids) {
-      /* ⚠ RÁPIDO: é o caminho da tecla Delete (apagar 300 peças de um galpão de 920 tem que ficar abaixo de
-         meio segundo — tools/e2e-metal-criar.js [h]). Só monta a lista inteira se alguma peça selecionada
-         for de peça pronta; o galpão (c.galpao) não pergunta. */
-      var b = B(), est = null; try { est = b && b.editarEstado ? b.editarEstado().estado : null; } catch (e0) { est = null; }
-      var cs = arr(est && est.caixas), sel = {}, temPronta = false;
-      arr(ids).forEach(function (x) { sel[String(x).replace(/^edit:/, "")] = 1; });
-      for (var i = 0; i < cs.length && !temPronta; i++) if (cs[i] && cs[i].pronta && sel[String(cs[i].id)]) temPronta = true;
-      if (!temPronta) return false;
-      var uids = arr(ids).map(function (x) { x = String(x); return /^edit:/.test(x) ? x : "edit:" + x; });
-      var pl = planoApagar(uids, this.itens(null));
-      if (!pl.parciais.length) return false;
-      this._dlgPronta(uids, pl);
-      return true;
-    },
-    _dlgPronta: function (uids, pl) {
-      var self = this, U = global.UI; if (!U || !U.modal) { this.apagar(uids, "selecionadas"); return; }
-      var h = '<div data-bsi="dlg-pronta"><p style="margin:0 0 8px">' + pl.parciais.map(function (p) {
-        return "A seleção tem <b>" + p.nSel + "</b> de <b>" + p.nTotal + "</b> peças de <b>" + esc(p.nome) + "</b> (peça pronta).";
-      }).join("<br>") + "</p><p class=\"muted\" style=\"margin:0\">Apagar só o que está selecionado deixa o resto da peça pronta no modelo; apagar a peça inteira tira todas as barras, chapas e parafusos dela. Um Ctrl+Z desfaz.</p>" +
-        (pl.fixas.length ? '<p style="margin:8px 0 0">' + pl.fixas.length + " peça(s) fixada(s) ficam (use Desafixar antes).</p>" : "") + "</div>";
-      U.modal("Apagar parte de uma peça pronta", h, [
-        { texto: "Apagar só as selecionadas", classe: "primary", onClick: function () { U.fecharModal(); self.apagar(uids, pl.fixas.length ? "livres" : "selecionadas"); } },
-        { texto: "Apagar a peça pronta inteira", onClick: function () { U.fecharModal(); self.apagar(uids, pl.fixas.length ? "inteira-livres" : "inteira"); } },
-        { texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); status("Nada foi apagado."); } }
-      ]);
-    },
-    _dlgFixas: function (uids, pl) {
-      var self = this, U = global.UI; if (!U || !U.modal) { this.apagar(uids, "livres"); return; }
-      var h = '<div data-bsi="dlg-fixas"><p style="margin:0 0 8px"><b>' + pl.fixas.length + "</b> " + (pl.fixas.length === 1 ? "peça está fixada" : "peças estão fixadas") + " e não " + (pl.fixas.length === 1 ? "sai" : "saem") + " (use Desafixar antes).</p>" +
-        (pl.livres.length ? "<p style=\"margin:0\">Apagar as outras <b>" + pl.livres.length + "</b>?</p>" : "<p style=\"margin:0\">Não sobra nada livre para apagar.</p>") + "</div>";
-      var bts = [];
-      if (pl.livres.length) bts.push({ texto: "Apagar as " + pl.livres.length + " livres", classe: "primary", onClick: function () { U.fecharModal(); self.apagar(uids, "livres"); } });
-      bts.push({ texto: "Cancelar", classe: "ghost", onClick: function () { U.fecharModal(); status("Nada foi apagado."); } });
-      U.modal("Peças fixadas na seleção", h, bts);
-    },
-
-    /* a lista da seleção (clicar numa linha seleciona só ela) */
-    lista: function (uids) {
-      var self = this, U = global.UI, por = this._porUid(this.itens(null)); uids = arr(uids);
-      if (!U || !U.modal) return false;
-      var linhas = uids.map(function (u, i) { var it = por[u] || { nome: u }; return '<tr data-bsi-lin="' + esc(u) + '" style="cursor:pointer"><td>' + (i + 1) + "</td><td>" + esc(it.nome || u) + "</td><td>" + esc(it.tipoNome || "—") + "</td><td>" + esc(it.catNome || "—") + "</td></tr>"; }).join("");
-      U.modal("Seleção — " + uids.length + (uids.length === 1 ? " peça" : " peças"), '<div data-bsi="lista" style="max-height:60vh;overflow:auto"><table class="tabela" style="width:100%"><thead><tr><th>#</th><th>Peça</th><th>Tipo</th><th>Categoria</th></tr></thead><tbody>' + linhas + "</tbody></table></div><p class=\"muted\" style=\"margin:8px 0 0\">Clique numa linha para selecionar só ela.</p>",
-        [{ texto: "Fechar", classe: "ghost", onClick: function () { U.fecharModal(); } }]);
-      var box = global.document.querySelector('[data-bsi="lista"]');
-      if (box) box.onclick = function (ev) { var tr = ev.target.closest ? ev.target.closest("[data-bsi-lin]") : null; if (!tr) return; U.fecharModal(); var b = B(); try { b.selecionar([tr.getAttribute("data-bsi-lin")], "trocar"); } catch (e) {} };
-      return true;
-    },
-    propriedades: function () {
-      try {
-        var d = global.document, p = d.querySelector(".rv-props");
-        if (global.BimShell && global.BimShell.mostrarLateral) global.BimShell.mostrarLateral();
-        if (p && p.scrollIntoView) p.scrollIntoView({ block: "nearest" });
-        var s = this.selecao(); status(s.length > 1 ? "Propriedades: " + s.length + " selecionados — o valor diferente aparece como ‹vários›; mudar aplica a todas (um Ctrl+Z)." : "Propriedades da peça selecionada.");
-        return true;
-      } catch (e) { return false; }
-    },
-    /* alguma parede selecionada que ainda NÃO é Wood Frame? (o item "Converter para Wood Frame…" só vale com isso) */
-    temParedeNaoWf: function () {
-      var b = B(), est = null; try { est = b && b.editarEstado ? b.editarEstado().estado : null; } catch (e0) { est = null; }
-      var Q = global.WoodFrameQuadro, sel = {}, ok = false;
-      arr(this.selecao()).forEach(function (x) { sel[String(x).replace(/^edit:/, "")] = 1; });
-      arr(est && est.caixas).forEach(function (c) { if (c && c.tipo === "parede" && sel[String(c.id)] && !(Q && Q.ehWf(c))) ok = true; });
-      return ok;
-    },
-    /* CONVERTER PARA WOOD FRAME: abre a lista de tipos da seleção (a troca em lote que já existia) já filtrada em "Wood Frame ·" */
-    converterWoodFrame: function () {
-      var r = this.trocarTipo(), d = global.document;
-      if (r !== "tipo") return r;
-      try {
-        var bus = d.querySelector(".rv-props .bp1-tipos-busca");
-        if (bus) { bus.value = "Wood Frame"; bus.dispatchEvent(new global.Event("input", { bubbles: true })); }
-        status("Converter para Wood Frame: escolha o tipo na lista — vale para todas as paredes selecionadas (um Ctrl+Z desfaz).");
-      } catch (e) { /* sem lista aberta */ }
-      return r;
-    },
-    trocarTipo: function () {
-      var d = global.document; this.propriedades();
-      var bt = d.querySelector('.rv-props [data-bp1="tipo"]');
-      if (bt && !bt.disabled) { bt.click(); return "tipo"; }
-      var sp = d.querySelector('.rv-props [data-rv-p="mcrp:cat"]');
-      if (sp) { try { sp.focus(); } catch (e) {} status("Escolha o perfil novo na lista Perfil de Propriedades: vale para todas as peças selecionadas (um Ctrl+Z)."); return "perfil"; }
-      status("Esta seleção não tem tipo para trocar."); return null;
-    },
-    comando: function (id) { try { if (global.BimShell && global.BimShell.executar) { global.BimShell.executar(id); return true; } } catch (e) {} return false; },
-
-    /* ------------------------------------------------ o MENU do clique direito */
-    menuAberto: function () { return !!st.menu; },
-    /* ⚠ o Esc do menu escuta na JANELA (captura), como o Esc da seleção (js/bim.js S._selTeclas): no documento ele
-       chegaria depois — o Esc limpava a seleção e o menu ficava aberto. O S._selTeclas cede quando o menu está aberto. */
-    fecharMenu: function () { var m = st.menu; st.menu = null; if (m && m.el && m.el.parentNode) m.el.parentNode.removeChild(m.el); if (m && m.fora) { global.document.removeEventListener("pointerdown", m.fora, true); global.removeEventListener("keydown", m.tecla, true); } },
-    /* x, y: tela; uid: a peça sob o cursor (ou null); o: { vista: "3d"|id da vista 2D, ctrl, extras: [{id, rotulo, fn}] } */
-    abrirMenu: function (x, y, uid, o) {
-      o = o || {}; var self = this, d = global.document, b = B();
-      if (!d || !b) return false;
-      this.fecharMenu();
-      var vista = o.vista || "3d", itens = this.itens(vista), por = this._porUid(itens), alvo = uid ? por[uid] : null;
-      var sel = this.selecao();
-      /* a peça clicada fora da seleção vira a seleção (com Ctrl, soma) */
-      if (alvo && sel.indexOf(uid) < 0 && !(st.grupo && st.grupo.uids.indexOf(uid) >= 0)) { st.grupo = null; try { b.selecionar([uid], o.ctrl ? "somar" : "trocar"); } catch (eS) {} sel = this.selecao(); }
-      if (!alvo && sel.length) alvo = por[sel[sel.length - 1]] || null;
-      var extras = arr(o.extras);
-      if (!alvo && !extras.length) return false;
-      var m = d.createElement("div"); m.className = "rv-menu-doc bsi-menu"; m.setAttribute("data-bsi", "menu"); m.setAttribute("role", "menu");
-      var h = "";
-      function htmlExtra(it, i) { return '<div class="bsi-item" role="menuitem" tabindex="-1" data-bsi-extra="' + i + '"' + (it.id ? ' data-rv-menu-item="' + esc(it.id) + '"' : "") + ">" + esc(it.rotulo) + "</div>"; }
-      if (alvo) {
-        var crs = criterios(alvo, itens), alvosN = this.alvos().length || 1;
-        h += '<div class="bsi-cab" data-bsi="cab">' + esc(alvo.nome || alvo.catNome) + (alvo.tipoNome ? ' <span class="bsi-fraco">· ' + esc(alvo.tipoNome) + "</span>" : "") + "</div>";
-        /* o item de quem conhece a peça (ex.: "Detalhamento da peça…" do hidro) abre a lista; os demais extras seguem no fim */
-        extras.forEach(function (it, i) { if (it.topo) h += htmlExtra(it, i); });
-        h += '<div class="bsi-item bsi-temsub" data-bsi="sub" role="menuitem" aria-haspopup="true" tabindex="-1">Selecionar todas as instâncias <span class="bsi-seta">▸</span><div class="bsi-sub" data-bsi="submenu" role="menu">';
-        crs.forEach(function (c) {
-          h += '<div class="bsi-crit" data-bsi-crit="' + c.k + '"><div class="bsi-crit-nome">' + esc(c.rotulo) + ' <span class="bsi-fraco">· ' + esc(c.valor) + "</span></div>" +
-               '<div class="bsi-crit-bts"><button type="button" class="bsi-bt" data-bsi-sel="' + c.k + ':vista"' + (c.nVista ? "" : " disabled") + ' title="Só o que está visível nesta vista">Nesta vista <b>' + c.nVista + '</b></button>' +
-               '<button type="button" class="bsi-bt" data-bsi-sel="' + c.k + ':projeto" title="O projeto inteiro">No projeto <b>' + c.nProjeto + "</b></button></div></div>";
-        });
-        h += '<div class="bsi-dica">Ctrl + clique soma à seleção.</div></div></div>';
-        var ed = alvo.editavel, mod = modelador(), nIfc = !ed, invs = {};
-        var cmdFita = function (id) { try { return !!(global.BimRibbon && global.BimRibbon.comando && global.BimRibbon.comando(id)); } catch (eCf) { return false; } };
-        try { if (alvosN === 1 && /^edit:/.test(String(alvo.uid)) && global.BimVaoArr && global.BimVaoArr.acoes) global.BimVaoArr.acoes(String(alvo.uid).slice(5)).forEach(function (q) { invs[q.id] = 1; }); } catch (eIv) {}
-        var acoes = [
-          { a: "apagar", r: "Apagar", n: alvosN, tecla: "Delete" },
-          { a: "ocultar", r: "Ocultar na vista", n: alvosN },
-          { a: "isolar", r: "Isolar na vista", n: alvosN },
-          { a: "ocultar-cat", r: "Ocultar categoria · " + alvo.catNome },
-          { a: "mostrar", r: "Mostrar todos", off: !Object.keys(st.ocultos).length && !this._algoOculto() },
-          { sep: 1 },
-          { a: "mover", r: "Mover", tecla: "MV", off: !(ed && mod) },
-          { a: "copiar", r: "Copiar", tecla: "CO", off: !(ed && mod) },
-          /* 12/12/2026 (rodada 7 do especialista de interface): a Área de transferência sai da fita quando a seleção não cabe nela
-             (js/bimshell.js _ajustarFita, passo 4) — Copiar para colar e Colar moram também aqui, além do Ctrl+C / Ctrl+V */
-          { a: "copiar-area", r: "Copiar para colar", tecla: "Ctrl+C", n: alvosN, off: !(ed && mod && cmdFita("fx-copiar-area")) },
-          { a: "colar", r: "Colar", tecla: "Ctrl+V", off: !(mod && cmdFita("fx-colar") && global.BimFita && global.BimFita._clip && global.BimFita._clip.ids && global.BimFita._clip.ids.length) },
-          { a: "girar90", r: "Girar 90°", tecla: "Espaço", off: !(ed && mod && global.BimGirar90 && BimGirar90.pode()) },   /* peça solta (js/bimgirar90.js) */
-          { a: "elevar", r: "Elevar…", tecla: "EL", n: alvosN, off: !(ed && mod && global.BimElevarUI) },   /* ELEVAR (js/bimelevarui.js) */
-          { a: "apoiar", r: "Apoiar em…", tecla: "AE", n: alvosN, off: !(ed && mod && global.BimApoiarUI) },   /* APOIAR EM… (js/bimapoiarui.js) */
-          { a: "props", r: "Propriedades" + (alvosN > 1 ? " em lote" : "") },
-          { a: "trocar-tipo", r: "Trocar tipo/perfil…", off: !ed },
-          { a: "converter-wf", r: "Converter para Wood Frame…", n: alvosN, off: !(ed && mod && this.temParedeNaoWf()) },   /* WOOD FRAME: a troca de tipo em lote das paredes selecionadas (a mesma do seletor Tipo) já filtrada em "Wood Frame" */
-          { a: "inv-fora", r: "Inverter dentro/fora", tecla: "Espaço", off: !(invs.fora) },   /* PORTAS E JANELAS (js/vaoinverter.js) */
-          { a: "inv-mao", r: "Espelhar (mão)", tecla: "⇧ Espaço", off: !(invs.mao) },
-          { a: "lista", r: "Lista da seleção" }
-        ];
-        h += '<div class="bsi-sep"></div>';
-        acoes.forEach(function (c) {
-          if (c.sep) { h += '<div class="bsi-sep"></div>'; return; }
-          h += '<div class="bsi-item' + (c.off ? " bsi-off" : "") + '" role="menuitem" tabindex="-1" data-bsi-acao="' + c.a + '"' + (c.off ? ' aria-disabled="true"' : "") + ">" + esc(c.r) + (c.n > 1 ? " <b>(" + c.n + ")</b>" : "") + (c.tecla ? '<span class="bsi-tecla">' + c.tecla + "</span>" : "") + "</div>";
-        });
-      }
-      var noFim = extras.map(function (it, i) { return alvo && it.topo ? "" : htmlExtra(it, i); }).join("");
-      if (noFim) h += (alvo ? '<div class="bsi-sep"></div>' : "") + noFim;
-      m.innerHTML = h;
-      d.body.appendChild(m);
-      var r = m.getBoundingClientRect(), W = global.innerWidth || 1200, H = global.innerHeight || 800;
-      var L = Math.max(4, Math.min(x, W - r.width - 6)), T = Math.max(4, Math.min(y, H - r.height - 6));
-      m.style.left = L + "px"; m.style.top = T + "px";
-      if (L + r.width + 330 > W) m.classList.add("bsi-sub-esq");
-      /* mais comandos do que cabem na tela: o menu rola (css .bsi-alto) */
-      var alto = m.scrollHeight > m.clientHeight + 1;
-      if (alto) m.classList.add("bsi-alto");
-      var mm = { el: m, alvo: alvo ? alvo.uid : null, vista: vista };
-      mm.fora = function (ev) { if (!m.contains(ev.target)) self.fecharMenu(); };
-      mm.tecla = function (ev) { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); self.fecharMenu(); } };
-      st.menu = mm;
-      setTimeout(function () { if (st.menu !== mm) return; d.addEventListener("pointerdown", mm.fora, true); global.addEventListener("keydown", mm.tecla, true); }, 0);
-      m.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
-      m.onclick = function (ev) {
-        var t = ev.target, bt = t.closest ? t.closest("[data-bsi-sel]") : null;
-        if (bt) {
-          if (bt.disabled) return;
-          var ks = bt.getAttribute("data-bsi-sel").split(":");
-          self.fecharMenu(); self.selecionarPor(mm.alvo, ks[0], ks[1], vista, !!(ev.ctrlKey || ev.metaKey)); return;
-        }
-        var sub = t.closest ? t.closest('[data-bsi="sub"]') : null;
-        if (sub && !(t.closest && t.closest('[data-bsi="submenu"]'))) { sub.classList.toggle("bsi-aberto"); porSub(); return; }
-        var ac = t.closest ? t.closest("[data-bsi-acao]") : null;
-        if (ac) { if (ac.classList.contains("bsi-off")) return; self.fecharMenu(); self.acao(ac.getAttribute("data-bsi-acao"), mm.alvo); return; }
-        var ex = t.closest ? t.closest("[data-bsi-extra]") : null;
-        if (ex) { var it = extras[+ex.getAttribute("data-bsi-extra")]; self.fecharMenu(); if (it && typeof it.fn === "function") it.fn(); }
-      };
-      var subEl = m.querySelector('[data-bsi="sub"]');
-      /* no menu que rola o submenu é "fixed": acompanha a linha dele e não passa da tela */
-      function porSub() {
-        var s = alto && subEl ? subEl.querySelector('[data-bsi="submenu"]') : null; if (!s || !subEl.classList.contains("bsi-aberto")) return;
-        var q = m.getBoundingClientRect(), l = subEl.getBoundingClientRect(), k = s.getBoundingClientRect();
-        s.style.left = Math.max(4, m.classList.contains("bsi-sub-esq") ? q.left - k.width : q.right) + "px";
-        s.style.top = Math.max(4, Math.min(l.top - 5, H - k.height - 6)) + "px";
-      }
-      if (alto) m.addEventListener("scroll", porSub);
-      if (subEl) subEl.addEventListener("mouseenter", function () { subEl.classList.add("bsi-aberto"); porSub(); });
-      return true;
-    },
-    _algoOculto: function () { var b = B(); try { return !!(b && b.algoOculto && b.algoOculto()); } catch (e) { return false; } },
-    acao: function (a, uidAlvo) {
-      var alvos = this.alvos(), it = uidAlvo ? this._porUid(this.itens(null))[uidAlvo] : null;
-      if (a === "apagar") return this.apagar(alvos);
-      if (a === "ocultar") return this.ocultar(alvos);
-      if (a === "isolar") return this.isolar(alvos);
-      if (a === "ocultar-cat") return this.ocultarCategoria(it ? it.cat : null);
-      if (a === "mostrar") return this.mostrarTodos();
-      if (a === "mover") return this.comando("mover-preciso");
-      if (a === "copiar") return this.comando("copiar");
-      if (a === "copiar-area") return this.comando("fx-copiar-area");
-      if (a === "colar") return this.comando("fx-colar");
-      if (a === "girar90") return !!(global.BimGirar90 && BimGirar90.girar(90));
-      if (a === "elevar") return this.comando("elevar");
-      if (a === "apoiar") return this.comando("apoiar");
-      if (a === "props") return this.propriedades();
-      if (a === "trocar-tipo") return this.trocarTipo();
-      if (a === "converter-wf") return this.converterWoodFrame();
-      if ((a === "inv-fora" || a === "inv-mao") && uidAlvo && global.BimVaoArr && global.BimVaoArr.inverter) return global.BimVaoArr.inverter(a === "inv-fora" ? "fora" : "mao", String(uidAlvo).replace(/^edit:/, ""));
-      if (a === "lista") return this.lista(alvos);
-      return null;
-    },
-    /* o clique direito da vista 2D (js/bim2dui.js não precisa saber: o ouvinte é o do documento, js/gestao.js) */
-    estado: function () { return { ocultos: Object.keys(st.ocultos).length, meiotom: Object.keys(st.meiotom).length, isolado: st.isolado, grupo: st.grupo ? { n: st.grupo.uids.length, crit: st.grupo.crit } : null, ultimo: st.ultimo, menu: st.menu ? { alvo: st.menu.alvo, vista: st.menu.vista } : null }; }
-  };
-
-  global.BimSelInst = BimSelInst;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimSelInst;
+/*RA:7bdfc3bd9329dbd5f9731fa76e42717f:b2236d63e7cf01acd2ecc202ecfa6bdc*/
+(function (a) {
+"use strict";
+function b(y) { return Array.isArray(y) ? y : []; }
+function c(y) { return y == null ? "" : String(y); }
+function d(y) { return c(y).replace(/[&<>"]/g, function (z) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[z]; }); }
+var e = ["tipo", "desc", "pronta", "cat", "dn"];
+var f = { tipo: "Do mesmo tipo", desc: "Com a mesma descrição", pronta: "Da mesma peça pronta", cat: "Da mesma categoria", dn: "Do mesmo sistema e DN" };
+var g = { tipo: "mesmo tipo", desc: "mesma descrição", pronta: "mesma peça pronta", cat: "mesma categoria", dn: "mesmo sistema e DN" };
+var h = {
+IFCWALL: "Paredes", IFCWALLSTANDARDCASE: "Paredes", IFCCURTAINWALL: "Fachadas-cortina", IFCSLAB: "Lajes e pisos", IFCCOLUMN: "Pilares",
+IFCBEAM: "Vigas", IFCMEMBER: "Barras", IFCPLATE: "Chapas", IFCRAILING: "Guarda-corpos e corrimãos", IFCMECHANICALFASTENER: "Parafusos e chumbadores",
+IFCFASTENER: "Fixadores", IFCDOOR: "Portas", IFCWINDOW: "Janelas", IFCSTAIR: "Escadas", IFCSTAIRFLIGHT: "Lances de escada", IFCRAMP: "Rampas",
+IFCRAMPFLIGHT: "Lances de rampa", IFCROOF: "Coberturas", IFCCOVERING: "Revestimentos e forros", IFCFOOTING: "Fundações", IFCPILE: "Estacas",
+IFCPIPESEGMENT: "Tubos", IFCPIPEFITTING: "Conexões", IFCFLOWTERMINAL: "Aparelhos", IFCSANITARYTERMINAL: "Louças e metais",
+IFCDUCTSEGMENT: "Dutos", IFCDUCTFITTING: "Conexões de duto", IFCCABLECARRIERSEGMENT: "Eletrocalhas e eletrodutos", IFCCABLECARRIERFITTING: "Conexões elétricas",
+IFCLIGHTFIXTURE: "Luminárias", IFCELECTRICAPPLIANCE: "Equipamentos elétricos", IFCOUTLET: "Tomadas", IFCSWITCHINGDEVICE: "Interruptores",
+IFCELECTRICDISTRIBUTIONBOARD: "Quadros elétricos", IFCPROTECTIVEDEVICE: "Dispositivos de proteção", IFCCABLESEGMENT: "Cabos", IFCJUNCTIONBOX: "Caixas de passagem", IFCCABLEFITTING: "Conexões elétricas",
+IFCVALVE: "Registros e válvulas", IFCWASTETERMINAL: "Ralos e caixas", IFCFIRESUPPRESSIONTERMINAL: "Sprinklers e hidrantes", IFCFLOWSEGMENT: "Tubos", IFCFLOWFITTING: "Conexões", IFCFLOWSTORAGEDEVICE: "Reservatórios",
+IFCBUILDINGELEMENTPROXY: "Elementos genéricos", IFCFURNISHINGELEMENT: "Mobiliário", IFCFURNITURE: "Mobiliário", IFCSPACE: "Ambientes",
+IFCREINFORCINGBAR: "Armaduras", IFCREINFORCINGMESH: "Telas de armadura", IFCGEOGRAPHICELEMENT: "Terreno", IFCSITE: "Terreno", IFCTANK: "Tanques"
+};
+function i(y) {
+var z = c(y).toUpperCase();
+if (h[z]) return h[z];
+return z ? z.replace(/^IFC/, "").toLowerCase().replace(/^./, function (A) { return A.toUpperCase(); }) : "Sem categoria";
+}
+function j(y, z) { var A = y ? y[z] : null; return A == null || A === "" ? null : String(A); }
+function k(y, z) {
+if (z === "tipo") return c(y.tipoNome || y.tipo);
+if (z === "desc") return c(y.desc);
+if (z === "pronta") return c(y.prontaNome || "peça pronta");
+if (z === "cat") return c(y.catNome || y.cat);
+if (z === "dn") return c(y.dnNome || y.dn);
+return "";
+}
+function l(y, z, A, B) {
+var C = j(y, A); if (!C) return [];
+var D = [], E = {};
+b(z).forEach(function (F) {
+if (!F || !F.uid || E[F.uid]) return;
+if (B === "vista" && !F.vis) return;
+if (j(F, A) !== C) return;
+E[F.uid] = 1; D.push(F.uid);
+});
+return D;
+}
+function m(y, z) {
+if (!y) return [];
+var A = [];
+e.forEach(function (B) {
+if (!j(y, B)) return;
+A.push({ k: B, rotulo: f[B], valor: k(y, B), nVista: l(y, z, B, "vista").length, nProjeto: l(y, z, B, "projeto").length });
+});
+return A;
+}
+function n(y, z, A) {
+return g[y] + (z ? " · " + k(z, y) : "") + " · " + (A === "vista" ? "nesta vista" : "no projeto");
+}
+function o(y, z) { return y + (y === 1 ? " selecionado" : " selecionados") + (z ? " (" + z + ")" : ""); }
+function p(y, z) {
+var A = {}, B = {}, C = {};
+b(z).forEach(function (G) {
+if (!G || !G.uid) return; A[G.uid] = G;
+var H = j(G, "pronta"); if (H && /^pronta:/.test(H)) { (B[H] = B[H] || []).push(G.uid); C[H] = G.prontaNome || "peça pronta"; }
+});
+var D = { livres: [], fixas: [], ifc: [], parciais: [] }, E = {}, F = {};
+b(y).forEach(function (G) {
+if (F[G]) return; F[G] = 1;
+var H = A[G];
+if (!H || !H.editavel) { D.ifc.push(G); return; }
+if (H.fixo) D.fixas.push(G); else D.livres.push(G);
+var I = j(H, "pronta"); if (I && B[I]) (E[I] = E[I] || []).push(G);
+});
+Object.keys(E).forEach(function (G) {
+if (E[G].length >= B[G].length) return;
+D.parciais.push({ pronta: G, nome: C[G], nSel: E[G].length, nTotal: B[G].length, resto: B[G].filter(function (H) { return !F[H]; }) });
+});
+return D;
+}
+function q(y, z) {
+var A = b(y).filter(function (B) { return /^edit:/.test(B); }).map(function (B) { return { op: "apagar", id: B.slice(5) }; });
+if (!A.length) return null;
+return { op: "lote", id: "si-" + (z != null ? z : Date.now().toString(36)), origem: "selecionar-instancias", pedido: "Apagar " + A.length + (A.length === 1 ? " elemento" : " elementos"), ops: A };
+}
+function r() { return a.BIM || null; }
+function s(y) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(y); } catch (z) {} }
+function t(y, z) { try { if (a.UI && a.UI.toast) a.UI.toast(y, z || "info"); } catch (A) {} }
+function u() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (y) { return false; } }
+function v(y) { return c(y).replace(/\s*\((sintétic[ao]|sintético)[^)]*\)\s*$/i, "").trim(); }
+var w = { ocultos: {}, isolado: false, grupo: null, ultimo: null, menu: null, seq: 0, meiotom: {}, ctx3: false };
+var x = {
+CRIT: e, nomeCat: i, agrupar: l, criterios: m, planoApagar: p, opsApagar: q,
+textoStatus: o, textoCriterio: n, rotuloValor: k,
+ativo: function () { var y = r(); return !!(y && y.editarEstado && y.selecionar); },
+visiveis: function (y) {
+var z = r(), A = {};
+if (y == null) return A;
+try {
+if (y === "3d") { (z && z.uidsNaVista3d ? z.uidsNaVista3d() : []).forEach(function (G) { A[G] = 1; }); return A; }
+var B = a.Bim2D, C = B && B._cache ? B._cache[y] : null, D = C && C.dados;
+if (!D) return A;
+var E = a.BimSelecao, F = C.vb;
+if (E && E.pecasDoDesenho && E.pegaJanela && F && F.w > 0 && F.h > 0) {
+E.pegaJanela({ x0: F.x, y0: F.y, x1: F.x + F.w, y1: F.y + F.h, modo: "cruzando" }, E.pecasDoDesenho(D)).forEach(function (G) { A[G] = 1; });
+return A;
+}
+b(D.cortes).forEach(function (G) { if (G && G.u) A[G.u] = 1; b(G && G.partes).forEach(function (H) { if (H && H.u) A[H.u] = 1; }); });
+b(D.linhasUd).forEach(function (G) { if (G && G.u) A[G.u] = 1; });
+b(D.acima).forEach(function (G) { if (G && G.u) A[G.u] = 1; });
+} catch (G) {}
+return A;
+},
+itens: function (y) {
+var z = r(); if (!z) return [];
+var A = []; try { A = b(z.elementos); } catch (N) { A = []; }
+var B = null; try { B = z.editarEstado().estado; } catch (N) { B = null; }
+var C = {}; b(B && B.caixas).forEach(function (N) { if (N) C[String(N.id)] = N; });
+var D = null; try { var E = a.BimPropsUI, F = E && E.ativo && E.ativo() && E.contextoTela ? E.contextoTela() : null; D = F ? F.res : null; } catch (N) { D = null; }
+var G = a.MetalProntas, H = {};
+try { if (G && G.prontas) G.prontas(B ? B.caixas : []).forEach(function (N) { var O = N.tipo && G.TIPOS ? G.TIPOS[N.tipo] : null; H[N.id] = O ? O.rotulo : "Peça pronta"; }); } catch (N) {}
+var I = a.BimPrecisao, J = this.visiveis(y), K = [], L = {}, M = {};
+b(B && B.instalacoes && B.instalacoes.trechos).forEach(function (N) { if (N && N.id != null) M["edit:" + N.id] = N; });
+A.forEach(function (N) {
+if (!N || !N.uid || L[N.uid]) return; L[N.uid] = 1;
+var O = String(N.uid), P = { uid: O, cat: c(N.tipo).toUpperCase() || null, catNome: i(N.tipo), tipo: null, tipoNome: null, desc: null, pronta: null, prontaNome: null,
+vis: !!J[O], fixo: false, editavel: /^edit:/.test(O), nome: v(N.nome) };
+if (P.editavel) {
+var Q = O.slice(5), R = C[Q], S = D && D.porId ? D.porId[Q] : null;
+try { P.fixo = !!(I && I.fixado && B && I.fixado(B, Q)); } catch ($) { P.fixo = !!(R && R.fixo); }
+if (R && R.tipo === "metal" && R.metal) {
+var T = R.metal, U = T.perfil && (T.perfil.cat || T.perfil.forma);
+if (T.kind === "perfil") { P.tipo = "metal|perfil|" + c(U || T.perfilRotulo); P.tipoNome = c(T.perfilRotulo || U); }
+else if (T.kind === "chapa") { var V = Math.round((+T.t || 0) * 10000) / 10; P.tipo = "metal|chapa|" + V; P.tipoNome = "Chapa #" + String(V).replace(".", ",") + " mm"; }
+else if (T.kind) { P.tipo = "metal|" + T.kind + "|" + c(T.id || T.D); P.tipoNome = v(a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(R) : T.papel); }
+P.desc = c(T.papel) || null;
+P.nome = a.BimMetal && a.BimMetal.nome ? a.BimMetal.nome(R) : P.nome;
+} else if (S) {
+if (S.tipoId != null && S.tipoId !== "") { P.tipo = S.categoria + "|" + S.tipoId; P.tipoNome = c(S.tipoNome || S.tipoId); }
+if (S.nomeCategoria) P.catNome = P.catNome === "Sem categoria" ? S.nomeCategoria : P.catNome;
+P.desc = R ? (c(R.descricao || R.nome) || null) : null;
+} else if (R) {
+var W = R.tipoParede && (R.tipoParede.id || R.tipoParede.nome), X = R.perfil && (R.perfil.cat || R.perfil.forma);
+var Y = W || X || (isFinite(+R.espessura) ? "e" + Math.round(+R.espessura * 1000) : "");
+if (Y) { P.tipo = R.tipo + "|" + Y; P.tipoNome = W ? c(R.tipoParede.nome || W) : (X ? c(X) : i(N.tipo) + " " + Math.round(+R.espessura * 100) + " cm"); }
+P.desc = c(R.descricao || R.nome) || null;
+}
+if (R && R.pronta) { P.pronta = "pronta:" + R.pronta; P.prontaNome = H[String(R.pronta)] || "Peça pronta"; }
+else if (R && R.galpao) { P.pronta = "galpao:" + R.galpao; P.prontaNome = "Galpão"; }
+} else {
+if (N.familia) { P.tipo = "ifc|" + P.cat + "|" + N.familia; P.tipoNome = c(N.familia); }
+P.desc = c(N.nomeIfc || N.descricao) || null;
+}
+var Z = M[O];
+if (Z && isFinite(+Z.dn) && +Z.dn > 0) { var _ = a.BimInst && a.BimInst.SISTEMAS ? a.BimInst.SISTEMAS[Z.sistema] : null; P.dn = c(Z.sistema) + "|" + (+Z.dn); P.dnNome = (_ ? _.nome : c(Z.sistema)) + " DN " + (+Z.dn); }
+K.push(P);
+});
+return K;
+},
+_porUid: function (y) { var z = {}; b(y).forEach(function (A) { z[A.uid] = A; }); return z; },
+selecao: function () { var y = r(); try { return (y && y.selecao ? y.selecao().uids : []) || []; } catch (z) { return []; } },
+alvos: function () {
+var y = this.selecao();
+if (w.grupo && w.grupo.uids.length && (!y.length || y.every(function (z) { return w.grupo.uids.indexOf(z) >= 0; }))) return w.grupo.uids.slice();
+return y;
+},
+selecionarPor: function (y, z, A, B, C) {
+var D = this.itens(B), E = this._porUid(D)[y]; if (!E) return [];
+var F = l(E, D, z, A), G = n(z, E, A), H = r();
+var I = F.filter(function (L) { return /^edit:/.test(L); }), J = F.filter(function (L) { return !/^edit:/.test(L); });
+var K = [];
+if (!E.editavel) {
+w.grupo = { uids: J, crit: G };
+try { H.selecionar([y], "trocar"); } catch (L) {}
+K = J;
+s(o(J.length, G) + " — peças do IFC importado: Ocultar, Isolar e Ocultar categoria e Apagar (oculta e marca como removida) valem para elas.");
+} else {
+w.grupo = null;
+try { K = H.selecionar(I, C ? "somar" : "trocar") || []; } catch (L) { K = []; }
+s(o(K.length, G) + ". Esc limpa; Delete apaga (Ctrl+Z desfaz).");
+}
+w.ultimo = { k: z, escopo: A, crit: G, n: K.length, uids: K.slice(), alvo: y };
+return K;
+},
+_vistas2d: function () { var y = a.Bim2D; if (!y || !y._cache) return; Object.keys(y._cache).forEach(function (z) { if (/^d2t-/.test(z)) return; try { y.atualizar(z); } catch (A) {} }); },
+revelando: function () { return !!w.revelando; },
+ocultosMapa: function () { return w.ocultos; },
+revelar: function (y) {
+var z = r(); w.revelando = y === undefined ? !w.revelando : !!y;
+if (w.revelando) {
+if (!Object.keys(w.ocultos).length) { w.revelando = false; s("Nada está oculto ou isolado temporariamente."); return false; }
+var A = w.ocultos, B = w.isolado, C = w.meiotom;
+this._limpezaMuda = true; try { if (z && z.restaurarVisibilidade) z.restaurarVisibilidade(); } catch (D) {} this._limpezaMuda = false;
+w.ocultos = A; w.isolado = B; w.revelando = true; w.meiotom = C;
+this._vistas2d(); s("Revelando ocultos: o que estava oculto aparece em magenta. Selecione e use Reexibir; desligue para esconder de novo.");
+} else { this._aplicarOcultos(); s("Ocultos escondidos de novo."); }
+return w.revelando;
+},
+reexibir: function (y) {
+var z = r(), A = 0; y = b(y);
+y.forEach(function (F) { if (w.ocultos[F]) { delete w.ocultos[F]; A++; } });
+var B = w.ocultos, C = w.isolado, D = w.revelando, E = w.meiotom;
+this._limpezaMuda = true; try { if (z && z.restaurarVisibilidade) z.restaurarVisibilidade(); } catch (F) {} this._limpezaMuda = false;
+w.ocultos = B; w.isolado = C; w.revelando = D; w.meiotom = E;
+if (!Object.keys(w.ocultos).length) { w.isolado = false; w.revelando = false; }
+this._aplicarOcultos();
+s(A ? A + (A === 1 ? " peça reexibida" : " peças reexibidas") + "." : "Nada para reexibir na seleção.");
+return A;
+},
+_aplicarOcultos: function () { var y = r(), z = this; if (w.revelando) { z._vistas2d(); return 0; } if (!y || !y.ocultarUids) return 0; z._meioTom3d(); var A = Object.keys(w.ocultos); var B = A.length ? y.ocultarUids(A) : 0; z._vistas2d(); return B; },
+_meioTom3d: function () { var y = r(), z = Object.keys(w.meiotom); if (!z.length && !w.ctx3) return 0; if (!y || !y.meioTom3d) return 0; var A = y.meioTom3d(z); w.ctx3 = z.length > 0; return A; },
+meioTomMapa: function () { return w.meiotom; },
+meioTom: function () { return Object.keys(w.meiotom); },
+isolarComContexto: function (y, z) {
+y = b(y); z = z || {}; if (!y.length) { s("Nada selecionado para isolar."); return 0; }
+var A = {}, B = {}, C = this, D = r();
+y.forEach(function (I) { A[I] = 1; });
+b(z.meiotom).forEach(function (I) { if (!A[I]) B[I] = 1; });
+var E = Object.keys(w.ocultos).some(function (I) { return A[I] || B[I]; });
+if (E && D && D.restaurarVisibilidade) { var F = w.ocultos; try { D.restaurarVisibilidade(); } catch (I) {} w.ocultos = F; }
+var G = z.ocultar ? b(z.ocultar) : this.itens(null).map(function (I) { return I.uid; });
+G.forEach(function (I) { if (!A[I] && !B[I]) w.ocultos[I] = 1; });
+Object.keys(A).concat(Object.keys(B)).forEach(function (I) { delete w.ocultos[I]; });
+w.meiotom = B; w.isolado = true; w.revelando = false;
+this._tirarDaSelecao(Object.keys(B));
+this._aplicarOcultos();
+var H = Object.keys(B).length;
+s("Isoladas " + y.length + (y.length === 1 ? " peça" : " peças") + " com a arquitetura de fundo em meio-tom (" + H + (H === 1 ? " peça" : " peças") + "; temporário). Mostrar todos traz o resto de volta.");
+return y.length;
+},
+ocultar: function (y) {
+y = b(y); if (!y.length) { s("Nada selecionado para ocultar."); return 0; }
+y.forEach(function (z) { w.ocultos[z] = 1; });
+this._tirarDaSelecao(y);
+this._aplicarOcultos();
+s(y.length + (y.length === 1 ? " peça oculta" : " peças ocultas") + " (temporário). Mostrar todos traz de volta.");
+return y.length;
+},
+isolar: function (y) {
+y = b(y); if (!y.length) { s("Nada selecionado para isolar."); return 0; }
+var z = {}; y.forEach(function (A) { z[A] = 1; });
+this.itens(null).forEach(function (A) { if (!z[A.uid]) w.ocultos[A.uid] = 1; });
+y.forEach(function (A) { delete w.ocultos[A]; });
+w.isolado = true; w.meiotom = {};
+this._aplicarOcultos();
+s("Isoladas " + y.length + (y.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz o resto de volta.");
+return y.length;
+},
+ocultarCategoria: function (y) {
+if (!y) return 0;
+var z = this.itens(null).filter(function (A) { return A.cat === y; }).map(function (A) { return A.uid; });
+if (!z.length) return 0;
+z.forEach(function (A) { w.ocultos[A] = 1; });
+this._tirarDaSelecao(z);
+this._aplicarOcultos();
+s("Categoria " + i(y) + " oculta: " + z.length + (z.length === 1 ? " peça" : " peças") + " (temporário). Mostrar todos traz de volta.");
+return z.length;
+},
+mostrarTodos: function () {
+var y = Object.keys(w.ocultos).length;
+w.ocultos = {}; w.isolado = false; w.revelando = false; w.meiotom = {};
+var z = r(); try { if (z && z.restaurarVisibilidade) z.restaurarVisibilidade(); } catch (A) {}
+this._meioTom3d();
+this._vistas2d();
+s("Tudo visível de novo" + (y ? " (" + y + (y === 1 ? " peça voltou)." : " peças voltaram).") : "."));
+return y;
+},
+ocultos: function () { return Object.keys(w.ocultos); },
+estadoTemp: function () {
+var y = function (z) { var A = {}; Object.keys(z || {}).forEach(function (B) { A[B] = z[B]; }); return A; };
+return { ocultos: y(w.ocultos), meiotom: y(w.meiotom), isolado: !!w.isolado, revelando: !!w.revelando };
+},
+restaurarTemp: function (y) {
+if (!y || !(Object.keys(y.ocultos || {}).length || Object.keys(y.meiotom || {}).length)) return 0;
+w.ocultos = y.ocultos; w.meiotom = y.meiotom; w.isolado = !!y.isolado; w.revelando = !!y.revelando;
+return this._aplicarOcultos();
+},
+_limparOcultos: function () {
+var y = !!(Object.keys(w.ocultos).length || Object.keys(w.meiotom).length || w.revelando), z = this;
+w.ocultos = {}; w.isolado = false; w.revelando = false; w.meiotom = {};
+if (y && !this._limpezaMuda) setTimeout(function () { try { z._vistas2d(); } catch (A) {} }, 0);
+},
+temTemp: function () { return !!(Object.keys(w.ocultos).length || Object.keys(w.meiotom).length || w.revelando); },
+aposRebuild: function () { if ((!Object.keys(w.ocultos).length && !Object.keys(w.meiotom).length) || w.revelando) return; var y = r(); try { if (Object.keys(w.meiotom).length) this._meioTom3d(); if (y && y.ocultarUids && Object.keys(w.ocultos).length) y.ocultarUids(Object.keys(w.ocultos)); } catch (z) {} },
+_tirarDaSelecao: function (y) {
+var z = {}; b(y).forEach(function (D) { z[D] = 1; });
+var A = this.selecao(), B = A.filter(function (D) { return !z[D]; });
+if (B.length !== A.length) { var C = r(); try { C.selecionar(B, "trocar"); } catch (D) {} }
+if (w.grupo) w.grupo.uids = w.grupo.uids.filter(function (D) { return !z[D]; });
+},
+apagar: function (y, z) {
+y = b(y); var A = this;
+if (!y.length) { s("Nada selecionado para apagar."); return { ok: false }; }
+var B = this.itens(null), C = p(y, B);
+if (!C.livres.length && !C.fixas.length && !C.ifc.length) { s("Nada selecionado para apagar."); return { ok: false, ifc: 0 }; }
+if (C.parciais.length && !z) { this._dlgPronta(y, C); return { ok: false, pergunta: "pronta" }; }
+if (C.fixas.length && z !== "livres" && z !== "inteira-livres") { this._dlgFixas(y, C, z); return { ok: false, pergunta: "fixas" }; }
+var D = C.livres.slice();
+if (z === "inteira" || z === "inteira-livres") {
+var E = this._porUid(B);
+C.parciais.forEach(function (F) { F.resto.forEach(function (G) { if (E[G] && !E[G].fixo && D.indexOf(G) < 0) D.push(G); }); });
+}
+return this._executarApagar(D, C.fixas.length, C.ifc);
+},
+_executarApagar: function (y, z, A) {
+var B = r(), C = q(y, (++w.seq) + "-" + Date.now().toString(36)), D = [];
+try { D = A && A.length && B && B.opsApagarIfc ? b(B.opsApagarIfc(A)) : []; } catch (F) { D = []; }
+if (D.length) { C = C || { op: "lote", id: "si-" + (++w.seq) + "-" + Date.now().toString(36), origem: "selecionar-instancias", pedido: "Apagar", ops: [] }; C.ops = C.ops.concat(D); C.pedido = "Apagar " + C.ops.length + (C.ops.length === 1 ? " elemento" : " elementos"); y = y.concat(A); }
+if (!C || !B || !B.editarLote) return { ok: false };
+try { B.selecionar([], "trocar"); } catch (F) {}
+var E = !!B.editarLote(C);
+w.grupo = null;
+s(E ? y.length + (y.length === 1 ? " elemento apagado" : " elementos apagados") + " (Ctrl+Z desfaz" + (y.length > 1 ? " de uma vez" : "") + ")." + (z ? " " + z + (z === 1 ? " fixado ficou" : " fixados ficaram") + ": use Desafixar antes." : "") : "O editor recusou o apagar.");
+return { ok: E, n: y.length, fixas: z || 0 };
+},
+interceptarApagar: function (y) {
+var z = r(), A = null; try { A = z && z.editarEstado ? z.editarEstado().estado : null; } catch (H) { A = null; }
+var B = b(A && A.caixas), C = {}, D = false;
+b(y).forEach(function (H) { C[String(H).replace(/^edit:/, "")] = 1; });
+for (var E = 0; E < B.length && !D; E++) if (B[E] && B[E].pronta && C[String(B[E].id)]) D = true;
+if (!D) return false;
+var F = b(y).map(function (H) { H = String(H); return /^edit:/.test(H) ? H : "edit:" + H; });
+var G = p(F, this.itens(null));
+if (!G.parciais.length) return false;
+this._dlgPronta(F, G);
+return true;
+},
+_dlgPronta: function (y, z) {
+var A = this, B = a.UI; if (!B || !B.modal) { this.apagar(y, "selecionadas"); return; }
+var C = '<div data-bsi="dlg-pronta"><p style="margin:0 0 8px">' + z.parciais.map(function (D) {
+return "A seleção tem <b>" + D.nSel + "</b> de <b>" + D.nTotal + "</b> peças de <b>" + d(D.nome) + "</b> (peça pronta).";
+}).join("<br>") + "</p><p class=\"muted\" style=\"margin:0\">Apagar só o que está selecionado deixa o resto da peça pronta no modelo; apagar a peça inteira tira todas as barras, chapas e parafusos dela. Um Ctrl+Z desfaz.</p>" +
+(z.fixas.length ? '<p style="margin:8px 0 0">' + z.fixas.length + " peça(s) fixada(s) ficam (use Desafixar antes).</p>" : "") + "</div>";
+B.modal("Apagar parte de uma peça pronta", C, [
+{ texto: "Apagar só as selecionadas", classe: "primary", onClick: function () { B.fecharModal(); A.apagar(y, z.fixas.length ? "livres" : "selecionadas"); } },
+{ texto: "Apagar a peça pronta inteira", onClick: function () { B.fecharModal(); A.apagar(y, z.fixas.length ? "inteira-livres" : "inteira"); } },
+{ texto: "Cancelar", classe: "ghost", onClick: function () { B.fecharModal(); s("Nada foi apagado."); } }
+]);
+},
+_dlgFixas: function (y, z) {
+var A = this, B = a.UI; if (!B || !B.modal) { this.apagar(y, "livres"); return; }
+var C = '<div data-bsi="dlg-fixas"><p style="margin:0 0 8px"><b>' + z.fixas.length + "</b> " + (z.fixas.length === 1 ? "peça está fixada" : "peças estão fixadas") + " e não " + (z.fixas.length === 1 ? "sai" : "saem") + " (use Desafixar antes).</p>" +
+(z.livres.length ? "<p style=\"margin:0\">Apagar as outras <b>" + z.livres.length + "</b>?</p>" : "<p style=\"margin:0\">Não sobra nada livre para apagar.</p>") + "</div>";
+var D = [];
+if (z.livres.length) D.push({ texto: "Apagar as " + z.livres.length + " livres", classe: "primary", onClick: function () { B.fecharModal(); A.apagar(y, "livres"); } });
+D.push({ texto: "Cancelar", classe: "ghost", onClick: function () { B.fecharModal(); s("Nada foi apagado."); } });
+B.modal("Peças fixadas na seleção", C, D);
+},
+lista: function (y) {
+var z = this, A = a.UI, B = this._porUid(this.itens(null)); y = b(y);
+if (!A || !A.modal) return false;
+var C = y.map(function (E, F) { var G = B[E] || { nome: E }; return '<tr data-bsi-lin="' + d(E) + '" style="cursor:pointer"><td>' + (F + 1) + "</td><td>" + d(G.nome || E) + "</td><td>" + d(G.tipoNome || "—") + "</td><td>" + d(G.catNome || "—") + "</td></tr>"; }).join("");
+A.modal("Seleção — " + y.length + (y.length === 1 ? " peça" : " peças"), '<div data-bsi="lista" style="max-height:60vh;overflow:auto"><table class="tabela" style="width:100%"><thead><tr><th>#</th><th>Peça</th><th>Tipo</th><th>Categoria</th></tr></thead><tbody>' + C + "</tbody></table></div><p class=\"muted\" style=\"margin:8px 0 0\">Clique numa linha para selecionar só ela.</p>",
+[{ texto: "Fechar", classe: "ghost", onClick: function () { A.fecharModal(); } }]);
+var D = a.document.querySelector('[data-bsi="lista"]');
+if (D) D.onclick = function (E) { var F = E.target.closest ? E.target.closest("[data-bsi-lin]") : null; if (!F) return; A.fecharModal(); var G = r(); try { G.selecionar([F.getAttribute("data-bsi-lin")], "trocar"); } catch (H) {} };
+return true;
+},
+propriedades: function () {
+try {
+var y = a.document, z = y.querySelector(".rv-props");
+if (a.BimShell && a.BimShell.mostrarLateral) a.BimShell.mostrarLateral();
+if (z && z.scrollIntoView) z.scrollIntoView({ block: "nearest" });
+var A = this.selecao(); s(A.length > 1 ? "Propriedades: " + A.length + " selecionados — o valor diferente aparece como ‹vários›; mudar aplica a todas (um Ctrl+Z)." : "Propriedades da peça selecionada.");
+return true;
+} catch (B) { return false; }
+},
+temParedeNaoWf: function () {
+var y = r(), z = null; try { z = y && y.editarEstado ? y.editarEstado().estado : null; } catch (D) { z = null; }
+var A = a.WoodFrameQuadro, B = {}, C = false;
+b(this.selecao()).forEach(function (D) { B[String(D).replace(/^edit:/, "")] = 1; });
+b(z && z.caixas).forEach(function (D) { if (D && D.tipo === "parede" && B[String(D.id)] && !(A && A.ehWf(D))) C = true; });
+return C;
+},
+converterWoodFrame: function () {
+var y = this.trocarTipo(), z = a.document;
+if (y !== "tipo") return y;
+try {
+var A = z.querySelector(".rv-props .bp1-tipos-busca");
+if (A) { A.value = "Wood Frame"; A.dispatchEvent(new a.Event("input", { bubbles: true })); }
+s("Converter para Wood Frame: escolha o tipo na lista — vale para todas as paredes selecionadas (um Ctrl+Z desfaz).");
+} catch (B) { }
+return y;
+},
+trocarTipo: function () {
+var y = a.document; this.propriedades();
+var z = y.querySelector('.rv-props [data-bp1="tipo"]');
+if (z && !z.disabled) { z.click(); return "tipo"; }
+var A = y.querySelector('.rv-props [data-rv-p="mcrp:cat"]');
+if (A) { try { A.focus(); } catch (B) {} s("Escolha o perfil novo na lista Perfil de Propriedades: vale para todas as peças selecionadas (um Ctrl+Z)."); return "perfil"; }
+s("Esta seleção não tem tipo para trocar."); return null;
+},
+comando: function (y) { try { if (a.BimShell && a.BimShell.executar) { a.BimShell.executar(y); return true; } } catch (z) {} return false; },
+menuAberto: function () { return !!w.menu; },
+fecharMenu: function () { var y = w.menu; w.menu = null; if (y && y.el && y.el.parentNode) y.el.parentNode.removeChild(y.el); if (y && y.fora) { a.document.removeEventListener("pointerdown", y.fora, true); a.removeEventListener("keydown", y.tecla, true); } },
+abrirMenu: function (y, z, A, B) {
+B = B || {}; var C = this, D = a.document, E = r();
+if (!D || !E) return false;
+this.fecharMenu();
+var F = B.vista || "3d", G = this.itens(F), H = this._porUid(G), I = A ? H[A] : null;
+var J = this.selecao();
+if (I && J.indexOf(A) < 0 && !(w.grupo && w.grupo.uids.indexOf(A) >= 0)) { w.grupo = null; try { E.selecionar([A], B.ctrl ? "somar" : "trocar"); } catch (ea) {} J = this.selecao(); }
+if (!I && J.length) I = H[J[J.length - 1]] || null;
+var K = b(B.extras);
+if (!I && !K.length) return false;
+var L = D.createElement("div"); L.className = "rv-menu-doc bsi-menu"; L.setAttribute("data-bsi", "menu"); L.setAttribute("role", "menu");
+var M = "";
+function N(ea, fa) { return '<div class="bsi-item" role="menuitem" tabindex="-1" data-bsi-extra="' + fa + '"' + (ea.id ? ' data-rv-menu-item="' + d(ea.id) + '"' : "") + ">" + d(ea.rotulo) + "</div>"; }
+if (I) {
+var O = m(I, G), P = this.alvos().length || 1;
+M += '<div class="bsi-cab" data-bsi="cab">' + d(I.nome || I.catNome) + (I.tipoNome ? ' <span class="bsi-fraco">· ' + d(I.tipoNome) + "</span>" : "") + "</div>";
+K.forEach(function (ea, fa) { if (ea.topo) M += N(ea, fa); });
+M += '<div class="bsi-item bsi-temsub" data-bsi="sub" role="menuitem" aria-haspopup="true" tabindex="-1">Selecionar todas as instâncias <span class="bsi-seta">▸</span><div class="bsi-sub" data-bsi="submenu" role="menu">';
+O.forEach(function (ea) {
+M += '<div class="bsi-crit" data-bsi-crit="' + ea.k + '"><div class="bsi-crit-nome">' + d(ea.rotulo) + ' <span class="bsi-fraco">· ' + d(ea.valor) + "</span></div>" +
+'<div class="bsi-crit-bts"><button type="button" class="bsi-bt" data-bsi-sel="' + ea.k + ':vista"' + (ea.nVista ? "" : " disabled") + ' title="Só o que está visível nesta vista">Nesta vista <b>' + ea.nVista + '</b></button>' +
+'<button type="button" class="bsi-bt" data-bsi-sel="' + ea.k + ':projeto" title="O projeto inteiro">No projeto <b>' + ea.nProjeto + "</b></button></div></div>";
+});
+M += '<div class="bsi-dica">Ctrl + clique soma à seleção.</div></div></div>';
+var Q = I.editavel, R = u(), S = !Q, T = {};
+var U = function (ea) { try { return !!(a.BimRibbon && a.BimRibbon.comando && a.BimRibbon.comando(ea)); } catch (fa) { return false; } };
+try { if (P === 1 && /^edit:/.test(String(I.uid)) && a.BimVaoArr && a.BimVaoArr.acoes) a.BimVaoArr.acoes(String(I.uid).slice(5)).forEach(function (ea) { T[ea.id] = 1; }); } catch (ea) {}
+var V = [
+{ a: "apagar", r: "Apagar", n: P, tecla: "Delete" },
+{ a: "ocultar", r: "Ocultar na vista", n: P },
+{ a: "isolar", r: "Isolar na vista", n: P },
+{ a: "ocultar-cat", r: "Ocultar categoria · " + I.catNome },
+{ a: "mostrar", r: "Mostrar todos", off: !Object.keys(w.ocultos).length && !this._algoOculto() },
+{ sep: 1 },
+{ a: "mover", r: "Mover", tecla: "MV", off: !(Q && R) },
+{ a: "copiar", r: "Copiar", tecla: "CO", off: !(Q && R) },
+{ a: "copiar-area", r: "Copiar para colar", tecla: "Ctrl+C", n: P, off: !(Q && R && U("fx-copiar-area")) },
+{ a: "colar", r: "Colar", tecla: "Ctrl+V", off: !(R && U("fx-colar") && a.BimFita && a.BimFita._clip && a.BimFita._clip.ids && a.BimFita._clip.ids.length) },
+{ a: "girar90", r: "Girar 90°", tecla: "Espaço", off: !(Q && R && a.BimGirar90 && BimGirar90.pode()) },
+{ a: "elevar", r: "Elevar…", tecla: "EL", n: P, off: !(Q && R && a.BimElevarUI) },
+{ a: "apoiar", r: "Apoiar em…", tecla: "AE", n: P, off: !(Q && R && a.BimApoiarUI) },
+{ a: "props", r: "Propriedades" + (P > 1 ? " em lote" : "") },
+{ a: "trocar-tipo", r: "Trocar tipo/perfil…", off: !Q },
+{ a: "converter-wf", r: "Converter para Wood Frame…", n: P, off: !(Q && R && this.temParedeNaoWf()) },
+{ a: "inv-fora", r: "Inverter dentro/fora", tecla: "Espaço", off: !(T.fora) },
+{ a: "inv-mao", r: "Espelhar (mão)", tecla: "⇧ Espaço", off: !(T.mao) },
+{ a: "lista", r: "Lista da seleção" }
+];
+M += '<div class="bsi-sep"></div>';
+V.forEach(function (ea) {
+if (ea.sep) { M += '<div class="bsi-sep"></div>'; return; }
+M += '<div class="bsi-item' + (ea.off ? " bsi-off" : "") + '" role="menuitem" tabindex="-1" data-bsi-acao="' + ea.a + '"' + (ea.off ? ' aria-disabled="true"' : "") + ">" + d(ea.r) + (ea.n > 1 ? " <b>(" + ea.n + ")</b>" : "") + (ea.tecla ? '<span class="bsi-tecla">' + ea.tecla + "</span>" : "") + "</div>";
+});
+}
+var W = K.map(function (ea, fa) { return I && ea.topo ? "" : N(ea, fa); }).join("");
+if (W) M += (I ? '<div class="bsi-sep"></div>' : "") + W;
+L.innerHTML = M;
+D.body.appendChild(L);
+var X = L.getBoundingClientRect(), Y = a.innerWidth || 1200, Z = a.innerHeight || 800;
+var _ = Math.max(4, Math.min(y, Y - X.width - 6)), $ = Math.max(4, Math.min(z, Z - X.height - 6));
+L.style.left = _ + "px"; L.style.top = $ + "px";
+if (_ + X.width + 330 > Y) L.classList.add("bsi-sub-esq");
+var aa = L.scrollHeight > L.clientHeight + 1;
+if (aa) L.classList.add("bsi-alto");
+var ba = { el: L, alvo: I ? I.uid : null, vista: F };
+ba.fora = function (ea) { if (!L.contains(ea.target)) C.fecharMenu(); };
+ba.tecla = function (ea) { if (ea.key === "Escape") { ea.preventDefault(); ea.stopPropagation(); C.fecharMenu(); } };
+w.menu = ba;
+setTimeout(function () { if (w.menu !== ba) return; D.addEventListener("pointerdown", ba.fora, true); a.addEventListener("keydown", ba.tecla, true); }, 0);
+L.addEventListener("contextmenu", function (ea) { ea.preventDefault(); });
+L.onclick = function (ea) {
+var fa = ea.target, ga = fa.closest ? fa.closest("[data-bsi-sel]") : null;
+if (ga) {
+if (ga.disabled) return;
+var ha = ga.getAttribute("data-bsi-sel").split(":");
+C.fecharMenu(); C.selecionarPor(ba.alvo, ha[0], ha[1], F, !!(ea.ctrlKey || ea.metaKey)); return;
+}
+var ia = fa.closest ? fa.closest('[data-bsi="sub"]') : null;
+if (ia && !(fa.closest && fa.closest('[data-bsi="submenu"]'))) { ia.classList.toggle("bsi-aberto"); da(); return; }
+var ja = fa.closest ? fa.closest("[data-bsi-acao]") : null;
+if (ja) { if (ja.classList.contains("bsi-off")) return; C.fecharMenu(); C.acao(ja.getAttribute("data-bsi-acao"), ba.alvo); return; }
+var ka = fa.closest ? fa.closest("[data-bsi-extra]") : null;
+if (ka) { var la = K[+ka.getAttribute("data-bsi-extra")]; C.fecharMenu(); if (la && typeof la.fn === "function") la.fn(); }
+};
+var ca = L.querySelector('[data-bsi="sub"]');
+function da() {
+var ea = aa && ca ? ca.querySelector('[data-bsi="submenu"]') : null; if (!ea || !ca.classList.contains("bsi-aberto")) return;
+var fa = L.getBoundingClientRect(), ga = ca.getBoundingClientRect(), ha = ea.getBoundingClientRect();
+ea.style.left = Math.max(4, L.classList.contains("bsi-sub-esq") ? fa.left - ha.width : fa.right) + "px";
+ea.style.top = Math.max(4, Math.min(ga.top - 5, Z - ha.height - 6)) + "px";
+}
+if (aa) L.addEventListener("scroll", da);
+if (ca) ca.addEventListener("mouseenter", function () { ca.classList.add("bsi-aberto"); da(); });
+return true;
+},
+_algoOculto: function () { var y = r(); try { return !!(y && y.algoOculto && y.algoOculto()); } catch (z) { return false; } },
+acao: function (y, z) {
+var A = this.alvos(), B = z ? this._porUid(this.itens(null))[z] : null;
+if (y === "apagar") return this.apagar(A);
+if (y === "ocultar") return this.ocultar(A);
+if (y === "isolar") return this.isolar(A);
+if (y === "ocultar-cat") return this.ocultarCategoria(B ? B.cat : null);
+if (y === "mostrar") return this.mostrarTodos();
+if (y === "mover") return this.comando("mover-preciso");
+if (y === "copiar") return this.comando("copiar");
+if (y === "copiar-area") return this.comando("fx-copiar-area");
+if (y === "colar") return this.comando("fx-colar");
+if (y === "girar90") return !!(a.BimGirar90 && BimGirar90.girar(90));
+if (y === "elevar") return this.comando("elevar");
+if (y === "apoiar") return this.comando("apoiar");
+if (y === "props") return this.propriedades();
+if (y === "trocar-tipo") return this.trocarTipo();
+if (y === "converter-wf") return this.converterWoodFrame();
+if ((y === "inv-fora" || y === "inv-mao") && z && a.BimVaoArr && a.BimVaoArr.inverter) return a.BimVaoArr.inverter(y === "inv-fora" ? "fora" : "mao", String(z).replace(/^edit:/, ""));
+if (y === "lista") return this.lista(A);
+return null;
+},
+estado: function () { return { ocultos: Object.keys(w.ocultos).length, meiotom: Object.keys(w.meiotom).length, isolado: w.isolado, grupo: w.grupo ? { n: w.grupo.uids.length, crit: w.grupo.crit } : null, ultimo: w.ultimo, menu: w.menu ? { alvo: w.menu.alvo, vista: w.menu.vista } : null }; }
+};
+a.BimSelInst = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

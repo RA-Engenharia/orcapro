@@ -1,92 +1,60 @@
-/* =====================================================================
- * madespecie.js — ESPECIFICAÇÃO DE ESPÉCIE POR FUNÇÃO da peça (motor PURO,
- * ES5, sem DOM, Node-testável).
- *
- * Quem decide a madeira é o cliente (é ele que compra); o cálculo só pode
- * recusar uma espécie que não passa. Por isso a espécie não fica gravada
- * peça a peça como verdade: uma tabela de REGRAS por função (grupo da peça)
- * diz qual espécie vale, de onde veio a decisão e quando. Ao trocar a regra,
- * todas as peças da função trocam juntas, e o que conflita com o cálculo vira
- * aviso — nunca troca calada.
- *
- * Regra: { grupo: RegExp (no `grupo` da peça), especie, origem, data,
- *          secoes?: ["10x20"] (só estas seções), nota?, conferir? (true =
- *          interpretação a confirmar com o cliente) }
- * A PRIMEIRA regra que casa vale (ordem importa: exceções antes da geral).
- * Teste: node tools/test-mad-especie.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var ME = {};
-
-  function chave(sec) { return sec ? Math.min(sec[0], sec[1]) + "x" + Math.max(sec[0], sec[1]) : ""; }
-  function chaveOriginal(sec) { return sec ? sec[0] + "x" + sec[1] : ""; }
-
-  /* Quiosque de referência — material passado pelo cliente à carpintaria (mensagem de 11/10/2026 21:33):
-   * "Pergolado, brise: Itaúba · Estrutura piso: Tatajuba · Wood frame: Pinus". */
-  var CLIENTE = "cliente (mensagem de 11/10/2026 21:33)";
-  ME.QUIOSQUE = [
-    { grupo: /^WF_GUIA_SUP$/, secoes: ["10x20"], especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
-      nota: "Viga de topo embutida na parede de wood frame: madeira dura POR CÁLCULO (Pinus 5×10 deitado chegava a 592 %; Tatajuba 10×20 dá η 0,66). Tatajuba = mesma compra do piso, peça não aparente; a Itaúba fica para o aparente (pergolado/brise)." },
-    { grupo: /^WF_VERGA$/, secoes: ["5x20"], especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
-      nota: "Verga 5×20 em madeira dura por cálculo, embutida na parede de Pinus — Tatajuba, como a viga de topo." },
-    { grupo: /^FORRO_BARROTE$/, especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
-      nota: "Barrotes do forro dos blocos: Pinus 5×15 reprovava (η até 2,96, escora do vento no topo das paredes) → Tatajuba 10×15 (η 0,61). A seção nova vem de MadDimensionar.QUIOSQUE.decisoesRT." },
-    { grupo: /^WF_|^FORRO_/, especie: "pinus_cca", origem: CLIENTE, data: "2026-10-11" },
-    { grupo: /^PISO_/, especie: "tatajuba", origem: CLIENTE, data: "2026-10-11" },
-    { grupo: /^PILAR_|^COB_/, especie: "itauba", origem: CLIENTE + "; pilares incluídos no pergolado — confirmado pelo Rogério em 12/10/2026", data: "2026-10-12",
-      nota: "\"Pergolado\" = a estrutura aparente da cobertura sobre o vidro: pilares compostos, vigas e bloqueadores das coberturas (era Tatajuba pelo projeto original)." },
-    { grupo: /^BRISE|^RIPADO|^PERGOLADO/, especie: "itauba", origem: CLIENTE, data: "2026-10-11" }
-  ];
-
-  /** regra que vale para a peça (ou null) */
-  ME.regraDe = function (peca, regras) {
-    var g = String(peca.grupo || ""), k = chave(peca.secao_cm), ko = chaveOriginal(peca.secao_cm);
-    for (var i = 0; i < regras.length; i++) {
-      var r = regras[i];
-      if (!r.grupo.test(g)) continue;
-      if (r.secoes && r.secoes.indexOf(k) < 0 && r.secoes.indexOf(ko) < 0) continue;
-      return r;
-    }
-    return null;
-  };
-
-  /** espécie atual da peça pelo texto da fonte (só para comparar) */
-  ME.especieDaFonte = function (peca) {
-    var s = String(peca.especie || peca.material || "").toLowerCase();
-    if (/tatajuba/.test(s)) return "tatajuba";
-    if (/ita[uú]ba/.test(s)) return "itauba";
-    if (/pinus/.test(s)) return "pinus_cca";
-    return null;
-  };
-
-  /**
-   * Aplica as regras às peças de madeira (as que têm secao_cm).
-   * → { pecas: [{id, grupo, secao, de, para, regra}], trocas: {"de→para": {n, volume_m3}},
-   *     porEspecie: {especie: {n, volume_m3, m}}, semRegra: [...], conferir: [{nota, n}] }
-   */
-  ME.aplicar = function (pecas, regras) {
-    var out = [], trocas = {}, por = {}, sem = [], conf = {};
-    pecas.forEach(function (p) {
-      if (!p.secao_cm) return;
-      var r = ME.regraDe(p, regras), de = ME.especieDaFonte(p);
-      if (!r) { sem.push(p.id + " (" + p.grupo + ")"); return; }
-      var v = p.volume_m3 || 0, L = p.comprimento_m || 0;
-      out.push({ id: p.id, grupo: p.grupo, secao: chaveOriginal(p.secao_cm), de: de, para: r.especie, regra: r });
-      if (de !== r.especie) {
-        var k = (de || "?") + "→" + r.especie;
-        trocas[k] = trocas[k] || { n: 0, volume_m3: 0 };
-        trocas[k].n++; trocas[k].volume_m3 += v;
-      }
-      por[r.especie] = por[r.especie] || { n: 0, volume_m3: 0, m: 0 };
-      por[r.especie].n++; por[r.especie].volume_m3 += v; por[r.especie].m += L;
-      if (r.conferir) { conf[r.nota] = (conf[r.nota] || 0) + 1; }
-    });
-    return { pecas: out, trocas: trocas, porEspecie: por, semRegra: sem,
-      conferir: Object.keys(conf).map(function (n) { return { nota: n, n: conf[n] }; }) };
-  };
-
-  if (typeof module !== "undefined" && module.exports) module.exports = ME;
-  else global.MadEspecie = ME;
+/*RA:1948c264d6fef5f0cfebc70452e51319:49b6edd6b9e7764e3358b55913a2ac6c*/
+(function (a) {
+"use strict";
+var b = {};
+function c(f) { return f ? Math.min(f[0], f[1]) + "x" + Math.max(f[0], f[1]) : ""; }
+function d(f) { return f ? f[0] + "x" + f[1] : ""; }
+var e = "cliente (mensagem de 11/10/2026 21:33)";
+b.QUIOSQUE = [
+{ grupo: /^WF_GUIA_SUP$/, secoes: ["10x20"], especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
+nota: "Viga de topo embutida na parede de wood frame: madeira dura POR CÁLCULO (Pinus 5×10 deitado chegava a 592 %; Tatajuba 10×20 dá η 0,66). Tatajuba = mesma compra do piso, peça não aparente; a Itaúba fica para o aparente (pergolado/brise)." },
+{ grupo: /^WF_VERGA$/, secoes: ["5x20"], especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
+nota: "Verga 5×20 em madeira dura por cálculo, embutida na parede de Pinus — Tatajuba, como a viga de topo." },
+{ grupo: /^FORRO_BARROTE$/, especie: "tatajuba", origem: "DEFINIÇÃO RA (RT, 12/10/2026 — decisão delegada pelo Rogério)", data: "2026-10-12",
+nota: "Barrotes do forro dos blocos: Pinus 5×15 reprovava (η até 2,96, escora do vento no topo das paredes) → Tatajuba 10×15 (η 0,61). A seção nova vem de MadDimensionar.QUIOSQUE.decisoesRT." },
+{ grupo: /^WF_|^FORRO_/, especie: "pinus_cca", origem: e, data: "2026-10-11" },
+{ grupo: /^PISO_/, especie: "tatajuba", origem: e, data: "2026-10-11" },
+{ grupo: /^PILAR_|^COB_/, especie: "itauba", origem: e + "; pilares incluídos no pergolado — confirmado pelo Rogério em 12/10/2026", data: "2026-10-12",
+nota: "\"Pergolado\" = a estrutura aparente da cobertura sobre o vidro: pilares compostos, vigas e bloqueadores das coberturas (era Tatajuba pelo projeto original)." },
+{ grupo: /^BRISE|^RIPADO|^PERGOLADO/, especie: "itauba", origem: e, data: "2026-10-11" }
+];
+b.regraDe = function (f, g) {
+var h = String(f.grupo || ""), i = c(f.secao_cm), j = d(f.secao_cm);
+for (var k = 0; k < g.length; k++) {
+var l = g[k];
+if (!l.grupo.test(h)) continue;
+if (l.secoes && l.secoes.indexOf(i) < 0 && l.secoes.indexOf(j) < 0) continue;
+return l;
+}
+return null;
+};
+b.especieDaFonte = function (f) {
+var g = String(f.especie || f.material || "").toLowerCase();
+if (/tatajuba/.test(g)) return "tatajuba";
+if (/ita[uú]ba/.test(g)) return "itauba";
+if (/pinus/.test(g)) return "pinus_cca";
+return null;
+};
+b.aplicar = function (f, g) {
+var h = [], i = {}, j = {}, k = [], l = {};
+f.forEach(function (m) {
+if (!m.secao_cm) return;
+var n = b.regraDe(m, g), o = b.especieDaFonte(m);
+if (!n) { k.push(m.id + " (" + m.grupo + ")"); return; }
+var p = m.volume_m3 || 0, q = m.comprimento_m || 0;
+h.push({ id: m.id, grupo: m.grupo, secao: d(m.secao_cm), de: o, para: n.especie, regra: n });
+if (o !== n.especie) {
+var r = (o || "?") + "→" + n.especie;
+i[r] = i[r] || { n: 0, volume_m3: 0 };
+i[r].n++; i[r].volume_m3 += p;
+}
+j[n.especie] = j[n.especie] || { n: 0, volume_m3: 0, m: 0 };
+j[n.especie].n++; j[n.especie].volume_m3 += p; j[n.especie].m += q;
+if (n.conferir) { l[n.nota] = (l[n.nota] || 0) + 1; }
+});
+return { pecas: h, trocas: i, porEspecie: j, semRegra: k,
+conferir: Object.keys(l).map(function (m) { return { nota: m, n: l[m] }; }) };
+};
+if (typeof module !== "undefined" && module.exports) module.exports = b;
+else a.MadEspecie = b;
 })(typeof window !== "undefined" ? window : this);

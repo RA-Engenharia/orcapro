@@ -1,356 +1,294 @@
-/* =====================================================================
- * exaustauto.js — O EXAUSTOR DO BANHEIRO SEM JANELA, LANÇADO PELO PROGRAMA (29/12/2026). Motor PURO, ES5, Node-testável.
- *   ExaustAuto.varrer({ estado, avaliarFam }) → [{ id, nome, pav, temJanela, janelas[], janelaFixa[], exaustor: ids[], falta, sobra, chave }]
- *   ExaustAuto.resolver({ estado, avaliarFam, ambienteId, tipo: "auto"|"parede"|"teto"|"linha"|"luminaria", acionamento: "luz"|"tempo"|"sempre", tensao: 127|220,
- *                         destino: "auto"|"fachada"|"cobertura"|"shaft", entrada: "grelha"|"vao" })
- *     → { ok, motivo, ambiente, exigida, equipamento, caminho, itens[], medidas[], avisos[], conflitos[], ops[], lote|null, desenho }
- *   ExaustAuto.remover({ estado, ambienteId }) → lote que tira só o que o programa lançou naquele banheiro
- *   ExaustAuto.documentos({ estado, avaliarFam, municipio, uso }) → o laudo e a ART que entram na lista da prefeitura
- *
- * A VAZÃO é a de js/ventar.js (VentAr.exaustao, ASHRAE 62.1): 90 m³/h ligando com a luz, 45 m³/h ligado o tempo todo. O modelo é o da ficha com a vazão mais
- * próxima ACIMA da exigida, NA TENSÃO da obra.
- * O CAMINHO: parede externa do próprio cômodo; sem ela, duto pelo forro até a fachada, a cobertura ou o shaft, o mais curto que não atravessa viga nem pilar.
- *
- * ⚠ O DUTO QUE BATE NA VIGA NÃO É DESENHADO. Sem caminho livre, o motor diz em que viga bate e a quanto o forro teria de ficar: duto desenhado por dentro da viga vira
- *   furo em viga na obra.
- * ⚠ JANELA VÁLIDA = abre E dá para fora. Vidro fixo não ventila, e janela para o corredor também não: as duas contam como "sem janela", com o motivo na tela.
- * ⚠ UM LOTE SÓ, ids fixos (exab-<cômodo>-<peça>): um Ctrl+Z desfaz; rodar de novo troca as mesmas peças. Nada que a pessoa colocou é apagado.
- * ⚠ Exaustor que a pessoa já pôs no cômodo (famId exa-* de outro id) conta: o programa não põe o segundo.
- * Teste: node tools/test-exaustor.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function IA() { return dep("IncAuto", "./incauto.js"); }
-  function EA() { return dep("EsqAuto", "./esqauto.js"); }
-  function FE() { return dep("FamiliasExaust", "./familiasexaust.js"); }
-  function RA() { return dep("FamiliasRA", "./familiasra.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v != null && v !== "" && typeof v !== "boolean" && isFinite(n) ? n : d; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function f1(v) { return (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
-
-  /* CRITÉRIOS NOSSOS (RA), nenhum é número de norma; a tela diz isso */
-  var K = { chuveiro: 0.6, janelaVizinha: 0.6, divisa: 0.25, folgaViga: 0.02, dutoCurto: 3, curva: 1, telhado: 1.5, cd: 0.6, dpEntrada: 5, alturaParede: 2.4 };
-  var DUTO = { 100: 109, 125: 131, 150: 161 };   /* bocal da ficha (mm) → DN do duto flexível que existe na SINAPI (4", 5" e 6") */
-  var SHAFT = /\b(shaft|duto|dutos|poco|prisma|chamine)\b/, PRE = /^exab-/;
-
-  /* o forro mais baixo que o código de obras aceita no banheiro (compartimento de permanência transitória) */
-  function forroMin(o) { var EC = dep("EsqCodigo", "./esqcodigo.js"), M = EC && EC.resolver(o.municipio), q = M && M.peDireito; return q ? { v: q.transitoria, f: q.art && q.art !== "-" ? M.sigla + ", art. " + q.art : "mínimo usual, conferir no código do município" } : { v: 2.4, f: "conferir no código do município" }; }
-
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
-  function add(a, d, k) { return [a[0] + d[0] * k, a[1] + d[1] * k]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1]; }
-  function dist(a, b) { var d = sub(a, b); return Math.sqrt(dot(d, d)); }
-  function distSeg(p, a, b) { var e = sub(b, a), l2 = dot(e, e), k = l2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), e) / l2)) : 0; return dist(p, [a[0] + e[0] * k, a[1] + e[1] * k]); }
-  function distPol(p, P) { var m = Infinity; for (var i = 0; i < P.length; i++) m = Math.min(m, distSeg(p, P[i], P[(i + 1) % P.length])); return m; }
-  function idDe(a) { return "exab-" + txt(a.id).replace(/[^A-Za-z0-9_-]/g, "") + "-"; }
-  function ehBanho(a) { return a && a.tipo && (a.tipo.id === "banheiro" || a.tipo.id === "lavabo"); }
-  function noTrecho(v, tr) { return v.parede === tr.paredeId && v.t >= tr.t0 - 0.02 && v.t <= tr.t1 + 0.02; }
-
-  /* ------------------------------------------------------------ A JANELA */
-  function janelas(L, a) {
-    var ext = a.trechos.filter(EA().externo), boa = [], fixa = [], dentro = [];
-    L.vaos.forEach(function (v) {
-      if (v.pav !== a.pav || !(v.tipo === "janela" || v.correr)) return; var tr = a.trechos.filter(function (t) { return noTrecho(v, t); })[0]; if (!tr) return;
-      if (ext.indexOf(tr) < 0) { if (v.tipo === "janela") dentro.push(v.id); return; }
-      if (v.abre > 0 || v.abreIncerto) boa.push(v.id); else fixa.push(v.id);
-    });
-    return { boas: boa, fixas: fixa, internas: dentro, ext: ext };
-  }
-  function leitura(o) { return IA() && EA() && o && o.estado ? IA().leitura(o.estado, o.avaliarFam, o.dados || {}) : null; }
-  function noComodo(L, a, f) { var p = [num(f.x, 0), num(f.z, 0)], d = [Math.sin(num(f.rotY, 0)), Math.cos(num(f.rotY, 0))]; return L.pavDe(num(f.y, 0)) === a.pav && (EA().dentro(add(p, d, 0.05), a.pts) || EA().dentro(p, a.pts)); }
-  function varrer(o, L0) {
-    var L = L0 || leitura(o); if (!L) return [];
-    var fams = arr(o.estado.familias);
-    return L.ambientes.filter(ehBanho).map(function (a) {
-      var J = janelas(L, a), pre = idDe(a), nossos = fams.filter(function (f) { return f && txt(f.id).indexOf(pre) === 0; }).map(function (f) { return String(f.id); });
-      var apar = fams.filter(function (f) { return f && /^exa-(parede|teto|linha|luminaria)$/.test(txt(f.famId)) && (txt(f.id).indexOf(pre) === 0 || (!PRE.test(txt(f.id)) && noComodo(L, a, f))); }).map(function (f) { return String(f.id); });
-      return { id: String(a.id), nome: a.nome, pav: a.pav, temJanela: J.boas.length > 0, janelas: J.boas, janelaFixa: J.fixas, janelaInterna: J.internas, exaustor: apar, nossos: nossos, falta: !J.boas.length && !apar.length, sobra: J.boas.length > 0 && nossos.length > 0,
-        /* a "assinatura" do cômodo: muda quando ele muda de forma ou ganha/perde abertura; é ela que diz se vale tentar de novo */
-        chave: a.pts.map(function (q) { return f2(q[0]) + "," + f2(q[1]); }).join(";") + "|" + J.boas.concat(J.fixas).join(",") + "|" + a.trechos.length };
-    });
-  }
-
-  /* ------------------------------------------------------------ OS OBSTÁCULOS: viga, pilar e perfil, com o retângulo em planta e a faixa de altura */
-  function obstaculos(est) {
-    return arr(est.caixas).filter(function (c) { return c && /^(viga|pilar|perfil|sapata-topo)$/.test(txt(c.tipo)) && c.status !== "demolido"; }).map(function (c) {
-      var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), h = num(c.comprimento, 0.2) / 2, w = num(c.espessura, 0.2) / 2, H = num(c.altura, 0);
-      return { id: String(c.id), tipo: c.tipo, nome: (c.tipo === "viga" ? "a viga " : c.tipo === "pilar" ? "o pilar " : "o perfil ") + txt(c.marca || c.nome || c.id), base: num(c.cy, 0) - H / 2, topo: num(c.cy, 0) + H / 2, pts: [[-h, -w], [h, -w], [h, w], [-h, w]].map(function (q) { return [num(c.cx, 0) + q[0] * cs + q[1] * sn, num(c.cz, 0) - q[0] * sn + q[1] * cs]; }) };
-    });
-  }
-  function cruza(a, b, c, d) { var r = sub(b, a), s = sub(d, c), k = r[0] * s[1] - r[1] * s[0]; if (Math.abs(k) < 1e-12) return false; var q = sub(c, a), t = (q[0] * s[1] - q[1] * s[0]) / k, u = (q[0] * r[1] - q[1] * r[0]) / k; return t >= 0 && t <= 1 && u >= 0 && u <= 1; }
-  /* o duto (eixo a→b, raio r) encosta na peça? (distância do segmento ao polígono, com o segmento dentro contando como zero) */
-  function bate(a, b, r, P) {
-    if (EA().dentro(a, P) || EA().dentro(b, P)) return true;
-    for (var i = 0; i < P.length; i++) { var c = P[i], d = P[(i + 1) % P.length]; if (cruza(a, b, c, d) || distSeg(c, a, b) < r || distSeg(a, c, d) < r || distSeg(b, c, d) < r) return true; }
-    return false;
-  }
-  function batidas(pts, y, r, OB) { var out = []; OB.forEach(function (o) { if (y + r <= o.base + 1e-6 || y - r >= o.topo - 1e-6) return; for (var i = 1; i < pts.length; i++) if (bate(pts[i - 1], pts[i], r, o.pts)) { out.push(o); return; } }); return out; }
-
-  /* ------------------------------------------------------------ O TETO EM CIMA DE UM PONTO */
-  function teto(est, a, p) {
-    var TR = dep("EleTracado", "./eletracado.js"), T = TR && TR.tetos ? TR.tetos(est) : null, m = T && T.em ? T.em(p[0], p[1], a.base) : null, l = T && T.em ? T.em(p[0], p[1], a.base, function (S) { return S.tipo !== "forro"; }) : null;
-    var pe = num(a.base, 0) + (num(a.pe, 0) > 1.5 ? a.pe : 2.8);
-    return { forro: m && m.tipo === "forro" ? m.y : null, cima: l ? l.y : pe, tipo: l ? l.tipo : null };
-  }
-
-  /* ------------------------------------------------------------ O APARELHO DA FICHA */
-  function tipos(famId) { var f = RA() && RA().obter(famId, true), F = dep("Familia", "./familia.js"); return f ? arr(f.tipos).map(function (t) { var av = F.avaliar(f, t.id, {}); return { famId: famId, tipoId: t.id, nome: t.nome, v: av.valores }; }) : []; }
-  function escolher(famId, Q, tensao, tempo) {
-    var L = tipos(famId).filter(function (t) { return famId === "exa-linha" || famId === "exa-luminaria" || !!t.v.Temporizador === !!tempo; }).map(function (t) { t.q = num(t.v[tensao === 220 ? "Vazao_220" : "Vazao_127"], 0); return t; });
-    if (famId === "exa-linha" && tensao === 220) return null;   /* ⚠ a ficha lida só traz a vazão em 127 V: não dá para prometer a de 220 V */
-    return L.filter(function (t) { return t.q >= Q - 1e-6; }).sort(function (x, y) { return x.q - y.q || num(x.v.Potencia_W, 0) - num(y.v.Potencia_W, 0); })[0] || null;
-  }
-  function vazao(a, acion) {
-    var V = dep("VentAr", "./ventar.js"), r = V.exaustao({ itens: [{ nome: a.nome, tipo: "banheiro", qtd: 1, area: a.area, altura: num(a.pe, 2.8), regime: acion === "sempre" ? "cont" : "inter" }] }), l = arr(r && r.linhas)[0];
-    return { q: l ? num(l.m3h, 0) : 0, fonte: (dep("VentDados", "./ventdados.js").FONTES || {}).ashrae621ex || "ASHRAE 62.1-2022" };
-  }
-
-  /* ------------------------------------------------------------ PONTOS POSSÍVEIS */
-  function contexto(o, L, a) {
-    var est = o.estado, pre = idDe(a), portas = [], chuv = [], pecas = [], luz = [];
-    a.trechos.forEach(function (tr) { L.vaos.forEach(function (v) { if (v.tipo === "porta" && noTrecho(v, tr) && !portas.some(function (q) { return q.v.id === v.id; })) portas.push({ v: v, tr: tr, w: L.porParede[v.parede], p: EA().ptParede(L.porParede[v.parede], v.t, 0) }); }); });
-    arr(est.familias).forEach(function (f) {
-      if (!f || f.host || txt(f.id).indexOf(pre) === 0 || !noComodo(L, a, f)) return; var av = null; try { av = o.avaliarFam(f.famId, f.tipoId, f.inst); } catch (e) { av = null; } var c = av && av.caixa, p = [num(f.x, 0), num(f.z, 0)];
-      if (/chuveiro|ducha/i.test(txt(f.famId)) && !/higienica/i.test(txt(f.famId))) chuv.push(add(p, [Math.sin(num(f.rotY, 0)), Math.cos(num(f.rotY, 0))], 0.3));
-      if (/^(ele-lum|ra-luminaria|ra-ilum)/.test(txt(f.famId))) luz.push({ id: f.id, p: p, y: num(f.y, 0) + (c ? c.y1 : 2.6) });
-      if (c && isFinite(c.x0)) pecas.push({ id: f.id, p: p, r: Math.max(c.x1 - c.x0, c.z1 - c.z0) / 2, y0: num(f.y, 0) + c.y0, y1: num(f.y, 0) + c.y1 });
-    });
-    arr(est.instalacoes && est.instalacoes.pecas).forEach(function (k) { if (k && k.peca === "caixa_octogonal" && txt(k.id).indexOf(pre) !== 0 && L.pavDe(num(k.y, 0) - 0.4) === a.pav && EA().dentro([k.x, k.z], a.pts)) luz.unshift({ id: k.id, p: [k.x, k.z], y: k.y }); });
-    return { pre: pre, portas: portas, chuv: chuv, pecas: pecas, luz: luz, OB: obstaculos(est) };
-  }
-  function longeDaPorta(C, p) { return C.portas.length ? Math.min.apply(null, C.portas.map(function (q) { return dist(q.p, p); })) : 1; }
-  function doChuveiro(C, p) { return C.chuv.length ? Math.min.apply(null, C.chuv.map(function (q) { return dist(q, p); })) : 9; }
-  function foraDivisa(L, p) { return !L.divisa || L.divisa.length < 3 || (EA().dentro(p, L.divisa) && distPol(p, L.divisa) >= K.divisa); }
-  /* pode sair pela parede w no ponto t, à altura y? (sem abertura no caminho, sem janela de vizinho colada e longe da divisa) */
-  function saidaOk(L, w, t, y, meia, lado) {
-    if (Math.abs(t) > w.comprimento / 2 - meia - 0.05 || y + meia > num(w.base, 0) + num(w.altura, 2.8) + 0.02) return false;
-    if (L.vaos.some(function (v) { if (v.parede !== w.id) return false; var g = Math.abs(v.t - t) - v.largura / 2; return (g < meia + 0.05 && y - meia < v.topo + 0.03 && y + meia > v.peitoril - 0.03) || (v.tipo === "janela" && g < K.janelaVizinha && y - meia < v.topo + K.janelaVizinha && y + meia > v.peitoril); })) return false;
-    return foraDivisa(L, EA().ptParede(w, t, -lado * (w.espessura / 2 + 0.02)));
-  }
-
-  function naParede(L, a, C, T, est) {
-    var melhor = null, F = T.v.Face, r = T.v.Bocal_diametro / 2;
-    a.trechos.filter(function (tr) { return EA().externo(tr); }).forEach(function (tr) {
-      var w = L.porParede[tr.paredeId]; if (!w) return;
-      for (var t = tr.t0 + F / 2 + 0.1; t <= tr.t1 - F / 2 - 0.1 + 1e-9; t += 0.05) {
-        var p = EA().ptParede(w, t, tr.lado * w.espessura / 2), H = teto(est, a, add(p, sub(p, EA().ptParede(w, t, 0)), 0.5)), lim = H.forro != null ? H.forro : H.cima, y = Math.min(num(a.base, 0) + K.alturaParede, lim - F / 2 - 0.12);
-        if (y - a.base < 2 || !saidaOk(L, w, t, y, F / 2, tr.lado)) continue;
-        var q = EA().ptParede(w, t, -tr.lado * w.espessura / 2); if (batidas([p, q], y, r + K.folgaViga, C.OB).length) continue;
-        if (doChuveiro(C, p) < K.chuveiro || C.pecas.some(function (k) { return dist(k.p, p) < k.r + F / 2 && k.y1 > y - F / 2 - 0.05 && k.y0 < y + F / 2 + 0.05; })) continue;
-        var nota = longeDaPorta(C, p); if (!melhor || nota > melhor.nota + 0.01) melhor = { nota: nota, w: w, t: r4(t), lado: tr.lado, p: p, q: q, y: r4(y) };
-      }
-    });
-    return melhor;
-  }
-  /* o ponto do forro: longe da porta (o ar atravessa o cômodo), fora do chuveiro e das luminárias */
-  function noForro(a, C, F) {
-    var b = [Infinity, Infinity, -Infinity, -Infinity], out = []; a.pts.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); });
-    for (var x = b[0]; x <= b[2]; x += 0.1) for (var z = b[1]; z <= b[3]; z += 0.1) {
-      var p = [r4(x), r4(z)]; if (!EA().dentro(p, a.pts) || distPol(p, a.pts) < F / 2 + 0.15) continue;
-      if (doChuveiro(C, p) < K.chuveiro || C.luz.some(function (l) { return dist(l.p, p) < 0.35; })) continue; out.push({ p: p, nota: Math.min(longeDaPorta(C, p), 1.6) });
-    }
-    return out.sort(function (u, v) { return v.nota - u.nota || u.p[0] - v.p[0] || u.p[1] - v.p[1]; });
-  }
-  /* PARA ONDE O DUTO PODE SAIR, a partir do ponto p e na altura y: fachada, shaft e cobertura, do mais curto para o mais longo */
-  function saidas(o, L, a, p, y, r, D, destino, C) {
-    var out = [], usadas = {};
-    function rota(F, d, n, nome, tipo, extra) {   /* anda ao longo da parede e depois entra de frente nela */
-      var s = dot(sub(F, p), d), q = add(p, d, s), pts = Math.abs(s) > 0.03 && dist(q, F) > 0.03 ? [p, q, F] : [p, F], c = 0; for (var i = 1; i < pts.length; i++) c += dist(pts[i - 1], pts[i]);
-      var x = { tipo: tipo, nome: nome, pts: pts, comp: c, curvas: pts.length - 1, y: y }; Object.keys(extra).forEach(function (k) { x[k] = extra[k]; }); x.custo = c + x.curvas * K.curva; out.push(x);
-    }
-    if (destino === "auto" || destino === "fachada") L.ambientes.forEach(function (b) { if (b.pav !== a.pav) return; b.trechos.forEach(function (tr) {
-      if (!EA().externo(tr)) return; var w = L.porParede[tr.paredeId], ch = tr.paredeId + ":" + tr.t0 + ":" + tr.lado; if (!w || usadas[ch]) return; usadas[ch] = 1;
-      var n = EA().eixoN(w.rotY), u = EA().eixoU(w.rotY), pe = dot(sub(p, [w.cx, w.cz]), u), T = [pe]; for (var t = tr.t0 + 0.1; t <= tr.t1 - 0.1; t += 0.2) T.push(t);
-      T.forEach(function (t) { if (t < tr.t0 + D / 2 + 0.05 || t > tr.t1 - D / 2 - 0.05 || !saidaOk(L, w, t, y, D / 2 + 0.03, tr.lado)) return; rota(EA().ptParede(w, t, -tr.lado * w.espessura / 2), u, n, "pela fachada", "fachada", { w: w, t: t, lado: tr.lado, fora: [-n[0] * tr.lado, -n[1] * tr.lado] }); });
-    }); });
-    if (destino === "auto" || destino === "shaft") L.ambientes.forEach(function (b) {
-      if (b.pav !== a.pav || b.id === a.id || !SHAFT.test(b.norm)) return; var P = b.pts; P.forEach(function (q, i) {
-        var e = P[(i + 1) % P.length], c = dist(q, e); if (c < D + 0.04) return; var u = [(e[0] - q[0]) / c, (e[1] - q[1]) / c], n = [-u[1], u[0]]; if (!EA().dentro(add(add(q, u, c / 2), n, 0.03), P)) n = [-n[0], -n[1]]; if (dot(sub(q, p), n) < 0.02) return;   /* a face do lado de cá */
-        var pe = dot(sub(p, q), u); [Math.max(D / 2 + 0.02, Math.min(c - D / 2 - 0.02, pe)), c / 2].forEach(function (t) { rota(add(q, u, t), u, n, "pelo shaft \"" + b.nome + "\"", "shaft", { fora: n, shaft: b.id }); });
-      });
-    });
-    if ((destino === "auto" || destino === "cobertura") && !L.ambientes.some(function (b) { return b.pav > a.pav && EA().dentro(p, b.pts); })) {
-      var topo = null, BT = dep("BimTelhado", "./bimtelhado.js"); arr(o.estado.telhados).forEach(function (t) { var h = t && t.ok !== false && BT && BT.alturaEm ? BT.alturaEm(t, p[0], p[1]) : null; if (h != null && h > y) topo = Math.max(topo == null ? -1e9 : topo, h + num(t.tipoTelhado && t.tipoTelhado.espessura, 0.1)); });
-      arr(o.estado.caixas).forEach(function (c) { if (!c || c.tipo !== "laje" || num(c.cy, 0) < y) return; var P = arr(c.contorno).length > 2 ? c.contorno.map(function (q) { return Array.isArray(q) ? q : [num(q.x, 0), num(q.z, 0)]; }) : null; if (!P) { var cs = Math.cos(num(c.rotY, 0)), sn = Math.sin(num(c.rotY, 0)), h = num(c.comprimento, 0) / 2, w = num(c.espessura, 0) / 2; P = [[-h, -w], [h, -w], [h, w], [-h, w]].map(function (q) { return [num(c.cx, 0) + q[0] * cs + q[1] * sn, num(c.cz, 0) - q[0] * sn + q[1] * cs]; }); } if (EA().dentro(p, P)) topo = Math.max(topo == null ? -1e9 : topo, num(c.cy, 0) + num(c.altura, 0) / 2); });
-      if (topo != null) out.push({ tipo: "cobertura", nome: "pela cobertura", pts: [p, p], comp: topo - y, curvas: 0, y: y, topo: r4(topo), custo: topo - y + K.telhado });
-    }
-    return out.sort(function (u, v) { return u.custo - v.custo; });
-  }
-  /* percorre os pontos do forro e as saídas; devolve o melhor livre e, se não houver, no que bateu */
-  /* ONDE O APARELHO EM LINHA CABE no caminho do duto (29/12/2026). ⚠ o corpo não pode ficar dentro de uma parede: a primeira versão punha a 0,50 m da curva e, com a boca
-     perto da divisória, o exaustor caía no meio da alvenaria. Prefere o forro do próprio banheiro, onde a boca dá acesso para limpar; fora dele, avisa. */
-  function lugarLinha(L, a, pts, y, g) {
-    var bom = null, hl = g.hl + 0.03, W = arr(L.paredes).filter(function (w) { return num(w.cy, 0) + num(w.altura, 0) / 2 > y - g.meia && num(w.cy, 0) - num(w.altura, 0) / 2 < y + g.meia; });
-    for (var i = 1; i < pts.length; i++) {
-      var e0 = pts[i - 1], c = dist(e0, pts[i]); if (c < 2 * hl + 0.05) continue; var d = [(pts[i][0] - e0[0]) / c, (pts[i][1] - e0[1]) / c];
-      for (var s = hl + 0.05; s <= c - hl + 1e-9; s += 0.05) {
-        var livre = true, dentro = true; for (var k = -4; k <= 4 && livre; k++) for (var j = -1; j <= 1 && livre; j++) { var q = [e0[0] + d[0] * (s + hl * k / 4) - d[1] * g.meia * j, e0[1] + d[1] * (s + hl * k / 4) + d[0] * g.meia * j]; livre = !W.some(function (w) { var u = EA().eixoU(w.rotY), n = EA().eixoN(w.rotY), dx = q[0] - w.cx, dz = q[1] - w.cz; return Math.abs(dx * u[0] + dz * u[1]) < w.comprimento / 2 && Math.abs(dx * n[0] + dz * n[1]) < w.espessura / 2; }); dentro = dentro && EA().dentro(q, a.pts); }
-        if (livre && (!bom || (dentro && !bom.dentro))) bom = { i: i, c: [e0[0] + d[0] * s, e0[1] + d[1] * s], d: d, dentro: dentro }; if (bom && bom.dentro) return bom;
-      }
-    }
-    return bom;
-  }
-  function achar(o, L, a, C, est, F, bocal, sobe, D, destino, linha) {
-    var r = D / 2 + 0.005, melhor = null, culpa = {}, semSaida = true, pts = noForro(a, C, F), base = num(a.base, 0), baixo = null, FMin = forroMin(o);
-    if (!pts.length) return { motivo: "Não achei lugar no teto a " + f2(K.chuveiro) + " m do chuveiro e longe das luminárias." };
-    pts.filter(function (q, i) { return i % Math.max(1, Math.floor(pts.length / 60)) === 0; }).forEach(function (q) {
-      var H = teto(est, a, q.p), precisa = bocal + D + 0.02 + sobe, yf = H.forro != null ? H.forro : Math.floor((H.cima - precisa) * 100 + 1e-6) / 100, novo = H.forro == null, tent = 0;
-      for (;;) {
-        if (yf - base < FMin.v - 1e-6 || H.cima - yf < precisa - 1e-6) { baixo = { precisa: precisa, cima: H.cima, forro: H.forro }; return; }
-        var y = r4(yf + bocal + D / 2 + 0.01), S = saidas(o, L, a, q.p, y, r, D, destino, C), desce = null; if (S.length) semSaida = false;
-        for (var i = 0; i < S.length; i++) {
-          var s = S[i], B = s.tipo === "cobertura" ? C.OB.filter(function (k) { return k.topo > y && bate(q.p, q.p, r, k.pts); }) : batidas(s.pts, y, r, C.OB);
-          if (B.length) { B.forEach(function (k) { culpa[k.id] = k; if (k.tipo === "viga") desce = Math.min(desce == null ? 1e9 : desce, k.base - K.folgaViga - D - 0.015 - bocal); }); continue; }
-          var lug = linha && s.tipo !== "cobertura" ? lugarLinha(L, a, s.pts, y, linha) : null; if (linha && s.tipo !== "cobertura" && !lug) continue;
-          var nota = s.custo - q.nota * 0.8 + tent * 0.4 + (lug && !lug.dentro ? 3 : 0); if (!melhor || nota < melhor.nota - 1e-6) melhor = { nota: nota, p: q.p, yf: r4(yf), y: y, novoForro: novo, saida: s, cima: H.cima, lugar: lug }; break;
-        }
-        /* forro nosso: dá para descer e passar por baixo da viga? (uma vez) */
-        if (!novo || desce == null || tent) return; tent = 1; var y2 = Math.floor(desce * 100 + 1e-6) / 100; if (!(y2 < yf)) return; yf = y2;
-      }
-    });
-    if (melhor) return { ok: melhor };
-    var cs = Object.keys(culpa).map(function (k) { return culpa[k]; });
-    if (cs.length) { var mb = Math.min.apply(null, cs.filter(function (k) { return k.tipo === "viga"; }).map(function (k) { return k.base; }).concat([1e9])); return { conflitos: cs, motivo: "O duto bate " + cs.slice(0, 3).map(function (k) { return k.nome.replace(/^a /, "na ").replace(/^o /, "no "); }).join(", ") + (mb < 1e8 ? ". Para passar por baixo, o forro teria de ficar a " + f2(mb - K.folgaViga - D - 0.015 - bocal - base) + " m do piso" + (mb - K.folgaViga - D - 0.015 - bocal - base < FMin.v ? ", e o mínimo é " + f2(FMin.v) + " m (" + FMin.f + ")" : "") : "") + "." }; }
-    if (baixo) return { motivo: "Entre o forro e a laje faltam " + Math.max(1, Math.ceil((baixo.precisa - (baixo.forro != null ? baixo.cima - baixo.forro : baixo.cima - base - FMin.v)) * 100)) + " cm para o aparelho e o duto (precisa de " + f2(baixo.precisa) + " m)." + (baixo.forro != null ? " Baixe o forro." : "") };
-    return { motivo: semSaida ? "Não achei fachada, cobertura nem shaft por onde o ar possa sair. Se há um shaft, dê o nome de \"Shaft\" a ele em Ambiente." : "Não achei um caminho livre para o duto." };
-  }
-
-  /* ------------------------------------------------------------ A ENTRADA DE AR PELA PORTA: sem ela o exaustor puxa contra a porta fechada e não vence a vazão */
-  function entrada(o, L, a, C, Q) {
-    var A = Q / 3600 / (K.cd * Math.sqrt(K.dpEntrada * 2 / 1.2)) * 1e4, out = { cm2: A, itens: [], avisos: [] }, q = C.portas[0];
-    if (!q) { out.avisos.push("O cômodo não tem porta modelada: preveja " + Math.ceil(A) + " cm² de passagem de ar."); return out; }
-    var larg = num(q.v.folha, 0) > 0.3 ? q.v.folha : q.v.largura, vao = Math.ceil(A / (larg * 100) * 10) / 10, nomeP = q.v.id;
-    if (o.entrada !== "vao" && !q.v.correr) {
-      var T = tipos("exa-grelha-porta").filter(function (t) { return t.v.Area_livre_cm2 >= A - 0.5 && t.v.Largura <= larg - 0.16; }).sort(function (x, y) { return x.v.Area_livre_cm2 - y.v.Area_livre_cm2; })[0];
-      if (T) {
-        /* a folha fechada fica na face de FORA da parede (Lado_folha da família de porta): 35 mm de folha, a grelha no meio dela */
-        var f = EA().ptParede(q.w, q.v.t, -q.tr.lado * (q.w.espessura / 2 - 0.018)), n = EA().eixoN(q.w.rotY);
-        out.itens.push({ id: C.pre + "grelha", nome: "Grelha na porta, " + T.nome, fonte: "área livre da ficha TROX; " + Math.ceil(A) + " cm² calculados para " + f1(K.dpEntrada) + " Pa (critério RA)", op: { op: "familia", id: C.pre + "grelha", famId: T.famId, tipoId: T.tipoId, x: r4(f[0]), y: r4(a.base), z: r4(f[1]), rotY: r4(Math.atan2(n[0] * q.tr.lado, n[1] * q.tr.lado)), inst: { Altura_montagem: 0.2, Espessura_porta: 0.035 } } });
-        out.texto = "Grelha de " + Math.round(T.v.Largura * 1000) + " × " + Math.round(T.v.Altura * 1000) + " mm na porta (" + T.v.Area_livre_cm2 + " cm² livres)"; return out;
-      }
-    }
-    out.vao = vao; out.texto = "Vão de " + f1(vao) + " cm embaixo da porta " + nomeP; out.avisos.push("Corte " + f1(vao) + " cm embaixo da porta " + nomeP + " para o ar entrar (" + Math.ceil(A) + " cm²)."); return out;
-  }
-
-  function mesmo(a, b) {
-    if (!a) return false; if (b.op === "familia") return a.famId === b.famId && a.tipoId === b.tipoId && ["x", "y", "z", "rotY"].every(function (k) { return Math.abs(num(a[k], 0) - num(b[k], 0)) < 0.0015; }) && Object.keys(b.inst || {}).every(function (k) { return (a.inst || {})[k] === b.inst[k]; });
-    if (b.op === "trecho") return num(a.dn, 0) === num(b.dn, 0) && a.sistema === b.sistema && a.material === b.material && ["p1", "p2"].every(function (k) { return a[k] && ["x", "y", "z"].every(function (e) { return Math.abs(num(a[k][e], 0) - b[k][e]) < 0.0015; }); });
-    if (b.op === "peca") return a.peca === b.peca && ["x", "y", "z"].every(function (k) { return Math.abs(num(a[k], 0) - b[k]) < 0.0015; });
-    if (b.op === "forro") return Math.abs(num(a.deslocNivel, NaN) - b.deslocNivel) < 0.0015;
-    return false;
-  }
-
-  function resolver(o) {
-    o = o || {}; var L = leitura(o), a = L && L.ambientes.filter(function (x) { return String(x.id) === String(o.ambienteId); })[0], est = o.estado;
-    var out = { ok: false, motivo: "", itens: [], medidas: [], avisos: [], conflitos: [], ops: [], lote: null };
-    if (!a) { out.motivo = "Cômodo não encontrado."; return out; }
-    out.ambiente = { id: String(a.id), nome: a.nome, area: a.area, pts: a.pts };
-    /* rodar de novo: o forro e as peças que são NOSSOS não podem contar como "o que já existe", senão a 2ª rodada acharia um forro pronto e mudaria tudo de lugar */
-    var pre = idDe(a), limpo = {}; Object.keys(est).forEach(function (k) { limpo[k] = est[k]; }); limpo.forros = arr(est.forros).filter(function (f) { return !f || txt(f.id).indexOf(pre) !== 0; });
-    limpo.familias = arr(est.familias).filter(function (f) { return !f || txt(f.id).indexOf(pre) !== 0; });
-    var C = contexto(o, L, a), J = janelas(L, a), acion = o.acionamento || "luz", tensao = Number(o.tensao) === 220 ? 220 : 127, Q = vazao(a, acion), tipo = o.tipo || "auto", des = o.destino || "auto", it = [], R = null, T = null, duto = null, i;
-    out.exigida = Q.q; out.semJanela = !J.boas.length;
-    if (!(Q.q > 0)) { out.motivo = "Não consegui calcular a vazão deste cômodo."; return out; }
-    if (J.boas.length) out.avisos.push("Este cômodo tem janela que abre para fora (" + J.boas.join(", ") + "): o exaustor é opcional.");
-    else if (J.fixas.length) out.avisos.push("A janela " + J.fixas.join(", ") + " não abre: não conta como ventilação.");
-    else if (J.internas.length) out.avisos.push("A janela " + J.internas.join(", ") + " dá para outro cômodo: não conta como ventilação para fora.");
-    var ACI = acion === "sempre" ? "sempre ligado" : acion === "tempo" ? "com a luz, desliga depois" : "com a luz do banheiro";
-    function inst(alt) { return { Altura_montagem: r4(alt), Tensao_V: String(tensao), Acionamento: ACI, Vazao_exigida: Math.round(Q.q * 10) / 10 }; }
-    function fam(id, nome, T0, p, rot, ins, fonte, y) { it.push({ id: pre + id, nome: nome, fonte: fonte || txt(T0.v && T0.v.Medida_fonte), op: { op: "familia", id: pre + id, famId: T0.famId, tipoId: T0.tipoId, x: r4(p[0]), y: r4(y == null ? a.base : y), z: r4(p[1]), rotY: r4(rot || 0), inst: ins || {} } }); }
-    function p3(p, y) { return { x: r4(p[0]), y: r4(y), z: r4(p[1]) }; }
-    function falta(f) { out.motivo = "Nenhum modelo lido chega a " + f1(Q.q) + " m³/h em " + tensao + " V" + (f === "exa-linha" && tensao === 220 ? " (a ficha do exaustor em linha só traz a vazão em 127 V)" : "") + "."; return out; }
-    function ventil(Tp) { return Tp === 125 ? "125" : Tp === 150 ? "itc-150" : "per-100"; }
-    function tipoDe(f, id) { return tipos(f).filter(function (t) { return t.tipoId === id; })[0]; }
-
-    /* 1) na parede externa do próprio cômodo: sem duto, é o melhor caminho */
-    if ((tipo === "auto" || tipo === "parede") && (des === "auto" || des === "fachada")) {
-      T = escolher("exa-parede", Q.q, tensao, acion === "tempo"); if (!T) return falta("exa-parede");
-      R = naParede(L, a, C, T, limpo);
-      if (R) {
-        var n = EA().eixoN(R.w.rotY), rot = Math.atan2(n[0] * R.lado, n[1] * R.lado), Tv = tipoDe("exa-veneziana", ventil(T.v.Duto_mm));
-        fam("aparelho", "Exaustor na parede, " + T.nome, T, R.p, rot, inst(R.y - a.base)); fam("veneziana", "Veneziana autofechante do lado de fora, " + Tv.nome, Tv, R.q, rot + Math.PI, { Altura_montagem: r4(R.y - a.base), Luva: r4(Math.max(0.02, R.w.espessura - T.v.Bocal_comprimento)) });
-        out.caminho = { tipo: "parede", nome: "direto pela parede externa", comp: R.w.espessura, curvas: 0 }; out.posicao = { p: R.p, y: R.y, parede: R.w.id };
-        var uE = EA().eixoU(R.w.rotY), ce = add(R.p, uE, (T.v.Face / 2 + 0.12)); if (!EA().dentro(add(ce, sub(R.p, R.q), 0.5), a.pts)) ce = add(R.p, uE, -(T.v.Face / 2 + 0.12));
-        it.push({ id: pre + "ponto", nome: "Ponto elétrico do exaustor", fonte: "caixa 4×2 ao lado do aparelho", op: { op: "peca", id: pre + "ponto", peca: "caixa_4x2", sistema: "eletrica", x: r4(ce[0]), y: r4(R.y), z: r4(ce[1]), rotY: r4(rot), alturaPiso: r4(R.y - a.base) } }); duto = { p: ce, y: R.y };
-      } else if (tipo === "parede") { out.motivo = "Não há parede externa livre neste cômodo para o exaustor (fora do chuveiro, das janelas e das vigas)."; return out; }
-    }
-    /* 2) no forro, com duto */
-    if (!R) {
-      var ordem = tipo === "luminaria" ? ["exa-luminaria"] : tipo === "teto" ? ["exa-teto"] : tipo === "linha" ? ["exa-linha"] : ["exa-teto", "exa-linha"], rs = null, usa = null;
-      for (i = 0; i < ordem.length; i++) {
-        var lin = ordem[i] === "exa-linha", T1 = escolher(ordem[i], Q.q, tensao, acion === "tempo" && !lin); if (!T1) { if (ordem.length === 1) return falta(ordem[i]); continue; }
-        var D = (DUTO[T1.v.Duto_mm] || 109) / 1000, bo = lin ? 0.047 : T1.v.Bocal_comprimento, A = achar(o, L, a, C, limpo, lin ? 0.137 : T1.v.Face, bo, lin ? Math.max(0, T1.v.Eixo_base - D / 2) : 0, D, des, lin ? { hl: T1.v.Comprimento / 2, meia: 0.11 } : null);
-        if (A.ok && (!rs || !rs.ok || ordem.length === 1 || lin)) { rs = A; usa = { T: T1, D: D, bo: bo, lin: lin }; } else if (!rs) rs = A;
-        /* duto curto: o aparelho do forro resolve. Comprido: o em linha, se couber */
-        if (A.ok && !lin && A.ok.saida.comp <= K.dutoCurto) break;
-      }
-      if (!rs || !rs.ok) { out.motivo = (rs && rs.motivo) || "Não achei um caminho livre para o duto."; out.conflitos = arr(rs && rs.conflitos).map(function (k) { return { id: k.id, tipo: k.tipo, nome: k.nome, base: k.base }; }); return out; }
-      R = rs.ok; T = usa.T; var S = R.saida, dn = DUTO[T.v.Duto_mm] || 109, cor = pre + "duto-", pt0 = R.p, k = 0, yb = R.yf + usa.bo;
-      if (R.novoForro) it.push({ id: pre + "forro", nome: "Forro de gesso a " + f2(R.yf - a.base) + " m, para esconder o duto", fonte: "critério RA: o banheiro não tem forro", op: { op: "forro", id: pre + "forro", ponto: { x: r4(a.cx != null && EA().dentro([a.cx, a.cz], a.pts) ? a.cx : R.p[0]), z: r4(a.cz != null && EA().dentro([a.cx, a.cz], a.pts) ? a.cz : R.p[1]) }, base: r4(a.base), deslocNivel: r4(R.yf - a.base), tipoId: "gesso-12_5" } });
-      function tr(pa, ya, pb, yb1) { if (dist(pa, pb) + Math.abs(ya - yb1) < 0.02) return; k++; it.push({ id: cor + k, nome: "Duto flexível de " + Math.round(T.v.Duto_mm) + " mm", fonte: "composição SINAPI do duto flexível, DN " + dn, op: { op: "trecho", id: cor + k, sistema: "ar", material: "duto_flex", dn: dn, p1: p3(pa, ya), p2: p3(pb, yb1) } }); }
-      if (usa.lin) { fam("boca", "Boca no forro, S&P BOC-100", tipoDe("exa-boca", "boc-100"), R.p, 0, { Altura_montagem: r4(R.yf - a.base) }); if (T.v.Duto_mm !== 100) out.avisos.push("A boca lida é de 100 mm: use redução para o duto de " + T.v.Duto_mm + " mm."); }
-      else fam("aparelho", (T.famId === "exa-luminaria" ? "Exaustor com luminária no forro, " : "Exaustor no forro, ") + T.nome, T, R.p, 0, inst(R.yf - a.base));
-      var pts = S.tipo === "cobertura" ? null : S.pts, meio = null;
-      if (usa.lin && pts) { var dd = R.lugar.d, cc = R.lugar.c, hl = T.v.Comprimento / 2; if (!R.lugar.dentro) out.avisos.push("O exaustor em linha fica fora do banheiro: preveja um alçapão no forro para a manutenção."); meio = { i: R.lugar.i, a: add(cc, dd, -hl), b: add(cc, dd, hl) }; fam("aparelho", "Exaustor em linha dentro do forro, " + T.nome, T, cc, Math.atan2(-dd[1], dd[0]), inst(R.y - a.base)); }
-      if (S.tipo === "cobertura") { tr(R.p, yb, R.p, S.topo); if (usa.lin) { out.motivo = "O exaustor em linha precisa de um trecho deitado de 0,75 m: escolha a fachada ou o aparelho no forro."; return out; } fam("terminal", "Terminal com chapéu na cobertura", tipoDe("exa-chapeu", String(T.v.Duto_mm)), R.p, 0, {}, null, S.topo); out.avisos.push("O duto fura a cobertura: vede a gola do terminal (telha ou manta)."); }
-      else {
-        tr(R.p, yb, R.p, R.y); for (i = 1; i < pts.length; i++) { if (meio && meio.i === i) { tr(pts[i - 1], R.y, meio.a, R.y); tr(meio.b, R.y, pts[i], R.y); } else tr(pts[i - 1], R.y, pts[i], R.y); }
-        if (S.tipo === "fachada") { var Tv2 = tipoDe("exa-veneziana", ventil(T.v.Duto_mm)); fam("veneziana", "Veneziana autofechante na fachada, " + Tv2.nome, Tv2, pts[pts.length - 1], Math.atan2(S.fora[0], S.fora[1]), { Altura_montagem: r4(R.y - a.base), Luva: r4(S.w.espessura) }); }
-        else { var Tv3 = tipoDe("exa-veneziana", ventil(T.v.Duto_mm)); fam("veneziana", "Veneziana autofechante dentro do shaft, " + Tv3.nome, Tv3, pts[pts.length - 1], Math.atan2(S.fora[0], S.fora[1]), { Altura_montagem: r4(R.y - a.base), Luva: 0 }); out.avisos.push("Confira se o shaft é aberto em cima e se recebe exaustão de outros pavimentos (cada um precisa da veneziana autofechante)."); }
-        L.ambientes.forEach(function (b) { if (b.pav !== a.pav || b.id === a.id || b.id === S.shaft) return; var passa = false; for (var q = 1; q < pts.length && !passa; q++) for (var z = 0; z <= 20 && !passa; z++) passa = EA().dentro(add(pts[q - 1], sub(pts[q], pts[q - 1]), z / 20), b.pts); if (passa) { var hb = teto(limpo, b, [b.cx, b.cz]); if (hb.forro == null || hb.forro > R.y - D / 2) out.avisos.push("O duto passa à vista em \"" + b.nome + "\": preveja forro ou sanca."); } });
-      }
-      out.caminho = { tipo: S.tipo, nome: S.nome, comp: S.comp + (R.y - yb), curvas: S.curvas, pts: S.pts, y: R.y, topo: S.topo }; out.posicao = { p: R.p, y: R.yf, forroNovo: !!R.novoForro };
-      var Dm = T.v.Duto_mm / 1000, VD = dep("VentDados", "./ventdados.js"), CR = dep("ClimRede", "./climrede.js"), rug = VD && VD.RUGOSIDADE && VD.RUGOSIDADE.flexivel ? VD.RUGOSIDADE.flexivel.v : 3;
-      if (CR) { var v2 = Q.q / 3600 / (Math.PI * Dm * Dm / 4); out.caminho.perdaPa = CR.fisica.perdaUnit(Q.q / 3600, Dm, rug / 1000, 1.2) * out.caminho.comp + 0.6 * v2 * v2 * (0.35 * out.caminho.curvas + 1); out.avisos.push("Perda no duto: cerca de " + f1(out.caminho.perdaPa) + " Pa. A vazão da ficha é com a boca livre: confira na curva do fabricante se o " + T.v.Modelo + " mantém " + f1(Q.q) + " m³/h com essa perda."); }
-      var pc = add(R.p, [1, 0], 0.18); if (!EA().dentro(pc, a.pts)) pc = add(R.p, [-1, 0], 0.18);
-      it.push({ id: pre + "ponto", nome: "Ponto elétrico do exaustor", fonte: "caixa octogonal sobre o forro, ao lado do aparelho", op: { op: "peca", id: pre + "ponto", peca: "caixa_octogonal", sistema: "eletrica", aplicacao: "forro", x: r4(pc[0]), y: r4(R.yf + 0.06), z: r4(pc[1]), rotY: 0 } }); duto = { p: pc, y: R.yf + 0.06 };
-    }
-    /* 3) a força: do ponto de luz do cômodo até a caixa do exaustor (é o que faz ele ligar com a luz) */
-    var lz = C.luz.slice().sort(function (x, y) { return dist(x.p, duto.p) - dist(y.p, duto.p); })[0];
-    if (lz && dist(lz.p, duto.p) > 0.05) { var ys = Math.max(lz.y, duto.y); [[lz.p, lz.y, lz.p, ys], [lz.p, ys, duto.p, ys], [duto.p, ys, duto.p, duto.y]].forEach(function (q, j) { if (dist(q[0], q[2]) + Math.abs(q[1] - q[3]) < 0.02) return; it.push({ id: pre + "forca-" + (j + 1), nome: "Eletroduto do ponto de luz ao exaustor", fonte: "liga " + ACI, op: { op: "trecho", id: pre + "forca-" + (j + 1), sistema: "eletrica", material: "elet_corrugado", dn: 25, p1: p3(q[0], q[1]), p2: p3(q[2], q[3]) } }); }); }
-    else if (!lz) out.avisos.push("O banheiro ainda não tem ponto de luz: lance os Pontos elétricos e rode de novo para levar a força até o exaustor.");
-    /* 4) por onde o ar entra */
-    var E = entrada(o, L, a, C, Q.q); it = it.concat(E.itens); out.avisos = out.avisos.concat(E.avisos); out.entrada = { cm2: E.cm2, texto: E.texto || "", vaoCm: E.vao || null };
-    if (acion === "tempo" && !T.v.Temporizador) out.avisos.push("O " + T.v.Modelo + " não tem temporizador: use um interruptor com atraso.");
-    if (T.v.Medida_pendente) out.avisos.push("O fundo do " + T.v.Modelo + " não está na ficha lida: conferir antes de comprar.");
-    out.equipamento = { famId: T.famId, tipoId: T.tipoId, nome: T.nome, vazao: T.q, tensao: tensao, fabricante: T.v.Fabricante, modelo: T.v.Modelo, link: T.v.Link_ficha, potencia: T.v.Potencia_W, ruido: T.v.Ruido_dBA };
-    out.medidas = [{ texto: "Vazão exigida", valor: f1(Q.q) + " m³/h", fonte: txt(Q.fonte.nome || Q.fonte.texto || Q.fonte) + (acion === "sempre" ? ", sempre ligado" : ", ligando com a luz") }, { texto: "Vazão do aparelho em " + tensao + " V", valor: f1(T.q) + " m³/h", fonte: T.v.Fabricante + " " + T.v.Modelo },
-      { texto: "Caminho do ar", valor: out.caminho.nome + ", " + f2(out.caminho.comp) + " m", fonte: "modelo" }, { texto: "Entrada de ar", valor: E.texto || "a prever", fonte: Math.ceil(E.cm2) + " cm² (critério RA: até " + K.dpEntrada + " Pa)" }, { texto: "Acionamento", valor: ACI, fonte: "opção escolhida" }];
-    out.desenho = { sala: a.pts, p: R.p, D: (T.v.Duto_mm || 100) / 1000, pts: out.caminho.tipo === "parede" ? [R.p, R.q] : out.caminho.tipo === "cobertura" ? [R.p] : out.caminho.pts, tipo: out.caminho.tipo, linha: T.famId === "exa-linha", portas: C.portas.map(function (q) { var u = EA().eixoU(q.w.rotY); return [add(q.p, u, -q.v.largura / 2), add(q.p, u, q.v.largura / 2)]; }) };
-    /* o lote: só o que mudou; o que era nosso e não vale mais sai */
-    var ja = {}, novos = {}; arr(est.familias).concat(arr(est.forros), arr(est.instalacoes && est.instalacoes.trechos), arr(est.instalacoes && est.instalacoes.pecas)).forEach(function (f) { if (f && txt(f.id).indexOf(pre) === 0) ja[f.id] = f; }); it.forEach(function (x) { novos[x.id] = 1; });
-    out.ops = Object.keys(ja).filter(function (id) { return !novos[id]; }).map(function (id) { return { op: "apagar", id: id }; }).concat(it.filter(function (x) { return !mesmo(ja[x.id], x.op); }).map(function (x) { return x.op; }));
-    out.itens = it.map(function (x) { return { id: x.id, nome: x.nome, fonte: x.fonte }; }); out.ok = true; out.lote = out.ops.length ? { op: "lote", id: "exaustor-" + txt(a.id), origem: "exaustor-auto", pedido: "Exaustor: " + a.nome, ops: out.ops } : null;
-    return out;
-  }
-  function remover(o) {
-    var est = (o && o.estado) || {}, pre = idDe({ id: o.ambienteId }), ids = arr(est.familias).concat(arr(est.forros), arr(est.instalacoes && est.instalacoes.trechos), arr(est.instalacoes && est.instalacoes.pecas)).filter(function (f) { return f && txt(f.id).indexOf(pre) === 0; }).map(function (f) { return f.id; });
-    return ids.length ? { op: "lote", id: "exaustor-tirar-" + txt(o.ambienteId), origem: "exaustor-auto", pedido: "Tirar o exaustor", ops: ids.map(function (id) { return { op: "apagar", id: id }; }) } : null;
-  }
-
-  /* a planta do arranjo para a tela (SVG simples, em metros): o cômodo, o aparelho, o caminho do ar até o lado de fora e a porta por onde ele entra */
-  function svg(r, larg) {
-    var d = r && r.desenho; if (!d) return ""; var T = d.sala.concat(d.pts), b = [Infinity, Infinity, -Infinity, -Infinity]; T.forEach(function (q) { b[0] = Math.min(b[0], q[0]); b[1] = Math.min(b[1], q[1]); b[2] = Math.max(b[2], q[0]); b[3] = Math.max(b[3], q[1]); });
-    var m = 0.4, W = b[2] - b[0] + 2 * m, H = b[3] - b[1] + 2 * m, k = Math.min((larg || 260) / W, (larg || 260) / H); function X(q) { return ((q[0] - b[0] + m) * k).toFixed(1); } function Y(q) { return ((q[1] - b[1] + m) * k).toFixed(1); } function P(L) { return L.map(function (q) { return X(q) + "," + Y(q); }).join(" "); }
-    var t = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (W * k).toFixed(0) + " " + (H * k).toFixed(0) + '" width="' + (W * k).toFixed(0) + '" height="' + (H * k).toFixed(0) + '" role="img" aria-label="Planta do exaustor e do duto"><polygon points="' + P(d.sala) + '" style="fill:#fff;stroke:#39424e;stroke-width:4"/>';
-    d.portas.forEach(function (q) { t += '<polyline points="' + P(q) + '" style="fill:none;stroke:#f2a33a;stroke-width:7"/>'; }); var fim = d.pts[d.pts.length - 1], c = r.posicao.p;
-    if (d.portas[0]) { var pm = [(d.portas[0][0][0] + d.portas[0][1][0]) / 2, (d.portas[0][0][1] + d.portas[0][1][1]) / 2]; t += '<polyline points="' + P([pm, c]) + '" style="fill:none;stroke:#1f6fd1;stroke-width:1.6;stroke-dasharray:5 4"/>'; }
-    if (d.pts.length > 1) t += '<polyline points="' + P(d.pts) + '" style="fill:none;stroke:#7f95a8;stroke-width:' + Math.max(4, d.D * k).toFixed(1) + ';stroke-linejoin:round"/><circle cx="' + X(fim) + '" cy="' + Y(fim) + '" r="6" style="fill:#d93a2b"/>';
-    t += '<rect x="' + (X(c) - 8) + '" y="' + (Y(c) - 8) + '" width="16" height="16" rx="3" style="fill:#fff;stroke:#1f8a4c;stroke-width:2.5"/><circle cx="' + X(c) + '" cy="' + Y(c) + '" r="4" style="fill:' + (d.tipo === "cobertura" ? "#d93a2b" : "#1f8a4c") + '"/>'; return t + "</svg>";
-  }
-
-  /* ------------------------------------------------------------ A PREFEITURA: banheiro sem janela pede laudo e ART (Uberlândia, unifamiliar) */
-  function documentos(o) {
-    var EC = dep("EsqCodigo", "./esqcodigo.js"), M = EC && EC.resolver(o.municipio), S = M && M.sanitario, uso = EC ? EC.usoValido(o.uso) : "", sem = varrer(o).filter(function (b) { return !b.temJanela; }); if (!sem.length || !S || !S.laudoArtificial || uso !== "residencial_unifamiliar") return [];
-    var ban = sem.map(function (b) { return b.nome; }).join(", ");
-    return [{ id: "laudo-exaustao", letra: "+", texto: "Laudo técnico e ART da ventilação artificial (" + ban + "): em residência unifamiliar, banheiro sem janela para fora só é aceito assim. " + M.sigla + ", art. " + S.artAbertura + ", parágrafo único, VIII.", extra: true, comodos: sem.map(function (b) { return b.id; }) }];
-  }
-
-  var api = { varrer: varrer, resolver: resolver, remover: remover, svg: svg, documentos: documentos, CRITERIOS: K, DUTO: DUTO, _int: { obstaculos: obstaculos, batidas: batidas, escolher: escolher, janelas: janelas, leitura: leitura } };
-  global.ExaustAuto = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
+/*RA:f0d215ca5d84037ca2be8d6d3d3db16d:e02b9eb13dabbe14283f3136dc1d3f3a*/
+(function (a) {
+"use strict";
+function b(ba, ca) { if (a[ba]) return a[ba]; if (typeof require === "function") { try { return require(ca); } catch (da) {} } return null; }
+function c() { return b("IncAuto", "./incauto.js"); }
+function d() { return b("EsqAuto", "./esqauto.js"); }
+function e() { return b("FamiliasExaust", "./familiasexaust.js"); }
+function f() { return b("FamiliasRA", "./familiasra.js"); }
+function g(ba) { return Array.isArray(ba) ? ba : []; }
+function h(ba, ca) { var da = Number(ba); return ba != null && ba !== "" && typeof ba !== "boolean" && isFinite(da) ? da : ca; }
+function i(ba) { return ba == null ? "" : String(ba); }
+function j(ba) { return Math.round(ba * 10000) / 10000; }
+function k(ba) { return (Math.round(ba * 100) / 100).toFixed(2).replace(".", ","); }
+function l(ba) { return (Math.round(ba * 10) / 10).toFixed(1).replace(".", ","); }
+var m = { chuveiro: 0.6, janelaVizinha: 0.6, divisa: 0.25, folgaViga: 0.02, dutoCurto: 3, curva: 1, telhado: 1.5, cd: 0.6, dpEntrada: 5, alturaParede: 2.4 };
+var n = { 100: 109, 125: 131, 150: 161 };
+var o = /\b(shaft|duto|dutos|poco|prisma|chamine)\b/, p = /^exab-/;
+function q(ba) { var ca = b("EsqCodigo", "./esqcodigo.js"), da = ca && ca.resolver(ba.municipio), ea = da && da.peDireito; return ea ? { v: ea.transitoria, f: ea.art && ea.art !== "-" ? da.sigla + ", art. " + ea.art : "mínimo usual, conferir no código do município" } : { v: 2.4, f: "conferir no código do município" }; }
+function r(ba, ca) { return [ba[0] - ca[0], ba[1] - ca[1]]; }
+function s(ba, ca, da) { return [ba[0] + ca[0] * da, ba[1] + ca[1] * da]; }
+function t(ba, ca) { return ba[0] * ca[0] + ba[1] * ca[1]; }
+function u(ba, ca) { var da = r(ba, ca); return Math.sqrt(t(da, da)); }
+function v(ba, ca, da) { var ea = r(da, ca), fa = t(ea, ea), ga = fa > 0 ? Math.max(0, Math.min(1, t(r(ba, ca), ea) / fa)) : 0; return u(ba, [ca[0] + ea[0] * ga, ca[1] + ea[1] * ga]); }
+function w(ba, ca) { var da = Infinity; for (var ea = 0; ea < ca.length; ea++) da = Math.min(da, v(ba, ca[ea], ca[(ea + 1) % ca.length])); return da; }
+function x(ba) { return "exab-" + i(ba.id).replace(/[^A-Za-z0-9_-]/g, "") + "-"; }
+function y(ba) { return ba && ba.tipo && (ba.tipo.id === "banheiro" || ba.tipo.id === "lavabo"); }
+function z(ba, ca) { return ba.parede === ca.paredeId && ba.t >= ca.t0 - 0.02 && ba.t <= ca.t1 + 0.02; }
+function A(ba, ca) {
+var da = ca.trechos.filter(d().externo), ea = [], fa = [], ga = [];
+ba.vaos.forEach(function (ha) {
+if (ha.pav !== ca.pav || !(ha.tipo === "janela" || ha.correr)) return; var ia = ca.trechos.filter(function (ja) { return z(ha, ja); })[0]; if (!ia) return;
+if (da.indexOf(ia) < 0) { if (ha.tipo === "janela") ga.push(ha.id); return; }
+if (ha.abre > 0 || ha.abreIncerto) ea.push(ha.id); else fa.push(ha.id);
+});
+return { boas: ea, fixas: fa, internas: ga, ext: da };
+}
+function B(ba) { return c() && d() && ba && ba.estado ? c().leitura(ba.estado, ba.avaliarFam, ba.dados || {}) : null; }
+function C(ba, ca, da) { var ea = [h(da.x, 0), h(da.z, 0)], fa = [Math.sin(h(da.rotY, 0)), Math.cos(h(da.rotY, 0))]; return ba.pavDe(h(da.y, 0)) === ca.pav && (d().dentro(s(ea, fa, 0.05), ca.pts) || d().dentro(ea, ca.pts)); }
+function D(ba, ca) {
+var da = ca || B(ba); if (!da) return [];
+var ea = g(ba.estado.familias);
+return da.ambientes.filter(y).map(function (fa) {
+var ga = A(da, fa), ha = x(fa), ia = ea.filter(function (ka) { return ka && i(ka.id).indexOf(ha) === 0; }).map(function (ka) { return String(ka.id); });
+var ja = ea.filter(function (ka) { return ka && /^exa-(parede|teto|linha|luminaria)$/.test(i(ka.famId)) && (i(ka.id).indexOf(ha) === 0 || (!p.test(i(ka.id)) && C(da, fa, ka))); }).map(function (ka) { return String(ka.id); });
+return { id: String(fa.id), nome: fa.nome, pav: fa.pav, temJanela: ga.boas.length > 0, janelas: ga.boas, janelaFixa: ga.fixas, janelaInterna: ga.internas, exaustor: ja, nossos: ia, falta: !ga.boas.length && !ja.length, sobra: ga.boas.length > 0 && ia.length > 0,
+chave: fa.pts.map(function (ka) { return k(ka[0]) + "," + k(ka[1]); }).join(";") + "|" + ga.boas.concat(ga.fixas).join(",") + "|" + fa.trechos.length };
+});
+}
+function E(ba) {
+return g(ba.caixas).filter(function (ca) { return ca && /^(viga|pilar|perfil|sapata-topo)$/.test(i(ca.tipo)) && ca.status !== "demolido"; }).map(function (ca) {
+var da = Math.cos(h(ca.rotY, 0)), ea = Math.sin(h(ca.rotY, 0)), fa = h(ca.comprimento, 0.2) / 2, ga = h(ca.espessura, 0.2) / 2, ha = h(ca.altura, 0);
+return { id: String(ca.id), tipo: ca.tipo, nome: (ca.tipo === "viga" ? "a viga " : ca.tipo === "pilar" ? "o pilar " : "o perfil ") + i(ca.marca || ca.nome || ca.id), base: h(ca.cy, 0) - ha / 2, topo: h(ca.cy, 0) + ha / 2, pts: [[-fa, -ga], [fa, -ga], [fa, ga], [-fa, ga]].map(function (ia) { return [h(ca.cx, 0) + ia[0] * da + ia[1] * ea, h(ca.cz, 0) - ia[0] * ea + ia[1] * da]; }) };
+});
+}
+function F(ba, ca, da, ea) { var fa = r(ca, ba), ga = r(ea, da), ha = fa[0] * ga[1] - fa[1] * ga[0]; if (Math.abs(ha) < 1e-12) return false; var ia = r(da, ba), ja = (ia[0] * ga[1] - ia[1] * ga[0]) / ha, ka = (ia[0] * fa[1] - ia[1] * fa[0]) / ha; return ja >= 0 && ja <= 1 && ka >= 0 && ka <= 1; }
+function G(ba, ca, da, ea) {
+if (d().dentro(ba, ea) || d().dentro(ca, ea)) return true;
+for (var fa = 0; fa < ea.length; fa++) { var ga = ea[fa], ha = ea[(fa + 1) % ea.length]; if (F(ba, ca, ga, ha) || v(ga, ba, ca) < da || v(ba, ga, ha) < da || v(ca, ga, ha) < da) return true; }
+return false;
+}
+function H(ba, ca, da, ea) { var fa = []; ea.forEach(function (ga) { if (ca + da <= ga.base + 1e-6 || ca - da >= ga.topo - 1e-6) return; for (var ha = 1; ha < ba.length; ha++) if (G(ba[ha - 1], ba[ha], da, ga.pts)) { fa.push(ga); return; } }); return fa; }
+function I(ba, ca, da) {
+var ea = b("EleTracado", "./eletracado.js"), fa = ea && ea.tetos ? ea.tetos(ba) : null, ga = fa && fa.em ? fa.em(da[0], da[1], ca.base) : null, ha = fa && fa.em ? fa.em(da[0], da[1], ca.base, function (ja) { return ja.tipo !== "forro"; }) : null;
+var ia = h(ca.base, 0) + (h(ca.pe, 0) > 1.5 ? ca.pe : 2.8);
+return { forro: ga && ga.tipo === "forro" ? ga.y : null, cima: ha ? ha.y : ia, tipo: ha ? ha.tipo : null };
+}
+function J(ba) { var ca = f() && f().obter(ba, true), da = b("Familia", "./familia.js"); return ca ? g(ca.tipos).map(function (ea) { var fa = da.avaliar(ca, ea.id, {}); return { famId: ba, tipoId: ea.id, nome: ea.nome, v: fa.valores }; }) : []; }
+function K(ba, ca, da, ea) {
+var fa = J(ba).filter(function (ga) { return ba === "exa-linha" || ba === "exa-luminaria" || !!ga.v.Temporizador === !!ea; }).map(function (ga) { ga.q = h(ga.v[da === 220 ? "Vazao_220" : "Vazao_127"], 0); return ga; });
+if (ba === "exa-linha" && da === 220) return null;
+return fa.filter(function (ga) { return ga.q >= ca - 1e-6; }).sort(function (ga, ha) { return ga.q - ha.q || h(ga.v.Potencia_W, 0) - h(ha.v.Potencia_W, 0); })[0] || null;
+}
+function L(ba, ca) {
+var da = b("VentAr", "./ventar.js"), ea = da.exaustao({ itens: [{ nome: ba.nome, tipo: "banheiro", qtd: 1, area: ba.area, altura: h(ba.pe, 2.8), regime: ca === "sempre" ? "cont" : "inter" }] }), fa = g(ea && ea.linhas)[0];
+return { q: fa ? h(fa.m3h, 0) : 0, fonte: (b("VentDados", "./ventdados.js").FONTES || {}).ashrae621ex || "ASHRAE 62.1-2022" };
+}
+function M(ba, ca, da) {
+var ea = ba.estado, fa = x(da), ga = [], ha = [], ia = [], ja = [];
+da.trechos.forEach(function (ka) { ca.vaos.forEach(function (la) { if (la.tipo === "porta" && z(la, ka) && !ga.some(function (ma) { return ma.v.id === la.id; })) ga.push({ v: la, tr: ka, w: ca.porParede[la.parede], p: d().ptParede(ca.porParede[la.parede], la.t, 0) }); }); });
+g(ea.familias).forEach(function (ka) {
+if (!ka || ka.host || i(ka.id).indexOf(fa) === 0 || !C(ca, da, ka)) return; var la = null; try { la = ba.avaliarFam(ka.famId, ka.tipoId, ka.inst); } catch (oa) { la = null; } var ma = la && la.caixa, na = [h(ka.x, 0), h(ka.z, 0)];
+if (/chuveiro|ducha/i.test(i(ka.famId)) && !/higienica/i.test(i(ka.famId))) ha.push(s(na, [Math.sin(h(ka.rotY, 0)), Math.cos(h(ka.rotY, 0))], 0.3));
+if (/^(ele-lum|ra-luminaria|ra-ilum)/.test(i(ka.famId))) ja.push({ id: ka.id, p: na, y: h(ka.y, 0) + (ma ? ma.y1 : 2.6) });
+if (ma && isFinite(ma.x0)) ia.push({ id: ka.id, p: na, r: Math.max(ma.x1 - ma.x0, ma.z1 - ma.z0) / 2, y0: h(ka.y, 0) + ma.y0, y1: h(ka.y, 0) + ma.y1 });
+});
+g(ea.instalacoes && ea.instalacoes.pecas).forEach(function (ka) { if (ka && ka.peca === "caixa_octogonal" && i(ka.id).indexOf(fa) !== 0 && ca.pavDe(h(ka.y, 0) - 0.4) === da.pav && d().dentro([ka.x, ka.z], da.pts)) ja.unshift({ id: ka.id, p: [ka.x, ka.z], y: ka.y }); });
+return { pre: fa, portas: ga, chuv: ha, pecas: ia, luz: ja, OB: E(ea) };
+}
+function N(ba, ca) { return ba.portas.length ? Math.min.apply(null, ba.portas.map(function (da) { return u(da.p, ca); })) : 1; }
+function O(ba, ca) { return ba.chuv.length ? Math.min.apply(null, ba.chuv.map(function (da) { return u(da, ca); })) : 9; }
+function P(ba, ca) { return !ba.divisa || ba.divisa.length < 3 || (d().dentro(ca, ba.divisa) && w(ca, ba.divisa) >= m.divisa); }
+function Q(ba, ca, da, ea, fa, ga) {
+if (Math.abs(da) > ca.comprimento / 2 - fa - 0.05 || ea + fa > h(ca.base, 0) + h(ca.altura, 2.8) + 0.02) return false;
+if (ba.vaos.some(function (ha) { if (ha.parede !== ca.id) return false; var ia = Math.abs(ha.t - da) - ha.largura / 2; return (ia < fa + 0.05 && ea - fa < ha.topo + 0.03 && ea + fa > ha.peitoril - 0.03) || (ha.tipo === "janela" && ia < m.janelaVizinha && ea - fa < ha.topo + m.janelaVizinha && ea + fa > ha.peitoril); })) return false;
+return P(ba, d().ptParede(ca, da, -ga * (ca.espessura / 2 + 0.02)));
+}
+function R(ba, ca, da, ea, fa) {
+var ga = null, ha = ea.v.Face, ia = ea.v.Bocal_diametro / 2;
+ca.trechos.filter(function (ja) { return d().externo(ja); }).forEach(function (ja) {
+var ka = ba.porParede[ja.paredeId]; if (!ka) return;
+for (var la = ja.t0 + ha / 2 + 0.1; la <= ja.t1 - ha / 2 - 0.1 + 1e-9; la += 0.05) {
+var ma = d().ptParede(ka, la, ja.lado * ka.espessura / 2), na = I(fa, ca, s(ma, r(ma, d().ptParede(ka, la, 0)), 0.5)), oa = na.forro != null ? na.forro : na.cima, pa = Math.min(h(ca.base, 0) + m.alturaParede, oa - ha / 2 - 0.12);
+if (pa - ca.base < 2 || !Q(ba, ka, la, pa, ha / 2, ja.lado)) continue;
+var qa = d().ptParede(ka, la, -ja.lado * ka.espessura / 2); if (H([ma, qa], pa, ia + m.folgaViga, da.OB).length) continue;
+if (O(da, ma) < m.chuveiro || da.pecas.some(function (sa) { return u(sa.p, ma) < sa.r + ha / 2 && sa.y1 > pa - ha / 2 - 0.05 && sa.y0 < pa + ha / 2 + 0.05; })) continue;
+var ra = N(da, ma); if (!ga || ra > ga.nota + 0.01) ga = { nota: ra, w: ka, t: j(la), lado: ja.lado, p: ma, q: qa, y: j(pa) };
+}
+});
+return ga;
+}
+function S(ba, ca, da) {
+var ea = [Infinity, Infinity, -Infinity, -Infinity], fa = []; ba.pts.forEach(function (ja) { ea[0] = Math.min(ea[0], ja[0]); ea[1] = Math.min(ea[1], ja[1]); ea[2] = Math.max(ea[2], ja[0]); ea[3] = Math.max(ea[3], ja[1]); });
+for (var ga = ea[0]; ga <= ea[2]; ga += 0.1) for (var ha = ea[1]; ha <= ea[3]; ha += 0.1) {
+var ia = [j(ga), j(ha)]; if (!d().dentro(ia, ba.pts) || w(ia, ba.pts) < da / 2 + 0.15) continue;
+if (O(ca, ia) < m.chuveiro || ca.luz.some(function (ja) { return u(ja.p, ia) < 0.35; })) continue; fa.push({ p: ia, nota: Math.min(N(ca, ia), 1.6) });
+}
+return fa.sort(function (ja, ka) { return ka.nota - ja.nota || ja.p[0] - ka.p[0] || ja.p[1] - ka.p[1]; });
+}
+function T(ba, ca, da, ea, fa, ga, ha, ia, ja) {
+var ka = [], la = {};
+function ma(pa, qa, ra, sa, ta, ua) {
+var va = t(r(pa, ea), qa), wa = s(ea, qa, va), xa = Math.abs(va) > 0.03 && u(wa, pa) > 0.03 ? [ea, wa, pa] : [ea, pa], ya = 0; for (var za = 1; za < xa.length; za++) ya += u(xa[za - 1], xa[za]);
+var Aa = { tipo: ta, nome: sa, pts: xa, comp: ya, curvas: xa.length - 1, y: fa }; Object.keys(ua).forEach(function (Ba) { Aa[Ba] = ua[Ba]; }); Aa.custo = ya + Aa.curvas * m.curva; ka.push(Aa);
+}
+if (ia === "auto" || ia === "fachada") ca.ambientes.forEach(function (pa) { if (pa.pav !== da.pav) return; pa.trechos.forEach(function (qa) {
+if (!d().externo(qa)) return; var ra = ca.porParede[qa.paredeId], sa = qa.paredeId + ":" + qa.t0 + ":" + qa.lado; if (!ra || la[sa]) return; la[sa] = 1;
+var ta = d().eixoN(ra.rotY), ua = d().eixoU(ra.rotY), va = t(r(ea, [ra.cx, ra.cz]), ua), wa = [va]; for (var xa = qa.t0 + 0.1; xa <= qa.t1 - 0.1; xa += 0.2) wa.push(xa);
+wa.forEach(function (ya) { if (ya < qa.t0 + ha / 2 + 0.05 || ya > qa.t1 - ha / 2 - 0.05 || !Q(ca, ra, ya, fa, ha / 2 + 0.03, qa.lado)) return; ma(d().ptParede(ra, ya, -qa.lado * ra.espessura / 2), ua, ta, "pela fachada", "fachada", { w: ra, t: ya, lado: qa.lado, fora: [-ta[0] * qa.lado, -ta[1] * qa.lado] }); });
+}); });
+if (ia === "auto" || ia === "shaft") ca.ambientes.forEach(function (pa) {
+if (pa.pav !== da.pav || pa.id === da.id || !o.test(pa.norm)) return; var qa = pa.pts; qa.forEach(function (ra, sa) {
+var ta = qa[(sa + 1) % qa.length], ua = u(ra, ta); if (ua < ha + 0.04) return; var va = [(ta[0] - ra[0]) / ua, (ta[1] - ra[1]) / ua], wa = [-va[1], va[0]]; if (!d().dentro(s(s(ra, va, ua / 2), wa, 0.03), qa)) wa = [-wa[0], -wa[1]]; if (t(r(ra, ea), wa) < 0.02) return;
+var xa = t(r(ea, ra), va); [Math.max(ha / 2 + 0.02, Math.min(ua - ha / 2 - 0.02, xa)), ua / 2].forEach(function (ya) { ma(s(ra, va, ya), va, wa, "pelo shaft \"" + pa.nome + "\"", "shaft", { fora: wa, shaft: pa.id }); });
+});
+});
+if ((ia === "auto" || ia === "cobertura") && !ca.ambientes.some(function (pa) { return pa.pav > da.pav && d().dentro(ea, pa.pts); })) {
+var na = null, oa = b("BimTelhado", "./bimtelhado.js"); g(ba.estado.telhados).forEach(function (pa) { var qa = pa && pa.ok !== false && oa && oa.alturaEm ? oa.alturaEm(pa, ea[0], ea[1]) : null; if (qa != null && qa > fa) na = Math.max(na == null ? -1e9 : na, qa + h(pa.tipoTelhado && pa.tipoTelhado.espessura, 0.1)); });
+g(ba.estado.caixas).forEach(function (pa) { if (!pa || pa.tipo !== "laje" || h(pa.cy, 0) < fa) return; var qa = g(pa.contorno).length > 2 ? pa.contorno.map(function (va) { return Array.isArray(va) ? va : [h(va.x, 0), h(va.z, 0)]; }) : null; if (!qa) { var ra = Math.cos(h(pa.rotY, 0)), sa = Math.sin(h(pa.rotY, 0)), ta = h(pa.comprimento, 0) / 2, ua = h(pa.espessura, 0) / 2; qa = [[-ta, -ua], [ta, -ua], [ta, ua], [-ta, ua]].map(function (va) { return [h(pa.cx, 0) + va[0] * ra + va[1] * sa, h(pa.cz, 0) - va[0] * sa + va[1] * ra]; }); } if (d().dentro(ea, qa)) na = Math.max(na == null ? -1e9 : na, h(pa.cy, 0) + h(pa.altura, 0) / 2); });
+if (na != null) ka.push({ tipo: "cobertura", nome: "pela cobertura", pts: [ea, ea], comp: na - fa, curvas: 0, y: fa, topo: j(na), custo: na - fa + m.telhado });
+}
+return ka.sort(function (pa, qa) { return pa.custo - qa.custo; });
+}
+function U(ba, ca, da, ea, fa) {
+var ga = null, ha = fa.hl + 0.03, ia = g(ba.paredes).filter(function (ta) { return h(ta.cy, 0) + h(ta.altura, 0) / 2 > ea - fa.meia && h(ta.cy, 0) - h(ta.altura, 0) / 2 < ea + fa.meia; });
+for (var ja = 1; ja < da.length; ja++) {
+var ka = da[ja - 1], la = u(ka, da[ja]); if (la < 2 * ha + 0.05) continue; var ma = [(da[ja][0] - ka[0]) / la, (da[ja][1] - ka[1]) / la];
+for (var na = ha + 0.05; na <= la - ha + 1e-9; na += 0.05) {
+var oa = true, pa = true; for (var qa = -4; qa <= 4 && oa; qa++) for (var ra = -1; ra <= 1 && oa; ra++) { var sa = [ka[0] + ma[0] * (na + ha * qa / 4) - ma[1] * fa.meia * ra, ka[1] + ma[1] * (na + ha * qa / 4) + ma[0] * fa.meia * ra]; oa = !ia.some(function (ta) { var ua = d().eixoU(ta.rotY), va = d().eixoN(ta.rotY), wa = sa[0] - ta.cx, xa = sa[1] - ta.cz; return Math.abs(wa * ua[0] + xa * ua[1]) < ta.comprimento / 2 && Math.abs(wa * va[0] + xa * va[1]) < ta.espessura / 2; }); pa = pa && d().dentro(sa, ca.pts); }
+if (oa && (!ga || (pa && !ga.dentro))) ga = { i: ja, c: [ka[0] + ma[0] * na, ka[1] + ma[1] * na], d: ma, dentro: pa }; if (ga && ga.dentro) return ga;
+}
+}
+return ga;
+}
+function V(ba, ca, da, ea, fa, ga, ha, ia, ja, ka, la) {
+var ma = ja / 2 + 0.005, na = null, oa = {}, pa = true, qa = S(da, ea, ga), ra = h(da.base, 0), sa = null, ta = q(ba);
+if (!qa.length) return { motivo: "Não achei lugar no teto a " + k(m.chuveiro) + " m do chuveiro e longe das luminárias." };
+qa.filter(function (wa, xa) { return xa % Math.max(1, Math.floor(qa.length / 60)) === 0; }).forEach(function (wa) {
+var xa = I(fa, da, wa.p), ya = ha + ja + 0.02 + ia, za = xa.forro != null ? xa.forro : Math.floor((xa.cima - ya) * 100 + 1e-6) / 100, Aa = xa.forro == null, Ba = 0;
+for (;;) {
+if (za - ra < ta.v - 1e-6 || xa.cima - za < ya - 1e-6) { sa = { precisa: ya, cima: xa.cima, forro: xa.forro }; return; }
+var Ca = j(za + ha + ja / 2 + 0.01), Da = T(ba, ca, da, wa.p, Ca, ma, ja, ka, ea), Ea = null; if (Da.length) pa = false;
+for (var Fa = 0; Fa < Da.length; Fa++) {
+var Ga = Da[Fa], Ha = Ga.tipo === "cobertura" ? ea.OB.filter(function (La) { return La.topo > Ca && G(wa.p, wa.p, ma, La.pts); }) : H(Ga.pts, Ca, ma, ea.OB);
+if (Ha.length) { Ha.forEach(function (La) { oa[La.id] = La; if (La.tipo === "viga") Ea = Math.min(Ea == null ? 1e9 : Ea, La.base - m.folgaViga - ja - 0.015 - ha); }); continue; }
+var Ia = la && Ga.tipo !== "cobertura" ? U(ca, da, Ga.pts, Ca, la) : null; if (la && Ga.tipo !== "cobertura" && !Ia) continue;
+var Ja = Ga.custo - wa.nota * 0.8 + Ba * 0.4 + (Ia && !Ia.dentro ? 3 : 0); if (!na || Ja < na.nota - 1e-6) na = { nota: Ja, p: wa.p, yf: j(za), y: Ca, novoForro: Aa, saida: Ga, cima: xa.cima, lugar: Ia }; break;
+}
+if (!Aa || Ea == null || Ba) return; Ba = 1; var Ka = Math.floor(Ea * 100 + 1e-6) / 100; if (!(Ka < za)) return; za = Ka;
+}
+});
+if (na) return { ok: na };
+var ua = Object.keys(oa).map(function (wa) { return oa[wa]; });
+if (ua.length) { var va = Math.min.apply(null, ua.filter(function (wa) { return wa.tipo === "viga"; }).map(function (wa) { return wa.base; }).concat([1e9])); return { conflitos: ua, motivo: "O duto bate " + ua.slice(0, 3).map(function (wa) { return wa.nome.replace(/^a /, "na ").replace(/^o /, "no "); }).join(", ") + (va < 1e8 ? ". Para passar por baixo, o forro teria de ficar a " + k(va - m.folgaViga - ja - 0.015 - ha - ra) + " m do piso" + (va - m.folgaViga - ja - 0.015 - ha - ra < ta.v ? ", e o mínimo é " + k(ta.v) + " m (" + ta.f + ")" : "") : "") + "." }; }
+if (sa) return { motivo: "Entre o forro e a laje faltam " + Math.max(1, Math.ceil((sa.precisa - (sa.forro != null ? sa.cima - sa.forro : sa.cima - ra - ta.v)) * 100)) + " cm para o aparelho e o duto (precisa de " + k(sa.precisa) + " m)." + (sa.forro != null ? " Baixe o forro." : "") };
+return { motivo: pa ? "Não achei fachada, cobertura nem shaft por onde o ar possa sair. Se há um shaft, dê o nome de \"Shaft\" a ele em Ambiente." : "Não achei um caminho livre para o duto." };
+}
+function W(ba, ca, da, ea, fa) {
+var ga = fa / 3600 / (m.cd * Math.sqrt(m.dpEntrada * 2 / 1.2)) * 1e4, ha = { cm2: ga, itens: [], avisos: [] }, ia = ea.portas[0];
+if (!ia) { ha.avisos.push("O cômodo não tem porta modelada: preveja " + Math.ceil(ga) + " cm² de passagem de ar."); return ha; }
+var ja = h(ia.v.folha, 0) > 0.3 ? ia.v.folha : ia.v.largura, ka = Math.ceil(ga / (ja * 100) * 10) / 10, la = ia.v.id;
+if (ba.entrada !== "vao" && !ia.v.correr) {
+var ma = J("exa-grelha-porta").filter(function (pa) { return pa.v.Area_livre_cm2 >= ga - 0.5 && pa.v.Largura <= ja - 0.16; }).sort(function (pa, qa) { return pa.v.Area_livre_cm2 - qa.v.Area_livre_cm2; })[0];
+if (ma) {
+var na = d().ptParede(ia.w, ia.v.t, -ia.tr.lado * (ia.w.espessura / 2 - 0.018)), oa = d().eixoN(ia.w.rotY);
+ha.itens.push({ id: ea.pre + "grelha", nome: "Grelha na porta, " + ma.nome, fonte: "área livre da ficha TROX; " + Math.ceil(ga) + " cm² calculados para " + l(m.dpEntrada) + " Pa (critério RA)", op: { op: "familia", id: ea.pre + "grelha", famId: ma.famId, tipoId: ma.tipoId, x: j(na[0]), y: j(da.base), z: j(na[1]), rotY: j(Math.atan2(oa[0] * ia.tr.lado, oa[1] * ia.tr.lado)), inst: { Altura_montagem: 0.2, Espessura_porta: 0.035 } } });
+ha.texto = "Grelha de " + Math.round(ma.v.Largura * 1000) + " × " + Math.round(ma.v.Altura * 1000) + " mm na porta (" + ma.v.Area_livre_cm2 + " cm² livres)"; return ha;
+}
+}
+ha.vao = ka; ha.texto = "Vão de " + l(ka) + " cm embaixo da porta " + la; ha.avisos.push("Corte " + l(ka) + " cm embaixo da porta " + la + " para o ar entrar (" + Math.ceil(ga) + " cm²)."); return ha;
+}
+function X(ba, ca) {
+if (!ba) return false; if (ca.op === "familia") return ba.famId === ca.famId && ba.tipoId === ca.tipoId && ["x", "y", "z", "rotY"].every(function (da) { return Math.abs(h(ba[da], 0) - h(ca[da], 0)) < 0.0015; }) && Object.keys(ca.inst || {}).every(function (da) { return (ba.inst || {})[da] === ca.inst[da]; });
+if (ca.op === "trecho") return h(ba.dn, 0) === h(ca.dn, 0) && ba.sistema === ca.sistema && ba.material === ca.material && ["p1", "p2"].every(function (da) { return ba[da] && ["x", "y", "z"].every(function (ea) { return Math.abs(h(ba[da][ea], 0) - ca[da][ea]) < 0.0015; }); });
+if (ca.op === "peca") return ba.peca === ca.peca && ["x", "y", "z"].every(function (da) { return Math.abs(h(ba[da], 0) - ca[da]) < 0.0015; });
+if (ca.op === "forro") return Math.abs(h(ba.deslocNivel, NaN) - ca.deslocNivel) < 0.0015;
+return false;
+}
+function Y(ba) {
+ba = ba || {}; var ca = B(ba), da = ca && ca.ambientes.filter(function (kb) { return String(kb.id) === String(ba.ambienteId); })[0], ea = ba.estado;
+var fa = { ok: false, motivo: "", itens: [], medidas: [], avisos: [], conflitos: [], ops: [], lote: null };
+if (!da) { fa.motivo = "Cômodo não encontrado."; return fa; }
+fa.ambiente = { id: String(da.id), nome: da.nome, area: da.area, pts: da.pts };
+var ga = x(da), ha = {}; Object.keys(ea).forEach(function (kb) { ha[kb] = ea[kb]; }); ha.forros = g(ea.forros).filter(function (kb) { return !kb || i(kb.id).indexOf(ga) !== 0; });
+ha.familias = g(ea.familias).filter(function (kb) { return !kb || i(kb.id).indexOf(ga) !== 0; });
+var ia = M(ba, ca, da), ja = A(ca, da), ka = ba.acionamento || "luz", la = Number(ba.tensao) === 220 ? 220 : 127, ma = L(da, ka), na = ba.tipo || "auto", oa = ba.destino || "auto", pa = [], qa = null, ra = null, sa = null, ta;
+fa.exigida = ma.q; fa.semJanela = !ja.boas.length;
+if (!(ma.q > 0)) { fa.motivo = "Não consegui calcular a vazão deste cômodo."; return fa; }
+if (ja.boas.length) fa.avisos.push("Este cômodo tem janela que abre para fora (" + ja.boas.join(", ") + "): o exaustor é opcional.");
+else if (ja.fixas.length) fa.avisos.push("A janela " + ja.fixas.join(", ") + " não abre: não conta como ventilação.");
+else if (ja.internas.length) fa.avisos.push("A janela " + ja.internas.join(", ") + " dá para outro cômodo: não conta como ventilação para fora.");
+var ua = ka === "sempre" ? "sempre ligado" : ka === "tempo" ? "com a luz, desliga depois" : "com a luz do banheiro";
+function va(kb) { return { Altura_montagem: j(kb), Tensao_V: String(la), Acionamento: ua, Vazao_exigida: Math.round(ma.q * 10) / 10 }; }
+function wa(kb, lb, mb, nb, ob, pb, qb, rb) { pa.push({ id: ga + kb, nome: lb, fonte: qb || i(mb.v && mb.v.Medida_fonte), op: { op: "familia", id: ga + kb, famId: mb.famId, tipoId: mb.tipoId, x: j(nb[0]), y: j(rb == null ? da.base : rb), z: j(nb[1]), rotY: j(ob || 0), inst: pb || {} } }); }
+function xa(kb, lb) { return { x: j(kb[0]), y: j(lb), z: j(kb[1]) }; }
+function ya(kb) { fa.motivo = "Nenhum modelo lido chega a " + l(ma.q) + " m³/h em " + la + " V" + (kb === "exa-linha" && la === 220 ? " (a ficha do exaustor em linha só traz a vazão em 127 V)" : "") + "."; return fa; }
+function za(kb) { return kb === 125 ? "125" : kb === 150 ? "itc-150" : "per-100"; }
+function Aa(kb, lb) { return J(kb).filter(function (mb) { return mb.tipoId === lb; })[0]; }
+if ((na === "auto" || na === "parede") && (oa === "auto" || oa === "fachada")) {
+ra = K("exa-parede", ma.q, la, ka === "tempo"); if (!ra) return ya("exa-parede");
+qa = R(ca, da, ia, ra, ha);
+if (qa) {
+var Ba = d().eixoN(qa.w.rotY), Ca = Math.atan2(Ba[0] * qa.lado, Ba[1] * qa.lado), Da = Aa("exa-veneziana", za(ra.v.Duto_mm));
+wa("aparelho", "Exaustor na parede, " + ra.nome, ra, qa.p, Ca, va(qa.y - da.base)); wa("veneziana", "Veneziana autofechante do lado de fora, " + Da.nome, Da, qa.q, Ca + Math.PI, { Altura_montagem: j(qa.y - da.base), Luva: j(Math.max(0.02, qa.w.espessura - ra.v.Bocal_comprimento)) });
+fa.caminho = { tipo: "parede", nome: "direto pela parede externa", comp: qa.w.espessura, curvas: 0 }; fa.posicao = { p: qa.p, y: qa.y, parede: qa.w.id };
+var Ea = d().eixoU(qa.w.rotY), Fa = s(qa.p, Ea, (ra.v.Face / 2 + 0.12)); if (!d().dentro(s(Fa, r(qa.p, qa.q), 0.5), da.pts)) Fa = s(qa.p, Ea, -(ra.v.Face / 2 + 0.12));
+pa.push({ id: ga + "ponto", nome: "Ponto elétrico do exaustor", fonte: "caixa 4×2 ao lado do aparelho", op: { op: "peca", id: ga + "ponto", peca: "caixa_4x2", sistema: "eletrica", x: j(Fa[0]), y: j(qa.y), z: j(Fa[1]), rotY: j(Ca), alturaPiso: j(qa.y - da.base) } }); sa = { p: Fa, y: qa.y };
+} else if (na === "parede") { fa.motivo = "Não há parede externa livre neste cômodo para o exaustor (fora do chuveiro, das janelas e das vigas)."; return fa; }
+}
+if (!qa) {
+var Ga = na === "luminaria" ? ["exa-luminaria"] : na === "teto" ? ["exa-teto"] : na === "linha" ? ["exa-linha"] : ["exa-teto", "exa-linha"], Ha = null, Ia = null;
+for (ta = 0; ta < Ga.length; ta++) {
+var Ja = Ga[ta] === "exa-linha", Ka = K(Ga[ta], ma.q, la, ka === "tempo" && !Ja); if (!Ka) { if (Ga.length === 1) return ya(Ga[ta]); continue; }
+var La = (n[Ka.v.Duto_mm] || 109) / 1000, Ma = Ja ? 0.047 : Ka.v.Bocal_comprimento, Na = V(ba, ca, da, ia, ha, Ja ? 0.137 : Ka.v.Face, Ma, Ja ? Math.max(0, Ka.v.Eixo_base - La / 2) : 0, La, oa, Ja ? { hl: Ka.v.Comprimento / 2, meia: 0.11 } : null);
+if (Na.ok && (!Ha || !Ha.ok || Ga.length === 1 || Ja)) { Ha = Na; Ia = { T: Ka, D: La, bo: Ma, lin: Ja }; } else if (!Ha) Ha = Na;
+if (Na.ok && !Ja && Na.ok.saida.comp <= m.dutoCurto) break;
+}
+if (!Ha || !Ha.ok) { fa.motivo = (Ha && Ha.motivo) || "Não achei um caminho livre para o duto."; fa.conflitos = g(Ha && Ha.conflitos).map(function (kb) { return { id: kb.id, tipo: kb.tipo, nome: kb.nome, base: kb.base }; }); return fa; }
+qa = Ha.ok; ra = Ia.T; var Oa = qa.saida, Pa = n[ra.v.Duto_mm] || 109, Qa = ga + "duto-", Ra = qa.p, Sa = 0, Ta = qa.yf + Ia.bo;
+if (qa.novoForro) pa.push({ id: ga + "forro", nome: "Forro de gesso a " + k(qa.yf - da.base) + " m, para esconder o duto", fonte: "critério RA: o banheiro não tem forro", op: { op: "forro", id: ga + "forro", ponto: { x: j(da.cx != null && d().dentro([da.cx, da.cz], da.pts) ? da.cx : qa.p[0]), z: j(da.cz != null && d().dentro([da.cx, da.cz], da.pts) ? da.cz : qa.p[1]) }, base: j(da.base), deslocNivel: j(qa.yf - da.base), tipoId: "gesso-12_5" } });
+function tr(kb, lb, mb, nb) { if (u(kb, mb) + Math.abs(lb - nb) < 0.02) return; Sa++; pa.push({ id: Qa + Sa, nome: "Duto flexível de " + Math.round(ra.v.Duto_mm) + " mm", fonte: "composição SINAPI do duto flexível, DN " + Pa, op: { op: "trecho", id: Qa + Sa, sistema: "ar", material: "duto_flex", dn: Pa, p1: xa(kb, lb), p2: xa(mb, nb) } }); }
+if (Ia.lin) { wa("boca", "Boca no forro, S&P BOC-100", Aa("exa-boca", "boc-100"), qa.p, 0, { Altura_montagem: j(qa.yf - da.base) }); if (ra.v.Duto_mm !== 100) fa.avisos.push("A boca lida é de 100 mm: use redução para o duto de " + ra.v.Duto_mm + " mm."); }
+else wa("aparelho", (ra.famId === "exa-luminaria" ? "Exaustor com luminária no forro, " : "Exaustor no forro, ") + ra.nome, ra, qa.p, 0, va(qa.yf - da.base));
+var Ua = Oa.tipo === "cobertura" ? null : Oa.pts, Va = null;
+if (Ia.lin && Ua) { var Wa = qa.lugar.d, Xa = qa.lugar.c, Ya = ra.v.Comprimento / 2; if (!qa.lugar.dentro) fa.avisos.push("O exaustor em linha fica fora do banheiro: preveja um alçapão no forro para a manutenção."); Va = { i: qa.lugar.i, a: s(Xa, Wa, -Ya), b: s(Xa, Wa, Ya) }; wa("aparelho", "Exaustor em linha dentro do forro, " + ra.nome, ra, Xa, Math.atan2(-Wa[1], Wa[0]), va(qa.y - da.base)); }
+if (Oa.tipo === "cobertura") { tr(qa.p, Ta, qa.p, Oa.topo); if (Ia.lin) { fa.motivo = "O exaustor em linha precisa de um trecho deitado de 0,75 m: escolha a fachada ou o aparelho no forro."; return fa; } wa("terminal", "Terminal com chapéu na cobertura", Aa("exa-chapeu", String(ra.v.Duto_mm)), qa.p, 0, {}, null, Oa.topo); fa.avisos.push("O duto fura a cobertura: vede a gola do terminal (telha ou manta)."); }
+else {
+tr(qa.p, Ta, qa.p, qa.y); for (ta = 1; ta < Ua.length; ta++) { if (Va && Va.i === ta) { tr(Ua[ta - 1], qa.y, Va.a, qa.y); tr(Va.b, qa.y, Ua[ta], qa.y); } else tr(Ua[ta - 1], qa.y, Ua[ta], qa.y); }
+if (Oa.tipo === "fachada") { var Za = Aa("exa-veneziana", za(ra.v.Duto_mm)); wa("veneziana", "Veneziana autofechante na fachada, " + Za.nome, Za, Ua[Ua.length - 1], Math.atan2(Oa.fora[0], Oa.fora[1]), { Altura_montagem: j(qa.y - da.base), Luva: j(Oa.w.espessura) }); }
+else { var _a = Aa("exa-veneziana", za(ra.v.Duto_mm)); wa("veneziana", "Veneziana autofechante dentro do shaft, " + _a.nome, _a, Ua[Ua.length - 1], Math.atan2(Oa.fora[0], Oa.fora[1]), { Altura_montagem: j(qa.y - da.base), Luva: 0 }); fa.avisos.push("Confira se o shaft é aberto em cima e se recebe exaustão de outros pavimentos (cada um precisa da veneziana autofechante)."); }
+ca.ambientes.forEach(function (kb) { if (kb.pav !== da.pav || kb.id === da.id || kb.id === Oa.shaft) return; var lb = false; for (var mb = 1; mb < Ua.length && !lb; mb++) for (var nb = 0; nb <= 20 && !lb; nb++) lb = d().dentro(s(Ua[mb - 1], r(Ua[mb], Ua[mb - 1]), nb / 20), kb.pts); if (lb) { var ob = I(ha, kb, [kb.cx, kb.cz]); if (ob.forro == null || ob.forro > qa.y - La / 2) fa.avisos.push("O duto passa à vista em \"" + kb.nome + "\": preveja forro ou sanca."); } });
+}
+fa.caminho = { tipo: Oa.tipo, nome: Oa.nome, comp: Oa.comp + (qa.y - Ta), curvas: Oa.curvas, pts: Oa.pts, y: qa.y, topo: Oa.topo }; fa.posicao = { p: qa.p, y: qa.yf, forroNovo: !!qa.novoForro };
+var $a = ra.v.Duto_mm / 1000, ab = b("VentDados", "./ventdados.js"), bb = b("ClimRede", "./climrede.js"), cb = ab && ab.RUGOSIDADE && ab.RUGOSIDADE.flexivel ? ab.RUGOSIDADE.flexivel.v : 3;
+if (bb) { var db = ma.q / 3600 / (Math.PI * $a * $a / 4); fa.caminho.perdaPa = bb.fisica.perdaUnit(ma.q / 3600, $a, cb / 1000, 1.2) * fa.caminho.comp + 0.6 * db * db * (0.35 * fa.caminho.curvas + 1); fa.avisos.push("Perda no duto: cerca de " + l(fa.caminho.perdaPa) + " Pa. A vazão da ficha é com a boca livre: confira na curva do fabricante se o " + ra.v.Modelo + " mantém " + l(ma.q) + " m³/h com essa perda."); }
+var eb = s(qa.p, [1, 0], 0.18); if (!d().dentro(eb, da.pts)) eb = s(qa.p, [-1, 0], 0.18);
+pa.push({ id: ga + "ponto", nome: "Ponto elétrico do exaustor", fonte: "caixa octogonal sobre o forro, ao lado do aparelho", op: { op: "peca", id: ga + "ponto", peca: "caixa_octogonal", sistema: "eletrica", aplicacao: "forro", x: j(eb[0]), y: j(qa.yf + 0.06), z: j(eb[1]), rotY: 0 } }); sa = { p: eb, y: qa.yf + 0.06 };
+}
+var fb = ia.luz.slice().sort(function (kb, lb) { return u(kb.p, sa.p) - u(lb.p, sa.p); })[0];
+if (fb && u(fb.p, sa.p) > 0.05) { var gb = Math.max(fb.y, sa.y); [[fb.p, fb.y, fb.p, gb], [fb.p, gb, sa.p, gb], [sa.p, gb, sa.p, sa.y]].forEach(function (kb, lb) { if (u(kb[0], kb[2]) + Math.abs(kb[1] - kb[3]) < 0.02) return; pa.push({ id: ga + "forca-" + (lb + 1), nome: "Eletroduto do ponto de luz ao exaustor", fonte: "liga " + ua, op: { op: "trecho", id: ga + "forca-" + (lb + 1), sistema: "eletrica", material: "elet_corrugado", dn: 25, p1: xa(kb[0], kb[1]), p2: xa(kb[2], kb[3]) } }); }); }
+else if (!fb) fa.avisos.push("O banheiro ainda não tem ponto de luz: lance os Pontos elétricos e rode de novo para levar a força até o exaustor.");
+var hb = W(ba, ca, da, ia, ma.q); pa = pa.concat(hb.itens); fa.avisos = fa.avisos.concat(hb.avisos); fa.entrada = { cm2: hb.cm2, texto: hb.texto || "", vaoCm: hb.vao || null };
+if (ka === "tempo" && !ra.v.Temporizador) fa.avisos.push("O " + ra.v.Modelo + " não tem temporizador: use um interruptor com atraso.");
+if (ra.v.Medida_pendente) fa.avisos.push("O fundo do " + ra.v.Modelo + " não está na ficha lida: conferir antes de comprar.");
+fa.equipamento = { famId: ra.famId, tipoId: ra.tipoId, nome: ra.nome, vazao: ra.q, tensao: la, fabricante: ra.v.Fabricante, modelo: ra.v.Modelo, link: ra.v.Link_ficha, potencia: ra.v.Potencia_W, ruido: ra.v.Ruido_dBA };
+fa.medidas = [{ texto: "Vazão exigida", valor: l(ma.q) + " m³/h", fonte: i(ma.fonte.nome || ma.fonte.texto || ma.fonte) + (ka === "sempre" ? ", sempre ligado" : ", ligando com a luz") }, { texto: "Vazão do aparelho em " + la + " V", valor: l(ra.q) + " m³/h", fonte: ra.v.Fabricante + " " + ra.v.Modelo },
+{ texto: "Caminho do ar", valor: fa.caminho.nome + ", " + k(fa.caminho.comp) + " m", fonte: "modelo" }, { texto: "Entrada de ar", valor: hb.texto || "a prever", fonte: Math.ceil(hb.cm2) + " cm² (critério RA: até " + m.dpEntrada + " Pa)" }, { texto: "Acionamento", valor: ua, fonte: "opção escolhida" }];
+fa.desenho = { sala: da.pts, p: qa.p, D: (ra.v.Duto_mm || 100) / 1000, pts: fa.caminho.tipo === "parede" ? [qa.p, qa.q] : fa.caminho.tipo === "cobertura" ? [qa.p] : fa.caminho.pts, tipo: fa.caminho.tipo, linha: ra.famId === "exa-linha", portas: ia.portas.map(function (kb) { var lb = d().eixoU(kb.w.rotY); return [s(kb.p, lb, -kb.v.largura / 2), s(kb.p, lb, kb.v.largura / 2)]; }) };
+var ib = {}, jb = {}; g(ea.familias).concat(g(ea.forros), g(ea.instalacoes && ea.instalacoes.trechos), g(ea.instalacoes && ea.instalacoes.pecas)).forEach(function (kb) { if (kb && i(kb.id).indexOf(ga) === 0) ib[kb.id] = kb; }); pa.forEach(function (kb) { jb[kb.id] = 1; });
+fa.ops = Object.keys(ib).filter(function (kb) { return !jb[kb]; }).map(function (kb) { return { op: "apagar", id: kb }; }).concat(pa.filter(function (kb) { return !X(ib[kb.id], kb.op); }).map(function (kb) { return kb.op; }));
+fa.itens = pa.map(function (kb) { return { id: kb.id, nome: kb.nome, fonte: kb.fonte }; }); fa.ok = true; fa.lote = fa.ops.length ? { op: "lote", id: "exaustor-" + i(da.id), origem: "exaustor-auto", pedido: "Exaustor: " + da.nome, ops: fa.ops } : null;
+return fa;
+}
+function Z(ba) {
+var ca = (ba && ba.estado) || {}, da = x({ id: ba.ambienteId }), ea = g(ca.familias).concat(g(ca.forros), g(ca.instalacoes && ca.instalacoes.trechos), g(ca.instalacoes && ca.instalacoes.pecas)).filter(function (fa) { return fa && i(fa.id).indexOf(da) === 0; }).map(function (fa) { return fa.id; });
+return ea.length ? { op: "lote", id: "exaustor-tirar-" + i(ba.ambienteId), origem: "exaustor-auto", pedido: "Tirar o exaustor", ops: ea.map(function (fa) { return { op: "apagar", id: fa }; }) } : null;
+}
+function _(ba, ca) {
+var da = ba && ba.desenho; if (!da) return ""; var ea = da.sala.concat(da.pts), fa = [Infinity, Infinity, -Infinity, -Infinity]; ea.forEach(function (ra) { fa[0] = Math.min(fa[0], ra[0]); fa[1] = Math.min(fa[1], ra[1]); fa[2] = Math.max(fa[2], ra[0]); fa[3] = Math.max(fa[3], ra[1]); });
+var ga = 0.4, ha = fa[2] - fa[0] + 2 * ga, ia = fa[3] - fa[1] + 2 * ga, ja = Math.min((ca || 260) / ha, (ca || 260) / ia); function ka(ra) { return ((ra[0] - fa[0] + ga) * ja).toFixed(1); } function la(ra) { return ((ra[1] - fa[1] + ga) * ja).toFixed(1); } function ma(ra) { return ra.map(function (sa) { return ka(sa) + "," + la(sa); }).join(" "); }
+var na = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (ha * ja).toFixed(0) + " " + (ia * ja).toFixed(0) + '" width="' + (ha * ja).toFixed(0) + '" height="' + (ia * ja).toFixed(0) + '" role="img" aria-label="Planta do exaustor e do duto"><polygon points="' + ma(da.sala) + '" style="fill:#fff;stroke:#39424e;stroke-width:4"/>';
+da.portas.forEach(function (ra) { na += '<polyline points="' + ma(ra) + '" style="fill:none;stroke:#f2a33a;stroke-width:7"/>'; }); var oa = da.pts[da.pts.length - 1], pa = ba.posicao.p;
+if (da.portas[0]) { var qa = [(da.portas[0][0][0] + da.portas[0][1][0]) / 2, (da.portas[0][0][1] + da.portas[0][1][1]) / 2]; na += '<polyline points="' + ma([qa, pa]) + '" style="fill:none;stroke:#1f6fd1;stroke-width:1.6;stroke-dasharray:5 4"/>'; }
+if (da.pts.length > 1) na += '<polyline points="' + ma(da.pts) + '" style="fill:none;stroke:#7f95a8;stroke-width:' + Math.max(4, da.D * ja).toFixed(1) + ';stroke-linejoin:round"/><circle cx="' + ka(oa) + '" cy="' + la(oa) + '" r="6" style="fill:#d93a2b"/>';
+na += '<rect x="' + (ka(pa) - 8) + '" y="' + (la(pa) - 8) + '" width="16" height="16" rx="3" style="fill:#fff;stroke:#1f8a4c;stroke-width:2.5"/><circle cx="' + ka(pa) + '" cy="' + la(pa) + '" r="4" style="fill:' + (da.tipo === "cobertura" ? "#d93a2b" : "#1f8a4c") + '"/>'; return na + "</svg>";
+}
+function $(ba) {
+var ca = b("EsqCodigo", "./esqcodigo.js"), da = ca && ca.resolver(ba.municipio), ea = da && da.sanitario, fa = ca ? ca.usoValido(ba.uso) : "", ga = D(ba).filter(function (ia) { return !ia.temJanela; }); if (!ga.length || !ea || !ea.laudoArtificial || fa !== "residencial_unifamiliar") return [];
+var ha = ga.map(function (ia) { return ia.nome; }).join(", ");
+return [{ id: "laudo-exaustao", letra: "+", texto: "Laudo técnico e ART da ventilação artificial (" + ha + "): em residência unifamiliar, banheiro sem janela para fora só é aceito assim. " + da.sigla + ", art. " + ea.artAbertura + ", parágrafo único, VIII.", extra: true, comodos: ga.map(function (ia) { return ia.id; }) }];
+}
+var aa = { varrer: D, resolver: Y, remover: Z, svg: _, documentos: $, CRITERIOS: m, DUTO: n, _int: { obstaculos: E, batidas: H, escolher: K, janelas: A, leitura: B } };
+a.ExaustAuto = aa;
+if (typeof module !== "undefined" && module.exports) module.exports = aa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

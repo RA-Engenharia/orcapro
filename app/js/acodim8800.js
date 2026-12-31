@@ -1,498 +1,394 @@
-/* =====================================================================
- * acodim8800.js — DIMENSIONAMENTO DE BARRAS DE AÇO pela ABNT NBR 8800
- * (perfis laminados e soldados I/H, U, cantoneira, tubos retangular e
- * circular, barra redonda) — motor PURO, ES5, sem DOM, Node-testável.
- *
- * Cada verificação devolve os PASSOS (fórmula, valores, resultado, item da
- * norma) para o memorial de cálculo. Nada aqui decide comprimento de
- * flambagem: quem decide é o js/acomodelo.js pelo papel da barra no modelo
- * (terça trava a mesa de cima da viga, mão-francesa a de baixo, travessa a
- * de fora do pilar…) e manda os trechos destravados de cada mesa.
- *
- *   verificarBarra(p) → { ok, razao, governante, verificacoes[], avisos[] }
- *     p.secao        propriedades (mm) — js/acosecao.js (dePerfil/perfilI…)
- *     p.aco          { id, fy, fu } (MPa)
- *     p.estacoes     [{ x (m), N (kN, + tração), Vy, Vz (kN), Mz, My (kN·m), comb }]
- *                    (esforços de CÁLCULO de 2ª ordem, eixos locais do
- *                    js/acoanalise.js: Mz > 0 comprime a face +y)
- *     p.L            comprimento da barra (m)
- *     p.flambagem    { Lx, Ly, Lz (m) } — comprimento de flambagem por eixo
- *                    (K = 1 com análise de 2ª ordem e imperfeições — 4.9.7)
- *     p.travamentos  { mais: [x…], menos: [x…] } posições (m) onde a mesa +y
- *                    e a mesa −y estão travadas lateralmente (as pontas
- *                    entram sempre); define os trechos da FLT
- *     p.ligacao      { An_Ag (≤ 1), Ct (≤ 1) } para a ruptura na tração
- *     p.papel        "viga" | "pilar" | "escora" | "contravento" | "tirante" …
- *
- * FÓRMULAS: NBR 8800:2008 — 5.2 (tração), 5.3 e Anexo E (compressão,
- * flambagem por flexão, torção e flexo-torção), Anexo F (flambagem local:
- * Qs, Qa), 5.4 e Anexo G (flexão: FLT, FLM, FLA; tubos), 5.4.3 (cortante),
- * 5.5.1.2 (força axial + momento), 5.2.8/5.3.4 (esbeltez). Conferidas
- * contra exemplos resolvidos publicados em tools/test-aco-8800.js.
- * EDIÇÃO: a opção central BimMetalNorma.EDICAO_8800 (js/metalnorma.js),
- *   padrão "2008" (decisão de 21/11/2026). "2024" religa a compressão por
- *   área efetiva e a FLT com Cb só na faixa elástica (rollback).
- * Unidades internas: N, mm, MPa. Entrada/saída: kN, kN·m, m.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* opcoes.edicaoFLT = "2008" refaz a FLT pela 2008; opcoes.sigmaQa2008 (só na compressão pela 2008): "chi" = σ = χ·fy com o χ de
-     Q = 1,0 (F.3.2, regra principal) ou "fy" = σ = fy (opção conservadora, a dos exemplos publicados) — para conferir exemplos */
-  /* edicaoFLT = null segue a opção central; "2008" ou "2024-conservadora" força só a FLT (testes) */
-  var OPC = { edicaoFLT: null, sigmaQa2008: "chi" };
-  function Norma() { return global.BimMetalNorma || (typeof require === "function" ? (function () { try { return require("./metalnorma.js"); } catch (e) { return null; } })() : null); }
-  function edicao() { var N = Norma(); return N && N.ed8800 ? N.ed8800() : "2008"; }
-  function edicao_() { return edicao(); }
-  function rotuloED() { return "NBR 8800:" + edicao(); }
-  function flt2008() { return (OPC.edicaoFLT || edicao()) === "2008"; }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function sq(v) { return v * v; }
-  function br(v, c) { if (v == null || !isFinite(v)) return "—"; c = c == null ? 2 : c; var s = (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c); return s.replace(".", ","); }
-  var PI = Math.PI;
-
-  function Mat(p) { var M = global.AcoMateriais || (typeof require === "function" ? (function () { try { return require("./acomateriais.js"); } catch (e) { return null; } })() : null); return M; }
-  function gamas() { var M = Mat(); return M ? M.GAMA : { a1: 1.10, a2: 1.35 }; }
-
-  /* ---------------------------------------------- FLAMBAGEM LOCAL (Anexo F) */
-  function grupoAL(forma, soldado) { if (forma === "L") return 3; return soldado ? 5 : 4; }
-  function Qs_AL(bt, fy, E, grupo, kc) {
-    var r = Math.sqrt(E / fy), lim, lim2, Qs;
-    if (grupo === 3) { lim = 0.45 * r; lim2 = 0.91 * r; if (bt <= lim) Qs = 1; else if (bt <= lim2) Qs = 1.340 - 0.76 * bt * Math.sqrt(fy / E); else Qs = 0.53 * E / (fy * bt * bt); }
-    else if (grupo === 5) { var rk = Math.sqrt(E / (fy / kc)); lim = 0.64 * rk; lim2 = 1.17 * rk; if (bt <= lim) Qs = 1; else if (bt <= lim2) Qs = 1.415 - 0.65 * bt * Math.sqrt(fy / (kc * E)); else Qs = 0.90 * E * kc / (fy * bt * bt); }
-    else { lim = 0.56 * r; lim2 = 1.03 * r; if (bt <= lim) Qs = 1; else if (bt <= lim2) Qs = 1.415 - 0.74 * bt * Math.sqrt(fy / E); else Qs = 0.69 * E / (fy * bt * bt); }
-    return { Qs: Math.min(1, Qs), lim: lim, lim2: lim2 };
-  }
-  /* largura efetiva de elemento AA (F.3.2): bef = 1,92·t·√(E/σ)·[1 − ca/(b/t)·√(E/σ)] ≤ b */
-  function bef(b, t, E, sigma, ca) {
-    var r = Math.sqrt(E / sigma), be = 1.92 * t * r * (1 - ca / (b / t) * r);
-    return Math.max(0, Math.min(b, be));
-  }
-
-  function fatorQ(s, fy, E, sigma) {
-    /* devolve { Q, Qs, Qa, passos } */
-    var f = s.forma, passos = [], Qs = 1, Qa = 1, lim;
-    if (f === "I") {
-      var btf = s.bf / (2 * s.tf), hw = s.soldado ? s.d - 2 * s.tf : s.h, htw = hw / s.tw;
-      var kc = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(htw)));
-      var g = Qs_AL(btf, fy, E, s.soldado ? 5 : 4, kc); Qs = g.Qs;
-      passos.push({ rotulo: "Mesa (AL, grupo " + (s.soldado ? 5 : 4) + "): b/t = bf/(2·tf)", valor: br(btf, 2), extra: "limite " + br(g.lim, 2) + (Qs < 1 ? " → Qs = " + br(Qs, 3) : " → Qs = 1") });
-      lim = 1.49 * Math.sqrt(E / fy);
-      if (htw > lim) {
-        var be = bef(hw, s.tw, E, sigma || fy, 0.34), Aef = s.A - (hw - be) * s.tw; Qa = Aef / s.A;
-        passos.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: br(htw, 2), extra: "> " + br(lim, 2) + " → bef = " + br(be, 1) + " mm, Qa = " + br(Qa, 3) });
-      } else passos.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: br(htw, 2), extra: "≤ 1,49·√(E/fy) = " + br(lim, 2) + " → Qa = 1" });
-    } else if (f === "U") {
-      var bt = s.bf / s.tf, gU = Qs_AL(bt, fy, E, 4); Qs = gU.Qs;
-      passos.push({ rotulo: "Mesa (AL, grupo 4): b/t = bf/tf", valor: br(bt, 2), extra: "limite " + br(gU.lim, 2) + " → Qs = " + br(Qs, 3) });
-      var htwU = (s.d - 2 * s.tf) / s.tw; lim = 1.49 * Math.sqrt(E / fy);
-      if (htwU > lim) { var beU = bef(s.d - 2 * s.tf, s.tw, E, sigma || fy, 0.34); Qa = (s.A - (s.d - 2 * s.tf - beU) * s.tw) / s.A; }
-      passos.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: br(htwU, 2), extra: "limite " + br(lim, 2) + " → Qa = " + br(Qa, 3) });
-    } else if (f === "L" || f === "2L") {
-      var t = s.t, bL = Math.max(num(s.a, 0), num(s.b, 0)), btL = bL / t, gL = Qs_AL(btL, fy, E, 3); Qs = gL.Qs;
-      passos.push({ rotulo: "Aba da cantoneira (AL, grupo 3): b/t", valor: br(btL, 2), extra: "limite " + br(gL.lim, 2) + " → Qs = " + br(Qs, 3) });
-    } else if (f === "tubo-ret") {
-      var hP = num(s.hPlana, s.h - 3 * s.t), bP = num(s.bPlana, s.b - 3 * s.t), l1 = 1.40 * Math.sqrt(E / fy), Aperd = 0;
-      [[hP, 2], [bP, 2]].forEach(function (par) { if (par[0] / s.t > l1) { var be2 = bef(par[0], s.t, E, sigma || fy, 0.38); Aperd += par[1] * (par[0] - be2) * s.t; } });
-      Qa = (s.A - Aperd) / s.A;
-      passos.push({ rotulo: "Paredes do tubo (AA, grupo 1): b/t (maior)", valor: br(Math.max(hP, bP) / s.t, 2), extra: "limite " + br(l1, 2) + " → Qa = " + br(Qa, 3) });
-    } else if (f === "tubo-circ") {
-      var Dt = s.D / s.t, l2 = 0.11 * E / fy;
-      if (Dt > l2) Qa = Math.min(1, 0.038 * E / (fy * Dt) + 2 / 3);
-      passos.push({ rotulo: "Tubo circular: D/t", valor: br(Dt, 2), extra: "limite 0,11·E/fy = " + br(l2, 2) + " → Q = " + br(Qa, 3) + (Dt > 0.45 * E / fy ? " (⚠ D/t > 0,45·E/fy: fora do campo da norma)" : "") });
-    }
-    return { Q: Qs * Qa, Qs: Qs, Qa: Qa, passos: passos };
-  }
-
-  /* ----------------------------------------- FORÇA DE FLAMBAGEM ELÁSTICA (Anexo E) */
-  function Ne(s, E, G, Lx, Ly, Lz) {
-    var Nex = PI * PI * E * s.Ix / sq(Lx), Ney = PI * PI * E * s.Iy / sq(Ly);
-    var r0 = num(s.r0, Math.sqrt((s.Ix + s.Iy) / s.A)), Nez = (PI * PI * E * num(s.Cw, 0) / sq(Lz) + G * num(s.J, 0)) / (r0 * r0);
-    var x0 = num(s.x0, 0), y0 = num(s.y0, 0), modo, N;
-    if (s.forma === "tubo-ret" || s.forma === "tubo-circ" || s.forma === "circ") { N = Math.min(Nex, Ney); modo = Nex <= Ney ? "flexão em x" : "flexão em y"; return { Ne: N, Nex: Nex, Ney: Ney, Nez: null, modo: modo }; }
-    if (Math.abs(x0) < 1e-6 && Math.abs(y0) < 1e-6) {
-      N = Math.min(Nex, Ney, Nez); modo = N === Nex ? "flexão em x" : N === Ney ? "flexão em y" : "torção";
-    } else if (Math.abs(y0) < 1e-6) {
-      var k = 1 - sq(x0 / r0), Nxz = (Nex + Nez) / (2 * k) * (1 - Math.sqrt(1 - 4 * Nex * Nez * k / sq(Nex + Nez)));
-      N = Math.min(Ney, Nxz); modo = N === Ney ? "flexão em y" : "flexo-torção (x–z)";
-    } else if (Math.abs(x0) < 1e-6) {
-      var k2 = 1 - sq(y0 / r0), Nyz = (Ney + Nez) / (2 * k2) * (1 - Math.sqrt(1 - 4 * Ney * Nez * k2 / sq(Ney + Nez)));
-      N = Math.min(Nex, Nyz); modo = N === Nex ? "flexão em x" : "flexo-torção (y–z)";
-    } else {
-      /* assimétrica: menor raiz de (N−Nex)(N−Ney)(N−Nez) − N²(N−Ney)(x0/r0)² − N²(N−Nex)(y0/r0)² = 0 (E.3) */
-      var f = function (n) { return (n - Nex) * (n - Ney) * (n - Nez) - n * n * (n - Ney) * sq(x0 / r0) - n * n * (n - Nex) * sq(y0 / r0); };
-      var lo = 0, hi = Math.min(Nex, Ney, Nez);
-      for (var i = 0; i < 80; i++) { var m = (lo + hi) / 2; if (f(lo) * f(m) <= 0) hi = m; else lo = m; }
-      N = (lo + hi) / 2; modo = "flexo-torção (assimétrica)";
-    }
-    /* Revisão 22/11/2026: cantoneira SIMPLES — Ix/Iy do catálogo são dos eixos GEOMÉTRICOS (paralelos às abas), e o Anexo E pede os
-       eixos PRINCIPAIS. Sem isto a flexão no eixo de menor inércia (rz) some: L 63,5×4,5 com L = 1,5 m dava Ne = 128 kN contra
-       π²·E·A/(L/rz)² = 76 kN (Nc,Rd 39 % contra a segurança). Limite: Ne ≤ π²·E·A·rz²/L², L = o maior de Lx e Ly. */
-    if (s.forma === "L" && num(s.rz, 0) > 0) {
-      var Nzm = PI * PI * E * s.A * sq(s.rz) / sq(Math.max(Lx, Ly));
-      if (Nzm < N) { N = Nzm; modo = "flexão no eixo de menor inércia (rz)"; }
-    }
-    return { Ne: N, Nex: Nex, Ney: Ney, Nez: Nez, modo: modo };
-  }
-
-  /* ------------------------------------------------------------ COMPRESSÃO (5.3)
-   * NBR 8800:2024 — o fator Q saiu: Nc,Rd = χ·Aef·fy/γa1, com λ0 = √(Ag·fy/Ne) e a
-   * largura efetiva de cada elemento esbelto calculada com a tensão χ·fy:
-   *   bef = b                                          se b/t ≤ (b/t)lim/√χ
-   *   bef = b·[1 − c1·√(σel/(χ·fy))]·√(σel/(χ·fy))     senão,  σel = [c2·(b/t)lim/(b/t)]²·fy
-   *   c1/c2 = 0,18/1,31 (elementos AA: almas), 0,20/1,38 (paredes de tubo retangular),
-   *           0,22/1,49 (elementos AL: mesas e abas de cantoneira).
-   * Fonte: "Novidades da ABNT NBR 8800:2024" (Gerdau, 10/10/2024) e UFU 2025 (repositorio.ufu.br/handle/123456789/47194)
-   * — a mesma formulação do AISC 360-22, E7. (b/t)lim = os limites da Tabela F.1. Tubo circular: Aef da E7.2. */
-  function elementosCompressao(s, fy, E) {
-    /* [{ nome, b (mm), t (mm), lim ((b/t)lim), c1, c2, n (quantos iguais) }] */
-    var r = Math.sqrt(E / fy), o = [];
-    if (s.forma === "I") {
-      var hw = s.soldado ? s.d - 2 * s.tf : s.h, kc = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(hw / s.tw)));
-      o.push({ nome: "mesas (AL)", b: s.bf / 2, t: s.tf, lim: s.soldado ? 0.64 * Math.sqrt(E / (fy / kc)) : 0.56 * r, c1: 0.22, c2: 1.49, n: 4 });
-      o.push({ nome: "alma (AA)", b: hw, t: s.tw, lim: 1.49 * r, c1: 0.18, c2: 1.31, n: 1 });
-    } else if (s.forma === "U") {
-      o.push({ nome: "mesas (AL)", b: s.bf, t: s.tf, lim: 0.56 * r, c1: 0.22, c2: 1.49, n: 2 });
-      o.push({ nome: "alma (AA)", b: s.d - 2 * s.tf, t: s.tw, lim: 1.49 * r, c1: 0.18, c2: 1.31, n: 1 });
-    } else if (s.forma === "L" || s.forma === "2L") {
-      o.push({ nome: "aba maior (AL)", b: Math.max(num(s.a, 0), num(s.b, 0)), t: s.t, lim: 0.45 * r, c1: 0.22, c2: 1.49, n: 1 });
-      o.push({ nome: "aba menor (AL)", b: Math.min(num(s.a, 0), num(s.b, 0)), t: s.t, lim: 0.45 * r, c1: 0.22, c2: 1.49, n: 1 });
-    } else if (s.forma === "tubo-ret") {
-      o.push({ nome: "paredes maiores (tubo)", b: num(s.hPlana, s.h - 3 * s.t), t: s.t, lim: 1.40 * r, c1: 0.20, c2: 1.38, n: 2 });
-      o.push({ nome: "paredes menores (tubo)", b: num(s.bPlana, s.b - 3 * s.t), t: s.t, lim: 1.40 * r, c1: 0.20, c2: 1.38, n: 2 });
-    }
-    return o;
-  }
-  /* AUDITORIA A5 (20/11/2026): tubo COM COSTURA conformado a frio (aço NBR 8261) — a NBR 8800 não é a norma dele: largura
-     efetiva pela NBR 14762:2010, 9.2.2 (elemento AA, k = 4): λp = (b/t)/(0,95·√(k·E/σ)); bef = b se λp ≤ 0,673, senão
-     bef = b·(1 − 0,22/λp)/λp; compressão 9.7.2 com γ = 1,20; flexão 9.8.2.1 pelo módulo efetivo Wef com γ = 1,10. */
-  function conformadoFrio(s, aco) { return s && (s.forma === "tubo-ret" || s.forma === "tubo-circ") && !!aco && (aco.conformadoFrio === true || /8261/.test(String(aco.id || "") + String(aco.norma || ""))); }
-  function bef14762(b, t, E, sigma) { var lp = (b / t) / (0.95 * Math.sqrt(4 * E / sigma)); return { lp: lp, bef: lp <= 0.673 ? b : Math.max(0, Math.min(b, b * (1 - 0.22 / lp) / lp)) }; }
-  function areaEfetiva14762(s, sigma, E) {
-    var passos = [], Aef = s.A;
-    [["paredes maiores", num(s.hPlana, s.h - 3 * s.t)], ["paredes menores", num(s.bPlana, s.b - 3 * s.t)]].forEach(function (el) {
-      var r = bef14762(el[1], s.t, E, sigma); Aef -= 2 * (el[1] - r.bef) * s.t;
-      passos.push({ rotulo: "Largura efetiva (NBR 14762:2010, 9.2.2) — " + el[0] + ": b/t = " + br(el[1] / s.t, 2), formula: "λp = (b/t)/(0,95·√(4E/σ)), σ = χ·fy = " + br(sigma, 1) + " MPa", valor: "λp = " + br(r.lp, 3) + " → bef = " + br(r.bef, 1) + " mm (de " + br(el[1], 1) + ")" });
-    });
-    return { Aef: Aef, passos: passos };
-  }
-  function areaEfetiva(s, fy, E, chi) {
-    var passos = [], Aef = s.A;
-    if (s.forma === "tubo-circ") {
-      var Dt = s.D / s.t, l1 = 0.11 * E / fy, l2 = 0.45 * E / fy;
-      if (Dt > l1) Aef = Math.min(1, 0.038 * E / (fy * Dt) + 2 / 3) * s.A;
-      passos.push({ rotulo: "Tubo circular: D/t = " + br(Dt, 1), formula: "Aef = [0,038·E/(fy·D/t) + 2/3]·Ag quando D/t > 0,11·E/fy (= " + br(l1, 1) + ")", valor: "Aef/Ag = " + br(Aef / s.A, 3), extra: Dt > l2 ? "⚠ D/t > 0,45·E/fy: fora do campo da norma" : "" });
-      return { Aef: Aef, passos: passos };
-    }
-    elementosCompressao(s, fy, E).forEach(function (el) {
-      var bt = el.b / el.t, lim = el.lim / Math.sqrt(chi), be = el.b;
-      if (bt > lim) {
-        var sel = Math.pow(el.c2 * el.lim / bt, 2) * fy, raiz = Math.sqrt(sel / (chi * fy));
-        be = Math.max(0, Math.min(el.b, el.b * (1 - el.c1 * raiz) * raiz));
-        Aef -= el.n * (el.b - be) * el.t;
-      }
-      passos.push({ rotulo: "Largura efetiva — " + el.nome + ": b/t = " + br(bt, 2), formula: "(b/t)lim/√χ = " + br(el.lim, 2) + "/√" + br(chi, 3) + " = " + br(lim, 2), valor: bt > lim ? "bef = " + br(be, 1) + " mm (de " + br(el.b, 1) + ")" : "bef = b (elemento não esbelto)" });
-    });
-    return { Aef: Aef, passos: passos };
-  }
-  function compressao(s, aco, E, G, fl, papel, edicao) {
-    if (edicao === "2008" && !fl.umaAba) return compressao2008(s, aco, E, G, fl);
-    var ed08 = (edicao || edicao_()) === "2008";
-    var g = gamas(), fy = aco.fy, Lx = fl.Lx * 1000, Ly = fl.Ly * 1000, Lz = num(fl.Lz, fl.Ly) * 1000, passos = [], avisos = [];
-    var e = Ne(s, E, G, Lx, Ly, Lz);
-    /* 21/11/2026 — NBR 8800:2008, 5.3.4.4 (cantoneira SIMPLES ligada por UMA aba, barra de treliça plana com as barras da alma do
-       mesmo lado da chapa/banzo): esbeltez equivalente com rx1 = raio em torno do eixo geométrico PARALELO à aba ligada
-         L/rx1 ≤ 80: K·L/r = 72 + 0,75·L/rx1;   L/rx1 > 80: K·L/r = 32 + 1,25·L/rx1 (≤ 200)
-       e Ne = π²·E·A/(K·L/r)², sem flexo-torção (a regra já cobre a excentricidade da ligação). L = o comprimento entre nós (máx Lx, Ly). */
-    var eqL = null;
-    if (s.forma === "L" && fl.umaAba) {
-      var Lmx = Math.max(Lx, Ly), rx1 = num(s.rx, Math.sqrt(s.Ix / s.A)), l1 = Lmx / rx1, keq = l1 <= 80 ? 72 + 0.75 * l1 : 32 + 1.25 * l1;
-      eqL = { l1: l1, keq: keq };
-      e = { Ne: PI * PI * E * s.A / (keq * keq), Nex: null, Ney: null, Nez: null, modo: "esbeltez equivalente 5.3.4.4" };
-      passos.push({ rotulo: "Cantoneira simples ligada por uma aba (NBR 8800, 5.3.4.4)", formula: l1 <= 80 ? "K·L/r = 72 + 0,75·L/rx1" : "K·L/r = 32 + 1,25·L/rx1", valor: br(keq, 1), extra: "L/rx1 = " + br(Lmx, 0) + "/" + br(rx1, 2) + " = " + br(l1, 1) + (keq > 200 ? " — ⚠ acima de 200" : "") });
-    }
-    var l0 = Math.sqrt(s.A * fy / e.Ne), chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0);
-    var frio = conformadoFrio(s, aco) && s.forma === "tubo-ret", gC = frio ? 1.20 : g.a1, Qc = null;
-    var ae;
-    if (frio) ae = areaEfetiva14762(s, chi * fy, E);
-    else if (ed08) {
-      /* NBR 8800:2008, 5.3.2 e Anexo F: Nc,Rd = χ·Q·Ag·fy/γa1, λ0 = √(Q·Ag·fy/Ne); Qa com σ = χ·fy do χ de Q = 1,0 (F.3.2) */
-      Qc = fatorQ(s, fy, E, fy);
-      if (Qc.Qa < 1 && OPC.sigmaQa2008 !== "fy") Qc = fatorQ(s, fy, E, chi * fy);
-      l0 = Math.sqrt(Qc.Q * s.A * fy / e.Ne); chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0);
-      ae = { Aef: Qc.Q * s.A, passos: Qc.passos.concat([{ rotulo: "Fator de redução total (Anexo F)", formula: "Q = Qs·Qa", valor: br(Qc.Q, 3), extra: "Qs = " + br(Qc.Qs, 3) + "; Qa = " + br(Qc.Qa, 3) }]) };
-    } else ae = areaEfetiva(s, fy, E, chi);
-    var NRd = chi * ae.Aef * fy / gC;
-    if (frio) avisos.push("Tubo com costura conformado a frio (" + (aco.id || "NBR 8261") + "): compressão pela NBR 14762:2010, 9.7.2 (largura efetiva 9.2.2, γ = 1,20).");
-    var esb = Math.max(Lx / num(s.rx, Math.sqrt(s.Ix / s.A)), Ly / num(s.ry, Math.sqrt(s.Iy / s.A)));
-    if (s.forma === "L" && s.rz && !eqL) esb = Math.max(esb, Math.min(Lx, Ly) / s.rz);
-    if (eqL) esb = Math.max(eqL.keq, Math.max(Lx, Ly) / num(s.rz, 1e9));
-    var esp = null;
-    if (s.forma === "2L" && num(s.rz1, 0) > 0) {
-      /* NBR 8800, 5.3.4.2: barra composta por cantoneiras com chapas espaçadoras — a esbeltez de UMA cantoneira entre chapas
-         (ℓ/rz1) não pode passar de 1/2 da maior esbeltez da barra composta. Daí o espaçamento máximo e o número de chapas */
-      var lmax = 0.5 * esb * s.rz1, Lb2 = Math.max(Lx, Ly), nEsp = Math.max(0, Math.ceil(Lb2 / lmax - 1e-9) - 1);
-      esp = { lmax: lmax, n: nEsp, L: Lb2 };
-      passos.push({ rotulo: "Chapas espaçadoras (NBR 8800, 5.3.4.2)", formula: "ℓ/rz1 ≤ ½·λ da barra → ℓ ≤ ½·" + br(esb, 0) + "·" + br(s.rz1, 1), valor: nEsp + " chapa(s) espaçadora(s) (ℓ ≤ " + br(lmax, 0) + " mm em " + br(Lb2, 0) + " mm)" });
-    }
-    passos.push({ rotulo: "Comprimentos de flambagem (K = 1: análise de 2ª ordem com imperfeições)", valor: "Lx = " + br(Lx / 1000, 2) + " m; Ly = " + br(Ly / 1000, 2) + " m; Lz = " + br(Lz / 1000, 2) + " m" });
-    passos.push({ rotulo: "Força de flambagem elástica Ne (Anexo E) — modo " + e.modo, formula: "Nex = π²·E·Ix/Lx²; Ney = π²·E·Iy/Ly²" + (e.Nez != null ? "; Nez = [π²·E·Cw/Lz² + G·J]/r0²" : ""), valor: br(e.Ne / 1000, 1) + " kN", extra: "Nex = " + br(e.Nex / 1000, 1) + "; Ney = " + br(e.Ney / 1000, 1) + (e.Nez != null ? "; Nez = " + br(e.Nez / 1000, 1) : "") + " kN" });
-    passos.push(ed08 && !frio ? { rotulo: "Índice de esbeltez reduzido (NBR 8800:2008, 5.3.3.2)", formula: "λ0 = √(Q·Ag·fy/Ne)", valor: br(l0, 3) }
-                              : { rotulo: "Índice de esbeltez reduzido (NBR 8800:2024: sem o fator Q)", formula: "λ0 = √(Ag·fy/Ne)", valor: br(l0, 3) });
-    passos.push({ rotulo: "Fator de redução χ", formula: l0 <= 1.5 ? "χ = 0,658^(λ0²)" : "χ = 0,877/λ0²", valor: br(chi, 3) });
-    ae.passos.forEach(function (q) { passos.push(q); });
-    if (!(ed08 && !frio)) passos.push({ rotulo: "Área efetiva", formula: "Aef = Ag − Σ(b − bef)·t", valor: br(ae.Aef, 0) + " mm²", extra: "Ag = " + br(s.A, 0) + " mm²" });
-    passos.push({ rotulo: "Força axial resistente de cálculo" + (frio ? " (NBR 14762:2010, 9.7.2)" : ""), formula: frio ? "Nc,Rd = χ·Aef·fy/γ, γ = 1,20" : ed08 ? "Nc,Rd = χ·Q·Ag·fy/γa1" : "Nc,Rd = χ·Aef·fy/γa1", valor: br(NRd / 1000, 1) + " kN" });
-    passos.push({ rotulo: ed08 ? "Índice de esbeltez KL/r (NBR 8800:2008, 5.3.4.1: não superior a 200)" : "Índice de esbeltez KL/r (recomendado ≤ 200 — 5.3.7.1 da 2024)", valor: br(esb, 0), extra: esb > 200 ? "⚠ acima de 200" : "ok" });
-    if (esb > 200) avisos.push("Esbeltez " + br(esb, 0) + " > 200 na compressão (NBR 8800).");
-    return { NRd: NRd / 1000, passos: passos, avisos: avisos, chi: chi, Q: ae.Aef / s.A, Qs: Qc ? Qc.Qs : null, Qa: Qc ? Qc.Qa : null, l0: l0, Aef: ae.Aef, esbeltez: esb, Ne: e.Ne / 1000, modo: e.modo, espacadores: esp, eqL: eqL, edicao: frio ? "NBR 14762:2010" : (ed08 ? "NBR 8800:2008" : "NBR 8800:2024") };
-  }
-
-  /* compressão pela NBR 8800:2008 (fator Q do Anexo F) — mantida para conferir os exemplos publicados (quase todos de 2008) */
-  function compressao2008(s, aco, E, G, fl) {
-    var g = gamas(), fy = aco.fy, Lx = fl.Lx * 1000, Ly = fl.Ly * 1000, Lz = num(fl.Lz, fl.Ly) * 1000;
-    var e = Ne(s, E, G, Lx, Ly, Lz), Qc = fatorQ(s, fy, E, fy);
-    if (Qc.Qa < 1 && OPC.sigmaQa2008 !== "fy") {
-      var l1 = Math.sqrt(s.A * fy / e.Ne), chi1 = l1 <= 1.5 ? Math.pow(0.658, l1 * l1) : 0.877 / (l1 * l1);   /* F.3.2: σ = χ·fy com o χ de Q = 1,0 */
-      Qc = fatorQ(s, fy, E, chi1 * fy);
-    }
-    var l0 = Math.sqrt(Qc.Q * s.A * fy / e.Ne), chi = l0 <= 1.5 ? Math.pow(0.658, l0 * l0) : 0.877 / (l0 * l0);
-    return { NRd: chi * Qc.Q * s.A * fy / g.a1 / 1000, chi: chi, Q: Qc.Q, Qs: Qc.Qs, Qa: Qc.Qa, l0: l0, Ne: e.Ne / 1000, modo: e.modo, passos: Qc.passos, avisos: [] };
-  }
-
-  /* --------------------------------------------------------------- TRAÇÃO (5.2) */
-  function tracao(s, aco, lig, papel, L) {
-    var g = gamas(), passos = [], avisos = [];
-    var An = s.A * Math.min(1, num(lig && lig.An_Ag, 1)), Ct = Math.min(1, num(lig && lig.Ct, 1)), Ae = Ct * An;
-    var N1 = s.A * aco.fy / g.a1, N2 = Ae * aco.fu / g.a2;
-    if (s.forma === "circ") {
-      /* barra redonda rosqueada: escoamento do fuste e ruptura da rosca (Abe = 0,75·Ab — 6.3.2.2) */
-      var Abe = 0.75 * s.A; N2 = Abe * aco.fu / g.a2;
-      passos.push({ rotulo: "Escoamento da seção bruta (5.2.2 a)", formula: "Nt,Rd = Ag·fy/γa1", valor: br(N1 / 1000, 1) + " kN" });
-      passos.push({ rotulo: "Ruptura da parte rosqueada (6.3.3.1)", formula: "Nt,Rd = 0,75·Ab·fu/γa2", valor: br(N2 / 1000, 1) + " kN" });
-    } else {
-      passos.push({ rotulo: "Escoamento da seção bruta (5.2.2 a)", formula: "Nt,Rd = Ag·fy/γa1", valor: br(N1 / 1000, 1) + " kN" });
-      passos.push({ rotulo: "Ruptura da seção líquida efetiva (5.2.2 b)", formula: "Nt,Rd = Ae·fu/γa2; Ae = Ct·An", valor: br(N2 / 1000, 1) + " kN", extra: "Ct = " + br(Ct, 2) + "; An/Ag = " + br(An / s.A, 3) });
-      /* 5.2.8: maior relação COMPRIMENTO DESTRAVADO / raio de giração correspondente (a viga travada pelas terças usa o vão entre terças) */
-      var fl = lig && lig.flambagem, rx = num(s.rx, Math.sqrt(s.Ix / s.A)), ry = num(s.ry, Math.sqrt(s.Iy / s.A));
-      var esb = fl ? Math.max(num(fl.Lx, L) * 1000 / rx, num(fl.Ly, L) * 1000 / ry) : L * 1000 / Math.min(rx, ry, num(s.rz, 1e9));
-      if (papel !== "tirante" && esb > 300) avisos.push("Esbeltez (comprimento destravado / r) = " + br(esb, 0) + " > 300 na tração (NBR 8800, 5.2.8).");
-    }
-    return { NRd: Math.min(N1, N2) / 1000, passos: passos, avisos: avisos };
-  }
-
-  /* ------------------------------------------------------------ FLEXÃO (Anexo G) */
-  function flexaoI(s, aco, E, G, Lb, Cb, eixo) {
-    var g = gamas(), fy = aco.fy, sr = 0.3 * fy, passos = [];
-    if (eixo === "y") {
-      /* eixo de menor inércia: só FLM (G.2.2; sem FLT nem FLA) */
-      var Mply = Math.min(num(s.Zy, 1.5 * s.Wy) * fy, 1.5 * s.Wy * fy), lamy = s.bf / (2 * s.tf), lpy = 0.38 * Math.sqrt(E / fy);
-      var kc = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt((s.soldado ? s.d - 2 * s.tf : s.h) / s.tw)));
-      var lry = s.soldado ? 0.95 * Math.sqrt(kc * E / (fy - sr)) : 0.83 * Math.sqrt(E / (fy - sr)), Mry = (fy - sr) * s.Wy, My;
-      if (lamy <= lpy) My = Mply; else if (lamy <= lry) My = Mply - (Mply - Mry) * (lamy - lpy) / (lry - lpy); else My = (s.soldado ? 0.90 * E * kc : 0.69 * E) * s.Wy / (lamy * lamy);
-      passos.push({ rotulo: "Flexão em torno do eixo de menor inércia — FLM (Anexo G)", formula: "λ = bf/(2tf) = " + br(lamy, 2) + "; λp = " + br(lpy, 2) + "; λr = " + br(lry, 2), valor: "MRd,y = " + br(My / g.a1 / 1e6, 2) + " kN·m" });
-      return { MRd: My / g.a1 / 1e6, passos: passos };
-    }
-    var W = num(s.Wx, 2 * s.Ix / s.d), Mpl = Math.min(num(s.Zx, 1.12 * W) * fy, 1.5 * W * fy), Mr = (fy - sr) * W;
-    /* FLT */
-    var lam = Lb / s.ry, lp = 1.76 * Math.sqrt(E / fy), b1 = (fy - sr) * W / (E * s.J);
-    var lr = 1.38 * Math.sqrt(s.Iy * s.J) / (s.ry * s.J * b1) * Math.sqrt(1 + Math.sqrt(1 + 27 * s.Cw * b1 * b1 / s.Iy));
-    var Mcr = Cb * PI * PI * E * s.Iy / (Lb * Lb) * Math.sqrt(s.Cw / s.Iy * (1 + 0.039 * s.J * Lb * Lb / s.Cw));
-    var Mflt;
-    /* NBR 8800:2024: o Cb deixou de multiplicar a faixa INELÁSTICA (vale só no Mcr) e perdeu o teto de 3,0 — as fórmulas novas
-       de λr não foram publicadas fora do texto. Até a conferência: faixa inelástica SEM Cb (a favor da segurança nas duas edições),
-       faixa elástica com Cb no Mcr limitado a 3,0 (2008). edicaoFLT = "2008" refaz pela 2008 (Cb multiplicando a reta). */
-    var f08 = flt2008(), cbInel = f08 ? Cb : 1;
-    if (lam <= lp) Mflt = Mpl; else if (lam <= lr) Mflt = Math.min(Mpl, cbInel * (Mpl - (Mpl - Mr) * (lam - lp) / (lr - lp))); else Mflt = Math.min(Mpl, Mcr);
-    if (lam > lp && lam <= lr && !f08) Mflt = Math.max(Mflt, Math.min(Mpl, Mcr, Mr));   /* sem degrau: nunca abaixo do elástico limitado a Mr */
-    passos.push({ rotulo: f08 ? "FLT — flambagem lateral com torção (NBR 8800:2008, Anexo G: MRk = Cb·[Mpl − (Mpl − Mr)·(λ − λp)/(λr − λp)] ≤ Mpl; Mcr com Cb)" : "FLT — flambagem lateral com torção (Anexo G; Cb só na faixa elástica, a favor da segurança — ver nota)", formula: "λ = Lb/ry = " + br(lam, 1) + "; λp = 1,76·√(E/fy) = " + br(lp, 1) + "; λr = " + br(lr, 1) + "; Cb = " + br(Cb, 2) + (lam > lr ? "; Mcr = " + br(Mcr / 1e6, 1) + " kN·m" : ""), valor: "MRk = " + br(Mflt / 1e6, 2) + " kN·m", extra: "Lb = " + br(Lb / 1000, 2) + " m" });
-    /* FLM */
-    var lm = s.forma === "U" ? s.bf / s.tf : s.bf / (2 * s.tf), lpm = 0.38 * Math.sqrt(E / fy), hw = s.soldado ? s.d - 2 * s.tf : s.h;   /* U: bf/tf (FLX-04, FLX-07) */
-    var kc2 = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(hw / s.tw)));
-    var lrm = s.soldado ? 0.95 * Math.sqrt(kc2 * E / (fy - sr)) : 0.83 * Math.sqrt(E / (fy - sr)), Mflm;
-    if (lm <= lpm) Mflm = Mpl; else if (lm <= lrm) Mflm = Mpl - (Mpl - Mr) * (lm - lpm) / (lrm - lpm); else Mflm = (s.soldado ? 0.90 * E * kc2 : 0.69 * E) * W / (lm * lm);
-    passos.push({ rotulo: "FLM — flambagem local da mesa comprimida", formula: (s.forma === "U" ? "λ = bf/tf = " : "λ = bf/(2tf) = ") + br(lm, 2) + "; λp = " + br(lpm, 2) + "; λr = " + br(lrm, 2), valor: "MRk = " + br(Mflm / 1e6, 2) + " kN·m" });
-    /* FLA */
-    var la = hw / s.tw, lpa = 3.76 * Math.sqrt(E / fy), lra = 5.70 * Math.sqrt(E / fy), Mfla, aviso = null;
-    if (la <= lpa) Mfla = Mpl; else if (la <= lra) Mfla = Mpl - (Mpl - fy * W) * (la - lpa) / (lra - lpa); else { Mfla = fy * W; aviso = "Alma esbelta (h/tw = " + br(la, 1) + " > λr = " + br(lra, 1) + "): viga de alma esbelta — Anexo H, não coberto; trocar o perfil."; }
-    passos.push({ rotulo: "FLA — flambagem local da alma", formula: "λ = h/tw = " + br(la, 2) + "; λp = 3,76·√(E/fy) = " + br(lpa, 2) + "; λr = 5,70·√(E/fy) = " + br(lra, 2), valor: "MRk = " + br(Mfla / 1e6, 2) + " kN·m" });
-    var Mk = Math.min(Mflt, Mflm, Mfla, 1.5 * W * fy), MRd = Mk / g.a1;
-    passos.push({ rotulo: "Momento resistente de cálculo", formula: "MRd = min(FLT, FLM, FLA)/γa1 ≤ 1,5·W·fy/γa1", valor: br(MRd / 1e6, 2) + " kN·m" });
-    return { MRd: MRd / 1e6, passos: passos, aviso: aviso, lam: lam, lp: lp, lr: lr, Mcr: Mcr / 1e6 };
-  }
-  function flexaoTuboRet(s, aco, E, Lb, Cb, eixo) {
-    if (conformadoFrio(s, aco)) return flexaoTuboRet14762(s, aco, E, eixo);
-    var g = gamas(), fy = aco.fy, passos = [];
-    var W = eixo === "y" ? s.Wy : s.Wx, Z = eixo === "y" ? s.Zy : s.Zx, Mpl = Math.min(Z * fy, 1.5 * W * fy);
-    var bM = (eixo === "y" ? num(s.hPlana, s.h - 3 * s.t) : num(s.bPlana, s.b - 3 * s.t)) / s.t, hA = (eixo === "y" ? num(s.bPlana, s.b - 3 * s.t) : num(s.hPlana, s.h - 3 * s.t)) / s.t;
-    var lpm = 1.12 * Math.sqrt(E / fy), lrm = 1.40 * Math.sqrt(E / fy), Mflm;
-    if (bM <= lpm) Mflm = Mpl; else if (bM <= lrm) Mflm = Mpl - (Mpl - fy * W) * (bM - lpm) / (lrm - lpm); else { var beM = bef(bM * s.t, s.t, E, fy, 0.38); Mflm = fy * W * Math.max(0.5, beM / (bM * s.t)); }
-    var lpa = 2.42 * Math.sqrt(E / fy), lra = 5.70 * Math.sqrt(E / fy), Mfla = hA <= lpa ? Mpl : (hA <= lra ? Mpl - (Mpl - fy * W) * (hA - lpa) / (lra - lpa) : fy * W);
-    /* FLT de tubo retangular fletido em torno do eixo de maior inércia (Tabela G.1) */
-    var Mflt = Mpl;
-    if (eixo !== "y" && s.h > s.b) {
-      var r = s.ry, lam = Lb / r, JA = Math.sqrt(s.J * s.A), Mr = fy * W, lp = 0.13 * E / Mpl * JA, lr = 2.00 * E / Mr * JA, Mcr = 2.00 * Cb * E * JA / lam;
-      Mflt = lam <= lp ? Mpl : (lam <= lr ? Math.min(Mpl, Cb * (Mpl - (Mpl - Mr) * (lam - lp) / (lr - lp))) : Math.min(Mpl, Mcr));
-      passos.push({ rotulo: "FLT do tubo retangular", formula: "λ = Lb/ry = " + br(lam, 1) + "; λp = " + br(lp, 1) + "; λr = " + br(lr, 1), valor: "MRk = " + br(Mflt / 1e6, 2) + " kN·m" });
-    }
-    passos.push({ rotulo: "FLM do tubo (b/t = " + br(bM, 1) + "; λp = " + br(lpm, 1) + "; λr = " + br(lrm, 1) + ")", valor: "MRk = " + br(Mflm / 1e6, 2) + " kN·m" });
-    passos.push({ rotulo: "FLA do tubo (h/t = " + br(hA, 1) + "; λp = " + br(lpa, 1) + "; λr = " + br(lra, 1) + ")", valor: "MRk = " + br(Mfla / 1e6, 2) + " kN·m" });
-    var MRd = Math.min(Mflt, Mflm, Mfla) / g.a1;
-    passos.push({ rotulo: "Momento resistente de cálculo (eixo " + (eixo === "y" ? "y" : "x") + ")", valor: br(MRd / 1e6, 2) + " kN·m" });
-    return { MRd: MRd / 1e6, passos: passos };
-  }
-  /* AUDITORIA A5: NBR 14762:2010, 9.8.2.1 — MRd = Wef·fy/γ (γ = 1,10), Wef com a mesa comprimida pela largura efetiva (σ = fy);
-     as almas (gradiente, k ≥ 24) ficam inteiras nas proporções do catálogo — conferido: b/t ≤ 60. FLT de tubo fechado não governa. */
-  function flexaoTuboRet14762(s, aco, E, eixo) {
-    var fy = aco.fy, passos = [], I = eixo === "y" ? s.Iy : s.Ix, H = eixo === "y" ? s.b : s.h, bF = eixo === "y" ? num(s.hPlana, s.h - 3 * s.t) : num(s.bPlana, s.b - 3 * s.t);
-    var r = bef14762(bF, s.t, E, fy), Ar = (bF - r.bef) * s.t, d = H / 2 - s.t / 2, e = Ar > 0 ? Ar * d / (s.A - Ar) : 0;
-    var Ief = I - Ar * d * d - (s.A - Ar) * e * e, Wef = Ief / (H / 2 + e), MRd = Wef * fy / 1.10;
-    passos.push({ rotulo: "Mesa comprimida (NBR 14762:2010, 9.2.2): b/t = " + br(bF / s.t, 2), formula: "λp = (b/t)/(0,95·√(4E/fy))", valor: "λp = " + br(r.lp, 3) + " → bef = " + br(r.bef, 1) + " mm" });
-    passos.push({ rotulo: "Módulo efetivo", formula: "Wef = Ief/(H/2 + e)", valor: br(Wef / 1000, 2) + " cm³", extra: "W bruto = " + br((eixo === "y" ? s.Wy : s.Wx) / 1000, 2) + " cm³" });
-    passos.push({ rotulo: "Momento resistente de cálculo (NBR 14762:2010, 9.8.2.1)", formula: "MRd = Wef·fy/γ, γ = 1,10", valor: br(MRd / 1e6, 2) + " kN·m" });
-    return { MRd: MRd / 1e6, passos: passos, aviso: null, norma: "NBR 14762:2010" };
-  }
-  function flexaoTuboCirc(s, aco, E) {
-    var g = gamas(), fy = aco.fy, Dt = s.D / s.t, W = s.Wx, Z = s.Zx, Mk;
-    if (Dt <= 0.07 * E / fy) Mk = Math.min(Z * fy, 1.5 * W * fy);
-    else if (Dt <= 0.31 * E / fy) Mk = (0.021 * E / Dt + fy) * W;
-    else Mk = 0.33 * E / Dt * W;
-    return { MRd: Mk / g.a1 / 1e6, passos: [{ rotulo: "Flexão do tubo circular (G.2.3)", formula: "D/t = " + br(Dt, 1) + " (limites 0,07·E/fy = " + br(0.07 * E / fy, 1) + " e 0,31·E/fy = " + br(0.31 * E / fy, 1) + ")", valor: "MRd = " + br(Mk / g.a1 / 1e6, 2) + " kN·m" }] };
-  }
-  function flexaoSimples(s, aco, eixo) {   /* cantoneira, barra, U no eixo fraco: escoamento elástico (a favor da segurança) */
-    var g = gamas(), W = eixo === "y" ? s.Wy : s.Wx;
-    return { MRd: aco.fy * W / g.a1 / 1e6, passos: [{ rotulo: "Flexão — início do escoamento (W·fy/γa1, a favor da segurança)", valor: br(aco.fy * W / g.a1 / 1e6, 2) + " kN·m" }] };
-  }
-  /* módulo plástico do U em torno do eixo paralelo à alma (y), pela geometria (mesas bf × tf, alma tw na altura d):
-     linha neutra plástica onde as áreas dos dois lados se igualam; Z = ∫ H(x)·|x − xp| dx */
-  function zyU(s) {
-    var d = s.d, bf = s.bf, tf = s.tf, tw = s.tw;
-    if (!(d > 0 && bf > 0 && tf > 0 && tw > 0)) return null;
-    var A = 2 * bf * tf + (d - 2 * tf) * tw, xp = A / 2 <= tw * d ? A / (2 * d) : tw + (A / 2 - tw * d) / (2 * tf);
-    function faixa(a, b, H) { if (b <= a) return 0; var f = function (x) { return (x - xp) * Math.abs(x - xp) / 2; }; return H * (f(b) - f(a)) * 1; }
-    function integ(a, b, H) { if (b <= a) return 0; if (xp <= a || xp >= b) return Math.abs(faixa(a, b, H)); return Math.abs(faixa(a, xp, H)) + Math.abs(faixa(xp, b, H)); }
-    return integ(0, tw, d) + integ(tw, bf, 2 * tf);
-  }
-  /* U fletido em torno do eixo de menor inércia (Tabela G.1): FLM com λ = bf/tf (a mesa do U é inteira) e FLA da alma
-     (elemento AA comprimido por inteiro: λp = 1,12·√(E/fy), λr = 1,40·√(E/fy)); Mpl = Zy·fy ≤ 1,50·Wy·fy (5.4.2.2) */
-  function flexaoUy(s, aco, E) {
-    var g = gamas(), fy = aco.fy, sr = 0.3 * fy, W = s.Wy, Zc = num(s.Zy, null), Z = Zc || zyU(s) || 1.5 * W, passos = [];
-    var Mpl = Math.min(Z * fy, 1.5 * W * fy), Mr = (fy - sr) * W;
-    var lm = s.bf / s.tf, lpm = 0.38 * Math.sqrt(E / fy), lrm = 0.83 * Math.sqrt(E / (fy - sr)), Mflm;
-    if (lm <= lpm) Mflm = Mpl; else if (lm <= lrm) Mflm = Mpl - (Mpl - Mr) * (lm - lpm) / (lrm - lpm); else Mflm = 0.69 * E * W / (lm * lm);
-    var hA = num(s.h, s.d - 2 * s.tf) / s.tw, lpa = 1.12 * Math.sqrt(E / fy), lra = 1.40 * Math.sqrt(E / fy), Mfla;
-    if (hA <= lpa) Mfla = Mpl; else if (hA <= lra) Mfla = Mpl - (Mpl - fy * W) * (hA - lpa) / (lra - lpa); else { var be = bef(hA * s.tw, s.tw, E, fy, 0.34); Mfla = fy * W * Math.max(0.5, be / (hA * s.tw)); }
-    var MRd = Math.min(Mflm, Mfla) / g.a1;
-    passos.push({ rotulo: "Momento de plastificação (eixo y)", formula: "Mpl = Zy·fy ≤ 1,50·Wy·fy (5.4.2.2)" + (Zc ? "" : "; Zy pela geometria do perfil = " + br(Z / 1000, 2) + " cm³"), valor: br(Mpl / 1e6, 2) + " kN·m" });
-    passos.push({ rotulo: "FLM — mesa do U (Tabela G.1)", formula: "λ = bf/tf = " + br(lm, 2) + "; λp = 0,38·√(E/fy) = " + br(lpm, 2) + "; λr = 0,83·√(E/(fy − σr)) = " + br(lrm, 2), valor: "MRk = " + br(Mflm / 1e6, 2) + " kN·m" });
-    passos.push({ rotulo: "FLA — alma do U comprimida por inteiro (Tabela G.1)", formula: "λ = h/tw = " + br(hA, 2) + "; λp = 1,12·√(E/fy) = " + br(lpa, 2) + "; λr = 1,40·√(E/fy) = " + br(lra, 2), valor: "MRk = " + br(Mfla / 1e6, 2) + " kN·m" });
-    passos.push({ rotulo: "Momento resistente de cálculo (eixo y)", formula: "MRd = mín(FLM, FLA)/γa1", valor: br(MRd / 1e6, 2) + " kN·m" });
-    return { MRd: MRd / 1e6, passos: passos };
-  }
-  function flexao(s, aco, E, G, Lb, Cb, eixo) {
-    if (s.forma === "U" && eixo === "y" && s.Wy > 0 && s.tf > 0) return flexaoUy(s, aco, E);
-    if (s.forma === "I" || (s.forma === "U" && eixo !== "y")) return flexaoI(s, aco, E, G, Lb, Cb, eixo);
-    if (s.forma === "tubo-ret") return flexaoTuboRet(s, aco, E, Lb, Cb, eixo);
-    if (s.forma === "tubo-circ") return flexaoTuboCirc(s, aco, E);
-    return flexaoSimples(s, aco, eixo);
-  }
-
-  /* ------------------------------------------------------------- CORTANTE (5.4.3) */
-  function cortante(s, aco, E, eixo) {
-    var g = gamas(), fy = aco.fy, Aw, lam, kv = 5.0, passos = [];
-    if (s.forma === "tubo-circ") {
-      var Dt = s.D / s.t, fcr = Math.min(0.60 * fy, 0.78 * E / Math.pow(Dt, 1.5)), V = 0.5 * fcr * s.A / g.a1;
-      return { VRd: V / 1000, passos: [{ rotulo: "Cortante do tubo circular (5.4.3.5)", formula: "VRd = 0,5·fcr·Ag/γa1", valor: br(V / 1000, 1) + " kN" }] };
-    }
-    if (s.forma === "circ" || s.forma === "L" || s.forma === "2L") { var Vb = 0.6 * fy * s.A * 0.5 / g.a1; return { VRd: Vb / 1000, passos: [{ rotulo: "Cortante (seção maciça/aba — 0,6·fy·A/2/γa1, a favor da segurança)", valor: br(Vb / 1000, 1) + " kN" }] }; }
-    if (eixo === "y") { /* cortante no plano das mesas */
-      if (s.forma === "tubo-ret") { Aw = 2 * s.b * s.t; lam = num(s.bPlana, s.b - 3 * s.t) / s.t; }
-      else { Aw = 2 * s.bf * s.tf; lam = s.forma === "U" ? s.bf / s.tf : s.bf / (2 * s.tf); kv = 1.2; }
-    } else {
-      if (s.forma === "tubo-ret") { Aw = 2 * s.h * s.t; lam = num(s.hPlana, s.h - 3 * s.t) / s.t; }
-      else { Aw = s.d * s.tw; lam = (s.soldado ? s.d - 2 * s.tf : num(s.h, s.d - 2 * s.tf)) / s.tw; }
-    }
-    var lp = 1.10 * Math.sqrt(kv * E / fy), lr = 1.37 * Math.sqrt(kv * E / fy), Vpl = 0.60 * Aw * fy, VRd;
-    if (lam <= lp) VRd = Vpl / g.a1; else if (lam <= lr) VRd = lp / lam * Vpl / g.a1; else VRd = 1.24 * sq(lp / lam) * Vpl / g.a1;
-    passos.push({ rotulo: "Força cortante resistente (5.4.3)" + (eixo === "y" ? " — plano das mesas" : ""), formula: "λ = " + br(lam, 1) + "; λp = 1,10·√(kv·E/fy) = " + br(lp, 1) + "; λr = " + br(lr, 1) + "; Vpl = 0,60·Aw·fy", valor: "VRd = " + br(VRd / 1000, 1) + " kN", extra: "Aw = " + br(Aw, 0) + " mm²; kv = " + br(kv, 1) });
-    return { VRd: VRd / 1000, passos: passos };
-  }
-
-  /* --------------------------------------------- Cb pelo diagrama de momentos (5.4.2.3) */
-  function Cb(mom) {   /* mom(xRel 0..1) → |M| */
-    var Ma = Math.abs(mom(0.25)), Mb = Math.abs(mom(0.5)), Mc = Math.abs(mom(0.75)), Mmax = 0;
-    for (var i = 0; i <= 40; i++) Mmax = Math.max(Mmax, Math.abs(mom(i / 40)));
-    if (!(Mmax > 0)) return 1;
-    return Math.min(3.0, 12.5 * Mmax / (2.5 * Mmax + 3 * Ma + 4 * Mb + 3 * Mc));   /* teto 3,0 (2008) mantido até a conferência na 2024, que o removeu mas mudou o papel do Cb */
-  }
-  function interp(est, x, k) {
-    if (!est.length) return 0; if (x <= est[0].x) return est[0][k]; if (x >= est[est.length - 1].x) return est[est.length - 1][k];
-    for (var i = 1; i < est.length; i++) if (x <= est[i].x + 1e-12) { var a = est[i - 1], b = est[i], t = (x - a.x) / Math.max(1e-12, b.x - a.x); return a[k] + (b[k] - a[k]) * t; }
-    return 0;
-  }
-
-  /* ============================================================ VERIFICAR BARRA */
-  function verificarBarra(p) {
-    var s = p.secao, aco = p.aco, M = Mat(), E = M ? M.CONST.E : 200000, G = M ? M.CONST.G : 77000;
-    if (!s || !aco || !(aco.fy > 0)) return { ok: false, motivo: "Seção ou aço ausente." };
-    var L = num(p.L, 0), fl = p.flambagem || { Lx: L, Ly: L, Lz: L };
-    var porComb = {}, avisos = [], verifs = [], pior = { razao: 0 };
-    arr(p.estacoes).forEach(function (e) { (porComb[e.comb || "?"] = porComb[e.comb || "?"] || []).push(e); });
-    var temN = arr(p.estacoes).some(function (e) { return Math.abs(e.N) > 1e-6; });
-    var comp = null, trac = null;
-    var Ncmax = 0, Ntmax = 0; arr(p.estacoes).forEach(function (e) { if (e.N < Ncmax) Ncmax = e.N; if (e.N > Ntmax) Ntmax = e.N; });
-    if (Ncmax < -1e-6 && p.papel !== "tirante") comp = compressao(s, aco, E, G, fl, p.papel);
-    if (Ntmax > 1e-6 || p.papel === "tirante") { var lg = {}; Object.keys(p.ligacao || {}).forEach(function (k) { lg[k] = p.ligacao[k]; }); lg.flambagem = p.flambagem; trac = tracao(s, aco, lg, p.papel, L); }
-    if (comp) avisos = avisos.concat(comp.avisos);
-    if (trac) avisos = avisos.concat(trac.avisos);
-    var flexivel = !(s.forma === "circ" || p.papel === "tirante" || p.papel === "contravento");
-    /* trechos de FLT por mesa: travamentos (m) + as pontas */
-    function trechos(lista) { var xs = [0, L].concat(arr(lista)).filter(function (x) { return x >= -1e-9 && x <= L + 1e-9; }).sort(function (a, b) { return a - b; }), o = []; for (var i = 0; i + 1 < xs.length; i++) if (xs[i + 1] - xs[i] > 1e-6) o.push([xs[i], xs[i + 1]]); return o; }
-    var trv = p.travamentos || {}, tMais = trechos(trv.mais), tMenos = trechos(trv.menos);
-    var cacheMRd = {};
-    function MRdZ(x, sinal, est) {
-      /* sinal > 0: Mz positivo comprime a mesa +y → trechos da mesa +y */
-      var tr = (sinal >= 0 ? tMais : tMenos).filter(function (t) { return x >= t[0] - 1e-9 && x <= t[1] + 1e-9; })[0] || [0, L];
-      var cb = 1;
-      if (p.cb == null || p.cb === "auto") cb = Cb(function (r) { var v = interp(est, tr[0] + r * (tr[1] - tr[0]), "Mz"); return (sinal >= 0 ? Math.max(0, v) : Math.max(0, -v)); });
-      else cb = num(p.cb, 1);
-      var k = (sinal >= 0 ? "+" : "-") + tr[0].toFixed(3) + "-" + tr[1].toFixed(3) + "-" + cb.toFixed(3);
-      if (!cacheMRd[k]) { var f = flexao(s, aco, E, G, (tr[1] - tr[0]) * 1000, cb, "x"); f.trecho = tr; f.cb = cb; f.mesa = sinal >= 0 ? "+y" : "−y"; cacheMRd[k] = f; }
-      return cacheMRd[k];
-    }
-    var fy_ = flexivel ? flexao(s, aco, E, G, Math.max(1, fl.Ly * 1000), 1, "y") : null;
-    var vz = flexivel ? cortante(s, aco, E, "x") : null, vy2 = flexivel ? cortante(s, aco, E, "y") : null;
-    Object.keys(porComb).forEach(function (cid) {
-      var est = porComb[cid].slice().sort(function (a, b) { return a.x - b.x; });
-      est.forEach(function (e) {
-        var N = e.N, Mz = e.Mz || 0, My = e.My || 0, r, det;
-        var NRd = N < 0 ? (comp ? comp.NRd : null) : (trac ? trac.NRd : null);
-        var fz = flexivel && Math.abs(Mz) > 1e-9 ? MRdZ(e.x, Mz >= 0 ? 1 : -1, est) : null;
-        var rN = NRd ? Math.abs(N) / NRd : 0, rMz = fz ? Math.abs(Mz) / fz.MRd : 0, rMy = fy_ && Math.abs(My) > 1e-9 ? Math.abs(My) / fy_.MRd : 0;
-        if (rN >= 0.2) { r = rN + 8 / 9 * (rMz + rMy); det = "NSd/NRd + 8/9·(Mx,Sd/Mx,Rd + My,Sd/My,Rd)"; }
-        else { r = rN / 2 + rMz + rMy; det = "NSd/(2·NRd) + (Mx,Sd/Mx,Rd + My,Sd/My,Rd)"; }
-        if (!flexivel) { r = rN; det = "NSd/NRd"; }
-        var rV = vz ? Math.abs(e.Vy || 0) / vz.VRd : 0, rV2 = vy2 ? Math.abs(e.Vz || 0) / vy2.VRd : 0;
-        var rr = Math.max(r, rV, rV2);
-        if (rr > pior.razao) pior = { razao: rr, comb: cid, x: e.x, N: N, Mz: Mz, My: My, Vy: e.Vy, Vz: e.Vz, rN: rN, rMz: rMz, rMy: rMy, rV: Math.max(rV, rV2), formula: r >= Math.max(rV, rV2) ? det : "VSd/VRd", NRd: NRd, MRdz: fz ? fz.MRd : null, flt: fz, MRdy: fy_ ? fy_.MRd : null };
-      });
-    });
-    /* monta as verificações para o memorial (as da situação que governa) */
-    if (comp) verifs.push({ nome: "Compressão", item: comp.edicao === "NBR 8800:2008" ? "NBR 8800:2008, 5.3 e Anexos E e F (fator Q)" : comp.edicao === "NBR 14762:2010" ? "NBR 14762:2010, 9.7.2" : "NBR 8800:2024, 5.3 e Anexo E (área efetiva)", passos: comp.passos, resistencia: comp.NRd, unidade: "kN", solicitante: Math.abs(Ncmax), razao: Math.abs(Ncmax) / comp.NRd });
-    if (trac) verifs.push({ nome: "Tração", item: rotuloED() + ", 5.2", passos: trac.passos, resistencia: trac.NRd, unidade: "kN", solicitante: Ntmax, razao: Ntmax / trac.NRd });
-    if (pior.flt) verifs.push({ nome: "Flexão em torno do eixo de maior inércia (mesa " + pior.flt.mesa + " comprimida, trecho " + br(pior.flt.trecho[0], 2) + "–" + br(pior.flt.trecho[1], 2) + " m)", item: rotuloED() + ", 5.4 e Anexo G", passos: pior.flt.passos, resistencia: pior.flt.MRd, unidade: "kN·m", solicitante: Math.abs(pior.Mz), razao: Math.abs(pior.Mz) / pior.flt.MRd });
-    if (fy_ && Math.abs(num(pior.My, 0)) > 1e-6) verifs.push({ nome: "Flexão em torno do eixo de menor inércia", item: rotuloED() + ", Anexo G", passos: fy_.passos, resistencia: fy_.MRd, unidade: "kN·m", solicitante: Math.abs(pior.My), razao: Math.abs(pior.My) / fy_.MRd });
-    if (vz) verifs.push({ nome: "Cortante", item: rotuloED() + ", 5.4.3", passos: vz.passos, resistencia: vz.VRd, unidade: "kN", solicitante: Math.abs(num(pior.Vy, 0)), razao: Math.abs(num(pior.Vy, 0)) / vz.VRd });
-    if (flexivel && temN) verifs.push({ nome: "Força axial + momentos (interação)", item: rotuloED() + ", 5.5.1.2", passos: [{ rotulo: "Situação que governa: combinação " + pior.comb + ", x = " + br(pior.x, 2) + " m", formula: pior.formula, valor: br(pior.razao, 3), extra: "N = " + br(pior.N, 1) + " kN; Mx = " + br(pior.Mz, 2) + " kN·m; My = " + br(pior.My, 2) + " kN·m" }], resistencia: 1, unidade: "", solicitante: pior.razao, razao: pior.razao });
-    if (pior.flt && pior.flt.aviso) avisos.push(pior.flt.aviso);
-    var razao = Math.max.apply(null, [pior.razao].concat(verifs.map(function (v) { return v.razao || 0; })));
-    var gov = verifs.slice().sort(function (a, b) { return (b.razao || 0) - (a.razao || 0); })[0];
-    return { ok: razao <= 1.0 + 1e-9 && !avisos.some(function (a) { return /não coberto|fora do campo/.test(a); }), razao: razao, governante: gov ? gov.nome : null, pior: pior, verificacoes: verifs, avisos: avisos, edicao: rotuloED() };
-  }
-
-  var AcoDim8800 = { edicao: edicao, opcoes: OPC, compressao2008: compressao2008, verificarBarra: verificarBarra, compressao: compressao, tracao: tracao, flexao: flexao, cortante: cortante, fatorQ: fatorQ, Ne: Ne, Cb: Cb };
-  try { Object.defineProperty(AcoDim8800, "ED", { enumerable: true, get: rotuloED }); } catch (eD) { AcoDim8800.ED = rotuloED(); }
-  global.AcoDim8800 = AcoDim8800;
-  if (typeof module !== "undefined" && module.exports) module.exports = AcoDim8800;
+/*RA:eb158d0d6f6c7e1e08e6ec58e532316d:c0c9709158bdf5a1838cced9799915ca*/
+(function (a) {
+"use strict";
+var b = { edicaoFLT: null, sigmaQa2008: "chi" };
+function c() { return a.BimMetalNorma || (typeof require === "function" ? (function () { try { return require("./metalnorma.js"); } catch (O) { return null; } })() : null); }
+function d() { var O = c(); return O && O.ed8800 ? O.ed8800() : "2008"; }
+function e() { return d(); }
+function f() { return "NBR 8800:" + d(); }
+function g() { return (b.edicaoFLT || d()) === "2008"; }
+function h(O, P) { if (O == null || O === "") return P; var Q = Number(O); return isFinite(Q) ? Q : P; }
+function i(O) { return Array.isArray(O) ? O : []; }
+function j(O) { return O * O; }
+function k(O, P) { if (O == null || !isFinite(O)) return "—"; P = P == null ? 2 : P; var Q = (Math.round(O * Math.pow(10, P)) / Math.pow(10, P)).toFixed(P); return Q.replace(".", ","); }
+var l = Math.PI;
+function m(O) { var P = a.AcoMateriais || (typeof require === "function" ? (function () { try { return require("./acomateriais.js"); } catch (Q) { return null; } })() : null); return P; }
+function n() { var O = m(); return O ? O.GAMA : { a1: 1.10, a2: 1.35 }; }
+function o(O, P) { if (O === "L") return 3; return P ? 5 : 4; }
+function p(O, P, Q, R, S) {
+var T = Math.sqrt(Q / P), U, V, W;
+if (R === 3) { U = 0.45 * T; V = 0.91 * T; if (O <= U) W = 1; else if (O <= V) W = 1.340 - 0.76 * O * Math.sqrt(P / Q); else W = 0.53 * Q / (P * O * O); }
+else if (R === 5) { var X = Math.sqrt(Q / (P / S)); U = 0.64 * X; V = 1.17 * X; if (O <= U) W = 1; else if (O <= V) W = 1.415 - 0.65 * O * Math.sqrt(P / (S * Q)); else W = 0.90 * Q * S / (P * O * O); }
+else { U = 0.56 * T; V = 1.03 * T; if (O <= U) W = 1; else if (O <= V) W = 1.415 - 0.74 * O * Math.sqrt(P / Q); else W = 0.69 * Q / (P * O * O); }
+return { Qs: Math.min(1, W), lim: U, lim2: V };
+}
+function q(O, P, Q, R, S) {
+var T = Math.sqrt(Q / R), U = 1.92 * P * T * (1 - S / (O / P) * T);
+return Math.max(0, Math.min(O, U));
+}
+function r(O, P, Q, R) {
+var S = O.forma, T = [], U = 1, V = 1, W;
+if (S === "I") {
+var X = O.bf / (2 * O.tf), Y = O.soldado ? O.d - 2 * O.tf : O.h, Z = Y / O.tw;
+var _ = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(Z)));
+var $ = p(X, P, Q, O.soldado ? 5 : 4, _); U = $.Qs;
+T.push({ rotulo: "Mesa (AL, grupo " + (O.soldado ? 5 : 4) + "): b/t = bf/(2·tf)", valor: k(X, 2), extra: "limite " + k($.lim, 2) + (U < 1 ? " → Qs = " + k(U, 3) : " → Qs = 1") });
+W = 1.49 * Math.sqrt(Q / P);
+if (Z > W) {
+var aa = q(Y, O.tw, Q, R || P, 0.34), ba = O.A - (Y - aa) * O.tw; V = ba / O.A;
+T.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: k(Z, 2), extra: "> " + k(W, 2) + " → bef = " + k(aa, 1) + " mm, Qa = " + k(V, 3) });
+} else T.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: k(Z, 2), extra: "≤ 1,49·√(E/fy) = " + k(W, 2) + " → Qa = 1" });
+} else if (S === "U") {
+var ca = O.bf / O.tf, da = p(ca, P, Q, 4); U = da.Qs;
+T.push({ rotulo: "Mesa (AL, grupo 4): b/t = bf/tf", valor: k(ca, 2), extra: "limite " + k(da.lim, 2) + " → Qs = " + k(U, 3) });
+var ea = (O.d - 2 * O.tf) / O.tw; W = 1.49 * Math.sqrt(Q / P);
+if (ea > W) { var fa = q(O.d - 2 * O.tf, O.tw, Q, R || P, 0.34); V = (O.A - (O.d - 2 * O.tf - fa) * O.tw) / O.A; }
+T.push({ rotulo: "Alma (AA, grupo 2): h/tw", valor: k(ea, 2), extra: "limite " + k(W, 2) + " → Qa = " + k(V, 3) });
+} else if (S === "L" || S === "2L") {
+var ga = O.t, ha = Math.max(h(O.a, 0), h(O.b, 0)), ia = ha / ga, ja = p(ia, P, Q, 3); U = ja.Qs;
+T.push({ rotulo: "Aba da cantoneira (AL, grupo 3): b/t", valor: k(ia, 2), extra: "limite " + k(ja.lim, 2) + " → Qs = " + k(U, 3) });
+} else if (S === "tubo-ret") {
+var ka = h(O.hPlana, O.h - 3 * O.t), la = h(O.bPlana, O.b - 3 * O.t), ma = 1.40 * Math.sqrt(Q / P), na = 0;
+[[ka, 2], [la, 2]].forEach(function (qa) { if (qa[0] / O.t > ma) { var ra = q(qa[0], O.t, Q, R || P, 0.38); na += qa[1] * (qa[0] - ra) * O.t; } });
+V = (O.A - na) / O.A;
+T.push({ rotulo: "Paredes do tubo (AA, grupo 1): b/t (maior)", valor: k(Math.max(ka, la) / O.t, 2), extra: "limite " + k(ma, 2) + " → Qa = " + k(V, 3) });
+} else if (S === "tubo-circ") {
+var oa = O.D / O.t, pa = 0.11 * Q / P;
+if (oa > pa) V = Math.min(1, 0.038 * Q / (P * oa) + 2 / 3);
+T.push({ rotulo: "Tubo circular: D/t", valor: k(oa, 2), extra: "limite 0,11·E/fy = " + k(pa, 2) + " → Q = " + k(V, 3) + (oa > 0.45 * Q / P ? " (⚠ D/t > 0,45·E/fy: fora do campo da norma)" : "") });
+}
+return { Q: U * V, Qs: U, Qa: V, passos: T };
+}
+function s(O, P, Q, R, S, T) {
+var U = l * l * P * O.Ix / j(R), V = l * l * P * O.Iy / j(S);
+var W = h(O.r0, Math.sqrt((O.Ix + O.Iy) / O.A)), X = (l * l * P * h(O.Cw, 0) / j(T) + Q * h(O.J, 0)) / (W * W);
+var Y = h(O.x0, 0), Z = h(O.y0, 0), _, $;
+if (O.forma === "tubo-ret" || O.forma === "tubo-circ" || O.forma === "circ") { $ = Math.min(U, V); _ = U <= V ? "flexão em x" : "flexão em y"; return { Ne: $, Nex: U, Ney: V, Nez: null, modo: _ }; }
+if (Math.abs(Y) < 1e-6 && Math.abs(Z) < 1e-6) {
+$ = Math.min(U, V, X); _ = $ === U ? "flexão em x" : $ === V ? "flexão em y" : "torção";
+} else if (Math.abs(Z) < 1e-6) {
+var aa = 1 - j(Y / W), ba = (U + X) / (2 * aa) * (1 - Math.sqrt(1 - 4 * U * X * aa / j(U + X)));
+$ = Math.min(V, ba); _ = $ === V ? "flexão em y" : "flexo-torção (x–z)";
+} else if (Math.abs(Y) < 1e-6) {
+var ca = 1 - j(Z / W), da = (V + X) / (2 * ca) * (1 - Math.sqrt(1 - 4 * V * X * ca / j(V + X)));
+$ = Math.min(U, da); _ = $ === U ? "flexão em x" : "flexo-torção (y–z)";
+} else {
+var ea = function (ka) { return (ka - U) * (ka - V) * (ka - X) - ka * ka * (ka - V) * j(Y / W) - ka * ka * (ka - U) * j(Z / W); };
+var fa = 0, ga = Math.min(U, V, X);
+for (var ha = 0; ha < 80; ha++) { var ia = (fa + ga) / 2; if (ea(fa) * ea(ia) <= 0) ga = ia; else fa = ia; }
+$ = (fa + ga) / 2; _ = "flexo-torção (assimétrica)";
+}
+if (O.forma === "L" && h(O.rz, 0) > 0) {
+var ja = l * l * P * O.A * j(O.rz) / j(Math.max(R, S));
+if (ja < $) { $ = ja; _ = "flexão no eixo de menor inércia (rz)"; }
+}
+return { Ne: $, Nex: U, Ney: V, Nez: X, modo: _ };
+}
+function t(O, P, Q) {
+var R = Math.sqrt(Q / P), S = [];
+if (O.forma === "I") {
+var T = O.soldado ? O.d - 2 * O.tf : O.h, U = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(T / O.tw)));
+S.push({ nome: "mesas (AL)", b: O.bf / 2, t: O.tf, lim: O.soldado ? 0.64 * Math.sqrt(Q / (P / U)) : 0.56 * R, c1: 0.22, c2: 1.49, n: 4 });
+S.push({ nome: "alma (AA)", b: T, t: O.tw, lim: 1.49 * R, c1: 0.18, c2: 1.31, n: 1 });
+} else if (O.forma === "U") {
+S.push({ nome: "mesas (AL)", b: O.bf, t: O.tf, lim: 0.56 * R, c1: 0.22, c2: 1.49, n: 2 });
+S.push({ nome: "alma (AA)", b: O.d - 2 * O.tf, t: O.tw, lim: 1.49 * R, c1: 0.18, c2: 1.31, n: 1 });
+} else if (O.forma === "L" || O.forma === "2L") {
+S.push({ nome: "aba maior (AL)", b: Math.max(h(O.a, 0), h(O.b, 0)), t: O.t, lim: 0.45 * R, c1: 0.22, c2: 1.49, n: 1 });
+S.push({ nome: "aba menor (AL)", b: Math.min(h(O.a, 0), h(O.b, 0)), t: O.t, lim: 0.45 * R, c1: 0.22, c2: 1.49, n: 1 });
+} else if (O.forma === "tubo-ret") {
+S.push({ nome: "paredes maiores (tubo)", b: h(O.hPlana, O.h - 3 * O.t), t: O.t, lim: 1.40 * R, c1: 0.20, c2: 1.38, n: 2 });
+S.push({ nome: "paredes menores (tubo)", b: h(O.bPlana, O.b - 3 * O.t), t: O.t, lim: 1.40 * R, c1: 0.20, c2: 1.38, n: 2 });
+}
+return S;
+}
+function u(O, P) { return O && (O.forma === "tubo-ret" || O.forma === "tubo-circ") && !!P && (P.conformadoFrio === true || /8261/.test(String(P.id || "") + String(P.norma || ""))); }
+function v(O, P, Q, R) { var S = (O / P) / (0.95 * Math.sqrt(4 * Q / R)); return { lp: S, bef: S <= 0.673 ? O : Math.max(0, Math.min(O, O * (1 - 0.22 / S) / S)) }; }
+function w(O, P, Q) {
+var R = [], S = O.A;
+[["paredes maiores", h(O.hPlana, O.h - 3 * O.t)], ["paredes menores", h(O.bPlana, O.b - 3 * O.t)]].forEach(function (T) {
+var U = v(T[1], O.t, Q, P); S -= 2 * (T[1] - U.bef) * O.t;
+R.push({ rotulo: "Largura efetiva (NBR 14762:2010, 9.2.2) — " + T[0] + ": b/t = " + k(T[1] / O.t, 2), formula: "λp = (b/t)/(0,95·√(4E/σ)), σ = χ·fy = " + k(P, 1) + " MPa", valor: "λp = " + k(U.lp, 3) + " → bef = " + k(U.bef, 1) + " mm (de " + k(T[1], 1) + ")" });
+});
+return { Aef: S, passos: R };
+}
+function x(O, P, Q, R) {
+var S = [], T = O.A;
+if (O.forma === "tubo-circ") {
+var U = O.D / O.t, V = 0.11 * Q / P, W = 0.45 * Q / P;
+if (U > V) T = Math.min(1, 0.038 * Q / (P * U) + 2 / 3) * O.A;
+S.push({ rotulo: "Tubo circular: D/t = " + k(U, 1), formula: "Aef = [0,038·E/(fy·D/t) + 2/3]·Ag quando D/t > 0,11·E/fy (= " + k(V, 1) + ")", valor: "Aef/Ag = " + k(T / O.A, 3), extra: U > W ? "⚠ D/t > 0,45·E/fy: fora do campo da norma" : "" });
+return { Aef: T, passos: S };
+}
+t(O, P, Q).forEach(function (X) {
+var Y = X.b / X.t, Z = X.lim / Math.sqrt(R), _ = X.b;
+if (Y > Z) {
+var $ = Math.pow(X.c2 * X.lim / Y, 2) * P, aa = Math.sqrt($ / (R * P));
+_ = Math.max(0, Math.min(X.b, X.b * (1 - X.c1 * aa) * aa));
+T -= X.n * (X.b - _) * X.t;
+}
+S.push({ rotulo: "Largura efetiva — " + X.nome + ": b/t = " + k(Y, 2), formula: "(b/t)lim/√χ = " + k(X.lim, 2) + "/√" + k(R, 3) + " = " + k(Z, 2), valor: Y > Z ? "bef = " + k(_, 1) + " mm (de " + k(X.b, 1) + ")" : "bef = b (elemento não esbelto)" });
+});
+return { Aef: T, passos: S };
+}
+function y(O, P, Q, R, S, T, U) {
+if (U === "2008" && !S.umaAba) return z(O, P, Q, R, S);
+var V = (U || e()) === "2008";
+var W = n(), X = P.fy, Y = S.Lx * 1000, Z = S.Ly * 1000, _ = h(S.Lz, S.Ly) * 1000, $ = [], aa = [];
+var ba = s(O, Q, R, Y, Z, _);
+var ca = null;
+if (O.forma === "L" && S.umaAba) {
+var da = Math.max(Y, Z), ea = h(O.rx, Math.sqrt(O.Ix / O.A)), fa = da / ea, ga = fa <= 80 ? 72 + 0.75 * fa : 32 + 1.25 * fa;
+ca = { l1: fa, keq: ga };
+ba = { Ne: l * l * Q * O.A / (ga * ga), Nex: null, Ney: null, Nez: null, modo: "esbeltez equivalente 5.3.4.4" };
+$.push({ rotulo: "Cantoneira simples ligada por uma aba (NBR 8800, 5.3.4.4)", formula: fa <= 80 ? "K·L/r = 72 + 0,75·L/rx1" : "K·L/r = 32 + 1,25·L/rx1", valor: k(ga, 1), extra: "L/rx1 = " + k(da, 0) + "/" + k(ea, 2) + " = " + k(fa, 1) + (ga > 200 ? " — ⚠ acima de 200" : "") });
+}
+var ha = Math.sqrt(O.A * X / ba.Ne), ia = ha <= 1.5 ? Math.pow(0.658, ha * ha) : 0.877 / (ha * ha);
+var ja = u(O, P) && O.forma === "tubo-ret", ka = ja ? 1.20 : W.a1, la = null;
+var ma;
+if (ja) ma = w(O, ia * X, Q);
+else if (V) {
+la = r(O, X, Q, X);
+if (la.Qa < 1 && b.sigmaQa2008 !== "fy") la = r(O, X, Q, ia * X);
+ha = Math.sqrt(la.Q * O.A * X / ba.Ne); ia = ha <= 1.5 ? Math.pow(0.658, ha * ha) : 0.877 / (ha * ha);
+ma = { Aef: la.Q * O.A, passos: la.passos.concat([{ rotulo: "Fator de redução total (Anexo F)", formula: "Q = Qs·Qa", valor: k(la.Q, 3), extra: "Qs = " + k(la.Qs, 3) + "; Qa = " + k(la.Qa, 3) }]) };
+} else ma = x(O, X, Q, ia);
+var na = ia * ma.Aef * X / ka;
+if (ja) aa.push("Tubo com costura conformado a frio (" + (P.id || "NBR 8261") + "): compressão pela NBR 14762:2010, 9.7.2 (largura efetiva 9.2.2, γ = 1,20).");
+var oa = Math.max(Y / h(O.rx, Math.sqrt(O.Ix / O.A)), Z / h(O.ry, Math.sqrt(O.Iy / O.A)));
+if (O.forma === "L" && O.rz && !ca) oa = Math.max(oa, Math.min(Y, Z) / O.rz);
+if (ca) oa = Math.max(ca.keq, Math.max(Y, Z) / h(O.rz, 1e9));
+var pa = null;
+if (O.forma === "2L" && h(O.rz1, 0) > 0) {
+var qa = 0.5 * oa * O.rz1, ra = Math.max(Y, Z), sa = Math.max(0, Math.ceil(ra / qa - 1e-9) - 1);
+pa = { lmax: qa, n: sa, L: ra };
+$.push({ rotulo: "Chapas espaçadoras (NBR 8800, 5.3.4.2)", formula: "ℓ/rz1 ≤ ½·λ da barra → ℓ ≤ ½·" + k(oa, 0) + "·" + k(O.rz1, 1), valor: sa + " chapa(s) espaçadora(s) (ℓ ≤ " + k(qa, 0) + " mm em " + k(ra, 0) + " mm)" });
+}
+$.push({ rotulo: "Comprimentos de flambagem (K = 1: análise de 2ª ordem com imperfeições)", valor: "Lx = " + k(Y / 1000, 2) + " m; Ly = " + k(Z / 1000, 2) + " m; Lz = " + k(_ / 1000, 2) + " m" });
+$.push({ rotulo: "Força de flambagem elástica Ne (Anexo E) — modo " + ba.modo, formula: "Nex = π²·E·Ix/Lx²; Ney = π²·E·Iy/Ly²" + (ba.Nez != null ? "; Nez = [π²·E·Cw/Lz² + G·J]/r0²" : ""), valor: k(ba.Ne / 1000, 1) + " kN", extra: "Nex = " + k(ba.Nex / 1000, 1) + "; Ney = " + k(ba.Ney / 1000, 1) + (ba.Nez != null ? "; Nez = " + k(ba.Nez / 1000, 1) : "") + " kN" });
+$.push(V && !ja ? { rotulo: "Índice de esbeltez reduzido (NBR 8800:2008, 5.3.3.2)", formula: "λ0 = √(Q·Ag·fy/Ne)", valor: k(ha, 3) }
+: { rotulo: "Índice de esbeltez reduzido (NBR 8800:2024: sem o fator Q)", formula: "λ0 = √(Ag·fy/Ne)", valor: k(ha, 3) });
+$.push({ rotulo: "Fator de redução χ", formula: ha <= 1.5 ? "χ = 0,658^(λ0²)" : "χ = 0,877/λ0²", valor: k(ia, 3) });
+ma.passos.forEach(function (ta) { $.push(ta); });
+if (!(V && !ja)) $.push({ rotulo: "Área efetiva", formula: "Aef = Ag − Σ(b − bef)·t", valor: k(ma.Aef, 0) + " mm²", extra: "Ag = " + k(O.A, 0) + " mm²" });
+$.push({ rotulo: "Força axial resistente de cálculo" + (ja ? " (NBR 14762:2010, 9.7.2)" : ""), formula: ja ? "Nc,Rd = χ·Aef·fy/γ, γ = 1,20" : V ? "Nc,Rd = χ·Q·Ag·fy/γa1" : "Nc,Rd = χ·Aef·fy/γa1", valor: k(na / 1000, 1) + " kN" });
+$.push({ rotulo: V ? "Índice de esbeltez KL/r (NBR 8800:2008, 5.3.4.1: não superior a 200)" : "Índice de esbeltez KL/r (recomendado ≤ 200 — 5.3.7.1 da 2024)", valor: k(oa, 0), extra: oa > 200 ? "⚠ acima de 200" : "ok" });
+if (oa > 200) aa.push("Esbeltez " + k(oa, 0) + " > 200 na compressão (NBR 8800).");
+return { NRd: na / 1000, passos: $, avisos: aa, chi: ia, Q: ma.Aef / O.A, Qs: la ? la.Qs : null, Qa: la ? la.Qa : null, l0: ha, Aef: ma.Aef, esbeltez: oa, Ne: ba.Ne / 1000, modo: ba.modo, espacadores: pa, eqL: ca, edicao: ja ? "NBR 14762:2010" : (V ? "NBR 8800:2008" : "NBR 8800:2024") };
+}
+function z(O, P, Q, R, S) {
+var T = n(), U = P.fy, V = S.Lx * 1000, W = S.Ly * 1000, X = h(S.Lz, S.Ly) * 1000;
+var Y = s(O, Q, R, V, W, X), Z = r(O, U, Q, U);
+if (Z.Qa < 1 && b.sigmaQa2008 !== "fy") {
+var _ = Math.sqrt(O.A * U / Y.Ne), $ = _ <= 1.5 ? Math.pow(0.658, _ * _) : 0.877 / (_ * _);
+Z = r(O, U, Q, $ * U);
+}
+var aa = Math.sqrt(Z.Q * O.A * U / Y.Ne), ba = aa <= 1.5 ? Math.pow(0.658, aa * aa) : 0.877 / (aa * aa);
+return { NRd: ba * Z.Q * O.A * U / T.a1 / 1000, chi: ba, Q: Z.Q, Qs: Z.Qs, Qa: Z.Qa, l0: aa, Ne: Y.Ne / 1000, modo: Y.modo, passos: Z.passos, avisos: [] };
+}
+function A(O, P, Q, R, S) {
+var T = n(), U = [], V = [];
+var W = O.A * Math.min(1, h(Q && Q.An_Ag, 1)), X = Math.min(1, h(Q && Q.Ct, 1)), Y = X * W;
+var Z = O.A * P.fy / T.a1, _ = Y * P.fu / T.a2;
+if (O.forma === "circ") {
+var $ = 0.75 * O.A; _ = $ * P.fu / T.a2;
+U.push({ rotulo: "Escoamento da seção bruta (5.2.2 a)", formula: "Nt,Rd = Ag·fy/γa1", valor: k(Z / 1000, 1) + " kN" });
+U.push({ rotulo: "Ruptura da parte rosqueada (6.3.3.1)", formula: "Nt,Rd = 0,75·Ab·fu/γa2", valor: k(_ / 1000, 1) + " kN" });
+} else {
+U.push({ rotulo: "Escoamento da seção bruta (5.2.2 a)", formula: "Nt,Rd = Ag·fy/γa1", valor: k(Z / 1000, 1) + " kN" });
+U.push({ rotulo: "Ruptura da seção líquida efetiva (5.2.2 b)", formula: "Nt,Rd = Ae·fu/γa2; Ae = Ct·An", valor: k(_ / 1000, 1) + " kN", extra: "Ct = " + k(X, 2) + "; An/Ag = " + k(W / O.A, 3) });
+var aa = Q && Q.flambagem, ba = h(O.rx, Math.sqrt(O.Ix / O.A)), ca = h(O.ry, Math.sqrt(O.Iy / O.A));
+var da = aa ? Math.max(h(aa.Lx, S) * 1000 / ba, h(aa.Ly, S) * 1000 / ca) : S * 1000 / Math.min(ba, ca, h(O.rz, 1e9));
+if (R !== "tirante" && da > 300) V.push("Esbeltez (comprimento destravado / r) = " + k(da, 0) + " > 300 na tração (NBR 8800, 5.2.8).");
+}
+return { NRd: Math.min(Z, _) / 1000, passos: U, avisos: V };
+}
+function B(O, P, Q, R, S, T, U) {
+var V = n(), W = P.fy, X = 0.3 * W, Y = [];
+if (U === "y") {
+var Z = Math.min(h(O.Zy, 1.5 * O.Wy) * W, 1.5 * O.Wy * W), _ = O.bf / (2 * O.tf), $ = 0.38 * Math.sqrt(Q / W);
+var aa = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt((O.soldado ? O.d - 2 * O.tf : O.h) / O.tw)));
+var ba = O.soldado ? 0.95 * Math.sqrt(aa * Q / (W - X)) : 0.83 * Math.sqrt(Q / (W - X)), ca = (W - X) * O.Wy, da;
+if (_ <= $) da = Z; else if (_ <= ba) da = Z - (Z - ca) * (_ - $) / (ba - $); else da = (O.soldado ? 0.90 * Q * aa : 0.69 * Q) * O.Wy / (_ * _);
+Y.push({ rotulo: "Flexão em torno do eixo de menor inércia — FLM (Anexo G)", formula: "λ = bf/(2tf) = " + k(_, 2) + "; λp = " + k($, 2) + "; λr = " + k(ba, 2), valor: "MRd,y = " + k(da / V.a1 / 1e6, 2) + " kN·m" });
+return { MRd: da / V.a1 / 1e6, passos: Y };
+}
+var ea = h(O.Wx, 2 * O.Ix / O.d), fa = Math.min(h(O.Zx, 1.12 * ea) * W, 1.5 * ea * W), ga = (W - X) * ea;
+var ha = S / O.ry, ia = 1.76 * Math.sqrt(Q / W), ja = (W - X) * ea / (Q * O.J);
+var ka = 1.38 * Math.sqrt(O.Iy * O.J) / (O.ry * O.J * ja) * Math.sqrt(1 + Math.sqrt(1 + 27 * O.Cw * ja * ja / O.Iy));
+var la = T * l * l * Q * O.Iy / (S * S) * Math.sqrt(O.Cw / O.Iy * (1 + 0.039 * O.J * S * S / O.Cw));
+var ma;
+var na = g(), oa = na ? T : 1;
+if (ha <= ia) ma = fa; else if (ha <= ka) ma = Math.min(fa, oa * (fa - (fa - ga) * (ha - ia) / (ka - ia))); else ma = Math.min(fa, la);
+if (ha > ia && ha <= ka && !na) ma = Math.max(ma, Math.min(fa, la, ga));
+Y.push({ rotulo: na ? "FLT — flambagem lateral com torção (NBR 8800:2008, Anexo G: MRk = Cb·[Mpl − (Mpl − Mr)·(λ − λp)/(λr − λp)] ≤ Mpl; Mcr com Cb)" : "FLT — flambagem lateral com torção (Anexo G; Cb só na faixa elástica, a favor da segurança — ver nota)", formula: "λ = Lb/ry = " + k(ha, 1) + "; λp = 1,76·√(E/fy) = " + k(ia, 1) + "; λr = " + k(ka, 1) + "; Cb = " + k(T, 2) + (ha > ka ? "; Mcr = " + k(la / 1e6, 1) + " kN·m" : ""), valor: "MRk = " + k(ma / 1e6, 2) + " kN·m", extra: "Lb = " + k(S / 1000, 2) + " m" });
+var pa = O.forma === "U" ? O.bf / O.tf : O.bf / (2 * O.tf), qa = 0.38 * Math.sqrt(Q / W), ra = O.soldado ? O.d - 2 * O.tf : O.h;
+var sa = Math.min(0.76, Math.max(0.35, 4 / Math.sqrt(ra / O.tw)));
+var ta = O.soldado ? 0.95 * Math.sqrt(sa * Q / (W - X)) : 0.83 * Math.sqrt(Q / (W - X)), ua;
+if (pa <= qa) ua = fa; else if (pa <= ta) ua = fa - (fa - ga) * (pa - qa) / (ta - qa); else ua = (O.soldado ? 0.90 * Q * sa : 0.69 * Q) * ea / (pa * pa);
+Y.push({ rotulo: "FLM — flambagem local da mesa comprimida", formula: (O.forma === "U" ? "λ = bf/tf = " : "λ = bf/(2tf) = ") + k(pa, 2) + "; λp = " + k(qa, 2) + "; λr = " + k(ta, 2), valor: "MRk = " + k(ua / 1e6, 2) + " kN·m" });
+var va = ra / O.tw, wa = 3.76 * Math.sqrt(Q / W), xa = 5.70 * Math.sqrt(Q / W), ya, za = null;
+if (va <= wa) ya = fa; else if (va <= xa) ya = fa - (fa - W * ea) * (va - wa) / (xa - wa); else { ya = W * ea; za = "Alma esbelta (h/tw = " + k(va, 1) + " > λr = " + k(xa, 1) + "): viga de alma esbelta — Anexo H, não coberto; trocar o perfil."; }
+Y.push({ rotulo: "FLA — flambagem local da alma", formula: "λ = h/tw = " + k(va, 2) + "; λp = 3,76·√(E/fy) = " + k(wa, 2) + "; λr = 5,70·√(E/fy) = " + k(xa, 2), valor: "MRk = " + k(ya / 1e6, 2) + " kN·m" });
+var Aa = Math.min(ma, ua, ya, 1.5 * ea * W), Ba = Aa / V.a1;
+Y.push({ rotulo: "Momento resistente de cálculo", formula: "MRd = min(FLT, FLM, FLA)/γa1 ≤ 1,5·W·fy/γa1", valor: k(Ba / 1e6, 2) + " kN·m" });
+return { MRd: Ba / 1e6, passos: Y, aviso: za, lam: ha, lp: ia, lr: ka, Mcr: la / 1e6 };
+}
+function C(O, P, Q, R, S, T) {
+if (u(O, P)) return D(O, P, Q, T);
+var U = n(), V = P.fy, W = [];
+var X = T === "y" ? O.Wy : O.Wx, Y = T === "y" ? O.Zy : O.Zx, Z = Math.min(Y * V, 1.5 * X * V);
+var _ = (T === "y" ? h(O.hPlana, O.h - 3 * O.t) : h(O.bPlana, O.b - 3 * O.t)) / O.t, $ = (T === "y" ? h(O.bPlana, O.b - 3 * O.t) : h(O.hPlana, O.h - 3 * O.t)) / O.t;
+var aa = 1.12 * Math.sqrt(Q / V), ba = 1.40 * Math.sqrt(Q / V), ca;
+if (_ <= aa) ca = Z; else if (_ <= ba) ca = Z - (Z - V * X) * (_ - aa) / (ba - aa); else { var da = q(_ * O.t, O.t, Q, V, 0.38); ca = V * X * Math.max(0.5, da / (_ * O.t)); }
+var ea = 2.42 * Math.sqrt(Q / V), fa = 5.70 * Math.sqrt(Q / V), ga = $ <= ea ? Z : ($ <= fa ? Z - (Z - V * X) * ($ - ea) / (fa - ea) : V * X);
+var ha = Z;
+if (T !== "y" && O.h > O.b) {
+var ia = O.ry, ja = R / ia, ka = Math.sqrt(O.J * O.A), la = V * X, ma = 0.13 * Q / Z * ka, na = 2.00 * Q / la * ka, oa = 2.00 * S * Q * ka / ja;
+ha = ja <= ma ? Z : (ja <= na ? Math.min(Z, S * (Z - (Z - la) * (ja - ma) / (na - ma))) : Math.min(Z, oa));
+W.push({ rotulo: "FLT do tubo retangular", formula: "λ = Lb/ry = " + k(ja, 1) + "; λp = " + k(ma, 1) + "; λr = " + k(na, 1), valor: "MRk = " + k(ha / 1e6, 2) + " kN·m" });
+}
+W.push({ rotulo: "FLM do tubo (b/t = " + k(_, 1) + "; λp = " + k(aa, 1) + "; λr = " + k(ba, 1) + ")", valor: "MRk = " + k(ca / 1e6, 2) + " kN·m" });
+W.push({ rotulo: "FLA do tubo (h/t = " + k($, 1) + "; λp = " + k(ea, 1) + "; λr = " + k(fa, 1) + ")", valor: "MRk = " + k(ga / 1e6, 2) + " kN·m" });
+var pa = Math.min(ha, ca, ga) / U.a1;
+W.push({ rotulo: "Momento resistente de cálculo (eixo " + (T === "y" ? "y" : "x") + ")", valor: k(pa / 1e6, 2) + " kN·m" });
+return { MRd: pa / 1e6, passos: W };
+}
+function D(O, P, Q, R) {
+var S = P.fy, T = [], U = R === "y" ? O.Iy : O.Ix, V = R === "y" ? O.b : O.h, W = R === "y" ? h(O.hPlana, O.h - 3 * O.t) : h(O.bPlana, O.b - 3 * O.t);
+var X = v(W, O.t, Q, S), Y = (W - X.bef) * O.t, Z = V / 2 - O.t / 2, _ = Y > 0 ? Y * Z / (O.A - Y) : 0;
+var $ = U - Y * Z * Z - (O.A - Y) * _ * _, aa = $ / (V / 2 + _), ba = aa * S / 1.10;
+T.push({ rotulo: "Mesa comprimida (NBR 14762:2010, 9.2.2): b/t = " + k(W / O.t, 2), formula: "λp = (b/t)/(0,95·√(4E/fy))", valor: "λp = " + k(X.lp, 3) + " → bef = " + k(X.bef, 1) + " mm" });
+T.push({ rotulo: "Módulo efetivo", formula: "Wef = Ief/(H/2 + e)", valor: k(aa / 1000, 2) + " cm³", extra: "W bruto = " + k((R === "y" ? O.Wy : O.Wx) / 1000, 2) + " cm³" });
+T.push({ rotulo: "Momento resistente de cálculo (NBR 14762:2010, 9.8.2.1)", formula: "MRd = Wef·fy/γ, γ = 1,10", valor: k(ba / 1e6, 2) + " kN·m" });
+return { MRd: ba / 1e6, passos: T, aviso: null, norma: "NBR 14762:2010" };
+}
+function E(O, P, Q) {
+var R = n(), S = P.fy, T = O.D / O.t, U = O.Wx, V = O.Zx, W;
+if (T <= 0.07 * Q / S) W = Math.min(V * S, 1.5 * U * S);
+else if (T <= 0.31 * Q / S) W = (0.021 * Q / T + S) * U;
+else W = 0.33 * Q / T * U;
+return { MRd: W / R.a1 / 1e6, passos: [{ rotulo: "Flexão do tubo circular (G.2.3)", formula: "D/t = " + k(T, 1) + " (limites 0,07·E/fy = " + k(0.07 * Q / S, 1) + " e 0,31·E/fy = " + k(0.31 * Q / S, 1) + ")", valor: "MRd = " + k(W / R.a1 / 1e6, 2) + " kN·m" }] };
+}
+function F(O, P, Q) {
+var R = n(), S = Q === "y" ? O.Wy : O.Wx;
+return { MRd: P.fy * S / R.a1 / 1e6, passos: [{ rotulo: "Flexão — início do escoamento (W·fy/γa1, a favor da segurança)", valor: k(P.fy * S / R.a1 / 1e6, 2) + " kN·m" }] };
+}
+function G(O) {
+var P = O.d, Q = O.bf, R = O.tf, S = O.tw;
+if (!(P > 0 && Q > 0 && R > 0 && S > 0)) return null;
+var T = 2 * Q * R + (P - 2 * R) * S, U = T / 2 <= S * P ? T / (2 * P) : S + (T / 2 - S * P) / (2 * R);
+function V(X, Y, Z) { if (Y <= X) return 0; var _ = function ($) { return ($ - U) * Math.abs($ - U) / 2; }; return Z * (_(Y) - _(X)) * 1; }
+function W(X, Y, Z) { if (Y <= X) return 0; if (U <= X || U >= Y) return Math.abs(V(X, Y, Z)); return Math.abs(V(X, U, Z)) + Math.abs(V(U, Y, Z)); }
+return W(0, S, P) + W(S, Q, 2 * R);
+}
+function H(O, P, Q) {
+var R = n(), S = P.fy, T = 0.3 * S, U = O.Wy, V = h(O.Zy, null), W = V || G(O) || 1.5 * U, X = [];
+var Y = Math.min(W * S, 1.5 * U * S), Z = (S - T) * U;
+var _ = O.bf / O.tf, $ = 0.38 * Math.sqrt(Q / S), aa = 0.83 * Math.sqrt(Q / (S - T)), ba;
+if (_ <= $) ba = Y; else if (_ <= aa) ba = Y - (Y - Z) * (_ - $) / (aa - $); else ba = 0.69 * Q * U / (_ * _);
+var ca = h(O.h, O.d - 2 * O.tf) / O.tw, da = 1.12 * Math.sqrt(Q / S), ea = 1.40 * Math.sqrt(Q / S), fa;
+if (ca <= da) fa = Y; else if (ca <= ea) fa = Y - (Y - S * U) * (ca - da) / (ea - da); else { var ga = q(ca * O.tw, O.tw, Q, S, 0.34); fa = S * U * Math.max(0.5, ga / (ca * O.tw)); }
+var ha = Math.min(ba, fa) / R.a1;
+X.push({ rotulo: "Momento de plastificação (eixo y)", formula: "Mpl = Zy·fy ≤ 1,50·Wy·fy (5.4.2.2)" + (V ? "" : "; Zy pela geometria do perfil = " + k(W / 1000, 2) + " cm³"), valor: k(Y / 1e6, 2) + " kN·m" });
+X.push({ rotulo: "FLM — mesa do U (Tabela G.1)", formula: "λ = bf/tf = " + k(_, 2) + "; λp = 0,38·√(E/fy) = " + k($, 2) + "; λr = 0,83·√(E/(fy − σr)) = " + k(aa, 2), valor: "MRk = " + k(ba / 1e6, 2) + " kN·m" });
+X.push({ rotulo: "FLA — alma do U comprimida por inteiro (Tabela G.1)", formula: "λ = h/tw = " + k(ca, 2) + "; λp = 1,12·√(E/fy) = " + k(da, 2) + "; λr = 1,40·√(E/fy) = " + k(ea, 2), valor: "MRk = " + k(fa / 1e6, 2) + " kN·m" });
+X.push({ rotulo: "Momento resistente de cálculo (eixo y)", formula: "MRd = mín(FLM, FLA)/γa1", valor: k(ha / 1e6, 2) + " kN·m" });
+return { MRd: ha / 1e6, passos: X };
+}
+function I(O, P, Q, R, S, T, U) {
+if (O.forma === "U" && U === "y" && O.Wy > 0 && O.tf > 0) return H(O, P, Q);
+if (O.forma === "I" || (O.forma === "U" && U !== "y")) return B(O, P, Q, R, S, T, U);
+if (O.forma === "tubo-ret") return C(O, P, Q, S, T, U);
+if (O.forma === "tubo-circ") return E(O, P, Q);
+return F(O, P, U);
+}
+function J(O, P, Q, R) {
+var S = n(), T = P.fy, U, V, W = 5.0, X = [];
+if (O.forma === "tubo-circ") {
+var Y = O.D / O.t, Z = Math.min(0.60 * T, 0.78 * Q / Math.pow(Y, 1.5)), _ = 0.5 * Z * O.A / S.a1;
+return { VRd: _ / 1000, passos: [{ rotulo: "Cortante do tubo circular (5.4.3.5)", formula: "VRd = 0,5·fcr·Ag/γa1", valor: k(_ / 1000, 1) + " kN" }] };
+}
+if (O.forma === "circ" || O.forma === "L" || O.forma === "2L") { var $ = 0.6 * T * O.A * 0.5 / S.a1; return { VRd: $ / 1000, passos: [{ rotulo: "Cortante (seção maciça/aba — 0,6·fy·A/2/γa1, a favor da segurança)", valor: k($ / 1000, 1) + " kN" }] }; }
+if (R === "y") {
+if (O.forma === "tubo-ret") { U = 2 * O.b * O.t; V = h(O.bPlana, O.b - 3 * O.t) / O.t; }
+else { U = 2 * O.bf * O.tf; V = O.forma === "U" ? O.bf / O.tf : O.bf / (2 * O.tf); W = 1.2; }
+} else {
+if (O.forma === "tubo-ret") { U = 2 * O.h * O.t; V = h(O.hPlana, O.h - 3 * O.t) / O.t; }
+else { U = O.d * O.tw; V = (O.soldado ? O.d - 2 * O.tf : h(O.h, O.d - 2 * O.tf)) / O.tw; }
+}
+var aa = 1.10 * Math.sqrt(W * Q / T), ba = 1.37 * Math.sqrt(W * Q / T), ca = 0.60 * U * T, da;
+if (V <= aa) da = ca / S.a1; else if (V <= ba) da = aa / V * ca / S.a1; else da = 1.24 * j(aa / V) * ca / S.a1;
+X.push({ rotulo: "Força cortante resistente (5.4.3)" + (R === "y" ? " — plano das mesas" : ""), formula: "λ = " + k(V, 1) + "; λp = 1,10·√(kv·E/fy) = " + k(aa, 1) + "; λr = " + k(ba, 1) + "; Vpl = 0,60·Aw·fy", valor: "VRd = " + k(da / 1000, 1) + " kN", extra: "Aw = " + k(U, 0) + " mm²; kv = " + k(W, 1) });
+return { VRd: da / 1000, passos: X };
+}
+function K(O) {
+var P = Math.abs(O(0.25)), Q = Math.abs(O(0.5)), R = Math.abs(O(0.75)), S = 0;
+for (var T = 0; T <= 40; T++) S = Math.max(S, Math.abs(O(T / 40)));
+if (!(S > 0)) return 1;
+return Math.min(3.0, 12.5 * S / (2.5 * S + 3 * P + 4 * Q + 3 * R));
+}
+function L(O, P, Q) {
+if (!O.length) return 0; if (P <= O[0].x) return O[0][Q]; if (P >= O[O.length - 1].x) return O[O.length - 1][Q];
+for (var R = 1; R < O.length; R++) if (P <= O[R].x + 1e-12) { var S = O[R - 1], T = O[R], U = (P - S.x) / Math.max(1e-12, T.x - S.x); return S[Q] + (T[Q] - S[Q]) * U; }
+return 0;
+}
+function M(O) {
+var P = O.secao, Q = O.aco, R = m(), S = R ? R.CONST.E : 200000, T = R ? R.CONST.G : 77000;
+if (!P || !Q || !(Q.fy > 0)) return { ok: false, motivo: "Seção ou aço ausente." };
+var U = h(O.L, 0), V = O.flambagem || { Lx: U, Ly: U, Lz: U };
+var W = {}, X = [], Y = [], Z = { razao: 0 };
+i(O.estacoes).forEach(function (qa) { (W[qa.comb || "?"] = W[qa.comb || "?"] || []).push(qa); });
+var _ = i(O.estacoes).some(function (qa) { return Math.abs(qa.N) > 1e-6; });
+var $ = null, aa = null;
+var ba = 0, ca = 0; i(O.estacoes).forEach(function (qa) { if (qa.N < ba) ba = qa.N; if (qa.N > ca) ca = qa.N; });
+if (ba < -1e-6 && O.papel !== "tirante") $ = y(P, Q, S, T, V, O.papel);
+if (ca > 1e-6 || O.papel === "tirante") { var da = {}; Object.keys(O.ligacao || {}).forEach(function (qa) { da[qa] = O.ligacao[qa]; }); da.flambagem = O.flambagem; aa = A(P, Q, da, O.papel, U); }
+if ($) X = X.concat($.avisos);
+if (aa) X = X.concat(aa.avisos);
+var ea = !(P.forma === "circ" || O.papel === "tirante" || O.papel === "contravento");
+function fa(qa) { var ra = [0, U].concat(i(qa)).filter(function (ua) { return ua >= -1e-9 && ua <= U + 1e-9; }).sort(function (ua, va) { return ua - va; }), sa = []; for (var ta = 0; ta + 1 < ra.length; ta++) if (ra[ta + 1] - ra[ta] > 1e-6) sa.push([ra[ta], ra[ta + 1]]); return sa; }
+var ga = O.travamentos || {}, ha = fa(ga.mais), ia = fa(ga.menos);
+var ja = {};
+function ka(qa, ra, sa) {
+var ta = (ra >= 0 ? ha : ia).filter(function (xa) { return qa >= xa[0] - 1e-9 && qa <= xa[1] + 1e-9; })[0] || [0, U];
+var ua = 1;
+if (O.cb == null || O.cb === "auto") ua = K(function (xa) { var ya = L(sa, ta[0] + xa * (ta[1] - ta[0]), "Mz"); return (ra >= 0 ? Math.max(0, ya) : Math.max(0, -ya)); });
+else ua = h(O.cb, 1);
+var va = (ra >= 0 ? "+" : "-") + ta[0].toFixed(3) + "-" + ta[1].toFixed(3) + "-" + ua.toFixed(3);
+if (!ja[va]) { var wa = I(P, Q, S, T, (ta[1] - ta[0]) * 1000, ua, "x"); wa.trecho = ta; wa.cb = ua; wa.mesa = ra >= 0 ? "+y" : "−y"; ja[va] = wa; }
+return ja[va];
+}
+var la = ea ? I(P, Q, S, T, Math.max(1, V.Ly * 1000), 1, "y") : null;
+var ma = ea ? J(P, Q, S, "x") : null, na = ea ? J(P, Q, S, "y") : null;
+Object.keys(W).forEach(function (qa) {
+var ra = W[qa].slice().sort(function (sa, ta) { return sa.x - ta.x; });
+ra.forEach(function (sa) {
+var ta = sa.N, ua = sa.Mz || 0, va = sa.My || 0, wa, xa;
+var ya = ta < 0 ? ($ ? $.NRd : null) : (aa ? aa.NRd : null);
+var za = ea && Math.abs(ua) > 1e-9 ? ka(sa.x, ua >= 0 ? 1 : -1, ra) : null;
+var Aa = ya ? Math.abs(ta) / ya : 0, Ba = za ? Math.abs(ua) / za.MRd : 0, Ca = la && Math.abs(va) > 1e-9 ? Math.abs(va) / la.MRd : 0;
+if (Aa >= 0.2) { wa = Aa + 8 / 9 * (Ba + Ca); xa = "NSd/NRd + 8/9·(Mx,Sd/Mx,Rd + My,Sd/My,Rd)"; }
+else { wa = Aa / 2 + Ba + Ca; xa = "NSd/(2·NRd) + (Mx,Sd/Mx,Rd + My,Sd/My,Rd)"; }
+if (!ea) { wa = Aa; xa = "NSd/NRd"; }
+var Da = ma ? Math.abs(sa.Vy || 0) / ma.VRd : 0, Ea = na ? Math.abs(sa.Vz || 0) / na.VRd : 0;
+var Fa = Math.max(wa, Da, Ea);
+if (Fa > Z.razao) Z = { razao: Fa, comb: qa, x: sa.x, N: ta, Mz: ua, My: va, Vy: sa.Vy, Vz: sa.Vz, rN: Aa, rMz: Ba, rMy: Ca, rV: Math.max(Da, Ea), formula: wa >= Math.max(Da, Ea) ? xa : "VSd/VRd", NRd: ya, MRdz: za ? za.MRd : null, flt: za, MRdy: la ? la.MRd : null };
+});
+});
+if ($) Y.push({ nome: "Compressão", item: $.edicao === "NBR 8800:2008" ? "NBR 8800:2008, 5.3 e Anexos E e F (fator Q)" : $.edicao === "NBR 14762:2010" ? "NBR 14762:2010, 9.7.2" : "NBR 8800:2024, 5.3 e Anexo E (área efetiva)", passos: $.passos, resistencia: $.NRd, unidade: "kN", solicitante: Math.abs(ba), razao: Math.abs(ba) / $.NRd });
+if (aa) Y.push({ nome: "Tração", item: f() + ", 5.2", passos: aa.passos, resistencia: aa.NRd, unidade: "kN", solicitante: ca, razao: ca / aa.NRd });
+if (Z.flt) Y.push({ nome: "Flexão em torno do eixo de maior inércia (mesa " + Z.flt.mesa + " comprimida, trecho " + k(Z.flt.trecho[0], 2) + "–" + k(Z.flt.trecho[1], 2) + " m)", item: f() + ", 5.4 e Anexo G", passos: Z.flt.passos, resistencia: Z.flt.MRd, unidade: "kN·m", solicitante: Math.abs(Z.Mz), razao: Math.abs(Z.Mz) / Z.flt.MRd });
+if (la && Math.abs(h(Z.My, 0)) > 1e-6) Y.push({ nome: "Flexão em torno do eixo de menor inércia", item: f() + ", Anexo G", passos: la.passos, resistencia: la.MRd, unidade: "kN·m", solicitante: Math.abs(Z.My), razao: Math.abs(Z.My) / la.MRd });
+if (ma) Y.push({ nome: "Cortante", item: f() + ", 5.4.3", passos: ma.passos, resistencia: ma.VRd, unidade: "kN", solicitante: Math.abs(h(Z.Vy, 0)), razao: Math.abs(h(Z.Vy, 0)) / ma.VRd });
+if (ea && _) Y.push({ nome: "Força axial + momentos (interação)", item: f() + ", 5.5.1.2", passos: [{ rotulo: "Situação que governa: combinação " + Z.comb + ", x = " + k(Z.x, 2) + " m", formula: Z.formula, valor: k(Z.razao, 3), extra: "N = " + k(Z.N, 1) + " kN; Mx = " + k(Z.Mz, 2) + " kN·m; My = " + k(Z.My, 2) + " kN·m" }], resistencia: 1, unidade: "", solicitante: Z.razao, razao: Z.razao });
+if (Z.flt && Z.flt.aviso) X.push(Z.flt.aviso);
+var oa = Math.max.apply(null, [Z.razao].concat(Y.map(function (qa) { return qa.razao || 0; })));
+var pa = Y.slice().sort(function (qa, ra) { return (ra.razao || 0) - (qa.razao || 0); })[0];
+return { ok: oa <= 1.0 + 1e-9 && !X.some(function (qa) { return /não coberto|fora do campo/.test(qa); }), razao: oa, governante: pa ? pa.nome : null, pior: Z, verificacoes: Y, avisos: X, edicao: f() };
+}
+var N = { edicao: d, opcoes: b, compressao2008: z, verificarBarra: M, compressao: y, tracao: A, flexao: I, cortante: J, fatorQ: r, Ne: s, Cb: K };
+try { Object.defineProperty(N, "ED", { enumerable: true, get: f }); } catch (O) { N.ED = f(); }
+a.AcoDim8800 = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

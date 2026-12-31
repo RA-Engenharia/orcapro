@@ -1,551 +1,467 @@
-/* =====================================================================
- * arqcad.js — O ARQUIVO CAD ÚNICO DAS PRANCHAS DE ARQUITETURA (etapa 5, 15/11/2026). Motor PURO, ES5, sem DOM, Node-testável.
- *
- *   ArqCad.paraCad(r, opcoes)  → { dxf, ctb (Uint8Array), ctbNome, dxfNome, leiame, pens, resumo, avisos, doc }
- *   ArqCad.zip(r, opcoes)      → Uint8Array do ZIP (DXF + CTB + LEIA-ME.txt)   (usa BimBcf.zipEscrever)
- *   ArqCad.ctbTexto / ctbBytes / ctbParse   o plot style (CTB) do pacote
- *
- * O QUE SAI: UM DXF R2010 (AC1024) com
- *   - o MODEL: cada desenho em ESCALA REAL (metros), lado a lado, sem sobreposição (cada um dentro de um quadro ARQ-MODELO-QUADRO, que não plota);
- *   - um LAYOUT (paperspace) por folha, com o código da folha no nome ("ARQ-01"), no tamanho do formato (A0–A4), moldura, carimbo RA, coluna
- *     de notas, tabelas e UMA VIEWPORT TRAVADA por desenho, na escala dele (altura da janela no MODEL = altura do quadro em mm × escala ÷ 1000);
- *   - a página de cada layout pronta para plotar: "DWG To PDF.pc3", papel ISO full bleed do formato, mm, 1:1, área = layout, estilo = o CTB do pacote.
- * DE ONDE VEM: do SVG de cada folha (o mesmo que vai ao PDF). O desenho de cada bloco fica em mm de papel no SVG; aqui ele volta à escala real
- *   (× escala ÷ 1000). A escala vem do atributo data-escala do grupo data-bloco (js/arqdiagrama.js); folha sem blocos (série antiga, interiores)
- *   usa a escala da folha quando é uma só ("1:50"); escalas misturadas ou "SEM ESCALA" ficam no paperspace, em mm de papel.
- * PENAS (nunca true color nas linhas): cada par (cor, espessura) do desenho vira UMA PENA = UMA COR ACI. A camada leva essa ACI e o lineweight (370,
- *   centésimos de mm); o CTB dá a essa ACI a espessura (índice da tabela de lineweights do CTB) e a cor de SAÍDA exata (marsala 155/38/38, vermelho
- *   do forro 223/0/0…). Linha preta: ACI 1–6, 8 e 9 pela espessura (mesma convenção do padrão RA: 1 = 0,13 · 2 = 0,18 · 3 = 0,25 · 4 = 0,35 · 5 = 0,50 ·
- *   6 = 0,70), plotando preta; texto e preenchimento preto = ACI 7. ACI 250–255 NUNCA em linha (somem no fundo escuro ou no claro): só em preenchimento.
- *   ESPESSURA: 0,45 não existe na tabela de lineweights do DXF; sobe para 0,50 (empate arredonda para cima).
- *   TELA: o HEADER grava LWDISPLAY = 0 (a espessura não engrossa a linha na tela); ela vale no CTB e, de reserva, na camada.
- * CTB: texto do plot style + zlib. Não há deflate no app: o zlib sai em blocos STORED (válido, sem compressão; ~85 KB). Cabeçalho PIAFILE:
- *   48 bytes ASCII + adler32 do bloco zlib + tamanho do texto + tamanho do zlib (todos uint32 LE), conferido contra um CTB real do AutoCAD.
- *   Descrição só em ASCII; lineweight = ÍNDICE da tabela custom_lineweight_table do próprio arquivo.
- * DWG: o app instalado converte este DXF com o dxf2dwg do LibreDWG 0.14 (processo separado, GPLv3; server/dwg.js, rota /__dwg/gerar) e entrega ZIP com
- *   DWG + CTB + LEIA-ME (ArqCad.zipDwg). Sem o app (navegador puro/PWA) a opção fica indisponível e o DXF abre no AutoCAD (Salvar como → DWG).
- *   Para o DWG NÃO PERDER nada no caminho (provado por tools/test-arqcad-dwg.js, ida e volta dxf2dwg → dwg2dxf):
- *   (a) as VIEWPORTs do layout vêm logo depois da principal (js/bimdxf.js) — o LibreDWG perdia as do fim de um layout grande;
- *   (b) quadros/rótulos do MODEL e as molduras das viewports ficam na camada DEFPOINTS (o CAD nunca plota), sem depender do flag "não plotar" da camada,
- *       que o LibreDWG não grava;
- *   (c) lineweight de camada nunca é 0 (vira "padrão" = 0,25 mm no DWG): texto e preenchimento levam 13 (0,13 mm) — quem manda no plot é o CTB;
- *   (d) nenhuma pena usa as ACI 10, 50, 90, 130, 170, 210 e 255 (mesma cor RGB das ACI 1–7): no DWG R2007+ elas voltam como 1–7 e o CTB erraria a pena.
- * Teste: node tools/test-arqcad.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } }
-    return null;
-  }
-  function X() { return dep("BimDxf", "./bimdxf.js"); }
-  function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function ES() { return dep("ArqEstilo", "./arqestilo.js"); }
-  function txt(v) { return v == null ? "" : String(v); }
-
-  /* ---------------------------------------------------------------- paleta ACI (256 × RRGGBB; 250–255 = a faixa de cinzas do AutoCAD) */
-  var ACI = "000000ff0000ffff0000ff0000ffff0000ffff00ffffffff808080c0c0c0ff0000ff7f7fa50000a552527f00007f3f3f4c00004c2626260000261313ff3f00ff9f7fa52900a567527f1f007f4f3f4c13004c2f26260900261713ff7f00ffbf7fa55200a57c527f3f007f5f3f4c26004c3926261300261c13ffbf00ffdf7fa57c00a591527f5f007f6f3f4c39004c4226261c00262113ffff00ffff7fa5a500a5a5527f7f007f7f3f4c4c004c4c26262600262613bfff00dfff7f7ca50091a5525f7f006f7f3f394c00424c261c26002126137fff00bfff7f52a5007ca5523f7f005f7f3f264c00394c261326001c26133fff009fff7f29a50067a5521f7f004f7f3f134c002f4c2609260017261300ff007fff7f00a50052a552007f003f7f3f004c00264c2600260013261300ff3f7fff9f00a52952a567007f1f3f7f4f004c13264c2f00260913581700ff7f7fffbf00a55252a57c007f3f3f7f5f004c26264c3900261313581c00ffbf7fffdf00a57c52a591007f5f3f7f6f004c39264c4200261c13585800ffff7fffff00a5a552a5a5007f7f3f7f7f004c4c264c4c00262613585800bfff7fdfff007ca55291a5005f7f3f6f7f00394c26427e001c26135858007fff7fbfff0052a5527ca5003f7f3f5f7f00264c26397e001326131c58003fff7f9fff0029a55267a5001f7f3f4f7f00134c262f7e0009261317580000ff7f7fff0000a55252a500007f3f3f7f00004c26267e0000261313583f00ff9f7fff2900a56752a51f007f4f3f7f13004c2f267e0900261713587f00ffbf7fff5200a57c52a53f007f5f3f7f26004c39267e1300261c1358bf00ffdf7fff7c00a59152a55f007f6f3f7f39004c42264c1c0026581358ff00ffff7fffa500a5a552a57f007f7f3f7f4c004c4c264c260026581358ff00bfff7fdfa5007ca552917f005f7f3f6f4c00394c264226001c581358ff007fff7fbfa50052a5527c7f003f7f3f5f4c00264c263926001358131cff003fff7f9fa50029a552677f001f7f3f4f4c00134c262f260009581317333333505050696969828282bebebeffffff";
-  function aciRgb(i) { var h = ACI.substr(i * 6, 6); return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
-  function hexRgb(h) {
-    var s = txt(h).trim().toLowerCase(), m;
-    if ((m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(s))) return [parseInt(m[1] + m[1], 16), parseInt(m[2] + m[2], 16), parseInt(m[3] + m[3], 16)];
-    if ((m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(s))) return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-    if (s === "black") return [0, 0, 0];
-    return null;
-  }
-  function rgbHex(c) { return [0, 1, 2].map(function (i) { var h = c[i].toString(16); return h.length < 2 ? "0" + h : h; }).join(""); }
-  function ehBranco(h) { var s = txt(h).trim().toLowerCase(); return s === "#fff" || s === "#ffffff" || s === "white"; }
-
-  var LIBREDWG_VERSAO = "0.14", LIBREDWG_FONTE = "https://ftp.gnu.org/gnu/libredwg/libredwg-0.14.tar.xz";
-
-  /* ---------------------------------------------------------------- espessuras */
-  var LW_DXF = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];   /* o que o grupo 370 aceita (centésimos de mm) */
-  var LW_CTB = [0, 0.05, 0.09, 0.10, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.53, 0.60, 0.65, 0.70, 0.80, 0.90, 1.00, 1.06, 1.20, 1.40, 1.58, 2.00, 2.11];
-  function lwSnap(mm) {   /* mm → centésimos válidos no DXF (empate sobe) */
-    var c = Math.round((+mm || 0) * 100), m = LW_DXF[0];
-    LW_DXF.forEach(function (v) { var dv = Math.abs(v - c), dm = Math.abs(m - c); if (dv < dm || (dv === dm && v > m)) m = v; });
-    return m;
-  }
-  function ctbIndice(cent) { for (var i = 0; i < LW_CTB.length; i++) if (Math.round(LW_CTB[i] * 100) === cent) return i; return 0; }
-
-  /* ---------------------------------------------------------------- CTB */
-  function ascii(s) {
-    var t = txt(s); if (t.normalize) t = t.normalize("NFD").replace(/[̀-ͯ]/g, "");
-    return t.replace(/[\r\n]+/g, " ").replace(/"/g, "'").replace(/[^\x20-\x7e]/g, "?");
-  }
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2); }
-  /* pens: [{ aci (1..255), rgb: [r,g,b], lw (centésimos) }]; o resto: preto, espessura do objeto */
-  /* ACI sem pena na FAIXA DO LOGO (js/dxfraster.js faixaLogo): imprime na cor da própria ACI em vez de preto, para o logo vetorizado sair colorido; fora da faixa, preto como sempre */
-  function faixaLogo(aci) { var D = global.DxfRaster; return !!(D && D.faixaLogo && D.faixaLogo(aci)); }
-  function ctbTexto(pens, descricao) {
-    var por = {}; (pens || []).forEach(function (p) { por[p.aci] = p; });
-    var L = ['description="' + ascii(descricao), "aci_table_available=TRUE", "scale_factor=1.0", "apply_factor=FALSE", "custom_lineweight_display_units=0", "aci_table{"], i;
-    for (i = 0; i < 255; i++) L.push(" " + i + '="Color_' + (i + 1));
-    L.push("}"); L.push("plot_style{");
-    for (i = 0; i < 255; i++) {
-      var p = por[i + 1], c = p ? p.rgb : (faixaLogo(i + 1) ? aciRgb(i + 1) : [0, 0, 0]), cor = ((0xC3 << 24) | (c[0] << 16) | (c[1] << 8) | c[2]) | 0;
-      L.push(" " + i + "{", '  name="Color_' + (i + 1), '  localized_name="Color_' + (i + 1), '  description="', "  color=" + cor, "  mode_color=" + cor, "  color_policy=5",
-        "  physical_pen_number=0", "  virtual_pen_number=0", "  screen=100", "  linepattern_size=0.5", "  linetype=31", "  adaptive_linetype=TRUE",
-        "  lineweight=" + (p ? ctbIndice(p.lw) : 0), "  fill_style=73", "  end_style=4", "  join_style=5", " }");
-    }
-    L.push("}"); L.push("custom_lineweight_table{");
-    LW_CTB.forEach(function (v, k) { L.push(" " + k + "=" + f2(v)); });
-    L.push("}");
-    return L.join("\n") + "\n\u0000";
-  }
-  function adler32(b) { var a = 1, c = 0, i; for (i = 0; i < b.length; i++) { a = (a + b[i]) % 65521; c = (c + a) % 65521; } return ((c << 16) | a) >>> 0; }
-  function zlibStored(b) {   /* zlib válido sem compressão: cabeçalho 78 01, blocos stored de até 65535 bytes, adler32 (big-endian) */
-    var n = b.length, nb = Math.max(1, Math.ceil(n / 65535)), out = new Uint8Array(2 + n + nb * 5 + 4), p = 0, i, k;
-    out[p++] = 0x78; out[p++] = 0x01;
-    for (k = 0; k < nb; k++) {
-      var ini = k * 65535, len = Math.min(65535, n - ini);
-      out[p++] = k === nb - 1 ? 1 : 0; out[p++] = len & 255; out[p++] = len >> 8; out[p++] = (~len) & 255; out[p++] = ((~len) >> 8) & 255;
-      for (i = 0; i < len; i++) out[p++] = b[ini + i];
-    }
-    var ad = adler32(b); out[p++] = (ad >>> 24) & 255; out[p++] = (ad >>> 16) & 255; out[p++] = (ad >>> 8) & 255; out[p++] = ad & 255;
-    return out;
-  }
-  var CTB_CABECALHO = "PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec";
-  function ctbBytes(texto) {
-    var b = new Uint8Array(texto.length), i; for (i = 0; i < texto.length; i++) b[i] = texto.charCodeAt(i) & 255;
-    var z = zlibStored(b), cab = CTB_CABECALHO.length, out = new Uint8Array(cab + 12 + z.length);
-    for (i = 0; i < cab; i++) out[i] = CTB_CABECALHO.charCodeAt(i);
-    function u32(p, v) { out[p] = v & 255; out[p + 1] = (v >>> 8) & 255; out[p + 2] = (v >>> 16) & 255; out[p + 3] = (v >>> 24) & 255; }
-    u32(cab, adler32(z)); u32(cab + 4, b.length); u32(cab + 8, z.length);
-    out.set(z, cab + 12);
-    return out;
-  }
-  /* lê o TEXTO de um plot style (já descomprimido) → { descricao, lineweights, estilos: [{ aci, cor (int32), lw (índice), lwMm }] } */
-  function ctbParse(texto) {
-    var s = txt(texto), o = { descricao: "", lineweights: [], estilos: [] }, m = /^description="([^\n]*)/.exec(s);
-    if (m) o.descricao = m[1];
-    var ps = s.indexOf("plot_style{"), ce = s.indexOf("custom_lineweight_table{");
-    var tab = s.slice(ce).split("\n"), i;
-    for (i = 1; i < tab.length; i++) { var q = /^ (\d+)=([\d.]+)$/.exec(tab[i]); if (q) o.lineweights[+q[1]] = parseFloat(q[2]); }
-    var re = / (\d+)\{\n  name="Color_(\d+)\n[\s\S]*?  color=(-?\d+)\n[\s\S]*?  lineweight=(\d+)\n/g, mm;
-    var corpo = s.slice(ps, ce);
-    while ((mm = re.exec(corpo))) o.estilos.push({ aci: +mm[2], cor: +mm[3], lw: +mm[4], lwMm: o.lineweights[+mm[4]] });
-    return o;
-  }
-
-  /* ---------------------------------------------------------------- papel */
-  var FORMATOS = [["A0", 1189, 841], ["A1", 841, 594], ["A2", 594, 420], ["A3", 420, 297], ["A4", 297, 210]];
-  function papelNome(w, h) {   /* o nome canônico do AutoCAD para a impressora DWG To PDF.pc3 */
-    for (var i = 0; i < FORMATOS.length; i++) {
-      var f = FORMATOS[i];
-      if ((Math.abs(w - f[1]) < 1.5 && Math.abs(h - f[2]) < 1.5) || (Math.abs(w - f[2]) < 1.5 && Math.abs(h - f[1]) < 1.5)) {
-        var a = w >= h ? Math.max(f[1], f[2]) : Math.min(f[1], f[2]), b = w >= h ? Math.min(f[1], f[2]) : Math.max(f[1], f[2]);
-        return "ISO_full_bleed_" + f[0] + "_(" + a.toFixed(2) + "_x_" + b.toFixed(2) + "_MM)";
-      }
-    }
-    return "RA_" + Math.round(w) + "_x_" + Math.round(h) + "_MM";
-  }
-
-  /* ---------------------------------------------------------------- SVG → primitivas */
-  function atributos(s) { var o = {}, re = /([\w:-]+)="([^"]*)"/g, m; while ((m = re.exec(s))) o[m[1]] = m[2]; return o; }
-  function desesc(s) { return txt(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
-  function largTexto(s, fs) { var a = AP(); return a && a.largTexto ? a.largTexto(s, fs) : 0.6 * fs * s.length; }
-  /* path com M/L/Q/Z, absolutos (maiúsculas) e RELATIVOS (minúsculas: m l q z, a partir do ponto atual) → "x,y x,y …" (a curva quadrática vira 8 segmentos).
-     Outro comando (A, C, S, T, H, V) → null: o traço fica de fora e lerSvg conta (o ArqCad.paraCad avisa), nunca desenha errado. */
-  function pathPontos(d) {
-    var t = txt(d).match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g); if (!t) return null;
-    var pts = [], i = 0, cmd = "", cur = null, k, ini = null;
-    function num() { return parseFloat(t[i++]); }
-    while (i < t.length) {
-      if (/^[A-Za-z]$/.test(t[i])) { cmd = t[i++]; if (!/^[MLQZmlqz]$/.test(cmd)) return null; if (cmd === "Z" || cmd === "z") { cur = ini; continue; } }
-      else if (!cmd) return null;
-      var rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel && cur ? cur[0] : 0, oy = rel && cur ? cur[1] : 0;
-      if (C === "M" || C === "L") { cur = [ox + num(), oy + num()]; pts.push(cur); if (C === "M" && !ini) ini = cur; cmd = rel ? "l" : "L"; }
-      else if (C === "Q" && cur) { var c = [ox + num(), oy + num()], f = [ox + num(), oy + num()]; for (k = 1; k <= 8; k++) { var u = k / 8; pts.push([(1 - u) * (1 - u) * cur[0] + 2 * (1 - u) * u * c[0] + u * u * f[0], (1 - u) * (1 - u) * cur[1] + 2 * (1 - u) * u * c[1] + u * u * f[1]]); } cur = f; }
-      else return null;
-    }
-    if (pts.length < 2) return null;
-    for (k = 0; k < pts.length; k++) if (!isFinite(pts[k][0] + pts[k][1])) return null;
-    return pts.map(function (q) { return Math.round(q[0] * 1000) / 1000 + "," + Math.round(q[1] * 1000) / 1000; }).join(" ");
-  }
-  /* path de VÁRIAS partes, só com M, L e Z absolutos (a vista da peça real, js/acsfolhas.js: um path por classe de linha) → [[[x,y],…], …]; null = outro tipo de path.
-     ⚠ O pathPontos emenda uma parte na outra: sem isto a peça chegaria ao CAD riscada de linhas que não existem. */
-  function partesPath(d) {
-    d = txt(d); if (/[^MLZ\d\s.,eE+-]/.test(d) || d.split("M").length < 3) return null;
-    var P = d.split("M").slice(1).map(function (s) { var v = s.replace(/[LZ,]/g, " ").trim().split(/\s+/).map(Number), o = []; for (var i = 0; i + 1 < v.length; i += 2) o.push([v[i], v[i + 1]]); return o; }).filter(function (o) { return o.length > 1; });
-    return P.length && P.every(function (o) { return o.every(function (q) { return isFinite(q[0] + q[1]); }); }) ? P : null;
-  }
-  function lerSvg(svg) {
-    var vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg) || [], W = +vb[1] || 0, H = +vb[2] || 0;
-    var re = /<(\/?)(g|line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, m, pilha = [{ tx: 0, ty: 0, area: null, carimbo: false, bloco: null }], prims = [], blocos = [], descartados = 0;
-    while ((m = re.exec(svg))) {
-      var fecha = m[1] === "/", tag = m[2], at = fecha ? {} : atributos(m[3]), auto = m[4] === "/", top = pilha[pilha.length - 1];
-      if (tag === "g") {
-        if (fecha) { if (pilha.length > 1) pilha.pop(); continue; }
-        var n = { tx: top.tx, ty: top.ty, area: top.area, carimbo: top.carimbo, bloco: top.bloco };
-        var tr = /translate\(\s*([-\d.eE]+)[\s,]+([-\d.eE]+)\s*\)/.exec(at.transform || ""); if (tr) { n.tx += +tr[1]; n.ty += +tr[2]; }
-        if (at["data-corpo"]) n.area = "corpo";
-        if (at["data-folha-moldura"]) n.area = "moldura";
-        if (at["data-carimbo"]) n.carimbo = true;
-        if (at["data-bloco"] != null) {
-          var em = /^1:(\d+)$/.exec(txt(at["data-escala"]));
-          var b = { id: at["data-bloco"], esc: em ? +em[1] : 0, x: +at["data-x"], y: +at["data-y"], w: +at["data-w"], h: +at["data-h"], prims: [] };
-          blocos.push(b); n.bloco = b;
-        }
-        if (!auto) pilha.push(n);
-        continue;
-      }
-      if (fecha) continue;
-      var p = { tag: tag, a: at, s: tag === "text" ? m[5] : "", tx: top.tx, ty: top.ty, area: top.area, carimbo: top.carimbo, bloco: top.bloco };
-      var fill = at.fill, st = at.stroke;
-      var pts0 = tag === "path" ? partesPath(at.d) : null;
-      if (pts0) {
-        if (fill && fill !== "none" && !ehBranco(fill)) { p.tag = "polygon"; at.lacos = pts0; at.points = pts0.map(function (L) { return L.map(function (q) { return q.join(","); }).join(" "); }).join(" "); prims.push(p); if (p.bloco) p.bloco.prims.push(p); }
-        else if (st && st !== "none") pts0.forEach(function (L) { var a2 = {}, k2; for (k2 in at) if (k2 !== "d") a2[k2] = at[k2]; a2.points = L.map(function (q) { return q.join(","); }).join(" "); var p2 = { tag: "polyline", a: a2, s: "", tx: p.tx, ty: p.ty, area: p.area, carimbo: p.carimbo, bloco: p.bloco }; prims.push(p2); if (p2.bloco) p2.bloco.prims.push(p2); });
-        continue;
-      }
-      if (tag === "path") { var pp = pathPontos(at.d); if (!pp) { descartados++; continue; } tag = "polyline"; at.points = pp; p.tag = tag; p.a = at; }   /* arco/curva (M…Q…, L, Z) → polilinha */
-      if (tag !== "text" && (!st || st === "none") && (!fill || fill === "none" || ehBranco(fill))) continue;   /* fundo branco, apagador e o que não deixa tinta */
-      if (tag === "text" && !desesc(p.s).trim()) continue;
-      prims.push(p); if (p.bloco) p.bloco.prims.push(p);
-    }
-    return { W: W, H: H, prims: prims, blocos: blocos, pathsDescartados: descartados };
-  }
-  function nums(s) { return txt(s).trim().split(/[\s,]+/).filter(Boolean).map(Number); }
-  function bboxPrim(p) {   /* em coordenadas do SVG (y para baixo), com a translação do grupo */
-    var a = p.a, x0, y0, x1, y1, i, v;
-    if (p.tag === "line") { x0 = Math.min(+a.x1, +a.x2); x1 = Math.max(+a.x1, +a.x2); y0 = Math.min(+a.y1, +a.y2); y1 = Math.max(+a.y1, +a.y2); }
-    else if (p.tag === "polygon" || p.tag === "polyline") { v = nums(a.points); x0 = y0 = Infinity; x1 = y1 = -Infinity; for (i = 0; i + 1 < v.length; i += 2) { x0 = Math.min(x0, v[i]); x1 = Math.max(x1, v[i]); y0 = Math.min(y0, v[i + 1]); y1 = Math.max(y1, v[i + 1]); } }
-    else if (p.tag === "rect") { x0 = +a.x; y0 = +a.y; x1 = x0 + (+a.width); y1 = y0 + (+a.height); }
-    else if (p.tag === "circle") { x0 = +a.cx - (+a.r); x1 = +a.cx + (+a.r); y0 = +a.cy - (+a.r); y1 = +a.cy + (+a.r); }
-    else {
-      var s = desesc(p.s), fs = +a["font-size"] || 2.5, w = largTexto(s, fs), x = +a.x, y = +a.y, an = a["text-anchor"];
-      var xa = an === "end" ? x - w : an === "middle" ? x - w / 2 : x;
-      if (/rotate/.test(a.transform || "")) { x0 = x - w; x1 = x + w; y0 = y - w; y1 = y + w; } else { x0 = xa; x1 = xa + w; y0 = y - fs * 0.75; y1 = y + fs * 0.25; }
-    }
-    if (!isFinite(x0 + x1 + y0 + y1)) return null;
-    return [x0 + p.tx, y0 + p.ty, x1 + p.tx, y1 + p.ty];
-  }
-  function uniao(bb, b) { if (!b) return bb; if (!bb) return b.slice(); return [Math.min(bb[0], b[0]), Math.min(bb[1], b[1]), Math.max(bb[2], b[2]), Math.max(bb[3], b[3])]; }
-
-  /* ---------------------------------------------------------------- PERFIL DE DISCIPLINA (paleta de penas FIXA)
-   * O CTB da arquitetura nasce do desenho (uma pena por par cor×espessura que apareceu). Para as outras disciplinas o CTB precisa ser o MESMO para qualquer desenho
-   * (o usuário instala RA_Hidrossanitario.ctb uma vez e todo DWG de hidro plota certo): a paleta é fixa e cada par cor×espessura do desenho "encaixa" na pena mais próxima.
-   * perfil = { id, ctbNome, dxfNome, titulo, descricao, paleta: [{ nome, rgb, lws:[centésimos de mm] }], cheios: [{ nome, rgb }] }
-   * Pretos (ACI 1–6, 8, 9 pela espessura, 7 = texto e cheio preto) vêm sempre; cada cor da paleta ganha UMA ACI por espessura (a mais parecida com a cor ainda livre,
-   * para a tela do CAD mostrar uma cor próxima), e cada cheio ganha uma ACI clara. Ordem fixa → ACI fixa. */
-  function distCor(a, b) { return 2 * Math.pow(a[0] - b[0], 2) + 4 * Math.pow(a[1] - b[1], 2) + 3 * Math.pow(a[2] - b[2], 2); }
-  function ehPreto(rgb) { return rgb[0] <= 40 && rgb[1] <= 40 && rgb[2] <= 40; }
-  function perfilDe(perfil) {
-    if (perfil._pf) return perfil._pf;
-    var pens = [], usadaP = {}, i;
-    function livre(rgb, fundo) {
-      var best = 0, bd = Infinity;
-      for (var k = 10; k <= 255; k++) {
-        if (usadaP[k] || RESERVADAS[k] || ACI_GEMEA[k]) continue;
-        if (k >= 250 && !(fundo && k >= 252)) continue;
-        var d = distCor(aciRgb(k), rgb); if (d < bd) { bd = d; best = k; }
-      }
-      return best;
-    }
-    function add(rgb, lw, aci, nome) { var o = { aci: aci, rgb: rgb, lw: lw, nome: nome || "", key: nome + "|" + lw }; usadaP[aci] = 1; pens.push(o); return o; }
-    var pretaAci = perfil.pretaAci || PRETA_ACI;   /* perfil.pretaAci: realoca o preto fino (0,05 e 0,09) quando as ACI 8 e 9 (cinzas na tela) vão para os preenchimentos */
-    Object.keys(PRETA_ACI).map(Number).sort(function (a, b) { return a - b; }).forEach(function (lw) { add([0, 0, 0], lw, pretaAci[lw] || PRETA_ACI[lw], "preto"); });
-    add([0, 0, 0], 0, 7, "preto");
-    (perfil.pretasExtra || []).forEach(function (c) { add([0, 0, 0], c.lw, c.aci, "preto"); });   /* espessuras do padrão fora da tabela RA 1–6/8/9 (ex.: ACI 30 = 0,60 mm da barra desdobrada, Padrão RA v2.0) */
-    /* CINZAS: não existe ACI cinza no miolo da tabela (10–249 só tem matizes): para o contexto não aparecer colorido na tela, os cinzas usam as ACI cinza do CAD (250–254) e,
-       nos preenchimentos, a 8 e a 9. perfil.cinzas = [{ aci, rgb (saída), lw }] (linhas) · perfil.neutros = [{ aci, rgb (saída) }] (preenchimento e texto cinza, lw 0) */
-    (perfil.cinzas || []).forEach(function (c) { add(c.rgb, c.lw, c.aci, "cinza"); });
-    (perfil.neutros || []).forEach(function (c) { add(c.rgb, 0, c.aci, "neutro"); });
-    (perfil.paleta || []).forEach(function (c) { (c.lws || []).forEach(function (lw) { add(c.rgb, lw, livre(c.rgb, false), c.nome); }); });
-    (perfil.cheios || []).forEach(function (c) { add(c.rgb, 0, livre(c.rgb, true), c.nome); });
-    var PF = {
-      id: perfil.id, ctbNome: perfil.ctbNome, dxfNome: perfil.dxfNome || "CAD.dxf", titulo: perfil.titulo || "PRANCHAS", descricao: perfil.descricao || "RA Engenharia - plot style por disciplina", pens: pens,
-      snap: function (rgb, lw, fundo) {   /* → a pena da paleta que o par (cor, espessura em centésimos) encaixa */
-        var cand, melhor = null, bd = Infinity, k, neutra = Math.max(rgb[0], rgb[1], rgb[2]) - Math.min(rgb[0], rgb[1], rgb[2]) < 25;
-        if (!lw) {   /* texto e preenchimento: ACI sem espessura */
-          if (ehPreto(rgb)) return pens.filter(function (q) { return q.aci === 7; })[0];
-          if (neutra && perfil.neutros && perfil.neutros.length) {   /* cinza: o neutro de luminosidade mais próxima; escuro demais = o preto */
-            if (rgb[0] < 100) return pens.filter(function (q) { return q.aci === 7; })[0];
-            pens.forEach(function (q) { if (q.nome === "neutro") { var d = Math.abs(q.rgb[0] - rgb[0]); if (d < bd) { bd = d; melhor = q; } } });
-            return melhor;
-          }
-          cand = pens.filter(function (q) { return q.lw === 0 && q.aci !== 7 && q.nome !== "neutro"; });
-          cand.forEach(function (q) { var d = distCor(q.rgb, rgb); if (d < bd) { bd = d; melhor = q; } });
-          return melhor || pens[0];
-        }
-        if (ehPreto(rgb)) cand = pens.filter(function (q) { return q.nome === "preto" && q.lw > 0; });
-        else if (neutra && perfil.cinzas && perfil.cinzas.length) cand = pens.filter(function (q) { return q.nome === "cinza"; });
-        else {
-          var porCor = pens.filter(function (q) { return q.lw > 0 && q.nome !== "preto" && q.nome !== "cinza"; }), nome = null;
-          porCor.forEach(function (q) { var d = distCor(q.rgb, rgb); if (d < bd) { bd = d; nome = q.nome; } });
-          cand = porCor.filter(function (q) { return q.nome === nome; });
-        }
-        bd = Infinity;
-        for (k = 0; k < cand.length; k++) { var dl = Math.abs(cand[k].lw - lw); if (dl < bd || (dl === bd && cand[k].lw > melhor.lw)) { bd = dl; melhor = cand[k]; } }
-        return melhor || pens[0];
-      }
-    };
-    perfil._pf = PF;
-    return PF;
-  }
-  /* o CTB (bytes) de um perfil, sem desenho nenhum: é o que o botão "Instalar penas RA no AutoCAD" copia */
-  function ctbDoPerfil(perfil) { var P = perfilDe(perfil); return ctbBytes(ctbTexto(P.pens, P.descricao)); }
-
-  /* ---------------------------------------------------------------- A CONVERSÃO */
-  var PRETA_ACI = { 5: 8, 9: 9, 13: 1, 18: 2, 25: 3, 35: 4, 50: 5, 70: 6 };   /* espessura (centésimos) → ACI da linha preta (1–6 = o padrão RA) */
-  /* ACIs que o DWG (R2007+, via LibreDWG) devolve como a ACI 1–7 de mesma cor RGB (10→1, 50→2, 90→3, 130→4, 170→5, 210→6, 255→7): nunca viram pena, senão o CTB erra a pena depois do DWG */
-  var ACI_GEMEA = { 10: 1, 50: 1, 90: 1, 130: 1, 170: 1, 210: 1, 255: 1 };
-  var POOL_PRETA = [30, 40, 60, 70, 80, 100, 110, 120, 140, 150, 160, 180, 190, 200, 220, 230, 240, 20, 25, 35, 45, 55];
-  var RESERVADAS = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1 };
-  var GAP = 5, GAP_LINHA = 14;   /* metros entre desenhos do MODEL, na linha e entre linhas */
-
-  function paraCad(r, opcoes) {
-    var op = opcoes || {}, B = X(), E = ES();
-    if (!B || !r || !r.ok || !r.folhas || !r.folhas.length) return null;
-    var PF = op.perfil ? perfilDe(op.perfil) : null;   /* DISCIPLINA com paleta de penas FIXA (RA_Hidrossanitario.ctb…): o CTB é o mesmo para qualquer desenho da disciplina */
-    var doc = B.novoDoc({ unidade: "m" }), avisos = [], ctbNome = txt(op.ctbNome) || (PF ? PF.ctbNome : "RA_Arquitetura.ctb"), dxfNome = txt(op.dxfNome) || (PF ? PF.dxfNome : "ARQ_CAD.dxf");
-    doc.escala = 1;
-    var HT = E && E.ALTURA_MAIUSCULA ? E.ALTURA_MAIUSCULA : 0.727;
-    var pens = [], penPor = {}, usada = {};
-    function nearest(c, fundo) {
-      var best = 0, bd = Infinity, i;
-      for (i = 10; i <= 255; i++) {
-        if (usada[i] || RESERVADAS[i] || ACI_GEMEA[i]) continue;
-        if (i >= 250 && !(fundo && i >= 252)) continue;   /* 250–255: nunca em linha; em preenchimento só os claros */
-        var q = aciRgb(i), d = 2 * Math.pow(q[0] - c[0], 2) + 4 * Math.pow(q[1] - c[1], 2) + 3 * Math.pow(q[2] - c[2], 2);
-        if (d < bd) { bd = d; best = i; }
-      }
-      return best;
-    }
-    function pen(rgb, lw, fundo) {   /* lw em centésimos de mm; 0 = sem espessura (texto, preenchimento) */
-      if (PF) { var pf = PF.snap(rgb, lw, fundo); if (!penPor[pf.key]) { penPor[pf.key] = pf; usada[pf.aci] = 1; } return pf; }   /* paleta fixa: nunca cria pena nova */
-      var preto = rgb[0] <= 40 && rgb[1] <= 40 && rgb[2] <= 40, key = (preto ? "K" : rgbHex(rgb)) + "|" + lw;
-      if (penPor[key]) return penPor[key];
-      var aci, saida = preto ? [0, 0, 0] : rgb;
-      if (preto) {
-        if (lw === 0) aci = 7;
-        else if (PRETA_ACI[lw]) aci = PRETA_ACI[lw];
-        else { var k = 0; while (k < POOL_PRETA.length && usada[POOL_PRETA[k]]) k++; aci = k < POOL_PRETA.length ? POOL_PRETA[k] : nearest(rgb, false); }
-      } else aci = nearest(rgb, !!fundo);
-      var p = { aci: aci, rgb: saida, lw: lw, key: key }; usada[aci] = 1; penPor[key] = p; pens.push(p);
-      return p;
-    }
-    var nomesPor = {}, basesUsadas = {};   /* base|aci → nome da camada */
-    function camada(base, p, noplot) {
-      var k = base + "|" + p.aci;
-      if (nomesPor[k]) return nomesPor[k];
-      var nome = basesUsadas[base] ? base + "-A" + p.aci : base;
-      basesUsadas[base] = 1;
-      doc.camada(nome, 0.18, null, p.aci);
-      var c = doc.camadas[doc.camada(nome)]; c.lw = p.lw || 13; c.cor = p.aci;   /* lineweight 0 vira "padrão" (0,25 mm) ao passar pelo LibreDWG: texto e cheio levam 0,13 explícito (o CTB é quem manda no plot) */ if (noplot) c.noplot = true;
-      nomesPor[k] = c.nome; return c.nome;
-    }
-    function dash(a) {
-      var v = nums(a["stroke-dasharray"]).filter(function (q) { return isFinite(q); });
-      if (!v.length) return null;
-      if (v.length % 2) v = v.concat(v);
-      var nome = "TR_" + v.map(function (q) { return String(Math.round(q * 100) / 100).replace(".", "p"); }).join("_");
-      doc.ltype(nome, v.map(function (q, i) { return i % 2 ? -q : q; }));
-      return nome;
-    }
-
-    var folhas = r.folhas.map(function (f) {
-      var s = lerSvg(f.svg), corpo = s.prims.filter(function (p) { return p.area === "corpo"; });
-      if (s.pathsDescartados) avisos.push(f.numero + ": " + s.pathsDescartados + " traço(s) <path> com comando que o CAD não converte (A, C, S, T, H, V) ficaram de fora.");
-      var blocos = s.blocos.slice();
-      if (!blocos.length && corpo.length) {   /* série antiga / interiores: uma folha = um desenho, na escala da folha quando é uma só */
-        var em = /^1:(\d+)$/.exec(txt(f.escala).trim());
-        if (em) { var b0 = { id: f.numero, esc: +em[1], x: 0, y: 0, w: s.W, h: s.H, prims: corpo }; corpo.forEach(function (p) { p.bloco = b0; }); blocos.push(b0); }
-        else avisos.push(f.numero + ": escala da folha \"" + txt(f.escala) + "\" não é uma só; o desenho ficou no layout, em mm de papel.");
-      }
-      blocos.forEach(function (b) { b.bb = null; if (b.esc) b.prims.forEach(function (p) { b.bb = uniao(b.bb, bboxPrim(p)); }); });
-      return { f: f, W: s.W, H: s.H, prims: s.prims, blocos: blocos };
-    });
-
-    /* ---- o MODEL: uma linha por folha, desenhos lado a lado com GAP metros; entre linhas GAP_LINHA */
-    /* quadros, rótulos e molduras das viewports vão na camada DEFPOINTS: o CAD nunca plota essa camada, então nada depende do flag "não plotar" (o LibreDWG o perde ao gravar o DWG) */
-    var cQuadro = camada("DEFPOINTS", pen([120, 120, 255], 13), true), cRot = cQuadro;
-    var rowTop = 0, resumo = { layouts: [], quadros: [] };
-    folhas.forEach(function (F) {
-      var mods = F.blocos.filter(function (b) { return b.esc && b.bb; }).sort(function (a, b) { return Math.abs(a.y - b.y) < 20 ? a.x - b.x : a.y - b.y; });
-      F.mods = mods;
-      if (!mods.length) return;
-      var xc = 0, maxH = 0;
-      mods.forEach(function (b) {
-        var k = b.esc / 1000, bb = [b.bb[0] - 0.5, b.bb[1] - 0.5, b.bb[2] + 0.5, b.bb[3] + 0.5], Mw = (bb[2] - bb[0]) * k, Mh = (bb[3] - bb[1]) * k;
-        b.k = k; b.bb = bb; b.ox = xc; b.oy = rowTop - Mh; b.Mw = Mw; b.Mh = Mh;
-        xc += Mw + GAP; if (Mh > maxH) maxH = Mh;
-      });
-      doc.texto(cRot, 0, rowTop + 6, 1.2, F.f.numero + " - " + txt(F.f.titulo) + " (" + F.f.formato + ", " + txt(F.f.escala) + ")", 0, false);
-      mods.forEach(function (b) {
-        var pad = 0.5;
-        doc.poli(cQuadro, [[b.ox - pad, b.oy - pad], [b.ox + b.Mw + pad, b.oy - pad], [b.ox + b.Mw + pad, b.oy + b.Mh + pad], [b.ox - pad, b.oy + b.Mh + pad]], true);
-        doc.texto(cRot, b.ox, b.oy + b.Mh + pad + 0.3, Math.max(0.3, 4 * b.k), F.f.numero + " | " + b.id + " | 1:" + b.esc, 0, false);
-        resumo.quadros.push({ folha: F.f.numero, id: b.id, esc: b.esc, x0: b.ox - pad, y0: b.oy - pad, x1: b.ox + b.Mw + pad, y1: b.oy + b.Mh + pad });
-      });
-      rowTop -= maxH + GAP_LINHA;
-    });
-
-    /* ---- as primitivas viram entidades (no MODEL ou no layout) */
-    function emitir(p, sp) {
-      var a = p.a, cam = a["data-cam"] || "", rgbS = hexRgb(a.stroke) || [0, 0, 0], tem = a.stroke && a.stroke !== "none";
-      var mmS = parseFloat(a["stroke-width"]) || 0.18, lwS = lwSnap(mmS) || 5, fillOk = a.fill && a.fill !== "none" && !ehBranco(a.fill) && hexRgb(a.fill);
-      function ent(e, lt) { if (e && lt) { e.lt = lt; if (sp.lts) e.lts = sp.lts; } return e; }
-      function P(x, y) { return sp.pt(x + p.tx, y + p.ty); }
-      if (p.tag === "text") {
-        var s = desesc(p.s).trim(), fs = +a["font-size"] || 2.5, c = hexRgb(a.fill) || [0, 0, 0];
-        var pt = P(+a.x, +a.y), rt = /rotate\(([-\d.eE]+)/.exec(a.transform || ""), an = a["text-anchor"];
-        var base = p.carimbo ? (/^#4/i.test(a.fill || "") ? "RA-CARIMBO-ROTULO" : "RA-CARIMBO-TEXTO") : (a["data-cam"] || (p.area === "moldura" ? "FOLHA-TEXTO" : "ARQ-TEXTO"));   /* data-cam: a camada que o desenho nomeia (pranchas do concreto: EST-*) */
-        if (!p.carimbo && c[0] > 150 && c[1] < 60 && c[2] < 60) base += "-PEND";
-        var lay = camada(base, pen(c, 0));
-        var e = doc.texto(lay, pt[0], pt[1], fs * HT * sp.s, s, rt ? -(+rt[1]) : 0, an === "middle");
-        if (e) { if (an === "end") { e.direita = true; e.centro = false; } e.est = p.carimbo ? "RA-ARIAL" : "RA-VERDANA"; }
-        return;
-      }
-      var pts = null, i;
-      if (p.tag === "polygon" || p.tag === "polyline") { var v = nums(a.points); pts = []; for (i = 0; i + 1 < v.length; i += 2) pts.push(P(v[i], v[i + 1])); }
-      else if (p.tag === "rect") { var x = +a.x, y = +a.y, w = +a.width, h = +a.height; pts = [P(x, y), P(x + w, y), P(x + w, y + h), P(x, y + h)]; }
-      else if (p.tag === "circle" && fillOk && !tem) { var cx = +a.cx, cy = +a.cy, rr = +a.r; pts = []; for (i = 0; i < 16; i++) pts.push(P(cx + rr * Math.cos(i * Math.PI / 8), cy + rr * Math.sin(i * Math.PI / 8))); }
-      var baseS = cam || (p.area === "moldura" ? "FOLHA-LINHA" : "ARQ-SIMBOLO");
-      if (p.carimbo) baseS = lwS >= 45 ? "RA-CARIMBO-MOLDURA" : "RA-CARIMBO-LINHA";
-      if (fillOk && pts && pts.length >= 3) doc.hachura(camada((p.carimbo ? "RA-CARIMBO-FUNDO" : (cam || "ARQ-FUNDO")) + "-CHEIO", pen(fillOk, 0, true)), a.lacos ? a.lacos.map(function (L) { return L.map(function (q) { return P(q[0], q[1]); }); }) : [pts], 1, true);
-      if (!tem) return;
-      var layS = camada(baseS, pen(rgbS, lwS)), lt = dash(a);
-      if (p.tag === "line") { var q1 = P(+a.x1, +a.y1), q2 = P(+a.x2, +a.y2); ent(doc.linha(layS, q1[0], q1[1], q2[0], q2[1]), lt); }
-      else if (p.tag === "circle") { var qc = P(+a.cx, +a.cy); ent(doc.circulo(layS, qc[0], qc[1], (+a.r) * sp.s), lt); }
-      else if (pts) ent(doc.poli(layS, pts, p.tag !== "polyline"), lt);
-    }
-
-    folhas.forEach(function (F) {
-      var f = F.f, pap = papelNome(F.W, F.H), L = doc.layout(f.numero, F.W, F.H, { papel: pap, ctb: ctbNome, camadaVp: "DEFPOINTS" });
-      var info = { nome: f.numero, w: F.W, h: F.H, papel: pap, viewports: [], formato: f.formato };
-      F.prims.forEach(function (p) {
-        var b = p.bloco;
-        if (b && b.esc && b.bb) {   /* MODEL, escala real */
-          emitir(p, { pt: function (x, y) { return [b.ox + (x - b.bb[0]) * b.k, b.oy + (b.bb[3] - y) * b.k]; }, s: b.k, lts: b.k });
-        } else {
-          doc.paper(L, function () { emitir(p, { pt: function (x, y) { return [x, F.H - y]; }, s: 1, lts: 0 }); });
-        }
-      });
-      F.mods.forEach(function (b) {
-        var x0 = Math.max(0, b.bb[0]), y0 = Math.max(0, b.bb[1]), x1 = Math.min(F.W, b.bb[2]), y1 = Math.min(F.H, b.bb[3]);
-        if (x1 - x0 < 1 || y1 - y0 < 1) return;
-        var mx = b.ox + ((x0 + x1) / 2 - b.bb[0]) * b.k, my = b.oy + (b.bb[3] - (y0 + y1) / 2) * b.k, hv = y1 - y0;
-        var v = doc.viewport(L, (x0 + x1) / 2, F.H - (y0 + y1) / 2, x1 - x0, hv, mx, my, hv * b.k, { travada: true });
-        v.id = info.viewports.length + 2;
-        info.viewports.push({ bloco: b.id, escala: b.esc, w: x1 - x0, h: hv, altura: hv * b.k, mx: mx, my: my });
-      });
-      resumo.layouts.push(info);
-    });
-
-    if (PF && op.juntarLinhas !== false) { var n0 = doc.entidades.length, nL0 = 0; doc.layouts.forEach(function (L) { nL0 += L.ents.length; }); doc.entidades = juntarLinhas(doc.entidades); doc.layouts.forEach(function (L) { L.ents = juntarLinhas(L.ents); }); resumo.entidades = { antes: n0 + nL0, depois: doc.entidades.length + doc.layouts.reduce(function (s, L) { return s + L.ents.length; }, 0) }; }
-    return finalizar(doc, PF ? PF.pens.slice() : pens, resumo, avisos, op, { ctbNome: ctbNome, dxfNome: dxfNome, perfil: PF, titulo: PF ? PF.titulo : "PRANCHAS DE ARQUITETURA", desc: PF ? PF.descricao : "RA Engenharia - pranchas de arquitetura: cor ACI = pena (espessura e cor de saida). Preto = ACI 1-6, 8 e 9 pela espessura; 7 = texto e cheio preto." });
-  }
-  /* JUNTA LINHAS: o SVG do hidro desenha cada traço como um <line>: a arquitetura de fundo e as louças viram centenas de milhares de LINE (HID-01 da Casa 487: ~45 mil). O dxf2dwg
-     do LibreDWG não termina um DXF de 12 MB (passou de 15 min); o AutoCAD também fica pesado. Segmentos ligados ponta a ponta (nó com exatamente 2 segmentos, mesma camada e tipo de
-     linha) viram UMA LWPOLYLINE: a mesma tinta, bem menos entidades, e o desenho fica editável. */
-  function juntarLinhas(ents) {
-    var grupos = {}, ordem = [], i;
-    for (i = 0; i < ents.length; i++) { var e = ents[i]; if (e.t === "LINE") { var k = e.camada + "|" + (e.lt || "") + "|" + (e.lts || 0); if (!grupos[k]) { grupos[k] = []; ordem.push(k); } grupos[k].push(i); } }
-    var sai = {}, poli = {};
-    function chave(x, y) { return Math.round(x * 1e4) + "," + Math.round(y * 1e4); }
-    ordem.forEach(function (k) {
-      var idx = grupos[k]; if (idx.length < 2) return;
-      var seg = idx.map(function (q) { return ents[q]; }), nodo = {}, usado = [], j;
-      seg.forEach(function (s, jj) { var a = chave(s.p[0], s.p[1]), b = chave(s.p[2], s.p[3]); (nodo[a] = nodo[a] || []).push(jj); (nodo[b] = nodo[b] || []).push(jj); });
-      function outro(s, ch) { return chave(s.p[0], s.p[1]) === ch ? [s.p[2], s.p[3]] : [s.p[0], s.p[1]]; }
-      function estende(pts, fim) {   /* anda pelos nós de grau 2 */
-        for (;;) {
-          var p = fim ? pts[pts.length - 1] : pts[0], ch = chave(p[0], p[1]), v = nodo[ch];
-          if (!v || v.length !== 2) return;
-          var nx = usado[v[0]] ? v[1] : v[0]; if (usado[nx]) return;
-          usado[nx] = true; var q = outro(seg[nx], ch);
-          if (fim) pts.push(q); else pts.unshift(q);
-        }
-      }
-      for (j = 0; j < seg.length; j++) {
-        if (usado[j]) continue;
-        usado[j] = true; var s0 = seg[j], pts = [[s0.p[0], s0.p[1]], [s0.p[2], s0.p[3]]];
-        estende(pts, true); estende(pts, false);
-        if (pts.length === 2) { sai[idx[j]] = 3; continue; }   /* segmento sozinho: fica LINE */
-        var fechado = pts.length > 3 && chave(pts[0][0], pts[0][1]) === chave(pts[pts.length - 1][0], pts[pts.length - 1][1]); if (fechado) pts.pop();
-        var pl = { t: "LWPOLYLINE", camada: s0.camada, pts: pts, fechado: fechado }; if (s0.lt) pl.lt = s0.lt; if (s0.lts) pl.lts = s0.lts;
-        poli[idx[j]] = pl;
-        /* os segmentos consumidos (todos os marcados e ainda sem polilinha própria) saem; o de partida fica como a polilinha */
-        sai[idx[j]] = 2;
-      }
-      /* quais segmentos foram absorvidos: os marcados "usado" que não são partida de cadeia */
-      seg.forEach(function (s, jj) { if (usado[jj] && !sai[idx[jj]]) sai[idx[jj]] = 1; });
-    });
-    var out = [];
-    for (i = 0; i < ents.length; i++) { if (sai[i] === 1) continue; out.push(sai[i] === 2 ? poli[i] : ents[i]); }
-    return out;
-  }
-  /* o fim comum: DXF, DXF do caminho do DWG (texto à esquerda, $FILLMODE), CTB e LEIA-ME. Serve também ao CAD das folhas do BIM (js/bimcad.js). */
-  function finalizar(doc, pens, resumo, avisos, op, ex) {
-    var B = X();
-    pens.sort(function (a, b) { return a.aci - b.aci; });
-    var texto = B.escrever(doc);
-    /* o caminho do DWG: texto alinhado à esquerda e $FILLMODE 1; a hachura segue HATCH nativa (opcoes.hachuraGeometria liga a conversão para SOLID/LINE) */
-    var textoDwg = B.paraDwg ? B.escrever(B.paraDwg(doc, { hachuraGeometria: !!op.hachuraGeometria })) : texto;
-    var ctb = ctbBytes(ctbTexto(pens, ex.desc));
-    var out = { dxf: texto, dxfDwg: textoDwg, ctb: ctb, ctbNome: ex.ctbNome, dxfNome: ex.dxfNome, dwgNome: txt(op.dwgNome), pens: pens, resumo: resumo, avisos: avisos, doc: doc, titulo: ex.titulo, perfil: ex.perfil ? ex.perfil.id : "" };
-    out.leiame = leiame(out);
-    return out;
-  }
-
-  function leiame(o) {
-    var L = [], dwg = !!o.dwgNome;
-    var tit = o.titulo || "PRANCHAS DE ARQUITETURA";
-    L.push(dwg ? tit + " - ARQUIVO CAD UNICO (DWG)" : tit + " - ARQUIVO CAD UNICO");
-    L.push("");
-    if (dwg) {
-      L.push("Este pacote traz o DWG pronto. O OrcaPRO monta o DXF e converte com o dxf2dwg do LibreDWG " + LIBREDWG_VERSAO + " (programa separado, software livre GNU GPLv3).");
-      L.push("Codigo-fonte desse programa: " + LIBREDWG_FONTE);
-      L.push("O DWG e R2000 (AC1015), nao foi gravado pelo AutoCAD: ao abrir, rode AUDIT e confira os layouts.");
-    } else L.push("Para ter DWG: abra o DXF no AutoCAD e use Salvar como -> DWG.");
-    L.push("");
-    L.push("Arquivos");
-    if (dwg) L.push("  " + o.dwgNome + "  DWG R2000 (AC1015): MODEL em escala real (metros) e um layout por folha.");
-    else L.push("  " + o.dxfNome + "  DXF R2010 (AC1024): MODEL em escala real (metros) e um layout por folha.");
-    L.push("  " + o.ctbNome + "  plot style (CTB) com as penas. O AutoCAD NAO le o CTB que esta ao lado do desenho: instale como abaixo (senao o layout mostra \"" + o.ctbNome + " (missing)\").");
-    L.push("");
-    L.push("O que tem dentro");
-    L.push("  - MODEL: cada desenho em escala 1:1 (unidade = metro), lado a lado, cada um dentro de um quadro (camada DEFPOINTS, que o CAD nunca plota).");
-    L.push("  - " + o.resumo.layouts.length + " layout(s), um por folha, com o codigo da folha no nome: " + o.resumo.layouts.map(function (l) { return l.nome + " (" + l.papel.replace(/^ISO_full_bleed_/, "").replace(/_/g, " ") + ")"; }).join("; ") + ".");
-    L.push("  - Cada desenho aparece por uma viewport TRAVADA na escala dele; nao de zoom dentro dela (se destravar, a escala se perde).");
-    L.push("  - Moldura, carimbo RA, coluna de notas e tabelas estao no layout, em mm de papel.");
-    L.push("");
-    L.push("COMO INSTALAR AS PENAS (o CTB) NO AUTOCAD");
-    L.push("  - Copie o " + o.ctbNome + " para %APPDATA%\\Autodesk\\AutoCAD <ano>\\<Rxx.x>\\<idioma>\\Plotters\\Plot Styles");
-    L.push("    (ou digite STYLESMANAGER no AutoCAD e cole o arquivo na pasta que abrir). Depois feche e abra o DWG de novo.");
-    L.push("  - No OrcaPRO instalado: tela de pranchas > botao \"Instalar penas RA no AutoCAD\" faz isso em todas as versoes do AutoCAD deste computador.");
-    L.push("");
-    L.push("Para plotar");
-    L.push("  1. Com o " + o.ctbNome + " ja instalado como acima, Cada layout ja vem com: impressora DWG To PDF.pc3, papel ISO full bleed do formato, mm, escala 1:1, area = layout, estilo = " + o.ctbNome + ".");
-    L.push("  2. Abra o layout da folha e mande plotar.");
-    L.push("");
-    L.push("Penas: cada cor ACI e uma pena. O CTB da a cada ACI a espessura e a cor de saida. A espessura tambem esta na camada (lineweight) como reserva;");
-    L.push("a tela abre com LWDISPLAY = 0 (linhas finas na tela). Sem o CTB, a espessura da camada vale; a cor sai a da ACI.");
-    L.push("");
-    L.push("Tabela de penas (ACI | espessura mm | cor de saida RGB)");
-    o.pens.forEach(function (p) { L.push("  " + p.aci + " | " + (p.lw / 100).toFixed(2) + " | " + p.rgb.join("/")); });
-    L.push("");
-    L.push(dwg ? "Limites: espessura 0,45 sobe para 0,50 (nao existe na tabela de espessuras do DWG)." : "Limites: o DWG so sai no app instalado (o DXF abre no AutoCAD). Espessura 0,45 sobe para 0,50 (nao existe no DXF).");
-    if (o.avisos.length) { L.push(""); L.push("Avisos"); o.avisos.forEach(function (a) { L.push("  - " + a); }); }
-    return L.join("\r\n") + "\r\n";
-  }
-
-  /* ZIP do DWG: o DWG (bytes que voltaram do dxf2dwg) + o CTB + o LEIA-ME do DWG. `o` = ArqCad.paraCad(r, { dwgNome: ... }) */
-  function zipDwg(o, dwgBytes) {
-    var Z = dep("BimBcf", "./bimbcf.js"); if (!o || !o.dwgNome || !dwgBytes || !Z || !Z.zipEscrever) return null;
-    var arq = {}; arq[o.dwgNome] = dwgBytes; arq[o.ctbNome] = o.ctb; arq["LEIA-ME.txt"] = o.leiame;
-    return Z.zipEscrever(arq);
-  }
-  function zip(r, opcoes) {
-    var o = paraCad(r, opcoes), Z = dep("BimBcf", "./bimbcf.js"); if (!o || !Z || !Z.zipEscrever) return null;
-    var arq = {}; arq[o.dxfNome] = o.dxf; arq[o.ctbNome] = o.ctb; arq["LEIA-ME.txt"] = o.leiame;
-    return Z.zipEscrever(arq);
-  }
-
-  var ArqCad = { VERSAO: 3, paraCad: paraCad, finalizar: finalizar, perfilDe: perfilDe, ctbDoPerfil: ctbDoPerfil, ehPreto: ehPreto, distCor: distCor, hexRgb: hexRgb, rgbHex: rgbHex, zip: zip, zipDwg: zipDwg, LIBREDWG_VERSAO: LIBREDWG_VERSAO, LIBREDWG_FONTE: LIBREDWG_FONTE, ctbTexto: ctbTexto, ctbBytes: ctbBytes, ctbParse: ctbParse, leiame: leiame, juntarLinhas: juntarLinhas, lwSnap: lwSnap, LW_CTB: LW_CTB, LW_DXF: LW_DXF, aciRgb: aciRgb, papelNome: papelNome, PRETA_ACI: PRETA_ACI, ACI_GEMEA: ACI_GEMEA, CTB_CABECALHO: CTB_CABECALHO, _lerSvg: lerSvg, partesPath: partesPath, _adler32: adler32 };
-  global.ArqCad = ArqCad;
-  if (typeof module !== "undefined" && module.exports) module.exports = ArqCad;
+/*RA:c16764f7fb2d5e75461f1952dd7e811c:c08c4ab03c35755b955996c0d80ab31c*/
+(function (a) {
+"use strict";
+function b(aa, ba) {
+if (a[aa]) return a[aa];
+if (typeof require === "function") { try { return require(ba); } catch (ca) { } }
+return null;
+}
+function c() { return b("BimDxf", "./bimdxf.js"); }
+function d() { return b("AcoPranchas", "./acopranchas.js"); }
+function e() { return b("ArqEstilo", "./arqestilo.js"); }
+function f(aa) { return aa == null ? "" : String(aa); }
+var g = "000000ff0000ffff0000ff0000ffff0000ffff00ffffffff808080c0c0c0ff0000ff7f7fa50000a552527f00007f3f3f4c00004c2626260000261313ff3f00ff9f7fa52900a567527f1f007f4f3f4c13004c2f26260900261713ff7f00ffbf7fa55200a57c527f3f007f5f3f4c26004c3926261300261c13ffbf00ffdf7fa57c00a591527f5f007f6f3f4c39004c4226261c00262113ffff00ffff7fa5a500a5a5527f7f007f7f3f4c4c004c4c26262600262613bfff00dfff7f7ca50091a5525f7f006f7f3f394c00424c261c26002126137fff00bfff7f52a5007ca5523f7f005f7f3f264c00394c261326001c26133fff009fff7f29a50067a5521f7f004f7f3f134c002f4c2609260017261300ff007fff7f00a50052a552007f003f7f3f004c00264c2600260013261300ff3f7fff9f00a52952a567007f1f3f7f4f004c13264c2f00260913581700ff7f7fffbf00a55252a57c007f3f3f7f5f004c26264c3900261313581c00ffbf7fffdf00a57c52a591007f5f3f7f6f004c39264c4200261c13585800ffff7fffff00a5a552a5a5007f7f3f7f7f004c4c264c4c00262613585800bfff7fdfff007ca55291a5005f7f3f6f7f00394c26427e001c26135858007fff7fbfff0052a5527ca5003f7f3f5f7f00264c26397e001326131c58003fff7f9fff0029a55267a5001f7f3f4f7f00134c262f7e0009261317580000ff7f7fff0000a55252a500007f3f3f7f00004c26267e0000261313583f00ff9f7fff2900a56752a51f007f4f3f7f13004c2f267e0900261713587f00ffbf7fff5200a57c52a53f007f5f3f7f26004c39267e1300261c1358bf00ffdf7fff7c00a59152a55f007f6f3f7f39004c42264c1c0026581358ff00ffff7fffa500a5a552a57f007f7f3f7f4c004c4c264c260026581358ff00bfff7fdfa5007ca552917f005f7f3f6f4c00394c264226001c581358ff007fff7fbfa50052a5527c7f003f7f3f5f4c00264c263926001358131cff003fff7f9fa50029a552677f001f7f3f4f4c00134c262f260009581317333333505050696969828282bebebeffffff";
+function h(aa) { var ba = g.substr(aa * 6, 6); return [parseInt(ba.substr(0, 2), 16), parseInt(ba.substr(2, 2), 16), parseInt(ba.substr(4, 2), 16)]; }
+function i(aa) {
+var ba = f(aa).trim().toLowerCase(), ca;
+if ((ca = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(ba))) return [parseInt(ca[1] + ca[1], 16), parseInt(ca[2] + ca[2], 16), parseInt(ca[3] + ca[3], 16)];
+if ((ca = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(ba))) return [parseInt(ca[1], 16), parseInt(ca[2], 16), parseInt(ca[3], 16)];
+if (ba === "black") return [0, 0, 0];
+return null;
+}
+function j(aa) { return [0, 1, 2].map(function (ba) { var ca = aa[ba].toString(16); return ca.length < 2 ? "0" + ca : ca; }).join(""); }
+function k(aa) { var ba = f(aa).trim().toLowerCase(); return ba === "#fff" || ba === "#ffffff" || ba === "white"; }
+var l = "0.14", m = "https://ftp.gnu.org/gnu/libredwg/libredwg-0.14.tar.xz";
+var n = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+var o = [0, 0.05, 0.09, 0.10, 0.13, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.53, 0.60, 0.65, 0.70, 0.80, 0.90, 1.00, 1.06, 1.20, 1.40, 1.58, 2.00, 2.11];
+function p(aa) {
+var ba = Math.round((+aa || 0) * 100), ca = n[0];
+n.forEach(function (da) { var ea = Math.abs(da - ba), fa = Math.abs(ca - ba); if (ea < fa || (ea === fa && da > ca)) ca = da; });
+return ca;
+}
+function q(aa) { for (var ba = 0; ba < o.length; ba++) if (Math.round(o[ba] * 100) === aa) return ba; return 0; }
+function r(aa) {
+var ba = f(aa); if (ba.normalize) ba = ba.normalize("NFD").replace(/[̀-ͯ]/g, "");
+return ba.replace(/[\r\n]+/g, " ").replace(/"/g, "'").replace(/[^\x20-\x7e]/g, "?");
+}
+function s(aa) { return (Math.round(aa * 100) / 100).toFixed(2); }
+function t(aa) { var ba = a.DxfRaster; return !!(ba && ba.faixaLogo && ba.faixaLogo(aa)); }
+function u(aa, ba) {
+var ca = {}; (aa || []).forEach(function (ia) { ca[ia.aci] = ia; });
+var da = ['description="' + r(ba), "aci_table_available=TRUE", "scale_factor=1.0", "apply_factor=FALSE", "custom_lineweight_display_units=0", "aci_table{"], ea;
+for (ea = 0; ea < 255; ea++) da.push(" " + ea + '="Color_' + (ea + 1));
+da.push("}"); da.push("plot_style{");
+for (ea = 0; ea < 255; ea++) {
+var fa = ca[ea + 1], ga = fa ? fa.rgb : (t(ea + 1) ? h(ea + 1) : [0, 0, 0]), ha = ((0xC3 << 24) | (ga[0] << 16) | (ga[1] << 8) | ga[2]) | 0;
+da.push(" " + ea + "{", '  name="Color_' + (ea + 1), '  localized_name="Color_' + (ea + 1), '  description="', "  color=" + ha, "  mode_color=" + ha, "  color_policy=5",
+"  physical_pen_number=0", "  virtual_pen_number=0", "  screen=100", "  linepattern_size=0.5", "  linetype=31", "  adaptive_linetype=TRUE",
+"  lineweight=" + (fa ? q(fa.lw) : 0), "  fill_style=73", "  end_style=4", "  join_style=5", " }");
+}
+da.push("}"); da.push("custom_lineweight_table{");
+o.forEach(function (ia, ja) { da.push(" " + ja + "=" + s(ia)); });
+da.push("}");
+return da.join("\n") + "\n\u0000";
+}
+function v(aa) { var ba = 1, ca = 0, da; for (da = 0; da < aa.length; da++) { ba = (ba + aa[da]) % 65521; ca = (ca + ba) % 65521; } return ((ca << 16) | ba) >>> 0; }
+function w(aa) {
+var ba = aa.length, ca = Math.max(1, Math.ceil(ba / 65535)), da = new Uint8Array(2 + ba + ca * 5 + 4), ea = 0, fa, ga;
+da[ea++] = 0x78; da[ea++] = 0x01;
+for (ga = 0; ga < ca; ga++) {
+var ha = ga * 65535, ia = Math.min(65535, ba - ha);
+da[ea++] = ga === ca - 1 ? 1 : 0; da[ea++] = ia & 255; da[ea++] = ia >> 8; da[ea++] = (~ia) & 255; da[ea++] = ((~ia) >> 8) & 255;
+for (fa = 0; fa < ia; fa++) da[ea++] = aa[ha + fa];
+}
+var ja = v(aa); da[ea++] = (ja >>> 24) & 255; da[ea++] = (ja >>> 16) & 255; da[ea++] = (ja >>> 8) & 255; da[ea++] = ja & 255;
+return da;
+}
+var x = "PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec";
+function y(aa) {
+var ba = new Uint8Array(aa.length), ca; for (ca = 0; ca < aa.length; ca++) ba[ca] = aa.charCodeAt(ca) & 255;
+var da = w(ba), ea = x.length, fa = new Uint8Array(ea + 12 + da.length);
+for (ca = 0; ca < ea; ca++) fa[ca] = x.charCodeAt(ca);
+function ga(ha, ia) { fa[ha] = ia & 255; fa[ha + 1] = (ia >>> 8) & 255; fa[ha + 2] = (ia >>> 16) & 255; fa[ha + 3] = (ia >>> 24) & 255; }
+ga(ea, v(da)); ga(ea + 4, ba.length); ga(ea + 8, da.length);
+fa.set(da, ea + 12);
+return fa;
+}
+function z(aa) {
+var ba = f(aa), ca = { descricao: "", lineweights: [], estilos: [] }, da = /^description="([^\n]*)/.exec(ba);
+if (da) ca.descricao = da[1];
+var ea = ba.indexOf("plot_style{"), fa = ba.indexOf("custom_lineweight_table{");
+var ga = ba.slice(fa).split("\n"), ha;
+for (ha = 1; ha < ga.length; ha++) { var ia = /^ (\d+)=([\d.]+)$/.exec(ga[ha]); if (ia) ca.lineweights[+ia[1]] = parseFloat(ia[2]); }
+var ja = / (\d+)\{\n  name="Color_(\d+)\n[\s\S]*?  color=(-?\d+)\n[\s\S]*?  lineweight=(\d+)\n/g, ka;
+var la = ba.slice(ea, fa);
+while ((ka = ja.exec(la))) ca.estilos.push({ aci: +ka[2], cor: +ka[3], lw: +ka[4], lwMm: ca.lineweights[+ka[4]] });
+return ca;
+}
+var A = [["A0", 1189, 841], ["A1", 841, 594], ["A2", 594, 420], ["A3", 420, 297], ["A4", 297, 210]];
+function B(aa, ba) {
+for (var ca = 0; ca < A.length; ca++) {
+var da = A[ca];
+if ((Math.abs(aa - da[1]) < 1.5 && Math.abs(ba - da[2]) < 1.5) || (Math.abs(aa - da[2]) < 1.5 && Math.abs(ba - da[1]) < 1.5)) {
+var ea = aa >= ba ? Math.max(da[1], da[2]) : Math.min(da[1], da[2]), fa = aa >= ba ? Math.min(da[1], da[2]) : Math.max(da[1], da[2]);
+return "ISO_full_bleed_" + da[0] + "_(" + ea.toFixed(2) + "_x_" + fa.toFixed(2) + "_MM)";
+}
+}
+return "RA_" + Math.round(aa) + "_x_" + Math.round(ba) + "_MM";
+}
+function C(aa) { var ba = {}, ca = /([\w:-]+)="([^"]*)"/g, da; while ((da = ca.exec(aa))) ba[da[1]] = da[2]; return ba; }
+function D(aa) { return f(aa).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&"); }
+function E(aa, ba) { var ca = d(); return ca && ca.largTexto ? ca.largTexto(aa, ba) : 0.6 * ba * aa.length; }
+function F(aa) {
+var ba = f(aa).match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g); if (!ba) return null;
+var ca = [], da = 0, ea = "", fa = null, ga, ha = null;
+function ia() { return parseFloat(ba[da++]); }
+while (da < ba.length) {
+if (/^[A-Za-z]$/.test(ba[da])) { ea = ba[da++]; if (!/^[MLQZmlqz]$/.test(ea)) return null; if (ea === "Z" || ea === "z") { fa = ha; continue; } }
+else if (!ea) return null;
+var ja = ea === ea.toLowerCase(), ka = ea.toUpperCase(), la = ja && fa ? fa[0] : 0, ma = ja && fa ? fa[1] : 0;
+if (ka === "M" || ka === "L") { fa = [la + ia(), ma + ia()]; ca.push(fa); if (ka === "M" && !ha) ha = fa; ea = ja ? "l" : "L"; }
+else if (ka === "Q" && fa) { var na = [la + ia(), ma + ia()], oa = [la + ia(), ma + ia()]; for (ga = 1; ga <= 8; ga++) { var pa = ga / 8; ca.push([(1 - pa) * (1 - pa) * fa[0] + 2 * (1 - pa) * pa * na[0] + pa * pa * oa[0], (1 - pa) * (1 - pa) * fa[1] + 2 * (1 - pa) * pa * na[1] + pa * pa * oa[1]]); } fa = oa; }
+else return null;
+}
+if (ca.length < 2) return null;
+for (ga = 0; ga < ca.length; ga++) if (!isFinite(ca[ga][0] + ca[ga][1])) return null;
+return ca.map(function (qa) { return Math.round(qa[0] * 1000) / 1000 + "," + Math.round(qa[1] * 1000) / 1000; }).join(" ");
+}
+function G(aa) {
+aa = f(aa); if (/[^MLZ\d\s.,eE+-]/.test(aa) || aa.split("M").length < 3) return null;
+var ba = aa.split("M").slice(1).map(function (ca) { var da = ca.replace(/[LZ,]/g, " ").trim().split(/\s+/).map(Number), ea = []; for (var fa = 0; fa + 1 < da.length; fa += 2) ea.push([da[fa], da[fa + 1]]); return ea; }).filter(function (ca) { return ca.length > 1; });
+return ba.length && ba.every(function (ca) { return ca.every(function (da) { return isFinite(da[0] + da[1]); }); }) ? ba : null;
+}
+function H(aa) {
+var ba = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(aa) || [], ca = +ba[1] || 0, da = +ba[2] || 0;
+var ea = /<(\/?)(g|line|polygon|polyline|rect|circle|text|path)\b([^>]*?)(\/?)>([^<]*)/g, fa, ga = [{ tx: 0, ty: 0, area: null, carimbo: false, bloco: null }], ha = [], ia = [], ja = 0;
+while ((fa = ea.exec(aa))) {
+var ka = fa[1] === "/", la = fa[2], ma = ka ? {} : C(fa[3]), na = fa[4] === "/", oa = ga[ga.length - 1];
+if (la === "g") {
+if (ka) { if (ga.length > 1) ga.pop(); continue; }
+var pa = { tx: oa.tx, ty: oa.ty, area: oa.area, carimbo: oa.carimbo, bloco: oa.bloco };
+var qa = /translate\(\s*([-\d.eE]+)[\s,]+([-\d.eE]+)\s*\)/.exec(ma.transform || ""); if (qa) { pa.tx += +qa[1]; pa.ty += +qa[2]; }
+if (ma["data-corpo"]) pa.area = "corpo";
+if (ma["data-folha-moldura"]) pa.area = "moldura";
+if (ma["data-carimbo"]) pa.carimbo = true;
+if (ma["data-bloco"] != null) {
+var ra = /^1:(\d+)$/.exec(f(ma["data-escala"]));
+var sa = { id: ma["data-bloco"], esc: ra ? +ra[1] : 0, x: +ma["data-x"], y: +ma["data-y"], w: +ma["data-w"], h: +ma["data-h"], prims: [] };
+ia.push(sa); pa.bloco = sa;
+}
+if (!na) ga.push(pa);
+continue;
+}
+if (ka) continue;
+var ta = { tag: la, a: ma, s: la === "text" ? fa[5] : "", tx: oa.tx, ty: oa.ty, area: oa.area, carimbo: oa.carimbo, bloco: oa.bloco };
+var ua = ma.fill, va = ma.stroke;
+var wa = la === "path" ? G(ma.d) : null;
+if (wa) {
+if (ua && ua !== "none" && !k(ua)) { ta.tag = "polygon"; ma.lacos = wa; ma.points = wa.map(function (ya) { return ya.map(function (za) { return za.join(","); }).join(" "); }).join(" "); ha.push(ta); if (ta.bloco) ta.bloco.prims.push(ta); }
+else if (va && va !== "none") wa.forEach(function (ya) { var za = {}, Aa; for (Aa in ma) if (Aa !== "d") za[Aa] = ma[Aa]; za.points = ya.map(function (Ca) { return Ca.join(","); }).join(" "); var Ba = { tag: "polyline", a: za, s: "", tx: ta.tx, ty: ta.ty, area: ta.area, carimbo: ta.carimbo, bloco: ta.bloco }; ha.push(Ba); if (Ba.bloco) Ba.bloco.prims.push(Ba); });
+continue;
+}
+if (la === "path") { var xa = F(ma.d); if (!xa) { ja++; continue; } la = "polyline"; ma.points = xa; ta.tag = la; ta.a = ma; }
+if (la !== "text" && (!va || va === "none") && (!ua || ua === "none" || k(ua))) continue;
+if (la === "text" && !D(ta.s).trim()) continue;
+ha.push(ta); if (ta.bloco) ta.bloco.prims.push(ta);
+}
+return { W: ca, H: da, prims: ha, blocos: ia, pathsDescartados: ja };
+}
+function I(aa) { return f(aa).trim().split(/[\s,]+/).filter(Boolean).map(Number); }
+function J(aa) {
+var ba = aa.a, ca, da, ea, fa, ga, ha;
+if (aa.tag === "line") { ca = Math.min(+ba.x1, +ba.x2); ea = Math.max(+ba.x1, +ba.x2); da = Math.min(+ba.y1, +ba.y2); fa = Math.max(+ba.y1, +ba.y2); }
+else if (aa.tag === "polygon" || aa.tag === "polyline") { ha = I(ba.points); ca = da = Infinity; ea = fa = -Infinity; for (ga = 0; ga + 1 < ha.length; ga += 2) { ca = Math.min(ca, ha[ga]); ea = Math.max(ea, ha[ga]); da = Math.min(da, ha[ga + 1]); fa = Math.max(fa, ha[ga + 1]); } }
+else if (aa.tag === "rect") { ca = +ba.x; da = +ba.y; ea = ca + (+ba.width); fa = da + (+ba.height); }
+else if (aa.tag === "circle") { ca = +ba.cx - (+ba.r); ea = +ba.cx + (+ba.r); da = +ba.cy - (+ba.r); fa = +ba.cy + (+ba.r); }
+else {
+var ia = D(aa.s), ja = +ba["font-size"] || 2.5, ka = E(ia, ja), la = +ba.x, ma = +ba.y, na = ba["text-anchor"];
+var oa = na === "end" ? la - ka : na === "middle" ? la - ka / 2 : la;
+if (/rotate/.test(ba.transform || "")) { ca = la - ka; ea = la + ka; da = ma - ka; fa = ma + ka; } else { ca = oa; ea = oa + ka; da = ma - ja * 0.75; fa = ma + ja * 0.25; }
+}
+if (!isFinite(ca + ea + da + fa)) return null;
+return [ca + aa.tx, da + aa.ty, ea + aa.tx, fa + aa.ty];
+}
+function K(aa, ba) { if (!ba) return aa; if (!aa) return ba.slice(); return [Math.min(aa[0], ba[0]), Math.min(aa[1], ba[1]), Math.max(aa[2], ba[2]), Math.max(aa[3], ba[3])]; }
+function L(aa, ba) { return 2 * Math.pow(aa[0] - ba[0], 2) + 4 * Math.pow(aa[1] - ba[1], 2) + 3 * Math.pow(aa[2] - ba[2], 2); }
+function M(aa) { return aa[0] <= 40 && aa[1] <= 40 && aa[2] <= 40; }
+function N(aa) {
+if (aa._pf) return aa._pf;
+var ba = [], ca = {}, da;
+function ea(ia, ja) {
+var ka = 0, la = Infinity;
+for (var ma = 10; ma <= 255; ma++) {
+if (ca[ma] || S[ma] || Q[ma]) continue;
+if (ma >= 250 && !(ja && ma >= 252)) continue;
+var na = L(h(ma), ia); if (na < la) { la = na; ka = ma; }
+}
+return ka;
+}
+function fa(ia, ja, ka, la) { var ma = { aci: ka, rgb: ia, lw: ja, nome: la || "", key: la + "|" + ja }; ca[ka] = 1; ba.push(ma); return ma; }
+var ga = aa.pretaAci || P;
+Object.keys(P).map(Number).sort(function (ia, ja) { return ia - ja; }).forEach(function (ia) { fa([0, 0, 0], ia, ga[ia] || P[ia], "preto"); });
+fa([0, 0, 0], 0, 7, "preto");
+(aa.pretasExtra || []).forEach(function (ia) { fa([0, 0, 0], ia.lw, ia.aci, "preto"); });
+(aa.cinzas || []).forEach(function (ia) { fa(ia.rgb, ia.lw, ia.aci, "cinza"); });
+(aa.neutros || []).forEach(function (ia) { fa(ia.rgb, 0, ia.aci, "neutro"); });
+(aa.paleta || []).forEach(function (ia) { (ia.lws || []).forEach(function (ja) { fa(ia.rgb, ja, ea(ia.rgb, false), ia.nome); }); });
+(aa.cheios || []).forEach(function (ia) { fa(ia.rgb, 0, ea(ia.rgb, true), ia.nome); });
+var ha = {
+id: aa.id, ctbNome: aa.ctbNome, dxfNome: aa.dxfNome || "CAD.dxf", titulo: aa.titulo || "PRANCHAS", descricao: aa.descricao || "RA Engenharia - plot style por disciplina", pens: ba,
+snap: function (ia, ja, ka) {
+var la, ma = null, na = Infinity, oa, pa = Math.max(ia[0], ia[1], ia[2]) - Math.min(ia[0], ia[1], ia[2]) < 25;
+if (!ja) {
+if (M(ia)) return ba.filter(function (ta) { return ta.aci === 7; })[0];
+if (pa && aa.neutros && aa.neutros.length) {
+if (ia[0] < 100) return ba.filter(function (ta) { return ta.aci === 7; })[0];
+ba.forEach(function (ta) { if (ta.nome === "neutro") { var ua = Math.abs(ta.rgb[0] - ia[0]); if (ua < na) { na = ua; ma = ta; } } });
+return ma;
+}
+la = ba.filter(function (ta) { return ta.lw === 0 && ta.aci !== 7 && ta.nome !== "neutro"; });
+la.forEach(function (ta) { var ua = L(ta.rgb, ia); if (ua < na) { na = ua; ma = ta; } });
+return ma || ba[0];
+}
+if (M(ia)) la = ba.filter(function (ta) { return ta.nome === "preto" && ta.lw > 0; });
+else if (pa && aa.cinzas && aa.cinzas.length) la = ba.filter(function (ta) { return ta.nome === "cinza"; });
+else {
+var qa = ba.filter(function (ta) { return ta.lw > 0 && ta.nome !== "preto" && ta.nome !== "cinza"; }), ra = null;
+qa.forEach(function (ta) { var ua = L(ta.rgb, ia); if (ua < na) { na = ua; ra = ta.nome; } });
+la = qa.filter(function (ta) { return ta.nome === ra; });
+}
+na = Infinity;
+for (oa = 0; oa < la.length; oa++) { var sa = Math.abs(la[oa].lw - ja); if (sa < na || (sa === na && la[oa].lw > ma.lw)) { na = sa; ma = la[oa]; } }
+return ma || ba[0];
+}
+};
+aa._pf = ha;
+return ha;
+}
+function O(aa) { var ba = N(aa); return y(u(ba.pens, ba.descricao)); }
+var P = { 5: 8, 9: 9, 13: 1, 18: 2, 25: 3, 35: 4, 50: 5, 70: 6 };
+var Q = { 10: 1, 50: 1, 90: 1, 130: 1, 170: 1, 210: 1, 255: 1 };
+var R = [30, 40, 60, 70, 80, 100, 110, 120, 140, 150, 160, 180, 190, 200, 220, 230, 240, 20, 25, 35, 45, 55];
+var S = { 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1 };
+var T = 5, U = 14;
+function V(aa, ba) {
+var ca = ba || {}, da = c(), ea = e();
+if (!da || !aa || !aa.ok || !aa.folhas || !aa.folhas.length) return null;
+var fa = ca.perfil ? N(ca.perfil) : null;
+var ga = da.novoDoc({ unidade: "m" }), ha = [], ia = f(ca.ctbNome) || (fa ? fa.ctbNome : "RA_Arquitetura.ctb"), ja = f(ca.dxfNome) || (fa ? fa.dxfNome : "ARQ_CAD.dxf");
+ga.escala = 1;
+var ka = ea && ea.ALTURA_MAIUSCULA ? ea.ALTURA_MAIUSCULA : 0.727;
+var la = [], ma = {}, na = {};
+function oa(Ca, Da) {
+var Ea = 0, Fa = Infinity, Ga;
+for (Ga = 10; Ga <= 255; Ga++) {
+if (na[Ga] || S[Ga] || Q[Ga]) continue;
+if (Ga >= 250 && !(Da && Ga >= 252)) continue;
+var Ha = h(Ga), Ia = 2 * Math.pow(Ha[0] - Ca[0], 2) + 4 * Math.pow(Ha[1] - Ca[1], 2) + 3 * Math.pow(Ha[2] - Ca[2], 2);
+if (Ia < Fa) { Fa = Ia; Ea = Ga; }
+}
+return Ea;
+}
+function pa(Ca, Da, Ea) {
+if (fa) { var Fa = fa.snap(Ca, Da, Ea); if (!ma[Fa.key]) { ma[Fa.key] = Fa; na[Fa.aci] = 1; } return Fa; }
+var Ga = Ca[0] <= 40 && Ca[1] <= 40 && Ca[2] <= 40, Ha = (Ga ? "K" : j(Ca)) + "|" + Da;
+if (ma[Ha]) return ma[Ha];
+var Ia, Ja = Ga ? [0, 0, 0] : Ca;
+if (Ga) {
+if (Da === 0) Ia = 7;
+else if (P[Da]) Ia = P[Da];
+else { var Ka = 0; while (Ka < R.length && na[R[Ka]]) Ka++; Ia = Ka < R.length ? R[Ka] : oa(Ca, false); }
+} else Ia = oa(Ca, !!Ea);
+var La = { aci: Ia, rgb: Ja, lw: Da, key: Ha }; na[Ia] = 1; ma[Ha] = La; la.push(La);
+return La;
+}
+var qa = {}, ra = {};
+function sa(Ca, Da, Ea) {
+var Fa = Ca + "|" + Da.aci;
+if (qa[Fa]) return qa[Fa];
+var Ga = ra[Ca] ? Ca + "-A" + Da.aci : Ca;
+ra[Ca] = 1;
+ga.camada(Ga, 0.18, null, Da.aci);
+var Ha = ga.camadas[ga.camada(Ga)]; Ha.lw = Da.lw || 13; Ha.cor = Da.aci; if (Ea) Ha.noplot = true;
+qa[Fa] = Ha.nome; return Ha.nome;
+}
+function ta(Ca) {
+var Da = I(Ca["stroke-dasharray"]).filter(function (Fa) { return isFinite(Fa); });
+if (!Da.length) return null;
+if (Da.length % 2) Da = Da.concat(Da);
+var Ea = "TR_" + Da.map(function (Fa) { return String(Math.round(Fa * 100) / 100).replace(".", "p"); }).join("_");
+ga.ltype(Ea, Da.map(function (Fa, Ga) { return Ga % 2 ? -Fa : Fa; }));
+return Ea;
+}
+var ua = aa.folhas.map(function (Ca) {
+var Da = H(Ca.svg), Ea = Da.prims.filter(function (Ia) { return Ia.area === "corpo"; });
+if (Da.pathsDescartados) ha.push(Ca.numero + ": " + Da.pathsDescartados + " traço(s) <path> com comando que o CAD não converte (A, C, S, T, H, V) ficaram de fora.");
+var Fa = Da.blocos.slice();
+if (!Fa.length && Ea.length) {
+var Ga = /^1:(\d+)$/.exec(f(Ca.escala).trim());
+if (Ga) { var Ha = { id: Ca.numero, esc: +Ga[1], x: 0, y: 0, w: Da.W, h: Da.H, prims: Ea }; Ea.forEach(function (Ia) { Ia.bloco = Ha; }); Fa.push(Ha); }
+else ha.push(Ca.numero + ": escala da folha \"" + f(Ca.escala) + "\" não é uma só; o desenho ficou no layout, em mm de papel.");
+}
+Fa.forEach(function (Ia) { Ia.bb = null; if (Ia.esc) Ia.prims.forEach(function (Ja) { Ia.bb = K(Ia.bb, J(Ja)); }); });
+return { f: Ca, W: Da.W, H: Da.H, prims: Da.prims, blocos: Fa };
+});
+var va = sa("DEFPOINTS", pa([120, 120, 255], 13), true), wa = va;
+var xa = 0, ya = { layouts: [], quadros: [] };
+ua.forEach(function (Ca) {
+var Da = Ca.blocos.filter(function (Ga) { return Ga.esc && Ga.bb; }).sort(function (Ga, Ha) { return Math.abs(Ga.y - Ha.y) < 20 ? Ga.x - Ha.x : Ga.y - Ha.y; });
+Ca.mods = Da;
+if (!Da.length) return;
+var Ea = 0, Fa = 0;
+Da.forEach(function (Ga) {
+var Ha = Ga.esc / 1000, Ia = [Ga.bb[0] - 0.5, Ga.bb[1] - 0.5, Ga.bb[2] + 0.5, Ga.bb[3] + 0.5], Ja = (Ia[2] - Ia[0]) * Ha, Ka = (Ia[3] - Ia[1]) * Ha;
+Ga.k = Ha; Ga.bb = Ia; Ga.ox = Ea; Ga.oy = xa - Ka; Ga.Mw = Ja; Ga.Mh = Ka;
+Ea += Ja + T; if (Ka > Fa) Fa = Ka;
+});
+ga.texto(wa, 0, xa + 6, 1.2, Ca.f.numero + " - " + f(Ca.f.titulo) + " (" + Ca.f.formato + ", " + f(Ca.f.escala) + ")", 0, false);
+Da.forEach(function (Ga) {
+var Ha = 0.5;
+ga.poli(va, [[Ga.ox - Ha, Ga.oy - Ha], [Ga.ox + Ga.Mw + Ha, Ga.oy - Ha], [Ga.ox + Ga.Mw + Ha, Ga.oy + Ga.Mh + Ha], [Ga.ox - Ha, Ga.oy + Ga.Mh + Ha]], true);
+ga.texto(wa, Ga.ox, Ga.oy + Ga.Mh + Ha + 0.3, Math.max(0.3, 4 * Ga.k), Ca.f.numero + " | " + Ga.id + " | 1:" + Ga.esc, 0, false);
+ya.quadros.push({ folha: Ca.f.numero, id: Ga.id, esc: Ga.esc, x0: Ga.ox - Ha, y0: Ga.oy - Ha, x1: Ga.ox + Ga.Mw + Ha, y1: Ga.oy + Ga.Mh + Ha });
+});
+xa -= Fa + U;
+});
+function za(Ca, Da) {
+var Ea = Ca.a, Fa = Ea["data-cam"] || "", Ga = i(Ea.stroke) || [0, 0, 0], Ha = Ea.stroke && Ea.stroke !== "none";
+var Ia = parseFloat(Ea["stroke-width"]) || 0.18, Ja = p(Ia) || 5, Ka = Ea.fill && Ea.fill !== "none" && !k(Ea.fill) && i(Ea.fill);
+function La(kb, lb) { if (kb && lb) { kb.lt = lb; if (Da.lts) kb.lts = Da.lts; } return kb; }
+function Ma(kb, lb) { return Da.pt(kb + Ca.tx, lb + Ca.ty); }
+if (Ca.tag === "text") {
+var Na = D(Ca.s).trim(), Oa = +Ea["font-size"] || 2.5, Pa = i(Ea.fill) || [0, 0, 0];
+var Qa = Ma(+Ea.x, +Ea.y), Ra = /rotate\(([-\d.eE]+)/.exec(Ea.transform || ""), Sa = Ea["text-anchor"];
+var Ta = Ca.carimbo ? (/^#4/i.test(Ea.fill || "") ? "RA-CARIMBO-ROTULO" : "RA-CARIMBO-TEXTO") : (Ea["data-cam"] || (Ca.area === "moldura" ? "FOLHA-TEXTO" : "ARQ-TEXTO"));
+if (!Ca.carimbo && Pa[0] > 150 && Pa[1] < 60 && Pa[2] < 60) Ta += "-PEND";
+var Ua = sa(Ta, pa(Pa, 0));
+var Va = ga.texto(Ua, Qa[0], Qa[1], Oa * ka * Da.s, Na, Ra ? -(+Ra[1]) : 0, Sa === "middle");
+if (Va) { if (Sa === "end") { Va.direita = true; Va.centro = false; } Va.est = Ca.carimbo ? "RA-ARIAL" : "RA-VERDANA"; }
+return;
+}
+var Wa = null, Xa;
+if (Ca.tag === "polygon" || Ca.tag === "polyline") { var Ya = I(Ea.points); Wa = []; for (Xa = 0; Xa + 1 < Ya.length; Xa += 2) Wa.push(Ma(Ya[Xa], Ya[Xa + 1])); }
+else if (Ca.tag === "rect") { var Za = +Ea.x, _a = +Ea.y, $a = +Ea.width, ab = +Ea.height; Wa = [Ma(Za, _a), Ma(Za + $a, _a), Ma(Za + $a, _a + ab), Ma(Za, _a + ab)]; }
+else if (Ca.tag === "circle" && Ka && !Ha) { var bb = +Ea.cx, cb = +Ea.cy, db = +Ea.r; Wa = []; for (Xa = 0; Xa < 16; Xa++) Wa.push(Ma(bb + db * Math.cos(Xa * Math.PI / 8), cb + db * Math.sin(Xa * Math.PI / 8))); }
+var eb = Fa || (Ca.area === "moldura" ? "FOLHA-LINHA" : "ARQ-SIMBOLO");
+if (Ca.carimbo) eb = Ja >= 45 ? "RA-CARIMBO-MOLDURA" : "RA-CARIMBO-LINHA";
+if (Ka && Wa && Wa.length >= 3) ga.hachura(sa((Ca.carimbo ? "RA-CARIMBO-FUNDO" : (Fa || "ARQ-FUNDO")) + "-CHEIO", pa(Ka, 0, true)), Ea.lacos ? Ea.lacos.map(function (kb) { return kb.map(function (lb) { return Ma(lb[0], lb[1]); }); }) : [Wa], 1, true);
+if (!Ha) return;
+var fb = sa(eb, pa(Ga, Ja)), gb = ta(Ea);
+if (Ca.tag === "line") { var hb = Ma(+Ea.x1, +Ea.y1), ib = Ma(+Ea.x2, +Ea.y2); La(ga.linha(fb, hb[0], hb[1], ib[0], ib[1]), gb); }
+else if (Ca.tag === "circle") { var jb = Ma(+Ea.cx, +Ea.cy); La(ga.circulo(fb, jb[0], jb[1], (+Ea.r) * Da.s), gb); }
+else if (Wa) La(ga.poli(fb, Wa, Ca.tag !== "polyline"), gb);
+}
+ua.forEach(function (Ca) {
+var Da = Ca.f, Ea = B(Ca.W, Ca.H), Fa = ga.layout(Da.numero, Ca.W, Ca.H, { papel: Ea, ctb: ia, camadaVp: "DEFPOINTS" });
+var Ga = { nome: Da.numero, w: Ca.W, h: Ca.H, papel: Ea, viewports: [], formato: Da.formato };
+Ca.prims.forEach(function (Ha) {
+var Ia = Ha.bloco;
+if (Ia && Ia.esc && Ia.bb) {
+za(Ha, { pt: function (Ja, Ka) { return [Ia.ox + (Ja - Ia.bb[0]) * Ia.k, Ia.oy + (Ia.bb[3] - Ka) * Ia.k]; }, s: Ia.k, lts: Ia.k });
+} else {
+ga.paper(Fa, function () { za(Ha, { pt: function (Ja, Ka) { return [Ja, Ca.H - Ka]; }, s: 1, lts: 0 }); });
+}
+});
+Ca.mods.forEach(function (Ha) {
+var Ia = Math.max(0, Ha.bb[0]), Ja = Math.max(0, Ha.bb[1]), Ka = Math.min(Ca.W, Ha.bb[2]), La = Math.min(Ca.H, Ha.bb[3]);
+if (Ka - Ia < 1 || La - Ja < 1) return;
+var Ma = Ha.ox + ((Ia + Ka) / 2 - Ha.bb[0]) * Ha.k, Na = Ha.oy + (Ha.bb[3] - (Ja + La) / 2) * Ha.k, Oa = La - Ja;
+var Pa = ga.viewport(Fa, (Ia + Ka) / 2, Ca.H - (Ja + La) / 2, Ka - Ia, Oa, Ma, Na, Oa * Ha.k, { travada: true });
+Pa.id = Ga.viewports.length + 2;
+Ga.viewports.push({ bloco: Ha.id, escala: Ha.esc, w: Ka - Ia, h: Oa, altura: Oa * Ha.k, mx: Ma, my: Na });
+});
+ya.layouts.push(Ga);
+});
+if (fa && ca.juntarLinhas !== false) { var Aa = ga.entidades.length, Ba = 0; ga.layouts.forEach(function (Ca) { Ba += Ca.ents.length; }); ga.entidades = W(ga.entidades); ga.layouts.forEach(function (Ca) { Ca.ents = W(Ca.ents); }); ya.entidades = { antes: Aa + Ba, depois: ga.entidades.length + ga.layouts.reduce(function (Ca, Da) { return Ca + Da.ents.length; }, 0) }; }
+return X(ga, fa ? fa.pens.slice() : la, ya, ha, ca, { ctbNome: ia, dxfNome: ja, perfil: fa, titulo: fa ? fa.titulo : "PRANCHAS DE ARQUITETURA", desc: fa ? fa.descricao : "RA Engenharia - pranchas de arquitetura: cor ACI = pena (espessura e cor de saida). Preto = ACI 1-6, 8 e 9 pela espessura; 7 = texto e cheio preto." });
+}
+function W(aa) {
+var ba = {}, ca = [], da;
+for (da = 0; da < aa.length; da++) { var ea = aa[da]; if (ea.t === "LINE") { var fa = ea.camada + "|" + (ea.lt || "") + "|" + (ea.lts || 0); if (!ba[fa]) { ba[fa] = []; ca.push(fa); } ba[fa].push(da); } }
+var ga = {}, ha = {};
+function ia(ka, la) { return Math.round(ka * 1e4) + "," + Math.round(la * 1e4); }
+ca.forEach(function (ka) {
+var la = ba[ka]; if (la.length < 2) return;
+var ma = la.map(function (wa) { return aa[wa]; }), na = {}, oa = [], pa;
+ma.forEach(function (wa, xa) { var ya = ia(wa.p[0], wa.p[1]), za = ia(wa.p[2], wa.p[3]); (na[ya] = na[ya] || []).push(xa); (na[za] = na[za] || []).push(xa); });
+function qa(wa, xa) { return ia(wa.p[0], wa.p[1]) === xa ? [wa.p[2], wa.p[3]] : [wa.p[0], wa.p[1]]; }
+function ra(wa, xa) {
+for (;;) {
+var ya = xa ? wa[wa.length - 1] : wa[0], za = ia(ya[0], ya[1]), Aa = na[za];
+if (!Aa || Aa.length !== 2) return;
+var Ba = oa[Aa[0]] ? Aa[1] : Aa[0]; if (oa[Ba]) return;
+oa[Ba] = true; var Ca = qa(ma[Ba], za);
+if (xa) wa.push(Ca); else wa.unshift(Ca);
+}
+}
+for (pa = 0; pa < ma.length; pa++) {
+if (oa[pa]) continue;
+oa[pa] = true; var sa = ma[pa], ta = [[sa.p[0], sa.p[1]], [sa.p[2], sa.p[3]]];
+ra(ta, true); ra(ta, false);
+if (ta.length === 2) { ga[la[pa]] = 3; continue; }
+var ua = ta.length > 3 && ia(ta[0][0], ta[0][1]) === ia(ta[ta.length - 1][0], ta[ta.length - 1][1]); if (ua) ta.pop();
+var va = { t: "LWPOLYLINE", camada: sa.camada, pts: ta, fechado: ua }; if (sa.lt) va.lt = sa.lt; if (sa.lts) va.lts = sa.lts;
+ha[la[pa]] = va;
+ga[la[pa]] = 2;
+}
+ma.forEach(function (wa, xa) { if (oa[xa] && !ga[la[xa]]) ga[la[xa]] = 1; });
+});
+var ja = [];
+for (da = 0; da < aa.length; da++) { if (ga[da] === 1) continue; ja.push(ga[da] === 2 ? ha[da] : aa[da]); }
+return ja;
+}
+function X(aa, ba, ca, da, ea, fa) {
+var ga = c();
+ba.sort(function (la, ma) { return la.aci - ma.aci; });
+var ha = ga.escrever(aa);
+var ia = ga.paraDwg ? ga.escrever(ga.paraDwg(aa, { hachuraGeometria: !!ea.hachuraGeometria })) : ha;
+var ja = y(u(ba, fa.desc));
+var ka = { dxf: ha, dxfDwg: ia, ctb: ja, ctbNome: fa.ctbNome, dxfNome: fa.dxfNome, dwgNome: f(ea.dwgNome), pens: ba, resumo: ca, avisos: da, doc: aa, titulo: fa.titulo, perfil: fa.perfil ? fa.perfil.id : "" };
+ka.leiame = Y(ka);
+return ka;
+}
+function Y(aa) {
+var ba = [], ca = !!aa.dwgNome;
+var da = aa.titulo || "PRANCHAS DE ARQUITETURA";
+ba.push(ca ? da + " - ARQUIVO CAD UNICO (DWG)" : da + " - ARQUIVO CAD UNICO");
+ba.push("");
+if (ca) {
+ba.push("Este pacote traz o DWG pronto. O OrcaPRO monta o DXF e converte com o dxf2dwg do LibreDWG " + l + " (programa separado, software livre GNU GPLv3).");
+ba.push("Codigo-fonte desse programa: " + m);
+ba.push("O DWG e R2000 (AC1015), nao foi gravado pelo AutoCAD: ao abrir, rode AUDIT e confira os layouts.");
+} else ba.push("Para ter DWG: abra o DXF no AutoCAD e use Salvar como -> DWG.");
+ba.push("");
+ba.push("Arquivos");
+if (ca) ba.push("  " + aa.dwgNome + "  DWG R2000 (AC1015): MODEL em escala real (metros) e um layout por folha.");
+else ba.push("  " + aa.dxfNome + "  DXF R2010 (AC1024): MODEL em escala real (metros) e um layout por folha.");
+ba.push("  " + aa.ctbNome + "  plot style (CTB) com as penas. O AutoCAD NAO le o CTB que esta ao lado do desenho: instale como abaixo (senao o layout mostra \"" + aa.ctbNome + " (missing)\").");
+ba.push("");
+ba.push("O que tem dentro");
+ba.push("  - MODEL: cada desenho em escala 1:1 (unidade = metro), lado a lado, cada um dentro de um quadro (camada DEFPOINTS, que o CAD nunca plota).");
+ba.push("  - " + aa.resumo.layouts.length + " layout(s), um por folha, com o codigo da folha no nome: " + aa.resumo.layouts.map(function (ea) { return ea.nome + " (" + ea.papel.replace(/^ISO_full_bleed_/, "").replace(/_/g, " ") + ")"; }).join("; ") + ".");
+ba.push("  - Cada desenho aparece por uma viewport TRAVADA na escala dele; nao de zoom dentro dela (se destravar, a escala se perde).");
+ba.push("  - Moldura, carimbo RA, coluna de notas e tabelas estao no layout, em mm de papel.");
+ba.push("");
+ba.push("COMO INSTALAR AS PENAS (o CTB) NO AUTOCAD");
+ba.push("  - Copie o " + aa.ctbNome + " para %APPDATA%\\Autodesk\\AutoCAD <ano>\\<Rxx.x>\\<idioma>\\Plotters\\Plot Styles");
+ba.push("    (ou digite STYLESMANAGER no AutoCAD e cole o arquivo na pasta que abrir). Depois feche e abra o DWG de novo.");
+ba.push("  - No OrcaPRO instalado: tela de pranchas > botao \"Instalar penas RA no AutoCAD\" faz isso em todas as versoes do AutoCAD deste computador.");
+ba.push("");
+ba.push("Para plotar");
+ba.push("  1. Com o " + aa.ctbNome + " ja instalado como acima, Cada layout ja vem com: impressora DWG To PDF.pc3, papel ISO full bleed do formato, mm, escala 1:1, area = layout, estilo = " + aa.ctbNome + ".");
+ba.push("  2. Abra o layout da folha e mande plotar.");
+ba.push("");
+ba.push("Penas: cada cor ACI e uma pena. O CTB da a cada ACI a espessura e a cor de saida. A espessura tambem esta na camada (lineweight) como reserva;");
+ba.push("a tela abre com LWDISPLAY = 0 (linhas finas na tela). Sem o CTB, a espessura da camada vale; a cor sai a da ACI.");
+ba.push("");
+ba.push("Tabela de penas (ACI | espessura mm | cor de saida RGB)");
+aa.pens.forEach(function (ea) { ba.push("  " + ea.aci + " | " + (ea.lw / 100).toFixed(2) + " | " + ea.rgb.join("/")); });
+ba.push("");
+ba.push(ca ? "Limites: espessura 0,45 sobe para 0,50 (nao existe na tabela de espessuras do DWG)." : "Limites: o DWG so sai no app instalado (o DXF abre no AutoCAD). Espessura 0,45 sobe para 0,50 (nao existe no DXF).");
+if (aa.avisos.length) { ba.push(""); ba.push("Avisos"); aa.avisos.forEach(function (ea) { ba.push("  - " + ea); }); }
+return ba.join("\r\n") + "\r\n";
+}
+function Z(aa, ba) {
+var ca = b("BimBcf", "./bimbcf.js"); if (!aa || !aa.dwgNome || !ba || !ca || !ca.zipEscrever) return null;
+var da = {}; da[aa.dwgNome] = ba; da[aa.ctbNome] = aa.ctb; da["LEIA-ME.txt"] = aa.leiame;
+return ca.zipEscrever(da);
+}
+function _(aa, ba) {
+var ca = V(aa, ba), da = b("BimBcf", "./bimbcf.js"); if (!ca || !da || !da.zipEscrever) return null;
+var ea = {}; ea[ca.dxfNome] = ca.dxf; ea[ca.ctbNome] = ca.ctb; ea["LEIA-ME.txt"] = ca.leiame;
+return da.zipEscrever(ea);
+}
+var $ = { VERSAO: 3, paraCad: V, finalizar: X, perfilDe: N, ctbDoPerfil: O, ehPreto: M, distCor: L, hexRgb: i, rgbHex: j, zip: _, zipDwg: Z, LIBREDWG_VERSAO: l, LIBREDWG_FONTE: m, ctbTexto: u, ctbBytes: y, ctbParse: z, leiame: Y, juntarLinhas: W, lwSnap: p, LW_CTB: o, LW_DXF: n, aciRgb: h, papelNome: B, PRETA_ACI: P, ACI_GEMEA: Q, CTB_CABECALHO: x, _lerSvg: H, partesPath: G, _adler32: v };
+a.ArqCad = $;
+if (typeof module !== "undefined" && module.exports) module.exports = $;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

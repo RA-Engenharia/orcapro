@@ -1,388 +1,300 @@
-/* =====================================================================
- * bimdoca.js — o MODELO dos painéis encaixáveis do BIM (motor puro).
- *
- * Pedido do Rogério (25/10/2026): "poder ARRASTAR qualquer aba/painel para
- * onde eu quiser, ou RECOLHER, para aproveitar o máximo na modelagem".
- *
- * Este arquivo só sabe de DADOS: onde cada painel está (zona, grupo de abas,
- * janela solta), quem está recolhido, os tamanhos, os layouts prontos, o que
- * salvar e como validar o que volta do disco. Não toca em DOM nem em
- * localStorage — quem desenha é js/bimdocaui.js, e a casca (js/bimshell.js)
- * só liga os dois. É o padrão da casa: motor puro + fiação fina.
- *
- *   PAINÉIS    props (Propriedades), nav (Navegador de projeto),
- *              ferr (Ferramentas: a gaveta onde abrem Instalações, Famílias,
- *              Pranchas, Render… um de cada vez) e revest (Revestimentos: as
- *              bolas que se arrastam até a parede; abre e fecha pela fita)
- *   ZONAS      esq, dir (empilham em coluna) · base, topo (empilham em linha)
- *   GRUPO      um ou mais painéis EM ABAS no mesmo lugar ({abas, ativa, tam})
- *   SOLTO      `flut[id] = {x, y, w, h}` — janela dentro do app
- *   RECOLHIDO  `rec[id]` — vira uma aba fina na borda; clicar abre POR CIMA
- *              do 3D sem empurrá-lo; "fixar" desfaz o recolhimento
- *
- * ⚠ Todo layout que vem de fora (disco corrompido, versão antiga, mão de
- *   gente) passa por `validar`: painel repetido, painel que sumiu, número
- *   fora do limite, zona que não existe. Layout ruim NUNCA trava a tela —
- *   vira o padrão e a causa fica à mão (`carregar` devolve a origem: salvo, corrompido…).
- *
- * ES5, sem framework.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var VERSAO = 1;
-  var PAINEIS = ["props", "nav", "ferr", "revest"];
-  var ZONAS = ["esq", "dir", "base", "topo"];
-  var ROTULO = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos" };
-  /* a casa natural de cada painel: para onde "encaixar de volta" leva quem nunca esteve em outra zona */
-  var CASA = { props: "esq", nav: "esq", ferr: "dir", revest: "dir" };
-  /* ⚠ PARCEIRO: o painel que mora em ABAS com outro. Quem já tinha um layout salvo antes de 24/12/2026 não tem o `revest` nele: sem o
-     parceiro, `validar` criava um grupo NOVO na direita e a gaveta de ferramentas perdia metade da altura no primeiro uso. */
-  var PARCEIRO = { revest: "ferr", ferr: "revest" };
-  /* tamanho (px) de cada zona: largura em esq/dir, altura em base/topo */
-  var LIM = {
-    esq: { min: 200, max: 700, pad: 268 }, dir: { min: 280, max: 900, pad: 320 },
-    base: { min: 90, max: 520, pad: 200 }, topo: { min: 90, max: 520, pad: 180 }
-  };
-  var FLUT_PAD = { w: 360, h: 320 }, FLUT_MIN = { w: 220, h: 120 };
-  var CHAVE = "orcapro:bim:layout:v1";
-
-  function num(v, d) { if (v == null || v === "" || typeof v === "boolean") return d; v = +v; return isFinite(v) ? v : d; }
-  function entre(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function conhecido(id) { return PAINEIS.indexOf(id) >= 0; }
-  function vertical(z) { return z === "esq" || z === "dir"; }   /* grupos empilham em coluna */
-  function clonar(L) { return JSON.parse(JSON.stringify(L)); }
-
-  /* ------------------------------------------------------------ PADRÃO */
-  function padrao() {
-    return {
-      v: VERSAO,
-      zonas: {
-        esq: [{ abas: ["props"], ativa: "props", tam: 62 }, { abas: ["nav"], ativa: "nav", tam: 38 }],
-        dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 100 }],
-        base: [], topo: []
-      },
-      tam: { esq: LIM.esq.pad, dir: LIM.dir.pad, base: LIM.base.pad, topo: LIM.topo.pad },
-      flut: {}, rec: {}, ult: {},
-      fita: { rec: false }
-    };
-  }
-
-  /* ------------------------------------------------------- NORMALIZAR */
-  function normalizarTam(grupos) {
-    if (!grupos.length) return;
-    var soma = 0, i;
-    for (i = 0; i < grupos.length; i++) { grupos[i].tam = Math.max(5, num(grupos[i].tam, 100 / grupos.length)); soma += grupos[i].tam; }
-    for (i = 0; i < grupos.length; i++) grupos[i].tam = Math.round(grupos[i].tam / soma * 1000) / 10;
-  }
-
-  /* validar(L): nunca lança; devolve um layout íntegro (cópia). */
-  function validar(L) {
-    var out = padrao(), vistos = {}, z, i, j;
-    if (!L || typeof L !== "object") return out;
-    out.zonas = { esq: [], dir: [], base: [], topo: [] };
-    var zs = L.zonas && typeof L.zonas === "object" ? L.zonas : {};
-    for (i = 0; i < ZONAS.length; i++) {
-      z = ZONAS[i];
-      var gs = Array.isArray(zs[z]) ? zs[z] : [];
-      for (j = 0; j < gs.length; j++) {
-        var g = gs[j], abas = [];
-        if (!g || !Array.isArray(g.abas)) continue;
-        g.abas.forEach(function (id) { if (conhecido(id) && !vistos[id]) { vistos[id] = 1; abas.push(id); } });
-        if (!abas.length) continue;
-        out.zonas[z].push({ abas: abas, ativa: abas.indexOf(g.ativa) >= 0 ? g.ativa : abas[0], tam: num(g.tam, 0) });
-      }
-    }
-    out.flut = {};
-    var fl = L.flut && typeof L.flut === "object" ? L.flut : {};
-    PAINEIS.forEach(function (id) {
-      var r = fl[id];
-      if (!r || vistos[id] || !conhecido(id)) return;
-      vistos[id] = 1;
-      out.flut[id] = {
-        x: Math.round(num(r.x, 80)), y: Math.round(num(r.y, 80)),
-        w: Math.round(entre(num(r.w, FLUT_PAD.w), FLUT_MIN.w, 1400)), h: Math.round(entre(num(r.h, FLUT_PAD.h), FLUT_MIN.h, 1200))
-      };
-    });
-    /* quem sumiu volta para a casa dele (um painel nunca se perde) */
-    PAINEIS.forEach(function (id) {
-      if (vistos[id]) return;
-      var cz = CASA[id], par = grupoDoParceiro(out, id);
-      vistos[id] = 1;
-      if (par) { par.g.abas.push(id); return; }   /* entra como aba, sem roubar a frente de quem estava */
-      out.zonas[cz].push({ abas: [id], ativa: id, tam: 0 });
-    });
-    ZONAS.forEach(function (zn) {
-      var gl = out.zonas[zn];
-      /* tamanho sem valor (grupo novo ou corrompido): divide em partes iguais */
-      var sem = gl.filter(function (g) { return !(g.tam > 0); }).length;
-      if (sem) gl.forEach(function (g) { if (!(g.tam > 0)) g.tam = 100 / gl.length; });
-      normalizarTam(gl);
-    });
-    var t = L.tam && typeof L.tam === "object" ? L.tam : {};
-    ZONAS.forEach(function (zn) { out.tam[zn] = Math.round(entre(num(t[zn], LIM[zn].pad), LIM[zn].min, LIM[zn].max)); });
-    out.rec = {}; out.ult = {};
-    var rc = L.rec && typeof L.rec === "object" ? L.rec : {};
-    var ul = L.ult && typeof L.ult === "object" ? L.ult : {};
-    PAINEIS.forEach(function (id) {
-      if (rc[id] === true) out.rec[id] = true;
-      if (ZONAS.indexOf(ul[id]) >= 0) out.ult[id] = ul[id];
-    });
-    out.fita = { rec: !!(L.fita && L.fita.rec === true) };
-    return out;
-  }
-
-  /* ------------------------------------------------------------- ONDE */
-  /* onde(L, id) → { zona, grupo, aba } | { flut: true } | null */
-  function onde(L, id) {
-    if (L.flut && L.flut[id]) return { flut: true };
-    for (var i = 0; i < ZONAS.length; i++) {
-      var gs = L.zonas[ZONAS[i]];
-      for (var g = 0; g < gs.length; g++) { var a = gs[g].abas.indexOf(id); if (a >= 0) return { zona: ZONAS[i], grupo: g, aba: a }; }
-    }
-    return null;
-  }
-
-  /* o grupo encaixado onde mora o parceiro de abas do painel → { zona, i, g } | null (parceiro solto em janela não conta) */
-  function grupoDoParceiro(L, id) {
-    var p = PARCEIRO[id], i, j, gs;
-    if (!p) return null;
-    for (i = 0; i < ZONAS.length; i++) {
-      gs = L.zonas[ZONAS[i]] || [];
-      for (j = 0; j < gs.length; j++) if (gs[j].abas.indexOf(p) >= 0) return { zona: ZONAS[i], i: j, g: gs[j] };
-    }
-    return null;
-  }
-
-  /* tira o painel de onde estiver (zona ou janela solta); devolve { zona, grupo, grupoSumiu } */
-  function tirar(L, id) {
-    var p = onde(L, id), r = { zona: null, grupo: -1, grupoSumiu: false };
-    if (!p) return r;
-    if (p.flut) { delete L.flut[id]; return r; }
-    var gl = L.zonas[p.zona], g = gl[p.grupo];
-    r.zona = p.zona; r.grupo = p.grupo;
-    g.abas.splice(p.aba, 1);
-    if (!g.abas.length) { gl.splice(p.grupo, 1); r.grupoSumiu = true; normalizarTam(gl); }
-    else if (g.ativa === id) g.ativa = g.abas[Math.min(p.aba, g.abas.length - 1)];
-    return r;
-  }
-
-  /* ---------------------------------------------------------- ENCAIXAR */
-  /* encaixar(L, id, zona, op) → novo layout
-   *   op.aba = true e op.grupo = i  → entra em abas no grupo i (op.pos = posição da aba)
-   *   senão                          → vira um grupo novo em op.indice (padrão: no fim)
-   * Os índices de op são os de ANTES da retirada (o que a tela mediu): o ajuste
-   * quando o próprio painel sai da mesma zona é feito aqui. */
-  function encaixar(L0, id, zona, op) {
-    if (!conhecido(id) || ZONAS.indexOf(zona) < 0) return L0;
-    op = op || {};
-    var L = clonar(L0);
-    var r = tirar(L, id);
-    delete L.rec[id];
-    /* quem veio de janela solta já tem a última zona em `ult` */
-    if (r.zona) L.ult[id] = r.zona;
-    var gl = L.zonas[zona], idx;
-    if (op.aba && typeof op.grupo === "number" && op.grupo >= 0) {
-      var gi = op.grupo;
-      /* soltar o painel (sozinho no grupo) em cima do próprio grupo: nada a mudar */
-      if (r.zona === zona && r.grupoSumiu && r.grupo === gi) return L0;
-      if (r.zona === zona && r.grupoSumiu && r.grupo < gi) gi--;
-      if (gi >= 0 && gi < gl.length) {
-        var g = gl[gi], pos = typeof op.pos === "number" ? entre(op.pos, 0, g.abas.length) : g.abas.length;
-        g.abas.splice(pos, 0, id); g.ativa = id;
-        return validar(L);
-      }
-    }
-    idx = typeof op.indice === "number" ? op.indice : gl.length;
-    if (r.zona === zona && r.grupoSumiu && r.grupo < idx) idx--;
-    idx = entre(idx, 0, gl.length);
-    var n = gl.length, fatia = 100 / (n + 1);
-    gl.forEach(function (g2) { g2.tam = g2.tam * n / (n + 1); });
-    gl.splice(idx, 0, { abas: [id], ativa: id, tam: fatia });
-    return validar(L);
-  }
-
-  function flutuar(L0, id, rect) {
-    if (!conhecido(id)) return L0;
-    var L = clonar(L0), r = tirar(L, id);
-    delete L.rec[id];
-    if (r.zona) L.ult[id] = r.zona;
-    rect = rect || {};
-    L.flut[id] = { x: num(rect.x, 80), y: num(rect.y, 80), w: num(rect.w, FLUT_PAD.w), h: num(rect.h, FLUT_PAD.h) };
-    return validar(L);
-  }
-
-  /* encaixar de volta: na última zona (ou na casa do painel) */
-  function voltar(L, id) {
-    var z = (L.ult && L.ult[id]) || CASA[id], par = grupoDoParceiro(L, id);
-    /* o parceiro ficou na mesma borda: volta a ser aba com ele, como era antes de soltar */
-    if (par && par.zona === z) return encaixar(L, id, z, { aba: true, grupo: par.i });
-    return encaixar(L, id, z, {});
-  }
-
-  function recolher(L0, id, on) {
-    if (!conhecido(id)) return L0;
-    var L = clonar(L0);
-    if (on === false || (on == null && L.rec[id])) delete L.rec[id]; else L.rec[id] = true;
-    return validar(L);
-  }
-
-  function posFlut(L0, id, rect) {
-    if (!L0.flut || !L0.flut[id]) return L0;
-    var L = clonar(L0), r = L.flut[id];
-    ["x", "y", "w", "h"].forEach(function (k) { if (rect && rect[k] != null) r[k] = num(rect[k], r[k]); });
-    return validar(L);
-  }
-
-  function tamZona(L0, zona, px) {
-    if (ZONAS.indexOf(zona) < 0) return L0;
-    var L = clonar(L0);
-    L.tam[zona] = Math.round(entre(num(px, LIM[zona].pad), LIM[zona].min, LIM[zona].max));
-    return L;
-  }
-
-  /* a divisória entre o grupo i e o j (padrão i+1; j é outro quando há um grupo escondido no meio):
-     `pct` = fatia do grupo i, em % da soma dos dois */
-  function divisoria(L0, zona, i, pct, j) {
-    var gl = L0.zonas[zona];
-    if (j == null) j = i + 1;
-    if (!gl || i < 0 || j >= gl.length || i >= j) return L0;
-    var L = clonar(L0), g = L.zonas[zona], soma = g[i].tam + g[j].tam;
-    var a = entre(num(pct, g[i].tam / soma * 100), 12, 88) / 100 * soma;
-    g[i].tam = a; g[j].tam = soma - a;
-    normalizarTam(g);
-    return L;
-  }
-
-  function fitaRec(L0, on) {
-    var L = clonar(L0);
-    L.fita.rec = on == null ? !L.fita.rec : !!on;
-    return L;
-  }
-
-  function ativar(L0, id) {
-    var p = onde(L0, id);
-    if (!p || p.flut) return L0;
-    var L = clonar(L0);
-    L.zonas[p.zona][p.grupo].ativa = id;
-    return L;
-  }
-
-  /* -------------------------------------------------------- LAYOUTS PRONTOS */
-  var PRONTOS = [
-    { id: "modelar", rotulo: "Modelar", dica: "Propriedades e Navegador à esquerda, ferramentas à direita — o arranjo de sempre." },
-    { id: "documentar", rotulo: "Documentar", dica: "Navegador (vistas e pranchas) grande à esquerda; Propriedades e ferramentas em abas à direita." },
-    { id: "instalacoes", rotulo: "Instalações", dica: "Ferramentas (Instalações) em cima e Propriedades embaixo, na direita; Navegador recolhido na borda." },
-    { id: "ampla", rotulo: "Modelagem ampla", dica: "Tudo recolhido nas bordas e a fita só com as abas: o 3D ocupa quase a tela inteira." }
-  ];
-  function pronto(nome) {
-    var L = padrao();
-    if (nome === "documentar") {
-      L = encaixar(L, "props", "dir", { aba: true, grupo: 0 });   /* Propriedades entra nas abas de Ferramentas */
-      L = ativar(L, "props");
-      L.tam.esq = 300;
-      L.tam.dir = 380;
-      return validar(L);
-    }
-    if (nome === "instalacoes") {
-      L = encaixar(L, "props", "dir", {});   /* Ferramentas (com Revestimentos em aba) já é o grupo de cima da direita */
-      L = divisoria(L, "dir", 0, 58);
-      L = recolher(L, "nav", true);
-      L.tam.dir = 420;
-      return validar(L);
-    }
-    if (nome === "ampla") {
-      L = recolher(L, "props", true); L = recolher(L, "nav", true); L = recolher(L, "ferr", true); L = recolher(L, "revest", true);
-      L = fitaRec(L, true);
-      return validar(L);
-    }
-    return padrao();   /* "modelar" e qualquer nome desconhecido */
-  }
-
-  /* ----------------------------------------------------- ONDE SOLTAR (hit-test) */
-  /* alvo(geo, p) — o que acontece se o ponteiro for solto em p.
-   *   geo = { corpo:{l,t,r,b}, centro:{l,t,r,b},
-   *           zonas:{ esq:{l,t,r,b}|null, … },                 retângulo atual de cada zona (null = sem grupo visível)
-   *           grupos:[{ zona, i, l,t,r,b, cab:{l,t,r,b}, abas:[{id,l,r}] }],
-   *           borda: px da faixa de encaixe nas bordas do corpo }
-   * Devolve { tipo:'aba'|'grupo'|'zona'|'flut', zona, grupo, indice, pos, rect }
-   * (rect = o retângulo da pré-visualização) ou null quando solto fora de tudo. */
-  function dentro(r, x, y) { return !!r && x >= r.l && x <= r.r && y >= r.t && y <= r.b; }
-  function alvo(geo, p) {
-    var x = p.x, y = p.y, i, g;
-    var grupos = geo.grupos || [];
-    for (i = 0; i < grupos.length; i++) {
-      g = grupos[i];
-      if (!dentro(g, x, y)) continue;
-      if (dentro(g.cab, x, y)) {
-        var pos = 0, as = g.abas || [];
-        for (var k = 0; k < as.length; k++) { if (x > (as[k].l + as[k].r) / 2) pos = k + 1; }
-        return { tipo: "aba", zona: g.zona, grupo: g.i, pos: pos, rect: { l: g.l, t: g.t, r: g.r, b: g.b } };
-      }
-      var vert = vertical(g.zona), f = vert ? (y - g.t) / Math.max(1, g.b - g.t) : (x - g.l) / Math.max(1, g.r - g.l);
-      if (f < 0.25) return { tipo: "grupo", zona: g.zona, indice: g.i, rect: vert ? { l: g.l, t: g.t, r: g.r, b: g.t + (g.b - g.t) / 2 } : { l: g.l, t: g.t, r: g.l + (g.r - g.l) / 2, b: g.b } };
-      if (f > 0.75) return { tipo: "grupo", zona: g.zona, indice: g.i + 1, rect: vert ? { l: g.l, t: g.t + (g.b - g.t) / 2, r: g.r, b: g.b } : { l: g.l + (g.r - g.l) / 2, t: g.t, r: g.r, b: g.b } };
-      return { tipo: "aba", zona: g.zona, grupo: g.i, pos: (g.abas || []).length, rect: { l: g.l, t: g.t, r: g.r, b: g.b } };
-    }
-    var c = geo.corpo, borda = geo.borda || 72;
-    if (dentro(c, x, y)) {
-      var d = { esq: x - c.l, dir: c.r - x, base: c.b - y, topo: y - c.t }, melhor = null;
-      ZONAS.forEach(function (z) { if (d[z] <= borda && (melhor === null || d[z] < d[melhor] || (d[z] === d[melhor] && vertical(z)))) melhor = z; });
-      if (melhor) {
-        var zr = geo.zonas && geo.zonas[melhor], pad = (geo.pad && geo.pad[melhor]) || LIM[melhor].pad, rect;
-        if (zr) rect = { l: zr.l, t: zr.t, r: zr.r, b: zr.b };
-        else if (melhor === "esq") rect = { l: c.l, t: c.t, r: c.l + pad, b: c.b };
-        else if (melhor === "dir") rect = { l: c.r - pad, t: c.t, r: c.r, b: c.b };
-        else if (melhor === "base") rect = { l: c.l, t: c.b - pad, r: c.r, b: c.b };
-        else rect = { l: c.l, t: c.t, r: c.r, b: c.t + pad };
-        return { tipo: "zona", zona: melhor, rect: rect };
-      }
-    }
-    var ce = geo.centro;
-    if (dentro(ce, x, y)) {
-      var w = Math.min(FLUT_PAD.w, ce.r - ce.l), h = Math.min(FLUT_PAD.h, ce.b - ce.t);
-      var fx = entre(x - 40, ce.l, ce.r - w), fy = entre(y - 12, ce.t, ce.b - h);
-      return { tipo: "flut", rect: { l: fx, t: fy, r: fx + w, b: fy + h } };
-    }
-    return null;
-  }
-
-  /* aplica o alvo medido por `alvo` ao layout — a única porta de entrada do arrasto */
-  function soltar(L, id, a) {
-    if (!a) return L;
-    if (a.tipo === "aba") return encaixar(L, id, a.zona, { aba: true, grupo: a.grupo, pos: a.pos });
-    if (a.tipo === "grupo") return encaixar(L, id, a.zona, { indice: a.indice });
-    if (a.tipo === "zona") return encaixar(L, id, a.zona, {});
-    if (a.tipo === "flut") return flutuar(L, id, { x: a.rect.l, y: a.rect.t, w: a.rect.r - a.rect.l, h: a.rect.b - a.rect.t });
-    return L;
-  }
-
-  /* ----------------------------------------------------------- GUARDAR */
-  /* `arm` = { getItem, setItem, removeItem } (o localStorage, ou um de mentira nos testes).
-     Tudo com try/catch: sem armazenamento a tela funciona do mesmo jeito. */
-  function chave(usuario) { return CHAVE + (usuario ? ":" + String(usuario).replace(/[^A-Za-z0-9_.@-]/g, "_") : ""); }
-  function carregar(arm, usuario) {
-    var bruto = null;
-    try { bruto = arm && arm.getItem(chave(usuario)); } catch (e) { return { layout: padrao(), origem: "sem-armazenamento" }; }
-    if (bruto == null || bruto === "") return { layout: padrao(), origem: "padrao" };
-    try {
-      var o = JSON.parse(bruto);
-      if (!o || typeof o !== "object" || o.v !== VERSAO) return { layout: padrao(), origem: "versao-desconhecida" };
-      return { layout: validar(o), origem: "salvo" };
-    } catch (e2) { return { layout: padrao(), origem: "corrompido" }; }
-  }
-  function salvar(arm, usuario, L) {
-    try { if (arm) { arm.setItem(chave(usuario), JSON.stringify(validar(L))); return true; } } catch (e) {}
-    return false;
-  }
-  function esquecer(arm, usuario) { try { if (arm) arm.removeItem(chave(usuario)); return true; } catch (e) { return false; } }
-
-  var Doca = {
-    VERSAO: VERSAO, PAINEIS: PAINEIS, ZONAS: ZONAS, ROTULO: ROTULO, CASA: CASA, PARCEIRO: PARCEIRO, LIM: LIM, FLUT_PAD: FLUT_PAD, FLUT_MIN: FLUT_MIN, PRONTOS: PRONTOS, CHAVE: CHAVE,
-    padrao: padrao, validar: validar, onde: onde, encaixar: encaixar, flutuar: flutuar, voltar: voltar, recolher: recolher, posFlut: posFlut,
-    tamZona: tamZona, divisoria: divisoria, fitaRec: fitaRec, ativar: ativar, pronto: pronto, alvo: alvo, soltar: soltar,
-    vertical: vertical, chave: chave, carregar: carregar, salvar: salvar, esquecer: esquecer
-  };
-  global.BimDoca = Doca;
-  if (typeof module !== "undefined" && module.exports) module.exports = Doca;
+/*RA:ff66527c3907dae0588a6d04ffa1e28d:8bd185110891f489a5461383496441aa*/
+(function (a) {
+"use strict";
+var b = 1;
+var c = ["props", "nav", "ferr", "revest"];
+var d = ["esq", "dir", "base", "topo"];
+var e = { props: "Propriedades", nav: "Navegador de projeto", ferr: "Ferramentas", revest: "Revestimentos" };
+var f = { props: "esq", nav: "esq", ferr: "dir", revest: "dir" };
+var g = { revest: "ferr", ferr: "revest" };
+var h = {
+esq: { min: 200, max: 700, pad: 268 }, dir: { min: 280, max: 900, pad: 320 },
+base: { min: 90, max: 520, pad: 200 }, topo: { min: 90, max: 520, pad: 180 }
+};
+var i = { w: 360, h: 320 }, j = { w: 220, h: 120 };
+var k = "orcapro:bim:layout:v1";
+function l(P, Q) { if (P == null || P === "" || typeof P === "boolean") return Q; P = +P; return isFinite(P) ? P : Q; }
+function m(P, Q, R) { return Math.max(Q, Math.min(R, P)); }
+function n(P) { return c.indexOf(P) >= 0; }
+function o(P) { return P === "esq" || P === "dir"; }
+function p(P) { return JSON.parse(JSON.stringify(P)); }
+function q() {
+return {
+v: b,
+zonas: {
+esq: [{ abas: ["props"], ativa: "props", tam: 62 }, { abas: ["nav"], ativa: "nav", tam: 38 }],
+dir: [{ abas: ["ferr", "revest"], ativa: "ferr", tam: 100 }],
+base: [], topo: []
+},
+tam: { esq: h.esq.pad, dir: h.dir.pad, base: h.base.pad, topo: h.topo.pad },
+flut: {}, rec: {}, ult: {},
+fita: { rec: false }
+};
+}
+function r(P) {
+if (!P.length) return;
+var Q = 0, R;
+for (R = 0; R < P.length; R++) { P[R].tam = Math.max(5, l(P[R].tam, 100 / P.length)); Q += P[R].tam; }
+for (R = 0; R < P.length; R++) P[R].tam = Math.round(P[R].tam / Q * 1000) / 10;
+}
+function s(P) {
+var Q = q(), R = {}, S, T, U;
+if (!P || typeof P !== "object") return Q;
+Q.zonas = { esq: [], dir: [], base: [], topo: [] };
+var V = P.zonas && typeof P.zonas === "object" ? P.zonas : {};
+for (T = 0; T < d.length; T++) {
+S = d[T];
+var W = Array.isArray(V[S]) ? V[S] : [];
+for (U = 0; U < W.length; U++) {
+var X = W[U], Y = [];
+if (!X || !Array.isArray(X.abas)) continue;
+X.abas.forEach(function (ba) { if (n(ba) && !R[ba]) { R[ba] = 1; Y.push(ba); } });
+if (!Y.length) continue;
+Q.zonas[S].push({ abas: Y, ativa: Y.indexOf(X.ativa) >= 0 ? X.ativa : Y[0], tam: l(X.tam, 0) });
+}
+}
+Q.flut = {};
+var Z = P.flut && typeof P.flut === "object" ? P.flut : {};
+c.forEach(function (ba) {
+var ca = Z[ba];
+if (!ca || R[ba] || !n(ba)) return;
+R[ba] = 1;
+Q.flut[ba] = {
+x: Math.round(l(ca.x, 80)), y: Math.round(l(ca.y, 80)),
+w: Math.round(m(l(ca.w, i.w), j.w, 1400)), h: Math.round(m(l(ca.h, i.h), j.h, 1200))
+};
+});
+c.forEach(function (ba) {
+if (R[ba]) return;
+var ca = f[ba], da = u(Q, ba);
+R[ba] = 1;
+if (da) { da.g.abas.push(ba); return; }
+Q.zonas[ca].push({ abas: [ba], ativa: ba, tam: 0 });
+});
+d.forEach(function (ba) {
+var ca = Q.zonas[ba];
+var da = ca.filter(function (ea) { return !(ea.tam > 0); }).length;
+if (da) ca.forEach(function (ea) { if (!(ea.tam > 0)) ea.tam = 100 / ca.length; });
+r(ca);
+});
+var _ = P.tam && typeof P.tam === "object" ? P.tam : {};
+d.forEach(function (ba) { Q.tam[ba] = Math.round(m(l(_[ba], h[ba].pad), h[ba].min, h[ba].max)); });
+Q.rec = {}; Q.ult = {};
+var $ = P.rec && typeof P.rec === "object" ? P.rec : {};
+var aa = P.ult && typeof P.ult === "object" ? P.ult : {};
+c.forEach(function (ba) {
+if ($[ba] === true) Q.rec[ba] = true;
+if (d.indexOf(aa[ba]) >= 0) Q.ult[ba] = aa[ba];
+});
+Q.fita = { rec: !!(P.fita && P.fita.rec === true) };
+return Q;
+}
+function t(P, Q) {
+if (P.flut && P.flut[Q]) return { flut: true };
+for (var R = 0; R < d.length; R++) {
+var S = P.zonas[d[R]];
+for (var T = 0; T < S.length; T++) { var U = S[T].abas.indexOf(Q); if (U >= 0) return { zona: d[R], grupo: T, aba: U }; }
+}
+return null;
+}
+function u(P, Q) {
+var R = g[Q], S, T, U;
+if (!R) return null;
+for (S = 0; S < d.length; S++) {
+U = P.zonas[d[S]] || [];
+for (T = 0; T < U.length; T++) if (U[T].abas.indexOf(R) >= 0) return { zona: d[S], i: T, g: U[T] };
+}
+return null;
+}
+function v(P, Q) {
+var R = t(P, Q), S = { zona: null, grupo: -1, grupoSumiu: false };
+if (!R) return S;
+if (R.flut) { delete P.flut[Q]; return S; }
+var T = P.zonas[R.zona], U = T[R.grupo];
+S.zona = R.zona; S.grupo = R.grupo;
+U.abas.splice(R.aba, 1);
+if (!U.abas.length) { T.splice(R.grupo, 1); S.grupoSumiu = true; r(T); }
+else if (U.ativa === Q) U.ativa = U.abas[Math.min(R.aba, U.abas.length - 1)];
+return S;
+}
+function w(P, Q, R, S) {
+if (!n(Q) || d.indexOf(R) < 0) return P;
+S = S || {};
+var T = p(P);
+var U = v(T, Q);
+delete T.rec[Q];
+if (U.zona) T.ult[Q] = U.zona;
+var V = T.zonas[R], W;
+if (S.aba && typeof S.grupo === "number" && S.grupo >= 0) {
+var X = S.grupo;
+if (U.zona === R && U.grupoSumiu && U.grupo === X) return P;
+if (U.zona === R && U.grupoSumiu && U.grupo < X) X--;
+if (X >= 0 && X < V.length) {
+var Y = V[X], Z = typeof S.pos === "number" ? m(S.pos, 0, Y.abas.length) : Y.abas.length;
+Y.abas.splice(Z, 0, Q); Y.ativa = Q;
+return s(T);
+}
+}
+W = typeof S.indice === "number" ? S.indice : V.length;
+if (U.zona === R && U.grupoSumiu && U.grupo < W) W--;
+W = m(W, 0, V.length);
+var _ = V.length, $ = 100 / (_ + 1);
+V.forEach(function (aa) { aa.tam = aa.tam * _ / (_ + 1); });
+V.splice(W, 0, { abas: [Q], ativa: Q, tam: $ });
+return s(T);
+}
+function x(P, Q, R) {
+if (!n(Q)) return P;
+var S = p(P), T = v(S, Q);
+delete S.rec[Q];
+if (T.zona) S.ult[Q] = T.zona;
+R = R || {};
+S.flut[Q] = { x: l(R.x, 80), y: l(R.y, 80), w: l(R.w, i.w), h: l(R.h, i.h) };
+return s(S);
+}
+function y(P, Q) {
+var R = (P.ult && P.ult[Q]) || f[Q], S = u(P, Q);
+if (S && S.zona === R) return w(P, Q, R, { aba: true, grupo: S.i });
+return w(P, Q, R, {});
+}
+function z(P, Q, R) {
+if (!n(Q)) return P;
+var S = p(P);
+if (R === false || (R == null && S.rec[Q])) delete S.rec[Q]; else S.rec[Q] = true;
+return s(S);
+}
+function A(P, Q, R) {
+if (!P.flut || !P.flut[Q]) return P;
+var S = p(P), T = S.flut[Q];
+["x", "y", "w", "h"].forEach(function (U) { if (R && R[U] != null) T[U] = l(R[U], T[U]); });
+return s(S);
+}
+function B(P, Q, R) {
+if (d.indexOf(Q) < 0) return P;
+var S = p(P);
+S.tam[Q] = Math.round(m(l(R, h[Q].pad), h[Q].min, h[Q].max));
+return S;
+}
+function C(P, Q, R, S, T) {
+var U = P.zonas[Q];
+if (T == null) T = R + 1;
+if (!U || R < 0 || T >= U.length || R >= T) return P;
+var V = p(P), W = V.zonas[Q], X = W[R].tam + W[T].tam;
+var Y = m(l(S, W[R].tam / X * 100), 12, 88) / 100 * X;
+W[R].tam = Y; W[T].tam = X - Y;
+r(W);
+return V;
+}
+function D(P, Q) {
+var R = p(P);
+R.fita.rec = Q == null ? !R.fita.rec : !!Q;
+return R;
+}
+function E(P, Q) {
+var R = t(P, Q);
+if (!R || R.flut) return P;
+var S = p(P);
+S.zonas[R.zona][R.grupo].ativa = Q;
+return S;
+}
+var F = [
+{ id: "modelar", rotulo: "Modelar", dica: "Propriedades e Navegador à esquerda, ferramentas à direita — o arranjo de sempre." },
+{ id: "documentar", rotulo: "Documentar", dica: "Navegador (vistas e pranchas) grande à esquerda; Propriedades e ferramentas em abas à direita." },
+{ id: "instalacoes", rotulo: "Instalações", dica: "Ferramentas (Instalações) em cima e Propriedades embaixo, na direita; Navegador recolhido na borda." },
+{ id: "ampla", rotulo: "Modelagem ampla", dica: "Tudo recolhido nas bordas e a fita só com as abas: o 3D ocupa quase a tela inteira." }
+];
+function G(P) {
+var Q = q();
+if (P === "documentar") {
+Q = w(Q, "props", "dir", { aba: true, grupo: 0 });
+Q = E(Q, "props");
+Q.tam.esq = 300;
+Q.tam.dir = 380;
+return s(Q);
+}
+if (P === "instalacoes") {
+Q = w(Q, "props", "dir", {});
+Q = C(Q, "dir", 0, 58);
+Q = z(Q, "nav", true);
+Q.tam.dir = 420;
+return s(Q);
+}
+if (P === "ampla") {
+Q = z(Q, "props", true); Q = z(Q, "nav", true); Q = z(Q, "ferr", true); Q = z(Q, "revest", true);
+Q = D(Q, true);
+return s(Q);
+}
+return q();
+}
+function H(P, Q, R) { return !!P && Q >= P.l && Q <= P.r && R >= P.t && R <= P.b; }
+function I(P, Q) {
+var R = Q.x, S = Q.y, T, U;
+var V = P.grupos || [];
+for (T = 0; T < V.length; T++) {
+U = V[T];
+if (!H(U, R, S)) continue;
+if (H(U.cab, R, S)) {
+var W = 0, X = U.abas || [];
+for (var Y = 0; Y < X.length; Y++) { if (R > (X[Y].l + X[Y].r) / 2) W = Y + 1; }
+return { tipo: "aba", zona: U.zona, grupo: U.i, pos: W, rect: { l: U.l, t: U.t, r: U.r, b: U.b } };
+}
+var Z = o(U.zona), _ = Z ? (S - U.t) / Math.max(1, U.b - U.t) : (R - U.l) / Math.max(1, U.r - U.l);
+if (_ < 0.25) return { tipo: "grupo", zona: U.zona, indice: U.i, rect: Z ? { l: U.l, t: U.t, r: U.r, b: U.t + (U.b - U.t) / 2 } : { l: U.l, t: U.t, r: U.l + (U.r - U.l) / 2, b: U.b } };
+if (_ > 0.75) return { tipo: "grupo", zona: U.zona, indice: U.i + 1, rect: Z ? { l: U.l, t: U.t + (U.b - U.t) / 2, r: U.r, b: U.b } : { l: U.l + (U.r - U.l) / 2, t: U.t, r: U.r, b: U.b } };
+return { tipo: "aba", zona: U.zona, grupo: U.i, pos: (U.abas || []).length, rect: { l: U.l, t: U.t, r: U.r, b: U.b } };
+}
+var $ = P.corpo, aa = P.borda || 72;
+if (H($, R, S)) {
+var ba = { esq: R - $.l, dir: $.r - R, base: $.b - S, topo: S - $.t }, ca = null;
+d.forEach(function (la) { if (ba[la] <= aa && (ca === null || ba[la] < ba[ca] || (ba[la] === ba[ca] && o(la)))) ca = la; });
+if (ca) {
+var da = P.zonas && P.zonas[ca], ea = (P.pad && P.pad[ca]) || h[ca].pad, fa;
+if (da) fa = { l: da.l, t: da.t, r: da.r, b: da.b };
+else if (ca === "esq") fa = { l: $.l, t: $.t, r: $.l + ea, b: $.b };
+else if (ca === "dir") fa = { l: $.r - ea, t: $.t, r: $.r, b: $.b };
+else if (ca === "base") fa = { l: $.l, t: $.b - ea, r: $.r, b: $.b };
+else fa = { l: $.l, t: $.t, r: $.r, b: $.t + ea };
+return { tipo: "zona", zona: ca, rect: fa };
+}
+}
+var ga = P.centro;
+if (H(ga, R, S)) {
+var ha = Math.min(i.w, ga.r - ga.l), ia = Math.min(i.h, ga.b - ga.t);
+var ja = m(R - 40, ga.l, ga.r - ha), ka = m(S - 12, ga.t, ga.b - ia);
+return { tipo: "flut", rect: { l: ja, t: ka, r: ja + ha, b: ka + ia } };
+}
+return null;
+}
+function J(P, Q, R) {
+if (!R) return P;
+if (R.tipo === "aba") return w(P, Q, R.zona, { aba: true, grupo: R.grupo, pos: R.pos });
+if (R.tipo === "grupo") return w(P, Q, R.zona, { indice: R.indice });
+if (R.tipo === "zona") return w(P, Q, R.zona, {});
+if (R.tipo === "flut") return x(P, Q, { x: R.rect.l, y: R.rect.t, w: R.rect.r - R.rect.l, h: R.rect.b - R.rect.t });
+return P;
+}
+function K(P) { return k + (P ? ":" + String(P).replace(/[^A-Za-z0-9_.@-]/g, "_") : ""); }
+function L(P, Q) {
+var R = null;
+try { R = P && P.getItem(K(Q)); } catch (T) { return { layout: q(), origem: "sem-armazenamento" }; }
+if (R == null || R === "") return { layout: q(), origem: "padrao" };
+try {
+var S = JSON.parse(R);
+if (!S || typeof S !== "object" || S.v !== b) return { layout: q(), origem: "versao-desconhecida" };
+return { layout: s(S), origem: "salvo" };
+} catch (T) { return { layout: q(), origem: "corrompido" }; }
+}
+function M(P, Q, R) {
+try { if (P) { P.setItem(K(Q), JSON.stringify(s(R))); return true; } } catch (S) {}
+return false;
+}
+function N(P, Q) { try { if (P) P.removeItem(K(Q)); return true; } catch (R) { return false; } }
+var O = {
+VERSAO: b, PAINEIS: c, ZONAS: d, ROTULO: e, CASA: f, PARCEIRO: g, LIM: h, FLUT_PAD: i, FLUT_MIN: j, PRONTOS: F, CHAVE: k,
+padrao: q, validar: s, onde: t, encaixar: w, flutuar: x, voltar: y, recolher: z, posFlut: A,
+tamZona: B, divisoria: C, fitaRec: D, ativar: E, pronto: G, alvo: I, soltar: J,
+vertical: o, chave: K, carregar: L, salvar: M, esquecer: N
+};
+a.BimDoca = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

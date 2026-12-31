@@ -1,248 +1,191 @@
-/* =====================================================================
- * bimgerenciar.js — UTILIDADES DE GERENCIAR (motor puro, ES5, Node-testável).
- *
- * Fase P10, Frente D do plano do BIM — os comandos
- * que o Anexo A marca FALTA/PARCIAL em Gerenciar e Modificar:
- *   · SELECIONAR POR ID (SelectById): o id da peça ("w3", "edit:w3"), a
- *     MARCA ("P01", "PA03") ou o IfcGUID — vários separados por vírgula;
- *   · LOCALIZAR/SUBSTITUIR (texto dos parâmetros): nos parâmetros de TEXTO
- *     que a tela grava (Comentários, Marca, parâmetros do projeto, valores
- *     de texto do tipo, nome/número/acabamentos do ambiente) — vira UMA op
- *     (lote): um Ctrl+Z desfaz a troca inteira. Marca repetida é recusada;
- *   · LIMPAR NÃO UTILIZADOS (PurgeUnused): tipos do projeto sem instância e
- *     grupos sem peça — a op que tira cada um;
- *   · REVISAR ADVERTÊNCIAS (ReviewWarnings): a LISTA GERAL que faltava — os
- *     avisos que o replay já gera, num lugar só: canto sem união, ambiente
- *     redundante ou não delimitado, forro sem contorno, nível que sumiu,
- *     porta/janela sobreposta ou sem parede, marca repetida, fase inválida,
- *     furo ignorado, escada fora da regra, grupo vazio, op que não valeu.
- *   · VISTA INICIAL (StartingView): a chave do aparelho (a tela guarda).
- * Nada daqui mexe no estado: devolve a op (a tela manda pelo editor, e o
- * desfazer de sempre volta).
- *
- * Teste: node tools/test-bimgerenciar.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-
-  var NOME_CAT = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", cobertura: "Cobertura", forro: "Forro", volume: "Volume", ambiente: "Ambiente", familia: "Família" };
-  /* todas as peças do estado: { id, categoria, el } */
-  function todas(estado) {
-    var out = [];
-    arr(estado && estado.caixas).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: c.tipo || "caixa", el: c }); });
-    arr(estado && estado.coberturas).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: "cobertura", el: c }); });
-    arr(estado && estado.forros).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: "forro", el: c }); });
-    arr(estado && estado.volumes).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: "volume", el: c }); });
-    arr(estado && estado.familias).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: "familia", el: c }); });
-    arr(estado && estado.ambientes).forEach(function (c) { if (c && c.id != null) out.push({ id: String(c.id), categoria: "ambiente", el: c }); });
-    return out;
-  }
-  function rotulo(p) { return (NOME_CAT[p.categoria] || "Peça") + " " + p.id; }
-
-  /* as escritas de TEXTO que viram op aqui (a mesma régua do js/bimpropsui.js) */
-  var RE_ESCRITA = /^(marcar\.(marca|comentarios|imagem)|marcar\.params\.[A-Za-zÀ-ÿ0-9_]+|ajustarTipo\.valores\.[A-Za-zÀ-ÿ0-9_:]+|ajustarAmbiente\.(nome|numero|acabPiso|acabBase|acabParede|acabForro|ocupacao|ocupante|departamento|comentarios))$/;
-
-  var BimGerenciar = {
-    NOME_CAT: NOME_CAT,
-
-    /* ------------------------------------------------ SELECIONAR POR ID */
-    selecionarPorId: function (estado, texto, deps) {
-      var toks = txt(texto).split(/[,;\s]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-      if (!toks.length) return { ok: false, motivo: "Digite um ou mais IDs (o id da peça, a Marca ou o IfcGUID), separados por vírgula.", ids: [], naoAchados: [] };
-      var ps = todas(estado), porId = {}, porMarca = {}, porGuid = {};
-      ps.forEach(function (p) { porId[p.id] = p; });
-      var BP = dep("BimParam", "./bimparam.js");
-      if (BP && BP.resolver) {
-        try {
-          var res = BP.resolver(estado, deps || {});
-          res.pecas.forEach(function (pc) {
-            if (pc.marca) (porMarca[String(pc.marca).toLowerCase()] = porMarca[String(pc.marca).toLowerCase()] || []).push(pc.hospedeiro || pc.id);
-            var g = BP.valor(pc, "IFC_GUID"); if (g) porGuid[String(g)] = pc.hospedeiro || pc.id;
-          });
-        } catch (e) {}
-      }
-      var ids = [], nao = [], porToken = {};
-      toks.forEach(function (t) {
-        var s = t.replace(/^edit:/i, ""), achou = [];
-        if (porId[s]) achou = [s];
-        else if (porGuid[t]) achou = [porGuid[t]];
-        else if (porMarca[s.toLowerCase()]) achou = porMarca[s.toLowerCase()].slice();
-        porToken[t] = achou;
-        if (!achou.length) nao.push(t);
-        achou.forEach(function (i) { if (ids.indexOf(i) < 0) ids.push(i); });
-      });
-      return { ok: ids.length > 0, ids: ids, naoAchados: nao, porToken: porToken,
-               motivo: ids.length ? "" : "Nenhuma peça com " + (toks.length > 1 ? "esses IDs" : "esse ID") + ": " + toks.join(", ") + "." };
-    },
-
-    /* ------------------------------------------------ LOCALIZAR / SUBSTITUIR
-     * o = { procurar, substituir, maiusculas (diferencia), inteira (palavra
-     *       inteira), params:[defId…] (só esses), ids:[…] (só essas peças) }
-     * → { ok, achados:[{id, categoria, param, nome, antes, depois, lado}],
-     *     pulados:[{id, param, motivo}], op } — op só quando há substituir. */
-    localizarSubstituir: function (estado, deps, o) {
-      o = o || {};
-      var BP = dep("BimParam", "./bimparam.js");
-      if (!BP || !BP.resolver) return { ok: false, motivo: "O registro de parâmetros (js/bimparam.js) não carregou.", achados: [], pulados: [] };
-      var q = txt(o.procurar);
-      if (!q) return { ok: false, motivo: "Digite o texto a procurar.", achados: [], pulados: [] };
-      var flags = o.maiusculas ? "g" : "gi", re = new RegExp(o.inteira ? "(^|[^A-Za-zÀ-ÿ0-9_])(" + escRe(q) + ")(?=$|[^A-Za-zÀ-ÿ0-9_])" : escRe(q), flags);
-      var trocar = o.substituir != null, sub = txt(o.substituir);
-      function novo(s) { return o.inteira ? s.replace(re, function (m0, a) { return a + sub; }) : s.replace(re, function () { return sub; }); }
-      var res = BP.resolver(estado, deps || {}), achados = [], pulados = [], soIds = o.ids ? arr(o.ids).map(String) : null;
-      var porTipo = {}, opsMarcar = {}, opsAmb = {}, novasMarcas = {};
-      res.pecas.forEach(function (pc) {
-        if (pc.hospedeiro) return;                                   /* lance/patamar: o texto é da escada */
-        if (soIds && soIds.indexOf(pc.id) < 0) return;
-        pc.params.forEach(function (it) {
-          var d = it.def, v = it.valor;
-          if (typeof v !== "string" || !v || (d.dado !== "texto")) return;
-          if (o.params && arr(o.params).indexOf(d.id) < 0) return;
-          re.lastIndex = 0;
-          if (!re.test(v)) return;
-          re.lastIndex = 0;
-          var e = txt(d.escrita), depois = trocar ? novo(v) : v;
-          var a = { id: pc.id, categoria: pc.categoria, param: d.id, nome: d.nome, antes: v, depois: depois, lado: d.lado };
-          if (!RE_ESCRITA.test(e) || d.leitura) { if (trocar) pulados.push({ id: pc.id, param: d.id, motivo: d.nome + " é calculado (ou de leitura): não se troca" }); a.leitura = true; achados.push(a); return; }
-          achados.push(a);
-          if (!trocar || depois === v) return;
-          var m;
-          if ((m = /^marcar\.(marca|comentarios|imagem)$/.exec(e))) {
-            if (m[1] === "marca") novasMarcas[pc.id] = { cat: pc.categoria, marca: depois.trim().slice(0, 24) };
-            (opsMarcar[pc.id] = opsMarcar[pc.id] || { op: "marcar", id: pc.id })[m[1]] = depois;
-          } else if ((m = /^marcar\.params\.(.+)$/.exec(e))) {
-            var om = opsMarcar[pc.id] = opsMarcar[pc.id] || { op: "marcar", id: pc.id };
-            (om.params = om.params || {})[m[1]] = depois;
-          } else if ((m = /^ajustarTipo\.valores\.(.+)$/.exec(e))) {
-            var kt = pc.categoria + "|" + pc.tipoId, t = porTipo[kt] = porTipo[kt] || { cat: pc.categoria, tipoId: pc.tipoId, valores: {} };
-            t.valores[m[1]] = depois;
-          } else if ((m = /^ajustarAmbiente\.(.+)$/.exec(e))) {
-            var oa = opsAmb[pc.id] = opsAmb[pc.id] || { op: "ajustarAmbiente", id: pc.id, campos: {} };
-            oa.campos[m[1]] = depois;
-          }
-        });
-      });
-      /* a marca não repete na categoria (a régua da P1-A; porta e janela iguais dividem a mesma) */
-      Object.keys(novasMarcas).forEach(function (id) {
-        var nm = novasMarcas[id], eu = res.porId[id], dono = res.pecas.filter(function (p) {
-          if (p.id === id || p.categoria !== nm.cat || (p.chaveMarca && eu && p.chaveMarca === eu.chaveMarca)) return false;
-          var mk = novasMarcas[p.id] ? novasMarcas[p.id].marca : p.marca;
-          return mk === nm.marca;
-        })[0];
-        if (nm.marca && dono) {
-          pulados.push({ id: id, param: "ALL_MODEL_MARK", motivo: "a marca \"" + nm.marca + "\" ficaria repetida (" + dono.id + ")" });
-          delete opsMarcar[id].marca;
-          if (Object.keys(opsMarcar[id]).length <= 2) delete opsMarcar[id];
-        }
-      });
-      var ops = Object.keys(opsMarcar).map(function (k) { return opsMarcar[k]; }).concat(Object.keys(opsAmb).map(function (k) { return opsAmb[k]; }));
-      Object.keys(porTipo).forEach(function (k) {
-        var t = porTipo[k];
-        /* parâmetro de TIPO de caixa/ralo (fam:*): a mesma faixa e a mesma mensagem do painel (js/hidfambocas.js) */
-        var HFBg = dep("HidFamBocas", "./hidfambocas.js"), fiG = null;
-        if (HFBg && HFBg.validarValoresTipo && deps && typeof deps.avaliarFam === "function") {
-          res.pecas.forEach(function (pc) { if (!fiG && pc.categoria === t.cat && String(pc.tipoId) === String(t.tipoId)) fiG = arr(estado.familias).filter(function (f) { return String(f.id) === String(pc.id); })[0] || null; });
-          var eG = fiG ? HFBg.validarValoresTipo(estado, deps.avaliarFam, fiG, t.valores) : null;
-          if (eG) { pulados.push({ id: t.tipoId, param: "tipo", motivo: eG }); return; }
-        }
-        var r = BP.editarTipo(estado, t.cat, t.tipoId, t.valores, null, deps || {});
-        if (r.ok) ops.push(r.op); else pulados.push({ id: t.tipoId, param: "tipo", motivo: r.motivo });
-      });
-      var op = !ops.length ? null : (ops.length === 1 ? ops[0] : { op: "lote", id: (deps && typeof deps.novoId === "function" ? String(deps.novoId()) : "subst-" + Date.now().toString(36)), origem: "localizar", ops: ops });
-      return { ok: achados.length > 0, achados: achados, pulados: pulados, op: op, n: achados.filter(function (a) { return !a.leitura; }).length,
-               motivo: achados.length ? "" : "Nenhum parâmetro de texto com \"" + q + "\"." };
-    },
-
-    /* ------------------------------------------------ LIMPAR NÃO UTILIZADOS */
-    limparNaoUtilizados: function (estado, deps) {
-      var BP = dep("BimParam", "./bimparam.js"), itens = [], ops = [];
-      if (BP && BP.tipos) {
-        var tipos = (estado && estado.projeto && estado.projeto.tipos) || {};
-        Object.keys(tipos).forEach(function (cat) {
-          BP.tipos(estado, cat, deps || {}).forEach(function (t) {
-            if (!t.projeto || t.instancias.length) return;
-            itens.push({ tipo: "tipo", categoria: cat, id: t.id, nome: t.nome });
-            ops.push({ op: "ajustarTipo", categoria: cat, tipoId: String(t.id), apagar: true });
-          });
-        });
-      }
-      arr(estado && estado.grupos).forEach(function (g) {
-        if (arr(g.membros).length) return;
-        itens.push({ tipo: "grupo", id: g.id, nome: g.nome });
-        ops.push({ op: "grupo", acao: "apagar", id: g.id });
-      });
-      var op = !ops.length ? null : (ops.length === 1 ? ops[0] : { op: "lote", id: (deps && typeof deps.novoId === "function" ? String(deps.novoId()) : "limpar-" + ops.length), origem: "limpar", ops: ops });
-      return { itens: itens, op: op };
-    },
-
-    /* ------------------------------------------------ REVISAR ADVERTÊNCIAS
-     * [{ origem, texto, ids:[…] }] — a lista geral (Gerenciar › Revisar
-     * advertências), na ordem: modelo, paredes, vãos, ambientes, forros,
-     * restrições, marcas, fases, grupos. deps = { avaliarFam, categoriaFam } */
-    advertencias: function (estado, deps) {
-      deps = deps || {};
-      var out = [];
-      function av(origem, texto, ids) { out.push({ origem: origem, texto: texto, ids: arr(ids).map(String) }); }
-      if (!estado) return out;
-      if (estado.invalidas > 0) av("Modelo", estado.invalidas + " operação(ões) da lista não valeram (peça que não existe mais, ou módulo que não carregou nesta tela).", []);
-      if (estado.orfas > 0) av("Vãos", estado.orfas + " porta(s)/janela(s) sem parede: a parede onde estavam foi apagada.", []);
-      /* CANTO SEM UNIÃO: duas paredes que se tocam na ponta e não se uniram */
-      var E = dep("BimEdit", "./bimedit.js"), par = arr(estado.caixas).filter(function (c) { return c && c.tipo === "parede"; });
-      if (E && E.eixoDaCaixa) {
-        var pts = par.map(function (c) { return E.eixoDaCaixa(c); });
-        for (var i = 0; i < par.length; i++) for (var j = i + 1; j < par.length; j++) {
-          var a = par[i], b = par[j];
-          var toca = pts[i].some(function (p) { return pts[j].some(function (q) { return Math.abs(p.x - q.x) < 0.03 && Math.abs(p.z - q.z) < 0.03; }); });
-          if (!toca) continue;
-          var unidas = arr(a.juntas).some(function (x) { return String(x.com) === String(b.id); });
-          if (unidas) continue;
-          if (a.unir === false || b.unir === false) av("Paredes", "Canto sem união entre " + a.id + " e " + b.id + ": \"Unir nos cantos\" está desligado numa delas (o volume conta o canto duas vezes ou deixa vazio).", [a.id, b.id]);
-          else if (a.juntas || b.juntas) av("Paredes", "Canto sem união entre " + a.id + " e " + b.id + ": as paredes se tocam na ponta mas não se uniram (ângulo muito fechado, alturas que não se cruzam ou ponta curta demais).", [a.id, b.id]);
-        }
-      }
-      /* avisos das peças (furo ignorado, perfil, escada fora da regra, nível que sumiu) */
-      arr(estado.caixas).forEach(function (c) {
-        if (!c) return;
-        arr(c.avisos).forEach(function (t) { av(NOME_CAT[c.tipo] ? NOME_CAT[c.tipo] + "s" : "Peças", (NOME_CAT[c.tipo] || "Peça") + " " + c.id + ": " + t, [c.id]); });
-        if (c.avisoNivel) av("Restrições", (NOME_CAT[c.tipo] || "Peça") + " " + c.id + ": " + c.avisoNivel, [c.id]);
-        if (c.escada && c.escada.calc) arr(c.escada.calc.avisos).forEach(function (t) { av("Escadas", "Escada " + c.id + ": " + t, [c.id]); });
-      });
-      arr(estado.coberturas).forEach(function (c) { if (c && c.avisoNivel) av("Restrições", "Cobertura " + c.id + ": " + c.avisoNivel, [c.id]); });
-      /* vãos que se sobrepõem na mesma parede */
-      if (E && E.vaosDasParedes && typeof deps.avaliarFam === "function") {
-        var vz = E.vaosDasParedes(estado, deps.avaliarFam);
-        Object.keys(vz).forEach(function (pid) { if (arr(vz[pid].conflitos).length) av("Vãos", "Parede " + pid + ": " + vz[pid].conflitos.length + " porta(s)/janela(s) sobreposta(s) a outro vão — o vão que encavala não abre (" + vz[pid].conflitos.join(", ") + ").", [pid].concat(vz[pid].conflitos)); });
-      }
-      /* ambientes (P2-A): redundante, não delimitado, número repetido */
-      arr(estado.ambientes).forEach(function (a) { if (a && a.calc) arr(a.calc.avisos).forEach(function (t) { av("Ambientes", "Ambiente " + (a.nome ? a.nome + " " : "") + a.id + ": " + t, [a.id]); }); });
-      arr(estado.ambientesAvisos).forEach(function (t) { av("Ambientes", t, []); });
-      /* forros (P2-B) */
-      arr(estado.forros).forEach(function (f) { if (f) arr(f.avisos).forEach(function (t) { av("Forros", "Forro " + f.id + ": " + t, [f.id]); }); });
-      /* marcas repetidas (registro) */
-      var BP = dep("BimParam", "./bimparam.js");
-      if (BP && BP.marcasAuto) { try { arr(BP.marcasAuto(estado, deps).avisos).forEach(function (t) { av("Marcas", t, []); }); } catch (eM) {} }
-      /* fases (P10) */
-      var BF = dep("BimFases", "./bimfases.js");
-      if (BF && BF.faseado && BF.faseado(estado)) arr(BF.classificar(estado, null, deps).avisos).forEach(function (t) { av("Fases", t, []); });
-      /* grupos (P10) */
-      arr(estado.gruposAvisos).forEach(function (t) { av("Grupos", t, []); });
-      return out;
-    },
-
-    /* ------------------------------------------------ VISTA INICIAL (chave do aparelho) */
-    chaveVistaInicial: function (obraId) { return "orcapro:bim:vista-inicial:" + txt(obraId || "sem-obra"); }
-  };
-
-  global.BimGerenciar = BimGerenciar;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimGerenciar;
+/*RA:04c9fa45c1f9ea3026b6ad3760ab99e9:d0e4581461b273a480e6096d5ebba8d8*/
+(function (a) {
+"use strict";
+function b(l, m) {
+if (a[l]) return a[l];
+if (typeof require === "function") { try { return require(m); } catch (n) {} }
+return null;
+}
+function c(l) { return Array.isArray(l) ? l : []; }
+function d(l) { return l == null ? "" : String(l); }
+function e(l) { return typeof l === "number" && isFinite(l); }
+function f(l) { return String(l).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+var g = { parede: "Parede", laje: "Laje", pilar: "Pilar", viga: "Viga", escada: "Escada", guarda: "Guarda-corpo", cobertura: "Cobertura", forro: "Forro", volume: "Volume", ambiente: "Ambiente", familia: "Família" };
+function h(l) {
+var m = [];
+c(l && l.caixas).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: n.tipo || "caixa", el: n }); });
+c(l && l.coberturas).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: "cobertura", el: n }); });
+c(l && l.forros).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: "forro", el: n }); });
+c(l && l.volumes).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: "volume", el: n }); });
+c(l && l.familias).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: "familia", el: n }); });
+c(l && l.ambientes).forEach(function (n) { if (n && n.id != null) m.push({ id: String(n.id), categoria: "ambiente", el: n }); });
+return m;
+}
+function i(l) { return (g[l.categoria] || "Peça") + " " + l.id; }
+var j = /^(marcar\.(marca|comentarios|imagem)|marcar\.params\.[A-Za-zÀ-ÿ0-9_]+|ajustarTipo\.valores\.[A-Za-zÀ-ÿ0-9_:]+|ajustarAmbiente\.(nome|numero|acabPiso|acabBase|acabParede|acabForro|ocupacao|ocupante|departamento|comentarios))$/;
+var k = {
+NOME_CAT: g,
+selecionarPorId: function (l, m, n) {
+var o = d(m).split(/[,;\s]+/).map(function (y) { return y.trim(); }).filter(Boolean);
+if (!o.length) return { ok: false, motivo: "Digite um ou mais IDs (o id da peça, a Marca ou o IfcGUID), separados por vírgula.", ids: [], naoAchados: [] };
+var p = h(l), q = {}, r = {}, s = {};
+p.forEach(function (y) { q[y.id] = y; });
+var t = b("BimParam", "./bimparam.js");
+if (t && t.resolver) {
+try {
+var u = t.resolver(l, n || {});
+u.pecas.forEach(function (y) {
+if (y.marca) (r[String(y.marca).toLowerCase()] = r[String(y.marca).toLowerCase()] || []).push(y.hospedeiro || y.id);
+var z = t.valor(y, "IFC_GUID"); if (z) s[String(z)] = y.hospedeiro || y.id;
+});
+} catch (y) {}
+}
+var v = [], w = [], x = {};
+o.forEach(function (y) {
+var z = y.replace(/^edit:/i, ""), A = [];
+if (q[z]) A = [z];
+else if (s[y]) A = [s[y]];
+else if (r[z.toLowerCase()]) A = r[z.toLowerCase()].slice();
+x[y] = A;
+if (!A.length) w.push(y);
+A.forEach(function (B) { if (v.indexOf(B) < 0) v.push(B); });
+});
+return { ok: v.length > 0, ids: v, naoAchados: w, porToken: x,
+motivo: v.length ? "" : "Nenhuma peça com " + (o.length > 1 ? "esses IDs" : "esse ID") + ": " + o.join(", ") + "." };
+},
+localizarSubstituir: function (l, m, n) {
+n = n || {};
+var o = b("BimParam", "./bimparam.js");
+if (!o || !o.resolver) return { ok: false, motivo: "O registro de parâmetros (js/bimparam.js) não carregou.", achados: [], pulados: [] };
+var p = d(n.procurar);
+if (!p) return { ok: false, motivo: "Digite o texto a procurar.", achados: [], pulados: [] };
+var q = n.maiusculas ? "g" : "gi", r = new RegExp(n.inteira ? "(^|[^A-Za-zÀ-ÿ0-9_])(" + f(p) + ")(?=$|[^A-Za-zÀ-ÿ0-9_])" : f(p), q);
+var s = n.substituir != null, t = d(n.substituir);
+function u(F) { return n.inteira ? F.replace(r, function (G, H) { return H + t; }) : F.replace(r, function () { return t; }); }
+var v = o.resolver(l, m || {}), w = [], x = [], y = n.ids ? c(n.ids).map(String) : null;
+var z = {}, A = {}, B = {}, C = {};
+v.pecas.forEach(function (F) {
+if (F.hospedeiro) return;
+if (y && y.indexOf(F.id) < 0) return;
+F.params.forEach(function (G) {
+var H = G.def, I = G.valor;
+if (typeof I !== "string" || !I || (H.dado !== "texto")) return;
+if (n.params && c(n.params).indexOf(H.id) < 0) return;
+r.lastIndex = 0;
+if (!r.test(I)) return;
+r.lastIndex = 0;
+var J = d(H.escrita), K = s ? u(I) : I;
+var L = { id: F.id, categoria: F.categoria, param: H.id, nome: H.nome, antes: I, depois: K, lado: H.lado };
+if (!j.test(J) || H.leitura) { if (s) x.push({ id: F.id, param: H.id, motivo: H.nome + " é calculado (ou de leitura): não se troca" }); L.leitura = true; w.push(L); return; }
+w.push(L);
+if (!s || K === I) return;
+var M;
+if ((M = /^marcar\.(marca|comentarios|imagem)$/.exec(J))) {
+if (M[1] === "marca") C[F.id] = { cat: F.categoria, marca: K.trim().slice(0, 24) };
+(A[F.id] = A[F.id] || { op: "marcar", id: F.id })[M[1]] = K;
+} else if ((M = /^marcar\.params\.(.+)$/.exec(J))) {
+var N = A[F.id] = A[F.id] || { op: "marcar", id: F.id };
+(N.params = N.params || {})[M[1]] = K;
+} else if ((M = /^ajustarTipo\.valores\.(.+)$/.exec(J))) {
+var O = F.categoria + "|" + F.tipoId, P = z[O] = z[O] || { cat: F.categoria, tipoId: F.tipoId, valores: {} };
+P.valores[M[1]] = K;
+} else if ((M = /^ajustarAmbiente\.(.+)$/.exec(J))) {
+var Q = B[F.id] = B[F.id] || { op: "ajustarAmbiente", id: F.id, campos: {} };
+Q.campos[M[1]] = K;
+}
+});
+});
+Object.keys(C).forEach(function (F) {
+var G = C[F], H = v.porId[F], I = v.pecas.filter(function (J) {
+if (J.id === F || J.categoria !== G.cat || (J.chaveMarca && H && J.chaveMarca === H.chaveMarca)) return false;
+var K = C[J.id] ? C[J.id].marca : J.marca;
+return K === G.marca;
+})[0];
+if (G.marca && I) {
+x.push({ id: F, param: "ALL_MODEL_MARK", motivo: "a marca \"" + G.marca + "\" ficaria repetida (" + I.id + ")" });
+delete A[F].marca;
+if (Object.keys(A[F]).length <= 2) delete A[F];
+}
+});
+var D = Object.keys(A).map(function (F) { return A[F]; }).concat(Object.keys(B).map(function (F) { return B[F]; }));
+Object.keys(z).forEach(function (F) {
+var G = z[F];
+var H = b("HidFamBocas", "./hidfambocas.js"), I = null;
+if (H && H.validarValoresTipo && m && typeof m.avaliarFam === "function") {
+v.pecas.forEach(function (L) { if (!I && L.categoria === G.cat && String(L.tipoId) === String(G.tipoId)) I = c(l.familias).filter(function (M) { return String(M.id) === String(L.id); })[0] || null; });
+var J = I ? H.validarValoresTipo(l, m.avaliarFam, I, G.valores) : null;
+if (J) { x.push({ id: G.tipoId, param: "tipo", motivo: J }); return; }
+}
+var K = o.editarTipo(l, G.cat, G.tipoId, G.valores, null, m || {});
+if (K.ok) D.push(K.op); else x.push({ id: G.tipoId, param: "tipo", motivo: K.motivo });
+});
+var E = !D.length ? null : (D.length === 1 ? D[0] : { op: "lote", id: (m && typeof m.novoId === "function" ? String(m.novoId()) : "subst-" + Date.now().toString(36)), origem: "localizar", ops: D });
+return { ok: w.length > 0, achados: w, pulados: x, op: E, n: w.filter(function (F) { return !F.leitura; }).length,
+motivo: w.length ? "" : "Nenhum parâmetro de texto com \"" + p + "\"." };
+},
+limparNaoUtilizados: function (l, m) {
+var n = b("BimParam", "./bimparam.js"), o = [], p = [];
+if (n && n.tipos) {
+var q = (l && l.projeto && l.projeto.tipos) || {};
+Object.keys(q).forEach(function (s) {
+n.tipos(l, s, m || {}).forEach(function (t) {
+if (!t.projeto || t.instancias.length) return;
+o.push({ tipo: "tipo", categoria: s, id: t.id, nome: t.nome });
+p.push({ op: "ajustarTipo", categoria: s, tipoId: String(t.id), apagar: true });
+});
+});
+}
+c(l && l.grupos).forEach(function (s) {
+if (c(s.membros).length) return;
+o.push({ tipo: "grupo", id: s.id, nome: s.nome });
+p.push({ op: "grupo", acao: "apagar", id: s.id });
+});
+var r = !p.length ? null : (p.length === 1 ? p[0] : { op: "lote", id: (m && typeof m.novoId === "function" ? String(m.novoId()) : "limpar-" + p.length), origem: "limpar", ops: p });
+return { itens: o, op: r };
+},
+advertencias: function (l, m) {
+m = m || {};
+var n = [];
+function o(B, C, D) { n.push({ origem: B, texto: C, ids: c(D).map(String) }); }
+if (!l) return n;
+if (l.invalidas > 0) o("Modelo", l.invalidas + " operação(ões) da lista não valeram (peça que não existe mais, ou módulo que não carregou nesta tela).", []);
+if (l.orfas > 0) o("Vãos", l.orfas + " porta(s)/janela(s) sem parede: a parede onde estavam foi apagada.", []);
+var p = b("BimEdit", "./bimedit.js"), q = c(l.caixas).filter(function (B) { return B && B.tipo === "parede"; });
+if (p && p.eixoDaCaixa) {
+var r = q.map(function (B) { return p.eixoDaCaixa(B); });
+for (var s = 0; s < q.length; s++) for (var t = s + 1; t < q.length; t++) {
+var u = q[s], v = q[t];
+var w = r[s].some(function (B) { return r[t].some(function (C) { return Math.abs(B.x - C.x) < 0.03 && Math.abs(B.z - C.z) < 0.03; }); });
+if (!w) continue;
+var x = c(u.juntas).some(function (B) { return String(B.com) === String(v.id); });
+if (x) continue;
+if (u.unir === false || v.unir === false) o("Paredes", "Canto sem união entre " + u.id + " e " + v.id + ": \"Unir nos cantos\" está desligado numa delas (o volume conta o canto duas vezes ou deixa vazio).", [u.id, v.id]);
+else if (u.juntas || v.juntas) o("Paredes", "Canto sem união entre " + u.id + " e " + v.id + ": as paredes se tocam na ponta mas não se uniram (ângulo muito fechado, alturas que não se cruzam ou ponta curta demais).", [u.id, v.id]);
+}
+}
+c(l.caixas).forEach(function (B) {
+if (!B) return;
+c(B.avisos).forEach(function (C) { o(g[B.tipo] ? g[B.tipo] + "s" : "Peças", (g[B.tipo] || "Peça") + " " + B.id + ": " + C, [B.id]); });
+if (B.avisoNivel) o("Restrições", (g[B.tipo] || "Peça") + " " + B.id + ": " + B.avisoNivel, [B.id]);
+if (B.escada && B.escada.calc) c(B.escada.calc.avisos).forEach(function (C) { o("Escadas", "Escada " + B.id + ": " + C, [B.id]); });
+});
+c(l.coberturas).forEach(function (B) { if (B && B.avisoNivel) o("Restrições", "Cobertura " + B.id + ": " + B.avisoNivel, [B.id]); });
+if (p && p.vaosDasParedes && typeof m.avaliarFam === "function") {
+var y = p.vaosDasParedes(l, m.avaliarFam);
+Object.keys(y).forEach(function (B) { if (c(y[B].conflitos).length) o("Vãos", "Parede " + B + ": " + y[B].conflitos.length + " porta(s)/janela(s) sobreposta(s) a outro vão — o vão que encavala não abre (" + y[B].conflitos.join(", ") + ").", [B].concat(y[B].conflitos)); });
+}
+c(l.ambientes).forEach(function (B) { if (B && B.calc) c(B.calc.avisos).forEach(function (C) { o("Ambientes", "Ambiente " + (B.nome ? B.nome + " " : "") + B.id + ": " + C, [B.id]); }); });
+c(l.ambientesAvisos).forEach(function (B) { o("Ambientes", B, []); });
+c(l.forros).forEach(function (B) { if (B) c(B.avisos).forEach(function (C) { o("Forros", "Forro " + B.id + ": " + C, [B.id]); }); });
+var z = b("BimParam", "./bimparam.js");
+if (z && z.marcasAuto) { try { c(z.marcasAuto(l, m).avisos).forEach(function (B) { o("Marcas", B, []); }); } catch (B) {} }
+var A = b("BimFases", "./bimfases.js");
+if (A && A.faseado && A.faseado(l)) c(A.classificar(l, null, m).avisos).forEach(function (B) { o("Fases", B, []); });
+c(l.gruposAvisos).forEach(function (B) { o("Grupos", B, []); });
+return n;
+},
+chaveVistaInicial: function (l) { return "orcapro:bim:vista-inicial:" + d(l || "sem-obra"); }
+};
+a.BimGerenciar = k;
+if (typeof module !== "undefined" && module.exports) module.exports = k;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

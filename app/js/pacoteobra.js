@@ -1,233 +1,157 @@
-/* =====================================================================
- * pacoteobra.js — o PACOTE DA OBRA (motor puro, sem tela)
- *
- * Um arquivo .json gerado junto com o modelo IFC que traz, de uma vez, o
- * que o projeto preparou para a obra:
- *   • vistas   — pontos de vista pré-configurados (câmera, cortes, peças
- *                por GlobalId, cores, cotas), em pastas, com o desenho
- *                original do projetista de cada uma;
- *   • pranchas — as folhas do projeto (A1…A4) e o PDF;
- *   • sondagens — o boletim SPT completo e o relatório em PDF;
- *   • detalhes — a ficha de cada peça pelo carimbo OrcaPRO_Detalhe (o que
- *                o "Detalhe da peça" abre quando não há projeto de concreto);
- *   • imagens / arquivos — o que mora no IndexedDB (recortes, PDFs).
- *
- * O ARQUIVO DA OBRA (.zip) leva o pacote e o modelo .ifc juntos: um arquivo
- * só, para mandar no grupo da obra — quem recebe abre e o sistema abre o
- * modelo e importa o resto (lerObraCompleta).
- *
- * ⚠ VALIDA ANTES DE GRAVAR. Arquivo de outra obra, de outro modelo ou
- *   truncado não pode entrar pela metade: a tela mostra o resumo, a pessoa
- *   confirma, e só então grava. Reimportar o mesmo pacote ATUALIZA (casa
- *   por origemId/id), não duplica.
- * ⚠ Nada de dado de cliente mora aqui: o pacote é da obra e entra na conta.
- * ===================================================================== */
-(function (global) {
-  'use strict';
-  var TIPO = 'orcapro-pacote-obra';
-
-  function txt(v) { return v == null ? '' : String(v); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function tamanhoDataUrl(s) { var i = txt(s).indexOf(','); return i < 0 ? 0 : Math.floor((s.length - i - 1) * 3 / 4); }
-
-  /* os modelos do pacote: "modelos" (lista — arquivo da obra FEDERADO: arquitetura,
-     estrutura, fundação… cada um no seu .ifc, sem juntar) ou o "modelo" único de antes */
-  function modelosDe(p) {
-    var l = arr(p && p.modelos).filter(function (m) { return m && txt(m.arquivo).trim(); });
-    if (l.length) return l;
-    return p && p.modelo && txt(p.modelo.arquivo).trim() ? [p.modelo] : [];
-  }
-
-  function validar(p) {
-    var erros = [], avisos = [];
-    if (!p || typeof p !== 'object') return { ok: false, erros: ['o arquivo não é um pacote (JSON vazio ou inválido)'], avisos: [], resumo: null };
-    if (p.tipo !== TIPO) erros.push('o arquivo não é um pacote da obra do OrçaPRO (tipo "' + txt(p.tipo) + '")');
-    if (!(p.versao >= 1)) erros.push('versão do pacote ausente');
-    var vistas = arr(p.vistas), pranchas = arr(p.pranchas), sond = arr(p.sondagens);
-    var imgs = p.imagens && typeof p.imagens === 'object' ? p.imagens : {}, arqs = p.arquivos && typeof p.arquivos === 'object' ? p.arquivos : {};
-    var bytes = 0; Object.keys(imgs).forEach(function (k) { bytes += tamanhoDataUrl(imgs[k]); });
-    Object.keys(arqs).forEach(function (k) { bytes += Math.floor(txt(arqs[k] && arqs[k].base64).length * 3 / 4); });
-    // referências quebradas: a vista aponta desenho que o pacote não trouxe
-    var refs = 0, refsFaltando = 0;
-    vistas.forEach(function (v) { if (v && v.referencia && v.referencia.chave) { refs++; if (!imgs[v.referencia.chave] && !arqs[v.referencia.chave]) refsFaltando++; } });
-    if (refsFaltando) avisos.push(refsFaltando + ' vista(s) apontam um desenho que não veio no pacote — elas abrem sem o desenho original');
-    var semNome = vistas.filter(function (v) { return !v || !txt(v.nome).trim(); }).length;
-    if (semNome) avisos.push(semNome + ' vista(s) sem nome — ficam de fora');
-    var pastas = {}; vistas.forEach(function (v) { if (v && v.pasta) pastas[txt(v.pasta)] = 1; });
-    var folhas = 0; pranchas.forEach(function (pr) { folhas += arr(pr && pr.folhas).length; });
-    var dets = detalhes(p), brutos = arr(p.detalhes).filter(function (d) { return !!chaveDetalhe(d && d.chave); }).length;
-    if (brutos > dets.length) avisos.push((brutos - dets.length) + ' ficha(s) de detalhe repetem o carimbo de outra — vale a última');
-    var detSemDesenho = dets.filter(function (f) { return f.desenho && !imgs[f.desenho] && !arqs[f.desenho]; }).length;
-    if (detSemDesenho) avisos.push(detSemDesenho + ' ficha(s) de detalhe apontam um desenho que não veio no pacote — abrem sem o desenho');
-    if (!vistas.length && !pranchas.length && !sond.length && !dets.length) erros.push('o pacote não traz vistas, pranchas, sondagem nem fichas de detalhe');
-    return {
-      ok: !erros.length, erros: erros, avisos: avisos,
-      resumo: { nome: txt(p.nome), modelo: modelosDe(p).map(function (m) { return txt(m.arquivo); }).join(', '),
-                revisao: modelosDe(p).map(function (m) { return txt(m.revisao); }).filter(Boolean).join(', '),
-                modelos: modelosDe(p).map(function (m) { return { arquivo: txt(m.arquivo), revisao: txt(m.revisao), disciplina: txt(m.disciplina) }; }),
-                vistas: vistas.length - semNome, pastas: Object.keys(pastas).length, referencias: refs,
-                pranchas: pranchas.length, folhas: folhas, sondagens: sond.length, detalhes: dets.length,
-                imagens: Object.keys(imgs).length, arquivos: Object.keys(arqs).length, megabytes: Math.round(bytes / 1048576 * 10) / 10 }
-    };
-  }
-
-  /* quantos GlobalIds do pacote existem no modelo aberto — o sinal de que é o
-     modelo certo (o pacote da R09 sobre a R06 acharia metade das peças) */
-  function conferirModelo(p, temGid) {
-    var todos = {}, n = 0, achados = 0;
-    arr(p && p.vistas).forEach(function (v) {
-      var vis = (v && v.visibilidade) || {};
-      [vis.isolados, vis.ocultos, vis.raioXAlvo].forEach(function (l) { arr(l).forEach(function (g) { todos[g] = 1; }); });
-      arr(v && v.aparencias).forEach(function (a) { if (a && a.gid) todos[a.gid] = 1; });
-    });
-    Object.keys(todos).forEach(function (g) { n++; if (temGid(g)) achados++; });
-    return { total: n, achados: achados, fracao: n ? achados / n : 1 };
-  }
-
-  /* upsert: o registro novo herda o id do que já existe com a mesma origem */
-  function casar(existentes, novos, chave) {
-    var mapa = {};
-    arr(existentes).forEach(function (e) { var k = txt(e && e[chave]); if (k) mapa[k] = e; });
-    var atualizados = 0, criados = 0;
-    var out = arr(novos).map(function (n) {
-      var k = txt(n && n[chave]), velho = k ? mapa[k] : null;
-      if (velho) { atualizados++; n.id = velho.id; if (velho.miniatura && !n.miniatura) n.miniatura = velho.miniatura; if (velho.comentarios && velho.comentarios.length && !(n.comentarios && n.comentarios.length)) n.comentarios = velho.comentarios; }
-      else criados++;
-      return n;
-    });
-    return { registros: out, atualizados: atualizados, criados: criados };
-  }
-
-  function base64ParaBytes(b64) {
-    var s = txt(b64).replace(/^data:[^,]*,/, '');
-    if (typeof atob === 'function') {
-      var bin = atob(s), u = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      return u;
-    }
-    return typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(s, 'base64')) : null;
-  }
-
-  /* ---------------------------------------------------------------
-   * FICHAS DE DETALHE — o "Detalhe da peça" de quem não tem projeto de
-   * concreto (estaca de madeira, painel de wood frame, ligação metálica).
-   *
-   * O pacote traz `detalhes`: uma ficha por carimbo OrcaPRO_Detalhe — a
-   * MESMA chave que o gerador do modelo grava na peça — com as linhas do
-   * cálculo, o desenho, a vista do pacote que a mostra e a folha da prancha.
-   *
-   * ⚠ CASA POR CARIMBO, NUNCA POR SEMELHANÇA: a ficha "E1-1" abre para a
-   *   peça carimbada "E1-1"; a "E1-10" não é a "E1-1". Só maiúscula/minúscula
-   *   e espaço repetido são ignorados (o carimbo vem digitado no Revit).
-   * ------------------------------------------------------------- */
-  function chaveDetalhe(s) { return txt(s).replace(/\s+/g, ' ').replace(/^ | $/g, '').toUpperCase(); }
-  function detalhes(p) {
-    var out = [], vistos = {};
-    arr(p && p.detalhes).forEach(function (d) {
-      var ch = chaveDetalhe(d && d.chave);
-      if (!ch) return;
-      var pr = d.prancha && d.prancha.pdf ? { pdf: txt(d.prancha.pdf), pagina: Math.max(1, Math.floor(+d.prancha.pagina) || 1), rotulo: txt(d.prancha.rotulo) } : null;
-      var f = { chave: ch, carimbo: txt(d.chave).trim(), titulo: txt(d.titulo).trim() || txt(d.chave).trim(), subtitulo: txt(d.subtitulo),
-                grupo: txt(d.grupo), vista: txt(d.vista), desenho: txt(d.desenho), rotuloDesenho: txt(d.rotuloDesenho), prancha: pr,
-                linhas: arr(d.linhas).filter(function (l) { return Array.isArray(l) && l.length >= 2 && txt(l[0]).trim(); })
-                  .map(function (l) { return [txt(l[0]), txt(l[1])]; }),
-                avisos: arr(d.avisos).map(txt).filter(function (a) { return !!a.trim(); }) };
-      /* carimbo repetido: vale a ÚLTIMA ficha (a do gerador mais novo), e o
-         validar conta — duas fichas para a mesma peça é erro de quem gerou */
-      if (vistos[ch] != null) out[vistos[ch]] = f; else { vistos[ch] = out.length; out.push(f); }
-    });
-    return out;
-  }
-  function mapaDetalhes(lista) { var m = {}; arr(lista).forEach(function (f) { if (f && f.chave) m[f.chave] = f; }); return m; }
-  function ficha(mapa, carimbo) { var ch = chaveDetalhe(carimbo); return ch && mapa && mapa[ch] ? mapa[ch] : null; }
-
-  /* ---------------------------------------------------------------
-   * O ARQUIVO ÚNICO DA OBRA (.zip) — pacote.json + o modelo .ifc
-   *
-   * É o que se manda no grupo da obra: quem recebe abre UM arquivo e o
-   * sistema abre o modelo e importa vistas, pranchas, sondagem e fichas.
-   *
-   * ⚠ zipLer e inflar são INJETADOS (o mesmo acordo do js/bimbcf.js): o
-   *   motor fica testável no Node e o produto não vendoriza biblioteca de zip.
-   * ⚠ O MODELO DO .ZIP TEM DE SER O DO PACOTE. O pacote aponta peças por
-   *   GlobalId de UMA revisão; .zip com o .ifc de outra revisão acharia
-   *   metade das peças — recusa aqui, antes de abrir 25 MB de modelo.
-   * ------------------------------------------------------------- */
-  function ehZip(bytes) {
-    var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
-    return b.length > 22 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4;
-  }
-  function utf8(b) {
-    if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(b);
-    if (typeof Buffer !== 'undefined') return Buffer.from(b).toString('utf8');
-    throw new Error('este navegador não decodifica texto (TextDecoder)');
-  }
-  function nomeBase(s) { var t = txt(s), i = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\')); return i >= 0 ? t.slice(i + 1) : t; }
-  function lerObraCompleta(bytes, opts) {
-    opts = opts || {};
-    var zipLer = opts.zipLer || (global.BimBcf && global.BimBcf.zipLer);
-    if (typeof zipLer !== 'function') return Promise.reject(new Error('o leitor de .zip não carregou nesta tela — recarregue o app'));
-    if (!ehZip(bytes)) return Promise.reject(new Error('o arquivo não é um .zip'));
-    return zipLer(bytes, { inflar: opts.inflar })['catch'](function (e) {
-      /* a mensagem do leitor fala de .bcfzip (é o dono dele); aqui é o arquivo da obra.
-         ⚠ "download pela metade" só quando o índice/entrada está quebrado — navegador sem
-           descompressão NÃO é arquivo ruim, e mandar baixar de novo seria recado que mente */
-      var m = txt(e && e.message).replace(/\.bcfzip/g, '.zip');
-      if (/índice|corrompid|não é um arquivo/.test(m)) throw new Error('o .zip está incompleto ou corrompido — o download terminou? (' + m + ')');
-      throw new Error('não consegui abrir o .zip: ' + m);
-    }).then(function (arqs) {
-      var nomes = Object.keys(arqs).filter(function (n) { return !/\/$/.test(n) && !/(^|\/)__MACOSX\//.test(n); });
-      var jsons = nomes.filter(function (n) { return /\.json$/i.test(n); });
-      var ifcs = nomes.filter(function (n) { return /\.ifc$/i.test(n); });
-      if (!jsons.length) throw new Error('o .zip não traz o pacote da obra (.json)');
-      if (jsons.length > 1) throw new Error('o .zip traz ' + jsons.length + ' arquivos .json — o arquivo da obra leva um pacote só');
-      var p;
-      try { p = JSON.parse((opts.decodificar || utf8)(arqs[jsons[0]])); } catch (e) { throw new Error('o pacote dentro do .zip não é um JSON válido (' + txt(e && e.message) + ')'); }
-      /* 14/10/2026: arquivo da obra FEDERADO — vários .ifc, cada um listado no pacote (p.modelos). Sem a lista, continua um modelo só. */
-      var lista = modelosDe(p).map(function (m) { return nomeBase(m.arquivo); }), listaMin = lista.map(function (n) { return n.toLowerCase(); });
-      if (ifcs.length > 1 && lista.length < 2) throw new Error('o .zip traz ' + ifcs.length + ' modelos .ifc — o pacote é de um modelo só');
-      var lidos = ifcs.map(function (n) { return { nome: nomeBase(n), bytes: arqs[n] }; });
-      if (lista.length > 1) {
-        var sobra = lidos.filter(function (i) { return listaMin.indexOf(i.nome.toLowerCase()) < 0; });
-        if (sobra.length) throw new Error('o .zip traz "' + sobra.map(function (i) { return i.nome; }).join('", "') + '", que o pacote não lista — gere o arquivo da obra de novo');
-        var nomesZip = lidos.map(function (i) { return i.nome.toLowerCase(); });
-        var falta = lista.filter(function (n) { return nomesZip.indexOf(n.toLowerCase()) < 0; });
-        if (lidos.length && falta.length) throw new Error('o pacote lista "' + falta.join('", "') + '" e o .zip não traz — gere o arquivo da obra de novo');
-        lidos.sort(function (a, b) { return listaMin.indexOf(a.nome.toLowerCase()) - listaMin.indexOf(b.nome.toLowerCase()); });   // na ordem do pacote
-        return { pacote: p, ifc: lidos[0] || null, ifcs: lidos };
-      }
-      var ifc = lidos[0] || null;
-      var esperado = lista[0] || '';
-      if (ifc && esperado && esperado.toLowerCase() !== ifc.nome.toLowerCase())
-        throw new Error('o pacote é do modelo "' + esperado + '" e o .zip traz "' + ifc.nome + '" — gere o arquivo da obra de novo');
-      return { pacote: p, ifc: ifc, ifcs: ifc ? [ifc] : [] };
-    });
-  }
-  /* o modelo do pacote já está aberto no visualizador? (pelo nome do arquivo,
-     sem pasta e sem caixa — é o nome que o visualizador guarda) */
-  function modeloAberto(arquivo, abertos) {
-    var alvo = nomeBase(arquivo).toLowerCase();
-    return !!alvo && arr(abertos).some(function (n) { return nomeBase(n).toLowerCase() === alvo; });
-  }
-
-  /* o MESMO modelo em OUTRA revisão está aberto? ("Obra_Completo_R10.ifc"
-     aberto e o arquivo da obra traz o "…_R11.ifc"). Sem isto a importação abria o
-     R11 AO LADO do R10 — o modelo inteiro duas vezes, sobreposto. Só vale para
-     nome com revisão no fim (_Rnn): sem ela não há como dizer que é o mesmo modelo,
-     e a tela não pergunta. Quem decide trocar é a pessoa. */
-  function semRevisao(s) {
-    var m = /^(.*?)[_ -]R\d{1,3}(\.ifc)?$/i.exec(nomeBase(s));
-    return m ? m[1].toLowerCase() : "";
-  }
-  function outraRevisao(arquivo, abertos) {
-    var base = semRevisao(arquivo), alvo = nomeBase(arquivo).toLowerCase();
-    if (!base) return [];
-    return arr(abertos).filter(function (n) { return semRevisao(n) === base && nomeBase(n).toLowerCase() !== alvo; });
-  }
-
-  var PacoteObra = { TIPO: TIPO, validar: validar, modelosDe: modelosDe, conferirModelo: conferirModelo, casar: casar, base64ParaBytes: base64ParaBytes,
-                     chaveDetalhe: chaveDetalhe, detalhes: detalhes, mapaDetalhes: mapaDetalhes, ficha: ficha,
-                     ehZip: ehZip, lerObraCompleta: lerObraCompleta, modeloAberto: modeloAberto, outraRevisao: outraRevisao };
-  global.PacoteObra = PacoteObra;
-  if (typeof module !== 'undefined' && module.exports) module.exports = PacoteObra;
+/*RA:0e16714a477fc48944ef89406be48164:32cf2393f00edd410c4bcde89bbc2f1c*/
+(function (a) {
+'use strict';
+var b = 'orcapro-pacote-obra';
+function c(w) { return w == null ? '' : String(w); }
+function d(w) { return Array.isArray(w) ? w : []; }
+function e(w) { var x = c(w).indexOf(','); return x < 0 ? 0 : Math.floor((w.length - x - 1) * 3 / 4); }
+function f(w) {
+var x = d(w && w.modelos).filter(function (y) { return y && c(y.arquivo).trim(); });
+if (x.length) return x;
+return w && w.modelo && c(w.modelo.arquivo).trim() ? [w.modelo] : [];
+}
+function g(w) {
+var x = [], y = [];
+if (!w || typeof w !== 'object') return { ok: false, erros: ['o arquivo não é um pacote (JSON vazio ou inválido)'], avisos: [], resumo: null };
+if (w.tipo !== b) x.push('o arquivo não é um pacote da obra do OrçaPRO (tipo "' + c(w.tipo) + '")');
+if (!(w.versao >= 1)) x.push('versão do pacote ausente');
+var z = d(w.vistas), A = d(w.pranchas), B = d(w.sondagens);
+var C = w.imagens && typeof w.imagens === 'object' ? w.imagens : {}, D = w.arquivos && typeof w.arquivos === 'object' ? w.arquivos : {};
+var E = 0; Object.keys(C).forEach(function (N) { E += e(C[N]); });
+Object.keys(D).forEach(function (N) { E += Math.floor(c(D[N] && D[N].base64).length * 3 / 4); });
+var F = 0, G = 0;
+z.forEach(function (N) { if (N && N.referencia && N.referencia.chave) { F++; if (!C[N.referencia.chave] && !D[N.referencia.chave]) G++; } });
+if (G) y.push(G + ' vista(s) apontam um desenho que não veio no pacote — elas abrem sem o desenho original');
+var H = z.filter(function (N) { return !N || !c(N.nome).trim(); }).length;
+if (H) y.push(H + ' vista(s) sem nome — ficam de fora');
+var I = {}; z.forEach(function (N) { if (N && N.pasta) I[c(N.pasta)] = 1; });
+var J = 0; A.forEach(function (N) { J += d(N && N.folhas).length; });
+var K = l(w), L = d(w.detalhes).filter(function (N) { return !!k(N && N.chave); }).length;
+if (L > K.length) y.push((L - K.length) + ' ficha(s) de detalhe repetem o carimbo de outra — vale a última');
+var M = K.filter(function (N) { return N.desenho && !C[N.desenho] && !D[N.desenho]; }).length;
+if (M) y.push(M + ' ficha(s) de detalhe apontam um desenho que não veio no pacote — abrem sem o desenho');
+if (!z.length && !A.length && !B.length && !K.length) x.push('o pacote não traz vistas, pranchas, sondagem nem fichas de detalhe');
+return {
+ok: !x.length, erros: x, avisos: y,
+resumo: { nome: c(w.nome), modelo: f(w).map(function (N) { return c(N.arquivo); }).join(', '),
+revisao: f(w).map(function (N) { return c(N.revisao); }).filter(Boolean).join(', '),
+modelos: f(w).map(function (N) { return { arquivo: c(N.arquivo), revisao: c(N.revisao), disciplina: c(N.disciplina) }; }),
+vistas: z.length - H, pastas: Object.keys(I).length, referencias: F,
+pranchas: A.length, folhas: J, sondagens: B.length, detalhes: K.length,
+imagens: Object.keys(C).length, arquivos: Object.keys(D).length, megabytes: Math.round(E / 1048576 * 10) / 10 }
+};
+}
+function h(w, x) {
+var y = {}, z = 0, A = 0;
+d(w && w.vistas).forEach(function (B) {
+var C = (B && B.visibilidade) || {};
+[C.isolados, C.ocultos, C.raioXAlvo].forEach(function (D) { d(D).forEach(function (E) { y[E] = 1; }); });
+d(B && B.aparencias).forEach(function (D) { if (D && D.gid) y[D.gid] = 1; });
+});
+Object.keys(y).forEach(function (B) { z++; if (x(B)) A++; });
+return { total: z, achados: A, fracao: z ? A / z : 1 };
+}
+function i(w, x, y) {
+var z = {};
+d(w).forEach(function (D) { var E = c(D && D[y]); if (E) z[E] = D; });
+var A = 0, B = 0;
+var C = d(x).map(function (D) {
+var E = c(D && D[y]), F = E ? z[E] : null;
+if (F) { A++; D.id = F.id; if (F.miniatura && !D.miniatura) D.miniatura = F.miniatura; if (F.comentarios && F.comentarios.length && !(D.comentarios && D.comentarios.length)) D.comentarios = F.comentarios; }
+else B++;
+return D;
+});
+return { registros: C, atualizados: A, criados: B };
+}
+function j(w) {
+var x = c(w).replace(/^data:[^,]*,/, '');
+if (typeof atob === 'function') {
+var y = atob(x), z = new Uint8Array(y.length);
+for (var A = 0; A < y.length; A++) z[A] = y.charCodeAt(A);
+return z;
+}
+return typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(x, 'base64')) : null;
+}
+function k(w) { return c(w).replace(/\s+/g, ' ').replace(/^ | $/g, '').toUpperCase(); }
+function l(w) {
+var x = [], y = {};
+d(w && w.detalhes).forEach(function (z) {
+var A = k(z && z.chave);
+if (!A) return;
+var B = z.prancha && z.prancha.pdf ? { pdf: c(z.prancha.pdf), pagina: Math.max(1, Math.floor(+z.prancha.pagina) || 1), rotulo: c(z.prancha.rotulo) } : null;
+var C = { chave: A, carimbo: c(z.chave).trim(), titulo: c(z.titulo).trim() || c(z.chave).trim(), subtitulo: c(z.subtitulo),
+grupo: c(z.grupo), vista: c(z.vista), desenho: c(z.desenho), rotuloDesenho: c(z.rotuloDesenho), prancha: B,
+linhas: d(z.linhas).filter(function (D) { return Array.isArray(D) && D.length >= 2 && c(D[0]).trim(); })
+.map(function (D) { return [c(D[0]), c(D[1])]; }),
+avisos: d(z.avisos).map(c).filter(function (D) { return !!D.trim(); }) };
+if (y[A] != null) x[y[A]] = C; else { y[A] = x.length; x.push(C); }
+});
+return x;
+}
+function m(w) { var x = {}; d(w).forEach(function (y) { if (y && y.chave) x[y.chave] = y; }); return x; }
+function n(w, x) { var y = k(x); return y && w && w[y] ? w[y] : null; }
+function o(w) {
+var x = w instanceof Uint8Array ? w : new Uint8Array(w || []);
+return x.length > 22 && x[0] === 0x50 && x[1] === 0x4b && x[2] === 3 && x[3] === 4;
+}
+function p(w) {
+if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(w);
+if (typeof Buffer !== 'undefined') return Buffer.from(w).toString('utf8');
+throw new Error('este navegador não decodifica texto (TextDecoder)');
+}
+function q(w) { var x = c(w), y = Math.max(x.lastIndexOf('/'), x.lastIndexOf('\\')); return y >= 0 ? x.slice(y + 1) : x; }
+function r(w, x) {
+x = x || {};
+var y = x.zipLer || (a.BimBcf && a.BimBcf.zipLer);
+if (typeof y !== 'function') return Promise.reject(new Error('o leitor de .zip não carregou nesta tela — recarregue o app'));
+if (!o(w)) return Promise.reject(new Error('o arquivo não é um .zip'));
+return y(w, { inflar: x.inflar })['catch'](function (z) {
+var A = c(z && z.message).replace(/\.bcfzip/g, '.zip');
+if (/índice|corrompid|não é um arquivo/.test(A)) throw new Error('o .zip está incompleto ou corrompido — o download terminou? (' + A + ')');
+throw new Error('não consegui abrir o .zip: ' + A);
+}).then(function (z) {
+var A = Object.keys(z).filter(function (M) { return !/\/$/.test(M) && !/(^|\/)__MACOSX\//.test(M); });
+var B = A.filter(function (M) { return /\.json$/i.test(M); });
+var C = A.filter(function (M) { return /\.ifc$/i.test(M); });
+if (!B.length) throw new Error('o .zip não traz o pacote da obra (.json)');
+if (B.length > 1) throw new Error('o .zip traz ' + B.length + ' arquivos .json — o arquivo da obra leva um pacote só');
+var D;
+try { D = JSON.parse((x.decodificar || p)(z[B[0]])); } catch (M) { throw new Error('o pacote dentro do .zip não é um JSON válido (' + c(M && M.message) + ')'); }
+var E = f(D).map(function (M) { return q(M.arquivo); }), F = E.map(function (M) { return M.toLowerCase(); });
+if (C.length > 1 && E.length < 2) throw new Error('o .zip traz ' + C.length + ' modelos .ifc — o pacote é de um modelo só');
+var G = C.map(function (M) { return { nome: q(M), bytes: z[M] }; });
+if (E.length > 1) {
+var H = G.filter(function (M) { return F.indexOf(M.nome.toLowerCase()) < 0; });
+if (H.length) throw new Error('o .zip traz "' + H.map(function (M) { return M.nome; }).join('", "') + '", que o pacote não lista — gere o arquivo da obra de novo');
+var I = G.map(function (M) { return M.nome.toLowerCase(); });
+var J = E.filter(function (M) { return I.indexOf(M.toLowerCase()) < 0; });
+if (G.length && J.length) throw new Error('o pacote lista "' + J.join('", "') + '" e o .zip não traz — gere o arquivo da obra de novo');
+G.sort(function (M, N) { return F.indexOf(M.nome.toLowerCase()) - F.indexOf(N.nome.toLowerCase()); });
+return { pacote: D, ifc: G[0] || null, ifcs: G };
+}
+var K = G[0] || null;
+var L = E[0] || '';
+if (K && L && L.toLowerCase() !== K.nome.toLowerCase())
+throw new Error('o pacote é do modelo "' + L + '" e o .zip traz "' + K.nome + '" — gere o arquivo da obra de novo');
+return { pacote: D, ifc: K, ifcs: K ? [K] : [] };
+});
+}
+function s(w, x) {
+var y = q(w).toLowerCase();
+return !!y && d(x).some(function (z) { return q(z).toLowerCase() === y; });
+}
+function t(w) {
+var x = /^(.*?)[_ -]R\d{1,3}(\.ifc)?$/i.exec(q(w));
+return x ? x[1].toLowerCase() : "";
+}
+function u(w, x) {
+var y = t(w), z = q(w).toLowerCase();
+if (!y) return [];
+return d(x).filter(function (A) { return t(A) === y && q(A).toLowerCase() !== z; });
+}
+var v = { TIPO: b, validar: g, modelosDe: f, conferirModelo: h, casar: i, base64ParaBytes: j,
+chaveDetalhe: k, detalhes: l, mapaDetalhes: m, ficha: n,
+ehZip: o, lerObraCompleta: r, modeloAberto: s, outraRevisao: u };
+a.PacoteObra = v;
+if (typeof module !== 'undefined' && module.exports) module.exports = v;
 })(typeof window !== 'undefined' ? window : this);

@@ -1,503 +1,425 @@
-/* =====================================================================
- * inflote.js — LOTEAMENTO (INF-5, NativBIM Infra). Motor PURO (ES5, Node-testável), sem DOM. A tela é js/inflotesui.js.
- *
- * O QUE FAZ (nada é recalculado aqui que outra ferramenta já calcula: as ruas vêm dos eixos da INF-3 e das seções-tipo da INF-4, a declividade da superfície da INF-1):
- *   gleba (polígono) → restrições desenhadas e DESCONTADAS da área loteável, cada uma com a fonte legal → sistema viário → quadras →
- *   lotes (frente-alvo × profundidade, ou número de lotes) → áreas públicas → quadro de áreas que FECHA em 100 % (ou reprova).
- *
- * AS RESTRIÇÕES (texto vigente lido no planalto.gov.br em 06/12/2026 — compilados L6766compilado e L12651compilado):
- *   · APP de curso d'água — Lei 12.651/2012, art. 4º, I: faixa marginal, medida da borda da CALHA DO LEITO REGULAR, de 30 m (curso com menos de 10 m de largura),
- *     50 m (10 a 50 m), 100 m (50 a 200 m), 200 m (200 a 600 m) e 500 m (mais de 600 m). Só perene e intermitente (os efêmeros não geram APP).
- *     Em ÁREA URBANA CONSOLIDADA (art. 3º, XXVI) o município pode definir faixa diferente — art. 4º, §10 (Lei 14.285/2021) — e a Lei 6.766/1979, art. 4º, III-B
- *     (incluído pela Lei 14.285/2021) manda a lei municipal definir a faixa não edificável de cada trecho de margem. O motor SÓ troca os 30/50/100/200/500 m
- *     quando a pessoa marca "área urbana consolidada" E informa a faixa do município; sem isso vale o Código Florestal.
- *   · Faixa não edificável de RODOVIA — Lei 6.766/1979, art. 4º, III (redação da Lei 13.913/2019): 15 m de cada lado da faixa de domínio, que lei municipal pode
- *     reduzir até 5 m. De FERROVIA — art. 4º, III-A (Lei 14.285/2021): 15 m de cada lado da faixa de domínio. (O pedido citava "III e III-A" para águas e faixas:
- *     no texto vigente o III é a rodovia, o III-A a ferrovia e o III-B os cursos d'água — o motor cita assim.)
- *   · Declividade ≥ 30 % — Lei 6.766/1979, art. 3º, parágrafo único, III: não se parcela "salvo exigências específicas das autoridades competentes".
- *   · Lote — art. 4º, II: 125 m² e frente de 5 m, "salvo quando o loteamento se destinar a urbanização específica" (ou HIS aprovado). A legislação estadual/municipal mais
- *     restritiva SOBREPÕE: os campos do município (lote mínimo, frente mínima) valem quando maiores.
- *   · Áreas de circulação, equipamentos e espaços livres — art. 4º, I: "proporcionais à densidade prevista pelo plano diretor ou por lei municipal". NENHUM percentual
- *     é inventado: os campos do município começam vazios e o quadro diz "parâmetro do município — informe".
- *
- * GEOMETRIA: js/infloteregiao.js (região = lista de anéis com rótulo por aresta). A ORDEM de precedência para o quadro não contar nada duas vezes:
- *   APP → faixa não edificável → declividade → sistema viário → áreas públicas desenhadas → lotes → remanescente de quadra. A soma fecha com a gleba (confere no quadro).
- * CONVENÇÕES: x leste, z sul (o norte do projeto é −z); azimute horário a partir do norte do projeto; anguloNorte da implantação leva ao norte verdadeiro (js/infeixo.js).
- * Teste: node tools/test-inflote.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function GR() { return dep("InfLoteRegiao", "./infloteregiao.js"); }
-  function EX() { return dep("InfEixo", "./infeixo.js"); }
-  function VS() { return dep("InfViaSecao", "./infviasecao.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function fm(v, c) { return fin(Number(v)) && v != null ? (Math.round(Number(v) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ",") : "—"; }
-  function dois(k) { return (k < 10 ? "0" : "") + k; }
-
-  /* ---------- as fontes legais (texto que vai ao memorial e à tela) ---------- */
-  var LEIS = {
-    l6766: "https://www.planalto.gov.br/ccivil_03/leis/l6766compilado.htm",
-    l12651: "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12651compilado.htm"
-  };
-  var FONTES = {
-    app: "Lei 12.651/2012, art. 4º, I, alíneas a a e (faixa marginal de curso d'água natural perene ou intermitente, medida da borda da calha do leito regular)",
-    appUrbana: "Lei 12.651/2012, art. 4º, §10 (área urbana consolidada: faixa marginal definida por lei municipal, ouvidos os conselhos de meio ambiente) e Lei 6.766/1979, art. 4º, III-B",
-    rodovia: "Lei 6.766/1979, art. 4º, III (redação da Lei 13.913/2019): faixa não edificável de, no mínimo, 15 m de cada lado da faixa de domínio, que lei municipal ou distrital pode reduzir até 5 m",
-    ferrovia: "Lei 6.766/1979, art. 4º, III-A (redação da Lei 14.285/2021): faixa não edificável de, no mínimo, 15 m de cada lado da faixa de domínio",
-    nascente: "Lei 12.651/2012, art. 4º, IV: área no entorno das nascentes e dos olhos d'água perenes, qualquer que seja a situação topográfica, no raio mínimo de 50 m",
-    decl: "Lei 6.766/1979, art. 3º, parágrafo único, III: terreno com declividade igual ou superior a 30 %, salvo exigências específicas das autoridades competentes",
-    lote: "Lei 6.766/1979, art. 4º, II: lote de, no mínimo, 125 m² e frente de 5 m, salvo urbanização específica ou conjunto habitacional de interesse social aprovado (e legislação estadual ou municipal mais restritiva)",
-    publicas: "Lei 6.766/1979, art. 4º, I: áreas para sistema viário, equipamentos urbanos e comunitários e espaços livres de uso público proporcionais à densidade prevista pelo plano diretor ou por lei municipal (os percentuais são do município)",
-    comunitarios: "Lei 6.766/1979, art. 4º, §2º: equipamentos comunitários são os públicos de educação, cultura, saúde, lazer e similares",
-    zona: "Lei 6.766/1979, art. 4º, §1º: usos permitidos e índices urbanísticos (lotes, coeficientes) são da legislação municipal de cada zona"
-  };
-  var MIN_FEDERAL = { area: 125, frente: 5 };
-  var PARAM_MUNICIPIO = [
-    { k: "loteMinM2", rot: "Lote mínimo do município (m²)", dica: "Legislação municipal ou estadual mais restritiva que os 125 m² da Lei 6.766, art. 4º, II" },
-    { k: "frenteMinM", rot: "Frente mínima do município (m)", dica: "Idem, mais restritiva que os 5 m do art. 4º, II" },
-    { k: "pctAreaPublica", rot: "Áreas públicas total — mínimo (%)", dica: "Plano diretor ou lei municipal (art. 4º, I)" },
-    { k: "pctViario", rot: "Sistema viário (%)", dica: "Se a lei municipal fixar" },
-    { k: "pctVerde", rot: "Área verde / espaço livre — mínimo (%)", dica: "Se a lei municipal fixar" },
-    { k: "pctInstitucional", rot: "Institucional / equipamento comunitário — mínimo (%)", dica: "Se a lei municipal fixar" },
-    { k: "recuoFrontal", rot: "Recuo frontal (m)", dica: "Lei de uso e ocupação do município" },
-    { k: "recuoLateral", rot: "Recuo lateral (m)", dica: "Idem" },
-    { k: "recuoFundos", rot: "Recuo de fundos (m)", dica: "Idem" },
-    { k: "taxaOcupacao", rot: "Taxa de ocupação máxima (%)", dica: "Idem" },
-    { k: "coefAproveitamento", rot: "Coeficiente de aproveitamento máximo", dica: "Idem" },
-    { k: "acrescimoEsquina", rot: "Acréscimo de frente em lote de esquina (m)", dica: "Se a lei municipal exigir lote de esquina maior" },
-    { k: "faixaMarginalUrbana", rot: "Faixa marginal de curso d'água em área urbana consolidada (m)", dica: "Lei municipal — Lei 12.651, art. 4º, §10; Lei 6.766, art. 4º, III-B" },
-    { k: "reducaoRodovia", rot: "Faixa não edificável de rodovia reduzida por lei municipal (m, 5 a 15)", dica: "Lei 6.766, art. 4º, III (Lei 13.913/2019)" }
-  ];
-  var TIPOS_AREA = { viario: "Sistema viário", verde: "Área verde / espaço livre", institucional: "Institucional (equipamento comunitário)", app: "APP" };
-
-  /* faixa de APP pela largura do curso d'água (Lei 12.651, art. 4º, I). Nos limites 10, 50 e 200 m a lei é ambígua ("de 10 a 50", "de 50 a 200", "de 200 a 600"); 600 é só da alínea d ("superior a 600" é a e):
-     vale a faixa MAIOR (lado da proteção) — e o motor diz isso. */
-  function faixaApp(largura) {
-    var l = num(largura, NaN);
-    if (!fin(l) || l <= 0) return null;
-    if (l < 10) return { m: 30, alinea: "a", regra: "menos de 10 m de largura" };
-    if (l < 50) return { m: 50, alinea: "b", regra: "de 10 a 50 m de largura" };
-    if (l < 200) return { m: 100, alinea: "c", regra: "de 50 a 200 m de largura" };
-    if (l <= 600) return { m: 200, alinea: "d", regra: "de 200 a 600 m de largura" };   /* 600 exato é da alínea d; a e é "superior a 600" */
-    return { m: 500, alinea: "e", regra: "mais de 600 m de largura" };
-  }
-  function faixaAppComBorda(largura) {
-    var l = num(largura, NaN), f = faixaApp(l);
-    if (f && (l === 10 || l === 50 || l === 200)) { f = faixaApp(l + 1e-9); f.regra += " (largura exatamente no limite: adotada a faixa maior, a da alínea seguinte)"; }
-    return f;
-  }
-
-  /* ---------- a definição normalizada ---------- */
-  function pt(q) { return { x: r4(num(q && q.x, 0)), z: r4(num(q && q.z, 0)) }; }
-  function normalizar(d) {
-    d = d || {};
-    var P = d.parcelamento || {}, M = d.municipio || {}, m = {};
-    PARAM_MUNICIPIO.forEach(function (p) { m[p.k] = num(M[p.k], null); });
-    m.base = M.base === "loteavel" ? "loteavel" : "gleba";
-    return {
-      id: txt(d.id), nome: txt(d.nome) || "Loteamento",
-      gleba: arr(d.gleba).map(pt),
-      cursos: arr(d.cursos).map(function (c, i) { return { id: txt(c.id) || ("c" + (i + 1)), nome: txt(c.nome) || ("Curso d'água " + (i + 1)), largura: num(c.largura, null), regime: c.regime === "efemero" ? "efemero" : (c.regime === "intermitente" ? "intermitente" : "perene"), nasce: c.nasce === true, pts: arr(c.pts).map(pt) }; }),
-      faixas: arr(d.faixas).map(function (f, i) { return { id: txt(f.id) || ("f" + (i + 1)), nome: txt(f.nome) || ("Faixa " + (i + 1)), tipo: f.tipo === "ferrovia" ? "ferrovia" : "rodovia", dominio: num(f.dominio, null), pts: arr(f.pts).map(pt) }; }),
-      areas: arr(d.areas).map(function (a, i) { return { id: txt(a.id) || ("a" + (i + 1)), tipo: TIPOS_AREA[a.tipo] ? a.tipo : "verde", nome: txt(a.nome) || ("Área " + (i + 1)), pts: arr(a.pts).map(pt) }; }),
-      ruas: arr(d.ruas).map(function (r, i) { return { eixoId: txt(r.eixoId), nome: txt(r.nome), secaoId: txt(r.secaoId), largura: num(r.largura, null) }; }),
-      urbanaConsolidada: d.urbanaConsolidada === true,
-      declividade: { ativa: !(d.declividade && d.declividade.ativa === false), limite: num(d.declividade && d.declividade.limite, 30), ilhaMin: num(d.declividade && d.declividade.ilhaMin, 100) },
-      parcelamento: { modo: P.modo === "numero" ? "numero" : "frente", frente: num(P.frente, null), prof: num(P.prof, null), n: num(P.n, null) },
-      municipio: m
-    };
-  }
-
-  /* ---------- rumo e distância de cada lado ---------- */
-  function ladosDe(p, norte) {
-    var X = EX(), out = [], n = p.length, i;
-    for (i = 0; i < n; i++) {
-      var a = p[i], b = p[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz), az = Math.atan2(dx, -dz); if (az < 0) az += 2 * Math.PI;
-      var g = ((az * 180 / Math.PI + num(norte, 0)) % 360 + 360) % 360;
-      out.push({ de: i + 1, para: (i + 1) % n + 1, dist: r2(L), distExata: L, azimute: g, az: X ? X.azTxt(az, norte) : fm(g, 4), rumo: X ? X.rumoTxt(az, norte) : "" });
-    }
-    return out;
-  }
-
-  /* ---------- cadeias de frente (lados rotulados "via", seguidos, sem curva de mais de 20°) ---------- */
-  function giroEntre(a0, a1, b0, b1) {
-    var d1 = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]), d2 = Math.atan2(b1[1] - b0[1], b1[0] - b0[0]), g = d2 - d1;
-    while (g > Math.PI) g -= 2 * Math.PI; while (g < -Math.PI) g += 2 * Math.PI;
-    return Math.abs(g) * 180 / Math.PI;
-  }
-  function cadeiasDeFrente(an, rotulo, giroMax) {
-    rotulo = rotulo || "via"; giroMax = giroMax == null ? 20 : giroMax;
-    var p = an.p, t = an.t, n = p.length, i, ini = [], cad = [];
-    function eh(i) { return t[(i + n) % n] === rotulo; }
-    function quebra(i) { return !eh(i - 1) || giroEntre(p[(i - 1 + n) % n], p[i], p[i], p[(i + 1) % n]) > giroMax; }
-    for (i = 0; i < n; i++) if (eh(i) && quebra(i)) ini.push(i);
-    if (!ini.length && n && eh(0)) ini.push(0);
-    ini.forEach(function (i0) {
-      var pts = [p[i0].slice()], k = i0, comp = 0, guarda = 0;
-      while (guarda++ <= n) {
-        var a = p[k % n], b = p[(k + 1) % n]; pts.push(b.slice()); comp += Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2));
-        var prox = (k + 1) % n;
-        if (!eh(prox) || prox === i0 || giroEntre(a, b, b, p[(prox + 1) % n]) > giroMax) break;
-        k++;
-      }
-      var antes = (i0 - 1 + n) % n, depois = (k + 1) % n;
-      cad.push({ pts: pts, comp: comp, i0: i0, iN: k % n, cantoIni: eh(antes), cantoFim: eh(depois) });
-    });
-    return cad;
-  }
-  function ponto2(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
-  /* ponto e normal (à esquerda do sentido, que é para dentro da quadra) a s metros do início da cadeia */
-  function emCadeia(cad, s) {
-    var P = cad.pts, acc = 0, i;
-    for (i = 0; i + 1 < P.length; i++) {
-      var dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], L = Math.sqrt(dx * dx + dz * dz);
-      if (s <= acc + L + 1e-9 || i + 2 === P.length) { var t = L > 0 ? Math.max(0, Math.min(1, (s - acc) / L)) : 0; return { p: ponto2(P[i], P[i + 1], t), n: [-dz / L, dx / L], i: i }; }
-      acc += L;
-    }
-    return null;
-  }
-  /* o pedaço da cadeia entre s0 e s1 e o desvio para dentro, a prof metros: polígono (a faixa que vira o lote) */
-  function celulaDe(cad, s0, s1, prof) {
-    var P = cad.pts, acc = [0], i, a = emCadeia(cad, s0), b = emCadeia(cad, s1), frente = [a], nor = [a.n];
-    for (i = 1; i < P.length; i++) acc.push(acc[i - 1] + Math.sqrt(Math.pow(P[i][0] - P[i - 1][0], 2) + Math.pow(P[i][1] - P[i - 1][1], 2)));
-    for (i = 1; i + 1 < P.length; i++) {
-      if (acc[i] > s0 + 1e-9 && acc[i] < s1 - 1e-9) {
-        var d1 = [P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]], d2 = [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]], l1 = Math.sqrt(d1[0] * d1[0] + d1[1] * d1[1]), l2 = Math.sqrt(d2[0] * d2[0] + d2[1] * d2[1]);
-        var n1 = [-d1[1] / l1, d1[0] / l1], n2 = [-d2[1] / l2, d2[0] / l2], bx = n1[0] + n2[0], bz = n1[1] + n2[1], lb = Math.sqrt(bx * bx + bz * bz) || 1, cos = Math.max(0.5, lb / 2);
-        frente.push(P[i].slice()); nor.push([bx / lb / cos, bz / lb / cos]);
-      }
-    }
-    frente.push(b); nor.push(b.n);
-    var anel = frente.map(function (q) { return q.p || q; });
-    var fundo = [], k;
-    for (k = frente.length - 1; k >= 0; k--) { var q = frente[k].p || frente[k], nn = nor[k]; fundo.push([q[0] + nn[0] * prof, q[1] + nn[1] * prof]); }
-    return anel.concat(fundo);
-  }
-
-  /* ---------- lote: medidas e verificação ---------- */
-  /* `ger` = a cadeia de frente da QUADRA em que o lote foi gerado: a frente do lote (e o mínimo de 5 m) é o que ele tem NESSA cadeia, não o lado maior — o lote de esquina
-     tem outro lado na rua transversal, que não é a frente que o parcelamento lhe deu. Sem `ger` (lote avulso) vale a maior cadeia. */
-  function medirLote(an, G, ger) {
-    var cad = cadeiasDeFrente(an, "via", 20).filter(function (c) { return c.comp >= 1; }).sort(function (a, b) { return b.comp - a.comp; });
-    var area = G.areaPts(an.p), per = G.perimetroPts(an.p), frente = cad.length ? cad[0].comp : 0;
-    if (ger && ger.pts && cad.length) {
-      var soma = 0, n = an.p.length, i;
-      for (i = 0; i < n; i++) {
-        if (an.t[i] !== "via") continue;
-        var a = an.p[i], b = an.p[(i + 1) % n], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
-        if (G.distPolilinha(mx, mz, ger.pts) < 1e-3) soma += Math.sqrt(Math.pow(b[0] - a[0], 2) + Math.pow(b[1] - a[1], 2));
-      }
-      frente = soma;
-    }
-    return { area: area, perimetro: per, frente: frente, nFrentes: cad.length, esquina: cad.length >= 2, fundoMedio: frente > 0 ? area / frente : 0 };
-  }
-  function verificarLote(l, min) {
-    var motivos = [];
-    if (l.frente <= 0) motivos.push("sem frente para via pública (nenhum lado dá para a rua)");
-    if (l.area + 1e-9 < min.area) motivos.push("área de " + fm(l.area, 2) + " m² abaixo do mínimo de " + fm(min.area, 2) + " m² (" + min.fonteArea + ")");
-    if (l.frente > 0 && l.frente + 1e-9 < min.frente) motivos.push("frente de " + fm(l.frente, 2) + " m abaixo do mínimo de " + fm(min.frente, 2) + " m (" + min.fonteFrente + ")");
-    return motivos;
-  }
-  function minimos(m) {
-    var a = MIN_FEDERAL.area, f = MIN_FEDERAL.frente, fa = "Lei 6.766/1979, art. 4º, II", ff = "Lei 6.766/1979, art. 4º, II";
-    if (fin(m.loteMinM2) && m.loteMinM2 > a) { a = m.loteMinM2; fa = "mínimo do município"; }
-    if (fin(m.frenteMinM) && m.frenteMinM > f) { f = m.frenteMinM; ff = "mínimo do município"; }
-    return { area: a, frente: f, fonteArea: fa, fonteFrente: ff };
-  }
-
-  /* ---------- dividir uma quadra em lotes ---------- */
-  function dividirQuadra(quadra, par, G, minimo, acrescimoEsquina) {
-    var rem = quadra.regiao, lotes = [], cads = [];
-    var contorno = quadra.regiao.filter(function (a) { return G.areaPts(a.p) > 0; });
-    contorno.forEach(function (a) { cadeiasDeFrente(a, "via", 20).forEach(function (c) { if (c.comp >= 1) cads.push(c); }); });
-    cads.sort(function (a, b) { return b.comp - a.comp; });
-    if (!(par.prof > 0) || (par.modo === "frente" && !(par.frente > 0)) || (par.modo === "numero" && !(par.n > 0)) || !cads.length) return { lotes: [], resto: rem };
-    var soma = cads.reduce(function (s, c) { return s + c.comp; }, 0);
-    cads.forEach(function (c) {
-      var n = par.modo === "numero" ? Math.max(1, Math.round(par.n * c.comp / soma)) : Math.max(1, Math.round(c.comp / par.frente)), w = [], i;
-      var acr = fin(acrescimoEsquina) && acrescimoEsquina > 0 ? acrescimoEsquina : 0, base = c.comp / n, nc = (c.cantoIni ? 1 : 0) + (c.cantoFim ? 1 : 0);
-      if (acr > 0 && nc > 0 && n > nc) { var nb = (c.comp - nc * (base + acr)) / (n - nc); for (i = 0; i < n; i++) w.push((i === 0 && c.cantoIni) || (i === n - 1 && c.cantoFim) ? base + acr : nb); }
-      else for (i = 0; i < n; i++) w.push(base);
-      var s0 = 0;
-      for (i = 0; i < n; i++) {
-        var s1 = i === n - 1 ? c.comp : s0 + w[i], cel = G.regiao(celulaDe(c, s0, s1, par.prof), "");
-        s0 = s1;
-        if (!cel.length) continue;
-        var parte = G.intersecao(rem, cel).filter(function (a) { return G.areaPts(a.p) > 1e-6; });
-        if (!parte.length) continue;
-        parte.sort(function (a, b) { return G.areaPts(b.p) - G.areaPts(a.p); });
-        var an = parte[0], ar = G.areaPts(an.p);
-        if (ar < 0.5) continue;
-        lotes.push({ anel: an, ordem: lotes.length, cadeia: c });
-        rem = G.diferenca(rem, [an]);
-      }
-    });
-    return { lotes: lotes, resto: rem };
-  }
-
-  /* prolonga a 1ª e a última perna da linha (curso, rodovia) em `m` metros quando a ponta está FORA da gleba ou sobre a divisa: o curso continua para além do desenho e a
-     faixa de uma saída OBLÍQUA tem de cobrir o canto; o recorte pela gleba limpa o excesso. Ponta DENTRO da gleba fica como está (o curso acaba ali). `nasce` = o 1º ponto é a
-     nascente: ali a ponta não é prolongada (o raio de 50 m é somado à parte). */
-  function prolongar(pp, m, fechado, G0, G, nasce) {
-    var P = pp.map(function (q) { return [q[0], q[1]]; }), n = P.length;
-    if (n < 2 || !(m > 0)) return P;
-    function livre(q) { return !(G.contem(G0, q[0], q[1]) && G.distPolilinha(q[0], q[1], fechado) > 0.5); }
-    function alem(a, b) { var dx = b[0] - a[0], dz = b[1] - a[1], L = Math.sqrt(dx * dx + dz * dz); return L > 1e-9 ? [b[0] + dx / L * m, b[1] + dz / L * m] : null; }
-    var fim = livre(P[n - 1]) ? alem(P[n - 2], P[n - 1]) : null, ini = !nasce && livre(P[0]) ? alem(P[1], P[0]) : null;
-    P.capFim = !fim; P.capIni = !ini;   /* ponta que ficou DENTRO da gleba: a faixa fecha com meio círculo (lado seguro: nunca mais curta que a lei) */
-    if (fim) P.push(fim);
-    if (ini) P.unshift(ini);
-    return P;
-  }
-  /* círculo de raio r CIRCUNSCRITO (128 lados: nunca menor que o raio da lei) */
-  function circulo(c, r, tag, G) {
-    var n = 128, R = r / Math.cos(Math.PI / n), P = [], i;
-    for (i = 0; i < n; i++) P.push([c[0] + R * Math.cos(2 * Math.PI * i / n), c[1] + R * Math.sin(2 * Math.PI * i / n)]);
-    return G.regiao(P, tag);
-  }
-
-  /* ---------- a conta toda ---------- */
-  /* ctx = { eixos: { id: { nome, pts:[{x,z}] } }, secoes: { id: { largura, nome } }, declividade: { tris:[[[x,z],[x,z],[x,z]]…], pct:[…] } | { S } , anguloNorte } */
-  function calcular(defIn, ctx) {
-    var G = GR(), d = normalizar(defIn), c = ctx || {}, avisos = [], pend = [];
-    var out = { ok: false, def: d, avisos: avisos, pendencias: pend, fontes: [], leis: LEIS, norte: num(c.anguloNorte, 0) };
-    if (!G) { out.motivo = "O motor de geometria (js/infloteregiao.js) não carregou."; return out; }
-    if (d.gleba.length < 3) { out.motivo = "Desenhe a gleba (polígono com 3 vértices ou mais) ou traga a divisa do terreno."; return out; }
-    var gp = d.gleba.map(function (q) { return [q.x, q.z]; }), G0 = G.regiao(gp, "gleba");
-    if (seCruza(gp)) { out.motivo = "O contorno da gleba se cruza: redesenhe sem cruzar as linhas."; return out; }   /* antes da área: a gravata simétrica tem área ZERO e a mensagem certa é a do cruzamento */
-    if (!G0.length) { out.motivo = "A gleba tem área nula."; return out; }
-    var A0 = G.area(G0), mun = d.municipio, min = minimos(mun);
-    out.gleba = { anel: G0[0], area: A0, perimetro: G.perimetro(G0), lados: ladosDe(G0[0].p, out.norte), vertices: G0[0].p.length };
-
-    /* 1. leito, APP e faixa não edificável de curso d'água / rodovia / ferrovia */
-    var fechado = G0[0].p.concat([G0[0].p[0]]);
-    var leitoL = [], domL = [], appL = [], faixaL = [], restr = [];
-    d.cursos.forEach(function (cu) {
-      if (cu.pts.length < 2) return;
-      var pp0 = G.simplificar(cu.pts.map(function (q) { return [q.x, q.z]; }), 0.05);
-      if (cu.regime === "efemero") { avisos.push(cu.nome + ": curso EFÊMERO não gera APP (Lei 12.651, art. 4º, I: só perenes e intermitentes) — nada foi descontado."); restr.push({ id: cu.id, nome: cu.nome, tipo: "app", descontado: false, fonte: FONTES.app }); return; }
-      var largura = cu.largura, fa = faixaAppComBorda(largura), urb = d.urbanaConsolidada && fin(mun.faixaMarginalUrbana) && mun.faixaMarginalUrbana >= 0, w, fonte, cat;
-      if (!fa) { pend.push(cu.nome + ": largura do curso d'água não informada — usada a faixa MÍNIMA da lei (30 m, alínea a). Informe a largura: se o curso tiver 10 m ou mais a faixa é maior."); largura = 0; fa = faixaApp(1); }
-      if (urb) { w = mun.faixaMarginalUrbana; fonte = FONTES.appUrbana; cat = "faixa"; }
-      else { w = fa.m; fonte = FONTES.app + " — " + fa.regra + ": " + fa.m + " m"; cat = "app"; }
-      if (d.urbanaConsolidada && !urb) pend.push("Área urbana consolidada marcada, mas a faixa marginal do município não foi informada: vale a APP do Código Florestal (" + fa.m + " m). Informe o parâmetro do município (Lei 12.651, art. 4º, §10).");
-      var meia = (largura || 0) / 2 + w, nasce = cu.nasce === true && cu.regime === "perene";
-      if (cu.nasce === true && !nasce) avisos.push(cu.nome + ": só nascente PERENE gera o raio de 50 m (Lei 12.651, art. 4º, IV); o curso é intermitente — nascente ignorada.");
-      var pp = prolongar(pp0, meia, fechado, G0, G, nasce);
-      var alvo = appL_ou_faixa(cat), cap = [pp.capIni ? pp[0] : null, pp.capFim ? pp[pp.length - 1] : null];
-      alvo.push(G.buffer(pp, meia, { tag: cat, juncao: "redondo" }));
-      if (largura > 0) leitoL.push(G.buffer(pp, largura / 2, { tag: "leito", juncao: "redondo" }));
-      cap.forEach(function (q) { if (q) { alvo.push(circulo(q, meia, cat, G)); if (largura > 0) leitoL.push(circulo(q, largura / 2, "leito", G)); } });
-      if (nasce) { appL.push(circulo(pp0[0], 50, "app", G)); restr.push({ id: cu.id + "-nasc", nome: cu.nome + " (nascente)", tipo: "app", raio: 50, descontado: true, fonte: FONTES.nascente }); }
-      restr.push({ id: cu.id, nome: cu.nome, tipo: cat, largura: largura, faixa: w, meia: meia, fonte: fonte, descontado: true, regime: cu.regime, regra: fa.regra });
-    });
-    function appL_ou_faixa(cat) { return cat === "app" ? appL : faixaL; }
-    d.areas.filter(function (a) { return a.tipo === "app"; }).forEach(function (a) { var r = G.regiao(a.pts.map(function (q) { return [q.x, q.z]; }), "app"); if (r.length) { appL.push(r); restr.push({ id: a.id, nome: a.nome, tipo: "app", descontado: true, fonte: "polígono de APP desenhado (a fonte é da pessoa que o desenhou)" }); } });
-    d.faixas.forEach(function (f) {
-      if (f.pts.length < 2) return;
-      var dom = f.dominio, ferr = f.tipo === "ferrovia", w = 15, fonte = ferr ? FONTES.ferrovia : FONTES.rodovia;
-      if (!fin(dom) || dom < 0) { pend.push(f.nome + ": largura da faixa de domínio não informada — a faixa não edificável foi medida a partir do EIXO. Informe a faixa de domínio."); dom = 0; }
-      if (!ferr && fin(mun.reducaoRodovia)) { if (mun.reducaoRodovia >= 5 && mun.reducaoRodovia <= 15) { w = mun.reducaoRodovia; fonte += " — reduzida pelo município para " + fm(w, 2) + " m"; } else pend.push("Redução de rodovia fora do intervalo da lei (5 a 15 m): ignorada, vale 15 m."); }
-      /* ⚠ a faixa NÃO EDIFICÁVEL é de 15 m de cada lado DA FAIXA DE DOMÍNIO (Lei 6.766, art. 4º, III e III-A): o domínio é do órgão (linha própria no quadro) e a faixa começa na borda dele */
-      var pp = prolongar(G.simplificar(f.pts.map(function (q) { return [q.x, q.z]; }), 0.05), dom / 2 + w, fechado, G0, G, false);
-      if (dom > 0) domL.push(G.buffer(pp, dom / 2, { tag: "dominio", juncao: "redondo" }));
-      faixaL.push(G.buffer(pp, dom / 2 + w, { tag: "faixa", juncao: "redondo" })); restr.push({ id: f.id, nome: f.nome, tipo: "faixa", faixa: w, dominio: dom, meia: dom / 2 + w, fonte: fonte, descontado: true });
-    });
-    var LEITOr = G.uniaoLista(leitoL), DOMr = G.uniaoLista(domL), APPr = G.uniaoLista(appL), FXr = G.uniaoLista(faixaL);
-    /* cada parcela é medida por INTERSEÇÃO com o que sobrou (conta independente da subtração): se a geometria perder um anel, a soma deixa de fechar */
-    var leito_r = G.intersecao(G0, LEITOr), R0 = G.diferenca(G0, LEITOr), areaLeito = G.area(leito_r);
-    var dom_r = G.intersecao(R0, DOMr), R0b = G.diferenca(R0, DOMr), areaDom = G.area(dom_r);
-    if (areaDom > 0.01) avisos.push("A faixa de domínio (" + fm(areaDom, 2) + " m²) está DENTRO da gleba desenhada: ela é do órgão (DNIT, DER, concessionária) e normalmente não faz parte da matrícula. Confira a gleba; se ela já exclui o domínio, apague a faixa de domínio daqui e informe só a não edificável.");
-    var app_r = G.intersecao(R0b, APPr), R1 = G.diferenca(R0b, APPr), areaAPP = G.area(app_r);
-    var fx_r = G.intersecao(R1, FXr), R2 = G.diferenca(R1, FXr), areaFaixa = G.area(fx_r);
-
-    /* 2. declividade ≥ limite */
-    var DEC = null, R3 = R2, areaDecl = 0, dec_r = [], declInfo = { verificada: false };
-    if (d.declividade.ativa) {
-      var dc = c.declividade;
-      if (dc && arr(dc.tris).length) {
-        var lim = d.declividade.limite, tri = [], k;
-        for (k = 0; k < dc.tris.length; k++) if (dc.pct[k] >= lim - 1e-9) tri.push(dc.tris[k]);
-        var todos = G.deTriangulos(tri, "decl"), ilhas = 0, areaIlhas = 0, soltos = [];
-        todos.forEach(function (a) { var ar = G.areaPts(a.p); if (ar > 0 && ar < d.declividade.ilhaMin) { ilhas++; areaIlhas += ar; soltos.push(a); } });
-        /* ⚠ ilha descartada leva o SEU furo junto: um furo sem o contorno de fora subtrairia área que nunca foi tirada */
-        DEC = todos.filter(function (a) { var ar = G.areaPts(a.p); if (ar > 0) return soltos.indexOf(a) < 0; return !soltos.some(function (o) { return G.contem([o], a.p[0][0], a.p[0][1]); }); });
-        dec_r = G.intersecao(R2, G.uniaoLista([DEC]));
-        R3 = G.diferenca(R2, DEC); areaDecl = G.area(dec_r);
-        declInfo = { verificada: true, limite: lim, trianguloAcima: tri.length, triangulosTotal: dc.tris.length, ilhasIgnoradas: ilhas, areaIlhas: areaIlhas, ilhaMin: d.declividade.ilhaMin, anel: DEC };
-        if (ilhas) avisos.push(ilhas + " mancha(s) isolada(s) com declividade ≥ " + lim + " % e menos de " + d.declividade.ilhaMin + " m² (soma " + fm(areaIlhas, 1) + " m²) NÃO foram descontadas da área loteável: pequenas demais para tirar um lote; o projetista decide.");
-      } else pend.push("Sem superfície do terreno: a declividade ≥ " + d.declividade.limite + " % (Lei 6.766, art. 3º, parágrafo único, III) NÃO foi verificada. Importe ou crie a superfície (Terreno pelo mapa ou levantamento).");
-    }
-
-    /* 3. sistema viário */
-    var corredores = [], ruasInfo = [], extraVia = [];
-    d.ruas.forEach(function (r, i) {
-      var eixo = c.eixos && c.eixos[r.eixoId], sec = c.secoes && c.secoes[r.secaoId], w = fin(r.largura) && r.largura > 0 ? r.largura : (sec ? sec.largura : null);
-      if (!eixo || arr(eixo.pts).length < 2) { pend.push("Rua " + (r.nome || r.eixoId) + ": o eixo não existe mais ou não tem 2 pontos."); return; }
-      if (!(w > 0)) { pend.push("Rua " + (r.nome || eixo.nome || r.eixoId) + ": informe a seção-tipo (ou a largura total da via)."); return; }
-      var nome = r.nome || eixo.nome || ("Rua " + (i + 1)), pp = G.simplificar(eixo.pts.map(function (q) { return [q.x, q.z]; }), 0.05);
-      corredores.push(G.buffer(pp, w / 2, { tag: "via", juncao: "bisel" }));
-      ruasInfo.push({ eixoId: r.eixoId, nome: nome, largura: w, secao: sec ? sec.nome : "largura informada", pts: pp, comprimento: comp(pp) });
-    });
-    d.areas.filter(function (a) { return a.tipo === "viario"; }).forEach(function (a) { var rr = G.regiao(a.pts.map(function (q) { return [q.x, q.z]; }), "via"); if (rr.length) extraVia.push(rr); });
-    var VIA = G.uniaoLista(corredores.concat(extraVia)), via_r = G.intersecao(R3, VIA), R4 = G.diferenca(R3, VIA), areaViario = G.area(via_r);
-    /* rua que passa por cima de leito, APP, faixa ou declividade: a área sai do viário e é contada na restrição — o quadro diz isso, não esconde */
-    var viaG = G.intersecao(G0, VIA), viaSob = { leito: G.area(G.intersecao(viaG, LEITOr)), dominio: G.area(G.intersecao(viaG, DOMr)), app: G.area(G.intersecao(viaG, G.diferenca(G.diferenca(APPr, LEITOr), DOMr))), faixa: G.area(G.intersecao(viaG, G.diferenca(G.diferenca(FXr, DOMr), G.uniaoLista([LEITOr, APPr])))), decl: DEC ? G.area(G.intersecao(viaG, G.uniaoLista([DEC]))) : 0 };
-    if (viaSob.leito > 0.01 || viaSob.app > 0.01) avisos.push("Rua sobre curso d'água/APP: " + fm(viaSob.leito + viaSob.app, 2) + " m² do traçado caem no leito ou na APP e estão contados lá, NÃO no sistema viário (o % de viário do quadro não os inclui). Intervenção em APP só nos casos de utilidade pública, interesse social ou baixo impacto, com autorização do órgão ambiental (Lei 12.651/2012, art. 8º).");
-    if (viaSob.decl > 0.01) avisos.push("Rua sobre declividade ≥ " + d.declividade.limite + " %: " + fm(viaSob.decl, 2) + " m² do traçado estão contados como declividade, NÃO no sistema viário (Lei 6.766/1979, art. 3º, parágrafo único, III: só com exigências específicas das autoridades).");
-    if (viaSob.faixa > 0.01) avisos.push("Rua sobre faixa não edificável: " + fm(viaSob.faixa, 2) + " m² do traçado estão contados na faixa, NÃO no sistema viário.");
-
-    /* 4. áreas públicas desenhadas */
-    var pubs = [], R5 = R4, areaVerde = 0, areaInst = 0;
-    ["verde", "institucional"].forEach(function (tp) {
-      var L = [], inf = [];
-      d.areas.filter(function (a) { return a.tipo === tp; }).forEach(function (a) {
-        var r = G.regiao(a.pts.map(function (q) { return [q.x, q.z]; }), tp === "verde" ? "verde" : "inst"); if (!r.length) return;
-        var dentro = G.area(G.intersecao(R5, r)), tot = G.area(r);
-        inf.push({ id: a.id, nome: a.nome, area: dentro, desenhada: tot });
-        if (tot - dentro > 0.01) avisos.push("Área \"" + a.nome + "\": " + fm(tot - dentro, 1) + " m² do polígono caem sobre a gleba excluída, a APP, a faixa, a declividade ou a rua e foram contados lá, não aqui.");
-        L.push(r);
-      });
-      if (!L.length) return;
-      var reg = G.uniaoLista(L), parte = G.intersecao(R5, reg), area = G.area(parte); R5 = G.diferenca(R5, reg);
-      if (tp === "verde") areaVerde = area; else areaInst = area;
-      pubs.push({ tipo: tp, regiao: parte, itens: inf, area: area });
-    });
-
-    /* 5. quadras */
-    var aneis = R5.filter(function (a) { return G.areaPts(a.p) > 0; }), furos = R5.filter(function (a) { return G.areaPts(a.p) < 0; });
-    var quadras = aneis.map(function (a) {
-      var meus = furos.filter(function (f) { return G.contem([a], f.p[0][0], f.p[0][1]); });
-      return { anel: a, regiao: [a].concat(meus), area: G.area([a].concat(meus)), centro: G.centroide(a.p) };
-    });
-    quadras.sort(function (a, b) { var ba = Math.round(a.centro[1] / 80), bb = Math.round(b.centro[1] / 80); return ba !== bb ? ba - bb : a.centro[0] - b.centro[0]; });
-    quadras.forEach(function (q, i) { q.num = i + 1; q.id = "Q" + dois(i + 1); q.nome = "Quadra " + dois(i + 1); });
-
-    /* 6. lotes */
-    var todosLotes = [], resto = [], par = d.parcelamento, acr = mun.acrescimoEsquina;
-    if (!(par.prof > 0) || (par.modo === "frente" ? !(par.frente > 0) : !(par.n > 0))) pend.push("Parcelamento não definido: informe a profundidade e a " + (par.modo === "frente" ? "frente-alvo" : "quantidade de lotes") + " — as quadras ficam sem lotes e a área toda vai para \"remanescente de quadra\".");
-    quadras.forEach(function (q) {
-      var r = dividirQuadra(q, par, G, min, acr), seq = 0;
-      q.lotes = r.lotes.map(function (l) {
-        seq++;
-        var m = medirLote(l.anel, G, l.cadeia), lt = { id: q.id + "-L" + dois(seq), quadra: q.id, quadraNum: q.num, num: seq, anel: l.anel, area: m.area, perimetro: m.perimetro, frente: m.frente, esquina: m.esquina, nFrentes: m.nFrentes, fundoMedio: m.fundoMedio };
-        lt.motivos = verificarLote(lt, min); lt.ok = lt.motivos.length === 0;
-        todosLotes.push(lt); return lt;
-      });
-      q.resto = r.resto.filter(function (a) { return Math.abs(G.areaPts(a.p)) > 1e-6; });   /* ⚠ furo (área negativa) também fica: sem ele o remanescente contava a ilha por cima */
-      q.areaLotes = q.lotes.reduce(function (s, l) { return s + l.area; }, 0); q.areaResto = G.area(q.resto);
-      resto = resto.concat(q.resto);
-    });
-    var areaLotes = todosLotes.reduce(function (s, l) { return s + l.area; }, 0), areaResto = G.area(resto);
-
-    /* 7. confrontantes de cada lado dos lotes */
-    var idx = [];
-    todosLotes.forEach(function (l) { l.anel.p.forEach(function (q, i) { idx.push({ lote: l, a: q, b: l.anel.p[(i + 1) % l.anel.p.length] }); }); });
-    function nomeRua(m) {
-      var melhor = null, dm = Infinity; ruasInfo.forEach(function (r) { var dd = G.distPolilinha(m[0], m[1], r.pts) - r.largura / 2; if (dd < dm) { dm = dd; melhor = r; } });
-      return melhor && dm < 2 ? melhor.nome : "via pública";
-    }
-    todosLotes.forEach(function (l) {
-      l.lados = ladosDe(l.anel.p, out.norte);
-      l.lados.forEach(function (ld, i) {
-        var a = l.anel.p[i], b = l.anel.p[(i + 1) % l.anel.p.length], tg = l.anel.t[i], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], cf = "";
-        if (tg === "via") cf = "frente para " + nomeRua(m);
-        else if (tg === "gleba") cf = "divisa da gleba (confrontante: [informar])";
-        else if (tg === "app") cf = "Área de Preservação Permanente";
-        else if (tg === "faixa") cf = "faixa não edificável";
-        else if (tg === "decl") cf = "área de declividade igual ou superior a " + d.declividade.limite + " %";
-        else if (tg === "verde") cf = "área verde / espaço livre";
-        else if (tg === "inst") cf = "área institucional";
-        else {
-          var viz = null; idx.forEach(function (e) { if (!viz && e.lote !== l && G.distSeg(m[0], m[1], e.a, e.b) < 1e-4) viz = e.lote; });
-          cf = viz ? "Lote " + dois(viz.num) + " da Quadra " + dois(viz.quadraNum) : "remanescente da quadra (área não parcelada)";
-        }
-        ld.confrontante = cf; ld.rotulo = tg;
-      });
-    });
-    quadras.forEach(function (q) { q.lados = ladosDe(q.anel.p, out.norte); });
-
-    /* 8. o quadro de áreas e o fechamento — cada linha é uma área MEDIDA (interseção, lote, remanescente); a soma é conferida com a gleba */
-    var Aloteavel = A0 - areaLeito - areaDom - areaAPP - areaFaixa - areaDecl;
-    var linhas = [
-      { id: "gleba", nome: "Gleba (área total)", area: A0, grupo: "total" },
-      { id: "leito", nome: "Curso d'água (leito)", area: areaLeito, grupo: "restricao", fonte: "a APP é medida desde a borda da calha do leito regular (Lei 12.651/2012, art. 4º, I): o leito não é APP, mas também não é lotável" },
-      { id: "dominio", nome: "Faixa de domínio (área do órgão)", area: areaDom, grupo: "restricao", fonte: "faixa de domínio de rodovia/ferrovia: pertence ao órgão (a faixa não edificável de 15 m começa na borda dela)" },
-      { id: "app", nome: "APP — curso d'água, nascente e polígonos de APP", area: areaAPP, grupo: "restricao", fonte: FONTES.app },
-      { id: "faixa", nome: "Faixa não edificável", area: areaFaixa, grupo: "restricao", fonte: restr.some(function (r) { return r.tipo === "faixa" && /Lei 12/.test(r.fonte || ""); }) ? FONTES.appUrbana + "; " + FONTES.rodovia + "; " + FONTES.ferrovia : FONTES.rodovia + "; " + FONTES.ferrovia },
-      { id: "decl", nome: "Declividade igual ou superior a " + d.declividade.limite + " %", area: areaDecl, grupo: "restricao", fonte: FONTES.decl },
-      { id: "viario", nome: "Sistema viário", area: areaViario, grupo: "publica", fonte: FONTES.publicas },
-      { id: "verde", nome: "Áreas verdes / espaços livres de uso público", area: areaVerde, grupo: "publica", fonte: FONTES.publicas },
-      { id: "inst", nome: "Áreas institucionais (equipamentos comunitários)", area: areaInst, grupo: "publica", fonte: FONTES.comunitarios },
-      { id: "lotes", nome: "Lotes (" + todosLotes.length + ")", area: areaLotes, grupo: "lotes" },
-      { id: "resto", nome: "Remanescente de quadra (não parcelado)", area: areaResto, grupo: "resto" }
-    ];
-    var soma = linhas.reduce(function (s, l) { return l.id === "gleba" ? s : s + l.area; }, 0), tol = Math.max(0.01, A0 * 1e-7), erro = A0 - soma;
-    linhas.forEach(function (l) { l.pctGleba = A0 > 0 ? 100 * l.area / A0 : 0; l.pctLoteavel = Aloteavel > 0 && l.grupo !== "restricao" && l.id !== "gleba" ? 100 * l.area / Aloteavel : null; });
-    var publica = areaViario + areaVerde + areaInst;
-    var cmp = comparar(mun, { gleba: A0, loteavel: Aloteavel, viario: areaViario, verde: areaVerde, inst: areaInst, publica: publica });
-    var notas = ["Azimutes e rumos referidos ao norte verdadeiro, pela implantação da obra (ângulo do norte: " + fm(out.norte, 4) + "°). Vértices numerados no sentido horário (visto na planta, com o norte para cima), a partir do vértice 1.", "Distâncias e áreas medidas no plano topográfico local do modelo, sem projeção UTM e sem correção de convergência meridiana. Memorial para REGISTRO exige levantamento topográfico e georreferenciamento feitos por profissional habilitado: este memorial é de estudo/projeto."];
-    out.notasTecnicas = notas;
-    out.quadro = { viarioEmRestricao: viaSob, linhas: linhas, soma: soma, erro: erro, tolerancia: tol, fecha: Math.abs(erro) <= tol, areaLoteavel: Aloteavel, areaPublica: publica, comparacao: cmp, base: mun.base };
-    if (!out.quadro.fecha) avisos.push("O QUADRO DE ÁREAS NÃO FECHA: sobram " + fm(erro, 4) + " m² entre a gleba e a soma das parcelas. Não emita o memorial até achar a diferença.");
-
-    out.ok = true; out.restricoes = restr; out.declividadeInfo = declInfo; out.ruas = ruasInfo; out.quadras = quadras; out.lotes = todosLotes; out.minimos = min; out.publicas = pubs;
-    out.regioes = { gleba: G0, leito: leito_r, dominio: dom_r, app: app_r, faixa: fx_r, decl: dec_r, via: via_r, loteavel: R3, resto: resto };
-    out.resumo = { gleba: A0, lotes: todosLotes.length, lotesFora: todosLotes.filter(function (l) { return !l.ok; }).length, quadras: quadras.length, ruas: ruasInfo.length, comprimentoRuas: ruasInfo.reduce(function (s, r) { return s + r.comprimento; }, 0) };
-    FONTES_USADAS(out, d);
-    return out;
-  }
-  function FONTES_USADAS(out, d) {
-    var f = [FONTES.lote, FONTES.publicas, FONTES.zona];
-    if (d.cursos.length || d.areas.some(function (a) { return a.tipo === "app"; })) f.push(FONTES.app);
-    if (d.urbanaConsolidada) f.push(FONTES.appUrbana);
-    if (d.faixas.some(function (x) { return x.tipo === "rodovia"; })) f.push(FONTES.rodovia);
-    if (d.faixas.some(function (x) { return x.tipo === "ferrovia"; })) f.push(FONTES.ferrovia);
-    if (d.declividade.ativa) f.push(FONTES.decl);
-    out.fontes = f;
-  }
-  function comp(pp) { var s = 0, i; for (i = 0; i + 1 < pp.length; i++) s += Math.sqrt(Math.pow(pp[i + 1][0] - pp[i][0], 2) + Math.pow(pp[i + 1][1] - pp[i][1], 2)); return s; }
-  function seCruza(p) {
-    function o(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
-    var n = p.length, i, j;
-    for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-      if (Math.abs(i - j) === 1 || (i === 0 && j === n - 1)) continue;
-      var a = p[i], b = p[(i + 1) % n], c = p[j], dd = p[(j + 1) % n];
-      if (o(a, b, c) * o(a, b, dd) < 0 && o(c, dd, a) * o(c, dd, b) < 0) return true;
-    }
-    return false;
-  }
-  /* percentuais informados × o que o desenho deu; só compara o que a pessoa informou */
-  function comparar(m, v) {
-    var base = m.base === "loteavel" ? v.loteavel : v.gleba, rot = m.base === "loteavel" ? "da área loteável" : "da gleba", out = [];
-    function lin(k, nome, valor, sentido) {
-      var ref = m[k], pct = base > 0 ? 100 * valor / base : 0;
-      if (!fin(ref)) { out.push({ k: k, nome: nome, pct: pct, ref: null, situacao: "parâmetro do município — informe", ok: null }); return; }
-      var ok = sentido === "min" ? pct + 1e-9 >= ref : pct <= ref + 1e-9;
-      out.push({ k: k, nome: nome, pct: pct, ref: ref, situacao: (ok ? "atende" : "NÃO ATENDE") + ": " + fm(pct, 2) + " % " + rot + (sentido === "min" ? " (mínimo " : " (máximo ") + fm(ref, 2) + " %)", ok: ok });
-    }
-    lin("pctAreaPublica", "Áreas públicas (viário + verde + institucional)", v.publica, "min");
-    lin("pctViario", "Sistema viário", v.viario, "max");
-    lin("pctVerde", "Área verde / espaço livre", v.verde, "min");
-    lin("pctInstitucional", "Institucional", v.inst, "min");
-    return out;
-  }
-
-  /* ---------- seção-tipo → largura total (a via inteira, com calçadas) ---------- */
-  function resumoSecao(tipo) {
-    var V = VS(); if (!V || !tipo) return null;
-    var T = V.normalizar(tipo), total = V.larguraLado(T.ladoE) + V.larguraLado(T.lado), pista = V.larguraPista(T.ladoE) + V.larguraPista(T.lado);
-    return { id: T.id, nome: T.nome, largura: r4(total), pista: r4(pista) };
-  }
-
-  var InfLote = { VERSAO: 1, LEIS: LEIS, FONTES: FONTES, MIN_FEDERAL: MIN_FEDERAL, PARAM_MUNICIPIO: PARAM_MUNICIPIO, TIPOS_AREA: TIPOS_AREA, normalizar: normalizar, calcular: calcular, faixaApp: faixaAppComBorda, ladosDe: ladosDe,
-    cadeiasDeFrente: cadeiasDeFrente, celulaDe: celulaDe, dividirQuadra: dividirQuadra, medirLote: medirLote, verificarLote: verificarLote, minimos: minimos, comparar: comparar, resumoSecao: resumoSecao, seCruza: seCruza };
-  global.InfLote = InfLote;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfLote;
+/*RA:26055c26da156ef9aefe515fd769fda3:b971e97797398fe84a89fe6aa8c102d4*/
+(function (a) {
+"use strict";
+function b(P, Q) { if (a[P]) return a[P]; if (typeof require === "function") { try { return require(Q); } catch (R) {} } return null; }
+function c() { return b("InfLoteRegiao", "./infloteregiao.js"); }
+function d() { return b("InfEixo", "./infeixo.js"); }
+function e() { return b("InfViaSecao", "./infviasecao.js"); }
+function f(P) { return Array.isArray(P) ? P : []; }
+function g(P) { return P == null ? "" : String(P); }
+function h(P) { return typeof P === "number" && isFinite(P); }
+function i(P, Q) { if (P == null || P === "") return Q; var R = Number(String(P).replace(",", ".")); return isFinite(R) ? R : Q; }
+function j(P) { return Math.round(P * 100) / 100; }
+function k(P) { return Math.round(P * 1e4) / 1e4; }
+function l(P, Q) { return h(Number(P)) && P != null ? (Math.round(Number(P) * Math.pow(10, Q)) / Math.pow(10, Q)).toFixed(Q).replace(".", ",") : "—"; }
+function m(P) { return (P < 10 ? "0" : "") + P; }
+var n = {
+l6766: "https://www.planalto.gov.br/ccivil_03/leis/l6766compilado.htm",
+l12651: "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/lei/l12651compilado.htm"
+};
+var o = {
+app: "Lei 12.651/2012, art. 4º, I, alíneas a a e (faixa marginal de curso d'água natural perene ou intermitente, medida da borda da calha do leito regular)",
+appUrbana: "Lei 12.651/2012, art. 4º, §10 (área urbana consolidada: faixa marginal definida por lei municipal, ouvidos os conselhos de meio ambiente) e Lei 6.766/1979, art. 4º, III-B",
+rodovia: "Lei 6.766/1979, art. 4º, III (redação da Lei 13.913/2019): faixa não edificável de, no mínimo, 15 m de cada lado da faixa de domínio, que lei municipal ou distrital pode reduzir até 5 m",
+ferrovia: "Lei 6.766/1979, art. 4º, III-A (redação da Lei 14.285/2021): faixa não edificável de, no mínimo, 15 m de cada lado da faixa de domínio",
+nascente: "Lei 12.651/2012, art. 4º, IV: área no entorno das nascentes e dos olhos d'água perenes, qualquer que seja a situação topográfica, no raio mínimo de 50 m",
+decl: "Lei 6.766/1979, art. 3º, parágrafo único, III: terreno com declividade igual ou superior a 30 %, salvo exigências específicas das autoridades competentes",
+lote: "Lei 6.766/1979, art. 4º, II: lote de, no mínimo, 125 m² e frente de 5 m, salvo urbanização específica ou conjunto habitacional de interesse social aprovado (e legislação estadual ou municipal mais restritiva)",
+publicas: "Lei 6.766/1979, art. 4º, I: áreas para sistema viário, equipamentos urbanos e comunitários e espaços livres de uso público proporcionais à densidade prevista pelo plano diretor ou por lei municipal (os percentuais são do município)",
+comunitarios: "Lei 6.766/1979, art. 4º, §2º: equipamentos comunitários são os públicos de educação, cultura, saúde, lazer e similares",
+zona: "Lei 6.766/1979, art. 4º, §1º: usos permitidos e índices urbanísticos (lotes, coeficientes) são da legislação municipal de cada zona"
+};
+var p = { area: 125, frente: 5 };
+var q = [
+{ k: "loteMinM2", rot: "Lote mínimo do município (m²)", dica: "Legislação municipal ou estadual mais restritiva que os 125 m² da Lei 6.766, art. 4º, II" },
+{ k: "frenteMinM", rot: "Frente mínima do município (m)", dica: "Idem, mais restritiva que os 5 m do art. 4º, II" },
+{ k: "pctAreaPublica", rot: "Áreas públicas total — mínimo (%)", dica: "Plano diretor ou lei municipal (art. 4º, I)" },
+{ k: "pctViario", rot: "Sistema viário (%)", dica: "Se a lei municipal fixar" },
+{ k: "pctVerde", rot: "Área verde / espaço livre — mínimo (%)", dica: "Se a lei municipal fixar" },
+{ k: "pctInstitucional", rot: "Institucional / equipamento comunitário — mínimo (%)", dica: "Se a lei municipal fixar" },
+{ k: "recuoFrontal", rot: "Recuo frontal (m)", dica: "Lei de uso e ocupação do município" },
+{ k: "recuoLateral", rot: "Recuo lateral (m)", dica: "Idem" },
+{ k: "recuoFundos", rot: "Recuo de fundos (m)", dica: "Idem" },
+{ k: "taxaOcupacao", rot: "Taxa de ocupação máxima (%)", dica: "Idem" },
+{ k: "coefAproveitamento", rot: "Coeficiente de aproveitamento máximo", dica: "Idem" },
+{ k: "acrescimoEsquina", rot: "Acréscimo de frente em lote de esquina (m)", dica: "Se a lei municipal exigir lote de esquina maior" },
+{ k: "faixaMarginalUrbana", rot: "Faixa marginal de curso d'água em área urbana consolidada (m)", dica: "Lei municipal — Lei 12.651, art. 4º, §10; Lei 6.766, art. 4º, III-B" },
+{ k: "reducaoRodovia", rot: "Faixa não edificável de rodovia reduzida por lei municipal (m, 5 a 15)", dica: "Lei 6.766, art. 4º, III (Lei 13.913/2019)" }
+];
+var r = { viario: "Sistema viário", verde: "Área verde / espaço livre", institucional: "Institucional (equipamento comunitário)", app: "APP" };
+function s(P) {
+var Q = i(P, NaN);
+if (!h(Q) || Q <= 0) return null;
+if (Q < 10) return { m: 30, alinea: "a", regra: "menos de 10 m de largura" };
+if (Q < 50) return { m: 50, alinea: "b", regra: "de 10 a 50 m de largura" };
+if (Q < 200) return { m: 100, alinea: "c", regra: "de 50 a 200 m de largura" };
+if (Q <= 600) return { m: 200, alinea: "d", regra: "de 200 a 600 m de largura" };
+return { m: 500, alinea: "e", regra: "mais de 600 m de largura" };
+}
+function t(P) {
+var Q = i(P, NaN), R = s(Q);
+if (R && (Q === 10 || Q === 50 || Q === 200)) { R = s(Q + 1e-9); R.regra += " (largura exatamente no limite: adotada a faixa maior, a da alínea seguinte)"; }
+return R;
+}
+function u(P) { return { x: k(i(P && P.x, 0)), z: k(i(P && P.z, 0)) }; }
+function v(P) {
+P = P || {};
+var Q = P.parcelamento || {}, R = P.municipio || {}, S = {};
+q.forEach(function (T) { S[T.k] = i(R[T.k], null); });
+S.base = R.base === "loteavel" ? "loteavel" : "gleba";
+return {
+id: g(P.id), nome: g(P.nome) || "Loteamento",
+gleba: f(P.gleba).map(u),
+cursos: f(P.cursos).map(function (T, U) { return { id: g(T.id) || ("c" + (U + 1)), nome: g(T.nome) || ("Curso d'água " + (U + 1)), largura: i(T.largura, null), regime: T.regime === "efemero" ? "efemero" : (T.regime === "intermitente" ? "intermitente" : "perene"), nasce: T.nasce === true, pts: f(T.pts).map(u) }; }),
+faixas: f(P.faixas).map(function (T, U) { return { id: g(T.id) || ("f" + (U + 1)), nome: g(T.nome) || ("Faixa " + (U + 1)), tipo: T.tipo === "ferrovia" ? "ferrovia" : "rodovia", dominio: i(T.dominio, null), pts: f(T.pts).map(u) }; }),
+areas: f(P.areas).map(function (T, U) { return { id: g(T.id) || ("a" + (U + 1)), tipo: r[T.tipo] ? T.tipo : "verde", nome: g(T.nome) || ("Área " + (U + 1)), pts: f(T.pts).map(u) }; }),
+ruas: f(P.ruas).map(function (T, U) { return { eixoId: g(T.eixoId), nome: g(T.nome), secaoId: g(T.secaoId), largura: i(T.largura, null) }; }),
+urbanaConsolidada: P.urbanaConsolidada === true,
+declividade: { ativa: !(P.declividade && P.declividade.ativa === false), limite: i(P.declividade && P.declividade.limite, 30), ilhaMin: i(P.declividade && P.declividade.ilhaMin, 100) },
+parcelamento: { modo: Q.modo === "numero" ? "numero" : "frente", frente: i(Q.frente, null), prof: i(Q.prof, null), n: i(Q.n, null) },
+municipio: S
+};
+}
+function w(P, Q) {
+var R = d(), S = [], T = P.length, U;
+for (U = 0; U < T; U++) {
+var V = P[U], W = P[(U + 1) % T], X = W[0] - V[0], Y = W[1] - V[1], Z = Math.sqrt(X * X + Y * Y), _ = Math.atan2(X, -Y); if (_ < 0) _ += 2 * Math.PI;
+var $ = ((_ * 180 / Math.PI + i(Q, 0)) % 360 + 360) % 360;
+S.push({ de: U + 1, para: (U + 1) % T + 1, dist: j(Z), distExata: Z, azimute: $, az: R ? R.azTxt(_, Q) : l($, 4), rumo: R ? R.rumoTxt(_, Q) : "" });
+}
+return S;
+}
+function x(P, Q, R, S) {
+var T = Math.atan2(Q[1] - P[1], Q[0] - P[0]), U = Math.atan2(S[1] - R[1], S[0] - R[0]), V = U - T;
+while (V > Math.PI) V -= 2 * Math.PI; while (V < -Math.PI) V += 2 * Math.PI;
+return Math.abs(V) * 180 / Math.PI;
+}
+function y(P, Q, R) {
+Q = Q || "via"; R = R == null ? 20 : R;
+var S = P.p, T = P.t, U = S.length, V, W = [], X = [];
+function Y(_) { return T[(_ + U) % U] === Q; }
+function Z(_) { return !Y(_ - 1) || x(S[(_ - 1 + U) % U], S[_], S[_], S[(_ + 1) % U]) > R; }
+for (V = 0; V < U; V++) if (Y(V) && Z(V)) W.push(V);
+if (!W.length && U && Y(0)) W.push(0);
+W.forEach(function (_) {
+var $ = [S[_].slice()], aa = _, ba = 0, ca = 0;
+while (ca++ <= U) {
+var da = S[aa % U], ea = S[(aa + 1) % U]; $.push(ea.slice()); ba += Math.sqrt(Math.pow(ea[0] - da[0], 2) + Math.pow(ea[1] - da[1], 2));
+var fa = (aa + 1) % U;
+if (!Y(fa) || fa === _ || x(da, ea, ea, S[(fa + 1) % U]) > R) break;
+aa++;
+}
+var ga = (_ - 1 + U) % U, ha = (aa + 1) % U;
+X.push({ pts: $, comp: ba, i0: _, iN: aa % U, cantoIni: Y(ga), cantoFim: Y(ha) });
+});
+return X;
+}
+function z(P, Q, R) { return [P[0] + (Q[0] - P[0]) * R, P[1] + (Q[1] - P[1]) * R]; }
+function A(P, Q) {
+var R = P.pts, S = 0, T;
+for (T = 0; T + 1 < R.length; T++) {
+var U = R[T + 1][0] - R[T][0], V = R[T + 1][1] - R[T][1], W = Math.sqrt(U * U + V * V);
+if (Q <= S + W + 1e-9 || T + 2 === R.length) { var X = W > 0 ? Math.max(0, Math.min(1, (Q - S) / W)) : 0; return { p: z(R[T], R[T + 1], X), n: [-V / W, U / W], i: T }; }
+S += W;
+}
+return null;
+}
+function B(P, Q, R, S) {
+var T = P.pts, U = [0], V, W = A(P, Q), X = A(P, R), Y = [W], Z = [W.n];
+for (V = 1; V < T.length; V++) U.push(U[V - 1] + Math.sqrt(Math.pow(T[V][0] - T[V - 1][0], 2) + Math.pow(T[V][1] - T[V - 1][1], 2)));
+for (V = 1; V + 1 < T.length; V++) {
+if (U[V] > Q + 1e-9 && U[V] < R - 1e-9) {
+var _ = [T[V][0] - T[V - 1][0], T[V][1] - T[V - 1][1]], $ = [T[V + 1][0] - T[V][0], T[V + 1][1] - T[V][1]], aa = Math.sqrt(_[0] * _[0] + _[1] * _[1]), ba = Math.sqrt($[0] * $[0] + $[1] * $[1]);
+var ca = [-_[1] / aa, _[0] / aa], da = [-$[1] / ba, $[0] / ba], ea = ca[0] + da[0], fa = ca[1] + da[1], ga = Math.sqrt(ea * ea + fa * fa) || 1, ha = Math.max(0.5, ga / 2);
+Y.push(T[V].slice()); Z.push([ea / ga / ha, fa / ga / ha]);
+}
+}
+Y.push(X); Z.push(X.n);
+var ia = Y.map(function (na) { return na.p || na; });
+var ja = [], ka;
+for (ka = Y.length - 1; ka >= 0; ka--) { var la = Y[ka].p || Y[ka], ma = Z[ka]; ja.push([la[0] + ma[0] * S, la[1] + ma[1] * S]); }
+return ia.concat(ja);
+}
+function C(P, Q, R) {
+var S = y(P, "via", 20).filter(function (ba) { return ba.comp >= 1; }).sort(function (ba, ca) { return ca.comp - ba.comp; });
+var T = Q.areaPts(P.p), U = Q.perimetroPts(P.p), V = S.length ? S[0].comp : 0;
+if (R && R.pts && S.length) {
+var W = 0, X = P.p.length, Y;
+for (Y = 0; Y < X; Y++) {
+if (P.t[Y] !== "via") continue;
+var Z = P.p[Y], _ = P.p[(Y + 1) % X], $ = (Z[0] + _[0]) / 2, aa = (Z[1] + _[1]) / 2;
+if (Q.distPolilinha($, aa, R.pts) < 1e-3) W += Math.sqrt(Math.pow(_[0] - Z[0], 2) + Math.pow(_[1] - Z[1], 2));
+}
+V = W;
+}
+return { area: T, perimetro: U, frente: V, nFrentes: S.length, esquina: S.length >= 2, fundoMedio: V > 0 ? T / V : 0 };
+}
+function D(P, Q) {
+var R = [];
+if (P.frente <= 0) R.push("sem frente para via pública (nenhum lado dá para a rua)");
+if (P.area + 1e-9 < Q.area) R.push("área de " + l(P.area, 2) + " m² abaixo do mínimo de " + l(Q.area, 2) + " m² (" + Q.fonteArea + ")");
+if (P.frente > 0 && P.frente + 1e-9 < Q.frente) R.push("frente de " + l(P.frente, 2) + " m abaixo do mínimo de " + l(Q.frente, 2) + " m (" + Q.fonteFrente + ")");
+return R;
+}
+function E(P) {
+var Q = p.area, R = p.frente, S = "Lei 6.766/1979, art. 4º, II", T = "Lei 6.766/1979, art. 4º, II";
+if (h(P.loteMinM2) && P.loteMinM2 > Q) { Q = P.loteMinM2; S = "mínimo do município"; }
+if (h(P.frenteMinM) && P.frenteMinM > R) { R = P.frenteMinM; T = "mínimo do município"; }
+return { area: Q, frente: R, fonteArea: S, fonteFrente: T };
+}
+function F(P, Q, R, S, T) {
+var U = P.regiao, V = [], W = [];
+var X = P.regiao.filter(function (Z) { return R.areaPts(Z.p) > 0; });
+X.forEach(function (Z) { y(Z, "via", 20).forEach(function (_) { if (_.comp >= 1) W.push(_); }); });
+W.sort(function (Z, _) { return _.comp - Z.comp; });
+if (!(Q.prof > 0) || (Q.modo === "frente" && !(Q.frente > 0)) || (Q.modo === "numero" && !(Q.n > 0)) || !W.length) return { lotes: [], resto: U };
+var Y = W.reduce(function (Z, _) { return Z + _.comp; }, 0);
+W.forEach(function (Z) {
+var _ = Q.modo === "numero" ? Math.max(1, Math.round(Q.n * Z.comp / Y)) : Math.max(1, Math.round(Z.comp / Q.frente)), $ = [], aa;
+var ba = h(T) && T > 0 ? T : 0, ca = Z.comp / _, da = (Z.cantoIni ? 1 : 0) + (Z.cantoFim ? 1 : 0);
+if (ba > 0 && da > 0 && _ > da) { var ea = (Z.comp - da * (ca + ba)) / (_ - da); for (aa = 0; aa < _; aa++) $.push((aa === 0 && Z.cantoIni) || (aa === _ - 1 && Z.cantoFim) ? ca + ba : ea); }
+else for (aa = 0; aa < _; aa++) $.push(ca);
+var fa = 0;
+for (aa = 0; aa < _; aa++) {
+var ga = aa === _ - 1 ? Z.comp : fa + $[aa], ha = R.regiao(B(Z, fa, ga, Q.prof), "");
+fa = ga;
+if (!ha.length) continue;
+var ia = R.intersecao(U, ha).filter(function (la) { return R.areaPts(la.p) > 1e-6; });
+if (!ia.length) continue;
+ia.sort(function (la, ma) { return R.areaPts(ma.p) - R.areaPts(la.p); });
+var ja = ia[0], ka = R.areaPts(ja.p);
+if (ka < 0.5) continue;
+V.push({ anel: ja, ordem: V.length, cadeia: Z });
+U = R.diferenca(U, [ja]);
+}
+});
+return { lotes: V, resto: U };
+}
+function G(P, Q, R, S, T, U) {
+var V = P.map(function ($) { return [$[0], $[1]]; }), W = V.length;
+if (W < 2 || !(Q > 0)) return V;
+function X($) { return !(T.contem(S, $[0], $[1]) && T.distPolilinha($[0], $[1], R) > 0.5); }
+function Y($, aa) { var ba = aa[0] - $[0], ca = aa[1] - $[1], da = Math.sqrt(ba * ba + ca * ca); return da > 1e-9 ? [aa[0] + ba / da * Q, aa[1] + ca / da * Q] : null; }
+var Z = X(V[W - 1]) ? Y(V[W - 2], V[W - 1]) : null, _ = !U && X(V[0]) ? Y(V[1], V[0]) : null;
+V.capFim = !Z; V.capIni = !_;
+if (Z) V.push(Z);
+if (_) V.unshift(_);
+return V;
+}
+function H(P, Q, R, S) {
+var T = 128, U = Q / Math.cos(Math.PI / T), V = [], W;
+for (W = 0; W < T; W++) V.push([P[0] + U * Math.cos(2 * Math.PI * W / T), P[1] + U * Math.sin(2 * Math.PI * W / T)]);
+return S.regiao(V, R);
+}
+function I(P, Q) {
+var R = c(), S = v(P), T = Q || {}, U = [], V = [];
+var W = { ok: false, def: S, avisos: U, pendencias: V, fontes: [], leis: n, norte: i(T.anguloNorte, 0) };
+if (!R) { W.motivo = "O motor de geometria (js/infloteregiao.js) não carregou."; return W; }
+if (S.gleba.length < 3) { W.motivo = "Desenhe a gleba (polígono com 3 vértices ou mais) ou traga a divisa do terreno."; return W; }
+var X = S.gleba.map(function (ob) { return [ob.x, ob.z]; }), Y = R.regiao(X, "gleba");
+if (L(X)) { W.motivo = "O contorno da gleba se cruza: redesenhe sem cruzar as linhas."; return W; }
+if (!Y.length) { W.motivo = "A gleba tem área nula."; return W; }
+var Z = R.area(Y), _ = S.municipio, $ = E(_);
+W.gleba = { anel: Y[0], area: Z, perimetro: R.perimetro(Y), lados: w(Y[0].p, W.norte), vertices: Y[0].p.length };
+var aa = Y[0].p.concat([Y[0].p[0]]);
+var ba = [], ca = [], da = [], ea = [], fa = [];
+S.cursos.forEach(function (ob) {
+if (ob.pts.length < 2) return;
+var pb = R.simplificar(ob.pts.map(function (Bb) { return [Bb.x, Bb.z]; }), 0.05);
+if (ob.regime === "efemero") { U.push(ob.nome + ": curso EFÊMERO não gera APP (Lei 12.651, art. 4º, I: só perenes e intermitentes) — nada foi descontado."); fa.push({ id: ob.id, nome: ob.nome, tipo: "app", descontado: false, fonte: o.app }); return; }
+var qb = ob.largura, rb = t(qb), sb = S.urbanaConsolidada && h(_.faixaMarginalUrbana) && _.faixaMarginalUrbana >= 0, tb, ub, vb;
+if (!rb) { V.push(ob.nome + ": largura do curso d'água não informada — usada a faixa MÍNIMA da lei (30 m, alínea a). Informe a largura: se o curso tiver 10 m ou mais a faixa é maior."); qb = 0; rb = s(1); }
+if (sb) { tb = _.faixaMarginalUrbana; ub = o.appUrbana; vb = "faixa"; }
+else { tb = rb.m; ub = o.app + " — " + rb.regra + ": " + rb.m + " m"; vb = "app"; }
+if (S.urbanaConsolidada && !sb) V.push("Área urbana consolidada marcada, mas a faixa marginal do município não foi informada: vale a APP do Código Florestal (" + rb.m + " m). Informe o parâmetro do município (Lei 12.651, art. 4º, §10).");
+var wb = (qb || 0) / 2 + tb, xb = ob.nasce === true && ob.regime === "perene";
+if (ob.nasce === true && !xb) U.push(ob.nome + ": só nascente PERENE gera o raio de 50 m (Lei 12.651, art. 4º, IV); o curso é intermitente — nascente ignorada.");
+var yb = G(pb, wb, aa, Y, R, xb);
+var zb = ga(vb), Ab = [yb.capIni ? yb[0] : null, yb.capFim ? yb[yb.length - 1] : null];
+zb.push(R.buffer(yb, wb, { tag: vb, juncao: "redondo" }));
+if (qb > 0) ba.push(R.buffer(yb, qb / 2, { tag: "leito", juncao: "redondo" }));
+Ab.forEach(function (Bb) { if (Bb) { zb.push(H(Bb, wb, vb, R)); if (qb > 0) ba.push(H(Bb, qb / 2, "leito", R)); } });
+if (xb) { da.push(H(pb[0], 50, "app", R)); fa.push({ id: ob.id + "-nasc", nome: ob.nome + " (nascente)", tipo: "app", raio: 50, descontado: true, fonte: o.nascente }); }
+fa.push({ id: ob.id, nome: ob.nome, tipo: vb, largura: qb, faixa: tb, meia: wb, fonte: ub, descontado: true, regime: ob.regime, regra: rb.regra });
+});
+function ga(ob) { return ob === "app" ? da : ea; }
+S.areas.filter(function (ob) { return ob.tipo === "app"; }).forEach(function (ob) { var pb = R.regiao(ob.pts.map(function (qb) { return [qb.x, qb.z]; }), "app"); if (pb.length) { da.push(pb); fa.push({ id: ob.id, nome: ob.nome, tipo: "app", descontado: true, fonte: "polígono de APP desenhado (a fonte é da pessoa que o desenhou)" }); } });
+S.faixas.forEach(function (ob) {
+if (ob.pts.length < 2) return;
+var pb = ob.dominio, qb = ob.tipo === "ferrovia", rb = 15, sb = qb ? o.ferrovia : o.rodovia;
+if (!h(pb) || pb < 0) { V.push(ob.nome + ": largura da faixa de domínio não informada — a faixa não edificável foi medida a partir do EIXO. Informe a faixa de domínio."); pb = 0; }
+if (!qb && h(_.reducaoRodovia)) { if (_.reducaoRodovia >= 5 && _.reducaoRodovia <= 15) { rb = _.reducaoRodovia; sb += " — reduzida pelo município para " + l(rb, 2) + " m"; } else V.push("Redução de rodovia fora do intervalo da lei (5 a 15 m): ignorada, vale 15 m."); }
+var tb = G(R.simplificar(ob.pts.map(function (ub) { return [ub.x, ub.z]; }), 0.05), pb / 2 + rb, aa, Y, R, false);
+if (pb > 0) ca.push(R.buffer(tb, pb / 2, { tag: "dominio", juncao: "redondo" }));
+ea.push(R.buffer(tb, pb / 2 + rb, { tag: "faixa", juncao: "redondo" })); fa.push({ id: ob.id, nome: ob.nome, tipo: "faixa", faixa: rb, dominio: pb, meia: pb / 2 + rb, fonte: sb, descontado: true });
+});
+var ha = R.uniaoLista(ba), ia = R.uniaoLista(ca), ja = R.uniaoLista(da), ka = R.uniaoLista(ea);
+var la = R.intersecao(Y, ha), ma = R.diferenca(Y, ha), na = R.area(la);
+var oa = R.intersecao(ma, ia), pa = R.diferenca(ma, ia), qa = R.area(oa);
+if (qa > 0.01) U.push("A faixa de domínio (" + l(qa, 2) + " m²) está DENTRO da gleba desenhada: ela é do órgão (DNIT, DER, concessionária) e normalmente não faz parte da matrícula. Confira a gleba; se ela já exclui o domínio, apague a faixa de domínio daqui e informe só a não edificável.");
+var ra = R.intersecao(pa, ja), sa = R.diferenca(pa, ja), ta = R.area(ra);
+var ua = R.intersecao(sa, ka), va = R.diferenca(sa, ka), wa = R.area(ua);
+var xa = null, ya = va, za = 0, Aa = [], Ba = { verificada: false };
+if (S.declividade.ativa) {
+var Ca = T.declividade;
+if (Ca && f(Ca.tris).length) {
+var Da = S.declividade.limite, Ea = [], Fa;
+for (Fa = 0; Fa < Ca.tris.length; Fa++) if (Ca.pct[Fa] >= Da - 1e-9) Ea.push(Ca.tris[Fa]);
+var Ga = R.deTriangulos(Ea, "decl"), Ha = 0, Ia = 0, Ja = [];
+Ga.forEach(function (ob) { var pb = R.areaPts(ob.p); if (pb > 0 && pb < S.declividade.ilhaMin) { Ha++; Ia += pb; Ja.push(ob); } });
+xa = Ga.filter(function (ob) { var pb = R.areaPts(ob.p); if (pb > 0) return Ja.indexOf(ob) < 0; return !Ja.some(function (qb) { return R.contem([qb], ob.p[0][0], ob.p[0][1]); }); });
+Aa = R.intersecao(va, R.uniaoLista([xa]));
+ya = R.diferenca(va, xa); za = R.area(Aa);
+Ba = { verificada: true, limite: Da, trianguloAcima: Ea.length, triangulosTotal: Ca.tris.length, ilhasIgnoradas: Ha, areaIlhas: Ia, ilhaMin: S.declividade.ilhaMin, anel: xa };
+if (Ha) U.push(Ha + " mancha(s) isolada(s) com declividade ≥ " + Da + " % e menos de " + S.declividade.ilhaMin + " m² (soma " + l(Ia, 1) + " m²) NÃO foram descontadas da área loteável: pequenas demais para tirar um lote; o projetista decide.");
+} else V.push("Sem superfície do terreno: a declividade ≥ " + S.declividade.limite + " % (Lei 6.766, art. 3º, parágrafo único, III) NÃO foi verificada. Importe ou crie a superfície (Terreno pelo mapa ou levantamento).");
+}
+var Ka = [], La = [], Ma = [];
+S.ruas.forEach(function (ob, pb) {
+var qb = T.eixos && T.eixos[ob.eixoId], rb = T.secoes && T.secoes[ob.secaoId], sb = h(ob.largura) && ob.largura > 0 ? ob.largura : (rb ? rb.largura : null);
+if (!qb || f(qb.pts).length < 2) { V.push("Rua " + (ob.nome || ob.eixoId) + ": o eixo não existe mais ou não tem 2 pontos."); return; }
+if (!(sb > 0)) { V.push("Rua " + (ob.nome || qb.nome || ob.eixoId) + ": informe a seção-tipo (ou a largura total da via)."); return; }
+var tb = ob.nome || qb.nome || ("Rua " + (pb + 1)), ub = R.simplificar(qb.pts.map(function (vb) { return [vb.x, vb.z]; }), 0.05);
+Ka.push(R.buffer(ub, sb / 2, { tag: "via", juncao: "bisel" }));
+La.push({ eixoId: ob.eixoId, nome: tb, largura: sb, secao: rb ? rb.nome : "largura informada", pts: ub, comprimento: K(ub) });
+});
+S.areas.filter(function (ob) { return ob.tipo === "viario"; }).forEach(function (ob) { var pb = R.regiao(ob.pts.map(function (qb) { return [qb.x, qb.z]; }), "via"); if (pb.length) Ma.push(pb); });
+var Na = R.uniaoLista(Ka.concat(Ma)), Oa = R.intersecao(ya, Na), Pa = R.diferenca(ya, Na), Qa = R.area(Oa);
+var Ra = R.intersecao(Y, Na), Sa = { leito: R.area(R.intersecao(Ra, ha)), dominio: R.area(R.intersecao(Ra, ia)), app: R.area(R.intersecao(Ra, R.diferenca(R.diferenca(ja, ha), ia))), faixa: R.area(R.intersecao(Ra, R.diferenca(R.diferenca(ka, ia), R.uniaoLista([ha, ja])))), decl: xa ? R.area(R.intersecao(Ra, R.uniaoLista([xa]))) : 0 };
+if (Sa.leito > 0.01 || Sa.app > 0.01) U.push("Rua sobre curso d'água/APP: " + l(Sa.leito + Sa.app, 2) + " m² do traçado caem no leito ou na APP e estão contados lá, NÃO no sistema viário (o % de viário do quadro não os inclui). Intervenção em APP só nos casos de utilidade pública, interesse social ou baixo impacto, com autorização do órgão ambiental (Lei 12.651/2012, art. 8º).");
+if (Sa.decl > 0.01) U.push("Rua sobre declividade ≥ " + S.declividade.limite + " %: " + l(Sa.decl, 2) + " m² do traçado estão contados como declividade, NÃO no sistema viário (Lei 6.766/1979, art. 3º, parágrafo único, III: só com exigências específicas das autoridades).");
+if (Sa.faixa > 0.01) U.push("Rua sobre faixa não edificável: " + l(Sa.faixa, 2) + " m² do traçado estão contados na faixa, NÃO no sistema viário.");
+var Ta = [], Ua = Pa, Va = 0, Wa = 0;
+["verde", "institucional"].forEach(function (ob) {
+var pb = [], qb = [];
+S.areas.filter(function (ub) { return ub.tipo === ob; }).forEach(function (ub) {
+var vb = R.regiao(ub.pts.map(function (yb) { return [yb.x, yb.z]; }), ob === "verde" ? "verde" : "inst"); if (!vb.length) return;
+var wb = R.area(R.intersecao(Ua, vb)), xb = R.area(vb);
+qb.push({ id: ub.id, nome: ub.nome, area: wb, desenhada: xb });
+if (xb - wb > 0.01) U.push("Área \"" + ub.nome + "\": " + l(xb - wb, 1) + " m² do polígono caem sobre a gleba excluída, a APP, a faixa, a declividade ou a rua e foram contados lá, não aqui.");
+pb.push(vb);
+});
+if (!pb.length) return;
+var rb = R.uniaoLista(pb), sb = R.intersecao(Ua, rb), tb = R.area(sb); Ua = R.diferenca(Ua, rb);
+if (ob === "verde") Va = tb; else Wa = tb;
+Ta.push({ tipo: ob, regiao: sb, itens: qb, area: tb });
+});
+var Xa = Ua.filter(function (ob) { return R.areaPts(ob.p) > 0; }), Ya = Ua.filter(function (ob) { return R.areaPts(ob.p) < 0; });
+var Za = Xa.map(function (ob) {
+var pb = Ya.filter(function (qb) { return R.contem([ob], qb.p[0][0], qb.p[0][1]); });
+return { anel: ob, regiao: [ob].concat(pb), area: R.area([ob].concat(pb)), centro: R.centroide(ob.p) };
+});
+Za.sort(function (ob, pb) { var qb = Math.round(ob.centro[1] / 80), rb = Math.round(pb.centro[1] / 80); return qb !== rb ? qb - rb : ob.centro[0] - pb.centro[0]; });
+Za.forEach(function (ob, pb) { ob.num = pb + 1; ob.id = "Q" + m(pb + 1); ob.nome = "Quadra " + m(pb + 1); });
+var _a = [], $a = [], ab = S.parcelamento, bb = _.acrescimoEsquina;
+if (!(ab.prof > 0) || (ab.modo === "frente" ? !(ab.frente > 0) : !(ab.n > 0))) V.push("Parcelamento não definido: informe a profundidade e a " + (ab.modo === "frente" ? "frente-alvo" : "quantidade de lotes") + " — as quadras ficam sem lotes e a área toda vai para \"remanescente de quadra\".");
+Za.forEach(function (ob) {
+var pb = F(ob, ab, R, $, bb), qb = 0;
+ob.lotes = pb.lotes.map(function (rb) {
+qb++;
+var sb = C(rb.anel, R, rb.cadeia), tb = { id: ob.id + "-L" + m(qb), quadra: ob.id, quadraNum: ob.num, num: qb, anel: rb.anel, area: sb.area, perimetro: sb.perimetro, frente: sb.frente, esquina: sb.esquina, nFrentes: sb.nFrentes, fundoMedio: sb.fundoMedio };
+tb.motivos = D(tb, $); tb.ok = tb.motivos.length === 0;
+_a.push(tb); return tb;
+});
+ob.resto = pb.resto.filter(function (rb) { return Math.abs(R.areaPts(rb.p)) > 1e-6; });
+ob.areaLotes = ob.lotes.reduce(function (rb, sb) { return rb + sb.area; }, 0); ob.areaResto = R.area(ob.resto);
+$a = $a.concat(ob.resto);
+});
+var cb = _a.reduce(function (ob, pb) { return ob + pb.area; }, 0), db = R.area($a);
+var eb = [];
+_a.forEach(function (ob) { ob.anel.p.forEach(function (pb, qb) { eb.push({ lote: ob, a: pb, b: ob.anel.p[(qb + 1) % ob.anel.p.length] }); }); });
+function fb(ob) {
+var pb = null, qb = Infinity; La.forEach(function (rb) { var sb = R.distPolilinha(ob[0], ob[1], rb.pts) - rb.largura / 2; if (sb < qb) { qb = sb; pb = rb; } });
+return pb && qb < 2 ? pb.nome : "via pública";
+}
+_a.forEach(function (ob) {
+ob.lados = w(ob.anel.p, W.norte);
+ob.lados.forEach(function (pb, qb) {
+var rb = ob.anel.p[qb], sb = ob.anel.p[(qb + 1) % ob.anel.p.length], tb = ob.anel.t[qb], ub = [(rb[0] + sb[0]) / 2, (rb[1] + sb[1]) / 2], vb = "";
+if (tb === "via") vb = "frente para " + fb(ub);
+else if (tb === "gleba") vb = "divisa da gleba (confrontante: [informar])";
+else if (tb === "app") vb = "Área de Preservação Permanente";
+else if (tb === "faixa") vb = "faixa não edificável";
+else if (tb === "decl") vb = "área de declividade igual ou superior a " + S.declividade.limite + " %";
+else if (tb === "verde") vb = "área verde / espaço livre";
+else if (tb === "inst") vb = "área institucional";
+else {
+var wb = null; eb.forEach(function (xb) { if (!wb && xb.lote !== ob && R.distSeg(ub[0], ub[1], xb.a, xb.b) < 1e-4) wb = xb.lote; });
+vb = wb ? "Lote " + m(wb.num) + " da Quadra " + m(wb.quadraNum) : "remanescente da quadra (área não parcelada)";
+}
+pb.confrontante = vb; pb.rotulo = tb;
+});
+});
+Za.forEach(function (ob) { ob.lados = w(ob.anel.p, W.norte); });
+var gb = Z - na - qa - ta - wa - za;
+var hb = [
+{ id: "gleba", nome: "Gleba (área total)", area: Z, grupo: "total" },
+{ id: "leito", nome: "Curso d'água (leito)", area: na, grupo: "restricao", fonte: "a APP é medida desde a borda da calha do leito regular (Lei 12.651/2012, art. 4º, I): o leito não é APP, mas também não é lotável" },
+{ id: "dominio", nome: "Faixa de domínio (área do órgão)", area: qa, grupo: "restricao", fonte: "faixa de domínio de rodovia/ferrovia: pertence ao órgão (a faixa não edificável de 15 m começa na borda dela)" },
+{ id: "app", nome: "APP — curso d'água, nascente e polígonos de APP", area: ta, grupo: "restricao", fonte: o.app },
+{ id: "faixa", nome: "Faixa não edificável", area: wa, grupo: "restricao", fonte: fa.some(function (ob) { return ob.tipo === "faixa" && /Lei 12/.test(ob.fonte || ""); }) ? o.appUrbana + "; " + o.rodovia + "; " + o.ferrovia : o.rodovia + "; " + o.ferrovia },
+{ id: "decl", nome: "Declividade igual ou superior a " + S.declividade.limite + " %", area: za, grupo: "restricao", fonte: o.decl },
+{ id: "viario", nome: "Sistema viário", area: Qa, grupo: "publica", fonte: o.publicas },
+{ id: "verde", nome: "Áreas verdes / espaços livres de uso público", area: Va, grupo: "publica", fonte: o.publicas },
+{ id: "inst", nome: "Áreas institucionais (equipamentos comunitários)", area: Wa, grupo: "publica", fonte: o.comunitarios },
+{ id: "lotes", nome: "Lotes (" + _a.length + ")", area: cb, grupo: "lotes" },
+{ id: "resto", nome: "Remanescente de quadra (não parcelado)", area: db, grupo: "resto" }
+];
+var ib = hb.reduce(function (ob, pb) { return pb.id === "gleba" ? ob : ob + pb.area; }, 0), jb = Math.max(0.01, Z * 1e-7), kb = Z - ib;
+hb.forEach(function (ob) { ob.pctGleba = Z > 0 ? 100 * ob.area / Z : 0; ob.pctLoteavel = gb > 0 && ob.grupo !== "restricao" && ob.id !== "gleba" ? 100 * ob.area / gb : null; });
+var lb = Qa + Va + Wa;
+var mb = M(_, { gleba: Z, loteavel: gb, viario: Qa, verde: Va, inst: Wa, publica: lb });
+var nb = ["Azimutes e rumos referidos ao norte verdadeiro, pela implantação da obra (ângulo do norte: " + l(W.norte, 4) + "°). Vértices numerados no sentido horário (visto na planta, com o norte para cima), a partir do vértice 1.", "Distâncias e áreas medidas no plano topográfico local do modelo, sem projeção UTM e sem correção de convergência meridiana. Memorial para REGISTRO exige levantamento topográfico e georreferenciamento feitos por profissional habilitado: este memorial é de estudo/projeto."];
+W.notasTecnicas = nb;
+W.quadro = { viarioEmRestricao: Sa, linhas: hb, soma: ib, erro: kb, tolerancia: jb, fecha: Math.abs(kb) <= jb, areaLoteavel: gb, areaPublica: lb, comparacao: mb, base: _.base };
+if (!W.quadro.fecha) U.push("O QUADRO DE ÁREAS NÃO FECHA: sobram " + l(kb, 4) + " m² entre a gleba e a soma das parcelas. Não emita o memorial até achar a diferença.");
+W.ok = true; W.restricoes = fa; W.declividadeInfo = Ba; W.ruas = La; W.quadras = Za; W.lotes = _a; W.minimos = $; W.publicas = Ta;
+W.regioes = { gleba: Y, leito: la, dominio: oa, app: ra, faixa: ua, decl: Aa, via: Oa, loteavel: ya, resto: $a };
+W.resumo = { gleba: Z, lotes: _a.length, lotesFora: _a.filter(function (ob) { return !ob.ok; }).length, quadras: Za.length, ruas: La.length, comprimentoRuas: La.reduce(function (ob, pb) { return ob + pb.comprimento; }, 0) };
+J(W, S);
+return W;
+}
+function J(P, Q) {
+var R = [o.lote, o.publicas, o.zona];
+if (Q.cursos.length || Q.areas.some(function (S) { return S.tipo === "app"; })) R.push(o.app);
+if (Q.urbanaConsolidada) R.push(o.appUrbana);
+if (Q.faixas.some(function (S) { return S.tipo === "rodovia"; })) R.push(o.rodovia);
+if (Q.faixas.some(function (S) { return S.tipo === "ferrovia"; })) R.push(o.ferrovia);
+if (Q.declividade.ativa) R.push(o.decl);
+P.fontes = R;
+}
+function K(P) { var Q = 0, R; for (R = 0; R + 1 < P.length; R++) Q += Math.sqrt(Math.pow(P[R + 1][0] - P[R][0], 2) + Math.pow(P[R + 1][1] - P[R][1], 2)); return Q; }
+function L(P) {
+function Q(Y, Z, _) { return (Z[0] - Y[0]) * (_[1] - Y[1]) - (Z[1] - Y[1]) * (_[0] - Y[0]); }
+var R = P.length, S, T;
+for (S = 0; S < R; S++) for (T = S + 1; T < R; T++) {
+if (Math.abs(S - T) === 1 || (S === 0 && T === R - 1)) continue;
+var U = P[S], V = P[(S + 1) % R], W = P[T], X = P[(T + 1) % R];
+if (Q(U, V, W) * Q(U, V, X) < 0 && Q(W, X, U) * Q(W, X, V) < 0) return true;
+}
+return false;
+}
+function M(P, Q) {
+var R = P.base === "loteavel" ? Q.loteavel : Q.gleba, S = P.base === "loteavel" ? "da área loteável" : "da gleba", T = [];
+function U(V, W, X, Y) {
+var Z = P[V], _ = R > 0 ? 100 * X / R : 0;
+if (!h(Z)) { T.push({ k: V, nome: W, pct: _, ref: null, situacao: "parâmetro do município — informe", ok: null }); return; }
+var $ = Y === "min" ? _ + 1e-9 >= Z : _ <= Z + 1e-9;
+T.push({ k: V, nome: W, pct: _, ref: Z, situacao: ($ ? "atende" : "NÃO ATENDE") + ": " + l(_, 2) + " % " + S + (Y === "min" ? " (mínimo " : " (máximo ") + l(Z, 2) + " %)", ok: $ });
+}
+U("pctAreaPublica", "Áreas públicas (viário + verde + institucional)", Q.publica, "min");
+U("pctViario", "Sistema viário", Q.viario, "max");
+U("pctVerde", "Área verde / espaço livre", Q.verde, "min");
+U("pctInstitucional", "Institucional", Q.inst, "min");
+return T;
+}
+function N(P) {
+var Q = e(); if (!Q || !P) return null;
+var R = Q.normalizar(P), S = Q.larguraLado(R.ladoE) + Q.larguraLado(R.lado), T = Q.larguraPista(R.ladoE) + Q.larguraPista(R.lado);
+return { id: R.id, nome: R.nome, largura: k(S), pista: k(T) };
+}
+var O = { VERSAO: 1, LEIS: n, FONTES: o, MIN_FEDERAL: p, PARAM_MUNICIPIO: q, TIPOS_AREA: r, normalizar: v, calcular: I, faixaApp: t, ladosDe: w,
+cadeiasDeFrente: y, celulaDe: B, dividirQuadra: F, medirLote: C, verificarLote: D, minimos: E, comparar: M, resumoSecao: N, seCruza: L };
+a.InfLote = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

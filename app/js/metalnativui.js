@@ -1,61 +1,48 @@
-/* =====================================================================
- * metalnativui.js — os resultados da METÁLICA na janela única do NATIV (27/12/2026). Só tela: a tradução é o
- * js/metalnativ.js e a janela é o js/nativcalcui.js (modo resultado). Os três cálculos de aço abrem daqui:
- *
- *   MetalNativUI.abrir("galpao"|"livre"|"tanque", { resultado(), velho(), podeMemorial(), completo() })
- *
- * ⚠ A trava de licença do memorial continua sendo a da tela que calculou (podeMemorial): abrir por aqui não é atalho.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TIPOS = { galpao: "deGalpao", livre: "deLivre", tanque: "deTanque" };
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function br(v, c) { if (v == null || !isFinite(v)) return "-"; return (Math.round(v * Math.pow(10, c || 0)) / Math.pow(10, c || 0)).toFixed(c || 0).replace(".", ","); }
-
-  function destaques(res, r) {
-    var n = { falha: 0, atencao: 0, ok: 0 }, pior = null;
-    res.verificacoes.forEach(function (v) { n[v.sit === "pendente" ? "atencao" : v.sit]++; if (v.razao != null && isFinite(v.razao) && (!pior || v.razao > pior.razao)) pior = v; });
-    var d = [["Verificações", res.verificacoes.length], ["Não atendem", n.falha], ["Pendências", res.pendencias.length], ["Maior aproveitamento", pior ? br(pior.razao * 100, 0) + " %" : "-"]];
-    if (r && r.peso) d.push(["Aço dos perfis", br(r.peso, 0) + " kg"]);
-    return '<div class="nc-destaques">' + d.map(function (x) { return "<div><span>" + esc(x[0]) + "</span><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
-      (pior ? '<p class="nc-vazio">Maior aproveitamento: ' + esc(pior.nome) + "</p>" : "");
-  }
-  function legenda(cena) {
-    if (!cena) return "";
-    var c = global.MetalNativ.corRazao, itens = [[c(0.5), "até 70 %"], [c(0.8), "70 a 90 %"], [c(0.95), "90 a 100 %"], [c(1.5), "não atende"], [c(null), "sem verificação"]];
-    var h = '<div class="nc-legenda">' + itens.map(function (x) { return '<span><i style="width:12px;background:' + x[0] + '"></i> ' + x[1] + "</span>"; }).join("") + "</div>";
-    if (cena.deformada) h += '<p class="nc-vazio">Deformada ampliada ' + cena.deformada.fator + " vezes (combinação " + esc(cena.deformada.comb) + ", " + br(cena.deformada.dmaxMm, 1) + " mm). Terças, travessas e ligações não entram neste desenho.</p>";
-    return h;
-  }
-
-  /* r = o resultado do motor no momento em que a janela abre: cálculo novo pede abrir de novo (velho() avisa) */
-  function ferramenta(tipo, fonte, r) {
-    var MN = global.MetalNativ, res = MN[TIPOS[tipo]](r), cena = MN.cena(tipo, r), tanque = tipo === "tanque";
-    return {
-      id: "metal-" + tipo, titulo: MN.TITULOS[tipo] + " — verificações", chave: "raerp:metalica:", dados: [], cargas: [],
-      abas: cena ? ["resultados", "simulacao", "docs"] : ["resultados", "docs"],
-      resultado: function () { return res; },
-      velho: fonte.velho || function () { return false; },
-      entrada: function () { return {}; },
-      resumo: function (x) { return destaques(x, r); },
-      cena: function () { return cena; },
-      opcoes3d: tanque ? [["concreto", "Transparente", true]] : [["aco", "Estrutura", true], ["deformada", "Deformada ampliada", false]],
-      legenda3d: function () { return tanque ? '<p class="nc-vazio">Cada anel do costado na cor do aproveitamento da verificação dele.</p>' : legenda(cena); },
-      memorial: function (x) { return MN.memorial(tipo, r, x); },
-      podeMemorial: fonte.podeMemorial,
-      docsTexto: "Memorial no padrão NativBIM: situação, premissas, verificações com a norma e pendências.",
-      extras: fonte.completo ? [{ rotulo: "Memorial completo (passo a passo)", fn: fonte.completo }] : []
-    };
-  }
-
-  function abrir(tipo, fonte) {
-    if (!global.NativCalcUI || !global.MetalNativ || !TIPOS[tipo]) return null;
-    fonte = fonte || {};
-    return global.NativCalcUI.abrir(ferramenta(tipo, fonte, fonte.resultado ? fonte.resultado() : null));
-  }
-
-  var MetalNativUI = { abrir: abrir, ferramenta: ferramenta };
-  global.MetalNativUI = MetalNativUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = MetalNativUI;
+/*RA:2057f9586c884006fa80908d5e1bab36:7dbab496df7ece8a28ea4cd07f31479e*/
+(function (a) {
+"use strict";
+var b = { galpao: "deGalpao", livre: "deLivre", tanque: "deTanque" };
+function c(j) { return String(j == null ? "" : j).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function d(j, k) { if (j == null || !isFinite(j)) return "-"; return (Math.round(j * Math.pow(10, k || 0)) / Math.pow(10, k || 0)).toFixed(k || 0).replace(".", ","); }
+function e(j, k) {
+var l = { falha: 0, atencao: 0, ok: 0 }, m = null;
+j.verificacoes.forEach(function (o) { l[o.sit === "pendente" ? "atencao" : o.sit]++; if (o.razao != null && isFinite(o.razao) && (!m || o.razao > m.razao)) m = o; });
+var n = [["Verificações", j.verificacoes.length], ["Não atendem", l.falha], ["Pendências", j.pendencias.length], ["Maior aproveitamento", m ? d(m.razao * 100, 0) + " %" : "-"]];
+if (k && k.peso) n.push(["Aço dos perfis", d(k.peso, 0) + " kg"]);
+return '<div class="nc-destaques">' + n.map(function (o) { return "<div><span>" + c(o[0]) + "</span><b>" + c(o[1]) + "</b></div>"; }).join("") + "</div>" +
+(m ? '<p class="nc-vazio">Maior aproveitamento: ' + c(m.nome) + "</p>" : "");
+}
+function f(j) {
+if (!j) return "";
+var k = a.MetalNativ.corRazao, l = [[k(0.5), "até 70 %"], [k(0.8), "70 a 90 %"], [k(0.95), "90 a 100 %"], [k(1.5), "não atende"], [k(null), "sem verificação"]];
+var m = '<div class="nc-legenda">' + l.map(function (n) { return '<span><i style="width:12px;background:' + n[0] + '"></i> ' + n[1] + "</span>"; }).join("") + "</div>";
+if (j.deformada) m += '<p class="nc-vazio">Deformada ampliada ' + j.deformada.fator + " vezes (combinação " + c(j.deformada.comb) + ", " + d(j.deformada.dmaxMm, 1) + " mm). Terças, travessas e ligações não entram neste desenho.</p>";
+return m;
+}
+function g(j, k, l) {
+var m = a.MetalNativ, n = m[b[j]](l), o = m.cena(j, l), p = j === "tanque";
+return {
+id: "metal-" + j, titulo: m.TITULOS[j] + " — verificações", chave: "raerp:metalica:", dados: [], cargas: [],
+abas: o ? ["resultados", "simulacao", "docs"] : ["resultados", "docs"],
+resultado: function () { return n; },
+velho: k.velho || function () { return false; },
+entrada: function () { return {}; },
+resumo: function (q) { return e(q, l); },
+cena: function () { return o; },
+opcoes3d: p ? [["concreto", "Transparente", true]] : [["aco", "Estrutura", true], ["deformada", "Deformada ampliada", false]],
+legenda3d: function () { return p ? '<p class="nc-vazio">Cada anel do costado na cor do aproveitamento da verificação dele.</p>' : f(o); },
+memorial: function (q) { return m.memorial(j, l, q); },
+podeMemorial: k.podeMemorial,
+docsTexto: "Memorial no padrão NativBIM: situação, premissas, verificações com a norma e pendências.",
+extras: k.completo ? [{ rotulo: "Memorial completo (passo a passo)", fn: k.completo }] : []
+};
+}
+function h(j, k) {
+if (!a.NativCalcUI || !a.MetalNativ || !b[j]) return null;
+k = k || {};
+return a.NativCalcUI.abrir(g(j, k, k.resultado ? k.resultado() : null));
+}
+var i = { abrir: h, ferramenta: g };
+a.MetalNativUI = i;
+if (typeof module !== "undefined" && module.exports) module.exports = i;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

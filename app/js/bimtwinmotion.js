@@ -1,461 +1,351 @@
-/* =====================================================================
- * bimtwinmotion.js — "SINCRONIZAR COM TWINMOTION" na vista 3D (28/10/2026)
- *
- * Pedido do Rogério. Liga um botão na barra da vista 3D e:
- *   · girou/andou no 3D  -> a câmera do Twinmotion acompanha (POST /camera);
- *   · mudou a modelagem  -> o Twinmotion atualiza sozinho, sem salvar (POST /glb, debounce 1,5 s).
- * Quem fala com o Twinmotion é o programa local "OrçaPRO Direct Link" (127.0.0.1:8892; contrato em
- * docs/PEDIDO-TWINMOTION-DIRECTLINK.md). Este arquivo só conversa com ele por HTTP.
- *
- * O EXPORTADOR é a lógica PROVADA de exportar_para_unreal.js (Casa 487, `--twinmotion`):
- *   · só malhas VISÍVEIS (pai a pai) com expressID / acabPiso / p4Pintura;
- *   · fora: tubulação (IFCPIPESEGMENT/FITTING/VALVE/WASTETERMINAL), estrutura embutida `e<n>` (IFCBEAM/IFCCOLUMN),
- *     linha de divisa; cota, prévia, marcador e grade não têm id de elemento, então nem entram;
- *   · um Group por elemento (nome = id); malha `id|parte|solido|n`; extras `ra_*`; InstancedMesh expandido;
- *   · material CLONADO (nunca mexe no da cena) com NOME ESTÁVEL: o Twinmotion troca o material em TODAS as malhas que o
- *     compartilham, então parede, laje, forro, piso e face pintada ganham material PRÓPRIO `<id>__<hex>` — pintar UMA parede
- *     lá muda só ela, e o nome igual a cada envio faz o Twinmotion manter o que o Rogério trocou. Demais: `<nome>_<hex>`.
- *   · usa o material original da fase (`userData._p10orig`) quando houver.
- *
- * UMA FONTE (29/10/2026): este botão é a fonte ao vivo; o vigia por arquivo (sincronizar_twinmotion.py) fica de RESERVA e se cala
- * enquanto o botão está ligado. Para as duas gerarem o MESMO modelo (mesmos nomes de material — senão o Twinmotion perde o material que
- * o usuário aplicou), as regras DA OBRA vêm do Direct Link em GET /estado › regras (regras_twinmotion.json lá): o produto fica genérico.
- *   regras = { trocas: {hex da cartela: hex final}, materiais: [{id: regex, ifc?: tipo, nome, cor, metal, rug}] } (vale a 1ª que casa).
- *   Sem `regras` o modelo sai como antes. Regra do PRODUTO: as banquetas da ilha (família *-coz-ilha) não vão — móvel solto.
- * ⚠ NÃO muda a vista do usuário (nada de definirVista): exporta o que está visível nela.
- * ⚠ O GLTFExporter é o da MESMA versão do three do app (r150): bim/vendor/jsm/exporters/GLTFExporter.js.
- * ⚠ O estado "ligado" NÃO persiste: o app sempre abre com o botão desligado.
- * ⚠ Só aparece com o app rodando local (localhost/127.0.0.1): no site ou no celular o programa não existe.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var URL_PADRAO = "http://127.0.0.1:8892";
-  var DEBOUNCE_GLB = 1500;     /* ms depois da última edição */
-  var RETRY_GLB = 3000;        /* ms para tentar de novo um POST /glb que falhou (até 3 vezes; depois fica pendente até o /estado voltar) */
-  var TENTATIVAS_GLB = 3;
-  var INTERVALO_CAM = 150;     /* ms entre câmeras enviadas */
-  var EPS_CAM = 1e-4;
-  var FORA = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCVALVE: 1, IFCWASTETERMINAL: 1 };
-  /* material próprio (pintar UMA peça no Twinmotion): paredes, lajes, forros e PILARES (cada pilar pinta sozinho, inclusive o topo) */
-  var PROPRIO = { IFCWALL: 1, IFCSLAB: 1, IFCCOVERING: 1, IFCCOLUMN: 1 };
-  var ESTRUT = { IFCBEAM: 1, IFCCOLUMN: 1 };
-
-  /* URL base do Direct Link: window.OrcaTwURL só existe para teste (servidor falso numa porta livre) */
-  function baseUrl() { return String((global && global.OrcaTwURL) || URL_PADRAO).replace(/\/+$/, ""); }
-
-  /* o app roda local? (no site publicado e no celular o botão nem aparece) */
-  function ehLocal(loc) {
-    var h = String((loc || (global && global.location) || {}).hostname || "").toLowerCase();
-    return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
-  }
-
-  /* ---------------- exportador (puro: recebe o THREE) ---------------- */
-  /* V/G da vista 3D (js/bim.js, `_vgOc`): a categoria que a sobreposição ESCONDEU continua no modelo — o Twinmotion recebe o modelo, não a vista */
-  function vivo(o) { for (var x = o; x; x = x.parent) if (x.visible === false && !(x.userData && x.userData._vgOc)) return false; return true; }
-  /* ... e a cor/transparência do V/G (material clonado que guarda o de base em `_vgBase`, não enumerável) também não vai: sai o material de base */
-  function semVG(m) { return Array.isArray(m) ? m.map(semVG) : (m && m._vgBase ? m._vgBase : m); }
-
-  function idDe(u) {
-    if (u.revest) return "rev:" + u.revest.peca + ":" + u.revest.face + ":" + (u.revest.camada || "0");   /* revestimento com volume: grupo próprio, para trocar o material sem mexer na parede */
-    if (u.expressID != null) return String(u.expressID);
-    if (u.acabPiso) return "piso:" + u.acabPiso;
-    if (u.p4Pintura) return "pint:" + u.p4Pintura + ":" + (u.face || "") + ":" + (u.regiao || "") + (u.requadro ? ":requadro" : "");   /* requadro do vão: nome próprio, com o material da face */
-    return null;
-  }
-
-  /* categoria do elemento, ou null se NÃO vai para o Twinmotion */
-  /* PILAR/VIGA: vai para o Twinmotion, a não ser que esteja EMBUTIDO numa parede (caixa dentro da caixa de uma parede, 2 cm de folga).
-     Até 28/10/2026 todo pilar/viga "e<n>" saía — os pilares do portão viravam caixa oca (só as faces de pintura) e o pergolado sumia. */
-  /* MÓVEL SOLTO e PLANTA não vão (pedido do Rogério, 28/10/2026): no Twinmotion ele usa os da biblioteca dele. Vão os fixos —
-     armários, bancadas, cozinha, banho, louças, guarda-roupa, closet, rack/painel. A família vem do sólido ("<família>:<n>"). */
-  var SOLTO = /(^|-)mob-(sofa|mesa|cadeira|poltrona|cama|criado|tapete|aparador|escrivaninha|banqueta|pufe|puff)|(^|-)lazer-(mesa|espreguic|guarda-sol|cadeira)|(^|-)pais-/;
-  function famDe(u) { return u && u.famSolido ? String(u.famSolido).split(":")[0] : ""; }
-  function categoria(id, u, embutida) {
-    if (FORA[u.tipo]) return null;
-    if (SOLTO.test(famDe(u))) return null;
-    if (ESTRUT[u.tipo] && embutida) return null;
-    if (u.linhaDivisa) return null;
-    if (u.tipo === "IFCLIGHTFIXTURE") return "luz";
-    if (u.tipo === "IFCDOOR" || u.tipo === "IFCWINDOW") return "abertura";
-    if (u.acabPiso) return "piso";
-    if (u.p4Pintura) return "pintura";
-    if (u.revest) return "revestimento";
-    return "fixo";
-  }
-
-  /* nome estável do material: com dono -> `<id>__<hex>`; sem dono -> `<nome>_<hex>` (+ _tNN transparência, _vidro) */
-  function nomeMaterial(m, dono) {
-    var hex = m.color ? m.color.getHexString() : "000000";
-    return (dono ? dono.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (m.name ? m.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + hex +
-      (m.opacity < 0.99 ? "_t" + Math.round(m.opacity * 100) : "") + (m.transmission > 0 ? "_vidro" : "");
-  }
-
-  /* BANQUETAS DA ILHA são móvel solto (Rogério, 29/10/2026: "usa as banquetas do Twinmotion"). O gerador da ilha (ra-coz-ilha e cópias
-     *-coz-ilha) põe as banquetas no balanço (+Z local, além do corpo) e mescla os pés pretos com o rodapé numa malha só: corta os triângulos
-     além do corpo (z local > fim do tampo − 0,20; tampo = malhas com y local mínimo ≥ 0,8) e larga inteira a malha que fica toda lá (assento). */
-  var ILHA_RE = /coz-ilha/;
-  function cortarZ(THREE, g0, zc) {
-    var g = g0.index ? g0.toNonIndexed() : g0.clone(), P = g.attributes.position, keep = [];
-    for (var t = 0; t < P.count; t += 3) { var z = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3; if (z <= zc) keep.push(t); }
-    if (!keep.length) return null;
-    var ng = new THREE.BufferGeometry();
-    Object.keys(g.attributes).forEach(function (n) {
-      var A = g.attributes[n], it = A.itemSize, arr = new A.array.constructor(keep.length * 3 * it), j = 0;
-      keep.forEach(function (t2) { for (var v = 0; v < 3; v++) for (var c = 0; c < it; c++) arr[j++] = A.array[(t2 + v) * it + c]; });
-      ng.setAttribute(n, new THREE.BufferAttribute(arr, it, A.normalized));
-    });
-    return ng;
-  }
-
-  /* regras da obra (vindas do Direct Link): { trocas, materiais } -> estrutura pronta; null se não houver nada */
-  function prepararRegras(regras) {
-    if (!regras || typeof regras !== "object") return null;
-    var lista = [];
-    (Array.isArray(regras.materiais) ? regras.materiais : []).forEach(function (r) {
-      if (!r || !r.id || !r.nome) return;
-      var re; try { re = new RegExp(r.id); } catch (_) { return; }
-      lista.push({ re: re, ifc: r.ifc || null, nome: String(r.nome), cor: r.cor ? parseInt(String(r.cor).replace("#", ""), 16) : null, metal: r.metal, rug: r.rug });
-    });
-    var tr = regras.trocas && typeof regras.trocas === "object" ? regras.trocas : null;
-    return (lista.length || (tr && Object.keys(tr).length)) ? { trocas: tr, materiais: lista } : null;
-  }
-  function regraDe(R, id, tipo) {
-    if (!R) return null;
-    for (var i = 0; i < R.materiais.length; i++) { var r = R.materiais[i]; if (r.re.test(id) && (!r.ifc || r.ifc === tipo)) return r; }
-    return null;
-  }
-
-  /* monta uma cena NOVA só com o que vai para o Twinmotion; a cena de origem não é tocada. `regras` = regras da obra (opcional) */
-  function montarCena(THREE, origem, regras) {
-    origem.updateMatrixWorld(true);
-    var R = prepararRegras(regras);
-    var cena = new THREE.Scene(), grupos = {}, cache = new Map(), nM = 0, nGrupos = 0;
-    function matDe(m0, dono) {
-      var k = m0.uuid + (dono ? "|" + dono : "");
-      if (cache.has(k)) return cache.get(k);
-      var m = m0.clone();
-      /* glTF só aceita cor/emissivo de 0 a 1, mas o three deixa passar de 1 (material de luz/"brilho"): o Direct Link recusa o GLB inteiro
-         ("_baseColorFactor 1.17 must be ... less than or equal to 1", visto em 29/10/2026) e o Twinmotion fica sem atualizar. Limita no clone. */
-      [m.color, m.emissive].forEach(function (c) { if (c && c.isColor) { c.r = Math.min(1, Math.max(0, c.r)); c.g = Math.min(1, Math.max(0, c.g)); c.b = Math.min(1, Math.max(0, c.b)); } });
-      /* troca de cor da cartela (muda a cor E o nome do material, igual ao exportador do vigia) */
-      if (R && R.trocas && m.color) { var h0 = m.color.getHexString(); if (R.trocas[h0]) m.color.set("#" + R.trocas[h0]); }
-      m.name = nomeMaterial(m, dono); cache.set(k, m); return m;
-    }
-    /* ilha: z local máximo do corpo, por elemento */
-    var ILHA = {};
-    origem.traverse(function (o) {
-      if (!o.isMesh || !o.geometry || !vivo(o)) return;
-      var u = o.userData || {}; if (u.expressID == null || !ILHA_RE.test(String(u.famSolido || ""))) return;
-      o.geometry.computeBoundingBox(); var b = o.geometry.boundingBox; if (b.min.y < 0.8) return;
-      var k = String(u.expressID); ILHA[k] = Math.max(ILHA[k] == null ? -1e9 : ILHA[k], b.max.z - 0.2);
-    });
-    /* caixas das paredes visíveis (para saber se um pilar/viga está embutido) */
-    var paredes = [], caixaDe = function (o) { o.geometry.computeBoundingBox(); return o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); };
-    origem.traverse(function (o) { if (o.isMesh && o.geometry && vivo(o) && o.userData && o.userData.tipo === "IFCWALL" && !o.isInstancedMesh) paredes.push(caixaDe(o).expandByScalar(0.02)); });
-    function embutida(o) {
-      if (o.isInstancedMesh) return false;
-      var b = caixaDe(o);
-      for (var i = 0; i < paredes.length; i++) if (paredes[i].containsBox(b)) return true;
-      return false;
-    }
-    /* RODAPÉ "Igual ao piso" (29/10/2026, js/bimrodape.js): o material de cada piso, por ambiente — o rodapé que encosta nele usa ESSE objeto */
-    var pisoMat = {};
-    origem.traverse(function (o) { if (o.isMesh && o.userData && o.userData.acabPiso && vivo(o) && !Array.isArray(o.material)) pisoMat[String(o.userData.acabPiso)] = semVG(o.userData._p10orig || o.material); });
-    origem.traverse(function (o) {
-      if (!o.isMesh || !o.geometry || !vivo(o)) return;
-      var u = o.userData || {}, id = idDe(u); if (!id) return;
-      var c = categoria(id, u, ESTRUT[u.tipo] ? embutida(o) : false); if (!c) return;
-      var geo = o.geometry;
-      if (ILHA[id] != null && ILHA_RE.test(famDe(u))) {
-        var zc = ILHA[id]; geo.computeBoundingBox();
-        if (geo.boundingBox.min.z > zc) return;
-        if (geo.boundingBox.max.z > zc) { geo = cortarZ(THREE, geo, zc); if (!geo) return; }
-      }
-      var g = grupos[id];
-      if (!g) {
-        g = new THREE.Group(); g.name = id;
-        g.userData = { ra_id: id, ra_cat: c, ra_tipo: u.tipo || "" };
-        cena.add(g); grupos[id] = g; nGrupos++;
-      }
-      var lista = [];
-      if (o.isInstancedMesh) {
-        var mi = new THREE.Matrix4();
-        for (var i = 0; i < o.count; i++) { o.getMatrixAt(i, mi); lista.push(new THREE.Matrix4().multiplyMatrices(o.matrixWorld, mi)); }
-      } else lista.push(o.matrixWorld.clone());
-      var mat0 = semVG(u._p10orig || o.material); if (!mat0) return;
-      /* TV do rack não vai (o Rogério usa a TV da biblioteca do Twinmotion, 28/10/2026): no gerador ra-mob-rack-tv a TV é a única peça
-         em preto de tela/moldura (0b0c0e); painel ripado e rack continuam */
-      if (/(^|-)mob-rack-tv/.test(famDe(u)) && [].concat(mat0).some(function (m) { return m && m.color && m.color.getHexString() === "0b0c0e"; })) return;
-      var dono = (c === "piso" || c === "pintura" || PROPRIO[u.tipo]) ? id : null;
-      if (c === "revestimento") dono = "rev:" + (u.revest.item || u.revest.material) + (u.revest.papel === "fundo" ? ":junta" : "");   /* a mesma pedra em todas as paredes = um material só (o tipo dela, IFCCOVERING, está em PROPRIO) */
-      /* rodapé ligado ao piso: o mesmo material (mesmo objeto e mesmo nome `piso_<ambiente>__<hex>`) do piso em contato — trocar a textura do
-         piso no Twinmotion troca a do rodapé junto */
-      if (u.rodapePiso != null) { dono = "piso:" + u.rodapePiso; if (pisoMat[String(u.rodapePiso)]) mat0 = pisoMat[String(u.rodapePiso)]; }
-      /* regra de material da obra (ex.: piso metálico da caixa d agua): nome FIXO, cor e acabamento definidos pela regra */
-      var regra = regraDe(R, id, u.tipo); if (regra) dono = regra.nome;
-      var mats = Array.isArray(mat0) ? mat0.map(function (m, i) { return matDe(m, dono ? dono + (i ? "_" + i : "") : null); }) : matDe(mat0, dono);
-      if (regra) [].concat(mats).forEach(function (m) {
-        if (regra.cor != null && m.color) m.color.setHex(regra.cor);
-        m.name = regra.nome;
-        if (regra.metal != null && "metalness" in m) m.metalness = regra.metal;
-        if (regra.rug != null && "roughness" in m) m.roughness = regra.rug;
-      });
-      lista.forEach(function (M) {
-        var c2 = new THREE.Mesh(geo, mats);
-        M.decompose(c2.position, c2.quaternion, c2.scale);
-        c2.name = id + "|" + (u.parte || "") + "|" + (u.famSolido ? String(u.famSolido) : "") + "|" + (nM++);
-        c2.userData = { ra_id: id, ra_parte: u.parte || "", ra_solido: u.famSolido ? String(u.famSolido) : "", ra_parteDe: u.parteDe || "" };
-        g.add(c2);
-      });
-    });
-    return { cena: cena, grupos: nGrupos, malhas: nM, materiais: cache.size };
-  }
-
-  /* GLB binário (ArrayBuffer) da cena de origem; `GLTFExporter` é a classe do three r150 do app */
-  function exportarGLB(THREE, GLTFExporter, origem, regras) {
-    var r = montarCena(THREE, origem, regras);
-    return new Promise(function (ok, erro) {
-      new GLTFExporter().parse(r.cena, function (b) { ok({ buffer: b, grupos: r.grupos, malhas: r.malhas, materiais: r.materiais }); }, erro,
-        { binary: true, onlyVisible: true, maxTextureSize: 2048 });
-    });
-  }
-
-  /* assinatura do que VAI para o Twinmotion (elementos visíveis + material de cada malha): rede de segurança do gatilho. O GLB sai a cada
-     reconstrução do editor, mas a vista também muda o que se vê SEM reconstruir (fase, filtro, opção de projeto, isolar/ocultar, pintura
-     desenhada depois). Se a assinatura mudar e nenhum envio estiver a caminho, agenda um. Barato: percorre a cena 1 vez por segundo. */
-  function assinatura(origem) {
-    var n = 0, h = 5381;
-    origem.traverse(function (o) {
-      if (!o.isMesh || !o.geometry) return;
-      var u = o.userData || {}, id = idDe(u); if (!id || !vivo(o)) return;
-      var m = semVG(u._p10orig || o.material), mu = Array.isArray(m) ? m.map(function (x) { return x && x.uuid; }).join(",") : (m && m.uuid), s = id + "|" + mu + "|" + (o.isInstancedMesh ? o.count : 1);
-      n++; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-    });
-    return n + ":" + h;
-  }
-
-  /* ---------------- câmera ---------------- */
-  /* câmera em coordenadas three.js do app (m, Y para cima). `alvo` = posição + direção do olhar (vale no orbital e no passeio) */
-  function cameraPayload(THREE, camera, alvoOrbita, canvas) {
-    if (!camera || !camera.isPerspectiveCamera) return null;
-    camera.updateMatrixWorld(true);
-    var pos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
-    var dir = new THREE.Vector3(); camera.getWorldDirection(dir);
-    var dist = alvoOrbita ? pos.distanceTo(alvoOrbita) : 10;
-    if (!(dist > 0.5)) dist = 10;
-    var alvo = pos.clone().add(dir.multiplyScalar(dist));
-    var up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    var asp = canvas && canvas.clientHeight > 0 ? canvas.clientWidth / canvas.clientHeight : (camera.aspect || 16 / 9);
-    var r = function (v) { return Math.round(v * 10000) / 10000; };
-    return { pos: [r(pos.x), r(pos.y), r(pos.z)], alvo: [r(alvo.x), r(alvo.y), r(alvo.z)], up: [r(up.x), r(up.y), r(up.z)], fov: r(camera.fov), aspecto: r(asp) };
-  }
-  function cameraMudou(a, b) {
-    if (!a || !b) return true;
-    var ch = ["pos", "alvo", "up"];
-    for (var i = 0; i < ch.length; i++) for (var k = 0; k < 3; k++) if (Math.abs(a[ch[i]][k] - b[ch[i]][k]) > EPS_CAM) return true;
-    return Math.abs(a.fov - b.fov) > EPS_CAM || Math.abs(a.aspecto - b.aspecto) > EPS_CAM;
-  }
-
-  /* ---------------- botão da barra da vista (js/bimshell.js › _vistabar) ---------------- */
-  var CSS = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
-    ".rv-tw button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:3px 6px;background:transparent;color:inherit;font:600 11px var(--fonte,system-ui),sans-serif;cursor:pointer}" +
-    ".rv-tw button:hover{background:rgba(128,128,128,.22)}.rv-tw button[aria-pressed=true]{background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)}.rv-tw button:focus-visible{outline:2px solid var(--aco,#2d6a9c);outline-offset:1px}" +
-    ".rv-tw [data-tw=status]{font:500 11px var(--fonte,system-ui),sans-serif;opacity:.85;white-space:nowrap}.rv-tw [data-tw=status][data-ok=sim]{color:#2e9e5b;opacity:1}";
-  var botoes = [], inst = null;
-
-  function injetarCss() {
-    if (typeof document === "undefined" || document.getElementById("rv-tw-css")) return;
-    var st = document.createElement("style"); st.id = "rv-tw-css"; st.textContent = CSS; document.head.appendChild(st);
-  }
-
-  function botaoBarra(el, ico) {
-    if (!ehLocal()) return null;
-    injetarCss();
-    var box = el("span", "rv-tw"); box.setAttribute("data-rv-tw", "1");
-    var b = el("button", null, ""); b.type = "button"; b.setAttribute("data-tw", "botao");
-    b.innerHTML = ico("ciclo", 14) + "<span>Twinmotion</span>";
-    b.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
-    b.setAttribute("aria-label", "Sincronizar com Twinmotion"); b.setAttribute("aria-pressed", "false");
-    b.onclick = function () { if (inst) inst.alternar(); else avisar("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
-    var s = el("span", null, ""); s.setAttribute("data-tw", "status"); s.hidden = true;
-    box.appendChild(b); box.appendChild(s);
-    botoes.push(box);
-    pintar();
-    return box;
-  }
-
-  function avisar(msg) {
-    try { if (global.UI && global.UI.toast) { global.UI.toast(msg, "erro"); return; } } catch (_) {}
-    try { if (inst && inst.S._hint) { inst.S._hint(msg); return; } } catch (_) {}
-  }
-
-  /* estado visual: botão ligado/desligado + "Twinmotion: conectado/sem conexão" */
-  function pintar() {
-    var on = !!(inst && inst.ligado()), ok = !!(inst && inst.conectado()), dica = inst ? inst.dicaStatus() : "";
-    botoes = botoes.filter(function (b) { if (b.isConnected) b._visto = true; return b.isConnected || !b._visto; });
-    botoes.forEach(function (box) {
-      var b = box.querySelector('[data-tw="botao"]'), s = box.querySelector('[data-tw="status"]');
-      if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
-      if (s) {
-        s.hidden = !on; s.setAttribute("data-ok", ok ? "sim" : "nao");
-        s.textContent = ok ? "Twinmotion: conectado" : "Twinmotion: sem conexão"; s.title = dica;
-      }
-    });
-  }
-
-  /* ---------------- instalação por viewer ---------------- */
-  function instalar(S, THREE, env) {
-    env = env || {};
-    var win = env.win || (typeof window !== "undefined" ? window : null);
-    if (!win || !S || !THREE) return null;
-    if (win.__bimTwDispor) { try { win.__bimTwDispor(); } catch (e0) {} }
-
-    var ligado = false, ligando = false, conectado = false, dica = "", ultCam = null, tCam = 0, tGlb = null, tEstado = null, enviando = false, pendente = false, vez = 0;
-    var assEnviada = null, tAss = 0, aoVista = null;
-    var regras = null, regrasJson = "", regrasEnviadas = null, tentativas = 0, tRetry = null, redePendente = false, tPendente = 0, estadoCaiu = false;
-    var gltfCls = null;
-    var diag = { glb: 0, cam: 0, falhas: 0 };
-
-    function get(url, ms) {
-      var ctl = typeof AbortController === "function" ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
-      return fetch(url, { signal: ctl ? ctl.signal : undefined }).then(function (r) { if (tm) clearTimeout(tm); return r; }, function (e) { if (tm) clearTimeout(tm); throw e; });
-    }
-    function lerEstado() {
-      /* vivo=1: avisa o Direct Link que o botão está ligado (o vigia por arquivo se cala); vale 60 s, renovado a cada 5 s */
-      return get(baseUrl() + "/estado?vivo=1", 1500).then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("estado " + r.status)); });
-    }
-    function aplicarEstado(e) {
-      /* "conectado" = o Direct Link respondeu (a fonte está publicada). O Datasmith não informa ao programa quando o Twinmotion recebe
-         (destinos_ativos fica 0 mesmo funcionando — visto em 28/10/2026), então ele não pode decidir o indicador. */
-      conectado = !!e && !redePendente;   /* com o envio recusado (pendente) o /estado vivo não esconde o problema */
-      /* regras da obra (UMA fonte): guarda as do último /estado; mudou depois de um envio -> reenvia o modelo com as novas */
-      regras = (e && e.regras) || null;
-      var rj = regras ? JSON.stringify(regras) : "";
-      if (rj !== regrasJson) { regrasJson = rj; if (ligado && regrasEnviadas !== null && rj !== regrasEnviadas) aoReconstruir(); }
-      dica = conectado ? "Fonte \"" + ((e && e.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
-      pintar();
-    }
-    function semConexao() { conectado = false; dica = "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho."; pintar(); }
-
-    function carregarExportador() {
-      if (gltfCls) return Promise.resolve(gltfCls);
-      var imp = env.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
-      return imp().then(function (m) { gltfCls = m.GLTFExporter; return gltfCls; });
-    }
-
-    /* manda o GLB inteiro; uma de cada vez (se editar no meio, repete uma vez ao terminar) */
-    function enviarGlb() {
-      if (!ligado) return Promise.resolve(false);
-      if (enviando) { pendente = true; return Promise.resolve(false); }
-      enviando = true; pendente = false; var minha = vez;
-      return carregarExportador().then(function (GE) { regrasEnviadas = regrasJson; try { assEnviada = assinatura(S.scene); } catch (_) { assEnviada = null; } if (S._revest && S._revest.pendentes()) S._revest.terminar(); return exportarGLB(THREE, GE, S.scene, regras); }).then(function (r) {
-        if (!ligado || minha !== vez) return false;
-        return fetch(baseUrl() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: r.buffer }).then(function (resp) {
-          if (!resp.ok) throw new Error("glb " + resp.status);
-          diag.glb++; tentativas = 0; redePendente = false;
-          if (tRetry) { clearTimeout(tRetry); tRetry = null; }
-          return lerEstado().then(aplicarEstado, semConexao).then(function () { return true; });
-        }).catch(function (e) { diag.falhas++; falhouRede(); return false; });
-      }).catch(function (e) { diag.falhas++; semConexao(); return false; }).then(function (x) {
-        enviando = false;
-        if (pendente && ligado) enviarGlb();
-        return x;
-      });
-    }
-
-    /* POST /glb que falhou (Direct Link ocupado/fora): tenta de novo em 3 s, até 3 vezes; depois fica PENDENTE e reenvia quando o /estado voltar */
-    function falhouRede() {
-      semConexao();
-      if (!ligado) return;
-      if (tentativas < TENTATIVAS_GLB) {
-        tentativas++;
-        if (tRetry) clearTimeout(tRetry);
-        tRetry = setTimeout(function () { tRetry = null; enviarGlb(); }, RETRY_GLB);
-      } else { redePendente = true; tPendente = Date.now(); estadoCaiu = false; }
-    }
-
-    /* roda em todo quadro (S._tickExtra), mas só trabalha ligado e no máximo 1 vez a cada 150 ms */
-    function tick() {
-      if (!ligado) return;
-      var agora = (typeof performance !== "undefined" ? performance.now() : Date.now());
-      /* rede de segurança: o que se vê mudou sem reconstruir? (1 vez por segundo; só se não há envio agendado/em curso) */
-      if (agora - tAss > 1000) {
-        tAss = agora;
-        if (!tGlb && !enviando && !tRetry && !redePendente && assEnviada !== null) { try { if (assinatura(S.scene) !== assEnviada) aoReconstruir(); } catch (_) {} }
-      }
-      if (agora - tCam < INTERVALO_CAM) return;
-      var p = cameraPayload(THREE, S.camera, S.orbit ? S.orbit.target : null, S.renderer && S.renderer.domElement);
-      if (!p || !cameraMudou(p, ultCam)) return;
-      tCam = agora; ultCam = p;
-      diag.cam++;
-      try { fetch(baseUrl() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }).catch(function () {}); } catch (_) {}
-    }
-    S._tickExtra.push(tick);
-    /* fase / filtro / opção de projeto da vista (js/bimp10ui.js › definirVista): muda o que aparece sem reconstruir o editor */
-    aoVista = function () { aoReconstruir(); };
-    try { win.addEventListener("bim:p10-vista", aoVista); } catch (_) {}
-
-    /* o modelo foi reconstruído (edição, desfazer, refazer): agenda o GLB */
-    function aoReconstruir() {
-      if (!ligado) return;
-      if (tGlb) clearTimeout(tGlb);
-      tGlb = setTimeout(function () { tGlb = null; enviarGlb(); }, DEBOUNCE_GLB);
-    }
-
-    function desligar() {
-      var estavaLigado = ligado;
-      ligado = false; vez++; pendente = false; tentativas = 0; redePendente = false; regrasEnviadas = null;
-      if (tRetry) { clearTimeout(tRetry); tRetry = null; }
-      /* vivo=0: o vigia por arquivo (reserva) pode voltar já, sem esperar os 60 s */
-      if (estavaLigado) { try { fetch(baseUrl() + "/estado?vivo=0").catch(function () {}); } catch (_) {} }
-      if (tGlb) { clearTimeout(tGlb); tGlb = null; }
-      if (tEstado) { clearInterval(tEstado); tEstado = null; }
-      ultCam = null; conectado = false; pintar();
-    }
-
-    function ligar() {
-      if (ligando) return Promise.resolve(false);   /* duplo clique enquanto espera o Direct Link */
-      ligando = true;
-      return lerEstado().then(function (e) {
-        if (!S.scene) throw new Error("sem cena");
-        ligado = true; vez++; ultCam = null; tCam = 0; assEnviada = null; aplicarEstado(e);
-        tEstado = setInterval(function () {
-          if (!ligado) return;
-          lerEstado().then(function (e2) {
-            aplicarEstado(e2);
-            /* o Direct Link voltou (o /estado falhou e respondeu de novo) — ou já se passaram 30 s com ele respondendo: manda o que ficou pendente.
-               (Sem o prazo, um POST recusado com o /estado vivo reenviaria a cada 5 s para sempre.) */
-            if (redePendente && ligado && (estadoCaiu || Date.now() - tPendente >= 30000)) { redePendente = false; estadoCaiu = false; tentativas = 0; enviarGlb(); }
-          }, function () { estadoCaiu = true; semConexao(); });
-        }, 5000);
-        return enviarGlb().then(function () { tick(); return true; });
-      }, function () {
-        avisar("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo.");
-        return false;
-      }).then(function (r) { ligando = false; return r; }, function (e) { ligando = false; avisar("Não consegui sincronizar com o Twinmotion: " + ((e && e.message) || e)); return false; });
-    }
-
-    function alternar() { if (ligado) { desligar(); return Promise.resolve(false); } return ligar(); }
-
-    function dispor() { desligar(); try { win.removeEventListener("bim:p10-vista", aoVista); } catch (_) {} if (win.__bimTwDispor === dispor) win.__bimTwDispor = null; if (inst && inst.dispor === dispor) { inst = null; pintar(); } }
-    win.__bimTwDispor = dispor;
-
-    inst = {
-      S: S, alternar: alternar, ligar: ligar, desligar: desligar, dispor: dispor, aoReconstruir: aoReconstruir, enviarGlb: enviarGlb,
-      ligado: function () { return ligado; }, conectado: function () { return conectado; }, dicaStatus: function () { return dica; }, diag: diag
-    };
-    return inst;
-  }
-
-  var BimTwinmotion = {
-    URL_PADRAO: URL_PADRAO, DEBOUNCE_GLB: DEBOUNCE_GLB, INTERVALO_CAM: INTERVALO_CAM,
-    ehLocal: ehLocal, baseUrl: baseUrl, idDe: idDe, categoria: categoria, nomeMaterial: nomeMaterial,
-    montarCena: montarCena, exportarGLB: exportarGLB, cameraPayload: cameraPayload, cameraMudou: cameraMudou,
-    instalar: instalar, botaoBarra: botaoBarra, assinatura: assinatura, prepararRegras: prepararRegras, cortarZ: cortarZ, RETRY_GLB: RETRY_GLB, TENTATIVAS_GLB: TENTATIVAS_GLB,
-    aoReconstruir: function () { if (inst) inst.aoReconstruir(); },
-    atual: function () { return inst; }
-  };
-  global.BimTwinmotion = BimTwinmotion;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimTwinmotion;
+/*RA:1ddeb92b15a221f676288358114fb781:62cc2802f8cd2dfb8c426abc239c03d2*/
+(function (a) {
+"use strict";
+var b = "http://127.0.0.1:8892";
+var c = 1500;
+var d = 3000;
+var e = 3;
+var f = 150;
+var g = 1e-4;
+var h = { IFCPIPESEGMENT: 1, IFCPIPEFITTING: 1, IFCVALVE: 1, IFCWASTETERMINAL: 1 };
+var i = { IFCWALL: 1, IFCSLAB: 1, IFCCOVERING: 1, IFCCOLUMN: 1 };
+var j = { IFCBEAM: 1, IFCCOLUMN: 1 };
+function k() { return String((a && a.OrcaTwURL) || b).replace(/\/+$/, ""); }
+function l(L) {
+var M = String((L || (a && a.location) || {}).hostname || "").toLowerCase();
+return M === "localhost" || M === "127.0.0.1" || M === "[::1]" || M === "::1";
+}
+function m(L) { for (var M = L; M; M = M.parent) if (M.visible === false && !(M.userData && M.userData._vgOc)) return false; return true; }
+function n(L) { return Array.isArray(L) ? L.map(n) : (L && L._vgBase ? L._vgBase : L); }
+function o(L) {
+if (L.revest) return "rev:" + L.revest.peca + ":" + L.revest.face + ":" + (L.revest.camada || "0");
+if (L.expressID != null) return String(L.expressID);
+if (L.acabPiso) return "piso:" + L.acabPiso;
+if (L.p4Pintura) return "pint:" + L.p4Pintura + ":" + (L.face || "") + ":" + (L.regiao || "") + (L.requadro ? ":requadro" : "");
+return null;
+}
+var p = /(^|-)mob-(sofa|mesa|cadeira|poltrona|cama|criado|tapete|aparador|escrivaninha|banqueta|pufe|puff)|(^|-)lazer-(mesa|espreguic|guarda-sol|cadeira)|(^|-)pais-/;
+function q(L) { return L && L.famSolido ? String(L.famSolido).split(":")[0] : ""; }
+function r(L, M, N) {
+if (h[M.tipo]) return null;
+if (p.test(q(M))) return null;
+if (j[M.tipo] && N) return null;
+if (M.linhaDivisa) return null;
+if (M.tipo === "IFCLIGHTFIXTURE") return "luz";
+if (M.tipo === "IFCDOOR" || M.tipo === "IFCWINDOW") return "abertura";
+if (M.acabPiso) return "piso";
+if (M.p4Pintura) return "pintura";
+if (M.revest) return "revestimento";
+return "fixo";
+}
+function s(L, M) {
+var N = L.color ? L.color.getHexString() : "000000";
+return (M ? M.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" : (L.name ? L.name.replace(/[^A-Za-z0-9_]+/g, "_") + "_" : "")) + N +
+(L.opacity < 0.99 ? "_t" + Math.round(L.opacity * 100) : "") + (L.transmission > 0 ? "_vidro" : "");
+}
+var t = /coz-ilha/;
+function u(L, M, N) {
+var O = M.index ? M.toNonIndexed() : M.clone(), P = O.attributes.position, Q = [];
+for (var R = 0; R < P.count; R += 3) { var S = (P.getZ(R) + P.getZ(R + 1) + P.getZ(R + 2)) / 3; if (S <= N) Q.push(R); }
+if (!Q.length) return null;
+var T = new L.BufferGeometry();
+Object.keys(O.attributes).forEach(function (U) {
+var V = O.attributes[U], W = V.itemSize, X = new V.array.constructor(Q.length * 3 * W), Y = 0;
+Q.forEach(function (Z) { for (var _ = 0; _ < 3; _++) for (var $ = 0; $ < W; $++) X[Y++] = V.array[(Z + _) * W + $]; });
+T.setAttribute(U, new L.BufferAttribute(X, W, V.normalized));
+});
+return T;
+}
+function v(L) {
+if (!L || typeof L !== "object") return null;
+var M = [];
+(Array.isArray(L.materiais) ? L.materiais : []).forEach(function (O) {
+if (!O || !O.id || !O.nome) return;
+var P; try { P = new RegExp(O.id); } catch (Q) { return; }
+M.push({ re: P, ifc: O.ifc || null, nome: String(O.nome), cor: O.cor ? parseInt(String(O.cor).replace("#", ""), 16) : null, metal: O.metal, rug: O.rug });
+});
+var N = L.trocas && typeof L.trocas === "object" ? L.trocas : null;
+return (M.length || (N && Object.keys(N).length)) ? { trocas: N, materiais: M } : null;
+}
+function w(L, M, N) {
+if (!L) return null;
+for (var O = 0; O < L.materiais.length; O++) { var P = L.materiais[O]; if (P.re.test(M) && (!P.ifc || P.ifc === N)) return P; }
+return null;
+}
+function x(L, M, N) {
+M.updateMatrixWorld(true);
+var O = v(N);
+var P = new L.Scene(), Q = {}, R = new Map(), S = 0, T = 0;
+function U(_, $) {
+var aa = _.uuid + ($ ? "|" + $ : "");
+if (R.has(aa)) return R.get(aa);
+var ba = _.clone();
+[ba.color, ba.emissive].forEach(function (da) { if (da && da.isColor) { da.r = Math.min(1, Math.max(0, da.r)); da.g = Math.min(1, Math.max(0, da.g)); da.b = Math.min(1, Math.max(0, da.b)); } });
+if (O && O.trocas && ba.color) { var ca = ba.color.getHexString(); if (O.trocas[ca]) ba.color.set("#" + O.trocas[ca]); }
+ba.name = s(ba, $); R.set(aa, ba); return ba;
+}
+var V = {};
+M.traverse(function (_) {
+if (!_.isMesh || !_.geometry || !m(_)) return;
+var $ = _.userData || {}; if ($.expressID == null || !t.test(String($.famSolido || ""))) return;
+_.geometry.computeBoundingBox(); var aa = _.geometry.boundingBox; if (aa.min.y < 0.8) return;
+var ba = String($.expressID); V[ba] = Math.max(V[ba] == null ? -1e9 : V[ba], aa.max.z - 0.2);
+});
+var W = [], X = function (_) { _.geometry.computeBoundingBox(); return _.geometry.boundingBox.clone().applyMatrix4(_.matrixWorld); };
+M.traverse(function (_) { if (_.isMesh && _.geometry && m(_) && _.userData && _.userData.tipo === "IFCWALL" && !_.isInstancedMesh) W.push(X(_).expandByScalar(0.02)); });
+function Y(_) {
+if (_.isInstancedMesh) return false;
+var $ = X(_);
+for (var aa = 0; aa < W.length; aa++) if (W[aa].containsBox($)) return true;
+return false;
+}
+var Z = {};
+M.traverse(function (_) { if (_.isMesh && _.userData && _.userData.acabPiso && m(_) && !Array.isArray(_.material)) Z[String(_.userData.acabPiso)] = n(_.userData._p10orig || _.material); });
+M.traverse(function (_) {
+if (!_.isMesh || !_.geometry || !m(_)) return;
+var $ = _.userData || {}, aa = o($); if (!aa) return;
+var ba = r(aa, $, j[$.tipo] ? Y(_) : false); if (!ba) return;
+var ca = _.geometry;
+if (V[aa] != null && t.test(q($))) {
+var da = V[aa]; ca.computeBoundingBox();
+if (ca.boundingBox.min.z > da) return;
+if (ca.boundingBox.max.z > da) { ca = u(L, ca, da); if (!ca) return; }
+}
+var ea = Q[aa];
+if (!ea) {
+ea = new L.Group(); ea.name = aa;
+ea.userData = { ra_id: aa, ra_cat: ba, ra_tipo: $.tipo || "" };
+P.add(ea); Q[aa] = ea; T++;
+}
+var fa = [];
+if (_.isInstancedMesh) {
+var ga = new L.Matrix4();
+for (var ha = 0; ha < _.count; ha++) { _.getMatrixAt(ha, ga); fa.push(new L.Matrix4().multiplyMatrices(_.matrixWorld, ga)); }
+} else fa.push(_.matrixWorld.clone());
+var ia = n($._p10orig || _.material); if (!ia) return;
+if (/(^|-)mob-rack-tv/.test(q($)) && [].concat(ia).some(function (ma) { return ma && ma.color && ma.color.getHexString() === "0b0c0e"; })) return;
+var ja = (ba === "piso" || ba === "pintura" || i[$.tipo]) ? aa : null;
+if (ba === "revestimento") ja = "rev:" + ($.revest.item || $.revest.material) + ($.revest.papel === "fundo" ? ":junta" : "");
+if ($.rodapePiso != null) { ja = "piso:" + $.rodapePiso; if (Z[String($.rodapePiso)]) ia = Z[String($.rodapePiso)]; }
+var ka = w(O, aa, $.tipo); if (ka) ja = ka.nome;
+var la = Array.isArray(ia) ? ia.map(function (ma, na) { return U(ma, ja ? ja + (na ? "_" + na : "") : null); }) : U(ia, ja);
+if (ka) [].concat(la).forEach(function (ma) {
+if (ka.cor != null && ma.color) ma.color.setHex(ka.cor);
+ma.name = ka.nome;
+if (ka.metal != null && "metalness" in ma) ma.metalness = ka.metal;
+if (ka.rug != null && "roughness" in ma) ma.roughness = ka.rug;
+});
+fa.forEach(function (ma) {
+var na = new L.Mesh(ca, la);
+ma.decompose(na.position, na.quaternion, na.scale);
+na.name = aa + "|" + ($.parte || "") + "|" + ($.famSolido ? String($.famSolido) : "") + "|" + (S++);
+na.userData = { ra_id: aa, ra_parte: $.parte || "", ra_solido: $.famSolido ? String($.famSolido) : "", ra_parteDe: $.parteDe || "" };
+ea.add(na);
+});
+});
+return { cena: P, grupos: T, malhas: S, materiais: R.size };
+}
+function y(L, M, N, O) {
+var P = x(L, N, O);
+return new Promise(function (Q, R) {
+new M().parse(P.cena, function (S) { Q({ buffer: S, grupos: P.grupos, malhas: P.malhas, materiais: P.materiais }); }, R,
+{ binary: true, onlyVisible: true, maxTextureSize: 2048 });
+});
+}
+function z(L) {
+var M = 0, N = 5381;
+L.traverse(function (O) {
+if (!O.isMesh || !O.geometry) return;
+var P = O.userData || {}, Q = o(P); if (!Q || !m(O)) return;
+var R = n(P._p10orig || O.material), S = Array.isArray(R) ? R.map(function (V) { return V && V.uuid; }).join(",") : (R && R.uuid), T = Q + "|" + S + "|" + (O.isInstancedMesh ? O.count : 1);
+M++; for (var U = 0; U < T.length; U++) N = ((N << 5) + N + T.charCodeAt(U)) | 0;
+});
+return M + ":" + N;
+}
+function A(L, M, N, O) {
+if (!M || !M.isPerspectiveCamera) return null;
+M.updateMatrixWorld(true);
+var P = new L.Vector3().setFromMatrixPosition(M.matrixWorld);
+var Q = new L.Vector3(); M.getWorldDirection(Q);
+var R = N ? P.distanceTo(N) : 10;
+if (!(R > 0.5)) R = 10;
+var S = P.clone().add(Q.multiplyScalar(R));
+var T = new L.Vector3(0, 1, 0).applyQuaternion(M.quaternion);
+var U = O && O.clientHeight > 0 ? O.clientWidth / O.clientHeight : (M.aspect || 16 / 9);
+var V = function (W) { return Math.round(W * 10000) / 10000; };
+return { pos: [V(P.x), V(P.y), V(P.z)], alvo: [V(S.x), V(S.y), V(S.z)], up: [V(T.x), V(T.y), V(T.z)], fov: V(M.fov), aspecto: V(U) };
+}
+function B(L, M) {
+if (!L || !M) return true;
+var N = ["pos", "alvo", "up"];
+for (var O = 0; O < N.length; O++) for (var P = 0; P < 3; P++) if (Math.abs(L[N[O]][P] - M[N[O]][P]) > g) return true;
+return Math.abs(L.fov - M.fov) > g || Math.abs(L.aspecto - M.aspecto) > g;
+}
+var C = ".rv-tw{display:inline-flex;align-items:center;gap:6px;margin-left:6px;padding-left:6px;border-left:1px solid rgba(128,128,128,.35)}" +
+".rv-tw button{display:inline-flex;align-items:center;gap:4px;border:0;border-radius:5px;padding:3px 6px;background:transparent;color:inherit;font:600 11px var(--fonte,system-ui),sans-serif;cursor:pointer}" +
+".rv-tw button:hover{background:rgba(128,128,128,.22)}.rv-tw button[aria-pressed=true]{background:var(--aco,#2d6a9c);color:var(--sobre-aco,#fff)}.rv-tw button:focus-visible{outline:2px solid var(--aco,#2d6a9c);outline-offset:1px}" +
+".rv-tw [data-tw=status]{font:500 11px var(--fonte,system-ui),sans-serif;opacity:.85;white-space:nowrap}.rv-tw [data-tw=status][data-ok=sim]{color:#2e9e5b;opacity:1}";
+var D = [], E = null;
+function F() {
+if (typeof document === "undefined" || document.getElementById("rv-tw-css")) return;
+var L = document.createElement("style"); L.id = "rv-tw-css"; L.textContent = C; document.head.appendChild(L);
+}
+function G(L, M) {
+if (!l()) return null;
+F();
+var N = L("span", "rv-tw"); N.setAttribute("data-rv-tw", "1");
+var O = L("button", null, ""); O.type = "button"; O.setAttribute("data-tw", "botao");
+O.innerHTML = M("ciclo", 14) + "<span>Twinmotion</span>";
+O.title = "Sincronizar com Twinmotion: a câmera do Twinmotion acompanha o 3D e o modelo atualiza lá a cada edição, sem salvar. Precisa do programa OrçaPRO Direct Link aberto.";
+O.setAttribute("aria-label", "Sincronizar com Twinmotion"); O.setAttribute("aria-pressed", "false");
+O.onclick = function () { if (E) E.alternar(); else H("O 3D ainda não está pronto para sincronizar. Abra um projeto e tente de novo."); };
+var P = L("span", null, ""); P.setAttribute("data-tw", "status"); P.hidden = true;
+N.appendChild(O); N.appendChild(P);
+D.push(N);
+I();
+return N;
+}
+function H(L) {
+try { if (a.UI && a.UI.toast) { a.UI.toast(L, "erro"); return; } } catch (M) {}
+try { if (E && E.S._hint) { E.S._hint(L); return; } } catch (M) {}
+}
+function I() {
+var L = !!(E && E.ligado()), M = !!(E && E.conectado()), N = E ? E.dicaStatus() : "";
+D = D.filter(function (O) { if (O.isConnected) O._visto = true; return O.isConnected || !O._visto; });
+D.forEach(function (O) {
+var P = O.querySelector('[data-tw="botao"]'), Q = O.querySelector('[data-tw="status"]');
+if (P) P.setAttribute("aria-pressed", L ? "true" : "false");
+if (Q) {
+Q.hidden = !L; Q.setAttribute("data-ok", M ? "sim" : "nao");
+Q.textContent = M ? "Twinmotion: conectado" : "Twinmotion: sem conexão"; Q.title = N;
+}
+});
+}
+function J(L, M, N) {
+N = N || {};
+var O = N.win || (typeof window !== "undefined" ? window : null);
+if (!O || !L || !M) return null;
+if (O.__bimTwDispor) { try { O.__bimTwDispor(); } catch (ya) {} }
+var P = false, Q = false, R = false, S = "", T = null, U = 0, V = null, W = null, X = false, Y = false, Z = 0;
+var _ = null, $ = 0, aa = null;
+var ba = null, ca = "", da = null, ea = 0, fa = null, ga = false, ha = 0, ia = false;
+var ja = null;
+var ka = { glb: 0, cam: 0, falhas: 0 };
+function la(ya, za) {
+var Aa = typeof AbortController === "function" ? new AbortController() : null, Ba = Aa ? setTimeout(function () { Aa.abort(); }, za) : null;
+return fetch(ya, { signal: Aa ? Aa.signal : undefined }).then(function (Ca) { if (Ba) clearTimeout(Ba); return Ca; }, function (Ca) { if (Ba) clearTimeout(Ba); throw Ca; });
+}
+function ma() {
+return la(k() + "/estado?vivo=1", 1500).then(function (ya) { return ya.ok ? ya.json() : Promise.reject(new Error("estado " + ya.status)); });
+}
+function na(ya) {
+R = !!ya && !ga;
+ba = (ya && ya.regras) || null;
+var za = ba ? JSON.stringify(ba) : "";
+if (za !== ca) { ca = za; if (P && da !== null && za !== da) ta(); }
+S = R ? "Fonte \"" + ((ya && ya.fonte) || "OrçaPRO") + "\" publicada. No Twinmotion: Importar › Direct Link e, para a câmera, escolha \"OrçaPRO — Vista 3D\"." : "";
+I();
+}
+function oa() { R = false; S = "Sem resposta do OrçaPRO Direct Link. Abra o atalho na área de trabalho."; I(); }
+function pa() {
+if (ja) return Promise.resolve(ja);
+var ya = N.importar || function () { return import("three/examples/jsm/exporters/GLTFExporter.js"); };
+return ya().then(function (za) { ja = za.GLTFExporter; return ja; });
+}
+function qa() {
+if (!P) return Promise.resolve(false);
+if (X) { Y = true; return Promise.resolve(false); }
+X = true; Y = false; var ya = Z;
+return pa().then(function (za) { da = ca; try { _ = z(L.scene); } catch (Aa) { _ = null; } if (L._revest && L._revest.pendentes()) L._revest.terminar(); return y(M, za, L.scene, ba); }).then(function (za) {
+if (!P || ya !== Z) return false;
+return fetch(k() + "/glb", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: za.buffer }).then(function (Aa) {
+if (!Aa.ok) throw new Error("glb " + Aa.status);
+ka.glb++; ea = 0; ga = false;
+if (fa) { clearTimeout(fa); fa = null; }
+return ma().then(na, oa).then(function () { return true; });
+}).catch(function (Aa) { ka.falhas++; ra(); return false; });
+}).catch(function (za) { ka.falhas++; oa(); return false; }).then(function (za) {
+X = false;
+if (Y && P) qa();
+return za;
+});
+}
+function ra() {
+oa();
+if (!P) return;
+if (ea < e) {
+ea++;
+if (fa) clearTimeout(fa);
+fa = setTimeout(function () { fa = null; qa(); }, d);
+} else { ga = true; ha = Date.now(); ia = false; }
+}
+function sa() {
+if (!P) return;
+var ya = (typeof performance !== "undefined" ? performance.now() : Date.now());
+if (ya - $ > 1000) {
+$ = ya;
+if (!V && !X && !fa && !ga && _ !== null) { try { if (z(L.scene) !== _) ta(); } catch (Aa) {} }
+}
+if (ya - U < f) return;
+var za = A(M, L.camera, L.orbit ? L.orbit.target : null, L.renderer && L.renderer.domElement);
+if (!za || !B(za, T)) return;
+U = ya; T = za;
+ka.cam++;
+try { fetch(k() + "/camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(za) }).catch(function () {}); } catch (Aa) {}
+}
+L._tickExtra.push(sa);
+aa = function () { ta(); };
+try { O.addEventListener("bim:p10-vista", aa); } catch (ya) {}
+function ta() {
+if (!P) return;
+if (V) clearTimeout(V);
+V = setTimeout(function () { V = null; qa(); }, c);
+}
+function ua() {
+var ya = P;
+P = false; Z++; Y = false; ea = 0; ga = false; da = null;
+if (fa) { clearTimeout(fa); fa = null; }
+if (ya) { try { fetch(k() + "/estado?vivo=0").catch(function () {}); } catch (za) {} }
+if (V) { clearTimeout(V); V = null; }
+if (W) { clearInterval(W); W = null; }
+T = null; R = false; I();
+}
+function va() {
+if (Q) return Promise.resolve(false);
+Q = true;
+return ma().then(function (ya) {
+if (!L.scene) throw new Error("sem cena");
+P = true; Z++; T = null; U = 0; _ = null; na(ya);
+W = setInterval(function () {
+if (!P) return;
+ma().then(function (za) {
+na(za);
+if (ga && P && (ia || Date.now() - ha >= 30000)) { ga = false; ia = false; ea = 0; qa(); }
+}, function () { ia = true; oa(); });
+}, 5000);
+return qa().then(function () { sa(); return true; });
+}, function () {
+H("Abra o OrçaPRO Direct Link (atalho na área de trabalho) e tente de novo.");
+return false;
+}).then(function (ya) { Q = false; return ya; }, function (ya) { Q = false; H("Não consegui sincronizar com o Twinmotion: " + ((ya && ya.message) || ya)); return false; });
+}
+function wa() { if (P) { ua(); return Promise.resolve(false); } return va(); }
+function xa() { ua(); try { O.removeEventListener("bim:p10-vista", aa); } catch (ya) {} if (O.__bimTwDispor === xa) O.__bimTwDispor = null; if (E && E.dispor === xa) { E = null; I(); } }
+O.__bimTwDispor = xa;
+E = {
+S: L, alternar: wa, ligar: va, desligar: ua, dispor: xa, aoReconstruir: ta, enviarGlb: qa,
+ligado: function () { return P; }, conectado: function () { return R; }, dicaStatus: function () { return S; }, diag: ka
+};
+return E;
+}
+var K = {
+URL_PADRAO: b, DEBOUNCE_GLB: c, INTERVALO_CAM: f,
+ehLocal: l, baseUrl: k, idDe: o, categoria: r, nomeMaterial: s,
+montarCena: x, exportarGLB: y, cameraPayload: A, cameraMudou: B,
+instalar: J, botaoBarra: G, assinatura: z, prepararRegras: v, cortarZ: u, RETRY_GLB: d, TENTATIVAS_GLB: e,
+aoReconstruir: function () { if (E) E.aoReconstruir(); },
+atual: function () { return E; }
+};
+a.BimTwinmotion = K;
+if (typeof module !== "undefined" && module.exports) module.exports = K;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

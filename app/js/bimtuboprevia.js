@@ -1,142 +1,102 @@
-/* =====================================================================
- * bimtuboprevia.js — PRÉVIA REAL DO TUBO ENQUANTO SE DESENHA (16/11/2026). Motor puro: sem THREE, sem DOM, sem relógio.
- *
- * O pedido (print do Rogério, planta, Tubo AF DN 25): ao desenhar tubo à mão aparecia só uma linha fina azul com "1,34 m · 45°"
- * e o tubo só nascia no 2º clique. Agora, durante o arraste, a planta e o 3D mostram o TUBO — com a largura do DE do material,
- * a cor do sistema — e as CONEXÕES que o clique vai criar (joelho onde o traço muda de direção, tê onde o ponto cai sobre outro
- * tubo). A cota viva (distância · ângulo) continua a do editor.
- *
- *   deTubo(cfg)                      largura do tubo em METROS: o DE do material (HidGeo.cotasTubo) ou, no retangular, a largura
- *   faixa(p1, p2, de)                o retângulo do tubo em planta: { pts:[4 × {x,z}], L, graus }
- *   eixo3d(p1, p2)                   centro, comprimento e direção unitária do cilindro no 3D: { c:{x,y,z}, L, dir:{x,y,z} }
- *   conexoes(trechos, p1, p2, o)     as conexões previstas: [{ tipo:"joelho"|"te", x, z, y?, graus, dn }]
- *   simbolo(tipo, dn, de)            descritor de desenho da conexão, de um CACHE por tipo|dn|DE (mesmo objeto a cada chamada)
- *   preparar(cfg, trechos, p1, p2, geo)   tudo de uma vez para o quadro: { de, cor, faixa, eixo, conexoes }
- *
- * GEOMETRIA REAPROVEITADA: este motor não cria nada na cena. Quem desenha (planta SVG, 3D THREE) cria o segmento de prévia UMA VEZ
- * e só troca posição/escala/rotação a cada movimento; as conexões vêm do cache `simbolo` (uma por tipo/DN).
- *
- * Teste: node tools/test-bimtuboprevia.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var TOL_PT = 0.02;        /* m: duas pontas "no mesmo lugar" */
-  var TOL_PARAL = 10;       /* graus: abaixo disto o tubo é prolongamento/paralelo, não ramal */
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function hyp(x, z) { return Math.sqrt(x * x + z * z); }
-
-  /* a largura do tubo em metros: o DE do material (mm) — tubo redondo; seção retangular (eletrocalha, duto de chapa) usa a largura */
-  function deTubo(cfg, geo, materiais) {
-    cfg = cfg || {};
-    var M = materiais && cfg.material ? materiais[cfg.material] : null;
-    if (M && M.secao === "retangular") return Math.max(0.01, num(cfg.larg, num(M.larg, 0.4)));
-    var de = null;
-    try { var ct = geo && geo.cotasTubo ? geo.cotasTubo(cfg.material, cfg.dn) : null; if (ct && ct.de > 0) de = ct.de / 1000; } catch (e) { de = null; }
-    if (!(de > 0)) de = Math.max(0.01, num(cfg.dn, 20) / 1000);   /* sem tabela: o DN em mm como o melhor palpite (nunca invisível) */
-    return de;
-  }
-
-  function faixa(p1, p2, de) {
-    var dx = p2.x - p1.x, dz = p2.z - p1.z, L = hyp(dx, dz), h = de / 2;
-    if (!(L > 1e-9)) return { pts: [], L: 0, graus: 0 };
-    var nx = dz / L * h, nz = -dx / L * h;
-    return { pts: [{ x: r4(p1.x + nx), z: r4(p1.z + nz) }, { x: r4(p2.x + nx), z: r4(p2.z + nz) }, { x: r4(p2.x - nx), z: r4(p2.z - nz) }, { x: r4(p1.x - nx), z: r4(p1.z - nz) }],
-      L: L, graus: Math.atan2(-dz, dx) * 180 / Math.PI };
-  }
-
-  function eixo3d(p1, p2) {
-    var y1 = num(p1.y, 0), y2 = num(p2.y, y1), dx = p2.x - p1.x, dy = y2 - y1, dz = p2.z - p1.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (!(L > 1e-9)) return { c: { x: p1.x, y: y1, z: p1.z }, L: 0, dir: { x: 1, y: 0, z: 0 } };
-    return { c: { x: (p1.x + p2.x) / 2, y: (y1 + y2) / 2, z: (p1.z + p2.z) / 2 }, L: L, dir: { x: dx / L, y: dy / L, z: dz / L } };
-  }
-
-  function mesmoPonto(a, b, y1, y2) {
-    if (hyp(a.x - b.x, a.z - b.z) > TOL_PT) return false;
-    return y1 == null || y2 == null || Math.abs(y1 - y2) <= TOL_PT;
-  }
-
-  /* a distância do ponto ao segmento (planta) e o parâmetro t (0..1) do pé da perpendicular */
-  function sobreSegmento(p, a, b) {
-    var dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz; if (!(L2 > 1e-12)) return null;
-    var t = ((p.x - a.x) * dx + (p.z - a.z) * dz) / L2, tt = Math.max(0, Math.min(1, t));
-    return { t: t, d: hyp(a.x + tt * dx - p.x, a.z + tt * dz - p.z), L: Math.sqrt(L2) };
-  }
-  function anguloEntre(ax, az, bx, bz) {
-    var la = hyp(ax, az), lb = hyp(bx, bz); if (!(la > 1e-9) || !(lb > 1e-9)) return 0;
-    var c = (ax * bx + az * bz) / (la * lb); return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
-  }
-
-  /* As conexões que vão nascer com o trecho p1→p2.
-     trechos: [{ p1:{x,y,z}, p2, sistema, dn }]; o: { sistema, dn }.
-     JOELHO: no p1, onde um trecho do MESMO sistema chega e o novo sai noutra direção (cadeia: o clique anterior). 90° e 45° pelo ângulo de
-       mudança de direção; outro ângulo vira "curva" com o ângulo real — a prévia diz o que o motor vai fazer, não um joelho inventado.
-     TÊ: no p1 ou no p2, quando o ponto cai no MEIO de outro trecho do mesmo sistema (não na ponta, não paralelo). */
-  function conexoes(trechos, p1, p2, o) {
-    o = o || {}; var out = [], T = Array.isArray(trechos) ? trechos : [];
-    if (!p1 || !p2 || !(hyp(p2.x - p1.x, p2.z - p1.z) > 1e-6 || Math.abs(num(p2.y, 0) - num(p1.y, 0)) > 1e-6)) return out;
-    var dx = p2.x - p1.x, dz = p2.z - p1.z, y1 = p1.y == null ? null : p1.y;
-    var mesmoSis = function (t) { return !o.sistema || !t.sistema || t.sistema === o.sistema; };
-    /* joelho no p1 */
-    var jogou = false;
-    T.forEach(function (t) {
-      if (jogou || !t || !t.p1 || !t.p2 || !mesmoSis(t)) return;
-      var fim = null, ini = null;
-      if (mesmoPonto(t.p2, p1, t.p2.y, y1)) { fim = t.p2; ini = t.p1; }
-      else if (mesmoPonto(t.p1, p1, t.p1.y, y1)) { fim = t.p1; ini = t.p2; }
-      if (!fim) return;
-      var vx = fim.x - ini.x, vz = fim.z - ini.z;           /* o sentido de chegada */
-      if (!(hyp(vx, vz) > 1e-6)) return;                     /* trecho vertical: o joelho de coluna é do motor de conexões, não da prévia da planta */
-      var g = anguloEntre(vx, vz, dx, dz);                   /* mudança de direção: 0° = segue reto */
-      if (g < 1) return;                                     /* reto: sem conexão (luva, se for o caso) */
-      if (g > 179) return;                                   /* volta sobre si mesmo: não há conexão que faça */
-      out.push({ tipo: "joelho", x: r4(p1.x), z: r4(p1.z), y: y1, graus: Math.round(g * 10) / 10, dn: o.dn || t.dn || null });
-      jogou = true;
-    });
-    /* tê no p1 e no p2 */
-    [p1, p2].forEach(function (p, i) {
-      var py = p.y == null ? null : p.y, outro = i === 0 ? p2 : p1;
-      for (var k = 0; k < T.length; k++) {
-        var t = T[k]; if (!t || !t.p1 || !t.p2 || !mesmoSis(t)) continue;
-        var ps = sobreSegmento(p, t.p1, t.p2); if (!ps) continue;
-        var raio = Math.max(TOL_PT, (o.de || 0) / 2);
-        if (ps.d > raio) continue;
-        if (ps.t * ps.L <= TOL_PT || (1 - ps.t) * ps.L <= TOL_PT) continue;   /* na ponta: é encontro de pontas, não tê */
-        if (py != null && t.p1.y != null && t.p2.y != null) {
-          var yy = t.p1.y + ps.t * (t.p2.y - t.p1.y); if (Math.abs(yy - py) > Math.max(TOL_PT, (o.de || 0))) continue;
-        }
-        var g2 = anguloEntre(t.p2.x - t.p1.x, t.p2.z - t.p1.z, outro.x - p.x, outro.z - p.z); if (g2 > 90) g2 = 180 - g2;
-        if (g2 < TOL_PARAL) continue;
-        out.push({ tipo: "te", x: r4(p.x), z: r4(p.z), y: py, graus: Math.round(g2 * 10) / 10, dn: o.dn || t.dn || null, hospede: t.id || null, hx: t.p2.x - t.p1.x, hz: t.p2.z - t.p1.z });
-        break;
-      }
-    });
-    return out;
-  }
-
-  /* CACHE de símbolo por tipo|dn|DE: o mesmo objeto a cada chamada (quem desenha guarda o nó pelo `chave`) */
-  var _cache = {}, _fez = 0;
-  function simbolo(tipo, dn, de) {
-    var chave = tipo + "|" + dn + "|" + r4(de), s = _cache[chave];
-    if (s) { s.acertos++; return s; }
-    _fez++;
-    s = { chave: chave, tipo: tipo, dn: dn, de: de, acertos: 0,
-      /* joelho: o corpo é um disco de ~1,25 × DE; tê: o disco + a barra do tubo-tronco (3 × DE) sobre o hospedeiro */
-      raio: r4(de * 0.65), barra: tipo === "te" ? r4(de * 3) : 0,
-      /* no 3D: raio da esfera do joelho e comprimento/raio do toco do tê */
-      r3d: r4(de * 0.6), toco: tipo === "te" ? r4(de * 2.4) : 0 };
-    _cache[chave] = s; return s;
-  }
-  function cacheStats() { return { criados: _fez, tamanho: Object.keys(_cache).length }; }
-
-  function preparar(cfg, trechos, p1, p2, geo, materiais, sistemas) {
-    var de = deTubo(cfg, geo, materiais), S = sistemas && cfg ? sistemas[cfg.sistema] : null;
-    var cx = conexoes(trechos, p1, p2, { sistema: cfg && cfg.sistema, dn: cfg && cfg.dn, de: de });
-    cx.forEach(function (c) { c.simbolo = simbolo(c.tipo, c.dn, de); });
-    return { de: de, cor: (S && S.cor) || "#2d6a9c", faixa: faixa(p1, p2, de), eixo: eixo3d(p1, p2), conexoes: cx };
-  }
-
-  var API = { deTubo: deTubo, faixa: faixa, eixo3d: eixo3d, conexoes: conexoes, simbolo: simbolo, cacheStats: cacheStats, preparar: preparar, TOL_PT: TOL_PT };
-  global.BimTuboPrevia = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:488e6b0a623ccc65f3e1c733d5528f40:0dc505f80c77f5d5c73056bce65df8f3*/
+(function (a) {
+"use strict";
+var b = 0.02;
+var c = 10;
+function d(t, u) { var v = Number(t); return isFinite(v) ? v : u; }
+function e(t) { return Math.round(t * 10000) / 10000; }
+function f(t, u) { return Math.sqrt(t * t + u * u); }
+function g(t, u, v) {
+t = t || {};
+var w = v && t.material ? v[t.material] : null;
+if (w && w.secao === "retangular") return Math.max(0.01, d(t.larg, d(w.larg, 0.4)));
+var x = null;
+try { var y = u && u.cotasTubo ? u.cotasTubo(t.material, t.dn) : null; if (y && y.de > 0) x = y.de / 1000; } catch (z) { x = null; }
+if (!(x > 0)) x = Math.max(0.01, d(t.dn, 20) / 1000);
+return x;
+}
+function h(t, u, v) {
+var w = u.x - t.x, x = u.z - t.z, y = f(w, x), z = v / 2;
+if (!(y > 1e-9)) return { pts: [], L: 0, graus: 0 };
+var A = x / y * z, B = -w / y * z;
+return { pts: [{ x: e(t.x + A), z: e(t.z + B) }, { x: e(u.x + A), z: e(u.z + B) }, { x: e(u.x - A), z: e(u.z - B) }, { x: e(t.x - A), z: e(t.z - B) }],
+L: y, graus: Math.atan2(-x, w) * 180 / Math.PI };
+}
+function i(t, u) {
+var v = d(t.y, 0), w = d(u.y, v), x = u.x - t.x, y = w - v, z = u.z - t.z, A = Math.sqrt(x * x + y * y + z * z);
+if (!(A > 1e-9)) return { c: { x: t.x, y: v, z: t.z }, L: 0, dir: { x: 1, y: 0, z: 0 } };
+return { c: { x: (t.x + u.x) / 2, y: (v + w) / 2, z: (t.z + u.z) / 2 }, L: A, dir: { x: x / A, y: y / A, z: z / A } };
+}
+function j(t, u, v, w) {
+if (f(t.x - u.x, t.z - u.z) > b) return false;
+return v == null || w == null || Math.abs(v - w) <= b;
+}
+function k(t, u, v) {
+var w = v.x - u.x, x = v.z - u.z, y = w * w + x * x; if (!(y > 1e-12)) return null;
+var z = ((t.x - u.x) * w + (t.z - u.z) * x) / y, A = Math.max(0, Math.min(1, z));
+return { t: z, d: f(u.x + A * w - t.x, u.z + A * x - t.z), L: Math.sqrt(y) };
+}
+function l(t, u, v, w) {
+var x = f(t, u), y = f(v, w); if (!(x > 1e-9) || !(y > 1e-9)) return 0;
+var z = (t * v + u * w) / (x * y); return Math.acos(Math.max(-1, Math.min(1, z))) * 180 / Math.PI;
+}
+function m(t, u, v, w) {
+w = w || {}; var x = [], y = Array.isArray(t) ? t : [];
+if (!u || !v || !(f(v.x - u.x, v.z - u.z) > 1e-6 || Math.abs(d(v.y, 0) - d(u.y, 0)) > 1e-6)) return x;
+var z = v.x - u.x, A = v.z - u.z, B = u.y == null ? null : u.y;
+var C = function (E) { return !w.sistema || !E.sistema || E.sistema === w.sistema; };
+var D = false;
+y.forEach(function (E) {
+if (D || !E || !E.p1 || !E.p2 || !C(E)) return;
+var F = null, G = null;
+if (j(E.p2, u, E.p2.y, B)) { F = E.p2; G = E.p1; }
+else if (j(E.p1, u, E.p1.y, B)) { F = E.p1; G = E.p2; }
+if (!F) return;
+var H = F.x - G.x, I = F.z - G.z;
+if (!(f(H, I) > 1e-6)) return;
+var J = l(H, I, z, A);
+if (J < 1) return;
+if (J > 179) return;
+x.push({ tipo: "joelho", x: e(u.x), z: e(u.z), y: B, graus: Math.round(J * 10) / 10, dn: w.dn || E.dn || null });
+D = true;
+});
+[u, v].forEach(function (E, F) {
+var G = E.y == null ? null : E.y, H = F === 0 ? v : u;
+for (var I = 0; I < y.length; I++) {
+var J = y[I]; if (!J || !J.p1 || !J.p2 || !C(J)) continue;
+var K = k(E, J.p1, J.p2); if (!K) continue;
+var L = Math.max(b, (w.de || 0) / 2);
+if (K.d > L) continue;
+if (K.t * K.L <= b || (1 - K.t) * K.L <= b) continue;
+if (G != null && J.p1.y != null && J.p2.y != null) {
+var M = J.p1.y + K.t * (J.p2.y - J.p1.y); if (Math.abs(M - G) > Math.max(b, (w.de || 0))) continue;
+}
+var N = l(J.p2.x - J.p1.x, J.p2.z - J.p1.z, H.x - E.x, H.z - E.z); if (N > 90) N = 180 - N;
+if (N < c) continue;
+x.push({ tipo: "te", x: e(E.x), z: e(E.z), y: G, graus: Math.round(N * 10) / 10, dn: w.dn || J.dn || null, hospede: J.id || null, hx: J.p2.x - J.p1.x, hz: J.p2.z - J.p1.z });
+break;
+}
+});
+return x;
+}
+var n = {}, o = 0;
+function p(t, u, v) {
+var w = t + "|" + u + "|" + e(v), x = n[w];
+if (x) { x.acertos++; return x; }
+o++;
+x = { chave: w, tipo: t, dn: u, de: v, acertos: 0,
+raio: e(v * 0.65), barra: t === "te" ? e(v * 3) : 0,
+r3d: e(v * 0.6), toco: t === "te" ? e(v * 2.4) : 0 };
+n[w] = x; return x;
+}
+function q() { return { criados: o, tamanho: Object.keys(n).length }; }
+function r(t, u, v, w, x, y, z) {
+var A = g(t, x, y), B = z && t ? z[t.sistema] : null;
+var C = m(u, v, w, { sistema: t && t.sistema, dn: t && t.dn, de: A });
+C.forEach(function (D) { D.simbolo = p(D.tipo, D.dn, A); });
+return { de: A, cor: (B && B.cor) || "#2d6a9c", faixa: h(v, w, A), eixo: i(v, w), conexoes: C };
+}
+var s = { deTubo: g, faixa: h, eixo3d: i, conexoes: m, simbolo: p, cacheStats: q, preparar: r, TOL_PT: b };
+a.BimTuboPrevia = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this));

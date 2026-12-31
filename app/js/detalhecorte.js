@@ -1,944 +1,788 @@
-/* =========================================================================
- * detalhecorte.js — DETALHE por retângulo na planta (motor puro, sem tela)
- *
- * planejar(o): do retângulo desenhado na planta sai a definição da vista em
- * corte (linha, profundidade, recorte, escala), as CHAMADAS (texto e linha) e
- * a cota H. elementos(o): depois de o corte ser extraído, o que o desenho do
- * detalhe leva POR CIMA do modelo (quebras das bordas cortadas, ponta de tubo
- * em S, piso acabado, camadas da parede).
- *
- * Por que motor puro: a mesma conta vale para a tela, a folha e o teste; e o
- * texto das chamadas NÃO pode depender do desenho já ter sido extraído.
- * Coordenadas de vista: x ao longo de A→B (0 = A), y = -altura (para baixo).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var ESCALAS = [5, 10, 20, 25];
-  var CAIXA_PAPEL = { w: 0.180, h: 0.150 };   /* m de papel: o desenho do detalhe */
-  var H_TEXTO = 2.5;                            /* mm de papel */
-  var E = 1e-6;
-
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { v = Number(v); return isFinite(v) ? v : d; }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-
-  function dep(g, mod) {
-    if (global[g]) return global[g];
-    if (typeof require === "function") { try { return require(mod); } catch (e) { return null; } }
-    return null;
-  }
-
-  /* a largura de uma linha no corpo h, pelas letras da fonte (js/svgpdf.js; Arial e Helvetica têm as mesmas). Com 0,56 h por letra o nome todo em maiúscula
-     passava da caixa e a folha cortava a última letra ("DESCARG") */
-  function larguraLinha(l, h) { var P = dep("SvgPdf", "./svgpdf.js"); return P && P.largura ? P.largura(l, h) : txt(l).length * h * 0.66; }
-
-  /* diâmetro externo aproximado só para o traçado das pontas/posições (o DN do modelo) */
-  function raioDe(dn) { var d = parseFloat(txt(dn).split(/[x×]/)[0]); return (d > 0 ? d : 50) / 2000; }
-
-  /* recorte de Liang-Barsky no retângulo do plano XZ: a parte do segmento (p1→p2) dentro de ret */
-  function dentroRet(p1, p2, ret) {
-    var t0 = 0, t1 = 1, dx = p2.x - p1.x, dz = p2.z - p1.z;
-    var P = [-dx, dx, -dz, dz], Q = [p1.x - ret.x0, ret.x1 - p1.x, p1.z - ret.z0, ret.z1 - p1.z];
-    for (var i = 0; i < 4; i++) {
-      if (Math.abs(P[i]) < 1e-12) { if (Q[i] < 0) return null; continue; }
-      var t = Q[i] / P[i];
-      if (P[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; }
-      else { if (t < t0) return null; if (t < t1) t1 = t; }
-    }
-    function em(t) { return { x: p1.x + dx * t, y: p1.y + (p2.y - p1.y) * t, z: p1.z + dz * t }; }
-    return { a: em(t0), b: em(t1), t0: t0, t1: t1 };
-  }
-  function pontoNoRet(p, r) { return p.x >= r.x0 - E && p.x <= r.x1 + E && p.z >= r.z0 - E && p.z <= r.z1 + E; }
-  function normRet(r) { return { x0: Math.min(r.x0, r.x1), x1: Math.max(r.x0, r.x1), z0: Math.min(r.z0, r.z1), z1: Math.max(r.z0, r.z1) }; }
-
-  function posPeca(p) { var c = p.centro || p; return { x: num(c.x, 0), y: num(c.y, 0), z: num(c.z, 0) }; }
-
-  var DetalheCorte = {
-    ESCALAS: ESCALAS,
-
-    /* as peças da rede dentro do retângulo (em planta): trechos cortados, conexões, peças e acessórios */
-    pecasNoRet: function (R, ret) {
-      ret = normRet(ret);
-      var out = { trechos: [], pecas: [] };
-      arr(R && R.trechos).forEach(function (t) {
-        if (!t || !t.p1 || !t.p2) return;
-        var c = dentroRet(t.p1, t.p2, ret); if (!c) return;
-        var lx = Math.abs(c.b.x - c.a.x), lz = Math.abs(c.b.z - c.a.z), ly = Math.abs(c.b.y - c.a.y);
-        if (lx + lz + ly < 0.005) return;
-        out.trechos.push({ t: t, a: c.a, b: c.b, lx: lx, lz: lz, ly: ly, vertical: !!t.vertical || (ly > 3 * (lx + lz)) });
-      });
-      ["conexoes", "pecas", "acessorios"].forEach(function (g) {
-        arr(R && R[g]).forEach(function (p) {
-          if (!p || p.id == null) return;
-          if (p.peca === "terminal_ventilacao") return;   /* fica na cobertura: não é peça do detalhe e puxaria o topo até o teto */
-          var q = posPeca(p); if (!pontoNoRet(q, ret)) return;
-          out.pecas.push({ o: p, grupo: g, p: q });
-        });
-      });
-      return out;
-    },
-
-    /* a direção do corte: "x" (linha ao longo de x) ou "z". Segue o LADO MAIOR do retângulo (quem desenha comprido quer ver
-       comprido: um retângulo raso dava o corte transversal e a parede virava uma linha); só troca quando nesse sentido não há
-       nenhum tubo deitado e no outro há */
-    eixoDe: function (dentro, ret) {
-      var x = 0, z = 0;
-      dentro.trechos.forEach(function (s) { x += s.lx; z += s.lz; });
-      var lado = (ret.x1 - ret.x0) >= (ret.z1 - ret.z0) ? "x" : "z", outro = lado === "x" ? "z" : "x", tem = { x: x > 0.05, z: z > 0.05 };
-      return !tem[lado] && tem[outro] ? outro : lado;
-    },
-
-    /* a coordenada do plano (perpendicular à linha): ralo/caixa sifonada; senão o trecho vertical principal; senão o centro dos tubos */
-    planoDe: function (dentro, ret, eixo) {
-      var k = eixo === "x" ? "z" : "x";
-      var ralo = dentro.pecas.filter(function (q) { return /^(ralo|caixa_sifonada|caixa_seca)/.test(txt(q.o.peca)); });
-      if (ralo.length) {
-        ralo.sort(function (a, b) { return (/sifonada/.test(b.o.peca) ? 1 : 0) - (/sifonada/.test(a.o.peca) ? 1 : 0) || raioDe(b.o.dn) - raioDe(a.o.dn); });
-        return ralo[0].p[k];
-      }
-      var vert = dentro.trechos.filter(function (s) { return s.vertical; });
-      if (vert.length) {
-        vert.sort(function (a, b) { return num(b.t.dn, 0) - num(a.t.dn, 0) || b.ly - a.ly; });
-        return vert[0].a[k];
-      }
-      var s = 0, w = 0;
-      dentro.trechos.forEach(function (q) { var L = q.lx + q.lz + q.ly; s += (q.a[k] + q.b[k]) / 2 * L; w += L; });
-      if (w > 0) return s / w;
-      return (ret[k + "0"] + ret[k + "1"]) / 2;
-    },
-
-    /* o lado para onde se olha: "cima" (-z), "baixo" (+z), "esq" (-x), "dir" (+x). Automático: onde tem mais peça; empate → para cima (-z) ou para a esquerda */
-    olharDe: function (pedido, dentro, eixo, plano) {
-      var k = eixo === "x" ? "z" : "x", neg = eixo === "x" ? "cima" : "esq", pos = eixo === "x" ? "baixo" : "dir";
-      if (pedido === neg || pedido === pos) return pedido;
-      var n = 0, p = 0;
-      dentro.trechos.forEach(function (s) { var m = (s.a[k] + s.b[k]) / 2, L = s.lx + s.lz + s.ly; if (m < plano - 0.02) n += L; else if (m > plano + 0.02) p += L; });
-      dentro.pecas.forEach(function (q) { if (q.p[k] < plano - 0.02) n += 0.1; else if (q.p[k] > plano + 0.02) p += 0.1; });
-      return p > n + 1e-9 ? pos : neg;
-    },
-
-    /* A e B da linha para o olhar pedido (a linha é sempre A→B e o corte usa inv:false) */
-    linhaDe: function (olhar, ret, plano) {
-      var eixo = (olhar === "cima" || olhar === "baixo") ? "x" : "z";
-      if (eixo === "x") return olhar === "cima" ? { ax: ret.x0, az: plano, bx: ret.x1, bz: plano } : { ax: ret.x1, az: plano, bx: ret.x0, bz: plano };
-      return olhar === "dir" ? { ax: plano, az: ret.z0, bx: plano, bz: ret.z1 } : { ax: plano, az: ret.z1, bx: plano, bz: ret.z0 };
-    },
-
-    escalaDe: function (pedida, w, h) {
-      var p = parseInt(txt(pedida).replace(/^1:/, ""), 10);
-      if (p > 0) return p;
-      for (var i = 0; i < ESCALAS.length; i++) if (w / ESCALAS[i] <= CAIXA_PAPEL.w + 1e-9 && h / ESCALAS[i] <= CAIXA_PAPEL.h + 1e-9) return ESCALAS[i];
-      return ESCALAS[ESCALAS.length - 1];
-    },
-
-    /* coordenada de vista de um ponto do mundo */
-    vistaDe: function (linha) {
-      var dx = linha.bx - linha.ax, dz = linha.bz - linha.az, L = Math.sqrt(dx * dx + dz * dz) || 1, ux = dx / L, uz = dz / L;
-      var nx = uz, nz = -ux;   /* o mesmo dir do js/bim.js (inv:false) */
-      return {
-        L: L, ux: ux, uz: uz, nx: nx, nz: nz,
-        x: function (p) { return (p.x - linha.ax) * ux + (p.z - linha.az) * uz; },
-        y: function (p) { return -p.y; },
-        prof: function (p) { return (p.x - linha.ax) * nx + (p.z - linha.az) * nz; }
-      };
-    },
-
-    /* a laje/piso sob o retângulo: topo e tipo (para "LAJE" × "CONTRAPISO") */
-    lajeSob: function (estado, ret, nivel) {
-      var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2, achou = null;
-      arr(estado && estado.caixas).forEach(function (c) {
-        if (!c || c.tipo !== "laje" || (c.ifc && c.ifc !== "IFCSLAB")) return;
-        var hx = num(c.comprimento, 0) / 2, hz = num(c.espessura, 0) / 2, topo = num(c.cy, 0) + num(c.altura, 0) / 2;
-        if (cx < c.cx - hx - E || cx > c.cx + hx + E || cz < c.cz - hz - E || cz > c.cz + hz + E) return;
-        /* só a laje DESTE piso: a de cima (o teto do banheiro) também cobre o retângulo e virava o "piso" do detalhe */
-        if (isFinite(nivel) && (topo > nivel + 0.35 || topo < nivel - 0.8)) return;
-        if (!achou || topo > achou.topo) {
-          var nome = txt((c.tipoPiso && c.tipoPiso.nome) || (c.tipoLaje && c.tipoLaje.nome) || c.nome);
-          achou = { topo: topo, id: c.id, contrapiso: /contrapiso/i.test(nome) || c.papel === "contrapiso" };
-        }
-      });
-      return achou;
-    },
-
-    /* paredes que o plano corta (a linha atravessa a espessura): [{c, x0, x1, camadas:[{x0,x1,face}]}] em x de vista */
-    paredesCortadas: function (estado, linha) {
-      var V = this.vistaDe(linha), PC = dep("ParedeCamadas", "./paredecamadas.js"), out = [];
-      arr(estado && estado.caixas).forEach(function (c) {
-        if (!c || c.tipo !== "parede" || c.arco) return;
-        var co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)), Nx = si, Nz = co, dn = V.ux * Nx + V.uz * Nz;
-        if (Math.abs(dn) < 0.7) return;   /* parede ao longo do corte: aparece de frente, sem camadas */
-        var L = PC ? PC.layout(c) : null, T = L && L.T > 0 ? L.T : num(c.espessura, 0); if (!(T > 0)) return;
-        var sgn = L ? L.sgn : 1;
-        function xDe(w) { return (w - ((linha.ax - c.cx) * Nx + (linha.az - c.cz) * Nz)) / dn; }
-        var xa = xDe(-T / 2), xb = xDe(T / 2), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
-        if (x1 < -0.001 || x0 > V.L + 0.001) return;
-        var m = (x0 + x1) / 2, px = linha.ax + V.ux * m - c.cx, pz = linha.az + V.uz * m - c.cz, u = px * co - pz * si;
-        if (Math.abs(u) > num(c.comprimento, 0) / 2 + T) return;
-        var cam = [];
-        arr(L && L.camadas).forEach(function (k) {
-          var a = xDe(k.w0 * sgn), b = xDe(k.w1 * sgn);
-          cam.push({ x0: Math.min(a, b), x1: Math.max(a, b), face: k.face, rotulo: k.rotulo });
-        });
-        out.push({ id: c.id, x0: x0, x1: x1, y0: num(c.cy, 0) - num(c.altura, 0) / 2, y1: num(c.cy, 0) + num(c.altura, 0) / 2, camadas: cam });
-      });
-      return out;
-    },
-
-    /* só a LINHA do corte para este retângulo (a prévia ao vivo usa a mesma conta do planejar) */
-    linhaDoRet: function (R, ret, pedidoOlhar) {
-      ret = normRet(ret);
-      var dentro = this.pecasNoRet(R, ret);
-      var pedido = { "cima": "cima", "baixo": "baixo", "esq": "esq", "dir": "dir" }[pedidoOlhar] || "auto";
-      var eixo = pedido === "cima" || pedido === "baixo" ? "x" : (pedido === "esq" || pedido === "dir" ? "z" : this.eixoDe(dentro, ret));
-      var plano = this.planoDe(dentro, ret, eixo), k = eixo === "x" ? "z" : "x";
-      plano = clamp(plano, ret[k + "0"] + 0.01, ret[k + "1"] - 0.01);
-      var olhar = this.olharDe(pedido, dentro, eixo, plano), praNeg = olhar === "cima" || olhar === "esq";
-      return { dentro: dentro, eixo: eixo, plano: plano, olhar: olhar, linha: this.linhaDe(olhar, ret, plano),
-        prof: praNeg ? plano - ret[k + "0"] : ret[k + "1"] - plano, frente: praNeg ? ret[k + "1"] - plano : plano - ret[k + "0"] };
-    },
-
-    /* a FAIXA DE ALTURA do detalhe (o mesmo critério no corte e no isométrico livre, js/detalheiso.js): o = { piso, teto, loucas } */
-    faixaDe: function (o, ret, dentro) {
-      var piso = o.piso, teto = o.teto, fundo = null;
-      dentro.trechos.forEach(function (s) { var y = Math.min(s.a.y, s.b.y) - raioDe(s.t.dn); if (fundo === null || y < fundo) fundo = y; });
-      dentro.pecas.forEach(function (q) {
-        var y = q.p.y - raioDe(q.o.dn);
-        if (q.o.corpo && isFinite(+q.o.corpo.base)) y = Math.min(y, +q.o.corpo.base);
-        if (fundo === null || y < fundo) fundo = y;
-      });
-      var base = (dentro.trechos.length || dentro.pecas.length) ? fundo - 0.10 : piso - 0.30;
-      var topo = piso + 0.45, alta = null;
-      /* a PEÇA mais alta (ponto de utilização, registro); conexão de barrilete no teto não estica o detalhe até lá */
-      dentro.pecas.forEach(function (q) { if (q.grupo === "conexoes") return; var y = q.p.y + raioDe(q.o.dn); if (y <= teto && (alta === null || y > alta)) alta = y; });
-      if (alta !== null && alta + 0.15 > topo) topo = alta + 0.15;
-      /* a LOUÇA que o retângulo pega cabe inteira (até 1,10 m do piso; o chuveiro, lá em cima, não conta): vaso cortado ao
-         meio não se entende. A parede acompanha e quebra no topo novo */
-      this.loucasNoRet(o.loucas, ret).forEach(function (l) {
-        if (l.y0 < piso + 1.10 && l.y1 > piso) topo = Math.max(topo, Math.min(l.y1 + 0.05, piso + 1.10));
-      });
-      topo = Math.min(topo, teto);
-      if (base > piso - 0.15) base = piso - 0.15;
-      return { fundo: fundo, base: base, topo: topo };
-    },
-
-    /* ------------------------------------------------------------ PLANEJAR
-     * o = { estado, R (rede), ret:{x0,z0,x1,z1}, piso, teto, olhar, escala,
-     *       loucas:[{id,x0,x1,y0,y1,z0,z1}] (caixa no mundo das louças),
-     *       fichaDe(uid) → {titulo, sistema} , acabamento(p) → ambiente|null } */
-    planejar: function (o) {
-      o = o || {};
-      if (!o.ret) return { ok: false, motivo: "Desenhe o retângulo na planta." };
-      var ret = normRet(o.ret);
-      if (ret.x1 - ret.x0 < 0.1 || ret.z1 - ret.z0 < 0.1) return { ok: false, motivo: "Região pequena demais: marque dois cantos mais afastados." };
-      var L0 = this.linhaDoRet(o.R, ret, o.olhar), dentro = L0.dentro, eixo = L0.eixo, olhar = L0.olhar, linha = L0.linha, prof = L0.prof, frente = L0.frente;
-      linha.inv = false; linha.prof = r4(Math.max(0.05, prof));
-      var laje = this.lajeSob(o.estado, ret, Number(o.piso));
-      var piso = laje ? laje.topo : num(o.piso, 0), teto = num(o.teto, piso + 3);
-      var V = this.vistaDe(linha);
-
-      var F = this.faixaDe({ piso: piso, teto: teto, loucas: o.loucas }, ret, dentro), fundo = F.fundo, base = F.base, topo = F.topo;
-      var recorte = { x0: 0, y0: r4(-topo), x1: r4(V.L), y1: r4(-base) };
-      var escala = this.escalaDe(o.escala, recorte.x1 - recorte.x0, recorte.y1 - recorte.y0);
-
-      var alvos = this.alvos({ estado: o.estado, linha: linha, recorte: recorte, escala: escala, dentro: dentro, piso: piso, laje: laje, fichaDe: o.fichaDe, acabamento: o.acabamento, ret: ret, frente: frente, prof: prof, loucas: o.loucas });
-      var col = this.colunas(alvos.chamadas, recorte, escala);
-
-      var cotaH = null;
-      if (fundo !== null && dentro.trechos.length + dentro.pecas.length) {
-        var yb = null;
-        dentro.trechos.forEach(function (s) { var y = Math.min(s.a.y, s.b.y) - raioDe(s.t.dn); if (yb === null || y < yb) yb = y; });
-        if (yb === null) yb = fundo;
-        if (piso - yb > 0.02) {
-          var mm = escala / 1000, xc = recorte.x1 + col.larguraDir + 8 * mm;
-          cotaH = { x: r4(xc), yTopo: r4(-piso), yBase: r4(-yb), valor: r4(piso - yb) };
-        }
-      }
-      return { ok: true, motivo: "", linha: linha, frente: r4(Math.max(0, frente)), eixo: eixo, olhar: olhar, recorte: recorte, escala: escala,
-        piso: r4(piso), base: r4(base), topo: r4(topo), cotaH: cotaH, chamadas: col.chamadas, pecas: alvos.pecas };
-    },
-
-    /* ------------------------------------------------------------ ISOMÉTRICO
-     * O mesmo retângulo visto de um canto (projeção isométrica): só as DUAS paredes do fundo aparecem. `p` = o plano do
-     * corte (planejar), de onde vêm o piso e a faixa de altura. Coordenadas de vista: u = R·p, v = −U·p (o papel do BIM.fotoIso). */
-    camaraIso: function (estado, ret, olhar) {
-      var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2, peso = { xn: 0, xp: 0, zn: 0, zp: 0 };
-      arr(estado && estado.caixas).forEach(function (c) {
-        if (!c || c.tipo !== "parede" || c.arco) return;
-        var emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, L = num(c.comprimento, 0) / 2, T = num(c.espessura, 0) / 2;
-        var ox = Math.min(c.cx + (emX ? L : T), ret.x1) - Math.max(c.cx - (emX ? L : T), ret.x0);
-        var oz = Math.min(c.cz + (emX ? T : L), ret.z1) - Math.max(c.cz - (emX ? T : L), ret.z0);
-        if (emX && ox > 0.05 && c.cz > ret.z0 - 0.15 && c.cz < ret.z1 + 0.15) peso[c.cz < cz ? "zn" : "zp"] += ox;
-        if (!emX && oz > 0.05 && c.cx > ret.x0 - 0.15 && c.cx < ret.x1 + 0.15) peso[c.cx < cx ? "xn" : "xp"] += oz;
-      });
-      /* o sinal é o lado de QUEM OLHA; o fundo é o contrário. O "Olhar" da barra manda no eixo dele */
-      var sx = peso.xp > peso.xn ? -1 : 1, sz = peso.zp > peso.zn ? -1 : 1;
-      if (olhar === "cima") sz = 1; else if (olhar === "baixo") sz = -1;
-      if (olhar === "esq") sx = 1; else if (olhar === "dir") sx = -1;
-      var r3 = Math.sqrt(3), V = [sx / r3, 1 / r3, sz / r3], R = [V[2], 0, -V[0]], l = Math.sqrt(R[0] * R[0] + R[2] * R[2]);
-      R = [R[0] / l, 0, R[2] / l];
-      var U = [V[1] * R[2] - V[2] * R[1], V[2] * R[0] - V[0] * R[2], V[0] * R[1] - V[1] * R[0]];
-      return { sx: sx, sz: sz, V: V, R: R, U: U,
-        x: function (p) { return p.x * R[0] + p.y * R[1] + p.z * R[2]; },
-        y: function (p) { return -(p.x * U[0] + p.y * U[1] + p.z * U[2]); },
-        prof: function (p) { return -(p.x * V[0] + p.y * V[1] + p.z * V[2]); } };
-    },
-
-    /* as paredes do fundo: no lado contrário ao de quem olha e encostadas ou dentro do retângulo */
-    paredesDoFundo: function (estado, ret, cam) {
-      var cx = (ret.x0 + ret.x1) / 2, cz = (ret.z0 + ret.z1) / 2;
-      return arr(estado && estado.caixas).filter(function (c) {
-        if (!c || c.tipo !== "parede" || c.arco) return false;
-        var emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, L = num(c.comprimento, 0) / 2, T = num(c.espessura, 0) / 2;
-        var ox = Math.min(c.cx + (emX ? L : T), ret.x1) - Math.max(c.cx - (emX ? L : T), ret.x0);
-        var oz = Math.min(c.cz + (emX ? T : L), ret.z1) - Math.max(c.cz - (emX ? T : L), ret.z0);
-        if (emX) return ox > 0.05 && c.cz > ret.z0 - 0.15 && c.cz < ret.z1 + 0.15 && (c.cz - cz) * cam.sz < 0;
-        return oz > 0.05 && c.cx > ret.x0 - 0.15 && c.cx < ret.x1 + 0.15 && (c.cx - cx) * cam.sx < 0;
-      });
-    },
-
-    planejarIso: function (o) {
-      var p = this.planejar(o); if (!p.ok) return p;
-      var ret = normRet(o.ret), cam = this.camaraIso(o.estado, ret, o.olhar), paredes = this.paredesDoFundo(o.estado, ret, cam), piso = p.piso;
-      var laje = this.lajeSob(o.estado, ret, Number(o.piso));
-      /* a caixa do que aparece: o retângulo, folgado 12 cm SÓ no fundo (a parede encostada na borda entra com a espessura) */
-      var min = [ret.x0 - (cam.sx > 0 ? 0.12 : 0), p.base, ret.z0 - (cam.sz > 0 ? 0.12 : 0)], max = [ret.x1 + (cam.sx < 0 ? 0.12 : 0), p.topo, ret.z1 + (cam.sz < 0 ? 0.12 : 0)];
-      /* o quadro abraça o que aparece (piso, paredes do fundo, tubos, peças e louças), não a caixa inteira: pelos 8 cantos
-         dela sobrava papel em branco em cima e de um lado, e a coluna de texto ficava longe do desenho */
-      var caixa = { x0: min[0], x1: max[0], z0: min[2], z1: max[2] }, dentro = this.naAltura(this.pecasNoRet(o.R, caixa), p.base, p.topo);
-      var us = [], vs = [];
-      function cabe(x, y, z, folga) { var q = { x: x, y: clamp(y, min[1], max[1]), z: z }, u = cam.x(q), v = cam.y(q); us.push(u - folga, u + folga); vs.push(v - folga, v + folga); }
-      function caixaCabe(x0, x1, y0, y1, z0, z1) { [x0, x1].forEach(function (x) { [y0, y1].forEach(function (y) { [z0, z1].forEach(function (z) { cabe(clamp(x, min[0], max[0]), y, clamp(z, min[2], max[2]), 0); }); }); }); }
-      caixaCabe(min[0], max[0], min[1], piso, min[2], max[2]);
-      paredes.forEach(function (w) {
-        var emX = Math.abs(Math.cos(num(w.rotY, 0))) > 0.7, T = num(w.espessura, 0) / 2, L = num(w.comprimento, 0) / 2;
-        caixaCabe(w.cx - (emX ? L : T), w.cx + (emX ? L : T), piso, p.topo, w.cz - (emX ? T : L), w.cz + (emX ? T : L));
-      });
-      dentro.trechos.forEach(function (t) { cabe(t.a.x, t.a.y, t.a.z, 0.08); cabe(t.b.x, t.b.y, t.b.z, 0.08); });
-      dentro.pecas.forEach(function (q) { cabe(q.p.x, q.p.y, q.p.z, 0.1); });
-      this.loucasNoRet(o.loucas, caixa).forEach(function (l) { caixaCabe(l.x0, l.x1, l.y0, l.y1, l.z0, l.z1); });
-      var rc = { x0: r4(Math.min.apply(null, us) - 0.02), y0: r4(Math.min.apply(null, vs) - 0.02), x1: r4(Math.max.apply(null, us) + 0.02), y1: r4(Math.max.apply(null, vs) + 0.02) };
-      var escala = this.escalaDe(o.escala, rc.x1 - rc.x0, rc.y1 - rc.y0);
-      var frenteX = cam.sx > 0 ? ret.x1 : ret.x0, frenteZ = cam.sz > 0 ? ret.z1 : ret.z0, meio = { x: (ret.x0 + ret.x1) / 2, z: (ret.z0 + ret.z1) / 2 };
-      var amb = o.acabamento ? o.acabamento(meio) : null;
-      function pt(x, y, z) { var q = { x: x, y: y, z: z }; return [cam.x(q), cam.y(q)]; }
-      var iso = { arquitetura: function (por) {
-        if (paredes.length) {
-          var c = paredes[0], emX = Math.abs(Math.cos(num(c.rotY, 0))) > 0.7, T = num(c.espessura, 0) / 2, L = num(c.comprimento, 0) / 2;
-          var a = emX ? Math.max(c.cx - L, ret.x0) : Math.max(c.cz - L, ret.z0), b = emX ? Math.min(c.cx + L, ret.x1) : Math.min(c.cz + L, ret.z1);
-          var pts = [];
-          [0.85, 0.65, 0.45].forEach(function (h) {
-            [0.3, 0.6, 0.45, 0.15, 0.85, 0.06, 0.94].forEach(function (f) { var s = a + (b - a) * f, y = piso + (p.topo - piso) * h; pts.push(emX ? pt(s, y, c.cz + cam.sz * T) : pt(c.cx + cam.sx * T, y, s)); });
-          });
-          por("edit:" + c.id, "PAREDE", pts);
-        }
-        var fx = [0.25, 0.4, 0.6, 0.75, 0.12, 0.88];
-        if (amb && txt(amb.acabPiso)) por("piso", "PISO ACABADO", fx.map(function (f) { return pt(ret.x0 + (ret.x1 - ret.x0) * f, piso, frenteZ - cam.sz * (ret.z1 - ret.z0) * 0.12); }));
-        if (laje) por("edit:" + laje.id, laje.contrapiso ? "CONTRAPISO" : "LAJE", fx.map(function (f) { return pt(ret.x0 + (ret.x1 - ret.x0) * f, piso - 0.06, frenteZ); }));
-      } };
-      var alvos = this.alvos({ estado: o.estado, linha: p.linha, V: cam, iso: iso, recorte: rc, escala: escala, dentro: dentro, piso: piso, laje: laje, fichaDe: o.fichaDe, ret: caixa, topo: p.topo, base: p.base, loucas: o.loucas });
-      var col = this.colunas(alvos.chamadas, rc, escala);
-      p.recorte = rc; p.escala = escala; p.chamadas = col.chamadas; p.pecas = alvos.pecas; p.cotaH = null;
-      p.iso = { sx: cam.sx, sz: cam.sz, V: cam.V, R: cam.R, U: cam.U, min: min.map(r4), max: max.map(r4), paredes: paredes.map(function (c) { return c.id; }) };
-      return p;
-    },
-
-    /* o que sobra entre a base e o topo do detalhe: o isométrico corta em 3D (o quadro do papel não corta nada) */
-    naAltura: function (dentro, base, topo) {
-      var out = { trechos: [], pecas: dentro.pecas.filter(function (q) { return q.p.y >= base - E && q.p.y <= topo + E; }) };
-      dentro.trechos.forEach(function (s) {
-        var ya = s.a.y, yb = s.b.y, lo = Math.min(ya, yb), hi = Math.max(ya, yb);
-        if (hi < base || lo > topo) return;
-        function corta(p, q) { var y = clamp(p.y, base, topo); if (y === p.y) return p; var f = (y - p.y) / (q.y - p.y); return { x: p.x + (q.x - p.x) * f, y: y, z: p.z + (q.z - p.z) * f }; }
-        var a = corta(s.a, s.b), b = corta(s.b, s.a);
-        out.trechos.push({ t: s.t, a: a, b: b, lx: Math.abs(b.x - a.x), lz: Math.abs(b.z - a.z), ly: Math.abs(b.y - a.y), vertical: s.vertical });
-      });
-      return out;
-    },
-
-    /* dois retângulos são "o mesmo"? (quanto se sobrepõem ÷ a união) */
-    mesmoRet: function (a, b) {
-      if (!a || !b) return false;
-      var A = normRet(a), B = normRet(b), i = Math.max(0, Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0)) * Math.max(0, Math.min(A.z1, B.z1) - Math.max(A.z0, B.z0));
-      var u = (A.x1 - A.x0) * (A.z1 - A.z0) + (B.x1 - B.x0) * (B.z1 - B.z0) - i;
-      return u > 0 && i / u > 0.7;
-    },
-
-    /* as louças cujo lugar cai no retângulo (5 cm de sobra: a que só encosta não conta) */
-    loucasNoRet: function (loucas, ret) {
-      return arr(loucas).filter(function (l) { return l && Math.min(l.x1, ret.x1) - Math.max(l.x0, ret.x0) > 0.05 && Math.min(l.z1, ret.z1) - Math.max(l.z0, ret.z0) > 0.05; });
-    },
-
-    /* o material como a prancha escreve; sem o dado no modelo, nada (nunca inventar série) */
-    materialDe: function (m) {
-      if (!m) return "";
-      var curto = { pvc_esgoto: "PVC N", pvc_serie_r: "PVC R", pvc_soldavel: "PVC SOLDÁVEL", pvc_descarga: "PVC DE DESCARGA", pvc_esgoto_enterrado: "PVC ENTERRADO", ppr: "PPR", cpvc: "CPVC", cobre: "COBRE" }[m];
-      if (curto) return curto;
-      var BI = dep("BimInst", "./biminst.js"), M = BI && BI.MATERIAIS ? BI.MATERIAIS[m] : null;
-      return M ? txt(M.nome).replace(/\s*\(.*$/, "").toUpperCase() : "";
-    },
-
-    /* o nome de mercado da peça: TUBO PVC N Ø100MM · JOELHO 90° PVC N Ø100MM · CAIXA SIFONADA 100 × 100 × 50MM.
-       `papel` = "tubo" | "conexao" | "peca" | …; `titulo` = o da ficha; `nomeTubo` = TUBO, PROLONGAMENTO ou SAÍDA */
-    nomeChamada: function (o2, papel, titulo, nomeTubo) {
-      var dn = txt(o2.dn).replace(/x/g, " × ") + (o2.dn2 ? " × " + o2.dn2 : ""), base = txt(titulo), tam = "";
-      if (o2.dn && o2.dn !== "-" && base.slice(-dn.length) === dn) {
-        base = base.slice(0, base.length - dn.length).replace(/\s*DN\s*$/, "").replace(/\s+$/, "");
-        tam = (papel === "peca" && /×/.test(dn) ? "" : "Ø") + dn + "MM";
-      }
-      if (papel === "tubo") base = nomeTubo || "TUBO";
-      var mat = papel === "tubo" || papel === "conexao" ? this.materialDe(o2.material) : "";
-      return [base.toUpperCase(), mat, tam].filter(function (p) { return !!p; }).join(" ");
-    },
-
-    /* TUBO, PROLONGAMENTO (o em pé que sobe até ralo, caixa ou vaso) ou SAÍDA (o que continua para fora do desenho) */
-    nomeDoTubo: function (s, o, V) {
-      var t = s.t, a = t.p1, b = t.p2, alto = a.y >= b.y ? a : b, rc = o.recorte;
-      if (s.vertical) {
-        var sobe = o.dentro.pecas.some(function (q) {
-          if (!/^(ralo|caixa_sifonada|caixa_seca)/.test(txt(q.o.peca))) return false;
-          return Math.abs(q.p.x - alto.x) < 0.2 && Math.abs(q.p.z - alto.z) < 0.2 && q.p.y >= alto.y - 0.1 && q.p.y - alto.y < 0.45;
-        }) || arr(o.loucas).some(function (l) {
-          return alto.x > l.x0 - 0.1 && alto.x < l.x1 + 0.1 && alto.z > l.z0 - 0.1 && alto.z < l.z1 + 0.1 && alto.y > o.piso - 0.25 && alto.y < o.piso + 0.1 && l.y0 < o.piso + 0.3;
-        });
-        if (sobe) return "PROLONGAMENTO";
-      }
-      var fora = [a, b].some(function (p) {
-        if (o.ret && o.iso) return p.y > o.topo + 0.01 || p.y < o.base - 0.01 || !pontoNoRet(p, { x0: o.ret.x0 - 0.01, x1: o.ret.x1 + 0.01, z0: o.ret.z0 - 0.01, z1: o.ret.z1 + 0.01 });   /* isométrico: o quadro não corta; quem corta é a caixa */
-        var x = V.x(p), y = V.y(p); return x < rc.x0 - 0.01 || x > rc.x1 + 0.01 || y < rc.y0 - 0.01 || y > rc.y1 + 0.01;
-      });
-      return fora && !o.semSaida ? "SAÍDA" : "TUBO";   /* o isométrico paramétrico diz TUBO: "saída" não é nome de catálogo e repetia a chamada do mesmo tubo */
-    },
-
-    /* ------------------------------------------------------------ QUEM APARECE NO DESENHO
-     * Cada peça vira a sua silhueta na vista (tubo = cápsula, conexão e peça = disco, louça = retângulo) com a face mais
-     * perto do olho (prof menor = mais perto). Ponto coberto por outra silhueta mais perto não serve de chamada. */
-    silhuetas: function (dentro, loucas, V) {
-      var out = [];
-      dentro.trechos.forEach(function (s) {
-        var r = raioDe(s.t.dn);
-        out.push({ id: s.t.id, tubo: true, r: r, ax: V.x(s.a), ay: V.y(s.a), ap: V.prof(s.a), bx: V.x(s.b), by: V.y(s.b), bp: V.prof(s.b) });
-      });
-      dentro.pecas.forEach(function (q) {
-        var p = { x: q.p.x, y: q.p.y, z: q.p.z }; if (q.o.corpo && isFinite(+q.o.corpo.base)) p.y = (q.p.y + +q.o.corpo.base) / 2;
-        var r = raioDe(q.o.dn) * 1.3;
-        out.push({ id: q.o.id, r: r, x: V.x(p), y: V.y(p), prof: V.prof(p) });
-        /* caixa sifonada e ralo: o CORPO inteiro (da grelha à base) esconde o que passa atrás. Só com o disco do meio, a luva e o joelho atrás do pé da
-           caixa ganhavam chamada apontando para a caixa */
-        var c = q.o.corpo, rc = c && +c.diam > 0 ? +c.diam / 2000 : 0;
-        if (rc && isFinite(+c.base) && q.p.y - +c.base > 0.02) {
-          var a = { x: q.p.x, y: q.p.y, z: q.p.z }, b = { x: q.p.x, y: +c.base, z: q.p.z }, xm = V.x(a), y0 = Math.min(V.y(a), V.y(b)), y1 = Math.max(V.y(a), V.y(b));
-          out.push({ id: q.o.id, corpo: true, x0: xm - rc, x1: xm + rc, y0: y0, y1: y1, frente: Math.min(V.prof(a), V.prof(b)) - rc });
-        }
-      });
-      arr(loucas).forEach(function (l) {
-        if (l.vazado) return;   /* a pia de cozinha sai transparente no isométrico: o que passa atrás continua visível e com chamada */
-        var xs = [], ys = [], ps = [];
-        [l.y0, l.y1].forEach(function (y) {
-          [[l.x0, l.z0], [l.x0, l.z1], [l.x1, l.z0], [l.x1, l.z1]].forEach(function (c) { var p = { x: c[0], y: y, z: c[1] }; xs.push(V.x(p)); ys.push(V.y(p)); ps.push(V.prof(p)); });
-        });
-        out.push({ id: l.id, louca: true, x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys), frente: Math.min.apply(null, ps) });
-      });
-      return out;
-    },
-
-    /* o ponto (x,y) com a face à profundidade `frente` está escondido por outra silhueta? `id` = a própria peça */
-    coberto: function (sils, x, y, frente, id, semLouca) {
-      for (var i = 0; i < sils.length; i++) {
-        var s = sils[i]; if (s.id === id) continue;
-        if (s.corpo) { if (x > s.x0 && x < s.x1 && y > s.y0 && y < s.y1 && s.frente < frente - 0.004) return true; continue; }
-        if (s.louca) { if (!semLouca && x > s.x0 && x < s.x1 && y > s.y0 && y < s.y1 && s.frente < frente - 0.004) return true; continue; }
-        if (s.tubo) {
-          var dx = s.bx - s.ax, dy = s.by - s.ay, L2 = dx * dx + dy * dy, t = L2 > 1e-8 ? clamp(((x - s.ax) * dx + (y - s.ay) * dy) / L2, 0, 1) : 0;
-          var ex = s.ax + dx * t - x, ey = s.ay + dy * t - y;
-          var pr = L2 > 1e-8 ? s.ap + (s.bp - s.ap) * t : Math.min(s.ap, s.bp);   /* tubo de topo: vale a boca da frente */
-          if (ex * ex + ey * ey < s.r * s.r && pr - s.r < frente - 0.004) return true;
-          continue;
-        }
-        if ((x - s.x) * (x - s.x) + (y - s.y) * (y - s.y) < s.r * s.r && s.prof - s.r < frente - 0.004) return true;
-      }
-      return false;
-    },
-
-    /* entre os pontos candidatos (em ordem de preferência), o 1º visível a 3 mm de papel das outras bolinhas; sem lugar com
-       folga, o visível mais afastado; nenhum visível = null (peça escondida não ganha chamada) */
-    escolherPonto: function (amostras, sils, id, ja, rc, k) {
-      var melhor = null, md = -1, m = 0.001;
-      for (var i = 0; i < amostras.length; i++) {
-        var a = amostras[i];
-        if (a.x < rc.x0 + m || a.x > rc.x1 - m || a.y < rc.y0 + m || a.y > rc.y1 - m) continue;
-        if (this.coberto(sils, a.x, a.y, a.frente, id, a.baixo)) continue;
-        var d = Infinity;
-        for (var j = 0; j < ja.length; j++) d = Math.min(d, Math.sqrt((a.x - ja[j][0]) * (a.x - ja[j][0]) + (a.y - ja[j][1]) * (a.y - ja[j][1])));
-        if (d >= 3 * k) return [r4(a.x), r4(a.y)];
-        if (d > md) { md = d; melhor = [r4(a.x), r4(a.y)]; }
-      }
-      return melhor;
-    },
-
-    /* o que ganha chamada: uma por nome (tipo + material + Ø + sistema), com o ponto visível onde a linha toca */
-    alvos: function (o) {
-      var self = this, V = o.V || this.vistaDe(o.linha), rc = o.recorte, out = [], pecas = [], por = {}, ordem = [], ja = [], k = (o.escala || 10) / 1000;
-      var sils = this.silhuetas(o.dentro, o.loucas, V), sistemas = {}, variosSis = false;
-      /* "mais de um sistema" é o que APARECE: a água escondida atrás do vaso não faz o detalhe de esgoto repetir "ESGOTO" */
-      function conta(sis, id, amostras) { if (self.escolherPonto(amostras, sils, id, [], rc, k)) sistemas[sis] = 1; }
-      function naFaixa(p) { if (o.iso) return true; var d = V.prof(p); return d >= -o.frente - E && d <= o.linha.prof + E; }
-      function visivel(p) { var x = V.x(p), y = V.y(p); return x >= rc.x0 + E && x <= rc.x1 - E && y >= rc.y0 - E && y <= rc.y1 + E && naFaixa(p); }
-      function nomeDe(uid, o2, papel, nomeTubo) {
-        var f = o.fichaDe ? o.fichaDe(uid) : null;
-        if (!f || !f.titulo) return null;
-        return { nome: self.nomeChamada(o2, papel, f.titulo, nomeTubo), sis: f.sistema && f.sistema.nome ? f.sistema.nome.toUpperCase() : "" };
-      }
-      var cands = [];
-      function juntar(t, sis, uid, id, amostras, peso) {
-        conta(sis, id, amostras);
-        cands.push({ t: t, uid: uid, id: id, amostras: amostras, peso: peso });
-      }
-      /* conexões, peças e acessórios */
-      o.dentro.pecas.forEach(function (q) {
-        var p = q.p, pv = { x: p.x, y: p.y, z: p.z };
-        if (q.o.corpo && isFinite(+q.o.corpo.base)) pv.y = (p.y + +q.o.corpo.base) / 2;
-        if (!visivel(pv)) return;
-        var papel = q.grupo === "conexoes" ? "conexao" : (q.grupo === "pecas" ? "peca" : "acessorio");
-        var uid = "edit:" + q.o.id, t = nomeDe(uid, q.o, papel); if (!t) return;
-        var cx = V.x(pv), cy = V.y(pv), r = raioDe(q.o.dn) * 1.3, frente = V.prof(pv) - r, am = [{ x: cx, y: cy, frente: frente }];
-        [0.45, 0.8].forEach(function (f) { for (var a = 0; a < 8; a++) am.push({ x: cx + r * f * Math.cos(a * Math.PI / 4), y: cy + r * f * Math.sin(a * Math.PI / 4), frente: frente }); });
-        if (pv.y < o.piso - 0.02) am.forEach(function (a) { a.baixo = true; });   /* sob o piso a louça não esconde nada */
-        juntar(t, q.o.sistema, uid, q.o.id, am, -V.prof(pv));
-      });
-      /* tubos: ao longo do pedaço visível, de preferência no meio */
-      o.dentro.trechos.forEach(function (s) {
-        var m = { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2, z: (s.a.z + s.b.z) / 2 };
-        var lv = Math.abs(V.x(s.b) - V.x(s.a)) + s.ly;
-        if (lv < 0.06 || !naFaixa(m)) return;
-        var uid = "edit:" + s.t.id, t = nomeDe(uid, s.t, "tubo", self.nomeDoTubo(s, o, V)); if (!t) return;
-        var r = raioDe(s.t.dn), ax = V.x(s.a), ay = V.y(s.a), bx = V.x(s.b), by = V.y(s.b), L = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)) || 1;
-        var nx = -(by - ay) / L, ny = (bx - ax) / L, am = [];
-        [0.5, 0.35, 0.65, 0.22, 0.78, 0.1, 0.9].forEach(function (f) {
-          var prof = V.prof(s.a) + (V.prof(s.b) - V.prof(s.a)) * f;
-          [0, 0.5, -0.5].forEach(function (d) { am.push({ x: ax + (bx - ax) * f + nx * r * d, y: ay + (by - ay) * f + ny * r * d, frente: prof - r }); });
-        });
-        if (m.y < o.piso - 0.02) am.forEach(function (a) { a.baixo = true; });
-        juntar(t, s.t.sistema, uid, s.t.id, am, lv);
-      });
-      /* parede, piso acabado e laje: a arquitetura também é explicada, num lugar sem tubo por cima */
-      var paredes = o.iso ? [] : this.paredesCortadas(o.estado, o.linha).filter(function (w) { return w.x1 > rc.x0 + 0.01 && w.x0 < rc.x1 - 0.01; });
-      function arqPts(uid, texto, pts) {
-        var am = pts.map(function (q) { return { x: q[0], y: q[1], frente: 1e9 }; }), p = self.escolherPonto(am, sils, null, ja, rc, k) || [r4(pts[0][0]), r4(pts[0][1])];
-        ja.push(p); out.push({ uid: uid, texto: texto, ponto: p });
-      }
-      function arq(uid, texto, xs, y) { arqPts(uid, texto, xs.map(function (x) { return [x, y]; })); }
-      if (o.iso) o.iso.arquitetura(arqPts);
-      if (paredes.length) {
-        var w = paredes[0], x0 = Math.max(w.x0, rc.x0), x1 = Math.min(w.x1, rc.x1);
-        var yTopoW = Math.max(rc.y0, -w.y1), yBaseW = Math.min(rc.y1, -o.piso);
-        if (yBaseW > yTopoW) arq("edit:" + w.id, "PAREDE", [(x0 + x1) / 2, x0 + (x1 - x0) * 0.3, x0 + (x1 - x0) * 0.7], yTopoW + (yBaseW - yTopoW) * 0.45);
-      }
-      var amb = null;
-      if (o.acabamento && !o.iso) amb = o.acabamento({ x: (o.ret.x0 + o.ret.x1) / 2, z: (o.ret.z0 + o.ret.z1) / 2 });
-      function xsLivres(frac) {
-        /* posições na laje que não caem dentro de parede, a partir da fração pedida */
-        var xs = [];
-        [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32].forEach(function (d) {
-          var x = clamp(rc.x0 + (rc.x1 - rc.x0) * (frac + d), rc.x0 + 0.02, rc.x1 - 0.03);
-          if (!paredes.some(function (w) { return x > w.x0 - 0.02 && x < w.x1 + 0.02; })) xs.push(x);
-        });
-        return xs.length ? xs : [rc.x1 - 0.03];
-      }
-      if (amb && txt(amb.acabPiso)) arq("piso", "PISO ACABADO", xsLivres(0.22), -o.piso + 0.0015);
-      if (o.laje && !o.iso) arq("edit:" + o.laje.id, o.laje.contrapiso ? "CONTRAPISO" : "LAJE", xsLivres(0.72), -o.piso + 0.07);
-      variosSis = o.comSistema != null ? !!o.comSistema : Object.keys(sistemas).length > 1;
-      cands.forEach(function (c) {
-        if (o.omitir && o.omitir[c.t.nome + "|" + c.t.sis]) return;   /* este tubo já vai numa chamada mais completa (nome + aparelho + pressão) */
-        var texto = c.t.nome + (variosSis && c.t.sis ? " - " + c.t.sis : "") + (o.sufixo ? o.sufixo(c.uid) : "");   /* sufixo: a altura H da peça, na chamada dela */
-        if (!por[texto]) { por[texto] = []; ordem.push(texto); }
-        por[texto].push(c);
-      });
-      ordem.forEach(function (texto) {
-        var l = por[texto].sort(function (a, b) { return b.peso - a.peso; });
-        for (var i = 0; i < l.length; i++) {
-          var p = self.escolherPonto(l[i].amostras, sils, l[i].id, ja, rc, k);
-          if (!p) continue;
-          ja.push(p); out.push({ uid: l[i].uid, texto: texto, ponto: p }); pecas.push(l[i].uid);
-          break;
-        }
-      });
-      return { chamadas: out, pecas: pecas };
-    },
-
-    /* quebra o nome em linhas de até ~22 letras, como na prancha: não separa a medida ("100 × 100 × 50MM"), o material ("PVC N") nem o sistema, que perde o traço quando
-       abre a linha. No menor número de linhas, fica a divisão mais curta: "PROLONGAMENTO / PVC N Ø50MM", não "PROLONGAMENTO PVC N / Ø50MM". No desenho de várias redes todas
-       quebram igual, o nome em cima e o sistema embaixo (o nome pode passar 4 letras do limite) */
-    quebrarTexto: function (t, max) {
-      /* quem escreve em linhas (a pressão: "Pm …" / "Pju …") fica em linhas */
-      if (txt(t).indexOf("\n") >= 0) { var self = this, out = []; txt(t).split("\n").forEach(function (l) { out = out.concat(self.quebrarTexto(l, max)); }); return out; }
-      var s = txt(t), i = s.indexOf(" - "), sis = i > 0 ? s.slice(i + 3) : "";
-      function cola(p) { return p.replace(/ /g, "\u0001"); }
-      s = (i > 0 ? s.slice(0, i) : s).replace(/ × /g, cola).replace(/PVC (N|R|SOLDÁVEL|DE DESCARGA|ENTERRADO)(?= |$)/, cola);
-      var pal = s.split(" ").concat(sis ? [cola("- " + sis)] : []);
-      function dividir(m) {
-        var linhas = [], cur = "";
-        pal.forEach(function (p) {
-          if (cur && (cur + " " + p).length > m) { linhas.push(cur); cur = p.replace(/^-\u0001/, ""); }
-          else cur = cur ? cur + " " + p : p;
-        });
-        return cur ? linhas.concat([cur]) : linhas;
-      }
-      function maior(l) { return l.reduce(function (v, x) { return Math.max(v, x.length); }, 0); }
-      max = max || 22;
-      if (sis && txt(t).length > max && i <= max + 4) return [txt(t).slice(0, i), sis];
-      var best = dividir(max), g;
-      for (var m = max - 1; m > 3 && (g = dividir(m)).length === best.length; m--) if (maior(g) < maior(best)) best = g;
-      return best.map(function (l) { return l.replace(/\u0001/g, " "); });
-    },
-
-    /* a caixa de um texto de chamada (vista), a partir de x/y (linha de base da 1ª linha) */
-    caixaTexto: function (c, escala) {
-      var k = escala / 1000, h = H_TEXTO * k, ls = txt(c.texto).split("\n"), w = 0;
-      ls.forEach(function (l) { w = Math.max(w, larguraLinha(l, h)); });
-      var x0 = c.lado === "esq" ? c.x - w : c.x;
-      return { x0: x0, x1: x0 + w, y0: c.y - h, y1: c.y + (ls.length - 1) * h * 1.45 + h * 0.2 };
-    },
-
-    /* o traçado da linha de chamada (vista): o mesmo do js/bimanot.js svgTexto */
-    caminho: function (c, escala) {
-      var k = escala / 1000, h = H_TEXTO * k, cx = this.caixaTexto(c, escala), des = 2 * k;
-      var a = [c.lado === "esq" ? cx.x1 + des : cx.x0 - des, c.y - h * 0.35], p = c.ponto;
-      var cot = c.cot === "d" ? [a[0] + (c.lado === "esq" ? 1 : -1) * 3 * k, a[1]] : [p[0], a[1]];
-      return [a, cot, [p[0], p[1]]];
-    },
-
-    cruzam: function (A, B) {
-      function o(p, q, r) { var v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return v > 1e-12 ? 1 : v < -1e-12 ? -1 : 0; }
-      function seg(a, b, c, d) { return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; }
-      for (var i = 0; i + 1 < A.length; i++) for (var j = 0; j + 1 < B.length; j++) if (seg(A[i], A[i + 1], B[j], B[j + 1])) return true;
-      return false;
-    },
-
-    /* a linha passa por cima de um texto? */
-    cortaCaixa: function (P, cx) {
-      for (var i = 0; i + 1 < P.length; i++) {
-        for (var s = 0; s <= 40; s++) {
-          var x = P[i][0] + (P[i + 1][0] - P[i][0]) * s / 40, y = P[i][1] + (P[i + 1][1] - P[i][1]) * s / 40;
-          if (x > cx.x0 + 1e-6 && x < cx.x1 - 1e-6 && y > cx.y0 + 1e-6 && y < cx.y1 - 1e-6) return true;
-        }
-      }
-      return false;
-    },
-
-    /* duas linhas correndo uma por cima da outra (mesma reta): o olho não sabe qual vai aonde */
-    sobrepoe: function (A, B, tol) {
-      for (var i = 0; i + 1 < A.length; i++) for (var j = 0; j + 1 < B.length; j++) {
-        var a = A[i], b = A[i + 1], c = B[j], d = B[j + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy);
-        if (L < tol) continue;
-        var ux = dx / L, uy = dy / L;
-        if (Math.abs((c[0] - a[0]) * uy - (c[1] - a[1]) * ux) > tol || Math.abs((d[0] - a[0]) * uy - (d[1] - a[1]) * ux) > tol) continue;
-        var t0 = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy, t1 = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy;
-        if (Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol) return true;
-      }
-      return false;
-    },
-
-    /* a linha passa por cima da bolinha de outra peça? */
-    pertoDe: function (P, q, dist) {
-      for (var i = 0; i + 1 < P.length; i++) {
-        var a = P[i], dx = P[i + 1][0] - a[0], dy = P[i + 1][1] - a[1], L2 = dx * dx + dy * dy;
-        var t = L2 > 0 ? clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2, 0, 1) : 0;
-        var ex = a[0] + dx * t - q[0], ey = a[1] + dy * t - q[1];
-        if (Math.sqrt(ex * ex + ey * ey) < dist) return true;
-      }
-      return false;
-    },
-
-    /* DUAS COLUNAS fora do desenho. Cada texto fica o mais perto possível da altura da peça dele, sem texto sobre texto e sem linha cruzando.
-     * ⚠ Até 24/12/2026 a ordem era a altura da peça e uma troca de pares olhava só o CRUZAMENTO: no isométrico a "luva" de baixo foi parar no alto
-     *   da coluna e a "saída" de cima foi parar embaixo, com a linha atravessando a bacia inteira. O comprimento da linha agora entra na conta:
-     *   a perna que sai da altura do texto custa 1 por mm de papel; linha que cruza outra, passa em cima de texto ou da bolinha de outra peça custa mais */
-    /* obst (opcional, só o isométrico): [{a:[x,y], b:[x,y], r}] — tubos e textos que a linha de chamada não deve cruzar nem percorrer por cima */
-    colunas: function (alvos, rc, escala, obst) {
-      if (!alvos.length) return { chamadas: [], larguraEsq: 0, larguraDir: 0, custo: 0, contas: 0 };   /* sem chamada nenhuma a busca sorteava de uma lista vazia e quebrava */
-      var self = this, k = escala / 1000, h = H_TEXTO * k, gap = 1.6 * k, meio = (rc.x0 + rc.x1) / 2, meiaLarg = Math.max(1e-6, (rc.x1 - rc.x0) / 2), lim = rc.y1 + 8 * k;
-      /* a coluna que não cabe na altura do desenho alarga o texto (menos linhas por nome): com 40 nomes de três linhas a coluna passava 40 % do desenho, e a linha de quem
-         sobrava atravessava tudo */
-      function empilhado(letras) { var v = 0; alvos.forEach(function (a) { v += h * 1.45 * self.quebrarTexto(a.texto, letras).length + gap; }); return v / 2; }
-      var letras = 22; [28, 34].forEach(function (q) { if (empilhado(letras) > 0.9 * (rc.y1 - rc.y0)) letras = q; });
-      var todos = alvos.map(function (a) {
-        var linhas = self.quebrarTexto(a.texto, letras), w = 0;
-        linhas.forEach(function (l) { w = Math.max(w, larguraLinha(l, h)); });
-        return { c: { uid: a.uid, texto: linhas.join("\n"), ponto: [a.ponto[0], a.ponto[1]], lado: a.ponto[0] < meio ? "esq" : "dir", x: 0, y: 0, cot: "o" },
-          w: w, n: linhas.length, alt: h * 1.45 * linhas.length };
-      });
-      /* o texto e os dois trechos da linha, no lugar atual: a mesma conta de caixaTexto/caminho, em números soltos (a busca confere milhares de pares) */
-      function lugar(t) {
-        var c = t.c, s = c.lado === "esq" ? 1 : -1;
-        c.x = s > 0 ? rc.x0 - 8 * k : rc.x1 + 8 * k;
-        t.ax = c.x + s * 2 * k; t.ay = c.y - h * 0.35; t.px = c.ponto[0]; t.py = c.ponto[1]; t.bx = c.cot === "d" ? t.ax + s * 3 * k : t.px;
-        t.x0 = s > 0 ? c.x - t.w : c.x; t.x1 = t.x0 + t.w; t.y0 = c.y - h; t.y1 = c.y + (t.n - 1) * h * 1.45 + h * 0.2;
-        t.cy0 = Math.min(t.y0, t.py); t.cy1 = Math.max(t.y1, t.py); t.cx0 = Math.min(t.x0, t.px); t.cx1 = Math.max(t.x1, t.px);
-      }
-      function lado(ax, ay, bx, by, cx, cy) { var v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); return v > 1e-12 ? 1 : v < -1e-12 ? -1 : 0; }
-      /* dois trechos que se cruzam, ou que correm um por cima do outro */
-      function trechos(ax, ay, bx, by, cx, cy, dx, dy) {
-        if (Math.max(ax, bx) < Math.min(cx, dx) - k || Math.max(cx, dx) < Math.min(ax, bx) - k || Math.max(ay, by) < Math.min(cy, dy) - k || Math.max(cy, dy) < Math.min(ay, by) - k) return false;
-        if (lado(ax, ay, bx, by, cx, cy) * lado(ax, ay, bx, by, dx, dy) < 0 && lado(cx, cy, dx, dy, ax, ay) * lado(cx, cy, dx, dy, bx, by) < 0) return true;
-        var ex = bx - ax, ey = by - ay, L = Math.sqrt(ex * ex + ey * ey), tol = 0.5 * k; if (L < tol) return false;
-        ex /= L; ey /= L;
-        if (Math.abs((cx - ax) * ey - (cy - ay) * ex) > tol || Math.abs((dx - ax) * ey - (dy - ay) * ex) > tol) return false;
-        var t0 = (cx - ax) * ex + (cy - ay) * ey, t1 = (dx - ax) * ex + (dy - ay) * ey;
-        return Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol;
-      }
-      function naCaixa(ax, ay, bx, by, t) {
-        var u0 = 0, u1 = 1, dx = bx - ax, dy = by - ay, p = [-dx, dx, -dy, dy], q = [ax - t.x0, t.x1 - ax, ay - t.y0, t.y1 - ay];
-        for (var i = 0; i < 4; i++) {
-          if (Math.abs(p[i]) < 1e-12) { if (q[i] <= 0) return false; }
-          else { var r = q[i] / p[i]; if (p[i] < 0) { if (r > u1) return false; if (r > u0) u0 = r; } else { if (r < u0) return false; if (r < u1) u1 = r; } }
-        }
-        return u1 - u0 > 1e-9;
-      }
-      function noPonto(ax, ay, bx, by, x, y) {
-        var dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, f = L2 > 0 ? clamp(((x - ax) * dx + (y - ay) * dy) / L2, 0, 1) : 0, ex = ax + dx * f - x, ey = ay + dy * f - y;
-        return ex * ex + ey * ey < 1.96 * k * k;
-      }
-      /* quanto duas chamadas se atrapalham (0 = limpas) */
-      function par(a, b) {
-        if (a.cy1 < b.cy0 - 2 * k || b.cy1 < a.cy0 - 2 * k || a.cx1 < b.cx0 - 2 * k || b.cx1 < a.cx0 - 2 * k) return 0;
-        var pen = 0;
-        if (trechos(a.ax, a.ay, a.bx, a.ay, b.ax, b.ay, b.bx, b.ay) || trechos(a.ax, a.ay, a.bx, a.ay, b.bx, b.ay, b.px, b.py) ||
-            trechos(a.bx, a.ay, a.px, a.py, b.ax, b.ay, b.bx, b.ay) || trechos(a.bx, a.ay, a.px, a.py, b.bx, b.ay, b.px, b.py)) pen += 200;
-        if (naCaixa(a.ax, a.ay, a.bx, a.ay, b) || naCaixa(a.bx, a.ay, a.px, a.py, b) || naCaixa(b.ax, b.ay, b.bx, b.ay, a) || naCaixa(b.bx, b.ay, b.px, b.py, a)) pen += 200;
-        if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) pen += 1000;
-        if (noPonto(a.ax, a.ay, a.bx, a.ay, b.px, b.py) || noPonto(a.bx, a.ay, a.px, a.py, b.px, b.py)) pen += 60;
-        if (noPonto(b.ax, b.ay, b.bx, b.ay, a.px, a.py) || noPonto(b.bx, b.ay, b.px, b.py, a.px, a.py)) pen += 60;
-        return pen;
-      }
-      /* chamada que passa do meio para o lado mais longe custa meio milímetro por milímetro a mais: só vai se for para não cruzar */
-      /* o trecho da linha de chamada atravessa o obstáculo, ou corre por cima dele (dentro da largura do tubo)? */
-      function noObst(ax, ay, bx, by, o) {
-        var cx = o.a[0], cy = o.a[1], dx = o.b[0], dy = o.b[1], tol = (o.r || 0) + 0.5 * k;
-        if (Math.max(ax, bx) < Math.min(cx, dx) - tol || Math.max(cx, dx) < Math.min(ax, bx) - tol || Math.max(ay, by) < Math.min(cy, dy) - tol || Math.max(cy, dy) < Math.min(ay, by) - tol) return false;
-        if (lado(ax, ay, bx, by, cx, cy) * lado(ax, ay, bx, by, dx, dy) < 0 && lado(cx, cy, dx, dy, ax, ay) * lado(cx, cy, dx, dy, bx, by) < 0) return true;
-        var ex = bx - ax, ey = by - ay, L = Math.sqrt(ex * ex + ey * ey); if (L < tol) return false;
-        ex /= L; ey /= L;
-        if (Math.abs((cx - ax) * ey - (cy - ay) * ex) > tol || Math.abs((dx - ax) * ey - (dy - ay) * ex) > tol) return false;
-        var t0 = (cx - ax) * ex + (cy - ay) * ey, t1 = (dx - ax) * ex + (dy - ay) * ey;
-        return Math.min(L, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) > 2 * tol;
-      }
-      function cruzaObst(t) {
-        var v = 0;
-        for (var i = 0; i < obst.length; i++) if (noObst(t.ax, t.ay, t.bx, t.ay, obst[i]) || noObst(t.bx, t.ay, t.px, t.py, obst[i])) v += 150;
-        return v;
-      }
-      function proprio(t) { return Math.abs(t.ay - t.py) / k + (t.c.cot === "d" ? 40 : 0) + Math.max(0, t.c.lado === "esq" ? t.px - meio : meio - t.px) * 0.5 / k + (obst ? cruzaObst(t) : 0); }
-      function custoDe(t) { var v = proprio(t); for (var i = 0; i < todos.length; i++) if (todos[i] !== t) v += par(t, todos[i]); return v; }
-      function total() { var v = 0; for (var i = 0; i < todos.length; i++) { v += proprio(todos[i]); for (var j = i + 1; j < todos.length; j++) v += par(todos[i], todos[j]); } return v; }
-      /* as alturas de uma coluna numa dada ordem: cada texto na altura da peça; os que se encostariam andam juntos, metade para cada lado */
-      function assentar(l) {
-        var b = [], d = 0, desl = [], i, n = 0;
-        for (i = 0; i < l.length; i++) {
-          desl.push(d); b.push([l[i].c.ponto[1] + h * 0.35 - d, 1]); d += l[i].alt + gap;
-          while (b.length > 1 && b[b.length - 2][0] / b[b.length - 2][1] > b[b.length - 1][0] / b[b.length - 1][1]) { var u = b.pop(); b[b.length - 1][0] += u[0]; b[b.length - 1][1] += u[1]; }
-        }
-        var zMax = lim - (d - gap), zMin = Math.min(rc.y0 + h, zMax);
-        b.forEach(function (g) { var z = clamp(g[0] / g[1], zMin, zMax); for (var q = 0; q < g[1]; q++, n++) { l[n].c.y = z + desl[n]; lugar(l[n]); } });
-      }
-      var cols = { esq: [], dir: [] }, max = Math.ceil(todos.length / 2) + 1;
-      todos.forEach(function (t) { cols[t.c.lado].push(t); });
-      /* equilíbrio: uma coluna com muito mais que a outra passa os do meio para o outro lado */
-      ["esq", "dir"].forEach(function (L) {
-        var outro = L === "esq" ? "dir" : "esq";
-        while (cols[L].length > max) {
-          cols[L].sort(function (a, b) { return Math.abs(a.c.ponto[0] - meio) - Math.abs(b.c.ponto[0] - meio); });
-          var t = cols[L].shift(); t.c.lado = outro; cols[outro].push(t);
-        }
-      });
-      ["esq", "dir"].forEach(function (L) { cols[L].sort(function (a, b) { return a.c.ponto[1] - b.c.ponto[1] || a.c.ponto[0] - b.c.ponto[0]; }); assentar(cols[L]); });
-      /* BUSCA POR TÊMPERA: troca duas chamadas, muda uma de lugar, de coluna ou de cotovelo; aceita piorar um pouco no começo e quase nada no fim, e guarda a melhor arrumação
-         que viu. Melhorar sempre, uma de cada vez, parava com linha cruzada nas folhas de mais de 20 textos: desfazer um cruzamento pede mexer em duas ou três ao mesmo tempo.
-         O acaso tem semente fixa: o mesmo desenho dá sempre a mesma arrumação. */
-      var N = todos.length, M = [], pro = [], muda = [], semente = 20271, contas = 0, i, j;
-      function acaso(n) { semente = (semente * 16807) % 2147483647; return n ? semente % n : semente / 2147483647; }
-      for (i = 0; i < N; i++) { todos[i].i = i; muda[i] = false; }
-      /* refaz a tabela de pares do lugar atual; devolve quantos pares ainda se cruzam ou se encostam */
-      function medir() {
-        var ruins = 0;
-        for (i = 0; i < N; i++) { pro[i] = proprio(todos[i]); todos[i].ladoV = todos[i].c.lado; todos[i].cotV = todos[i].c.cot; for (j = 0; j < N; j++) { M[i * N + j] = i === j ? 0 : par(todos[i], todos[j]); if (j > i && M[i * N + j] >= 200) ruins++; } }
-        return ruins;
-      }
-      function foto() { return { esq: cols.esq.slice(), dir: cols.dir.slice(), cot: todos.map(function (t) { return t.c.cot; }) }; }
-      function montar(f) { ["esq", "dir"].forEach(function (L) { cols[L] = f[L].slice(); cols[L].forEach(function (t) { t.c.lado = L; t.c.cot = f.cot[t.i]; }); assentar(cols[L]); }); }
-      /* a diferença de custo de uma arrumação nova das colunas dadas; só reconta os pares de quem saiu do lugar */
-      function experimentar(listas) {
-        var antes = [], mex = [], cand = [], d = 0, a, b, t, v;
-        listas.forEach(function (l) { l.forEach(function (t) { antes.push([t, t.c.y, t.ladoV, t.cotV]); }); assentar(l); });
-        antes.forEach(function (q) { var t = q[0]; if (Math.abs(t.c.y - q[1]) > 1e-9 || t.c.lado !== q[2] || t.c.cot !== q[3]) { mex.push(t); muda[t.i] = true; } });
-        for (a = 0; a < mex.length; a++) {
-          t = mex[a]; v = proprio(t); d += v - pro[t.i]; cand.push(t.i, -1, v);
-          for (b = 0; b < N; b++) { if (b === t.i || (muda[b] && b < t.i)) continue; v = par(t, todos[b]); d += v - M[t.i * N + b]; cand.push(t.i, b, v); }
-        }
-        mex.forEach(function (t) { muda[t.i] = false; }); contas++;
-        return { d: d, cand: cand, mex: mex };
-      }
-      function aceitar(e) {
-        for (var q = 0; q < e.cand.length; q += 3) { var x = e.cand[q], y = e.cand[q + 1], v = e.cand[q + 2]; if (y < 0) pro[x] = v; else { M[x * N + y] = v; M[y * N + x] = v; } }
-        e.mex.forEach(function (t) { t.ladoV = t.c.lado; t.cotV = t.c.cot; });
-      }
-      /* sempre duas rodadas (com uma só, um desenho de 12 nomes às vezes ficava com chamada no lado longe); sobrou linha cruzada: até quatro */
-      function outraRodada() { montar(foi); if (!medir() && rodada > 1) return false; agora = melhor; volta = 0; rodada++; return true; }
-      function encaixar(l, t) { var n = 0; while (n < l.length && l[n].c.ponto[1] < t.c.ponto[1]) n++; l.splice(clamp(n + acaso(5) - 2, 0, l.length), 0, t); }
-      medir();
-      var agora = total(), melhor = agora, foi = foto(), voltas = N < (obst ? 1 : 3) ? 0 : Math.min(14000, Math.max(8000, 380 * N));
-      for (var volta = 0, rodada = 1; volta < voltas || (rodada < 4 && outraRodada()); volta++) {
-        var temp = 90 * Math.pow(0.012, volta / voltas), t = todos[acaso(N)], L = t.c.lado, O = L === "esq" ? "dir" : "esq", de = cols[L], pos = de.indexOf(t), modo = acaso(10), nova = de.slice(), outra = null, para;
-        if (modo < 4) { para = clamp(pos + (acaso(2) ? 1 : -1) * (1 + acaso(3)), 0, de.length - 1); if (para === pos) continue; nova[pos] = de[para]; nova[para] = t; }
-        else if (modo < 7) { para = acaso(de.length); if (para === pos) continue; nova.splice(pos, 1); nova.splice(para, 0, t); }
-        else if (modo < 8) t.c.cot = t.c.cot === "o" ? "d" : "o";
-        else {
-          /* passa para a outra coluna; na metade das vezes TROCANDO com uma de lá (duas peças vizinhas, cada uma chamada para o lado errado, só se desembaraçam juntas) */
-          var u = modo === 9 && cols[O].length ? cols[O][acaso(cols[O].length)] : null;
-          if (Math.abs(t.c.ponto[0] - meio) > 0.5 * meiaLarg || (u ? Math.abs(u.c.ponto[0] - meio) > 0.5 * meiaLarg : cols[O].length >= max)) continue;
-          outra = cols[O].slice(); nova.splice(pos, 1); if (u) outra.splice(outra.indexOf(u), 1);
-          encaixar(outra, t); t.c.lado = O; if (u) { encaixar(nova, u); u.c.lado = L; }
-        }
-        var ex = experimentar(outra ? [nova, outra] : [nova]);
-        if (ex.d <= 0 || acaso() < Math.exp(-ex.d / temp)) {
-          aceitar(ex); cols[L] = nova; if (outra) cols[O] = outra; agora += ex.d;
-          if (agora < melhor - 0.01) { melhor = agora; foi = foto(); }
-        } else { t.c.lado = t.ladoV; t.c.cot = t.cotV; if (outra) cols[O].forEach(function (q) { q.c.lado = O; }); assentar(de); if (outra) assentar(cols[O]); }
-      }
-      montar(foi);
-      var larg = { esq: 0, dir: 0 };
-      ["esq", "dir"].forEach(function (L) { cols[L].forEach(function (t) { t.c.x = r4(t.c.x); t.c.y = r4(t.c.y); larg[L] = Math.max(larg[L], t.w + 8 * k); }); });
-      function soC(t) { return t.c; }
-      return { chamadas: cols.esq.map(soC).concat(cols.dir.map(soC)), larguraEsq: larg.esq, larguraDir: larg.dir, custo: Math.round(melhor), contas: contas };
-    },
-
-    /* ------------------------------------------------------------ O QUE VAI POR CIMA DO DESENHO
-     * o = { cortes (já recortados, js/bimmodelovista.js recortar), recorte, escala, estado, linha, piso, acabado:bool, estilos (p6 por chave) } */
-    elementos: function (o) {
-      var k = o.escala / 1000, rc = o.recorte, out = { quebras: [], pontas: [], faixa: [], camadas: [], bordas: [] };
-      var EB = 1e-5;
-      /* piso/laje e o resto (parede, pilar) quebram cada um por si: juntos, o zigue-zague da lateral caía no meio da parede */
-      var iv = {}, tubos = [];
-      ["topo", "base", "esq", "dir"].forEach(function (l) { iv[l] = { piso: [], resto: [] }; });
-      arr(o.cortes).forEach(function (c) {
-        if (!c || !c.fechado) return;
-        var t = txt(c.t || c.ifc), arq = /WALL|SLAB|COLUMN|BEAM|ROOF/i.test(t), tubo = /PIPESEGMENT/i.test(t) && /\|inst:/.test(txt(c.k));
-        if (!arq && !tubo) return;
-        if (!c.semContorno) return;
-        for (var i = 0; i < c.pts.length; i++) {
-          var a = c.pts[i], b = c.pts[(i + 1) % c.pts.length], lado = null, e0, e1;
-          if (Math.abs(a[1] - rc.y0) < EB && Math.abs(b[1] - rc.y0) < EB) { lado = "topo"; e0 = Math.min(a[0], b[0]); e1 = Math.max(a[0], b[0]); }
-          else if (Math.abs(a[1] - rc.y1) < EB && Math.abs(b[1] - rc.y1) < EB) { lado = "base"; e0 = Math.min(a[0], b[0]); e1 = Math.max(a[0], b[0]); }
-          else if (Math.abs(a[0] - rc.x0) < EB && Math.abs(b[0] - rc.x0) < EB) { lado = "esq"; e0 = Math.min(a[1], b[1]); e1 = Math.max(a[1], b[1]); }
-          else if (Math.abs(a[0] - rc.x1) < EB && Math.abs(b[0] - rc.x1) < EB) { lado = "dir"; e0 = Math.min(a[1], b[1]); e1 = Math.max(a[1], b[1]); }
-          if (!lado || e1 - e0 < 1e-4) continue;
-          if (tubo) { tubos.push({ lado: lado, e0: e0, e1: e1, key: c.k, u: c.u }); continue; }
-          iv[lado][/SLAB/i.test(t) ? "piso" : "resto"].push([e0, e1]);
-        }
-      });
-      /* uma quebra por trecho contínuo de cada borda */
-      ["topo", "base", "esq", "dir"].forEach(function (lado) {
-        ["piso", "resto"].forEach(function (g) {
-          var l = iv[lado][g].slice().sort(function (a, b) { return a[0] - b[0]; }), j = [];
-          l.forEach(function (s) { var u = j[j.length - 1]; if (u && s[0] <= u[1] + 0.004) u[1] = Math.max(u[1], s[1]); else j.push([s[0], s[1]]); });
-          j.forEach(function (s) { out.bordas.push({ lado: lado, a: s[0], b: s[1] }); out.quebras.push(DetalheCorte.quebraPontos(lado, s[0], s[1], rc, k)); });
-        });
-      });
-      /* a ponta do tubo que continua: a curva em S com a meia elipse */
-      var vistos = {};
-      /* o alvo de clique do tubo vem em anéis (fora e dentro): UMA ponta por tubo e borda, a mais larga */
-      tubos.sort(function (a, b) { return (b.e1 - b.e0) - (a.e1 - a.e0); });
-      tubos.forEach(function (t) {
-        var chave = t.lado + "|" + t.u;
-        if (vistos[chave]) return; vistos[chave] = 1;
-        var larg = t.e1 - t.e0; if (larg > 0.35) return;
-        var meio = (t.e0 + t.e1) / 2, h = t.lado === "topo" || t.lado === "base";
-        var q = h ? [meio, t.lado === "topo" ? rc.y0 : rc.y1] : [t.lado === "esq" ? rc.x0 : rc.x1, meio];
-        var fora = t.lado === "topo" ? [0, -1] : t.lado === "base" ? [0, 1] : t.lado === "esq" ? [-1, 0] : [1, 0];
-        var st = (o.estilos || {})[t.key] || {}, cor = o.corDe ? o.corDe(t.u) : null;
-        out.pontas.push({ q: q, fora: fora, r: larg / 2, cor: DetalheCorte.corCheia(cor || st.corPreench || "#888888"), u: t.u });
-      });
-      /* paredes cortadas: camadas e o piso acabado */
-      var paredes = o.estado && o.linha ? this.paredesCortadas(o.estado, o.linha) : [];
-      var limites = {};
-      arr(o.cortes).forEach(function (c) {
-        if (!c || !c.fechado || !/WALL/i.test(txt(c.t || c.ifc))) return;
-        var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-        c.pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
-        paredes.forEach(function (w) {
-          var a = Math.max(x0, w.x0), b = Math.min(x1, w.x1);
-          if (b - a < 0.02) return;
-          var lim = limites[w.id] || (limites[w.id] = { x0: a, x1: b, y0: y0, y1: y1, w: w });
-          lim.y0 = Math.min(lim.y0, y0); lim.y1 = Math.max(lim.y1, y1); lim.x0 = Math.min(lim.x0, a); lim.x1 = Math.max(lim.x1, b);
-        });
-      });
-      Object.keys(limites).forEach(function (id) {
-        var l = limites[id];
-        l.w.camadas.forEach(function (c) {
-          var a = Math.max(c.x0, l.x0), b = Math.min(c.x1, l.x1);
-          if (b - a < 0.003) return;
-          out.camadas.push({ x0: a, x1: b, y0: l.y0, y1: l.y1, nucleo: c.face === "nucleo" });
-        });
-      });
-      if (o.acabado) {
-        var piso = -o.piso, esp = 2.2 * k;
-        var segs = [];
-        arr(o.cortes).forEach(function (c) {
-          if (!c || !c.fechado || !/SLAB/i.test(txt(c.t || c.ifc))) return;
-          var x0 = Infinity, x1 = -Infinity, y0 = Infinity;
-          c.pts.forEach(function (p) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); });
-          if (Math.abs(y0 - piso) < 0.01) segs.push([x0, x1]);
-        });
-        segs.sort(function (a, b) { return a[0] - b[0]; });
-        segs.forEach(function (s) {
-          var partes = [[s[0], s[1]]];
-          paredes.forEach(function (w) {
-            var nv = [];
-            partes.forEach(function (p) {
-              if (w.x1 <= p[0] || w.x0 >= p[1]) { nv.push(p); return; }
-              if (w.x0 > p[0]) nv.push([p[0], w.x0]);
-              if (w.x1 < p[1]) nv.push([w.x1, p[1]]);
-            });
-            partes = nv;
-          });
-          partes.forEach(function (p) { if (p[1] - p[0] > 0.01) out.faixa.push({ x0: p[0], x1: p[1], y0: piso, y1: piso + esp }); });
-        });
-      }
-      return out;
-    },
-
-    /* a quebra: linha grossa que passa 3 mm de cada lado, com o zigue-zague (um N em pé) no meio */
-    quebraPontos: function (lado, a, b, rc, k) {
-      var horiz = lado === "topo" || lado === "base", fixo = lado === "topo" ? rc.y0 : lado === "base" ? rc.y1 : lado === "esq" ? rc.x0 : rc.x1;
-      var ext = 3 * k, ini = a - ext, fim = b + ext, m = (a + b) / 2;
-      var L = fim - ini, c = Math.min(2.0 * k, L * 0.18), v = Math.min(3.0 * k, L * 0.3);
-      var pts = [[ini, 0], [m - c, 0], [m - c * 0.35, -v], [m + c * 0.35, v], [m + c, 0], [fim, 0]];
-      return pts.map(function (p) { return horiz ? [p[0], fixo + p[1]] : [fixo + p[1], p[0]]; });
-    },
-
-    /* a cor do sistema no mesmo brilho do tubo sombreado (js/biminstsombra.js corBase: o canal mais forte a 0,80) */
-    corCheia: function (hex) {
-      var m = /^#?([0-9a-f]{6})$/i.exec(txt(hex)); if (!m) return "#888888";
-      var v = [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4), 16)], mx = Math.max(v[0], v[1], v[2], 1);
-      return "#" + v.map(function (c) { var x = Math.min(255, Math.round(c * 0.8 * 255 / mx)).toString(16); return x.length < 2 ? "0" + x : x; }).join("");
-    },
-
-    /* a curva em S de uma ponta: caminhos SVG (em coordenadas de vista) */
-    pontaSVG: function (p) {
-      var f = p.fora, n = [-f[1], f[0]], r = p.r, a = r * 0.75;
-      function P(t, s) { return (p.q[0] + n[0] * t + f[0] * s).toFixed(5) + " " + (p.q[1] + n[1] * t + f[1] * s).toFixed(5); }
-      /* metade de cima (t<0): bojo para fora, na cor do tubo */
-      var lobo = "M" + P(-r, 0) + "C" + P(-r, a) + " " + P(0, a) + " " + P(0, 0) + "Z";
-      /* metade de baixo: o tubo recua em curva e aparece a boca branca */
-      var recuo = "M" + P(0, 0) + "C" + P(0, -a) + " " + P(r, -a) + " " + P(r, 0) + "Z";
-      var boca = "M" + P(0, 0) + "C" + P(0, a) + " " + P(r, a) + " " + P(r, 0) + "C" + P(r, -a) + " " + P(0, -a) + " " + P(0, 0) + "Z";
-      var contorno = "M" + P(-r, 0) + "C" + P(-r, a) + " " + P(0, a) + " " + P(0, 0) + "C" + P(0, -a) + " " + P(r, -a) + " " + P(r, 0);
-      return { lobo: lobo, recuo: recuo, boca: boca, contorno: contorno };
-    }
-  };
-
-  global.DetalheCorte = DetalheCorte;
-  if (typeof module !== "undefined" && module.exports) module.exports = DetalheCorte;
+/*RA:949ae187b0dc26505bd56157c0673090:52cd177b16a3332e3af5a42e977747e1*/
+(function (a) {
+"use strict";
+var b = [5, 10, 20, 25];
+var c = { w: 0.180, h: 0.150 };
+var d = 2.5;
+var e = 1e-6;
+function f(s) { return Array.isArray(s) ? s : []; }
+function g(s, t) { s = Number(s); return isFinite(s) ? s : t; }
+function h(s) { return Math.round(s * 1e4) / 1e4; }
+function i(s) { return s == null ? "" : String(s); }
+function j(s, t, u) { return s < t ? t : (s > u ? u : s); }
+function k(s, t) {
+if (a[s]) return a[s];
+if (typeof require === "function") { try { return require(t); } catch (u) { return null; } }
+return null;
+}
+function l(s, t) { var u = k("SvgPdf", "./svgpdf.js"); return u && u.largura ? u.largura(s, t) : i(s).length * t * 0.66; }
+function m(s) { var t = parseFloat(i(s).split(/[x×]/)[0]); return (t > 0 ? t : 50) / 2000; }
+function n(s, t, u) {
+var v = 0, w = 1, x = t.x - s.x, y = t.z - s.z;
+var z = [-x, x, -y, y], A = [s.x - u.x0, u.x1 - s.x, s.z - u.z0, u.z1 - s.z];
+for (var B = 0; B < 4; B++) {
+if (Math.abs(z[B]) < 1e-12) { if (A[B] < 0) return null; continue; }
+var C = A[B] / z[B];
+if (z[B] < 0) { if (C > w) return null; if (C > v) v = C; }
+else { if (C < v) return null; if (C < w) w = C; }
+}
+function D(E) { return { x: s.x + x * E, y: s.y + (t.y - s.y) * E, z: s.z + y * E }; }
+return { a: D(v), b: D(w), t0: v, t1: w };
+}
+function o(s, t) { return s.x >= t.x0 - e && s.x <= t.x1 + e && s.z >= t.z0 - e && s.z <= t.z1 + e; }
+function p(s) { return { x0: Math.min(s.x0, s.x1), x1: Math.max(s.x0, s.x1), z0: Math.min(s.z0, s.z1), z1: Math.max(s.z0, s.z1) }; }
+function q(s) { var t = s.centro || s; return { x: g(t.x, 0), y: g(t.y, 0), z: g(t.z, 0) }; }
+var r = {
+ESCALAS: b,
+pecasNoRet: function (s, t) {
+t = p(t);
+var u = { trechos: [], pecas: [] };
+f(s && s.trechos).forEach(function (v) {
+if (!v || !v.p1 || !v.p2) return;
+var w = n(v.p1, v.p2, t); if (!w) return;
+var x = Math.abs(w.b.x - w.a.x), y = Math.abs(w.b.z - w.a.z), z = Math.abs(w.b.y - w.a.y);
+if (x + y + z < 0.005) return;
+u.trechos.push({ t: v, a: w.a, b: w.b, lx: x, lz: y, ly: z, vertical: !!v.vertical || (z > 3 * (x + y)) });
+});
+["conexoes", "pecas", "acessorios"].forEach(function (v) {
+f(s && s[v]).forEach(function (w) {
+if (!w || w.id == null) return;
+if (w.peca === "terminal_ventilacao") return;
+var x = q(w); if (!o(x, t)) return;
+u.pecas.push({ o: w, grupo: v, p: x });
+});
+});
+return u;
+},
+eixoDe: function (s, t) {
+var u = 0, v = 0;
+s.trechos.forEach(function (z) { u += z.lx; v += z.lz; });
+var w = (t.x1 - t.x0) >= (t.z1 - t.z0) ? "x" : "z", x = w === "x" ? "z" : "x", y = { x: u > 0.05, z: v > 0.05 };
+return !y[w] && y[x] ? x : w;
+},
+planoDe: function (s, t, u) {
+var v = u === "x" ? "z" : "x";
+var w = s.pecas.filter(function (A) { return /^(ralo|caixa_sifonada|caixa_seca)/.test(i(A.o.peca)); });
+if (w.length) {
+w.sort(function (A, B) { return (/sifonada/.test(B.o.peca) ? 1 : 0) - (/sifonada/.test(A.o.peca) ? 1 : 0) || m(B.o.dn) - m(A.o.dn); });
+return w[0].p[v];
+}
+var x = s.trechos.filter(function (A) { return A.vertical; });
+if (x.length) {
+x.sort(function (A, B) { return g(B.t.dn, 0) - g(A.t.dn, 0) || B.ly - A.ly; });
+return x[0].a[v];
+}
+var y = 0, z = 0;
+s.trechos.forEach(function (A) { var B = A.lx + A.lz + A.ly; y += (A.a[v] + A.b[v]) / 2 * B; z += B; });
+if (z > 0) return y / z;
+return (t[v + "0"] + t[v + "1"]) / 2;
+},
+olharDe: function (s, t, u, v) {
+var w = u === "x" ? "z" : "x", x = u === "x" ? "cima" : "esq", y = u === "x" ? "baixo" : "dir";
+if (s === x || s === y) return s;
+var z = 0, A = 0;
+t.trechos.forEach(function (B) { var C = (B.a[w] + B.b[w]) / 2, D = B.lx + B.lz + B.ly; if (C < v - 0.02) z += D; else if (C > v + 0.02) A += D; });
+t.pecas.forEach(function (B) { if (B.p[w] < v - 0.02) z += 0.1; else if (B.p[w] > v + 0.02) A += 0.1; });
+return A > z + 1e-9 ? y : x;
+},
+linhaDe: function (s, t, u) {
+var v = (s === "cima" || s === "baixo") ? "x" : "z";
+if (v === "x") return s === "cima" ? { ax: t.x0, az: u, bx: t.x1, bz: u } : { ax: t.x1, az: u, bx: t.x0, bz: u };
+return s === "dir" ? { ax: u, az: t.z0, bx: u, bz: t.z1 } : { ax: u, az: t.z1, bx: u, bz: t.z0 };
+},
+escalaDe: function (s, t, u) {
+var v = parseInt(i(s).replace(/^1:/, ""), 10);
+if (v > 0) return v;
+for (var w = 0; w < b.length; w++) if (t / b[w] <= c.w + 1e-9 && u / b[w] <= c.h + 1e-9) return b[w];
+return b[b.length - 1];
+},
+vistaDe: function (s) {
+var t = s.bx - s.ax, u = s.bz - s.az, v = Math.sqrt(t * t + u * u) || 1, w = t / v, x = u / v;
+var y = x, z = -w;
+return {
+L: v, ux: w, uz: x, nx: y, nz: z,
+x: function (A) { return (A.x - s.ax) * w + (A.z - s.az) * x; },
+y: function (A) { return -A.y; },
+prof: function (A) { return (A.x - s.ax) * y + (A.z - s.az) * z; }
+};
+},
+lajeSob: function (s, t, u) {
+var v = (t.x0 + t.x1) / 2, w = (t.z0 + t.z1) / 2, x = null;
+f(s && s.caixas).forEach(function (y) {
+if (!y || y.tipo !== "laje" || (y.ifc && y.ifc !== "IFCSLAB")) return;
+var z = g(y.comprimento, 0) / 2, A = g(y.espessura, 0) / 2, B = g(y.cy, 0) + g(y.altura, 0) / 2;
+if (v < y.cx - z - e || v > y.cx + z + e || w < y.cz - A - e || w > y.cz + A + e) return;
+if (isFinite(u) && (B > u + 0.35 || B < u - 0.8)) return;
+if (!x || B > x.topo) {
+var C = i((y.tipoPiso && y.tipoPiso.nome) || (y.tipoLaje && y.tipoLaje.nome) || y.nome);
+x = { topo: B, id: y.id, contrapiso: /contrapiso/i.test(C) || y.papel === "contrapiso" };
+}
+});
+return x;
+},
+paredesCortadas: function (s, t) {
+var u = this.vistaDe(t), v = k("ParedeCamadas", "./paredecamadas.js"), w = [];
+f(s && s.caixas).forEach(function (x) {
+if (!x || x.tipo !== "parede" || x.arco) return;
+var y = Math.cos(g(x.rotY, 0)), z = Math.sin(g(x.rotY, 0)), A = z, B = y, C = u.ux * A + u.uz * B;
+if (Math.abs(C) < 0.7) return;
+var D = v ? v.layout(x) : null, E = D && D.T > 0 ? D.T : g(x.espessura, 0); if (!(E > 0)) return;
+var F = D ? D.sgn : 1;
+function G(Q) { return (Q - ((t.ax - x.cx) * A + (t.az - x.cz) * B)) / C; }
+var H = G(-E / 2), I = G(E / 2), J = Math.min(H, I), K = Math.max(H, I);
+if (K < -0.001 || J > u.L + 0.001) return;
+var L = (J + K) / 2, M = t.ax + u.ux * L - x.cx, N = t.az + u.uz * L - x.cz, O = M * y - N * z;
+if (Math.abs(O) > g(x.comprimento, 0) / 2 + E) return;
+var P = [];
+f(D && D.camadas).forEach(function (Q) {
+var R = G(Q.w0 * F), S = G(Q.w1 * F);
+P.push({ x0: Math.min(R, S), x1: Math.max(R, S), face: Q.face, rotulo: Q.rotulo });
+});
+w.push({ id: x.id, x0: J, x1: K, y0: g(x.cy, 0) - g(x.altura, 0) / 2, y1: g(x.cy, 0) + g(x.altura, 0) / 2, camadas: P });
+});
+return w;
+},
+linhaDoRet: function (s, t, u) {
+t = p(t);
+var v = this.pecasNoRet(s, t);
+var w = { "cima": "cima", "baixo": "baixo", "esq": "esq", "dir": "dir" }[u] || "auto";
+var x = w === "cima" || w === "baixo" ? "x" : (w === "esq" || w === "dir" ? "z" : this.eixoDe(v, t));
+var y = this.planoDe(v, t, x), z = x === "x" ? "z" : "x";
+y = j(y, t[z + "0"] + 0.01, t[z + "1"] - 0.01);
+var A = this.olharDe(w, v, x, y), B = A === "cima" || A === "esq";
+return { dentro: v, eixo: x, plano: y, olhar: A, linha: this.linhaDe(A, t, y),
+prof: B ? y - t[z + "0"] : t[z + "1"] - y, frente: B ? t[z + "1"] - y : y - t[z + "0"] };
+},
+faixaDe: function (s, t, u) {
+var v = s.piso, w = s.teto, x = null;
+u.trechos.forEach(function (B) { var C = Math.min(B.a.y, B.b.y) - m(B.t.dn); if (x === null || C < x) x = C; });
+u.pecas.forEach(function (B) {
+var C = B.p.y - m(B.o.dn);
+if (B.o.corpo && isFinite(+B.o.corpo.base)) C = Math.min(C, +B.o.corpo.base);
+if (x === null || C < x) x = C;
+});
+var y = (u.trechos.length || u.pecas.length) ? x - 0.10 : v - 0.30;
+var z = v + 0.45, A = null;
+u.pecas.forEach(function (B) { if (B.grupo === "conexoes") return; var C = B.p.y + m(B.o.dn); if (C <= w && (A === null || C > A)) A = C; });
+if (A !== null && A + 0.15 > z) z = A + 0.15;
+this.loucasNoRet(s.loucas, t).forEach(function (B) {
+if (B.y0 < v + 1.10 && B.y1 > v) z = Math.max(z, Math.min(B.y1 + 0.05, v + 1.10));
+});
+z = Math.min(z, w);
+if (y > v - 0.15) y = v - 0.15;
+return { fundo: x, base: y, topo: z };
+},
+planejar: function (s) {
+s = s || {};
+if (!s.ret) return { ok: false, motivo: "Desenhe o retângulo na planta." };
+var t = p(s.ret);
+if (t.x1 - t.x0 < 0.1 || t.z1 - t.z0 < 0.1) return { ok: false, motivo: "Região pequena demais: marque dois cantos mais afastados." };
+var u = this.linhaDoRet(s.R, t, s.olhar), v = u.dentro, w = u.eixo, x = u.olhar, y = u.linha, z = u.prof, A = u.frente;
+y.inv = false; y.prof = h(Math.max(0.05, z));
+var B = this.lajeSob(s.estado, t, Number(s.piso));
+var C = B ? B.topo : g(s.piso, 0), D = g(s.teto, C + 3);
+var E = this.vistaDe(y);
+var F = this.faixaDe({ piso: C, teto: D, loucas: s.loucas }, t, v), G = F.fundo, H = F.base, I = F.topo;
+var J = { x0: 0, y0: h(-I), x1: h(E.L), y1: h(-H) };
+var K = this.escalaDe(s.escala, J.x1 - J.x0, J.y1 - J.y0);
+var L = this.alvos({ estado: s.estado, linha: y, recorte: J, escala: K, dentro: v, piso: C, laje: B, fichaDe: s.fichaDe, acabamento: s.acabamento, ret: t, frente: A, prof: z, loucas: s.loucas });
+var M = this.colunas(L.chamadas, J, K);
+var N = null;
+if (G !== null && v.trechos.length + v.pecas.length) {
+var O = null;
+v.trechos.forEach(function (R) { var S = Math.min(R.a.y, R.b.y) - m(R.t.dn); if (O === null || S < O) O = S; });
+if (O === null) O = G;
+if (C - O > 0.02) {
+var P = K / 1000, Q = J.x1 + M.larguraDir + 8 * P;
+N = { x: h(Q), yTopo: h(-C), yBase: h(-O), valor: h(C - O) };
+}
+}
+return { ok: true, motivo: "", linha: y, frente: h(Math.max(0, A)), eixo: w, olhar: x, recorte: J, escala: K,
+piso: h(C), base: h(H), topo: h(I), cotaH: N, chamadas: M.chamadas, pecas: L.pecas };
+},
+camaraIso: function (s, t, u) {
+var v = (t.x0 + t.x1) / 2, w = (t.z0 + t.z1) / 2, x = { xn: 0, xp: 0, zn: 0, zp: 0 };
+f(s && s.caixas).forEach(function (F) {
+if (!F || F.tipo !== "parede" || F.arco) return;
+var G = Math.abs(Math.cos(g(F.rotY, 0))) > 0.7, H = g(F.comprimento, 0) / 2, I = g(F.espessura, 0) / 2;
+var J = Math.min(F.cx + (G ? H : I), t.x1) - Math.max(F.cx - (G ? H : I), t.x0);
+var K = Math.min(F.cz + (G ? I : H), t.z1) - Math.max(F.cz - (G ? I : H), t.z0);
+if (G && J > 0.05 && F.cz > t.z0 - 0.15 && F.cz < t.z1 + 0.15) x[F.cz < w ? "zn" : "zp"] += J;
+if (!G && K > 0.05 && F.cx > t.x0 - 0.15 && F.cx < t.x1 + 0.15) x[F.cx < v ? "xn" : "xp"] += K;
+});
+var y = x.xp > x.xn ? -1 : 1, z = x.zp > x.zn ? -1 : 1;
+if (u === "cima") z = 1; else if (u === "baixo") z = -1;
+if (u === "esq") y = 1; else if (u === "dir") y = -1;
+var A = Math.sqrt(3), B = [y / A, 1 / A, z / A], C = [B[2], 0, -B[0]], D = Math.sqrt(C[0] * C[0] + C[2] * C[2]);
+C = [C[0] / D, 0, C[2] / D];
+var E = [B[1] * C[2] - B[2] * C[1], B[2] * C[0] - B[0] * C[2], B[0] * C[1] - B[1] * C[0]];
+return { sx: y, sz: z, V: B, R: C, U: E,
+x: function (F) { return F.x * C[0] + F.y * C[1] + F.z * C[2]; },
+y: function (F) { return -(F.x * E[0] + F.y * E[1] + F.z * E[2]); },
+prof: function (F) { return -(F.x * B[0] + F.y * B[1] + F.z * B[2]); } };
+},
+paredesDoFundo: function (s, t, u) {
+var v = (t.x0 + t.x1) / 2, w = (t.z0 + t.z1) / 2;
+return f(s && s.caixas).filter(function (x) {
+if (!x || x.tipo !== "parede" || x.arco) return false;
+var y = Math.abs(Math.cos(g(x.rotY, 0))) > 0.7, z = g(x.comprimento, 0) / 2, A = g(x.espessura, 0) / 2;
+var B = Math.min(x.cx + (y ? z : A), t.x1) - Math.max(x.cx - (y ? z : A), t.x0);
+var C = Math.min(x.cz + (y ? A : z), t.z1) - Math.max(x.cz - (y ? A : z), t.z0);
+if (y) return B > 0.05 && x.cz > t.z0 - 0.15 && x.cz < t.z1 + 0.15 && (x.cz - w) * u.sz < 0;
+return C > 0.05 && x.cx > t.x0 - 0.15 && x.cx < t.x1 + 0.15 && (x.cx - v) * u.sx < 0;
+});
+},
+planejarIso: function (s) {
+var t = this.planejar(s); if (!t.ok) return t;
+var u = p(s.ret), v = this.camaraIso(s.estado, u, s.olhar), w = this.paredesDoFundo(s.estado, u, v), x = t.piso;
+var y = this.lajeSob(s.estado, u, Number(s.piso));
+var z = [u.x0 - (v.sx > 0 ? 0.12 : 0), t.base, u.z0 - (v.sz > 0 ? 0.12 : 0)], A = [u.x1 + (v.sx < 0 ? 0.12 : 0), t.topo, u.z1 + (v.sz < 0 ? 0.12 : 0)];
+var B = { x0: z[0], x1: A[0], z0: z[2], z1: A[2] }, C = this.naAltura(this.pecasNoRet(s.R, B), t.base, t.topo);
+var D = [], E = [];
+function F(R, S, T, U) { var V = { x: R, y: j(S, z[1], A[1]), z: T }, W = v.x(V), X = v.y(V); D.push(W - U, W + U); E.push(X - U, X + U); }
+function G(R, S, T, U, V, W) { [R, S].forEach(function (X) { [T, U].forEach(function (Y) { [V, W].forEach(function (Z) { F(j(X, z[0], A[0]), Y, j(Z, z[2], A[2]), 0); }); }); }); }
+G(z[0], A[0], z[1], x, z[2], A[2]);
+w.forEach(function (R) {
+var S = Math.abs(Math.cos(g(R.rotY, 0))) > 0.7, T = g(R.espessura, 0) / 2, U = g(R.comprimento, 0) / 2;
+G(R.cx - (S ? U : T), R.cx + (S ? U : T), x, t.topo, R.cz - (S ? T : U), R.cz + (S ? T : U));
+});
+C.trechos.forEach(function (R) { F(R.a.x, R.a.y, R.a.z, 0.08); F(R.b.x, R.b.y, R.b.z, 0.08); });
+C.pecas.forEach(function (R) { F(R.p.x, R.p.y, R.p.z, 0.1); });
+this.loucasNoRet(s.loucas, B).forEach(function (R) { G(R.x0, R.x1, R.y0, R.y1, R.z0, R.z1); });
+var H = { x0: h(Math.min.apply(null, D) - 0.02), y0: h(Math.min.apply(null, E) - 0.02), x1: h(Math.max.apply(null, D) + 0.02), y1: h(Math.max.apply(null, E) + 0.02) };
+var I = this.escalaDe(s.escala, H.x1 - H.x0, H.y1 - H.y0);
+var J = v.sx > 0 ? u.x1 : u.x0, K = v.sz > 0 ? u.z1 : u.z0, L = { x: (u.x0 + u.x1) / 2, z: (u.z0 + u.z1) / 2 };
+var M = s.acabamento ? s.acabamento(L) : null;
+function N(R, S, T) { var U = { x: R, y: S, z: T }; return [v.x(U), v.y(U)]; }
+var O = { arquitetura: function (R) {
+if (w.length) {
+var S = w[0], T = Math.abs(Math.cos(g(S.rotY, 0))) > 0.7, U = g(S.espessura, 0) / 2, V = g(S.comprimento, 0) / 2;
+var W = T ? Math.max(S.cx - V, u.x0) : Math.max(S.cz - V, u.z0), X = T ? Math.min(S.cx + V, u.x1) : Math.min(S.cz + V, u.z1);
+var Y = [];
+[0.85, 0.65, 0.45].forEach(function (_) {
+[0.3, 0.6, 0.45, 0.15, 0.85, 0.06, 0.94].forEach(function ($) { var aa = W + (X - W) * $, ba = x + (t.topo - x) * _; Y.push(T ? N(aa, ba, S.cz + v.sz * U) : N(S.cx + v.sx * U, ba, aa)); });
+});
+R("edit:" + S.id, "PAREDE", Y);
+}
+var Z = [0.25, 0.4, 0.6, 0.75, 0.12, 0.88];
+if (M && i(M.acabPiso)) R("piso", "PISO ACABADO", Z.map(function (_) { return N(u.x0 + (u.x1 - u.x0) * _, x, K - v.sz * (u.z1 - u.z0) * 0.12); }));
+if (y) R("edit:" + y.id, y.contrapiso ? "CONTRAPISO" : "LAJE", Z.map(function (_) { return N(u.x0 + (u.x1 - u.x0) * _, x - 0.06, K); }));
+} };
+var P = this.alvos({ estado: s.estado, linha: t.linha, V: v, iso: O, recorte: H, escala: I, dentro: C, piso: x, laje: y, fichaDe: s.fichaDe, ret: B, topo: t.topo, base: t.base, loucas: s.loucas });
+var Q = this.colunas(P.chamadas, H, I);
+t.recorte = H; t.escala = I; t.chamadas = Q.chamadas; t.pecas = P.pecas; t.cotaH = null;
+t.iso = { sx: v.sx, sz: v.sz, V: v.V, R: v.R, U: v.U, min: z.map(h), max: A.map(h), paredes: w.map(function (R) { return R.id; }) };
+return t;
+},
+naAltura: function (s, t, u) {
+var v = { trechos: [], pecas: s.pecas.filter(function (w) { return w.p.y >= t - e && w.p.y <= u + e; }) };
+s.trechos.forEach(function (w) {
+var x = w.a.y, y = w.b.y, z = Math.min(x, y), A = Math.max(x, y);
+if (A < t || z > u) return;
+function B(E, F) { var G = j(E.y, t, u); if (G === E.y) return E; var H = (G - E.y) / (F.y - E.y); return { x: E.x + (F.x - E.x) * H, y: G, z: E.z + (F.z - E.z) * H }; }
+var C = B(w.a, w.b), D = B(w.b, w.a);
+v.trechos.push({ t: w.t, a: C, b: D, lx: Math.abs(D.x - C.x), lz: Math.abs(D.z - C.z), ly: Math.abs(D.y - C.y), vertical: w.vertical });
+});
+return v;
+},
+mesmoRet: function (s, t) {
+if (!s || !t) return false;
+var u = p(s), v = p(t), w = Math.max(0, Math.min(u.x1, v.x1) - Math.max(u.x0, v.x0)) * Math.max(0, Math.min(u.z1, v.z1) - Math.max(u.z0, v.z0));
+var x = (u.x1 - u.x0) * (u.z1 - u.z0) + (v.x1 - v.x0) * (v.z1 - v.z0) - w;
+return x > 0 && w / x > 0.7;
+},
+loucasNoRet: function (s, t) {
+return f(s).filter(function (u) { return u && Math.min(u.x1, t.x1) - Math.max(u.x0, t.x0) > 0.05 && Math.min(u.z1, t.z1) - Math.max(u.z0, t.z0) > 0.05; });
+},
+materialDe: function (s) {
+if (!s) return "";
+var t = { pvc_esgoto: "PVC N", pvc_serie_r: "PVC R", pvc_soldavel: "PVC SOLDÁVEL", pvc_descarga: "PVC DE DESCARGA", pvc_esgoto_enterrado: "PVC ENTERRADO", ppr: "PPR", cpvc: "CPVC", cobre: "COBRE" }[s];
+if (t) return t;
+var u = k("BimInst", "./biminst.js"), v = u && u.MATERIAIS ? u.MATERIAIS[s] : null;
+return v ? i(v.nome).replace(/\s*\(.*$/, "").toUpperCase() : "";
+},
+nomeChamada: function (s, t, u, v) {
+var w = i(s.dn).replace(/x/g, " × ") + (s.dn2 ? " × " + s.dn2 : ""), x = i(u), y = "";
+if (s.dn && s.dn !== "-" && x.slice(-w.length) === w) {
+x = x.slice(0, x.length - w.length).replace(/\s*DN\s*$/, "").replace(/\s+$/, "");
+y = (t === "peca" && /×/.test(w) ? "" : "Ø") + w + "MM";
+}
+if (t === "tubo") x = v || "TUBO";
+var z = t === "tubo" || t === "conexao" ? this.materialDe(s.material) : "";
+return [x.toUpperCase(), z, y].filter(function (A) { return !!A; }).join(" ");
+},
+nomeDoTubo: function (s, t, u) {
+var v = s.t, w = v.p1, x = v.p2, y = w.y >= x.y ? w : x, z = t.recorte;
+if (s.vertical) {
+var A = t.dentro.pecas.some(function (C) {
+if (!/^(ralo|caixa_sifonada|caixa_seca)/.test(i(C.o.peca))) return false;
+return Math.abs(C.p.x - y.x) < 0.2 && Math.abs(C.p.z - y.z) < 0.2 && C.p.y >= y.y - 0.1 && C.p.y - y.y < 0.45;
+}) || f(t.loucas).some(function (C) {
+return y.x > C.x0 - 0.1 && y.x < C.x1 + 0.1 && y.z > C.z0 - 0.1 && y.z < C.z1 + 0.1 && y.y > t.piso - 0.25 && y.y < t.piso + 0.1 && C.y0 < t.piso + 0.3;
+});
+if (A) return "PROLONGAMENTO";
+}
+var B = [w, x].some(function (C) {
+if (t.ret && t.iso) return C.y > t.topo + 0.01 || C.y < t.base - 0.01 || !o(C, { x0: t.ret.x0 - 0.01, x1: t.ret.x1 + 0.01, z0: t.ret.z0 - 0.01, z1: t.ret.z1 + 0.01 });
+var D = u.x(C), E = u.y(C); return D < z.x0 - 0.01 || D > z.x1 + 0.01 || E < z.y0 - 0.01 || E > z.y1 + 0.01;
+});
+return B && !t.semSaida ? "SAÍDA" : "TUBO";
+},
+silhuetas: function (s, t, u) {
+var v = [];
+s.trechos.forEach(function (w) {
+var x = m(w.t.dn);
+v.push({ id: w.t.id, tubo: true, r: x, ax: u.x(w.a), ay: u.y(w.a), ap: u.prof(w.a), bx: u.x(w.b), by: u.y(w.b), bp: u.prof(w.b) });
+});
+s.pecas.forEach(function (w) {
+var x = { x: w.p.x, y: w.p.y, z: w.p.z }; if (w.o.corpo && isFinite(+w.o.corpo.base)) x.y = (w.p.y + +w.o.corpo.base) / 2;
+var y = m(w.o.dn) * 1.3;
+v.push({ id: w.o.id, r: y, x: u.x(x), y: u.y(x), prof: u.prof(x) });
+var z = w.o.corpo, A = z && +z.diam > 0 ? +z.diam / 2000 : 0;
+if (A && isFinite(+z.base) && w.p.y - +z.base > 0.02) {
+var B = { x: w.p.x, y: w.p.y, z: w.p.z }, C = { x: w.p.x, y: +z.base, z: w.p.z }, D = u.x(B), E = Math.min(u.y(B), u.y(C)), F = Math.max(u.y(B), u.y(C));
+v.push({ id: w.o.id, corpo: true, x0: D - A, x1: D + A, y0: E, y1: F, frente: Math.min(u.prof(B), u.prof(C)) - A });
+}
+});
+f(t).forEach(function (w) {
+if (w.vazado) return;
+var x = [], y = [], z = [];
+[w.y0, w.y1].forEach(function (A) {
+[[w.x0, w.z0], [w.x0, w.z1], [w.x1, w.z0], [w.x1, w.z1]].forEach(function (B) { var C = { x: B[0], y: A, z: B[1] }; x.push(u.x(C)); y.push(u.y(C)); z.push(u.prof(C)); });
+});
+v.push({ id: w.id, louca: true, x0: Math.min.apply(null, x), x1: Math.max.apply(null, x), y0: Math.min.apply(null, y), y1: Math.max.apply(null, y), frente: Math.min.apply(null, z) });
+});
+return v;
+},
+coberto: function (s, t, u, v, w, x) {
+for (var y = 0; y < s.length; y++) {
+var z = s[y]; if (z.id === w) continue;
+if (z.corpo) { if (t > z.x0 && t < z.x1 && u > z.y0 && u < z.y1 && z.frente < v - 0.004) return true; continue; }
+if (z.louca) { if (!x && t > z.x0 && t < z.x1 && u > z.y0 && u < z.y1 && z.frente < v - 0.004) return true; continue; }
+if (z.tubo) {
+var A = z.bx - z.ax, B = z.by - z.ay, C = A * A + B * B, D = C > 1e-8 ? j(((t - z.ax) * A + (u - z.ay) * B) / C, 0, 1) : 0;
+var E = z.ax + A * D - t, F = z.ay + B * D - u;
+var G = C > 1e-8 ? z.ap + (z.bp - z.ap) * D : Math.min(z.ap, z.bp);
+if (E * E + F * F < z.r * z.r && G - z.r < v - 0.004) return true;
+continue;
+}
+if ((t - z.x) * (t - z.x) + (u - z.y) * (u - z.y) < z.r * z.r && z.prof - z.r < v - 0.004) return true;
+}
+return false;
+},
+escolherPonto: function (s, t, u, v, w, x) {
+var y = null, z = -1, A = 0.001;
+for (var B = 0; B < s.length; B++) {
+var C = s[B];
+if (C.x < w.x0 + A || C.x > w.x1 - A || C.y < w.y0 + A || C.y > w.y1 - A) continue;
+if (this.coberto(t, C.x, C.y, C.frente, u, C.baixo)) continue;
+var D = Infinity;
+for (var E = 0; E < v.length; E++) D = Math.min(D, Math.sqrt((C.x - v[E][0]) * (C.x - v[E][0]) + (C.y - v[E][1]) * (C.y - v[E][1])));
+if (D >= 3 * x) return [h(C.x), h(C.y)];
+if (D > z) { z = D; y = [h(C.x), h(C.y)]; }
+}
+return y;
+},
+alvos: function (s) {
+var t = this, u = s.V || this.vistaDe(s.linha), v = s.recorte, w = [], x = [], y = {}, z = [], A = [], B = (s.escala || 10) / 1000;
+var C = this.silhuetas(s.dentro, s.loucas, u), D = {}, E = false;
+function F(V, W, X) { if (t.escolherPonto(X, C, W, [], v, B)) D[V] = 1; }
+function G(V) { if (s.iso) return true; var W = u.prof(V); return W >= -s.frente - e && W <= s.linha.prof + e; }
+function H(V) { var W = u.x(V), X = u.y(V); return W >= v.x0 + e && W <= v.x1 - e && X >= v.y0 - e && X <= v.y1 + e && G(V); }
+function I(V, W, X, Y) {
+var Z = s.fichaDe ? s.fichaDe(V) : null;
+if (!Z || !Z.titulo) return null;
+return { nome: t.nomeChamada(W, X, Z.titulo, Y), sis: Z.sistema && Z.sistema.nome ? Z.sistema.nome.toUpperCase() : "" };
+}
+var J = [];
+function K(V, W, X, Y, Z, _) {
+F(W, Y, Z);
+J.push({ t: V, uid: X, id: Y, amostras: Z, peso: _ });
+}
+s.dentro.pecas.forEach(function (V) {
+var W = V.p, X = { x: W.x, y: W.y, z: W.z };
+if (V.o.corpo && isFinite(+V.o.corpo.base)) X.y = (W.y + +V.o.corpo.base) / 2;
+if (!H(X)) return;
+var Y = V.grupo === "conexoes" ? "conexao" : (V.grupo === "pecas" ? "peca" : "acessorio");
+var Z = "edit:" + V.o.id, _ = I(Z, V.o, Y); if (!_) return;
+var $ = u.x(X), aa = u.y(X), ba = m(V.o.dn) * 1.3, ca = u.prof(X) - ba, da = [{ x: $, y: aa, frente: ca }];
+[0.45, 0.8].forEach(function (ea) { for (var fa = 0; fa < 8; fa++) da.push({ x: $ + ba * ea * Math.cos(fa * Math.PI / 4), y: aa + ba * ea * Math.sin(fa * Math.PI / 4), frente: ca }); });
+if (X.y < s.piso - 0.02) da.forEach(function (ea) { ea.baixo = true; });
+K(_, V.o.sistema, Z, V.o.id, da, -u.prof(X));
+});
+s.dentro.trechos.forEach(function (V) {
+var W = { x: (V.a.x + V.b.x) / 2, y: (V.a.y + V.b.y) / 2, z: (V.a.z + V.b.z) / 2 };
+var X = Math.abs(u.x(V.b) - u.x(V.a)) + V.ly;
+if (X < 0.06 || !G(W)) return;
+var Y = "edit:" + V.t.id, Z = I(Y, V.t, "tubo", t.nomeDoTubo(V, s, u)); if (!Z) return;
+var _ = m(V.t.dn), $ = u.x(V.a), aa = u.y(V.a), ba = u.x(V.b), ca = u.y(V.b), da = Math.sqrt((ba - $) * (ba - $) + (ca - aa) * (ca - aa)) || 1;
+var ea = -(ca - aa) / da, fa = (ba - $) / da, ga = [];
+[0.5, 0.35, 0.65, 0.22, 0.78, 0.1, 0.9].forEach(function (ha) {
+var ia = u.prof(V.a) + (u.prof(V.b) - u.prof(V.a)) * ha;
+[0, 0.5, -0.5].forEach(function (ja) { ga.push({ x: $ + (ba - $) * ha + ea * _ * ja, y: aa + (ca - aa) * ha + fa * _ * ja, frente: ia - _ }); });
+});
+if (W.y < s.piso - 0.02) ga.forEach(function (ha) { ha.baixo = true; });
+K(Z, V.t.sistema, Y, V.t.id, ga, X);
+});
+var L = s.iso ? [] : this.paredesCortadas(s.estado, s.linha).filter(function (V) { return V.x1 > v.x0 + 0.01 && V.x0 < v.x1 - 0.01; });
+function M(V, W, X) {
+var Y = X.map(function (_) { return { x: _[0], y: _[1], frente: 1e9 }; }), Z = t.escolherPonto(Y, C, null, A, v, B) || [h(X[0][0]), h(X[0][1])];
+A.push(Z); w.push({ uid: V, texto: W, ponto: Z });
+}
+function N(V, W, X, Y) { M(V, W, X.map(function (Z) { return [Z, Y]; })); }
+if (s.iso) s.iso.arquitetura(M);
+if (L.length) {
+var O = L[0], P = Math.max(O.x0, v.x0), Q = Math.min(O.x1, v.x1);
+var R = Math.max(v.y0, -O.y1), S = Math.min(v.y1, -s.piso);
+if (S > R) N("edit:" + O.id, "PAREDE", [(P + Q) / 2, P + (Q - P) * 0.3, P + (Q - P) * 0.7], R + (S - R) * 0.45);
+}
+var T = null;
+if (s.acabamento && !s.iso) T = s.acabamento({ x: (s.ret.x0 + s.ret.x1) / 2, z: (s.ret.z0 + s.ret.z1) / 2 });
+function U(V) {
+var W = [];
+[0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24, 0.32].forEach(function (X) {
+var Y = j(v.x0 + (v.x1 - v.x0) * (V + X), v.x0 + 0.02, v.x1 - 0.03);
+if (!L.some(function (Z) { return Y > Z.x0 - 0.02 && Y < Z.x1 + 0.02; })) W.push(Y);
+});
+return W.length ? W : [v.x1 - 0.03];
+}
+if (T && i(T.acabPiso)) N("piso", "PISO ACABADO", U(0.22), -s.piso + 0.0015);
+if (s.laje && !s.iso) N("edit:" + s.laje.id, s.laje.contrapiso ? "CONTRAPISO" : "LAJE", U(0.72), -s.piso + 0.07);
+E = s.comSistema != null ? !!s.comSistema : Object.keys(D).length > 1;
+J.forEach(function (V) {
+if (s.omitir && s.omitir[V.t.nome + "|" + V.t.sis]) return;
+var W = V.t.nome + (E && V.t.sis ? " - " + V.t.sis : "") + (s.sufixo ? s.sufixo(V.uid) : "");
+if (!y[W]) { y[W] = []; z.push(W); }
+y[W].push(V);
+});
+z.forEach(function (V) {
+var W = y[V].sort(function (Z, _) { return _.peso - Z.peso; });
+for (var X = 0; X < W.length; X++) {
+var Y = t.escolherPonto(W[X].amostras, C, W[X].id, A, v, B);
+if (!Y) continue;
+A.push(Y); w.push({ uid: W[X].uid, texto: V, ponto: Y }); x.push(W[X].uid);
+break;
+}
+});
+return { chamadas: w, pecas: x };
+},
+quebrarTexto: function (s, t) {
+if (i(s).indexOf("\n") >= 0) { var u = this, v = []; i(s).split("\n").forEach(function (G) { v = v.concat(u.quebrarTexto(G, t)); }); return v; }
+var w = i(s), x = w.indexOf(" - "), y = x > 0 ? w.slice(x + 3) : "";
+function z(G) { return G.replace(/ /g, "\u0001"); }
+w = (x > 0 ? w.slice(0, x) : w).replace(/ × /g, z).replace(/PVC (N|R|SOLDÁVEL|DE DESCARGA|ENTERRADO)(?= |$)/, z);
+var A = w.split(" ").concat(y ? [z("- " + y)] : []);
+function B(G) {
+var H = [], I = "";
+A.forEach(function (J) {
+if (I && (I + " " + J).length > G) { H.push(I); I = J.replace(/^-\u0001/, ""); }
+else I = I ? I + " " + J : J;
+});
+return I ? H.concat([I]) : H;
+}
+function C(G) { return G.reduce(function (H, I) { return Math.max(H, I.length); }, 0); }
+t = t || 22;
+if (y && i(s).length > t && x <= t + 4) return [i(s).slice(0, x), y];
+var D = B(t), E;
+for (var F = t - 1; F > 3 && (E = B(F)).length === D.length; F--) if (C(E) < C(D)) D = E;
+return D.map(function (G) { return G.replace(/\u0001/g, " "); });
+},
+caixaTexto: function (s, t) {
+var u = t / 1000, v = d * u, w = i(s.texto).split("\n"), x = 0;
+w.forEach(function (z) { x = Math.max(x, l(z, v)); });
+var y = s.lado === "esq" ? s.x - x : s.x;
+return { x0: y, x1: y + x, y0: s.y - v, y1: s.y + (w.length - 1) * v * 1.45 + v * 0.2 };
+},
+caminho: function (s, t) {
+var u = t / 1000, v = d * u, w = this.caixaTexto(s, t), x = 2 * u;
+var y = [s.lado === "esq" ? w.x1 + x : w.x0 - x, s.y - v * 0.35], z = s.ponto;
+var A = s.cot === "d" ? [y[0] + (s.lado === "esq" ? 1 : -1) * 3 * u, y[1]] : [z[0], y[1]];
+return [y, A, [z[0], z[1]]];
+},
+cruzam: function (s, t) {
+function u(y, z, A) { var B = (z[0] - y[0]) * (A[1] - y[1]) - (z[1] - y[1]) * (A[0] - y[0]); return B > 1e-12 ? 1 : B < -1e-12 ? -1 : 0; }
+function v(y, z, A, B) { return u(y, z, A) * u(y, z, B) < 0 && u(A, B, y) * u(A, B, z) < 0; }
+for (var w = 0; w + 1 < s.length; w++) for (var x = 0; x + 1 < t.length; x++) if (v(s[w], s[w + 1], t[x], t[x + 1])) return true;
+return false;
+},
+cortaCaixa: function (s, t) {
+for (var u = 0; u + 1 < s.length; u++) {
+for (var v = 0; v <= 40; v++) {
+var w = s[u][0] + (s[u + 1][0] - s[u][0]) * v / 40, x = s[u][1] + (s[u + 1][1] - s[u][1]) * v / 40;
+if (w > t.x0 + 1e-6 && w < t.x1 - 1e-6 && x > t.y0 + 1e-6 && x < t.y1 - 1e-6) return true;
+}
+}
+return false;
+},
+sobrepoe: function (s, t, u) {
+for (var v = 0; v + 1 < s.length; v++) for (var w = 0; w + 1 < t.length; w++) {
+var x = s[v], y = s[v + 1], z = t[w], A = t[w + 1], B = y[0] - x[0], C = y[1] - x[1], D = Math.sqrt(B * B + C * C);
+if (D < u) continue;
+var E = B / D, F = C / D;
+if (Math.abs((z[0] - x[0]) * F - (z[1] - x[1]) * E) > u || Math.abs((A[0] - x[0]) * F - (A[1] - x[1]) * E) > u) continue;
+var G = (z[0] - x[0]) * E + (z[1] - x[1]) * F, H = (A[0] - x[0]) * E + (A[1] - x[1]) * F;
+if (Math.min(D, Math.max(G, H)) - Math.max(0, Math.min(G, H)) > 2 * u) return true;
+}
+return false;
+},
+pertoDe: function (s, t, u) {
+for (var v = 0; v + 1 < s.length; v++) {
+var w = s[v], x = s[v + 1][0] - w[0], y = s[v + 1][1] - w[1], z = x * x + y * y;
+var A = z > 0 ? j(((t[0] - w[0]) * x + (t[1] - w[1]) * y) / z, 0, 1) : 0;
+var B = w[0] + x * A - t[0], C = w[1] + y * A - t[1];
+if (Math.sqrt(B * B + C * C) < u) return true;
+}
+return false;
+},
+colunas: function (s, t, u, v) {
+if (!s.length) return { chamadas: [], larguraEsq: 0, larguraDir: 0, custo: 0, contas: 0 };
+var w = this, x = u / 1000, y = d * x, z = 1.6 * x, A = (t.x0 + t.x1) / 2, B = Math.max(1e-6, (t.x1 - t.x0) / 2), C = t.y1 + 8 * x;
+function D(Ca) { var Da = 0; s.forEach(function (Ea) { Da += y * 1.45 * w.quebrarTexto(Ea.texto, Ca).length + z; }); return Da / 2; }
+var E = 22; [28, 34].forEach(function (Ca) { if (D(E) > 0.9 * (t.y1 - t.y0)) E = Ca; });
+var F = s.map(function (Ca) {
+var Da = w.quebrarTexto(Ca.texto, E), Ea = 0;
+Da.forEach(function (Fa) { Ea = Math.max(Ea, l(Fa, y)); });
+return { c: { uid: Ca.uid, texto: Da.join("\n"), ponto: [Ca.ponto[0], Ca.ponto[1]], lado: Ca.ponto[0] < A ? "esq" : "dir", x: 0, y: 0, cot: "o" },
+w: Ea, n: Da.length, alt: y * 1.45 * Da.length };
+});
+function G(Ca) {
+var Da = Ca.c, Ea = Da.lado === "esq" ? 1 : -1;
+Da.x = Ea > 0 ? t.x0 - 8 * x : t.x1 + 8 * x;
+Ca.ax = Da.x + Ea * 2 * x; Ca.ay = Da.y - y * 0.35; Ca.px = Da.ponto[0]; Ca.py = Da.ponto[1]; Ca.bx = Da.cot === "d" ? Ca.ax + Ea * 3 * x : Ca.px;
+Ca.x0 = Ea > 0 ? Da.x - Ca.w : Da.x; Ca.x1 = Ca.x0 + Ca.w; Ca.y0 = Da.y - y; Ca.y1 = Da.y + (Ca.n - 1) * y * 1.45 + y * 0.2;
+Ca.cy0 = Math.min(Ca.y0, Ca.py); Ca.cy1 = Math.max(Ca.y1, Ca.py); Ca.cx0 = Math.min(Ca.x0, Ca.px); Ca.cx1 = Math.max(Ca.x1, Ca.px);
+}
+function H(Ca, Da, Ea, Fa, Ga, Ha) { var Ia = (Ea - Ca) * (Ha - Da) - (Fa - Da) * (Ga - Ca); return Ia > 1e-12 ? 1 : Ia < -1e-12 ? -1 : 0; }
+function I(Ca, Da, Ea, Fa, Ga, Ha, Ia, Ja) {
+if (Math.max(Ca, Ea) < Math.min(Ga, Ia) - x || Math.max(Ga, Ia) < Math.min(Ca, Ea) - x || Math.max(Da, Fa) < Math.min(Ha, Ja) - x || Math.max(Ha, Ja) < Math.min(Da, Fa) - x) return false;
+if (H(Ca, Da, Ea, Fa, Ga, Ha) * H(Ca, Da, Ea, Fa, Ia, Ja) < 0 && H(Ga, Ha, Ia, Ja, Ca, Da) * H(Ga, Ha, Ia, Ja, Ea, Fa) < 0) return true;
+var Ka = Ea - Ca, La = Fa - Da, Ma = Math.sqrt(Ka * Ka + La * La), Na = 0.5 * x; if (Ma < Na) return false;
+Ka /= Ma; La /= Ma;
+if (Math.abs((Ga - Ca) * La - (Ha - Da) * Ka) > Na || Math.abs((Ia - Ca) * La - (Ja - Da) * Ka) > Na) return false;
+var Oa = (Ga - Ca) * Ka + (Ha - Da) * La, Pa = (Ia - Ca) * Ka + (Ja - Da) * La;
+return Math.min(Ma, Math.max(Oa, Pa)) - Math.max(0, Math.min(Oa, Pa)) > 2 * Na;
+}
+function J(Ca, Da, Ea, Fa, Ga) {
+var Ha = 0, Ia = 1, Ja = Ea - Ca, Ka = Fa - Da, La = [-Ja, Ja, -Ka, Ka], Ma = [Ca - Ga.x0, Ga.x1 - Ca, Da - Ga.y0, Ga.y1 - Da];
+for (var Na = 0; Na < 4; Na++) {
+if (Math.abs(La[Na]) < 1e-12) { if (Ma[Na] <= 0) return false; }
+else { var Oa = Ma[Na] / La[Na]; if (La[Na] < 0) { if (Oa > Ia) return false; if (Oa > Ha) Ha = Oa; } else { if (Oa < Ha) return false; if (Oa < Ia) Ia = Oa; } }
+}
+return Ia - Ha > 1e-9;
+}
+function K(Ca, Da, Ea, Fa, Ga, Ha) {
+var Ia = Ea - Ca, Ja = Fa - Da, Ka = Ia * Ia + Ja * Ja, La = Ka > 0 ? j(((Ga - Ca) * Ia + (Ha - Da) * Ja) / Ka, 0, 1) : 0, Ma = Ca + Ia * La - Ga, Na = Da + Ja * La - Ha;
+return Ma * Ma + Na * Na < 1.96 * x * x;
+}
+function L(Ca, Da) {
+if (Ca.cy1 < Da.cy0 - 2 * x || Da.cy1 < Ca.cy0 - 2 * x || Ca.cx1 < Da.cx0 - 2 * x || Da.cx1 < Ca.cx0 - 2 * x) return 0;
+var Ea = 0;
+if (I(Ca.ax, Ca.ay, Ca.bx, Ca.ay, Da.ax, Da.ay, Da.bx, Da.ay) || I(Ca.ax, Ca.ay, Ca.bx, Ca.ay, Da.bx, Da.ay, Da.px, Da.py) ||
+I(Ca.bx, Ca.ay, Ca.px, Ca.py, Da.ax, Da.ay, Da.bx, Da.ay) || I(Ca.bx, Ca.ay, Ca.px, Ca.py, Da.bx, Da.ay, Da.px, Da.py)) Ea += 200;
+if (J(Ca.ax, Ca.ay, Ca.bx, Ca.ay, Da) || J(Ca.bx, Ca.ay, Ca.px, Ca.py, Da) || J(Da.ax, Da.ay, Da.bx, Da.ay, Ca) || J(Da.bx, Da.ay, Da.px, Da.py, Ca)) Ea += 200;
+if (Ca.x0 < Da.x1 && Ca.x1 > Da.x0 && Ca.y0 < Da.y1 && Ca.y1 > Da.y0) Ea += 1000;
+if (K(Ca.ax, Ca.ay, Ca.bx, Ca.ay, Da.px, Da.py) || K(Ca.bx, Ca.ay, Ca.px, Ca.py, Da.px, Da.py)) Ea += 60;
+if (K(Da.ax, Da.ay, Da.bx, Da.ay, Ca.px, Ca.py) || K(Da.bx, Da.ay, Da.px, Da.py, Ca.px, Ca.py)) Ea += 60;
+return Ea;
+}
+function M(Ca, Da, Ea, Fa, Ga) {
+var Ha = Ga.a[0], Ia = Ga.a[1], Ja = Ga.b[0], Ka = Ga.b[1], La = (Ga.r || 0) + 0.5 * x;
+if (Math.max(Ca, Ea) < Math.min(Ha, Ja) - La || Math.max(Ha, Ja) < Math.min(Ca, Ea) - La || Math.max(Da, Fa) < Math.min(Ia, Ka) - La || Math.max(Ia, Ka) < Math.min(Da, Fa) - La) return false;
+if (H(Ca, Da, Ea, Fa, Ha, Ia) * H(Ca, Da, Ea, Fa, Ja, Ka) < 0 && H(Ha, Ia, Ja, Ka, Ca, Da) * H(Ha, Ia, Ja, Ka, Ea, Fa) < 0) return true;
+var Ma = Ea - Ca, Na = Fa - Da, Oa = Math.sqrt(Ma * Ma + Na * Na); if (Oa < La) return false;
+Ma /= Oa; Na /= Oa;
+if (Math.abs((Ha - Ca) * Na - (Ia - Da) * Ma) > La || Math.abs((Ja - Ca) * Na - (Ka - Da) * Ma) > La) return false;
+var Pa = (Ha - Ca) * Ma + (Ia - Da) * Na, Qa = (Ja - Ca) * Ma + (Ka - Da) * Na;
+return Math.min(Oa, Math.max(Pa, Qa)) - Math.max(0, Math.min(Pa, Qa)) > 2 * La;
+}
+function N(Ca) {
+var Da = 0;
+for (var Ea = 0; Ea < v.length; Ea++) if (M(Ca.ax, Ca.ay, Ca.bx, Ca.ay, v[Ea]) || M(Ca.bx, Ca.ay, Ca.px, Ca.py, v[Ea])) Da += 150;
+return Da;
+}
+function O(Ca) { return Math.abs(Ca.ay - Ca.py) / x + (Ca.c.cot === "d" ? 40 : 0) + Math.max(0, Ca.c.lado === "esq" ? Ca.px - A : A - Ca.px) * 0.5 / x + (v ? N(Ca) : 0); }
+function P(Ca) { var Da = O(Ca); for (var Ea = 0; Ea < F.length; Ea++) if (F[Ea] !== Ca) Da += L(Ca, F[Ea]); return Da; }
+function Q() { var Ca = 0; for (var Da = 0; Da < F.length; Da++) { Ca += O(F[Da]); for (var Ea = Da + 1; Ea < F.length; Ea++) Ca += L(F[Da], F[Ea]); } return Ca; }
+function R(Ca) {
+var Da = [], Ea = 0, Fa = [], Ga, Ha = 0;
+for (Ga = 0; Ga < Ca.length; Ga++) {
+Fa.push(Ea); Da.push([Ca[Ga].c.ponto[1] + y * 0.35 - Ea, 1]); Ea += Ca[Ga].alt + z;
+while (Da.length > 1 && Da[Da.length - 2][0] / Da[Da.length - 2][1] > Da[Da.length - 1][0] / Da[Da.length - 1][1]) { var Ia = Da.pop(); Da[Da.length - 1][0] += Ia[0]; Da[Da.length - 1][1] += Ia[1]; }
+}
+var Ja = C - (Ea - z), Ka = Math.min(t.y0 + y, Ja);
+Da.forEach(function (La) { var Ma = j(La[0] / La[1], Ka, Ja); for (var Na = 0; Na < La[1]; Na++, Ha++) { Ca[Ha].c.y = Ma + Fa[Ha]; G(Ca[Ha]); } });
+}
+var S = { esq: [], dir: [] }, T = Math.ceil(F.length / 2) + 1;
+F.forEach(function (Ca) { S[Ca.c.lado].push(Ca); });
+["esq", "dir"].forEach(function (Ca) {
+var Da = Ca === "esq" ? "dir" : "esq";
+while (S[Ca].length > T) {
+S[Ca].sort(function (Fa, Ga) { return Math.abs(Fa.c.ponto[0] - A) - Math.abs(Ga.c.ponto[0] - A); });
+var Ea = S[Ca].shift(); Ea.c.lado = Da; S[Da].push(Ea);
+}
+});
+["esq", "dir"].forEach(function (Ca) { S[Ca].sort(function (Da, Ea) { return Da.c.ponto[1] - Ea.c.ponto[1] || Da.c.ponto[0] - Ea.c.ponto[0]; }); R(S[Ca]); });
+var U = F.length, V = [], W = [], X = [], Y = 20271, Z = 0, _, $;
+function aa(Ca) { Y = (Y * 16807) % 2147483647; return Ca ? Y % Ca : Y / 2147483647; }
+for (_ = 0; _ < U; _++) { F[_].i = _; X[_] = false; }
+function ba() {
+var Ca = 0;
+for (_ = 0; _ < U; _++) { W[_] = O(F[_]); F[_].ladoV = F[_].c.lado; F[_].cotV = F[_].c.cot; for ($ = 0; $ < U; $++) { V[_ * U + $] = _ === $ ? 0 : L(F[_], F[$]); if ($ > _ && V[_ * U + $] >= 200) Ca++; } }
+return Ca;
+}
+function ca() { return { esq: S.esq.slice(), dir: S.dir.slice(), cot: F.map(function (Ca) { return Ca.c.cot; }) }; }
+function da(Ca) { ["esq", "dir"].forEach(function (Da) { S[Da] = Ca[Da].slice(); S[Da].forEach(function (Ea) { Ea.c.lado = Da; Ea.c.cot = Ca.cot[Ea.i]; }); R(S[Da]); }); }
+function ea(Ca) {
+var Da = [], Ea = [], Fa = [], Ga = 0, Ha, Ia, Ja, Ka;
+Ca.forEach(function (La) { La.forEach(function (Ma) { Da.push([Ma, Ma.c.y, Ma.ladoV, Ma.cotV]); }); R(La); });
+Da.forEach(function (La) { var Ma = La[0]; if (Math.abs(Ma.c.y - La[1]) > 1e-9 || Ma.c.lado !== La[2] || Ma.c.cot !== La[3]) { Ea.push(Ma); X[Ma.i] = true; } });
+for (Ha = 0; Ha < Ea.length; Ha++) {
+Ja = Ea[Ha]; Ka = O(Ja); Ga += Ka - W[Ja.i]; Fa.push(Ja.i, -1, Ka);
+for (Ia = 0; Ia < U; Ia++) { if (Ia === Ja.i || (X[Ia] && Ia < Ja.i)) continue; Ka = L(Ja, F[Ia]); Ga += Ka - V[Ja.i * U + Ia]; Fa.push(Ja.i, Ia, Ka); }
+}
+Ea.forEach(function (La) { X[La.i] = false; }); Z++;
+return { d: Ga, cand: Fa, mex: Ea };
+}
+function fa(Ca) {
+for (var Da = 0; Da < Ca.cand.length; Da += 3) { var Ea = Ca.cand[Da], Fa = Ca.cand[Da + 1], Ga = Ca.cand[Da + 2]; if (Fa < 0) W[Ea] = Ga; else { V[Ea * U + Fa] = Ga; V[Fa * U + Ea] = Ga; } }
+Ca.mex.forEach(function (Ha) { Ha.ladoV = Ha.c.lado; Ha.cotV = Ha.c.cot; });
+}
+function ga() { da(ka); if (!ba() && na > 1) return false; ia = ja; ma = 0; na++; return true; }
+function ha(Ca, Da) { var Ea = 0; while (Ea < Ca.length && Ca[Ea].c.ponto[1] < Da.c.ponto[1]) Ea++; Ca.splice(j(Ea + aa(5) - 2, 0, Ca.length), 0, Da); }
+ba();
+var ia = Q(), ja = ia, ka = ca(), la = U < (v ? 1 : 3) ? 0 : Math.min(14000, Math.max(8000, 380 * U));
+for (var ma = 0, na = 1; ma < la || (na < 4 && ga()); ma++) {
+var oa = 90 * Math.pow(0.012, ma / la), pa = F[aa(U)], qa = pa.c.lado, ra = qa === "esq" ? "dir" : "esq", sa = S[qa], ta = sa.indexOf(pa), ua = aa(10), va = sa.slice(), wa = null, xa;
+if (ua < 4) { xa = j(ta + (aa(2) ? 1 : -1) * (1 + aa(3)), 0, sa.length - 1); if (xa === ta) continue; va[ta] = sa[xa]; va[xa] = pa; }
+else if (ua < 7) { xa = aa(sa.length); if (xa === ta) continue; va.splice(ta, 1); va.splice(xa, 0, pa); }
+else if (ua < 8) pa.c.cot = pa.c.cot === "o" ? "d" : "o";
+else {
+var ya = ua === 9 && S[ra].length ? S[ra][aa(S[ra].length)] : null;
+if (Math.abs(pa.c.ponto[0] - A) > 0.5 * B || (ya ? Math.abs(ya.c.ponto[0] - A) > 0.5 * B : S[ra].length >= T)) continue;
+wa = S[ra].slice(); va.splice(ta, 1); if (ya) wa.splice(wa.indexOf(ya), 1);
+ha(wa, pa); pa.c.lado = ra; if (ya) { ha(va, ya); ya.c.lado = qa; }
+}
+var za = ea(wa ? [va, wa] : [va]);
+if (za.d <= 0 || aa() < Math.exp(-za.d / oa)) {
+fa(za); S[qa] = va; if (wa) S[ra] = wa; ia += za.d;
+if (ia < ja - 0.01) { ja = ia; ka = ca(); }
+} else { pa.c.lado = pa.ladoV; pa.c.cot = pa.cotV; if (wa) S[ra].forEach(function (Ca) { Ca.c.lado = ra; }); R(sa); if (wa) R(S[ra]); }
+}
+da(ka);
+var Aa = { esq: 0, dir: 0 };
+["esq", "dir"].forEach(function (Ca) { S[Ca].forEach(function (Da) { Da.c.x = h(Da.c.x); Da.c.y = h(Da.c.y); Aa[Ca] = Math.max(Aa[Ca], Da.w + 8 * x); }); });
+function Ba(Ca) { return Ca.c; }
+return { chamadas: S.esq.map(Ba).concat(S.dir.map(Ba)), larguraEsq: Aa.esq, larguraDir: Aa.dir, custo: Math.round(ja), contas: Z };
+},
+elementos: function (s) {
+var t = s.escala / 1000, u = s.recorte, v = { quebras: [], pontas: [], faixa: [], camadas: [], bordas: [] };
+var w = 1e-5;
+var x = {}, y = [];
+["topo", "base", "esq", "dir"].forEach(function (F) { x[F] = { piso: [], resto: [] }; });
+f(s.cortes).forEach(function (F) {
+if (!F || !F.fechado) return;
+var G = i(F.t || F.ifc), H = /WALL|SLAB|COLUMN|BEAM|ROOF/i.test(G), I = /PIPESEGMENT/i.test(G) && /\|inst:/.test(i(F.k));
+if (!H && !I) return;
+if (!F.semContorno) return;
+for (var J = 0; J < F.pts.length; J++) {
+var K = F.pts[J], L = F.pts[(J + 1) % F.pts.length], M = null, N, O;
+if (Math.abs(K[1] - u.y0) < w && Math.abs(L[1] - u.y0) < w) { M = "topo"; N = Math.min(K[0], L[0]); O = Math.max(K[0], L[0]); }
+else if (Math.abs(K[1] - u.y1) < w && Math.abs(L[1] - u.y1) < w) { M = "base"; N = Math.min(K[0], L[0]); O = Math.max(K[0], L[0]); }
+else if (Math.abs(K[0] - u.x0) < w && Math.abs(L[0] - u.x0) < w) { M = "esq"; N = Math.min(K[1], L[1]); O = Math.max(K[1], L[1]); }
+else if (Math.abs(K[0] - u.x1) < w && Math.abs(L[0] - u.x1) < w) { M = "dir"; N = Math.min(K[1], L[1]); O = Math.max(K[1], L[1]); }
+if (!M || O - N < 1e-4) continue;
+if (I) { y.push({ lado: M, e0: N, e1: O, key: F.k, u: F.u }); continue; }
+x[M][/SLAB/i.test(G) ? "piso" : "resto"].push([N, O]);
+}
+});
+["topo", "base", "esq", "dir"].forEach(function (F) {
+["piso", "resto"].forEach(function (G) {
+var H = x[F][G].slice().sort(function (J, K) { return J[0] - K[0]; }), I = [];
+H.forEach(function (J) { var K = I[I.length - 1]; if (K && J[0] <= K[1] + 0.004) K[1] = Math.max(K[1], J[1]); else I.push([J[0], J[1]]); });
+I.forEach(function (J) { v.bordas.push({ lado: F, a: J[0], b: J[1] }); v.quebras.push(r.quebraPontos(F, J[0], J[1], u, t)); });
+});
+});
+var z = {};
+y.sort(function (F, G) { return (G.e1 - G.e0) - (F.e1 - F.e0); });
+y.forEach(function (F) {
+var G = F.lado + "|" + F.u;
+if (z[G]) return; z[G] = 1;
+var H = F.e1 - F.e0; if (H > 0.35) return;
+var I = (F.e0 + F.e1) / 2, J = F.lado === "topo" || F.lado === "base";
+var K = J ? [I, F.lado === "topo" ? u.y0 : u.y1] : [F.lado === "esq" ? u.x0 : u.x1, I];
+var L = F.lado === "topo" ? [0, -1] : F.lado === "base" ? [0, 1] : F.lado === "esq" ? [-1, 0] : [1, 0];
+var M = (s.estilos || {})[F.key] || {}, N = s.corDe ? s.corDe(F.u) : null;
+v.pontas.push({ q: K, fora: L, r: H / 2, cor: r.corCheia(N || M.corPreench || "#888888"), u: F.u });
+});
+var A = s.estado && s.linha ? this.paredesCortadas(s.estado, s.linha) : [];
+var B = {};
+f(s.cortes).forEach(function (F) {
+if (!F || !F.fechado || !/WALL/i.test(i(F.t || F.ifc))) return;
+var G = Infinity, H = -Infinity, I = Infinity, J = -Infinity;
+F.pts.forEach(function (K) { G = Math.min(G, K[0]); H = Math.max(H, K[0]); I = Math.min(I, K[1]); J = Math.max(J, K[1]); });
+A.forEach(function (K) {
+var L = Math.max(G, K.x0), M = Math.min(H, K.x1);
+if (M - L < 0.02) return;
+var N = B[K.id] || (B[K.id] = { x0: L, x1: M, y0: I, y1: J, w: K });
+N.y0 = Math.min(N.y0, I); N.y1 = Math.max(N.y1, J); N.x0 = Math.min(N.x0, L); N.x1 = Math.max(N.x1, M);
+});
+});
+Object.keys(B).forEach(function (F) {
+var G = B[F];
+G.w.camadas.forEach(function (H) {
+var I = Math.max(H.x0, G.x0), J = Math.min(H.x1, G.x1);
+if (J - I < 0.003) return;
+v.camadas.push({ x0: I, x1: J, y0: G.y0, y1: G.y1, nucleo: H.face === "nucleo" });
+});
+});
+if (s.acabado) {
+var C = -s.piso, D = 2.2 * t;
+var E = [];
+f(s.cortes).forEach(function (F) {
+if (!F || !F.fechado || !/SLAB/i.test(i(F.t || F.ifc))) return;
+var G = Infinity, H = -Infinity, I = Infinity;
+F.pts.forEach(function (J) { G = Math.min(G, J[0]); H = Math.max(H, J[0]); I = Math.min(I, J[1]); });
+if (Math.abs(I - C) < 0.01) E.push([G, H]);
+});
+E.sort(function (F, G) { return F[0] - G[0]; });
+E.forEach(function (F) {
+var G = [[F[0], F[1]]];
+A.forEach(function (H) {
+var I = [];
+G.forEach(function (J) {
+if (H.x1 <= J[0] || H.x0 >= J[1]) { I.push(J); return; }
+if (H.x0 > J[0]) I.push([J[0], H.x0]);
+if (H.x1 < J[1]) I.push([H.x1, J[1]]);
+});
+G = I;
+});
+G.forEach(function (H) { if (H[1] - H[0] > 0.01) v.faixa.push({ x0: H[0], x1: H[1], y0: C, y1: C + D }); });
+});
+}
+return v;
+},
+quebraPontos: function (s, t, u, v, w) {
+var x = s === "topo" || s === "base", y = s === "topo" ? v.y0 : s === "base" ? v.y1 : s === "esq" ? v.x0 : v.x1;
+var z = 3 * w, A = t - z, B = u + z, C = (t + u) / 2;
+var D = B - A, E = Math.min(2.0 * w, D * 0.18), F = Math.min(3.0 * w, D * 0.3);
+var G = [[A, 0], [C - E, 0], [C - E * 0.35, -F], [C + E * 0.35, F], [C + E, 0], [B, 0]];
+return G.map(function (H) { return x ? [H[0], y + H[1]] : [y + H[1], H[0]]; });
+},
+corCheia: function (s) {
+var t = /^#?([0-9a-f]{6})$/i.exec(i(s)); if (!t) return "#888888";
+var u = [parseInt(t[1].slice(0, 2), 16), parseInt(t[1].slice(2, 4), 16), parseInt(t[1].slice(4), 16)], v = Math.max(u[0], u[1], u[2], 1);
+return "#" + u.map(function (w) { var x = Math.min(255, Math.round(w * 0.8 * 255 / v)).toString(16); return x.length < 2 ? "0" + x : x; }).join("");
+},
+pontaSVG: function (s) {
+var t = s.fora, u = [-t[1], t[0]], v = s.r, w = v * 0.75;
+function x(C, D) { return (s.q[0] + u[0] * C + t[0] * D).toFixed(5) + " " + (s.q[1] + u[1] * C + t[1] * D).toFixed(5); }
+var y = "M" + x(-v, 0) + "C" + x(-v, w) + " " + x(0, w) + " " + x(0, 0) + "Z";
+var z = "M" + x(0, 0) + "C" + x(0, -w) + " " + x(v, -w) + " " + x(v, 0) + "Z";
+var A = "M" + x(0, 0) + "C" + x(0, w) + " " + x(v, w) + " " + x(v, 0) + "C" + x(v, -w) + " " + x(0, -w) + " " + x(0, 0) + "Z";
+var B = "M" + x(-v, 0) + "C" + x(-v, w) + " " + x(0, w) + " " + x(0, 0) + "C" + x(0, -w) + " " + x(v, -w) + " " + x(v, 0);
+return { lobo: y, recuo: z, boca: A, contorno: B };
+}
+};
+a.DetalheCorte = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

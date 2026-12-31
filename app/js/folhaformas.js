@@ -1,185 +1,162 @@
-/* =====================================================================
- * folhaformas.js — FORMAS DA FOLHA (26/12/2026): polilinha, arco, elipse, polígono regular, seta e hachura, registradas no
- * FolhaDesenho (js/folhadesenho.js). Cada forma só diz duas coisas: como NORMALIZAR (a lista branca do que vai para o registro)
- * e quais PRIMITIVAS desenha. O SVG sai das primitivas (svgPrim) e o DXF também: tela = PDF vetorial = DXF.
- * ⚠ Formas por pontos guardam `pts` RELATIVOS a x,y: mover o bloco (setas, arraste, prender no papel ao trocar de folha)
- * só muda x,y e o desenho vai junto.
- * Teste: node tools/test-folha-formas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var FD = global.FolhaDesenho, G = global.FolhaGeom;
-  if (!FD || !G) return;
-  var r3 = G.r3, TETO_PTS = 600;
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var n = +v; return isFinite(n) ? n : d; }
-  function cor(v, d) { v = txt(v); return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : d; }
-  function lim(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function n3(v) { return String(r3(v)); }
-  function lerPts(a) {
-    var out = [];
-    (a && a.length ? a : []).forEach(function (p) { if (out.length < TETO_PTS && p && isFinite(+p[0]) && isFinite(+p[1])) out.push([+p[0], +p[1]]); });
-    return out;
-  }
-  function estiloBase(b, o) { o.esp = r3(lim(num(b.esp, 0.35), 0.05, 5)); o.cor = cor(b.cor, "#000000"); o.trac = b.trac === true; }
-  /* pontos absolutos (x+pts) → x,y = canto da caixa, pts relativos a ele (idempotente) */
-  function assentar(o, abs, cx) {
-    var c = cx || G.caixa(abs);
-    o.x = r3(c.x); o.y = r3(c.y); o.w = r3(c.w); o.h = r3(c.h); o.pts = abs.map(function (p) { return [r3(p[0] - c.x), r3(p[1] - c.y)]; });
-    return o;
-  }
-  function absPts(b) { return (b.pts || []).map(function (p) { return [r3(b.x + p[0]), r3(b.y + p[1])]; }); }
-  function deB(b) { var x = num(b.x, 0), y = num(b.y, 0); return lerPts(b.pts).map(function (p) { return [x + p[0], y + p[1]]; }); }
-  function pontosDistintos(a) { var out = []; a.forEach(function (p) { var u = out[out.length - 1]; if (!u || G.dist(u, p) > 0.01) out.push(p); }); return out; }
-
-  var FORMAS = {};
-
-  FORMAS.polilinha = {
-    rotulo: "Polilinha",
-    normalizar: function (b, o) {
-      var a = pontosDistintos(deB(b)); if (a.length < 2) return null;
-      estiloBase(b, o); o.fechada = b.fechada === true && a.length > 2; o.preench = o.fechada ? cor(b.preench, "") : "";
-      return assentar(o, a);
-    },
-    primitivas: function (b) { return [{ t: "poli", pts: absPts(b), fechada: !!b.fechada, preench: b.preench || "" }]; }
-  };
-
-  FORMAS.arco = {
-    rotulo: "Arco",
-    normalizar: function (b, o) {
-      var a = deB(b); if (a.length !== 3) return null;
-      var q = G.arco3(a[0], a[1], a[2]); if (!q) return null;
-      estiloBase(b, o);
-      return assentar(o, a, G.caixaArco(q));
-    },
-    primitivas: function (b) { var a = absPts(b), q = G.arco3(a[0], a[1], a[2]); return q ? [{ t: "arco", x: q.x, y: q.y, r: q.r, a0: q.a0, a1: q.a1 }] : []; }
-  };
-
-  /* elipse: raios e giro (anti-horário). A caixa é a da elipse girada; o centro é o meio da caixa. */
-  function meiaCaixa(rx, ry, ang) { var a = ang * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [Math.sqrt(rx * rx * c * c + ry * ry * s * s), Math.sqrt(rx * rx * s * s + ry * ry * c * c)]; }
-  function elipsePontos(cx, cy, rx, ry, ang, n) {
-    var a = ang * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), out = [];
-    for (var i = 0; i < n; i++) { var t = 2 * Math.PI * i / n, u = rx * Math.cos(t), v = ry * Math.sin(t); out.push([r3(cx + u * ca - v * sa), r3(cy - (u * sa + v * ca))]); }
-    return out;
-  }
-  FORMAS.elipse = {
-    rotulo: "Elipse",
-    normalizar: function (b, o) {
-      var rx = num(b.rx, num(b.w, 0) / 2), ry = num(b.ry, num(b.h, 0) / 2); if (!(rx >= 0.5 && ry >= 0.5)) return null;
-      estiloBase(b, o); o.rx = r3(rx); o.ry = r3(ry); o.ang = r3(G.volta(num(b.ang, 0))); o.preench = cor(b.preench, "");
-      var m = meiaCaixa(o.rx, o.ry, o.ang), cx = b.cx != null ? num(b.cx, 0) : num(b.x, 0) + num(b.w, 2 * m[0]) / 2, cy = b.cy != null ? num(b.cy, 0) : num(b.y, 0) + num(b.h, 2 * m[1]) / 2;
-      o.x = r3(cx - m[0]); o.y = r3(cy - m[1]); o.w = r3(2 * m[0]); o.h = r3(2 * m[1]);
-      return o;
-    },
-    primitivas: function (b) {
-      var cx = b.x + b.w / 2, cy = b.y + b.h / 2, P = elipsePontos(cx, cy, b.rx, b.ry, b.ang || 0, 96);
-      return [{ t: "poli", pts: P, fechada: true, preench: b.preench || "", curva: true, centro: [r3(cx), r3(cy)] }];
-    }
-  };
-
-  FORMAS.poligono = {
-    rotulo: "Polígono regular",
-    normalizar: function (b, o) {
-      var r = num(b.r, Math.max(num(b.w, 0), num(b.h, 0)) / 2); if (!(r >= 0.5)) return null;
-      estiloBase(b, o); o.lados = Math.round(lim(num(b.lados, 6), 3, 64)); o.r = r3(r); o.ang = r3(G.volta(num(b.ang, 90))); o.preench = cor(b.preench, "");
-      var cx = b.cx != null ? num(b.cx, 0) : num(b.x, 0) + num(b.w, 2 * r) / 2, cy = b.cy != null ? num(b.cy, 0) : num(b.y, 0) + num(b.h, 2 * r) / 2;
-      o.x = r3(cx - r); o.y = r3(cy - r); o.w = o.h = r3(2 * r);
-      return o;
-    },
-    primitivas: function (b) {
-      var c = [b.x + b.w / 2, b.y + b.h / 2], P = [];
-      for (var i = 0; i < b.lados; i++) P.push(G.polar(c, b.r, (b.ang || 0) + 360 * i / b.lados));
-      return [{ t: "poli", pts: P, fechada: true, preench: b.preench || "" }];
-    }
-  };
-
-  /* a ponta cheia de uma seta: o triângulo em `ponta`, vindo de `de` */
-  function cabeca(de, ponta, tam, corP) {
-    var d = G.dist(de, ponta); if (d < 0.01) return null;
-    var ux = (ponta[0] - de[0]) / d, uy = (ponta[1] - de[1]) / d, bx = ponta[0] - ux * tam, by = ponta[1] - uy * tam, m = tam * 0.3;
-    return { t: "poli", pts: [[r3(ponta[0]), r3(ponta[1])], [r3(bx - uy * m), r3(by + ux * m)], [r3(bx + uy * m), r3(by - ux * m)]], fechada: true, preench: corP, trac: false, ponta: true };
-  }
-  FORMAS.seta = {
-    rotulo: "Seta",
-    normalizar: function (b, o) {
-      var a = pontosDistintos(deB(b)); if (a.length < 2) return null;
-      estiloBase(b, o); o.cab = r3(lim(num(b.cab, 3), 0.8, 15)); o.ambas = b.ambas === true;
-      return assentar(o, a);
-    },
-    primitivas: function (b) {
-      var P = absPts(b), n = P.length, out = [{ t: "poli", pts: P, fechada: false }], k = cabeca(P[n - 2], P[n - 1], b.cab, b.cor || "#000000");
-      if (k) out.push(k);
-      if (b.ambas) { var k2 = cabeca(P[1], P[0], b.cab, b.cor || "#000000"); if (k2) out.push(k2); }
-      return out;
-    }
-  };
-
-  FORMAS.hachura = {
-    rotulo: "Hachura",
-    normalizar: function (b, o) {
-      var a = pontosDistintos(deB(b)); if (a.length < 3) return null;
-      estiloBase(b, o); o.esp = r3(lim(num(b.esp, 0.13), 0.05, 2));
-      o.padrao = G.PADROES[b.padrao] ? b.padrao : "Diagonal ascendente"; o.fator = r3(lim(num(b.fator, 1), 0.25, 8)); o.angulo = r3(lim(num(b.angulo, 0), -180, 180));
-      o.borda = b.borda !== false; o.trac = false;
-      return assentar(o, a);
-    },
-    primitivas: function (b) {
-      var pol = absPts(b), H = G.hachura(b.padrao, pol, b.fator, b.angulo), out = [], c = b.cor || "#000000";
-      if (H.solido || H.cinza) out.push({ t: "poli", pts: pol, fechada: true, preench: H.cinza ? "#c8c8c8" : c, semTraco: true });
-      H.linhas.forEach(function (l) { out.push({ t: "linha", p: l, motivo: true }); });
-      H.polis.forEach(function (p) { out.push({ t: "poli", pts: p, fechada: false, motivo: true }); });
-      H.pontos.forEach(function (p) { out.push({ t: "circulo", x: p.x, y: p.y, r: p.r, cheio: true, motivo: true }); });
-      if (b.borda) out.push({ t: "poli", pts: pol, fechada: true, esp: Math.max(0.25, b.esp) });
-      else out.push({ t: "poli", pts: pol, fechada: true, so: "encaixe" });   /* sem borda: o contorno só serve para clicar e encaixar */
-      return out;
-    }
-  };
-
-  /* ------------------------------------------------------------ SVG das primitivas (mm). o = { x, y (origem), editor } */
-  function svgPrim(b, P, o) {
-    o = o || {}; var ox = o.x || 0, oy = o.y || 0, s = "", hit = "", c = b.cor || "#000000", esp = b.esp || 0.35;
-    function pts(a) { return a.map(function (p) { return n3(p[0] - ox) + "," + n3(p[1] - oy); }).join(" "); }
-    function traco(q) {
-      if (q.semTraco) return ' stroke="none"';
-      var w = q.esp || esp, t = b.trac && q.trac !== false;
-      /* a primitiva pode trazer a própria cor e o próprio tracejado (detalhes da biblioteca) */
-      if (q.dash) return ' stroke="' + (q.cor || c) + '" stroke-width="' + n3(w) + '" stroke-dasharray="' + esc(q.dash) + '"';
-      return ' stroke="' + (q.cor || c) + '" stroke-width="' + n3(q.ponta ? Math.min(w, 0.25) : w) + '"' + (t ? ' stroke-dasharray="' + n3(Math.max(2, w * 6)) + " " + n3(Math.max(1, w * 3)) + '"' : "") + ' stroke-linejoin="round" stroke-linecap="butt"';
-    }
-    var H = ' stroke="transparent" stroke-width="3" style="pointer-events:stroke"';
-    P.forEach(function (q) {
-      var fill = q.preench ? q.preench : "none";
-      if (q.t === "linha") {
-        s += '<line x1="' + n3(q.p[0] - ox) + '" y1="' + n3(q.p[1] - oy) + '" x2="' + n3(q.p[2] - ox) + '" y2="' + n3(q.p[3] - oy) + '"' + traco(q) + "/>";
-        if (o.editor && !q.motivo) hit += '<line x1="' + n3(q.p[0] - ox) + '" y1="' + n3(q.p[1] - oy) + '" x2="' + n3(q.p[2] - ox) + '" y2="' + n3(q.p[3] - oy) + '" fill="none"' + H + "/>";
-      } else if (q.t === "poli") {
-        var tag = q.fechada ? "polygon" : "polyline";
-        if (q.so !== "encaixe") s += "<" + tag + ' points="' + pts(q.pts) + '" fill="' + fill + '"' + traco(q) + "/>";
-        if (o.editor && !q.motivo) hit += "<" + tag + ' points="' + pts(q.pts) + '" fill="' + (q.so === "encaixe" || q.preench || b.forma === "hachura" ? "transparent" : "none") + '"' + (q.so === "encaixe" || q.preench || b.forma === "hachura" ? ' stroke="transparent" stroke-width="3" style="pointer-events:all"' : H) + "/>";
-      } else if (q.t === "circulo") {
-        s += '<circle cx="' + n3(q.x - ox) + '" cy="' + n3(q.y - oy) + '" r="' + n3(q.r) + '"' + (q.cheio ? ' fill="' + (q.cor || c) + '" stroke="none"' : ' fill="' + fill + '"' + traco(q)) + "/>";
-        if (o.editor && !q.motivo) hit += '<circle cx="' + n3(q.x - ox) + '" cy="' + n3(q.y - oy) + '" r="' + n3(q.r) + '" fill="none"' + H + "/>";
-      } else if (q.t === "arco") {
-        var a = G.polar([q.x, q.y], q.r, q.a0), z = G.polar([q.x, q.y], q.r, q.a1), sw = G.volta(q.a1 - q.a0);
-        var d = "M" + n3(a[0] - ox) + " " + n3(a[1] - oy) + " A" + n3(q.r) + " " + n3(q.r) + " 0 " + (sw > 180 ? 1 : 0) + " 0 " + n3(z[0] - ox) + " " + n3(z[1] - oy);
-        s += '<path d="' + d + '" fill="none"' + traco(q) + "/>";
-        if (o.editor) hit += '<path d="' + d + '" fill="none"' + H + "/>";
-      } else if (q.t === "texto") {
-        var x = n3(q.x - ox), y = n3(q.y - oy);
-        s += '<text x="' + x + '" y="' + y + '" font-size="' + n3(q.h) + '" text-anchor="' + (q.ancora || "middle") + '"' + (q.negrito ? ' font-weight="bold"' : "") + (q.italico ? ' font-style="italic"' : "") + ' fill="' + (q.cor || c) + '"' + (q.ang ? ' transform="rotate(' + n3(-q.ang) + " " + x + " " + y + ')"' : "") + ">" + esc(q.s) + "</text>";
-      }
-    });
-    return s + hit;
-  }
-
-  function registrar(nome, def) {
-    FD.registrar(nome, { rotulo: def.rotulo, normalizar: def.normalizar, primitivas: def.primitivas, svg: def.svg || function (b, o) { return svgPrim(b, def.primitivas(b), o); }, porPontos: def.porPontos });
-  }
-  Object.keys(FORMAS).forEach(function (k) { FORMAS[k].porPontos = k === "polilinha" || k === "arco" || k === "seta" || k === "hachura"; registrar(k, FORMAS[k]); });
-
-  var API = { NOMES: Object.keys(FORMAS), svgPrim: svgPrim, registrar: registrar, absPts: absPts, elipsePontos: elipsePontos, cabeca: cabeca };
-  global.FolhaFormas = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:92e0d4cf16c81070f65c7a3eabb1f6dd:72fecabb98ef6394afd89282a6681f38*/
+(function (a) {
+"use strict";
+var b = a.FolhaDesenho, c = a.FolhaGeom;
+if (!b || !c) return;
+var d = c.r3, e = 600;
+function f(y) { return y == null ? "" : String(y); }
+function g(y, z) { var A = +y; return isFinite(A) ? A : z; }
+function h(y, z) { y = f(y); return /^#[0-9a-fA-F]{6}$/.test(y) ? y.toLowerCase() : z; }
+function i(y, z, A) { return Math.max(z, Math.min(A, y)); }
+function j(y) { return f(y).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function k(y) { return String(d(y)); }
+function l(y) {
+var z = [];
+(y && y.length ? y : []).forEach(function (A) { if (z.length < e && A && isFinite(+A[0]) && isFinite(+A[1])) z.push([+A[0], +A[1]]); });
+return z;
+}
+function m(y, z) { z.esp = d(i(g(y.esp, 0.35), 0.05, 5)); z.cor = h(y.cor, "#000000"); z.trac = y.trac === true; }
+function n(y, z, A) {
+var B = A || c.caixa(z);
+y.x = d(B.x); y.y = d(B.y); y.w = d(B.w); y.h = d(B.h); y.pts = z.map(function (C) { return [d(C[0] - B.x), d(C[1] - B.y)]; });
+return y;
+}
+function o(y) { return (y.pts || []).map(function (z) { return [d(y.x + z[0]), d(y.y + z[1])]; }); }
+function p(y) { var z = g(y.x, 0), A = g(y.y, 0); return l(y.pts).map(function (B) { return [z + B[0], A + B[1]]; }); }
+function q(y) { var z = []; y.forEach(function (A) { var B = z[z.length - 1]; if (!B || c.dist(B, A) > 0.01) z.push(A); }); return z; }
+var r = {};
+r.polilinha = {
+rotulo: "Polilinha",
+normalizar: function (y, z) {
+var A = q(p(y)); if (A.length < 2) return null;
+m(y, z); z.fechada = y.fechada === true && A.length > 2; z.preench = z.fechada ? h(y.preench, "") : "";
+return n(z, A);
+},
+primitivas: function (y) { return [{ t: "poli", pts: o(y), fechada: !!y.fechada, preench: y.preench || "" }]; }
+};
+r.arco = {
+rotulo: "Arco",
+normalizar: function (y, z) {
+var A = p(y); if (A.length !== 3) return null;
+var B = c.arco3(A[0], A[1], A[2]); if (!B) return null;
+m(y, z);
+return n(z, A, c.caixaArco(B));
+},
+primitivas: function (y) { var z = o(y), A = c.arco3(z[0], z[1], z[2]); return A ? [{ t: "arco", x: A.x, y: A.y, r: A.r, a0: A.a0, a1: A.a1 }] : []; }
+};
+function s(y, z, A) { var B = A * Math.PI / 180, C = Math.cos(B), D = Math.sin(B); return [Math.sqrt(y * y * C * C + z * z * D * D), Math.sqrt(y * y * D * D + z * z * C * C)]; }
+function t(y, z, A, B, C, D) {
+var E = C * Math.PI / 180, F = Math.cos(E), G = Math.sin(E), H = [];
+for (var I = 0; I < D; I++) { var J = 2 * Math.PI * I / D, K = A * Math.cos(J), L = B * Math.sin(J); H.push([d(y + K * F - L * G), d(z - (K * G + L * F))]); }
+return H;
+}
+r.elipse = {
+rotulo: "Elipse",
+normalizar: function (y, z) {
+var A = g(y.rx, g(y.w, 0) / 2), B = g(y.ry, g(y.h, 0) / 2); if (!(A >= 0.5 && B >= 0.5)) return null;
+m(y, z); z.rx = d(A); z.ry = d(B); z.ang = d(c.volta(g(y.ang, 0))); z.preench = h(y.preench, "");
+var C = s(z.rx, z.ry, z.ang), D = y.cx != null ? g(y.cx, 0) : g(y.x, 0) + g(y.w, 2 * C[0]) / 2, E = y.cy != null ? g(y.cy, 0) : g(y.y, 0) + g(y.h, 2 * C[1]) / 2;
+z.x = d(D - C[0]); z.y = d(E - C[1]); z.w = d(2 * C[0]); z.h = d(2 * C[1]);
+return z;
+},
+primitivas: function (y) {
+var z = y.x + y.w / 2, A = y.y + y.h / 2, B = t(z, A, y.rx, y.ry, y.ang || 0, 96);
+return [{ t: "poli", pts: B, fechada: true, preench: y.preench || "", curva: true, centro: [d(z), d(A)] }];
+}
+};
+r.poligono = {
+rotulo: "Polígono regular",
+normalizar: function (y, z) {
+var A = g(y.r, Math.max(g(y.w, 0), g(y.h, 0)) / 2); if (!(A >= 0.5)) return null;
+m(y, z); z.lados = Math.round(i(g(y.lados, 6), 3, 64)); z.r = d(A); z.ang = d(c.volta(g(y.ang, 90))); z.preench = h(y.preench, "");
+var B = y.cx != null ? g(y.cx, 0) : g(y.x, 0) + g(y.w, 2 * A) / 2, C = y.cy != null ? g(y.cy, 0) : g(y.y, 0) + g(y.h, 2 * A) / 2;
+z.x = d(B - A); z.y = d(C - A); z.w = z.h = d(2 * A);
+return z;
+},
+primitivas: function (y) {
+var z = [y.x + y.w / 2, y.y + y.h / 2], A = [];
+for (var B = 0; B < y.lados; B++) A.push(c.polar(z, y.r, (y.ang || 0) + 360 * B / y.lados));
+return [{ t: "poli", pts: A, fechada: true, preench: y.preench || "" }];
+}
+};
+function u(y, z, A, B) {
+var C = c.dist(y, z); if (C < 0.01) return null;
+var D = (z[0] - y[0]) / C, E = (z[1] - y[1]) / C, F = z[0] - D * A, G = z[1] - E * A, H = A * 0.3;
+return { t: "poli", pts: [[d(z[0]), d(z[1])], [d(F - E * H), d(G + D * H)], [d(F + E * H), d(G - D * H)]], fechada: true, preench: B, trac: false, ponta: true };
+}
+r.seta = {
+rotulo: "Seta",
+normalizar: function (y, z) {
+var A = q(p(y)); if (A.length < 2) return null;
+m(y, z); z.cab = d(i(g(y.cab, 3), 0.8, 15)); z.ambas = y.ambas === true;
+return n(z, A);
+},
+primitivas: function (y) {
+var z = o(y), A = z.length, B = [{ t: "poli", pts: z, fechada: false }], C = u(z[A - 2], z[A - 1], y.cab, y.cor || "#000000");
+if (C) B.push(C);
+if (y.ambas) { var D = u(z[1], z[0], y.cab, y.cor || "#000000"); if (D) B.push(D); }
+return B;
+}
+};
+r.hachura = {
+rotulo: "Hachura",
+normalizar: function (y, z) {
+var A = q(p(y)); if (A.length < 3) return null;
+m(y, z); z.esp = d(i(g(y.esp, 0.13), 0.05, 2));
+z.padrao = c.PADROES[y.padrao] ? y.padrao : "Diagonal ascendente"; z.fator = d(i(g(y.fator, 1), 0.25, 8)); z.angulo = d(i(g(y.angulo, 0), -180, 180));
+z.borda = y.borda !== false; z.trac = false;
+return n(z, A);
+},
+primitivas: function (y) {
+var z = o(y), A = c.hachura(y.padrao, z, y.fator, y.angulo), B = [], C = y.cor || "#000000";
+if (A.solido || A.cinza) B.push({ t: "poli", pts: z, fechada: true, preench: A.cinza ? "#c8c8c8" : C, semTraco: true });
+A.linhas.forEach(function (D) { B.push({ t: "linha", p: D, motivo: true }); });
+A.polis.forEach(function (D) { B.push({ t: "poli", pts: D, fechada: false, motivo: true }); });
+A.pontos.forEach(function (D) { B.push({ t: "circulo", x: D.x, y: D.y, r: D.r, cheio: true, motivo: true }); });
+if (y.borda) B.push({ t: "poli", pts: z, fechada: true, esp: Math.max(0.25, y.esp) });
+else B.push({ t: "poli", pts: z, fechada: true, so: "encaixe" });
+return B;
+}
+};
+function v(y, z, A) {
+A = A || {}; var B = A.x || 0, C = A.y || 0, D = "", E = "", F = y.cor || "#000000", G = y.esp || 0.35;
+function H(K) { return K.map(function (L) { return k(L[0] - B) + "," + k(L[1] - C); }).join(" "); }
+function I(K) {
+if (K.semTraco) return ' stroke="none"';
+var L = K.esp || G, M = y.trac && K.trac !== false;
+if (K.dash) return ' stroke="' + (K.cor || F) + '" stroke-width="' + k(L) + '" stroke-dasharray="' + j(K.dash) + '"';
+return ' stroke="' + (K.cor || F) + '" stroke-width="' + k(K.ponta ? Math.min(L, 0.25) : L) + '"' + (M ? ' stroke-dasharray="' + k(Math.max(2, L * 6)) + " " + k(Math.max(1, L * 3)) + '"' : "") + ' stroke-linejoin="round" stroke-linecap="butt"';
+}
+var J = ' stroke="transparent" stroke-width="3" style="pointer-events:stroke"';
+z.forEach(function (K) {
+var L = K.preench ? K.preench : "none";
+if (K.t === "linha") {
+D += '<line x1="' + k(K.p[0] - B) + '" y1="' + k(K.p[1] - C) + '" x2="' + k(K.p[2] - B) + '" y2="' + k(K.p[3] - C) + '"' + I(K) + "/>";
+if (A.editor && !K.motivo) E += '<line x1="' + k(K.p[0] - B) + '" y1="' + k(K.p[1] - C) + '" x2="' + k(K.p[2] - B) + '" y2="' + k(K.p[3] - C) + '" fill="none"' + J + "/>";
+} else if (K.t === "poli") {
+var M = K.fechada ? "polygon" : "polyline";
+if (K.so !== "encaixe") D += "<" + M + ' points="' + H(K.pts) + '" fill="' + L + '"' + I(K) + "/>";
+if (A.editor && !K.motivo) E += "<" + M + ' points="' + H(K.pts) + '" fill="' + (K.so === "encaixe" || K.preench || y.forma === "hachura" ? "transparent" : "none") + '"' + (K.so === "encaixe" || K.preench || y.forma === "hachura" ? ' stroke="transparent" stroke-width="3" style="pointer-events:all"' : J) + "/>";
+} else if (K.t === "circulo") {
+D += '<circle cx="' + k(K.x - B) + '" cy="' + k(K.y - C) + '" r="' + k(K.r) + '"' + (K.cheio ? ' fill="' + (K.cor || F) + '" stroke="none"' : ' fill="' + L + '"' + I(K)) + "/>";
+if (A.editor && !K.motivo) E += '<circle cx="' + k(K.x - B) + '" cy="' + k(K.y - C) + '" r="' + k(K.r) + '" fill="none"' + J + "/>";
+} else if (K.t === "arco") {
+var N = c.polar([K.x, K.y], K.r, K.a0), O = c.polar([K.x, K.y], K.r, K.a1), P = c.volta(K.a1 - K.a0);
+var Q = "M" + k(N[0] - B) + " " + k(N[1] - C) + " A" + k(K.r) + " " + k(K.r) + " 0 " + (P > 180 ? 1 : 0) + " 0 " + k(O[0] - B) + " " + k(O[1] - C);
+D += '<path d="' + Q + '" fill="none"' + I(K) + "/>";
+if (A.editor) E += '<path d="' + Q + '" fill="none"' + J + "/>";
+} else if (K.t === "texto") {
+var R = k(K.x - B), S = k(K.y - C);
+D += '<text x="' + R + '" y="' + S + '" font-size="' + k(K.h) + '" text-anchor="' + (K.ancora || "middle") + '"' + (K.negrito ? ' font-weight="bold"' : "") + (K.italico ? ' font-style="italic"' : "") + ' fill="' + (K.cor || F) + '"' + (K.ang ? ' transform="rotate(' + k(-K.ang) + " " + R + " " + S + ')"' : "") + ">" + j(K.s) + "</text>";
+}
+});
+return D + E;
+}
+function w(y, z) {
+b.registrar(y, { rotulo: z.rotulo, normalizar: z.normalizar, primitivas: z.primitivas, svg: z.svg || function (A, B) { return v(A, z.primitivas(A), B); }, porPontos: z.porPontos });
+}
+Object.keys(r).forEach(function (y) { r[y].porPontos = y === "polilinha" || y === "arco" || y === "seta" || y === "hachura"; w(y, r[y]); });
+var x = { NOMES: Object.keys(r), svgPrim: v, registrar: w, absPts: o, elipsePontos: t, cabeca: u };
+a.FolhaFormas = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

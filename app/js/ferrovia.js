@@ -1,170 +1,135 @@
-/* =====================================================================
- * ferrovia.js — VIA FERROVIÁRIA: curva, trem e via permanente (NativBIM Infraestrutura). Motor PURO (ES5).
- *   Ferrovia.calcular(e) → resultado NativCalc + { curva, trem, via, quantitativos, ... }
- *
- * MÉTODO
- *  - curva: superelevação teórica h = B·V²/(127·R) (B = bitola + boleto), prática = 2/3 da teórica; velocidade máxima
- *    pela aceleração não compensada (0,55 m/s² passageiros; 0 carga carregada); limites de 160 mm (larga) e 100 mm
- *    (estreita), mínimo de 20 mm e rampa de superelevação ≤ 2 mm/m (INFRA PRO-00019);
- *  - trem: resistência de Davis (locomotiva e vagão), de curva (500·b/R nos vagões; Stevenson na locomotiva), de
- *    rampa (1 kgf/t por mm/m), aderência f0/(1 + 0,01·V) e potência;
- *  - via: Zimmermann como no manual didático de ferrovias da UFPR (M máximo e tensão no trilho ≤ 1.500 kgf/cm²),
- *    viga sobre apoio elástico para a carga no dormente, pressão no lastro (65 psi madeira, 85 psi concreto) e
- *    altura de lastro de Talbot h = (16,8·pa/pc)^(4/5), em polegadas e psi.
- * Perfis de trilho: tabela do curso de Estruturas Metálicas da UFPR (TR 37 a TR 68).
- * ⚠ Não calcula aparelho de mudança de via, trilho soldado (temperatura), drenagem nem obras de arte.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var G = 9.81, E = 2100000, PSI = 0.070307;   /* kgf/cm² por psi */
-  /* massa kg/m, I cm⁴, W cm³ (menor, do boleto), altura e boleto em mm */
-  var TRILHOS = { TR37: { m: 37, I: 951, W: 149.1, h: 122.2, b: 62.7 }, TR45: { m: 45, I: 1605, W: 204.7, h: 142.9, b: 65.1 }, TR50: { m: 50, I: 2037, W: 246.6, h: 152.4, b: 68.2 },
-    TR57: { m: 57, I: 2735, W: 295.4, h: 168.3, b: 69.0 }, TR68: { m: 68, I: 3950, W: 391.7, h: 185.7, b: 74.6 } };
-  var BITOLAS = { metrica: { v: 1.0, nome: "métrica (1,000 m)", hmax: 100 }, padrao: { v: 1.435, nome: "padrão (1,435 m)", hmax: 160 }, larga: { v: 1.6, nome: "larga (1,600 m)", hmax: 160 } };
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { return null; } } return null; }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function br(v, n) { if (v == null || !isFinite(v)) return "-"; return v.toFixed(n == null ? 2 : n).replace(".", ","); }
-
-  /* Davis: lb por tonelada curta com V em mph, w = tonelada curta por eixo, A em pé² → devolve kgf por tonelada (× 0,5) */
-  function davis(tipo, massa, eixos, vKmh, areaM2) {
-    var w = massa / eixos / 0.907185, v = vKmh / 1.609344, A = areaM2 * 10.7639;
-    var b = tipo === "loco" ? 0.03 : 0.045, C = tipo === "loco" ? 0.0024 : 0.0005;
-    return 0.5 * (1.3 + 29 / w + b * v + C * A * v * v / (w * eixos));
-  }
-  function zimmermann(P, Cd, a, I, W, C, bd, c) {
-    var D = 0.9 * C * bd * c, g = 6 * E * I / (D * a * a * a);
-    var m1 = (7 + 8 * g) / (8 * (5 + 2 * g)) * P * Cd * a, m2 = g / (2 + 3 * g) * P * Cd * a, M = Math.max(m1, m2);
-    var u = D / a, beta = Math.pow(u / (4 * E * I), 0.25);
-    return { D: D, gama: g, M1: m1, M2: m2, M: M, sigma: M / W, u: u, beta: beta, Q: P * Cd * beta * a / 2, y: P * Cd * beta / (2 * u), Mb: P * Cd / (4 * beta) };
-  }
-  function talbot(pa, pc) { return Math.pow(16.8 * (pa / PSI) / (pc / PSI), 0.8) * 2.54; }   /* cm */
-
-  function calcular(e) {
-    e = e || {};
-    var falha = function (m) { return { ok: false, motivo: m }; };
-    if (!NC()) return falha("módulos de cálculo não carregados");
-    var bit = BITOLAS[e.bitola || "metrica"] || BITOLAS.metrica, R = num(e.R, NaN), Vp = num(e.Vp, null), Vc = num(e.Vc, NaN), rampa = num(e.rampa, 0), Lt = num(e.Lt, null);
-    var tr = e.trilho === "outro" ? { m: num(e.trM, NaN), I: num(e.trI, NaN), W: num(e.trW, NaN), h: num(e.trH, 150), b: num(e.trB, 68) } : TRILHOS[e.trilho || "TR57"];
-    if (!(R >= 50)) return falha("Informe o raio da curva (m), a partir de 50.");
-    if (!(Vc > 0)) return falha("Informe a velocidade do trem de carga (km/h).");
-    if (!tr || !(tr.I > 0 && tr.W > 0 && tr.m > 0)) return falha("Informe massa, inércia e módulo resistente do trilho.");
-    var nL = Math.round(num(e.nLoco, NaN)), mL = num(e.mLoco, NaN), eL = Math.round(num(e.eLoco, 6)), pot = num(e.potencia, null), ef = num(e.rendimento, 0.82), f0 = num(e.aderencia, 0.22), base = num(e.baseRigida, 4);
-    var nV = Math.round(num(e.nVag, NaN)), mV = num(e.mVag, NaN), eV = Math.round(num(e.eVag, 4)), aL = num(e.areaLoco, 11), aV = num(e.areaVag, 10);
-    var temTrem = nL > 0 && mL > 0 && nV > 0 && mV > 0;
-    var Cd = num(e.Cd, 1.4), a = num(e.a, NaN), c = num(e.socaria, NaN), bd = num(e.bDorm, NaN), Ld = num(e.lDorm, NaN), hd = num(e.hDorm, NaN), Cl = num(e.lastroC, NaN), hl = num(e.hLastro, NaN), pc = num(e.pc, null);
-    var eixo = num(e.eixo, null) || (temTrem ? Math.max(mL / eL, mV / eV) : null);
-    if (!(eixo > 0)) return falha("Informe a carga por eixo (t) ou o trem.");
-    if (!(a > 30 && a < 100)) return falha("Informe o espaçamento entre eixos dos dormentes (cm).");
-    if (!(bd > 0 && c > 0 && Ld > 0 && hd > 0)) return falha("Informe comprimento, largura, altura e faixa de socaria do dormente (cm).");
-    if (!(Cl > 0)) return falha("Informe o coeficiente de lastro C (kgf/cm³). Como referência, o manual da UFPR cita 15 para via de padrão alto e 5 a 8 para padrão médio.");
-    if (!(hl > 0)) return falha("Informe a altura de lastro sob o dormente (cm).");
-
-    var B = NC().novo("ferrovia");
-    /* curva */
-    var Bm = bit.v + tr.b / 1000, V = Math.max(Vp || 0, Vc);
-    var hteor = Bm * V * V / (127 * R) * 1000, hprat = hteor * 2 / 3, hAd = num(e.h, null);
-    if (hAd == null) hAd = Math.min(bit.hmax, Math.max(20, Math.ceil(hprat / 5 - 1e-9) * 5));
-    var acel = function (vv) { return Math.pow(vv / 3.6, 2) / R - G * (hAd / 1000) / Bm; };
-    var vlim = function (gama) { return Math.sqrt(R * (gama + G * (hAd / 1000) / Bm)) * 3.6; };
-    var curva = { B: Bm, R: R, V: V, hTeor: hteor, hPrat: hprat, h: hAd, hmax: bit.hmax, VlimPass: vlim(0.55), VlimCarga: vlim(0), aPass: Vp > 0 ? acel(Vp) : null, aCarga: acel(Vc), Lmin: hAd / 2, L: Lt,
-      excesso: hAd - Bm * Vc * Vc / (127 * R) * 1000 };
-    B.premissa("Curva", "raio " + br(R, 0) + " m, bitola " + bit.nome + ", B = " + br(Bm, 3) + " m" + (Vp > 0 ? ", passageiros a " + br(Vp, 0) + " km/h" : "") + ", carga a " + br(Vc, 0) + " km/h", "projetista");
-    B.premissa("Superelevação", br(hAd, 0) + " mm (teórica " + br(hteor, 0) + ", prática " + br(hprat, 0) + " mm)" + (num(e.h, null) == null ? ", adotada automaticamente" : ""), "manual UFPR; INFRA PRO-00019");
-    B.ver("Superelevação ≤ máxima da bitola", hAd, bit.hmax, "mm", { fonte: bit.v === 1.435 ? "INFRA PRO-00019 / UFPR (adotado o da bitola larga: confirmar)" : "INFRA PRO-00019 / manual UFPR" });
-    B.ver("Superelevação ≥ mínima de 20 mm", 20, hAd, "mm", { fonte: "INFRA PRO-00019" });
-    if (Vp > 0) B.ver("Velocidade dos passageiros ≤ máxima na curva", Vp, curva.VlimPass, "km/h", { fonte: "aceleração não compensada de 0,55 m/s² (manual UFPR)" });
-    B.ver("Velocidade da carga ≤ máxima sem aceleração não compensada", Vc, curva.VlimCarga, "km/h", { soAviso: true, fonte: "manual UFPR" });
-    if (Lt != null) B.ver("Comprimento de transição ≥ superelevação ÷ 2 mm/m", curva.Lmin, Lt, "m", { fonte: "INFRA PRO-00019" });
-    else B.pendencia("Curva de transição: mínimo de " + br(curva.Lmin, 0) + " m pela rampa de superelevação de 2 mm/m.");
-
-    /* trem */
-    var trem = null;
-    if (temTrem) {
-      if (!(eL > 0 && eV > 0)) return falha("Informe os eixos da locomotiva e do vagão.");
-      var rL = davis("loco", mL, eL, Vc, aL), rV = davis("vag", mV, eV, Vc, aV), cL = 0.2 + 100 / R * (base + bit.v + 3.8), cV = 500 * bit.v / R, g = 10 * rampa;
-      var porL = (rL + cL + g) * mL, porV = (rV + cV + g) * mV, Rtot = porL * nL + porV * nV;
-      var Fad = mL * nL * 1000 * f0 / (1 + 0.01 * Vc), Fpot = pot > 0 ? pot * nL * ef * 3600 / (G * Vc) : null, F = Fpot != null ? Math.min(Fad, Fpot) : Fad;
-      trem = { rL: rL, rV: rV, curvaL: cL, curvaV: cV, rampa: g, R: Rtot, Fad: Fad, Fpot: Fpot, F: F, maxVag: Math.max(0, Math.floor((F - porL * nL) / porV)), massa: mL * nL + mV * nV, limita: Fpot != null && Fpot < Fad ? "potência" : "aderência", nL: nL, nV: nV,
-        rampaComp: rampa + cV / 10 };
-      B.premissa("Trem", nL + " locomotiva(s) de " + br(mL, 0) + " t + " + nV + " vagões de " + br(mV, 0) + " t; aderência f0 = " + br(f0) + (pot > 0 ? ", " + br(pot, 0) + " kW por locomotiva, rendimento " + br(ef) : ""), "projetista / fabricante");
-      B.premissa("Resistências (kgf/t)", "locomotiva: Davis " + br(rL) + " + curva " + br(cL) + "; vagão: Davis " + br(rV) + " + curva " + br(cV) + "; rampa " + br(g), "Davis original (acima da fórmula AAR moderna, a favor da segurança); manual UFPR");
-      B.ver("Resistência do trem ≤ esforço trator", Rtot / 1000, F / 1000, "tf", { fonte: "manual UFPR", obs: "a " + br(Vc, 0) + " km/h cabem até " + trem.maxVag + " vagões (limite: " + trem.limita + ")" });
-      if (!(pot > 0)) B.pendencia("Potência da locomotiva não informada: conferida só a aderência.");
-    } else B.pendencia("Trem não informado: tração e rampa não verificadas.");
-
-    /* via */
-    var P = eixo / 2 * 1000, z = zimmermann(P, Cd, a, tr.I, tr.W, Cl, bd, c), pa = z.Q / (bd * c), paMax = (e.dormente === "concreto" ? 85 : 65) * PSI;
-    var hreq = pc > 0 ? talbot(pa, pc) : null;
-    var via = { P: P, eixo: eixo, z: z, pa: pa, paMax: paMax, hReq: hreq, h: hl, trilho: tr, nomeTrilho: e.trilho === "outro" ? "informado" : (e.trilho || "TR57"), dormente: e.dormente === "concreto" ? "concreto" : "madeira", a: a, bd: bd, Ld: Ld, hd: hd, c: c, pc: pc };
-    B.premissa("Via", "trilho " + via.nomeTrilho + " (I = " + br(tr.I, 0) + " cm⁴, W = " + br(tr.W, 0) + " cm³), dormente de " + via.dormente + " " + br(Ld, 0) + " × " + br(bd, 0) + " × " + br(hd, 0) + " cm a cada " + br(a, 0) + " cm, C = " + br(Cl, 1) + " kgf/cm³", "projetista");
-    B.premissa("Carga", "eixo de " + br(eixo, 1) + " t, coeficiente dinâmico " + br(Cd), "1,4 é o recomendado no manual UFPR");
-    B.ver("Tensão no trilho (Zimmermann) ≤ 1.500 kgf/cm²", z.sigma, 1500, "kgf/cm²", { fonte: "manual UFPR", obs: "momento máximo " + br(z.M / 100000, 2) + " tf·m" });
-    B.ver("Pressão do dormente no lastro ≤ admissível", pa, paMax, "kgf/cm²", { fonte: (via.dormente === "concreto" ? "85 psi (concreto)" : "65 psi (madeira)") + ", prática norte-americana" });
-    if (hreq != null) B.ver("Lastro necessário (Talbot) ≤ adotado", hreq, hl, "cm", { fonte: "Talbot" });
-    else B.pendencia("Informe a tensão admissível no subleito (ou sublastro) para conferir a altura do lastro. A prática AREMA usa perto de 1,4 a 1,75 kgf/cm².");
-    B.pendencia("Trilho longo soldado (temperatura e flambagem), aparelhos de mudança de via, contato roda-trilho e drenagem não calculados.");
-
-    /* quantitativos por km */
-    var topo = Ld / 100 + 0.6, hLm = hl / 100, sub = num(e.hSublastro, 0) / 100;
-    var nd = Math.round(100000 / a), vd = Ld * bd * hd / 1e6;
-    var q = { dormentes: nd, trilhoT: 2 * tr.m, lastro: ((topo + 1.5 * hLm) * hLm + topo * hd / 100) * 1000 - nd * vd, sublastro: sub > 0 ? (topo + 3 * hLm + 2 * 0.3 + 1.5 * sub) * sub * 1000 : 0 };
-
-    var res = B.fechar();
-    res.nome = "Via ferroviária"; res.curva = curva; res.trem = trem; res.via = via; res.quant = q; res.km = num(e.km, null); res.sublastro = sub * 100; res.bitola = bit.v;
-    return res;
-  }
-
-  /* ---------- 3D (cm): 7,2 m de via, inclinada pela superelevação ---------- */
-  function cena(res) {
-    var v = res.via, S = [], rot = [], Lz = 720, bit = res.bitola * 100, ang = Math.atan(res.curva.h / 1000 / res.curva.B), hl = v.h, hd = v.hd, sub = res.sublastro, Ld = v.Ld, i;
-    var yb = 0, yl = sub + hl;   /* topo do lastro = face de baixo do dormente, no eixo */
-    function gira(x, y) { return [x * Math.cos(ang) - y * Math.sin(ang), x * Math.sin(ang) + y * Math.cos(ang) + yl + Ld / 2 * Math.sin(ang)]; }
-    function pf(pts, cor, grupo, z0, z1, op) { S.push({ tipo: "perfil", pontos: pts, z0: z0 == null ? -Lz / 2 : z0, z1: z1 == null ? Lz / 2 : z1, grupo: grupo || "solo", cor: cor, opacidade: op || 1 }); }
-    var meio = Ld / 2 + 30;
-    pf([[-meio - 2 * hl - 120, -40], [meio + 2 * hl + 120, -40], [meio + 2 * hl + 120, 0], [-meio - 2 * hl - 120, 0]], "#9c7a55", "solo");
-    if (sub > 0) pf([[-meio - 1.5 * hl - 60, yb], [meio + 1.5 * hl + 60, yb], [meio + 1.5 * hl + 40, sub], [-meio - 1.5 * hl - 40, sub]], "#b9a27a", "solo");
-    var e1 = gira(-meio, hd * 0.7), e2 = gira(meio, hd * 0.7), c1 = gira(-meio, 0), c2 = gira(meio, 0);
-    pf([[-meio - 1.5 * hl, sub], [meio + 1.5 * hl, sub], [c2[0], c2[1]], [e2[0], e2[1]], gira(Ld / 2 + 2, hd * 0.7), gira(Ld / 2 + 2, 0), gira(-Ld / 2 - 2, 0), gira(-Ld / 2 - 2, hd * 0.7), [e1[0], e1[1]], [c1[0], c1[1]]], "#8d8f91", "concreto");
-    var n = Math.floor(Lz / v.a);
-    for (i = 0; i < n; i++) {
-      var z = -Lz / 2 + (Lz - (n - 1) * v.a) / 2 + i * v.a - v.bd / 2;
-      pf([gira(-Ld / 2, 0), gira(Ld / 2, 0), gira(Ld / 2, hd), gira(-Ld / 2, hd)], v.dormente === "concreto" ? "#b9bcc0" : "#6b4a2b", "pilar", z, z + v.bd);
-    }
-    var t = v.trilho, th = t.h / 10, tb = t.b / 10, patim = tb * 2.05;
-    [-1, 1].forEach(function (sn) {
-      var x = sn * (bit / 2 + tb / 2);
-      pf([[-patim / 2, hd], [patim / 2, hd], [patim / 2, hd + 1.5], [0.9, hd + 3], [0.9, hd + th - 4], [tb / 2, hd + th - 3], [tb / 2, hd + th], [-tb / 2, hd + th], [-tb / 2, hd + th - 3], [-0.9, hd + th - 4], [-0.9, hd + 3], [-patim / 2, hd + 1.5]].map(function (p) { return gira(x + p[0], p[1]); }), "#4b3b34", "pilar");
-    });
-    var topo = gira(0, hd + th + 40);
-    rot.push({ x: topo[0], y: topo[1] + 25, z: 0, texto: "superelev. " + br(res.curva.h, 0) + " mm" });
-    rot.push({ x: meio + hl + 60, y: sub + hl / 2, z: Lz / 2, texto: "lastro " + br(hl, 0) + " cm" });
-    return { solidos: S, barras: [], cargas: [], rotulos: rot, alturaPeca: yl + hd + th };
-  }
-
-  /* ---------- seção transversal ---------- */
-  function svgSecao(res) {
-    var v = res.via, W = 640, alt = 300, bit = res.bitola * 100, Ld = v.Ld, hl = v.h, hd = v.hd, sub = res.sublastro, meio = Ld / 2 + 30, larg = 2 * (meio + 1.5 * hl + 80);
-    var k = (W - 30) / larg, o = [], X = function (x) { return W / 2 + x * k; }, Y = function (y) { return alt - 60 - y * k; }, ang = Math.atan(res.curva.h / 1000 / res.curva.B);
-    function g(x, y) { return [x * Math.cos(ang) - y * Math.sin(ang), x * Math.sin(ang) + y * Math.cos(ang) + sub + hl + Ld / 2 * Math.sin(ang)]; }
-    function pl(p) { return p.map(function (q) { return X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1); }).join(" "); }
-    o.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + alt + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
-    o.push('<line x1="10" x2="' + (W - 10) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="#5a4632" stroke-width="2"/>');
-    if (sub > 0) o.push('<polygon points="' + pl([[-meio - 1.5 * hl - 60, 0], [meio + 1.5 * hl + 60, 0], [meio + 1.5 * hl + 40, sub], [-meio - 1.5 * hl - 40, sub]]) + '" fill="#d8c8a4" stroke="#8a7a52"/>');
-    o.push('<polygon points="' + pl([[-meio - 1.5 * hl, sub], [meio + 1.5 * hl, sub], g(meio, 0), g(-meio, 0)]) + '" fill="#c4c6c8" stroke="#6d7074"/>');
-    o.push('<polygon points="' + pl([g(-Ld / 2, 0), g(Ld / 2, 0), g(Ld / 2, hd), g(-Ld / 2, hd)]) + '" fill="' + (v.dormente === "concreto" ? "#b9bcc0" : "#a9793f") + '" stroke="#3d2a17"/>');
-    var th = v.trilho.h / 10, tb = v.trilho.b / 10;
-    [-1, 1].forEach(function (sn) { var x = sn * (bit / 2 + tb / 2); o.push('<polygon points="' + pl([g(x - tb, hd), g(x + tb, hd), g(x + 1, hd + 3), g(x + 1, hd + th - 4), g(x + tb / 2, hd + th - 3), g(x + tb / 2, hd + th), g(x - tb / 2, hd + th), g(x - tb / 2, hd + th - 3), g(x - 1, hd + th - 4), g(x - 1, hd + 3)]) + '" fill="#4b3b34"/>'); });
-    o.push('<text x="' + W / 2 + '" y="18" text-anchor="middle">bitola ' + br(res.bitola, 3) + " m · superelevação " + br(res.curva.h, 0) + " mm · " + v.nomeTrilho + "</text>");
-    o.push('<text x="20" y="' + (alt - 26) + '">lastro ' + br(hl, 0) + " cm" + (v.hReq != null ? " (necessário " + br(v.hReq, 0) + " cm)" : "") + " · sublastro " + br(sub, 0) + " cm</text>");
-    o.push('<text x="20" y="' + (alt - 9) + '">dormente ' + br(Ld, 0) + " × " + br(v.bd, 0) + " × " + br(hd, 0) + " cm a cada " + br(v.a, 0) + " cm · tensão no trilho " + br(v.z.sigma, 0) + " kgf/cm²</text></svg>");
-    return o.join("");
-  }
-  function figuras(res) { return [{ titulo: "Seção transversal da via na curva", svg: svgSecao(res) }]; }
-
-  var Ferrovia = { VERSAO: 1, TRILHOS: TRILHOS, BITOLAS: BITOLAS, calcular: calcular, davis: davis, zimmermann: zimmermann, talbot: talbot, cena: cena, figuras: figuras };
-  global.Ferrovia = Ferrovia;
-  if (typeof module !== "undefined" && module.exports) module.exports = Ferrovia;
+/*RA:d4961812abe7dc1ba04041f36681751c:74a38cce0209d361c74d296d834158a9*/
+(function (a) {
+"use strict";
+var b = 9.81, c = 2100000, d = 0.070307;
+var e = { TR37: { m: 37, I: 951, W: 149.1, h: 122.2, b: 62.7 }, TR45: { m: 45, I: 1605, W: 204.7, h: 142.9, b: 65.1 }, TR50: { m: 50, I: 2037, W: 246.6, h: 152.4, b: 68.2 },
+TR57: { m: 57, I: 2735, W: 295.4, h: 168.3, b: 69.0 }, TR68: { m: 68, I: 3950, W: 391.7, h: 185.7, b: 74.6 } };
+var f = { metrica: { v: 1.0, nome: "métrica (1,000 m)", hmax: 100 }, padrao: { v: 1.435, nome: "padrão (1,435 m)", hmax: 160 }, larga: { v: 1.6, nome: "larga (1,600 m)", hmax: 160 } };
+function g(s, t) { if (a[s]) return a[s]; if (typeof require === "function") { try { return require(t); } catch (u) { return null; } } return null; }
+function h() { return g("NativCalc", "./nativcalc.js"); }
+function i(s, t) { if (s == null || s === "") return t; var u = Number(String(s).replace(",", ".")); return isFinite(u) ? u : t; }
+function j(s, t) { if (s == null || !isFinite(s)) return "-"; return s.toFixed(t == null ? 2 : t).replace(".", ","); }
+function k(s, t, u, v, w) {
+var x = t / u / 0.907185, y = v / 1.609344, z = w * 10.7639;
+var A = s === "loco" ? 0.03 : 0.045, B = s === "loco" ? 0.0024 : 0.0005;
+return 0.5 * (1.3 + 29 / x + A * y + B * z * y * y / (x * u));
+}
+function l(s, t, u, v, w, x, y, z) {
+var A = 0.9 * x * y * z, B = 6 * c * v / (A * u * u * u);
+var C = (7 + 8 * B) / (8 * (5 + 2 * B)) * s * t * u, D = B / (2 + 3 * B) * s * t * u, E = Math.max(C, D);
+var F = A / u, G = Math.pow(F / (4 * c * v), 0.25);
+return { D: A, gama: B, M1: C, M2: D, M: E, sigma: E / w, u: F, beta: G, Q: s * t * G * u / 2, y: s * t * G / (2 * F), Mb: s * t / (4 * G) };
+}
+function m(s, t) { return Math.pow(16.8 * (s / d) / (t / d), 0.8) * 2.54; }
+function n(s) {
+s = s || {};
+var t = function (Ea) { return { ok: false, motivo: Ea }; };
+if (!h()) return t("módulos de cálculo não carregados");
+var u = f[s.bitola || "metrica"] || f.metrica, v = i(s.R, NaN), w = i(s.Vp, null), x = i(s.Vc, NaN), y = i(s.rampa, 0), z = i(s.Lt, null);
+var A = s.trilho === "outro" ? { m: i(s.trM, NaN), I: i(s.trI, NaN), W: i(s.trW, NaN), h: i(s.trH, 150), b: i(s.trB, 68) } : e[s.trilho || "TR57"];
+if (!(v >= 50)) return t("Informe o raio da curva (m), a partir de 50.");
+if (!(x > 0)) return t("Informe a velocidade do trem de carga (km/h).");
+if (!A || !(A.I > 0 && A.W > 0 && A.m > 0)) return t("Informe massa, inércia e módulo resistente do trilho.");
+var B = Math.round(i(s.nLoco, NaN)), C = i(s.mLoco, NaN), D = Math.round(i(s.eLoco, 6)), E = i(s.potencia, null), F = i(s.rendimento, 0.82), G = i(s.aderencia, 0.22), H = i(s.baseRigida, 4);
+var I = Math.round(i(s.nVag, NaN)), J = i(s.mVag, NaN), K = Math.round(i(s.eVag, 4)), L = i(s.areaLoco, 11), M = i(s.areaVag, 10);
+var N = B > 0 && C > 0 && I > 0 && J > 0;
+var O = i(s.Cd, 1.4), P = i(s.a, NaN), Q = i(s.socaria, NaN), R = i(s.bDorm, NaN), S = i(s.lDorm, NaN), T = i(s.hDorm, NaN), U = i(s.lastroC, NaN), V = i(s.hLastro, NaN), W = i(s.pc, null);
+var X = i(s.eixo, null) || (N ? Math.max(C / D, J / K) : null);
+if (!(X > 0)) return t("Informe a carga por eixo (t) ou o trem.");
+if (!(P > 30 && P < 100)) return t("Informe o espaçamento entre eixos dos dormentes (cm).");
+if (!(R > 0 && Q > 0 && S > 0 && T > 0)) return t("Informe comprimento, largura, altura e faixa de socaria do dormente (cm).");
+if (!(U > 0)) return t("Informe o coeficiente de lastro C (kgf/cm³). Como referência, o manual da UFPR cita 15 para via de padrão alto e 5 a 8 para padrão médio.");
+if (!(V > 0)) return t("Informe a altura de lastro sob o dormente (cm).");
+var Y = h().novo("ferrovia");
+var Z = u.v + A.b / 1000, _ = Math.max(w || 0, x);
+var $ = Z * _ * _ / (127 * v) * 1000, aa = $ * 2 / 3, ba = i(s.h, null);
+if (ba == null) ba = Math.min(u.hmax, Math.max(20, Math.ceil(aa / 5 - 1e-9) * 5));
+var ca = function (Ea) { return Math.pow(Ea / 3.6, 2) / v - b * (ba / 1000) / Z; };
+var da = function (Ea) { return Math.sqrt(v * (Ea + b * (ba / 1000) / Z)) * 3.6; };
+var ea = { B: Z, R: v, V: _, hTeor: $, hPrat: aa, h: ba, hmax: u.hmax, VlimPass: da(0.55), VlimCarga: da(0), aPass: w > 0 ? ca(w) : null, aCarga: ca(x), Lmin: ba / 2, L: z,
+excesso: ba - Z * x * x / (127 * v) * 1000 };
+Y.premissa("Curva", "raio " + j(v, 0) + " m, bitola " + u.nome + ", B = " + j(Z, 3) + " m" + (w > 0 ? ", passageiros a " + j(w, 0) + " km/h" : "") + ", carga a " + j(x, 0) + " km/h", "projetista");
+Y.premissa("Superelevação", j(ba, 0) + " mm (teórica " + j($, 0) + ", prática " + j(aa, 0) + " mm)" + (i(s.h, null) == null ? ", adotada automaticamente" : ""), "manual UFPR; INFRA PRO-00019");
+Y.ver("Superelevação ≤ máxima da bitola", ba, u.hmax, "mm", { fonte: u.v === 1.435 ? "INFRA PRO-00019 / UFPR (adotado o da bitola larga: confirmar)" : "INFRA PRO-00019 / manual UFPR" });
+Y.ver("Superelevação ≥ mínima de 20 mm", 20, ba, "mm", { fonte: "INFRA PRO-00019" });
+if (w > 0) Y.ver("Velocidade dos passageiros ≤ máxima na curva", w, ea.VlimPass, "km/h", { fonte: "aceleração não compensada de 0,55 m/s² (manual UFPR)" });
+Y.ver("Velocidade da carga ≤ máxima sem aceleração não compensada", x, ea.VlimCarga, "km/h", { soAviso: true, fonte: "manual UFPR" });
+if (z != null) Y.ver("Comprimento de transição ≥ superelevação ÷ 2 mm/m", ea.Lmin, z, "m", { fonte: "INFRA PRO-00019" });
+else Y.pendencia("Curva de transição: mínimo de " + j(ea.Lmin, 0) + " m pela rampa de superelevação de 2 mm/m.");
+var fa = null;
+if (N) {
+if (!(D > 0 && K > 0)) return t("Informe os eixos da locomotiva e do vagão.");
+var ga = k("loco", C, D, x, L), ha = k("vag", J, K, x, M), ia = 0.2 + 100 / v * (H + u.v + 3.8), ja = 500 * u.v / v, ka = 10 * y;
+var la = (ga + ia + ka) * C, ma = (ha + ja + ka) * J, na = la * B + ma * I;
+var oa = C * B * 1000 * G / (1 + 0.01 * x), pa = E > 0 ? E * B * F * 3600 / (b * x) : null, qa = pa != null ? Math.min(oa, pa) : oa;
+fa = { rL: ga, rV: ha, curvaL: ia, curvaV: ja, rampa: ka, R: na, Fad: oa, Fpot: pa, F: qa, maxVag: Math.max(0, Math.floor((qa - la * B) / ma)), massa: C * B + J * I, limita: pa != null && pa < oa ? "potência" : "aderência", nL: B, nV: I,
+rampaComp: y + ja / 10 };
+Y.premissa("Trem", B + " locomotiva(s) de " + j(C, 0) + " t + " + I + " vagões de " + j(J, 0) + " t; aderência f0 = " + j(G) + (E > 0 ? ", " + j(E, 0) + " kW por locomotiva, rendimento " + j(F) : ""), "projetista / fabricante");
+Y.premissa("Resistências (kgf/t)", "locomotiva: Davis " + j(ga) + " + curva " + j(ia) + "; vagão: Davis " + j(ha) + " + curva " + j(ja) + "; rampa " + j(ka), "Davis original (acima da fórmula AAR moderna, a favor da segurança); manual UFPR");
+Y.ver("Resistência do trem ≤ esforço trator", na / 1000, qa / 1000, "tf", { fonte: "manual UFPR", obs: "a " + j(x, 0) + " km/h cabem até " + fa.maxVag + " vagões (limite: " + fa.limita + ")" });
+if (!(E > 0)) Y.pendencia("Potência da locomotiva não informada: conferida só a aderência.");
+} else Y.pendencia("Trem não informado: tração e rampa não verificadas.");
+var ra = X / 2 * 1000, sa = l(ra, O, P, A.I, A.W, U, R, Q), ta = sa.Q / (R * Q), ua = (s.dormente === "concreto" ? 85 : 65) * d;
+var va = W > 0 ? m(ta, W) : null;
+var wa = { P: ra, eixo: X, z: sa, pa: ta, paMax: ua, hReq: va, h: V, trilho: A, nomeTrilho: s.trilho === "outro" ? "informado" : (s.trilho || "TR57"), dormente: s.dormente === "concreto" ? "concreto" : "madeira", a: P, bd: R, Ld: S, hd: T, c: Q, pc: W };
+Y.premissa("Via", "trilho " + wa.nomeTrilho + " (I = " + j(A.I, 0) + " cm⁴, W = " + j(A.W, 0) + " cm³), dormente de " + wa.dormente + " " + j(S, 0) + " × " + j(R, 0) + " × " + j(T, 0) + " cm a cada " + j(P, 0) + " cm, C = " + j(U, 1) + " kgf/cm³", "projetista");
+Y.premissa("Carga", "eixo de " + j(X, 1) + " t, coeficiente dinâmico " + j(O), "1,4 é o recomendado no manual UFPR");
+Y.ver("Tensão no trilho (Zimmermann) ≤ 1.500 kgf/cm²", sa.sigma, 1500, "kgf/cm²", { fonte: "manual UFPR", obs: "momento máximo " + j(sa.M / 100000, 2) + " tf·m" });
+Y.ver("Pressão do dormente no lastro ≤ admissível", ta, ua, "kgf/cm²", { fonte: (wa.dormente === "concreto" ? "85 psi (concreto)" : "65 psi (madeira)") + ", prática norte-americana" });
+if (va != null) Y.ver("Lastro necessário (Talbot) ≤ adotado", va, V, "cm", { fonte: "Talbot" });
+else Y.pendencia("Informe a tensão admissível no subleito (ou sublastro) para conferir a altura do lastro. A prática AREMA usa perto de 1,4 a 1,75 kgf/cm².");
+Y.pendencia("Trilho longo soldado (temperatura e flambagem), aparelhos de mudança de via, contato roda-trilho e drenagem não calculados.");
+var xa = S / 100 + 0.6, ya = V / 100, za = i(s.hSublastro, 0) / 100;
+var Aa = Math.round(100000 / P), Ba = S * R * T / 1e6;
+var Ca = { dormentes: Aa, trilhoT: 2 * A.m, lastro: ((xa + 1.5 * ya) * ya + xa * T / 100) * 1000 - Aa * Ba, sublastro: za > 0 ? (xa + 3 * ya + 2 * 0.3 + 1.5 * za) * za * 1000 : 0 };
+var Da = Y.fechar();
+Da.nome = "Via ferroviária"; Da.curva = ea; Da.trem = fa; Da.via = wa; Da.quant = Ca; Da.km = i(s.km, null); Da.sublastro = za * 100; Da.bitola = u.v;
+return Da;
+}
+function o(s) {
+var t = s.via, u = [], v = [], w = 720, x = s.bitola * 100, y = Math.atan(s.curva.h / 1000 / s.curva.B), z = t.h, A = t.hd, B = s.sublastro, C = t.Ld, D;
+var E = 0, F = B + z;
+function G(U, V) { return [U * Math.cos(y) - V * Math.sin(y), U * Math.sin(y) + V * Math.cos(y) + F + C / 2 * Math.sin(y)]; }
+function H(U, V, W, X, Y, Z) { u.push({ tipo: "perfil", pontos: U, z0: X == null ? -w / 2 : X, z1: Y == null ? w / 2 : Y, grupo: W || "solo", cor: V, opacidade: Z || 1 }); }
+var I = C / 2 + 30;
+H([[-I - 2 * z - 120, -40], [I + 2 * z + 120, -40], [I + 2 * z + 120, 0], [-I - 2 * z - 120, 0]], "#9c7a55", "solo");
+if (B > 0) H([[-I - 1.5 * z - 60, E], [I + 1.5 * z + 60, E], [I + 1.5 * z + 40, B], [-I - 1.5 * z - 40, B]], "#b9a27a", "solo");
+var J = G(-I, A * 0.7), K = G(I, A * 0.7), L = G(-I, 0), M = G(I, 0);
+H([[-I - 1.5 * z, B], [I + 1.5 * z, B], [M[0], M[1]], [K[0], K[1]], G(C / 2 + 2, A * 0.7), G(C / 2 + 2, 0), G(-C / 2 - 2, 0), G(-C / 2 - 2, A * 0.7), [J[0], J[1]], [L[0], L[1]]], "#8d8f91", "concreto");
+var N = Math.floor(w / t.a);
+for (D = 0; D < N; D++) {
+var O = -w / 2 + (w - (N - 1) * t.a) / 2 + D * t.a - t.bd / 2;
+H([G(-C / 2, 0), G(C / 2, 0), G(C / 2, A), G(-C / 2, A)], t.dormente === "concreto" ? "#b9bcc0" : "#6b4a2b", "pilar", O, O + t.bd);
+}
+var P = t.trilho, Q = P.h / 10, R = P.b / 10, S = R * 2.05;
+[-1, 1].forEach(function (U) {
+var V = U * (x / 2 + R / 2);
+H([[-S / 2, A], [S / 2, A], [S / 2, A + 1.5], [0.9, A + 3], [0.9, A + Q - 4], [R / 2, A + Q - 3], [R / 2, A + Q], [-R / 2, A + Q], [-R / 2, A + Q - 3], [-0.9, A + Q - 4], [-0.9, A + 3], [-S / 2, A + 1.5]].map(function (W) { return G(V + W[0], W[1]); }), "#4b3b34", "pilar");
+});
+var T = G(0, A + Q + 40);
+v.push({ x: T[0], y: T[1] + 25, z: 0, texto: "superelev. " + j(s.curva.h, 0) + " mm" });
+v.push({ x: I + z + 60, y: B + z / 2, z: w / 2, texto: "lastro " + j(z, 0) + " cm" });
+return { solidos: u, barras: [], cargas: [], rotulos: v, alturaPeca: F + A + Q };
+}
+function p(s) {
+var t = s.via, u = 640, v = 300, w = s.bitola * 100, x = t.Ld, y = t.h, z = t.hd, A = s.sublastro, B = x / 2 + 30, C = 2 * (B + 1.5 * y + 80);
+var D = (u - 30) / C, E = [], F = function (M) { return u / 2 + M * D; }, G = function (M) { return v - 60 - M * D; }, H = Math.atan(s.curva.h / 1000 / s.curva.B);
+function I(M, N) { return [M * Math.cos(H) - N * Math.sin(H), M * Math.sin(H) + N * Math.cos(H) + A + y + x / 2 * Math.sin(H)]; }
+function J(M) { return M.map(function (N) { return F(N[0]).toFixed(1) + "," + G(N[1]).toFixed(1); }).join(" "); }
+E.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + u + " " + v + '" font-family="sans-serif" font-size="11" fill="#1d2733">');
+E.push('<line x1="10" x2="' + (u - 10) + '" y1="' + G(0) + '" y2="' + G(0) + '" stroke="#5a4632" stroke-width="2"/>');
+if (A > 0) E.push('<polygon points="' + J([[-B - 1.5 * y - 60, 0], [B + 1.5 * y + 60, 0], [B + 1.5 * y + 40, A], [-B - 1.5 * y - 40, A]]) + '" fill="#d8c8a4" stroke="#8a7a52"/>');
+E.push('<polygon points="' + J([[-B - 1.5 * y, A], [B + 1.5 * y, A], I(B, 0), I(-B, 0)]) + '" fill="#c4c6c8" stroke="#6d7074"/>');
+E.push('<polygon points="' + J([I(-x / 2, 0), I(x / 2, 0), I(x / 2, z), I(-x / 2, z)]) + '" fill="' + (t.dormente === "concreto" ? "#b9bcc0" : "#a9793f") + '" stroke="#3d2a17"/>');
+var K = t.trilho.h / 10, L = t.trilho.b / 10;
+[-1, 1].forEach(function (M) { var N = M * (w / 2 + L / 2); E.push('<polygon points="' + J([I(N - L, z), I(N + L, z), I(N + 1, z + 3), I(N + 1, z + K - 4), I(N + L / 2, z + K - 3), I(N + L / 2, z + K), I(N - L / 2, z + K), I(N - L / 2, z + K - 3), I(N - 1, z + K - 4), I(N - 1, z + 3)]) + '" fill="#4b3b34"/>'); });
+E.push('<text x="' + u / 2 + '" y="18" text-anchor="middle">bitola ' + j(s.bitola, 3) + " m · superelevação " + j(s.curva.h, 0) + " mm · " + t.nomeTrilho + "</text>");
+E.push('<text x="20" y="' + (v - 26) + '">lastro ' + j(y, 0) + " cm" + (t.hReq != null ? " (necessário " + j(t.hReq, 0) + " cm)" : "") + " · sublastro " + j(A, 0) + " cm</text>");
+E.push('<text x="20" y="' + (v - 9) + '">dormente ' + j(x, 0) + " × " + j(t.bd, 0) + " × " + j(z, 0) + " cm a cada " + j(t.a, 0) + " cm · tensão no trilho " + j(t.z.sigma, 0) + " kgf/cm²</text></svg>");
+return E.join("");
+}
+function q(s) { return [{ titulo: "Seção transversal da via na curva", svg: p(s) }]; }
+var r = { VERSAO: 1, TRILHOS: e, BITOLAS: f, calcular: n, davis: k, zimmermann: l, talbot: m, cena: o, figuras: q };
+a.Ferrovia = r;
+if (typeof module !== "undefined" && module.exports) module.exports = r;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

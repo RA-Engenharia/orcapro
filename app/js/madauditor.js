@@ -1,340 +1,277 @@
-/* =====================================================================
- * madauditor.js — PENTE-FINO antes de entregar um projeto de madeira (motor PURO, ES5, sem DOM, Node-testável).
- * As regras saem da revisão adversarial da Casa Mar (REVISAO_CALCULO.md, 23/10/2026): cada uma é um erro que um modelo "feliz" deixou passar.
- * Cada achado = { regra, peca, mensagem, correcao, gravidade }.
- *
- *   MadAuditor.auditar({ pecas (a FONTE: madtipologias), ligacoes (madligacoes.pacoteT1), params (T1), terreno (function(x,y) → cota),
- *                        modelo + analisar (opcional: teste de mecanismo) }, opcoes) → { achados[], porRegra{}, ok }
- *
- * REGRAS:
- *   peca-sem-apoio          peça com menos de 2 apoios (contatos com peças do mesmo nível ou abaixo; pilar: base externa + topo)
- *   balanco-barrote         balanço de barrote além do limite (padrão 1,0 m; R: 1,9 m deu η ≈ 2,1)
- *   pilarete-sem-travamento pilarete rotulado (sem engaste) mais alto que 0,40 m sem mão-francesa
- *   esbeltez                λ > 140 em peça comprimida (L0 da peça; verga sem pendural: L0 = vão)
- *   topo-vidro-sem-peca     fachada de vidro sem a verga do topo (leva o vento ao pilar)
- *   pendural-sem-apoio      pendural cujo topo não encosta numa travessa/terça, ou cuja base não encosta na verga
- *   mecanismo               a análise global não fecha (estrutura instável) — só com `modelo` + `analisar`
- *   ligacao-sem-aco         ligação sem verificação do aço (chapa/Mpl, placa de base, chumbadores) ou com η > 1
- *   reforco-ft90-ausente    tração normal à fibra na V sem o reforço (parafusos de rosca total) na lista de peças
- *   peca-abaixo-do-terreno  peça inteira abaixo da cota do terreno (se o terreno for dado)
- *   cadeia-de-apoio         (C4) peça cuja cadeia de contatos não chega a um apoio EXTERNO (pilar com base, bloco, terra): V e verga que só se apóiam entre si não valem
- *   peca-duplicada          (C4) duas peças com o mesmo eixo e a mesma seção (volume contado em dobro)
- *   ligacao-ausente         (C4) contato estrutural (terça×V, pilar×V, verga×V, base, escora, bloqueador) sem o item de ligação na lista de peças
- *   dimensionamento         (C4) o laço de dimensionamento não fechou (semSolucao) ou algum grupo ficou com η/flecha > 1 — precisa de E.dim = { semSolucao, pior }
- * CONTROLE NEGATIVO: tools/test-mad-eng-auditor.js e test-mad-eng-casamar.js tiram a verga, o pendural, o reforço e põem balanço de 1,9 m.
- * Teste: node tools/test-mad-eng-auditor.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var PADRAO = { limiteBalancoBarrote: 1.0, alturaMaoFrancesa: 0.40, esbeltezMax: 140, tolContato: 0.05, apoiosMin: 2, tolTerreno: 0.02 };
-
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  /** distância mínima entre dois segmentos 3D (Ericson) e parâmetros do ponto mais próximo no primeiro */
-  function distSeg(p1, q1, p2, q2) {
-    var d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2), a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r), s, t, c, b, den;
-    if (a < 1e-12 && e < 1e-12) return { d: len(r), s: 0 };
-    if (a < 1e-12) { s = 0; t = Math.min(1, Math.max(0, f / e)); }
-    else {
-      c = dot(d1, r);
-      if (e < 1e-12) { t = 0; s = Math.min(1, Math.max(0, -c / a)); }
-      else {
-        b = dot(d1, d2); den = a * e - b * b;
-        s = den > 1e-12 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
-        t = (b * s + f) / e;
-        if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
-      }
-    }
-    var c1 = [p1[0] + d1[0] * s, p1[1] + d1[1] * s, p1[2] + d1[2] * s], c2 = [p2[0] + d2[0] * t, p2[1] + d2[1] * t, p2[2] + d2[2] * t];
-    return { d: len(sub(c1, c2)), s: s, t: t };
-  }
-  function dimMax(p) { var s = p.secao; return s ? (s.tipo === "circ" ? s.d : Math.max(s.b || 0, s.h || 0)) : 0; }
-  function dimMin(p) { var s = p.secao; return s ? (s.tipo === "circ" ? s.d : Math.min(s.b || 0, s.h || 0)) : 0; }
-  function eixo(p) { return p.eixo || [p.p0, p.p1]; }
-  function ehLinear(p) { return p.secao && p.p0 && p.p1; }
-  /** nível estrutural: 0 pilar, 1 viga/verga, 2 terça/barrote/travamentos */
-  function nivel(p) {
-    if (p.nivel != null) return p.nivel;
-    if (/pilar|pilarete/i.test(p.grupo || "") && !/espa/.test(p.id)) return 0;
-    if (/^V\d|^VG|-V\d|vigas/i.test(p.id) || /vigas|vergas do vidro/i.test(p.grupo || "") && /^VG/.test(p.id)) return 1;
-    return 2;
-  }
-  function eSecundaria(p) { return /contraventamento/i.test(p.grupo || "") || /-esp$/.test(p.id) || /^(FX|DX|DV)/.test(p.id); }
-
-  function achado(regra, peca, mensagem, correcao, gravidade) { return { regra: regra, peca: peca, mensagem: mensagem, correcao: correcao, gravidade: gravidade || "alta" }; }
-
-  /* ------------------------------------------------------------ contatos */
-  function contatos(pecas, tol) {
-    var lin = pecas.filter(function (p) { return ehLinear(p) && !eSecundaria(p); }), mapa = {}, i, j;
-    lin.forEach(function (p) { mapa[p.id] = []; });
-    for (i = 0; i < lin.length; i++) {
-      for (j = i + 1; j < lin.length; j++) {
-        var a = lin[i], b = lin[j], ea = eixo(a), eb = eixo(b), lim = dimMax(a) / 2 + dimMax(b) / 2 + tol;
-        var r = distSeg(ea[0], ea[1], eb[0], eb[1]);
-        if (r.d <= lim) { mapa[a.id].push({ outro: b, s: r.s, t: r.t }); mapa[b.id].push({ outro: a, s: r.t, t: r.s }); }
-      }
-    }
-    return { mapa: mapa, lin: lin };
-  }
-
-  function regraSemApoio(E, op, C) {
-    var out = [];
-    C.lin.forEach(function (p) {
-      var n = nivel(p), ap = 0, ids = {};
-      C.mapa[p.id].forEach(function (c) {
-        var no = nivel(c.outro);
-        if (n === 0 || no <= n) { if (!ids[c.outro.id]) { ids[c.outro.id] = 1; ap++; } }
-      });
-      if (p.apoio_externo) ap++;
-      if (p.apoios_externos && p.apoios_externos.length) ap += p.apoios_externos.length;
-      if (ap < op.apoiosMin) out.push(achado("peca-sem-apoio", p.id, "Peça " + p.id + " (" + (p.grupo || "") + ") com " + ap + " apoio(s): menos que " + op.apoiosMin + " — não fica em equilíbrio / vira mecanismo.", "Apoiar em pelo menos 2 pontos (pilar, viga, bloco ou terra) ou prender a uma peça estável e verificar a ligação."));
-    });
-    return out;
-  }
-  function regraBalanco(E, op, C) {
-    var out = [];
-    C.lin.filter(function (p) { return /barrote/i.test(p.grupo || ""); }).forEach(function (p) {
-      var L = p.comprimento_m || len(sub(p.p1, p.p0)), ts = [];
-      C.mapa[p.id].forEach(function (c) { if (nivel(c.outro) < nivel(p) || /viga/i.test(c.outro.grupo || "")) ts.push(c.s); });
-      if (!ts.length) return;
-      var bal = Math.max(Math.min.apply(null, ts) * L, (1 - Math.max.apply(null, ts)) * L);
-      if (bal > op.limiteBalancoBarrote + 1e-9) out.push(achado("balanco-barrote", p.id, "Barrote " + p.id + " com balanço de " + bal.toFixed(2).replace(".", ",") + " m (limite " + op.limiteBalancoBarrote.toFixed(2).replace(".", ",") + " m) além da última viga.", "Pôr a viga de borda a no máximo " + (op.limiteBalancoBarrote * 0.4).toFixed(2).replace(".", ",") + " m da ponta do barrote, ou reduzir o balanço."));
-    });
-    return out;
-  }
-  function regraPilarete(E, op) {
-    var out = [], ids = {};
-    E.pecas.forEach(function (p) { ids[p.id] = p; });
-    E.pecas.filter(function (p) { return p.pilarete; }).forEach(function (p) {
-      if (p.engastado || p.h_livre == null || p.h_livre <= op.alturaMaoFrancesa) return;
-      var mf = p.id.replace(/-P(\d+)$/, "-MF$1");
-      if (!ids[mf]) out.push(achado("pilarete-sem-travamento", p.id, "Pilarete " + p.id + " de " + p.h_livre.toFixed(2).replace(".", ",") + " m rotulado nas duas pontas, sem mão-francesa nem base engastada.", "Pôr mão-francesa nas duas direções (peça " + mf + ") ou engastar a base."));
-    });
-    return out;
-  }
-  function regraEsbeltez(E, op, C) {
-    var out = [], vgs = {};
-    E.pecas.forEach(function (p) { if (/^PD\d/.test(p.id)) vgs[p.id.replace("PD", "VG")] = true; });
-    C.lin.forEach(function (p) {
-      var comprimida = /pilar|pilarete|travamentos/i.test(p.grupo || "") || /^PD/.test(p.id) || /^VG/.test(p.id);
-      if (!comprimida) return;
-      var L = p.comprimento_m || len(sub(p.p1, p.p0)), L0 = p.L0 || L;
-      if (/^VG/.test(p.id) && !p.L0) L0 = vgs[p.id] ? L / 2 : L;                 // pendural no meio do vão trava o eixo fraco
-      var i = p.secao.tipo === "circ" ? p.secao.d / 4 : dimMin(p) / Math.sqrt(12), lam = L0 / i;
-      if (lam > op.esbeltezMax) out.push(achado("esbeltez", p.id, "Peça " + p.id + ": λ = " + lam.toFixed(0) + " > " + op.esbeltezMax + " (L0 = " + L0.toFixed(2).replace(".", ",") + " m, i = " + (i * 100).toFixed(1).replace(".", ",") + " cm)" + (/^VG/.test(p.id) && !vgs[p.id] ? " — verga sem pendural: o eixo fraco trabalha no vão inteiro" : "") + ".", "Travar a peça (pendural, escora, bloqueador) ou aumentar a seção."));
-    });
-    return out;
-  }
-  function regraTopoVidro(E, op) {
-    var out = [], P = E.params;
-    if (!P || P.vidroTopo == null || P.semVidro) return out;
-    var vg = E.pecas.filter(function (p) { return p.vitrine_topo; });
-    (P.pilares.y).forEach(function (y, ip) {
-      var vao = P.pilares.x[1] - P.pilares.x[0];
-      var tem = vg.some(function (p) { return Math.abs(p.p0[1] - y) < 0.3 && Math.abs(p.p1[1] - y) < 0.3 && Math.abs(p.p1[0] - p.p0[0]) >= 0.9 * vao; });
-      if (!tem) out.push(achado("topo-vidro-sem-peca", "fachada " + (ip === 0 ? "frente" : "fundos"), "A fachada de vidro " + (ip === 0 ? "da frente" : "dos fundos") + " (y = " + y.toFixed(2).replace(".", ",") + " m) não tem a verga do topo: o vento da fachada cairia numa terça 0,3 a 0,8 m acima do vidro.", "Pôr a verga deitada entre os pilares na cota do topo do vidro (e o pendural/travessa) — revisão C2."));
-    });
-    return out;
-  }
-  function regraPendural(E, op) {
-    var out = [];
-    E.pecas.filter(function (p) { return /^PD\d/.test(p.id); }).forEach(function (p) {
-      var topo = [p.p1[0], p.p1[1], p.p1[2]], base = p.p0, ok1 = false, ok2 = false;
-      var ip = p.id.replace("PD", "");
-      E.pecas.forEach(function (q) {
-        if (!ehLinear(q) || q === p) return;
-        var dt = distSeg(topo, topo, q.p0, q.p1).d, db = distSeg(base, base, q.p0, q.p1).d;
-        if (/^TR/.test(q.id) && dt <= dimMax(q) / 2 + dimMax(p) / 2 + 0.15) ok1 = true;
-        if (/^VG/.test(q.id) && db <= dimMax(q) / 2 + dimMax(p) / 2 + 0.15) ok2 = true;
-      });
-      if (!ok1) out.push(achado("pendural-sem-apoio", p.id, "O pendural " + p.id + " sobe até uma cota onde não há travessa nem terça: não leva carga nenhuma (revisão N1).", "Pôr a travessa entre as terças vizinhas e apoiar o pendural nela."));
-      if (!ok2) out.push(achado("pendural-sem-apoio", p.id, "O pendural " + p.id + " não encosta na verga.", "Prender o pendural ao meio da verga."));
-    });
-    return out;
-  }
-  function regraLigacao(E, op) {
-    var out = [], L = E.ligacoes;
-    if (!L) return out;
-    if (!L.base || !L.base.chapa || L.base.chapa.eta == null) out.push(achado("ligacao-sem-aco", "base do pilar", "A ligação da base só verificou os pinos: falta a chapa de aço (Mpl,Rd).", "Verificar a chapa (t·h²/4·fy/γa1), a solda, a placa de base e os chumbadores (NBR 8800)."));
-    if (!L.placaBase || !L.placaBase.chumbadores) out.push(achado("ligacao-sem-aco", "placa de base", "Placa de base e chumbadores não dimensionados.", "Dimensionar a placa e os chumbadores com as reações do pilar e mandá-las à fundação."));
-    (L.verificacoes || []).forEach(function (v) { if (!v.ok || v.eta > 1 + 1e-9) out.push(achado("ligacao-sem-aco", v.nome, "Ligação '" + v.nome + "' com η = " + v.eta.toFixed(2).replace(".", ",") + " (> 1).", /^base-cruz$/.test(v.nome) ? "Usar base em garfo ou aumentar o lado/diâmetro do pilar (afastamento do pino à fenda) e calcular de novo." : /^placa-solda$/.test(v.nome) ? "Solda chapa-placa reprovada: usar base em garfo, aumentar o diâmetro/lado do pilar (chapa mais larga) ou a espessura da chapa e calcular de novo." : /^placa-/.test(v.nome) ? "Aumentar a espessura da placa de base, o diâmetro ou o número dos chumbadores e calcular de novo." : "Aumentar o nº de pinos/parafusos ou a chapa e verificar de novo.")); });
-    return out;
-  }
-  function regraReforco(E, op) {
-    var out = [], L = E.ligacoes;
-    if (!L || !L.reforcoV || !(L.esforcos && L.esforcos.topo && L.esforcos.topo.Ntracao > 0)) return out;
-    var item = E.pecas.filter(function (p) { return p.id === "WT-RV" && (p.qtd || 0) >= (E.params && E.params.pilares ? 4 : 1) * L.reforcoV.parafusos; })[0];
-    if (!item) out.push(achado("reforco-ft90-ausente", "viga V sobre o pilar", "O pilar puxa a V para baixo (T = " + L.esforcos.topo.Ntracao.toFixed(1).replace(".", ",") + " kN, Ft,90 = " + L.reforcoV.Ft90_d.toFixed(1).replace(".", ",") + " kN) e a lista de peças não traz o reforço à tração normal (" + L.reforcoV.parafusos + " parafusos de rosca total por pilar).", "Incluir os parafusos de reforço (WT-T verticais) com he/h do detalhe — revisão A2."));
-    return out;
-  }
-  function regraTerreno(E, op) {
-    var out = [];
-    if (typeof E.terreno !== "function") return out;
-    E.pecas.filter(ehLinear).forEach(function (p) {
-      if (p.secao.tipo === "perfil" || p.mureta) return;      /* R35: a mureta da fundação (outra empresa) é, por definição, enterrada */
-      if (p.contraventamento) return;      /* E4 r11: o X entre pilares segue a altura do PILAR (a base do pilar do DI está em z = 0, com o terreno do modelo em 5,50 m: inconsistência de dado declarada no relatório da rodada 11, não da diagonal) */
-      var zt0 = E.terreno(p.p0[0], p.p0[1]), zt1 = E.terreno(p.p1[0], p.p1[1]);
-      if (p.p0[2] < zt0 - op.tolTerreno && p.p1[2] < zt1 - op.tolTerreno) out.push(achado("peca-abaixo-do-terreno", p.id, "A peça " + p.id + " fica toda abaixo do terreno do modelo (cota " + Math.max(p.p0[2], p.p1[2]).toFixed(2).replace(".", ",") + " m contra terreno " + Math.min(zt0, zt1).toFixed(2).replace(".", ",") + " m).", "Conferir o terreno/aterro; trocar por apoio em mureta ou bloco; madeira em contato com o solo pede categoria de uso 4 e drenagem."));
-    });
-    return out;
-  }
-  function regraMecanismo(E) {
-    var out = [];
-    if (!E.modelo || !E.analisar) return out;
-    try {
-      var r = E.analisar(E.modelo, { combinacoes: [{ id: "g", fatores: { G1: 1 } }], estacoes: 2 });
-      if (!r.ok) out.push(achado("mecanismo", "modelo", "A análise global não fecha: " + (r.motivo || "estrutura instável") + ".", "Prender o grau de liberdade solto (escora, contraventamento, engaste) — revisão A4."));
-    } catch (e) { out.push(achado("mecanismo", "modelo", "A análise global falhou: " + e.message, "Prender o grau de liberdade solto (escora, contraventamento, engaste) — revisão A4.")); }
-    return out;
-  }
-
-  /* C4 — a "cadeia de apoio" parte dos apoios externos e propaga pelos contatos: o que não é alcançado não está ligado ao chão */
-  function regraCadeia(E, op, C) {
-    var out = [], ok = {}, fila = [];
-    C.lin.forEach(function (p) { if (p.apoio_externo || (p.apoios_externos && p.apoios_externos.length)) { ok[p.id] = 1; fila.push(p); } });
-    while (fila.length) { var q = fila.pop(); C.mapa[q.id].forEach(function (c) { if (!ok[c.outro.id]) { ok[c.outro.id] = 1; fila.push(c.outro); } }); }
-    C.lin.forEach(function (p) { if (!ok[p.id]) out.push(achado("cadeia-de-apoio", p.id, "Peça " + p.id + " (" + (p.grupo || "") + "): a cadeia de apoios NÃO chega a um apoio externo (pilar com base, bloco ou terra) — a estrutura está solta no ar.", "Conferir os pilares/apoios externos do modelo e se a peça encosta numa peça que desce até o chão.", "critica")); });
-    return out;
-  }
-  function regraDuplicada(E, op, C) {
-    var out = [], i, j, tol = 0.02;
-    for (i = 0; i < C.lin.length; i++) for (j = i + 1; j < C.lin.length; j++) {
-      var a = C.lin[i], b = C.lin[j], sa = a.secao, sb = b.secao;
-      if (sa.tipo !== sb.tipo || Math.abs((sa.b || 0) - (sb.b || 0)) > 1e-6 || Math.abs((sa.h || 0) - (sb.h || 0)) > 1e-6 || Math.abs((sa.d || 0) - (sb.d || 0)) > 1e-6) continue;
-      var ea = eixo(a), eb = eixo(b), d1 = Math.max(len(sub(ea[0], eb[0])), len(sub(ea[1], eb[1]))), d2 = Math.max(len(sub(ea[0], eb[1])), len(sub(ea[1], eb[0])));
-      if (Math.min(d1, d2) <= tol) out.push(achado("peca-duplicada", b.id, "As peças " + a.id + " e " + b.id + " têm o mesmo eixo e a mesma seção: peça duplicada (volume e custo em dobro).", "Apagar uma das duas.", "alta"));
-    }
-    return out;
-  }
-  /** contato (regex da peça A, regex da B) → item de ligação exigido na lista de peças */
-  var LIGACOES_EXIGIDAS = [[/^T\d+$/, /^V\d+$/, "WT-TV", "terça × viga V"], [/^P\d+[ab]?$/, /^V\d+$/, "LIG-TOPO", "topo do pilar × viga V"], [/^VG\d+$/, /^V\d+$/, "LIG-VG", "verga × viga V"],
-    [/^ES\d+-/, /^T\d+$/, "ESC-LIG", "escora × terça"], [/^BL\d+-/, /^T\d+$/, "WT-190", "bloqueador × terça"]];
-  function regraLigacaoAusente(E, op, C) {
-    var out = [], ids = {}, pedidos = {};
-    E.pecas.forEach(function (p) { ids[p.id] = 1; });
-    C.lin.forEach(function (a) {
-      if (/^P\d+[ab]?$/.test(a.id) && a.apoio_externo) pedidos["LIG-BASE"] = "base do pilar " + a.id;
-      C.mapa[a.id].forEach(function (c) {
-        LIGACOES_EXIGIDAS.forEach(function (r) { if (r[0].test(a.id) && r[1].test(c.outro.id)) pedidos[r[2]] = pedidos[r[2]] || r[3] + " (" + a.id + " × " + c.outro.id + ")"; });
-      });
-    });
-    Object.keys(pedidos).forEach(function (id) { if (!ids[id]) out.push(achado("ligacao-ausente", id, "Há contato estrutural " + pedidos[id] + " mas a lista de peças não traz o item de ligação " + id + ".", "Incluir a ligação " + id + " (verificada) na lista de peças e na cotação.", "critica")); });
-    return out;
-  }
-  function regraDimensionamento(E) {
-    var out = [], d = E.dim;
-    if (!d) return out;
-    if (d.semSolucao) out.push(achado("dimensionamento", "modelo", "O laço de dimensionamento NÃO fechou (semSolucao): alguma seção chegou ao limite e ainda reprova.", "Aumentar os limites de seção, reduzir vãos/cargas ou trocar o material/classe.", "critica"));
-    Object.keys(d.pior || {}).forEach(function (k) { if (d.pior[k] > 1 + 1e-9) out.push(achado("dimensionamento", k, "Grupo " + k + " com η ou flecha = " + d.pior[k].toFixed(2).replace(".", ",") + " > 1.", "Aumentar a seção do grupo " + k + " (ou apoiar/travar) e recalcular.", "critica")); });
-    return out;
-  }
-
-  var REGRAS = {
-    "peca-sem-apoio": regraSemApoio, "balanco-barrote": regraBalanco, "pilarete-sem-travamento": regraPilarete, "esbeltez": regraEsbeltez,
-    "topo-vidro-sem-peca": regraTopoVidro, "pendural-sem-apoio": regraPendural, "ligacao-sem-aco": regraLigacao, "reforco-ft90-ausente": regraReforco,
-    "peca-abaixo-do-terreno": regraTerreno, "mecanismo": regraMecanismo,
-    "cadeia-de-apoio": regraCadeia, "peca-duplicada": regraDuplicada, "ligacao-ausente": regraLigacaoAusente, "dimensionamento": regraDimensionamento
-  };
-
-  /** E = { pecas, ligacoes, params, terreno, modelo, analisar }. opcoes sobrescreve PADRAO; opcoes.regras = lista de regras a rodar */
-  function auditar(E, opcoes) {
-    var op = {}, k; for (k in PADRAO) op[k] = (opcoes && opcoes[k] != null) ? opcoes[k] : PADRAO[k];
-    if (!E.analisar && E.analise && typeof require === "function") { try { E.analisar = (global.AcoAnalise || require("./acoanalise.js")).analisar; } catch (e) { E.analisar = null; } }
-    var C = contatos(E.pecas, op.tolContato), achados = [];
-    var lista = ((opcoes && opcoes.regras) || Object.keys(REGRAS)).filter(function (nome) { return nome !== "mecanismo" || (opcoes && opcoes.verificarMecanismo); });
-    lista.forEach(function (nome) {
-      achados = achados.concat(REGRAS[nome](E, op, C));
-    });
-    var porRegra = {}; achados.forEach(function (a) { porRegra[a.regra] = (porRegra[a.regra] || 0) + 1; });
-    return { achados: achados, porRegra: porRegra, ok: achados.length === 0, regras: lista };
-  }
-
-
-  /* ---------- T2 (casa de duas águas, E4) ---------- */
-  function qtdPeca(pecas, re) { var n = 0; pecas.forEach(function (p) { if (re.test(p.id)) n += (p.qtd == null ? 1 : p.qtd); }); return n; }
-  /**
-   * T2: E = { pecas, params (T2), ligacoes, dim }. Regras:
-   *   empuxo-sem-tirante            cumeeira: assento FIXO dos caibros sem tirante (ou assento deslizante sem a peça "AD") = empuxo horizontal sem saída; tesoura sem banzo inferior (BI) = empuxo na tesoura
-   *   cumeeira-sem-apoio            viga de cumeeira sem pilares de oitão/central (PC) nos extremos
-   *   tesoura-sem-contraventamento  tesoura (ou caibros) sem a fita em X no plano das águas (FX): a cobertura vira mecanismo
-   *   parede-sem-contraventamento   sem vedação rígida e sem as diagonais (DP) ou a fita (FP) nos planos das paredes
-   *   tesoura-sem-linhas-banzo-inferior / tesoura-sem-contraventamento-vertical   (T2fix C2, 6.6.4) sem as linhas LB nos nós do banzo inferior / sem as diagonais verticais FV
-   *   dimensionamento               o laço não fechou
-   *   peca-duplicada                mesmo id repetido
-   */
-  function auditarT2(E) {
-    var pc = E.pecas || [], p = E.params || {}, out = [], cum = p.sistema === "cumeeira", ids = {};
-    if (cum) {
-      var nTI = qtdPeca(pc, /^TI$/), nAD = qtdPeca(pc, /^AD$/), nCB = qtdPeca(pc, /^CB[0-9]*$/);
-      if (!nTI && !nAD) out.push(achado("empuxo-sem-tirante", "CB", "Caibros da cumeeira sem tirante e sem assento deslizante: o empuxo horizontal dos caibros não tem saída (abre as paredes).", "Ligar o tirante de aço no nível do frechal (assento fixo) ou usar assento deslizante com a cumeeira portante.", "critico"));
-      if (nCB && !nTI && nAD < nCB) out.push(achado("empuxo-sem-tirante", "AD", "Assentos deslizantes (" + nAD + ") menos que os apoios dos caibros (" + nCB + "): os apoios restantes ficam fixos, sem tirante.", "Um assento deslizante por apoio do caibro, ou tirante.", "critico"));
-      var aT = p.a || 0, vMx = p.vMaxPilar || 4, nPC = qtdPeca(pc, /^PC[0-9]*$/), nPCmin = 2 + (p.cumeeira && p.cumeeira.pilaresIntermediarios != null ? p.cumeeira.pilaresIntermediarios : Math.max(0, Math.ceil(aT / vMx - 1e-9) - 1));
-      if (nPC >= 2 && nPC < nPCmin) out.push(achado("cumeeira-sem-apoio", "CM", "Viga de cumeeira com vão maior que o máximo entre apoios (" + nPC + " pilares para " + aT + " m; mínimo " + nPCmin + ").", "Pilares intermediários sob a cumeeira a cada " + vMx + " m, no máximo.", "critico"));
-      if (qtdPeca(pc, /^PC[0-9]*$/) < 2) out.push(achado("cumeeira-sem-apoio", "CM", "Viga de cumeeira sem pilares de oitão/central nos dois extremos.", "Pilares de oitão (ou central) sob a cumeeira, ligação cumeeira-pilar.", "critico"));
-    } else if (!qtdPeca(pc, /^BI[0-9]*$/)) out.push(achado("empuxo-sem-tirante", "BI", "Tesoura sem banzo inferior: o empuxo da água não fica retido (tirante da tesoura).", "Banzo inferior contínuo (ou tirante de aço) em todas as tesouras.", "critico"));
-    if (!qtdPeca(pc, /^(FX|DX[0-9]*)$/)) out.push(achado("tesoura-sem-contraventamento", cum ? "CB" : "BS", cum ? "Caibros da cumeeira sem fita em X no plano das águas." : "Tesouras sem contraventamento no plano das águas (fita em X): a cobertura é mecanismo.", "Fita em X nos vãos extremos (ou em todos) entre as tesouras/caibros.", "critico"));
-    if (!cum && qtdPeca(pc, /^BI[0-9]*$/)) {      /* E4 T2fix C2 (NBR 7190-1:2022, 6.6.4, Figura 5): linhas longitudinais nos nós do banzo inferior + treliças verticais entre tesouras */
-      if (!qtdPeca(pc, /^LB[0-9]+$/)) out.push(achado("tesoura-sem-linhas-banzo-inferior", "BI", "Tesouras sem as linhas longitudinais nos nós do banzo inferior (6.6.4): o banzo inferior fica sem travamento fora do plano (comprimido na sucção).", "Linhas longitudinais (LB) em todos os nós internos do banzo inferior, de uma extremidade a outra.", "critico"));
-      if (!qtdPeca(pc, /^(FV|DV[0-9]*)$/)) out.push(achado("tesoura-sem-contraventamento-vertical", "BI", "Tesouras sem treliças verticais de contraventamento entre elas (duas diagonais em pelo menos um de cada três vãos, 6.6.4, Figura 5).", "Fita em X nos planos verticais das linhas do banzo inferior, nos vãos extremos.", "critico"));
-      else {      /* M4 (r14, 6.6.4): ao menos um de cada três vãos com treliça vertical e travamento a cada 20 m ou menos — mesma regra de madtipologias.baiasContraventadas (vãos iguais) */
-        var nBI = qtdPeca(pc, /^BI[0-9]*$/), nLBl = qtdPeca(pc, /^LB[0-9]+$/), nDVp = qtdPeca(pc, /^(FV|DV[0-9]*)$/), nBaias = nBI - 1;
-        if (nBaias >= 4 && nLBl && p.contraventamento && p.contraventamento.aguas !== "todos") {
-          var wB = (p.a || 0) / nBaias, ixr = [0], cu = 0, jx, nxx; while (cu < nBaias - 1) { nxx = cu + 1; for (jx = Math.min(nBaias - 1, cu + 3); jx > cu; jx--) { if ((jx - cu - 1) * wB <= 20 + 1e-9) { nxx = jx; break; } } ixr.push(nxx); cu = nxx; }
-          var temB = Math.round(nDVp / (2 * nLBl));
-          if (temB < ixr.length) out.push(achado("tesoura-contraventamento-vertical-insuficiente", "DV", "Treliças verticais em " + temB + " dos " + nBaias + " vãos entre tesouras; a 6.6.4 (Figura 5) pede ao menos um de cada três vãos e travamento a cada 20 m ou menos (" + ixr.length + " vãos contraventados).", "Treliça vertical (e X das águas) também nos vãos intermediários, no máximo a cada três vãos e a cada 20 m.", "critico"));
-        }
-      }
-    }
-    if (!p.vedacaoRigida && !qtdPeca(pc, /^(FP|DP[0-9]*)$/)) out.push(achado("parede-sem-contraventamento", "P", "Sem vedação rígida e sem diagonais (madeira ou fita) nos painéis das paredes.", "Diagonais de madeira em X nas paredes (mínimo de 2 painéis por fachada) ou vedação rígida (alvenaria/OSB estrutural projetada para a força informada).", "critico"));
-    pc.forEach(function (q) { if (ids[q.id]) out.push(achado("peca-duplicada", q.id, "Id repetido na lista de peças.", "Unificar com a quantidade.", "critico")); ids[q.id] = 1; });
-    if (E.ligacoesT2) Object.keys(E.ligacoesT2.ligacoes || {}).forEach(function (k) { var l = E.ligacoesT2.ligacoes[k]; if (l.ok === false || (l.eta != null && l.eta > 1 + 1e-9)) out.push(achado("ligacao-reprovada", k, "Ligação \"" + k + "\" reprova (η = " + (l.eta == null ? "?" : l.eta.toFixed(2)) + ").", "Aumentar a seção da peça (largura para os pinos/chapa), o diâmetro/número de pinos ou a chapa.", "critico")); });
-    out = out.concat(regraDimensionamento(E));
-    var porRegra = {}; out.forEach(function (a) { porRegra[a.regra] = (porRegra[a.regra] || 0) + 1; });
-    return { achados: out, porRegra: porRegra, ok: out.length === 0 };
-  }
-
-  /* ---------- T7 (deck elevado + escada + guarda-corpo, E4 rodada 6) ----------
-   * E = { pecas, params, deck (resultado do MadDeck), ligacoes, terreno, dim }. Regras próprias:
-   *   deck-sem-estabilidade     deck sem mão-francesa, sem base engastada e sem amarração à edificação (a horizontal não tem saída)
-   *   pilarete-sem-travamento   pilarete rotulado sem travamento (mesma regra da T1; vem do auditar)
-   *   guarda-corpo-sem-fixacao  guarda-corpo sem a fixação do montante verificada, ou com η > 1 (o ponto que reprovou na revisão da R01), altura < 1,10 m ou vão de régua > 0,11 m
-   *   escada-sem-apoio          escada de madeira sem apoio no topo/na base, ou com a ligação da longarina reprovada
-   *   deck-grupo-reprovado      tábua, barrote, viga, pilarete ou mão-francesa com η > 1 (dimensionamento)
-   * e, vindas do auditar: balanco-barrote, peca-abaixo-do-terreno, peca-sem-apoio, cadeia-de-apoio, peca-duplicada. */
-  function auditarT7(E) {
-    var base = auditar({ pecas: E.pecas, params: null, ligacoes: null, terreno: E.terreno }, { regras: ["peca-sem-apoio", "balanco-barrote", "pilarete-sem-travamento", "peca-abaixo-do-terreno", "cadeia-de-apoio", "peca-duplicada"], limiteBalancoBarrote: E.limiteBalanco }), out = base.achados.slice(), R = E.deck || {}, P = E.params || {};
-    Object.keys(R.decks || {}).forEach(function (id) {
-      var dv = R.decks[id];
-      if (!dv.estabilidade || !dv.estabilidade.tipo) out.push(achado("deck-sem-estabilidade", id, "O deck " + id + " não tem estabilidade lateral: sem mão-francesa, sem base engastada e sem amarração à edificação, a força horizontal (guarda-corpo, vento) vira mecanismo.", "Escolher UMA saída: mãos-francesas nos pilaretes, bases engastadas (pilar maior) ou amarração do deck à edificação.", "critico"));
-      if (dv.pilaretes.some(function (x) { return x.tipo === "rotulado sem travamento"; }) && dv.estabilidade && dv.estabilidade.tipo && !dv.estabilidade.amarrado && !dv.estabilidade.maosFrancesas && !dv.estabilidade.engastado) { /* já coberto por deck-sem-estabilidade */ }
-      /* E4 r11 (R34): pilar ALTO (> 3 m) sem contraventamento em X entre pilares nas duas direções (nem amarração à edificação) = mecanismo/balanço de 2·h: BLOQUEIA */
-      var hAlto = dv.pilaretes.reduce(function (m, x) { return Math.max(m, x.h || 0); }, 0);
-      if (hAlto > (E.alturaPilarAlto == null ? 3.0 : E.alturaPilarAlto) + 1e-9 && !dv.contraventamento && !(dv.estabilidade && dv.estabilidade.amarrado)) out.push(achado("deck-pilar-alto-sem-contraventamento", id, "Deck " + id + ": pilar de " + hAlto.toFixed(2).replace(".", ",") + " m (> 3 m) sem contraventamento em X entre pilares nas duas direções (nem amarração à edificação): a horizontal vira balanço de 2·h, com momento e flambagem desproporcionais.", "Contraventar com X (diagonais de MLC ou tirantes inox) nos quadros pilar–viga–pilar das duas direções; mão-francesa só vale para pilaretes baixos (≤ 1,5 m).", "critico"));
-      [["tabua", "tábua"], ["barrote", "barrote"], ["viga", "viga"], ["pilar", "pilarete/pilar"], ["mf", "mão-francesa"], ["cv", "contraventamento"]].forEach(function (k) { var x = dv.pior[k[0]]; if (x && x.eta > 1 + 1e-9) out.push(achado("deck-grupo-reprovado", x.id || id, "Deck " + id + ": " + k[1] + " " + (x.id || "") + " com η = " + x.eta.toFixed(2).replace(".", ",") + " (> 1).", "Aumentar a seção, reduzir o vão ou apoiar/travar e recalcular.", "critico")); });
-      dv.barrotes.forEach(function (b) { if (b.motivo) out.push(achado("peca-sem-apoio", b.id, "Barrote " + b.id + ": " + b.motivo + ".", "Pôr viga sob o barrote em pelo menos 2 pontos.", "critico")); });
-      dv.vigas.forEach(function (v) { if (v.motivo) out.push(achado("peca-sem-apoio", v.id, "Viga " + v.id + ": " + v.motivo + ".", "Pôr pilarete/bloco sob a viga em pelo menos 2 pontos.", "critico")); });
-    });
-    var gc = R.guardaCorpo;
-    if ((P.guardaCorpo || []).length) {
-      if (!gc || !gc.fixacao) out.push(achado("guarda-corpo-sem-fixacao", "GC", "O guarda-corpo não tem a fixação do montante verificada (NBR 14718, 4.4.3.1).", "Verificar a ligação do montante (parafusos, chapa de apoio, bloqueio entre barrotes).", "critico"));
-      else {
-        if (!gc.fixacao.ok) out.push(achado("guarda-corpo-sem-fixacao", "GC", "A fixação do montante na viga de borda reprova (η = " + (isFinite(gc.fixacao.eta) ? gc.fixacao.eta.toFixed(2).replace(".", ",") : "sem solução") + "): " + (gc.fixacao.passos[1] || ""), "Chapa de apoio maior do lado oposto da viga, mais parafusos ou bloqueio entre barrotes.", "critico"));
-        if (!gc.montante.ok) out.push(achado("guarda-corpo-sem-fixacao", "GC", "Montante do guarda-corpo reprovado (η = " + gc.montante.eta.toFixed(2).replace(".", ",") + ").", "Aumentar a seção do montante ou reduzir o passo.", "critico"));
-        if (!gc.deslocamento.ok) out.push(achado("guarda-corpo-sem-fixacao", "GC", "Deslocamento do topo com a carga de uso acima de 25 mm (NBR 14718, 5.1.1).", "Montante mais rígido ou passo menor.", "alta"));
-        if (!gc.corrimao.ok) out.push(achado("guarda-corpo-sem-fixacao", "GC", "Corrimão reprovado (η = " + gc.corrimao.eta.toFixed(2).replace(".", ",") + ").", "Aumentar a seção do corrimão ou reduzir o passo dos montantes.", "alta"));
-        if (!gc.reguas.ok || !gc.reguas.alturaOk) out.push(achado("guarda-corpo-sem-fixacao", "GC", "Guarda-corpo fora da geometria da NBR 14718: altura mínima 1,10 m (4.4.1.1) e vão livre das réguas até 0,11 m (4.4.2.1).", "Ajustar a altura e o passo das réguas.", "alta"));
-      }
-    }
-    var es = R.escada;
-    if (es && es.tipo === "madeira" && (!es.apoios || !es.ligacaoTopo || !es.ligacaoTopo.ok || es.apoioBase.eta > 1 + 1e-9)) out.push(achado("escada-sem-apoio", "ESC", "Escada de madeira sem apoio verificado no topo (ligação ao deck) e na base (piso/bloco).", "Apoiar as longarinas na viga de borda com parafusos verificados e no piso/bloco com a área de apoio necessária.", "critico"));
-    out = out.concat(regraDimensionamento(E));
-    var porRegra = {}; out.forEach(function (a) { porRegra[a.regra] = (porRegra[a.regra] || 0) + 1; });
-    return { achados: out, porRegra: porRegra, ok: out.length === 0 };
-  }
-
-  var MadAuditor = { auditar: auditar, auditarT2: auditarT2, auditarT7: auditarT7, REGRAS: Object.keys(REGRAS), PADRAO: PADRAO, distSeg: distSeg };
-  if (typeof module !== "undefined" && module.exports) module.exports = MadAuditor;
-  else global.MadAuditor = MadAuditor;
+/*RA:533c9086071c605a8ae9f23508b9aee7:d550fbf9a74995578c0649cbb550e5d3*/
+(function (a) {
+"use strict";
+var b = { limiteBalancoBarrote: 1.0, alturaMaoFrancesa: 0.40, esbeltezMax: 140, tolContato: 0.05, apoiosMin: 2, tolTerreno: 0.02 };
+function c(J, K) { return [J[0] - K[0], J[1] - K[1], J[2] - K[2]]; }
+function d(J, K) { return J[0] * K[0] + J[1] * K[1] + J[2] * K[2]; }
+function e(J) { return Math.sqrt(d(J, J)); }
+function f(J, K, L, M) {
+var N = c(K, J), O = c(M, L), P = c(J, L), Q = d(N, N), R = d(O, O), S = d(O, P), T, U, V, W, X;
+if (Q < 1e-12 && R < 1e-12) return { d: e(P), s: 0 };
+if (Q < 1e-12) { T = 0; U = Math.min(1, Math.max(0, S / R)); }
+else {
+V = d(N, P);
+if (R < 1e-12) { U = 0; T = Math.min(1, Math.max(0, -V / Q)); }
+else {
+W = d(N, O); X = Q * R - W * W;
+T = X > 1e-12 ? Math.min(1, Math.max(0, (W * S - V * R) / X)) : 0;
+U = (W * T + S) / R;
+if (U < 0) { U = 0; T = Math.min(1, Math.max(0, -V / Q)); } else if (U > 1) { U = 1; T = Math.min(1, Math.max(0, (W - V) / Q)); }
+}
+}
+var Y = [J[0] + N[0] * T, J[1] + N[1] * T, J[2] + N[2] * T], Z = [L[0] + O[0] * U, L[1] + O[1] * U, L[2] + O[2] * U];
+return { d: e(c(Y, Z)), s: T, t: U };
+}
+function g(J) { var K = J.secao; return K ? (K.tipo === "circ" ? K.d : Math.max(K.b || 0, K.h || 0)) : 0; }
+function h(J) { var K = J.secao; return K ? (K.tipo === "circ" ? K.d : Math.min(K.b || 0, K.h || 0)) : 0; }
+function i(J) { return J.eixo || [J.p0, J.p1]; }
+function j(J) { return J.secao && J.p0 && J.p1; }
+function k(J) {
+if (J.nivel != null) return J.nivel;
+if (/pilar|pilarete/i.test(J.grupo || "") && !/espa/.test(J.id)) return 0;
+if (/^V\d|^VG|-V\d|vigas/i.test(J.id) || /vigas|vergas do vidro/i.test(J.grupo || "") && /^VG/.test(J.id)) return 1;
+return 2;
+}
+function l(J) { return /contraventamento/i.test(J.grupo || "") || /-esp$/.test(J.id) || /^(FX|DX|DV)/.test(J.id); }
+function m(J, K, L, M, N) { return { regra: J, peca: K, mensagem: L, correcao: M, gravidade: N || "alta" }; }
+function n(J, K) {
+var L = J.filter(function (V) { return j(V) && !l(V); }), M = {}, N, O;
+L.forEach(function (V) { M[V.id] = []; });
+for (N = 0; N < L.length; N++) {
+for (O = N + 1; O < L.length; O++) {
+var P = L[N], Q = L[O], R = i(P), S = i(Q), T = g(P) / 2 + g(Q) / 2 + K;
+var U = f(R[0], R[1], S[0], S[1]);
+if (U.d <= T) { M[P.id].push({ outro: Q, s: U.s, t: U.t }); M[Q.id].push({ outro: P, s: U.t, t: U.s }); }
+}
+}
+return { mapa: M, lin: L };
+}
+function o(J, K, L) {
+var M = [];
+L.lin.forEach(function (N) {
+var O = k(N), P = 0, Q = {};
+L.mapa[N.id].forEach(function (R) {
+var S = k(R.outro);
+if (O === 0 || S <= O) { if (!Q[R.outro.id]) { Q[R.outro.id] = 1; P++; } }
+});
+if (N.apoio_externo) P++;
+if (N.apoios_externos && N.apoios_externos.length) P += N.apoios_externos.length;
+if (P < K.apoiosMin) M.push(m("peca-sem-apoio", N.id, "Peça " + N.id + " (" + (N.grupo || "") + ") com " + P + " apoio(s): menos que " + K.apoiosMin + " — não fica em equilíbrio / vira mecanismo.", "Apoiar em pelo menos 2 pontos (pilar, viga, bloco ou terra) ou prender a uma peça estável e verificar a ligação."));
+});
+return M;
+}
+function p(J, K, L) {
+var M = [];
+L.lin.filter(function (N) { return /barrote/i.test(N.grupo || ""); }).forEach(function (N) {
+var O = N.comprimento_m || e(c(N.p1, N.p0)), P = [];
+L.mapa[N.id].forEach(function (R) { if (k(R.outro) < k(N) || /viga/i.test(R.outro.grupo || "")) P.push(R.s); });
+if (!P.length) return;
+var Q = Math.max(Math.min.apply(null, P) * O, (1 - Math.max.apply(null, P)) * O);
+if (Q > K.limiteBalancoBarrote + 1e-9) M.push(m("balanco-barrote", N.id, "Barrote " + N.id + " com balanço de " + Q.toFixed(2).replace(".", ",") + " m (limite " + K.limiteBalancoBarrote.toFixed(2).replace(".", ",") + " m) além da última viga.", "Pôr a viga de borda a no máximo " + (K.limiteBalancoBarrote * 0.4).toFixed(2).replace(".", ",") + " m da ponta do barrote, ou reduzir o balanço."));
+});
+return M;
+}
+function q(J, K) {
+var L = [], M = {};
+J.pecas.forEach(function (N) { M[N.id] = N; });
+J.pecas.filter(function (N) { return N.pilarete; }).forEach(function (N) {
+if (N.engastado || N.h_livre == null || N.h_livre <= K.alturaMaoFrancesa) return;
+var O = N.id.replace(/-P(\d+)$/, "-MF$1");
+if (!M[O]) L.push(m("pilarete-sem-travamento", N.id, "Pilarete " + N.id + " de " + N.h_livre.toFixed(2).replace(".", ",") + " m rotulado nas duas pontas, sem mão-francesa nem base engastada.", "Pôr mão-francesa nas duas direções (peça " + O + ") ou engastar a base."));
+});
+return L;
+}
+function r(J, K, L) {
+var M = [], N = {};
+J.pecas.forEach(function (O) { if (/^PD\d/.test(O.id)) N[O.id.replace("PD", "VG")] = true; });
+L.lin.forEach(function (O) {
+var P = /pilar|pilarete|travamentos/i.test(O.grupo || "") || /^PD/.test(O.id) || /^VG/.test(O.id);
+if (!P) return;
+var Q = O.comprimento_m || e(c(O.p1, O.p0)), R = O.L0 || Q;
+if (/^VG/.test(O.id) && !O.L0) R = N[O.id] ? Q / 2 : Q;
+var S = O.secao.tipo === "circ" ? O.secao.d / 4 : h(O) / Math.sqrt(12), T = R / S;
+if (T > K.esbeltezMax) M.push(m("esbeltez", O.id, "Peça " + O.id + ": λ = " + T.toFixed(0) + " > " + K.esbeltezMax + " (L0 = " + R.toFixed(2).replace(".", ",") + " m, i = " + (S * 100).toFixed(1).replace(".", ",") + " cm)" + (/^VG/.test(O.id) && !N[O.id] ? " — verga sem pendural: o eixo fraco trabalha no vão inteiro" : "") + ".", "Travar a peça (pendural, escora, bloqueador) ou aumentar a seção."));
+});
+return M;
+}
+function s(J, K) {
+var L = [], M = J.params;
+if (!M || M.vidroTopo == null || M.semVidro) return L;
+var N = J.pecas.filter(function (O) { return O.vitrine_topo; });
+(M.pilares.y).forEach(function (O, P) {
+var Q = M.pilares.x[1] - M.pilares.x[0];
+var R = N.some(function (S) { return Math.abs(S.p0[1] - O) < 0.3 && Math.abs(S.p1[1] - O) < 0.3 && Math.abs(S.p1[0] - S.p0[0]) >= 0.9 * Q; });
+if (!R) L.push(m("topo-vidro-sem-peca", "fachada " + (P === 0 ? "frente" : "fundos"), "A fachada de vidro " + (P === 0 ? "da frente" : "dos fundos") + " (y = " + O.toFixed(2).replace(".", ",") + " m) não tem a verga do topo: o vento da fachada cairia numa terça 0,3 a 0,8 m acima do vidro.", "Pôr a verga deitada entre os pilares na cota do topo do vidro (e o pendural/travessa) — revisão C2."));
+});
+return L;
+}
+function t(J, K) {
+var L = [];
+J.pecas.filter(function (M) { return /^PD\d/.test(M.id); }).forEach(function (M) {
+var N = [M.p1[0], M.p1[1], M.p1[2]], O = M.p0, P = false, Q = false;
+var R = M.id.replace("PD", "");
+J.pecas.forEach(function (S) {
+if (!j(S) || S === M) return;
+var T = f(N, N, S.p0, S.p1).d, U = f(O, O, S.p0, S.p1).d;
+if (/^TR/.test(S.id) && T <= g(S) / 2 + g(M) / 2 + 0.15) P = true;
+if (/^VG/.test(S.id) && U <= g(S) / 2 + g(M) / 2 + 0.15) Q = true;
+});
+if (!P) L.push(m("pendural-sem-apoio", M.id, "O pendural " + M.id + " sobe até uma cota onde não há travessa nem terça: não leva carga nenhuma (revisão N1).", "Pôr a travessa entre as terças vizinhas e apoiar o pendural nela."));
+if (!Q) L.push(m("pendural-sem-apoio", M.id, "O pendural " + M.id + " não encosta na verga.", "Prender o pendural ao meio da verga."));
+});
+return L;
+}
+function u(J, K) {
+var L = [], M = J.ligacoes;
+if (!M) return L;
+if (!M.base || !M.base.chapa || M.base.chapa.eta == null) L.push(m("ligacao-sem-aco", "base do pilar", "A ligação da base só verificou os pinos: falta a chapa de aço (Mpl,Rd).", "Verificar a chapa (t·h²/4·fy/γa1), a solda, a placa de base e os chumbadores (NBR 8800)."));
+if (!M.placaBase || !M.placaBase.chumbadores) L.push(m("ligacao-sem-aco", "placa de base", "Placa de base e chumbadores não dimensionados.", "Dimensionar a placa e os chumbadores com as reações do pilar e mandá-las à fundação."));
+(M.verificacoes || []).forEach(function (N) { if (!N.ok || N.eta > 1 + 1e-9) L.push(m("ligacao-sem-aco", N.nome, "Ligação '" + N.nome + "' com η = " + N.eta.toFixed(2).replace(".", ",") + " (> 1).", /^base-cruz$/.test(N.nome) ? "Usar base em garfo ou aumentar o lado/diâmetro do pilar (afastamento do pino à fenda) e calcular de novo." : /^placa-solda$/.test(N.nome) ? "Solda chapa-placa reprovada: usar base em garfo, aumentar o diâmetro/lado do pilar (chapa mais larga) ou a espessura da chapa e calcular de novo." : /^placa-/.test(N.nome) ? "Aumentar a espessura da placa de base, o diâmetro ou o número dos chumbadores e calcular de novo." : "Aumentar o nº de pinos/parafusos ou a chapa e verificar de novo.")); });
+return L;
+}
+function v(J, K) {
+var L = [], M = J.ligacoes;
+if (!M || !M.reforcoV || !(M.esforcos && M.esforcos.topo && M.esforcos.topo.Ntracao > 0)) return L;
+var N = J.pecas.filter(function (O) { return O.id === "WT-RV" && (O.qtd || 0) >= (J.params && J.params.pilares ? 4 : 1) * M.reforcoV.parafusos; })[0];
+if (!N) L.push(m("reforco-ft90-ausente", "viga V sobre o pilar", "O pilar puxa a V para baixo (T = " + M.esforcos.topo.Ntracao.toFixed(1).replace(".", ",") + " kN, Ft,90 = " + M.reforcoV.Ft90_d.toFixed(1).replace(".", ",") + " kN) e a lista de peças não traz o reforço à tração normal (" + M.reforcoV.parafusos + " parafusos de rosca total por pilar).", "Incluir os parafusos de reforço (WT-T verticais) com he/h do detalhe — revisão A2."));
+return L;
+}
+function w(J, K) {
+var L = [];
+if (typeof J.terreno !== "function") return L;
+J.pecas.filter(j).forEach(function (M) {
+if (M.secao.tipo === "perfil" || M.mureta) return;
+if (M.contraventamento) return;
+var N = J.terreno(M.p0[0], M.p0[1]), O = J.terreno(M.p1[0], M.p1[1]);
+if (M.p0[2] < N - K.tolTerreno && M.p1[2] < O - K.tolTerreno) L.push(m("peca-abaixo-do-terreno", M.id, "A peça " + M.id + " fica toda abaixo do terreno do modelo (cota " + Math.max(M.p0[2], M.p1[2]).toFixed(2).replace(".", ",") + " m contra terreno " + Math.min(N, O).toFixed(2).replace(".", ",") + " m).", "Conferir o terreno/aterro; trocar por apoio em mureta ou bloco; madeira em contato com o solo pede categoria de uso 4 e drenagem."));
+});
+return L;
+}
+function x(J) {
+var K = [];
+if (!J.modelo || !J.analisar) return K;
+try {
+var L = J.analisar(J.modelo, { combinacoes: [{ id: "g", fatores: { G1: 1 } }], estacoes: 2 });
+if (!L.ok) K.push(m("mecanismo", "modelo", "A análise global não fecha: " + (L.motivo || "estrutura instável") + ".", "Prender o grau de liberdade solto (escora, contraventamento, engaste) — revisão A4."));
+} catch (M) { K.push(m("mecanismo", "modelo", "A análise global falhou: " + M.message, "Prender o grau de liberdade solto (escora, contraventamento, engaste) — revisão A4.")); }
+return K;
+}
+function y(J, K, L) {
+var M = [], N = {}, O = [];
+L.lin.forEach(function (Q) { if (Q.apoio_externo || (Q.apoios_externos && Q.apoios_externos.length)) { N[Q.id] = 1; O.push(Q); } });
+while (O.length) { var P = O.pop(); L.mapa[P.id].forEach(function (Q) { if (!N[Q.outro.id]) { N[Q.outro.id] = 1; O.push(Q.outro); } }); }
+L.lin.forEach(function (Q) { if (!N[Q.id]) M.push(m("cadeia-de-apoio", Q.id, "Peça " + Q.id + " (" + (Q.grupo || "") + "): a cadeia de apoios NÃO chega a um apoio externo (pilar com base, bloco ou terra) — a estrutura está solta no ar.", "Conferir os pilares/apoios externos do modelo e se a peça encosta numa peça que desce até o chão.", "critica")); });
+return M;
+}
+function z(J, K, L) {
+var M = [], N, O, P = 0.02;
+for (N = 0; N < L.lin.length; N++) for (O = N + 1; O < L.lin.length; O++) {
+var Q = L.lin[N], R = L.lin[O], S = Q.secao, T = R.secao;
+if (S.tipo !== T.tipo || Math.abs((S.b || 0) - (T.b || 0)) > 1e-6 || Math.abs((S.h || 0) - (T.h || 0)) > 1e-6 || Math.abs((S.d || 0) - (T.d || 0)) > 1e-6) continue;
+var U = i(Q), V = i(R), W = Math.max(e(c(U[0], V[0])), e(c(U[1], V[1]))), X = Math.max(e(c(U[0], V[1])), e(c(U[1], V[0])));
+if (Math.min(W, X) <= P) M.push(m("peca-duplicada", R.id, "As peças " + Q.id + " e " + R.id + " têm o mesmo eixo e a mesma seção: peça duplicada (volume e custo em dobro).", "Apagar uma das duas.", "alta"));
+}
+return M;
+}
+var A = [[/^T\d+$/, /^V\d+$/, "WT-TV", "terça × viga V"], [/^P\d+[ab]?$/, /^V\d+$/, "LIG-TOPO", "topo do pilar × viga V"], [/^VG\d+$/, /^V\d+$/, "LIG-VG", "verga × viga V"],
+[/^ES\d+-/, /^T\d+$/, "ESC-LIG", "escora × terça"], [/^BL\d+-/, /^T\d+$/, "WT-190", "bloqueador × terça"]];
+function B(J, K, L) {
+var M = [], N = {}, O = {};
+J.pecas.forEach(function (P) { N[P.id] = 1; });
+L.lin.forEach(function (P) {
+if (/^P\d+[ab]?$/.test(P.id) && P.apoio_externo) O["LIG-BASE"] = "base do pilar " + P.id;
+L.mapa[P.id].forEach(function (Q) {
+A.forEach(function (R) { if (R[0].test(P.id) && R[1].test(Q.outro.id)) O[R[2]] = O[R[2]] || R[3] + " (" + P.id + " × " + Q.outro.id + ")"; });
+});
+});
+Object.keys(O).forEach(function (P) { if (!N[P]) M.push(m("ligacao-ausente", P, "Há contato estrutural " + O[P] + " mas a lista de peças não traz o item de ligação " + P + ".", "Incluir a ligação " + P + " (verificada) na lista de peças e na cotação.", "critica")); });
+return M;
+}
+function C(J) {
+var K = [], L = J.dim;
+if (!L) return K;
+if (L.semSolucao) K.push(m("dimensionamento", "modelo", "O laço de dimensionamento NÃO fechou (semSolucao): alguma seção chegou ao limite e ainda reprova.", "Aumentar os limites de seção, reduzir vãos/cargas ou trocar o material/classe.", "critica"));
+Object.keys(L.pior || {}).forEach(function (M) { if (L.pior[M] > 1 + 1e-9) K.push(m("dimensionamento", M, "Grupo " + M + " com η ou flecha = " + L.pior[M].toFixed(2).replace(".", ",") + " > 1.", "Aumentar a seção do grupo " + M + " (ou apoiar/travar) e recalcular.", "critica")); });
+return K;
+}
+var D = {
+"peca-sem-apoio": o, "balanco-barrote": p, "pilarete-sem-travamento": q, "esbeltez": r,
+"topo-vidro-sem-peca": s, "pendural-sem-apoio": t, "ligacao-sem-aco": u, "reforco-ft90-ausente": v,
+"peca-abaixo-do-terreno": w, "mecanismo": x,
+"cadeia-de-apoio": y, "peca-duplicada": z, "ligacao-ausente": B, "dimensionamento": C
+};
+function E(J, K) {
+var L = {}, M; for (M in b) L[M] = (K && K[M] != null) ? K[M] : b[M];
+if (!J.analisar && J.analise && typeof require === "function") { try { J.analisar = (a.AcoAnalise || require("./acoanalise.js")).analisar; } catch (R) { J.analisar = null; } }
+var N = n(J.pecas, L.tolContato), O = [];
+var P = ((K && K.regras) || Object.keys(D)).filter(function (R) { return R !== "mecanismo" || (K && K.verificarMecanismo); });
+P.forEach(function (R) {
+O = O.concat(D[R](J, L, N));
+});
+var Q = {}; O.forEach(function (R) { Q[R.regra] = (Q[R.regra] || 0) + 1; });
+return { achados: O, porRegra: Q, ok: O.length === 0, regras: P };
+}
+function F(J, K) { var L = 0; J.forEach(function (M) { if (K.test(M.id)) L += (M.qtd == null ? 1 : M.qtd); }); return L; }
+function G(J) {
+var K = J.pecas || [], L = J.params || {}, M = [], N = L.sistema === "cumeeira", O = {};
+if (N) {
+var P = F(K, /^TI$/), Q = F(K, /^AD$/), R = F(K, /^CB[0-9]*$/);
+if (!P && !Q) M.push(m("empuxo-sem-tirante", "CB", "Caibros da cumeeira sem tirante e sem assento deslizante: o empuxo horizontal dos caibros não tem saída (abre as paredes).", "Ligar o tirante de aço no nível do frechal (assento fixo) ou usar assento deslizante com a cumeeira portante.", "critico"));
+if (R && !P && Q < R) M.push(m("empuxo-sem-tirante", "AD", "Assentos deslizantes (" + Q + ") menos que os apoios dos caibros (" + R + "): os apoios restantes ficam fixos, sem tirante.", "Um assento deslizante por apoio do caibro, ou tirante.", "critico"));
+var S = L.a || 0, T = L.vMaxPilar || 4, U = F(K, /^PC[0-9]*$/), V = 2 + (L.cumeeira && L.cumeeira.pilaresIntermediarios != null ? L.cumeeira.pilaresIntermediarios : Math.max(0, Math.ceil(S / T - 1e-9) - 1));
+if (U >= 2 && U < V) M.push(m("cumeeira-sem-apoio", "CM", "Viga de cumeeira com vão maior que o máximo entre apoios (" + U + " pilares para " + S + " m; mínimo " + V + ").", "Pilares intermediários sob a cumeeira a cada " + T + " m, no máximo.", "critico"));
+if (F(K, /^PC[0-9]*$/) < 2) M.push(m("cumeeira-sem-apoio", "CM", "Viga de cumeeira sem pilares de oitão/central nos dois extremos.", "Pilares de oitão (ou central) sob a cumeeira, ligação cumeeira-pilar.", "critico"));
+} else if (!F(K, /^BI[0-9]*$/)) M.push(m("empuxo-sem-tirante", "BI", "Tesoura sem banzo inferior: o empuxo da água não fica retido (tirante da tesoura).", "Banzo inferior contínuo (ou tirante de aço) em todas as tesouras.", "critico"));
+if (!F(K, /^(FX|DX[0-9]*)$/)) M.push(m("tesoura-sem-contraventamento", N ? "CB" : "BS", N ? "Caibros da cumeeira sem fita em X no plano das águas." : "Tesouras sem contraventamento no plano das águas (fita em X): a cobertura é mecanismo.", "Fita em X nos vãos extremos (ou em todos) entre as tesouras/caibros.", "critico"));
+if (!N && F(K, /^BI[0-9]*$/)) {
+if (!F(K, /^LB[0-9]+$/)) M.push(m("tesoura-sem-linhas-banzo-inferior", "BI", "Tesouras sem as linhas longitudinais nos nós do banzo inferior (6.6.4): o banzo inferior fica sem travamento fora do plano (comprimido na sucção).", "Linhas longitudinais (LB) em todos os nós internos do banzo inferior, de uma extremidade a outra.", "critico"));
+if (!F(K, /^(FV|DV[0-9]*)$/)) M.push(m("tesoura-sem-contraventamento-vertical", "BI", "Tesouras sem treliças verticais de contraventamento entre elas (duas diagonais em pelo menos um de cada três vãos, 6.6.4, Figura 5).", "Fita em X nos planos verticais das linhas do banzo inferior, nos vãos extremos.", "critico"));
+else {
+var W = F(K, /^BI[0-9]*$/), X = F(K, /^LB[0-9]+$/), Y = F(K, /^(FV|DV[0-9]*)$/), Z = W - 1;
+if (Z >= 4 && X && L.contraventamento && L.contraventamento.aguas !== "todos") {
+var _ = (L.a || 0) / Z, $ = [0], aa = 0, ba, ca; while (aa < Z - 1) { ca = aa + 1; for (ba = Math.min(Z - 1, aa + 3); ba > aa; ba--) { if ((ba - aa - 1) * _ <= 20 + 1e-9) { ca = ba; break; } } $.push(ca); aa = ca; }
+var da = Math.round(Y / (2 * X));
+if (da < $.length) M.push(m("tesoura-contraventamento-vertical-insuficiente", "DV", "Treliças verticais em " + da + " dos " + Z + " vãos entre tesouras; a 6.6.4 (Figura 5) pede ao menos um de cada três vãos e travamento a cada 20 m ou menos (" + $.length + " vãos contraventados).", "Treliça vertical (e X das águas) também nos vãos intermediários, no máximo a cada três vãos e a cada 20 m.", "critico"));
+}
+}
+}
+if (!L.vedacaoRigida && !F(K, /^(FP|DP[0-9]*)$/)) M.push(m("parede-sem-contraventamento", "P", "Sem vedação rígida e sem diagonais (madeira ou fita) nos painéis das paredes.", "Diagonais de madeira em X nas paredes (mínimo de 2 painéis por fachada) ou vedação rígida (alvenaria/OSB estrutural projetada para a força informada).", "critico"));
+K.forEach(function (fa) { if (O[fa.id]) M.push(m("peca-duplicada", fa.id, "Id repetido na lista de peças.", "Unificar com a quantidade.", "critico")); O[fa.id] = 1; });
+if (J.ligacoesT2) Object.keys(J.ligacoesT2.ligacoes || {}).forEach(function (fa) { var ga = J.ligacoesT2.ligacoes[fa]; if (ga.ok === false || (ga.eta != null && ga.eta > 1 + 1e-9)) M.push(m("ligacao-reprovada", fa, "Ligação \"" + fa + "\" reprova (η = " + (ga.eta == null ? "?" : ga.eta.toFixed(2)) + ").", "Aumentar a seção da peça (largura para os pinos/chapa), o diâmetro/número de pinos ou a chapa.", "critico")); });
+M = M.concat(C(J));
+var ea = {}; M.forEach(function (fa) { ea[fa.regra] = (ea[fa.regra] || 0) + 1; });
+return { achados: M, porRegra: ea, ok: M.length === 0 };
+}
+function H(J) {
+var K = E({ pecas: J.pecas, params: null, ligacoes: null, terreno: J.terreno }, { regras: ["peca-sem-apoio", "balanco-barrote", "pilarete-sem-travamento", "peca-abaixo-do-terreno", "cadeia-de-apoio", "peca-duplicada"], limiteBalancoBarrote: J.limiteBalanco }), L = K.achados.slice(), M = J.deck || {}, N = J.params || {};
+Object.keys(M.decks || {}).forEach(function (R) {
+var S = M.decks[R];
+if (!S.estabilidade || !S.estabilidade.tipo) L.push(m("deck-sem-estabilidade", R, "O deck " + R + " não tem estabilidade lateral: sem mão-francesa, sem base engastada e sem amarração à edificação, a força horizontal (guarda-corpo, vento) vira mecanismo.", "Escolher UMA saída: mãos-francesas nos pilaretes, bases engastadas (pilar maior) ou amarração do deck à edificação.", "critico"));
+if (S.pilaretes.some(function (U) { return U.tipo === "rotulado sem travamento"; }) && S.estabilidade && S.estabilidade.tipo && !S.estabilidade.amarrado && !S.estabilidade.maosFrancesas && !S.estabilidade.engastado) { }
+var T = S.pilaretes.reduce(function (U, V) { return Math.max(U, V.h || 0); }, 0);
+if (T > (J.alturaPilarAlto == null ? 3.0 : J.alturaPilarAlto) + 1e-9 && !S.contraventamento && !(S.estabilidade && S.estabilidade.amarrado)) L.push(m("deck-pilar-alto-sem-contraventamento", R, "Deck " + R + ": pilar de " + T.toFixed(2).replace(".", ",") + " m (> 3 m) sem contraventamento em X entre pilares nas duas direções (nem amarração à edificação): a horizontal vira balanço de 2·h, com momento e flambagem desproporcionais.", "Contraventar com X (diagonais de MLC ou tirantes inox) nos quadros pilar–viga–pilar das duas direções; mão-francesa só vale para pilaretes baixos (≤ 1,5 m).", "critico"));
+[["tabua", "tábua"], ["barrote", "barrote"], ["viga", "viga"], ["pilar", "pilarete/pilar"], ["mf", "mão-francesa"], ["cv", "contraventamento"]].forEach(function (U) { var V = S.pior[U[0]]; if (V && V.eta > 1 + 1e-9) L.push(m("deck-grupo-reprovado", V.id || R, "Deck " + R + ": " + U[1] + " " + (V.id || "") + " com η = " + V.eta.toFixed(2).replace(".", ",") + " (> 1).", "Aumentar a seção, reduzir o vão ou apoiar/travar e recalcular.", "critico")); });
+S.barrotes.forEach(function (U) { if (U.motivo) L.push(m("peca-sem-apoio", U.id, "Barrote " + U.id + ": " + U.motivo + ".", "Pôr viga sob o barrote em pelo menos 2 pontos.", "critico")); });
+S.vigas.forEach(function (U) { if (U.motivo) L.push(m("peca-sem-apoio", U.id, "Viga " + U.id + ": " + U.motivo + ".", "Pôr pilarete/bloco sob a viga em pelo menos 2 pontos.", "critico")); });
+});
+var O = M.guardaCorpo;
+if ((N.guardaCorpo || []).length) {
+if (!O || !O.fixacao) L.push(m("guarda-corpo-sem-fixacao", "GC", "O guarda-corpo não tem a fixação do montante verificada (NBR 14718, 4.4.3.1).", "Verificar a ligação do montante (parafusos, chapa de apoio, bloqueio entre barrotes).", "critico"));
+else {
+if (!O.fixacao.ok) L.push(m("guarda-corpo-sem-fixacao", "GC", "A fixação do montante na viga de borda reprova (η = " + (isFinite(O.fixacao.eta) ? O.fixacao.eta.toFixed(2).replace(".", ",") : "sem solução") + "): " + (O.fixacao.passos[1] || ""), "Chapa de apoio maior do lado oposto da viga, mais parafusos ou bloqueio entre barrotes.", "critico"));
+if (!O.montante.ok) L.push(m("guarda-corpo-sem-fixacao", "GC", "Montante do guarda-corpo reprovado (η = " + O.montante.eta.toFixed(2).replace(".", ",") + ").", "Aumentar a seção do montante ou reduzir o passo.", "critico"));
+if (!O.deslocamento.ok) L.push(m("guarda-corpo-sem-fixacao", "GC", "Deslocamento do topo com a carga de uso acima de 25 mm (NBR 14718, 5.1.1).", "Montante mais rígido ou passo menor.", "alta"));
+if (!O.corrimao.ok) L.push(m("guarda-corpo-sem-fixacao", "GC", "Corrimão reprovado (η = " + O.corrimao.eta.toFixed(2).replace(".", ",") + ").", "Aumentar a seção do corrimão ou reduzir o passo dos montantes.", "alta"));
+if (!O.reguas.ok || !O.reguas.alturaOk) L.push(m("guarda-corpo-sem-fixacao", "GC", "Guarda-corpo fora da geometria da NBR 14718: altura mínima 1,10 m (4.4.1.1) e vão livre das réguas até 0,11 m (4.4.2.1).", "Ajustar a altura e o passo das réguas.", "alta"));
+}
+}
+var P = M.escada;
+if (P && P.tipo === "madeira" && (!P.apoios || !P.ligacaoTopo || !P.ligacaoTopo.ok || P.apoioBase.eta > 1 + 1e-9)) L.push(m("escada-sem-apoio", "ESC", "Escada de madeira sem apoio verificado no topo (ligação ao deck) e na base (piso/bloco).", "Apoiar as longarinas na viga de borda com parafusos verificados e no piso/bloco com a área de apoio necessária.", "critico"));
+L = L.concat(C(J));
+var Q = {}; L.forEach(function (R) { Q[R.regra] = (Q[R.regra] || 0) + 1; });
+return { achados: L, porRegra: Q, ok: L.length === 0 };
+}
+var I = { auditar: E, auditarT2: G, auditarT7: H, REGRAS: Object.keys(D), PADRAO: b, distSeg: f };
+if (typeof module !== "undefined" && module.exports) module.exports = I;
+else a.MadAuditor = I;
 })(typeof window !== "undefined" ? window : this);

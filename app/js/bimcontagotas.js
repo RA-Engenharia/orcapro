@@ -1,187 +1,135 @@
-/* =====================================================================
- * bimcontagotas.js — o CONTA-GOTAS do BIM (16/12/2026, Fase 2 do plano
- * "caminho curto"). A regra e a leitura da peça são do js/bimfavoritos.js
- * (gesto, receitaDoElemento); aqui é a fiação no clique.
- *
- *   Alt + clique numa peça ........... capta o tipo e as opções DELA e já arma
- *                                      a ferramenta que cria uma igual (parede
- *                                      → Parede com aquele tipo e linha de
- *                                      localização; porta → Porta com aquela
- *                                      família/tipo e o peitoril dela)
- *   Ctrl + Alt + clique numa peça .... aplica o tipo captado na peça clicada
- *                                      (o "Igualar tipo" de sempre — a mesma
- *                                      op do js/bimprecisao.js
- *                                      opCorresponderTipo; um Ctrl+Z desfaz)
- *
- * ⚠ O QUE O ALT JÁ FAZIA, E CONTINUA FAZENDO (não brigar):
- *  · no 3D, Alt + clique na FOLHA de porta/gaveta a abre (js/bimabrirui.js).
- *    Peça sob o cursor que é parte móvel fica com ele: o conta-gotas não pega.
- *  · com um TRAÇO em andamento (parede começada, contorno, tubo) o Alt é do
- *    traço — ângulo livre, sem snap (js/biminstui.js, js/bimcontornoui.js).
- *    Aí o conta-gotas não pega, e a Tubulação armada também fica de fora.
- *  · Alt+1…4 são teclas (nível de detalhe, fases): não são clique.
- *  · o que não tem ferramenta na caixa (tubo, peça do IFC importado, anotação)
- *    deixa o clique seguir como sempre.
- *  ⚠ O clique consumido leva junto o pointerup e o click do mesmo dedo: sem
- *    isso, a ferramenta recém-armada pelo conta-gotas recebia o soltar do
- *    mouse e punha uma parede/porta no lugar do clique.
- *
- * No 3D a peça vem do BIM.pegarEm (o raio sem selecionar e sem mover a
- * câmera); na planta e no corte, do js/bimselecao.js pecaEm (o mesmo "o que
- * está aqui" do clique de selecionar), pelo gancho no js/bim2dui.js.
- * Prova: tools/e2e-bim-favoritos.js [conta-gotas].
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function F() { return global.BimFavoritos || null; }
-  function B() { return global.BIM || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-  function rotFerr(id) { try { var c = global.BimRibbon && global.BimRibbon.comando(id); return c ? String(c.rotulo || id).split("\n").join(" ") : id; } catch (e) { return id; } }
-
-  var BimContaGotas = {
-    _fonte: null, _pend: null, _talvez: null, _instalado: false,
-    /* ------------------------------------------------------------ o estado do editor */
-    _estado: function () { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; } catch (x) { return null; } },
-    _elemento: function (id) {
-      var st = this._estado(), s = String(id); if (!st) return null;
-      var L = (st.caixas || []).concat(st.familias || []);
-      for (var i = 0; i < L.length; i++) if (L[i] && String(L[i].id) === s) return L[i];
-      return null;
-    },
-    _deps: function () {
-      var b = B();
-      return {
-        categoriaFamilia: function (famId) { var U = global.BimFavoritosUI; return U && U.categoriaFamilia ? U.categoriaFamilia(famId) : ""; },
-        tipoParedeExiste: function (id) { var A = global.AlvTipos; return !!(A && A.TIPOS && A.TIPOS[id]); },
-        tipoLajeExiste: function (id) { var Ar = global.BimArq; return !!(Ar && Ar.TIPOS_LAJE && Ar.TIPOS_LAJE.some(function (t) { return t.id === id; })); },
-        peitoril: function (famId, tipoId, inst) {
-          if (!b || !b.familiaAvaliar) return null;
-          var ab = b.familiaAbertura ? b.familiaAbertura(famId) : null, av = b.familiaAvaliar(famId, tipoId, inst || {});
-          var nm = (ab && ab.peitoril) || "Peitoril", v = av && av.valores ? +av.valores[nm] : NaN;
-          return isFinite(v) ? v : null;
-        }
-      };
-    },
-    receitaDe: function (id) { var Fv = F(), el = this._elemento(id); return Fv && el ? Fv.receitaDoElemento(el, this._deps()) : null; },
-    /* um traço está em andamento? (o Alt é dele) */
-    tracando: function () {
-      try {
-        var P = global.BimPlantaModelar, a = P && P.api ? P.api() : null, t = a && a.traco ? a.traco() : null;
-        if (t && (t.p1 || (t.pts && t.pts.length) || (t.vol && t.vol.length))) return true;
-        var Bo = global.BimBarraOpcoes; if (Bo && Bo.ferramenta && Bo.ferramenta() === "inst") return true;
-        if (global.document && global.document.querySelector('[data-ct="concluir"]')) return true;   /* editando um contorno (js/bimcontornoui.js) */
-        /* VÁRIAS CÓPIAS (Fase 3): Ctrl+Alt no clique de Mover/Copiar/Girar/Espelhar e com as cópias presas ao cursor é das cópias, não do conta-gotas */
-        var Bc = global.BIM, pz = Bc && Bc.precisao ? Bc.precisao() : null, fz = pz && pz.ferramenta ? pz.ferramenta() : null;
-        if (fz === "mover" || fz === "copiar" || fz === "girar" || fz === "espelhar") return true;
-        if (Bc && Bc.multiCopia && Bc.multiCopia()) return true;
-        if (global.BimSelecao && global.BimSelecao.multiCopia && global.BimSelecao.multiCopia()) return true;
-      } catch (e) {}
-      return false;
-    },
-
-    /* ------------------------------------------------------------ as duas ações */
-    /* Alt + clique: capta a receita da peça e arma a ferramenta dela */
-    captar: function (id) {
-      var r = this.receitaDe(id); if (!r) return false;
-      var U = global.BimFavoritosUI, Fv = F();
-      this._fonte = { id: String(id), r: r };
-      var ok = !!(U && U.aplicar && U.aplicar(r));
-      var nm = Fv ? Fv.nome(r, U && U.deps ? U.deps() : {}) : "";
-      status("Conta-gotas: " + rotFerr(r.ferr) + " armada com " + nm + ". Clique para colocar; Ctrl+Alt+clique noutra peça da mesma categoria aplica este tipo nela.");
-      return ok;
-    },
-    /* Ctrl + Alt + clique: o tipo captado vai para a peça clicada (uma op, um Ctrl+Z) */
-    aplicarEm: function (alvoId) {
-      var f = this._fonte, Pr = global.BimPrecisao, b = B();
-      if (!f) { status("Conta-gotas: primeiro capte um tipo com Alt+clique numa peça; depois Ctrl+Alt+clique aplica nas outras."); return false; }
-      if (!this._elemento(f.id)) { this._fonte = null; status("Conta-gotas: a peça de onde o tipo foi captado não existe mais. Capte de novo com Alt+clique."); return false; }
-      if (!Pr || !Pr.opCorresponderTipo || !b || !b.editarLote) return false;
-      var r = Pr.opCorresponderTipo(this._estado(), f.id, String(alvoId), function (p) { return (p || "l") + Date.now().toString(36); });
-      if (!r || r.erro || !r.op) { status("Conta-gotas: " + ((r && r.erro) || "não deu para aplicar.")); return false; }
-      var lote = r.op.op === "lote" ? r.op : { op: "lote", id: "cg-" + Date.now().toString(36), origem: "contagotas", pedido: "Conta-gotas: aplicar o tipo", ops: [r.op] };
-      lote.origem = "contagotas";
-      var ok = !!b.editarLote(lote);
-      status(ok ? "Conta-gotas: tipo aplicado (Ctrl+Z desfaz). Ctrl+Alt+clique em outra peça aplica de novo." : "Conta-gotas: o editor recusou a mudança.");
-      return ok;
-    },
-    /* o que fazer com o gesto sobre a peça id: true = o clique é do conta-gotas (consumir) */
-    _agir: function (acao, id) {
-      if (acao === "captar") return this.captar(id) || !!this._fonte;
-      if (acao === "aplicar") { this.aplicarEm(id); return true; }
-      return false;
-    },
-    /* a peça serve ao gesto? captar: tem receita; aplicar: é do editor (o erro de categoria vira recado, não clique perdido) */
-    _serve: function (acao, id) { return acao === "aplicar" ? !!this._elemento(id) : !!this.receitaDe(id); },
-
-    /* ------------------------------------------------------------ planta e corte (o js/bim2dui.js chama no pointerdown) */
-    down2d: function (vistaId, ev, p) {
-      var Fv = F(), SL = global.BimSelecao; if (!Fv || !SL || !SL.pecaEm || !p) return false;
-      /* ⚠ Alt sobre a ALÇA da peça selecionada é do arrasto ("solta sem unir no canto", js/bimprecisaoui.js encaixarPonta):
-         a alça fica em cima da própria parede, e sem esta guarda o Alt+arrasto da ponta captava o tipo em vez de arrastar */
-      if (ev && ev.target && ev.target.closest && ev.target.closest("[data-sl-alca]")) return false;
-      var acao = Fv.gesto(ev, { tracando: this.tracando() }); if (!acao) return false;
-      var u = null; try { u = SL.pecaEm(vistaId, p); } catch (e) { u = null; }
-      if (!u || !/^edit:/.test(u)) return false;
-      var id = String(u).replace(/^edit:/, "");
-      if (!this._serve(acao, id)) return false;
-      if (this._esperar(acao, id, ev)) return false;
-      this._engolir(ev);
-      this._agir(acao, id);
-      return true;
-    },
-    /* ------------------------------------------------------------ 3D: na captura da janela, antes da seleção e da órbita */
-    _down3d: function (ev) {
-      var Fv = F(), b = B(); if (!Fv || !b || !b.pegarEm) return;
-      var acao = Fv.gesto(ev, { tracando: this.tracando() }); if (!acao) return;
-      var h = null; try { h = b.pegarEm(ev.clientX, ev.clientY, ev.target); } catch (e) { h = null; }
-      if (!h || h.parte || h.mid !== "edit") return;   /* fora do 3D, folha que abre (js/bimabrirui.js) ou peça do IFC: segue como sempre */
-      if (!this._serve(acao, h.id)) return;
-      if (this._esperar(acao, h.id, ev)) return;
-      ev.preventDefault(); ev.stopImmediatePropagation();
-      this._engolir(ev);
-      this._agir(acao, h.id);
-    },
-    /* ⚠ Alt + ARRASTAR a peça já SELECIONADA é do arrasto ("Alt: só esta peça", js/bimselecao.js): o conta-gotas pegava o aperto do botão, armava a Parede e a parede
-       selecionada não saía do lugar (30/12/2026). Na peça selecionada quem decide é o soltar: parado = conta-gotas; andou = arrasto. */
-    ANDOU: 4,   /* px de tela */
-    _esperar: function (acao, id, ev) {
-      var b = B(), u = []; this._talvez = null; if (acao !== "captar") return false;
-      try { u = (b && b.selecao ? b.selecao().uids : []) || []; } catch (e) { u = []; }
-      if (u.map(String).indexOf("edit:" + id) < 0) return false;
-      this._talvez = { id: id, ptr: ev.pointerId, x: ev.clientX, y: ev.clientY, andou: false }; return true;
-    },
-    _moveu: function (ev) { var t = this._talvez; if (t && ev.pointerId === t.ptr && Math.max(Math.abs(ev.clientX - t.x), Math.abs(ev.clientY - t.y)) > this.ANDOU) t.andou = true; },
-    _decidir: function (ev) {
-      var t = this._talvez, self = this; if (!t || ev.pointerId !== t.ptr) return; this._moveu(ev); this._talvez = null;
-      if (!t.andou && ev.type === "pointerup" && ev.altKey) setTimeout(function () { try { self.captar(t.id); } catch (e) {} }, 0);   /* depois do soltar e do click deste gesto: a ferramenta recém-armada não pode recebê-los */
-    },
-    /* o soltar e o click do MESMO ponteiro não chegam a ninguém (a ferramenta recém-armada não pode receber o clique) */
-    _engolir: function (ev) { this._pend = { id: ev.pointerId, t: Date.now() }; },
-    _soltar: function (ev) {
-      var p = this._pend; if (!p) return;
-      if (Date.now() - p.t > 4000) { this._pend = null; return; }
-      if (ev.type === "pointerup" && ev.pointerId !== p.id) return;
-      ev.preventDefault(); ev.stopImmediatePropagation();
-      if (ev.type === "click") this._pend = null;
-      else { var self = this; p.solto = true; setTimeout(function () { if (self._pend === p) self._pend = null; }, 350); }
-    },
-    instalar: function () {
-      if (this._instalado || !global.addEventListener) return false;
-      this._instalado = true;
-      var self = this;
-      global.addEventListener("pointerdown", function (ev) { try { self._down3d(ev); } catch (e) {} }, true);
-      global.addEventListener("pointermove", function (ev) { if (self._talvez) self._moveu(ev); }, true);
-      global.addEventListener("pointercancel", function () { self._talvez = null; }, true);
-      global.addEventListener("pointerup", function (ev) { self._decidir(ev); self._soltar(ev); }, true);
-      global.addEventListener("click", function (ev) { self._soltar(ev); }, true);
-      global.addEventListener("dblclick", function (ev) { if (self._pend) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
-      return true;
-    },
-    fonte: function () { return this._fonte ? { id: this._fonte.id, r: JSON.parse(JSON.stringify(this._fonte.r)) } : null; }
-  };
-
-  global.BimContaGotas = BimContaGotas;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimContaGotas;
-  try { if (typeof window !== "undefined" && window.document) BimContaGotas.instalar(); } catch (e) {}
+/*RA:0d811cbc094b580ecce45767cfe85faf:d4ee274b9cc98291d08c5e4f879020fe*/
+(function (a) {
+"use strict";
+function b() { return a.BimFavoritos || null; }
+function c() { return a.BIM || null; }
+function d(g) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(g); } catch (h) {} }
+function e(g) { try { var h = a.BimRibbon && a.BimRibbon.comando(g); return h ? String(h.rotulo || g).split("\n").join(" ") : g; } catch (i) { return g; } }
+var f = {
+_fonte: null, _pend: null, _talvez: null, _instalado: false,
+_estado: function () { var g = c(); try { var h = g && g.editarEstado ? g.editarEstado() : null; return h ? h.estado : null; } catch (i) { return null; } },
+_elemento: function (g) {
+var h = this._estado(), i = String(g); if (!h) return null;
+var j = (h.caixas || []).concat(h.familias || []);
+for (var k = 0; k < j.length; k++) if (j[k] && String(j[k].id) === i) return j[k];
+return null;
+},
+_deps: function () {
+var g = c();
+return {
+categoriaFamilia: function (h) { var i = a.BimFavoritosUI; return i && i.categoriaFamilia ? i.categoriaFamilia(h) : ""; },
+tipoParedeExiste: function (h) { var i = a.AlvTipos; return !!(i && i.TIPOS && i.TIPOS[h]); },
+tipoLajeExiste: function (h) { var i = a.BimArq; return !!(i && i.TIPOS_LAJE && i.TIPOS_LAJE.some(function (j) { return j.id === h; })); },
+peitoril: function (h, i, j) {
+if (!g || !g.familiaAvaliar) return null;
+var k = g.familiaAbertura ? g.familiaAbertura(h) : null, l = g.familiaAvaliar(h, i, j || {});
+var m = (k && k.peitoril) || "Peitoril", n = l && l.valores ? +l.valores[m] : NaN;
+return isFinite(n) ? n : null;
+}
+};
+},
+receitaDe: function (g) { var h = b(), i = this._elemento(g); return h && i ? h.receitaDoElemento(i, this._deps()) : null; },
+tracando: function () {
+try {
+var g = a.BimPlantaModelar, h = g && g.api ? g.api() : null, i = h && h.traco ? h.traco() : null;
+if (i && (i.p1 || (i.pts && i.pts.length) || (i.vol && i.vol.length))) return true;
+var j = a.BimBarraOpcoes; if (j && j.ferramenta && j.ferramenta() === "inst") return true;
+if (a.document && a.document.querySelector('[data-ct="concluir"]')) return true;
+var k = a.BIM, l = k && k.precisao ? k.precisao() : null, m = l && l.ferramenta ? l.ferramenta() : null;
+if (m === "mover" || m === "copiar" || m === "girar" || m === "espelhar") return true;
+if (k && k.multiCopia && k.multiCopia()) return true;
+if (a.BimSelecao && a.BimSelecao.multiCopia && a.BimSelecao.multiCopia()) return true;
+} catch (n) {}
+return false;
+},
+captar: function (g) {
+var h = this.receitaDe(g); if (!h) return false;
+var i = a.BimFavoritosUI, j = b();
+this._fonte = { id: String(g), r: h };
+var k = !!(i && i.aplicar && i.aplicar(h));
+var l = j ? j.nome(h, i && i.deps ? i.deps() : {}) : "";
+d("Conta-gotas: " + e(h.ferr) + " armada com " + l + ". Clique para colocar; Ctrl+Alt+clique noutra peça da mesma categoria aplica este tipo nela.");
+return k;
+},
+aplicarEm: function (g) {
+var h = this._fonte, i = a.BimPrecisao, j = c();
+if (!h) { d("Conta-gotas: primeiro capte um tipo com Alt+clique numa peça; depois Ctrl+Alt+clique aplica nas outras."); return false; }
+if (!this._elemento(h.id)) { this._fonte = null; d("Conta-gotas: a peça de onde o tipo foi captado não existe mais. Capte de novo com Alt+clique."); return false; }
+if (!i || !i.opCorresponderTipo || !j || !j.editarLote) return false;
+var k = i.opCorresponderTipo(this._estado(), h.id, String(g), function (n) { return (n || "l") + Date.now().toString(36); });
+if (!k || k.erro || !k.op) { d("Conta-gotas: " + ((k && k.erro) || "não deu para aplicar.")); return false; }
+var l = k.op.op === "lote" ? k.op : { op: "lote", id: "cg-" + Date.now().toString(36), origem: "contagotas", pedido: "Conta-gotas: aplicar o tipo", ops: [k.op] };
+l.origem = "contagotas";
+var m = !!j.editarLote(l);
+d(m ? "Conta-gotas: tipo aplicado (Ctrl+Z desfaz). Ctrl+Alt+clique em outra peça aplica de novo." : "Conta-gotas: o editor recusou a mudança.");
+return m;
+},
+_agir: function (g, h) {
+if (g === "captar") return this.captar(h) || !!this._fonte;
+if (g === "aplicar") { this.aplicarEm(h); return true; }
+return false;
+},
+_serve: function (g, h) { return g === "aplicar" ? !!this._elemento(h) : !!this.receitaDe(h); },
+down2d: function (g, h, i) {
+var j = b(), k = a.BimSelecao; if (!j || !k || !k.pecaEm || !i) return false;
+if (h && h.target && h.target.closest && h.target.closest("[data-sl-alca]")) return false;
+var l = j.gesto(h, { tracando: this.tracando() }); if (!l) return false;
+var m = null; try { m = k.pecaEm(g, i); } catch (o) { m = null; }
+if (!m || !/^edit:/.test(m)) return false;
+var n = String(m).replace(/^edit:/, "");
+if (!this._serve(l, n)) return false;
+if (this._esperar(l, n, h)) return false;
+this._engolir(h);
+this._agir(l, n);
+return true;
+},
+_down3d: function (g) {
+var h = b(), i = c(); if (!h || !i || !i.pegarEm) return;
+var j = h.gesto(g, { tracando: this.tracando() }); if (!j) return;
+var k = null; try { k = i.pegarEm(g.clientX, g.clientY, g.target); } catch (l) { k = null; }
+if (!k || k.parte || k.mid !== "edit") return;
+if (!this._serve(j, k.id)) return;
+if (this._esperar(j, k.id, g)) return;
+g.preventDefault(); g.stopImmediatePropagation();
+this._engolir(g);
+this._agir(j, k.id);
+},
+ANDOU: 4,
+_esperar: function (g, h, i) {
+var j = c(), k = []; this._talvez = null; if (g !== "captar") return false;
+try { k = (j && j.selecao ? j.selecao().uids : []) || []; } catch (l) { k = []; }
+if (k.map(String).indexOf("edit:" + h) < 0) return false;
+this._talvez = { id: h, ptr: i.pointerId, x: i.clientX, y: i.clientY, andou: false }; return true;
+},
+_moveu: function (g) { var h = this._talvez; if (h && g.pointerId === h.ptr && Math.max(Math.abs(g.clientX - h.x), Math.abs(g.clientY - h.y)) > this.ANDOU) h.andou = true; },
+_decidir: function (g) {
+var h = this._talvez, i = this; if (!h || g.pointerId !== h.ptr) return; this._moveu(g); this._talvez = null;
+if (!h.andou && g.type === "pointerup" && g.altKey) setTimeout(function () { try { i.captar(h.id); } catch (j) {} }, 0);
+},
+_engolir: function (g) { this._pend = { id: g.pointerId, t: Date.now() }; },
+_soltar: function (g) {
+var h = this._pend; if (!h) return;
+if (Date.now() - h.t > 4000) { this._pend = null; return; }
+if (g.type === "pointerup" && g.pointerId !== h.id) return;
+g.preventDefault(); g.stopImmediatePropagation();
+if (g.type === "click") this._pend = null;
+else { var i = this; h.solto = true; setTimeout(function () { if (i._pend === h) i._pend = null; }, 350); }
+},
+instalar: function () {
+if (this._instalado || !a.addEventListener) return false;
+this._instalado = true;
+var g = this;
+a.addEventListener("pointerdown", function (h) { try { g._down3d(h); } catch (i) {} }, true);
+a.addEventListener("pointermove", function (h) { if (g._talvez) g._moveu(h); }, true);
+a.addEventListener("pointercancel", function () { g._talvez = null; }, true);
+a.addEventListener("pointerup", function (h) { g._decidir(h); g._soltar(h); }, true);
+a.addEventListener("click", function (h) { g._soltar(h); }, true);
+a.addEventListener("dblclick", function (h) { if (g._pend) { h.preventDefault(); h.stopImmediatePropagation(); } }, true);
+return true;
+},
+fonte: function () { return this._fonte ? { id: this._fonte.id, r: JSON.parse(JSON.stringify(this._fonte.r)) } : null; }
+};
+a.BimContaGotas = f;
+if (typeof module !== "undefined" && module.exports) module.exports = f;
+try { if (typeof window !== "undefined" && window.document) f.instalar(); } catch (g) {}
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

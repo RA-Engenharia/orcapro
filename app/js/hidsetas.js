@@ -1,242 +1,212 @@
-/* =====================================================================
- * hidsetas.js — JOELHO EM UM CLIQUE: SETAS NA PONTA DO TRAÇO (B1, 26/12/2026). Global: HidSetas. ES5.
- *
- * Com o Tubo e um traço em curso no 3D (a ponta livre escolhida, ou o meio do traço), aparecem setas no ponto atual: cima, baixo, esquerda, direita e 45°.
- * ⚠ O clique na seta SÓ TRAVA A DIREÇÃO do próximo trecho (js/hidtrava.js, modo "s"): o comprimento vem do mouse ou do número digitado + Enter. Nenhum tubo
- * nasce sozinho; a conexão, o caimento e a gravação são os do clique de sempre.
- * ⚠ AS SETAS NÃO ROUBAM O MOUSE (26/12/2026): o botão é só desenho (pointer-events none) — mover o mouse e digitar a medida continuam valendo por cima
- * dele; só o CLIQUE em cima da seta a escolhe. Com a direção travada elas somem (o próximo clique é o comprimento) e voltam se o mouse voltar ao ponto.
- * ⚠ A ETIQUETA COM A MEDIDA TEM PRIORIDADE: a que segue o cursor sai de cima das setas; as fixas (guias de altura) é a seta que contorna.
- * ⚠ ESGOTO E PLUVIAL: a seta segue o que o motor já cobra (js/biminst.js): no horizontal só peça de até 45° (NBR 8160), e o trecho não sobe no sentido do
- * escoamento. A direção que não pode aparece apagada, com o motivo no tooltip (e na dica, no toque).
- * Teste: tools/test-hidsetas.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var C45 = Math.SQRT1_2;
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function un(v) { var L = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z); return L > 1e-9 ? { x: v.x / L, y: v.y / L, z: v.z / L } : null; }
-  function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-  function soma(a, b) { return un({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }); }
-  var CIMA = { x: 0, y: 1, z: 0 }, BAIXO = { x: 0, y: -1, z: 0 };
-
-  var M_VOLTA = "Voltaria por dentro do próprio tubo.";
-  var M_90_ESG = "No horizontal, o esgoto e o pluvial só mudam de direção com peça de até 45° (NBR 8160): use a seta de 45° e, no trecho seguinte, outra de 45°.";
-  var M_SOBE = "O trecho subiria no sentido do escoamento: o esgoto não sobe.";
-  var M_MONT = "Desenhando para montante, descer faria o esgoto subir no sentido do escoamento.";
-
-  /* inc = a direção com que o traço CHEGA no ponto atual (null = começo solto); o = { sistema, gravidade, sobe (desenhando para montante) }
-     → [{ id, nome, dir, grau (90|45), motivo ("" = pode) }] */
-  function direcoes(inc, o) {
-    o = o || {};
-    var i = inc ? un(inc) : null, emPe = !!i && Math.abs(i.y) > 0.85, deitado = !!i && !emPe;
-    var f = deitado ? un({ x: i.x, y: 0, z: i.z }) : null, lista = [];
-    function poe(id, nome, dir, grau) { if (dir) lista.push({ id: id, nome: nome, dir: { x: r4(dir.x), y: r4(dir.y), z: r4(dir.z) }, grau: grau }); }
-    if (f) {
-      var d = { x: -f.z, y: 0, z: f.x }, e = { x: f.z, y: 0, z: -f.x };   /* direita e esquerda de quem segue o tubo, visto de cima */
-      poe("cima", "Subir (joelho 90°)", CIMA, 90);
-      poe("baixo", "Descer (joelho 90°)", BAIXO, 90);
-      poe("esq", "Virar à esquerda (90°)", e, 90);
-      poe("dir", "Virar à direita (90°)", d, 90);
-      poe("esq45", "45° à esquerda", soma(f, e), 45);
-      poe("dir45", "45° à direita", soma(f, d), 45);
-      poe("cima45", "45° subindo", soma(f, CIMA), 45);
-      poe("baixo45", "45° descendo", soma(f, BAIXO), 45);
-    } else {
-      var v = emPe ? (i.y > 0 ? CIMA : BAIXO) : null;
-      var eixos = [["xp", "para +X", { x: 1, y: 0, z: 0 }], ["zp", "para +Z", { x: 0, y: 0, z: 1 }], ["xm", "para −X", { x: -1, y: 0, z: 0 }], ["zm", "para −Z", { x: 0, y: 0, z: -1 }]];
-      if (!v || v.y > 0) poe("cima", v ? "Seguir subindo" : "Subir", CIMA, 90);
-      if (!v || v.y < 0) poe("baixo", v ? "Seguir descendo" : "Descer", BAIXO, 90);
-      eixos.forEach(function (x) { poe(x[0], (v ? "Joelho 90° " : "Na horizontal ") + x[1], x[2], 90); });
-      if (v) eixos.forEach(function (x) { poe(x[0] + "45", "45° " + x[1], soma(v, x[2]), 45); });
-    }
-    lista.forEach(function (s) { s.motivo = motivo(i, s.dir, o); });
-    return lista;
-  }
-  function motivo(inc, dir, o) {
-    o = o || {};
-    var esg = o.sistema === "esgoto" || o.sistema === "pluvial";
-    if (inc && dot(inc, dir) < -0.9) return M_VOLTA;
-    if (o.gravidade) {
-      if (!o.sobe && dir.y > 0.2) return M_SOBE;
-      if (o.sobe && dir.y < -0.2) return M_MONT;
-    }
-    if (esg && inc && Math.abs(inc.y) < 0.2 && Math.abs(dir.y) < 0.2) {
-      var hi = un({ x: inc.x, y: 0, z: inc.z }), hd = un({ x: dir.x, y: 0, z: dir.z });
-      if (hi && hd && dot(hi, hd) < 0.5) return M_90_ESG;   /* mais de 60° em planta: não há peça de até 45° que faça */
-    }
-    return "";
-  }
-  /* a direção com que o traço chega em p1: o trecho que está sendo continuado, ou o único tubo do sistema que termina ali */
-  function chegada(p1, cont, trechos, sistema) {
-    function perto(a, b) { return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z) <= 0.06; }
-    if (cont && cont.perto && cont.longe && perto(cont.perto, p1)) return un({ x: cont.perto.x - cont.longe.x, y: cont.perto.y - cont.longe.y, z: cont.perto.z - cont.longe.z });
-    var achou = [];
-    (trechos || []).forEach(function (t) {
-      if (!t || !t.p1 || !t.p2 || (sistema && t.sistema !== sistema)) return;
-      if (perto(t.p2, p1)) achou.push({ x: t.p2.x - t.p1.x, y: t.p2.y - t.p1.y, z: t.p2.z - t.p1.z });
-      else if (perto(t.p1, p1)) achou.push({ x: t.p1.x - t.p2.x, y: t.p1.y - t.p2.y, z: t.p1.z - t.p2.z });
-    });
-    return achou.length ? un(achou[achou.length - 1]) : null;
-  }
-  /* onde cada botão fica na tela: a partir do ponto, na direção projetada; quem cair em cima de outro anda para fora.
-     lista = [{ s: {x,y} (vetor de tela da direção) }], c = ponto na tela; obst = retângulos {x0,y0,x1,y1} que a seta não pode cobrir → [{x, y, ang}] */
-  function arrumar(c, lista, raio, lado, obst) {
-    var postos = [];
-    return lista.map(function (q, k) {
-      var L = Math.sqrt(q.s.x * q.s.x + q.s.y * q.s.y), ux, uy;
-      if (L > 4) { ux = q.s.x / L; uy = q.s.y / L; } else { var a0 = k * Math.PI / 4; ux = Math.cos(a0); uy = Math.sin(a0); }   /* a direção aponta para a câmera: lugar qualquer em volta */
-      var r = raio, x, y, n = 0;
-      function bate() { return postos.some(function (p) { return Math.abs(p.x - x) < lado && Math.abs(p.y - y) < lado; }) || (obst || []).some(function (o) { return cruza(quadrado(x, y, lado), o); }); }
-      x = c.x + ux * r; y = c.y + uy * r;
-      while (bate() && n < 10) { n++; r += lado * 0.7; x = c.x + ux * r; y = c.y + uy * r; if (n >= 3) { var t = (n - 2) * 0.5 * (n % 2 ? 1 : -1), co = Math.cos(t), si = Math.sin(t); x = c.x + (ux * co - uy * si) * r; y = c.y + (ux * si + uy * co) * r; } }
-      var out = { x: Math.round(x), y: Math.round(y), ang: Math.round(Math.atan2(uy, ux) * 180 / Math.PI) };
-      postos.push(out);
-      return out;
-    });
-  }
-
-  function quadrado(x, y, lado) { return { x0: x - lado / 2, y0: y - lado / 2, x1: x + lado / 2, y1: y + lado / 2 }; }
-  function cruza(a, b) { return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0; }
-  /* quanto a etiqueta r tem de andar para não cobrir (nem ser coberta por) nenhuma seta: o menor passo entre direita, esquerda, abaixo e acima do conjunto */
-  function desviar(r, botoes, outros, vw, vh) {
-    var zero = { dx: 0, dy: 0 };
-    if (!botoes || !botoes.length || !botoes.some(function (b) { return cruza(r, b); })) return zero;
-    var bb = botoes.reduce(function (m, b) { return { x0: Math.min(m.x0, b.x0), y0: Math.min(m.y0, b.y0), x1: Math.max(m.x1, b.x1), y1: Math.max(m.y1, b.y1) }; }, botoes[0]);
-    var op = [{ dx: bb.x1 + 6 - r.x0, dy: 0 }, { dx: bb.x0 - 6 - r.x1, dy: 0 }, { dx: 0, dy: bb.y1 + 6 - r.y0 }, { dx: 0, dy: bb.y0 - 6 - r.y1 }];
-    var vale = function (o) {
-      var q = { x0: r.x0 + o.dx, y0: r.y0 + o.dy, x1: r.x1 + o.dx, y1: r.y1 + o.dy };
-      return q.x0 >= 0 && q.y0 >= 0 && q.x1 <= vw && q.y1 <= vh && !(outros || []).some(function (z) { return cruza(q, z); });
-    };
-    var ok = op.filter(vale);
-    (ok.length ? ok : op).sort(function (a, b) { return Math.abs(a.dx) + Math.abs(a.dy) - Math.abs(b.dx) - Math.abs(b.dy); });
-    var m = (ok.length ? ok : op)[0];
-    return { dx: Math.round(m.dx), dy: Math.round(m.dy) };
-  }
-
-  /* ------------------------------------------------ na tela */
-  var S = { el: null, sig: "", raf: null, rel: null, alvos: [], mouse: null, engole: null, tip: null };
-  var RAIO = 62, PERTO = 24;   /* px: distância das setas ao ponto e a folga para elas voltarem quando a direção está travada */
-  /* as etiquetas que andam com o cursor (saem de cima das setas) e as fixas da parede/guias (a seta é que contorna) */
-  var MOVEIS = ['[data-edd="txt"]', '[data-sm="dist"]', '[data-sm="rot"]', "svg.hid-parede text.hp-cota", 'svg[data-bim="trava-guia"] text'];
-  var FIXAS = "svg.hid-parede text:not(.hp-cota), svg.hid-guias text";
-  function caixa(el) { if (!el) return null; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom } : null; }
-  function moveis() {
-    var out = [];
-    MOVEIS.forEach(function (sel) { [].slice.call(document.querySelectorAll(sel)).forEach(function (el) { if (sel === MOVEIS[0]) el = el.parentNode; if (el) out.push(el); }); });
-    return out;
-  }
-  function deslocar(el, dx, dy) {
-    var svg = typeof el.ownerSVGElement !== "undefined" && el.ownerSVGElement;
-    if (!dx && !dy) { if (el.getAttribute("data-desviada")) { if (svg) el.removeAttribute("transform"); else el.style.margin = ""; el.removeAttribute("data-desviada"); } return; }
-    if (svg) el.setAttribute("transform", "translate(" + dx + "," + dy + ")"); else { el.style.marginLeft = dx + "px"; el.style.marginTop = dy + "px"; }
-    el.setAttribute("data-desviada", "1");
-  }
-  function darLugar() {
-    var postas = [];
-    moveis().forEach(function (el) {
-      deslocar(el, 0, 0);
-      var r = caixa(el); if (!r) return;
-      var d = desviar(r, S.alvos, postas, global.innerWidth || 1e4, global.innerHeight || 1e4);
-      deslocar(el, d.dx, d.dy);
-      postas.push({ x0: r.x0 + d.dx, y0: r.y0 + d.dy, x1: r.x1 + d.dx, y1: r.y1 + d.dy });
-    });
-  }
-  function U() { return global.BimInstUI || null; }
-  function B() { return global.BIM || null; }
-  function hint(t) { try { var x = U() && U()._ctx(); if (x && x.hint) x.hint(t); } catch (e) {} try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e2) {} }
-  /* o estado do traço agora, ou null (sem tubo, sem ponto, ou fora do 3D) */
-  function traco() {
-    var u = U(); if (!u || !u.cfg || u.cfg.ferramenta !== "tubo" || !u._ctx || !u.travaContexto) return null;
-    var x = u._ctx(); if (!x || !x.edit || x.edit.sub !== "inst" || !x.edit.p1 || u.travaContexto() !== "3d" || u._ligacao) return null;
-    var p = x.edit.p1; return { u: u, x: x, p1: { x: p.x, y: p.y, z: p.z } };
-  }
-  function esconder() { if (S.el) S.el.style.display = "none"; S.sig = ""; S.alvos = []; dica(null); if (global.document && global.document.querySelectorAll) darLugar(); }
-  function dica(a) {
-    if (!a) { if (S.tip) S.tip.style.display = "none"; return; }
-    if (!S.tip) { S.tip = document.createElement("div"); S.tip.setAttribute("data-bim", "hid-seta-dica"); S.tip.setAttribute("role", "tooltip"); S.tip.style.cssText = "position:fixed;z-index:62;max-width:280px;pointer-events:none;background:#fff;color:#1a2b3c;border:1px solid #7b8a99;border-radius:8px;padding:4px 8px;font:600 12px/1.35 system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.2)"; document.body.appendChild(S.tip); }
-    var txt = a.s.nome + (a.s.motivo ? " — " + a.s.motivo : "");
-    if (S.tip.textContent !== txt) S.tip.textContent = txt;
-    S.tip.style.display = "";
-    var w = S.tip.offsetWidth, h = S.tip.offsetHeight;
-    S.tip.style.left = Math.max(4, Math.min((global.innerWidth || 1e4) - w - 4, (a.x0 + a.x1) / 2 - w / 2)) + "px";
-    S.tip.style.top = (a.y0 - h - 6 > 4 ? a.y0 - h - 6 : a.y1 + 6) + "px";
-  }
-  /* a seta debaixo do ponteiro (só quando o que está ali é o 3D: janela ou menu por cima ganha) */
-  function setaEm(e) {
-    if (!S.alvos.length || !e || !e.target || e.target.tagName !== "CANVAS") return null;
-    for (var k = 0; k < S.alvos.length; k++) { var a = S.alvos[k]; if (e.clientX >= a.x0 && e.clientX <= a.x1 && e.clientY >= a.y0 && e.clientY <= a.y1) return a; }
-    return null;
-  }
-  /* o clique em cima da seta é dela (o 3D não pode fixar um trecho no mesmo clique); mover e digitar passam direto */
-  function ouvir() {
-    var d = global.document; if (!d || !d.addEventListener) return;
-    var parar2 = function (e) { e.preventDefault(); e.stopImmediatePropagation(); };
-    d.addEventListener("pointerdown", function (e) { S.engole = null; var a = e.button ? null : setaEm(e); if (a) { S.engole = a; parar2(e); } }, true);
-    d.addEventListener("pointerup", function (e) { if (S.engole && !S.engole.feito) { parar2(e); S.engole.feito = true; var x = setaEm(e); if (x && x.s.id === S.engole.s.id) escolher(S.engole.s); } }, true);
-    ["mousedown", "mouseup", "click", "dblclick"].forEach(function (n) { d.addEventListener(n, function (e) { if (S.engole && e.target && e.target.tagName === "CANVAS") parar2(e); }, true); });
-    d.addEventListener("pointermove", function (e) { S.mouse = { x: e.clientX, y: e.clientY }; if (S.alvos.length || S.tip) dica(setaEm(e)); }, true);
-  }
-  function parar() { if (S.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(S.raf); S.raf = null; esconder(); }
-  function escolher(sel) {
-    var t = traco(); if (!t) return false;
-    if (sel.motivo) { hint("Seta " + sel.nome.toLowerCase() + ": " + sel.motivo); return false; }
-    var ja = t.u._trava === "s" && t.u._setaId === sel.id;
-    if (ja) { t.u.soltarTrava(); hint("Direção solta: o traço volta a seguir o mouse."); S.sig = ""; return true; }
-    t.u._trava = "s"; t.u._setaId = sel.id; t.u._setaDir = sel.dir; t.u._setaP1 = t.p1;
-    var b = B(); if (b && b.previaTravada) b.previaTravada(sel.dir);
-    hint("Direção travada: " + sel.nome + ". Mova o mouse e clique no comprimento, ou digite a medida e tecle Enter. A mesma seta solta.");
-    S.sig = "";
-    return true;
-  }
-  var GLIFO = '<svg viewBox="-10 -10 20 20" width="18" height="18" aria-hidden="true"><path d="M-7 0H5M0 -5L6 0L0 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
-  function pintar() {
-    var t = traco(), b = B(); if (!t || !b || !b.telaDe) { parar(); return false; }
-    var c = b.telaDe(t.p1.x, t.p1.y, t.p1.z); if (!c || c.atras) { esconder(); return true; }
-    /* direção travada: o próximo clique é o comprimento — as setas só voltam com o mouse no ponto */
-    var trv = t.u.travaAtiva ? t.u.travaAtiva() : t.u._trava;
-    if (trv && trv !== "s") { esconder(); return true; }   /* trava por tecla (X, Z, Y, N, B): a direção já está escolhida, a seta não pode tomar o clique */
-    if (trv === "s" && S.mouse && Math.sqrt(Math.pow(S.mouse.x - c.x, 2) + Math.pow(S.mouse.y - c.y, 2)) > PERTO) { esconder(); return true; }
-    var I = global.BimInst, Sis = I && I.SISTEMAS ? I.SISTEMAS[t.u.cfg.sistema] : null;
-    var inc = chegada(t.p1, t.u._contDe, ((t.x.edit.estado || {}).instalacoes || {}).trechos, t.u.cfg.sistema);
-    var lista = direcoes(inc, { sistema: t.u.cfg.sistema, gravidade: !!(Sis && Sis.gravidade), sobe: !!t.u._sobe });
-    var telas = lista.map(function (s) { var q = b.telaDe(t.p1.x + s.dir.x * 0.3, t.p1.y + s.dir.y * 0.3, t.p1.z + s.dir.z * 0.3); return { s: q && !q.atras ? { x: q.x - c.x, y: q.y - c.y } : { x: 0, y: 0 } }; });
-    var fixas = [].slice.call(document.querySelectorAll(FIXAS)).map(caixa).filter(function (r) { return !!r; });
-    var pos = arrumar(c, telas, RAIO, 30, fixas), travada = trv === "s" ? t.u._setaId : "";
-    var sig = JSON.stringify([pos, lista.map(function (s) { return [s.id, !!s.motivo]; }), travada]);
-    if (!S.el) {
-      S.el = document.createElement("div"); S.el.setAttribute("data-bim", "hid-setas");
-      S.el.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:61";
-      document.body.appendChild(S.el);
-    }
-    S.el.style.display = "";
-    S.alvos = lista.map(function (s, k) { var q = quadrado(pos[k].x, pos[k].y, s.grau === 45 ? 24 : 28); q.s = s; return q; });
-    darLugar();
-    if (sig === S.sig) return true; S.sig = sig;
-    while (S.el.firstChild) S.el.removeChild(S.el.firstChild);
-    lista.forEach(function (s, k) {
-      var bt = document.createElement("button"), p = pos[k], on = travada === s.id, menor = s.grau === 45, d = menor ? 24 : 28;
-      bt.type = "button"; bt.setAttribute("data-seta", s.id); bt.setAttribute("aria-label", s.nome + (s.motivo ? " (não disponível: " + s.motivo + ")" : ""));
-      bt.title = s.nome + (s.motivo ? " — " + s.motivo : "");
-      if (s.motivo) bt.setAttribute("aria-disabled", "true");
-      bt.innerHTML = GLIFO; bt.firstChild.style.transform = "rotate(" + p.ang + "deg)"; if (menor) { bt.firstChild.setAttribute("width", "14"); bt.firstChild.setAttribute("height", "14"); }
-      bt.style.cssText = "position:fixed;left:" + (p.x - d / 2) + "px;top:" + (p.y - d / 2) + "px;width:" + d + "px;height:" + d + "px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;pointer-events:none;" +
-        "border:1px " + (menor ? "dashed" : "solid") + " " + (on ? "#0b5cad" : "#7b8a99") + ";background:" + (on ? "#0b5cad" : "rgba(255,255,255,.86)") + ";color:" + (on ? "#fff" : "#21445f") + ";box-shadow:0 1px 3px rgba(0,0,0,.18)" + (s.motivo ? ";opacity:.38" : "");
-      bt.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); escolher(s); });
-      S.el.appendChild(bt);
-    });
-    return true;
-  }
-  function vigiar() {
-    if (S.raf || !traco()) return;
-    var passo = function () { S.raf = null; if (pintar()) S.raf = requestAnimationFrame(passo); };
-    S.raf = requestAnimationFrame(passo);
-  }
-
-  var API = { direcoes: direcoes, motivo: motivo, chegada: chegada, arrumar: arrumar, desviar: desviar, escolher: escolher, pintar: pintar, MOTIVOS: { volta: M_VOLTA, esgoto90: M_90_ESG, sobe: M_SOBE, montante: M_MONT } };
-  global.HidSetas = API;
-  /* só olha se há traço (barato); o desenho quadro a quadro roda apenas enquanto houver */
-  ouvir();
-  if (global.document && typeof global.setInterval === "function" && typeof global.requestAnimationFrame === "function") S.rel = global.setInterval(function () { try { vigiar(); } catch (e) {} }, 200);
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:65db3a1614d4ab304e764577a0071a32:5f30ecda40162920fbc228d07bd88e2c*/
+(function (a) {
+"use strict";
+var b = Math.SQRT1_2;
+function c(Q) { return Math.round(Q * 10000) / 10000; }
+function d(Q) { var R = Math.sqrt(Q.x * Q.x + Q.y * Q.y + Q.z * Q.z); return R > 1e-9 ? { x: Q.x / R, y: Q.y / R, z: Q.z / R } : null; }
+function e(Q, R) { return Q.x * R.x + Q.y * R.y + Q.z * R.z; }
+function f(Q, R) { return d({ x: Q.x + R.x, y: Q.y + R.y, z: Q.z + R.z }); }
+var g = { x: 0, y: 1, z: 0 }, h = { x: 0, y: -1, z: 0 };
+var i = "Voltaria por dentro do próprio tubo.";
+var j = "No horizontal, o esgoto e o pluvial só mudam de direção com peça de até 45° (NBR 8160): use a seta de 45° e, no trecho seguinte, outra de 45°.";
+var k = "O trecho subiria no sentido do escoamento: o esgoto não sobe.";
+var l = "Desenhando para montante, descer faria o esgoto subir no sentido do escoamento.";
+function m(Q, R) {
+R = R || {};
+var S = Q ? d(Q) : null, T = !!S && Math.abs(S.y) > 0.85, U = !!S && !T;
+var V = U ? d({ x: S.x, y: 0, z: S.z }) : null, W = [];
+function X(aa, ba, ca, da) { if (ca) W.push({ id: aa, nome: ba, dir: { x: c(ca.x), y: c(ca.y), z: c(ca.z) }, grau: da }); }
+if (V) {
+var Y = { x: -V.z, y: 0, z: V.x }, Z = { x: V.z, y: 0, z: -V.x };
+X("cima", "Subir (joelho 90°)", g, 90);
+X("baixo", "Descer (joelho 90°)", h, 90);
+X("esq", "Virar à esquerda (90°)", Z, 90);
+X("dir", "Virar à direita (90°)", Y, 90);
+X("esq45", "45° à esquerda", f(V, Z), 45);
+X("dir45", "45° à direita", f(V, Y), 45);
+X("cima45", "45° subindo", f(V, g), 45);
+X("baixo45", "45° descendo", f(V, h), 45);
+} else {
+var _ = T ? (S.y > 0 ? g : h) : null;
+var $ = [["xp", "para +X", { x: 1, y: 0, z: 0 }], ["zp", "para +Z", { x: 0, y: 0, z: 1 }], ["xm", "para −X", { x: -1, y: 0, z: 0 }], ["zm", "para −Z", { x: 0, y: 0, z: -1 }]];
+if (!_ || _.y > 0) X("cima", _ ? "Seguir subindo" : "Subir", g, 90);
+if (!_ || _.y < 0) X("baixo", _ ? "Seguir descendo" : "Descer", h, 90);
+$.forEach(function (aa) { X(aa[0], (_ ? "Joelho 90° " : "Na horizontal ") + aa[1], aa[2], 90); });
+if (_) $.forEach(function (aa) { X(aa[0] + "45", "45° " + aa[1], f(_, aa[2]), 45); });
+}
+W.forEach(function (aa) { aa.motivo = n(S, aa.dir, R); });
+return W;
+}
+function n(Q, R, S) {
+S = S || {};
+var T = S.sistema === "esgoto" || S.sistema === "pluvial";
+if (Q && e(Q, R) < -0.9) return i;
+if (S.gravidade) {
+if (!S.sobe && R.y > 0.2) return k;
+if (S.sobe && R.y < -0.2) return l;
+}
+if (T && Q && Math.abs(Q.y) < 0.2 && Math.abs(R.y) < 0.2) {
+var U = d({ x: Q.x, y: 0, z: Q.z }), V = d({ x: R.x, y: 0, z: R.z });
+if (U && V && e(U, V) < 0.5) return j;
+}
+return "";
+}
+function o(Q, R, S, T) {
+function U(W, X) { return Math.abs(W.x - X.x) + Math.abs(W.y - X.y) + Math.abs(W.z - X.z) <= 0.06; }
+if (R && R.perto && R.longe && U(R.perto, Q)) return d({ x: R.perto.x - R.longe.x, y: R.perto.y - R.longe.y, z: R.perto.z - R.longe.z });
+var V = [];
+(S || []).forEach(function (W) {
+if (!W || !W.p1 || !W.p2 || (T && W.sistema !== T)) return;
+if (U(W.p2, Q)) V.push({ x: W.p2.x - W.p1.x, y: W.p2.y - W.p1.y, z: W.p2.z - W.p1.z });
+else if (U(W.p1, Q)) V.push({ x: W.p1.x - W.p2.x, y: W.p1.y - W.p2.y, z: W.p1.z - W.p2.z });
+});
+return V.length ? d(V[V.length - 1]) : null;
+}
+function p(Q, R, S, T, U) {
+var V = [];
+return R.map(function (W, X) {
+var Y = Math.sqrt(W.s.x * W.s.x + W.s.y * W.s.y), Z, _;
+if (Y > 4) { Z = W.s.x / Y; _ = W.s.y / Y; } else { var $ = X * Math.PI / 4; Z = Math.cos($); _ = Math.sin($); }
+var aa = S, ba, ca, da = 0;
+function ea() { return V.some(function (ja) { return Math.abs(ja.x - ba) < T && Math.abs(ja.y - ca) < T; }) || (U || []).some(function (ja) { return r(q(ba, ca, T), ja); }); }
+ba = Q.x + Z * aa; ca = Q.y + _ * aa;
+while (ea() && da < 10) { da++; aa += T * 0.7; ba = Q.x + Z * aa; ca = Q.y + _ * aa; if (da >= 3) { var fa = (da - 2) * 0.5 * (da % 2 ? 1 : -1), ga = Math.cos(fa), ha = Math.sin(fa); ba = Q.x + (Z * ga - _ * ha) * aa; ca = Q.y + (Z * ha + _ * ga) * aa; } }
+var ia = { x: Math.round(ba), y: Math.round(ca), ang: Math.round(Math.atan2(_, Z) * 180 / Math.PI) };
+V.push(ia);
+return ia;
+});
+}
+function q(Q, R, S) { return { x0: Q - S / 2, y0: R - S / 2, x1: Q + S / 2, y1: R + S / 2 }; }
+function r(Q, R) { return Q.x0 < R.x1 && Q.x1 > R.x0 && Q.y0 < R.y1 && Q.y1 > R.y0; }
+function s(Q, R, S, T, U) {
+var V = { dx: 0, dy: 0 };
+if (!R || !R.length || !R.some(function ($) { return r(Q, $); })) return V;
+var W = R.reduce(function ($, aa) { return { x0: Math.min($.x0, aa.x0), y0: Math.min($.y0, aa.y0), x1: Math.max($.x1, aa.x1), y1: Math.max($.y1, aa.y1) }; }, R[0]);
+var X = [{ dx: W.x1 + 6 - Q.x0, dy: 0 }, { dx: W.x0 - 6 - Q.x1, dy: 0 }, { dx: 0, dy: W.y1 + 6 - Q.y0 }, { dx: 0, dy: W.y0 - 6 - Q.y1 }];
+var Y = function ($) {
+var aa = { x0: Q.x0 + $.dx, y0: Q.y0 + $.dy, x1: Q.x1 + $.dx, y1: Q.y1 + $.dy };
+return aa.x0 >= 0 && aa.y0 >= 0 && aa.x1 <= T && aa.y1 <= U && !(S || []).some(function (ba) { return r(aa, ba); });
+};
+var Z = X.filter(Y);
+(Z.length ? Z : X).sort(function ($, aa) { return Math.abs($.dx) + Math.abs($.dy) - Math.abs(aa.dx) - Math.abs(aa.dy); });
+var _ = (Z.length ? Z : X)[0];
+return { dx: Math.round(_.dx), dy: Math.round(_.dy) };
+}
+var t = { el: null, sig: "", raf: null, rel: null, alvos: [], mouse: null, engole: null, tip: null };
+var u = 62, v = 24;
+var w = ['[data-edd="txt"]', '[data-sm="dist"]', '[data-sm="rot"]', "svg.hid-parede text.hp-cota", 'svg[data-bim="trava-guia"] text'];
+var x = "svg.hid-parede text:not(.hp-cota), svg.hid-guias text";
+function y(Q) { if (!Q) return null; var R = Q.getBoundingClientRect(); return R.width > 0 && R.height > 0 ? { x0: R.left, y0: R.top, x1: R.right, y1: R.bottom } : null; }
+function z() {
+var Q = [];
+w.forEach(function (R) { [].slice.call(document.querySelectorAll(R)).forEach(function (S) { if (R === w[0]) S = S.parentNode; if (S) Q.push(S); }); });
+return Q;
+}
+function A(Q, R, S) {
+var T = typeof Q.ownerSVGElement !== "undefined" && Q.ownerSVGElement;
+if (!R && !S) { if (Q.getAttribute("data-desviada")) { if (T) Q.removeAttribute("transform"); else Q.style.margin = ""; Q.removeAttribute("data-desviada"); } return; }
+if (T) Q.setAttribute("transform", "translate(" + R + "," + S + ")"); else { Q.style.marginLeft = R + "px"; Q.style.marginTop = S + "px"; }
+Q.setAttribute("data-desviada", "1");
+}
+function B() {
+var Q = [];
+z().forEach(function (R) {
+A(R, 0, 0);
+var S = y(R); if (!S) return;
+var T = s(S, t.alvos, Q, a.innerWidth || 1e4, a.innerHeight || 1e4);
+A(R, T.dx, T.dy);
+Q.push({ x0: S.x0 + T.dx, y0: S.y0 + T.dy, x1: S.x1 + T.dx, y1: S.y1 + T.dy });
+});
+}
+function C() { return a.BimInstUI || null; }
+function D() { return a.BIM || null; }
+function E(Q) { try { var R = C() && C()._ctx(); if (R && R.hint) R.hint(Q); } catch (S) {} try { if (a.BimShell && a.BimShell.status) a.BimShell.status(Q); } catch (S) {} }
+function F() {
+var Q = C(); if (!Q || !Q.cfg || Q.cfg.ferramenta !== "tubo" || !Q._ctx || !Q.travaContexto) return null;
+var R = Q._ctx(); if (!R || !R.edit || R.edit.sub !== "inst" || !R.edit.p1 || Q.travaContexto() !== "3d" || Q._ligacao) return null;
+var S = R.edit.p1; return { u: Q, x: R, p1: { x: S.x, y: S.y, z: S.z } };
+}
+function G() { if (t.el) t.el.style.display = "none"; t.sig = ""; t.alvos = []; H(null); if (a.document && a.document.querySelectorAll) B(); }
+function H(Q) {
+if (!Q) { if (t.tip) t.tip.style.display = "none"; return; }
+if (!t.tip) { t.tip = document.createElement("div"); t.tip.setAttribute("data-bim", "hid-seta-dica"); t.tip.setAttribute("role", "tooltip"); t.tip.style.cssText = "position:fixed;z-index:62;max-width:280px;pointer-events:none;background:#fff;color:#1a2b3c;border:1px solid #7b8a99;border-radius:8px;padding:4px 8px;font:600 12px/1.35 system-ui,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.2)"; document.body.appendChild(t.tip); }
+var R = Q.s.nome + (Q.s.motivo ? " — " + Q.s.motivo : "");
+if (t.tip.textContent !== R) t.tip.textContent = R;
+t.tip.style.display = "";
+var S = t.tip.offsetWidth, T = t.tip.offsetHeight;
+t.tip.style.left = Math.max(4, Math.min((a.innerWidth || 1e4) - S - 4, (Q.x0 + Q.x1) / 2 - S / 2)) + "px";
+t.tip.style.top = (Q.y0 - T - 6 > 4 ? Q.y0 - T - 6 : Q.y1 + 6) + "px";
+}
+function I(Q) {
+if (!t.alvos.length || !Q || !Q.target || Q.target.tagName !== "CANVAS") return null;
+for (var R = 0; R < t.alvos.length; R++) { var S = t.alvos[R]; if (Q.clientX >= S.x0 && Q.clientX <= S.x1 && Q.clientY >= S.y0 && Q.clientY <= S.y1) return S; }
+return null;
+}
+function J() {
+var Q = a.document; if (!Q || !Q.addEventListener) return;
+var R = function (S) { S.preventDefault(); S.stopImmediatePropagation(); };
+Q.addEventListener("pointerdown", function (S) { t.engole = null; var T = S.button ? null : I(S); if (T) { t.engole = T; R(S); } }, true);
+Q.addEventListener("pointerup", function (S) { if (t.engole && !t.engole.feito) { R(S); t.engole.feito = true; var T = I(S); if (T && T.s.id === t.engole.s.id) L(t.engole.s); } }, true);
+["mousedown", "mouseup", "click", "dblclick"].forEach(function (S) { Q.addEventListener(S, function (T) { if (t.engole && T.target && T.target.tagName === "CANVAS") R(T); }, true); });
+Q.addEventListener("pointermove", function (S) { t.mouse = { x: S.clientX, y: S.clientY }; if (t.alvos.length || t.tip) H(I(S)); }, true);
+}
+function K() { if (t.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(t.raf); t.raf = null; G(); }
+function L(Q) {
+var R = F(); if (!R) return false;
+if (Q.motivo) { E("Seta " + Q.nome.toLowerCase() + ": " + Q.motivo); return false; }
+var S = R.u._trava === "s" && R.u._setaId === Q.id;
+if (S) { R.u.soltarTrava(); E("Direção solta: o traço volta a seguir o mouse."); t.sig = ""; return true; }
+R.u._trava = "s"; R.u._setaId = Q.id; R.u._setaDir = Q.dir; R.u._setaP1 = R.p1;
+var T = D(); if (T && T.previaTravada) T.previaTravada(Q.dir);
+E("Direção travada: " + Q.nome + ". Mova o mouse e clique no comprimento, ou digite a medida e tecle Enter. A mesma seta solta.");
+t.sig = "";
+return true;
+}
+var M = '<svg viewBox="-10 -10 20 20" width="18" height="18" aria-hidden="true"><path d="M-7 0H5M0 -5L6 0L0 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+function N() {
+var Q = F(), R = D(); if (!Q || !R || !R.telaDe) { K(); return false; }
+var S = R.telaDe(Q.p1.x, Q.p1.y, Q.p1.z); if (!S || S.atras) { G(); return true; }
+var T = Q.u.travaAtiva ? Q.u.travaAtiva() : Q.u._trava;
+if (T && T !== "s") { G(); return true; }
+if (T === "s" && t.mouse && Math.sqrt(Math.pow(t.mouse.x - S.x, 2) + Math.pow(t.mouse.y - S.y, 2)) > v) { G(); return true; }
+var U = a.BimInst, V = U && U.SISTEMAS ? U.SISTEMAS[Q.u.cfg.sistema] : null;
+var W = o(Q.p1, Q.u._contDe, ((Q.x.edit.estado || {}).instalacoes || {}).trechos, Q.u.cfg.sistema);
+var X = m(W, { sistema: Q.u.cfg.sistema, gravidade: !!(V && V.gravidade), sobe: !!Q.u._sobe });
+var Y = X.map(function (ba) { var ca = R.telaDe(Q.p1.x + ba.dir.x * 0.3, Q.p1.y + ba.dir.y * 0.3, Q.p1.z + ba.dir.z * 0.3); return { s: ca && !ca.atras ? { x: ca.x - S.x, y: ca.y - S.y } : { x: 0, y: 0 } }; });
+var Z = [].slice.call(document.querySelectorAll(x)).map(y).filter(function (ba) { return !!ba; });
+var _ = p(S, Y, u, 30, Z), $ = T === "s" ? Q.u._setaId : "";
+var aa = JSON.stringify([_, X.map(function (ba) { return [ba.id, !!ba.motivo]; }), $]);
+if (!t.el) {
+t.el = document.createElement("div"); t.el.setAttribute("data-bim", "hid-setas");
+t.el.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:61";
+document.body.appendChild(t.el);
+}
+t.el.style.display = "";
+t.alvos = X.map(function (ba, ca) { var da = q(_[ca].x, _[ca].y, ba.grau === 45 ? 24 : 28); da.s = ba; return da; });
+B();
+if (aa === t.sig) return true; t.sig = aa;
+while (t.el.firstChild) t.el.removeChild(t.el.firstChild);
+X.forEach(function (ba, ca) {
+var da = document.createElement("button"), ea = _[ca], fa = $ === ba.id, ga = ba.grau === 45, ha = ga ? 24 : 28;
+da.type = "button"; da.setAttribute("data-seta", ba.id); da.setAttribute("aria-label", ba.nome + (ba.motivo ? " (não disponível: " + ba.motivo + ")" : ""));
+da.title = ba.nome + (ba.motivo ? " — " + ba.motivo : "");
+if (ba.motivo) da.setAttribute("aria-disabled", "true");
+da.innerHTML = M; da.firstChild.style.transform = "rotate(" + ea.ang + "deg)"; if (ga) { da.firstChild.setAttribute("width", "14"); da.firstChild.setAttribute("height", "14"); }
+da.style.cssText = "position:fixed;left:" + (ea.x - ha / 2) + "px;top:" + (ea.y - ha / 2) + "px;width:" + ha + "px;height:" + ha + "px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;pointer-events:none;" +
+"border:1px " + (ga ? "dashed" : "solid") + " " + (fa ? "#0b5cad" : "#7b8a99") + ";background:" + (fa ? "#0b5cad" : "rgba(255,255,255,.86)") + ";color:" + (fa ? "#fff" : "#21445f") + ";box-shadow:0 1px 3px rgba(0,0,0,.18)" + (ba.motivo ? ";opacity:.38" : "");
+da.addEventListener("click", function (ia) { ia.preventDefault(); ia.stopPropagation(); L(ba); });
+t.el.appendChild(da);
+});
+return true;
+}
+function O() {
+if (t.raf || !F()) return;
+var Q = function () { t.raf = null; if (N()) t.raf = requestAnimationFrame(Q); };
+t.raf = requestAnimationFrame(Q);
+}
+var P = { direcoes: m, motivo: n, chegada: o, arrumar: p, desviar: s, escolher: L, pintar: N, MOTIVOS: { volta: i, esgoto90: j, sobe: k, montante: l } };
+a.HidSetas = P;
+J();
+if (a.document && typeof a.setInterval === "function" && typeof a.requestAnimationFrame === "function") t.rel = a.setInterval(function () { try { O(); } catch (Q) {} }, 200);
+if (typeof module !== "undefined" && module.exports) module.exports = P;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

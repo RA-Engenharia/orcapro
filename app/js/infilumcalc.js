@@ -1,218 +1,186 @@
-/* =====================================================================
- * infilumcalc.js — POSTES, FOTOMETRIA PONTO A PONTO E REDE DA ILUMINAÇÃO VIÁRIA (INF-11, NativBIM Infra). Motor PURO (ES5, Node-testável), sem tela.
- *
- * 1) POSTES (postes): ao longo do eixo (A = InfEixo.calcular), com espaçamento S entre postes consecutivos (unilateral e alternada) ou entre PARES (bilateral), recuo r da borda da
- *    PISTA ao eixo do poste, braço b (projeção horizontal do braço para a pista) e altura de montagem H. Poste do lado direito: afastamento +(semipista + r); esquerdo: −(…).
- *    A luminária fica em afastamento = poste ∓ b (para dentro). Pontos a evitar (acesso de lote, árvore) vêm em `evitar` [x, z, raio]: o poste que cai dentro do raio é DESLOCADO ao longo do
- *    eixo, de 0,25 em 0,25 m, para o lado de menor deslocamento, até no máximo `maxDesloc` (padrão S/4); o aviso diz quanto. Sem saída → o poste fica e o aviso diz que conflita.
- * 2) FOTOMETRIA (calcular): E = I(γ, C) · cos θi / d²  (iluminância horizontal no ponto; d = distância luminária–ponto; cos θi = H/d). Com a luminária SEM inclinação isto é
- *    E = I(γ, C) · cos³γ / H² (a fórmula clássica ponto a ponto), γ = ângulo a partir do nadir. Soma de TODAS as luminárias. Fator de manutenção informado pela pessoa (vazio → só o inicial).
- *    CONVENÇÃO DE C (do BIM; confira com o desenho do fabricante): C0 = sentido crescente da estaca para o poste do lado ESQUERDO e C90 = direção da luminária para a pista; o poste do lado
- *    DIREITO é a mesma luminária girada 180° (C0 = sentido decrescente da estaca, C90 = para a pista). INCLINAÇÃO θ = luminária inclinada para a pista (o eixo óptico gira de θ para o lado da pista).
- *    GRADE: células de `passoGrade` m sobre a pista e a calçada de cada lado, em UM período do arranjo (entre dois postes consecutivos do meio da fila: S, ou 2S na alternada);
- *    fila curta demais → a fila toda, com aviso. Cada região devolve Emed, Emin, Emax, U0 = Emin/Emed e Emin/Emax. A cota do terreno NÃO entra (plano horizontal na altura de montagem H).
- * 3) NBR 5101: a classe de via e os valores mínimos SÓ entram com a página da norma. O exemplar não está na biblioteca: os requisitos são PREMISSA EDITÁVEL do projetista, marcada
- *    "fonte não conferida"; o resultado diz "não verificado contra a norma" mesmo quando os valores informados são atendidos.
- * 4) REDE (rede): circuitos de no máximo `maxPostes` postes, alimentados pelo 1º poste de cada um (premissa: ajustar ao ponto de entrega da concessionária); queda de tensão acumulada
- *    ΔU = k · ρ · L · I · cosφ / S por trecho, com I = (postes a jusante) · P / (V · cosφ [· √3]); k = 2 (monofásico fase-neutro) ou √3 (trifásico equilibrado); reatância desprezada
- *    (premissa declarada). Dados da concessionária (tensão, limite de queda, seção, ρ, cosφ, potência da luminária) são INFORMADOS: campo vazio → pendente, nenhum número de memória.
- * Teste: node tools/test-infilumcalc.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function IES() { return dep("InfIlumIES", "./infilumies.js"); }
-  function EX() { return dep("InfEixo", "./infeixo.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  var RAD = Math.PI / 180;
-
-  /* ---------- 1) postes ---------- */
-  function semiPista(op, A) {
-    var s = A && A.def && A.def.secao ? A.def.secao : (op && op.secaoEixo) || {};
-    return { E: fin(num(op.larguraPistaE, NaN)) ? num(op.larguraPistaE, 0) : num(s.larguraE, 3.5), D: fin(num(op.larguraPistaD, NaN)) ? num(op.larguraPistaD, 0) : num(s.larguraD, 3.5) };
-  }
-  function conflito(x, z, evitar) {
-    for (var i = 0; i + 2 < evitar.length; i += 3) { var dx = x - evitar[i], dz = z - evitar[i + 1]; if (Math.sqrt(dx * dx + dz * dz) < evitar[i + 2]) return i / 3 + 1; }
-    return 0;
-  }
-  function postes(A, op) {
-    var X = EX(), avisos = [], pend = [], out = [];
-    if (!X || !A || !A.ok) return { ok: false, postes: [], avisos: avisos, pendencias: ["pendente: eixo da via (INF-3) não calculado."] };
-    var S = num(op.espacamento, NaN), rec = num(op.recuo, NaN), H = num(op.altura, NaN), br = num(op.braco, NaN);
-    if (!(S > 0)) pend.push("pendente: espaçamento entre postes.");
-    if (!fin(rec)) pend.push("pendente: recuo do poste (da borda da pista ao eixo do poste).");
-    if (!(H > 0)) pend.push("pendente: altura de montagem da luminária.");
-    if (!fin(br) || br < 0) pend.push("pendente: projeção horizontal do braço (0 = luminária sobre o poste).");
-    if (pend.length) return { ok: false, postes: [], avisos: avisos, pendencias: pend };
-    var disp = op.disposicao === "bilateral" || op.disposicao === "alternada" ? op.disposicao : "unilateral", lado0 = op.lado === "D" ? "D" : "E";
-    var sp = semiPista(op, A), s0 = fin(num(op.s0, NaN)) ? num(op.s0, 0) : A.def.estacaInicial, s1 = fin(num(op.s1, NaN)) ? num(op.s1, 0) : A.sFim;
-    if (s1 <= s0) return { ok: false, postes: [], avisos: avisos, pendencias: ["pendente: trecho de estacas vazio (s1 ≤ s0)."] };
-    var ev = arr(op.evitar), maxD = fin(num(op.maxDesloc, NaN)) ? num(op.maxDesloc, 0) : S / 4, n = 0, k, s;
-    var primeiro = fin(num(op.primeiro, NaN)) ? num(op.primeiro, 0) : 0;
-    for (k = 0; ; k++) {
-      s = s0 + primeiro + k * S; if (s > s1 + 1e-9) break;
-      var lados = disp === "bilateral" ? ["E", "D"] : (disp === "alternada" ? [(k % 2 === 0) === (lado0 === "E") ? "E" : "D"] : [lado0]);
-      lados.forEach(function (ld) {
-        var sg = ld === "D" ? 1 : -1, offP = sg * ((ld === "D" ? sp.D : sp.E) + rec), sx = s, desl = 0, q = X.coordenada(A, sx, offP), c = conflito(q.x, q.z, ev), passo = 0.25, d, ok = true;
-        if (c) {
-          ok = false;
-          for (d = passo; d <= maxD + 1e-9; d += passo) {
-            var cand = [sx + d, sx - d], j;
-            for (j = 0; j < 2; j++) { if (cand[j] < s0 - 1e-9 || cand[j] > s1 + 1e-9) continue; var q2 = X.coordenada(A, cand[j], offP); if (!conflito(q2.x, q2.z, ev)) { sx = cand[j]; desl = sx - s; q = q2; ok = true; break; } }
-            if (ok) break;
-          }
-          if (ok) avisos.push("Poste " + (out.length + 1) + " (estaca " + r2(s) + " m, lado " + ld + "): deslocado " + r2(desl) + " m para sair de um ponto a evitar (acesso/árvore " + c + ").");
-          else avisos.push("Poste " + (out.length + 1) + " (estaca " + r2(s) + " m, lado " + ld + "): CONFLITA com o ponto a evitar " + c + " e nenhum deslocamento até " + r2(maxD) + " m resolve; mantido no lugar.");
-        }
-        var offL = offP - sg * br, ql = X.coordenada(A, sx, offL);
-        out.push({ n: out.length + 1, s: r3(sx), sNominal: r3(s), lado: ld, x: q.x, z: q.z, lx: ql.x, lz: ql.z, az: q.az, off: offP, offL: offL, desloc: r3(desl), conflita: !ok });
-        n++;
-      });
-      if (n > 4000) { avisos.push("Mais de 4000 postes: truncado (confira o espaçamento)."); break; }
-    }
-    return { ok: out.length > 0, postes: out, avisos: avisos, pendencias: pend, semiPista: sp, disposicao: disp };
-  }
-
-  /* ---------- 2) fotometria ---------- */
-  /* a luminária (poste p) no ponto (qx, qz): E horizontal (lux) com a intensidade do arquivo */
-  function eluminaria(fot, p, op, qx, qz, escala) {
-    var I_ = IES(), X = EX(), H = num(op.altura, 0), th = num(op.inclinacao, 0) * RAD, t = X.dirDe(p.az), r = X.dirDireita(p.az);
-    var esq = p.lado === "E", ax = esq ? t[0] : -t[0], az = esq ? t[1] : -t[1], bx = esq ? r[0] : -r[0], bz = esq ? r[1] : -r[1];
-    var dx = qx - p.lx, dz = qz - p.lz, a = dx * ax + dz * az, b = dx * bx + dz * bz, c = -H, d2 = a * a + b * b + c * c, d = Math.sqrt(d2);
-    if (d < 1e-9) return 0;
-    var st = Math.sin(th), ct = Math.cos(th), cosg = (b * st - c * ct) / d; if (cosg > 1) cosg = 1; if (cosg < -1) cosg = -1;
-    var gama = Math.acos(cosg) / RAD, bl = b * ct + c * st, C = Math.atan2(bl, a) / RAD; if (C < 0) C += 360;
-    var I = I_.candela(fot, gama, C) * (escala || 1);
-    return I * (H / d) / d2;
-  }
-  function janelaPeriodo(P, op, disp) {
-    var ss = [], i; P.forEach(function (p) { if (ss.length === 0 || Math.abs(ss[ss.length - 1] - p.sNominal) > 1e-6) ss.push(p.sNominal); });
-    var passo = disp === "alternada" ? 2 : 1, avisos = [];
-    if (ss.length < passo + 3) { avisos.push("Poucos postes (" + ss.length + " posições): a grade cobre a fila toda, com os efeitos de ponta."); return { a: ss[0], b: ss[ss.length - 1], avisos: avisos, periodo: false }; }
-    i = Math.floor((ss.length - passo) / 2);
-    return { a: ss[i], b: ss[i + passo], avisos: avisos, periodo: true };
-  }
-  function stats(vs) {
-    if (!vs.length) return null;
-    var s = 0, mn = Infinity, mx = -Infinity, i; for (i = 0; i < vs.length; i++) { s += vs[i]; if (vs[i] < mn) mn = vs[i]; if (vs[i] > mx) mx = vs[i]; }
-    var med = s / vs.length; return { n: vs.length, Emed: med, Emin: mn, Emax: mx, U0: med > 0 ? mn / med : 0, Uh: mx > 0 ? mn / mx : 0 };
-  }
-  /* o requisito é informado: { classe, EmedMin, U0Min, fonte } */
-  function verificar(est, req, rotulo) {
-    var r = req || {}, em = num(r.EmedMin, NaN), u0 = num(r.U0Min, NaN), itens = [];
-    if (!est) return { status: "pendente", linhas: [rotulo + ": sem pontos na grade."] };
-    if (!fin(em) && !fin(u0)) return { status: "nao-verificado", linhas: [rotulo + ": NÃO VERIFICADO contra a NBR 5101 (nenhum requisito informado; a norma não está na biblioteca)."] };
-    if (fin(em)) itens.push({ nome: "Emed ≥ " + r2(em) + " lx", ok: est.Emed >= em - 1e-9 });
-    if (fin(u0)) itens.push({ nome: "U0 ≥ " + r2(u0), ok: est.U0 >= u0 - 1e-9 });
-    var todos = itens.every(function (i) { return i.ok; });
-    return { status: todos ? "atende-informado" : "nao-atende-informado", itens: itens, linhas: [rotulo + (r.classe ? " (classe " + r.classe + ")" : "") + ": " + (todos ? "atende" : "NÃO atende") + " aos valores informados — fonte NÃO conferida; NÃO VERIFICADO contra a norma."] };
-  }
-  function calcular(A, op, P, opc) {
-    opc = opc || {};
-    var X = EX(), fot = op.fot, avisos = [], pend = [];
-    if (!P || !P.ok) return { ok: false, avisos: avisos, pendencias: arr(P && P.pendencias).concat(["pendente: postes não posicionados."]) };
-    if (!fot || !arr(fot.cd).length) return { ok: false, postes: P, avisos: avisos, pendencias: ["pendente: arquivo fotométrico (IES/LDT) do fabricante — sem ele não há cálculo (nenhuma luminária genérica é inventada)."] };
-    var passo = num(op.passoGrade, 1); if (!(passo > 0.05)) passo = 1;
-    var escala = 1, fm = num(op.fm, NaN);
-    if (fin(num(op.lmReal, NaN)) && num(op.lmReal, 0) > 0) { if (fin(fot.lm) && fot.lm > 0 && !fot.absoluta) escala = num(op.lmReal, 0) / fot.lm; else pend.push("pendente: fluxo informado não pôde escalar a curva (o arquivo não traz os lúmens de medição)."); }
-    if (!fin(fm)) pend.push("pendente: fator de manutenção (valores MANTIDOS não calculados; saem só os INICIAIS).");
-    else if (!(fm > 0 && fm <= 1)) { pend.push("pendente: fator de manutenção fora de (0, 1]."); fm = NaN; }
-    var sp = P.semiPista, cE = num(op.larguraCalcE, 0), cD = num(op.larguraCalcD, 0), Lum = P.postes;
-    var jan = janelaPeriodo(Lum, op, P.disposicao); avisos = avisos.concat(jan.avisos);
-    var regs = [{ id: "pista", rot: "Pista", o0: -sp.E, o1: sp.D }];
-    if (cE > 0) regs.push({ id: "calcE", rot: "Calçada esquerda", o0: -(sp.E + cE), o1: -sp.E });
-    if (cD > 0) regs.push({ id: "calcD", rot: "Calçada direita", o0: sp.D, o1: sp.D + cD });
-    var nl = Math.max(1, Math.round((jan.b - jan.a) / passo)), dl = (jan.b - jan.a) / nl, grade = [];
-    regs.forEach(function (rg) {
-      var no = Math.max(1, Math.round((rg.o1 - rg.o0) / passo)), dof = (rg.o1 - rg.o0) / no, vs = [], i, j, cel = [];
-      for (i = 0; i < nl; i++) for (j = 0; j < no; j++) {
-        var s = jan.a + (i + 0.5) * dl, off = rg.o0 + (j + 0.5) * dof, q = X.coordenada(A, s, off), E = 0, k;
-        for (k = 0; k < Lum.length; k++) E += eluminaria(fot, Lum[k], op, q.x, q.z, escala);
-        vs.push(E); cel.push({ s: s, off: off, x: q.x, z: q.z, E: E });
-      }
-      var est = stats(vs), em = null;
-      if (est && fin(fm)) em = { Emed: est.Emed * fm, Emin: est.Emin * fm, Emax: est.Emax * fm, U0: est.U0, Uh: est.Uh };
-      grade.push({ id: rg.id, rotulo: rg.rot, o0: rg.o0, o1: rg.o1, nl: nl, no: no, dl: dl, dof: dof, celulas: cel, ini: est, mantido: em });
-    });
-    var verPista = verificar(grade[0].mantido || grade[0].ini, op.requisito, "Pista" + (grade[0].mantido ? " (mantido)" : " (inicial: sem fator de manutenção)"));
-    var verCalcE = null, verCalcD = null;
-    grade.forEach(function (g) {
-      if (g.id === "calcE") verCalcE = verificar(g.mantido || g.ini, op.reqCalcada, g.rotulo);
-      if (g.id === "calcD") verCalcD = verificar(g.mantido || g.ini, op.reqCalcada, g.rotulo);
-    });
-    /* "calcada" = a pior das calçadas (compatibilidade); cada lado tem a sua verificação (calcE, calcD) */
-    var PESO = { "nao-atende-informado": 3, "pendente": 2, "nao-verificado": 1, "atende-informado": 0 };
-    var verCalc = verCalcE && verCalcD ? (PESO[verCalcD.status] > PESO[verCalcE.status] ? verCalcD : verCalcE) : (verCalcE || verCalcD);
-    avisos.push("A iluminância é calculada no plano horizontal ao nível do terreno plano sob a luminária (cotas do terreno e do greide não entram).");
-    return { ok: true, janela: { a: jan.a, b: jan.b, periodo: jan.periodo }, grade: grade, fm: fin(fm) ? fm : null, escala: escala, verificacao: { pista: verPista, calcada: verCalc, calcE: verCalcE, calcD: verCalcD }, avisos: avisos, pendencias: pend, normaConferida: false };
-  }
-
-  /* ---------- 4) rede ---------- */
-  function rede(P, op, fot) {
-    var rd = op.rede || {}, pend = [], avisos = [], V = num(rd.V, NaN), fp = num(rd.fp, NaN), S = num(rd.secao, NaN), rho = num(rd.rho, NaN), Pw = num(rd.potencia, NaN), maxP = Math.round(num(rd.maxPostes, NaN)), fases = rd.fases === "3" ? 3 : 1, lim = num(rd.quedaMax, NaN);
-    if (!fin(Pw) && fot && fin(fot.pot)) { Pw = fot.pot; avisos.push("Potência por luminária = " + r2(Pw) + " W lida do arquivo fotométrico (potência de entrada); confirme com o fabricante."); }
-    if (!(Pw > 0)) pend.push("pendente: potência por luminária (W), informada pela pessoa ou lida do arquivo.");
-    if (!(V > 0)) pend.push("pendente: tensão (V) da concessionária (fase-neutro no monofásico; entre fases no trifásico).");
-    if (!(fp > 0 && fp <= 1)) pend.push("pendente: fator de potência da luminária+reator/driver.");
-    if (!(S > 0)) pend.push("pendente: seção do condutor (mm²).");
-    if (!(rho > 0)) pend.push("pendente: resistividade do condutor (Ω·mm²/m) na temperatura de projeto.");
-    if (!(maxP >= 1)) pend.push("pendente: número máximo de postes por circuito (o limite da concessionária).");
-    if (!P || !P.ok) return { ok: false, circuitos: [], pendencias: pend.concat(["pendente: postes."]), avisos: avisos };
-    var ordem = P.postes.slice().sort(function (a, b) { return a.sNominal - b.sNominal || (a.lado < b.lado ? -1 : 1); }), porLado = { E: [], D: [] }, nf = fases === 3 ? 4 : 2, subt = rd.tipo !== "aerea";
-    var cabo = 0, eletro = 0, circuitos = [], i, c = null, tot = ordem.length;
-    var dados = pend.length === 0, k = fases === 3 ? Math.sqrt(3) : 2, I1 = dados ? Pw / (V * fp * (fases === 3 ? Math.sqrt(3) : 1)) : NaN;
-    var gmax = maxP >= 1 ? maxP : tot;
-    ordem.forEach(function (p) { porLado[p.lado === "D" ? "D" : "E"].push(p); });
-    /* um circuito (ou mais, pelo limite de postes) por LADO da via: o cabo nunca atravessa a pista em zigue-zague */
-    ["E", "D"].forEach(function (ld) {
-    var ordL = porLado[ld];
-    for (i = 0; i < ordL.length; i += gmax) {
-      var grupo = ordL.slice(i, i + gmax), L = [], du = 0, tr = [], j, comp = 0;
-      for (j = 0; j + 1 < grupo.length; j++) {
-        var dx = grupo[j + 1].x - grupo[j].x, dz = grupo[j + 1].z - grupo[j].z, l = Math.sqrt(dx * dx + dz * dz), aval = grupo.length - 1 - j, Itr = dados ? I1 * aval : NaN, d = dados ? k * rho * l * Itr * fp / S : NaN;
-        tr.push({ de: grupo[j].n, para: grupo[j + 1].n, L: l, I: Itr, dU: d }); comp += l; if (dados) du += d;
-      }
-      circuitos.push({ n: circuitos.length + 1, lado: ld, postes: grupo.map(function (p) { return p.n; }), trechos: tr, comprimento: comp, corrente: dados ? I1 * grupo.length : NaN, dU: dados ? du : NaN, dUpct: dados ? du / V * 100 : NaN, potenciaW: fin(Pw) ? Pw * grupo.length : NaN });
-      cabo += comp * nf; if (subt) eletro += comp;
-    }
-    });
-    circuitos.forEach(function (c0) { c0.status = !dados ? "pendente" : (fin(lim) ? (c0.dUpct <= lim + 1e-9 ? "atende-informado" : "nao-atende-informado") : "sem-limite"); });
-    if (dados && !fin(lim)) pend.push("pendente: limite de queda de tensão da concessionária (%): as quedas saem calculadas, sem veredito.");
-    if (porLado.E.length && porLado.D.length) avisos.push("Rede bilateral/alternada: um circuito por lado da via (premissa); cada circuito segue só os postes do seu lado, sem atravessar a pista. Se a concessionária exigir alimentação cruzada, a travessia entra à parte.");
-    avisos.push("Um relé fotoelétrico por circuito (premissa); se a concessionária pedir um por luminária, ajuste a quantidade no orçamento.");
-    if (!(num(op.braco, 0) > 0)) avisos.push("Braço de projeção = 0: a luminária fica direto no poste; nenhum braço entra no orçamento.");
-    avisos.push("Alimentação no 1º poste de cada circuito (premissa): ajuste ao ponto de entrega da concessionária. Reatância desprezada; distâncias em linha reta entre postes (sem sobra de descida).");
-    return { ok: true, circuitos: circuitos, quantitativos: { postes: tot, bracos: num(op.braco, 0) > 0 ? tot : 0, luminarias: tot, reles: circuitos.length, cabo_m: r2(cabo), eletroduto_m: r2(eletro), condutores: nf, tipo: subt ? "subterrânea" : "aérea" }, pendencias: pend, avisos: avisos, fases: fases, limite: fin(lim) ? lim : null, dados: dados };
-  }
-
-  /* ---------- quantitativos e orçamento ---------- */
-  var RE_ORC = {
-    poste: /^POSTE\b/, luminaria: /^(LUMIN[AÁ]RIA|REFLETOR|LUMINARIA)\b/, braco: /^(BRA[CÇ]O|SUPORTE)\b.*(ILUMINA|LUMIN)/, rele: /^REL[EÉ]\b.*(FOTO|FOTOEL)/, cabo: /^CABO DE COBRE/, eletroduto: /^ELETRODUTO\b/
-  };
-  function candidatos(base, re, unids) {
-    return arr(base).filter(function (c) { return c && re.test(String(c.descricao || "").toUpperCase()) && unids.indexOf(String(c.unidade || "").toUpperCase()) >= 0; })
-      .map(function (c) { return { codigo: String(c.codigo), descricao: String(c.descricao || ""), unidade: String(c.unidade || ""), grupo: String(c.grupo || "") }; }).sort(function (a, b) { return Number(a.codigo) - Number(b.codigo); }).slice(0, 40);
-  }
-  function linhasOrc(els, base) {
-    var out = [];
-    arr(els).forEach(function (e) {
-      if (!e || !e.ok || !e.rede || !e.rede.quantitativos) return; var q = e.rede.quantitativos;
-      function add(chave, desc, un, qtd, re, unids) {
-        if (!(qtd > 0)) return; var cands = candidatos(base, re, unids), av = ["escolha a composição entre os candidatos da base SINAPI carregada; nada foi escolhido automaticamente"];
-        if (!cands.length) av.push("pendente: sem composição SINAPI na base carregada");
-        out.push({ codigo: "", medida: "iluminacao", chave: "iluminacao:" + e.id + ":" + chave, atributos: { iluminacao: e.id }, descricao: "Iluminação viária " + (e.nome || "") + ": " + desc, unidade: "", unidadeQto: un, quantidade: qtd, avisos: av, status: "pendente", candidatos: cands });
-      }
-      add("poste", "postes", "un", q.postes, RE_ORC.poste, ["UN"]); add("luminaria", "luminárias", "un", q.luminarias, RE_ORC.luminaria, ["UN"]); add("braco", "braços", "un", q.bracos, RE_ORC.braco, ["UN"]);
-      add("rele", "relés fotoelétricos", "un", q.reles, RE_ORC.rele, ["UN"]); add("cabo", "cabo (" + q.condutores + " condutores)", "m", q.cabo_m, RE_ORC.cabo, ["M"]); add("eletroduto", "eletroduto", "m", q.eletroduto_m, RE_ORC.eletroduto, ["M"]);
-    });
-    return out;
-  }
-
-  var InfIlumCalc = { VERSAO: 1, postes: postes, calcular: calcular, rede: rede, eluminaria: eluminaria, verificar: verificar, stats: stats, linhasOrc: linhasOrc, semiPista: semiPista, janelaPeriodo: janelaPeriodo };
-  global.InfIlumCalc = InfIlumCalc;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfIlumCalc;
+/*RA:bc94036753debf2735852b4a1914b051:b10c434ef838cf4ab60d9a6c71214cbe*/
+(function (a) {
+"use strict";
+function b(x, y) { if (a[x]) return a[x]; if (typeof require === "function") { try { return require(y); } catch (z) {} } return null; }
+function c() { return b("InfIlumIES", "./infilumies.js"); }
+function d() { return b("InfEixo", "./infeixo.js"); }
+function e(x) { return Array.isArray(x) ? x : []; }
+function f(x) { return typeof x === "number" && isFinite(x); }
+function g(x, y) { if (x == null || x === "") return y; var z = Number(String(x).replace(",", ".")); return isFinite(z) ? z : y; }
+function h(x) { return Math.round(x * 100) / 100; }
+function i(x) { return Math.round(x * 1000) / 1000; }
+var j = Math.PI / 180;
+function k(x, y) {
+var z = y && y.def && y.def.secao ? y.def.secao : (x && x.secaoEixo) || {};
+return { E: f(g(x.larguraPistaE, NaN)) ? g(x.larguraPistaE, 0) : g(z.larguraE, 3.5), D: f(g(x.larguraPistaD, NaN)) ? g(x.larguraPistaD, 0) : g(z.larguraD, 3.5) };
+}
+function l(x, y, z) {
+for (var A = 0; A + 2 < z.length; A += 3) { var B = x - z[A], C = y - z[A + 1]; if (Math.sqrt(B * B + C * C) < z[A + 2]) return A / 3 + 1; }
+return 0;
+}
+function m(x, y) {
+var z = d(), A = [], B = [], C = [];
+if (!z || !x || !x.ok) return { ok: false, postes: [], avisos: A, pendencias: ["pendente: eixo da via (INF-3) não calculado."] };
+var D = g(y.espacamento, NaN), E = g(y.recuo, NaN), F = g(y.altura, NaN), G = g(y.braco, NaN);
+if (!(D > 0)) B.push("pendente: espaçamento entre postes.");
+if (!f(E)) B.push("pendente: recuo do poste (da borda da pista ao eixo do poste).");
+if (!(F > 0)) B.push("pendente: altura de montagem da luminária.");
+if (!f(G) || G < 0) B.push("pendente: projeção horizontal do braço (0 = luminária sobre o poste).");
+if (B.length) return { ok: false, postes: [], avisos: A, pendencias: B };
+var H = y.disposicao === "bilateral" || y.disposicao === "alternada" ? y.disposicao : "unilateral", I = y.lado === "D" ? "D" : "E";
+var J = k(y, x), K = f(g(y.s0, NaN)) ? g(y.s0, 0) : x.def.estacaInicial, L = f(g(y.s1, NaN)) ? g(y.s1, 0) : x.sFim;
+if (L <= K) return { ok: false, postes: [], avisos: A, pendencias: ["pendente: trecho de estacas vazio (s1 ≤ s0)."] };
+var M = e(y.evitar), N = f(g(y.maxDesloc, NaN)) ? g(y.maxDesloc, 0) : D / 4, O = 0, P, Q;
+var R = f(g(y.primeiro, NaN)) ? g(y.primeiro, 0) : 0;
+for (P = 0; ; P++) {
+Q = K + R + P * D; if (Q > L + 1e-9) break;
+var S = H === "bilateral" ? ["E", "D"] : (H === "alternada" ? [(P % 2 === 0) === (I === "E") ? "E" : "D"] : [I]);
+S.forEach(function (T) {
+var U = T === "D" ? 1 : -1, V = U * ((T === "D" ? J.D : J.E) + E), W = Q, X = 0, Y = z.coordenada(x, W, V), Z = l(Y.x, Y.z, M), _ = 0.25, $, aa = true;
+if (Z) {
+aa = false;
+for ($ = _; $ <= N + 1e-9; $ += _) {
+var ba = [W + $, W - $], ca;
+for (ca = 0; ca < 2; ca++) { if (ba[ca] < K - 1e-9 || ba[ca] > L + 1e-9) continue; var da = z.coordenada(x, ba[ca], V); if (!l(da.x, da.z, M)) { W = ba[ca]; X = W - Q; Y = da; aa = true; break; } }
+if (aa) break;
+}
+if (aa) A.push("Poste " + (C.length + 1) + " (estaca " + h(Q) + " m, lado " + T + "): deslocado " + h(X) + " m para sair de um ponto a evitar (acesso/árvore " + Z + ").");
+else A.push("Poste " + (C.length + 1) + " (estaca " + h(Q) + " m, lado " + T + "): CONFLITA com o ponto a evitar " + Z + " e nenhum deslocamento até " + h(N) + " m resolve; mantido no lugar.");
+}
+var ea = V - U * G, fa = z.coordenada(x, W, ea);
+C.push({ n: C.length + 1, s: i(W), sNominal: i(Q), lado: T, x: Y.x, z: Y.z, lx: fa.x, lz: fa.z, az: Y.az, off: V, offL: ea, desloc: i(X), conflita: !aa });
+O++;
+});
+if (O > 4000) { A.push("Mais de 4000 postes: truncado (confira o espaçamento)."); break; }
+}
+return { ok: C.length > 0, postes: C, avisos: A, pendencias: B, semiPista: J, disposicao: H };
+}
+function n(x, y, z, A, B, C) {
+var D = c(), E = d(), F = g(z.altura, 0), G = g(z.inclinacao, 0) * j, H = E.dirDe(y.az), I = E.dirDireita(y.az);
+var J = y.lado === "E", K = J ? H[0] : -H[0], L = J ? H[1] : -H[1], M = J ? I[0] : -I[0], N = J ? I[1] : -I[1];
+var O = A - y.lx, P = B - y.lz, Q = O * K + P * L, R = O * M + P * N, S = -F, T = Q * Q + R * R + S * S, U = Math.sqrt(T);
+if (U < 1e-9) return 0;
+var V = Math.sin(G), W = Math.cos(G), X = (R * V - S * W) / U; if (X > 1) X = 1; if (X < -1) X = -1;
+var Y = Math.acos(X) / j, Z = R * W + S * V, _ = Math.atan2(Z, Q) / j; if (_ < 0) _ += 360;
+var $ = D.candela(x, Y, _) * (C || 1);
+return $ * (F / U) / T;
+}
+function o(x, y, z) {
+var A = [], B; x.forEach(function (E) { if (A.length === 0 || Math.abs(A[A.length - 1] - E.sNominal) > 1e-6) A.push(E.sNominal); });
+var C = z === "alternada" ? 2 : 1, D = [];
+if (A.length < C + 3) { D.push("Poucos postes (" + A.length + " posições): a grade cobre a fila toda, com os efeitos de ponta."); return { a: A[0], b: A[A.length - 1], avisos: D, periodo: false }; }
+B = Math.floor((A.length - C) / 2);
+return { a: A[B], b: A[B + C], avisos: D, periodo: true };
+}
+function p(x) {
+if (!x.length) return null;
+var y = 0, z = Infinity, A = -Infinity, B; for (B = 0; B < x.length; B++) { y += x[B]; if (x[B] < z) z = x[B]; if (x[B] > A) A = x[B]; }
+var C = y / x.length; return { n: x.length, Emed: C, Emin: z, Emax: A, U0: C > 0 ? z / C : 0, Uh: A > 0 ? z / A : 0 };
+}
+function q(x, y, z) {
+var A = y || {}, B = g(A.EmedMin, NaN), C = g(A.U0Min, NaN), D = [];
+if (!x) return { status: "pendente", linhas: [z + ": sem pontos na grade."] };
+if (!f(B) && !f(C)) return { status: "nao-verificado", linhas: [z + ": NÃO VERIFICADO contra a NBR 5101 (nenhum requisito informado; a norma não está na biblioteca)."] };
+if (f(B)) D.push({ nome: "Emed ≥ " + h(B) + " lx", ok: x.Emed >= B - 1e-9 });
+if (f(C)) D.push({ nome: "U0 ≥ " + h(C), ok: x.U0 >= C - 1e-9 });
+var E = D.every(function (F) { return F.ok; });
+return { status: E ? "atende-informado" : "nao-atende-informado", itens: D, linhas: [z + (A.classe ? " (classe " + A.classe + ")" : "") + ": " + (E ? "atende" : "NÃO atende") + " aos valores informados — fonte NÃO conferida; NÃO VERIFICADO contra a norma."] };
+}
+function r(x, y, z, A) {
+A = A || {};
+var B = d(), C = y.fot, D = [], E = [];
+if (!z || !z.ok) return { ok: false, avisos: D, pendencias: e(z && z.pendencias).concat(["pendente: postes não posicionados."]) };
+if (!C || !e(C.cd).length) return { ok: false, postes: z, avisos: D, pendencias: ["pendente: arquivo fotométrico (IES/LDT) do fabricante — sem ele não há cálculo (nenhuma luminária genérica é inventada)."] };
+var F = g(y.passoGrade, 1); if (!(F > 0.05)) F = 1;
+var G = 1, H = g(y.fm, NaN);
+if (f(g(y.lmReal, NaN)) && g(y.lmReal, 0) > 0) { if (f(C.lm) && C.lm > 0 && !C.absoluta) G = g(y.lmReal, 0) / C.lm; else E.push("pendente: fluxo informado não pôde escalar a curva (o arquivo não traz os lúmens de medição)."); }
+if (!f(H)) E.push("pendente: fator de manutenção (valores MANTIDOS não calculados; saem só os INICIAIS).");
+else if (!(H > 0 && H <= 1)) { E.push("pendente: fator de manutenção fora de (0, 1]."); H = NaN; }
+var I = z.semiPista, J = g(y.larguraCalcE, 0), K = g(y.larguraCalcD, 0), L = z.postes;
+var M = o(L, y, z.disposicao); D = D.concat(M.avisos);
+var N = [{ id: "pista", rot: "Pista", o0: -I.E, o1: I.D }];
+if (J > 0) N.push({ id: "calcE", rot: "Calçada esquerda", o0: -(I.E + J), o1: -I.E });
+if (K > 0) N.push({ id: "calcD", rot: "Calçada direita", o0: I.D, o1: I.D + K });
+var O = Math.max(1, Math.round((M.b - M.a) / F)), P = (M.b - M.a) / O, Q = [];
+N.forEach(function (W) {
+var X = Math.max(1, Math.round((W.o1 - W.o0) / F)), Y = (W.o1 - W.o0) / X, Z = [], _, $, aa = [];
+for (_ = 0; _ < O; _++) for ($ = 0; $ < X; $++) {
+var ba = M.a + (_ + 0.5) * P, ca = W.o0 + ($ + 0.5) * Y, da = B.coordenada(x, ba, ca), ea = 0, fa;
+for (fa = 0; fa < L.length; fa++) ea += n(C, L[fa], y, da.x, da.z, G);
+Z.push(ea); aa.push({ s: ba, off: ca, x: da.x, z: da.z, E: ea });
+}
+var ga = p(Z), ha = null;
+if (ga && f(H)) ha = { Emed: ga.Emed * H, Emin: ga.Emin * H, Emax: ga.Emax * H, U0: ga.U0, Uh: ga.Uh };
+Q.push({ id: W.id, rotulo: W.rot, o0: W.o0, o1: W.o1, nl: O, no: X, dl: P, dof: Y, celulas: aa, ini: ga, mantido: ha });
+});
+var R = q(Q[0].mantido || Q[0].ini, y.requisito, "Pista" + (Q[0].mantido ? " (mantido)" : " (inicial: sem fator de manutenção)"));
+var S = null, T = null;
+Q.forEach(function (W) {
+if (W.id === "calcE") S = q(W.mantido || W.ini, y.reqCalcada, W.rotulo);
+if (W.id === "calcD") T = q(W.mantido || W.ini, y.reqCalcada, W.rotulo);
+});
+var U = { "nao-atende-informado": 3, "pendente": 2, "nao-verificado": 1, "atende-informado": 0 };
+var V = S && T ? (U[T.status] > U[S.status] ? T : S) : (S || T);
+D.push("A iluminância é calculada no plano horizontal ao nível do terreno plano sob a luminária (cotas do terreno e do greide não entram).");
+return { ok: true, janela: { a: M.a, b: M.b, periodo: M.periodo }, grade: Q, fm: f(H) ? H : null, escala: G, verificacao: { pista: R, calcada: V, calcE: S, calcD: T }, avisos: D, pendencias: E, normaConferida: false };
+}
+function s(x, y, z) {
+var A = y.rede || {}, B = [], C = [], D = g(A.V, NaN), E = g(A.fp, NaN), F = g(A.secao, NaN), G = g(A.rho, NaN), H = g(A.potencia, NaN), I = Math.round(g(A.maxPostes, NaN)), J = A.fases === "3" ? 3 : 1, K = g(A.quedaMax, NaN);
+if (!f(H) && z && f(z.pot)) { H = z.pot; C.push("Potência por luminária = " + h(H) + " W lida do arquivo fotométrico (potência de entrada); confirme com o fabricante."); }
+if (!(H > 0)) B.push("pendente: potência por luminária (W), informada pela pessoa ou lida do arquivo.");
+if (!(D > 0)) B.push("pendente: tensão (V) da concessionária (fase-neutro no monofásico; entre fases no trifásico).");
+if (!(E > 0 && E <= 1)) B.push("pendente: fator de potência da luminária+reator/driver.");
+if (!(F > 0)) B.push("pendente: seção do condutor (mm²).");
+if (!(G > 0)) B.push("pendente: resistividade do condutor (Ω·mm²/m) na temperatura de projeto.");
+if (!(I >= 1)) B.push("pendente: número máximo de postes por circuito (o limite da concessionária).");
+if (!x || !x.ok) return { ok: false, circuitos: [], pendencias: B.concat(["pendente: postes."]), avisos: C };
+var L = x.postes.slice().sort(function (Z, _) { return Z.sNominal - _.sNominal || (Z.lado < _.lado ? -1 : 1); }), M = { E: [], D: [] }, N = J === 3 ? 4 : 2, O = A.tipo !== "aerea";
+var P = 0, Q = 0, R = [], S, T = null, U = L.length;
+var V = B.length === 0, W = J === 3 ? Math.sqrt(3) : 2, X = V ? H / (D * E * (J === 3 ? Math.sqrt(3) : 1)) : NaN;
+var Y = I >= 1 ? I : U;
+L.forEach(function (Z) { M[Z.lado === "D" ? "D" : "E"].push(Z); });
+["E", "D"].forEach(function (Z) {
+var _ = M[Z];
+for (S = 0; S < _.length; S += Y) {
+var $ = _.slice(S, S + Y), aa = [], ba = 0, ca = [], da, ea = 0;
+for (da = 0; da + 1 < $.length; da++) {
+var fa = $[da + 1].x - $[da].x, ga = $[da + 1].z - $[da].z, ha = Math.sqrt(fa * fa + ga * ga), ia = $.length - 1 - da, ja = V ? X * ia : NaN, ka = V ? W * G * ha * ja * E / F : NaN;
+ca.push({ de: $[da].n, para: $[da + 1].n, L: ha, I: ja, dU: ka }); ea += ha; if (V) ba += ka;
+}
+R.push({ n: R.length + 1, lado: Z, postes: $.map(function (la) { return la.n; }), trechos: ca, comprimento: ea, corrente: V ? X * $.length : NaN, dU: V ? ba : NaN, dUpct: V ? ba / D * 100 : NaN, potenciaW: f(H) ? H * $.length : NaN });
+P += ea * N; if (O) Q += ea;
+}
+});
+R.forEach(function (Z) { Z.status = !V ? "pendente" : (f(K) ? (Z.dUpct <= K + 1e-9 ? "atende-informado" : "nao-atende-informado") : "sem-limite"); });
+if (V && !f(K)) B.push("pendente: limite de queda de tensão da concessionária (%): as quedas saem calculadas, sem veredito.");
+if (M.E.length && M.D.length) C.push("Rede bilateral/alternada: um circuito por lado da via (premissa); cada circuito segue só os postes do seu lado, sem atravessar a pista. Se a concessionária exigir alimentação cruzada, a travessia entra à parte.");
+C.push("Um relé fotoelétrico por circuito (premissa); se a concessionária pedir um por luminária, ajuste a quantidade no orçamento.");
+if (!(g(y.braco, 0) > 0)) C.push("Braço de projeção = 0: a luminária fica direto no poste; nenhum braço entra no orçamento.");
+C.push("Alimentação no 1º poste de cada circuito (premissa): ajuste ao ponto de entrega da concessionária. Reatância desprezada; distâncias em linha reta entre postes (sem sobra de descida).");
+return { ok: true, circuitos: R, quantitativos: { postes: U, bracos: g(y.braco, 0) > 0 ? U : 0, luminarias: U, reles: R.length, cabo_m: h(P), eletroduto_m: h(Q), condutores: N, tipo: O ? "subterrânea" : "aérea" }, pendencias: B, avisos: C, fases: J, limite: f(K) ? K : null, dados: V };
+}
+var t = {
+poste: /^POSTE\b/, luminaria: /^(LUMIN[AÁ]RIA|REFLETOR|LUMINARIA)\b/, braco: /^(BRA[CÇ]O|SUPORTE)\b.*(ILUMINA|LUMIN)/, rele: /^REL[EÉ]\b.*(FOTO|FOTOEL)/, cabo: /^CABO DE COBRE/, eletroduto: /^ELETRODUTO\b/
+};
+function u(x, y, z) {
+return e(x).filter(function (A) { return A && y.test(String(A.descricao || "").toUpperCase()) && z.indexOf(String(A.unidade || "").toUpperCase()) >= 0; })
+.map(function (A) { return { codigo: String(A.codigo), descricao: String(A.descricao || ""), unidade: String(A.unidade || ""), grupo: String(A.grupo || "") }; }).sort(function (A, B) { return Number(A.codigo) - Number(B.codigo); }).slice(0, 40);
+}
+function v(x, y) {
+var z = [];
+e(x).forEach(function (A) {
+if (!A || !A.ok || !A.rede || !A.rede.quantitativos) return; var B = A.rede.quantitativos;
+function C(D, E, F, G, H, I) {
+if (!(G > 0)) return; var J = u(y, H, I), K = ["escolha a composição entre os candidatos da base SINAPI carregada; nada foi escolhido automaticamente"];
+if (!J.length) K.push("pendente: sem composição SINAPI na base carregada");
+z.push({ codigo: "", medida: "iluminacao", chave: "iluminacao:" + A.id + ":" + D, atributos: { iluminacao: A.id }, descricao: "Iluminação viária " + (A.nome || "") + ": " + E, unidade: "", unidadeQto: F, quantidade: G, avisos: K, status: "pendente", candidatos: J });
+}
+C("poste", "postes", "un", B.postes, t.poste, ["UN"]); C("luminaria", "luminárias", "un", B.luminarias, t.luminaria, ["UN"]); C("braco", "braços", "un", B.bracos, t.braco, ["UN"]);
+C("rele", "relés fotoelétricos", "un", B.reles, t.rele, ["UN"]); C("cabo", "cabo (" + B.condutores + " condutores)", "m", B.cabo_m, t.cabo, ["M"]); C("eletroduto", "eletroduto", "m", B.eletroduto_m, t.eletroduto, ["M"]);
+});
+return z;
+}
+var w = { VERSAO: 1, postes: m, calcular: r, rede: s, eluminaria: n, verificar: q, stats: p, linhasOrc: v, semiPista: k, janelaPeriodo: o };
+a.InfIlumCalc = w;
+if (typeof module !== "undefined" && module.exports) module.exports = w;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

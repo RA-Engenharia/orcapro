@@ -1,127 +1,90 @@
-/* =====================================================================
- * bimzoomjanela.js — ZOOM POR JANELA (ZR) e ZOOM ANTERIOR (ZP). Motor puro.
- *
- * Por que existe (pedido 263): a roda amplia em volta do cursor, mas para
- * olhar um canto do desenho é preciso vários giros e um arrasto, e não há
- * como voltar à vista de antes. Aqui ficam só as contas (retângulo,
- * enquadramento da planta, da folha e da câmera do 3D) e a memória das
- * vistas por onde se passou. A tela é o js/bimzoomjanelaui.js.
- *
- * ZOOM É NAVEGAÇÃO: não muda o modelo, não entra no Ctrl+Z nem no projeto.
- *
- * Teste: node tools/test-bimzoomjanela.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var MIN_PX = 8, MAX_PILHA = 40, ASSENTA_MS = 350;
-
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-
-  function retangulo(a, b) {
-    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-  }
-  /* menor que isto é clique, não janela: o primeiro canto fica esperando o segundo */
-  function janelaValida(r) { return !!r && r.w >= MIN_PX && r.h >= MIN_PX; }
-
-  /* PLANTA, CORTE E ELEVAÇÃO: a viewBox que mostra a janela, na proporção da
-     tela (sem isso o desenho sobraria de um lado e a escala da pena sairia
-     pela medida errada). p1 e p2 já em unidades do desenho. */
-  function vbDaJanela(p1, p2, aspecto) {
-    var r = retangulo(p1, p2);
-    if (!(r.w > 0) || !(r.h > 0)) return null;
-    var a = fin(aspecto) && aspecto > 0 ? aspecto : r.w / r.h;
-    var w = r.w, h = r.h;
-    if (w / h < a) w = h * a; else h = w / a;
-    return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - h / 2, w: w, h: h };
-  }
-
-  /* FOLHA: quanto ampliar para a janela (px de tela) caber no quadro (px) */
-  function fatorFolha(r, quadro) {
-    if (!r || !(r.w > 0) || !(r.h > 0) || !quadro) return 1;
-    return Math.min(quadro.w / r.w, quadro.h / r.h);
-  }
-
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function soma(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
-  function esc(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function vet(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function unit(a) { var l = Math.sqrt(esc(a, a)); return l > 1e-9 ? [a[0] / l, a[1] / l, a[2] / l] : null; }
-
-  /* 3D: a câmera NÃO gira. Ela mira o meio da janela (na profundidade do que
-     está ali, ou na do alvo) e chega mais perto na proporção da janela.
-     cam = {pos, alvo, up, fov, zoom}; tela = {w,h}; r = janela em px do canvas. */
-  function camera3d(cam, tela, r, prof) {
-    if (!cam || !tela || !r || !(tela.w > 0) || !(tela.h > 0) || !(r.w > 0) || !(r.h > 0)) return null;
-    var dir = unit(sub(cam.alvo, cam.pos)); if (!dir) return null;
-    var dir2 = unit(vet(dir, cam.up || [0, 1, 0])); if (!dir2) dir2 = [1, 0, 0];
-    var cima = vet(dir2, dir);
-    var d = fin(prof) && prof > 0 ? prof : esc(sub(cam.alvo, cam.pos), dir);
-    if (!(d > 0)) return null;
-    var meiaH = d * Math.tan((cam.fov || 60) * Math.PI / 360) / (cam.zoom || 1), meiaW = meiaH * tela.w / tela.h;
-    var nx = ((r.x + r.w / 2) / tela.w) * 2 - 1, ny = 1 - ((r.y + r.h / 2) / tela.h) * 2;
-    var meio = soma(soma(soma(cam.pos, dir, d), dir2, nx * meiaW), cima, ny * meiaH);
-    var s = Math.max(r.w / tela.w, r.h / tela.h);
-    return { pos: soma(meio, dir, -d * s), alvo: meio, dist: d * s };
-  }
-
-  function igual(a, b) {
-    if (a === b) return true;
-    if (a == null || b == null) return false;
-    if (typeof a === "number") return typeof b === "number" && Math.abs(a - b) <= 1e-3 * Math.max(1, Math.abs(a) * 1e-2);
-    if (typeof a !== "object") return false;
-    var k, n = 0, m = 0;
-    /* chave com "_" é recado para quem repõe (o plano de corte próximo do 3D), não enquadramento: o 3D ajusta esse número sozinho,
-       e comparando-o o "anterior" devolvia a própria vista de agora */
-    for (k in a) if (Object.prototype.hasOwnProperty.call(a, k) && k.charAt(0) !== "_") { n++; if (!igual(a[k], b[k])) return false; }
-    for (k in b) if (Object.prototype.hasOwnProperty.call(b, k) && k.charAt(0) !== "_") m++;
-    return n === m;
-  }
-
-  /* MEMÓRIA DAS VISTAS, uma pilha por vista. Em vez de avisar de cada caminho
-     que amplia (roda, arrasto, botão, enquadrar, janela), a tela AMOSTRA o
-     enquadramento: quando ele muda e para quieto, o anterior vai para a pilha.
-     Um giro de roda inteiro vira um passo só. */
-  function historico() {
-    var V = {};
-    function de(id) { return V[id] || (V[id] = { estavel: null, ultimo: null, t: 0, pilha: [] }); }
-    function empilhar(o, e) { o.pilha.push(e); if (o.pilha.length > MAX_PILHA) o.pilha.shift(); }
-    return {
-      amostrar: function (id, estado, agora) {
-        if (estado == null) return false;
-        var o = de(id);
-        if (o.estavel == null) { o.estavel = copia(estado); o.ultimo = copia(estado); o.t = agora; return false; }
-        if (!igual(estado, o.ultimo)) { o.ultimo = copia(estado); o.t = agora; return false; }
-        if (!igual(estado, o.estavel) && agora - o.t >= ASSENTA_MS) { empilhar(o, o.estavel); o.estavel = copia(estado); return true; }
-        return false;
-      },
-      /* mudança feita de propósito (a janela): o passo entra na hora */
-      registrar: function (id, antes, depois) {
-        var o = de(id);
-        if (o.estavel != null && !igual(antes, o.estavel)) empilhar(o, o.estavel);
-        if (!igual(antes, depois)) empilhar(o, copia(antes));
-        o.estavel = copia(depois); o.ultimo = copia(depois);
-      },
-      anterior: function (id, atual) {
-        var o = de(id), alvo = null;
-        if (atual != null && o.estavel != null && !igual(atual, o.estavel)) alvo = o.estavel;
-        else {
-          while (o.pilha.length) { var x = o.pilha.pop(); if (atual == null || !igual(x, atual)) { alvo = x; break; } }
-        }
-        if (alvo == null) return null;
-        o.estavel = copia(alvo); o.ultimo = copia(alvo);
-        return copia(alvo);
-      },
-      passos: function (id) { return de(id).pilha.length; },
-      esquecer: function (id) { if (id == null) V = {}; else delete V[id]; }
-    };
-  }
-
-  var BimZoomJanela = {
-    MIN_PX: MIN_PX, ASSENTA_MS: ASSENTA_MS, retangulo: retangulo, janelaValida: janelaValida,
-    vbDaJanela: vbDaJanela, fatorFolha: fatorFolha, camera3d: camera3d, igual: igual, historico: historico
-  };
-  global.BimZoomJanela = BimZoomJanela;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimZoomJanela;
+/*RA:10d0c8f975f59b4e2c50a1ca8a2a11cf:eb999ac0e15c9edd97a395a6b0118263*/
+(function (a) {
+"use strict";
+var b = 8, c = 40, d = 350;
+function e(t) { return typeof t === "number" && isFinite(t); }
+function f(t) { return t == null ? t : JSON.parse(JSON.stringify(t)); }
+function g(t, u) {
+return { x: Math.min(t.x, u.x), y: Math.min(t.y, u.y), w: Math.abs(u.x - t.x), h: Math.abs(u.y - t.y) };
+}
+function h(t) { return !!t && t.w >= b && t.h >= b; }
+function i(t, u, v) {
+var w = g(t, u);
+if (!(w.w > 0) || !(w.h > 0)) return null;
+var x = e(v) && v > 0 ? v : w.w / w.h;
+var y = w.w, z = w.h;
+if (y / z < x) y = z * x; else z = y / x;
+return { x: w.x + w.w / 2 - y / 2, y: w.y + w.h / 2 - z / 2, w: y, h: z };
+}
+function j(t, u) {
+if (!t || !(t.w > 0) || !(t.h > 0) || !u) return 1;
+return Math.min(u.w / t.w, u.h / t.h);
+}
+function k(t, u) { return [t[0] - u[0], t[1] - u[1], t[2] - u[2]]; }
+function l(t, u, v) { return [t[0] + u[0] * v, t[1] + u[1] * v, t[2] + u[2] * v]; }
+function m(t, u) { return t[0] * u[0] + t[1] * u[1] + t[2] * u[2]; }
+function n(t, u) { return [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]]; }
+function o(t) { var u = Math.sqrt(m(t, t)); return u > 1e-9 ? [t[0] / u, t[1] / u, t[2] / u] : null; }
+function p(t, u, v, w) {
+if (!t || !u || !v || !(u.w > 0) || !(u.h > 0) || !(v.w > 0) || !(v.h > 0)) return null;
+var x = o(k(t.alvo, t.pos)); if (!x) return null;
+var y = o(n(x, t.up || [0, 1, 0])); if (!y) y = [1, 0, 0];
+var z = n(y, x);
+var A = e(w) && w > 0 ? w : m(k(t.alvo, t.pos), x);
+if (!(A > 0)) return null;
+var B = A * Math.tan((t.fov || 60) * Math.PI / 360) / (t.zoom || 1), C = B * u.w / u.h;
+var D = ((v.x + v.w / 2) / u.w) * 2 - 1, E = 1 - ((v.y + v.h / 2) / u.h) * 2;
+var F = l(l(l(t.pos, x, A), y, D * C), z, E * B);
+var G = Math.max(v.w / u.w, v.h / u.h);
+return { pos: l(F, x, -A * G), alvo: F, dist: A * G };
+}
+function q(t, u) {
+if (t === u) return true;
+if (t == null || u == null) return false;
+if (typeof t === "number") return typeof u === "number" && Math.abs(t - u) <= 1e-3 * Math.max(1, Math.abs(t) * 1e-2);
+if (typeof t !== "object") return false;
+var v, w = 0, x = 0;
+for (v in t) if (Object.prototype.hasOwnProperty.call(t, v) && v.charAt(0) !== "_") { w++; if (!q(t[v], u[v])) return false; }
+for (v in u) if (Object.prototype.hasOwnProperty.call(u, v) && v.charAt(0) !== "_") x++;
+return w === x;
+}
+function r() {
+var t = {};
+function u(w) { return t[w] || (t[w] = { estavel: null, ultimo: null, t: 0, pilha: [] }); }
+function v(w, x) { w.pilha.push(x); if (w.pilha.length > c) w.pilha.shift(); }
+return {
+amostrar: function (w, x, y) {
+if (x == null) return false;
+var z = u(w);
+if (z.estavel == null) { z.estavel = f(x); z.ultimo = f(x); z.t = y; return false; }
+if (!q(x, z.ultimo)) { z.ultimo = f(x); z.t = y; return false; }
+if (!q(x, z.estavel) && y - z.t >= d) { v(z, z.estavel); z.estavel = f(x); return true; }
+return false;
+},
+registrar: function (w, x, y) {
+var z = u(w);
+if (z.estavel != null && !q(x, z.estavel)) v(z, z.estavel);
+if (!q(x, y)) v(z, f(x));
+z.estavel = f(y); z.ultimo = f(y);
+},
+anterior: function (w, x) {
+var y = u(w), z = null;
+if (x != null && y.estavel != null && !q(x, y.estavel)) z = y.estavel;
+else {
+while (y.pilha.length) { var A = y.pilha.pop(); if (x == null || !q(A, x)) { z = A; break; } }
+}
+if (z == null) return null;
+y.estavel = f(z); y.ultimo = f(z);
+return f(z);
+},
+passos: function (w) { return u(w).pilha.length; },
+esquecer: function (w) { if (w == null) t = {}; else delete t[w]; }
+};
+}
+var s = {
+MIN_PX: b, ASSENTA_MS: d, retangulo: g, janelaValida: h,
+vbDaJanela: i, fatorFolha: j, camera3d: p, igual: q, historico: r
+};
+a.BimZoomJanela = s;
+if (typeof module !== "undefined" && module.exports) module.exports = s;
 })(typeof window !== "undefined" ? window : globalThis);

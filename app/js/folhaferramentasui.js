@@ -1,486 +1,434 @@
-/* =====================================================================
- * folhaferramentasui.js — DESENHAR CLICANDO NA FOLHA (26/12/2026): a fiação das ferramentas manuais da prancha sobre o
- * BimFolhaUI (js/bimfolhaui.js chama FolhaFerramentas.ligar ANTES dos próprios ouvintes; o que é tratado aqui não passa adiante).
- * Clicar põe pontos; o ponteiro mostra a prévia, o encaixe e a medida; a medida pode ser DIGITADA (Enter); Orto (F8) e
- * Encaixe (F3) ligam e desligam. As alças dos vértices deixam editar a forma já desenhada.
- * A geometria é o js/folhageom.js e as formas são o js/folhaformas.js: aqui só há evento, tela e gravação.
- * Teste: node tools/test-folha-formas.js (o que é puro) e node tools/e2e-folha-manual.js (na tela)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var MM_PX = 96 / 25.4;
-  function arr(a) { return a && a.length ? a : []; }
-  function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function G() { return global.FolhaGeom; }
-  function FD() { return global.FolhaDesenho; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); else if (global.UI && global.UI.status) global.UI.status(t); } catch (e) {} if (F.aoStatus) F.aoStatus(t); }
-  function aviso(t) { try { if (global.UI && global.UI.toast) global.UI.toast(t, "aviso"); } catch (e) {} status(t); }
-
-  /* ------------------------------------------------------------ as ferramentas de clique
-     min/max de pontos; bloco(pts, opt) devolve o que o FolhaDesenho.criar recebe (pontos ABSOLUTOS em mm de papel) */
-  var FERR = {};
-  function ferramenta(nome, def) { FERR[nome] = def; }
-  ferramenta("polilinha", { rotulo: "Polilinha", min: 2, livre: true, fecha: true,
-    dica: "clique os pontos; C ou clique no 1º ponto fecha; Enter, 2 cliques ou botão direito termina",
-    bloco: function (p, o) { return ["polilinha", { pts: p, fechada: !!o.fechada }]; } });
-  ferramenta("arco", { rotulo: "Arco", min: 3, max: 3, dica: "clique o começo, um ponto por onde passa e o fim",
-    bloco: function (p) { return p.length < 3 ? ["polilinha", { pts: p }] : ["arco", { pts: p }]; } });
-  ferramenta("elipse", { rotulo: "Elipse", min: 2, max: 2, dica: "clique o centro e depois o canto (ou digite os raios: 40;25 e Enter)",
-    bloco: function (p) { var rx = Math.abs(p[1][0] - p[0][0]), ry = Math.abs(p[1][1] - p[0][1]); if (rx < 0.5) rx = ry; if (ry < 0.5) ry = rx; return ["elipse", { cx: p[0][0], cy: p[0][1], rx: rx, ry: ry, ang: 0 }]; },
-    digitado: function (m, base) { return [base[0] + m.v, base[1] + (m.v2 != null ? m.v2 : m.v)]; } });
-  ferramenta("poligono", { rotulo: "Polígono regular", min: 2, max: 2, dica: "clique o centro e depois um vértice (ou digite o raio e Enter)",
-    bloco: function (p, o) { return ["poligono", { cx: p[0][0], cy: p[0][1], r: G().dist(p[0], p[1]), ang: G().angulo(p[0], p[1]), lados: o.lados }]; } });
-  ferramenta("seta", { rotulo: "Seta", min: 2, livre: true, dica: "clique do começo até a ponta; Enter, 2 cliques ou botão direito termina",
-    bloco: function (p) { return ["seta", { pts: p }]; } });
-  ferramenta("hachura", { rotulo: "Hachura", min: 3, livre: true, fecha: true, dica: "clique os cantos da área; clique no 1º, Enter ou 2 cliques termina",
-    bloco: function (p, o) { return p.length < 3 ? ["polilinha", { pts: p }] : ["hachura", { pts: p, padrao: o.padrao }]; } });
-
-  /* ---------------- cotas: a escala é a da vista embaixo do 1º ponto (sem vista, mm de papel) */
-  function cota(modo, pts, pos, o) {
-    var FC = global.FolhaCota, P = pts.slice(), at = pos || pts[pts.length - 1];
-    if (!FC) return ["polilinha", { pts: P }];
-    return ["cota", { modo: modo, pts: P, pos: at, dir: FC.direcao(modo === "alinhada" ? "alinhada" : modo, P, at), escala: o.escala || 0 }];
-  }
-  ferramenta("cota-linear", { rotulo: "Cota linear", min: 3, max: 3, cota: true, dica: "clique os dois pontos e depois onde passa a linha de cota (acima/abaixo = horizontal; ao lado = vertical)",
-    bloco: function (p, o) { return p.length < 3 ? ["polilinha", { pts: p }] : cota("linear", p.slice(0, 2), p[2], o); } });
-  ferramenta("cota-alinhada", { rotulo: "Cota alinhada", min: 3, max: 3, cota: true, dica: "clique os dois pontos e depois onde passa a linha de cota (paralela a eles)",
-    bloco: function (p, o) { return p.length < 3 ? ["polilinha", { pts: p }] : cota("alinhada", p.slice(0, 2), p[2], o); } });
-  ferramenta("cota-cadeia", { rotulo: "Cota em cadeia", min: 2, livre: true, cota: true, duasFases: true, dica: "clique todos os pontos; Enter ou botão direito; depois clique onde passa a linha",
-    bloco: function (p, o, pos) { return pos ? cota("cadeia", p, pos, o) : ["polilinha", { pts: p }]; } });
-  ferramenta("chamada", { rotulo: "Chamada", min: 3, max: 3, dica: "clique a ponta da seta, a dobra e onde fica o texto",
-    bloco: function (p) { return p.length < 3 ? ["polilinha", { pts: p.slice().reverse() }] : ["chamada", { pts: [p[2], p[1], p[0]], linhas: ["Texto"] }]; },
-    depois: function (U, id, ix) { F.editarTextoChamada(U, id, ix); } });
-  ferramenta("seta-extra", { rotulo: "Nova seta na chamada", min: 1, max: 1, fora: true, dica: "clique onde a nova seta aponta",
-    bloco: function (p) { return ["polilinha", { pts: p }]; } });
-
-  var F = {
-    FERR: FERR, ferramenta: ferramenta,
-    ortoLigado: false, encaixeLigado: true,
-    opt: { lados: 6, padrao: "Diagonal ascendente" },
-    ultima: "",
-
-    eClique: function (nome) { return !!FERR[nome]; },
-
-    armar: function (U, id, nome) {
-      var def = FERR[nome]; if (!def) return false;
-      if (U._ferr && U._ferr.id === id && U._ferr.qual === nome) { this.cancelar(U, id); return true; }
-      this.limpar(U, id);
-      U._ferr = { id: id, qual: nome, pts: [], txt: "", hover: null, snap: null }; this.ultima = nome;
-      U.selecionar(id, -1); U._pintarBarra(id);
-      var t = U._telas[id]; if (t && t.el) { try { t.el.focus({ preventScroll: true }); } catch (e) {} }
-      status(def.rotulo + ": " + def.dica + " · digite a medida e Enter · F8 orto, F3 encaixe, Esc cancela.");
-      return true;
-    },
-    cancelar: function (U, id) { this.limpar(U, id); U._ferr = null; U._pintarBarra(id); status("Ferramenta encerrada."); },
-    limpar: function (U, id) {
-      var t = U._telas[id]; if (!t || !t.el) return;
-      U._tirarPrevia(id);
-      [].forEach.call(t.el.querySelectorAll("[data-pv-medida]"), function (e) { e.parentNode.removeChild(e); });
-    },
-
-    /* a escala da vista que está embaixo do ponto (1:N → N) ou null */
-    escalaNoPonto: function (U, id, p) {
-      var a = U.achar(id); if (!a) return null;
-      var bl = arr(a.folha.blocos);
-      for (var i = bl.length - 1; i >= 0; i--) {
-        var b = bl[i]; if (b.tipo !== "viewport" || p[0] < b.x || p[0] > b.x + b.w || p[1] < b.y || p[1] > b.y + b.h) continue;
-        if (b.escalaPropria) return +b.escala || null;
-        var dz = U.desenho(b.vistaId); return dz && dz.escala ? +dz.escala : (+b.escala || null);
-      }
-      /* folha gerada (a vista é imagem): a escala única do carimbo; "indicada"/"várias" não serve */
-      var m = a.folha.imagemInteira ? /^\s*1\s*:\s*(\d+)\s*$/.exec(String(a.folha.escala || "")) : null;
-      return m ? +m[1] : null;
-    },
-
-    /* os alvos do encaixe: os desenhos da folha (menos o que se edita), as bordas dos quadros e a margem */
-    alvos: function (U, id, fora) {
-      var a = U.achar(id), al = { pts: [], segs: [] }, g = G(), f = FD(); if (!a || !g || !f) return al;
-      arr(a.folha.blocos).forEach(function (b, i) {
-        if (i === fora) return;
-        if (b.tipo === "desenho" && b.forma !== "imagem" && b.forma !== "norte" && b.forma !== "escala" && b.forma !== "nuvem") f.primitivas(b).forEach(function (q) { if (!q.motivo && !q.ponta && q.t !== "texto") g.alvosPrim(al, q); });
-        else g.alvosRet(al, b.x, b.y, b.w, b.h);
-      });
-      if (a.geo && a.geo.area) g.alvosRet(al, a.geo.area.x, a.geo.area.y, a.geo.area.w, a.geo.area.h);
-      return al;
-    },
-    /* o ponto do clique/ponteiro: encaixe (se ligado) e, sem encaixe, orto (se ligado, ou Shift) a partir da base */
-    ponto: function (U, id, ev, base, al) {
-      var p = U._mm(id, ev); if (!p) return null;
-      var q = [p.x, p.y], t = U._telas[id], tol = 9 / ((t && t.escalaTela || 1) * MM_PX), snap = null;
-      var orto = base && (this.ortoLigado !== !!ev.shiftKey);
-      if (orto) q = G().orto(base, q);
-      if (this.encaixeLigado && al) {
-        var s = G().encaixar(q, al, tol);
-        /* com orto, o encaixe só vale se não tirar o traço do eixo */
-        if (s && (!orto || Math.abs(s.p[0] - base[0]) < 0.01 || Math.abs(s.p[1] - base[1]) < 0.01)) { q = s.p; snap = s.t; }
-      }
-      return { p: [G().r3(q[0]), G().r3(q[1])], snap: snap, tol: tol };
-    },
-
-    /* clique com a ferramenta armada */
-    clique: function (U, id, ev) {
-      var fe = U._ferr, def = FERR[fe.qual]; if (!def) return;
-      /* cadeia, 2ª fase: este clique é onde passa a linha de cota (sem encaixe: é posição, não ponto medido) */
-      if (fe.fase === "pos") { var m0 = U._mm(id, ev); if (m0) this.concluirCadeia(U, id, [G().r3(m0.x), G().r3(m0.y)]); return; }
-      var al = this.alvos(U, id), base = fe.pts.length ? fe.pts[fe.pts.length - 1] : null;
-      /* o próprio traço em andamento também é alvo (fechar no 1º ponto) */
-      fe.pts.forEach(function (p) { al.pts.push({ p: p, t: "ponta" }); });
-      var r = this.ponto(U, id, ev, base, al); if (!r) return;
-      fe.txt = "";
-      if (base && G().dist(base, r.p) <= r.tol / 2) { if (def.livre) this.terminar(U, id); return; }   /* 2º clique no mesmo lugar (duplo clique) termina */
-      if (def.fecha && fe.pts.length >= 3 && G().dist(fe.pts[0], r.p) <= r.tol) { this.terminar(U, id, true); return; }
-      fe.pts.push(r.p);
-      if (def.max && fe.pts.length >= def.max) { this.terminar(U, id); return; }
-      this.previa(U, id, r);
-    },
-
-    /* termina e grava. fechada = a polilinha volta ao começo */
-    terminar: function (U, id, fechada) {
-      var fe = U._ferr, def = fe && FERR[fe.qual]; if (!def) return null;
-      if (fe.pts.length < def.min) { aviso(def.rotulo + " precisa de pelo menos " + def.min + " pontos."); return null; }
-      if (def.duasFases) { if (fe.fase !== "pos") { fe.fase = "pos"; fe.txt = ""; status(def.rotulo + ": agora clique onde passa a linha de cota."); this.previa(U, id, null); } return null; }
-      if (fe.qual === "seta-extra") return this.porSeta(U, id, fe.alvo, fe.pts[0]);
-      var opt = this.opcoes(U, id, fe), q = def.bloco(fe.pts, opt); opt.fechada = !!fechada; q = def.bloco(fe.pts, opt);
-      return this.gravarNovo(U, id, def, q);
-    },
-    opcoes: function (U, id, fe) { return { lados: this.opt.lados, padrao: this.opt.padrao, escala: fe && fe.pts.length ? this.escalaNoPonto(U, id, fe.pts[0]) : null }; },
-    gravarNovo: function (U, id, def, q) {
-      this.limpar(U, id);
-      var b = U.criarDesenho(id, q[0], q[1]);
-      if (!b) { U._ferr = null; U._pintarBarra(id); aviso("Não deu para desenhar " + def.rotulo.toLowerCase() + " com esses pontos (pequeno demais ou alinhados)."); }
-      else { U._pintarBarra(id); if (def.depois) def.depois(U, id, U._sel.ix); }
-      return b;
-    },
-    concluirCadeia: function (U, id, pos) {
-      var fe = U._ferr, def = FERR[fe.qual];
-      return this.gravarNovo(U, id, def, def.bloco(fe.pts, this.opcoes(U, id, fe), pos));
-    },
-
-    /* ------------------------------------------------------------ chamada: texto e setas */
-    editarTextoChamada: function (U, id, ix) {
-      var a = U.achar(id), b = a && a.folha.blocos[ix], FE = global.FolhaEditarUI; if (!b || b.forma !== "chamada" || !FE) return false;
-      var self = this, atual = (b.linhas || []).join("\n");
-      return FE.dialogo("Texto da chamada", '<textarea data-pv-campo="texto" rows="4" style="width:100%;font-size:13px">' + atual.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</textarea>", function (v) {
-        self.mudarBloco(U, id, ix, function (n) { n.linhas = String(v.texto || "").split(/\r?\n/).filter(function (l, i, l2) { return l || i < l2.length - 1; }); if (!n.linhas.length) n.linhas = ["Texto"]; });
-      });
-    },
-    mudarBloco: function (U, id, ix, f) {
-      var a = U.achar(id), b = a && a.folha.blocos[ix]; if (!b) return false;
-      var n = clone(b); f(n); var limpo = FD().normalizar(n); if (!limpo) return false;
-      var fl = clone(a.folha); fl.blocos[ix] = limpo; U.gravarFolha(a, fl); U.pintar(id); U._pintarProps(); return true;
-    },
-    armarSetaExtra: function (U, id, ix) {
-      if (!this.armar(U, id, "seta-extra")) return false;
-      U._ferr.alvo = ix; return true;
-    },
-    porSeta: function (U, id, ix, p) {
-      this.limpar(U, id); U._ferr = null;
-      var ok = this.mudarBloco(U, id, ix, function (n) { n.pts = n.pts.concat([[p[0] - n.x, p[1] - n.y]]); });
-      U._pintarBarra(id); if (ok) { U.selecionar(id, ix); status("Seta acrescentada à chamada."); }
-      return ok;
-    },
-
-    /* a medida digitada → o próximo ponto */
-    digitar: function (U, id) {
-      var fe = U._ferr, def = FERR[fe.qual], m = G().lerMedida(fe.txt);
-      if (!m) { aviso("Não entendi a medida \"" + fe.txt + "\". Exemplos: 25 · 25,5 · 25<45 · 2,5m"); return false; }
-      if (!fe.pts.length) { aviso("Clique o primeiro ponto; a medida vale a partir dele."); return false; }
-      var base = fe.pts[fe.pts.length - 1], v = m.v, v2 = m.v2;
-      if (m.real) {
-        var esc = this.escalaNoPonto(U, id, base);
-        if (!esc) { aviso("Não há vista com escala embaixo do ponto: digite a medida em mm do papel."); return false; }
-        v = G().emPapel(m.v, true, esc); if (v2 != null) v2 = G().emPapel(v2, true, esc);
-      }
-      var p;
-      if (def.digitado) p = def.digitado({ v: v, v2: v2, ang: m.ang }, base);
-      else {
-        var ang = m.ang;
-        if (ang == null) { var h = fe.hover || [base[0] + 1, base[1]]; if (this.ortoLigado) h = G().orto(base, h); ang = G().dist(base, h) < 0.01 ? 0 : G().angulo(base, h); }
-        p = G().polar(base, v, ang);
-      }
-      fe.txt = ""; fe.pts.push(p); fe.hover = p;
-      if (def.max && fe.pts.length >= def.max) { this.terminar(U, id); return true; }
-      this.previa(U, id, { p: p });
-      return true;
-    },
-
-    /* a prévia: o que já foi clicado + o ponto sob o ponteiro, o marcador do encaixe e a medida */
-    previa: function (U, id, r) {
-      var fe = U._ferr, t = U._telas[id]; if (!fe || !t || !t.papel || !t.P) return;
-      var def = FERR[fe.qual], p = r && r.p || fe.hover; if (!p) return;
-      var el = t.papel.querySelector(".pv-previa");
-      if (!el) { el = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.setAttribute("class", "pv-previa"); el.setAttribute("viewBox", "0 0 " + t.P.w + " " + t.P.h); el.style.cssText = "position:absolute;left:0;top:0;width:" + t.P.w + "mm;height:" + t.P.h + "mm;pointer-events:none;overflow:visible"; t.papel.appendChild(el); }
-      var s = "", px = 1 / ((t.escalaTela || 1) * MM_PX), pts = fe.pts.concat([p]);
-      if (fe.pts.length) {
-        var opt = this.opcoes(U, id, fe), noPos = fe.fase === "pos";
-        var q = noPos ? def.bloco(fe.pts, opt, p) : def.bloco(pts.length >= 2 ? pts : fe.pts, opt);
-        var b = noPos || pts.length >= def.min || q[0] === "polilinha" ? FD().criar(q[0], q[1]) : FD().criar("polilinha", { pts: pts });
-        if (b) s += FD().svg(b, {});
-        var u = fe.pts[fe.pts.length - 1];
-        s += '<line x1="' + u[0] + '" y1="' + u[1] + '" x2="' + p[0] + '" y2="' + p[1] + '" stroke="#1a6cb5" stroke-width="' + px + '" stroke-dasharray="' + 4 * px + " " + 3 * px + '" fill="none"/>';
-        fe.pts.forEach(function (v) { s += '<circle cx="' + v[0] + '" cy="' + v[1] + '" r="' + 2.5 * px + '" fill="#1a6cb5"/>'; });
-      }
-      if (r && r.snap) s += '<rect data-pv-snap="' + r.snap + '" x="' + (p[0] - 5 * px) + '" y="' + (p[1] - 5 * px) + '" width="' + 10 * px + '" height="' + 10 * px + '" fill="none" stroke="#0a8a3a" stroke-width="' + 1.6 * px + '"/>';
-      el.innerHTML = s;
-      this.medida(U, id, p, r && r.snap);
-    },
-    medida: function (U, id, p, snap) {
-      var fe = U._ferr, t = U._telas[id]; if (!t || !t.papel) return;
-      var el = t.papel.querySelector("[data-pv-medida]");
-      if (!el) { el = document.createElement("div"); el.setAttribute("data-pv-medida", "1"); el.className = "pv-medida"; t.papel.appendChild(el); }
-      var s = [], g = G(), base = fe.pts[fe.pts.length - 1];
-      if (base) {
-        var d = g.dist(base, p), esc = this.escalaNoPonto(U, id, base);
-        s.push(g.fmt(d, 1) + " mm · " + g.fmt(g.angulo(base, p), 0) + "°");
-        if (esc) s.push(g.fmt(d * esc / 1000, 2) + " m (1:" + esc + ")");
-      }
-      if (snap) s.push(g.TIPO_ENCAIXE[snap]);
-      if (fe.txt) s.push("digitado: " + fe.txt);
-      el.textContent = s.join(" · "); el.style.display = s.length ? "block" : "none";
-      var k = 1 / (t.escalaTela || 1);
-      el.style.left = "calc(" + p[0] + "mm + " + 14 * k + "px)"; el.style.top = "calc(" + p[1] + "mm + " + 14 * k + "px)";
-      el.style.fontSize = 12 * k + "px"; el.style.padding = 2 * k + "px " + 6 * k + "px"; el.style.borderWidth = k + "px";
-    },
-
-    tecla: function (U, id, ev) {
-      var k = ev.key, fe = U._ferr && U._ferr.id === id && FERR[U._ferr.qual] ? U._ferr : null;
-      if (k === "F8") { this.alternar(U, id, "orto"); return true; }
-      if (k === "F3") { this.alternar(U, id, "encaixe"); return true; }
-      if (!fe) return false;
-      if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
-      var def = FERR[fe.qual];
-      if (k === "Escape") { if (fe.txt) { fe.txt = ""; this.previa(U, id, null); } else this.cancelar(U, id); return true; }
-      if (k === "Enter") { if (fe.txt) this.digitar(U, id); else this.terminar(U, id); return true; }
-      if (k === "Backspace") {
-        if (fe.txt) fe.txt = fe.txt.slice(0, -1); else if (fe.pts.length) fe.pts.pop();
-        if (!fe.pts.length) this.limpar(U, id); else this.previa(U, id, null);
-        return true;
-      }
-      if ((k === "c" || k === "C") && !fe.txt && def.fecha) { if (fe.pts.length >= 3) this.terminar(U, id, true); else aviso("Para fechar são precisos 3 pontos."); return true; }
-      if (k.length === 1 && /[0-9.,;<mc\- ]/i.test(k)) { fe.txt += k; this.previa(U, id, null); if (!fe.pts.length) status("Medida digitada: " + fe.txt + " (clique o 1º ponto antes do Enter)."); return true; }
-      return k.length === 1;   /* com a ferramenta armada, letra solta não dispara atalho do programa */
-    },
-
-    alternar: function (U, id, qual) {
-      if (qual === "orto") { this.ortoLigado = !this.ortoLigado; status(this.ortoLigado ? "Orto LIGADO: só na horizontal e na vertical (Shift inverte)." : "Orto desligado."); }
-      else { this.encaixeLigado = !this.encaixeLigado; status(this.encaixeLigado ? "Encaixe LIGADO: pontas, meios, centros, interseções e bordas." : "Encaixe desligado: o ponto fica onde clicar."); }
-      U._pintarBarra(id);
-    },
-
-    /* ------------------------------------------------------------ barra da folha */
-    botoesBarra: function (ferr) {
-      var on = !!FERR[ferr];
-      return '<button type="button" data-pv-acao="formas"' + (on ? ' class="on"' : "") + ' title="Polilinha, arco, elipse, polígono, seta e hachura">&#10022;&#8202;<small>' + (on ? FERR[ferr].rotulo : "Formas") + ' &#9662;</small></button>' +
-        '<button type="button" data-pv-acao="orto"' + (this.ortoLigado ? ' class="on"' : "") + ' title="Orto (F8): trava na horizontal e na vertical; Shift inverte">&#8735;&#8202;<small>Orto</small></button>' +
-        '<button type="button" data-pv-acao="encaixe"' + (this.encaixeLigado ? ' class="on"' : "") + ' title="Encaixe (F3): ponta, meio, centro, interseção e borda">&#9678;&#8202;<small>Encaixe</small></button>';
-    },
-    acaoBarra: function (U, id, q, bt) {
-      if (q === "formas") { this.menuFormas(U, id, bt); return true; }
-      if (q === "orto" || q === "encaixe") { this.alternar(U, id, q); return true; }
-      return false;
-    },
-    menuFormas: function (U, id, bt) {
-      var t = U._telas[id], self = this; if (!t) return null;
-      U._fecharMenu();
-      var m = document.createElement("div"); m.className = "pv-menu"; m.setAttribute("data-pv-menu", "formas");
-      m.innerHTML = Object.keys(FERR).filter(function (k) { return !FERR[k].fora; }).map(function (k) { return '<button type="button" data-pv-forma-ferr="' + k + '">' + FERR[k].rotulo + "</button>"; }).join("") +
-        (global.FolhaQuadroUI ? [["nova", "Tabela nova ou do Excel…"], ["tubo", "Quantitativo de tubos"], ["conexao_tubo", "Quantitativo de conexões"], ["acessorio_tubo", "Quantitativo de acessórios"], ["modelo", "Outra tabela do modelo…"]].map(function (o) { return '<button type="button" data-pv-tabela-cmd="' + o[0] + '">' + o[1] + "</button>"; }).join("") : "") +
-        (global.FolhaBiblioteca ? '<button type="button" data-pv-tabela-cmd="biblioteca">Biblioteca de detalhes e símbolos…</button><button type="button" data-pv-tabela-cmd="salvar-bloco">Salvar seleção como bloco…</button>' : "") +
-        (global.FolhaExtras ? '<button type="button" data-pv-tabela-cmd="legenda">Legenda na folha…</button><button type="button" data-pv-tabela-cmd="notas">Notas gerais…</button><button type="button" data-pv-tabela-cmd="png">Exportar a folha em PNG…</button>' : "");
-      var rc = t.el.getBoundingClientRect(), rb = bt ? bt.getBoundingClientRect() : rc;
-      m.style.left = (rb.left - rc.left + t.el.scrollLeft) + "px"; m.style.top = (rb.bottom - rc.top + t.el.scrollTop + 2) + "px";
-      t.el.appendChild(m); U._menu = m;
-      m.addEventListener("click", function (ev) {
-        var tb = ev.target.closest("[data-pv-tabela-cmd]"); if (tb) { U._fecharMenu(); self.tabela(U, id, tb.getAttribute("data-pv-tabela-cmd")); return; }
-        var b = ev.target.closest("[data-pv-forma-ferr]"); if (!b) return; var k = b.getAttribute("data-pv-forma-ferr"); U._fecharMenu(); self.armar(U, id, k); });
-      return m;
-    },
-
-    /* tabelas na folha (js/folhaquadroui.js): "nova", "modelo" ou o quantitativo de uma categoria */
-    tabela: function (U, id, qual) {
-      var Qu = global.FolhaQuadroUI, Bib = global.FolhaBiblioteca; if (!Qu) return false;
-      this.cancelar(U);
-      if (global.FolhaExtras && (qual === "legenda" || qual === "notas" || qual === "png")) return global.FolhaExtras.UI.comando(U, id, qual);
-      if (qual === "biblioteca") return !!Bib && Bib.UI.abrir(U, id);
-      if (qual === "salvar-bloco") return !!Bib && Bib.UI.salvarSelecao(U, id);
-      if (qual === "nova") return Qu.nova(U, id);
-      if (qual === "modelo") return Qu.escolher(U, id);
-      return Qu.doModelo(U, id, { tipo: "cat", cat: qual });
-    },
-
-    /* ------------------------------------------------------------ alças dos vértices */
-    /* os pontos que a alça move, em mm de papel */
-    vertices: function (b) {
-      if (!b || b.tipo !== "desenho" || b.fixa) return [];
-      if (b.pts) { var v = b.pts.map(function (p) { return [b.x + p[0], b.y + p[1]]; }); if (b.pos) v.push([b.x + b.pos[0], b.y + b.pos[1]]); return v; }   /* cota: a última alça é a linha */
-      var cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-      if (b.forma === "elipse") return [G().polar([cx, cy], b.rx, b.ang || 0), G().polar([cx, cy], b.ry, (b.ang || 0) + 90)];
-      if (b.forma === "poligono") return [G().polar([cx, cy], b.r, b.ang || 0)];
-      return [];
-    },
-    /* o bloco com o vértice k levado até p */
-    moverVertice: function (b, k, p) {
-      var n = clone(b);
-      if (n.pts) { var abs = this.vertices(n); abs[k] = p; n.x = 0; n.y = 0; if (b.pos) { n.pos = abs.pop(); if (n.modo === "alinhada") n.dir = G().angulo(abs[0], abs[abs.length - 1]); } n.pts = abs; }
-      else {
-        var c = [n.x + n.w / 2, n.y + n.h / 2], d = G().dist(c, p); if (d < 0.5) return null;
-        n.cx = c[0]; n.cy = c[1];
-        if (n.forma === "elipse") { if (k === 0) { n.rx = d; n.ang = G().angulo(c, p); } else n.ry = d; }
-        else if (n.forma === "poligono") { n.r = d; n.ang = G().angulo(c, p); }
-        else return null;
-      }
-      return FD().normalizar(n);
-    },
-    alcas: function (U, id, ix) {
-      var t = U._telas[id], a = U.achar(id), b = a && a.folha.blocos[ix]; if (!t || !t.papel || !b || t.ativa) return;
-      var v = this.vertices(b); if (!v.length || v.length > 200) return;
-      var k = 1 / (t.escalaTela || 1), lado = 9 * k;
-      v.forEach(function (p, i) {
-        var h = document.createElement("div"); h.setAttribute("data-pv-alca", "vert"); h.setAttribute("data-pv-v", String(i)); h.className = "pv-vert";
-        h.style.left = "calc(" + p[0] + "mm - " + lado / 2 + "px)"; h.style.top = "calc(" + p[1] + "mm - " + lado / 2 + "px)"; h.style.width = h.style.height = lado + "px"; h.style.borderWidth = 1.5 * k + "px";
-        h.title = "Arraste para mover este ponto"; t.papel.appendChild(h);
-      });
-    },
-    aplicarVertice: function (U, id, ix, k, p) {
-      var a = U.achar(id), b = a && a.folha.blocos[ix]; if (!b) return false;
-      var n = this.moverVertice(b, k, p); if (!n) { aviso("Esse ponto deixaria a forma sem tamanho."); return false; }
-      var f = clone(a.folha); f.blocos[ix] = n;
-      U.gravarFolha(a, f); U.pintar(id); U._pintarProps(); return true;
-    },
-
-    /* ------------------------------------------------------------ propriedades próprias das formas */
-    propsForma: function (b) {
-      var out = [], g = G(), op = function (l) { return l.map(function (v) { return { id: String(v), rotulo: String(v).replace(".", ",") }; }); };
-      if (b.forma === "quadro" && global.FolhaQuadroUI) return global.FolhaQuadroUI.params(F.u, F.uid, F.uix, b);
-      if (b.forma === "detalhe") return [{ id: "d:nome", rotulo: "Item", leitura: true, valor: b.nome || "Bloco" }, { id: "d:k", rotulo: "Tamanho (1 = o das pranchas)", tipo: "texto", valor: String(b.k).replace(".", ",") }];
-      if (b.forma === "cota") {
-        out.push({ id: "d:escala", rotulo: "Escala 1: (0 = mm de papel)", tipo: "texto", valor: String(b.escala || 0) });
-        out.push({ id: "d:un", rotulo: "Unidade", tipo: "lista", valor: b.un, opcoes: [{ id: "m", rotulo: "metros" }, { id: "cm", rotulo: "centímetros" }, { id: "mm", rotulo: "milímetros" }] });
-        out.push({ id: "d:casas", rotulo: "Casas decimais", tipo: "lista", valor: String(b.casas != null ? b.casas : b.escala > 0 ? (b.un === "m" ? 2 : 0) : 1), opcoes: op([0, 1, 2, 3]) });
-        out.push({ id: "d:alt", rotulo: "Altura do número (mm)", tipo: "texto", valor: g.fmt(b.alt, 1) });
-        out.push({ id: "d:ponta", rotulo: "Ponta", tipo: "lista", valor: b.ponta, opcoes: [{ id: "traco", rotulo: "Traço a 45°" }, { id: "seta", rotulo: "Seta" }] });
-        out.push({ id: "d:prefixo", rotulo: "Antes do número", tipo: "texto", valor: b.prefixo || "" });
-        out.push({ id: "d:sufixo", rotulo: "Depois do número", tipo: "texto", valor: b.sufixo || "" });
-        out.push({ id: "d:texto", rotulo: "Texto no lugar (<> = número)", tipo: "texto", valor: b.texto || "" });
-      }
-      if (b.forma === "chamada") {
-        out.push({ id: "d:editar", rotulo: "Texto", tipo: "botao", rotuloBotao: (b.linhas || []).join(" / ").slice(0, 26) + " — editar…", fn: function () { F.editarTextoChamada(F.u, F.uid, F.uix); } });
-        out.push({ id: "d:alt", rotulo: "Altura da letra (mm)", tipo: "texto", valor: g.fmt(b.alt, 1) });
-        out.push({ id: "d:negrito", rotulo: "Negrito", tipo: "sim-nao", valor: !!b.negrito });
-        out.push({ id: "d:italico", rotulo: "Itálico", tipo: "sim-nao", valor: !!b.italico });
-        out.push({ id: "d:ponta", rotulo: "Ponta", tipo: "lista", valor: b.ponta, opcoes: [{ id: "seta", rotulo: "Seta" }, { id: "ponto", rotulo: "Ponto" }, { id: "nada", rotulo: "Sem ponta" }] });
-        out.push({ id: "d:cab", rotulo: "Tamanho da ponta (mm)", tipo: "texto", valor: g.fmt(b.cab, 1) });
-        out.push({ id: "d:maisseta", rotulo: "Setas: " + ((b.pts || []).length - 2), tipo: "botao", rotuloBotao: "Acrescentar seta", fn: function () { F.armarSetaExtra(F.u, F.uid, F.uix); } });
-        if ((b.pts || []).length > 3) out.push({ id: "d:menosseta", rotulo: "", tipo: "botao", rotuloBotao: "Tirar a última seta", fn: function () { F.mudarBloco(F.u, F.uid, F.uix, function (n) { n.pts = n.pts.slice(0, -1); }); } });
-      }
-      if (b.forma === "polilinha") out.push({ id: "d:fechada", rotulo: "Fechada", tipo: "sim-nao", valor: !!b.fechada });
-      if (b.forma === "seta") { out.push({ id: "d:cab", rotulo: "Tamanho da ponta (mm)", tipo: "texto", valor: g.fmt(b.cab, 1) }); out.push({ id: "d:ambas", rotulo: "Ponta nos dois lados", tipo: "sim-nao", valor: !!b.ambas }); }
-      if (b.forma === "elipse") { out.push({ id: "d:rx", rotulo: "Raio horizontal (mm)", tipo: "texto", valor: g.fmt(b.rx, 2) }); out.push({ id: "d:ry", rotulo: "Raio vertical (mm)", tipo: "texto", valor: g.fmt(b.ry, 2) }); out.push({ id: "d:ang", rotulo: "Giro (graus)", tipo: "texto", valor: g.fmt(b.ang || 0, 1) }); }
-      if (b.forma === "poligono") { out.push({ id: "d:lados", rotulo: "Lados", tipo: "texto", valor: String(b.lados) }); out.push({ id: "d:r", rotulo: "Raio (mm)", tipo: "texto", valor: g.fmt(b.r, 2) }); out.push({ id: "d:ang", rotulo: "Giro (graus)", tipo: "texto", valor: g.fmt(b.ang || 0, 1) }); }
-      if (b.forma === "hachura") {
-        out.push({ id: "d:padrao", rotulo: "Padrão", tipo: "lista", valor: b.padrao, opcoes: Object.keys(g.PADROES).map(function (n) { return { id: n, rotulo: n }; }) });
-        out.push({ id: "d:fator", rotulo: "Espaçamento (×)", tipo: "lista", valor: String(b.fator), opcoes: op([0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]) });
-        out.push({ id: "d:angulo", rotulo: "Giro do padrão (graus)", tipo: "texto", valor: g.fmt(b.angulo, 1) });
-        out.push({ id: "d:borda", rotulo: "Contorno", tipo: "sim-nao", valor: !!b.borda });
-      }
-      return out;
-    },
-    /* true = o pid era daqui (n já alterado) · false = não é daqui · null = valor recusado */
-    mudarForma: function (n, pid, valor) {
-      var k = String(pid).slice(2), num = function (v) { return parseFloat(String(v).replace(",", ".")); };
-      if (n.forma === "quadro" && global.FolhaQuadroUI) return global.FolhaQuadroUI.mudar(F.u, F.uid, F.uix, n, pid, valor);
-      if (n.forma === "detalhe") { var kk = num(valor); if (k !== "k") return false; if (!(kk >= 0.3 && kk <= 5)) { aviso("Tamanho de 0,3 a 5."); return null; } n.k = kk; return true; }
-      if (n.forma === "cota" || n.forma === "chamada") {
-        if (k === "negrito" || k === "italico") { n[k] = !!valor && valor !== "false"; return true; }
-        if (k === "un" || k === "ponta") { n[k] = String(valor); if (k === "un") delete n.casas; return true; }
-        if (k === "prefixo" || k === "sufixo" || k === "texto") { n[k] = String(valor || ""); return true; }
-        if (k === "escala" || k === "casas" || k === "alt" || k === "cab") {
-          var x = num(valor); if (!isFinite(x) || x < 0 || ((k === "alt" || k === "cab") && x < 0.8)) { aviso("Valor inválido: digite um número."); return null; }
-          n[k] = x; return true;
-        }
-      }
-      if (k === "fechada" || k === "ambas" || k === "borda") { n[k] = !!valor && valor !== "false"; return true; }
-      if (k === "padrao") { n.padrao = String(valor); this.opt.padrao = n.padrao; return true; }
-      if (/^(cab|rx|ry|ang|r|lados|fator|angulo)$/.test(k) && pid.indexOf("d:") === 0) {
-        if (k === "ang" && n.forma !== "elipse" && n.forma !== "poligono") return false;
-        var v = num(valor), minimo = k === "ang" || k === "angulo" ? -360 : k === "lados" ? 3 : 0.25;
-        if (!isFinite(v) || v < minimo) { aviso("Valor inválido: digite um número" + (minimo > 0 ? " a partir de " + String(minimo).replace(".", ",") : "") + "."); return null; }
-        if ((n.forma === "elipse" || n.forma === "poligono") && (k === "rx" || k === "ry" || k === "r" || k === "ang")) { n.cx = n.x + n.w / 2; n.cy = n.y + n.h / 2; }
-        n[k] = v; if (k === "lados") this.opt.lados = Math.round(v);
-        return true;
-      }
-      return false;
-    },
-
-    /* ------------------------------------------------------------ eventos (antes dos do bimfolhaui) */
-    /* ⚠ F3 e F8 são do snap/orto do MODELO, ouvidos no document: com uma folha na frente eles ligavam o encaixe da planta
-       (escondida) e a folha não via nada. No window a captura chega antes, só quando a folha é a aba ativa. */
-    teclasFn: function (U) {
-      var self = this; if (this._fn || !global.addEventListener) return; this._fn = true;
-      global.addEventListener("keydown", function (e) {
-        if ((e.key !== "F3" && e.key !== "F8") || e.ctrlKey || e.altKey || e.metaKey) return;
-        var g = U.G && U.G(), st = g && g._bimVxEst && g._bimVxEst(), id = st && st.ativa, t = id && U._telas[id];
-        if (!t || !t.el || !t.el.offsetWidth || !U.ehFolha(id)) return;
-        e.preventDefault(); e.stopImmediatePropagation();
-        self.alternar(U, id, e.key === "F8" ? "orto" : "encaixe");
-      }, true);
-    },
-
-    ligar: function (U, c, id) {
-      var self = this, arrasto = null;
-      this.teclasFn(U);
-      function comFerr() { return U._ferr && U._ferr.id === id && FERR[U._ferr.qual]; }
-      function fora(ev) { return ev.target && ev.target.closest && (ev.target.closest(".pv-barra") || ev.target.closest(".pv-menu") || ev.target.closest(".pv-edit")); }
-      function parar(ev) { ev.preventDefault(); ev.stopImmediatePropagation(); }
-      c.addEventListener("pointerdown", function (ev) {
-        if (ev.button !== 0 || U._editor || fora(ev)) return;
-        if (comFerr()) { parar(ev); U._fecharMenu(); try { c.focus({ preventScroll: true }); } catch (e) {} self.clique(U, id, ev); return; }
-        var h = ev.target && ev.target.closest ? ev.target.closest('[data-pv-alca="vert"]') : null;
-        if (h && U._sel && U._sel.id === id) {
-          parar(ev);
-          arrasto = { ix: U._sel.ix, k: +h.getAttribute("data-pv-v"), el: h, al: self.alvos(U, id, U._sel.ix), p: null };
-          try { c.setPointerCapture(ev.pointerId); } catch (e2) {}
-        }
-      }, true);
-      c.addEventListener("pointermove", function (ev) {
-        if (arrasto) {
-          var a = U.achar(id), b = a && a.folha.blocos[arrasto.ix]; if (!b) return;
-          var v = self.vertices(b), viz = v.length > 1 ? v[arrasto.k ? arrasto.k - 1 : 1] : null;
-          var r = self.ponto(U, id, ev, b.pts ? viz : null, arrasto.al); if (!r) return;
-          arrasto.p = r.p;
-          var n = self.moverVertice(b, arrasto.k, r.p), t = U._telas[id];
-          if (n && t && t.papel) {
-            var el = t.papel.querySelector(".pv-previa");
-            if (!el) { el = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.setAttribute("class", "pv-previa"); el.setAttribute("viewBox", "0 0 " + t.P.w + " " + t.P.h); el.style.cssText = "position:absolute;left:0;top:0;width:" + t.P.w + "mm;height:" + t.P.h + "mm;pointer-events:none;overflow:visible"; t.papel.appendChild(el); }
-            el.innerHTML = FD().svg(n, {});
-          }
-          ev.stopImmediatePropagation(); return;
-        }
-        if (!comFerr()) return;
-        var fe = U._ferr, base = fe.pts.length ? fe.pts[fe.pts.length - 1] : null, al = self.alvos(U, id);
-        fe.pts.forEach(function (p) { al.pts.push({ p: p, t: "ponta" }); });
-        var q = self.ponto(U, id, ev, base, al); if (!q) return;
-        fe.hover = q.p; self.previa(U, id, q);
-      }, true);
-      c.addEventListener("pointerup", function (ev) {
-        if (!arrasto) return;
-        var m = arrasto; arrasto = null; ev.stopImmediatePropagation();
-        U._tirarPrevia(id);
-        if (m.p) self.aplicarVertice(U, id, m.ix, m.k, m.p);
-      }, true);
-      c.addEventListener("contextmenu", function (ev) {
-        if (!comFerr() || fora(ev)) return;
-        parar(ev);
-        var def = FERR[U._ferr.qual];
-        if (U._ferr.pts.length >= def.min) self.terminar(U, id); else self.cancelar(U, id);
-      }, true);
-      c.addEventListener("dblclick", function (ev) { if (comFerr()) ev.stopImmediatePropagation(); }, true);
-      c.addEventListener("keydown", function (ev) {
-        var tg = ev.target; if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable)) return;
-        if (self.tecla(U, id, ev)) parar(ev);
-      }, true);
-    }
-  };
-  global.FolhaFerramentas = F;
-  if (typeof module !== "undefined" && module.exports) module.exports = F;
+/*RA:f4741463d7aa3454a54e87bce541b5b3:74a3ed247ac998a5bf63edfbffd3cb3c*/
+(function (a) {
+"use strict";
+var b = 96 / 25.4;
+function c(m) { return m && m.length ? m : []; }
+function d(m) { return JSON.parse(JSON.stringify(m)); }
+function e() { return a.FolhaGeom; }
+function f() { return a.FolhaDesenho; }
+function g(m) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(m); else if (a.UI && a.UI.status) a.UI.status(m); } catch (n) {} if (l.aoStatus) l.aoStatus(m); }
+function h(m) { try { if (a.UI && a.UI.toast) a.UI.toast(m, "aviso"); } catch (n) {} g(m); }
+var i = {};
+function j(m, n) { i[m] = n; }
+j("polilinha", { rotulo: "Polilinha", min: 2, livre: true, fecha: true,
+dica: "clique os pontos; C ou clique no 1º ponto fecha; Enter, 2 cliques ou botão direito termina",
+bloco: function (m, n) { return ["polilinha", { pts: m, fechada: !!n.fechada }]; } });
+j("arco", { rotulo: "Arco", min: 3, max: 3, dica: "clique o começo, um ponto por onde passa e o fim",
+bloco: function (m) { return m.length < 3 ? ["polilinha", { pts: m }] : ["arco", { pts: m }]; } });
+j("elipse", { rotulo: "Elipse", min: 2, max: 2, dica: "clique o centro e depois o canto (ou digite os raios: 40;25 e Enter)",
+bloco: function (m) { var n = Math.abs(m[1][0] - m[0][0]), o = Math.abs(m[1][1] - m[0][1]); if (n < 0.5) n = o; if (o < 0.5) o = n; return ["elipse", { cx: m[0][0], cy: m[0][1], rx: n, ry: o, ang: 0 }]; },
+digitado: function (m, n) { return [n[0] + m.v, n[1] + (m.v2 != null ? m.v2 : m.v)]; } });
+j("poligono", { rotulo: "Polígono regular", min: 2, max: 2, dica: "clique o centro e depois um vértice (ou digite o raio e Enter)",
+bloco: function (m, n) { return ["poligono", { cx: m[0][0], cy: m[0][1], r: e().dist(m[0], m[1]), ang: e().angulo(m[0], m[1]), lados: n.lados }]; } });
+j("seta", { rotulo: "Seta", min: 2, livre: true, dica: "clique do começo até a ponta; Enter, 2 cliques ou botão direito termina",
+bloco: function (m) { return ["seta", { pts: m }]; } });
+j("hachura", { rotulo: "Hachura", min: 3, livre: true, fecha: true, dica: "clique os cantos da área; clique no 1º, Enter ou 2 cliques termina",
+bloco: function (m, n) { return m.length < 3 ? ["polilinha", { pts: m }] : ["hachura", { pts: m, padrao: n.padrao }]; } });
+function k(m, n, o, p) {
+var q = a.FolhaCota, r = n.slice(), s = o || n[n.length - 1];
+if (!q) return ["polilinha", { pts: r }];
+return ["cota", { modo: m, pts: r, pos: s, dir: q.direcao(m === "alinhada" ? "alinhada" : m, r, s), escala: p.escala || 0 }];
+}
+j("cota-linear", { rotulo: "Cota linear", min: 3, max: 3, cota: true, dica: "clique os dois pontos e depois onde passa a linha de cota (acima/abaixo = horizontal; ao lado = vertical)",
+bloco: function (m, n) { return m.length < 3 ? ["polilinha", { pts: m }] : k("linear", m.slice(0, 2), m[2], n); } });
+j("cota-alinhada", { rotulo: "Cota alinhada", min: 3, max: 3, cota: true, dica: "clique os dois pontos e depois onde passa a linha de cota (paralela a eles)",
+bloco: function (m, n) { return m.length < 3 ? ["polilinha", { pts: m }] : k("alinhada", m.slice(0, 2), m[2], n); } });
+j("cota-cadeia", { rotulo: "Cota em cadeia", min: 2, livre: true, cota: true, duasFases: true, dica: "clique todos os pontos; Enter ou botão direito; depois clique onde passa a linha",
+bloco: function (m, n, o) { return o ? k("cadeia", m, o, n) : ["polilinha", { pts: m }]; } });
+j("chamada", { rotulo: "Chamada", min: 3, max: 3, dica: "clique a ponta da seta, a dobra e onde fica o texto",
+bloco: function (m) { return m.length < 3 ? ["polilinha", { pts: m.slice().reverse() }] : ["chamada", { pts: [m[2], m[1], m[0]], linhas: ["Texto"] }]; },
+depois: function (m, n, o) { l.editarTextoChamada(m, n, o); } });
+j("seta-extra", { rotulo: "Nova seta na chamada", min: 1, max: 1, fora: true, dica: "clique onde a nova seta aponta",
+bloco: function (m) { return ["polilinha", { pts: m }]; } });
+var l = {
+FERR: i, ferramenta: j,
+ortoLigado: false, encaixeLigado: true,
+opt: { lados: 6, padrao: "Diagonal ascendente" },
+ultima: "",
+eClique: function (m) { return !!i[m]; },
+armar: function (m, n, o) {
+var p = i[o]; if (!p) return false;
+if (m._ferr && m._ferr.id === n && m._ferr.qual === o) { this.cancelar(m, n); return true; }
+this.limpar(m, n);
+m._ferr = { id: n, qual: o, pts: [], txt: "", hover: null, snap: null }; this.ultima = o;
+m.selecionar(n, -1); m._pintarBarra(n);
+var q = m._telas[n]; if (q && q.el) { try { q.el.focus({ preventScroll: true }); } catch (r) {} }
+g(p.rotulo + ": " + p.dica + " · digite a medida e Enter · F8 orto, F3 encaixe, Esc cancela.");
+return true;
+},
+cancelar: function (m, n) { this.limpar(m, n); m._ferr = null; m._pintarBarra(n); g("Ferramenta encerrada."); },
+limpar: function (m, n) {
+var o = m._telas[n]; if (!o || !o.el) return;
+m._tirarPrevia(n);
+[].forEach.call(o.el.querySelectorAll("[data-pv-medida]"), function (p) { p.parentNode.removeChild(p); });
+},
+escalaNoPonto: function (m, n, o) {
+var p = m.achar(n); if (!p) return null;
+var q = c(p.folha.blocos);
+for (var r = q.length - 1; r >= 0; r--) {
+var s = q[r]; if (s.tipo !== "viewport" || o[0] < s.x || o[0] > s.x + s.w || o[1] < s.y || o[1] > s.y + s.h) continue;
+if (s.escalaPropria) return +s.escala || null;
+var t = m.desenho(s.vistaId); return t && t.escala ? +t.escala : (+s.escala || null);
+}
+var u = p.folha.imagemInteira ? /^\s*1\s*:\s*(\d+)\s*$/.exec(String(p.folha.escala || "")) : null;
+return u ? +u[1] : null;
+},
+alvos: function (m, n, o) {
+var p = m.achar(n), q = { pts: [], segs: [] }, r = e(), s = f(); if (!p || !r || !s) return q;
+c(p.folha.blocos).forEach(function (t, u) {
+if (u === o) return;
+if (t.tipo === "desenho" && t.forma !== "imagem" && t.forma !== "norte" && t.forma !== "escala" && t.forma !== "nuvem") s.primitivas(t).forEach(function (v) { if (!v.motivo && !v.ponta && v.t !== "texto") r.alvosPrim(q, v); });
+else r.alvosRet(q, t.x, t.y, t.w, t.h);
+});
+if (p.geo && p.geo.area) r.alvosRet(q, p.geo.area.x, p.geo.area.y, p.geo.area.w, p.geo.area.h);
+return q;
+},
+ponto: function (m, n, o, p, q) {
+var r = m._mm(n, o); if (!r) return null;
+var s = [r.x, r.y], t = m._telas[n], u = 9 / ((t && t.escalaTela || 1) * b), v = null;
+var w = p && (this.ortoLigado !== !!o.shiftKey);
+if (w) s = e().orto(p, s);
+if (this.encaixeLigado && q) {
+var x = e().encaixar(s, q, u);
+if (x && (!w || Math.abs(x.p[0] - p[0]) < 0.01 || Math.abs(x.p[1] - p[1]) < 0.01)) { s = x.p; v = x.t; }
+}
+return { p: [e().r3(s[0]), e().r3(s[1])], snap: v, tol: u };
+},
+clique: function (m, n, o) {
+var p = m._ferr, q = i[p.qual]; if (!q) return;
+if (p.fase === "pos") { var r = m._mm(n, o); if (r) this.concluirCadeia(m, n, [e().r3(r.x), e().r3(r.y)]); return; }
+var s = this.alvos(m, n), t = p.pts.length ? p.pts[p.pts.length - 1] : null;
+p.pts.forEach(function (v) { s.pts.push({ p: v, t: "ponta" }); });
+var u = this.ponto(m, n, o, t, s); if (!u) return;
+p.txt = "";
+if (t && e().dist(t, u.p) <= u.tol / 2) { if (q.livre) this.terminar(m, n); return; }
+if (q.fecha && p.pts.length >= 3 && e().dist(p.pts[0], u.p) <= u.tol) { this.terminar(m, n, true); return; }
+p.pts.push(u.p);
+if (q.max && p.pts.length >= q.max) { this.terminar(m, n); return; }
+this.previa(m, n, u);
+},
+terminar: function (m, n, o) {
+var p = m._ferr, q = p && i[p.qual]; if (!q) return null;
+if (p.pts.length < q.min) { h(q.rotulo + " precisa de pelo menos " + q.min + " pontos."); return null; }
+if (q.duasFases) { if (p.fase !== "pos") { p.fase = "pos"; p.txt = ""; g(q.rotulo + ": agora clique onde passa a linha de cota."); this.previa(m, n, null); } return null; }
+if (p.qual === "seta-extra") return this.porSeta(m, n, p.alvo, p.pts[0]);
+var r = this.opcoes(m, n, p), s = q.bloco(p.pts, r); r.fechada = !!o; s = q.bloco(p.pts, r);
+return this.gravarNovo(m, n, q, s);
+},
+opcoes: function (m, n, o) { return { lados: this.opt.lados, padrao: this.opt.padrao, escala: o && o.pts.length ? this.escalaNoPonto(m, n, o.pts[0]) : null }; },
+gravarNovo: function (m, n, o, p) {
+this.limpar(m, n);
+var q = m.criarDesenho(n, p[0], p[1]);
+if (!q) { m._ferr = null; m._pintarBarra(n); h("Não deu para desenhar " + o.rotulo.toLowerCase() + " com esses pontos (pequeno demais ou alinhados)."); }
+else { m._pintarBarra(n); if (o.depois) o.depois(m, n, m._sel.ix); }
+return q;
+},
+concluirCadeia: function (m, n, o) {
+var p = m._ferr, q = i[p.qual];
+return this.gravarNovo(m, n, q, q.bloco(p.pts, this.opcoes(m, n, p), o));
+},
+editarTextoChamada: function (m, n, o) {
+var p = m.achar(n), q = p && p.folha.blocos[o], r = a.FolhaEditarUI; if (!q || q.forma !== "chamada" || !r) return false;
+var s = this, t = (q.linhas || []).join("\n");
+return r.dialogo("Texto da chamada", '<textarea data-pv-campo="texto" rows="4" style="width:100%;font-size:13px">' + t.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</textarea>", function (u) {
+s.mudarBloco(m, n, o, function (v) { v.linhas = String(u.texto || "").split(/\r?\n/).filter(function (w, x, y) { return w || x < y.length - 1; }); if (!v.linhas.length) v.linhas = ["Texto"]; });
+});
+},
+mudarBloco: function (m, n, o, p) {
+var q = m.achar(n), r = q && q.folha.blocos[o]; if (!r) return false;
+var s = d(r); p(s); var t = f().normalizar(s); if (!t) return false;
+var u = d(q.folha); u.blocos[o] = t; m.gravarFolha(q, u); m.pintar(n); m._pintarProps(); return true;
+},
+armarSetaExtra: function (m, n, o) {
+if (!this.armar(m, n, "seta-extra")) return false;
+m._ferr.alvo = o; return true;
+},
+porSeta: function (m, n, o, p) {
+this.limpar(m, n); m._ferr = null;
+var q = this.mudarBloco(m, n, o, function (r) { r.pts = r.pts.concat([[p[0] - r.x, p[1] - r.y]]); });
+m._pintarBarra(n); if (q) { m.selecionar(n, o); g("Seta acrescentada à chamada."); }
+return q;
+},
+digitar: function (m, n) {
+var o = m._ferr, p = i[o.qual], q = e().lerMedida(o.txt);
+if (!q) { h("Não entendi a medida \"" + o.txt + "\". Exemplos: 25 · 25,5 · 25<45 · 2,5m"); return false; }
+if (!o.pts.length) { h("Clique o primeiro ponto; a medida vale a partir dele."); return false; }
+var r = o.pts[o.pts.length - 1], s = q.v, t = q.v2;
+if (q.real) {
+var u = this.escalaNoPonto(m, n, r);
+if (!u) { h("Não há vista com escala embaixo do ponto: digite a medida em mm do papel."); return false; }
+s = e().emPapel(q.v, true, u); if (t != null) t = e().emPapel(t, true, u);
+}
+var v;
+if (p.digitado) v = p.digitado({ v: s, v2: t, ang: q.ang }, r);
+else {
+var w = q.ang;
+if (w == null) { var x = o.hover || [r[0] + 1, r[1]]; if (this.ortoLigado) x = e().orto(r, x); w = e().dist(r, x) < 0.01 ? 0 : e().angulo(r, x); }
+v = e().polar(r, s, w);
+}
+o.txt = ""; o.pts.push(v); o.hover = v;
+if (p.max && o.pts.length >= p.max) { this.terminar(m, n); return true; }
+this.previa(m, n, { p: v });
+return true;
+},
+previa: function (m, n, o) {
+var p = m._ferr, q = m._telas[n]; if (!p || !q || !q.papel || !q.P) return;
+var r = i[p.qual], s = o && o.p || p.hover; if (!s) return;
+var t = q.papel.querySelector(".pv-previa");
+if (!t) { t = document.createElementNS("http://www.w3.org/2000/svg", "svg"); t.setAttribute("class", "pv-previa"); t.setAttribute("viewBox", "0 0 " + q.P.w + " " + q.P.h); t.style.cssText = "position:absolute;left:0;top:0;width:" + q.P.w + "mm;height:" + q.P.h + "mm;pointer-events:none;overflow:visible"; q.papel.appendChild(t); }
+var u = "", v = 1 / ((q.escalaTela || 1) * b), w = p.pts.concat([s]);
+if (p.pts.length) {
+var x = this.opcoes(m, n, p), y = p.fase === "pos";
+var z = y ? r.bloco(p.pts, x, s) : r.bloco(w.length >= 2 ? w : p.pts, x);
+var A = y || w.length >= r.min || z[0] === "polilinha" ? f().criar(z[0], z[1]) : f().criar("polilinha", { pts: w });
+if (A) u += f().svg(A, {});
+var B = p.pts[p.pts.length - 1];
+u += '<line x1="' + B[0] + '" y1="' + B[1] + '" x2="' + s[0] + '" y2="' + s[1] + '" stroke="#1a6cb5" stroke-width="' + v + '" stroke-dasharray="' + 4 * v + " " + 3 * v + '" fill="none"/>';
+p.pts.forEach(function (C) { u += '<circle cx="' + C[0] + '" cy="' + C[1] + '" r="' + 2.5 * v + '" fill="#1a6cb5"/>'; });
+}
+if (o && o.snap) u += '<rect data-pv-snap="' + o.snap + '" x="' + (s[0] - 5 * v) + '" y="' + (s[1] - 5 * v) + '" width="' + 10 * v + '" height="' + 10 * v + '" fill="none" stroke="#0a8a3a" stroke-width="' + 1.6 * v + '"/>';
+t.innerHTML = u;
+this.medida(m, n, s, o && o.snap);
+},
+medida: function (m, n, o, p) {
+var q = m._ferr, r = m._telas[n]; if (!r || !r.papel) return;
+var s = r.papel.querySelector("[data-pv-medida]");
+if (!s) { s = document.createElement("div"); s.setAttribute("data-pv-medida", "1"); s.className = "pv-medida"; r.papel.appendChild(s); }
+var t = [], u = e(), v = q.pts[q.pts.length - 1];
+if (v) {
+var w = u.dist(v, o), x = this.escalaNoPonto(m, n, v);
+t.push(u.fmt(w, 1) + " mm · " + u.fmt(u.angulo(v, o), 0) + "°");
+if (x) t.push(u.fmt(w * x / 1000, 2) + " m (1:" + x + ")");
+}
+if (p) t.push(u.TIPO_ENCAIXE[p]);
+if (q.txt) t.push("digitado: " + q.txt);
+s.textContent = t.join(" · "); s.style.display = t.length ? "block" : "none";
+var y = 1 / (r.escalaTela || 1);
+s.style.left = "calc(" + o[0] + "mm + " + 14 * y + "px)"; s.style.top = "calc(" + o[1] + "mm + " + 14 * y + "px)";
+s.style.fontSize = 12 * y + "px"; s.style.padding = 2 * y + "px " + 6 * y + "px"; s.style.borderWidth = y + "px";
+},
+tecla: function (m, n, o) {
+var p = o.key, q = m._ferr && m._ferr.id === n && i[m._ferr.qual] ? m._ferr : null;
+if (p === "F8") { this.alternar(m, n, "orto"); return true; }
+if (p === "F3") { this.alternar(m, n, "encaixe"); return true; }
+if (!q) return false;
+if (o.ctrlKey || o.metaKey || o.altKey) return false;
+var r = i[q.qual];
+if (p === "Escape") { if (q.txt) { q.txt = ""; this.previa(m, n, null); } else this.cancelar(m, n); return true; }
+if (p === "Enter") { if (q.txt) this.digitar(m, n); else this.terminar(m, n); return true; }
+if (p === "Backspace") {
+if (q.txt) q.txt = q.txt.slice(0, -1); else if (q.pts.length) q.pts.pop();
+if (!q.pts.length) this.limpar(m, n); else this.previa(m, n, null);
+return true;
+}
+if ((p === "c" || p === "C") && !q.txt && r.fecha) { if (q.pts.length >= 3) this.terminar(m, n, true); else h("Para fechar são precisos 3 pontos."); return true; }
+if (p.length === 1 && /[0-9.,;<mc\- ]/i.test(p)) { q.txt += p; this.previa(m, n, null); if (!q.pts.length) g("Medida digitada: " + q.txt + " (clique o 1º ponto antes do Enter)."); return true; }
+return p.length === 1;
+},
+alternar: function (m, n, o) {
+if (o === "orto") { this.ortoLigado = !this.ortoLigado; g(this.ortoLigado ? "Orto LIGADO: só na horizontal e na vertical (Shift inverte)." : "Orto desligado."); }
+else { this.encaixeLigado = !this.encaixeLigado; g(this.encaixeLigado ? "Encaixe LIGADO: pontas, meios, centros, interseções e bordas." : "Encaixe desligado: o ponto fica onde clicar."); }
+m._pintarBarra(n);
+},
+botoesBarra: function (m) {
+var n = !!i[m];
+return '<button type="button" data-pv-acao="formas"' + (n ? ' class="on"' : "") + ' title="Polilinha, arco, elipse, polígono, seta e hachura">&#10022;&#8202;<small>' + (n ? i[m].rotulo : "Formas") + ' &#9662;</small></button>' +
+'<button type="button" data-pv-acao="orto"' + (this.ortoLigado ? ' class="on"' : "") + ' title="Orto (F8): trava na horizontal e na vertical; Shift inverte">&#8735;&#8202;<small>Orto</small></button>' +
+'<button type="button" data-pv-acao="encaixe"' + (this.encaixeLigado ? ' class="on"' : "") + ' title="Encaixe (F3): ponta, meio, centro, interseção e borda">&#9678;&#8202;<small>Encaixe</small></button>';
+},
+acaoBarra: function (m, n, o, p) {
+if (o === "formas") { this.menuFormas(m, n, p); return true; }
+if (o === "orto" || o === "encaixe") { this.alternar(m, n, o); return true; }
+return false;
+},
+menuFormas: function (m, n, o) {
+var p = m._telas[n], q = this; if (!p) return null;
+m._fecharMenu();
+var r = document.createElement("div"); r.className = "pv-menu"; r.setAttribute("data-pv-menu", "formas");
+r.innerHTML = Object.keys(i).filter(function (u) { return !i[u].fora; }).map(function (u) { return '<button type="button" data-pv-forma-ferr="' + u + '">' + i[u].rotulo + "</button>"; }).join("") +
+(a.FolhaQuadroUI ? [["nova", "Tabela nova ou do Excel…"], ["tubo", "Quantitativo de tubos"], ["conexao_tubo", "Quantitativo de conexões"], ["acessorio_tubo", "Quantitativo de acessórios"], ["modelo", "Outra tabela do modelo…"]].map(function (u) { return '<button type="button" data-pv-tabela-cmd="' + u[0] + '">' + u[1] + "</button>"; }).join("") : "") +
+(a.FolhaBiblioteca ? '<button type="button" data-pv-tabela-cmd="biblioteca">Biblioteca de detalhes e símbolos…</button><button type="button" data-pv-tabela-cmd="salvar-bloco">Salvar seleção como bloco…</button>' : "") +
+(a.FolhaExtras ? '<button type="button" data-pv-tabela-cmd="legenda">Legenda na folha…</button><button type="button" data-pv-tabela-cmd="notas">Notas gerais…</button><button type="button" data-pv-tabela-cmd="png">Exportar a folha em PNG…</button>' : "");
+var s = p.el.getBoundingClientRect(), t = o ? o.getBoundingClientRect() : s;
+r.style.left = (t.left - s.left + p.el.scrollLeft) + "px"; r.style.top = (t.bottom - s.top + p.el.scrollTop + 2) + "px";
+p.el.appendChild(r); m._menu = r;
+r.addEventListener("click", function (u) {
+var v = u.target.closest("[data-pv-tabela-cmd]"); if (v) { m._fecharMenu(); q.tabela(m, n, v.getAttribute("data-pv-tabela-cmd")); return; }
+var w = u.target.closest("[data-pv-forma-ferr]"); if (!w) return; var x = w.getAttribute("data-pv-forma-ferr"); m._fecharMenu(); q.armar(m, n, x); });
+return r;
+},
+tabela: function (m, n, o) {
+var p = a.FolhaQuadroUI, q = a.FolhaBiblioteca; if (!p) return false;
+this.cancelar(m);
+if (a.FolhaExtras && (o === "legenda" || o === "notas" || o === "png")) return a.FolhaExtras.UI.comando(m, n, o);
+if (o === "biblioteca") return !!q && q.UI.abrir(m, n);
+if (o === "salvar-bloco") return !!q && q.UI.salvarSelecao(m, n);
+if (o === "nova") return p.nova(m, n);
+if (o === "modelo") return p.escolher(m, n);
+return p.doModelo(m, n, { tipo: "cat", cat: o });
+},
+vertices: function (m) {
+if (!m || m.tipo !== "desenho" || m.fixa) return [];
+if (m.pts) { var n = m.pts.map(function (q) { return [m.x + q[0], m.y + q[1]]; }); if (m.pos) n.push([m.x + m.pos[0], m.y + m.pos[1]]); return n; }
+var o = m.x + m.w / 2, p = m.y + m.h / 2;
+if (m.forma === "elipse") return [e().polar([o, p], m.rx, m.ang || 0), e().polar([o, p], m.ry, (m.ang || 0) + 90)];
+if (m.forma === "poligono") return [e().polar([o, p], m.r, m.ang || 0)];
+return [];
+},
+moverVertice: function (m, n, o) {
+var p = d(m);
+if (p.pts) { var q = this.vertices(p); q[n] = o; p.x = 0; p.y = 0; if (m.pos) { p.pos = q.pop(); if (p.modo === "alinhada") p.dir = e().angulo(q[0], q[q.length - 1]); } p.pts = q; }
+else {
+var r = [p.x + p.w / 2, p.y + p.h / 2], s = e().dist(r, o); if (s < 0.5) return null;
+p.cx = r[0]; p.cy = r[1];
+if (p.forma === "elipse") { if (n === 0) { p.rx = s; p.ang = e().angulo(r, o); } else p.ry = s; }
+else if (p.forma === "poligono") { p.r = s; p.ang = e().angulo(r, o); }
+else return null;
+}
+return f().normalizar(p);
+},
+alcas: function (m, n, o) {
+var p = m._telas[n], q = m.achar(n), r = q && q.folha.blocos[o]; if (!p || !p.papel || !r || p.ativa) return;
+var s = this.vertices(r); if (!s.length || s.length > 200) return;
+var t = 1 / (p.escalaTela || 1), u = 9 * t;
+s.forEach(function (v, w) {
+var x = document.createElement("div"); x.setAttribute("data-pv-alca", "vert"); x.setAttribute("data-pv-v", String(w)); x.className = "pv-vert";
+x.style.left = "calc(" + v[0] + "mm - " + u / 2 + "px)"; x.style.top = "calc(" + v[1] + "mm - " + u / 2 + "px)"; x.style.width = x.style.height = u + "px"; x.style.borderWidth = 1.5 * t + "px";
+x.title = "Arraste para mover este ponto"; p.papel.appendChild(x);
+});
+},
+aplicarVertice: function (m, n, o, p, q) {
+var r = m.achar(n), s = r && r.folha.blocos[o]; if (!s) return false;
+var t = this.moverVertice(s, p, q); if (!t) { h("Esse ponto deixaria a forma sem tamanho."); return false; }
+var u = d(r.folha); u.blocos[o] = t;
+m.gravarFolha(r, u); m.pintar(n); m._pintarProps(); return true;
+},
+propsForma: function (m) {
+var n = [], o = e(), p = function (q) { return q.map(function (r) { return { id: String(r), rotulo: String(r).replace(".", ",") }; }); };
+if (m.forma === "quadro" && a.FolhaQuadroUI) return a.FolhaQuadroUI.params(l.u, l.uid, l.uix, m);
+if (m.forma === "detalhe") return [{ id: "d:nome", rotulo: "Item", leitura: true, valor: m.nome || "Bloco" }, { id: "d:k", rotulo: "Tamanho (1 = o das pranchas)", tipo: "texto", valor: String(m.k).replace(".", ",") }];
+if (m.forma === "cota") {
+n.push({ id: "d:escala", rotulo: "Escala 1: (0 = mm de papel)", tipo: "texto", valor: String(m.escala || 0) });
+n.push({ id: "d:un", rotulo: "Unidade", tipo: "lista", valor: m.un, opcoes: [{ id: "m", rotulo: "metros" }, { id: "cm", rotulo: "centímetros" }, { id: "mm", rotulo: "milímetros" }] });
+n.push({ id: "d:casas", rotulo: "Casas decimais", tipo: "lista", valor: String(m.casas != null ? m.casas : m.escala > 0 ? (m.un === "m" ? 2 : 0) : 1), opcoes: p([0, 1, 2, 3]) });
+n.push({ id: "d:alt", rotulo: "Altura do número (mm)", tipo: "texto", valor: o.fmt(m.alt, 1) });
+n.push({ id: "d:ponta", rotulo: "Ponta", tipo: "lista", valor: m.ponta, opcoes: [{ id: "traco", rotulo: "Traço a 45°" }, { id: "seta", rotulo: "Seta" }] });
+n.push({ id: "d:prefixo", rotulo: "Antes do número", tipo: "texto", valor: m.prefixo || "" });
+n.push({ id: "d:sufixo", rotulo: "Depois do número", tipo: "texto", valor: m.sufixo || "" });
+n.push({ id: "d:texto", rotulo: "Texto no lugar (<> = número)", tipo: "texto", valor: m.texto || "" });
+}
+if (m.forma === "chamada") {
+n.push({ id: "d:editar", rotulo: "Texto", tipo: "botao", rotuloBotao: (m.linhas || []).join(" / ").slice(0, 26) + " — editar…", fn: function () { l.editarTextoChamada(l.u, l.uid, l.uix); } });
+n.push({ id: "d:alt", rotulo: "Altura da letra (mm)", tipo: "texto", valor: o.fmt(m.alt, 1) });
+n.push({ id: "d:negrito", rotulo: "Negrito", tipo: "sim-nao", valor: !!m.negrito });
+n.push({ id: "d:italico", rotulo: "Itálico", tipo: "sim-nao", valor: !!m.italico });
+n.push({ id: "d:ponta", rotulo: "Ponta", tipo: "lista", valor: m.ponta, opcoes: [{ id: "seta", rotulo: "Seta" }, { id: "ponto", rotulo: "Ponto" }, { id: "nada", rotulo: "Sem ponta" }] });
+n.push({ id: "d:cab", rotulo: "Tamanho da ponta (mm)", tipo: "texto", valor: o.fmt(m.cab, 1) });
+n.push({ id: "d:maisseta", rotulo: "Setas: " + ((m.pts || []).length - 2), tipo: "botao", rotuloBotao: "Acrescentar seta", fn: function () { l.armarSetaExtra(l.u, l.uid, l.uix); } });
+if ((m.pts || []).length > 3) n.push({ id: "d:menosseta", rotulo: "", tipo: "botao", rotuloBotao: "Tirar a última seta", fn: function () { l.mudarBloco(l.u, l.uid, l.uix, function (q) { q.pts = q.pts.slice(0, -1); }); } });
+}
+if (m.forma === "polilinha") n.push({ id: "d:fechada", rotulo: "Fechada", tipo: "sim-nao", valor: !!m.fechada });
+if (m.forma === "seta") { n.push({ id: "d:cab", rotulo: "Tamanho da ponta (mm)", tipo: "texto", valor: o.fmt(m.cab, 1) }); n.push({ id: "d:ambas", rotulo: "Ponta nos dois lados", tipo: "sim-nao", valor: !!m.ambas }); }
+if (m.forma === "elipse") { n.push({ id: "d:rx", rotulo: "Raio horizontal (mm)", tipo: "texto", valor: o.fmt(m.rx, 2) }); n.push({ id: "d:ry", rotulo: "Raio vertical (mm)", tipo: "texto", valor: o.fmt(m.ry, 2) }); n.push({ id: "d:ang", rotulo: "Giro (graus)", tipo: "texto", valor: o.fmt(m.ang || 0, 1) }); }
+if (m.forma === "poligono") { n.push({ id: "d:lados", rotulo: "Lados", tipo: "texto", valor: String(m.lados) }); n.push({ id: "d:r", rotulo: "Raio (mm)", tipo: "texto", valor: o.fmt(m.r, 2) }); n.push({ id: "d:ang", rotulo: "Giro (graus)", tipo: "texto", valor: o.fmt(m.ang || 0, 1) }); }
+if (m.forma === "hachura") {
+n.push({ id: "d:padrao", rotulo: "Padrão", tipo: "lista", valor: m.padrao, opcoes: Object.keys(o.PADROES).map(function (q) { return { id: q, rotulo: q }; }) });
+n.push({ id: "d:fator", rotulo: "Espaçamento (×)", tipo: "lista", valor: String(m.fator), opcoes: p([0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]) });
+n.push({ id: "d:angulo", rotulo: "Giro do padrão (graus)", tipo: "texto", valor: o.fmt(m.angulo, 1) });
+n.push({ id: "d:borda", rotulo: "Contorno", tipo: "sim-nao", valor: !!m.borda });
+}
+return n;
+},
+mudarForma: function (m, n, o) {
+var p = String(n).slice(2), q = function (v) { return parseFloat(String(v).replace(",", ".")); };
+if (m.forma === "quadro" && a.FolhaQuadroUI) return a.FolhaQuadroUI.mudar(l.u, l.uid, l.uix, m, n, o);
+if (m.forma === "detalhe") { var r = q(o); if (p !== "k") return false; if (!(r >= 0.3 && r <= 5)) { h("Tamanho de 0,3 a 5."); return null; } m.k = r; return true; }
+if (m.forma === "cota" || m.forma === "chamada") {
+if (p === "negrito" || p === "italico") { m[p] = !!o && o !== "false"; return true; }
+if (p === "un" || p === "ponta") { m[p] = String(o); if (p === "un") delete m.casas; return true; }
+if (p === "prefixo" || p === "sufixo" || p === "texto") { m[p] = String(o || ""); return true; }
+if (p === "escala" || p === "casas" || p === "alt" || p === "cab") {
+var s = q(o); if (!isFinite(s) || s < 0 || ((p === "alt" || p === "cab") && s < 0.8)) { h("Valor inválido: digite um número."); return null; }
+m[p] = s; return true;
+}
+}
+if (p === "fechada" || p === "ambas" || p === "borda") { m[p] = !!o && o !== "false"; return true; }
+if (p === "padrao") { m.padrao = String(o); this.opt.padrao = m.padrao; return true; }
+if (/^(cab|rx|ry|ang|r|lados|fator|angulo)$/.test(p) && n.indexOf("d:") === 0) {
+if (p === "ang" && m.forma !== "elipse" && m.forma !== "poligono") return false;
+var t = q(o), u = p === "ang" || p === "angulo" ? -360 : p === "lados" ? 3 : 0.25;
+if (!isFinite(t) || t < u) { h("Valor inválido: digite um número" + (u > 0 ? " a partir de " + String(u).replace(".", ",") : "") + "."); return null; }
+if ((m.forma === "elipse" || m.forma === "poligono") && (p === "rx" || p === "ry" || p === "r" || p === "ang")) { m.cx = m.x + m.w / 2; m.cy = m.y + m.h / 2; }
+m[p] = t; if (p === "lados") this.opt.lados = Math.round(t);
+return true;
+}
+return false;
+},
+teclasFn: function (m) {
+var n = this; if (this._fn || !a.addEventListener) return; this._fn = true;
+a.addEventListener("keydown", function (o) {
+if ((o.key !== "F3" && o.key !== "F8") || o.ctrlKey || o.altKey || o.metaKey) return;
+var p = m.G && m.G(), q = p && p._bimVxEst && p._bimVxEst(), r = q && q.ativa, s = r && m._telas[r];
+if (!s || !s.el || !s.el.offsetWidth || !m.ehFolha(r)) return;
+o.preventDefault(); o.stopImmediatePropagation();
+n.alternar(m, r, o.key === "F8" ? "orto" : "encaixe");
+}, true);
+},
+ligar: function (m, n, o) {
+var p = this, q = null;
+this.teclasFn(m);
+function r() { return m._ferr && m._ferr.id === o && i[m._ferr.qual]; }
+function s(u) { return u.target && u.target.closest && (u.target.closest(".pv-barra") || u.target.closest(".pv-menu") || u.target.closest(".pv-edit")); }
+function t(u) { u.preventDefault(); u.stopImmediatePropagation(); }
+n.addEventListener("pointerdown", function (u) {
+if (u.button !== 0 || m._editor || s(u)) return;
+if (r()) { t(u); m._fecharMenu(); try { n.focus({ preventScroll: true }); } catch (w) {} p.clique(m, o, u); return; }
+var v = u.target && u.target.closest ? u.target.closest('[data-pv-alca="vert"]') : null;
+if (v && m._sel && m._sel.id === o) {
+t(u);
+q = { ix: m._sel.ix, k: +v.getAttribute("data-pv-v"), el: v, al: p.alvos(m, o, m._sel.ix), p: null };
+try { n.setPointerCapture(u.pointerId); } catch (w) {}
+}
+}, true);
+n.addEventListener("pointermove", function (u) {
+if (q) {
+var v = m.achar(o), w = v && v.folha.blocos[q.ix]; if (!w) return;
+var x = p.vertices(w), y = x.length > 1 ? x[q.k ? q.k - 1 : 1] : null;
+var z = p.ponto(m, o, u, w.pts ? y : null, q.al); if (!z) return;
+q.p = z.p;
+var A = p.moverVertice(w, q.k, z.p), B = m._telas[o];
+if (A && B && B.papel) {
+var C = B.papel.querySelector(".pv-previa");
+if (!C) { C = document.createElementNS("http://www.w3.org/2000/svg", "svg"); C.setAttribute("class", "pv-previa"); C.setAttribute("viewBox", "0 0 " + B.P.w + " " + B.P.h); C.style.cssText = "position:absolute;left:0;top:0;width:" + B.P.w + "mm;height:" + B.P.h + "mm;pointer-events:none;overflow:visible"; B.papel.appendChild(C); }
+C.innerHTML = f().svg(A, {});
+}
+u.stopImmediatePropagation(); return;
+}
+if (!r()) return;
+var D = m._ferr, E = D.pts.length ? D.pts[D.pts.length - 1] : null, F = p.alvos(m, o);
+D.pts.forEach(function (H) { F.pts.push({ p: H, t: "ponta" }); });
+var G = p.ponto(m, o, u, E, F); if (!G) return;
+D.hover = G.p; p.previa(m, o, G);
+}, true);
+n.addEventListener("pointerup", function (u) {
+if (!q) return;
+var v = q; q = null; u.stopImmediatePropagation();
+m._tirarPrevia(o);
+if (v.p) p.aplicarVertice(m, o, v.ix, v.k, v.p);
+}, true);
+n.addEventListener("contextmenu", function (u) {
+if (!r() || s(u)) return;
+t(u);
+var v = i[m._ferr.qual];
+if (m._ferr.pts.length >= v.min) p.terminar(m, o); else p.cancelar(m, o);
+}, true);
+n.addEventListener("dblclick", function (u) { if (r()) u.stopImmediatePropagation(); }, true);
+n.addEventListener("keydown", function (u) {
+var v = u.target; if (v && (v.tagName === "INPUT" || v.tagName === "TEXTAREA" || v.isContentEditable)) return;
+if (p.tecla(m, o, u)) t(u);
+}, true);
+}
+};
+a.FolhaFerramentas = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

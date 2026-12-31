@@ -1,249 +1,190 @@
-/* =====================================================================
- * graftip.js — DICA FLUTUANTE, DESTAQUE LIGADO E LEGENDA CLICÁVEL DOS GRÁFICOS
- *
- * POR QUE EXISTE (23/10/2026, pedido do Rogério: "melhorar os gráficos e deixar
- * tudo mais interativo"):
- * os gráficos do Painel diziam o valor por `<title>` do SVG — a dica NATIVA do
- * navegador, que só aparece depois de ~1 s parada, sem formatação, não aparece
- * no toque nem no teclado, e não dizia o que o clique faz. Aqui há UMA dica
- * para todos os gráficos, desenhada pelo sistema:
- *   - segue o ponteiro e nunca sai da tela (`posicionar`, motor puro);
- *   - aparece também com o foco do teclado (Tab) e some com Esc;
- *   - no toque, o 1º toque mostra a dica e o 2º executa a ação (um toque só
- *     que já abre outra tela, sem dizer o quê, é o "clique sem querer");
- *   - destaca no gráfico tudo o que tem a mesma chave (`data-gt-k`): passar o
- *     mouse na linha da legenda acende a fatia e vice-versa;
- *   - a legenda é botão: ligar/desligar uma série sem refazer o gráfico.
- *
- * COMO O GRÁFICO FALA COM ELA (contrato — quem desenha só escreve atributos):
- *   data-gt='{"t":"06/26","l":[["Recebido","R$ 207.200,00","var(--graf-a)"]],"r":"Clique: abrir no Financeiro"}'
- *   data-gt-k="chave"          liga o elemento ao seu par (fatia ↔ legenda)
- *   data-gt-serie="a"          o elemento pertence à série "a" (some quando ela é desligada)
- *   data-gt-serie-bt="a"       o BOTÃO da legenda que liga/desliga a série "a"
- *   data-gt-grafico            o contêiner que guarda `data-off="a b"` (séries desligadas)
- * A ação do clique continua sendo a de sempre (`data-gacao`/`data-view`, tratada
- * pelo app.js): este módulo NÃO navega, só mostra o que vai acontecer.
- *
- * ⚠ A cor da linha da dica vem de dentro de um atributo HTML — conteúdo que
- *   qualquer coisa pode ter escrito. `decodificar` só aceita `var(--token)` ou
- *   #hex; o resto vira cinza. Texto vai sempre por `textContent`/`esc`.
- * ⚠ Motor puro (`html`, `decodificar`, `posicionar`, `alternar`) testado em
- *   tools/test-graftip.js; a fiação (`ligar`) é provada no navegador por
- *   tools/e2e-graf-interativo.js.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
-  var COR_OK = /^(var\(--[a-z0-9-]+\)|#[0-9a-fA-F]{3,8})$/;
-  function corSegura(c) { return COR_OK.test(String(c || "")) ? String(c) : ""; }
-
-  /* o que o gráfico escreve no atributo: título, linhas [rótulo, valor, cor?], rodapé (o que o clique faz) */
-  function codificar(c) { return JSON.stringify(c || {}); }
-
-  function decodificar(txt) {
-    var o;
-    try { o = JSON.parse(String(txt)); } catch (e) { return null; }
-    if (!o || typeof o !== "object") return null;
-    var linhas = [];
-    (Array.isArray(o.l) ? o.l : []).forEach(function (x) {
-      if (!Array.isArray(x) || x.length < 2) return;
-      linhas.push([String(x[0]), String(x[1]), corSegura(x[2])]);
-    });
-    var t = o.t == null ? "" : String(o.t), r = o.r == null ? "" : String(o.r);
-    if (!t && !linhas.length && !r) return null;
-    return { t: t, l: linhas, r: r };
-  }
-
-  function html(c) {
-    if (!c) return "";
-    var h = "";
-    if (c.t) h += '<div class="gt-t">' + esc(c.t) + "</div>";
-    (c.l || []).forEach(function (x) {
-      h += '<div class="gt-l">' + (x[2] ? '<i style="background:' + esc(x[2]) + '"></i>' : "<i></i>") + "<span>" + esc(x[0]) + "</span><b>" + esc(x[1]) + "</b></div>";
-    });
-    if (c.r) h += '<div class="gt-r">' + esc(c.r) + "</div>";
-    return h;
-  }
-
-  /* onde a dica fica: à direita e abaixo do ponto; se não cabe, vira para o outro lado;
-     nunca sai da janela (folga mínima nas bordas). */
-  function posicionar(x, y, w, h, vw, vh, folga, desl) {
-    folga = folga == null ? 8 : folga; desl = desl == null ? 14 : desl;
-    var px = x + desl, py = y + desl;
-    if (px + w + folga > vw) px = x - desl - w;
-    if (py + h + folga > vh) py = y - desl - h;
-    px = Math.max(folga, Math.min(px, vw - w - folga));
-    py = Math.max(folga, Math.min(py, vh - h - folga));
-    return { x: Math.round(px), y: Math.round(py) };
-  }
-
-  /* liga/desliga uma série na lista "a b". Sempre sobra pelo menos uma ligada:
-     gráfico com tudo apagado parece quebrado. `total` = quantas séries existem. */
-  function alternar(offTxt, serie, total) {
-    var off = String(offTxt || "").split(/\s+/).filter(Boolean);
-    var i = off.indexOf(serie);
-    if (i > -1) off.splice(i, 1);
-    else {
-      if (total != null && off.length + 1 >= total) return off.join(" ");
-      off.push(serie);
-    }
-    return off.join(" ");
-  }
-
-  var GrafTip = { esc: esc, codificar: codificar, decodificar: decodificar, html: html, posicionar: posicionar, alternar: alternar, corSegura: corSegura };
-
-  /* ---------------------------------------------------------------- fiação */
-  var ligado = false;
-  GrafTip.ligar = function (doc) {
-    doc = doc || (typeof document !== "undefined" ? document : null);
-    if (!doc || ligado) return false;
-    ligado = true;
-    try { doc.documentElement.classList.add("gt-ativo"); } catch (eCl) {}
-    var win = doc.defaultView || global;
-    var tip = null, atual = null, armado = null, bloqueiaClick = false, timer = null;
-
-    function caixa() {
-      if (tip && tip.parentNode) return tip;
-      tip = doc.createElement("div");
-      tip.id = "gt-tip"; tip.className = "gt-tip"; tip.setAttribute("role", "tooltip"); tip.hidden = true;
-      doc.body.appendChild(tip);
-      return tip;
-    }
-    function alvoDe(n) { return n && n.closest ? n.closest("[data-gt]") : null; }
-    function esconder() {
-      if (timer) { win.clearTimeout(timer); timer = null; }
-      if (tip) tip.hidden = true;
-      if (atual) { try { atual.removeAttribute("aria-describedby"); } catch (e) {} }
-      atual = null;
-    }
-    function mostrar(el, x, y) {
-      var c = decodificar(el.getAttribute("data-gt"));
-      if (!c) return;
-      var t = caixa();
-      if (atual !== el) {
-        t.innerHTML = html(c);
-        if (atual) { try { atual.removeAttribute("aria-describedby"); } catch (e) {} }
-        try { el.setAttribute("aria-describedby", "gt-tip"); } catch (e2) {}
-        atual = el;
-      }
-      t.hidden = false;
-      var p = posicionar(x, y, t.offsetWidth, t.offsetHeight, win.innerWidth || 1024, win.innerHeight || 768);
-      t.style.left = p.x + "px"; t.style.top = p.y + "px";
-    }
-    function ancora(el) {
-      var r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 24) };
-    }
-
-    /* destaque ligado: tudo com a mesma `data-gt-k` dentro do mesmo gráfico acende; o resto esmaece */
-    function destacar(el, ligarOuDesligar) {
-      var k = el && el.getAttribute ? el.getAttribute("data-gt-k") : null;
-      if (!k) return;
-      var raiz = el.closest("[data-gt-grafico]") || el.parentNode;
-      if (!raiz || !raiz.querySelectorAll) return;
-      var par = raiz.querySelectorAll("[data-gt-k]");
-      for (var i = 0; i < par.length; i++) {
-        if (ligarOuDesligar && par[i].getAttribute("data-gt-k") === k) par[i].classList.add("gt-hl");
-        else par[i].classList.remove("gt-hl");
-      }
-      if (ligarOuDesligar) raiz.classList.add("gt-tem-hl"); else raiz.classList.remove("gt-tem-hl");
-    }
-
-    doc.addEventListener("pointermove", function (e) {
-      if (e.pointerType === "touch") return;
-      var el = alvoDe(e.target);
-      if (!el) { if (atual && !(doc.activeElement && doc.activeElement === atual)) esconder(); return; }
-      mostrar(el, e.clientX, e.clientY);
-    }, true);
-    /* FOCO EM SÉRIE (26/10/2026): passar o mouse (ou o foco do teclado) no botão da legenda
-       acende a série e esmaece as outras — o CSS lê `data-foco` do contêiner. É só realce:
-       nenhuma série é ligada ou desligada aqui (isso é o clique). */
-    function focoSerie(el, ligar) {
-      var bt = el && el.closest ? el.closest("[data-gt-serie-bt]") : null;
-      if (!bt) return;
-      var raiz = bt.closest("[data-gt-grafico]");
-      if (!raiz) return;
-      if (ligar) raiz.setAttribute("data-foco", bt.getAttribute("data-gt-serie-bt")); else raiz.removeAttribute("data-foco");
-    }
-    doc.addEventListener("pointerover", function (e) {
-      if (e.pointerType === "touch") return;
-      var k = e.target && e.target.closest ? e.target.closest("[data-gt-k]") : null;
-      if (k) destacar(k, true);
-      focoSerie(e.target, true);
-    }, true);
-    doc.addEventListener("pointerout", function (e) {
-      var k = e.target && e.target.closest ? e.target.closest("[data-gt-k]") : null;
-      if (k) destacar(k, false);
-      focoSerie(e.target, false);
-      if (e.pointerType !== "touch" && alvoDe(e.target) && !alvoDe(e.relatedTarget)) esconder();
-    }, true);
-    doc.addEventListener("focusin", function (e) {
-      var k = e.target && e.target.closest ? e.target.closest("[data-gt-k]") : null;
-      if (k) destacar(k, true);
-      focoSerie(e.target, true);
-      var el = alvoDe(e.target);
-      if (!el) return;
-      var a = ancora(el); mostrar(el, a.x, a.y);
-    });
-    doc.addEventListener("focusout", function (e) {
-      var k = e.target && e.target.closest ? e.target.closest("[data-gt-k]") : null;
-      if (k) destacar(k, false);
-      focoSerie(e.target, false);
-      if (alvoDe(e.target)) esconder();
-    });
-    doc.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && atual) { esconder(); return; }
-      /* Enter/Espaço no ponto focado faz o mesmo que o clique (elemento SVG não vira botão sozinho) */
-      if ((e.key === "Enter" || e.key === " ") && e.target && e.target.hasAttribute && e.target.hasAttribute("data-gt") && (e.target.hasAttribute("data-gacao") || e.target.hasAttribute("data-view"))) {
-        e.preventDefault();
-        e.target.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
-      }
-    });
-
-    /* TOQUE: 1º toque mostra a dica (e segura o clique), 2º toque no mesmo ponto executa */
-    doc.addEventListener("pointerdown", function (e) {
-      if (e.pointerType !== "touch") return;
-      var el = alvoDe(e.target);
-      if (!el) { esconder(); armado = null; return; }
-      if (armado === el) { bloqueiaClick = false; return; }
-      armado = el; bloqueiaClick = el.hasAttribute("data-gacao") || el.hasAttribute("data-view");
-      mostrar(el, e.clientX, e.clientY);
-      if (timer) win.clearTimeout(timer);
-      timer = win.setTimeout(function () { esconder(); armado = null; }, 4500);
-    }, true);
-    doc.addEventListener("click", function (e) {
-      if (!bloqueiaClick) return;
-      bloqueiaClick = false;
-      if (alvoDe(e.target)) { e.stopPropagation(); e.preventDefault(); }
-    }, true);
-
-    /* legenda clicável: liga/desliga a série (o desenho some por CSS, via data-off no contêiner) */
-    doc.addEventListener("click", function (e) {
-      var bt = e.target && e.target.closest ? e.target.closest("[data-gt-serie-bt]") : null;
-      if (!bt) return;
-      var raiz = bt.closest("[data-gt-grafico]");
-      if (!raiz) return;
-      var serie = bt.getAttribute("data-gt-serie-bt");
-      var total = raiz.querySelectorAll("[data-gt-serie-bt]").length;
-      var novo = alternar(raiz.getAttribute("data-off") || "", serie, total);
-      if (novo) raiz.setAttribute("data-off", novo); else raiz.removeAttribute("data-off");
-      var todos = raiz.querySelectorAll("[data-gt-serie-bt]");
-      for (var i = 0; i < todos.length; i++) {
-        var lig = (" " + novo + " ").indexOf(" " + todos[i].getAttribute("data-gt-serie-bt") + " ") < 0;
-        todos[i].setAttribute("aria-pressed", lig ? "true" : "false");
-      }
-      esconder();
-    });
-    return true;
-  };
-
-  global.GrafTip = GrafTip;
-  if (typeof module !== "undefined" && module.exports) module.exports = GrafTip;
-  if (typeof document !== "undefined" && document.addEventListener) {
-    var iniciar = function () { try { GrafTip.ligar(document); } catch (e) {} };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", iniciar); else iniciar();
-  }
+/*RA:29f485bfbabb1e890f9fd19863031b69:60fbe5760bc0bfc396e5c5315a9d4f47*/
+(function (a) {
+"use strict";
+function b(m) {
+return String(m == null ? "" : m).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+var c = /^(var\(--[a-z0-9-]+\)|#[0-9a-fA-F]{3,8})$/;
+function d(m) { return c.test(String(m || "")) ? String(m) : ""; }
+function e(m) { return JSON.stringify(m || {}); }
+function f(m) {
+var n;
+try { n = JSON.parse(String(m)); } catch (r) { return null; }
+if (!n || typeof n !== "object") return null;
+var o = [];
+(Array.isArray(n.l) ? n.l : []).forEach(function (r) {
+if (!Array.isArray(r) || r.length < 2) return;
+o.push([String(r[0]), String(r[1]), d(r[2])]);
+});
+var p = n.t == null ? "" : String(n.t), q = n.r == null ? "" : String(n.r);
+if (!p && !o.length && !q) return null;
+return { t: p, l: o, r: q };
+}
+function g(m) {
+if (!m) return "";
+var n = "";
+if (m.t) n += '<div class="gt-t">' + b(m.t) + "</div>";
+(m.l || []).forEach(function (o) {
+n += '<div class="gt-l">' + (o[2] ? '<i style="background:' + b(o[2]) + '"></i>' : "<i></i>") + "<span>" + b(o[0]) + "</span><b>" + b(o[1]) + "</b></div>";
+});
+if (m.r) n += '<div class="gt-r">' + b(m.r) + "</div>";
+return n;
+}
+function h(m, n, o, p, q, r, s, t) {
+s = s == null ? 8 : s; t = t == null ? 14 : t;
+var u = m + t, v = n + t;
+if (u + o + s > q) u = m - t - o;
+if (v + p + s > r) v = n - t - p;
+u = Math.max(s, Math.min(u, q - o - s));
+v = Math.max(s, Math.min(v, r - p - s));
+return { x: Math.round(u), y: Math.round(v) };
+}
+function i(m, n, o) {
+var p = String(m || "").split(/\s+/).filter(Boolean);
+var q = p.indexOf(n);
+if (q > -1) p.splice(q, 1);
+else {
+if (o != null && p.length + 1 >= o) return p.join(" ");
+p.push(n);
+}
+return p.join(" ");
+}
+var j = { esc: b, codificar: e, decodificar: f, html: g, posicionar: h, alternar: i, corSegura: d };
+var k = false;
+j.ligar = function (m) {
+m = m || (typeof document !== "undefined" ? document : null);
+if (!m || k) return false;
+k = true;
+try { m.documentElement.classList.add("gt-ativo"); } catch (A) {}
+var n = m.defaultView || a;
+var o = null, p = null, q = null, r = false, s = null;
+function t() {
+if (o && o.parentNode) return o;
+o = m.createElement("div");
+o.id = "gt-tip"; o.className = "gt-tip"; o.setAttribute("role", "tooltip"); o.hidden = true;
+m.body.appendChild(o);
+return o;
+}
+function u(A) { return A && A.closest ? A.closest("[data-gt]") : null; }
+function v() {
+if (s) { n.clearTimeout(s); s = null; }
+if (o) o.hidden = true;
+if (p) { try { p.removeAttribute("aria-describedby"); } catch (A) {} }
+p = null;
+}
+function w(A, B, C) {
+var D = f(A.getAttribute("data-gt"));
+if (!D) return;
+var E = t();
+if (p !== A) {
+E.innerHTML = g(D);
+if (p) { try { p.removeAttribute("aria-describedby"); } catch (G) {} }
+try { A.setAttribute("aria-describedby", "gt-tip"); } catch (G) {}
+p = A;
+}
+E.hidden = false;
+var F = h(B, C, E.offsetWidth, E.offsetHeight, n.innerWidth || 1024, n.innerHeight || 768);
+E.style.left = F.x + "px"; E.style.top = F.y + "px";
+}
+function x(A) {
+var B = A.getBoundingClientRect();
+return { x: B.left + B.width / 2, y: B.top + Math.min(B.height / 2, 24) };
+}
+function y(A, B) {
+var C = A && A.getAttribute ? A.getAttribute("data-gt-k") : null;
+if (!C) return;
+var D = A.closest("[data-gt-grafico]") || A.parentNode;
+if (!D || !D.querySelectorAll) return;
+var E = D.querySelectorAll("[data-gt-k]");
+for (var F = 0; F < E.length; F++) {
+if (B && E[F].getAttribute("data-gt-k") === C) E[F].classList.add("gt-hl");
+else E[F].classList.remove("gt-hl");
+}
+if (B) D.classList.add("gt-tem-hl"); else D.classList.remove("gt-tem-hl");
+}
+m.addEventListener("pointermove", function (A) {
+if (A.pointerType === "touch") return;
+var B = u(A.target);
+if (!B) { if (p && !(m.activeElement && m.activeElement === p)) v(); return; }
+w(B, A.clientX, A.clientY);
+}, true);
+function z(A, B) {
+var C = A && A.closest ? A.closest("[data-gt-serie-bt]") : null;
+if (!C) return;
+var D = C.closest("[data-gt-grafico]");
+if (!D) return;
+if (B) D.setAttribute("data-foco", C.getAttribute("data-gt-serie-bt")); else D.removeAttribute("data-foco");
+}
+m.addEventListener("pointerover", function (A) {
+if (A.pointerType === "touch") return;
+var B = A.target && A.target.closest ? A.target.closest("[data-gt-k]") : null;
+if (B) y(B, true);
+z(A.target, true);
+}, true);
+m.addEventListener("pointerout", function (A) {
+var B = A.target && A.target.closest ? A.target.closest("[data-gt-k]") : null;
+if (B) y(B, false);
+z(A.target, false);
+if (A.pointerType !== "touch" && u(A.target) && !u(A.relatedTarget)) v();
+}, true);
+m.addEventListener("focusin", function (A) {
+var B = A.target && A.target.closest ? A.target.closest("[data-gt-k]") : null;
+if (B) y(B, true);
+z(A.target, true);
+var C = u(A.target);
+if (!C) return;
+var D = x(C); w(C, D.x, D.y);
+});
+m.addEventListener("focusout", function (A) {
+var B = A.target && A.target.closest ? A.target.closest("[data-gt-k]") : null;
+if (B) y(B, false);
+z(A.target, false);
+if (u(A.target)) v();
+});
+m.addEventListener("keydown", function (A) {
+if (A.key === "Escape" && p) { v(); return; }
+if ((A.key === "Enter" || A.key === " ") && A.target && A.target.hasAttribute && A.target.hasAttribute("data-gt") && (A.target.hasAttribute("data-gacao") || A.target.hasAttribute("data-view"))) {
+A.preventDefault();
+A.target.dispatchEvent(new n.MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+});
+m.addEventListener("pointerdown", function (A) {
+if (A.pointerType !== "touch") return;
+var B = u(A.target);
+if (!B) { v(); q = null; return; }
+if (q === B) { r = false; return; }
+q = B; r = B.hasAttribute("data-gacao") || B.hasAttribute("data-view");
+w(B, A.clientX, A.clientY);
+if (s) n.clearTimeout(s);
+s = n.setTimeout(function () { v(); q = null; }, 4500);
+}, true);
+m.addEventListener("click", function (A) {
+if (!r) return;
+r = false;
+if (u(A.target)) { A.stopPropagation(); A.preventDefault(); }
+}, true);
+m.addEventListener("click", function (A) {
+var B = A.target && A.target.closest ? A.target.closest("[data-gt-serie-bt]") : null;
+if (!B) return;
+var C = B.closest("[data-gt-grafico]");
+if (!C) return;
+var D = B.getAttribute("data-gt-serie-bt");
+var E = C.querySelectorAll("[data-gt-serie-bt]").length;
+var F = i(C.getAttribute("data-off") || "", D, E);
+if (F) C.setAttribute("data-off", F); else C.removeAttribute("data-off");
+var G = C.querySelectorAll("[data-gt-serie-bt]");
+for (var H = 0; H < G.length; H++) {
+var I = (" " + F + " ").indexOf(" " + G[H].getAttribute("data-gt-serie-bt") + " ") < 0;
+G[H].setAttribute("aria-pressed", I ? "true" : "false");
+}
+v();
+});
+return true;
+};
+a.GrafTip = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
+if (typeof document !== "undefined" && document.addEventListener) {
+var l = function () { try { j.ligar(document); } catch (m) {} };
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", l); else l();
+}
 })(typeof window !== "undefined" ? window : this);

@@ -1,79 +1,50 @@
-/* =====================================================================
- * bimsubferramenta.js — o encaixe de uma FERRAMENTA DE CLIQUE nova no
- * editor do BIM, sem cada uma abrir o seu buraco em js/bim.js.
- *
- * Por que existe (pedido 263): abertura, vaga e plano de referência pedem a
- * mesma fiação (armar pela fita, dica na linha de status, clique na planta e
- * no 3D, prévia, campos na barra de opções, Esc). O editor chama este
- * registro; quem não está registrado segue o caminho de sempre.
- *
- *   BimSubFerr.registrar(sub, {
- *     comando,                      id do botão "alterna" na fita
- *     rotulo,                       nome na barra de opções
- *     dica(),                       o próximo passo
- *     clique(e, hit, p),            planta (e._planta) e 3D
- *     mover3d(e), previaPlanta(p),  a prévia antes do próximo clique
- *     campos(campoNum, campoSel),   html da barra de opções (id "ex:<k>")
- *     mudar(k, valor),
- *     aoSub(sub)                    a ferramenta do editor mudou
- *   })
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var T = {}, atual = null, ultMov = 0;
-
-  function de(sub) { return sub && Object.prototype.hasOwnProperty.call(T, sub) ? T[sub] : null; }
-  function chamar(o, f, args) { if (!o || typeof o[f] !== "function") return undefined; try { return o[f].apply(o, args || []); } catch (e) { if (global.console) global.console.error("BimSubFerr." + f, e); return undefined; } }
-
-  var BimSubFerr = {
-    registrar: function (sub, def) {
-      if (!sub || !def) return false;
-      T[sub] = def;
-      var B = global.BimBarraOpcoes;
-      if (B && B.declarar) B.declarar(sub, { rotulo: def.rotulo, traco: false });
-      return true;
-    },
-    tem: function (sub) { return !!de(sub); },
-    clique: function (sub, e, hit, p) { var o = de(sub); if (!o) return false; chamar(o, "clique", [e, hit, p]); return true; },
-    dica: function (sub) { return chamar(de(sub), "dica") || ""; },
-    mover3d: function (sub, e) {
-      var o = de(sub); if (!o) return false;
-      var t = Date.now(); if (t - ultMov >= 33) { ultMov = t; chamar(o, "mover3d", [e]); }   /* um raio por quadro basta */
-      return true;
-    },
-    previaPlanta: function (sub, p) { return chamar(de(sub), "previaPlanta", [p]) || []; },
-    campos: function (sub, campoNum, campoSel) { return chamar(de(sub), "campos", [campoNum, campoSel]) || ""; },
-    mudar: function (sub, k, valor) { return chamar(de(sub), "mudar", [k, valor]); },
-    /* o editor mudou de ferramenta: quem saiu larga o ponto pendente e apaga o botão; quem entrou acende */
-    aoSub: function (sub) {
-      atual = sub || null;
-      var R = global.BimRibbon, mudou = false;
-      Object.keys(T).forEach(function (k) {
-        var o = T[k]; chamar(o, "aoSub", [atual]);
-        if (R && o.comando && R.comando(o.comando) && R.ativo(o.comando) !== (k === atual)) { R.setAtivo(o.comando, k === atual); mudou = true; }
-      });
-      if (mudou && global.BimShell && global.BimShell.pintarFita) { try { global.BimShell.pintarFita(); } catch (e) {} }
-    },
-    /* o botão da fita: arma, ou desarma se já estava armado */
-    armar: function (sub) {
-      var B = global.BIM;
-      if (!B || !B.editarArmar) { if (global.BimShell && global.BimShell.status) global.BimShell.status("O editor 3D não está aberto."); return false; }
-      if (atual === sub) { B.editarArmar(null); return false; }
-      return B.editarArmar(sub) !== false;
-    },
-    atual: function () { return atual; },
-    /* ⚠ o recado vai para a dica do editor E para a barra: depois do clique a planta reescreve a barra com a última dica do
-       editor (bimplantamodelar _status), e o que só fosse para a barra sumia no mesmo instante */
-    status: function (t) {
-      try { if (global.BIM && global.BIM.dica) global.BIM.dica(t); } catch (e) {}
-      try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e2) {}
-    },
-    /* ⚠ acrescentar é por LOTE (um Ctrl+Z). BIM.editarAplicar TROCA a lista inteira de operações do projeto: serve para
-       reabrir o projeto salvo, nunca para uma ferramenta pôr uma peça (apagaria tudo que foi modelado) */
-    gravar: function (id, ops) { var B = global.BIM; return !!(B && B.editarLote && B.editarLote({ op: "lote", id: "L" + id, ops: ops })); }
-  };
-
-  global.BimSubFerr = BimSubFerr;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimSubFerr;
+/*RA:f2452c580133e51390e7da664229a61b:ef4404c207de75cbcd57fd5676005e7e*/
+(function (a) {
+"use strict";
+var b = {}, c = null, d = 0;
+function e(h) { return h && Object.prototype.hasOwnProperty.call(b, h) ? b[h] : null; }
+function f(h, i, j) { if (!h || typeof h[i] !== "function") return undefined; try { return h[i].apply(h, j || []); } catch (k) { if (a.console) a.console.error("BimSubFerr." + i, k); return undefined; } }
+var g = {
+registrar: function (h, i) {
+if (!h || !i) return false;
+b[h] = i;
+var j = a.BimBarraOpcoes;
+if (j && j.declarar) j.declarar(h, { rotulo: i.rotulo, traco: false });
+return true;
+},
+tem: function (h) { return !!e(h); },
+clique: function (h, i, j, k) { var l = e(h); if (!l) return false; f(l, "clique", [i, j, k]); return true; },
+dica: function (h) { return f(e(h), "dica") || ""; },
+mover3d: function (h, i) {
+var j = e(h); if (!j) return false;
+var k = Date.now(); if (k - d >= 33) { d = k; f(j, "mover3d", [i]); }
+return true;
+},
+previaPlanta: function (h, i) { return f(e(h), "previaPlanta", [i]) || []; },
+campos: function (h, i, j) { return f(e(h), "campos", [i, j]) || ""; },
+mudar: function (h, i, j) { return f(e(h), "mudar", [i, j]); },
+aoSub: function (h) {
+c = h || null;
+var i = a.BimRibbon, j = false;
+Object.keys(b).forEach(function (k) {
+var l = b[k]; f(l, "aoSub", [c]);
+if (i && l.comando && i.comando(l.comando) && i.ativo(l.comando) !== (k === c)) { i.setAtivo(l.comando, k === c); j = true; }
+});
+if (j && a.BimShell && a.BimShell.pintarFita) { try { a.BimShell.pintarFita(); } catch (k) {} }
+},
+armar: function (h) {
+var i = a.BIM;
+if (!i || !i.editarArmar) { if (a.BimShell && a.BimShell.status) a.BimShell.status("O editor 3D não está aberto."); return false; }
+if (c === h) { i.editarArmar(null); return false; }
+return i.editarArmar(h) !== false;
+},
+atual: function () { return c; },
+status: function (h) {
+try { if (a.BIM && a.BIM.dica) a.BIM.dica(h); } catch (i) {}
+try { if (a.BimShell && a.BimShell.status) a.BimShell.status(h); } catch (i) {}
+},
+gravar: function (h, i) { var j = a.BIM; return !!(j && j.editarLote && j.editarLote({ op: "lote", id: "L" + h, ops: i })); }
+};
+a.BimSubFerr = g;
+if (typeof module !== "undefined" && module.exports) module.exports = g;
 })(typeof window !== "undefined" ? window : globalThis);

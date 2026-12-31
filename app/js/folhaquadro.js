@@ -1,218 +1,188 @@
-/* =====================================================================
- * folhaquadro.js — TABELA DESENHADA NA FOLHA (26/12/2026): a tabela livre (criar, editar célula, juntar, colar do Excel)
- * e a tabela LIGADA ao modelo (quantitativos de tubos, conexões, acessórios, as tabelas salvas do modelo e as listas do
- * conjunto). É uma forma de desenho (js/folhaformas.js): o traço sai das mesmas primitivas na tela, no PDF e no DXF.
- * Motor PURO (ES5, sem DOM). A ligação só LÊ o modelo (o documento nunca altera o desenho).
- * Teste: node tools/test-folha-quadro.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function F() { return global.FolhaFormas; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function num(v, d) { var n = Number(v); return isFinite(n) && v !== null && v !== "" ? n : d; }
-  function lim(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  var MAX_LIN = 300, MAX_COL = 30, FATOR = 0.716;   /* corpo da letra = altura da maiúscula / 0,716 */
-  var BORDAS = ["todas", "externas", "nenhuma"], ALINH = ["centro", "esq", "dir"];
-  var LISTAS = { folhas: 1, vistas: 1, revisoes: 1, esquadrias: 1, cobertura: 1, demolicao: 1, construcao: 1 };
-
-  function medir(s, corpo, neg) {
-    var P = global.SvgPdf;
-    return P && P.largura ? P.largura(String(s), corpo, !!neg) : String(s).length * corpo * 0.55;
-  }
-
-  /* o que se cola do Excel: linhas por quebra, colunas por TAB; sem TAB, por ";" (CSV brasileiro) */
-  function deTexto(s) {
-    var t = txt(s).replace(/\r\n?/g, "\n").replace(/\n+$/, "");
-    if (!t) return [];
-    var linhas = t.split("\n"), sep = t.indexOf("\t") >= 0 ? "\t" : (linhas.every(function (l) { return l.indexOf(";") >= 0; }) ? ";" : null);
-    return retangular(linhas.map(function (l) { return sep ? l.split(sep).map(function (c) { return c.replace(/^"(.*)"$/, "$1").trim(); }) : [l.trim()]; }));
-  }
-  function paraTexto(cel) { return arr(cel).map(function (l) { return arr(l).map(function (c) { return txt(c).replace(/[\t\n]/g, " "); }).join("\t"); }).join("\n"); }
-  function retangular(cel) {
-    var L = arr(cel).slice(0, MAX_LIN), nc = 0;
-    L.forEach(function (l) { nc = Math.max(nc, arr(l).length); });
-    nc = Math.min(MAX_COL, Math.max(1, nc));
-    return L.map(function (l) { var o = []; for (var j = 0; j < nc; j++) o.push(txt(arr(l)[j]).slice(0, 300)); return o; });
-  }
-  function vazia(nl, nc) { var out = []; for (var i = 0; i < nl; i++) { var l = []; for (var j = 0; j < nc; j++) l.push(i === 0 ? "Coluna " + (j + 1) : ""); out.push(l); } return out; }
-
-  /* largura de cada coluna pelo texto mais largo (letra de altura `alt`), com folga */
-  function largAuto(cel, alt, cab) {
-    var corpo = alt / FATOR, nc = cel[0].length, out = [];
-    for (var j = 0; j < nc; j++) {
-      var m = 0;
-      cel.forEach(function (l, i) { m = Math.max(m, medir(l[j], corpo, cab && i === 0)); });
-      out.push(r3(lim(m + 2 * alt * 0.8, 8, 140)));
-    }
-    return out;
-  }
-
-  /* "A1:C1" (coluna em letra, linha a partir de 1, contando o cabeçalho) → {l,c,nl,nc} */
-  function lerRef(s) {
-    var m = /^\s*([A-Za-z]{1,2})(\d{1,3})\s*$/.exec(txt(s)); if (!m) return null;
-    var c = 0, L = m[1].toUpperCase(); for (var i = 0; i < L.length; i++) c = c * 26 + (L.charCodeAt(i) - 64);
-    var l = +m[2]; return l >= 1 ? { l: l - 1, c: c - 1 } : null;
-  }
-  function lerFaixa(s) {
-    var p = txt(s).split(":"); if (p.length !== 2) return null;
-    var a = lerRef(p[0]), b = lerRef(p[1]); if (!a || !b) return null;
-    var j = { l: Math.min(a.l, b.l), c: Math.min(a.c, b.c) };
-    j.nl = Math.abs(a.l - b.l) + 1; j.nc = Math.abs(a.c - b.c) + 1;
-    return j.nl * j.nc > 1 ? j : null;
-  }
-  function nomeRef(l, c) { var s = ""; c++; while (c > 0) { s = String.fromCharCode(65 + (c - 1) % 26) + s; c = Math.floor((c - 1) / 26); } return s + (l + 1); }
-  function faixas(juntas) { return arr(juntas).map(function (j) { return nomeRef(j.l, j.c) + ":" + nomeRef(j.l + j.nl - 1, j.c + j.nc - 1); }).join("; "); }
-  function cruza(a, b) { return !(a.l + a.nl <= b.l || b.l + b.nl <= a.l || a.c + a.nc <= b.c || b.c + b.nc <= a.c); }
-  /* junções dentro da tabela e sem sobrepor (a que vem depois e cruza cai fora) */
-  function juntasValidas(juntas, nl, nc) {
-    var out = [];
-    arr(juntas).slice(0, 200).forEach(function (j) {
-      if (!j) return;
-      var q = { l: Math.round(num(j.l, -1)), c: Math.round(num(j.c, -1)), nl: Math.round(num(j.nl, 1)), nc: Math.round(num(j.nc, 1)) };
-      if (q.l < 0 || q.c < 0 || q.nl < 1 || q.nc < 1 || q.nl * q.nc < 2 || q.l + q.nl > nl || q.c + q.nc > nc) return;
-      if (out.some(function (o) { return cruza(o, q); })) return;
-      out.push(q);
-    });
-    return out;
-  }
-
-  function fonteValida(f) {
-    if (!f || typeof f !== "object") return null;
-    var o = null;
-    if (f.tipo === "bim" && f.id) o = { tipo: "bim", id: txt(f.id).slice(0, 60) };
-    else if (f.tipo === "cat" && /^[a-z_]{2,40}$/.test(txt(f.cat))) o = { tipo: "cat", cat: f.cat };
-    else if (f.tipo === "lista" && LISTAS[f.qual]) o = { tipo: "lista", qual: f.qual };
-    if (!o) return null;
-    var de = Math.round(num(f.de, 0)), ate = f.ate == null ? null : Math.round(num(f.ate, 0));
-    if (de > 0) o.de = de; if (ate != null && ate > de) o.ate = ate;
-    return o;
-  }
-
-  var DEF = {
-    rotulo: "Tabela",
-    normalizar: function (b, o) {
-      var cel = retangular(b.cel); if (!cel.length) return null;
-      var nl = cel.length, nc = cel[0].length;
-      o.cel = cel;
-      o.alt = r3(lim(num(b.alt, 2), 1.2, 10));
-      o.rh = r3(lim(num(b.rh, o.alt * 2.4), o.alt * 1.4, 40));
-      o.cab = b.cab !== false;
-      o.tit = txt(b.tit).slice(0, 160);
-      o.bordas = BORDAS.indexOf(b.bordas) >= 0 ? b.bordas : "todas";
-      o.alin = ALINH.indexOf(b.alin) >= 0 ? b.alin : "centro";
-      o.esp = r3(lim(num(b.esp, 0.18), 0.05, 1.4));
-      o.cor = /^#[0-9a-fA-F]{6}$/.test(txt(b.cor)) ? txt(b.cor) : "#000000";
-      o.fundo = /^#[0-9a-fA-F]{6}$/.test(txt(b.fundo)) ? txt(b.fundo) : (b.fundo === "" ? "" : "#eef2f5");
-      var larg = arr(b.larg).map(function (v) { return num(v, 0); });
-      o.larg = larg.length === nc && larg.every(function (v) { return v > 0; }) ? larg.map(function (v) { return r3(lim(v, 3, 800)); }) : largAuto(cel, o.alt, o.cab);
-      o.juntas = juntasValidas(b.juntas, nl, nc);
-      var f = fonteValida(b.fonte); if (f) o.fonte = f;
-      o.x = r3(num(b.x, 0)); o.y = r3(num(b.y, 0));
-      o.w = r3(o.larg.reduce(function (s, v) { return s + v; }, 0));
-      o.h = r3((o.tit ? alturaTitulo(o) : 0) + nl * o.rh);
-      return o;
-    },
-    primitivas: function (b) {
-      var P = [], cel = b.cel, nl = cel.length, nc = cel[0].length, corpo = b.alt / FATOR, ht = b.tit ? alturaTitulo(b) : 0, y0 = b.y + ht;
-      var xs = [b.x]; b.larg.forEach(function (w) { xs.push(xs[xs.length - 1] + w); });
-      var W = xs[nc] - b.x, coberta = {}, dono = {};
-      arr(b.juntas).forEach(function (j) { for (var l = j.l; l < j.l + j.nl; l++) for (var c = j.c; c < j.c + j.nc; c++) if (l !== j.l || c !== j.c) coberta[l + "," + c] = 1; dono[j.l + "," + j.c] = j; });
-      function rect(x, y, w, h, extra) {
-        var q = { t: "poli", pts: [[r3(x), r3(y)], [r3(x + w), r3(y)], [r3(x + w), r3(y + h)], [r3(x), r3(y + h)]], fechada: true };
-        for (var k in extra) q[k] = extra[k];
-        return q;
-      }
-      /* quadro invisível: clicar em qualquer lugar da tabela a seleciona (não desenha, não vai ao PDF) */
-      P.push(rect(b.x, b.y, W, b.h, { so: "encaixe" }));
-      if (b.tit) P.push({ t: "texto", x: r3(b.x), y: r3(b.y + corpo * 1.15 * 0.9), h: r3(corpo * 1.25), s: b.tit, ancora: "start", negrito: true });
-      var i, j;
-      for (i = 0; i < nl; i++) for (j = 0; j < nc; j++) {
-        if (coberta[i + "," + j]) continue;
-        var jn = dono[i + "," + j], cw = (jn ? xs[j + jn.nc] : xs[j + 1]) - xs[j], ch = b.rh * (jn ? jn.nl : 1), x = xs[j], y = y0 + i * b.rh, cabeca = b.cab && i === 0;
-        if (cabeca && b.fundo) P.push(rect(x, y, cw, ch, { preench: b.fundo, semTraco: true, semDxf: true }));   /* no CAD o fundo sairia chapado (preto na pena) */
-        if (b.bordas === "todas") P.push(rect(x, y, cw, ch, {}));
-        var s = cel[i][j];
-        if (!s) continue;
-        var fs = corpo, larg = medir(s, fs, cabeca), livre = Math.max(0.5, cw - b.alt * 0.8);
-        if (larg > livre) fs = Math.max(corpo * 0.5, corpo * livre / larg);
-        if (medir(s, fs, cabeca) > livre) { while (s.length > 1 && medir(s + "…", fs, cabeca) > livre) s = s.slice(0, -1); s += "…"; }
-        var al = cabeca ? "centro" : b.alin;
-        P.push({ t: "texto", x: r3(al === "esq" ? x + b.alt * 0.4 : al === "dir" ? x + cw - b.alt * 0.4 : x + cw / 2), y: r3(y + ch / 2 + fs * FATOR / 2), h: r3(fs), s: s,
-          ancora: al === "esq" ? "start" : al === "dir" ? "end" : "middle", negrito: cabeca });
-      }
-      if (b.bordas === "externas") {
-        P.push(rect(b.x, y0, W, nl * b.rh, {}));
-        if (b.cab && nl > 1) P.push({ t: "linha", p: [r3(b.x), r3(y0 + b.rh), r3(b.x + W), r3(y0 + b.rh)] });
-      }
-      return P;
-    }
-  };
-  function alturaTitulo(b) { return r3(b.alt / FATOR * 1.25 * 1.5); }
-
-  /* a célula sob o ponto (mm da folha) → { l, c } do dono (junção), ou null */
-  function celulaEm(b, px, py) {
-    var y0 = b.y + (b.tit ? alturaTitulo(b) : 0), l = Math.floor((py - y0) / b.rh), x = b.x, c = -1;
-    for (var j = 0; j < b.larg.length; j++) { if (px >= x && px < x + b.larg[j]) { c = j; break; } x += b.larg[j]; }
-    if (l < 0 || l >= b.cel.length || c < 0) return null;
-    var jn = arr(b.juntas).filter(function (q) { return l >= q.l && l < q.l + q.nl && c >= q.c && c < q.c + q.nc; })[0];
-    return jn ? { l: jn.l, c: jn.c } : { l: l, c: c };
-  }
-
-  /* a tabela que vem do modelo ({cabecalho, linhas, titulo}) nas células do bloco (respeita o pedaço de/ate da tabela dividida) */
-  function celulasDe(fonte, t) {
-    var cab = arr(t && t.cabecalho).map(txt), lin = arr(t && t.linhas);
-    var de = fonte && fonte.de ? fonte.de : 0, ate = fonte && fonte.ate != null ? fonte.ate : lin.length;
-    return retangular([cab].concat(lin.slice(de, ate)));
-  }
-  /* a saída do motor de tabela do modelo (BimTabela.gerar) → {cabecalho, linhas} em texto */
-  function deSaida(saida) {
-    var cols = arr(saida && saida.colunas).filter(function (c) { return !c.oculto; });
-    if (!cols.length) return null;
-    function linha(l) { return cols.map(function (c, i) { var v = txt(l.textos ? l.textos[c.id] : ""); return i === 0 && !v ? txt(l.titulo) : i === 0 && l.titulo && l.tipo !== "item" ? l.titulo + " " + v : v; }); }
-    var L = [];
-    arr(saida.linhas).forEach(function (l) {
-      if (l.tipo === "cabecalho") L.push(cols.map(function (c, i) { return i ? "" : txt(l.titulo); }));
-      else L.push(linha(l));
-    });
-    if (saida.totalGeral) L.push(linha(saida.totalGeral));
-    return { cabecalho: cols.map(function (c) { return c.titulo + (c.un ? " (" + c.un + ")" : ""); }), linhas: L };
-  }
-
-  /* quantitativos prontos (mesmo motor das tabelas do modelo; nada é gravado no modelo) */
-  var PRONTAS = {
-    tubo: { titulo: "QUANTITATIVO DE TUBOS", def: { nome: "Quantitativo de tubos", categoria: "tubo", tipo: "quantidades",
-      campos: ["RBS_PIPING_SYSTEM_TYPE_PARAM", "RBS_CALCULATED_SIZE", "CURVE_ELEM_LENGTH"], ordenar: [{ param: "RBS_PIPING_SYSTEM_TYPE_PARAM" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } },
-    conexao_tubo: { titulo: "QUANTITATIVO DE CONEXÕES", def: { nome: "Quantitativo de conexões", categoria: "conexao_tubo", tipo: "quantidades",
-      campos: ["RA_MEP_CONEXAO", "RBS_CALCULATED_SIZE", "RA_CONTAGEM"], ordenar: [{ param: "RA_MEP_CONEXAO" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } },
-    acessorio_tubo: { titulo: "QUANTITATIVO DE ACESSÓRIOS", def: { nome: "Quantitativo de acessórios", categoria: "acessorio_tubo", tipo: "quantidades",
-      campos: ["RA_MEP_VARIANTE", "RBS_CALCULATED_SIZE", "RA_CONTAGEM"], ordenar: [{ param: "RA_MEP_VARIANTE" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } }
-  };
-
-  /* DIVIDIR: a parte 1 fica com as `n` primeiras linhas do corpo; a parte 2 (cabeçalho repetido) vai para a direita.
-     Ligada ao modelo, cada parte guarda o seu pedaço (a última segue aberta: linha nova entra nela). */
-  function dividir(b, n) {
-    var cab = b.cab ? 1 : 0, corpo = b.cel.length - cab; n = Math.round(num(n, 0));
-    if (!(n >= 1 && n < corpo)) return null;
-    function copia() { return JSON.parse(JSON.stringify(b)); }
-    var a = copia(), z = copia(), corte = cab + n;
-    a.cel = b.cel.slice(0, corte); z.cel = b.cel.slice(0, cab).concat(b.cel.slice(corte));
-    a.juntas = arr(b.juntas).filter(function (j) { return j.l + j.nl <= corte; });
-    z.juntas = arr(b.juntas).filter(function (j) { return j.l >= corte || (cab && j.l === 0 && j.nl === 1); }).map(function (j) { var q = { l: j.l >= corte ? j.l - corte + cab : j.l, c: j.c, nl: j.nl, nc: j.nc }; return q; });
-    if (b.fonte) {
-      var de = b.fonte.de || 0;
-      a.fonte.de = de; a.fonte.ate = de + n; z.fonte.de = de + n; if (b.fonte.ate != null) z.fonte.ate = b.fonte.ate; else delete z.fonte.ate;
-    }
-    if (z.tit && !/\(continuação\)$/.test(z.tit)) z.tit += " (continuação)";
-    z.x = r3(b.x + b.w + 5); delete z.fixa;
-    return [a, z];
-  }
-
-  var API = { DEF: DEF, deTexto: deTexto, paraTexto: paraTexto, vazia: vazia, celulaEm: celulaEm, celulasDe: celulasDe, deSaida: deSaida, lerFaixa: lerFaixa, faixas: faixas, juntasValidas: juntasValidas, dividir: dividir, nomeRef: nomeRef, PRONTAS: PRONTAS, LISTAS: LISTAS, alturaTitulo: alturaTitulo };
-  global.FolhaQuadro = API;
-  /* a forma "quadro" no registro das formas da folha */
-  if (F() && F().registrar) F().registrar("quadro", DEF);
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:87b454b59db8711c2e27d5c573c9de05:e712a021dd9b4e31a853fa2293feedbd*/
+(function (a) {
+"use strict";
+function b() { return a.FolhaFormas; }
+function c(I) { return I == null ? "" : String(I); }
+function d(I) { return Array.isArray(I) ? I : []; }
+function e(I, J) { var K = Number(I); return isFinite(K) && I !== null && I !== "" ? K : J; }
+function f(I, J, K) { return Math.max(J, Math.min(K, I)); }
+function g(I) { return Math.round(I * 1000) / 1000; }
+var h = 300, i = 30, j = 0.716;
+var k = ["todas", "externas", "nenhuma"], l = ["centro", "esq", "dir"];
+var m = { folhas: 1, vistas: 1, revisoes: 1, esquadrias: 1, cobertura: 1, demolicao: 1, construcao: 1 };
+function n(I, J, K) {
+var L = a.SvgPdf;
+return L && L.largura ? L.largura(String(I), J, !!K) : String(I).length * J * 0.55;
+}
+function o(I) {
+var J = c(I).replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+if (!J) return [];
+var K = J.split("\n"), L = J.indexOf("\t") >= 0 ? "\t" : (K.every(function (M) { return M.indexOf(";") >= 0; }) ? ";" : null);
+return q(K.map(function (M) { return L ? M.split(L).map(function (N) { return N.replace(/^"(.*)"$/, "$1").trim(); }) : [M.trim()]; }));
+}
+function p(I) { return d(I).map(function (J) { return d(J).map(function (K) { return c(K).replace(/[\t\n]/g, " "); }).join("\t"); }).join("\n"); }
+function q(I) {
+var J = d(I).slice(0, h), K = 0;
+J.forEach(function (L) { K = Math.max(K, d(L).length); });
+K = Math.min(i, Math.max(1, K));
+return J.map(function (L) { var M = []; for (var N = 0; N < K; N++) M.push(c(d(L)[N]).slice(0, 300)); return M; });
+}
+function r(I, J) { var K = []; for (var L = 0; L < I; L++) { var M = []; for (var N = 0; N < J; N++) M.push(L === 0 ? "Coluna " + (N + 1) : ""); K.push(M); } return K; }
+function s(I, J, K) {
+var L = J / j, M = I[0].length, N = [];
+for (var O = 0; O < M; O++) {
+var P = 0;
+I.forEach(function (Q, R) { P = Math.max(P, n(Q[O], L, K && R === 0)); });
+N.push(g(f(P + 2 * J * 0.8, 8, 140)));
+}
+return N;
+}
+function t(I) {
+var J = /^\s*([A-Za-z]{1,2})(\d{1,3})\s*$/.exec(c(I)); if (!J) return null;
+var K = 0, L = J[1].toUpperCase(); for (var M = 0; M < L.length; M++) K = K * 26 + (L.charCodeAt(M) - 64);
+var N = +J[2]; return N >= 1 ? { l: N - 1, c: K - 1 } : null;
+}
+function u(I) {
+var J = c(I).split(":"); if (J.length !== 2) return null;
+var K = t(J[0]), L = t(J[1]); if (!K || !L) return null;
+var M = { l: Math.min(K.l, L.l), c: Math.min(K.c, L.c) };
+M.nl = Math.abs(K.l - L.l) + 1; M.nc = Math.abs(K.c - L.c) + 1;
+return M.nl * M.nc > 1 ? M : null;
+}
+function v(I, J) { var K = ""; J++; while (J > 0) { K = String.fromCharCode(65 + (J - 1) % 26) + K; J = Math.floor((J - 1) / 26); } return K + (I + 1); }
+function w(I) { return d(I).map(function (J) { return v(J.l, J.c) + ":" + v(J.l + J.nl - 1, J.c + J.nc - 1); }).join("; "); }
+function x(I, J) { return !(I.l + I.nl <= J.l || J.l + J.nl <= I.l || I.c + I.nc <= J.c || J.c + J.nc <= I.c); }
+function y(I, J, K) {
+var L = [];
+d(I).slice(0, 200).forEach(function (M) {
+if (!M) return;
+var N = { l: Math.round(e(M.l, -1)), c: Math.round(e(M.c, -1)), nl: Math.round(e(M.nl, 1)), nc: Math.round(e(M.nc, 1)) };
+if (N.l < 0 || N.c < 0 || N.nl < 1 || N.nc < 1 || N.nl * N.nc < 2 || N.l + N.nl > J || N.c + N.nc > K) return;
+if (L.some(function (O) { return x(O, N); })) return;
+L.push(N);
+});
+return L;
+}
+function z(I) {
+if (!I || typeof I !== "object") return null;
+var J = null;
+if (I.tipo === "bim" && I.id) J = { tipo: "bim", id: c(I.id).slice(0, 60) };
+else if (I.tipo === "cat" && /^[a-z_]{2,40}$/.test(c(I.cat))) J = { tipo: "cat", cat: I.cat };
+else if (I.tipo === "lista" && m[I.qual]) J = { tipo: "lista", qual: I.qual };
+if (!J) return null;
+var K = Math.round(e(I.de, 0)), L = I.ate == null ? null : Math.round(e(I.ate, 0));
+if (K > 0) J.de = K; if (L != null && L > K) J.ate = L;
+return J;
+}
+var A = {
+rotulo: "Tabela",
+normalizar: function (I, J) {
+var K = q(I.cel); if (!K.length) return null;
+var L = K.length, M = K[0].length;
+J.cel = K;
+J.alt = g(f(e(I.alt, 2), 1.2, 10));
+J.rh = g(f(e(I.rh, J.alt * 2.4), J.alt * 1.4, 40));
+J.cab = I.cab !== false;
+J.tit = c(I.tit).slice(0, 160);
+J.bordas = k.indexOf(I.bordas) >= 0 ? I.bordas : "todas";
+J.alin = l.indexOf(I.alin) >= 0 ? I.alin : "centro";
+J.esp = g(f(e(I.esp, 0.18), 0.05, 1.4));
+J.cor = /^#[0-9a-fA-F]{6}$/.test(c(I.cor)) ? c(I.cor) : "#000000";
+J.fundo = /^#[0-9a-fA-F]{6}$/.test(c(I.fundo)) ? c(I.fundo) : (I.fundo === "" ? "" : "#eef2f5");
+var N = d(I.larg).map(function (P) { return e(P, 0); });
+J.larg = N.length === M && N.every(function (P) { return P > 0; }) ? N.map(function (P) { return g(f(P, 3, 800)); }) : s(K, J.alt, J.cab);
+J.juntas = y(I.juntas, L, M);
+var O = z(I.fonte); if (O) J.fonte = O;
+J.x = g(e(I.x, 0)); J.y = g(e(I.y, 0));
+J.w = g(J.larg.reduce(function (P, Q) { return P + Q; }, 0));
+J.h = g((J.tit ? B(J) : 0) + L * J.rh);
+return J;
+},
+primitivas: function (I) {
+var J = [], K = I.cel, L = K.length, M = K[0].length, N = I.alt / j, O = I.tit ? B(I) : 0, P = I.y + O;
+var Q = [I.x]; I.larg.forEach(function (ga) { Q.push(Q[Q.length - 1] + ga); });
+var R = Q[M] - I.x, S = {}, T = {};
+d(I.juntas).forEach(function (ga) { for (var ha = ga.l; ha < ga.l + ga.nl; ha++) for (var ia = ga.c; ia < ga.c + ga.nc; ia++) if (ha !== ga.l || ia !== ga.c) S[ha + "," + ia] = 1; T[ga.l + "," + ga.c] = ga; });
+function U(ga, ha, ia, ja, ka) {
+var la = { t: "poli", pts: [[g(ga), g(ha)], [g(ga + ia), g(ha)], [g(ga + ia), g(ha + ja)], [g(ga), g(ha + ja)]], fechada: true };
+for (var ma in ka) la[ma] = ka[ma];
+return la;
+}
+J.push(U(I.x, I.y, R, I.h, { so: "encaixe" }));
+if (I.tit) J.push({ t: "texto", x: g(I.x), y: g(I.y + N * 1.15 * 0.9), h: g(N * 1.25), s: I.tit, ancora: "start", negrito: true });
+var V, W;
+for (V = 0; V < L; V++) for (W = 0; W < M; W++) {
+if (S[V + "," + W]) continue;
+var X = T[V + "," + W], Y = (X ? Q[W + X.nc] : Q[W + 1]) - Q[W], Z = I.rh * (X ? X.nl : 1), _ = Q[W], $ = P + V * I.rh, aa = I.cab && V === 0;
+if (aa && I.fundo) J.push(U(_, $, Y, Z, { preench: I.fundo, semTraco: true, semDxf: true }));
+if (I.bordas === "todas") J.push(U(_, $, Y, Z, {}));
+var ba = K[V][W];
+if (!ba) continue;
+var ca = N, da = n(ba, ca, aa), ea = Math.max(0.5, Y - I.alt * 0.8);
+if (da > ea) ca = Math.max(N * 0.5, N * ea / da);
+if (n(ba, ca, aa) > ea) { while (ba.length > 1 && n(ba + "…", ca, aa) > ea) ba = ba.slice(0, -1); ba += "…"; }
+var fa = aa ? "centro" : I.alin;
+J.push({ t: "texto", x: g(fa === "esq" ? _ + I.alt * 0.4 : fa === "dir" ? _ + Y - I.alt * 0.4 : _ + Y / 2), y: g($ + Z / 2 + ca * j / 2), h: g(ca), s: ba,
+ancora: fa === "esq" ? "start" : fa === "dir" ? "end" : "middle", negrito: aa });
+}
+if (I.bordas === "externas") {
+J.push(U(I.x, P, R, L * I.rh, {}));
+if (I.cab && L > 1) J.push({ t: "linha", p: [g(I.x), g(P + I.rh), g(I.x + R), g(P + I.rh)] });
+}
+return J;
+}
+};
+function B(I) { return g(I.alt / j * 1.25 * 1.5); }
+function C(I, J, K) {
+var L = I.y + (I.tit ? B(I) : 0), M = Math.floor((K - L) / I.rh), N = I.x, O = -1;
+for (var P = 0; P < I.larg.length; P++) { if (J >= N && J < N + I.larg[P]) { O = P; break; } N += I.larg[P]; }
+if (M < 0 || M >= I.cel.length || O < 0) return null;
+var Q = d(I.juntas).filter(function (R) { return M >= R.l && M < R.l + R.nl && O >= R.c && O < R.c + R.nc; })[0];
+return Q ? { l: Q.l, c: Q.c } : { l: M, c: O };
+}
+function D(I, J) {
+var K = d(J && J.cabecalho).map(c), L = d(J && J.linhas);
+var M = I && I.de ? I.de : 0, N = I && I.ate != null ? I.ate : L.length;
+return q([K].concat(L.slice(M, N)));
+}
+function E(I) {
+var J = d(I && I.colunas).filter(function (M) { return !M.oculto; });
+if (!J.length) return null;
+function K(M) { return J.map(function (N, O) { var P = c(M.textos ? M.textos[N.id] : ""); return O === 0 && !P ? c(M.titulo) : O === 0 && M.titulo && M.tipo !== "item" ? M.titulo + " " + P : P; }); }
+var L = [];
+d(I.linhas).forEach(function (M) {
+if (M.tipo === "cabecalho") L.push(J.map(function (N, O) { return O ? "" : c(M.titulo); }));
+else L.push(K(M));
+});
+if (I.totalGeral) L.push(K(I.totalGeral));
+return { cabecalho: J.map(function (M) { return M.titulo + (M.un ? " (" + M.un + ")" : ""); }), linhas: L };
+}
+var F = {
+tubo: { titulo: "QUANTITATIVO DE TUBOS", def: { nome: "Quantitativo de tubos", categoria: "tubo", tipo: "quantidades",
+campos: ["RBS_PIPING_SYSTEM_TYPE_PARAM", "RBS_CALCULATED_SIZE", "CURVE_ELEM_LENGTH"], ordenar: [{ param: "RBS_PIPING_SYSTEM_TYPE_PARAM" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } },
+conexao_tubo: { titulo: "QUANTITATIVO DE CONEXÕES", def: { nome: "Quantitativo de conexões", categoria: "conexao_tubo", tipo: "quantidades",
+campos: ["RA_MEP_CONEXAO", "RBS_CALCULATED_SIZE", "RA_CONTAGEM"], ordenar: [{ param: "RA_MEP_CONEXAO" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } },
+acessorio_tubo: { titulo: "QUANTITATIVO DE ACESSÓRIOS", def: { nome: "Quantitativo de acessórios", categoria: "acessorio_tubo", tipo: "quantidades",
+campos: ["RA_MEP_VARIANTE", "RBS_CALCULATED_SIZE", "RA_CONTAGEM"], ordenar: [{ param: "RA_MEP_VARIANTE" }, { param: "RBS_CALCULATED_SIZE" }], itemizar: false, totalGeral: true, filtroFase: "tudo" } }
+};
+function G(I, J) {
+var K = I.cab ? 1 : 0, L = I.cel.length - K; J = Math.round(e(J, 0));
+if (!(J >= 1 && J < L)) return null;
+function M() { return JSON.parse(JSON.stringify(I)); }
+var N = M(), O = M(), P = K + J;
+N.cel = I.cel.slice(0, P); O.cel = I.cel.slice(0, K).concat(I.cel.slice(P));
+N.juntas = d(I.juntas).filter(function (R) { return R.l + R.nl <= P; });
+O.juntas = d(I.juntas).filter(function (R) { return R.l >= P || (K && R.l === 0 && R.nl === 1); }).map(function (R) { var S = { l: R.l >= P ? R.l - P + K : R.l, c: R.c, nl: R.nl, nc: R.nc }; return S; });
+if (I.fonte) {
+var Q = I.fonte.de || 0;
+N.fonte.de = Q; N.fonte.ate = Q + J; O.fonte.de = Q + J; if (I.fonte.ate != null) O.fonte.ate = I.fonte.ate; else delete O.fonte.ate;
+}
+if (O.tit && !/\(continuação\)$/.test(O.tit)) O.tit += " (continuação)";
+O.x = g(I.x + I.w + 5); delete O.fixa;
+return [N, O];
+}
+var H = { DEF: A, deTexto: o, paraTexto: p, vazia: r, celulaEm: C, celulasDe: D, deSaida: E, lerFaixa: u, faixas: w, juntasValidas: y, dividir: G, nomeRef: v, PRONTAS: F, LISTAS: m, alturaTitulo: B };
+a.FolhaQuadro = H;
+if (b() && b().registrar) b().registrar("quadro", A);
+if (typeof module !== "undefined" && module.exports) module.exports = H;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

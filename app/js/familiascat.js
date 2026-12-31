@@ -1,1081 +1,987 @@
-/* =====================================================================
- * familiascat.js — MOBILIÁRIO POR CATEGORIA DO CATÁLOGO (20/10/2026)
- *
- * Pedido do Rogério (20/10/2026, "um clique por ambiente"): o catálogo dos móveis mais usados como
- * famílias paramétricas de VERDADE, cada peça comercial um TIPO, com o preço e a fonte em cada tipo,
- * e 5 ou mais opções de troca por peça.
- *
- * O QUE É. Uma família por CATEGORIA do catálogo (64), com geometria da categoria — sofá com pés,
- * base, almofadas, encosto e braços; cama com estrutura, cabeceira, colchão e travesseiros; mesa com
- * tampo e pés/cavalete; cadeira com assento, encosto e pés… — dirigida por Largura × Profundidade ×
- * Altura e pelo `Modelo` (variante da categoria: redonda, de correr, cooktop…). Cada peça do
- * js/mobcatalogodados.js (gerado pelo tools/gerar-mobcatalogo.js a partir da pesquisa com fonte) vira
- * um TIPO: nome comercial, medidas da ficha, acabamento, estilo, fabricante, URL e o PREÇO.
- *
- * COMO FUNCIONA. Mesma mecânica do js/familiasmob.js (`geometria: "mob"`, gerador com js/mobgeo.js,
- * portas e gavetas pelo js/partesmoveis.js). Onde a biblioteca RA já tinha o desenho (sofá, poltrona,
- * cama, guarda-roupa, aparador, criado, geladeira, lavadora, tapete, mesa de centro, escrivaninha) o
- * gerador de lá é REUSADO com as medidas da ficha. Depois de desenhar, `encaixar` acerta a caixa da peça
- * na medida da ficha (L × P × A) — o desenho já nasce perto dela; o teste (tools/test-mob-familias.js)
- * recusa ajuste fora de 0,85–1,15 em qualquer eixo, para ninguém "esticar caixa" no lugar de modelar.
- *
- * ORIGEM: peça encostada (sofá, armário, cama, rack, cortina, quadro…) no piso, meio da largura,
- * FUNDO em Z = 0 e frente em +Z; peça solta (mesa, cadeira, poltrona, tapete, luminária…) no centro.
- * Luminária de teto e pendente: a caixa vai de 0 (ponto mais baixo) a A (teto) — a elevação é da instância.
- *
- * PREÇO EM TODO TIPO (parâmetros de tipo, grupo "Catálogo e preço"): Preco_unitario (R$ sem BDI),
- * Fonte_preco, Data_preco, Composicao_id (vazio = peça de varejo). A peça de varejo é SÓ fornecimento:
- * a montagem e o frete são outra linha (serviço "montagem"), nunca dentro do Preco_unitario.
- *
- * ⚠ REGRAS (cada uma existe por um defeito que ela impede):
- *  1. Nada de medida inventada: a medida é a da ficha; a que a ficha não trouxe é a MEDIANA da categoria e o
- *     tipo diz isso em `Medida_conferir` (o desenho mostra, o engenheiro confere).
- *  2. Nunca preço zero nem "a cotar": o preço vem do arquivo de preços com a fonte; provisório = o MAIOR da
- *     categoria (DUVIDAS-INTERNAS.md, fora do documento do cliente).
- *  3. Teto de 12 mil triângulos por instância (o mesmo das famílias RA de mobiliário — malha mesclada do 3D).
- *  4. Nada de nome de cliente, endereço ou obra neste arquivo (test-cliente-nao-vaza).
- * ES5, IIFE, sem DOM.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require("./" + arq); } catch (e) { return null; } }
-    return null;
-  }
-  var Mob = dep("Mob", "mobgeo.js"), FM = dep("FamiliasMob", "familiasmob.js"), D = dep("MobCatalogoDados", "mobcatalogodados.js");
-  if (typeof require === "function" && FM && !FM.gerador("ra-coz-geladeira")) { try { require("./familiasmobcoz.js"); } catch (e0) { /* sem a cozinha: a geladeira e a lavadora usam o desenho próprio */ } }
-  if (!Mob || !FM || !D) return;
-  var H = FM.H, MAT = FM.MAT, P = FM.P, T = FM.T, def = FM.def;
-  function num(v, d) { return typeof v === "number" && isFinite(v) ? v : d; }
-  function cl(x, a, b) { return x < a ? a : (x > b ? b : x); }
-  var TETO_TRI = 12000;
-
-  /* ------------------------------------------------ MATERIAIS NOVOS (nomes que o 3D conhece: js/bim.js FAM_PBR; textura pelo dicionário do js/bimtextura.js) */
-  var M = {
-    LINHO: "tecido linho", VELUDO_V: "tecido veludo verde", VELUDO_A: "tecido veludo azul", VELUDO_R: "tecido veludo rosa", BOUCLE: "tecido boucle",
-    OFF: "tecido off-white", MOSTARDA: "tecido mostarda", ROSA: "tecido rosa", COURO_P: "couro preto", COURO_M: "couro marrom", COURO_C: "couro caramelo", SINT_P: "couro sintetico preto",
-    MDF_CARV: "mdf carvalho", MDF_NOG: "mdf nogueira", MDF_FREI: "mdf freijo", MDF_BR: "mdf branco", MDF_OFF: "mdf off-white", MDF_GRAF: "mdf grafite", MDF_PRETO: "mdf preto", MDF_VERDE: "mdf verde", MDF_AZUL: "mdf azul",
-    MET_BR: "metal branco", COBRE: "metal cobre", DOURADO: "metal dourado", RATTAN: "rattan natural", CONCRETO: "concreto", VIDRO: "vidro"
-  };
-  var CORES_NOVAS = { "tecido linho": "#cbbd9f", "tecido veludo verde": "#2f5a46", "tecido veludo azul": "#2d4a6e", "tecido veludo rosa": "#c98f8f", "tecido boucle": "#e6e0d3",
-    "tecido off-white": "#e9e4d8", "tecido mostarda": "#c79a2e", "tecido rosa": "#d6a2a0", "couro preto": "#1c1b1b", "couro marrom": "#5a3a25", "couro sintetico preto": "#222222",
-    "mdf carvalho": "#b8916a", "mdf nogueira": "#6e4c33", "mdf freijo": "#a8794a", "mdf branco": "#f1f0ec", "mdf off-white": "#e8e2d4", "mdf grafite": "#3d4043", "mdf preto": "#1e1f21",
-    "mdf verde": "#5d7462", "mdf azul": "#3f5a78", "metal branco": "#eeeeec", "metal cobre": "#b87333", "metal dourado": "#c9a24a", "rattan natural": "#c4a068", "concreto": "#a3a19c", "vidro": "#9fd3f0" };
-  Object.keys(CORES_NOVAS).forEach(function (k) { if (!FM.CORES[k]) FM.CORES[k] = CORES_NOVAS[k]; });
-
-  /* ------------------------------------------------ LEITURA DO TEXTO DA FICHA → acabamento */
-  var ACENTO = { "á": "a", "à": "a", "â": "a", "ã": "a", "é": "e", "ê": "e", "í": "i", "ó": "o", "ô": "o", "õ": "o", "ú": "u", "ü": "u", "ç": "c" };
-  function norm(s) { return String(s == null ? "" : s).toLowerCase().replace(/[áàâãéêíóôõúüç]/g, function (c) { return ACENTO[c] || c; }); }
-  function textoDe(p) { return norm([p.n, (p.k || []).join(" "), p.m || ""].join(" | ")); }
-  /* a COR do produto: a do nome comercial manda (é o que se compra), depois o 1º acabamento da ficha */
-  var CORES_RE = [["off", /off.?white|offwhite|gelo|marfim|creme|perola/], ["branco", /branc|white/], ["preto", /pret|black|onix/], ["grafite", /grafite|chumbo|cinza escuro|antracite|carbono/],
-    ["cinza", /cinza|gray|grey|prata|fendi/], ["bege", /bege|areia|cru\b|natural|aveia|caqui|linho|nude|camel|palha|cappuccino/], ["verde", /verde|oliva|musgo|green/],
-    ["azul", /azul|marinho|petroleo|blue/], ["terracota", /terracota|ferrugem|telha|tijolo|laranja|cobre|caramelo|conhaque|whisky|mostarda/], ["rosa", /rosa|rose|blush/],
-    ["marrom", /marrom|cafe|chocolate|tabaco|castanh|nogueira|imbuia|tabaco/]];
-  function cor(txtN) { for (var i = 0; i < CORES_RE.length; i++) if (CORES_RE[i][1].test(txtN)) return CORES_RE[i][0]; return ""; }
-  function corPeca(p) { return cor(norm(p.n)) || cor(norm((p.k || [])[0])) || cor(norm(p.m)); }
-  function tecidoDe(p) {
-    var t = textoDe(p), c = corPeca(p);
-    if (/couro|courino|corino|courissimo|\bpu\b|sintetico/.test(t)) return /sintetic|courino|corino|\bpu\b/.test(t) && c === "preto" ? M.SINT_P : (c === "preto" ? M.COURO_P : (c === "marrom" ? M.COURO_M : M.COURO_C));
-    if (/veludo|velvet/.test(t)) return c === "azul" ? M.VELUDO_A : (c === "rosa" ? M.VELUDO_R : (c === "verde" ? M.VELUDO_V : tecCor(c, M.VELUDO_V)));
-    if (/boucle/.test(t)) return M.BOUCLE;
-    if (/linho|linhao/.test(t) && (c === "bege" || c === "" || c === "off")) return M.LINHO;
-    return tecCor(c, "tecido cinza");
-  }
-  function tecCor(c, pad) {
-    return ({ off: M.OFF, branco: M.OFF, preto: "tecido grafite", grafite: "tecido grafite", cinza: "tecido cinza", bege: "tecido bege", verde: "tecido verde", azul: "tecido azul",
-      terracota: "tecido terracota", rosa: M.ROSA, marrom: "tecido terracota" })[c] || pad;
-  }
-  function madeiraDe(p, padrao) {
-    var t = textoDe(p), c = cor(norm(p.n));
-    if (/carvalho|\boak\b|rustic|demolicao|pinus|eucalipto|pinho/.test(t) && !c) return M.MDF_CARV;
-    if (c === "branco") return M.MDF_BR; if (c === "off") return M.MDF_OFF; if (c === "preto") return M.MDF_PRETO; if (c === "grafite" || c === "cinza") return M.MDF_GRAF;
-    if (c === "verde") return M.MDF_VERDE; if (c === "azul") return M.MDF_AZUL;
-    if (/nogueira|imbuia|tabaco|castanh|cafe|wengue|\bipe\b|mogno|marrom|jatoba|cumaru|amendoa escur/.test(t)) return M.MDF_NOG;
-    if (/carvalho|\boak\b|rustic|demolicao|pinus|eucalipto|pinho/.test(t)) return M.MDF_CARV;
-    if (/freijo|cinamomo|\bmel\b|jequitiba|teca|tauari|amendoa|nature|natural|madeira/.test(t)) return M.MDF_FREI;
-    return padrao || M.MDF_FREI;
-  }
-  function metalDe(p) {
-    var t = textoDe(p);
-    if (/dourad|\bgold|latao|champagne/.test(t)) return M.DOURADO;
-    if (/cobre|rose gold|bronze/.test(t)) return M.COBRE;
-    if (/cromad|inox|prata|aluminio|niquel|escovad/.test(t)) return "inox";
-    if (/metal branco|aco branco|estrutura branca|pintura branca|epoxi branc/.test(t)) return M.MET_BR;
-    return MAT.PRETO;
-  }
-  function pesDe(p) { var t = textoDe(p); return /pes? (de |em )?madeira|pe palito|pes? (de )?(eucalipto|tauari|pinus|freijo|carvalho)|madeira macica/.test(t) && !/pes? (de |em )?(metal|aco|ferro)/.test(t) ? madeiraDe(p, MAT.ESC) : metalDe(p); }
-  function tampoDe(p, padrao) {
-    var t = textoDe(p);
-    if (/marmore|marble|travertino/.test(t)) return MAT.MARMORE; if (/granito|quartzo|silestone/.test(t)) return /branc|quartzo/.test(t) ? MAT.QUARTZO : MAT.GRANITO;
-    if (/vidro|cristal/.test(t)) return /fume|preto/.test(t) ? MAT.FUME : M.VIDRO; if (/concreto|cimento/.test(t)) return M.CONCRETO;
-    return padrao || madeiraDe(p);
-  }
-
-  /* ------------------------------------------------ ENCAIXE NA MEDIDA DA FICHA
-   * Depois de desenhar, a caixa da peça vira L × P × A exatos (afim por eixo). Os eixos das partes móveis e o curso andam junto.
-   * O desenho nasce perto da medida (o teste recusa fator fora de 0,85–1,15): isto acerta o milímetro, não modela. */
-  var ULTIMO = null;
-  function encaixar(c, L, Pz, A, centro) {
-    var e = c.env; if (!e || !isFinite(e.x0)) return null;
-    var dx = e.x1 - e.x0, dy = e.y1 - e.y0, dz = e.z1 - e.z0;
-    var sx = dx > 1e-6 ? L / dx : 1, sy = dy > 1e-6 ? A / dy : 1, sz = dz > 1e-6 ? Pz / dz : 1;
-    var X0 = -L / 2, Y0 = 0, Z0 = centro ? -Pz / 2 : 0;
-    function mx(x) { return X0 + (x - e.x0) * sx; } function my(y) { return Y0 + (y - e.y0) * sy; } function mz(z) { return Z0 + (z - e.z0) * sz; }
-    c.ordem.forEach(function (k) {
-      var g = c.grupos[k], v = g.v;
-      for (var i = 0; i + 2 < v.length; i += 3) { v[i] = Math.round(mx(v[i]) * 1e6) / 1e6; v[i + 1] = Math.round(my(v[i + 1]) * 1e6) / 1e6; v[i + 2] = Math.round(mz(v[i + 2]) * 1e6) / 1e6; }
-      g.volume *= sx * sy * sz;
-    });
-    c.partes.forEach(function (pt) {
-      if (pt.eixo) pt.eixo = [mx(pt.eixo[0]), my(pt.eixo[1]), mz(pt.eixo[2])];
-      if (pt.curso != null && pt.vetor) { var vv = pt.vetor; pt.curso = pt.curso * Math.sqrt(Math.pow(vv[0] * sx, 2) + Math.pow(vv[1] * sy, 2) + Math.pow(vv[2] * sz, 2)) / (Math.sqrt(vv[0] * vv[0] + vv[1] * vv[1] + vv[2] * vv[2]) || 1); }
-    });
-    c.env = { x0: -L / 2, y0: 0, z0: Z0, x1: L / 2, y1: A, z1: Z0 + Pz };
-    ULTIMO = { sx: sx, sy: sy, sz: sz };
-    return ULTIMO;
-  }
-
-  /* reusar(id, valores): o gerador de uma família RA que já existe, com os padrões dela e as medidas da ficha por cima */
-  function reusar(c, id, over) {
-    var g = FM.gerador(id), f = FM.obter(id);
-    if (!g || !f) return false;
-    var v = {};
-    f.parametros.forEach(function (p) { v[p.nome] = p.valor; });
-    Object.keys(over).forEach(function (k) { if (over[k] != null) v[k] = over[k]; });
-    g(c, v);
-    return true;
-  }
-
-  /* ------------------------------------------------ PEÇAS COMUNS (além do H do js/familiasmob.js) */
-  function pes4(c, mat, L, Pz, z0, alt, rec, estilo) {   /* 4 pés: "conico" (madeira afunilada), "palito" (aberto), "quadrado" (metal), "tubo" */
-    var r = rec == null ? 0.06 : rec, pts = [[-L / 2 + r, z0 + r], [L / 2 - r, z0 + r], [-L / 2 + r, z0 + Pz - r], [L / 2 - r, z0 + Pz - r]];
-    pts.forEach(function (q, i) {
-      var sx = q[0] < 0 ? -1 : 1, sz = q[1] < z0 + Pz / 2 ? -1 : 1;
-      if (estilo === "palito") c.tronco(mat, q[0], 0, q[1], 0.022, 0.022, 0.034, 0.034, alt, { rotX: sz * 6, rotZ: -sx * 6 });
-      else if (estilo === "quadrado") c.caixa(mat, q[0], 0, q[1], 0.03, alt, 0.03);
-      else if (estilo === "tubo") c.cil(mat, q[0], 0, q[1], 0.014, alt, { seg: 10 });
-      else c.tronco(mat, q[0], 0, q[1], 0.03, 0.03, 0.045, 0.045, alt);
-    });
-  }
-  function corpoCaixa(c, mat, L, Pz, y0, h, esp) {   /* caixa de móvel aberta na frente: base, tampo, laterais e fundo (vê-se o vão do nicho) */
-    esp = esp || 0.018;
-    c.caixa(mat, 0, y0, Pz / 2, L, esp, Pz); c.caixa(mat, 0, y0 + h - esp, Pz / 2, L, esp, Pz);
-    c.caixa(mat, -L / 2 + esp / 2, y0 + esp, Pz / 2, esp, h - 2 * esp, Pz); c.caixa(mat, L / 2 - esp / 2, y0 + esp, Pz / 2, esp, h - 2 * esp, Pz);
-    c.caixa(mat, 0, y0 + esp, 0.003, L - 2 * esp, h - 2 * esp, 0.006);
-  }
-  function portaGiro(c, id, mat, xc, y0, zf, w, h, lado, estilo, puxMat) {   /* porta de armário que abre (dobradiça do lado `lado`) */
-    H.giro(c, id, xc + lado * w / 2, y0 + h / 2, zf + 0.009, lado, function () {
-      H.porta(c, mat, xc, y0, zf, w, h, 0.018, estilo || "liso");
-      if (puxMat) H.puxador(c, xc - lado * (w / 2 - 0.04), y0 + h * 0.5, zf + 0.018, Math.min(0.16, h * 0.4), true, puxMat); else H.cava(c, xc - lado * (w / 2 - 0.02), y0 + h - 0.03, zf + 0.018, 0.012);
-    });
-  }
-  function gaveta(c, id, mat, xc, y0, zf, w, h, prof, puxMat) {
-    H.gaveta(c, id, prof * 0.7, function () {
-      H.porta(c, mat, xc, y0, zf, w, h, 0.018, "liso");
-      if (puxMat) H.puxador(c, xc, y0 + h * 0.62, zf + 0.018, Math.min(0.16, w * 0.35), false, puxMat); else H.cava(c, xc, y0 + h - 0.03, zf + 0.018, w * 0.45);
-      H.gavetaCaixa(c, MAT.CLARA, xc, y0, zf, w, h, prof);
-    });
-  }
-  function livros(c, x0, x1, y, z, prof, semente) {   /* fileira de livros e um vaso (o que faz a estante parecer estante na foto) */
-    var rnd = Mob.sorteio(semente || 3), x = x0, cores = ["tecido terracota", "tecido azul", "tecido verde", "tecido bege", "tecido grafite", "laca branca"];
-    while (x < x1 - 0.05) {
-      if (rnd() < 0.12) { x += 0.08 + rnd() * 0.1; continue; }
-      var w = 0.02 + rnd() * 0.03, h = 0.17 + rnd() * 0.1, d = Math.min(prof - 0.04, 0.15 + rnd() * 0.07);
-      if (x + w > x1) break;
-      c.caixa(cores[Math.floor(rnd() * cores.length)], x + w / 2, y, z, w, h, d); x += w + 0.002;
-    }
-  }
-
-  /* =================================================================== GERADORES POR ARQUÉTIPO
-   * g(c, v, p): v = valores da família (Largura, Profundidade, Altura, Modelo, Assento, Acabamento, Estrutura, Detalhe…)
-   * Devolve "centro" (peça solta) ou "" (encostada). */
-  var G = {};
-  function L_(v) { return v.Largura; } function P_(v) { return v.Profundidade; } function A_(v) { return v.Altura; }
-  function tem(v, re) { return re.test(norm(v.Modelo)); }
-
-  /* ---- ESTOFADOS ---- */
-  G.sofa = function (c, v) {
-    var L = L_(v), Pz = P_(v), A = A_(v), lug = Math.max(1, Math.round(v.Lugares || (L < 1.7 ? 2 : 3)));
-    reusar(c, "ra-mob-sofa-reto", { Largura: L, Profundidade: Pz, Altura: A, Altura_assento: cl(num(v.Assento, 0.44), 0.36, A - 0.2), Braco: cl(L * 0.075, 0.1, 0.22), Lugares: lug, Almofadas: A >= 0.85 ? 2 : 0,
-      Tecido: v.Acabamento, Cor_almofada: v.Detalhe, Pe: v.Estrutura });
-    return "";
-  };
-  G.chaise = function (c, v) {
-    var L = L_(v), Pz = P_(v), A = A_(v), D = cl(Math.min(Pz * 0.62, 0.98), 0.8, 1.0);
-    if (Pz < 1.25) return G.sofa(c, v);   /* módulo de canto sem chaise longa: a ficha dá a profundidade de um sofá */
-    reusar(c, "ra-mob-sofa-l", { Largura: L, Profundidade: D, Altura: A, Altura_assento: cl(num(v.Assento, 0.44), 0.36, A - 0.2), Braco: cl(L * 0.06, 0.1, 0.2), Lugares: L > 2.7 ? 4 : 3, Almofadas: A >= 0.85 ? 2 : 0,
-      Tecido: v.Acabamento, Cor_almofada: v.Detalhe, Pe: v.Estrutura, Largura_chaise: cl(L * 0.36, 0.75, 1.1), Comprimento_chaise: Math.max(Pz, D + 0.25), Lado_chaise: tem(v, /esquerd/) ? "esquerda" : "direita" });
-    return "";
-  };
-  G.retratil = function (c, v) {   /* sofá retrátil e reclinável: assento que corre para a frente, encosto de almofadão com pillow-top */
-    var L = L_(v), Pz = P_(v), A = A_(v), tec = v.Acabamento, br = cl(L * 0.09, 0.16, 0.26), n = L > 2.1 ? 3 : 2, hs = cl(num(v.Assento, 0.45), 0.38, 0.5), peH = 0.06;
-    var Df = Math.min(Pz, 1.0);   /* profundidade fechado; a ficha às vezes dá o aberto: aí o apoio de pés reclinado completa até P */
-    if (Pz > Df + 0.05) { c.caixaR(tec, 0, hs - 0.24, Df + (Pz - Df) / 2 - 0.01, L - 2 * br - 0.04, 0.12, Pz - Df, 0.04, { k: 2 }); c.caixa(MAT.PRETO, 0, hs - 0.36, Df + (Pz - Df) / 2, L * 0.5, 0.02, (Pz - Df) * 0.6, { rotX: 30 }); }
-    [-1, 1].forEach(function (s) { c.caixaR(MAT.PRETO, s * (L / 2 - br / 2), 0, Df / 2, br - 0.04, peH, Df - 0.1, 0.01, { k: 1 }); });
-    c.caixaR(tec, 0, peH, Df / 2 - 0.05, L - 2 * br + 0.02, hs - 0.18 - peH, Df - 0.12, 0.03, { k: 1 });
-    [-1, 1].forEach(function (s) { c.caixaR(tec, s * (L / 2 - br / 2), peH, Df / 2, br, hs + 0.16 - peH, Df, 0.07, { k: 2 }); });
-    c.caixaR(tec, 0, hs - 0.18, 0.12, L - 2 * br, A - 0.06 - (hs - 0.18), 0.24, 0.05, { k: 1 });
-    var wi = (L - 2 * br) / n;
-    for (var i = 0; i < n; i++) {
-      var xi = -L / 2 + br + wi * (i + 0.5);
-      c.caixaR(tec, xi, hs - 0.02, 0.33, wi - 0.015, A - (hs - 0.02), 0.22, 0.08, { k: 2, rotX: -10 });
-      c.caixaR(tec, xi, A - 0.17, 0.25, wi - 0.03, 0.16, 0.2, 0.07, { k: 2, rotX: -18 });   /* pillow-top do encosto */
-      (function (xx, ii) { H.gaveta(c, "assento" + (ii + 1), Math.max(0.15, Pz - Df) || 0.3, function () { c.caixaR(tec, xx, hs - 0.19, (Df - 0.32) / 2 + 0.36, wi - 0.015, 0.21, Df - 0.33, 0.07, { k: 2 }); }); })(xi, i);
-    }
-    return "";
-  };
-  G.poltrona = function (c, v) {
-    reusar(c, "ra-mob-poltrona", { Largura: L_(v), Profundidade: P_(v), Altura: A_(v), Altura_assento: cl(num(v.Assento, 0.42), 0.34, A_(v) - 0.18), Tecido: v.Acabamento, Pe: v.Estrutura });
-    return "centro";
-  };
-  G.longarina = function (c, v) {   /* longarina de espera: viga de aço, pés em T, assentos e encostos em concha */
-    var L = L_(v), Pz = P_(v), A = A_(v), n = cl(Math.round(L / 0.56), 2, 6), w = L / n, hs = cl(num(v.Assento, 0.45), 0.4, 0.48), es = v.Estrutura, tec = v.Acabamento;
-    c.caixa(es, 0, hs - 0.1, 0, L - 0.04, 0.05, 0.06);
-    [-1, 1].forEach(function (s) { var x = s * (L / 2 - 0.12); c.caixa(es, x, 0.02, 0, 0.05, hs - 0.1, 0.05); c.caixaR(es, x, 0, 0, 0.06, 0.025, Pz - 0.04, 0.01, { k: 1 }); });
-    for (var i = 0; i < n; i++) {
-      var x = -L / 2 + w * (i + 0.5);
-      c.caixa(es, x, hs - 0.05, 0.02, 0.04, 0.03, Pz * 0.6);
-      c.caixaR(tec, x, hs - 0.03, 0.04, w - 0.05, 0.05, Pz * 0.62, 0.02, { k: 2, rotX: -4 });   /* a frente do assento mais alta que o fundo (rotX + baixava a frente, 04/12/2026) */
-      c.caixaR(tec, x, hs + 0.04, -Pz / 2 + 0.06, w - 0.06, A - hs - 0.05, 0.04, 0.02, { k: 2, rotX: -10 });
-      c.caixa(es, x, hs - 0.02, -Pz / 2 + 0.03, 0.03, 0.12, 0.03, { rotX: -10 });
-    }
-    return "centro";
-  };
-  G.puff = function (c, v) {
-    var L = L_(v), Pz = P_(v), A = A_(v), tec = v.Acabamento;
-    if (Math.abs(L - Pz) < 0.12 * L && L < 0.75 && !tem(v, /banco|bau/)) {   /* puff redondo: almofadão torneado com costura */
-      var r = Math.min(L, Pz) / 2;
-      c.torno(tec, 0, 0, 0, [[r * 0.9, 0], [r * 0.98, 0.02], [r, A * 0.25], [r, A * 0.75], [r * 0.97, A - 0.02], [r * 0.85, A], [0, A]], { seg: 28 });
-      c.torno(MAT.PRETO, 0, A * 0.5 - 0.004, 0, [[r + 0.003, 0], [r + 0.003, 0.008]], { seg: 28, aberto: true });
-      return "centro";
-    }
-    var bau = tem(v, /bau/), hp = cl(A * 0.25, 0.06, 0.14);   /* banco/puff retangular com pés palito (baú: tampa estofada) */
-    pes4(c, v.Estrutura, L, Pz, -Pz / 2, hp + 0.01, 0.07, "palito");
-    c.caixaR(bau ? v.Detalhe : tec, 0, hp, 0, L, A - hp - 0.1, Pz, 0.02, { k: 1 });
-    c.caixaR(tec, 0, A - 0.12, 0, L, 0.12, Pz, 0.04, { k: 2 });
-    return "centro";
-  };
-
-  /* ---- CADEIRAS ---- */
-  G.cadeira = function (c, v) {   /* cadeira de jantar: estofada, de madeira (ripas/palha) ou concha com pés palito */
-    var L = L_(v), Pz = P_(v), A = A_(v), hs = cl(num(v.Assento, 0.46), 0.4, 0.5), tec = v.Acabamento, es = v.Estrutura, mod = norm(v.Modelo);
-    var zf = Pz / 2, zb = -Pz / 2 + 0.04;
-    if (/concha/.test(mod)) {
-      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { c.tronco(es, s[0] * (L / 2 - 0.08), 0, s[1] * (Pz / 2 - 0.1), 0.022, 0.022, 0.03, 0.03, hs - 0.05, { rotX: s[1] * 8, rotZ: -s[0] * 8 }); });
-      c.caixa(MAT.PRETO, 0, hs * 0.45, -Pz / 2 + 0.1, L * 0.62, 0.012, 0.012); c.caixa(MAT.PRETO, 0, hs * 0.45, Pz / 2 - 0.1, L * 0.62, 0.012, 0.012);
-      c.caixaR(tec, 0, hs - 0.05, 0.02, L - 0.02, 0.05, Pz * 0.78, 0.022, { k: 3 });
-      c.caixaR(tec, 0, hs - 0.02, zb + 0.03, L - 0.04, A - hs + 0.02, 0.05, 0.022, { k: 3, rotX: -12 });
-      return "centro";
-    }
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { c.tronco(es, s[0] * (L / 2 - 0.035), 0, s[1] * (Pz / 2 - 0.04), 0.032, 0.032, 0.026, 0.026, hs - 0.06, { rotX: s[1] * -3, rotZ: s[0] * 3 }); });
-    c.caixa(es, 0, hs - 0.11, -Pz / 2 + 0.04, L - 0.08, 0.04, 0.02); c.caixa(es, 0, hs - 0.11, Pz / 2 - 0.04, L - 0.08, 0.04, 0.02);
-    c.caixaR(es, 0, hs - 0.06, 0, L, 0.03, Pz - 0.02, 0.008, { k: 1 });
-    [-1, 1].forEach(function (s) { c.caixaR(es, s * (L / 2 - 0.03), hs - 0.06, zb, 0.035, A - hs + 0.06, 0.03, 0.008, { k: 1, rotX: -7 }); });
-    if (/madeira|ripa|palha/.test(mod)) {
-      c.caixaR(/palha/.test(mod) ? MAT.PALHA : es, 0, hs - 0.035, 0.005, L - 0.06, 0.03, Pz - 0.07, 0.01, { k: 1 });
-      var nR = /palha/.test(mod) ? 1 : 3;
-      for (var i = 0; i < nR; i++) c.caixaR(/palha/.test(mod) ? MAT.PALHA : es, 0, A - 0.09 - i * 0.075 - (nR === 1 ? 0.14 : 0), zb + 0.005, L - 0.09, nR === 1 ? 0.22 : 0.05, 0.02, 0.006, { k: 1, rotX: -7 });
-    } else {
-      c.caixaR(tec, 0, hs - 0.035, 0.01, L - 0.03, 0.06, Pz - 0.06, 0.025, { k: 2 });
-      c.caixaR(tec, 0, hs + 0.09, zb + 0.025, L - 0.08, A - hs - 0.1, 0.05, 0.02, { k: 2, rotX: -7 });
-    }
-    return "centro";
-  };
-  G.giratoria = function (c, v) {   /* cadeira de escritório: base estrela de 5 pás com rodízio, pistão, assento, encosto alto e braços */
-    var L = L_(v), Pz = P_(v), A = A_(v), hs = cl(num(v.Assento, 0.48), 0.42, 0.56), tec = v.Acabamento, es = v.Estrutura, rb = Math.min(L, Pz) / 2 - 0.03;
-    for (var i = 0; i < 5; i++) {
-      var a = (i * 72 + 18) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-      c.caixaR(es, ca * rb / 2, 0.055, sa * rb / 2, rb, 0.028, 0.045, 0.01, { k: 1, rotY: -(i * 72 + 18) });
-      c.cil(MAT.BORRACHA, ca * (rb - 0.01), 0.03, sa * (rb - 0.01), 0.026, 0.05, { seg: 10, rotX: 90, centro: true });
-      c.caixa(es, ca * (rb - 0.01), 0.04, sa * (rb - 0.01), 0.02, 0.03, 0.02);
-    }
-    c.cil(MAT.CROMO, 0, 0.07, 0, 0.026, hs - 0.16, { seg: 12 });
-    c.caixa(MAT.PRETO, 0, hs - 0.1, 0, 0.2, 0.03, 0.2);
-    c.caixaR(tec, 0, hs - 0.08, 0.03, L - 0.12, 0.08, Pz * 0.68, 0.03, { k: 2 });
-    c.caixa(MAT.PRETO, 0, hs - 0.06, -Pz / 2 + 0.14, 0.06, 0.25, 0.03, { rotX: -8 });
-    c.caixaR(tec, 0, hs + 0.08, -Pz / 2 + 0.1, L - 0.16, A - hs - 0.08, 0.06, 0.03, { k: 2, rotX: -8 });
-    [-1, 1].forEach(function (s) { c.caixa(MAT.PRETO, s * (L / 2 - 0.035), hs - 0.06, 0.0, 0.025, 0.2, 0.025); c.caixa(MAT.PRETO, s * (L / 2 - 0.06), hs - 0.07, 0.0, 0.07, 0.02, 0.025); c.caixaR(MAT.PRETO, s * (L / 2 - 0.025), hs + 0.14, 0.0, 0.05, 0.03, 0.26, 0.012, { k: 1 }); });
-    return "centro";
-  };
-  G.visitante = function (c, v) {   /* cadeira fixa de visitante: estrutura em trenó (tubo) ou 4 pés, assento e encosto estofados */
-    var L = L_(v), Pz = P_(v), A = A_(v), hs = cl(num(v.Assento, 0.46), 0.42, 0.5), tec = v.Acabamento, es = v.Estrutura;
-    if (tem(v, /treno|\bs\b|balanco/)) {
-      [-1, 1].forEach(function (s) {
-        var x = s * (L / 2 - 0.03);
-        c.cilH(es, x, 0.012, 0, 0.012, Pz - 0.04, "z", { seg: 8 });
-        c.cil(es, x, 0, Pz / 2 - 0.04, 0.012, hs - 0.04, { seg: 8 }); c.cil(es, x, 0, -Pz / 2 + 0.06, 0.012, A - 0.02, { seg: 8, rotX: -6 });
-        c.cilH(es, x, hs - 0.04, 0.0, 0.012, Pz - 0.1, "z", { seg: 8 });
-      });
-    } else pes4(c, es, L, Pz, -Pz / 2, hs - 0.06, 0.04, "tubo");
-    c.caixaR(MAT.PRETO, 0, hs - 0.07, 0.01, L - 0.06, 0.02, Pz - 0.1, 0.008, { k: 1 });
-    c.caixaR(tec, 0, hs - 0.06, 0.02, L - 0.03, 0.07, Pz - 0.08, 0.025, { k: 2 });
-    c.caixaR(tec, 0, hs + 0.07, -Pz / 2 + 0.05, L - 0.07, A - hs - 0.07, 0.055, 0.025, { k: 2, rotX: -6 });
-    return "centro";
-  };
-  G.banqueta = function (c, v) {   /* banqueta de bancada: assento redondo estofado (H.banqueta da biblioteca) e, se a ficha é alta, encosto */
-    var L = L_(v), Pz = P_(v), A = A_(v), hs = num(v.Assento, 0);
-    if (!(hs > 0.4)) hs = A > 0.9 ? A - 0.28 : A;
-    hs = cl(hs, 0.45, 0.85);
-    if (Math.abs(L - Pz) > 0.12 * Math.max(L, Pz)) {   /* assento quadrado/selim: 4 pés abertos com aro de apoio dos pés */
-      var es = v.Estrutura, tec = v.Acabamento, hA = Math.min(hs, A);
-      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (s) { c.tronco(es, s[0] * (L / 2 - 0.04), 0, s[1] * (Pz / 2 - 0.04), 0.022, 0.022, 0.03, 0.03, hA - 0.05, { rotX: -s[1] * 5, rotZ: s[0] * 5 }); });
-      [-1, 1].forEach(function (s) { c.caixa(es, 0, hA * 0.3, s * (Pz / 2 - 0.065), L - 0.12, 0.018, 0.018); c.caixa(es, s * (L / 2 - 0.065), hA * 0.3, 0, 0.018, 0.018, Pz - 0.12); });
-      c.caixaR(es, 0, hA - 0.06, 0, L - 0.04, 0.025, Pz - 0.04, 0.008, { k: 1 });
-      c.caixaR(tec, 0, hA - 0.045, 0, L - 0.02, 0.045, Pz - 0.02, 0.02, { k: 2 });
-      if (A > hA + 0.12) { c.caixa(es, 0, hA - 0.02, -Pz / 2 + 0.03, 0.025, A - hA - 0.06, 0.02, { rotX: -6 }); c.caixaR(tec, 0, A - 0.16, -Pz / 2 + 0.025, L * 0.8, 0.15, 0.04, 0.015, { k: 2, rotX: -6 }); }
-      return "centro";
-    }
-    H.banqueta(c, Math.min(hs, A) - 0.005, Math.min(L, Pz) * 0.92, v.Acabamento, v.Estrutura);
-    if (A > hs + 0.07) {
-      c.caixa(v.Estrutura, -0.0, hs - 0.02, -Math.min(L, Pz) / 2 + 0.04, 0.025, A - hs - 0.05, 0.02, { rotX: -8 });
-      c.caixaR(v.Acabamento, 0, A - 0.16, -Math.min(L, Pz) / 2 + 0.03, Math.min(L, Pz) * 0.78, 0.15, 0.04, 0.015, { k: 2, rotX: -8 });
-    }
-    return "centro";
-  };
-  G.varanda = function (c, v) {   /* varanda/área gourmet: cadeira de corda/rattan ou mesa redonda de pedestal, conforme a peça */
-    var L = L_(v), Pz = P_(v), A = A_(v);
-    if (tem(v, /cadeira|poltrona/)) {
-      var hs = 0.43, es = v.Estrutura;
-      pes4(c, es, L, Pz, -Pz / 2, hs - 0.04, 0.05, "tubo");
-      c.caixaR(es, 0, hs - 0.05, 0, L - 0.02, 0.03, Pz - 0.04, 0.012, { k: 1 });
-      for (var i = 0; i < 7; i++) c.cil(M.RATTAN, -L / 2 + 0.05 + i * (L - 0.1) / 6, hs - 0.02, -Pz / 2 + 0.05, 0.006, A - hs, { seg: 6, rotX: -10 });
-      c.caixaR(es, 0, A - 0.04, -Pz / 2 + 0.01, L - 0.04, 0.03, 0.03, 0.01, { k: 1, rotX: -10 });
-      c.caixaR(v.Acabamento, 0, hs - 0.02, 0.02, L - 0.08, 0.07, Pz - 0.12, 0.03, { k: 2 });
-      return "centro";
-    }
-    var r = Math.min(L, Pz) / 2;
-    c.prisma(v.Detalhe, 0, A - 0.025, 0, Mob.contornoElipse(L / 2, Pz / 2, 40), 0.025);
-    c.torno(v.Estrutura, 0, 0, 0, [[r * 0.6, 0], [r * 0.6, 0.015], [0.05, 0.04], [0.035, A - 0.06], [0.12, A - 0.025]], { seg: 20 });
-    return "centro";
-  };
-
-  /* ---- MESAS ---- */
-  G.mesaCentro = function (c, v) {
-    var f = tem(v, /redond/) ? "redonda" : (tem(v, /oval|organic/) ? "oval" : "retangular");
-    reusar(c, "ra-mob-mesa-centro", { Formato: f, Largura: L_(v), Profundidade: P_(v), Altura: A_(v), Espessura_tampo: cl(num(v.Espessura_tampo, 0.03), 0.015, 0.08), Tampo: v.Acabamento, Estrutura: v.Estrutura });
-    return "centro";
-  };
-  G.mesaLateral = function (c, v) {   /* mesa lateral: tampo redondo/quadrado e pé central torneado ou 3 pés */
-    var L = L_(v), Pz = P_(v), A = A_(v), e = 0.025;
-    if (tem(v, /quadrad|retangul|cubo/)) { c.caixaR(v.Acabamento, 0, A - e, 0, L, e, Pz, 0.004, { k: 1 }); pes4(c, v.Estrutura, L, Pz, -Pz / 2, A - e, 0.03, "quadrado"); c.caixa(v.Estrutura, 0, A * 0.3, 0, L - 0.04, 0.015, Pz - 0.04); return "centro"; }
-    c.prisma(v.Acabamento, 0, A - e, 0, Mob.contornoElipse(L / 2, Pz / 2, 36), e);
-    if (tem(v, /3 pes|tripe|palito/)) { [0, 120, 240].forEach(function (g) { var a = g * Math.PI / 180; c.tronco(v.Estrutura, Math.cos(a) * L * 0.32, 0, Math.sin(a) * Pz * 0.32, 0.02, 0.02, 0.028, 0.028, A - e, { rotZ: -Math.cos(a) * 7, rotX: Math.sin(a) * 7 }); }); }
-    else c.torno(v.Estrutura, 0, 0, 0, [[Math.min(L, Pz) * 0.36, 0], [Math.min(L, Pz) * 0.36, 0.012], [0.03, 0.03], [0.022, A - e - 0.03], [0.07, A - e]], { seg: 18 });
-    return "centro";
-  };
-  function mesaBase(c, v, L, Pz, A, e, tipoPe) {
-    var es = v.Estrutura;
-    if (tipoPe === "pedestal") {
-      var r = Math.min(L, Pz) * 0.3;
-      c.torno(es, 0, 0, 0, [[r, 0], [r, 0.02], [r * 0.4, 0.06], [0.06, 0.2], [0.05, A - e - 0.12], [r * 0.6, A - e]], { seg: 24, ez: Pz / L });
-    } else if (tipoPe === "cavalete") {
-      [-1, 1].forEach(function (s) {
-        var x = s * (L / 2 - Math.min(0.3, L * 0.18));
-        c.caixa(es, x, 0, 0, 0.05, 0.03, Pz - 0.16); c.caixa(es, x, A - e - 0.03, 0, 0.05, 0.03, Pz - 0.16);
-        c.caixa(es, x, 0.03, -Pz / 2 + 0.16, 0.05, A - e - 0.06, 0.05, { rotX: 8 }); c.caixa(es, x, 0.03, Pz / 2 - 0.16, 0.05, A - e - 0.06, 0.05, { rotX: -8 });
-      });
-      c.caixa(es, 0, A - e - 0.03, 0, L - 2 * Math.min(0.3, L * 0.18), 0.03, 0.05);
-    } else if (tipoPe === "painel") {
-      [-1, 1].forEach(function (s) { c.caixa(es, s * (L / 2 - 0.12), 0, 0, 0.03, A - e, Pz - 0.2); });
-      c.caixa(es, 0, A - e - 0.32, 0, L - 0.27, 0.3, 0.02);
-    } else {
-      c.caixa(v.Acabamento, 0, A - e - 0.07, 0, L - 0.2, 0.07, Pz - 0.2);
-      [-1, 1].forEach(function (s) { [-1, 1].forEach(function (t) { c.tronco(es, s * (L / 2 - 0.1), 0, t * (Pz / 2 - 0.1), 0.045, 0.045, 0.065, 0.065, A - e); }); });
-    }
-  }
-  G.mesaJantar = function (c, v) {   /* mesa de jantar sem as cadeiras (cada cadeira é peça própria, com preço próprio) */
-    var L = L_(v), Pz = P_(v), A = A_(v), e = cl(num(v.Espessura_tampo, 0.035), 0.018, 0.08), mod = norm(v.Modelo);
-    var redonda = /redond|oval/.test(mod) || (Math.abs(L - Pz) < 0.05 && /redond/.test(mod));
-    if (redonda) c.prisma(v.Acabamento, 0, A - e, 0, Mob.contornoElipse(L / 2, Pz / 2, 48), e);
-    else c.caixaR(v.Acabamento, 0, A - e, 0, L, e, Pz, Math.min(0.01, e / 3), { k: 2 });
-    mesaBase(c, v, L, Pz, A, e, /pedestal|tulipa|redond/.test(mod) ? "pedestal" : (/cavalete|trapezio|\bx\b/.test(mod) ? "cavalete" : "pes"));
-    return "centro";
-  };
-  G.mesaReuniao = function (c, v) {   /* mesa de reunião: tampo, pés em painel e caixa de tomadas no centro */
-    var L = L_(v), Pz = P_(v), A = A_(v), e = 0.03, mod = norm(v.Modelo);
-    if (/redond/.test(mod) || Math.abs(L - Pz) < 0.06) { c.prisma(v.Acabamento, 0, A - e, 0, Mob.contornoElipse(L / 2, Pz / 2, 48), e); mesaBase(c, v, L, Pz, A, e, "pedestal"); return "centro"; }
-    c.caixaR(v.Acabamento, 0, A - e, 0, L, e, Pz, 0.006, { k: 1 });
-    if (L > 2.6) { mesaBase(c, v, L, Pz, A, e, "painel"); c.caixa(v.Estrutura, 0, 0, 0, 0.03, A - e, Pz - 0.3); } else mesaBase(c, v, L, Pz, A, e, "painel");
-    c.caixa(MAT.PRETO, 0, A - 0.002, 0, 0.3, 0.004, 0.12); c.caixa(MAT.INOX, 0, A, 0, 0.28, 0.003, 0.1);
-    return "centro";
-  };
-  G.escrivaninha = function (c, v) {
-    var L = L_(v), Pz = P_(v), A = A_(v);
-    if (tem(v, /\bl\b|em l|canto/) && Pz > 0.95) {   /* mesa em L: tampo principal + retorno à direita */
-      var e = 0.025, pp = Math.min(0.7, Pz * 0.45), wr = Math.min(0.6, L * 0.35);
-      c.caixaR(v.Acabamento, 0, A - e, pp / 2, L, e, pp, 0.004, { k: 1 });
-      c.caixaR(v.Acabamento, L / 2 - wr / 2, A - e, pp + (Pz - pp) / 2, wr, e, Pz - pp, 0.004, { k: 1 });
-      c.caixa(v.Estrutura, -L / 2 + 0.025, 0, pp / 2, 0.03, A - e, pp - 0.06);
-      c.caixa(v.Estrutura, L / 2 - wr / 2, 0, Pz - 0.025, wr - 0.06, A - e, 0.03);
-      c.caixa(v.Estrutura, 0, A - e - 0.3, 0.02, L - 0.1, 0.26, 0.015);
-      return "";
-    }
-    reusar(c, "ra-mob-escrivaninha", { Largura: L, Profundidade: Pz, Altura: A, Com_cadeira: false, Tampo: v.Acabamento, Estrutura: v.Estrutura });
-    return "";
-  };
-  G.recepcao = function (c, v) {   /* balcão de recepção: frente alta, tampo de atendimento por cima e tampo de trabalho atrás */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, tp = v.Detalhe, hT = 0.74;
-    c.caixa(MAT.PRETO, 0, 0, Pz - 0.06, L - 0.04, 0.06, 0.05);
-    c.caixaR(corpo, 0, 0.06, Pz - 0.05, L, A - 0.06 - 0.03, 0.05, 0.004, { k: 1 });
-    c.caixaR(tp, 0, A - 0.03, Pz - 0.15, L + 0.0, 0.03, 0.3, 0.004, { k: 1 });
-    [-1, 1].forEach(function (s) { c.caixa(corpo, s * (L / 2 - 0.025), 0, (Pz - 0.05) / 2, 0.05, hT, Pz - 0.05); });
-    c.caixaR(corpo, 0, hT - 0.03, (Pz - 0.08) / 2, L - 0.02, 0.03, Pz - 0.08, 0.004, { k: 1 });
-    c.caixa(M.MDF_GRAF, 0, A * 0.35, Pz + 0.002 - 0.0, L * 0.8, 0.04, 0.004);
-    return "";
-  };
-  G.maca = function (c, v) {   /* maca/divã de consultório: estrutura tubular, leito estofado e cabeceira reclinável */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, tec = v.Acabamento, hl = A - 0.08, zc = Pz / 2 - 0.5;
-    pes4(c, es, L, Pz, -Pz / 2, hl - 0.03, 0.05, "tubo");
-    [-1, 1].forEach(function (s) { c.cilH(es, s * (L / 2 - 0.05), 0.15, 0, 0.012, Pz - 0.1, "z", { seg: 8 }); c.cilH(es, s * (L / 2 - 0.05), hl - 0.03, 0, 0.014, Pz - 0.1, "z", { seg: 8 }); });
-    c.caixaR(es, 0, hl - 0.03, 0, L - 0.02, 0.03, Pz, 0.01, { k: 1 });
-    c.caixaR(tec, 0, hl, 0.25, L, 0.08, Pz - 0.5, 0.03, { k: 2 });
-    c.caixaR(tec, 0, hl, zc - 0.25 + 0.02, L, 0.08, 0.5, 0.03, { k: 2, rotX: 14 });
-    c.caixa(MAT.PRETO, 0, hl - 0.2, -Pz / 2 + 0.05, L * 0.7, 0.015, 0.02);
-    return "centro";
-  };
-
-  /* ---- ARMAZENAGEM ---- */
-  G.rack = function (c, v) {   /* rack (de piso ou suspenso) e, se a ficha é alta, o painel ripado de home */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, fr = v.Detalhe, hr = Math.min(0.55, A);
-    if (A > 1.0) {
-      c.caixa(corpo, 0, 0, 0.0125, L, A, 0.025);
-      var nr = Math.floor(L / 0.07); for (var i = 0; i < nr; i++) c.caixa(corpo, -L / 2 + (L - nr * 0.07) / 2 + 0.035 + i * 0.07, 0, 0.0375, 0.035, A, 0.02);
-      var yR = 0.25, hR = Math.min(0.42, A * 0.22), D2 = Math.max(0.2, Pz - 0.05);
-      c.caixaR(corpo, 0, yR, 0.05 + D2 / 2, L * 0.92, hR, D2, 0.005, { k: 1 });
-      var n2 = Math.max(2, Math.round(L * 0.92 / 0.6)), w2 = L * 0.92 / n2;
-      for (var j = 0; j < n2; j++) { var xj = -L * 0.46 + w2 * (j + 0.5); if (j === 1 && n2 >= 3) continue; portaGiro(c, "porta" + (j + 1), fr, xj, yR + 0.01, 0.05 + D2, w2 - 0.01, hR - 0.02, j % 2 ? 1 : -1, "liso", null); }
-      c.caixa(MAT.GRAFITE, 0, yR + hR + 0.45, 0.05 + 0.11, L * 0.6, 0.02, 0.22);
-      return "";
-    }
-    var y0 = cl(A * 0.25, 0.08, 0.2), h = A - y0;
-    pes4(c, v.Estrutura, L, Pz, 0, y0 + 0.005, 0.08, tem(v, /palito|madeira/) ? "palito" : "quadrado");
-    c.caixaR(corpo, 0, y0, Pz / 2, L, h, Pz, 0.006, { k: 1 });
-    var n = Math.max(2, Math.round(L / 0.55)), w = L / n;
-    for (var k = 0; k < n; k++) {
-      var x = -L / 2 + w * (k + 0.5);
-      if (k === Math.floor(n / 2) && n >= 3) { c.caixa(MAT.GRAFITE, x, y0 + 0.02, Pz - 0.02 - (Pz - 0.06) / 2 + 0.0, w - 0.03, h - 0.04, 0.01); c.caixa(corpo, x, y0 + h / 2, Pz / 2, w - 0.04, 0.018, Pz - 0.04); continue; }
-      if (tem(v, /gaveta/) && k === 0) gaveta(c, "gaveta" + (k + 1), fr, x, y0 + 0.01, Pz, w - 0.012, h - 0.02, Pz - 0.06, v.Estrutura);
-      else portaGiro(c, "porta" + (k + 1), fr, x, y0 + 0.01, Pz, w - 0.012, h - 0.02, k % 2 ? 1 : -1, tem(v, /ripad|friso/) ? "friso" : "liso", null);
-    }
-    return "";
-  };
-  G.aparador = function (c, v) {
-    reusar(c, "ra-mob-aparador", { Comprimento: L_(v), Profundidade: P_(v), Altura: A_(v), Altura_pe: cl(A_(v) * 0.18, 0.08, 0.2), Corpo: v.Acabamento, Tampo: v.Detalhe });
-    return "";
-  };
-  G.buffet = function (c, v) {   /* buffet / bar: gavetas em cima, portas embaixo (frisadas), pés; "adega" leva grade de garrafas */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, y0 = cl(A * 0.17, 0.08, 0.2), h = A - y0, e = 0.025;
-    pes4(c, v.Estrutura, L, Pz, 0, y0 + 0.005, 0.07, "palito");
-    c.caixaR(corpo, 0, y0, Pz / 2, L, h - e, Pz - 0.01, 0.005, { k: 1 });
-    c.caixaR(v.Detalhe, 0, A - e, Pz / 2, L, e, Pz, 0.004, { k: 1 });
-    var n = Math.max(2, Math.round(L / 0.5)), w = L / n, hg = Math.min(0.16, h * 0.22);
-    for (var i = 0; i < n; i++) {
-      var x = -L / 2 + w * (i + 0.5);
-      if (tem(v, /adega|bar|garraf/) && i === n - 1) {
-        c.caixa(MAT.PRETO, x, y0 + 0.02, Pz - 0.02 - 0.3, w - 0.03, h - e - 0.04, 0.01);
-        for (var a = 0; a < 4; a++) c.caixa(corpo, x, y0 + 0.04 + a * (h - e - 0.08) / 4, Pz / 2, w - 0.04, 0.012, Pz - 0.04);
-        continue;
-      }
-      gaveta(c, "gaveta" + (i + 1), corpo, x, y0 + h - e - hg - 0.005, Pz, w - 0.01, hg, Pz - 0.08, null);
-      portaGiro(c, "porta" + (i + 1), corpo, x, y0 + 0.01, Pz, w - 0.01, h - e - hg - 0.03, i % 2 ? 1 : -1, "friso", v.Estrutura);
-    }
-    return "";
-  };
-  G.criado = function (c, v) {
-    reusar(c, "ra-mob-criado", { Largura: L_(v), Profundidade: P_(v), Altura: A_(v), Altura_pe: cl(A_(v) * 0.22, 0.06, 0.2), Corpo: v.Acabamento });
-    return "";
-  };
-  G.cabeceira = function (c, v) {   /* cabeceira/painel: gomos estofados verticais sobre base de madeira (P grosso: nichos laterais) */
-    var L = L_(v), Pz = P_(v), A = A_(v), tec = v.Acabamento, esp = Math.min(Pz, 0.12), n = cl(Math.round(L / 0.3), 3, 10), w = L / n, eb = esp * 0.4, eg = esp - eb;
-    c.caixa(v.Detalhe, 0, 0, eb / 2, L, A, eb);
-    for (var i = 0; i < n; i++) c.caixaR(tec, -L / 2 + w * (i + 0.5), A * 0.32, eb + eg / 2, w - 0.008, A * 0.68 - 0.005, eg, Math.min(0.022, eg / 2.2), { k: 2 });
-    if (Pz > 0.2) [-1, 1].forEach(function (s) { c.caixaR(v.Detalhe, s * (L / 2 - 0.25), 0.45, Pz / 2, 0.5, 0.2, Pz, 0.004, { k: 1 }); });
-    return "";
-  };
-  G.guardaRoupa = function (c, v) {
-    var L = L_(v), mod = norm(v.Modelo), correr = /correr/.test(mod), m = /(\d+)\s*portas?/.exec(mod), np = m ? +m[1] : (correr ? (L > 2.2 ? 3 : 2) : Math.max(2, Math.round(L / 0.45)));
-    reusar(c, "ra-mob-guarda-roupa", { Largura: L, Profundidade: P_(v), Altura: A_(v), Altura_bagageiro: A_(v) > 2.1 ? 0.4 : 0, Tipo_porta: correr ? "correr" : "abrir", Portas: cl(np, 2, 8),
-      Corpo: v.Detalhe, Frente: v.Acabamento, Espelho: /espelh/.test(mod) });
-    return "";
-  };
-  G.comoda = function (c, v) {   /* cômoda (gavetas) ou sapateira (portas basculantes) */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, y0 = cl(A * 0.1, 0.05, 0.14), h = A - y0, sap = tem(v, /sapateir/);
-    pes4(c, v.Estrutura, L, Pz, 0, y0 + 0.005, 0.05, "quadrado");
-    c.caixaR(corpo, 0, y0, Pz / 2, L, h, Pz - 0.01, 0.005, { k: 1 });
-    var col = L > 1.1 ? 2 : 1, lin = cl(Math.round(h / (sap ? 0.3 : 0.2)), 2, 9), w = L / col, hh = h / lin;
-    for (var j = 0; j < col; j++) for (var i = 0; i < lin; i++) {
-      var x = -L / 2 + w * (j + 0.5), y = y0 + 0.008 + i * hh, id = (sap ? "porta" : "gaveta") + (j * lin + i + 1);
-      if (sap) { (function (xx, yy, ii) { c.parte(ii, { tipo: "basculante", eixo: [xx, yy, Pz + 0.009], angulo: 35, sentido: 1 }, function () { H.porta(c, corpo, xx, yy, Pz - 0.005, w - 0.01, hh - 0.012, 0.018, "liso"); H.cava(c, xx, yy + hh - 0.04, Pz + 0.013, w * 0.5); }); })(x, y, id); }
-      else gaveta(c, id, corpo, x, y, Pz - 0.005, w - 0.01, hh - 0.012, Pz - 0.08, v.Detalhe === corpo ? null : v.Detalhe);
-    }
-    return "";
-  };
-  G.estante = function (c, v) {   /* estante de livros: laterais, prateleiras, fundo e livros */
-    var L = L_(v), Pz = P_(v), A = A_(v), mat = v.Acabamento, e = 0.02, n = cl(Math.round(A / 0.36), 2, 8), col = L > 1.1 ? 2 : 1;
-    c.caixa(mat, -L / 2 + e / 2, 0, Pz / 2, e, A, Pz); c.caixa(mat, L / 2 - e / 2, 0, Pz / 2, e, A, Pz);
-    c.caixa(mat, 0, 0, 0.004, L - 2 * e, A, 0.008);
-    if (col === 2) c.caixa(mat, 0, 0, Pz / 2, e, A - e, Pz - 0.01);
-    for (var i = 0; i <= n; i++) {
-      var y = i === 0 ? 0.04 : (i === n ? A - e : 0.04 + i * (A - 0.04 - e) / n);
-      c.caixa(mat, 0, y, Pz / 2, L - 2 * e, e, Pz - 0.005);
-      if (i < n && (i % 2 === 0 || i === 1)) livros(c, -L / 2 + e + 0.02, (col === 2 && i % 2 ? 0 : L / 2 - e - 0.03), y + e, Pz / 2 + 0.01, Pz, 11 + i);
-    }
-    c.caixa(mat, 0, 0, Pz - 0.01, L - 2 * e, 0.04, 0.02);
-    return "";
-  };
-  G.estanteMetal = function (c, v) {   /* estante industrial: cantoneiras de aço, prateleiras de madeira e travamento em X */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, mat = v.Acabamento, n = cl(Math.round(A / 0.4), 2, 6);
-    [[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (s) { c.caixa(es, s[0] * (L / 2 - 0.0125), 0, s[1] ? Pz - 0.0125 : 0.0125, 0.025, A, 0.025); });
-    for (var i = 0; i < n; i++) { var y = 0.08 + i * (A - 0.11) / (n - 1); c.caixa(mat, 0, y, Pz / 2, L - 0.01, 0.025, Pz - 0.01); c.caixa(es, 0, y - 0.025, Pz - 0.0125, L - 0.05, 0.025, 0.012); c.caixa(es, 0, y - 0.025, 0.0125, L - 0.05, 0.025, 0.012); }
-    var diag = Math.atan2(A - 0.2, L - 0.06) * 180 / Math.PI, comp = Math.sqrt(Math.pow(A - 0.2, 2) + Math.pow(L - 0.06, 2));
-    c.cil(es, 0, A / 2, 0.006, 0.004, comp, { seg: 6, centro: true, rotZ: 90 - diag });
-    c.cil(es, 0, A / 2, 0.006, 0.004, comp, { seg: 6, centro: true, rotZ: -(90 - diag) });
-    return "";
-  };
-  G.nicho = function (c, v) {   /* nicho (caixa aberta) ou prateleira (tábua com suporte oculto) */
-    var L = L_(v), Pz = P_(v), A = A_(v), mat = v.Acabamento;
-    if (A < 0.08) { c.caixaR(mat, 0, 0, Pz / 2, L, A, Pz, 0.003, { k: 1 }); return ""; }
-    var col = cl(Math.round(L / Math.max(0.2, A)), 1, 4), w = L / col;
-    for (var i = 0; i < col; i++) corpoCaixa(c, mat, w - 0.002, Pz, 0, A, 0.015), c.empilhar(0, 0, 0, 0), c.desempilhar();
-    if (col > 1) { c.ordem.length = 0; c.grupos = {}; c.env = null; c.tri = 0; for (var j = 0; j < col; j++) c.grupo(-L / 2 + w * (j + 0.5), 0, 0, 0, function (k) { corpoCaixa(k, mat, w - 0.004, Pz, 0, A, 0.015); }); }
-    return "";
-  };
-  G.gaveteiro = function (c, v) {   /* gaveteiro de escritório com rodízios: 3 gavetas (ou 2 + pasta suspensa) */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, y0 = 0.06, h = A - y0;
-    [[-1, 0.06], [1, 0.06], [-1, Pz - 0.06], [1, Pz - 0.06]].forEach(function (s) { c.cil(MAT.BORRACHA, s[0] * (L / 2 - 0.05), 0.025, s[1], 0.025, 0.025, { seg: 10, rotZ: 90, centro: true }); c.caixa(MAT.PRETO, s[0] * (L / 2 - 0.05), 0.04, s[1], 0.02, 0.02, 0.02); });
-    c.caixaR(corpo, 0, y0, Pz / 2, L, h, Pz, 0.004, { k: 1 });
-    var hs = [0.15, 0.15, h - 0.33];
-    var y = y0 + 0.01;
-    for (var i = 2; i >= 0; i--) { gaveta(c, "gaveta" + (3 - i), v.Detalhe, 0, y, Pz, L - 0.02, hs[i] - 0.01, Pz - 0.08, null); y += hs[i]; }
-    return "";
-  };
-  G.armario = function (c, v) {   /* armário de escritório (baixo ou alto): portas de giro e puxadores */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, rod = 0.06;
-    c.caixa(MAT.PRETO, 0, 0, Pz / 2 - 0.02, L - 0.04, rod, Pz - 0.05);
-    c.caixaR(corpo, 0, rod, Pz / 2, L, A - rod, Pz - 0.01, 0.004, { k: 1 });
-    var n = Math.max(2, Math.round(L / 0.45)), w = L / n, linhas = A > 1.3 ? 2 : 1, hh = (A - rod - 0.01) / linhas;
-    for (var r = 0; r < linhas; r++) for (var i = 0; i < n; i++) portaGiro(c, "porta" + (r * n + i + 1), v.Detalhe, -L / 2 + w * (i + 0.5), rod + 0.005 + r * hh, Pz - 0.005, w - 0.008, hh - 0.008, i % 2 ? 1 : -1, "liso", v.Estrutura);
-    return "";
-  };
-  G.vitrine = function (c, v) {   /* vitrine/expositor: base, cantoneiras, vidros, prateleiras de vidro e topo */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, base = v.Acabamento, hb = A < 1.2 ? A * 0.55 : 0.12;
-    c.caixaR(base, 0, 0, Pz / 2, L, hb, Pz, 0.004, { k: 1 });
-    var hv = A - hb - 0.04;
-    [[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (s) { c.caixa(es, s[0] * (L / 2 - 0.01), hb, s[1] ? Pz - 0.01 : 0.01, 0.02, hv, 0.02); });
-    c.caixa(M.VIDRO, 0, hb, Pz - 0.004, L - 0.04, hv, 0.006); c.caixa(M.VIDRO, -L / 2 + 0.004, hb, Pz / 2, 0.006, hv, Pz - 0.04); c.caixa(M.VIDRO, L / 2 - 0.004, hb, Pz / 2, 0.006, hv, Pz - 0.04);
-    c.caixa(MAT.ESPELHO, 0, hb, 0.004, L - 0.04, hv, 0.006);
-    var np = cl(Math.round(hv / 0.4), 1, 4); for (var i = 1; i <= np; i++) c.caixa(M.VIDRO, 0, hb + i * hv / (np + 1), Pz / 2, L - 0.05, 0.008, Pz - 0.05);
-    c.caixaR(base, 0, A - 0.04, Pz / 2, L, 0.04, Pz, 0.004, { k: 1 });
-    return "";
-  };
-  G.cabideiro = function (c, v) {   /* cabideiro de pé, banco de hall ou painel de hall com ganchos e banco */
-    var L = L_(v), Pz = P_(v), A = A_(v), mad = v.Acabamento, es = v.Estrutura, i;
-    if (A > 1.4 && L < 0.7) {
-      c.cil(es, 0, 0, 0, Math.min(L, Pz) / 2 - 0.01, 0.025, { seg: 24 }); c.cil(mad, 0, 0.025, 0, 0.018, A - 0.06, { seg: 10 }); c.elipsoide(mad, 0, A - 0.025, 0, 0.025, 0.025, 0.025, { seg: 10 });
-      for (i = 0; i < 6; i++) { var a = i * 60 * Math.PI / 180, yy = A - 0.12 - (i % 2) * 0.12; c.cil(es, Math.cos(a) * 0.05, yy, Math.sin(a) * 0.05, 0.008, 0.12, { seg: 6, rotZ: -Math.cos(a) * 55, rotX: Math.sin(a) * 55 }); }
-      return "centro";
-    }
-    var hb = Math.min(0.48, A);
-    pes4(c, es, L, Pz, 0, Math.max(0.05, hb - 0.04), 0.04, "quadrado");
-    c.caixaR(mad, 0, hb - 0.04, Pz / 2, L, 0.04, Pz, 0.004, { k: 1 });
-    c.caixa(mad, 0, 0.12, Pz / 2, L - 0.06, 0.02, Pz - 0.04);
-    if (A > 0.9) { c.caixa(mad, 0, A - 0.45, 0.01, L, 0.45, 0.02); for (i = 0; i < Math.max(3, Math.round(L / 0.2)); i++) c.cil(es, -L / 2 + 0.1 + i * (L - 0.2) / Math.max(2, Math.round(L / 0.2) - 1), A - 0.22, 0.02, 0.008, 0.08, { seg: 6, rotX: 70 }); }
-    return "";
-  };
-  G.tanque = function (c, v) {   /* tanque de lavanderia com gabinete (tanque com esfregador; sem gabinete se a ficha é baixa) */
-    var L = L_(v), Pz = P_(v), A = A_(v), hT = Math.min(0.3, A * 0.45), yT = A - hT, louca = v.Detalhe;
-    if (A > 0.6) {
-      c.caixa(MAT.PRETO, 0, 0, Pz / 2 - 0.02, L - 0.04, 0.08, Pz - 0.06);
-      c.caixaR(v.Acabamento, 0, 0.08, Pz / 2, L, yT - 0.08, Pz - 0.02, 0.004, { k: 1 });
-      portaGiro(c, "porta1", v.Acabamento, 0, 0.09, Pz - 0.01, L - 0.02, yT - 0.11, -1, "liso", MAT.CROMO);
-    } else { c.torno(louca, 0, 0, Pz * 0.4, [[0.14, 0], [0.12, 0.05], [0.1, yT * 0.5], [0.13, yT]], { seg: 20, ez: 0.7 }); }
-    var ext = Mob.contornoRR(L, Pz, 0.03, 4), int = Mob.contornoRR(L - 0.06, Pz * 0.62, 0.04, 4);
-    c.bandeja(louca, louca, 0, yT, Pz / 2, ext, int.map(function (q) { return [q[0], q[1] + Pz * 0.14]; }), hT, 0.03);
-    for (var i = 0; i < 6; i++) c.caixa(louca, 0, A - 0.02, Pz / 2 - Pz * 0.3 + i * 0.022, L - 0.1, 0.012, 0.01);
-    return "";
-  };
-
-  /* ---- CAMAS ---- */
-  G.cama = function (c, v) {   /* cama: só a base box (ficha baixa), base + colchão, ou completa com cabeceira (reusa a cama da biblioteca) */
-    var L = L_(v), Pz = P_(v), A = A_(v), base = v.Acabamento;
-    if (A >= 0.75) {
-      reusar(c, "ra-mob-cama", { Largura_colchao: L - 0.22, Comprimento_colchao: Pz - 0.16, Altura_base: 0.3, Altura_colchao: cl(num(v.Altura_colchao, 0.26), 0.15, 0.35), Altura_cabeceira: A,
-        Travesseiros: L > 1.8 ? 4 : (L < 1.2 ? 1 : 2), Base: base, Cabeceira: v.Detalhe });
-      return "";
-    }
-    [[-1, 0.12], [1, 0.12], [-1, Pz - 0.12], [1, Pz - 0.12]].forEach(function (s) { c.cil(MAT.PRETO, s[0] * (L / 2 - 0.08), 0, s[1], 0.03, 0.08, { r2: 0.022, seg: 10 }); });
-    var hb = A < 0.45 ? A - 0.07 : Math.min(0.3, A * 0.5);
-    c.caixaR(base, 0, 0.07, Pz / 2, L, hb, Pz, 0.025, { k: 2 });
-    if (A >= 0.45) {
-      var yc = A - 0.12;   /* colchão até A − 12 cm; lençol, manta e travesseiros completam a altura da ficha */
-      c.caixaR(MAT.COLCHAO, 0, 0.07 + hb, Pz / 2, L - 0.02, Math.max(0.08, yc - 0.07 - hb), Pz - 0.02, 0.05, { k: 2 });
-      c.caixaR(MAT.ROUPA, 0, yc - 0.01, Pz / 2 + 0.02, L, 0.03, Pz - 0.06, 0.012, { k: 1 });
-      c.caixaR(v.Detalhe, 0, yc - 0.005, Pz * 0.68, L + 0.02, 0.04, Pz * 0.55, 0.02, { k: 2 });
-      c.caixaR(MAT.ROUPA, -L / 4 + 0.02, yc + 0.02, 0.32, Math.min(0.62, L / 2 - 0.08), 0.1, 0.38, 0.045, { k: 2 });
-      if (L > 1.2) c.caixaR(MAT.ROUPA, L / 4 - 0.02, yc + 0.02, 0.32, Math.min(0.62, L / 2 - 0.08), 0.1, 0.38, 0.045, { k: 2 });
-    }
-    return "";
-  };
-  G.beliche = function (c, v) {   /* beliche (dois leitos, escada e grade) ou cama infantil com grade */
-    var L = L_(v), Pz = P_(v), A = A_(v), mad = v.Acabamento, p = 0.06, i;
-    var leitos = A > 1.3 ? [0.25, A - 0.62] : [Math.min(0.2, A * 0.25)], baixa = A < 0.75;
-    [[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (s) { c.caixa(mad, s[0] * (L / 2 - p / 2), 0, s[1] ? Pz - p / 2 : p / 2, p, A, p); });
-    leitos.forEach(function (y) {
-      c.caixa(mad, 0, y, p / 2, L - 2 * p, 0.12, 0.025); c.caixa(mad, 0, y, Pz - p / 2, L - 2 * p, 0.12, 0.025);
-      c.caixa(mad, -L / 2 + p / 2, y, Pz / 2, 0.025, 0.12, Pz - 2 * p); c.caixa(mad, L / 2 - p / 2, y, Pz / 2, 0.025, 0.12, Pz - 2 * p);
-      var hcol = Math.min(0.16, A - y - 0.08);
-      c.caixaR(MAT.COLCHAO, 0, y + 0.04, Pz / 2, L - 2 * p - 0.01, hcol, Pz - 2 * p - 0.01, Math.min(0.04, hcol / 2.5), { k: 2 });
-      c.caixaR(MAT.ROUPA, 0, y + 0.03 + hcol, Pz / 2 + 0.05, L - 2 * p, 0.03, Pz - 2 * p - 0.2, 0.012, { k: 1 });
-    });
-    if (baixa) return "";
-    var yt = leitos[leitos.length - 1];
-    c.caixa(mad, 0, yt + 0.12, Pz - p / 2, L - 2 * p, 0.04, 0.03); c.caixa(mad, 0, yt + 0.3, Pz - p / 2, L - 2 * p, 0.04, 0.03);
-    for (i = 0; i < 4; i++) c.caixa(mad, -L / 2 + p + 0.05 + i * (L - 2 * p - 0.1) / 3, yt + 0.12, Pz - p / 2, 0.025, 0.2, 0.025);
-    if (leitos.length > 1) { var xe = L / 2 - p / 2; for (i = 1; i <= 4; i++) c.cilH(mad, xe + 0.0, i * (yt / 4.2), Pz * 0.2, 0.014, 0.36, "z", { seg: 8 }); }
-    return "";
-  };
-  G.colchao = function (c, v) {   /* colchão: corpo, faixa lateral, pillow-top e alças */
-    var L = L_(v), Pz = P_(v), A = A_(v), pt = Math.min(0.06, A * 0.25);
-    c.caixaR(MAT.COLCHAO, 0, 0, Pz / 2, L, A - pt, Pz, 0.035, { k: 2 });
-    c.caixaR(v.Acabamento, 0, (A - pt) * 0.15, Pz / 2, L + 0.004, (A - pt) * 0.7, Pz + 0.004, 0.02, { k: 1 });
-    c.caixaR(MAT.COLCHAO, 0, A - pt - 0.005, Pz / 2, L - 0.01, pt + 0.005, Pz - 0.01, Math.min(0.03, pt / 2), { k: 2 });
-    [-1, 1].forEach(function (s) { c.caixa(MAT.ROUPA, s * (L / 2 + 0.002), (A - pt) * 0.5, Pz / 2, 0.006, 0.03, 0.14); });
-    return "";
-  };
-
-  /* ---- ELETRODOMÉSTICOS ---- */
-  G.geladeira = function (c, v) {
-    var mod = norm(v.Modelo), m = /side/.test(mod) ? "sidebyside" : (/french/.test(mod) ? "frenchdoor" : (/inverse|bottom/.test(mod) ? "inverse" : "duplex"));
-    if (!reusar(c, "ra-coz-geladeira", { Largura: L_(v), Altura: A_(v), Profundidade: P_(v), Modelo: m, Acabamento: v.Acabamento })) {
-      c.caixaR(v.Acabamento, 0, 0, P_(v) / 2, L_(v), A_(v), P_(v), 0.01, { k: 1 });
-    }
-    return "";
-  };
-  G.lavadora = function (c, v) {
-    if (!reusar(c, "ra-coz-lavadora", { Largura: L_(v), Altura: A_(v), Profundidade: P_(v), Modelo: tem(v, /superior|tanquinho|top/) ? "superior" : "frontal", Corpo: v.Acabamento })) c.caixaR(v.Acabamento, 0, 0, P_(v) / 2, L_(v), A_(v), P_(v), 0.01, { k: 1 });
-    return "";
-  };
-  G.fogao = function (c, v) {   /* fogão de piso (corpo, forno com visor, painel, mesa com queimadores e trempes) ou cooktop (placa e queimadores) */
-    var L = L_(v), Pz = P_(v), A = A_(v), corpo = v.Acabamento, mq = /(\d)\s*(bocas|queimadores|zonas)/.exec(norm(v.Modelo)), nq = mq ? +mq[1] : (L > 0.7 ? 5 : 4), i;
-    function mesa(y0, w, d, z0) {
-      c.caixaR(/inducao|vitro/.test(norm(v.Modelo)) ? MAT.TELA : MAT.FUME, 0, y0, z0 + d / 2, w, 0.006, d, 0.003, { k: 1 });
-      var pos = nq === 5 ? [[-0.3, -0.25], [0.3, -0.25], [-0.3, 0.25], [0.3, 0.25], [0, 0]] : (nq === 2 ? [[-0.25, 0], [0.25, 0]] : [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]);
-      var ind = /inducao|vitro|eletric/.test(norm(v.Modelo));
-      pos.slice(0, nq).forEach(function (q) {
-        var x = q[0] * w, z = z0 + d / 2 + q[1] * d, r = Math.min(w, d) * (q[0] === 0 && q[1] === 0 ? 0.11 : 0.085);
-        if (ind) { c.torno(MAT.CROMO, x, y0 + 0.006, z, [[r, 0], [r, 0.0008], [r - 0.004, 0.0008], [r - 0.004, 0]], { seg: 24, aberto: false }); return; }
-        c.cil(MAT.PRETO, x, y0 + 0.006, z, r * 0.62, 0.014, { seg: 16 }); c.cil(MAT.PRETO, x, y0 + 0.02, z, r * 0.36, 0.008, { seg: 14 });
-        [0, 90].forEach(function (g) { c.caixa(MAT.PRETO, x, y0 + 0.024, z, g ? 0.012 : r * 2.2, 0.012, g ? r * 2.2 : 0.012); });
-      });
-    }
-    if (A < 0.3) { var ym = Math.max(0.01, A - 0.036); mesa(ym, L, Pz, 0); c.caixa(MAT.PRETO, 0, 0, Pz / 2, L - 0.06, ym, Pz - 0.06); for (i = 0; i < nq; i++) c.cil(MAT.INOX, -L / 2 + 0.08 + i * 0.04, ym + 0.006, Pz - 0.04, 0.008, 0.004, { seg: 10 }); return ""; }
-    var hm = 0.88 > A - 0.02 ? A - 0.06 : 0.86;
-    c.caixa(MAT.PRETO, 0, 0, Pz / 2 - 0.01, L - 0.04, 0.08, Pz - 0.05);
-    c.caixaR(corpo, 0, 0.08, Pz / 2, L, hm - 0.08, Pz, 0.004, { k: 1 });
-    c.parte("porta_forno", { tipo: "basculante", eixo: [0, 0.12, Pz + 0.01], angulo: 85, sentido: 1 }, function () {
-      c.caixaR(corpo, 0, 0.12, Pz + 0.0, L - 0.04, hm - 0.32, 0.02, 0.004, { k: 1 }); c.caixa(MAT.FUME, 0, 0.18, Pz + 0.016, L - 0.18, hm - 0.48, 0.008);
-      c.cilH(MAT.INOX, 0, hm - 0.24, Pz + 0.06, 0.012, L - 0.16, "x", { seg: 8 });
-      [-1, 1].forEach(function (s) { c.cilH(MAT.INOX, s * (L / 2 - 0.1), hm - 0.24, Pz + 0.03, 0.007, 0.06, "z", { seg: 5 }); });
-    });
-    c.caixa(MAT.GRAFITE, 0, 0.09, Pz + 0.001, L - 0.1, 0.03, 0.003);   // fresta da gaveta inferior
-    c.caixa(MAT.PRETO, 0, hm - 0.17, Pz - 0.06 + 0.07, L - 0.04, 0.13, 0.004);
-    for (i = 0; i < nq + 1; i++) c.cilH(MAT.INOX, -L / 2 + 0.08 + i * (L - 0.16) / nq, hm - 0.1, Pz + 0.03, 0.02, 0.03, "z", { seg: 12 });
-    mesa(hm, L - 0.02, Pz - 0.04, 0.0);
-    if (A > hm + 0.05) c.caixa(M.VIDRO, 0, hm, 0.03, L - 0.02, A - hm, 0.008);
-    return "";
-  };
-  G.forno = function (c, v) {   /* forno de embutir ou micro-ondas: corpo, porta com visor escuro e painel */
-    var L = L_(v), Pz = P_(v), A = A_(v), ac = v.Acabamento, micro = tem(v, /micro/);
-    c.caixa(MAT.PRETO, 0, 0, (Pz - 0.025) / 2, L - 0.02, A - 0.01, Pz - 0.025);
-    if (micro) {
-      c.parte("porta", { tipo: "giro", eixo: [-L / 2, A / 2, Pz], angulo: 100, sentido: -1 }, function () { c.caixaR(MAT.FUME, -0.12 * L / 2 - L * 0.06 + 0.0, 0.0, Pz - 0.025, L * 0.76, A, 0.025, 0.004, { k: 1 }); c.caixa(MAT.TELA, -L * 0.1, 0.05, Pz - 0.003, L * 0.6, A - 0.1, 0.003); });
-      c.caixaR(ac, L * 0.38, 0, Pz - 0.025, L * 0.24, A, 0.025, 0.004, { k: 1 });
-      for (var i = 0; i < 4; i++) c.cil(MAT.PRETO, L * 0.38, A * 0.7 - i * 0.05, Pz, 0.01, 0.004, { seg: 10, rotX: 90 });
-      c.caixa(MAT.TELA, L * 0.38, A * 0.85, Pz + 0.0005, L * 0.18, A * 0.1, 0.003);
-      c.caixa(ac, L * 0.255, A * 0.15, Pz + 0.012, 0.014, A * 0.7, 0.014); [0.25, 0.75].forEach(function (f) { c.caixa(ac, L * 0.255, A * f - 0.005, Pz + 0.003, 0.01, 0.01, 0.012); });
-    } else {
-      c.caixaR(ac, 0, A - 0.11, Pz - 0.025, L, 0.11, 0.025, 0.004, { k: 1 });
-      c.parte("porta", { tipo: "basculante", eixo: [0, 0.0, Pz], angulo: 85, sentido: 1 }, function () { c.caixaR(MAT.FUME, 0, 0, Pz - 0.025, L, A - 0.115, 0.025, 0.004, { k: 1 }); c.cilH(ac, 0, A - 0.16, Pz + 0.03, 0.01, L * 0.7, "x", { seg: 8 }); c.caixa(ac, -L * 0.35, A - 0.17, Pz + 0.005, 0.015, 0.02, 0.03); c.caixa(ac, L * 0.35, A - 0.17, Pz + 0.005, 0.015, 0.02, 0.03); });
-      c.cilH(MAT.PRETO, -L * 0.3, A - 0.055, Pz + 0.008, 0.02, 0.02, "z", { seg: 12 }); c.cilH(MAT.PRETO, L * 0.3, A - 0.055, Pz + 0.008, 0.02, 0.02, "z", { seg: 12 });
-      c.caixa(MAT.TELA, 0, A - 0.075, Pz + 0.0, 0.12, 0.04, 0.003);
-      for (var kk = 0; kk < 5; kk++) c.caixa(MAT.PRETO, 0, 0.012 + kk * 0.009, Pz + 0.0, L * 0.6, 0.003, 0.004);
-    }
-    return "";
-  };
-  G.lavaLoucas = function (c, v) {
-    var L = L_(v), Pz = P_(v), A = A_(v), ac = v.Acabamento;
-    c.caixa(MAT.PRETO, 0, 0, Pz / 2 - 0.02, L - 0.04, 0.08, Pz - 0.05);
-    c.caixaR(ac, 0, 0.08, Pz / 2, L, A - 0.08, Pz - 0.02, 0.004, { k: 1 });
-    c.parte("porta", { tipo: "basculante", eixo: [0, 0.09, Pz], angulo: 85, sentido: 1 }, function () {
-      c.caixaR(ac, 0, 0.09, Pz - 0.02, L - 0.01, A - 0.22, 0.02, 0.004, { k: 1 }); c.caixa(MAT.PRETO, 0, A - 0.2, Pz - 0.002, L - 0.01, 0.07, 0.004);
-      c.cilH(MAT.INOX, 0, A - 0.17, Pz + 0.025, 0.008, L * 0.5, "x", { seg: 8 });
-      [-1, 1].forEach(function (s) { c.cilH(MAT.INOX, s * L * 0.23, A - 0.17, Pz + 0.0125, 0.005, 0.025, "z", { seg: 5 }); });
-    });
-    c.caixa(MAT.TELA, L * 0.25, A - 0.1, Pz - 0.0, 0.14, 0.03, 0.003);
-    for (var kb = 0; kb < 4; kb++) c.cil(MAT.CROMO, -L * 0.3 + kb * 0.05, A - 0.105, Pz, 0.009, 0.005, { seg: 10, rotX: 90 });
-    for (var kv = 0; kv < 3; kv++) c.caixa(MAT.GRAFITE, 0, 0.02 + kv * 0.015, Pz - 0.0, L * 0.5, 0.006, 0.004);
-    return "";
-  };
-  G.coifa = function (c, v) {   /* coifa de parede (campânula + chaminé) ou depurador plano */
-    var L = L_(v), Pz = P_(v), A = A_(v), ac = v.Acabamento;
-    if (A < 0.25 || tem(v, /depurador|embutir|slim/)) { c.caixaR(ac, 0, 0, Pz / 2, L, A, Pz, 0.004, { k: 1 }); c.caixa(MAT.FUME, 0, -0.0, Pz / 2, L - 0.1, 0.004, Pz - 0.06); c.caixa(MAT.PRETO, 0, A * 0.4, Pz + 0.0, L * 0.3, 0.02, 0.004); return ""; }
-    var hc = Math.min(0.18, A * 0.35);
-    c.caixaR(ac, 0, 0, Pz / 2, L, 0.05, Pz, 0.004, { k: 1 });
-    c.tronco(ac, 0, 0.05, 0.14, L, Pz * 0.56, 0.3, 0.22, hc, {});
-    c.caixa(MAT.INOX, 0, 0.002, Pz / 2, L - 0.04, 0.002, Pz - 0.04);
-    c.caixa(ac, 0, 0.05 + hc, 0.12, 0.28, A - 0.05 - hc, 0.24);
-    c.caixa(MAT.PRETO, 0, 0.015, Pz + 0.001, L * 0.25, 0.02, 0.002);
-    for (var kf = 0; kf < 7; kf++) c.caixa(MAT.GRAFITE, -L * 0.36 + kf * L * 0.12, -0.001, Pz * 0.45, L * 0.09, 0.003, Pz * 0.6);   // filtro de alumínio sob a campânula
-    [-1, 1].forEach(function (s) { c.cil(MAT.LACA, s * L * 0.3, 0.0, Pz * 0.8, 0.012, 0.004, { seg: 8 }); });   // luzes
-    for (var kb = 0; kb < 3; kb++) c.cil(MAT.CROMO, -L * 0.1 + kb * 0.04, 0.016, Pz + 0.003, 0.007, 0.004, { seg: 8, rotX: 90 });
-    c.caixa(MAT.GRAFITE, 0, 0.05 + hc + (A - 0.05 - hc) * 0.5, 0.12, 0.282, 0.004, 0.242);   // junta do 2º estágio (telescópico)
-    return "";
-  };
-  G.tv = function (c, v) {   /* TV: tela, moldura fina, corpo traseiro e, se a ficha é funda, base */
-    var L = L_(v), Pz = P_(v), A = A_(v), comBase = Pz > 0.12, hb = comBase ? Math.min(0.08, A * 0.1) : 0, ht = A - hb, ze = comBase ? Pz / 2 - 0.02 : 0;
-    if (comBase) { c.caixaR(MAT.PRETO, 0, 0, Pz / 2, Math.min(0.4, L * 0.35), 0.012, Pz, 0.004, { k: 1 }); c.caixa(MAT.PRETO, 0, 0.012, Pz / 2, 0.06, hb + 0.06, 0.03); }
-    var dTela = comBase ? 0.03 : Math.min(0.025, Pz * 0.45), dCorpo = comBase ? 0.04 : Pz - dTela, zt = comBase ? ze : dCorpo;
-    c.caixaR(MAT.PRETO, 0, hb, zt + dTela / 2, L, ht, dTela, 0.004, { k: 1 });
-    c.caixa(MAT.TELA, 0, hb + 0.008, zt + dTela - 0.0015, L - 0.016, ht - 0.03, 0.002);
-    c.caixaR(MAT.PRETO, 0, hb + ht * 0.2, zt - dCorpo / 2 + 0.001, L * 0.62, ht * 0.55, dCorpo, Math.min(0.01, dCorpo / 3), { k: 1 });
-    return "";
-  };
-  G.arCond = function (c, v) {   /* evaporadora de parede: corpo, aleta de saída inclinada, grade de entrada e visor */
-    var L = L_(v), Pz = P_(v), A = A_(v), ac = v.Acabamento;
-    c.caixaR(ac, 0, 0.03, Pz / 2, L, A - 0.03, Pz, Math.min(0.04, Pz / 3), { k: 3 });
-    c.caixaR(ac, 0, 0.0, Pz * 0.62, L - 0.06, 0.03, Pz * 0.6, 0.01, { k: 1, rotX: -14 });
-    for (var i = 0; i < 8; i++) c.caixa(MAT.GRAFITE, 0, A - 0.004, Pz * 0.15 + i * Pz * 0.09, L - 0.1, 0.004, 0.006);
-    c.caixa(MAT.TELA, L * 0.3, A * 0.42, Pz + 0.0, 0.05, 0.02, 0.002);
-    return "";
-  };
-
-  /* ---- ILUMINAÇÃO E DECORAÇÃO ---- */
-  function cupula(c, mat, y0, rb, rt, h, seg, ez) { c.torno(mat, 0, y0, 0, [[rb, 0], [rt, h], [rt - 0.004, h], [rb - 0.004, 0.0]], { seg: seg || 28, ez: ez || 1 }); }
-  G.lumPiso = function (c, v) {   /* luminária de piso: base, haste e cúpula (ou arco com cúpula pendurada) */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, cu = v.Acabamento, r = Math.min(L, Pz) / 2;
-    if (tem(v, /arco/)) {
-      c.caixaR(MAT.MARMORE, -L / 2 + 0.17, 0, 0, 0.32, 0.06, Math.min(0.3, Pz * 0.6), 0.01, { k: 1 });
-      var n = 10, R = (L - 0.34) / 2, x0 = -L / 2 + 0.17;
-      c.cil(es, x0, 0.06, 0, 0.012, A * 0.55, { seg: 8 });
-      for (var i = 0; i < n; i++) { var a0 = Math.PI * i / n, a1 = Math.PI * (i + 1) / n, xa = x0 + R - Math.cos(a0) * R, ya = A * 0.6 + Math.sin(a0) * (A * 0.36), xb = x0 + R - Math.cos(a1) * R, yb = A * 0.6 + Math.sin(a1) * (A * 0.36);
-        var len = Math.sqrt((xb - xa) * (xb - xa) + (yb - ya) * (yb - ya)), ang = Math.atan2(yb - ya, xb - xa) * 180 / Math.PI;
-        c.cil(es, (xa + xb) / 2, (ya + yb) / 2, 0, 0.011, len + 0.004, { seg: 8, centro: true, rotZ: ang - 90 }); }
-      var rc = Pz / 2 - 0.004; c.torno(cu, L / 2 - rc, A * 0.45, 0, [[rc, 0], [rc * 0.6, 0.15], [0.03, 0.17], [0, 0.18]], { seg: 24 });
-      return "centro";
-    }
-    c.cil(es, 0, 0, 0, r * 0.75, 0.025, { seg: 24 }); c.cil(es, 0, 0.025, 0, 0.011, A - 0.3, { seg: 8 });
-    cupula(c, cu, A - 0.32, r, r * 0.72, 0.32, 28);
-    return "centro";
-  };
-  G.pendente = function (c, v) {   /* pendente: canopla no teto (A), cabo e cúpula (domo, cone ou globo) */
-    var L = L_(v), Pz = P_(v), A = A_(v), cu = v.Acabamento, r = Math.min(L, Pz) / 2, hc = Math.min(A * 0.45, r * 1.2), mod = norm(v.Modelo);
-    if (L > 1.6 * Pz) {   /* pendente linear: barra com difusor e dois cabos */
-      var hb2 = Math.min(0.08, A * 0.3);
-      c.caixaR(cu, 0, 0, 0, L, hb2, Pz, Math.min(0.01, hb2 / 3), { k: 1 }); c.caixa(MAT.ACRILICO, 0, -0.0, 0, L - 0.02, 0.002, Pz - 0.02);
-      [-1, 1].forEach(function (s) { c.cil(MAT.PRETO, s * (L / 2 - 0.1), hb2, 0, 0.002, A - hb2 - 0.02, { seg: 6 }); c.cil(v.Estrutura, s * (L / 2 - 0.1), A - 0.02, 0, 0.04, 0.02, { seg: 14 }); });
-      return "centro";
-    }
-    c.cil(v.Estrutura, 0, A - 0.025, 0, 0.06, 0.025, { seg: 18 }); c.cil(MAT.PRETO, 0, hc, 0, 0.002, A - 0.025 - hc, { seg: 6 });
-    if (/globo|bola|esfer/.test(mod)) c.elipsoide(M.VIDRO, 0, hc / 2, 0, L / 2, hc / 2, Pz / 2, { seg: 24 });
-    else if (/cone|funil/.test(mod)) cupula(c, cu, 0, r, 0.03, hc, 28);
-    else c.torno(cu, 0, 0, 0, [[r, 0], [r * 0.96, hc * 0.35], [r * 0.75, hc * 0.75], [r * 0.3, hc * 0.98], [0, hc], [0, hc - 0.003], [r * 0.3 - 0.004, hc * 0.98 - 0.003], [r * 0.75 - 0.004, hc * 0.75 - 0.003], [r * 0.96 - 0.004, hc * 0.35], [r - 0.004, 0.0]], { seg: 28 });
-    c.elipsoide(MAT.ACRILICO, 0, Math.min(0.06, hc * 0.4), 0, 0.03, 0.04, 0.03, { seg: 10 });
-    return "centro";
-  };
-  G.abajur = function (c, v) {   /* abajur: base torneada, haste e cúpula de tecido */
-    var L = L_(v), Pz = P_(v), A = A_(v), r = L / 2, ez = Pz / L, hb = A * 0.45;   /* cúpula oval quando a ficha é mais larga que funda */
-    c.torno(v.Estrutura, 0, 0, 0, [[r * 0.45, 0], [r * 0.5, hb * 0.3], [r * 0.38, hb * 0.8], [0.012, hb]], { seg: 22, ez: ez });
-    c.cil(MAT.CROMO, 0, hb, 0, 0.006, A * 0.2, { seg: 6 });
-    cupula(c, v.Acabamento, A - A * 0.38, r, r * 0.7, A * 0.38, 28, ez);
-    return "centro";
-  };
-  G.plafon = function (c, v) {   /* plafon (disco com difusor), spot ou trilho com spots — a caixa vai do ponto mais baixo (0) ao teto (A) */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, mod = norm(v.Modelo), i;
-    if (/trilho/.test(mod) && L > 0.3) {
-      var hr = Math.min(0.03, A * 0.45), n = cl(Math.round(L / 0.3), 2, 6);
-      c.caixa(es, 0, A - hr, 0, L, hr, Math.min(Pz, 0.035));
-      for (i = 0; i < n; i++) {
-        var x = -L / 2 + L * (i + 0.5) / n;
-        if (A > 0.1) { c.cil(es, x, A - hr - 0.04, 0, 0.012, 0.04, { seg: 8 }); c.cil(es, x, 0, 0, Math.min(0.03, Pz / 2 - 0.002), A - hr - 0.04, { seg: 14 }); }
-        else c.cilH(es, x, (A - hr) / 2 + 0.0005, 0, Math.max(0.004, (A - hr) / 2), Math.min(0.08, Pz), "z", { seg: 12 });
-      }
-      return "centro";
-    }
-    if (/spot/.test(mod) || L < 0.2) { c.cil(es, 0, A - Math.min(0.015, A * 0.2), 0, Math.min(L, Pz) / 2, Math.min(0.015, A * 0.2), { seg: 20 }); c.cil(es, 0, 0, 0, Math.min(L, Pz) / 2 * 0.7, A - Math.min(0.015, A * 0.2), { seg: 18 }); return "centro"; }
-    if (Math.abs(L - Pz) > 0.1) { c.caixaR(es, 0, 0, 0, L, A, Pz, Math.min(0.01, A / 3), { k: 1 }); c.caixa(MAT.ACRILICO, 0, -0.0, 0, L - 0.02, 0.002, Pz - 0.02); return "centro"; }
-    c.cil(es, 0, A * 0.5, 0, L / 2, A * 0.5, { seg: 36 });
-    c.torno(MAT.ACRILICO, 0, 0, 0, [[L / 2 - 0.01, A * 0.5], [L / 2 * 0.8, A * 0.15], [0, 0]], { seg: 36 });
-    return "centro";
-  };
-  G.cortina = function (c, v) {   /* cortina de tecido pregueado no trilho ou persiana/rolô (tubo, tela e barra) */
-    var L = L_(v), Pz = P_(v), A = A_(v), tec = v.Acabamento;
-    if (tem(v, /persiana|rolo|romana|blackout rolo/)) {
-      var hbd = Math.min(0.09, A * 0.05);   /* bandô (caixa do rolo) no topo, tela descendo e barra de peso embaixo */
-      c.caixaR(MAT.LACA, 0, A - hbd, Pz / 2, L, hbd, Pz, 0.004, { k: 1 }); c.cilH(MAT.PRETO, 0, A - hbd / 2, Pz * 0.5, Math.min(0.025, hbd / 2 - 0.004), L - 0.04, "x", { seg: 12 });
-      c.caixa(tec, 0, 0.03, Pz * 0.6, L - 0.03, A - hbd - 0.03, 0.003); c.caixaR(MAT.PRETO, 0, 0.0, Pz * 0.6, L - 0.03, 0.03, Math.min(0.016, Pz * 0.3), 0.006, { k: 1 });
-      return "";
-    }
-    var rv = Math.min(0.012, Pz * 0.15);
-    c.cilH(v.Estrutura, 0, A - 0.02, Pz * 0.5, rv, L - 0.02, "x", { seg: 10 });
-    [-1, 1].forEach(function (s) { c.cil(v.Estrutura, s * (L / 2 - 0.01), A - 0.02, Pz * 0.5, rv * 1.6, 0.02, { seg: 10, rotZ: 90, centro: true }); c.caixa(v.Estrutura, s * (L / 2 - 0.1), A - 0.04, Pz * 0.25, 0.015, 0.03, Pz * 0.5); });
-    var n = cl(Math.round(L / 0.11), 6, 40), amp = Math.max(0.005, Pz * 0.45 - 0.005), frente = [], tras = [], k;
-    for (k = 0; k <= n * 4; k++) { var x = -L / 2 + 0.02 + (L - 0.04) * k / (n * 4), z = Pz * 0.5 + Math.sin(k / 4 * Math.PI * 2) * amp; frente.push([x, z + 0.004]); tras.push([x, z - 0.004]); }
-    c.prisma(tec, 0, 0.01, 0, frente.concat(tras.reverse()), A - 0.05);
-    return "";
-  };
-  G.espelho = function (c, v) {   /* espelho na parede: moldura e vidro (redondo, oval, orgânico ou retangular) */
-    var L = L_(v), Pz = P_(v), A = A_(v), mol = v.Estrutura, mod = norm(v.Modelo), e = Math.max(0.006, Pz);
-    if (/redond|oval|organic|circ/.test(mod)) {
-      c.prisma(mol, 0, A / 2, 0, Mob.contornoElipse(L / 2, A / 2, 48), e * 0.7, { rotX: 90 });
-      c.prisma(MAT.ESPELHO, 0, A / 2, 0, Mob.contornoElipse(L / 2 - 0.018, A / 2 - 0.018, 48), e, { rotX: 90 });
-    } else {
-      c.caixa(mol, 0, 0, e * 0.35, L, A, e * 0.7);
-      c.caixa(MAT.ESPELHO, 0, 0.02, e * 0.7 + 0.0015, L - 0.04, A - 0.04, 0.003);
-    }
-    return "";
-  };
-  G.vaso = function (c, v) {   /* vaso decorativo (e planta artificial, se for o caso) */
-    var L = L_(v), Pz = P_(v), A = A_(v), mat = v.Acabamento, r = Math.min(L, Pz) / 2, comPlanta = tem(v, /planta|artificial|folha|arvore|costela|samambaia|ficus|oliveira/), hv = comPlanta ? A * 0.4 : A;
-    c.torno(mat, 0, 0, 0, [[r * 0.6, 0], [r * 0.95, hv * 0.35], [r, hv * 0.6], [r * 0.7, hv * 0.92], [r * 0.72, hv], [r * 0.66, hv], [r * 0.64, hv * 0.92]], { seg: 24 });
-    if (comPlanta) {
-      c.cil(MAT.TERRA, 0, hv * 0.9, 0, r * 0.62, hv * 0.06, { seg: 18 });
-      var rnd = Mob.sorteio(9), nf = 14;
-      for (var i = 0; i < nf; i++) c.lamina(i % 3 ? "folha verde" : "folha verde escura", Math.cos(i * 2.4) * 0.01, hv * 0.95, Math.sin(i * 2.4) * 0.01, (A - hv) * (0.95 + rnd() * 0.15), r * 0.45, { rotY: i * 360 / nf + rnd() * 15, inclina: 80 + rnd() * 8, curva: 25 + rnd() * 20, seg: 6 });
-    }
-    return "centro";
-  };
-  G.quadro = function (c, v) {   /* quadro/painel: moldura, tela e a arte em faixas de cor */
-    var L = L_(v), Pz = P_(v), A = A_(v), e = Math.max(0.02, Pz), mol = v.Estrutura;
-    c.caixa(mol, 0, 0, e / 2, L, A, e);
-    c.caixa("laca branca", 0, 0.03, e + 0.0005, L - 0.06, A - 0.06, 0.002);
-    var cores = [v.Acabamento, "tecido terracota", "tecido azul", "tecido bege"], rnd = Mob.sorteio(Math.round(L * 100 + A * 10));
-    for (var i = 0; i < 3; i++) c.caixa(cores[i % cores.length], -L / 4 + rnd() * L / 2 * 0.5, 0.08 + rnd() * A * 0.4, e + 0.0015, (L - 0.2) * (0.25 + rnd() * 0.3), (A - 0.2) * (0.2 + rnd() * 0.35), 0.001);
-    return "";
-  };
-  G.tapete = function (c, v) {
-    reusar(c, "ra-mob-tapete", { Formato: tem(v, /redond/) ? "redondo" : "retangular", Largura: L_(v), Profundidade: P_(v), Espessura: Math.max(0.0005, A_(v) - 0.0015), Miolo: v.Acabamento, Borda: v.Detalhe });
-    return "centro";
-  };
-  G.espreguicadeira = function (c, v) {   /* espreguiçadeira (estrutura, rodas, colchonete, encosto inclinado) ou poltrona externa de corda */
-    var L = L_(v), Pz = P_(v), A = A_(v), es = v.Estrutura, tec = v.Acabamento;
-    if (Pz < 1.2) return G.varanda(c, { Largura: L, Profundidade: Pz, Altura: A, Modelo: "poltrona", Estrutura: es, Acabamento: tec, Detalhe: v.Detalhe });
-    var hs = Math.min(0.32, A * 0.85), Le = Math.min(0.75, Pz * 0.38), z0 = -Pz / 2;
-    [-1, 1].forEach(function (s) {
-      var x = s * (L / 2 - 0.02);
-      c.caixa(es, x, hs - 0.05, z0 + Le + (Pz - Le) / 2, 0.035, 0.035, Pz - Le);
-      c.cil(es, x, 0, z0 + Le + 0.05, 0.018, hs - 0.04, { seg: 8 }); c.cil(es, x, 0, Pz / 2 - 0.08, 0.018, hs - 0.04, { seg: 8 });
-      c.cil(MAT.BORRACHA, x, 0.04, Pz / 2 - 0.08, 0.04, 0.03, { seg: 12, rotZ: 90, centro: true });
-    });
-    c.caixaR(tec, 0, hs - 0.02, z0 + Le + (Pz - Le) / 2, L - 0.04, 0.07, Pz - Le - 0.02, 0.03, { k: 2 });
-    var dzB = Le - 0.05, dyB = A - 0.04 - hs, lb = Math.sqrt(dzB * dzB + dyB * dyB), phi = Math.atan2(dzB, dyB) * 180 / Math.PI;   /* encosto inclinado: da dobradiça (fim do assento) ao topo */
-    c.caixaR(tec, 0, hs - 0.02, z0 + Le, L - 0.04, lb, 0.07, 0.03, { k: 2, rotX: -phi });
-    [-1, 1].forEach(function (s) { c.caixa(es, s * (L / 2 - 0.02), hs - 0.05, z0 + Le, 0.035, lb, 0.035, { rotX: -phi }); });
-    return "centro";
-  };
-
-  /* =================================================================== AS 64 CATEGORIAS
-   * cat: [gerador, nome da família, tipo de acabamento principal (tec|mad|metal|tampo|louca|eletro|lum), quantos lugares (sofá) ] */
-  var CAT = {
-    "sofa-2-lugares": ["sofa", "Sofá 2 lugares", "tec", 2], "sofa-3-lugares": ["sofa", "Sofá 3 lugares", "tec", 3], "sofa-retratil-reclinavel": ["retratil", "Sofá retrátil e reclinável", "tec"],
-    "sofa-canto-chaise": ["chaise", "Sofá de canto ou com chaise", "tec"], "sofa-espera-longarina": ["longarina", "Longarina de espera", "tec"], "poltrona": ["poltrona", "Poltrona", "tec"],
-    "poltrona-externa-espreguicadeira": ["espreguicadeira", "Espreguiçadeira e poltrona externa", "tec"], "puff-banco": ["puff", "Puff e banco estofado", "tec"],
-    "cadeira-jantar": ["cadeira", "Cadeira de jantar", "tec"], "cadeira-escritorio-giratoria": ["giratoria", "Cadeira de escritório giratória", "tec"], "cadeira-visitante-fixa": ["visitante", "Cadeira de visitante (fixa)", "tec"],
-    "banqueta-bancada": ["banqueta", "Banqueta de bancada", "tec"], "mesa-cadeira-varanda-gourmet": ["varanda", "Mesa e cadeira de varanda / gourmet", "tampo"],
-    "mesa-centro": ["mesaCentro", "Mesa de centro", "tampo"], "mesa-lateral": ["mesaLateral", "Mesa lateral", "tampo"],
-    "mesa-jantar-4": ["mesaJantar", "Mesa de jantar 4 lugares", "tampo"], "mesa-jantar-6": ["mesaJantar", "Mesa de jantar 6 lugares", "tampo"], "mesa-jantar-8": ["mesaJantar", "Mesa de jantar 8 lugares", "tampo"],
-    "mesa-reuniao-4-lugares": ["mesaReuniao", "Mesa de reunião 4 lugares", "tampo"], "mesa-reuniao-6-lugares": ["mesaReuniao", "Mesa de reunião 6 lugares", "tampo"],
-    "mesa-reuniao-8-lugares": ["mesaReuniao", "Mesa de reunião 8 lugares", "tampo"], "mesa-reuniao-10-lugares": ["mesaReuniao", "Mesa de reunião 10 lugares", "tampo"],
-    "escrivaninha-home-office": ["escrivaninha", "Escrivaninha / home office", "tampo"], "mesa-escritorio-reta-L": ["escrivaninha", "Mesa de escritório (reta ou em L)", "tampo"],
-    "balcao-recepcao": ["recepcao", "Balcão de recepção", "mad"], "maca-consultorio-mesa-clinica": ["maca", "Maca de consultório", "tec"],
-    "rack-painel-tv": ["rack", "Rack e painel de TV", "mad"], "aparador": ["aparador", "Aparador", "mad"], "buffet-bar": ["buffet", "Buffet e bar", "mad"], "criado-mudo": ["criado", "Criado-mudo", "mad"],
-    "cabeceira-painel": ["cabeceira", "Cabeceira e painel de cama", "tec"], "guarda-roupa-pronto": ["guardaRoupa", "Guarda-roupa", "mad"], "comoda-sapateira": ["comoda", "Cômoda e sapateira", "mad"],
-    "estante-livros": ["estante", "Estante de livros", "mad"], "estante-industrial-metal": ["estanteMetal", "Estante industrial (metal)", "mad"], "nicho-prateleira-modular": ["nicho", "Nicho e prateleira", "mad"],
-    "gaveteiro-arquivo": ["gaveteiro", "Gaveteiro e arquivo", "mad"], "armario-baixo-escritorio": ["armario", "Armário de escritório", "mad"], "vitrine-expositor-loja": ["vitrine", "Vitrine e expositor", "mad"],
-    "cabideiro-hall-banco-hall": ["cabideiro", "Cabideiro e banco de hall", "mad"], "tanque-lavanderia-gabinete": ["tanque", "Tanque com gabinete", "mad"],
-    "cama-casal": ["cama", "Cama de casal", "tec"], "cama-queen": ["cama", "Cama queen", "tec"], "cama-king": ["cama", "Cama king", "tec"], "cama-solteiro": ["cama", "Cama de solteiro", "tec"],
-    "beliche-cama-infantil": ["beliche", "Beliche e cama infantil", "mad"], "colchao": ["colchao", "Colchão", "tec"],
-    "geladeira": ["geladeira", "Geladeira", "eletro"], "fogao-cooktop": ["fogao", "Fogão e cooktop", "eletro"], "forno-embutir-micro-ondas": ["forno", "Forno de embutir e micro-ondas", "eletro"],
-    "lava-loucas": ["lavaLoucas", "Lava-louças", "eletro"], "coifa-depurador": ["coifa", "Coifa e depurador", "eletro"], "lava-seca-maquina": ["lavadora", "Lava e seca", "eletro"],
-    "tv": ["tv", "TV", "eletro"], "ar-condicionado-split": ["arCond", "Ar-condicionado split (evaporadora)", "eletro"],
-    "luminaria-piso": ["lumPiso", "Luminária de piso", "lum"], "luminaria-pendente": ["pendente", "Luminária pendente", "lum"], "abajur-mesa": ["abajur", "Abajur", "lum"],
-    "plafon-spot-trilho": ["plafon", "Plafon, spot e trilho", "lum"], "cortina-persiana": ["cortina", "Cortina e persiana", "tec"], "espelho-decorativo": ["espelho", "Espelho decorativo", "mad"],
-    "vaso-planta-decorativa": ["vaso", "Vaso e planta decorativa", "louca"], "quadro-painel-decorativo": ["quadro", "Quadro e painel decorativo", "tec"], "tapete": ["tapete", "Tapete", "tec"]
-  };
-  /* HORAS DE MONTAGEM (marceneiro SINAPI 88273, h) — PROVISÓRIO RA, sem produtividade com fonte (DUVIDAS-INTERNAS.md §4):
-     o lado conservador (na dúvida, o maior), a medir na obra. 0 = a peça chega pronta (estofado, eletro de piso, tapete, vaso):
-     a linha sai com quantidade zero e fica fora do orçamento, dita na lista. Luminária e eletro embutido: a instalação é da elétrica/hidráulica. */
-  var HORAS = { sofa: 0.5, chaise: 1, retratil: 1, poltrona: 0.5, longarina: 1, puff: 0, cadeira: 0.5, giratoria: 0.5, visitante: 0.5, banqueta: 0.5, varanda: 0.5,
-    mesaCentro: 1, mesaLateral: 0.5, mesaJantar: 2, mesaReuniao: 3, escrivaninha: 2, recepcao: 4, maca: 1, rack: 3, aparador: 2, buffet: 3, criado: 1.5, cabeceira: 2,
-    guardaRoupa: 6, comoda: 3, estante: 3, estanteMetal: 2, nicho: 1, gaveteiro: 1.5, armario: 3, vitrine: 3, cabideiro: 1, tanque: 2, cama: 2, beliche: 4, colchao: 0,
-    geladeira: 0, lavadora: 0, fogao: 0, forno: 1, lavaLoucas: 1, coifa: 2, tv: 1, arCond: 0, lumPiso: 0, pendente: 0, abajur: 0, plafon: 0, cortina: 1, espelho: 1, vaso: 0, quadro: 0.5, tapete: 0, espreguicadeira: 0 };
-  /* a categoria da biblioteca (Navegador) */
-  function catBib(cat) {
-    if (/geladeira|fogao|forno|lava-loucas|coifa|tanque/.test(cat)) return "cozinha";
-    if (/lava-seca|tv|ar-condicionado/.test(cat)) return "equipamento";
-    if (/luminaria|abajur|plafon/.test(cat)) return "luminaria";
-    if (/varanda|espreguicadeira/.test(cat)) return "lazer";
-    return "mobiliario";
-  }
-  /* o acabamento de cada tipo, pela ficha */
-  function acabamentos(cat, kind, p) {
-    var t = textoDe(p), c = corPeca(p), o = {};
-    if (kind === "tec") { o.Acabamento = cat === "cortina-persiana" ? tecCor(c, M.LINHO) : tecidoDe(p); o.Estrutura = pesDe(p); o.Detalhe = /cabeceira|cama/.test(cat) ? madeiraDe(p, M.MDF_NOG) : (o.Acabamento === "tecido terracota" ? "tecido bege" : "tecido terracota"); if (/cama/.test(cat)) { o.Acabamento = tecidoDe(p); o.Detalhe = tecidoDe(p); } }
-    else if (kind === "mad") { o.Acabamento = madeiraDe(p); o.Estrutura = metalDe(p); o.Detalhe = /bicolor|com tampo|tampo/.test(t) ? tampoDe(p, madeiraDe(p, M.MDF_FREI)) : o.Acabamento; if (/guarda-roupa/.test(cat)) o.Detalhe = /branc/.test(t) ? M.MDF_BR : o.Acabamento; }
-    else if (kind === "tampo") { o.Acabamento = tampoDe(p); o.Estrutura = /madeira|eucalipto|tauari|pinus/.test(norm(p.m)) && !/(pes?|estrutura|base) (de |em )?(metal|aco|ferro)/.test(t) ? madeiraDe(p, MAT.ESC) : metalDe(p); o.Detalhe = tampoDe(p, M.MDF_FREI); }
-    else if (kind === "eletro") { o.Acabamento = /pret|black|grafite/.test(t) && !/inox/.test(norm(p.n)) ? (/vidro/.test(t) ? MAT.FUME : MAT.GRAFITE) : (/branc|white/.test(t) && !/inox/.test(norm(p.n)) ? MAT.LACA : MAT.INOX); o.Estrutura = MAT.PRETO; o.Detalhe = MAT.PRETO; }
-    else if (kind === "lum") { o.Acabamento = /vidro|cristal|acrilic/.test(t) ? M.VIDRO : (/palha|rattan|vime|bambu|fibra natural/.test(t) ? M.RATTAN : (/tecido|linho|cupula/.test(t) ? tecCor(c, M.LINHO) : metalDe(p))); o.Estrutura = metalDe(p); o.Detalhe = MAT.PRETO; }
-    else { o.Acabamento = /ceramica|terracota/.test(t) ? MAT.CERAMICA : (/concreto|cimento/.test(t) ? M.CONCRETO : (/vidro/.test(t) ? M.VIDRO : (/metal|aco/.test(t) ? metalDe(p) : "louça branca"))); o.Estrutura = MAT.PRETO; o.Detalhe = MAT.PRETO; }
-    if (cat === "espelho-decorativo" || cat === "quadro-painel-decorativo") { o.Estrutura = /madeira|mdf|freijo|carvalho|nogueira/.test(t) ? madeiraDe(p) : metalDe(p); if (cat === "quadro-painel-decorativo") o.Acabamento = tecCor(c, "tecido verde"); }
-    if (cat === "vaso-planta-decorativa" && /planta|artificial/.test(t) && o.Acabamento === "louça branca") o.Acabamento = MAT.CERAMICA;
-    return o;
-  }
-  /* o MODELO (variante) da peça: o texto que o gerador olha (redonda, correr, cooktop, 5 bocas, palha…) — o nome comercial manda */
-  function modeloDe(cat, p) {
-    var n = norm(p.n), t = textoDe(p), parts = [];
-    [/redond/, /oval/, /organic/, /quadrad/, /retangul/, /pedestal|tulipa|saarinen/, /cavalete|trapezio/, /correr/, /abrir/, /espelh/, /esquerd/, /direit/, /\bl\b|em l\b|canto/, /bau/, /banco/,
-     /sapateir/, /gaveta/, /ripad|friso/, /palito/, /adega|bar\b|garraf/, /cooktop/, /inducao/, /vitro/, /micro/, /depurador/, /side/, /french/, /inverse|bottom freezer/, /superior|tanquinho/,
-     /persiana|rolo|romana/, /arco/, /globo|bola|esfer/, /cone|funil/, /trilho/, /spot/, /planta|artificial/, /\bcadeira|\bpoltrona/, /treno/, /3 pes|tripe/].forEach(function (re) { var m = re.exec(n); if (m) parts.push(m[0]); });
-    var nb = /(\d)\s*(bocas|queimadores|zonas)/.exec(t); if (nb) parts.push(nb[0]);
-    var np = /(\d+)\s*portas?/.exec(n); if (np) parts.push(np[0]);
-    if (cat === "cadeira-jantar") parts.push(/concha|polipropileno|eames|charles|tulip|eiffel/.test(t) ? "concha" : (/palha|rattan|tela|junco/.test(t) ? "palha" : (/estofad|tecido|linho|veludo|couro|boucle/.test(t) ? "estofada" : "madeira")));
-    if (cat === "fogao-cooktop" && !/cooktop/.test(n) && /cooktop/.test(t)) parts.push("cooktop");
-    return parts.join(" ");
-  }
-  function fmtCm(m) { return String(Math.round(m * 1000) / 10).replace(".", ","); }
-  function fmtR(v) { var s = (Math.round(v * 100) / 100).toFixed(2).split("."); return "R$ " + s[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + s[1]; }
-  var NOME_EST = { contemporaneo: "contemporâneo", moderno: "moderno", industrial: "industrial", escandinavo: "escandinavo", minimalista: "minimalista", classico: "clássico", rustico: "rústico", boho: "boho", retro: "retrô" };
-
-  /* PREÇO PROVISÓRIO (revisão A1, 20/10/2026): 113 peças (87 de alto padrão "sob consulta") estão com o MAIOR preço da categoria.
-     A regra RA manda orçar (incerto = o mais alto), mas a tela e o orçamento têm de dizer "provisório — cotar com o fornecedor" e por quê. */
-  function provisorio(p) { return p.pt === "provisorio-maior-da-categoria" || /^\s*provis/i.test(String(p.pf || "")); }
-  function motivoPreco(p) {
-    if (!provisorio(p)) return "";
-    var m = /\(([^)]*)\)/.exec(String(p.pf || "")), dentro = m ? m[1] : "";
-    if (/sob consulta/i.test(dentro)) return "fabricante " + dentro + ", sem preço público; valor = o maior preço de varejo lido da categoria";
-    return "peça sem preço público; valor = o maior preço lido na categoria" + (dentro ? " (" + dentro + ")" : "");
-  }
-  var PECAS_POR_CAT = {}, PECA = {};
-  D.pecas.forEach(function (p) { (PECAS_POR_CAT[p.c] = PECAS_POR_CAT[p.c] || []).push(p); PECA[p.id] = p; });
-  var FAMS = [];
-  D.categorias.forEach(function (cat) {
-    var cfg = CAT[cat], pecas = (PECAS_POR_CAT[cat] || []).slice();
-    if (!cfg || !pecas.length) return;
-    pecas.sort(function (a, b) { return a.L - b.L || a.pr - b.pr; });   /* ordenadas pela largura: a lista de troca lê da menor para a maior */
-    var gid = cfg[0], gen = G[gid], kind = cfg[2], p0 = pecas[0], a0 = acabamentos(cat, kind, p0);
-    var USUAL = "Medida da ficha do fabricante (tipo)";
-    var params = [
-      P("Largura", "comprimento", p0.L, "Dimensões", USUAL + " — ao longo da parede (X)."), P("Profundidade", "comprimento", p0.P, "Dimensões", USUAL + " — da parede para a frente (Z)."),
-      P("Altura", "comprimento", p0.A, "Dimensões", USUAL + " — do piso ao topo."), P("Assento", "comprimento", 0, "Dimensões", "Altura do assento (ficha); 0 = a usual da categoria"),
-      P("Espessura_tampo", "comprimento", 0, "Dimensões", "Espessura do tampo (ficha); 0 = a usual"), P("Altura_colchao", "comprimento", 0, "Dimensões", "Altura do colchão (cama completa); 0 = 26 cm"),
-      P("Lugares", "inteiro", cfg[3] || 0, "Construção", "Lugares (sofá)"), P("Modelo", "texto", "", "Construção", "Variante lida do nome comercial (redonda, de correr, cooktop, 5 bocas, palha…)"),
-      P("Acabamento", "material", a0.Acabamento, "Materiais", "Estofado, corpo, tampo ou cúpula (o principal da peça)"), P("Estrutura", "material", a0.Estrutura, "Materiais", "Pés, base, estrutura ou moldura"),
-      P("Detalhe", "material", a0.Detalhe, "Materiais", "Frente, tampo, almofada ou puxador"),
-      P("Preco_unitario", "numero", p0.pr, "Catálogo e preço", "R$ por unidade, SEM BDI — só o fornecimento da peça (montagem e frete são outra linha)"),
-      P("Fonte_preco", "texto", p0.pf, "Catálogo e preço", "De onde veio o preço (varejo à vista com o site e a data, ou provisório = o maior da categoria)"),
-      P("Data_preco", "texto", p0.pd, "Catálogo e preço", "Data da consulta do preço (AAAA-MM-DD)"), P("Composicao_id", "texto", p0.pc || "", "Catálogo e preço", "Composição (SINAPI ou própria PROP-…); vazio = peça de varejo"),
-      P("Fabricante", "texto", p0.f || "", "Catálogo e preço"), P("Estilo", "texto", "", "Catálogo e preço", "Estilos da peça (classificação da pesquisa, não da ficha)"),
-      P("Url_ficha", "texto", p0.u || "", "Catálogo e preço", "Ficha do fabricante/loja de onde vieram as medidas"), P("Medida_conferir", "texto", "", "Catálogo e preço", "Medida que a ficha não trouxe (veio da mediana da categoria) — conferir no produto comprado"),
-      P("Peca_catalogo", "texto", p0.id, "Catálogo e preço", "Identificador da peça no catálogo da pesquisa"),
-      P("Linha", "texto", p0.li || "", "Catálogo e preço", "Linha/coleção do fabricante"), P("Alto_padrao", "simnao", !!p0.ap, "Catálogo e preço", "Peça de linha de alto padrão (especificação de arquiteto)"),
-      P("Horas_montagem", "numero", HORAS[gid] || 0, "Catálogo e preço", "Montagem e frete da peça pronta (marceneiro, h) — PROVISÓRIO RA, a medir; 0 = chega pronta"),
-      /* revisão A1: o preço PROVISÓRIO (fabricante sob consulta / sem preço público) é dito no tipo, com o motivo — nunca passa por preço real */
-      P("Preco_provisorio", "simnao", provisorio(p0), "Catálogo e preço", "Sim = o preço é PROVISÓRIO (o maior da categoria) — cotar com o fornecedor antes de fechar"),
-      P("Motivo_preco", "texto", motivoPreco(p0), "Catálogo e preço", "Por que o preço é provisório")
-    ];
-    /* ACABAMENTO POR INSTÂNCIA: o tipo diz o da ficha; a peça colocada pode trocar (tecido, couro, madeira, metal) sem virar outro tipo */
-    params.forEach(function (q) { if (q.tipoDado === "material") q.escopo = "instancia"; });
-    var tipos = pecas.map(function (p) {
-      var a = acabamentos(cat, kind, p), x = p.x || {}, vals = { Largura: p.L, Profundidade: p.P, Altura: p.A, Acabamento: a.Acabamento, Estrutura: a.Estrutura, Detalhe: a.Detalhe, Modelo: modeloDe(cat, p),
-        Preco_unitario: p.pr, Fonte_preco: p.pf, Data_preco: p.pd, Composicao_id: p.pc || "", Fabricante: p.f || "", Estilo: (p.e || []).map(function (s) { return NOME_EST[s] || s; }).join(", "),
-        Url_ficha: p.u || "", Linha: p.li || "", Alto_padrao: !!p.ap, Medida_conferir: p.sem ? p.sem.map(function (k) { return { L: "largura", P: "profundidade", A: "altura" }[k]; }).join(", ") + " pela faixa da categoria" : "", Peca_catalogo: p.id,
-        Preco_provisorio: provisorio(p), Motivo_preco: motivoPreco(p) };
-      if (x.altura_assento) vals.Assento = x.altura_assento;
-      if (x.espessura_tampo) vals.Espessura_tampo = x.espessura_tampo;
-      var t = T(p.id, p.n + " — " + fmtCm(p.L) + " × " + fmtCm(p.P) + " × " + fmtCm(p.A) + " cm", vals, p.u || "");
-      if (p.pc) t.codigo = p.pc;
-      t.preco = { valor: p.pr, fonte: p.pf, data: p.pd, provisorio: p.pt === "provisorio-maior-da-categoria" };
-      return t;
-    });
-    var temPartes = /retratil|rack|buffet|criado|guardaRoupa|comoda|gaveteiro|armario|aparador|tanque|geladeira|lavadora|fogao|forno|lavaLoucas|escrivaninha/.test(gid);
-    var id = "ra-cat-" + cat, centroFam = null;
-    var fam = def({
-      id: id, nome: cfg[1], categoria: catBib(cat), moveis: temPartes, semOrigem: true,
-      descricao: cfg[1] + " — família do catálogo de mobiliário RA: cada tipo é uma peça comercial com medida da ficha, acabamento, estilo e preço com fonte (" + pecas.length + " tipos). Geometria da categoria (" + gid + ") dirigida por Largura × Profundidade × Altura.",
-      parametros: params, tipos: tipos,
-      gerar: function (c, v) { var lado = gen(c, v); encaixar(c, v.Largura, v.Profundidade, v.Altura, lado === "centro"); }
-    });
-    fam.catalogo = { categoria: cat, gerador: gid, pecas: pecas.length };
-    fam.quantitativo = { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Fornecimento de " + cfg[1].toLowerCase() + " (peça pronta; preço do tipo, sem montagem nem frete)" };
-    /* a MONTAGEM e o FRETE da peça pronta: linha própria (nunca dentro do Preco_unitario) — DUVIDAS-INTERNAS §4 */
-    fam.servicos = [{ id: "montagem", descricao: "Montagem e frete da peça pronta (" + cfg[1].toLowerCase() + ") — marceneiro, horas provisórias RA", unidade: "h", quantidade: "Horas_montagem", codigo: "88273" }];
-    FAMS.push(fam);
-  });
-
-  FM.registrar();
-
-  /* ------------------------------------------------ TROCAR POR… (alternativas da mesma categoria, mesmo estilo primeiro) */
-  function familiaDe(id) { for (var i = 0; i < FAMS.length; i++) if (FAMS[i].id === id) return FAMS[i]; return null; }
-  function famDaPeca(pecaId) { var p = PECA[pecaId]; return p ? familiaDe("ra-cat-" + p.c) : null; }
-  /* alternativas(famId, tipoId, n): as outras peças da categoria, primeiro as que dividem estilo, depois pela largura mais perto */
-  function alternativas(famId, tipoId, n) {
-    var f = familiaDe(famId); if (!f) return [];
-    var t0 = null; f.tipos.forEach(function (t) { if (t.id === tipoId) t0 = t; });
-    if (!t0) t0 = f.tipos[0];
-    var est0 = String(t0.valores.Estilo || "").split(", ").filter(Boolean);
-    var lista = f.tipos.filter(function (t) { return t.id !== t0.id; }).map(function (t) {
-      var est = String(t.valores.Estilo || "").split(", ").filter(Boolean), comum = est.filter(function (s) { return est0.indexOf(s) >= 0; }).length;
-      return { famId: f.id, tipoId: t.id, nome: t.nome, largura: t.valores.Largura, profundidade: t.valores.Profundidade, altura: t.valores.Altura, preco: t.valores.Preco_unitario, fontePreco: t.valores.Fonte_preco,
-        estilo: t.valores.Estilo, fabricante: t.valores.Fabricante, mesmoEstilo: comum > 0, provisorio: !!t.valores.Preco_provisorio, motivoPreco: t.valores.Motivo_preco || "", _o: (comum > 0 ? 0 : 1) * 100 + Math.abs(t.valores.Largura - t0.valores.Largura) };
-    });
-    lista.sort(function (a, b) { return a._o - b._o || a.preco - b.preco; });
-    lista.forEach(function (a) { delete a._o; a.precoTexto = fmtR(a.preco); a.altoPadrao = !!(PECA[a.tipoId] && PECA[a.tipoId].ap); });
-    var nn = n || 8, out = lista.slice(0, nn);
-    /* ALTO PADRÃO (público do sistema, 20/10/2026): a lista mostra também as peças de linha de arquiteto da categoria — até 3 */
-    var apFora = lista.slice(nn).filter(function (a) { return a.altoPadrao; }).slice(0, Math.max(0, 3 - out.filter(function (a) { return a.altoPadrao; }).length));
-    return out.concat(apFora);
-  }
-  /* encaixe da troca: a peça nova fica na MESMA posição e giro; a encostada mantém a face de encosto (fundo em Z = 0) na parede,
-     a solta mantém o centro. Devolve o deslocamento LOCAL (em Z) a somar à origem quando as duas famílias têm origens diferentes. */
-  function encaixeTroca(famVelha, famNova) {
-    function centro(f) { var g = f && f.catalogo ? f.catalogo.gerador : ""; return /poltrona|longarina|puff|cadeira|giratoria|visitante|banqueta|varanda|mesa|maca|lumPiso|pendente|abajur|plafon|vaso|tapete|espreguicadeira|cabideiro/.test(g) && !/escrivaninha/.test(g); }
-    return { centroAntes: centro(famVelha), centroDepois: centro(famNova) };
-  }
-
-  /* arvore(famId): FABRICANTE → LINHA/MODELO → tipos (com acabamento e preço) — a troca em Propriedades anda por ela */
-  function arvore(famId) {
-    var f = familiaDe(famId); if (!f) return [];
-    var fab = {}, ordem = [];
-    f.tipos.forEach(function (t) {
-      var v = t.valores, nf = v.Fabricante || "(sem fabricante)", nl = v.Linha || String(t.nome).split(" — ")[0];
-      if (!fab[nf]) { fab[nf] = { fabricante: nf, altoPadrao: false, linhas: {}, ordemL: [] }; ordem.push(nf); }
-      var F = fab[nf]; if (v.Alto_padrao) F.altoPadrao = true;
-      if (!F.linhas[nl]) { F.linhas[nl] = []; F.ordemL.push(nl); }
-      F.linhas[nl].push({ tipoId: t.id, nome: t.nome, acabamento: v.Acabamento, estrutura: v.Estrutura, preco: v.Preco_unitario, precoTexto: fmtR(v.Preco_unitario) + (v.Preco_provisorio ? " (provisório — cotar com o fornecedor)" : ""), provisorio: !!v.Preco_provisorio, motivoPreco: v.Motivo_preco || "", fonte: v.Fonte_preco, largura: v.Largura, profundidade: v.Profundidade, altura: v.Altura });
-    });
-    ordem.sort(function (a, b) { return (fab[b].altoPadrao ? 1 : 0) - (fab[a].altoPadrao ? 1 : 0) || a.localeCompare(b); });
-    return ordem.map(function (nf) { var F = fab[nf]; return { fabricante: nf, altoPadrao: F.altoPadrao, linhas: F.ordemL.map(function (nl) { return { linha: nl, tipos: F.linhas[nl] }; }) }; });
-  }
-  /* acabamentos que a peça pode vestir (a troca por instância): os materiais do 3D por família de material */
-  var ACABAMENTOS = {
-    tecido: ["tecido linho", "tecido boucle", "tecido off-white", "tecido bege", "tecido cinza", "tecido grafite", "tecido verde", "tecido azul", "tecido terracota", "tecido mostarda", "tecido rosa", "tecido veludo verde", "tecido veludo azul", "tecido veludo rosa"],
-    couro: ["couro caramelo", "couro marrom", "couro preto", "couro sintetico preto"],
-    madeira: ["mdf carvalho", "mdf nogueira", "mdf freijo", "madeira escura", "mdf branco", "mdf off-white", "mdf grafite", "mdf preto", "mdf verde", "mdf azul", "laca branca", "laca grafite"],
-    metal: ["metal preto", "metal branco", "inox", "metal cromado", "metal dourado", "metal cobre"],
-    pedra: ["marmore branco", "granito preto", "quartzo branco", "vidro", "vidro fume"]
-  };
-  var FamiliasCat = {
-    arvore: arvore, ACABAMENTOS: ACABAMENTOS,
-    ids: function () { return FAMS.map(function (f) { return f.id; }); },
-    familias: function () { return FAMS; },
-    obter: function (id) { return familiaDe(id); },
-    familiaDaPeca: famDaPeca, peca: function (id) { return PECA[id] || null; },
-    alternativas: alternativas, encaixeTroca: encaixeTroca,
-    geradores: G, categorias: CAT, ultimoAjuste: function () { return ULTIMO; }, TETO_TRI: TETO_TRI,
-    _modeloDe: modeloDe, _acabamentos: acabamentos, _norm: norm, precoProvisorio: provisorio, motivoPreco: motivoPreco
-  };
-  global.FamiliasCat = FamiliasCat;
-  if (typeof module !== "undefined" && module.exports) module.exports = FamiliasCat;
+/*RA:dde360a9925ba98ca53648521cff4fa8:3b49f440c36a88a67641e5e84cc5ddd6*/
+(function (a) {
+"use strict";
+function b(ia, ja) {
+if (a[ia]) return a[ia];
+if (typeof require === "function") { try { return require("./" + ja); } catch (ka) { return null; } }
+return null;
+}
+var c = b("Mob", "mobgeo.js"), d = b("FamiliasMob", "familiasmob.js"), e = b("MobCatalogoDados", "mobcatalogodados.js");
+if (typeof require === "function" && d && !d.gerador("ra-coz-geladeira")) { try { require("./familiasmobcoz.js"); } catch (ia) { } }
+if (!c || !d || !e) return;
+var f = d.H, g = d.MAT, h = d.P, i = d.T, j = d.def;
+function k(ia, ja) { return typeof ia === "number" && isFinite(ia) ? ia : ja; }
+function l(ia, ja, ka) { return ia < ja ? ja : (ia > ka ? ka : ia); }
+var m = 12000;
+var n = {
+LINHO: "tecido linho", VELUDO_V: "tecido veludo verde", VELUDO_A: "tecido veludo azul", VELUDO_R: "tecido veludo rosa", BOUCLE: "tecido boucle",
+OFF: "tecido off-white", MOSTARDA: "tecido mostarda", ROSA: "tecido rosa", COURO_P: "couro preto", COURO_M: "couro marrom", COURO_C: "couro caramelo", SINT_P: "couro sintetico preto",
+MDF_CARV: "mdf carvalho", MDF_NOG: "mdf nogueira", MDF_FREI: "mdf freijo", MDF_BR: "mdf branco", MDF_OFF: "mdf off-white", MDF_GRAF: "mdf grafite", MDF_PRETO: "mdf preto", MDF_VERDE: "mdf verde", MDF_AZUL: "mdf azul",
+MET_BR: "metal branco", COBRE: "metal cobre", DOURADO: "metal dourado", RATTAN: "rattan natural", CONCRETO: "concreto", VIDRO: "vidro"
+};
+var o = { "tecido linho": "#cbbd9f", "tecido veludo verde": "#2f5a46", "tecido veludo azul": "#2d4a6e", "tecido veludo rosa": "#c98f8f", "tecido boucle": "#e6e0d3",
+"tecido off-white": "#e9e4d8", "tecido mostarda": "#c79a2e", "tecido rosa": "#d6a2a0", "couro preto": "#1c1b1b", "couro marrom": "#5a3a25", "couro sintetico preto": "#222222",
+"mdf carvalho": "#b8916a", "mdf nogueira": "#6e4c33", "mdf freijo": "#a8794a", "mdf branco": "#f1f0ec", "mdf off-white": "#e8e2d4", "mdf grafite": "#3d4043", "mdf preto": "#1e1f21",
+"mdf verde": "#5d7462", "mdf azul": "#3f5a78", "metal branco": "#eeeeec", "metal cobre": "#b87333", "metal dourado": "#c9a24a", "rattan natural": "#c4a068", "concreto": "#a3a19c", "vidro": "#9fd3f0" };
+Object.keys(o).forEach(function (ia) { if (!d.CORES[ia]) d.CORES[ia] = o[ia]; });
+var p = { "á": "a", "à": "a", "â": "a", "ã": "a", "é": "e", "ê": "e", "í": "i", "ó": "o", "ô": "o", "õ": "o", "ú": "u", "ü": "u", "ç": "c" };
+function q(ia) { return String(ia == null ? "" : ia).toLowerCase().replace(/[áàâãéêíóôõúüç]/g, function (ja) { return p[ja] || ja; }); }
+function r(ia) { return q([ia.n, (ia.k || []).join(" "), ia.m || ""].join(" | ")); }
+var s = [["off", /off.?white|offwhite|gelo|marfim|creme|perola/], ["branco", /branc|white/], ["preto", /pret|black|onix/], ["grafite", /grafite|chumbo|cinza escuro|antracite|carbono/],
+["cinza", /cinza|gray|grey|prata|fendi/], ["bege", /bege|areia|cru\b|natural|aveia|caqui|linho|nude|camel|palha|cappuccino/], ["verde", /verde|oliva|musgo|green/],
+["azul", /azul|marinho|petroleo|blue/], ["terracota", /terracota|ferrugem|telha|tijolo|laranja|cobre|caramelo|conhaque|whisky|mostarda/], ["rosa", /rosa|rose|blush/],
+["marrom", /marrom|cafe|chocolate|tabaco|castanh|nogueira|imbuia|tabaco/]];
+function t(ia) { for (var ja = 0; ja < s.length; ja++) if (s[ja][1].test(ia)) return s[ja][0]; return ""; }
+function u(ia) { return t(q(ia.n)) || t(q((ia.k || [])[0])) || t(q(ia.m)); }
+function v(ia) {
+var ja = r(ia), ka = u(ia);
+if (/couro|courino|corino|courissimo|\bpu\b|sintetico/.test(ja)) return /sintetic|courino|corino|\bpu\b/.test(ja) && ka === "preto" ? n.SINT_P : (ka === "preto" ? n.COURO_P : (ka === "marrom" ? n.COURO_M : n.COURO_C));
+if (/veludo|velvet/.test(ja)) return ka === "azul" ? n.VELUDO_A : (ka === "rosa" ? n.VELUDO_R : (ka === "verde" ? n.VELUDO_V : w(ka, n.VELUDO_V)));
+if (/boucle/.test(ja)) return n.BOUCLE;
+if (/linho|linhao/.test(ja) && (ka === "bege" || ka === "" || ka === "off")) return n.LINHO;
+return w(ka, "tecido cinza");
+}
+function w(ia, ja) {
+return ({ off: n.OFF, branco: n.OFF, preto: "tecido grafite", grafite: "tecido grafite", cinza: "tecido cinza", bege: "tecido bege", verde: "tecido verde", azul: "tecido azul",
+terracota: "tecido terracota", rosa: n.ROSA, marrom: "tecido terracota" })[ia] || ja;
+}
+function x(ia, ja) {
+var ka = r(ia), la = t(q(ia.n));
+if (/carvalho|\boak\b|rustic|demolicao|pinus|eucalipto|pinho/.test(ka) && !la) return n.MDF_CARV;
+if (la === "branco") return n.MDF_BR; if (la === "off") return n.MDF_OFF; if (la === "preto") return n.MDF_PRETO; if (la === "grafite" || la === "cinza") return n.MDF_GRAF;
+if (la === "verde") return n.MDF_VERDE; if (la === "azul") return n.MDF_AZUL;
+if (/nogueira|imbuia|tabaco|castanh|cafe|wengue|\bipe\b|mogno|marrom|jatoba|cumaru|amendoa escur/.test(ka)) return n.MDF_NOG;
+if (/carvalho|\boak\b|rustic|demolicao|pinus|eucalipto|pinho/.test(ka)) return n.MDF_CARV;
+if (/freijo|cinamomo|\bmel\b|jequitiba|teca|tauari|amendoa|nature|natural|madeira/.test(ka)) return n.MDF_FREI;
+return ja || n.MDF_FREI;
+}
+function y(ia) {
+var ja = r(ia);
+if (/dourad|\bgold|latao|champagne/.test(ja)) return n.DOURADO;
+if (/cobre|rose gold|bronze/.test(ja)) return n.COBRE;
+if (/cromad|inox|prata|aluminio|niquel|escovad/.test(ja)) return "inox";
+if (/metal branco|aco branco|estrutura branca|pintura branca|epoxi branc/.test(ja)) return n.MET_BR;
+return g.PRETO;
+}
+function z(ia) { var ja = r(ia); return /pes? (de |em )?madeira|pe palito|pes? (de )?(eucalipto|tauari|pinus|freijo|carvalho)|madeira macica/.test(ja) && !/pes? (de |em )?(metal|aco|ferro)/.test(ja) ? x(ia, g.ESC) : y(ia); }
+function A(ia, ja) {
+var ka = r(ia);
+if (/marmore|marble|travertino/.test(ka)) return g.MARMORE; if (/granito|quartzo|silestone/.test(ka)) return /branc|quartzo/.test(ka) ? g.QUARTZO : g.GRANITO;
+if (/vidro|cristal/.test(ka)) return /fume|preto/.test(ka) ? g.FUME : n.VIDRO; if (/concreto|cimento/.test(ka)) return n.CONCRETO;
+return ja || x(ia);
+}
+var B = null;
+function C(ia, ja, ka, la, ma) {
+var na = ia.env; if (!na || !isFinite(na.x0)) return null;
+var oa = na.x1 - na.x0, pa = na.y1 - na.y0, qa = na.z1 - na.z0;
+var ra = oa > 1e-6 ? ja / oa : 1, sa = pa > 1e-6 ? la / pa : 1, ta = qa > 1e-6 ? ka / qa : 1;
+var ua = -ja / 2, va = 0, wa = ma ? -ka / 2 : 0;
+function xa(Aa) { return ua + (Aa - na.x0) * ra; } function ya(Aa) { return va + (Aa - na.y0) * sa; } function za(Aa) { return wa + (Aa - na.z0) * ta; }
+ia.ordem.forEach(function (Aa) {
+var Ba = ia.grupos[Aa], Ca = Ba.v;
+for (var Da = 0; Da + 2 < Ca.length; Da += 3) { Ca[Da] = Math.round(xa(Ca[Da]) * 1e6) / 1e6; Ca[Da + 1] = Math.round(ya(Ca[Da + 1]) * 1e6) / 1e6; Ca[Da + 2] = Math.round(za(Ca[Da + 2]) * 1e6) / 1e6; }
+Ba.volume *= ra * sa * ta;
+});
+ia.partes.forEach(function (Aa) {
+if (Aa.eixo) Aa.eixo = [xa(Aa.eixo[0]), ya(Aa.eixo[1]), za(Aa.eixo[2])];
+if (Aa.curso != null && Aa.vetor) { var Ba = Aa.vetor; Aa.curso = Aa.curso * Math.sqrt(Math.pow(Ba[0] * ra, 2) + Math.pow(Ba[1] * sa, 2) + Math.pow(Ba[2] * ta, 2)) / (Math.sqrt(Ba[0] * Ba[0] + Ba[1] * Ba[1] + Ba[2] * Ba[2]) || 1); }
+});
+ia.env = { x0: -ja / 2, y0: 0, z0: wa, x1: ja / 2, y1: la, z1: wa + ka };
+B = { sx: ra, sy: sa, sz: ta };
+return B;
+}
+function D(ia, ja, ka) {
+var la = d.gerador(ja), ma = d.obter(ja);
+if (!la || !ma) return false;
+var na = {};
+ma.parametros.forEach(function (oa) { na[oa.nome] = oa.valor; });
+Object.keys(ka).forEach(function (oa) { if (ka[oa] != null) na[oa] = ka[oa]; });
+la(ia, na);
+return true;
+}
+function E(ia, ja, ka, la, ma, na, oa, pa) {
+var qa = oa == null ? 0.06 : oa, ra = [[-ka / 2 + qa, ma + qa], [ka / 2 - qa, ma + qa], [-ka / 2 + qa, ma + la - qa], [ka / 2 - qa, ma + la - qa]];
+ra.forEach(function (sa, ta) {
+var ua = sa[0] < 0 ? -1 : 1, va = sa[1] < ma + la / 2 ? -1 : 1;
+if (pa === "palito") ia.tronco(ja, sa[0], 0, sa[1], 0.022, 0.022, 0.034, 0.034, na, { rotX: va * 6, rotZ: -ua * 6 });
+else if (pa === "quadrado") ia.caixa(ja, sa[0], 0, sa[1], 0.03, na, 0.03);
+else if (pa === "tubo") ia.cil(ja, sa[0], 0, sa[1], 0.014, na, { seg: 10 });
+else ia.tronco(ja, sa[0], 0, sa[1], 0.03, 0.03, 0.045, 0.045, na);
+});
+}
+function F(ia, ja, ka, la, ma, na, oa) {
+oa = oa || 0.018;
+ia.caixa(ja, 0, ma, la / 2, ka, oa, la); ia.caixa(ja, 0, ma + na - oa, la / 2, ka, oa, la);
+ia.caixa(ja, -ka / 2 + oa / 2, ma + oa, la / 2, oa, na - 2 * oa, la); ia.caixa(ja, ka / 2 - oa / 2, ma + oa, la / 2, oa, na - 2 * oa, la);
+ia.caixa(ja, 0, ma + oa, 0.003, ka - 2 * oa, na - 2 * oa, 0.006);
+}
+function G(ia, ja, ka, la, ma, na, oa, pa, qa, ra, sa) {
+f.giro(ia, ja, la + qa * oa / 2, ma + pa / 2, na + 0.009, qa, function () {
+f.porta(ia, ka, la, ma, na, oa, pa, 0.018, ra || "liso");
+if (sa) f.puxador(ia, la - qa * (oa / 2 - 0.04), ma + pa * 0.5, na + 0.018, Math.min(0.16, pa * 0.4), true, sa); else f.cava(ia, la - qa * (oa / 2 - 0.02), ma + pa - 0.03, na + 0.018, 0.012);
+});
+}
+function H(ia, ja, ka, la, ma, na, oa, pa, qa, ra) {
+f.gaveta(ia, ja, qa * 0.7, function () {
+f.porta(ia, ka, la, ma, na, oa, pa, 0.018, "liso");
+if (ra) f.puxador(ia, la, ma + pa * 0.62, na + 0.018, Math.min(0.16, oa * 0.35), false, ra); else f.cava(ia, la, ma + pa - 0.03, na + 0.018, oa * 0.45);
+f.gavetaCaixa(ia, g.CLARA, la, ma, na, oa, pa, qa);
+});
+}
+function I(ia, ja, ka, la, ma, na, oa) {
+var pa = c.sorteio(oa || 3), qa = ja, ra = ["tecido terracota", "tecido azul", "tecido verde", "tecido bege", "tecido grafite", "laca branca"];
+while (qa < ka - 0.05) {
+if (pa() < 0.12) { qa += 0.08 + pa() * 0.1; continue; }
+var sa = 0.02 + pa() * 0.03, ta = 0.17 + pa() * 0.1, ua = Math.min(na - 0.04, 0.15 + pa() * 0.07);
+if (qa + sa > ka) break;
+ia.caixa(ra[Math.floor(pa() * ra.length)], qa + sa / 2, la, ma, sa, ta, ua); qa += sa + 0.002;
+}
+}
+var J = {};
+function K(ia) { return ia.Largura; } function L(ia) { return ia.Profundidade; } function M(ia) { return ia.Altura; }
+function N(ia, ja) { return ja.test(q(ia.Modelo)); }
+J.sofa = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = Math.max(1, Math.round(ja.Lugares || (ka < 1.7 ? 2 : 3)));
+D(ia, "ra-mob-sofa-reto", { Largura: ka, Profundidade: la, Altura: ma, Altura_assento: l(k(ja.Assento, 0.44), 0.36, ma - 0.2), Braco: l(ka * 0.075, 0.1, 0.22), Lugares: na, Almofadas: ma >= 0.85 ? 2 : 0,
+Tecido: ja.Acabamento, Cor_almofada: ja.Detalhe, Pe: ja.Estrutura });
+return "";
+};
+J.chaise = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(Math.min(la * 0.62, 0.98), 0.8, 1.0);
+if (la < 1.25) return J.sofa(ia, ja);
+D(ia, "ra-mob-sofa-l", { Largura: ka, Profundidade: na, Altura: ma, Altura_assento: l(k(ja.Assento, 0.44), 0.36, ma - 0.2), Braco: l(ka * 0.06, 0.1, 0.2), Lugares: ka > 2.7 ? 4 : 3, Almofadas: ma >= 0.85 ? 2 : 0,
+Tecido: ja.Acabamento, Cor_almofada: ja.Detalhe, Pe: ja.Estrutura, Largura_chaise: l(ka * 0.36, 0.75, 1.1), Comprimento_chaise: Math.max(la, na + 0.25), Lado_chaise: N(ja, /esquerd/) ? "esquerda" : "direita" });
+return "";
+};
+J.retratil = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = l(ka * 0.09, 0.16, 0.26), pa = ka > 2.1 ? 3 : 2, qa = l(k(ja.Assento, 0.45), 0.38, 0.5), ra = 0.06;
+var sa = Math.min(la, 1.0);
+if (la > sa + 0.05) { ia.caixaR(na, 0, qa - 0.24, sa + (la - sa) / 2 - 0.01, ka - 2 * oa - 0.04, 0.12, la - sa, 0.04, { k: 2 }); ia.caixa(g.PRETO, 0, qa - 0.36, sa + (la - sa) / 2, ka * 0.5, 0.02, (la - sa) * 0.6, { rotX: 30 }); }
+[-1, 1].forEach(function (wa) { ia.caixaR(g.PRETO, wa * (ka / 2 - oa / 2), 0, sa / 2, oa - 0.04, ra, sa - 0.1, 0.01, { k: 1 }); });
+ia.caixaR(na, 0, ra, sa / 2 - 0.05, ka - 2 * oa + 0.02, qa - 0.18 - ra, sa - 0.12, 0.03, { k: 1 });
+[-1, 1].forEach(function (wa) { ia.caixaR(na, wa * (ka / 2 - oa / 2), ra, sa / 2, oa, qa + 0.16 - ra, sa, 0.07, { k: 2 }); });
+ia.caixaR(na, 0, qa - 0.18, 0.12, ka - 2 * oa, ma - 0.06 - (qa - 0.18), 0.24, 0.05, { k: 1 });
+var ta = (ka - 2 * oa) / pa;
+for (var ua = 0; ua < pa; ua++) {
+var va = -ka / 2 + oa + ta * (ua + 0.5);
+ia.caixaR(na, va, qa - 0.02, 0.33, ta - 0.015, ma - (qa - 0.02), 0.22, 0.08, { k: 2, rotX: -10 });
+ia.caixaR(na, va, ma - 0.17, 0.25, ta - 0.03, 0.16, 0.2, 0.07, { k: 2, rotX: -18 });
+(function (wa, xa) { f.gaveta(ia, "assento" + (xa + 1), Math.max(0.15, la - sa) || 0.3, function () { ia.caixaR(na, wa, qa - 0.19, (sa - 0.32) / 2 + 0.36, ta - 0.015, 0.21, sa - 0.33, 0.07, { k: 2 }); }); })(va, ua);
+}
+return "";
+};
+J.poltrona = function (ia, ja) {
+D(ia, "ra-mob-poltrona", { Largura: K(ja), Profundidade: L(ja), Altura: M(ja), Altura_assento: l(k(ja.Assento, 0.42), 0.34, M(ja) - 0.18), Tecido: ja.Acabamento, Pe: ja.Estrutura });
+return "centro";
+};
+J.longarina = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(Math.round(ka / 0.56), 2, 6), oa = ka / na, pa = l(k(ja.Assento, 0.45), 0.4, 0.48), qa = ja.Estrutura, ra = ja.Acabamento;
+ia.caixa(qa, 0, pa - 0.1, 0, ka - 0.04, 0.05, 0.06);
+[-1, 1].forEach(function (ua) { var va = ua * (ka / 2 - 0.12); ia.caixa(qa, va, 0.02, 0, 0.05, pa - 0.1, 0.05); ia.caixaR(qa, va, 0, 0, 0.06, 0.025, la - 0.04, 0.01, { k: 1 }); });
+for (var sa = 0; sa < na; sa++) {
+var ta = -ka / 2 + oa * (sa + 0.5);
+ia.caixa(qa, ta, pa - 0.05, 0.02, 0.04, 0.03, la * 0.6);
+ia.caixaR(ra, ta, pa - 0.03, 0.04, oa - 0.05, 0.05, la * 0.62, 0.02, { k: 2, rotX: -4 });
+ia.caixaR(ra, ta, pa + 0.04, -la / 2 + 0.06, oa - 0.06, ma - pa - 0.05, 0.04, 0.02, { k: 2, rotX: -10 });
+ia.caixa(qa, ta, pa - 0.02, -la / 2 + 0.03, 0.03, 0.12, 0.03, { rotX: -10 });
+}
+return "centro";
+};
+J.puff = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+if (Math.abs(ka - la) < 0.12 * ka && ka < 0.75 && !N(ja, /banco|bau/)) {
+var oa = Math.min(ka, la) / 2;
+ia.torno(na, 0, 0, 0, [[oa * 0.9, 0], [oa * 0.98, 0.02], [oa, ma * 0.25], [oa, ma * 0.75], [oa * 0.97, ma - 0.02], [oa * 0.85, ma], [0, ma]], { seg: 28 });
+ia.torno(g.PRETO, 0, ma * 0.5 - 0.004, 0, [[oa + 0.003, 0], [oa + 0.003, 0.008]], { seg: 28, aberto: true });
+return "centro";
+}
+var pa = N(ja, /bau/), qa = l(ma * 0.25, 0.06, 0.14);
+E(ia, ja.Estrutura, ka, la, -la / 2, qa + 0.01, 0.07, "palito");
+ia.caixaR(pa ? ja.Detalhe : na, 0, qa, 0, ka, ma - qa - 0.1, la, 0.02, { k: 1 });
+ia.caixaR(na, 0, ma - 0.12, 0, ka, 0.12, la, 0.04, { k: 2 });
+return "centro";
+};
+J.cadeira = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(k(ja.Assento, 0.46), 0.4, 0.5), oa = ja.Acabamento, pa = ja.Estrutura, qa = q(ja.Modelo);
+var ra = la / 2, sa = -la / 2 + 0.04;
+if (/concha/.test(qa)) {
+[[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (va) { ia.tronco(pa, va[0] * (ka / 2 - 0.08), 0, va[1] * (la / 2 - 0.1), 0.022, 0.022, 0.03, 0.03, na - 0.05, { rotX: va[1] * 8, rotZ: -va[0] * 8 }); });
+ia.caixa(g.PRETO, 0, na * 0.45, -la / 2 + 0.1, ka * 0.62, 0.012, 0.012); ia.caixa(g.PRETO, 0, na * 0.45, la / 2 - 0.1, ka * 0.62, 0.012, 0.012);
+ia.caixaR(oa, 0, na - 0.05, 0.02, ka - 0.02, 0.05, la * 0.78, 0.022, { k: 3 });
+ia.caixaR(oa, 0, na - 0.02, sa + 0.03, ka - 0.04, ma - na + 0.02, 0.05, 0.022, { k: 3, rotX: -12 });
+return "centro";
+}
+[[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (va) { ia.tronco(pa, va[0] * (ka / 2 - 0.035), 0, va[1] * (la / 2 - 0.04), 0.032, 0.032, 0.026, 0.026, na - 0.06, { rotX: va[1] * -3, rotZ: va[0] * 3 }); });
+ia.caixa(pa, 0, na - 0.11, -la / 2 + 0.04, ka - 0.08, 0.04, 0.02); ia.caixa(pa, 0, na - 0.11, la / 2 - 0.04, ka - 0.08, 0.04, 0.02);
+ia.caixaR(pa, 0, na - 0.06, 0, ka, 0.03, la - 0.02, 0.008, { k: 1 });
+[-1, 1].forEach(function (va) { ia.caixaR(pa, va * (ka / 2 - 0.03), na - 0.06, sa, 0.035, ma - na + 0.06, 0.03, 0.008, { k: 1, rotX: -7 }); });
+if (/madeira|ripa|palha/.test(qa)) {
+ia.caixaR(/palha/.test(qa) ? g.PALHA : pa, 0, na - 0.035, 0.005, ka - 0.06, 0.03, la - 0.07, 0.01, { k: 1 });
+var ta = /palha/.test(qa) ? 1 : 3;
+for (var ua = 0; ua < ta; ua++) ia.caixaR(/palha/.test(qa) ? g.PALHA : pa, 0, ma - 0.09 - ua * 0.075 - (ta === 1 ? 0.14 : 0), sa + 0.005, ka - 0.09, ta === 1 ? 0.22 : 0.05, 0.02, 0.006, { k: 1, rotX: -7 });
+} else {
+ia.caixaR(oa, 0, na - 0.035, 0.01, ka - 0.03, 0.06, la - 0.06, 0.025, { k: 2 });
+ia.caixaR(oa, 0, na + 0.09, sa + 0.025, ka - 0.08, ma - na - 0.1, 0.05, 0.02, { k: 2, rotX: -7 });
+}
+return "centro";
+};
+J.giratoria = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(k(ja.Assento, 0.48), 0.42, 0.56), oa = ja.Acabamento, pa = ja.Estrutura, qa = Math.min(ka, la) / 2 - 0.03;
+for (var ra = 0; ra < 5; ra++) {
+var sa = (ra * 72 + 18) * Math.PI / 180, ta = Math.cos(sa), ua = Math.sin(sa);
+ia.caixaR(pa, ta * qa / 2, 0.055, ua * qa / 2, qa, 0.028, 0.045, 0.01, { k: 1, rotY: -(ra * 72 + 18) });
+ia.cil(g.BORRACHA, ta * (qa - 0.01), 0.03, ua * (qa - 0.01), 0.026, 0.05, { seg: 10, rotX: 90, centro: true });
+ia.caixa(pa, ta * (qa - 0.01), 0.04, ua * (qa - 0.01), 0.02, 0.03, 0.02);
+}
+ia.cil(g.CROMO, 0, 0.07, 0, 0.026, na - 0.16, { seg: 12 });
+ia.caixa(g.PRETO, 0, na - 0.1, 0, 0.2, 0.03, 0.2);
+ia.caixaR(oa, 0, na - 0.08, 0.03, ka - 0.12, 0.08, la * 0.68, 0.03, { k: 2 });
+ia.caixa(g.PRETO, 0, na - 0.06, -la / 2 + 0.14, 0.06, 0.25, 0.03, { rotX: -8 });
+ia.caixaR(oa, 0, na + 0.08, -la / 2 + 0.1, ka - 0.16, ma - na - 0.08, 0.06, 0.03, { k: 2, rotX: -8 });
+[-1, 1].forEach(function (va) { ia.caixa(g.PRETO, va * (ka / 2 - 0.035), na - 0.06, 0.0, 0.025, 0.2, 0.025); ia.caixa(g.PRETO, va * (ka / 2 - 0.06), na - 0.07, 0.0, 0.07, 0.02, 0.025); ia.caixaR(g.PRETO, va * (ka / 2 - 0.025), na + 0.14, 0.0, 0.05, 0.03, 0.26, 0.012, { k: 1 }); });
+return "centro";
+};
+J.visitante = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(k(ja.Assento, 0.46), 0.42, 0.5), oa = ja.Acabamento, pa = ja.Estrutura;
+if (N(ja, /treno|\bs\b|balanco/)) {
+[-1, 1].forEach(function (qa) {
+var ra = qa * (ka / 2 - 0.03);
+ia.cilH(pa, ra, 0.012, 0, 0.012, la - 0.04, "z", { seg: 8 });
+ia.cil(pa, ra, 0, la / 2 - 0.04, 0.012, na - 0.04, { seg: 8 }); ia.cil(pa, ra, 0, -la / 2 + 0.06, 0.012, ma - 0.02, { seg: 8, rotX: -6 });
+ia.cilH(pa, ra, na - 0.04, 0.0, 0.012, la - 0.1, "z", { seg: 8 });
+});
+} else E(ia, pa, ka, la, -la / 2, na - 0.06, 0.04, "tubo");
+ia.caixaR(g.PRETO, 0, na - 0.07, 0.01, ka - 0.06, 0.02, la - 0.1, 0.008, { k: 1 });
+ia.caixaR(oa, 0, na - 0.06, 0.02, ka - 0.03, 0.07, la - 0.08, 0.025, { k: 2 });
+ia.caixaR(oa, 0, na + 0.07, -la / 2 + 0.05, ka - 0.07, ma - na - 0.07, 0.055, 0.025, { k: 2, rotX: -6 });
+return "centro";
+};
+J.banqueta = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = k(ja.Assento, 0);
+if (!(na > 0.4)) na = ma > 0.9 ? ma - 0.28 : ma;
+na = l(na, 0.45, 0.85);
+if (Math.abs(ka - la) > 0.12 * Math.max(ka, la)) {
+var oa = ja.Estrutura, pa = ja.Acabamento, qa = Math.min(na, ma);
+[[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (ra) { ia.tronco(oa, ra[0] * (ka / 2 - 0.04), 0, ra[1] * (la / 2 - 0.04), 0.022, 0.022, 0.03, 0.03, qa - 0.05, { rotX: -ra[1] * 5, rotZ: ra[0] * 5 }); });
+[-1, 1].forEach(function (ra) { ia.caixa(oa, 0, qa * 0.3, ra * (la / 2 - 0.065), ka - 0.12, 0.018, 0.018); ia.caixa(oa, ra * (ka / 2 - 0.065), qa * 0.3, 0, 0.018, 0.018, la - 0.12); });
+ia.caixaR(oa, 0, qa - 0.06, 0, ka - 0.04, 0.025, la - 0.04, 0.008, { k: 1 });
+ia.caixaR(pa, 0, qa - 0.045, 0, ka - 0.02, 0.045, la - 0.02, 0.02, { k: 2 });
+if (ma > qa + 0.12) { ia.caixa(oa, 0, qa - 0.02, -la / 2 + 0.03, 0.025, ma - qa - 0.06, 0.02, { rotX: -6 }); ia.caixaR(pa, 0, ma - 0.16, -la / 2 + 0.025, ka * 0.8, 0.15, 0.04, 0.015, { k: 2, rotX: -6 }); }
+return "centro";
+}
+f.banqueta(ia, Math.min(na, ma) - 0.005, Math.min(ka, la) * 0.92, ja.Acabamento, ja.Estrutura);
+if (ma > na + 0.07) {
+ia.caixa(ja.Estrutura, -0.0, na - 0.02, -Math.min(ka, la) / 2 + 0.04, 0.025, ma - na - 0.05, 0.02, { rotX: -8 });
+ia.caixaR(ja.Acabamento, 0, ma - 0.16, -Math.min(ka, la) / 2 + 0.03, Math.min(ka, la) * 0.78, 0.15, 0.04, 0.015, { k: 2, rotX: -8 });
+}
+return "centro";
+};
+J.varanda = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja);
+if (N(ja, /cadeira|poltrona/)) {
+var na = 0.43, oa = ja.Estrutura;
+E(ia, oa, ka, la, -la / 2, na - 0.04, 0.05, "tubo");
+ia.caixaR(oa, 0, na - 0.05, 0, ka - 0.02, 0.03, la - 0.04, 0.012, { k: 1 });
+for (var pa = 0; pa < 7; pa++) ia.cil(n.RATTAN, -ka / 2 + 0.05 + pa * (ka - 0.1) / 6, na - 0.02, -la / 2 + 0.05, 0.006, ma - na, { seg: 6, rotX: -10 });
+ia.caixaR(oa, 0, ma - 0.04, -la / 2 + 0.01, ka - 0.04, 0.03, 0.03, 0.01, { k: 1, rotX: -10 });
+ia.caixaR(ja.Acabamento, 0, na - 0.02, 0.02, ka - 0.08, 0.07, la - 0.12, 0.03, { k: 2 });
+return "centro";
+}
+var qa = Math.min(ka, la) / 2;
+ia.prisma(ja.Detalhe, 0, ma - 0.025, 0, c.contornoElipse(ka / 2, la / 2, 40), 0.025);
+ia.torno(ja.Estrutura, 0, 0, 0, [[qa * 0.6, 0], [qa * 0.6, 0.015], [0.05, 0.04], [0.035, ma - 0.06], [0.12, ma - 0.025]], { seg: 20 });
+return "centro";
+};
+J.mesaCentro = function (ia, ja) {
+var ka = N(ja, /redond/) ? "redonda" : (N(ja, /oval|organic/) ? "oval" : "retangular");
+D(ia, "ra-mob-mesa-centro", { Formato: ka, Largura: K(ja), Profundidade: L(ja), Altura: M(ja), Espessura_tampo: l(k(ja.Espessura_tampo, 0.03), 0.015, 0.08), Tampo: ja.Acabamento, Estrutura: ja.Estrutura });
+return "centro";
+};
+J.mesaLateral = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = 0.025;
+if (N(ja, /quadrad|retangul|cubo/)) { ia.caixaR(ja.Acabamento, 0, ma - na, 0, ka, na, la, 0.004, { k: 1 }); E(ia, ja.Estrutura, ka, la, -la / 2, ma - na, 0.03, "quadrado"); ia.caixa(ja.Estrutura, 0, ma * 0.3, 0, ka - 0.04, 0.015, la - 0.04); return "centro"; }
+ia.prisma(ja.Acabamento, 0, ma - na, 0, c.contornoElipse(ka / 2, la / 2, 36), na);
+if (N(ja, /3 pes|tripe|palito/)) { [0, 120, 240].forEach(function (oa) { var pa = oa * Math.PI / 180; ia.tronco(ja.Estrutura, Math.cos(pa) * ka * 0.32, 0, Math.sin(pa) * la * 0.32, 0.02, 0.02, 0.028, 0.028, ma - na, { rotZ: -Math.cos(pa) * 7, rotX: Math.sin(pa) * 7 }); }); }
+else ia.torno(ja.Estrutura, 0, 0, 0, [[Math.min(ka, la) * 0.36, 0], [Math.min(ka, la) * 0.36, 0.012], [0.03, 0.03], [0.022, ma - na - 0.03], [0.07, ma - na]], { seg: 18 });
+return "centro";
+};
+function O(ia, ja, ka, la, ma, na, oa) {
+var pa = ja.Estrutura;
+if (oa === "pedestal") {
+var qa = Math.min(ka, la) * 0.3;
+ia.torno(pa, 0, 0, 0, [[qa, 0], [qa, 0.02], [qa * 0.4, 0.06], [0.06, 0.2], [0.05, ma - na - 0.12], [qa * 0.6, ma - na]], { seg: 24, ez: la / ka });
+} else if (oa === "cavalete") {
+[-1, 1].forEach(function (ra) {
+var sa = ra * (ka / 2 - Math.min(0.3, ka * 0.18));
+ia.caixa(pa, sa, 0, 0, 0.05, 0.03, la - 0.16); ia.caixa(pa, sa, ma - na - 0.03, 0, 0.05, 0.03, la - 0.16);
+ia.caixa(pa, sa, 0.03, -la / 2 + 0.16, 0.05, ma - na - 0.06, 0.05, { rotX: 8 }); ia.caixa(pa, sa, 0.03, la / 2 - 0.16, 0.05, ma - na - 0.06, 0.05, { rotX: -8 });
+});
+ia.caixa(pa, 0, ma - na - 0.03, 0, ka - 2 * Math.min(0.3, ka * 0.18), 0.03, 0.05);
+} else if (oa === "painel") {
+[-1, 1].forEach(function (ra) { ia.caixa(pa, ra * (ka / 2 - 0.12), 0, 0, 0.03, ma - na, la - 0.2); });
+ia.caixa(pa, 0, ma - na - 0.32, 0, ka - 0.27, 0.3, 0.02);
+} else {
+ia.caixa(ja.Acabamento, 0, ma - na - 0.07, 0, ka - 0.2, 0.07, la - 0.2);
+[-1, 1].forEach(function (ra) { [-1, 1].forEach(function (sa) { ia.tronco(pa, ra * (ka / 2 - 0.1), 0, sa * (la / 2 - 0.1), 0.045, 0.045, 0.065, 0.065, ma - na); }); });
+}
+}
+J.mesaJantar = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = l(k(ja.Espessura_tampo, 0.035), 0.018, 0.08), oa = q(ja.Modelo);
+var pa = /redond|oval/.test(oa) || (Math.abs(ka - la) < 0.05 && /redond/.test(oa));
+if (pa) ia.prisma(ja.Acabamento, 0, ma - na, 0, c.contornoElipse(ka / 2, la / 2, 48), na);
+else ia.caixaR(ja.Acabamento, 0, ma - na, 0, ka, na, la, Math.min(0.01, na / 3), { k: 2 });
+O(ia, ja, ka, la, ma, na, /pedestal|tulipa|redond/.test(oa) ? "pedestal" : (/cavalete|trapezio|\bx\b/.test(oa) ? "cavalete" : "pes"));
+return "centro";
+};
+J.mesaReuniao = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = 0.03, oa = q(ja.Modelo);
+if (/redond/.test(oa) || Math.abs(ka - la) < 0.06) { ia.prisma(ja.Acabamento, 0, ma - na, 0, c.contornoElipse(ka / 2, la / 2, 48), na); O(ia, ja, ka, la, ma, na, "pedestal"); return "centro"; }
+ia.caixaR(ja.Acabamento, 0, ma - na, 0, ka, na, la, 0.006, { k: 1 });
+if (ka > 2.6) { O(ia, ja, ka, la, ma, na, "painel"); ia.caixa(ja.Estrutura, 0, 0, 0, 0.03, ma - na, la - 0.3); } else O(ia, ja, ka, la, ma, na, "painel");
+ia.caixa(g.PRETO, 0, ma - 0.002, 0, 0.3, 0.004, 0.12); ia.caixa(g.INOX, 0, ma, 0, 0.28, 0.003, 0.1);
+return "centro";
+};
+J.escrivaninha = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja);
+if (N(ja, /\bl\b|em l|canto/) && la > 0.95) {
+var na = 0.025, oa = Math.min(0.7, la * 0.45), pa = Math.min(0.6, ka * 0.35);
+ia.caixaR(ja.Acabamento, 0, ma - na, oa / 2, ka, na, oa, 0.004, { k: 1 });
+ia.caixaR(ja.Acabamento, ka / 2 - pa / 2, ma - na, oa + (la - oa) / 2, pa, na, la - oa, 0.004, { k: 1 });
+ia.caixa(ja.Estrutura, -ka / 2 + 0.025, 0, oa / 2, 0.03, ma - na, oa - 0.06);
+ia.caixa(ja.Estrutura, ka / 2 - pa / 2, 0, la - 0.025, pa - 0.06, ma - na, 0.03);
+ia.caixa(ja.Estrutura, 0, ma - na - 0.3, 0.02, ka - 0.1, 0.26, 0.015);
+return "";
+}
+D(ia, "ra-mob-escrivaninha", { Largura: ka, Profundidade: la, Altura: ma, Com_cadeira: false, Tampo: ja.Acabamento, Estrutura: ja.Estrutura });
+return "";
+};
+J.recepcao = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = ja.Detalhe, pa = 0.74;
+ia.caixa(g.PRETO, 0, 0, la - 0.06, ka - 0.04, 0.06, 0.05);
+ia.caixaR(na, 0, 0.06, la - 0.05, ka, ma - 0.06 - 0.03, 0.05, 0.004, { k: 1 });
+ia.caixaR(oa, 0, ma - 0.03, la - 0.15, ka + 0.0, 0.03, 0.3, 0.004, { k: 1 });
+[-1, 1].forEach(function (qa) { ia.caixa(na, qa * (ka / 2 - 0.025), 0, (la - 0.05) / 2, 0.05, pa, la - 0.05); });
+ia.caixaR(na, 0, pa - 0.03, (la - 0.08) / 2, ka - 0.02, 0.03, la - 0.08, 0.004, { k: 1 });
+ia.caixa(n.MDF_GRAF, 0, ma * 0.35, la + 0.002 - 0.0, ka * 0.8, 0.04, 0.004);
+return "";
+};
+J.maca = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = ja.Acabamento, pa = ma - 0.08, qa = la / 2 - 0.5;
+E(ia, na, ka, la, -la / 2, pa - 0.03, 0.05, "tubo");
+[-1, 1].forEach(function (ra) { ia.cilH(na, ra * (ka / 2 - 0.05), 0.15, 0, 0.012, la - 0.1, "z", { seg: 8 }); ia.cilH(na, ra * (ka / 2 - 0.05), pa - 0.03, 0, 0.014, la - 0.1, "z", { seg: 8 }); });
+ia.caixaR(na, 0, pa - 0.03, 0, ka - 0.02, 0.03, la, 0.01, { k: 1 });
+ia.caixaR(oa, 0, pa, 0.25, ka, 0.08, la - 0.5, 0.03, { k: 2 });
+ia.caixaR(oa, 0, pa, qa - 0.25 + 0.02, ka, 0.08, 0.5, 0.03, { k: 2, rotX: 14 });
+ia.caixa(g.PRETO, 0, pa - 0.2, -la / 2 + 0.05, ka * 0.7, 0.015, 0.02);
+return "centro";
+};
+J.rack = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = ja.Detalhe, pa = Math.min(0.55, ma);
+if (ma > 1.0) {
+ia.caixa(na, 0, 0, 0.0125, ka, ma, 0.025);
+var qa = Math.floor(ka / 0.07); for (var ra = 0; ra < qa; ra++) ia.caixa(na, -ka / 2 + (ka - qa * 0.07) / 2 + 0.035 + ra * 0.07, 0, 0.0375, 0.035, ma, 0.02);
+var sa = 0.25, ta = Math.min(0.42, ma * 0.22), ua = Math.max(0.2, la - 0.05);
+ia.caixaR(na, 0, sa, 0.05 + ua / 2, ka * 0.92, ta, ua, 0.005, { k: 1 });
+var va = Math.max(2, Math.round(ka * 0.92 / 0.6)), wa = ka * 0.92 / va;
+for (var xa = 0; xa < va; xa++) { var ya = -ka * 0.46 + wa * (xa + 0.5); if (xa === 1 && va >= 3) continue; G(ia, "porta" + (xa + 1), oa, ya, sa + 0.01, 0.05 + ua, wa - 0.01, ta - 0.02, xa % 2 ? 1 : -1, "liso", null); }
+ia.caixa(g.GRAFITE, 0, sa + ta + 0.45, 0.05 + 0.11, ka * 0.6, 0.02, 0.22);
+return "";
+}
+var za = l(ma * 0.25, 0.08, 0.2), Aa = ma - za;
+E(ia, ja.Estrutura, ka, la, 0, za + 0.005, 0.08, N(ja, /palito|madeira/) ? "palito" : "quadrado");
+ia.caixaR(na, 0, za, la / 2, ka, Aa, la, 0.006, { k: 1 });
+var Ba = Math.max(2, Math.round(ka / 0.55)), Ca = ka / Ba;
+for (var Da = 0; Da < Ba; Da++) {
+var Ea = -ka / 2 + Ca * (Da + 0.5);
+if (Da === Math.floor(Ba / 2) && Ba >= 3) { ia.caixa(g.GRAFITE, Ea, za + 0.02, la - 0.02 - (la - 0.06) / 2 + 0.0, Ca - 0.03, Aa - 0.04, 0.01); ia.caixa(na, Ea, za + Aa / 2, la / 2, Ca - 0.04, 0.018, la - 0.04); continue; }
+if (N(ja, /gaveta/) && Da === 0) H(ia, "gaveta" + (Da + 1), oa, Ea, za + 0.01, la, Ca - 0.012, Aa - 0.02, la - 0.06, ja.Estrutura);
+else G(ia, "porta" + (Da + 1), oa, Ea, za + 0.01, la, Ca - 0.012, Aa - 0.02, Da % 2 ? 1 : -1, N(ja, /ripad|friso/) ? "friso" : "liso", null);
+}
+return "";
+};
+J.aparador = function (ia, ja) {
+D(ia, "ra-mob-aparador", { Comprimento: K(ja), Profundidade: L(ja), Altura: M(ja), Altura_pe: l(M(ja) * 0.18, 0.08, 0.2), Corpo: ja.Acabamento, Tampo: ja.Detalhe });
+return "";
+};
+J.buffet = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = l(ma * 0.17, 0.08, 0.2), pa = ma - oa, qa = 0.025;
+E(ia, ja.Estrutura, ka, la, 0, oa + 0.005, 0.07, "palito");
+ia.caixaR(na, 0, oa, la / 2, ka, pa - qa, la - 0.01, 0.005, { k: 1 });
+ia.caixaR(ja.Detalhe, 0, ma - qa, la / 2, ka, qa, la, 0.004, { k: 1 });
+var ra = Math.max(2, Math.round(ka / 0.5)), sa = ka / ra, ta = Math.min(0.16, pa * 0.22);
+for (var ua = 0; ua < ra; ua++) {
+var va = -ka / 2 + sa * (ua + 0.5);
+if (N(ja, /adega|bar|garraf/) && ua === ra - 1) {
+ia.caixa(g.PRETO, va, oa + 0.02, la - 0.02 - 0.3, sa - 0.03, pa - qa - 0.04, 0.01);
+for (var wa = 0; wa < 4; wa++) ia.caixa(na, va, oa + 0.04 + wa * (pa - qa - 0.08) / 4, la / 2, sa - 0.04, 0.012, la - 0.04);
+continue;
+}
+H(ia, "gaveta" + (ua + 1), na, va, oa + pa - qa - ta - 0.005, la, sa - 0.01, ta, la - 0.08, null);
+G(ia, "porta" + (ua + 1), na, va, oa + 0.01, la, sa - 0.01, pa - qa - ta - 0.03, ua % 2 ? 1 : -1, "friso", ja.Estrutura);
+}
+return "";
+};
+J.criado = function (ia, ja) {
+D(ia, "ra-mob-criado", { Largura: K(ja), Profundidade: L(ja), Altura: M(ja), Altura_pe: l(M(ja) * 0.22, 0.06, 0.2), Corpo: ja.Acabamento });
+return "";
+};
+J.cabeceira = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = Math.min(la, 0.12), pa = l(Math.round(ka / 0.3), 3, 10), qa = ka / pa, ra = oa * 0.4, sa = oa - ra;
+ia.caixa(ja.Detalhe, 0, 0, ra / 2, ka, ma, ra);
+for (var ta = 0; ta < pa; ta++) ia.caixaR(na, -ka / 2 + qa * (ta + 0.5), ma * 0.32, ra + sa / 2, qa - 0.008, ma * 0.68 - 0.005, sa, Math.min(0.022, sa / 2.2), { k: 2 });
+if (la > 0.2) [-1, 1].forEach(function (ua) { ia.caixaR(ja.Detalhe, ua * (ka / 2 - 0.25), 0.45, la / 2, 0.5, 0.2, la, 0.004, { k: 1 }); });
+return "";
+};
+J.guardaRoupa = function (ia, ja) {
+var ka = K(ja), la = q(ja.Modelo), ma = /correr/.test(la), na = /(\d+)\s*portas?/.exec(la), oa = na ? +na[1] : (ma ? (ka > 2.2 ? 3 : 2) : Math.max(2, Math.round(ka / 0.45)));
+D(ia, "ra-mob-guarda-roupa", { Largura: ka, Profundidade: L(ja), Altura: M(ja), Altura_bagageiro: M(ja) > 2.1 ? 0.4 : 0, Tipo_porta: ma ? "correr" : "abrir", Portas: l(oa, 2, 8),
+Corpo: ja.Detalhe, Frente: ja.Acabamento, Espelho: /espelh/.test(la) });
+return "";
+};
+J.comoda = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = l(ma * 0.1, 0.05, 0.14), pa = ma - oa, qa = N(ja, /sapateir/);
+E(ia, ja.Estrutura, ka, la, 0, oa + 0.005, 0.05, "quadrado");
+ia.caixaR(na, 0, oa, la / 2, ka, pa, la - 0.01, 0.005, { k: 1 });
+var ra = ka > 1.1 ? 2 : 1, sa = l(Math.round(pa / (qa ? 0.3 : 0.2)), 2, 9), ta = ka / ra, ua = pa / sa;
+for (var va = 0; va < ra; va++) for (var wa = 0; wa < sa; wa++) {
+var xa = -ka / 2 + ta * (va + 0.5), ya = oa + 0.008 + wa * ua, za = (qa ? "porta" : "gaveta") + (va * sa + wa + 1);
+if (qa) { (function (Aa, Ba, Ca) { ia.parte(Ca, { tipo: "basculante", eixo: [Aa, Ba, la + 0.009], angulo: 35, sentido: 1 }, function () { f.porta(ia, na, Aa, Ba, la - 0.005, ta - 0.01, ua - 0.012, 0.018, "liso"); f.cava(ia, Aa, Ba + ua - 0.04, la + 0.013, ta * 0.5); }); })(xa, ya, za); }
+else H(ia, za, na, xa, ya, la - 0.005, ta - 0.01, ua - 0.012, la - 0.08, ja.Detalhe === na ? null : ja.Detalhe);
+}
+return "";
+};
+J.estante = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = 0.02, pa = l(Math.round(ma / 0.36), 2, 8), qa = ka > 1.1 ? 2 : 1;
+ia.caixa(na, -ka / 2 + oa / 2, 0, la / 2, oa, ma, la); ia.caixa(na, ka / 2 - oa / 2, 0, la / 2, oa, ma, la);
+ia.caixa(na, 0, 0, 0.004, ka - 2 * oa, ma, 0.008);
+if (qa === 2) ia.caixa(na, 0, 0, la / 2, oa, ma - oa, la - 0.01);
+for (var ra = 0; ra <= pa; ra++) {
+var sa = ra === 0 ? 0.04 : (ra === pa ? ma - oa : 0.04 + ra * (ma - 0.04 - oa) / pa);
+ia.caixa(na, 0, sa, la / 2, ka - 2 * oa, oa, la - 0.005);
+if (ra < pa && (ra % 2 === 0 || ra === 1)) I(ia, -ka / 2 + oa + 0.02, (qa === 2 && ra % 2 ? 0 : ka / 2 - oa - 0.03), sa + oa, la / 2 + 0.01, la, 11 + ra);
+}
+ia.caixa(na, 0, 0, la - 0.01, ka - 2 * oa, 0.04, 0.02);
+return "";
+};
+J.estanteMetal = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = ja.Acabamento, pa = l(Math.round(ma / 0.4), 2, 6);
+[[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (ua) { ia.caixa(na, ua[0] * (ka / 2 - 0.0125), 0, ua[1] ? la - 0.0125 : 0.0125, 0.025, ma, 0.025); });
+for (var qa = 0; qa < pa; qa++) { var ra = 0.08 + qa * (ma - 0.11) / (pa - 1); ia.caixa(oa, 0, ra, la / 2, ka - 0.01, 0.025, la - 0.01); ia.caixa(na, 0, ra - 0.025, la - 0.0125, ka - 0.05, 0.025, 0.012); ia.caixa(na, 0, ra - 0.025, 0.0125, ka - 0.05, 0.025, 0.012); }
+var sa = Math.atan2(ma - 0.2, ka - 0.06) * 180 / Math.PI, ta = Math.sqrt(Math.pow(ma - 0.2, 2) + Math.pow(ka - 0.06, 2));
+ia.cil(na, 0, ma / 2, 0.006, 0.004, ta, { seg: 6, centro: true, rotZ: 90 - sa });
+ia.cil(na, 0, ma / 2, 0.006, 0.004, ta, { seg: 6, centro: true, rotZ: -(90 - sa) });
+return "";
+};
+J.nicho = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+if (ma < 0.08) { ia.caixaR(na, 0, 0, la / 2, ka, ma, la, 0.003, { k: 1 }); return ""; }
+var oa = l(Math.round(ka / Math.max(0.2, ma)), 1, 4), pa = ka / oa;
+for (var qa = 0; qa < oa; qa++) F(ia, na, pa - 0.002, la, 0, ma, 0.015), ia.empilhar(0, 0, 0, 0), ia.desempilhar();
+if (oa > 1) { ia.ordem.length = 0; ia.grupos = {}; ia.env = null; ia.tri = 0; for (var ra = 0; ra < oa; ra++) ia.grupo(-ka / 2 + pa * (ra + 0.5), 0, 0, 0, function (sa) { F(sa, na, pa - 0.004, la, 0, ma, 0.015); }); }
+return "";
+};
+J.gaveteiro = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = 0.06, pa = ma - oa;
+[[-1, 0.06], [1, 0.06], [-1, la - 0.06], [1, la - 0.06]].forEach(function (ta) { ia.cil(g.BORRACHA, ta[0] * (ka / 2 - 0.05), 0.025, ta[1], 0.025, 0.025, { seg: 10, rotZ: 90, centro: true }); ia.caixa(g.PRETO, ta[0] * (ka / 2 - 0.05), 0.04, ta[1], 0.02, 0.02, 0.02); });
+ia.caixaR(na, 0, oa, la / 2, ka, pa, la, 0.004, { k: 1 });
+var qa = [0.15, 0.15, pa - 0.33];
+var ra = oa + 0.01;
+for (var sa = 2; sa >= 0; sa--) { H(ia, "gaveta" + (3 - sa), ja.Detalhe, 0, ra, la, ka - 0.02, qa[sa] - 0.01, la - 0.08, null); ra += qa[sa]; }
+return "";
+};
+J.armario = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = 0.06;
+ia.caixa(g.PRETO, 0, 0, la / 2 - 0.02, ka - 0.04, oa, la - 0.05);
+ia.caixaR(na, 0, oa, la / 2, ka, ma - oa, la - 0.01, 0.004, { k: 1 });
+var pa = Math.max(2, Math.round(ka / 0.45)), qa = ka / pa, ra = ma > 1.3 ? 2 : 1, sa = (ma - oa - 0.01) / ra;
+for (var ta = 0; ta < ra; ta++) for (var ua = 0; ua < pa; ua++) G(ia, "porta" + (ta * pa + ua + 1), ja.Detalhe, -ka / 2 + qa * (ua + 0.5), oa + 0.005 + ta * sa, la - 0.005, qa - 0.008, sa - 0.008, ua % 2 ? 1 : -1, "liso", ja.Estrutura);
+return "";
+};
+J.vitrine = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = ja.Acabamento, pa = ma < 1.2 ? ma * 0.55 : 0.12;
+ia.caixaR(oa, 0, 0, la / 2, ka, pa, la, 0.004, { k: 1 });
+var qa = ma - pa - 0.04;
+[[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (ta) { ia.caixa(na, ta[0] * (ka / 2 - 0.01), pa, ta[1] ? la - 0.01 : 0.01, 0.02, qa, 0.02); });
+ia.caixa(n.VIDRO, 0, pa, la - 0.004, ka - 0.04, qa, 0.006); ia.caixa(n.VIDRO, -ka / 2 + 0.004, pa, la / 2, 0.006, qa, la - 0.04); ia.caixa(n.VIDRO, ka / 2 - 0.004, pa, la / 2, 0.006, qa, la - 0.04);
+ia.caixa(g.ESPELHO, 0, pa, 0.004, ka - 0.04, qa, 0.006);
+var ra = l(Math.round(qa / 0.4), 1, 4); for (var sa = 1; sa <= ra; sa++) ia.caixa(n.VIDRO, 0, pa + sa * qa / (ra + 1), la / 2, ka - 0.05, 0.008, la - 0.05);
+ia.caixaR(oa, 0, ma - 0.04, la / 2, ka, 0.04, la, 0.004, { k: 1 });
+return "";
+};
+J.cabideiro = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = ja.Estrutura, pa;
+if (ma > 1.4 && ka < 0.7) {
+ia.cil(oa, 0, 0, 0, Math.min(ka, la) / 2 - 0.01, 0.025, { seg: 24 }); ia.cil(na, 0, 0.025, 0, 0.018, ma - 0.06, { seg: 10 }); ia.elipsoide(na, 0, ma - 0.025, 0, 0.025, 0.025, 0.025, { seg: 10 });
+for (pa = 0; pa < 6; pa++) { var qa = pa * 60 * Math.PI / 180, ra = ma - 0.12 - (pa % 2) * 0.12; ia.cil(oa, Math.cos(qa) * 0.05, ra, Math.sin(qa) * 0.05, 0.008, 0.12, { seg: 6, rotZ: -Math.cos(qa) * 55, rotX: Math.sin(qa) * 55 }); }
+return "centro";
+}
+var sa = Math.min(0.48, ma);
+E(ia, oa, ka, la, 0, Math.max(0.05, sa - 0.04), 0.04, "quadrado");
+ia.caixaR(na, 0, sa - 0.04, la / 2, ka, 0.04, la, 0.004, { k: 1 });
+ia.caixa(na, 0, 0.12, la / 2, ka - 0.06, 0.02, la - 0.04);
+if (ma > 0.9) { ia.caixa(na, 0, ma - 0.45, 0.01, ka, 0.45, 0.02); for (pa = 0; pa < Math.max(3, Math.round(ka / 0.2)); pa++) ia.cil(oa, -ka / 2 + 0.1 + pa * (ka - 0.2) / Math.max(2, Math.round(ka / 0.2) - 1), ma - 0.22, 0.02, 0.008, 0.08, { seg: 6, rotX: 70 }); }
+return "";
+};
+J.tanque = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = Math.min(0.3, ma * 0.45), oa = ma - na, pa = ja.Detalhe;
+if (ma > 0.6) {
+ia.caixa(g.PRETO, 0, 0, la / 2 - 0.02, ka - 0.04, 0.08, la - 0.06);
+ia.caixaR(ja.Acabamento, 0, 0.08, la / 2, ka, oa - 0.08, la - 0.02, 0.004, { k: 1 });
+G(ia, "porta1", ja.Acabamento, 0, 0.09, la - 0.01, ka - 0.02, oa - 0.11, -1, "liso", g.CROMO);
+} else { ia.torno(pa, 0, 0, la * 0.4, [[0.14, 0], [0.12, 0.05], [0.1, oa * 0.5], [0.13, oa]], { seg: 20, ez: 0.7 }); }
+var qa = c.contornoRR(ka, la, 0.03, 4), ra = c.contornoRR(ka - 0.06, la * 0.62, 0.04, 4);
+ia.bandeja(pa, pa, 0, oa, la / 2, qa, ra.map(function (ta) { return [ta[0], ta[1] + la * 0.14]; }), na, 0.03);
+for (var sa = 0; sa < 6; sa++) ia.caixa(pa, 0, ma - 0.02, la / 2 - la * 0.3 + sa * 0.022, ka - 0.1, 0.012, 0.01);
+return "";
+};
+J.cama = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+if (ma >= 0.75) {
+D(ia, "ra-mob-cama", { Largura_colchao: ka - 0.22, Comprimento_colchao: la - 0.16, Altura_base: 0.3, Altura_colchao: l(k(ja.Altura_colchao, 0.26), 0.15, 0.35), Altura_cabeceira: ma,
+Travesseiros: ka > 1.8 ? 4 : (ka < 1.2 ? 1 : 2), Base: na, Cabeceira: ja.Detalhe });
+return "";
+}
+[[-1, 0.12], [1, 0.12], [-1, la - 0.12], [1, la - 0.12]].forEach(function (qa) { ia.cil(g.PRETO, qa[0] * (ka / 2 - 0.08), 0, qa[1], 0.03, 0.08, { r2: 0.022, seg: 10 }); });
+var oa = ma < 0.45 ? ma - 0.07 : Math.min(0.3, ma * 0.5);
+ia.caixaR(na, 0, 0.07, la / 2, ka, oa, la, 0.025, { k: 2 });
+if (ma >= 0.45) {
+var pa = ma - 0.12;
+ia.caixaR(g.COLCHAO, 0, 0.07 + oa, la / 2, ka - 0.02, Math.max(0.08, pa - 0.07 - oa), la - 0.02, 0.05, { k: 2 });
+ia.caixaR(g.ROUPA, 0, pa - 0.01, la / 2 + 0.02, ka, 0.03, la - 0.06, 0.012, { k: 1 });
+ia.caixaR(ja.Detalhe, 0, pa - 0.005, la * 0.68, ka + 0.02, 0.04, la * 0.55, 0.02, { k: 2 });
+ia.caixaR(g.ROUPA, -ka / 4 + 0.02, pa + 0.02, 0.32, Math.min(0.62, ka / 2 - 0.08), 0.1, 0.38, 0.045, { k: 2 });
+if (ka > 1.2) ia.caixaR(g.ROUPA, ka / 4 - 0.02, pa + 0.02, 0.32, Math.min(0.62, ka / 2 - 0.08), 0.1, 0.38, 0.045, { k: 2 });
+}
+return "";
+};
+J.beliche = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = 0.06, pa;
+var qa = ma > 1.3 ? [0.25, ma - 0.62] : [Math.min(0.2, ma * 0.25)], ra = ma < 0.75;
+[[-1, 0], [1, 0], [-1, 1], [1, 1]].forEach(function (ua) { ia.caixa(na, ua[0] * (ka / 2 - oa / 2), 0, ua[1] ? la - oa / 2 : oa / 2, oa, ma, oa); });
+qa.forEach(function (ua) {
+ia.caixa(na, 0, ua, oa / 2, ka - 2 * oa, 0.12, 0.025); ia.caixa(na, 0, ua, la - oa / 2, ka - 2 * oa, 0.12, 0.025);
+ia.caixa(na, -ka / 2 + oa / 2, ua, la / 2, 0.025, 0.12, la - 2 * oa); ia.caixa(na, ka / 2 - oa / 2, ua, la / 2, 0.025, 0.12, la - 2 * oa);
+var va = Math.min(0.16, ma - ua - 0.08);
+ia.caixaR(g.COLCHAO, 0, ua + 0.04, la / 2, ka - 2 * oa - 0.01, va, la - 2 * oa - 0.01, Math.min(0.04, va / 2.5), { k: 2 });
+ia.caixaR(g.ROUPA, 0, ua + 0.03 + va, la / 2 + 0.05, ka - 2 * oa, 0.03, la - 2 * oa - 0.2, 0.012, { k: 1 });
+});
+if (ra) return "";
+var sa = qa[qa.length - 1];
+ia.caixa(na, 0, sa + 0.12, la - oa / 2, ka - 2 * oa, 0.04, 0.03); ia.caixa(na, 0, sa + 0.3, la - oa / 2, ka - 2 * oa, 0.04, 0.03);
+for (pa = 0; pa < 4; pa++) ia.caixa(na, -ka / 2 + oa + 0.05 + pa * (ka - 2 * oa - 0.1) / 3, sa + 0.12, la - oa / 2, 0.025, 0.2, 0.025);
+if (qa.length > 1) { var ta = ka / 2 - oa / 2; for (pa = 1; pa <= 4; pa++) ia.cilH(na, ta + 0.0, pa * (sa / 4.2), la * 0.2, 0.014, 0.36, "z", { seg: 8 }); }
+return "";
+};
+J.colchao = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = Math.min(0.06, ma * 0.25);
+ia.caixaR(g.COLCHAO, 0, 0, la / 2, ka, ma - na, la, 0.035, { k: 2 });
+ia.caixaR(ja.Acabamento, 0, (ma - na) * 0.15, la / 2, ka + 0.004, (ma - na) * 0.7, la + 0.004, 0.02, { k: 1 });
+ia.caixaR(g.COLCHAO, 0, ma - na - 0.005, la / 2, ka - 0.01, na + 0.005, la - 0.01, Math.min(0.03, na / 2), { k: 2 });
+[-1, 1].forEach(function (oa) { ia.caixa(g.ROUPA, oa * (ka / 2 + 0.002), (ma - na) * 0.5, la / 2, 0.006, 0.03, 0.14); });
+return "";
+};
+J.geladeira = function (ia, ja) {
+var ka = q(ja.Modelo), la = /side/.test(ka) ? "sidebyside" : (/french/.test(ka) ? "frenchdoor" : (/inverse|bottom/.test(ka) ? "inverse" : "duplex"));
+if (!D(ia, "ra-coz-geladeira", { Largura: K(ja), Altura: M(ja), Profundidade: L(ja), Modelo: la, Acabamento: ja.Acabamento })) {
+ia.caixaR(ja.Acabamento, 0, 0, L(ja) / 2, K(ja), M(ja), L(ja), 0.01, { k: 1 });
+}
+return "";
+};
+J.lavadora = function (ia, ja) {
+if (!D(ia, "ra-coz-lavadora", { Largura: K(ja), Altura: M(ja), Profundidade: L(ja), Modelo: N(ja, /superior|tanquinho|top/) ? "superior" : "frontal", Corpo: ja.Acabamento })) ia.caixaR(ja.Acabamento, 0, 0, L(ja) / 2, K(ja), M(ja), L(ja), 0.01, { k: 1 });
+return "";
+};
+J.fogao = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = /(\d)\s*(bocas|queimadores|zonas)/.exec(q(ja.Modelo)), pa = oa ? +oa[1] : (ka > 0.7 ? 5 : 4), qa;
+function ra(ua, va, wa, xa) {
+ia.caixaR(/inducao|vitro/.test(q(ja.Modelo)) ? g.TELA : g.FUME, 0, ua, xa + wa / 2, va, 0.006, wa, 0.003, { k: 1 });
+var ya = pa === 5 ? [[-0.3, -0.25], [0.3, -0.25], [-0.3, 0.25], [0.3, 0.25], [0, 0]] : (pa === 2 ? [[-0.25, 0], [0.25, 0]] : [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]);
+var za = /inducao|vitro|eletric/.test(q(ja.Modelo));
+ya.slice(0, pa).forEach(function (Aa) {
+var Ba = Aa[0] * va, Ca = xa + wa / 2 + Aa[1] * wa, Da = Math.min(va, wa) * (Aa[0] === 0 && Aa[1] === 0 ? 0.11 : 0.085);
+if (za) { ia.torno(g.CROMO, Ba, ua + 0.006, Ca, [[Da, 0], [Da, 0.0008], [Da - 0.004, 0.0008], [Da - 0.004, 0]], { seg: 24, aberto: false }); return; }
+ia.cil(g.PRETO, Ba, ua + 0.006, Ca, Da * 0.62, 0.014, { seg: 16 }); ia.cil(g.PRETO, Ba, ua + 0.02, Ca, Da * 0.36, 0.008, { seg: 14 });
+[0, 90].forEach(function (Ea) { ia.caixa(g.PRETO, Ba, ua + 0.024, Ca, Ea ? 0.012 : Da * 2.2, 0.012, Ea ? Da * 2.2 : 0.012); });
+});
+}
+if (ma < 0.3) { var sa = Math.max(0.01, ma - 0.036); ra(sa, ka, la, 0); ia.caixa(g.PRETO, 0, 0, la / 2, ka - 0.06, sa, la - 0.06); for (qa = 0; qa < pa; qa++) ia.cil(g.INOX, -ka / 2 + 0.08 + qa * 0.04, sa + 0.006, la - 0.04, 0.008, 0.004, { seg: 10 }); return ""; }
+var ta = 0.88 > ma - 0.02 ? ma - 0.06 : 0.86;
+ia.caixa(g.PRETO, 0, 0, la / 2 - 0.01, ka - 0.04, 0.08, la - 0.05);
+ia.caixaR(na, 0, 0.08, la / 2, ka, ta - 0.08, la, 0.004, { k: 1 });
+ia.parte("porta_forno", { tipo: "basculante", eixo: [0, 0.12, la + 0.01], angulo: 85, sentido: 1 }, function () {
+ia.caixaR(na, 0, 0.12, la + 0.0, ka - 0.04, ta - 0.32, 0.02, 0.004, { k: 1 }); ia.caixa(g.FUME, 0, 0.18, la + 0.016, ka - 0.18, ta - 0.48, 0.008);
+ia.cilH(g.INOX, 0, ta - 0.24, la + 0.06, 0.012, ka - 0.16, "x", { seg: 8 });
+[-1, 1].forEach(function (ua) { ia.cilH(g.INOX, ua * (ka / 2 - 0.1), ta - 0.24, la + 0.03, 0.007, 0.06, "z", { seg: 5 }); });
+});
+ia.caixa(g.GRAFITE, 0, 0.09, la + 0.001, ka - 0.1, 0.03, 0.003);
+ia.caixa(g.PRETO, 0, ta - 0.17, la - 0.06 + 0.07, ka - 0.04, 0.13, 0.004);
+for (qa = 0; qa < pa + 1; qa++) ia.cilH(g.INOX, -ka / 2 + 0.08 + qa * (ka - 0.16) / pa, ta - 0.1, la + 0.03, 0.02, 0.03, "z", { seg: 12 });
+ra(ta, ka - 0.02, la - 0.04, 0.0);
+if (ma > ta + 0.05) ia.caixa(n.VIDRO, 0, ta, 0.03, ka - 0.02, ma - ta, 0.008);
+return "";
+};
+J.forno = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = N(ja, /micro/);
+ia.caixa(g.PRETO, 0, 0, (la - 0.025) / 2, ka - 0.02, ma - 0.01, la - 0.025);
+if (oa) {
+ia.parte("porta", { tipo: "giro", eixo: [-ka / 2, ma / 2, la], angulo: 100, sentido: -1 }, function () { ia.caixaR(g.FUME, -0.12 * ka / 2 - ka * 0.06 + 0.0, 0.0, la - 0.025, ka * 0.76, ma, 0.025, 0.004, { k: 1 }); ia.caixa(g.TELA, -ka * 0.1, 0.05, la - 0.003, ka * 0.6, ma - 0.1, 0.003); });
+ia.caixaR(na, ka * 0.38, 0, la - 0.025, ka * 0.24, ma, 0.025, 0.004, { k: 1 });
+for (var pa = 0; pa < 4; pa++) ia.cil(g.PRETO, ka * 0.38, ma * 0.7 - pa * 0.05, la, 0.01, 0.004, { seg: 10, rotX: 90 });
+ia.caixa(g.TELA, ka * 0.38, ma * 0.85, la + 0.0005, ka * 0.18, ma * 0.1, 0.003);
+ia.caixa(na, ka * 0.255, ma * 0.15, la + 0.012, 0.014, ma * 0.7, 0.014); [0.25, 0.75].forEach(function (ra) { ia.caixa(na, ka * 0.255, ma * ra - 0.005, la + 0.003, 0.01, 0.01, 0.012); });
+} else {
+ia.caixaR(na, 0, ma - 0.11, la - 0.025, ka, 0.11, 0.025, 0.004, { k: 1 });
+ia.parte("porta", { tipo: "basculante", eixo: [0, 0.0, la], angulo: 85, sentido: 1 }, function () { ia.caixaR(g.FUME, 0, 0, la - 0.025, ka, ma - 0.115, 0.025, 0.004, { k: 1 }); ia.cilH(na, 0, ma - 0.16, la + 0.03, 0.01, ka * 0.7, "x", { seg: 8 }); ia.caixa(na, -ka * 0.35, ma - 0.17, la + 0.005, 0.015, 0.02, 0.03); ia.caixa(na, ka * 0.35, ma - 0.17, la + 0.005, 0.015, 0.02, 0.03); });
+ia.cilH(g.PRETO, -ka * 0.3, ma - 0.055, la + 0.008, 0.02, 0.02, "z", { seg: 12 }); ia.cilH(g.PRETO, ka * 0.3, ma - 0.055, la + 0.008, 0.02, 0.02, "z", { seg: 12 });
+ia.caixa(g.TELA, 0, ma - 0.075, la + 0.0, 0.12, 0.04, 0.003);
+for (var qa = 0; qa < 5; qa++) ia.caixa(g.PRETO, 0, 0.012 + qa * 0.009, la + 0.0, ka * 0.6, 0.003, 0.004);
+}
+return "";
+};
+J.lavaLoucas = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+ia.caixa(g.PRETO, 0, 0, la / 2 - 0.02, ka - 0.04, 0.08, la - 0.05);
+ia.caixaR(na, 0, 0.08, la / 2, ka, ma - 0.08, la - 0.02, 0.004, { k: 1 });
+ia.parte("porta", { tipo: "basculante", eixo: [0, 0.09, la], angulo: 85, sentido: 1 }, function () {
+ia.caixaR(na, 0, 0.09, la - 0.02, ka - 0.01, ma - 0.22, 0.02, 0.004, { k: 1 }); ia.caixa(g.PRETO, 0, ma - 0.2, la - 0.002, ka - 0.01, 0.07, 0.004);
+ia.cilH(g.INOX, 0, ma - 0.17, la + 0.025, 0.008, ka * 0.5, "x", { seg: 8 });
+[-1, 1].forEach(function (qa) { ia.cilH(g.INOX, qa * ka * 0.23, ma - 0.17, la + 0.0125, 0.005, 0.025, "z", { seg: 5 }); });
+});
+ia.caixa(g.TELA, ka * 0.25, ma - 0.1, la - 0.0, 0.14, 0.03, 0.003);
+for (var oa = 0; oa < 4; oa++) ia.cil(g.CROMO, -ka * 0.3 + oa * 0.05, ma - 0.105, la, 0.009, 0.005, { seg: 10, rotX: 90 });
+for (var pa = 0; pa < 3; pa++) ia.caixa(g.GRAFITE, 0, 0.02 + pa * 0.015, la - 0.0, ka * 0.5, 0.006, 0.004);
+return "";
+};
+J.coifa = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+if (ma < 0.25 || N(ja, /depurador|embutir|slim/)) { ia.caixaR(na, 0, 0, la / 2, ka, ma, la, 0.004, { k: 1 }); ia.caixa(g.FUME, 0, -0.0, la / 2, ka - 0.1, 0.004, la - 0.06); ia.caixa(g.PRETO, 0, ma * 0.4, la + 0.0, ka * 0.3, 0.02, 0.004); return ""; }
+var oa = Math.min(0.18, ma * 0.35);
+ia.caixaR(na, 0, 0, la / 2, ka, 0.05, la, 0.004, { k: 1 });
+ia.tronco(na, 0, 0.05, 0.14, ka, la * 0.56, 0.3, 0.22, oa, {});
+ia.caixa(g.INOX, 0, 0.002, la / 2, ka - 0.04, 0.002, la - 0.04);
+ia.caixa(na, 0, 0.05 + oa, 0.12, 0.28, ma - 0.05 - oa, 0.24);
+ia.caixa(g.PRETO, 0, 0.015, la + 0.001, ka * 0.25, 0.02, 0.002);
+for (var pa = 0; pa < 7; pa++) ia.caixa(g.GRAFITE, -ka * 0.36 + pa * ka * 0.12, -0.001, la * 0.45, ka * 0.09, 0.003, la * 0.6);
+[-1, 1].forEach(function (ra) { ia.cil(g.LACA, ra * ka * 0.3, 0.0, la * 0.8, 0.012, 0.004, { seg: 8 }); });
+for (var qa = 0; qa < 3; qa++) ia.cil(g.CROMO, -ka * 0.1 + qa * 0.04, 0.016, la + 0.003, 0.007, 0.004, { seg: 8, rotX: 90 });
+ia.caixa(g.GRAFITE, 0, 0.05 + oa + (ma - 0.05 - oa) * 0.5, 0.12, 0.282, 0.004, 0.242);
+return "";
+};
+J.tv = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = la > 0.12, oa = na ? Math.min(0.08, ma * 0.1) : 0, pa = ma - oa, qa = na ? la / 2 - 0.02 : 0;
+if (na) { ia.caixaR(g.PRETO, 0, 0, la / 2, Math.min(0.4, ka * 0.35), 0.012, la, 0.004, { k: 1 }); ia.caixa(g.PRETO, 0, 0.012, la / 2, 0.06, oa + 0.06, 0.03); }
+var ra = na ? 0.03 : Math.min(0.025, la * 0.45), sa = na ? 0.04 : la - ra, ta = na ? qa : sa;
+ia.caixaR(g.PRETO, 0, oa, ta + ra / 2, ka, pa, ra, 0.004, { k: 1 });
+ia.caixa(g.TELA, 0, oa + 0.008, ta + ra - 0.0015, ka - 0.016, pa - 0.03, 0.002);
+ia.caixaR(g.PRETO, 0, oa + pa * 0.2, ta - sa / 2 + 0.001, ka * 0.62, pa * 0.55, sa, Math.min(0.01, sa / 3), { k: 1 });
+return "";
+};
+J.arCond = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+ia.caixaR(na, 0, 0.03, la / 2, ka, ma - 0.03, la, Math.min(0.04, la / 3), { k: 3 });
+ia.caixaR(na, 0, 0.0, la * 0.62, ka - 0.06, 0.03, la * 0.6, 0.01, { k: 1, rotX: -14 });
+for (var oa = 0; oa < 8; oa++) ia.caixa(g.GRAFITE, 0, ma - 0.004, la * 0.15 + oa * la * 0.09, ka - 0.1, 0.004, 0.006);
+ia.caixa(g.TELA, ka * 0.3, ma * 0.42, la + 0.0, 0.05, 0.02, 0.002);
+return "";
+};
+function P(ia, ja, ka, la, ma, na, oa, pa) { ia.torno(ja, 0, ka, 0, [[la, 0], [ma, na], [ma - 0.004, na], [la - 0.004, 0.0]], { seg: oa || 28, ez: pa || 1 }); }
+J.lumPiso = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = ja.Acabamento, pa = Math.min(ka, la) / 2;
+if (N(ja, /arco/)) {
+ia.caixaR(g.MARMORE, -ka / 2 + 0.17, 0, 0, 0.32, 0.06, Math.min(0.3, la * 0.6), 0.01, { k: 1 });
+var qa = 10, ra = (ka - 0.34) / 2, sa = -ka / 2 + 0.17;
+ia.cil(na, sa, 0.06, 0, 0.012, ma * 0.55, { seg: 8 });
+for (var ta = 0; ta < qa; ta++) { var ua = Math.PI * ta / qa, va = Math.PI * (ta + 1) / qa, wa = sa + ra - Math.cos(ua) * ra, xa = ma * 0.6 + Math.sin(ua) * (ma * 0.36), ya = sa + ra - Math.cos(va) * ra, za = ma * 0.6 + Math.sin(va) * (ma * 0.36);
+var Aa = Math.sqrt((ya - wa) * (ya - wa) + (za - xa) * (za - xa)), Ba = Math.atan2(za - xa, ya - wa) * 180 / Math.PI;
+ia.cil(na, (wa + ya) / 2, (xa + za) / 2, 0, 0.011, Aa + 0.004, { seg: 8, centro: true, rotZ: Ba - 90 }); }
+var Ca = la / 2 - 0.004; ia.torno(oa, ka / 2 - Ca, ma * 0.45, 0, [[Ca, 0], [Ca * 0.6, 0.15], [0.03, 0.17], [0, 0.18]], { seg: 24 });
+return "centro";
+}
+ia.cil(na, 0, 0, 0, pa * 0.75, 0.025, { seg: 24 }); ia.cil(na, 0, 0.025, 0, 0.011, ma - 0.3, { seg: 8 });
+P(ia, oa, ma - 0.32, pa, pa * 0.72, 0.32, 28);
+return "centro";
+};
+J.pendente = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = Math.min(ka, la) / 2, pa = Math.min(ma * 0.45, oa * 1.2), qa = q(ja.Modelo);
+if (ka > 1.6 * la) {
+var ra = Math.min(0.08, ma * 0.3);
+ia.caixaR(na, 0, 0, 0, ka, ra, la, Math.min(0.01, ra / 3), { k: 1 }); ia.caixa(g.ACRILICO, 0, -0.0, 0, ka - 0.02, 0.002, la - 0.02);
+[-1, 1].forEach(function (sa) { ia.cil(g.PRETO, sa * (ka / 2 - 0.1), ra, 0, 0.002, ma - ra - 0.02, { seg: 6 }); ia.cil(ja.Estrutura, sa * (ka / 2 - 0.1), ma - 0.02, 0, 0.04, 0.02, { seg: 14 }); });
+return "centro";
+}
+ia.cil(ja.Estrutura, 0, ma - 0.025, 0, 0.06, 0.025, { seg: 18 }); ia.cil(g.PRETO, 0, pa, 0, 0.002, ma - 0.025 - pa, { seg: 6 });
+if (/globo|bola|esfer/.test(qa)) ia.elipsoide(n.VIDRO, 0, pa / 2, 0, ka / 2, pa / 2, la / 2, { seg: 24 });
+else if (/cone|funil/.test(qa)) P(ia, na, 0, oa, 0.03, pa, 28);
+else ia.torno(na, 0, 0, 0, [[oa, 0], [oa * 0.96, pa * 0.35], [oa * 0.75, pa * 0.75], [oa * 0.3, pa * 0.98], [0, pa], [0, pa - 0.003], [oa * 0.3 - 0.004, pa * 0.98 - 0.003], [oa * 0.75 - 0.004, pa * 0.75 - 0.003], [oa * 0.96 - 0.004, pa * 0.35], [oa - 0.004, 0.0]], { seg: 28 });
+ia.elipsoide(g.ACRILICO, 0, Math.min(0.06, pa * 0.4), 0, 0.03, 0.04, 0.03, { seg: 10 });
+return "centro";
+};
+J.abajur = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ka / 2, oa = la / ka, pa = ma * 0.45;
+ia.torno(ja.Estrutura, 0, 0, 0, [[na * 0.45, 0], [na * 0.5, pa * 0.3], [na * 0.38, pa * 0.8], [0.012, pa]], { seg: 22, ez: oa });
+ia.cil(g.CROMO, 0, pa, 0, 0.006, ma * 0.2, { seg: 6 });
+P(ia, ja.Acabamento, ma - ma * 0.38, na, na * 0.7, ma * 0.38, 28, oa);
+return "centro";
+};
+J.plafon = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = q(ja.Modelo), pa;
+if (/trilho/.test(oa) && ka > 0.3) {
+var qa = Math.min(0.03, ma * 0.45), ra = l(Math.round(ka / 0.3), 2, 6);
+ia.caixa(na, 0, ma - qa, 0, ka, qa, Math.min(la, 0.035));
+for (pa = 0; pa < ra; pa++) {
+var sa = -ka / 2 + ka * (pa + 0.5) / ra;
+if (ma > 0.1) { ia.cil(na, sa, ma - qa - 0.04, 0, 0.012, 0.04, { seg: 8 }); ia.cil(na, sa, 0, 0, Math.min(0.03, la / 2 - 0.002), ma - qa - 0.04, { seg: 14 }); }
+else ia.cilH(na, sa, (ma - qa) / 2 + 0.0005, 0, Math.max(0.004, (ma - qa) / 2), Math.min(0.08, la), "z", { seg: 12 });
+}
+return "centro";
+}
+if (/spot/.test(oa) || ka < 0.2) { ia.cil(na, 0, ma - Math.min(0.015, ma * 0.2), 0, Math.min(ka, la) / 2, Math.min(0.015, ma * 0.2), { seg: 20 }); ia.cil(na, 0, 0, 0, Math.min(ka, la) / 2 * 0.7, ma - Math.min(0.015, ma * 0.2), { seg: 18 }); return "centro"; }
+if (Math.abs(ka - la) > 0.1) { ia.caixaR(na, 0, 0, 0, ka, ma, la, Math.min(0.01, ma / 3), { k: 1 }); ia.caixa(g.ACRILICO, 0, -0.0, 0, ka - 0.02, 0.002, la - 0.02); return "centro"; }
+ia.cil(na, 0, ma * 0.5, 0, ka / 2, ma * 0.5, { seg: 36 });
+ia.torno(g.ACRILICO, 0, 0, 0, [[ka / 2 - 0.01, ma * 0.5], [ka / 2 * 0.8, ma * 0.15], [0, 0]], { seg: 36 });
+return "centro";
+};
+J.cortina = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento;
+if (N(ja, /persiana|rolo|romana|blackout rolo/)) {
+var oa = Math.min(0.09, ma * 0.05);
+ia.caixaR(g.LACA, 0, ma - oa, la / 2, ka, oa, la, 0.004, { k: 1 }); ia.cilH(g.PRETO, 0, ma - oa / 2, la * 0.5, Math.min(0.025, oa / 2 - 0.004), ka - 0.04, "x", { seg: 12 });
+ia.caixa(na, 0, 0.03, la * 0.6, ka - 0.03, ma - oa - 0.03, 0.003); ia.caixaR(g.PRETO, 0, 0.0, la * 0.6, ka - 0.03, 0.03, Math.min(0.016, la * 0.3), 0.006, { k: 1 });
+return "";
+}
+var pa = Math.min(0.012, la * 0.15);
+ia.cilH(ja.Estrutura, 0, ma - 0.02, la * 0.5, pa, ka - 0.02, "x", { seg: 10 });
+[-1, 1].forEach(function (xa) { ia.cil(ja.Estrutura, xa * (ka / 2 - 0.01), ma - 0.02, la * 0.5, pa * 1.6, 0.02, { seg: 10, rotZ: 90, centro: true }); ia.caixa(ja.Estrutura, xa * (ka / 2 - 0.1), ma - 0.04, la * 0.25, 0.015, 0.03, la * 0.5); });
+var qa = l(Math.round(ka / 0.11), 6, 40), ra = Math.max(0.005, la * 0.45 - 0.005), sa = [], ta = [], ua;
+for (ua = 0; ua <= qa * 4; ua++) { var va = -ka / 2 + 0.02 + (ka - 0.04) * ua / (qa * 4), wa = la * 0.5 + Math.sin(ua / 4 * Math.PI * 2) * ra; sa.push([va, wa + 0.004]); ta.push([va, wa - 0.004]); }
+ia.prisma(na, 0, 0.01, 0, sa.concat(ta.reverse()), ma - 0.05);
+return "";
+};
+J.espelho = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = q(ja.Modelo), pa = Math.max(0.006, la);
+if (/redond|oval|organic|circ/.test(oa)) {
+ia.prisma(na, 0, ma / 2, 0, c.contornoElipse(ka / 2, ma / 2, 48), pa * 0.7, { rotX: 90 });
+ia.prisma(g.ESPELHO, 0, ma / 2, 0, c.contornoElipse(ka / 2 - 0.018, ma / 2 - 0.018, 48), pa, { rotX: 90 });
+} else {
+ia.caixa(na, 0, 0, pa * 0.35, ka, ma, pa * 0.7);
+ia.caixa(g.ESPELHO, 0, 0.02, pa * 0.7 + 0.0015, ka - 0.04, ma - 0.04, 0.003);
+}
+return "";
+};
+J.vaso = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Acabamento, oa = Math.min(ka, la) / 2, pa = N(ja, /planta|artificial|folha|arvore|costela|samambaia|ficus|oliveira/), qa = pa ? ma * 0.4 : ma;
+ia.torno(na, 0, 0, 0, [[oa * 0.6, 0], [oa * 0.95, qa * 0.35], [oa, qa * 0.6], [oa * 0.7, qa * 0.92], [oa * 0.72, qa], [oa * 0.66, qa], [oa * 0.64, qa * 0.92]], { seg: 24 });
+if (pa) {
+ia.cil(g.TERRA, 0, qa * 0.9, 0, oa * 0.62, qa * 0.06, { seg: 18 });
+var ra = c.sorteio(9), sa = 14;
+for (var ta = 0; ta < sa; ta++) ia.lamina(ta % 3 ? "folha verde" : "folha verde escura", Math.cos(ta * 2.4) * 0.01, qa * 0.95, Math.sin(ta * 2.4) * 0.01, (ma - qa) * (0.95 + ra() * 0.15), oa * 0.45, { rotY: ta * 360 / sa + ra() * 15, inclina: 80 + ra() * 8, curva: 25 + ra() * 20, seg: 6 });
+}
+return "centro";
+};
+J.quadro = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = Math.max(0.02, la), oa = ja.Estrutura;
+ia.caixa(oa, 0, 0, na / 2, ka, ma, na);
+ia.caixa("laca branca", 0, 0.03, na + 0.0005, ka - 0.06, ma - 0.06, 0.002);
+var pa = [ja.Acabamento, "tecido terracota", "tecido azul", "tecido bege"], qa = c.sorteio(Math.round(ka * 100 + ma * 10));
+for (var ra = 0; ra < 3; ra++) ia.caixa(pa[ra % pa.length], -ka / 4 + qa() * ka / 2 * 0.5, 0.08 + qa() * ma * 0.4, na + 0.0015, (ka - 0.2) * (0.25 + qa() * 0.3), (ma - 0.2) * (0.2 + qa() * 0.35), 0.001);
+return "";
+};
+J.tapete = function (ia, ja) {
+D(ia, "ra-mob-tapete", { Formato: N(ja, /redond/) ? "redondo" : "retangular", Largura: K(ja), Profundidade: L(ja), Espessura: Math.max(0.0005, M(ja) - 0.0015), Miolo: ja.Acabamento, Borda: ja.Detalhe });
+return "centro";
+};
+J.espreguicadeira = function (ia, ja) {
+var ka = K(ja), la = L(ja), ma = M(ja), na = ja.Estrutura, oa = ja.Acabamento;
+if (la < 1.2) return J.varanda(ia, { Largura: ka, Profundidade: la, Altura: ma, Modelo: "poltrona", Estrutura: na, Acabamento: oa, Detalhe: ja.Detalhe });
+var pa = Math.min(0.32, ma * 0.85), qa = Math.min(0.75, la * 0.38), ra = -la / 2;
+[-1, 1].forEach(function (wa) {
+var xa = wa * (ka / 2 - 0.02);
+ia.caixa(na, xa, pa - 0.05, ra + qa + (la - qa) / 2, 0.035, 0.035, la - qa);
+ia.cil(na, xa, 0, ra + qa + 0.05, 0.018, pa - 0.04, { seg: 8 }); ia.cil(na, xa, 0, la / 2 - 0.08, 0.018, pa - 0.04, { seg: 8 });
+ia.cil(g.BORRACHA, xa, 0.04, la / 2 - 0.08, 0.04, 0.03, { seg: 12, rotZ: 90, centro: true });
+});
+ia.caixaR(oa, 0, pa - 0.02, ra + qa + (la - qa) / 2, ka - 0.04, 0.07, la - qa - 0.02, 0.03, { k: 2 });
+var sa = qa - 0.05, ta = ma - 0.04 - pa, ua = Math.sqrt(sa * sa + ta * ta), va = Math.atan2(sa, ta) * 180 / Math.PI;
+ia.caixaR(oa, 0, pa - 0.02, ra + qa, ka - 0.04, ua, 0.07, 0.03, { k: 2, rotX: -va });
+[-1, 1].forEach(function (wa) { ia.caixa(na, wa * (ka / 2 - 0.02), pa - 0.05, ra + qa, 0.035, ua, 0.035, { rotX: -va }); });
+return "centro";
+};
+var Q = {
+"sofa-2-lugares": ["sofa", "Sofá 2 lugares", "tec", 2], "sofa-3-lugares": ["sofa", "Sofá 3 lugares", "tec", 3], "sofa-retratil-reclinavel": ["retratil", "Sofá retrátil e reclinável", "tec"],
+"sofa-canto-chaise": ["chaise", "Sofá de canto ou com chaise", "tec"], "sofa-espera-longarina": ["longarina", "Longarina de espera", "tec"], "poltrona": ["poltrona", "Poltrona", "tec"],
+"poltrona-externa-espreguicadeira": ["espreguicadeira", "Espreguiçadeira e poltrona externa", "tec"], "puff-banco": ["puff", "Puff e banco estofado", "tec"],
+"cadeira-jantar": ["cadeira", "Cadeira de jantar", "tec"], "cadeira-escritorio-giratoria": ["giratoria", "Cadeira de escritório giratória", "tec"], "cadeira-visitante-fixa": ["visitante", "Cadeira de visitante (fixa)", "tec"],
+"banqueta-bancada": ["banqueta", "Banqueta de bancada", "tec"], "mesa-cadeira-varanda-gourmet": ["varanda", "Mesa e cadeira de varanda / gourmet", "tampo"],
+"mesa-centro": ["mesaCentro", "Mesa de centro", "tampo"], "mesa-lateral": ["mesaLateral", "Mesa lateral", "tampo"],
+"mesa-jantar-4": ["mesaJantar", "Mesa de jantar 4 lugares", "tampo"], "mesa-jantar-6": ["mesaJantar", "Mesa de jantar 6 lugares", "tampo"], "mesa-jantar-8": ["mesaJantar", "Mesa de jantar 8 lugares", "tampo"],
+"mesa-reuniao-4-lugares": ["mesaReuniao", "Mesa de reunião 4 lugares", "tampo"], "mesa-reuniao-6-lugares": ["mesaReuniao", "Mesa de reunião 6 lugares", "tampo"],
+"mesa-reuniao-8-lugares": ["mesaReuniao", "Mesa de reunião 8 lugares", "tampo"], "mesa-reuniao-10-lugares": ["mesaReuniao", "Mesa de reunião 10 lugares", "tampo"],
+"escrivaninha-home-office": ["escrivaninha", "Escrivaninha / home office", "tampo"], "mesa-escritorio-reta-L": ["escrivaninha", "Mesa de escritório (reta ou em L)", "tampo"],
+"balcao-recepcao": ["recepcao", "Balcão de recepção", "mad"], "maca-consultorio-mesa-clinica": ["maca", "Maca de consultório", "tec"],
+"rack-painel-tv": ["rack", "Rack e painel de TV", "mad"], "aparador": ["aparador", "Aparador", "mad"], "buffet-bar": ["buffet", "Buffet e bar", "mad"], "criado-mudo": ["criado", "Criado-mudo", "mad"],
+"cabeceira-painel": ["cabeceira", "Cabeceira e painel de cama", "tec"], "guarda-roupa-pronto": ["guardaRoupa", "Guarda-roupa", "mad"], "comoda-sapateira": ["comoda", "Cômoda e sapateira", "mad"],
+"estante-livros": ["estante", "Estante de livros", "mad"], "estante-industrial-metal": ["estanteMetal", "Estante industrial (metal)", "mad"], "nicho-prateleira-modular": ["nicho", "Nicho e prateleira", "mad"],
+"gaveteiro-arquivo": ["gaveteiro", "Gaveteiro e arquivo", "mad"], "armario-baixo-escritorio": ["armario", "Armário de escritório", "mad"], "vitrine-expositor-loja": ["vitrine", "Vitrine e expositor", "mad"],
+"cabideiro-hall-banco-hall": ["cabideiro", "Cabideiro e banco de hall", "mad"], "tanque-lavanderia-gabinete": ["tanque", "Tanque com gabinete", "mad"],
+"cama-casal": ["cama", "Cama de casal", "tec"], "cama-queen": ["cama", "Cama queen", "tec"], "cama-king": ["cama", "Cama king", "tec"], "cama-solteiro": ["cama", "Cama de solteiro", "tec"],
+"beliche-cama-infantil": ["beliche", "Beliche e cama infantil", "mad"], "colchao": ["colchao", "Colchão", "tec"],
+"geladeira": ["geladeira", "Geladeira", "eletro"], "fogao-cooktop": ["fogao", "Fogão e cooktop", "eletro"], "forno-embutir-micro-ondas": ["forno", "Forno de embutir e micro-ondas", "eletro"],
+"lava-loucas": ["lavaLoucas", "Lava-louças", "eletro"], "coifa-depurador": ["coifa", "Coifa e depurador", "eletro"], "lava-seca-maquina": ["lavadora", "Lava e seca", "eletro"],
+"tv": ["tv", "TV", "eletro"], "ar-condicionado-split": ["arCond", "Ar-condicionado split (evaporadora)", "eletro"],
+"luminaria-piso": ["lumPiso", "Luminária de piso", "lum"], "luminaria-pendente": ["pendente", "Luminária pendente", "lum"], "abajur-mesa": ["abajur", "Abajur", "lum"],
+"plafon-spot-trilho": ["plafon", "Plafon, spot e trilho", "lum"], "cortina-persiana": ["cortina", "Cortina e persiana", "tec"], "espelho-decorativo": ["espelho", "Espelho decorativo", "mad"],
+"vaso-planta-decorativa": ["vaso", "Vaso e planta decorativa", "louca"], "quadro-painel-decorativo": ["quadro", "Quadro e painel decorativo", "tec"], "tapete": ["tapete", "Tapete", "tec"]
+};
+var R = { sofa: 0.5, chaise: 1, retratil: 1, poltrona: 0.5, longarina: 1, puff: 0, cadeira: 0.5, giratoria: 0.5, visitante: 0.5, banqueta: 0.5, varanda: 0.5,
+mesaCentro: 1, mesaLateral: 0.5, mesaJantar: 2, mesaReuniao: 3, escrivaninha: 2, recepcao: 4, maca: 1, rack: 3, aparador: 2, buffet: 3, criado: 1.5, cabeceira: 2,
+guardaRoupa: 6, comoda: 3, estante: 3, estanteMetal: 2, nicho: 1, gaveteiro: 1.5, armario: 3, vitrine: 3, cabideiro: 1, tanque: 2, cama: 2, beliche: 4, colchao: 0,
+geladeira: 0, lavadora: 0, fogao: 0, forno: 1, lavaLoucas: 1, coifa: 2, tv: 1, arCond: 0, lumPiso: 0, pendente: 0, abajur: 0, plafon: 0, cortina: 1, espelho: 1, vaso: 0, quadro: 0.5, tapete: 0, espreguicadeira: 0 };
+function S(ia) {
+if (/geladeira|fogao|forno|lava-loucas|coifa|tanque/.test(ia)) return "cozinha";
+if (/lava-seca|tv|ar-condicionado/.test(ia)) return "equipamento";
+if (/luminaria|abajur|plafon/.test(ia)) return "luminaria";
+if (/varanda|espreguicadeira/.test(ia)) return "lazer";
+return "mobiliario";
+}
+function T(ia, ja, ka) {
+var la = r(ka), ma = u(ka), na = {};
+if (ja === "tec") { na.Acabamento = ia === "cortina-persiana" ? w(ma, n.LINHO) : v(ka); na.Estrutura = z(ka); na.Detalhe = /cabeceira|cama/.test(ia) ? x(ka, n.MDF_NOG) : (na.Acabamento === "tecido terracota" ? "tecido bege" : "tecido terracota"); if (/cama/.test(ia)) { na.Acabamento = v(ka); na.Detalhe = v(ka); } }
+else if (ja === "mad") { na.Acabamento = x(ka); na.Estrutura = y(ka); na.Detalhe = /bicolor|com tampo|tampo/.test(la) ? A(ka, x(ka, n.MDF_FREI)) : na.Acabamento; if (/guarda-roupa/.test(ia)) na.Detalhe = /branc/.test(la) ? n.MDF_BR : na.Acabamento; }
+else if (ja === "tampo") { na.Acabamento = A(ka); na.Estrutura = /madeira|eucalipto|tauari|pinus/.test(q(ka.m)) && !/(pes?|estrutura|base) (de |em )?(metal|aco|ferro)/.test(la) ? x(ka, g.ESC) : y(ka); na.Detalhe = A(ka, n.MDF_FREI); }
+else if (ja === "eletro") { na.Acabamento = /pret|black|grafite/.test(la) && !/inox/.test(q(ka.n)) ? (/vidro/.test(la) ? g.FUME : g.GRAFITE) : (/branc|white/.test(la) && !/inox/.test(q(ka.n)) ? g.LACA : g.INOX); na.Estrutura = g.PRETO; na.Detalhe = g.PRETO; }
+else if (ja === "lum") { na.Acabamento = /vidro|cristal|acrilic/.test(la) ? n.VIDRO : (/palha|rattan|vime|bambu|fibra natural/.test(la) ? n.RATTAN : (/tecido|linho|cupula/.test(la) ? w(ma, n.LINHO) : y(ka))); na.Estrutura = y(ka); na.Detalhe = g.PRETO; }
+else { na.Acabamento = /ceramica|terracota/.test(la) ? g.CERAMICA : (/concreto|cimento/.test(la) ? n.CONCRETO : (/vidro/.test(la) ? n.VIDRO : (/metal|aco/.test(la) ? y(ka) : "louça branca"))); na.Estrutura = g.PRETO; na.Detalhe = g.PRETO; }
+if (ia === "espelho-decorativo" || ia === "quadro-painel-decorativo") { na.Estrutura = /madeira|mdf|freijo|carvalho|nogueira/.test(la) ? x(ka) : y(ka); if (ia === "quadro-painel-decorativo") na.Acabamento = w(ma, "tecido verde"); }
+if (ia === "vaso-planta-decorativa" && /planta|artificial/.test(la) && na.Acabamento === "louça branca") na.Acabamento = g.CERAMICA;
+return na;
+}
+function U(ia, ja) {
+var ka = q(ja.n), la = r(ja), ma = [];
+[/redond/, /oval/, /organic/, /quadrad/, /retangul/, /pedestal|tulipa|saarinen/, /cavalete|trapezio/, /correr/, /abrir/, /espelh/, /esquerd/, /direit/, /\bl\b|em l\b|canto/, /bau/, /banco/,
+/sapateir/, /gaveta/, /ripad|friso/, /palito/, /adega|bar\b|garraf/, /cooktop/, /inducao/, /vitro/, /micro/, /depurador/, /side/, /french/, /inverse|bottom freezer/, /superior|tanquinho/,
+/persiana|rolo|romana/, /arco/, /globo|bola|esfer/, /cone|funil/, /trilho/, /spot/, /planta|artificial/, /\bcadeira|\bpoltrona/, /treno/, /3 pes|tripe/].forEach(function (pa) { var qa = pa.exec(ka); if (qa) ma.push(qa[0]); });
+var na = /(\d)\s*(bocas|queimadores|zonas)/.exec(la); if (na) ma.push(na[0]);
+var oa = /(\d+)\s*portas?/.exec(ka); if (oa) ma.push(oa[0]);
+if (ia === "cadeira-jantar") ma.push(/concha|polipropileno|eames|charles|tulip|eiffel/.test(la) ? "concha" : (/palha|rattan|tela|junco/.test(la) ? "palha" : (/estofad|tecido|linho|veludo|couro|boucle/.test(la) ? "estofada" : "madeira")));
+if (ia === "fogao-cooktop" && !/cooktop/.test(ka) && /cooktop/.test(la)) ma.push("cooktop");
+return ma.join(" ");
+}
+function V(ia) { return String(Math.round(ia * 1000) / 10).replace(".", ","); }
+function W(ia) { var ja = (Math.round(ia * 100) / 100).toFixed(2).split("."); return "R$ " + ja[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + ja[1]; }
+var X = { contemporaneo: "contemporâneo", moderno: "moderno", industrial: "industrial", escandinavo: "escandinavo", minimalista: "minimalista", classico: "clássico", rustico: "rústico", boho: "boho", retro: "retrô" };
+function Y(ia) { return ia.pt === "provisorio-maior-da-categoria" || /^\s*provis/i.test(String(ia.pf || "")); }
+function Z(ia) {
+if (!Y(ia)) return "";
+var ja = /\(([^)]*)\)/.exec(String(ia.pf || "")), ka = ja ? ja[1] : "";
+if (/sob consulta/i.test(ka)) return "fabricante " + ka + ", sem preço público; valor = o maior preço de varejo lido da categoria";
+return "peça sem preço público; valor = o maior preço lido na categoria" + (ka ? " (" + ka + ")" : "");
+}
+var _ = {}, $ = {};
+e.pecas.forEach(function (ia) { (_[ia.c] = _[ia.c] || []).push(ia); $[ia.id] = ia; });
+var aa = [];
+e.categorias.forEach(function (ia) {
+var ja = Q[ia], ka = (_[ia] || []).slice();
+if (!ja || !ka.length) return;
+ka.sort(function (xa, ya) { return xa.L - ya.L || xa.pr - ya.pr; });
+var la = ja[0], ma = J[la], na = ja[2], oa = ka[0], pa = T(ia, na, oa);
+var qa = "Medida da ficha do fabricante (tipo)";
+var ra = [
+h("Largura", "comprimento", oa.L, "Dimensões", qa + " — ao longo da parede (X)."), h("Profundidade", "comprimento", oa.P, "Dimensões", qa + " — da parede para a frente (Z)."),
+h("Altura", "comprimento", oa.A, "Dimensões", qa + " — do piso ao topo."), h("Assento", "comprimento", 0, "Dimensões", "Altura do assento (ficha); 0 = a usual da categoria"),
+h("Espessura_tampo", "comprimento", 0, "Dimensões", "Espessura do tampo (ficha); 0 = a usual"), h("Altura_colchao", "comprimento", 0, "Dimensões", "Altura do colchão (cama completa); 0 = 26 cm"),
+h("Lugares", "inteiro", ja[3] || 0, "Construção", "Lugares (sofá)"), h("Modelo", "texto", "", "Construção", "Variante lida do nome comercial (redonda, de correr, cooktop, 5 bocas, palha…)"),
+h("Acabamento", "material", pa.Acabamento, "Materiais", "Estofado, corpo, tampo ou cúpula (o principal da peça)"), h("Estrutura", "material", pa.Estrutura, "Materiais", "Pés, base, estrutura ou moldura"),
+h("Detalhe", "material", pa.Detalhe, "Materiais", "Frente, tampo, almofada ou puxador"),
+h("Preco_unitario", "numero", oa.pr, "Catálogo e preço", "R$ por unidade, SEM BDI — só o fornecimento da peça (montagem e frete são outra linha)"),
+h("Fonte_preco", "texto", oa.pf, "Catálogo e preço", "De onde veio o preço (varejo à vista com o site e a data, ou provisório = o maior da categoria)"),
+h("Data_preco", "texto", oa.pd, "Catálogo e preço", "Data da consulta do preço (AAAA-MM-DD)"), h("Composicao_id", "texto", oa.pc || "", "Catálogo e preço", "Composição (SINAPI ou própria PROP-…); vazio = peça de varejo"),
+h("Fabricante", "texto", oa.f || "", "Catálogo e preço"), h("Estilo", "texto", "", "Catálogo e preço", "Estilos da peça (classificação da pesquisa, não da ficha)"),
+h("Url_ficha", "texto", oa.u || "", "Catálogo e preço", "Ficha do fabricante/loja de onde vieram as medidas"), h("Medida_conferir", "texto", "", "Catálogo e preço", "Medida que a ficha não trouxe (veio da mediana da categoria) — conferir no produto comprado"),
+h("Peca_catalogo", "texto", oa.id, "Catálogo e preço", "Identificador da peça no catálogo da pesquisa"),
+h("Linha", "texto", oa.li || "", "Catálogo e preço", "Linha/coleção do fabricante"), h("Alto_padrao", "simnao", !!oa.ap, "Catálogo e preço", "Peça de linha de alto padrão (especificação de arquiteto)"),
+h("Horas_montagem", "numero", R[la] || 0, "Catálogo e preço", "Montagem e frete da peça pronta (marceneiro, h) — PROVISÓRIO RA, a medir; 0 = chega pronta"),
+h("Preco_provisorio", "simnao", Y(oa), "Catálogo e preço", "Sim = o preço é PROVISÓRIO (o maior da categoria) — cotar com o fornecedor antes de fechar"),
+h("Motivo_preco", "texto", Z(oa), "Catálogo e preço", "Por que o preço é provisório")
+];
+ra.forEach(function (xa) { if (xa.tipoDado === "material") xa.escopo = "instancia"; });
+var sa = ka.map(function (xa) {
+var ya = T(ia, na, xa), za = xa.x || {}, Aa = { Largura: xa.L, Profundidade: xa.P, Altura: xa.A, Acabamento: ya.Acabamento, Estrutura: ya.Estrutura, Detalhe: ya.Detalhe, Modelo: U(ia, xa),
+Preco_unitario: xa.pr, Fonte_preco: xa.pf, Data_preco: xa.pd, Composicao_id: xa.pc || "", Fabricante: xa.f || "", Estilo: (xa.e || []).map(function (Ca) { return X[Ca] || Ca; }).join(", "),
+Url_ficha: xa.u || "", Linha: xa.li || "", Alto_padrao: !!xa.ap, Medida_conferir: xa.sem ? xa.sem.map(function (Ca) { return { L: "largura", P: "profundidade", A: "altura" }[Ca]; }).join(", ") + " pela faixa da categoria" : "", Peca_catalogo: xa.id,
+Preco_provisorio: Y(xa), Motivo_preco: Z(xa) };
+if (za.altura_assento) Aa.Assento = za.altura_assento;
+if (za.espessura_tampo) Aa.Espessura_tampo = za.espessura_tampo;
+var Ba = i(xa.id, xa.n + " — " + V(xa.L) + " × " + V(xa.P) + " × " + V(xa.A) + " cm", Aa, xa.u || "");
+if (xa.pc) Ba.codigo = xa.pc;
+Ba.preco = { valor: xa.pr, fonte: xa.pf, data: xa.pd, provisorio: xa.pt === "provisorio-maior-da-categoria" };
+return Ba;
+});
+var ta = /retratil|rack|buffet|criado|guardaRoupa|comoda|gaveteiro|armario|aparador|tanque|geladeira|lavadora|fogao|forno|lavaLoucas|escrivaninha/.test(la);
+var ua = "ra-cat-" + ia, va = null;
+var wa = j({
+id: ua, nome: ja[1], categoria: S(ia), moveis: ta, semOrigem: true,
+descricao: ja[1] + " — família do catálogo de mobiliário RA: cada tipo é uma peça comercial com medida da ficha, acabamento, estilo e preço com fonte (" + ka.length + " tipos). Geometria da categoria (" + la + ") dirigida por Largura × Profundidade × Altura.",
+parametros: ra, tipos: sa,
+gerar: function (xa, ya) { var za = ma(xa, ya); C(xa, ya.Largura, ya.Profundidade, ya.Altura, za === "centro"); }
+});
+wa.catalogo = { categoria: ia, gerador: la, pecas: ka.length };
+wa.quantitativo = { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "Fornecimento de " + ja[1].toLowerCase() + " (peça pronta; preço do tipo, sem montagem nem frete)" };
+wa.servicos = [{ id: "montagem", descricao: "Montagem e frete da peça pronta (" + ja[1].toLowerCase() + ") — marceneiro, horas provisórias RA", unidade: "h", quantidade: "Horas_montagem", codigo: "88273" }];
+aa.push(wa);
+});
+d.registrar();
+function ba(ia) { for (var ja = 0; ja < aa.length; ja++) if (aa[ja].id === ia) return aa[ja]; return null; }
+function ca(ia) { var ja = $[ia]; return ja ? ba("ra-cat-" + ja.c) : null; }
+function da(ia, ja, ka) {
+var la = ba(ia); if (!la) return [];
+var ma = null; la.tipos.forEach(function (sa) { if (sa.id === ja) ma = sa; });
+if (!ma) ma = la.tipos[0];
+var na = String(ma.valores.Estilo || "").split(", ").filter(Boolean);
+var oa = la.tipos.filter(function (sa) { return sa.id !== ma.id; }).map(function (sa) {
+var ta = String(sa.valores.Estilo || "").split(", ").filter(Boolean), ua = ta.filter(function (va) { return na.indexOf(va) >= 0; }).length;
+return { famId: la.id, tipoId: sa.id, nome: sa.nome, largura: sa.valores.Largura, profundidade: sa.valores.Profundidade, altura: sa.valores.Altura, preco: sa.valores.Preco_unitario, fontePreco: sa.valores.Fonte_preco,
+estilo: sa.valores.Estilo, fabricante: sa.valores.Fabricante, mesmoEstilo: ua > 0, provisorio: !!sa.valores.Preco_provisorio, motivoPreco: sa.valores.Motivo_preco || "", _o: (ua > 0 ? 0 : 1) * 100 + Math.abs(sa.valores.Largura - ma.valores.Largura) };
+});
+oa.sort(function (sa, ta) { return sa._o - ta._o || sa.preco - ta.preco; });
+oa.forEach(function (sa) { delete sa._o; sa.precoTexto = W(sa.preco); sa.altoPadrao = !!($[sa.tipoId] && $[sa.tipoId].ap); });
+var pa = ka || 8, qa = oa.slice(0, pa);
+var ra = oa.slice(pa).filter(function (sa) { return sa.altoPadrao; }).slice(0, Math.max(0, 3 - qa.filter(function (sa) { return sa.altoPadrao; }).length));
+return qa.concat(ra);
+}
+function ea(ia, ja) {
+function ka(la) { var ma = la && la.catalogo ? la.catalogo.gerador : ""; return /poltrona|longarina|puff|cadeira|giratoria|visitante|banqueta|varanda|mesa|maca|lumPiso|pendente|abajur|plafon|vaso|tapete|espreguicadeira|cabideiro/.test(ma) && !/escrivaninha/.test(ma); }
+return { centroAntes: ka(ia), centroDepois: ka(ja) };
+}
+function fa(ia) {
+var ja = ba(ia); if (!ja) return [];
+var ka = {}, la = [];
+ja.tipos.forEach(function (ma) {
+var na = ma.valores, oa = na.Fabricante || "(sem fabricante)", pa = na.Linha || String(ma.nome).split(" — ")[0];
+if (!ka[oa]) { ka[oa] = { fabricante: oa, altoPadrao: false, linhas: {}, ordemL: [] }; la.push(oa); }
+var qa = ka[oa]; if (na.Alto_padrao) qa.altoPadrao = true;
+if (!qa.linhas[pa]) { qa.linhas[pa] = []; qa.ordemL.push(pa); }
+qa.linhas[pa].push({ tipoId: ma.id, nome: ma.nome, acabamento: na.Acabamento, estrutura: na.Estrutura, preco: na.Preco_unitario, precoTexto: W(na.Preco_unitario) + (na.Preco_provisorio ? " (provisório — cotar com o fornecedor)" : ""), provisorio: !!na.Preco_provisorio, motivoPreco: na.Motivo_preco || "", fonte: na.Fonte_preco, largura: na.Largura, profundidade: na.Profundidade, altura: na.Altura });
+});
+la.sort(function (ma, na) { return (ka[na].altoPadrao ? 1 : 0) - (ka[ma].altoPadrao ? 1 : 0) || ma.localeCompare(na); });
+return la.map(function (ma) { var na = ka[ma]; return { fabricante: ma, altoPadrao: na.altoPadrao, linhas: na.ordemL.map(function (oa) { return { linha: oa, tipos: na.linhas[oa] }; }) }; });
+}
+var ga = {
+tecido: ["tecido linho", "tecido boucle", "tecido off-white", "tecido bege", "tecido cinza", "tecido grafite", "tecido verde", "tecido azul", "tecido terracota", "tecido mostarda", "tecido rosa", "tecido veludo verde", "tecido veludo azul", "tecido veludo rosa"],
+couro: ["couro caramelo", "couro marrom", "couro preto", "couro sintetico preto"],
+madeira: ["mdf carvalho", "mdf nogueira", "mdf freijo", "madeira escura", "mdf branco", "mdf off-white", "mdf grafite", "mdf preto", "mdf verde", "mdf azul", "laca branca", "laca grafite"],
+metal: ["metal preto", "metal branco", "inox", "metal cromado", "metal dourado", "metal cobre"],
+pedra: ["marmore branco", "granito preto", "quartzo branco", "vidro", "vidro fume"]
+};
+var ha = {
+arvore: fa, ACABAMENTOS: ga,
+ids: function () { return aa.map(function (ia) { return ia.id; }); },
+familias: function () { return aa; },
+obter: function (ia) { return ba(ia); },
+familiaDaPeca: ca, peca: function (ia) { return $[ia] || null; },
+alternativas: da, encaixeTroca: ea,
+geradores: J, categorias: Q, ultimoAjuste: function () { return B; }, TETO_TRI: m,
+_modeloDe: U, _acabamentos: T, _norm: q, precoProvisorio: Y, motivoPreco: Z
+};
+a.FamiliasCat = ha;
+if (typeof module !== "undefined" && module.exports) module.exports = ha;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

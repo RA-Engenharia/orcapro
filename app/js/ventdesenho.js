@@ -1,188 +1,167 @@
-/* =====================================================================
- * ventdesenho.js — DESENHOS da ventilação e exaustão NATIV (27/12/2026). Motor PURO (ES5): resultado → SVG e a cena 3D
- * do js/nativ3d.js (centímetros, y para cima). Nada aqui calcula engenharia: só desenha o que o motor devolveu.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function f0(v) { return v == null || !isFinite(v) ? "-" : String(Math.round(v)); }
-  function f1(v) { return v == null || !isFinite(v) ? "-" : (Math.round(v * 10) / 10).toFixed(1).replace(".", ","); }
-  function T(x, y, s, o) { o = o || {}; return '<text x="' + x + '" y="' + y + '" font-size="' + (o.s || 11) + '" text-anchor="' + (o.a || "start") + '" fill="' + (o.c || "#1d2733") + '"' + (o.b ? ' font-weight="bold"' : "") + ">" + esc(s) + "</text>"; }
-  function svg(w, h, corpo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="100%" style="max-width:' + w + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + corpo + "</svg>"; }
-  var AZUL = "#2b6cb0", VERMELHO = "#c0392b", LARANJA = "#e67e22", VERDE = "#1f9d55", CINZA = "#8a8f98";
-  function cortar(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
-  /* ⚠ a placa do 3D (js/nativ3d.js) comporta umas 22 letras: acima disso o texto sai cortado DOS DOIS LADOS, número inclusive. Encurta só o nome */
-  function placa(nome, valor, sep) { return cortar(nome, Math.max(4, 22 - valor.length - sep.length)) + sep + valor; }
-
-  /* linhas do resultado (renovação ou exaustão) num formato só: nome, m³/h, cor */
-  function itens(r) {
-    if (r.modo === "exaustao") return (r.linhas || []).map(function (l) { return { nome: l.nome, q: l.m3h, area: l.area, cor: l.dispensada ? CINZA : VERMELHO }; });
-    if (r.metodo === "residencial") return [{ nome: "Residência", q: r.total_m3h, area: r.area, cor: AZUL }];
-    return (r.zonas || []).map(function (z) { return { nome: z.nome, q: z.m3h, area: z.area, cor: z.dco2 > 700 + 1e-6 ? LARANJA : AZUL }; });
-  }
-
-  function barras(r) {
-    var L = itens(r), W = 560, max = 0, i; L.forEach(function (x) { max = Math.max(max, x.q); });
-    var H = 40 + L.length * 26 + 24, s = T(10, 18, r.modo === "exaustao" ? "Vazão de exaustão por ambiente (m³/h)" : "Ar externo por ambiente (m³/h)", { b: 1, s: 13 }), k = 300 / (max || 1);
-    for (i = 0; i < L.length; i++) {
-      var y = 34 + i * 26;
-      s += T(10, y + 12, cortar(L[i].nome, 24)) + '<rect x="170" y="' + y + '" width="' + Math.max(1, L[i].q * k).toFixed(1) + '" height="16" rx="2" fill="' + L[i].cor + '"/>' + T((176 + L[i].q * k).toFixed(1), y + 12, f0(L[i].q), { s: 11 });
-    }
-    s += T(W - 10, H - 8, "Total " + f0(r.total_m3h) + " m³/h", { a: "end", b: 1, s: 12 });
-    return svg(W, H, s);
-  }
-
-  /* 3D: os ambientes lado a lado (quadrado de mesma área), com a seta do ar entrando (renovação) ou saindo (exaustão) */
-  function cena(r) {
-    var L = itens(r), sol = [], cargas = [], rot = [], x = 0, i, alt = 270;
-    var lados = L.map(function (it) { return Math.sqrt(it.area > 0 ? it.area : 10) * 100; }), total = 0, porLinha = Math.ceil(Math.sqrt(L.length || 1));
-    for (i = 0; i < L.length; i++) total += lados[i];
-    var z = 0, naLinha = 0, maiorZ = 0;
-    for (i = 0; i < L.length; i++) {
-      var a = lados[i], it = L[i];
-      sol.push({ base: [[x, z], [x + a, z], [x + a, z + a], [x, z + a]], y0: 0, y1: 8, cor: "#c9ced4", grupo: "solo" });
-      sol.push({ base: [[x + 6, z + 6], [x + a - 6, z + 6], [x + a - 6, z + a - 6], [x + 6, z + a - 6]], y0: 8, y1: alt, cor: it.cor, opacidade: 0.22, grupo: "concreto" });
-      var sai = r.modo === "exaustao";
-      if (it.q > 0) cargas.push({ x: x + a / 2, y: sai ? alt + 150 : alt, z: z + a / 2, dir: sai ? [0, 1, 0] : [0, -1, 0], texto: "" });
-      rot.push({ x: x + a / 2, y: alt + 190, z: z + a / 2, texto: placa(it.nome, f0(it.q) + " m³/h", " · "), escala: Math.max(2, Math.min(3.5, a / 130)), grupo: "solo" });
-      x += a + 60; naLinha++; maiorZ = Math.max(maiorZ, a);
-      if (naLinha >= porLinha) { x = 0; z += maiorZ + 90; maiorZ = 0; naLinha = 0; }
-    }
-    return { solidos: sol, barras: [], cargas: cargas, rotulos: rot };
-  }
-
-  /* ---------------------------------------------------------------- COIFA */
-  function ret(x, y, w, h, o) { o = o || {}; return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="' + (o.f || "none") + '" stroke="' + (o.c || "#1d2733") + '"' + (o.d ? ' stroke-dasharray="5 4"' : "") + "/>"; }
-  function m2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ",") + " m"; }
-  function medidas(r) {
-    var L = r.L, b = r.b || 0.8, h = r.h || 1, La = r.La || Math.max(0.2, L - 0.3), ba = r.ba || Math.max(0.2, b - 0.3), ilha = r.coifa === "ilha" || r.coifa === "ilha_dupla";
-    return { L: L, b: b, h: h, La: La, ba: ba, ilha: ilha, temLa: !!r.La, temBa: !!r.ba, temB: !!r.b, temH: !!r.h };
-  }
-  function coifa(r) {
-    var m = medidas(r), W = 560, H = 330, k = Math.min(250 / Math.max(m.L, m.La, 1), 110 / Math.max(m.h + 0.6, 1)), s = "";
-    var ox = 30, chao = 230, hf = 0.85, topo = chao - hf * k, boca = topo - m.h * k;
-    s += T(10, 18, "Vista de frente", { b: 1, s: 13 });
-    s += ret(ox + (m.L - m.La) / 2 * k, topo, m.La * k, hf * k, { f: "#dde1e6" });
-    s += '<polygon points="' + [ox, boca, ox + m.L * k, boca, ox + m.L * k * 0.82, boca - 0.45 * k, ox + m.L * k * 0.18, boca - 0.45 * k].map(function (v) { return v.toFixed(1); }).join(" ") + '" fill="#cfe0f2" stroke="#1d2733"/>';
-    s += ret(ox + m.L * k / 2 - 14, boca - 0.45 * k - 26, 28, 26, { f: "#cfe0f2" });
-    s += T(ox + m.L * k / 2, boca - 0.45 * k - 32, "↑ " + f0(r.total_m3h) + " m³/h", { a: "middle", b: 1, c: VERMELHO });
-    s += T(ox + m.L * k / 2, boca + 14, "coifa " + m2(m.L), { a: "middle" });
-    if (m.temH) {
-      var xc = ox + m.L * k + 8, tq = function (y) { return '<line x1="' + (xc - 4) + '" y1="' + y.toFixed(1) + '" x2="' + (xc + 4) + '" y2="' + y.toFixed(1) + '" stroke="#1d2733"/>'; };
-      s += '<line x1="' + xc + '" y1="' + boca.toFixed(1) + '" x2="' + xc + '" y2="' + topo.toFixed(1) + '" stroke="#1d2733"/>' + tq(boca) + tq(topo) + T(xc + 8, (boca + topo) / 2 + 4, "h " + m2(m.h));
-    }
-    if (m.temLa) s += T(ox + m.L * k / 2, chao + 16, "equipamentos " + m2(m.La), { a: "middle" });
-    s += '<line x1="10" y1="' + chao + '" x2="' + (ox + m.L * k + 30) + '" y2="' + chao + '" stroke="#1d2733"/>';
-    /* planta */
-    var px = 350, py = 60, kp = Math.min(180 / Math.max(m.L, 1), 150 / Math.max(m.b, m.ba, 1));
-    s += T(px, 18, "Vista de cima", { b: 1, s: 13 });
-    s += ret(px, py, m.L * kp, m.b * kp, { d: 1 });
-    s += ret(px + (m.L - m.La) / 2 * kp, m.ilha ? py + (m.b - m.ba) / 2 * kp : py, m.La * kp, m.ba * kp, { f: "#dde1e6" });
-    if (!m.ilha) s += '<line x1="' + (px - 8) + '" y1="' + py + '" x2="' + (px + m.L * kp + 8) + '" y2="' + py + '" stroke="#1d2733" stroke-width="4"/>' + T(px + m.L * kp / 2, py - 8, "parede", { a: "middle", c: CINZA });
-    s += T(px + m.L * kp / 2, py + Math.max(m.b, m.ba) * kp + 16, m2(m.L) + (m.temB ? " × " + m2(m.b) : ""), { a: "middle" });
-    s += T(10, 266, r.nomeCoifa + " · método " + r.metodo, { s: 12 });
-    s += T(10, 282, "Exaustão " + f0(r.total_m3h) + " m³/h · reposição " + f0(r.reposicao[0]) + " a " + f0(r.reposicao[1]) + " m³/h", { s: 12 });
-    s += T(10, 298, r.duto.v != null ? "Duto " + (r.duto.d ? "Ø " + r.duto.d + " mm" : r.duto.dl + " × " + r.duto.da + " mm") + " · " + f1(r.duto.v) + " m/s" : "Duto sugerido Ø " + r.duto.dSugerido + " mm", { s: 12 });
-    s += T(10, 318, "Sem escala.", { c: CINZA });
-    return svg(W, H, s);
-  }
-  function cenaCoifa(r) {
-    var m = medidas(r), L = m.L * 100, b = m.b * 100, La = m.La * 100, ba = m.ba * 100, topo = 85, boca = topo + m.h * 100, sol = [], rot = [];
-    function caixa(x0, z0, x1, z1, y0, y1, cor, grupo, op) { sol.push({ base: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0: y0, y1: y1, cor: cor, grupo: grupo, opacidade: op }); }
-    caixa(-60, -40, L + 60, Math.max(b, ba) + 80, -6, 0, "#c9ced4", "solo");
-    if (!m.ilha) caixa(-60, -20, L + 60, -2, 0, boca + 120, "#e5e0d8", "solo", 0.6);
-    var az = m.ilha ? (b - ba) / 2 : 0;
-    caixa((L - La) / 2, az, (L + La) / 2, az + ba, 0, topo, "#8a8f98", "aco");
-    caixa(0, 0, L, b, boca, boca + 45, "#2b6cb0", "concreto", 0.55);
-    var dd = (r.duto.d || r.duto.dSugerido) / 10, cz = m.ilha ? b / 2 : Math.max(dd / 2, b * 0.3);
-    sol.push({ tipo: "cilindro", cx: L / 2, cz: cz, r: dd / 2, y0: boca + 45, y1: boca + 165, cor: "#9aa4ae", grupo: "aco" });
-    rot.push({ x: L / 2, y: boca + 200, z: cz, texto: f0(r.total_m3h) + " m³/h", escala: 2.2, grupo: "solo" });
-    return { solidos: sol, barras: [], cargas: [{ x: L / 2, y: boca - 5, z: cz, dir: [0, 1, 0], texto: "" }], rotulos: rot };
-  }
-
-  /* ---------------------------------------------------------------- REDE DE DUTOS */
-  function arvoreDe(r) {
-    var por = {}, raizes = [], i;
-    r.trechos.forEach(function (t) { por["$" + t.nome] = { t: t, f: [] }; });
-    for (i = 0; i < r.trechos.length; i++) { var t = r.trechos[i], no = por["$" + t.nome]; if (t.pai && por["$" + t.pai]) por["$" + t.pai].f.push(no); else raizes.push(no); }
-    return raizes;
-  }
-  /* esquema: uma coluna por nível, uma linha por ponta; vermelho = caminho que define a pressão */
-  function rede(r) {
-    var raizes = arvoreDe(r), folha = 0, prof = 0, COL = 170, LIN = 46;
-    function por(no, d) { prof = Math.max(prof, d); no.d = d; if (!no.f.length) { no.y = folha++; return; } no.f.forEach(function (x) { por(x, d + 1); }); no.y = (no.f[0].y + no.f[no.f.length - 1].y) / 2; }
-    raizes.forEach(function (n) { por(n, 0); });
-    var W = 90 + (prof + 1) * COL + 40, H = 40 + Math.max(1, folha) * LIN + 30, s = T(10, 18, "Rede de dutos (sem escala)", { b: 1, s: 13 });
-    function Y(v) { return 52 + v * LIN; }
-    function des(no, x0, y0) {
-      var t = no.t, x1 = 70 + (no.d + 1) * COL, y = Y(no.y), crit = r.caminho.indexOf(t.nome) >= 0, cor = crit ? VERMELHO : AZUL, larg = Math.max(2, Math.min(9, t.De_mm / 80));
-      s += '<polyline points="' + x0 + "," + y0.toFixed(1) + " " + x0 + "," + y.toFixed(1) + " " + x1 + "," + y.toFixed(1) + '" fill="none" stroke="' + cor + '" stroke-width="' + larg.toFixed(1) + '"/>';
-      s += T(x0 + 8, y - 8, cortar(t.nome, 14) + " · " + t.medida, { b: 1 }) + T(x0 + 8, y + 15, f0(t.Q) + " m³/h · " + f1(t.v) + " m/s", { s: 10, c: CINZA });
-      if (t.boca > 0) s += '<circle cx="' + x1 + '" cy="' + y.toFixed(1) + '" r="5" fill="#fff" stroke="' + cor + '" stroke-width="2"/>';
-      no.f.forEach(function (x) { des(x, x1, y); });
-    }
-    raizes.forEach(function (n) { des(n, 62, Y(n.y)); });
-    var yv = raizes.length ? Y(raizes[0].y) : 52;
-    s += '<circle cx="40" cy="' + yv.toFixed(1) + '" r="20" fill="#dde1e6" stroke="#1d2733"/>' + T(40, yv + 4, "vent.", { a: "middle" });
-    s += T(10, H - 8, "Ventilador: " + f0(r.total_m3h) + " m³/h · " + f0(r.dpTotal) + " Pa" + (r.motorCv ? " · motor " + String(r.motorCv).replace(".", ",") + " cv" : ""), { b: 1 });
-    return svg(W, H, s);
-  }
-  /* 3D em planta: o ramo de maior vazão segue reto, os outros saem a 90°, ora para um lado, ora para o outro.
-     É um arranjo ilustrativo: os comprimentos são os informados, o caminho na obra não vem do modelo */
-  function cenaRede(r) {
-    var sol = [], barras = [], rot = [], cargas = [], y = 300, raizes = arvoreDe(r);
-    function seg(no, x, z, dx, dz) {
-      var t = no.t, c = Math.max(60, t.L * 100), x1 = x + dx * c, z1 = z + dz * c;
-      barras.push({ pontos: [[x, y, z], [x1, y, z1]], phi: t.De_mm, cor: r.caminho.indexOf(t.nome) >= 0 ? "#c0392b" : "#8fa9c4", grupo: "aco" });
-      rot.push({ x: (x + x1) / 2, y: y + 55 + t.De_mm / 20, z: (z + z1) / 2, texto: placa(t.nome, t.medida, " "), escala: 3, grupo: "solo" });
-      if (t.boca > 0) {
-        sol.push({ base: [[x1 - 22, z1 - 22], [x1 + 22, z1 - 22], [x1 + 22, z1 + 22], [x1 - 22, z1 + 22]], y0: y - 45, y1: y - 10, cor: "#e9edf1", grupo: "solo" });
-        cargas.push({ x: x1, y: y - 55, z: z1, dir: [0, -1, 0], texto: "" });
-      }
-      var fs = no.f.slice().sort(function (a, b) { return b.t.Q - a.t.Q; }), lado = 1;
-      fs.forEach(function (ch, i) {
-        if (i === 0 && !(t.boca > 0 && fs.length === 1)) seg(ch, x1, z1, dx, dz);
-        else { seg(ch, x1, z1, -dz * lado, dx * lado); lado = -lado; }
-      });
-    }
-    raizes.forEach(function (n, i) { if (i === 0) seg(n, 0, 0, 1, 0); else seg(n, 0, 0, 0, i % 2 ? 1 : -1); });
-    sol.push({ base: [[-80, -40], [0, -40], [0, 40], [-80, 40]], y0: y - 40, y1: y + 40, cor: "#4a5568", grupo: "solo" });
-    rot.push({ x: -40, y: y + 170, z: 0, texto: placa("Ventilador", f0(r.total_m3h) + " m³/h", " "), escala: 3, grupo: "solo" });
-    return { solidos: sol, barras: barras, cargas: cargas, rotulos: rot };
-  }
-
-  /* ---------------------------------------------------------------- PISO RADIANTE */
-  /* serpentina num quadrado de mesma área: n faixas ligadas ponta a ponta (esquema: o traçado na obra é do projeto) */
-  function serpentina(x0, y0, lado, passos) {
-    var p = [], i, dy = lado / passos;
-    for (i = 0; i < passos; i++) { var y = y0 + dy * (i + 0.5), a = x0 + 6, b = x0 + lado - 6; p.push([i % 2 ? b : a, y], [i % 2 ? a : b, y]); }
-    return p;
-  }
-  function faixas(amb, passo) { return Math.max(2, Math.min(40, Math.round(Math.sqrt(amb.area) / (passo / 100)))); }
-  function piso(r) {
-    var COL = 3, C = 180, W = COL * C + 20, linhas = Math.ceil(r.ambientes.length / COL), H = 34 + linhas * (C + 50), s = T(10, 18, "Piso radiante: serpentina por ambiente (esquema)", { b: 1, s: 13 });
-    r.ambientes.forEach(function (a, i) {
-      var x = 10 + (i % COL) * C, y = 34 + Math.floor(i / COL) * (C + 50), lado = C - 20, falha = a.q > a.qLim + 1e-6;
-      s += ret(x, y, lado, lado, { f: "#f4f1ea" });
-      s += '<polyline points="' + serpentina(x, y, lado, faixas(a, r.passo)).map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ") + '" fill="none" stroke="' + (falha ? VERMELHO : LARANJA) + '" stroke-width="2"/>';
-      s += T(x, y + lado + 16, cortar(a.nome, 22), { b: 1 }) + T(x, y + lado + 30, f0(a.q) + " W/m² · piso " + f1(a.tPiso) + " °C", { c: falha ? VERMELHO : "#1d2733" }) + T(x, y + lado + 43, a.circuitos + " circuito(s) de " + f0(a.comprimento) + " m", { s: 10, c: CINZA });
-    });
-    return svg(W, H, s);
-  }
-  function cenaPiso(r) {
-    var sol = [], barras = [], rot = [], x = 0, z = 0, maior = 0, porLinha = Math.ceil(Math.sqrt(r.ambientes.length));
-    r.ambientes.forEach(function (a, i) {
-      var L = Math.sqrt(a.area) * 100;
-      if (i && i % porLinha === 0) { x = 0; z += maior + 100; maior = 0; }
-      sol.push({ base: [[x, z], [x + L, z], [x + L, z + L], [x, z + L]], y0: 0, y1: 10, cor: "#cfc9bd", grupo: "solo" });
-      barras.push({ pontos: serpentina(x, z, L, faixas(a, r.passo)).map(function (p) { return [p[0], 14, p[1]]; }), phi: 40, cor: a.q > a.qLim + 1e-6 ? "#c0392b" : "#e67e22", grupo: "aco" });
-      rot.push({ x: x + L / 2, y: 90, z: z + L / 2, texto: placa(a.nome, f0(a.q) + " W/m²", " · "), escala: 2, grupo: "solo" });
-      x += L + 100; maior = Math.max(maior, L);
-    });
-    return { solidos: sol, barras: barras, cargas: [], rotulos: rot };
-  }
-
-  var VentDesenho = { piso: piso, cenaPiso: cenaPiso, rede: rede, cenaRede: cenaRede, coifa: coifa, cenaCoifa: cenaCoifa, barras: barras, cena: cena, itens: itens, _: { esc: esc, f0: f0, f1: f1, T: T, svg: svg, cortar: cortar } };
-  global.VentDesenho = VentDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = VentDesenho;
+/*RA:d195aa55b8a90d1c8942109c5fc9ad1e:a0dc2776d2fcdcd98780db0625d15add*/
+(function (a) {
+"use strict";
+function b(D) { return String(D == null ? "" : D).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function c(D) { return D == null || !isFinite(D) ? "-" : String(Math.round(D)); }
+function d(D) { return D == null || !isFinite(D) ? "-" : (Math.round(D * 10) / 10).toFixed(1).replace(".", ","); }
+function e(D, E, F, G) { G = G || {}; return '<text x="' + D + '" y="' + E + '" font-size="' + (G.s || 11) + '" text-anchor="' + (G.a || "start") + '" fill="' + (G.c || "#1d2733") + '"' + (G.b ? ' font-weight="bold"' : "") + ">" + b(F) + "</text>"; }
+function f(D, E, F) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + D + " " + E + '" width="100%" style="max-width:' + D + 'px;background:#fff;font-family:Arial,Helvetica,sans-serif">' + F + "</svg>"; }
+var g = "#2b6cb0", h = "#c0392b", i = "#e67e22", j = "#1f9d55", k = "#8a8f98";
+function l(D, E) { D = String(D == null ? "" : D); return D.length > E ? D.slice(0, E - 1) + "…" : D; }
+function m(D, E, F) { return l(D, Math.max(4, 22 - E.length - F.length)) + F + E; }
+function n(D) {
+if (D.modo === "exaustao") return (D.linhas || []).map(function (E) { return { nome: E.nome, q: E.m3h, area: E.area, cor: E.dispensada ? k : h }; });
+if (D.metodo === "residencial") return [{ nome: "Residência", q: D.total_m3h, area: D.area, cor: g }];
+return (D.zonas || []).map(function (E) { return { nome: E.nome, q: E.m3h, area: E.area, cor: E.dco2 > 700 + 1e-6 ? i : g }; });
+}
+function o(D) {
+var E = n(D), F = 560, G = 0, H; E.forEach(function (M) { G = Math.max(G, M.q); });
+var I = 40 + E.length * 26 + 24, J = e(10, 18, D.modo === "exaustao" ? "Vazão de exaustão por ambiente (m³/h)" : "Ar externo por ambiente (m³/h)", { b: 1, s: 13 }), K = 300 / (G || 1);
+for (H = 0; H < E.length; H++) {
+var L = 34 + H * 26;
+J += e(10, L + 12, l(E[H].nome, 24)) + '<rect x="170" y="' + L + '" width="' + Math.max(1, E[H].q * K).toFixed(1) + '" height="16" rx="2" fill="' + E[H].cor + '"/>' + e((176 + E[H].q * K).toFixed(1), L + 12, c(E[H].q), { s: 11 });
+}
+J += e(F - 10, I - 8, "Total " + c(D.total_m3h) + " m³/h", { a: "end", b: 1, s: 12 });
+return f(F, I, J);
+}
+function p(D) {
+var E = n(D), F = [], G = [], H = [], I = 0, J, K = 270;
+var L = E.map(function (U) { return Math.sqrt(U.area > 0 ? U.area : 10) * 100; }), M = 0, N = Math.ceil(Math.sqrt(E.length || 1));
+for (J = 0; J < E.length; J++) M += L[J];
+var O = 0, P = 0, Q = 0;
+for (J = 0; J < E.length; J++) {
+var R = L[J], S = E[J];
+F.push({ base: [[I, O], [I + R, O], [I + R, O + R], [I, O + R]], y0: 0, y1: 8, cor: "#c9ced4", grupo: "solo" });
+F.push({ base: [[I + 6, O + 6], [I + R - 6, O + 6], [I + R - 6, O + R - 6], [I + 6, O + R - 6]], y0: 8, y1: K, cor: S.cor, opacidade: 0.22, grupo: "concreto" });
+var T = D.modo === "exaustao";
+if (S.q > 0) G.push({ x: I + R / 2, y: T ? K + 150 : K, z: O + R / 2, dir: T ? [0, 1, 0] : [0, -1, 0], texto: "" });
+H.push({ x: I + R / 2, y: K + 190, z: O + R / 2, texto: m(S.nome, c(S.q) + " m³/h", " · "), escala: Math.max(2, Math.min(3.5, R / 130)), grupo: "solo" });
+I += R + 60; P++; Q = Math.max(Q, R);
+if (P >= N) { I = 0; O += Q + 90; Q = 0; P = 0; }
+}
+return { solidos: F, barras: [], cargas: G, rotulos: H };
+}
+function q(D, E, F, G, H) { H = H || {}; return '<rect x="' + D.toFixed(1) + '" y="' + E.toFixed(1) + '" width="' + F.toFixed(1) + '" height="' + G.toFixed(1) + '" fill="' + (H.f || "none") + '" stroke="' + (H.c || "#1d2733") + '"' + (H.d ? ' stroke-dasharray="5 4"' : "") + "/>"; }
+function r(D) { return (Math.round(D * 100) / 100).toFixed(2).replace(".", ",") + " m"; }
+function s(D) {
+var E = D.L, F = D.b || 0.8, G = D.h || 1, H = D.La || Math.max(0.2, E - 0.3), I = D.ba || Math.max(0.2, F - 0.3), J = D.coifa === "ilha" || D.coifa === "ilha_dupla";
+return { L: E, b: F, h: G, La: H, ba: I, ilha: J, temLa: !!D.La, temBa: !!D.ba, temB: !!D.b, temH: !!D.h };
+}
+function t(D) {
+var E = s(D), F = 560, G = 330, H = Math.min(250 / Math.max(E.L, E.La, 1), 110 / Math.max(E.h + 0.6, 1)), I = "";
+var J = 30, K = 230, L = 0.85, M = K - L * H, N = M - E.h * H;
+I += e(10, 18, "Vista de frente", { b: 1, s: 13 });
+I += q(J + (E.L - E.La) / 2 * H, M, E.La * H, L * H, { f: "#dde1e6" });
+I += '<polygon points="' + [J, N, J + E.L * H, N, J + E.L * H * 0.82, N - 0.45 * H, J + E.L * H * 0.18, N - 0.45 * H].map(function (T) { return T.toFixed(1); }).join(" ") + '" fill="#cfe0f2" stroke="#1d2733"/>';
+I += q(J + E.L * H / 2 - 14, N - 0.45 * H - 26, 28, 26, { f: "#cfe0f2" });
+I += e(J + E.L * H / 2, N - 0.45 * H - 32, "↑ " + c(D.total_m3h) + " m³/h", { a: "middle", b: 1, c: h });
+I += e(J + E.L * H / 2, N + 14, "coifa " + r(E.L), { a: "middle" });
+if (E.temH) {
+var O = J + E.L * H + 8, P = function (T) { return '<line x1="' + (O - 4) + '" y1="' + T.toFixed(1) + '" x2="' + (O + 4) + '" y2="' + T.toFixed(1) + '" stroke="#1d2733"/>'; };
+I += '<line x1="' + O + '" y1="' + N.toFixed(1) + '" x2="' + O + '" y2="' + M.toFixed(1) + '" stroke="#1d2733"/>' + P(N) + P(M) + e(O + 8, (N + M) / 2 + 4, "h " + r(E.h));
+}
+if (E.temLa) I += e(J + E.L * H / 2, K + 16, "equipamentos " + r(E.La), { a: "middle" });
+I += '<line x1="10" y1="' + K + '" x2="' + (J + E.L * H + 30) + '" y2="' + K + '" stroke="#1d2733"/>';
+var Q = 350, R = 60, S = Math.min(180 / Math.max(E.L, 1), 150 / Math.max(E.b, E.ba, 1));
+I += e(Q, 18, "Vista de cima", { b: 1, s: 13 });
+I += q(Q, R, E.L * S, E.b * S, { d: 1 });
+I += q(Q + (E.L - E.La) / 2 * S, E.ilha ? R + (E.b - E.ba) / 2 * S : R, E.La * S, E.ba * S, { f: "#dde1e6" });
+if (!E.ilha) I += '<line x1="' + (Q - 8) + '" y1="' + R + '" x2="' + (Q + E.L * S + 8) + '" y2="' + R + '" stroke="#1d2733" stroke-width="4"/>' + e(Q + E.L * S / 2, R - 8, "parede", { a: "middle", c: k });
+I += e(Q + E.L * S / 2, R + Math.max(E.b, E.ba) * S + 16, r(E.L) + (E.temB ? " × " + r(E.b) : ""), { a: "middle" });
+I += e(10, 266, D.nomeCoifa + " · método " + D.metodo, { s: 12 });
+I += e(10, 282, "Exaustão " + c(D.total_m3h) + " m³/h · reposição " + c(D.reposicao[0]) + " a " + c(D.reposicao[1]) + " m³/h", { s: 12 });
+I += e(10, 298, D.duto.v != null ? "Duto " + (D.duto.d ? "Ø " + D.duto.d + " mm" : D.duto.dl + " × " + D.duto.da + " mm") + " · " + d(D.duto.v) + " m/s" : "Duto sugerido Ø " + D.duto.dSugerido + " mm", { s: 12 });
+I += e(10, 318, "Sem escala.", { c: k });
+return f(F, G, I);
+}
+function u(D) {
+var E = s(D), F = E.L * 100, G = E.b * 100, H = E.La * 100, I = E.ba * 100, J = 85, K = J + E.h * 100, L = [], M = [];
+function N(R, S, T, U, V, W, X, Y, Z) { L.push({ base: [[R, S], [T, S], [T, U], [R, U]], y0: V, y1: W, cor: X, grupo: Y, opacidade: Z }); }
+N(-60, -40, F + 60, Math.max(G, I) + 80, -6, 0, "#c9ced4", "solo");
+if (!E.ilha) N(-60, -20, F + 60, -2, 0, K + 120, "#e5e0d8", "solo", 0.6);
+var O = E.ilha ? (G - I) / 2 : 0;
+N((F - H) / 2, O, (F + H) / 2, O + I, 0, J, "#8a8f98", "aco");
+N(0, 0, F, G, K, K + 45, "#2b6cb0", "concreto", 0.55);
+var P = (D.duto.d || D.duto.dSugerido) / 10, Q = E.ilha ? G / 2 : Math.max(P / 2, G * 0.3);
+L.push({ tipo: "cilindro", cx: F / 2, cz: Q, r: P / 2, y0: K + 45, y1: K + 165, cor: "#9aa4ae", grupo: "aco" });
+M.push({ x: F / 2, y: K + 200, z: Q, texto: c(D.total_m3h) + " m³/h", escala: 2.2, grupo: "solo" });
+return { solidos: L, barras: [], cargas: [{ x: F / 2, y: K - 5, z: Q, dir: [0, 1, 0], texto: "" }], rotulos: M };
+}
+function v(D) {
+var E = {}, F = [], G;
+D.trechos.forEach(function (J) { E["$" + J.nome] = { t: J, f: [] }; });
+for (G = 0; G < D.trechos.length; G++) { var H = D.trechos[G], I = E["$" + H.nome]; if (H.pai && E["$" + H.pai]) E["$" + H.pai].f.push(I); else F.push(I); }
+return F;
+}
+function w(D) {
+var E = v(D), F = 0, G = 0, H = 170, I = 46;
+function J(Q, R) { G = Math.max(G, R); Q.d = R; if (!Q.f.length) { Q.y = F++; return; } Q.f.forEach(function (S) { J(S, R + 1); }); Q.y = (Q.f[0].y + Q.f[Q.f.length - 1].y) / 2; }
+E.forEach(function (Q) { J(Q, 0); });
+var K = 90 + (G + 1) * H + 40, L = 40 + Math.max(1, F) * I + 30, M = e(10, 18, "Rede de dutos (sem escala)", { b: 1, s: 13 });
+function N(Q) { return 52 + Q * I; }
+function O(Q, R, S) {
+var T = Q.t, U = 70 + (Q.d + 1) * H, V = N(Q.y), W = D.caminho.indexOf(T.nome) >= 0, X = W ? h : g, Y = Math.max(2, Math.min(9, T.De_mm / 80));
+M += '<polyline points="' + R + "," + S.toFixed(1) + " " + R + "," + V.toFixed(1) + " " + U + "," + V.toFixed(1) + '" fill="none" stroke="' + X + '" stroke-width="' + Y.toFixed(1) + '"/>';
+M += e(R + 8, V - 8, l(T.nome, 14) + " · " + T.medida, { b: 1 }) + e(R + 8, V + 15, c(T.Q) + " m³/h · " + d(T.v) + " m/s", { s: 10, c: k });
+if (T.boca > 0) M += '<circle cx="' + U + '" cy="' + V.toFixed(1) + '" r="5" fill="#fff" stroke="' + X + '" stroke-width="2"/>';
+Q.f.forEach(function (Z) { O(Z, U, V); });
+}
+E.forEach(function (Q) { O(Q, 62, N(Q.y)); });
+var P = E.length ? N(E[0].y) : 52;
+M += '<circle cx="40" cy="' + P.toFixed(1) + '" r="20" fill="#dde1e6" stroke="#1d2733"/>' + e(40, P + 4, "vent.", { a: "middle" });
+M += e(10, L - 8, "Ventilador: " + c(D.total_m3h) + " m³/h · " + c(D.dpTotal) + " Pa" + (D.motorCv ? " · motor " + String(D.motorCv).replace(".", ",") + " cv" : ""), { b: 1 });
+return f(K, L, M);
+}
+function x(D) {
+var E = [], F = [], G = [], H = [], I = 300, J = v(D);
+function K(L, M, N, O, P) {
+var Q = L.t, R = Math.max(60, Q.L * 100), S = M + O * R, T = N + P * R;
+F.push({ pontos: [[M, I, N], [S, I, T]], phi: Q.De_mm, cor: D.caminho.indexOf(Q.nome) >= 0 ? "#c0392b" : "#8fa9c4", grupo: "aco" });
+G.push({ x: (M + S) / 2, y: I + 55 + Q.De_mm / 20, z: (N + T) / 2, texto: m(Q.nome, Q.medida, " "), escala: 3, grupo: "solo" });
+if (Q.boca > 0) {
+E.push({ base: [[S - 22, T - 22], [S + 22, T - 22], [S + 22, T + 22], [S - 22, T + 22]], y0: I - 45, y1: I - 10, cor: "#e9edf1", grupo: "solo" });
+H.push({ x: S, y: I - 55, z: T, dir: [0, -1, 0], texto: "" });
+}
+var U = L.f.slice().sort(function (W, X) { return X.t.Q - W.t.Q; }), V = 1;
+U.forEach(function (W, X) {
+if (X === 0 && !(Q.boca > 0 && U.length === 1)) K(W, S, T, O, P);
+else { K(W, S, T, -P * V, O * V); V = -V; }
+});
+}
+J.forEach(function (L, M) { if (M === 0) K(L, 0, 0, 1, 0); else K(L, 0, 0, 0, M % 2 ? 1 : -1); });
+E.push({ base: [[-80, -40], [0, -40], [0, 40], [-80, 40]], y0: I - 40, y1: I + 40, cor: "#4a5568", grupo: "solo" });
+G.push({ x: -40, y: I + 170, z: 0, texto: m("Ventilador", c(D.total_m3h) + " m³/h", " "), escala: 3, grupo: "solo" });
+return { solidos: E, barras: F, cargas: H, rotulos: G };
+}
+function y(D, E, F, G) {
+var H = [], I, J = F / G;
+for (I = 0; I < G; I++) { var K = E + J * (I + 0.5), L = D + 6, M = D + F - 6; H.push([I % 2 ? M : L, K], [I % 2 ? L : M, K]); }
+return H;
+}
+function z(D, E) { return Math.max(2, Math.min(40, Math.round(Math.sqrt(D.area) / (E / 100)))); }
+function A(D) {
+var E = 3, F = 180, G = E * F + 20, H = Math.ceil(D.ambientes.length / E), I = 34 + H * (F + 50), J = e(10, 18, "Piso radiante: serpentina por ambiente (esquema)", { b: 1, s: 13 });
+D.ambientes.forEach(function (K, L) {
+var M = 10 + (L % E) * F, N = 34 + Math.floor(L / E) * (F + 50), O = F - 20, P = K.q > K.qLim + 1e-6;
+J += q(M, N, O, O, { f: "#f4f1ea" });
+J += '<polyline points="' + y(M, N, O, z(K, D.passo)).map(function (Q) { return Q[0].toFixed(1) + "," + Q[1].toFixed(1); }).join(" ") + '" fill="none" stroke="' + (P ? h : i) + '" stroke-width="2"/>';
+J += e(M, N + O + 16, l(K.nome, 22), { b: 1 }) + e(M, N + O + 30, c(K.q) + " W/m² · piso " + d(K.tPiso) + " °C", { c: P ? h : "#1d2733" }) + e(M, N + O + 43, K.circuitos + " circuito(s) de " + c(K.comprimento) + " m", { s: 10, c: k });
+});
+return f(G, I, J);
+}
+function B(D) {
+var E = [], F = [], G = [], H = 0, I = 0, J = 0, K = Math.ceil(Math.sqrt(D.ambientes.length));
+D.ambientes.forEach(function (L, M) {
+var N = Math.sqrt(L.area) * 100;
+if (M && M % K === 0) { H = 0; I += J + 100; J = 0; }
+E.push({ base: [[H, I], [H + N, I], [H + N, I + N], [H, I + N]], y0: 0, y1: 10, cor: "#cfc9bd", grupo: "solo" });
+F.push({ pontos: y(H, I, N, z(L, D.passo)).map(function (O) { return [O[0], 14, O[1]]; }), phi: 40, cor: L.q > L.qLim + 1e-6 ? "#c0392b" : "#e67e22", grupo: "aco" });
+G.push({ x: H + N / 2, y: 90, z: I + N / 2, texto: m(L.nome, c(L.q) + " W/m²", " · "), escala: 2, grupo: "solo" });
+H += N + 100; J = Math.max(J, N);
+});
+return { solidos: E, barras: F, cargas: [], rotulos: G };
+}
+var C = { piso: A, cenaPiso: B, rede: w, cenaRede: x, coifa: t, cenaCoifa: u, barras: o, cena: p, itens: n, _: { esc: b, f0: c, f1: d, T: e, svg: f, cortar: l } };
+a.VentDesenho = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,155 +1,127 @@
-/* =====================================================================
- * infilumies.js — LEITOR FOTOMÉTRICO IES (IESNA LM-63) E LDT (EULUMDAT) (INF-11, NativBIM Infra). Motor PURO (ES5, Node-testável), sem tela.
- * A pessoa CARREGA o arquivo do fabricante; este módulo não traz nenhuma luminária pronta (luminária "genérica" inventada seria dado falso).
- *   parse(texto, nomeArquivo) -> { ok, formato:"IES"|"LDT", erro?, avisos[], fot }
- *   fot = { formato, nome, tipo:"C", angV:[γ...] (graus a partir do nadir), angH:[C...] (graus, o trecho GUARDADO do arquivo), cd:[...] (lista simples: uma linha por C, nV valores cada), lm (lúmens do arquivo), pot (W, se o arquivo traz), mult, absoluta, simetria }
- *   candela(fot, gama, c) -> cd  (interpolação bilinear, com a simetria do arquivo; fora do intervalo vertical = 0)
- * IES LM-63 (formato lido): linhas de palavra-chave [..]; "TILT=NONE" (ou INCLUDE, que é pulado); depois, em números:
- *   nLâmpadas, lúmens por lâmpada, FATOR MULTIPLICADOR de cd, nV, nH, tipo fotométrico (1 = C, 2 = B, 3 = A), unidades, largura, comprimento, altura,
- *   fator de reator, fator lâmpada-reator, potência de entrada (W); depois os nV ângulos verticais, os nH ângulos horizontais e, para cada ângulo horizontal, nV candelas.
- *   A candela guardada já é multiplicada pelo fator multiplicador. Lúmens por lâmpada = -1 → fotometria ABSOLUTA (cd reais); caso contrário o arquivo diz os lúmens da
- *   lâmpada com que foi medido. SÓ o tipo C (luminária de via) é aceito; B e A ficam recusados com mensagem (sem adaptação inventada).
- *   SIMETRIA pelo primeiro e o último ângulo horizontal: nH = 1 → de revolução; 0..90 → quatro quadrantes; 0..180 → plano 0-180; 90..270 → plano 90-270; 0..360 → sem simetria.
- * EULUMDAT (LDT): linha 2 Ityp, 3 Isym (0 nenhuma, 1 eixo vertical, 2 plano C0-C180, 3 plano C90-C270, 4 os dois), 4 Mc, 6 Ng, 24 fator de conversão, 26 nº de conjuntos de lâmpadas
- *   (6 linhas cada: nº, tipo, fluxo total, cor, IRC, potência), 10 razões diretas, os Mc ângulos C, os Ng ângulos G e as intensidades em cd/1000 lm (× fluxo total/1000 × fator de conversão).
- *   ⚠ O leitor LDT foi conferido com arquivo montado à mão no teste (não com arquivo de fabricante): confira o resultado contra a fotometria do fabricante.
- * CONVENÇÃO DO BIM (ver js/infilumcalc.js): C0 = sentido do eixo (poste do lado esquerdo), C90 = para a pista, γ = ângulo a partir do nadir.
- * Teste: node tools/test-infilumies.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function txt(v) { return v == null ? "" : String(v); }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  var MAX_NUM = 40000;
-
-  function numeros(s) {
-    var t = txt(s).replace(/[,;]/g, " ").split(/\s+/), out = [], i, v;
-    for (i = 0; i < t.length; i++) { if (t[i] === "") continue; v = Number(t[i]); if (!isFinite(v)) return null; out.push(v); }
-    return out;
-  }
-  function simetriaDe(h) {
-    if (h.length <= 1) return "revolucao";
-    var a = h[0], b = h[h.length - 1];
-    if (a === 0 && b === 90) return "quadrantes";
-    if (a === 0 && b === 180) return "plano0-180";
-    if (a === 90 && b === 270) return "plano90-270";
-    return "completa";
-  }
-  function crescente(v) { for (var i = 1; i < v.length; i++) if (!(v[i] > v[i - 1])) return false; return true; }
-
-  /* ------------------------------------------------------------ IES */
-  function parseIES(texto, nome) {
-    var linhas = txt(texto).replace(/\r/g, "").split("\n"), i = 0, tilt = null, avisos = [], R = { ok: false, formato: "IES", avisos: avisos };
-    for (; i < linhas.length; i++) { var L = linhas[i].trim(); if (/^TILT\s*=/i.test(L)) { tilt = L.replace(/^TILT\s*=\s*/i, "").trim().toUpperCase(); i++; break; } }
-    if (tilt == null) { R.erro = "Não achei a linha TILT= (não parece um arquivo IES LM-63)."; return R; }
-    var resto = linhas.slice(i).join(" "), N = numeros(resto);
-    if (!N) { R.erro = "O arquivo tem texto onde deviam estar números (cabeçalho fotométrico)."; return R; }
-    var p = 0;
-    if (tilt === "INCLUDE") {
-      /* geometria da lâmpada (1), nº de ângulos de tilt, os ângulos, os fatores: pulados (o tilt da lâmpada não entra no cálculo de via) */
-      p = 1; var nt = Math.round(N[p++]); if (!(nt >= 0 && nt < 200)) { R.erro = "TILT=INCLUDE com contagem inválida."; return R; }
-      p += nt * 2; avisos.push("TILT=INCLUDE: os fatores de tilt da lâmpada foram ignorados.");
-    } else if (tilt !== "NONE") { avisos.push("TILT=" + tilt + " (arquivo de tilt externo) não é lido: tratado como NONE."); }
-    if (N.length - p < 13) { R.erro = "Cabeçalho fotométrico incompleto."; return R; }
-    var nLamp = N[p++], lmLamp = N[p++], mult = N[p++], nV = Math.round(N[p++]), nH = Math.round(N[p++]), tipo = Math.round(N[p++]), un = Math.round(N[p++]);
-    p += 3; /* largura, comprimento, altura do luminoso */
-    var fBal = N[p++]; p++; var pot = N[p++];
-    if (tipo !== 1) { R.erro = "Tipo fotométrico " + tipo + " (" + (tipo === 2 ? "B" : tipo === 3 ? "A" : "?") + "): só o tipo C (luminária de via) é aceito. Peça ao fabricante o arquivo no tipo C."; return R; }
-    if (!(nV >= 2 && nV <= 361 && nH >= 1 && nH <= 361)) { R.erro = "Número de ângulos fora do possível (" + nV + " verticais, " + nH + " horizontais)."; return R; }
-    if (nV * nH > MAX_NUM) { R.erro = "Matriz grande demais (" + nV * nH + " valores)."; return R; }
-    if (!(mult > 0)) { R.erro = "Fator multiplicador de candela inválido."; return R; }
-    if (N.length - p < nV + nH + nV * nH) { R.erro = "O arquivo tem menos números que o cabeçalho promete (" + (N.length - p) + " em vez de " + (nV + nH + nV * nH) + ")."; return R; }
-    var angV = N.slice(p, p + nV); p += nV; var angH = N.slice(p, p + nH); p += nH;
-    if (!crescente(angV) || !crescente(angH)) { R.erro = "Os ângulos não estão em ordem crescente."; return R; }
-    if (angV[0] < 0 || angV[nV - 1] > 180 || angH[0] < 0 || angH[nH - 1] > 360) { R.erro = "Ângulo fora de 0..180 (vertical) ou 0..360 (horizontal)."; return R; }
-    var fb = fin(fBal) && fBal > 0 ? fBal : 1;
-    if (fb !== 1) avisos.push("Fator de balastro " + fb + " do arquivo aplicado às candelas (LM-63): as intensidades já saem multiplicadas por ele.");
-    var cd = [], k, v; for (k = 0; k < nV * nH; k++) { v = N[p + k] * mult * fb; if (!(v >= 0)) { R.erro = "Candela negativa ou inválida na posição " + k + "."; return R; } cd.push(r4(v)); }
-    var absoluta = lmLamp < 0, lm = absoluta ? null : nLamp * lmLamp;
-    if (un === 2) avisos.push("Dimensões do luminoso em metros (unidade 2); não entram no cálculo.");
-    if (angV[0] > 0 && angV[0] < 90) avisos.push("O primeiro ângulo vertical é " + angV[0] + "° (não 0°): abaixo dele a intensidade é tomada como 0.");
-    R.fot = { formato: "IES", nome: txt(nome).slice(0, 120), tipo: "C", angV: angV, angH: angH, cd: cd, lm: lm, pot: fin(pot) && pot > 0 ? pot : null, mult: mult, fBal: fin(fBal) ? fBal : null, absoluta: absoluta, simetria: simetriaDe(angH) };
-    R.ok = true; return R;
-  }
-
-  /* ------------------------------------------------------------ LDT */
-  function parseLDT(texto, nome) {
-    var L = txt(texto).replace(/\r/g, "").split("\n"), avisos = [], R = { ok: false, formato: "LDT", avisos: avisos };
-    if (L.length < 30) { R.erro = "Arquivo curto demais para ser EULUMDAT."; return R; }
-    function lin(k) { return txt(L[k - 1]).trim(); }
-    var ityp = Number(lin(2)), isym = Number(lin(3)), Mc = Math.round(Number(lin(4))), Ng = Math.round(Number(lin(6))), conv = Number(lin(24)), nSets = Math.round(Number(lin(26)));
-    if (![ityp, isym, Mc, Ng, conv, nSets].every(fin) || Mc < 1 || Ng < 2 || nSets < 1 || nSets > 20) { R.erro = "Cabeçalho EULUMDAT inválido (linhas 2 a 26)."; return R; }
-    var fluxo = 0, pot = 0, p = 26, s, lampadas = 0;
-    for (s = 0; s < nSets; s++) { var n1 = Number(lin(p + 1)), fl = Number(lin(p + 3)), w = Number(lin(p + 6)); if (!fin(n1) || !fin(fl) || !fin(w)) { R.erro = "Conjunto de lâmpadas " + (s + 1) + " inválido."; return R; } if (s === 0) { fluxo = fl; pot = w; lampadas = Math.abs(n1); } p += 6; }
-    if (nSets > 1) avisos.push("O arquivo tem " + nSets + " conjuntos de lâmpadas: foi usado o fluxo do 1º conjunto, como está no arquivo (sem somar nem multiplicar pelo número de lâmpadas).");
-    var N = numeros(L.slice(p).join(" "));
-    if (!N) { R.erro = "Texto onde deviam estar números (razões diretas, ângulos ou intensidades)."; return R; }
-    var planos = isym === 0 ? Mc : isym === 1 ? 1 : isym === 4 ? Mc / 4 + 1 : Mc / 2 + 1;
-    if (planos !== Math.floor(planos)) { R.erro = "Mc = " + Mc + " não combina com a simetria " + isym + "."; return R; }
-    var q = 10; /* razões diretas */
-    if (N.length < q + Mc + Ng + planos * Ng) { R.erro = "Há menos números que o cabeçalho promete."; return R; }
-    var C = N.slice(q, q + Mc), G = N.slice(q + Mc, q + Mc + Ng), I = N.slice(q + Mc + Ng, q + Mc + Ng + planos * Ng);
-    var ini = isym === 3 ? Mc / 4 : 0;
-    if (isym === 3 && ini !== Math.floor(ini)) { R.erro = "Mc = " + Mc + " não combina com a simetria 3."; return R; }
-    var angH = isym === 1 ? [0] : C.slice(ini, ini + planos);
-    if (isym !== 1 && angH.length !== planos) { R.erro = "Faltam ângulos C para a simetria " + isym + "."; return R; }
-    if (!crescente(G) || !crescente(angH)) { R.erro = "Ângulos fora de ordem."; return R; }
-    if (!(fluxo > 0)) { R.erro = "Fluxo luminoso das lâmpadas zero: não dá para converter cd/klm em cd."; return R; }
-    var f = fluxo / 1000 * (conv > 0 ? conv : 1), cd = [], k;
-    for (k = 0; k < I.length; k++) { if (!(I[k] >= 0)) { R.erro = "Intensidade inválida."; return R; } cd.push(r4(I[k] * f)); }
-    if (ityp === 0 || ityp > 3) avisos.push("Tipo de simetria Ityp = " + ityp + " fora de 1 a 3.");
-    var ref = isym === 1 ? "revolucao" : isym === 4 ? "quadrantes" : isym === 2 ? "plano0-180" : isym === 3 ? "plano90-270" : "completa";
-    R.fot = { formato: "LDT", nome: txt(nome).slice(0, 120), tipo: "C", angV: G, angH: angH, cd: cd, lm: fluxo, pot: pot > 0 ? pot : null, mult: conv > 0 ? conv : 1, fBal: null, absoluta: false, simetria: ref, isym: isym, lampadas: lampadas };
-    R.ok = true; return R;
-  }
-
-  function parse(texto, nome) {
-    var t = txt(texto), n = txt(nome).toLowerCase();
-    if (/\.ldt$/.test(n)) return parseLDT(t, nome);
-    if (/\.ies$/.test(n) || /^\s*IESNA/i.test(t) || /TILT\s*=/i.test(t)) return parseIES(t, nome);
-    return { ok: false, avisos: [], erro: "Formato não reconhecido: use um arquivo .ies (IESNA LM-63) ou .ldt (EULUMDAT)." };
-  }
-
-  /* ------------------------------------------------------------ interpolação */
-  function dobrar(h, c) {
-    var a = h[0], b = h[h.length - 1];
-    c = ((c % 360) + 360) % 360;
-    if (h.length === 1) return 0;
-    if (a === 0 && b === 90) { if (c > 180) c = 360 - c; if (c > 90) c = 180 - c; return c; }
-    if (a === 0 && b === 180) { if (c > 180) c = 360 - c; return c; }
-    if (a === 90 && b === 270) { if (c < 90 || c > 270) c = (((180 - c) % 360) + 360) % 360; return Math.min(270, Math.max(90, c)); }
-    return c;
-  }
-  function posicao(v, x) {
-    var n = v.length, lo = 0, hi = n - 1;
-    if (x <= v[0]) return { i: 0, t: 0 };
-    if (x >= v[n - 1]) return { i: n - 2 >= 0 ? n - 2 : 0, t: 1 };
-    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (v[m] <= x) lo = m; else hi = m; }
-    return { i: lo, t: (x - v[lo]) / (v[lo + 1] - v[lo]) };
-  }
-  function candela(fot, gama, c) {
-    if (!fot || !arr(fot.angV).length || !arr(fot.cd).length) return 0;
-    var V = fot.angV, H = fot.angH, nV = V.length, nH = H.length;
-    if (gama < V[0] - 1e-9 || gama > V[nV - 1] + 1e-9) return 0;
-    var pv = posicao(V, gama), cc = dobrar(H, c, fot.isym), ph, h0, h1, th;
-    function val(ih, iv) { return fot.cd[ih * nV + iv]; }
-    if (nH === 1) { h0 = 0; h1 = 0; th = 0; }
-    else if (fot.isym === 0 || (fot.isym === undefined && simetriaDe(H) === "completa")) {
-      /* sem simetria: o ângulo horizontal é circular (entre o último e o primeiro + 360) */
-      var ult = H[nH - 1];
-      if (ult < 360 - 1e-9) { if (cc < H[0]) cc += 360; }
-      if (ult < 360 - 1e-9 && cc >= ult) { h0 = nH - 1; h1 = 0; th = (cc - ult) / (H[0] + 360 - ult); }
-      else { ph = posicao(H, cc); h0 = ph.i; h1 = Math.min(nH - 1, ph.i + 1); th = ph.t; }
-    } else {
-      ph = posicao(H, Math.min(H[nH - 1], Math.max(H[0], cc))); h0 = ph.i; h1 = Math.min(nH - 1, ph.i + 1); th = ph.t;
-    }
-    var v0 = val(h0, pv.i) * (1 - pv.t) + val(h0, Math.min(nV - 1, pv.i + 1)) * pv.t, v1 = val(h1, pv.i) * (1 - pv.t) + val(h1, Math.min(nV - 1, pv.i + 1)) * pv.t;
-    return v0 * (1 - th) + v1 * th;
-  }
-
-  var InfIlumIES = { VERSAO: 1, parse: parse, parseIES: parseIES, parseLDT: parseLDT, candela: candela, dobrar: dobrar, simetriaDe: simetriaDe };
-  global.InfIlumIES = InfIlumIES;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfIlumIES;
+/*RA:9ac1e25a3af919629a4f923a79da6f10:b4b939adf6c9916566acbec5477b1794*/
+(function (a) {
+"use strict";
+function b(q) { return Array.isArray(q) ? q : []; }
+function c(q) { return typeof q === "number" && isFinite(q); }
+function d(q) { return q == null ? "" : String(q); }
+function e(q) { return Math.round(q * 1e4) / 1e4; }
+var f = 40000;
+function g(q) {
+var r = d(q).replace(/[,;]/g, " ").split(/\s+/), s = [], t, u;
+for (t = 0; t < r.length; t++) { if (r[t] === "") continue; u = Number(r[t]); if (!isFinite(u)) return null; s.push(u); }
+return s;
+}
+function h(q) {
+if (q.length <= 1) return "revolucao";
+var r = q[0], s = q[q.length - 1];
+if (r === 0 && s === 90) return "quadrantes";
+if (r === 0 && s === 180) return "plano0-180";
+if (r === 90 && s === 270) return "plano90-270";
+return "completa";
+}
+function i(q) { for (var r = 1; r < q.length; r++) if (!(q[r] > q[r - 1])) return false; return true; }
+function j(q, r) {
+var s = d(q).replace(/\r/g, "").split("\n"), t = 0, u = null, v = [], w = { ok: false, formato: "IES", avisos: v };
+for (; t < s.length; t++) { var x = s[t].trim(); if (/^TILT\s*=/i.test(x)) { u = x.replace(/^TILT\s*=\s*/i, "").trim().toUpperCase(); t++; break; } }
+if (u == null) { w.erro = "Não achei a linha TILT= (não parece um arquivo IES LM-63)."; return w; }
+var y = s.slice(t).join(" "), z = g(y);
+if (!z) { w.erro = "O arquivo tem texto onde deviam estar números (cabeçalho fotométrico)."; return w; }
+var A = 0;
+if (u === "INCLUDE") {
+A = 1; var B = Math.round(z[A++]); if (!(B >= 0 && B < 200)) { w.erro = "TILT=INCLUDE com contagem inválida."; return w; }
+A += B * 2; v.push("TILT=INCLUDE: os fatores de tilt da lâmpada foram ignorados.");
+} else if (u !== "NONE") { v.push("TILT=" + u + " (arquivo de tilt externo) não é lido: tratado como NONE."); }
+if (z.length - A < 13) { w.erro = "Cabeçalho fotométrico incompleto."; return w; }
+var C = z[A++], D = z[A++], E = z[A++], F = Math.round(z[A++]), G = Math.round(z[A++]), H = Math.round(z[A++]), I = Math.round(z[A++]);
+A += 3;
+var J = z[A++]; A++; var K = z[A++];
+if (H !== 1) { w.erro = "Tipo fotométrico " + H + " (" + (H === 2 ? "B" : H === 3 ? "A" : "?") + "): só o tipo C (luminária de via) é aceito. Peça ao fabricante o arquivo no tipo C."; return w; }
+if (!(F >= 2 && F <= 361 && G >= 1 && G <= 361)) { w.erro = "Número de ângulos fora do possível (" + F + " verticais, " + G + " horizontais)."; return w; }
+if (F * G > f) { w.erro = "Matriz grande demais (" + F * G + " valores)."; return w; }
+if (!(E > 0)) { w.erro = "Fator multiplicador de candela inválido."; return w; }
+if (z.length - A < F + G + F * G) { w.erro = "O arquivo tem menos números que o cabeçalho promete (" + (z.length - A) + " em vez de " + (F + G + F * G) + ")."; return w; }
+var L = z.slice(A, A + F); A += F; var M = z.slice(A, A + G); A += G;
+if (!i(L) || !i(M)) { w.erro = "Os ângulos não estão em ordem crescente."; return w; }
+if (L[0] < 0 || L[F - 1] > 180 || M[0] < 0 || M[G - 1] > 360) { w.erro = "Ângulo fora de 0..180 (vertical) ou 0..360 (horizontal)."; return w; }
+var N = c(J) && J > 0 ? J : 1;
+if (N !== 1) v.push("Fator de balastro " + N + " do arquivo aplicado às candelas (LM-63): as intensidades já saem multiplicadas por ele.");
+var O = [], P, Q; for (P = 0; P < F * G; P++) { Q = z[A + P] * E * N; if (!(Q >= 0)) { w.erro = "Candela negativa ou inválida na posição " + P + "."; return w; } O.push(e(Q)); }
+var R = D < 0, S = R ? null : C * D;
+if (I === 2) v.push("Dimensões do luminoso em metros (unidade 2); não entram no cálculo.");
+if (L[0] > 0 && L[0] < 90) v.push("O primeiro ângulo vertical é " + L[0] + "° (não 0°): abaixo dele a intensidade é tomada como 0.");
+w.fot = { formato: "IES", nome: d(r).slice(0, 120), tipo: "C", angV: L, angH: M, cd: O, lm: S, pot: c(K) && K > 0 ? K : null, mult: E, fBal: c(J) ? J : null, absoluta: R, simetria: h(M) };
+w.ok = true; return w;
+}
+function k(q, r) {
+var s = d(q).replace(/\r/g, "").split("\n"), t = [], u = { ok: false, formato: "LDT", avisos: t };
+if (s.length < 30) { u.erro = "Arquivo curto demais para ser EULUMDAT."; return u; }
+function v(W) { return d(s[W - 1]).trim(); }
+var w = Number(v(2)), x = Number(v(3)), y = Math.round(Number(v(4))), z = Math.round(Number(v(6))), A = Number(v(24)), B = Math.round(Number(v(26)));
+if (![w, x, y, z, A, B].every(c) || y < 1 || z < 2 || B < 1 || B > 20) { u.erro = "Cabeçalho EULUMDAT inválido (linhas 2 a 26)."; return u; }
+var C = 0, D = 0, E = 26, F, G = 0;
+for (F = 0; F < B; F++) { var H = Number(v(E + 1)), I = Number(v(E + 3)), J = Number(v(E + 6)); if (!c(H) || !c(I) || !c(J)) { u.erro = "Conjunto de lâmpadas " + (F + 1) + " inválido."; return u; } if (F === 0) { C = I; D = J; G = Math.abs(H); } E += 6; }
+if (B > 1) t.push("O arquivo tem " + B + " conjuntos de lâmpadas: foi usado o fluxo do 1º conjunto, como está no arquivo (sem somar nem multiplicar pelo número de lâmpadas).");
+var K = g(s.slice(E).join(" "));
+if (!K) { u.erro = "Texto onde deviam estar números (razões diretas, ângulos ou intensidades)."; return u; }
+var L = x === 0 ? y : x === 1 ? 1 : x === 4 ? y / 4 + 1 : y / 2 + 1;
+if (L !== Math.floor(L)) { u.erro = "Mc = " + y + " não combina com a simetria " + x + "."; return u; }
+var M = 10;
+if (K.length < M + y + z + L * z) { u.erro = "Há menos números que o cabeçalho promete."; return u; }
+var N = K.slice(M, M + y), O = K.slice(M + y, M + y + z), P = K.slice(M + y + z, M + y + z + L * z);
+var Q = x === 3 ? y / 4 : 0;
+if (x === 3 && Q !== Math.floor(Q)) { u.erro = "Mc = " + y + " não combina com a simetria 3."; return u; }
+var R = x === 1 ? [0] : N.slice(Q, Q + L);
+if (x !== 1 && R.length !== L) { u.erro = "Faltam ângulos C para a simetria " + x + "."; return u; }
+if (!i(O) || !i(R)) { u.erro = "Ângulos fora de ordem."; return u; }
+if (!(C > 0)) { u.erro = "Fluxo luminoso das lâmpadas zero: não dá para converter cd/klm em cd."; return u; }
+var S = C / 1000 * (A > 0 ? A : 1), T = [], U;
+for (U = 0; U < P.length; U++) { if (!(P[U] >= 0)) { u.erro = "Intensidade inválida."; return u; } T.push(e(P[U] * S)); }
+if (w === 0 || w > 3) t.push("Tipo de simetria Ityp = " + w + " fora de 1 a 3.");
+var V = x === 1 ? "revolucao" : x === 4 ? "quadrantes" : x === 2 ? "plano0-180" : x === 3 ? "plano90-270" : "completa";
+u.fot = { formato: "LDT", nome: d(r).slice(0, 120), tipo: "C", angV: O, angH: R, cd: T, lm: C, pot: D > 0 ? D : null, mult: A > 0 ? A : 1, fBal: null, absoluta: false, simetria: V, isym: x, lampadas: G };
+u.ok = true; return u;
+}
+function l(q, r) {
+var s = d(q), t = d(r).toLowerCase();
+if (/\.ldt$/.test(t)) return k(s, r);
+if (/\.ies$/.test(t) || /^\s*IESNA/i.test(s) || /TILT\s*=/i.test(s)) return j(s, r);
+return { ok: false, avisos: [], erro: "Formato não reconhecido: use um arquivo .ies (IESNA LM-63) ou .ldt (EULUMDAT)." };
+}
+function m(q, r) {
+var s = q[0], t = q[q.length - 1];
+r = ((r % 360) + 360) % 360;
+if (q.length === 1) return 0;
+if (s === 0 && t === 90) { if (r > 180) r = 360 - r; if (r > 90) r = 180 - r; return r; }
+if (s === 0 && t === 180) { if (r > 180) r = 360 - r; return r; }
+if (s === 90 && t === 270) { if (r < 90 || r > 270) r = (((180 - r) % 360) + 360) % 360; return Math.min(270, Math.max(90, r)); }
+return r;
+}
+function n(q, r) {
+var s = q.length, t = 0, u = s - 1;
+if (r <= q[0]) return { i: 0, t: 0 };
+if (r >= q[s - 1]) return { i: s - 2 >= 0 ? s - 2 : 0, t: 1 };
+while (u - t > 1) { var v = (t + u) >> 1; if (q[v] <= r) t = v; else u = v; }
+return { i: t, t: (r - q[t]) / (q[t + 1] - q[t]) };
+}
+function o(q, r, s) {
+if (!q || !b(q.angV).length || !b(q.cd).length) return 0;
+var t = q.angV, u = q.angH, v = t.length, w = u.length;
+if (r < t[0] - 1e-9 || r > t[v - 1] + 1e-9) return 0;
+var x = n(t, r), y = m(u, s, q.isym), z, A, B, C;
+function D(H, I) { return q.cd[H * v + I]; }
+if (w === 1) { A = 0; B = 0; C = 0; }
+else if (q.isym === 0 || (q.isym === undefined && h(u) === "completa")) {
+var E = u[w - 1];
+if (E < 360 - 1e-9) { if (y < u[0]) y += 360; }
+if (E < 360 - 1e-9 && y >= E) { A = w - 1; B = 0; C = (y - E) / (u[0] + 360 - E); }
+else { z = n(u, y); A = z.i; B = Math.min(w - 1, z.i + 1); C = z.t; }
+} else {
+z = n(u, Math.min(u[w - 1], Math.max(u[0], y))); A = z.i; B = Math.min(w - 1, z.i + 1); C = z.t;
+}
+var F = D(A, x.i) * (1 - x.t) + D(A, Math.min(v - 1, x.i + 1)) * x.t, G = D(B, x.i) * (1 - x.t) + D(B, Math.min(v - 1, x.i + 1)) * x.t;
+return F * (1 - C) + G * C;
+}
+var p = { VERSAO: 1, parse: l, parseIES: j, parseLDT: k, candela: o, dobrar: m, simetriaDe: h };
+a.InfIlumIES = p;
+if (typeof module !== "undefined" && module.exports) module.exports = p;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

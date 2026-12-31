@@ -1,641 +1,498 @@
-/* =====================================================================
- * BimCuboLogo — o CUBO DE VISTAS com o logo do NativBIM dentro
- * ---------------------------------------------------------------------
- * Pedido do RT da RA (24/12/2026): o cubo do canto do 3D passa a trazer o
- * PRÓPRIO logo em volume, girando junto com a vista, em pé sobre uma base com o
- * nome de cada lado (FRENTE, DIREITA, FUNDOS, ESQUERDA, BASE) e o TOPO lá em
- * cima. Materiais que ele pediu: o 1º pilar de vidro, a viga colorida com um
- * pouco de transparência e o 2º pilar (3 blocos) quase opaco. As quatro faces
- * em volta saíram a pedido dele ("deixar só o apoio ali, a base"): o cubo
- * continua existindo como zona de clique e só aparece sob o mouse.
- *
- * Depois ele pediu a abertura: toda vez que o 3D aparece, o que chega em cima
- * da base é um CUBO DE CUBINHOS nas cores da marca, com BIM escrito; no primeiro
- * giro da vista o cubo se parte e os cubinhos montam o N, na ordem de quem
- * escreve a letra. Ver `blocos`, `pose` e `Cena`. No fim, cada cubo do pilar
- * branco chega com a sua fase do BIM escrita: 3D, 4D, 5D, 6D e 7D (`FASES`).
- *
- * Aqui é só o MOTOR: `lista()` devolve o que desenhar, na ordem certa, e
- * `desenhar()` passa a lista para um canvas 2D. Quem cria o elemento, as zonas
- * de clique e chama a cada quadro é o `criarViewCube` (js/bim.js).
- *
- * Por que canvas 2D e não uma segunda cena 3D: são até 5 cubos ao mesmo tempo
- * (vista principal, vistas lado a lado e outra janela) e o navegador derruba a
- * tela 3D mais antiga quando os contextos de vídeo passam do limite.
- *
- * Eixos (os mesmos da cena): X = direita de quem olha de frente, Y = cima,
- * Z = para quem olha de frente. O cubo de clique vai de −1 a 1.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ---- a marca. Medidas tiradas do desenho aprovado em 23/12/2026 (js/iconesbim.js, `MARCA`, projeção 2:1):
-     dois pilares A × B × H, a mesma distância A entre eles, e a viga do alto do 1º ao pé do 2º, saltando SALTO para a frente.
-     ⚠ É marca: não esticar para "caber melhor" — muda a escala K, nunca a proporção. ---- */
-  var A = 109.3, B = 81.9, H = 299.2, SALTO = 18.7;
-  var CHAO = -0.62, ALTO = 0.88;          /* o tampo da base e o alto do N, dentro do cubo de clique */
-  /* a moldura na tela, em px: quem desenha (canvas) e quem recebe o clique (js/bim.js, vcEstilo) usam as MESMAS medidas.
-     Cabe entre a borda do 3D e a barra da mesa, que começa em 172 px (js/bimmesa.js). 48 px de meia-aresta, e não 40: com menos, o 3D e
-     o 7D escritos nos cubos brancos não se liam na vista isométrica */
-  var TELA = { w: 158, h: 160, cx: 79, cy: 75, meia: 48 };
-  var K = (ALTO - CHAO) / H;
-  function P(x, y, z) { return [(x - 1.5 * A) * K, CHAO + y * K, (z - B / 2) * K]; }
-
-  /* nome de cada face, na língua de quem usa ("Lá em cima vai estar topo") */
-  var NOMES = { frontal: "FRENTE", direita: "DIREITA", posterior: "FUNDOS", esquerda: "ESQUERDA", superior: "TOPO", inferior: "BASE" };
-  /* normal e "direita" da figura de cada face — as MESMAS de VC_FACES (js/bim.js): o teste compara as duas */
-  var FACES = {
-    frontal:   { n: [0, 0, 1],  u: [1, 0, 0],  v: [0, 1, 0] },
-    direita:   { n: [1, 0, 0],  u: [0, 0, -1], v: [0, 1, 0] },
-    posterior: { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
-    esquerda:  { n: [-1, 0, 0], u: [0, 0, 1],  v: [0, 1, 0] },
-    superior:  { n: [0, 1, 0],  u: [1, 0, 0],  v: [0, 0, -1] },
-    inferior:  { n: [0, -1, 0], u: [1, 0, 0],  v: [0, 0, 1] }
-  };
-  var LADOS = ["frontal", "direita", "posterior", "esquerda"];
-  /* as fases do BIM, uma por cubo do pilar branco, de baixo para cima ("não quero nada em inglês"). `nome` aparece com o mouse em cima */
-  var FASES = [{ sigla: "3D", nome: "Modelo" }, { sigla: "4D", nome: "Planejamento" }, { sigla: "5D", nome: "Orçamento" }, { sigla: "6D", nome: "Sustentabilidade" }, { sigla: "7D", nome: "Operação e manutenção" }];
-  /* corpo das letras, em meias-arestas do cubo: acompanham o tamanho do desenho */
-  var CORPO = { base: 0.2875, bim: 0.625, fase: 0.272 };
-
-  /* as cores da viga, do alto (0) ao pé (1): as do logo */
-  var VIGA = [[0, "#ffd528"], [0.16, "#fbd52c"], [0.22, "#e5d341"], [0.34, "#98cb5f"], [0.47, "#37c36d"], [0.5, "#2cc272"], [0.66, "#29b2b4"], [0.81, "#3f98f1"], [0.91, "#468fff"], [1, "#468fff"]];
-  var VIGA_SOMBRA = [[0, "#b8971c"], [0.16, "#b0941f"], [0.25, "#8f8f32"], [0.44, "#2f8748"], [0.56, "#1c8263"], [0.75, "#23709b"], [0.88, "#2b62b4"], [1, "#2a5cb0"]];
-
-  /* ---------- a vista: rotação (3 linhas), centro e meia-aresta em px ---------- */
-  function vista(e, cx, cy, h) {
-    return { r: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], dy: 0, cx: cx, cy: cy, h: h };
-  }
-  /* o reflexo no piso: o mesmo desenho com Y espelhado em volta do chão */
-  function espelhada(v) {
-    var r = v.r;
-    return { r: [r[0], -r[1], r[2], r[3], -r[4], r[5], r[6], -r[7], r[8]], dx: r[1] * 2 * CHAO, dy: r[4] * 2 * CHAO, cx: v.cx, cy: v.cy, h: v.h };
-  }
-  function proj(v, p) {
-    var r = v.r;
-    return [v.cx + (r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + (v.dx || 0)) * v.h, v.cy - (r[3] * p[0] + r[4] * p[1] + r[5] * p[2] + (v.dy || 0)) * v.h];
-  }
-  /* > 0: a face está virada para quem olha (e quanto) */
-  function frente(v, n) { var r = v.r; return r[6] * n[0] + r[7] * n[1] + r[8] * n[2]; }
-  function dir2(v, d) { var r = v.r; return [(r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) * v.h, -(r[3] * d[0] + r[4] * d[1] + r[5] * d[2]) * v.h]; }
-
-  /* linha do degradê na tela: vai de p0 a p1 com as faixas PARALELAS ao eixo `eixo` do volume (na projeção elas não são
-     perpendiculares à linha p0–p1; sem esta conta o amarelo da viga entortava quando o cubo girava) */
-  function linhaGrad(v, p0, p1, eixo) {
-    var a = proj(v, p0), b = proj(v, p1), q = dir2(v, eixo), L = Math.sqrt(q[0] * q[0] + q[1] * q[1]);
-    if (L < 1e-6) return [a[0], a[1], b[0], b[1]];
-    var nx = -q[1] / L, ny = q[0] / L, d = (b[0] - a[0]) * nx + (b[1] - a[1]) * ny;
-    return [a[0], a[1], a[0] + nx * d, a[1] + ny * d];
-  }
-
-  var X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1], X_ = [-1, 0, 0], Y_ = [0, -1, 0], Z_ = [0, 0, -1];
-  var LNV = Math.sqrt(H * H + 4 * A * A), N_CIMA = [H / LNV, 2 * A / LNV, 0], N_BAIXO = [-H / LNV, -2 * A / LNV, 0];
-
-  /* ---------- a lista de desenho ---------- */
-  function Lista(v) { this.v = v; this.l = []; }
-  Lista.prototype.poli = function (id, pts, n, est, avesso) {
-    if (n) { var f = frente(this.v, n); if (avesso ? f >= -1e-6 : f <= 1e-6) return false; }
-    var o = { t: "poli", id: id, p: [] }, i, k;
-    for (i = 0; i < pts.length; i++) o.p.push(proj(this.v, pts[i]));
-    for (k in est) o[k] = est[k];
-    this.l.push(o); return true;
-  };
-  Lista.prototype.linha = function (id, pts, est) {
-    var o = { t: "linha", id: id, p: [] }, i, k;
-    for (i = 0; i < pts.length; i++) o.p.push(proj(this.v, pts[i]));
-    for (k in est) o[k] = est[k];
-    this.l.push(o);
-  };
-  Lista.prototype.grad = function (p0, p1, eixo, st) { return { g: linhaGrad(this.v, p0, p1, eixo), s: st }; };
-
-  /* ---------- as três peças do N ----------
-     Dois planos inclinados e PARALELOS (as faces de baixo e de cima da viga) separam o N em três peças que não se cruzam:
-     o vidro (embaixo da viga), a viga e o branco (acima dela). Por isso a ordem de pintura é exata: de quem está do lado
-     de lá do plano para quem está do lado de cá — sem ela o pilar branco aparecia por cima da viga em meia-volta. */
-  /* ⚠ O logo fica solto sobre o desenho (branco, cinza, céu ou preto). Aresta clara some no branco e escura some no preto: por
-     isso o vidro leva um risco escuro por baixo do claro (`por`) e o pilar branco leva contorno. */
-  function vidro(L, forca) {
-    var v = L.v, q = 1, fs = [
-      { id: "vidro-frente", n: Z, p: [P(0, 0, B), P(A, 0, B), P(A, H / 2, B), P(0, H, B)], a: 0.26 },
-      { id: "vidro-fundo", n: Z_, p: [P(A, 0, 0), P(0, 0, 0), P(0, H, 0), P(A, H / 2, 0)], a: 0.26 },
-      { id: "vidro-esq", n: X_, p: [P(0, 0, 0), P(0, 0, B), P(0, H, B), P(0, H, 0)], a: 0.36 },
-      { id: "vidro-dir", n: X, p: [P(A, 0, B), P(A, 0, 0), P(A, H / 2, 0), P(A, H / 2, B)], a: 0.32 },
-      { id: "vidro-pe", n: Y_, p: [P(0, 0, 0), P(A, 0, 0), P(A, 0, B), P(0, 0, B)], a: 0.12 }
-    ];
-    var j1 = H / 3, j2 = 2 * H / 3, xj2 = 2 * A / 3;
-    var juntas = {
-      "vidro-frente": [[P(0, j1, B), P(A, j1, B)], [P(0, j2, B), P(xj2, j2, B)]],
-      "vidro-fundo": [[P(0, j1, 0), P(A, j1, 0)], [P(0, j2, 0), P(xj2, j2, 0)]],
-      "vidro-esq": [[P(0, j1, 0), P(0, j1, B)], [P(0, j2, 0), P(0, j2, B)]],
-      "vidro-dir": [[P(A, j1, 0), P(A, j1, B)]]
-    };
-    var hh = 0.985 * H, hm = 0.985 * H / 2;
-    var ar = [[P(0, 0, B), P(0, hh, B), Z, X_], [P(0, 0, 0), P(0, hh, 0), Z_, X_], [P(A, 0, B), P(A, hm, B), Z, X], [P(A, 0, 0), P(A, hm, 0), Z_, X],
-      [P(0, 0, B), P(A, 0, B), Z, Y_], [P(0, 0, 0), P(A, 0, 0), Z_, Y_], [P(0, 0, 0), P(0, 0, B), X_, Y_], [P(A, 0, 0), P(A, 0, B), X, Y_]];
-    function passa(avesso) {
-      for (var i = 0; i < fs.length; i++) {
-        var f = fs[i], est = avesso
-          ? { cor: "#5aa9f5", a: f.a * 0.55 * forca }
-          : { cor: "#7cc0ff", a: f.a * forca };
-        if (!L.poli(f.id + (avesso ? "-tras" : ""), f.p, f.n, est, avesso)) continue;
-        var js = juntas[f.id] || [];
-        for (q = 0; q < js.length; q++) L.linha(f.id + "-junta", js[q], { tr: avesso ? "#8fd0ff" : "#b5e0ff", la: avesso ? 0.6 : 0.9, ta: (avesso ? 0.3 : 0.75) * forca });
-      }
-      /* as arestas da caixa de vidro (as de trás com as faces de trás). ⚠ A aresta inclinada, encostada na viga, não entra: riscada,
-         ela furava a viga com um pontinho escuro na ponta de cima */
-      for (var a = 0; a < ar.length; a++) {
-        var vis = frente(v, ar[a][2]) > 1e-6 || frente(v, ar[a][3]) > 1e-6; if (vis === avesso) continue;
-        L.linha("vidro-aresta", [ar[a][0], ar[a][1]], avesso ? { tr: "#8fd0ff", la: 0.7, ta: 0.42 * forca } : { por: "#1c5590", tr: "#c4e8ff", la: 1.1, ta: 0.95 * forca });
-      }
-    }
-    passa(true); passa(false);
-  }
-  /* as arestas de trás aparecem de leve POR DENTRO da peça: é o que faz ler "um pouquinho de transparência" num desenho de 60 px
-     (só baixar a opacidade escurecia a cor da marca sem parecer transparente) */
-  function porDentro(L, id, pts, pares, est) {
-    for (var i = 0; i < pares.length; i++) if (frente(L.v, pares[i][2]) < 0 && frente(L.v, pares[i][3]) < 0) L.linha(id, [pts[pares[i][0]], pts[pares[i][1]]], est);
-  }
-  function viga(L, forca) {
-    var z1 = B + SALTO, a = 0.95 * forca;
-    L.poli("viga-pe", [P(2 * A, 0, 0), P(3 * A, 0, 0), P(3 * A, 0, z1), P(2 * A, 0, z1)], Y_, { cor: "#1f4c9c", a: a });
-    L.poli("viga-baixo", [P(0, H, 0), P(0, H, z1), P(2 * A, 0, z1), P(2 * A, 0, 0)], N_BAIXO, { gr: L.grad(P(0, H, 0), P(2 * A, 0, 0), Z, VIGA_SOMBRA), a: a });
-    L.poli("viga-cima", [P(A, H, 0), P(3 * A, 0, 0), P(3 * A, 0, z1), P(A, H, z1)], N_CIMA, { gr: L.grad(P(A, H, 0), P(3 * A, 0, 0), Z, VIGA), a: a, luz: 0.10 });
-    L.poli("viga-fundo", [P(A, H, 0), P(0, H, 0), P(2 * A, 0, 0), P(3 * A, 0, 0)], Z_, { gr: L.grad(P(0, H, 0), P(0, 0, 0), X, VIGA), a: a });
-    L.poli("viga-frente", [P(0, H, z1), P(A, H, z1), P(3 * A, 0, z1), P(2 * A, 0, z1)], Z, { gr: L.grad(P(0, H, z1), P(0, 0, z1), X, VIGA), a: a });
-    /* o topo: por cima do vidro a viga aparece clara; no salto, o amarelo vivo do logo */
-    L.poli("viga-topo", [P(0, H, 0), P(A, H, 0), P(A, H, B), P(0, H, B)], Y, { cor: "#fbeebb", a: a, tr: "#ffffff", la: 0.6, ta: 0.7 * forca });
-    L.poli("viga-quina", [P(0, H, B), P(A, H, B), P(A, H, z1), P(0, H, z1)], Y, { cor: "#ffe600", a: 0.97 * forca });
-    if (L.brilho > 0 && L.brilho < 1) lampejo(L, z1);
-    porDentro(L, "viga-dentro", [P(0, H, 0), P(A, H, 0), P(3 * A, 0, 0), P(2 * A, 0, 0), P(0, H, z1), P(A, H, z1), P(3 * A, 0, z1), P(2 * A, 0, z1)],
-      [[0, 3, Z_, N_BAIXO], [1, 2, Z_, N_CIMA], [2, 3, Z_, Y_], [4, 7, Z, N_BAIXO], [5, 6, Z, N_CIMA], [6, 7, Z, Y_], [2, 6, Y_, N_CIMA], [3, 7, Y_, N_BAIXO]], { tr: "#ffffff", la: 0.8, ta: 0.26 * forca });
-  }
-  /* montou: um risco de luz desce a viga uma vez */
-  function lampejo(L, z1) {
-    var st = [], i, x = -0.25 + 1.5 * L.brilho;
-    for (i = 0; i <= 10; i++) st.push([i / 10, "rgba(255,255,255," + (0.85 * Math.max(0, 1 - Math.abs(i / 10 - x) / 0.22)).toFixed(3) + ")"]);
-    L.poli("lampejo", [P(A, H, 0), P(3 * A, 0, 0), P(3 * A, 0, z1), P(A, H, z1)], N_CIMA, { gr: L.grad(P(A, H, 0), P(3 * A, 0, 0), Z, st), a: 0.8 });
-    L.poli("lampejo", [P(A, H, 0), P(0, H, 0), P(2 * A, 0, 0), P(3 * A, 0, 0)], Z_, { gr: L.grad(P(0, H, 0), P(0, 0, 0), X, st), a: 0.8 });
-    L.poli("lampejo", [P(0, H, z1), P(A, H, z1), P(3 * A, 0, z1), P(2 * A, 0, z1)], Z, { gr: L.grad(P(0, H, z1), P(0, 0, z1), X, st), a: 0.8 });
-  }
-  function branco(L, forca) {
-    var x0 = 2 * A, x1 = 3 * A, a = 0.95 * forca, j, y, x;
-    var J = { tr: "#8298b8", la: 0.8, ta: 0.75 * forca }, risco = { tr: "#6f8bb3", la: 0.7, ta: 0.8 * forca };
-    /* as juntas dos 5 cubos. Na frente e nos fundos a viga corta o pilar em diagonal: a junta começa onde ela termina */
-    function juntas(z) { for (j = 1; j < 5; j++) { y = H * j / 5; x = Math.max(x0, A + 2 * A * (1 - j / 5)); L.linha("branco-junta", [P(x, y, z), P(x1, y, z)], J); } }
-    if (L.poli("branco-dir", [P(x1, 0, B), P(x1, 0, 0), P(x1, H, 0), P(x1, H, B)], X, { gr: L.grad(P(x1, H, 0), P(x1, 0, 0), Z, [[0, "#c3d5ec"], [1, "#8facd2"]]), a: a, tr: risco.tr, la: risco.la, ta: risco.ta })) {
-      for (j = 1; j < 5; j++) L.linha("branco-junta", [P(x1, H * j / 5, 0), P(x1, H * j / 5, B)], J);
-    }
-    if (L.poli("branco-esq", [P(x0, H / 2, 0), P(x0, H / 2, B), P(x0, H, B), P(x0, H, 0)], X_, { gr: L.grad(P(x0, H, 0), P(x0, H / 2, 0), Z, [[0, "#b9cde8"], [0.55, "#bcd3c9"], [1, "#8fcfa6"]]), a: a, tr: risco.tr, la: risco.la, ta: risco.ta })) {
-      for (j = 3; j < 5; j++) L.linha("branco-junta", [P(x0, H * j / 5, 0), P(x0, H * j / 5, B)], J);
-    }
-    if (L.poli("branco-fundo", [P(x1, 0, 0), P(x0, H / 2, 0), P(x0, H, 0), P(x1, H, 0)], Z_, { gr: L.grad(P(x0, H, 0), P(x0, 0, 0), X, [[0, "#f7faff"], [1, "#d5e1f0"]]), a: a, tr: risco.tr, la: risco.la, ta: risco.ta })) {
-      juntas(0);
-    }
-    if (L.poli("branco-frente", [P(x0, H / 2, B), P(x1, 0, B), P(x1, H, B), P(x0, H, B)], Z, { gr: L.grad(P(x0, H, B), P(x0, 0, B), X, [[0, "#ffffff"], [1, "#e1eaf5"]]), a: a, tr: risco.tr, la: risco.la, ta: risco.ta })) {
-      juntas(B);
-      /* a sombra que a viga (que salta para a frente) deixa no pilar */
-      L.poli("branco-sombra", [P(x0, H / 2, B), P(x1, 0, B), P(x1, 0.30 * H, B), P(x0, 0.80 * H, B)], null, { gr: L.grad(P(x1, 0, B), P(x1, 0.30 * H, B), [2 * A, -H, 0], [[0, "rgba(20,52,104,.42)"], [0.4, "rgba(40,90,170,.14)"], [1, "rgba(70,143,255,0)"]]), a: forca });
-    }
-    L.poli("branco-topo", [P(x0, H, 0), P(x1, H, 0), P(x1, H, B), P(x0, H, B)], Y, { cor: "#ffffff", a: a, tr: risco.tr, la: risco.la, ta: risco.ta });
-    porDentro(L, "branco-dentro", [P(x0, H, 0), P(x1, H, 0), P(x1, 0, 0), P(x0, H / 2, 0), P(x0, H, B), P(x1, H, B), P(x1, 0, B), P(x0, H / 2, B)],
-      [[1, 2, Z_, X], [0, 3, Z_, X_], [5, 6, Z, X], [4, 7, Z, X_], [0, 1, Z_, Y], [4, 5, Z, Y]], { tr: "#5f86bb", la: 0.7, ta: 0.24 * forca });
-    if (L.fases) { var ns = nomesDasFases(L); for (j = 0; j < ns.length; j++) L.l.push(ns[j]); }
-  }
-  /* o nome de cada cubo branco, escrito em TODA face dele que está à vista, como num dado: de qualquer lado que se olhe há um para ler.
-     Da frente e de trás a viga tapa o pé do pilar: ali o 4D encolhe para o canto livre e o 3D só aparece pela direita.
-     `L.fases(i)` = quanto o nome i já entrou (0 a 1): cada um cai no cubo quando ele encaixa */
-  function nomesDasFases(L) {
-    var v = L.v, out = [], i, y, a, m = B / 2, alto = H / 5;
-    function nome(face, i, centro, c, w) {
-      var F = FACES[face], f = frente(v, F.n), k = L.fases(i); if (f <= 0.10 || k <= 0.01) return;
-      var no = face === "superior" ? quadrante(v.r, L.quad) : -1;                 /* no topo, em pé para quem olha */
-      var cc = proj(v, centro), g = 1 + 0.9 * (1 - k), u = dir2(v, no < 0 ? F.u : DIREITA_DO_QUADRANTE[no]), q = dir2(v, no < 0 ? F.v : LONGE_DO_QUADRANTE[no]), h = v.h, W = w || 1;
-      out.push({ t: "texto", id: "fase-" + FASES[i].sigla, cubo: i, face: face, s: FASES[i].sigla, m: [u[0] / h * g * W, u[1] / h * g * W, -q[0] / h * g, -q[1] / h * g, cc[0], cc[1]], px: h * CORPO.fase * c, cor: "#0c2b57", a: k * some(f, 0.10, 0.26) });
-    }
-    for (i = 0; i < 5; i++) {
-      y = alto * (i + 0.5);
-      nome("direita", i, P(3 * A, y, m), 1, 0.94);
-      if (i > 2) nome("esquerda", i, P(2 * A, y, m), 1, 0.94);
-      if (i > 1) { a = i === 2 ? 2.56 * A : 2.5 * A; nome("frontal", i, P(a, y, B), 1); nome("posterior", i, P(a, y, 0), 1); }
-      if (i === 1) { nome("frontal", i, P(2.72 * A, y + 0.12 * alto, B), 0.76); nome("posterior", i, P(2.72 * A, y + 0.12 * alto, 0), 0.76); }
-    }
-    nome("superior", 4, P(2.5 * A, H, m), 1);
-    return out;
-  }
-  /* qual fase está sob o ponto (px da moldura)? As faces de cada cubo branco que estão à vista */
-  function faseEm(v, x, y) {
-    var i, k, alto = H / 5, c, achou = -1;
-    function dentro(ps) { var d = false, a, b, i, j; for (i = 0, j = 3; i < 4; j = i++) { a = proj(v, ps[i]); b = proj(v, ps[j]); if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) d = !d; } return d; }
-    for (i = 0; i < 5; i++) {
-      c = [P(2 * A, alto * i, 0), P(3 * A, alto * i, 0), P(3 * A, alto * i, B), P(2 * A, alto * i, B), P(2 * A, alto * (i + 1), 0), P(3 * A, alto * (i + 1), 0), P(3 * A, alto * (i + 1), B), P(2 * A, alto * (i + 1), B)];
-      var fs = [[X, 1, 2, 6, 5], [X_, 0, 3, 7, 4], [Z, 3, 2, 6, 7], [Z_, 0, 1, 5, 4], [Y, 4, 5, 6, 7]];
-      for (k = 0; k < 5; k++) if (frente(v, fs[k][0]) > 0.05 && (k !== 4 || i === 4) && dentro([c[fs[k][1]], c[fs[k][2]], c[fs[k][3]], c[fs[k][4]]])) { achou = i; break; }
-      if (achou >= 0) break;
-    }
-    return achou < 0 ? null : FASES[achou];
-  }
-  function logo(L, forca) {
-    var doAlto = frente(L.v, N_CIMA) > 0;          /* quem olha está do lado de cima da viga? */
-    if (doAlto) { vidro(L, forca); viga(L, forca); branco(L, forca); }
-    else { branco(L, forca); viga(L, forca); vidro(L, forca); }
-  }
-
-  /* =====================================================================
-   * O CUBO DE CUBINHOS QUE VIRA O N
-   * 64 cubinhos (4 × 4 × 4) que são, um a um, os 64 pedaços do N: 20 do vidro, 24 da viga e 20 do pilar branco. Nada some e
-   * nada aparece no meio do caminho — cada cubinho voa, muda de forma e troca a cor dele pela do lugar aonde chega.
-   * ===================================================================== */
-  var CUBO = { n: 4, lado: 1.30, folga: 0.12, alta: 1.18 };
-  var TEMPO = { chega: 950, monta: 2600, brilho: 620, gesto: 1500, sozinho: 900, quadro: 64 };        /* ms */
-  /* a montagem de 0 a 1: em que momento o cubinho `vez` levanta voo. O vidro e a viga sobem corridos; os 5 cubos brancos vêm UM DE CADA
-     VEZ, com intervalo que dá para acompanhar o nome de cada um caindo no lugar */
-  var VOO = 0.20, BRANCO = 0.075;
-  function parte(b) {
-    if (b.vez < 20) return 0.07 + 0.15 * b.vez / 19;
-    if (b.vez < 44) return 0.21 + 0.17 * (b.vez - 20) / 23;
-    return 0.38 + BRANCO * b.alvo.cubo + 0.006 * b.alvo.ordem;
-  }
-  function nomeEntrou(m, i) { return suave((m - 0.585 - BRANCO * i) / 0.055); }
-  function suave(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return t * t * (3 - 2 * t); }
-  function freia(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 - Math.pow(1 - t, 3); }
-  function encaixa(t) { t = t < 0 ? 0 : (t > 1 ? 1 : t); return 1 + 2.35 * Math.pow(t - 1, 3) + 1.35 * Math.pow(t - 1, 2); }      /* passa um fio do ponto e volta */
-  function unit(v) { var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
-  function gira(p, e, a) {
-    var c = Math.cos(a), s = Math.sin(a), d = (e[0] * p[0] + e[1] * p[1] + e[2] * p[2]) * (1 - c);
-    return [p[0] * c + (e[1] * p[2] - e[2] * p[1]) * s + e[0] * d, p[1] * c + (e[2] * p[0] - e[0] * p[2]) * s + e[1] * d, p[2] * c + (e[0] * p[1] - e[1] * p[0]) * s + e[2] * d];
-  }
-  function rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
-  function mistura(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
-  function css(c) { return "rgb(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + ")"; }
-  function noDegrade(s, t) {
-    if (t <= s[0][0]) return rgb(s[0][1]);
-    for (var i = 1; i < s.length; i++) if (t <= s[i][0]) return mistura(rgb(s[i - 1][1]), rgb(s[i][1]), (t - s[i - 1][0]) / (s[i][0] - s[i - 1][0]));
-    return rgb(s[s.length - 1][1]);
-  }
-  /* sorteio FIXO: o mesmo cubo, o mesmo voo, em toda máquina e em todo teste (Math.random daria um desenho novo por quadro) */
-  function sorte(i, k) { var x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); }
-
-  /* os que ficam fora do lugar, como quem está para se desmontar: [coluna, andar, fundo, e quanto saem em x, y, z (em células)].
-     ⚠ No alto, só dois cantos opostos: solto no canto da frente ele tapava o BIM, e no de trás batia na plaquinha TOPO.
-     ⚠ Cada um sai 0,95 célula por UMA face, isto é, inteiro para fora dela: saindo pela metade ele ficava em parte embaixo do vizinho e,
-     pintado por último, aparecia por cima dele */
-  var SOLTOS = [[0, 3, 3, -0.95, 0.34, -0.06], [3, 3, 0, 0.10, 0.12, -0.95], [3, 0, 3, 0.22, 0.02, 0.95], [0, 1, 3, -0.95, 0, 0.12], [3, 0, 0, 0.95, 0.02, -0.12], [0, 0, 0, -0.15, 0.02, -0.95]];
-  /* o N em 64 pedaços de 8 cantos (bit 0 = x, 1 = y, 2 = z). Juntos eles dão exatamente o volume do logo
-     (tools/test-bimcubologo.js soma): vidro 5 fatias × 4, viga 6 × 4 e o pilar branco em 5 cubos de altura igual */
-  function pedacosDoN() {
-    var out = [], i, j, k, c;
-    /* um pedaço: os 4 cantos da frente [baixo-esq, baixo-dir, alto-esq, alto-dir] em unidades da marca, esticados em z */
-    function pedaco(peca, cubo, ordem, f, k, fundo, cor, a) {
-      var p = [], q; for (q = 0; q < 8; q++) p.push(P(f[q & 3][0], f[q & 3][1], (k + (q >> 2)) * fundo / 2));
-      out.push({ peca: peca, cubo: cubo, ordem: ordem, cor: cor, a: a, p: p });
-    }
-    /* vidro: de baixo para cima, com as fatias acompanhando a face de baixo da viga */
-    function v(i, j) { var x = i * A / 2; return [x, H * (1 - x / (2 * A)) * j / 5]; }
-    for (j = 0; j < 5; j++) for (i = 0; i < 2; i++) for (k = 0; k < 2; k++) pedaco(0, 0, j * 4 + i * 2 + k, [v(i, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1)], k, B, rgb("#7cc0ff"), 0.34);
-    /* viga: do alto para o pé */
-    function g(i, j) { return [2 * A * j / 6 + i * A / 2, H * (1 - j / 6)]; }
-    for (j = 0; j < 6; j++) for (i = 0; i < 2; i++) for (k = 0; k < 2; k++) pedaco(1, 0, j * 4 + i * 2 + k, [g(i, j + 1), g(i + 1, j + 1), g(i, j), g(i + 1, j)], k, B + SALTO, noDegrade(VIGA, (j + 0.5) / 6), 0.95);
-    /* pilar branco: 5 cubos, cada um com a sua fase do BIM. A viga corta o pilar em diagonal até meia altura: o 1º cubo é uma cunha
-       (1 fatia), o do meio tem a quina do corte (3) e os outros são inteiros (2) */
-    var M = 2.6, C = [[[[3, 0], [3, 0], [2.6, 1], [3, 1]]], [[[2.6, 1], [M + 0.2, 1], [2.2, 2], [M, 2]], [[M + 0.2, 1], [3, 1], [M, 2], [3, 2]]],
-      [[[2.2, 2], [M, 2], [2, 2.5], [M, 2.5]], [[2, 2.5], [M, 2.5], [2, 3], [M, 3]], [[M, 2], [3, 2], [M, 3], [3, 3]]],
-      [[[2, 3], [M, 3], [2, 4], [M, 4]], [[M, 3], [3, 3], [M, 4], [3, 4]]], [[[2, 4], [M, 4], [2, 5], [M, 5]], [[M, 4], [3, 4], [M, 5], [3, 5]]]];
-    function marca(q) { return [q[0] * A, q[1] * H / 5]; }
-    for (j = 0; j < 5; j++) for (i = 0; i < C[j].length; i++) for (k = 0; k < 2; k++) { c = C[j][i]; pedaco(2, j, i * 2 + k, [marca(c[0]), marca(c[1]), marca(c[2]), marca(c[3])], k, B, rgb("#eef4fc"), 0.95); }
-    return out;
-  }
-  var _blocos = null;
-  function blocos() {
-    if (_blocos) return _blocos;
-    var n = CUBO.n, cel = CUBO.lado / n, o = [], alvos = pedacosDoN(), grupos = [[], [], []], i, j, k, m, b, q, vez = 0;
-    for (i = 0; i < n; i++) for (j = 0; j < n; j++) for (k = 0; k < n; k++) {
-      m = o.length;
-      /* as cores correm em diagonal: amarelo no alto da esquerda, verde no meio, azul embaixo à direita */
-      q = 0.06 + 0.60 * (1 - j / (n - 1)) + 0.30 * i / (n - 1) + 0.08 * (1 - k / (n - 1)) + (sorte(m, 1) - 0.5) * 0.16;
-      o.push({ m: m, i: i, j: j, k: k, r: cel * (1 - CUBO.folga) / 2, cor: noDegrade(VIGA, q), solto: null,
-        casa: [(i + 0.5) * cel - CUBO.lado / 2, CHAO + (j + 0.5) * cel, (k + 0.5) * cel - CUBO.lado / 2], c: null, atraso: sorte(m, 2) });
-    }
-    for (i = 0; i < SOLTOS.length; i++) { q = SOLTOS[i]; o[(q[0] * n + q[1]) * n + q[2]].solto = [q[3] * cel, q[4] * cel, q[5] * cel]; }
-    /* quem vai para onde: a esquerda do cubo vira o vidro, o meio vira a viga e a direita o pilar branco (ninguém cruza o N inteiro) */
-    for (i = 0; i < o.length; i++) grupos[i < 20 ? 0 : (i < 44 ? 1 : 2)].push(o[i]);
-    grupos[0].sort(debaixo); grupos[1].sort(decima); grupos[2].sort(debaixo);
-    for (i = 0; i < 3; i++) for (j = 0; j < grupos[i].length; j++) { b = grupos[i][j]; b.vez = vez; b.alvo = alvos[vez]; vez++; }
-    for (i = 0; i < o.length; i++) {
-      b = o[i]; b.c = b.solto ? [b.casa[0] + b.solto[0], b.casa[1] + b.solto[1], b.casa[2] + b.solto[2]] : b.casa;
-      q = [0, 0, 0]; for (j = 0; j < 8; j++) for (k = 0; k < 3; k++) q[k] += b.alvo.p[j][k] / 8;
-      b.fim = q; b.forma = []; for (j = 0; j < 8; j++) b.forma.push([b.alvo.p[j][0] - q[0], b.alvo.p[j][1] - q[1], b.alvo.p[j][2] - q[2]]);
-      b.eixo = unit([sorte(i, 3) - 0.5, sorte(i, 4) * 0.8 + 0.3, sorte(i, 5) - 0.5]);
-      b.de = unit([b.casa[0] + (sorte(i, 6) - 0.5) * 0.5, Math.max(0.05, b.casa[1] + 0.25 + (sorte(i, 7) - 0.3) * 0.6), b.casa[2] + (sorte(i, 8) - 0.5) * 0.5]);
-      b.tomba = (sorte(i, 9) - 0.5) * 1.3;
-    }
-    return (_blocos = o);
-  }
-  function debaixo(a, b) { return a.j - b.j || a.i - b.i || a.k - b.k; }
-  function decima(a, b) { return b.j - a.j || a.i - b.i || a.k - b.k; }
-
-  /* ONDE está um cubinho e com que forma. `m` = montagem (0 = cubo, 1 = N), `ent` = chegada (0 = espalhados, 1 = cubo pronto).
-     A montagem tem três tempos que se encavalam: o cubo se abre; cada um, na sua vez, voa em arco dando uma volta em torno de si; e o
-     desenho final do logo assume (ver `figura`). ⚠ A altura é medida do TAMPO, não do meio do cubo: abrindo pelo meio, a fila de
-     baixo entrava na base e aparecia pintada por cima dela. */
-  function pose(b, m, ent) {
-    var abre = freia(m / 0.18), voo = suave((m - parte(b)) / VOO), ang = 0.9 * m, cg = Math.cos(ang), sg = Math.sin(ang);
-    var x = b.c[0] * (1 + 0.42 * abre), z = b.c[2] * (1 + 0.42 * abre), p = [x * cg + z * sg, CHAO + (b.c[1] - CHAO) * (1 + 0.16 * abre) + 0.07 * abre, z * cg - x * sg];
-    var esc = 1 - 0.24 * abre, a = abre * (1 - voo) * b.tomba + 2 * Math.PI * voo, alfa = 0.93, e, i, q, s, v = [];
-    if (ent < 1) {
-      e = encaixa((ent - 0.45 * b.atraso) / 0.55);
-      p = [p[0] + b.de[0] * (1 - e), p[1] + b.de[1] * (1 - e), p[2] + b.de[2] * (1 - e)];
-      esc *= Math.max(0.05, Math.min(1, 0.35 + 0.65 * e)); a += (1 - e) * 2.4; alfa *= suave(e * 1.6 + 0.12);
-      if (ent <= 0) alfa = 0;
-    }
-    p = [p[0] + (b.fim[0] - p[0]) * voo, p[1] + (b.fim[1] - p[1]) * voo + Math.sin(Math.PI * voo) * 0.16, p[2] + (b.fim[2] - p[2]) * voo];
-    s = b.r * esc;
-    for (i = 0; i < 8; i++) {
-      q = mistura([i & 1 ? s : -s, i & 2 ? s : -s, i & 4 ? s : -s], b.forma[i], voo);
-      if (a) q = gira(q, b.eixo, a);
-      v.push([p[0] + q[0], p[1] + q[1], p[2] + q[2]]);
-    }
-    return { b: b, c: p, v: v, voo: voo, cor: mistura(b.cor, b.alvo.cor, voo), a: alfa + (b.alvo.a - alfa) * suave(voo * 2 - 1) };
-  }
-
-  /* as 6 faces de um pedaço de 8 cantos, na volta anti-horária de quem olha de fora */
-  var FACES8 = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
-  var LADO8 = { 0: "direita", 1: "esquerda", 4: "frontal", 5: "posterior" };
-  var LUZ = unit([-0.42, 0.78, 0.46]);        /* anda com quem olha: de qualquer lado há topo claro, um lado médio e um escuro */
-  function cubinhos(L, forca, m, ent) {
-    var v = L.v, r = v.r, bs = blocos(), ps = [], tarde = [], i, j, k, q, f, a, b, c, d, n, luz, cor, lisa = m <= 0, face = CUBO.lado / 2 - CUBO.lado / CUBO.n * CUBO.folga / 2;
-    /* cubo parado: a palavra BIM é uma só, por cima dos cubinhos da face; quem está solto NA FRENTE dela é pintado depois */
-    function naFrente(x) { for (var k in LADO8) { var n = FACES[LADO8[k]].n; if (frente(v, n) > 1e-6 && n[0] * x.c[0] + n[2] * x.c[2] > face - 0.02) return true; } return false; }
-    for (i = 0; i < bs.length; i++) {
-      q = pose(bs[i], m, ent); q.z = r[6] * q.c[0] + r[7] * q.c[1] + r[8] * q.c[2];
-      if (lisa && bs[i].solto && naFrente(q)) tarde.push(q); else ps.push(q);
-    }
-    function longe(x, y) { return x.z - y.z || x.b.m - y.b.m; }
-    ps.sort(longe); tarde.sort(longe);
-    if (lisa) ps = ps.concat([null], tarde);
-    else if (L.fases) {
-      /* o nome entra na fila logo depois do último pedaço do cubo dele, e antes do que passa na frente. ⚠ Pela profundidade da própria
-         face não serve: vista de quina, metade do cubo era pintada depois do nome e sobrava só o D */
-      var perto = [-9, -9, -9, -9, -9];
-      for (i = 0; i < bs.length; i++) if (bs[i].alvo.peca === 2) { q = bs[i].fim; perto[bs[i].alvo.cubo] = Math.max(perto[bs[i].alvo.cubo], r[6] * q[0] + r[7] * q[1] + r[8] * q[2]); }
-      ps = ps.concat(nomesDasFases(L).map(function (o) { o.z = perto[o.cubo] + 1e-4; return o; })).sort(function (x, y) { return x.z - y.z; });
-    }
-    for (i = 0; i < ps.length; i++) {
-      q = ps[i];
-      if (!q) { palavra(L, forca, ent, face); continue; }
-      if (q.t) { q.a *= forca; L.l.push(q); continue; }
-      if (q.a * forca < 0.01) continue;
-      for (j = 0; j < 6; j++) {
-        f = FACES8[j]; a = q.v[f[0]]; b = q.v[f[1]]; c = q.v[f[2]]; d = q.v[f[3]];
-        n = [(c[1] - a[1]) * (d[2] - b[2]) - (c[2] - a[2]) * (d[1] - b[1]), (c[2] - a[2]) * (d[0] - b[0]) - (c[0] - a[0]) * (d[2] - b[2]), (c[0] - a[0]) * (d[1] - b[1]) - (c[1] - a[1]) * (d[0] - b[0])];
-        if (r[6] * n[0] + r[7] * n[1] + r[8] * n[2] <= 1e-9) continue;
-        n = unit(n); luz = 0; for (k = 0; k < 3; k++) luz += (r[3 * k] * n[0] + r[3 * k + 1] * n[1] + r[3 * k + 2] * n[2]) * LUZ[k];
-        cor = luz > 0.45 ? mistura(q.cor, [255, 255, 255], (luz - 0.45) * 0.62) : mistura(q.cor, [10, 34, 78], (0.45 - luz) * 0.46);
-        L.l.push({ t: "poli", id: "bloco", p: [proj(v, a), proj(v, b), proj(v, c), proj(v, d)], cor: css(cor), a: q.a * forca, tr: css(mistura(cor, [255, 255, 255], 0.55)), la: 0.7, ta: 0.75 * q.a * forca * (1 - 0.6 * q.voo) });
-        if (!lisa && forca > 0.9 && LADO8[j]) letra(L, q, j, m, ent, face);
-      }
-    }
-  }
-  /* o BIM deitado numa face do cubo: matriz do texto, com o centro levado por `d` (o quanto o cubinho já andou) */
-  function bimNaFace(L, lado, face, d) {
-    var F = FACES[lado], a = dir2(L.v, F.u), w = dir2(L.v, F.v), h = L.v.h, c = proj(L.v, [F.n[0] * face + d[0], CHAO + CUBO.lado / 2 + d[1], F.n[2] * face + d[2]]);
-    return [a[0] / h, a[1] / h, -w[0] / h * CUBO.alta, -w[1] / h * CUBO.alta, c[0], c[1]];
-  }
-  function palavra(L, forca, ent, face) {
-    var al = suave((ent - 0.70) / 0.30) * forca, k, f; if (al < 0.02) return;
-    for (k in LADO8) {
-      f = frente(L.v, FACES[LADO8[k]].n); if (f <= 0.02) continue;
-      L.l.push({ t: "texto", id: "bim-" + LADO8[k], s: "BIM", m: bimNaFace(L, LADO8[k], face, [0, 0, 0]), px: L.v.h * CORPO.bim, cor: "#ffffff", a: al * some(f, 0.05, 0.22), halo: "rgba(10,38,84,.55)", lh: 1.6 });
-    }
-  }
-  /* ao se partir, cada cubinho leva o pedaço da letra que estava pintado nele (o texto inteiro, recortado na face dele) */
-  function letra(L, q, j, m, ent, face) {
-    var lado = LADO8[j], n = FACES[lado].n, b = q.b, f = FACES8[j], al = (1 - suave(m / 0.13)) * suave((ent - 0.70) / 0.30);
-    if (al < 0.02 || Math.abs(n[0] * b.casa[0] + n[2] * b.casa[2] + b.r - face) > 1e-6) return;
-    L.l.push({ t: "letras", id: "bim-" + lado, s: "BIM", p: [proj(L.v, q.v[f[0]]), proj(L.v, q.v[f[1]]), proj(L.v, q.v[f[2]]), proj(L.v, q.v[f[3]])],
-      m: bimNaFace(L, lado, face, [q.c[0] - b.casa[0], q.c[1] - b.casa[1], q.c[2] - b.casa[2]]), px: L.v.h * CORPO.bim, cor: "#ffffff", a: al });
-  }
-  /* o que está em pé na base: o cubo (montagem 0), a passagem ou o logo pronto (1). No fim o desenho exato do logo entra por cima dos
-     pedaços ANTES de eles sumirem: trocando um pelo outro, a viga piscava transparente */
-  function figura(L, forca, op) {
-    var m = op.montagem == null ? 1 : op.montagem, ent = op.entrada == null ? 1 : op.entrada, chega;
-    if (m < 1) {
-      cubinhos(L, forca * (1 - suave((m - 0.95) / 0.05)), m, ent);
-      chega = suave((m - 0.905) / 0.07); if (chega < 0.01) return;
-      forca *= chega;
-    }
-    logo(L, forca);
-  }
-
-  /* ---------- QUANDO o cubo aparece e quando ele se desmonta ----------
-     espera (3D escondido) → chega (os cubinhos se juntam) → cubo (parado) → monta (vira o N) → logo (parado, até o 3D ser reaberto).
-     Quem chama passa a hora em ms; nada aqui lê relógio nem tela.
-     ⚠ Só o giro PEDIDO monta o N. Ao abrir a obra o programa também mexe na câmera (enquadrar, voltar à vista salva) e a pessoa
-     encontrava o N já montado sem ter visto o cubo: giro sem gesto nenhum só atualiza o repouso. Exceção: giro contínuo por mais tempo
-     que um voo de câmera (controle de videogame, giro automático). Mover e aproximar não giram, então não contam. */
-  var GRAU3 = Math.cos(3 * Math.PI / 180);
-  function Cena() { this.fase = "espera"; this.t = 0; this.ult = 0; this.rep = null; this.ges = -1e9; this.preso = false; this.pede = false; this.ini = 0; this.vez = -1e9; }
-  Cena.prototype.entrar = function (agora) { this.fase = "chega"; this.t = 0; this.ult = agora; this.rep = null; this.ges = -1e9; this.preso = false; this.pede = false; this.vez = -1e9; };
-  Cena.prototype.sair = function () { this.fase = "espera"; };
-  Cena.prototype.gesto = function (agora, preso) { this.ges = agora; this.preso = !!preso; };
-  /* a vista mudou (r = as 9 da rotação). true = começou a montar */
-  Cena.prototype.girou = function (r, agora) {
-    if (this.fase !== "cubo" && this.fase !== "chega") return false;
-    if (!this.rep) { this.rep = r.slice(0); this.vez = agora; this.ini = agora; return false; }
-    var c = 0, i; for (i = 0; i < 9; i++) c += this.rep[i] * r[i];
-    if (agora - this.vez > 250) this.ini = agora;              /* parou e recomeçou: outro movimento */
-    this.vez = agora;
-    var pediu = this.preso || agora - this.ges < TEMPO.gesto || agora - this.ini > TEMPO.sozinho;
-    if (!pediu) { if (agora - this.ini < 1) this.rep = r.slice(0); return false; }
-    if ((c - 1) / 2 > GRAU3) return false;
-    if (this.fase === "chega") { this.pede = true; return false; }          /* primeiro termina de chegar */
-    this.fase = "monta"; this.t = 0; this.ult = agora; return true;
-  };
-  /* o que desenhar agora. ⚠ O relógio anda no máximo TEMPO.quadro por quadro: com o 3D ainda carregando, a página trava uns segundos e
-     a chegada inteira passava sem ninguém ver */
-  Cena.prototype.quadro = function (agora) {
-    var d = Math.max(0, Math.min(TEMPO.quadro, agora - this.ult)), o = { montagem: 1, entrada: 1, brilho: 0, anima: false }; this.ult = agora;
-    if (this.fase === "espera") { o.montagem = 0; o.entrada = 0; return o; }
-    if (this.fase === "logo") return o;
-    if (this.fase === "cubo") { o.montagem = 0; return o; }
-    this.t += d;
-    if (this.fase === "chega") {
-      if (this.t < TEMPO.chega) { o.montagem = 0; o.entrada = this.t / TEMPO.chega; o.anima = true; return o; }
-      o.montagem = 0;
-      if (this.pede) { this.pede = false; this.fase = "monta"; this.t = 0; o.anima = true; } else this.fase = "cubo";
-      return o;
-    }
-    if (this.t >= TEMPO.monta + TEMPO.brilho) { this.fase = "logo"; return o; }
-    o.anima = true; o.montagem = Math.min(1, this.t / TEMPO.monta); o.brilho = Math.max(0, (this.t - 0.94 * TEMPO.monta) / (0.06 * TEMPO.monta + TEMPO.brilho));
-    return o;
-  };
-
-  /* para que lado fica quem olha, visto de cima: 0 = frente, 1 = direita, 2 = fundos, 3 = esquerda. É ele que mantém o nome
-     BASE em pé para quem olha de baixo. ⚠ Com 7° de folga na troca: sem ela, girando devagar em cima dos 45° o nome ficava
-     pulando de lado. */
-  function quadrante(r, antes) {
-    var s = r[7] >= 0 ? 1 : -1, fx = -r[6] + s * r[3], fz = -r[8] + s * r[5];
-    var az = Math.atan2(-fx, -fz) * 180 / Math.PI;      /* 0 = de frente, 90 = da direita */
-    if (antes != null && Math.abs(((az - antes * 90) % 360 + 540) % 360 - 180) <= 52) return antes;
-    return ((Math.round(az / 90 - 0.02) % 4) + 4) % 4;
-  }
-  var DIREITA_DO_QUADRANTE = [[1, 0, 0], [0, 0, -1], [-1, 0, 0], [0, 0, 1]];
-  var LONGE_DO_QUADRANTE = [[0, 0, -1], [-1, 0, 0], [0, 0, 1], [1, 0, 0]];
-
-  function soma(p, a, d, b, e) { return [p[0] + a[0] * d + (b ? b[0] * e : 0), p[1] + a[1] * d + (b ? b[1] * e : 0), p[2] + a[2] * d + (b ? b[2] * e : 0)]; }
-  /* texto DEITADO na face: a matriz leva 1 px do texto para o plano da face (u = direita, w = cima) */
-  function texto(L, id, t, centro, u, w, px, cor, alfa, halo) {
-    var c = proj(L.v, centro), a = dir2(L.v, u), b = dir2(L.v, w), h = L.v.h;
-    L.l.push({ t: "texto", id: id, s: t, m: [a[0] / h, a[1] / h, -b[0] / h, -b[1] / h, c[0], c[1]], px: px, cor: cor, a: alfa, halo: halo || "" });
-  }
-  function some(f, de, ate) { return Math.max(0, Math.min(1, (f - de) / (ate - de))); }
-
-  /* ---------- as zonas de clique (3 × 3 em cada face: face, quina e canto) ----------
-     Devolve a DIREÇÃO de onde olhar. ⚠ O nome mora na faixa de baixo de cada lado, que é zona de QUINA (lado + base): sem esta
-     troca, clicar na palavra FRENTE levava a vista para debaixo do prédio. */
-  var FAIXA = 0.56;                       /* onde a zona do meio termina: 22% · 56% · 22% da face */
-  function alvo(face, i, j) {
-    var F = FACES[face]; if (!F) return null;
-    if (LADOS.indexOf(face) >= 0 && i === 0 && j === -1) j = 0;
-    return [F.n[0] + F.u[0] * i + F.v[0] * j, F.n[1] + F.u[1] * i + F.v[1] * j, F.n[2] + F.u[2] * i + F.v[2] * j];
-  }
-  /* os pedaços de face que mostram um alvo: a face inteira, ou a faixa/canto em cada face que encosta nele */
-  function pedacos(a) {
-    var out = [], k, F, d, i, j, n = Math.abs(a[0]) + Math.abs(a[1]) + Math.abs(a[2]);
-    function faixa(s) { return s > 0.5 ? [FAIXA, 1] : (s < -0.5 ? [-1, -FAIXA] : [-FAIXA, FAIXA]); }
-    for (k in FACES) {
-      F = FACES[k]; d = F.n[0] * a[0] + F.n[1] * a[1] + F.n[2] * a[2]; if (d < 0.5) continue;
-      i = n < 1.5 ? [-1, 1] : faixa(F.u[0] * a[0] + F.u[1] * a[1] + F.u[2] * a[2]);
-      j = n < 1.5 ? [-1, 1] : faixa(F.v[0] * a[0] + F.v[1] * a[1] + F.v[2] * a[2]);
-      out.push({ face: k, n: F.n, p: [soma(F.n, F.u, i[0], F.v, j[0]), soma(F.n, F.u, i[1], F.v, j[0]), soma(F.n, F.u, i[1], F.v, j[1]), soma(F.n, F.u, i[0], F.v, j[1])] });
-    }
-    return out;
-  }
-
-  /* onde fica a plaquinha TOPO (px da moldura): sempre em pé, no meio, logo acima do ponto mais alto do logo NA TELA — de frente
-     fica sobre os pilares, de cima fica sobre o tampo, e nunca em cima do N. a = 0 quando se olha de baixo. `m` = montagem: com o
-     cubo em pé é o alto dele que conta */
-  function placaTopo(v, m) {
-    var y = 1e9, yc = 1e9, i, q = CUBO.lado / 2, c = [[0, 0], [3 * A, 0], [0, B + SALTO], [3 * A, B + SALTO]];
-    for (i = 0; i < 4; i++) {
-      y = Math.min(y, proj(v, P(c[i][0], H, c[i][1]))[1]);
-      yc = Math.min(yc, proj(v, [i & 1 ? q : -q, CHAO + CUBO.lado, i & 2 ? q : -q])[1]);
-    }
-    if (m != null && m < 1) y = yc + (y - yc) * suave((m - 0.1) / 0.8);
-    return { x: v.cx, y: y - 9.5, a: some(v.r[7], -0.16, -0.02) };
-  }
-
-  /* TUDO, na ordem de pintura. `op`: {quadrante: o de antes, alvo: direção sob o mouse, px: corpo da letra, montagem/entrada/brilho:
-     o momento da abertura (Cena.quadro); sem eles sai o logo pronto; nomes: o que escrever nos lados da base (a tela inicial põe a marca)} */
-  function lista(v, op) {
-    op = op || {};
-    var L = new Lista(v), deCima = v.r[7] > 0, q = quadrante(v.r, op.quadrante), px = op.px || v.h * CORPO.base, al = op.alvo;
-    function canto(F, a, y) { return [F.n[0] + F.u[0] * a, y, F.n[2] + F.u[2] * a]; }
-    function eAlvo(n) { return !!al && Math.abs(al[0] - n[0]) + Math.abs(al[1] - n[1]) + Math.abs(al[2] - n[2]) < 1e-6; }
-
-    /* a base (maciça): tampo com a malha do piso e o reflexo do logo, e os quatro lados com o nome */
-    function base() {
-      var pp = [[-1, CHAO, -1], [1, CHAO, -1], [1, CHAO, 1], [-1, CHAO, 1]], t, k, f, n;
-      if (deCima) {
-        L.poli("tampo", pp, Y, { gr: L.grad([0, CHAO, -1], [0, CHAO, 1], X, eAlvo(Y) ? [[0, "#1d5596"], [1, "#2a6db8"]] : [[0, "#12305b"], [1, "#1a4475"]]), a: 1 });
-        for (t = -2; t <= 2; t++) {
-          L.linha("malha", [[t * 0.4, CHAO, -1], [t * 0.4, CHAO, 1]], { tr: "#5f9bdc", la: 0.6, ta: 0.34 });
-          L.linha("malha", [[-1, CHAO, t * 0.4], [1, CHAO, t * 0.4]], { tr: "#5f9bdc", la: 0.6, ta: 0.34 });
-        }
-        var rec = []; for (t = 0; t < 4; t++) rec.push(proj(v, pp[t]));
-        L.l.push({ t: "recorte", p: rec });
-        var L2 = new Lista(espelhada(v)); figura(L2, 0.24, op);
-        for (t = 0; t < L2.l.length; t++) { L2.l[t].id = "reflexo-" + L2.l[t].id; L.l.push(L2.l[t]); }
-        L.l.push({ t: "fim-recorte" });
-      }
-      for (t = 0; t < 4; t++) {
-        k = LADOS[t]; f = FACES[k]; n = frente(v, f.n);
-        if (!L.poli("base-" + k, [canto(f, -1, -1), canto(f, 1, -1), canto(f, 1, CHAO), canto(f, -1, CHAO)], f.n,
-          { gr: L.grad(canto(f, -1, CHAO), canto(f, -1, -1), f.u, eAlvo(f.n) ? [[0, "#2f7fdc"], [1, "#1b57a3"]] : [[0, "#173c6d"], [1, "#0b1f3d"]]), a: 1 })) continue;
-        texto(L, "nome-" + k, (op.nomes || NOMES)[k], [f.n[0], (CHAO - 1) / 2, f.n[2]], f.u, f.v, px, "#ffffff", some(n, 0.14, 0.34));
-      }
-      if (!deCima) {
-        L.poli("fundo", [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]], Y_, { cor: eAlvo(Y_) ? "#1f61b0" : "#123059", a: 1 });
-        texto(L, "nome-inferior", NOMES.inferior, [0, -1, 0], DIREITA_DO_QUADRANTE[q], [-LONGE_DO_QUADRANTE[q][0], 0, -LONGE_DO_QUADRANTE[q][2]], px * 1.26, "#ffffff", some(-v.r[7], 0.14, 0.34));
-      }
-      /* as quinas da base: contorno firme; a quina entre duas faces à vista, suave */
-      function quina(p1, p2, n1, n2) {
-        var s = (frente(v, n1) > 1e-6 ? 1 : 0) + (frente(v, n2) > 1e-6 ? 1 : 0);
-        if (s) L.linha(s === 1 ? "contorno" : "quina", [p1, p2], s === 1 ? { tr: "#a9d4ff", la: 1.1, ta: 0.9 } : { tr: "#8dbdf0", la: 0.8, ta: 0.55 });
-      }
-      for (t = 0; t < 4; t++) {
-        f = FACES[LADOS[t]];
-        quina(canto(f, 1, -1), canto(f, 1, CHAO), f.n, FACES[LADOS[(t + 1) % 4]].n);
-        quina(canto(f, -1, CHAO), canto(f, 1, CHAO), f.n, Y);
-        quina(canto(f, -1, -1), canto(f, 1, -1), f.n, Y_);
-      }
-    }
-    L.brilho = op.brilho || 0; L.quad = op.quadrante;
-    L.fases = function (i) { return op.montagem == null || op.montagem >= 1 ? 1 : nomeEntrou(op.montagem, i); };
-    if (deCima) { base(); figura(L, 1, op); } else { figura(L, 1, op); base(); }
-
-    /* a zona sob o mouse aparece como uma placa de vidro, em todas as faces que encostam nela (clara: os nomes 3D a 7D ficam atrás) */
-    if (al) {
-      var ps = pedacos(al), umaSo = Math.abs(al[0]) + Math.abs(al[1]) + Math.abs(al[2]) < 1.5, j;
-      for (j = 0; j < ps.length; j++) L.poli("realce", ps[j].p, ps[j].n, { cor: "#6db4ff", a: umaSo ? 0.14 : 0.24, por: "#1c5590", tr: "#d8edff", la: 1, ta: 0.9 });
-    }
-    L.l.quadrante = q;
-    L.l.topo = placaTopo(v, op.montagem);
-    return L.l;
-  }
-
-  /* ---------- a lista vira tinta ---------- */
-  function caminho(c, p, fecha) { c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (var i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); if (fecha) c.closePath(); }
-  function tinta(c, o) {
-    if (!o.gr) return o.cor || "";
-    var g = o.gr.g, s = o.gr.s, d = Math.abs(g[2] - g[0]) + Math.abs(g[3] - g[1]);
-    if (d < 0.5) return s[Math.floor(s.length / 2)][1];
-    var gr = c.createLinearGradient(g[0], g[1], g[2], g[3]);
-    for (var i = 0; i < s.length; i++) gr.addColorStop(s[i][0], s[i][1]);
-    return gr;
-  }
-  function desenhar(c, l, op) {
-    op = op || {};
-    var esc = op.escala || 1, i, o;
-    c.setTransform(esc, 0, 0, esc, 0, 0);
-    if (op.w) c.clearRect(0, 0, op.w, op.h);
-    c.lineJoin = "round"; c.lineCap = "round";
-    for (i = 0; i < l.length; i++) {
-      o = l[i];
-      if (o.t === "recorte") { c.save(); caminho(c, o.p, true); c.clip(); continue; }
-      if (o.t === "fim-recorte") { c.restore(); continue; }
-      if (o.t === "poli") {
-        caminho(c, o.p, true); c.globalAlpha = o.a; c.fillStyle = tinta(c, o); c.fill();
-        if (o.gr && o.a > 0.9) { c.strokeStyle = c.fillStyle; c.lineWidth = 0.5; c.stroke(); }     /* fecha a costura entre faces vizinhas */
-        if (o.luz) { c.globalAlpha = o.luz; c.fillStyle = "#ffffff"; c.fill(); }
-        if (o.por) { c.globalAlpha = o.ta * 0.55; c.strokeStyle = o.por; c.lineWidth = o.la + 1.3; c.stroke(); }
-        if (o.tr) { c.globalAlpha = o.ta; c.strokeStyle = o.tr; c.lineWidth = o.la; c.stroke(); }
-      } else if (o.t === "linha") {
-        if (o.por) { caminho(c, o.p, false); c.globalAlpha = o.ta * 0.55; c.strokeStyle = o.por; c.lineWidth = o.la + 1.3; c.stroke(); }
-        caminho(c, o.p, false); c.globalAlpha = o.ta; c.strokeStyle = o.tr; c.lineWidth = o.la; c.stroke();
-      } else if (o.t === "texto" && o.a > 0.01) {
-        c.save();
-        c.transform(o.m[0], o.m[1], o.m[2], o.m[3], o.m[4], o.m[5]);
-        c.globalAlpha = o.a; c.font = "700 " + o.px + "px Arial, 'Segoe UI', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-        if (o.halo) { c.strokeStyle = o.halo; c.lineWidth = o.lh || 3; c.strokeText(o.s, 0, 0.5); }
-        c.fillStyle = o.cor; c.fillText(o.s, 0, 0.5);
-        c.restore();
-      } else if (o.t === "letras") {
-        c.save(); caminho(c, o.p, true); c.clip();
-        c.transform(o.m[0], o.m[1], o.m[2], o.m[3], o.m[4], o.m[5]);
-        c.globalAlpha = o.a; c.font = "700 " + o.px + "px Arial, 'Segoe UI', sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillStyle = o.cor; c.fillText(o.s, 0, 0.5);
-        c.restore();
-      }
-    }
-    c.globalAlpha = 1;
-  }
-
-  var BimCuboLogo = {
-    NOMES: NOMES, FASES: FASES, faseEm: faseEm, FACES: FACES, CHAO: CHAO, ALTO: ALTO, TELA: TELA,
-    MEDIDAS: { A: A, B: B, H: H, SALTO: SALTO, K: K },
-    CUBO: CUBO, TEMPO: TEMPO, SOLTOS: SOLTOS, blocos: blocos, pose: pose, Cena: Cena,
-    vista: vista, lista: lista, desenhar: desenhar, quadrante: quadrante, placaTopo: placaTopo, alvo: alvo, pedacos: pedacos, projetar: proj, frente: frente
-  };
-  global.BimCuboLogo = BimCuboLogo;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCuboLogo;
+/*RA:987747806ccdca1b52aa604bf98ae469:da2ae3e719fd7f5b5498cf84e1f58ba9*/
+(function (a) {
+"use strict";
+var b = 109.3, c = 81.9, d = 299.2, e = 18.7;
+var f = -0.62, g = 0.88;
+var h = { w: 158, h: 160, cx: 79, cy: 75, meia: 48 };
+var i = (g - f) / d;
+function j(Ja, Ka, La) { return [(Ja - 1.5 * b) * i, f + Ka * i, (La - c / 2) * i]; }
+var k = { frontal: "FRENTE", direita: "DIREITA", posterior: "FUNDOS", esquerda: "ESQUERDA", superior: "TOPO", inferior: "BASE" };
+var l = {
+frontal: { n: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+direita: { n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+posterior: { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+esquerda: { n: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+superior: { n: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+inferior: { n: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] }
+};
+var m = ["frontal", "direita", "posterior", "esquerda"];
+var n = [{ sigla: "3D", nome: "Modelo" }, { sigla: "4D", nome: "Planejamento" }, { sigla: "5D", nome: "Orçamento" }, { sigla: "6D", nome: "Sustentabilidade" }, { sigla: "7D", nome: "Operação e manutenção" }];
+var o = { base: 0.2875, bim: 0.625, fase: 0.272 };
+var p = [[0, "#ffd528"], [0.16, "#fbd52c"], [0.22, "#e5d341"], [0.34, "#98cb5f"], [0.47, "#37c36d"], [0.5, "#2cc272"], [0.66, "#29b2b4"], [0.81, "#3f98f1"], [0.91, "#468fff"], [1, "#468fff"]];
+var q = [[0, "#b8971c"], [0.16, "#b0941f"], [0.25, "#8f8f32"], [0.44, "#2f8748"], [0.56, "#1c8263"], [0.75, "#23709b"], [0.88, "#2b62b4"], [1, "#2a5cb0"]];
+function r(Ja, Ka, La, Ma) {
+return { r: [Ja[0], Ja[4], Ja[8], Ja[1], Ja[5], Ja[9], Ja[2], Ja[6], Ja[10]], dy: 0, cx: Ka, cy: La, h: Ma };
+}
+function s(Ja) {
+var Ka = Ja.r;
+return { r: [Ka[0], -Ka[1], Ka[2], Ka[3], -Ka[4], Ka[5], Ka[6], -Ka[7], Ka[8]], dx: Ka[1] * 2 * f, dy: Ka[4] * 2 * f, cx: Ja.cx, cy: Ja.cy, h: Ja.h };
+}
+function t(Ja, Ka) {
+var La = Ja.r;
+return [Ja.cx + (La[0] * Ka[0] + La[1] * Ka[1] + La[2] * Ka[2] + (Ja.dx || 0)) * Ja.h, Ja.cy - (La[3] * Ka[0] + La[4] * Ka[1] + La[5] * Ka[2] + (Ja.dy || 0)) * Ja.h];
+}
+function u(Ja, Ka) { var La = Ja.r; return La[6] * Ka[0] + La[7] * Ka[1] + La[8] * Ka[2]; }
+function v(Ja, Ka) { var La = Ja.r; return [(La[0] * Ka[0] + La[1] * Ka[1] + La[2] * Ka[2]) * Ja.h, -(La[3] * Ka[0] + La[4] * Ka[1] + La[5] * Ka[2]) * Ja.h]; }
+function w(Ja, Ka, La, Ma) {
+var Na = t(Ja, Ka), Oa = t(Ja, La), Pa = v(Ja, Ma), Qa = Math.sqrt(Pa[0] * Pa[0] + Pa[1] * Pa[1]);
+if (Qa < 1e-6) return [Na[0], Na[1], Oa[0], Oa[1]];
+var Ra = -Pa[1] / Qa, Sa = Pa[0] / Qa, Ta = (Oa[0] - Na[0]) * Ra + (Oa[1] - Na[1]) * Sa;
+return [Na[0], Na[1], Na[0] + Ra * Ta, Na[1] + Sa * Ta];
+}
+var x = [1, 0, 0], y = [0, 1, 0], z = [0, 0, 1], A = [-1, 0, 0], B = [0, -1, 0], C = [0, 0, -1];
+var D = Math.sqrt(d * d + 4 * b * b), E = [d / D, 2 * b / D, 0], F = [-d / D, -2 * b / D, 0];
+function G(Ja) { this.v = Ja; this.l = []; }
+G.prototype.poli = function (Ja, Ka, La, Ma, Na) {
+if (La) { var Oa = u(this.v, La); if (Na ? Oa >= -1e-6 : Oa <= 1e-6) return false; }
+var Pa = { t: "poli", id: Ja, p: [] }, Qa, Ra;
+for (Qa = 0; Qa < Ka.length; Qa++) Pa.p.push(t(this.v, Ka[Qa]));
+for (Ra in Ma) Pa[Ra] = Ma[Ra];
+this.l.push(Pa); return true;
+};
+G.prototype.linha = function (Ja, Ka, La) {
+var Ma = { t: "linha", id: Ja, p: [] }, Na, Oa;
+for (Na = 0; Na < Ka.length; Na++) Ma.p.push(t(this.v, Ka[Na]));
+for (Oa in La) Ma[Oa] = La[Oa];
+this.l.push(Ma);
+};
+G.prototype.grad = function (Ja, Ka, La, Ma) { return { g: w(this.v, Ja, Ka, La), s: Ma }; };
+function H(Ja, Ka) {
+var La = Ja.v, Ma = 1, Na = [
+{ id: "vidro-frente", n: z, p: [j(0, 0, c), j(b, 0, c), j(b, d / 2, c), j(0, d, c)], a: 0.26 },
+{ id: "vidro-fundo", n: C, p: [j(b, 0, 0), j(0, 0, 0), j(0, d, 0), j(b, d / 2, 0)], a: 0.26 },
+{ id: "vidro-esq", n: A, p: [j(0, 0, 0), j(0, 0, c), j(0, d, c), j(0, d, 0)], a: 0.36 },
+{ id: "vidro-dir", n: x, p: [j(b, 0, c), j(b, 0, 0), j(b, d / 2, 0), j(b, d / 2, c)], a: 0.32 },
+{ id: "vidro-pe", n: B, p: [j(0, 0, 0), j(b, 0, 0), j(b, 0, c), j(0, 0, c)], a: 0.12 }
+];
+var Oa = d / 3, Pa = 2 * d / 3, Qa = 2 * b / 3;
+var Ra = {
+"vidro-frente": [[j(0, Oa, c), j(b, Oa, c)], [j(0, Pa, c), j(Qa, Pa, c)]],
+"vidro-fundo": [[j(0, Oa, 0), j(b, Oa, 0)], [j(0, Pa, 0), j(Qa, Pa, 0)]],
+"vidro-esq": [[j(0, Oa, 0), j(0, Oa, c)], [j(0, Pa, 0), j(0, Pa, c)]],
+"vidro-dir": [[j(b, Oa, 0), j(b, Oa, c)]]
+};
+var Sa = 0.985 * d, Ta = 0.985 * d / 2;
+var Ua = [[j(0, 0, c), j(0, Sa, c), z, A], [j(0, 0, 0), j(0, Sa, 0), C, A], [j(b, 0, c), j(b, Ta, c), z, x], [j(b, 0, 0), j(b, Ta, 0), C, x],
+[j(0, 0, c), j(b, 0, c), z, B], [j(0, 0, 0), j(b, 0, 0), C, B], [j(0, 0, 0), j(0, 0, c), A, B], [j(b, 0, 0), j(b, 0, c), x, B]];
+function Va(Wa) {
+for (var Xa = 0; Xa < Na.length; Xa++) {
+var Ya = Na[Xa], Za = Wa
+? { cor: "#5aa9f5", a: Ya.a * 0.55 * Ka }
+: { cor: "#7cc0ff", a: Ya.a * Ka };
+if (!Ja.poli(Ya.id + (Wa ? "-tras" : ""), Ya.p, Ya.n, Za, Wa)) continue;
+var _a = Ra[Ya.id] || [];
+for (Ma = 0; Ma < _a.length; Ma++) Ja.linha(Ya.id + "-junta", _a[Ma], { tr: Wa ? "#8fd0ff" : "#b5e0ff", la: Wa ? 0.6 : 0.9, ta: (Wa ? 0.3 : 0.75) * Ka });
+}
+for (var $a = 0; $a < Ua.length; $a++) {
+var ab = u(La, Ua[$a][2]) > 1e-6 || u(La, Ua[$a][3]) > 1e-6; if (ab === Wa) continue;
+Ja.linha("vidro-aresta", [Ua[$a][0], Ua[$a][1]], Wa ? { tr: "#8fd0ff", la: 0.7, ta: 0.42 * Ka } : { por: "#1c5590", tr: "#c4e8ff", la: 1.1, ta: 0.95 * Ka });
+}
+}
+Va(true); Va(false);
+}
+function I(Ja, Ka, La, Ma, Na) {
+for (var Oa = 0; Oa < Ma.length; Oa++) if (u(Ja.v, Ma[Oa][2]) < 0 && u(Ja.v, Ma[Oa][3]) < 0) Ja.linha(Ka, [La[Ma[Oa][0]], La[Ma[Oa][1]]], Na);
+}
+function J(Ja, Ka) {
+var La = c + e, Ma = 0.95 * Ka;
+Ja.poli("viga-pe", [j(2 * b, 0, 0), j(3 * b, 0, 0), j(3 * b, 0, La), j(2 * b, 0, La)], B, { cor: "#1f4c9c", a: Ma });
+Ja.poli("viga-baixo", [j(0, d, 0), j(0, d, La), j(2 * b, 0, La), j(2 * b, 0, 0)], F, { gr: Ja.grad(j(0, d, 0), j(2 * b, 0, 0), z, q), a: Ma });
+Ja.poli("viga-cima", [j(b, d, 0), j(3 * b, 0, 0), j(3 * b, 0, La), j(b, d, La)], E, { gr: Ja.grad(j(b, d, 0), j(3 * b, 0, 0), z, p), a: Ma, luz: 0.10 });
+Ja.poli("viga-fundo", [j(b, d, 0), j(0, d, 0), j(2 * b, 0, 0), j(3 * b, 0, 0)], C, { gr: Ja.grad(j(0, d, 0), j(0, 0, 0), x, p), a: Ma });
+Ja.poli("viga-frente", [j(0, d, La), j(b, d, La), j(3 * b, 0, La), j(2 * b, 0, La)], z, { gr: Ja.grad(j(0, d, La), j(0, 0, La), x, p), a: Ma });
+Ja.poli("viga-topo", [j(0, d, 0), j(b, d, 0), j(b, d, c), j(0, d, c)], y, { cor: "#fbeebb", a: Ma, tr: "#ffffff", la: 0.6, ta: 0.7 * Ka });
+Ja.poli("viga-quina", [j(0, d, c), j(b, d, c), j(b, d, La), j(0, d, La)], y, { cor: "#ffe600", a: 0.97 * Ka });
+if (Ja.brilho > 0 && Ja.brilho < 1) K(Ja, La);
+I(Ja, "viga-dentro", [j(0, d, 0), j(b, d, 0), j(3 * b, 0, 0), j(2 * b, 0, 0), j(0, d, La), j(b, d, La), j(3 * b, 0, La), j(2 * b, 0, La)],
+[[0, 3, C, F], [1, 2, C, E], [2, 3, C, B], [4, 7, z, F], [5, 6, z, E], [6, 7, z, B], [2, 6, B, E], [3, 7, B, F]], { tr: "#ffffff", la: 0.8, ta: 0.26 * Ka });
+}
+function K(Ja, Ka) {
+var La = [], Ma, Na = -0.25 + 1.5 * Ja.brilho;
+for (Ma = 0; Ma <= 10; Ma++) La.push([Ma / 10, "rgba(255,255,255," + (0.85 * Math.max(0, 1 - Math.abs(Ma / 10 - Na) / 0.22)).toFixed(3) + ")"]);
+Ja.poli("lampejo", [j(b, d, 0), j(3 * b, 0, 0), j(3 * b, 0, Ka), j(b, d, Ka)], E, { gr: Ja.grad(j(b, d, 0), j(3 * b, 0, 0), z, La), a: 0.8 });
+Ja.poli("lampejo", [j(b, d, 0), j(0, d, 0), j(2 * b, 0, 0), j(3 * b, 0, 0)], C, { gr: Ja.grad(j(0, d, 0), j(0, 0, 0), x, La), a: 0.8 });
+Ja.poli("lampejo", [j(0, d, Ka), j(b, d, Ka), j(3 * b, 0, Ka), j(2 * b, 0, Ka)], z, { gr: Ja.grad(j(0, d, Ka), j(0, 0, Ka), x, La), a: 0.8 });
+}
+function L(Ja, Ka) {
+var La = 2 * b, Ma = 3 * b, Na = 0.95 * Ka, Oa, Pa, Qa;
+var Ra = { tr: "#8298b8", la: 0.8, ta: 0.75 * Ka }, Sa = { tr: "#6f8bb3", la: 0.7, ta: 0.8 * Ka };
+function Ta(Va) { for (Oa = 1; Oa < 5; Oa++) { Pa = d * Oa / 5; Qa = Math.max(La, b + 2 * b * (1 - Oa / 5)); Ja.linha("branco-junta", [j(Qa, Pa, Va), j(Ma, Pa, Va)], Ra); } }
+if (Ja.poli("branco-dir", [j(Ma, 0, c), j(Ma, 0, 0), j(Ma, d, 0), j(Ma, d, c)], x, { gr: Ja.grad(j(Ma, d, 0), j(Ma, 0, 0), z, [[0, "#c3d5ec"], [1, "#8facd2"]]), a: Na, tr: Sa.tr, la: Sa.la, ta: Sa.ta })) {
+for (Oa = 1; Oa < 5; Oa++) Ja.linha("branco-junta", [j(Ma, d * Oa / 5, 0), j(Ma, d * Oa / 5, c)], Ra);
+}
+if (Ja.poli("branco-esq", [j(La, d / 2, 0), j(La, d / 2, c), j(La, d, c), j(La, d, 0)], A, { gr: Ja.grad(j(La, d, 0), j(La, d / 2, 0), z, [[0, "#b9cde8"], [0.55, "#bcd3c9"], [1, "#8fcfa6"]]), a: Na, tr: Sa.tr, la: Sa.la, ta: Sa.ta })) {
+for (Oa = 3; Oa < 5; Oa++) Ja.linha("branco-junta", [j(La, d * Oa / 5, 0), j(La, d * Oa / 5, c)], Ra);
+}
+if (Ja.poli("branco-fundo", [j(Ma, 0, 0), j(La, d / 2, 0), j(La, d, 0), j(Ma, d, 0)], C, { gr: Ja.grad(j(La, d, 0), j(La, 0, 0), x, [[0, "#f7faff"], [1, "#d5e1f0"]]), a: Na, tr: Sa.tr, la: Sa.la, ta: Sa.ta })) {
+Ta(0);
+}
+if (Ja.poli("branco-frente", [j(La, d / 2, c), j(Ma, 0, c), j(Ma, d, c), j(La, d, c)], z, { gr: Ja.grad(j(La, d, c), j(La, 0, c), x, [[0, "#ffffff"], [1, "#e1eaf5"]]), a: Na, tr: Sa.tr, la: Sa.la, ta: Sa.ta })) {
+Ta(c);
+Ja.poli("branco-sombra", [j(La, d / 2, c), j(Ma, 0, c), j(Ma, 0.30 * d, c), j(La, 0.80 * d, c)], null, { gr: Ja.grad(j(Ma, 0, c), j(Ma, 0.30 * d, c), [2 * b, -d, 0], [[0, "rgba(20,52,104,.42)"], [0.4, "rgba(40,90,170,.14)"], [1, "rgba(70,143,255,0)"]]), a: Ka });
+}
+Ja.poli("branco-topo", [j(La, d, 0), j(Ma, d, 0), j(Ma, d, c), j(La, d, c)], y, { cor: "#ffffff", a: Na, tr: Sa.tr, la: Sa.la, ta: Sa.ta });
+I(Ja, "branco-dentro", [j(La, d, 0), j(Ma, d, 0), j(Ma, 0, 0), j(La, d / 2, 0), j(La, d, c), j(Ma, d, c), j(Ma, 0, c), j(La, d / 2, c)],
+[[1, 2, C, x], [0, 3, C, A], [5, 6, z, x], [4, 7, z, A], [0, 1, C, y], [4, 5, z, y]], { tr: "#5f86bb", la: 0.7, ta: 0.24 * Ka });
+if (Ja.fases) { var Ua = M(Ja); for (Oa = 0; Oa < Ua.length; Oa++) Ja.l.push(Ua[Oa]); }
+}
+function M(Ja) {
+var Ka = Ja.v, La = [], Ma, Na, Oa, Pa = c / 2, Qa = d / 5;
+function Ra(Sa, Ta, Ua, Va, Wa) {
+var Xa = l[Sa], Ya = u(Ka, Xa.n), Za = Ja.fases(Ta); if (Ya <= 0.10 || Za <= 0.01) return;
+var _a = Sa === "superior" ? ua(Ka.r, Ja.quad) : -1;
+var $a = t(Ka, Ua), ab = 1 + 0.9 * (1 - Za), bb = v(Ka, _a < 0 ? Xa.u : va[_a]), cb = v(Ka, _a < 0 ? Xa.v : wa[_a]), db = Ka.h, eb = Wa || 1;
+La.push({ t: "texto", id: "fase-" + n[Ta].sigla, cubo: Ta, face: Sa, s: n[Ta].sigla, m: [bb[0] / db * ab * eb, bb[1] / db * ab * eb, -cb[0] / db * ab, -cb[1] / db * ab, $a[0], $a[1]], px: db * o.fase * Va, cor: "#0c2b57", a: Za * za(Ya, 0.10, 0.26) });
+}
+for (Ma = 0; Ma < 5; Ma++) {
+Na = Qa * (Ma + 0.5);
+Ra("direita", Ma, j(3 * b, Na, Pa), 1, 0.94);
+if (Ma > 2) Ra("esquerda", Ma, j(2 * b, Na, Pa), 1, 0.94);
+if (Ma > 1) { Oa = Ma === 2 ? 2.56 * b : 2.5 * b; Ra("frontal", Ma, j(Oa, Na, c), 1); Ra("posterior", Ma, j(Oa, Na, 0), 1); }
+if (Ma === 1) { Ra("frontal", Ma, j(2.72 * b, Na + 0.12 * Qa, c), 0.76); Ra("posterior", Ma, j(2.72 * b, Na + 0.12 * Qa, 0), 0.76); }
+}
+Ra("superior", 4, j(2.5 * b, d, Pa), 1);
+return La;
+}
+function N(Ja, Ka, La) {
+var Ma, Na, Oa = d / 5, Pa, Qa = -1;
+function Ra(Ta) { var Ua = false, Va, Wa, Xa, Ya; for (Xa = 0, Ya = 3; Xa < 4; Ya = Xa++) { Va = t(Ja, Ta[Xa]); Wa = t(Ja, Ta[Ya]); if ((Va[1] > La) !== (Wa[1] > La) && Ka < (Wa[0] - Va[0]) * (La - Va[1]) / (Wa[1] - Va[1]) + Va[0]) Ua = !Ua; } return Ua; }
+for (Ma = 0; Ma < 5; Ma++) {
+Pa = [j(2 * b, Oa * Ma, 0), j(3 * b, Oa * Ma, 0), j(3 * b, Oa * Ma, c), j(2 * b, Oa * Ma, c), j(2 * b, Oa * (Ma + 1), 0), j(3 * b, Oa * (Ma + 1), 0), j(3 * b, Oa * (Ma + 1), c), j(2 * b, Oa * (Ma + 1), c)];
+var Sa = [[x, 1, 2, 6, 5], [A, 0, 3, 7, 4], [z, 3, 2, 6, 7], [C, 0, 1, 5, 4], [y, 4, 5, 6, 7]];
+for (Na = 0; Na < 5; Na++) if (u(Ja, Sa[Na][0]) > 0.05 && (Na !== 4 || Ma === 4) && Ra([Pa[Sa[Na][1]], Pa[Sa[Na][2]], Pa[Sa[Na][3]], Pa[Sa[Na][4]]])) { Qa = Ma; break; }
+if (Qa >= 0) break;
+}
+return Qa < 0 ? null : n[Qa];
+}
+function O(Ja, Ka) {
+var La = u(Ja.v, E) > 0;
+if (La) { H(Ja, Ka); J(Ja, Ka); L(Ja, Ka); }
+else { L(Ja, Ka); J(Ja, Ka); H(Ja, Ka); }
+}
+var P = { n: 4, lado: 1.30, folga: 0.12, alta: 1.18 };
+var Q = { chega: 950, monta: 2600, brilho: 620, gesto: 1500, sozinho: 900, quadro: 64 };
+var R = 0.20, S = 0.075;
+function T(Ja) {
+if (Ja.vez < 20) return 0.07 + 0.15 * Ja.vez / 19;
+if (Ja.vez < 44) return 0.21 + 0.17 * (Ja.vez - 20) / 23;
+return 0.38 + S * Ja.alvo.cubo + 0.006 * Ja.alvo.ordem;
+}
+function U(Ja, Ka) { return V((Ja - 0.585 - S * Ka) / 0.055); }
+function V(Ja) { Ja = Ja < 0 ? 0 : (Ja > 1 ? 1 : Ja); return Ja * Ja * (3 - 2 * Ja); }
+function W(Ja) { Ja = Ja < 0 ? 0 : (Ja > 1 ? 1 : Ja); return 1 - Math.pow(1 - Ja, 3); }
+function X(Ja) { Ja = Ja < 0 ? 0 : (Ja > 1 ? 1 : Ja); return 1 + 2.35 * Math.pow(Ja - 1, 3) + 1.35 * Math.pow(Ja - 1, 2); }
+function Y(Ja) { var Ka = Math.sqrt(Ja[0] * Ja[0] + Ja[1] * Ja[1] + Ja[2] * Ja[2]) || 1; return [Ja[0] / Ka, Ja[1] / Ka, Ja[2] / Ka]; }
+function Z(Ja, Ka, La) {
+var Ma = Math.cos(La), Na = Math.sin(La), Oa = (Ka[0] * Ja[0] + Ka[1] * Ja[1] + Ka[2] * Ja[2]) * (1 - Ma);
+return [Ja[0] * Ma + (Ka[1] * Ja[2] - Ka[2] * Ja[1]) * Na + Ka[0] * Oa, Ja[1] * Ma + (Ka[2] * Ja[0] - Ka[0] * Ja[2]) * Na + Ka[1] * Oa, Ja[2] * Ma + (Ka[0] * Ja[1] - Ka[1] * Ja[0]) * Na + Ka[2] * Oa];
+}
+function _(Ja) { var Ka = parseInt(Ja.slice(1), 16); return [Ka >> 16, (Ka >> 8) & 255, Ka & 255]; }
+function $(Ja, Ka, La) { return [Ja[0] + (Ka[0] - Ja[0]) * La, Ja[1] + (Ka[1] - Ja[1]) * La, Ja[2] + (Ka[2] - Ja[2]) * La]; }
+function aa(Ja) { return "rgb(" + Math.round(Ja[0]) + "," + Math.round(Ja[1]) + "," + Math.round(Ja[2]) + ")"; }
+function ba(Ja, Ka) {
+if (Ka <= Ja[0][0]) return _(Ja[0][1]);
+for (var La = 1; La < Ja.length; La++) if (Ka <= Ja[La][0]) return $(_(Ja[La - 1][1]), _(Ja[La][1]), (Ka - Ja[La - 1][0]) / (Ja[La][0] - Ja[La - 1][0]));
+return _(Ja[Ja.length - 1][1]);
+}
+function ca(Ja, Ka) { var La = Math.sin(Ja * 127.1 + Ka * 311.7) * 43758.5453; return La - Math.floor(La); }
+var da = [[0, 3, 3, -0.95, 0.34, -0.06], [3, 3, 0, 0.10, 0.12, -0.95], [3, 0, 3, 0.22, 0.02, 0.95], [0, 1, 3, -0.95, 0, 0.12], [3, 0, 0, 0.95, 0.02, -0.12], [0, 0, 0, -0.15, 0.02, -0.95]];
+function ea() {
+var Ja = [], Ka, La, Ma, Na;
+function Oa(Ua, Va, Wa, Xa, Ya, Za, _a, $a) {
+var ab = [], bb; for (bb = 0; bb < 8; bb++) ab.push(j(Xa[bb & 3][0], Xa[bb & 3][1], (Ya + (bb >> 2)) * Za / 2));
+Ja.push({ peca: Ua, cubo: Va, ordem: Wa, cor: _a, a: $a, p: ab });
+}
+function Pa(Ua, Va) { var Wa = Ua * b / 2; return [Wa, d * (1 - Wa / (2 * b)) * Va / 5]; }
+for (La = 0; La < 5; La++) for (Ka = 0; Ka < 2; Ka++) for (Ma = 0; Ma < 2; Ma++) Oa(0, 0, La * 4 + Ka * 2 + Ma, [Pa(Ka, La), Pa(Ka + 1, La), Pa(Ka, La + 1), Pa(Ka + 1, La + 1)], Ma, c, _("#7cc0ff"), 0.34);
+function Qa(Ua, Va) { return [2 * b * Va / 6 + Ua * b / 2, d * (1 - Va / 6)]; }
+for (La = 0; La < 6; La++) for (Ka = 0; Ka < 2; Ka++) for (Ma = 0; Ma < 2; Ma++) Oa(1, 0, La * 4 + Ka * 2 + Ma, [Qa(Ka, La + 1), Qa(Ka + 1, La + 1), Qa(Ka, La), Qa(Ka + 1, La)], Ma, c + e, ba(p, (La + 0.5) / 6), 0.95);
+var Ra = 2.6, Sa = [[[[3, 0], [3, 0], [2.6, 1], [3, 1]]], [[[2.6, 1], [Ra + 0.2, 1], [2.2, 2], [Ra, 2]], [[Ra + 0.2, 1], [3, 1], [Ra, 2], [3, 2]]],
+[[[2.2, 2], [Ra, 2], [2, 2.5], [Ra, 2.5]], [[2, 2.5], [Ra, 2.5], [2, 3], [Ra, 3]], [[Ra, 2], [3, 2], [Ra, 3], [3, 3]]],
+[[[2, 3], [Ra, 3], [2, 4], [Ra, 4]], [[Ra, 3], [3, 3], [Ra, 4], [3, 4]]], [[[2, 4], [Ra, 4], [2, 5], [Ra, 5]], [[Ra, 4], [3, 4], [Ra, 5], [3, 5]]]];
+function Ta(Ua) { return [Ua[0] * b, Ua[1] * d / 5]; }
+for (La = 0; La < 5; La++) for (Ka = 0; Ka < Sa[La].length; Ka++) for (Ma = 0; Ma < 2; Ma++) { Na = Sa[La][Ka]; Oa(2, La, Ka * 2 + Ma, [Ta(Na[0]), Ta(Na[1]), Ta(Na[2]), Ta(Na[3])], Ma, c, _("#eef4fc"), 0.95); }
+return Ja;
+}
+var fa = null;
+function ga() {
+if (fa) return fa;
+var Ja = P.n, Ka = P.lado / Ja, La = [], Ma = ea(), Na = [[], [], []], Oa, Pa, Qa, Ra, Sa, Ta, Ua = 0;
+for (Oa = 0; Oa < Ja; Oa++) for (Pa = 0; Pa < Ja; Pa++) for (Qa = 0; Qa < Ja; Qa++) {
+Ra = La.length;
+Ta = 0.06 + 0.60 * (1 - Pa / (Ja - 1)) + 0.30 * Oa / (Ja - 1) + 0.08 * (1 - Qa / (Ja - 1)) + (ca(Ra, 1) - 0.5) * 0.16;
+La.push({ m: Ra, i: Oa, j: Pa, k: Qa, r: Ka * (1 - P.folga) / 2, cor: ba(p, Ta), solto: null,
+casa: [(Oa + 0.5) * Ka - P.lado / 2, f + (Pa + 0.5) * Ka, (Qa + 0.5) * Ka - P.lado / 2], c: null, atraso: ca(Ra, 2) });
+}
+for (Oa = 0; Oa < da.length; Oa++) { Ta = da[Oa]; La[(Ta[0] * Ja + Ta[1]) * Ja + Ta[2]].solto = [Ta[3] * Ka, Ta[4] * Ka, Ta[5] * Ka]; }
+for (Oa = 0; Oa < La.length; Oa++) Na[Oa < 20 ? 0 : (Oa < 44 ? 1 : 2)].push(La[Oa]);
+Na[0].sort(ha); Na[1].sort(ia); Na[2].sort(ha);
+for (Oa = 0; Oa < 3; Oa++) for (Pa = 0; Pa < Na[Oa].length; Pa++) { Sa = Na[Oa][Pa]; Sa.vez = Ua; Sa.alvo = Ma[Ua]; Ua++; }
+for (Oa = 0; Oa < La.length; Oa++) {
+Sa = La[Oa]; Sa.c = Sa.solto ? [Sa.casa[0] + Sa.solto[0], Sa.casa[1] + Sa.solto[1], Sa.casa[2] + Sa.solto[2]] : Sa.casa;
+Ta = [0, 0, 0]; for (Pa = 0; Pa < 8; Pa++) for (Qa = 0; Qa < 3; Qa++) Ta[Qa] += Sa.alvo.p[Pa][Qa] / 8;
+Sa.fim = Ta; Sa.forma = []; for (Pa = 0; Pa < 8; Pa++) Sa.forma.push([Sa.alvo.p[Pa][0] - Ta[0], Sa.alvo.p[Pa][1] - Ta[1], Sa.alvo.p[Pa][2] - Ta[2]]);
+Sa.eixo = Y([ca(Oa, 3) - 0.5, ca(Oa, 4) * 0.8 + 0.3, ca(Oa, 5) - 0.5]);
+Sa.de = Y([Sa.casa[0] + (ca(Oa, 6) - 0.5) * 0.5, Math.max(0.05, Sa.casa[1] + 0.25 + (ca(Oa, 7) - 0.3) * 0.6), Sa.casa[2] + (ca(Oa, 8) - 0.5) * 0.5]);
+Sa.tomba = (ca(Oa, 9) - 0.5) * 1.3;
+}
+return (fa = La);
+}
+function ha(Ja, Ka) { return Ja.j - Ka.j || Ja.i - Ka.i || Ja.k - Ka.k; }
+function ia(Ja, Ka) { return Ka.j - Ja.j || Ja.i - Ka.i || Ja.k - Ka.k; }
+function ja(Ja, Ka, La) {
+var Ma = W(Ka / 0.18), Na = V((Ka - T(Ja)) / R), Oa = 0.9 * Ka, Pa = Math.cos(Oa), Qa = Math.sin(Oa);
+var Ra = Ja.c[0] * (1 + 0.42 * Ma), Sa = Ja.c[2] * (1 + 0.42 * Ma), Ta = [Ra * Pa + Sa * Qa, f + (Ja.c[1] - f) * (1 + 0.16 * Ma) + 0.07 * Ma, Sa * Pa - Ra * Qa];
+var Ua = 1 - 0.24 * Ma, Va = Ma * (1 - Na) * Ja.tomba + 2 * Math.PI * Na, Wa = 0.93, Xa, Ya, Za, _a, $a = [];
+if (La < 1) {
+Xa = X((La - 0.45 * Ja.atraso) / 0.55);
+Ta = [Ta[0] + Ja.de[0] * (1 - Xa), Ta[1] + Ja.de[1] * (1 - Xa), Ta[2] + Ja.de[2] * (1 - Xa)];
+Ua *= Math.max(0.05, Math.min(1, 0.35 + 0.65 * Xa)); Va += (1 - Xa) * 2.4; Wa *= V(Xa * 1.6 + 0.12);
+if (La <= 0) Wa = 0;
+}
+Ta = [Ta[0] + (Ja.fim[0] - Ta[0]) * Na, Ta[1] + (Ja.fim[1] - Ta[1]) * Na + Math.sin(Math.PI * Na) * 0.16, Ta[2] + (Ja.fim[2] - Ta[2]) * Na];
+_a = Ja.r * Ua;
+for (Ya = 0; Ya < 8; Ya++) {
+Za = $([Ya & 1 ? _a : -_a, Ya & 2 ? _a : -_a, Ya & 4 ? _a : -_a], Ja.forma[Ya], Na);
+if (Va) Za = Z(Za, Ja.eixo, Va);
+$a.push([Ta[0] + Za[0], Ta[1] + Za[1], Ta[2] + Za[2]]);
+}
+return { b: Ja, c: Ta, v: $a, voo: Na, cor: $(Ja.cor, Ja.alvo.cor, Na), a: Wa + (Ja.alvo.a - Wa) * V(Na * 2 - 1) };
+}
+var ka = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
+var la = { 0: "direita", 1: "esquerda", 4: "frontal", 5: "posterior" };
+var ma = Y([-0.42, 0.78, 0.46]);
+function na(Ja, Ka, La, Ma) {
+var Na = Ja.v, Oa = Na.r, Pa = ga(), Qa = [], Ra = [], Sa, Ta, Ua, Va, Wa, Xa, Ya, Za, _a, $a, ab, bb, cb = La <= 0, db = P.lado / 2 - P.lado / P.n * P.folga / 2;
+function eb(hb) { for (var ib in la) { var jb = l[la[ib]].n; if (u(Na, jb) > 1e-6 && jb[0] * hb.c[0] + jb[2] * hb.c[2] > db - 0.02) return true; } return false; }
+for (Sa = 0; Sa < Pa.length; Sa++) {
+Va = ja(Pa[Sa], La, Ma); Va.z = Oa[6] * Va.c[0] + Oa[7] * Va.c[1] + Oa[8] * Va.c[2];
+if (cb && Pa[Sa].solto && eb(Va)) Ra.push(Va); else Qa.push(Va);
+}
+function fb(hb, ib) { return hb.z - ib.z || hb.b.m - ib.b.m; }
+Qa.sort(fb); Ra.sort(fb);
+if (cb) Qa = Qa.concat([null], Ra);
+else if (Ja.fases) {
+var gb = [-9, -9, -9, -9, -9];
+for (Sa = 0; Sa < Pa.length; Sa++) if (Pa[Sa].alvo.peca === 2) { Va = Pa[Sa].fim; gb[Pa[Sa].alvo.cubo] = Math.max(gb[Pa[Sa].alvo.cubo], Oa[6] * Va[0] + Oa[7] * Va[1] + Oa[8] * Va[2]); }
+Qa = Qa.concat(M(Ja).map(function (hb) { hb.z = gb[hb.cubo] + 1e-4; return hb; })).sort(function (hb, ib) { return hb.z - ib.z; });
+}
+for (Sa = 0; Sa < Qa.length; Sa++) {
+Va = Qa[Sa];
+if (!Va) { pa(Ja, Ka, Ma, db); continue; }
+if (Va.t) { Va.a *= Ka; Ja.l.push(Va); continue; }
+if (Va.a * Ka < 0.01) continue;
+for (Ta = 0; Ta < 6; Ta++) {
+Wa = ka[Ta]; Xa = Va.v[Wa[0]]; Ya = Va.v[Wa[1]]; Za = Va.v[Wa[2]]; _a = Va.v[Wa[3]];
+$a = [(Za[1] - Xa[1]) * (_a[2] - Ya[2]) - (Za[2] - Xa[2]) * (_a[1] - Ya[1]), (Za[2] - Xa[2]) * (_a[0] - Ya[0]) - (Za[0] - Xa[0]) * (_a[2] - Ya[2]), (Za[0] - Xa[0]) * (_a[1] - Ya[1]) - (Za[1] - Xa[1]) * (_a[0] - Ya[0])];
+if (Oa[6] * $a[0] + Oa[7] * $a[1] + Oa[8] * $a[2] <= 1e-9) continue;
+$a = Y($a); ab = 0; for (Ua = 0; Ua < 3; Ua++) ab += (Oa[3 * Ua] * $a[0] + Oa[3 * Ua + 1] * $a[1] + Oa[3 * Ua + 2] * $a[2]) * ma[Ua];
+bb = ab > 0.45 ? $(Va.cor, [255, 255, 255], (ab - 0.45) * 0.62) : $(Va.cor, [10, 34, 78], (0.45 - ab) * 0.46);
+Ja.l.push({ t: "poli", id: "bloco", p: [t(Na, Xa), t(Na, Ya), t(Na, Za), t(Na, _a)], cor: aa(bb), a: Va.a * Ka, tr: aa($(bb, [255, 255, 255], 0.55)), la: 0.7, ta: 0.75 * Va.a * Ka * (1 - 0.6 * Va.voo) });
+if (!cb && Ka > 0.9 && la[Ta]) qa(Ja, Va, Ta, La, Ma, db);
+}
+}
+}
+function oa(Ja, Ka, La, Ma) {
+var Na = l[Ka], Oa = v(Ja.v, Na.u), Pa = v(Ja.v, Na.v), Qa = Ja.v.h, Ra = t(Ja.v, [Na.n[0] * La + Ma[0], f + P.lado / 2 + Ma[1], Na.n[2] * La + Ma[2]]);
+return [Oa[0] / Qa, Oa[1] / Qa, -Pa[0] / Qa * P.alta, -Pa[1] / Qa * P.alta, Ra[0], Ra[1]];
+}
+function pa(Ja, Ka, La, Ma) {
+var Na = V((La - 0.70) / 0.30) * Ka, Oa, Pa; if (Na < 0.02) return;
+for (Oa in la) {
+Pa = u(Ja.v, l[la[Oa]].n); if (Pa <= 0.02) continue;
+Ja.l.push({ t: "texto", id: "bim-" + la[Oa], s: "BIM", m: oa(Ja, la[Oa], Ma, [0, 0, 0]), px: Ja.v.h * o.bim, cor: "#ffffff", a: Na * za(Pa, 0.05, 0.22), halo: "rgba(10,38,84,.55)", lh: 1.6 });
+}
+}
+function qa(Ja, Ka, La, Ma, Na, Oa) {
+var Pa = la[La], Qa = l[Pa].n, Ra = Ka.b, Sa = ka[La], Ta = (1 - V(Ma / 0.13)) * V((Na - 0.70) / 0.30);
+if (Ta < 0.02 || Math.abs(Qa[0] * Ra.casa[0] + Qa[2] * Ra.casa[2] + Ra.r - Oa) > 1e-6) return;
+Ja.l.push({ t: "letras", id: "bim-" + Pa, s: "BIM", p: [t(Ja.v, Ka.v[Sa[0]]), t(Ja.v, Ka.v[Sa[1]]), t(Ja.v, Ka.v[Sa[2]]), t(Ja.v, Ka.v[Sa[3]])],
+m: oa(Ja, Pa, Oa, [Ka.c[0] - Ra.casa[0], Ka.c[1] - Ra.casa[1], Ka.c[2] - Ra.casa[2]]), px: Ja.v.h * o.bim, cor: "#ffffff", a: Ta });
+}
+function ra(Ja, Ka, La) {
+var Ma = La.montagem == null ? 1 : La.montagem, Na = La.entrada == null ? 1 : La.entrada, Oa;
+if (Ma < 1) {
+na(Ja, Ka * (1 - V((Ma - 0.95) / 0.05)), Ma, Na);
+Oa = V((Ma - 0.905) / 0.07); if (Oa < 0.01) return;
+Ka *= Oa;
+}
+O(Ja, Ka);
+}
+var sa = Math.cos(3 * Math.PI / 180);
+function ta() { this.fase = "espera"; this.t = 0; this.ult = 0; this.rep = null; this.ges = -1e9; this.preso = false; this.pede = false; this.ini = 0; this.vez = -1e9; }
+ta.prototype.entrar = function (Ja) { this.fase = "chega"; this.t = 0; this.ult = Ja; this.rep = null; this.ges = -1e9; this.preso = false; this.pede = false; this.vez = -1e9; };
+ta.prototype.sair = function () { this.fase = "espera"; };
+ta.prototype.gesto = function (Ja, Ka) { this.ges = Ja; this.preso = !!Ka; };
+ta.prototype.girou = function (Ja, Ka) {
+if (this.fase !== "cubo" && this.fase !== "chega") return false;
+if (!this.rep) { this.rep = Ja.slice(0); this.vez = Ka; this.ini = Ka; return false; }
+var La = 0, Ma; for (Ma = 0; Ma < 9; Ma++) La += this.rep[Ma] * Ja[Ma];
+if (Ka - this.vez > 250) this.ini = Ka;
+this.vez = Ka;
+var Na = this.preso || Ka - this.ges < Q.gesto || Ka - this.ini > Q.sozinho;
+if (!Na) { if (Ka - this.ini < 1) this.rep = Ja.slice(0); return false; }
+if ((La - 1) / 2 > sa) return false;
+if (this.fase === "chega") { this.pede = true; return false; }
+this.fase = "monta"; this.t = 0; this.ult = Ka; return true;
+};
+ta.prototype.quadro = function (Ja) {
+var Ka = Math.max(0, Math.min(Q.quadro, Ja - this.ult)), La = { montagem: 1, entrada: 1, brilho: 0, anima: false }; this.ult = Ja;
+if (this.fase === "espera") { La.montagem = 0; La.entrada = 0; return La; }
+if (this.fase === "logo") return La;
+if (this.fase === "cubo") { La.montagem = 0; return La; }
+this.t += Ka;
+if (this.fase === "chega") {
+if (this.t < Q.chega) { La.montagem = 0; La.entrada = this.t / Q.chega; La.anima = true; return La; }
+La.montagem = 0;
+if (this.pede) { this.pede = false; this.fase = "monta"; this.t = 0; La.anima = true; } else this.fase = "cubo";
+return La;
+}
+if (this.t >= Q.monta + Q.brilho) { this.fase = "logo"; return La; }
+La.anima = true; La.montagem = Math.min(1, this.t / Q.monta); La.brilho = Math.max(0, (this.t - 0.94 * Q.monta) / (0.06 * Q.monta + Q.brilho));
+return La;
+};
+function ua(Ja, Ka) {
+var La = Ja[7] >= 0 ? 1 : -1, Ma = -Ja[6] + La * Ja[3], Na = -Ja[8] + La * Ja[5];
+var Oa = Math.atan2(-Ma, -Na) * 180 / Math.PI;
+if (Ka != null && Math.abs(((Oa - Ka * 90) % 360 + 540) % 360 - 180) <= 52) return Ka;
+return ((Math.round(Oa / 90 - 0.02) % 4) + 4) % 4;
+}
+var va = [[1, 0, 0], [0, 0, -1], [-1, 0, 0], [0, 0, 1]];
+var wa = [[0, 0, -1], [-1, 0, 0], [0, 0, 1], [1, 0, 0]];
+function xa(Ja, Ka, La, Ma, Na) { return [Ja[0] + Ka[0] * La + (Ma ? Ma[0] * Na : 0), Ja[1] + Ka[1] * La + (Ma ? Ma[1] * Na : 0), Ja[2] + Ka[2] * La + (Ma ? Ma[2] * Na : 0)]; }
+function ya(Ja, Ka, La, Ma, Na, Oa, Pa, Qa, Ra, Sa) {
+var Ta = t(Ja.v, Ma), Ua = v(Ja.v, Na), Va = v(Ja.v, Oa), Wa = Ja.v.h;
+Ja.l.push({ t: "texto", id: Ka, s: La, m: [Ua[0] / Wa, Ua[1] / Wa, -Va[0] / Wa, -Va[1] / Wa, Ta[0], Ta[1]], px: Pa, cor: Qa, a: Ra, halo: Sa || "" });
+}
+function za(Ja, Ka, La) { return Math.max(0, Math.min(1, (Ja - Ka) / (La - Ka))); }
+var Aa = 0.56;
+function Ba(Ja, Ka, La) {
+var Ma = l[Ja]; if (!Ma) return null;
+if (m.indexOf(Ja) >= 0 && Ka === 0 && La === -1) La = 0;
+return [Ma.n[0] + Ma.u[0] * Ka + Ma.v[0] * La, Ma.n[1] + Ma.u[1] * Ka + Ma.v[1] * La, Ma.n[2] + Ma.u[2] * Ka + Ma.v[2] * La];
+}
+function Ca(Ja) {
+var Ka = [], La, Ma, Na, Oa, Pa, Qa = Math.abs(Ja[0]) + Math.abs(Ja[1]) + Math.abs(Ja[2]);
+function Ra(Sa) { return Sa > 0.5 ? [Aa, 1] : (Sa < -0.5 ? [-1, -Aa] : [-Aa, Aa]); }
+for (La in l) {
+Ma = l[La]; Na = Ma.n[0] * Ja[0] + Ma.n[1] * Ja[1] + Ma.n[2] * Ja[2]; if (Na < 0.5) continue;
+Oa = Qa < 1.5 ? [-1, 1] : Ra(Ma.u[0] * Ja[0] + Ma.u[1] * Ja[1] + Ma.u[2] * Ja[2]);
+Pa = Qa < 1.5 ? [-1, 1] : Ra(Ma.v[0] * Ja[0] + Ma.v[1] * Ja[1] + Ma.v[2] * Ja[2]);
+Ka.push({ face: La, n: Ma.n, p: [xa(Ma.n, Ma.u, Oa[0], Ma.v, Pa[0]), xa(Ma.n, Ma.u, Oa[1], Ma.v, Pa[0]), xa(Ma.n, Ma.u, Oa[1], Ma.v, Pa[1]), xa(Ma.n, Ma.u, Oa[0], Ma.v, Pa[1])] });
+}
+return Ka;
+}
+function Da(Ja, Ka) {
+var La = 1e9, Ma = 1e9, Na, Oa = P.lado / 2, Pa = [[0, 0], [3 * b, 0], [0, c + e], [3 * b, c + e]];
+for (Na = 0; Na < 4; Na++) {
+La = Math.min(La, t(Ja, j(Pa[Na][0], d, Pa[Na][1]))[1]);
+Ma = Math.min(Ma, t(Ja, [Na & 1 ? Oa : -Oa, f + P.lado, Na & 2 ? Oa : -Oa])[1]);
+}
+if (Ka != null && Ka < 1) La = Ma + (La - Ma) * V((Ka - 0.1) / 0.8);
+return { x: Ja.cx, y: La - 9.5, a: za(Ja.r[7], -0.16, -0.02) };
+}
+function Ea(Ja, Ka) {
+Ka = Ka || {};
+var La = new G(Ja), Ma = Ja.r[7] > 0, Na = ua(Ja.r, Ka.quadrante), Oa = Ka.px || Ja.h * o.base, Pa = Ka.alvo;
+function Qa(Wa, Xa, Ya) { return [Wa.n[0] + Wa.u[0] * Xa, Ya, Wa.n[2] + Wa.u[2] * Xa]; }
+function Ra(Wa) { return !!Pa && Math.abs(Pa[0] - Wa[0]) + Math.abs(Pa[1] - Wa[1]) + Math.abs(Pa[2] - Wa[2]) < 1e-6; }
+function Sa() {
+var Wa = [[-1, f, -1], [1, f, -1], [1, f, 1], [-1, f, 1]], Xa, Ya, Za, _a;
+if (Ma) {
+La.poli("tampo", Wa, y, { gr: La.grad([0, f, -1], [0, f, 1], x, Ra(y) ? [[0, "#1d5596"], [1, "#2a6db8"]] : [[0, "#12305b"], [1, "#1a4475"]]), a: 1 });
+for (Xa = -2; Xa <= 2; Xa++) {
+La.linha("malha", [[Xa * 0.4, f, -1], [Xa * 0.4, f, 1]], { tr: "#5f9bdc", la: 0.6, ta: 0.34 });
+La.linha("malha", [[-1, f, Xa * 0.4], [1, f, Xa * 0.4]], { tr: "#5f9bdc", la: 0.6, ta: 0.34 });
+}
+var $a = []; for (Xa = 0; Xa < 4; Xa++) $a.push(t(Ja, Wa[Xa]));
+La.l.push({ t: "recorte", p: $a });
+var ab = new G(s(Ja)); ra(ab, 0.24, Ka);
+for (Xa = 0; Xa < ab.l.length; Xa++) { ab.l[Xa].id = "reflexo-" + ab.l[Xa].id; La.l.push(ab.l[Xa]); }
+La.l.push({ t: "fim-recorte" });
+}
+for (Xa = 0; Xa < 4; Xa++) {
+Ya = m[Xa]; Za = l[Ya]; _a = u(Ja, Za.n);
+if (!La.poli("base-" + Ya, [Qa(Za, -1, -1), Qa(Za, 1, -1), Qa(Za, 1, f), Qa(Za, -1, f)], Za.n,
+{ gr: La.grad(Qa(Za, -1, f), Qa(Za, -1, -1), Za.u, Ra(Za.n) ? [[0, "#2f7fdc"], [1, "#1b57a3"]] : [[0, "#173c6d"], [1, "#0b1f3d"]]), a: 1 })) continue;
+ya(La, "nome-" + Ya, (Ka.nomes || k)[Ya], [Za.n[0], (f - 1) / 2, Za.n[2]], Za.u, Za.v, Oa, "#ffffff", za(_a, 0.14, 0.34));
+}
+if (!Ma) {
+La.poli("fundo", [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]], B, { cor: Ra(B) ? "#1f61b0" : "#123059", a: 1 });
+ya(La, "nome-inferior", k.inferior, [0, -1, 0], va[Na], [-wa[Na][0], 0, -wa[Na][2]], Oa * 1.26, "#ffffff", za(-Ja.r[7], 0.14, 0.34));
+}
+function bb(cb, db, eb, fb) {
+var gb = (u(Ja, eb) > 1e-6 ? 1 : 0) + (u(Ja, fb) > 1e-6 ? 1 : 0);
+if (gb) La.linha(gb === 1 ? "contorno" : "quina", [cb, db], gb === 1 ? { tr: "#a9d4ff", la: 1.1, ta: 0.9 } : { tr: "#8dbdf0", la: 0.8, ta: 0.55 });
+}
+for (Xa = 0; Xa < 4; Xa++) {
+Za = l[m[Xa]];
+bb(Qa(Za, 1, -1), Qa(Za, 1, f), Za.n, l[m[(Xa + 1) % 4]].n);
+bb(Qa(Za, -1, f), Qa(Za, 1, f), Za.n, y);
+bb(Qa(Za, -1, -1), Qa(Za, 1, -1), Za.n, B);
+}
+}
+La.brilho = Ka.brilho || 0; La.quad = Ka.quadrante;
+La.fases = function (Wa) { return Ka.montagem == null || Ka.montagem >= 1 ? 1 : U(Ka.montagem, Wa); };
+if (Ma) { Sa(); ra(La, 1, Ka); } else { ra(La, 1, Ka); Sa(); }
+if (Pa) {
+var Ta = Ca(Pa), Ua = Math.abs(Pa[0]) + Math.abs(Pa[1]) + Math.abs(Pa[2]) < 1.5, Va;
+for (Va = 0; Va < Ta.length; Va++) La.poli("realce", Ta[Va].p, Ta[Va].n, { cor: "#6db4ff", a: Ua ? 0.14 : 0.24, por: "#1c5590", tr: "#d8edff", la: 1, ta: 0.9 });
+}
+La.l.quadrante = Na;
+La.l.topo = Da(Ja, Ka.montagem);
+return La.l;
+}
+function Fa(Ja, Ka, La) { Ja.beginPath(); Ja.moveTo(Ka[0][0], Ka[0][1]); for (var Ma = 1; Ma < Ka.length; Ma++) Ja.lineTo(Ka[Ma][0], Ka[Ma][1]); if (La) Ja.closePath(); }
+function Ga(Ja, Ka) {
+if (!Ka.gr) return Ka.cor || "";
+var La = Ka.gr.g, Ma = Ka.gr.s, Na = Math.abs(La[2] - La[0]) + Math.abs(La[3] - La[1]);
+if (Na < 0.5) return Ma[Math.floor(Ma.length / 2)][1];
+var Oa = Ja.createLinearGradient(La[0], La[1], La[2], La[3]);
+for (var Pa = 0; Pa < Ma.length; Pa++) Oa.addColorStop(Ma[Pa][0], Ma[Pa][1]);
+return Oa;
+}
+function Ha(Ja, Ka, La) {
+La = La || {};
+var Ma = La.escala || 1, Na, Oa;
+Ja.setTransform(Ma, 0, 0, Ma, 0, 0);
+if (La.w) Ja.clearRect(0, 0, La.w, La.h);
+Ja.lineJoin = "round"; Ja.lineCap = "round";
+for (Na = 0; Na < Ka.length; Na++) {
+Oa = Ka[Na];
+if (Oa.t === "recorte") { Ja.save(); Fa(Ja, Oa.p, true); Ja.clip(); continue; }
+if (Oa.t === "fim-recorte") { Ja.restore(); continue; }
+if (Oa.t === "poli") {
+Fa(Ja, Oa.p, true); Ja.globalAlpha = Oa.a; Ja.fillStyle = Ga(Ja, Oa); Ja.fill();
+if (Oa.gr && Oa.a > 0.9) { Ja.strokeStyle = Ja.fillStyle; Ja.lineWidth = 0.5; Ja.stroke(); }
+if (Oa.luz) { Ja.globalAlpha = Oa.luz; Ja.fillStyle = "#ffffff"; Ja.fill(); }
+if (Oa.por) { Ja.globalAlpha = Oa.ta * 0.55; Ja.strokeStyle = Oa.por; Ja.lineWidth = Oa.la + 1.3; Ja.stroke(); }
+if (Oa.tr) { Ja.globalAlpha = Oa.ta; Ja.strokeStyle = Oa.tr; Ja.lineWidth = Oa.la; Ja.stroke(); }
+} else if (Oa.t === "linha") {
+if (Oa.por) { Fa(Ja, Oa.p, false); Ja.globalAlpha = Oa.ta * 0.55; Ja.strokeStyle = Oa.por; Ja.lineWidth = Oa.la + 1.3; Ja.stroke(); }
+Fa(Ja, Oa.p, false); Ja.globalAlpha = Oa.ta; Ja.strokeStyle = Oa.tr; Ja.lineWidth = Oa.la; Ja.stroke();
+} else if (Oa.t === "texto" && Oa.a > 0.01) {
+Ja.save();
+Ja.transform(Oa.m[0], Oa.m[1], Oa.m[2], Oa.m[3], Oa.m[4], Oa.m[5]);
+Ja.globalAlpha = Oa.a; Ja.font = "700 " + Oa.px + "px Arial, 'Segoe UI', sans-serif"; Ja.textAlign = "center"; Ja.textBaseline = "middle";
+if (Oa.halo) { Ja.strokeStyle = Oa.halo; Ja.lineWidth = Oa.lh || 3; Ja.strokeText(Oa.s, 0, 0.5); }
+Ja.fillStyle = Oa.cor; Ja.fillText(Oa.s, 0, 0.5);
+Ja.restore();
+} else if (Oa.t === "letras") {
+Ja.save(); Fa(Ja, Oa.p, true); Ja.clip();
+Ja.transform(Oa.m[0], Oa.m[1], Oa.m[2], Oa.m[3], Oa.m[4], Oa.m[5]);
+Ja.globalAlpha = Oa.a; Ja.font = "700 " + Oa.px + "px Arial, 'Segoe UI', sans-serif"; Ja.textAlign = "center"; Ja.textBaseline = "middle";
+Ja.fillStyle = Oa.cor; Ja.fillText(Oa.s, 0, 0.5);
+Ja.restore();
+}
+}
+Ja.globalAlpha = 1;
+}
+var Ia = {
+NOMES: k, FASES: n, faseEm: N, FACES: l, CHAO: f, ALTO: g, TELA: h,
+MEDIDAS: { A: b, B: c, H: d, SALTO: e, K: i },
+CUBO: P, TEMPO: Q, SOLTOS: da, blocos: ga, pose: ja, Cena: ta,
+vista: r, lista: Ea, desenhar: Ha, quadrante: ua, placaTopo: Da, alvo: Ba, pedacos: Ca, projetar: t, frente: u
+};
+a.BimCuboLogo = Ia;
+if (typeof module !== "undefined" && module.exports) module.exports = Ia;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

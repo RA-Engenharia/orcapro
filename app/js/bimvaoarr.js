@@ -1,1254 +1,1090 @@
-/* =====================================================================
- * bimvaoarr.js — PORTAS E JANELAS: ARRASTAR NA PAREDE E COTAS TEMPORÁRIAS EDITÁVEIS (pedido do Rogério, 18/10/2026).
- *
- * "Para portas e janelas, quero só clicar e poder arrastar, na planta baixa e no 3D, para onde eu quiser. Ao clicar,
- *  ele mostra uma cota do lado esquerdo e do lado direito, que eu posso digitar. Por exemplo, quero uma boneca de
- *  5 cm: digito 5 na cota e a porta já fica nesse espaçamento."
- *
- * Vale para toda família HOSPEDADA em parede reta (porta, janela, portão, vão; e a hospedada sem vão, como tomada).
- *
- * MOTOR PURO (ES5, Node-testável) — tudo no sistema LOCAL da parede hospedeira: t ao longo do eixo (0 = meio da
- * parede, −L/2 … +L/2, a mesma convenção do BimEdit.tNaParede), w de lado (a espessura):
- *   info(estado, avaliar, id)                → a abertura: parede, t, centro do vão, largura, altura, peitoril
- *   referencias(estado, avaliar, paredeId, exc) → paredes que CRUZAM o eixo (faces, faces do núcleo, eixo),
- *                                              pontas, os outros vãos da parede e os TRECHOS LIVRES (onde cabe vão)
- *   cotas(estado, avaliar, id, o)            → cota ESQUERDA (da referência até a borda esquerda do vão), DIREITA
- *                                              e o PEITORIL; o.modos = { esq, dir } ∈ face | nucleo | eixo
- *   opDaCota(estado, avaliar, id, lado, v, o) → a op que deixa a cota EXATA (a boneca de 5 cm) — ou o erro
- *   arrastar(estado, avaliar, id, p, o)      → o ponto do cursor (planta, 3D projetado no plano da parede, corte)
- *                                              vira posição na parede: presa ao eixo, encaixe (meio da parede,
- *                                              meio do trecho livre, face/eixo da parede que cruza), sem sair da
- *                                              parede, sem sobrepor outra abertura; passa para a parede COLINEAR
- *                                              ou ADJACENTE quando o cursor vai até ela
- *   lerCota(texto)                           → metros: "0,05" e "0.05" = m; "5" (inteiro, sem vírgula) = 5 cm;
- *                                              "5 cm" / "50 mm" / "0,05 m" respeitam a unidade escrita
- * A op é a de sempre: { op: "mover", id, cx, cz, host: { id, t } } (o BimEdit grava o host exato; quem não conhece o
- * campo host projeta cx/cz na parede, como antes) e { op: "instancia", id, inst: { Peitoril } } — UMA op por
- * arraste ou cota: um Ctrl+Z desfaz.
- *
- * A TELA (só no navegador, abaixo): o arraste no 3D (js/bim.js), na planta e no corte (js/bimselecao.js), a prévia
- * do vão (azul; vermelho quando sobrepõe), as cotas temporárias desenhadas por cima da vista ativa, o número que
- * vira campo ao clicar e a alça que alterna a referência (face → núcleo → eixo; a escolha fica gravada).
- * Teste: node tools/test-bimvaoarr.js · e2e: tools/e2e-bim-vao-arrastar.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function BE() { return dep("BimEdit", "./bimedit.js"); }
-  function ARQ() { return dep("BimArq", "./bimarq.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function P(x, z) { return { x: x, z: z }; }
-  function sub(a, b) { return P(a.x - b.x, a.z - b.z); }
-  function dot(a, b) { return a.x * b.x + a.z * b.z; }
-  function eixoU(r) { return P(Math.cos(r), -Math.sin(r)); }   /* o eixo da parede (o mesmo do BimEdit/BimPrecisao) */
-  function eixoN(r) { return P(Math.sin(r), Math.cos(r)); }    /* a espessura */
-  /* metros com 2 casas — 3 quando a medida tem meio centímetro (1,475 não vira "1,47" de um lado e "1,48" do outro) */
-  function fmt(v, c) {
-    v = Math.round(v * 1e4) / 1e4;
-    if (c == null) c = Math.abs(v * 100 - Math.round(v * 100)) > 0.05 ? 3 : 2;
-    var k = Math.pow(10, c); return (Math.round(v * k + (v >= 0 ? 1e-7 : -1e-7)) / k).toFixed(c).replace(".", ",");
-  }
-  var TOL = 1e-6;
-  var MODOS = ["face", "nucleo", "eixo"];
-  var ROT_MODO = { face: "face da parede", nucleo: "face do núcleo", eixo: "eixo" };
-
-  function ehParedeReta(c) { return !!c && c.tipo === "parede" && fin(c.cx) && fin(c.cz) && c.comprimento > 0 && c.espessura > 0 && fin(c.rotY) && !c.arco; }
-  function faixaY(c) { var h = num(c.altura, 0), y = num(c.cy, 0); return [y - h / 2, y + h / 2]; }
-  function sobrepoeY(a, b) { var A = faixaY(a), B2 = faixaY(b); return Math.min(A[1], B2[1]) - Math.max(A[0], B2[0]) > 0.05; }
-  function acharCaixa(estado, id) { var l = arr(estado && estado.caixas); for (var i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i]; return null; }
-  function acharFam(estado, id) { var l = arr(estado && estado.familias); for (var i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i]; return null; }
-  /* as espessuras de cada lado (fora, núcleo, dentro) — js/bimarq.js; sem ele (ou sem camadas) o núcleo é a parede toda */
-  function lados(c) { var A = ARQ(); if (A && A.ladosParede) { try { return A.ladosParede(c); } catch (e) {} } return { fora: 0, nucleo: c.espessura, dentro: 0, t: c.espessura }; }
-  function nucleoOff(c) {
-    var L = lados(c), h = num(c.espessura, 0) / 2, a = -h + num(L.fora, 0), b = h - num(L.dentro, 0);
-    return c.inverterFaces ? [-b, -a] : [a, b];
-  }
-
-  /* --------------------------------------------------------------- a abertura */
-  /* a família hospedada (porta, janela, vão…) e o VÃO dela no sistema da parede */
-  function info(estado, avaliar, id) {
-    var f = acharFam(estado, id); if (!f || !f.host || f.host.id == null) return null;
-    var par = acharCaixa(estado, f.host.id); if (!ehParedeReta(par)) return null;
-    var av = typeof avaliar === "function" ? avaliar(f.famId, f.tipoId, f.inst) : null;
-    var larg = 0, alt = 0, pe = 0, desl = 0, vao = false;
-    if (av && av.abertura && av.abertura.largura > 0) {
-      larg = num(av.abertura.largura, 0); alt = num(av.abertura.altura, 0); pe = num(av.abertura.peitoril, 0); desl = num(av.abertura.deslocX, 0); vao = true;
-    } else if (av && av.caixa && fin(av.caixa.x0) && fin(av.caixa.x1)) {
-      larg = av.caixa.x1 - av.caixa.x0; desl = (av.caixa.x0 + av.caixa.x1) / 2; pe = num(av.caixa.y0, 0); alt = num(av.caixa.y1, 0) - pe;
-    } else return null;
-    if (!(larg > 0)) return null;
-    var temPeit = !!(av && av.valores && fin(av.valores.Peitoril));
-    return { id: id, f: f, parede: par, t: num(f.host.t, 0), desl: desl, largura: larg, altura: alt, peitoril: pe, vao: vao, peitorilEditavel: temPeit, fixo: !!f.fixo, base: num(par.cy, 0) - num(par.altura, 0) / 2 };
-  }
-
-  /* ----------------------------------------------------------- as referências */
-  /* paredes que CRUZAM a linha do eixo da parede P (faces, núcleo e eixo delas, em t de P), as pontas de P, os vãos
-     das outras aberturas hospedadas em P e os trechos LIVRES (P menos as paredes que cruzam) */
-  function referencias(estado, avaliar, paredeId, excluirId) {
-    var c = typeof paredeId === "object" ? paredeId : acharCaixa(estado, paredeId);
-    if (!ehParedeReta(c)) return null;
-    var u = eixoU(c.rotY), C = P(c.cx, c.cz), L = c.comprimento, h2 = L / 2, cruz = [];
-    arr(estado && estado.caixas).forEach(function (W) {
-      if (!W || W.id === c.id || !ehParedeReta(W) || !sobrepoeY(c, W)) return;
-      var uW = eixoU(W.rotY), nW = eixoN(W.rotY), un = dot(u, nW);
-      if (Math.abs(un) < 0.05) return;   /* paralela (colinear = continuação, não é referência de face) */
-      var CW = P(W.cx, W.cz), k0 = dot(sub(C, CW), nW), eW = W.espessura / 2;
-      function s(o) { return (o - k0) / un; }
-      var se = s(0), pe = P(C.x + u.x * se, C.z + u.z * se), tw = dot(sub(pe, CW), uW);
-      if (Math.abs(tw) > W.comprimento / 2 + Math.max(eW, c.espessura / 2) + 0.01) return;   /* a linha não chega nela */
-      var a = Math.min(s(-eW), s(eW)), b = Math.max(s(-eW), s(eW));
-      if (b < -h2 - 1e-3 || a > h2 + 1e-3) return;   /* fora da parede P */
-      var no = nucleoOff(W), na = Math.min(s(no[0]), s(no[1])), nb = Math.max(s(no[0]), s(no[1]));
-      cruz.push({ id: W.id, f0: r6(a), f1: r6(b), n0: r6(na), n1: r6(nb), eixo: r6(se) });
-    });
-    /* os trechos livres: a parede menos as que cruzam */
-    var livres = [[-h2, h2]];
-    cruz.forEach(function (q) {
-      var nv = [];
-      livres.forEach(function (sp) {
-        if (q.f1 <= sp[0] + TOL || q.f0 >= sp[1] - TOL) { nv.push(sp); return; }
-        if (q.f0 > sp[0] + TOL) nv.push([sp[0], q.f0]);
-        if (q.f1 < sp[1] - TOL) nv.push([q.f1, sp[1]]);
-      });
-      livres = nv;
-    });
-    var vaos = [];
-    arr(estado && estado.familias).forEach(function (g) {
-      if (!g || g.id === excluirId || !g.host || g.host.id !== c.id) return;
-      var ig = info(estado, avaliar, g.id); if (!ig || !ig.vao) return;
-      var tv = ig.t + ig.desl; vaos.push({ id: g.id, x0: r6(tv - ig.largura / 2), x1: r6(tv + ig.largura / 2), c: r6(tv) });
-    });
-    return { parede: c, L: L, cruz: cruz, livres: livres.map(function (sp) { return { a: r6(sp[0]), b: r6(sp[1]) }; }), vaos: vaos };
-  }
-  /* os pontos de referência de um lado, pela escolha (face | nucleo | eixo) */
-  function candidatos(R, modo) {
-    var h2 = R.L / 2, out = [{ s: -h2, k: "ponta", id: null }, { s: h2, k: "ponta", id: null }];
-    R.cruz.forEach(function (q) {
-      if (modo === "eixo") out.push({ s: q.eixo, k: "eixo", id: q.id });
-      else if (modo === "nucleo") { out.push({ s: q.n0, k: "nucleo", id: q.id }); out.push({ s: q.n1, k: "nucleo", id: q.id }); }
-      else { out.push({ s: q.f0, k: "face", id: q.id }); out.push({ s: q.f1, k: "face", id: q.id }); }
-    });
-    R.vaos.forEach(function (v) {
-      if (modo === "eixo") out.push({ s: v.c, k: "vao-eixo", id: v.id });
-      else { out.push({ s: v.x0, k: "vao", id: v.id }); out.push({ s: v.x1, k: "vao", id: v.id }); }
-    });
-    return out;
-  }
-  function modoOk(m) { return MODOS.indexOf(m) >= 0 ? m : "face"; }
-
-  /* ----------------------------------------------------------------- as cotas */
-  /* o.modos = { esq, dir }; o.paredeId / o.t = a posição de outra parede / outro t (o arraste em andamento) */
-  function cotas(estado, avaliar, id, o) {
-    o = o || {};
-    var I = info(estado, avaliar, id); if (!I) return null;
-    var par = o.paredeId != null && o.paredeId !== I.parede.id ? acharCaixa(estado, o.paredeId) : I.parede;
-    if (!ehParedeReta(par)) return null;
-    var t = fin(o.t) ? o.t : (par === I.parede ? I.t : 0), tv = t + I.desl, x0 = tv - I.largura / 2, x1 = tv + I.largura / 2;
-    var R = referencias(estado, avaliar, par, id); if (!R) return null;
-    var m = o.modos || {}, me = modoOk(m.esq), md = modoOk(m.dir), esq = null, dir = null;
-    candidatos(R, me).forEach(function (q) { if (q.s <= x0 + 1e-6 && (!esq || q.s > esq.s)) esq = q; });
-    candidatos(R, md).forEach(function (q) { if (q.s >= x1 - 1e-6 && (!dir || q.s < dir.s)) dir = q; });
-    var base = num(par.cy, 0) - num(par.altura, 0) / 2;
-    return {
-      id: id, paredeId: par.id, parede: par, info: I, t: r6(t), tVao: r6(tv), x0: r6(x0), x1: r6(x1), L: R.L, refs: R, base: base,
-      esq: esq ? { valor: r6(x0 - esq.s), s: esq.s, k: esq.k, ref: esq.id, modo: me } : null,
-      dir: dir ? { valor: r6(dir.s - x1), s: dir.s, k: dir.k, ref: dir.id, modo: md } : null,
-      peitoril: { valor: r6(I.peitoril), editavel: I.peitoril !== null && I.peitorilEditavel, y0: base, y1: base + I.peitoril }
-    };
-  }
-
-  /* ---------------------------------------------------------------- validar */
-  /* o vão com o centro em tVao na parede: cabe num trecho livre? sobrepõe outra abertura? */
-  /* larg (opcional): a largura NOVA do vão — a LARGURA ARRASTANDO A PONTA confere o vão do tamanho que ele vai ficar */
-  function validar(estado, avaliar, id, paredeId, tVao, larg) {
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    var R = referencias(estado, avaliar, paredeId, id); if (!R) return { ok: false, erro: "Parede não encontrada." };
-    var W = fin(larg) && larg > 0 ? larg : I.largura;
-    var x0 = tVao - W / 2, x1 = tVao + W / 2, h2 = R.L / 2;
-    if (x0 < -h2 - 1e-6 || x1 > h2 + 1e-6) return { ok: false, erro: "A abertura sairia da parede.", motivo: "fora" };
-    var dentro = R.livres.some(function (sp) { return x0 >= sp.a - 1e-6 && x1 <= sp.b + 1e-6; });
-    if (!dentro) return { ok: false, erro: "A abertura entraria na parede que cruza.", motivo: "cruza" };
-    if (I.vao) {
-      var bate = null;
-      R.vaos.forEach(function (v) { if (!bate && x0 < v.x1 - 1e-6 && x1 > v.x0 + 1e-6) bate = v.id; });
-      if (bate) return { ok: false, erro: "Sobreporia outra abertura (" + bate + "): nada foi aplicado.", motivo: "sobrepoe", conflito: bate };
-    }
-    return { ok: true };
-  }
-  function opMover(par, id, t) {
-    var B = BE(), ps = B ? B.posicaoHospedada(par, t) : { x: par.cx, z: par.cz };
-    return { op: "mover", id: id, cx: r4(ps.x), cz: r4(ps.z), host: { id: par.id, t: r6(t) } };
-  }
-  /* a op que leva a abertura a tVao (centro do vão) na parede — ou o erro */
-  function posicionar(estado, avaliar, id, paredeId, tVao) {
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
-    var par = acharCaixa(estado, paredeId); if (!ehParedeReta(par)) return { ok: false, erro: "Parede não encontrada." };
-    var v = validar(estado, avaliar, id, paredeId, tVao); if (!v.ok) return v;
-    return { ok: true, op: opMover(par, id, tVao - I.desl), t: r6(tVao - I.desl), tVao: r6(tVao), paredeId: par.id };
-  }
-
-  /* AS SETAS DO TECLADO (27/10/2026, js/bimsetas.js): o deslocamento (dx, dz) do mundo vira o deslocamento AO LONGO da parede
-     hospedeira (o resto é ignorado: a abertura nunca sai da parede). A mesma `posicionar` do arraste valida (não sai da parede,
-     não entra na que cruza, não sobrepõe outra abertura, fixada não anda). { ok, op, t } | { ok, nada } | { ok:false, erro } */
-  function moverPorDelta(estado, avaliar, id, dx, dz) {
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
-    var u = eixoU(I.parede.rotY), dt = num(dx, 0) * u.x + num(dz, 0) * u.z;
-    if (Math.abs(dt) < 1e-6) return { ok: true, nada: true };
-    var r = posicionar(estado, avaliar, id, I.parede.id, I.t + I.desl + dt);
-    if (!r.ok || !r.op) return { ok: false, erro: r.erro || "Não deu para aplicar." };
-    return { ok: true, op: r.op, t: r.t };
-  }
-
-  /* ------------------------------------------------------------ digitar a cota */
-  /* "0,05" / "0.05" = metros; "5" (inteiro, sem vírgula) = 5 cm (a convenção da cota de boneca/peitoril: o pedreiro
-     fala em centímetro); "5 cm", "50 mm", "0,05 m" respeitam a unidade escrita. null se não for número. */
-  function lerCota(s) {
-    var t = String(s == null ? "" : s).trim().toLowerCase().replace(/\s+/g, "");
-    var m = /^(\d+(?:[.,]\d+)?)(mm|cm|m)?$/.exec(t); if (!m) return null;
-    var v = parseFloat(m[1].replace(",", ".")); if (!isFinite(v)) return null;
-    if (m[2] === "cm") return r6(v / 100);
-    if (m[2] === "mm") return r6(v / 1000);
-    if (m[2] === "m") return r6(v);
-    return /[.,]/.test(m[1]) ? r6(v) : r6(v / 100);
-  }
-  /* a op que deixa a cota do lado ('esq' | 'dir' | 'peitoril') EXATA em v metros */
-  function opDaCota(estado, avaliar, id, lado, v, o) {
-    if (!fin(v) || v < 0) return { ok: false, erro: "Valor inválido para a cota." };
-    var cc = cotas(estado, avaliar, id, o); if (!cc) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    if (lado === "peitoril") return opPeitoril(estado, avaliar, id, v);
-    var ref = cc[lado]; if (!ref) return { ok: false, erro: "Sem referência deste lado." };
-    var I = cc.info, tv = lado === "esq" ? ref.s + v + I.largura / 2 : ref.s - v - I.largura / 2;
-    var r = posicionar(estado, avaliar, id, cc.paredeId, tv);
-    if (!r.ok) return r;
-    r.valor = r6(v); r.lado = lado;
-    return r;
-  }
-  /* o peitoril (janela): o parâmetro de instância Peitoril. Se o vão não for o próprio Peitoril (fórmula), resolve
-     pela reta das duas avaliações — o vão fica com o peitoril pedido. */
-  function opPeitoril(estado, avaliar, id, v) {
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada." };
-    if (!I.peitorilEditavel) return { ok: false, erro: "Esta família não tem o parâmetro Peitoril." };
-    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
-    if (v + I.altura > num(I.parede.altura, 0) + 1e-6) return { ok: false, erro: "Peitoril + altura do vão (" + fmt(v + I.altura) + " m) passam da altura da parede (" + fmt(I.parede.altura) + " m)." };
-    var f = I.f, pv = function (x) { var inst = JSON.parse(JSON.stringify(f.inst || {})); inst.Peitoril = x; var a = avaliar(f.famId, f.tipoId, inst); return a && a.abertura ? num(a.abertura.peitoril, NaN) : (a && a.caixa ? num(a.caixa.y0, NaN) : NaN); };
-    var x = v, p0 = pv(v);
-    if (fin(p0) && Math.abs(p0 - v) > 1e-6) { var p1 = pv(v + 0.1), k = (p1 - p0) / 0.1; if (fin(k) && Math.abs(k) > 1e-6) x = v + (v - p0) / k; }
-    return { ok: true, op: { op: "instancia", id: id, inst: { Peitoril: r6(x) } }, valor: r6(v), lado: "peitoril" };
-  }
-
-  /* ------------------------------------------- LARGURA ARRASTANDO A PONTA (Fase 3, 17/12/2026) */
-  /* Pedido do plano "caminho curto" (Archicad: mover o vértice da porta): a largura muda puxando UMA ombreira; a OUTRA fica onde está.
-     A largura é o parâmetro de TIPO "Largura" da família, gravado SÓ nesta peça em inst.$tipo (o mesmo caminho do js/familia.js que o
-     quadro elétrico já usa): as outras portas do mesmo tipo não mudam. O vão da família é uma fórmula da Largura (porta de giro:
-     Largura + 2×Batente) — o parâmetro sai pela reta de duas avaliações, e a 3ª avaliação confere. UM lote (instância + mover): um Ctrl+Z.
-     ⚠ Peça de TIPO DO PROJETO (tipoNomeado): o replay do js/bimparam.js reescreve inst.$tipo com o tipo — a largura daqui sumiria calada;
-     recusa dizendo onde muda. */
-  var LARG_MIN = 0.30;
-  function comLargura(inst, x, naPeca) { var o = JSON.parse(JSON.stringify(inst || {})), tp = {}; if (naPeca) { o.Largura = r6(x); return o; } Object.keys(o.$tipo || {}).forEach(function (k) { tp[k] = o.$tipo[k]; }); tp.Largura = r6(x); o.$tipo = tp; return o; }
-  function vaoDe(av) { return av && av.abertura && av.abertura.largura > 0 ? { w: num(av.abertura.largura, NaN), d: num(av.abertura.deslocX, 0) } : (av && av.caixa && fin(av.caixa.x0) && fin(av.caixa.x1) ? { w: av.caixa.x1 - av.caixa.x0, d: (av.caixa.x0 + av.caixa.x1) / 2 } : null); }
-  /* a largura pode mudar? { ok, L (o parâmetro), w (o vão) } | { ok:false, erro } */
-  function larguraInfo(estado, avaliar, id) {
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
-    if (I.f.tipoNomeado != null) return { ok: false, erro: "Esta peça segue um tipo do projeto: mude a largura no tipo (Propriedades › Editar tipo)." };
-    var av = typeof avaliar === "function" ? avaliar(I.f.famId, I.f.tipoId, I.f.inst) : null;
-    if (!av || !av.valores || !fin(av.valores.Largura)) return { ok: false, erro: "Esta família não tem o parâmetro Largura." };
-    return { ok: true, I: I, L: av.valores.Largura, w: I.largura };
-  }
-  /* a op que deixa o VÃO com W metros, puxando a ombreira `lado` ('esq' | 'dir'; 'centro' = cresce para os dois lados) */
-  function opLargura(estado, avaliar, id, lado, W) {
-    if (!fin(W) || !(W > 0)) return { ok: false, erro: "Largura inválida." };
-    if (W < LARG_MIN - 1e-9) return { ok: false, erro: "Largura mínima do vão: " + fmt(LARG_MIN) + " m." };
-    var li = larguraInfo(estado, avaliar, id); if (!li.ok) return li;
-    var I = li.I, f = I.f;
-    var naPeca = false;
-    function vao(x) { return vaoDe(avaliar(f.famId, f.tipoId, comLargura(f.inst, x, naPeca))); }
-    var v0 = vao(li.L), v1 = vao(li.L + 0.1); if (!v0 || !v1) return { ok: false, erro: "A família não respondeu à largura." };
-    var k = (v1.w - v0.w) / 0.1;
-    /* a ABERTURA (js/bimvaoparede.js) tem a Largura na própria peça, não no tipo: o $tipo não a mexe */
-    if (fin(k) && Math.abs(k) < 1e-6) { naPeca = true; v0 = vao(li.L); v1 = vao(li.L + 0.1); if (v0 && v1) k = (v1.w - v0.w) / 0.1; }
-    if (!v0 || !fin(k) || Math.abs(k) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
-    var x = r6(li.L + (W - v0.w) / k);
-    if (!(x > 0.05)) return { ok: false, erro: "Largura pequena demais para esta família." };
-    var vN = vao(x); if (!vN || Math.abs(vN.w - W) > 1e-4) return { ok: false, erro: "A família não chega a esta largura (fórmula não linear)." };
-    var tv0 = I.t + I.desl, x0 = tv0 - I.largura / 2, x1 = tv0 + I.largura / 2;
-    var tvN = lado === "esq" ? x1 - W / 2 : (lado === "dir" ? x0 + W / 2 : tv0);
-    var v = validar(estado, avaliar, id, I.parede.id, tvN, W); if (!v.ok) return v;
-    var ops = [{ op: "instancia", id: id, inst: naPeca ? { Largura: x } : { $tipo: comLargura(f.inst, x).$tipo } }], tN = r6(tvN - vN.d);
-    if (Math.abs(tN - I.t) > 1e-6) ops.push(opMover(I.parede, id, tN));
-    return { ok: true, ops: ops, largura: r6(W), param: x, t: tN, tVao: r6(tvN), x0: r6(tvN - W / 2), x1: r6(tvN + W / 2), lado: lado };
-  }
-  /* o ARRASTE da ombreira: o ponto do cursor (mundo) vira a posição da ombreira na parede; a outra fica. o.passo = arredonda a
-     largura (0,01 m; 0 = livre). { ok, ops, largura, … } como o opLargura, ou { ok:false, erro, largura } (a prévia mostra em vermelho) */
-  function arrastarLargura(estado, avaliar, id, lado, p, o) {
-    o = o || {};
-    var I = info(estado, avaliar, id); if (!I || !p) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    var par = I.parede, t = dot(sub(P(p.x, p.z), P(par.cx, par.cz)), eixoU(par.rotY)), tv0 = I.t + I.desl;
-    var fica = lado === "esq" ? tv0 + I.largura / 2 : tv0 - I.largura / 2, W = lado === "esq" ? fica - t : t - fica, passo = num(o.passo, 0.01);
-    if (passo > 0) W = Math.round(W / passo) * passo;
-    W = r6(Math.max(LARG_MIN, W));
-    var r = opLargura(estado, avaliar, id, lado, W); r.largura = W;
-    r.x0 = lado === "esq" ? r6(fica - W) : r6(fica); r.x1 = lado === "esq" ? r6(fica) : r6(fica + W);
-    return r;
-  }
-
-  /* --------------------------------------------------------------- o arraste */
-  /* as paredes para onde a abertura pode passar: COLINEARES encostadas (a continuação) e ADJACENTES (o canto, o T) */
-  function distPontoSeg(p, a, b) {
-    var d = sub(b, a), L2 = dot(d, d); if (L2 < 1e-12) return Math.sqrt(dot(sub(p, a), sub(p, a)));
-    var s = Math.max(0, Math.min(1, dot(sub(p, a), d) / L2)), q = P(a.x + d.x * s, a.z + d.z * s), e = sub(p, q);
-    return Math.sqrt(dot(e, e));
-  }
-  function pontas(c) { var u = eixoU(c.rotY), h = c.comprimento / 2; return [P(c.cx - u.x * h, c.cz - u.z * h), P(c.cx + u.x * h, c.cz + u.z * h)]; }
-  function ligadas(estado, c) {
-    var u = eixoU(c.rotY), n = eixoN(c.rotY), pc = pontas(c), out = [];
-    arr(estado && estado.caixas).forEach(function (W) {
-      if (!W || W.id === c.id || !ehParedeReta(W) || !sobrepoeY(c, W)) return;
-      var uW = eixoU(W.rotY), pw = pontas(W), folga = (c.espessura + W.espessura) / 2 + 0.02;
-      var paralela = Math.abs(u.x * uW.z - u.z * uW.x) < 0.01;
-      if (paralela) {
-        if (Math.abs(dot(sub(P(W.cx, W.cz), P(c.cx, c.cz)), n)) > 0.02) return;   /* paralela mas não colinear */
-        var ta = dot(sub(pw[0], P(c.cx, c.cz)), u), tb = dot(sub(pw[1], P(c.cx, c.cz)), u), lo = Math.min(ta, tb), hi = Math.max(ta, tb);
-        if (lo > c.comprimento / 2 + folga || hi < -c.comprimento / 2 - folga) return;
-        out.push({ parede: W, colinear: true }); return;
-      }
-      var perto = pc.some(function (p) { return distPontoSeg(p, pw[0], pw[1]) <= folga; }) || pw.some(function (p) { return distPontoSeg(p, pc[0], pc[1]) <= folga; });
-      if (perto) out.push({ parede: W, colinear: false });
-    });
-    return out;
-  }
-  /* o trecho livre que contém tv (ou o mais perto) */
-  function trechoDe(R, tv) {
-    var melhor = null, dm = Infinity;
-    R.livres.forEach(function (sp) { var d = tv < sp.a ? sp.a - tv : tv > sp.b ? tv - sp.b : 0; if (d < dm) { dm = d; melhor = sp; } });
-    return melhor;
-  }
-  /* o cursor (p = {x, z} do mundo) → a abertura na parede. o = { paredeId (a parede da vez), agarre (tVao − t do cursor
-     no começo, na parede de origem), tol (encaixe, m), captura (m: o quanto o cursor pode sair da faixa da parede),
-     corte (true: o ponto vem de um corte — troca só para a colinear), semEncaixe } */
-  function arrastar(estado, avaliar, id, p, o) {
-    o = o || {};
-    var I = info(estado, avaliar, id); if (!I) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
-    if (I.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
-    if (!p || !fin(p.x) || !fin(p.z)) return { ok: false, erro: "Sem ponto." };
-    var atual = acharCaixa(estado, o.paredeId != null ? o.paredeId : I.parede.id); if (!ehParedeReta(atual)) atual = I.parede;
-    var cap = fin(o.captura) ? o.captura : 0.25;
-    function local(c) { return { t: dot(sub(p, P(c.cx, c.cz)), eixoU(c.rotY)), w: dot(sub(p, P(c.cx, c.cz)), eixoN(c.rotY)) }; }
-    function naFaixa(c, q) { return Math.abs(q.w) <= c.espessura / 2 + cap && Math.abs(q.t) <= c.comprimento / 2 + 1e-6; }
-    var par = atual, q = local(atual);
-    var dentroAtual = o.corte ? Math.abs(q.t) <= atual.comprimento / 2 : naFaixa(atual, q);
-    if (!dentroAtual) {
-      ligadas(estado, atual).some(function (L) {
-        if (o.corte && !L.colinear) return false;
-        var qw = local(L.parede);
-        if (o.corte ? Math.abs(qw.t) <= L.parede.comprimento / 2 : naFaixa(L.parede, qw)) { par = L.parede; q = qw; return true; }
-        return false;
-      });
-    }
-    var tv = q.t + (par.id === I.parede.id && fin(o.agarre) ? o.agarre : 0), larg = I.largura;
-    var R = referencias(estado, avaliar, par, id), snap = null;
-    if (!o.semEncaixe) {
-      var tol = fin(o.tol) ? o.tol : 0.05, cand = [{ t: 0, k: "meio da parede" }];
-      var sp0 = trechoDe(R, tv); if (sp0) cand.push({ t: (sp0.a + sp0.b) / 2, k: "meio do trecho livre" });
-      R.cruz.forEach(function (c2) {
-        [[c2.f0, "face"], [c2.f1, "face"], [c2.eixo, "eixo"]].forEach(function (k) {
-          cand.push({ t: k[0] + larg / 2, k: k[1] + " da parede " + c2.id }); cand.push({ t: k[0] - larg / 2, k: k[1] + " da parede " + c2.id });
-        });
-      });
-      cand.forEach(function (c3) { var d = Math.abs(c3.t - tv); if (d <= tol && (!snap || d < snap.d)) snap = { t: c3.t, k: c3.k, d: d }; });
-      if (snap) tv = snap.t;
-    }
-    /* presa: dentro do trecho livre (não sai da parede, não entra na que cruza) */
-    var sp = trechoDe(R, tv);
-    if (!sp || sp.b - sp.a < larg - 1e-6) return { ok: false, erro: "A abertura não cabe neste trecho da parede.", paredeId: par.id, tVao: r6(tv), t: r6(tv - I.desl), motivo: "naoCabe" };
-    var tvC = Math.max(sp.a + larg / 2, Math.min(sp.b - larg / 2, tv));
-    if (Math.abs(tvC - tv) > 1e-9) snap = { t: tvC, k: "limite da parede", d: 0 };
-    tv = tvC;
-    var v = validar(estado, avaliar, id, par.id, tv);
-    var res = { ok: v.ok, erro: v.erro || null, conflito: v.conflito || null, paredeId: par.id, trocou: par.id !== I.parede.id, tVao: r6(tv), t: r6(tv - I.desl), snap: snap ? snap.k : null };
-    if (v.ok) res.op = opMover(par, id, tv - I.desl);
-    return res;
-  }
-
-  /* COLOCAR (24/12/2026): a peça que ainda não existe segue o cursor com a mesma conferência do arraste (não sai da parede, não entra na que cruza
-     nem em outra abertura). A prévia e o clique da planta, do corte e do 3D leem DAQUI: contas separadas mostravam a porta num lugar e a punham em
-     outro. Perto do meio do trecho livre ela fica no meio; fora dele, a medida do lado mais perto sai redonda no passo da tela (0,703 m não se marca
-     na obra). ⚠ Sobreposta é RECUSADA: o BimEdit não abre o vão que encavala em outro, e a porta ficava enterrada na parede sem aviso.
-     nova = { famId, tipoId, inst } · p = { x, z } · o = { tol, passo, modos, livre (sem encaixe) }
-     → { ok, motivo, erro, t, tVao, x0, x1, largura, meio, esq, dir } (metros) | null: parede curva ou peça sem vão (quem chama usa o ponto) */
-  var NOVA = "vao-novo";
-  function colocar(estado, avaliar, nova, parede, p, o) {
-    o = o || {};
-    var par = parede && typeof parede === "object" ? parede : acharCaixa(estado, parede); if (!ehParedeReta(par) || !nova || !p) return null;
-    var E = { caixas: arr(estado && estado.caixas), familias: arr(estado && estado.familias).concat([{ id: NOVA, famId: nova.famId, tipoId: nova.tipoId, inst: nova.inst || {}, host: { id: par.id, t: 0 } }]) };
-    var I = info(E, avaliar, NOVA); if (!I || !I.vao) return null;
-    var R = referencias(E, avaliar, par, NOVA), W = I.largura, h2 = R.L / 2, m = o.modos || {}, meio = false, motivo = "", v = null;
-    var tv = Math.max(-h2, Math.min(h2, dot(sub(P(p.x, p.z), P(par.cx, par.cz)), eixoU(par.rotY)))), sp = trechoDe(R, tv);
-    /* ⚠ a folga de 0,6 mm: a posição sai arredondada no milímetro e a face da parede, no décimo dele. Com a peça encostada no canto a face
-       "passava" um fio da ombreira e a medida pulava para a ponta da parede (0,08 no lugar de 0,00) */
-    function dosLados(me, md) {
-      var a = null, b = null;
-      candidatos(R, me).forEach(function (q) { if (q.s <= tv - W / 2 + 6e-4 && (a == null || q.s > a)) a = q.s; });
-      candidatos(R, md).forEach(function (q) { if (q.s >= tv + W / 2 - 6e-4 && (b == null || q.s < b)) b = q.s; });
-      return { a: a, b: b, esq: a == null ? null : tv - W / 2 - a, dir: b == null ? null : b - tv - W / 2 };
-    }
-    /* o espaço entre as aberturas vizinhas: com o mouse AO LADO de uma janela a peça encosta nela; só em cima dela é que o lugar está ocupado */
-    var em = null, ea = sp ? sp.a : 0, eb = sp ? sp.b : 0;
-    if (sp) R.vaos.forEach(function (q) { if (tv > q.x0 && tv < q.x1) em = q.id; else if (q.x1 <= tv) ea = Math.max(ea, q.x1); else eb = Math.min(eb, q.x0); });
-    if (!sp || sp.b - sp.a < W - 1e-6) motivo = "naoCabe";
-    else if (em || eb - ea < W - 1e-6) { motivo = em ? "sobrepoe" : "naoCabe"; tv = Math.max(sp.a + W / 2, Math.min(sp.b - W / 2, tv)); }
-    else {
-      tv = Math.max(ea + W / 2, Math.min(eb - W / 2, tv));
-      v = validar(E, avaliar, NOVA, par.id, tv); if (!v.ok) motivo = v.motivo || "naoCabe";
-      else if (!o.livre) {
-        var f = dosLados("face", "face"), c = f.a != null && f.b != null ? (f.a + f.b) / 2 : null, passo = num(o.passo, 0);
-        if (c != null && Math.abs(c - tv) <= num(o.tol, 0)) { tv = c; meio = true; }
-        else if (passo > 0) {
-          var k = dosLados(modoOk(m.esq), modoOk(m.dir)), naEsq = k.esq != null && (k.dir == null || k.esq <= k.dir), d = naEsq ? k.esq : k.dir;
-          if (d != null) {
-            var dn = Math.round(d / passo) * passo - d, t2 = tv + (naEsq ? dn : -dn);
-            if (validar(E, avaliar, NOVA, par.id, t2).ok) tv = t2;
-          }
-        }
-      }
-    }
-    var t = Math.round((tv - I.desl) * 1000) / 1000; tv = t + I.desl;
-    var L = dosLados(modoOk(m.esq), modoOk(m.dir));
-    return { ok: !motivo, motivo: motivo, t: t, tVao: r6(tv), x0: r6(tv - W / 2), x1: r6(tv + W / 2), largura: W, meio: meio, esq: L.esq == null ? null : r6(Math.max(0, L.esq)), dir: L.dir == null ? null : r6(Math.max(0, L.dir)),
-             erro: !motivo ? "" : motivo === "sobrepoe" ? "Já existe uma porta ou janela neste lugar da parede." : "O vão de " + fmt(W) + " m não cabe neste trecho da parede." };
-  }
-  /* o passo da medida conforme o zoom: pelo menos 3 pixels por passo (de longe, de 10 em 10 cm; de perto, de 1 em 1) */
-  function passoDaTela(mPorPx) { var x = 3 * num(mPorPx, 0); return x <= 0.01 ? 0.01 : x <= 0.05 ? 0.05 : 0.1; }
-
-  /* a abertura cujo VÃO (entre as ombreiras, de face a face da parede) contém o ponto da planta; yCorte = a altura do
-     plano de corte da planta (a parede tem de passar por ele) — null se nenhuma */
-  function naPlanta(estado, avaliar, p, yCorte) {
-    var achou = null;
-    arr(estado && estado.familias).some(function (f) {
-      var I = f && f.host ? info(estado, avaliar, f.id) : null; if (!I || !I.vao) return false;
-      if (fin(yCorte)) { var fy = faixaY(I.parede); if (yCorte < fy[0] - 1e-6 || yCorte > fy[1] + 1e-6) return false; }
-      var par = I.parede, q = sub(p, P(par.cx, par.cz)), t = dot(q, eixoU(par.rotY)), w = dot(q, eixoN(par.rotY)), tv = I.t + I.desl;
-      if (Math.abs(t - tv) <= I.largura / 2 && Math.abs(w) <= par.espessura / 2 + 0.02) { achou = f.id; return true; }
-      return false;
-    });
-    return achou;
-  }
-
-  /* =================================================================
-   * PAREDES (pedido do Rogério, 18/10/2026: "clico na parede, naquela cota 1,56, digito 2 e ela se move para ficar
-   * 2 m livres"): as cotas temporárias até a parede PARALELA mais perto de cada lado (face a face = vão livre, ou
-   * núcleo, ou eixo) e a op que leva o vão ao valor digitado — a parede anda PARALELA; as ligadas nas pontas esticam
-   * (js/bimvinculos.js, o mesmo do arrastar), portas e janelas acompanham; se quebrar algo, não aplica.
-   * Lados: "n+" / "n-" = o sentido da normal da parede (eixoN do rotY). Cota de parede em METROS ("2" = 2 m).
-   * ================================================================= */
-  function PR() { return dep("BimPrecisao", "./bimprecisao.js"); }
-  function VIN() { return dep("BimVinculos", "./bimvinculos.js"); }
-  /* a referência da parede c do lado sg (+1/−1, no n DELA): face, núcleo ou eixo */
-  function refPropria(c, modo, sg) {
-    if (modo === "eixo") return 0;
-    if (modo === "nucleo") { var no = nucleoOff(c); return sg > 0 ? no[1] : no[0]; }
-    return sg * c.espessura / 2;
-  }
-  function cotasParede(estado, id, o) {
-    o = o || {};
-    var P0 = acharCaixa(estado, id); if (!ehParedeReta(P0)) return null;
-    var dx0 = fin(o.dx) ? o.dx : 0, dz0 = fin(o.dz) ? o.dz : 0;   /* o arraste em andamento: a parede deslocada */
-    var P_ = JSON.parse(JSON.stringify(P0)); P_.cx += dx0; P_.cz += dz0;
-    var u = eixoU(P_.rotY), n = eixoN(P_.rotY), C = P(P_.cx, P_.cz), h2 = P_.comprimento / 2, viz = {};
-    arr(estado && estado.caixas).forEach(function (W) {
-      if (!W || W.id === id || !ehParedeReta(W) || !sobrepoeY(P_, W)) return;
-      var uW = eixoU(W.rotY); if (Math.abs(u.x * uW.z - u.z * uW.x) > 0.01) return;   /* só a paralela */
-      var d = dot(sub(P(W.cx, W.cz), C), n); if (Math.abs(d) < 1e-4) return;          /* colinear: é continuação */
-      var pw = pontas(W), a = dot(sub(pw[0], C), u), b = dot(sub(pw[1], C), u), lo = Math.max(-h2, Math.min(a, b)), hi = Math.min(h2, Math.max(a, b));
-      if (hi - lo < 0.05) return;                                                     /* não ficam frente a frente */
-      var lado = d > 0 ? "n+" : "n-";
-      if (!viz[lado] || Math.abs(d) < Math.abs(viz[lado].d)) viz[lado] = { W: W, d: d, lo: lo, hi: hi };
-    });
-    var m = o.modos || {}, out = { id: id, parede: P_, base: num(P_.cy, 0) - num(P_.altura, 0) / 2, lados: {} };
-    ["n+", "n-"].forEach(function (lado) {
-      var v = viz[lado]; if (!v) return;
-      var sg = lado === "n+" ? 1 : -1, modo = modoOk(m[lado]), W = v.W, sgW = dot(eixoN(W.rotY), n) >= 0 ? 1 : -1;
-      var sP = refPropria(P_, modo, sg), sW;
-      if (modo === "eixo") sW = v.d;
-      else {
-        var offs = modo === "nucleo" ? nucleoOff(W) : [-W.espessura / 2, W.espessura / 2], vals = offs.map(function (x) { return v.d + sgW * x; });
-        sW = sg > 0 ? Math.min(vals[0], vals[1]) : Math.max(vals[0], vals[1]);   /* a face de W virada para P */
-      }
-      out.lados[lado] = { valor: r6(sg * (sW - sP)), sP: r6(sP), sW: r6(sW), ref: W.id, modo: modo, t: r6((v.lo + v.hi) / 2), lo: r6(v.lo), hi: r6(v.hi), sg: sg };
-    });
-    return out;
-  }
-  /* as aberturas que ficam fora da própria parede (ou encavaladas) num estado — para comparar antes × depois */
-  function aberturasRuins(estado, avaliar) {
-    var ruins = {};
-    arr(estado && estado.familias).forEach(function (f) {
-      var I = f && f.host ? info(estado, avaliar, f.id) : null; if (!I || !I.vao) return;
-      var tv = I.t + I.desl, h2 = I.parede.comprimento / 2;
-      if (tv - I.largura / 2 < -h2 - 1e-6 || tv + I.largura / 2 > h2 + 1e-6) ruins[f.id] = "fora";
-    });
-    var B = BE(); if (B && B.vaosDasParedes) { try { var vz = B.vaosDasParedes(estado, avaliar); Object.keys(vz).forEach(function (k) { arr(vz[k].conflitos).forEach(function (c) { ruins[c] = "encavalada"; }); }); } catch (e) {} }
-    return ruins;
-  }
-  /* a op que deixa a cota do lado EXATA em v metros. o = { modos, ops (a lista de ops do editor: com ela o
-     resultado é refeito e conferido — abertura fora da parede ou parede sobreposta = não aplica), novoId } */
-  function opDaCotaParede(estado, avaliar, id, lado, v, o) {
-    o = o || {};
-    if (!fin(v) || v < 0) return { ok: false, erro: "Valor inválido para a cota (metros, 0 ou mais)." };
-    var cc = cotasParede(estado, id, o); if (!cc) return { ok: false, erro: "Não é uma parede reta." };
-    var r = cc.lados[lado]; if (!r) return { ok: false, erro: "Não há parede paralela deste lado." };
-    var P0 = acharCaixa(estado, id); if (P0.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes." };
-    var desl = r.sg * (r.valor - v), n = eixoN(P0.rotY);   /* andar Δ para o vizinho encurta o vão em Δ */
-    var outro = cc.lados[lado === "n+" ? "n-" : "n+"];
-    if (outro && outro.valor + r.sg * desl < -1e-6) return { ok: false, erro: "A parede passaria por cima da parede " + outro.ref + " do outro lado: nada foi aplicado.", motivo: "sobrepoe" };
-    var T = { tipo: "mover", dx: r6(n.x * desl), dz: r6(n.z * desl) };
-    if (Math.abs(desl) < 1e-7) return { ok: true, op: null, T: T, valor: r6(v), nada: true };
-    var rm = moverParede(estado, avaliar, id, T, o); if (rm.ok) rm.valor = r6(v);
-    return rm;
-  }
-  /* a parede id transladada por T (paralela): a op com os vínculos + a conferência (parede paralela que ela
-     atravessaria ou em que encostaria por dentro; abertura que sai da parede no estado refeito) */
-  function moverParede(estado, avaliar, id, T, o) {
-    o = o || {};
-    var P0 = acharCaixa(estado, id); if (!ehParedeReta(P0)) return { ok: false, erro: "Não é uma parede reta." };
-    if (P0.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes." };
-    var nP = eixoN(P0.rotY), desl = T.dx * nP.x + T.dz * nP.z, C0 = P(P0.cx, P0.cz), C1 = P(P0.cx + T.dx, P0.cz + T.dz), uP = eixoU(P0.rotY), h2 = P0.comprimento / 2, bate = null;
-    arr(estado && estado.caixas).forEach(function (W) {
-      if (bate || !W || W.id === id || !ehParedeReta(W) || !sobrepoeY(P0, W)) return;
-      var uW = eixoU(W.rotY); if (Math.abs(uP.x * uW.z - uP.z * uW.x) > 0.01) return;
-      var pw = pontas(W), a = dot(sub(pw[0], C0), uP), b = dot(sub(pw[1], C0), uP), sl = dot(sub(C1, C0), uP);
-      if (Math.min(h2 + sl, Math.max(a, b)) - Math.max(-h2 + sl, Math.min(a, b)) < 0.05) return;
-      var d0 = dot(sub(P(W.cx, W.cz), C0), nP), d1 = dot(sub(P(W.cx, W.cz), C1), nP), folga = Math.abs(d1) - (P0.espessura + W.espessura) / 2;
-      if (Math.abs(d0) < 1e-4) return;
-      if ((d0 > 0) !== (d1 > 0) || folga < -1e-6) bate = W.id;
-    });
-    if (bate) return { ok: false, erro: "A parede passaria por cima da parede " + bate + ": nada foi aplicado.", motivo: "sobrepoe", conflito: bate };
-    var Pr = PR(); if (!Pr || !Pr.opTransformar) return { ok: false, erro: "O motor de precisão (js/bimprecisao.js) não carregou." };
-    var nid = typeof o.novoId === "function" ? o.novoId : (function () { var k = 0; return function (pre) { return (pre || "v") + "cp" + (++k); }; })();
-    var t0 = Pr.opTransformar(estado, [id], T, false, nid); if (!t0 || t0.erro) return { ok: false, erro: (t0 && t0.erro) || "Não deu para mover." };
-    var V = VIN(), res = null; try { res = V && V.propagar ? V.propagar(estado, t0.op, { novoId: nid }) : null; } catch (eV) { res = null; }
-    var op = res && res.op ? res.op : t0.op, avisos = res ? arr(res.avisos).slice() : [];
-    /* conferir no estado REFEITO: abertura que sai da parede (a vizinha encurtou) ou que encavala = não aplica */
-    if (Array.isArray(o.ops) && BE()) {
-      var antes = aberturasRuins(estado, avaliar), depois = null;
-      try { depois = aberturasRuins(BE().aplicar(o.ops.concat([op])), avaliar); } catch (eA) { depois = null; }
-      if (depois) { var novos = Object.keys(depois).filter(function (k) { return !antes[k]; }); if (novos.length) return { ok: false, erro: "A abertura " + novos.join(", ") + " ficaria fora da parede (a vizinha encurta): nada foi aplicado.", motivo: "abertura", aberturas: novos }; }
-    }
-    return { ok: true, op: op, T: T, desl: r6(desl), avisos: avisos, acompanharam: res ? arr(res.acompanharam).slice() : [] };
-  }
-  /* a COTA PERMANENTE (js/bimanot.js) que pega a parede: o deslocamento (ao longo da normal dela) para o trecho i
-     valer `novo`. med = o medirCota do item (geo.n, geo.ts), refs = as refs do item. Planta: desenho = mundo (x, z). */
-  function deslocPorCotaPermanente(estado, id, refs, med, i, novo) {
-    var P0 = acharCaixa(estado, id); if (!ehParedeReta(P0) || !med || !med.ok || !med.geo || !fin(novo) || novo < 0) return null;
-    var R = arr(refs), a = R[i], b = R[i + 1]; if (!a || !b) return null;
-    var ea = String(a.el) === String(id), eb = String(b.el) === String(id); if (ea === eb) return null;   /* nenhuma ou as duas na parede */
-    var j = ea ? i : i + 1, k = ea ? i + 1 : i, ts = med.geo.ts, nm = med.geo.n, nW = eixoN(P0.rotY);
-    var atual = Math.abs(ts[j] - ts[k]), sgn = ts[j] - ts[k] >= 0 ? 1 : -1, nd = nW.x * nm[0] + nW.z * nm[1];
-    if (Math.abs(nd) < 0.3) return null;   /* a cota não mede na direção em que a parede anda */
-    var kk = sgn * (novo - atual) / nd;
-    return { desl: r6(kk), dx: r6(nW.x * kk), dz: r6(nW.z * kk), atual: r6(atual) };
-  }
-
-  var BimVaoArr = {
-    VERSAO: 1, naPlanta: naPlanta,
-    cotasParede: cotasParede, opDaCotaParede: opDaCotaParede, moverParede: moverParede, deslocPorCotaPermanente: deslocPorCotaPermanente, aberturasRuins: aberturasRuins, MODOS: MODOS, ROT_MODO: ROT_MODO,
-    info: info, referencias: referencias, cotas: cotas, validar: validar, posicionar: posicionar, moverPorDelta: moverPorDelta,
-    opDaCota: opDaCota, opPeitoril: opPeitoril, arrastar: arrastar, colocar: colocar, passoDaTela: passoDaTela, ligadas: ligadas, lerCota: lerCota, fmt: fmt,
-    larguraInfo: larguraInfo, opLargura: opLargura, arrastarLargura: arrastarLargura, LARG_MIN: LARG_MIN
-  };
-
-  /* =================================================================
-   * A TELA (navegador)
-   * ================================================================= */
-  if (typeof document !== "undefined") {
-    var CHAVE = "orcapro:bim:vao-ref:v1";
-    var CHAVE_P = "orcapro:bim:parede-ref:v1";   /* a referência das cotas de parede (n+ / n−) */   /* a referência escolhida de cada lado (preferência do aparelho) */
-    var NS = "http://www.w3.org/2000/svg";
-    function B() { return global.BIM || null; }
-    function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) {} }
-    function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-    function modelador() { try { return !!(global.BimPrevia && global.BimPrevia.modelador()); } catch (e) { return false; } }
-    /* as setas (SVG, giram com a parede): ⇅ atravessa a parede (dentro/fora), ⇄ corre ao longo dela (mão) */
-    var ICONE = {
-      fora: '<svg xmlns="' + NS + '" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M6 17V3M3 6l3-3 3 3M14 3v14M11 14l3 3 3-3"/></svg>',
-      mao: '<svg xmlns="' + NS + '" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M3 6h14M14 3l3 3-3 3M17 14H3M6 11l-3 3 3 3"/></svg>'
-    };
-    var UI = {
-      _id: null, _a: null, _el: null, _laco: null, _cc: null, _idP: null, _ccP: null, _arrP: null,
-      /* a referência de cada lado da cota de PAREDE (n+ / n−): face (vão livre), núcleo ou eixo — gravada no aparelho */
-      modosParede: function (novo) {
-        var m = { "n+": "face", "n-": "face" };
-        try { var g = JSON.parse(global.localStorage.getItem(CHAVE_P) || "null"); if (g) { m["n+"] = modoOk(g["n+"]); m["n-"] = modoOk(g["n-"]); } } catch (e) {}
-        if (novo) { if (novo["n+"]) m["n+"] = modoOk(novo["n+"]); if (novo["n-"]) m["n-"] = modoOk(novo["n-"]); try { global.localStorage.setItem(CHAVE_P, JSON.stringify(m)); } catch (e2) {} }
-        return m;
-      },
-      _paredeSel: function (E, id) { var c = acharCaixa(E, id); return modelador() && ehParedeReta(c) ? c : null; },
-      _ccAtual: function () { return this._a ? this._a.cc : (this._cc || this._ccP); },
-      modos: function (novo) {
-        var m = { esq: "face", dir: "face" };
-        try { var g = JSON.parse(global.localStorage.getItem(CHAVE) || "null"); if (g) { m.esq = modoOk(g.esq); m.dir = modoOk(g.dir); } } catch (e) {}
-        if (novo) { if (novo.esq) m.esq = modoOk(novo.esq); if (novo.dir) m.dir = modoOk(novo.dir); try { global.localStorage.setItem(CHAVE, JSON.stringify(m)); } catch (e2) {} }
-        return m;
-      },
-      _est: function () { var b = B(); try { var e = b && b.editarEstado ? b.editarEstado() : null; return e ? e.estado : null; } catch (x) { return null; } },
-      _aval: function () { var b = B(); return function (f, t, i) { return b && b.familiaAvaliar ? b.familiaAvaliar(f, t, i) : null; }; },
-      /* a família é uma abertura que este módulo cuida (o js/bimprecisaoui.js deixa as cotas dela para cá) */
-      /* → "vao" (porta/janela: as cotas são todas daqui) | "parede" (as de lado — n+/n− — são daqui) | "" */
-      cuida: function (estado, id) { if (!modelador()) return ""; if (info(estado, this._aval(), id)) return "vao"; return this._paredeSel(estado, id) ? "parede" : ""; },
-      pode: function (uid) {
-        var s = String(uid || ""); if (!/^edit:/.test(s) || !modelador()) return false;
-        var E = this._est(); if (!E) return false;
-        var I = info(E, this._aval(), s.slice(5)); return !!(I && !I.fixo);
-      },
-      /* ---------------- seleção e redesenho */
-      aoSelecionar: function (uids) {
-        var u = arr(uids).length === 1 ? String(uids[0]) : null, E = u && /^edit:/.test(u) ? this._est() : null;
-        this._id = E && modelador() && info(E, this._aval(), u.slice(5)) ? u.slice(5) : null;
-        this._idP = !this._id && E && this._paredeSel(E, u.slice(5)) ? u.slice(5) : null;   /* PAREDE: as cotas até as paralelas */
-        this._arrP = null;
-        this._fecharCampo(); this.atualizar();
-      },
-      aposRebuild: function () {
-        var E = this._est();
-        if (this._id && (!E || !info(E, this._aval(), this._id))) this._id = null;
-        if (this._idP && (!E || !this._paredeSel(E, this._idP))) this._idP = null;
-        this.atualizar();
-      },
-      atualizar: function () {
-        var E = this._id || this._idP ? this._est() : null;
-        this._cc = E && this._id ? cotas(E, this._aval(), this._id, { modos: this.modos() }) : null;
-        this._ccP = E && this._idP ? cotasParede(E, this._idP, { modos: this.modosParede(), dx: this._arrP ? this._arrP.dx : 0, dz: this._arrP ? this._arrP.dz : 0 }) : null;
-        if (this._ccP && !Object.keys(this._ccP.lados).length && !this._perms(E).length) this._ccP = null;
-        this.desenhar();
-      },
-      /* ARRASTAR A PAREDE (o arraste de sempre: js/bimselecao.js na planta, js/bimprecisaoui.js no 3D): as cotas ao vivo */
-      arrasteParede: function (id, dx, dz) {
-        if (id == null || String(id) !== String(this._idP)) { if (this._arrP) { this._arrP = null; this.atualizar(); } return; }
-        this._arrP = { dx: num(dx, 0), dz: num(dz, 0) }; this.atualizar();
-      },
-      /* as COTAS PERMANENTES da vista ativa que pegam a parede selecionada (planta): [{ id, i, valor, med, refs }] */
-      _perms: function (E) {
-        var id = this._idP, vis = this._vista(), A7 = global.BimAnotP7, out = [];
-        if (!id || !E || vis === "3d" || !A7 || !A7.medirCota || this._arrP) return out;
-        var def = this._def(vis); if (!def || def.tipo !== "planta" || def.p6 === "forro" || def.p6base === "forro") return out;
-        arr(E.anot2d && E.anot2d.itens).forEach(function (it) {
-          if (!it || it.tipo !== "cota" || it.vista !== vis || !arr(it.refs).some(function (r) { return r && String(r.el) === String(id); })) return;
-          if (it.cota !== "linear" && it.cota !== "alinhada") return;
-          var m = null; try { m = A7.medirCota(E, it, { corte: false, vista: vis }); } catch (e) { m = null; }
-          if (!m || !m.ok || !m.segs) return;
-          m.segs.forEach(function (sgm, i) {
-            var d = deslocPorCotaPermanente(E, id, it.refs, m, i, sgm.valor); if (!d) return;
-            out.push({ id: it.id, i: i, valor: sgm.valor, med: m, refs: it.refs });
-          });
-        });
-        return out;
-      },
-      /* a projeção da vista ativa (o mesmo do js/biminstcon.js): 3D (BIM.telaDe) ou 2D (o SVG da planta/corte) */
-      _vista: function () {
-        var tela = document.querySelector('.bim-tela[data-ativa="1"]'), vis = tela ? tela.getAttribute("data-vista") : "3d";
-        return vis || "3d";
-      },
-      _def: function (vis) { var D = global.Bim2D; return D && D.def ? D.def(vis) : null; },
-      _svgDe: function (vis) { var D = global.Bim2D, c = D && D._cache ? D._cache[vis] : null; return c && (c.svg || (c.el && c.el.querySelector ? c.el.querySelector("svg") : null)); },
-      _noDesenho: function (def, p) {
-        var K = global.BimInstCon; if (K && K.noDesenho) return K.noDesenho(def, p);
-        if (def && def.tipo === "planta") return def.p6 === "forro" || def.p6base === "forro" ? { x: -p.x, y: p.z } : { x: p.x, y: p.z };
-        return null;
-      },
-      _projetor: function () {
-        var vis = this._vista(), b = B();
-        if (vis !== "3d") {
-          var sv = this._svgDe(vis), def = this._def(vis), self = this;
-          if (!sv || !sv.getScreenCTM || !def) return null;
-          var ctm = sv.getScreenCTM(); if (!ctm) return null;
-          var rc = sv.getBoundingClientRect(); if (!(rc.width > 0)) return null;
-          return { vista: vis, tipo: def.tipo === "planta" ? "planta" : "corte", rc: rc,
-            f: function (p) { var d = self._noDesenho(def, p); if (!d) return null; var pt = sv.createSVGPoint(); pt.x = d.x; pt.y = d.y; var q = pt.matrixTransform(ctm); return { x: q.x, y: q.y }; } };
-        }
-        var cv = document.querySelector('canvas[data-bim-nav="1"]'), rc3 = cv ? cv.getBoundingClientRect() : null;
-        if (!b || !b.telaDe || !rc3 || !(rc3.width > 0)) return null;
-        return { vista: "3d", tipo: "3d", rc: rc3, f: function (p) { var q = b.telaDe(p.x, p.y, p.z); return q && !q.atras ? q : null; } };
-      },
-      /* o lado da parede virado para a câmera (3D): as cotas ficam na face que se vê */
-      _ladoCam: function (par) {
-        try { var F = B().renderFonte(), cp = F && F.camera ? F.camera.position : null; if (cp) return dot(sub(P(cp.x, cp.z), P(par.cx, par.cz)), eixoN(par.rotY)) >= 0 ? 1 : -1; } catch (e) {}
-        return 1;
-      },
-      /* as LINHAS (mundo) e os RÓTULOS das cotas para a vista: { linhas:[[a,b,cls]], rotulos:[{lado,p,valor}], alcas:[{lado,p,modo}], vao:[pts] } */
-      _geometria: function (cc, tipo, previa) {
-        var par = cc.parede, u = eixoU(par.rotY), n = eixoN(par.rotY), C = P(par.cx, par.cz), e2 = par.espessura / 2, I = cc.info;
-        var y0 = cc.base + I.peitoril, y1 = y0 + I.altura, ym = (y0 + y1) / 2, sg = tipo === "3d" ? this._ladoCam(par) : 1;
-        function M(t, w, y) { return { x: C.x + u.x * t + n.x * w, y: y, z: C.z + u.z * t + n.z * w }; }
-        var g = { linhas: [], rotulos: [], alcas: [], vao: [] }, off = tipo === "planta" ? e2 + 0.35 : sg * (e2 + 0.01), yc = tipo === "planta" ? cc.base : ym;
-        [["esq", cc.esq, cc.x0], ["dir", cc.dir, cc.x1]].forEach(function (k) {
-          var r = k[1]; if (!r) return;
-          g.linhas.push([M(r.s, off, yc), M(k[2], off, yc), "cota"]);
-          if (tipo === "planta") { g.linhas.push([M(r.s, e2 * 0.6, yc), M(r.s, off + 0.08, yc), "chamada"]); g.linhas.push([M(k[2], e2 * 0.6, yc), M(k[2], off + 0.08, yc), "chamada"]); }
-          else { g.linhas.push([M(r.s, off, yc - 0.08), M(r.s, off, yc + 0.08), "chamada"]); g.linhas.push([M(k[2], off, yc - 0.08), M(k[2], off, yc + 0.08), "chamada"]); }
-          g.rotulos.push({ lado: k[0], p: M((r.s + k[2]) / 2, off, yc), valor: r.valor, a: M(r.s, off, yc), b: M(k[2], off, yc) });
-          g.alcas.push({ lado: k[0], p: M(r.s, off, yc), modo: r.modo });
-        });
-        if (tipo !== "planta" && (I.peitoril > 0.005 || I.peitorilEditavel)) {
-          var tp = cc.x0 + Math.min(0.15, I.largura / 4);
-          g.linhas.push([M(tp, off, cc.base), M(tp, off, y0), "cota"]);
-          g.linhas.push([M(tp - 0.08, off, cc.base), M(tp + 0.08, off, cc.base), "chamada"]);
-          g.rotulos.push({ lado: "peitoril", p: M(tp, off, (cc.base + y0) / 2), valor: I.peitoril });
-        }
-        /* SETAS DE INVERTER (js/vaoinverter.js): ⇅ dentro/fora na face da parede, ⇄ mão ao longo do vão — onde as cotas não passam */
-        g.setas = [];
-        if (!previa) {
-          var tc = (cc.x0 + cc.x1) / 2;
-          /* ⇅ junto à ombreira direita (não cobre o corpo da porta, que se clica e se arrasta); ⇄ no meio, fora da linha das cotas */
-          if (tipo === "planta") { g.setas.push({ id: "fora", p: M(cc.x1 + 0.22, -(e2 + 0.20), yc) }); g.setas.push({ id: "mao", p: M(tc, e2 + 0.35, yc) }); }
-          else { g.setas.push({ id: "fora", p: M(cc.x1 + 0.22, off, y0 + 0.30) }); g.setas.push({ id: "mao", p: M(tc, off, y1 + 0.16) }); }
-          g.eixo = { a: M(0, 0, yc), b: M(1, 0, yc) };
-          /* LARGURA ARRASTANDO A PONTA: uma alça quadrada em cada ombreira (planta: no eixo da parede; 3D/corte: no meio da altura do vão) */
-          g.bordas = [{ lado: "esq", p: M(cc.x0, tipo === "planta" ? 0 : off, tipo === "planta" ? yc : ym) }, { lado: "dir", p: M(cc.x1, tipo === "planta" ? 0 : off, tipo === "planta" ? yc : ym) }];
-        }
-        if (previa) g.vao = tipo === "planta" ? [M(cc.x0, -e2, yc), M(cc.x1, -e2, yc), M(cc.x1, e2, yc), M(cc.x0, e2, yc)] : [M(cc.x0, off, y0), M(cc.x1, off, y0), M(cc.x1, off, y1), M(cc.x0, off, y1)];
-        return g;
-      },
-      _camada: function () {
-        if (!this._el) {
-          var el = document.createElement("div"); el.className = "bim-vao-cotas"; el.setAttribute("data-bim-vao", "1");
-          el.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:40;pointer-events:none";
-          el.innerHTML = '<svg xmlns="' + NS + '" style="position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none"></svg>';
-          document.body.appendChild(el); this._el = el; this._ligarEventos(el);
-        }
-        return this._el;
-      },
-      desenhar: function () {
-        var el = this._camada(), cc = this._ccAtual(), ehP = !!(cc && cc.lados), E0 = ehP ? this._est() : null;
-        Array.prototype.slice.call(el.querySelectorAll("[data-vao-cota],[data-vao-alca],[data-vao-perm],[data-vao-inv],[data-vao-borda]")).forEach(function (b) { if (!b.querySelector("input")) b.parentNode.removeChild(b); });
-        if (!cc) { el.querySelector("svg").innerHTML = ""; el.style.display = "none"; this._pararLaco(); return; }
-        el.style.display = "";
-        var self = this, arrastando = !!this._a;
-        (ehP ? ["n+", "n-"] : ["esq", "dir", "peitoril"]).forEach(function (lado) {
-          if (el.querySelector('[data-vao-cota="' + lado + '"] input')) return;
-          var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-vao-cota", lado);
-          b.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:" + (arrastando ? "none" : "auto") + ";padding:1px 6px;border-radius:4px;border:1px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:600 12px/1.3 sans-serif;cursor:text;white-space:nowrap;display:none";
-          b.title = ehP ? "Vão até a parede paralela — clique e digite em metros (2 = 2,00 m): a parede selecionada anda" : lado === "peitoril" ? "Peitoril — clique e digite (5 = 5 cm; 1,10 = 1,10 m)" : "Distância " + (lado === "esq" ? "à esquerda" : "à direita") + " — clique e digite (5 = 5 cm; 0,05 = 0,05 m)";
-          b.setAttribute("aria-label", b.title);
-          el.appendChild(b);
-        });
-        (ehP ? ["n+", "n-"] : ["esq", "dir"]).forEach(function (lado) {
-          var a = document.createElement("button"); a.type = "button"; a.setAttribute("data-vao-alca", lado);
-          a.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:" + (arrastando ? "none" : "auto") + ";width:16px;height:16px;padding:0;border-radius:50%;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:700 9px/12px sans-serif;cursor:pointer;display:none";
-          el.appendChild(a);
-        });
-        if (!ehP && !arrastando && !this._b && this._larguraOk()) ["esq", "dir"].forEach(function (lado) {
-          var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-vao-borda", lado);
-          b.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;width:12px;height:12px;padding:0;border-radius:2px;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);cursor:ew-resize;display:none;touch-action:none";
-          b.title = "Largura do vão — arraste a ombreira (a outra fica); clique para as opções ou para digitar a largura";
-          b.setAttribute("aria-label", "Ombreira " + (lado === "esq" ? "esquerda" : "direita") + ": arraste para mudar a largura");
-          el.appendChild(b);
-        });
-        if (!ehP && !arrastando) this.acoes().forEach(function (ac) {
-          var b = document.createElement("button"); b.type = "button"; b.tabIndex = -1; b.setAttribute("data-vao-inv", ac.id); b.setAttribute("data-valor", ac.valor ? "1" : "0");
-          b.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;width:26px;height:26px;padding:0;border-radius:50%;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);cursor:pointer;display:none;box-shadow:0 1px 4px rgba(0,0,0,.25);line-height:0";
-          b.title = ac.rotulo + " — " + ac.dica + " (" + (ac.id === "fora" ? "espaço" : "Shift+espaço") + "; Ctrl+Z desfaz)";
-          b.setAttribute("aria-label", ac.rotulo);
-          b.innerHTML = ICONE[ac.id];
-          el.appendChild(b);
-        });
-        if (ehP && !arrastando) this._perms(E0).forEach(function (q) {
-          var k = q.id + "|" + q.i; if (el.querySelector('[data-vao-perm="' + k.replace(/"/g, "") + '"] input')) return;
-          var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-vao-perm", k); b.setAttribute("data-valor", String(q.valor));
-          b.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;padding:0 4px;border-radius:3px;border:1px dashed var(--aco,#2d6a9c);background:transparent;color:transparent;font:600 12px/1.3 sans-serif;cursor:text;white-space:nowrap;display:none";
-          b.title = "Cota da parede selecionada — clique e digite em metros: a parede anda"; b.setAttribute("aria-label", b.title); b.textContent = fmt(q.valor);
-          el.appendChild(b);
-        });
-        this.posicionar();
-        if (!this._laco && typeof requestAnimationFrame === "function") {
-          var passo = function () { if (!self._ccAtual()) { self._laco = null; return; } self.posicionar(); self._laco = requestAnimationFrame(passo); };
-          this._laco = requestAnimationFrame(passo);
-        }
-      },
-      _pararLaco: function () { if (this._laco && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this._laco); this._laco = null; },
-      /* uma ferramenta armada (cota, texto, parede, porta…) — as cotas da abertura saem da frente: o clique é dela */
-      _ferramentaArmada: function () {
-        try { if (global.BimAnot2DUI && global.BimAnot2DUI._f) return true; } catch (e) {}
-        try { if (global.BimPlantaModelar && global.BimPlantaModelar.ferramenta && global.BimPlantaModelar.ferramenta()) return true; } catch (e2) {}
-        try { var pz = B() && B().precisao ? B().precisao() : null; if (pz && pz.ferramenta && pz.ferramenta()) return true; } catch (e3) {}
-        try { var ed = B() && B().planta2d ? B().planta2d() : null, tr = ed && ed.traco ? ed.traco() : null; if (tr && tr.on && tr.sub) return true; } catch (e4) {}
-        return false;
-      },
-      posicionar: function () {
-        var el = this._el, cc = this._ccAtual(); if (!el || !cc) return;
-        var pj = this._ferramentaArmada() && !this._a ? null : this._projetor(), svg = el.querySelector("svg");
-        /* PAREDE no 3D: a tela é a de sempre (js/bimprecisaoui.js) — estas cotas editáveis são só da planta e do corte */
-        if (pj && cc.lados && pj.tipo === "3d") pj = null;
-        if (!pj) { svg.innerHTML = ""; Array.prototype.forEach.call(el.querySelectorAll("button"), function (b) { if (!b.querySelector("input")) b.style.display = "none"; }); return; }
-        var g = cc.lados ? this._geometriaParede(cc, pj.tipo) : this._geometria(cc, pj.tipo, !!this._a), rc = pj.rc;
-        function dentro(q) { return q && q.x >= rc.left - 2 && q.x <= rc.right + 2 && q.y >= rc.top - 2 && q.y <= rc.bottom + 2; }
-        var h = "", ruim = this._a && this._a.res && !this._a.res.ok;
-        var cor = ruim ? "#dc2626" : "var(--aco,#2d6a9c)";
-        if (g.vao.length) {
-          var qs = g.vao.map(pj.f);
-          if (qs.every(function (q) { return !!q; })) h += '<polygon data-vao-previa="' + (ruim ? "ruim" : "ok") + '" points="' + qs.map(function (q) { return q.x.toFixed(1) + "," + q.y.toFixed(1); }).join(" ") + '" fill="' + (ruim ? "rgba(220,38,38,.25)" : "rgba(56,189,248,.30)") + '" stroke="' + cor + '" stroke-width="2"/>';
-        }
-        g.linhas.forEach(function (l) {
-          var a = pj.f(l[0]), b = pj.f(l[1]); if (!a || !b || (!dentro(a) && !dentro(b))) return;
-          h += '<line x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) + '" x2="' + b.x.toFixed(1) + '" y2="' + b.y.toFixed(1) + '" stroke="' + cor + '" stroke-width="' + (l[2] === "cota" ? 1.6 : 1) + '"' + (l[2] === "chamada" ? ' stroke-dasharray="3 2"' : "") + "/>";
-        });
-        svg.innerHTML = h;
-        var vistos = {}, vistosQ = {};
-        g.rotulos.forEach(function (r) {
-          var b = el.querySelector('[data-vao-cota="' + r.lado + '"]'); if (!b) return; vistos[r.lado] = 1;
-          var q = pj.f(r.p); if (!dentro(q)) { if (!b.querySelector("input")) b.style.display = "none"; return; }
-          /* cota curta (a boneca de 5 cm): o número sai para FORA, além da referência — senão cobre a alça e a porta */
-          if (r.par) {
-            /* PAREDE: o número fica no meio do vão (livre, entre as duas paredes); só se o vão for mais curto que o número ele corre ao longo da parede,
-               para fora do ponto onde se clica na parede — nunca por cima de uma delas */
-            var pa = pj.f(r.a), pb = pj.f(r.b);
-            if (pa && pb) { var ex = pa.x - pb.x, ey = pa.y - pb.y, ed = Math.sqrt(ex * ex + ey * ey); if (ed < 44) { var lx = ed > 1e-3 ? -ey / ed : 1, ly = ed > 1e-3 ? ex / ed : 0; q = { x: q.x + lx * 46, y: q.y + ly * 46 }; } }
-          } else if (r.a && r.b) { var qa = pj.f(r.a), qb = pj.f(r.b); if (qa && qb) { var dx = qa.x - qb.x, dy = qa.y - qb.y, dd = Math.sqrt(dx * dx + dy * dy); if (dd < 70) { var ux = dd > 1e-3 ? dx / dd : -1, uy = dd > 1e-3 ? dy / dd : 0; q = { x: qa.x + ux * 34, y: qa.y + uy * 34 }; } } }
-          vistosQ[r.lado] = q;
-          b.style.left = q.x + "px"; b.style.top = q.y + "px"; b.style.display = "";
-          if (!b.querySelector("input")) { b.textContent = fmt(r.valor); b.setAttribute("data-valor", String(r.valor)); }
-        });
-        Array.prototype.forEach.call(el.querySelectorAll("[data-vao-cota]"), function (b) { if (!vistos[b.getAttribute("data-vao-cota")] && !b.querySelector("input")) b.style.display = "none"; });
-        var va = {};
-        g.alcas.forEach(function (a) {
-          var b = el.querySelector('[data-vao-alca="' + a.lado + '"]'); if (!b) return; va[a.lado] = 1;
-          var q = pj.f(a.p);
-          if (a.par && q) {
-            /* PAREDE: a alça sai da parede e vai para o vão, ao lado do número da cota (acompanha o número se ele correu) */
-            var nl = vistosQ[a.lado], c0 = pj.f(a.c0), ao = pj.f(a.ao);
-            if (nl && c0 && ao) { var vx = ao.x - c0.x, vy = ao.y - c0.y, vd = Math.sqrt(vx * vx + vy * vy) || 1; q = { x: nl.x + vx / vd * 32, y: nl.y + vy / vd * 32 }; }
-            else q = null;
-          }
-          if (!dentro(q) || this._a) { b.style.display = "none"; return; }
-          b.style.left = q.x + "px"; b.style.top = q.y + "px"; b.style.display = "";
-          b.textContent = a.modo === "eixo" ? "E" : a.modo === "nucleo" ? "N" : "F";
-          b.setAttribute("data-modo", a.modo);
-          b.title = "Referência: " + ROT_MODO[a.modo] + " — clique para alternar (face → núcleo → eixo)";
-          b.setAttribute("aria-label", b.title);
-        }, this);
-        Array.prototype.forEach.call(el.querySelectorAll("[data-vao-alca]"), function (b) { if (!va[b.getAttribute("data-vao-alca")]) b.style.display = "none"; });
-        /* SETAS DE INVERTER: giram com a parede na tela (⇄ fica ao longo dela, ⇅ atravessa) */
-        var vi = {}, angW = 0;
-        if (g.eixo) { var e1 = pj.f(g.eixo.a), e2q = pj.f(g.eixo.b); if (e1 && e2q) { angW = Math.atan2(e2q.y - e1.y, e2q.x - e1.x) * 180 / Math.PI; if (angW > 90) angW -= 180; if (angW <= -90) angW += 180; } }
-        (g.setas || []).forEach(function (s) {
-          var b = el.querySelector('[data-vao-inv="' + s.id + '"]'); if (!b) return; vi[s.id] = 1;
-          var q = pj.f(s.p);
-          if (!dentro(q) || this._a) { b.style.display = "none"; return; }
-          b.style.left = q.x + "px"; b.style.top = q.y + "px"; b.style.display = "";
-          var sv2 = b.firstChild; if (sv2 && sv2.style) sv2.style.transform = "rotate(" + angW.toFixed(1) + "deg)";
-        }, this);
-        Array.prototype.forEach.call(el.querySelectorAll("[data-vao-inv]"), function (b) { if (!vi[b.getAttribute("data-vao-inv")]) b.style.display = "none"; });
-        (g.bordas || []).forEach(function (s) {
-          var b = el.querySelector('[data-vao-borda="' + s.lado + '"]'); if (!b) return;
-          var q = pj.f(s.p);
-          if (!dentro(q) || this._a) { b.style.display = "none"; return; }
-          b.style.left = q.x + "px"; b.style.top = q.y + "px"; b.style.display = "";
-        }, this);
-        if (this._b && this._b.res && !cc.lados) {
-          /* a prévia da LARGURA: o vão novo (azul; vermelho quando não cabe) e a medida no meio dele */
-          var rb = this._b.res, cb = {}; Object.keys(cc).forEach(function (k) { cb[k] = cc[k]; }); cb.x0 = rb.x0; cb.x1 = rb.x1;
-          var gb = this._geometria(cb, pj.tipo, true), qb = gb.vao.map(pj.f), ruimB = !rb.ok;
-          if (qb.length && qb.every(function (q) { return !!q; })) {
-            var cx = 0, cy = 0; qb.forEach(function (q) { cx += q.x / qb.length; cy += q.y / qb.length; });
-            svg.insertAdjacentHTML("beforeend", '<polygon data-vao-larg-previa="' + (ruimB ? "ruim" : "ok") + '" points="' + qb.map(function (q) { return q.x.toFixed(1) + "," + q.y.toFixed(1); }).join(" ") + '" fill="' + (ruimB ? "rgba(220,38,38,.22)" : "rgba(56,189,248,.28)") + '" stroke="' + (ruimB ? "#dc2626" : "var(--aco,#2d6a9c)") + '" stroke-width="2" stroke-dasharray="5 3"/>' +
-              '<text x="' + cx.toFixed(1) + '" y="' + (cy - 10).toFixed(1) + '" text-anchor="middle" style="font:600 12px var(--rv-fonte,sans-serif);fill:' + (ruimB ? "#dc2626" : "var(--aco,#2d6a9c)") + ';paint-order:stroke;stroke:var(--card-bg,#fff);stroke-width:3px">' + fmt(rb.largura) + " m</text>");
-          }
-        }
-        /* COTA PERMANENTE: um botão por cima do número dela (clicar e digitar move a parede selecionada) */
-        Array.prototype.forEach.call(el.querySelectorAll("[data-vao-perm]"), function (b) {
-          if (b.querySelector("input")) return;
-          var k = b.getAttribute("data-vao-perm").split("|"), sv = pj.vista !== "3d" ? this._svgDe(pj.vista) : null;
-          var tx = sv ? sv.querySelector('g[data-a7="' + k[0].replace(/"/g, "") + '"] text[data-a7-seg="' + k[1] + '"]') : null, r2 = tx ? tx.getBoundingClientRect() : null;
-          if (!r2 || !(r2.width > 0) || !dentro({ x: r2.left + r2.width / 2, y: r2.top + r2.height / 2 })) { b.style.display = "none"; return; }
-          b.style.left = (r2.left + r2.width / 2) + "px"; b.style.top = (r2.top + r2.height / 2) + "px"; b.style.minWidth = Math.max(30, r2.width + 8) + "px"; b.style.display = "";
-        }, this);
-      },
-      /* PAREDE: a cota de cada lado atravessa o vão no meio do trecho frente a frente (planta: no nível; 3D/corte: a 1 m) */
-      _geometriaParede: function (cc, tipo) {
-        var par = cc.parede, u = eixoU(par.rotY), n = eixoN(par.rotY), C = P(par.cx, par.cz);
-        var yc = tipo === "planta" ? cc.base : cc.base + Math.min(1.0, num(par.altura, 2) / 2);
-        function M(t, w, y) { return { x: C.x + u.x * t + n.x * w, y: y, z: C.z + u.z * t + n.z * w }; }
-        var g = { linhas: [], rotulos: [], alcas: [], vao: [] };
-        ["n+", "n-"].forEach(function (lado) {
-          var r = cc.lados[lado]; if (!r) return;
-          var t = r.t, k = 0.08;
-          g.linhas.push([M(t, r.sP, yc), M(t, r.sW, yc), "cota"]);
-          g.linhas.push([M(t - k, r.sP, yc), M(t + k, r.sP, yc), "chamada"]); g.linhas.push([M(t - k, r.sW, yc), M(t + k, r.sW, yc), "chamada"]);
-          g.rotulos.push({ lado: lado, p: M(t, (r.sP + r.sW) / 2, yc), valor: r.valor, a: M(t, r.sP, yc), b: M(t, r.sW, yc), par: true });
-          g.alcas.push({ lado: lado, p: M(t, r.sW, yc), modo: r.modo, par: true, ao: M(t + 1, (r.sP + r.sW) / 2, yc), c0: M(t, (r.sP + r.sW) / 2, yc) });   /* par: a alça fica ao lado do número, no vão — nunca sobre a parede (é onde se clica nela) */
-        });
-        return g;
-      },
-      /* ---------------- clicar no número / na alça */
-      _ligarEventos: function (el) {
-        var self = this;
-        if (!this._tkInv) { this._tkInv = function (e) { self._teclaInverter(e); }; document.addEventListener("keydown", this._tkInv, true); }
-        el.addEventListener("pointerdown", function (e) {
-          if (e.target && e.target.closest && e.target.closest("button")) e.stopPropagation();
-          var bd = e.target && e.target.closest ? e.target.closest("[data-vao-borda]") : null;
-          if (bd && e.button === 0) { e.preventDefault(); self.larguraIniciar(bd.getAttribute("data-vao-borda"), e); }
-        });
-        /* a roda passa por cima dos botões das cotas: o zoom da vista é de quem está por baixo */
-        el.addEventListener("wheel", function (e) {
-          if (!e.target || !e.target.closest || !e.target.closest("button") || e.__vaoRepasse) return;
-          var bs = Array.prototype.slice.call(el.querySelectorAll("button")), ant = bs.map(function (x) { return x.style.pointerEvents; });
-          bs.forEach(function (x) { x.style.pointerEvents = "none"; });
-          var alvo = null; try { alvo = document.elementFromPoint(e.clientX, e.clientY); } catch (e1) {}
-          bs.forEach(function (x, i) { x.style.pointerEvents = ant[i]; });
-          if (!alvo || alvo === e.target) return;
-          e.preventDefault(); e.stopPropagation();
-          var ne = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey });
-          ne.__vaoRepasse = true; alvo.dispatchEvent(ne);
-        }, { passive: false });
-        el.addEventListener("click", function (e) {
-          var al = e.target.closest ? e.target.closest("[data-vao-alca]") : null;
-          if (al) {
-            e.preventDefault(); e.stopPropagation();
-            var lado = al.getAttribute("data-vao-alca"), ehPar = lado === "n+" || lado === "n-", m = ehPar ? self.modosParede() : self.modos(), i = MODOS.indexOf(m[lado]), prox = MODOS[(i + 1) % MODOS.length];
-            /* pula o núcleo quando ele é a própria face (parede sem camadas): o clique sempre muda alguma coisa */
-            if (prox === "nucleo" && (ehPar ? self._nucleoIgualFaceP(lado) : (self._cc && self._nucleoIgualFace(self._cc, lado)))) prox = "eixo";
-            var nv = {}; nv[lado] = prox; if (ehPar) self.modosParede(nv); else self.modos(nv); self.atualizar();
-            status("Cota " + (ehPar ? "da parede" : lado === "esq" ? "esquerda" : "direita") + ": medida até a " + ROT_MODO[prox] + ".");
-            return;
-          }
-          var iv = e.target.closest ? e.target.closest("[data-vao-inv]") : null;
-          if (iv) { e.preventDefault(); e.stopPropagation(); self.inverter(iv.getAttribute("data-vao-inv")); return; }
-          var b = e.target.closest ? e.target.closest("[data-vao-cota],[data-vao-perm]") : null;
-          if (!b || b.querySelector("input")) return;
-          e.preventDefault(); e.stopPropagation();
-          self._abrirCampo(b);
-        });
-      },
-      _nucleoIgualFaceP: function (lado) {
-        var E = this._est(); if (!E || !this._idP) return true;
-        var mf = {}, mn = {}; mf[lado] = "face"; mn[lado] = "nucleo";
-        var a = cotasParede(E, this._idP, { modos: mf }), b = cotasParede(E, this._idP, { modos: mn });
-        return !(a && b && a.lados[lado] && b.lados[lado]) || Math.abs(a.lados[lado].valor - b.lados[lado].valor) < 1e-6;
-      },
-      _nucleoIgualFace: function (cc, lado) {
-        var r = cc[lado]; if (!r || !r.ref) return true;
-        var q = cc.refs.cruz.filter(function (c) { return c.id === r.ref; })[0];
-        return !q || (Math.abs(q.n0 - q.f0) < 1e-6 && Math.abs(q.n1 - q.f1) < 1e-6);
-      },
-      _abrirCampo: function (b) {
-        var self = this, perm = b.getAttribute("data-vao-perm"), lado = perm ? "perm:" + perm : b.getAttribute("data-vao-cota"), v0 = num(b.getAttribute("data-valor"), 0);
-        var met = !!perm || lado === "n+" || lado === "n-";   /* PAREDE: metro ("2" = 2,00 m), como a cota mostra */
-        if (perm) { b.style.background = "var(--card-bg,#fff)"; b.style.color = "var(--aco,#2d6a9c)"; }
-        b.innerHTML = '<input data-vao-in="' + esc(lado) + '" type="text" inputmode="decimal" autocomplete="off" style="width:5.5em;font:600 12px sans-serif;border:0;background:transparent;color:inherit;text-align:center" value="' + esc(fmt(v0)) + '" aria-label="' + (met ? "Novo vão em metros (2 = 2,00 m)" : "Nova distância (5 = 5 cm; 0,05 = 0,05 m)") + '">';
-        var inp = b.querySelector("input"); inp.focus(); inp.select();
-        inp.addEventListener("keydown", function (ev) {
-          ev.stopPropagation();
-          if (ev.key === "Escape") { ev.preventDefault(); self._fecharCampo(); self.atualizar(); return; }
-          if (ev.key !== "Enter") return;
-          ev.preventDefault();
-          var r = self.aplicarCota(lado, inp.value);
-          if (!r.ok) { inp.style.color = "#dc2626"; inp.title = r.erro || ""; }
-        });
-        inp.addEventListener("blur", function () { setTimeout(function () { if (inp.parentNode && document.activeElement !== inp) { self._fecharCampo(); self.posicionar(); } }, 150); });
-        status(met ? "Digite o vão em metros e Enter (2 = 2,00 m): a parede selecionada anda paralela. Esc cancela." : "Digite a distância e Enter (5 = 5 cm; 0,05 = 0,05 m). Esc cancela.");
-      },
-      _fecharCampo: function () {
-        if (!this._el) return;
-        Array.prototype.forEach.call(this._el.querySelectorAll("[data-vao-cota] input, [data-vao-perm] input"), function (i) { var b = i.parentNode; b.removeChild(i); b.textContent = fmt(num(b.getAttribute("data-valor"), 0)); if (b.hasAttribute("data-vao-perm")) { b.style.background = "transparent"; b.style.color = "transparent"; } });
-      },
-      /* ---------------- LARGURA ARRASTANDO A PONTA (Fase 3): a ombreira anda, a outra fica; clique sem arrastar = opções/digitar */
-      _larguraOk: function () { var E = this._id ? this._est() : null; return !!(E && larguraInfo(E, this._aval(), this._id).ok); },
-      larguraIniciar: function (lado, ev, opc) {
-        var E = this._est(), self = this; if (!E || !this._id || this._a) return false;
-        var I = info(E, this._aval(), this._id); if (!I) return false;
-        var li = larguraInfo(E, this._aval(), this._id); if (!li.ok) { status("Largura: " + li.erro); return false; }
-        this._fecharCampo();
-        var vis = this._vista();
-        this._b = { lado: lado, vista: vis, id: this._id, E: E, par: I.parede, paredeId: I.parede.id, yRef: I.base + I.peitoril + I.altura / 2, x0: ev.clientX, y0: ev.clientY, moveu: false, res: null, solto: !!(opc && opc.solto) };
-        if (!this._tkB) {
-          this._mvB = function (e) { self.larguraMover(e); };
-          this._upB = function (e) { if (self._b && self._b.solto && e.type === "pointerup") return; self.larguraSoltar(e); };
-          this._dnB = function (e) {
-            if (!self._b || !self._b.solto) return;
-            e.preventDefault(); e.stopPropagation();
-            /* o clique que FECHA o modo solto não pode virar seleção na vista: o soltar e o clique dele também são engolidos */
-            var eng = function (x) { x.preventDefault(); x.stopPropagation(); if (x.type === "click") { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); } };
-            document.addEventListener("pointerup", eng, true); document.addEventListener("click", eng, true);
-            setTimeout(function () { document.removeEventListener("click", eng, true); document.removeEventListener("pointerup", eng, true); }, 600);
-            if (e.button === 0) { self._b.moveu = true; self.larguraSoltar(e); } else self.larguraCancelar();
-          };
-          this._tkB = function (e) { if (!self._b) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.larguraCancelar(); } };
-        }
-        document.addEventListener("pointermove", this._mvB, true); document.addEventListener("pointerup", this._upB, true);
-        document.addEventListener("pointerdown", this._dnB, true); document.addEventListener("keydown", this._tkB, true);
-        status(this._b.solto ? "Largura: mova o mouse e clique onde a ombreira fica (a outra não sai do lugar); Esc cancela." : "Largura: arraste a ombreira (a outra fica); Shift = sem arredondar o centímetro; Esc cancela.");
-        this.desenhar();
-        return true;
-      },
-      _larguraFim: function () {
-        document.removeEventListener("pointermove", this._mvB, true); document.removeEventListener("pointerup", this._upB, true);
-        document.removeEventListener("pointerdown", this._dnB, true); document.removeEventListener("keydown", this._tkB, true);
-        var b = this._b; this._b = null; this.atualizar(); return b;
-      },
-      larguraMover: function (ev) {
-        var b = this._b; if (!b) return false;
-        if (!b.moveu && Math.abs(ev.clientX - b.x0) + Math.abs(ev.clientY - b.y0) < 4 && !b.solto) return true;
-        b.moveu = true;
-        var p = this._ponto(ev, b); if (!p) return true;
-        b.res = arrastarLargura(b.E, this._aval(), b.id, b.lado, p, { passo: ev.shiftKey ? 0.001 : 0.01 });
-        status("Largura do vão: " + fmt(b.res.largura) + " m" + (b.res.ok ? "" : " · ⚠ " + b.res.erro) + " (solte para aplicar; Esc cancela).");
-        this.posicionar();
-        return true;
-      },
-      larguraSoltar: function (ev) {
-        var b = this._b; if (!b) return false;
-        if (ev && ev.clientX != null && b.moveu) this.larguraMover(ev);
-        b = this._larguraFim();
-        if (!b.moveu) {   /* clique sem arrastar: a mini-barra (js/bimpaleta.js) — sem ela, o campo da largura */
-          var PT = global.BimPaletaUI;
-          if (PT && PT.abrirVao && ev && ev.clientX != null && PT.abrirVao(this._id, b.lado, ev.clientX, ev.clientY)) return true;
-          return this.abrirCampoLargura(b.lado);
-        }
-        return this.aplicarLargura(b.res);
-      },
-      larguraCancelar: function () { if (!this._b) return false; this._larguraFim(); status("Largura: cancelado, nada mudou."); return true; },
-      aplicarLargura: function (r) {
-        var b = B(); if (!r || !b) return false;
-        if (!r.ok || !r.ops) { status("Largura: " + (r.erro || "não deu para aplicar") + " Nada foi aplicado."); return false; }
-        var ok = r.ops.length === 1 && r.ops[0].op === "instancia" ? b.instanciaAlterar(this._id, { inst: r.ops[0].inst })
-          : b.editarLote({ op: "lote", id: "vao-larg-" + Date.now().toString(36), origem: "vao-largura", pedido: "Largura da abertura", ops: r.ops });
-        this.atualizar();
-        status(ok ? "Largura do vão: " + fmt(r.largura) + " m (a outra ombreira ficou; Ctrl+Z desfaz)." : "Não foi possível gravar a largura.");
-        return !!ok;
-      },
-      /* a MEDIDA DIGITADA: um campo junto da ombreira com a largura do vão; Enter aplica puxando esta ombreira */
-      abrirCampoLargura: function (lado) {
-        var self = this, E = this._est(); if (!E || !this._id || !this._el) return false;
-        var li = larguraInfo(E, this._aval(), this._id); if (!li.ok) { status("Largura: " + li.erro); return false; }
-        var bd = this._el.querySelector('[data-vao-borda="' + lado + '"]'), rc = bd ? bd.getBoundingClientRect() : null;
-        var ant = this._el.querySelector("[data-vao-larg-campo]"); if (ant) ant.parentNode.removeChild(ant);
-        var box = document.createElement("div"); box.setAttribute("data-vao-larg-campo", lado);
-        box.style.cssText = "position:fixed;transform:translate(-50%,-130%);pointer-events:auto;padding:2px 4px;border-radius:4px;border:1px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:600 12px/1.3 var(--rv-fonte,sans-serif);white-space:nowrap;z-index:2";
-        box.style.left = (rc ? rc.left + rc.width / 2 : 200) + "px"; box.style.top = (rc ? rc.top : 200) + "px";
-        box.innerHTML = 'Largura <input data-vao-larg-in type="text" inputmode="decimal" autocomplete="off" style="width:4.5em;font:600 12px var(--rv-fonte,sans-serif);border:0;background:transparent;color:inherit;text-align:center" value="' + esc(fmt(li.w)) + '" aria-label="Largura do vão (0,90 = 0,90 m; 90 = 90 cm)"> m';
-        this._el.appendChild(box);
-        var inp = box.querySelector("input"); inp.focus(); inp.select();
-        function fechar() { if (box.parentNode) box.parentNode.removeChild(box); }
-        inp.addEventListener("keydown", function (ev) {
-          ev.stopPropagation();
-          if (ev.key === "Escape") { ev.preventDefault(); fechar(); status("Largura: nada mudou."); return; }
-          if (ev.key !== "Enter") return;
-          ev.preventDefault();
-          var v = lerCota(inp.value); if (v == null) { inp.style.color = "#dc2626"; status("Valor inválido: digite 0,90 (m) ou 90 (cm)."); return; }
-          var r = opLargura(self._est(), self._aval(), self._id, lado, v);
-          if (!r.ok) { inp.style.color = "#dc2626"; inp.title = r.erro || ""; status("Largura: " + r.erro); return; }
-          fechar(); self.aplicarLargura(r);
-        });
-        inp.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== inp) fechar(); }, 150); });
-        status("Digite a largura do vão e Enter (0,90 = 0,90 m; 90 = 90 cm): a ombreira " + (lado === "esq" ? "esquerda" : "direita") + " anda, a outra fica. Esc cancela.");
-        return true;
-      },
-      /* digitar na cota: o texto → a op (um Ctrl+Z desfaz) */
-      aplicarCota: function (lado, texto) {
-        if (this._idP && (lado === "n+" || lado === "n-" || /^perm:/.test(lado))) return this.aplicarCotaParede(lado, texto);
-        var E = this._est(), b = B(); if (!E || !this._id || !b) return { ok: false, erro: "Nada selecionado." };
-        var v = lerCota(texto); if (v == null) { status("Valor inválido: digite 5 (cm) ou 0,05 (m)."); return { ok: false, erro: "Valor inválido." }; }
-        var r = opDaCota(E, this._aval(), this._id, lado, v, { modos: this.modos() });
-        if (!r.ok) { status("Cota: " + r.erro); return r; }
-        var ok = r.op.op === "instancia" ? b.instanciaAlterar(this._id, { inst: r.op.inst }) : b.b2Op(r.op);
-        if (!ok) { status("Não foi possível gravar a cota."); return { ok: false, erro: "Não gravou." }; }
-        this._fecharCampo();
-        status((lado === "peitoril" ? "Peitoril" : "Distância " + (lado === "esq" ? "à esquerda" : "à direita")) + " agora é " + fmt(v) + " m (Ctrl+Z desfaz).");
-        this.atualizar();
-        return r;
-      },
-      /* PAREDE: o vão digitado (metros) → a parede anda paralela, com os vínculos (as ligadas esticam); confere antes */
-      aplicarCotaParede: function (lado, texto) {
-        var E = this._est(), b = B(), id = this._idP; if (!E || !id || !b) return { ok: false, erro: "Nada selecionado." };
-        var Pr = PR(), v = Pr && Pr.lerNumero ? Pr.lerNumero(texto) : null;
-        if (v == null || v < 0) { status("Valor inválido: digite o vão em metros (2 ou 2,00)."); return { ok: false, erro: "Valor inválido." }; }
-        var ops = []; try { ops = b.editarOps() || []; } catch (eO) { ops = []; }
-        var r;
-        if (/^perm:/.test(lado)) {
-          var k = lado.slice(5).split("|"), q = this._perms(E).filter(function (x) { return String(x.id) === k[0] && String(x.i) === k[1]; })[0];
-          var d = q ? deslocPorCotaPermanente(E, id, q.refs, q.med, q.i, v) : null;
-          if (!d) { status("Esta cota não mede a parede selecionada na direção em que ela anda."); return { ok: false, erro: "Cota sem direção." }; }
-          r = moverParede(E, this._aval(), id, { tipo: "mover", dx: d.dx, dz: d.dz }, { ops: ops });
-        } else r = opDaCotaParede(E, this._aval(), id, lado, v, { modos: this.modosParede(), ops: ops });
-        if (!r.ok) { status("Cota da parede: " + r.erro); return r; }
-        if (r.nada) { this._fecharCampo(); status("A parede já está com " + fmt(v) + " m."); return r; }
-        var pz = b.precisao ? b.precisao() : null, feito = pz && pz.mover ? pz.mover(r.T.dx, r.T.dz) : null;
-        if (!feito || !feito.ok) { status("Não foi possível mover a parede" + (feito && feito.erro ? ": " + feito.erro : ".")); return { ok: false, erro: "Não gravou." }; }
-        this._fecharCampo();
-        status("Vão agora é " + fmt(v) + " m: a parede andou " + fmt(Math.abs(r.desl)) + " m" + (feito.acompanharam && feito.acompanharam.length ? "; " + feito.acompanharam.length + " parede(s) ligada(s) acompanharam" : "") + " (Ctrl+Z desfaz).");
-        this.atualizar();
-        return r;
-      },
-      /* ---------------- INVERTER / ESPELHAR (js/vaoinverter.js): as setas, a barra de espaço, as Propriedades e o menu do botão direito */
-      /* as inversões que a abertura selecionada aceita: [{ id: "fora"|"mao", param, valor, rotulo, dica }] */
-      acoes: function (idArg) {
-        var id = idArg != null ? idArg : this._id, VI = global.VaoInverter, E = id != null ? this._est() : null; if (!VI || !E) return [];
-        var f = acharFam(E, id); if (!f || !f.host) return [];
-        var av = this._aval()(f.famId, f.tipoId, f.inst), fam = null;
-        try { fam = (global.FamiliaUI && global.FamiliaUI.obter ? global.FamiliaUI.obter(f.famId) : null) || (global.FamiliasRA ? global.FamiliasRA.obter(f.famId, true) : null); } catch (e) {}
-        return fam && av ? VI.acoes(fam, av, f.inst) : [];
-      },
-      /* grava a inversão (UMA op de instância: Ctrl+Z desfaz) e redesenha na hora */
-      inverter: function (qual, idArg) {
-        var id = idArg != null ? idArg : this._id, b = B(), VI = global.VaoInverter; if (id == null || !b || !VI) return { ok: false, erro: "Nada selecionado." };
-        var ac = this.acoes(id).filter(function (x) { return x.id === qual; })[0];
-        if (!ac) { status(qual === "mao" ? "Esta peça não tem mão (espelhar)." : "Esta peça não tem lado (dentro/fora)."); return { ok: false, erro: "Sem esta ação." }; }
-        var o = VI.op(id, ac);
-        if (!b.instanciaAlterar(id, { inst: o.inst })) { status("Não foi possível gravar."); return { ok: false, erro: "Não gravou." }; }
-        status(qual === "fora" ? "Invertido: agora " + (o.inst.Abre_para_fora ? "para fora" : "para dentro") + " (Ctrl+Z desfaz)." : "Espelhado: dobradiça à " + (o.inst.Mao_direita ? "direita" : "esquerda") + " (Ctrl+Z desfaz).");
-        this.atualizar();
-        return { ok: true, op: o };
-      },
-      _teclaInverter: function (e) {
-        if (!this._id || this._a || e.ctrlKey || e.metaKey || e.altKey) return false;
-        if (!(e.key === " " || e.code === "Space")) return false;
-        var t = e.target, tg = t && t.tagName ? String(t.tagName).toLowerCase() : "";
-        if (tg === "input" || tg === "textarea" || tg === "select" || (t && t.isContentEditable)) return false;
-        if (this._ferramentaArmada()) return false;
-        if (global.BimPaletaUI && global.BimPaletaUI.aberta && global.BimPaletaUI.aberta()) return false;   /* com a mini-barra aberta o Espaço executa a opção dela, não inverte a porta */
-        var qual = e.shiftKey ? "mao" : "fora";
-        if (!this.acoes().some(function (x) { return x.id === qual; })) return false;
-        e.preventDefault(); e.stopPropagation(); this.inverter(qual); return true;
-      },
-      /* ---------------- o arraste (3D: o gancho do js/bim.js; planta/corte: o do js/bimselecao.js) */
-      /* o ponto do MUNDO sob o cursor: 3D = o raio no PLANO DA PAREDE; planta = (x, z); corte = o plano do corte */
-      _ponto: function (ev, st) {
-        var a = st || this._a, b = B(); if (!a || !ev) return null;
-        if (a.vista === "3d") {
-          var par = acharCaixa(a.E, a.paredeId) || a.par, n = eixoN(par.rotY);
-          /* o raio do cursor por dois planos horizontais (BIM.pontoPlanoY) e o cruzamento com o plano VERTICAL da parede */
-          var A = b && b.pontoPlanoY ? b.pontoPlanoY(ev.clientX, ev.clientY, a.yRef) : null, Bq = null;
-          if (b && b.pontoPlanoY) { Bq = b.pontoPlanoY(ev.clientX, ev.clientY, a.yRef + 1); if (!Bq) Bq = b.pontoPlanoY(ev.clientX, ev.clientY, a.yRef - 1); }
-          if (A && Bq) {
-            var dx = Bq.x - A.x, dz = Bq.z - A.z, nd = n.x * dx + n.z * dz;
-            if (Math.abs(nd) > 1e-9) { var sR = (n.x * (par.cx - A.x) + n.z * (par.cz - A.z)) / nd; if (isFinite(sR) && Math.abs(sR) < 1e4) return { x: A.x + dx * sR, z: A.z + dz * sR }; }
-          }
-          var q2 = b && b.pontoPlanoY ? b.pontoPlanoY(ev.clientX, ev.clientY, a.yRef) : null;   /* de topo, olhando para a parede de lado: o plano horizontal */
-          return q2 ? { x: q2.x, z: q2.z } : null;
-        }
-        var sv = this._svgDe(a.vista), def = this._def(a.vista);
-        if (!sv || !sv.getScreenCTM || !def) return null;
-        var mt = sv.getScreenCTM(); if (!mt) return null;
-        var pt = sv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; var p = pt.matrixTransform(mt.inverse());
-        if (def.tipo === "planta") return { x: (def.p6 === "forro" || def.p6base === "forro") ? -p.x : p.x, z: p.y };
-        var K = global.BimInstCon, w = K && K.doDesenho ? K.doDesenho(def, { x: p.x, y: p.y }) : null;
-        return w ? { x: w.x, z: w.z } : null;
-      },
-      _mPorPx: function () {
-        var a = this._a, b = B(), pj = this._projetor(); if (!a || !pj) return 0.01;
-        var par = acharCaixa(a.E, a.paredeId) || a.par, u = eixoU(par.rotY), y = a.yRef;
-        var p1 = pj.f({ x: par.cx, y: y, z: par.cz }), p2 = pj.f({ x: par.cx + u.x, y: y, z: par.cz + u.z });
-        var px = p1 && p2 ? Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2)) : 100;
-        return 1 / Math.max(px, 1);
-      },
-      /* opc.copia (CTRL + ARRASTAR, #86, 26/10/2026): soltar grava uma CÓPIA da abertura no lugar novo; a original fica */
-      iniciar: function (vista, uid, ev, opc) {
-        var b = B(); if (!b || !this.pode(uid)) return false;
-        var id = String(uid).slice(5), E = this._est(); if (!E) return false;
-        try { var sel = (b.selecao().uids || []); if (sel.length !== 1 || sel[0] !== uid) b.selecionar([uid], "trocar"); } catch (e) {}
-        var I = info(E, this._aval(), id); if (!I) return false;
-        this._fecharCampo();
-        this._id = id;
-        this._a = { vista: vista, uid: uid, id: id, E: E, par: I.parede, paredeId: I.parede.id, yRef: I.base + I.peitoril + I.altura / 2, res: null, cc: null, ev: null, agarre: 0, copia: !!(opc && opc.copia) };
-        var p0 = this._ponto(ev);
-        if (!p0) { this._a = null; return false; }
-        this._a.p0 = p0;
-        var u = eixoU(I.parede.rotY), t0 = dot(sub(p0, P(I.parede.cx, I.parede.cz)), u);
-        this._a.agarre = (I.t + I.desl) - t0;
-        this._a.cc = cotas(E, this._aval(), id, { modos: this.modos() });
-        this._teclas(true);
-        status(this._a.copia ? "Copiando a abertura na parede — solte para criar a cópia (a original fica); Esc cancela." : "Arrastando a abertura na parede — solte para aplicar; Esc cancela. As cotas mostram as distâncias.");
-        this.desenhar();
-        return true;
-      },
-      mover: function (ev) {
-        var a = this._a; if (!a) return false;
-        a.ev = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: !!ev.shiftKey };
-        if (a.raf) return true;
-        var self = this;
-        a.raf = (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(function () { a.raf = null; self._calcular(); }, 16);
-        return true;
-      },
-      _calcular: function () {
-        var a = this._a; if (!a || !a.ev) return;
-        var p = this._ponto(a.ev); if (!p) return;
-        a.pFim = p;
-        var mpp = this._mPorPx(), def = a.vista !== "3d" ? this._def(a.vista) : null;
-        var r = arrastar(a.E, this._aval(), a.id, p, { paredeId: a.paredeId, agarre: a.agarre, tol: 10 * mpp, captura: Math.max(0.1, 14 * mpp), corte: !!(def && def.tipo !== "planta"), semEncaixe: a.ev.shiftKey });
-        a.res = r;
-        if (r.paredeId != null && r.paredeId !== a.paredeId) { a.paredeId = r.paredeId; }
-        if (fin(r.t)) a.cc = cotas(a.E, this._aval(), a.id, { modos: this.modos(), paredeId: r.paredeId, t: r.t }) || a.cc;
-        var tx = "Arrastando: " + (a.cc && a.cc.esq ? "← " + fmt(a.cc.esq.valor) + " m" : "") + (a.cc && a.cc.dir ? " · " + fmt(a.cc.dir.valor) + " m →" : "") + (r.snap ? " · encaixe: " + r.snap : "") + (r.trocou ? " · na parede " + r.paredeId : "");
-        if (!r.ok) tx += " · ⚠ " + r.erro;
-        status(tx + " (Esc cancela; Shift solta o encaixe).");
-        this.posicionar();
-      },
-      _teclas: function (on) {
-        var self = this;
-        if (!this._tk) this._tk = function (e) { if (!self._a) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); self.cancelar(); } };
-        if (on) document.addEventListener("keydown", this._tk, true); else document.removeEventListener("keydown", this._tk, true);
-      },
-      cancelar: function () {
-        var a = this._a; if (!a) return false;
-        this._a = null; this._teclas(false); this.atualizar();
-        status("Arraste cancelado: nada mudou.");
-        return true;
-      },
-      soltar: function (ev) {
-        var a = this._a, b = B(); if (!a) return false;
-        if (ev && ev.clientX != null) { a.ev = { clientX: ev.clientX, clientY: ev.clientY, shiftKey: !!ev.shiftKey }; this._calcular(); }
-        this._a = null; this._teclas(false);
-        var r = a.res;
-        this._ultimo = { vista: a.vista, agarre: a.agarre, inicio: a.p0 || null, fim: a.pFim || null, res: r ? { ok: r.ok, t: r.t, paredeId: r.paredeId, snap: r.snap } : null };   /* suporte e e2e */
-        if (!r) { this.atualizar(); status("Nada foi movido."); return true; }
-        if (!r.ok || !r.op) { this.atualizar(); status("Arrastar: " + (r.erro || "não deu para aplicar") + " Nada foi aplicado."); return true; }
-        var I = info(a.E, this._aval(), a.id);
-        if (I && r.paredeId === I.parede.id && Math.abs(r.t - I.t) < 1e-5) { this.atualizar(); status(a.copia ? "Nada foi copiado." : "Nada foi movido."); return true; }
-        if (a.copia) return this._soltarCopia(a, r);
-        var ok = b.b2Op(r.op);
-        this.atualizar();
-        status(ok ? "Abertura movida" + (r.trocou ? " para a parede " + r.paredeId : "") + (this._cc && this._cc.esq ? ": ← " + fmt(this._cc.esq.valor) + " m" : "") + (this._cc && this._cc.dir ? " · " + fmt(this._cc.dir.valor) + " m →" : "") + " (Ctrl+Z desfaz)." : "Não foi possível gravar o arraste.");
-        return true;
-      },
-      /* CTRL + ARRASTAR (#86): a MESMA op do Copiar (transformar com copia, sem deslocamento: a cópia nasce idêntica, hospedada na
-         mesma parede) e, no mesmo lote, o `mover` do arraste aplicado à CÓPIA — um Ctrl+Z desfaz a cópia inteira. A original não é tocada. */
-      _soltarCopia: function (a, r) {
-        var b = B(), novo = "fc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), mv = JSON.parse(JSON.stringify(r.op)), novos = {};
-        mv.id = novo; novos[a.id] = novo;
-        var ok = b.editarLote({ op: "lote", id: "vao-copia-" + novo, origem: "ctrl-copia", pedido: "Copiar abertura", ops: [{ op: "transformar", ids: [a.id], T: { tipo: "mover", dx: 0, dz: 0 }, copia: true, novos: novos }, mv] });
-        this.atualizar();
-        if (ok) { try { b.selecionar(["edit:" + novo], "trocar"); } catch (e) {} }
-        status(ok ? "Abertura copiada" + (r.trocou ? " para a parede " + r.paredeId : "") + " (a original fica; Ctrl+Z desfaz)." : "Não foi possível copiar a abertura.");
-        return true;
-      },
-      /* AS SETAS DO TECLADO (27/10/2026, js/bimsetas.js): a abertura anda (dx, dz) do mundo SÓ ao longo da parede hospedeira
-         (moverPorDelta, a mesma `posicionar` do arraste) e grava a mesma op `mover`. */
-      moverDelta: function (uid, dx, dz) {
-        var b = B(), E = this._est(), id = String(uid || "").slice(5); if (!b || !E) return { ok: false, erro: "Sem editor." };
-        var r = moverPorDelta(E, this._aval(), id, dx, dz);
-        if (!r.ok || r.nada) return r;
-        var ok = b.b2Op(r.op);
-        return ok ? { ok: true, t: r.t } : { ok: false, erro: "Não foi possível gravar o mover." };
-      },
-      arrastando: function () { return !!this._a; },
-      /* e2e e suporte (só leitura) */
-      estado: function () {
-        var cp = this._ccP;
-        if (cp && !this._a) return { id: null, parede: this._idP, modos: this.modosParede(), arrastando: !!this._arrP,
-          lados: Object.keys(cp.lados).map(function (k) { var r = cp.lados[k]; return { lado: k, valor: r.valor, ref: r.ref, modo: r.modo }; }),
-          perms: this._el ? Array.prototype.map.call(this._el.querySelectorAll("[data-vao-perm]"), function (b) { return { k: b.getAttribute("data-vao-perm"), valor: +b.getAttribute("data-valor"), vis: b.style.display !== "none" }; }) : [] };
-        var cc = this._a ? this._a.cc : this._cc;
-        return { id: this._id, arrastando: !!this._a, modos: this.modos(), largura: this._b ? { lado: this._b.lado, solto: this._b.solto, res: this._b.res ? { ok: this._b.res.ok, largura: this._b.res.largura, erro: this._b.res.erro || "" } : null } : null, res: this._a && this._a.res ? { ok: this._a.res.ok, erro: this._a.res.erro, paredeId: this._a.res.paredeId, t: this._a.res.t, snap: this._a.res.snap } : null,
-          cotas: cc ? { paredeId: cc.paredeId, t: cc.t, x0: cc.x0, x1: cc.x1, esq: cc.esq ? { valor: cc.esq.valor, k: cc.esq.k, modo: cc.esq.modo, ref: cc.esq.ref } : null, dir: cc.dir ? { valor: cc.dir.valor, k: cc.dir.k, modo: cc.dir.modo, ref: cc.dir.ref } : null, peitoril: cc.peitoril.valor } : null };
-      }
-    };
-    Object.keys(UI).forEach(function (k) { BimVaoArr[k] = UI[k]; });
-  }
-
-  global.BimVaoArr = BimVaoArr;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimVaoArr;
+/*RA:42fe7d44f828041f55f62b9777060c52:86f012065fb2113f16c9ddfea819332c*/
+(function (a) {
+"use strict";
+function b(na, oa) { if (a[na]) return a[na]; if (typeof require === "function") { try { return require(oa); } catch (pa) {} } return null; }
+function c() { return b("BimEdit", "./bimedit.js"); }
+function d() { return b("BimArq", "./bimarq.js"); }
+function e(na) { return Array.isArray(na) ? na : []; }
+function f(na, oa) { var pa = Number(na); return isFinite(pa) ? pa : oa; }
+function g(na) { return typeof na === "number" && isFinite(na); }
+function h(na) { return Math.round(na * 10000) / 10000; }
+function i(na) { return Math.round(na * 1e6) / 1e6; }
+function j(na, oa) { return { x: na, z: oa }; }
+function k(na, oa) { return j(na.x - oa.x, na.z - oa.z); }
+function l(na, oa) { return na.x * oa.x + na.z * oa.z; }
+function m(na) { return j(Math.cos(na), -Math.sin(na)); }
+function n(na) { return j(Math.sin(na), Math.cos(na)); }
+function o(na, oa) {
+na = Math.round(na * 1e4) / 1e4;
+if (oa == null) oa = Math.abs(na * 100 - Math.round(na * 100)) > 0.05 ? 3 : 2;
+var pa = Math.pow(10, oa); return (Math.round(na * pa + (na >= 0 ? 1e-7 : -1e-7)) / pa).toFixed(oa).replace(".", ",");
+}
+var p = 1e-6;
+var q = ["face", "nucleo", "eixo"];
+var r = { face: "face da parede", nucleo: "face do núcleo", eixo: "eixo" };
+function s(na) { return !!na && na.tipo === "parede" && g(na.cx) && g(na.cz) && na.comprimento > 0 && na.espessura > 0 && g(na.rotY) && !na.arco; }
+function t(na) { var oa = f(na.altura, 0), pa = f(na.cy, 0); return [pa - oa / 2, pa + oa / 2]; }
+function u(na, oa) { var pa = t(na), qa = t(oa); return Math.min(pa[1], qa[1]) - Math.max(pa[0], qa[0]) > 0.05; }
+function v(na, oa) { var pa = e(na && na.caixas); for (var qa = 0; qa < pa.length; qa++) if (pa[qa] && pa[qa].id === oa) return pa[qa]; return null; }
+function w(na, oa) { var pa = e(na && na.familias); for (var qa = 0; qa < pa.length; qa++) if (pa[qa] && pa[qa].id === oa) return pa[qa]; return null; }
+function x(na) { var oa = d(); if (oa && oa.ladosParede) { try { return oa.ladosParede(na); } catch (pa) {} } return { fora: 0, nucleo: na.espessura, dentro: 0, t: na.espessura }; }
+function y(na) {
+var oa = x(na), pa = f(na.espessura, 0) / 2, qa = -pa + f(oa.fora, 0), ra = pa - f(oa.dentro, 0);
+return na.inverterFaces ? [-ra, -qa] : [qa, ra];
+}
+function z(na, oa, pa) {
+var qa = w(na, pa); if (!qa || !qa.host || qa.host.id == null) return null;
+var ra = v(na, qa.host.id); if (!s(ra)) return null;
+var sa = typeof oa === "function" ? oa(qa.famId, qa.tipoId, qa.inst) : null;
+var ta = 0, ua = 0, va = 0, wa = 0, xa = false;
+if (sa && sa.abertura && sa.abertura.largura > 0) {
+ta = f(sa.abertura.largura, 0); ua = f(sa.abertura.altura, 0); va = f(sa.abertura.peitoril, 0); wa = f(sa.abertura.deslocX, 0); xa = true;
+} else if (sa && sa.caixa && g(sa.caixa.x0) && g(sa.caixa.x1)) {
+ta = sa.caixa.x1 - sa.caixa.x0; wa = (sa.caixa.x0 + sa.caixa.x1) / 2; va = f(sa.caixa.y0, 0); ua = f(sa.caixa.y1, 0) - va;
+} else return null;
+if (!(ta > 0)) return null;
+var ya = !!(sa && sa.valores && g(sa.valores.Peitoril));
+return { id: pa, f: qa, parede: ra, t: f(qa.host.t, 0), desl: wa, largura: ta, altura: ua, peitoril: va, vao: xa, peitorilEditavel: ya, fixo: !!qa.fixo, base: f(ra.cy, 0) - f(ra.altura, 0) / 2 };
+}
+function A(na, oa, pa, qa) {
+var ra = typeof pa === "object" ? pa : v(na, pa);
+if (!s(ra)) return null;
+var sa = m(ra.rotY), ta = j(ra.cx, ra.cz), ua = ra.comprimento, va = ua / 2, wa = [];
+e(na && na.caixas).forEach(function (za) {
+if (!za || za.id === ra.id || !s(za) || !u(ra, za)) return;
+var Aa = m(za.rotY), Ba = n(za.rotY), Ca = l(sa, Ba);
+if (Math.abs(Ca) < 0.05) return;
+var Da = j(za.cx, za.cz), Ea = l(k(ta, Da), Ba), Fa = za.espessura / 2;
+function Ga(Pa) { return (Pa - Ea) / Ca; }
+var Ha = Ga(0), Ia = j(ta.x + sa.x * Ha, ta.z + sa.z * Ha), Ja = l(k(Ia, Da), Aa);
+if (Math.abs(Ja) > za.comprimento / 2 + Math.max(Fa, ra.espessura / 2) + 0.01) return;
+var Ka = Math.min(Ga(-Fa), Ga(Fa)), La = Math.max(Ga(-Fa), Ga(Fa));
+if (La < -va - 1e-3 || Ka > va + 1e-3) return;
+var Ma = y(za), Na = Math.min(Ga(Ma[0]), Ga(Ma[1])), Oa = Math.max(Ga(Ma[0]), Ga(Ma[1]));
+wa.push({ id: za.id, f0: i(Ka), f1: i(La), n0: i(Na), n1: i(Oa), eixo: i(Ha) });
+});
+var xa = [[-va, va]];
+wa.forEach(function (za) {
+var Aa = [];
+xa.forEach(function (Ba) {
+if (za.f1 <= Ba[0] + p || za.f0 >= Ba[1] - p) { Aa.push(Ba); return; }
+if (za.f0 > Ba[0] + p) Aa.push([Ba[0], za.f0]);
+if (za.f1 < Ba[1] - p) Aa.push([za.f1, Ba[1]]);
+});
+xa = Aa;
+});
+var ya = [];
+e(na && na.familias).forEach(function (za) {
+if (!za || za.id === qa || !za.host || za.host.id !== ra.id) return;
+var Aa = z(na, oa, za.id); if (!Aa || !Aa.vao) return;
+var Ba = Aa.t + Aa.desl; ya.push({ id: za.id, x0: i(Ba - Aa.largura / 2), x1: i(Ba + Aa.largura / 2), c: i(Ba) });
+});
+return { parede: ra, L: ua, cruz: wa, livres: xa.map(function (za) { return { a: i(za[0]), b: i(za[1]) }; }), vaos: ya };
+}
+function C(na, oa) {
+var pa = na.L / 2, qa = [{ s: -pa, k: "ponta", id: null }, { s: pa, k: "ponta", id: null }];
+na.cruz.forEach(function (ra) {
+if (oa === "eixo") qa.push({ s: ra.eixo, k: "eixo", id: ra.id });
+else if (oa === "nucleo") { qa.push({ s: ra.n0, k: "nucleo", id: ra.id }); qa.push({ s: ra.n1, k: "nucleo", id: ra.id }); }
+else { qa.push({ s: ra.f0, k: "face", id: ra.id }); qa.push({ s: ra.f1, k: "face", id: ra.id }); }
+});
+na.vaos.forEach(function (ra) {
+if (oa === "eixo") qa.push({ s: ra.c, k: "vao-eixo", id: ra.id });
+else { qa.push({ s: ra.x0, k: "vao", id: ra.id }); qa.push({ s: ra.x1, k: "vao", id: ra.id }); }
+});
+return qa;
+}
+function D(na) { return q.indexOf(na) >= 0 ? na : "face"; }
+function E(na, oa, pa, qa) {
+qa = qa || {};
+var ra = z(na, oa, pa); if (!ra) return null;
+var sa = qa.paredeId != null && qa.paredeId !== ra.parede.id ? v(na, qa.paredeId) : ra.parede;
+if (!s(sa)) return null;
+var ta = g(qa.t) ? qa.t : (sa === ra.parede ? ra.t : 0), ua = ta + ra.desl, va = ua - ra.largura / 2, wa = ua + ra.largura / 2;
+var xa = A(na, oa, sa, pa); if (!xa) return null;
+var ya = qa.modos || {}, za = D(ya.esq), Aa = D(ya.dir), Ba = null, Ca = null;
+C(xa, za).forEach(function (Ea) { if (Ea.s <= va + 1e-6 && (!Ba || Ea.s > Ba.s)) Ba = Ea; });
+C(xa, Aa).forEach(function (Ea) { if (Ea.s >= wa - 1e-6 && (!Ca || Ea.s < Ca.s)) Ca = Ea; });
+var Da = f(sa.cy, 0) - f(sa.altura, 0) / 2;
+return {
+id: pa, paredeId: sa.id, parede: sa, info: ra, t: i(ta), tVao: i(ua), x0: i(va), x1: i(wa), L: xa.L, refs: xa, base: Da,
+esq: Ba ? { valor: i(va - Ba.s), s: Ba.s, k: Ba.k, ref: Ba.id, modo: za } : null,
+dir: Ca ? { valor: i(Ca.s - wa), s: Ca.s, k: Ca.k, ref: Ca.id, modo: Aa } : null,
+peitoril: { valor: i(ra.peitoril), editavel: ra.peitoril !== null && ra.peitorilEditavel, y0: Da, y1: Da + ra.peitoril }
+};
+}
+function F(na, oa, pa, qa, ra, sa) {
+var ta = z(na, oa, pa); if (!ta) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+var ua = A(na, oa, qa, pa); if (!ua) return { ok: false, erro: "Parede não encontrada." };
+var va = g(sa) && sa > 0 ? sa : ta.largura;
+var wa = ra - va / 2, xa = ra + va / 2, ya = ua.L / 2;
+if (wa < -ya - 1e-6 || xa > ya + 1e-6) return { ok: false, erro: "A abertura sairia da parede.", motivo: "fora" };
+var za = ua.livres.some(function (Ba) { return wa >= Ba.a - 1e-6 && xa <= Ba.b + 1e-6; });
+if (!za) return { ok: false, erro: "A abertura entraria na parede que cruza.", motivo: "cruza" };
+if (ta.vao) {
+var Aa = null;
+ua.vaos.forEach(function (Ba) { if (!Aa && wa < Ba.x1 - 1e-6 && xa > Ba.x0 + 1e-6) Aa = Ba.id; });
+if (Aa) return { ok: false, erro: "Sobreporia outra abertura (" + Aa + "): nada foi aplicado.", motivo: "sobrepoe", conflito: Aa };
+}
+return { ok: true };
+}
+function G(na, oa, pa) {
+var qa = c(), ra = qa ? qa.posicaoHospedada(na, pa) : { x: na.cx, z: na.cz };
+return { op: "mover", id: oa, cx: h(ra.x), cz: h(ra.z), host: { id: na.id, t: i(pa) } };
+}
+function H(na, oa, pa, qa, ra) {
+var sa = z(na, oa, pa); if (!sa) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+if (sa.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+var ta = v(na, qa); if (!s(ta)) return { ok: false, erro: "Parede não encontrada." };
+var ua = F(na, oa, pa, qa, ra); if (!ua.ok) return ua;
+return { ok: true, op: G(ta, pa, ra - sa.desl), t: i(ra - sa.desl), tVao: i(ra), paredeId: ta.id };
+}
+function I(na, oa, pa, qa, ra) {
+var sa = z(na, oa, pa); if (!sa) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+if (sa.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+var ta = m(sa.parede.rotY), ua = f(qa, 0) * ta.x + f(ra, 0) * ta.z;
+if (Math.abs(ua) < 1e-6) return { ok: true, nada: true };
+var va = H(na, oa, pa, sa.parede.id, sa.t + sa.desl + ua);
+if (!va.ok || !va.op) return { ok: false, erro: va.erro || "Não deu para aplicar." };
+return { ok: true, op: va.op, t: va.t };
+}
+function J(na) {
+var oa = String(na == null ? "" : na).trim().toLowerCase().replace(/\s+/g, "");
+var pa = /^(\d+(?:[.,]\d+)?)(mm|cm|m)?$/.exec(oa); if (!pa) return null;
+var qa = parseFloat(pa[1].replace(",", ".")); if (!isFinite(qa)) return null;
+if (pa[2] === "cm") return i(qa / 100);
+if (pa[2] === "mm") return i(qa / 1000);
+if (pa[2] === "m") return i(qa);
+return /[.,]/.test(pa[1]) ? i(qa) : i(qa / 100);
+}
+function K(na, oa, pa, qa, ra, sa) {
+if (!g(ra) || ra < 0) return { ok: false, erro: "Valor inválido para a cota." };
+var ta = E(na, oa, pa, sa); if (!ta) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+if (qa === "peitoril") return L(na, oa, pa, ra);
+var ua = ta[qa]; if (!ua) return { ok: false, erro: "Sem referência deste lado." };
+var va = ta.info, wa = qa === "esq" ? ua.s + ra + va.largura / 2 : ua.s - ra - va.largura / 2;
+var xa = H(na, oa, pa, ta.paredeId, wa);
+if (!xa.ok) return xa;
+xa.valor = i(ra); xa.lado = qa;
+return xa;
+}
+function L(na, oa, pa, qa) {
+var ra = z(na, oa, pa); if (!ra) return { ok: false, erro: "Não é uma abertura hospedada." };
+if (!ra.peitorilEditavel) return { ok: false, erro: "Esta família não tem o parâmetro Peitoril." };
+if (ra.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+if (qa + ra.altura > f(ra.parede.altura, 0) + 1e-6) return { ok: false, erro: "Peitoril + altura do vão (" + o(qa + ra.altura) + " m) passam da altura da parede (" + o(ra.parede.altura) + " m)." };
+var sa = ra.f, ta = function (ya) { var za = JSON.parse(JSON.stringify(sa.inst || {})); za.Peitoril = ya; var Aa = oa(sa.famId, sa.tipoId, za); return Aa && Aa.abertura ? f(Aa.abertura.peitoril, NaN) : (Aa && Aa.caixa ? f(Aa.caixa.y0, NaN) : NaN); };
+var ua = qa, va = ta(qa);
+if (g(va) && Math.abs(va - qa) > 1e-6) { var wa = ta(qa + 0.1), xa = (wa - va) / 0.1; if (g(xa) && Math.abs(xa) > 1e-6) ua = qa + (qa - va) / xa; }
+return { ok: true, op: { op: "instancia", id: pa, inst: { Peitoril: i(ua) } }, valor: i(qa), lado: "peitoril" };
+}
+var M = 0.30;
+function N(na, oa, pa) { var qa = JSON.parse(JSON.stringify(na || {})), ra = {}; if (pa) { qa.Largura = i(oa); return qa; } Object.keys(qa.$tipo || {}).forEach(function (sa) { ra[sa] = qa.$tipo[sa]; }); ra.Largura = i(oa); qa.$tipo = ra; return qa; }
+function O(na) { return na && na.abertura && na.abertura.largura > 0 ? { w: f(na.abertura.largura, NaN), d: f(na.abertura.deslocX, 0) } : (na && na.caixa && g(na.caixa.x0) && g(na.caixa.x1) ? { w: na.caixa.x1 - na.caixa.x0, d: (na.caixa.x0 + na.caixa.x1) / 2 } : null); }
+function P(na, oa, pa) {
+var qa = z(na, oa, pa); if (!qa) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+if (qa.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+if (qa.f.tipoNomeado != null) return { ok: false, erro: "Esta peça segue um tipo do projeto: mude a largura no tipo (Propriedades › Editar tipo)." };
+var ra = typeof oa === "function" ? oa(qa.f.famId, qa.f.tipoId, qa.f.inst) : null;
+if (!ra || !ra.valores || !g(ra.valores.Largura)) return { ok: false, erro: "Esta família não tem o parâmetro Largura." };
+return { ok: true, I: qa, L: ra.valores.Largura, w: qa.largura };
+}
+function Q(na, oa, pa, qa, ra) {
+if (!g(ra) || !(ra > 0)) return { ok: false, erro: "Largura inválida." };
+if (ra < M - 1e-9) return { ok: false, erro: "Largura mínima do vão: " + o(M) + " m." };
+var sa = P(na, oa, pa); if (!sa.ok) return sa;
+var ta = sa.I, ua = ta.f;
+var va = false;
+function wa(Ja) { return O(oa(ua.famId, ua.tipoId, N(ua.inst, Ja, va))); }
+var xa = wa(sa.L), ya = wa(sa.L + 0.1); if (!xa || !ya) return { ok: false, erro: "A família não respondeu à largura." };
+var za = (ya.w - xa.w) / 0.1;
+if (g(za) && Math.abs(za) < 1e-6) { va = true; xa = wa(sa.L); ya = wa(sa.L + 0.1); if (xa && ya) za = (ya.w - xa.w) / 0.1; }
+if (!xa || !g(za) || Math.abs(za) < 1e-6) return { ok: false, erro: "O vão desta família não depende da Largura." };
+var Aa = i(sa.L + (ra - xa.w) / za);
+if (!(Aa > 0.05)) return { ok: false, erro: "Largura pequena demais para esta família." };
+var Ba = wa(Aa); if (!Ba || Math.abs(Ba.w - ra) > 1e-4) return { ok: false, erro: "A família não chega a esta largura (fórmula não linear)." };
+var Ca = ta.t + ta.desl, Da = Ca - ta.largura / 2, Ea = Ca + ta.largura / 2;
+var Fa = qa === "esq" ? Ea - ra / 2 : (qa === "dir" ? Da + ra / 2 : Ca);
+var Ga = F(na, oa, pa, ta.parede.id, Fa, ra); if (!Ga.ok) return Ga;
+var Ha = [{ op: "instancia", id: pa, inst: va ? { Largura: Aa } : { $tipo: N(ua.inst, Aa).$tipo } }], Ia = i(Fa - Ba.d);
+if (Math.abs(Ia - ta.t) > 1e-6) Ha.push(G(ta.parede, pa, Ia));
+return { ok: true, ops: Ha, largura: i(ra), param: Aa, t: Ia, tVao: i(Fa), x0: i(Fa - ra / 2), x1: i(Fa + ra / 2), lado: qa };
+}
+function R(na, oa, pa, qa, ra, sa) {
+sa = sa || {};
+var ta = z(na, oa, pa); if (!ta || !ra) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+var ua = ta.parede, va = l(k(j(ra.x, ra.z), j(ua.cx, ua.cz)), m(ua.rotY)), wa = ta.t + ta.desl;
+var xa = qa === "esq" ? wa + ta.largura / 2 : wa - ta.largura / 2, ya = qa === "esq" ? xa - va : va - xa, za = f(sa.passo, 0.01);
+if (za > 0) ya = Math.round(ya / za) * za;
+ya = i(Math.max(M, ya));
+var Aa = Q(na, oa, pa, qa, ya); Aa.largura = ya;
+Aa.x0 = qa === "esq" ? i(xa - ya) : i(xa); Aa.x1 = qa === "esq" ? i(xa) : i(xa + ya);
+return Aa;
+}
+function S(na, oa, pa) {
+var qa = k(pa, oa), ra = l(qa, qa); if (ra < 1e-12) return Math.sqrt(l(k(na, oa), k(na, oa)));
+var sa = Math.max(0, Math.min(1, l(k(na, oa), qa) / ra)), ta = j(oa.x + qa.x * sa, oa.z + qa.z * sa), ua = k(na, ta);
+return Math.sqrt(l(ua, ua));
+}
+function T(na) { var oa = m(na.rotY), pa = na.comprimento / 2; return [j(na.cx - oa.x * pa, na.cz - oa.z * pa), j(na.cx + oa.x * pa, na.cz + oa.z * pa)]; }
+function U(na, oa) {
+var pa = m(oa.rotY), qa = n(oa.rotY), ra = T(oa), sa = [];
+e(na && na.caixas).forEach(function (ta) {
+if (!ta || ta.id === oa.id || !s(ta) || !u(oa, ta)) return;
+var ua = m(ta.rotY), va = T(ta), wa = (oa.espessura + ta.espessura) / 2 + 0.02;
+var xa = Math.abs(pa.x * ua.z - pa.z * ua.x) < 0.01;
+if (xa) {
+if (Math.abs(l(k(j(ta.cx, ta.cz), j(oa.cx, oa.cz)), qa)) > 0.02) return;
+var ya = l(k(va[0], j(oa.cx, oa.cz)), pa), za = l(k(va[1], j(oa.cx, oa.cz)), pa), Aa = Math.min(ya, za), Ba = Math.max(ya, za);
+if (Aa > oa.comprimento / 2 + wa || Ba < -oa.comprimento / 2 - wa) return;
+sa.push({ parede: ta, colinear: true }); return;
+}
+var Ca = ra.some(function (Da) { return S(Da, va[0], va[1]) <= wa; }) || va.some(function (Da) { return S(Da, ra[0], ra[1]) <= wa; });
+if (Ca) sa.push({ parede: ta, colinear: false });
+});
+return sa;
+}
+function V(na, oa) {
+var pa = null, qa = Infinity;
+na.livres.forEach(function (ra) { var sa = oa < ra.a ? ra.a - oa : oa > ra.b ? oa - ra.b : 0; if (sa < qa) { qa = sa; pa = ra; } });
+return pa;
+}
+function W(na, oa, pa, qa, ra) {
+ra = ra || {};
+var sa = z(na, oa, pa); if (!sa) return { ok: false, erro: "Não é uma abertura hospedada em parede reta." };
+if (sa.fixo) return { ok: false, erro: "Elemento fixado: use Desafixar antes." };
+if (!qa || !g(qa.x) || !g(qa.z)) return { ok: false, erro: "Sem ponto." };
+var ta = v(na, ra.paredeId != null ? ra.paredeId : sa.parede.id); if (!s(ta)) ta = sa.parede;
+var ua = g(ra.captura) ? ra.captura : 0.25;
+function va(La) { return { t: l(k(qa, j(La.cx, La.cz)), m(La.rotY)), w: l(k(qa, j(La.cx, La.cz)), n(La.rotY)) }; }
+function wa(La, Ma) { return Math.abs(Ma.w) <= La.espessura / 2 + ua && Math.abs(Ma.t) <= La.comprimento / 2 + 1e-6; }
+var xa = ta, ya = va(ta);
+var za = ra.corte ? Math.abs(ya.t) <= ta.comprimento / 2 : wa(ta, ya);
+if (!za) {
+U(na, ta).some(function (La) {
+if (ra.corte && !La.colinear) return false;
+var Ma = va(La.parede);
+if (ra.corte ? Math.abs(Ma.t) <= La.parede.comprimento / 2 : wa(La.parede, Ma)) { xa = La.parede; ya = Ma; return true; }
+return false;
+});
+}
+var Aa = ya.t + (xa.id === sa.parede.id && g(ra.agarre) ? ra.agarre : 0), Ba = sa.largura;
+var Ca = A(na, oa, xa, pa), Da = null;
+if (!ra.semEncaixe) {
+var Ea = g(ra.tol) ? ra.tol : 0.05, Fa = [{ t: 0, k: "meio da parede" }];
+var Ga = V(Ca, Aa); if (Ga) Fa.push({ t: (Ga.a + Ga.b) / 2, k: "meio do trecho livre" });
+Ca.cruz.forEach(function (La) {
+[[La.f0, "face"], [La.f1, "face"], [La.eixo, "eixo"]].forEach(function (Ma) {
+Fa.push({ t: Ma[0] + Ba / 2, k: Ma[1] + " da parede " + La.id }); Fa.push({ t: Ma[0] - Ba / 2, k: Ma[1] + " da parede " + La.id });
+});
+});
+Fa.forEach(function (La) { var Ma = Math.abs(La.t - Aa); if (Ma <= Ea && (!Da || Ma < Da.d)) Da = { t: La.t, k: La.k, d: Ma }; });
+if (Da) Aa = Da.t;
+}
+var Ha = V(Ca, Aa);
+if (!Ha || Ha.b - Ha.a < Ba - 1e-6) return { ok: false, erro: "A abertura não cabe neste trecho da parede.", paredeId: xa.id, tVao: i(Aa), t: i(Aa - sa.desl), motivo: "naoCabe" };
+var Ia = Math.max(Ha.a + Ba / 2, Math.min(Ha.b - Ba / 2, Aa));
+if (Math.abs(Ia - Aa) > 1e-9) Da = { t: Ia, k: "limite da parede", d: 0 };
+Aa = Ia;
+var Ja = F(na, oa, pa, xa.id, Aa);
+var Ka = { ok: Ja.ok, erro: Ja.erro || null, conflito: Ja.conflito || null, paredeId: xa.id, trocou: xa.id !== sa.parede.id, tVao: i(Aa), t: i(Aa - sa.desl), snap: Da ? Da.k : null };
+if (Ja.ok) Ka.op = G(xa, pa, Aa - sa.desl);
+return Ka;
+}
+var X = "vao-novo";
+function Y(na, oa, pa, qa, ra, sa) {
+sa = sa || {};
+var ta = qa && typeof qa === "object" ? qa : v(na, qa); if (!s(ta) || !pa || !ra) return null;
+var ua = { caixas: e(na && na.caixas), familias: e(na && na.familias).concat([{ id: X, famId: pa.famId, tipoId: pa.tipoId, inst: pa.inst || {}, host: { id: ta.id, t: 0 } }]) };
+var va = z(ua, oa, X); if (!va || !va.vao) return null;
+var wa = A(ua, oa, ta, X), xa = va.largura, ya = wa.L / 2, za = sa.modos || {}, Aa = false, Ba = "", Ca = null;
+var Da = Math.max(-ya, Math.min(ya, l(k(j(ra.x, ra.z), j(ta.cx, ta.cz)), m(ta.rotY)))), Ea = V(wa, Da);
+function Fa(Ta, Ua) {
+var Va = null, Wa = null;
+C(wa, Ta).forEach(function (Xa) { if (Xa.s <= Da - xa / 2 + 6e-4 && (Va == null || Xa.s > Va)) Va = Xa.s; });
+C(wa, Ua).forEach(function (Xa) { if (Xa.s >= Da + xa / 2 - 6e-4 && (Wa == null || Xa.s < Wa)) Wa = Xa.s; });
+return { a: Va, b: Wa, esq: Va == null ? null : Da - xa / 2 - Va, dir: Wa == null ? null : Wa - Da - xa / 2 };
+}
+var Ga = null, Ha = Ea ? Ea.a : 0, Ia = Ea ? Ea.b : 0;
+if (Ea) wa.vaos.forEach(function (Ta) { if (Da > Ta.x0 && Da < Ta.x1) Ga = Ta.id; else if (Ta.x1 <= Da) Ha = Math.max(Ha, Ta.x1); else Ia = Math.min(Ia, Ta.x0); });
+if (!Ea || Ea.b - Ea.a < xa - 1e-6) Ba = "naoCabe";
+else if (Ga || Ia - Ha < xa - 1e-6) { Ba = Ga ? "sobrepoe" : "naoCabe"; Da = Math.max(Ea.a + xa / 2, Math.min(Ea.b - xa / 2, Da)); }
+else {
+Da = Math.max(Ha + xa / 2, Math.min(Ia - xa / 2, Da));
+Ca = F(ua, oa, X, ta.id, Da); if (!Ca.ok) Ba = Ca.motivo || "naoCabe";
+else if (!sa.livre) {
+var Ja = Fa("face", "face"), Ka = Ja.a != null && Ja.b != null ? (Ja.a + Ja.b) / 2 : null, La = f(sa.passo, 0);
+if (Ka != null && Math.abs(Ka - Da) <= f(sa.tol, 0)) { Da = Ka; Aa = true; }
+else if (La > 0) {
+var Ma = Fa(D(za.esq), D(za.dir)), Na = Ma.esq != null && (Ma.dir == null || Ma.esq <= Ma.dir), Oa = Na ? Ma.esq : Ma.dir;
+if (Oa != null) {
+var Pa = Math.round(Oa / La) * La - Oa, Qa = Da + (Na ? Pa : -Pa);
+if (F(ua, oa, X, ta.id, Qa).ok) Da = Qa;
+}
+}
+}
+}
+var Ra = Math.round((Da - va.desl) * 1000) / 1000; Da = Ra + va.desl;
+var Sa = Fa(D(za.esq), D(za.dir));
+return { ok: !Ba, motivo: Ba, t: Ra, tVao: i(Da), x0: i(Da - xa / 2), x1: i(Da + xa / 2), largura: xa, meio: Aa, esq: Sa.esq == null ? null : i(Math.max(0, Sa.esq)), dir: Sa.dir == null ? null : i(Math.max(0, Sa.dir)),
+erro: !Ba ? "" : Ba === "sobrepoe" ? "Já existe uma porta ou janela neste lugar da parede." : "O vão de " + o(xa) + " m não cabe neste trecho da parede." };
+}
+function Z(na) { var oa = 3 * f(na, 0); return oa <= 0.01 ? 0.01 : oa <= 0.05 ? 0.05 : 0.1; }
+function _(na, oa, pa, qa) {
+var ra = null;
+e(na && na.familias).some(function (sa) {
+var ta = sa && sa.host ? z(na, oa, sa.id) : null; if (!ta || !ta.vao) return false;
+if (g(qa)) { var ua = t(ta.parede); if (qa < ua[0] - 1e-6 || qa > ua[1] + 1e-6) return false; }
+var va = ta.parede, wa = k(pa, j(va.cx, va.cz)), xa = l(wa, m(va.rotY)), ya = l(wa, n(va.rotY)), za = ta.t + ta.desl;
+if (Math.abs(xa - za) <= ta.largura / 2 && Math.abs(ya) <= va.espessura / 2 + 0.02) { ra = sa.id; return true; }
+return false;
+});
+return ra;
+}
+function $() { return b("BimPrecisao", "./bimprecisao.js"); }
+function aa() { return b("BimVinculos", "./bimvinculos.js"); }
+function ba(na, oa, pa) {
+if (oa === "eixo") return 0;
+if (oa === "nucleo") { var qa = y(na); return pa > 0 ? qa[1] : qa[0]; }
+return pa * na.espessura / 2;
+}
+function ca(na, oa, pa) {
+pa = pa || {};
+var qa = v(na, oa); if (!s(qa)) return null;
+var ra = g(pa.dx) ? pa.dx : 0, sa = g(pa.dz) ? pa.dz : 0;
+var ta = JSON.parse(JSON.stringify(qa)); ta.cx += ra; ta.cz += sa;
+var ua = m(ta.rotY), va = n(ta.rotY), wa = j(ta.cx, ta.cz), xa = ta.comprimento / 2, ya = {};
+e(na && na.caixas).forEach(function (Ba) {
+if (!Ba || Ba.id === oa || !s(Ba) || !u(ta, Ba)) return;
+var Ca = m(Ba.rotY); if (Math.abs(ua.x * Ca.z - ua.z * Ca.x) > 0.01) return;
+var Da = l(k(j(Ba.cx, Ba.cz), wa), va); if (Math.abs(Da) < 1e-4) return;
+var Ea = T(Ba), Fa = l(k(Ea[0], wa), ua), Ga = l(k(Ea[1], wa), ua), Ha = Math.max(-xa, Math.min(Fa, Ga)), Ia = Math.min(xa, Math.max(Fa, Ga));
+if (Ia - Ha < 0.05) return;
+var Ja = Da > 0 ? "n+" : "n-";
+if (!ya[Ja] || Math.abs(Da) < Math.abs(ya[Ja].d)) ya[Ja] = { W: Ba, d: Da, lo: Ha, hi: Ia };
+});
+var za = pa.modos || {}, Aa = { id: oa, parede: ta, base: f(ta.cy, 0) - f(ta.altura, 0) / 2, lados: {} };
+["n+", "n-"].forEach(function (Ba) {
+var Ca = ya[Ba]; if (!Ca) return;
+var Da = Ba === "n+" ? 1 : -1, Ea = D(za[Ba]), Fa = Ca.W, Ga = l(n(Fa.rotY), va) >= 0 ? 1 : -1;
+var Ha = ba(ta, Ea, Da), Ia;
+if (Ea === "eixo") Ia = Ca.d;
+else {
+var Ja = Ea === "nucleo" ? y(Fa) : [-Fa.espessura / 2, Fa.espessura / 2], Ka = Ja.map(function (La) { return Ca.d + Ga * La; });
+Ia = Da > 0 ? Math.min(Ka[0], Ka[1]) : Math.max(Ka[0], Ka[1]);
+}
+Aa.lados[Ba] = { valor: i(Da * (Ia - Ha)), sP: i(Ha), sW: i(Ia), ref: Fa.id, modo: Ea, t: i((Ca.lo + Ca.hi) / 2), lo: i(Ca.lo), hi: i(Ca.hi), sg: Da };
+});
+return Aa;
+}
+function da(na, oa) {
+var pa = {};
+e(na && na.familias).forEach(function (sa) {
+var ta = sa && sa.host ? z(na, oa, sa.id) : null; if (!ta || !ta.vao) return;
+var ua = ta.t + ta.desl, va = ta.parede.comprimento / 2;
+if (ua - ta.largura / 2 < -va - 1e-6 || ua + ta.largura / 2 > va + 1e-6) pa[sa.id] = "fora";
+});
+var qa = c(); if (qa && qa.vaosDasParedes) { try { var ra = qa.vaosDasParedes(na, oa); Object.keys(ra).forEach(function (sa) { e(ra[sa].conflitos).forEach(function (ta) { pa[ta] = "encavalada"; }); }); } catch (sa) {} }
+return pa;
+}
+function ea(na, oa, pa, qa, ra, sa) {
+sa = sa || {};
+if (!g(ra) || ra < 0) return { ok: false, erro: "Valor inválido para a cota (metros, 0 ou mais)." };
+var ta = ca(na, pa, sa); if (!ta) return { ok: false, erro: "Não é uma parede reta." };
+var ua = ta.lados[qa]; if (!ua) return { ok: false, erro: "Não há parede paralela deste lado." };
+var va = v(na, pa); if (va.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes." };
+var wa = ua.sg * (ua.valor - ra), xa = n(va.rotY);
+var ya = ta.lados[qa === "n+" ? "n-" : "n+"];
+if (ya && ya.valor + ua.sg * wa < -1e-6) return { ok: false, erro: "A parede passaria por cima da parede " + ya.ref + " do outro lado: nada foi aplicado.", motivo: "sobrepoe" };
+var za = { tipo: "mover", dx: i(xa.x * wa), dz: i(xa.z * wa) };
+if (Math.abs(wa) < 1e-7) return { ok: true, op: null, T: za, valor: i(ra), nada: true };
+var Aa = fa(na, oa, pa, za, sa); if (Aa.ok) Aa.valor = i(ra);
+return Aa;
+}
+function fa(na, oa, pa, qa, ra) {
+ra = ra || {};
+var sa = v(na, pa); if (!s(sa)) return { ok: false, erro: "Não é uma parede reta." };
+if (sa.fixo) return { ok: false, erro: "Parede fixada: use Desafixar antes." };
+var ta = n(sa.rotY), ua = qa.dx * ta.x + qa.dz * ta.z, va = j(sa.cx, sa.cz), wa = j(sa.cx + qa.dx, sa.cz + qa.dz), xa = m(sa.rotY), ya = sa.comprimento / 2, za = null;
+e(na && na.caixas).forEach(function (Ka) {
+if (za || !Ka || Ka.id === pa || !s(Ka) || !u(sa, Ka)) return;
+var La = m(Ka.rotY); if (Math.abs(xa.x * La.z - xa.z * La.x) > 0.01) return;
+var Ma = T(Ka), Na = l(k(Ma[0], va), xa), Oa = l(k(Ma[1], va), xa), Pa = l(k(wa, va), xa);
+if (Math.min(ya + Pa, Math.max(Na, Oa)) - Math.max(-ya + Pa, Math.min(Na, Oa)) < 0.05) return;
+var Qa = l(k(j(Ka.cx, Ka.cz), va), ta), Ra = l(k(j(Ka.cx, Ka.cz), wa), ta), Sa = Math.abs(Ra) - (sa.espessura + Ka.espessura) / 2;
+if (Math.abs(Qa) < 1e-4) return;
+if ((Qa > 0) !== (Ra > 0) || Sa < -1e-6) za = Ka.id;
+});
+if (za) return { ok: false, erro: "A parede passaria por cima da parede " + za + ": nada foi aplicado.", motivo: "sobrepoe", conflito: za };
+var Aa = $(); if (!Aa || !Aa.opTransformar) return { ok: false, erro: "O motor de precisão (js/bimprecisao.js) não carregou." };
+var Ba = typeof ra.novoId === "function" ? ra.novoId : (function () { var Ka = 0; return function (La) { return (La || "v") + "cp" + (++Ka); }; })();
+var Ca = Aa.opTransformar(na, [pa], qa, false, Ba); if (!Ca || Ca.erro) return { ok: false, erro: (Ca && Ca.erro) || "Não deu para mover." };
+var Da = aa(), Ea = null; try { Ea = Da && Da.propagar ? Da.propagar(na, Ca.op, { novoId: Ba }) : null; } catch (Ka) { Ea = null; }
+var Fa = Ea && Ea.op ? Ea.op : Ca.op, Ga = Ea ? e(Ea.avisos).slice() : [];
+if (Array.isArray(ra.ops) && c()) {
+var Ha = da(na, oa), Ia = null;
+try { Ia = da(c().aplicar(ra.ops.concat([Fa])), oa); } catch (Ka) { Ia = null; }
+if (Ia) { var Ja = Object.keys(Ia).filter(function (Ka) { return !Ha[Ka]; }); if (Ja.length) return { ok: false, erro: "A abertura " + Ja.join(", ") + " ficaria fora da parede (a vizinha encurta): nada foi aplicado.", motivo: "abertura", aberturas: Ja }; }
+}
+return { ok: true, op: Fa, T: qa, desl: i(ua), avisos: Ga, acompanharam: Ea ? e(Ea.acompanharam).slice() : [] };
+}
+function ga(na, oa, pa, qa, ra, sa) {
+var ta = v(na, oa); if (!s(ta) || !qa || !qa.ok || !qa.geo || !g(sa) || sa < 0) return null;
+var ua = e(pa), va = ua[ra], wa = ua[ra + 1]; if (!va || !wa) return null;
+var xa = String(va.el) === String(oa), ya = String(wa.el) === String(oa); if (xa === ya) return null;
+var za = xa ? ra : ra + 1, Aa = xa ? ra + 1 : ra, Ba = qa.geo.ts, Ca = qa.geo.n, Da = n(ta.rotY);
+var Ea = Math.abs(Ba[za] - Ba[Aa]), Fa = Ba[za] - Ba[Aa] >= 0 ? 1 : -1, Ga = Da.x * Ca[0] + Da.z * Ca[1];
+if (Math.abs(Ga) < 0.3) return null;
+var Ha = Fa * (sa - Ea) / Ga;
+return { desl: i(Ha), dx: i(Da.x * Ha), dz: i(Da.z * Ha), atual: i(Ea) };
+}
+var ha = {
+VERSAO: 1, naPlanta: _,
+cotasParede: ca, opDaCotaParede: ea, moverParede: fa, deslocPorCotaPermanente: ga, aberturasRuins: da, MODOS: q, ROT_MODO: r,
+info: z, referencias: A, cotas: E, validar: F, posicionar: H, moverPorDelta: I,
+opDaCota: K, opPeitoril: L, arrastar: W, colocar: Y, passoDaTela: Z, ligadas: U, lerCota: J, fmt: o,
+larguraInfo: P, opLargura: Q, arrastarLargura: R, LARG_MIN: M
+};
+if (typeof document !== "undefined") {
+var ia = "orcapro:bim:vao-ref:v1";
+var ja = "orcapro:bim:parede-ref:v1";
+var ka = "http://www.w3.org/2000/svg";
+function B() { return a.BIM || null; }
+function status(na) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(na); } catch (oa) {} }
+function esc(na) { return String(na == null ? "" : na).replace(/[&<>"]/g, function (oa) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[oa]; }); }
+function modelador() { try { return !!(a.BimPrevia && a.BimPrevia.modelador()); } catch (na) { return false; } }
+var la = {
+fora: '<svg xmlns="' + ka + '" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M6 17V3M3 6l3-3 3 3M14 3v14M11 14l3 3 3-3"/></svg>',
+mao: '<svg xmlns="' + ka + '" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M3 6h14M14 3l3 3-3 3M17 14H3M6 11l-3 3 3 3"/></svg>'
+};
+var ma = {
+_id: null, _a: null, _el: null, _laco: null, _cc: null, _idP: null, _ccP: null, _arrP: null,
+modosParede: function (na) {
+var oa = { "n+": "face", "n-": "face" };
+try { var pa = JSON.parse(a.localStorage.getItem(ja) || "null"); if (pa) { oa["n+"] = D(pa["n+"]); oa["n-"] = D(pa["n-"]); } } catch (qa) {}
+if (na) { if (na["n+"]) oa["n+"] = D(na["n+"]); if (na["n-"]) oa["n-"] = D(na["n-"]); try { a.localStorage.setItem(ja, JSON.stringify(oa)); } catch (qa) {} }
+return oa;
+},
+_paredeSel: function (na, oa) { var pa = v(na, oa); return modelador() && s(pa) ? pa : null; },
+_ccAtual: function () { return this._a ? this._a.cc : (this._cc || this._ccP); },
+modos: function (na) {
+var oa = { esq: "face", dir: "face" };
+try { var pa = JSON.parse(a.localStorage.getItem(ia) || "null"); if (pa) { oa.esq = D(pa.esq); oa.dir = D(pa.dir); } } catch (qa) {}
+if (na) { if (na.esq) oa.esq = D(na.esq); if (na.dir) oa.dir = D(na.dir); try { a.localStorage.setItem(ia, JSON.stringify(oa)); } catch (qa) {} }
+return oa;
+},
+_est: function () { var na = B(); try { var oa = na && na.editarEstado ? na.editarEstado() : null; return oa ? oa.estado : null; } catch (pa) { return null; } },
+_aval: function () { var na = B(); return function (oa, pa, qa) { return na && na.familiaAvaliar ? na.familiaAvaliar(oa, pa, qa) : null; }; },
+cuida: function (na, oa) { if (!modelador()) return ""; if (z(na, this._aval(), oa)) return "vao"; return this._paredeSel(na, oa) ? "parede" : ""; },
+pode: function (na) {
+var oa = String(na || ""); if (!/^edit:/.test(oa) || !modelador()) return false;
+var pa = this._est(); if (!pa) return false;
+var qa = z(pa, this._aval(), oa.slice(5)); return !!(qa && !qa.fixo);
+},
+aoSelecionar: function (na) {
+var oa = e(na).length === 1 ? String(na[0]) : null, pa = oa && /^edit:/.test(oa) ? this._est() : null;
+this._id = pa && modelador() && z(pa, this._aval(), oa.slice(5)) ? oa.slice(5) : null;
+this._idP = !this._id && pa && this._paredeSel(pa, oa.slice(5)) ? oa.slice(5) : null;
+this._arrP = null;
+this._fecharCampo(); this.atualizar();
+},
+aposRebuild: function () {
+var na = this._est();
+if (this._id && (!na || !z(na, this._aval(), this._id))) this._id = null;
+if (this._idP && (!na || !this._paredeSel(na, this._idP))) this._idP = null;
+this.atualizar();
+},
+atualizar: function () {
+var na = this._id || this._idP ? this._est() : null;
+this._cc = na && this._id ? E(na, this._aval(), this._id, { modos: this.modos() }) : null;
+this._ccP = na && this._idP ? ca(na, this._idP, { modos: this.modosParede(), dx: this._arrP ? this._arrP.dx : 0, dz: this._arrP ? this._arrP.dz : 0 }) : null;
+if (this._ccP && !Object.keys(this._ccP.lados).length && !this._perms(na).length) this._ccP = null;
+this.desenhar();
+},
+arrasteParede: function (na, oa, pa) {
+if (na == null || String(na) !== String(this._idP)) { if (this._arrP) { this._arrP = null; this.atualizar(); } return; }
+this._arrP = { dx: f(oa, 0), dz: f(pa, 0) }; this.atualizar();
+},
+_perms: function (na) {
+var oa = this._idP, pa = this._vista(), qa = a.BimAnotP7, ra = [];
+if (!oa || !na || pa === "3d" || !qa || !qa.medirCota || this._arrP) return ra;
+var sa = this._def(pa); if (!sa || sa.tipo !== "planta" || sa.p6 === "forro" || sa.p6base === "forro") return ra;
+e(na.anot2d && na.anot2d.itens).forEach(function (ta) {
+if (!ta || ta.tipo !== "cota" || ta.vista !== pa || !e(ta.refs).some(function (va) { return va && String(va.el) === String(oa); })) return;
+if (ta.cota !== "linear" && ta.cota !== "alinhada") return;
+var ua = null; try { ua = qa.medirCota(na, ta, { corte: false, vista: pa }); } catch (va) { ua = null; }
+if (!ua || !ua.ok || !ua.segs) return;
+ua.segs.forEach(function (va, wa) {
+var xa = ga(na, oa, ta.refs, ua, wa, va.valor); if (!xa) return;
+ra.push({ id: ta.id, i: wa, valor: va.valor, med: ua, refs: ta.refs });
+});
+});
+return ra;
+},
+_vista: function () {
+var na = document.querySelector('.bim-tela[data-ativa="1"]'), oa = na ? na.getAttribute("data-vista") : "3d";
+return oa || "3d";
+},
+_def: function (na) { var oa = a.Bim2D; return oa && oa.def ? oa.def(na) : null; },
+_svgDe: function (na) { var oa = a.Bim2D, pa = oa && oa._cache ? oa._cache[na] : null; return pa && (pa.svg || (pa.el && pa.el.querySelector ? pa.el.querySelector("svg") : null)); },
+_noDesenho: function (na, oa) {
+var pa = a.BimInstCon; if (pa && pa.noDesenho) return pa.noDesenho(na, oa);
+if (na && na.tipo === "planta") return na.p6 === "forro" || na.p6base === "forro" ? { x: -oa.x, y: oa.z } : { x: oa.x, y: oa.z };
+return null;
+},
+_projetor: function () {
+var na = this._vista(), oa = B();
+if (na !== "3d") {
+var pa = this._svgDe(na), qa = this._def(na), ra = this;
+if (!pa || !pa.getScreenCTM || !qa) return null;
+var sa = pa.getScreenCTM(); if (!sa) return null;
+var ta = pa.getBoundingClientRect(); if (!(ta.width > 0)) return null;
+return { vista: na, tipo: qa.tipo === "planta" ? "planta" : "corte", rc: ta,
+f: function (wa) { var xa = ra._noDesenho(qa, wa); if (!xa) return null; var ya = pa.createSVGPoint(); ya.x = xa.x; ya.y = xa.y; var za = ya.matrixTransform(sa); return { x: za.x, y: za.y }; } };
+}
+var ua = document.querySelector('canvas[data-bim-nav="1"]'), va = ua ? ua.getBoundingClientRect() : null;
+if (!oa || !oa.telaDe || !va || !(va.width > 0)) return null;
+return { vista: "3d", tipo: "3d", rc: va, f: function (wa) { var xa = oa.telaDe(wa.x, wa.y, wa.z); return xa && !xa.atras ? xa : null; } };
+},
+_ladoCam: function (na) {
+try { var oa = B().renderFonte(), pa = oa && oa.camera ? oa.camera.position : null; if (pa) return l(k(j(pa.x, pa.z), j(na.cx, na.cz)), n(na.rotY)) >= 0 ? 1 : -1; } catch (qa) {}
+return 1;
+},
+_geometria: function (na, oa, pa) {
+var qa = na.parede, ra = m(qa.rotY), sa = n(qa.rotY), ta = j(qa.cx, qa.cz), ua = qa.espessura / 2, va = na.info;
+var wa = na.base + va.peitoril, xa = wa + va.altura, ya = (wa + xa) / 2, za = oa === "3d" ? this._ladoCam(qa) : 1;
+function Aa(Ga, Ha, Ia) { return { x: ta.x + ra.x * Ga + sa.x * Ha, y: Ia, z: ta.z + ra.z * Ga + sa.z * Ha }; }
+var Ba = { linhas: [], rotulos: [], alcas: [], vao: [] }, Ca = oa === "planta" ? ua + 0.35 : za * (ua + 0.01), Da = oa === "planta" ? na.base : ya;
+[["esq", na.esq, na.x0], ["dir", na.dir, na.x1]].forEach(function (Ga) {
+var Ha = Ga[1]; if (!Ha) return;
+Ba.linhas.push([Aa(Ha.s, Ca, Da), Aa(Ga[2], Ca, Da), "cota"]);
+if (oa === "planta") { Ba.linhas.push([Aa(Ha.s, ua * 0.6, Da), Aa(Ha.s, Ca + 0.08, Da), "chamada"]); Ba.linhas.push([Aa(Ga[2], ua * 0.6, Da), Aa(Ga[2], Ca + 0.08, Da), "chamada"]); }
+else { Ba.linhas.push([Aa(Ha.s, Ca, Da - 0.08), Aa(Ha.s, Ca, Da + 0.08), "chamada"]); Ba.linhas.push([Aa(Ga[2], Ca, Da - 0.08), Aa(Ga[2], Ca, Da + 0.08), "chamada"]); }
+Ba.rotulos.push({ lado: Ga[0], p: Aa((Ha.s + Ga[2]) / 2, Ca, Da), valor: Ha.valor, a: Aa(Ha.s, Ca, Da), b: Aa(Ga[2], Ca, Da) });
+Ba.alcas.push({ lado: Ga[0], p: Aa(Ha.s, Ca, Da), modo: Ha.modo });
+});
+if (oa !== "planta" && (va.peitoril > 0.005 || va.peitorilEditavel)) {
+var Ea = na.x0 + Math.min(0.15, va.largura / 4);
+Ba.linhas.push([Aa(Ea, Ca, na.base), Aa(Ea, Ca, wa), "cota"]);
+Ba.linhas.push([Aa(Ea - 0.08, Ca, na.base), Aa(Ea + 0.08, Ca, na.base), "chamada"]);
+Ba.rotulos.push({ lado: "peitoril", p: Aa(Ea, Ca, (na.base + wa) / 2), valor: va.peitoril });
+}
+Ba.setas = [];
+if (!pa) {
+var Fa = (na.x0 + na.x1) / 2;
+if (oa === "planta") { Ba.setas.push({ id: "fora", p: Aa(na.x1 + 0.22, -(ua + 0.20), Da) }); Ba.setas.push({ id: "mao", p: Aa(Fa, ua + 0.35, Da) }); }
+else { Ba.setas.push({ id: "fora", p: Aa(na.x1 + 0.22, Ca, wa + 0.30) }); Ba.setas.push({ id: "mao", p: Aa(Fa, Ca, xa + 0.16) }); }
+Ba.eixo = { a: Aa(0, 0, Da), b: Aa(1, 0, Da) };
+Ba.bordas = [{ lado: "esq", p: Aa(na.x0, oa === "planta" ? 0 : Ca, oa === "planta" ? Da : ya) }, { lado: "dir", p: Aa(na.x1, oa === "planta" ? 0 : Ca, oa === "planta" ? Da : ya) }];
+}
+if (pa) Ba.vao = oa === "planta" ? [Aa(na.x0, -ua, Da), Aa(na.x1, -ua, Da), Aa(na.x1, ua, Da), Aa(na.x0, ua, Da)] : [Aa(na.x0, Ca, wa), Aa(na.x1, Ca, wa), Aa(na.x1, Ca, xa), Aa(na.x0, Ca, xa)];
+return Ba;
+},
+_camada: function () {
+if (!this._el) {
+var na = document.createElement("div"); na.className = "bim-vao-cotas"; na.setAttribute("data-bim-vao", "1");
+na.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:40;pointer-events:none";
+na.innerHTML = '<svg xmlns="' + ka + '" style="position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none"></svg>';
+document.body.appendChild(na); this._el = na; this._ligarEventos(na);
+}
+return this._el;
+},
+desenhar: function () {
+var na = this._camada(), oa = this._ccAtual(), pa = !!(oa && oa.lados), qa = pa ? this._est() : null;
+Array.prototype.slice.call(na.querySelectorAll("[data-vao-cota],[data-vao-alca],[data-vao-perm],[data-vao-inv],[data-vao-borda]")).forEach(function (ua) { if (!ua.querySelector("input")) ua.parentNode.removeChild(ua); });
+if (!oa) { na.querySelector("svg").innerHTML = ""; na.style.display = "none"; this._pararLaco(); return; }
+na.style.display = "";
+var ra = this, sa = !!this._a;
+(pa ? ["n+", "n-"] : ["esq", "dir", "peitoril"]).forEach(function (ua) {
+if (na.querySelector('[data-vao-cota="' + ua + '"] input')) return;
+var va = document.createElement("button"); va.type = "button"; va.setAttribute("data-vao-cota", ua);
+va.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:" + (sa ? "none" : "auto") + ";padding:1px 6px;border-radius:4px;border:1px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:600 12px/1.3 sans-serif;cursor:text;white-space:nowrap;display:none";
+va.title = pa ? "Vão até a parede paralela — clique e digite em metros (2 = 2,00 m): a parede selecionada anda" : ua === "peitoril" ? "Peitoril — clique e digite (5 = 5 cm; 1,10 = 1,10 m)" : "Distância " + (ua === "esq" ? "à esquerda" : "à direita") + " — clique e digite (5 = 5 cm; 0,05 = 0,05 m)";
+va.setAttribute("aria-label", va.title);
+na.appendChild(va);
+});
+(pa ? ["n+", "n-"] : ["esq", "dir"]).forEach(function (ua) {
+var va = document.createElement("button"); va.type = "button"; va.setAttribute("data-vao-alca", ua);
+va.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:" + (sa ? "none" : "auto") + ";width:16px;height:16px;padding:0;border-radius:50%;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:700 9px/12px sans-serif;cursor:pointer;display:none";
+na.appendChild(va);
+});
+if (!pa && !sa && !this._b && this._larguraOk()) ["esq", "dir"].forEach(function (ua) {
+var va = document.createElement("button"); va.type = "button"; va.setAttribute("data-vao-borda", ua);
+va.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;width:12px;height:12px;padding:0;border-radius:2px;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);cursor:ew-resize;display:none;touch-action:none";
+va.title = "Largura do vão — arraste a ombreira (a outra fica); clique para as opções ou para digitar a largura";
+va.setAttribute("aria-label", "Ombreira " + (ua === "esq" ? "esquerda" : "direita") + ": arraste para mudar a largura");
+na.appendChild(va);
+});
+if (!pa && !sa) this.acoes().forEach(function (ua) {
+var va = document.createElement("button"); va.type = "button"; va.tabIndex = -1; va.setAttribute("data-vao-inv", ua.id); va.setAttribute("data-valor", ua.valor ? "1" : "0");
+va.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;width:26px;height:26px;padding:0;border-radius:50%;border:2px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);cursor:pointer;display:none;box-shadow:0 1px 4px rgba(0,0,0,.25);line-height:0";
+va.title = ua.rotulo + " — " + ua.dica + " (" + (ua.id === "fora" ? "espaço" : "Shift+espaço") + "; Ctrl+Z desfaz)";
+va.setAttribute("aria-label", ua.rotulo);
+va.innerHTML = la[ua.id];
+na.appendChild(va);
+});
+if (pa && !sa) this._perms(qa).forEach(function (ua) {
+var va = ua.id + "|" + ua.i; if (na.querySelector('[data-vao-perm="' + va.replace(/"/g, "") + '"] input')) return;
+var wa = document.createElement("button"); wa.type = "button"; wa.setAttribute("data-vao-perm", va); wa.setAttribute("data-valor", String(ua.valor));
+wa.style.cssText = "position:fixed;transform:translate(-50%,-50%);pointer-events:auto;padding:0 4px;border-radius:3px;border:1px dashed var(--aco,#2d6a9c);background:transparent;color:transparent;font:600 12px/1.3 sans-serif;cursor:text;white-space:nowrap;display:none";
+wa.title = "Cota da parede selecionada — clique e digite em metros: a parede anda"; wa.setAttribute("aria-label", wa.title); wa.textContent = o(ua.valor);
+na.appendChild(wa);
+});
+this.posicionar();
+if (!this._laco && typeof requestAnimationFrame === "function") {
+var ta = function () { if (!ra._ccAtual()) { ra._laco = null; return; } ra.posicionar(); ra._laco = requestAnimationFrame(ta); };
+this._laco = requestAnimationFrame(ta);
+}
+},
+_pararLaco: function () { if (this._laco && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this._laco); this._laco = null; },
+_ferramentaArmada: function () {
+try { if (a.BimAnot2DUI && a.BimAnot2DUI._f) return true; } catch (qa) {}
+try { if (a.BimPlantaModelar && a.BimPlantaModelar.ferramenta && a.BimPlantaModelar.ferramenta()) return true; } catch (qa) {}
+try { var na = B() && B().precisao ? B().precisao() : null; if (na && na.ferramenta && na.ferramenta()) return true; } catch (qa) {}
+try { var oa = B() && B().planta2d ? B().planta2d() : null, pa = oa && oa.traco ? oa.traco() : null; if (pa && pa.on && pa.sub) return true; } catch (qa) {}
+return false;
+},
+posicionar: function () {
+var na = this._el, oa = this._ccAtual(); if (!na || !oa) return;
+var pa = this._ferramentaArmada() && !this._a ? null : this._projetor(), qa = na.querySelector("svg");
+if (pa && oa.lados && pa.tipo === "3d") pa = null;
+if (!pa) { qa.innerHTML = ""; Array.prototype.forEach.call(na.querySelectorAll("button"), function (Ma) { if (!Ma.querySelector("input")) Ma.style.display = "none"; }); return; }
+var ra = oa.lados ? this._geometriaParede(oa, pa.tipo) : this._geometria(oa, pa.tipo, !!this._a), sa = pa.rc;
+function ta(Ma) { return Ma && Ma.x >= sa.left - 2 && Ma.x <= sa.right + 2 && Ma.y >= sa.top - 2 && Ma.y <= sa.bottom + 2; }
+var ua = "", va = this._a && this._a.res && !this._a.res.ok;
+var wa = va ? "#dc2626" : "var(--aco,#2d6a9c)";
+if (ra.vao.length) {
+var xa = ra.vao.map(pa.f);
+if (xa.every(function (Ma) { return !!Ma; })) ua += '<polygon data-vao-previa="' + (va ? "ruim" : "ok") + '" points="' + xa.map(function (Ma) { return Ma.x.toFixed(1) + "," + Ma.y.toFixed(1); }).join(" ") + '" fill="' + (va ? "rgba(220,38,38,.25)" : "rgba(56,189,248,.30)") + '" stroke="' + wa + '" stroke-width="2"/>';
+}
+ra.linhas.forEach(function (Ma) {
+var Na = pa.f(Ma[0]), Oa = pa.f(Ma[1]); if (!Na || !Oa || (!ta(Na) && !ta(Oa))) return;
+ua += '<line x1="' + Na.x.toFixed(1) + '" y1="' + Na.y.toFixed(1) + '" x2="' + Oa.x.toFixed(1) + '" y2="' + Oa.y.toFixed(1) + '" stroke="' + wa + '" stroke-width="' + (Ma[2] === "cota" ? 1.6 : 1) + '"' + (Ma[2] === "chamada" ? ' stroke-dasharray="3 2"' : "") + "/>";
+});
+qa.innerHTML = ua;
+var ya = {}, za = {};
+ra.rotulos.forEach(function (Ma) {
+var Na = na.querySelector('[data-vao-cota="' + Ma.lado + '"]'); if (!Na) return; ya[Ma.lado] = 1;
+var Oa = pa.f(Ma.p); if (!ta(Oa)) { if (!Na.querySelector("input")) Na.style.display = "none"; return; }
+if (Ma.par) {
+var Pa = pa.f(Ma.a), Qa = pa.f(Ma.b);
+if (Pa && Qa) { var Ra = Pa.x - Qa.x, Sa = Pa.y - Qa.y, Ta = Math.sqrt(Ra * Ra + Sa * Sa); if (Ta < 44) { var Ua = Ta > 1e-3 ? -Sa / Ta : 1, Va = Ta > 1e-3 ? Ra / Ta : 0; Oa = { x: Oa.x + Ua * 46, y: Oa.y + Va * 46 }; } }
+} else if (Ma.a && Ma.b) { var Wa = pa.f(Ma.a), Xa = pa.f(Ma.b); if (Wa && Xa) { var Ya = Wa.x - Xa.x, Za = Wa.y - Xa.y, _a = Math.sqrt(Ya * Ya + Za * Za); if (_a < 70) { var $a = _a > 1e-3 ? Ya / _a : -1, ab = _a > 1e-3 ? Za / _a : 0; Oa = { x: Wa.x + $a * 34, y: Wa.y + ab * 34 }; } } }
+za[Ma.lado] = Oa;
+Na.style.left = Oa.x + "px"; Na.style.top = Oa.y + "px"; Na.style.display = "";
+if (!Na.querySelector("input")) { Na.textContent = o(Ma.valor); Na.setAttribute("data-valor", String(Ma.valor)); }
+});
+Array.prototype.forEach.call(na.querySelectorAll("[data-vao-cota]"), function (Ma) { if (!ya[Ma.getAttribute("data-vao-cota")] && !Ma.querySelector("input")) Ma.style.display = "none"; });
+var Aa = {};
+ra.alcas.forEach(function (Ma) {
+var Na = na.querySelector('[data-vao-alca="' + Ma.lado + '"]'); if (!Na) return; Aa[Ma.lado] = 1;
+var Oa = pa.f(Ma.p);
+if (Ma.par && Oa) {
+var Pa = za[Ma.lado], Qa = pa.f(Ma.c0), Ra = pa.f(Ma.ao);
+if (Pa && Qa && Ra) { var Sa = Ra.x - Qa.x, Ta = Ra.y - Qa.y, Ua = Math.sqrt(Sa * Sa + Ta * Ta) || 1; Oa = { x: Pa.x + Sa / Ua * 32, y: Pa.y + Ta / Ua * 32 }; }
+else Oa = null;
+}
+if (!ta(Oa) || this._a) { Na.style.display = "none"; return; }
+Na.style.left = Oa.x + "px"; Na.style.top = Oa.y + "px"; Na.style.display = "";
+Na.textContent = Ma.modo === "eixo" ? "E" : Ma.modo === "nucleo" ? "N" : "F";
+Na.setAttribute("data-modo", Ma.modo);
+Na.title = "Referência: " + r[Ma.modo] + " — clique para alternar (face → núcleo → eixo)";
+Na.setAttribute("aria-label", Na.title);
+}, this);
+Array.prototype.forEach.call(na.querySelectorAll("[data-vao-alca]"), function (Ma) { if (!Aa[Ma.getAttribute("data-vao-alca")]) Ma.style.display = "none"; });
+var Ba = {}, Ca = 0;
+if (ra.eixo) { var Da = pa.f(ra.eixo.a), Ea = pa.f(ra.eixo.b); if (Da && Ea) { Ca = Math.atan2(Ea.y - Da.y, Ea.x - Da.x) * 180 / Math.PI; if (Ca > 90) Ca -= 180; if (Ca <= -90) Ca += 180; } }
+(ra.setas || []).forEach(function (Ma) {
+var Na = na.querySelector('[data-vao-inv="' + Ma.id + '"]'); if (!Na) return; Ba[Ma.id] = 1;
+var Oa = pa.f(Ma.p);
+if (!ta(Oa) || this._a) { Na.style.display = "none"; return; }
+Na.style.left = Oa.x + "px"; Na.style.top = Oa.y + "px"; Na.style.display = "";
+var Pa = Na.firstChild; if (Pa && Pa.style) Pa.style.transform = "rotate(" + Ca.toFixed(1) + "deg)";
+}, this);
+Array.prototype.forEach.call(na.querySelectorAll("[data-vao-inv]"), function (Ma) { if (!Ba[Ma.getAttribute("data-vao-inv")]) Ma.style.display = "none"; });
+(ra.bordas || []).forEach(function (Ma) {
+var Na = na.querySelector('[data-vao-borda="' + Ma.lado + '"]'); if (!Na) return;
+var Oa = pa.f(Ma.p);
+if (!ta(Oa) || this._a) { Na.style.display = "none"; return; }
+Na.style.left = Oa.x + "px"; Na.style.top = Oa.y + "px"; Na.style.display = "";
+}, this);
+if (this._b && this._b.res && !oa.lados) {
+var Fa = this._b.res, Ga = {}; Object.keys(oa).forEach(function (Ma) { Ga[Ma] = oa[Ma]; }); Ga.x0 = Fa.x0; Ga.x1 = Fa.x1;
+var Ha = this._geometria(Ga, pa.tipo, true), Ia = Ha.vao.map(pa.f), Ja = !Fa.ok;
+if (Ia.length && Ia.every(function (Ma) { return !!Ma; })) {
+var Ka = 0, La = 0; Ia.forEach(function (Ma) { Ka += Ma.x / Ia.length; La += Ma.y / Ia.length; });
+qa.insertAdjacentHTML("beforeend", '<polygon data-vao-larg-previa="' + (Ja ? "ruim" : "ok") + '" points="' + Ia.map(function (Ma) { return Ma.x.toFixed(1) + "," + Ma.y.toFixed(1); }).join(" ") + '" fill="' + (Ja ? "rgba(220,38,38,.22)" : "rgba(56,189,248,.28)") + '" stroke="' + (Ja ? "#dc2626" : "var(--aco,#2d6a9c)") + '" stroke-width="2" stroke-dasharray="5 3"/>' +
+'<text x="' + Ka.toFixed(1) + '" y="' + (La - 10).toFixed(1) + '" text-anchor="middle" style="font:600 12px var(--rv-fonte,sans-serif);fill:' + (Ja ? "#dc2626" : "var(--aco,#2d6a9c)") + ';paint-order:stroke;stroke:var(--card-bg,#fff);stroke-width:3px">' + o(Fa.largura) + " m</text>");
+}
+}
+Array.prototype.forEach.call(na.querySelectorAll("[data-vao-perm]"), function (Ma) {
+if (Ma.querySelector("input")) return;
+var Na = Ma.getAttribute("data-vao-perm").split("|"), Oa = pa.vista !== "3d" ? this._svgDe(pa.vista) : null;
+var Pa = Oa ? Oa.querySelector('g[data-a7="' + Na[0].replace(/"/g, "") + '"] text[data-a7-seg="' + Na[1] + '"]') : null, Qa = Pa ? Pa.getBoundingClientRect() : null;
+if (!Qa || !(Qa.width > 0) || !ta({ x: Qa.left + Qa.width / 2, y: Qa.top + Qa.height / 2 })) { Ma.style.display = "none"; return; }
+Ma.style.left = (Qa.left + Qa.width / 2) + "px"; Ma.style.top = (Qa.top + Qa.height / 2) + "px"; Ma.style.minWidth = Math.max(30, Qa.width + 8) + "px"; Ma.style.display = "";
+}, this);
+},
+_geometriaParede: function (na, oa) {
+var pa = na.parede, qa = m(pa.rotY), ra = n(pa.rotY), sa = j(pa.cx, pa.cz);
+var ta = oa === "planta" ? na.base : na.base + Math.min(1.0, f(pa.altura, 2) / 2);
+function ua(wa, xa, ya) { return { x: sa.x + qa.x * wa + ra.x * xa, y: ya, z: sa.z + qa.z * wa + ra.z * xa }; }
+var va = { linhas: [], rotulos: [], alcas: [], vao: [] };
+["n+", "n-"].forEach(function (wa) {
+var xa = na.lados[wa]; if (!xa) return;
+var ya = xa.t, za = 0.08;
+va.linhas.push([ua(ya, xa.sP, ta), ua(ya, xa.sW, ta), "cota"]);
+va.linhas.push([ua(ya - za, xa.sP, ta), ua(ya + za, xa.sP, ta), "chamada"]); va.linhas.push([ua(ya - za, xa.sW, ta), ua(ya + za, xa.sW, ta), "chamada"]);
+va.rotulos.push({ lado: wa, p: ua(ya, (xa.sP + xa.sW) / 2, ta), valor: xa.valor, a: ua(ya, xa.sP, ta), b: ua(ya, xa.sW, ta), par: true });
+va.alcas.push({ lado: wa, p: ua(ya, xa.sW, ta), modo: xa.modo, par: true, ao: ua(ya + 1, (xa.sP + xa.sW) / 2, ta), c0: ua(ya, (xa.sP + xa.sW) / 2, ta) });
+});
+return va;
+},
+_ligarEventos: function (na) {
+var oa = this;
+if (!this._tkInv) { this._tkInv = function (pa) { oa._teclaInverter(pa); }; document.addEventListener("keydown", this._tkInv, true); }
+na.addEventListener("pointerdown", function (pa) {
+if (pa.target && pa.target.closest && pa.target.closest("button")) pa.stopPropagation();
+var qa = pa.target && pa.target.closest ? pa.target.closest("[data-vao-borda]") : null;
+if (qa && pa.button === 0) { pa.preventDefault(); oa.larguraIniciar(qa.getAttribute("data-vao-borda"), pa); }
+});
+na.addEventListener("wheel", function (pa) {
+if (!pa.target || !pa.target.closest || !pa.target.closest("button") || pa.__vaoRepasse) return;
+var qa = Array.prototype.slice.call(na.querySelectorAll("button")), ra = qa.map(function (ua) { return ua.style.pointerEvents; });
+qa.forEach(function (ua) { ua.style.pointerEvents = "none"; });
+var sa = null; try { sa = document.elementFromPoint(pa.clientX, pa.clientY); } catch (ua) {}
+qa.forEach(function (ua, va) { ua.style.pointerEvents = ra[va]; });
+if (!sa || sa === pa.target) return;
+pa.preventDefault(); pa.stopPropagation();
+var ta = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: pa.clientX, clientY: pa.clientY, screenX: pa.screenX, screenY: pa.screenY, deltaX: pa.deltaX, deltaY: pa.deltaY, deltaZ: pa.deltaZ, deltaMode: pa.deltaMode, ctrlKey: pa.ctrlKey, shiftKey: pa.shiftKey, altKey: pa.altKey, metaKey: pa.metaKey });
+ta.__vaoRepasse = true; sa.dispatchEvent(ta);
+}, { passive: false });
+na.addEventListener("click", function (pa) {
+var qa = pa.target.closest ? pa.target.closest("[data-vao-alca]") : null;
+if (qa) {
+pa.preventDefault(); pa.stopPropagation();
+var ra = qa.getAttribute("data-vao-alca"), sa = ra === "n+" || ra === "n-", ta = sa ? oa.modosParede() : oa.modos(), ua = q.indexOf(ta[ra]), va = q[(ua + 1) % q.length];
+if (va === "nucleo" && (sa ? oa._nucleoIgualFaceP(ra) : (oa._cc && oa._nucleoIgualFace(oa._cc, ra)))) va = "eixo";
+var wa = {}; wa[ra] = va; if (sa) oa.modosParede(wa); else oa.modos(wa); oa.atualizar();
+status("Cota " + (sa ? "da parede" : ra === "esq" ? "esquerda" : "direita") + ": medida até a " + r[va] + ".");
+return;
+}
+var xa = pa.target.closest ? pa.target.closest("[data-vao-inv]") : null;
+if (xa) { pa.preventDefault(); pa.stopPropagation(); oa.inverter(xa.getAttribute("data-vao-inv")); return; }
+var ya = pa.target.closest ? pa.target.closest("[data-vao-cota],[data-vao-perm]") : null;
+if (!ya || ya.querySelector("input")) return;
+pa.preventDefault(); pa.stopPropagation();
+oa._abrirCampo(ya);
+});
+},
+_nucleoIgualFaceP: function (na) {
+var oa = this._est(); if (!oa || !this._idP) return true;
+var pa = {}, qa = {}; pa[na] = "face"; qa[na] = "nucleo";
+var ra = ca(oa, this._idP, { modos: pa }), sa = ca(oa, this._idP, { modos: qa });
+return !(ra && sa && ra.lados[na] && sa.lados[na]) || Math.abs(ra.lados[na].valor - sa.lados[na].valor) < 1e-6;
+},
+_nucleoIgualFace: function (na, oa) {
+var pa = na[oa]; if (!pa || !pa.ref) return true;
+var qa = na.refs.cruz.filter(function (ra) { return ra.id === pa.ref; })[0];
+return !qa || (Math.abs(qa.n0 - qa.f0) < 1e-6 && Math.abs(qa.n1 - qa.f1) < 1e-6);
+},
+_abrirCampo: function (na) {
+var oa = this, pa = na.getAttribute("data-vao-perm"), qa = pa ? "perm:" + pa : na.getAttribute("data-vao-cota"), ra = f(na.getAttribute("data-valor"), 0);
+var sa = !!pa || qa === "n+" || qa === "n-";
+if (pa) { na.style.background = "var(--card-bg,#fff)"; na.style.color = "var(--aco,#2d6a9c)"; }
+na.innerHTML = '<input data-vao-in="' + esc(qa) + '" type="text" inputmode="decimal" autocomplete="off" style="width:5.5em;font:600 12px sans-serif;border:0;background:transparent;color:inherit;text-align:center" value="' + esc(o(ra)) + '" aria-label="' + (sa ? "Novo vão em metros (2 = 2,00 m)" : "Nova distância (5 = 5 cm; 0,05 = 0,05 m)") + '">';
+var ta = na.querySelector("input"); ta.focus(); ta.select();
+ta.addEventListener("keydown", function (ua) {
+ua.stopPropagation();
+if (ua.key === "Escape") { ua.preventDefault(); oa._fecharCampo(); oa.atualizar(); return; }
+if (ua.key !== "Enter") return;
+ua.preventDefault();
+var va = oa.aplicarCota(qa, ta.value);
+if (!va.ok) { ta.style.color = "#dc2626"; ta.title = va.erro || ""; }
+});
+ta.addEventListener("blur", function () { setTimeout(function () { if (ta.parentNode && document.activeElement !== ta) { oa._fecharCampo(); oa.posicionar(); } }, 150); });
+status(sa ? "Digite o vão em metros e Enter (2 = 2,00 m): a parede selecionada anda paralela. Esc cancela." : "Digite a distância e Enter (5 = 5 cm; 0,05 = 0,05 m). Esc cancela.");
+},
+_fecharCampo: function () {
+if (!this._el) return;
+Array.prototype.forEach.call(this._el.querySelectorAll("[data-vao-cota] input, [data-vao-perm] input"), function (na) { var oa = na.parentNode; oa.removeChild(na); oa.textContent = o(f(oa.getAttribute("data-valor"), 0)); if (oa.hasAttribute("data-vao-perm")) { oa.style.background = "transparent"; oa.style.color = "transparent"; } });
+},
+_larguraOk: function () { var na = this._id ? this._est() : null; return !!(na && P(na, this._aval(), this._id).ok); },
+larguraIniciar: function (na, oa, pa) {
+var qa = this._est(), ra = this; if (!qa || !this._id || this._a) return false;
+var sa = z(qa, this._aval(), this._id); if (!sa) return false;
+var ta = P(qa, this._aval(), this._id); if (!ta.ok) { status("Largura: " + ta.erro); return false; }
+this._fecharCampo();
+var ua = this._vista();
+this._b = { lado: na, vista: ua, id: this._id, E: qa, par: sa.parede, paredeId: sa.parede.id, yRef: sa.base + sa.peitoril + sa.altura / 2, x0: oa.clientX, y0: oa.clientY, moveu: false, res: null, solto: !!(pa && pa.solto) };
+if (!this._tkB) {
+this._mvB = function (va) { ra.larguraMover(va); };
+this._upB = function (va) { if (ra._b && ra._b.solto && va.type === "pointerup") return; ra.larguraSoltar(va); };
+this._dnB = function (va) {
+if (!ra._b || !ra._b.solto) return;
+va.preventDefault(); va.stopPropagation();
+var wa = function (xa) { xa.preventDefault(); xa.stopPropagation(); if (xa.type === "click") { document.removeEventListener("click", wa, true); document.removeEventListener("pointerup", wa, true); } };
+document.addEventListener("pointerup", wa, true); document.addEventListener("click", wa, true);
+setTimeout(function () { document.removeEventListener("click", wa, true); document.removeEventListener("pointerup", wa, true); }, 600);
+if (va.button === 0) { ra._b.moveu = true; ra.larguraSoltar(va); } else ra.larguraCancelar();
+};
+this._tkB = function (va) { if (!ra._b) return; if (va.key === "Escape") { va.preventDefault(); va.stopPropagation(); ra.larguraCancelar(); } };
+}
+document.addEventListener("pointermove", this._mvB, true); document.addEventListener("pointerup", this._upB, true);
+document.addEventListener("pointerdown", this._dnB, true); document.addEventListener("keydown", this._tkB, true);
+status(this._b.solto ? "Largura: mova o mouse e clique onde a ombreira fica (a outra não sai do lugar); Esc cancela." : "Largura: arraste a ombreira (a outra fica); Shift = sem arredondar o centímetro; Esc cancela.");
+this.desenhar();
+return true;
+},
+_larguraFim: function () {
+document.removeEventListener("pointermove", this._mvB, true); document.removeEventListener("pointerup", this._upB, true);
+document.removeEventListener("pointerdown", this._dnB, true); document.removeEventListener("keydown", this._tkB, true);
+var na = this._b; this._b = null; this.atualizar(); return na;
+},
+larguraMover: function (na) {
+var oa = this._b; if (!oa) return false;
+if (!oa.moveu && Math.abs(na.clientX - oa.x0) + Math.abs(na.clientY - oa.y0) < 4 && !oa.solto) return true;
+oa.moveu = true;
+var pa = this._ponto(na, oa); if (!pa) return true;
+oa.res = R(oa.E, this._aval(), oa.id, oa.lado, pa, { passo: na.shiftKey ? 0.001 : 0.01 });
+status("Largura do vão: " + o(oa.res.largura) + " m" + (oa.res.ok ? "" : " · ⚠ " + oa.res.erro) + " (solte para aplicar; Esc cancela).");
+this.posicionar();
+return true;
+},
+larguraSoltar: function (na) {
+var oa = this._b; if (!oa) return false;
+if (na && na.clientX != null && oa.moveu) this.larguraMover(na);
+oa = this._larguraFim();
+if (!oa.moveu) {
+var pa = a.BimPaletaUI;
+if (pa && pa.abrirVao && na && na.clientX != null && pa.abrirVao(this._id, oa.lado, na.clientX, na.clientY)) return true;
+return this.abrirCampoLargura(oa.lado);
+}
+return this.aplicarLargura(oa.res);
+},
+larguraCancelar: function () { if (!this._b) return false; this._larguraFim(); status("Largura: cancelado, nada mudou."); return true; },
+aplicarLargura: function (na) {
+var oa = B(); if (!na || !oa) return false;
+if (!na.ok || !na.ops) { status("Largura: " + (na.erro || "não deu para aplicar") + " Nada foi aplicado."); return false; }
+var pa = na.ops.length === 1 && na.ops[0].op === "instancia" ? oa.instanciaAlterar(this._id, { inst: na.ops[0].inst })
+: oa.editarLote({ op: "lote", id: "vao-larg-" + Date.now().toString(36), origem: "vao-largura", pedido: "Largura da abertura", ops: na.ops });
+this.atualizar();
+status(pa ? "Largura do vão: " + o(na.largura) + " m (a outra ombreira ficou; Ctrl+Z desfaz)." : "Não foi possível gravar a largura.");
+return !!pa;
+},
+abrirCampoLargura: function (na) {
+var oa = this, pa = this._est(); if (!pa || !this._id || !this._el) return false;
+var qa = P(pa, this._aval(), this._id); if (!qa.ok) { status("Largura: " + qa.erro); return false; }
+var ra = this._el.querySelector('[data-vao-borda="' + na + '"]'), sa = ra ? ra.getBoundingClientRect() : null;
+var ta = this._el.querySelector("[data-vao-larg-campo]"); if (ta) ta.parentNode.removeChild(ta);
+var ua = document.createElement("div"); ua.setAttribute("data-vao-larg-campo", na);
+ua.style.cssText = "position:fixed;transform:translate(-50%,-130%);pointer-events:auto;padding:2px 4px;border-radius:4px;border:1px solid var(--aco,#2d6a9c);background:var(--card-bg,#fff);color:var(--aco,#2d6a9c);font:600 12px/1.3 var(--rv-fonte,sans-serif);white-space:nowrap;z-index:2";
+ua.style.left = (sa ? sa.left + sa.width / 2 : 200) + "px"; ua.style.top = (sa ? sa.top : 200) + "px";
+ua.innerHTML = 'Largura <input data-vao-larg-in type="text" inputmode="decimal" autocomplete="off" style="width:4.5em;font:600 12px var(--rv-fonte,sans-serif);border:0;background:transparent;color:inherit;text-align:center" value="' + esc(o(qa.w)) + '" aria-label="Largura do vão (0,90 = 0,90 m; 90 = 90 cm)"> m';
+this._el.appendChild(ua);
+var va = ua.querySelector("input"); va.focus(); va.select();
+function wa() { if (ua.parentNode) ua.parentNode.removeChild(ua); }
+va.addEventListener("keydown", function (xa) {
+xa.stopPropagation();
+if (xa.key === "Escape") { xa.preventDefault(); wa(); status("Largura: nada mudou."); return; }
+if (xa.key !== "Enter") return;
+xa.preventDefault();
+var ya = J(va.value); if (ya == null) { va.style.color = "#dc2626"; status("Valor inválido: digite 0,90 (m) ou 90 (cm)."); return; }
+var za = Q(oa._est(), oa._aval(), oa._id, na, ya);
+if (!za.ok) { va.style.color = "#dc2626"; va.title = za.erro || ""; status("Largura: " + za.erro); return; }
+wa(); oa.aplicarLargura(za);
+});
+va.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== va) wa(); }, 150); });
+status("Digite a largura do vão e Enter (0,90 = 0,90 m; 90 = 90 cm): a ombreira " + (na === "esq" ? "esquerda" : "direita") + " anda, a outra fica. Esc cancela.");
+return true;
+},
+aplicarCota: function (na, oa) {
+if (this._idP && (na === "n+" || na === "n-" || /^perm:/.test(na))) return this.aplicarCotaParede(na, oa);
+var pa = this._est(), qa = B(); if (!pa || !this._id || !qa) return { ok: false, erro: "Nada selecionado." };
+var ra = J(oa); if (ra == null) { status("Valor inválido: digite 5 (cm) ou 0,05 (m)."); return { ok: false, erro: "Valor inválido." }; }
+var sa = K(pa, this._aval(), this._id, na, ra, { modos: this.modos() });
+if (!sa.ok) { status("Cota: " + sa.erro); return sa; }
+var ta = sa.op.op === "instancia" ? qa.instanciaAlterar(this._id, { inst: sa.op.inst }) : qa.b2Op(sa.op);
+if (!ta) { status("Não foi possível gravar a cota."); return { ok: false, erro: "Não gravou." }; }
+this._fecharCampo();
+status((na === "peitoril" ? "Peitoril" : "Distância " + (na === "esq" ? "à esquerda" : "à direita")) + " agora é " + o(ra) + " m (Ctrl+Z desfaz).");
+this.atualizar();
+return sa;
+},
+aplicarCotaParede: function (na, oa) {
+var pa = this._est(), qa = B(), ra = this._idP; if (!pa || !ra || !qa) return { ok: false, erro: "Nada selecionado." };
+var sa = $(), ta = sa && sa.lerNumero ? sa.lerNumero(oa) : null;
+if (ta == null || ta < 0) { status("Valor inválido: digite o vão em metros (2 ou 2,00)."); return { ok: false, erro: "Valor inválido." }; }
+var ua = []; try { ua = qa.editarOps() || []; } catch (Ba) { ua = []; }
+var va;
+if (/^perm:/.test(na)) {
+var wa = na.slice(5).split("|"), xa = this._perms(pa).filter(function (Ba) { return String(Ba.id) === wa[0] && String(Ba.i) === wa[1]; })[0];
+var ya = xa ? ga(pa, ra, xa.refs, xa.med, xa.i, ta) : null;
+if (!ya) { status("Esta cota não mede a parede selecionada na direção em que ela anda."); return { ok: false, erro: "Cota sem direção." }; }
+va = fa(pa, this._aval(), ra, { tipo: "mover", dx: ya.dx, dz: ya.dz }, { ops: ua });
+} else va = ea(pa, this._aval(), ra, na, ta, { modos: this.modosParede(), ops: ua });
+if (!va.ok) { status("Cota da parede: " + va.erro); return va; }
+if (va.nada) { this._fecharCampo(); status("A parede já está com " + o(ta) + " m."); return va; }
+var za = qa.precisao ? qa.precisao() : null, Aa = za && za.mover ? za.mover(va.T.dx, va.T.dz) : null;
+if (!Aa || !Aa.ok) { status("Não foi possível mover a parede" + (Aa && Aa.erro ? ": " + Aa.erro : ".")); return { ok: false, erro: "Não gravou." }; }
+this._fecharCampo();
+status("Vão agora é " + o(ta) + " m: a parede andou " + o(Math.abs(va.desl)) + " m" + (Aa.acompanharam && Aa.acompanharam.length ? "; " + Aa.acompanharam.length + " parede(s) ligada(s) acompanharam" : "") + " (Ctrl+Z desfaz).");
+this.atualizar();
+return va;
+},
+acoes: function (na) {
+var oa = na != null ? na : this._id, pa = a.VaoInverter, qa = oa != null ? this._est() : null; if (!pa || !qa) return [];
+var ra = w(qa, oa); if (!ra || !ra.host) return [];
+var sa = this._aval()(ra.famId, ra.tipoId, ra.inst), ta = null;
+try { ta = (a.FamiliaUI && a.FamiliaUI.obter ? a.FamiliaUI.obter(ra.famId) : null) || (a.FamiliasRA ? a.FamiliasRA.obter(ra.famId, true) : null); } catch (ua) {}
+return ta && sa ? pa.acoes(ta, sa, ra.inst) : [];
+},
+inverter: function (na, oa) {
+var pa = oa != null ? oa : this._id, qa = B(), ra = a.VaoInverter; if (pa == null || !qa || !ra) return { ok: false, erro: "Nada selecionado." };
+var sa = this.acoes(pa).filter(function (ua) { return ua.id === na; })[0];
+if (!sa) { status(na === "mao" ? "Esta peça não tem mão (espelhar)." : "Esta peça não tem lado (dentro/fora)."); return { ok: false, erro: "Sem esta ação." }; }
+var ta = ra.op(pa, sa);
+if (!qa.instanciaAlterar(pa, { inst: ta.inst })) { status("Não foi possível gravar."); return { ok: false, erro: "Não gravou." }; }
+status(na === "fora" ? "Invertido: agora " + (ta.inst.Abre_para_fora ? "para fora" : "para dentro") + " (Ctrl+Z desfaz)." : "Espelhado: dobradiça à " + (ta.inst.Mao_direita ? "direita" : "esquerda") + " (Ctrl+Z desfaz).");
+this.atualizar();
+return { ok: true, op: ta };
+},
+_teclaInverter: function (na) {
+if (!this._id || this._a || na.ctrlKey || na.metaKey || na.altKey) return false;
+if (!(na.key === " " || na.code === "Space")) return false;
+var oa = na.target, pa = oa && oa.tagName ? String(oa.tagName).toLowerCase() : "";
+if (pa === "input" || pa === "textarea" || pa === "select" || (oa && oa.isContentEditable)) return false;
+if (this._ferramentaArmada()) return false;
+if (a.BimPaletaUI && a.BimPaletaUI.aberta && a.BimPaletaUI.aberta()) return false;
+var qa = na.shiftKey ? "mao" : "fora";
+if (!this.acoes().some(function (ra) { return ra.id === qa; })) return false;
+na.preventDefault(); na.stopPropagation(); this.inverter(qa); return true;
+},
+_ponto: function (na, oa) {
+var pa = oa || this._a, qa = B(); if (!pa || !na) return null;
+if (pa.vista === "3d") {
+var ra = v(pa.E, pa.paredeId) || pa.par, sa = n(ra.rotY);
+var ta = qa && qa.pontoPlanoY ? qa.pontoPlanoY(na.clientX, na.clientY, pa.yRef) : null, ua = null;
+if (qa && qa.pontoPlanoY) { ua = qa.pontoPlanoY(na.clientX, na.clientY, pa.yRef + 1); if (!ua) ua = qa.pontoPlanoY(na.clientX, na.clientY, pa.yRef - 1); }
+if (ta && ua) {
+var va = ua.x - ta.x, wa = ua.z - ta.z, xa = sa.x * va + sa.z * wa;
+if (Math.abs(xa) > 1e-9) { var ya = (sa.x * (ra.cx - ta.x) + sa.z * (ra.cz - ta.z)) / xa; if (isFinite(ya) && Math.abs(ya) < 1e4) return { x: ta.x + va * ya, z: ta.z + wa * ya }; }
+}
+var za = qa && qa.pontoPlanoY ? qa.pontoPlanoY(na.clientX, na.clientY, pa.yRef) : null;
+return za ? { x: za.x, z: za.z } : null;
+}
+var Aa = this._svgDe(pa.vista), Ba = this._def(pa.vista);
+if (!Aa || !Aa.getScreenCTM || !Ba) return null;
+var Ca = Aa.getScreenCTM(); if (!Ca) return null;
+var Da = Aa.createSVGPoint(); Da.x = na.clientX; Da.y = na.clientY; var Ea = Da.matrixTransform(Ca.inverse());
+if (Ba.tipo === "planta") return { x: (Ba.p6 === "forro" || Ba.p6base === "forro") ? -Ea.x : Ea.x, z: Ea.y };
+var Fa = a.BimInstCon, Ga = Fa && Fa.doDesenho ? Fa.doDesenho(Ba, { x: Ea.x, y: Ea.y }) : null;
+return Ga ? { x: Ga.x, z: Ga.z } : null;
+},
+_mPorPx: function () {
+var na = this._a, oa = B(), pa = this._projetor(); if (!na || !pa) return 0.01;
+var qa = v(na.E, na.paredeId) || na.par, ra = m(qa.rotY), sa = na.yRef;
+var ta = pa.f({ x: qa.cx, y: sa, z: qa.cz }), ua = pa.f({ x: qa.cx + ra.x, y: sa, z: qa.cz + ra.z });
+var va = ta && ua ? Math.sqrt(Math.pow(ua.x - ta.x, 2) + Math.pow(ua.y - ta.y, 2)) : 100;
+return 1 / Math.max(va, 1);
+},
+iniciar: function (na, oa, pa, qa) {
+var ra = B(); if (!ra || !this.pode(oa)) return false;
+var sa = String(oa).slice(5), ta = this._est(); if (!ta) return false;
+try { var ua = (ra.selecao().uids || []); if (ua.length !== 1 || ua[0] !== oa) ra.selecionar([oa], "trocar"); } catch (za) {}
+var va = z(ta, this._aval(), sa); if (!va) return false;
+this._fecharCampo();
+this._id = sa;
+this._a = { vista: na, uid: oa, id: sa, E: ta, par: va.parede, paredeId: va.parede.id, yRef: va.base + va.peitoril + va.altura / 2, res: null, cc: null, ev: null, agarre: 0, copia: !!(qa && qa.copia) };
+var wa = this._ponto(pa);
+if (!wa) { this._a = null; return false; }
+this._a.p0 = wa;
+var xa = m(va.parede.rotY), ya = l(k(wa, j(va.parede.cx, va.parede.cz)), xa);
+this._a.agarre = (va.t + va.desl) - ya;
+this._a.cc = E(ta, this._aval(), sa, { modos: this.modos() });
+this._teclas(true);
+status(this._a.copia ? "Copiando a abertura na parede — solte para criar a cópia (a original fica); Esc cancela." : "Arrastando a abertura na parede — solte para aplicar; Esc cancela. As cotas mostram as distâncias.");
+this.desenhar();
+return true;
+},
+mover: function (na) {
+var oa = this._a; if (!oa) return false;
+oa.ev = { clientX: na.clientX, clientY: na.clientY, shiftKey: !!na.shiftKey };
+if (oa.raf) return true;
+var pa = this;
+oa.raf = (typeof requestAnimationFrame === "function" ? requestAnimationFrame : setTimeout)(function () { oa.raf = null; pa._calcular(); }, 16);
+return true;
+},
+_calcular: function () {
+var na = this._a; if (!na || !na.ev) return;
+var oa = this._ponto(na.ev); if (!oa) return;
+na.pFim = oa;
+var pa = this._mPorPx(), qa = na.vista !== "3d" ? this._def(na.vista) : null;
+var ra = W(na.E, this._aval(), na.id, oa, { paredeId: na.paredeId, agarre: na.agarre, tol: 10 * pa, captura: Math.max(0.1, 14 * pa), corte: !!(qa && qa.tipo !== "planta"), semEncaixe: na.ev.shiftKey });
+na.res = ra;
+if (ra.paredeId != null && ra.paredeId !== na.paredeId) { na.paredeId = ra.paredeId; }
+if (g(ra.t)) na.cc = E(na.E, this._aval(), na.id, { modos: this.modos(), paredeId: ra.paredeId, t: ra.t }) || na.cc;
+var sa = "Arrastando: " + (na.cc && na.cc.esq ? "← " + o(na.cc.esq.valor) + " m" : "") + (na.cc && na.cc.dir ? " · " + o(na.cc.dir.valor) + " m →" : "") + (ra.snap ? " · encaixe: " + ra.snap : "") + (ra.trocou ? " · na parede " + ra.paredeId : "");
+if (!ra.ok) sa += " · ⚠ " + ra.erro;
+status(sa + " (Esc cancela; Shift solta o encaixe).");
+this.posicionar();
+},
+_teclas: function (na) {
+var oa = this;
+if (!this._tk) this._tk = function (pa) { if (!oa._a) return; if (pa.key === "Escape") { pa.preventDefault(); pa.stopPropagation(); oa.cancelar(); } };
+if (na) document.addEventListener("keydown", this._tk, true); else document.removeEventListener("keydown", this._tk, true);
+},
+cancelar: function () {
+var na = this._a; if (!na) return false;
+this._a = null; this._teclas(false); this.atualizar();
+status("Arraste cancelado: nada mudou.");
+return true;
+},
+soltar: function (na) {
+var oa = this._a, pa = B(); if (!oa) return false;
+if (na && na.clientX != null) { oa.ev = { clientX: na.clientX, clientY: na.clientY, shiftKey: !!na.shiftKey }; this._calcular(); }
+this._a = null; this._teclas(false);
+var qa = oa.res;
+this._ultimo = { vista: oa.vista, agarre: oa.agarre, inicio: oa.p0 || null, fim: oa.pFim || null, res: qa ? { ok: qa.ok, t: qa.t, paredeId: qa.paredeId, snap: qa.snap } : null };
+if (!qa) { this.atualizar(); status("Nada foi movido."); return true; }
+if (!qa.ok || !qa.op) { this.atualizar(); status("Arrastar: " + (qa.erro || "não deu para aplicar") + " Nada foi aplicado."); return true; }
+var ra = z(oa.E, this._aval(), oa.id);
+if (ra && qa.paredeId === ra.parede.id && Math.abs(qa.t - ra.t) < 1e-5) { this.atualizar(); status(oa.copia ? "Nada foi copiado." : "Nada foi movido."); return true; }
+if (oa.copia) return this._soltarCopia(oa, qa);
+var sa = pa.b2Op(qa.op);
+this.atualizar();
+status(sa ? "Abertura movida" + (qa.trocou ? " para a parede " + qa.paredeId : "") + (this._cc && this._cc.esq ? ": ← " + o(this._cc.esq.valor) + " m" : "") + (this._cc && this._cc.dir ? " · " + o(this._cc.dir.valor) + " m →" : "") + " (Ctrl+Z desfaz)." : "Não foi possível gravar o arraste.");
+return true;
+},
+_soltarCopia: function (na, oa) {
+var pa = B(), qa = "fc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ra = JSON.parse(JSON.stringify(oa.op)), sa = {};
+ra.id = qa; sa[na.id] = qa;
+var ta = pa.editarLote({ op: "lote", id: "vao-copia-" + qa, origem: "ctrl-copia", pedido: "Copiar abertura", ops: [{ op: "transformar", ids: [na.id], T: { tipo: "mover", dx: 0, dz: 0 }, copia: true, novos: sa }, ra] });
+this.atualizar();
+if (ta) { try { pa.selecionar(["edit:" + qa], "trocar"); } catch (ua) {} }
+status(ta ? "Abertura copiada" + (oa.trocou ? " para a parede " + oa.paredeId : "") + " (a original fica; Ctrl+Z desfaz)." : "Não foi possível copiar a abertura.");
+return true;
+},
+moverDelta: function (na, oa, pa) {
+var qa = B(), ra = this._est(), sa = String(na || "").slice(5); if (!qa || !ra) return { ok: false, erro: "Sem editor." };
+var ta = I(ra, this._aval(), sa, oa, pa);
+if (!ta.ok || ta.nada) return ta;
+var ua = qa.b2Op(ta.op);
+return ua ? { ok: true, t: ta.t } : { ok: false, erro: "Não foi possível gravar o mover." };
+},
+arrastando: function () { return !!this._a; },
+estado: function () {
+var na = this._ccP;
+if (na && !this._a) return { id: null, parede: this._idP, modos: this.modosParede(), arrastando: !!this._arrP,
+lados: Object.keys(na.lados).map(function (pa) { var qa = na.lados[pa]; return { lado: pa, valor: qa.valor, ref: qa.ref, modo: qa.modo }; }),
+perms: this._el ? Array.prototype.map.call(this._el.querySelectorAll("[data-vao-perm]"), function (pa) { return { k: pa.getAttribute("data-vao-perm"), valor: +pa.getAttribute("data-valor"), vis: pa.style.display !== "none" }; }) : [] };
+var oa = this._a ? this._a.cc : this._cc;
+return { id: this._id, arrastando: !!this._a, modos: this.modos(), largura: this._b ? { lado: this._b.lado, solto: this._b.solto, res: this._b.res ? { ok: this._b.res.ok, largura: this._b.res.largura, erro: this._b.res.erro || "" } : null } : null, res: this._a && this._a.res ? { ok: this._a.res.ok, erro: this._a.res.erro, paredeId: this._a.res.paredeId, t: this._a.res.t, snap: this._a.res.snap } : null,
+cotas: oa ? { paredeId: oa.paredeId, t: oa.t, x0: oa.x0, x1: oa.x1, esq: oa.esq ? { valor: oa.esq.valor, k: oa.esq.k, modo: oa.esq.modo, ref: oa.esq.ref } : null, dir: oa.dir ? { valor: oa.dir.valor, k: oa.dir.k, modo: oa.dir.modo, ref: oa.dir.ref } : null, peitoril: oa.peitoril.valor } : null };
+}
+};
+Object.keys(ma).forEach(function (na) { ha[na] = ma[na]; });
+}
+a.BimVaoArr = ha;
+if (typeof module !== "undefined" && module.exports) module.exports = ha;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

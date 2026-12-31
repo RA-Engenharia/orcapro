@@ -1,433 +1,358 @@
-/* =====================================================================
- * icaragente.js — AGENTE DO MELHOR EQUIPAMENTO E DA MELHOR POSIÇÃO (ESPEC-ICAMENTO-CENARIO.md §II.12).
- * Motor PURO (ES5, testável em Node). Usa o js/icarplano.js (capacidade pela tabela, desenho das patolas) e, se
- * carregado, o js/icarcolisao.js (lança e cabo contra as caixas do modelo). A tela (gestao.js) monta a entrada e
- * aplica o cenário escolhido; aqui NADA se grava.
- *
- * Como decide:
- *  1. TRIAGEM pela tabela numa grade (1 m, premissa): para cada equipamento e cada ponto da grade, quais içamentos
- *     a tabela atende ali (raio até o destino e até a coleta; altura do gancho pela cota do apoio).
- *  2. COBERTURA gulosa: a posição que cobre MAIS içamentos que faltam (empate: menor utilização, depois mais perto do
- *     meio dos içamentos), repete até cobrir todos — o menor número de posições.
- *  3. CONFERÊNCIA só das posições que o guloso vai usar (preguiçosa): o caminhão e o retângulo das patolas cabem
- *     livres (peças do modelo na faixa de altura do veículo, áreas ocupadas, áreas onde não se pode apoiar, limite do
- *     terreno), a declividade entre as sapatas, a altura do gancho com a cota real do terreno e a lança/cabo na pose
- *     final contra as caixas do modelo (verificação GROSSA — o caminho inteiro é o "Verificar o caminho" do plano).
- *  4. ORDEM (lexicográfica): (a) cobre tudo; (b) menos posições; (b2) sem içamento crítico por utilização — a regra do
- *     IcarPlano.melhores, "o menor que atende com folga"; (c) menor porte; (d) menor utilização máxima; (e) menor
- *     custo, quando há preço; (f) menor tempo.
- *
- * ⚠ NUNCA inventa número: capacidade é a do IcarPlano.capacidade (a mesma do cartão do içamento, sem interpolar para
- *   cima). Reações das patolas NÃO entram aqui: o catálogo não publica as massas dos equipamentos (a aba Física diz
- *   isso em cinza) — o cenário manda conferir lá depois de aplicar.
- * ⚠ A triagem usa a cota do APOIO; a posição escolhida é refeita com a cota do TERRENO (quando a tela dá a função) e
- *   pode cair — por isso a conferência é feita antes de aceitar a posição, nunca depois.
- * ⚠ Coordenadas: as do motor (metros; x, y em planta; z para cima).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var PREMISSAS = {
-    passo_m: 1,                 // grade de posições candidatas (ESPEC §II.12.2)
-    maxPosicoes: 40000,         // por equipamento: acima disso a grade engrossa (o aviso diz o passo usado)
-    declividadeMax_pct: 5,      // premissa: diferença de cota entre sapatas vizinhas; confira o curso dos macacos na ficha do equipamento
-    alturaVeiculo_m: 4.40,      // premissa: altura máxima de veículo do CONTRAN (4,40 m) — peça abaixo disso no lugar do caminhão ocupa; confira a resolução vigente
-    rentePiso_m: 0.30,          // peça que sai menos que isso acima do apoio (piso, bloco enterrado) não ocupa o lugar do caminhão
-    reposicionar_min: 45,       // premissa (só para desempatar por tempo): desmontar, andar e montar de novo
-    maxConferir: 4000           // conferências por rodada do guloso (proteção contra grade toda ocupada)
-  };
-  var RUMOS = [0, 180, 30, 210, 60, 240, 90, 270, 120, 300, 150, 330];   // a partir do "de lado para os içamentos"
-
-  function P() { return global.IcarPlano; }
-  function C() { return global.IcarColisao || null; }
-  function prem(p) { var o = {}, k; for (k in PREMISSAS) o[k] = PREMISSAS[k]; if (p) for (k in p) if (p[k] != null && p[k] !== "") o[k] = p[k]; return o; }
-  /* número para frase (o mesmo jeito do icarplano: vírgula, milhar com ponto, sem "-0") */
-  function br(v, c) {
-    c = c == null ? 2 : c;
-    var x = +v; if (!isFinite(x)) return "—";
-    var f = Math.pow(10, c), r = Math.round(x * f) / f;
-    var t = Math.abs(r).toFixed(c).split("."), ip = t[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    return (r < 0 ? "-" : "") + ip + (t[1] && /[1-9]/.test(t[1]) ? "," + t[1].replace(/0+$/, "") : "");
-  }
-
-  /* ---------------- geometria em planta (polígonos = [[x, y]…]) ---------------- */
-  function arr(pts) { return pts.map(function (p) { return p.length ? [+p[0], +p[1]] : [+p.x, +p.y]; }); }
-  function caixa(pol) {
-    var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    pol.forEach(function (p) { if (p[0] < b.x0) b.x0 = p[0]; if (p[0] > b.x1) b.x1 = p[0]; if (p[1] < b.y0) b.y0 = p[1]; if (p[1] > b.y1) b.y1 = p[1]; });
-    return b;
-  }
-  function caixasCruzam(a, b) { return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0; }
-  /* os pontos em volta do centro (o retângulo das patolas vem como 4 sapatas soltas) */
-  function contorno(pts) {
-    var cx = 0, cy = 0; pts.forEach(function (p) { cx += p[0]; cy += p[1]; }); cx /= pts.length; cy /= pts.length;
-    return pts.slice().sort(function (a, b) { return Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx); });
-  }
-  function orient(a, b, c) { var v = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); return Math.abs(v) < 1e-12 ? 0 : v > 0 ? 1 : -1; }
-  function noSeg(a, b, c) { return Math.min(a[0], b[0]) - 1e-12 <= c[0] && c[0] <= Math.max(a[0], b[0]) + 1e-12 && Math.min(a[1], b[1]) - 1e-12 <= c[1] && c[1] <= Math.max(a[1], b[1]) + 1e-12; }
-  function segsCruzam(a, b, c, d) {
-    var o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
-    if (o1 !== o2 && o3 !== o4) return true;
-    return (o1 === 0 && noSeg(a, b, c)) || (o2 === 0 && noSeg(a, b, d)) || (o3 === 0 && noSeg(c, d, a)) || (o4 === 0 && noSeg(c, d, b));
-  }
-  function dentro(pt, pol) {
-    var d = false;
-    for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) {
-      var xi = pol[i][0], yi = pol[i][1], xj = pol[j][0], yj = pol[j][1];
-      if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / ((yj - yi) || 1e-12) + xi)) d = !d;
-    }
-    return d;
-  }
-  /* dois polígonos (convexos ou não) se tocam: alguma aresta cruza, ou um está dentro do outro */
-  function polCruza(A, B) {
-    for (var i = 0, j = A.length - 1; i < A.length; j = i++)
-      for (var k = 0, l = B.length - 1; k < B.length; l = k++) if (segsCruzam(A[j], A[i], B[l], B[k])) return true;
-    return dentro(A[0], B) || dentro(B[0], A);
-  }
-
-  /* ---------------- entrada → contexto ---------------- */
-  function contexto(ent, pp) {
-    var zA = +ent.zApoio || 0, ocup = [];
-    /* peças do modelo na faixa de altura do veículo: ocupam o chão (caixa em planta) */
-    (ent.obstaculos || []).forEach(function (o) {
-      var mn = o.min, mx = o.max; if (!mn || !mx) return;
-      if (mx[2] <= zA + pp.rentePiso_m || mn[2] >= zA + pp.alturaVeiculo_m) return;
-      var pol = [[mn[0], mn[1]], [mx[0], mn[1]], [mx[0], mx[1]], [mn[0], mx[1]]];
-      ocup.push({ nome: o.nome || o.id || "peça do modelo", pol: pol, cx: caixa(pol) });
-    });
-    (ent.ocupadas || []).forEach(function (o) {
-      if (!o || !o.poligono || o.poligono.length < 3) return;
-      var pol = arr(o.poligono); ocup.push({ nome: o.nome || o.motivo || "área ocupada", pol: pol, cx: caixa(pol) });
-    });
-    var proib = [];
-    (ent.proibidas || []).forEach(function (a) { if (a && a.poligono && a.poligono.length >= 3) proib.push({ motivo: a.motivo || "área marcada", pol: arr(a.poligono) }); });
-    /* caixas 3D para a lança e o cabo (orientadas nos eixos) */
-    var obst = [];
-    (ent.obstaculos || []).forEach(function (o) {
-      var mn = o.min, mx = o.max; if (!mn || !mx) return;
-      obst.push({ nome: o.nome || o.id || "peça do modelo", mn: mn, mx: mx,
-        obb: { c: [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2], e: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], h: [(mx[0] - mn[0]) / 2, (mx[1] - mn[1]) / 2, (mx[2] - mn[2]) / 2] } });
-    });
-    return { zA: zA, ocup: ocup, proib: proib, limite: ent.limite && ent.limite.length >= 3 ? arr(ent.limite) : null,
-      terreno: typeof ent.terreno === "function" ? ent.terreno : null, obst: obst };
-  }
-
-  /* o equipamento cabe em pos com este rumo? → { ok, motivo, lay, zs } */
-  function cabe(eq, pos, rumo, cx, pp, semTerreno) {
-    var lay = P().layoutEquip(eq, pos, rumo);
-    var corpo = arr(lay.retangulos[0].pts), pat = contorno(arr(lay.sapatas)), bc = caixa(corpo), bp = caixa(pat);
-    for (var i = 0; i < cx.ocup.length; i++) {
-      var oc = cx.ocup[i];
-      if ((caixasCruzam(bc, oc.cx) && polCruza(corpo, oc.pol)) || (caixasCruzam(bp, oc.cx) && polCruza(pat, oc.pol))) return { ok: false, motivo: "ocupado por " + oc.nome };
-    }
-    for (var s = 0; s < lay.sapatas.length; s++) {
-      var sp = [lay.sapatas[s].x, lay.sapatas[s].y];
-      for (var a = 0; a < cx.proib.length; a++) if (dentro(sp, cx.proib[a].pol)) return { ok: false, motivo: "sapata " + lay.sapatasNomes[s] + " em área onde não se pode apoiar (" + cx.proib[a].motivo + ")" };
-    }
-    if (cx.limite) {
-      var todos = corpo.concat(pat);
-      for (var k = 0; k < todos.length; k++) if (!dentro(todos[k], cx.limite)) return { ok: false, motivo: "o caminhão ou as patolas saem do terreno/acesso marcado" };
-    }
-    var zs = null;
-    if (cx.terreno && !semTerreno) {
-      zs = lay.sapatas.map(function (q) { var z = cx.terreno(q.x, q.y); return z == null || !isFinite(+z) ? null : +z; });
-      if (zs.every(function (z) { return z != null; })) {
-        /* declividade entre sapatas VIZINHAS (as arestas do retângulo das patolas) */
-        var ord = contorno(lay.sapatas.map(function (q, n) { return [q.x, q.y, n]; })), pior = 0;
-        for (var m = 0; m < ord.length; m++) {
-          var u = ord[m], v = ord[(m + 1) % ord.length], L = Math.sqrt((u[0] - v[0]) * (u[0] - v[0]) + (u[1] - v[1]) * (u[1] - v[1]));
-          if (L > 1e-6) pior = Math.max(pior, Math.abs(zs[u[2]] - zs[v[2]]) / L * 100);
-        }
-        if (pior > pp.declividadeMax_pct + 1e-9) return { ok: false, motivo: "declividade de " + br(pior, 1) + " % entre as sapatas (limite " + br(pp.declividadeMax_pct, 1) + " %, premissa)" };
-      }
-    }
-    return { ok: true, lay: lay, zs: zs };
-  }
-
-  /* raios da tabela do equipamento (o alcance da triagem) */
-  function raiosEq(eq) {
-    var t = eq.tabela || {};
-    if (eq.tipo === "munck" || t.pontos) return (t.pontos || []).map(function (x) { return +x[0]; }).sort(function (a, b) { return a - b; });
-    return (t.linhas || []).filter(function (l) { return l[1].some(function (v) { return v != null; }); }).map(function (l) { return +l[0]; });
-  }
-
-  /* a lança (pé → ponta) e o cabo (ponta → gancho) na pose final, contra as caixas do modelo */
-  function choqueLanca(pos, z, ic, cap, H, cx, pp) {
-    var Co = C(); if (!Co || !cx.obst.length) return null;
-    var pre = P().prem(pp.premissasPlano);
-    var pe = [pos.x, pos.y, z + pre.alturaPeLanca_m];
-    var pontaZ = z + (cap.alturaPonta != null ? cap.alturaPonta : H + pre.pontaGancho_m);
-    var ponta = [ic.cg.x, ic.cg.y, pontaZ], gancho = [ic.cg.x, ic.cg.y, ic.zAlvo];
-    var segs = [[pe, ponta, "lança"], [ponta, gancho, "cabo"]];
-    for (var s = 0; s < segs.length; s++) {
-      var a = segs[s][0], b = segs[s][1];
-      var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]), z0 = Math.min(a[2], b[2]), z1 = Math.max(a[2], b[2]);
-      for (var i = 0; i < cx.obst.length; i++) {
-        var o = cx.obst[i];
-        if (o.mn[0] > x1 || o.mx[0] < x0 || o.mn[1] > y1 || o.mx[1] < y0 || o.mn[2] > z1 || o.mx[2] < z0) continue;
-        if (Co.segCruzaObb(a, b, o.obb)) return segs[s][2] + " passa por " + o.nome;
-      }
-    }
-    return null;
-  }
-
-  /* ======================= O AGENTE ======================= */
-  /* ent = { icamentos: [{ id, nome, carga_kg (SEM o moitão), cg:{x,y}, coleta:{x,y}|null, zAlvo (cota do gancho) }],
-             catalogo: [eq], moitaoPadrao_kg, condicoes, premissasPlano, zApoio, terreno: fn(x, y) → z|null,
-             obstaculos: [{ id, nome, min:[x,y,z], max:[x,y,z] }], ocupadas: [{ nome, poligono }], proibidas: [{ motivo, poligono }],
-             limite: [[x,y]…] | null, precos: { eqId: { hora, mobilizacao } }, premissas: {…PREMISSAS} }
-     → { ok, cenarios (ordenados), melhores (até 3), mapa, avisos, conta, premissas } */
-  function sugerir(ent, opts) {
-    opts = opts || {};
-    var t0 = Date.now(), pp = prem(ent && ent.premissas), Pl = P();
-    pp.premissasPlano = ent && ent.premissasPlano || {};
-    var out = { ok: false, cenarios: [], melhores: [], mapa: null, avisos: [], conta: { posicoes: 0, capacidade: 0, encaixes: 0, conferidas: 0, equipamentos: 0 }, premissas: pp };
-    if (!Pl) { out.avisos.push("Motor do plano (icarplano.js) não carregado."); return out; }
-    var ics = ((ent && ent.icamentos) || []).filter(function (x) { return x && x.cg && x.carga_kg > 0 && isFinite(+x.zAlvo); });
-    if (!ics.length) { out.avisos.push("Nenhum içamento com peso, posição da peça e altura do gancho — complete os içamentos antes de pedir a sugestão."); return out; }
-    var cx = contexto(ent, pp), cat = (ent.catalogo || []).filter(function (e) { return e && e.tabela; });
-    if (!C() && cx.obst.length) out.avisos.push("Motor de colisões não carregado: lança e cabo NÃO foram conferidos contra o modelo.");
-    var condicoes = ent.condicoes || {}, premCap = {}; for (var kp in pp.premissasPlano) premCap[kp] = pp.premissasPlano[kp]; premCap.condicoes = condicoes;
-    /* a caixa de todos os pontos que importam (destinos e coletas) */
-    var bx = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    ics.forEach(function (ic) { [ic.cg, ic.coleta].forEach(function (q) { if (!q) return; bx.x0 = Math.min(bx.x0, q.x); bx.x1 = Math.max(bx.x1, q.x); bx.y0 = Math.min(bx.y0, q.y); bx.y1 = Math.max(bx.y1, q.y); }); });
-    var porEq = [], semAlcance = 0, engrossou = [];
-
-    cat.forEach(function (eq, eqI) {
-      out.conta.equipamentos++;
-      var rs = raiosEq(eq); if (!rs.length) return;
-      var rmax = rs[rs.length - 1], moP = ent.moitaoPadrao_kg != null && ent.moitaoPadrao_kg !== "" ? +ent.moitaoPadrao_kg : null;
-      /* ⚠ a MESMA ordem do IcarPlano.avaliar: o moitão informado no plano vale primeiro, depois o do catálogo — senão o número do
-         agente e o do cartão do içamento divergem depois do "Usar este" */
-      var mo = moP != null ? moP : (eq.moitao_kg != null ? +eq.moitao_kg : 0), moConhecido = eq.moitao_kg != null || moP != null;
-      var tot = ics.map(function (ic) { return +ic.carga_kg + mo; });
-      var Hs = ics.map(function (ic) { return +ic.zAlvo - cx.zA; });
-      /* memória da capacidade: dentro do mesmo par de linhas da tabela, a resposta é a mesma (não interpola) */
-      var memo = ics.map(function () { return {}; });
-      function capTri(li, R) {
-        var c = Pl.cercar(rs, R), key = c.lo + "|" + c.hi, m = memo[li][key];
-        if (m) return m;
-        out.conta.capacidade++;
-        var r = Pl.capacidade(eq, R, Hs[li], premCap);
-        m = memo[li][key] = { ok: !!r.ok, cap_kg: r.cap_kg, motivo: r.motivo };
-        return m;
-      }
-      var passo = +pp.passo_m > 0 ? +pp.passo_m : 1, x0, x1, y0, y1, nx, ny;
-      for (;;) {
-        x0 = Math.floor((bx.x0 - rmax) / passo) * passo; x1 = bx.x1 + rmax; y0 = Math.floor((bx.y0 - rmax) / passo) * passo; y1 = bx.y1 + rmax;
-        nx = Math.floor((x1 - x0) / passo) + 1; ny = Math.floor((y1 - y0) / passo) + 1;
-        if (nx * ny <= pp.maxPosicoes) break;
-        passo *= 2;
-      }
-      if (passo !== +pp.passo_m) engrossou.push(Pl.nomeEq(eq) + " (" + br(passo, 1) + " m)");
-      var cands = [], alcanca = ics.map(function () { return null; });
-      for (var ix = 0; ix < nx; ix++) {
-        var x = Math.round((x0 + ix * passo) * 1000) / 1000;
-        for (var iy = 0; iy < ny; iy++) {
-          var y = Math.round((y0 + iy * passo) * 1000) / 1000;
-          out.conta.posicoes++;
-          if (cx.limite && !dentro([x, y], cx.limite)) continue;
-          var cobre = null, us = null;
-          for (var li = 0; li < ics.length; li++) {
-            var ic = ics[li], dx = x - ic.cg.x, dy = y - ic.cg.y, R = Math.sqrt(dx * dx + dy * dy);
-            if (R > rmax) continue;
-            if (ic.coleta) { var ex = x - ic.coleta.x, ey = y - ic.coleta.y, Rc = Math.sqrt(ex * ex + ey * ey); if (Rc > R) R = Rc; if (R > rmax) continue; }
-            var cp = capTri(li, R);
-            if (!cp.ok) { if (!alcanca[li]) alcanca[li] = cp.motivo; continue; }
-            var u = tot[li] / cp.cap_kg;
-            if (u > 1 + 1e-9) { if (!alcanca[li] || alcanca[li].indexOf("acima") < 0) alcanca[li] = "carga acima da capacidade da tabela em todos os raios alcançáveis"; continue; }
-            if (!cobre) { cobre = []; us = []; }
-            cobre.push(li); us.push(u);
-          }
-          if (cobre) cands.push({ x: x, y: y, cobre: cobre, us: us, conf: null });
-        }
-      }
-      if (!cands.length) { semAlcance++; return; }
-
-      /* conferência de UMA posição (preguiçosa e memorizada): cabe? com o terreno, ainda atende? a lança passa? */
-      function conferir(cd) {
-        if (cd.conf) return cd.conf;
-        out.conta.conferidas++;
-        var pos = { x: cd.x, y: cd.y }, z = cx.zA;
-        if (cx.terreno) { var zt = cx.terreno(cd.x, cd.y); if (zt != null && isFinite(+zt)) z = Math.round(+zt * 1000) / 1000; }   // ao milímetro: a interpolação devolve 3e-9 num chão plano
-        pos.z = z;
-        var mx = 0, my = 0; cd.cobre.forEach(function (li) { mx += ics[li].cg.x; my += ics[li].cg.y; }); mx /= cd.cobre.length; my /= cd.cobre.length;
-        var base = Pl.rumoPadrao(pos, { x: mx, y: my }), fit = null, rumo = null, motivo = "";
-        for (var r = 0; r < RUMOS.length; r++) {
-          var rr = Math.round((((base + RUMOS[r]) % 360) + 360) % 360 * 10) / 10;
-          out.conta.encaixes++;
-          var f = cabe(eq, pos, rr, cx, pp, false);
-          if (f.ok) { fit = f; rumo = rr; break; }
-          if (!motivo) motivo = f.motivo;
-        }
-        if (!fit) return (cd.conf = { cabe: false, motivo: motivo, cobre: [], falhas: {} });
-        var det = {}, cobreOk = [], falhas = {};
-        cd.cobre.forEach(function (li) {
-          var ic = ics[li], dx = cd.x - ic.cg.x, dy = cd.y - ic.cg.y, R = Math.sqrt(dx * dx + dy * dy), Rd = R;
-          if (ic.coleta) { var ex = cd.x - ic.coleta.x, ey = cd.y - ic.coleta.y; R = Math.max(R, Math.sqrt(ex * ex + ey * ey)); }
-          var H = +ic.zAlvo - z;
-          out.conta.capacidade++;
-          var cap = Pl.capacidade(eq, R, H, premCap);
-          if (!cap.ok) { falhas[li] = cap.motivo; return; }
-          var u = tot[li] / cap.cap_kg;
-          if (u > 1 + 1e-9) { falhas[li] = "carga acima da capacidade com a cota do terreno"; return; }
-          var ch = choqueLanca(pos, z, ic, cap, H, cx, pp);
-          if (ch) { falhas[li] = ch; return; }
-          cobreOk.push(li);
-          det[li] = { raio: Math.round(R * 100) / 100, raioDestino: Math.round(Rd * 100) / 100, H: Math.round(H * 100) / 100, cap_kg: cap.cap_kg, util: u, critico: u > Pl.CRITICO_UTIL, lanca: cap.lanca || null };
-        });
-        return (cd.conf = { cabe: true, x: cd.x, y: cd.y, z: z, rumo: rumo, cobre: cobreOk, det: det, falhas: falhas, sapatas: fit.lay.sapatas, zs: fit.zs });
-      }
-
-      /* ---- cobertura gulosa (ESPEC §II.12.2-3) ---- */
-      var falta = {}; ics.forEach(function (ic, li) { falta[li] = true; });
-      var posicoes = [], motivoFalta = {}, cmx = 0, cmy = 0;
-      ics.forEach(function (ic) { cmx += ic.cg.x; cmy += ic.cg.y; }); cmx /= ics.length; cmy /= ics.length;
-      function quantas(cd) { var n = 0, um = 0; for (var i = 0; i < cd.cobre.length; i++) if (falta[cd.cobre[i]]) { n++; if (cd.us[i] > um) um = cd.us[i]; } cd._n = n; cd._u = um; cd._d = Math.sqrt((cd.x - cmx) * (cd.x - cmx) + (cd.y - cmy) * (cd.y - cmy)); return n; }
-      for (var rodada = 0; rodada < ics.length; rodada++) {
-        var vivos = cands.filter(function (cd) { return quantas(cd) > 0 && !(cd.conf && !cd.conf.cabe); });
-        if (!vivos.length) break;
-        vivos.sort(function (a, b) { return (b._n - a._n) || (a._u - b._u) || (a._d - b._d) || (a.x - b.x) || (a.y - b.y); });
-        var melhor = null, nConf = 0;
-        for (var v = 0; v < vivos.length; v++) {
-          var cd = vivos[v];
-          if (melhor && cd._n < melhor.n) break;               // a triagem é o teto do que a posição pode cobrir
-          if (++nConf > pp.maxConferir) { out.avisos.push("Grade muito ocupada para " + Pl.nomeEq(eq) + ": parei depois de " + pp.maxConferir + " posições conferidas numa rodada."); break; }
-          var cf = conferir(cd);
-          if (!cf.cabe) continue;
-          var novos = cf.cobre.filter(function (li) { return falta[li]; });
-          if (!novos.length) continue;
-          var um = 0; novos.forEach(function (li) { if (cf.det[li].util > um) um = cf.det[li].util; });
-          if (!melhor || novos.length > melhor.n || (novos.length === melhor.n && um < melhor.u - 1e-12)) melhor = { cd: cd, cf: cf, n: novos.length, u: um, novos: novos };
-          if (melhor.n === cd._n) break;                        // ninguém depois dela cobre mais (ordem da triagem)
-        }
-        if (!melhor) break;
-        posicoes.push(melhor);
-        melhor.novos.forEach(function (li) { falta[li] = false; });
-      }
-      /* por que ficou de fora (o motivo mais útil que apareceu) */
-      ics.forEach(function (ic, li) {
-        if (!falta[li]) return;
-        var m = "";
-        cands.forEach(function (cd) { if (!m && cd.conf) { if (cd.conf.falhas[li]) m = cd.conf.falhas[li]; else if (!cd.conf.cabe && cd.cobre.indexOf(li) >= 0) m = "nenhuma posição livre que alcance (" + cd.conf.motivo + ")"; } });
-        motivoFalta[li] = m || alcanca[li] || "fora do alcance da tabela em toda a área";
-      });
-      var cen = { eq: eq, eqId: eq.id, nome: Pl.nomeEq(eq), tipo: eq.tipo || "guindaste", porte: Pl.porte(eq), moitaoConhecido: moConhecido, moitao_kg: mo, passo: passo,
-        posicoes: posicoes.map(function (m, k) {
-          return { n: k + 1, x: m.cf.x, y: m.cf.y, z: m.cf.z, rumo: m.cf.rumo, sapatas: m.cf.sapatas, zs: m.cf.zs,
-            ics: m.novos.map(function (li) { var d = m.cf.det[li]; return { idx: li, id: ics[li].id, nome: ics[li].nome || ("Içamento " + (li + 1)), raio: d.raio, raioDestino: d.raioDestino, H: d.H, cap_kg: d.cap_kg, util: d.util, critico: d.critico, lanca: d.lanca, carga_kg: tot[li] }; }) };
-        }),
-        faltam: ics.map(function (ic, li) { return falta[li] ? { idx: li, id: ic.id, nome: ic.nome || ("Içamento " + (li + 1)), motivo: motivoFalta[li] } : null; }).filter(Boolean),
-        cands: cands };
-      cen.utilMax = 0; cen.criticos = 0; cen.tempo_min = 0;
-      cen.posicoes.forEach(function (ps) {
-        ps.ics.forEach(function (x) {
-          if (x.util > cen.utilMax) cen.utilMax = x.util; if (x.critico) cen.criticos++;
-          var col = ics[x.idx].coleta || Pl.coletaPadrao(eq, ps, ps.rumo, { cg: ics[x.idx].cg });
-          var g = Math.abs(Math.atan2(col.y - ps.y, col.x - ps.x) - Math.atan2(ics[x.idx].cg.y - ps.y, ics[x.idx].cg.x - ps.x)) * 180 / Math.PI; if (g > 180) g = 360 - g;
-          cen.tempo_min += Pl.tempo({ altura_m: Math.max(0, x.H), giro_graus: g, tempo: (pp.premissasPlano || {}).tempo }).total_min;
-        });
-      });
-      cen.tempo_min += Math.max(0, cen.posicoes.length - 1) * pp.reposicionar_min;
-      var pr = ent.precos && ent.precos[eq.id];
-      cen.custo = pr && (pr.hora != null || pr.mobilizacao != null) ? (+pr.mobilizacao || 0) + (+pr.hora || 0) * cen.tempo_min / 60 : null;
-      porEq.push(cen);
-    });
-
-    /* ---- ordem (ESPEC §II.12.2-4) ---- */
-    porEq.sort(comparar);
-    out.cenarios = porEq;
-    out.melhores = porEq.slice(0, 3);
-    out.melhores.forEach(function (c, i) { c.porque = porque(c, i, out.melhores[0]); });
-    if (semAlcance) out.avisos.push(semAlcance + " equipamento(s) do catálogo não atendem nenhum içamento em nenhuma posição.");
-    if (engrossou.length) out.avisos.push("Área grande: a grade engrossou para " + engrossou.slice(0, 4).join(", ") + (engrossou.length > 4 ? "…" : "") + ".");
-    if (porEq.length && porEq[0].faltam.length) out.avisos.push("Nenhum equipamento do catálogo atende TODOS os içamentos: veja o que falta em cada cenário.");
-    if (!cx.terreno) out.avisos.push("Declividade não conferida: sem a superfície do terreno, a cota de todas as posições é a do apoio (" + br(cx.zA, 2) + " m).");
-    out.avisos.push("Reações das patolas e pressão no solo não entram na escolha: o catálogo não publica as massas dos equipamentos — confira na aba Física depois de aplicar.");
-    if (cx.obst.length && C()) out.avisos.push("Lança e cabo conferidos só na pose final, contra a caixa de cada peça (verificação grossa): depois de aplicar, rode \"Verificar o caminho\".");
-    if (out.melhores.length && !opts.semMapa) out.mapa = mapa(out.melhores[0], ics, cx, pp, out.conta);
-    out.melhores.forEach(function (c) { delete c.cands; });
-    porEq.forEach(function (c) { delete c.cands; });
-    out.ok = !!(out.melhores.length && !out.melhores[0].faltam.length);
-    out.conta.ms = Date.now() - t0;
-    return out;
-  }
-
-  function comparar(a, b) {
-    return (a.faltam.length - b.faltam.length) ||
-      (a.posicoes.length - b.posicoes.length) ||
-      ((a.criticos > 0) - (b.criticos > 0)) ||
-      (a.porte - b.porte) ||
-      (a.utilMax - b.utilMax) ||
-      ((a.custo != null && b.custo != null) ? a.custo - b.custo : 0) ||
-      (a.tempo_min - b.tempo_min) ||
-      String(a.eqId).localeCompare(String(b.eqId));
-  }
-
-  /* mapa de calor do melhor equipamento: em cada ponto da grade, quantos içamentos a tabela atende e se o caminhão cabe
-     (com o rumo que encaixar; SEM a declividade — o terreno pedido ponto a ponto custaria um raio por ponto) */
-  function mapa(cen, ics, cx, pp, conta) {
-    var pts = [], eq = cen.eq, lim = 20000;
-    (cen.cands || []).slice(0, lim).forEach(function (cd) {
-      var ok = false, pos = { x: cd.x, y: cd.y, z: cx.zA }, mx = 0, my = 0;
-      cd.cobre.forEach(function (li) { mx += ics[li].cg.x; my += ics[li].cg.y; });
-      var base = P().rumoPadrao(pos, { x: mx / cd.cobre.length, y: my / cd.cobre.length });
-      /* metade dos rumos (de 30 em 30° até 150°): o retângulo das patolas quase repete a cada 180° */
-      for (var r = 0; r < RUMOS.length && !ok; r += 2) { conta.encaixes++; ok = cabe(eq, pos, base + RUMOS[r], cx, pp, true).ok; }
-      pts.push({ x: cd.x, y: cd.y, n: cd.cobre.length, cabe: ok });
-    });
-    return { eqId: cen.eqId, nome: cen.nome, passo: cen.passo, total: cen.cands ? cen.cands.length : 0, pontos: pts, cortado: cen.cands && cen.cands.length > lim };
-  }
-
-  /* o porquê em números (a IA só reescreveria isto — nunca escolhe nem muda número) */
-  function porque(c, i, melhor) {
-    var s = c.nome + " em " + (c.posicoes.length === 1 ? "1 posição" : c.posicoes.length + " posições") + ": ";
-    s += c.posicoes.map(function (p) {
-      return "P" + p.n + " (X " + br(p.x, 1) + " / Y " + br(p.y, 1) + ", rumo " + br(p.rumo, 0) + "°) com " + p.ics.length + " içamento(s), raio até " + br(Math.max.apply(null, p.ics.map(function (x) { return x.raio; })), 2) + " m";
-    }).join("; ");
-    s += ". Utilização máxima " + br(c.utilMax * 100, 0) + " %" + (c.criticos ? " — " + c.criticos + " içamento(s) acima de 80 % (crítico)" : "") + ".";
-    if (c.faltam.length) s += " Não atende " + c.faltam.length + ": " + c.faltam.map(function (f) { return f.nome + " (" + f.motivo + ")"; }).join("; ") + ".";
-    if (!c.moitaoConhecido) s += " Moitão não informado: contado como 0 — informe o peso para o número valer.";
-    if (i > 0 && melhor) {
-      var pq = c.faltam.length > melhor.faltam.length ? "deixa içamento(s) de fora" : c.posicoes.length > melhor.posicoes.length ? (c.posicoes.length - melhor.posicoes.length) + " reposicionamento(s) a mais"
-        : (c.criticos > 0) && !(melhor.criticos > 0) ? "tem içamento crítico por utilização" : c.porte > melhor.porte ? "equipamento maior" : c.utilMax > melhor.utilMax ? "menos folga" : "empate desfeito por custo/tempo";
-      s += " Abaixo do 1º porque: " + pq + ".";
-    }
-    return s;
-  }
-
-  /* o TERRENO para o agente, a partir de uma sonda cara (no navegador, um raio por ponto no BIM): pede BLOCOS de bloco×bloco
-     pontos da grade de `passo` m numa chamada só, guarda, e interpola entre os 4 cantos (bilinear — exato num plano).
-     sondar(pts:[{x,y}]) → [z|null]. Canto sem superfície → o ponto fica sem cota (null): o agente usa a cota do apoio e
-     não confere a declividade ali, como já faz sem terreno nenhum. */
-  function terrenoEmBlocos(sondar, passo, bloco) {
-    passo = +passo > 0 ? +passo : 1; bloco = +bloco > 0 ? Math.floor(+bloco) : 8;
-    var z = {}, feitos = {}, conta = { chamadas: 0, pontos: 0 };
-    function canto(i, j) {
-      var k = i + "|" + j; if (k in z) return z[k];
-      var bi = Math.floor(i / bloco), bj = Math.floor(j / bloco), kb = bi + "|" + bj;
-      if (!feitos[kb]) {
-        feitos[kb] = true;
-        var pts = [], ids = [];
-        for (var a = 0; a < bloco; a++) for (var b = 0; b < bloco; b++) { var ii = bi * bloco + a, jj = bj * bloco + b; pts.push({ x: ii * passo, y: jj * passo }); ids.push(ii + "|" + jj); }
-        var r = []; try { r = sondar(pts) || []; } catch (e) { r = []; }
-        conta.chamadas++; conta.pontos += pts.length;
-        ids.forEach(function (id, n) { var v = r[n]; z[id] = v == null || !isFinite(+v) ? null : +v; });
-      }
-      return k in z ? z[k] : null;
-    }
-    var f = function (x, y) {
-      var fx = x / passo, fy = y / passo, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-      var a = canto(i, j), b = canto(i + 1, j), c = canto(i, j + 1), d = canto(i + 1, j + 1);
-      if (a == null || b == null || c == null || d == null) return null;
-      return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
-    };
-    f.conta = conta;
-    return f;
-  }
-
-  var IcarAgente = { PREMISSAS: PREMISSAS, RUMOS: RUMOS, sugerir: sugerir, terrenoEmBlocos: terrenoEmBlocos, comparar: comparar, cabe: function (eq, pos, rumo, ent) { var pp = prem(ent && ent.premissas); return cabe(eq, pos, rumo, contexto(ent || {}, pp), pp, false); },
-    polCruza: polCruza, contorno: contorno };
-  global.IcarAgente = IcarAgente;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarAgente;
+/*RA:1784c51c47a2dd0237bce62ca1395b1a:dc44e8584b089b47780de10d368a1a9d*/
+(function (a) {
+"use strict";
+var b = {
+passo_m: 1,
+maxPosicoes: 40000,
+declividadeMax_pct: 5,
+alturaVeiculo_m: 4.40,
+rentePiso_m: 0.30,
+reposicionar_min: 45,
+maxConferir: 4000
+};
+var c = [0, 180, 30, 210, 60, 240, 90, 270, 120, 300, 150, 330];
+function d() { return a.IcarPlano; }
+function e() { return a.IcarColisao || null; }
+function f(A) { var B = {}, C; for (C in b) B[C] = b[C]; if (A) for (C in A) if (A[C] != null && A[C] !== "") B[C] = A[C]; return B; }
+function g(A, B) {
+B = B == null ? 2 : B;
+var C = +A; if (!isFinite(C)) return "—";
+var D = Math.pow(10, B), E = Math.round(C * D) / D;
+var F = Math.abs(E).toFixed(B).split("."), G = F[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+return (E < 0 ? "-" : "") + G + (F[1] && /[1-9]/.test(F[1]) ? "," + F[1].replace(/0+$/, "") : "");
+}
+function h(A) { return A.map(function (B) { return B.length ? [+B[0], +B[1]] : [+B.x, +B.y]; }); }
+function i(A) {
+var B = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+A.forEach(function (C) { if (C[0] < B.x0) B.x0 = C[0]; if (C[0] > B.x1) B.x1 = C[0]; if (C[1] < B.y0) B.y0 = C[1]; if (C[1] > B.y1) B.y1 = C[1]; });
+return B;
+}
+function j(A, B) { return A.x0 <= B.x1 && A.x1 >= B.x0 && A.y0 <= B.y1 && A.y1 >= B.y0; }
+function k(A) {
+var B = 0, C = 0; A.forEach(function (D) { B += D[0]; C += D[1]; }); B /= A.length; C /= A.length;
+return A.slice().sort(function (D, E) { return Math.atan2(D[1] - C, D[0] - B) - Math.atan2(E[1] - C, E[0] - B); });
+}
+function l(A, B, C) { var D = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); return Math.abs(D) < 1e-12 ? 0 : D > 0 ? 1 : -1; }
+function m(A, B, C) { return Math.min(A[0], B[0]) - 1e-12 <= C[0] && C[0] <= Math.max(A[0], B[0]) + 1e-12 && Math.min(A[1], B[1]) - 1e-12 <= C[1] && C[1] <= Math.max(A[1], B[1]) + 1e-12; }
+function n(A, B, C, D) {
+var E = l(A, B, C), F = l(A, B, D), G = l(C, D, A), H = l(C, D, B);
+if (E !== F && G !== H) return true;
+return (E === 0 && m(A, B, C)) || (F === 0 && m(A, B, D)) || (G === 0 && m(C, D, A)) || (H === 0 && m(C, D, B));
+}
+function o(A, B) {
+var C = false;
+for (var D = 0, E = B.length - 1; D < B.length; E = D++) {
+var F = B[D][0], G = B[D][1], H = B[E][0], I = B[E][1];
+if (((G > A[1]) !== (I > A[1])) && (A[0] < (H - F) * (A[1] - G) / ((I - G) || 1e-12) + F)) C = !C;
+}
+return C;
+}
+function p(A, B) {
+for (var C = 0, D = A.length - 1; C < A.length; D = C++)
+for (var E = 0, F = B.length - 1; E < B.length; F = E++) if (n(A[D], A[C], B[F], B[E])) return true;
+return o(A[0], B) || o(B[0], A);
+}
+function q(A, B) {
+var C = +A.zApoio || 0, D = [];
+(A.obstaculos || []).forEach(function (G) {
+var H = G.min, I = G.max; if (!H || !I) return;
+if (I[2] <= C + B.rentePiso_m || H[2] >= C + B.alturaVeiculo_m) return;
+var J = [[H[0], H[1]], [I[0], H[1]], [I[0], I[1]], [H[0], I[1]]];
+D.push({ nome: G.nome || G.id || "peça do modelo", pol: J, cx: i(J) });
+});
+(A.ocupadas || []).forEach(function (G) {
+if (!G || !G.poligono || G.poligono.length < 3) return;
+var H = h(G.poligono); D.push({ nome: G.nome || G.motivo || "área ocupada", pol: H, cx: i(H) });
+});
+var E = [];
+(A.proibidas || []).forEach(function (G) { if (G && G.poligono && G.poligono.length >= 3) E.push({ motivo: G.motivo || "área marcada", pol: h(G.poligono) }); });
+var F = [];
+(A.obstaculos || []).forEach(function (G) {
+var H = G.min, I = G.max; if (!H || !I) return;
+F.push({ nome: G.nome || G.id || "peça do modelo", mn: H, mx: I,
+obb: { c: [(H[0] + I[0]) / 2, (H[1] + I[1]) / 2, (H[2] + I[2]) / 2], e: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], h: [(I[0] - H[0]) / 2, (I[1] - H[1]) / 2, (I[2] - H[2]) / 2] } });
+});
+return { zA: C, ocup: D, proib: E, limite: A.limite && A.limite.length >= 3 ? h(A.limite) : null,
+terreno: typeof A.terreno === "function" ? A.terreno : null, obst: F };
+}
+function r(A, B, C, D, E, F) {
+var G = d().layoutEquip(A, B, C);
+var H = h(G.retangulos[0].pts), I = k(h(G.sapatas)), J = i(H), K = i(I);
+for (var L = 0; L < D.ocup.length; L++) {
+var M = D.ocup[L];
+if ((j(J, M.cx) && p(H, M.pol)) || (j(K, M.cx) && p(I, M.pol))) return { ok: false, motivo: "ocupado por " + M.nome };
+}
+for (var N = 0; N < G.sapatas.length; N++) {
+var O = [G.sapatas[N].x, G.sapatas[N].y];
+for (var P = 0; P < D.proib.length; P++) if (o(O, D.proib[P].pol)) return { ok: false, motivo: "sapata " + G.sapatasNomes[N] + " em área onde não se pode apoiar (" + D.proib[P].motivo + ")" };
+}
+if (D.limite) {
+var Q = H.concat(I);
+for (var R = 0; R < Q.length; R++) if (!o(Q[R], D.limite)) return { ok: false, motivo: "o caminhão ou as patolas saem do terreno/acesso marcado" };
+}
+var S = null;
+if (D.terreno && !F) {
+S = G.sapatas.map(function (Z) { var _ = D.terreno(Z.x, Z.y); return _ == null || !isFinite(+_) ? null : +_; });
+if (S.every(function (Z) { return Z != null; })) {
+var T = k(G.sapatas.map(function (Z, _) { return [Z.x, Z.y, _]; })), U = 0;
+for (var V = 0; V < T.length; V++) {
+var W = T[V], X = T[(V + 1) % T.length], Y = Math.sqrt((W[0] - X[0]) * (W[0] - X[0]) + (W[1] - X[1]) * (W[1] - X[1]));
+if (Y > 1e-6) U = Math.max(U, Math.abs(S[W[2]] - S[X[2]]) / Y * 100);
+}
+if (U > E.declividadeMax_pct + 1e-9) return { ok: false, motivo: "declividade de " + g(U, 1) + " % entre as sapatas (limite " + g(E.declividadeMax_pct, 1) + " %, premissa)" };
+}
+}
+return { ok: true, lay: G, zs: S };
+}
+function s(A) {
+var B = A.tabela || {};
+if (A.tipo === "munck" || B.pontos) return (B.pontos || []).map(function (C) { return +C[0]; }).sort(function (C, D) { return C - D; });
+return (B.linhas || []).filter(function (C) { return C[1].some(function (D) { return D != null; }); }).map(function (C) { return +C[0]; });
+}
+function t(A, B, C, D, E, F, G) {
+var H = e(); if (!H || !F.obst.length) return null;
+var I = d().prem(G.premissasPlano);
+var J = [A.x, A.y, B + I.alturaPeLanca_m];
+var K = B + (D.alturaPonta != null ? D.alturaPonta : E + I.pontaGancho_m);
+var L = [C.cg.x, C.cg.y, K], M = [C.cg.x, C.cg.y, C.zAlvo];
+var N = [[J, L, "lança"], [L, M, "cabo"]];
+for (var O = 0; O < N.length; O++) {
+var P = N[O][0], Q = N[O][1];
+var R = Math.min(P[0], Q[0]), S = Math.max(P[0], Q[0]), T = Math.min(P[1], Q[1]), U = Math.max(P[1], Q[1]), V = Math.min(P[2], Q[2]), W = Math.max(P[2], Q[2]);
+for (var X = 0; X < F.obst.length; X++) {
+var Y = F.obst[X];
+if (Y.mn[0] > S || Y.mx[0] < R || Y.mn[1] > U || Y.mx[1] < T || Y.mn[2] > W || Y.mx[2] < V) continue;
+if (H.segCruzaObb(P, Q, Y.obb)) return N[O][2] + " passa por " + Y.nome;
+}
+}
+return null;
+}
+function u(A, B) {
+B = B || {};
+var C = Date.now(), D = f(A && A.premissas), E = d();
+D.premissasPlano = A && A.premissasPlano || {};
+var F = { ok: false, cenarios: [], melhores: [], mapa: null, avisos: [], conta: { posicoes: 0, capacidade: 0, encaixes: 0, conferidas: 0, equipamentos: 0 }, premissas: D };
+if (!E) { F.avisos.push("Motor do plano (icarplano.js) não carregado."); return F; }
+var G = ((A && A.icamentos) || []).filter(function (Q) { return Q && Q.cg && Q.carga_kg > 0 && isFinite(+Q.zAlvo); });
+if (!G.length) { F.avisos.push("Nenhum içamento com peso, posição da peça e altura do gancho — complete os içamentos antes de pedir a sugestão."); return F; }
+var H = q(A, D), I = (A.catalogo || []).filter(function (Q) { return Q && Q.tabela; });
+if (!e() && H.obst.length) F.avisos.push("Motor de colisões não carregado: lança e cabo NÃO foram conferidos contra o modelo.");
+var J = A.condicoes || {}, K = {}; for (var L in D.premissasPlano) K[L] = D.premissasPlano[L]; K.condicoes = J;
+var M = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+G.forEach(function (Q) { [Q.cg, Q.coleta].forEach(function (R) { if (!R) return; M.x0 = Math.min(M.x0, R.x); M.x1 = Math.max(M.x1, R.x); M.y0 = Math.min(M.y0, R.y); M.y1 = Math.max(M.y1, R.y); }); });
+var N = [], O = 0, P = [];
+I.forEach(function (Q, R) {
+F.conta.equipamentos++;
+var S = s(Q); if (!S.length) return;
+var T = S[S.length - 1], U = A.moitaoPadrao_kg != null && A.moitaoPadrao_kg !== "" ? +A.moitaoPadrao_kg : null;
+var V = U != null ? U : (Q.moitao_kg != null ? +Q.moitao_kg : 0), W = Q.moitao_kg != null || U != null;
+var X = G.map(function (Qa) { return +Qa.carga_kg + V; });
+var Y = G.map(function (Qa) { return +Qa.zAlvo - H.zA; });
+var Z = G.map(function () { return {}; });
+function _(Qa, Ra) {
+var Sa = E.cercar(S, Ra), Ta = Sa.lo + "|" + Sa.hi, Ua = Z[Qa][Ta];
+if (Ua) return Ua;
+F.conta.capacidade++;
+var Va = E.capacidade(Q, Ra, Y[Qa], K);
+Ua = Z[Qa][Ta] = { ok: !!Va.ok, cap_kg: Va.cap_kg, motivo: Va.motivo };
+return Ua;
+}
+var $ = +D.passo_m > 0 ? +D.passo_m : 1, aa, ba, ca, da, ea, fa;
+for (;;) {
+aa = Math.floor((M.x0 - T) / $) * $; ba = M.x1 + T; ca = Math.floor((M.y0 - T) / $) * $; da = M.y1 + T;
+ea = Math.floor((ba - aa) / $) + 1; fa = Math.floor((da - ca) / $) + 1;
+if (ea * fa <= D.maxPosicoes) break;
+$ *= 2;
+}
+if ($ !== +D.passo_m) P.push(E.nomeEq(Q) + " (" + g($, 1) + " m)");
+var ga = [], ha = G.map(function () { return null; });
+for (var ia = 0; ia < ea; ia++) {
+var ja = Math.round((aa + ia * $) * 1000) / 1000;
+for (var ka = 0; ka < fa; ka++) {
+var la = Math.round((ca + ka * $) * 1000) / 1000;
+F.conta.posicoes++;
+if (H.limite && !o([ja, la], H.limite)) continue;
+var ma = null, na = null;
+for (var oa = 0; oa < G.length; oa++) {
+var pa = G[oa], qa = ja - pa.cg.x, ra = la - pa.cg.y, sa = Math.sqrt(qa * qa + ra * ra);
+if (sa > T) continue;
+if (pa.coleta) { var ta = ja - pa.coleta.x, ua = la - pa.coleta.y, va = Math.sqrt(ta * ta + ua * ua); if (va > sa) sa = va; if (sa > T) continue; }
+var wa = _(oa, sa);
+if (!wa.ok) { if (!ha[oa]) ha[oa] = wa.motivo; continue; }
+var xa = X[oa] / wa.cap_kg;
+if (xa > 1 + 1e-9) { if (!ha[oa] || ha[oa].indexOf("acima") < 0) ha[oa] = "carga acima da capacidade da tabela em todos os raios alcançáveis"; continue; }
+if (!ma) { ma = []; na = []; }
+ma.push(oa); na.push(xa);
+}
+if (ma) ga.push({ x: ja, y: la, cobre: ma, us: na, conf: null });
+}
+}
+if (!ga.length) { O++; return; }
+function ya(Qa) {
+if (Qa.conf) return Qa.conf;
+F.conta.conferidas++;
+var Ra = { x: Qa.x, y: Qa.y }, Sa = H.zA;
+if (H.terreno) { var Ta = H.terreno(Qa.x, Qa.y); if (Ta != null && isFinite(+Ta)) Sa = Math.round(+Ta * 1000) / 1000; }
+Ra.z = Sa;
+var Ua = 0, Va = 0; Qa.cobre.forEach(function (eb) { Ua += G[eb].cg.x; Va += G[eb].cg.y; }); Ua /= Qa.cobre.length; Va /= Qa.cobre.length;
+var Wa = E.rumoPadrao(Ra, { x: Ua, y: Va }), Xa = null, Ya = null, Za = "";
+for (var _a = 0; _a < c.length; _a++) {
+var $a = Math.round((((Wa + c[_a]) % 360) + 360) % 360 * 10) / 10;
+F.conta.encaixes++;
+var ab = r(Q, Ra, $a, H, D, false);
+if (ab.ok) { Xa = ab; Ya = $a; break; }
+if (!Za) Za = ab.motivo;
+}
+if (!Xa) return (Qa.conf = { cabe: false, motivo: Za, cobre: [], falhas: {} });
+var bb = {}, cb = [], db = {};
+Qa.cobre.forEach(function (eb) {
+var fb = G[eb], gb = Qa.x - fb.cg.x, hb = Qa.y - fb.cg.y, ib = Math.sqrt(gb * gb + hb * hb), jb = ib;
+if (fb.coleta) { var kb = Qa.x - fb.coleta.x, lb = Qa.y - fb.coleta.y; ib = Math.max(ib, Math.sqrt(kb * kb + lb * lb)); }
+var mb = +fb.zAlvo - Sa;
+F.conta.capacidade++;
+var nb = E.capacidade(Q, ib, mb, K);
+if (!nb.ok) { db[eb] = nb.motivo; return; }
+var ob = X[eb] / nb.cap_kg;
+if (ob > 1 + 1e-9) { db[eb] = "carga acima da capacidade com a cota do terreno"; return; }
+var pb = t(Ra, Sa, fb, nb, mb, H, D);
+if (pb) { db[eb] = pb; return; }
+cb.push(eb);
+bb[eb] = { raio: Math.round(ib * 100) / 100, raioDestino: Math.round(jb * 100) / 100, H: Math.round(mb * 100) / 100, cap_kg: nb.cap_kg, util: ob, critico: ob > E.CRITICO_UTIL, lanca: nb.lanca || null };
+});
+return (Qa.conf = { cabe: true, x: Qa.x, y: Qa.y, z: Sa, rumo: Ya, cobre: cb, det: bb, falhas: db, sapatas: Xa.lay.sapatas, zs: Xa.zs });
+}
+var za = {}; G.forEach(function (Qa, Ra) { za[Ra] = true; });
+var Aa = [], Ba = {}, Ca = 0, Da = 0;
+G.forEach(function (Qa) { Ca += Qa.cg.x; Da += Qa.cg.y; }); Ca /= G.length; Da /= G.length;
+function Ea(Qa) { var Ra = 0, Sa = 0; for (var Ta = 0; Ta < Qa.cobre.length; Ta++) if (za[Qa.cobre[Ta]]) { Ra++; if (Qa.us[Ta] > Sa) Sa = Qa.us[Ta]; } Qa._n = Ra; Qa._u = Sa; Qa._d = Math.sqrt((Qa.x - Ca) * (Qa.x - Ca) + (Qa.y - Da) * (Qa.y - Da)); return Ra; }
+for (var Fa = 0; Fa < G.length; Fa++) {
+var Ga = ga.filter(function (Qa) { return Ea(Qa) > 0 && !(Qa.conf && !Qa.conf.cabe); });
+if (!Ga.length) break;
+Ga.sort(function (Qa, Ra) { return (Ra._n - Qa._n) || (Qa._u - Ra._u) || (Qa._d - Ra._d) || (Qa.x - Ra.x) || (Qa.y - Ra.y); });
+var Ha = null, Ia = 0;
+for (var Ja = 0; Ja < Ga.length; Ja++) {
+var Ka = Ga[Ja];
+if (Ha && Ka._n < Ha.n) break;
+if (++Ia > D.maxConferir) { F.avisos.push("Grade muito ocupada para " + E.nomeEq(Q) + ": parei depois de " + D.maxConferir + " posições conferidas numa rodada."); break; }
+var La = ya(Ka);
+if (!La.cabe) continue;
+var Ma = La.cobre.filter(function (Qa) { return za[Qa]; });
+if (!Ma.length) continue;
+var Na = 0; Ma.forEach(function (Qa) { if (La.det[Qa].util > Na) Na = La.det[Qa].util; });
+if (!Ha || Ma.length > Ha.n || (Ma.length === Ha.n && Na < Ha.u - 1e-12)) Ha = { cd: Ka, cf: La, n: Ma.length, u: Na, novos: Ma };
+if (Ha.n === Ka._n) break;
+}
+if (!Ha) break;
+Aa.push(Ha);
+Ha.novos.forEach(function (Qa) { za[Qa] = false; });
+}
+G.forEach(function (Qa, Ra) {
+if (!za[Ra]) return;
+var Sa = "";
+ga.forEach(function (Ta) { if (!Sa && Ta.conf) { if (Ta.conf.falhas[Ra]) Sa = Ta.conf.falhas[Ra]; else if (!Ta.conf.cabe && Ta.cobre.indexOf(Ra) >= 0) Sa = "nenhuma posição livre que alcance (" + Ta.conf.motivo + ")"; } });
+Ba[Ra] = Sa || ha[Ra] || "fora do alcance da tabela em toda a área";
+});
+var Oa = { eq: Q, eqId: Q.id, nome: E.nomeEq(Q), tipo: Q.tipo || "guindaste", porte: E.porte(Q), moitaoConhecido: W, moitao_kg: V, passo: $,
+posicoes: Aa.map(function (Qa, Ra) {
+return { n: Ra + 1, x: Qa.cf.x, y: Qa.cf.y, z: Qa.cf.z, rumo: Qa.cf.rumo, sapatas: Qa.cf.sapatas, zs: Qa.cf.zs,
+ics: Qa.novos.map(function (Sa) { var Ta = Qa.cf.det[Sa]; return { idx: Sa, id: G[Sa].id, nome: G[Sa].nome || ("Içamento " + (Sa + 1)), raio: Ta.raio, raioDestino: Ta.raioDestino, H: Ta.H, cap_kg: Ta.cap_kg, util: Ta.util, critico: Ta.critico, lanca: Ta.lanca, carga_kg: X[Sa] }; }) };
+}),
+faltam: G.map(function (Qa, Ra) { return za[Ra] ? { idx: Ra, id: Qa.id, nome: Qa.nome || ("Içamento " + (Ra + 1)), motivo: Ba[Ra] } : null; }).filter(Boolean),
+cands: ga };
+Oa.utilMax = 0; Oa.criticos = 0; Oa.tempo_min = 0;
+Oa.posicoes.forEach(function (Qa) {
+Qa.ics.forEach(function (Ra) {
+if (Ra.util > Oa.utilMax) Oa.utilMax = Ra.util; if (Ra.critico) Oa.criticos++;
+var Sa = G[Ra.idx].coleta || E.coletaPadrao(Q, Qa, Qa.rumo, { cg: G[Ra.idx].cg });
+var Ta = Math.abs(Math.atan2(Sa.y - Qa.y, Sa.x - Qa.x) - Math.atan2(G[Ra.idx].cg.y - Qa.y, G[Ra.idx].cg.x - Qa.x)) * 180 / Math.PI; if (Ta > 180) Ta = 360 - Ta;
+Oa.tempo_min += E.tempo({ altura_m: Math.max(0, Ra.H), giro_graus: Ta, tempo: (D.premissasPlano || {}).tempo }).total_min;
+});
+});
+Oa.tempo_min += Math.max(0, Oa.posicoes.length - 1) * D.reposicionar_min;
+var Pa = A.precos && A.precos[Q.id];
+Oa.custo = Pa && (Pa.hora != null || Pa.mobilizacao != null) ? (+Pa.mobilizacao || 0) + (+Pa.hora || 0) * Oa.tempo_min / 60 : null;
+N.push(Oa);
+});
+N.sort(v);
+F.cenarios = N;
+F.melhores = N.slice(0, 3);
+F.melhores.forEach(function (Q, R) { Q.porque = x(Q, R, F.melhores[0]); });
+if (O) F.avisos.push(O + " equipamento(s) do catálogo não atendem nenhum içamento em nenhuma posição.");
+if (P.length) F.avisos.push("Área grande: a grade engrossou para " + P.slice(0, 4).join(", ") + (P.length > 4 ? "…" : "") + ".");
+if (N.length && N[0].faltam.length) F.avisos.push("Nenhum equipamento do catálogo atende TODOS os içamentos: veja o que falta em cada cenário.");
+if (!H.terreno) F.avisos.push("Declividade não conferida: sem a superfície do terreno, a cota de todas as posições é a do apoio (" + g(H.zA, 2) + " m).");
+F.avisos.push("Reações das patolas e pressão no solo não entram na escolha: o catálogo não publica as massas dos equipamentos — confira na aba Física depois de aplicar.");
+if (H.obst.length && e()) F.avisos.push("Lança e cabo conferidos só na pose final, contra a caixa de cada peça (verificação grossa): depois de aplicar, rode \"Verificar o caminho\".");
+if (F.melhores.length && !B.semMapa) F.mapa = w(F.melhores[0], G, H, D, F.conta);
+F.melhores.forEach(function (Q) { delete Q.cands; });
+N.forEach(function (Q) { delete Q.cands; });
+F.ok = !!(F.melhores.length && !F.melhores[0].faltam.length);
+F.conta.ms = Date.now() - C;
+return F;
+}
+function v(A, B) {
+return (A.faltam.length - B.faltam.length) ||
+(A.posicoes.length - B.posicoes.length) ||
+((A.criticos > 0) - (B.criticos > 0)) ||
+(A.porte - B.porte) ||
+(A.utilMax - B.utilMax) ||
+((A.custo != null && B.custo != null) ? A.custo - B.custo : 0) ||
+(A.tempo_min - B.tempo_min) ||
+String(A.eqId).localeCompare(String(B.eqId));
+}
+function w(A, B, C, D, E) {
+var F = [], G = A.eq, H = 20000;
+(A.cands || []).slice(0, H).forEach(function (I) {
+var J = false, K = { x: I.x, y: I.y, z: C.zA }, L = 0, M = 0;
+I.cobre.forEach(function (P) { L += B[P].cg.x; M += B[P].cg.y; });
+var N = d().rumoPadrao(K, { x: L / I.cobre.length, y: M / I.cobre.length });
+for (var O = 0; O < c.length && !J; O += 2) { E.encaixes++; J = r(G, K, N + c[O], C, D, true).ok; }
+F.push({ x: I.x, y: I.y, n: I.cobre.length, cabe: J });
+});
+return { eqId: A.eqId, nome: A.nome, passo: A.passo, total: A.cands ? A.cands.length : 0, pontos: F, cortado: A.cands && A.cands.length > H };
+}
+function x(A, B, C) {
+var D = A.nome + " em " + (A.posicoes.length === 1 ? "1 posição" : A.posicoes.length + " posições") + ": ";
+D += A.posicoes.map(function (F) {
+return "P" + F.n + " (X " + g(F.x, 1) + " / Y " + g(F.y, 1) + ", rumo " + g(F.rumo, 0) + "°) com " + F.ics.length + " içamento(s), raio até " + g(Math.max.apply(null, F.ics.map(function (G) { return G.raio; })), 2) + " m";
+}).join("; ");
+D += ". Utilização máxima " + g(A.utilMax * 100, 0) + " %" + (A.criticos ? " — " + A.criticos + " içamento(s) acima de 80 % (crítico)" : "") + ".";
+if (A.faltam.length) D += " Não atende " + A.faltam.length + ": " + A.faltam.map(function (F) { return F.nome + " (" + F.motivo + ")"; }).join("; ") + ".";
+if (!A.moitaoConhecido) D += " Moitão não informado: contado como 0 — informe o peso para o número valer.";
+if (B > 0 && C) {
+var E = A.faltam.length > C.faltam.length ? "deixa içamento(s) de fora" : A.posicoes.length > C.posicoes.length ? (A.posicoes.length - C.posicoes.length) + " reposicionamento(s) a mais"
+: (A.criticos > 0) && !(C.criticos > 0) ? "tem içamento crítico por utilização" : A.porte > C.porte ? "equipamento maior" : A.utilMax > C.utilMax ? "menos folga" : "empate desfeito por custo/tempo";
+D += " Abaixo do 1º porque: " + E + ".";
+}
+return D;
+}
+function y(A, B, C) {
+B = +B > 0 ? +B : 1; C = +C > 0 ? Math.floor(+C) : 8;
+var D = {}, E = {}, F = { chamadas: 0, pontos: 0 };
+function G(I, J) {
+var K = I + "|" + J; if (K in D) return D[K];
+var L = Math.floor(I / C), M = Math.floor(J / C), N = L + "|" + M;
+if (!E[N]) {
+E[N] = true;
+var O = [], P = [];
+for (var Q = 0; Q < C; Q++) for (var R = 0; R < C; R++) { var S = L * C + Q, T = M * C + R; O.push({ x: S * B, y: T * B }); P.push(S + "|" + T); }
+var U = []; try { U = A(O) || []; } catch (V) { U = []; }
+F.chamadas++; F.pontos += O.length;
+P.forEach(function (V, W) { var X = U[W]; D[V] = X == null || !isFinite(+X) ? null : +X; });
+}
+return K in D ? D[K] : null;
+}
+var H = function (I, J) {
+var K = I / B, L = J / B, M = Math.floor(K), N = Math.floor(L), O = K - M, P = L - N;
+var Q = G(M, N), R = G(M + 1, N), S = G(M, N + 1), T = G(M + 1, N + 1);
+if (Q == null || R == null || S == null || T == null) return null;
+return Q * (1 - O) * (1 - P) + R * O * (1 - P) + S * (1 - O) * P + T * O * P;
+};
+H.conta = F;
+return H;
+}
+var z = { PREMISSAS: b, RUMOS: c, sugerir: u, terrenoEmBlocos: y, comparar: v, cabe: function (A, B, C, D) { var E = f(D && D.premissas); return r(A, B, C, q(D || {}, E), E, false); },
+polCruza: p, contorno: k };
+a.IcarAgente = z;
+if (typeof module !== "undefined" && module.exports) module.exports = z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

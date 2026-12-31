@@ -1,30 +1,8 @@
-/* =====================================================================
- * bim-padrao.css — a CASCA DO NativBIM: cor, letra e medida (identidade do NativBIM, pedido 265, 29/12/2026).
- *
- * A organização é a que quem modela já conhece (abas, painéis, Propriedades, Navegador, abas de vista). A cara é nossa: azul-marinho da
- * marca como casa, VERDE como a única cor de "ligado / em uso" e AMARELO só para "você está editando". Letra IBM Plex Sans, a da marca,
- * embutida em css/fontes.css (o programa roda sem internet). Vem POR ÚLTIMO e se prende ao id da casca (#bimpd, js/bimshell.js montar): o
- * id vence as camadas de antes sem repetir classe nem !important. A pele clássica (.bim-pele-revit) não é tocada. Celular e tela estreita
- * (até 900 px) recebem só as cores e a letra: as medidas moram no @media lá embaixo.
- *
- * AS SEIS ASSINATURAS (tools/e2e-interface-padrao.js confere cada uma na tela):
- *   1. aba ativa: a cor da fita e um filete verde de 3 px EMBAIXO do nome;
- *   2. ligado: fundo verde fraco e uma barrinha verde de 3 px à esquerda;
- *   3. cada disciplina tem um ponto de cor na aba, o mesmo no Navegador e na aba da vista (data-nb-disc, js/bimdisciplinas.js PONTO_ABA);
- *   4. o nome do painel da fita não tem faixa atrás, e o separador é curto (60 % da altura);
- *   5. aba de vista em forma de ficha, a ativa com o filete verde;
- *   6. Automação com o fagulho verde (o selo dos ícones e o nome do painel).
- *
- * MEDIDAS (100 %): título 30 · abas 28 · fita 102 (corpo 80 + nome 18) · abas de vista 28 · barra da vista 26 · status 26 · cabeçalho de
- * painel 26 · linha de Propriedades e do Navegador 22, grupo 24 · alvo nunca menor que 22, 24 na fita · letra 12.
- * ⚠ A área de desenho muda só na TELA. Folha, PDF e DXF não têm este id e seguem em Arial e papel branco.
- * ===================================================================== */
-
-/* ------------------------------------------------------------- cores */
+/*RA:4bb313fad5b88bdf33a662eae7d509ee:4814f79147abf66c0baa37db579ef3fb*/
 #bimpd:not(.bim-pele-revit) {
   --pd-letra: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
   --fonte: var(--pd-letra); --t-mini: 12px; --t-micro: 12px; --p-medio: 400; --p-forte: 500;
-  --bim-letra: var(--pd-letra); --bim-f-11: 12px; --bim-f-13: 12px;   /* a escala da casca é uma só: 12 */
+  --bim-letra: var(--pd-letra); --bim-f-11: 12px; --bim-f-13: 12px;
   --pd-raio: 6px; --pd-raio-campo: 4px;
   font-family: var(--pd-letra); font-size: 12px; font-weight: 400; letter-spacing: 0;
 }
@@ -52,7 +30,6 @@
   --pd-verde-tx: #00803a; --pd-erro: #c62828; --pd-aviso: #7d5b00;
   color-scheme: light;
 }
-/* o ponto da disciplina (assinatura 3): uma cor por disciplina, a mesma na aba, no Navegador, na aba da vista e no acento dos ícones */
 #bimpd:not(.bim-pele-revit) [data-nb-disc="arq"] { --nb-ponto: var(--nd-arq); }
 #bimpd:not(.bim-pele-revit) [data-nb-disc="est"] { --nb-ponto: var(--nd-est); }
 #bimpd:not(.bim-pele-revit) [data-nb-disc="met"] { --nb-ponto: var(--nd-met); }
@@ -61,16 +38,11 @@
 #bimpd:not(.bim-pele-revit) [data-nb-disc="cli"] { --nb-ponto: var(--nd-cli); }
 #bimpd:not(.bim-pele-revit) [data-nb-disc="mad"] { --nb-ponto: var(--nd-mad); }
 #bimpd:not(.bim-pele-revit) [data-nb-disc="inf"] { --nb-ponto: var(--nd-inf); }
-
-/* a disciplina escolhida aparece no seletor (o ponto) e no selo da vista; na fita quem pinta é o estado */
 #bimpd:not(.bim-pele-revit)[data-rv-disc-on] .rv-titulo { box-shadow: none; }
 #bimpd:not(.bim-pele-revit) :is(button, input, select, textarea) { font-family: inherit; letter-spacing: 0; }
 #bimpd:not(.bim-pele-revit) :is(.rv-titulo, .rv-abas, .rv-fita, .rv-docs, .rv-vistabar, .rv-status, .rv-zona, .rv-params, .rv-doca-cab, .rv-aba) { font-family: var(--pd-letra); letter-spacing: 0; }
 #bimpd:not(.bim-pele-revit) .rv-titulo :is(.bp-tbt, .bp-titulo-nome, .bp-titulo-obra, .rv-sair, .rv-tacao) { letter-spacing: 0; }
-/* o foco do teclado é azul nos dois temas, para nunca se confundir com o verde do ligado */
 #bimpd:not(.bim-pele-revit) :is(.rv-titulo, .rv-abas, .rv-docs, .rv-vistabar, .rv-status, .rv-lateral) :is(button, select, input, [tabindex]):focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
-
-/* os menus abertos fora da casca seguem o mesmo tema */
 html[data-mk-bim][data-mk-bim] body > :is(.fx-menu, .rv-menu-doc, .fx-tt, .bsi-menu, .rv-disc-menu) { font-family: "IBM Plex Sans", "Segoe UI", Arial, sans-serif; font-size: 12px; border-radius: 6px; }
 html[data-mk-bim="escuro"][data-mk-bim="escuro"][data-mk-bim][data-mk-bim][data-mk-bim] body > :is(.fx-menu, .rv-menu-doc, .fx-tt, .bsi-menu) {
   --rv-painel-bg: #122440; --rv-painel-tx: #eaf0f8; --rv-linha: #243b5e; --rv-linha-forte: #243b5e; --rv-tela: #0d1b33; --rv-tela-2: #0d1b33;
@@ -80,11 +52,7 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   --rv-painel-bg: #ffffff; --rv-painel-tx: #0a1d39; --rv-linha: #d6dfeb; --rv-linha-forte: #d6dfeb; --rv-tela: #ffffff; --rv-tela-2: #ffffff;
   --rv-hover: #e9f0f9; --rv-ativo: #ddf5e7; --rv-ativo-borda: #009c46; --rv-foco: #1463c6; --rv-tx-fraco: #4a5d7a; --rv-tx-off: #6b7c96;
 }
-
-/* ------------------------------------------------------------- título */
 #bimpd:not(.bim-pele-revit) .rv-titulo { background: var(--rv-titulo-bg); color: var(--rv-titulo-tx); border-bottom: 0; }
-
-/* ------------------------------------------------------------- abas */
 #bimpd:not(.bim-pele-revit) .rv-abas { background: var(--rv-abas-bg); border-bottom: 0; }
 #bimpd:not(.bim-pele-revit) .rv-aba { color: var(--rv-tx-fraco); font-weight: 400; border: 0; border-radius: var(--pd-raio) var(--pd-raio) 0 0; transition: none; }
 #bimpd:not(.bim-pele-revit) .rv-aba:hover { background: var(--rv-hover); color: var(--rv-titulo-tx); }
@@ -92,25 +60,19 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .rv-aba[data-nb-disc]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--nb-ponto); vertical-align: 1px; }
 #bimpd:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo, #bimpd:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo:hover, #bimpd:not(.bim-pele-revit)[data-rv-disc-on] .rv-aba.rv-aba-arquivo { background: var(--rv-arquivo-bg); color: #ffffff; margin: 0; font-weight: 500; }
 #bimpd:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo:hover { box-shadow: inset 0 0 0 1px #ffffff; }
-/* EDITANDO: a aba do comando em uso é amarela cheia. Só com peça selecionada (nenhum comando) ela ganha o filete amarelo, sem encher: dá para
-   saber, de longe, se o próximo clique desenha ou escolhe */
 #bimpd:not(.bim-pele-revit):is([data-rv-contexto="comando"], [data-rv-contexto="contorno"]) .rv-aba[data-rv-aba="modificar"], #bimpd:not(.bim-pele-revit):is([data-rv-contexto="comando"], [data-rv-contexto="contorno"]) .rv-aba[data-rv-aba="modificar"]:hover { background: var(--pd-edit); color: var(--pd-edit-tx); font-weight: 600; box-shadow: none; }
 #bimpd:not(.bim-pele-revit)[data-rv-contexto="selecao"] .rv-aba[data-rv-aba="modificar"] { background: var(--rv-aba-ativa-bg); color: var(--rv-fita-tx); font-weight: 500; box-shadow: inset 0 -3px 0 var(--pd-faixa-fio); }
-
-/* ------------------------------------------------------------- fita */
 #bimpd:not(.bim-pele-revit) .rv-fita { background: var(--rv-fita-bg); border-bottom: 1px solid var(--rv-linha); }
-/* o separador é um fio curto, desenhado no fundo: ⚠ não usar ::after nem position no painel, os menus do botão se prendem fora dele */
 #bimpd:not(.bim-pele-revit) .rv-painel { border-right: 0; background: linear-gradient(var(--rv-linha), var(--rv-linha)) 100% 38% / 1px 60% no-repeat; }
 #bimpd:not(.bim-pele-revit) .rv-painel-nome { color: var(--rv-tx-fraco); font-size: 12px; font-weight: 400; background: none; }
 #bimpd:not(.bim-pele-revit) .rv-fita > .rv-painel[data-rv-fixo] > .rv-painel-nome::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 5px; background: var(--pd-verde-tx); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
 #bimpd:not(.bim-pele-revit) .rv-cmd, #bimpd:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec { font-size: 12px; font-weight: 400; color: var(--rv-fita-tx); border: 1px solid transparent; border-radius: var(--pd-raio); box-shadow: none; transform: none; transition: none; background: transparent; }
-#bimpd:not(.bim-pele-revit) .rv-cmd-rot { font-size: 12px; font-weight: 400; color: inherit; }   /* ⚠ sem o inherit o css/visual.css pinta o nome do comando apagado de branco cheio */
+#bimpd:not(.bim-pele-revit) .rv-cmd-rot { font-size: 12px; font-weight: 400; color: inherit; }
 #bimpd:not(.bim-pele-revit) .rv-fita .rv-cmd:hover:not(:disabled):not([aria-pressed="true"]), #bimpd:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec:hover { background: var(--rv-hover); border-color: transparent; box-shadow: none; transform: none; }
 #bimpd:not(.bim-pele-revit) .rv-fita .rv-cmd[aria-pressed="true"], #bimpd:not(.bim-pele-revit) .rv-fita .rv-cmd[aria-pressed="true"]:hover:not(:disabled) { background: var(--rv-ativo); border-color: transparent; box-shadow: inset 3px 0 0 var(--rv-ativo-borda); color: var(--rv-fita-tx); }
 #bimpd:not(.bim-pele-revit) .rv-cmd:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
 #bimpd:not(.bim-pele-revit) .rv-cmd:disabled { color: var(--rv-tx-off); opacity: 1; }
 #bimpd:not(.bim-pele-revit) .rv-cmd:disabled .rv-cmd-ico { opacity: .45; }
-/* a peça de verdade no botão grande (js/iconesreais.js): apagada fica em cinza e um pouco mais visível que o desenho, que tem menos massa */
 #bimpd:not(.bim-pele-revit) .rv-cmd-ico .rv-real { width: 32px; height: 32px; display: block; object-fit: contain; }
 #bimpd:not(.bim-pele-revit) .rv-cmd:disabled .rv-ico-real, #bimpd:not(.bim-pele-revit) .rv-cmd[data-rv-embreve] .rv-ico-real { opacity: .6; filter: grayscale(1); }
 #bimpd:not(.bim-pele-revit) .rv-cmd[data-rv-embreve]:not(:disabled) { color: var(--rv-tx-fraco); }
@@ -119,8 +81,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .rv-fita .rv-painel[data-fx-ctx-painel] > .rv-painel-nome { color: var(--rv-tx-fraco); font-weight: 400; }
 #bimpd:not(.bim-pele-revit) .rv-fita-mais:has([data-fx-ctx-painel]) > .rv-painel-rec { box-shadow: none; }
 #bimpd:not(.bim-pele-revit) .rv-fita-mais:has([data-fx-ctx-painel]) > .rv-painel-rec .rv-painel-rec-nome { color: inherit; }
-
-/* --------------------------------- opções do comando (barra e fita) */
 #bimpd:not(.bim-pele-revit) .bbo { font-size: 12px; background: var(--pd-faixa); border-bottom: 1px solid var(--rv-linha); --rv-linha: var(--pd-faixa-linha); }
 #bimpd:not(.bim-pele-revit) .bbo-campo { color: var(--rv-fita-tx); }
 #bimpd:not(.bim-pele-revit) .bbo-campo :is(input, select) { border-radius: var(--pd-raio-campo); border-color: var(--pd-faixa-campo); background-color: var(--rv-tela); font-size: 12px; font-weight: 400; }
@@ -130,8 +90,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .bbo-modo-b svg { width: 28px; height: 28px; }
 #bimpd:not(.bim-pele-revit) .bbo :is(.bbo-modo-b, .bbo-forma):hover { background: color-mix(in srgb, var(--pd-edit) 22%, transparent); }
 #bimpd:not(.bim-pele-revit) .bbo-modo-b:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
-
-/* ------------------------------------------------------------- paletas */
 #bimpd:not(.bim-pele-revit) .rv-gp-cab { background: var(--rv-painel-cab); border-bottom: 1px solid var(--rv-linha); }
 #bimpd:not(.bim-pele-revit) .rv-gp-aba { font-size: 12px; font-weight: 500; border-top: 0; color: var(--rv-titulo-tx); }
 #bimpd:not(.bim-pele-revit) .rv-gp-aba[aria-selected="true"]:not(:only-child) { background: var(--rv-painel-bg); box-shadow: inset 0 -2px 0 var(--rv-aba-ativa-linha); }
@@ -144,8 +102,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .rv-params .rv-p-off td, #bimpd:not(.bim-pele-revit) .rv-params .rv-p-off td :is(input, select) { color: var(--rv-tx-fraco); }
 #bimpd:not(.bim-pele-revit) .rv-btn-tipo { border-radius: var(--pd-raio); font-size: 12px; font-weight: 500; background: var(--pd-botao); border: 1px solid var(--rv-campo); color: var(--rv-painel-tx); }
 #bimpd:not(.bim-pele-revit) .rv-btn-tipo:hover:not(:disabled) { background: var(--rv-hover); border-color: var(--rv-foco); }
-
-/* ------------------------------------------- abas de vista, vista, status */
 #bimpd:not(.bim-pele-revit) .rv-docs { background: var(--pd-docs); border-bottom: 0; }
 #bimpd:not(.bim-pele-revit) .rv-doc, #bimpd:not(.bim-pele-revit) .rv-doc[aria-selected="true"] { border: 0; font-size: 12px; font-weight: 400; border-radius: var(--pd-raio) var(--pd-raio) 0 0; }
 #bimpd:not(.bim-pele-revit) .rv-doc { background: var(--pd-doc); color: var(--rv-tx-fraco); box-shadow: none; }
@@ -158,9 +114,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .rv-status { background: var(--rv-status-bg); border-top: 1px solid var(--rv-linha); font-size: 12px; }
 #bimpd:not(.bim-pele-revit) .rv-status-sel[data-rv-tom="erro"] { color: var(--pd-erro); }
 #bimpd:not(.bim-pele-revit) .rv-status-sel[data-rv-tom="aviso"] { color: var(--pd-aviso); }
-
-/* ------------------------------------------------------------- navegador */
-/* a cor do nome diz a situação da vista: verde = aberta (em uso), azul = já está numa prancha; as duas têm um segundo sinal (o × e o número da folha) */
 #bimpd:not(.bim-pele-revit) { --nv-ramo: #a9b8cd; --nv-cx: #7387a3; --nv-aberta: #00803a; --nv-folha: #1450b8; }
 #bimpd:not(.bim-pele-revit)[data-rv-tema="escuro"] { --nv-ramo: #3e5a84; --nv-cx: #7e97bc; --nv-aberta: #2fd27a; --nv-folha: #8cbcff; }
 #bimpd:not(.bim-pele-revit) .rv-no { border-radius: var(--pd-raio-campo); }
@@ -169,22 +122,13 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
 #bimpd:not(.bim-pele-revit) .rv-no[aria-selected="true"] { background: var(--rv-sel); box-shadow: inset 3px 0 0 var(--rv-ativo-borda); }
 #bimpd:not(.bim-pele-revit) .rv-no[data-nb-disc] > .rv-no-tx::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--nb-ponto); vertical-align: 1px; }
 #bimpd:not(.bim-pele-revit) .rv-nav-filtro { background: var(--pd-nav-ico); }
-
-/* ------------------------------------------------------ área de desenho
-   O fundo troca sozinho ou pelo botão Vista › Janelas › Tema da área de desenho (data-rv-desenho). Só a tela: a folha e o PDF não têm este id. */
 #bimpd:not(.bim-pele-revit)[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-sel: #6fb1ff; --d2-fraco: #d6e0ee; --d2-hach: #9fb0c8; --d2-acima: #9fb0c8; }
-/* CONTORNO em desenho: o resto do modelo recua para o contorno mandar */
 #bimpd:not(.bim-pele-revit)[data-rv-contexto="contorno"] .bim-tela-2d .d2-svg > :not(.pm-cam):not(.d2-papel) { opacity: .45; }
-
-/* ===================================================================== medidas (acima de 900 px) */
 @media (min-width: 901px) {
-  /* título: 30 */
   #bimpd:not(.bim-pele-revit) .rv-titulo { height: 30px; min-height: 30px; max-height: 30px; flex: 0 0 30px; padding: 0 6px; font-size: 12px; box-sizing: border-box; overflow: hidden; }
   #bimpd:not(.bim-pele-revit) .rv-titulo :is(button, .bp-tbt) { height: 26px; min-height: 26px; max-height: 26px; border-radius: var(--pd-raio); font-size: 12px; font-weight: 400; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-qat button { min-width: 26px; }
   #bimpd:not(.bim-pele-revit) .rv-qat button svg { width: 16px; height: 16px; }
-
-  /* abas: 28, começando no canto */
   #bimpd:not(.bim-pele-revit) .rv-abas { height: 28px; min-height: 28px; max-height: 28px; flex: 0 0 28px; padding: 0; gap: 0; align-items: stretch; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-abas-lista { height: 28px; align-items: stretch; gap: 0; }
   #bimpd:not(.bim-pele-revit) .rv-abas-lista .rv-aba { height: 28px; min-height: 28px; line-height: 27px; padding: 0 8px; font-size: 12px; box-sizing: border-box; flex: 0 0 auto; }
@@ -193,10 +137,7 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-disc-sel:hover { background: var(--rv-hover); }
   #bimpd:not(.bim-pele-revit) .rv-disc-ponto { background: var(--rv-disc-acento, var(--rv-foco)); }
   #bimpd:not(.bim-pele-revit) .rv-fita-pin { height: 24px; min-height: 24px; width: 26px; padding: 0; margin: 0 2px; border-radius: var(--pd-raio); align-self: center; }
-  /* a aba do comando nunca sai da tela: em 1366 ela gruda no fim da fileira visível */
   #bimpd:not(.bim-pele-revit)[data-rv-contexto] .rv-aba[data-rv-aba="modificar"] { position: sticky; right: 0; z-index: 2; }
-
-  /* fita: 102 = 2 + 80 + 18 + 1 de fio e 1 de folga */
   #bimpd:not(.bim-pele-revit) .rv-fita { height: 102px; min-height: 102px; max-height: 102px; flex: 0 0 102px; padding: 0; align-items: stretch; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-fita > .rv-painel { height: 101px; padding: 2px 6px 0; box-sizing: border-box; order: 0; }
   #bimpd:not(.bim-pele-revit) .rv-fita > .rv-painel.rv-fita-mais { order: 1; margin-left: 0; }
@@ -208,7 +149,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-cmd { height: 78px; min-width: 42px; max-width: 110px; padding: 3px 4px 0; gap: 2px; position: relative; }
   #bimpd:not(.bim-pele-revit) .rv-cmd-ico { height: 34px; flex: 0 0 34px; display: inline-flex; align-items: center; justify-content: center; }
   #bimpd:not(.bim-pele-revit) .rv-cmd-rot { line-height: 14px; }
-  /* a seta do menu: um triângulo no pé do botão grande, e à direita do nome no pequeno */
   #bimpd:not(.bim-pele-revit) .rv-cmd-seta { font-size: 0; width: 0; height: 0; margin: 0 0 0 4px; opacity: 1; vertical-align: 2px; border: 3px solid transparent; border-top: 4px solid currentColor; border-bottom: 0; }
   #bimpd:not(.bim-pele-revit) .rv-cmd:not(.rv-cmd-sm):not(.rv-cmd-m) .rv-cmd-seta { position: absolute; left: 50%; bottom: 3px; margin: 0 0 0 -3px; }
   #bimpd:not(.bim-pele-revit) .rv-col { gap: 2px; max-width: 200px; padding-top: 1px; }
@@ -227,21 +167,15 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-fita-mais > .rv-painel-rec { height: 78px; min-width: 52px; padding: 3px 4px 0; }
   #bimpd:not(.bim-pele-revit) .rv-painel-rec-nome { white-space: normal; max-width: 54px; line-height: 14px; }
   #bimpd:not(.bim-pele-revit) .rv-painel-rec-seta { font-size: 0; display: inline-block; border: 3px solid transparent; border-top: 4px solid currentColor; border-bottom: 0; vertical-align: 2px; }
-  /* EDITANDO: os painéis do comando (e as opções dele) têm fundo próprio e um filete amarelo de 2 px no alto; os do Modificar ficam na cor da
-     fita. Contorno em desenho: o mesmo, com o filete TRACEJADO, como a linha que ainda não fechou */
   #bimpd:not(.bim-pele-revit)[data-rv-contexto][data-rv-aba-ativa="modificar"] .rv-fita > .rv-painel { padding-top: 0; border-top: 2px solid transparent; }
   #bimpd:not(.bim-pele-revit)[data-rv-contexto][data-rv-aba-ativa="modificar"] .rv-fita > .rv-painel[data-fx-ctx-painel] { order: 2; border-top-color: var(--pd-faixa-fio); background-color: var(--pd-faixa); --rv-linha: var(--pd-faixa-linha); }
   #bimpd:not(.bim-pele-revit)[data-rv-contexto="contorno"][data-rv-aba-ativa="modificar"] .rv-fita > .rv-painel[data-fx-ctx-painel] { border-top-style: dashed; }
-
-  /* as opções do comando como painéis da fita (a estrutura mora no css/bimbarraopcoes.css) */
   #bimpd:not(.bim-pele-revit) .rv-fita > .bbo { height: 101px; border: 0; border-top: 2px solid var(--pd-faixa-fio); background: var(--pd-faixa); box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit)[data-rv-contexto="contorno"] .rv-fita > .bbo { border-top-style: dashed; }
   #bimpd:not(.bim-pele-revit) .rv-fita > .bbo .bbo-grupo { border-right: 0; background: linear-gradient(var(--rv-linha), var(--rv-linha)) 100% 38% / 1px 60% no-repeat; }
   #bimpd:not(.bim-pele-revit) .rv-fita > .bbo .bbo-grupo::after { height: 18px; line-height: 17px; color: var(--rv-tx-fraco); background: none; }
   #bimpd:not(.bim-pele-revit) .rv-fita > .bbo .bbo-galeria { background: var(--pd-galeria); border-radius: var(--pd-raio-campo); }
   #bimpd:not(.bim-pele-revit) .rv-fita > .bbo .bbo-forma[aria-pressed="true"], #bimpd:not(.bim-pele-revit) .rv-fita > .bbo .bbo-liga[aria-pressed="true"] { background: var(--rv-ativo); border-color: transparent; box-shadow: inset 3px 0 0 var(--rv-ativo-borda); color: var(--rv-fita-tx); }
-
-  /* abas de vista: 28, fichas de 25 apoiadas embaixo */
   #bimpd:not(.bim-pele-revit) .rv-docs { height: 28px; min-height: 28px; max-height: 28px; flex: 0 0 28px; padding: 3px 4px 0; gap: 2px; align-items: stretch; box-sizing: border-box; border-top: 0; }
   #bimpd:not(.bim-pele-revit) .rv-doc { height: 25px; min-height: 25px; flex: 0 1 200px; width: 200px; min-width: 64px; max-width: 200px; padding: 0 5px 0 7px; gap: 5px; line-height: 23px; align-items: center; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-doc[data-rv-doc="3d"] { flex: 0 1 92px; width: 92px; }
@@ -253,35 +187,27 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-doc .rv-x:hover { background: var(--pd-erro); color: var(--rv-tela); }
   #bimpd:not(.bim-pele-revit) .rv-docs-bt { height: 24px; min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--pd-raio); font-size: 12px; background: transparent; color: var(--rv-fita-tx); }
   #bimpd:not(.bim-pele-revit) .rv-docs-bt:hover { background: var(--rv-hover); }
-
-  /* barra de controle da vista: 26 */
   #bimpd:not(.bim-pele-revit) .rv-vistabar { height: 26px; min-height: 26px; max-height: 26px; flex: 0 0 26px; padding: 0 6px; gap: 2px; box-sizing: border-box; align-items: center; }
   #bimpd:not(.bim-pele-revit) .rv-vistabar .rv-vb-rot { font-size: 12px; }
   #bimpd:not(.bim-pele-revit) .rv-vistabar :is(.rv-vb, .rv-vb-mais-bt, .bbs-bt, .bbs-seta) { height: 22px; min-height: 22px; min-width: 24px; padding: 0 4px; font-size: 12px; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-vistabar .rv-vb svg { width: 16px; height: 16px; }
-  #bimpd:not(.bim-pele-revit) .rv-vistabar select.rv-vb-sel { height: 22px !important; line-height: 20px !important; font-size: 12px; border-radius: var(--pd-raio-campo); }   /* !important: a regra de 24 px do css/bim-estudio.css usa */
-
-  /* barra de status: 26 */
+  #bimpd:not(.bim-pele-revit) .rv-vistabar select.rv-vb-sel { height: 22px !important; line-height: 20px !important; font-size: 12px; border-radius: var(--pd-raio-campo); }
   #bimpd:not(.bim-pele-revit) .rv-status { height: 26px; min-height: 26px; max-height: 26px; flex: 0 0 26px; padding: 0 8px; box-sizing: border-box; }
-  #bimpd:not(.bim-pele-revit) .rv-status :is(select, button, span, b, label) { font-size: 12px !important; font-weight: 400; }   /* !important: as caixas de estilo trazem 11 px no atributo style */
+  #bimpd:not(.bim-pele-revit) .rv-status :is(select, button, span, b, label) { font-size: 12px !important; font-weight: 400; }
   #bimpd:not(.bim-pele-revit) .rv-status button { height: 22px; min-height: 22px; padding: 0 6px; border-radius: var(--pd-raio-campo); box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-status-icos { display: inline-flex; align-items: center; gap: 1px; }
   #bimpd:not(.bim-pele-revit) .rv-status .rv-status-ico { width: 26px; height: 22px; padding: 0; border: 1px solid transparent; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; }
   #bimpd:not(.bim-pele-revit) .rv-status .rv-status-ico:hover { background: var(--rv-hover); }
-
-  /* cabeçalho das paletas: 26 */
   #bimpd:not(.bim-pele-revit) .rv-gp-cab { min-height: 26px; height: 26px; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-gp-aba { min-height: 25px; height: 25px; line-height: 24px; padding: 0 8px; }
   #bimpd:not(.bim-pele-revit) .rv-gp-acoes { padding: 0 2px 0 0; gap: 0; align-items: center; }
   #bimpd:not(.bim-pele-revit) .rv-gp-bt { width: 24px; height: 22px; border: 0; border-radius: var(--pd-raio-campo); opacity: 1; }
   #bimpd:not(.bim-pele-revit) .rv-gp-bt:hover { background: var(--rv-hover); }
-
-  /* propriedades: o tipo com a miniatura à esquerda; a linha do Editar tipo tem 28 */
   #bimpd:not(.bim-pele-revit) .rv-tipo { height: 62px; min-height: 62px; padding: 5px 6px; gap: 8px; flex-wrap: nowrap; box-sizing: border-box; background: var(--rv-painel-bg); border-bottom: 1px solid var(--rv-linha); }
-  #bimpd:not(.bim-pele-revit) .rv-tipo > :is(.rv-tipo-mini, .rv-foto) { width: 50px; height: 50px; flex: 0 0 50px; aspect-ratio: auto !important; border: 1px solid var(--rv-linha); border-radius: var(--pd-raio); box-sizing: border-box; }   /* !important: a proporção da foto vem no atributo style */
+  #bimpd:not(.bim-pele-revit) .rv-tipo > :is(.rv-tipo-mini, .rv-foto) { width: 50px; height: 50px; flex: 0 0 50px; aspect-ratio: auto !important; border: 1px solid var(--rv-linha); border-radius: var(--pd-raio); box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-tipo > .rv-tipo-mini:not(.bp1-mini-parede) { background: var(--rv-tela); }
   #bimpd:not(.bim-pele-revit) .rv-tipo > .rv-tipo-mini:not(.bp1-mini-parede) svg { width: 32px; height: 32px; opacity: 1; }
-  #bimpd:not(.bim-pele-revit) .rv-tipo > .rv-foto .rv-foto-origem { display: none; }   /* em 50 px a legenda cobriria a foto; o nome do fabricante continua na dica */
+  #bimpd:not(.bim-pele-revit) .rv-tipo > .rv-foto .rv-foto-origem { display: none; }
   #bimpd:not(.bim-pele-revit) .rv-tipo .bp1-tipo { border: 1px solid transparent; border-radius: var(--pd-raio); background: transparent; min-height: 50px; }
   #bimpd:not(.bim-pele-revit) .rv-tipo .bp1-tipo:hover:not(:disabled) { background: var(--rv-hover); }
   #bimpd:not(.bim-pele-revit) .rv-tipo :is(.bp1-tipo-nome, .bp1-tipo-fam) { font-size: 12px; font-weight: 400; line-height: 16px; }
@@ -289,13 +215,11 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-tipo-linha { min-height: 28px; padding: 2px 6px; box-sizing: border-box; font-size: 12px; }
   #bimpd:not(.bim-pele-revit) .rv-tipo-linha > b { font-weight: 500; }
   #bimpd:not(.bim-pele-revit) .rv-tipo-linha :is(select, button) { height: 24px; min-height: 24px; border-radius: var(--pd-raio-campo); font-size: 12px; box-sizing: border-box; }
-  /* a seta dupla do grupo: para cima = aberto (recolhe), para baixo = fechado (abre). O texto ▼/► continua no HTML, é ele que o código lê */
   #bimpd:not(.bim-pele-revit) .rv-lateral .rv-params th { position: relative; }
   #bimpd:not(.bim-pele-revit) .rv-lateral .rv-params .rv-seta { font-size: 0; width: 8px; height: 8px; top: 8px; right: 8px; }
   #bimpd:not(.bim-pele-revit) .rv-lateral .rv-params .rv-seta::before { content: ""; position: absolute; left: 1px; top: 3px; width: 5px; height: 5px; border: solid var(--rv-tx-fraco); border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
   #bimpd:not(.bim-pele-revit) .rv-lateral .rv-params .rv-seta::after { content: none; }
   #bimpd:not(.bim-pele-revit) .rv-lateral .rv-params [aria-expanded="false"] .rv-seta { transform: rotate(180deg); }
-  /* a caixa de ferramentas recolhida: um filete */
   #bimpd:not(.bim-pele-revit) .rv-caixa[data-recolhida="1"] { flex-basis: 10px; width: 10px; border-right: 0; }
   #bimpd:not(.bim-pele-revit) .rv-caixa[data-recolhida="1"] .bcx-filete { width: 10px; }
   #bimpd:not(.bim-pele-revit) .rv-caixa[data-recolhida="1"] .bcx-filete::before { left: 1px; top: 6px; }
@@ -306,7 +230,6 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val { padding: 0 2px 0 4px; }
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select) { height: 20px; min-height: 20px; line-height: 18px; padding-top: 0; padding-bottom: 0; font-size: 12px; border-radius: var(--pd-raio-campo); box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select):hover:not(:disabled) { border-color: var(--rv-campo); }
-  /* a caixa desmarcada do sistema saía cinza-marrom no escuro: fundo de campo e borda de campo nossos, tique branco no verde */
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val input[type="checkbox"] { appearance: none; margin: 0; width: 15px; height: 15px; vertical-align: -3px; border: 1px solid var(--rv-campo); border-radius: 3px; background: var(--rv-tela) center / 11px no-repeat; }
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val input[type="checkbox"]:checked { border-color: #00803a; background-color: #00803a; background-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M2 6.3l2.7 2.7L10 3.4%27 fill=%27none%27 stroke=%27%23fff%27 stroke-width=%272%27/%3E%3C/svg%3E"); }
   #bimpd:not(.bim-pele-revit) .rv-params td.rv-p-val input[type="checkbox"]:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
@@ -319,11 +242,9 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) .rv-props-pe .rv-aplicar { height: 24px; min-height: 24px; padding: 0 16px; margin-left: auto; width: auto; flex: 0 0 auto; }
   #bimpd:not(.bim-pele-revit) .rv-props-ord { appearance: none; width: 26px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: var(--pd-raio-campo); background: transparent; color: var(--rv-painel-tx); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
   #bimpd:not(.bim-pele-revit) .rv-props-ord:hover { background: var(--rv-hover); }
-
-  /* navegador: busca 30, fileira de ícones 30, linha 22 */
   #bimpd:not(.bim-pele-revit) .rv-busca { height: 30px; min-height: 30px; padding: 3px 6px; box-sizing: border-box; }
   #bimpd:not(.bim-pele-revit) .rv-busca input, #bimpd:not(.bim-pele-revit) .rv-busca input[type="search"] { height: 24px; min-height: 24px; border-radius: var(--pd-raio-campo); border-color: var(--rv-campo); font-size: 12px; background: var(--rv-tela); }
-  #bimpd:not(.bim-pele-revit) .rv-nav > .rv-nav-filtro { order: -1; }   /* a fileira de ícones vem antes da busca */
+  #bimpd:not(.bim-pele-revit) .rv-nav > .rv-nav-filtro { order: -1; }
   #bimpd:not(.bim-pele-revit) .rv-nav .rv-nav-etapa { margin: 0 6px 2px; height: 24px; font-size: 12px; }
   #bimpd:not(.bim-pele-revit) .rv-nav .rv-nav-etapa select { height: 22px; border: 1px solid var(--rv-campo); border-radius: var(--pd-raio-campo); font-size: 12px; }
   #bimpd:not(.bim-pele-revit) .rv-nav :is(.rv-nav-leg, .rv-nav-legb) { font-size: 12px; border-radius: var(--pd-raio-campo); }
@@ -336,31 +257,17 @@ html[data-mk-bim="claro"][data-mk-bim="claro"][data-mk-bim][data-mk-bim][data-mk
   #bimpd:not(.bim-pele-revit) :is(.rv-no-exp, .rv-no-ico) { height: 22px; }
   #bimpd:not(.bim-pele-revit) .rv-no-n { font-size: 12px; }
   #bimpd:not(.bim-pele-revit) button.rv-no-exp::before { top: 6px; border-radius: 2px; }
-  /* ⚠ sem o ícone o tronco dos filhos continua na mesma coluna (18 px), senão as contas do css/bimnavegador.css não fecham */
   #bimpd:not(.bim-pele-revit) .rv-arv li::after { top: 11px; }
   #bimpd:not(.bim-pele-revit) .rv-arv ul .rv-no-ico { display: none; }
   #bimpd:not(.bim-pele-revit) .rv-no-ico svg { width: 16px; height: 16px; }
-
-  /* a caixa lateral de ferramentas, quando aberta */
   #bimpd:not(.bim-pele-revit) .rv-borda-bt { border-radius: var(--pd-raio); font-weight: 400; }
 }
-
-/* ligado nos botões miúdos (Propriedades, Navegador, barra da vista): a mesma assinatura da fita */
 #bimpd:not(.bim-pele-revit) :is(.rv-props-ord, .rv-nav-filtro-b)[aria-pressed="true"], #bimpd:not(.bim-pele-revit) .rv-vb[aria-pressed="true"]:not(:disabled), #bimpd:not(.bim-pele-revit) .rv-status .rv-status-ico[aria-pressed="true"] { color: inherit; font-weight: 400; text-decoration: none; background: var(--rv-ativo); border-color: transparent; box-shadow: inset 3px 0 0 var(--rv-ativo-borda); }
 #bimpd:not(.bim-pele-revit) .rv-vb[aria-pressed="true"]:not(:disabled) svg { color: inherit; }
-
-/* o celular e a tela estreita não têm a barra de seleção: lá vale a barra flutuante */
 @media (max-width: 900px) { #bimpd .rv-status-icos { display: none; } }
-
-/* Mover, Copiar, Girar… (js/bimprecisaoui.js) dentro da fita: os campos usavam a tinta do app, que some no escuro */
 #bimpd:not(.bim-pele-revit) .bbo { --texto: var(--rv-fita-tx); --texto-fraco: var(--rv-tx-fraco); --texto-suave: var(--rv-tx-fraco); --linha: var(--pd-faixa-campo); --bg: var(--rv-tela); --card-bg: transparent; --raio-sm: 4px; --t-micro: 12px; --t-mini: 12px; }
 #bimpd:not(.bim-pele-revit) .bbo .bp-opcoes :is(span, label, b, small) { color: inherit; font-weight: 400; }
-/* os botões com texto do título (OrçaPRO, Início) traziam ícone de 13 px: a família só é nítida em 16, 24 e 32 */
 #bimpd#bimpd:not(.bim-pele-revit) .rv-titulo :is(.rv-sair, .bp-tbt) svg { width: 16px; height: 16px; }
-
-/* ------------------------------------------------------------- as JANELAS (30/12/2026)
-   Moram fora da casca (filhas do <body>) e ficavam no grafite da versão anterior (css/bim-estudio.css) em cima do azul-marinho: pareciam de
-   outro programa. Mesmo seletor de lá, por cima: só as cores. Contraste: texto 13:1, texto fraco 7:1, borda de campo 3:1 sobre #122440. */
 html[data-mk-app="escuro"][data-mk-app="escuro"][data-mk-app="escuro"][data-mk-app="escuro"]:not(b) :is(body > .modal-bg, body > .jn-janela, body > .nc-veu) {
   color: #eaf0f8;
   --rv-painel-bg: #122440; --rv-painel-tx: #eaf0f8; --rv-painel-cab: #0d1b33; --rv-linha: #243b5e; --rv-linha-forte: #34507a; --rv-campo: #6582ab;

@@ -1,244 +1,191 @@
-/* =====================================================================
- * metalplanif.js — METÁLICA: CHAPA DOBRADA e PLANIFICAÇÃO (motor PURO,
- * ES5, sem DOM, Node-testável).
- *
- * A CHAPA DOBRADA é uma peça "perfil" do js/metalpeca.js com a seção
- *   perfil = { forma: "dobrada", pts: [[x, y]…] (m), t (m), ri (m), tipo, rot }
- * pts = a POLILINHA PELA LINHA MÉDIA da espessura (os cantos vivos; cada
- * vértice do meio vira uma dobra de raio interno ri). A peça é extrudada no
- * comprimento L (o comprimento das linhas de dobra). O 3D, a massa e o IFC
- * saem do contorno fechado que secao() monta (arcos nas dobras).
- *
- * PLANIFICAÇÃO (comprimento desenvolvido pelo fator K):
- *   aba reta (entre as tangências) = lado da polilinha − rm·tan(θ/2) em
- *     cada ponta que dobra (rm = ri + t/2: os vértices são da linha média);
- *   dobra θ (desvio, rad) → BA = θ · (ri + K·t)  (comprimento da linha neutra);
- *   Ld = Σ abas retas + Σ BA. Com K = 0,5 o Ld é o comprimento da linha média
- *   (o teste usa essa identidade para conferir a geometria).
- * Linha de dobra no meio da faixa da dobra, x a partir da borda inicial.
- * Sentido: vista pela face de referência (o lado esquerdo de quem percorre a
- * polilinha) — desvio à esquerda dobra "para cima", à direita "para baixo".
- *
- * FATOR K:
- *   "padrao" (o de partida): K = 0,33, marcado "conferir com a dobradeira";
- *   "tabela": por ri/t, dos pontos da DIN 6935 (fator de correção
- *             k = 0,65 + 0,5·log10(ri/t) para ri/t ≤ 5; K = k/2), com
- *             interpolação linear entre os pontos — também a conferir;
- *   "manual": o K que a dobradeira informar.
- * ⚠ K depende do processo (dobra no ar, fundo, punção, ferramenta, aço):
- *   todo valor daqui é de PARTIDA — a tela e os arquivos dizem isso.
- * Teste: node tools/test-metal-planif.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function M() { return dep("BimMetal", "./metalpeca.js"); }
-  function F() { return dep("BimMetalFab", "./metalfab.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function br(v, c) { c = c == null ? 2 : c; return (Math.round(num(v, 0) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  var EPS = 1e-9;
-
-  /* ---------------------------------------------------------- fator K */
-  var K_PADRAO = 0.33;
-  /* ri/t → K (pontos da DIN 6935: k = 0,65 + 0,5·log10(ri/t), K = k/2, 2 casas) */
-  var K_TABELA = [[0.5, 0.25], [0.75, 0.29], [1, 0.33], [1.5, 0.37], [2, 0.40], [3, 0.44], [4, 0.48], [5, 0.50]];
-  var FONTE_TABELA = "DIN 6935 (fator de correção k = 0,65 + 0,5·log(ri/t) para ri/t ≤ 5; K = k/2) — valor de partida";
-  var config = { kModo: "padrao", k: K_PADRAO, tabela: null };
-  function kTabela(rt, tab) {
-    tab = arr(tab).length ? tab : K_TABELA;
-    if (!(rt > 0)) return tab[0][1];
-    if (rt <= tab[0][0]) return tab[0][1];
-    for (var i = 1; i < tab.length; i++) {
-      if (rt <= tab[i][0] + EPS) { var a = tab[i - 1], b = tab[i]; return r3(a[1] + (b[1] - a[1]) * (rt - a[0]) / (b[0] - a[0])); }
-    }
-    return tab[tab.length - 1][1];
-  }
-  /* t, ri em mm (ou m: só a razão importa); cfg = { kModo, k, tabela } */
-  function kFator(t, ri, cfg) {
-    cfg = cfg || config;
-    var modo = cfg.kModo || "padrao", rt = num(ri, 0) / Math.max(num(t, 1), EPS);
-    if (modo === "manual" && num(cfg.k, 0) > 0 && num(cfg.k, 0) <= 0.5) return { K: r3(num(cfg.k, 0)), modo: "manual", fonte: "informado (dobradeira)", conferir: false, rt: r2(rt) };
-    if (modo === "tabela") return { K: kTabela(rt, cfg.tabela), modo: "tabela", fonte: FONTE_TABELA, conferir: true, rt: r2(rt) };
-    return { K: K_PADRAO, modo: "padrao", fonte: "valor de partida", conferir: true, rt: r2(rt) };
-  }
-
-  /* ------------------------------------------------- geometria da linha média */
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
-  function len(a) { return Math.sqrt(a[0] * a[0] + a[1] * a[1]); }
-  function unit(a) { var l = len(a); return l > EPS ? [a[0] / l, a[1] / l] : [1, 0]; }
-  function ptsDe(p) { return arr(p && p.pts).map(function (q) { return Array.isArray(q) ? [num(q[0], 0), num(q[1], 0)] : [num(q.x, 0), num(q.y, 0)]; }); }
-  /* os lados e as dobras da polilinha (unidades da entrada) */
-  function geometria(pts, t, ri) {
-    var P = [];
-    pts.forEach(function (q) { if (!P.length || len(sub(q, P[P.length - 1])) > 1e-9) P.push(q); });
-    if (P.length < 2) return { ok: false, erro: "A chapa dobrada precisa de pelo menos 2 pontos na polilinha." };
-    if (!(t > 0)) return { ok: false, erro: "Espessura da chapa maior que zero." };
-    if (!(ri >= 0)) return { ok: false, erro: "Raio interno não pode ser negativo." };
-    var rm = ri + t / 2, U = [], L = [], th = [0], sb = [0];
-    for (var i = 0; i + 1 < P.length; i++) { var d = sub(P[i + 1], P[i]); U.push(unit(d)); L.push(len(d)); }
-    /* tira vértice colinear (sem dobra) */
-    for (var j = 1; j < P.length - 1; j++) {
-      var a = U[j - 1], b = U[j], cr = a[0] * b[1] - a[1] * b[0], dt = a[0] * b[0] + a[1] * b[1], ang = Math.atan2(cr, dt);
-      if (Math.abs(ang) > Math.PI - 1e-3) return { ok: false, erro: "Dobra de 180° (bainha) não é planificada aqui." };
-      th.push(ang); sb.push(Math.abs(ang) < 1e-7 ? 0 : rm * Math.tan(Math.abs(ang) / 2));
-    }
-    th.push(0); sb.push(0);
-    var retos = [];
-    for (var k = 0; k < L.length; k++) {
-      var r = L[k] - sb[k] - sb[k + 1];
-      if (r < -1e-9) return { ok: false, erro: "Aba " + (k + 1) + " curta demais para o raio (sobra " + br(r * 1000, 1) + " mm): aumente a aba ou diminua o raio." };
-      retos.push(Math.max(0, r));
-    }
-    return { ok: true, P: P, U: U, L: L, theta: th, setback: sb, retos: retos, rm: rm };
-  }
-  /* a CURVA MÉDIA com as normais (à esquerda) — para o contorno da seção */
-  function curvaMedia(g, nArc) {
-    nArc = nArc || 6;
-    var out = [], P = g.P, U = g.U;
-    function nl(u) { return [-u[1], u[0]]; }
-    out.push({ p: P[0], n: nl(U[0]) });
-    for (var i = 1; i < P.length - 1; i++) {
-      var th = g.theta[i], s = g.setback[i], u0 = U[i - 1], u1 = U[i];
-      if (Math.abs(th) < 1e-7) { out.push({ p: P[i], n: nl(u1) }); continue; }
-      var T1 = [P[i][0] - u0[0] * s, P[i][1] - u0[1] * s], n0 = nl(u0), sg = th > 0 ? 1 : -1;
-      var C = [T1[0] + n0[0] * g.rm * sg, T1[1] + n0[1] * g.rm * sg], a1 = Math.atan2(T1[1] - C[1], T1[0] - C[0]);
-      for (var k = 0; k <= nArc; k++) {
-        var a = a1 + th * k / nArc, pr = [C[0] + g.rm * Math.cos(a), C[1] + g.rm * Math.sin(a)], rad = [Math.cos(a), Math.sin(a)];
-        out.push({ p: pr, n: sg > 0 ? [-rad[0], -rad[1]] : rad });
-      }
-    }
-    out.push({ p: P[P.length - 1], n: nl(U[U.length - 1]) });
-    /* sem ponto repetido (tangência = fim do lado anterior) */
-    return out.filter(function (q, i) { return i === 0 || len(sub(q.p, out[i - 1].p)) > 1e-12; });
-  }
-  /* a SEÇÃO para o js/metalpeca.js (secaoDe): contorno fechado centrado na caixa, área e perímetro (m) */
-  function secao(p) {
-    var t = num(p && p.t, 0), ri = num(p && p.ri, 0), g = geometria(ptsDe(p), t, ri);
-    if (!g.ok) return { ok: false, motivo: "Chapa dobrada: " + g.erro };
-    var cm = curvaMedia(g, 6), esq = cm.map(function (q) { return [q.p[0] + q.n[0] * t / 2, q.p[1] + q.n[1] * t / 2]; }), dir = cm.map(function (q) { return [q.p[0] - q.n[0] * t / 2, q.p[1] - q.n[1] * t / 2]; });
-    var c = esq.concat(dir.reverse());
-    var xs = c.map(function (q) { return q[0]; }), ys = c.map(function (q) { return q[1]; }), x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
-    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    c = c.map(function (q) { return [r6(q[0] - cx), r6(q[1] - cy)]; });
-    var A = 0, Pm = 0;
-    for (var i = 0; i < c.length; i++) { var a = c[i], b = c[(i + 1) % c.length]; A += a[0] * b[1] - b[0] * a[1]; Pm += len(sub(b, a)); }
-    if (A < 0) c.reverse();
-    return { ok: true, forma: "dobrada", contorno: c, furos: [], area: Math.abs(A) / 2, perimetro: Pm, larg: x1 - x0, alt: y1 - y0, centro: [cx, cy], rotulo: rotulo(p) };
-  }
-  function rotulo(p) {
-    var t = num(p && p.t, 0) * 1000, base = "# " + (Math.abs(t - Math.round(t)) < 1e-6 ? String(Math.round(t)) : br(t, 2).replace(/0$/, ""));
-    return "Chapa dobrada " + base + (p && p.rot ? " - " + txt(p.rot) : "");
-  }
-
-  /* -------------------------------------------------------- PLANIFICAÇÃO
-   * p = perfil "dobrada" (m); Lpeca = comprimento da peça (m); cfg = { kModo, k } → mm */
-  function planificar(p, Lpeca, cfg) {
-    var t = num(p && p.t, 0), ri = num(p && p.ri, 0), g = geometria(ptsDe(p), t, ri);
-    if (!g.ok) return { ok: false, erro: g.erro };
-    var kf = kFator(t, ri, cfg), K = kf.K, x = 0, abas = [], dobras = [], avisos = [];
-    for (var i = 0; i < g.retos.length; i++) {
-      abas.push(r2(g.retos[i] * 1000));
-      x += g.retos[i];
-      var th = g.theta[i + 1];
-      if (i + 1 < g.retos.length && Math.abs(th) > 1e-7) {
-        var BA = Math.abs(th) * (ri + K * t), ang = Math.abs(th) * 180 / Math.PI;
-        dobras.push({ n: dobras.length + 1, ang: r2(ang), angInterno: r2(180 - ang), sentido: th > 0 ? "cima" : "baixo", ri: r2(ri * 1000), BA: r2(BA * 1000),
-                      ini: r2(x * 1000), fim: r2((x + BA) * 1000), x: r2((x + BA / 2) * 1000) });
-        x += BA;
-      }
-    }
-    if (ri < t - 1e-9) avisos.push("Raio interno menor que a espessura (ri/t = " + br(ri / t, 2) + "): risco de trinca na dobra — conferir com a dobradeira e o aço.");
-    if (kf.conferir) avisos.push("Fator K " + br(K, 2) + " (" + kf.fonte + "): conferir com a dobradeira antes de cortar.");
-    var Lm = 0; for (var j = 0; j < g.retos.length; j++) Lm += g.retos[j]; for (var k = 1; k < g.P.length - 1; k++) Lm += Math.abs(g.theta[k]) * g.rm;
-    return { ok: true, t: r3(t * 1000), ri: r2(ri * 1000), K: K, kModo: kf.modo, fonteK: kf.fonte, conferir: kf.conferir, rt: kf.rt, Lpeca: r1(num(Lpeca, 0) * 1000),
-             Ld: r2(x * 1000), Lmedia: r2(Lm * 1000), abas: abas, dobras: dobras, avisos: avisos, pts: g.P.map(function (q) { return [r2(q[0] * 1000), r2(q[1] * 1000)]; }) };
-  }
-
-  /* ------------------------------------------------ formas padrão (mm, medidas EXTERNAS) → linha média (m) */
-  var FORMAS = {
-    L: { nome: "Cantoneira dobrada (L)", campos: [["a", "Aba vertical a (mm)", 50], ["b", "Aba horizontal b (mm)", 50]] },
-    U: { nome: "U dobrado", campos: [["h", "Alma h (mm)", 100], ["b", "Mesa b (mm)", 50]] },
-    Ue: { nome: "U enrijecido (Ue)", campos: [["h", "Alma h (mm)", 150], ["b", "Mesa b (mm)", 60], ["d", "Enrijecedor d (mm)", 20]] },
-    Z: { nome: "Z dobrado", campos: [["h", "Alma h (mm)", 150], ["b", "Mesa b (mm)", 60]] },
-    cartola: { nome: "Cartola (ômega)", campos: [["h", "Altura h (mm)", 50], ["bc", "Topo bc (mm)", 60], ["bf", "Aba bf (mm)", 30]] },
-    livre: { nome: "Polilinha livre (linha média)", campos: [] }
-  };
-  function formaPadrao(tipo, d, tmm) {
-    var t = num(tmm, 0), h2 = t / 2, g = function (k) { return num(d && d[k], 0); }, P;
-    if (tipo === "L") P = [[g("b"), h2], [h2, h2], [h2, g("a")]];
-    else if (tipo === "U") P = [[g("b"), h2], [h2, h2], [h2, g("h") - h2], [g("b"), g("h") - h2]];
-    else if (tipo === "Ue") P = [[g("b") - h2, g("d")], [g("b") - h2, h2], [h2, h2], [h2, g("h") - h2], [g("b") - h2, g("h") - h2], [g("b") - h2, g("h") - g("d")]];
-    else if (tipo === "Z") P = [[-(g("b") - h2), h2], [0, h2], [0, g("h") - h2], [g("b") - h2, g("h") - h2]];
-    else if (tipo === "cartola") { var bf = g("bf"), bc = g("bc"), h = g("h"); P = [[0, h2], [bf + h2, h2], [bf + h2, h - h2], [bf + bc - h2, h - h2], [bf + bc - h2, h2], [2 * bf + bc, h2]]; }
-    else P = lerPolilinha(d && d.pts);
-    return P.map(function (q) { return [r6(q[0] / 1000), r6(q[1] / 1000)]; });
-  }
-  function rotuloForma(tipo, d, tmm) {
-    var g = function (k) { return String(Math.round(num(d && d[k], 0))); };
-    if (tipo === "L") return "L " + g("a") + " x " + g("b");
-    if (tipo === "U") return "U " + g("h") + " x " + g("b");
-    if (tipo === "Ue") return "Ue " + g("h") + " x " + g("b") + " x " + g("d");
-    if (tipo === "Z") return "Z " + g("h") + " x " + g("b");
-    if (tipo === "cartola") return "Cartola " + g("h") + " x " + g("bc") + " x " + g("bf");
-    void tmm; return "perfil livre";
-  }
-  /* "0,0; 100,0; 100,50" (mm) → [[0,0],[100,0],[100,50]] */
-  function lerPolilinha(s) {
-    if (Array.isArray(s)) return s.map(function (q) { return [num(q[0], 0), num(q[1], 0)]; });
-    return txt(s).split(/[;\n]+/).map(function (p) { var m = /(-?\d+(?:[.,]\d+)?)\s*[, ]\s*(-?\d+(?:[.,]\d+)?)/.exec(p.replace(/(\d),(\d)\s*[, ]/, "$1.$2 ")); return m ? [num(m[1], NaN), num(m[2], NaN)] : null; })
-      .filter(function (q) { return q && isFinite(q[0]) && isFinite(q[1]); });
-  }
-  /* A PEÇA: o = { origem [x,y,z] (m), ex, ey, L (m), tipo, dims (mm), pts (m, se tipo livre), t (m), ri (m), aco, papel } → caixa (op criar) ou { erro } */
-  function dobrada(o) {
-    o = o || {};
-    var B = M(); if (!B) return { erro: "O motor das peças (js/metalpeca.js) não carregou." };
-    var t = num(o.t, 0), ri = num(o.ri, t), tipo = FORMAS[o.tipo] ? o.tipo : "livre";
-    if (!(t >= 0.0004 && t <= 0.025)) return { erro: "Espessura da chapa dobrada entre 0,4 mm e 25 mm." };
-    var pts = o.pts && tipo === "livre" ? o.pts : formaPadrao(tipo, o.dims || {}, t * 1000);
-    var perfil = { forma: "dobrada", tipo: tipo, pts: pts, t: r6(t), ri: r6(ri), rot: o.rot || rotuloForma(tipo, o.dims || {}, t * 1000) };
-    var s = secao(perfil); if (!s.ok) return { erro: s.motivo };
-    return B.perfil({ perfil: perfil, origem: o.origem, ex: o.ex, ey: o.ey, L: o.L, papel: o.papel || "Chapa dobrada", aco: o.aco || "ASTM A36", ifc: "IFCPLATE", lig: o.lig, soldadaEm: o.soldadaEm, solda: o.solda });
-  }
-  function ehDobrada(c) { return !!(c && c.tipo === "metal" && c.metal && c.metal.kind === "perfil" && c.metal.perfil && c.metal.perfil.forma === "dobrada"); }
-
-  /* ------------------------------------------------------------ DXF e desenho */
-  /* as linhas de dobra e os textos no DXF de corte (doc = DxfDoc do js/metalfab.js); T = transformação do ponto */
-  function dxfDobras(doc, pl, T, B) {
-    arr(pl.dobras).forEach(function (d) {
-      var a = T([d.x, 0]), b = T([d.x, B]);
-      doc.linha("BEND", a, b);
-      var m = T([d.x + 2, B / 2]);
-      doc.texto("BEND_TEXT", m[0], m[1], 4, "DOBRA " + d.n + " " + Math.round(d.ang) + " GRAUS P/ " + (d.sentido === "cima" ? "CIMA" : "BAIXO") + " RI " + br(d.ri, 1));
-    });
-  }
-  function dxfPlanificacao(pl, marca) {
-    var Fb = F(); if (!Fb || !Fb.DxfDoc) return "";
-    var d = new Fb.DxfDoc(), Ld = pl.Ld, B = pl.Lpeca, I = function (q) { return q; };
-    d.poli("CUT_OUTSIDE", [[0, 0], [Ld, 0], [Ld, B], [0, B]]);
-    dxfDobras(d, pl, I, B);
-    d.texto("ETCH", Math.min(15, Ld / 5), Math.min(10, B / 5), Math.max(4, Math.min(10, Math.min(Ld, B) / 8)), marca || "");
-    d.texto("BEND_TEXT", 0, -12, 4, "PLANIFICACAO: Ld = " + br(Ld, 1) + " mm, K = " + br(pl.K, 2) + (pl.conferir ? " (CONFERIR COM A DOBRADEIRA)" : "") + ", t = " + br(pl.t, 2) + " mm");
-    return d.escrever([["CUT_OUTSIDE", 7], ["BEND", 5], ["BEND_TEXT", 3], ["ETCH", 3]]);
-  }
-
-  var BimMetalPlanif = {
-    K_PADRAO: K_PADRAO, K_TABELA: K_TABELA, FONTE_TABELA: FONTE_TABELA, FORMAS: FORMAS, config: config,
-    kFator: kFator, kTabela: kTabela, geometria: geometria, secao: secao, planificar: planificar,
-    formaPadrao: formaPadrao, rotuloForma: rotuloForma, lerPolilinha: lerPolilinha, dobrada: dobrada, ehDobrada: ehDobrada,
-    dxfDobras: dxfDobras, dxfPlanificacao: dxfPlanificacao,
-    configurar: function (c) { c = c || {}; if (c.kModo) config.kModo = c.kModo; if (c.k != null) config.k = num(c.k, config.k); return config; }
-  };
-  global.BimMetalPlanif = BimMetalPlanif;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimMetalPlanif;
+/*RA:433e1460e60ab58f9a746346dbcfeb46:2c96c5bf7300455ad385b2248ca20755*/
+(function (a) {
+"use strict";
+function b(L, M) {
+if (a[L]) return a[L];
+if (typeof require === "function") { try { return require(M); } catch (N) {} }
+return null;
+}
+function c() { return b("BimMetal", "./metalpeca.js"); }
+function d() { return b("BimMetalFab", "./metalfab.js"); }
+function e(L, M) { if (L == null || L === "") return M; var N = Number(String(L).replace(",", ".")); return isFinite(N) ? N : M; }
+function f(L) { return Array.isArray(L) ? L : []; }
+function g(L) { return L == null ? "" : String(L); }
+function h(L) { return Math.round(L * 10) / 10; }
+function i(L) { return Math.round(L * 100) / 100; }
+function j(L) { return Math.round(L * 1000) / 1000; }
+function k(L) { return Math.round(L * 1e6) / 1e6; }
+function l(L, M) { M = M == null ? 2 : M; return (Math.round(e(L, 0) * Math.pow(10, M)) / Math.pow(10, M)).toFixed(M).replace(".", ","); }
+var m = 1e-9;
+var n = 0.33;
+var o = [[0.5, 0.25], [0.75, 0.29], [1, 0.33], [1.5, 0.37], [2, 0.40], [3, 0.44], [4, 0.48], [5, 0.50]];
+var p = "DIN 6935 (fator de correção k = 0,65 + 0,5·log(ri/t) para ri/t ≤ 5; K = k/2) — valor de partida";
+var q = { kModo: "padrao", k: n, tabela: null };
+function r(L, M) {
+M = f(M).length ? M : o;
+if (!(L > 0)) return M[0][1];
+if (L <= M[0][0]) return M[0][1];
+for (var N = 1; N < M.length; N++) {
+if (L <= M[N][0] + m) { var O = M[N - 1], P = M[N]; return j(O[1] + (P[1] - O[1]) * (L - O[0]) / (P[0] - O[0])); }
+}
+return M[M.length - 1][1];
+}
+function s(L, M, N) {
+N = N || q;
+var O = N.kModo || "padrao", P = e(M, 0) / Math.max(e(L, 1), m);
+if (O === "manual" && e(N.k, 0) > 0 && e(N.k, 0) <= 0.5) return { K: j(e(N.k, 0)), modo: "manual", fonte: "informado (dobradeira)", conferir: false, rt: i(P) };
+if (O === "tabela") return { K: r(P, N.tabela), modo: "tabela", fonte: p, conferir: true, rt: i(P) };
+return { K: n, modo: "padrao", fonte: "valor de partida", conferir: true, rt: i(P) };
+}
+function t(L, M) { return [L[0] - M[0], L[1] - M[1]]; }
+function u(L) { return Math.sqrt(L[0] * L[0] + L[1] * L[1]); }
+function v(L) { var M = u(L); return M > m ? [L[0] / M, L[1] / M] : [1, 0]; }
+function w(L) { return f(L && L.pts).map(function (M) { return Array.isArray(M) ? [e(M[0], 0), e(M[1], 0)] : [e(M.x, 0), e(M.y, 0)]; }); }
+function x(L, M, N) {
+var O = [];
+L.forEach(function (da) { if (!O.length || u(t(da, O[O.length - 1])) > 1e-9) O.push(da); });
+if (O.length < 2) return { ok: false, erro: "A chapa dobrada precisa de pelo menos 2 pontos na polilinha." };
+if (!(M > 0)) return { ok: false, erro: "Espessura da chapa maior que zero." };
+if (!(N >= 0)) return { ok: false, erro: "Raio interno não pode ser negativo." };
+var P = N + M / 2, Q = [], R = [], S = [0], T = [0];
+for (var U = 0; U + 1 < O.length; U++) { var V = t(O[U + 1], O[U]); Q.push(v(V)); R.push(u(V)); }
+for (var W = 1; W < O.length - 1; W++) {
+var X = Q[W - 1], Y = Q[W], Z = X[0] * Y[1] - X[1] * Y[0], _ = X[0] * Y[0] + X[1] * Y[1], $ = Math.atan2(Z, _);
+if (Math.abs($) > Math.PI - 1e-3) return { ok: false, erro: "Dobra de 180° (bainha) não é planificada aqui." };
+S.push($); T.push(Math.abs($) < 1e-7 ? 0 : P * Math.tan(Math.abs($) / 2));
+}
+S.push(0); T.push(0);
+var aa = [];
+for (var ba = 0; ba < R.length; ba++) {
+var ca = R[ba] - T[ba] - T[ba + 1];
+if (ca < -1e-9) return { ok: false, erro: "Aba " + (ba + 1) + " curta demais para o raio (sobra " + l(ca * 1000, 1) + " mm): aumente a aba ou diminua o raio." };
+aa.push(Math.max(0, ca));
+}
+return { ok: true, P: O, U: Q, L: R, theta: S, setback: T, retos: aa, rm: P };
+}
+function y(L, M) {
+M = M || 6;
+var N = [], O = L.P, P = L.U;
+function Q(da) { return [-da[1], da[0]]; }
+N.push({ p: O[0], n: Q(P[0]) });
+for (var R = 1; R < O.length - 1; R++) {
+var S = L.theta[R], T = L.setback[R], U = P[R - 1], V = P[R];
+if (Math.abs(S) < 1e-7) { N.push({ p: O[R], n: Q(V) }); continue; }
+var W = [O[R][0] - U[0] * T, O[R][1] - U[1] * T], X = Q(U), Y = S > 0 ? 1 : -1;
+var Z = [W[0] + X[0] * L.rm * Y, W[1] + X[1] * L.rm * Y], _ = Math.atan2(W[1] - Z[1], W[0] - Z[0]);
+for (var $ = 0; $ <= M; $++) {
+var aa = _ + S * $ / M, ba = [Z[0] + L.rm * Math.cos(aa), Z[1] + L.rm * Math.sin(aa)], ca = [Math.cos(aa), Math.sin(aa)];
+N.push({ p: ba, n: Y > 0 ? [-ca[0], -ca[1]] : ca });
+}
+}
+N.push({ p: O[O.length - 1], n: Q(P[P.length - 1]) });
+return N.filter(function (da, ea) { return ea === 0 || u(t(da.p, N[ea - 1].p)) > 1e-12; });
+}
+function z(L) {
+var M = e(L && L.t, 0), N = e(L && L.ri, 0), O = x(w(L), M, N);
+if (!O.ok) return { ok: false, motivo: "Chapa dobrada: " + O.erro };
+var P = y(O, 6), Q = P.map(function (ea) { return [ea.p[0] + ea.n[0] * M / 2, ea.p[1] + ea.n[1] * M / 2]; }), R = P.map(function (ea) { return [ea.p[0] - ea.n[0] * M / 2, ea.p[1] - ea.n[1] * M / 2]; });
+var S = Q.concat(R.reverse());
+var T = S.map(function (ea) { return ea[0]; }), U = S.map(function (ea) { return ea[1]; }), V = Math.min.apply(null, T), W = Math.max.apply(null, T), X = Math.min.apply(null, U), Y = Math.max.apply(null, U);
+var Z = (V + W) / 2, _ = (X + Y) / 2;
+S = S.map(function (ea) { return [k(ea[0] - Z), k(ea[1] - _)]; });
+var $ = 0, aa = 0;
+for (var ba = 0; ba < S.length; ba++) { var ca = S[ba], da = S[(ba + 1) % S.length]; $ += ca[0] * da[1] - da[0] * ca[1]; aa += u(t(da, ca)); }
+if ($ < 0) S.reverse();
+return { ok: true, forma: "dobrada", contorno: S, furos: [], area: Math.abs($) / 2, perimetro: aa, larg: W - V, alt: Y - X, centro: [Z, _], rotulo: A(L) };
+}
+function A(L) {
+var M = e(L && L.t, 0) * 1000, N = "# " + (Math.abs(M - Math.round(M)) < 1e-6 ? String(Math.round(M)) : l(M, 2).replace(/0$/, ""));
+return "Chapa dobrada " + N + (L && L.rot ? " - " + g(L.rot) : "");
+}
+function B(L, M, N) {
+var O = e(L && L.t, 0), P = e(L && L.ri, 0), Q = x(w(L), O, P);
+if (!Q.ok) return { ok: false, erro: Q.erro };
+var R = s(O, P, N), S = R.K, T = 0, U = [], V = [], W = [];
+for (var X = 0; X < Q.retos.length; X++) {
+U.push(i(Q.retos[X] * 1000));
+T += Q.retos[X];
+var Y = Q.theta[X + 1];
+if (X + 1 < Q.retos.length && Math.abs(Y) > 1e-7) {
+var Z = Math.abs(Y) * (P + S * O), _ = Math.abs(Y) * 180 / Math.PI;
+V.push({ n: V.length + 1, ang: i(_), angInterno: i(180 - _), sentido: Y > 0 ? "cima" : "baixo", ri: i(P * 1000), BA: i(Z * 1000),
+ini: i(T * 1000), fim: i((T + Z) * 1000), x: i((T + Z / 2) * 1000) });
+T += Z;
+}
+}
+if (P < O - 1e-9) W.push("Raio interno menor que a espessura (ri/t = " + l(P / O, 2) + "): risco de trinca na dobra — conferir com a dobradeira e o aço.");
+if (R.conferir) W.push("Fator K " + l(S, 2) + " (" + R.fonte + "): conferir com a dobradeira antes de cortar.");
+var $ = 0; for (var aa = 0; aa < Q.retos.length; aa++) $ += Q.retos[aa]; for (var ba = 1; ba < Q.P.length - 1; ba++) $ += Math.abs(Q.theta[ba]) * Q.rm;
+return { ok: true, t: j(O * 1000), ri: i(P * 1000), K: S, kModo: R.modo, fonteK: R.fonte, conferir: R.conferir, rt: R.rt, Lpeca: h(e(M, 0) * 1000),
+Ld: i(T * 1000), Lmedia: i($ * 1000), abas: U, dobras: V, avisos: W, pts: Q.P.map(function (ca) { return [i(ca[0] * 1000), i(ca[1] * 1000)]; }) };
+}
+var C = {
+L: { nome: "Cantoneira dobrada (L)", campos: [["a", "Aba vertical a (mm)", 50], ["b", "Aba horizontal b (mm)", 50]] },
+U: { nome: "U dobrado", campos: [["h", "Alma h (mm)", 100], ["b", "Mesa b (mm)", 50]] },
+Ue: { nome: "U enrijecido (Ue)", campos: [["h", "Alma h (mm)", 150], ["b", "Mesa b (mm)", 60], ["d", "Enrijecedor d (mm)", 20]] },
+Z: { nome: "Z dobrado", campos: [["h", "Alma h (mm)", 150], ["b", "Mesa b (mm)", 60]] },
+cartola: { nome: "Cartola (ômega)", campos: [["h", "Altura h (mm)", 50], ["bc", "Topo bc (mm)", 60], ["bf", "Aba bf (mm)", 30]] },
+livre: { nome: "Polilinha livre (linha média)", campos: [] }
+};
+function D(L, M, N) {
+var O = e(N, 0), P = O / 2, Q = function (V) { return e(M && M[V], 0); }, R;
+if (L === "L") R = [[Q("b"), P], [P, P], [P, Q("a")]];
+else if (L === "U") R = [[Q("b"), P], [P, P], [P, Q("h") - P], [Q("b"), Q("h") - P]];
+else if (L === "Ue") R = [[Q("b") - P, Q("d")], [Q("b") - P, P], [P, P], [P, Q("h") - P], [Q("b") - P, Q("h") - P], [Q("b") - P, Q("h") - Q("d")]];
+else if (L === "Z") R = [[-(Q("b") - P), P], [0, P], [0, Q("h") - P], [Q("b") - P, Q("h") - P]];
+else if (L === "cartola") { var S = Q("bf"), T = Q("bc"), U = Q("h"); R = [[0, P], [S + P, P], [S + P, U - P], [S + T - P, U - P], [S + T - P, P], [2 * S + T, P]]; }
+else R = F(M && M.pts);
+return R.map(function (V) { return [k(V[0] / 1000), k(V[1] / 1000)]; });
+}
+function E(L, M, N) {
+var O = function (P) { return String(Math.round(e(M && M[P], 0))); };
+if (L === "L") return "L " + O("a") + " x " + O("b");
+if (L === "U") return "U " + O("h") + " x " + O("b");
+if (L === "Ue") return "Ue " + O("h") + " x " + O("b") + " x " + O("d");
+if (L === "Z") return "Z " + O("h") + " x " + O("b");
+if (L === "cartola") return "Cartola " + O("h") + " x " + O("bc") + " x " + O("bf");
+void N; return "perfil livre";
+}
+function F(L) {
+if (Array.isArray(L)) return L.map(function (M) { return [e(M[0], 0), e(M[1], 0)]; });
+return g(L).split(/[;\n]+/).map(function (M) { var N = /(-?\d+(?:[.,]\d+)?)\s*[, ]\s*(-?\d+(?:[.,]\d+)?)/.exec(M.replace(/(\d),(\d)\s*[, ]/, "$1.$2 ")); return N ? [e(N[1], NaN), e(N[2], NaN)] : null; })
+.filter(function (M) { return M && isFinite(M[0]) && isFinite(M[1]); });
+}
+function G(L) {
+L = L || {};
+var M = c(); if (!M) return { erro: "O motor das peças (js/metalpeca.js) não carregou." };
+var N = e(L.t, 0), O = e(L.ri, N), P = C[L.tipo] ? L.tipo : "livre";
+if (!(N >= 0.0004 && N <= 0.025)) return { erro: "Espessura da chapa dobrada entre 0,4 mm e 25 mm." };
+var Q = L.pts && P === "livre" ? L.pts : D(P, L.dims || {}, N * 1000);
+var R = { forma: "dobrada", tipo: P, pts: Q, t: k(N), ri: k(O), rot: L.rot || E(P, L.dims || {}, N * 1000) };
+var S = z(R); if (!S.ok) return { erro: S.motivo };
+return M.perfil({ perfil: R, origem: L.origem, ex: L.ex, ey: L.ey, L: L.L, papel: L.papel || "Chapa dobrada", aco: L.aco || "ASTM A36", ifc: "IFCPLATE", lig: L.lig, soldadaEm: L.soldadaEm, solda: L.solda });
+}
+function H(L) { return !!(L && L.tipo === "metal" && L.metal && L.metal.kind === "perfil" && L.metal.perfil && L.metal.perfil.forma === "dobrada"); }
+function I(L, M, N, O) {
+f(M.dobras).forEach(function (P) {
+var Q = N([P.x, 0]), R = N([P.x, O]);
+L.linha("BEND", Q, R);
+var S = N([P.x + 2, O / 2]);
+L.texto("BEND_TEXT", S[0], S[1], 4, "DOBRA " + P.n + " " + Math.round(P.ang) + " GRAUS P/ " + (P.sentido === "cima" ? "CIMA" : "BAIXO") + " RI " + l(P.ri, 1));
+});
+}
+function J(L, M) {
+var N = d(); if (!N || !N.DxfDoc) return "";
+var O = new N.DxfDoc(), P = L.Ld, Q = L.Lpeca, R = function (S) { return S; };
+O.poli("CUT_OUTSIDE", [[0, 0], [P, 0], [P, Q], [0, Q]]);
+I(O, L, R, Q);
+O.texto("ETCH", Math.min(15, P / 5), Math.min(10, Q / 5), Math.max(4, Math.min(10, Math.min(P, Q) / 8)), M || "");
+O.texto("BEND_TEXT", 0, -12, 4, "PLANIFICACAO: Ld = " + l(P, 1) + " mm, K = " + l(L.K, 2) + (L.conferir ? " (CONFERIR COM A DOBRADEIRA)" : "") + ", t = " + l(L.t, 2) + " mm");
+return O.escrever([["CUT_OUTSIDE", 7], ["BEND", 5], ["BEND_TEXT", 3], ["ETCH", 3]]);
+}
+var K = {
+K_PADRAO: n, K_TABELA: o, FONTE_TABELA: p, FORMAS: C, config: q,
+kFator: s, kTabela: r, geometria: x, secao: z, planificar: B,
+formaPadrao: D, rotuloForma: E, lerPolilinha: F, dobrada: G, ehDobrada: H,
+dxfDobras: I, dxfPlanificacao: J,
+configurar: function (L) { L = L || {}; if (L.kModo) q.kModo = L.kModo; if (L.k != null) q.k = e(L.k, q.k); return q; }
+};
+a.BimMetalPlanif = K;
+if (typeof module !== "undefined" && module.exports) module.exports = K;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

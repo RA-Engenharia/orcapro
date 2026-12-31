@@ -1,1240 +1,1031 @@
-/* =====================================================================
- * hidind.js — FLUIDOS INDUSTRIAIS (fase 5 do docs/hidro/PLANO-HIDROSSANITARIO.md)
- * Motor PURO, ES5, Node-testável. Contrato: docs/hidro/CONTRATO-INDUSTRIAL.md.
- *   HidInd.calcular(entradaIndustrial, ctx?) → resultado (sistema "industrial")
- *
- * O que faz, nesta ordem:
- *   1. FLUIDO (fluido + estado + temperatura + pressão): água líquida (tabela CRC do
- *      HidHidraulica até 100 °C; acima, IAPWS-IF97 região 1), vapor d'água (IF97
- *      regiões 2 e 4 + viscosidade IAPWS 2008), ar (gás ideal + Sutherland), gás
- *      combustível e óleos (tabelas com fonte em dados-fonte/hidro/normas/fluidos.json).
- *   2. REDE RAMIFICADA a partir da origem (BFS): vazão mássica de cada trecho pelos
- *      consumidores a jusante (simultaneidade e fuga declaradas).
- *   3. DIÂMETRO/SÉRIE COMERCIAL do material (tabela do fabricante): a menor que atende a
- *      velocidade recomendada do serviço e, depois, a perda admissível / pressão no ponto
- *      de consumo (laço que aumenta o DN do trecho que mais perde no caminho crítico).
- *      Método da perda (declarado no resultado):
- *        · líquido: Darcy-Weisbach + Colebrook (HidHidraulica.darcy);
- *        · gás: escoamento ISOTÉRMICO compressível de gás ideal, fórmula fechada;
- *        · vapor: trecho dividido em partes, massa específica da IF97 na pressão local.
- *   4. CLASSE DE PRESSÃO: Barlow (tensão circunferencial de parede fina) com a tensão
- *      admissível da tabela (ASME B31.3 Tab. A-1 via fonte), fator de junta, tolerância de
- *      fabricação e sobreespessura de corrosão; cobre e PEAD pela pressão do catálogo.
- *   5. GOLPE DE ARÍETE no fechamento da válvula do consumidor (líquidos): celeridade de
- *      Korteweg com K = ρ·w² (w da IF97 para água; K do fabricante para óleo), Joukowsky
- *      (fechamento rápido) ou Michaud (lento), contra a pressão máxima admissível do tubo.
- *   6. DILATAÇÃO: ΔL = α·L·ΔT; lira pelo balanço guiado (L = √(3·E·D·ΔL/S_A)) com a faixa
- *      admissível da fonte; distância entre pontos fixos da fonte ou do RT — senão pendente.
- *   7. AR COMPRIMIDO: consumo × utilização × simultaneidade × (1 + fuga) × (1 + reserva) e
- *      volume do reservatório pela fórmula da fonte (tabela ind.ar.reservatorio).
- *
- * ⚠ Nenhum valor de norma/tabela aqui (tools/test-hid-sem-numero-magico.js): velocidades,
- *   rugosidades, dimensões de tubo, tensões admissíveis, módulos, coeficientes de dilatação
- *   e critérios vêm do HidNormas. Só FÍSICA com referência fica nos blocos hid:fisica.
- * ⚠ Pendência nunca vira ok (REVISAO-F7 C1): sem o valor com fonte, a verificação sai
- *   "pendente", entra em pendencias com a chave, e ok = false.
- * ⚠ As ops saem em sistemas.industrial.ops (o orquestrador as junta em res.ops só com aplicavel = true,
- *   isto é, quando o patch de docs/hidro/PATCH-BIMINST-INDUSTRIAL.md está no biminst — aplicado em 17/10/2026).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arquivo) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arquivo); } catch (e) {} }
-    return null;
-  }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return v !== null && v !== undefined && v !== "" && typeof v !== "boolean" && isFinite(n) ? n : d; }
-  function NR() { return dep("HidNormas", "./hidnormas.js"); }
-  function HH() { return dep("HidHidraulica", "./hidhidraulica.js"); }
-  var CASAS_P = 2, CASAS_V = 3, CASAS_RHO = 4, CASAS_MU = 3;   // hid:ok casas decimais do memorial (apresentação)
-  function fx(v, c) { return v == null || !isFinite(v) ? "—" : HH().fmt(v, c == null ? CASAS_P : c); }
-  function sci(v) { return v == null || !isFinite(v) ? "—" : v.toExponential(CASAS_MU).replace(".", ","); }
-
-  /* ================================================================ FÍSICA */
-  /* hid:fisica-inicio — IAPWS-IF97: "Revised Release on the IAPWS Industrial Formulation 1997 for the
-   * Thermodynamic Properties of Water and Steam", IAPWS R7-97(2012), https://iapws.org/technical-guidance/release/IF97-Rev
-   *   Eq. (1)-(3) p.5: R = 0,461526 kJ/(kg·K), Tc = 647,096 K, pc = 22,064 MPa.
-   *   B23 (Tab. 1, p.6): p = n1 + n2·T + n3·T² (MPa, K).
-   *   Região 1 (Eq. 7, Tab. 2 p.7, Tab. 3 p.8): γ = Σ n·(7,1 − π)^I·(τ − 1,222)^J, π = p/16,53 MPa, τ = 1386 K/T.
-   *   Região 2 (Eq. 15-17, Tab. 10 p.13, Tab. 11 p.14, Tab. 12 p.15): γ = γ° + γʳ, π = p/1 MPa, τ = 540 K/T;
-   *     γ° = ln π + Σ n°·τ^J°; γʳ = Σ n·π^I·(τ − 0,5)^J.
-   *   Região 4 (Eq. 29-31, Tab. 34 p.34): pressão e temperatura de saturação.
-   *   Validade: 273,15 K ≤ T ≤ 623,15 K (reg. 1, p ≥ ps(T)); reg. 2 até 1073,15 K e p ≤ ps(T)/p_B23(T).
-   *   Verificação: Tab. 5 (p.9), Tab. 15 (p.17), Tab. 35 (p.34), Tab. 36 (p.36) — tools/test-hid-ind.js. */
-  var IF = {
-    R: 0.461526, TC: 647.096, PC: 22.064,
-    T_MIN: 273.15, T_R1_MAX: 623.15, T_B23_MAX: 863.15, T_R2_MAX: 1073.15, P_MAX: 100,
-    B23: [0.34805185628969e3, -0.11671859879975e1, 0.10192970039326e-2],
-    R1: { PS: 16.53, TS: 1386, A: 7.1, B: 1.222,
-      I: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 8, 8, 21, 23, 29, 30, 31, 32],
-      J: [-2, -1, 0, 1, 2, 3, 4, 5, -9, -7, -1, 0, 1, 3, -3, 0, 1, 3, 17, -4, 0, 6, -5, -2, 10, -8, -11, -6, -29, -31, -38, -39, -40, -41],
-      N: [0.14632971213167, -0.84548187169114, -0.37563603672040e1, 0.33855169168385e1, -0.95791963387872, 0.15772038513228,
-          -0.16616417199501e-1, 0.81214629983568e-3, 0.28319080123804e-3, -0.60706301565874e-3, -0.18990068218419e-1,
-          -0.32529748770505e-1, -0.21841717175414e-1, -0.52838357969930e-4, -0.47184321073267e-3, -0.30001780793026e-3,
-          0.47661393906987e-4, -0.44141845330846e-5, -0.72694996297594e-15, -0.31679644845054e-4, -0.28270797985312e-5,
-          -0.85205128120103e-9, -0.22425281908000e-5, -0.65171222895601e-6, -0.14341729937924e-12, -0.40516996860117e-6,
-          -0.12734301741641e-8, -0.17424871230634e-9, -0.68762131295531e-18, 0.14478307828521e-19, 0.26335781662795e-22,
-          -0.11947622640071e-22, 0.18228094581404e-23, -0.93537087292458e-25] },
-    R2: { PS: 1, TS: 540, B: 0.5,
-      J0: [0, 1, -5, -4, -3, -2, -1, 2, 3],
-      N0: [-0.96927686500217e1, 0.10086655968018e2, -0.56087911283020e-2, 0.71452738081455e-1, -0.40710498223928,
-           0.14240819171444e1, -0.43839511319450e1, -0.28408632460772, 0.21268463753307e-1],
-      I: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 5, 6, 6, 6, 7, 7, 7, 8, 8, 9, 10, 10, 10, 16, 16, 18, 20, 20, 20, 21, 22, 23, 24, 24, 24],
-      J: [0, 1, 2, 3, 6, 1, 2, 4, 7, 36, 0, 1, 3, 6, 35, 1, 2, 3, 7, 3, 16, 35, 0, 11, 25, 8, 36, 13, 4, 10, 14, 29, 50, 57, 20, 35, 48, 21, 53, 39, 26, 40, 58],
-      N: [-0.17731742473213e-2, -0.17834862292358e-1, -0.45996013696365e-1, -0.57581259083432e-1, -0.50325278727930e-1,
-          -0.33032641670203e-4, -0.18948987516315e-3, -0.39392777243355e-2, -0.43797295650573e-1, -0.26674547914087e-4,
-          0.20481737692309e-7, 0.43870667284435e-6, -0.32277677238570e-4, -0.15033924542148e-2, -0.40668253562649e-1,
-          -0.78847309559367e-9, 0.12790717852285e-7, 0.48225372718507e-6, 0.22922076337661e-5, -0.16714766451061e-10,
-          -0.21171472321355e-2, -0.23895741934104e2, -0.59059564324270e-17, -0.12621808899101e-5, -0.38946842435739e-1,
-          0.11256211360459e-10, -0.82311340897998e1, 0.19809712802088e-7, 0.10406965210174e-18, -0.10234747095929e-12,
-          -0.10018179379511e-8, -0.80882908646985e-10, 0.10693031879409, -0.33662250574171, 0.89185845355421e-24,
-          0.30629316876232e-12, -0.42002467698208e-5, -0.59056029685639e-25, 0.37826947613457e-5, -0.12768608934681e-14,
-          0.73087610595061e-28, 0.55414715350778e-16, -0.94369707241210e-6] },
-    R4: [0.11670521452767e4, -0.72421316703206e6, -0.17073846940092e2, 0.12020824702470e5, -0.32325550322333e7,
-         0.14915108613530e2, -0.48232657361591e4, 0.40511340542057e6, -0.23855557567849, 0.65017534844798e3],
-    QUARTA: 4
-  };
-  /* IAPWS R12-08, "Release on the IAPWS Formulation 2008 for the Viscosity of Ordinary Water Substance",
-   * https://iapws.org/technical-guidance/release/viscosity — Eq. (10)-(12), Tab. 1 e Tab. 2 (p.5); referências
-   * T* = 647,096 K, ρ* = 322 kg/m³, μ* = 1,00·10⁻⁶ Pa·s (Eq. 1-4). Fator crítico μ̄2 = 1 (o documento, §2.7: só
-   * passa de 2 % dentro de 645,91 K < T < 650,77 K e 245,8 < ρ < 405,3 kg/m³ — fora do uso industrial; o motor
-   * recusa esse recorte). Verificação: Tab. 4 (p.8), em μPa·s. */
-  var VISC = { TR: 647.096, RHOR: 322, MUR: 1e-6, ESC0: 100,
-    H0: [1.67752, 2.20462, 0.6366564, -0.241605],
-    H1: [ /* [i][j], i = 0..5, j = 0..6 (zeros = "identicamente nulos", nota da Tab. 2) */
-      [5.20094e-1, 2.22531e-1, -2.81378e-1, 1.61913e-1, -3.25372e-2, 0, 0],
-      [8.50895e-2, 9.99115e-1, -9.06851e-1, 2.57399e-1, 0, 0, 0],
-      [-1.08374, 1.88797, -7.72479e-1, 0, 0, 0, 0],
-      [-2.89555e-1, 1.26613, -4.89837e-1, 0, 6.98452e-2, 0, -4.35673e-3],
-      [0, 0, -2.57040e-1, 0, 0, 8.72102e-3, 0],
-      [0, 1.20573e-1, 0, 0, 0, 0, -5.93264e-4]],
-    CRIT_T: [645.91, 650.77], CRIT_RHO: [245.8, 405.3] };
-  /* Ar seco como gás ideal — U.S. Standard Atmosphere, 1976 (NOAA/NASA/USAF, NASA-TM-X-74335, ntrs.nasa.gov):
-   *   R* = 8,31432·10³ J/(kmol·K) e M0 = 28,9644 kg/kmol (Tab. 3 e Eq. 1) → R = R* ÷ M0;
-   *   viscosidade dinâmica pela lei de Sutherland, Eq. (51): μ = β·T^1,5/(T + S), β = 1,458·10⁻⁶ kg/(s·m·K^½),
-   *   S = 110,4 K. Gás ideal (Z = 1): premissa declarada (ar até ~1 MPa, Z ≈ 1). */
-  var AR = { RU: 8.31432e3, M: 28.9644, BETA: 1.458e-6, S: 110.4, EXP: 1.5 };
-  /* Conversões por DEFINIÇÃO (SI Brochure, BIPM 9ª ed.): 0 °C = 273,15 K; 1 cSt = 10⁻⁶ m²/s; 1 GPa = 10⁹ Pa;
-   * 1 MPa = 10⁶ Pa; 1 kgf/cm² = 9,80665 N / 10⁻⁴ m² = 98,0665 kPa (kgf = 1 kg·gn). */
-  var K0 = 273.15, CST = 1e-6, GPA = 1e9, MPA_PA = 1e6, KGF_CM2_KPA = 98.0665;
-  /* milímetro de coluna d'água CONVENCIONAL = 9,80665 Pa (ρ = 1000 kg/m³ × gn; ISO 80000-4 / NIST SP 811 B.8); 1 mbar = 0,1 kPa */
-  var MMCA_PA = 9.80665, MBAR_KPA = 0.1;
-  /* caloria internacional (IT) = 4,1868 J (5ª Conf. Int. sobre Propriedades do Vapor, 1956; NIST SP 811 B.8): 1 kW = 3600/4,1868 kcal/h */
-  var KJ_KCAL = 4.1868;
-  /* Mecânica:
-   *  · Darcy-Weisbach / Colebrook: HidHidraulica (com as referências lá).
-   *  · Escoamento isotérmico de gás ideal em conduto (Shapiro, "The Dynamics and Thermodynamics of Compressible
-   *    Fluid Flow", 1953, cap. 6; Crane TP-410, cap. 1, "isothermal flow"): p1² − p2² = G²·R·T·[f·L/D + 2·ln(p1/p2)],
-   *    G = ṁ/A. Resolvido por ponto fixo em p2.
-   *  · Vapor: Darcy por partes (N_PARTES por trecho), massa específica da IF97 na pressão média da parte.
-   *  · Barlow (tensão circunferencial de casca fina): σ = P·D/(2·t) → t = P·D/(2·S·E) com D externo (lado seguro).
-   *  · Joukowsky (1898): Δp = ρ·a·Δv, se o fechamento tc ≤ 2L/a; Michaud (1878): Δp = 2·ρ·L·v/tc, se mais lento.
-   *  · Celeridade (Korteweg, 1878; Wylie & Streeter, "Fluid Transients", eq. 2.3.15, tubo de parede fina com
-   *    juntas de dilatação, c1 = 1): a = √((K/ρ)/(1 + K·D/(E·e))); K = ρ·w² (w = velocidade do som).
-   *  · Dilatação linear ΔL = α·L·ΔT. Lira pelo BALANÇO GUIADO (viga engastada-guiada, M = 6·E·I·δ/L²,
-   *    σ = M·(D/2)/I → L = √(3·E·D·δ/σ)) — "guided cantilever" de M. W. Kellogg Co., "Design of Piping Systems", 1956. */
-  var N_PARTES = 20, TOL = 1e-10, MAX_IT = 200, COEF_LIRA = 3;
-  /* hid:fisica-fim */
-
-  function sumIF(n, f) { var s = 0; for (var i = 0; i < n; i++) s += f(i); return s; }
-
-  /* ---------- IF97 região 4 (saturação) ---------- */
-  /* hid:fisica-inicio — IF97 Eq. (30) e (31), p.33-35: índices n1…n10 da Tab. 34 (n[0]…n[9]) */
-  function psat(TK) {   /* MPa */
-    var n = IF.R4, th = TK + n[8] / (TK - n[9]);
-    var A = th * th + n[0] * th + n[1], B = n[2] * th * th + n[3] * th + n[4], C = n[5] * th * th + n[6] * th + n[7];
-    return Math.pow(2 * C / (-B + Math.sqrt(B * B - IF.QUARTA * A * C)), IF.QUARTA);
-  }
-  function tsat(pMPa) {  /* K */
-    var n = IF.R4, be = Math.pow(pMPa, 1 / IF.QUARTA);
-    var E = be * be + n[2] * be + n[5], F = n[0] * be * be + n[3] * be + n[6], G = n[1] * be * be + n[4] * be + n[7];
-    var D = 2 * G / (-F - Math.sqrt(F * F - IF.QUARTA * E * G));
-    return (n[9] + D - Math.sqrt((n[9] + D) * (n[9] + D) - IF.QUARTA * (n[8] + n[9] * D))) / 2;
-  }
-  /* hid:fisica-fim */
-  function pB23(TK) { return IF.B23[0] + IF.B23[1] * TK + IF.B23[2] * TK * TK; }
-
-  /* ---------- IF97 região 1 (líquido) ---------- */
-  function regiao1(pMPa, TK) {
-    var c = IF.R1, pi = pMPa / c.PS, tau = c.TS / TK, a = c.A - pi, b = tau - c.B, n = c.N.length;
-    var g = sumIF(n, function (i) { return c.N[i] * Math.pow(a, c.I[i]) * Math.pow(b, c.J[i]); });
-    var gp = sumIF(n, function (i) { return -c.N[i] * c.I[i] * Math.pow(a, c.I[i] - 1) * Math.pow(b, c.J[i]); });
-    var gpp = sumIF(n, function (i) { return c.N[i] * c.I[i] * (c.I[i] - 1) * Math.pow(a, c.I[i] - 2) * Math.pow(b, c.J[i]); });
-    var gt = sumIF(n, function (i) { return c.N[i] * Math.pow(a, c.I[i]) * c.J[i] * Math.pow(b, c.J[i] - 1); });
-    var gtt = sumIF(n, function (i) { return c.N[i] * Math.pow(a, c.I[i]) * c.J[i] * (c.J[i] - 1) * Math.pow(b, c.J[i] - 2); });
-    var gpt = sumIF(n, function (i) { return -c.N[i] * c.I[i] * Math.pow(a, c.I[i] - 1) * c.J[i] * Math.pow(b, c.J[i] - 1); });
-    var RT = IF.R * TK, v = pi * gp * RT / (pMPa * 1000);
-    var w2 = RT * 1000 * gp * gp / ((gp - tau * gpt) * (gp - tau * gpt) / (tau * tau * gtt) - gpp);
-    return { regiao: 1, v: v, rho: 1 / v, h: tau * gt * RT, u: RT * (tau * gt - pi * gp), s: IF.R * (tau * gt - g),
-             cp: -IF.R * tau * tau * gtt, w: Math.sqrt(w2) };
-  }
-  /* ---------- IF97 região 2 (vapor) ---------- */
-  function regiao2(pMPa, TK) {
-    var c = IF.R2, pi = pMPa / c.PS, tau = c.TS / TK, b = tau - c.B, n = c.N.length, n0 = c.N0.length;
-    var g0 = Math.log(pi) + sumIF(n0, function (i) { return c.N0[i] * Math.pow(tau, c.J0[i]); });
-    var g0t = sumIF(n0, function (i) { return c.N0[i] * c.J0[i] * Math.pow(tau, c.J0[i] - 1); });
-    var g0tt = sumIF(n0, function (i) { return c.N0[i] * c.J0[i] * (c.J0[i] - 1) * Math.pow(tau, c.J0[i] - 2); });
-    var gr = sumIF(n, function (i) { return c.N[i] * Math.pow(pi, c.I[i]) * Math.pow(b, c.J[i]); });
-    var grp = sumIF(n, function (i) { return c.N[i] * c.I[i] * Math.pow(pi, c.I[i] - 1) * Math.pow(b, c.J[i]); });
-    var grpp = sumIF(n, function (i) { return c.N[i] * c.I[i] * (c.I[i] - 1) * Math.pow(pi, c.I[i] - 2) * Math.pow(b, c.J[i]); });
-    var grt = sumIF(n, function (i) { return c.N[i] * Math.pow(pi, c.I[i]) * c.J[i] * Math.pow(b, c.J[i] - 1); });
-    var grtt = sumIF(n, function (i) { return c.N[i] * Math.pow(pi, c.I[i]) * c.J[i] * (c.J[i] - 1) * Math.pow(b, c.J[i] - 2); });
-    var grpt = sumIF(n, function (i) { return c.N[i] * c.I[i] * Math.pow(pi, c.I[i] - 1) * c.J[i] * Math.pow(b, c.J[i] - 1); });
-    var RT = IF.R * TK, v = pi * (1 / pi + grp) * RT / (pMPa * 1000);
-    var num2 = 1 + 2 * pi * grp + pi * pi * grp * grp;
-    var den = (1 - pi * pi * grpp) + (1 + pi * grp - tau * pi * grpt) * (1 + pi * grp - tau * pi * grpt) / (tau * tau * (g0tt + grtt));
-    return { regiao: 2, v: v, rho: 1 / v, h: RT * tau * (g0t + grt), u: RT * (tau * (g0t + grt) - pi * (1 / pi + grp)),
-             s: IF.R * (tau * (g0t + grt) - (g0 + gr)), cp: -IF.R * tau * tau * (g0tt + grtt), w: Math.sqrt(RT * 1000 * num2 / den) };
-  }
-  /* região pelo par (p, T); null + motivo fora das regiões 1 e 2 */
-  function regiao(pMPa, TK) {
-    if (!(pMPa > 0) || !(TK > 0)) return { regiao: null, motivo: "pressão e temperatura absolutas positivas" };
-    if (TK < IF.T_MIN || TK > IF.T_R2_MAX || pMPa > IF.P_MAX) return { regiao: null, motivo: "fora da faixa da IAPWS-IF97 (273,15 a 1073,15 K, até 100 MPa)" };
-    if (TK <= IF.T_R1_MAX) return { regiao: pMPa >= psat(TK) ? 1 : 2 };
-    if (TK <= IF.T_B23_MAX && pMPa > pB23(TK)) return { regiao: null, motivo: "região 3 da IF97 (perto do ponto crítico) não implementada" };
-    return { regiao: 2 };
-  }
-  function if97(pMPa, TK) {
-    var r = regiao(pMPa, TK);
-    if (!r.regiao) return { ok: false, motivo: r.motivo };
-    var p = r.regiao === 1 ? regiao1(pMPa, TK) : regiao2(pMPa, TK);
-    p.ok = true; return p;
-  }
-  /* viscosidade da água/vapor, IAPWS 2008 sem o fator crítico (Pa·s) */
-  function viscosidadeAgua(TK, rho) {
-    var Tb = TK / VISC.TR, rb = rho / VISC.RHOR;
-    var d0 = sumIF(VISC.H0.length, function (i) { return VISC.H0[i] / Math.pow(Tb, i); });
-    var mu0 = VISC.ESC0 * Math.sqrt(Tb) / d0, s = 0;
-    for (var i = 0; i < VISC.H1.length; i++) {
-      var si = 0;
-      for (var j = 0; j < VISC.H1[i].length; j++) si += VISC.H1[i][j] * Math.pow(rb - 1, j);
-      s += Math.pow(1 / Tb - 1, i) * si;
-    }
-    var critico = TK > VISC.CRIT_T[0] && TK < VISC.CRIT_T[1] && rho > VISC.CRIT_RHO[0] && rho < VISC.CRIT_RHO[1];
-    return { mu: VISC.MUR * mu0 * Math.exp(rb * s), critico: critico };
-  }
-  /* ar seco, gás ideal */
-  function ar(pAbsKpa, TC) {
-    var T = TC + K0, R = AR.RU / AR.M, rho = pAbsKpa * 1000 / (R * T), mu = AR.BETA * Math.pow(T, AR.EXP) / (T + AR.S);
-    return { R: R, rho: rho, mu: mu, nu: mu / rho, T_K: T };
-  }
-
-  /* ---------- perdas ---------- */
-  /* gás ideal isotérmico: devolve p2 (kPa abs) ou null se o trecho não sustenta a vazão */
-  /* g(p2) = p1² − p2² − k·[fL/D + 2·ln(p1/p2)], k = G²RT. g(p1) = −k·fL/D < 0 e g cresce quando p2 desce até
-     p2² = k (velocidade = √(RT): bloqueio do escoamento isotérmico). Há solução subsônica só se g(√k) ≥ 0;
-     ⚠ a outra raiz (abaixo de √k) é o ramo supersônico — sem sentido físico numa rede, por isso a bisseção
-     fica no intervalo (√k, p1). */
-  function isotermico(p1Kpa, mDot, D, fLD, R, TK) {
-    var A = HH().area(D), Gm = mDot / A, p1 = p1Kpa * 1000, k = Gm * Gm * R * TK, lo = Math.sqrt(k), hi = p1, i;
-    if (!(mDot > 0)) return p1Kpa;
-    function g(p2) { return p1 * p1 - p2 * p2 - k * (fLD + 2 * Math.log(p1 / p2)); }
-    if (!(lo < p1) || g(lo) < 0) return null;
-    for (i = 0; i < MAX_IT; i++) {
-      var m = (lo + hi) / 2;
-      if (g(m) > 0) lo = m; else hi = m;
-      if (hi - lo <= TOL * p1) break;
-    }
-    return (lo + hi) / 2 / 1000;
-  }
-
-  /* NBR 15526 Anexo B (coeficientes P vêm da tabela gas.15526.formulas/limites): perda do trecho (kPa)
-     a = { gas: "gn"|"glp", pMan (kPa man.), pAbs (kPa abs), S, L (m, com Leq), Q (m³/h a 20 °C/1 atm), D (mm) } */
-  function perda15526(P, a) {
-    if (a.pMan > P.lim) { var q2 = a.pAbs * a.pAbs - P.b11c * a.S * a.L * Math.pow(a.Q, P.b11q) / Math.pow(a.D, P.b11d); return { formula: "B.1.1", dp: q2 > 0 ? a.pAbs - Math.sqrt(q2) : null }; }
-    if (a.gas === "gn") return { formula: "B.1.2 a (GN)", dp: Math.pow(Math.pow(a.Q, P.gq) / P.gc, 1 / P.gr) * Math.pow(a.S, P.gs) * a.L / Math.pow(a.D, P.gd) };
-    return { formula: "B.1.2 b (GLP)", dp: P.lc * a.S * a.L * Math.pow(a.Q, P.lq) / Math.pow(a.D, P.ld) };
-  }
-  /* Anexo E: F (%) pela potência C (kcal/h); linhas da tabela gas.15526.simultaneidade */
-  function simult15526(C, linhas) {
-    var l = arr(linhas).filter(function (x) { return (x.c_de == null || C >= x.c_de) && (x.c_ate == null || C < x.c_ate); })[0];
-    if (!l) return null;
-    return l.f_constante != null ? l.f_constante : 100 / (1 + l.k * Math.pow(C / l.divisor - l.c0, l.expoente));
-  }
-
-  /* ================================================================ MOTOR */
-  var SIS = "industrial";
-  var KBASE = {
-    vel: "ind.velocidade.recomendada", perda: "ind.perda.admissivel", rug: "ind.material.rugosidade",
-    E: "ind.material.elasticidade", alfa: "ind.material.dilatacao", S: "ind.material.tensao_admissivel",
-    fat: "ind.tubo.b31_3_fatores", fixos: "ind.dilatacao.pontos_fixos", ft: "ind.dilatacao.fator_ft", g15: "gas.15526.", gnVisc: "ind.gas.viscosidade_metano", glpVisc: "ind.gas.viscosidade_propano", oleo: "ind.oleo.propriedades",
-    oleoK: "ind.oleo.compressibilidade", gas: "ind.gas.propriedades", ar: "ind.ar.criterios", res: "ind.ar.reservatorio",
-    tubo: "ind.tubo."
-  };
-  /* material da rede → tabela de tubos e linha de tensão admissível (especificação padrão: premissa) */
-  var MATERIAIS = {
-    aco_carbono: { tabela: "aco_carbono", nome: "Aço carbono (ASME B36.10M)", barlow: true, espec: "A106 Gr B" },
-    inox:        { tabela: "inox", nome: "Aço inoxidável (ASME B36.19M)", barlow: true, espec: "A312 TP304" },
-    cobre:       { tabela: "cobre", nome: "Cobre (NBR 13206)", barlow: false },
-    pead:        { tabela: "pead_pe100", nome: "PEAD PE 100", barlow: false }
-  };
-  var LIQ = { agua: 1, oleo: 1 }, GAS = { ar: 1, gn: 1, glp: 1, gas_ideal: 1 };
-
-  /* ESCOLHA DA NORMA DO GÁS COMBUSTÍVEL — NBR 15526 (residencial) × NBR 15358 (comercial e industrial). Pelo que o RT informou:
-       1) ent.gas.norma = "15526" | "15358" (decisão explícita);
-       2) senão ent.gas.uso: "residencial" → 15526; "comercial" | "industrial" | "nao_residencial" → 15358;
-       3) senão (uso não informado ou não reconhecido): 15526 PROVISÓRIA + `pendencia` ("informe o uso"). A pressão NÃO escolhe a norma: só confere a
-          coerência (residencial acima de 150 kPa = fora do escopo da 15526).
-     ⚠ POR QUÊ: a 15526 só vale para uso residencial até 150 kPa. Forno, caldeira e fogão industrial são da 15358 (até 400 kPa): perda máxima de
-       20 % (não 30 %) no trecho que alimenta regulador, ensaio a 1,5 × a pressão de trabalho por 60 min (não 2 etapas), válvula de bloqueio em
-       CADA ponto de consumo (sem a dispensa de 3 m) e sem Anexo D/E. Antes o motor calculava tudo pela 15526 e só avisava "projeto pela norma
-       industrial". Devolve null quando o fluido não é gás combustível. */
-  var NORMA_GAS = {
-    "15526": { norma: "15526", prefixo: "gas.15526.", it: { param: "6.3", vel: "6.3", perda: "6.3", pmax: "6.2", formulas: "Anexo B", ensaio: "8.1", valvula: "7.4", seg: "Tabela 2" } },
-    "15358": { norma: "15358", prefixo: "gas.15358.", it: { param: "6.4", vel: "A.1 c)", perda: "A.1 a), b)", pmax: "6.1", formulas: "Anexo A", ensaio: "8.2", valvula: "7.4", seg: "Tabela 3" } }
-  };
-  var USO_NAO_RESIDENCIAL = { comercial: 1, industrial: 1, nao_residencial: 1 };
-  function normaGas(ent) {
-    var F = (ent && ent.fluido) || {}, G = (ent && ent.gas) || {}, tipo = String(F.tipo || "").toLowerCase();
-    if (tipo !== "gn" && tipo !== "glp") return null;
-    var uso = String(G.uso || "").toLowerCase().replace(/[áàâã]/g, "a").replace(/[éê]/g, "e").replace(/í/g, "i").replace(/[óôõ]/g, "o").replace(/ú/g, "u").replace(/ç/g, "c").replace(/[\s-]+/g, "_"), expl = String(G.norma || "").replace(/\D/g, ""), pOp = num(F.pressao_kPa, null), r = null, base = null;
-    if (expl === "15526" || expl === "15358") { base = NORMA_GAS[expl]; r = { origem: "norma", motivo: "norma informada pelo RT (gas.norma = " + expl + ")" }; }
-    else if (uso === "residencial") { base = NORMA_GAS["15526"]; r = { origem: "uso", motivo: "uso residencial (gas.uso)" }; }
-    else if (USO_NAO_RESIDENCIAL[uso]) { base = NORMA_GAS["15358"]; r = { origem: "uso", motivo: "uso " + uso.replace(/_/g, " ") + " (gas.uso): rede interna de instalação NÃO residencial" }; }
-    else {
-      /* ⚠ revisão P14 (11/12/2026): o ESCOPO é definido pelo USO, nunca pela pressão (a 15358 diz que não vale para uso residencial; a 15526, que só vale para ele).
-         Sem uso (ou uso não reconhecido) o motor mantém a 15526 só para não parar o cálculo, mas NÃO fica calado: devolve `pendencia` e o aviso aparece no resultado e no memorial. */
-      base = NORMA_GAS["15526"]; r = { origem: "padrao", motivo: "uso " + (uso ? "\"" + uso + "\" não reconhecido" : "não informado") + ": 15526 provisória (padrão do motor), sem a norma confirmada" };
-    }
-    var pendencia = null;
-    if (!uso) pendencia = "informe o uso da instalação (residencial, comercial ou industrial): ele define a norma (15526 residencial; 15358 comercial/industrial)";
-    else if (uso !== "residencial" && !USO_NAO_RESIDENCIAL[uso]) pendencia = "uso \"" + uso.replace(/_/g, " ") + "\" não reconhecido: informe residencial, comercial ou industrial (instalação mista: decidir por parte da rede)";
-    var conflito = null;
-    if (base.norma === "15526" && USO_NAO_RESIDENCIAL[uso]) conflito = "gas.norma = 15526 com uso " + uso.replace(/_/g, " ") + ": a NBR 15526 não vale para uso não residencial (escopo da 15358)";
-    if (base.norma === "15358" && uso === "residencial") conflito = "gas.norma = 15358 com uso residencial: a NBR 15358 não vale para uso residencial (escopo da 15526)";
-    return { norma: base.norma, prefixo: base.prefixo, it: base.it, origem: r.origem, motivo: r.motivo, conflito: conflito, pendencia: pendencia, uso: uso || null };
-  }
-
-  function calcular(ent, ctx0) {
-    ent = ent || {};
-    var N = NR(), H = HH();
-    var NG = normaGas(ent) || { norma: "15526", prefixo: "gas.15526.", it: NORMA_GAS["15526"].it, origem: "padrao", motivo: "", conflito: null, pendencia: null, uso: null }, NGL = "NBR " + NG.norma, K = Object.create(KBASE);
-    K.g15 = NG.prefixo;
-    var base = ctx0 || N.contexto();
-    var minhas = [];
-    function reg(chave, motivo, uso) {
-      var p = minhas.filter(function (x) { return x.chave === chave; })[0];
-      if (!p) { p = { chave: chave, motivo: motivo, usadoEm: [] }; minhas.push(p); }
-      if (uso && p.usadoEm.indexOf(uso) < 0) p.usadoEm.push(uso);
-    }
-    var ctx = {
-      fixture: base.fixture,
-      consulta: function (c, f, col, uso) { var r = base.consulta(c, f, col, uso); if (!r.ok) reg(r.ref || c, r.motivo, uso); return r; },
-      linhas: function (c, f, uso) { var r = base.linhas(c, f, uso); if (!r) reg(c, "tabela " + c + " indisponível", uso); return r; },
-      pendencia: function (c, m, uso) { base.pendencia(c, m, uso); reg(c, m, uso); }
-    };
-    var out = { versao: 1, sistema: SIS, status: "pendente", ok: false, fixture: !!base.fixture,
-                fluido: null, metodo: null, servico: ent.servico || null, material: ent.material || null,
-                trechos: [], consumidores: [], arComprimido: null, golpe: [], dilatacao: [],
-                premissas: [], verificacoes: [], avisos: [], problemas: [], pendencias: [], normas: [],
-                ops: [], opsDesfazer: [], aplicavel: !!(dep("BimInst", "./biminst.js") && dep("BimInst", "./biminst.js").SISTEMAS && dep("BimInst", "./biminst.js").SISTEMAS.industrial), patch: "docs/hidro/PATCH-BIMINST-INDUSTRIAL.md", resumo: null };
-
-    function fonteDe(chave, detalhe, linha) {
-      var f = N.fonte(chave); if (!f) return null;
-      var o = { chave: f.chave, norma: f.norma, edicao: f.edicao, doc: f.doc, url: f.url, pagina: f.pagina, tabela: (f.tabela || "") + (detalhe ? " — " + detalhe : ""), tipo: f.tipo };
-      if (linha && linha.fonte && typeof linha.fonte === "object") Object.keys(linha.fonte).forEach(function (k) { if (linha.fonte[k] != null && linha.fonte[k] !== "") o[k] = linha.fonte[k]; });
-      return o;
-    }
-    var FISICA = {
-      if97: { doc: "IAPWS R7-97(2012) — IAPWS-IF97", url: "https://iapws.org/technical-guidance/release/IF97-Rev", tipo: "primaria" },
-      visc: { doc: "IAPWS R12-08 — viscosidade da água (2008)", url: "https://iapws.org/technical-guidance/release/viscosity", tipo: "primaria" },
-      crc: { doc: "CRC Handbook of Chemistry and Physics, 97ª ed. (via HidHidraulica)", tipo: "primaria" },
-      ar: { doc: "U.S. Standard Atmosphere 1976 (gás ideal + Sutherland)", tipo: "primaria" },
-      mec: { doc: "mecânica dos fluidos/resistência dos materiais (fórmula física, referência no código)", tipo: "primaria" }
-    };
-    function premissa(item, valor, origem, fonte) { if (!out.premissas.some(function (p) { return p.item === item; })) out.premissas.push({ item: item, valor: valor, origem: origem || "padrao_motor", fonte: fonte || null }); }
-    function verif(alvo, nome, valor, limite, unidade, ok, passos, fonte, sentido) {
-      var eta = null;
-      if (ok !== null && valor != null && limite != null && isFinite(valor) && isFinite(limite)) eta = sentido === "min" ? (valor > 0 ? limite / valor : null) : (limite > 0 ? valor / limite : null);
-      var v = { id: "ind-v" + out.verificacoes.length, sistema: SIS, alvo: alvo, nome: nome, valor: valor, limite: limite, unidade: unidade || "", eta: eta,
-                ok: ok, status: ok === null ? "pendente" : (ok ? "ok" : "reprovado"), passos: passos || [], fonte: fonte || null };
-      out.verificacoes.push(v); return v;
-    }
-    function aviso(grav, texto, elementos, corrigir) {
-      var c = corrigir || { texto: "revisar com o RT" };
-      out.avisos.push({ id: "ind-" + out.avisos.length, sistema: SIS, gravidade: grav, texto: texto, elementos: elementos || [], corrigir: c });
-      out.problemas.push({ texto: texto, elementos: elementos || [], acao: c });
-    }
-    /* tabela OPCIONAL: ausente não vira pendência (há outra via, ex. valor do RT); presente entra em normas[] */
-    function opcional(chave, filtro, col) { var c = N.consulta(chave, filtro, col); if (c.ok) base.consulta(chave, filtro, col); return c; }
-    function tab(chave, filtro, uso) { var ls = ctx.linhas(chave, null, uso); if (!ls) return null; return filtro ? ls.filter(function (l) { return Object.keys(filtro).every(function (k) { return String(l[k]) === String(filtro[k]); }); }) : ls; }
-
-    /* ------------------------------------------------------------ 1. FLUIDO */
-    var F = ent.fluido || {}, tipo = String(F.tipo || "").toLowerCase();
-    var R = ent.rede || {}, nos = R.nos || {};
-    var G15 = tipo === "gn" || tipo === "glp";   /* gás combustível: NBR 15526 (residencial, até 150 kPa) ou NBR 15358 (não residencial, até 400 kPa) — ver normaGas */
-    var altitude = num(ent.altitude_m, null);
-    if (altitude == null) { altitude = 0; premissa("altitude do local", "0 m (nível do mar) — não informada", "padrao_motor"); }
-    function cota(n) { var o = nos[n] || {}; return num(o.cota, num(o.y, 0)); }
-    /* pressão MANOMÉTRICA = absoluta − atmosfera NA COTA DO NÓ (ISO 2533): é o que dá o ganho de pressão do gás leve
-       que sobe (a NBR 15526 via SIGA p.130 cita 0,05 mbar/m para GN — a física (ρ_ar − ρ_gás)·g·Δz dá o mesmo) */
-    function pAtmNo(n) { return H.pressaoAtmosferica(altitude + cota(n)); }
-    var pAtm0 = pAtmNo(R.origem);   /* na origem (entrada do compressor, saída da caldeira, regulador) */
-    var TC = num(F.temperatura_C, null), pOrig = num(F.pressao_kPa, null);   /* manométrica na origem */
-    var ambiente_C = num(ent.temperaturaAmbiente_C, TC);
-    var estado = null;
-    if (!tipo) ctx.pendencia("entrada.industrial.fluido.tipo", "fluido não informado (agua, vapor, ar, oleo, gn, glp, gas_ideal)", "fluido");
-    if (TC == null && (tipo !== "vapor" || F.estado === "superaquecido")) ctx.pendencia("entrada.industrial.fluido.temperatura_C", "temperatura de operação não informada", "fluido");
-    if (pOrig == null) ctx.pendencia("entrada.industrial.fluido.pressao_kPa", "pressão (manométrica) na origem não informada", "fluido");
-    if (LIQ[tipo]) estado = "liquido"; else if (GAS[tipo]) estado = "gas"; else if (tipo === "vapor") estado = "vapor";
-    out.metodo = estado === "liquido" ? "Darcy-Weisbach + Colebrook-White (líquido incompressível, ρ e μ na temperatura de operação)"
-               : G15 ? (NG.norma === "15358" ? "ABNT NBR 15358:2020 Anexo A (A.1.2 até 7,5 kPa; A.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)" : "ABNT NBR 15526:2012 Anexo B (B.1.2 até 7,5 kPa; B.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)")
-               : estado === "gas" ? "escoamento isotérmico compressível de gás ideal (p1² − p2² = G²RT[fL/D + 2·ln(p1/p2)]; Shapiro 1953 / Crane TP-410)"
-               : estado === "vapor" ? "Darcy-Weisbach por partes (" + N_PARTES + " por trecho) com ρ e μ do vapor pela IAPWS-IF97/IAPWS 2008 na pressão local" : null;
-
-    /* propriedades na pressão absoluta pAbs (kPa) — devolve null + pendência quando falta dado */
-    var gasDef = null, oleoK = null;
-    function props(pAbs, uso) {
-      if (estado === "liquido" && tipo === "agua") {
-        if (TC == null) return null;
-        var TK = TC + K0, sat = psat(TK) * 1000;
-        if (pAbs != null && pAbs < sat) { ctx.pendencia("fluido.agua.saturacao", "água a " + fx(TC) + " °C vaporiza abaixo de " + fx(sat) + " kPa abs (IF97 reg. 4): a pressão do trecho cai abaixo disso — risco de flash/cavitação", uso); }
-        var r1 = if97(Math.max(pAbs || 0, sat) / 1000, TK), a = H.agua(TC), crc = !a.foraDaTabela;
-        if (!r1.ok) { ctx.pendencia("fluido.agua", r1.motivo, uso); return null; }
-        var rho = crc ? a.rho : r1.rho, mu = crc ? a.mu : viscosidadeAgua(TK, r1.rho).mu;
-        return { rho: rho, mu: mu, nu: mu / rho, pv_kpa: sat, w: r1.w, K: rho * r1.w * r1.w, T_K: TK,
-                 fonte: crc ? FISICA.crc : FISICA.if97, origem: crc ? "CRC (HidHidraulica.agua)" : "IAPWS-IF97 reg. 1 + IAPWS 2008" };
-      }
-      if (estado === "liquido" && tipo === "oleo") {
-        if (!F.nome) { ctx.pendencia("entrada.industrial.fluido.nome", "óleo sem o nome da linha da tabela " + K.oleo + " (ficha do fabricante)", uso); return null; }
-        var ls = tab(K.oleo, { fluido: F.nome }, uso); if (!ls) return null;
-        ls = ls.filter(function (l) { return num(l.T_C, null) != null && num(l.rho_kg_m3, null) != null && num(l.nu_cSt, null) != null; }).sort(function (x, y) { return x.T_C - y.T_C; });
-        var lo = null, hi = null;
-        ls.forEach(function (l) { if (l.T_C <= TC) lo = l; if (hi == null && l.T_C >= TC) hi = l; });
-        if (!lo || !hi) { ctx.pendencia(K.oleo + "[" + F.nome + "]", "temperatura " + fx(TC) + " °C fora da faixa da ficha de " + F.nome + " (sem extrapolação)", uso); return null; }
-        var s = hi.T_C === lo.T_C ? 0 : (TC - lo.T_C) / (hi.T_C - lo.T_C);
-        var rhoO = lo.rho_kg_m3 + (hi.rho_kg_m3 - lo.rho_kg_m3) * s;
-        /* viscosidade: interpolação LOG-linear entre as linhas da ficha (premissa declarada; nunca extrapola) */
-        var nuO = Math.exp(Math.log(lo.nu_cSt) + (Math.log(hi.nu_cSt) - Math.log(lo.nu_cSt)) * s) * CST;
-        premissa("viscosidade do óleo entre linhas da ficha", "interpolação log-linear em T entre " + lo.T_C + " e " + hi.T_C + " °C", "padrao_motor");
-        var kk = oleoK === null ? (oleoK = (function () { var c = opcional(K.oleoK, { fluido: F.nome }, "K_GPa"); return c.ok ? c : false; })()) : oleoK;
-        return { rho: rhoO, mu: nuO * rhoO, nu: nuO, pv_kpa: num(lo.pv_kPa, null), K: kk ? kk.valor * GPA : null, w: kk ? Math.sqrt(kk.valor * GPA / rhoO) : null,
-                 T_K: TC + K0, fonte: fonteDe(K.oleo, F.nome, lo), origem: "ficha do fabricante (" + K.oleo + ")" };
-      }
-      if (estado === "vapor") {
-        if (pAbs == null) return null;
-        if (F.estado === "superaquecido" && TC == null) return null;
-        var pM = pAbs / 1000, ts = tsat(pM), Tv = F.estado === "superaquecido" ? TC + K0 : ts;
-        /* ⚠ acima de 623,15 K a linha de saturação está na REGIÃO 3 da IF97 (não implementada): forçar a região 2 ali dava
-           ~1 % de erro calado (REVISAO-IND-SOLAR-FINAIS B1) */
-        if (!(pM <= IF.R1.PS) || ts > IF.T_R1_MAX) { ctx.pendencia("fluido.vapor.regiao3", "vapor a " + fx(pAbs) + " kPa abs: saturação na região 3 da IF97 (acima de 16,53 MPa), não implementada", uso); return null; }
-        if (F.estado === "superaquecido" && !(Tv > ts)) { ctx.pendencia("fluido.vapor.superaquecimento", "vapor superaquecido a " + fx(TC) + " °C abaixo da saturação (" + fx(ts - K0) + " °C) em " + fx(pAbs) + " kPa abs", uso); return null; }
-        var r2 = if97(pM, Tv);
-        if (!r2.ok || r2.regiao !== 2) {
-          /* ⚠ na saturação exata a região 1 pode ganhar pelo arredondamento: o vapor saturado seco é o limite da região 2 */
-          r2 = Tv <= ts + TOL ? regiao2(pM, Tv) : null;
-          if (!r2) { ctx.pendencia("fluido.vapor", "estado fora das regiões 1/2 da IF97 a " + fx(pAbs) + " kPa abs", uso); return null; }
-        }
-        var vv = viscosidadeAgua(Tv, r2.rho);
-        if (vv.critico) { ctx.pendencia("fluido.vapor.viscosidade_critica", "estado no recorte crítico da IAPWS 2008 (§2.7): o fator μ̄2 não é desprezível e não está implementado", uso); return null; }
-        return { rho: r2.rho, mu: vv.mu, nu: vv.mu / r2.rho, T_K: Tv, Tsat_C: ts - K0, h: r2.h, w: r2.w, fonte: FISICA.if97, origem: "IAPWS-IF97 reg. 2/4 + IAPWS 2008" };
-      }
-      if (estado === "gas") {
-        if (TC == null || pAbs == null) return null;
-        if (tipo === "ar") { var a2 = ar(pAbs, TC); return { rho: a2.rho, mu: a2.mu, nu: a2.nu, R: a2.R, T_K: a2.T_K, fonte: FISICA.ar, origem: "ar seco — gás ideal + Sutherland" }; }
-        if (!gasDef) gasDef = definirGas(uso);
-        if (!gasDef.ok) return null;
-        var rhoG = pAbs * 1000 / (gasDef.R * (TC + K0));
-        return { rho: rhoG, mu: gasDef.mu, nu: gasDef.mu != null ? gasDef.mu / rhoG : null, S: gasDef.S, R: gasDef.R, T_K: TC + K0, fonte: gasDef.fonte, origem: gasDef.origem };
-      }
-      return null;
-    }
-    /* gás combustível ou genérico: massa molar e viscosidade com fonte (tabela) ou da entrada com a fonte */
-    function definirGas(uso) {
-      var M = num(F.massaMolar_kg_kmol, null), mu = num(F.viscosidade_Pa_s, null), fonte = F.fonte ? { doc: String(F.fonte), tipo: "secundaria" } : null, origem = "entrada (RT)";
-      if (G15) {
-        /* S e PCI: 6.3 da NBR 15526 (padrão) ou os da distribuidora COM a fonte */
-        var lp = (tab(K.g15 + "parametros", { gas: tipo }, uso) || [])[0], Sx = num(F.densidadeRelativa, null), pci = num(F.pci_kcal_m3, null);
-        if (Sx != null && F.fonte) premissa("densidade relativa do " + tipo, Sx + " (distribuidora: " + F.fonte + ")", "entrada"); else Sx = lp ? num(lp.densidade_relativa, null) : null;
-        if (pci != null && F.fonte) premissa("PCI do " + tipo, pci + " kcal/m³ (distribuidora: " + F.fonte + ")", "entrada"); else pci = lp ? num(lp.pci_kcal_m3, null) : null;
-        if (Sx == null) { ctx.pendencia(K.g15 + "parametros[" + tipo + "]", "densidade relativa do gás sem fonte", uso); return { ok: false }; }
-        M = Sx * AR.M; fonte = fonteDe(K.g15 + "parametros", NG.it.param, lp); origem = K.g15 + "parametros (M = S·M_ar)";
-        /* viscosidade (só para a CONFERÊNCIA por Darcy): metano p/ GN, propano p/ GLP (NIST) — premissa */
-        var kv = tipo === "gn" ? K.gnVisc : K.glpVisc;
-        if (mu == null && TC != null) {
-          var lv = (N.linhas(kv) || []).slice().sort(function (a, b) { return a.T_C - b.T_C; });
-          for (var iv = 1; iv < lv.length; iv++) if (lv[iv - 1].T_C <= TC && lv[iv].T_C >= TC) {
-            mu = (lv[iv - 1].mu_uPa_s + (lv[iv].mu_uPa_s - lv[iv - 1].mu_uPa_s) * (TC - lv[iv - 1].T_C) / (lv[iv].T_C - lv[iv - 1].T_C)) * CST;   /* μPa·s → Pa·s (10⁻⁶) */
-            base.consulta(kv, null, "T_C");
-            premissa("viscosidade do " + tipo + " (conferência por Darcy)", "a do " + (tipo === "gn" ? "metano" : "propano") + " a " + fx(TC) + " °C (NIST WebBook): " + sci(mu) + " Pa·s", "norma", fonteDe(kv, "NIST"));
-            break; }
-        }
-        return { ok: true, R: AR.RU / M, M: M, S: Sx, pci: pci, mu: mu, fonte: fonte, origem: origem };
-      }
-      if (M == null) { ctx.pendencia(K.gas + "[" + tipo + "].massa_molar", "massa molar/densidade relativa do gás sem fonte", uso); return { ok: false }; }
-      if (mu == null) { ctx.pendencia(K.gas + "[" + tipo + "].viscosidade", "viscosidade dinâmica do gás sem fonte (Reynolds e fator de atrito dependem dela)", uso); return { ok: false }; }
-      if (!F.fonte) { ctx.pendencia("entrada.industrial.fluido.fonte", "massa molar/viscosidade informadas sem a fonte", uso); return { ok: false }; }
-      return { ok: true, R: AR.RU / M, M: M, mu: mu, fonte: fonte, origem: origem };
-    }
-
-    var pAbsOrig = pOrig != null ? pOrig + pAtm0 : null;
-    var P0 = estado ? props(pAbsOrig, "fluido na origem") : null;
-    if (estado === "vapor" && F.estado !== "superaquecido") premissa("vapor saturado SECO (título 1) em toda a rede", "condensado retirado pelos purgadores; perda de calor não reduz o título na conta", "padrao_motor");
-    if (estado === "gas") premissa("gás ideal (Z = 1)" + (tipo === "gn" ? "" : " e escoamento isotérmico"), "temperatura do gás = " + fx(TC) + " °C em toda a rede; desnível pela coluna de gás ρ·g·Δz com a atmosfera na cota de cada nó", "padrao_motor", FISICA.mec);
-    if (estado === "vapor") premissa("temperatura do vapor no trecho", F.estado === "superaquecido" ? "constante = " + fx(TC) + " °C (sem perda de calor)" : "a de saturação na pressão local", "padrao_motor", FISICA.if97);
-    out.fluido = { tipo: tipo, nome: F.nome || null, estado: estado, estadoVapor: estado === "vapor" ? (F.estado || "saturado") : null, temperatura_C: estado === "vapor" && P0 ? P0.T_K - K0 : TC,
-                   pressao_kPa: pOrig, pressaoAbs_kPa: pAbsOrig, pAtm_kPa: pAtm0,
-                   rho: P0 ? P0.rho : null, mu: P0 ? P0.mu : null, nu: P0 ? P0.nu : null, w: P0 ? P0.w || null : null,
-                   fonte: P0 ? P0.fonte : null, origem: P0 ? P0.origem : null,
-                   passos: P0 ? ["p abs = " + fx(pOrig) + " + " + fx(pAtm0) + " (atmosfera ISO 2533 a " + fx(altitude + cota(R.origem)) + " m) = " + fx(pAbsOrig) + " kPa",
-                                 "ρ = " + fx(P0.rho, CASAS_RHO) + " kg/m³; μ = " + sci(P0.mu) + " Pa·s (" + P0.origem + ")"] : [] };
-
-    /* ------------------------------------------------------------ 2. REDE */
-    var trechosE = arr(R.trechos), cons = arr(R.consumidores);
-    var mat = MATERIAIS[ent.material];
-    if (ent.material === "cobre" && (tipo === "refrigerante" || /frigor|refriger/i.test(String(ent.servico || "")))) {
-      ctx.pendencia("tubo.7541", "linha frigorígena em cobre segue a NBR 7541 (tubo de refrigeração), não a NBR 13206 — fora da base", "material");
-      mat = null;
-    }
-    if (!mat && ent.material !== "cobre") ctx.pendencia("entrada.industrial.material", "material da rede não informado ou fora da lista (" + Object.keys(MATERIAIS).join(", ") + ")", "rede");
-    if (!R.origem || !trechosE.length) ctx.pendencia("entrada.industrial.rede", "rede sem origem ou sem trechos", "rede");
-    var adj = {}, porId = {};
-    trechosE.forEach(function (t) { porId[t.id] = t; [t.de, t.para].forEach(function (n) { (adj[n] = adj[n] || []).push(t); }); });
-    var pai = {}, filhos = {}, ordem = [], visit = {}, fila = R.origem ? [R.origem] : [], malha = false;
-    visit[R.origem] = true;
-    while (fila.length) {
-      var n0 = fila.shift();
-      arr(adj[n0]).forEach(function (t) {
-        if (pai[n0] === t) return;
-        var o = t.de === n0 ? t.para : t.de;
-        if (visit[o]) { if (pai[o] !== t) malha = true; return; }
-        visit[o] = true; pai[o] = t; (filhos[n0] = filhos[n0] || []).push(t); ordem.push({ t: t, de: n0, para: o }); fila.push(o);
-      });
-    }
-    if (malha) aviso("erro", "rede em MALHA (anel): o motor dimensiona só rede ramificada", trechosE.map(function (t) { return t.id; }), { texto: "abrir o anel (um trecho normalmente fechado) e calcular de novo" });
-    trechosE.forEach(function (t) { if (!visit[t.de] || !visit[t.para]) aviso("erro", "trecho " + t.id + " não se liga à origem " + R.origem, [t.id], { texto: "ligar o trecho à rede ou apagá-lo" }); });
-    function caminho(no) { var c = []; while (pai[no]) { c.unshift(pai[no]); no = pai[no].de === no ? pai[no].para : pai[no].de; } return c; }
-
-    /* demanda dos consumidores (kg/s) */
-    var fuga = num(ent.fuga_frac, null), reserva = num(ent.reservaFutura_frac, 0), simult = num(ent.simultaneidade, null);
-    if (estado === "gas" && tipo === "ar" && fuga == null) ctx.pendencia("entrada.industrial.fuga_frac", "fuga de ar comprimido não declarada (fração da demanda)", "ar comprimido");
-    if (simult != null) premissa("fator de simultaneidade (RT)", fx(simult) + " nos trechos com mais de um consumidor a jusante; nunca abaixo do maior consumidor", "entrada");
-    if (fuga) premissa("fuga declarada", fx(fuga * 100) + " % somados em todos os trechos (lado seguro)", "entrada");
-    if (reserva) premissa("reserva para ampliação", fx(reserva * 100) + " %", "entrada");
-    var mult = (1 + (fuga || 0)) * (1 + reserva);
-    var Pamb = ambiente_C != null ? ar(pAtm0, ambiente_C) : null;
-    var consumidores = cons.map(function (c) {
-      var m = null, passos = [], uso = "consumidor " + c.id;
-      if (c.vazao_kg_h != null) { m = num(c.vazao_kg_h, 0) / 3600; passos.push("ṁ = " + fx(c.vazao_kg_h) + " kg/h"); }
-      else if (c.vazao_l_min_livre != null && tipo === "ar") {
-        if (!Pamb) ctx.pendencia("entrada.industrial.temperaturaAmbiente_C", "temperatura do ar livre aspirado não informada", uso);
-        else { m = num(c.vazao_l_min_livre, 0) / 1000 / (3600 / 60) * Pamb.rho * num(c.utilizacao, 1) * num(c.quantidade, 1); /* hid:ok 60 s/min */
-               passos.push("ar livre: " + fx(c.vazao_l_min_livre) + " L/min × " + num(c.quantidade, 1) + " un × utilização " + fx(num(c.utilizacao, 1)) + " × ρ(" + fx(pAtm0) + " kPa; " + fx(ambiente_C) + " °C) = " + fx(Pamb.rho, CASAS_RHO) + " kg/m³ → ṁ = " + sci(m) + " kg/s"); }
-      }
-      else if (c.vazao_m3_h != null && P0 && estado === "liquido") { m = num(c.vazao_m3_h, 0) / 3600 * P0.rho; passos.push("ṁ = " + fx(c.vazao_m3_h) + " m³/h × ρ " + fx(P0.rho, CASAS_RHO) + " = " + sci(m) + " kg/s"); }
-      else if (c.vazao_ls != null && P0 && estado === "liquido") { m = num(c.vazao_ls, 0) / 1000 * P0.rho; passos.push("ṁ = " + fx(c.vazao_ls) + " L/s × ρ = " + sci(m) + " kg/s"); }
-      else if (c.vazao_m3_h != null && estado === "gas" && c.referencia && P0 && num(c.referencia.p_kPa_abs, null) != null && num(c.referencia.T_C, null) != null) {
-        /* ρ na condição de REFERÊNCIA declarada da vazão (gás ideal com o R do próprio gás) */
-        var rhoRef = c.referencia.p_kPa_abs * 1000 / (P0.R * (c.referencia.T_C + K0));
-        m = num(c.vazao_m3_h, 0) / 3600 * rhoRef;
-        passos.push("ṁ = " + fx(c.vazao_m3_h) + " m³/h (ref. " + c.referencia.p_kPa_abs + " kPa abs, " + c.referencia.T_C + " °C) × ρ_ref " + fx(rhoRef, CASAS_RHO) + " = " + sci(m) + " kg/s");
-      }
-      if (G15 && m == null && gasDef && gasDef.ok) {
-        var pot = num(c.potencia_kcal_h, null), fpot = "entrada";
-        if (pot == null && c.potencia_kW != null) pot = num(c.potencia_kW, 0) * 3600 / KJ_KCAL;
-        if (pot == null && c.aparelho && NG.norma === "15526") { var la = ctx.consulta(K.g15 + "potencias", { aparelho: c.aparelho }, "kcal_h", uso); if (la.ok) { pot = la.valor; fpot = "Anexo D (" + c.aparelho + ")"; } }
-        var refQ = c.vazao_m3_h != null ? num(c.vazao_m3_h, null) : null, P1 = par15(uso);
-        if (P1 && (pot != null || refQ != null) && (refQ != null || gasDef.pci != null)) {
-          var Qc = refQ != null ? refQ : pot / gasDef.pci, rr = P1.pref * 1000 / (gasDef.R * (P1.Tref + K0));
-          m = Qc / 3600 * rr; c._pot = pot;
-          passos.push(refQ != null ? "Q = " + fx(refQ, CASAS_V) + " m³/h (20 °C, 1 atm)" : "Q = C/PCI = " + fx(pot, 0) + " kcal/h (" + fpot + ") / " + gasDef.pci + " = " + fx(Qc, CASAS_V) + " m³/h");
-        }
-      }
-      if (m == null) ctx.pendencia("entrada.industrial.consumidor[" + c.id + "].vazao", "vazão do consumidor " + c.id + " sem unidade compatível com o fluido (kg/h; L/s ou m³/h p/ líquido; L/min livre p/ ar; m³/h + referência p/ gás)", uso);
-      if (!visit[c.no]) aviso("erro", "consumidor " + c.id + " no nó " + c.no + " fora da rede", [c.id], { texto: "ligar o ponto de consumo a um trecho da rede" });
-      return { id: c.id, no: c.no, m_kg_s: m, pot_kcal_h: c._pot != null ? c._pot : null, alimenta: c.alimenta || "aparelho", pressaoMin_kPa: num(c.pressaoMin_kPa, null), fontePressao: c.fontePressao || null, passos: passos, valvula: c.valvula || null };
-    });
-    var consNo = {}; consumidores.forEach(function (c) { (consNo[c.no] = consNo[c.no] || []).push(c); });
-    function aJusante(no) { var l = (consNo[no] || []).slice(); arr(filhos[no]).forEach(function (t) { var o = t.de === no ? t.para : t.de; l = l.concat(aJusante(o)); }); return l; }
-
-    /* ------------------------------------------------------------ 3. CRITÉRIOS E TUBOS */
-    var serv = ent.servico;
-    if (!serv && !G15) ctx.pendencia("entrada.industrial.servico", "serviço não informado (linha de " + K.vel + ")", "critérios");
-    var cV = G15 ? ctx.consulta(K.g15 + "limites", { parametro: "velocidade_max_ms" }, "valor", "velocidade máxima (" + NGL + " " + NG.it.vel + ")") : serv ? ctx.consulta(K.vel, { servico: serv }, "v_max_ms", "velocidade máxima do serviço " + serv) : { ok: false };
-    var vMax = cV.ok ? num(cV.valor, null) : null, vMin = cV.ok && !G15 ? num(cV.linha.v_min_ms, null) : null, fV = cV.ok ? (G15 ? fonteDe(K.g15 + "limites", NG.it.vel, cV.linha) : fonteDe(K.vel, serv, cV.linha)) : null;
-    if (G15) serv = serv || "gas_" + tipo + "_" + NG.norma;
-    /* perda admissível: tabela (por serviço) ou entrada COM fonte; sem nenhuma, vale só a pressão requerida no ponto */
-    var perdaAdm = null;
-    if (ent.perdaAdmissivel && ent.perdaAdmissivel.fonte) perdaAdm = { valor: num(ent.perdaAdmissivel.valor, null), unidade: ent.perdaAdmissivel.unidade || "kPa", base: "total", fonte: { doc: String(ent.perdaAdmissivel.fonte), tipo: "secundaria" }, origem: "entrada" };
-    else if (serv) {
-      var cp = opcional(K.perda, { servico: serv }, "valor");
-      if (cp.ok) perdaAdm = { valor: num(cp.valor, null), unidade: cp.linha.unidade, base: cp.linha.base, comprimento_ref_m: cp.linha.comprimento_ref_m, fonte: fonteDe(K.perda, serv, cp.linha), origem: "tabela" };
-    }
-    /* perda admissível (kPa) até o consumidor: total, fração da pressão manométrica na origem, ou por comprimento do caminho */
-    var UNID_KPA = { kPa: 1, bar: 100, Pa: 1 / 1000 };
-    /* gás (6.3): 10 % da pressão de operação no trecho que alimenta aparelho, 30 % no que alimenta regulador */
-    var adm15 = {};
-    if (G15) ["aparelho", "regulador"].forEach(function (k) { var c = ctx.consulta(K.g15 + "limites", { parametro: "perda_max_" + k + "_frac" }, "valor", "perda máxima (" + NGL + " " + NG.it.perda + ")"); if (c.ok) adm15[k] = { frac: num(c.valor, null), fonte: fonteDe(K.g15 + "limites", NG.it.perda, c.linha) }; });
-    if (G15) perdaAdm = { valor: 1, unidade: "fracao15526", fonte: null };
-    function admPara(c) {
-      if (G15) { var a = adm15[c.alimenta === "regulador" ? "regulador" : "aparelho"]; if (!a) return null; perdaAdm.fonte = a.fonte; return a.frac * (pAbsOrig - pAtm0); }
-      if (!perdaAdm || perdaAdm.valor == null) return null;
-      if (perdaAdm.unidade === "fracao") return perdaAdm.valor * (pAbsOrig - pAtm0);
-      var u = UNID_KPA[perdaAdm.unidade]; if (u == null) return null;
-      if (perdaAdm.base === "por_comprimento") { var Lc = caminho(c.no).reduce(function (s, t) { return s + num(t.comprimento_m, 0); }, 0), Lr = num(perdaAdm.comprimento_ref_m, null);
-        return Lr ? perdaAdm.valor * u * Lc / Lr : null; }
-      return perdaAdm.valor * u;
-    }
-    function descAdm(c) { if (G15) { var a = adm15[c.alimenta === "regulador" ? "regulador" : "aparelho"]; return fx(a.frac * 100) + " % da pressão de operação (trecho que alimenta " + (c.alimenta === "regulador" ? "regulador" : "aparelho") + ", " + NGL + " " + NG.it.perda + ")"; }
-      return perdaAdm.unidade === "fracao" ? perdaAdm.valor * 100 + " % da pressão na origem"
-      : perdaAdm.base === "por_comprimento" ? perdaAdm.valor + " " + perdaAdm.unidade + " por " + perdaAdm.comprimento_ref_m + " m × " + fx(caminho(c.no).reduce(function (s, t) { return s + num(t.comprimento_m, 0); }, 0)) + " m de caminho"
-      : perdaAdm.valor + " " + perdaAdm.unidade; }
-    /* queda de pressão MANOMÉTRICA da origem ao consumidor (com o efeito do desnível) */
-    function quedaMan(c, p) { return (pAbsOrig - pAtm0) - (p - pAtmNo(c.no)); }
-    var tubos = [];
-    if (mat) {
-      var tl = ctx.linhas(K.tubo + mat.tabela, null, "tubos de " + mat.nome) || [];
-      tubos = tl.map(function (l) {
-        var de = num(l.de_mm, null), e = num(l.e_mm, null);
-        return { dn: String(l.dn), de_mm: de, e_mm: e, di_mm: de != null && e != null ? de - 2 * e : null, serie: String(l.serie), linha: l };
-      }).filter(function (t) { return t.di_mm > 0; });
-    }
-    var cRug = mat ? ctx.consulta(K.rug, { material: ent.material }, "epsilon_mm", "rugosidade de " + ent.material) : { ok: false };
-    var eps = cRug.ok ? num(cRug.valor, null) / 1000 : null;
-
-    /* classe de pressão de UM tubo (linha da tabela) na pressão e temperatura de projeto */
-    var Pproj = num((ent.projeto || {}).pressao_kPa, pOrig), Tproj = num((ent.projeto || {}).temperatura_C, estado === "vapor" && P0 ? P0.T_K - K0 : TC);
-    if ((ent.projeto || {}).pressao_kPa == null && Pproj != null) premissa("pressão de projeto", "= pressão de operação na origem (" + fx(Pproj) + " kPa), sem margem — o RT informa projeto.pressao_kPa", "padrao_motor");
-    if ((ent.projeto || {}).temperatura_C == null && Tproj != null) premissa("temperatura de projeto", "= de operação (" + fx(Tproj) + " °C)", "padrao_motor");
-    var corr = num((ent.projeto || {}).sobreespessura_mm, null);
-    if (corr == null) { corr = 0; premissa("sobreespessura de corrosão", "0 mm (não informada pelo RT)", "padrao_motor"); }
-    var especificacao = (ent.projeto || {}).especificacao || (mat && mat.espec);
-    var costura = (ent.projeto || {}).costura || "sem_costura";
-    if (mat && mat.barlow && !(ent.projeto || {}).especificacao) premissa("especificação do tubo", especificacao + " (" + costura.replace("_", " ") + ")", "padrao_motor");
-    function fator(param, uso) { var c = ctx.consulta(K.fat, { parametro: param }, "valor", uso); return c.ok ? num(c.valor, null) : null; }
-    function tensao(T, uso) {
-      var ls = tab(K.S, { material: ent.material, especificacao: especificacao }, uso);
-      if (!ls || !ls.length) { if (ls) ctx.pendencia(K.S + "[" + ent.material + ", " + especificacao + "]", "sem linha de tensão admissível para " + especificacao, uso); return null; }
-      ls = ls.slice().sort(function (a, b) { return a.T_C - b.T_C; });
-      if (T > ls[ls.length - 1].T_C) { ctx.pendencia(K.S + "[" + especificacao + ", " + T + " °C]", "temperatura acima da tabela de tensão admissível", uso); return null; }
-      if (T <= ls[0].T_C) return { S: ls[0].S_MPa, linha: ls[0] };
-      for (var i = 1; i < ls.length; i++) if (ls[i].T_C >= T) { var a = ls[i - 1], b = ls[i]; return { S: a.S_MPa + (b.S_MPa - a.S_MPa) * (T - a.T_C) / (b.T_C - a.T_C), linha: b, interp: [a.T_C, b.T_C] }; }
-      return null;
-    }
-    /* CLASSE DE PRESSÃO de um tubo: P máx. admissível (independe da pressão; a verificação é por TRECHO, com a
-       pressão DO TRECHO — REVISAO-IND-SOLAR-FINAIS A3: comparar todo trecho com a pressão da origem deixava passar o
-       trecho de baixo, que vê a coluna estática e o golpe) */
-    var fatJ = num((ent.projeto || {}).fatorJunta, null), fatW = num((ent.projeto || {}).fatorW, null), fonteFat = (ent.projeto || {}).fonteFatores;
-    var cacheClasse = {};
-    function classe(tb) {
-      var key = tb.dn + "|" + tb.serie; if (cacheClasse[key]) return cacheClasse[key];
-      var uso = "classe de pressão " + tb.dn + " " + tb.serie, r = { Pmax_kPa: null, passos: [], fonte: null, barlow: null };
-      if (Tproj == null) { r.passos.push("temperatura de projeto não informada"); return (cacheClasse[key] = r); }
-      if (mat.barlow) {
-        /* tolerância de espessura: aço-carbono pela NBR 5590 4.6.2 (−12,5 %); inox pela tabela de fatores (pendente) */
-        var S = tensao(Tproj, uso), tol = null, E = null, W = null;
-        if (ent.material === "aco_carbono") { var ct = ctx.consulta("tubo.5590.parametros", { parametro: "tolerancia_espessura_frac" }, "valor", uso); tol = ct.ok ? num(ct.valor, null) : null; }
-        else tol = fator("tolerancia_espessura_frac", uso);
-        if (ent.material === "aco_carbono" && !S && !out.avisos.some(function (x) { return x.id === "ind-5590-ensaio"; })) {
-          /* ⚠ NBR 5590 5.7.2/5.7.7: a pressão de ENSAIO (S = 0,6·LE) não é referência de projeto — NÃO vira tensão admissível */
-          var tx5590 = "classe de pressão do aço-carbono pendente: a NBR 5590 só dá a pressão de ENSAIO hidrostático (S = 0,60·LE, 5.7.2) e diz (5.7.7) que ela não é referência de projeto nem de pressão de trabalho — a tensão admissível de projeto (ASME B31.3 Tab. A-1) segue sem fonte";
-          var ac5590 = { texto: "informar a tensão admissível de projeto com a fonte (ASME B31.3) — não usar a pressão de ensaio da 5590" };
-          out.avisos.push({ id: "ind-5590-ensaio", sistema: SIS, gravidade: "aviso", texto: tx5590, elementos: [], corrigir: ac5590 });
-          out.problemas.push({ texto: tx5590, elementos: [], acao: ac5590 });
-        }
-        if (costura === "sem_costura") { E = fator("E_sem_costura", uso); W = 1; }   /* sem solda: o fator de redução da solda (W) não se aplica */
-        else {
-          /* tubo COM COSTURA (B2 da revisão): E (eficiência da junta) e W (redução da solda em temperatura) da fonte ou
-             declarados pelo RT com a fonte — nunca o 1 do sem costura calado */
-          if (fatJ != null && fonteFat) E = fatJ; else E = fator("E_erw", uso);
-          if (fatW != null && fonteFat) W = fatW;
-          else { var cw = opcional(K.fat, { parametro: "W_ate_510C" }, "valor"); if (cw.ok) W = num(cw.valor, null);
-                 else ctx.pendencia("entrada.industrial.projeto.fatorW", "tubo com costura: fator W de redução da solda (ASME B31.3 302.3.5) sem fonte — informar fatorW + fonteFatores", uso); }
-        }
-        if (S && E != null && W != null && tol != null) {
-          var tmin = tb.e_mm * (1 - tol);
-          r.Pmax_kPa = 2 * S.S * E * W * (tmin - corr) / tb.de_mm * 1000;
-          r.barlow = { S: S.S, E: E, W: W, tmin: tmin };
-          r.passos = ["S(" + fx(Tproj) + " °C) = " + fx(S.S) + " MPa (" + especificacao + (S.interp ? ", interpolada entre " + S.interp.join(" e ") + " °C" : "") + "); E = " + E + "; W = " + W,
-                      "t mín. = e·(1 − tol) = " + fx(tb.e_mm) + "·(1 − " + tol + ") = " + fx(tmin, CASAS_V) + " mm",
-                      "P máx. adm. = 2·S·E·W·(t mín − c)/D = " + fx(r.Pmax_kPa) + " kPa (Barlow, D externo)"];
-          r.fonte = fonteDe(K.S, especificacao, S.linha);
-        } else r.passos.push("tensão admissível, fator de junta/solda ou tolerância de espessura sem fonte: classe de pressão pendente");
-      } else if (ent.material === "cobre") {
-        /* NBR 13206 Tabela A.1 (informativa): pressão máxima de serviço por DE e classe (ruptura 310 MPa ÷ 5). A norma não traz
-           redução por temperatura: acima do limite do RT a classe fica PENDENTE (água quente acima de ~70 °C) */
-        var ps = num(tb.linha.pressao_max_servico_MPa, null), ctm = ctx.consulta("tubo.13206.parametros", { parametro: "temperatura_max_sem_reducao_C" }, "valor", uso);
-        if (ps == null) ctx.pendencia(K.tubo + "cobre[" + tb.dn + " " + tb.serie + "].pressao_max_servico", "pressão máxima de serviço do tubo de cobre sem valor (NBR 13206 Tabela A.1)", uso);
-        else if (!ctm.ok) { /* pendência já registrada pela consulta */ }
-        else if (Tproj > ctm.valor) ctx.pendencia(K.tubo + "cobre.temperatura", "projeto a " + fx(Tproj) + " °C acima de " + ctm.valor + " °C: a NBR 13206 não traz redução da pressão de serviço por temperatura", uso);
-        else { r.Pmax_kPa = ps * 1000; r.passos = ["pressão máxima de serviço (NBR 13206 Tabela A.1, informativa) = " + ps + " MPa = " + fx(r.Pmax_kPa) + " kPa (até " + ctm.valor + " °C, sem redução)"]; r.fonte = fonteDe(K.tubo + "cobre", tb.dn + " " + tb.serie, tb.linha); }
-      } else if (ent.material === "pead") {
-        var pn = num(tb.linha.pn_bar, null), tref = num(tb.linha.T_ref_C, null);
-        if (pn == null) ctx.pendencia(K.tubo + "pead_pe100[" + tb.dn + " " + tb.serie + "].pn", "PN do tubo sem valor no catálogo", uso);
-        else if (tref == null || Tproj > tref) ctx.pendencia(K.tubo + "pead_pe100.temperatura_referencia", "PN do PEAD vale na temperatura de referência do catálogo; o fator de redução por temperatura não tem fonte na base", uso);
-        else { r.Pmax_kPa = pn * 100; r.passos = ["PN " + pn + " bar = " + fx(r.Pmax_kPa) + " kPa a " + tref + " °C (catálogo)"]; r.fonte = fonteDe(K.tubo + "pead_pe100", tb.dn + " " + tb.serie); }
-      }
-      return (cacheClasse[key] = r);
-    }
-    /* a verificação na pressão P (kPa man.) do trecho */
-    function classeEm(tb, P) {
-      var c = classe(tb), r = { ok: null, Pmax_kPa: c.Pmax_kPa, passos: c.passos.slice(), fonte: c.fonte };
-      if (P == null) { r.passos.push("pressão de projeto não informada"); return r; }
-      if (c.Pmax_kPa == null) return r;
-      r.ok = P <= c.Pmax_kPa + TOL;
-      if (c.barlow) r.passos.push("t req. = P·D/(2·S·E·W) + c = " + fx(P / 1000, CASAS_V) + "·" + fx(tb.de_mm) + "/(2·" + fx(c.barlow.S) + "·" + c.barlow.E + "·" + c.barlow.W + ") + " + fx(corr) + " = " + fx(P / 1000 * tb.de_mm / (2 * c.barlow.S * c.barlow.E * c.barlow.W) + corr, CASAS_V) + " mm");
-      r.passos.push("P no trecho = " + fx(P) + " kPa " + (r.ok ? "≤" : ">") + " P máx. " + fx(c.Pmax_kPa) + " kPa");
-      return r;
-    }
-    /* candidatos: um por DN, com as séries do mais leve ao mais pesado (a série sai por TRECHO, pela pressão nele) */
-    var serieFixa = ent.serie != null ? String(ent.serie) : null;
-    var porDN = {};
-    tubos.forEach(function (t) { (porDN[t.dn] = porDN[t.dn] || []).push(t); });
-    var cand = Object.keys(porDN).map(function (dn) {
-      var ls = porDN[dn].slice().sort(function (a, b) { return a.e_mm - b.e_mm; });
-      if (serieFixa) ls = ls.filter(function (t) { return t.serie === serieFixa; });
-      return ls.length ? { dn: dn, series: ls, di_mm: ls[0].di_mm } : null;
-    }).filter(Boolean).sort(function (a, b) { return a.di_mm - b.di_mm; });
-    if (mat && tubos.length && !cand.length) aviso("erro", "nenhum tubo de " + mat.nome + (serieFixa ? " série " + serieFixa : "") + " no catálogo", [], { texto: "trocar material/série" });
-
-    /* ------------------------------------------------------------ 4. HIDRÁULICA DA REDE */
-    var est = {}; /* id → { idx (DN), sIdx (série), travado } */
-    function idxDe(dn) { for (var i = 0; i < cand.length; i++) if (cand[i].dn === String(dn)) return i; return -1; }
-    function tbDe(e) { var c = e.idx >= 0 ? cand[e.idx] : null; return c ? c.series[Math.min(e.sIdx || 0, c.series.length - 1)] : null; }
-    ordem.forEach(function (o) {
-      var t = o.t, trav = arr(ent.travados).indexOf(t.id) >= 0 || t.travado, i = t.dn != null ? idxDe(t.dn) : -1, s = 0;
-      if (trav && i >= 0 && t.serie != null) cand[i].series.forEach(function (x, k) { if (x.serie === String(t.serie)) s = k; });
-      est[t.id] = { idx: trav ? i : 0, sIdx: s, travado: trav, dnModelo: t.dn != null ? String(t.dn) : null, serieModelo: t.serie, materialModelo: t.material, sistemaModelo: t.sistema };
-      if (trav && i < 0) aviso("erro", "trecho travado " + t.id + " com DN " + t.dn + " fora do catálogo de " + (mat ? mat.nome : "?"), [t.id], { texto: "destravar ou escolher um DN da tabela" });
-    });
-    var tipoInst = (ent.gas || {}).tipoInstalacao, linhasE = G15 && NG.norma === "15526" ? (ctx.linhas(K.g15 + "simultaneidade", null, "Anexo E") || []) : [];
-    if (G15 && NG.norma === "15358") premissa("fator de simultaneidade", simult != null ? "declarado pelo RT: " + fx(simult) + " (a NBR 15358 não tem tabela; 6.3 e 6.4 admitem 'eventual simultaneidade')" : "NÃO aplicado: a NBR 15358 não tabela o fator (6.3, 6.4) — soma das potências nominais, lado seguro; o RT pode declarar ent.simultaneidade com justificativa", "norma");
-    if (G15 && NG.norma === "15526") premissa("fator de simultaneidade (Anexo E)", tipoInst === "predial_coletiva" ? "aplicado pela potência a jusante de cada trecho" : "NÃO aplicado (" + (tipoInst || "tipo de instalação não informado: lado seguro") + " — o Anexo E não vale para unidade única, comércio nem grande consumo)", "norma", fonteDe(K.g15 + "simultaneidade", "Anexo E"));
-    function fatorF(o) { var l = aJusante(o.para).filter(function (c) { return c.m_kg_s != null; });
-      if (!G15 || tipoInst !== "predial_coletiva" || !l.length || l.some(function (c) { return c.pot_kcal_h == null; })) return null;
-      var C = l.reduce(function (s, c) { return s + c.pot_kcal_h; }, 0), Fp = simult15526(C, linhasE); return Fp == null ? null : { C: C, F: Fp }; }
-    function fluxo(o) { var l = aJusante(o.para).filter(function (c) { return c.m_kg_s != null; }); if (!l.length) return 0;
-      var fF = fatorF(o); if (fF) return l.reduce(function (s, c) { return s + c.m_kg_s; }, 0) * fF.F / 100;
-      var soma = l.reduce(function (s, c) { return s + c.m_kg_s; }, 0), maior = Math.max.apply(null, l.map(function (c) { return c.m_kg_s; }));
-      return (l.length > 1 && simult != null ? Math.max(maior, simult * soma) : soma) * mult; }
-    /* um trecho: perda e pressão de saída (kPa abs) */
-    function trechoHid(o, tb, pIn) {
-      var t = o.t, m = fluxo(o), L = num(t.comprimento_m, null), D = tb.di_mm / 1000, A = H.area(D), dz = cota(o.para) - cota(o.de);
-      var r = { m: m, D: D, pIn: pIn, pOut: null, v: null, Re: null, f: null, perda_kPa: null, passos: [], pend: false };
-      if (L == null) { ctx.pendencia("entrada.industrial.trecho[" + t.id + "].comprimento_m", "comprimento do trecho não informado", "trecho " + t.id); r.pend = true; return r; }
-      if (eps == null || !estado) { r.pend = true; return r; }
-      var Ks = 0, Leq = 0;
-      arr(t.conexoes).forEach(function (c) { var n = num(c.n, 1); if (c.k != null) Ks += num(c.k, 0) * n; if (c.leq_m != null) Leq += num(c.leq_m, 0) * n; });
-      if (estado === "liquido") {
-        var p = props(pIn, "trecho " + t.id); if (!p) { r.pend = true; return r; }
-        var Q = m / p.rho, d = H.darcy(Q, D, L + Leq, eps, p.nu), hk = H.perdaK(Ks, d.v);
-        r.v = d.v; r.Re = d.Re; r.f = d.f; r.vOut = d.v;
-        r.perda_kPa = (d.hf + hk) * p.rho * H.G / 1000;
-        r.pOut = pIn - r.perda_kPa - dz * p.rho * H.G / 1000;
-        r.passos = d.passos.concat(["ΣK = " + fx(Ks) + " → hK = " + fx(hk, CASAS_RHO) + " m", "Δp atrito = ρ·g·(hf + hK) = " + fx(r.perda_kPa) + " kPa; desnível " + fx(dz) + " m",
-                                    "p saída = " + fx(pIn) + " − " + fx(r.perda_kPa) + " − ρ·g·Δz = " + fx(r.pOut) + " kPa abs"]);
-        return r;
-      }
-      if (G15) { var rg15 = trechoGN(o, tb, pIn, r, m, L, Leq, Ks, A, dz), fF = fatorF(o); if (fF && rg15.passos) rg15.passos.unshift("C = " + fx(fF.C, 0) + " kcal/h → F = " + fx(fF.F) + " % (Anexo E)"); if (fF) rg15.simultaneidade = fF; return rg15; }
-      if (estado === "gas") {
-        var g = props(pIn, "trecho " + t.id); if (!g) { r.pend = true; return r; }
-        var Re = m / A * D / g.mu, fa = H.fatorAtrito(Re, eps / D), fLD = fa.f * (L + Leq) / D + Ks;
-        var p2 = isotermico(pIn, m, D, fLD, g.R, g.T_K);
-        r.Re = Re; r.f = fa.f; r.v = m / (g.rho * A);
-        if (p2 == null) { r.pOut = null; r.choque = true; r.passos = ["Re = " + Math.round(Re) + "; f = " + fx(fa.f, CASAS_RHO), "a vazão não se sustenta no trecho (pressão zera / escoamento crítico)"]; return r; }
-        r.perda_kPa = pIn - p2;
-        var g2 = props(p2, "trecho " + t.id); p2 -= (g.rho + (g2 ? g2.rho : g.rho)) / 2 * H.G * dz / 1000;   /* coluna de gás no desnível */
-        r.pOut = p2; r.vOut = m * g.R * g.T_K / (p2 * 1000) / A;
-        r.passos = ["G = ṁ/A = " + fx(m / A) + " kg/(m²·s); Re = G·D/μ = " + Math.round(Re) + "; f (" + (fa.regime === "laminar" ? "64/Re" : "Colebrook") + ") = " + fx(fa.f, CASAS_RHO),
-                    "f·(L + Leq)/D + ΣK = " + fx(fLD, CASAS_V), "p1² − p2² = G²·R·T·[fL/D + 2·ln(p1/p2)] → p2 = " + fx(p2) + " kPa abs (Δp = " + fx(r.perda_kPa) + " kPa)",
-                    "v entrada = " + fx(r.v, CASAS_V) + " m/s; v saída = " + fx(r.vOut, CASAS_V) + " m/s"];
-        return r;
-      }
-      if (estado === "vapor") {
-        var pp = pIn, dL = (L + Leq) / N_PARTES, dK = Ks / N_PARTES, vMaxT = 0, fm = null, Rm = null;
-        for (var k = 0; k < N_PARTES; k++) {
-          var s1 = props(pp, "trecho " + t.id); if (!s1) { r.pend = true; return r; }
-          var v1 = m / (s1.rho * A), Re1 = m / A * D / s1.mu, f1 = H.fatorAtrito(Re1, eps / D).f;
-          var dp1 = (f1 * dL / D + dK) * s1.rho * v1 * v1 / 2 / 1000;
-          var s2 = props(pp - dp1 / 2, "trecho " + t.id); if (!s2) { r.pend = true; return r; }   /* corretor: ρ na pressão média da parte */
-          var v2 = m / (s2.rho * A), Re2 = m / A * D / s2.mu, f2 = H.fatorAtrito(Re2, eps / D).f;
-          var dp = (f2 * dL / D + dK) * s2.rho * v2 * v2 / 2 / 1000;
-          pp -= dp; if (!(pp > 0)) { r.choque = true; r.passos = ["a pressão zera no trecho: vazão grande demais para o diâmetro"]; return r; }
-          var s3 = props(pp, "trecho " + t.id); if (!s3) { r.pend = true; return r; }
-          vMaxT = Math.max(vMaxT, m / (s3.rho * A)); if (k === 0) { fm = f1; Rm = Re1; r.v = v1; }
-        }
-        r.perda_kPa = pIn - pp;
-        var sz = props(pp, "trecho " + t.id); if (sz) pp -= sz.rho * H.G * dz / 1000;   /* coluna de vapor no desnível */
-        r.pOut = pp; r.vOut = vMaxT; r.Re = Rm; r.f = fm;
-        r.passos = ["Re (entrada) = " + Math.round(Rm) + "; f = " + fx(fm, CASAS_RHO) + "; " + N_PARTES + " partes de " + fx(dL, CASAS_V) + " m",
-                    "Δp = Σ (f·ΔL/D + ΣK/N)·ρ·v²/2 com ρ(p) da IF97 → p saída = " + fx(pp) + " kPa abs (Δp = " + fx(r.perda_kPa) + " kPa)",
-                    "v entrada = " + fx(r.v, CASAS_V) + " m/s; v saída = " + fx(vMaxT, CASAS_V) + " m/s"];
-        return r;
-      }
-      r.pend = true; return r;
-    }
-    /* GÁS (GN e GLP) pela ABNT NBR 15526:2012, Anexo B (decisão do RT, 17/10/2026 — substitui o Renouard/Lacey do
-       manual da Comgás: a norma NÃO usa Lacey, e a dúvida mmca × mbar morre aqui):
-         P ≤ 7,5 kPa → B.1.2 (GN: Q^0,9 = c·((H·D^4,8)/(S^0,8·L))^0,5; GLP: PA − PB = 2273·S·L·Q^1,82/D^4,82, kPa);
-         P > 7,5 kPa → B.1.1 (PA²abs − PB²abs = 4,67·10⁵·S·L·Q^1,82/D^4,82);
-         vertical ΔP = 1,318·10⁻²·H·(S − 1) (GN ganha subindo, GLP ganha descendo).
-       ⚠ CONFERÊNCIA FÍSICA: Darcy-Weisbach isotérmico com a viscosidade do metano/propano (NIST). Se a norma der perda
-       menor que Darcy além da tolerância do RT, aviso + vale Darcy (lado seguro). */
-    var P15 = null;
-    function par15(uso) {
-      if (P15) return P15.ok ? P15 : null;
-      var lf = ctx.linhas(K.g15 + "formulas", null, uso) || [], ll = ctx.linhas(K.g15 + "limites", null, uso) || [];
-      function v(ls, p) { var l = ls.filter(function (x) { return x.parametro === p; })[0]; return l ? num(l.valor, null) : null; }
-      P15 = { b11c: v(lf, "b11_coef"), b11q: v(lf, "b11_exp_q"), b11d: v(lf, "b11_exp_d"),
-              gc: v(lf, "b12gn_coef"), gq: v(lf, "b12gn_exp_q"), gd: v(lf, "b12gn_exp_d"), gs: v(lf, "b12gn_exp_s"), gr: v(lf, "b12gn_exp_raiz"),
-              lc: v(lf, "b12glp_coef"), lq: v(lf, "b12glp_exp_q"), ld: v(lf, "b12glp_exp_d"),
-              vc: v(lf, "vertical_coef"), velc: v(lf, "vel_coef"), velp0: v(lf, "vel_p0_kgf_cm2"),
-              lim: v(ll, "limite_formula_kpa"), Tref: v(ll, "q_ref_T_C"), pref: v(ll, "q_ref_p_kPa") };
-      P15.ok = lf.length && ll.length && Object.keys(P15).every(function (k) { return P15[k] != null; });
-      if (!P15.ok && (lf.length || ll.length)) ctx.pendencia(K.g15 + "formulas", "fórmulas/limites do " + NG.it.formulas + " da " + NGL + " incompletos na tabela", uso);
-      P15.fonte = fonteDe(K.g15 + "formulas", NG.it.formulas);
-      return P15.ok ? P15 : null;
-    }
-    var avisoConf = [];
-    function trechoGN(o, tb, pIn, r, m, L, Leq, Ks, A, dz) {
-      var t = o.t, uso = "trecho " + t.id, P = par15(uso), g = props(pIn, uso);
-      if (!P || !g || !gasDef) { r.pend = true; return r; }
-      if (Ks > 0) { ctx.pendencia("entrada.industrial.trecho[" + t.id + "].conexoes", "rede de gás pela " + NGL + ": conexões em COMPRIMENTO EQUIVALENTE (" + (NG.norma === "15358" ? "do fabricante das conexões e válvulas ou literatura técnica, A.1" : "Tabela C.4 ou do fabricante") + "), não em K", uso); r.pend = true; return r; }
-      var S = gasDef.S, rhoRef = P.pref * 1000 / (gasDef.R * (P.Tref + K0)), Q = m / rhoRef * 3600, Lt = L + Leq, Dmm = tb.di_mm, D = Dmm / 1000;
-      var pMan = pIn - pAtmNo(o.de);
-      var n = perda15526(P, { gas: tipo, pMan: pMan, pAbs: pIn, S: S, L: Lt, Q: Q, D: Dmm });
-      if (NG.norma === "15358") n.formula = n.formula.replace(/^B\./, "A.");   /* os mesmos coeficientes: o Anexo A da 15358 numera A.1.x */
-      if (n.dp == null) { r.choque = true; r.passos = [n.formula + ": a pressão zera no trecho"]; return r; }
-      var dp = n.dp, dpD = null, adot = "norma";
-      if (g.mu != null) {
-        var Re = m / A * D / g.mu, fa = H.fatorAtrito(Re, eps / D), p2d = isotermico(pIn, m, D, fa.f * Lt / D, g.R, g.T_K);
-        r.Re = Re; r.f = fa.f;
-        if (p2d == null) { r.choque = true; r.passos = ["conferência por Darcy: a vazão bloqueia no trecho"]; return r; }
-        dpD = pIn - p2d;
-        var tol = opcional("ind.gas.criterio_conferencia", { parametro: "tolerancia_norma_abaixo_darcy_frac" }, "valor");
-        if (!tol.ok) ctx.pendencia("ind.gas.criterio_conferencia", "tolerância da conferência por Darcy (decisão do RT) sem tabela", uso);
-        else if (n.dp < dpD * (1 - tol.valor)) { dp = dpD; adot = "darcy"; avisoConf.push(t.id); }
-      } else premissa("conferência física da perda do gás", "indisponível: viscosidade do gás sem fonte — vale só a fórmula da norma", "padrao_motor");
-      r.gas = { formula: n.formula, norma_kPa: n.dp, darcy_kPa: dpD, adotado: adot, Q_m3h: Q, S: S };
-      /* vertical: ΔP = c·H·(S − 1) sai da pressão MANOMÉTRICA (o gás mais leve que o ar ganha subindo) */
-      var dpv = P.vc * dz * (S - 1), pManOut = pMan - dp - dpv;
-      r.perda_kPa = dp;
-      r.pOut = pManOut + pAtmNo(o.para);
-      r.v = P.velc * Q / ((pMan / KGF_CM2_KPA + P.velp0) * Dmm * Dmm);
-      r.vOut = P.velc * Q / ((pManOut / KGF_CM2_KPA + P.velp0) * Dmm * Dmm);
-      r.passos = ["Q = " + fx(Q, CASAS_V) + " m³/h (" + P.Tref + " °C; " + P.pref + " kPa); S = " + fx(S, CASAS_V) + "; LT = L + Leq = " + fx(Lt) + " m; P = " + fx(pMan, CASAS_V) + " kPa",
-                  n.formula + " (" + NGL + " " + NG.it.formulas + "): ΔP = " + fx(n.dp, CASAS_RHO) + " kPa",
-                  dpD == null ? "conferência por Darcy indisponível (viscosidade sem fonte)" : "conferência Darcy isotérmico: ΔP = " + fx(dpD, CASAS_RHO) + " kPa → adotada a " + (adot === "darcy" ? "de DARCY (a norma ficou abaixo da tolerância do RT)" : "da norma"),
-                  "vertical: ΔP = " + P.vc + "·" + fx(dz) + "·(" + fx(S, CASAS_V) + " − 1) = " + fx(dpv, CASAS_RHO) + " kPa → P final = " + fx(pManOut, CASAS_V) + " kPa",
-                  "V = " + P.velc + "·Q/((P + " + P.velp0 + ")·D²) = " + fx(r.vOut, CASAS_V) + " m/s (" + (NG.norma === "15358" ? "A.1.3" : "B.1.3") + ")"];
-      return r;
-    }
-    /* pressão de verificação do TRECHO (kPa man.): a de projeto + coluna estática do líquido até o ponto mais baixo do
-       trecho (sem escoamento, lado seguro) + a maior sobrepressão de golpe que passa por ele */
-    function pTrecho(o, G) {
-      if (Pproj == null) return null;
-      var col = estado === "liquido" && P0 ? P0.rho * H.G * (cota(R.origem) - Math.min(cota(o.de), cota(o.para))) / 1000 : 0, dg = 0;
-      arr(G).forEach(function (g) { if (g.dp != null && g.cam.indexOf(o.t) >= 0) dg = Math.max(dg, g.dp); });
-      return Pproj + Math.max(0, col) + dg;
-    }
-    /* golpe de aríete no fechamento da válvula de cada consumidor (líquidos) — final = registra as pendências */
-    function golpes(final) {
-      var lista = [];
-      if (estado !== "liquido") return lista;
-      consumidores.forEach(function (c) {
-        if (!c.valvula) return;
-        var cam = caminho(c.no), uso = "golpe de aríete " + c.id, g = { c: c, cam: cam, dp: null, motivo: null };
-        lista.push(g);
-        var tc = num(c.valvula.tempoFechamento_s, null);
-        if (tc == null) { g.motivo = "sem tempo de fechamento"; if (final) ctx.pendencia("entrada.industrial.consumidor[" + c.id + "].valvula.tempoFechamento_s", "tempo de fechamento da válvula (ficha do atuador) não informado", uso); return; }
-        var ult = cam[cam.length - 1], h = ult && hid[ult.id], tb = h && h.tb;
-        if (!tb || h.v == null || !P0) { g.motivo = "trecho final sem cálculo"; return; }
-        var cE = final ? ctx.consulta(K.E, { material: ent.material }, "E_GPa", uso) : N.consulta(K.E, { material: ent.material }, "E_GPa");
-        var Kf = P0.K, L = cam.reduce(function (s, t) { return s + num(t.comprimento_m, 0); }, 0);
-        if (Kf == null && final) ctx.pendencia(K.oleoK + "[" + (F.nome || tipo) + "]", "módulo de compressibilidade do óleo sem fonte (celeridade)", uso);
-        if (!cE.ok || Kf == null) { g.motivo = "módulo de elasticidade do tubo ou compressibilidade do fluido sem fonte"; return; }
-        var Et = cE.valor * GPA, Dm = tb.di_mm / 1000, em = tb.e_mm / 1000;
-        var a = Math.sqrt((Kf / P0.rho) / (1 + Kf * Dm / (Et * em))), Tcrit = 2 * L / a, rapido = tc <= Tcrit;
-        g.dp = (rapido ? P0.rho * a * h.v : 2 * P0.rho * L * h.v / tc) / 1000;
-        g.tc = tc; g.a = a; g.L = L; g.Tcrit = Tcrit; g.rapido = rapido; g.v = h.v; g.Kf = Kf; g.cE = cE;
-      });
-      return lista;
-    }
-    var hid = {};
-    function rodar() {
-      hid = {};
-      var pNo = {}; pNo[R.origem] = pAbsOrig;
-      ordem.forEach(function (o) {
-        var e = est[o.t.id], tb = tbDe(e), pIn = pNo[o.de];
-        if (!tb || pIn == null) { hid[o.t.id] = { pend: true, pIn: pIn, pOut: null }; pNo[o.para] = null; return; }
-        var r = trechoHid(o, tb, pIn); r.tb = tb; hid[o.t.id] = r; pNo[o.para] = r.pOut;
-      });
-      return pNo;
-    }
-    /* 4a. DN inicial pela velocidade (gás/vapor: na pressão da origem; o laço confere na saída) */
-    var pNo = {};
-    if (cand.length && estado && pAbsOrig != null) {
-      if (vMax == null) aviso("aviso", "sem velocidade recomendada com fonte para o serviço " + (serv || "?") + ": o DN sai só da perda admissível/pressão requerida", [], { texto: "informar o serviço da tabela " + K.vel });
-      ordem.forEach(function (o) {
-        var e = est[o.t.id]; if (e.travado) return;
-        var m = fluxo(o), P = props(pAbsOrig, "trecho " + o.t.id); if (!P || vMax == null) return;
-        for (var i = 0; i < cand.length; i++) { if (m / (P.rho * H.area(cand[i].di_mm / 1000)) <= vMax) { e.idx = i; return; } }
-        e.idx = cand.length - 1; e.semOpcao = true;
-      });
-      /* 4b. laço: velocidade na saída (gás/vapor), perda admissível e pressão no consumidor */
-      var limite = cand.length * Math.max(1, ordem.length);
-      var laco = function () { for (var it = 0; it < limite; it++) {
-        pNo = rodar();
-        var sobe = null;
-        ordem.some(function (o) { var h = hid[o.t.id], e = est[o.t.id];
-          if (!e.travado && (h.choque || (vMax != null && h.vOut != null && h.vOut > vMax)) && e.idx < cand.length - 1) { sobe = o.t.id; return true; } return false; });
-        if (!sobe) consumidores.some(function (c) {
-          var p = pNo[c.no], adm = admPara(c), choque = caminho(c.no).some(function (t) { return hid[t.id] && hid[t.id].choque; });
-          var falha = (p == null && choque) || (p != null && ((adm != null && quedaMan(c, p) > adm) || (c.pressaoMin_kPa != null && p - pAtmNo(c.no) < c.pressaoMin_kPa)));
-          if (!falha || c.m_kg_s == null) return false;
-          var cam = caminho(c.no).filter(function (t) { return !est[t.id].travado && est[t.id].idx < cand.length - 1; });
-          if (!cam.length) return false;
-          cam.sort(function (a, b) { var ha = hid[a.id], hb = hid[b.id]; return (hb.choque ? Infinity : hb.perda_kPa || 0) - (ha.choque ? Infinity : ha.perda_kPa || 0); });
-          sobe = cam[0].id; return true;
-        });
-        if (!sobe) break;
-        est[sobe].idx++; est[sobe].sIdx = 0;
-      } };
-      laco();
-      /* 4c. SÉRIE POR TRECHO: a mais leve cuja P máx. aguenta a pressão DO TRECHO (coluna estática + golpe); trocar a
-         série muda o Di, então a hidráulica roda de novo (poucas voltas: a série só sobe) */
-      for (var volta = 0; volta < cand.length + 1; volta++) {
-        var G = golpes(false), mudou = false;
-        ordem.forEach(function (o) {
-          var e = est[o.t.id], c = cand[e.idx]; if (!c || e.travado || serieFixa) return;
-          var P = pTrecho(o, G), k = 0;
-          if (P == null) return;
-          for (k = 0; k < c.series.length; k++) { var pm = classe(c.series[k]).Pmax_kPa; if (pm == null || P <= pm + TOL) break; }
-          if (k >= c.series.length) k = c.series.length - 1;   /* nenhuma aguenta: a mais pesada, e a verificação reprova */
-          if (k !== (e.sIdx || 0)) { e.sIdx = k; mudou = true; }
-        });
-        if (!mudou) break;
-        laco();
-      }
-    } else pNo = rodar();
-    var GOLPES = golpes(true);
-
-    /* ------------------------------------------------------------ 5. RESULTADOS POR TRECHO */
-    ordem.forEach(function (o) {
-      var t = o.t, e = est[t.id], h = hid[t.id] || {}, tb = h.tb || tbDe(e), Pt = pTrecho(o, GOLPES), cl = tb ? classeEm(tb, Pt) : { ok: null, passos: [] };
-      var r = { id: t.id, de: o.de, para: o.para, material: ent.material, dnModelo: e.dnModelo, dn: tb ? tb.dn : null, serie: tb ? tb.serie : null,
-                de_mm: tb ? tb.de_mm : null, e_mm: tb ? tb.e_mm : null, di_mm: tb ? tb.di_mm : null, travado: e.travado,
-                comprimento_m: num(t.comprimento_m, null), vazao_kg_h: h.m != null ? h.m * 3600 : null, velocidade_ms: h.v, velocidadeSaida_ms: h.vOut,
-                Re: h.Re, f: h.f, perda_kPa: h.perda_kPa, gas: h.gas || null, simultaneidade: h.simultaneidade || null, pressaoMontante_kPa: h.pIn != null ? h.pIn - pAtmNo(o.de) : null, pressaoJusante_kPa: h.pOut != null ? h.pOut - pAtmNo(o.para) : null,
-                classe: { ok: cl.ok, P_kPa: Pt, Pmax_kPa: cl.Pmax_kPa, passos: cl.passos }, status: "ok", passos: h.passos || [], pendencias: [] };
-      if (!tb) { r.status = "pendente"; r.pendencias.push("sem tubo comercial"); }
-      if (h.pend) { r.status = "pendente"; r.pendencias.push("hidráulica pendente (ver pendências)"); }
-      out.trechos.push(r);
-      var uso = "trecho " + t.id;
-      if (vMax != null && (h.vOut != null || h.v != null)) {
-        var vv = Math.max(h.v || 0, h.vOut || 0), okv = vv <= vMax;
-        verif(t.id, "velocidade ≤ recomendada (" + serv + ")", vv, vMax, "m/s", okv, ["v = ṁ/(ρ·A) com ρ " + (estado === "liquido" ? "do líquido" : "na saída do trecho (a maior v)") + " = " + fx(vv, CASAS_V) + " m/s ≤ " + vMax + " m/s"], fV);
-        if (!okv) aviso("erro", "trecho " + t.id + ": velocidade " + fx(vv) + " m/s acima da recomendada " + vMax + " m/s" + (e.travado ? " (trecho travado)" : " mesmo no maior DN do catálogo"), [t.id],
-                        { texto: e.travado ? "destravar o trecho " + t.id + " para o motor aumentar o DN" : "dividir a vazão em duas linhas ou usar material com DN maior" });
-        if (vMin != null && vv < vMin) aviso("info", "trecho " + t.id + ": velocidade " + fx(vv) + " m/s abaixo da faixa recomendada (" + vMin + "–" + vMax + " m/s)", [t.id], { texto: "conferir se o DN não ficou superdimensionado (custo) — não reprova" });
-      } else if (tb && !h.pend) verif(t.id, "velocidade ≤ recomendada", h.vOut || h.v || null, null, "m/s", null, ["velocidade recomendada do serviço sem fonte (" + K.vel + ")"], null);
-      if (h.choque) aviso("erro", "trecho " + t.id + ": a vazão não passa (pressão zera no trecho)", [t.id], { texto: "aumentar o DN ou a pressão na origem" });
-      if (tb) {
-        var pPassos = ["P no trecho = projeto " + fx(Pproj) + " kPa + coluna estática até a cota mais baixa + maior golpe que passa nele = " + fx(Pt) + " kPa"];
-        if (cl.ok === null) verif(t.id, "classe de pressão (" + tb.dn + " " + tb.serie + ")", Pt, null, "kPa", null, pPassos.concat(cl.passos.length ? cl.passos : ["sem fonte para a classe de pressão"]), null);
-        else { verif(t.id, "classe de pressão (" + tb.dn + " " + tb.serie + ")", Pt, cl.Pmax_kPa, "kPa", cl.ok, pPassos.concat(cl.passos), cl.fonte);
-               if (!cl.ok) aviso("erro", "trecho " + t.id + ": " + tb.dn + " série " + tb.serie + " não aguenta " + fx(Pt) + " kPa no trecho (máx. " + fx(cl.Pmax_kPa) + ")", [t.id], { texto: "material/série mais resistente, DN maior (golpe menor) ou fechamento mais lento" }); }
-      }
-      if (!arr(t.conexoes).length) aviso("aviso", "trecho " + t.id + " sem conexões/válvulas informadas: perda localizada fora da conta", [t.id], { texto: "informar as conexões (K do fabricante ou comprimento equivalente) do trecho " + t.id });
-      if (tb && e.dnModelo != null && e.dnModelo !== tb.dn && !e.travado) { out.ops.push({ op: "instAlterar", id: t.id, dn: tb.dn, serie: tb.serie, material: ent.material, sistema: SIS }); out.opsDesfazer.unshift({ op: "instAlterar", id: t.id, dn: e.dnModelo, serie: e.serieModelo, material: e.materialModelo, sistema: e.sistemaModelo }); }   /* a inversa volta os 4 campos (junção J16) */
-    });
-
-    /* ------------------------------------------------------------ 6. CONSUMIDORES */
-    consumidores.forEach(function (c) {
-      var p = pNo[c.no], cam = caminho(c.no), adm = admPara(c), uso = "consumidor " + c.id, pa = pAtmNo(c.no);
-      var rc = { id: c.id, no: c.no, vazao_kg_h: c.m_kg_s != null ? c.m_kg_s * 3600 : null, pressao_kPa: p != null ? p - pa : null,
-                 perdaTotal_kPa: p != null && pAbsOrig != null ? quedaMan(c, p) : null, caminho: cam.map(function (t) { return t.id; }), passos: c.passos.slice() };
-      out.consumidores.push(rc);
-      if (p == null) { verif(c.id, "pressão no ponto de consumo", null, c.pressaoMin_kPa, "kPa", null, ["pressão não calculada (trecho pendente no caminho)"], null); return; }
-      var feito = false;
-      if (adm != null) { feito = true;
-        var dq = quedaMan(c, p), okA = dq <= adm + TOL;
-        verif(c.id, "perda total origem → consumidor ≤ admissível", dq, adm, "kPa", okA,
-              ["Δp (manométrica) = " + fx(pAbsOrig - pAtm0) + " − " + fx(p - pa) + " = " + fx(dq) + " kPa ≤ " + fx(adm) + " kPa (" + descAdm(c) + ")"], perdaAdm.fonte);
-        if (!okA) aviso("erro", "consumidor " + c.id + ": perda " + fx(dq) + " kPa acima da admissível " + fx(adm) + " kPa", rc.caminho, { texto: "aumentar o DN dos trechos " + rc.caminho.join(", ") + " (travados?) ou a pressão na origem" }); }
-      if (c.pressaoMin_kPa != null) { feito = true;
-        var okP = p - pa >= c.pressaoMin_kPa - TOL;
-        verif(c.id, "pressão no consumidor ≥ requerida pelo equipamento", p - pa, c.pressaoMin_kPa, "kPa", okP, ["p = " + fx(p - pa) + " kPa (man.) ≥ " + fx(c.pressaoMin_kPa) + " kPa"],
-              c.fontePressao ? { doc: String(c.fontePressao), tipo: "secundaria" } : null, "min");
-        if (!c.fontePressao) premissa("pressão requerida no consumidor " + c.id, fx(c.pressaoMin_kPa) + " kPa (entrada, sem a ficha do equipamento citada)", "entrada");
-        if (!okP) aviso("erro", "consumidor " + c.id + ": " + fx(p - pa) + " kPa < " + fx(c.pressaoMin_kPa) + " kPa requeridos", rc.caminho, { texto: "aumentar o DN do caminho " + rc.caminho.join(", ") + " ou a pressão na origem" }); }
-      if (!feito) verif(c.id, "perda admissível / pressão requerida no consumidor", quedaMan(c, p), null, "kPa", null, ["nem critério de perda admissível com fonte (" + K.perda + ") nem pressão requerida do equipamento: a rede não está verificada no ponto"], null);
-      if (!feito) ctx.pendencia(K.perda + "[" + (serv || "?") + "]", "sem perda admissível com fonte para o serviço e sem pressão requerida no consumidor", uso);
-    });
-
-    /* ------------------------------------------------------------ 7. GOLPE DE ARÍETE (líquidos) */
-    GOLPES.forEach(function (G1) {
-      var c = G1.c, g = { consumidor: c.id, caminho: G1.cam.map(function (t) { return t.id; }), passos: [], status: "pendente" };
-      out.golpe.push(g);
-      if (G1.dp == null) { verif(c.id, "golpe de aríete", null, null, "kPa", null, [G1.motivo], null); return; }
-      var dp = G1.dp, cE = G1.cE, a = G1.a, L = G1.L;
-      /* pressão em repouso no pior ponto do caminho (com a COLUNA ESTÁTICA até a cota mais baixa do trecho) + sobrepressão,
-         contra a P máx. de cada trecho */
-      var pior = null;
-      G1.cam.forEach(function (t) { if (!hid[t.id] || !hid[t.id].tb) { pior = { pend: true }; return; } var cl = classe(hid[t.id].tb), z = Math.min(cota(t.de), cota(t.para)), pr = (pAbsOrig - pAtm0) + P0.rho * H.G * (cota(R.origem) - z) / 1000;
-        if (cl.Pmax_kPa == null) { pior = pior || { pend: true }; return; }
-        var folga = cl.Pmax_kPa - (pr + dp); if (!pior || pior.pend || folga < pior.folga) pior = { t: t.id, folga: folga, pr: pr, Pmax: cl.Pmax_kPa }; });
-      g.a_ms = a; g.L_m = L; g.Tcrit_s = G1.Tcrit; g.tc_s = G1.tc; g.rapido = G1.rapido; g.sobrepressao_kPa = dp;
-      g.passos = ["K = " + (tipo === "agua" ? "ρ·w² (w da IF97 reg. 1 = " + fx(P0.w, CASAS_P) + " m/s)" : "ficha do óleo") + " = " + fx(G1.Kf / GPA, CASAS_RHO) + " GPa; E tubo = " + cE.valor + " GPa",
-                  "a = √((K/ρ)/(1 + K·D/(E·e))) = " + fx(a, CASAS_P) + " m/s (Korteweg)",
-                  "L = " + fx(L) + " m; 2L/a = " + fx(G1.Tcrit, CASAS_V) + " s; fechamento " + fx(G1.tc) + " s → " + (G1.rapido ? "RÁPIDO" : "lento"),
-                  G1.rapido ? "Δp = ρ·a·v = " + fx(P0.rho) + "·" + fx(a) + "·" + fx(G1.v, CASAS_V) + " = " + fx(dp) + " kPa (Joukowsky)" : "Δp = 2·ρ·L·v/tc = " + fx(dp) + " kPa (Michaud)"];
-      if (!pior || pior.pend) { verif(c.id, "golpe de aríete: p repouso + Δp ≤ P máx. do tubo", dp, null, "kPa", null, g.passos.concat(["P máx. admissível de algum trecho pendente (classe de pressão)"]), fonteDe(K.E, ent.material, cE.linha)); return; }
-      var okG = pior.folga >= 0; g.status = okG ? "ok" : "reprovado";
-      g.passos.push("pior trecho " + pior.t + ": repouso " + fx(pior.pr) + " (origem + coluna estática) + " + fx(dp) + " = " + fx(pior.pr + dp) + " kPa ≤ " + fx(pior.Pmax) + " kPa");
-      verif(pior.t, "golpe de aríete (" + c.id + "): p repouso + Δp ≤ P máx. do tubo", pior.pr + dp, pior.Pmax, "kPa", okG, g.passos, fonteDe(K.E, ent.material, cE.linha));
-      if (!okG) {
-        var tcNec = 2 * P0.rho * L * G1.v / ((pior.Pmax - pior.pr) * 1000);
-        aviso("erro", "golpe de aríete no fechamento da válvula de " + c.id + ": " + fx(pior.pr + dp) + " kPa > " + fx(pior.Pmax) + " kPa no trecho " + pior.t, g.caminho,
-              { texto: pior.Pmax > pior.pr ? "fechamento mais lento: tc ≥ " + fx(Math.max(tcNec, G1.Tcrit), CASAS_P) + " s (Michaud), ou série mais pesada, ou amortecedor/ventosa" : "série mais pesada (a pressão de repouso já passa do tubo)" });
-      }
-    });
-
-    /* ------------------------------------------------------------ 8. DILATAÇÃO E LIRA */
-    var D8 = ent.dilatacao || {}, Tinst = num(D8.temperaturaInstalacao_C, null);
-    if (ordem.length && mat && Tproj != null) {
-      if (Tinst == null) ctx.pendencia("entrada.industrial.dilatacao.temperaturaInstalacao_C", "temperatura de montagem não informada (ΔT da dilatação)", "dilatação");
-      /* ΔL por metro: tabela de dilatação ACUMULADA por temperatura (Ft) quando tem a coluna do material — melhor que o α
-         médio, que varia com a temperatura; senão α médio da tabela de materiais */
-      var ftL = (N.tabela(K.ft) || { linhas: [], colunas: [] }), ftCol = ftL.colunas.indexOf(ent.material) >= 0 ? ent.material : null, cA = { ok: false };
-      function ft(T) { var ls = ftL.linhas.filter(function (l) { return num(l[ftCol], null) != null; }).sort(function (a, b) { return a.T_C - b.T_C; });
-        for (var i = 1; i < ls.length; i++) if (ls[i - 1].T_C <= T && ls[i].T_C >= T) return ls[i - 1][ftCol] + (ls[i][ftCol] - ls[i - 1][ftCol]) * (T - ls[i - 1].T_C) / (ls[i].T_C - ls[i - 1].T_C);
-        return null; }
-      var porMetro = null, dPassos = "";
-      if (ftCol && Tinst != null && ft(Tinst) != null && ft(Tproj) != null) { base.consulta(K.ft, null, "T_C"); porMetro = ft(Tproj) - ft(Tinst); dPassos = "Ft(" + fx(Tproj) + " °C) − Ft(" + fx(Tinst) + " °C) = " + fx(porMetro, CASAS_RHO) + " mm/m (tabela de dilatação acumulada, interpolada)"; }
-      else { cA = ctx.consulta(K.alfa, { material: ent.material }, "alfa_mm_m_K", "dilatação"); if (cA.ok && Tinst != null) { porMetro = num(cA.valor, 0) * (Tproj - Tinst); dPassos = "α·ΔT = " + cA.valor + "·" + fx(Tproj - Tinst) + " = " + fx(porMetro, CASAS_RHO) + " mm/m"; } }
-      var cE2 = opcional(K.E, { material: ent.material }, "E_GPa");
-      var Sa = null, saPassos = [];
-      if (mat.barlow && Tinst != null) {
-        var Sc = tensao(Math.min(Tinst, Tproj), "faixa admissível de deslocamento"), Sh = tensao(Math.max(Tinst, Tproj), "faixa admissível de deslocamento");
-        var fc = fator("f_ate_7000_ciclos", "lira"), kc = fator("SA_coef_Sc", "lira"), kh = fator("SA_coef_Sh", "lira");
-        if (Sc && Sh && fc != null && kc != null && kh != null) { Sa = fc * (kc * Sc.S + kh * Sh.S); saPassos = ["S_A = f·(" + kc + "·Sc + " + kh + "·Sh) = " + fc + "·(" + kc + "·" + fx(Sc.S) + " + " + kh + "·" + fx(Sh.S) + ") = " + fx(Sa) + " MPa"]; }
-      } else if (!mat.barlow && Tinst != null && Tinst !== Tproj) ctx.pendencia("ind.lira.faixa_admissivel[" + ent.material + "]", "faixa de tensão admissível de deslocamento para " + mat.nome + " sem fonte (lira pelo balanço guiado)", "dilatação");
-      var dist = num(D8.distanciaMaxPontosFixos_m, null), fDist = D8.fonteDistancia ? { doc: String(D8.fonteDistancia), tipo: "secundaria" } : null;
-      /* a regra da tabela vale só para a aplicação dela (ex.: cobre em ÁGUA QUENTE) */
-      var aplic = tipo === "agua" && Tinst != null && Tproj > Tinst ? "agua_quente" : (tipo || "-");
-      if (dist == null) { var cf = opcional(K.fixos, { material: ent.material, aplicacao: aplic }, "distancia_max_m"); if (cf.ok) { dist = num(cf.valor, null); fDist = fonteDe(K.fixos, ent.material, cf.linha); } }
-      if (dist != null && !fDist) { dist = null; ctx.pendencia("entrada.industrial.dilatacao.fonteDistancia", "distância entre pontos fixos informada sem a fonte", "dilatação"); }
-      /* RETO CONTÍNUO (REVISAO-IND-SOLAR-FINAIS M1, decisão do RT): tê/derivação NÃO é ponto fixo. Sem pontos fixos
-         informados, o comprimento de dilatação é o reto contínuo entre mudanças de direção — os trechos colineares que
-         se encontram num nó (inclusive a passagem reta de um tê) somam. Antes cada trecho tinha ponto fixo nas pontas
-         e três trechos de 25 m num reto de 75 m davam "25 ≤ 30 ok" três vezes. */
-      function posNo(n) { var p = nos[n] || {}, y = num(p.y, num(p.cota, null)); return p.x != null && p.z != null && y != null ? { x: num(p.x, 0), y: y, z: num(p.z, 0) } : null; }
-      function dirT(t) { var a = posNo(t.de), b = posNo(t.para); if (!a || !b) return null; var d = [b.x - a.x, b.y - a.y, b.z - a.z], n = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); return n > 0 ? [d[0] / n, d[1] / n, d[2] / n] : null; }
-      var COLINEAR = 1 - 1e-6;   // hid:ok tolerância numérica de colinearidade (cos do ângulo), geometria
-      var raiz = {}; ordem.forEach(function (o) { raiz[o.t.id] = o.t.id; });
-      function acha(i) { while (raiz[i] !== i) i = raiz[i] = raiz[raiz[i]]; return i; }
-      Object.keys(adj).forEach(function (n) {
-        var ts = arr(adj[n]).filter(function (t) { return raiz[t.id] != null && t.pontosFixos_m == null && dirT(t); });
-        for (var i = 0; i < ts.length; i++) for (var j = i + 1; j < ts.length; j++) {
-          var a = dirT(ts[i]), b = dirT(ts[j]);
-          if (Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) >= COLINEAR) raiz[acha(ts[i].id)] = acha(ts[j].id);
-        }
-      });
-      var corridas = {}, ordemC = [];
-      ordem.forEach(function (o) { var k = acha(o.t.id); if (!corridas[k]) { corridas[k] = []; ordemC.push(k); } corridas[k].push(o); });
-      if (ordem.some(function (o) { return o.t.pontosFixos_m == null; })) premissa("pontos fixos da dilatação", "sem pontos fixos informados: comprimento de dilatação = reto contínuo entre mudanças de direção (tê não é ponto fixo) — lado seguro", "padrao_motor");
-      ordemC.forEach(function (k) {
-        var os = corridas[k], ids = os.map(function (o) { return o.t.id; }), t0 = os[0].t, alvo = t0.id;
-        var tbs = os.map(function (o) { return (hid[o.t.id] || {}).tb; });
-        if (tbs.some(function (x) { return !x; }) || os.some(function (o) { return num(o.t.comprimento_m, null) == null; }) || Tinst == null || porMetro == null) return;
-        var semGeo = t0.pontosFixos_m == null && !dirT(t0);
-        var Lrun = t0.pontosFixos_m != null ? num(t0.pontosFixos_m, 0) : os.reduce(function (s, o) { return s + num(o.t.comprimento_m, 0); }, 0);
-        var tb = tbs.reduce(function (m, x) { return x.de_mm > m.de_mm ? x : m; }, tbs[0]);   /* lira pelo MAIOR diâmetro do reto (perna maior) */
-        var dT = Tproj - Tinst, dL = porMetro * Lrun;
-        var dd = { trecho: alvo, trechos: ids, comprimentoReto_m: Lrun, dT_K: dT, dL_mm: dL, lira: null, status: "ok",
-                   passos: [dPassos, (ids.length > 1 ? "reto contínuo " + ids.join(" + ") + " = " : t0.pontosFixos_m != null ? "entre pontos fixos informados: " : "reto ") + fx(Lrun) + " m",
-                            "ΔL = " + fx(porMetro, CASAS_RHO) + " mm/m × " + fx(Lrun) + " m = " + fx(dL) + " mm"] };
-        out.dilatacao.push(dd);
-        if (semGeo) { dd.status = "pendente"; verif(alvo, "distância entre pontos fixos ≤ máxima", null, dist, "m", null, dd.passos.concat(["coordenadas dos nós (x, y/cota, z) ausentes: o reto contínuo (mudanças de direção) não pode ser achado"]), null);
-                      ctx.pendencia("entrada.industrial.rede.nos[coordenadas]", "nós sem coordenadas: comprimento de dilatação (reto contínuo) indeterminado", "trecho " + alvo); return; }
-        if (dist == null && dT === 0) { verif(alvo, "distância entre pontos fixos ≤ máxima", Lrun, null, "m", true, dd.passos.concat(["temperatura de serviço igual à de montagem (ΔT = 0 K): ΔL = 0 mm, sem esforço de dilatação; a distância entre pontos fixos não limita este reto (R04, fluido à temperatura ambiente)"]), null); }
-        else if (dist == null) { verif(alvo, "distância entre pontos fixos ≤ máxima", Lrun, null, "m", null, dd.passos.concat(["distância máxima entre pontos fixos/guias sem fonte (" + K.fixos + ") nem do RT"]), null); dd.status = "pendente";
-                            ctx.pendencia(K.fixos + "[" + ent.material + "]", "distância máxima entre pontos fixos sem fonte", "trecho " + alvo); }
-        else { var okD = Lrun <= dist + TOL; verif(alvo, "distância entre pontos fixos ≤ máxima", Lrun, dist, "m", okD, dd.passos, fDist); if (!okD) { dd.status = "reprovado"; aviso("erro", "reto " + ids.join(" + ") + ": " + fx(Lrun) + " m sem ponto fixo/compensador (máx. " + fx(dist) + " m)", ids, { texto: "inserir ponto fixo intermediário e lira/junta entre eles" }); } }
-        if (Math.abs(dL) > 0) {
-          if (Sa != null && cE2.ok) {
-            var Lp = Math.sqrt(COEF_LIRA * cE2.valor * GPA * (tb.de_mm / 1000) * Math.abs(dL) / 1000 / (Sa * MPA_PA));
-            dd.lira = { perna_m: Lp, passos: saPassos.concat(["perna = √(3·E·D·|ΔL|/S_A) = √(3·" + cE2.valor + " GPa·" + fx(tb.de_mm) + " mm·" + fx(Math.abs(dL)) + " mm/" + fx(Sa) + " MPa) = " + fx(Lp) + " m (balanço guiado)"]) };
-            var nA = nos[os[0].de] || {}, nB = nos[os[0].para] || {};
-            aviso("info", "reto " + ids.join(" + ") + ": " + (dL > 0 ? "dilata" : "contrai") + " " + fx(Math.abs(dL)) + " mm — lira com pernas de " + fx(Lp) + " m (ou junta de expansão do catálogo)", ids,
-                  { texto: "inserir lira no reto " + ids.join(" + "), ops: nA.x != null && nB.x != null ? [{ op: "peca", peca: "lira_expansao", sistema: SIS, trecho: alvo, x: (nA.x + nB.x) / 2, y: (num(nA.y, cota(os[0].de)) + num(nB.y, cota(os[0].para))) / 2, z: (nA.z + nB.z) / 2, perna_m: Lp, dn: tb.dn }] : null });
-          } else if (mat.barlow) verif(alvo, "lira (balanço guiado)", Math.abs(dL), null, "mm", null, dd.passos.concat(["faixa admissível de deslocamento S_A (f, Sc, Sh) ou E do tubo sem fonte"]), null);
-        }
-      });
-    }
-
-    /* ------------------------------------------------------------ 9. AR COMPRIMIDO: demanda e reservatório */
-    if (tipo === "ar" && ent.arComprimido) {
-      var AC = ent.arComprimido, eq = arr(AC.equipamentos), passos = [], soma = 0;
-      eq.forEach(function (x) { var q = num(x.q_l_min, 0) * num(x.n, 1) * num(x.utilizacao, 1); soma += q; passos.push(x.nome + ": " + fx(x.q_l_min) + " L/min × " + num(x.n, 1) + " × " + fx(num(x.utilizacao, 1)) + " = " + fx(q) + " L/min"); });
-      var fs = num(AC.simultaneidade, simult != null ? simult : 1), dem = soma * fs * mult;
-      passos.push("Q = Σ × simultaneidade " + fx(fs) + " × (1 + fuga " + fx(fuga || 0) + ") × (1 + reserva " + fx(reserva) + ") = " + fx(dem) + " L/min de ar livre");
-      if (AC.simultaneidade == null && simult == null) premissa("simultaneidade do ar comprimido", "1 (todos os equipamentos ao mesmo tempo, lado seguro)", "padrao_motor");
-      var arc = out.arComprimido = { demanda_l_min: dem, demanda_l_s: dem / (3600 / 60), passos: passos, reservatorio: null, fuga: null };   /* hid:ok 60 s/min */
-      /* fuga aceitável (fonte) contra a declarada */
-      var cFg = opcional(K.ar, { parametro: "fuga_aceitavel_frac" }, "valor");
-      if (fuga != null && cFg.ok) { var okF = fuga <= cFg.valor; arc.fuga = { declarada: fuga, aceitavel: cFg.valor }; verif("arComprimido", "fuga declarada ≤ aceitável", fuga, cFg.valor, "fração", okF, ["fuga " + fx(fuga * 100) + " % ≤ " + fx(cFg.valor * 100) + " %"], fonteDe(K.ar, "fuga", cFg.linha));
-        if (!okF) aviso("aviso", "fuga declarada " + fx(fuga * 100) + " % acima da aceitável " + fx(cFg.valor * 100) + " %", [], { texto: "programa de caça a vazamentos antes de dimensionar o compressor pela fuga" }); }
-      var C9 = AC.compressor || {};
-      var lsR = tab(K.res, null, "reservatório de ar"), pr = function (n) { var l = (lsR || []).filter(function (x) { return x.parametro === n; })[0]; return l ? num(l.valor, null) : null; };
-      var coef = pr("coeficiente"), fmax = pr("fmax_hz");
-      /* qc = FAD do COMPRESSOR (Atlas Copco), nunca a demanda calada (REVISAO-IND-SOLAR-FINAIS M2): compressor maior
-         que a demanda pede reservatório maior na mesma proporção */
-      var qc = num(C9.vazao_l_s, null), pU = num(C9.pDesliga_kPa, null), pL = num(C9.pLiga_kPa, null);
-      var T1 = (ambiente_C != null ? ambiente_C : TC) + K0, T0r = num(C9.temperaturaReservatorio_C, null);
-      if (T0r == null) { T0r = T1 - K0; premissa("temperatura do ar no reservatório", "= ambiente (" + fx(T0r) + " °C), não informada", "padrao_motor"); }
-      if (qc == null) ctx.pendencia("entrada.industrial.arComprimido.compressor.vazao_l_s", "vazão (FAD) do compressor escolhido não informada (catálogo) — o reservatório depende dela, não da demanda (" + fx(arc.demanda_l_s) + " L/s)", "reservatório");
-      if (pU == null || pL == null) ctx.pendencia("entrada.industrial.arComprimido.compressor.pLiga/pDesliga", "pressões de liga/desliga (carga/alívio) do compressor não informadas (catálogo)", "reservatório");
-      if (coef != null && fmax != null && pU != null && pL != null && qc != null) {
-        var V = coef * qc * (pAtm0 / 100) * (T0r + K0) / (fmax * ((pU - pL) / 100) * T1);
-        arc.reservatorio = { volume_L: V, passos: ["V = " + coef + "·qc·p1·T0/(fmax·(pU − pL)·T1) = " + coef + "·" + fx(qc) + " L/s·" + fx(pAtm0 / 100, CASAS_V) + " bar·" + fx(T0r + K0) + " K/(" + fmax + " Hz·" + fx((pU - pL) / 100, CASAS_V) + " bar·" + fx(T1) + " K) = " + fx(V, 0) + " L"],
-                           fonte: fonteDe(K.res, "volume do reservatório") };
-        verif("arComprimido", "volume mínimo do reservatório", V, null, "L", true, arc.reservatorio.passos, arc.reservatorio.fonte);
-      } else verif("arComprimido", "volume mínimo do reservatório", null, null, "L", null, ["fórmula do reservatório (" + K.res + "), FAD ou pressões do compressor sem valor"], null);
-    }
-
-    /* ------------------------------------------------------------ 10. GÁS: exigências da norma escolhida (15526 ou 15358) */
-    if (G15) {
-      var Gx = ent.gas || {}, gOut = out.gas = { tipoInstalacao: Gx.tipoInstalacao || null, seguranca: null, estanqueidade: [], passos: [],
-        norma: NG.norma, normaMotivo: NG.motivo, normaOrigem: NG.origem, normaEdicao: null, ressalvas: [], pendencias: [], laudo: [], procedimento: [], purga: null };
-      var nfG = N.fonte(K.g15 + "limites"); gOut.normaEdicao = nfG ? (nfG.norma + ", " + nfG.edicao) : null;
-      premissa("norma do gás combustível", NGL + " — " + NG.motivo, "entrada");
-      if (NG.pendencia) { gOut.pendencias.push(NG.pendencia); aviso("aviso", "PENDÊNCIA: " + NG.pendencia, [], { texto: "informar entrada.gas.uso" }); }
-      if (NG.conflito) aviso("erro", NG.conflito, [], { texto: "ajustar gas.uso ou gas.norma: 15526 para uso residencial, 15358 para comercial e industrial" });
-      if (nfG && nfG.exemplarLicenciado === false) gOut.ressalvas.push(NGL + ": valores lidos em exemplar NÃO licenciado à RA (só os valores, com o item); o exemplar próprio precisa ser comprado e conferido item a item");
-      if (NG.norma === "15526") gOut.ressalvas.push("NBR 15526: edição consultada = versão corrigida 2016; edição vigente 02/2026 não conferida (a RA não tem)");
-      if (NG.norma === "15358") gOut.ressalvas.push("NBR 15358: 5ª edição de 15.10.2020, versão corrigida 12.08.2021; vigência em 12/2026 não conferida");
-      var lim = function (p) { var c = ctx.consulta(K.g15 + "limites", { parametro: p }, "valor", NGL); return c.ok ? { v: num(c.valor, null), f: fonteDe(K.g15 + "limites", c.linha.item, c.linha) } : null; };
-      var pRede = lim("pressao_max_rede_kpa"), pUni = NG.norma === "15526" ? lim("pressao_max_unidade_kpa") : null;
-      if (pRede && pOrig != null) { var okR = pOrig <= pRede.v + TOL; verif(R.origem, "pressão de operação da rede ≤ máxima (" + NGL + " " + NG.it.pmax + ")", pOrig, pRede.v, "kPa", okR, ["P = " + fx(pOrig) + " kPa ≤ " + pRede.v + " kPa"], pRede.f);
-        if (!okR) aviso("erro", "pressão da rede " + fx(pOrig) + " kPa acima de " + pRede.v + " kPa: fora do escopo da " + NGL + (NG.norma === "15526" && NG.uso === "residencial" ? " (uso residencial)" : ""), [], { texto: NG.norma === "15526" ? (NG.uso ? "regulador de primeiro estágio antes da rede, para ficar até " + pRede.v + " kPa" : "regulador de primeiro estágio antes da rede, ou informe o uso (gas.uso): comercial/industrial segue a NBR 15358 (até 400 kPa)") : "a NBR 15358 admite pressão de projeto acima de 400 kPa só no trecho a montante do regulador (6.1): regulador de primeiro estágio antes da rede" }); }
-      if (NG.norma === "15358") {
-        var pTipo = lim(tipo === "glp" ? "pressao_max_glp_kpa" : "pressao_max_rede_kpa");
-        if (tipo === "glp" && pTipo && pOrig != null) { var okGl = pOrig <= pTipo.v + TOL; verif(R.origem, "PMO da rede de GLP ≤ máxima (NBR 15358 6.1)", pOrig, pTipo.v, "kPa", okGl, ["P = " + fx(pOrig) + " kPa ≤ " + pTipo.v + " kPa (GLP)"], pTipo.f);
-          if (!okGl) aviso("erro", "pressão da rede de GLP " + fx(pOrig) + " kPa acima de " + pTipo.v + " kPa (PMO do GLP, NBR 15358 6.1)", [], { texto: "reduzir a pressão de operação do GLP ou usar a mistura ar-GLP (PMO 250 kPa) com projeto específico" }); }
-      }
-      /* dentro da unidade habitacional: ≤ 7,5 kPa (6.2) */
-      var naUnidade = ordem.filter(function (o) { return o.t.dentroUnidade === true || (Gx.dentroUnidade === true && o.t.dentroUnidade !== false); });
-      if (pUni) {
-        if (!naUnidade.length && Gx.dentroUnidade == null && !ordem.some(function (o) { return o.t.dentroUnidade != null; }))
-          verif(R.origem, "pressão dentro da unidade habitacional ≤ máxima (6.2)", null, pUni.v, "kPa", null, ["trechos dentro da unidade não marcados (gas.dentroUnidade ou trecho.dentroUnidade)"], pUni.f);
-        naUnidade.forEach(function (o) { var h = hid[o.t.id] || {}; if (h.pIn == null) return; var pm = h.pIn - pAtmNo(o.de), okU = pm <= pUni.v + TOL;
-          verif(o.t.id, "pressão dentro da unidade habitacional ≤ máxima (6.2)", pm, pUni.v, "kPa", okU, ["P = " + fx(pm, CASAS_V) + " kPa ≤ " + pUni.v + " kPa"], pUni.f);
-          if (!okU) aviso("erro", "trecho " + o.t.id + " dentro da unidade com " + fx(pm) + " kPa (máx. " + pUni.v + ")", [o.t.id], { texto: "regulador de pressão na entrada da unidade (saída ≤ " + pUni.v + " kPa)" }); });
-      }
-      /* afastamentos (Tabela 1): só com as outras redes do modelo */
-      var viz = arr(Gx.vizinhas);
-      if (!viz.length) verif(R.origem, "afastamentos de outras redes (Tabela 1)", null, null, "mm", null, ["sem as outras redes do modelo (gas.vizinhas): afastamentos não verificados"], null);
-      viz.forEach(function (z) {
-        var col = z.situacao === "cruzamento" ? "cruzamento_mm" : "paralelo_mm", c = ctx.consulta(K.g15 + "afastamentos", { elemento: z.elemento }, col, "afastamento " + z.elemento);
-        if (!c.ok) { verif(z.trecho, "afastamento de " + z.elemento + " (" + (z.situacao || "paralelo") + ")", num(z.distancia_mm, null), null, "mm", null, [c.motivo + (c.linha && c.linha.nota ? " — " + c.linha.nota : "")], null); return; }
-        var okZ = num(z.distancia_mm, -1) >= c.valor;
-        verif(z.trecho, "afastamento de " + z.elemento + " (" + (z.situacao || "paralelo") + ") ≥ mínimo (Tabela 1)", num(z.distancia_mm, null), c.valor, "mm", okZ, [fx(z.distancia_mm, 0) + " mm ≥ " + c.valor + " mm"], fonteDe(K.g15 + "afastamentos", "Tabela 1", c.linha), "min");
-        if (!okZ) aviso("erro", "trecho " + z.trecho + " a " + fx(z.distancia_mm, 0) + " mm de " + z.elemento + " (mín. " + c.valor + " mm, Tabela 1)", [z.trecho], { texto: "afastar a tubulação de gás ou, no cruzamento, isolar conforme a nota da Tabela 1" });
-      });
-      /* enterrada (7.2.4) e PE só enterrado fora da projeção */
-      var ent24 = function (p) { var c = ctx.consulta(K.g15 + "enterrada", { parametro: p }, "valor", "rede enterrada"); return c.ok ? num(c.valor, null) : null; };
-      ordem.forEach(function (o) {
-        var t = o.t, fE = fonteDe(K.g15 + "enterrada", "7.2.4");
-        if (ent.material === "pead" && !(t.enterrado === true && t.foraProjecao === true)) {
-          var pend = t.enterrado === true && t.foraProjecao == null;
-          verif(t.id, "PE só enterrado e fora da projeção da edificação (7.2.4)", null, null, "", pend ? null : false, [pend ? "informar se o trecho está fora da projeção da edificação (trecho.foraProjecao)" : "trecho de PE aparente ou sob a projeção"], fE);
-          if (!pend) aviso("erro", "trecho " + t.id + " em PE fora da condição da 7.2.4 (só enterrado e fora da projeção)", [t.id], { texto: "trocar por cobre/aço no trecho aparente ou mudar o caminho para fora da projeção" });
-        }
-        if (t.enterrado !== true) return;
-        var jardim = t.ajardinado === true && NG.norma === "15358", pCand = [];
-        if (t.trafego) pCand.push(ent24("profundidade_com_trafego_m"));
-        if (jardim) pCand.push(ent24("profundidade_ajardinada_m"));
-        if (!pCand.length) pCand.push(ent24("profundidade_sem_trafego_m"));
-        var pmin = pCand.some(function (x) { return x == null; }) ? null : Math.max.apply(null, pCand), am = ent24("afastamento_utilidades_m");   /* tráfego + jardim: vale o mais exigente */
-        if (pmin != null) { var pf = num(t.profundidade_m, null); verif(t.id, "profundidade da rede enterrada ≥ mínima (7.2.4)", pf, pmin, "m", pf == null ? null : pf >= pmin - TOL, [pf == null ? "profundidade não informada" : fx(pf) + " m ≥ " + pmin + " m (" + (t.trafego && jardim ? "tráfego + jardim: vale o mais exigente" : (t.trafego ? "com tráfego" : (jardim ? "jardim/escavação" : "sem tráfego"))) + ")"], fE, "min"); }
-        if (am != null) { var af = num(t.afastamentoUtilidades_m, null); verif(t.id, "afastamento enterrado de outras utilidades ≥ mínimo (7.2.4)", af, am, "m", af == null ? null : af >= am - TOL, [af == null ? "afastamento não informado" : fx(af) + " m ≥ " + am + " m"], fE, "min"); }
-      });
-      /* proibições (7.2.1) */
-      var proib = (ctx.linhas(K.g15 + "proibicoes", null, "proibições 7.2.1") || []).map(function (l) { return l.local; });
-      if (!ordem.some(function (o) { return o.t.atravessa != null; })) verif(R.origem, "locais proibidos (7.2.1)", null, null, "", null, ["travessias dos trechos não informadas (trecho.atravessa)"], null);
-      ordem.forEach(function (o) {
-        if (o.t.atravessa == null) return;
-        var ruins = arr(o.t.atravessa).filter(function (x) { return proib.indexOf(x) >= 0; });
-        verif(o.t.id, "trecho fora de local proibido (7.2.1)", ruins.length, 0, "", !ruins.length, [ruins.length ? "atravessa: " + ruins.join(", ") : "nenhum local proibido"], fonteDe(K.g15 + "proibicoes", "7.2.1"));
-        if (ruins.length) aviso("erro", "trecho " + o.t.id + " passa por " + ruins.join(", ") + " (proibido, " + NGL + " 7.2.1)", [o.t.id], { texto: "desviar o trecho " + o.t.id + " para fora de " + ruins.join(", ") + " (shaft ventilado ou trecho aparente)" });
-      });
-      /* válvula de bloqueio por aparelho (7.4) */
-      var cDisp = NG.norma === "15526" ? ctx.consulta(K.g15 + "valvulas", { parametro: "dispensa_valvula_aparelho_ate_m" }, "valor", "válvulas 7.4") : { ok: false };
-      cons.forEach(function (c) {
-        if (c.alimenta === "regulador") return;
-        var ok = null, ps = [];
-        if (c.valvulaBloqueio === true) { ok = true; ps.push("válvula de bloqueio no aparelho"); }
-        else if (c.valvulaBloqueio === false && NG.norma === "15358") { ok = false; ps.push("sem válvula de bloqueio no ponto de consumo: a NBR 15358 (7.4) exige uma por ponto, sem dispensa por distância"); }
-        else if (c.valvulaBloqueio === false && cDisp.ok) { var d = num(c.distanciaValvulaUnidade_m, null); ok = d != null && d <= cDisp.valor; ps.push(d == null ? "sem válvula no aparelho e distância até a válvula da unidade não informada" : "sem válvula no aparelho; " + fx(d) + " m até a válvula da unidade (dispensa até " + cDisp.valor + " m)"); if (d == null) ok = null; }
-        else ps.push("válvula de bloqueio do aparelho não informada (consumidor.valvulaBloqueio)");
-        verif(c.id, "válvula de bloqueio do aparelho (7.4)", null, null, "", ok, ps, fonteDe(K.g15 + "valvulas", "7.4"));
-        if (ok === false) aviso("erro", NG.norma === "15358" ? "ponto de consumo " + c.id + " sem válvula de bloqueio (NBR 15358 7.4: uma em cada ponto)" : "aparelho " + c.id + " sem válvula de bloqueio própria a mais de " + cDisp.valor + " m da válvula da unidade (7.4)", [c.id], { texto: "instalar válvula de bloqueio junto ao aparelho " + c.id });
-      });
-      /* dispositivos de segurança do regulador (Tabelas 2 e 3) */
-      var rg = Gx.regulador;
-      if (rg) {
-        var pe = num(rg.pe_kPa, null), psd = num(rg.ps_kPa, null), seg = gOut.seguranca = { dispositivos: null, acionamento_kPa: null, passos: [] };
-        var t2 = (ctx.linhas(K.g15 + "seguranca_entrada", null, NG.it.seg) || []).filter(function (l) { return pe != null && (l.pe_acima_kpa == null || pe > l.pe_acima_kpa) && (l.pe_ate_kpa == null || pe <= l.pe_ate_kpa); })[0];
-        var t3 = NG.norma !== "15526" ? null : (ctx.linhas(K.g15 + "seguranca_acionamento", null, "Tabela 3") || []).filter(function (l) { return psd != null && (l.ps_acima_kpa == null || psd > l.ps_acima_kpa) && (l.ps_ate_kpa == null || psd <= l.ps_ate_kpa); })[0];
-        if (t2) { seg.dispositivos = t2.dispositivos; seg.passos.push("PE " + fx(pe) + " kPa → " + t2.dispositivos + " dispositivo(s) de segurança (" + NG.it.seg + ")"); }
-        if (t3) { seg.acionamento_kPa = t3.teto_kpa != null ? Math.min(psd * t3.multiplicador, t3.teto_kpa) : psd * t3.multiplicador; seg.passos.push("PS " + fx(psd) + " kPa × " + t3.multiplicador + (t3.teto_kpa != null ? " (até " + t3.teto_kpa + ")" : "") + " = " + fx(seg.acionamento_kPa) + " kPa de acionamento (Tabela 3)"); }
-        if (t2 && rg.dispositivos != null) { var okS = num(rg.dispositivos, 0) >= t2.dispositivos; verif("regulador", "dispositivos de segurança do regulador ≥ exigidos (" + NG.it.seg + ")", num(rg.dispositivos, 0), t2.dispositivos, "", okS, seg.passos, fonteDe(K.g15 + "seguranca_entrada", NG.it.seg), "min");
-          if (!okS) aviso("erro", "regulador com " + rg.dispositivos + " dispositivo(s) de segurança; a " + NG.it.seg + " exige " + t2.dispositivos, ["regulador"], { texto: "especificar regulador com bloqueio/alívio por sobrepressão conforme a " + NG.it.seg }); }
-      }
-      /* ensaio de estanqueidade (8.1) — vai ao memorial e ao manual */
-      /* 8.2.1 da 15358: a base é a pressão de trabalho máxima ADMITIDA. Informada → vale ela. Não informada → 6.1: PO + 50 % (PP sem o ajuste do dispositivo de segurança conhecido), com premissa e aviso. */
-      var ptrab = num(Gx.pressaoTrabalhoMax_kPa, null);
-      if (ptrab == null) {
-        ptrab = pOrig;
-        if (NG.norma === "15358" && pOrig != null) {
-          var cAc = ctx.consulta(K.g15 + "limites", { parametro: "pressao_projeto_acrescimo_frac" }, "valor", "6.1 PP + 50 %");
-          if (cAc.ok) { var fAc = num(cAc.valor, null); ptrab = pOrig * (1 + fAc); premissa("pressão de trabalho máxima admitida (base do ensaio)", "NBR 15358 6.1: ajuste do dispositivo de segurança não informado → PO + " + fx(fAc * 100) + " % = " + fx(ptrab) + " kPa (informe gas.pressaoTrabalhoMax_kPa)", "padrao_motor"); aviso("aviso", "ensaio de estanqueidade calculado sobre " + fx(ptrab) + " kPa (PO + 50 %, NBR 15358 6.1): a pressão de trabalho máxima admitida não foi informada", [], { texto: "informar gas.pressaoTrabalhoMax_kPa (ajuste do dispositivo de segurança)" }); }
-        }
-      }
-      (ctx.linhas(K.g15 + "estanqueidade", null, "ensaio " + NG.it.ensaio) || []).forEach(function (l) {
-        var p = l.etapa === 1 ? Math.max(l.fator_pressao_trabalho * ptrab, num(l.pressao_min_kpa, 0)) : pOrig;
-        gOut.estanqueidade.push({ etapa: l.etapa, pressao_kPa: p, tempo_min: l.tempo_min, estabilizacao_min: l.estabilizacao_min, base: l.base,
-                                  texto: l.etapa + "ª etapa: " + fx(p) + " kPa por " + l.tempo_min + " min (+ " + l.estabilizacao_min + " min de estabilização) — " + l.base });
-      });
-      /* NBR 13103:2024 do(s) ambiente(s) informado(s) pelo RT (cocção, multiuso, aquecedor de ambiente, área técnica) — vale para as duas normas de rede */
-      gOut.ambientes13103 = [];
-      arr(Gx.ambientes).forEach(function (am, ia) { var HG = dep("HidGas", "./hidgas.js"); if (!HG || !HG.verificarAmbiente) return; var it13 = HG.verificarAmbiente(am); gOut.ambientes13103.push({ id: am && am.id != null ? am.id : "amb" + (ia + 1), uso: am && am.uso, itens: it13 }); it13.forEach(function (x) { if (x.situacao === "erro") aviso("erro", "NBR 13103:2024 " + x.item + " — " + x.requisito + ": exigido " + x.exigido + ", informado " + x.informado, [], { texto: "corrigir o ambiente ou a ventilação" }); }); });
-      if (NG.norma === "15358") {
-        arr(ctx.linhas(K.g15 + "estanqueidade_procedimento", null, "procedimento do ensaio 8.2")).forEach(function (l) { gOut.procedimento.push({ ordem: l.ordem, texto: l.texto, item: l.item }); });
-        arr(ctx.linhas(K.g15 + "laudo", null, "laudo do ensaio 8.2")).forEach(function (l) { gOut.laudo.push({ ordem: l.ordem, campo: l.campo, item: l.item }); });
-        var cPg = ctx.consulta(K.g15 + "limites", { parametro: "purga_inerte_volume_acima_L" }, "valor", "purga 8.3/8.4"), vTot = 0, vMaxTr = 0;
-        out.trechos.forEach(function (x) { if (x.di_mm != null && x.comprimento_m != null) { var vl = Math.PI * Math.pow(x.di_mm / 1000, 2) / 4 * x.comprimento_m * 1000; /* hid:ok área do círculo (π·D²/4) e m³→L */ vTot += vl; if (vl > vMaxTr) vMaxTr = vl; } });
-        if (cPg.ok) { var lPg = num(cPg.valor, null); gOut.purga = { volume_total_L: vTot, maior_trecho_L: vMaxTr, limite_L: lPg, inerte: vTot > lPg, item: vTot > lPg ? "8.3" : "8.4" };
-          }
-      }
-      if (avisoConf.length) aviso("aviso", "a fórmula da " + NGL + " deu perda menor que a de Darcy além da tolerância do RT nos trechos " + avisoConf.join(", ") + ": adotada a de Darcy (lado seguro)", avisoConf, { texto: "conferir o diâmetro interno e as conexões desses trechos; manter a perda de Darcy" });
-    }
-
-    /* ------------------------------------------------------------ fechamento */
-    if (!out.aplicavel && (out.ops.length || out.avisos.some(function (a) { return a.corrigir && a.corrigir.ops; })))
-      aviso("info", "ops da rede industrial para o modelo: o biminst desta instalação não tem o sistema \"industrial\"", [], { texto: "aplicar o patch de " + out.patch + " para as ops entrarem no modelo" });
-    var sec = out.verificacoes.filter(function (v) { return v.fonte && v.fonte.tipo === "secundaria"; }).length;
-    if (sec) aviso("aviso", sec + " verificação(ões) da rede industrial com fonte SECUNDÁRIA (catálogo/manual/literatura): conferir na norma (ASME B31.3, NBR 15526…) antes de assinar", [], { texto: "consultar a norma de origem e trocar a fonte" });
-    out.pendencias = minhas;
-    out.normas = base.normas();
-    var reprov = out.verificacoes.filter(function (v) { return v.status === "reprovado"; }).length, pend = out.verificacoes.filter(function (v) { return v.status === "pendente"; }).length;
-    var erros = out.avisos.filter(function (a) { return a.gravidade === "erro"; }).length;
-    out.status = reprov || erros ? "reprovado" : (pend || minhas.length || !ordem.length ? "pendente" : "ok");
-    out.ok = out.status === "ok" && !out.fixture;
-    out.resumo = { trechos: out.trechos.length, consumidores: out.consumidores.length, alterados: out.ops.filter(function (o) { return o.op === "instAlterar"; }).length,
-                   reprovadas: reprov, pendentes: pend + minhas.length, erros: erros, metodo: out.metodo };
-    return out;
-  }
-
-  var HidInd = { VERSAO: 1, SISTEMA: SIS, MATERIAIS: MATERIAIS, calcular: calcular,
-                 /* física exposta para teste (verificação IAPWS) e para outros motores */
-                 psat: psat, tsat: tsat, pB23: pB23, regiao1: regiao1, regiao2: regiao2, regiao: regiao, if97: if97,
-                 viscosidadeAgua: viscosidadeAgua, ar: ar, isotermico: isotermico, K0: K0,
-                 perda15526: perda15526, simult15526: simult15526, normaGas: normaGas };
-  global.HidInd = HidInd;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidInd;
+/*RA:cffe961651c41c00e998f333e60e1408:1759b8a9d0b2d3125bca23de2be33b26*/
+(function (a) {
+"use strict";
+function b(Y, Z) {
+if (a[Y]) return a[Y];
+if (typeof require === "function") { try { return require(Z); } catch (_) {} }
+return null;
+}
+function c(Y) { return Array.isArray(Y) ? Y : []; }
+function d(Y, Z) { var _ = Number(Y); return Y !== null && Y !== undefined && Y !== "" && typeof Y !== "boolean" && isFinite(_) ? _ : Z; }
+function e() { return b("HidNormas", "./hidnormas.js"); }
+function f() { return b("HidHidraulica", "./hidhidraulica.js"); }
+var g = 2, h = 3, i = 4, j = 3;
+function k(Y, Z) { return Y == null || !isFinite(Y) ? "—" : f().fmt(Y, Z == null ? g : Z); }
+function l(Y) { return Y == null || !isFinite(Y) ? "—" : Y.toExponential(j).replace(".", ","); }
+var m = {
+R: 0.461526, TC: 647.096, PC: 22.064,
+T_MIN: 273.15, T_R1_MAX: 623.15, T_B23_MAX: 863.15, T_R2_MAX: 1073.15, P_MAX: 100,
+B23: [0.34805185628969e3, -0.11671859879975e1, 0.10192970039326e-2],
+R1: { PS: 16.53, TS: 1386, A: 7.1, B: 1.222,
+I: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 8, 8, 21, 23, 29, 30, 31, 32],
+J: [-2, -1, 0, 1, 2, 3, 4, 5, -9, -7, -1, 0, 1, 3, -3, 0, 1, 3, 17, -4, 0, 6, -5, -2, 10, -8, -11, -6, -29, -31, -38, -39, -40, -41],
+N: [0.14632971213167, -0.84548187169114, -0.37563603672040e1, 0.33855169168385e1, -0.95791963387872, 0.15772038513228,
+-0.16616417199501e-1, 0.81214629983568e-3, 0.28319080123804e-3, -0.60706301565874e-3, -0.18990068218419e-1,
+-0.32529748770505e-1, -0.21841717175414e-1, -0.52838357969930e-4, -0.47184321073267e-3, -0.30001780793026e-3,
+0.47661393906987e-4, -0.44141845330846e-5, -0.72694996297594e-15, -0.31679644845054e-4, -0.28270797985312e-5,
+-0.85205128120103e-9, -0.22425281908000e-5, -0.65171222895601e-6, -0.14341729937924e-12, -0.40516996860117e-6,
+-0.12734301741641e-8, -0.17424871230634e-9, -0.68762131295531e-18, 0.14478307828521e-19, 0.26335781662795e-22,
+-0.11947622640071e-22, 0.18228094581404e-23, -0.93537087292458e-25] },
+R2: { PS: 1, TS: 540, B: 0.5,
+J0: [0, 1, -5, -4, -3, -2, -1, 2, 3],
+N0: [-0.96927686500217e1, 0.10086655968018e2, -0.56087911283020e-2, 0.71452738081455e-1, -0.40710498223928,
+0.14240819171444e1, -0.43839511319450e1, -0.28408632460772, 0.21268463753307e-1],
+I: [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 5, 6, 6, 6, 7, 7, 7, 8, 8, 9, 10, 10, 10, 16, 16, 18, 20, 20, 20, 21, 22, 23, 24, 24, 24],
+J: [0, 1, 2, 3, 6, 1, 2, 4, 7, 36, 0, 1, 3, 6, 35, 1, 2, 3, 7, 3, 16, 35, 0, 11, 25, 8, 36, 13, 4, 10, 14, 29, 50, 57, 20, 35, 48, 21, 53, 39, 26, 40, 58],
+N: [-0.17731742473213e-2, -0.17834862292358e-1, -0.45996013696365e-1, -0.57581259083432e-1, -0.50325278727930e-1,
+-0.33032641670203e-4, -0.18948987516315e-3, -0.39392777243355e-2, -0.43797295650573e-1, -0.26674547914087e-4,
+0.20481737692309e-7, 0.43870667284435e-6, -0.32277677238570e-4, -0.15033924542148e-2, -0.40668253562649e-1,
+-0.78847309559367e-9, 0.12790717852285e-7, 0.48225372718507e-6, 0.22922076337661e-5, -0.16714766451061e-10,
+-0.21171472321355e-2, -0.23895741934104e2, -0.59059564324270e-17, -0.12621808899101e-5, -0.38946842435739e-1,
+0.11256211360459e-10, -0.82311340897998e1, 0.19809712802088e-7, 0.10406965210174e-18, -0.10234747095929e-12,
+-0.10018179379511e-8, -0.80882908646985e-10, 0.10693031879409, -0.33662250574171, 0.89185845355421e-24,
+0.30629316876232e-12, -0.42002467698208e-5, -0.59056029685639e-25, 0.37826947613457e-5, -0.12768608934681e-14,
+0.73087610595061e-28, 0.55414715350778e-16, -0.94369707241210e-6] },
+R4: [0.11670521452767e4, -0.72421316703206e6, -0.17073846940092e2, 0.12020824702470e5, -0.32325550322333e7,
+0.14915108613530e2, -0.48232657361591e4, 0.40511340542057e6, -0.23855557567849, 0.65017534844798e3],
+QUARTA: 4
+};
+var n = { TR: 647.096, RHOR: 322, MUR: 1e-6, ESC0: 100,
+H0: [1.67752, 2.20462, 0.6366564, -0.241605],
+H1: [
+[5.20094e-1, 2.22531e-1, -2.81378e-1, 1.61913e-1, -3.25372e-2, 0, 0],
+[8.50895e-2, 9.99115e-1, -9.06851e-1, 2.57399e-1, 0, 0, 0],
+[-1.08374, 1.88797, -7.72479e-1, 0, 0, 0, 0],
+[-2.89555e-1, 1.26613, -4.89837e-1, 0, 6.98452e-2, 0, -4.35673e-3],
+[0, 0, -2.57040e-1, 0, 0, 8.72102e-3, 0],
+[0, 1.20573e-1, 0, 0, 0, 0, -5.93264e-4]],
+CRIT_T: [645.91, 650.77], CRIT_RHO: [245.8, 405.3] };
+var o = { RU: 8.31432e3, M: 28.9644, BETA: 1.458e-6, S: 110.4, EXP: 1.5 };
+var p = 273.15, q = 1e-6, r = 1e9, s = 1e6, t = 98.0665;
+var u = 9.80665, v = 0.1;
+var w = 4.1868;
+var x = 20, y = 1e-10, z = 200, A = 3;
+function B(Y, Z) { var _ = 0; for (var $ = 0; $ < Y; $++) _ += Z($); return _; }
+function C(Y) {
+var Z = m.R4, _ = Y + Z[8] / (Y - Z[9]);
+var $ = _ * _ + Z[0] * _ + Z[1], aa = Z[2] * _ * _ + Z[3] * _ + Z[4], ba = Z[5] * _ * _ + Z[6] * _ + Z[7];
+return Math.pow(2 * ba / (-aa + Math.sqrt(aa * aa - m.QUARTA * $ * ba)), m.QUARTA);
+}
+function D(Y) {
+var Z = m.R4, _ = Math.pow(Y, 1 / m.QUARTA);
+var $ = _ * _ + Z[2] * _ + Z[5], aa = Z[0] * _ * _ + Z[3] * _ + Z[6], ba = Z[1] * _ * _ + Z[4] * _ + Z[7];
+var ca = 2 * ba / (-aa - Math.sqrt(aa * aa - m.QUARTA * $ * ba));
+return (Z[9] + ca - Math.sqrt((Z[9] + ca) * (Z[9] + ca) - m.QUARTA * (Z[8] + Z[9] * ca))) / 2;
+}
+function E(Y) { return m.B23[0] + m.B23[1] * Y + m.B23[2] * Y * Y; }
+function F(Y, Z) {
+var _ = m.R1, $ = Y / _.PS, aa = _.TS / Z, ba = _.A - $, ca = aa - _.B, da = _.N.length;
+var ea = B(da, function (na) { return _.N[na] * Math.pow(ba, _.I[na]) * Math.pow(ca, _.J[na]); });
+var fa = B(da, function (na) { return -_.N[na] * _.I[na] * Math.pow(ba, _.I[na] - 1) * Math.pow(ca, _.J[na]); });
+var ga = B(da, function (na) { return _.N[na] * _.I[na] * (_.I[na] - 1) * Math.pow(ba, _.I[na] - 2) * Math.pow(ca, _.J[na]); });
+var ha = B(da, function (na) { return _.N[na] * Math.pow(ba, _.I[na]) * _.J[na] * Math.pow(ca, _.J[na] - 1); });
+var ia = B(da, function (na) { return _.N[na] * Math.pow(ba, _.I[na]) * _.J[na] * (_.J[na] - 1) * Math.pow(ca, _.J[na] - 2); });
+var ja = B(da, function (na) { return -_.N[na] * _.I[na] * Math.pow(ba, _.I[na] - 1) * _.J[na] * Math.pow(ca, _.J[na] - 1); });
+var ka = m.R * Z, la = $ * fa * ka / (Y * 1000);
+var ma = ka * 1000 * fa * fa / ((fa - aa * ja) * (fa - aa * ja) / (aa * aa * ia) - ga);
+return { regiao: 1, v: la, rho: 1 / la, h: aa * ha * ka, u: ka * (aa * ha - $ * fa), s: m.R * (aa * ha - ea),
+cp: -m.R * aa * aa * ia, w: Math.sqrt(ma) };
+}
+function G(Y, Z) {
+var _ = m.R2, $ = Y / _.PS, aa = _.TS / Z, ba = aa - _.B, ca = _.N.length, da = _.N0.length;
+var ea = Math.log($) + B(da, function (ra) { return _.N0[ra] * Math.pow(aa, _.J0[ra]); });
+var fa = B(da, function (ra) { return _.N0[ra] * _.J0[ra] * Math.pow(aa, _.J0[ra] - 1); });
+var ga = B(da, function (ra) { return _.N0[ra] * _.J0[ra] * (_.J0[ra] - 1) * Math.pow(aa, _.J0[ra] - 2); });
+var ha = B(ca, function (ra) { return _.N[ra] * Math.pow($, _.I[ra]) * Math.pow(ba, _.J[ra]); });
+var ia = B(ca, function (ra) { return _.N[ra] * _.I[ra] * Math.pow($, _.I[ra] - 1) * Math.pow(ba, _.J[ra]); });
+var ja = B(ca, function (ra) { return _.N[ra] * _.I[ra] * (_.I[ra] - 1) * Math.pow($, _.I[ra] - 2) * Math.pow(ba, _.J[ra]); });
+var ka = B(ca, function (ra) { return _.N[ra] * Math.pow($, _.I[ra]) * _.J[ra] * Math.pow(ba, _.J[ra] - 1); });
+var la = B(ca, function (ra) { return _.N[ra] * Math.pow($, _.I[ra]) * _.J[ra] * (_.J[ra] - 1) * Math.pow(ba, _.J[ra] - 2); });
+var ma = B(ca, function (ra) { return _.N[ra] * _.I[ra] * Math.pow($, _.I[ra] - 1) * _.J[ra] * Math.pow(ba, _.J[ra] - 1); });
+var na = m.R * Z, oa = $ * (1 / $ + ia) * na / (Y * 1000);
+var pa = 1 + 2 * $ * ia + $ * $ * ia * ia;
+var qa = (1 - $ * $ * ja) + (1 + $ * ia - aa * $ * ma) * (1 + $ * ia - aa * $ * ma) / (aa * aa * (ga + la));
+return { regiao: 2, v: oa, rho: 1 / oa, h: na * aa * (fa + ka), u: na * (aa * (fa + ka) - $ * (1 / $ + ia)),
+s: m.R * (aa * (fa + ka) - (ea + ha)), cp: -m.R * aa * aa * (ga + la), w: Math.sqrt(na * 1000 * pa / qa) };
+}
+function H(Y, Z) {
+if (!(Y > 0) || !(Z > 0)) return { regiao: null, motivo: "pressão e temperatura absolutas positivas" };
+if (Z < m.T_MIN || Z > m.T_R2_MAX || Y > m.P_MAX) return { regiao: null, motivo: "fora da faixa da IAPWS-IF97 (273,15 a 1073,15 K, até 100 MPa)" };
+if (Z <= m.T_R1_MAX) return { regiao: Y >= C(Z) ? 1 : 2 };
+if (Z <= m.T_B23_MAX && Y > E(Z)) return { regiao: null, motivo: "região 3 da IF97 (perto do ponto crítico) não implementada" };
+return { regiao: 2 };
+}
+function I(Y, Z) {
+var _ = H(Y, Z);
+if (!_.regiao) return { ok: false, motivo: _.motivo };
+var $ = _.regiao === 1 ? F(Y, Z) : G(Y, Z);
+$.ok = true; return $;
+}
+function J(Y, Z) {
+var _ = Y / n.TR, $ = Z / n.RHOR;
+var aa = B(n.H0.length, function (ha) { return n.H0[ha] / Math.pow(_, ha); });
+var ba = n.ESC0 * Math.sqrt(_) / aa, ca = 0;
+for (var da = 0; da < n.H1.length; da++) {
+var ea = 0;
+for (var fa = 0; fa < n.H1[da].length; fa++) ea += n.H1[da][fa] * Math.pow($ - 1, fa);
+ca += Math.pow(1 / _ - 1, da) * ea;
+}
+var ga = Y > n.CRIT_T[0] && Y < n.CRIT_T[1] && Z > n.CRIT_RHO[0] && Z < n.CRIT_RHO[1];
+return { mu: n.MUR * ba * Math.exp($ * ca), critico: ga };
+}
+function K(Y, Z) {
+var _ = Z + p, $ = o.RU / o.M, aa = Y * 1000 / ($ * _), ba = o.BETA * Math.pow(_, o.EXP) / (_ + o.S);
+return { R: $, rho: aa, mu: ba, nu: ba / aa, T_K: _ };
+}
+function L(Y, Z, _, $, aa, ba) {
+var ca = f().area(_), da = Z / ca, ea = Y * 1000, fa = da * da * aa * ba, ga = Math.sqrt(fa), ha = ea, ia;
+if (!(Z > 0)) return Y;
+function ja(la) { return ea * ea - la * la - fa * ($ + 2 * Math.log(ea / la)); }
+if (!(ga < ea) || ja(ga) < 0) return null;
+for (ia = 0; ia < z; ia++) {
+var ka = (ga + ha) / 2;
+if (ja(ka) > 0) ga = ka; else ha = ka;
+if (ha - ga <= y * ea) break;
+}
+return (ga + ha) / 2 / 1000;
+}
+function M(Y, Z) {
+if (Z.pMan > Y.lim) { var _ = Z.pAbs * Z.pAbs - Y.b11c * Z.S * Z.L * Math.pow(Z.Q, Y.b11q) / Math.pow(Z.D, Y.b11d); return { formula: "B.1.1", dp: _ > 0 ? Z.pAbs - Math.sqrt(_) : null }; }
+if (Z.gas === "gn") return { formula: "B.1.2 a (GN)", dp: Math.pow(Math.pow(Z.Q, Y.gq) / Y.gc, 1 / Y.gr) * Math.pow(Z.S, Y.gs) * Z.L / Math.pow(Z.D, Y.gd) };
+return { formula: "B.1.2 b (GLP)", dp: Y.lc * Z.S * Z.L * Math.pow(Z.Q, Y.lq) / Math.pow(Z.D, Y.ld) };
+}
+function N(Y, Z) {
+var _ = c(Z).filter(function ($) { return ($.c_de == null || Y >= $.c_de) && ($.c_ate == null || Y < $.c_ate); })[0];
+if (!_) return null;
+return _.f_constante != null ? _.f_constante : 100 / (1 + _.k * Math.pow(Y / _.divisor - _.c0, _.expoente));
+}
+var O = "industrial";
+var P = {
+vel: "ind.velocidade.recomendada", perda: "ind.perda.admissivel", rug: "ind.material.rugosidade",
+E: "ind.material.elasticidade", alfa: "ind.material.dilatacao", S: "ind.material.tensao_admissivel",
+fat: "ind.tubo.b31_3_fatores", fixos: "ind.dilatacao.pontos_fixos", ft: "ind.dilatacao.fator_ft", g15: "gas.15526.", gnVisc: "ind.gas.viscosidade_metano", glpVisc: "ind.gas.viscosidade_propano", oleo: "ind.oleo.propriedades",
+oleoK: "ind.oleo.compressibilidade", gas: "ind.gas.propriedades", ar: "ind.ar.criterios", res: "ind.ar.reservatorio",
+tubo: "ind.tubo."
+};
+var Q = {
+aco_carbono: { tabela: "aco_carbono", nome: "Aço carbono (ASME B36.10M)", barlow: true, espec: "A106 Gr B" },
+inox: { tabela: "inox", nome: "Aço inoxidável (ASME B36.19M)", barlow: true, espec: "A312 TP304" },
+cobre: { tabela: "cobre", nome: "Cobre (NBR 13206)", barlow: false },
+pead: { tabela: "pead_pe100", nome: "PEAD PE 100", barlow: false }
+};
+var R = { agua: 1, oleo: 1 }, S = { ar: 1, gn: 1, glp: 1, gas_ideal: 1 };
+var T = {
+"15526": { norma: "15526", prefixo: "gas.15526.", it: { param: "6.3", vel: "6.3", perda: "6.3", pmax: "6.2", formulas: "Anexo B", ensaio: "8.1", valvula: "7.4", seg: "Tabela 2" } },
+"15358": { norma: "15358", prefixo: "gas.15358.", it: { param: "6.4", vel: "A.1 c)", perda: "A.1 a), b)", pmax: "6.1", formulas: "Anexo A", ensaio: "8.2", valvula: "7.4", seg: "Tabela 3" } }
+};
+var U = { comercial: 1, industrial: 1, nao_residencial: 1 };
+function V(Y) {
+var Z = (Y && Y.fluido) || {}, _ = (Y && Y.gas) || {}, $ = String(Z.tipo || "").toLowerCase();
+if ($ !== "gn" && $ !== "glp") return null;
+var aa = String(_.uso || "").toLowerCase().replace(/[áàâã]/g, "a").replace(/[éê]/g, "e").replace(/í/g, "i").replace(/[óôõ]/g, "o").replace(/ú/g, "u").replace(/ç/g, "c").replace(/[\s-]+/g, "_"), ba = String(_.norma || "").replace(/\D/g, ""), ca = d(Z.pressao_kPa, null), da = null, ea = null;
+if (ba === "15526" || ba === "15358") { ea = T[ba]; da = { origem: "norma", motivo: "norma informada pelo RT (gas.norma = " + ba + ")" }; }
+else if (aa === "residencial") { ea = T["15526"]; da = { origem: "uso", motivo: "uso residencial (gas.uso)" }; }
+else if (U[aa]) { ea = T["15358"]; da = { origem: "uso", motivo: "uso " + aa.replace(/_/g, " ") + " (gas.uso): rede interna de instalação NÃO residencial" }; }
+else {
+ea = T["15526"]; da = { origem: "padrao", motivo: "uso " + (aa ? "\"" + aa + "\" não reconhecido" : "não informado") + ": 15526 provisória (padrão do motor), sem a norma confirmada" };
+}
+var fa = null;
+if (!aa) fa = "informe o uso da instalação (residencial, comercial ou industrial): ele define a norma (15526 residencial; 15358 comercial/industrial)";
+else if (aa !== "residencial" && !U[aa]) fa = "uso \"" + aa.replace(/_/g, " ") + "\" não reconhecido: informe residencial, comercial ou industrial (instalação mista: decidir por parte da rede)";
+var ga = null;
+if (ea.norma === "15526" && U[aa]) ga = "gas.norma = 15526 com uso " + aa.replace(/_/g, " ") + ": a NBR 15526 não vale para uso não residencial (escopo da 15358)";
+if (ea.norma === "15358" && aa === "residencial") ga = "gas.norma = 15358 com uso residencial: a NBR 15358 não vale para uso residencial (escopo da 15526)";
+return { norma: ea.norma, prefixo: ea.prefixo, it: ea.it, origem: da.origem, motivo: da.motivo, conflito: ga, pendencia: fa, uso: aa || null };
+}
+function W(Y, Z) {
+Y = Y || {};
+var _ = e(), $ = f();
+var aa = V(Y) || { norma: "15526", prefixo: "gas.15526.", it: T["15526"].it, origem: "padrao", motivo: "", conflito: null, pendencia: null, uso: null }, ba = "NBR " + aa.norma, ca = Object.create(P);
+ca.g15 = aa.prefixo;
+var da = Z || _.contexto();
+var ea = [];
+function fa(xd, yd, zd) {
+var Ad = ea.filter(function (Bd) { return Bd.chave === xd; })[0];
+if (!Ad) { Ad = { chave: xd, motivo: yd, usadoEm: [] }; ea.push(Ad); }
+if (zd && Ad.usadoEm.indexOf(zd) < 0) Ad.usadoEm.push(zd);
+}
+var ga = {
+fixture: da.fixture,
+consulta: function (xd, yd, zd, Ad) { var Bd = da.consulta(xd, yd, zd, Ad); if (!Bd.ok) fa(Bd.ref || xd, Bd.motivo, Ad); return Bd; },
+linhas: function (xd, yd, zd) { var Ad = da.linhas(xd, yd, zd); if (!Ad) fa(xd, "tabela " + xd + " indisponível", zd); return Ad; },
+pendencia: function (xd, yd, zd) { da.pendencia(xd, yd, zd); fa(xd, yd, zd); }
+};
+var ha = { versao: 1, sistema: O, status: "pendente", ok: false, fixture: !!da.fixture,
+fluido: null, metodo: null, servico: Y.servico || null, material: Y.material || null,
+trechos: [], consumidores: [], arComprimido: null, golpe: [], dilatacao: [],
+premissas: [], verificacoes: [], avisos: [], problemas: [], pendencias: [], normas: [],
+ops: [], opsDesfazer: [], aplicavel: !!(b("BimInst", "./biminst.js") && b("BimInst", "./biminst.js").SISTEMAS && b("BimInst", "./biminst.js").SISTEMAS.industrial), patch: "docs/hidro/PATCH-BIMINST-INDUSTRIAL.md", resumo: null };
+function ia(xd, yd, zd) {
+var Ad = _.fonte(xd); if (!Ad) return null;
+var Bd = { chave: Ad.chave, norma: Ad.norma, edicao: Ad.edicao, doc: Ad.doc, url: Ad.url, pagina: Ad.pagina, tabela: (Ad.tabela || "") + (yd ? " — " + yd : ""), tipo: Ad.tipo };
+if (zd && zd.fonte && typeof zd.fonte === "object") Object.keys(zd.fonte).forEach(function (Cd) { if (zd.fonte[Cd] != null && zd.fonte[Cd] !== "") Bd[Cd] = zd.fonte[Cd]; });
+return Bd;
+}
+var ja = {
+if97: { doc: "IAPWS R7-97(2012) — IAPWS-IF97", url: "https://iapws.org/technical-guidance/release/IF97-Rev", tipo: "primaria" },
+visc: { doc: "IAPWS R12-08 — viscosidade da água (2008)", url: "https://iapws.org/technical-guidance/release/viscosity", tipo: "primaria" },
+crc: { doc: "CRC Handbook of Chemistry and Physics, 97ª ed. (via HidHidraulica)", tipo: "primaria" },
+ar: { doc: "U.S. Standard Atmosphere 1976 (gás ideal + Sutherland)", tipo: "primaria" },
+mec: { doc: "mecânica dos fluidos/resistência dos materiais (fórmula física, referência no código)", tipo: "primaria" }
+};
+function ka(xd, yd, zd, Ad) { if (!ha.premissas.some(function (Bd) { return Bd.item === xd; })) ha.premissas.push({ item: xd, valor: yd, origem: zd || "padrao_motor", fonte: Ad || null }); }
+function la(xd, yd, zd, Ad, Bd, Cd, Dd, Ed, Fd) {
+var Gd = null;
+if (Cd !== null && zd != null && Ad != null && isFinite(zd) && isFinite(Ad)) Gd = Fd === "min" ? (zd > 0 ? Ad / zd : null) : (Ad > 0 ? zd / Ad : null);
+var Hd = { id: "ind-v" + ha.verificacoes.length, sistema: O, alvo: xd, nome: yd, valor: zd, limite: Ad, unidade: Bd || "", eta: Gd,
+ok: Cd, status: Cd === null ? "pendente" : (Cd ? "ok" : "reprovado"), passos: Dd || [], fonte: Ed || null };
+ha.verificacoes.push(Hd); return Hd;
+}
+function ma(xd, yd, zd, Ad) {
+var Bd = Ad || { texto: "revisar com o RT" };
+ha.avisos.push({ id: "ind-" + ha.avisos.length, sistema: O, gravidade: xd, texto: yd, elementos: zd || [], corrigir: Bd });
+ha.problemas.push({ texto: yd, elementos: zd || [], acao: Bd });
+}
+function na(xd, yd, zd) { var Ad = _.consulta(xd, yd, zd); if (Ad.ok) da.consulta(xd, yd, zd); return Ad; }
+function oa(xd, yd, zd) { var Ad = ga.linhas(xd, null, zd); if (!Ad) return null; return yd ? Ad.filter(function (Bd) { return Object.keys(yd).every(function (Cd) { return String(Bd[Cd]) === String(yd[Cd]); }); }) : Ad; }
+var pa = Y.fluido || {}, qa = String(pa.tipo || "").toLowerCase();
+var ra = Y.rede || {}, sa = ra.nos || {};
+var ta = qa === "gn" || qa === "glp";
+var ua = d(Y.altitude_m, null);
+if (ua == null) { ua = 0; ka("altitude do local", "0 m (nível do mar) — não informada", "padrao_motor"); }
+function va(xd) { var yd = sa[xd] || {}; return d(yd.cota, d(yd.y, 0)); }
+function wa(xd) { return $.pressaoAtmosferica(ua + va(xd)); }
+var xa = wa(ra.origem);
+var ya = d(pa.temperatura_C, null), za = d(pa.pressao_kPa, null);
+var Aa = d(Y.temperaturaAmbiente_C, ya);
+var Ba = null;
+if (!qa) ga.pendencia("entrada.industrial.fluido.tipo", "fluido não informado (agua, vapor, ar, oleo, gn, glp, gas_ideal)", "fluido");
+if (ya == null && (qa !== "vapor" || pa.estado === "superaquecido")) ga.pendencia("entrada.industrial.fluido.temperatura_C", "temperatura de operação não informada", "fluido");
+if (za == null) ga.pendencia("entrada.industrial.fluido.pressao_kPa", "pressão (manométrica) na origem não informada", "fluido");
+if (R[qa]) Ba = "liquido"; else if (S[qa]) Ba = "gas"; else if (qa === "vapor") Ba = "vapor";
+ha.metodo = Ba === "liquido" ? "Darcy-Weisbach + Colebrook-White (líquido incompressível, ρ e μ na temperatura de operação)"
+: ta ? (aa.norma === "15358" ? "ABNT NBR 15358:2020 Anexo A (A.1.2 até 7,5 kPa; A.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)" : "ABNT NBR 15526:2012 Anexo B (B.1.2 até 7,5 kPa; B.1.1 acima; vertical ΔP = c·H·(S − 1)), conferida por Darcy-Weisbach isotérmico (vale a maior se a norma ficar abaixo da tolerância do RT)")
+: Ba === "gas" ? "escoamento isotérmico compressível de gás ideal (p1² − p2² = G²RT[fL/D + 2·ln(p1/p2)]; Shapiro 1953 / Crane TP-410)"
+: Ba === "vapor" ? "Darcy-Weisbach por partes (" + x + " por trecho) com ρ e μ do vapor pela IAPWS-IF97/IAPWS 2008 na pressão local" : null;
+var Ca = null, Da = null;
+function Ea(xd, yd) {
+if (Ba === "liquido" && qa === "agua") {
+if (ya == null) return null;
+var zd = ya + p, Ad = C(zd) * 1000;
+if (xd != null && xd < Ad) { ga.pendencia("fluido.agua.saturacao", "água a " + k(ya) + " °C vaporiza abaixo de " + k(Ad) + " kPa abs (IF97 reg. 4): a pressão do trecho cai abaixo disso — risco de flash/cavitação", yd); }
+var Bd = I(Math.max(xd || 0, Ad) / 1000, zd), Cd = $.agua(ya), Dd = !Cd.foraDaTabela;
+if (!Bd.ok) { ga.pendencia("fluido.agua", Bd.motivo, yd); return null; }
+var Ed = Dd ? Cd.rho : Bd.rho, Fd = Dd ? Cd.mu : J(zd, Bd.rho).mu;
+return { rho: Ed, mu: Fd, nu: Fd / Ed, pv_kpa: Ad, w: Bd.w, K: Ed * Bd.w * Bd.w, T_K: zd,
+fonte: Dd ? ja.crc : ja.if97, origem: Dd ? "CRC (HidHidraulica.agua)" : "IAPWS-IF97 reg. 1 + IAPWS 2008" };
+}
+if (Ba === "liquido" && qa === "oleo") {
+if (!pa.nome) { ga.pendencia("entrada.industrial.fluido.nome", "óleo sem o nome da linha da tabela " + ca.oleo + " (ficha do fabricante)", yd); return null; }
+var Gd = oa(ca.oleo, { fluido: pa.nome }, yd); if (!Gd) return null;
+Gd = Gd.filter(function (Ud) { return d(Ud.T_C, null) != null && d(Ud.rho_kg_m3, null) != null && d(Ud.nu_cSt, null) != null; }).sort(function (Ud, Vd) { return Ud.T_C - Vd.T_C; });
+var Hd = null, Id = null;
+Gd.forEach(function (Ud) { if (Ud.T_C <= ya) Hd = Ud; if (Id == null && Ud.T_C >= ya) Id = Ud; });
+if (!Hd || !Id) { ga.pendencia(ca.oleo + "[" + pa.nome + "]", "temperatura " + k(ya) + " °C fora da faixa da ficha de " + pa.nome + " (sem extrapolação)", yd); return null; }
+var Jd = Id.T_C === Hd.T_C ? 0 : (ya - Hd.T_C) / (Id.T_C - Hd.T_C);
+var Kd = Hd.rho_kg_m3 + (Id.rho_kg_m3 - Hd.rho_kg_m3) * Jd;
+var Ld = Math.exp(Math.log(Hd.nu_cSt) + (Math.log(Id.nu_cSt) - Math.log(Hd.nu_cSt)) * Jd) * q;
+ka("viscosidade do óleo entre linhas da ficha", "interpolação log-linear em T entre " + Hd.T_C + " e " + Id.T_C + " °C", "padrao_motor");
+var Md = Da === null ? (Da = (function () { var Ud = na(ca.oleoK, { fluido: pa.nome }, "K_GPa"); return Ud.ok ? Ud : false; })()) : Da;
+return { rho: Kd, mu: Ld * Kd, nu: Ld, pv_kpa: d(Hd.pv_kPa, null), K: Md ? Md.valor * r : null, w: Md ? Math.sqrt(Md.valor * r / Kd) : null,
+T_K: ya + p, fonte: ia(ca.oleo, pa.nome, Hd), origem: "ficha do fabricante (" + ca.oleo + ")" };
+}
+if (Ba === "vapor") {
+if (xd == null) return null;
+if (pa.estado === "superaquecido" && ya == null) return null;
+var Nd = xd / 1000, Od = D(Nd), Pd = pa.estado === "superaquecido" ? ya + p : Od;
+if (!(Nd <= m.R1.PS) || Od > m.T_R1_MAX) { ga.pendencia("fluido.vapor.regiao3", "vapor a " + k(xd) + " kPa abs: saturação na região 3 da IF97 (acima de 16,53 MPa), não implementada", yd); return null; }
+if (pa.estado === "superaquecido" && !(Pd > Od)) { ga.pendencia("fluido.vapor.superaquecimento", "vapor superaquecido a " + k(ya) + " °C abaixo da saturação (" + k(Od - p) + " °C) em " + k(xd) + " kPa abs", yd); return null; }
+var Qd = I(Nd, Pd);
+if (!Qd.ok || Qd.regiao !== 2) {
+Qd = Pd <= Od + y ? G(Nd, Pd) : null;
+if (!Qd) { ga.pendencia("fluido.vapor", "estado fora das regiões 1/2 da IF97 a " + k(xd) + " kPa abs", yd); return null; }
+}
+var Rd = J(Pd, Qd.rho);
+if (Rd.critico) { ga.pendencia("fluido.vapor.viscosidade_critica", "estado no recorte crítico da IAPWS 2008 (§2.7): o fator μ̄2 não é desprezível e não está implementado", yd); return null; }
+return { rho: Qd.rho, mu: Rd.mu, nu: Rd.mu / Qd.rho, T_K: Pd, Tsat_C: Od - p, h: Qd.h, w: Qd.w, fonte: ja.if97, origem: "IAPWS-IF97 reg. 2/4 + IAPWS 2008" };
+}
+if (Ba === "gas") {
+if (ya == null || xd == null) return null;
+if (qa === "ar") { var Sd = K(xd, ya); return { rho: Sd.rho, mu: Sd.mu, nu: Sd.nu, R: Sd.R, T_K: Sd.T_K, fonte: ja.ar, origem: "ar seco — gás ideal + Sutherland" }; }
+if (!Ca) Ca = Fa(yd);
+if (!Ca.ok) return null;
+var Td = xd * 1000 / (Ca.R * (ya + p));
+return { rho: Td, mu: Ca.mu, nu: Ca.mu != null ? Ca.mu / Td : null, S: Ca.S, R: Ca.R, T_K: ya + p, fonte: Ca.fonte, origem: Ca.origem };
+}
+return null;
+}
+function Fa(xd) {
+var yd = d(pa.massaMolar_kg_kmol, null), zd = d(pa.viscosidade_Pa_s, null), Ad = pa.fonte ? { doc: String(pa.fonte), tipo: "secundaria" } : null, Bd = "entrada (RT)";
+if (ta) {
+var Cd = (oa(ca.g15 + "parametros", { gas: qa }, xd) || [])[0], Dd = d(pa.densidadeRelativa, null), Ed = d(pa.pci_kcal_m3, null);
+if (Dd != null && pa.fonte) ka("densidade relativa do " + qa, Dd + " (distribuidora: " + pa.fonte + ")", "entrada"); else Dd = Cd ? d(Cd.densidade_relativa, null) : null;
+if (Ed != null && pa.fonte) ka("PCI do " + qa, Ed + " kcal/m³ (distribuidora: " + pa.fonte + ")", "entrada"); else Ed = Cd ? d(Cd.pci_kcal_m3, null) : null;
+if (Dd == null) { ga.pendencia(ca.g15 + "parametros[" + qa + "]", "densidade relativa do gás sem fonte", xd); return { ok: false }; }
+yd = Dd * o.M; Ad = ia(ca.g15 + "parametros", aa.it.param, Cd); Bd = ca.g15 + "parametros (M = S·M_ar)";
+var Fd = qa === "gn" ? ca.gnVisc : ca.glpVisc;
+if (zd == null && ya != null) {
+var Gd = (_.linhas(Fd) || []).slice().sort(function (Id, Jd) { return Id.T_C - Jd.T_C; });
+for (var Hd = 1; Hd < Gd.length; Hd++) if (Gd[Hd - 1].T_C <= ya && Gd[Hd].T_C >= ya) {
+zd = (Gd[Hd - 1].mu_uPa_s + (Gd[Hd].mu_uPa_s - Gd[Hd - 1].mu_uPa_s) * (ya - Gd[Hd - 1].T_C) / (Gd[Hd].T_C - Gd[Hd - 1].T_C)) * q;
+da.consulta(Fd, null, "T_C");
+ka("viscosidade do " + qa + " (conferência por Darcy)", "a do " + (qa === "gn" ? "metano" : "propano") + " a " + k(ya) + " °C (NIST WebBook): " + l(zd) + " Pa·s", "norma", ia(Fd, "NIST"));
+break; }
+}
+return { ok: true, R: o.RU / yd, M: yd, S: Dd, pci: Ed, mu: zd, fonte: Ad, origem: Bd };
+}
+if (yd == null) { ga.pendencia(ca.gas + "[" + qa + "].massa_molar", "massa molar/densidade relativa do gás sem fonte", xd); return { ok: false }; }
+if (zd == null) { ga.pendencia(ca.gas + "[" + qa + "].viscosidade", "viscosidade dinâmica do gás sem fonte (Reynolds e fator de atrito dependem dela)", xd); return { ok: false }; }
+if (!pa.fonte) { ga.pendencia("entrada.industrial.fluido.fonte", "massa molar/viscosidade informadas sem a fonte", xd); return { ok: false }; }
+return { ok: true, R: o.RU / yd, M: yd, mu: zd, fonte: Ad, origem: Bd };
+}
+var Ga = za != null ? za + xa : null;
+var Ha = Ba ? Ea(Ga, "fluido na origem") : null;
+if (Ba === "vapor" && pa.estado !== "superaquecido") ka("vapor saturado SECO (título 1) em toda a rede", "condensado retirado pelos purgadores; perda de calor não reduz o título na conta", "padrao_motor");
+if (Ba === "gas") ka("gás ideal (Z = 1)" + (qa === "gn" ? "" : " e escoamento isotérmico"), "temperatura do gás = " + k(ya) + " °C em toda a rede; desnível pela coluna de gás ρ·g·Δz com a atmosfera na cota de cada nó", "padrao_motor", ja.mec);
+if (Ba === "vapor") ka("temperatura do vapor no trecho", pa.estado === "superaquecido" ? "constante = " + k(ya) + " °C (sem perda de calor)" : "a de saturação na pressão local", "padrao_motor", ja.if97);
+ha.fluido = { tipo: qa, nome: pa.nome || null, estado: Ba, estadoVapor: Ba === "vapor" ? (pa.estado || "saturado") : null, temperatura_C: Ba === "vapor" && Ha ? Ha.T_K - p : ya,
+pressao_kPa: za, pressaoAbs_kPa: Ga, pAtm_kPa: xa,
+rho: Ha ? Ha.rho : null, mu: Ha ? Ha.mu : null, nu: Ha ? Ha.nu : null, w: Ha ? Ha.w || null : null,
+fonte: Ha ? Ha.fonte : null, origem: Ha ? Ha.origem : null,
+passos: Ha ? ["p abs = " + k(za) + " + " + k(xa) + " (atmosfera ISO 2533 a " + k(ua + va(ra.origem)) + " m) = " + k(Ga) + " kPa",
+"ρ = " + k(Ha.rho, i) + " kg/m³; μ = " + l(Ha.mu) + " Pa·s (" + Ha.origem + ")"] : [] };
+var Ia = c(ra.trechos), Ja = c(ra.consumidores);
+var Ka = Q[Y.material];
+if (Y.material === "cobre" && (qa === "refrigerante" || /frigor|refriger/i.test(String(Y.servico || "")))) {
+ga.pendencia("tubo.7541", "linha frigorígena em cobre segue a NBR 7541 (tubo de refrigeração), não a NBR 13206 — fora da base", "material");
+Ka = null;
+}
+if (!Ka && Y.material !== "cobre") ga.pendencia("entrada.industrial.material", "material da rede não informado ou fora da lista (" + Object.keys(Q).join(", ") + ")", "rede");
+if (!ra.origem || !Ia.length) ga.pendencia("entrada.industrial.rede", "rede sem origem ou sem trechos", "rede");
+var La = {}, Ma = {};
+Ia.forEach(function (xd) { Ma[xd.id] = xd; [xd.de, xd.para].forEach(function (yd) { (La[yd] = La[yd] || []).push(xd); }); });
+var Na = {}, Oa = {}, Pa = [], Qa = {}, Ra = ra.origem ? [ra.origem] : [], Sa = false;
+Qa[ra.origem] = true;
+while (Ra.length) {
+var Ta = Ra.shift();
+c(La[Ta]).forEach(function (xd) {
+if (Na[Ta] === xd) return;
+var yd = xd.de === Ta ? xd.para : xd.de;
+if (Qa[yd]) { if (Na[yd] !== xd) Sa = true; return; }
+Qa[yd] = true; Na[yd] = xd; (Oa[Ta] = Oa[Ta] || []).push(xd); Pa.push({ t: xd, de: Ta, para: yd }); Ra.push(yd);
+});
+}
+if (Sa) ma("erro", "rede em MALHA (anel): o motor dimensiona só rede ramificada", Ia.map(function (xd) { return xd.id; }), { texto: "abrir o anel (um trecho normalmente fechado) e calcular de novo" });
+Ia.forEach(function (xd) { if (!Qa[xd.de] || !Qa[xd.para]) ma("erro", "trecho " + xd.id + " não se liga à origem " + ra.origem, [xd.id], { texto: "ligar o trecho à rede ou apagá-lo" }); });
+function Ua(xd) { var yd = []; while (Na[xd]) { yd.unshift(Na[xd]); xd = Na[xd].de === xd ? Na[xd].para : Na[xd].de; } return yd; }
+var Va = d(Y.fuga_frac, null), Wa = d(Y.reservaFutura_frac, 0), Xa = d(Y.simultaneidade, null);
+if (Ba === "gas" && qa === "ar" && Va == null) ga.pendencia("entrada.industrial.fuga_frac", "fuga de ar comprimido não declarada (fração da demanda)", "ar comprimido");
+if (Xa != null) ka("fator de simultaneidade (RT)", k(Xa) + " nos trechos com mais de um consumidor a jusante; nunca abaixo do maior consumidor", "entrada");
+if (Va) ka("fuga declarada", k(Va * 100) + " % somados em todos os trechos (lado seguro)", "entrada");
+if (Wa) ka("reserva para ampliação", k(Wa * 100) + " %", "entrada");
+var Ya = (1 + (Va || 0)) * (1 + Wa);
+var Za = Aa != null ? K(xa, Aa) : null;
+var _a = Ja.map(function (xd) {
+var yd = null, zd = [], Ad = "consumidor " + xd.id;
+if (xd.vazao_kg_h != null) { yd = d(xd.vazao_kg_h, 0) / 3600; zd.push("ṁ = " + k(xd.vazao_kg_h) + " kg/h"); }
+else if (xd.vazao_l_min_livre != null && qa === "ar") {
+if (!Za) ga.pendencia("entrada.industrial.temperaturaAmbiente_C", "temperatura do ar livre aspirado não informada", Ad);
+else { yd = d(xd.vazao_l_min_livre, 0) / 1000 / (3600 / 60) * Za.rho * d(xd.utilizacao, 1) * d(xd.quantidade, 1);
+zd.push("ar livre: " + k(xd.vazao_l_min_livre) + " L/min × " + d(xd.quantidade, 1) + " un × utilização " + k(d(xd.utilizacao, 1)) + " × ρ(" + k(xa) + " kPa; " + k(Aa) + " °C) = " + k(Za.rho, i) + " kg/m³ → ṁ = " + l(yd) + " kg/s"); }
+}
+else if (xd.vazao_m3_h != null && Ha && Ba === "liquido") { yd = d(xd.vazao_m3_h, 0) / 3600 * Ha.rho; zd.push("ṁ = " + k(xd.vazao_m3_h) + " m³/h × ρ " + k(Ha.rho, i) + " = " + l(yd) + " kg/s"); }
+else if (xd.vazao_ls != null && Ha && Ba === "liquido") { yd = d(xd.vazao_ls, 0) / 1000 * Ha.rho; zd.push("ṁ = " + k(xd.vazao_ls) + " L/s × ρ = " + l(yd) + " kg/s"); }
+else if (xd.vazao_m3_h != null && Ba === "gas" && xd.referencia && Ha && d(xd.referencia.p_kPa_abs, null) != null && d(xd.referencia.T_C, null) != null) {
+var Bd = xd.referencia.p_kPa_abs * 1000 / (Ha.R * (xd.referencia.T_C + p));
+yd = d(xd.vazao_m3_h, 0) / 3600 * Bd;
+zd.push("ṁ = " + k(xd.vazao_m3_h) + " m³/h (ref. " + xd.referencia.p_kPa_abs + " kPa abs, " + xd.referencia.T_C + " °C) × ρ_ref " + k(Bd, i) + " = " + l(yd) + " kg/s");
+}
+if (ta && yd == null && Ca && Ca.ok) {
+var Cd = d(xd.potencia_kcal_h, null), Dd = "entrada";
+if (Cd == null && xd.potencia_kW != null) Cd = d(xd.potencia_kW, 0) * 3600 / w;
+if (Cd == null && xd.aparelho && aa.norma === "15526") { var Ed = ga.consulta(ca.g15 + "potencias", { aparelho: xd.aparelho }, "kcal_h", Ad); if (Ed.ok) { Cd = Ed.valor; Dd = "Anexo D (" + xd.aparelho + ")"; } }
+var Fd = xd.vazao_m3_h != null ? d(xd.vazao_m3_h, null) : null, Gd = Qb(Ad);
+if (Gd && (Cd != null || Fd != null) && (Fd != null || Ca.pci != null)) {
+var Hd = Fd != null ? Fd : Cd / Ca.pci, Id = Gd.pref * 1000 / (Ca.R * (Gd.Tref + p));
+yd = Hd / 3600 * Id; xd._pot = Cd;
+zd.push(Fd != null ? "Q = " + k(Fd, h) + " m³/h (20 °C, 1 atm)" : "Q = C/PCI = " + k(Cd, 0) + " kcal/h (" + Dd + ") / " + Ca.pci + " = " + k(Hd, h) + " m³/h");
+}
+}
+if (yd == null) ga.pendencia("entrada.industrial.consumidor[" + xd.id + "].vazao", "vazão do consumidor " + xd.id + " sem unidade compatível com o fluido (kg/h; L/s ou m³/h p/ líquido; L/min livre p/ ar; m³/h + referência p/ gás)", Ad);
+if (!Qa[xd.no]) ma("erro", "consumidor " + xd.id + " no nó " + xd.no + " fora da rede", [xd.id], { texto: "ligar o ponto de consumo a um trecho da rede" });
+return { id: xd.id, no: xd.no, m_kg_s: yd, pot_kcal_h: xd._pot != null ? xd._pot : null, alimenta: xd.alimenta || "aparelho", pressaoMin_kPa: d(xd.pressaoMin_kPa, null), fontePressao: xd.fontePressao || null, passos: zd, valvula: xd.valvula || null };
+});
+var $a = {}; _a.forEach(function (xd) { ($a[xd.no] = $a[xd.no] || []).push(xd); });
+function ab(xd) { var yd = ($a[xd] || []).slice(); c(Oa[xd]).forEach(function (zd) { var Ad = zd.de === xd ? zd.para : zd.de; yd = yd.concat(ab(Ad)); }); return yd; }
+var bb = Y.servico;
+if (!bb && !ta) ga.pendencia("entrada.industrial.servico", "serviço não informado (linha de " + ca.vel + ")", "critérios");
+var cb = ta ? ga.consulta(ca.g15 + "limites", { parametro: "velocidade_max_ms" }, "valor", "velocidade máxima (" + ba + " " + aa.it.vel + ")") : bb ? ga.consulta(ca.vel, { servico: bb }, "v_max_ms", "velocidade máxima do serviço " + bb) : { ok: false };
+var db = cb.ok ? d(cb.valor, null) : null, eb = cb.ok && !ta ? d(cb.linha.v_min_ms, null) : null, fb = cb.ok ? (ta ? ia(ca.g15 + "limites", aa.it.vel, cb.linha) : ia(ca.vel, bb, cb.linha)) : null;
+if (ta) bb = bb || "gas_" + qa + "_" + aa.norma;
+var gb = null;
+if (Y.perdaAdmissivel && Y.perdaAdmissivel.fonte) gb = { valor: d(Y.perdaAdmissivel.valor, null), unidade: Y.perdaAdmissivel.unidade || "kPa", base: "total", fonte: { doc: String(Y.perdaAdmissivel.fonte), tipo: "secundaria" }, origem: "entrada" };
+else if (bb) {
+var hb = na(ca.perda, { servico: bb }, "valor");
+if (hb.ok) gb = { valor: d(hb.valor, null), unidade: hb.linha.unidade, base: hb.linha.base, comprimento_ref_m: hb.linha.comprimento_ref_m, fonte: ia(ca.perda, bb, hb.linha), origem: "tabela" };
+}
+var ib = { kPa: 1, bar: 100, Pa: 1 / 1000 };
+var jb = {};
+if (ta) ["aparelho", "regulador"].forEach(function (xd) { var yd = ga.consulta(ca.g15 + "limites", { parametro: "perda_max_" + xd + "_frac" }, "valor", "perda máxima (" + ba + " " + aa.it.perda + ")"); if (yd.ok) jb[xd] = { frac: d(yd.valor, null), fonte: ia(ca.g15 + "limites", aa.it.perda, yd.linha) }; });
+if (ta) gb = { valor: 1, unidade: "fracao15526", fonte: null };
+function kb(xd) {
+if (ta) { var yd = jb[xd.alimenta === "regulador" ? "regulador" : "aparelho"]; if (!yd) return null; gb.fonte = yd.fonte; return yd.frac * (Ga - xa); }
+if (!gb || gb.valor == null) return null;
+if (gb.unidade === "fracao") return gb.valor * (Ga - xa);
+var zd = ib[gb.unidade]; if (zd == null) return null;
+if (gb.base === "por_comprimento") { var Ad = Ua(xd.no).reduce(function (Cd, Dd) { return Cd + d(Dd.comprimento_m, 0); }, 0), Bd = d(gb.comprimento_ref_m, null);
+return Bd ? gb.valor * zd * Ad / Bd : null; }
+return gb.valor * zd;
+}
+function lb(xd) { if (ta) { var yd = jb[xd.alimenta === "regulador" ? "regulador" : "aparelho"]; return k(yd.frac * 100) + " % da pressão de operação (trecho que alimenta " + (xd.alimenta === "regulador" ? "regulador" : "aparelho") + ", " + ba + " " + aa.it.perda + ")"; }
+return gb.unidade === "fracao" ? gb.valor * 100 + " % da pressão na origem"
+: gb.base === "por_comprimento" ? gb.valor + " " + gb.unidade + " por " + gb.comprimento_ref_m + " m × " + k(Ua(xd.no).reduce(function (zd, Ad) { return zd + d(Ad.comprimento_m, 0); }, 0)) + " m de caminho"
+: gb.valor + " " + gb.unidade; }
+function mb(xd, yd) { return (Ga - xa) - (yd - wa(xd.no)); }
+var nb = [];
+if (Ka) {
+var ob = ga.linhas(ca.tubo + Ka.tabela, null, "tubos de " + Ka.nome) || [];
+nb = ob.map(function (xd) {
+var yd = d(xd.de_mm, null), zd = d(xd.e_mm, null);
+return { dn: String(xd.dn), de_mm: yd, e_mm: zd, di_mm: yd != null && zd != null ? yd - 2 * zd : null, serie: String(xd.serie), linha: xd };
+}).filter(function (xd) { return xd.di_mm > 0; });
+}
+var pb = Ka ? ga.consulta(ca.rug, { material: Y.material }, "epsilon_mm", "rugosidade de " + Y.material) : { ok: false };
+var qb = pb.ok ? d(pb.valor, null) / 1000 : null;
+var rb = d((Y.projeto || {}).pressao_kPa, za), sb = d((Y.projeto || {}).temperatura_C, Ba === "vapor" && Ha ? Ha.T_K - p : ya);
+if ((Y.projeto || {}).pressao_kPa == null && rb != null) ka("pressão de projeto", "= pressão de operação na origem (" + k(rb) + " kPa), sem margem — o RT informa projeto.pressao_kPa", "padrao_motor");
+if ((Y.projeto || {}).temperatura_C == null && sb != null) ka("temperatura de projeto", "= de operação (" + k(sb) + " °C)", "padrao_motor");
+var tb = d((Y.projeto || {}).sobreespessura_mm, null);
+if (tb == null) { tb = 0; ka("sobreespessura de corrosão", "0 mm (não informada pelo RT)", "padrao_motor"); }
+var ub = (Y.projeto || {}).especificacao || (Ka && Ka.espec);
+var vb = (Y.projeto || {}).costura || "sem_costura";
+if (Ka && Ka.barlow && !(Y.projeto || {}).especificacao) ka("especificação do tubo", ub + " (" + vb.replace("_", " ") + ")", "padrao_motor");
+function wb(xd, yd) { var zd = ga.consulta(ca.fat, { parametro: xd }, "valor", yd); return zd.ok ? d(zd.valor, null) : null; }
+function xb(xd, yd) {
+var zd = oa(ca.S, { material: Y.material, especificacao: ub }, yd);
+if (!zd || !zd.length) { if (zd) ga.pendencia(ca.S + "[" + Y.material + ", " + ub + "]", "sem linha de tensão admissível para " + ub, yd); return null; }
+zd = zd.slice().sort(function (Dd, Ed) { return Dd.T_C - Ed.T_C; });
+if (xd > zd[zd.length - 1].T_C) { ga.pendencia(ca.S + "[" + ub + ", " + xd + " °C]", "temperatura acima da tabela de tensão admissível", yd); return null; }
+if (xd <= zd[0].T_C) return { S: zd[0].S_MPa, linha: zd[0] };
+for (var Ad = 1; Ad < zd.length; Ad++) if (zd[Ad].T_C >= xd) { var Bd = zd[Ad - 1], Cd = zd[Ad]; return { S: Bd.S_MPa + (Cd.S_MPa - Bd.S_MPa) * (xd - Bd.T_C) / (Cd.T_C - Bd.T_C), linha: Cd, interp: [Bd.T_C, Cd.T_C] }; }
+return null;
+}
+var yb = d((Y.projeto || {}).fatorJunta, null), zb = d((Y.projeto || {}).fatorW, null), Ab = (Y.projeto || {}).fonteFatores;
+var Bb = {};
+function Cb(xd) {
+var yd = xd.dn + "|" + xd.serie; if (Bb[yd]) return Bb[yd];
+var zd = "classe de pressão " + xd.dn + " " + xd.serie, Ad = { Pmax_kPa: null, passos: [], fonte: null, barlow: null };
+if (sb == null) { Ad.passos.push("temperatura de projeto não informada"); return (Bb[yd] = Ad); }
+if (Ka.barlow) {
+var Bd = xb(sb, zd), Cd = null, Dd = null, Ed = null;
+if (Y.material === "aco_carbono") { var Fd = ga.consulta("tubo.5590.parametros", { parametro: "tolerancia_espessura_frac" }, "valor", zd); Cd = Fd.ok ? d(Fd.valor, null) : null; }
+else Cd = wb("tolerancia_espessura_frac", zd);
+if (Y.material === "aco_carbono" && !Bd && !ha.avisos.some(function (Od) { return Od.id === "ind-5590-ensaio"; })) {
+var Gd = "classe de pressão do aço-carbono pendente: a NBR 5590 só dá a pressão de ENSAIO hidrostático (S = 0,60·LE, 5.7.2) e diz (5.7.7) que ela não é referência de projeto nem de pressão de trabalho — a tensão admissível de projeto (ASME B31.3 Tab. A-1) segue sem fonte";
+var Hd = { texto: "informar a tensão admissível de projeto com a fonte (ASME B31.3) — não usar a pressão de ensaio da 5590" };
+ha.avisos.push({ id: "ind-5590-ensaio", sistema: O, gravidade: "aviso", texto: Gd, elementos: [], corrigir: Hd });
+ha.problemas.push({ texto: Gd, elementos: [], acao: Hd });
+}
+if (vb === "sem_costura") { Dd = wb("E_sem_costura", zd); Ed = 1; }
+else {
+if (yb != null && Ab) Dd = yb; else Dd = wb("E_erw", zd);
+if (zb != null && Ab) Ed = zb;
+else { var Id = na(ca.fat, { parametro: "W_ate_510C" }, "valor"); if (Id.ok) Ed = d(Id.valor, null);
+else ga.pendencia("entrada.industrial.projeto.fatorW", "tubo com costura: fator W de redução da solda (ASME B31.3 302.3.5) sem fonte — informar fatorW + fonteFatores", zd); }
+}
+if (Bd && Dd != null && Ed != null && Cd != null) {
+var Jd = xd.e_mm * (1 - Cd);
+Ad.Pmax_kPa = 2 * Bd.S * Dd * Ed * (Jd - tb) / xd.de_mm * 1000;
+Ad.barlow = { S: Bd.S, E: Dd, W: Ed, tmin: Jd };
+Ad.passos = ["S(" + k(sb) + " °C) = " + k(Bd.S) + " MPa (" + ub + (Bd.interp ? ", interpolada entre " + Bd.interp.join(" e ") + " °C" : "") + "); E = " + Dd + "; W = " + Ed,
+"t mín. = e·(1 − tol) = " + k(xd.e_mm) + "·(1 − " + Cd + ") = " + k(Jd, h) + " mm",
+"P máx. adm. = 2·S·E·W·(t mín − c)/D = " + k(Ad.Pmax_kPa) + " kPa (Barlow, D externo)"];
+Ad.fonte = ia(ca.S, ub, Bd.linha);
+} else Ad.passos.push("tensão admissível, fator de junta/solda ou tolerância de espessura sem fonte: classe de pressão pendente");
+} else if (Y.material === "cobre") {
+var Kd = d(xd.linha.pressao_max_servico_MPa, null), Ld = ga.consulta("tubo.13206.parametros", { parametro: "temperatura_max_sem_reducao_C" }, "valor", zd);
+if (Kd == null) ga.pendencia(ca.tubo + "cobre[" + xd.dn + " " + xd.serie + "].pressao_max_servico", "pressão máxima de serviço do tubo de cobre sem valor (NBR 13206 Tabela A.1)", zd);
+else if (!Ld.ok) { }
+else if (sb > Ld.valor) ga.pendencia(ca.tubo + "cobre.temperatura", "projeto a " + k(sb) + " °C acima de " + Ld.valor + " °C: a NBR 13206 não traz redução da pressão de serviço por temperatura", zd);
+else { Ad.Pmax_kPa = Kd * 1000; Ad.passos = ["pressão máxima de serviço (NBR 13206 Tabela A.1, informativa) = " + Kd + " MPa = " + k(Ad.Pmax_kPa) + " kPa (até " + Ld.valor + " °C, sem redução)"]; Ad.fonte = ia(ca.tubo + "cobre", xd.dn + " " + xd.serie, xd.linha); }
+} else if (Y.material === "pead") {
+var Md = d(xd.linha.pn_bar, null), Nd = d(xd.linha.T_ref_C, null);
+if (Md == null) ga.pendencia(ca.tubo + "pead_pe100[" + xd.dn + " " + xd.serie + "].pn", "PN do tubo sem valor no catálogo", zd);
+else if (Nd == null || sb > Nd) ga.pendencia(ca.tubo + "pead_pe100.temperatura_referencia", "PN do PEAD vale na temperatura de referência do catálogo; o fator de redução por temperatura não tem fonte na base", zd);
+else { Ad.Pmax_kPa = Md * 100; Ad.passos = ["PN " + Md + " bar = " + k(Ad.Pmax_kPa) + " kPa a " + Nd + " °C (catálogo)"]; Ad.fonte = ia(ca.tubo + "pead_pe100", xd.dn + " " + xd.serie); }
+}
+return (Bb[yd] = Ad);
+}
+function Db(xd, yd) {
+var zd = Cb(xd), Ad = { ok: null, Pmax_kPa: zd.Pmax_kPa, passos: zd.passos.slice(), fonte: zd.fonte };
+if (yd == null) { Ad.passos.push("pressão de projeto não informada"); return Ad; }
+if (zd.Pmax_kPa == null) return Ad;
+Ad.ok = yd <= zd.Pmax_kPa + y;
+if (zd.barlow) Ad.passos.push("t req. = P·D/(2·S·E·W) + c = " + k(yd / 1000, h) + "·" + k(xd.de_mm) + "/(2·" + k(zd.barlow.S) + "·" + zd.barlow.E + "·" + zd.barlow.W + ") + " + k(tb) + " = " + k(yd / 1000 * xd.de_mm / (2 * zd.barlow.S * zd.barlow.E * zd.barlow.W) + tb, h) + " mm");
+Ad.passos.push("P no trecho = " + k(yd) + " kPa " + (Ad.ok ? "≤" : ">") + " P máx. " + k(zd.Pmax_kPa) + " kPa");
+return Ad;
+}
+var Eb = Y.serie != null ? String(Y.serie) : null;
+var Fb = {};
+nb.forEach(function (xd) { (Fb[xd.dn] = Fb[xd.dn] || []).push(xd); });
+var Gb = Object.keys(Fb).map(function (xd) {
+var yd = Fb[xd].slice().sort(function (zd, Ad) { return zd.e_mm - Ad.e_mm; });
+if (Eb) yd = yd.filter(function (zd) { return zd.serie === Eb; });
+return yd.length ? { dn: xd, series: yd, di_mm: yd[0].di_mm } : null;
+}).filter(Boolean).sort(function (xd, yd) { return xd.di_mm - yd.di_mm; });
+if (Ka && nb.length && !Gb.length) ma("erro", "nenhum tubo de " + Ka.nome + (Eb ? " série " + Eb : "") + " no catálogo", [], { texto: "trocar material/série" });
+var Hb = {};
+function Ib(xd) { for (var yd = 0; yd < Gb.length; yd++) if (Gb[yd].dn === String(xd)) return yd; return -1; }
+function Jb(xd) { var yd = xd.idx >= 0 ? Gb[xd.idx] : null; return yd ? yd.series[Math.min(xd.sIdx || 0, yd.series.length - 1)] : null; }
+Pa.forEach(function (xd) {
+var yd = xd.t, zd = c(Y.travados).indexOf(yd.id) >= 0 || yd.travado, Ad = yd.dn != null ? Ib(yd.dn) : -1, Bd = 0;
+if (zd && Ad >= 0 && yd.serie != null) Gb[Ad].series.forEach(function (Cd, Dd) { if (Cd.serie === String(yd.serie)) Bd = Dd; });
+Hb[yd.id] = { idx: zd ? Ad : 0, sIdx: Bd, travado: zd, dnModelo: yd.dn != null ? String(yd.dn) : null, serieModelo: yd.serie, materialModelo: yd.material, sistemaModelo: yd.sistema };
+if (zd && Ad < 0) ma("erro", "trecho travado " + yd.id + " com DN " + yd.dn + " fora do catálogo de " + (Ka ? Ka.nome : "?"), [yd.id], { texto: "destravar ou escolher um DN da tabela" });
+});
+var Kb = (Y.gas || {}).tipoInstalacao, Lb = ta && aa.norma === "15526" ? (ga.linhas(ca.g15 + "simultaneidade", null, "Anexo E") || []) : [];
+if (ta && aa.norma === "15358") ka("fator de simultaneidade", Xa != null ? "declarado pelo RT: " + k(Xa) + " (a NBR 15358 não tem tabela; 6.3 e 6.4 admitem 'eventual simultaneidade')" : "NÃO aplicado: a NBR 15358 não tabela o fator (6.3, 6.4) — soma das potências nominais, lado seguro; o RT pode declarar ent.simultaneidade com justificativa", "norma");
+if (ta && aa.norma === "15526") ka("fator de simultaneidade (Anexo E)", Kb === "predial_coletiva" ? "aplicado pela potência a jusante de cada trecho" : "NÃO aplicado (" + (Kb || "tipo de instalação não informado: lado seguro") + " — o Anexo E não vale para unidade única, comércio nem grande consumo)", "norma", ia(ca.g15 + "simultaneidade", "Anexo E"));
+function Mb(xd) { var yd = ab(xd.para).filter(function (Bd) { return Bd.m_kg_s != null; });
+if (!ta || Kb !== "predial_coletiva" || !yd.length || yd.some(function (Bd) { return Bd.pot_kcal_h == null; })) return null;
+var zd = yd.reduce(function (Bd, Cd) { return Bd + Cd.pot_kcal_h; }, 0), Ad = N(zd, Lb); return Ad == null ? null : { C: zd, F: Ad }; }
+function Nb(xd) { var yd = ab(xd.para).filter(function (Cd) { return Cd.m_kg_s != null; }); if (!yd.length) return 0;
+var zd = Mb(xd); if (zd) return yd.reduce(function (Cd, Dd) { return Cd + Dd.m_kg_s; }, 0) * zd.F / 100;
+var Ad = yd.reduce(function (Cd, Dd) { return Cd + Dd.m_kg_s; }, 0), Bd = Math.max.apply(null, yd.map(function (Cd) { return Cd.m_kg_s; }));
+return (yd.length > 1 && Xa != null ? Math.max(Bd, Xa * Ad) : Ad) * Ya; }
+function Ob(xd, yd, zd) {
+var Ad = xd.t, Bd = Nb(xd), Cd = d(Ad.comprimento_m, null), Dd = yd.di_mm / 1000, Ed = $.area(Dd), Fd = va(xd.para) - va(xd.de);
+var Gd = { m: Bd, D: Dd, pIn: zd, pOut: null, v: null, Re: null, f: null, perda_kPa: null, passos: [], pend: false };
+if (Cd == null) { ga.pendencia("entrada.industrial.trecho[" + Ad.id + "].comprimento_m", "comprimento do trecho não informado", "trecho " + Ad.id); Gd.pend = true; return Gd; }
+if (qb == null || !Ba) { Gd.pend = true; return Gd; }
+var Hd = 0, Id = 0;
+c(Ad.conexoes).forEach(function (me) { var ne = d(me.n, 1); if (me.k != null) Hd += d(me.k, 0) * ne; if (me.leq_m != null) Id += d(me.leq_m, 0) * ne; });
+if (Ba === "liquido") {
+var Jd = Ea(zd, "trecho " + Ad.id); if (!Jd) { Gd.pend = true; return Gd; }
+var Kd = Bd / Jd.rho, Ld = $.darcy(Kd, Dd, Cd + Id, qb, Jd.nu), Md = $.perdaK(Hd, Ld.v);
+Gd.v = Ld.v; Gd.Re = Ld.Re; Gd.f = Ld.f; Gd.vOut = Ld.v;
+Gd.perda_kPa = (Ld.hf + Md) * Jd.rho * $.G / 1000;
+Gd.pOut = zd - Gd.perda_kPa - Fd * Jd.rho * $.G / 1000;
+Gd.passos = Ld.passos.concat(["ΣK = " + k(Hd) + " → hK = " + k(Md, i) + " m", "Δp atrito = ρ·g·(hf + hK) = " + k(Gd.perda_kPa) + " kPa; desnível " + k(Fd) + " m",
+"p saída = " + k(zd) + " − " + k(Gd.perda_kPa) + " − ρ·g·Δz = " + k(Gd.pOut) + " kPa abs"]);
+return Gd;
+}
+if (ta) { var Nd = Sb(xd, yd, zd, Gd, Bd, Cd, Id, Hd, Ed, Fd), Od = Mb(xd); if (Od && Nd.passos) Nd.passos.unshift("C = " + k(Od.C, 0) + " kcal/h → F = " + k(Od.F) + " % (Anexo E)"); if (Od) Nd.simultaneidade = Od; return Nd; }
+if (Ba === "gas") {
+var Pd = Ea(zd, "trecho " + Ad.id); if (!Pd) { Gd.pend = true; return Gd; }
+var Qd = Bd / Ed * Dd / Pd.mu, Rd = $.fatorAtrito(Qd, qb / Dd), Sd = Rd.f * (Cd + Id) / Dd + Hd;
+var Td = L(zd, Bd, Dd, Sd, Pd.R, Pd.T_K);
+Gd.Re = Qd; Gd.f = Rd.f; Gd.v = Bd / (Pd.rho * Ed);
+if (Td == null) { Gd.pOut = null; Gd.choque = true; Gd.passos = ["Re = " + Math.round(Qd) + "; f = " + k(Rd.f, i), "a vazão não se sustenta no trecho (pressão zera / escoamento crítico)"]; return Gd; }
+Gd.perda_kPa = zd - Td;
+var Ud = Ea(Td, "trecho " + Ad.id); Td -= (Pd.rho + (Ud ? Ud.rho : Pd.rho)) / 2 * $.G * Fd / 1000;
+Gd.pOut = Td; Gd.vOut = Bd * Pd.R * Pd.T_K / (Td * 1000) / Ed;
+Gd.passos = ["G = ṁ/A = " + k(Bd / Ed) + " kg/(m²·s); Re = G·D/μ = " + Math.round(Qd) + "; f (" + (Rd.regime === "laminar" ? "64/Re" : "Colebrook") + ") = " + k(Rd.f, i),
+"f·(L + Leq)/D + ΣK = " + k(Sd, h), "p1² − p2² = G²·R·T·[fL/D + 2·ln(p1/p2)] → p2 = " + k(Td) + " kPa abs (Δp = " + k(Gd.perda_kPa) + " kPa)",
+"v entrada = " + k(Gd.v, h) + " m/s; v saída = " + k(Gd.vOut, h) + " m/s"];
+return Gd;
+}
+if (Ba === "vapor") {
+var Vd = zd, Wd = (Cd + Id) / x, Xd = Hd / x, Yd = 0, Zd = null, _d = null;
+for (var $d = 0; $d < x; $d++) {
+var ae = Ea(Vd, "trecho " + Ad.id); if (!ae) { Gd.pend = true; return Gd; }
+var be = Bd / (ae.rho * Ed), ce = Bd / Ed * Dd / ae.mu, de = $.fatorAtrito(ce, qb / Dd).f;
+var ee = (de * Wd / Dd + Xd) * ae.rho * be * be / 2 / 1000;
+var fe = Ea(Vd - ee / 2, "trecho " + Ad.id); if (!fe) { Gd.pend = true; return Gd; }
+var ge = Bd / (fe.rho * Ed), he = Bd / Ed * Dd / fe.mu, ie = $.fatorAtrito(he, qb / Dd).f;
+var je = (ie * Wd / Dd + Xd) * fe.rho * ge * ge / 2 / 1000;
+Vd -= je; if (!(Vd > 0)) { Gd.choque = true; Gd.passos = ["a pressão zera no trecho: vazão grande demais para o diâmetro"]; return Gd; }
+var ke = Ea(Vd, "trecho " + Ad.id); if (!ke) { Gd.pend = true; return Gd; }
+Yd = Math.max(Yd, Bd / (ke.rho * Ed)); if ($d === 0) { Zd = de; _d = ce; Gd.v = be; }
+}
+Gd.perda_kPa = zd - Vd;
+var le = Ea(Vd, "trecho " + Ad.id); if (le) Vd -= le.rho * $.G * Fd / 1000;
+Gd.pOut = Vd; Gd.vOut = Yd; Gd.Re = _d; Gd.f = Zd;
+Gd.passos = ["Re (entrada) = " + Math.round(_d) + "; f = " + k(Zd, i) + "; " + x + " partes de " + k(Wd, h) + " m",
+"Δp = Σ (f·ΔL/D + ΣK/N)·ρ·v²/2 com ρ(p) da IF97 → p saída = " + k(Vd) + " kPa abs (Δp = " + k(Gd.perda_kPa) + " kPa)",
+"v entrada = " + k(Gd.v, h) + " m/s; v saída = " + k(Yd, h) + " m/s"];
+return Gd;
+}
+Gd.pend = true; return Gd;
+}
+var Pb = null;
+function Qb(xd) {
+if (Pb) return Pb.ok ? Pb : null;
+var yd = ga.linhas(ca.g15 + "formulas", null, xd) || [], zd = ga.linhas(ca.g15 + "limites", null, xd) || [];
+function Ad(Bd, Cd) { var Dd = Bd.filter(function (Ed) { return Ed.parametro === Cd; })[0]; return Dd ? d(Dd.valor, null) : null; }
+Pb = { b11c: Ad(yd, "b11_coef"), b11q: Ad(yd, "b11_exp_q"), b11d: Ad(yd, "b11_exp_d"),
+gc: Ad(yd, "b12gn_coef"), gq: Ad(yd, "b12gn_exp_q"), gd: Ad(yd, "b12gn_exp_d"), gs: Ad(yd, "b12gn_exp_s"), gr: Ad(yd, "b12gn_exp_raiz"),
+lc: Ad(yd, "b12glp_coef"), lq: Ad(yd, "b12glp_exp_q"), ld: Ad(yd, "b12glp_exp_d"),
+vc: Ad(yd, "vertical_coef"), velc: Ad(yd, "vel_coef"), velp0: Ad(yd, "vel_p0_kgf_cm2"),
+lim: Ad(zd, "limite_formula_kpa"), Tref: Ad(zd, "q_ref_T_C"), pref: Ad(zd, "q_ref_p_kPa") };
+Pb.ok = yd.length && zd.length && Object.keys(Pb).every(function (Bd) { return Pb[Bd] != null; });
+if (!Pb.ok && (yd.length || zd.length)) ga.pendencia(ca.g15 + "formulas", "fórmulas/limites do " + aa.it.formulas + " da " + ba + " incompletos na tabela", xd);
+Pb.fonte = ia(ca.g15 + "formulas", aa.it.formulas);
+return Pb.ok ? Pb : null;
+}
+var Rb = [];
+function Sb(xd, yd, zd, Ad, Bd, Cd, Dd, Ed, Fd, Gd) {
+var Hd = xd.t, Id = "trecho " + Hd.id, Jd = Qb(Id), Kd = Ea(zd, Id);
+if (!Jd || !Kd || !Ca) { Ad.pend = true; return Ad; }
+if (Ed > 0) { ga.pendencia("entrada.industrial.trecho[" + Hd.id + "].conexoes", "rede de gás pela " + ba + ": conexões em COMPRIMENTO EQUIVALENTE (" + (aa.norma === "15358" ? "do fabricante das conexões e válvulas ou literatura técnica, A.1" : "Tabela C.4 ou do fabricante") + "), não em K", Id); Ad.pend = true; return Ad; }
+var Ld = Ca.S, Md = Jd.pref * 1000 / (Ca.R * (Jd.Tref + p)), Nd = Bd / Md * 3600, Od = Cd + Dd, Pd = yd.di_mm, Qd = Pd / 1000;
+var Rd = zd - wa(xd.de);
+var Sd = M(Jd, { gas: qa, pMan: Rd, pAbs: zd, S: Ld, L: Od, Q: Nd, D: Pd });
+if (aa.norma === "15358") Sd.formula = Sd.formula.replace(/^B\./, "A.");
+if (Sd.dp == null) { Ad.choque = true; Ad.passos = [Sd.formula + ": a pressão zera no trecho"]; return Ad; }
+var Td = Sd.dp, Ud = null, Vd = "norma";
+if (Kd.mu != null) {
+var Wd = Bd / Fd * Qd / Kd.mu, Xd = $.fatorAtrito(Wd, qb / Qd), Yd = L(zd, Bd, Qd, Xd.f * Od / Qd, Kd.R, Kd.T_K);
+Ad.Re = Wd; Ad.f = Xd.f;
+if (Yd == null) { Ad.choque = true; Ad.passos = ["conferência por Darcy: a vazão bloqueia no trecho"]; return Ad; }
+Ud = zd - Yd;
+var Zd = na("ind.gas.criterio_conferencia", { parametro: "tolerancia_norma_abaixo_darcy_frac" }, "valor");
+if (!Zd.ok) ga.pendencia("ind.gas.criterio_conferencia", "tolerância da conferência por Darcy (decisão do RT) sem tabela", Id);
+else if (Sd.dp < Ud * (1 - Zd.valor)) { Td = Ud; Vd = "darcy"; Rb.push(Hd.id); }
+} else ka("conferência física da perda do gás", "indisponível: viscosidade do gás sem fonte — vale só a fórmula da norma", "padrao_motor");
+Ad.gas = { formula: Sd.formula, norma_kPa: Sd.dp, darcy_kPa: Ud, adotado: Vd, Q_m3h: Nd, S: Ld };
+var _d = Jd.vc * Gd * (Ld - 1), $d = Rd - Td - _d;
+Ad.perda_kPa = Td;
+Ad.pOut = $d + wa(xd.para);
+Ad.v = Jd.velc * Nd / ((Rd / t + Jd.velp0) * Pd * Pd);
+Ad.vOut = Jd.velc * Nd / (($d / t + Jd.velp0) * Pd * Pd);
+Ad.passos = ["Q = " + k(Nd, h) + " m³/h (" + Jd.Tref + " °C; " + Jd.pref + " kPa); S = " + k(Ld, h) + "; LT = L + Leq = " + k(Od) + " m; P = " + k(Rd, h) + " kPa",
+Sd.formula + " (" + ba + " " + aa.it.formulas + "): ΔP = " + k(Sd.dp, i) + " kPa",
+Ud == null ? "conferência por Darcy indisponível (viscosidade sem fonte)" : "conferência Darcy isotérmico: ΔP = " + k(Ud, i) + " kPa → adotada a " + (Vd === "darcy" ? "de DARCY (a norma ficou abaixo da tolerância do RT)" : "da norma"),
+"vertical: ΔP = " + Jd.vc + "·" + k(Gd) + "·(" + k(Ld, h) + " − 1) = " + k(_d, i) + " kPa → P final = " + k($d, h) + " kPa",
+"V = " + Jd.velc + "·Q/((P + " + Jd.velp0 + ")·D²) = " + k(Ad.vOut, h) + " m/s (" + (aa.norma === "15358" ? "A.1.3" : "B.1.3") + ")"];
+return Ad;
+}
+function Tb(xd, yd) {
+if (rb == null) return null;
+var zd = Ba === "liquido" && Ha ? Ha.rho * $.G * (va(ra.origem) - Math.min(va(xd.de), va(xd.para))) / 1000 : 0, Ad = 0;
+c(yd).forEach(function (Bd) { if (Bd.dp != null && Bd.cam.indexOf(xd.t) >= 0) Ad = Math.max(Ad, Bd.dp); });
+return rb + Math.max(0, zd) + Ad;
+}
+function Ub(xd) {
+var yd = [];
+if (Ba !== "liquido") return yd;
+_a.forEach(function (zd) {
+if (!zd.valvula) return;
+var Ad = Ua(zd.no), Bd = "golpe de aríete " + zd.id, Cd = { c: zd, cam: Ad, dp: null, motivo: null };
+yd.push(Cd);
+var Dd = d(zd.valvula.tempoFechamento_s, null);
+if (Dd == null) { Cd.motivo = "sem tempo de fechamento"; if (xd) ga.pendencia("entrada.industrial.consumidor[" + zd.id + "].valvula.tempoFechamento_s", "tempo de fechamento da válvula (ficha do atuador) não informado", Bd); return; }
+var Ed = Ad[Ad.length - 1], Fd = Ed && Vb[Ed.id], Gd = Fd && Fd.tb;
+if (!Gd || Fd.v == null || !Ha) { Cd.motivo = "trecho final sem cálculo"; return; }
+var Hd = xd ? ga.consulta(ca.E, { material: Y.material }, "E_GPa", Bd) : _.consulta(ca.E, { material: Y.material }, "E_GPa");
+var Id = Ha.K, Jd = Ad.reduce(function (Qd, Rd) { return Qd + d(Rd.comprimento_m, 0); }, 0);
+if (Id == null && xd) ga.pendencia(ca.oleoK + "[" + (pa.nome || qa) + "]", "módulo de compressibilidade do óleo sem fonte (celeridade)", Bd);
+if (!Hd.ok || Id == null) { Cd.motivo = "módulo de elasticidade do tubo ou compressibilidade do fluido sem fonte"; return; }
+var Kd = Hd.valor * r, Ld = Gd.di_mm / 1000, Md = Gd.e_mm / 1000;
+var Nd = Math.sqrt((Id / Ha.rho) / (1 + Id * Ld / (Kd * Md))), Od = 2 * Jd / Nd, Pd = Dd <= Od;
+Cd.dp = (Pd ? Ha.rho * Nd * Fd.v : 2 * Ha.rho * Jd * Fd.v / Dd) / 1000;
+Cd.tc = Dd; Cd.a = Nd; Cd.L = Jd; Cd.Tcrit = Od; Cd.rapido = Pd; Cd.v = Fd.v; Cd.Kf = Id; Cd.cE = Hd;
+});
+return yd;
+}
+var Vb = {};
+function Wb() {
+Vb = {};
+var xd = {}; xd[ra.origem] = Ga;
+Pa.forEach(function (yd) {
+var zd = Hb[yd.t.id], Ad = Jb(zd), Bd = xd[yd.de];
+if (!Ad || Bd == null) { Vb[yd.t.id] = { pend: true, pIn: Bd, pOut: null }; xd[yd.para] = null; return; }
+var Cd = Ob(yd, Ad, Bd); Cd.tb = Ad; Vb[yd.t.id] = Cd; xd[yd.para] = Cd.pOut;
+});
+return xd;
+}
+var Xb = {};
+if (Gb.length && Ba && Ga != null) {
+if (db == null) ma("aviso", "sem velocidade recomendada com fonte para o serviço " + (bb || "?") + ": o DN sai só da perda admissível/pressão requerida", [], { texto: "informar o serviço da tabela " + ca.vel });
+Pa.forEach(function (xd) {
+var yd = Hb[xd.t.id]; if (yd.travado) return;
+var zd = Nb(xd), Ad = Ea(Ga, "trecho " + xd.t.id); if (!Ad || db == null) return;
+for (var Bd = 0; Bd < Gb.length; Bd++) { if (zd / (Ad.rho * $.area(Gb[Bd].di_mm / 1000)) <= db) { yd.idx = Bd; return; } }
+yd.idx = Gb.length - 1; yd.semOpcao = true;
+});
+var Yb = Gb.length * Math.max(1, Pa.length);
+var Zb = function () { for (var xd = 0; xd < Yb; xd++) {
+Xb = Wb();
+var yd = null;
+Pa.some(function (zd) { var Ad = Vb[zd.t.id], Bd = Hb[zd.t.id];
+if (!Bd.travado && (Ad.choque || (db != null && Ad.vOut != null && Ad.vOut > db)) && Bd.idx < Gb.length - 1) { yd = zd.t.id; return true; } return false; });
+if (!yd) _a.some(function (zd) {
+var Ad = Xb[zd.no], Bd = kb(zd), Cd = Ua(zd.no).some(function (Fd) { return Vb[Fd.id] && Vb[Fd.id].choque; });
+var Dd = (Ad == null && Cd) || (Ad != null && ((Bd != null && mb(zd, Ad) > Bd) || (zd.pressaoMin_kPa != null && Ad - wa(zd.no) < zd.pressaoMin_kPa)));
+if (!Dd || zd.m_kg_s == null) return false;
+var Ed = Ua(zd.no).filter(function (Fd) { return !Hb[Fd.id].travado && Hb[Fd.id].idx < Gb.length - 1; });
+if (!Ed.length) return false;
+Ed.sort(function (Fd, Gd) { var Hd = Vb[Fd.id], Id = Vb[Gd.id]; return (Id.choque ? Infinity : Id.perda_kPa || 0) - (Hd.choque ? Infinity : Hd.perda_kPa || 0); });
+yd = Ed[0].id; return true;
+});
+if (!yd) break;
+Hb[yd].idx++; Hb[yd].sIdx = 0;
+} };
+Zb();
+for (var _b = 0; _b < Gb.length + 1; _b++) {
+var $b = Ub(false), ac = false;
+Pa.forEach(function (xd) {
+var yd = Hb[xd.t.id], zd = Gb[yd.idx]; if (!zd || yd.travado || Eb) return;
+var Ad = Tb(xd, $b), Bd = 0;
+if (Ad == null) return;
+for (Bd = 0; Bd < zd.series.length; Bd++) { var Cd = Cb(zd.series[Bd]).Pmax_kPa; if (Cd == null || Ad <= Cd + y) break; }
+if (Bd >= zd.series.length) Bd = zd.series.length - 1;
+if (Bd !== (yd.sIdx || 0)) { yd.sIdx = Bd; ac = true; }
+});
+if (!ac) break;
+Zb();
+}
+} else Xb = Wb();
+var bc = Ub(true);
+Pa.forEach(function (xd) {
+var yd = xd.t, zd = Hb[yd.id], Ad = Vb[yd.id] || {}, Bd = Ad.tb || Jb(zd), Cd = Tb(xd, bc), Dd = Bd ? Db(Bd, Cd) : { ok: null, passos: [] };
+var Ed = { id: yd.id, de: xd.de, para: xd.para, material: Y.material, dnModelo: zd.dnModelo, dn: Bd ? Bd.dn : null, serie: Bd ? Bd.serie : null,
+de_mm: Bd ? Bd.de_mm : null, e_mm: Bd ? Bd.e_mm : null, di_mm: Bd ? Bd.di_mm : null, travado: zd.travado,
+comprimento_m: d(yd.comprimento_m, null), vazao_kg_h: Ad.m != null ? Ad.m * 3600 : null, velocidade_ms: Ad.v, velocidadeSaida_ms: Ad.vOut,
+Re: Ad.Re, f: Ad.f, perda_kPa: Ad.perda_kPa, gas: Ad.gas || null, simultaneidade: Ad.simultaneidade || null, pressaoMontante_kPa: Ad.pIn != null ? Ad.pIn - wa(xd.de) : null, pressaoJusante_kPa: Ad.pOut != null ? Ad.pOut - wa(xd.para) : null,
+classe: { ok: Dd.ok, P_kPa: Cd, Pmax_kPa: Dd.Pmax_kPa, passos: Dd.passos }, status: "ok", passos: Ad.passos || [], pendencias: [] };
+if (!Bd) { Ed.status = "pendente"; Ed.pendencias.push("sem tubo comercial"); }
+if (Ad.pend) { Ed.status = "pendente"; Ed.pendencias.push("hidráulica pendente (ver pendências)"); }
+ha.trechos.push(Ed);
+var Fd = "trecho " + yd.id;
+if (db != null && (Ad.vOut != null || Ad.v != null)) {
+var Gd = Math.max(Ad.v || 0, Ad.vOut || 0), Hd = Gd <= db;
+la(yd.id, "velocidade ≤ recomendada (" + bb + ")", Gd, db, "m/s", Hd, ["v = ṁ/(ρ·A) com ρ " + (Ba === "liquido" ? "do líquido" : "na saída do trecho (a maior v)") + " = " + k(Gd, h) + " m/s ≤ " + db + " m/s"], fb);
+if (!Hd) ma("erro", "trecho " + yd.id + ": velocidade " + k(Gd) + " m/s acima da recomendada " + db + " m/s" + (zd.travado ? " (trecho travado)" : " mesmo no maior DN do catálogo"), [yd.id],
+{ texto: zd.travado ? "destravar o trecho " + yd.id + " para o motor aumentar o DN" : "dividir a vazão em duas linhas ou usar material com DN maior" });
+if (eb != null && Gd < eb) ma("info", "trecho " + yd.id + ": velocidade " + k(Gd) + " m/s abaixo da faixa recomendada (" + eb + "–" + db + " m/s)", [yd.id], { texto: "conferir se o DN não ficou superdimensionado (custo) — não reprova" });
+} else if (Bd && !Ad.pend) la(yd.id, "velocidade ≤ recomendada", Ad.vOut || Ad.v || null, null, "m/s", null, ["velocidade recomendada do serviço sem fonte (" + ca.vel + ")"], null);
+if (Ad.choque) ma("erro", "trecho " + yd.id + ": a vazão não passa (pressão zera no trecho)", [yd.id], { texto: "aumentar o DN ou a pressão na origem" });
+if (Bd) {
+var Id = ["P no trecho = projeto " + k(rb) + " kPa + coluna estática até a cota mais baixa + maior golpe que passa nele = " + k(Cd) + " kPa"];
+if (Dd.ok === null) la(yd.id, "classe de pressão (" + Bd.dn + " " + Bd.serie + ")", Cd, null, "kPa", null, Id.concat(Dd.passos.length ? Dd.passos : ["sem fonte para a classe de pressão"]), null);
+else { la(yd.id, "classe de pressão (" + Bd.dn + " " + Bd.serie + ")", Cd, Dd.Pmax_kPa, "kPa", Dd.ok, Id.concat(Dd.passos), Dd.fonte);
+if (!Dd.ok) ma("erro", "trecho " + yd.id + ": " + Bd.dn + " série " + Bd.serie + " não aguenta " + k(Cd) + " kPa no trecho (máx. " + k(Dd.Pmax_kPa) + ")", [yd.id], { texto: "material/série mais resistente, DN maior (golpe menor) ou fechamento mais lento" }); }
+}
+if (!c(yd.conexoes).length) ma("aviso", "trecho " + yd.id + " sem conexões/válvulas informadas: perda localizada fora da conta", [yd.id], { texto: "informar as conexões (K do fabricante ou comprimento equivalente) do trecho " + yd.id });
+if (Bd && zd.dnModelo != null && zd.dnModelo !== Bd.dn && !zd.travado) { ha.ops.push({ op: "instAlterar", id: yd.id, dn: Bd.dn, serie: Bd.serie, material: Y.material, sistema: O }); ha.opsDesfazer.unshift({ op: "instAlterar", id: yd.id, dn: zd.dnModelo, serie: zd.serieModelo, material: zd.materialModelo, sistema: zd.sistemaModelo }); }
+});
+_a.forEach(function (xd) {
+var yd = Xb[xd.no], zd = Ua(xd.no), Ad = kb(xd), Bd = "consumidor " + xd.id, Cd = wa(xd.no);
+var Dd = { id: xd.id, no: xd.no, vazao_kg_h: xd.m_kg_s != null ? xd.m_kg_s * 3600 : null, pressao_kPa: yd != null ? yd - Cd : null,
+perdaTotal_kPa: yd != null && Ga != null ? mb(xd, yd) : null, caminho: zd.map(function (Id) { return Id.id; }), passos: xd.passos.slice() };
+ha.consumidores.push(Dd);
+if (yd == null) { la(xd.id, "pressão no ponto de consumo", null, xd.pressaoMin_kPa, "kPa", null, ["pressão não calculada (trecho pendente no caminho)"], null); return; }
+var Ed = false;
+if (Ad != null) { Ed = true;
+var Fd = mb(xd, yd), Gd = Fd <= Ad + y;
+la(xd.id, "perda total origem → consumidor ≤ admissível", Fd, Ad, "kPa", Gd,
+["Δp (manométrica) = " + k(Ga - xa) + " − " + k(yd - Cd) + " = " + k(Fd) + " kPa ≤ " + k(Ad) + " kPa (" + lb(xd) + ")"], gb.fonte);
+if (!Gd) ma("erro", "consumidor " + xd.id + ": perda " + k(Fd) + " kPa acima da admissível " + k(Ad) + " kPa", Dd.caminho, { texto: "aumentar o DN dos trechos " + Dd.caminho.join(", ") + " (travados?) ou a pressão na origem" }); }
+if (xd.pressaoMin_kPa != null) { Ed = true;
+var Hd = yd - Cd >= xd.pressaoMin_kPa - y;
+la(xd.id, "pressão no consumidor ≥ requerida pelo equipamento", yd - Cd, xd.pressaoMin_kPa, "kPa", Hd, ["p = " + k(yd - Cd) + " kPa (man.) ≥ " + k(xd.pressaoMin_kPa) + " kPa"],
+xd.fontePressao ? { doc: String(xd.fontePressao), tipo: "secundaria" } : null, "min");
+if (!xd.fontePressao) ka("pressão requerida no consumidor " + xd.id, k(xd.pressaoMin_kPa) + " kPa (entrada, sem a ficha do equipamento citada)", "entrada");
+if (!Hd) ma("erro", "consumidor " + xd.id + ": " + k(yd - Cd) + " kPa < " + k(xd.pressaoMin_kPa) + " kPa requeridos", Dd.caminho, { texto: "aumentar o DN do caminho " + Dd.caminho.join(", ") + " ou a pressão na origem" }); }
+if (!Ed) la(xd.id, "perda admissível / pressão requerida no consumidor", mb(xd, yd), null, "kPa", null, ["nem critério de perda admissível com fonte (" + ca.perda + ") nem pressão requerida do equipamento: a rede não está verificada no ponto"], null);
+if (!Ed) ga.pendencia(ca.perda + "[" + (bb || "?") + "]", "sem perda admissível com fonte para o serviço e sem pressão requerida no consumidor", Bd);
+});
+bc.forEach(function (xd) {
+var yd = xd.c, zd = { consumidor: yd.id, caminho: xd.cam.map(function (Hd) { return Hd.id; }), passos: [], status: "pendente" };
+ha.golpe.push(zd);
+if (xd.dp == null) { la(yd.id, "golpe de aríete", null, null, "kPa", null, [xd.motivo], null); return; }
+var Ad = xd.dp, Bd = xd.cE, Cd = xd.a, Dd = xd.L;
+var Ed = null;
+xd.cam.forEach(function (Hd) { if (!Vb[Hd.id] || !Vb[Hd.id].tb) { Ed = { pend: true }; return; } var Id = Cb(Vb[Hd.id].tb), Jd = Math.min(va(Hd.de), va(Hd.para)), Kd = (Ga - xa) + Ha.rho * $.G * (va(ra.origem) - Jd) / 1000;
+if (Id.Pmax_kPa == null) { Ed = Ed || { pend: true }; return; }
+var Ld = Id.Pmax_kPa - (Kd + Ad); if (!Ed || Ed.pend || Ld < Ed.folga) Ed = { t: Hd.id, folga: Ld, pr: Kd, Pmax: Id.Pmax_kPa }; });
+zd.a_ms = Cd; zd.L_m = Dd; zd.Tcrit_s = xd.Tcrit; zd.tc_s = xd.tc; zd.rapido = xd.rapido; zd.sobrepressao_kPa = Ad;
+zd.passos = ["K = " + (qa === "agua" ? "ρ·w² (w da IF97 reg. 1 = " + k(Ha.w, g) + " m/s)" : "ficha do óleo") + " = " + k(xd.Kf / r, i) + " GPa; E tubo = " + Bd.valor + " GPa",
+"a = √((K/ρ)/(1 + K·D/(E·e))) = " + k(Cd, g) + " m/s (Korteweg)",
+"L = " + k(Dd) + " m; 2L/a = " + k(xd.Tcrit, h) + " s; fechamento " + k(xd.tc) + " s → " + (xd.rapido ? "RÁPIDO" : "lento"),
+xd.rapido ? "Δp = ρ·a·v = " + k(Ha.rho) + "·" + k(Cd) + "·" + k(xd.v, h) + " = " + k(Ad) + " kPa (Joukowsky)" : "Δp = 2·ρ·L·v/tc = " + k(Ad) + " kPa (Michaud)"];
+if (!Ed || Ed.pend) { la(yd.id, "golpe de aríete: p repouso + Δp ≤ P máx. do tubo", Ad, null, "kPa", null, zd.passos.concat(["P máx. admissível de algum trecho pendente (classe de pressão)"]), ia(ca.E, Y.material, Bd.linha)); return; }
+var Fd = Ed.folga >= 0; zd.status = Fd ? "ok" : "reprovado";
+zd.passos.push("pior trecho " + Ed.t + ": repouso " + k(Ed.pr) + " (origem + coluna estática) + " + k(Ad) + " = " + k(Ed.pr + Ad) + " kPa ≤ " + k(Ed.Pmax) + " kPa");
+la(Ed.t, "golpe de aríete (" + yd.id + "): p repouso + Δp ≤ P máx. do tubo", Ed.pr + Ad, Ed.Pmax, "kPa", Fd, zd.passos, ia(ca.E, Y.material, Bd.linha));
+if (!Fd) {
+var Gd = 2 * Ha.rho * Dd * xd.v / ((Ed.Pmax - Ed.pr) * 1000);
+ma("erro", "golpe de aríete no fechamento da válvula de " + yd.id + ": " + k(Ed.pr + Ad) + " kPa > " + k(Ed.Pmax) + " kPa no trecho " + Ed.t, zd.caminho,
+{ texto: Ed.Pmax > Ed.pr ? "fechamento mais lento: tc ≥ " + k(Math.max(Gd, xd.Tcrit), g) + " s (Michaud), ou série mais pesada, ou amortecedor/ventosa" : "série mais pesada (a pressão de repouso já passa do tubo)" });
+}
+});
+var cc = Y.dilatacao || {}, dc = d(cc.temperaturaInstalacao_C, null);
+if (Pa.length && Ka && sb != null) {
+if (dc == null) ga.pendencia("entrada.industrial.dilatacao.temperaturaInstalacao_C", "temperatura de montagem não informada (ΔT da dilatação)", "dilatação");
+var ec = (_.tabela(ca.ft) || { linhas: [], colunas: [] }), fc = ec.colunas.indexOf(Y.material) >= 0 ? Y.material : null, gc = { ok: false };
+function ft(xd) { var yd = ec.linhas.filter(function (Ad) { return d(Ad[fc], null) != null; }).sort(function (Ad, Bd) { return Ad.T_C - Bd.T_C; });
+for (var zd = 1; zd < yd.length; zd++) if (yd[zd - 1].T_C <= xd && yd[zd].T_C >= xd) return yd[zd - 1][fc] + (yd[zd][fc] - yd[zd - 1][fc]) * (xd - yd[zd - 1].T_C) / (yd[zd].T_C - yd[zd - 1].T_C);
+return null; }
+var hc = null, ic = "";
+if (fc && dc != null && ft(dc) != null && ft(sb) != null) { da.consulta(ca.ft, null, "T_C"); hc = ft(sb) - ft(dc); ic = "Ft(" + k(sb) + " °C) − Ft(" + k(dc) + " °C) = " + k(hc, i) + " mm/m (tabela de dilatação acumulada, interpolada)"; }
+else { gc = ga.consulta(ca.alfa, { material: Y.material }, "alfa_mm_m_K", "dilatação"); if (gc.ok && dc != null) { hc = d(gc.valor, 0) * (sb - dc); ic = "α·ΔT = " + gc.valor + "·" + k(sb - dc) + " = " + k(hc, i) + " mm/m"; } }
+var jc = na(ca.E, { material: Y.material }, "E_GPa");
+var kc = null, lc = [];
+if (Ka.barlow && dc != null) {
+var mc = xb(Math.min(dc, sb), "faixa admissível de deslocamento"), nc = xb(Math.max(dc, sb), "faixa admissível de deslocamento");
+var oc = wb("f_ate_7000_ciclos", "lira"), pc = wb("SA_coef_Sc", "lira"), qc = wb("SA_coef_Sh", "lira");
+if (mc && nc && oc != null && pc != null && qc != null) { kc = oc * (pc * mc.S + qc * nc.S); lc = ["S_A = f·(" + pc + "·Sc + " + qc + "·Sh) = " + oc + "·(" + pc + "·" + k(mc.S) + " + " + qc + "·" + k(nc.S) + ") = " + k(kc) + " MPa"]; }
+} else if (!Ka.barlow && dc != null && dc !== sb) ga.pendencia("ind.lira.faixa_admissivel[" + Y.material + "]", "faixa de tensão admissível de deslocamento para " + Ka.nome + " sem fonte (lira pelo balanço guiado)", "dilatação");
+var rc = d(cc.distanciaMaxPontosFixos_m, null), sc = cc.fonteDistancia ? { doc: String(cc.fonteDistancia), tipo: "secundaria" } : null;
+var tc = qa === "agua" && dc != null && sb > dc ? "agua_quente" : (qa || "-");
+if (rc == null) { var uc = na(ca.fixos, { material: Y.material, aplicacao: tc }, "distancia_max_m"); if (uc.ok) { rc = d(uc.valor, null); sc = ia(ca.fixos, Y.material, uc.linha); } }
+if (rc != null && !sc) { rc = null; ga.pendencia("entrada.industrial.dilatacao.fonteDistancia", "distância entre pontos fixos informada sem a fonte", "dilatação"); }
+function posNo(xd) { var yd = sa[xd] || {}, zd = d(yd.y, d(yd.cota, null)); return yd.x != null && yd.z != null && zd != null ? { x: d(yd.x, 0), y: zd, z: d(yd.z, 0) } : null; }
+function dirT(xd) { var yd = posNo(xd.de), zd = posNo(xd.para); if (!yd || !zd) return null; var Ad = [zd.x - yd.x, zd.y - yd.y, zd.z - yd.z], Bd = Math.sqrt(Ad[0] * Ad[0] + Ad[1] * Ad[1] + Ad[2] * Ad[2]); return Bd > 0 ? [Ad[0] / Bd, Ad[1] / Bd, Ad[2] / Bd] : null; }
+var vc = 1 - 1e-6;
+var wc = {}; Pa.forEach(function (xd) { wc[xd.t.id] = xd.t.id; });
+function acha(xd) { while (wc[xd] !== xd) xd = wc[xd] = wc[wc[xd]]; return xd; }
+Object.keys(La).forEach(function (xd) {
+var yd = c(La[xd]).filter(function (Dd) { return wc[Dd.id] != null && Dd.pontosFixos_m == null && dirT(Dd); });
+for (var zd = 0; zd < yd.length; zd++) for (var Ad = zd + 1; Ad < yd.length; Ad++) {
+var Bd = dirT(yd[zd]), Cd = dirT(yd[Ad]);
+if (Math.abs(Bd[0] * Cd[0] + Bd[1] * Cd[1] + Bd[2] * Cd[2]) >= vc) wc[acha(yd[zd].id)] = acha(yd[Ad].id);
+}
+});
+var xc = {}, yc = [];
+Pa.forEach(function (xd) { var yd = acha(xd.t.id); if (!xc[yd]) { xc[yd] = []; yc.push(yd); } xc[yd].push(xd); });
+if (Pa.some(function (xd) { return xd.t.pontosFixos_m == null; })) ka("pontos fixos da dilatação", "sem pontos fixos informados: comprimento de dilatação = reto contínuo entre mudanças de direção (tê não é ponto fixo) — lado seguro", "padrao_motor");
+yc.forEach(function (xd) {
+var yd = xc[xd], zd = yd.map(function (Nd) { return Nd.t.id; }), Ad = yd[0].t, Bd = Ad.id;
+var Cd = yd.map(function (Nd) { return (Vb[Nd.t.id] || {}).tb; });
+if (Cd.some(function (Nd) { return !Nd; }) || yd.some(function (Nd) { return d(Nd.t.comprimento_m, null) == null; }) || dc == null || hc == null) return;
+var Dd = Ad.pontosFixos_m == null && !dirT(Ad);
+var Ed = Ad.pontosFixos_m != null ? d(Ad.pontosFixos_m, 0) : yd.reduce(function (Nd, Od) { return Nd + d(Od.t.comprimento_m, 0); }, 0);
+var Fd = Cd.reduce(function (Nd, Od) { return Od.de_mm > Nd.de_mm ? Od : Nd; }, Cd[0]);
+var Gd = sb - dc, Hd = hc * Ed;
+var Id = { trecho: Bd, trechos: zd, comprimentoReto_m: Ed, dT_K: Gd, dL_mm: Hd, lira: null, status: "ok",
+passos: [ic, (zd.length > 1 ? "reto contínuo " + zd.join(" + ") + " = " : Ad.pontosFixos_m != null ? "entre pontos fixos informados: " : "reto ") + k(Ed) + " m",
+"ΔL = " + k(hc, i) + " mm/m × " + k(Ed) + " m = " + k(Hd) + " mm"] };
+ha.dilatacao.push(Id);
+if (Dd) { Id.status = "pendente"; la(Bd, "distância entre pontos fixos ≤ máxima", null, rc, "m", null, Id.passos.concat(["coordenadas dos nós (x, y/cota, z) ausentes: o reto contínuo (mudanças de direção) não pode ser achado"]), null);
+ga.pendencia("entrada.industrial.rede.nos[coordenadas]", "nós sem coordenadas: comprimento de dilatação (reto contínuo) indeterminado", "trecho " + Bd); return; }
+if (rc == null && Gd === 0) { la(Bd, "distância entre pontos fixos ≤ máxima", Ed, null, "m", true, Id.passos.concat(["temperatura de serviço igual à de montagem (ΔT = 0 K): ΔL = 0 mm, sem esforço de dilatação; a distância entre pontos fixos não limita este reto (R04, fluido à temperatura ambiente)"]), null); }
+else if (rc == null) { la(Bd, "distância entre pontos fixos ≤ máxima", Ed, null, "m", null, Id.passos.concat(["distância máxima entre pontos fixos/guias sem fonte (" + ca.fixos + ") nem do RT"]), null); Id.status = "pendente";
+ga.pendencia(ca.fixos + "[" + Y.material + "]", "distância máxima entre pontos fixos sem fonte", "trecho " + Bd); }
+else { var Jd = Ed <= rc + y; la(Bd, "distância entre pontos fixos ≤ máxima", Ed, rc, "m", Jd, Id.passos, sc); if (!Jd) { Id.status = "reprovado"; ma("erro", "reto " + zd.join(" + ") + ": " + k(Ed) + " m sem ponto fixo/compensador (máx. " + k(rc) + " m)", zd, { texto: "inserir ponto fixo intermediário e lira/junta entre eles" }); } }
+if (Math.abs(Hd) > 0) {
+if (kc != null && jc.ok) {
+var Kd = Math.sqrt(A * jc.valor * r * (Fd.de_mm / 1000) * Math.abs(Hd) / 1000 / (kc * s));
+Id.lira = { perna_m: Kd, passos: lc.concat(["perna = √(3·E·D·|ΔL|/S_A) = √(3·" + jc.valor + " GPa·" + k(Fd.de_mm) + " mm·" + k(Math.abs(Hd)) + " mm/" + k(kc) + " MPa) = " + k(Kd) + " m (balanço guiado)"]) };
+var Ld = sa[yd[0].de] || {}, Md = sa[yd[0].para] || {};
+ma("info", "reto " + zd.join(" + ") + ": " + (Hd > 0 ? "dilata" : "contrai") + " " + k(Math.abs(Hd)) + " mm — lira com pernas de " + k(Kd) + " m (ou junta de expansão do catálogo)", zd,
+{ texto: "inserir lira no reto " + zd.join(" + "), ops: Ld.x != null && Md.x != null ? [{ op: "peca", peca: "lira_expansao", sistema: O, trecho: Bd, x: (Ld.x + Md.x) / 2, y: (d(Ld.y, va(yd[0].de)) + d(Md.y, va(yd[0].para))) / 2, z: (Ld.z + Md.z) / 2, perna_m: Kd, dn: Fd.dn }] : null });
+} else if (Ka.barlow) la(Bd, "lira (balanço guiado)", Math.abs(Hd), null, "mm", null, Id.passos.concat(["faixa admissível de deslocamento S_A (f, Sc, Sh) ou E do tubo sem fonte"]), null);
+}
+});
+}
+if (qa === "ar" && Y.arComprimido) {
+var zc = Y.arComprimido, Ac = c(zc.equipamentos), Bc = [], Cc = 0;
+Ac.forEach(function (xd) { var yd = d(xd.q_l_min, 0) * d(xd.n, 1) * d(xd.utilizacao, 1); Cc += yd; Bc.push(xd.nome + ": " + k(xd.q_l_min) + " L/min × " + d(xd.n, 1) + " × " + k(d(xd.utilizacao, 1)) + " = " + k(yd) + " L/min"); });
+var Dc = d(zc.simultaneidade, Xa != null ? Xa : 1), Ec = Cc * Dc * Ya;
+Bc.push("Q = Σ × simultaneidade " + k(Dc) + " × (1 + fuga " + k(Va || 0) + ") × (1 + reserva " + k(Wa) + ") = " + k(Ec) + " L/min de ar livre");
+if (zc.simultaneidade == null && Xa == null) ka("simultaneidade do ar comprimido", "1 (todos os equipamentos ao mesmo tempo, lado seguro)", "padrao_motor");
+var Fc = ha.arComprimido = { demanda_l_min: Ec, demanda_l_s: Ec / (3600 / 60), passos: Bc, reservatorio: null, fuga: null };
+var Gc = na(ca.ar, { parametro: "fuga_aceitavel_frac" }, "valor");
+if (Va != null && Gc.ok) { var Hc = Va <= Gc.valor; Fc.fuga = { declarada: Va, aceitavel: Gc.valor }; la("arComprimido", "fuga declarada ≤ aceitável", Va, Gc.valor, "fração", Hc, ["fuga " + k(Va * 100) + " % ≤ " + k(Gc.valor * 100) + " %"], ia(ca.ar, "fuga", Gc.linha));
+if (!Hc) ma("aviso", "fuga declarada " + k(Va * 100) + " % acima da aceitável " + k(Gc.valor * 100) + " %", [], { texto: "programa de caça a vazamentos antes de dimensionar o compressor pela fuga" }); }
+var Ic = zc.compressor || {};
+var Jc = oa(ca.res, null, "reservatório de ar"), Kc = function (xd) { var yd = (Jc || []).filter(function (zd) { return zd.parametro === xd; })[0]; return yd ? d(yd.valor, null) : null; };
+var Lc = Kc("coeficiente"), Mc = Kc("fmax_hz");
+var Nc = d(Ic.vazao_l_s, null), Oc = d(Ic.pDesliga_kPa, null), Pc = d(Ic.pLiga_kPa, null);
+var Qc = (Aa != null ? Aa : ya) + p, Rc = d(Ic.temperaturaReservatorio_C, null);
+if (Rc == null) { Rc = Qc - p; ka("temperatura do ar no reservatório", "= ambiente (" + k(Rc) + " °C), não informada", "padrao_motor"); }
+if (Nc == null) ga.pendencia("entrada.industrial.arComprimido.compressor.vazao_l_s", "vazão (FAD) do compressor escolhido não informada (catálogo) — o reservatório depende dela, não da demanda (" + k(Fc.demanda_l_s) + " L/s)", "reservatório");
+if (Oc == null || Pc == null) ga.pendencia("entrada.industrial.arComprimido.compressor.pLiga/pDesliga", "pressões de liga/desliga (carga/alívio) do compressor não informadas (catálogo)", "reservatório");
+if (Lc != null && Mc != null && Oc != null && Pc != null && Nc != null) {
+var Sc = Lc * Nc * (xa / 100) * (Rc + p) / (Mc * ((Oc - Pc) / 100) * Qc);
+Fc.reservatorio = { volume_L: Sc, passos: ["V = " + Lc + "·qc·p1·T0/(fmax·(pU − pL)·T1) = " + Lc + "·" + k(Nc) + " L/s·" + k(xa / 100, h) + " bar·" + k(Rc + p) + " K/(" + Mc + " Hz·" + k((Oc - Pc) / 100, h) + " bar·" + k(Qc) + " K) = " + k(Sc, 0) + " L"],
+fonte: ia(ca.res, "volume do reservatório") };
+la("arComprimido", "volume mínimo do reservatório", Sc, null, "L", true, Fc.reservatorio.passos, Fc.reservatorio.fonte);
+} else la("arComprimido", "volume mínimo do reservatório", null, null, "L", null, ["fórmula do reservatório (" + ca.res + "), FAD ou pressões do compressor sem valor"], null);
+}
+if (ta) {
+var Tc = Y.gas || {}, Uc = ha.gas = { tipoInstalacao: Tc.tipoInstalacao || null, seguranca: null, estanqueidade: [], passos: [],
+norma: aa.norma, normaMotivo: aa.motivo, normaOrigem: aa.origem, normaEdicao: null, ressalvas: [], pendencias: [], laudo: [], procedimento: [], purga: null };
+var Vc = _.fonte(ca.g15 + "limites"); Uc.normaEdicao = Vc ? (Vc.norma + ", " + Vc.edicao) : null;
+ka("norma do gás combustível", ba + " — " + aa.motivo, "entrada");
+if (aa.pendencia) { Uc.pendencias.push(aa.pendencia); ma("aviso", "PENDÊNCIA: " + aa.pendencia, [], { texto: "informar entrada.gas.uso" }); }
+if (aa.conflito) ma("erro", aa.conflito, [], { texto: "ajustar gas.uso ou gas.norma: 15526 para uso residencial, 15358 para comercial e industrial" });
+if (Vc && Vc.exemplarLicenciado === false) Uc.ressalvas.push(ba + ": valores lidos em exemplar NÃO licenciado à RA (só os valores, com o item); o exemplar próprio precisa ser comprado e conferido item a item");
+if (aa.norma === "15526") Uc.ressalvas.push("NBR 15526: edição consultada = versão corrigida 2016; edição vigente 02/2026 não conferida (a RA não tem)");
+if (aa.norma === "15358") Uc.ressalvas.push("NBR 15358: 5ª edição de 15.10.2020, versão corrigida 12.08.2021; vigência em 12/2026 não conferida");
+var Wc = function (xd) { var yd = ga.consulta(ca.g15 + "limites", { parametro: xd }, "valor", ba); return yd.ok ? { v: d(yd.valor, null), f: ia(ca.g15 + "limites", yd.linha.item, yd.linha) } : null; };
+var Xc = Wc("pressao_max_rede_kpa"), Yc = aa.norma === "15526" ? Wc("pressao_max_unidade_kpa") : null;
+if (Xc && za != null) { var Zc = za <= Xc.v + y; la(ra.origem, "pressão de operação da rede ≤ máxima (" + ba + " " + aa.it.pmax + ")", za, Xc.v, "kPa", Zc, ["P = " + k(za) + " kPa ≤ " + Xc.v + " kPa"], Xc.f);
+if (!Zc) ma("erro", "pressão da rede " + k(za) + " kPa acima de " + Xc.v + " kPa: fora do escopo da " + ba + (aa.norma === "15526" && aa.uso === "residencial" ? " (uso residencial)" : ""), [], { texto: aa.norma === "15526" ? (aa.uso ? "regulador de primeiro estágio antes da rede, para ficar até " + Xc.v + " kPa" : "regulador de primeiro estágio antes da rede, ou informe o uso (gas.uso): comercial/industrial segue a NBR 15358 (até 400 kPa)") : "a NBR 15358 admite pressão de projeto acima de 400 kPa só no trecho a montante do regulador (6.1): regulador de primeiro estágio antes da rede" }); }
+if (aa.norma === "15358") {
+var _c = Wc(qa === "glp" ? "pressao_max_glp_kpa" : "pressao_max_rede_kpa");
+if (qa === "glp" && _c && za != null) { var $c = za <= _c.v + y; la(ra.origem, "PMO da rede de GLP ≤ máxima (NBR 15358 6.1)", za, _c.v, "kPa", $c, ["P = " + k(za) + " kPa ≤ " + _c.v + " kPa (GLP)"], _c.f);
+if (!$c) ma("erro", "pressão da rede de GLP " + k(za) + " kPa acima de " + _c.v + " kPa (PMO do GLP, NBR 15358 6.1)", [], { texto: "reduzir a pressão de operação do GLP ou usar a mistura ar-GLP (PMO 250 kPa) com projeto específico" }); }
+}
+var ad = Pa.filter(function (xd) { return xd.t.dentroUnidade === true || (Tc.dentroUnidade === true && xd.t.dentroUnidade !== false); });
+if (Yc) {
+if (!ad.length && Tc.dentroUnidade == null && !Pa.some(function (xd) { return xd.t.dentroUnidade != null; }))
+la(ra.origem, "pressão dentro da unidade habitacional ≤ máxima (6.2)", null, Yc.v, "kPa", null, ["trechos dentro da unidade não marcados (gas.dentroUnidade ou trecho.dentroUnidade)"], Yc.f);
+ad.forEach(function (xd) { var yd = Vb[xd.t.id] || {}; if (yd.pIn == null) return; var zd = yd.pIn - wa(xd.de), Ad = zd <= Yc.v + y;
+la(xd.t.id, "pressão dentro da unidade habitacional ≤ máxima (6.2)", zd, Yc.v, "kPa", Ad, ["P = " + k(zd, h) + " kPa ≤ " + Yc.v + " kPa"], Yc.f);
+if (!Ad) ma("erro", "trecho " + xd.t.id + " dentro da unidade com " + k(zd) + " kPa (máx. " + Yc.v + ")", [xd.t.id], { texto: "regulador de pressão na entrada da unidade (saída ≤ " + Yc.v + " kPa)" }); });
+}
+var bd = c(Tc.vizinhas);
+if (!bd.length) la(ra.origem, "afastamentos de outras redes (Tabela 1)", null, null, "mm", null, ["sem as outras redes do modelo (gas.vizinhas): afastamentos não verificados"], null);
+bd.forEach(function (xd) {
+var yd = xd.situacao === "cruzamento" ? "cruzamento_mm" : "paralelo_mm", zd = ga.consulta(ca.g15 + "afastamentos", { elemento: xd.elemento }, yd, "afastamento " + xd.elemento);
+if (!zd.ok) { la(xd.trecho, "afastamento de " + xd.elemento + " (" + (xd.situacao || "paralelo") + ")", d(xd.distancia_mm, null), null, "mm", null, [zd.motivo + (zd.linha && zd.linha.nota ? " — " + zd.linha.nota : "")], null); return; }
+var Ad = d(xd.distancia_mm, -1) >= zd.valor;
+la(xd.trecho, "afastamento de " + xd.elemento + " (" + (xd.situacao || "paralelo") + ") ≥ mínimo (Tabela 1)", d(xd.distancia_mm, null), zd.valor, "mm", Ad, [k(xd.distancia_mm, 0) + " mm ≥ " + zd.valor + " mm"], ia(ca.g15 + "afastamentos", "Tabela 1", zd.linha), "min");
+if (!Ad) ma("erro", "trecho " + xd.trecho + " a " + k(xd.distancia_mm, 0) + " mm de " + xd.elemento + " (mín. " + zd.valor + " mm, Tabela 1)", [xd.trecho], { texto: "afastar a tubulação de gás ou, no cruzamento, isolar conforme a nota da Tabela 1" });
+});
+var cd = function (xd) { var yd = ga.consulta(ca.g15 + "enterrada", { parametro: xd }, "valor", "rede enterrada"); return yd.ok ? d(yd.valor, null) : null; };
+Pa.forEach(function (xd) {
+var yd = xd.t, zd = ia(ca.g15 + "enterrada", "7.2.4");
+if (Y.material === "pead" && !(yd.enterrado === true && yd.foraProjecao === true)) {
+var Ad = yd.enterrado === true && yd.foraProjecao == null;
+la(yd.id, "PE só enterrado e fora da projeção da edificação (7.2.4)", null, null, "", Ad ? null : false, [Ad ? "informar se o trecho está fora da projeção da edificação (trecho.foraProjecao)" : "trecho de PE aparente ou sob a projeção"], zd);
+if (!Ad) ma("erro", "trecho " + yd.id + " em PE fora da condição da 7.2.4 (só enterrado e fora da projeção)", [yd.id], { texto: "trocar por cobre/aço no trecho aparente ou mudar o caminho para fora da projeção" });
+}
+if (yd.enterrado !== true) return;
+var Bd = yd.ajardinado === true && aa.norma === "15358", Cd = [];
+if (yd.trafego) Cd.push(cd("profundidade_com_trafego_m"));
+if (Bd) Cd.push(cd("profundidade_ajardinada_m"));
+if (!Cd.length) Cd.push(cd("profundidade_sem_trafego_m"));
+var Dd = Cd.some(function (Hd) { return Hd == null; }) ? null : Math.max.apply(null, Cd), Ed = cd("afastamento_utilidades_m");
+if (Dd != null) { var Fd = d(yd.profundidade_m, null); la(yd.id, "profundidade da rede enterrada ≥ mínima (7.2.4)", Fd, Dd, "m", Fd == null ? null : Fd >= Dd - y, [Fd == null ? "profundidade não informada" : k(Fd) + " m ≥ " + Dd + " m (" + (yd.trafego && Bd ? "tráfego + jardim: vale o mais exigente" : (yd.trafego ? "com tráfego" : (Bd ? "jardim/escavação" : "sem tráfego"))) + ")"], zd, "min"); }
+if (Ed != null) { var Gd = d(yd.afastamentoUtilidades_m, null); la(yd.id, "afastamento enterrado de outras utilidades ≥ mínimo (7.2.4)", Gd, Ed, "m", Gd == null ? null : Gd >= Ed - y, [Gd == null ? "afastamento não informado" : k(Gd) + " m ≥ " + Ed + " m"], zd, "min"); }
+});
+var dd = (ga.linhas(ca.g15 + "proibicoes", null, "proibições 7.2.1") || []).map(function (xd) { return xd.local; });
+if (!Pa.some(function (xd) { return xd.t.atravessa != null; })) la(ra.origem, "locais proibidos (7.2.1)", null, null, "", null, ["travessias dos trechos não informadas (trecho.atravessa)"], null);
+Pa.forEach(function (xd) {
+if (xd.t.atravessa == null) return;
+var yd = c(xd.t.atravessa).filter(function (zd) { return dd.indexOf(zd) >= 0; });
+la(xd.t.id, "trecho fora de local proibido (7.2.1)", yd.length, 0, "", !yd.length, [yd.length ? "atravessa: " + yd.join(", ") : "nenhum local proibido"], ia(ca.g15 + "proibicoes", "7.2.1"));
+if (yd.length) ma("erro", "trecho " + xd.t.id + " passa por " + yd.join(", ") + " (proibido, " + ba + " 7.2.1)", [xd.t.id], { texto: "desviar o trecho " + xd.t.id + " para fora de " + yd.join(", ") + " (shaft ventilado ou trecho aparente)" });
+});
+var ed = aa.norma === "15526" ? ga.consulta(ca.g15 + "valvulas", { parametro: "dispensa_valvula_aparelho_ate_m" }, "valor", "válvulas 7.4") : { ok: false };
+Ja.forEach(function (xd) {
+if (xd.alimenta === "regulador") return;
+var yd = null, zd = [];
+if (xd.valvulaBloqueio === true) { yd = true; zd.push("válvula de bloqueio no aparelho"); }
+else if (xd.valvulaBloqueio === false && aa.norma === "15358") { yd = false; zd.push("sem válvula de bloqueio no ponto de consumo: a NBR 15358 (7.4) exige uma por ponto, sem dispensa por distância"); }
+else if (xd.valvulaBloqueio === false && ed.ok) { var Ad = d(xd.distanciaValvulaUnidade_m, null); yd = Ad != null && Ad <= ed.valor; zd.push(Ad == null ? "sem válvula no aparelho e distância até a válvula da unidade não informada" : "sem válvula no aparelho; " + k(Ad) + " m até a válvula da unidade (dispensa até " + ed.valor + " m)"); if (Ad == null) yd = null; }
+else zd.push("válvula de bloqueio do aparelho não informada (consumidor.valvulaBloqueio)");
+la(xd.id, "válvula de bloqueio do aparelho (7.4)", null, null, "", yd, zd, ia(ca.g15 + "valvulas", "7.4"));
+if (yd === false) ma("erro", aa.norma === "15358" ? "ponto de consumo " + xd.id + " sem válvula de bloqueio (NBR 15358 7.4: uma em cada ponto)" : "aparelho " + xd.id + " sem válvula de bloqueio própria a mais de " + ed.valor + " m da válvula da unidade (7.4)", [xd.id], { texto: "instalar válvula de bloqueio junto ao aparelho " + xd.id });
+});
+var fd = Tc.regulador;
+if (fd) {
+var gd = d(fd.pe_kPa, null), hd = d(fd.ps_kPa, null), id = Uc.seguranca = { dispositivos: null, acionamento_kPa: null, passos: [] };
+var jd = (ga.linhas(ca.g15 + "seguranca_entrada", null, aa.it.seg) || []).filter(function (xd) { return gd != null && (xd.pe_acima_kpa == null || gd > xd.pe_acima_kpa) && (xd.pe_ate_kpa == null || gd <= xd.pe_ate_kpa); })[0];
+var kd = aa.norma !== "15526" ? null : (ga.linhas(ca.g15 + "seguranca_acionamento", null, "Tabela 3") || []).filter(function (xd) { return hd != null && (xd.ps_acima_kpa == null || hd > xd.ps_acima_kpa) && (xd.ps_ate_kpa == null || hd <= xd.ps_ate_kpa); })[0];
+if (jd) { id.dispositivos = jd.dispositivos; id.passos.push("PE " + k(gd) + " kPa → " + jd.dispositivos + " dispositivo(s) de segurança (" + aa.it.seg + ")"); }
+if (kd) { id.acionamento_kPa = kd.teto_kpa != null ? Math.min(hd * kd.multiplicador, kd.teto_kpa) : hd * kd.multiplicador; id.passos.push("PS " + k(hd) + " kPa × " + kd.multiplicador + (kd.teto_kpa != null ? " (até " + kd.teto_kpa + ")" : "") + " = " + k(id.acionamento_kPa) + " kPa de acionamento (Tabela 3)"); }
+if (jd && fd.dispositivos != null) { var ld = d(fd.dispositivos, 0) >= jd.dispositivos; la("regulador", "dispositivos de segurança do regulador ≥ exigidos (" + aa.it.seg + ")", d(fd.dispositivos, 0), jd.dispositivos, "", ld, id.passos, ia(ca.g15 + "seguranca_entrada", aa.it.seg), "min");
+if (!ld) ma("erro", "regulador com " + fd.dispositivos + " dispositivo(s) de segurança; a " + aa.it.seg + " exige " + jd.dispositivos, ["regulador"], { texto: "especificar regulador com bloqueio/alívio por sobrepressão conforme a " + aa.it.seg }); }
+}
+var md = d(Tc.pressaoTrabalhoMax_kPa, null);
+if (md == null) {
+md = za;
+if (aa.norma === "15358" && za != null) {
+var nd = ga.consulta(ca.g15 + "limites", { parametro: "pressao_projeto_acrescimo_frac" }, "valor", "6.1 PP + 50 %");
+if (nd.ok) { var od = d(nd.valor, null); md = za * (1 + od); ka("pressão de trabalho máxima admitida (base do ensaio)", "NBR 15358 6.1: ajuste do dispositivo de segurança não informado → PO + " + k(od * 100) + " % = " + k(md) + " kPa (informe gas.pressaoTrabalhoMax_kPa)", "padrao_motor"); ma("aviso", "ensaio de estanqueidade calculado sobre " + k(md) + " kPa (PO + 50 %, NBR 15358 6.1): a pressão de trabalho máxima admitida não foi informada", [], { texto: "informar gas.pressaoTrabalhoMax_kPa (ajuste do dispositivo de segurança)" }); }
+}
+}
+(ga.linhas(ca.g15 + "estanqueidade", null, "ensaio " + aa.it.ensaio) || []).forEach(function (xd) {
+var yd = xd.etapa === 1 ? Math.max(xd.fator_pressao_trabalho * md, d(xd.pressao_min_kpa, 0)) : za;
+Uc.estanqueidade.push({ etapa: xd.etapa, pressao_kPa: yd, tempo_min: xd.tempo_min, estabilizacao_min: xd.estabilizacao_min, base: xd.base,
+texto: xd.etapa + "ª etapa: " + k(yd) + " kPa por " + xd.tempo_min + " min (+ " + xd.estabilizacao_min + " min de estabilização) — " + xd.base });
+});
+Uc.ambientes13103 = [];
+c(Tc.ambientes).forEach(function (xd, yd) { var zd = b("HidGas", "./hidgas.js"); if (!zd || !zd.verificarAmbiente) return; var Ad = zd.verificarAmbiente(xd); Uc.ambientes13103.push({ id: xd && xd.id != null ? xd.id : "amb" + (yd + 1), uso: xd && xd.uso, itens: Ad }); Ad.forEach(function (Bd) { if (Bd.situacao === "erro") ma("erro", "NBR 13103:2024 " + Bd.item + " — " + Bd.requisito + ": exigido " + Bd.exigido + ", informado " + Bd.informado, [], { texto: "corrigir o ambiente ou a ventilação" }); }); });
+if (aa.norma === "15358") {
+c(ga.linhas(ca.g15 + "estanqueidade_procedimento", null, "procedimento do ensaio 8.2")).forEach(function (xd) { Uc.procedimento.push({ ordem: xd.ordem, texto: xd.texto, item: xd.item }); });
+c(ga.linhas(ca.g15 + "laudo", null, "laudo do ensaio 8.2")).forEach(function (xd) { Uc.laudo.push({ ordem: xd.ordem, campo: xd.campo, item: xd.item }); });
+var pd = ga.consulta(ca.g15 + "limites", { parametro: "purga_inerte_volume_acima_L" }, "valor", "purga 8.3/8.4"), qd = 0, rd = 0;
+ha.trechos.forEach(function (xd) { if (xd.di_mm != null && xd.comprimento_m != null) { var yd = Math.PI * Math.pow(xd.di_mm / 1000, 2) / 4 * xd.comprimento_m * 1000; qd += yd; if (yd > rd) rd = yd; } });
+if (pd.ok) { var sd = d(pd.valor, null); Uc.purga = { volume_total_L: qd, maior_trecho_L: rd, limite_L: sd, inerte: qd > sd, item: qd > sd ? "8.3" : "8.4" };
+}
+}
+if (Rb.length) ma("aviso", "a fórmula da " + ba + " deu perda menor que a de Darcy além da tolerância do RT nos trechos " + Rb.join(", ") + ": adotada a de Darcy (lado seguro)", Rb, { texto: "conferir o diâmetro interno e as conexões desses trechos; manter a perda de Darcy" });
+}
+if (!ha.aplicavel && (ha.ops.length || ha.avisos.some(function (xd) { return xd.corrigir && xd.corrigir.ops; })))
+ma("info", "ops da rede industrial para o modelo: o biminst desta instalação não tem o sistema \"industrial\"", [], { texto: "aplicar o patch de " + ha.patch + " para as ops entrarem no modelo" });
+var td = ha.verificacoes.filter(function (xd) { return xd.fonte && xd.fonte.tipo === "secundaria"; }).length;
+if (td) ma("aviso", td + " verificação(ões) da rede industrial com fonte SECUNDÁRIA (catálogo/manual/literatura): conferir na norma (ASME B31.3, NBR 15526…) antes de assinar", [], { texto: "consultar a norma de origem e trocar a fonte" });
+ha.pendencias = ea;
+ha.normas = da.normas();
+var ud = ha.verificacoes.filter(function (xd) { return xd.status === "reprovado"; }).length, vd = ha.verificacoes.filter(function (xd) { return xd.status === "pendente"; }).length;
+var wd = ha.avisos.filter(function (xd) { return xd.gravidade === "erro"; }).length;
+ha.status = ud || wd ? "reprovado" : (vd || ea.length || !Pa.length ? "pendente" : "ok");
+ha.ok = ha.status === "ok" && !ha.fixture;
+ha.resumo = { trechos: ha.trechos.length, consumidores: ha.consumidores.length, alterados: ha.ops.filter(function (xd) { return xd.op === "instAlterar"; }).length,
+reprovadas: ud, pendentes: vd + ea.length, erros: wd, metodo: ha.metodo };
+return ha;
+}
+var X = { VERSAO: 1, SISTEMA: O, MATERIAIS: Q, calcular: W,
+psat: C, tsat: D, pB23: E, regiao1: F, regiao2: G, regiao: H, if97: I,
+viscosidadeAgua: J, ar: K, isotermico: L, K0: p,
+perda15526: M, simult15526: N, normaGas: V };
+a.HidInd = X;
+if (typeof module !== "undefined" && module.exports) module.exports = X;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,180 +1,147 @@
-/* =====================================================================
- * insumos.js — Banco de Insumos de Obras (para solicitações de compra)
- * Reaproveita os dados que o app JÁ tem: agrega os INSUMOS únicos que
- * aparecem nas composições do SINAPI analítico (data/sinapi-<UF>-analitico.json)
- * + os insumos das bases extras carregadas (SUDECAP/SEINFRA/SETOP via Bases).
- * Cada insumo: { codigo, descricao, unidade, custoUnitario, categoria, fonte }.
- * Busca por código/descrição. Preço = referência (base do estado ativo).
- * Lógica de agregação/busca é pura/testável (Node).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function norm(s) {
-    s = String(s == null ? "" : s).toLowerCase();
-    return s.normalize ? s.normalize("NFD").replace(/[̀-ͯ]/g, "") : s;
-  }
-
-  var Insumos = {
-    carregado: false,
-    carregando: false,
-    uf: null,
-    _idx: [],          // catálogo plano: [{codigo, descricao, unidade, custoUnitario, categoria, fonte}]
-    _tokens: [],       // string normalizada paralela a _idx (código + descrição) p/ busca
-    _porChave: {},     // "FONTE:codigo" -> item
-    _promise: null,
-    _promiseUf: null,  // UF do fetch em voo (evita reaproveitar promise de outro estado)
-
-    /* Agrega o catálogo a partir do Analitico já carregado (+ opcionalmente marca a UF). */
-    construir: function () {
-      var idx = [], toks = [], porChave = {}, seen = {};
-      // 1) SINAPI: insumos-folha que aparecem nas composições do analítico
-      if (typeof Analitico !== "undefined" && Analitico.carregado && Analitico._porCodigo) {
-        var porCod = Analitico._porCodigo;
-        for (var k in porCod) {
-          if (!porCod.hasOwnProperty(k)) continue;
-          var comp = porCod[k], ins = (comp && comp.insumos) || [];
-          for (var i = 0; i < ins.length; i++) {
-            var it = ins[i];
-            // todo item-folha entra: INSUMO (material) + MO/EQ que o SINAPI modela como "composição com encargos"
-            // (ex.: 88316 SERVENTE, 88309 PEDREIRO vêm com tipo=COMPOSICAO mas categoria=MO). Dedupe por código resolve repetições.
-            if (!it || it.codigo == null) continue;
-            var cat0 = it.categoria || "";
-            if (cat0 !== "MO" && cat0 !== "MAT" && cat0 !== "EQ") continue; // ignora entradas sem categoria de custo
-            var chave = "SINAPI:" + it.codigo;
-            if (seen[chave]) continue;
-            seen[chave] = 1;
-            var reg = {
-              codigo: String(it.codigo),
-              descricao: it.descricao || "",
-              unidade: it.unidade || "",
-              custoUnitario: Number(it.custoUnitario) || 0,
-              categoria: it.categoria || "MAT",
-              fonte: "SINAPI"
-            };
-            idx.push(reg); toks.push(norm(reg.codigo + " " + reg.descricao)); porChave[chave] = reg;
-          }
-        }
-        this.uf = Analitico.uf || this.uf;
-      }
-      // 2) Bases extras já carregadas (SUDECAP/SEINFRA/SETOP): itens marcados como insumo
-      if (typeof Bases !== "undefined" && Bases.lista) {
-        try {
-          Bases.lista().forEach(function (b) {
-            if (!b || !b.ativa || b.fonte === "SINAPI") return;
-            var itens = (typeof Bases.itensDe === "function") ? Bases.itensDe(b.fonte) : null;
-            if (!itens) return; // sem acesso direto aos itens → ignora (a busca ainda os inclui via Bases.buscar)
-            for (var i = 0; i < itens.length; i++) {
-              var it = itens[i];
-              if (!it || it.codigo == null) continue;
-              var ehInsumo = (it.tipoItem === "insumo") || (typeof Bases.tipoDe === "function" && Bases.tipoDe(it) === "insumo");
-              if (!ehInsumo) continue;
-              var chave = b.fonte + ":" + it.codigo;
-              if (seen[chave]) continue;
-              seen[chave] = 1;
-              var reg = { codigo: String(it.codigo), descricao: it.descricao || "", unidade: it.unidade || "", custoUnitario: Number(it.custoUnitario) || 0, categoria: it.categoria || "MAT", fonte: b.fonte };
-              idx.push(reg); toks.push(norm(reg.codigo + " " + reg.descricao)); porChave[chave] = reg;
-            }
-          });
-        } catch (e) { /* bases sem itensDe: tudo bem, buscar() ainda mescla via Bases.buscar */ }
-      }
-      this._idx = idx; this._tokens = toks; this._porChave = porChave;
-      this.carregado = idx.length > 0;
-      this.carregando = false;
-      return idx.length;
-    },
-
-    /* Lazy-load: garante o analítico do estado ativo carregado e então agrega. */
-    carregar: function (analiticoUrl, ufAtivo, analiticoLive) {
-      var self = this;
-      // já construído p/ o UF certo → reaproveita
-      if (this.carregado && (!ufAtivo || !this.uf || this.uf === ufAtivo)) return Promise.resolve(this._idx.length);
-      // fetch EM VOO para o MESMO UF → reaproveita a promise
-      if (this._promise && (!ufAtivo || !this._promiseUf || this._promiseUf === ufAtivo)) return this._promise;
-      // fetch em voo para UF DIFERENTE → cancela o anterior (epoch do Analitico) e recomeça
-      if (this._promise && typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset();
-      this.carregando = true;
-      // Analítico já carregado para o UF certo → só (re)agrega
-      if (typeof Analitico !== "undefined" && Analitico.carregado && (!ufAtivo || !Analitico.uf || Analitico.uf === ufAtivo)) {
-        this._promise = null; this._promiseUf = null; this.construir();
-        return Promise.resolve(this._idx.length);
-      }
-      if (typeof Analitico === "undefined") { this.carregando = false; return Promise.reject(new Error("Analitico indisponível")); }
-      // troca de UF → descarta o analítico anterior antes de recarregar
-      if (Analitico.reset && Analitico.uf && ufAtivo && Analitico.uf !== ufAtivo) Analitico.reset();
-      this._reset(); // limpa o catálogo do UF anterior
-      this._promiseUf = ufAtivo || null;
-      this._promise = Analitico.carregarArquivo(analiticoUrl, analiticoLive).then(function () {
-        self._promise = null; self._promiseUf = null;
-        return self.construir();
-      }).catch(function (e) { self.carregando = false; self._promise = null; self._promiseUf = null; throw e; });
-      return this._promise;
-    },
-
-    _reset: function () { this.carregado = false; this._idx = []; this._tokens = []; this._porChave = {}; },
-
-    /* Busca por código/descrição. opts: {max, categoria, incluirBases}. */
-    buscar: function (texto, opts) {
-      if (typeof opts === "number") opts = { max: opts };
-      opts = opts || {};
-      var max = opts.max || 40, cat = opts.categoria || null;
-      var alvo = norm(texto), termos = alvo.split(" ").filter(Boolean);
-      if (!termos.length) return [];
-      var q = String(texto).trim();
-      var ordena = function (a, b) {
-        var ea = (a.codigo === q) ? 0 : 1, eb = (b.codigo === q) ? 0 : 1;
-        if (ea !== eb) return ea - eb;
-        return (a.descricao || "").length - (b.descricao || "").length;
-      };
-      // PRIMÁRIO: catálogo agregado (SINAPI + bases já indexadas) — tem prioridade nas vagas
-      var prim = [];
-      for (var i = 0; i < this._idx.length; i++) {
-        var hay = this._tokens[i], ok = true;
-        for (var t = 0; t < termos.length; t++) { if (hay.indexOf(termos[t]) === -1) { ok = false; break; } }
-        if (!ok) continue;
-        var reg = this._idx[i];
-        if (cat && reg.categoria !== cat) continue;
-        prim.push(reg);
-      }
-      prim.sort(ordena);
-      var out = prim.slice(0, max);
-      // SECUNDÁRIO: insumos de bases extras NÃO indexadas — só completam as vagas restantes (não expulsam o SINAPI)
-      if (out.length < max && opts.incluirBases !== false && typeof Bases !== "undefined" && Bases.buscar) {
-        try {
-          var vistos = {}; out.forEach(function (x) { vistos[x.fonte + ":" + x.codigo] = 1; });
-          var sec = [];
-          /* ⚠ SEM denylist: mesmo fluxo de compras do gestao.js, sem orçamento
-             corrente. Guardado em tools/test-escopo-denylist.js [8]. */
-          Bases.buscar(texto, { max: max, tipo: "insumo" }).forEach(function (r) {
-            var it = r.item || {}; var chave = (r.fonte || "") + ":" + it.codigo;
-            if (!it.codigo || Insumos._porChave[chave] || vistos[chave]) return; // já no índice ou já listado
-            if (cat && (it.categoria || "MAT") !== cat) return;
-            sec.push({ codigo: String(it.codigo), descricao: it.descricao || "", unidade: it.unidade || "", custoUnitario: Number(it.custoUnitario) || 0, categoria: it.categoria || "MAT", fonte: r.fonte || "" });
-          });
-          sec.sort(ordena);
-          out = out.concat(sec).slice(0, max);
-        } catch (e) { /* ignora */ }
-      }
-      return out;
-    },
-
-    obter: function (fonte, codigo) {
-      if (codigo === undefined) { codigo = fonte; fonte = null; }
-      if (fonte) return this._porChave[String(fonte).toUpperCase() + ":" + codigo] || null;
-      for (var k in this._porChave) { if (this._porChave.hasOwnProperty(k) && k.split(":")[1] === String(codigo)) return this._porChave[k]; }
-      return null;
-    },
-
-    resumo: function () {
-      var mo = 0, mat = 0, eq = 0;
-      for (var i = 0; i < this._idx.length; i++) {
-        var c = this._idx[i].categoria;
-        if (c === "MO") mo++; else if (c === "EQ") eq++; else mat++;
-      }
-      return { carregado: this.carregado, total: this._idx.length, uf: this.uf, mo: mo, mat: mat, eq: eq };
-    }
-  };
-
-  if (global) global.Insumos = Insumos;
-  if (typeof module !== "undefined" && module.exports) module.exports = Insumos;
+/*RA:e43ca0ea427a76fbbc039b1d5538ab36:f0e4ee9ae3f6289e3faa279705e889c1*/
+(function (a) {
+"use strict";
+function b(d) {
+d = String(d == null ? "" : d).toLowerCase();
+return d.normalize ? d.normalize("NFD").replace(/[̀-ͯ]/g, "") : d;
+}
+var c = {
+carregado: false,
+carregando: false,
+uf: null,
+_idx: [],
+_tokens: [],
+_porChave: {},
+_promise: null,
+_promiseUf: null,
+construir: function () {
+var d = [], e = [], f = {}, g = {};
+if (typeof Analitico !== "undefined" && Analitico.carregado && Analitico._porCodigo) {
+var h = Analitico._porCodigo;
+for (var i in h) {
+if (!h.hasOwnProperty(i)) continue;
+var j = h[i], k = (j && j.insumos) || [];
+for (var l = 0; l < k.length; l++) {
+var m = k[l];
+if (!m || m.codigo == null) continue;
+var n = m.categoria || "";
+if (n !== "MO" && n !== "MAT" && n !== "EQ") continue;
+var o = "SINAPI:" + m.codigo;
+if (g[o]) continue;
+g[o] = 1;
+var p = {
+codigo: String(m.codigo),
+descricao: m.descricao || "",
+unidade: m.unidade || "",
+custoUnitario: Number(m.custoUnitario) || 0,
+categoria: m.categoria || "MAT",
+fonte: "SINAPI"
+};
+d.push(p); e.push(b(p.codigo + " " + p.descricao)); f[o] = p;
+}
+}
+this.uf = Analitico.uf || this.uf;
+}
+if (typeof Bases !== "undefined" && Bases.lista) {
+try {
+Bases.lista().forEach(function (q) {
+if (!q || !q.ativa || q.fonte === "SINAPI") return;
+var r = (typeof Bases.itensDe === "function") ? Bases.itensDe(q.fonte) : null;
+if (!r) return;
+for (var s = 0; s < r.length; s++) {
+var t = r[s];
+if (!t || t.codigo == null) continue;
+var u = (t.tipoItem === "insumo") || (typeof Bases.tipoDe === "function" && Bases.tipoDe(t) === "insumo");
+if (!u) continue;
+var v = q.fonte + ":" + t.codigo;
+if (g[v]) continue;
+g[v] = 1;
+var w = { codigo: String(t.codigo), descricao: t.descricao || "", unidade: t.unidade || "", custoUnitario: Number(t.custoUnitario) || 0, categoria: t.categoria || "MAT", fonte: q.fonte };
+d.push(w); e.push(b(w.codigo + " " + w.descricao)); f[v] = w;
+}
+});
+} catch (q) { }
+}
+this._idx = d; this._tokens = e; this._porChave = f;
+this.carregado = d.length > 0;
+this.carregando = false;
+return d.length;
+},
+carregar: function (d, e, f) {
+var g = this;
+if (this.carregado && (!e || !this.uf || this.uf === e)) return Promise.resolve(this._idx.length);
+if (this._promise && (!e || !this._promiseUf || this._promiseUf === e)) return this._promise;
+if (this._promise && typeof Analitico !== "undefined" && Analitico.reset) Analitico.reset();
+this.carregando = true;
+if (typeof Analitico !== "undefined" && Analitico.carregado && (!e || !Analitico.uf || Analitico.uf === e)) {
+this._promise = null; this._promiseUf = null; this.construir();
+return Promise.resolve(this._idx.length);
+}
+if (typeof Analitico === "undefined") { this.carregando = false; return Promise.reject(new Error("Analitico indisponível")); }
+if (Analitico.reset && Analitico.uf && e && Analitico.uf !== e) Analitico.reset();
+this._reset();
+this._promiseUf = e || null;
+this._promise = Analitico.carregarArquivo(d, f).then(function () {
+g._promise = null; g._promiseUf = null;
+return g.construir();
+}).catch(function (h) { g.carregando = false; g._promise = null; g._promiseUf = null; throw h; });
+return this._promise;
+},
+_reset: function () { this.carregado = false; this._idx = []; this._tokens = []; this._porChave = {}; },
+buscar: function (d, e) {
+if (typeof e === "number") e = { max: e };
+e = e || {};
+var f = e.max || 40, g = e.categoria || null;
+var h = b(d), i = h.split(" ").filter(Boolean);
+if (!i.length) return [];
+var j = String(d).trim();
+var k = function (u, v) {
+var w = (u.codigo === j) ? 0 : 1, x = (v.codigo === j) ? 0 : 1;
+if (w !== x) return w - x;
+return (u.descricao || "").length - (v.descricao || "").length;
+};
+var l = [];
+for (var m = 0; m < this._idx.length; m++) {
+var n = this._tokens[m], o = true;
+for (var p = 0; p < i.length; p++) { if (n.indexOf(i[p]) === -1) { o = false; break; } }
+if (!o) continue;
+var q = this._idx[m];
+if (g && q.categoria !== g) continue;
+l.push(q);
+}
+l.sort(k);
+var r = l.slice(0, f);
+if (r.length < f && e.incluirBases !== false && typeof Bases !== "undefined" && Bases.buscar) {
+try {
+var s = {}; r.forEach(function (u) { s[u.fonte + ":" + u.codigo] = 1; });
+var t = [];
+Bases.buscar(d, { max: f, tipo: "insumo" }).forEach(function (u) {
+var v = u.item || {}; var w = (u.fonte || "") + ":" + v.codigo;
+if (!v.codigo || c._porChave[w] || s[w]) return;
+if (g && (v.categoria || "MAT") !== g) return;
+t.push({ codigo: String(v.codigo), descricao: v.descricao || "", unidade: v.unidade || "", custoUnitario: Number(v.custoUnitario) || 0, categoria: v.categoria || "MAT", fonte: u.fonte || "" });
+});
+t.sort(k);
+r = r.concat(t).slice(0, f);
+} catch (u) { }
+}
+return r;
+},
+obter: function (d, e) {
+if (e === undefined) { e = d; d = null; }
+if (d) return this._porChave[String(d).toUpperCase() + ":" + e] || null;
+for (var f in this._porChave) { if (this._porChave.hasOwnProperty(f) && f.split(":")[1] === String(e)) return this._porChave[f]; }
+return null;
+},
+resumo: function () {
+var d = 0, e = 0, f = 0;
+for (var g = 0; g < this._idx.length; g++) {
+var h = this._idx[g].categoria;
+if (h === "MO") d++; else if (h === "EQ") f++; else e++;
+}
+return { carregado: this.carregado, total: this._idx.length, uf: this.uf, mo: d, mat: e, eq: f };
+}
+};
+if (a) a.Insumos = c;
+if (typeof module !== "undefined" && module.exports) module.exports = c;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,1783 +1,1223 @@
-/* =====================================================================
- * centrocusto.js — O CADASTRO DOS CENTROS DE CUSTO, COMO MOTOR PURO.
- *
- * O QUE ESTE ARQUIVO RESOLVE
- * Hoje o "Realizado" de um centro de custo é uma ESTIMATIVA: a tela pega a
- * despesa da obra inteira e divide entre os centros na proporção do orçado
- * (js/gestao.js, renderCentrocusto). Dois centros na mesma obra, um com
- * R$ 200.000 orçados e outro com R$ 100.000, recebem 2/3 e 1/3 de TODA a
- * despesa — inclusive da despesa que pertence inteira a um deles. O número
- * tem cara de medição e é um rateio.
- *
- * ⚠ E ISSO NÃO É UM DETALHE DE RELATÓRIO. É a tela em que alguém decide se
- * ainda há saldo. "Fundação: orçado 200k, realizado 90k" convida a gastar
- * quando os 90k podem ser 150k de fundação e 30k de outra coisa.
- *
- * O QUE MUDA
- * O centro passa a ter IDENTIDADE (de qual nó do orçamento ele nasceu) e uma
- * forma declarada de contar (`apura`). Com isso o dinheiro chega ao centro
- * por VÍNCULO (o item medido, o pedido, a etapa do lançamento), por REGRA ou
- * por DECISÃO da pessoa — nunca por semelhança de descrição, valor ou data.
- *
- * ⚠ QUEM JÁ USA OS CENTROS ANTIGOS NÃO PODE VER O NÚMERO MUDAR SOZINHO.
- * Uma instalação com dois centros antigos numa obra continua dividindo pelo
- * orçado, agora ROTULADO como estimativa, até a pessoa converter — de
- * propósito, com prévia e com os números de antes e de depois na tela. Por
- * isso existe `modoDaObra`: o modo é lido da LISTA, nunca de uma decisão
- * avulsa. Uma decisão de apropriação que zerasse os centros antigos da obra
- * seria a pior forma de quebrar isso: silenciosa e no meio de outra tarefa.
- *
- * ⚠ POR QUE ELE É PURO (sem DOM, sem Store, sem Util)
- * Mesmo motivo do js/custoetapa.js: é conta que decide compra, e js/gestao.js
- * não entra no gate. Tudo chega por parâmetro; onde a régua de outro módulo
- * não chega, este arquivo pergunta por `typeof X !== "undefined"` na CHAMADA
- * e DIZ no aviso quando ela faltou — nunca inventa o número.
- *
- * ⚠ ESTE MOTOR NÃO GRAVA NADA. Todas as funções de escrita devolvem os
- * registros que a fiação deve gravar (`gravar`, `converter`, `desativar`…)
- * e nunca chamam `Store`. Quem grava é a tela, numa `Store.salvarVarios` só,
- * depois das guardas de dinheiro (skill `dinheiro`, §D20 da espec).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ------------------------------------------------------------------
-   * Utilidades locais
-   * ---------------------------------------------------------------- */
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function txt(s) { return String(s == null ? "" : s).trim(); }
-  function obj(o) { return (o && typeof o === "object" && !Array.isArray(o)) ? o : null; }
-
-  /* ⚠ NÃO EXISTE UMA TERCEIRA CÓPIA DO `Util.parseNum` AQUI, E É DE PROPÓSITO.
-   * Esta base já tem 33 módulos replicando aquela regra, e duas das réplicas
-   * erravam em direções opostas (uma lia "1.850.000" como 1,85; outra lia
-   * "1234.56" como 123456) — as duas movendo dinheiro. Copiar de novo seria a
-   * 34ª chance de divergir.
-   * Aqui: número é número; string vem do `Util.num` REAL quando ele existe; e
-   * texto que este motor não consegue ler com segurança vale 0 **com aviso**,
-   * nunca com um palpite. */
-  function num(v, opts) {
-    if (typeof v === "number") return isFinite(v) ? v : 0;
-    if (v == null || v === "") return 0;
-    var reg = (opts && typeof opts.num === "function") ? opts.num
-      : ((typeof Util !== "undefined" && Util && typeof Util.num === "function") ? Util.num : null);
-    if (reg) { var r = reg(v); return (typeof r === "number" && isFinite(r)) ? r : 0; }
-    var s = String(v).trim();
-    if (/^-?\d+(\.\d+)?$/.test(s)) { var n = parseFloat(s); return isFinite(n) ? n : 0; }
-    return 0;
-  }
-  function ilegivel(v, opts) {
-    if (v == null || v === "" || typeof v === "number") return false;
-    if (opts && typeof opts.num === "function") return false;
-    if (typeof Util !== "undefined" && Util && typeof Util.num === "function") return false;
-    return !/^-?\d+(\.\d+)?$/.test(String(v).trim());
-  }
-  function cent(v, opts) { return Math.round(num(v, opts) * 100); }
-
-  /* pt-BR na mão: o módulo é puro e não enxerga `Util` (o gate o roda em Node) */
-  function fmt(v) {
-    var n = Math.abs(num(v)), s = n.toFixed(2).split(".");
-    return "R$ " + (num(v) < 0 ? "-" : "") + s[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + s[1];
-  }
-  function fmtKB(bytes) {
-    var kb = bytes / 1024;
-    return (kb >= 100 ? Math.round(kb) : Math.round(kb * 10) / 10).toString().replace(".", ",") + " KB";
-  }
-
-  /* bytes UTF-8 de verdade: o Firestore conta bytes, não caracteres, e um
-     nome de etapa com acento custa mais do que o `.length` diz. */
-  function bytesDe(s) { return unescape(encodeURIComponent(String(s == null ? "" : s))).length; }
-  function bytes(x) { return bytesDe(typeof x === "string" ? x : JSON.stringify(x === undefined ? null : x)); }
-
-  /* ------------------------------------------------------------------
-   * IDENTIDADE DO CENTRO GERADO
-   *
-   * ⚠ O ID DO CENTRO GERADO É DERIVADO, NÃO SORTEADO. Dois aparelhos offline
-   * gerando os centros da mesma obra precisam produzir O MESMO id — senão a
-   * nuvem devolve dois centros para o mesmo nó do orçamento, o dinheiro se
-   * divide entre eles e nenhum dos dois mostra o gasto da etapa. É a mesma
-   * doutrina do espelho de estorno (`est_<id>`, skill `dinheiro` §7).
-   *
-   * ⚠ A CHAVE USA A RAIZ DA CADEIA DE REVISÕES (`origem.r`), NÃO O ORÇAMENTO
-   * DA GERAÇÃO. Revisar o orçamento (R1 → R2) tem de manter o MESMO centro,
-   * com o histórico de gasto dele; duplicar o orçamento (outro trabalho, outra
-   * raiz) tem de dar um centro novo. Se a chave usasse `origem.o`, passar a
-   * obra para a revisão criaria centros novos e o realizado do ano sumiria da
-   * tela sem nenhum aviso.
-   * ---------------------------------------------------------------- */
-
-  /* ⚠ RÉPLICA FIEL DO `CronoRede.hash` (FNV-1a 32 bits sobre os bytes UTF-8,
-   * 8 hex — régua I11 da ESPEC do planejador). Ela está copiada aqui, e não
-   * chamada de lá, por um motivo de dado: se o id dependesse de `CronoRede`
-   * estar carregado, a MESMA obra geraria ids diferentes conforme a ordem de
-   * carga dos arquivos (e o `js/cronorede.js` nem existe em todas as versões).
-   * Id de centro que muda com a ordem de carga é centro duplicado na nuvem.
-   * A paridade entre as duas é conferida por tools/test-centrocusto-motor.js
-   * quando o arquivo existe na árvore — e, quando não existe, a suíte DIZ que
-   * não conferiu, em vez de passar calada. */
-  function fnv1a32hex(s) {
-    var h = 0x811c9dc5, i, b = unescape(encodeURIComponent(String(s)));
-    for (i = 0; i < b.length; i++) {
-      h ^= b.charCodeAt(i);
-      // multiplicação por 16777619 em 32 bits, sem Math.imul (WebView antigo)
-      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
-    }
-    return ("0000000" + (h >>> 0).toString(16)).slice(-8);
-  }
-  /* djb2 sobre os mesmos bytes UTF-8, 8 hex. Segunda pista com constante e
-     mistura diferentes: com 32 bits só, uma empresa com alguns milhares de
-     centros já estaria no terreno do aniversário (~1 colisão em 65 mil nós).
-     Com 64 bits a colisão sai do plausível — e, quando ainda assim acontecer,
-     `aplicarPrevia` RECUSA em voz alta em vez de sobrescrever. */
-  function djb2hex(s) {
-    var h = 5381, i, b = unescape(encodeURIComponent(String(s)));
-    for (i = 0; i < b.length; i++) h = (((h << 5) + h) + b.charCodeAt(i)) >>> 0;
-    return ("0000000" + (h >>> 0).toString(16)).slice(-8);
-  }
-
-  function chaveGerado(obraId, origem) {
-    var o = obj(origem) || {};
-    return txt(obraId) + "|" + txt(o.r) + "|" + (txt(o.s) || txt(o.e)) + (o.g ? "|g" : "");
-  }
-  function idGerado(obraId, origem) {
-    var k = chaveGerado(obraId, origem);
-    return "cc" + fnv1a32hex(k) + djb2hex(k);   /* 2 + 8 + 8 = 18 caracteres */
-  }
-
-  /* ------------------------------------------------------------------
-   * TETOS DE NUVEM
-   *
-   * Cada entidade é UM documento do Firestore, de 1 MiB. O app já avisa em
-   * 900 KB (js/nuvem.js). Passar do limite não devolve erro bonito: a
-   * sincronização daquela entidade simplesmente para de subir, e o aparelho
-   * continua gravando no disco local achando que está tudo certo.
-   * Por isso a medição é ANTES de gravar, e a recusa vem com números.
-   * ---------------------------------------------------------------- */
-  var TETO_CC_BYTES = 750 * 1024;
-  var TETO_REGRAS = 1000;
-  var TETO_REGRAS_BYTES = 650 * 1024;
-  var TETO_APROP = 2000;
-  var TETO_APROP_BYTES = 650 * 1024;
-
-  var TETOS = {
-    centrocusto: { bytes: TETO_CC_BYTES, n: 0, rot: "a lista de centros de custo da empresa",
-      portas: ["Gerar por etapa", "Arquivar os centros das obras concluídas", "Excluir centros sem uso"] },
-    cc_regras: { bytes: TETO_REGRAS_BYTES, n: TETO_REGRAS, rot: "as regras de centro de custo da empresa",
-      portas: ["Encerrar as regras que não decidem nada há 6 meses"] },
-    cc_aprop: { bytes: TETO_APROP_BYTES, n: TETO_APROP, rot: "as decisões de centro de custo da empresa",
-      portas: ["Transformar decisões repetidas em regras", "Limpar decisões de documentos excluídos"] }
-  };
-
-  /* `cabe(entidade, listaCrua, novos)` → a medição que roda ANTES de gravar.
-     `novos` são os registros que entrariam (lista) ou os bytes já medidos. */
-  function cabe(entidade, listaCrua, novos) {
-    var t = TETOS[entidade];
-    if (!t) return { cabe: true, msg: "", avisos: [{ tipo: "teto-desconhecido", msg: "Entidade sem teto declarado: " + txt(entidade) }] };
-    var lista = arr(listaCrua);
-    var bAntes = bytes(lista);
-    /* ⚠ O ACRÉSCIMO NÃO É `bytes([novos])`. Entrar numa lista que já existe
-       custa o registro MAIS a vírgula que o separa do anterior — e contar
-       menos do que custa é exatamente o erro que deixa passar a gravação que
-       estoura o documento da nuvem. */
-    /* ⚠ REGISTRO QUE JÁ ESTÁ NA LISTA NÃO É ACRÉSCIMO — É TROCA. Roteiro do
-       defeito (revisão adversarial da mc-6A, medido com 67 centros gerados
-       realistas): converter os 67 antigos passa por aqui os MESMOS 67
-       registros, só com `fmt`/`apura` mudados. A soma cheia anunciava
-       "+30.961 B" para uma operação cujo acréscimo real é ZERO — 30.961 vezes
-       o real — e numa lista perto do teto a instalação levava "Não gravei: …
-       passaria de 750 KB" por uma gravação que não gasta um byte. A única
-       porta oferecida ("Arquivar os centros das obras concluídas") não
-       resolveria nada, porque não há o que liberar: trava sem saída, e com
-       números errados na recusa. O `aplicarPrevia` já fazia esta conta certa
-       (`bNovos += porId[id] ? bytes(r) - bytes(antigo) : bytes(r) + 1`) e o
-       `ccGerarAplicar` descartava o número dele para refazê-la errada aqui. */
-    var porIdCabe = {};
-    lista.forEach(function (r) { if (r && txt(r.id)) porIdCabe[txt(r.id)] = r; });
-    var bNovos = 0, nNovos = 0;
-    if (typeof novos === "number") bNovos = novos;
-    else arr(novos).forEach(function (r) {
-      var antigo = porIdCabe[txt(r && r.id)];
-      if (antigo) bNovos += bytes(r) - bytes(antigo);   /* troca: só a diferença */
-      else { bNovos += bytes(r) + 1; nNovos++; }        /* novo: o registro e a vírgula que o separa */
-    });
-    if (bNovos < 0) bNovos = 0;
-    var bDepois = bAntes + bNovos;
-    var nAntes = lista.length;
-    var nDepois = nAntes + nNovos;
-    var estoura = bDepois > t.bytes || (t.n > 0 && nDepois > t.n);
-    var msg = "";
-    if (estoura) {
-      msg = "Não gravei: " + t.rot + " passaria de " + fmtKB(t.bytes) +
-        " (hoje " + fmtKB(bAntes) + " + " + fmtKB(bNovos) + " destes " + nNovos + " registros).";
-      /* ⚠ A FRASE QUE FALTA AQUI É "DESATIVE UM CENTRO". Desativar não apaga
-         registro nenhum: o centro continua na lista, com todos os campos, e a
-         lista continua do mesmo tamanho. Oferecer isso como saída manda a
-         pessoa fazer um trabalho que não resolve — e ela volta com o mesmo
-         recado, agora sem acreditar nele. */
-      if (entidade === "centrocusto") msg += " Desativar um centro não libera espaço.";
-      if (t.n > 0 && nDepois > t.n) msg += " (limite de " + t.n + " registros; ficariam " + nDepois + ")";
-    }
-    return {
-      cabe: !estoura, entidade: entidade, teto: t.bytes, tetoN: t.n,
-      bytesAntes: bAntes, bytesNovos: bNovos, bytesDepois: bDepois,
-      n: nAntes, nNovos: nNovos, nDepois: nDepois,
-      msg: msg, portas: estoura ? t.portas.slice(0) : []
-    };
-  }
-
-  /* ------------------------------------------------------------------
-   * RATEIO QUE FECHA
-   *
-   * ⚠ DIVIDIR DINHEIRO EM REAIS NÃO FECHA. R$ 850,00 em três partes iguais dá
-   * 283,333…; arredondar cada parte para 283,33 perde um centavo, e a soma das
-   * partes deixa de ser o valor do documento. Um centavo por rateio, em mil
-   * lançamentos, é o número que faz o total da obra discordar do total do
-   * Financeiro — e ninguém consegue dizer qual dos dois está certo.
-   * Por isso tudo se divide em CENTAVOS inteiros, e o resto (sempre menor que
-   * o número de partes) vai para as maiores partes, uma a uma. A soma fecha
-   * por construção, não por sorte de arredondamento.
-   * ---------------------------------------------------------------- */
-  function dividirCentavos(totalCent, pesos) {
-    var total = Math.round(num(totalCent));
-    var ps = arr(pesos).map(function (p) { return Math.max(0, num(p)); });
-    var soma = 0, i;
-    for (i = 0; i < ps.length; i++) soma += ps[i];
-    if (!ps.length) return { ok: false, partes: [], motivo: "sem-partes" };
-    /* ⚠ SOMA DE PESOS ZERO NÃO VIRA DIVISÃO POR ZERO NEM PARTES IGUAIS
-       CALADAS: o motor recusa e quem chamou manda o fato para a Fila. Partir
-       igual "para não travar" inventaria um destino que ninguém escolheu. */
-    if (!(soma > 0)) return { ok: false, partes: [], motivo: "pesos-zerados" };
-    var base = [], resto = total, sinal = total < 0 ? -1 : 1, abs = Math.abs(total);
-    for (i = 0; i < ps.length; i++) base.push(Math.floor(abs * ps[i] / soma));
-    var dado = 0;
-    for (i = 0; i < base.length; i++) dado += base[i];
-    var sobra = abs - dado;
-    /* ordem do maior peso para o menor; empate pela posição, para ser
-       determinístico (mesma entrada, mesma saída — invariante I7) */
-    var ordem = [];
-    for (i = 0; i < ps.length; i++) ordem.push(i);
-    ordem.sort(function (a, b) { return ps[b] - ps[a] || a - b; });
-    for (i = 0; i < sobra; i++) base[ordem[i % ordem.length]] += 1;
-    var partes = [], conf = 0;
-    for (i = 0; i < base.length; i++) { partes.push(sinal * base[i]); conf += sinal * base[i]; }
-    resto = total - conf;
-    return { ok: resto === 0, partes: partes, soma: conf, motivo: resto === 0 ? "" : "nao-fecha" };
-  }
-
-  /* ------------------------------------------------------------------
-   * MODO DA OBRA — lido da LISTA, nunca de uma decisão avulsa
-   * ---------------------------------------------------------------- */
-  function ehFmt2(c) { return c && num(c.fmt) === 2; }
-  function daObra(ccsCrus, obraId) {
-    var alvo = txt(obraId);
-    return arr(ccsCrus).filter(function (c) { return c && txt(c.obraId) === alvo; });
-  }
-
-  function modoDaObra(obraId, ccsCrus) {
-    var lista = daObra(ccsCrus, obraId);
-    var novos = [], legados = [], i;
-    for (i = 0; i < lista.length; i++) (ehFmt2(lista[i]) ? novos : legados).push(lista[i]);
-    var adocaoEm = "";
-    for (i = 0; i < novos.length; i++) {
-      var ce = txt(novos[i].criadoEm);
-      if (ce && (!adocaoEm || ce < adocaoEm)) adocaoEm = ce;
-    }
-    var modo;
-    if (novos.length) modo = "novo";
-    else if (!legados.length) modo = "sem-centros";
-    /* ⚠ CENTRO DA EMPRESA (obraId vazio) NUNCA CAI EM `legado-rateio`.
-       O rateio pelo orçado é a conta que a 1.2.81 faz DENTRO de uma obra
-       (divide a despesa daquela obra entre os centros dela). Sem obra não há
-       despesa para dividir, e tratar os centros da empresa como "rateio"
-       faria o motor recusar todo destino de despesa de escritório — uma trava
-       sem porta, pela leitura errada de um campo vazio. */
-    else if (!txt(obraId)) modo = "sem-centros";
-    else if (legados.length === 1) modo = "legado-cabecalho";
-    else modo = "legado-rateio";
-    return { modo: modo, legados: legados.length, novos: novos.length, adocaoEm: adocaoEm };
-  }
-
-  /* ------------------------------------------------------------------
-   * NORMALIZAR — o legado na leitura, SEMPRE em cópia
-   * ---------------------------------------------------------------- */
-  function origemValida(o) {
-    var x = obj(o);
-    if (!x) return null;
-    if (txt(x.t) !== "orc") return null;
-    if (!txt(x.e)) return null;
-    return x;
-  }
-  function cloneCC(c) {
-    var d = {}, k;
-    for (k in c) if (Object.prototype.hasOwnProperty.call(c, k)) d[k] = c[k];
-    var o = obj(c && c.origem);
-    if (o) { var d2 = {}, k2; for (k2 in o) if (Object.prototype.hasOwnProperty.call(o, k2)) d2[k2] = o[k2]; d.origem = d2; }
-    return d;
-  }
-
-  /* ⚠ A CÓPIA QUE SAI DAQUI É PARA LER, NUNCA PARA GRAVAR.
-   * Ela vem com `apura` preenchido mesmo quando o registro do disco não tem
-   * `apura` nenhum — é isso que permite mostrar o número certo de um centro
-   * antigo. Gravar essa cópia seria ADOTAR os centros novos daquela obra pelas
-   * costas da pessoa: os antigos parariam de dividir pelo orçado e o Realizado
-   * de cada um cairia para R$ 0,00 no próximo render, sem nenhuma confirmação
-   * na tela. Por isso a cópia leva `_leitura: 1` e `aplicarPrevia`/`converter`
-   * RECUSAM qualquer registro que traga essa marca. */
-  function normalizar(cc, modo) {
-    var avisos = [];
-    if (!obj(cc)) return { _leitura: 1, _avisos: [{ tipo: "cc-registro-invalido", msg: "Registro de centro de custo ilegível." }] };
-    var d = cloneCC(cc);
-    d._leitura = 1;
-
-    var o = origemValida(cc.origem);
-    if (cc.origem != null && !o) {
-      avisos.push({ tipo: "cc-origem-invalida", msg: "O centro " + (txt(cc.codigo) || txt(cc.id)) + " tem uma origem ilegível — lido como centro próprio." });
-      delete d.origem;
-    }
-    d._gerado = !!o;
-    d._arquivado = num(cc.arq) === 1;
-    /* `ativo` ausente = ativo. `0` é `false` (a 1.2.81 grava número em alguns
-       caminhos), e só o `false`/`0` explícito desativa. */
-    d._ativo = !(cc.ativo === false || cc.ativo === 0 || cc.ativo === "0");
-
-    var temObra = !!txt(cc.obraId);
-    var ap = txt(cc.apura);
-    if (ap && ap !== "lanc" && ap !== "obra") { avisos.push({ tipo: "cc-apura-desconhecido", msg: "Forma de apurar desconhecida (" + ap + ") — lida como ausente." }); ap = ""; }
-    /* ⚠ `apura` SÓ VALE COM `fmt:2`. A espec grava os dois juntos, sempre.
-       Um registro com `apura` e sem `fmt` só aparece se alguém editou o JSON
-       na mão — e honrá-lo escolheria "pelos lançamentos" numa obra que ainda
-       divide pelo orçado, zerando os números dela na primeira abertura. Entre
-       preservar o número que a pessoa vê hoje e obedecer um campo órfão, o
-       número ganha; o aviso conta o resto. */
-    if (ap && !ehFmt2(cc)) {
-      avisos.push({ tipo: "cc-apura-sem-fmt", msg: "O centro " + (txt(cc.codigo) || txt(cc.id)) + " tem forma de apurar sem a marca de versão — ignorada." });
-      ap = "";
-    }
-    if (ap) d.apura = ap;
-    else if (!temObra) d.apura = "lanc";                     /* centro da empresa antigo */
-    else if (modo === "legado-cabecalho") d.apura = "obra";  /* o único antigo vira cabeçalho: mesmo número da 1.2.81 */
-    else if (modo === "legado-rateio") d.apura = "rateio";   /* estimativa rotulada, enquanto a obra não adota */
-    else d.apura = "lanc";                                   /* modo novo (D-CC10) e obra sem centros */
-
-    d._avisos = avisos;
-    return d;
-  }
-
-  /* ------------------------------------------------------------------
-   * PARA ONDE UMA DECISÃO APONTA — a régua mora aqui, não na tela
-   * ------------------------------------------------------------------
-   * ⚠ Roteiro do defeito (revisão adversarial da mc-6A): a guarda de exclusão
-   * do centro contava as decisões com `JSON.stringify(a.d || "")`. O campo `d`
-   * NUNCA é gravado (§1.7: `k` e `d` saem do id, por `CCAgente.chaveDe`) e,
-   * mesmo que fosse, `d` é o id do DOCUMENTO — não o do centro. A contagem
-   * dava 0 sempre, `refs.total` ficava 0 e a tela apagava um centro com N
-   * decisões apontando para ele (D-CC4, `destino-sumiu`). O centro mora em
-   * `cc`, em `pt[].c`, em `rs.c` e em `rs.pt[].c` — os quatro, porque a
-   * decisão pode ser um centro só, um rateio, o resto de um boletim por itens
-   * ou o rateio desse resto. Quem pergunta "esta decisão aponta para este
-   * centro?" pergunta AQUI: replicar a régua na tela é como ela errou. */
-  function apontaPara(ap, ccId) {
-    var alvo = txt(ccId);
-    if (!alvo || !ap || typeof ap !== "object") return false;
-    if (txt(ap.cc) === alvo) return true;
-    var i, ps = arr(ap.pt);
-    for (i = 0; i < ps.length; i++) if (ps[i] && txt(ps[i].c) === alvo) return true;
-    var rs = obj(ap.rs);
-    if (rs) {
-      if (txt(rs.c) === alvo) return true;
-      var qs = arr(rs.pt);
-      for (i = 0; i < qs.length; i++) if (qs[i] && txt(qs[i].c) === alvo) return true;
-    }
-    return false;
-  }
-
-  /* ------------------------------------------------------------------
-   * O CENTRO QUE ABRAÇA A OBRA INTEIRA
-   * ------------------------------------------------------------------
-   * ⚠ Roteiro do defeito (revisão adversarial da mc-6A, medido no navegador):
-   * a obra com UM centro antigo (que é a forma de TODA a base instalada, já
-   * que `fmt:2` não existe em versão publicada nenhuma) mostrava Orçado
-   * R$ 0,00, Realizado R$ 0,00, Saldo −R$ 47.000,00 e "Sem centro
-   * R$ 47.000,00" — enquanto a linha logo abaixo, do mesmo centro, dizia
-   * Orçado R$ 403.205,21 e Realizado R$ 47.000,00. A tela tirava o centro
-   * `apura:"obra"` de TODAS as somas para não contar o mesmo dinheiro duas
-   * vezes; só que quando ele é o ÚNICO centro da obra não há segunda contagem
-   * — há uma primeira que some. E "Sem centro" é falso ali: o centro conta a
-   * obra inteira, e a própria tela o rotula "obra inteira".
-   * Devolve o centro que abraça a obra, ou `null`. Com QUALQUER centro por
-   * lançamento na obra, devolve `null`: aí a exclusão do cabeçalho da soma
-   * está certa e é o que o [5] da suíte da tela guarda. */
-  function abracaAObra(obraId, ccsCrus, modo) {
-    var listaObra = daObra(ccsCrus, obraId);
-    if (!listaObra.length) return null;
-    var achado = null;
-    for (var i = 0; i < listaObra.length; i++) {
-      if (normalizar(listaObra[i], modo).apura !== "obra") return null;
-      if (achado) return null;                 /* dois cabeçalhos: aí sim somariam duas vezes */
-      achado = listaObra[i];
-    }
-    return achado;
-  }
-
-  /* ------------------------------------------------------------------
-   * O ORÇAMENTO: nós, numeração e o nó de cada item
-   * ---------------------------------------------------------------- */
-  function subsValidas(e) {
-    var v = {};
-    arr(e && e.subetapas).forEach(function (s) { if (s && txt(s.id)) v[txt(s.id)] = s; });
-    return v;
-  }
-
-  /* ⚠ `subEtapaId` DE OUTRA ETAPA NÃO VALE. O campo é aditivo e já chegou
-   * apontando para uma subetapa de outra etapa (item movido, importação,
-   * revisão que apagou o grupo). Aceitar isso levaria o gasto de um item da
-   * etapa 4 para um centro da etapa 7 — e a etapa 4 apareceria com folga. */
-  function noDoItemCalc(orc) {
-    var mapa = {};
-    arr(orc && orc.etapas).forEach(function (e) {
-      if (!e || !txt(e.id)) return;
-      var val = subsValidas(e);
-      arr(e.itens).forEach(function (it) {
-        if (!it || !txt(it.id)) return;
-        var sid = txt(it.subEtapaId);
-        mapa[txt(it.id)] = { etapaId: txt(e.id), subEtapaId: (sid && val[sid]) ? sid : "" };
-      });
-    });
-    return mapa;
-  }
-  /* memo de uma entrada só, amarrado ao OBJETO do orçamento e a uma assinatura
-     de tamanho: orçamento editado em memória sem bumpar `atualizadoEm` não
-     serve dado velho (já aconteceu com cache por id em outra tela). */
-  var _memoNo = { orc: null, assin: "", mapa: null };
-  function assinOrc(orc) {
-    var n = 0;
-    arr(orc && orc.etapas).forEach(function (e) { n += arr(e && e.itens).length + arr(e && e.subetapas).length; });
-    return arr(orc && orc.etapas).length + ":" + n + ":" + txt(orc && orc.atualizadoEm);
-  }
-  function noDoItem(orc) {
-    var a = assinOrc(orc);
-    if (_memoNo.orc === orc && _memoNo.assin === a && _memoNo.mapa) return _memoNo.mapa;
-    var m = noDoItemCalc(orc);
-    _memoNo = { orc: orc, assin: a, mapa: m };
-    return m;
-  }
-
-  /* Numeração EAP viva — a mesma régua do `Orcamento.calcular`: os itens
-     soltos da etapa gastam os primeiros números, e a subetapa VAZIA não gasta
-     número nenhum. Quando a fiação passa `opcoes.linhasOrc` (a saída real do
-     `Orcamento.calcular`), é ela que manda, e esta conta nem roda — réplica
-     que não é usada não apodrece calada. */
-  function numeracaoLocal(orc) {
-    var etapa = {}, sub = {}, soltos = {}, raizDe = {}, idx = {};
-    arr(orc && orc.etapas).forEach(function (e, ei) {
-      if (!e || !txt(e.id)) return;
-      var eid = txt(e.id);
-      etapa[eid] = String(ei + 1);
-      idx[eid] = ei;
-      var val = subsValidas(e), nSoltos = 0, nItens = {};
-      arr(e.subetapas).forEach(function (s) { if (s && txt(s.id)) nItens[txt(s.id)] = 0; });
-      arr(e.itens).forEach(function (it) {
-        var sid = txt(it && it.subEtapaId);
-        if (sid && val[sid]) nItens[sid]++; else nSoltos++;
-      });
-      soltos[eid] = nSoltos;
-      var seq = nSoltos;
-      arr(e.subetapas).forEach(function (s) {
-        if (!s || !txt(s.id)) return;
-        var sid = txt(s.id);
-        raizDe[sid] = eid;
-        if (nItens[sid]) { seq++; sub[sid] = String(ei + 1) + "." + seq; } else sub[sid] = "";
-      });
-    });
-    return { etapa: etapa, sub: sub, soltos: soltos, raizDe: raizDe, idx: idx };
-  }
-  /* Quando a fiação passa as linhas reais do `Orcamento.calcular`, a
-     numeração sai delas (é o número que a pessoa vê na planilha). */
-  function numeracaoDe(orc, opcoes) {
-    var base = numeracaoLocal(orc);
-    var linhas = arr(opcoes && opcoes.linhasOrc);
-    if (!linhas.length) return base;
-    linhas.forEach(function (L) {
-      if (!L) return;
-      var eid = txt(L.etapaId), sid = txt(L.subEtapaId);
-      if (sid && txt(L.subNumero)) base.sub[sid] = txt(L.subNumero);
-      if (eid && base.etapa[eid] === undefined) base.etapa[eid] = "";
-    });
-    return base;
-  }
-
-  /* custo direto (quantidade × unitário) dos itens SOLTOS de cada etapa —
-     é o orçado do "geral" de uma etapa detalhada (§4.7.2-1). A fórmula é a
-     mesma do `CustoEtapa._montarLinhas`; a prova de que continuam iguais é a
-     invariante I2b (Σ subetapas + geral = previsto da etapa). */
-  function soltosDaEtapa(orc, opts) {
-    var m = {};
-    arr(orc && orc.etapas).forEach(function (e) {
-      if (!e || !txt(e.id)) return;
-      var val = subsValidas(e), s = 0;
-      arr(e.itens).forEach(function (it) {
-        var sid = txt(it && it.subEtapaId);
-        if (sid && val[sid]) return;
-        s += num(it && it.quantidade, opts) * num(it && it.custoUnitario, opts);
-      });
-      m[txt(e.id)] = s;
-    });
-    return m;
-  }
-
-  function linhasDe(orc, ctx) {
-    if (ctx && ctx.linhas) {
-      if (ctx.linhas.porId) return ctx.linhas;
-      return { porId: ctx.linhas, linhas: [] };
-    }
-    if (typeof CustoEtapa !== "undefined" && CustoEtapa && CustoEtapa._montarLinhas && orc) {
-      return CustoEtapa._montarLinhas(orc);
-    }
-    return null;
-  }
-
-  /* família: aceita lista de ids ou mapa {id:true} */
-  function mapaFamilia(familia) {
-    var m = {};
-    if (!familia) return m;
-    if (Array.isArray(familia)) { familia.forEach(function (id) { if (txt(id)) m[txt(id)] = true; }); return m; }
-    if (typeof familia === "object") { var k; for (k in familia) if (Object.prototype.hasOwnProperty.call(familia, k) && familia[k]) m[txt(k)] = true; }
-    return m;
-  }
-  /* ⚠ O CENTRO ARQUIVADO PERDE `origem.o` (é o que faz ele caber em 399 B).
-     A pertinência dele à obra sai de `origem.r`, que a arquivação preserva de
-     propósito — sem isso o centro arquivado seria lido como "de outra obra" e
-     o orçado dele sumiria do KPI na primeira abertura depois de arquivar. */
-  function naFamilia(cc, fam) {
-    var o = origemValida(cc && cc.origem);
-    if (!o) return false;
-    var id = txt(o.o) || txt(o.r);
-    if (!id) return false;
-    return !!fam[id];
-  }
-
-  /* ------------------------------------------------------------------
-   * ÍNDICE nó → centro
-   * ---------------------------------------------------------------- */
-  function indicePorNo(ccsCrus, obraId, familia, orc) {
-    var fam = mapaFamilia(familia);
-    var porNo = {}, geral = {}, detalhada = {}, inteira = {}, inteiraEmDetalhada = {},
-      duplicados = {}, substituido = {}, candidatos = {}, avisos = [];
-    var lista = daObra(ccsCrus, obraId).filter(function (c) { return origemValida(c.origem) && naFamilia(c, fam); });
-
-    /* 1ª passada: quais etapas estão detalhadas (têm ao menos um centro de subetapa) */
-    lista.forEach(function (c) {
-      var o = c.origem;
-      if (txt(o.s)) detalhada[txt(o.e)] = true;
-    });
-
-    function ativo(c) { return !(c.ativo === false || c.ativo === 0 || c.ativo === "0"); }
-    /* ⚠ A CHAVE DE DUPLICADOS É NAMESPACED. O centro "geral" e o centro de
-       etapa inteira moram os dois na etapa E; se os três mapas usassem a
-       chave crua, um conflito no geral apareceria como conflito da etapa e
-       travaria um nó que está perfeitamente resolvido. */
-    function por(mapa, chave, dupChave, c) {
-      if (!candidatos[dupChave]) candidatos[dupChave] = [];
-      candidatos[dupChave].push(c);
-      var atuais = candidatos[dupChave].filter(ativo);
-      if (atuais.length > 1) {
-        duplicados[dupChave] = atuais.map(function (x) { return txt(x.id); });
-        mapa[chave] = null;
-        return;
-      }
-      /* um ativo + um desativado → o ativo manda (o desativado guarda o
-         histórico e continua na tela, mas não recebe fato novo) */
-      mapa[chave] = atuais.length ? atuais[0] : (mapa[chave] || c);
-    }
-
-    lista.forEach(function (c) {
-      var o = c.origem, e = txt(o.e), s = txt(o.s);
-      if (s) { por(porNo, s, "n:" + s, c); return; }
-      if (o.g) { por(geral, e, "g:" + e, c); return; }
-      if (detalhada[e]) { por(inteira, e, "i:" + e, c); return; }
-      por(porNo, e, "n:" + e, c);
-    });
-
-    /* ⚠ ETAPA INTEIRA DENTRO DE ETAPA DETALHADA (crítica F13).
-       A obra gerou o centro "4 — Estrutura" e, meses depois, detalhou a etapa
-       em subetapas. O centro 4 continua lá, com o gasto do ano dentro. Se ele
-       simplesmente deixasse de responder, o dinheiro dele sumiria da conta da
-       etapa; se respondesse junto com um centro "geral", o mesmo item contaria
-       duas vezes. A regra é: sem centro `g:1`, o de etapa inteira FAZ AS VEZES
-       do geral (e é o que o orçado ao vivo lê como "itens soltos"); com os
-       dois, o de etapa inteira é `substituido` e vale 0 — com selo na tela. */
-    var k;
-    for (k in inteira) {
-      if (!Object.prototype.hasOwnProperty.call(inteira, k)) continue;
-      var ci = inteira[k];
-      if (!ci) continue;
-      if (geral[k]) { substituido[txt(ci.id)] = true; }
-      else { inteiraEmDetalhada[k] = ci; geral[k] = ci; }
-    }
-
-    var raizDe = orc ? numeracaoLocal(orc).raizDe : {};
-    if (!orc) avisos.push({ tipo: "indice-sem-orcamento", msg: "O orçamento não veio: uma subetapa sem centro próprio não sobe para a etapa." });
-
-    return {
-      porNo: porNo, geral: geral, detalhada: detalhada, inteira: inteira,
-      inteiraEmDetalhada: inteiraEmDetalhada, substituido: substituido,
-      duplicados: duplicados, raizDe: raizDe, avisos: avisos
-    };
-  }
-
-  /* `centroDoNo(indice, noId)` — a ordem é fixa e o primeiro que responde
-     manda (§4.4). Devolve sempre `{cc, motivo}`: quem chama precisa saber POR
-     QUE não achou, para mandar o fato à Fila com o motivo certo. */
-  function centroDoNo(indice, noId) {
-    var id = txt(noId);
-    if (!indice || !id) return { cc: null, motivo: "etapa-sem-centro" };
-    var ehRaizDetalhada = !!indice.detalhada[id];
-    if (!ehRaizDetalhada) {
-      if (indice.duplicados["n:" + id]) return { cc: null, motivo: "no-dois-centros", ids: indice.duplicados["n:" + id] };
-      if (indice.porNo[id]) return { cc: indice.porNo[id], motivo: "" };
-    }
-    /* subetapa sem centro próprio sobe para a etapa — mas SÓ se a etapa não
-       está detalhada. Numa etapa detalhada, subir levaria o gasto de uma
-       subetapa sem centro para o centro "geral", que é dos itens SOLTOS: o
-       geral apareceria estourado e a subetapa, zerada. */
-    var raiz = txt(indice.raizDe && indice.raizDe[id]);
-    if (raiz && raiz !== id && !indice.detalhada[raiz]) {
-      if (indice.duplicados["n:" + raiz]) return { cc: null, motivo: "no-dois-centros", ids: indice.duplicados["n:" + raiz] };
-      if (indice.porNo[raiz]) return { cc: indice.porNo[raiz], motivo: "" };
-    }
-    if (ehRaizDetalhada) {
-      if (indice.duplicados["g:" + id]) return { cc: null, motivo: "no-dois-centros", ids: indice.duplicados["g:" + id] };
-      if (indice.geral[id]) return { cc: indice.geral[id], motivo: "" };
-    }
-    return { cc: null, motivo: "etapa-sem-centro" };
-  }
-
-  /* ------------------------------------------------------------------
-   * ORÇADO AO VIVO (§4.7.2)
-   * ---------------------------------------------------------------- */
-  function orcadoDe(cc, ctx) {
-    ctx = ctx || {};
-    var fot = num(cc && cc.valorOrcado, ctx);
-    var avisos = [];
-    if (ilegivel(cc && cc.valorOrcado, ctx)) avisos.push({ tipo: "cc-orcado-ilegivel", msg: "O valor orçado do centro " + txt(cc && cc.codigo) + " não pôde ser lido com segurança — lido como zero." });
-
-    /* 6) orçamento ausente do aparelho, ou centro arquivado → a foto */
-    if (!ctx.orc || num(cc && cc.arq) === 1) return { valor: fot, fonte: "foto", avisos: avisos };
-    var o = origemValida(cc && cc.origem);
-    /* 5) sem origem → o digitado */
-    if (!o) return { valor: fot, fonte: "digitado", avisos: avisos };
-    var fam = mapaFamilia(ctx.familia);
-    /* 4) origem fora da família da obra → tratado como próprio (D-CC5) */
-    if (!naFamilia(cc, fam)) return { valor: fot, fonte: "origem-fora-da-obra", avisos: avisos };
-    /* 2) etapa inteira que um `geral` substituiu → 0 */
-    if (ctx.indice && ctx.indice.substituido && ctx.indice.substituido[txt(cc.id)]) {
-      return { valor: 0, fonte: "substituido", avisos: avisos };
-    }
-    var L = linhasDe(ctx.orc, ctx);
-    if (!L) { avisos.push({ tipo: "cc-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado saiu da foto." }); return { valor: fot, fonte: "foto", avisos: avisos }; }
-    var e = txt(o.e), s = txt(o.s);
-    var detalhada = !!(ctx.indice && ctx.indice.detalhada && ctx.indice.detalhada[e]);
-    var ehGeral = !!o.g || (!s && detalhada);
-    if (ehGeral) {
-      if (!L.porId[e]) return { valor: 0, fonte: "sem-correspondente", avisos: avisos };
-      var sol = ctx.soltos || soltosDaEtapa(ctx.orc, ctx);
-      return { valor: num(sol[e], ctx), fonte: "vivo", avisos: avisos };
-    }
-    var alvo = L.porId[s || e];
-    /* 3) origem na família mas o nó não existe mais no orçamento → 0 */
-    if (!alvo) return { valor: 0, fonte: "sem-correspondente", avisos: avisos };
-    return { valor: num(alvo.previsto, ctx), fonte: "vivo", avisos: avisos };
-  }
-
-  /* ------------------------------------------------------------------
-   * NATUREZA (MO / MAT / EQ) — K12
-   *
-   * ⚠ SEM A RÉGUA DO ORÇAMENTO, O MOTOR NÃO CHUTA A DIVISÃO. A repartição
-   * respeita o MODO DE CUSTO do item ("só mão de obra" não soma o material
-   * que o contratante fornece) — replicar isso aqui daria uma quarta
-   * implementação da conta que a pizza do xlsx, o Resumo e o laudo já
-   * erraram cada um do seu jeito. Sem `repartir`, o retorno diz
-   * `fonte: "indisponivel"` e a tela mostra um traço, não um zero.
-   * ---------------------------------------------------------------- */
-  function natureza(cc, ctx) {
-    ctx = ctx || {};
-    var rep = (typeof ctx.repartir === "function") ? ctx.repartir
-      : ((typeof Orcamento !== "undefined" && Orcamento && typeof Orcamento.repartirCusto === "function") ? function (it, ct) { return Orcamento.repartirCusto(it, ct); } : null);
-    var zero = { mo: 0, mat: 0, eq: 0, total: 0, fonte: "indisponivel", avisos: [{ tipo: "natureza-sem-regua", msg: "A divisão entre mão de obra, material e equipamento não foi calculada (o motor do orçamento não carregou)." }] };
-    if (!rep || !ctx.orc) return zero;
-    var o = origemValida(cc && cc.origem);
-    if (!o) return { mo: 0, mat: 0, eq: 0, total: 0, fonte: "sem-origem", avisos: [] };
-    var e = txt(o.e), s = txt(o.s);
-    var detalhada = !!(ctx.indice && ctx.indice.detalhada && ctx.indice.detalhada[e]);
-    var ehGeral = !!o.g || (!s && detalhada);
-    var et = null;
-    arr(ctx.orc.etapas).forEach(function (x) { if (x && txt(x.id) === e) et = x; });
-    if (!et) return { mo: 0, mat: 0, eq: 0, total: 0, fonte: "sem-correspondente", avisos: [] };
-    var val = subsValidas(et), r = { mo: 0, mat: 0, eq: 0, total: 0 }, semParcela = 0;
-    arr(et.itens).forEach(function (it) {
-      var sid = txt(it && it.subEtapaId);
-      var noItem = (sid && val[sid]) ? sid : "";
-      if (ehGeral) { if (noItem) return; }
-      else if (s) { if (noItem !== s) return; }
-      var ct = num(it && it.quantidade, ctx) * num(it && it.custoUnitario, ctx);
-      r.total += ct;
-      var p = rep(it, ct);
-      if (!p) { semParcela += ct; return; }
-      r.mo += num(p.mo, ctx); r.mat += num(p.mat, ctx); r.eq += num(p.eq, ctx);
-    });
-    r.fonte = "vivo";
-    r.semParcela = semParcela;
-    r.avisos = semParcela > 0.005
-      ? [{ tipo: "natureza-item-sem-parcela", msg: fmt(semParcela) + " estão em itens sem mão de obra, material e equipamento discriminados." }]
-      : [];
-    return r;
-  }
-
-  /* ------------------------------------------------------------------
-   * PRÉVIA DA GERAÇÃO (§4.7.1)
-   * ---------------------------------------------------------------- */
-  var MIUDAS = { de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1, em: 1, com: 1, para: 1, "a": 1, "o": 1, "no": 1, "na": 1 };
-  function tituloBR(s) {
-    var t = txt(s);
-    if (!t) return "";
-    /* NOME TODO EM MAIÚSCULA É COMO O ORÇAMENTO GUARDA, não como a tela lê.
-       "SAPATAS E BLOCOS DE COROAMENTO" vira "Sapatas e Blocos de Coroamento". */
-    var partes = t.toLowerCase().split(/(\s+)/);
-    var out = "", primeira = true;
-    partes.forEach(function (p) {
-      if (/^\s+$/.test(p) || !p) { out += p; return; }
-      if (!primeira && MIUDAS[p]) { out += p; return; }
-      out += p.charAt(0).toUpperCase() + p.slice(1);
-      primeira = false;
-    });
-    return out;
-  }
-
-  function ehOpcional(e) { return !!(e && e.opcional); }
-  function naBase(etapaId, base) {
-    if (!base) return false;
-    if (Array.isArray(base)) return base.indexOf(txt(etapaId)) >= 0;
-    if (typeof base === "object") {
-      if (base.etapas) return naBase(etapaId, base.etapas);
-      return !!base[txt(etapaId)];
-    }
-    return false;
-  }
-
-  function raizDaCadeia(orc, orcamentos) {
-    /* raiz da cadeia `revisaoDe`, com o mesmo limite de passos do
-       `CronoExecUI.obraDaCadeia`: orçamento que aponta para si mesmo (já
-       aconteceu depois de uma importação) não pode travar o app. */
-    var porId = {};
-    arr(orcamentos).forEach(function (o) { if (o && txt(o.id)) porId[txt(o.id)] = o; });
-    var cur = orc, passos = 0, visto = {};
-    while (cur && txt(cur.revisaoDe) && passos < 5000) {
-      if (visto[txt(cur.id)]) break;
-      visto[txt(cur.id)] = true;
-      var pai = porId[txt(cur.revisaoDe)];
-      if (!pai) return txt(cur.revisaoDe);   /* pai ausente do aparelho: ele é a raiz conhecida */
-      cur = pai; passos++;
-    }
-    return txt(cur && cur.id) || txt(orc && orc.id);
-  }
-
-  function previa(orc, obra, ccsCrus, opcoes) {
-    opcoes = opcoes || {};
-    var obraId = txt(obra && obra.id);
-    var avisos = [];
-    var linhas = [], conversao = [];
-    if (!orc || !arr(orc.etapas).length) {
-      return { linhas: [], conversao: [], totais: { linhas: 0, marcadas: 0, orcadoTotal: 0, orcadoMarcado: 0, vendaTotal: 0, opcionaisDesmarcados: 0 },
-        bytesNovos: 0, bytesLista: bytes(arr(ccsCrus)), nadaAGerar: true,
-        avisos: [{ tipo: "previa-sem-orcamento", msg: "Este orçamento não tem etapas — não há centro para gerar." }] };
-    }
-    var modoInfo = modoDaObra(obraId, ccsCrus);
-    var fam = mapaFamilia(opcoes.familia);
-    var raiz = txt(opcoes.raiz) || raizDaCadeia(orc, opcoes.orcamentos) || txt(orc.id);
-    if (!fam[txt(orc.id)]) fam[txt(orc.id)] = true;   /* o próprio orçamento sempre pertence à família */
-    var nums = numeracaoDe(orc, opcoes);
-    var L = linhasDe(orc, opcoes);
-    if (!L) avisos.push({ tipo: "previa-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado das linhas não pôde ser calculado." });
-    var sol = soltosDaEtapa(orc, opcoes);
-    var indice = indicePorNo(ccsCrus, obraId, fam, orc);
-    var vendaPorNo = {};
-    arr(opcoes.linhasOrc).forEach(function (x) {
-      if (!x) return;
-      var e = txt(x.etapaId), s = txt(x.subEtapaId);
-      vendaPorNo[e] = (vendaPorNo[e] || 0) + num(x.precoTotal, opcoes);
-      if (s) vendaPorNo[e + "|" + s] = (vendaPorNo[e + "|" + s] || 0) + num(x.precoTotal, opcoes);
-      else vendaPorNo[e + "|g"] = (vendaPorNo[e + "|g"] || 0) + num(x.precoTotal, opcoes);
-    });
-    var temVenda = arr(opcoes.linhasOrc).length > 0;
-    if (!temVenda) avisos.push({ tipo: "previa-sem-venda", msg: "A coluna de venda não foi calculada (o orçamento com BDI não veio) — o orçado abaixo é custo direto." });
-
-    /* índice do id ocupado: a lista CRUA inteira, qualquer obra, com ou sem origem */
-    var porId = {};
-    arr(ccsCrus).forEach(function (c) { if (c && txt(c.id)) porId[txt(c.id)] = c; });
-
-    var lancsRaiz = opcoes.lancsRaiz || {};
-    var modo = txt(opcoes.modo) || "etapa";
-    var detalhar = opcoes.detalhar || {};
-    var prefixo = txt(opcoes.prefixo);
-    var nomes = opcoes.nomes || {}, codigos = opcoes.codigos || {}, marcadas = opcoes.marcadas || {};
-
-    function existeDoNo(e, s, g) {
-      var c = g ? indice.geral[e] : (s ? indice.porNo[s] : (indice.detalhada[e] ? indice.inteira[e] : indice.porNo[e]));
-      /* o `geral` pode estar ocupado pelo centro de etapa inteira que faz as
-         vezes dele — esse não é o "existe" de uma linha `g:1` */
-      if (g && c && !(c.origem && c.origem.g)) return null;
-      return c || null;
-    }
-
-    function empurra(e, s, g, etapa, subNome) {
-      var eid = txt(etapa.id);
-      var chave = eid + (s ? "|" + s : (g ? "|g" : ""));
-      var origem = { t: "orc", o: txt(orc.id), r: raiz, e: eid, s: s || "", g: g ? 1 : 0,
-        n: s ? txt(nums.sub[s]) : txt(nums.etapa[eid]), nm: txt(s ? subNome : etapa.nome) };
-      var id = idGerado(obraId, origem);
-      var orcado = 0;
-      if (L) {
-        if (g) orcado = num(sol[eid], opcoes);
-        else if (s) orcado = L.porId[s] ? num(L.porId[s].previsto, opcoes) : 0;
-        else orcado = L.porId[eid] ? num(L.porId[eid].previsto, opcoes) : 0;
-      }
-      var nat = natureza({ origem: origem, id: id }, { orc: orc, indice: indice, repartir: opcoes.repartir, num: opcoes.num });
-      var codigo = txt(codigos[chave]) || (prefixo + (s ? txt(nums.sub[s]) : txt(nums.etapa[eid])));
-      var nome = txt(nomes[chave]) || tituloBR(s ? subNome : etapa.nome);
-      var existe = existeDoNo(eid, s, g);
-      var sit = "novo", ccId = "", marcada, porta = "";
-
-      if (existe) {
-        var at = !(existe.ativo === false || existe.ativo === 0 || existe.ativo === "0");
-        sit = at ? "existe" : "existe-desativado";
-        ccId = txt(existe.id);
-      } else if (porId[id]) {
-        /* ⚠ ID OCUPADO. A 1.2.81 deixa trocar a obra de um centro gerado; o
-           registro continua com a `origem` da obra antiga e com o id derivado
-           dela. Gerar de novo na obra original acharia esse id e, se
-           sobrescrevesse, apagaria o centro que hoje está em OUTRA obra, com o
-           dinheiro dela dentro. Nunca sobrescreve: mostra a situação e a porta.
-           ⚠ E "MESMA CHAVE" NÃO SE CONFERE PELO `obraId` DO OCUPANTE — é
-           justamente ele que foi trocado. A pergunta certa é: o id que ele
-           carrega nasceu da obra em que ele está hoje? Se não nasceu, e o nó
-           da origem é o nosso, o centro é NOSSO e alguém o mudou de obra.
-           Escrevi a primeira versão comparando as chaves inteiras e ela
-           classificava esse caso como colisão de hash — a porta [Trazer de
-           volta] nunca aparecia, e a pessoa ficava com um "avise o suporte". */
-        var ocup = porId[id];
-        var oo = origemValida(ocup.origem);
-        ccId = txt(ocup.id);
-        if (!oo) { sit = "id-ocupado"; porta = "restaurar"; }
-        else if (idGerado(txt(ocup.obraId), oo) === txt(ocup.id)) { sit = "id-colisao"; }
-        else if (txt(oo.r) === txt(origem.r) && txt(oo.e) === txt(origem.e) &&
-                 txt(oo.s) === txt(origem.s) && !!oo.g === !!origem.g) { sit = "id-ocupado"; porta = "trazer"; }
-        else { sit = "id-colisao"; }
-      } else if (!g && !s && ehOpcional(etapa) && !naBase(eid, opcoes.base)) {
-        sit = "opcional-fora-da-base";
-      } else if (s && ehOpcional(etapa) && !naBase(eid, opcoes.base)) {
-        sit = "opcional-fora-da-base";
-      }
-
-      if (g && !(num(sol[eid], opcoes) > 0.005) && !lancsRaiz[eid]) sit = "geral-sem-item";
-
-      marcada = (sit === "novo");
-      if (marcadas[chave] !== undefined) marcada = !!marcadas[chave];
-      if (sit === "geral-sem-item" || sit === "id-colisao") marcada = false;
-
-      linhas.push({
-        chave: chave, no: s || eid, etapaId: eid, subEtapaId: s || "", geral: !!g,
-        codigo: codigo, nome: nome, nomeOrcamento: txt(s ? subNome : etapa.nome),
-        orcado: orcado, venda: temVenda ? num(vendaPorNo[chave], opcoes) : null,
-        natureza: { mo: nat.mo, mat: nat.mat, eq: nat.eq, fonte: nat.fonte },
-        situacao: sit, marcada: marcada, idGerado: id, ccId: ccId, porta: porta,
-        opcional: ehOpcional(etapa), origem: origem
-      });
-    }
-
-    arr(orc.etapas).forEach(function (e) {
-      if (!e || !txt(e.id)) return;
-      var eid = txt(e.id);
-      var subs = arr(e.subetapas).filter(function (s) { return s && txt(s.id); });
-      var detalha = (modo === "subetapa") ? subs.length > 0
-        : (modo === "escolher") ? (!!detalhar[eid] && subs.length > 0) : false;
-      if (!detalha) { empurra(eid, "", false, e, ""); return; }
-      subs.forEach(function (s) { empurra(eid, txt(s.id), false, e, txt(s.nome)); });
-      empurra(eid, "", true, e, e.nome);
-      /* ⚠ A ETAPA QUE VAI SER DETALHADA E JÁ TEM CENTRO DE ETAPA INTEIRA
-         (crítica F13): uma linha própria, com a porta [Desativar e detalhar],
-         DESMARCADA. Desativar sozinho tiraria da tela o centro onde está o
-         gasto do ano; sem desativar, ele faz as vezes do geral e nada some.
-         ⚠ "VAI SER detalhada" é estado DESTA PRÉVIA, não do índice. A primeira
-         versão procurava o centro em `indice.inteira`, que só existe quando a
-         etapa JÁ tem centro de subetapa — ou seja, exatamente no caso em que
-         ela ainda NÃO tem. A linha nunca aparecia, e a pessoa detalhava a
-         etapa sem nunca ver que havia um centro antigo ali. */
-      var ci = indice.inteira[eid] || indice.inteiraEmDetalhada[eid];
-      if (!ci) {
-        var cand = indice.porNo[eid];
-        if (cand && cand.origem && !txt(cand.origem.s) && !cand.origem.g) ci = cand;
-      }
-      if (ci) {
-        linhas.push({
-          chave: eid + "|inteira", no: eid, etapaId: eid, subEtapaId: "", geral: false,
-          codigo: txt(ci.codigo), nome: txt(ci.nome), nomeOrcamento: txt(e.nome),
-          orcado: num(ci.valorOrcado, opcoes), venda: null,
-          natureza: { mo: 0, mat: 0, eq: 0, fonte: "sem-origem" },
-          situacao: "existe-etapa-inteira",
-          marcada: marcadas[eid + "|inteira"] !== undefined ? !!marcadas[eid + "|inteira"] : false,
-          idGerado: txt(ci.id), ccId: txt(ci.id), opcional: ehOpcional(e), origem: ci.origem
-        });
-      }
-    });
-
-    /* Bloco "Centros antigos desta obra" (§4.0) — só quando a obra ainda não
-       adotou. O padrão com UM antigo é "todo o gasto da obra" (mesmo número da
-       1.2.81); com dois ou mais, "pelos lançamentos apropriados". */
-    if (modoInfo.modo !== "novo" && modoInfo.legados > 0) {
-      var antigos = daObra(ccsCrus, obraId).filter(function (c) { return !ehFmt2(c); });
-      var padrao = antigos.length === 1 ? "obra" : "lanc";
-      var real = opcoes.realizado || null;
-      if (!real) avisos.push({ tipo: "conversao-sem-numeros", msg: "Os valores de Realizado de antes e de depois da conversão não foram calculados — a tela precisa passá-los." });
-      antigos.forEach(function (c) {
-        var esc = (opcoes.conversao && opcoes.conversao[txt(c.id)]) || padrao;
-        var r = real && real[txt(c.id)] ? real[txt(c.id)] : null;
-        conversao.push({
-          ccId: txt(c.id), codigo: txt(c.codigo), nome: txt(c.nome),
-          apuraAntes: normalizar(c, modoInfo.modo).apura, apuraDepois: esc,
-          realizadoAntes: r ? num(r.antes, opcoes) : null,
-          realizadoDepois: r ? num(r.depois, opcoes) : null
-        });
-      });
-    }
-
-    var totais = { linhas: linhas.length, marcadas: 0, orcadoTotal: 0, orcadoMarcado: 0, vendaTotal: 0, opcionaisDesmarcados: 0 };
-    var novos = [];
-    /* ⚠ DINHEIRO SAI DAQUI ARREDONDADO AO CENTAVO. 245.205,21 + 100.000 +
-       58.000 dá 403205.20999999996 em ponto flutuante, e esse número vai para
-       o rodapé da prévia e para o toast da geração. Um "R$ 403.205,20" onde a
-       planilha diz 403.205,21 destrói a confiança na tela inteira — e o erro
-       é de exibição, não de conta. */
-    linhas.forEach(function (l) { l.orcado = Math.round(l.orcado * 100) / 100; if (l.venda != null) l.venda = Math.round(l.venda * 100) / 100; });
-    linhas.forEach(function (l) {
-      if (l.situacao !== "existe-etapa-inteira") totais.orcadoTotal += l.orcado;
-      if (l.venda != null) totais.vendaTotal += l.venda;
-      if (l.opcional && !l.marcada && l.situacao === "opcional-fora-da-base") totais.opcionaisDesmarcados++;
-      if (l.marcada && (l.situacao === "novo" || l.situacao === "opcional-fora-da-base")) {
-        totais.marcadas++; totais.orcadoMarcado += l.orcado;
-        /* ⚠ A ESTIMATIVA DE BYTES NUNCA PODE SAIR PARA BAIXO. Medir o registro
-           com `em` e `por` vazios tira ~60 B de cada centro; com 67 centros são
-           4 KB a menos, e é exatamente essa diferença que deixa passar a
-           gravação que estoura o documento da nuvem. Sem saber quem vai gerar,
-           usa-se o pior caso declarado (`por` até 40, ISO de 24). */
-        novos.push(registroGerado(l, obraId, txt(opcoes.agora) || "0000-00-00T00:00:00.000Z",
-          txt(opcoes.por) || "0000000000000000000000000000000000000000"));
-      }
-    });
-
-    totais.orcadoTotal = Math.round(totais.orcadoTotal * 100) / 100;
-    totais.orcadoMarcado = Math.round(totais.orcadoMarcado * 100) / 100;
-    totais.vendaTotal = Math.round(totais.vendaTotal * 100) / 100;
-
-    var podeGerar = false;
-    linhas.forEach(function (l) {
-      if (l.marcada && l.situacao !== "existe" && l.situacao !== "geral-sem-item" && l.situacao !== "id-colisao") podeGerar = true;
-    });
-
-    if (modoInfo.modo === "legado-rateio") {
-      avisos.push({ tipo: "obra-em-rateio", msg: "Esta obra ainda divide o Realizado pelo orçado dos centros antigos (estimativa). Gerar os centros novos converte os antigos junto — os números de antes e de depois estão no bloco acima." });
-    }
-    if (opcoes.orcamentoNaoAprovado) {
-      avisos.push({ tipo: "orcamento-nao-aprovado", msg: "Este orçamento ainda não foi aprovado — o orçado dos centros acompanha as mudanças dele." });
-    }
-    indice.avisos.forEach(function (a) { avisos.push(a); });
-    var dup;
-    for (dup in indice.duplicados) {
-      if (!Object.prototype.hasOwnProperty.call(indice.duplicados, dup)) continue;
-      avisos.push({ tipo: "no-dois-centros", msg: "Dois centros ativos apontam para o mesmo item do orçamento — nenhum dos dois recebe lançamento até você escolher qual vale." });
-    }
-
-    return {
-      linhas: linhas, conversao: conversao, totais: totais, modo: modoInfo,
-      indice: indice, raiz: raiz, obraId: obraId, orcId: txt(orc.id),
-      bytesNovos: novos.length ? bytes(novos) - 2 : 0,
-      bytesLista: bytes(arr(ccsCrus)),
-      nadaAGerar: !podeGerar,
-      avisos: avisos
-    };
-  }
-
-  function registroGerado(l, obraId, agora, quem) {
-    var o = l.origem || {};
-    var r = {
-      id: l.idGerado,
-      codigo: txt(l.codigo), nome: txt(l.nome), tipo: "direto",
-      obraId: txt(obraId), valorOrcado: Math.round(num(l.orcado) * 100) / 100, obs: "",
-      fmt: 2, apura: "lanc",
-      origem: { t: "orc", o: txt(o.o), r: txt(o.r), e: txt(o.e), s: txt(o.s), g: o.g ? 1 : 0,
-        n: txt(o.n), nm: txt(o.nm), em: txt(agora), por: txt(quem) },
-      criadoEm: txt(agora), atualizadoEm: txt(agora)
-    };
-    return r;
-  }
-
-  /* ------------------------------------------------------------------
-   * MOVIMENTOS: o que muda de centro quando a geração for aplicada
-   *
-   * ⚠ ESTA FUNÇÃO NÃO PODE DEVOLVER "NADA MUDOU" QUANDO ELA NÃO SABE.
-   * O toast da geração diz, com números, quantos lançamentos passaram de um
-   * centro para outro e quantos foram para a Fila — e "Nenhum lançamento mudou
-   * de centro" é uma AFIRMAÇÃO sobre dinheiro. Se o mapa de fatos não veio,
-   * ela devolve `ok:false` e um aviso; quem chama diz "não consegui conferir",
-   * nunca "está tudo certo".
-   * ---------------------------------------------------------------- */
-  function mapaFatos(x) {
-    if (!x || typeof x !== "object" || Array.isArray(x)) return null;
-    if (x.porFato && typeof x.porFato === "object" && !Array.isArray(x.porFato)) return x.porFato;
-    /* ⚠ SAÍDA DO `consolidar` SEM `porFato` NÃO É "MAPA VAZIO".
-       Ela tem `centros`/`obras`/`fila`, e tratá-la como mapa de fatos daria
-       zero movimentos — a tela então diria "Nenhum lançamento mudou de
-       centro" justamente quando ela não faz ideia. Aqui isso vira `null`, e
-       `movimentos` devolve `ok:false`. */
-    if (x.centros !== undefined || x.obras !== undefined || x.fila !== undefined) return null;
-    return x;
-  }
-  function destinoDe(e) {
-    if (!e) return "";
-    if (e.cc !== undefined && e.cc !== null && txt(e.cc)) return txt(e.cc);
-    var ps = arr(e.partes);
-    if (ps.length) {
-      var ids = ps.map(function (p) { return txt(p && p.cc); }).filter(function (s) { return !!s; });
-      ids.sort();
-      return "rateio:" + ids.join("+");
-    }
-    return "";
-  }
-  function movimentos(antes, depois) {
-    var ma = mapaFatos(antes), md = mapaFatos(depois);
-    if (!ma || !md) {
-      return { ok: false, fatos: [], porPar: [],
-        avisos: [{ tipo: "movimentos-sem-porfato", msg: "Não consegui conferir o que muda de centro: o mapa de fatos por centro não veio. A tela não pode afirmar que nada muda." }] };
-    }
-    var chaves = {}, k;
-    for (k in ma) if (Object.prototype.hasOwnProperty.call(ma, k)) chaves[k] = true;
-    for (k in md) if (Object.prototype.hasOwnProperty.call(md, k)) chaves[k] = true;
-    var fatos = [], pares = {};
-    var ordenadas = Object.keys(chaves).sort();
-    ordenadas.forEach(function (ch) {
-      var a = ma[ch], b = md[ch];
-      var de = destinoDe(a), para = destinoDe(b);
-      if (de === para) return;
-      var ref = b || a || {};
-      var v = Math.round(num(ref.valor));
-      var pago = !!ref.pago;
-      fatos.push({ fato: ch, valor: v, pago: pago, dataPgto: txt(ref.dataPgto),
-        rotulo: txt(ref.rotulo), obraId: txt(ref.obraId), de: de, para: para });
-      var pk = de + ">" + para;
-      if (!pares[pk]) pares[pk] = { de: de, para: para, n: 0, valor: 0, pagos: 0 };
-      pares[pk].n++; pares[pk].valor += v; if (pago) pares[pk].pagos++;
-    });
-    var porPar = [];
-    Object.keys(pares).sort().forEach(function (pk) { porPar.push(pares[pk]); });
-    porPar.sort(function (a, b) { return b.valor - a.valor || (a.de < b.de ? -1 : 1); });
-    return { ok: true, fatos: fatos, porPar: porPar, avisos: [] };
-  }
-
-  /* ------------------------------------------------------------------
-   * APLICAR A PRÉVIA (§4.7.3) — devolve o que gravar; NÃO grava
-   * ---------------------------------------------------------------- */
-  function temLeitura(lista) {
-    var achou = false;
-    arr(lista).forEach(function (c) { if (c && c._leitura) achou = true; });
-    return achou;
-  }
-
-  function aplicarPrevia(prev, escolhas, agora, quem, ccsCrus) {
-    escolhas = escolhas || {};
-    var gravar = [], reativar = [], desativar = [], converter = [], avisos = [];
-    if (!prev || !arr(prev.linhas).length) {
-      return { gravar: [], reativar: [], desativar: [], converter: [],
-        recusa: { motivo: "previa-vazia", msg: "Não há nada para gerar." }, resumo: null, avisos: [] };
-    }
-    /* ⚠ A LISTA CRUA É A DO DISCO — NUNCA a saída do `normalizar`.
-       A cópia de leitura vem com `apura` preenchido; gravá-la adotaria os
-       centros novos da obra sem a pessoa pedir, e o Realizado dos antigos
-       cairia a zero no render seguinte. */
-    if (temLeitura(ccsCrus)) {
-      return { gravar: [], reativar: [], desativar: [], converter: [],
-        recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura. Gravar a partir dela mudaria a forma de apurar dos centros antigos sem ninguém pedir." },
-        resumo: null, avisos: [] };
-    }
-    var obraId = txt(escolhas.obraId) || txt(prev.obraId);
-    var porId = {};
-    arr(ccsCrus).forEach(function (c) { if (c && txt(c.id)) porId[txt(c.id)] = c; });
-    var marcadas = escolhas.marcadas || {}, nomes = escolhas.nomes || {}, codigos = escolhas.codigos || {};
-    var idOcupado = escolhas.idOcupado || {};
-    var recusa = null;
-    var orcadoMarcado = 0;
-
-    arr(prev.linhas).forEach(function (l) {
-      if (recusa) return;
-      var marcada = marcadas[l.chave] !== undefined ? !!marcadas[l.chave] : !!l.marcada;
-      if (!marcada) return;
-      var linha = l;
-      if (nomes[l.chave] !== undefined || codigos[l.chave] !== undefined) {
-        linha = cloneCC(l);
-        if (nomes[l.chave] !== undefined) linha.nome = txt(nomes[l.chave]);
-        if (codigos[l.chave] !== undefined) linha.codigo = txt(codigos[l.chave]);
-      }
-      var obra = txt(escolhas.obraId) || txt(l.obraId) || obraId;
-
-      if (l.situacao === "novo" || l.situacao === "opcional-fora-da-base") {
-        /* conferência final do id ocupado, sobre a lista CRUA inteira */
-        if (porId[l.idGerado]) {
-          recusa = { motivo: "id-ocupado", chave: l.chave, id: l.idGerado,
-            msg: "Já existe um registro com o id deste centro (" + l.idGerado + "). Não vou sobrescrever: use [Trazer este centro de volta para a obra] ou [Restaurar a origem deste centro]." };
-          return;
-        }
-        gravar.push(registroGerado(linha, obra, agora, quem));
-        orcadoMarcado += num(linha.orcado);
-        return;
-      }
-      if (l.situacao === "existe-desativado") {
-        var cd = porId[l.ccId];
-        if (!cd) { avisos.push({ tipo: "reativar-sumiu", msg: "O centro a reativar não está mais na lista." }); return; }
-        var rr = cloneCC(cd);
-        rr.ativo = true; delete rr.desativadoEm; delete rr.desativadoPor;
-        rr.atualizadoEm = txt(agora);
-        reativar.push(rr);
-        return;
-      }
-      if (l.situacao === "existe-etapa-inteira") {
-        var ce = porId[l.ccId];
-        if (!ce) { avisos.push({ tipo: "desativar-sumiu", msg: "O centro de etapa inteira não está mais na lista." }); return; }
-        var dd = cloneCC(ce);
-        dd.ativo = false; dd.desativadoEm = txt(agora); dd.desativadoPor = txt(quem);
-        dd.atualizadoEm = txt(agora);
-        desativar.push(dd);
-        return;
-      }
-      if (l.situacao === "id-ocupado") {
-        var porta = txt(idOcupado[l.chave]);
-        var co = porId[l.ccId];
-        if (!co) { avisos.push({ tipo: "ocupado-sumiu", msg: "O registro que ocupava o id não está mais na lista." }); return; }
-        if (porta !== "trazer" && porta !== "restaurar") {
-          var sugerida = txt(l.porta) === "restaurar"
-            ? "[Restaurar a origem deste centro]"
-            : "[Trazer este centro de volta para a obra]";
-          recusa = { motivo: "id-ocupado-sem-porta", chave: l.chave, id: l.idGerado, porta: txt(l.porta),
-            msg: "O id deste centro já está em uso por outro registro" +
-              (txt(co.obraId) && txt(co.obraId) !== txt(obra) ? " (ele está hoje em outra obra)" : "") +
-              ". Use " + sugerida + " — nada é sobrescrito sem isso." };
-          return;
-        }
-        var rt = cloneCC(co);
-        rt.obraId = txt(escolhas.obraId) || obra;
-        rt.origem = { t: "orc", o: txt(l.origem.o), r: txt(l.origem.r), e: txt(l.origem.e), s: txt(l.origem.s),
-          g: l.origem.g ? 1 : 0, n: txt(l.origem.n), nm: txt(l.origem.nm),
-          em: txt(co.origem && co.origem.em) || txt(agora), por: txt(co.origem && co.origem.por) || txt(quem) };
-        rt.fmt = 2;
-        if (rt.apura !== "lanc" && rt.apura !== "obra") rt.apura = "lanc";
-        rt.atualizadoEm = txt(agora);
-        gravar.push(rt);
-        return;
-      }
-      if (l.situacao === "id-colisao") {
-        recusa = { motivo: "id-colisao", chave: l.chave, id: l.idGerado,
-          msg: "Dois itens diferentes do orçamento chegaram ao mesmo id de centro (" + l.idGerado + "). Isso não deveria acontecer — avise o suporte antes de gerar." };
-        return;
-      }
-    });
-
-    var mudancas = [];
-    if (!recusa) {
-      var conv = converterDados(arr(ccsCrus), escolhas.conversao, agora, quem, obraId);
-      if (conv.recusa) recusa = conv.recusa;
-      else {
-        /* ⚠ `_mudanca` É CONTROLE INTERNO E NÃO PODE IR PARA O DISCO.
-           Ele diz à confirmação de pagos (D20) se aquela gravação é ADOÇÃO
-           (o Realizado do centro antigo muda) ou só troca de `apura`. Deixá-lo
-           no registro mandaria um campo desconhecido para o Firestore, que
-           viaja para todos os aparelhos e volta no backup — e a 1.2.81
-           preserva campo desconhecido no `_modalForm`, então ele nunca mais
-           sairia de lá. */
-        conv.gravar.forEach(function (c) {
-          mudancas.push({ id: txt(c.id), mudanca: txt(c._mudanca) });
-          var d = cloneCC(c); delete d._mudanca;
-          converter.push(d);
-        });
-      }
-    }
-
-    if (recusa) return { gravar: [], reativar: [], desativar: [], converter: [], recusa: recusa, resumo: null, avisos: avisos };
-
-    /* ⚠ O ACRÉSCIMO REAL: registro novo conta inteiro; registro que SUBSTITUI
-       um que já está na lista conta só a diferença. Somar tudo como se fosse
-       novo daria um número três vezes maior que o real e a porta recusaria
-       gerações que cabem — trava sem motivo é tão ruim quanto trava faltando,
-       porque ensina a pessoa a não acreditar no recado. */
-    var bNovos = 0;
-    gravar.forEach(function (r) { bNovos += porId[txt(r.id)] ? (bytes(r) - bytes(porId[txt(r.id)])) : (bytes(r) + 1); });
-    reativar.concat(desativar, converter).forEach(function (r) {
-      var antigo = porId[txt(r.id)];
-      bNovos += antigo ? (bytes(r) - bytes(antigo)) : (bytes(r) + 1);
-    });
-    return {
-      gravar: gravar, reativar: reativar, desativar: desativar, converter: converter,
-      recusa: null, avisos: avisos, mudancas: mudancas,
-      resumo: { novos: gravar.length, reativados: reativar.length, desativados: desativar.length,
-        convertidos: converter.length, orcadoMarcado: Math.round(orcadoMarcado * 100) / 100 },
-      bytesNovos: bNovos
-    };
-  }
-
-  /* ------------------------------------------------------------------
-   * CONVERTER OS CENTROS ANTIGOS (§4.0) — a única gravação em registro legado
-   * ---------------------------------------------------------------- */
-  function converterDados(ccsCrus, escolhas, agora, quem, obraId) {
-    var gravar = [], esc = escolhas || {};
-    if (temLeitura(ccsCrus)) {
-      return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura — gravar a partir dela adotaria os centros novos sem ninguém pedir." } };
-    }
-    var porId = {};
-    arr(ccsCrus).forEach(function (c) { if (c && txt(c.id)) porId[txt(c.id)] = c; });
-    var recusa = null, k;
-    for (k in esc) {
-      if (!Object.prototype.hasOwnProperty.call(esc, k)) continue;
-      var alvo = porId[txt(k)];
-      var val = txt(esc[k]);
-      if (!alvo) { recusa = { motivo: "conversao-sumiu", id: txt(k), msg: "Um dos centros antigos escolhidos não está mais na lista. Recarregue antes de converter." }; break; }
-      if (val !== "lanc" && val !== "obra") { recusa = { motivo: "conversao-invalida", id: txt(k), msg: "Forma de apurar inválida para o centro " + (txt(alvo.codigo) || txt(alvo.id)) + "." }; break; }
-      if (obraId !== undefined && txt(obraId) !== "" && txt(alvo.obraId) !== txt(obraId)) {
-        recusa = { motivo: "conversao-outra-obra", id: txt(k), msg: "O centro " + (txt(alvo.codigo) || txt(alvo.id)) + " é de outra obra." }; break;
-      }
-      var d = cloneCC(alvo);
-      d.fmt = 2; d.apura = val; d.atualizadoEm = txt(agora);
-      d._mudanca = ehFmt2(alvo) ? "apura" : "adocao";
-      /* ⚠ `cnv:1` É O QUE TORNA A CONVERSÃO REVERSÍVEL, e ela precisa ser.
-         Roteiro do defeito (revisão adversarial da Onda 5, clique real):
-         obra com dois centros antigos e R$ 47.000 de gasto → [Converter os
-         centros antigos…] → tudo vai a R$ 0,00 e "Sem centro R$ 47.000,00",
-         porque centro antigo não tem `origem` e nada cai nele pelo vínculo
-         do orçamento. A única porta oferecida era [Ver a fila], e a aba Fila
-         responde que o motor (`js/ccagente.js`) ainda não está no aparelho.
-         Sem caminho de volta: com `fmt:2` gravado, o cadastro não oferece
-         mais "Estimativa: dividido pelo orçado (antigo)" — a opção só é
-         montada quando `normalizar` devolve `apura:"rateio"`, o que exige
-         que NENHUM centro da obra tenha `fmt:2`. Skill `dinheiro` §6 ao pé
-         da letra: trava sem saída.
-         Este carimbo diz "este centro ERA antigo e virou novo por conversão"
-         — e só quem o tem pode voltar (`desconverter`). Sem ele não dá para
-         distinguir o centro convertido do centro PRÓPRIO criado já na régua
-         nova, e devolver um centro próprio para o rateio seria rebaixar o que
-         a pessoa cadastrou de propósito. */
-      if (d._mudanca === "adocao") d.cnv = 1;
-      gravar.push(d);
-    }
-    if (recusa) return { gravar: [], recusa: recusa };
-    /* `_mudanca` é informação para a confirmação de pagos (D20) da fiação; ela
-       sai do registro antes de gravar. */
-    return { gravar: gravar, recusa: null };
-  }
-  function converter(ccsCrus, escolhas, agora, quem, obraId) {
-    var r = converterDados(ccsCrus, escolhas, agora, quem, obraId);
-    var limpos = arr(r.gravar).map(function (c) { var d = cloneCC(c); delete d._mudanca; return d; });
-    return { gravar: limpos, mudancas: arr(r.gravar).map(function (c) { return { id: txt(c.id), mudanca: txt(c._mudanca) }; }), recusa: r.recusa };
-  }
-
-  /* ------------------------------------------------------------------
-   * A VOLTA DA CONVERSÃO (skill `dinheiro` §6: toda trava precisa de porta)
-   * ------------------------------------------------------------------
-   * ⚠ SÓ A OBRA INTEIRA VOLTA, NUNCA UM CENTRO SOZINHO. O modo da obra é
-   * derivado da LISTA (`modoDaObra`): basta UM centro `fmt:2` para a obra
-   * inteira sair do rateio. Devolver um centro e deixar o outro não repõe
-   * nada — a obra continua em "novo" e o centro devolvido passa a apurar por
-   * lançamento, que é justamente o que mostrava R$ 0,00. Por isso
-   * `podeDesconverter` só responde quando TODOS os `fmt:2` da obra trazem o
-   * carimbo `cnv` da conversão: aí a volta reconstrói exatamente o estado de
-   * antes. Com um centro gerado do orçamento (tem `origem`) ou um centro
-   * próprio no meio, a volta não existe — e ali ela também não faz falta,
-   * porque esses centros recebem gasto pelo vínculo do orçamento. */
-  function podeDesconverter(obraId, ccsCrus) {
-    var listaObra = daObra(ccsCrus, obraId);
-    var novos = [], i;
-    for (i = 0; i < listaObra.length; i++) if (ehFmt2(listaObra[i])) novos.push(listaObra[i]);
-    if (!novos.length) return [];
-    for (i = 0; i < novos.length; i++) if (num(novos[i].cnv) !== 1) return [];
-    return novos;
-  }
-  function desconverter(ccsCrus, ids, agora, quem, obraId) {
-    void quem;
-    if (temLeitura(ccsCrus)) {
-      return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura — gravar a partir dela mudaria a régua da obra sem ninguém pedir." } };
-    }
-    var podem = {}, elegiveis = podeDesconverter(obraId, ccsCrus);
-    elegiveis.forEach(function (c) { podem[txt(c.id)] = c; });
-    if (!elegiveis.length) {
-      return { gravar: [], recusa: { motivo: "volta-indisponivel", msg: "Esta obra tem centro de custo que não veio de conversão — a volta para a estimativa antiga não vale aqui." } };
-    }
-    var gravar = [], recusa = null;
-    arr(ids).forEach(function (k) {
-      if (recusa) return;
-      var alvo = podem[txt(k)];
-      if (!alvo) { recusa = { motivo: "volta-sumiu", id: txt(k), msg: "Um dos centros escolhidos não é mais um centro convertido. Recarregue antes de voltar." }; return; }
-      var d = cloneCC(alvo);
-      /* ⚠ SAEM OS TRÊS JUNTOS. `apura` sem `fmt:2` é campo órfão: o
-         `normalizar` o ignora com aviso, e o registro ficaria carregando uma
-         forma de apurar que ninguém honra. */
-      delete d.fmt; delete d.apura; delete d.cnv;
-      d.atualizadoEm = txt(agora);
-      gravar.push(d);
-    });
-    if (recusa) return { gravar: [], recusa: recusa };
-    /* ⚠ OU VOLTAM TODOS, OU NENHUM: deixar um `fmt:2` de pé mantém a obra em
-       modo "novo" e a volta não teria efeito nenhum — a pessoa veria os
-       números continuarem zerados depois de uma ação que disse tê-los
-       devolvido. */
-    if (gravar.length !== elegiveis.length) {
-      return { gravar: [], recusa: { motivo: "volta-parcial", msg: "A volta para a estimativa antiga vale para os " + elegiveis.length + " centros da obra de uma vez: com um só convertido, a obra continua na régua nova e os números não voltam." } };
-    }
-    return { gravar: gravar, recusa: null };
-  }
-
-  /* ------------------------------------------------------------------
-   * DIFERENÇA DE REVISÃO (§4.7.4) — nada muda sozinho
-   * ---------------------------------------------------------------- */
-  function diffRevisao(orcNovo, ccsDaObra, familia, opcoes) {
-    opcoes = opcoes || {};
-    var fam = mapaFamilia(familia);
-    if (orcNovo && txt(orcNovo.id)) fam[txt(orcNovo.id)] = true;
-    var avisos = [];
-    var novas = [], semCorrespondente = [], nomesMudaram = [], orcadoMudou = [];
-    if (!orcNovo || !arr(orcNovo.etapas).length) {
-      return { novas: [], semCorrespondente: [], nomes: [], orcado: [],
-        avisos: [{ tipo: "diff-sem-orcamento", msg: "O orçamento novo não tem etapas — não há o que comparar." }] };
-    }
-    var ccs = arr(ccsDaObra).filter(function (c) { return origemValida(c && c.origem) && naFamilia(c, fam); });
-    var obraId = txt(ccs.length ? ccs[0].obraId : opcoes.obraId);
-    var nums = numeracaoDe(orcNovo, opcoes);
-    var L = linhasDe(orcNovo, opcoes);
-    if (!L) avisos.push({ tipo: "diff-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado novo não foi calculado." });
-    var sol = soltosDaEtapa(orcNovo, opcoes);
-    var indice = indicePorNo(ccsDaObra, obraId, fam, orcNovo);
-
-    /* nós que existem no orçamento novo */
-    var noExiste = {}, nomeDoNo = {}, etapaDoNo = {};
-    arr(orcNovo.etapas).forEach(function (e) {
-      if (!e || !txt(e.id)) return;
-      noExiste[txt(e.id)] = true; nomeDoNo[txt(e.id)] = txt(e.nome); etapaDoNo[txt(e.id)] = txt(e.id);
-      arr(e.subetapas).forEach(function (s) {
-        if (!s || !txt(s.id)) return;
-        noExiste[txt(s.id)] = true; nomeDoNo[txt(s.id)] = txt(s.nome); etapaDoNo[txt(s.id)] = txt(e.id);
-      });
-    });
-
-    var temCC = {};
-    ccs.forEach(function (c) {
-      var o = c.origem, no = txt(o.s) || txt(o.e);
-      if (o.g) no = txt(o.e) + "|g";
-      temCC[no] = true;
-    });
-
-    /* bloco 1 — etapas/subetapas novas, sem centro */
-    arr(orcNovo.etapas).forEach(function (e) {
-      if (!e || !txt(e.id)) return;
-      var eid = txt(e.id);
-      var subs = arr(e.subetapas).filter(function (s) { return s && txt(s.id); });
-      if (indice.detalhada[eid]) {
-        subs.forEach(function (s) {
-          var sid = txt(s.id);
-          if (temCC[sid]) return;
-          novas.push({ etapaId: eid, subEtapaId: sid, no: sid, codigo: txt(nums.sub[sid]),
-            nome: tituloBR(s.nome), orcado: L && L.porId[sid] ? num(L.porId[sid].previsto, opcoes) : 0, marcada: true });
-        });
-        return;
-      }
-      if (temCC[eid]) return;
-      /* ⚠ ETAPA OPCIONAL FORA DA LINHA DE BASE NÃO NASCE MARCADA (K13).
-         Quem não gerou centro para a cobertura opcional não quer um a cada
-         revisão — e uma lista que vem toda marcada ensina a clicar em
-         [Aplicar] sem ler, que é como um centro indesejado entra. */
-      var opc = ehOpcional(e) && !naBase(eid, opcoes.base);
-      novas.push({ etapaId: eid, subEtapaId: "", no: eid, codigo: txt(nums.etapa[eid]),
-        nome: tituloBR(e.nome), orcado: L && L.porId[eid] ? num(L.porId[eid].previsto, opcoes) : 0,
-        opcional: ehOpcional(e), marcada: !opc });
-    });
-
-    /* blocos 2, 3 e 4 — sobre os centros que existem */
-    var temLanc = opcoes.temLancamento || null;
-    if (!temLanc) avisos.push({ tipo: "diff-sem-lancamentos", msg: "Não sei quais centros têm lançamento — nenhum vem marcado para desativar." });
-    ccs.forEach(function (c) {
-      var o = c.origem, e = txt(o.e), s = txt(o.s);
-      var no = s || e;
-      var existe = o.g ? !!noExiste[e] : !!noExiste[no];
-      if (!existe) {
-        /* ⚠ SEM CORRESPONDENTE NÃO É "PODE APAGAR". A etapa pode ter sido
-           dividida em duas com ids novos, e o gasto do ano continua neste
-           centro. Com lançamento, ele fica ATIVO e a marcação nasce desligada;
-           sem saber, também nasce desligada — a escolha é da pessoa. */
-        var comLanc = temLanc ? !!temLanc[txt(c.id)] : null;
-        semCorrespondente.push({ ccId: txt(c.id), codigo: txt(c.codigo), nome: txt(c.nome),
-          temLancamento: comLanc, marcada: comLanc === false });
-        return;
-      }
-      var nomeOrc = o.g ? nomeDoNo[e] : nomeDoNo[no];
-      var numOrc = o.g ? txt(nums.etapa[e]) : (s ? txt(nums.sub[s]) : txt(nums.etapa[e]));
-      /* ⚠ SÓ PROPÕE TROCAR O NOME SE A PESSOA NUNCA O MUDOU. `origem.nm`
-         guarda o nome que o orçamento tinha na geração; se o nome de hoje
-         ainda é o gerado a partir dele, o apelido é do sistema e pode seguir o
-         orçamento. Se ela renomeou, "Usar o nome do orçamento" nasce
-         desmarcada — renomear de volta apagaria o trabalho dela em silêncio. */
-      var aindaGerado = txt(c.nome) === tituloBR(txt(o.nm)) || txt(c.nome) === txt(o.nm);
-      if (txt(nomeOrc) && txt(o.nm) !== txt(nomeOrc)) {
-        nomesMudaram.push({ ccId: txt(c.id), de: txt(c.nome), para: tituloBR(nomeOrc),
-          codigoDe: txt(c.codigo), codigoPara: numOrc, marcada: aindaGerado });
-      } else if (numOrc && txt(c.codigo) && txt(c.codigo) !== numOrc && aindaGerado) {
-        nomesMudaram.push({ ccId: txt(c.id), de: txt(c.nome), para: txt(c.nome),
-          codigoDe: txt(c.codigo), codigoPara: numOrc, marcada: true });
-      }
-      var novoOrc = orcadoDe(c, { orc: orcNovo, familia: fam, linhas: L, indice: indice, soltos: sol, num: opcoes.num });
-      var antes = num(c.valorOrcado, opcoes);
-      if (Math.abs(novoOrc.valor - antes) > 0.005) {
-        orcadoMudou.push({ ccId: txt(c.id), codigo: txt(c.codigo), nome: txt(c.nome), de: antes, para: novoOrc.valor, fonte: novoOrc.fonte });
-      }
-    });
-
-    return { novas: novas, semCorrespondente: semCorrespondente, nomes: nomesMudaram, orcado: orcadoMudou,
-      indice: indice, avisos: avisos };
-  }
-
-  /* `aplicarDiff` devolve os registros a gravar do [Atualizar pelo orçamento].
-     ⚠ NUNCA reescreve `origem` (a identidade do centro) e NUNCA toca
-     lançamento: o que muda de centro é consequência do vínculo, e quem mostra
-     isso é `movimentos`. */
-  function aplicarDiff(diff, escolhas, orcNovo, obraId, agora, quem, ccsCrus, opcoes) {
-    escolhas = escolhas || {}; opcoes = opcoes || {};
-    if (temLeitura(ccsCrus)) return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura." } };
-    var porId = {};
-    arr(ccsCrus).forEach(function (c) { if (c && txt(c.id)) porId[txt(c.id)] = c; });
-    var gravar = [], raiz = txt(opcoes.raiz) || raizDaCadeia(orcNovo, opcoes.orcamentos) || txt(orcNovo && orcNovo.id);
-    var nums = numeracaoDe(orcNovo, opcoes), L = linhasDe(orcNovo, opcoes), sol = soltosDaEtapa(orcNovo, opcoes);
-
-    arr(diff && diff.novas).forEach(function (n) {
-      var marcada = (escolhas.novas && escolhas.novas[n.no] !== undefined) ? !!escolhas.novas[n.no] : !!n.marcada;
-      if (!marcada) return;
-      var nomeOrc = txt(n.nome);
-      var origem = { t: "orc", o: txt(orcNovo.id), r: raiz, e: txt(n.etapaId), s: txt(n.subEtapaId), g: 0,
-        n: txt(n.codigo), nm: nomeOrc };
-      var id = idGerado(obraId, origem);
-      if (porId[id]) return;   /* já existe com esse id: a porta é o id-ocupado da geração */
-      gravar.push(registroGerado({ idGerado: id, codigo: txt(n.codigo), nome: nomeOrc, orcado: n.orcado, origem: origem }, obraId, agora, quem));
-    });
-    arr(diff && diff.semCorrespondente).forEach(function (s) {
-      var marcada = (escolhas.desativar && escolhas.desativar[s.ccId] !== undefined) ? !!escolhas.desativar[s.ccId] : !!s.marcada;
-      if (!marcada) return;
-      var c = porId[s.ccId]; if (!c) return;
-      var d = cloneCC(c);
-      d.ativo = false; d.desativadoEm = txt(agora); d.desativadoPor = txt(quem); d.atualizadoEm = txt(agora);
-      gravar.push(d);
-    });
-    arr(diff && diff.nomes).forEach(function (nm) {
-      var marcada = (escolhas.nomes && escolhas.nomes[nm.ccId] !== undefined) ? !!escolhas.nomes[nm.ccId] : !!nm.marcada;
-      if (!marcada) return;
-      var c = porId[nm.ccId]; if (!c) return;
-      var d = cloneCC(c);
-      d.nome = txt(nm.para) || d.nome;
-      if (txt(nm.codigoPara)) d.codigo = txt(nm.codigoPara);
-      d.atualizadoEm = txt(agora);
-      gravar.push(d);
-    });
-    /* orçado: foto nova + carimbo de qual orçamento atualizou */
-    arr(diff && diff.orcado).forEach(function (o) {
-      var c = porId[o.ccId]; if (!c) return;
-      var ja = null, i;
-      for (i = 0; i < gravar.length; i++) if (txt(gravar[i].id) === txt(o.ccId)) ja = gravar[i];
-      var d = ja || cloneCC(c);
-      d.valorOrcado = Math.round(num(o.para) * 100) / 100;
-      d.atualizadoPeloOrc = { o: txt(orcNovo.id), em: txt(agora) };
-      d.atualizadoEm = txt(agora);
-      if (!ja) gravar.push(d);
-    });
-    void nums; void L; void sol;
-    return { gravar: gravar, recusa: null };
-  }
-
-  /* ------------------------------------------------------------------
-   * DOCUMENTO DE COMPRA (§1.8) — o único dono de `ccId`/`etapaId`
-   * ---------------------------------------------------------------- */
-  function doDocumento(objDoc, cc, ctx) {
-    ctx = ctx || {};
-    if (!obj(objDoc)) return { ok: false, recusa: "Documento inválido." };
-    var copia = !!ctx.copia;
-
-    if (!cc) {
-      delete objDoc.ccId; delete objDoc.etapaId;
-      return { ok: true, mudou: true, aviso: "" };
-    }
-    var ativo = !(cc.ativo === false || cc.ativo === 0 || cc.ativo === "0");
-    var atual = txt(objDoc.ccId) === txt(cc.id);
-    var outraObra = txt(cc.obraId) && txt(ctx.obraId) && txt(cc.obraId) !== txt(ctx.obraId);
-
-    /* ⚠ NA CÓPIA DA CADEIA (requisição → cotação → pedido) NUNCA SE RECUSA.
-       Recusar ali trava a criação do PEDIDO por causa de um centro que alguém
-       desativou meses depois — a pessoa fica sem conseguir comprar e o motivo
-       aparece num campo que ela nem estava olhando. O documento novo nasce SEM
-       centro e o recado diz exatamente isso (crítica D21). */
-    if (!ativo && !atual) {
-      if (copia) {
-        delete objDoc.ccId; delete objDoc.etapaId;
-        return { ok: true, mudou: true, aviso: "O centro " + (txt(cc.codigo) || txt(cc.nome)) + " está desativado — o documento novo nasceu sem centro." };
-      }
-      return { ok: false, recusa: "O centro " + (txt(cc.codigo) || txt(cc.nome)) + " está desativado. Reative-o ou escolha outro." };
-    }
-    if (outraObra) {
-      if (copia) {
-        delete objDoc.ccId; delete objDoc.etapaId;
-        return { ok: true, mudou: true, aviso: "O centro " + (txt(cc.codigo) || txt(cc.nome)) + " é de outra obra — o documento novo nasceu sem centro." };
-      }
-      return { ok: false, recusa: "O centro " + (txt(cc.codigo) || txt(cc.nome)) + " é de outra obra." };
-    }
-    /* ⚠ PEDIDO COM DESPESA VIVA NÃO SE REESCREVE POR AQUI. A despesa já está
-       no Financeiro com o carimbo do pedido; trocar o centro no documento
-       moveria o dinheiro sem passar pela confirmação de pago (D20, skill
-       `dinheiro` §4). A porta é [Mudar centro], que pergunta com o valor. */
-    if (!copia && ctx.despesaDoPedido) {
-      var d = ctx.despesaDoPedido;
-      return { ok: false, recusa: "Este pedido já tem despesa no Financeiro (" + fmt(d.valor) +
-        (txt(d.dataPgto) ? ", paga em " + txt(d.dataPgto) : "") + "). Use [Mudar centro] — ele pede a confirmação e não reescreve o pedido." };
-    }
-
-    objDoc.ccId = txt(cc.id);
-    var o = origemValida(cc.origem);
-    /* ⚠ `etapaId` DERIVA DO CENTRO, E SÓ DAQUI. Centro gerado leva o nó dele;
-       centro próprio ou da empresa não tem nó, e deixar o `etapaId` antigo
-       apontando para a etapa de outro centro mandaria a despesa da entrega
-       para uma etapa que ninguém escolheu. */
-    if (o) objDoc.etapaId = txt(o.s) || txt(o.e);
-    else delete objDoc.etapaId;
-    return { ok: true, mudou: true, aviso: "" };
-  }
-
-  /* ------------------------------------------------------------------
-   * RECRIAR (§4.7.6) — o centro apagado que ainda tem dinheiro apontando
-   * ---------------------------------------------------------------- */
-  function recriar(idSumido, obra, familia, orcs, agora, quem, opcoes) {
-    opcoes = opcoes || {};
-    var alvo = txt(idSumido), obraId = txt(obra && obra.id);
-    var fam = mapaFamilia(familia);
-    var lista = arr(orcs).filter(function (o) { return o && txt(o.id) && (!Object.keys(fam).length || fam[txt(o.id)]); });
-    var achado = null;
-    lista.forEach(function (o) {
-      if (achado) return;
-      var raiz = txt(opcoes.raiz) || raizDaCadeia(o, orcs);
-      var nums = numeracaoLocal(o);
-      var L = linhasDe(o, opcoes), sol = soltosDaEtapa(o, opcoes);
-      arr(o.etapas).forEach(function (e) {
-        if (achado || !e || !txt(e.id)) return;
-        var eid = txt(e.id);
-        var cands = [];
-        cands.push({ s: "", g: 0, nm: txt(e.nome), n: txt(nums.etapa[eid]), orcado: L && L.porId[eid] ? num(L.porId[eid].previsto, opcoes) : 0 });
-        cands.push({ s: "", g: 1, nm: txt(e.nome), n: txt(nums.etapa[eid]), orcado: num(sol[eid], opcoes) });
-        arr(e.subetapas).forEach(function (s) {
-          if (!s || !txt(s.id)) return;
-          cands.push({ s: txt(s.id), g: 0, nm: txt(s.nome), n: txt(nums.sub[txt(s.id)]),
-            orcado: L && L.porId[txt(s.id)] ? num(L.porId[txt(s.id)].previsto, opcoes) : 0 });
-        });
-        cands.forEach(function (c) {
-          if (achado) return;
-          var origem = { t: "orc", o: txt(o.id), r: raiz, e: eid, s: c.s, g: c.g, n: c.n, nm: c.nm };
-          if (idGerado(obraId, origem) !== alvo) return;
-          achado = registroGerado({ idGerado: alvo, codigo: c.n, nome: tituloBR(c.nm), orcado: c.orcado, origem: origem }, obraId, agora, quem);
-        });
-      });
-    });
-    if (achado) return { cc: achado, refeito: true, msg: "O centro foi refeito a partir do orçamento, com o nome e a numeração de lá.", avisos: [] };
-
-    /* ⚠ O NOME ORIGINAL MORREU COM A LÁPIDE, E O APP NÃO O INVENTA.
-       Sem correspondência no orçamento, nasce um centro PRÓPRIO com o mesmo
-       id (para o dinheiro voltar a apontar para algo) e um nome que diz a
-       verdade: o que aconteceu, e que a pessoa pode renomear. */
-    return {
-      cc: { id: alvo, codigo: "?", nome: "centro apagado (id " + alvo.slice(0, 6) + "…)", tipo: "direto",
-        obraId: obraId, valorOrcado: 0, obs: "", fmt: 2, apura: "lanc",
-        criadoEm: txt(agora), atualizadoEm: txt(agora) },
-      refeito: false,
-      msg: "Não achei este centro em nenhum orçamento da obra. Ele volta como centro próprio, com o mesmo id, e você pode dar o nome — o nome original foi apagado junto com o centro.",
-      avisos: [{ tipo: "recriar-sem-origem", msg: "Centro recriado sem origem no orçamento." }]
-    };
-  }
-
-  /* ------------------------------------------------------------------
-   * ARQUIVAR (§4.7.5) — libera espaço sem mudar número nenhum
-   * ---------------------------------------------------------------- */
-  function arquivar(ccsDaObra, ctx, agora) {
-    ctx = ctx || {};
-    var gravar = [], avisos = [], antes = 0, depois = 0;
-    if (temLeitura(ccsDaObra)) return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura." }, avisos: [] };
-    arr(ccsDaObra).forEach(function (c) {
-      if (!c || !origemValida(c.origem)) return;          /* só o gerado arquiva: o próprio não tem o que perder */
-      if (num(c.arq) === 1) return;                       /* já arquivado */
-      antes += bytes(c) + 1;
-      /* ⚠ O ORÇADO VIRA FOTO, E A FOTO TEM DE SER O NÚMERO QUE ESTÁ NA TELA.
-         Depois de arquivar, `orcadoDe` lê `valorOrcado` (o orçamento pode nem
-         estar mais neste aparelho). Se a foto ficasse com o valor antigo, o
-         KPI "Orçado" mudaria no clique de um botão que promete não mudar
-         número nenhum. Sem como calcular o vivo, o valor ANTIGO fica e o aviso
-         diz isso — nunca um zero. */
-      var vivo = null;
-      if (ctx.orc) {
-        var r = orcadoDe(c, ctx);
-        if (r.fonte === "vivo" || r.fonte === "substituido") vivo = r.valor;
-      }
-      if (vivo === null) avisos.push({ tipo: "arquivar-sem-orcado-vivo", msg: "O orçamento não está neste aparelho — o centro " + (txt(c.codigo) || txt(c.id)) + " foi arquivado com o valor orçado que já estava gravado." });
-
-      var d = cloneCC(c);
-      d.arq = 1;
-      d.valorOrcado = vivo === null ? Math.round(num(c.valorOrcado, ctx) * 100) / 100 : Math.round(vivo * 100) / 100;
-      delete d.obs; delete d.desativadoPor; delete d.atualizadoPeloOrc;
-      if (d.origem) { delete d.origem.o; delete d.origem.n; delete d.origem.nm; delete d.origem.em; delete d.origem.por; }
-      d.fmt = 2;
-      if (d.apura !== "lanc" && d.apura !== "obra") d.apura = "lanc";
-      d.atualizadoEm = txt(agora);
-      depois += bytes(d) + 1;
-      gravar.push(d);
-    });
-    /* ⚠ `liberado` PODE SER NEGATIVO, E A TELA PRECISA SABER.
-       Arquivar tira campos, mas acrescenta `arq` e mexe no `atualizadoEm`: um
-       centro que já estava enxuto (sem observação, sem quem desativou) CRESCE
-       ao ser arquivado. Devolver `Math.max(0, …)` faria a porta prometer
-       "libera 0 KB" num caso em que ela na verdade GASTA — e a instalação que
-       está batendo no teto arquivaria tudo e continuaria travada, agora sem
-       saber por quê. */
-    if (gravar.length && depois > antes) {
-      avisos.push({ tipo: "arquivar-nao-libera", msg: "Estes centros já estão enxutos: arquivar não libera espaço (gastaria " + (depois - antes) + " bytes). Para liberar, a porta é [Excluir centros sem uso]." });
-    }
-    return { gravar: gravar, recusa: null, bytesAntes: antes, bytesDepois: depois,
-      liberado: antes - depois, avisos: avisos };
-  }
-
-  /* ------------------------------------------------------------------
-   * OPÇÕES DOS SELECTS DE CENTRO (§1.15-4 e §4.10)
-   *
-   * ⚠ SELECT QUE NÃO SABE REPRESENTAR O VALOR GRAVADO APAGA O VALOR.
-   * Já aconteceu nesta base: o formulário regrava o registro a partir do que o
-   * select mostra, e um centro apagado (ou de outra obra) que não tem opção
-   * some do documento no primeiro save — sem ninguém tocar naquele campo.
-   * Por isso a opção que PRESERVA nasce aqui, junto com a lista.
-   * ---------------------------------------------------------------- */
-  function optsDados(ccsCrus, obraId, atualId, ctx) {
-    ctx = ctx || {};
-    var fam = mapaFamilia(ctx.familia);
-    var opts = [], avisos = [], vistos = {};
-    var alvo = txt(obraId), atual = txt(atualId);
-
-    var primeira = { v: "", t: "— sem centro de custo —", fonte: "" };
-    if (ctx.efetivo && txt(ctx.efetivo.texto)) primeira = { v: "", t: txt(ctx.efetivo.texto), fonte: txt(ctx.efetivo.fonte) };
-    opts.push(primeira);
-
-    var porId = {};
-    arr(ccsCrus).forEach(function (c) { if (c && txt(c.id)) porId[txt(c.id)] = c; });
-
-    arr(ccsCrus).forEach(function (c) {
-      if (!c || !txt(c.id)) return;
-      var meu = txt(c.obraId) === alvo;
-      var daEmpresa = !txt(c.obraId);
-      if (!meu && !(daEmpresa && ctx.podeEmpresa !== false)) return;
-      var ativo = !(c.ativo === false || c.ativo === 0 || c.ativo === "0");
-      if (!ativo && txt(c.id) !== atual) return;      /* desativado só aparece se for o atual */
-      if (num(c.arq) === 1 && txt(c.id) !== atual) return;
-      var rot = (txt(c.codigo) ? txt(c.codigo) + " " : "") + txt(c.nome);
-      if (!ativo) rot += " (desativado)";
-      if (daEmpresa && alvo) rot += " (centro da empresa)";
-      vistos[txt(c.id)] = true;
-      opts.push({ v: txt(c.id), t: rot, sel: txt(c.id) === atual });
-    });
-
-    /* a opção que PRESERVA o valor gravado */
-    if (atual && !vistos[atual]) {
-      var c2 = porId[atual];
-      if (!c2) {
-        opts.push({ v: atual, t: "(centro apagado — id " + atual.slice(0, 6) + "…, não foi apagado do documento)", sel: true, preserva: true });
-        avisos.push({ tipo: "destino-sumiu", msg: "O centro gravado neste documento não existe mais na lista." });
-      } else {
-        opts.push({ v: atual, t: (txt(c2.codigo) || txt(c2.nome)) + " (de outra obra)", sel: true, preserva: true });
-        avisos.push({ tipo: "destino-outra-obra", msg: "O centro gravado neste documento é de outra obra." });
-      }
-    }
-
-    /* decisão em partes: só leitura, com a porta [Mudar] */
-    var dec = obj(ctx.decisao);
-    if (dec && arr(dec.pt).length) {
-      opts = [{ v: "__partes__", t: "Dividido em " + arr(dec.pt).length + " centros", sel: true, ro: true }];
-    } else if (dec && txt(dec.cc)) {
-      var marcou = false;
-      opts.forEach(function (o) { o.sel = txt(o.v) === txt(dec.cc); if (o.sel) marcou = true; });
-      if (marcou) {
-        opts.forEach(function (o) {
-          if (!o.sel) return;
-          if (txt(dec.por) || txt(dec.em)) o.t += " (decidido por " + (txt(dec.por) || "alguém") + (txt(dec.em) ? " em " + txt(dec.em) : "") + ")";
-        });
-      }
-    }
-
-    /* ⚠ "DECIDIR DEPOIS (FILA)" SÓ APARECE QUANDO HÁ DECISÃO A DESFAZER.
-       Oferecer "mandar para a fila" num documento que nunca teve decisão é
-       oferecer um botão que não faz nada — e o próximo clique ensina que a
-       tela mente. */
-    if (ctx.incluirFila && dec) opts.push({ v: "__fila__", t: "— decidir depois (fila) —" });
-
-    void fam;
-    return { opts: opts, avisos: avisos };
-  }
-
-  /* ------------------------------------------------------------------ */
-  var CentroCusto = {
-    /* identidade */
-    idGerado: idGerado,
-    chaveGerado: chaveGerado,
-    /* leitura do legado */
-    modoDaObra: modoDaObra,
-    normalizar: normalizar,
-    apontaPara: apontaPara,
-    abracaAObra: abracaAObra,
-    /* orçamento */
-    noDoItem: noDoItem,
-    indicePorNo: indicePorNo,
-    centroDoNo: centroDoNo,
-    orcadoDe: orcadoDe,
-    natureza: natureza,
-    /* geração e manutenção */
-    previa: previa,
-    movimentos: movimentos,
-    aplicarPrevia: aplicarPrevia,
-    converter: converter,
-    podeDesconverter: podeDesconverter,
-    desconverter: desconverter,
-    diffRevisao: diffRevisao,
-    aplicarDiff: aplicarDiff,
-    doDocumento: doDocumento,
-    recriar: recriar,
-    arquivar: arquivar,
-    optsDados: optsDados,
-    /* tetos de nuvem */
-    TETO_CC_BYTES: TETO_CC_BYTES,
-    TETO_REGRAS: TETO_REGRAS,
-    TETO_REGRAS_BYTES: TETO_REGRAS_BYTES,
-    TETO_APROP: TETO_APROP,
-    TETO_APROP_BYTES: TETO_APROP_BYTES,
-    cabe: cabe,
-    bytes: bytes,
-    /* auxiliares expostos de propósito: o agente usa a MESMA régua de divisão
-       e a MESMA leitura de origem, em vez de escrever a dele */
-    dividirCentavos: dividirCentavos,
-    origemValida: origemValida,
-    tituloBR: tituloBR,
-    raizDaCadeia: raizDaCadeia,
-    _fnv1a32hex: fnv1a32hex,
-    _djb2hex: djb2hex,
-    _soltosDaEtapa: soltosDaEtapa,
-    _numeracao: numeracaoLocal
-  };
-
-  global.CentroCusto = CentroCusto;
-  if (typeof module !== "undefined" && module.exports) module.exports = CentroCusto;
+/*RA:5d499cd7e6fddc834398eb8d3b17c799:4180912f39f692e84ad84da776f88c32*/
+(function (a) {
+"use strict";
+function b(pa) { return Array.isArray(pa) ? pa : []; }
+function c(pa) { return String(pa == null ? "" : pa).trim(); }
+function d(pa) { return (pa && typeof pa === "object" && !Array.isArray(pa)) ? pa : null; }
+function e(pa, qa) {
+if (typeof pa === "number") return isFinite(pa) ? pa : 0;
+if (pa == null || pa === "") return 0;
+var ra = (qa && typeof qa.num === "function") ? qa.num
+: ((typeof Util !== "undefined" && Util && typeof Util.num === "function") ? Util.num : null);
+if (ra) { var sa = ra(pa); return (typeof sa === "number" && isFinite(sa)) ? sa : 0; }
+var ta = String(pa).trim();
+if (/^-?\d+(\.\d+)?$/.test(ta)) { var ua = parseFloat(ta); return isFinite(ua) ? ua : 0; }
+return 0;
+}
+function f(pa, qa) {
+if (pa == null || pa === "" || typeof pa === "number") return false;
+if (qa && typeof qa.num === "function") return false;
+if (typeof Util !== "undefined" && Util && typeof Util.num === "function") return false;
+return !/^-?\d+(\.\d+)?$/.test(String(pa).trim());
+}
+function g(pa, qa) { return Math.round(e(pa, qa) * 100); }
+function h(pa) {
+var qa = Math.abs(e(pa)), ra = qa.toFixed(2).split(".");
+return "R$ " + (e(pa) < 0 ? "-" : "") + ra[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + ra[1];
+}
+function i(pa) {
+var qa = pa / 1024;
+return (qa >= 100 ? Math.round(qa) : Math.round(qa * 10) / 10).toString().replace(".", ",") + " KB";
+}
+function j(pa) { return unescape(encodeURIComponent(String(pa == null ? "" : pa))).length; }
+function k(pa) { return j(typeof pa === "string" ? pa : JSON.stringify(pa === undefined ? null : pa)); }
+function l(pa) {
+var qa = 0x811c9dc5, ra, sa = unescape(encodeURIComponent(String(pa)));
+for (ra = 0; ra < sa.length; ra++) {
+qa ^= sa.charCodeAt(ra);
+qa = (qa + ((qa << 1) + (qa << 4) + (qa << 7) + (qa << 8) + (qa << 24))) >>> 0;
+}
+return ("0000000" + (qa >>> 0).toString(16)).slice(-8);
+}
+function m(pa) {
+var qa = 5381, ra, sa = unescape(encodeURIComponent(String(pa)));
+for (ra = 0; ra < sa.length; ra++) qa = (((qa << 5) + qa) + sa.charCodeAt(ra)) >>> 0;
+return ("0000000" + (qa >>> 0).toString(16)).slice(-8);
+}
+function n(pa, qa) {
+var ra = d(qa) || {};
+return c(pa) + "|" + c(ra.r) + "|" + (c(ra.s) || c(ra.e)) + (ra.g ? "|g" : "");
+}
+function o(pa, qa) {
+var ra = n(pa, qa);
+return "cc" + l(ra) + m(ra);
+}
+var p = 750 * 1024;
+var q = 1000;
+var r = 650 * 1024;
+var s = 2000;
+var t = 650 * 1024;
+var u = {
+centrocusto: { bytes: p, n: 0, rot: "a lista de centros de custo da empresa",
+portas: ["Gerar por etapa", "Arquivar os centros das obras concluídas", "Excluir centros sem uso"] },
+cc_regras: { bytes: r, n: q, rot: "as regras de centro de custo da empresa",
+portas: ["Encerrar as regras que não decidem nada há 6 meses"] },
+cc_aprop: { bytes: t, n: s, rot: "as decisões de centro de custo da empresa",
+portas: ["Transformar decisões repetidas em regras", "Limpar decisões de documentos excluídos"] }
+};
+function v(pa, qa, ra) {
+var sa = u[pa];
+if (!sa) return { cabe: true, msg: "", avisos: [{ tipo: "teto-desconhecido", msg: "Entidade sem teto declarado: " + c(pa) }] };
+var ta = b(qa);
+var ua = k(ta);
+var va = {};
+ta.forEach(function (Da) { if (Da && c(Da.id)) va[c(Da.id)] = Da; });
+var wa = 0, xa = 0;
+if (typeof ra === "number") wa = ra;
+else b(ra).forEach(function (Da) {
+var Ea = va[c(Da && Da.id)];
+if (Ea) wa += k(Da) - k(Ea);
+else { wa += k(Da) + 1; xa++; }
+});
+if (wa < 0) wa = 0;
+var ya = ua + wa;
+var za = ta.length;
+var Aa = za + xa;
+var Ba = ya > sa.bytes || (sa.n > 0 && Aa > sa.n);
+var Ca = "";
+if (Ba) {
+Ca = "Não gravei: " + sa.rot + " passaria de " + i(sa.bytes) +
+" (hoje " + i(ua) + " + " + i(wa) + " destes " + xa + " registros).";
+if (pa === "centrocusto") Ca += " Desativar um centro não libera espaço.";
+if (sa.n > 0 && Aa > sa.n) Ca += " (limite de " + sa.n + " registros; ficariam " + Aa + ")";
+}
+return {
+cabe: !Ba, entidade: pa, teto: sa.bytes, tetoN: sa.n,
+bytesAntes: ua, bytesNovos: wa, bytesDepois: ya,
+n: za, nNovos: xa, nDepois: Aa,
+msg: Ca, portas: Ba ? sa.portas.slice(0) : []
+};
+}
+function w(pa, qa) {
+var ra = Math.round(e(pa));
+var sa = b(qa).map(function (Ea) { return Math.max(0, e(Ea)); });
+var ta = 0, ua;
+for (ua = 0; ua < sa.length; ua++) ta += sa[ua];
+if (!sa.length) return { ok: false, partes: [], motivo: "sem-partes" };
+if (!(ta > 0)) return { ok: false, partes: [], motivo: "pesos-zerados" };
+var va = [], wa = ra, xa = ra < 0 ? -1 : 1, ya = Math.abs(ra);
+for (ua = 0; ua < sa.length; ua++) va.push(Math.floor(ya * sa[ua] / ta));
+var za = 0;
+for (ua = 0; ua < va.length; ua++) za += va[ua];
+var Aa = ya - za;
+var Ba = [];
+for (ua = 0; ua < sa.length; ua++) Ba.push(ua);
+Ba.sort(function (Ea, Fa) { return sa[Fa] - sa[Ea] || Ea - Fa; });
+for (ua = 0; ua < Aa; ua++) va[Ba[ua % Ba.length]] += 1;
+var Ca = [], Da = 0;
+for (ua = 0; ua < va.length; ua++) { Ca.push(xa * va[ua]); Da += xa * va[ua]; }
+wa = ra - Da;
+return { ok: wa === 0, partes: Ca, soma: Da, motivo: wa === 0 ? "" : "nao-fecha" };
+}
+function x(pa) { return pa && e(pa.fmt) === 2; }
+function y(pa, qa) {
+var ra = c(qa);
+return b(pa).filter(function (sa) { return sa && c(sa.obraId) === ra; });
+}
+function z(pa, qa) {
+var ra = y(qa, pa);
+var sa = [], ta = [], ua;
+for (ua = 0; ua < ra.length; ua++) (x(ra[ua]) ? sa : ta).push(ra[ua]);
+var va = "";
+for (ua = 0; ua < sa.length; ua++) {
+var wa = c(sa[ua].criadoEm);
+if (wa && (!va || wa < va)) va = wa;
+}
+var xa;
+if (sa.length) xa = "novo";
+else if (!ta.length) xa = "sem-centros";
+else if (!c(pa)) xa = "sem-centros";
+else if (ta.length === 1) xa = "legado-cabecalho";
+else xa = "legado-rateio";
+return { modo: xa, legados: ta.length, novos: sa.length, adocaoEm: va };
+}
+function A(pa) {
+var qa = d(pa);
+if (!qa) return null;
+if (c(qa.t) !== "orc") return null;
+if (!c(qa.e)) return null;
+return qa;
+}
+function B(pa) {
+var qa = {}, ra;
+for (ra in pa) if (Object.prototype.hasOwnProperty.call(pa, ra)) qa[ra] = pa[ra];
+var sa = d(pa && pa.origem);
+if (sa) { var ta = {}, ua; for (ua in sa) if (Object.prototype.hasOwnProperty.call(sa, ua)) ta[ua] = sa[ua]; qa.origem = ta; }
+return qa;
+}
+function C(pa, qa) {
+var ra = [];
+if (!d(pa)) return { _leitura: 1, _avisos: [{ tipo: "cc-registro-invalido", msg: "Registro de centro de custo ilegível." }] };
+var sa = B(pa);
+sa._leitura = 1;
+var ta = A(pa.origem);
+if (pa.origem != null && !ta) {
+ra.push({ tipo: "cc-origem-invalida", msg: "O centro " + (c(pa.codigo) || c(pa.id)) + " tem uma origem ilegível — lido como centro próprio." });
+delete sa.origem;
+}
+sa._gerado = !!ta;
+sa._arquivado = e(pa.arq) === 1;
+sa._ativo = !(pa.ativo === false || pa.ativo === 0 || pa.ativo === "0");
+var ua = !!c(pa.obraId);
+var va = c(pa.apura);
+if (va && va !== "lanc" && va !== "obra") { ra.push({ tipo: "cc-apura-desconhecido", msg: "Forma de apurar desconhecida (" + va + ") — lida como ausente." }); va = ""; }
+if (va && !x(pa)) {
+ra.push({ tipo: "cc-apura-sem-fmt", msg: "O centro " + (c(pa.codigo) || c(pa.id)) + " tem forma de apurar sem a marca de versão — ignorada." });
+va = "";
+}
+if (va) sa.apura = va;
+else if (!ua) sa.apura = "lanc";
+else if (qa === "legado-cabecalho") sa.apura = "obra";
+else if (qa === "legado-rateio") sa.apura = "rateio";
+else sa.apura = "lanc";
+sa._avisos = ra;
+return sa;
+}
+function D(pa, qa) {
+var ra = c(qa);
+if (!ra || !pa || typeof pa !== "object") return false;
+if (c(pa.cc) === ra) return true;
+var sa, ta = b(pa.pt);
+for (sa = 0; sa < ta.length; sa++) if (ta[sa] && c(ta[sa].c) === ra) return true;
+var ua = d(pa.rs);
+if (ua) {
+if (c(ua.c) === ra) return true;
+var va = b(ua.pt);
+for (sa = 0; sa < va.length; sa++) if (va[sa] && c(va[sa].c) === ra) return true;
+}
+return false;
+}
+function E(pa, qa, ra) {
+var sa = y(qa, pa);
+if (!sa.length) return null;
+var ta = null;
+for (var ua = 0; ua < sa.length; ua++) {
+if (C(sa[ua], ra).apura !== "obra") return null;
+if (ta) return null;
+ta = sa[ua];
+}
+return ta;
+}
+function F(pa) {
+var qa = {};
+b(pa && pa.subetapas).forEach(function (ra) { if (ra && c(ra.id)) qa[c(ra.id)] = ra; });
+return qa;
+}
+function G(pa) {
+var qa = {};
+b(pa && pa.etapas).forEach(function (ra) {
+if (!ra || !c(ra.id)) return;
+var sa = F(ra);
+b(ra.itens).forEach(function (ta) {
+if (!ta || !c(ta.id)) return;
+var ua = c(ta.subEtapaId);
+qa[c(ta.id)] = { etapaId: c(ra.id), subEtapaId: (ua && sa[ua]) ? ua : "" };
+});
+});
+return qa;
+}
+var H = { orc: null, assin: "", mapa: null };
+function I(pa) {
+var qa = 0;
+b(pa && pa.etapas).forEach(function (ra) { qa += b(ra && ra.itens).length + b(ra && ra.subetapas).length; });
+return b(pa && pa.etapas).length + ":" + qa + ":" + c(pa && pa.atualizadoEm);
+}
+function J(pa) {
+var qa = I(pa);
+if (H.orc === pa && H.assin === qa && H.mapa) return H.mapa;
+var ra = G(pa);
+H = { orc: pa, assin: qa, mapa: ra };
+return ra;
+}
+function K(pa) {
+var qa = {}, ra = {}, sa = {}, ta = {}, ua = {};
+b(pa && pa.etapas).forEach(function (va, wa) {
+if (!va || !c(va.id)) return;
+var xa = c(va.id);
+qa[xa] = String(wa + 1);
+ua[xa] = wa;
+var ya = F(va), za = 0, Aa = {};
+b(va.subetapas).forEach(function (Ca) { if (Ca && c(Ca.id)) Aa[c(Ca.id)] = 0; });
+b(va.itens).forEach(function (Ca) {
+var Da = c(Ca && Ca.subEtapaId);
+if (Da && ya[Da]) Aa[Da]++; else za++;
+});
+sa[xa] = za;
+var Ba = za;
+b(va.subetapas).forEach(function (Ca) {
+if (!Ca || !c(Ca.id)) return;
+var Da = c(Ca.id);
+ta[Da] = xa;
+if (Aa[Da]) { Ba++; ra[Da] = String(wa + 1) + "." + Ba; } else ra[Da] = "";
+});
+});
+return { etapa: qa, sub: ra, soltos: sa, raizDe: ta, idx: ua };
+}
+function L(pa, qa) {
+var ra = K(pa);
+var sa = b(qa && qa.linhasOrc);
+if (!sa.length) return ra;
+sa.forEach(function (ta) {
+if (!ta) return;
+var ua = c(ta.etapaId), va = c(ta.subEtapaId);
+if (va && c(ta.subNumero)) ra.sub[va] = c(ta.subNumero);
+if (ua && ra.etapa[ua] === undefined) ra.etapa[ua] = "";
+});
+return ra;
+}
+function M(pa, qa) {
+var ra = {};
+b(pa && pa.etapas).forEach(function (sa) {
+if (!sa || !c(sa.id)) return;
+var ta = F(sa), ua = 0;
+b(sa.itens).forEach(function (va) {
+var wa = c(va && va.subEtapaId);
+if (wa && ta[wa]) return;
+ua += e(va && va.quantidade, qa) * e(va && va.custoUnitario, qa);
+});
+ra[c(sa.id)] = ua;
+});
+return ra;
+}
+function N(pa, qa) {
+if (qa && qa.linhas) {
+if (qa.linhas.porId) return qa.linhas;
+return { porId: qa.linhas, linhas: [] };
+}
+if (typeof CustoEtapa !== "undefined" && CustoEtapa && CustoEtapa._montarLinhas && pa) {
+return CustoEtapa._montarLinhas(pa);
+}
+return null;
+}
+function O(pa) {
+var qa = {};
+if (!pa) return qa;
+if (Array.isArray(pa)) { pa.forEach(function (sa) { if (c(sa)) qa[c(sa)] = true; }); return qa; }
+if (typeof pa === "object") { var ra; for (ra in pa) if (Object.prototype.hasOwnProperty.call(pa, ra) && pa[ra]) qa[c(ra)] = true; }
+return qa;
+}
+function P(pa, qa) {
+var ra = A(pa && pa.origem);
+if (!ra) return false;
+var sa = c(ra.o) || c(ra.r);
+if (!sa) return false;
+return !!qa[sa];
+}
+function Q(pa, qa, ra, sa) {
+var ta = O(ra);
+var ua = {}, va = {}, wa = {}, xa = {}, ya = {},
+za = {}, Aa = {}, Ba = {}, Ca = [];
+var Da = y(pa, qa).filter(function (Ja) { return A(Ja.origem) && P(Ja, ta); });
+Da.forEach(function (Ja) {
+var Ka = Ja.origem;
+if (c(Ka.s)) wa[c(Ka.e)] = true;
+});
+function Ea(Ja) { return !(Ja.ativo === false || Ja.ativo === 0 || Ja.ativo === "0"); }
+function Fa(Ja, Ka, La, Ma) {
+if (!Ba[La]) Ba[La] = [];
+Ba[La].push(Ma);
+var Na = Ba[La].filter(Ea);
+if (Na.length > 1) {
+za[La] = Na.map(function (Oa) { return c(Oa.id); });
+Ja[Ka] = null;
+return;
+}
+Ja[Ka] = Na.length ? Na[0] : (Ja[Ka] || Ma);
+}
+Da.forEach(function (Ja) {
+var Ka = Ja.origem, La = c(Ka.e), Ma = c(Ka.s);
+if (Ma) { Fa(ua, Ma, "n:" + Ma, Ja); return; }
+if (Ka.g) { Fa(va, La, "g:" + La, Ja); return; }
+if (wa[La]) { Fa(xa, La, "i:" + La, Ja); return; }
+Fa(ua, La, "n:" + La, Ja);
+});
+var Ga;
+for (Ga in xa) {
+if (!Object.prototype.hasOwnProperty.call(xa, Ga)) continue;
+var Ha = xa[Ga];
+if (!Ha) continue;
+if (va[Ga]) { Aa[c(Ha.id)] = true; }
+else { ya[Ga] = Ha; va[Ga] = Ha; }
+}
+var Ia = sa ? K(sa).raizDe : {};
+if (!sa) Ca.push({ tipo: "indice-sem-orcamento", msg: "O orçamento não veio: uma subetapa sem centro próprio não sobe para a etapa." });
+return {
+porNo: ua, geral: va, detalhada: wa, inteira: xa,
+inteiraEmDetalhada: ya, substituido: Aa,
+duplicados: za, raizDe: Ia, avisos: Ca
+};
+}
+function R(pa, qa) {
+var ra = c(qa);
+if (!pa || !ra) return { cc: null, motivo: "etapa-sem-centro" };
+var sa = !!pa.detalhada[ra];
+if (!sa) {
+if (pa.duplicados["n:" + ra]) return { cc: null, motivo: "no-dois-centros", ids: pa.duplicados["n:" + ra] };
+if (pa.porNo[ra]) return { cc: pa.porNo[ra], motivo: "" };
+}
+var ta = c(pa.raizDe && pa.raizDe[ra]);
+if (ta && ta !== ra && !pa.detalhada[ta]) {
+if (pa.duplicados["n:" + ta]) return { cc: null, motivo: "no-dois-centros", ids: pa.duplicados["n:" + ta] };
+if (pa.porNo[ta]) return { cc: pa.porNo[ta], motivo: "" };
+}
+if (sa) {
+if (pa.duplicados["g:" + ra]) return { cc: null, motivo: "no-dois-centros", ids: pa.duplicados["g:" + ra] };
+if (pa.geral[ra]) return { cc: pa.geral[ra], motivo: "" };
+}
+return { cc: null, motivo: "etapa-sem-centro" };
+}
+function S(pa, qa) {
+qa = qa || {};
+var ra = e(pa && pa.valorOrcado, qa);
+var sa = [];
+if (f(pa && pa.valorOrcado, qa)) sa.push({ tipo: "cc-orcado-ilegivel", msg: "O valor orçado do centro " + c(pa && pa.codigo) + " não pôde ser lido com segurança — lido como zero." });
+if (!qa.orc || e(pa && pa.arq) === 1) return { valor: ra, fonte: "foto", avisos: sa };
+var ta = A(pa && pa.origem);
+if (!ta) return { valor: ra, fonte: "digitado", avisos: sa };
+var ua = O(qa.familia);
+if (!P(pa, ua)) return { valor: ra, fonte: "origem-fora-da-obra", avisos: sa };
+if (qa.indice && qa.indice.substituido && qa.indice.substituido[c(pa.id)]) {
+return { valor: 0, fonte: "substituido", avisos: sa };
+}
+var va = N(qa.orc, qa);
+if (!va) { sa.push({ tipo: "cc-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado saiu da foto." }); return { valor: ra, fonte: "foto", avisos: sa }; }
+var wa = c(ta.e), xa = c(ta.s);
+var ya = !!(qa.indice && qa.indice.detalhada && qa.indice.detalhada[wa]);
+var za = !!ta.g || (!xa && ya);
+if (za) {
+if (!va.porId[wa]) return { valor: 0, fonte: "sem-correspondente", avisos: sa };
+var Aa = qa.soltos || M(qa.orc, qa);
+return { valor: e(Aa[wa], qa), fonte: "vivo", avisos: sa };
+}
+var Ba = va.porId[xa || wa];
+if (!Ba) return { valor: 0, fonte: "sem-correspondente", avisos: sa };
+return { valor: e(Ba.previsto, qa), fonte: "vivo", avisos: sa };
+}
+function T(pa, qa) {
+qa = qa || {};
+var ra = (typeof qa.repartir === "function") ? qa.repartir
+: ((typeof Orcamento !== "undefined" && Orcamento && typeof Orcamento.repartirCusto === "function") ? function (Ca, Da) { return Orcamento.repartirCusto(Ca, Da); } : null);
+var sa = { mo: 0, mat: 0, eq: 0, total: 0, fonte: "indisponivel", avisos: [{ tipo: "natureza-sem-regua", msg: "A divisão entre mão de obra, material e equipamento não foi calculada (o motor do orçamento não carregou)." }] };
+if (!ra || !qa.orc) return sa;
+var ta = A(pa && pa.origem);
+if (!ta) return { mo: 0, mat: 0, eq: 0, total: 0, fonte: "sem-origem", avisos: [] };
+var ua = c(ta.e), va = c(ta.s);
+var wa = !!(qa.indice && qa.indice.detalhada && qa.indice.detalhada[ua]);
+var xa = !!ta.g || (!va && wa);
+var ya = null;
+b(qa.orc.etapas).forEach(function (Ca) { if (Ca && c(Ca.id) === ua) ya = Ca; });
+if (!ya) return { mo: 0, mat: 0, eq: 0, total: 0, fonte: "sem-correspondente", avisos: [] };
+var za = F(ya), Aa = { mo: 0, mat: 0, eq: 0, total: 0 }, Ba = 0;
+b(ya.itens).forEach(function (Ca) {
+var Da = c(Ca && Ca.subEtapaId);
+var Ea = (Da && za[Da]) ? Da : "";
+if (xa) { if (Ea) return; }
+else if (va) { if (Ea !== va) return; }
+var Fa = e(Ca && Ca.quantidade, qa) * e(Ca && Ca.custoUnitario, qa);
+Aa.total += Fa;
+var Ga = ra(Ca, Fa);
+if (!Ga) { Ba += Fa; return; }
+Aa.mo += e(Ga.mo, qa); Aa.mat += e(Ga.mat, qa); Aa.eq += e(Ga.eq, qa);
+});
+Aa.fonte = "vivo";
+Aa.semParcela = Ba;
+Aa.avisos = Ba > 0.005
+? [{ tipo: "natureza-item-sem-parcela", msg: h(Ba) + " estão em itens sem mão de obra, material e equipamento discriminados." }]
+: [];
+return Aa;
+}
+var U = { de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1, em: 1, com: 1, para: 1, "a": 1, "o": 1, "no": 1, "na": 1 };
+function V(pa) {
+var qa = c(pa);
+if (!qa) return "";
+var ra = qa.toLowerCase().split(/(\s+)/);
+var sa = "", ta = true;
+ra.forEach(function (ua) {
+if (/^\s+$/.test(ua) || !ua) { sa += ua; return; }
+if (!ta && U[ua]) { sa += ua; return; }
+sa += ua.charAt(0).toUpperCase() + ua.slice(1);
+ta = false;
+});
+return sa;
+}
+function W(pa) { return !!(pa && pa.opcional); }
+function X(pa, qa) {
+if (!qa) return false;
+if (Array.isArray(qa)) return qa.indexOf(c(pa)) >= 0;
+if (typeof qa === "object") {
+if (qa.etapas) return X(pa, qa.etapas);
+return !!qa[c(pa)];
+}
+return false;
+}
+function Y(pa, qa) {
+var ra = {};
+b(qa).forEach(function (wa) { if (wa && c(wa.id)) ra[c(wa.id)] = wa; });
+var sa = pa, ta = 0, ua = {};
+while (sa && c(sa.revisaoDe) && ta < 5000) {
+if (ua[c(sa.id)]) break;
+ua[c(sa.id)] = true;
+var va = ra[c(sa.revisaoDe)];
+if (!va) return c(sa.revisaoDe);
+sa = va; ta++;
+}
+return c(sa && sa.id) || c(pa && pa.id);
+}
+function Z(pa, qa, ra, sa) {
+sa = sa || {};
+var ta = c(qa && qa.id);
+var ua = [];
+var va = [], wa = [];
+if (!pa || !b(pa.etapas).length) {
+return { linhas: [], conversao: [], totais: { linhas: 0, marcadas: 0, orcadoTotal: 0, orcadoMarcado: 0, vendaTotal: 0, opcionaisDesmarcados: 0 },
+bytesNovos: 0, bytesLista: k(b(ra)), nadaAGerar: true,
+avisos: [{ tipo: "previa-sem-orcamento", msg: "Este orçamento não tem etapas — não há centro para gerar." }] };
+}
+var xa = z(ta, ra);
+var ya = O(sa.familia);
+var za = c(sa.raiz) || Y(pa, sa.orcamentos) || c(pa.id);
+if (!ya[c(pa.id)]) ya[c(pa.id)] = true;
+var Aa = L(pa, sa);
+var Ba = N(pa, sa);
+if (!Ba) ua.push({ tipo: "previa-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado das linhas não pôde ser calculado." });
+var Ca = M(pa, sa);
+var Da = Q(ra, ta, ya, pa);
+var Ea = {};
+b(sa.linhasOrc).forEach(function (Xa) {
+if (!Xa) return;
+var Ya = c(Xa.etapaId), Za = c(Xa.subEtapaId);
+Ea[Ya] = (Ea[Ya] || 0) + e(Xa.precoTotal, sa);
+if (Za) Ea[Ya + "|" + Za] = (Ea[Ya + "|" + Za] || 0) + e(Xa.precoTotal, sa);
+else Ea[Ya + "|g"] = (Ea[Ya + "|g"] || 0) + e(Xa.precoTotal, sa);
+});
+var Fa = b(sa.linhasOrc).length > 0;
+if (!Fa) ua.push({ tipo: "previa-sem-venda", msg: "A coluna de venda não foi calculada (o orçamento com BDI não veio) — o orçado abaixo é custo direto." });
+var Ga = {};
+b(ra).forEach(function (Xa) { if (Xa && c(Xa.id)) Ga[c(Xa.id)] = Xa; });
+var Ha = sa.lancsRaiz || {};
+var Ia = c(sa.modo) || "etapa";
+var Ja = sa.detalhar || {};
+var Ka = c(sa.prefixo);
+var La = sa.nomes || {}, Ma = sa.codigos || {}, Na = sa.marcadas || {};
+function Oa(Xa, Ya, Za) {
+var _a = Za ? Da.geral[Xa] : (Ya ? Da.porNo[Ya] : (Da.detalhada[Xa] ? Da.inteira[Xa] : Da.porNo[Xa]));
+if (Za && _a && !(_a.origem && _a.origem.g)) return null;
+return _a || null;
+}
+function Pa(Xa, Ya, Za, _a, $a) {
+var ab = c(_a.id);
+var bb = ab + (Ya ? "|" + Ya : (Za ? "|g" : ""));
+var cb = { t: "orc", o: c(pa.id), r: za, e: ab, s: Ya || "", g: Za ? 1 : 0,
+n: Ya ? c(Aa.sub[Ya]) : c(Aa.etapa[ab]), nm: c(Ya ? $a : _a.nome) };
+var db = o(ta, cb);
+var eb = 0;
+if (Ba) {
+if (Za) eb = e(Ca[ab], sa);
+else if (Ya) eb = Ba.porId[Ya] ? e(Ba.porId[Ya].previsto, sa) : 0;
+else eb = Ba.porId[ab] ? e(Ba.porId[ab].previsto, sa) : 0;
+}
+var fb = T({ origem: cb, id: db }, { orc: pa, indice: Da, repartir: sa.repartir, num: sa.num });
+var gb = c(Ma[bb]) || (Ka + (Ya ? c(Aa.sub[Ya]) : c(Aa.etapa[ab])));
+var hb = c(La[bb]) || V(Ya ? $a : _a.nome);
+var ib = Oa(ab, Ya, Za);
+var jb = "novo", kb = "", lb, mb = "";
+if (ib) {
+var nb = !(ib.ativo === false || ib.ativo === 0 || ib.ativo === "0");
+jb = nb ? "existe" : "existe-desativado";
+kb = c(ib.id);
+} else if (Ga[db]) {
+var ob = Ga[db];
+var pb = A(ob.origem);
+kb = c(ob.id);
+if (!pb) { jb = "id-ocupado"; mb = "restaurar"; }
+else if (o(c(ob.obraId), pb) === c(ob.id)) { jb = "id-colisao"; }
+else if (c(pb.r) === c(cb.r) && c(pb.e) === c(cb.e) &&
+c(pb.s) === c(cb.s) && !!pb.g === !!cb.g) { jb = "id-ocupado"; mb = "trazer"; }
+else { jb = "id-colisao"; }
+} else if (!Za && !Ya && W(_a) && !X(ab, sa.base)) {
+jb = "opcional-fora-da-base";
+} else if (Ya && W(_a) && !X(ab, sa.base)) {
+jb = "opcional-fora-da-base";
+}
+if (Za && !(e(Ca[ab], sa) > 0.005) && !Ha[ab]) jb = "geral-sem-item";
+lb = (jb === "novo");
+if (Na[bb] !== undefined) lb = !!Na[bb];
+if (jb === "geral-sem-item" || jb === "id-colisao") lb = false;
+va.push({
+chave: bb, no: Ya || ab, etapaId: ab, subEtapaId: Ya || "", geral: !!Za,
+codigo: gb, nome: hb, nomeOrcamento: c(Ya ? $a : _a.nome),
+orcado: eb, venda: Fa ? e(Ea[bb], sa) : null,
+natureza: { mo: fb.mo, mat: fb.mat, eq: fb.eq, fonte: fb.fonte },
+situacao: jb, marcada: lb, idGerado: db, ccId: kb, porta: mb,
+opcional: W(_a), origem: cb
+});
+}
+b(pa.etapas).forEach(function (Xa) {
+if (!Xa || !c(Xa.id)) return;
+var Ya = c(Xa.id);
+var Za = b(Xa.subetapas).filter(function (bb) { return bb && c(bb.id); });
+var _a = (Ia === "subetapa") ? Za.length > 0
+: (Ia === "escolher") ? (!!Ja[Ya] && Za.length > 0) : false;
+if (!_a) { Pa(Ya, "", false, Xa, ""); return; }
+Za.forEach(function (bb) { Pa(Ya, c(bb.id), false, Xa, c(bb.nome)); });
+Pa(Ya, "", true, Xa, Xa.nome);
+var $a = Da.inteira[Ya] || Da.inteiraEmDetalhada[Ya];
+if (!$a) {
+var ab = Da.porNo[Ya];
+if (ab && ab.origem && !c(ab.origem.s) && !ab.origem.g) $a = ab;
+}
+if ($a) {
+va.push({
+chave: Ya + "|inteira", no: Ya, etapaId: Ya, subEtapaId: "", geral: false,
+codigo: c($a.codigo), nome: c($a.nome), nomeOrcamento: c(Xa.nome),
+orcado: e($a.valorOrcado, sa), venda: null,
+natureza: { mo: 0, mat: 0, eq: 0, fonte: "sem-origem" },
+situacao: "existe-etapa-inteira",
+marcada: Na[Ya + "|inteira"] !== undefined ? !!Na[Ya + "|inteira"] : false,
+idGerado: c($a.id), ccId: c($a.id), opcional: W(Xa), origem: $a.origem
+});
+}
+});
+if (xa.modo !== "novo" && xa.legados > 0) {
+var Qa = y(ra, ta).filter(function (Xa) { return !x(Xa); });
+var Ra = Qa.length === 1 ? "obra" : "lanc";
+var Sa = sa.realizado || null;
+if (!Sa) ua.push({ tipo: "conversao-sem-numeros", msg: "Os valores de Realizado de antes e de depois da conversão não foram calculados — a tela precisa passá-los." });
+Qa.forEach(function (Xa) {
+var Ya = (sa.conversao && sa.conversao[c(Xa.id)]) || Ra;
+var Za = Sa && Sa[c(Xa.id)] ? Sa[c(Xa.id)] : null;
+wa.push({
+ccId: c(Xa.id), codigo: c(Xa.codigo), nome: c(Xa.nome),
+apuraAntes: C(Xa, xa.modo).apura, apuraDepois: Ya,
+realizadoAntes: Za ? e(Za.antes, sa) : null,
+realizadoDepois: Za ? e(Za.depois, sa) : null
+});
+});
+}
+var Ta = { linhas: va.length, marcadas: 0, orcadoTotal: 0, orcadoMarcado: 0, vendaTotal: 0, opcionaisDesmarcados: 0 };
+var Ua = [];
+va.forEach(function (Xa) { Xa.orcado = Math.round(Xa.orcado * 100) / 100; if (Xa.venda != null) Xa.venda = Math.round(Xa.venda * 100) / 100; });
+va.forEach(function (Xa) {
+if (Xa.situacao !== "existe-etapa-inteira") Ta.orcadoTotal += Xa.orcado;
+if (Xa.venda != null) Ta.vendaTotal += Xa.venda;
+if (Xa.opcional && !Xa.marcada && Xa.situacao === "opcional-fora-da-base") Ta.opcionaisDesmarcados++;
+if (Xa.marcada && (Xa.situacao === "novo" || Xa.situacao === "opcional-fora-da-base")) {
+Ta.marcadas++; Ta.orcadoMarcado += Xa.orcado;
+Ua.push(_(Xa, ta, c(sa.agora) || "0000-00-00T00:00:00.000Z",
+c(sa.por) || "0000000000000000000000000000000000000000"));
+}
+});
+Ta.orcadoTotal = Math.round(Ta.orcadoTotal * 100) / 100;
+Ta.orcadoMarcado = Math.round(Ta.orcadoMarcado * 100) / 100;
+Ta.vendaTotal = Math.round(Ta.vendaTotal * 100) / 100;
+var Va = false;
+va.forEach(function (Xa) {
+if (Xa.marcada && Xa.situacao !== "existe" && Xa.situacao !== "geral-sem-item" && Xa.situacao !== "id-colisao") Va = true;
+});
+if (xa.modo === "legado-rateio") {
+ua.push({ tipo: "obra-em-rateio", msg: "Esta obra ainda divide o Realizado pelo orçado dos centros antigos (estimativa). Gerar os centros novos converte os antigos junto — os números de antes e de depois estão no bloco acima." });
+}
+if (sa.orcamentoNaoAprovado) {
+ua.push({ tipo: "orcamento-nao-aprovado", msg: "Este orçamento ainda não foi aprovado — o orçado dos centros acompanha as mudanças dele." });
+}
+Da.avisos.forEach(function (Xa) { ua.push(Xa); });
+var Wa;
+for (Wa in Da.duplicados) {
+if (!Object.prototype.hasOwnProperty.call(Da.duplicados, Wa)) continue;
+ua.push({ tipo: "no-dois-centros", msg: "Dois centros ativos apontam para o mesmo item do orçamento — nenhum dos dois recebe lançamento até você escolher qual vale." });
+}
+return {
+linhas: va, conversao: wa, totais: Ta, modo: xa,
+indice: Da, raiz: za, obraId: ta, orcId: c(pa.id),
+bytesNovos: Ua.length ? k(Ua) - 2 : 0,
+bytesLista: k(b(ra)),
+nadaAGerar: !Va,
+avisos: ua
+};
+}
+function _(pa, qa, ra, sa) {
+var ta = pa.origem || {};
+var ua = {
+id: pa.idGerado,
+codigo: c(pa.codigo), nome: c(pa.nome), tipo: "direto",
+obraId: c(qa), valorOrcado: Math.round(e(pa.orcado) * 100) / 100, obs: "",
+fmt: 2, apura: "lanc",
+origem: { t: "orc", o: c(ta.o), r: c(ta.r), e: c(ta.e), s: c(ta.s), g: ta.g ? 1 : 0,
+n: c(ta.n), nm: c(ta.nm), em: c(ra), por: c(sa) },
+criadoEm: c(ra), atualizadoEm: c(ra)
+};
+return ua;
+}
+function $(pa) {
+if (!pa || typeof pa !== "object" || Array.isArray(pa)) return null;
+if (pa.porFato && typeof pa.porFato === "object" && !Array.isArray(pa.porFato)) return pa.porFato;
+if (pa.centros !== undefined || pa.obras !== undefined || pa.fila !== undefined) return null;
+return pa;
+}
+function aa(pa) {
+if (!pa) return "";
+if (pa.cc !== undefined && pa.cc !== null && c(pa.cc)) return c(pa.cc);
+var qa = b(pa.partes);
+if (qa.length) {
+var ra = qa.map(function (sa) { return c(sa && sa.cc); }).filter(function (sa) { return !!sa; });
+ra.sort();
+return "rateio:" + ra.join("+");
+}
+return "";
+}
+function ba(pa, qa) {
+var ra = $(pa), sa = $(qa);
+if (!ra || !sa) {
+return { ok: false, fatos: [], porPar: [],
+avisos: [{ tipo: "movimentos-sem-porfato", msg: "Não consegui conferir o que muda de centro: o mapa de fatos por centro não veio. A tela não pode afirmar que nada muda." }] };
+}
+var ta = {}, ua;
+for (ua in ra) if (Object.prototype.hasOwnProperty.call(ra, ua)) ta[ua] = true;
+for (ua in sa) if (Object.prototype.hasOwnProperty.call(sa, ua)) ta[ua] = true;
+var va = [], wa = {};
+var xa = Object.keys(ta).sort();
+xa.forEach(function (za) {
+var Aa = ra[za], Ba = sa[za];
+var Ca = aa(Aa), Da = aa(Ba);
+if (Ca === Da) return;
+var Ea = Ba || Aa || {};
+var Fa = Math.round(e(Ea.valor));
+var Ga = !!Ea.pago;
+va.push({ fato: za, valor: Fa, pago: Ga, dataPgto: c(Ea.dataPgto),
+rotulo: c(Ea.rotulo), obraId: c(Ea.obraId), de: Ca, para: Da });
+var Ha = Ca + ">" + Da;
+if (!wa[Ha]) wa[Ha] = { de: Ca, para: Da, n: 0, valor: 0, pagos: 0 };
+wa[Ha].n++; wa[Ha].valor += Fa; if (Ga) wa[Ha].pagos++;
+});
+var ya = [];
+Object.keys(wa).sort().forEach(function (za) { ya.push(wa[za]); });
+ya.sort(function (za, Aa) { return Aa.valor - za.valor || (za.de < Aa.de ? -1 : 1); });
+return { ok: true, fatos: va, porPar: ya, avisos: [] };
+}
+function ca(pa) {
+var qa = false;
+b(pa).forEach(function (ra) { if (ra && ra._leitura) qa = true; });
+return qa;
+}
+function da(pa, qa, ra, sa, ta) {
+qa = qa || {};
+var ua = [], va = [], wa = [], xa = [], ya = [];
+if (!pa || !b(pa.linhas).length) {
+return { gravar: [], reativar: [], desativar: [], converter: [],
+recusa: { motivo: "previa-vazia", msg: "Não há nada para gerar." }, resumo: null, avisos: [] };
+}
+if (ca(ta)) {
+return { gravar: [], reativar: [], desativar: [], converter: [],
+recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura. Gravar a partir dela mudaria a forma de apurar dos centros antigos sem ninguém pedir." },
+resumo: null, avisos: [] };
+}
+var za = c(qa.obraId) || c(pa.obraId);
+var Aa = {};
+b(ta).forEach(function (Ka) { if (Ka && c(Ka.id)) Aa[c(Ka.id)] = Ka; });
+var Ba = qa.marcadas || {}, Ca = qa.nomes || {}, Da = qa.codigos || {};
+var Ea = qa.idOcupado || {};
+var Fa = null;
+var Ga = 0;
+b(pa.linhas).forEach(function (Ka) {
+if (Fa) return;
+var La = Ba[Ka.chave] !== undefined ? !!Ba[Ka.chave] : !!Ka.marcada;
+if (!La) return;
+var Ma = Ka;
+if (Ca[Ka.chave] !== undefined || Da[Ka.chave] !== undefined) {
+Ma = B(Ka);
+if (Ca[Ka.chave] !== undefined) Ma.nome = c(Ca[Ka.chave]);
+if (Da[Ka.chave] !== undefined) Ma.codigo = c(Da[Ka.chave]);
+}
+var Na = c(qa.obraId) || c(Ka.obraId) || za;
+if (Ka.situacao === "novo" || Ka.situacao === "opcional-fora-da-base") {
+if (Aa[Ka.idGerado]) {
+Fa = { motivo: "id-ocupado", chave: Ka.chave, id: Ka.idGerado,
+msg: "Já existe um registro com o id deste centro (" + Ka.idGerado + "). Não vou sobrescrever: use [Trazer este centro de volta para a obra] ou [Restaurar a origem deste centro]." };
+return;
+}
+ua.push(_(Ma, Na, ra, sa));
+Ga += e(Ma.orcado);
+return;
+}
+if (Ka.situacao === "existe-desativado") {
+var Oa = Aa[Ka.ccId];
+if (!Oa) { ya.push({ tipo: "reativar-sumiu", msg: "O centro a reativar não está mais na lista." }); return; }
+var Pa = B(Oa);
+Pa.ativo = true; delete Pa.desativadoEm; delete Pa.desativadoPor;
+Pa.atualizadoEm = c(ra);
+va.push(Pa);
+return;
+}
+if (Ka.situacao === "existe-etapa-inteira") {
+var Qa = Aa[Ka.ccId];
+if (!Qa) { ya.push({ tipo: "desativar-sumiu", msg: "O centro de etapa inteira não está mais na lista." }); return; }
+var Ra = B(Qa);
+Ra.ativo = false; Ra.desativadoEm = c(ra); Ra.desativadoPor = c(sa);
+Ra.atualizadoEm = c(ra);
+wa.push(Ra);
+return;
+}
+if (Ka.situacao === "id-ocupado") {
+var Sa = c(Ea[Ka.chave]);
+var Ta = Aa[Ka.ccId];
+if (!Ta) { ya.push({ tipo: "ocupado-sumiu", msg: "O registro que ocupava o id não está mais na lista." }); return; }
+if (Sa !== "trazer" && Sa !== "restaurar") {
+var Ua = c(Ka.porta) === "restaurar"
+? "[Restaurar a origem deste centro]"
+: "[Trazer este centro de volta para a obra]";
+Fa = { motivo: "id-ocupado-sem-porta", chave: Ka.chave, id: Ka.idGerado, porta: c(Ka.porta),
+msg: "O id deste centro já está em uso por outro registro" +
+(c(Ta.obraId) && c(Ta.obraId) !== c(Na) ? " (ele está hoje em outra obra)" : "") +
+". Use " + Ua + " — nada é sobrescrito sem isso." };
+return;
+}
+var Va = B(Ta);
+Va.obraId = c(qa.obraId) || Na;
+Va.origem = { t: "orc", o: c(Ka.origem.o), r: c(Ka.origem.r), e: c(Ka.origem.e), s: c(Ka.origem.s),
+g: Ka.origem.g ? 1 : 0, n: c(Ka.origem.n), nm: c(Ka.origem.nm),
+em: c(Ta.origem && Ta.origem.em) || c(ra), por: c(Ta.origem && Ta.origem.por) || c(sa) };
+Va.fmt = 2;
+if (Va.apura !== "lanc" && Va.apura !== "obra") Va.apura = "lanc";
+Va.atualizadoEm = c(ra);
+ua.push(Va);
+return;
+}
+if (Ka.situacao === "id-colisao") {
+Fa = { motivo: "id-colisao", chave: Ka.chave, id: Ka.idGerado,
+msg: "Dois itens diferentes do orçamento chegaram ao mesmo id de centro (" + Ka.idGerado + "). Isso não deveria acontecer — avise o suporte antes de gerar." };
+return;
+}
+});
+var Ha = [];
+if (!Fa) {
+var Ia = ea(b(ta), qa.conversao, ra, sa, za);
+if (Ia.recusa) Fa = Ia.recusa;
+else {
+Ia.gravar.forEach(function (Ka) {
+Ha.push({ id: c(Ka.id), mudanca: c(Ka._mudanca) });
+var La = B(Ka); delete La._mudanca;
+xa.push(La);
+});
+}
+}
+if (Fa) return { gravar: [], reativar: [], desativar: [], converter: [], recusa: Fa, resumo: null, avisos: ya };
+var Ja = 0;
+ua.forEach(function (Ka) { Ja += Aa[c(Ka.id)] ? (k(Ka) - k(Aa[c(Ka.id)])) : (k(Ka) + 1); });
+va.concat(wa, xa).forEach(function (Ka) {
+var La = Aa[c(Ka.id)];
+Ja += La ? (k(Ka) - k(La)) : (k(Ka) + 1);
+});
+return {
+gravar: ua, reativar: va, desativar: wa, converter: xa,
+recusa: null, avisos: ya, mudancas: Ha,
+resumo: { novos: ua.length, reativados: va.length, desativados: wa.length,
+convertidos: xa.length, orcadoMarcado: Math.round(Ga * 100) / 100 },
+bytesNovos: Ja
+};
+}
+function ea(pa, qa, ra, sa, ta) {
+var ua = [], va = qa || {};
+if (ca(pa)) {
+return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura — gravar a partir dela adotaria os centros novos sem ninguém pedir." } };
+}
+var wa = {};
+b(pa).forEach(function (Ca) { if (Ca && c(Ca.id)) wa[c(Ca.id)] = Ca; });
+var xa = null, ya;
+for (ya in va) {
+if (!Object.prototype.hasOwnProperty.call(va, ya)) continue;
+var za = wa[c(ya)];
+var Aa = c(va[ya]);
+if (!za) { xa = { motivo: "conversao-sumiu", id: c(ya), msg: "Um dos centros antigos escolhidos não está mais na lista. Recarregue antes de converter." }; break; }
+if (Aa !== "lanc" && Aa !== "obra") { xa = { motivo: "conversao-invalida", id: c(ya), msg: "Forma de apurar inválida para o centro " + (c(za.codigo) || c(za.id)) + "." }; break; }
+if (ta !== undefined && c(ta) !== "" && c(za.obraId) !== c(ta)) {
+xa = { motivo: "conversao-outra-obra", id: c(ya), msg: "O centro " + (c(za.codigo) || c(za.id)) + " é de outra obra." }; break;
+}
+var Ba = B(za);
+Ba.fmt = 2; Ba.apura = Aa; Ba.atualizadoEm = c(ra);
+Ba._mudanca = x(za) ? "apura" : "adocao";
+if (Ba._mudanca === "adocao") Ba.cnv = 1;
+ua.push(Ba);
+}
+if (xa) return { gravar: [], recusa: xa };
+return { gravar: ua, recusa: null };
+}
+function fa(pa, qa, ra, sa, ta) {
+var ua = ea(pa, qa, ra, sa, ta);
+var va = b(ua.gravar).map(function (wa) { var xa = B(wa); delete xa._mudanca; return xa; });
+return { gravar: va, mudancas: b(ua.gravar).map(function (wa) { return { id: c(wa.id), mudanca: c(wa._mudanca) }; }), recusa: ua.recusa };
+}
+function ga(pa, qa) {
+var ra = y(qa, pa);
+var sa = [], ta;
+for (ta = 0; ta < ra.length; ta++) if (x(ra[ta])) sa.push(ra[ta]);
+if (!sa.length) return [];
+for (ta = 0; ta < sa.length; ta++) if (e(sa[ta].cnv) !== 1) return [];
+return sa;
+}
+function ha(pa, qa, ra, sa, ta) {
+void sa;
+if (ca(pa)) {
+return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura — gravar a partir dela mudaria a régua da obra sem ninguém pedir." } };
+}
+var ua = {}, va = ga(ta, pa);
+va.forEach(function (ya) { ua[c(ya.id)] = ya; });
+if (!va.length) {
+return { gravar: [], recusa: { motivo: "volta-indisponivel", msg: "Esta obra tem centro de custo que não veio de conversão — a volta para a estimativa antiga não vale aqui." } };
+}
+var wa = [], xa = null;
+b(qa).forEach(function (ya) {
+if (xa) return;
+var za = ua[c(ya)];
+if (!za) { xa = { motivo: "volta-sumiu", id: c(ya), msg: "Um dos centros escolhidos não é mais um centro convertido. Recarregue antes de voltar." }; return; }
+var Aa = B(za);
+delete Aa.fmt; delete Aa.apura; delete Aa.cnv;
+Aa.atualizadoEm = c(ra);
+wa.push(Aa);
+});
+if (xa) return { gravar: [], recusa: xa };
+if (wa.length !== va.length) {
+return { gravar: [], recusa: { motivo: "volta-parcial", msg: "A volta para a estimativa antiga vale para os " + va.length + " centros da obra de uma vez: com um só convertido, a obra continua na régua nova e os números não voltam." } };
+}
+return { gravar: wa, recusa: null };
+}
+function ia(pa, qa, ra, sa) {
+sa = sa || {};
+var ta = O(ra);
+if (pa && c(pa.id)) ta[c(pa.id)] = true;
+var ua = [];
+var va = [], wa = [], xa = [], ya = [];
+if (!pa || !b(pa.etapas).length) {
+return { novas: [], semCorrespondente: [], nomes: [], orcado: [],
+avisos: [{ tipo: "diff-sem-orcamento", msg: "O orçamento novo não tem etapas — não há o que comparar." }] };
+}
+var za = b(qa).filter(function (Ka) { return A(Ka && Ka.origem) && P(Ka, ta); });
+var Aa = c(za.length ? za[0].obraId : sa.obraId);
+var Ba = L(pa, sa);
+var Ca = N(pa, sa);
+if (!Ca) ua.push({ tipo: "diff-sem-regua-previsto", msg: "O motor do Previsto × Realizado não carregou — o orçado novo não foi calculado." });
+var Da = M(pa, sa);
+var Ea = Q(qa, Aa, ta, pa);
+var Fa = {}, Ga = {}, Ha = {};
+b(pa.etapas).forEach(function (Ka) {
+if (!Ka || !c(Ka.id)) return;
+Fa[c(Ka.id)] = true; Ga[c(Ka.id)] = c(Ka.nome); Ha[c(Ka.id)] = c(Ka.id);
+b(Ka.subetapas).forEach(function (La) {
+if (!La || !c(La.id)) return;
+Fa[c(La.id)] = true; Ga[c(La.id)] = c(La.nome); Ha[c(La.id)] = c(Ka.id);
+});
+});
+var Ia = {};
+za.forEach(function (Ka) {
+var La = Ka.origem, Ma = c(La.s) || c(La.e);
+if (La.g) Ma = c(La.e) + "|g";
+Ia[Ma] = true;
+});
+b(pa.etapas).forEach(function (Ka) {
+if (!Ka || !c(Ka.id)) return;
+var La = c(Ka.id);
+var Ma = b(Ka.subetapas).filter(function (Oa) { return Oa && c(Oa.id); });
+if (Ea.detalhada[La]) {
+Ma.forEach(function (Oa) {
+var Pa = c(Oa.id);
+if (Ia[Pa]) return;
+va.push({ etapaId: La, subEtapaId: Pa, no: Pa, codigo: c(Ba.sub[Pa]),
+nome: V(Oa.nome), orcado: Ca && Ca.porId[Pa] ? e(Ca.porId[Pa].previsto, sa) : 0, marcada: true });
+});
+return;
+}
+if (Ia[La]) return;
+var Na = W(Ka) && !X(La, sa.base);
+va.push({ etapaId: La, subEtapaId: "", no: La, codigo: c(Ba.etapa[La]),
+nome: V(Ka.nome), orcado: Ca && Ca.porId[La] ? e(Ca.porId[La].previsto, sa) : 0,
+opcional: W(Ka), marcada: !Na });
+});
+var Ja = sa.temLancamento || null;
+if (!Ja) ua.push({ tipo: "diff-sem-lancamentos", msg: "Não sei quais centros têm lançamento — nenhum vem marcado para desativar." });
+za.forEach(function (Ka) {
+var La = Ka.origem, Ma = c(La.e), Na = c(La.s);
+var Oa = Na || Ma;
+var Pa = La.g ? !!Fa[Ma] : !!Fa[Oa];
+if (!Pa) {
+var Qa = Ja ? !!Ja[c(Ka.id)] : null;
+wa.push({ ccId: c(Ka.id), codigo: c(Ka.codigo), nome: c(Ka.nome),
+temLancamento: Qa, marcada: Qa === false });
+return;
+}
+var Ra = La.g ? Ga[Ma] : Ga[Oa];
+var Sa = La.g ? c(Ba.etapa[Ma]) : (Na ? c(Ba.sub[Na]) : c(Ba.etapa[Ma]));
+var Ta = c(Ka.nome) === V(c(La.nm)) || c(Ka.nome) === c(La.nm);
+if (c(Ra) && c(La.nm) !== c(Ra)) {
+xa.push({ ccId: c(Ka.id), de: c(Ka.nome), para: V(Ra),
+codigoDe: c(Ka.codigo), codigoPara: Sa, marcada: Ta });
+} else if (Sa && c(Ka.codigo) && c(Ka.codigo) !== Sa && Ta) {
+xa.push({ ccId: c(Ka.id), de: c(Ka.nome), para: c(Ka.nome),
+codigoDe: c(Ka.codigo), codigoPara: Sa, marcada: true });
+}
+var Ua = S(Ka, { orc: pa, familia: ta, linhas: Ca, indice: Ea, soltos: Da, num: sa.num });
+var Va = e(Ka.valorOrcado, sa);
+if (Math.abs(Ua.valor - Va) > 0.005) {
+ya.push({ ccId: c(Ka.id), codigo: c(Ka.codigo), nome: c(Ka.nome), de: Va, para: Ua.valor, fonte: Ua.fonte });
+}
+});
+return { novas: va, semCorrespondente: wa, nomes: xa, orcado: ya,
+indice: Ea, avisos: ua };
+}
+function ja(pa, qa, ra, sa, ta, ua, va, wa) {
+qa = qa || {}; wa = wa || {};
+if (ca(va)) return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura." } };
+var xa = {};
+b(va).forEach(function (Da) { if (Da && c(Da.id)) xa[c(Da.id)] = Da; });
+var ya = [], za = c(wa.raiz) || Y(ra, wa.orcamentos) || c(ra && ra.id);
+var Aa = L(ra, wa), Ba = N(ra, wa), Ca = M(ra, wa);
+b(pa && pa.novas).forEach(function (Da) {
+var Ea = (qa.novas && qa.novas[Da.no] !== undefined) ? !!qa.novas[Da.no] : !!Da.marcada;
+if (!Ea) return;
+var Fa = c(Da.nome);
+var Ga = { t: "orc", o: c(ra.id), r: za, e: c(Da.etapaId), s: c(Da.subEtapaId), g: 0,
+n: c(Da.codigo), nm: Fa };
+var Ha = o(sa, Ga);
+if (xa[Ha]) return;
+ya.push(_({ idGerado: Ha, codigo: c(Da.codigo), nome: Fa, orcado: Da.orcado, origem: Ga }, sa, ta, ua));
+});
+b(pa && pa.semCorrespondente).forEach(function (Da) {
+var Ea = (qa.desativar && qa.desativar[Da.ccId] !== undefined) ? !!qa.desativar[Da.ccId] : !!Da.marcada;
+if (!Ea) return;
+var Fa = xa[Da.ccId]; if (!Fa) return;
+var Ga = B(Fa);
+Ga.ativo = false; Ga.desativadoEm = c(ta); Ga.desativadoPor = c(ua); Ga.atualizadoEm = c(ta);
+ya.push(Ga);
+});
+b(pa && pa.nomes).forEach(function (Da) {
+var Ea = (qa.nomes && qa.nomes[Da.ccId] !== undefined) ? !!qa.nomes[Da.ccId] : !!Da.marcada;
+if (!Ea) return;
+var Fa = xa[Da.ccId]; if (!Fa) return;
+var Ga = B(Fa);
+Ga.nome = c(Da.para) || Ga.nome;
+if (c(Da.codigoPara)) Ga.codigo = c(Da.codigoPara);
+Ga.atualizadoEm = c(ta);
+ya.push(Ga);
+});
+b(pa && pa.orcado).forEach(function (Da) {
+var Ea = xa[Da.ccId]; if (!Ea) return;
+var Fa = null, Ga;
+for (Ga = 0; Ga < ya.length; Ga++) if (c(ya[Ga].id) === c(Da.ccId)) Fa = ya[Ga];
+var Ha = Fa || B(Ea);
+Ha.valorOrcado = Math.round(e(Da.para) * 100) / 100;
+Ha.atualizadoPeloOrc = { o: c(ra.id), em: c(ta) };
+Ha.atualizadoEm = c(ta);
+if (!Fa) ya.push(Ha);
+});
+void Aa; void Ba; void Ca;
+return { gravar: ya, recusa: null };
+}
+function ka(pa, qa, ra) {
+ra = ra || {};
+if (!d(pa)) return { ok: false, recusa: "Documento inválido." };
+var sa = !!ra.copia;
+if (!qa) {
+delete pa.ccId; delete pa.etapaId;
+return { ok: true, mudou: true, aviso: "" };
+}
+var ta = !(qa.ativo === false || qa.ativo === 0 || qa.ativo === "0");
+var ua = c(pa.ccId) === c(qa.id);
+var va = c(qa.obraId) && c(ra.obraId) && c(qa.obraId) !== c(ra.obraId);
+if (!ta && !ua) {
+if (sa) {
+delete pa.ccId; delete pa.etapaId;
+return { ok: true, mudou: true, aviso: "O centro " + (c(qa.codigo) || c(qa.nome)) + " está desativado — o documento novo nasceu sem centro." };
+}
+return { ok: false, recusa: "O centro " + (c(qa.codigo) || c(qa.nome)) + " está desativado. Reative-o ou escolha outro." };
+}
+if (va) {
+if (sa) {
+delete pa.ccId; delete pa.etapaId;
+return { ok: true, mudou: true, aviso: "O centro " + (c(qa.codigo) || c(qa.nome)) + " é de outra obra — o documento novo nasceu sem centro." };
+}
+return { ok: false, recusa: "O centro " + (c(qa.codigo) || c(qa.nome)) + " é de outra obra." };
+}
+if (!sa && ra.despesaDoPedido) {
+var wa = ra.despesaDoPedido;
+return { ok: false, recusa: "Este pedido já tem despesa no Financeiro (" + h(wa.valor) +
+(c(wa.dataPgto) ? ", paga em " + c(wa.dataPgto) : "") + "). Use [Mudar centro] — ele pede a confirmação e não reescreve o pedido." };
+}
+pa.ccId = c(qa.id);
+var xa = A(qa.origem);
+if (xa) pa.etapaId = c(xa.s) || c(xa.e);
+else delete pa.etapaId;
+return { ok: true, mudou: true, aviso: "" };
+}
+function la(pa, qa, ra, sa, ta, ua, va) {
+va = va || {};
+var wa = c(pa), xa = c(qa && qa.id);
+var ya = O(ra);
+var za = b(sa).filter(function (Ba) { return Ba && c(Ba.id) && (!Object.keys(ya).length || ya[c(Ba.id)]); });
+var Aa = null;
+za.forEach(function (Ba) {
+if (Aa) return;
+var Ca = c(va.raiz) || Y(Ba, sa);
+var Da = K(Ba);
+var Ea = N(Ba, va), Fa = M(Ba, va);
+b(Ba.etapas).forEach(function (Ga) {
+if (Aa || !Ga || !c(Ga.id)) return;
+var Ha = c(Ga.id);
+var Ia = [];
+Ia.push({ s: "", g: 0, nm: c(Ga.nome), n: c(Da.etapa[Ha]), orcado: Ea && Ea.porId[Ha] ? e(Ea.porId[Ha].previsto, va) : 0 });
+Ia.push({ s: "", g: 1, nm: c(Ga.nome), n: c(Da.etapa[Ha]), orcado: e(Fa[Ha], va) });
+b(Ga.subetapas).forEach(function (Ja) {
+if (!Ja || !c(Ja.id)) return;
+Ia.push({ s: c(Ja.id), g: 0, nm: c(Ja.nome), n: c(Da.sub[c(Ja.id)]),
+orcado: Ea && Ea.porId[c(Ja.id)] ? e(Ea.porId[c(Ja.id)].previsto, va) : 0 });
+});
+Ia.forEach(function (Ja) {
+if (Aa) return;
+var Ka = { t: "orc", o: c(Ba.id), r: Ca, e: Ha, s: Ja.s, g: Ja.g, n: Ja.n, nm: Ja.nm };
+if (o(xa, Ka) !== wa) return;
+Aa = _({ idGerado: wa, codigo: Ja.n, nome: V(Ja.nm), orcado: Ja.orcado, origem: Ka }, xa, ta, ua);
+});
+});
+});
+if (Aa) return { cc: Aa, refeito: true, msg: "O centro foi refeito a partir do orçamento, com o nome e a numeração de lá.", avisos: [] };
+return {
+cc: { id: wa, codigo: "?", nome: "centro apagado (id " + wa.slice(0, 6) + "…)", tipo: "direto",
+obraId: xa, valorOrcado: 0, obs: "", fmt: 2, apura: "lanc",
+criadoEm: c(ta), atualizadoEm: c(ta) },
+refeito: false,
+msg: "Não achei este centro em nenhum orçamento da obra. Ele volta como centro próprio, com o mesmo id, e você pode dar o nome — o nome original foi apagado junto com o centro.",
+avisos: [{ tipo: "recriar-sem-origem", msg: "Centro recriado sem origem no orçamento." }]
+};
+}
+function ma(pa, qa, ra) {
+qa = qa || {};
+var sa = [], ta = [], ua = 0, va = 0;
+if (ca(pa)) return { gravar: [], recusa: { motivo: "lista-normalizada", msg: "A lista de centros veio normalizada para leitura." }, avisos: [] };
+b(pa).forEach(function (wa) {
+if (!wa || !A(wa.origem)) return;
+if (e(wa.arq) === 1) return;
+ua += k(wa) + 1;
+var xa = null;
+if (qa.orc) {
+var ya = S(wa, qa);
+if (ya.fonte === "vivo" || ya.fonte === "substituido") xa = ya.valor;
+}
+if (xa === null) ta.push({ tipo: "arquivar-sem-orcado-vivo", msg: "O orçamento não está neste aparelho — o centro " + (c(wa.codigo) || c(wa.id)) + " foi arquivado com o valor orçado que já estava gravado." });
+var za = B(wa);
+za.arq = 1;
+za.valorOrcado = xa === null ? Math.round(e(wa.valorOrcado, qa) * 100) / 100 : Math.round(xa * 100) / 100;
+delete za.obs; delete za.desativadoPor; delete za.atualizadoPeloOrc;
+if (za.origem) { delete za.origem.o; delete za.origem.n; delete za.origem.nm; delete za.origem.em; delete za.origem.por; }
+za.fmt = 2;
+if (za.apura !== "lanc" && za.apura !== "obra") za.apura = "lanc";
+za.atualizadoEm = c(ra);
+va += k(za) + 1;
+sa.push(za);
+});
+if (sa.length && va > ua) {
+ta.push({ tipo: "arquivar-nao-libera", msg: "Estes centros já estão enxutos: arquivar não libera espaço (gastaria " + (va - ua) + " bytes). Para liberar, a porta é [Excluir centros sem uso]." });
+}
+return { gravar: sa, recusa: null, bytesAntes: ua, bytesDepois: va,
+liberado: ua - va, avisos: ta };
+}
+function na(pa, qa, ra, sa) {
+sa = sa || {};
+var ta = O(sa.familia);
+var ua = [], va = [], wa = {};
+var xa = c(qa), ya = c(ra);
+var za = { v: "", t: "— sem centro de custo —", fonte: "" };
+if (sa.efetivo && c(sa.efetivo.texto)) za = { v: "", t: c(sa.efetivo.texto), fonte: c(sa.efetivo.fonte) };
+ua.push(za);
+var Aa = {};
+b(pa).forEach(function (Ea) { if (Ea && c(Ea.id)) Aa[c(Ea.id)] = Ea; });
+b(pa).forEach(function (Ea) {
+if (!Ea || !c(Ea.id)) return;
+var Fa = c(Ea.obraId) === xa;
+var Ga = !c(Ea.obraId);
+if (!Fa && !(Ga && sa.podeEmpresa !== false)) return;
+var Ha = !(Ea.ativo === false || Ea.ativo === 0 || Ea.ativo === "0");
+if (!Ha && c(Ea.id) !== ya) return;
+if (e(Ea.arq) === 1 && c(Ea.id) !== ya) return;
+var Ia = (c(Ea.codigo) ? c(Ea.codigo) + " " : "") + c(Ea.nome);
+if (!Ha) Ia += " (desativado)";
+if (Ga && xa) Ia += " (centro da empresa)";
+wa[c(Ea.id)] = true;
+ua.push({ v: c(Ea.id), t: Ia, sel: c(Ea.id) === ya });
+});
+if (ya && !wa[ya]) {
+var Ba = Aa[ya];
+if (!Ba) {
+ua.push({ v: ya, t: "(centro apagado — id " + ya.slice(0, 6) + "…, não foi apagado do documento)", sel: true, preserva: true });
+va.push({ tipo: "destino-sumiu", msg: "O centro gravado neste documento não existe mais na lista." });
+} else {
+ua.push({ v: ya, t: (c(Ba.codigo) || c(Ba.nome)) + " (de outra obra)", sel: true, preserva: true });
+va.push({ tipo: "destino-outra-obra", msg: "O centro gravado neste documento é de outra obra." });
+}
+}
+var Ca = d(sa.decisao);
+if (Ca && b(Ca.pt).length) {
+ua = [{ v: "__partes__", t: "Dividido em " + b(Ca.pt).length + " centros", sel: true, ro: true }];
+} else if (Ca && c(Ca.cc)) {
+var Da = false;
+ua.forEach(function (Ea) { Ea.sel = c(Ea.v) === c(Ca.cc); if (Ea.sel) Da = true; });
+if (Da) {
+ua.forEach(function (Ea) {
+if (!Ea.sel) return;
+if (c(Ca.por) || c(Ca.em)) Ea.t += " (decidido por " + (c(Ca.por) || "alguém") + (c(Ca.em) ? " em " + c(Ca.em) : "") + ")";
+});
+}
+}
+if (sa.incluirFila && Ca) ua.push({ v: "__fila__", t: "— decidir depois (fila) —" });
+void ta;
+return { opts: ua, avisos: va };
+}
+var oa = {
+idGerado: o,
+chaveGerado: n,
+modoDaObra: z,
+normalizar: C,
+apontaPara: D,
+abracaAObra: E,
+noDoItem: J,
+indicePorNo: Q,
+centroDoNo: R,
+orcadoDe: S,
+natureza: T,
+previa: Z,
+movimentos: ba,
+aplicarPrevia: da,
+converter: fa,
+podeDesconverter: ga,
+desconverter: ha,
+diffRevisao: ia,
+aplicarDiff: ja,
+doDocumento: ka,
+recriar: la,
+arquivar: ma,
+optsDados: na,
+TETO_CC_BYTES: p,
+TETO_REGRAS: q,
+TETO_REGRAS_BYTES: r,
+TETO_APROP: s,
+TETO_APROP_BYTES: t,
+cabe: v,
+bytes: k,
+dividirCentavos: w,
+origemValida: A,
+tituloBR: V,
+raizDaCadeia: Y,
+_fnv1a32hex: l,
+_djb2hex: m,
+_soltosDaEtapa: M,
+_numeracao: K
+};
+a.CentroCusto = oa;
+if (typeof module !== "undefined" && module.exports) module.exports = oa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

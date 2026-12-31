@@ -1,136 +1,123 @@
-/* =====================================================================
- * infesgotoqto.js — QUANTITATIVOS E ORCAMENTO DA REDE DE ESGOTO (INF-7, NativBIM Infra). Motor puro ES5. Mesmo padrao do js/infredeqto.js.
- * Tudo sai do resultado do calculo (InfEsgoto.calcular): tubos por material e DN (comprimento do trecho), PVs por FAIXA de profundidade (profundidade = terreno - fundo de saida do PV),
- * TIL/TL, degraus e tubos de queda (os que o criterio informado marcou), e a VALA: largura (DN + folga lateral informada) x profundidade EXATA pelo terreno (fundo da vala = fundo do tubo
- * - berco informado; o fundo do tubo varia linearmente entre os dois PVs), integrada de metro em metro; escoramento (area das duas paredes) por faixa de profundidade — MARCADO, a decisao
- * de escorar e do projetista; reaterro (vala - tubo - berco) e pavimento a recompor onde a vala cruza via.
- * Terreno: a funcao `terreno(x,z)` quando existir; sem ela, interpola as cotas de terreno dos dois PVs do trecho (dado do proprio modelo). Nada de dimensao e inventado: folga ausente = vala PENDENTE.
- * Cada item tem CHAVE ESTAVEL (ex.: "tubo:pvc:DN200", "pv:ate1,5", "vala:1,5a3", "escoramento:acima3"); candidatar() so FILTRA a base carregada: com UM candidato e SUGERIDO, senao PENDENTE com a quantidade.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function r3(v) { return Math.round(v * 1000) / 1000; }
-  function VD() { return global.InfValaDados || (typeof require === "function" ? (function () { try { return require("./infvaladados.js"); } catch (e) { return null; } })() : null); }
-  function BT() { return global.BimTerreno || (typeof require === "function" ? (function () { try { return require("./bimterreno.js"); } catch (e) { return null; } })() : null); }
-  function dentro(P, x, z) { var d = false, a, b; for (a = 0, b = P.length - 1; a < P.length; b = a++) if (((P[a][1] > z) !== (P[b][1] > z)) && (x < (P[b][0] - P[a][0]) * (z - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0])) d = !d; return d; }
-  function fx(v) { return String(v).replace(".", ","); }
-  function idxFaixa(faixas, h) { var i; for (i = 0; i < faixas.length; i++) if (h <= faixas[i]) return i; return faixas.length; }
-  function nomeFaixa(faixas, i) { if (i === 0) return "ate" + fx(faixas[0]); if (i >= faixas.length) return "acima" + fx(faixas[faixas.length - 1]); return fx(faixas[i - 1]) + "a" + fx(faixas[i]); }
-  function textoFaixa(nm) { return nm.replace(/^ate/, "ate ").replace(/^acima/, "acima de ").replace(/^([\d,]+)a([\d,]+)$/, "$1 a $2") + " m"; }
-
-  /* res = InfEsgoto.calcular(...); nos = modelo.nos; p = { terreno, folga, berco, faixasVala, faixasPV, escoramentoAPartir, vias, espBase, passo, espParede } */
-  function quantitativos(res, nos, p) {
-    p = p || {};
-    var itens = {}, pend = [], pos = {};
-    arr(nos).forEach(function (n) { pos[String(n.id)] = n; });
-    function soma(chave, desc, un, q, extra) { var it = itens[chave]; if (!it) { it = itens[chave] = { chave: chave, descricao: desc, un: un, qtd: 0 }; if (extra) Object.keys(extra).forEach(function (e) { it[e] = extra[e]; }); } it.qtd += q; return it; }
-    if (!res || !res.ok) return { itens: [], pendencias: ["Sem calculo da rede: calcule antes de levantar quantitativos."], vala: null };
-    var faixasV = arr(p.faixasVala).length ? p.faixasVala.map(Number).sort(function (a, b) { return a - b; }) : [1.5, 3], faixasP = arr(p.faixasPV).length ? p.faixasPV.map(Number).sort(function (a, b) { return a - b; }) : [1.5, 3];
-    /* tubos */
-    arr(res.listaTrechos).forEach(function (r) {
-      var mat = r.material || "sem-material", dn = Math.round(r.diam);
-      soma("tubo:" + mat + ":DN" + dn, "Tubo de esgoto " + mat + " DN " + dn + " (assentamento e fornecimento)", "M", r.comp, { dn: dn, material: mat });
-      if (!r.material) pend.push("Trecho " + r.id + " sem material informado: tubo agrupado como 'sem-material'.");
-    });
-    /* PVs, TIL/TL, degraus */
-    arr(res.listaNos).forEach(function (n) {
-      var tipo = n.tipo;
-      if (tipo === "til" || tipo === "tl") soma(tipo, (tipo === "til" ? "Terminal de inspecao e limpeza (TIL)" : "Tubo de limpeza (TL)"), "UN", 1);
-      else if (tipo === "exutorio") { /* ponto de lancamento / ligacao a rede existente: nao e PV de obra */ }
-      else { var nm = nomeFaixa(faixasP, idxFaixa(faixasP, n.profundidade)); soma("pv:" + nm, "Poco de visita (PV), profundidade " + textoFaixa(nm), "UN", 1, { faixa: nm }); }
-      arr(n.degraus).forEach(function (d) {
-        if (d.tuboQueda) { soma("tubo-queda", "Tubo de queda no PV (degrau acima da altura informada)", "UN", 1); soma("tubo-queda:altura", "Tubo de queda: altura total", "M", d.altura); }
-        else if (d.altura > 1e-6) soma("degrau", "Degrau no PV (abaixo da altura de tubo de queda)", "UN", 1);
-      });
-    });
-    /* vala */
-    var folga = num(p.folga, NaN), berco = num(p.berco, null), T = p.terreno, passo = num(p.passo, 1), esp = Math.max(0, num(p.espParede, 0)), escDe = num(p.escoramentoAPartir, null), vala = null, vd = VD(), tipoEsc = p.tipoEscoramento && vd ? String(p.tipoEscoramento) : null, avisos = [], avisoVistos = {};
-    if (escDe == null && vd) { escDe = vd.ESCORAR_A_PARTIR; avisos.push("Escoramento: valor padrao de " + String(escDe).replace(".", ",") + " m (" + vd.FONTE_ESCORAMENTO + "); editavel, e a decisao final de escorar e do projetista."); }
-    var folgaOk = fin(folga) && folga >= 0;
-    if (!folgaOk && !tipoEsc) pend.push("Informar a folga lateral total da vala (m, soma dos dois lados) ou o tipo de escoramento (largura pela NBR 17015:2023, Tabela B.1) para quantificar a vala.");
-    if (berco == null) pend.push("Informar a altura do berco (m): a vala foi quantificada SEM berco.");
-    if (escDe == null) pend.push("Informar a profundidade a partir da qual a vala e escorada (decisao do projetista): o escoramento sai para TODAS as faixas, marcado a decidir.");
-    if (vd) avisos.push("Reaterro: " + vd.REATERRO.texto + ".");
-    if (folgaOk || tipoEsc) {
-      vala = { escavado: 0, tubos: 0, berco: 0, area: 0, porFaixa: {}, paredes: {} };
-      var bc = berco == null ? 0 : berco;
-      arr(res.listaTrechos).forEach(function (r) {
-        var a = pos[r.de], b = pos[r.para], dx = b.x - a.x, dz = b.z - a.z, Lh = Math.sqrt(dx * dx + dz * dz), Ld = r.comp; if (!(Lh > 0)) return;
-        var wBase = folgaOk ? r.diam / 1000 + 2 * esp + folga : NaN, w = wBase, n = Math.max(2, Math.ceil(Lh / passo) + 1), s, anterior = null, vT = 0, foraSup = false, wSoma = 0, semLarg = false;
-        function larguraEm(pm) {   /* NBR 17015:2023 Tabela B.1 (esgoto) por DN x profundidade x tipo de escoramento; fora da tabela: DN + folga, com aviso */
-          if (tipoEsc) { var Lt = vd.largura("esgoto", Math.round(r.diam), pm, tipoEsc); if (Lt.ok) return Lt.largura; var ak = "Trecho " + r.id + ": " + Lt.motivo + (fin(wBase) ? "; usada a largura DN + folga (" + String(Math.round(wBase * 100) / 100).replace(".", ",") + " m)" : "; sem folga informada") + "."; if (!avisoVistos[ak]) { avisoVistos[ak] = 1; avisos.push(ak); } }
-          return wBase;
-        }
-        for (s = 0; s < n; s++) {
-          var f = s / (n - 1), x = a.x + dx * f, z = a.z + dz * f, ty = typeof T === "function" ? T(x, z) : (a.cota + (b.cota - a.cota) * f);
-          if (ty == null) { foraSup = true; break; }
-          var fundo = r.cotaFundoMont + (r.cotaFundoJus - r.cotaFundoMont) * f - esp - bc, prof = Math.max(0, ty - fundo);
-          if (anterior != null) {
-            var seg = Ld / (n - 1), pm = (anterior + prof) / 2, wk = larguraEm(pm); if (!fin(wk)) { semLarg = true; break; } wSoma += wk * seg; var area = pm * seg * wk, nm = nomeFaixa(faixasV, idxFaixa(faixasV, pm));
-            vT += area; vala.porFaixa[nm] = (vala.porFaixa[nm] || 0) + area; vala.paredes[nm] = (vala.paredes[nm] || 0) + 2 * pm * seg;
-          }
-          anterior = prof;
-        }
-        if (semLarg) { pend.push("Trecho " + r.id + ": sem largura de vala (DN fora da tabela e folga nao informada): vala nao quantificada neste trecho."); return; }
-        if (Ld > 0 && wSoma > 0) w = wSoma / Ld;
-        if (foraSup) { pend.push("Trecho " + r.id + " fora da superficie do terreno: vala nao quantificada neste trecho."); return; }
-        vala.escavado += vT; vala.tubos += Math.PI * Math.pow(r.diam / 1000 + 2 * esp, 2) / 4 * Ld;   /* ⚠ o tubo ocupa a vala pelo diametro EXTERNO (interno + 2 paredes); com o interno o reaterro saia alto (DN 1000, parede 0,10: 0,346 m3 por metro) */ vala.berco += bc * w * Ld;
-        arr(p.vias).forEach(function (v) {
-          var pol = arr(v.poligono); if (pol.length < 3) return; var ndv = Math.max(2, Math.ceil(Lh / 0.25)), q, cont = 0;
-          for (q = 0; q < ndv; q++) { var fq = (q + 0.5) / ndv; if (dentro(pol, a.x + dx * fq, a.z + dz * fq)) cont++; }
-          var comp = Lh * cont / ndv; if (comp > 0) { vala.area += comp * w; vala.vias = vala.vias || {}; vala.vias[v.id] = (vala.vias[v.id] || 0) + comp * w; }
-        });
-      });
-      Object.keys(vala.porFaixa).forEach(function (nm) { soma("vala:" + nm, "Escavacao de vala, profundidade " + textoFaixa(nm), "M3", vala.porFaixa[nm], { faixa: nm }); });
-      Object.keys(vala.paredes).forEach(function (nm) {
-        var nomes = faixasV.map(function (v, k) { return nomeFaixa(faixasV, k); }).concat([nomeFaixa(faixasV, faixasV.length)]), i = nomes.indexOf(nm), sup = i < faixasV.length ? faixasV[i] : Infinity;
-        if (escDe != null && sup <= escDe) return;   /* faixa inteira acima do limite de escoramento: nao escora */
-        soma("escoramento:" + nm, "Escoramento de vala, profundidade " + textoFaixa(nm) + " (area das duas paredes) — A DECIDIR pelo projetista", "M2", vala.paredes[nm], { faixa: nm, decisao: true });
-      });
-      if (vala.escavado > 0) {
-        if (vala.berco > 0) soma("berco:m3", "Berco de assentamento (volume)", "M3", vala.berco);
-        soma("reaterro:vala", "Reaterro de vala (vala menos tubo e berco)", "M3", Math.max(0, vala.escavado - vala.tubos - vala.berco));
-        if (vala.area > 0) soma("pavimento:recompor", "Pavimento a recompor sobre a vala (area)", "M2", vala.area, { vias: vala.vias });
-        if (vala.area > 0 && !(num(p.espBase, 0) > 0)) pend.push("Ha pavimento a recompor (" + r3(vala.area) + " m2): informar a espessura da base para o volume.");
-        else if (vala.area > 0) soma("pavimento:base-m3", "Recomposicao de base sobre a vala (volume)", "M3", vala.area * num(p.espBase, 0));
-      }
-    }
-    var lista = Object.keys(itens).map(function (k) { var it = itens[k]; it.qtd = r3(it.qtd); it.status = "PENDENTE"; it.candidatos = []; it.codigo = null; return it; });
-    lista.sort(function (a, b) { return a.chave < b.chave ? -1 : 1; });
-    return { itens: lista, pendencias: pend, avisos: avisos, vala: vala ? { escavado: r3(vala.escavado), volumeTubos: r3(vala.tubos), volumeBerco: r3(vala.berco), reaterro: r3(Math.max(0, vala.escavado - vala.tubos - vala.berco)), areaPavimento: r3(vala.area), faixas: faixasV, porFaixa: vala.porFaixa } : null };
-  }
-  function reDN(dn) { return new RegExp("\\bDN " + dn + "\\b"); }
-  function filtroDe(it) {
-    var c = it.chave, dn = it.dn;
-    if (/^tubo:/.test(c)) return { un: "M", f: function (d) { return /^ASSENTAMENTO DE TUBO/.test(d) && /(ESGOTO|COLETOR)/.test(d) && reDN(dn).test(d); } };
-    if (/^pv:/.test(c)) return { un: "UN", f: function (d) { return /(PO[ÇC]O DE VISITA|\bPV\b)/.test(d) && /ESGOTO/.test(d); } };
-    if (c === "til" || c === "tl") return { un: "UN", f: function (d) { return /(TERMINAL DE INSPE|TUBO DE LIMPEZA)/.test(d) && /ESGOTO/.test(d); } };
-    if (c === "tubo-queda") return { un: "UN", f: function (d) { return /(TUBO DE QUEDA|DEGRAU)/.test(d) && /ESGOTO/.test(d); } };
-    if (/^vala:/.test(c)) return { un: "M3", mov: "corte", f: function (d) { return /VALA/.test(d); } };
-    if (c === "reaterro:vala") return { un: "M3", mov: "aterro", f: function (d) { return /VALA/.test(d); } };
-    if (/^escoramento:/.test(c)) return { un: "M2", f: function (d) { return /ESCORAMENTO/.test(d) && /VALA/.test(d); } };
-    if (c === "berco:m3") return { un: "M3", f: function (d) { return /(BER[ÇC]O|LASTRO)/.test(d) && /(AREIA|TUBO|VALA)/.test(d); } };
-    if (c === "pavimento:recompor") return { un: "M2", f: function (d) { return /(PAVIMENTA|CBUQ|CONCRETO BETUMINOSO|REVESTIMENTO ASF|RECOMPOSI[ÇC][ÃA]O DE PAVIMENT)/.test(d); } };
-    if (c === "pavimento:base-m3") return { un: "M3", f: function (d) { return /^RECOMPOSI[ÇC][ÃA]O DE BASE/.test(d); } };
-    return null;
-  }
-  function candidatar(itens, base) {
-    var T = BT();
-    arr(itens).forEach(function (it) {
-      var fl = filtroDe(it); it.candidatos = []; it.codigo = null; it.status = "PENDENTE";
-      if (!fl) { it.motivo = "Sem regra de mapa para esta chave: escolher na composicao."; return; }
-      var lista = arr(base);
-      if (fl.mov && T && T.candidatos) lista = T.candidatos(lista, fl.mov);
-      it.candidatos = lista.filter(function (c) { return String(c.unidade || "").toUpperCase().replace("³", "3") === fl.un && fl.f(String(c.descricao || "").toUpperCase()); }).map(function (c) { return { codigo: String(c.codigo), descricao: String(c.descricao || ""), unidade: c.unidade }; });
-      if (it.candidatos.length === 1) { it.codigo = it.candidatos[0].codigo; it.status = "SUGERIDO"; it.motivo = "Unico candidato da base carregada: confirmar."; }
-      else it.motivo = it.candidatos.length ? it.candidatos.length + " candidatos: escolher (a regra nao decide sozinha)." : "Nenhum candidato na base carregada: PENDENTE (quantidade mantida).";
-    });
-    return itens;
-  }
-  var Qto = { VERSAO: 1, quantitativos: quantitativos, candidatar: candidatar, filtroDe: filtroDe };
-  global.InfEsgotoQto = Qto;
-  if (typeof module !== "undefined" && module.exports) module.exports = Qto;
+/*RA:05716a78ef18551eee492f51b35aeed7:6637e23ed98922ed15db352188e113f5*/
+(function (a) {
+"use strict";
+function b(r, s) { if (r == null || r === "") return s; var t = Number(r); return isFinite(t) ? t : s; }
+function c(r) { return Array.isArray(r) ? r : []; }
+function d(r) { return typeof r === "number" && isFinite(r); }
+function e(r) { return Math.round(r * 1000) / 1000; }
+function f() { return a.InfValaDados || (typeof require === "function" ? (function () { try { return require("./infvaladados.js"); } catch (r) { return null; } })() : null); }
+function g() { return a.BimTerreno || (typeof require === "function" ? (function () { try { return require("./bimterreno.js"); } catch (r) { return null; } })() : null); }
+function h(r, s, t) { var u = false, v, w; for (v = 0, w = r.length - 1; v < r.length; w = v++) if (((r[v][1] > t) !== (r[w][1] > t)) && (s < (r[w][0] - r[v][0]) * (t - r[v][1]) / (r[w][1] - r[v][1]) + r[v][0])) u = !u; return u; }
+function i(r) { return String(r).replace(".", ","); }
+function j(r, s) { var t; for (t = 0; t < r.length; t++) if (s <= r[t]) return t; return r.length; }
+function k(r, s) { if (s === 0) return "ate" + i(r[0]); if (s >= r.length) return "acima" + i(r[r.length - 1]); return i(r[s - 1]) + "a" + i(r[s]); }
+function l(r) { return r.replace(/^ate/, "ate ").replace(/^acima/, "acima de ").replace(/^([\d,]+)a([\d,]+)$/, "$1 a $2") + " m"; }
+function m(r, s, t) {
+t = t || {};
+var u = {}, v = [], w = {};
+c(s).forEach(function (O) { w[String(O.id)] = O; });
+function x(O, P, Q, R, S) { var T = u[O]; if (!T) { T = u[O] = { chave: O, descricao: P, un: Q, qtd: 0 }; if (S) Object.keys(S).forEach(function (U) { T[U] = S[U]; }); } T.qtd += R; return T; }
+if (!r || !r.ok) return { itens: [], pendencias: ["Sem calculo da rede: calcule antes de levantar quantitativos."], vala: null };
+var y = c(t.faixasVala).length ? t.faixasVala.map(Number).sort(function (O, P) { return O - P; }) : [1.5, 3], z = c(t.faixasPV).length ? t.faixasPV.map(Number).sort(function (O, P) { return O - P; }) : [1.5, 3];
+c(r.listaTrechos).forEach(function (O) {
+var P = O.material || "sem-material", Q = Math.round(O.diam);
+x("tubo:" + P + ":DN" + Q, "Tubo de esgoto " + P + " DN " + Q + " (assentamento e fornecimento)", "M", O.comp, { dn: Q, material: P });
+if (!O.material) v.push("Trecho " + O.id + " sem material informado: tubo agrupado como 'sem-material'.");
+});
+c(r.listaNos).forEach(function (O) {
+var P = O.tipo;
+if (P === "til" || P === "tl") x(P, (P === "til" ? "Terminal de inspecao e limpeza (TIL)" : "Tubo de limpeza (TL)"), "UN", 1);
+else if (P === "exutorio") { }
+else { var Q = k(z, j(z, O.profundidade)); x("pv:" + Q, "Poco de visita (PV), profundidade " + l(Q), "UN", 1, { faixa: Q }); }
+c(O.degraus).forEach(function (R) {
+if (R.tuboQueda) { x("tubo-queda", "Tubo de queda no PV (degrau acima da altura informada)", "UN", 1); x("tubo-queda:altura", "Tubo de queda: altura total", "M", R.altura); }
+else if (R.altura > 1e-6) x("degrau", "Degrau no PV (abaixo da altura de tubo de queda)", "UN", 1);
+});
+});
+var A = b(t.folga, NaN), B = b(t.berco, null), C = t.terreno, D = b(t.passo, 1), E = Math.max(0, b(t.espParede, 0)), F = b(t.escoramentoAPartir, null), G = null, H = f(), I = t.tipoEscoramento && H ? String(t.tipoEscoramento) : null, J = [], K = {};
+if (F == null && H) { F = H.ESCORAR_A_PARTIR; J.push("Escoramento: valor padrao de " + String(F).replace(".", ",") + " m (" + H.FONTE_ESCORAMENTO + "); editavel, e a decisao final de escorar e do projetista."); }
+var L = d(A) && A >= 0;
+if (!L && !I) v.push("Informar a folga lateral total da vala (m, soma dos dois lados) ou o tipo de escoramento (largura pela NBR 17015:2023, Tabela B.1) para quantificar a vala.");
+if (B == null) v.push("Informar a altura do berco (m): a vala foi quantificada SEM berco.");
+if (F == null) v.push("Informar a profundidade a partir da qual a vala e escorada (decisao do projetista): o escoramento sai para TODAS as faixas, marcado a decidir.");
+if (H) J.push("Reaterro: " + H.REATERRO.texto + ".");
+if (L || I) {
+G = { escavado: 0, tubos: 0, berco: 0, area: 0, porFaixa: {}, paredes: {} };
+var M = B == null ? 0 : B;
+c(r.listaTrechos).forEach(function (O) {
+var P = w[O.de], Q = w[O.para], R = Q.x - P.x, S = Q.z - P.z, T = Math.sqrt(R * R + S * S), U = O.comp; if (!(T > 0)) return;
+var V = L ? O.diam / 1000 + 2 * E + A : NaN, W = V, X = Math.max(2, Math.ceil(T / D) + 1), Y, Z = null, _ = 0, $ = false, aa = 0, ba = false;
+function ca(oa) {
+if (I) { var pa = H.largura("esgoto", Math.round(O.diam), oa, I); if (pa.ok) return pa.largura; var qa = "Trecho " + O.id + ": " + pa.motivo + (d(V) ? "; usada a largura DN + folga (" + String(Math.round(V * 100) / 100).replace(".", ",") + " m)" : "; sem folga informada") + "."; if (!K[qa]) { K[qa] = 1; J.push(qa); } }
+return V;
+}
+for (Y = 0; Y < X; Y++) {
+var da = Y / (X - 1), ea = P.x + R * da, fa = P.z + S * da, ga = typeof C === "function" ? C(ea, fa) : (P.cota + (Q.cota - P.cota) * da);
+if (ga == null) { $ = true; break; }
+var ha = O.cotaFundoMont + (O.cotaFundoJus - O.cotaFundoMont) * da - E - M, ia = Math.max(0, ga - ha);
+if (Z != null) {
+var ja = U / (X - 1), ka = (Z + ia) / 2, la = ca(ka); if (!d(la)) { ba = true; break; } aa += la * ja; var ma = ka * ja * la, na = k(y, j(y, ka));
+_ += ma; G.porFaixa[na] = (G.porFaixa[na] || 0) + ma; G.paredes[na] = (G.paredes[na] || 0) + 2 * ka * ja;
+}
+Z = ia;
+}
+if (ba) { v.push("Trecho " + O.id + ": sem largura de vala (DN fora da tabela e folga nao informada): vala nao quantificada neste trecho."); return; }
+if (U > 0 && aa > 0) W = aa / U;
+if ($) { v.push("Trecho " + O.id + " fora da superficie do terreno: vala nao quantificada neste trecho."); return; }
+G.escavado += _; G.tubos += Math.PI * Math.pow(O.diam / 1000 + 2 * E, 2) / 4 * U; G.berco += M * W * U;
+c(t.vias).forEach(function (oa) {
+var pa = c(oa.poligono); if (pa.length < 3) return; var qa = Math.max(2, Math.ceil(T / 0.25)), ra, sa = 0;
+for (ra = 0; ra < qa; ra++) { var ta = (ra + 0.5) / qa; if (h(pa, P.x + R * ta, P.z + S * ta)) sa++; }
+var ua = T * sa / qa; if (ua > 0) { G.area += ua * W; G.vias = G.vias || {}; G.vias[oa.id] = (G.vias[oa.id] || 0) + ua * W; }
+});
+});
+Object.keys(G.porFaixa).forEach(function (O) { x("vala:" + O, "Escavacao de vala, profundidade " + l(O), "M3", G.porFaixa[O], { faixa: O }); });
+Object.keys(G.paredes).forEach(function (O) {
+var P = y.map(function (S, T) { return k(y, T); }).concat([k(y, y.length)]), Q = P.indexOf(O), R = Q < y.length ? y[Q] : Infinity;
+if (F != null && R <= F) return;
+x("escoramento:" + O, "Escoramento de vala, profundidade " + l(O) + " (area das duas paredes) — A DECIDIR pelo projetista", "M2", G.paredes[O], { faixa: O, decisao: true });
+});
+if (G.escavado > 0) {
+if (G.berco > 0) x("berco:m3", "Berco de assentamento (volume)", "M3", G.berco);
+x("reaterro:vala", "Reaterro de vala (vala menos tubo e berco)", "M3", Math.max(0, G.escavado - G.tubos - G.berco));
+if (G.area > 0) x("pavimento:recompor", "Pavimento a recompor sobre a vala (area)", "M2", G.area, { vias: G.vias });
+if (G.area > 0 && !(b(t.espBase, 0) > 0)) v.push("Ha pavimento a recompor (" + e(G.area) + " m2): informar a espessura da base para o volume.");
+else if (G.area > 0) x("pavimento:base-m3", "Recomposicao de base sobre a vala (volume)", "M3", G.area * b(t.espBase, 0));
+}
+}
+var N = Object.keys(u).map(function (O) { var P = u[O]; P.qtd = e(P.qtd); P.status = "PENDENTE"; P.candidatos = []; P.codigo = null; return P; });
+N.sort(function (O, P) { return O.chave < P.chave ? -1 : 1; });
+return { itens: N, pendencias: v, avisos: J, vala: G ? { escavado: e(G.escavado), volumeTubos: e(G.tubos), volumeBerco: e(G.berco), reaterro: e(Math.max(0, G.escavado - G.tubos - G.berco)), areaPavimento: e(G.area), faixas: y, porFaixa: G.porFaixa } : null };
+}
+function n(r) { return new RegExp("\\bDN " + r + "\\b"); }
+function o(r) {
+var s = r.chave, t = r.dn;
+if (/^tubo:/.test(s)) return { un: "M", f: function (u) { return /^ASSENTAMENTO DE TUBO/.test(u) && /(ESGOTO|COLETOR)/.test(u) && n(t).test(u); } };
+if (/^pv:/.test(s)) return { un: "UN", f: function (u) { return /(PO[ÇC]O DE VISITA|\bPV\b)/.test(u) && /ESGOTO/.test(u); } };
+if (s === "til" || s === "tl") return { un: "UN", f: function (u) { return /(TERMINAL DE INSPE|TUBO DE LIMPEZA)/.test(u) && /ESGOTO/.test(u); } };
+if (s === "tubo-queda") return { un: "UN", f: function (u) { return /(TUBO DE QUEDA|DEGRAU)/.test(u) && /ESGOTO/.test(u); } };
+if (/^vala:/.test(s)) return { un: "M3", mov: "corte", f: function (u) { return /VALA/.test(u); } };
+if (s === "reaterro:vala") return { un: "M3", mov: "aterro", f: function (u) { return /VALA/.test(u); } };
+if (/^escoramento:/.test(s)) return { un: "M2", f: function (u) { return /ESCORAMENTO/.test(u) && /VALA/.test(u); } };
+if (s === "berco:m3") return { un: "M3", f: function (u) { return /(BER[ÇC]O|LASTRO)/.test(u) && /(AREIA|TUBO|VALA)/.test(u); } };
+if (s === "pavimento:recompor") return { un: "M2", f: function (u) { return /(PAVIMENTA|CBUQ|CONCRETO BETUMINOSO|REVESTIMENTO ASF|RECOMPOSI[ÇC][ÃA]O DE PAVIMENT)/.test(u); } };
+if (s === "pavimento:base-m3") return { un: "M3", f: function (u) { return /^RECOMPOSI[ÇC][ÃA]O DE BASE/.test(u); } };
+return null;
+}
+function p(r, s) {
+var t = g();
+c(r).forEach(function (u) {
+var v = o(u); u.candidatos = []; u.codigo = null; u.status = "PENDENTE";
+if (!v) { u.motivo = "Sem regra de mapa para esta chave: escolher na composicao."; return; }
+var w = c(s);
+if (v.mov && t && t.candidatos) w = t.candidatos(w, v.mov);
+u.candidatos = w.filter(function (x) { return String(x.unidade || "").toUpperCase().replace("³", "3") === v.un && v.f(String(x.descricao || "").toUpperCase()); }).map(function (x) { return { codigo: String(x.codigo), descricao: String(x.descricao || ""), unidade: x.unidade }; });
+if (u.candidatos.length === 1) { u.codigo = u.candidatos[0].codigo; u.status = "SUGERIDO"; u.motivo = "Unico candidato da base carregada: confirmar."; }
+else u.motivo = u.candidatos.length ? u.candidatos.length + " candidatos: escolher (a regra nao decide sozinha)." : "Nenhum candidato na base carregada: PENDENTE (quantidade mantida).";
+});
+return r;
+}
+var q = { VERSAO: 1, quantitativos: m, candidatar: p, filtroDe: o };
+a.InfEsgotoQto = q;
+if (typeof module !== "undefined" && module.exports) module.exports = q;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,345 +1,248 @@
-/* =====================================================================
- * bimfoco.js — DISCIPLINA ATIVA e VISIBILIDADE POR CATEGORIA do BIM
- * (motor PURO, ES5, testável em Node: tools/test-bimfoco.js).
- *
- * Pedido do Rogério (13/11/2026): "na disciplina ativa as outras ficam esmaecidas
- * e não selecionáveis; na Coordenação tudo normal e editável" e "visibilidade por
- * categoria: ligar/desligar e transparência por categoria".
- *
- *   FOCO DE DISCIPLINA   Arquitetura | Hidrossanitário | Elétrica | Estrutura | Coordenação.
- *                        Numa delas, o que é das OUTRAS vira fundo translúcido e NÃO pega clique;
- *                        a Coordenação deixa tudo normal. É o que o seletor de disciplina da fita
- *                        (js/bimdisciplinas.js) passa a mandar: a disciplina ativa é uma só.
- *   VISIBILIDADE         por CATEGORIA (Paredes, Tubos, Conexões, Pilares…): liga/desliga e
- *                        transparência (100, 75, 50, 25 %). Vale por cima do foco.
- *
- * ⚠ ISTO É SÓ GRÁFICO DE VISTA, NUNCA DE DADO. Nada daqui muda o modelo, o orçamento ou a
- *   quantidade: esmaecer e esconder só mexem no que se VÊ e no que se CLICA.
- * ⚠ A DISCIPLINA DA PEÇA SAI PRIMEIRO DA CLASSE (um tubo é do hidrossanitário e um eletroduto
- *   é da elétrica, esteja o arquivo rotulado como estiver — o IFC federado costuma rotular o
- *   arquivo inteiro). A disciplina gravada na peça só vale quando a classe não decide
- *   (IfcBuildingElementProxy: deck, linha de divisa…). Sem nada, é Arquitetura.
- *
- * Quem pinta é o js/bim.js (matBase, visibilidade e o raio do clique); quem desenha a tela é
- * o js/bimfocoui.js. Este arquivo guarda o ESTADO (um só, global) e responde "o que acontece
- * com esta peça agora?".
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var DISCIPLINAS = [
-    { id: "arquitetura", rotulo: "Arquitetura" },
-    { id: "hidrossanitario", rotulo: "Hidrossanitário" },
-    { id: "eletrica", rotulo: "Elétrica" },
-    { id: "estrutura", rotulo: "Estrutura" },
-    { id: "coordenacao", rotulo: "Coordenação" }
-  ];
-  var ID_DISC = {}; DISCIPLINAS.forEach(function (d) { ID_DISC[d.id] = d; });
-  /* as disciplinas do PAINEL de visibilidade (esconder num clique): as do foco + Climatização, que não é disciplina da fita */
-  var DISC_VIS = DISCIPLINAS.filter(function (d) { return d.id !== "coordenacao"; }).concat([{ id: "climatizacao", rotulo: "Climatização" }]);
-  var ID_DISC_VIS = {}; DISC_VIS.forEach(function (d) { ID_DISC_VIS[d.id] = d; });
-
-  /* categorias, na ordem da tela; `re` casa com a CLASSE IFC em caixa-alta (sem o prefixo, os nomes do editor entram por ALIAS) */
-  var CATEGORIAS = [
-    { id: "paredes", rotulo: "Paredes", disc: "arquitetura", re: /^IFC(WALL|CURTAINWALL)/ },
-    { id: "lajes", rotulo: "Lajes e pisos", disc: "arquitetura", re: /^IFCSLAB/ },
-    { id: "coberturas", rotulo: "Coberturas", disc: "arquitetura", re: /^IFCROOF/ },
-    { id: "forros", rotulo: "Forros e acabamentos", disc: "arquitetura", re: /^IFCCOVERING/ },
-    { id: "portas", rotulo: "Portas", disc: "arquitetura", re: /^IFCDOOR/ },
-    { id: "janelas", rotulo: "Janelas", disc: "arquitetura", re: /^IFCWINDOW/ },
-    { id: "escadas", rotulo: "Escadas e guarda-corpos", disc: "arquitetura", re: /^IFC(STAIR|RAMP|RAILING)/ },
-    { id: "mobiliario", rotulo: "Mobiliário", disc: "arquitetura", re: /^IFCFURNISHING|^IFCFURNITURE/ },
-    { id: "terreno", rotulo: "Terreno e entorno", disc: "arquitetura", re: /^IFC(GEOGRAPHICELEMENT|SITE|TRANSPORTELEMENT)/ },
-    { id: "pilares", rotulo: "Pilares", disc: "estrutura", re: /^IFCCOLUMN/ },
-    { id: "vigas", rotulo: "Vigas", disc: "estrutura", re: /^IFCBEAM/ },
-    { id: "fundacoes", rotulo: "Fundações", disc: "estrutura", re: /^IFC(FOOTING|PILE)/ },
-    { id: "perfis", rotulo: "Perfis e chapas", disc: "estrutura", re: /^IFC(MEMBER|PLATE|FASTENER|MECHANICALFASTENER)/ },
-    { id: "armacao", rotulo: "Armação", disc: "estrutura", re: /^IFCREINFORCING/ },
-    /* HIDROSSANITÁRIO (16/11/2026, pedido do Rogério: "esconder só tubos e conexões e ver as louças"): seis categorias */
-    { id: "tubos", rotulo: "Tubos", disc: "hidrossanitario", re: /^IFCPIPESEGMENT/ },
-    { id: "conexoes", rotulo: "Conexões (joelhos, tês, luvas)", disc: "hidrossanitario", re: /^IFCPIPEFITTING/ },
-    { id: "registros", rotulo: "Acessórios e válvulas", disc: "hidrossanitario", re: /^IFC(VALVE|FLOWCONTROLLER)/ },
-    { id: "aparelhos", rotulo: "Louças e metais", disc: "hidrossanitario", re: /^IFC(SANITARYTERMINAL|FLOWTERMINAL)/ },
-    { id: "caixas", rotulo: "Caixas e ralos", disc: "hidrossanitario", re: /^IFC(DISTRIBUTIONCHAMBERELEMENT|WASTETERMINAL)/ },
-    { id: "reservatorios", rotulo: "Equipamentos e reservatórios", disc: "hidrossanitario", re: /^IFC(FLOWSTORAGEDEVICE|TANK|FLOWTREATMENTDEVICE|PUMP|FIRESUPPRESSIONTERMINAL)/ },
-    /* ELÉTRICA: eletrodutos, fiação, caixas, luminárias, tomadas/interruptores, quadros */
-    { id: "eletrodutos", rotulo: "Eletrodutos e eletrocalhas", disc: "eletrica", re: /^IFC(CABLECARRIER|CONDUIT)/ },
-    { id: "fiacao", rotulo: "Fiação", disc: "eletrica", re: /^IFC(CABLESEGMENT|CABLEFITTING)/ },
-    { id: "caixaseletricas", rotulo: "Caixas de passagem e de ligação", disc: "eletrica", re: /^IFCJUNCTIONBOX/ },
-    { id: "luminarias", rotulo: "Luminárias", disc: "eletrica", re: /^IFC(LIGHTFIXTURE|LAMP)/ },
-    { id: "pontos", rotulo: "Tomadas, interruptores e sensores", disc: "eletrica", re: /^IFC(OUTLET|SWITCHINGDEVICE|ELECTRICAPPLIANCE|SENSOR)/ },
-    { id: "quadros", rotulo: "Quadros", disc: "eletrica", re: /^IFC(ELECTRICDISTRIBUTIONBOARD|ELECTRICFLOWSTORAGEDEVICE|ELECTRICDISTRIBUTION|PROTECTIVEDEVICE)/ },
-    /* CLIMATIZAÇÃO */
-    { id: "dutos", rotulo: "Dutos", disc: "climatizacao", re: /^IFCDUCT(SEGMENT)?$/ },
-    { id: "conexoesduto", rotulo: "Conexões de duto", disc: "climatizacao", re: /^IFCDUCTFITTING/ },
-    { id: "difusores", rotulo: "Difusores e grelhas", disc: "climatizacao", re: /^IFCAIRTERMINAL/ },
-    { id: "equipclima", rotulo: "Equipamentos de climatização", disc: "climatizacao", re: /^IFC(UNITARYEQUIPMENT|AIRTOAIRHEATRECOVERY|FAN|COIL|CHILLER|BOILER|COMPRESSOR|HEATEXCHANGER|EVAPORATIVECOOLER|DAMPER)/ }
-  ];
-  var OUTROS = { id: "outros", rotulo: "Outros elementos", disc: null, re: null };
-  var POR_ID = {}; CATEGORIAS.concat([OUTROS]).forEach(function (c) { POR_ID[c.id] = c; });
-
-  /* nomes do editor (peças criadas pelos comandos) → a classe IFC equivalente */
-  var ALIAS = { PAREDE: "IFCWALL", LAJE: "IFCSLAB", PILAR: "IFCCOLUMN", VIGA: "IFCBEAM", COBERTURA: "IFCROOF", PORTA: "IFCDOOR", JANELA: "IFCWINDOW",
-                TUBO: "IFCPIPESEGMENT", CONEXAO: "IFCPIPEFITTING", REGISTRO: "IFCVALVE", ELETRODUTO: "IFCCABLECARRIERSEGMENT", DUTO: "IFCDUCTSEGMENT" };
-
-  /* a disciplina da FITA (js/bimdisciplinas.js) → o foco do 3D */
-  var DA_FITA = { completo: "coordenacao", civil: "arquitetura", estrutura: "estrutura", hidraulica: "hidrossanitario", eletrica: "eletrica",
-                  metalica: "estrutura", marcenaria: "arquitetura", marmoraria: "arquitetura" };
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function classe(tipo) {
-    var t = txt(tipo).toUpperCase().replace(/^\s+|\s+$/g, "");
-    if (!t) return "";
-    return ALIAS[t] || t;
-  }
-  /* IFCFLOWSEGMENT / IFCFLOWFITTING são genéricos (o exportador não disse se é tubo, duto ou eletroduto): a disciplina GRAVADA na peça
-     decide; sem ela, hidrossanitário (o caso comum). Só estes dois — o resto é decidido pela classe. */
-  function genericoPor(t, discPeca) {
-    var seg = /^IFCFLOWSEGMENT/.test(t), fit = /^IFCFLOWFITTING/.test(t); if (!seg && !fit) return null;
-    var d = txt(discPeca).toLowerCase();
-    if (d === "eletrica") return POR_ID.eletrodutos;
-    if (d === "climatizacao" || d === "mecanica") return POR_ID[seg ? "dutos" : "conexoesduto"];
-    return POR_ID[seg ? "tubos" : "conexoes"];
-  }
-  function categoriaDe(tipo, discPeca) {
-    var t = classe(tipo);
-    if (!t) return OUTROS;
-    var g = genericoPor(t, discPeca); if (g) return g;
-    for (var i = 0; i < CATEGORIAS.length; i++) if (CATEGORIAS[i].re.test(t)) return CATEGORIAS[i];
-    return OUTROS;
-  }
-  /* classe primeiro; a disciplina gravada só desempata o que a classe não decide */
-  function disciplinaDe(tipo, discPeca) {
-    var c = categoriaDe(tipo, discPeca);
-    if (c.disc) return c.disc;
-    var d = txt(discPeca).toLowerCase();
-    if (d === "climatizacao" || d === "mecanica") return "climatizacao";
-    if (d === "hidraulica" || d === "hidrossanitario" || d === "hidrossanitaria") return "hidrossanitario";
-    if (d === "eletrica") return "eletrica";
-    if (d === "estrutura" || d === "metalica") return "estrutura";
-    return "arquitetura";
-  }
-
-  /* ------------------------------------------------------------------ estado (um só) */
-  /* categorias que levam a cor de destaque na disciplina em foco (a peça que o projetista modela e liga) */
-  var DESTACA = { tubos: "hidrossanitario", conexoes: "hidrossanitario", registros: "hidrossanitario", eletrodutos: "eletrica", quadros: "eletrica", caixaseletricas: "eletrica" };
-  /* DISCIPLINA QUE SOME (29/11/2026, pedido do Rogério: "quando eu selecionar o módulo Hidrossanitário ele esconder a parte elétrica, deixar a
-     vista configurada com o modo hidrossanitário"). Na planta hidráulica o eletroduto em meio-tom, a tomada/interruptor ("S a") e o rótulo de
-     circuito ("C14·a") poluíam o desenho — ele riscou tudo isso no print. Com o foco/vista na disciplina da CHAVE, o que é das disciplinas do
-     VALOR fica OCULTO (não meio-tom): some do 3D, da planta, do corte e da folha da vista. As outras combinações seguem como eram (arquitetura e
-     estrutura de fundo em meio-tom; Coordenação = tudo normal). ⚠ Só gráfico de vista: a peça continua no modelo, no orçamento e no quantitativo. */
-  var OCULTA_EM = { hidrossanitario: { eletrica: 1 } };
-  function ocultaNoFoco(foco, disc) { return !!(OCULTA_EM[foco] && OCULTA_EM[foco][disc]); }
-  var FUNDO_OP = 0.12;   /* abaixo de 0,15: as arestas de contorno do js/bim.js também somem na peça de fundo */
-  /* discOc = DISCIPLINAS inteiras escondidas num clique (16/11/2026); cotasOc = esconde as cotas e rótulos do 3D.
-     ⚠ As plantas, cortes e folhas LEEM a visibilidade da cena (cadeiaVisivel, js/bim.js): o que se esconde aqui some do desenho 2D
-     também — por isso não há chave separada; o painel avisa e redesenha as vistas abertas. */
-  /* COORDENAÇÃO LIVRE COM DESTAQUE (29/12/2026, pedido do Rogério: "no modo de coordenação você pode fazer qualquer disciplina… caso eu queira destacar
-     uma disciplina, deixar outras no tom mais opaco, vai ter opção… mas vai estar liberado para clicar em qualquer coisa"). `realce` = a disciplina que
-     salta DENTRO da Coordenação; as outras vão para o meio-tom e ⚠ CONTINUAM CLICÁVEIS — é o que separa o destaque do foco por disciplina (que trava).
-     Só vale com disc = coordenacao; fora dela é ignorado. REALCE_OP é maior que o fundo do foco: a peça precisa ser vista para ser clicada. */
-  var REALCE_OP = 0.22;
-  var ESTADO = { disc: "coordenacao", realce: "", esmaecer: true, fundoOp: FUNDO_OP, cats: {}, discOc: {}, cotasOc: false, versao: 0 };
-  var OPACIDADES = [1, 0.75, 0.5, 0.25];
-
-  function copiaCats(c) { var o = {}; Object.keys(c).forEach(function (k) { o[k] = { vis: c[k].vis !== false, op: c[k].op }; }); return o; }
-  function copiaDisc(d) { var o = {}; Object.keys(d || {}).forEach(function (k) { if (d[k]) o[k] = 1; }); return o; }
-  function get() { return { disc: ESTADO.disc, realce: ESTADO.realce, esmaecer: ESTADO.esmaecer, fundoOp: realceDe(ESTADO) ? REALCE_OP : ESTADO.fundoOp, cats: copiaCats(ESTADO.cats), discOc: copiaDisc(ESTADO.discOc), cotasOc: ESTADO.cotasOc, versao: ESTADO.versao }; }
-  /* a disciplina destacada que VALE agora ("" fora da Coordenação) */
-  function realceDe(est) { est = est || ESTADO; return est.disc === "coordenacao" && ID_DISC_VIS[est.realce] ? est.realce : ""; }
-  function limpaOp(v) { v = Number(v); if (!(v > 0)) return 1; if (v >= 1) return 1; return Math.max(0.05, Math.round(v * 100) / 100); }
-  /* muda parte do estado (disc, esmaecer, cats: { id: { vis, op } }); devolve se algo mudou */
-  function set(o) {
-    var mudou = false;
-    o = o || {};
-    /* o.vista === true: a escolha vem do campo Disciplina da VISTA, que também tem Mecânica = Climatização (a fita não tem) */
-    if (o.disc != null && (ID_DISC[o.disc] || (o.vista === true && ID_DISC_VIS[o.disc])) && o.disc !== ESTADO.disc) { ESTADO.disc = o.disc; mudou = true; }
-    if (o.realce != null && (o.realce === "" || ID_DISC_VIS[o.realce]) && o.realce !== ESTADO.realce) { ESTADO.realce = o.realce; mudou = true; }
-    if (o.esmaecer != null && !!o.esmaecer !== ESTADO.esmaecer) { ESTADO.esmaecer = !!o.esmaecer; mudou = true; }
-    if (o.cats && typeof o.cats === "object") {
-      Object.keys(o.cats).forEach(function (id) {
-        if (!POR_ID[id]) return;
-        var c = o.cats[id] || {}, at = ESTADO.cats[id] || { vis: true, op: 1 }, vis = c.vis == null ? at.vis !== false : c.vis !== false, op = c.op == null ? limpaOp(at.op) : limpaOp(c.op);
-        if (vis !== (at.vis !== false) || op !== limpaOp(at.op)) mudou = true;
-        if (vis && op >= 1) delete ESTADO.cats[id]; else ESTADO.cats[id] = { vis: vis, op: op };
-      });
-    }
-    /* disciplina inteira escondida: { arquitetura: true, hidrossanitario: false, … } */
-    if (o.discOc && typeof o.discOc === "object") {
-      Object.keys(o.discOc).forEach(function (id) {
-        if (!ID_DISC_VIS[id]) return;
-        var quer = !!o.discOc[id], tem = !!ESTADO.discOc[id];
-        if (quer === tem) return;
-        if (quer) ESTADO.discOc[id] = 1; else delete ESTADO.discOc[id];
-        mudou = true;
-      });
-    }
-    if (o.cotasOc != null && !!o.cotasOc !== ESTADO.cotasOc) { ESTADO.cotasOc = !!o.cotasOc; mudou = true; }
-    if (mudou) ESTADO.versao++;
-    return mudou;
-  }
-  /* "Mostrar tudo": categorias, disciplinas escondidas e transparências voltam (as cotas e o "valer nas folhas" são escolhas à parte) */
-  function restaurarCategorias() { var tinha = Object.keys(ESTADO.cats).length > 0 || Object.keys(ESTADO.discOc).length > 0; ESTADO.cats = {}; ESTADO.discOc = {}; if (tinha) ESTADO.versao++; return tinha; }
-  function reiniciar() { ESTADO.disc = "coordenacao"; ESTADO.realce = ""; ESTADO.esmaecer = true; ESTADO.cats = {}; ESTADO.discOc = {}; ESTADO.cotasOc = false; ESTADO.versao++; }
-  /* o foco está fazendo alguma coisa? (liga/desliga o custo todo no js/bim.js) */
-  function ativo(est) { est = est || ESTADO; return (est.disc !== "coordenacao" && est.esmaecer) || !!realceDe(est) || Object.keys(est.cats).length > 0 || Object.keys(est.discOc || {}).length > 0; }
-
-  /* o que acontece com UMA peça (classe, disciplina gravada) no estado `est` (padrão: o global) */
-  function avaliar(tipo, discPeca, est) {
-    est = est || ESTADO;
-    var cat = categoriaDe(tipo, discPeca), disc = disciplinaDe(tipo, discPeca);
-    var c = est.cats[cat.id], oculto = !!(c && c.vis === false) || !!(est.discOc && est.discOc[disc]), op = c ? limpaOp(c.op) : 1;
-    var rl = realceDe(est), trava = est.disc !== "coordenacao" && est.esmaecer && disc !== est.disc, fundo = trava || (!!rl && disc !== rl);
-    if (fundo) op = Math.min(op, trava ? est.fundoOp : est.realceOp || REALCE_OP);   /* realceOp: a casa quase transparente do modelo de vista de instalações (js/bim.js focoEstado) */
-    /* OCULTA_EM: a disciplina que some neste foco (hidro → elétrica). `ocultoFoco` separa do "escondido pela pessoa" (categoria/disciplina do
-       painel): o js/bim.js acende a peça escondida só pelo foco quando exporta ou desenha outra vista (o foco é jeito de VER, nunca muda o arquivo) */
-    var ocultoFoco = !oculto && trava && ocultaNoFoco(est.disc, disc);
-    if (ocultoFoco) oculto = true;
-    /* DESTAQUE (13/11/2026): na disciplina em foco o que é dela SALTA da vista — tubos, conexões e registros na cor do SISTEMA
-       (água fria azul, quente vermelha, esgoto marrom, pluvial verde, ventilação roxa…), eletrodutos e caixas em âmbar. Sem fundo
-       esmaecido (esmaecer desligado) nada é destacado: a cor original das peças é a que vale. */
-    var destaque = null;
-    if (!oculto && !fundo && ((est.esmaecer && est.disc === disc) || rl === disc) && DESTACA[cat.id] === disc) destaque = disc === "hidrossanitario" ? "sistema" : disc === "eletrica" ? "eletrica" : null;
-    return { cat: cat.id, disc: disc, oculto: oculto, ocultoFoco: ocultoFoco, fundo: fundo, destaque: destaque, op: oculto ? 0 : op, selecionavel: !oculto && !trava };
-  }
-
-  /* a legenda do painel: quantas peças há em cada categoria, na ordem da tela, agrupadas por disciplina.
-     `pecas` = lista de { tipo, disc } (o js/bim.js entrega); categoria sem peça não entra. */
-  function resumo(pecas) {
-    var cont = {};
-    (pecas || []).forEach(function (p) { var c = categoriaDe(p && p.tipo, p && p.disc).id; cont[c] = (cont[c] || 0) + 1; });
-    var grupos = [];
-    DISC_VIS.forEach(function (d) {
-      var itens = CATEGORIAS.filter(function (c) { return c.disc === d.id && cont[c.id]; }).map(function (c) { return { id: c.id, rotulo: c.rotulo, n: cont[c.id] }; });
-      if (itens.length) grupos.push({ disc: d.id, rotulo: d.rotulo, itens: itens, n: itens.reduce(function (a, i) { return a + i.n; }, 0) });
-    });
-    if (cont.outros) grupos.push({ disc: "outros", rotulo: "Outros", itens: [{ id: "outros", rotulo: OUTROS.rotulo, n: cont.outros }] });
-    return grupos;
-  }
-
-  function daFita(id) { return DA_FITA[id] || "coordenacao"; }
-
-  /* ------------------------------------------------------------------ DISCIPLINA DA VISTA (16/11/2026)
-   * Pedido do Rogério: o campo "Disciplina" das Propriedades de uma vista (planta, corte, elevação, 3D) passa a MANDAR no que sai pleno e
-   * selecionável (a da vista) e no que sai em meio-tom e sem clique (as outras). O vocabulário do campo é o do js/bimmodelovista.js
-   * (arquitetura, estrutural, hidraulica, eletrica, mecanica, coordenacao); o do foco é o daqui. Coordenação = tudo pleno e selecionável. */
-  var DA_VISTA = { arquitetura: "arquitetura", estrutural: "estrutura", hidraulica: "hidrossanitario", eletrica: "eletrica", mecanica: "climatizacao", coordenacao: "coordenacao" };
-  var PARA_VISTA = { arquitetura: "arquitetura", estrutura: "estrutural", hidrossanitario: "hidraulica", eletrica: "eletrica", climatizacao: "mecanica", coordenacao: "coordenacao" };
-  function daVista(id) { return DA_VISTA[txt(id).toLowerCase()] || "coordenacao"; }
-  function paraVista(foco) { return PARA_VISTA[foco] || "coordenacao"; }
-  /* a peça (classe IFC + disciplina gravada) fica em MEIO-TOM e sem clique numa vista de disciplina `vistaDisc` (id do campo da vista)? */
-  function fundoNaVista(vistaDisc, tipo, discPeca) {
-    var f = daVista(vistaDisc);
-    if (f === "coordenacao") return false;
-    return disciplinaDe(tipo, discPeca) !== f;
-  }
-  /* a peça SAI do desenho (não só meio-tom) numa vista de disciplina `vistaDisc`? (OCULTA_EM: vista Hidráulica → a elétrica some) */
-  function ocultaNaVista(vistaDisc, tipo, discPeca) {
-    var f = daVista(vistaDisc);
-    if (f === "coordenacao" || !OCULTA_EM[f]) return false;
-    return ocultaNoFoco(f, disciplinaDe(tipo, discPeca));
-  }
-
-  /* ------------------------------------------------------------------ ROTULOS SEM SOBREPOSIÇÃO (16/11/2026)
-   * Pedido do Rogério: "não deixar rótulos sobrepostos (2,92 duplicado em cima de outro)". Recebe as caixas dos rótulos NA TELA, em px
-   * ({ id, x, y, w, h, txt, prio }, x/y = centro) e devolve { oculto: {id:1}, desl: {id:[dx,dy]} }:
-   *   · o rótulo de MESMO texto que cai em cima de outro já posto é DUPLICADO (a mesma medida desenhada duas vezes) → some;
-   *   · rótulo de OUTRO texto que cai em cima é empurrado (para cima/baixo, depois para os lados) até achar lugar livre; sem lugar,
-   *     fica onde o conflito é menor — um valor diferente nunca é escondido (a pessoa perderia a medida).
-   * Quem ganha o lugar é o de maior `prio`, depois a ordem da lista. Puro: o js/bim.js entrega as caixas e aplica o resultado.
-   * ------------------------------------------------------------------ */
-  function sobra(a, b) {   /* área de interseção de duas caixas centradas */
-    var dx = Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2);
-    var dy = Math.min(a.y + a.h / 2, b.y + b.h / 2) - Math.max(a.y - a.h / 2, b.y - b.h / 2);
-    return dx > 0 && dy > 0 ? dx * dy : 0;
-  }
-  function separarRotulos(itens) {
-    var lista = (itens || []).filter(function (r) { return r && isFinite(r.x) && isFinite(r.y) && r.w > 0 && r.h > 0; })
-      .map(function (r, i) { return { id: r.id, x: r.x, y: r.y, w: r.w, h: r.h, txt: txt(r.txt), prio: r.prio || 0, i: i }; });
-    lista.sort(function (a, b) { return (b.prio - a.prio) || (a.i - b.i); });
-    var postos = [], oculto = {}, desl = {};
-    lista.forEach(function (r) {
-      var dup = false;
-      for (var j = 0; j < postos.length && !dup; j++) {
-        var q = postos[j];
-        if (q.txt === r.txt && r.txt !== "" && sobra(q, r) > 0.25 * Math.min(q.w * q.h, r.w * r.h)) dup = true;
-      }
-      if (dup) { oculto[r.id] = 1; return; }
-      var tent = [[0, 0]], k;
-      for (k = 1; k <= 3; k++) tent.push([0, -k * r.h * 1.05], [0, k * r.h * 1.05]);
-      tent.push([r.w * 1.05, 0], [-r.w * 1.05, 0], [r.w * 1.05, -r.h * 1.05], [-r.w * 1.05, -r.h * 1.05], [r.w * 1.05, r.h * 1.05], [-r.w * 1.05, r.h * 1.05]);
-      var melhor = null, menor = Infinity;
-      for (k = 0; k < tent.length; k++) {
-        var c = { x: r.x + tent[k][0], y: r.y + tent[k][1], w: r.w, h: r.h }, tot = 0;
-        for (var m = 0; m < postos.length; m++) tot += sobra(postos[m], c);
-        if (tot < menor - 1e-9) { menor = tot; melhor = tent[k]; }
-        if (tot === 0) break;
-      }
-      if (melhor && (melhor[0] || melhor[1])) desl[r.id] = [melhor[0], melhor[1]];
-      postos.push({ x: r.x + (melhor ? melhor[0] : 0), y: r.y + (melhor ? melhor[1] : 0), w: r.w, h: r.h, txt: r.txt });
-    });
-    return { oculto: oculto, desl: desl };
-  }
-
-  /* ------------------------------------------------------------------ PERSISTÊNCIA POR VISTA (16/11/2026)
-   * O que a pessoa escondeu numa vista volta quando ela reabre a vista: { "3d": { cats, discOc, cotasOc } }, no aparelho
-   * (localStorage, tudo em try/catch — modo privado ou bloqueado não derruba nada). A disciplina em foco NÃO é gravada aqui: ela
-   * segue o seletor da fita. `configurar({ ler, gravar })` troca o armazenamento (o teste usa memória). */
-  var CHAVE_VIS = "orcapro:bim:visib:v1", memoria = null, arm = null;
-  function lerTudo() {
-    try {
-      if (arm) return JSON.parse(arm.ler() || "{}") || {};
-      if (typeof localStorage !== "undefined") return JSON.parse(localStorage.getItem(CHAVE_VIS) || "{}") || {};
-    } catch (e) {}
-    return memoria || {};
-  }
-  function gravarTudo(o) {
-    memoria = o;
-    try {
-      var j = JSON.stringify(o);
-      if (arm) arm.gravar(j); else if (typeof localStorage !== "undefined") localStorage.setItem(CHAVE_VIS, j);
-    } catch (e) {}
-  }
-  function configurar(a) { arm = a && typeof a.ler === "function" && typeof a.gravar === "function" ? a : null; memoria = null; }
-  function instantaneo() {
-    var o = { cats: {}, discOc: copiaDisc(ESTADO.discOc), cotasOc: !!ESTADO.cotasOc };
-    Object.keys(ESTADO.cats).forEach(function (k) { o.cats[k] = { vis: ESTADO.cats[k].vis !== false, op: limpaOp(ESTADO.cats[k].op) }; });
-    return o;
-  }
-  function salvarVista(vista) {
-    var v = txt(vista); if (!v) return false;
-    var t = lerTudo(), o = instantaneo();
-    if (!Object.keys(o.cats).length && !Object.keys(o.discOc).length && !o.cotasOc) delete t[v]; else t[v] = o;
-    gravarTudo(t); return true;
-  }
-  /* devolve ao estado o que foi gravado para a vista (sem gravar de novo); true se achou */
-  function carregarVista(vista) {
-    var t = lerTudo(), o = t[txt(vista)], antes = JSON.stringify(instantaneo());
-    ESTADO.cats = {}; ESTADO.discOc = {}; ESTADO.cotasOc = false;
-    if (o && typeof o === "object") {
-      Object.keys(o.cats || {}).forEach(function (k) {
-        if (!POR_ID[k]) return;
-        var c = o.cats[k] || {}, vis = c.vis !== false, op = limpaOp(c.op);
-        if (!(vis && op >= 1)) ESTADO.cats[k] = { vis: vis, op: op };
-      });
-      Object.keys(o.discOc || {}).forEach(function (k) { if (ID_DISC_VIS[k] && o.discOc[k]) ESTADO.discOc[k] = 1; });
-      ESTADO.cotasOc = !!o.cotasOc;
-    }
-    /* ⚠ a versão só sobe se o estado MUDOU: cada subida manda o js/bim.js refazer o material de todos os modelos (focoAplicar), e isso reinicia o detalhe progressivo das peças — abrir uma vista sem nada gravado não pode custar isso */
-    if (JSON.stringify(instantaneo()) !== antes) ESTADO.versao++;
-    return !!o;
-  }
-  function esquecerVista(vista) { var t = lerTudo(); delete t[txt(vista)]; gravarTudo(t); }
-
-  var BimFoco = {
-    DISCIPLINAS: DISCIPLINAS, DISC_VIS: DISC_VIS, CATEGORIAS: CATEGORIAS, OUTROS: OUTROS, OPACIDADES: OPACIDADES, FUNDO_OP: FUNDO_OP, REALCE_OP: REALCE_OP, realceDe: realceDe, DA_FITA: DA_FITA,
-    categoriaDe: categoriaDe, disciplinaDe: disciplinaDe, avaliar: avaliar, resumo: resumo, daFita: daFita,
-    daVista: daVista, paraVista: paraVista, fundoNaVista: fundoNaVista, ocultaNaVista: ocultaNaVista, ocultaNoFoco: ocultaNoFoco, OCULTA_EM: OCULTA_EM, DA_VISTA: DA_VISTA, PARA_VISTA: PARA_VISTA,
-    separarRotulos: separarRotulos, salvarVista: salvarVista, carregarVista: carregarVista, esquecerVista: esquecerVista, configurar: configurar,
-    get: get, set: set, reiniciar: reiniciar, restaurarCategorias: restaurarCategorias, ativo: ativo,
-    cotasOc: function () { return !!ESTADO.cotasOc; },
-    versao: function () { return ESTADO.versao; }
-  };
-  global.BimFoco = BimFoco;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimFoco;
+/*RA:b20388699e727e28432e19c1e7c20ea5:bb6a3b476d6b0a69092cf3b6c902ac58*/
+(function (a) {
+"use strict";
+var b = [
+{ id: "arquitetura", rotulo: "Arquitetura" },
+{ id: "hidrossanitario", rotulo: "Hidrossanitário" },
+{ id: "eletrica", rotulo: "Elétrica" },
+{ id: "estrutura", rotulo: "Estrutura" },
+{ id: "coordenacao", rotulo: "Coordenação" }
+];
+var c = {}; b.forEach(function ($) { c[$.id] = $; });
+var d = b.filter(function ($) { return $.id !== "coordenacao"; }).concat([{ id: "climatizacao", rotulo: "Climatização" }]);
+var e = {}; d.forEach(function ($) { e[$.id] = $; });
+var f = [
+{ id: "paredes", rotulo: "Paredes", disc: "arquitetura", re: /^IFC(WALL|CURTAINWALL)/ },
+{ id: "lajes", rotulo: "Lajes e pisos", disc: "arquitetura", re: /^IFCSLAB/ },
+{ id: "coberturas", rotulo: "Coberturas", disc: "arquitetura", re: /^IFCROOF/ },
+{ id: "forros", rotulo: "Forros e acabamentos", disc: "arquitetura", re: /^IFCCOVERING/ },
+{ id: "portas", rotulo: "Portas", disc: "arquitetura", re: /^IFCDOOR/ },
+{ id: "janelas", rotulo: "Janelas", disc: "arquitetura", re: /^IFCWINDOW/ },
+{ id: "escadas", rotulo: "Escadas e guarda-corpos", disc: "arquitetura", re: /^IFC(STAIR|RAMP|RAILING)/ },
+{ id: "mobiliario", rotulo: "Mobiliário", disc: "arquitetura", re: /^IFCFURNISHING|^IFCFURNITURE/ },
+{ id: "terreno", rotulo: "Terreno e entorno", disc: "arquitetura", re: /^IFC(GEOGRAPHICELEMENT|SITE|TRANSPORTELEMENT)/ },
+{ id: "pilares", rotulo: "Pilares", disc: "estrutura", re: /^IFCCOLUMN/ },
+{ id: "vigas", rotulo: "Vigas", disc: "estrutura", re: /^IFCBEAM/ },
+{ id: "fundacoes", rotulo: "Fundações", disc: "estrutura", re: /^IFC(FOOTING|PILE)/ },
+{ id: "perfis", rotulo: "Perfis e chapas", disc: "estrutura", re: /^IFC(MEMBER|PLATE|FASTENER|MECHANICALFASTENER)/ },
+{ id: "armacao", rotulo: "Armação", disc: "estrutura", re: /^IFCREINFORCING/ },
+{ id: "tubos", rotulo: "Tubos", disc: "hidrossanitario", re: /^IFCPIPESEGMENT/ },
+{ id: "conexoes", rotulo: "Conexões (joelhos, tês, luvas)", disc: "hidrossanitario", re: /^IFCPIPEFITTING/ },
+{ id: "registros", rotulo: "Acessórios e válvulas", disc: "hidrossanitario", re: /^IFC(VALVE|FLOWCONTROLLER)/ },
+{ id: "aparelhos", rotulo: "Louças e metais", disc: "hidrossanitario", re: /^IFC(SANITARYTERMINAL|FLOWTERMINAL)/ },
+{ id: "caixas", rotulo: "Caixas e ralos", disc: "hidrossanitario", re: /^IFC(DISTRIBUTIONCHAMBERELEMENT|WASTETERMINAL)/ },
+{ id: "reservatorios", rotulo: "Equipamentos e reservatórios", disc: "hidrossanitario", re: /^IFC(FLOWSTORAGEDEVICE|TANK|FLOWTREATMENTDEVICE|PUMP|FIRESUPPRESSIONTERMINAL)/ },
+{ id: "eletrodutos", rotulo: "Eletrodutos e eletrocalhas", disc: "eletrica", re: /^IFC(CABLECARRIER|CONDUIT)/ },
+{ id: "fiacao", rotulo: "Fiação", disc: "eletrica", re: /^IFC(CABLESEGMENT|CABLEFITTING)/ },
+{ id: "caixaseletricas", rotulo: "Caixas de passagem e de ligação", disc: "eletrica", re: /^IFCJUNCTIONBOX/ },
+{ id: "luminarias", rotulo: "Luminárias", disc: "eletrica", re: /^IFC(LIGHTFIXTURE|LAMP)/ },
+{ id: "pontos", rotulo: "Tomadas, interruptores e sensores", disc: "eletrica", re: /^IFC(OUTLET|SWITCHINGDEVICE|ELECTRICAPPLIANCE|SENSOR)/ },
+{ id: "quadros", rotulo: "Quadros", disc: "eletrica", re: /^IFC(ELECTRICDISTRIBUTIONBOARD|ELECTRICFLOWSTORAGEDEVICE|ELECTRICDISTRIBUTION|PROTECTIVEDEVICE)/ },
+{ id: "dutos", rotulo: "Dutos", disc: "climatizacao", re: /^IFCDUCT(SEGMENT)?$/ },
+{ id: "conexoesduto", rotulo: "Conexões de duto", disc: "climatizacao", re: /^IFCDUCTFITTING/ },
+{ id: "difusores", rotulo: "Difusores e grelhas", disc: "climatizacao", re: /^IFCAIRTERMINAL/ },
+{ id: "equipclima", rotulo: "Equipamentos de climatização", disc: "climatizacao", re: /^IFC(UNITARYEQUIPMENT|AIRTOAIRHEATRECOVERY|FAN|COIL|CHILLER|BOILER|COMPRESSOR|HEATEXCHANGER|EVAPORATIVECOOLER|DAMPER)/ }
+];
+var g = { id: "outros", rotulo: "Outros elementos", disc: null, re: null };
+var h = {}; f.concat([g]).forEach(function ($) { h[$.id] = $; });
+var i = { PAREDE: "IFCWALL", LAJE: "IFCSLAB", PILAR: "IFCCOLUMN", VIGA: "IFCBEAM", COBERTURA: "IFCROOF", PORTA: "IFCDOOR", JANELA: "IFCWINDOW",
+TUBO: "IFCPIPESEGMENT", CONEXAO: "IFCPIPEFITTING", REGISTRO: "IFCVALVE", ELETRODUTO: "IFCCABLECARRIERSEGMENT", DUTO: "IFCDUCTSEGMENT" };
+var j = { completo: "coordenacao", civil: "arquitetura", estrutura: "estrutura", hidraulica: "hidrossanitario", eletrica: "eletrica",
+metalica: "estrutura", marcenaria: "arquitetura", marmoraria: "arquitetura" };
+function k($) { return $ == null ? "" : String($); }
+function l($) {
+var aa = k($).toUpperCase().replace(/^\s+|\s+$/g, "");
+if (!aa) return "";
+return i[aa] || aa;
+}
+function m($, aa) {
+var ba = /^IFCFLOWSEGMENT/.test($), ca = /^IFCFLOWFITTING/.test($); if (!ba && !ca) return null;
+var da = k(aa).toLowerCase();
+if (da === "eletrica") return h.eletrodutos;
+if (da === "climatizacao" || da === "mecanica") return h[ba ? "dutos" : "conexoesduto"];
+return h[ba ? "tubos" : "conexoes"];
+}
+function n($, aa) {
+var ba = l($);
+if (!ba) return g;
+var ca = m(ba, aa); if (ca) return ca;
+for (var da = 0; da < f.length; da++) if (f[da].re.test(ba)) return f[da];
+return g;
+}
+function o($, aa) {
+var ba = n($, aa);
+if (ba.disc) return ba.disc;
+var ca = k(aa).toLowerCase();
+if (ca === "climatizacao" || ca === "mecanica") return "climatizacao";
+if (ca === "hidraulica" || ca === "hidrossanitario" || ca === "hidrossanitaria") return "hidrossanitario";
+if (ca === "eletrica") return "eletrica";
+if (ca === "estrutura" || ca === "metalica") return "estrutura";
+return "arquitetura";
+}
+var p = { tubos: "hidrossanitario", conexoes: "hidrossanitario", registros: "hidrossanitario", eletrodutos: "eletrica", quadros: "eletrica", caixaseletricas: "eletrica" };
+var q = { hidrossanitario: { eletrica: 1 } };
+function r($, aa) { return !!(q[$] && q[$][aa]); }
+var s = 0.12;
+var t = 0.22;
+var u = { disc: "coordenacao", realce: "", esmaecer: true, fundoOp: s, cats: {}, discOc: {}, cotasOc: false, versao: 0 };
+var v = [1, 0.75, 0.5, 0.25];
+function w($) { var aa = {}; Object.keys($).forEach(function (ba) { aa[ba] = { vis: $[ba].vis !== false, op: $[ba].op }; }); return aa; }
+function x($) { var aa = {}; Object.keys($ || {}).forEach(function (ba) { if ($[ba]) aa[ba] = 1; }); return aa; }
+function y() { return { disc: u.disc, realce: u.realce, esmaecer: u.esmaecer, fundoOp: z(u) ? t : u.fundoOp, cats: w(u.cats), discOc: x(u.discOc), cotasOc: u.cotasOc, versao: u.versao }; }
+function z($) { $ = $ || u; return $.disc === "coordenacao" && e[$.realce] ? $.realce : ""; }
+function A($) { $ = Number($); if (!($ > 0)) return 1; if ($ >= 1) return 1; return Math.max(0.05, Math.round($ * 100) / 100); }
+function B($) {
+var aa = false;
+$ = $ || {};
+if ($.disc != null && (c[$.disc] || ($.vista === true && e[$.disc])) && $.disc !== u.disc) { u.disc = $.disc; aa = true; }
+if ($.realce != null && ($.realce === "" || e[$.realce]) && $.realce !== u.realce) { u.realce = $.realce; aa = true; }
+if ($.esmaecer != null && !!$.esmaecer !== u.esmaecer) { u.esmaecer = !!$.esmaecer; aa = true; }
+if ($.cats && typeof $.cats === "object") {
+Object.keys($.cats).forEach(function (ba) {
+if (!h[ba]) return;
+var ca = $.cats[ba] || {}, da = u.cats[ba] || { vis: true, op: 1 }, ea = ca.vis == null ? da.vis !== false : ca.vis !== false, fa = ca.op == null ? A(da.op) : A(ca.op);
+if (ea !== (da.vis !== false) || fa !== A(da.op)) aa = true;
+if (ea && fa >= 1) delete u.cats[ba]; else u.cats[ba] = { vis: ea, op: fa };
+});
+}
+if ($.discOc && typeof $.discOc === "object") {
+Object.keys($.discOc).forEach(function (ba) {
+if (!e[ba]) return;
+var ca = !!$.discOc[ba], da = !!u.discOc[ba];
+if (ca === da) return;
+if (ca) u.discOc[ba] = 1; else delete u.discOc[ba];
+aa = true;
+});
+}
+if ($.cotasOc != null && !!$.cotasOc !== u.cotasOc) { u.cotasOc = !!$.cotasOc; aa = true; }
+if (aa) u.versao++;
+return aa;
+}
+function C() { var $ = Object.keys(u.cats).length > 0 || Object.keys(u.discOc).length > 0; u.cats = {}; u.discOc = {}; if ($) u.versao++; return $; }
+function D() { u.disc = "coordenacao"; u.realce = ""; u.esmaecer = true; u.cats = {}; u.discOc = {}; u.cotasOc = false; u.versao++; }
+function E($) { $ = $ || u; return ($.disc !== "coordenacao" && $.esmaecer) || !!z($) || Object.keys($.cats).length > 0 || Object.keys($.discOc || {}).length > 0; }
+function F($, aa, ba) {
+ba = ba || u;
+var ca = n($, aa), da = o($, aa);
+var ea = ba.cats[ca.id], fa = !!(ea && ea.vis === false) || !!(ba.discOc && ba.discOc[da]), ga = ea ? A(ea.op) : 1;
+var ha = z(ba), ia = ba.disc !== "coordenacao" && ba.esmaecer && da !== ba.disc, ja = ia || (!!ha && da !== ha);
+if (ja) ga = Math.min(ga, ia ? ba.fundoOp : ba.realceOp || t);
+var ka = !fa && ia && r(ba.disc, da);
+if (ka) fa = true;
+var la = null;
+if (!fa && !ja && ((ba.esmaecer && ba.disc === da) || ha === da) && p[ca.id] === da) la = da === "hidrossanitario" ? "sistema" : da === "eletrica" ? "eletrica" : null;
+return { cat: ca.id, disc: da, oculto: fa, ocultoFoco: ka, fundo: ja, destaque: la, op: fa ? 0 : ga, selecionavel: !fa && !ia };
+}
+function G($) {
+var aa = {};
+($ || []).forEach(function (ca) { var da = n(ca && ca.tipo, ca && ca.disc).id; aa[da] = (aa[da] || 0) + 1; });
+var ba = [];
+d.forEach(function (ca) {
+var da = f.filter(function (ea) { return ea.disc === ca.id && aa[ea.id]; }).map(function (ea) { return { id: ea.id, rotulo: ea.rotulo, n: aa[ea.id] }; });
+if (da.length) ba.push({ disc: ca.id, rotulo: ca.rotulo, itens: da, n: da.reduce(function (ea, fa) { return ea + fa.n; }, 0) });
+});
+if (aa.outros) ba.push({ disc: "outros", rotulo: "Outros", itens: [{ id: "outros", rotulo: g.rotulo, n: aa.outros }] });
+return ba;
+}
+function H($) { return j[$] || "coordenacao"; }
+var I = { arquitetura: "arquitetura", estrutural: "estrutura", hidraulica: "hidrossanitario", eletrica: "eletrica", mecanica: "climatizacao", coordenacao: "coordenacao" };
+var J = { arquitetura: "arquitetura", estrutura: "estrutural", hidrossanitario: "hidraulica", eletrica: "eletrica", climatizacao: "mecanica", coordenacao: "coordenacao" };
+function K($) { return I[k($).toLowerCase()] || "coordenacao"; }
+function L($) { return J[$] || "coordenacao"; }
+function M($, aa, ba) {
+var ca = K($);
+if (ca === "coordenacao") return false;
+return o(aa, ba) !== ca;
+}
+function N($, aa, ba) {
+var ca = K($);
+if (ca === "coordenacao" || !q[ca]) return false;
+return r(ca, o(aa, ba));
+}
+function O($, aa) {
+var ba = Math.min($.x + $.w / 2, aa.x + aa.w / 2) - Math.max($.x - $.w / 2, aa.x - aa.w / 2);
+var ca = Math.min($.y + $.h / 2, aa.y + aa.h / 2) - Math.max($.y - $.h / 2, aa.y - aa.h / 2);
+return ba > 0 && ca > 0 ? ba * ca : 0;
+}
+function P($) {
+var aa = ($ || []).filter(function (ea) { return ea && isFinite(ea.x) && isFinite(ea.y) && ea.w > 0 && ea.h > 0; })
+.map(function (ea, fa) { return { id: ea.id, x: ea.x, y: ea.y, w: ea.w, h: ea.h, txt: k(ea.txt), prio: ea.prio || 0, i: fa }; });
+aa.sort(function (ea, fa) { return (fa.prio - ea.prio) || (ea.i - fa.i); });
+var ba = [], ca = {}, da = {};
+aa.forEach(function (ea) {
+var fa = false;
+for (var ga = 0; ga < ba.length && !fa; ga++) {
+var ha = ba[ga];
+if (ha.txt === ea.txt && ea.txt !== "" && O(ha, ea) > 0.25 * Math.min(ha.w * ha.h, ea.w * ea.h)) fa = true;
+}
+if (fa) { ca[ea.id] = 1; return; }
+var ia = [[0, 0]], ja;
+for (ja = 1; ja <= 3; ja++) ia.push([0, -ja * ea.h * 1.05], [0, ja * ea.h * 1.05]);
+ia.push([ea.w * 1.05, 0], [-ea.w * 1.05, 0], [ea.w * 1.05, -ea.h * 1.05], [-ea.w * 1.05, -ea.h * 1.05], [ea.w * 1.05, ea.h * 1.05], [-ea.w * 1.05, ea.h * 1.05]);
+var ka = null, la = Infinity;
+for (ja = 0; ja < ia.length; ja++) {
+var ma = { x: ea.x + ia[ja][0], y: ea.y + ia[ja][1], w: ea.w, h: ea.h }, na = 0;
+for (var oa = 0; oa < ba.length; oa++) na += O(ba[oa], ma);
+if (na < la - 1e-9) { la = na; ka = ia[ja]; }
+if (na === 0) break;
+}
+if (ka && (ka[0] || ka[1])) da[ea.id] = [ka[0], ka[1]];
+ba.push({ x: ea.x + (ka ? ka[0] : 0), y: ea.y + (ka ? ka[1] : 0), w: ea.w, h: ea.h, txt: ea.txt });
+});
+return { oculto: ca, desl: da };
+}
+var Q = "orcapro:bim:visib:v1", R = null, S = null;
+function T() {
+try {
+if (S) return JSON.parse(S.ler() || "{}") || {};
+if (typeof localStorage !== "undefined") return JSON.parse(localStorage.getItem(Q) || "{}") || {};
+} catch ($) {}
+return R || {};
+}
+function U($) {
+R = $;
+try {
+var aa = JSON.stringify($);
+if (S) S.gravar(aa); else if (typeof localStorage !== "undefined") localStorage.setItem(Q, aa);
+} catch (ba) {}
+}
+function V($) { S = $ && typeof $.ler === "function" && typeof $.gravar === "function" ? $ : null; R = null; }
+function W() {
+var $ = { cats: {}, discOc: x(u.discOc), cotasOc: !!u.cotasOc };
+Object.keys(u.cats).forEach(function (aa) { $.cats[aa] = { vis: u.cats[aa].vis !== false, op: A(u.cats[aa].op) }; });
+return $;
+}
+function X($) {
+var aa = k($); if (!aa) return false;
+var ba = T(), ca = W();
+if (!Object.keys(ca.cats).length && !Object.keys(ca.discOc).length && !ca.cotasOc) delete ba[aa]; else ba[aa] = ca;
+U(ba); return true;
+}
+function Y($) {
+var aa = T(), ba = aa[k($)], ca = JSON.stringify(W());
+u.cats = {}; u.discOc = {}; u.cotasOc = false;
+if (ba && typeof ba === "object") {
+Object.keys(ba.cats || {}).forEach(function (da) {
+if (!h[da]) return;
+var ea = ba.cats[da] || {}, fa = ea.vis !== false, ga = A(ea.op);
+if (!(fa && ga >= 1)) u.cats[da] = { vis: fa, op: ga };
+});
+Object.keys(ba.discOc || {}).forEach(function (da) { if (e[da] && ba.discOc[da]) u.discOc[da] = 1; });
+u.cotasOc = !!ba.cotasOc;
+}
+if (JSON.stringify(W()) !== ca) u.versao++;
+return !!ba;
+}
+function Z($) { var aa = T(); delete aa[k($)]; U(aa); }
+var _ = {
+DISCIPLINAS: b, DISC_VIS: d, CATEGORIAS: f, OUTROS: g, OPACIDADES: v, FUNDO_OP: s, REALCE_OP: t, realceDe: z, DA_FITA: j,
+categoriaDe: n, disciplinaDe: o, avaliar: F, resumo: G, daFita: H,
+daVista: K, paraVista: L, fundoNaVista: M, ocultaNaVista: N, ocultaNoFoco: r, OCULTA_EM: q, DA_VISTA: I, PARA_VISTA: J,
+separarRotulos: P, salvarVista: X, carregarVista: Y, esquecerVista: Z, configurar: V,
+get: y, set: B, reiniciar: D, restaurarCategorias: C, ativo: E,
+cotasOc: function () { return !!u.cotasOc; },
+versao: function () { return u.versao; }
+};
+a.BimFoco = _;
+if (typeof module !== "undefined" && module.exports) module.exports = _;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

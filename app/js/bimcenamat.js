@@ -1,208 +1,165 @@
-/* =====================================================================
- * bimcenamat.js — MATERIAIS EDITÁVEIS do NativBIM Cena (módulo ES, três r186 WebGPU;
- * importado por js/bimcenaui.js só quando a Cena abre).
- *
- * A pessoa clica numa superfície (ou escolhe na lista) e mexe em cor, rugosidade, metal, verniz,
- * relevo e escala da textura, e vê na hora — sem refazer a cena nem a luz. O que ela mexeu volta
- * como `{ <idMaterialRender>: {cor, rugosidade, metal, verniz, relevo, escala} }` (BimCena.estado.materiais)
- * e é reaplicado ao reabrir.
- *
- * COMO CADA CAMPO É APLICADO (a cena tem três famílias de material; cada uma tem um caminho):
- *   · liso (pintura, vidro, metal sem foto): `m.color/roughness/metalness` direto — uniforme, sem recompilar.
- *   · com foto 1K (mapa da biblioteca CC0): `m.color` é a TINTA que multiplica a foto; a cor pedida vira
- *     tinta = cor original da tinta × (alvo ÷ cor do material). `m.roughness` multiplica o mapa de rugosidade.
- *   · com foto 2K (grafo do js/bimmat2k.js: colorNode/roughnessNode/normalNode já construídos): a cor entra como um
- *     MULTIPLICADOR (uniform vec3) em volta do colorNode, e a rugosidade como outro em volta do roughnessNode.
- *     Criar esse envoltório recompila o material UMA vez (centenas de ms); depois é só mudar o uniform.
- *
- * ⚠ A ORIGEM VALE POR MATERIAL DE RENDER, não por peça: todas as peças com "madeira_carvalho" mudam juntas.
- *   É o comportamento esperado de "editar o material" e é o que o JSON consegue guardar com estabilidade
- *   (o índice do grupo muda quando o modelo muda; o id do material de render não).
- * ⚠ O relevo e a escala só existem onde há mapa (1K). No 2K o grafo guarda a escala dentro das UVs: o campo vem
- *   marcado como indisponível (`cap`) e a tela desabilita o controle em vez de fingir que funciona.
- * ===================================================================== */
+/*RA:1b8d4f71a9961571a43e852d01c95e40:bde430ed695cbffd927440fb16dae562*/
 import * as CORE from '../bim/vendor/jsm/pathtracer/three/three.core.js';
 import * as GPU from '../bim/vendor/jsm/pathtracer/three/three.webgpu.js';
 import { uniform, vec3, float } from '../bim/vendor/jsm/pathtracer/three/three.tsl.js';
-
-const THREE = Object.assign({}, CORE, GPU);
-
-function linearDe(srgb) { return srgb.map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); }
-function srgbDe(lin) { return lin.map((c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }
-function hexDe(srgb) { return '#' + srgb.map((c) => ('0' + Math.round(Math.max(0, Math.min(1, c)) * 255).toString(16)).slice(-2)).join(''); }
-function srgbDoHex(h) { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '')); return m ? [1, 3, 5].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255) : null; }
-
-/* PURO (testado em node): o multiplicador de tinta que leva a cor ORIGINAL do material à cor PEDIDA, canal a canal em linear.
-   Preso em 0,02..8 — mais que isso é divisão por uma cor quase preta (o "azul sobre madeira escura" estourava em branco). */
-export function razaoDeCor(origLin, alvoLin) {
-  return [0, 1, 2].map((i) => Math.max(0.02, Math.min(8, alvoLin[i] / Math.max(0.01, origLin[i]))));
+const a = Object.assign({}, CORE, GPU);
+function b(f) { return f.map((g) => (g <= 0.04045 ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4))); }
+function c(f) { return f.map((g) => (g <= 0.0031308 ? g * 12.92 : 1.055 * Math.pow(g, 1 / 2.4) - 0.055)); }
+function d(f) { return '#' + f.map((g) => ('0' + Math.round(Math.max(0, Math.min(1, g)) * 255).toString(16)).slice(-2)).join(''); }
+function e(f) { const g = /^#?([0-9a-f]{6})$/i.exec(String(f || '')); return g ? [1, 3, 5].map((h) => parseInt(g[1].slice(h, h + 2), 16) / 255) : null; }
+export function razaoDeCor(f, g) {
+return [0, 1, 2].map((h) => Math.max(0.02, Math.min(8, g[h] / Math.max(0.01, f[h]))));
 }
-
 export class MateriaisCena {
-  constructor(vivo) {
-    this.vivo = vivo; this.itens = new Map();   // id → { id, nome, ms:[{m, p, orig}], cap, valores, usaTinta }
-    this._monta = false;
-  }
-
-  /* junta os materiais da cena por id de render. As malhas do entorno e dos objetos soltos não entram (o objeto tem os seus). */
-  varrer() {
-    const v = this.vivo, sc = v.scene; this.itens.clear(); if (!sc) return this;
-    const cm = v._cenaMats, parm = new Map();
-    if (cm && cm.mats) cm.mats.forEach((m, i) => { if (m && cm.params[i]) parm.set(m, cm.params[i]); });
-    const RM = typeof window !== 'undefined' ? window.RenderMat : null;
-    sc.traverse((o) => {
-      if (!o.isMesh || !o.material || (o.userData && (o.userData.entorno || o.userData.cenaObj || o.userData.verso))) return;
-      const m = Array.isArray(o.material) ? o.material[0] : o.material, id = m && m.userData && m.userData.id;
-      if (!id || id === 'espelho' || m.userData.planar) return;
-      let it = this.itens.get(id);
-      if (!it) { it = { id, nome: id, ms: [], seen: new Set() }; this.itens.set(id, it); }
-      if (it.seen.has(m)) return; it.seen.add(m);
-      const p = parm.get(m) || null;
-      if (p && p.nome && it.nome === id) it.nome = p.nome;
-      if (RM && it.nome === id && RM.material) { try { const d = RM.material(id); if (d && d.nome) it.nome = d.nome; } catch (e) { /* sem nome bonito */ } }
-      it.ms.push({ m, p, orig: null });
-    });
-    this.itens.forEach((it) => this._capacidades(it));
-    return this;
-  }
-  _capacidades(it) {
-    const tem = (f) => it.ms.some(f);
-    const textura = tem((x) => x.p && x.p.textura && x.p.textura.tipo === 'cc0');
-    const dois = tem((x) => x.m.userData && x.m.userData.mat2k);
-    const rejunte = tem((x) => x.p && x.p.textura && x.p.textura.tipo === 'rejunte');
-    it.textura = textura ? ((it.ms.find((x) => x.p && x.p.textura && x.p.textura.slug) || {}).p || {}).textura.slug : '';
-    it.cap = {
-      cor: !rejunte, rugosidade: true, metal: true, verniz: true,
-      relevo: textura && !dois, escala: textura && !dois
-    };
-    it.vidro = tem((x) => x.m.transmission > 0);
-    const x0 = it.ms[0];
-    it.valores = { cor: hexDe(x0.p ? x0.p.corSrgb : srgbDe([x0.m.color.r, x0.m.color.g, x0.m.color.b])), rugosidade: +(x0.p ? x0.p.rugosidade : x0.m.roughness).toFixed(3),
-      metal: +(x0.p ? x0.p.metalicidade : x0.m.metalness).toFixed(3), verniz: +(x0.m.clearcoat || 0).toFixed(3), relevo: x0.p && x0.p.relevo != null ? +x0.p.relevo : 0, escala: 1 };
-  }
-
-  lista() {
-    if (!this.itens.size) this.varrer();
-    const out = [];
-    this.itens.forEach((it) => out.push({ id: it.id, nome: it.nome, textura: it.textura, cap: it.cap, vidro: it.vidro, n: it.ms.length, valores: Object.assign({}, it.valores), editado: !!it.editado }));
-    return out.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }
-
-  _guardar(x) {
-    if (x.orig) return x.orig; const m = x.m;
-    x.orig = { cor: m.color.clone(), rug: m.roughness, metal: m.metalness, coat: m.clearcoat || 0, ns: m.normalScale ? m.normalScale.clone() : null, repeat: null,
-      colorNode: m.colorNode || null, roughnessNode: m.roughnessNode || null };
-    return x.orig;
-  }
-
-  /* aplica props (subconjunto de {cor, rugosidade, metal, verniz, relevo, escala}) ao material de render `id`.
-     Devolve { ok, aplicado:[campos], ignorado:[campos], recompilou:bool }. Nunca lança. */
-  aplicar(id, props) {
-    if (!this.itens.size) this.varrer();
-    const it = this.itens.get(id); if (!it) return { ok: false, motivo: 'material ' + id + ' não está na cena' };
-    const r = { ok: true, aplicado: [], ignorado: [], recompilou: false }, q = props || {};
-    for (const x of it.ms) {
-      try {
-        const m = x.m, o = this._guardar(x), p = x.p, dois = !!(m.userData && m.userData.mat2k);
-        if (q.cor !== undefined) {
-          const alvo = srgbDoHex(q.cor);
-          if (!alvo || !it.cap.cor) { if (!r.ignorado.includes('cor')) r.ignorado.push('cor'); }
-          else {
-            const alvoLin = linearDe(alvo), baseLin = p ? p.cor : [o.cor.r, o.cor.g, o.cor.b];
-            const razao = razaoDeCor(baseLin, alvoLin);
-            if (dois) {
-              if (!x.uTinta) {
-                x.uTinta = uniform(new THREE.Vector3(1, 1, 1));
-                if (m.colorNode) { m.colorNode = m.colorNode.mul(x.uTinta); m.needsUpdate = true; r.recompilou = true; }
-              }
-              x.uTinta.value.set(razao[0], razao[1], razao[2]);
-            } else if (p && p.textura && p.textura.tipo === 'cc0') {
-              m.color.setRGB(Math.min(8, o.cor.r * razao[0]), Math.min(8, o.cor.g * razao[1]), Math.min(8, o.cor.b * razao[2]), THREE.LinearSRGBColorSpace);
-            } else m.color.setRGB(alvoLin[0], alvoLin[1], alvoLin[2], THREE.LinearSRGBColorSpace);
-            if (!r.aplicado.includes('cor')) r.aplicado.push('cor');
-          }
-        }
-        if (q.rugosidade !== undefined) {
-          const t = Math.max(0, Math.min(1, +q.rugosidade));
-          if (dois && m.roughnessNode) {
-            if (!x.uRug) { x.uRug = uniform(1); m.roughnessNode = (o.roughnessNode || m.roughnessNode).mul(x.uRug); m.needsUpdate = true; r.recompilou = true; }
-            x.uRug.value = Math.max(0.05, Math.min(8, t / Math.max(0.05, p ? p.rugosidade : o.rug)));
-          } else m.roughness = t;
-          if (!r.aplicado.includes('rugosidade')) r.aplicado.push('rugosidade');
-        }
-        if (q.metal !== undefined) { m.metalness = Math.max(0, Math.min(1, +q.metal)); if (!r.aplicado.includes('metal')) r.aplicado.push('metal'); }
-        if (q.verniz !== undefined) {
-          const t = Math.max(0, Math.min(1, +q.verniz)), antes = (m.clearcoat || 0) > 0;
-          m.clearcoat = t; if (m.clearcoatRoughness == null || m.clearcoatRoughness === 0) m.clearcoatRoughness = 0.08;
-          if (antes !== t > 0) { m.needsUpdate = true; r.recompilou = true; }
-          if (!r.aplicado.includes('verniz')) r.aplicado.push('verniz');
-        }
-        if (q.relevo !== undefined) {
-          if (it.cap.relevo && m.normalMap && m.normalScale) { const t = Math.max(0, Math.min(2, +q.relevo)); m.normalScale.set(t, t); if (!r.aplicado.includes('relevo')) r.aplicado.push('relevo'); }
-          else if (!r.ignorado.includes('relevo')) r.ignorado.push('relevo');
-        }
-        if (q.escala !== undefined) {
-          if (it.cap.escala && m.map) {
-            const k = Math.max(0.25, Math.min(4, +q.escala));
-            [m.map, m.normalMap, m.roughnessMap].forEach((t) => {
-              if (!t) return; if (!t.userData.cenaRep0) t.userData.cenaRep0 = [t.repeat.x, t.repeat.y];
-              t.repeat.set(t.userData.cenaRep0[0] / k, t.userData.cenaRep0[1] / k);
-            });
-            if (!r.aplicado.includes('escala')) r.aplicado.push('escala');
-          } else if (!r.ignorado.includes('escala')) r.ignorado.push('escala');
-        }
-      } catch (e) { r.ok = false; r.motivo = String(e && e.message || e); try { console.warn('material da cena:', e); } catch (x) { /* sem console */ } }
-    }
-    it.editado = true;
-    Object.keys(q).forEach((k) => { if (r.aplicado.includes(k)) it.valores[k] = q[k]; });
-    this.vivo.mexeu();
-    return r;
-  }
-
-  /* o que o motor tem de fato (para teste e suporte): a cor do 1º material do id e, no 2K, a razão de tinta que o envolve */
-  inspecionar(id) {
-    const it = this.itens.get(id); if (!it || !it.ms.length) return null;
-    const x = it.ms[0], m = x.m;
-    return { cor: m.color.toArray(), tinta: x.uTinta ? x.uTinta.value.toArray() : null, rugosidade: m.roughness, rugK: x.uRug ? x.uRug.value : null, metal: m.metalness, verniz: m.clearcoat || 0, editado: !!it.editado, dois: !!(m.userData && m.userData.mat2k) };
-  }
-
-  /* volta ao que o projeto tinha */
-  restaurar(id) {
-    const it = this.itens.get(id); if (!it) return false;
-    it.ms.forEach((x) => {
-      const o = x.orig; if (!o) return; const m = x.m;
-      m.color.copy(o.cor); m.roughness = o.rug; m.metalness = o.metal;
-      if ((m.clearcoat || 0) > 0 !== o.coat > 0) m.needsUpdate = true;
-      m.clearcoat = o.coat; if (o.ns && m.normalScale) m.normalScale.copy(o.ns);
-      if (x.uTinta) x.uTinta.value.set(1, 1, 1);
-      if (x.uRug) x.uRug.value = 1;
-      [m.map, m.normalMap, m.roughnessMap].forEach((t) => { if (t && t.userData.cenaRep0) t.repeat.set(t.userData.cenaRep0[0], t.userData.cenaRep0[1]); });
-    });
-    it.editado = false; this._capacidades(it); this.vivo.mexeu(); return true;
-  }
-
-  /* reaplica o que está no estado e restaura o que saiu dele (a lista inteira: o desfazer chega aqui) */
-  sincronizar(mapa) {
-    if (!this.itens.size) this.varrer();
-    const m = mapa || {}, rel = {};
-    this.itens.forEach((it, id) => {
-      if (m[id]) { rel[id] = this.aplicar(id, m[id]); }
-      else if (it.editado) { this.restaurar(id); }
-    });
-    return rel;
-  }
-
-  /* o material de render sob um ponto da tela (fx, fy ∈ 0..1, canto de cima) — o clique "editar este material" */
-  materialSob(fx, fy) {
-    const v = this.vivo; if (!v.scene || !v.camera) return null;
-    const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(fx * 2 - 1, 1 - fy * 2), v.camera);
-    const alvos = []; v.scene.traverse((o) => {
-      if (!o.isMesh || !o.visible || o.isInstancedMesh || !o.material || (o.userData && (o.userData.entorno || o.userData.cenaObj || o.userData.verso))) return;
-      alvos.push(o);
-    });
-    const hs = rc.intersectObjects(alvos, false);
-    for (const h of hs) { const m = Array.isArray(h.object.material) ? h.object.material[0] : h.object.material, id = m && m.userData && m.userData.id; if (id && id !== 'espelho') return id; }
-    return null;
-  }
-  descartar() { this.itens.clear(); }
+constructor(f) {
+this.vivo = f; this.itens = new Map();
+this._monta = false;
+}
+varrer() {
+const f = this.vivo, g = f.scene; this.itens.clear(); if (!g) return this;
+const h = f._cenaMats, i = new Map();
+if (h && h.mats) h.mats.forEach((k, l) => { if (k && h.params[l]) i.set(k, h.params[l]); });
+const j = typeof window !== 'undefined' ? window.RenderMat : null;
+g.traverse((k) => {
+if (!k.isMesh || !k.material || (k.userData && (k.userData.entorno || k.userData.cenaObj || k.userData.verso))) return;
+const l = Array.isArray(k.material) ? k.material[0] : k.material, m = l && l.userData && l.userData.id;
+if (!m || m === 'espelho' || l.userData.planar) return;
+let n = this.itens.get(m);
+if (!n) { n = { id:m, nome: m, ms: [], seen: new Set() }; this.itens.set(m, n); }
+if (n.seen.has(l)) return; n.seen.add(l);
+const o = i.get(l) || null;
+if (o && o.nome && n.nome === m) n.nome = o.nome;
+if (j && n.nome === m && j.material) { try { const p = j.material(m); if (p && p.nome) n.nome = p.nome; } catch (p) { } }
+n.ms.push({ m:l, p:o, orig: null });
+});
+this.itens.forEach((k) => this._capacidades(k));
+return this;
+}
+_capacidades(f) {
+const g = (l) => f.ms.some(l);
+const h = g((l) => l.p && l.p.textura && l.p.textura.tipo === 'cc0');
+const i = g((l) => l.m.userData && l.m.userData.mat2k);
+const j = g((l) => l.p && l.p.textura && l.p.textura.tipo === 'rejunte');
+f.textura = h ? ((f.ms.find((l) => l.p && l.p.textura && l.p.textura.slug) || {}).p || {}).textura.slug : '';
+f.cap = {
+cor: !j, rugosidade: true, metal: true, verniz: true,
+relevo: h && !i, escala: h && !i
+};
+f.vidro = g((l) => l.m.transmission > 0);
+const k = f.ms[0];
+f.valores = { cor: d(k.p ? k.p.corSrgb : c([k.m.color.r, k.m.color.g, k.m.color.b])), rugosidade: +(k.p ? k.p.rugosidade : k.m.roughness).toFixed(3),
+metal: +(k.p ? k.p.metalicidade : k.m.metalness).toFixed(3), verniz: +(k.m.clearcoat || 0).toFixed(3), relevo: k.p && k.p.relevo != null ? +k.p.relevo : 0, escala: 1 };
+}
+lista() {
+if (!this.itens.size) this.varrer();
+const f = [];
+this.itens.forEach((g) => f.push({ id: g.id, nome: g.nome, textura: g.textura, cap: g.cap, vidro: g.vidro, n: g.ms.length, valores: Object.assign({}, g.valores), editado: !!g.editado }));
+return f.sort((g, h) => g.nome.localeCompare(h.nome, 'pt-BR'));
+}
+_guardar(f) {
+if (f.orig) return f.orig; const g = f.m;
+f.orig = { cor: g.color.clone(), rug: g.roughness, metal: g.metalness, coat: g.clearcoat || 0, ns: g.normalScale ? g.normalScale.clone() : null, repeat: null,
+colorNode: g.colorNode || null, roughnessNode: g.roughnessNode || null };
+return f.orig;
+}
+aplicar(f, g) {
+if (!this.itens.size) this.varrer();
+const h = this.itens.get(f); if (!h) return { ok: false, motivo: 'material ' + f + ' não está na cena' };
+const i = { ok: true, aplicado: [], ignorado: [], recompilou: false }, j = g || {};
+for (const k of h.ms) {
+try {
+const l = k.m, m = this._guardar(k), n = k.p, o = !!(l.userData && l.userData.mat2k);
+if (j.cor !== undefined) {
+const p = e(j.cor);
+if (!p || !h.cap.cor) { if (!i.ignorado.includes('cor')) i.ignorado.push('cor'); }
+else {
+const q = b(p), r = n ? n.cor : [m.cor.r, m.cor.g, m.cor.b];
+const s = razaoDeCor(r, q);
+if (o) {
+if (!k.uTinta) {
+k.uTinta = uniform(new a.Vector3(1, 1, 1));
+if (l.colorNode) { l.colorNode = l.colorNode.mul(k.uTinta); l.needsUpdate = true; i.recompilou = true; }
+}
+k.uTinta.value.set(s[0], s[1], s[2]);
+} else if (n && n.textura && n.textura.tipo === 'cc0') {
+l.color.setRGB(Math.min(8, m.cor.r * s[0]), Math.min(8, m.cor.g * s[1]), Math.min(8, m.cor.b * s[2]), a.LinearSRGBColorSpace);
+} else l.color.setRGB(q[0], q[1], q[2], a.LinearSRGBColorSpace);
+if (!i.aplicado.includes('cor')) i.aplicado.push('cor');
+}
+}
+if (j.rugosidade !== undefined) {
+const p = Math.max(0, Math.min(1, +j.rugosidade));
+if (o && l.roughnessNode) {
+if (!k.uRug) { k.uRug = uniform(1); l.roughnessNode = (m.roughnessNode || l.roughnessNode).mul(k.uRug); l.needsUpdate = true; i.recompilou = true; }
+k.uRug.value = Math.max(0.05, Math.min(8, p / Math.max(0.05, n ? n.rugosidade : m.rug)));
+} else l.roughness = p;
+if (!i.aplicado.includes('rugosidade')) i.aplicado.push('rugosidade');
+}
+if (j.metal !== undefined) { l.metalness = Math.max(0, Math.min(1, +j.metal)); if (!i.aplicado.includes('metal')) i.aplicado.push('metal'); }
+if (j.verniz !== undefined) {
+const p = Math.max(0, Math.min(1, +j.verniz)), q = (l.clearcoat || 0) > 0;
+l.clearcoat = p; if (l.clearcoatRoughness == null || l.clearcoatRoughness === 0) l.clearcoatRoughness = 0.08;
+if (q !== p > 0) { l.needsUpdate = true; i.recompilou = true; }
+if (!i.aplicado.includes('verniz')) i.aplicado.push('verniz');
+}
+if (j.relevo !== undefined) {
+if (h.cap.relevo && l.normalMap && l.normalScale) { const p = Math.max(0, Math.min(2, +j.relevo)); l.normalScale.set(p, p); if (!i.aplicado.includes('relevo')) i.aplicado.push('relevo'); }
+else if (!i.ignorado.includes('relevo')) i.ignorado.push('relevo');
+}
+if (j.escala !== undefined) {
+if (h.cap.escala && l.map) {
+const p = Math.max(0.25, Math.min(4, +j.escala));
+[l.map, l.normalMap, l.roughnessMap].forEach((q) => {
+if (!q) return; if (!q.userData.cenaRep0) q.userData.cenaRep0 = [q.repeat.x, q.repeat.y];
+q.repeat.set(q.userData.cenaRep0[0] / p, q.userData.cenaRep0[1] / p);
+});
+if (!i.aplicado.includes('escala')) i.aplicado.push('escala');
+} else if (!i.ignorado.includes('escala')) i.ignorado.push('escala');
+}
+} catch (l) { i.ok = false; i.motivo = String(l && l.message || l); try { console.warn('material da cena:', l); } catch (m) { } }
+}
+h.editado = true;
+Object.keys(j).forEach((k) => { if (i.aplicado.includes(k)) h.valores[k] = j[k]; });
+this.vivo.mexeu();
+return i;
+}
+inspecionar(f) {
+const g = this.itens.get(f); if (!g || !g.ms.length) return null;
+const h = g.ms[0], i = h.m;
+return { cor: i.color.toArray(), tinta: h.uTinta ? h.uTinta.value.toArray() : null, rugosidade: i.roughness, rugK: h.uRug ? h.uRug.value : null, metal: i.metalness, verniz: i.clearcoat || 0, editado: !!g.editado, dois: !!(i.userData && i.userData.mat2k) };
+}
+restaurar(f) {
+const g = this.itens.get(f); if (!g) return false;
+g.ms.forEach((h) => {
+const i = h.orig; if (!i) return; const j = h.m;
+j.color.copy(i.cor); j.roughness = i.rug; j.metalness = i.metal;
+if ((j.clearcoat || 0) > 0 !== i.coat > 0) j.needsUpdate = true;
+j.clearcoat = i.coat; if (i.ns && j.normalScale) j.normalScale.copy(i.ns);
+if (h.uTinta) h.uTinta.value.set(1, 1, 1);
+if (h.uRug) h.uRug.value = 1;
+[j.map, j.normalMap, j.roughnessMap].forEach((k) => { if (k && k.userData.cenaRep0) k.repeat.set(k.userData.cenaRep0[0], k.userData.cenaRep0[1]); });
+});
+g.editado = false; this._capacidades(g); this.vivo.mexeu(); return true;
+}
+sincronizar(f) {
+if (!this.itens.size) this.varrer();
+const g = f || {}, h = {};
+this.itens.forEach((i, j) => {
+if (g[j]) { h[j] = this.aplicar(j, g[j]); }
+else if (i.editado) { this.restaurar(j); }
+});
+return h;
+}
+materialSob(f, g) {
+const h = this.vivo; if (!h.scene || !h.camera) return null;
+const i = new a.Raycaster(); i.setFromCamera(new a.Vector2(f * 2 - 1, 1 - g * 2), h.camera);
+const j = []; h.scene.traverse((l) => {
+if (!l.isMesh || !l.visible || l.isInstancedMesh || !l.material || (l.userData && (l.userData.entorno || l.userData.cenaObj || l.userData.verso))) return;
+j.push(l);
+});
+const k = i.intersectObjects(j, false);
+for (const l of k) { const m = Array.isArray(l.object.material) ? l.object.material[0] : l.object.material, n = m && m.userData && m.userData.id; if (n && n !== 'espelho') return n; }
+return null;
+}
+descartar() { this.itens.clear(); }
 }

@@ -1,955 +1,686 @@
-/* =====================================================================
- * reqorcamento.js — REQUISIÇÕES GERADAS DO ORÇAMENTO, COM TRAVA DE SALDO
- *
- * O QUE ESTE MOTOR RESPONDE
- * "Do que o orçamento desta obra manda comprar, quanto AINDA falta pedir?"
- * Cada item do orçamento é explodido em insumos (quantidade do item x
- * coeficiente), só MATERIAL e EQUIPAMENTO ficam (mão de obra não se compra
- * por requisição), e o resultado é somado por (etapa do orçamento, insumo).
- * Dessa demanda sai o que as requisições já pediram — e o que sobra é o
- * SALDO, a única quantidade que o gerador aceita criar.
- *
- * ⚠ A LIGAÇÃO É POR CARIMBO, NUNCA POR SEMELHANÇA (skill `dinheiro` §2).
- *   Cada item gerado leva `origemOrc: { orcamentoId, etapaId, itemId?,
- *   insumoCodigo, insumoFonte, chave }`; a requisição leva `origemOrc:
- *   { orcamentoId, modo, chave }`. "Já requisitado" é SÓ o que tem esse
- *   carimbo. Requisição digitada à mão com "cimento" na descrição não é
- *   contada — casar por texto trancaria um saldo legítimo (dois cimentos
- *   diferentes) ou liberaria um duplicado (a descrição editada deixa de
- *   casar). O recado da tela diz "requisições GERADAS DO ORÇAMENTO", e não
- *   "tudo que já foi comprado para a obra", para não mentir sobre o alcance.
- *
- * ⚠ A TRAVA TEM PORTA (skill `dinheiro` §6). Saldo zero trava a geração;
- *   a saída é desfazer o que consumiu o saldo:
- *     - requisição CANCELADA ou REJEITADA devolve o saldo…
- *     - …a menos que um PEDIDO vivo aponte para ela (`requisicaoId`): o
- *       material foi comprado, e cancelar a requisição por cima do pedido não
- *       desfaz a compra. A porta então é cancelar (ou rejeitar) o pedido em
- *       Compras.
- *     - tirar o item da requisição (ou baixar a quantidade) devolve a parte —
- *       também só enquanto não há pedido vivo: com pedido, conta o MAIOR
- *       entre o que a requisição pede e o que o pedido carimbado compra.
- *   Sem a porta, a pessoa aprenderia a rejeitar requisição boa para "liberar"
- *   o gerador — e a rejeição fica registrada como decisão de quem aprova.
- *
- * ⚠ O CARIMBO VIAJA ATÉ O PEDIDO (1.2.98). Requisição → cotação → pedido do
- *   Mapa: cada item da cotação leva o `origemOrc` e o `reqItemId` do item da
- *   requisição, e o item do pedido os herda pelo `itemIdx` (posição na
- *   cotação que o gerou — ligação por id, nunca por texto). Roteiro do defeito
- *   que isto fecha: a cotação montada pelo gerador saía SEM carimbo, o Mapa
- *   gerava o pedido sem carimbo, alguém excluía a requisição comprada e o
- *   saldo voltava inteiro com o pedido de pé — o gestor gerava e comprava os
- *   mesmos 500 kg de cimento de novo. Pedido de antes desta versão continua
- *   sem carimbo: enquanto a requisição dele existir, é ela que segura.
- *
- * ⚠ REVISÃO DO ORÇAMENTO NÃO ZERA O QUE FOI PEDIDO. A revisão é um orçamento
- *   novo (`Orcamento.novaRevisao`: id novo, `revisaoDe` → origem), mas as
- *   etapas e os itens são clonados com os MESMOS ids. Por isso o saldo é da
- *   FAMÍLIA (a origem e todas as revisões ligadas por `revisaoDe`): a revisão
- *   que aumenta a quantidade gera só a diferença, e a que diminui aparece
- *   como "requisitado acima do orçado".
- *
- * ⚠ O QUE NÃO ABRE EM INSUMO NÃO SOME. Item sem composição, composição sem
- *   insumos, subcomposição que a base carregada não detalha: vão para
- *   `naoDetalhado` com o motivo, como em js/insumosorc.js. Lista de compras
- *   curta com cara de completa faz comprar material a menos.
- *
- * Motor puro: sem DOM, sem Store, sem rede. A tela (js/gestao.js,
- * `reqDoOrcamento`) passa o orçamento, um resolvedor de composições e as
- * listas cruas; aqui só a conta.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ⚠ QUANTIDADE SEM ESCREVER MAIS UM PARSER — mesma régua de
-     js/compraslinha.js: delega ao `Util.num` quando ele existe (navegador),
-     e o caminho de baixo só atende número ou string já normalizada (Node). */
-  function num(v) {
-    if (typeof Util !== "undefined" && Util && Util.num) return Util.num(v);
-    if (typeof v === "number") return isFinite(v) ? v : 0;
-    var n = parseFloat(String(v == null ? "" : v));
-    return isFinite(n) ? n : 0;
-  }
-  function txt(v) { return v == null ? "" : String(v).trim(); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function obj(v) { return (v && typeof v === "object" && !Array.isArray(v)) ? v : null; }
-  /* quatro casas: é a precisão do coeficiente SINAPI. Sem isto 0,1 + 0,2 vira
-     0,30000000000000004 na tela e o saldo "zero" sai 1e-17 — gerável. */
-  function r4(x) { var n = Number(x) || 0; return Math.round((n + (n >= 0 ? 1e-9 : -1e-9)) * 10000) / 10000; }
-  function r2(x) { var n = Number(x) || 0; return Math.round((n + (n >= 0 ? 1e-9 : -1e-9)) * 100) / 100; }
-  var TOL = 0.00005;
-  var MAX_PROF = 6;
-  function semAcento(s) {
-    s = String(s == null ? "" : s);
-    try { s = s.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {}
-    return s;
-  }
-  function norm(s) { return semAcento(s).toLowerCase().replace(/\s+/g, " ").trim(); }
-
-  /* ------------------------------------------------------------------
-   * CLASSIFICAÇÃO DO INSUMO — MO / MAT / EQ
-   * `tipoInsumo` (analítico SINAPI: "material", "equipamento", "mao_obra")
-   * vence `categoria`, porque o analítico carimba categoria "MAT" em
-   * subcomposição de equipamento (88830 BETONEIRA … CHP sai "MAT" com
-   * razões 0,67/0,33). A régua de categoria é a do `ComposicaoPropria.catDe`
-   * ("MAO DE OBRA", "M.O.", "encargo" → MO; "equip" → EQ; resto → MAT), e a
-   * descrição "COM ENCARGOS COMPLEMENTARES" é a convenção da casa para hora
-   * de profissional (ver o `data-cp-add` do app.js).
-   * ---------------------------------------------------------------- */
-  var RE_MO_DESC = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
-  function categoria(ins) {
-    ins = ins || {};
-    var ti = norm(ins.tipoInsumo);
-    if (ti) {
-      if (/mao/.test(ti)) return "MO";
-      if (/equip/.test(ti)) return "EQ";
-      if (/mater/.test(ti)) return "MAT";
-    }
-    var c = norm(ins.categoria).replace(/\s+/g, "");
-    if (c === "mo" || /mao|m\.o|encargo/.test(c)) return "MO";
-    if (c === "eq" || /equip/.test(c)) return "EQ";
-    if (RE_MO_DESC.test(semAcento(ins.descricao).toUpperCase())) return "MO";
-    return "MAT";
-  }
-  function ehComposicao(ins) {
-    ins = ins || {};
-    var t = norm(ins.tipo || ins.tipoItem);
-    if (t === "composicao") return true;
-    return /composicao/.test(norm(ins.categoria));
-  }
-  function ehInsumoRegistro(rec) {
-    if (!rec) return false;
-    return /insumo/.test(norm(rec.tipoItem || rec.tipo));
-  }
-
-  /* Fonte normalizada: o mesmo código numérico existe em bases diferentes
-     (SINAPI 1379 e SETOP 1379 são insumos distintos), então a fonte entra na
-     chave. Insumo do analítico SINAPI não traz fonte — é SINAPI. */
-  function normFonte(f) {
-    var F = semAcento(f).toUpperCase().replace(/\s+/g, "");
-    if (!F || F === "SINAPI" || F === "SINAPI_DES" || F === "SINAPI-DES" || F === "ISD" || F === "CSD") return "SINAPI";
-    if (F === "PROPRIA" || F === "PROPRIO") return "PROPRIA";
-    return F;
-  }
-  /* ⚠ CHAVE DO INSUMO. Com código: fonte + código (identidade de cadastro).
-     Sem código (insumo de composição própria antiga): descrição + unidade
-     EXATAS, só sem caixa e espaço repetido — sem tirar pontuação nem
-     aproximar. Isto é identidade de texto dentro do MESMO orçamento, não
-     casamento com lançamento de outro módulo. */
-  function chaveInsumo(ins) {
-    ins = ins || {};
-    var c = txt(ins.codigo);
-    if (c) return normFonte(ins.fonte) + ":" + c;
-    return "d:" + norm(ins.descricao) + "|" + norm(ins.unidade);
-  }
-  function chaveDoCarimbo(o) {
-    if (!o) return "";
-    if (txt(o.chave)) return txt(o.chave);
-    return chaveInsumo({ codigo: o.insumoCodigo, fonte: o.insumoFonte, descricao: o.insumoDescricao, unidade: o.insumoUnidade });
-  }
-
-  /* fornecedor de referência: `{ id, nome }` ou só o id em texto */
-  function normFornecedorRef(ref) {
-    if (!ref) return null;
-    if (typeof ref === "string" || typeof ref === "number") {
-      var s = txt(ref);
-      return s ? { id: s, nome: "" } : null;
-    }
-    var o = obj(ref); if (!o) return null;
-    var id = txt(o.id || o.fornecedorId), nome = txt(o.nome || o.fornecedorNome);
-    if (!id && !nome) return null;
-    return { id: id, nome: nome };
-  }
-
-  /* ------------------------------------------------------------------
-   * FAMÍLIA DO ORÇAMENTO — a origem e as revisões (componente conexo por
-   * `revisaoDe`, nos dois sentidos). Conservador de propósito: contar a
-   * requisição de uma revisão irmã como "já pedida" pode esconder saldo, mas
-   * nunca faz comprar duas vezes — e comprar duas vezes é o defeito caro.
-   * ---------------------------------------------------------------- */
-  function familia(orc, orcamentos) {
-    var ids = {}, lista = [];
-    var raiz = txt(orc && orc.id);
-    if (!raiz) return { ids: ids, lista: lista };
-    var viz = {};
-    function liga(a, b) {
-      if (!a || !b || a === b) return;
-      (viz[a] = viz[a] || []).push(b);
-      (viz[b] = viz[b] || []).push(a);
-    }
-    arr(orcamentos).concat([orc]).forEach(function (o) { if (o && o.id) liga(txt(o.id), txt(o.revisaoDe)); });
-    var fila = [raiz]; ids[raiz] = 1;
-    while (fila.length) {
-      var at = fila.shift(); lista.push(at);
-      arr(viz[at]).forEach(function (x) { if (!ids[x]) { ids[x] = 1; fila.push(x); } });
-    }
-    return { ids: ids, lista: lista };
-  }
-
-  /* ------------------------------------------------------------------
-   * DEMANDA — o orçamento explodido em (etapa, insumo)
-   *
-   *   R.composicao(codigo, fonte, topo) -> { insumos: [...] } | null
-   *   R.insumo(codigo, fonte)           -> registro do cadastro | null
-   *   R.motivoSem(codigo, fonte)        -> texto | ""   (opcional)
-   * ---------------------------------------------------------------- */
-  function demanda(orc, R, opc) {
-    opc = opc || {}; R = R || {};
-    var comp = typeof R.composicao === "function" ? R.composicao : function () { return null; };
-    var insR = typeof R.insumo === "function" ? R.insumo : function () { return null; };
-    var mot = typeof R.motivoSem === "function" ? R.motivoSem : function () { return ""; };
-    var porChave = {}, ordem = [], naoDet = [], mo = { n: 0, valor: 0 }, nItens = 0;
-
-    function acumular(base, ins, qi, rec) {
-      var cat = categoria(ins);
-      var ch = chaveInsumo(ins);
-      var k = base.etapaId + "|" + ch;
-      var L = porChave[k];
-      var preco = num(ins.custoUnitario);
-      var ref = normFornecedorRef(ins.fornecedorRef) || normFornecedorRef(rec && rec.fornecedorRef);
-      var grupo = txt(ins.grupo) || txt(rec && rec.grupo);
-      if (!L) {
-        L = porChave[k] = {
-          k: k, chave: ch, etapaId: base.etapaId, etapaNome: base.etapaNome, etapaNumero: base.etapaNumero,
-          etapaOpcional: base.opcional, insumoCodigo: txt(ins.codigo), insumoFonte: normFonte(ins.fonte),
-          descricao: txt(ins.descricao) || txt(rec && rec.descricao), unidade: txt(ins.unidade) || txt(rec && rec.unidade) || "un",
-          categoria: cat, grupo: grupo, fornecedorRef: ref, precoRef: preco > 0 ? preco : 0,
-          quantidade: 0, valor: 0, itemIds: [], precoDivergente: false, fornecedorDivergente: false
-        };
-        ordem.push(k);
-      } else {
-        if (preco > 0) {
-          if (!(L.precoRef > 0)) L.precoRef = preco;
-          else if (Math.abs(L.precoRef - preco) > 0.005) L.precoDivergente = true;
-        }
-        if (ref) {
-          if (!L.fornecedorRef) L.fornecedorRef = ref;
-          else if ((L.fornecedorRef.id || L.fornecedorRef.nome) !== (ref.id || ref.nome)) L.fornecedorDivergente = true;
-        }
-        if (!L.grupo && grupo) L.grupo = grupo;
-      }
-      L.quantidade += qi;
-      L.valor += qi * preco;
-      if (base.itemId && L.itemIds.indexOf(base.itemId) < 0) L.itemIds.push(base.itemId);
-    }
-
-    function fora(base, cod, desc, und, q, valor, motivo, nivel) {
-      naoDet.push({
-        etapaId: base.etapaId, etapaNome: base.etapaNome, etapaNumero: base.etapaNumero, itemId: base.itemId || "",
-        codigo: txt(cod), descricao: txt(desc), unidade: txt(und), quantidade: r4(q), valor: r2(valor),
-        motivo: motivo, nivel: nivel || "item"
-      });
-    }
-
-    /* abre uma lista de insumos multiplicando pela quantidade do pai. A
-       subcomposição de MATERIAL (argamassa, concreto feito na obra) é aberta
-       de novo: não se compra "argamassa 1:2:8", compra-se cimento, cal e
-       areia. A de EQUIPAMENTO (CHP/CHI) fica como hora de equipamento — abrir
-       daria "0,0003 betoneira" de depreciação, que ninguém compra. */
-    function abrir(insumos, qPai, base, prof, visitados, coefAjust) {
-      arr(insumos).forEach(function (i) {
-        if (!i) return;
-        var cod = txt(i.codigo);
-        var coef = (coefAjust && cod && coefAjust[cod] != null && coefAjust[cod] !== "") ? num(coefAjust[cod]) : num(i.coeficiente);
-        var qi = qPai * coef;
-        if (!(qi > 0)) return;
-        var cat = categoria(i);
-        /* 02/12/2026 (revisão): sub-composição em que a mão de obra PREDOMINA (assentamento, pintura) também tem material dentro; contada inteira
-           como MO, o material sumia da lista de compras (IOPES, SEINFRA, CAERN). Só hora de profissional ("COM ENCARGOS...") fica fora. */
-        var horaDe = function (x) { return !!x && (/ENCARGOS (COMPLEMENTARES|SOCIAIS)|\(HORISTA\)|\(MENSALISTA\)/.test(semAcento(x.descricao).toUpperCase()) || /^(h|hora|mes|chp|chi)$/.test(norm(x.unidade))); };
-        var moPura = !ehComposicao(i) || horaDe(i) || (cat === "MO" && !!cod && horaDe(comp(cod, i.fonte, false)));
-        if (cat === "MO" && moPura) { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }
-        if (ehComposicao(i) && cat !== "EQ") {
-          var ja = visitados[normFonte(i.fonte) + ":" + cod];
-          var sub = (cod && prof < MAX_PROF && !ja) ? comp(cod, i.fonte, false) : null;
-          if (sub && arr(sub.insumos).length) {
-            var v2 = {}; for (var kv in visitados) if (Object.prototype.hasOwnProperty.call(visitados, kv)) v2[kv] = 1;
-            v2[normFonte(i.fonte) + ":" + cod] = 1;
-            abrir(sub.insumos, qi, base, prof + 1, v2, null);
-            return;
-          }
-          if (cat === "MO") { mo.n++; mo.valor += qi * num(i.custoUnitario); return; }   // não abriu: como antes, conta como mão de obra
-          fora(base, cod, i.descricao, i.unidade, qi, qi * num(i.custoUnitario),
-            ja ? "subcomposição que se repete dentro dela mesma — não abri para não entrar em ciclo"
-              : (prof >= MAX_PROF ? "subcomposição com níveis demais — não abri"
-                : (mot(cod, i.fonte) || "subcomposição sem detalhamento na base carregada")), "insumo");
-          return;
-        }
-        acumular(base, i, qi, cod ? insR(cod, i.fonte) : null);
-      });
-    }
-
-    arr(orc && orc.etapas).forEach(function (e, ei) {
-      if (!e) return;
-      arr(e.itens).forEach(function (it) {
-        if (!it) return;
-        nItens++;
-        var base = { etapaId: txt(e.id), etapaNome: txt(e.nome), etapaNumero: String(ei + 1), opcional: !!e.opcional, itemId: txt(it.id) };
-        var q = num(it.quantidade), cod = txt(it.codigo), fonte = txt(it.baseFonte);
-        var custoIt = num(it.custoUnitario);
-        if (!(q > 0)) { fora(base, cod, it.descricao, it.unidade, 0, 0, "quantidade zerada ou ainda não levantada"); return; }
-        /* ⚠ "só MO" = o material é do cliente (Orcamento.calcular não soma o
-           MAT/EQ destes itens). Requisitar o material aqui seria comprar o
-           que o cliente fornece. */
-        if (txt(it.modoCusto) === "mo") { fora(base, cod, it.descricao, it.unidade, q, q * custoIt, "item só de mão de obra — o material é fornecido pelo cliente"); return; }
-        if (!cod) { fora(base, cod, it.descricao, it.unidade, q, q * custoIt, "item digitado à mão, sem composição"); return; }
-        var c = comp(cod, fonte, true);
-        if (c && arr(c.insumos).length) {
-          var vis = {}; vis[normFonte(fonte) + ":" + cod] = 1;
-          abrir(c.insumos, q, base, 0, vis, obj(it.coeficientes));
-          return;
-        }
-        if (c) { fora(base, cod, it.descricao, it.unidade, q, q * custoIt, "composição sem insumos"); return; }
-        /* o próprio item pode ser um INSUMO (cimento lançado direto na
-           planilha): ele é a linha de compra, com coeficiente 1 e o preço
-           que o orçamento usou. */
-        var rec = insR(cod, fonte);
-        if (ehInsumoRegistro(rec)) {
-          var insIt = { codigo: cod, descricao: txt(it.descricao) || txt(rec.descricao), unidade: txt(it.unidade) || txt(rec.unidade),
-            custoUnitario: custoIt > 0 ? custoIt : num(rec.custoUnitario), categoria: rec.categoria, tipoInsumo: rec.tipoInsumo,
-            fonte: fonte, fornecedorRef: rec.fornecedorRef, grupo: rec.grupo };
-          if (categoria(insIt) === "MO") { mo.n++; mo.valor += q * num(insIt.custoUnitario); return; }
-          acumular(base, insIt, q, rec);
-          return;
-        }
-        fora(base, cod, it.descricao, it.unidade, q, q * custoIt, mot(cod, fonte) || "sem composição na base carregada");
-      });
-    });
-
-    var linhas = ordem.map(function (k) {
-      var L = porChave[k];
-      L.quantidade = r4(L.quantidade);
-      L.valor = r2(L.valor);
-      return L;
-    });
-    return { linhas: linhas, naoDetalhado: naoDet, maoDeObra: { n: mo.n, valor: r2(mo.valor) }, nItens: nItens };
-  }
-
-  /* ------------------------------------------------------------------
-   * CONSUMO — o que as requisições GERADAS DO ORÇAMENTO já pediram
-   * ---------------------------------------------------------------- */
-  /* ⚠ REJEITADO TAMBÉM É MORTO: é a outra porta de Compras. Sem ele aqui, o
-     pedido recusado continuaria segurando o saldo e a única saída seria
-     cancelar — a pessoa aprenderia que "rejeitar não adianta". */
-  var PEDIDO_MORTO = { cancelado: 1, rejeitado: 1 };
-  function pedidoEstaVivo(p) { return !!p && !PEDIDO_MORTO[txt(p.status)]; }
-  /* os pedidos vivos que apontam para a requisição (`requisicaoId`) */
-  function pedidosVivosDe(reqId, pedidos) {
-    var rid = txt(reqId);
-    if (!rid) return [];
-    return arr(pedidos).filter(function (p) { return pedidoEstaVivo(p) && txt(p.requisicaoId) === rid; });
-  }
-  function estadoDaReq(r, temPedidoVivo) {
-    var st = txt(r && r.status);
-    if (st === "cancelada" || st === "rejeitada") return temPedidoVivo ? "comprado" : null;
-    if (st === "comprada" || temPedidoVivo) return "comprado";
-    if (st === "cotando") return "cotando";
-    return "requisitado";
-  }
-  /* ------------------------------------------------------------------
-   * ⚠ REQUISIÇÃO QUE PERDEU O CARIMBO DOS ITENS
-   * Roteiro do defeito (medido com o funil `_reqItens` da 1.2.97 copiado
-   * literalmente): um aparelho que ainda não atualizou abre a requisição
-   * gerada, clica em Salvar, e o funil antigo remonta cada item com 10 chaves
-   * fixas — `origemOrc` some de TODOS os itens. A nuvem funde pelo mais novo
-   * e a versão sem carimbo chega a todos os aparelhos; o saldo voltava
-   * inteiro (0 → 1000) e o gerador deixava pedir de novo. O `origemOrc` da
-   * REQUISIÇÃO sobrevive (o formulário antigo clona o registro), e é por ele
-   * que se sabe que ela veio do orçamento.
-   * Só vale quando NENHUM item tem carimbo: o funil antigo apaga todos de uma
-   * vez; requisição com parte dos itens carimbados é item acrescentado à mão,
-   * que não conta (é a regra do "só carimbo").
-   * ---------------------------------------------------------------- */
-  function perdeuCarimbo(r, familiaIds) {
-    var o = obj(r && r.origemOrc);
-    if (!o || !txt(o.orcamentoId)) return null;
-    if (familiaIds && !familiaIds[txt(o.orcamentoId)]) return null;
-    var itens = arr(r.itens).filter(function (it) { return !!it; });
-    if (!itens.length) return null;
-    if (itens.some(function (it) { return !!obj(it.origemOrc); })) return null;
-    var m = /^etapa:(.+)$/.exec(txt(o.chave));
-    var comCodigo = itens.filter(function (it) { return !!txt(it.codigo); }).length;
-    return { modo: txt(o.modo), porEtapa: !!m, etapaId: m ? m[1] : "", itens: itens.length, semCodigo: itens.length - comCodigo };
-  }
-  function consumo(requisicoes, pedidos, familiaIds) {
-    familiaIds = familiaIds || {};
-    var reqExiste = {}, vivosDe = {}, soltos = [];
-    arr(requisicoes).forEach(function (r) { if (r && r.id) reqExiste[txt(r.id)] = 1; });
-    arr(pedidos).forEach(function (p) {
-      if (!pedidoEstaVivo(p)) return;
-      var rid = txt(p.requisicaoId);
-      if (rid && reqExiste[rid]) (vivosDe[rid] = vivosDe[rid] || []).push(p);
-      else soltos.push(p);
-    });
-    var porChave = {}, travas = {}, liberadas = [], semCarimbo = [];
-    function anotaDoc(docs, doc, estado, q) {
-      var d = null;
-      docs.forEach(function (x) { if (x.id === doc.id) d = x; });
-      if (!d) { d = { id: doc.id, numero: doc.numero, status: doc.status, estado: estado, quantidade: 0, via: doc.via }; if (doc.precaucao) d.precaucao = true; docs.push(d); }
-      d.quantidade += q;
-    }
-    function soma(etapaId, ch, q, estado, doc) {
-      if (!(q > 0)) return;
-      var k = etapaId + "|" + ch;
-      var c = porChave[k] = porChave[k] || { etapaId: etapaId, chave: ch, total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
-      c.total += q; c[estado] += q;
-      anotaDoc(c.docs, doc, estado, q);
-    }
-    function acumula(mapa, etapaId, ch, q) {
-      if (!(q > 0)) return;
-      var k = etapaId + "|" + ch;
-      var e = mapa[k] = mapa[k] || { etapaId: etapaId, chave: ch, q: 0 };
-      e.q += q;
-    }
-    /* o que UM documento pede, por (etapa, insumo) — só item com carimbo da
-       família. Devolve quantos itens tinham carimbo. */
-    function lerCarimbos(itens, mapa) {
-      var n = 0;
-      arr(itens).forEach(function (it) {
-        var o = obj(it && it.origemOrc);
-        if (!o || !familiaIds[txt(o.orcamentoId)]) return;
-        n++;
-        var q = num(it.quantidade);
-        var ch = chaveDoCarimbo(o);
-        var partes = arr(o.partes).filter(function (p) { return p && txt(p.etapaId) && num(p.quantidade) > 0; });
-        if (partes.length) {
-          /* ⚠ LINHA CONSOLIDADA (modos "por tipo" e "tudo"): uma linha, várias
-             etapas. Se a pessoa mudou a quantidade da linha, a mudança é
-             repartida na proporção das partes gravadas — é a única leitura que
-             não inventa em qual etapa ela quis mexer. */
-          var soma0 = 0; partes.forEach(function (p) { soma0 += num(p.quantidade); });
-          var fator = soma0 > 0 ? q / soma0 : 0;
-          partes.forEach(function (p) { acumula(mapa, txt(p.etapaId), ch, num(p.quantidade) * fator); });
-        } else {
-          acumula(mapa, txt(o.etapaId), ch, q);
-        }
-      });
-      return n;
-    }
-    function somaMapa(mapa, estado, doc) {
-      Object.keys(mapa).forEach(function (k) { soma(mapa[k].etapaId, mapa[k].chave, mapa[k].q, estado, doc); });
-    }
-    /* trava POR INSUMO, sem etapa (modos tipo/tudo que perderam o carimbo) */
-    function somaTravas(mapa, estado, doc) {
-      Object.keys(mapa).forEach(function (ch) {
-        var q = mapa[ch]; if (!(q > 0)) return;
-        var T = travas[ch] = travas[ch] || { total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
-        T.total += q; T[estado] += q;
-        anotaDoc(T.docs, { id: doc.id, numero: doc.numero, status: doc.status, via: doc.via, precaucao: true }, estado, q);
-      });
-    }
-    arr(requisicoes).forEach(function (r) {
-      if (!r || !r.id) return;
-      var rid = txt(r.id);
-      var vivos = vivosDe[rid] || [];
-      var est = estadoDaReq(r, vivos.length > 0);
-      var doc = { id: rid, numero: txt(r.numero), status: txt(r.status), via: "requisicao" };
-      var mR = {}, travaR = {};
-      var n = lerCarimbos(r.itens, mR);
-      var perdeu = n ? null : perdeuCarimbo(r, familiaIds);
-      if (perdeu) {
-        arr(r.itens).forEach(function (it) {
-          if (!it || !txt(it.codigo)) return;
-          /* ⚠ IDENTIDADE DO INSUMO (fonte + código): é a MESMA chave que o
-             `montar` carimbou, e o funil antigo preserva `codigo` e `fonte`.
-             Não é semelhança de descrição — item sem código não é reconhecido
-             e o aviso diz quantos. */
-          var ch = chaveInsumo({ codigo: it.codigo, fonte: it.fonte });
-          if (perdeu.porEtapa) acumula(mR, perdeu.etapaId, ch, num(it.quantidade));
-          else travaR[ch] = (travaR[ch] || 0) + num(it.quantidade);
-        });
-        semCarimbo.push({ id: rid, numero: doc.numero, status: doc.status, modo: perdeu.modo, porEtapa: perdeu.porEtapa,
-          etapaId: perdeu.etapaId, itens: perdeu.itens, semCodigo: perdeu.semCodigo, conta: !!est });
-      }
-      if (!est) {
-        if (n || perdeu) liberadas.push({ id: doc.id, numero: doc.numero, status: doc.status, itens: n || perdeu.itens });
-        return;
-      }
-      if (!vivos.length) { somaMapa(mR, est, doc); somaTravas(travaR, est, doc); return; }
-      /* ⚠ COM PEDIDO VIVO, CONTA O MAIOR entre o que a requisição pede e o que
-         o pedido CARIMBADO compra. Roteiro do defeito: requisição de 500 kg
-         vira pedido de 500; a pessoa abre a requisição comprada (ela continua
-         editável, de propósito) e baixa para 100 — o motor lia só a
-         requisição e liberava 400 kg para gerar de novo, com o pedido de 500
-         de pé. A porta legítima continua: pedido reduzido em Compras E
-         requisição reduzida devolvem a diferença. */
-      var mP = {}, nP = 0;
-      vivos.forEach(function (p) { nP += lerCarimbos(p.itens, mP); });
-      if (!nP) {
-        /* pedido sem carimbo (gerado antes desta versão, pelo Mapa): não se sabe
-           o que ele compra item a item — a requisição inteira conta como
-           comprada, a régua de antes */
-        somaMapa(mR, "comprado", doc); somaTravas(travaR, "comprado", doc);
-        return;
-      }
-      var resto = estadoDaReq(r, false) || "requisitado";
-      var chaves = {}, compradoPorIns = {};
-      Object.keys(mR).forEach(function (k) { chaves[k] = 1; });
-      Object.keys(mP).forEach(function (k) { chaves[k] = 1; });
-      Object.keys(chaves).forEach(function (k) {
-        var e = mP[k] || mR[k];
-        var qP = mP[k] ? mP[k].q : 0, qR = mR[k] ? mR[k].q : 0;
-        soma(e.etapaId, e.chave, qP, "comprado", doc);
-        if (qR > qP) soma(e.etapaId, e.chave, qR - qP, resto, doc);
-        compradoPorIns[e.chave] = (compradoPorIns[e.chave] || 0) + qP;
-      });
-      /* sem carimbo nos modos tipo/tudo: trava só o que a requisição pede ALÉM
-         do que o pedido carimbado já compra daquele insumo */
-      var alem = {};
-      Object.keys(travaR).forEach(function (ch) { var x = travaR[ch] - (compradoPorIns[ch] || 0); if (x > TOL) alem[ch] = x; });
-      somaTravas(alem, resto, doc);
-    });
-    /* ⚠ PEDIDO VIVO DE REQUISIÇÃO QUE FOI EXCLUÍDA (ou sem requisição). O
-       pedido carimbado continua comprando — e o saldo não pode voltar. Vale
-       para o "Gerar pedido" direto (que copia os itens com o carimbo) e, desde
-       a 1.2.98, para o pedido do Mapa de Cotação (que herda o carimbo do item
-       da cotação). */
-    soltos.forEach(function (p) {
-      var doc = { id: txt(p.id), numero: txt(p.numero), status: txt(p.status), via: "pedido" };
-      var mP = {};
-      lerCarimbos(p.itens, mP);
-      somaMapa(mP, "comprado", doc);
-    });
-    function arred(c) {
-      c.total = r4(c.total); c.requisitado = r4(c.requisitado); c.cotando = r4(c.cotando); c.comprado = r4(c.comprado);
-      c.docs.forEach(function (d) { d.quantidade = r4(d.quantidade); });
-    }
-    Object.keys(porChave).forEach(function (k) { arred(porChave[k]); });
-    Object.keys(travas).forEach(function (k) { arred(travas[k]); });
-    return { porChave: porChave, travas: travas, liberadas: liberadas, semCarimbo: semCarimbo };
-  }
-
-  var ROT_STATUS = { aberta: "aberta", aprovada: "aprovada", cotando: "em cotação", comprada: "comprada",
-    cancelada: "cancelada", rejeitada: "rejeitada" };
-  function rotDoc(d) {
-    var st = d.via === "pedido" ? "pedido " + (d.status || "") : (ROT_STATUS[d.status] || d.status || "");
-    return (d.numero || "(sem número)") + " (" + st + (d.estado === "comprado" && d.via !== "pedido" && d.status !== "comprada" ? ", com pedido" : "") +
-      (d.precaucao ? ", sem carimbo — contada por precaução" : "") + ")";
-  }
-
-  /* ------------------------------------------------------------------
-   * SALDO por (etapa, insumo)
-   * ---------------------------------------------------------------- */
-  function saldos(dem, cons) {
-    var pc = (cons && cons.porChave) || {};
-    var tv = (cons && cons.travas) || {};
-    var usadas = {};
-    var linhas = arr(dem && dem.linhas).map(function (L) {
-      var c0 = pc[L.k] || { total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
-      usadas[L.k] = 1;
-      var c = { total: c0.total, requisitado: c0.requisitado, cotando: c0.cotando, comprado: c0.comprado, docs: c0.docs.slice() };
-      /* ⚠ TRAVA POR PRECAUÇÃO (requisição dos modos tipo/tudo que perdeu o
-         carimbo dos itens): não se sabe de qual etapa é cada quantidade, então
-         ela conta, em CADA etapa que tem o insumo, até a quantidade dela. A
-         conta real de cada etapa é menor ou igual a isso — nunca gera a mais.
-         O teto em "o que falta nesta etapa" impede a trava de inventar
-         "requisitado acima do orçado". */
-      var T = tv[L.chave], precaucao = 0;
-      if (T && T.total > TOL) {
-        precaucao = r4(Math.max(0, Math.min(T.total, L.quantidade - c.total)));
-        if (precaucao > TOL) {
-          var estT = T.comprado > TOL ? "comprado" : (T.cotando > TOL ? "cotando" : "requisitado");
-          c.total += precaucao; c[estT] += precaucao;
-          T.docs.forEach(function (d) { if (!c.docs.some(function (x) { return x.id === d.id; })) c.docs.push(d); });
-        } else precaucao = 0;
-      }
-      var ja = r4(c.total), saldo = r4(L.quantidade - ja);
-      var estado;
-      /* ⚠ "comprado" SÓ QUANDO TODO O CONSUMO DA LINHA ESTÁ COMPRADO. Com 25
-         kg numa requisição aberta e 25 numa comprada, a pílula dizia
-         "comprado" — e afirmava uma compra que não aconteceu. */
-      if (ja <= TOL) estado = "livre";
-      else if (saldo > TOL) estado = "parcial";
-      else if (saldo < -TOL) estado = "excedente";
-      else if (c.comprado >= ja - TOL) estado = "comprado";
-      else if (c.comprado > TOL) estado = "compradoParte";
-      else if (c.cotando > TOL) estado = "cotando";
-      else estado = "requisitado";
-      var gerar = saldo > TOL ? saldo : 0;
-      var motivo = "";
-      if (!gerar) {
-        var docs = c.docs.map(rotDoc).join(", ");
-        if (estado === "excedente") motivo = "Requisitado " + fmtQ(-saldo) + " acima do orçado" + (docs ? " — " + docs : "");
-        else if (estado === "comprado") motivo = "Já comprado — " + docs;
-        else if (estado === "compradoParte") motivo = "Parte comprada (" + fmtQ(c.comprado) + " de " + fmtQ(ja) + ") — " + docs;
-        else if (estado === "cotando") motivo = "Em cotação — " + docs;
-        else motivo = "Já requisitado — " + docs;
-      }
-      var out = {};
-      for (var p in L) if (Object.prototype.hasOwnProperty.call(L, p)) out[p] = L[p];
-      out.orcado = L.quantidade; out.jaRequisitado = ja; out.comprado = r4(c.comprado); out.cotando = r4(c.cotando);
-      out.requisitado = r4(c.requisitado); out.saldo = saldo; out.gerar = r4(gerar); out.estado = estado;
-      out.bloqueado = !gerar; out.motivo = motivo; out.docs = c.docs; out.precaucao = precaucao; out.orfaoMesmoInsumo = 0;
-      return out;
-    });
-    /* consumo que não bate com nenhuma linha de hoje: etapa apagada na
-       revisão, ou insumo que saiu da composição. Não some da conta — a tela
-       mostra, para ninguém achar que o pedido se perdeu.
-       ⚠ E ELE NÃO É ABATIDO DE OUTRA ETAPA: o saldo é por (etapa, insumo). Se
-       o insumo foi para outra etapa (item excluído e incluído de novo), o
-       gerador OFERECE de novo lá — `reofertas` diz onde, para a tela avisar
-       na cara em vez de prometer que "não sai de novo". */
-    var orfaos = [];
-    Object.keys(pc).forEach(function (k) {
-      if (usadas[k]) return;
-      var o = pc[k];
-      var reofertas = [];
-      linhas.forEach(function (L) {
-        if (L.chave !== o.chave) return;
-        L.orfaoMesmoInsumo = r4(L.orfaoMesmoInsumo + o.total);
-        if (L.gerar > 0) reofertas.push({ etapaId: L.etapaId, etapaNome: L.etapaNome, etapaNumero: L.etapaNumero, insumoCodigo: L.insumoCodigo, descricao: L.descricao, gerar: L.gerar });
-      });
-      orfaos.push({ k: k, etapaId: o.etapaId, chave: o.chave, quantidade: o.total, docs: o.docs.slice(), reofertas: reofertas });
-    });
-    return { linhas: linhas, orfaos: orfaos };
-  }
-  function fmtQ(q) {
-    var s = String(r4(q));
-    return s.replace(".", ",");
-  }
-
-  /* ------------------------------------------------------------------
-   * AGRUPAR — os três modos
-   *   "etapa": uma requisição por etapa do orçamento
-   *   "tipo" : por fornecedor de referência (quando o insumo tem), senão
-   *            pelo grupo do insumo, senão Materiais / Equipamentos
-   *   "tudo" : uma requisição
-   * Nos modos "tipo" e "tudo" o mesmo insumo de etapas diferentes vira UMA
-   * linha (é como o fornecedor cota), com as partes por etapa no carimbo.
-   * ---------------------------------------------------------------- */
-  var MODOS = { etapa: "por etapa", tipo: "por tipo", tudo: "tudo de uma vez" };
-  function tipoDe(L) {
-    if (L.fornecedorRef) {
-      var f = L.fornecedorRef;
-      return { chave: "forn:" + (f.id ? f.id : "nome:" + norm(f.nome)), rotulo: "Fornecedor de referência: " + (f.nome || f.id) };
-    }
-    if (txt(L.grupo)) return { chave: "grupo:" + norm(L.grupo), rotulo: "Grupo: " + txt(L.grupo) };
-    return L.categoria === "EQ" ? { chave: "cat:EQ", rotulo: "Equipamentos" } : { chave: "cat:MAT", rotulo: "Materiais" };
-  }
-  function agrupar(linhasSaldo, opc) {
-    opc = opc || {};
-    var modo = MODOS[opc.modo] ? opc.modo : "etapa";
-    var cats = opc.categorias || { MAT: true, EQ: true };
-    var incluirOpc = !!opc.incluirOpcionais;
-    /* `...ComSaldo`: quantos dos que ficaram de fora ainda tinham o que gerar
-       — é o que separa "nada a requisitar" de "nada com estes filtros" */
-    var grupos = [], porG = {}, foraFiltro = { categoria: 0, opcional: 0, categoriaComSaldo: 0, opcionalComSaldo: 0 };
-    arr(linhasSaldo).forEach(function (L) {
-      if (!cats[L.categoria]) { foraFiltro.categoria++; if (L.gerar > 0) foraFiltro.categoriaComSaldo++; return; }
-      if (L.etapaOpcional && !incluirOpc) { foraFiltro.opcional++; if (L.gerar > 0) foraFiltro.opcionalComSaldo++; return; }
-      var g;
-      if (modo === "etapa") g = { chave: "etapa:" + L.etapaId, rotulo: L.etapaNumero + " " + (L.etapaNome || "Etapa"), etapaId: L.etapaId };
-      else if (modo === "tipo") g = tipoDe(L);
-      else g = { chave: "tudo", rotulo: "Todo o escopo" };
-      var G = porG[g.chave];
-      if (!G) { G = porG[g.chave] = { chave: g.chave, rotulo: g.rotulo, etapaId: g.etapaId || "", linhas: [], porIns: {} }; grupos.push(G); }
-      if (modo === "etapa") { G.linhas.push(consolidada([L])); return; }
-      var C = G.porIns[L.chave];
-      if (!C) { C = G.porIns[L.chave] = []; G.linhas.push(C); }
-      C.push(L);
-    });
-    grupos.forEach(function (G) {
-      G.linhas = G.linhas.map(function (x) { return Array.isArray(x) ? consolidada(x) : x; });
-      delete G.porIns;
-      var nGer = 0, valor = 0, nBloq = 0, nSemPreco = 0;
-      G.linhas.forEach(function (L) {
-        if (L.gerar > 0) { nGer++; valor += L.gerar * L.precoRef; if (!(L.precoRef > 0)) nSemPreco++; } else nBloq++;
-      });
-      /* nSemPreco: o valor do grupo é PARCIAL — a tela diz, como a lista faz */
-      G.nGeraveis = nGer; G.nBloqueadas = nBloq; G.valorGerar = r2(valor); G.nSemPreco = nSemPreco; G.selecionavel = nGer > 0;
-    });
-    return { modo: modo, grupos: grupos, foraFiltro: foraFiltro };
-  }
-  /* várias (etapa, insumo) → uma linha. O que se gera é a SOMA DOS SALDOS
-     POSITIVOS por etapa: o excesso pedido para uma etapa não cobre a falta
-     de outra — senão o modo mudaria o total gerado para o mesmo orçamento. */
-  function consolidada(partes) {
-    var P0 = partes[0], out = {};
-    for (var p in P0) if (Object.prototype.hasOwnProperty.call(P0, p)) out[p] = P0[p];
-    if (partes.length === 1) { out.partes = [P0]; return out; }
-    var orc = 0, ja = 0, gerar = 0, comp = 0, cot = 0, req = 0, valor = 0, prec = 0, docs = [], itemIds = [];
-    var estados = {}, todasCompradas = true;
-    partes.forEach(function (L) {
-      orc += L.orcado; ja += L.jaRequisitado; gerar += L.gerar; comp += L.comprado; cot += L.cotando; req += L.requisitado;
-      valor += L.valor; prec += (L.precaucao || 0); estados[L.estado] = 1;
-      if (L.estado !== "comprado") todasCompradas = false;
-      L.docs.forEach(function (d) { if (!docs.some(function (x) { return x.id === d.id; })) docs.push(d); });
-      L.itemIds.forEach(function (i) { if (itemIds.indexOf(i) < 0) itemIds.push(i); });
-      if (L.precoDivergente || (L.precoRef > 0 && out.precoRef > 0 && Math.abs(L.precoRef - out.precoRef) > 0.005)) out.precoDivergente = true;
-      if (!(out.precoRef > 0) && L.precoRef > 0) out.precoRef = L.precoRef;
-      if (!out.fornecedorRef && L.fornecedorRef) out.fornecedorRef = L.fornecedorRef;
-    });
-    out.etapaId = ""; out.etapaNome = partes.length + " etapas"; out.etapaNumero = "";
-    out.orcado = r4(orc); out.jaRequisitado = r4(ja); out.gerar = r4(gerar); out.saldo = r4(orc - ja);
-    out.comprado = r4(comp); out.cotando = r4(cot); out.requisitado = r4(req); out.valor = r2(valor); out.precaucao = r4(prec);
-    out.docs = docs; out.itemIds = itemIds; out.partes = partes;
-    out.bloqueado = !(out.gerar > 0);
-    if (out.bloqueado) {
-      /* "comprado" só com TODAS as etapas compradas (mesma régua da linha) */
-      out.estado = todasCompradas ? "comprado" : ((estados.comprado || estados.compradoParte) ? "compradoParte" :
-        (estados.cotando ? "cotando" : (estados.excedente ? "excedente" : "requisitado")));
-      out.motivo = partes.map(function (L) { return L.etapaNumero + " " + L.etapaNome + ": " + L.motivo; }).join(" · ");
-    } else {
-      out.estado = ja > TOL ? "parcial" : "livre";
-      out.motivo = "";
-    }
-    return out;
-  }
-
-  /* ------------------------------------------------------------------
-   * PLANEJAR — tudo de uma vez, para a tela
-   * ---------------------------------------------------------------- */
-  function planejar(entrada, opc) {
-    entrada = entrada || {}; opc = opc || {};
-    var orc = entrada.orcamento;
-    var fam = familia(orc, entrada.orcamentos);
-    var dem = demanda(orc, entrada.resolver, opc);
-    var cons = consumo(entrada.requisicoes, entrada.pedidos, fam.ids);
-    var sal = saldos(dem, cons);
-    var ag = agrupar(sal.linhas, opc);
-    var nGer = 0, valor = 0, nBloq = 0, nSemPreco = 0;
-    ag.grupos.forEach(function (G) { nGer += G.nGeraveis; nBloq += G.nBloqueadas; valor += G.valorGerar; nSemPreco += G.nSemPreco; });
-    return {
-      orcamentoId: txt(orc && orc.id), orcamentoNumero: txt(orc && orc.numero), familia: fam.lista,
-      modo: ag.modo, grupos: ag.grupos, foraFiltro: ag.foraFiltro,
-      naoDetalhado: dem.naoDetalhado, maoDeObra: dem.maoDeObra, orfaos: sal.orfaos, liberadas: cons.liberadas,
-      semCarimbo: cons.semCarimbo, linhas: sal.linhas,
-      resumo: { nItensOrcamento: dem.nItens, nLinhas: sal.linhas.length, nGeraveis: nGer, nBloqueadas: nBloq, valorGerar: r2(valor), nSemPreco: nSemPreco }
-    };
-  }
-
-  /* ------------------------------------------------------------------
-   * ⚠ "NADA A REQUISITAR" SÓ QUANDO É VERDADE (skill `dinheiro` §2: dizer
-   * "não encontrei", nunca "não existe"). A tela dizia em verde "todo o saldo
-   * deste orçamento já foi requisitado" com Material desmarcado, com o saldo
-   * só na etapa opcional e até com ZERO requisições — porque o detalhamento
-   * SINAPI não estava carregado e nada abriu em insumo. A pessoa lia que o
-   * material estava pedido e não pedia.
-   *   ctx: { semDetalhamentoSinapi, ufCarregada, ufOrcamento }
-   * Devolve { txt, verdade } — `verdade` só quando a frase vale sem ressalva
-   * (a tela pinta de verde só aí). "" em txt quando HÁ o que gerar.
-   * ---------------------------------------------------------------- */
-  function porQueNada(plano, ctx) {
-    ctx = ctx || {};
-    if (!plano) return { txt: "", verdade: false };
-    if (plano.resumo && plano.resumo.nGeraveis > 0) return { txt: "", verdade: false };
-    var ff = plano.foraFiltro || {};
-    var foraCat = ff.categoriaComSaldo || 0, foraOpc = ff.opcionalComSaldo || 0;
-    var nND = arr(plano.naoDetalhado).length;
-    var linhas = arr(plano.linhas);
-    var semDet = ctx.semDetalhamentoSinapi ? " (o detalhamento SINAPI não está carregado)" : "";
-    var ufDif = (ctx.ufCarregada && ctx.ufOrcamento && ctx.ufCarregada !== ctx.ufOrcamento)
-      ? " (o detalhamento SINAPI carregado é de " + ctx.ufCarregada + "; o orçamento é de " + ctx.ufOrcamento + ")" : "";
-    if (foraCat || foraOpc) {
-      var p = [];
-      if (foraCat) p.push(foraCat + " pelo filtro Material/Equipamento");
-      if (foraOpc) p.push(foraOpc + " de etapas opcionais (marque \"incluir etapas opcionais\")");
-      return { verdade: false, txt: "Nada a requisitar com estes filtros: " + (foraCat + foraOpc) + " insumo(s) com saldo ficaram de fora — " + p.join("; ") + "." };
-    }
-    if (!linhas.length) {
-      return { verdade: false, txt: nND
-        ? "Nada a requisitar: nenhum item deste orçamento abriu em insumo" + semDet + ufDif + " — os " + nND + " item(ns) estão na lista \"não abriram em insumo\", com o motivo."
-        : "Nada a requisitar: este orçamento não tem material nem equipamento a comprar (mão de obra não entra)." };
-    }
-    var t = "Nada a requisitar: todo o saldo do que abriu em insumo já foi requisitado.";
-    var prec = linhas.some(function (L) { return L.precaucao > TOL; });
-    if (prec) t += " Parte dele está travada por precaução (requisição sem o carimbo dos itens — veja o aviso abaixo).";
-    if (nND) t += " " + nND + " item(ns) do orçamento não abriram em insumo e ficaram FORA desta conta" + semDet + ufDif + " — veja a lista abaixo.";
-    return { verdade: !nND && !prec, txt: t };
-  }
-
-  /* ------------------------------------------------------------------
-   * MONTAR — as requisições dos grupos escolhidos (sem número nem id: quem
-   * numera é a tela, na hora de gravar, lendo o disco de novo)
-   *   ctx: { obraId, data, solicitante, gestao, agoraISO, uid(prefixo), obsExtra }
-   *   (`obsExtra`: ressalva que vai na observação — hoje, o preço de
-   *   referência vindo do detalhamento SINAPI de OUTRA UF)
-   * ---------------------------------------------------------------- */
-  function montar(plano, chaves, ctx) {
-    ctx = ctx || {};
-    var sel = {};
-    arr(chaves).forEach(function (c) { sel[txt(c)] = 1; });
-    var seq = 0;
-    var uid = typeof ctx.uid === "function" ? ctx.uid : function (p) { seq++; return p + "_" + seq; };
-    var out = [], semSaldo = [];
-    arr(plano && plano.grupos).forEach(function (G) {
-      if (!sel[G.chave]) return;
-      var itens = [];
-      G.linhas.forEach(function (L) {
-        if (!(L.gerar > 0)) return;
-        var carimbo = { orcamentoId: plano.orcamentoId, etapaId: "", insumoCodigo: L.insumoCodigo, insumoFonte: L.insumoFonte, chave: L.chave };
-        var ps = arr(L.partes).filter(function (p) { return p.gerar > 0; });
-        if (ps.length === 1) {
-          carimbo.etapaId = ps[0].etapaId;
-          if (ps[0].itemIds.length === 1) carimbo.itemId = ps[0].itemIds[0];
-        } else if (ps.length > 1) {
-          carimbo.partes = ps.map(function (p) {
-            var x = { etapaId: p.etapaId, quantidade: p.gerar };
-            if (p.itemIds.length === 1) x.itemId = p.itemIds[0];
-            return x;
-          });
-        } else {
-          carimbo.etapaId = L.etapaId;
-          if (L.itemIds.length === 1) carimbo.itemId = L.itemIds[0];
-        }
-        if (!carimbo.insumoCodigo) { carimbo.insumoDescricao = L.descricao; carimbo.insumoUnidade = L.unidade; }
-        var it = {
-          id: uid("rqi"), codigo: L.insumoCodigo, descricao: L.descricao, unidade: L.unidade,
-          quantidade: L.gerar, precoRef: r2(L.precoRef), categoria: L.categoria, fonte: L.insumoFonte,
-          origemOrc: carimbo
-        };
-        if (L.fornecedorRef) it.fornecedorRef = { id: L.fornecedorRef.id, nome: L.fornecedorRef.nome };
-        itens.push(it);
-      });
-      if (!itens.length) { semSaldo.push(G.chave); return; }
-      var valor = 0;
-      itens.forEach(function (i) { valor += num(i.quantidade) * num(i.precoRef); });
-      var req = {
-        data: txt(ctx.data), obraId: txt(ctx.obraId), solicitante: txt(ctx.solicitante), prioridade: "normal", status: "aberta",
-        itens: itens, descricao: "Orçamento " + (plano.orcamentoNumero || "") + " — " + G.rotulo,
-        valorEstimado: r2(valor), quantidade: itens[0].quantidade, unidade: itens[0].unidade,
-        observacoes: "Gerada do orçamento " + (plano.orcamentoNumero || "") + " (" + (MODOS[plano.modo] || plano.modo) + ": " + G.rotulo +
-          "). Quantidade = saldo do orçamento ainda não requisitado." + (txt(ctx.obsExtra) ? " " + txt(ctx.obsExtra) : ""),
-        origemOrc: { orcamentoId: plano.orcamentoId, orcamentoNumero: plano.orcamentoNumero, modo: plano.modo, chave: G.chave, rotulo: G.rotulo, geradoEm: txt(ctx.agoraISO) }
-      };
-      if (txt(ctx.gestao)) req.gestao = txt(ctx.gestao);
-      out.push({ req: req, grupo: { chave: G.chave, rotulo: G.rotulo, etapaId: G.etapaId || "" } });
-    });
-    return { requisicoes: out, semSaldo: semSaldo };
-  }
-
-  /* ------------------------------------------------------------------
-   * ⚠ O CARIMBO QUE VIAJA: requisição → cotação → pedido
-   *
-   * Roteiro do defeito (provado com a bancada real, 1.2.97): gerar com
-   * "Aprovar agora e já montar as cotações" → concluir o Mapa → o pedido
-   * nascia com `requisicaoId` mas SEM `origemOrc` nos itens (a cotação não o
-   * copiava, e `Cotacoes.pedidos` remonta o item com campos fixos). Excluída
-   * a requisição, o motor procurava o carimbo no pedido, não achava, e o
-   * gerador recriava os 500 kg de cimento que o pedido vivo já comprava.
-   *
-   * A ligação é SEMPRE por id: o item da cotação guarda `reqItemId` (o id do
-   * item da requisição) e o item do pedido guarda `itemIdx` (a posição na
-   * cotação que o gerou, gravada pelo próprio `Cotacoes.pedidos`). Nada aqui
-   * compara descrição, código ou valor.
-   * ---------------------------------------------------------------- */
-  function clonar(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  /* o item da requisição como a cotação o recebe (com o `id` do item da
-     cotação já nascido: é ele que o Mapa usa para achar a linha de volta) */
-  function itemParaCotacao(it, idNovo) {
-    it = it || {};
-    var out = { codigo: txt(it.codigo), descricao: it.descricao, unidade: it.unidade, quantidade: num(it.quantidade), precoRef: num(it.precoRef), reqItemId: txt(it.id) };
-    if (txt(idNovo)) out.id = txt(idNovo);
-    if (obj(it.origemOrc)) out.origemOrc = clonar(it.origemOrc);
-    return out;
-  }
-  /* copia o vínculo de `orig` para `dest` sem sobrescrever o que já existe */
-  function herdarCarimbo(dest, orig) {
-    if (!dest || !orig) return dest;
-    if (!txt(dest.reqItemId) && txt(orig.reqItemId)) dest.reqItemId = txt(orig.reqItemId);
-    if (!obj(dest.origemOrc) && obj(orig.origemOrc)) dest.origemOrc = clonar(orig.origemOrc);
-    return dest;
-  }
-  /* os itens do pedido (de `Cotacoes.pedidos`) com o carimbo de volta:
-     itemIdx → item da cotação → o carimbo dele; sem carimbo na cotação
-     (cotação de antes desta versão), reqItemId → item da requisição. */
-  function carimbarItensDoPedido(itensPedido, itensCotacao, itensRequisicao) {
-    var cot = arr(itensCotacao), porIdReq = {};
-    arr(itensRequisicao).forEach(function (it) { if (it && txt(it.id)) porIdReq[txt(it.id)] = it; });
-    return arr(itensPedido).map(function (x) {
-      if (!x) return x;
-      var out = {};
-      for (var p in x) if (Object.prototype.hasOwnProperty.call(x, p)) out[p] = x[p];
-      var idx = (x.itemIdx === null || x.itemIdx === undefined || x.itemIdx === "") ? -1 : Number(x.itemIdx);
-      var ci = (idx >= 0 && isFinite(idx)) ? cot[idx] : null;
-      if (!ci) return out;
-      herdarCarimbo(out, ci);
-      var rid = txt(ci.reqItemId);
-      if (!obj(out.origemOrc) && rid && porIdReq[rid]) herdarCarimbo(out, { origemOrc: porIdReq[rid].origemOrc });
-      return out;
-    });
-  }
-
-  /* ------------------------------------------------------------------
-   * FORNECEDORES SUGERIDOS PARA A COTAÇÃO — só por carimbo
-   * Id do cadastro vence; sem id, o NOME carimbado tem de ser igual (sem
-   * caixa e espaço repetido) a UM cadastro só. Parecido não conta: dois
-   * "Casa do Construtor" de cidades diferentes são dois fornecedores.
-   * ---------------------------------------------------------------- */
-  function fornecedoresSugeridos(itens, cadastro, max) {
-    max = max > 0 ? max : 4;
-    var cad = arr(cadastro).filter(function (f) { return f && f.id; });
-    var porId = {};
-    cad.forEach(function (f) { porId[txt(f.id)] = f; });
-    var achados = {}, ordem = [], semRef = 0, naoAchados = [], ambiguos = [];
-    arr(itens).forEach(function (it) {
-      if (!it) return;
-      var ref = normFornecedorRef(it.fornecedorRef);
-      if (!ref) { semRef++; return; }
-      var f = null;
-      if (ref.id) f = porId[ref.id] || null;
-      else {
-        var m = cad.filter(function (x) { return norm(x.nome) === norm(ref.nome); });
-        if (m.length === 1) f = m[0];
-        else if (m.length > 1) { if (ambiguos.indexOf(ref.nome) < 0) ambiguos.push(ref.nome); return; }
-      }
-      if (!f) { var nm = ref.nome || ref.id; if (naoAchados.indexOf(nm) < 0) naoAchados.push(nm); return; }
-      var k = txt(f.id);
-      if (!achados[k]) { achados[k] = { fornecedorId: k, nome: txt(f.nome), valor: 0, itens: 0 }; ordem.push(k); }
-      achados[k].valor += num(it.quantidade) * num(it.precoRef);
-      achados[k].itens++;
-    });
-    var lista = ordem.map(function (k) { return achados[k]; });
-    lista.sort(function (a, b) { return b.valor - a.valor; });
-    var fica = lista.slice(0, max), sobra = lista.slice(max);
-    return {
-      fornecedores: fica.map(function (x) { return { fornecedorId: x.fornecedorId, nome: x.nome, precos: {} }; }),
-      semRef: semRef, naoAchados: naoAchados, ambiguos: ambiguos,
-      foraDoLimite: sobra.map(function (x) { return x.nome; })
-    };
-  }
-
-  var ROTULO_ESTADO = { livre: "a requisitar", parcial: "parte já requisitada", requisitado: "já requisitado",
-    cotando: "em cotação", comprado: "comprado", compradoParte: "requisitado, parte comprada", excedente: "requisitado acima do orçado" };
-
-  /* ⚠ O TEXTO DA PORTA mora no motor para a tela e o teste lerem o MESMO.
-     Trava sem a saída escrita é trava que ensina a rejeitar requisição boa.
-     ⚠ E ELE TEM DE DIZER O QUE O CÓDIGO FAZ: a versão anterior prometia que
-     "tirar o item devolve o saldo" sem a exceção do pedido — e com pedido
-     vivo o motor conta o maior entre requisição e pedido (ver `consumo`). */
-  var PORTA = "Gerou errado ou mudou de ideia? Cancele a requisição (Status → Cancelada), tire o item dela ou baixe a quantidade: o saldo volta para cá. " +
-    "Se a requisição já virou pedido, o saldo só volta quando o pedido for cancelado (ou rejeitado) em Compras — cancelar a requisição, " +
-    "tirar item ou baixar quantidade dela não desfaz a compra: o gerador conta o maior entre o que a requisição pede e o que o pedido compra.";
-
-  var ReqOrcamento = {
-    VERSAO: 1,
-    TOL: TOL,
-    MODOS: MODOS,
-    ROTULO_ESTADO: ROTULO_ESTADO,
-    PORTA: PORTA,
-    categoria: categoria,
-    ehComposicao: ehComposicao,
-    normFonte: normFonte,
-    chaveInsumo: chaveInsumo,
-    chaveDoCarimbo: chaveDoCarimbo,
-    normFornecedorRef: normFornecedorRef,
-    familia: familia,
-    demanda: demanda,
-    consumo: consumo,
-    saldos: saldos,
-    agrupar: agrupar,
-    planejar: planejar,
-    porQueNada: porQueNada,
-    montar: montar,
-    fornecedoresSugeridos: fornecedoresSugeridos,
-    perdeuCarimbo: perdeuCarimbo,
-    pedidoEstaVivo: pedidoEstaVivo,
-    pedidosVivosDe: pedidosVivosDe,
-    itemParaCotacao: itemParaCotacao,
-    herdarCarimbo: herdarCarimbo,
-    carimbarItensDoPedido: carimbarItensDoPedido,
-    _estadoDaReq: estadoDaReq
-  };
-  global.ReqOrcamento = ReqOrcamento;
-  if (typeof module !== "undefined" && module.exports) module.exports = ReqOrcamento;
+/*RA:e53ed200e3bd40cde7687561a89e58cb:91b24e67ed23396983c65c029b8bcb8a*/
+(function (a) {
+"use strict";
+function b(U) {
+if (typeof Util !== "undefined" && Util && Util.num) return Util.num(U);
+if (typeof U === "number") return isFinite(U) ? U : 0;
+var V = parseFloat(String(U == null ? "" : U));
+return isFinite(V) ? V : 0;
+}
+function c(U) { return U == null ? "" : String(U).trim(); }
+function d(U) { return Array.isArray(U) ? U : []; }
+function e(U) { return (U && typeof U === "object" && !Array.isArray(U)) ? U : null; }
+function f(U) { var V = Number(U) || 0; return Math.round((V + (V >= 0 ? 1e-9 : -1e-9)) * 10000) / 10000; }
+function g(U) { var V = Number(U) || 0; return Math.round((V + (V >= 0 ? 1e-9 : -1e-9)) * 100) / 100; }
+var h = 0.00005;
+var i = 6;
+function j(U) {
+U = String(U == null ? "" : U);
+try { U = U.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (V) {}
+return U;
+}
+function k(U) { return j(U).toLowerCase().replace(/\s+/g, " ").trim(); }
+var l = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
+function m(U) {
+U = U || {};
+var V = k(U.tipoInsumo);
+if (V) {
+if (/mao/.test(V)) return "MO";
+if (/equip/.test(V)) return "EQ";
+if (/mater/.test(V)) return "MAT";
+}
+var W = k(U.categoria).replace(/\s+/g, "");
+if (W === "mo" || /mao|m\.o|encargo/.test(W)) return "MO";
+if (W === "eq" || /equip/.test(W)) return "EQ";
+if (l.test(j(U.descricao).toUpperCase())) return "MO";
+return "MAT";
+}
+function n(U) {
+U = U || {};
+var V = k(U.tipo || U.tipoItem);
+if (V === "composicao") return true;
+return /composicao/.test(k(U.categoria));
+}
+function o(U) {
+if (!U) return false;
+return /insumo/.test(k(U.tipoItem || U.tipo));
+}
+function p(U) {
+var V = j(U).toUpperCase().replace(/\s+/g, "");
+if (!V || V === "SINAPI" || V === "SINAPI_DES" || V === "SINAPI-DES" || V === "ISD" || V === "CSD") return "SINAPI";
+if (V === "PROPRIA" || V === "PROPRIO") return "PROPRIA";
+return V;
+}
+function q(U) {
+U = U || {};
+var V = c(U.codigo);
+if (V) return p(U.fonte) + ":" + V;
+return "d:" + k(U.descricao) + "|" + k(U.unidade);
+}
+function r(U) {
+if (!U) return "";
+if (c(U.chave)) return c(U.chave);
+return q({ codigo: U.insumoCodigo, fonte: U.insumoFonte, descricao: U.insumoDescricao, unidade: U.insumoUnidade });
+}
+function s(U) {
+if (!U) return null;
+if (typeof U === "string" || typeof U === "number") {
+var V = c(U);
+return V ? { id: V, nome: "" } : null;
+}
+var W = e(U); if (!W) return null;
+var X = c(W.id || W.fornecedorId), Y = c(W.nome || W.fornecedorNome);
+if (!X && !Y) return null;
+return { id: X, nome: Y };
+}
+function t(U, V) {
+var W = {}, X = [];
+var Y = c(U && U.id);
+if (!Y) return { ids: W, lista: X };
+var Z = {};
+function _(ba, ca) {
+if (!ba || !ca || ba === ca) return;
+(Z[ba] = Z[ba] || []).push(ca);
+(Z[ca] = Z[ca] || []).push(ba);
+}
+d(V).concat([U]).forEach(function (ba) { if (ba && ba.id) _(c(ba.id), c(ba.revisaoDe)); });
+var $ = [Y]; W[Y] = 1;
+while ($.length) {
+var aa = $.shift(); X.push(aa);
+d(Z[aa]).forEach(function (ba) { if (!W[ba]) { W[ba] = 1; $.push(ba); } });
+}
+return { ids: W, lista: X };
+}
+function u(U, V, W) {
+W = W || {}; V = V || {};
+var X = typeof V.composicao === "function" ? V.composicao : function () { return null; };
+var Y = typeof V.insumo === "function" ? V.insumo : function () { return null; };
+var Z = typeof V.motivoSem === "function" ? V.motivoSem : function () { return ""; };
+var _ = {}, $ = [], aa = [], ba = { n: 0, valor: 0 }, ca = 0;
+function da(ha, ia, ja, ka) {
+var la = m(ia);
+var ma = q(ia);
+var na = ha.etapaId + "|" + ma;
+var oa = _[na];
+var pa = b(ia.custoUnitario);
+var qa = s(ia.fornecedorRef) || s(ka && ka.fornecedorRef);
+var ra = c(ia.grupo) || c(ka && ka.grupo);
+if (!oa) {
+oa = _[na] = {
+k: na, chave: ma, etapaId: ha.etapaId, etapaNome: ha.etapaNome, etapaNumero: ha.etapaNumero,
+etapaOpcional: ha.opcional, insumoCodigo: c(ia.codigo), insumoFonte: p(ia.fonte),
+descricao: c(ia.descricao) || c(ka && ka.descricao), unidade: c(ia.unidade) || c(ka && ka.unidade) || "un",
+categoria: la, grupo: ra, fornecedorRef: qa, precoRef: pa > 0 ? pa : 0,
+quantidade: 0, valor: 0, itemIds: [], precoDivergente: false, fornecedorDivergente: false
+};
+$.push(na);
+} else {
+if (pa > 0) {
+if (!(oa.precoRef > 0)) oa.precoRef = pa;
+else if (Math.abs(oa.precoRef - pa) > 0.005) oa.precoDivergente = true;
+}
+if (qa) {
+if (!oa.fornecedorRef) oa.fornecedorRef = qa;
+else if ((oa.fornecedorRef.id || oa.fornecedorRef.nome) !== (qa.id || qa.nome)) oa.fornecedorDivergente = true;
+}
+if (!oa.grupo && ra) oa.grupo = ra;
+}
+oa.quantidade += ja;
+oa.valor += ja * pa;
+if (ha.itemId && oa.itemIds.indexOf(ha.itemId) < 0) oa.itemIds.push(ha.itemId);
+}
+function ea(ha, ia, ja, ka, la, ma, na, oa) {
+aa.push({
+etapaId: ha.etapaId, etapaNome: ha.etapaNome, etapaNumero: ha.etapaNumero, itemId: ha.itemId || "",
+codigo: c(ia), descricao: c(ja), unidade: c(ka), quantidade: f(la), valor: g(ma),
+motivo: na, nivel: oa || "item"
+});
+}
+function fa(ha, ia, ja, ka, la, ma) {
+d(ha).forEach(function (na) {
+if (!na) return;
+var oa = c(na.codigo);
+var pa = (ma && oa && ma[oa] != null && ma[oa] !== "") ? b(ma[oa]) : b(na.coeficiente);
+var qa = ia * pa;
+if (!(qa > 0)) return;
+var ra = m(na);
+var sa = function (ya) { return !!ya && (/ENCARGOS (COMPLEMENTARES|SOCIAIS)|\(HORISTA\)|\(MENSALISTA\)/.test(j(ya.descricao).toUpperCase()) || /^(h|hora|mes|chp|chi)$/.test(k(ya.unidade))); };
+var ta = !n(na) || sa(na) || (ra === "MO" && !!oa && sa(X(oa, na.fonte, false)));
+if (ra === "MO" && ta) { ba.n++; ba.valor += qa * b(na.custoUnitario); return; }
+if (n(na) && ra !== "EQ") {
+var ua = la[p(na.fonte) + ":" + oa];
+var va = (oa && ka < i && !ua) ? X(oa, na.fonte, false) : null;
+if (va && d(va.insumos).length) {
+var wa = {}; for (var xa in la) if (Object.prototype.hasOwnProperty.call(la, xa)) wa[xa] = 1;
+wa[p(na.fonte) + ":" + oa] = 1;
+fa(va.insumos, qa, ja, ka + 1, wa, null);
+return;
+}
+if (ra === "MO") { ba.n++; ba.valor += qa * b(na.custoUnitario); return; }
+ea(ja, oa, na.descricao, na.unidade, qa, qa * b(na.custoUnitario),
+ua ? "subcomposição que se repete dentro dela mesma — não abri para não entrar em ciclo"
+: (ka >= i ? "subcomposição com níveis demais — não abri"
+: (Z(oa, na.fonte) || "subcomposição sem detalhamento na base carregada")), "insumo");
+return;
+}
+da(ja, na, qa, oa ? Y(oa, na.fonte) : null);
+});
+}
+d(U && U.etapas).forEach(function (ha, ia) {
+if (!ha) return;
+d(ha.itens).forEach(function (ja) {
+if (!ja) return;
+ca++;
+var ka = { etapaId: c(ha.id), etapaNome: c(ha.nome), etapaNumero: String(ia + 1), opcional: !!ha.opcional, itemId: c(ja.id) };
+var la = b(ja.quantidade), ma = c(ja.codigo), na = c(ja.baseFonte);
+var oa = b(ja.custoUnitario);
+if (!(la > 0)) { ea(ka, ma, ja.descricao, ja.unidade, 0, 0, "quantidade zerada ou ainda não levantada"); return; }
+if (c(ja.modoCusto) === "mo") { ea(ka, ma, ja.descricao, ja.unidade, la, la * oa, "item só de mão de obra — o material é fornecido pelo cliente"); return; }
+if (!ma) { ea(ka, ma, ja.descricao, ja.unidade, la, la * oa, "item digitado à mão, sem composição"); return; }
+var pa = X(ma, na, true);
+if (pa && d(pa.insumos).length) {
+var qa = {}; qa[p(na) + ":" + ma] = 1;
+fa(pa.insumos, la, ka, 0, qa, e(ja.coeficientes));
+return;
+}
+if (pa) { ea(ka, ma, ja.descricao, ja.unidade, la, la * oa, "composição sem insumos"); return; }
+var ra = Y(ma, na);
+if (o(ra)) {
+var sa = { codigo: ma, descricao: c(ja.descricao) || c(ra.descricao), unidade: c(ja.unidade) || c(ra.unidade),
+custoUnitario: oa > 0 ? oa : b(ra.custoUnitario), categoria: ra.categoria, tipoInsumo: ra.tipoInsumo,
+fonte: na, fornecedorRef: ra.fornecedorRef, grupo: ra.grupo };
+if (m(sa) === "MO") { ba.n++; ba.valor += la * b(sa.custoUnitario); return; }
+da(ka, sa, la, ra);
+return;
+}
+ea(ka, ma, ja.descricao, ja.unidade, la, la * oa, Z(ma, na) || "sem composição na base carregada");
+});
+});
+var ga = $.map(function (ha) {
+var ia = _[ha];
+ia.quantidade = f(ia.quantidade);
+ia.valor = g(ia.valor);
+return ia;
+});
+return { linhas: ga, naoDetalhado: aa, maoDeObra: { n: ba.n, valor: g(ba.valor) }, nItens: ca };
+}
+var v = { cancelado: 1, rejeitado: 1 };
+function w(U) { return !!U && !v[c(U.status)]; }
+function x(U, V) {
+var W = c(U);
+if (!W) return [];
+return d(V).filter(function (X) { return w(X) && c(X.requisicaoId) === W; });
+}
+function y(U, V) {
+var W = c(U && U.status);
+if (W === "cancelada" || W === "rejeitada") return V ? "comprado" : null;
+if (W === "comprada" || V) return "comprado";
+if (W === "cotando") return "cotando";
+return "requisitado";
+}
+function z(U, V) {
+var W = e(U && U.origemOrc);
+if (!W || !c(W.orcamentoId)) return null;
+if (V && !V[c(W.orcamentoId)]) return null;
+var X = d(U.itens).filter(function (_) { return !!_; });
+if (!X.length) return null;
+if (X.some(function (_) { return !!e(_.origemOrc); })) return null;
+var Y = /^etapa:(.+)$/.exec(c(W.chave));
+var Z = X.filter(function (_) { return !!c(_.codigo); }).length;
+return { modo: c(W.modo), porEtapa: !!Y, etapaId: Y ? Y[1] : "", itens: X.length, semCodigo: X.length - Z };
+}
+function A(U, V, W) {
+W = W || {};
+var X = {}, Y = {}, Z = [];
+d(U).forEach(function (ja) { if (ja && ja.id) X[c(ja.id)] = 1; });
+d(V).forEach(function (ja) {
+if (!w(ja)) return;
+var ka = c(ja.requisicaoId);
+if (ka && X[ka]) (Y[ka] = Y[ka] || []).push(ja);
+else Z.push(ja);
+});
+var _ = {}, $ = {}, aa = [], ba = [];
+function ca(ja, ka, la, ma) {
+var na = null;
+ja.forEach(function (oa) { if (oa.id === ka.id) na = oa; });
+if (!na) { na = { id: ka.id, numero: ka.numero, status: ka.status, estado: la, quantidade: 0, via: ka.via }; if (ka.precaucao) na.precaucao = true; ja.push(na); }
+na.quantidade += ma;
+}
+function da(ja, ka, la, ma, na) {
+if (!(la > 0)) return;
+var oa = ja + "|" + ka;
+var pa = _[oa] = _[oa] || { etapaId: ja, chave: ka, total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
+pa.total += la; pa[ma] += la;
+ca(pa.docs, na, ma, la);
+}
+function ea(ja, ka, la, ma) {
+if (!(ma > 0)) return;
+var na = ka + "|" + la;
+var oa = ja[na] = ja[na] || { etapaId: ka, chave: la, q: 0 };
+oa.q += ma;
+}
+function fa(ja, ka) {
+var la = 0;
+d(ja).forEach(function (ma) {
+var na = e(ma && ma.origemOrc);
+if (!na || !W[c(na.orcamentoId)]) return;
+la++;
+var oa = b(ma.quantidade);
+var pa = r(na);
+var qa = d(na.partes).filter(function (ta) { return ta && c(ta.etapaId) && b(ta.quantidade) > 0; });
+if (qa.length) {
+var ra = 0; qa.forEach(function (ta) { ra += b(ta.quantidade); });
+var sa = ra > 0 ? oa / ra : 0;
+qa.forEach(function (ta) { ea(ka, c(ta.etapaId), pa, b(ta.quantidade) * sa); });
+} else {
+ea(ka, c(na.etapaId), pa, oa);
+}
+});
+return la;
+}
+function ga(ja, ka, la) {
+Object.keys(ja).forEach(function (ma) { da(ja[ma].etapaId, ja[ma].chave, ja[ma].q, ka, la); });
+}
+function ha(ja, ka, la) {
+Object.keys(ja).forEach(function (ma) {
+var na = ja[ma]; if (!(na > 0)) return;
+var oa = $[ma] = $[ma] || { total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
+oa.total += na; oa[ka] += na;
+ca(oa.docs, { id: la.id, numero: la.numero, status: la.status, via: la.via, precaucao: true }, ka, na);
+});
+}
+d(U).forEach(function (ja) {
+if (!ja || !ja.id) return;
+var ka = c(ja.id);
+var la = Y[ka] || [];
+var ma = y(ja, la.length > 0);
+var na = { id: ka, numero: c(ja.numero), status: c(ja.status), via: "requisicao" };
+var oa = {}, pa = {};
+var qa = fa(ja.itens, oa);
+var ra = qa ? null : z(ja, W);
+if (ra) {
+d(ja.itens).forEach(function (ya) {
+if (!ya || !c(ya.codigo)) return;
+var za = q({ codigo: ya.codigo, fonte: ya.fonte });
+if (ra.porEtapa) ea(oa, ra.etapaId, za, b(ya.quantidade));
+else pa[za] = (pa[za] || 0) + b(ya.quantidade);
+});
+ba.push({ id: ka, numero: na.numero, status: na.status, modo: ra.modo, porEtapa: ra.porEtapa,
+etapaId: ra.etapaId, itens: ra.itens, semCodigo: ra.semCodigo, conta: !!ma });
+}
+if (!ma) {
+if (qa || ra) aa.push({ id: na.id, numero: na.numero, status: na.status, itens: qa || ra.itens });
+return;
+}
+if (!la.length) { ga(oa, ma, na); ha(pa, ma, na); return; }
+var sa = {}, ta = 0;
+la.forEach(function (ya) { ta += fa(ya.itens, sa); });
+if (!ta) {
+ga(oa, "comprado", na); ha(pa, "comprado", na);
+return;
+}
+var ua = y(ja, false) || "requisitado";
+var va = {}, wa = {};
+Object.keys(oa).forEach(function (ya) { va[ya] = 1; });
+Object.keys(sa).forEach(function (ya) { va[ya] = 1; });
+Object.keys(va).forEach(function (ya) {
+var za = sa[ya] || oa[ya];
+var Aa = sa[ya] ? sa[ya].q : 0, Ba = oa[ya] ? oa[ya].q : 0;
+da(za.etapaId, za.chave, Aa, "comprado", na);
+if (Ba > Aa) da(za.etapaId, za.chave, Ba - Aa, ua, na);
+wa[za.chave] = (wa[za.chave] || 0) + Aa;
+});
+var xa = {};
+Object.keys(pa).forEach(function (ya) { var za = pa[ya] - (wa[ya] || 0); if (za > h) xa[ya] = za; });
+ha(xa, ua, na);
+});
+Z.forEach(function (ja) {
+var ka = { id: c(ja.id), numero: c(ja.numero), status: c(ja.status), via: "pedido" };
+var la = {};
+fa(ja.itens, la);
+ga(la, "comprado", ka);
+});
+function ia(ja) {
+ja.total = f(ja.total); ja.requisitado = f(ja.requisitado); ja.cotando = f(ja.cotando); ja.comprado = f(ja.comprado);
+ja.docs.forEach(function (ka) { ka.quantidade = f(ka.quantidade); });
+}
+Object.keys(_).forEach(function (ja) { ia(_[ja]); });
+Object.keys($).forEach(function (ja) { ia($[ja]); });
+return { porChave: _, travas: $, liberadas: aa, semCarimbo: ba };
+}
+var B = { aberta: "aberta", aprovada: "aprovada", cotando: "em cotação", comprada: "comprada",
+cancelada: "cancelada", rejeitada: "rejeitada" };
+function C(U) {
+var V = U.via === "pedido" ? "pedido " + (U.status || "") : (B[U.status] || U.status || "");
+return (U.numero || "(sem número)") + " (" + V + (U.estado === "comprado" && U.via !== "pedido" && U.status !== "comprada" ? ", com pedido" : "") +
+(U.precaucao ? ", sem carimbo — contada por precaução" : "") + ")";
+}
+function D(U, V) {
+var W = (V && V.porChave) || {};
+var X = (V && V.travas) || {};
+var Y = {};
+var Z = d(U && U.linhas).map(function ($) {
+var aa = W[$.k] || { total: 0, requisitado: 0, cotando: 0, comprado: 0, docs: [] };
+Y[$.k] = 1;
+var ba = { total: aa.total, requisitado: aa.requisitado, cotando: aa.cotando, comprado: aa.comprado, docs: aa.docs.slice() };
+var ca = X[$.chave], da = 0;
+if (ca && ca.total > h) {
+da = f(Math.max(0, Math.min(ca.total, $.quantidade - ba.total)));
+if (da > h) {
+var ea = ca.comprado > h ? "comprado" : (ca.cotando > h ? "cotando" : "requisitado");
+ba.total += da; ba[ea] += da;
+ca.docs.forEach(function (na) { if (!ba.docs.some(function (oa) { return oa.id === na.id; })) ba.docs.push(na); });
+} else da = 0;
+}
+var fa = f(ba.total), ga = f($.quantidade - fa);
+var ha;
+if (fa <= h) ha = "livre";
+else if (ga > h) ha = "parcial";
+else if (ga < -h) ha = "excedente";
+else if (ba.comprado >= fa - h) ha = "comprado";
+else if (ba.comprado > h) ha = "compradoParte";
+else if (ba.cotando > h) ha = "cotando";
+else ha = "requisitado";
+var ia = ga > h ? ga : 0;
+var ja = "";
+if (!ia) {
+var ka = ba.docs.map(C).join(", ");
+if (ha === "excedente") ja = "Requisitado " + E(-ga) + " acima do orçado" + (ka ? " — " + ka : "");
+else if (ha === "comprado") ja = "Já comprado — " + ka;
+else if (ha === "compradoParte") ja = "Parte comprada (" + E(ba.comprado) + " de " + E(fa) + ") — " + ka;
+else if (ha === "cotando") ja = "Em cotação — " + ka;
+else ja = "Já requisitado — " + ka;
+}
+var la = {};
+for (var ma in $) if (Object.prototype.hasOwnProperty.call($, ma)) la[ma] = $[ma];
+la.orcado = $.quantidade; la.jaRequisitado = fa; la.comprado = f(ba.comprado); la.cotando = f(ba.cotando);
+la.requisitado = f(ba.requisitado); la.saldo = ga; la.gerar = f(ia); la.estado = ha;
+la.bloqueado = !ia; la.motivo = ja; la.docs = ba.docs; la.precaucao = da; la.orfaoMesmoInsumo = 0;
+return la;
+});
+var _ = [];
+Object.keys(W).forEach(function ($) {
+if (Y[$]) return;
+var aa = W[$];
+var ba = [];
+Z.forEach(function (ca) {
+if (ca.chave !== aa.chave) return;
+ca.orfaoMesmoInsumo = f(ca.orfaoMesmoInsumo + aa.total);
+if (ca.gerar > 0) ba.push({ etapaId: ca.etapaId, etapaNome: ca.etapaNome, etapaNumero: ca.etapaNumero, insumoCodigo: ca.insumoCodigo, descricao: ca.descricao, gerar: ca.gerar });
+});
+_.push({ k: $, etapaId: aa.etapaId, chave: aa.chave, quantidade: aa.total, docs: aa.docs.slice(), reofertas: ba });
+});
+return { linhas: Z, orfaos: _ };
+}
+function E(U) {
+var V = String(f(U));
+return V.replace(".", ",");
+}
+var F = { etapa: "por etapa", tipo: "por tipo", tudo: "tudo de uma vez" };
+function G(U) {
+if (U.fornecedorRef) {
+var V = U.fornecedorRef;
+return { chave: "forn:" + (V.id ? V.id : "nome:" + k(V.nome)), rotulo: "Fornecedor de referência: " + (V.nome || V.id) };
+}
+if (c(U.grupo)) return { chave: "grupo:" + k(U.grupo), rotulo: "Grupo: " + c(U.grupo) };
+return U.categoria === "EQ" ? { chave: "cat:EQ", rotulo: "Equipamentos" } : { chave: "cat:MAT", rotulo: "Materiais" };
+}
+function H(U, V) {
+V = V || {};
+var W = F[V.modo] ? V.modo : "etapa";
+var X = V.categorias || { MAT: true, EQ: true };
+var Y = !!V.incluirOpcionais;
+var Z = [], _ = {}, $ = { categoria: 0, opcional: 0, categoriaComSaldo: 0, opcionalComSaldo: 0 };
+d(U).forEach(function (aa) {
+if (!X[aa.categoria]) { $.categoria++; if (aa.gerar > 0) $.categoriaComSaldo++; return; }
+if (aa.etapaOpcional && !Y) { $.opcional++; if (aa.gerar > 0) $.opcionalComSaldo++; return; }
+var ba;
+if (W === "etapa") ba = { chave: "etapa:" + aa.etapaId, rotulo: aa.etapaNumero + " " + (aa.etapaNome || "Etapa"), etapaId: aa.etapaId };
+else if (W === "tipo") ba = G(aa);
+else ba = { chave: "tudo", rotulo: "Todo o escopo" };
+var ca = _[ba.chave];
+if (!ca) { ca = _[ba.chave] = { chave: ba.chave, rotulo: ba.rotulo, etapaId: ba.etapaId || "", linhas: [], porIns: {} }; Z.push(ca); }
+if (W === "etapa") { ca.linhas.push(I([aa])); return; }
+var da = ca.porIns[aa.chave];
+if (!da) { da = ca.porIns[aa.chave] = []; ca.linhas.push(da); }
+da.push(aa);
+});
+Z.forEach(function (aa) {
+aa.linhas = aa.linhas.map(function (fa) { return Array.isArray(fa) ? I(fa) : fa; });
+delete aa.porIns;
+var ba = 0, ca = 0, da = 0, ea = 0;
+aa.linhas.forEach(function (fa) {
+if (fa.gerar > 0) { ba++; ca += fa.gerar * fa.precoRef; if (!(fa.precoRef > 0)) ea++; } else da++;
+});
+aa.nGeraveis = ba; aa.nBloqueadas = da; aa.valorGerar = g(ca); aa.nSemPreco = ea; aa.selecionavel = ba > 0;
+});
+return { modo: W, grupos: Z, foraFiltro: $ };
+}
+function I(U) {
+var V = U[0], W = {};
+for (var X in V) if (Object.prototype.hasOwnProperty.call(V, X)) W[X] = V[X];
+if (U.length === 1) { W.partes = [V]; return W; }
+var Y = 0, Z = 0, _ = 0, $ = 0, aa = 0, ba = 0, ca = 0, da = 0, ea = [], fa = [];
+var ga = {}, ha = true;
+U.forEach(function (ia) {
+Y += ia.orcado; Z += ia.jaRequisitado; _ += ia.gerar; $ += ia.comprado; aa += ia.cotando; ba += ia.requisitado;
+ca += ia.valor; da += (ia.precaucao || 0); ga[ia.estado] = 1;
+if (ia.estado !== "comprado") ha = false;
+ia.docs.forEach(function (ja) { if (!ea.some(function (ka) { return ka.id === ja.id; })) ea.push(ja); });
+ia.itemIds.forEach(function (ja) { if (fa.indexOf(ja) < 0) fa.push(ja); });
+if (ia.precoDivergente || (ia.precoRef > 0 && W.precoRef > 0 && Math.abs(ia.precoRef - W.precoRef) > 0.005)) W.precoDivergente = true;
+if (!(W.precoRef > 0) && ia.precoRef > 0) W.precoRef = ia.precoRef;
+if (!W.fornecedorRef && ia.fornecedorRef) W.fornecedorRef = ia.fornecedorRef;
+});
+W.etapaId = ""; W.etapaNome = U.length + " etapas"; W.etapaNumero = "";
+W.orcado = f(Y); W.jaRequisitado = f(Z); W.gerar = f(_); W.saldo = f(Y - Z);
+W.comprado = f($); W.cotando = f(aa); W.requisitado = f(ba); W.valor = g(ca); W.precaucao = f(da);
+W.docs = ea; W.itemIds = fa; W.partes = U;
+W.bloqueado = !(W.gerar > 0);
+if (W.bloqueado) {
+W.estado = ha ? "comprado" : ((ga.comprado || ga.compradoParte) ? "compradoParte" :
+(ga.cotando ? "cotando" : (ga.excedente ? "excedente" : "requisitado")));
+W.motivo = U.map(function (ia) { return ia.etapaNumero + " " + ia.etapaNome + ": " + ia.motivo; }).join(" · ");
+} else {
+W.estado = Z > h ? "parcial" : "livre";
+W.motivo = "";
+}
+return W;
+}
+function J(U, V) {
+U = U || {}; V = V || {};
+var W = U.orcamento;
+var X = t(W, U.orcamentos);
+var Y = u(W, U.resolver, V);
+var Z = A(U.requisicoes, U.pedidos, X.ids);
+var _ = D(Y, Z);
+var $ = H(_.linhas, V);
+var aa = 0, ba = 0, ca = 0, da = 0;
+$.grupos.forEach(function (ea) { aa += ea.nGeraveis; ca += ea.nBloqueadas; ba += ea.valorGerar; da += ea.nSemPreco; });
+return {
+orcamentoId: c(W && W.id), orcamentoNumero: c(W && W.numero), familia: X.lista,
+modo: $.modo, grupos: $.grupos, foraFiltro: $.foraFiltro,
+naoDetalhado: Y.naoDetalhado, maoDeObra: Y.maoDeObra, orfaos: _.orfaos, liberadas: Z.liberadas,
+semCarimbo: Z.semCarimbo, linhas: _.linhas,
+resumo: { nItensOrcamento: Y.nItens, nLinhas: _.linhas.length, nGeraveis: aa, nBloqueadas: ca, valorGerar: g(ba), nSemPreco: da }
+};
+}
+function K(U, V) {
+V = V || {};
+if (!U) return { txt: "", verdade: false };
+if (U.resumo && U.resumo.nGeraveis > 0) return { txt: "", verdade: false };
+var W = U.foraFiltro || {};
+var X = W.categoriaComSaldo || 0, Y = W.opcionalComSaldo || 0;
+var Z = d(U.naoDetalhado).length;
+var _ = d(U.linhas);
+var $ = V.semDetalhamentoSinapi ? " (o detalhamento SINAPI não está carregado)" : "";
+var aa = (V.ufCarregada && V.ufOrcamento && V.ufCarregada !== V.ufOrcamento)
+? " (o detalhamento SINAPI carregado é de " + V.ufCarregada + "; o orçamento é de " + V.ufOrcamento + ")" : "";
+if (X || Y) {
+var ba = [];
+if (X) ba.push(X + " pelo filtro Material/Equipamento");
+if (Y) ba.push(Y + " de etapas opcionais (marque \"incluir etapas opcionais\")");
+return { verdade: false, txt: "Nada a requisitar com estes filtros: " + (X + Y) + " insumo(s) com saldo ficaram de fora — " + ba.join("; ") + "." };
+}
+if (!_.length) {
+return { verdade: false, txt: Z
+? "Nada a requisitar: nenhum item deste orçamento abriu em insumo" + $ + aa + " — os " + Z + " item(ns) estão na lista \"não abriram em insumo\", com o motivo."
+: "Nada a requisitar: este orçamento não tem material nem equipamento a comprar (mão de obra não entra)." };
+}
+var ca = "Nada a requisitar: todo o saldo do que abriu em insumo já foi requisitado.";
+var da = _.some(function (ea) { return ea.precaucao > h; });
+if (da) ca += " Parte dele está travada por precaução (requisição sem o carimbo dos itens — veja o aviso abaixo).";
+if (Z) ca += " " + Z + " item(ns) do orçamento não abriram em insumo e ficaram FORA desta conta" + $ + aa + " — veja a lista abaixo.";
+return { verdade: !Z && !da, txt: ca };
+}
+function L(U, V, W) {
+W = W || {};
+var X = {};
+d(V).forEach(function (aa) { X[c(aa)] = 1; });
+var Y = 0;
+var Z = typeof W.uid === "function" ? W.uid : function (aa) { Y++; return aa + "_" + Y; };
+var _ = [], $ = [];
+d(U && U.grupos).forEach(function (aa) {
+if (!X[aa.chave]) return;
+var ba = [];
+aa.linhas.forEach(function (ea) {
+if (!(ea.gerar > 0)) return;
+var fa = { orcamentoId: U.orcamentoId, etapaId: "", insumoCodigo: ea.insumoCodigo, insumoFonte: ea.insumoFonte, chave: ea.chave };
+var ga = d(ea.partes).filter(function (ia) { return ia.gerar > 0; });
+if (ga.length === 1) {
+fa.etapaId = ga[0].etapaId;
+if (ga[0].itemIds.length === 1) fa.itemId = ga[0].itemIds[0];
+} else if (ga.length > 1) {
+fa.partes = ga.map(function (ia) {
+var ja = { etapaId: ia.etapaId, quantidade: ia.gerar };
+if (ia.itemIds.length === 1) ja.itemId = ia.itemIds[0];
+return ja;
+});
+} else {
+fa.etapaId = ea.etapaId;
+if (ea.itemIds.length === 1) fa.itemId = ea.itemIds[0];
+}
+if (!fa.insumoCodigo) { fa.insumoDescricao = ea.descricao; fa.insumoUnidade = ea.unidade; }
+var ha = {
+id: Z("rqi"), codigo: ea.insumoCodigo, descricao: ea.descricao, unidade: ea.unidade,
+quantidade: ea.gerar, precoRef: g(ea.precoRef), categoria: ea.categoria, fonte: ea.insumoFonte,
+origemOrc: fa
+};
+if (ea.fornecedorRef) ha.fornecedorRef = { id: ea.fornecedorRef.id, nome: ea.fornecedorRef.nome };
+ba.push(ha);
+});
+if (!ba.length) { $.push(aa.chave); return; }
+var ca = 0;
+ba.forEach(function (ea) { ca += b(ea.quantidade) * b(ea.precoRef); });
+var da = {
+data: c(W.data), obraId: c(W.obraId), solicitante: c(W.solicitante), prioridade: "normal", status: "aberta",
+itens: ba, descricao: "Orçamento " + (U.orcamentoNumero || "") + " — " + aa.rotulo,
+valorEstimado: g(ca), quantidade: ba[0].quantidade, unidade: ba[0].unidade,
+observacoes: "Gerada do orçamento " + (U.orcamentoNumero || "") + " (" + (F[U.modo] || U.modo) + ": " + aa.rotulo +
+"). Quantidade = saldo do orçamento ainda não requisitado." + (c(W.obsExtra) ? " " + c(W.obsExtra) : ""),
+origemOrc: { orcamentoId: U.orcamentoId, orcamentoNumero: U.orcamentoNumero, modo: U.modo, chave: aa.chave, rotulo: aa.rotulo, geradoEm: c(W.agoraISO) }
+};
+if (c(W.gestao)) da.gestao = c(W.gestao);
+_.push({ req: da, grupo: { chave: aa.chave, rotulo: aa.rotulo, etapaId: aa.etapaId || "" } });
+});
+return { requisicoes: _, semSaldo: $ };
+}
+function M(U) { return U == null ? U : JSON.parse(JSON.stringify(U)); }
+function N(U, V) {
+U = U || {};
+var W = { codigo: c(U.codigo), descricao: U.descricao, unidade: U.unidade, quantidade: b(U.quantidade), precoRef: b(U.precoRef), reqItemId: c(U.id) };
+if (c(V)) W.id = c(V);
+if (e(U.origemOrc)) W.origemOrc = M(U.origemOrc);
+return W;
+}
+function O(U, V) {
+if (!U || !V) return U;
+if (!c(U.reqItemId) && c(V.reqItemId)) U.reqItemId = c(V.reqItemId);
+if (!e(U.origemOrc) && e(V.origemOrc)) U.origemOrc = M(V.origemOrc);
+return U;
+}
+function P(U, V, W) {
+var X = d(V), Y = {};
+d(W).forEach(function (Z) { if (Z && c(Z.id)) Y[c(Z.id)] = Z; });
+return d(U).map(function (Z) {
+if (!Z) return Z;
+var _ = {};
+for (var $ in Z) if (Object.prototype.hasOwnProperty.call(Z, $)) _[$] = Z[$];
+var aa = (Z.itemIdx === null || Z.itemIdx === undefined || Z.itemIdx === "") ? -1 : Number(Z.itemIdx);
+var ba = (aa >= 0 && isFinite(aa)) ? X[aa] : null;
+if (!ba) return _;
+O(_, ba);
+var ca = c(ba.reqItemId);
+if (!e(_.origemOrc) && ca && Y[ca]) O(_, { origemOrc: Y[ca].origemOrc });
+return _;
+});
+}
+function Q(U, V, W) {
+W = W > 0 ? W : 4;
+var X = d(V).filter(function (fa) { return fa && fa.id; });
+var Y = {};
+X.forEach(function (fa) { Y[c(fa.id)] = fa; });
+var Z = {}, _ = [], $ = 0, aa = [], ba = [];
+d(U).forEach(function (fa) {
+if (!fa) return;
+var ga = s(fa.fornecedorRef);
+if (!ga) { $++; return; }
+var ha = null;
+if (ga.id) ha = Y[ga.id] || null;
+else {
+var ia = X.filter(function (la) { return k(la.nome) === k(ga.nome); });
+if (ia.length === 1) ha = ia[0];
+else if (ia.length > 1) { if (ba.indexOf(ga.nome) < 0) ba.push(ga.nome); return; }
+}
+if (!ha) { var ja = ga.nome || ga.id; if (aa.indexOf(ja) < 0) aa.push(ja); return; }
+var ka = c(ha.id);
+if (!Z[ka]) { Z[ka] = { fornecedorId: ka, nome: c(ha.nome), valor: 0, itens: 0 }; _.push(ka); }
+Z[ka].valor += b(fa.quantidade) * b(fa.precoRef);
+Z[ka].itens++;
+});
+var ca = _.map(function (fa) { return Z[fa]; });
+ca.sort(function (fa, ga) { return ga.valor - fa.valor; });
+var da = ca.slice(0, W), ea = ca.slice(W);
+return {
+fornecedores: da.map(function (fa) { return { fornecedorId: fa.fornecedorId, nome: fa.nome, precos: {} }; }),
+semRef: $, naoAchados: aa, ambiguos: ba,
+foraDoLimite: ea.map(function (fa) { return fa.nome; })
+};
+}
+var R = { livre: "a requisitar", parcial: "parte já requisitada", requisitado: "já requisitado",
+cotando: "em cotação", comprado: "comprado", compradoParte: "requisitado, parte comprada", excedente: "requisitado acima do orçado" };
+var S = "Gerou errado ou mudou de ideia? Cancele a requisição (Status → Cancelada), tire o item dela ou baixe a quantidade: o saldo volta para cá. " +
+"Se a requisição já virou pedido, o saldo só volta quando o pedido for cancelado (ou rejeitado) em Compras — cancelar a requisição, " +
+"tirar item ou baixar quantidade dela não desfaz a compra: o gerador conta o maior entre o que a requisição pede e o que o pedido compra.";
+var T = {
+VERSAO: 1,
+TOL: h,
+MODOS: F,
+ROTULO_ESTADO: R,
+PORTA: S,
+categoria: m,
+ehComposicao: n,
+normFonte: p,
+chaveInsumo: q,
+chaveDoCarimbo: r,
+normFornecedorRef: s,
+familia: t,
+demanda: u,
+consumo: A,
+saldos: D,
+agrupar: H,
+planejar: J,
+porQueNada: K,
+montar: L,
+fornecedoresSugeridos: Q,
+perdeuCarimbo: z,
+pedidoEstaVivo: w,
+pedidosVivosDe: x,
+itemParaCotacao: N,
+herdarCarimbo: O,
+carimbarItensDoPedido: P,
+_estadoDaReq: y
+};
+a.ReqOrcamento = T;
+if (typeof module !== "undefined" && module.exports) module.exports = T;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

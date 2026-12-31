@@ -1,79 +1,70 @@
-/* =====================================================================
- * infdrengaleriadim.js - DIMENSIONAMENTO ASSISTIDO DA GALERIA (INF-6). Motor puro ES5.                       global InfDrenGaleriaDim
- * Mesma ideia do esgoto (js/infesgotodim.js), com o criterio da galeria pluvial (IPR-724 6.5, p. 297-301): para cada trecho, de montante para jusante,
- * o menor diametro (serie comercial; nunca menor que o maior diametro que chega ao PV nem que o diametro minimo) cuja declividade mais baixa fecha:
- *   y/D <= yDmax na vazao de projeto ; V >= velMin ; recobrimento minimo a jusante (o tubo acompanha o terreno) ; V <= velMax (se nao fecha, passa ao diametro maior).
- * Escolha entre os que fecham: o menor diametro cuja declividade nao passa da do terreno (opc.seguirTerreno !== false); sem nenhum assim (terreno plano), o menor que fecha.
- * Secoes retangulares (celulas) entram em opc.celulas = [{B,H}] (ordenadas por area depois dos circulares). NUNCA decide sozinho: devolve o modelo PROPOSTO e as mudancas.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function GL() { return global.InfDrenGaleria || (typeof require === "function" ? require("./infdrengaleria.js") : null); }
-  function Tab() { return global.InfDrenTabelas || (typeof require === "function" ? require("./infdrentabelas.js") : null); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function teto(v) { return Math.ceil(v * 1e5 - 1e-7) / 1e5; }
-
-  function dimensionar(m, crit, opc) {
-    opc = opc || {};
-    var G = GL(), novo = clone(m); novo.criterio = Object.assign({}, m.criterio || {}, crit || {});
-    var c = novo.criterio, o = novo.opcoes || {}, faltas = ["velMax", "velMin", "yDmax", "diamMin", "recobMin"].filter(function (k) { return num(c[k], null) == null; });
-    if (faltas.length) return { ok: false, motivo: "Sem criterio informado: " + faltas.join(", ") + " (IPR-724 6.5 ou norma municipal; InfDrenGaleria.criterioPadrao()).", pendencias: faltas.map(function (k) { return "Informar " + k; }) };
-    var dns = arr(opc.diametros).length ? arr(opc.diametros).map(function (d) { return num(d.interno, num(d.dn, 0)); }) : Tab().dados.serieDN.slice();
-    var serie = dns.filter(function (d) { return d > 0; }).sort(function (a, b) { return a - b; }).map(function (d) { return { forma: "circular", diam: d, alt: d / 1000 }; });
-    arr(opc.celulas).slice().sort(function (a, b) { return a.B * a.H - b.B * b.H; }).forEach(function (s) { serie.push({ forma: "retangular", B: s.B, H: s.H, diam: s.H * 1000, alt: s.H }); });
-    var velMax = num(c.velMax, 4.5), velMin = num(c.velMin, 1), yDmax = num(c.yDmax, 0.85), diamMin = num(c.diamMin, 400), recobMin = num(c.recobMin, 0.6), esp = Math.max(0, num(o.espParede, 0));
-    var nPad = num(opc.nPadrao, null), IMAXABS = num(opc.declMaxAbsoluta, 0.5), IMIN = num(opc.declMinima, 0.0005);
-    var orig = {}; arr(novo.trechos).forEach(function (t) { orig[String(t.id)] = { forma: t.forma, diam: t.diam, B: t.B, H: t.H, decl: t.decl }; });
-    arr(novo.trechos).forEach(function (t) { if (!(num(t.n, 0) > 0) && nPad != null) t.n = nPad; if (!t.travado) { var s0 = serie.filter(function (s) { return s.forma !== "circular" || s.diam >= diamMin; })[0] || serie[0]; t.forma = s0.forma; t.diam = s0.diam; t.B = s0.B; t.H = s0.H; t.decl = Math.max(IMIN, 0.001); } });
-    var N = G.normalizar(novo); if (!N.ok) return { ok: false, motivo: N.erros[0], erros: N.erros };
-    var antes = G.calcular(m), mud = {}, avisos = [], naoFechou = {}, ixT = {}, ixN = {};
-    arr(novo.trechos).forEach(function (t) { ixT[String(t.id)] = t; }); arr(novo.nos).forEach(function (n) { ixN[String(n.id)] = n; });
-    for (var oi = 0; oi < N.ordem.length; oi++) {
-      var nid = N.ordem[oi], tid = N.saida[nid]; if (!tid) continue; var t = ixT[tid]; if (t.travado) continue;
-      var r0 = G.calcular(novo); if (!r0.ok) return { ok: false, motivo: r0.motivo, erros: r0.erros, pendencias: r0.pendencias || [] };
-      var rt = r0.trechos[tid], Q = rt.qFim, L = rt.comp, nM = Number(t.n), zJus = Number(ixN[String(t.para)].cota);
-      var altEnt = 0; N.entra[nid].forEach(function (e) { altEnt = Math.max(altEnt, num(ixT[e].diam, 0)); });
-      var antT = orig[tid], escolhido = null, motivos = [];
-      var cands = [], zMont = Number(ixN[String(t.de)].cota), Ld = (zMont - zJus) / L;
-      for (var q = 0; q < serie.length; q++) {
-        var s = serie[q]; if (s.diam < altEnt - 1e-9 || (s.forma === "circular" && s.diam < diamMin - 1e-9)) continue;
-        var sec = G.secDe({ forma: s.forma, diam: s.diam, B: s.B, H: s.H });
-        var Ilam = G.declParaLamina(sec, nM, Q, yDmax); if (Ilam == null) Ilam = 0;
-        var Vfn = function (I) { return G.estado(sec, nM, I, Q).V; };
-        var Ivel = Q > 0 ? G.declParaMonotona(Vfn, velMin, IMIN, IMAXABS) : IMIN; if (Ivel == null) continue;
-        var Inec = Math.max(IMIN, Ilam, Ivel), I = Inec, k, Cup = null;
-        for (k = 0; k < 4; k++) {
-          t.forma = s.forma; t.diam = s.diam; t.B = s.B; t.H = s.H; t.decl = teto(I);
-          var rr = G.calcular(novo); if (!rr.ok) break; Cup = rr.nos[nid].cotaFundoSaida;
-          var Icob = (Cup - (zJus - recobMin - s.alt - esp)) / L, In = Math.max(Inec, Icob);
-          if (Math.abs(In - I) < 1e-9) { I = In; break; } I = In;
-        }
-        var Icobf = Cup != null ? (Cup - (zJus - recobMin - s.alt - esp)) / L : 0;
-        if (I > IMAXABS) continue;
-        if (G.estado(sec, nM, teto(I), Q).V > velMax + 1e-9) continue;     /* veloz demais: tenta o diametro maior (mais lento para a mesma vazao) */
-        cands.push({ s: s, I: teto(I), Ilam: Ilam, Ivel: Ivel, Icob: Icobf });
-      }
-      /* escolha: por padrao o menor diametro cuja declividade NAO passa da do terreno (o tubo acompanha o terreno, sem aprofundar a vala); se nenhum cabe (terreno plano), o menor que fecha */
-      escolhido = cands.length ? cands[0] : null;
-      if (opc.seguirTerreno !== false && Ld > 0) { var seg = cands.filter(function (x) { return x.I <= Ld + 1e-9; })[0]; if (seg) escolhido = seg; }
-      if (!escolhido) {
-        var d = serie[serie.length - 1]; t.forma = d.forma; t.diam = Math.max(d.diam, altEnt); t.B = d.B; t.H = d.H; t.decl = Math.max(IMIN, 0.001); naoFechou[tid] = 1;
-        avisos.push("Trecho " + tid + ": nenhuma secao da serie fecha o criterio (lamina, velocidades): fica a maior e o trecho segue FORA do criterio.");
-      } else {
-        t.forma = escolhido.s.forma; t.diam = escolhido.s.diam; t.B = escolhido.s.B; t.H = escolhido.s.H; t.decl = escolhido.I;
-        if (escolhido.Icob > Math.max(escolhido.Ilam, escolhido.Ivel, IMIN) + 1e-9) motivos.push("recobrimento minimo (o tubo acompanha o terreno)");
-        else if (escolhido.Ivel >= escolhido.Ilam && escolhido.Ivel > IMIN + 1e-12) motivos.push("velocidade minima (auto-limpeza)");
-        else if (escolhido.Ilam > IMIN + 1e-12) motivos.push("lamina maxima y/D");
-        else motivos.push("declividade minima");
-      }
-      if (Math.abs(num(antT.diam, 0) - t.diam) > 1e-9 || Math.abs(num(antT.decl, 0) - t.decl) > 1e-12 || antT.forma !== t.forma) mud[tid] = { trecho: tid, de: { forma: antT.forma, diam: antT.diam, decl: antT.decl }, para: { forma: t.forma, diam: t.diam, B: t.B, decl: t.decl }, motivos: motivos };
-    }
-    var depois = G.calcular(novo), rest = depois.ok ? depois.foraCriterio : [];
-    return { ok: true, modelo: novo, mudancas: Object.keys(mud).map(function (k) { return mud[k]; }), antes: antes.ok ? { foraCriterio: antes.foraCriterio } : null, depois: depois.ok ? { foraCriterio: rest, resultado: depois } : null,
-      converge: depois.ok && rest.length === 0, foraCriterio: rest, avisos: avisos.concat(depois.ok ? depois.avisos : []), pendencias: depois.ok ? depois.pendencias : [], serie: serie, fonteSerie: Tab().dados.serieFonte };
-  }
-  var API = { VERSAO: 1, dimensionar: dimensionar };
-  global.InfDrenGaleriaDim = API; if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:335b46c9db24a647d4daf604607a9f18:a19d397dba15a813e862f5d7937cff7b*/
+(function (a) {
+"use strict";
+function b() { return a.InfDrenGaleria || (typeof require === "function" ? require("./infdrengaleria.js") : null); }
+function c() { return a.InfDrenTabelas || (typeof require === "function" ? require("./infdrentabelas.js") : null); }
+function d(j, k) { if (j == null || j === "") return k; var l = Number(j); return isFinite(l) ? l : k; }
+function e(j) { return Array.isArray(j) ? j : []; }
+function f(j) { return JSON.parse(JSON.stringify(j)); }
+function g(j) { return Math.ceil(j * 1e5 - 1e-7) / 1e5; }
+function h(j, k, l) {
+l = l || {};
+var m = b(), n = f(j); n.criterio = Object.assign({}, j.criterio || {}, k || {});
+var o = n.criterio, p = n.opcoes || {}, q = ["velMax", "velMin", "yDmax", "diamMin", "recobMin"].filter(function (ra) { return d(o[ra], null) == null; });
+if (q.length) return { ok: false, motivo: "Sem criterio informado: " + q.join(", ") + " (IPR-724 6.5 ou norma municipal; InfDrenGaleria.criterioPadrao()).", pendencias: q.map(function (ra) { return "Informar " + ra; }) };
+var r = e(l.diametros).length ? e(l.diametros).map(function (ra) { return d(ra.interno, d(ra.dn, 0)); }) : c().dados.serieDN.slice();
+var s = r.filter(function (ra) { return ra > 0; }).sort(function (ra, sa) { return ra - sa; }).map(function (ra) { return { forma: "circular", diam: ra, alt: ra / 1000 }; });
+e(l.celulas).slice().sort(function (ra, sa) { return ra.B * ra.H - sa.B * sa.H; }).forEach(function (ra) { s.push({ forma: "retangular", B: ra.B, H: ra.H, diam: ra.H * 1000, alt: ra.H }); });
+var t = d(o.velMax, 4.5), u = d(o.velMin, 1), v = d(o.yDmax, 0.85), w = d(o.diamMin, 400), x = d(o.recobMin, 0.6), y = Math.max(0, d(p.espParede, 0));
+var z = d(l.nPadrao, null), A = d(l.declMaxAbsoluta, 0.5), B = d(l.declMinima, 0.0005);
+var C = {}; e(n.trechos).forEach(function (ra) { C[String(ra.id)] = { forma: ra.forma, diam: ra.diam, B: ra.B, H: ra.H, decl: ra.decl }; });
+e(n.trechos).forEach(function (ra) { if (!(d(ra.n, 0) > 0) && z != null) ra.n = z; if (!ra.travado) { var sa = s.filter(function (ta) { return ta.forma !== "circular" || ta.diam >= w; })[0] || s[0]; ra.forma = sa.forma; ra.diam = sa.diam; ra.B = sa.B; ra.H = sa.H; ra.decl = Math.max(B, 0.001); } });
+var D = m.normalizar(n); if (!D.ok) return { ok: false, motivo: D.erros[0], erros: D.erros };
+var E = m.calcular(j), F = {}, G = [], H = {}, I = {}, J = {};
+e(n.trechos).forEach(function (ra) { I[String(ra.id)] = ra; }); e(n.nos).forEach(function (ra) { J[String(ra.id)] = ra; });
+for (var K = 0; K < D.ordem.length; K++) {
+var L = D.ordem[K], M = D.saida[L]; if (!M) continue; var N = I[M]; if (N.travado) continue;
+var O = m.calcular(n); if (!O.ok) return { ok: false, motivo: O.motivo, erros: O.erros, pendencias: O.pendencias || [] };
+var P = O.trechos[M], Q = P.qFim, R = P.comp, S = Number(N.n), T = Number(J[String(N.para)].cota);
+var U = 0; D.entra[L].forEach(function (ra) { U = Math.max(U, d(I[ra].diam, 0)); });
+var V = C[M], W = null, X = [];
+var Y = [], Z = Number(J[String(N.de)].cota), _ = (Z - T) / R;
+for (var $ = 0; $ < s.length; $++) {
+var aa = s[$]; if (aa.diam < U - 1e-9 || (aa.forma === "circular" && aa.diam < w - 1e-9)) continue;
+var ba = m.secDe({ forma: aa.forma, diam: aa.diam, B: aa.B, H: aa.H });
+var ca = m.declParaLamina(ba, S, Q, v); if (ca == null) ca = 0;
+var da = function (ra) { return m.estado(ba, S, ra, Q).V; };
+var ea = Q > 0 ? m.declParaMonotona(da, u, B, A) : B; if (ea == null) continue;
+var fa = Math.max(B, ca, ea), ga = fa, ha, ia = null;
+for (ha = 0; ha < 4; ha++) {
+N.forma = aa.forma; N.diam = aa.diam; N.B = aa.B; N.H = aa.H; N.decl = g(ga);
+var ja = m.calcular(n); if (!ja.ok) break; ia = ja.nos[L].cotaFundoSaida;
+var ka = (ia - (T - x - aa.alt - y)) / R, la = Math.max(fa, ka);
+if (Math.abs(la - ga) < 1e-9) { ga = la; break; } ga = la;
+}
+var ma = ia != null ? (ia - (T - x - aa.alt - y)) / R : 0;
+if (ga > A) continue;
+if (m.estado(ba, S, g(ga), Q).V > t + 1e-9) continue;
+Y.push({ s: aa, I: g(ga), Ilam: ca, Ivel: ea, Icob: ma });
+}
+W = Y.length ? Y[0] : null;
+if (l.seguirTerreno !== false && _ > 0) { var na = Y.filter(function (ra) { return ra.I <= _ + 1e-9; })[0]; if (na) W = na; }
+if (!W) {
+var oa = s[s.length - 1]; N.forma = oa.forma; N.diam = Math.max(oa.diam, U); N.B = oa.B; N.H = oa.H; N.decl = Math.max(B, 0.001); H[M] = 1;
+G.push("Trecho " + M + ": nenhuma secao da serie fecha o criterio (lamina, velocidades): fica a maior e o trecho segue FORA do criterio.");
+} else {
+N.forma = W.s.forma; N.diam = W.s.diam; N.B = W.s.B; N.H = W.s.H; N.decl = W.I;
+if (W.Icob > Math.max(W.Ilam, W.Ivel, B) + 1e-9) X.push("recobrimento minimo (o tubo acompanha o terreno)");
+else if (W.Ivel >= W.Ilam && W.Ivel > B + 1e-12) X.push("velocidade minima (auto-limpeza)");
+else if (W.Ilam > B + 1e-12) X.push("lamina maxima y/D");
+else X.push("declividade minima");
+}
+if (Math.abs(d(V.diam, 0) - N.diam) > 1e-9 || Math.abs(d(V.decl, 0) - N.decl) > 1e-12 || V.forma !== N.forma) F[M] = { trecho: M, de: { forma: V.forma, diam: V.diam, decl: V.decl }, para: { forma: N.forma, diam: N.diam, B: N.B, decl: N.decl }, motivos: X };
+}
+var pa = m.calcular(n), qa = pa.ok ? pa.foraCriterio : [];
+return { ok: true, modelo: n, mudancas: Object.keys(F).map(function (ra) { return F[ra]; }), antes: E.ok ? { foraCriterio: E.foraCriterio } : null, depois: pa.ok ? { foraCriterio: qa, resultado: pa } : null,
+converge: pa.ok && qa.length === 0, foraCriterio: qa, avisos: G.concat(pa.ok ? pa.avisos : []), pendencias: pa.ok ? pa.pendencias : [], serie: s, fonteSerie: c().dados.serieFonte };
+}
+var i = { VERSAO: 1, dimensionar: h };
+a.InfDrenGaleriaDim = i; if (typeof module !== "undefined" && module.exports) module.exports = i;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

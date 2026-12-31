@@ -1,1245 +1,1029 @@
-/* =====================================================================
- * metalligacao.js — METÁLICA & MECÂNICA: LIGAÇÕES PARAMÉTRICAS (motor
- * PURO, ES5, sem DOM, Node-testável).
- *
- * Cada macro recebe as peças do modelo (pilar/viga do modelador ou perfil
- * do js/metalpeca.js) e devolve as CHAPAS, os PARAFUSOS (com o comprimento
- * pelo aperto), os FUROS que vão nas peças ligadas e a CONFERÊNCIA das
- * distâncias da NBR 8800 (js/metalnorma.js) — aviso, não bloqueio.
- *
- *   placaBase           pilar → fundação: placa + chumbadores + solda
- *   chapaExtremidade    viga → pilar (mesa ou alma) ou viga → viga
- *                       (cumeeira: duas chapas aparafusadas)
- *   cantoneiraDupla     viga → pilar por duas cantoneiras na alma
- *   emendaCobrejunta    viga + viga colineares: talas na alma e nas mesas
- *   clipTerca           terça sobre a mesa da viga: cantoneira soldada na
- *                       viga, aparafusada na alma da terça
- *   contraventamento    diagonal → apoio por chapa gusset soldada no apoio
- *   noTrelica           várias barras num nó, uma chapa gusset aparafusada
- *
- * ⚠ NÃO DIMENSIONA. Quantidade de parafusos, espessura de chapa e tamanho
- *   de solda saem de VALORES DE PARTIDA (editáveis na tela) — quem garante a
- *   resistência é o projeto estrutural. A tela diz isso.
- *
- * Saída de cada macro: { ok, tipo, lig, pecas:[caixas], parafusos:[caixas],
- *   furos:{idMembro:[furo]}, ajustes:[ops], conferencia:[{peca, avisos}],
- *   avisos:[texto], resumo } — e `ops(r, novoId)` faz o LOTE (um Ctrl+Z).
- * Teste: node tools/test-metal-ligacoes.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function M() { return dep("BimMetal", "./metalpeca.js"); }
-  function N() { return dep("BimMetalNorma", "./metalnorma.js"); }
-  function Aco() { return dep("PerfisAco", "./perfisaco.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function cima5(mm) { return Math.ceil(mm / 5 - 1e-9) * 5; }
-  function baixo5(mm) { return Math.floor(mm / 5 + 1e-9) * 5; }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function V() { return M().vet; }
-
-  /* ---------------------------------------------------- parâmetros comuns
-   * parafuso (id do catálogo), classe, borda ("laminada" | "serra"),
-   * furo ("padrao" | "pouco" | "muito" | "alargado") */
-  function comuns(par) {
-    par = par || {};
-    var n = N(), p = n.parafuso(par.parafuso || "M20") || n.parafuso("M20"), pt = n.partida(p.d, "laminada");
-    return { pf: p, db: p.d, id: p.id, classe: par.classe || (p.sistema === "POL" ? "A325" : "8.8"), furo: par.furo || "padrao",
-             eP: num(par.borda, pt.borda) / 1000,                       /* borda da chapa (cortada a maçarico/plasma/laser) */
-             eS: num(par.bordaPonta, cima5(n.bordaMin(p.d, "serra").e)) / 1000,   /* ponta serrada do perfil */
-             passo: num(par.passo, pt.passo) / 1000 };
-  }
-  function furoD(c, tipo) { var f = N().furo(c.db, tipo || c.furo); return f ? f.d / 1000 : c.db / 1000 + 0.0015; }
-
-  /* --------------------------------------------------- geometria auxiliar */
-  function uvDe(O, U, Vv, P) { var d = V().sub(P, O); return [V().dot(d, U), V().dot(d, Vv)]; }
-  function octo(c, r) { var o = []; for (var i = 0; i < 8; i++) { var a = Math.PI / 8 + i * Math.PI / 4; o.push([c[0] + r / Math.cos(Math.PI / 8) * Math.cos(a), c[1] + r / Math.cos(Math.PI / 8) * Math.sin(a)]); } return o; }
-  function casca(pts) {   /* fecho convexo (cadeia monótona), anti-horário */
-    var p = pts.map(function (q) { return [r6(q[0]), r6(q[1])]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
-    if (p.length < 3) return p;
-    function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
-    var lo = [], up = [];
-    p.forEach(function (q) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 1e-12) lo.pop(); lo.push(q); });
-    for (var i = p.length - 1; i >= 0; i--) { var q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 1e-12) up.pop(); up.push(q); }
-    up.pop(); lo.pop();
-    return lo.concat(up);
-  }
-  /* a ponta do membro mais perto de um ponto (ou de uma reta) */
-  function distReta(P, O, D) { var d = V().sub(P, O), t = V().dot(d, D); return V().len(V().sub(d, V().mul(D, t))); }
-  function pontas(mb) {
-    var x0 = mb.xOff, x1 = mb.xOff + mb.L;
-    return [{ qual: "ini", x: x0, P: M().membroPonto(mb, x0, 0, 0), sai: V().mul(mb.X, -1) }, { qual: "fim", x: x1, P: M().membroPonto(mb, x1, 0, 0), sai: mb.X }];
-  }
-  function pontaPerto(mb, alvo) {
-    var ps = pontas(mb);
-    var d = ps.map(function (p) { return alvo.X ? distReta(p.P, alvo.Pref, alvo.X) : V().len(V().sub(p.P, alvo)); });
-    /* ⚠ 27/12/2026: peças em LINHA (emenda) têm as duas pontas à mesma distância da RETA da outra — escolhia sempre o início, e a
-       chapa de topo saía na ponta errada com todos os furos sobrepostos. No empate, vale a distância ao TRECHO da outra peça */
-    if (alvo.X && Math.abs(d[0] - d[1]) < 1e-4) {
-      var x0 = num(alvo.xOff, 0), ini = V().add(alvo.Pref, V().mul(alvo.X, x0));
-      d = ps.map(function (p) { var t = Math.max(0, Math.min(alvo.L, V().dot(V().sub(p.P, ini), alvo.X))); return V().len(V().sub(p.P, V().add(ini, V().mul(alvo.X, t)))); });
-    }
-    return d[0] <= d[1] ? ps[0] : ps[1];
-  }
-
-  /* o ajuste do comprimento da barra (a ponta anda `delta` para FORA) */
-  function ajustarPonta(mb, qual, delta) {
-    if (Math.abs(delta) < 0.0005) return null;
-    var c = mb.caixa;
-    if (mb.origem === "arq" && c.tipo === "viga") {
-      var k = qual === "fim" ? "extFim" : "extIni", campos = { estrut: {} };
-      campos.estrut[k] = r6(num(c[k], 0) + delta);
-      var c2 = clone(c); c2[k] = campos.estrut[k];
-      return comApos({ op: "ajustar", id: c.id, campos: campos }, c2);
-    }
-    if (mb.origem === "metal") {
-      /* a ponta inicial anda e a REFERÊNCIA fica (xRef): os furos já abertos não se mexem */
-      var m = c.metal, q = M().quadro(c), O = qual === "ini" ? V().sub(q.O, V().mul(q.X, delta)) : q.O;
-      var nv = M().perfil({ origem: O, ex: q.X, ey: q.Y, perfil: m.perfil, L: m.L + delta, cortes: m.cortes, furos: arr(m.furos), xRef: num(m.xRef, 0) - (qual === "ini" ? delta : 0),
-        papel: m.papel, aco: m.aco, lig: m.lig, soldadaEm: m.soldadaEm, nome: m.nome, ifc: c.ifc, solda: m.solda });
-      if (nv.erro) return null;
-      ["marca", "metalFuros"].forEach(function (k) { if (c[k] != null) nv[k] = clone(c[k]); });
-      /* VIGAS ENTRE PILARES (15/10/2026, js/metalvigaspilares.js): a viga com RECUO na receita tem a linha de eixo a eixo
-         dos pilares — a ligação muda só o recuo da ponta; a linha (nó do cálculo, vínculos, Propriedades) continua.
-         Sem recuo na receita: como sempre (a peça sai sem receita) */
-      var MCr = dep("MetalCriar", "./metalcriar.js");
-      if (m.cria && m.cria.recuo && MCr && MCr.reancorar) { var cr2 = MCr.reancorar(c, nv, qual, delta); if (cr2) { nv.metal.cria = cr2; if (m.calc) nv.metal.calc = clone(m.calc); } }
-      nv.id = c.id;
-      return comApos({ op: "criar", id: c.id, caixa: nv }, nv);
-    }
-    return null;
-  }
-  /* a caixa DEPOIS do ajuste vai junto (fora do JSON da op): a conferência mede nas pontas novas */
-  function comApos(op, cx) { try { Object.defineProperty(op, "_apos", { value: cx, enumerable: false }); } catch (e) {} return op; }
-  function aplicarAjuste(res, mbVelho, aj) {
-    res.ajustes.push(aj);
-    var nv = aj._apos ? M().membro(aj._apos) : null; if (!nv) return mbVelho;
-    nv.id = mbVelho.id;
-    for (var i = 0; i < res.membros.length; i++) if (res.membros[i] === mbVelho) res.membros[i] = nv;
-    return nv;
-  }
-
-  /* furos que cada parafuso abre em cada membro */
-  function furosNosMembros(bolts, membros, c, res) {
-    membros.forEach(function (mb) {
-      if (!mb) return;
-      bolts.forEach(function (b) {
-        M().furosDoEixo(mb, b.P, b.D, 0, b.aperto).forEach(function (h) {
-          var fx = N().furo(c.db, b.furo || c.furo);
-          (res.furos[mb.id] = res.furos[mb.id] || []).push({ face: h.face, x: h.x, y: h.y, db: c.db, d: fx.d, l: fx.l, tipo: fx.tipo });
-        });
-      });
-    });
-  }
-  function boltCaixas(bolts, c, lig) {
-    return bolts.map(function (b) {
-      var o = { origem: b.P, eixo: b.D, aperto: b.aperto, id: c.id, classe: c.classe, arrPorca: 1, lig: lig };
-      if (b.chumbador) { o.chumbador = b.chumbador; o.porcaNivel = b.porcaNivel !== false; }   /* 21/11/2026: 2 porcas por chumbador (nivelamento + aperto) — Eletro Luminar, chumbador J (js/metalfixacao.js) */
-      return M().parafuso(o);
-    }).filter(function (x) { return !x.erro; });
-  }
-
-  /* ------------------------------------------------------ CONFERÊNCIA */
-  function conferirChapa(cx, borda) {
-    var m = cx.metal, C = M().pol.uv(m.contorno).map(function (q) { return [q[0] * 1000, q[1] * 1000]; });
-    /* placa de base: os chumbadores não "ligam uma chapa a um perfil" (6.3.10) — o espaçamento máximo não vale */
-    return N().conferir({ nome: m.papel, contorno: C, t: m.t * 1000, borda: borda || m.borda || "laminada", ignorarMaxEsp: m.papel === "Placa de base",
-      furos: arr(m.furos).map(function (f, i) { return { id: i + 1, x: f.u * 1000, y: f.v * 1000, db: f.db }; }) });
-  }
-  /* furos numa FACE de membro: pontas serradas (x) e, na mesa, as bordas laminadas (y) */
-  function conferirMembro(mb, furos, rotulo) {
-    var porFace = {}, av = [], fs = M().faces(mb.perfil);
-    arr(furos).forEach(function (f) { (porFace[f.face] = porFace[f.face] || []).push(f); });
-    Object.keys(porFace).forEach(function (fk) {
-      var fc = fs.filter(function (q) { return q.face === fk; })[0]; if (!fc) return;
-      var lst = porFace[fk].map(function (f, i) { return { id: fk + (i + 1), x: f.x * 1000, y: f.y * 1000, db: f.db }; });
-      var x0 = mb.xOff * 1000, x1 = (mb.xOff + mb.L) * 1000, BIG = 1e6;
-      var r1c = N().conferir({ nome: rotulo + " (face " + fk + ")", contorno: [[x0, -BIG], [x1, -BIG], [x1, BIG], [x0, BIG]], t: fc.t * 1000, borda: "serra", furos: lst, ignorarMaxBorda: true, ignorarMaxEsp: true });
-      av = av.concat(r1c.avisos);
-      if (fc.n === "b" || mb.perfil.forma === "L") {   /* mesa e aba: as bordas da largura são livres (laminadas) */
-        var r2 = N().conferir({ nome: rotulo + " (face " + fk + ", borda da aba)", contorno: [[-BIG, 0], [BIG, 0], [BIG, fc.larg * 1000], [-BIG, fc.larg * 1000]], t: fc.t * 1000, borda: "laminada",
-          furos: lst, ignorarMaxBorda: true, ignorarMaxEsp: true });
-        av = av.concat(r2.avisos.filter(function (a) { return a.tipo !== "espMin" && a.tipo !== "espPref"; }));
-      }
-    });
-    return av;
-  }
-  function fechar(res, c) {
-    res.pecas.forEach(function (p) { if (p.metal && p.metal.kind === "chapa") res.conferencia.push({ peca: p.metal.papel, avisos: conferirChapa(p).avisos }); });
-    res.membros.forEach(function (mb) {
-      if (!mb || !res.furos[mb.id]) return;
-      var rot = (mb.caixa.tipo === "metal" ? M().nome(mb.caixa) : (mb.caixa.tipo === "pilar" ? "Pilar " : "Viga ") + mb.id);
-      var todos = M().furosDe(mb.caixa).filter(function (f) { return f.lig !== res.lig; }).concat(res.furos[mb.id]);
-      res.conferencia.push({ peca: rot, avisos: conferirMembro(mb, todos, rot) });
-    });
-    res.conferencia.forEach(function (k) { k.avisos.forEach(function (a) { res.avisos.push(a.texto + " — NBR 8800 " + a.item); }); });
-    res.ok = true;
-    delete res.membros;
-    return res;
-  }
-  function novoRes(tipo, par, membros) {
-    return { ok: false, tipo: tipo, lig: String(par && par.lig || ("lig-" + tipo)), pecas: [], parafusos: [], furos: {}, ajustes: [], conferencia: [], avisos: [], soldas: [], membros: arr(membros).slice() };
-  }
-  function erro(t) { return { ok: false, motivo: t }; }
-  function solda(perna, lados, comp, campo) { return { tipo: "filete", perna: perna, lados: lados || "ambos", comprimento: r6(comp || 0), campo: !!campo }; }
-  function pernaMin(tA, tB) { return Math.max(N().soldaMin(Math.min(tA, tB) * 1000).perna, 5); }
-
-  /* ====================================================== 1. PLACA DE BASE
-   * par: { B, N (m — lados da placa; vazio = seção + 2 × 75 mm), t (m,
-   *        partida 25 mm), parafuso (chumbador, partida 3/4"), nChumb (4|6),
-   *        ancoragem (m, partida 0,40 — dado de projeto), graute (m, partida
-   *        0,025), furo (partida "alargado") } */
-  function placaBase(pilar, par) {
-    par = par || {};
-    var mb = M().membro(pilar); if (!mb || pilar.tipo === "viga") return erro("Selecione um PILAR de aço (perfil).");
-    var c = comuns({ parafuso: par.parafuso || "3/4\"", classe: par.classe || "F1554-36", borda: par.borda, furo: par.furo || "alargado" });
-    var res = novoRes("placaBase", par, [mb]);
-    var s = mb.s, bal = 0.075, Bp = num(par.B, Math.ceil((s.larg + 2 * bal) * 100 - 1e-9) / 100), Np = num(par.N, Math.ceil((s.alt + 2 * bal) * 100 - 1e-9) / 100), t = num(par.t, 0.025);
-    var e = par.borda != null ? c.eP : Math.max(c.eP, cima5(N().bordaMin(c.db, "laminada").e) / 1000);   /* a borda pedida vale (e a conferência avisa) */
-    var n6 = Math.round(num(par.nChumb, 4)) === 6, porLado = Math.round(num(par.porLado, 2));
-    /* a placa EMBAIXO do pilar: u na largura (A), v na altura (B), espessura para BAIXO (A × B = −X) */
-    var P0 = mb.P0, O = V().add(V().add(P0, V().mul(mb.A, -Bp / 2)), V().mul(mb.B, -Np / 2));
-    var pts = [[e, e], [Bp - e, e], [Bp - e, Np - e], [e, Np - e]];
-    if (porLado > 2) {
-      /* base engastada (js/acoligcalc.js): porLado chumbadores em CADA extremidade da direção do momento (v = e e v = N − e) */
-      pts = [];
-      [e, Np - e].forEach(function (vv) { for (var iq = 0; iq < porLado; iq++) pts.push([e + iq * (Bp - 2 * e) / (porLado - 1), vv]); });
-    } else if (n6) pts.push([e, Np / 2], [Bp - e, Np / 2]);
-    var fx = N().furo(c.db, c.furo);
-    var pl = M().chapa({ origem: O, ex: mb.A, ey: mb.B, t: t, ret: { L: Bp, B: Np }, papel: "Placa de base", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: pilar.id,
-      solda: solda(pernaMin(t, Math.min(num(mb.perfil.tf, t), num(mb.perfil.tw, t))), "contorno", 2 * (s.larg + s.alt), false),
-      furos: pts.map(function (q, i) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo, id: "C" + (i + 1) }; }) });
-    if (pl.erro) return erro(pl.erro);
-    res.pecas.push(pl);
-    /* chumbadores: nascem na face de CIMA da placa (a base do pilar), descem */
-    var desce = V().mul(mb.X, -1), anc = num(par.ancoragem, 0.4) + num(par.graute, 0.025);
-    var bolts = pts.map(function (q) { return { P: V().add(V().add(O, V().mul(mb.A, q[0])), V().mul(mb.B, q[1])), D: desce, aperto: t, chumbador: { ancoragem: anc }, furo: c.furo }; });
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    /* a porca não pode cair em cima do pilar: folga entre o chumbador e a caixa da seção */
-    var p = c.pf, folga = p.arr.d2 / 2000 + 0.005;
-    pts.forEach(function (q, i) {
-      var du = Math.max(0, Math.abs(q[0] - Bp / 2) - s.larg / 2), dv = Math.max(0, Math.abs(q[1] - Np / 2) - s.alt / 2), dist = Math.sqrt(du * du + dv * dv);
-      if (dist < folga) res.avisos.push("Chumbador C" + (i + 1) + ": a " + r1(dist * 1000) + " mm da seção do pilar — a arruela (Ø" + p.arr.d2 + " mm) não cabe; aumente a placa");
-    });
-    res.resumo = "Placa de base " + Math.round(Bp * 1000) + " × " + Math.round(Np * 1000) + " × " + r1(t * 1000) + " mm, " + pts.length + " chumbadores " + p.id + " (furo " + (fx.tipo === "alargado" ? "alargado " : "") + "Ø" + fx.d + " mm), solda de filete em volta do pilar";
-    return fechar(res, c);
-  }
-
-  /* ============================================ 1b. PLACA DE BASE DA COLUNA TRELIÇADA (21/11/2026)
-   * docs/alumetal/PADROES-METALICA-BR.md, item 15 / R11: UMA placa por coluna (os 2 banzos da coluna plana ou os 4 montantes da
-   * espacial), com UM chumbador por montante — antes saía uma placa de 4 chumbadores em cada banzo (8 por coluna plana, 16 na
-   * espacial). Os pilares têm de ser verticais e nascer na mesma cota. A placa fica alinhada aos eixos do mundo (x no plano do
-   * pórtico, z ao longo do galpão); cada chumbador sai do lado de FORA do seu montante (do centro da coluna para o montante), a
-   * arruela + 5 mm da seção. Borda: a do motor (NBR 8800 Tabela 14 — valor de partida do js/metalnorma.js) e espaçamento
-   * conferido em 6.3.9 pela conferência da chapa. par: { t, parafuso, classe, furo, ancoragem, graute, bal (m, 0,075) } */
-  function placaBaseColuna(pilares, par) {
-    par = par || {};
-    var mbs = arr(pilares).map(function (c) { return M().membro(c); });
-    if (mbs.length < 2 || mbs.some(function (m) { return !m || Math.abs(m.X[1]) < 0.999; })) return erro("Placa da coluna: selecione os montantes VERTICAIS da coluna (2 ou mais).");
-    var y0 = Math.min.apply(null, mbs.map(function (m) { return Math.min(m.P0[1], m.P0[1] + m.X[1] * m.L); }));
-    if (mbs.some(function (m) { return Math.abs(Math.min(m.P0[1], m.P0[1] + m.X[1] * m.L) - y0) > 1e-4; })) return erro("Placa da coluna: os montantes não nascem na mesma cota.");
-    var c = comuns({ parafuso: par.parafuso || "3/4\"", classe: par.classe || "F1554-36", borda: par.borda, furo: par.furo || "alargado" });
-    var res = novoRes("placaBase", par, mbs), t = num(par.t, 0.025), bal = num(par.bal, 0.075);
-    var e = par.borda != null ? c.eP : Math.max(c.eP, cima5(N().bordaMin(c.db, "laminada").e) / 1000);
-    var folga = c.pf.arr.d2 / 2000 + 0.005;
-    /* o centro e a meia caixa de cada montante em x e z (pela seção girada) */
-    var cs = mbs.map(function (m) { var b0 = m.X[1] > 0 ? m.P0 : V().add(m.P0, V().mul(m.X, m.L)); return { x: b0[0], z: b0[2], hx: Math.abs(m.A[0]) * m.s.larg / 2 + Math.abs(m.B[0]) * m.s.alt / 2, hz: Math.abs(m.A[2]) * m.s.larg / 2 + Math.abs(m.B[2]) * m.s.alt / 2 }; });
-    var cx0 = cs.reduce(function (a, q) { return a + q.x; }, 0) / cs.length, cz0 = cs.reduce(function (a, q) { return a + q.z; }, 0) / cs.length;
-    var ch = cs.map(function (q) {
-      var dx = q.x - cx0, dz = q.z - cz0, L = Math.sqrt(dx * dx + dz * dz); if (L < 1e-9) { dx = 1; dz = 0; L = 1; }
-      dx /= L; dz /= L;
-      var ext = Math.abs(dx) * q.hx + Math.abs(dz) * q.hz;   /* a meia seção na direção do chumbador (caixa) */
-      var s = ext;   /* o centro + (ext + folga)·d sai da caixa com a folga (na diagonal, a folga até o canto) */
-      return [q.x + dx * (s + folga), q.z + dz * (s + folga)];
-    });
-    var xs = [], zs = []; cs.forEach(function (q) { xs.push(q.x - q.hx - bal, q.x + q.hx + bal); zs.push(q.z - q.hz - bal, q.z + q.hz + bal); });
-    ch.forEach(function (q) { xs.push(q[0] - e, q[0] + e); zs.push(q[1] - e, q[1] + e); });
-    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs);
-    var Bp = Math.ceil((x1 - x0) * 100 - 1e-9) / 100, Np = Math.ceil((z1 - z0) * 100 - 1e-9) / 100;
-    x0 = (x0 + x1) / 2 - Bp / 2; z0 = (z0 + z1) / 2 - Np / 2;
-    /* a placa EMBAIXO dos montantes: u em +x, v em +z, espessura para baixo (x × z = −y) */
-    var ex = [1, 0, 0], ey = [0, 0, 1], O = [x0, y0, z0];
-    var pts = ch.map(function (q) { return [q[0] - x0, q[1] - z0]; });
-    var perim = mbs.reduce(function (a, m) { return a + 2 * (m.s.larg + m.s.alt); }, 0);
-    var pl = M().chapa({ origem: O, ex: ex, ey: ey, t: t, ret: { L: Bp, B: Np }, papel: "Placa de base", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: pilares[0].id,
-      solda: solda(pernaMin(t, Math.min.apply(null, mbs.map(function (m) { return Math.min(num(m.perfil.tf, t), num(m.perfil.tw, t), num(m.perfil.t, t), num(m.perfil.e, t)); }))), "contorno", perim, false),
-      furos: pts.map(function (q, i) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo, id: "C" + (i + 1) }; }) });
-    if (pl.erro) return erro(pl.erro);
-    res.pecas.push(pl);
-    var anc = num(par.ancoragem, 0.4) + num(par.graute, 0.025), fx = N().furo(c.db, c.furo);
-    res.parafusos = boltCaixas(pts.map(function (q) { return { P: [O[0] + q[0], O[1], O[2] + q[1]], D: [0, -1, 0], aperto: t, chumbador: { ancoragem: anc }, furo: c.furo }; }), c, res.lig);
-    res.nMontantes = mbs.length;
-    res.resumo = "Placa de base da coluna " + Math.round(Bp * 1000) + " × " + Math.round(Np * 1000) + " × " + r1(t * 1000) + " mm sob " + mbs.length + " montantes, " + pts.length + " chumbadores " + c.pf.id + " (um por montante; furo " + (fx.tipo === "alargado" ? "alargado " : "") + "Ø" + fx.d + " mm)";
-    return fechar(res, c);
-  }
-
-  /* =============================================== 2. CHAPA DE EXTREMIDADE
-   * par: { t (m, partida 16 mm), parafuso, classe, linhas, gage (m), ext (m,
-   *        chapa estendida além das mesas; partida 0 = faceada), largura (m),
-   *        ajustar (padrão true: a viga encurta/estica até a chapa encostar) } */
-  function chapaExtremidade(viga, alvo, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(alvo); if (!mb || !ma) return erro("Selecione a VIGA e o PILAR (ou a outra viga) — perfis de aço.");
-    if (viga.id === alvo.id) return erro("A viga e o apoio são a mesma peça.");
-    var c = comuns(par), res = novoRes("chapaExtremidade", par, [mb, ma]);
-    var t = num(par.t, 0.016), s = mb.s, p = mb.perfil;
-    var pt = pontaPerto(mb, ma), sai = pt.sai;
-    /* viga com viga PONTA COM PONTA (cumeeira, emenda de topo): a ponta desta encosta numa ponta da outra;
-       senão a outra peça é APOIO (pilar, ou viga principal recebendo a secundária na alma) */
-    var ehPilar = alvo.tipo === "pilar" || alvo.ifc === "IFCCOLUMN";
-    var pa2 = pontaPerto(ma, pt.P), perto = V().len(V().sub(pa2.P, pt.P)) < Math.max(s.alt, ma.s.alt) / 2 + 0.05;
-    var vigaVsViga = (!ehPilar || !!par.emenda) && perto;   /* METÁLICA › L: par.emenda = pilar com pilar (emenda por chapas de topo) */
-    /* o plano da ponta (com o corte inclinado na alma, se houver) */
-    var th = num(mb.cortes[pt.qual === "fim" ? "almaFim" : "almaIni"], 0) * Math.PI / 180, Bl = V().unit(V().add(mb.B, V().mul(mb.X, Math.tan(th))));
-    var nrm = V().unit(V().cross(mb.A, Bl)); if (V().dot(nrm, sai) < 0) nrm = V().mul(nrm, -1);
-    var E = pt.P, aperto = t, alvoT = 0;
-    if (!vigaVsViga) {
-      /* a face do pilar que a viga encontra: mesa (eixo B do pilar) ou alma (eixo A) */
-      var eB = Math.abs(V().dot(nrm, ma.B)), eA = Math.abs(V().dot(nrm, ma.A)), eixo = eB >= eA ? "b" : "a";
-      var ax = eixo === "b" ? ma.B : ma.A, sg = V().dot(ax, nrm) < 0 ? 1 : -1;   /* a face que olha para a viga */
-      var fcs = M().faces(ma.perfil).filter(function (f) { return f.n === eixo; }), fc = null;
-      fcs.forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-      if (!fc) return erro("O apoio não tem face plana voltada para a viga.");
-      var face = fc.meio + sg * fc.t / 2; alvoT = fc.t;
-      if (eixo === "a" && Math.max(s.larg, s.alt) > (ma.s.alt - 2 * num(ma.perfil.tf, 0)) + 1e-6 && ma.perfil.forma === "I") res.avisos.push("Ligação na ALMA do pilar: a chapa (" + Math.round(s.alt * 1000) + " mm) não cabe entre as mesas — confira o detalhe");
-      var Q = V().add(ma.Pref, V().mul(ax, face)), sStar = V().dot(V().sub(Q, E), ax) / V().dot(nrm, ax);
-      if (par.ajustar !== false) {
-        var aj = ajustarPonta(mb, pt.qual, sStar - t);
-        if (aj) { aplicarAjuste(res, mb, aj); res.avisos.push((mb.origem === "arq" ? "Viga " : "Barra ") + viga.id + ": a ponta " + (sStar - t > 0 ? "estica " : "encurta ") + r1(Math.abs(sStar - t) * 1000) + " mm para a chapa encostar no apoio"); }
-        E = V().add(E, V().mul(nrm, sStar - t));
-      }
-      aperto = t + alvoT;
-    } else aperto = 2 * t;
-    /* a chapa: u na largura, v ao longo de Bl; espessura para fora da ponta */
-    /* gage: 3 db, ou 0,6 da mesa; a chapa alarga se a borda mínima não couber na mesa (largura de PARTIDA) */
-    var gage = num(par.gage, cima5(Math.max(3 * c.db, 0.6 * s.larg * 1000, num(p.tw, 0) * 1000 + 2 * num(p.r, 0) * 1000 + c.pf.arr.d2)) / 1000);
-    /* METÁLICA › L (14/10/2026, js/acoligsugere.js): par.altura = chapa de topo CURTA (só na altura da alma; sem ela, a altura de sempre) */
-    var W = num(par.largura, Math.max(s.larg, cima5((gage + 2 * c.eP) * 1000) / 1000)), ext = num(par.ext, 0), H = (par.altura != null ? num(par.altura, s.alt) : s.alt + 2 * ext) / Math.cos(th);
-    var ex, ey; if (V().dot(V().cross(mb.A, Bl), nrm) > 0) { ex = mb.A; ey = Bl; } else { ex = Bl; ey = mb.A; }
-    var dimX = ex === mb.A ? W : H, dimY = ex === mb.A ? H : W;
-    var O = V().sub(V().sub(E, V().mul(ex, dimX / 2)), V().mul(ey, dimY / 2));
-    /* parafusos: 2 colunas no gage, linhas entre as mesas */
-    var pf = c.pf, tf = num(p.tf, 0), d = s.alt;
-    var c1 = tf + Math.max(0.035, pf.arr.d2 / 2000 + 0.008), zona = par.altura != null ? num(par.altura, d) - 2 * c.eP : d - 2 * c1;
-    var nl = Math.round(num(par.linhas, 0));
-    if (!(nl >= 1)) { nl = zona > 0 ? Math.max(2, Math.min(8, Math.floor(zona / c.passo + 1e-9) + 1)) : 1; }
-    var bs = [];
-    if (nl === 1 || zona <= 0) bs.push(0); else for (var i = 0; i < nl; i++) bs.push(zona / 2 - i * zona / (nl - 1));
-    if (nl > 1 && zona / (nl - 1) < 2.7 * c.db / 1000) res.avisos.push("Linhas de parafusos a " + r1(zona / (nl - 1) * 1000) + " mm — menos que 2,7 db; reduza o número de linhas");
-    if (ext >= 2 * c.eP) { bs.unshift(d / 2 + ext - c.eP); bs.push(-(d / 2 + ext - c.eP)); }
-    /* M2 (1.2.145): as linhas do DIMENSIONAMENTO (8 parafusos por mesa: 2 fora e 2 dentro de cada mesa), do eixo da viga (m) */
-    if (Array.isArray(par.zs) && par.zs.length) bs = par.zs.map(function (z) { return num(z, 0); });
-    var bolts = [], uvs = [];
-    bs.forEach(function (b) {
-      [-gage / 2, gage / 2].forEach(function (a) {
-        var vv = b / Math.cos(th), Pp = V().add(V().add(E, V().mul(mb.A, a)), V().mul(Bl, vv));   /* na face da ponta (lado da viga) */
-        bolts.push({ P: Pp, D: nrm, aperto: aperto });
-        uvs.push(uvDe(O, ex, ey, Pp));
-      });
-    });
-    var pernaA = pernaMin(t, Math.min(tf || t, num(p.tw, t)));
-    var ch = M().chapa({ origem: O, ex: ex, ey: ey, t: t, ret: { L: dimX, B: dimY }, papel: par.papel || (vigaVsViga ? "Chapa de topo" : "Chapa de extremidade"), aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: viga.id,
-      solda: par.altura != null ? solda(pernaA, "ambos", 2 * H, false) : solda(pernaA, "contorno", 2 * (s.larg + s.alt), false), furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-    if (ch.erro) return erro(ch.erro);
-    res.pecas.push(ch);
-    /* M2 (1.2.145): NERVURA da extensão (4ES / 8ES) — triângulo no plano da alma, da mesa até a ponta da chapa, soldado na mesa e na
-       chapa; par.nervura = { h, L, t (m), ambas (as duas extensões) } */
-    if (par.nervura && !vigaVsViga && num(par.nervura.h, 0) > 0.01) {
-      var nh = num(par.nervura.h, 0), nL = num(par.nervura.L, nh * 1.732), nt = num(par.nervura.t, 0.01), chn = Math.min(0.015, nh / 4);
-      (par.nervura.ambas ? [1, -1] : [1]).forEach(function (sgn) {
-        var ub = V().mul(nrm, -1), vb = V().mul(Bl, sgn), tdir = V().unit(V().cross(ub, vb));
-        var base = V().add(E, V().mul(Bl, sgn * (s.alt / 2) / Math.cos(th))), Or = V().sub(base, V().mul(tdir, nt / 2));
-        var rb = M().chapa({ origem: Or, ex: ub, ey: vb, t: nt, contorno: [[chn, 0], [nL, 0], [0, nh], [0, chn]], papel: "Nervura da chapa de extremidade", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: viga.id,
-          solda: { tipo: "topo", perna: r1(nt * 1000), lados: "ambos", comprimento: r6(nL + nh), campo: false } });
-        if (!rb.erro) res.pecas.push(rb); else res.avisos.push("Nervura: " + rb.erro);
-      });
-    }
-    if (vigaVsViga) {
-      /* a outra viga leva a chapa espelhada, encostada nesta */
-      var pt2 = pontaPerto(ma, E), th2 = num(ma.cortes[pt2.qual === "fim" ? "almaFim" : "almaIni"], 0) * Math.PI / 180, Bl2 = V().unit(V().add(ma.B, V().mul(ma.X, Math.tan(th2))));
-      var n2 = V().mul(nrm, -1), E2 = V().add(E, V().mul(nrm, 2 * t));
-      /* em linha: as duas chapas precisam de 2·t entre as pontas. O modelo não é encurtado (a linha do cálculo é a do nó): a fabricação é avisada */
-      var sobra = V().dot(V().sub(pt2.P, E), nrm) - 2 * t;
-      if (Math.abs(V().dot(mb.X, ma.X)) > 0.9999 && sobra < -0.0005) res.avisos.push("As duas chapas de topo ocupam " + r1(2 * t * 1000) + " mm entre as pontas: na fabricação, encurte " + r1(-sobra * 1000 / 2) + " mm em cada peça");
-      var ex2, ey2; if (V().dot(V().cross(ma.A, Bl2), n2) > 0) { ex2 = ma.A; ey2 = Bl2; } else { ex2 = Bl2; ey2 = ma.A; }
-      var W2 = W, H2 = (ma.s.alt + 2 * ext) / Math.cos(th2), dX2 = ex2 === ma.A ? W2 : H2, dY2 = ex2 === ma.A ? H2 : W2;
-      var O2 = V().sub(V().sub(E2, V().mul(ex2, dX2 / 2)), V().mul(ey2, dY2 / 2));
-      var uv2 = bolts.map(function (b) { return uvDe(O2, ex2, ey2, V().add(b.P, V().mul(nrm, 2 * t))); });
-      var ch2 = M().chapa({ origem: O2, ex: ex2, ey: ey2, t: t, ret: { L: dX2, B: dY2 }, papel: "Chapa de topo", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: alvo.id,
-        solda: solda(pernaMin(t, num(ma.perfil.tf, t)), "contorno", 2 * (ma.s.larg + ma.s.alt), false), furos: uv2.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-      if (ch2.erro) return erro(ch2.erro);
-      res.pecas.push(ch2);
-    } else furosNosMembros(bolts, [ma], c, res);
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    res.resumo = (vigaVsViga ? "Chapas de topo" : "Chapa de extremidade") + " " + Math.round(W * 1000) + " × " + Math.round(H * 1000) + " × " + r1(t * 1000) + " mm, " + bolts.length + " parafusos " + c.id + " (" + bs.length + " linha(s), gage " + Math.round(gage * 1000) + " mm)";
-    return fechar(res, c);
-  }
-
-  /* ================================================ 3. CANTONEIRA DUPLA
-   * par: { cat (cantoneira do catálogo, partida L89X89X7.9), parafuso,
-   *        linhas, comprimento (m), folga (m, viga até a face do pilar,
-   *        partida 12,7 mm), gage (m, do canto), ajustar } */
-  function cantoneiraDupla(viga, pilar, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(pilar); if (!mb || !ma) return erro("Selecione a VIGA e o PILAR — perfis de aço.");
-    var c = comuns(par), res = novoRes("cantoneiraDupla", par, [mb, ma]);
-    var cat = par.cat || "L89X89X7.9", Lp = Aco() ? Aco().paraPerfil(cat) : null; if (!Lp || Lp.forma !== "L") return erro("Cantoneira não encontrada no catálogo: " + cat + ".");
-    var pt = pontaPerto(mb, ma), d = pt.sai, folga = num(par.folga, 0.0127);
-    var eB = Math.abs(V().dot(d, ma.B)), eA = Math.abs(V().dot(d, ma.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? ma.B : ma.A, sg = V().dot(ax, d) < 0 ? 1 : -1;
-    var fc = null; M().faces(ma.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-    if (!fc) return erro("O pilar não tem face plana voltada para a viga.");
-    var Q = V().add(ma.Pref, V().mul(ax, fc.meio + sg * fc.t / 2)), sStar = V().dot(V().sub(Q, pt.P), ax) / V().dot(d, ax);
-    var Pf = V().add(pt.P, V().mul(d, sStar));   /* o eixo da viga na face do pilar */
-    if (par.ajustar !== false) { var aj = ajustarPonta(mb, pt.qual, sStar - folga); if (aj) mb = aplicarAjuste(res, mb, aj); }
-    var s = mb.s, tw = num(mb.perfil.tw, 0.006), tf = num(mb.perfil.tf, 0.01), r = num(mb.perfil.r, 0), A2 = Lp.a, B2 = Lp.b, ta = Lp.t;
-    var La = num(par.comprimento, baixo5((s.alt - 2 * (tf + r) - 0.02) * 1000) / 1000);
-    if (!(La > 0.05)) return erro("A viga é baixa demais para cantoneira dupla.");
-    /* linhas de parafusos ao longo da cantoneira, simétricas */
-    var nl = Math.round(num(par.linhas, 0)); if (!(nl >= 1)) nl = Math.max(1, Math.min(8, Math.floor((La - 2 * c.eS) / c.passo + 1e-9) + 1));
-    var bs = []; for (var i = 0; i < nl; i++) bs.push((nl - 1) / 2 * c.passo - i * c.passo);
-    if ((nl - 1) * c.passo + 2 * c.eS > La + 1e-6) res.avisos.push("As " + nl + " linhas não cabem na cantoneira de " + Math.round(La * 1000) + " mm com " + Math.round(c.eS * 1000) + " mm nas pontas");
-    var gTip = Math.max(A2 * 0.55, folga + c.eS);   /* furo da alma: a partir do canto (a face do pilar) */
-    var g = num(par.gage, cima5(gTip * 1000) / 1000);
-    if (g > A2 - c.eP + 1e-6) res.avisos.push("Gage " + Math.round(g * 1000) + " mm deixa menos que " + Math.round(c.eP * 1000) + " mm até a ponta da aba da cantoneira");
-    var pecas = [], boltsAlma = [], boltsPilar = [];
-    /* METÁLICA › L (14/10/2026): par.simples = CANTONEIRA SIMPLES (só a do lado +a da alma) */
-    (par.simples ? [1] : [1, -1]).forEach(function (sig) {
-      var ez = V().mul(mb.A, sig), ey = V().mul(d, -1), ex = V().cross(ey, ez);   /* ez = ex × ey */
-      var canto = V().add(Pf, V().mul(mb.A, sig * tw / 2));
-      var centro = V().add(V().add(canto, V().mul(ez, B2 / 2)), V().mul(ey, A2 / 2));
-      var org = V().sub(centro, V().mul(ex, La / 2));
-      var cx = M().perfil({ origem: org, ex: ex, ey: ey, perfil: Lp, L: La, papel: "Cantoneira de ligação", aco: par.aco || "ASTM A36", lig: res.lig });
-      if (cx.erro) return;
-      pecas.push(cx);
-      bs.forEach(function (b, k) {
-        var Pm = V().add(Pf, V().mul(mb.B, b));
-        if (sig === 1) boltsAlma.push({ P: V().add(V().add(Pm, V().mul(d, -g)), V().mul(mb.A, tw / 2 + ta)), D: V().mul(mb.A, -1), aperto: (par.simples ? 1 : 2) * ta + tw });
-        boltsPilar.push({ P: V().add(V().add(Pm, V().mul(mb.A, sig * (tw / 2 + g))), V().mul(d, -ta)), D: d, aperto: ta + fc.t });
-      });
-    });
-    if (pecas.length < (par.simples ? 1 : 2)) return erro("Não deu para montar as cantoneiras.");
-    /* os furos das próprias cantoneiras (perfil daqui: os furos moram na peça) */
-    pecas = pecas.map(function (cx) {
-      var mbL = M().membro(cx), fl = [];
-      boltsAlma.concat(boltsPilar).forEach(function (b) { M().furosDoEixo(mbL, b.P, b.D, 0, b.aperto).forEach(function (h) { var fx = N().furo(c.db, c.furo); fl.push({ face: h.face, x: h.x, y: h.y, db: c.db, d: fx.d, l: fx.l, tipo: fx.tipo }); }); });
-      var m = cx.metal, q = M().quadro(cx);
-      var nv = M().perfil({ origem: q.O, ex: q.X, ey: q.Y, perfil: m.perfil, L: m.L, furos: fl, papel: m.papel, aco: m.aco, lig: res.lig });
-      res.conferencia.push({ peca: "Cantoneira de ligação", avisos: conferirMembro(M().membro(nv), nv.metal.furos, "Cantoneira de ligação") });
-      return nv;
-    });
-    res.pecas = pecas;
-    /* a viga (alma) e o pilar (mesa/alma) — a viga JÁ na posição ajustada: os furos medem da referência, que não muda */
-    furosNosMembros(boltsAlma, [mb], c, res);
-    furosNosMembros(boltsPilar, [ma], c, res);
-    res.parafusos = boltCaixas(boltsAlma.concat(boltsPilar), c, res.lig);
-    res.resumo = (par.simples ? "Cantoneira simples " : "Cantoneira dupla ") + cat + " × " + Math.round(La * 1000) + " mm, " + boltsAlma.length + " parafusos " + c.id + " na alma e " + boltsPilar.length + " no pilar (folga " + r1(folga * 1000) + " mm)";
-    return fechar(res, c);
-  }
-
-  /* ============================================ 4. EMENDA POR COBREJUNTA
-   * par: { tAlma (m, partida 8 mm), tMesa (m, partida 12,5 mm), colunas
-   *        (por lado, partida 2), linhasAlma, gageMesa (m), folga (m, entre
-   *        as pontas, partida 10 mm), parafuso } */
-  function emendaCobrejunta(va, vb, par) {
-    par = par || {};
-    var ma = M().membro(va), mb2 = M().membro(vb); if (!ma || !mb2) return erro("Selecione as DUAS vigas da emenda — perfis de aço.");
-    if (!(ma.perfil.forma === "I" || ma.perfil.forma === "U")) return erro("Emenda por cobrejunta: perfil I ou U.");
-    if (Math.abs(V().dot(ma.X, mb2.X)) < 0.999) return erro("As vigas da emenda têm de ser colineares.");
-    var c = comuns(par), res = novoRes("emendaCobrejunta", par, [ma, mb2]);
-    /* as duas pontas que se encontram: o par de pontas mais próximas (as vigas são colineares — a distância à RETA não decide) */
-    var pa = null, pb = null, dmin = Infinity;
-    pontas(ma).forEach(function (x) { pontas(mb2).forEach(function (y) { var dd = V().len(V().sub(x.P, y.P)); if (dd < dmin) { dmin = dd; pa = x; pb = y; } }); });
-    var J = V().mul(V().add(pa.P, pb.P), 0.5), dir = pa.sai;
-    var gap = V().len(V().sub(pb.P, pa.P));
-    if (distReta(pb.P, ma.Pref, ma.X) > 0.003) return erro("As vigas não estão alinhadas (eixos desencontrados " + r1(distReta(pb.P, ma.Pref, ma.X) * 1000) + " mm).");
-    if (gap > 0.05) res.avisos.push("As pontas estão a " + r1(gap * 1000) + " mm uma da outra — confira a folga da emenda");
-    var p = ma.perfil, s = ma.s, d = s.alt, bf = s.larg, tw = num(p.tw, 0.006), tf = num(p.tf, 0.01), r = num(p.r, 0);
-    var tA = num(par.tAlma, 0.008), tM = num(par.tMesa, 0.0125), nc = Math.max(1, Math.round(num(par.colunas, 2))), ncA = Math.max(1, Math.round(num(par.colunasAlma, nc)));   /* METÁLICA › L: colunasAlma (padrão = colunas) */
-    var x1 = gap / 2 + c.eS, comp = 2 * (x1 + (nc - 1) * c.passo + c.eP), compA = 2 * (x1 + (ncA - 1) * c.passo + c.eP);   /* 27/12/2026: a tala da alma acompanha as colunas DELA (saía do tamanho da de mesa, com a borda longe dos furos) */
-    var Hw = baixo5((d - 2 * (tf + r) - 0.01) * 1000) / 1000;
-    var nr = Math.round(num(par.linhasAlma, 0)); if (!(nr >= 1)) nr = Math.max(1, Math.min(6, Math.floor((Hw - 2 * c.eP) / c.passo + 1e-9) + 1));
-    var bs = []; for (var i = 0; i < nr; i++) bs.push((nr - 1) / 2 * c.passo - i * c.passo);
-    var gf = num(par.gageMesa, cima5(Math.max(3 * c.db, Math.min(bf * 1000 - 2 * c.eP * 1000, 0.6 * bf * 1000))) / 1000);
-    if (gf / 2 - tw / 2 - r < c.pf.arr.d2 / 2000) res.avisos.push("Gage da mesa " + Math.round(gf * 1000) + " mm: a arruela encosta na concordância alma-mesa");
-    var xs = []; for (var k = 0; k < nc; k++) { xs.push(-(x1 + k * c.passo)); xs.push(x1 + k * c.passo); }
-    var xsA = []; for (var kA = 0; kA < ncA; kA++) { xsA.push(-(x1 + kA * c.passo)); xsA.push(x1 + kA * c.passo); }
-    var A = ma.A, B = ma.B, aW = p.forma === "U" ? -bf / 2 + tw / 2 : 0;
-    var bolts = [], placas = [];
-    /* alma: duas talas (lado +A e −A) */
-    var O1 = V().add(V().add(V().add(J, V().mul(dir, -compA / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW + tw / 2));
-    var O2 = V().add(V().add(V().add(J, V().mul(dir, -compA / 2)), V().mul(B, -Hw / 2)), V().mul(A, aW - tw / 2));
-    var nA = V().cross(dir, B);   /* deveria ser ±A */
-    var ladoP = V().dot(nA, A) > 0;
-    var pl1 = { O: O1, ex: ladoP ? dir : B, ey: ladoP ? B : dir, dx: ladoP ? compA : Hw, dy: ladoP ? Hw : compA };
-    var pl2 = { O: V().add(O2, V().mul(A, 0)), ex: ladoP ? B : dir, ey: ladoP ? dir : B, dx: ladoP ? Hw : compA, dy: ladoP ? compA : Hw };
-    xsA.forEach(function (x) { bs.forEach(function (b) { bolts.push({ P: V().add(V().add(V().add(J, V().mul(dir, x)), V().mul(B, b)), V().mul(A, aW + tw / 2 + tA)), D: V().mul(A, -1), aperto: 2 * tA + tw, grupo: "alma" }); }); });
-    /* mesas: talas por FORA (em cima e embaixo) */
-    var nT = V().cross(A, dir), cimaP = V().dot(nT, B) > 0;
-    var Ot = V().add(V().add(V().add(J, V().mul(dir, -comp / 2)), V().mul(A, -bf / 2)), V().mul(B, d / 2));
-    var Ob = V().add(V().add(V().add(J, V().mul(dir, -comp / 2)), V().mul(A, -bf / 2)), V().mul(B, -d / 2));
-    var plT = { O: Ot, ex: cimaP ? A : dir, ey: cimaP ? dir : A, dx: cimaP ? bf : comp, dy: cimaP ? comp : bf };
-    var plB = { O: Ob, ex: cimaP ? dir : A, ey: cimaP ? A : dir, dx: cimaP ? comp : bf, dy: cimaP ? bf : comp };
-    xs.forEach(function (x) {
-      [-gf / 2, gf / 2].forEach(function (a) {
-        var base = V().add(V().add(J, V().mul(dir, x)), V().mul(A, a + 0));
-        bolts.push({ P: V().add(base, V().mul(B, d / 2 + tM)), D: V().mul(B, -1), aperto: tM + tf, grupo: "mesaT" });
-        bolts.push({ P: V().add(base, V().mul(B, -d / 2 - tM)), D: B, aperto: tM + tf, grupo: "mesaB" });
-      });
-    });
-    function placa(pl, tt, papel, grupo, lado) {
-      /* espessura para FORA do perfil: o eixo normal da tala tem de apontar para fora */
-      var nrm = V().cross(pl.ex, pl.ey), ex = pl.ex, ey = pl.ey, dx = pl.dx, dy = pl.dy;
-      if (V().dot(nrm, lado) < 0) { ex = pl.ey; ey = pl.ex; dx = pl.dy; dy = pl.dx; }
-      var uv = bolts.filter(function (b) { return b.grupo === grupo; }).map(function (b) { return uvDe(pl.O, ex, ey, b.P); });
-      var cx = M().chapa({ origem: pl.O, ex: ex, ey: ey, t: tt, ret: { L: dx, B: dy }, papel: papel, aco: par.aco || "ASTM A36", lig: res.lig, furos: uv.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-      if (!cx.erro) placas.push(cx);
-    }
-    placa(pl1, tA, "Tala da alma", "alma", A);
-    placa(pl2, tA, "Tala da alma", "alma", V().mul(A, -1));
-    placa(plT, tM, "Tala da mesa", "mesaT", B);
-    placa(plB, tM, "Tala da mesa", "mesaB", V().mul(B, -1));
-    /* as talas do lado −A e de baixo: a origem está na face; a espessura vai para fora — os furos projetados no plano da face servem */
-    if (placas.length < 4) return erro("Não deu para montar as talas da emenda.");
-    res.pecas = placas;
-    furosNosMembros(bolts, [ma, mb2], c, res);
-    res.parafusos = boltCaixas(bolts.map(function (b) {
-      /* o parafuso da tala de −A/baixo nasce na face externa da tala */
-      return b;
-    }), c, res.lig);
-    res.resumo = "Emenda por cobrejunta: talas da alma " + Math.round(compA * 1000) + " × " + Math.round(Hw * 1000) + " × " + r1(tA * 1000) + " mm (2), talas das mesas " + Math.round(comp * 1000) + " × " + Math.round(bf * 1000) + " × " + r1(tM * 1000) + " mm (2), " + bolts.length + " parafusos " + c.id;
-    return fechar(res, c);
-  }
-
-  /* ================================================== 5. CLIP DE TERÇA
-   * par: { cat (partida L76X76X6.4), terca2 (a terça vizinha, colinear,
-   *        que termina na mesma viga — o clip serve as duas), parafusos
-   *        (por terça, partida 2), parafuso (partida M12), altura (m, do pé
-   *        da terça ao furo) }
-   * Terça PASSANTE (a viga cruza longe das pontas): parafusos centrados no
-   * cruzamento. Terça que TERMINA na viga: parafusos a partir da ponta. */
-  function fechoRetas(P1, D1, P2, D2) {
-    var w = V().sub(P1, P2), a = V().dot(D1, D1), b = V().dot(D1, D2), cc = V().dot(D2, D2), d = V().dot(D1, w), e = V().dot(D2, w), den = a * cc - b * b;
-    if (Math.abs(den) < 1e-12) return null;
-    var s = (b * e - cc * d) / den, t = (a * e - b * d) / den;
-    return { s: s, t: t, P: V().add(P1, V().mul(D1, s)), Q: V().add(P2, V().mul(D2, t)) };
-  }
-  function clipTerca(terca, viga, par) {
-    par = par || {};
-    var mt = M().membro(terca), mv = M().membro(viga); if (!mt || !mv) return erro("Selecione a TERÇA e a VIGA de cobertura — perfis de aço.");
-    var mt2 = par.terca2 ? M().membro(par.terca2) : null;
-    var c = comuns({ parafuso: par.parafuso || "M12", classe: par.classe, borda: par.borda, passo: par.passo });
-    var res = novoRes("clipTerca", par, mt2 ? [mt, mt2, mv] : [mt, mv]);
-    var cat = par.cat || "L76X76X6.4", Lp = Aco() ? Aco().paraPerfil(cat) : null; if (!Lp || Lp.forma !== "L") return erro("Cantoneira não encontrada no catálogo: " + cat + ".");
-    var fr = fechoRetas(mt.Pref, mt.X, mv.Pref, mv.X); if (!fr) return erro("A terça e a viga são paralelas — não se cruzam.");
-    var xT = fr.s, tolF = 0.06;
-    if (xT < mt.xOff - tolF || xT > mt.xOff + mt.L + tolF) return erro("A terça não passa por cima desta viga.");
-    var fw = M().faces(mt.perfil).filter(function (f) { return f.face === "v"; })[0]; if (!fw) return erro("A terça precisa de alma plana (U, I, L ou chata).");
-    var aFora = fw.meio - fw.t / 2, bPe = -mt.s.alt / 2;
-    var canto = M().membroPonto(mt, xT, aFora, bPe);
-    /* a terça encosta na mesa de cima da viga? */
-    var topoV = M().membroPonto(mv, fr.t, 0, mv.s.alt / 2), folgaApoio = V().dot(V().sub(canto, topoV), mv.B);
-    if (Math.abs(folgaApoio) > 0.01) res.avisos.push("A terça está a " + r1(folgaApoio * 1000) + " mm da mesa de cima da viga — o clip foi posto no pé da terça");
-    var A2 = Lp.a, B2 = Lp.b, ta = Lp.t, np = Math.max(1, Math.round(num(par.parafusos, 2)));
-    var h = num(par.altura, cima5(Math.max(A2 * 0.55, c.eP + ta) * 1000) / 1000);
-    if (h > A2 - c.eP + 1e-6) res.avisos.push("Furo a " + Math.round(h * 1000) + " mm do pé: menos de " + Math.round(c.eP * 1000) + " mm até a ponta da aba do clip");
-    /* os parafusos de cada terça, como posição ao longo do eixo da terça 1 (s, a partir do cruzamento) */
-    var ss = [];
-    [mt, mt2].forEach(function (m) {
-      if (!m) return;
-      var frm = fechoRetas(m.Pref, m.X, mv.Pref, mv.X); if (!frm) return;
-      var x = frm.s, x0 = m.xOff, x1 = m.xOff + m.L, sgn = V().dot(m.X, mt.X) >= 0 ? 1 : -1, lst = [];
-      var meio = x > x0 + c.eS + (np - 1) * c.passo + 0.05 && x < x1 - c.eS - (np - 1) * c.passo - 0.05;
-      if (meio) for (var k = 0; k < np; k++) lst.push(x + (k - (np - 1) / 2) * c.passo);
-      else { var pIni = Math.abs(x - x0) < Math.abs(x - x1), xp = pIni ? x0 : x1, dd = pIni ? 1 : -1; for (var k2 = 0; k2 < np; k2++) lst.push(xp + dd * (c.eS + k2 * c.passo)); }
-      lst.forEach(function (xx) { ss.push({ s: (xx - x) * sgn, m: m }); });
-    });
-    var smin = Math.min.apply(null, ss.map(function (q) { return q.s; })) - c.eS, smax = Math.max.apply(null, ss.map(function (q) { return q.s; })) + c.eS;
-    var La = num(par.comprimento, Math.max(smax - smin, 0.06));
-    var sMeio = (smin + smax) / 2;
-    var ez = V().mul(mt.A, -1), ey = mt.B, ex = V().cross(ey, ez);
-    var centro = V().add(V().add(V().add(canto, V().mul(mt.X, sMeio)), V().mul(ez, B2 / 2)), V().mul(ey, A2 / 2)), org = V().sub(centro, V().mul(ex, La / 2));
-    var bolts = ss.map(function (q) { return { P: V().add(V().add(V().add(canto, V().mul(mt.X, q.s)), V().mul(mt.B, h)), V().mul(ez, ta)), D: mt.A, aperto: ta + fw.t, m: q.m }; });
-    var cx = M().perfil({ origem: org, ex: ex, ey: ey, perfil: Lp, L: La, papel: "Clip de terça", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: viga.id,
-      solda: solda(pernaMin(ta, num(mv.perfil.tf, ta)), "ambos", 2 * La, false) });
-    if (cx.erro) return erro(cx.erro);
-    var mbL = M().membro(cx), fl = [];
-    bolts.forEach(function (b) { M().furosDoEixo(mbL, b.P, b.D, 0, b.aperto).forEach(function (hh) { var fx = N().furo(c.db, c.furo); fl.push({ face: hh.face, x: hh.x, y: hh.y, db: c.db, d: fx.d, l: fx.l, tipo: fx.tipo }); }); });
-    var q = M().quadro(cx);
-    cx = M().perfil({ origem: q.O, ex: q.X, ey: q.Y, perfil: Lp, L: La, furos: fl, papel: "Clip de terça", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: viga.id, solda: cx.metal.solda });
-    res.conferencia.push({ peca: "Clip de terça", avisos: conferirMembro(M().membro(cx), cx.metal.furos, "Clip de terça") });
-    res.pecas.push(cx);
-    [mt, mt2].forEach(function (m) { if (m) furosNosMembros(bolts.filter(function (b) { return b.m === m; }), [m], c, res); });
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    res.resumo = "Clip de terça " + cat + " × " + Math.round(La * 1000) + " mm soldado na viga, " + bolts.length + " parafuso(s) " + c.id + " na alma da terça" + (mt2 ? " (2 terças)" : "");
-    return fechar(res, c);
-  }
-
-  /* =========================================== 6/7. CHAPA GUSSET (comum)
-   * A barra encosta a face (a aba da cantoneira, a alma do U, a chata) no
-   * plano da chapa; os parafusos correm no gage, a partir da ponta. */
-  function faceNoPlano(mb, nP) {
-    var me = null;
-    M().faces(mb.perfil).forEach(function (f) {
-      var ax = f.n === "a" ? mb.A : mb.B, k = Math.abs(V().dot(ax, nP));
-      if (k > 0.95 && (!me || Math.abs(f.meio) > Math.abs(me.f.meio) - 1e-9)) me = { f: f, ax: ax };
-    });
-    if (!me) return null;
-    /* o lado de FORA da face (a chapa encosta por fora): para L, a aba fica no lado −eixo */
-    var f = me.f, out = f.meio - f.t / 2, sinal = -1;
-    if (f.meio > 1e-9) { out = f.meio + f.t / 2; sinal = 1; }
-    if (mb.perfil.forma === "ret" || mb.perfil.forma === "circ") { out = -f.t / 2; sinal = -1; }
-    return { face: f, ax: me.ax, out: out, nOut: V().mul(me.ax, sinal), gage: mb.perfil.forma === "L" ? Math.max(f.larg * 0.55, 0) : f.larg / 2 };
-  }
-  /* parafusos de UMA barra no gusset: n a partir da ponta (ou centrados em xMeio, barra contínua) */
-  function boltsBarra(mb, fn, xs, tG) {
-    return xs.map(function (x) {
-      var aa = fn.face.n === "a" ? fn.out : fn.face.y0 + fn.gage, bb = fn.face.n === "b" ? fn.out : fn.face.y0 + fn.gage;
-      var Pc = M().membroPonto(mb, x, aa, bb);   /* no plano de contato */
-      return { P: V().sub(Pc, V().mul(fn.nOut, fn.face.t)), D: fn.nOut, aperto: fn.face.t + tG, Pc: Pc };
-    });
-  }
-  function xsDaPonta(mb, qual, n, c) {
-    var o = [], x0 = qual === "fim" ? mb.xOff + mb.L : mb.xOff, sg = qual === "fim" ? -1 : 1;
-    for (var k = 0; k < n; k++) o.push(x0 + sg * (c.eS + k * c.passo));
-    return o;
-  }
-  function gussetContorno(uvs, eP, extra) {
-    var pts = [];
-    uvs.forEach(function (q) { pts = pts.concat(octo(q, eP)); });
-    return casca(pts.concat(extra || []));
-  }
-
-  /* 6. CONTRAVENTAMENTO: diagonal → apoio (pilar/viga), gusset soldado no apoio
-   * par: { t (m, partida 9,5 mm), parafusos (partida 2), parafuso, folga
-   *        (m, da ponta da diagonal à face do apoio, partida 20 mm), ajustar } */
-  function contraventamento(diag, apoio, par) {
-    par = par || {};
-    var md = M().membro(diag), ms = M().membro(apoio); if (!md || !ms) return erro("Selecione a DIAGONAL e o APOIO (pilar ou viga) — perfis de aço.");
-    var c = comuns(par), res = novoRes("contraventamento", par, [md, ms]);
-    var nP0 = V().cross(md.X, ms.X); if (V().len(nP0) < 0.05) return erro("A diagonal é paralela ao apoio.");
-    var nP = V().unit(nP0), fn = faceNoPlano(md, nP); if (!fn) return erro("A diagonal precisa de uma aba plana no plano do contraventamento (cantoneira, U, chata) — gire a peça.");
-    var tG = num(par.t, 0.0095), n = Math.max(1, Math.round(num(par.parafusos, 2)));
-    var pt = pontaPerto(md, ms);
-    /* direção, no plano, do apoio para a ponta da diagonal; a face do apoio que olha para lá */
-    var w0 = V().cross(fn.nOut, ms.X), wv = V().unit(w0); if (V().dot(wv, V().sub(pt.P, ms.Pref)) - V().dot(wv, V().mul(ms.X, V().dot(V().sub(pt.P, ms.Pref), ms.X))) < 0) wv = V().mul(wv, -1);
-    var eB = Math.abs(V().dot(wv, ms.B)), eA = Math.abs(V().dot(wv, ms.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? ms.B : ms.A, sg = V().dot(ax, wv) > 0 ? 1 : -1;
-    var fcS = null; M().faces(ms.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fcS || sg * f.meio > sg * fcS.meio) fcS = f; });
-    var faceOut = fcS ? fcS.meio + sg * fcS.t / 2 : sg * (eixo === "b" ? ms.s.alt : ms.s.larg) / 2;
-    /* a ponta da diagonal recua até `folga` + meia seção da face do apoio */
-    var Qs = V().add(ms.Pref, V().mul(ax, faceOut)), dist = V().dot(V().sub(pt.P, Qs), V().mul(ax, sg)), cosA = Math.abs(V().dot(pt.sai, ax));
-    var folga = num(par.folga, 0.02), quer = folga + Math.max(md.s.alt, md.s.larg) / 2 * Math.sqrt(Math.max(0, 1 - cosA * cosA));
-    if (par.ajustar !== false && cosA > 0.05) {
-      var delta = (dist - quer) / cosA;
-      var aj = ajustarPonta(md, pt.qual, delta); if (aj) md = aplicarAjuste(res, md, aj);
-    }
-    var xs = xsDaPonta(md, pt.qual, n, c), bolts = boltsBarra(md, fn, xs, tG);
-    /* o gusset: plano de contato, eixo u ao longo do apoio, v = do apoio para a diagonal */
-    var nG = fn.nOut, Pc0 = bolts[0].Pc, u = V().unit(V().sub(ms.X, V().mul(nG, V().dot(ms.X, nG)))), vv = V().cross(nG, u);
-    if (V().dot(vv, wv) < 0) { u = V().mul(u, -1); vv = V().cross(nG, u); }
-    /* origem: no plano de contato, sobre a face do apoio, na altura do parafuso mais próximo */
-    var dFace = V().dot(V().sub(Pc0, Qs), ax) * sg, O = V().sub(Pc0, V().mul(vv, dFace / Math.max(1e-6, V().dot(vv, V().mul(ax, sg)))));
-    var uvs = bolts.map(function (b) { return uvDe(O, u, vv, b.Pc); });
-    var us = uvs.map(function (q) { return q[0]; }), umin = Math.min.apply(null, us) - c.eP * 1.2, umax = Math.max.apply(null, us) + c.eP * 1.2;
-    var C = gussetContorno(uvs, c.eP, [[umin, 0], [umax, 0]]);
-    /* desloca para u,v ≥ 0 (origem no canto) */
-    var mu = Math.min.apply(null, C.map(function (q) { return q[0]; })), mv = Math.min.apply(null, C.map(function (q) { return q[1]; }));
-    var O2 = V().add(V().add(O, V().mul(u, mu)), V().mul(vv, mv));
-    C = C.map(function (q) { return [q[0] - mu, q[1] - mv]; }); uvs = uvs.map(function (q) { return [q[0] - mu, q[1] - mv]; });
-    var compSolda = umax - umin;
-    var g = M().chapa({ origem: O2, ex: u, ey: vv, t: tG, contorno: C, papel: "Chapa gusset", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id,
-      solda: solda(pernaMin(tG, fcS ? fcS.t : tG), "ambos", compSolda, false), furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-    if (g.erro) return erro(g.erro);
-    /* a espessura do gusset vai para FORA da diagonal (nG): se ex × ey = −nG, a chapa está do lado errado */
-    if (V().dot(V().cross(u, vv), nG) < 0) res.avisos.push("Gusset: conferir o lado da chapa");
-    if (fcS && fcS.n === "b") {
-      var off = V().dot(V().sub(Pc0, ms.Pref), ms.A);
-      if (Math.abs(off) + tG > ms.s.larg / 2 + 1e-6) res.avisos.push("O gusset sai da largura da mesa do apoio (" + r1(Math.abs(off) * 1000) + " mm do eixo) — confira a excentricidade");
-    }
-    res.pecas.push(g);
-    furosNosMembros(bolts, [md], c, res);
-    if (res.furos[diag.id] == null && res.furos[md.id]) res.furos[diag.id] = res.furos[md.id];
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    res.resumo = "Contraventamento: chapa gusset " + r1(tG * 1000) + " mm soldada no apoio (" + r1(compSolda * 1000) + " mm de solda, 2 lados), " + n + " parafuso(s) " + c.id + " na diagonal";
-    return fechar(res, c);
-  }
-
-  /* 7. NÓ DE TRELIÇA: várias barras, um gusset aparafusado em todas
-   * par: { t (m, partida 9,5 mm), parafusos (por barra, partida 2), parafuso } */
-  /* SIMULAÇÃO S2 (14/10/2026) — CONTRAVENTAMENTO EM BARRA REDONDA: a barra recua da ponta até fora do apoio e leva
-     uma CHAPA DE APOIO perpendicular a ela, com o furo da barra (rosca, arruela biselada, porca e contraporca), soldada
-     no apoio. Desenho esquemático da tipologia "contravento-barra-redonda" (js/acoligtipos.js) — antes ela era só
-     dimensionada (sem desenho) e o "Ligar todos os nós" pulava as diagonais do X.
-     par = { d (mm, a barra), b (mm, lado da chapa), t (m, espessura), lig } */
-  function barraRedonda(diag, apoio, par) {
-    par = par || {};
-    var md = M().membro(diag), ms = M().membro(apoio); if (!md || !ms) return erro("Selecione a BARRA REDONDA e o APOIO (pilar ou viga) — perfis de aço.");
-    var res = novoRes("barraRedonda", par, [md, ms]);
-    var pt = pontaPerto(md, ms), sai = pt.sai, dB = num(par.d, Math.max(md.s.alt, md.s.larg) * 1000), b = Math.max(num(par.b, 0), 3 * dB + 20) / 1000, t = num(par.t, 0.0125);
-    /* recuo: a chapa fica fora da seção do apoio, na linha da barra */
-    var cosA = Math.abs(V().dot(sai, ms.X)), recuo = (Math.max(ms.s.alt, ms.s.larg) / 2 + 0.01) / Math.max(0.2, Math.sqrt(Math.max(0, 1 - cosA * cosA))) + t;
-    if (par.ajustar !== false) { var aj = ajustarPonta(md, pt.qual, -recuo); if (aj) md = aplicarAjuste(res, md, aj); }
-    var P = pontas(md).filter(function (q) { return q.qual === pt.qual; })[0].P;
-    var ref = Math.abs(sai[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], ex = V().unit(V().cross(sai, ref)), ey = V().cross(sai, ex);
-    var O = V().sub(V().sub(P, V().mul(ex, b / 2)), V().mul(ey, b / 2));
-    var g = M().chapa({ origem: O, ex: ex, ey: ey, t: t, ret: { L: b, B: b }, papel: "Chapa de apoio do tirante", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id,
-      solda: solda(pernaMin(t, t), "ambos", b, false), furos: [{ u: b / 2, v: b / 2, db: dB, tipo: "padrao" }] });
-    if (g.erro) return erro(g.erro);
-    res.pecas.push(g);
-    res.avisos.push("Desenho esquemático: chapa de apoio perpendicular à barra; a solda no apoio, a arruela biselada, a porca e a contraporca vão no detalhe de fabricação.");
-    res.ok = true; res.resumo = "Barra redonda Ø " + r1(dB) + " mm: chapa de apoio " + Math.round(b * 1000) + " × " + Math.round(b * 1000) + " × " + r1(t * 1000) + " mm com furo, arruela biselada, porca e contraporca";
-    return res;
-  }
-  function noTrelica(barras, par) {
-    par = par || {};
-    var mbs = arr(barras).map(function (b) { return M().membro(b); });
-    if (mbs.length < 2 || mbs.some(function (m) { return !m; })) return erro("Selecione 2 ou mais barras de aço que chegam no nó.");
-    var c = comuns(par), res = novoRes("noTrelica", par, mbs);
-    /* o nó: o ponto mais perto de todos os eixos (mínimos quadrados) */
-    var Mx = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], bv = [0, 0, 0];
-    mbs.forEach(function (m) { var d = m.X, p = m.Pref; for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) { var k = (i === j ? 1 : 0) - d[i] * d[j]; Mx[i][j] += k; bv[i] += k * p[j]; } });
-    var no = resolver3(Mx, bv); if (!no) return erro("As barras são paralelas — não há nó.");
-    var nP = null; for (var i2 = 1; i2 < mbs.length && !nP; i2++) { var cr = V().cross(mbs[0].X, mbs[i2].X); if (V().len(cr) > 0.05) nP = V().unit(cr); }
-    if (!nP) return erro("As barras são paralelas — não há nó.");
-    mbs.forEach(function (m, k) { if (Math.abs(V().dot(m.X, nP)) > 0.02) res.avisos.push("Barra " + (k + 1) + " fora do plano da treliça (" + r1(Math.asin(Math.min(1, Math.abs(V().dot(m.X, nP)))) * 180 / Math.PI) + "°)"); });
-    var fn0 = faceNoPlano(mbs[0], nP); if (!fn0) return erro("A barra 1 precisa de aba plana no plano da treliça.");
-    var nG = fn0.nOut, tG = num(par.t, 0.0095), n = Math.max(1, Math.round(num(par.parafusos, 2)));
-    var planoRef = V().dot(boltsBarra(mbs[0], fn0, [mbs[0].xOff + mbs[0].L / 2], tG)[0].Pc, nG);
-    /* cada barra: CONTÍNUA (o nó cai no meio dela — banzo passante: parafusos
-       centrados) ou de PONTA (diagonal, montante: a ponta RECUA do nó até não
-       encostar nas outras barras, e os parafusos não podem chegar a menos de
-       3 db dos de outra barra — o recuo cresce de 10 em 10 mm até caber) */
-    var info = [];
-    mbs.forEach(function (m, k) {
-      var fn = faceNoPlano(m, nP); if (!fn) { res.avisos.push("Barra " + (k + 1) + ": sem aba no plano da treliça — ficou sem parafuso"); return; }
-      if (V().dot(fn.nOut, nG) < 0) res.avisos.push("Barra " + (k + 1) + ": a aba está do outro lado do plano — vire a cantoneira");
-      fn.nOut = nG;
-      var dx = V().dot(V().sub(no, m.Pref), m.X), x0 = m.xOff, x1 = m.xOff + m.L, folgaFim = c.eS + (n - 1) * c.passo;
-      var perp = V().unit(V().cross(nG, m.X)), larg = Math.abs(V().dot(perp, m.A)) * m.s.larg + Math.abs(V().dot(perp, m.B)) * m.s.alt;
-      var cont = dx > x0 + folgaFim + 0.05 && dx < x1 - folgaFim - 0.05, qual = Math.abs(dx - x0) < Math.abs(dx - x1) ? "ini" : "fim";
-      info.push({ m: m, k: k, fn: fn, dx: dx, cont: cont, qual: qual, dir: qual === "ini" ? 1 : -1, larg: larg, recuo: 0 });
-    });
-    info.forEach(function (a) {
-      if (a.cont) return;
-      info.forEach(function (b) {
-        if (b === a) return;
-        var cs = Math.abs(V().dot(a.m.X, b.m.X)), sn = Math.sqrt(Math.max(0, 1 - cs * cs));
-        var r = sn < 0.1 ? 0.005 : (b.larg / 2 + 0.01) / sn + (a.larg / 2) * cs / sn;
-        if (r > a.recuo) a.recuo = r;
-      });
-    });
-    function xsDe(a) {
-      var xs = [];
-      if (a.cont) { for (var q = 0; q < n; q++) xs.push(a.dx + (q - (n - 1) / 2) * c.passo); }
-      else for (var q2 = 0; q2 < n; q2++) xs.push(a.dx + a.dir * (a.recuo + c.eS + q2 * c.passo));
-      return xs;
-    }
-    var todos = [];
-    for (var it = 0; it < 60; it++) {
-      todos = [];
-      info.forEach(function (a) { boltsBarra(a.m, a.fn, xsDe(a), tG).forEach(function (b) { b.mb = a.m; b.inf = a; todos.push(b); }); });
-      var bate = null;
-      for (var i3 = 0; i3 < todos.length && !bate; i3++) for (var j3 = i3 + 1; j3 < todos.length; j3++) {
-        if (todos[i3].inf === todos[j3].inf) continue;
-        if (V().len(V().sub(todos[i3].Pc, todos[j3].Pc)) < 3 * c.db / 1000 - 1e-6) { bate = [todos[i3].inf, todos[j3].inf]; break; }
-      }
-      if (!bate) break;
-      bate.forEach(function (a) { if (!a.cont) a.recuo += 0.01; });
-      if (bate[0].cont && bate[1].cont) { res.avisos.push("Duas barras contínuas com parafusos a menos de 3 db no nó — confira"); break; }
-    }
-    /* a ponta da barra vai para o recuo (encurta ou estica): os furos medem da referência, não mudam */
-    info.forEach(function (a) {
-      if (a.cont || par.ajustar === false) return;
-      var xEnd = a.qual === "ini" ? a.m.xOff : a.m.xOff + a.m.L, xQuer = a.dx + a.dir * a.recuo;
-      var delta = a.qual === "ini" ? xEnd - xQuer : xQuer - xEnd;
-      var aj = ajustarPonta(a.m, a.qual, delta); if (aj) aplicarAjuste(res, a.m, aj);
-    });
-    todos.forEach(function (b) { var dz = V().dot(b.Pc, nG) - planoRef; if (Math.abs(dz) > 0.002) res.avisos.push("Barra " + (b.inf.k + 1) + ": a aba fica a " + r1(dz * 1000) + " mm do plano do gusset"); });
-    if (!todos.length) return erro("Nenhuma barra ficou com parafuso.");
-    var u = V().unit(V().sub(mbs[0].X, V().mul(nG, V().dot(mbs[0].X, nG)))), vv = V().cross(nG, u);
-    var O = V().add(no, V().mul(nG, planoRef - V().dot(no, nG)));
-    var uvs = todos.map(function (b) { return uvDe(O, u, vv, b.Pc); });
-    /* nó no APOIO (treliça chegando no pilar): o gusset vai até a face do apoio e é soldado nela */
-    var extra = octo([0, 0], c.eP), ms = par.apoio ? M().membro(par.apoio) : null, compSolda = 0, fcS = null;
-    if (ms) {
-      var wv = V().cross(nG, ms.X); if (V().len(wv) < 0.05) return erro("O apoio é perpendicular ao plano da treliça.");
-      wv = V().unit(wv); var rel = V().sub(no, ms.Pref); if (V().dot(wv, rel) < 0) wv = V().mul(wv, -1);
-      var eixo = Math.abs(V().dot(wv, ms.B)) >= Math.abs(V().dot(wv, ms.A)) ? "b" : "a", ax = eixo === "b" ? ms.B : ms.A, sg = V().dot(ax, wv) > 0 ? 1 : -1;
-      M().faces(ms.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fcS || sg * f.meio > sg * fcS.meio) fcS = f; });
-      var axn = V().mul(ax, sg), Qs = V().add(ms.Pref, V().mul(ax, fcS ? fcS.meio + sg * fcS.t / 2 : sg * ms.s.alt / 2));
-      var k0 = V().dot(V().sub(O, Qs), axn), ku = V().dot(u, axn), kv = V().dot(vv, axn);
-      /* a reta da face no plano (u, v): k0 + ku·u + kv·v = 0; a direção dela é (−kv, ku) */
-      var dl = [-kv, ku], nd = Math.sqrt(dl[0] * dl[0] + dl[1] * dl[1]); dl = [dl[0] / nd, dl[1] / nd];
-      var p0 = [-k0 * ku / (ku * ku + kv * kv), -k0 * kv / (ku * ku + kv * kv)];
-      var ts = uvs.map(function (q) { return (q[0] - p0[0]) * dl[0] + (q[1] - p0[1]) * dl[1]; });
-      var t0 = Math.min.apply(null, ts) - c.eP * 1.2, t1 = Math.max.apply(null, ts) + c.eP * 1.2;
-      extra = [[p0[0] + dl[0] * t0, p0[1] + dl[1] * t0], [p0[0] + dl[0] * t1, p0[1] + dl[1] * t1]];
-      compSolda = t1 - t0;
-    }
-    var C = gussetContorno(uvs, c.eP, extra);
-    var mu = Math.min.apply(null, C.map(function (q) { return q[0]; })), mv = Math.min.apply(null, C.map(function (q) { return q[1]; }));
-    var O2 = V().add(V().add(O, V().mul(u, mu)), V().mul(vv, mv));
-    C = C.map(function (q) { return [q[0] - mu, q[1] - mv]; }); uvs = uvs.map(function (q) { return [q[0] - mu, q[1] - mv]; });
-    var g = M().chapa({ origem: O2, ex: u, ey: vv, t: tG, contorno: C, papel: "Gusset de nó", aco: par.aco || "ASTM A36", lig: res.lig, furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }),
-      soldadaEm: ms ? par.apoio.id : null, solda: ms ? solda(pernaMin(tG, fcS ? fcS.t : tG), "ambos", compSolda, false) : null });
-    if (g.erro) return erro(g.erro);
-    res.pecas.push(g);
-    mbs.forEach(function (m) { furosNosMembros(todos.filter(function (b) { return b.mb === m; }), [m], c, res); });
-    res.parafusos = boltCaixas(todos, c, res.lig);
-    res.resumo = "Nó de treliça: gusset " + r1(tG * 1000) + " mm, " + mbs.length + " barras, " + todos.length + " parafusos " + c.id;
-    return fechar(res, c);
-  }
-  function resolver3(A, b) {
-    var m = A.map(function (l, i) { return l.concat([b[i]]); });
-    for (var c = 0; c < 3; c++) {
-      var p = c; for (var r = c + 1; r < 3; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
-      if (Math.abs(m[p][c]) < 1e-10) return null;
-      var t = m[c]; m[c] = m[p]; m[p] = t;
-      for (var r2 = 0; r2 < 3; r2++) if (r2 !== c) { var f = m[r2][c] / m[c][c]; for (var k = c; k < 4; k++) m[r2][k] -= f * m[c][k]; }
-    }
-    return [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]];
-  }
-
-  /* ===================================================== 8. ENRIJECEDOR
-   * Chapas no plano da seção, soldadas na alma e nas mesas de um perfil I/U.
-   * par: { x (m, do início da barra; vazio = no meio), t (m, partida 8 mm),
-   *        lados ("ambos" | "um"), chanfro (m, partida = raio + 5 mm: livra a
-   *        concordância alma-mesa) } */
-  function enrijecedor(membro, par) {
-    par = par || {};
-    var mb = M().membro(membro); if (!mb || !(mb.perfil.forma === "I" || mb.perfil.forma === "U")) return erro("Selecione um pilar ou viga de perfil I ou U.");
-    var res = novoRes("enrijecedor", par, [mb]), p = mb.perfil, d = mb.s.alt, bf = mb.s.larg, tw = num(p.tw, 0.006), tf = num(p.tf, 0.01), r = num(p.r, 0);
-    var t = num(par.t, 0.008), x = mb.xOff + num(par.x, mb.L / 2), ch = num(par.chanfro, r + 0.005), H = d - 2 * tf;
-    var lados = par.lados === "um" ? [1] : (p.forma === "U" ? [1] : [1, -1]);
-    var aW = p.forma === "U" ? -bf / 2 + tw / 2 : 0;
-    lados.forEach(function (sg) {
-      var W = p.forma === "U" ? bf - tw : (bf - tw) / 2;
-      if (!(W > 0.01 && H > 0.02)) return;
-      var ex = V().mul(mb.A, sg), ey = mb.B;   /* ex × ey = −sg·X: a espessura vai para trás; a origem fica meio t à frente */
-      var O = M().membroPonto(mb, x + sg * t / 2, aW + sg * tw / 2, -(d / 2 - tf));
-      var C = [[0, 0], [W, 0], [W, H], [0, H]];
-      var cx = M().chapa({ origem: O, ex: ex, ey: ey, t: t, contorno: C, chanfros: ch > 0 ? [{ i: 0, c: ch }, { i: 3, c: ch }] : [], papel: "Enrijecedor", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: membro.id,
-        solda: solda(pernaMin(t, Math.min(tw, tf)), "ambos", 2 * (W - ch) + (H - 2 * ch), false) });
-      if (!cx.erro) res.pecas.push(cx);
-    });
-    if (!res.pecas.length) return erro("O perfil não tem espaço para o enrijecedor.");
-    res.resumo = res.pecas.length + " enrijecedor(es) #" + r1(t * 1000) + " mm a " + r1((x - mb.xOff) * 1000) + " mm do início, soldados na alma e nas mesas (chanfro " + r1(ch * 1000) + " mm)";
-    return fechar(res, {});
-  }
-
-  /* =========================================== 9. CHAPA SIMPLES DE CISALHAMENTO
-   * METÁLICA › L (14/10/2026, js/acoligsugere.js). Chapa soldada no apoio (mesa ou alma do pilar, alma da viga
-   * principal), paralela à alma da viga, do lado +a; uma linha vertical de parafusos na alma.
-   * par: { t (m, partida 9,5 mm), parafuso, linhas, a (m, da face do apoio à linha de parafusos, partida 75 mm),
-   *        altura (m, da chapa; vazio = pelas linhas), largura (m; vazio = a + borda), folga (m, partida 12,7 mm),
-   *        ajustar } */
-  function chapaSimples(viga, apoio, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(apoio); if (!mb || !ma) return erro("Selecione a VIGA e o APOIO (pilar ou viga principal) — perfis de aço.");
-    if (viga.id === apoio.id) return erro("A viga e o apoio são a mesma peça.");
-    var c = comuns(par), res = novoRes("chapaSimples", par, [mb, ma]);
-    var pt = pontaPerto(mb, ma), d = pt.sai, folga = num(par.folga, 0.0127), t = num(par.t, 0.0095), a = num(par.a, 0.075);
-    var eB = Math.abs(V().dot(d, ma.B)), eA = Math.abs(V().dot(d, ma.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? ma.B : ma.A, sg = V().dot(ax, d) < 0 ? 1 : -1;
-    var fc = null, sStar, Dpass = 0, tw0 = num(mb.perfil.tw, 0.006);
-    if (ma.perfil && ma.perfil.forma === "tubo-circ") {
-      /* M2 (1.2.145): pilar TUBULAR circular — a chapa (no plano da alma da viga, afastada tw/2 + t/2 do eixo) encosta na superfície do
-         tubo a √(R² − e²) do eixo; a parede é a "face" (espessura t0) */
-      var R0 = num(ma.perfil.D, num(ma.perfil.d, 0.2)) / 2, t0 = num(ma.perfil.t, 0.006), eo = tw0 / 2 + t / 2, rel = V().sub(pt.P, ma.Pref); rel = V().sub(rel, V().mul(ma.X, V().dot(rel, ma.X)));
-      var dAx = -V().dot(rel, d) / Math.max(1e-9, V().dot(d, d)), rr = Math.sqrt(Math.max(R0 * R0 - eo * eo, 0));
-      sStar = dAx - rr; fc = { t: t0, meio: 0 }; Dpass = 2 * rr;
-    } else {
-      M().faces(ma.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-      if (!fc) return erro("O apoio não tem face plana voltada para a viga.");
-      var Q = V().add(ma.Pref, V().mul(ax, fc.meio + sg * fc.t / 2)); sStar = V().dot(V().sub(Q, pt.P), ax) / V().dot(d, ax);
-      if (par.passante) Dpass = ma.perfil.forma === "tubo-ret" ? (eixo === "b" ? num(ma.perfil.h, ma.s.alt) : num(ma.perfil.b, ma.s.larg)) : 0;
-    }
-    if (par.passante && !(Dpass > 0)) return erro("Chapa passante: o apoio tem de ser um pilar TUBULAR.");
-    var Pf = V().add(pt.P, V().mul(d, sStar));
-    if (par.ajustar !== false) { var aj = ajustarPonta(mb, pt.qual, sStar - folga); if (aj) { mb = aplicarAjuste(res, mb, aj); res.avisos.push((mb.origem === "arq" ? "Viga " : "Barra ") + viga.id + ": a ponta " + (sStar - folga > 0 ? "estica " : "encurta ") + r1(Math.abs(sStar - folga) * 1000) + " mm (folga de " + r1(folga * 1000) + " mm até o apoio)"); } }
-    var s = mb.s, tw = num(mb.perfil.tw, 0.006), tf = num(mb.perfil.tf, 0.01), r = num(mb.perfil.r, 0);
-    var nl = Math.round(num(par.linhas, 0)), livre = s.alt - 2 * (tf + r) - 0.015;
-    if (!(nl >= 1)) nl = Math.max(2, Math.min(9, Math.floor((livre - 2 * c.eP) / c.passo + 1e-9) + 1));
-    var Lp = num(par.altura, (nl - 1) * c.passo + 2 * c.eP), W = num(par.largura, a + Math.max(c.eP, 0.035));
-    if (Lp > livre + 0.015 + 1e-6) res.avisos.push("A chapa (" + Math.round(Lp * 1000) + " mm) passa da altura livre da alma (" + Math.round((livre + 0.015) * 1000) + " mm)");
-    if (eixo === "a" && ma.perfil.forma === "I" && s.larg > ma.s.alt - 2 * num(ma.perfil.tf, 0) + 1e-6) res.avisos.push("Ligação na ALMA do pilar: a viga (" + Math.round(s.larg * 1000) + " mm) não cabe entre as mesas — recorte as mesas da viga");
-    /* quadro da chapa: u da face do apoio para dentro da viga (−sai), v na altura (±B), espessura (u × v) para +a */
-    var u = V().mul(d, -1), sv = V().dot(u, mb.X) > 0 ? 1 : -1, vv = V().mul(mb.B, sv);
-    var O = V().sub(V().add(Pf, V().mul(mb.A, tw / 2)), V().mul(vv, Lp / 2));
-    var bolts = [], uvs = [];
-    /* chapa PASSANTE: começa na parede do fundo (Dpass para dentro do apoio) — os furos ficam a Dpass + a da origem */
-    var du = par.passante ? Dpass : 0, Op = par.passante ? V().add(O, V().mul(d, Dpass)) : O;
-    for (var i = 0; i < nl; i++) {
-      var vq = Lp / 2 + (i - (nl - 1) / 2) * c.passo, Pp = V().add(V().add(V().add(O, V().mul(u, a)), V().mul(vv, vq)), V().mul(mb.A, t));
-      bolts.push({ P: Pp, D: V().mul(mb.A, -1), aperto: (par.dupla ? 2 * t : t) + tw }); uvs.push([a + du, vq]);
-    }
-    var ch = M().chapa({ origem: Op, ex: u, ey: vv, t: t, ret: { L: W + du, B: Lp }, papel: "Chapa simples", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id,
-      solda: solda(pernaMin(t, fc.t), "ambos", par.passante ? 2 * Lp : Lp, false), furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-    if (par.passante) res.avisos.push("Chapa passante: rasgos nas duas paredes do tubo (largura da chapa + 2 mm) e solda dos dois lados da chapa em cada parede — no desenho de fabricação");
-    if (ch.erro) return erro(ch.erro);
-    if (V().dot(V().cross(u, vv), mb.A) < 0) res.avisos.push("Chapa simples: conferir o lado da chapa");
-    res.pecas.push(ch);
-    if (par.dupla) {
-      /* TALA DUPLA: a 2ª chapa do lado −a da alma (espessura para −a: u × (−v) = −a); os mesmos parafusos atravessam as duas */
-      var ey2 = V().mul(vv, -1), O2 = V().add(V().sub(Pf, V().mul(mb.A, tw / 2)), V().mul(vv, Lp / 2));
-      var ch2 = M().chapa({ origem: O2, ex: u, ey: ey2, t: t, ret: { L: W, B: Lp }, papel: "Chapa simples", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id,
-        solda: solda(pernaMin(t, fc.t), "ambos", Lp, false), furos: bolts.map(function (b) { var q = uvDe(O2, u, ey2, b.P); return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-      if (ch2.erro) return erro(ch2.erro);
-      res.pecas.push(ch2);
-    }
-    furosNosMembros(bolts, [mb], c, res);
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    res.resumo = (par.dupla ? "Tala dupla (2 chapas) " : par.passante ? "Chapa passante " : "Chapa simples ") + Math.round((W + du) * 1000) + " × " + Math.round(Lp * 1000) + " × " + r1(t * 1000) + " mm " + (par.passante ? "atravessando o tubo" : "soldada no apoio") + ", " + nl + " parafusos " + c.id + " na alma (a = " + Math.round(a * 1000) + " mm, folga " + r1(folga * 1000) + " mm)";
-    return fechar(res, c);
-  }
-
-  /* ============================================ 10. ASSENTO (cantoneira de assento ou assento enrijecido)
-   * METÁLICA › L (14/10/2026, js/acoligsugere.js). A viga apoia na aba horizontal de uma cantoneira aparafusada no
-   * pilar (mesa ou alma); cantoneira de topo L 76 de estabilidade; 2 parafusos de montagem em cada mesa da viga.
-   * Enrijecido (par.enrijecido): chapa de assento + enrijecedor vertical soldados no pilar (sem parafusos no pilar).
-   * par: { cat (partida L102X102X12.7), comprimento (m, ao longo da largura da viga), parafuso, parafusos (no pilar: 2 | 4),
-   *        catTopo (L76X76X6.4), folga (m, 12,7 mm), enrijecido, largura (m, chapa de assento), t (m, chapa),
-   *        ts (m, enrijecedor), hs (m, altura do enrijecedor), ajustar } */
-  function assento(viga, apoio, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(apoio); if (!mb || !ma) return erro("Selecione a VIGA e o APOIO (pilar) — perfis de aço.");
-    var c = comuns(par), res = novoRes("assento", par, [mb, ma]);
-    var pt = pontaPerto(mb, ma), d = pt.sai, folga = num(par.folga, 0.0127);
-    var eB = Math.abs(V().dot(d, ma.B)), eA = Math.abs(V().dot(d, ma.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? ma.B : ma.A, sg = V().dot(ax, d) < 0 ? 1 : -1;
-    var fc = null; M().faces(ma.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-    if (!fc) return erro("O apoio não tem face plana voltada para a viga.");
-    var Q = V().add(ma.Pref, V().mul(ax, fc.meio + sg * fc.t / 2)), sStar = V().dot(V().sub(Q, pt.P), ax) / V().dot(d, ax);
-    var Pf = V().add(pt.P, V().mul(d, sStar));
-    if (par.ajustar !== false) { var aj = ajustarPonta(mb, pt.qual, sStar - folga); if (aj) mb = aplicarAjuste(res, mb, aj); }
-    var s = mb.s, tf = num(mb.perfil.tf, 0.01), bf = s.larg, UPv = [0, 1, 0];
-    var dn = V().dot(mb.B, UPv) >= 0 ? V().mul(mb.B, -1) : mb.B, up = V().mul(dn, -1);
-    var Y = V().mul(d, -1);
-    function cantoneira(cat, canto, Z, L, papel) {
-      var Lp = Aco() ? Aco().paraPerfil(cat) : null; if (!Lp || Lp.forma !== "L") return null;
-      var X = V().cross(Y, Z), centro = V().add(V().add(canto, V().mul(Z, Lp.b / 2)), V().mul(Y, Lp.a / 2)), org = V().sub(centro, V().mul(X, L / 2));
-      var cx = M().perfil({ origem: org, ex: X, ey: Y, perfil: Lp, L: L, papel: papel, aco: par.aco || "ASTM A36", lig: res.lig });
-      return cx.erro ? null : { cx: cx, Lp: Lp, X: X };
-    }
-    var La = num(par.comprimento, Math.ceil((bf + 0.02) * 100 - 1e-9) / 100), boltsCol = [], boltsVig = [], pecas = [];
-    var gf = Math.max(3 * c.db / 1000, cima5(0.55 * bf * 1000) / 1000), gv = 0, gh = 0;
-    var cantoB = V().add(Pf, V().mul(dn, s.alt / 2)), cantoT = V().add(Pf, V().mul(up, s.alt / 2));
-    if (!par.enrijecido) {
-      var an = cantoneira(par.cat || "L102X102X12.7", cantoB, dn, La, "Cantoneira de assento"); if (!an) return erro("Cantoneira de assento não encontrada no catálogo: " + (par.cat || "L102X102X12.7") + ".");
-      var ta = an.Lp.t, X = an.X, nCol = Math.round(num(par.parafusos, 2)) >= 4 ? 4 : 2;
-      gv = Math.max(cima5((ta + c.eP) * 1000) / 1000, cima5(0.55 * an.Lp.b * 1000) / 1000);
-      gh = Math.max(cima5((folga + c.eS) * 1000) / 1000, cima5(0.5 * an.Lp.a * 1000) / 1000);
-      if (par.gv != null) gv = num(par.gv, gv); if (par.gh != null) gh = num(par.gh, gh);
-      var gx = par.gx != null ? num(par.gx, 0) : Math.min(gf, La - 2 * c.eP), gxP = par.gxPilar != null ? num(par.gxPilar, gx) : gx, linhasV = nCol === 4 ? [gv, gv + c.passo] : [gv];
-      var nhV = Math.max(1, Math.round(num(par.linhasViga, 1))), psV = num(par.passoViga, c.passo), linhasH = []; for (var ih = 0; ih < nhV; ih++) linhasH.push(gh + ih * psV);
-      if (nCol === 4 && gv + c.passo > an.Lp.b - c.eP + 1e-6) res.avisos.push("Assento: a 2ª linha de parafusos não cabe na aba vertical (" + Math.round(an.Lp.b * 1000) + " mm)");
-      linhasV.forEach(function (z) { [-gxP / 2, gxP / 2].forEach(function (x) { boltsCol.push({ P: V().add(V().add(V().add(cantoB, V().mul(dn, z)), V().mul(X, x)), V().mul(Y, ta)), D: d, aperto: ta + fc.t }); }); });
-      linhasH.forEach(function (yh) { [-gx / 2, gx / 2].forEach(function (x) { boltsVig.push({ P: V().add(V().add(V().add(cantoB, V().mul(Y, yh)), V().mul(X, x)), V().mul(dn, ta)), D: up, aperto: ta + tf }); }); });
-      pecas.push(an);
-    } else {
-      var X2 = V().cross(Y, dn), W = num(par.largura, 0.15), tp = num(par.t, 0.0125), ts = num(par.ts, 0.0125), hs = num(par.hs, Math.max(2 * W, 0.15));
-      var Oc = V().sub(cantoB, V().mul(X2, La / 2));
-      var chA = M().chapa({ origem: Oc, ex: X2, ey: Y, t: tp, ret: { L: La, B: W }, papel: "Chapa de assento", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id, solda: solda(pernaMin(tp, fc.t), "ambos", La, false), furos: [] });
-      if (chA.erro) return erro(chA.erro);
-      var Os = V().sub(V().add(cantoB, V().mul(dn, tp)), V().mul(X2, ts / 2)), cont = [[0, 0], [W, 0], [W, Math.min(0.3 * hs, 0.06)], [0, hs]];
-      var chS = M().chapa({ origem: Os, ex: Y, ey: dn, t: ts, contorno: cont, papel: "Enrijecedor do assento", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id, solda: solda(pernaMin(ts, fc.t), "ambos", hs + W, false) });
-      if (chS.erro) return erro(chS.erro);
-      gh = Math.max(cima5((folga + c.eS) * 1000) / 1000, W / 2);
-      var gx2 = Math.min(gf, La - 2 * c.eP);
-      [-gx2 / 2, gx2 / 2].forEach(function (x) { boltsVig.push({ P: V().add(V().add(V().add(cantoB, V().mul(Y, gh)), V().mul(X2, x)), V().mul(dn, tp)), D: up, aperto: tp + tf }); });
-      chA.metal.furos = boltsVig.map(function (b) { var q = uvDe(Oc, X2, Y, b.P); return M().normFuroFace ? { u: q[0], v: q[1], db: c.db, tipo: c.furo } : { u: q[0], v: q[1], db: c.db, tipo: c.furo }; });
-      chA = M().chapa({ origem: Oc, ex: X2, ey: Y, t: tp, ret: { L: La, B: W }, papel: "Chapa de assento", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: apoio.id, solda: solda(pernaMin(tp, fc.t), "ambos", La, false), furos: chA.metal.furos });
-      res.pecas.push(chA, chS);
-    }
-    /* cantoneira de topo (estabilidade): aba horizontal sobre a mesa de cima, aba vertical no apoio */
-    /* M2 (1.2.145): par.topoMomento — a cantoneira de topo da ligação SEMIRRÍGIDA (leva a tração do binário): o perfil, os gabaritos e
-       as linhas na mesa da viga do dimensionamento; papel próprio (o cálculo da estrutura a lê como nó rígido — js/acomodelolivre.js) */
-    var top = cantoneira(par.catTopo || "L89X89X6.4", cantoT, up, La, par.topoMomento ? "Cantoneira de topo (momento)" : "Cantoneira de topo");   /* L 89: a borda dos furos cabe (revisão A4: 26,2 < 27 na L 76) */
-    if (top) {
-      var tt = top.Lp.t, Xt = top.X, gvt = Math.max(cima5((tt + c.eP) * 1000) / 1000, cima5(0.55 * top.Lp.b * 1000) / 1000), ght = Math.max(cima5((folga + c.eS) * 1000) / 1000, cima5(0.5 * top.Lp.a * 1000) / 1000), gxt = Math.min(gf, La - 2 * c.eP), gxtV = gxt, linT = [ght];
-      if (par.topoMomento) { if (par.gv != null) gvt = num(par.gv, gvt); if (par.gh != null) ght = num(par.gh, ght); if (par.gxPilar != null) gxt = num(par.gxPilar, gxt); if (par.gx != null) gxtV = num(par.gx, gxtV);
-        linT = []; for (var it2 = 0; it2 < Math.max(1, Math.round(num(par.linhasViga, 1))); it2++) linT.push(ght + it2 * num(par.passoViga, c.passo)); }
-      [-gxt / 2, gxt / 2].forEach(function (x) { boltsCol.push({ P: V().add(V().add(V().add(cantoT, V().mul(up, gvt)), V().mul(Xt, x)), V().mul(Y, tt)), D: d, aperto: tt + fc.t }); });
-      linT.forEach(function (yh) { [-gxtV / 2, gxtV / 2].forEach(function (x) { boltsVig.push({ P: V().add(V().add(V().add(cantoT, V().mul(Y, yh)), V().mul(Xt, x)), V().mul(up, tt)), D: dn, aperto: tt + tf }); }); });
-      pecas.push(top);
-    }
-    /* os furos das cantoneiras (os furos moram na peça) */
-    pecas.forEach(function (pc) {
-      var mbL = M().membro(pc.cx), fl = [];
-      boltsCol.concat(boltsVig).forEach(function (b) { M().furosDoEixo(mbL, b.P, b.D, 0, b.aperto).forEach(function (h) { var fx = N().furo(c.db, c.furo); fl.push({ face: h.face, x: h.x, y: h.y, db: c.db, d: fx.d, l: fx.l, tipo: fx.tipo }); }); });
-      var m = pc.cx.metal, q = M().quadro(pc.cx);
-      var nv = M().perfil({ origem: q.O, ex: q.X, ey: q.Y, perfil: m.perfil, L: m.L, furos: fl, papel: m.papel, aco: m.aco, lig: res.lig });
-      res.conferencia.push({ peca: m.papel, avisos: conferirMembro(M().membro(nv), nv.metal.furos, m.papel) });
-      res.pecas.push(nv);
-    });
-    furosNosMembros(boltsVig, [mb], c, res);
-    if (boltsCol.length) furosNosMembros(boltsCol, [ma], c, res);
-    res.parafusos = boltCaixas(boltsCol.concat(boltsVig), c, res.lig);
-    res.resumo = (par.enrijecido ? "Assento enrijecido (chapa de assento + enrijecedor soldados no apoio)" : "Cantoneira de assento " + (par.cat || "L102X102X12.7") + " × " + Math.round(La * 1000) + " mm") + ", cantoneira de topo " + (par.catTopo || "L89X89X6.4") + ", " + res.parafusos.length + " parafusos " + c.id;
-    return fechar(res, c);
-  }
-
-  /* ===================== 11. LIGAÇÕES DE MOMENTO SEM CHAPA DE EXTREMIDADE: talas de mesa, soldada direta; reforço
-   * METÁLICA › L (14/10/2026, rodada 2, js/acoligsugere.js). A face do apoio, a ponta da viga e o quadro (Y para dentro da
-   * viga a partir da face; up/dn na altura da seção) são os mesmos do assento. */
-  function faceDoApoio(mb, ma, par, res, viga) {
-    var pt = pontaPerto(mb, ma), d = pt.sai, folga = num(par.folga, 0.0127);
-    var eB = Math.abs(V().dot(d, ma.B)), eA = Math.abs(V().dot(d, ma.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? ma.B : ma.A, sg = V().dot(ax, d) < 0 ? 1 : -1;
-    var fc = null; M().faces(ma.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-    if (!fc) return null;
-    var Q = V().add(ma.Pref, V().mul(ax, fc.meio + sg * fc.t / 2)), sStar = V().dot(V().sub(Q, pt.P), ax) / V().dot(d, ax);
-    var Pf = V().add(pt.P, V().mul(d, sStar)), cxV = viga;
-    if (par.ajustar !== false) { var aj = ajustarPonta(mb, pt.qual, sStar - folga); if (aj) { mb = aplicarAjuste(res, mb, aj); if (aj._apos) cxV = aj._apos; } }
-    var dn = V().dot(mb.B, [0, 1, 0]) >= 0 ? V().mul(mb.B, -1) : mb.B;
-    return { mb: mb, Pf: Pf, d: d, Y: V().mul(d, -1), fc: fc, folga: folga, dn: dn, up: V().mul(dn, -1), viga: cxV };
-  }
-  /* par: { t (m), largura (m), parafuso, linhas (por mesa, 2 parafusos cada), gage (m), passo (m), comprimento (m),
-   *        soldada (sem parafusos nas mesas), alma: { parâmetros da chapa simples } | null, folga, ajustar } */
-  function talasMesa(viga, apoio, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(apoio); if (!mb || !ma) return erro("Selecione a VIGA e o PILAR — perfis de aço.");
-    if (!(mb.perfil.forma === "I")) return erro("Talas de mesa: viga de perfil I.");
-    var c = comuns(par), res = novoRes("talasMesa", par, [mb, ma]), F = faceDoApoio(mb, ma, par, res, viga);
-    if (!F) return erro("O apoio não tem face plana voltada para a viga.");
-    mb = F.mb;
-    var s = mb.s, tf = num(mb.perfil.tf, 0.01), t = num(par.t, 0.0125), bp = num(par.largura, s.larg), sold = !!par.soldada;
-    var nr = Math.max(1, Math.round(num(par.linhas, 2))), passo = num(par.passo, c.passo), gg = num(par.gage, cima5(Math.max(3 * c.db, 0.55 * s.larg * 1000)) / 1000);
-    var u1 = F.folga + Math.max(c.eS, c.eP), Lt = num(par.comprimento, sold ? F.folga + 0.1 : u1 + (nr - 1) * passo + c.eP);
-    if (!sold) Lt = Math.max(Lt, u1 + (nr - 1) * passo + c.eP);
-    var bolts = [];
-    [[F.up, "Chapa de mesa (superior)"], [F.dn, "Chapa de mesa (inferior)"]].forEach(function (q) {
-      var Z = q[0], ey = V().cross(Z, F.Y), canto = V().add(F.Pf, V().mul(Z, s.alt / 2)), O = V().sub(canto, V().mul(ey, bp / 2)), fur = [], bs = [];
-      if (!sold) for (var i = 0; i < nr; i++) [bp / 2 - gg / 2, bp / 2 + gg / 2].forEach(function (v) {
-        var u = u1 + i * passo; fur.push({ u: u, v: v, db: c.db, tipo: c.furo });
-        bs.push({ P: V().add(V().add(V().add(O, V().mul(F.Y, u)), V().mul(ey, v)), V().mul(Z, t)), D: V().mul(Z, -1), aperto: t + tf });
-      });
-      var ch = M().chapa({ origem: O, ex: F.Y, ey: ey, t: t, ret: { L: Lt, B: bp }, papel: q[1], aco: par.aco || "ASTM A572 Gr.50", lig: res.lig, soldadaEm: apoio.id,
-        solda: solda(pernaMin(t, F.fc.t), "ambos", bp, false), furos: fur });
-      if (!ch.erro) res.pecas.push(ch);
-      bolts = bolts.concat(bs);
-    });
-    if (res.pecas.length < 2) return erro("Não deu para montar as talas de mesa.");
-    furosNosMembros(bolts, [mb], c, res);
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    /* a alma: chapa simples (mesma ligação), com a viga JÁ na posição ajustada */
-    if (par.alma !== null) {
-      var pa = {}; Object.keys(par.alma || {}).forEach(function (k) { pa[k] = par.alma[k]; }); pa.lig = res.lig; pa.ajustar = false; pa.folga = F.folga;
-      var ra = chapaSimples(F.viga, apoio, pa);
-      if (ra.ok) {
-        res.pecas = res.pecas.concat(ra.pecas); res.parafusos = res.parafusos.concat(ra.parafusos);
-        Object.keys(ra.furos).forEach(function (id) { res.furos[id] = (res.furos[id] || []).concat(ra.furos[id]); });
-        res.conferencia = res.conferencia.concat(ra.conferencia);
-      } else res.avisos.push("Chapa da alma: " + ra.motivo);
-    }
-    res.resumo = "Talas de mesa " + Math.round(bp * 1000) + " × " + Math.round(Lt * 1000) + " × " + r1(t * 1000) + " mm soldadas no apoio" + (sold ? " e na viga (sem parafusos)" : ", " + bolts.length + " parafusos " + c.id + " nas mesas") + (par.alma !== null ? " + chapa simples na alma" : "");
-    return fechar(res, c);
-  }
-  /* VIGA SOLDADA DIRETO: a ponta encosta no apoio (abertura da raiz) e as mesas levam MATA-JUNTAS (as soldas de
-   * penetração total vão no desenho de fabricação). par: { folga (m, abertura da raiz, partida 6 mm), ajustar } */
-  function soldadaDireta(viga, apoio, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(apoio); if (!mb || !ma) return erro("Selecione a VIGA e o PILAR — perfis de aço.");
-    var p2 = {}; Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); if (p2.folga == null) p2.folga = 0.006;
-    var c = comuns(par), res = novoRes("soldadaDireta", par, [mb, ma]), F = faceDoApoio(mb, ma, p2, res, viga);
-    if (!F) return erro("O apoio não tem face plana voltada para a viga.");
-    var s = F.mb.s, tf = num(F.mb.perfil.tf, 0.01), Lb = s.larg + 0.05, bt = 0.025, tb = 0.008;
-    [[s.alt / 2 - tf, "Mata-junta (mesa superior)"], [s.alt / 2, "Mata-junta (mesa inferior)"]].forEach(function (q, k) {
-      var ey = V().cross(F.dn, F.Y), base = k === 0 ? V().add(F.Pf, V().mul(F.up, q[0])) : V().add(F.Pf, V().mul(F.dn, q[0]));
-      var O = V().sub(base, V().mul(ey, Lb / 2));
-      var ch = M().chapa({ origem: O, ex: F.Y, ey: ey, t: tb, ret: { L: bt, B: Lb }, papel: q[1], aco: "ASTM A36", lig: res.lig, soldadaEm: apoio.id, solda: solda(5, "ambos", Lb, true) });
-      if (!ch.erro) res.pecas.push(ch);
-    });
-    res.resumo = "Viga soldada no apoio: mesas em penetração total com mata-juntas " + Math.round(bt * 1000) + " × " + Math.round(tb * 1000) + " mm, alma em filete (abertura da raiz " + r1(F.folga * 1000) + " mm)";
-    return fechar(res, c);
-  }
-  /* CHAPA DE REFORÇO DA ALMA do pilar (painel do nó): entre as mesas, de um lado da alma, na altura x (m, do início).
-   * par: { t (m), x (m), altura (m, ao longo do pilar), lado: "+"|"-" } */
-  function reforcoAlma(pilar, par) {
-    par = par || {};
-    var mb = M().membro(pilar); if (!mb || mb.perfil.forma !== "I") return erro("Selecione um pilar de perfil I.");
-    var res = novoRes("reforcoAlma", par, [mb]), p = mb.perfil, tw = num(p.tw, 0.008), tf = num(p.tf, 0.012), r = num(p.r, 0);
-    var t = num(par.t, 0.008), H = num(par.altura, 0.5), x = mb.xOff + Math.max(H / 2, Math.min(mb.L - H / 2, num(par.x, mb.L / 2))), w = mb.s.alt - 2 * (tf + r) - 0.01;
-    if (!(w > 0.03)) return erro("O pilar não tem altura de alma livre para a chapa de reforço.");
-    var mais = par.lado !== "-", ex = mais ? mb.X : mb.B, ey = mais ? mb.B : mb.X;
-    var O = M().membroPonto(mb, x - H / 2, (mais ? 1 : -1) * tw / 2, -w / 2);
-    var ch = M().chapa({ origem: O, ex: ex, ey: ey, t: t, ret: mais ? { L: H, B: w } : { L: w, B: H }, papel: "Chapa de reforço da alma", aco: par.aco || "ASTM A572 Gr.50", lig: res.lig, soldadaEm: pilar.id,
-      solda: solda(pernaMin(t, tw), "contorno", 2 * (H + w), false) });
-    if (ch.erro) return erro(ch.erro);
-    res.pecas.push(ch);
-    res.resumo = "Chapa de reforço da alma " + Math.round(w * 1000) + " × " + Math.round(H * 1000) + " × " + r1(t * 1000) + " mm soldada entre as mesas do pilar";
-    return fechar(res, {});
-  }
-  /* MÍSULA: trecho mais alto na ponta da viga (mesa inclinada + alma triangular) e a chapa de extremidade na altura
-   * d + hm, estendida em cima e embaixo; 4 linhas de 2 parafusos (fora e dentro de cada mesa — a da mísula embaixo).
-   * par: { hm (m), Lm (m), t (m, chapa), parafuso, classe, ext (m), gage (m), largura (m), tMesa, tAlma (m), ajustar } */
-  function misula(viga, apoio, par) {
-    par = par || {};
-    var mb = M().membro(viga), ma = M().membro(apoio); if (!mb || !ma) return erro("Selecione a VIGA e o PILAR — perfis de aço.");
-    if (mb.perfil.forma !== "I") return erro("Mísula: viga de perfil I.");
-    var c = comuns(par), t = num(par.t, 0.019), res = novoRes("misula", par, [mb, ma]);
-    var p2 = {}; Object.keys(par).forEach(function (k) { p2[k] = par[k]; }); p2.folga = t;
-    var F = faceDoApoio(mb, ma, p2, res, viga); if (!F) return erro("O apoio não tem face plana voltada para a viga.");
-    var s = F.mb.s, tf = num(F.mb.perfil.tf, 0.01), tw = num(F.mb.perfil.tw, 0.006), hm = num(par.hm, Math.ceil(s.alt * 50) / 100), Lm = num(par.Lm, 2 * hm);
-    var ext = num(par.ext, Math.max(2 * c.eP, 0.05)), W = num(par.largura, s.larg), gage = num(par.gage, cima5(Math.max(3 * c.db, 0.6 * s.larg * 1000)) / 1000);
-    var tM = num(par.tMesa, tf), tW = num(par.tAlma, Math.max(tw, 0.008)), H = s.alt + hm + 2 * ext;
-    var wd = V().cross(F.up, F.Y), O = V().add(V().sub(F.Pf, V().mul(wd, W / 2)), V().mul(F.dn, s.alt / 2 + hm + ext));
-    var pfi = Math.max(0.035, c.db / 1000 + 0.008), zs = [s.alt / 2 + ext / 2, s.alt / 2 - tf - pfi, -(s.alt / 2 + hm) + tM + pfi, -(s.alt / 2 + hm) - ext / 2];
-    var bolts = [], uvs = [];
-    zs.forEach(function (z) { [-gage / 2, gage / 2].forEach(function (a) {
-      var P = V().add(V().add(V().add(F.Pf, V().mul(F.up, z)), V().mul(wd, a)), V().mul(F.Y, t));
-      bolts.push({ P: P, D: F.d, aperto: t + F.fc.t }); uvs.push(uvDe(O, wd, F.up, P));
-    }); });
-    var ch = M().chapa({ origem: O, ex: wd, ey: F.up, t: t, ret: { L: W, B: H }, papel: "Chapa de extremidade", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: viga.id,
-      solda: solda(pernaMin(t, tf), "contorno", 2 * (s.larg + s.alt + hm), false), furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-    if (ch.erro) return erro(ch.erro);
-    /* chapa de extremidade: a espessura vai da face do pilar para a viga (wd × up = Y) */
-    if (V().dot(V().cross(wd, F.up), F.Y) < 0) res.avisos.push("Mísula: conferir o lado da chapa de extremidade");
-    res.pecas.push(ch);
-    /* mesa inclinada: do pé da chapa (d/2 + hm abaixo do eixo) até a mesa de baixo da viga a Lm da face */
-    var A1 = V().add(V().add(F.Pf, V().mul(F.Y, t)), V().mul(F.dn, s.alt / 2 + hm)), A2 = V().add(V().add(F.Pf, V().mul(F.Y, t + Lm)), V().mul(F.dn, s.alt / 2));
-    var u = V().unit(V().sub(A2, A1)), Lh = V().len(V().sub(A2, A1)), ex = u, ey = wd, dx = Lh, dy = s.larg;
-    if (V().dot(V().cross(ex, ey), F.dn) < 0) { ex = wd; ey = u; dx = s.larg; dy = Lh; }
-    var mf = M().chapa({ origem: V().sub(A1, V().mul(wd, s.larg / 2)), ex: ex, ey: ey, t: tM, ret: { L: dx, B: dy }, papel: "Mísula (mesa)", aco: par.aco || "ASTM A572 Gr.50", lig: res.lig, soldadaEm: viga.id,
-      solda: solda(pernaMin(tM, tf), "ambos", Lh, false) });
-    if (!mf.erro) res.pecas.push(mf);
-    /* alma triangular, no plano da alma da viga */
-    var nW = V().cross(F.Y, F.dn), Ow = V().sub(V().add(F.Pf, V().mul(F.dn, s.alt / 2)), V().mul(nW, tW / 2));
-    var mw = M().chapa({ origem: Ow, ex: F.Y, ey: F.dn, t: tW, contorno: [[t, 0], [t + Lm, 0], [t, hm]], papel: "Mísula (alma)", aco: par.aco || "ASTM A572 Gr.50", lig: res.lig, soldadaEm: viga.id,
-      solda: solda(pernaMin(tW, tw), "ambos", Lm + hm, false) });
-    if (!mw.erro) res.pecas.push(mw);
-    furosNosMembros(bolts, [ma], c, res);
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    res.resumo = "Mísula " + Math.round(hm * 1000) + " × " + Math.round(Lm * 1000) + " mm e chapa de extremidade " + Math.round(W * 1000) + " × " + Math.round(H * 1000) + " × " + r1(t * 1000) + " mm, " + bolts.length + " parafusos " + c.id;
-    return fechar(res, c);
-  }
-
-  /* CONSOLO: perfil curto soldado na face do pilar, em balanço até passar 150 mm do eixo da viga que senta nele (o topo do
-   * consolo na mesa de baixo da viga). par: { perfil (nome do catálogo, partida W250X32.7), alem (m, 0,15) } */
-  function consolo(pilar, viga, par) {
-    par = par || {};
-    var mp = M().membro(pilar), mv = M().membro(viga); if (!mp || !mv) return erro("Selecione o PILAR e a VIGA que senta no consolo — perfis de aço.");
-    var cat = par.perfil || "W250X32.7", Lp = Aco() ? Aco().paraPerfil(cat) : null; if (!Lp) return erro("Perfil do consolo não encontrado: " + cat + ".");
-    var res = novoRes("consolo", par, [mp]), t = V().dot(V().sub(mp.Pref, mv.Pref), mv.X), Pn = V().add(mv.Pref, V().mul(mv.X, t));
-    var hz = V().sub(Pn, mp.Pref); hz = V().sub(hz, V().mul(mp.X, V().dot(hz, mp.X))); if (V().len(hz) < 1e-6) return erro("A viga passa pelo eixo do pilar: não é consolo.");
-    var d = V().unit(hz), eB = Math.abs(V().dot(d, mp.B)), eA = Math.abs(V().dot(d, mp.A)), eixo = eB >= eA ? "b" : "a", ax = eixo === "b" ? mp.B : mp.A, sg = V().dot(ax, d) > 0 ? 1 : -1;
-    var fc = null; M().faces(mp.perfil).filter(function (f) { return f.n === eixo; }).forEach(function (f) { if (!fc || sg * f.meio > sg * fc.meio) fc = f; });
-    if (!fc) return erro("O pilar não tem face plana voltada para a viga.");
-    var faceD = V().dot(ax, d) * (fc.meio + sg * fc.t / 2) * sg, up = [0, 1, 0];
-    var baixoViga = Pn[1] - Math.abs(V().dot(mv.B, up)) * mv.s.alt / 2, hC = Lp.d;
-    var dist = V().len(hz), L = dist - Math.abs(fc.meio + sg * fc.t / 2) + num(par.alem, 0.15);
-    if (!(L > 0.1)) return erro("A viga está encostada no pilar: use a ligação viga × pilar.");
-    var base = V().add(V().add(mp.Pref, V().mul(mp.X, V().dot(V().sub(Pn, mp.Pref), mp.X))), V().mul(d, Math.abs(fc.meio + sg * fc.t / 2)));
-    var O = [base[0], baixoViga - hC / 2, base[2]];
-    var cx = M().perfil({ origem: O, ex: d, ey: up, perfil: Lp, L: L, papel: "Consolo", aco: par.aco || "ASTM A572 Gr.50", lig: res.lig, soldadaEm: pilar.id });
-    if (cx.erro) return erro(cx.erro);
-    res.pecas.push(cx);
-    res.resumo = "Consolo " + cat + " × " + Math.round(L * 1000) + " mm soldado no pilar (topo na mesa de baixo da viga, a " + Math.round(dist * 1000) + " mm do eixo do pilar)";
-    res.avisos.push("Consolo: os enrijecedores do pilar na altura das mesas do consolo, se o cálculo pedir, vão pelo comando Enrijecedor.");
-    return fechar(res, {});
-  }
-
-  /* M2 (1.2.145) CHAPA DE CABEÇA: viga CONTÍNUA sobre o pilar. O topo do pilar desce/sobe até a chapa (que encosta na mesa de baixo
-   * da viga), 4 parafusos na mesa de baixo e os pares de enrijecedores de apoio na viga sobre as mesas do pilar (mesma ligação).
-   * par: { t (m), B (m, através da viga), L (m, ao longo da viga), parafuso, gx (m), xb (m, do eixo do pilar aos parafusos ao longo
-   *        da viga), enrij: { t (m), xs: [m, …] (do eixo do pilar) } | null, aco, ajustar } — ordem das peças: [viga, pilar] */
-  function chapaCabeca(viga, pilar, par) {
-    par = par || {};
-    var mv = M().membro(viga), mp = M().membro(pilar); if (!mv || !mp) return erro("Selecione a VIGA contínua e o PILAR que acaba sob ela — perfis de aço.");
-    if (Math.abs(V().dot(mp.X, [0, 1, 0])) < 0.9) return erro("Chapa de cabeça: o pilar tem de ser vertical.");
-    var c = comuns(par), res = novoRes("chapaCabeca", par, [mv, mp]), t = num(par.t, 0.016), UPv = [0, 1, 0];
-    var ps = pontas(mp), cima = ps[0].P[1] >= ps[1].P[1] ? ps[0] : ps[1], Pt = cima.P;
-    var up = V().dot(mv.B, UPv) >= 0 ? mv.B : V().mul(mv.B, -1), dn = V().mul(up, -1);
-    var tB = V().dot(V().sub(Pt, mv.Pref), mv.X), Pax = V().add(mv.Pref, V().mul(mv.X, tB));
-    if (tB < mv.xOff + 0.05 || tB > mv.xOff + mv.L - 0.05) return erro("O topo do pilar não fica sob a viga (a viga tem de passar sobre o pilar).");
-    var Pbase = V().add(Pax, V().mul(dn, mv.s.alt / 2)), Pc = V().add(Pbase, V().mul(dn, t));
-    var lateral = V().sub(Pt, Pax); lateral = V().sub(lateral, V().mul(mv.X, V().dot(lateral, mv.X))); lateral = V().sub(lateral, V().mul(UPv, V().dot(lateral, UPv)));
-    if (V().len(lateral) > 0.02) res.avisos.push("O eixo do pilar está a " + Math.round(V().len(lateral) * 1000) + " mm do plano da alma da viga — a chapa fica centrada na viga");
-    /* o topo do pilar encosta na chapa (ponta faceada) */
-    var delta = V().dot(V().sub(Pc, Pt), cima.sai);
-    if (par.ajustar !== false && Math.abs(delta) > 0.0005) {
-      var aj = ajustarPonta(mp, cima.qual, delta);
-      if (aj) { aplicarAjuste(res, mp, aj); res.avisos.push("Pilar " + pilar.id + ": o topo " + (delta > 0 ? "sobe " : "desce ") + r1(Math.abs(delta) * 1000) + " mm para encostar na chapa de cabeça"); }
-      else res.avisos.push("Ajuste o topo do pilar " + pilar.id + " em " + r1(delta * 1000) + " mm para encostar na chapa de cabeça (pilar que não é do modelador)");
-    }
-    var Lp = num(par.L, 0.3), Bp = num(par.B, Math.max(mv.s.larg, 0.15)), gx = num(par.gx, 0.09), xb = num(par.xb, Lp / 2 - 0.04);
-    var ex = mv.X, ey = V().unit(V().cross(up, ex)), O = V().sub(V().sub(Pc, V().mul(ex, Lp / 2)), V().mul(ey, Bp / 2)), tf = num(mv.perfil.tf, 0.01);
-    var bolts = [], uvs = [];
-    [-xb, xb].forEach(function (x) { [-gx / 2, gx / 2].forEach(function (y) {
-      var P = V().add(V().add(Pc, V().mul(ex, x)), V().mul(ey, y)); bolts.push({ P: P, D: up, aperto: t + tf }); uvs.push([Lp / 2 + x, Bp / 2 + y]);
-    }); });
-    var ch = M().chapa({ origem: O, ex: ex, ey: ey, t: t, ret: { L: Lp, B: Bp }, papel: "Chapa de cabeça", aco: par.aco || "ASTM A36", lig: res.lig, soldadaEm: pilar.id,
-      solda: solda(pernaMin(t, num(mp.perfil.tf, num(mp.perfil.t, t))), "contorno", 2 * (mp.s.alt + mp.s.larg), false), furos: uvs.map(function (q) { return { u: q[0], v: q[1], db: c.db, tipo: c.furo }; }) });
-    if (ch.erro) return erro(ch.erro);
-    res.pecas.push(ch);
-    furosNosMembros(bolts, [mv], c, res);
-    res.parafusos = boltCaixas(bolts, c, res.lig);
-    /* os pares de enrijecedores de apoio na viga, SOBRE AS MESAS DO PILAR (par.enrij.xs, m, do eixo do pilar ao longo da viga — o
-       cálculo dá ±(d − tf)/2); sem xs (chamada antiga): um par sobre o eixo do pilar */
-    if (par.enrij !== null && mv.perfil.forma === "I") {
-      var xsE = par.enrij && par.enrij.xs && par.enrij.xs.length ? par.enrij.xs : [0];
-      xsE.forEach(function (dx) {
-        var re = enrijecedor(viga, { x: tB - mv.xOff + num(dx, 0), t: num(par.enrij && par.enrij.t, 0.0095), lig: res.lig, aco: par.aco });
-        if (re.ok) re.pecas.forEach(function (q) { q.metal.papel = "Enrijecedor de apoio"; res.pecas.push(q); }); else res.avisos.push("Enrijecedores de apoio: " + re.motivo);
-      });
-    }
-    res.resumo = "Chapa de cabeça " + Math.round(Lp * 1000) + " × " + Math.round(Bp * 1000) + " × " + r1(t * 1000) + " mm no topo do pilar, " + bolts.length + " parafusos " + c.id + " na mesa de baixo da viga" + (par.enrij !== null ? (par.enrij && par.enrij.xs && par.enrij.xs.length > 1 ? " e " + par.enrij.xs.length + " pares de enrijecedores de apoio sobre as mesas do pilar" : " e par de enrijecedores de apoio") : "");
-    return fechar(res, c);
-  }
-
-  /* PROLONGAR a ponta de cima de um pilar de aço (a chapa estendida pede): a op do lote e a caixa depois */
-  function prolongar(pilar, delta) {
-    var mb = M().membro(pilar); if (!mb) return null;
-    var ps = pontas(mb), cima = ps[0].P[1] >= ps[1].P[1] ? ps[0] : ps[1];
-    return ajustarPonta(mb, cima.qual, num(delta, 0));
-  }
-
-  /* =============================================================== OPS
-   * o LOTE: ajustes de barra, criar chapas e parafusos, furos nos membros */
-  function ops(r, novoId) {
-    if (!r || !r.ok || typeof novoId !== "function") return null;
-    var lista = [], lig = r.lig;
-    r.ajustes.forEach(function (a) { lista.push(a); });
-    r.pecas.concat(r.parafusos).forEach(function (cx) {
-      var k = clone(cx); k.metal.lig = lig;
-      lista.push({ op: "criar", id: String(novoId()), caixa: k });
-    });
-    Object.keys(r.furos).forEach(function (id) { lista.push({ op: "metalFuros", id: id, lig: lig, furos: r.furos[id] }); });
-    return { op: "lote", id: String(novoId()), origem: "metal-lig", ops: lista };
-  }
-
-  var MACROS = {
-    placaBase: { rotulo: "Placa de base", pede: ["pilar"], fn: function (s, p) { return placaBase(s[0], p); } },
-    placaBaseColuna: { rotulo: "Placa de base da coluna treliçada", pede: ["montantes (2 ou mais)"], fn: function (s, p) { return placaBaseColuna(s, p); } },
-    chapaExtremidade: { rotulo: "Chapa de extremidade", pede: ["viga", "apoio"], fn: function (s, p) { return chapaExtremidade(s[0], s[1], p); } },
-    cantoneiraDupla: { rotulo: "Cantoneira dupla", pede: ["viga", "pilar"], fn: function (s, p) { return cantoneiraDupla(s[0], s[1], p); } },
-    emendaCobrejunta: { rotulo: "Emenda por cobrejunta", pede: ["viga", "viga"], fn: function (s, p) { return emendaCobrejunta(s[0], s[1], p); } },
-    clipTerca: { rotulo: "Clip de terça", pede: ["terça", "viga"], fn: function (s, p) { return clipTerca(s[0], s[1], p); } },
-    contraventamento: { rotulo: "Contraventamento com gusset", pede: ["diagonal", "apoio"], fn: function (s, p) { return contraventamento(s[0], s[1], p); } },
-    barraRedonda: { rotulo: "Contraventamento em barra redonda", pede: ["barra redonda", "apoio"], fn: function (s, p) { return barraRedonda(s[0], s[1], p); } },
-    noTrelica: { rotulo: "Nó de treliça", pede: ["barras (2 ou mais)"], fn: function (s, p) { return noTrelica(s, p); } },
-    enrijecedor: { rotulo: "Enrijecedor", pede: ["pilar ou viga (I/U)"], fn: function (s, p) { return enrijecedor(s[0], p); } },
-    chapaSimples: { rotulo: "Chapa simples", pede: ["viga", "apoio"], fn: function (s, p) { return chapaSimples(s[0], s[1], p); } },
-    assento: { rotulo: "Assento", pede: ["viga", "apoio"], fn: function (s, p) { return assento(s[0], s[1], p); } },
-    talasMesa: { rotulo: "Talas de mesa", pede: ["viga", "pilar"], fn: function (s, p) { return talasMesa(s[0], s[1], p); } },
-    soldadaDireta: { rotulo: "Viga soldada no pilar", pede: ["viga", "pilar"], fn: function (s, p) { return soldadaDireta(s[0], s[1], p); } },
-    reforcoAlma: { rotulo: "Chapa de reforço da alma", pede: ["pilar"], fn: function (s, p) { return reforcoAlma(s[0], p); } },
-    misula: { rotulo: "Mísula", pede: ["viga", "pilar"], fn: function (s, p) { return misula(s[0], s[1], p); } },
-    consolo: { rotulo: "Consolo", pede: ["pilar", "viga"], fn: function (s, p) { return consolo(s[0], s[1], p); } },
-    chapaCabeca: { rotulo: "Chapa de cabeça (viga contínua sobre o pilar)", pede: ["viga", "pilar"], fn: function (s, p) { return chapaCabeca(s[0], s[1], p); } }
-  };
-
-  var BimMetalLig = {
-    MACROS: MACROS,
-    placaBase: placaBase, placaBaseColuna: placaBaseColuna, chapaExtremidade: chapaExtremidade, cantoneiraDupla: cantoneiraDupla, emendaCobrejunta: emendaCobrejunta,
-    clipTerca: clipTerca, contraventamento: contraventamento, noTrelica: noTrelica, enrijecedor: enrijecedor, chapaSimples: chapaSimples, assento: assento, talasMesa: talasMesa, barraRedonda: barraRedonda, soldadaDireta: soldadaDireta, reforcoAlma: reforcoAlma, prolongar: prolongar, misula: misula, consolo: consolo,
-    aplicar: function (tipo, caixas, par) { var m = MACROS[tipo]; return m ? m.fn(caixas, par || {}) : erro("Ligação desconhecida: " + tipo + "."); },
-    ops: ops, conferirChapa: conferirChapa, conferirMembro: conferirMembro, casca: casca
-  };
-  global.BimMetalLig = BimMetalLig;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimMetalLig;
+/*RA:008bb7884a8b44d82cda1eb4af170cc5:755a4f3e92027c0a4325de9fff4625c8*/
+(function (a) {
+"use strict";
+function b(ia, ja) {
+if (a[ia]) return a[ia];
+if (typeof require === "function") { try { return require(ja); } catch (ka) {} }
+return null;
+}
+function c() { return b("BimMetal", "./metalpeca.js"); }
+function d() { return b("BimMetalNorma", "./metalnorma.js"); }
+function e() { return b("PerfisAco", "./perfisaco.js"); }
+function f(ia, ja) { if (ia == null || ia === "") return ja; var ka = Number(ia); return isFinite(ka) ? ka : ja; }
+function g(ia) { return Array.isArray(ia) ? ia : []; }
+function h(ia) { return Math.round(ia * 10) / 10; }
+function i(ia) { return Math.round(ia * 1e6) / 1e6; }
+function j(ia) { return Math.ceil(ia / 5 - 1e-9) * 5; }
+function k(ia) { return Math.floor(ia / 5 + 1e-9) * 5; }
+function l(ia) { return ia == null ? ia : JSON.parse(JSON.stringify(ia)); }
+function m() { return c().vet; }
+function n(ia) {
+ia = ia || {};
+var ja = d(), ka = ja.parafuso(ia.parafuso || "M20") || ja.parafuso("M20"), la = ja.partida(ka.d, "laminada");
+return { pf: ka, db: ka.d, id: ka.id, classe: ia.classe || (ka.sistema === "POL" ? "A325" : "8.8"), furo: ia.furo || "padrao",
+eP: f(ia.borda, la.borda) / 1000,
+eS: f(ia.bordaPonta, j(ja.bordaMin(ka.d, "serra").e)) / 1000,
+passo: f(ia.passo, la.passo) / 1000 };
+}
+function o(ia, ja) { var ka = d().furo(ia.db, ja || ia.furo); return ka ? ka.d / 1000 : ia.db / 1000 + 0.0015; }
+function p(ia, ja, ka, la) { var ma = m().sub(la, ia); return [m().dot(ma, ja), m().dot(ma, ka)]; }
+function q(ia, ja) { var ka = []; for (var la = 0; la < 8; la++) { var ma = Math.PI / 8 + la * Math.PI / 4; ka.push([ia[0] + ja / Math.cos(Math.PI / 8) * Math.cos(ma), ia[1] + ja / Math.cos(Math.PI / 8) * Math.sin(ma)]); } return ka; }
+function r(ia) {
+var ja = ia.map(function (pa) { return [i(pa[0]), i(pa[1])]; }).sort(function (pa, qa) { return pa[0] - qa[0] || pa[1] - qa[1]; });
+if (ja.length < 3) return ja;
+function ka(pa, qa, ra) { return (qa[0] - pa[0]) * (ra[1] - pa[1]) - (qa[1] - pa[1]) * (ra[0] - pa[0]); }
+var la = [], ma = [];
+ja.forEach(function (pa) { while (la.length >= 2 && ka(la[la.length - 2], la[la.length - 1], pa) <= 1e-12) la.pop(); la.push(pa); });
+for (var na = ja.length - 1; na >= 0; na--) { var oa = ja[na]; while (ma.length >= 2 && ka(ma[ma.length - 2], ma[ma.length - 1], oa) <= 1e-12) ma.pop(); ma.push(oa); }
+ma.pop(); la.pop();
+return la.concat(ma);
+}
+function s(ia, ja, ka) { var la = m().sub(ia, ja), ma = m().dot(la, ka); return m().len(m().sub(la, m().mul(ka, ma))); }
+function t(ia) {
+var ja = ia.xOff, ka = ia.xOff + ia.L;
+return [{ qual: "ini", x: ja, P: c().membroPonto(ia, ja, 0, 0), sai: m().mul(ia.X, -1) }, { qual: "fim", x: ka, P: c().membroPonto(ia, ka, 0, 0), sai: ia.X }];
+}
+function u(ia, ja) {
+var ka = t(ia);
+var la = ka.map(function (oa) { return ja.X ? s(oa.P, ja.Pref, ja.X) : m().len(m().sub(oa.P, ja)); });
+if (ja.X && Math.abs(la[0] - la[1]) < 1e-4) {
+var ma = f(ja.xOff, 0), na = m().add(ja.Pref, m().mul(ja.X, ma));
+la = ka.map(function (oa) { var pa = Math.max(0, Math.min(ja.L, m().dot(m().sub(oa.P, na), ja.X))); return m().len(m().sub(oa.P, m().add(na, m().mul(ja.X, pa)))); });
+}
+return la[0] <= la[1] ? ka[0] : ka[1];
+}
+function v(ia, ja, ka) {
+if (Math.abs(ka) < 0.0005) return null;
+var la = ia.caixa;
+if (ia.origem === "arq" && la.tipo === "viga") {
+var ma = ja === "fim" ? "extFim" : "extIni", na = { estrut: {} };
+na.estrut[ma] = i(f(la[ma], 0) + ka);
+var oa = l(la); oa[ma] = na.estrut[ma];
+return w({ op: "ajustar", id: la.id, campos: na }, oa);
+}
+if (ia.origem === "metal") {
+var pa = la.metal, qa = c().quadro(la), ra = ja === "ini" ? m().sub(qa.O, m().mul(qa.X, ka)) : qa.O;
+var sa = c().perfil({ origem: ra, ex: qa.X, ey: qa.Y, perfil: pa.perfil, L: pa.L + ka, cortes: pa.cortes, furos: g(pa.furos), xRef: f(pa.xRef, 0) - (ja === "ini" ? ka : 0),
+papel: pa.papel, aco: pa.aco, lig: pa.lig, soldadaEm: pa.soldadaEm, nome: pa.nome, ifc: la.ifc, solda: pa.solda });
+if (sa.erro) return null;
+["marca", "metalFuros"].forEach(function (va) { if (la[va] != null) sa[va] = l(la[va]); });
+var ta = b("MetalCriar", "./metalcriar.js");
+if (pa.cria && pa.cria.recuo && ta && ta.reancorar) { var ua = ta.reancorar(la, sa, ja, ka); if (ua) { sa.metal.cria = ua; if (pa.calc) sa.metal.calc = l(pa.calc); } }
+sa.id = la.id;
+return w({ op: "criar", id: la.id, caixa: sa }, sa);
+}
+return null;
+}
+function w(ia, ja) { try { Object.defineProperty(ia, "_apos", { value: ja, enumerable: false }); } catch (ka) {} return ia; }
+function x(ia, ja, ka) {
+ia.ajustes.push(ka);
+var la = ka._apos ? c().membro(ka._apos) : null; if (!la) return ja;
+la.id = ja.id;
+for (var ma = 0; ma < ia.membros.length; ma++) if (ia.membros[ma] === ja) ia.membros[ma] = la;
+return la;
+}
+function y(ia, ja, ka, la) {
+ja.forEach(function (ma) {
+if (!ma) return;
+ia.forEach(function (na) {
+c().furosDoEixo(ma, na.P, na.D, 0, na.aperto).forEach(function (oa) {
+var pa = d().furo(ka.db, na.furo || ka.furo);
+(la.furos[ma.id] = la.furos[ma.id] || []).push({ face: oa.face, x: oa.x, y: oa.y, db: ka.db, d: pa.d, l: pa.l, tipo: pa.tipo });
+});
+});
+});
+}
+function z(ia, ja, ka) {
+return ia.map(function (la) {
+var ma = { origem: la.P, eixo: la.D, aperto: la.aperto, id: ja.id, classe: ja.classe, arrPorca: 1, lig: ka };
+if (la.chumbador) { ma.chumbador = la.chumbador; ma.porcaNivel = la.porcaNivel !== false; }
+return c().parafuso(ma);
+}).filter(function (la) { return !la.erro; });
+}
+function A(ia, ja) {
+var ka = ia.metal, la = c().pol.uv(ka.contorno).map(function (ma) { return [ma[0] * 1000, ma[1] * 1000]; });
+return d().conferir({ nome: ka.papel, contorno: la, t: ka.t * 1000, borda: ja || ka.borda || "laminada", ignorarMaxEsp: ka.papel === "Placa de base",
+furos: g(ka.furos).map(function (ma, na) { return { id: na + 1, x: ma.u * 1000, y: ma.v * 1000, db: ma.db }; }) });
+}
+function B(ia, ja, ka) {
+var la = {}, ma = [], na = c().faces(ia.perfil);
+g(ja).forEach(function (oa) { (la[oa.face] = la[oa.face] || []).push(oa); });
+Object.keys(la).forEach(function (oa) {
+var pa = na.filter(function (wa) { return wa.face === oa; })[0]; if (!pa) return;
+var qa = la[oa].map(function (wa, xa) { return { id: oa + (xa + 1), x: wa.x * 1000, y: wa.y * 1000, db: wa.db }; });
+var ra = ia.xOff * 1000, sa = (ia.xOff + ia.L) * 1000, ta = 1e6;
+var ua = d().conferir({ nome: ka + " (face " + oa + ")", contorno: [[ra, -ta], [sa, -ta], [sa, ta], [ra, ta]], t: pa.t * 1000, borda: "serra", furos: qa, ignorarMaxBorda: true, ignorarMaxEsp: true });
+ma = ma.concat(ua.avisos);
+if (pa.n === "b" || ia.perfil.forma === "L") {
+var va = d().conferir({ nome: ka + " (face " + oa + ", borda da aba)", contorno: [[-ta, 0], [ta, 0], [ta, pa.larg * 1000], [-ta, pa.larg * 1000]], t: pa.t * 1000, borda: "laminada",
+furos: qa, ignorarMaxBorda: true, ignorarMaxEsp: true });
+ma = ma.concat(va.avisos.filter(function (wa) { return wa.tipo !== "espMin" && wa.tipo !== "espPref"; }));
+}
+});
+return ma;
+}
+function C(ia, ja) {
+ia.pecas.forEach(function (ka) { if (ka.metal && ka.metal.kind === "chapa") ia.conferencia.push({ peca: ka.metal.papel, avisos: A(ka).avisos }); });
+ia.membros.forEach(function (ka) {
+if (!ka || !ia.furos[ka.id]) return;
+var la = (ka.caixa.tipo === "metal" ? c().nome(ka.caixa) : (ka.caixa.tipo === "pilar" ? "Pilar " : "Viga ") + ka.id);
+var ma = c().furosDe(ka.caixa).filter(function (na) { return na.lig !== ia.lig; }).concat(ia.furos[ka.id]);
+ia.conferencia.push({ peca: la, avisos: B(ka, ma, la) });
+});
+ia.conferencia.forEach(function (ka) { ka.avisos.forEach(function (la) { ia.avisos.push(la.texto + " — NBR 8800 " + la.item); }); });
+ia.ok = true;
+delete ia.membros;
+return ia;
+}
+function D(ia, ja, ka) {
+return { ok: false, tipo: ia, lig: String(ja && ja.lig || ("lig-" + ia)), pecas: [], parafusos: [], furos: {}, ajustes: [], conferencia: [], avisos: [], soldas: [], membros: g(ka).slice() };
+}
+function E(ia) { return { ok: false, motivo: ia }; }
+function F(ia, ja, ka, la) { return { tipo: "filete", perna: ia, lados: ja || "ambos", comprimento: i(ka || 0), campo: !!la }; }
+function G(ia, ja) { return Math.max(d().soldaMin(Math.min(ia, ja) * 1000).perna, 5); }
+function H(ia, ja) {
+ja = ja || {};
+var ka = c().membro(ia); if (!ka || ia.tipo === "viga") return E("Selecione um PILAR de aço (perfil).");
+var la = n({ parafuso: ja.parafuso || "3/4\"", classe: ja.classe || "F1554-36", borda: ja.borda, furo: ja.furo || "alargado" });
+var ma = D("placaBase", ja, [ka]);
+var na = ka.s, oa = 0.075, pa = f(ja.B, Math.ceil((na.larg + 2 * oa) * 100 - 1e-9) / 100), qa = f(ja.N, Math.ceil((na.alt + 2 * oa) * 100 - 1e-9) / 100), ra = f(ja.t, 0.025);
+var sa = ja.borda != null ? la.eP : Math.max(la.eP, j(d().bordaMin(la.db, "laminada").e) / 1000);
+var ta = Math.round(f(ja.nChumb, 4)) === 6, ua = Math.round(f(ja.porLado, 2));
+var va = ka.P0, wa = m().add(m().add(va, m().mul(ka.A, -pa / 2)), m().mul(ka.B, -qa / 2));
+var xa = [[sa, sa], [pa - sa, sa], [pa - sa, qa - sa], [sa, qa - sa]];
+if (ua > 2) {
+xa = [];
+[sa, qa - sa].forEach(function (Fa) { for (var Ga = 0; Ga < ua; Ga++) xa.push([sa + Ga * (pa - 2 * sa) / (ua - 1), Fa]); });
+} else if (ta) xa.push([sa, qa / 2], [pa - sa, qa / 2]);
+var ya = d().furo(la.db, la.furo);
+var za = c().chapa({ origem: wa, ex: ka.A, ey: ka.B, t: ra, ret: { L: pa, B: qa }, papel: "Placa de base", aco: ja.aco || "ASTM A36", lig: ma.lig, soldadaEm: ia.id,
+solda: F(G(ra, Math.min(f(ka.perfil.tf, ra), f(ka.perfil.tw, ra))), "contorno", 2 * (na.larg + na.alt), false),
+furos: xa.map(function (Fa, Ga) { return { u: Fa[0], v: Fa[1], db: la.db, tipo: la.furo, id: "C" + (Ga + 1) }; }) });
+if (za.erro) return E(za.erro);
+ma.pecas.push(za);
+var Aa = m().mul(ka.X, -1), Ba = f(ja.ancoragem, 0.4) + f(ja.graute, 0.025);
+var Ca = xa.map(function (Fa) { return { P: m().add(m().add(wa, m().mul(ka.A, Fa[0])), m().mul(ka.B, Fa[1])), D: Aa, aperto: ra, chumbador: { ancoragem: Ba }, furo: la.furo }; });
+ma.parafusos = z(Ca, la, ma.lig);
+var Da = la.pf, Ea = Da.arr.d2 / 2000 + 0.005;
+xa.forEach(function (Fa, Ga) {
+var Ha = Math.max(0, Math.abs(Fa[0] - pa / 2) - na.larg / 2), Ia = Math.max(0, Math.abs(Fa[1] - qa / 2) - na.alt / 2), Ja = Math.sqrt(Ha * Ha + Ia * Ia);
+if (Ja < Ea) ma.avisos.push("Chumbador C" + (Ga + 1) + ": a " + h(Ja * 1000) + " mm da seção do pilar — a arruela (Ø" + Da.arr.d2 + " mm) não cabe; aumente a placa");
+});
+ma.resumo = "Placa de base " + Math.round(pa * 1000) + " × " + Math.round(qa * 1000) + " × " + h(ra * 1000) + " mm, " + xa.length + " chumbadores " + Da.id + " (furo " + (ya.tipo === "alargado" ? "alargado " : "") + "Ø" + ya.d + " mm), solda de filete em volta do pilar";
+return C(ma, la);
+}
+function I(ia, ja) {
+ja = ja || {};
+var ka = g(ia).map(function (Ma) { return c().membro(Ma); });
+if (ka.length < 2 || ka.some(function (Ma) { return !Ma || Math.abs(Ma.X[1]) < 0.999; })) return E("Placa da coluna: selecione os montantes VERTICAIS da coluna (2 ou mais).");
+var la = Math.min.apply(null, ka.map(function (Ma) { return Math.min(Ma.P0[1], Ma.P0[1] + Ma.X[1] * Ma.L); }));
+if (ka.some(function (Ma) { return Math.abs(Math.min(Ma.P0[1], Ma.P0[1] + Ma.X[1] * Ma.L) - la) > 1e-4; })) return E("Placa da coluna: os montantes não nascem na mesma cota.");
+var ma = n({ parafuso: ja.parafuso || "3/4\"", classe: ja.classe || "F1554-36", borda: ja.borda, furo: ja.furo || "alargado" });
+var na = D("placaBase", ja, ka), oa = f(ja.t, 0.025), pa = f(ja.bal, 0.075);
+var qa = ja.borda != null ? ma.eP : Math.max(ma.eP, j(d().bordaMin(ma.db, "laminada").e) / 1000);
+var ra = ma.pf.arr.d2 / 2000 + 0.005;
+var sa = ka.map(function (Ma) { var Na = Ma.X[1] > 0 ? Ma.P0 : m().add(Ma.P0, m().mul(Ma.X, Ma.L)); return { x: Na[0], z: Na[2], hx: Math.abs(Ma.A[0]) * Ma.s.larg / 2 + Math.abs(Ma.B[0]) * Ma.s.alt / 2, hz: Math.abs(Ma.A[2]) * Ma.s.larg / 2 + Math.abs(Ma.B[2]) * Ma.s.alt / 2 }; });
+var ta = sa.reduce(function (Ma, Na) { return Ma + Na.x; }, 0) / sa.length, ua = sa.reduce(function (Ma, Na) { return Ma + Na.z; }, 0) / sa.length;
+var va = sa.map(function (Ma) {
+var Na = Ma.x - ta, Oa = Ma.z - ua, Pa = Math.sqrt(Na * Na + Oa * Oa); if (Pa < 1e-9) { Na = 1; Oa = 0; Pa = 1; }
+Na /= Pa; Oa /= Pa;
+var Qa = Math.abs(Na) * Ma.hx + Math.abs(Oa) * Ma.hz;
+var Ra = Qa;
+return [Ma.x + Na * (Ra + ra), Ma.z + Oa * (Ra + ra)];
+});
+var wa = [], xa = []; sa.forEach(function (Ma) { wa.push(Ma.x - Ma.hx - pa, Ma.x + Ma.hx + pa); xa.push(Ma.z - Ma.hz - pa, Ma.z + Ma.hz + pa); });
+va.forEach(function (Ma) { wa.push(Ma[0] - qa, Ma[0] + qa); xa.push(Ma[1] - qa, Ma[1] + qa); });
+var ya = Math.min.apply(null, wa), za = Math.max.apply(null, wa), Aa = Math.min.apply(null, xa), Ba = Math.max.apply(null, xa);
+var Ca = Math.ceil((za - ya) * 100 - 1e-9) / 100, Da = Math.ceil((Ba - Aa) * 100 - 1e-9) / 100;
+ya = (ya + za) / 2 - Ca / 2; Aa = (Aa + Ba) / 2 - Da / 2;
+var Ea = [1, 0, 0], Fa = [0, 0, 1], Ga = [ya, la, Aa];
+var Ha = va.map(function (Ma) { return [Ma[0] - ya, Ma[1] - Aa]; });
+var Ia = ka.reduce(function (Ma, Na) { return Ma + 2 * (Na.s.larg + Na.s.alt); }, 0);
+var Ja = c().chapa({ origem: Ga, ex: Ea, ey: Fa, t: oa, ret: { L: Ca, B: Da }, papel: "Placa de base", aco: ja.aco || "ASTM A36", lig: na.lig, soldadaEm: ia[0].id,
+solda: F(G(oa, Math.min.apply(null, ka.map(function (Ma) { return Math.min(f(Ma.perfil.tf, oa), f(Ma.perfil.tw, oa), f(Ma.perfil.t, oa), f(Ma.perfil.e, oa)); }))), "contorno", Ia, false),
+furos: Ha.map(function (Ma, Na) { return { u: Ma[0], v: Ma[1], db: ma.db, tipo: ma.furo, id: "C" + (Na + 1) }; }) });
+if (Ja.erro) return E(Ja.erro);
+na.pecas.push(Ja);
+var Ka = f(ja.ancoragem, 0.4) + f(ja.graute, 0.025), La = d().furo(ma.db, ma.furo);
+na.parafusos = z(Ha.map(function (Ma) { return { P: [Ga[0] + Ma[0], Ga[1], Ga[2] + Ma[1]], D: [0, -1, 0], aperto: oa, chumbador: { ancoragem: Ka }, furo: ma.furo }; }), ma, na.lig);
+na.nMontantes = ka.length;
+na.resumo = "Placa de base da coluna " + Math.round(Ca * 1000) + " × " + Math.round(Da * 1000) + " × " + h(oa * 1000) + " mm sob " + ka.length + " montantes, " + Ha.length + " chumbadores " + ma.pf.id + " (um por montante; furo " + (La.tipo === "alargado" ? "alargado " : "") + "Ø" + La.d + " mm)";
+return C(na, ma);
+}
+function J(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o PILAR (ou a outra viga) — perfis de aço.");
+if (ia.id === ja.id) return E("A viga e o apoio são a mesma peça.");
+var na = n(ka), oa = D("chapaExtremidade", ka, [la, ma]);
+var pa = f(ka.t, 0.016), qa = la.s, ra = la.perfil;
+var sa = u(la, ma), ta = sa.sai;
+var ua = ja.tipo === "pilar" || ja.ifc === "IFCCOLUMN";
+var va = u(ma, sa.P), wa = m().len(m().sub(va.P, sa.P)) < Math.max(qa.alt, ma.s.alt) / 2 + 0.05;
+var xa = (!ua || !!ka.emenda) && wa;
+var ya = f(la.cortes[sa.qual === "fim" ? "almaFim" : "almaIni"], 0) * Math.PI / 180, za = m().unit(m().add(la.B, m().mul(la.X, Math.tan(ya))));
+var Aa = m().unit(m().cross(la.A, za)); if (m().dot(Aa, ta) < 0) Aa = m().mul(Aa, -1);
+var Ba = sa.P, Ca = pa, Da = 0;
+if (!xa) {
+var Ea = Math.abs(m().dot(Aa, ma.B)), Fa = Math.abs(m().dot(Aa, ma.A)), Ga = Ea >= Fa ? "b" : "a";
+var Ha = Ga === "b" ? ma.B : ma.A, Ia = m().dot(Ha, Aa) < 0 ? 1 : -1;
+var Ja = c().faces(ma.perfil).filter(function (Bb) { return Bb.n === Ga; }), Ka = null;
+Ja.forEach(function (Bb) { if (!Ka || Ia * Bb.meio > Ia * Ka.meio) Ka = Bb; });
+if (!Ka) return E("O apoio não tem face plana voltada para a viga.");
+var La = Ka.meio + Ia * Ka.t / 2; Da = Ka.t;
+if (Ga === "a" && Math.max(qa.larg, qa.alt) > (ma.s.alt - 2 * f(ma.perfil.tf, 0)) + 1e-6 && ma.perfil.forma === "I") oa.avisos.push("Ligação na ALMA do pilar: a chapa (" + Math.round(qa.alt * 1000) + " mm) não cabe entre as mesas — confira o detalhe");
+var Ma = m().add(ma.Pref, m().mul(Ha, La)), Na = m().dot(m().sub(Ma, Ba), Ha) / m().dot(Aa, Ha);
+if (ka.ajustar !== false) {
+var Oa = v(la, sa.qual, Na - pa);
+if (Oa) { x(oa, la, Oa); oa.avisos.push((la.origem === "arq" ? "Viga " : "Barra ") + ia.id + ": a ponta " + (Na - pa > 0 ? "estica " : "encurta ") + h(Math.abs(Na - pa) * 1000) + " mm para a chapa encostar no apoio"); }
+Ba = m().add(Ba, m().mul(Aa, Na - pa));
+}
+Ca = pa + Da;
+} else Ca = 2 * pa;
+var Pa = f(ka.gage, j(Math.max(3 * na.db, 0.6 * qa.larg * 1000, f(ra.tw, 0) * 1000 + 2 * f(ra.r, 0) * 1000 + na.pf.arr.d2)) / 1000);
+var Qa = f(ka.largura, Math.max(qa.larg, j((Pa + 2 * na.eP) * 1000) / 1000)), Ra = f(ka.ext, 0), Sa = (ka.altura != null ? f(ka.altura, qa.alt) : qa.alt + 2 * Ra) / Math.cos(ya);
+var Ta, Ua; if (m().dot(m().cross(la.A, za), Aa) > 0) { Ta = la.A; Ua = za; } else { Ta = za; Ua = la.A; }
+var Va = Ta === la.A ? Qa : Sa, Wa = Ta === la.A ? Sa : Qa;
+var Xa = m().sub(m().sub(Ba, m().mul(Ta, Va / 2)), m().mul(Ua, Wa / 2));
+var Ya = na.pf, Za = f(ra.tf, 0), _a = qa.alt;
+var $a = Za + Math.max(0.035, Ya.arr.d2 / 2000 + 0.008), ab = ka.altura != null ? f(ka.altura, _a) - 2 * na.eP : _a - 2 * $a;
+var bb = Math.round(f(ka.linhas, 0));
+if (!(bb >= 1)) { bb = ab > 0 ? Math.max(2, Math.min(8, Math.floor(ab / na.passo + 1e-9) + 1)) : 1; }
+var cb = [];
+if (bb === 1 || ab <= 0) cb.push(0); else for (var db = 0; db < bb; db++) cb.push(ab / 2 - db * ab / (bb - 1));
+if (bb > 1 && ab / (bb - 1) < 2.7 * na.db / 1000) oa.avisos.push("Linhas de parafusos a " + h(ab / (bb - 1) * 1000) + " mm — menos que 2,7 db; reduza o número de linhas");
+if (Ra >= 2 * na.eP) { cb.unshift(_a / 2 + Ra - na.eP); cb.push(-(_a / 2 + Ra - na.eP)); }
+if (Array.isArray(ka.zs) && ka.zs.length) cb = ka.zs.map(function (Bb) { return f(Bb, 0); });
+var eb = [], fb = [];
+cb.forEach(function (Bb) {
+[-Pa / 2, Pa / 2].forEach(function (Cb) {
+var Db = Bb / Math.cos(ya), Eb = m().add(m().add(Ba, m().mul(la.A, Cb)), m().mul(za, Db));
+eb.push({ P: Eb, D: Aa, aperto: Ca });
+fb.push(p(Xa, Ta, Ua, Eb));
+});
+});
+var gb = G(pa, Math.min(Za || pa, f(ra.tw, pa)));
+var hb = c().chapa({ origem: Xa, ex: Ta, ey: Ua, t: pa, ret: { L: Va, B: Wa }, papel: ka.papel || (xa ? "Chapa de topo" : "Chapa de extremidade"), aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ia.id,
+solda: ka.altura != null ? F(gb, "ambos", 2 * Sa, false) : F(gb, "contorno", 2 * (qa.larg + qa.alt), false), furos: fb.map(function (Bb) { return { u: Bb[0], v: Bb[1], db: na.db, tipo: na.furo }; }) });
+if (hb.erro) return E(hb.erro);
+oa.pecas.push(hb);
+if (ka.nervura && !xa && f(ka.nervura.h, 0) > 0.01) {
+var ib = f(ka.nervura.h, 0), jb = f(ka.nervura.L, ib * 1.732), kb = f(ka.nervura.t, 0.01), lb = Math.min(0.015, ib / 4);
+(ka.nervura.ambas ? [1, -1] : [1]).forEach(function (Bb) {
+var Cb = m().mul(Aa, -1), Db = m().mul(za, Bb), Eb = m().unit(m().cross(Cb, Db));
+var Fb = m().add(Ba, m().mul(za, Bb * (qa.alt / 2) / Math.cos(ya))), Gb = m().sub(Fb, m().mul(Eb, kb / 2));
+var Hb = c().chapa({ origem: Gb, ex: Cb, ey: Db, t: kb, contorno: [[lb, 0], [jb, 0], [0, ib], [0, lb]], papel: "Nervura da chapa de extremidade", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ia.id,
+solda: { tipo: "topo", perna: h(kb * 1000), lados: "ambos", comprimento: i(jb + ib), campo: false } });
+if (!Hb.erro) oa.pecas.push(Hb); else oa.avisos.push("Nervura: " + Hb.erro);
+});
+}
+if (xa) {
+var mb = u(ma, Ba), nb = f(ma.cortes[mb.qual === "fim" ? "almaFim" : "almaIni"], 0) * Math.PI / 180, ob = m().unit(m().add(ma.B, m().mul(ma.X, Math.tan(nb))));
+var pb = m().mul(Aa, -1), qb = m().add(Ba, m().mul(Aa, 2 * pa));
+var rb = m().dot(m().sub(mb.P, Ba), Aa) - 2 * pa;
+if (Math.abs(m().dot(la.X, ma.X)) > 0.9999 && rb < -0.0005) oa.avisos.push("As duas chapas de topo ocupam " + h(2 * pa * 1000) + " mm entre as pontas: na fabricação, encurte " + h(-rb * 1000 / 2) + " mm em cada peça");
+var sb, tb; if (m().dot(m().cross(ma.A, ob), pb) > 0) { sb = ma.A; tb = ob; } else { sb = ob; tb = ma.A; }
+var ub = Qa, vb = (ma.s.alt + 2 * Ra) / Math.cos(nb), wb = sb === ma.A ? ub : vb, xb = sb === ma.A ? vb : ub;
+var yb = m().sub(m().sub(qb, m().mul(sb, wb / 2)), m().mul(tb, xb / 2));
+var zb = eb.map(function (Bb) { return p(yb, sb, tb, m().add(Bb.P, m().mul(Aa, 2 * pa))); });
+var Ab = c().chapa({ origem: yb, ex: sb, ey: tb, t: pa, ret: { L: wb, B: xb }, papel: "Chapa de topo", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(pa, f(ma.perfil.tf, pa)), "contorno", 2 * (ma.s.larg + ma.s.alt), false), furos: zb.map(function (Bb) { return { u: Bb[0], v: Bb[1], db: na.db, tipo: na.furo }; }) });
+if (Ab.erro) return E(Ab.erro);
+oa.pecas.push(Ab);
+} else y(eb, [ma], na, oa);
+oa.parafusos = z(eb, na, oa.lig);
+oa.resumo = (xa ? "Chapas de topo" : "Chapa de extremidade") + " " + Math.round(Qa * 1000) + " × " + Math.round(Sa * 1000) + " × " + h(pa * 1000) + " mm, " + eb.length + " parafusos " + na.id + " (" + cb.length + " linha(s), gage " + Math.round(Pa * 1000) + " mm)";
+return C(oa, na);
+}
+function K(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o PILAR — perfis de aço.");
+var na = n(ka), oa = D("cantoneiraDupla", ka, [la, ma]);
+var pa = ka.cat || "L89X89X7.9", qa = e() ? e().paraPerfil(pa) : null; if (!qa || qa.forma !== "L") return E("Cantoneira não encontrada no catálogo: " + pa + ".");
+var ra = u(la, ma), sa = ra.sai, ta = f(ka.folga, 0.0127);
+var ua = Math.abs(m().dot(sa, ma.B)), va = Math.abs(m().dot(sa, ma.A)), wa = ua >= va ? "b" : "a", xa = wa === "b" ? ma.B : ma.A, ya = m().dot(xa, sa) < 0 ? 1 : -1;
+var za = null; c().faces(ma.perfil).filter(function (Ua) { return Ua.n === wa; }).forEach(function (Ua) { if (!za || ya * Ua.meio > ya * za.meio) za = Ua; });
+if (!za) return E("O pilar não tem face plana voltada para a viga.");
+var Aa = m().add(ma.Pref, m().mul(xa, za.meio + ya * za.t / 2)), Ba = m().dot(m().sub(Aa, ra.P), xa) / m().dot(sa, xa);
+var Ca = m().add(ra.P, m().mul(sa, Ba));
+if (ka.ajustar !== false) { var Da = v(la, ra.qual, Ba - ta); if (Da) la = x(oa, la, Da); }
+var Ea = la.s, Fa = f(la.perfil.tw, 0.006), Ga = f(la.perfil.tf, 0.01), Ha = f(la.perfil.r, 0), Ia = qa.a, Ja = qa.b, Ka = qa.t;
+var La = f(ka.comprimento, k((Ea.alt - 2 * (Ga + Ha) - 0.02) * 1000) / 1000);
+if (!(La > 0.05)) return E("A viga é baixa demais para cantoneira dupla.");
+var Ma = Math.round(f(ka.linhas, 0)); if (!(Ma >= 1)) Ma = Math.max(1, Math.min(8, Math.floor((La - 2 * na.eS) / na.passo + 1e-9) + 1));
+var Na = []; for (var Oa = 0; Oa < Ma; Oa++) Na.push((Ma - 1) / 2 * na.passo - Oa * na.passo);
+if ((Ma - 1) * na.passo + 2 * na.eS > La + 1e-6) oa.avisos.push("As " + Ma + " linhas não cabem na cantoneira de " + Math.round(La * 1000) + " mm com " + Math.round(na.eS * 1000) + " mm nas pontas");
+var Pa = Math.max(Ia * 0.55, ta + na.eS);
+var Qa = f(ka.gage, j(Pa * 1000) / 1000);
+if (Qa > Ia - na.eP + 1e-6) oa.avisos.push("Gage " + Math.round(Qa * 1000) + " mm deixa menos que " + Math.round(na.eP * 1000) + " mm até a ponta da aba da cantoneira");
+var Ra = [], Sa = [], Ta = [];
+(ka.simples ? [1] : [1, -1]).forEach(function (Ua) {
+var Va = m().mul(la.A, Ua), Wa = m().mul(sa, -1), Xa = m().cross(Wa, Va);
+var Ya = m().add(Ca, m().mul(la.A, Ua * Fa / 2));
+var Za = m().add(m().add(Ya, m().mul(Va, Ja / 2)), m().mul(Wa, Ia / 2));
+var _a = m().sub(Za, m().mul(Xa, La / 2));
+var $a = c().perfil({ origem: _a, ex: Xa, ey: Wa, perfil: qa, L: La, papel: "Cantoneira de ligação", aco: ka.aco || "ASTM A36", lig: oa.lig });
+if ($a.erro) return;
+Ra.push($a);
+Na.forEach(function (ab, bb) {
+var cb = m().add(Ca, m().mul(la.B, ab));
+if (Ua === 1) Sa.push({ P: m().add(m().add(cb, m().mul(sa, -Qa)), m().mul(la.A, Fa / 2 + Ka)), D: m().mul(la.A, -1), aperto: (ka.simples ? 1 : 2) * Ka + Fa });
+Ta.push({ P: m().add(m().add(cb, m().mul(la.A, Ua * (Fa / 2 + Qa))), m().mul(sa, -Ka)), D: sa, aperto: Ka + za.t });
+});
+});
+if (Ra.length < (ka.simples ? 1 : 2)) return E("Não deu para montar as cantoneiras.");
+Ra = Ra.map(function (Ua) {
+var Va = c().membro(Ua), Wa = [];
+Sa.concat(Ta).forEach(function (_a) { c().furosDoEixo(Va, _a.P, _a.D, 0, _a.aperto).forEach(function ($a) { var ab = d().furo(na.db, na.furo); Wa.push({ face: $a.face, x: $a.x, y: $a.y, db: na.db, d: ab.d, l: ab.l, tipo: ab.tipo }); }); });
+var Xa = Ua.metal, Ya = c().quadro(Ua);
+var Za = c().perfil({ origem: Ya.O, ex: Ya.X, ey: Ya.Y, perfil: Xa.perfil, L: Xa.L, furos: Wa, papel: Xa.papel, aco: Xa.aco, lig: oa.lig });
+oa.conferencia.push({ peca: "Cantoneira de ligação", avisos: B(c().membro(Za), Za.metal.furos, "Cantoneira de ligação") });
+return Za;
+});
+oa.pecas = Ra;
+y(Sa, [la], na, oa);
+y(Ta, [ma], na, oa);
+oa.parafusos = z(Sa.concat(Ta), na, oa.lig);
+oa.resumo = (ka.simples ? "Cantoneira simples " : "Cantoneira dupla ") + pa + " × " + Math.round(La * 1000) + " mm, " + Sa.length + " parafusos " + na.id + " na alma e " + Ta.length + " no pilar (folga " + h(ta * 1000) + " mm)";
+return C(oa, na);
+}
+function L(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione as DUAS vigas da emenda — perfis de aço.");
+if (!(la.perfil.forma === "I" || la.perfil.forma === "U")) return E("Emenda por cobrejunta: perfil I ou U.");
+if (Math.abs(m().dot(la.X, ma.X)) < 0.999) return E("As vigas da emenda têm de ser colineares.");
+var na = n(ka), oa = D("emendaCobrejunta", ka, [la, ma]);
+var pa = null, qa = null, ra = Infinity;
+t(la).forEach(function (ib) { t(ma).forEach(function (jb) { var kb = m().len(m().sub(ib.P, jb.P)); if (kb < ra) { ra = kb; pa = ib; qa = jb; } }); });
+var sa = m().mul(m().add(pa.P, qa.P), 0.5), ta = pa.sai;
+var ua = m().len(m().sub(qa.P, pa.P));
+if (s(qa.P, la.Pref, la.X) > 0.003) return E("As vigas não estão alinhadas (eixos desencontrados " + h(s(qa.P, la.Pref, la.X) * 1000) + " mm).");
+if (ua > 0.05) oa.avisos.push("As pontas estão a " + h(ua * 1000) + " mm uma da outra — confira a folga da emenda");
+var va = la.perfil, wa = la.s, xa = wa.alt, ya = wa.larg, za = f(va.tw, 0.006), Aa = f(va.tf, 0.01), Ba = f(va.r, 0);
+var Ca = f(ka.tAlma, 0.008), Da = f(ka.tMesa, 0.0125), Ea = Math.max(1, Math.round(f(ka.colunas, 2))), Fa = Math.max(1, Math.round(f(ka.colunasAlma, Ea)));
+var Ga = ua / 2 + na.eS, Ha = 2 * (Ga + (Ea - 1) * na.passo + na.eP), Ia = 2 * (Ga + (Fa - 1) * na.passo + na.eP);
+var Ja = k((xa - 2 * (Aa + Ba) - 0.01) * 1000) / 1000;
+var Ka = Math.round(f(ka.linhasAlma, 0)); if (!(Ka >= 1)) Ka = Math.max(1, Math.min(6, Math.floor((Ja - 2 * na.eP) / na.passo + 1e-9) + 1));
+var La = []; for (var Ma = 0; Ma < Ka; Ma++) La.push((Ka - 1) / 2 * na.passo - Ma * na.passo);
+var Na = f(ka.gageMesa, j(Math.max(3 * na.db, Math.min(ya * 1000 - 2 * na.eP * 1000, 0.6 * ya * 1000))) / 1000);
+if (Na / 2 - za / 2 - Ba < na.pf.arr.d2 / 2000) oa.avisos.push("Gage da mesa " + Math.round(Na * 1000) + " mm: a arruela encosta na concordância alma-mesa");
+var Oa = []; for (var Pa = 0; Pa < Ea; Pa++) { Oa.push(-(Ga + Pa * na.passo)); Oa.push(Ga + Pa * na.passo); }
+var Qa = []; for (var Ra = 0; Ra < Fa; Ra++) { Qa.push(-(Ga + Ra * na.passo)); Qa.push(Ga + Ra * na.passo); }
+var Sa = la.A, Ta = la.B, Ua = va.forma === "U" ? -ya / 2 + za / 2 : 0;
+var Va = [], Wa = [];
+var Xa = m().add(m().add(m().add(sa, m().mul(ta, -Ia / 2)), m().mul(Ta, -Ja / 2)), m().mul(Sa, Ua + za / 2));
+var Ya = m().add(m().add(m().add(sa, m().mul(ta, -Ia / 2)), m().mul(Ta, -Ja / 2)), m().mul(Sa, Ua - za / 2));
+var Za = m().cross(ta, Ta);
+var _a = m().dot(Za, Sa) > 0;
+var $a = { O: Xa, ex: _a ? ta : Ta, ey: _a ? Ta : ta, dx: _a ? Ia : Ja, dy: _a ? Ja : Ia };
+var ab = { O: m().add(Ya, m().mul(Sa, 0)), ex: _a ? Ta : ta, ey: _a ? ta : Ta, dx: _a ? Ja : Ia, dy: _a ? Ia : Ja };
+Qa.forEach(function (ib) { La.forEach(function (jb) { Va.push({ P: m().add(m().add(m().add(sa, m().mul(ta, ib)), m().mul(Ta, jb)), m().mul(Sa, Ua + za / 2 + Ca)), D: m().mul(Sa, -1), aperto: 2 * Ca + za, grupo: "alma" }); }); });
+var bb = m().cross(Sa, ta), cb = m().dot(bb, Ta) > 0;
+var db = m().add(m().add(m().add(sa, m().mul(ta, -Ha / 2)), m().mul(Sa, -ya / 2)), m().mul(Ta, xa / 2));
+var eb = m().add(m().add(m().add(sa, m().mul(ta, -Ha / 2)), m().mul(Sa, -ya / 2)), m().mul(Ta, -xa / 2));
+var fb = { O: db, ex: cb ? Sa : ta, ey: cb ? ta : Sa, dx: cb ? ya : Ha, dy: cb ? Ha : ya };
+var gb = { O: eb, ex: cb ? ta : Sa, ey: cb ? Sa : ta, dx: cb ? Ha : ya, dy: cb ? ya : Ha };
+Oa.forEach(function (ib) {
+[-Na / 2, Na / 2].forEach(function (jb) {
+var kb = m().add(m().add(sa, m().mul(ta, ib)), m().mul(Sa, jb + 0));
+Va.push({ P: m().add(kb, m().mul(Ta, xa / 2 + Da)), D: m().mul(Ta, -1), aperto: Da + Aa, grupo: "mesaT" });
+Va.push({ P: m().add(kb, m().mul(Ta, -xa / 2 - Da)), D: Ta, aperto: Da + Aa, grupo: "mesaB" });
+});
+});
+function hb(ib, jb, kb, lb, mb) {
+var nb = m().cross(ib.ex, ib.ey), ob = ib.ex, pb = ib.ey, qb = ib.dx, rb = ib.dy;
+if (m().dot(nb, mb) < 0) { ob = ib.ey; pb = ib.ex; qb = ib.dy; rb = ib.dx; }
+var sb = Va.filter(function (ub) { return ub.grupo === lb; }).map(function (ub) { return p(ib.O, ob, pb, ub.P); });
+var tb = c().chapa({ origem: ib.O, ex: ob, ey: pb, t: jb, ret: { L: qb, B: rb }, papel: kb, aco: ka.aco || "ASTM A36", lig: oa.lig, furos: sb.map(function (ub) { return { u: ub[0], v: ub[1], db: na.db, tipo: na.furo }; }) });
+if (!tb.erro) Wa.push(tb);
+}
+hb($a, Ca, "Tala da alma", "alma", Sa);
+hb(ab, Ca, "Tala da alma", "alma", m().mul(Sa, -1));
+hb(fb, Da, "Tala da mesa", "mesaT", Ta);
+hb(gb, Da, "Tala da mesa", "mesaB", m().mul(Ta, -1));
+if (Wa.length < 4) return E("Não deu para montar as talas da emenda.");
+oa.pecas = Wa;
+y(Va, [la, ma], na, oa);
+oa.parafusos = z(Va.map(function (ib) {
+return ib;
+}), na, oa.lig);
+oa.resumo = "Emenda por cobrejunta: talas da alma " + Math.round(Ia * 1000) + " × " + Math.round(Ja * 1000) + " × " + h(Ca * 1000) + " mm (2), talas das mesas " + Math.round(Ha * 1000) + " × " + Math.round(ya * 1000) + " × " + h(Da * 1000) + " mm (2), " + Va.length + " parafusos " + na.id;
+return C(oa, na);
+}
+function M(ia, ja, ka, la) {
+var ma = m().sub(ia, ka), na = m().dot(ja, ja), oa = m().dot(ja, la), pa = m().dot(la, la), qa = m().dot(ja, ma), ra = m().dot(la, ma), sa = na * pa - oa * oa;
+if (Math.abs(sa) < 1e-12) return null;
+var ta = (oa * ra - pa * qa) / sa, ua = (na * ra - oa * qa) / sa;
+return { s: ta, t: ua, P: m().add(ia, m().mul(ja, ta)), Q: m().add(ka, m().mul(la, ua)) };
+}
+function N(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a TERÇA e a VIGA de cobertura — perfis de aço.");
+var na = ka.terca2 ? c().membro(ka.terca2) : null;
+var oa = n({ parafuso: ka.parafuso || "M12", classe: ka.classe, borda: ka.borda, passo: ka.passo });
+var pa = D("clipTerca", ka, na ? [la, na, ma] : [la, ma]);
+var qa = ka.cat || "L76X76X6.4", ra = e() ? e().paraPerfil(qa) : null; if (!ra || ra.forma !== "L") return E("Cantoneira não encontrada no catálogo: " + qa + ".");
+var sa = M(la.Pref, la.X, ma.Pref, ma.X); if (!sa) return E("A terça e a viga são paralelas — não se cruzam.");
+var ta = sa.s, ua = 0.06;
+if (ta < la.xOff - ua || ta > la.xOff + la.L + ua) return E("A terça não passa por cima desta viga.");
+var va = c().faces(la.perfil).filter(function (Va) { return Va.face === "v"; })[0]; if (!va) return E("A terça precisa de alma plana (U, I, L ou chata).");
+var wa = va.meio - va.t / 2, xa = -la.s.alt / 2;
+var ya = c().membroPonto(la, ta, wa, xa);
+var za = c().membroPonto(ma, sa.t, 0, ma.s.alt / 2), Aa = m().dot(m().sub(ya, za), ma.B);
+if (Math.abs(Aa) > 0.01) pa.avisos.push("A terça está a " + h(Aa * 1000) + " mm da mesa de cima da viga — o clip foi posto no pé da terça");
+var Ba = ra.a, Ca = ra.b, Da = ra.t, Ea = Math.max(1, Math.round(f(ka.parafusos, 2)));
+var Fa = f(ka.altura, j(Math.max(Ba * 0.55, oa.eP + Da) * 1000) / 1000);
+if (Fa > Ba - oa.eP + 1e-6) pa.avisos.push("Furo a " + Math.round(Fa * 1000) + " mm do pé: menos de " + Math.round(oa.eP * 1000) + " mm até a ponta da aba do clip");
+var Ga = [];
+[la, na].forEach(function (Va) {
+if (!Va) return;
+var Wa = M(Va.Pref, Va.X, ma.Pref, ma.X); if (!Wa) return;
+var Xa = Wa.s, Ya = Va.xOff, Za = Va.xOff + Va.L, _a = m().dot(Va.X, la.X) >= 0 ? 1 : -1, $a = [];
+var ab = Xa > Ya + oa.eS + (Ea - 1) * oa.passo + 0.05 && Xa < Za - oa.eS - (Ea - 1) * oa.passo - 0.05;
+if (ab) for (var bb = 0; bb < Ea; bb++) $a.push(Xa + (bb - (Ea - 1) / 2) * oa.passo);
+else { var cb = Math.abs(Xa - Ya) < Math.abs(Xa - Za), db = cb ? Ya : Za, eb = cb ? 1 : -1; for (var fb = 0; fb < Ea; fb++) $a.push(db + eb * (oa.eS + fb * oa.passo)); }
+$a.forEach(function (gb) { Ga.push({ s: (gb - Xa) * _a, m: Va }); });
+});
+var Ha = Math.min.apply(null, Ga.map(function (Va) { return Va.s; })) - oa.eS, Ia = Math.max.apply(null, Ga.map(function (Va) { return Va.s; })) + oa.eS;
+var Ja = f(ka.comprimento, Math.max(Ia - Ha, 0.06));
+var Ka = (Ha + Ia) / 2;
+var La = m().mul(la.A, -1), Ma = la.B, Na = m().cross(Ma, La);
+var Oa = m().add(m().add(m().add(ya, m().mul(la.X, Ka)), m().mul(La, Ca / 2)), m().mul(Ma, Ba / 2)), Pa = m().sub(Oa, m().mul(Na, Ja / 2));
+var Qa = Ga.map(function (Va) { return { P: m().add(m().add(m().add(ya, m().mul(la.X, Va.s)), m().mul(la.B, Fa)), m().mul(La, Da)), D: la.A, aperto: Da + va.t, m: Va.m }; });
+var Ra = c().perfil({ origem: Pa, ex: Na, ey: Ma, perfil: ra, L: Ja, papel: "Clip de terça", aco: ka.aco || "ASTM A36", lig: pa.lig, soldadaEm: ja.id,
+solda: F(G(Da, f(ma.perfil.tf, Da)), "ambos", 2 * Ja, false) });
+if (Ra.erro) return E(Ra.erro);
+var Sa = c().membro(Ra), Ta = [];
+Qa.forEach(function (Va) { c().furosDoEixo(Sa, Va.P, Va.D, 0, Va.aperto).forEach(function (Wa) { var Xa = d().furo(oa.db, oa.furo); Ta.push({ face: Wa.face, x: Wa.x, y: Wa.y, db: oa.db, d: Xa.d, l: Xa.l, tipo: Xa.tipo }); }); });
+var Ua = c().quadro(Ra);
+Ra = c().perfil({ origem: Ua.O, ex: Ua.X, ey: Ua.Y, perfil: ra, L: Ja, furos: Ta, papel: "Clip de terça", aco: ka.aco || "ASTM A36", lig: pa.lig, soldadaEm: ja.id, solda: Ra.metal.solda });
+pa.conferencia.push({ peca: "Clip de terça", avisos: B(c().membro(Ra), Ra.metal.furos, "Clip de terça") });
+pa.pecas.push(Ra);
+[la, na].forEach(function (Va) { if (Va) y(Qa.filter(function (Wa) { return Wa.m === Va; }), [Va], oa, pa); });
+pa.parafusos = z(Qa, oa, pa.lig);
+pa.resumo = "Clip de terça " + qa + " × " + Math.round(Ja * 1000) + " mm soldado na viga, " + Qa.length + " parafuso(s) " + oa.id + " na alma da terça" + (na ? " (2 terças)" : "");
+return C(pa, oa);
+}
+function O(ia, ja) {
+var ka = null;
+c().faces(ia.perfil).forEach(function (oa) {
+var pa = oa.n === "a" ? ia.A : ia.B, qa = Math.abs(m().dot(pa, ja));
+if (qa > 0.95 && (!ka || Math.abs(oa.meio) > Math.abs(ka.f.meio) - 1e-9)) ka = { f: oa, ax: pa };
+});
+if (!ka) return null;
+var la = ka.f, ma = la.meio - la.t / 2, na = -1;
+if (la.meio > 1e-9) { ma = la.meio + la.t / 2; na = 1; }
+if (ia.perfil.forma === "ret" || ia.perfil.forma === "circ") { ma = -la.t / 2; na = -1; }
+return { face: la, ax: ka.ax, out: ma, nOut: m().mul(ka.ax, na), gage: ia.perfil.forma === "L" ? Math.max(la.larg * 0.55, 0) : la.larg / 2 };
+}
+function P(ia, ja, ka, la) {
+return ka.map(function (ma) {
+var na = ja.face.n === "a" ? ja.out : ja.face.y0 + ja.gage, oa = ja.face.n === "b" ? ja.out : ja.face.y0 + ja.gage;
+var pa = c().membroPonto(ia, ma, na, oa);
+return { P: m().sub(pa, m().mul(ja.nOut, ja.face.t)), D: ja.nOut, aperto: ja.face.t + la, Pc: pa };
+});
+}
+function Q(ia, ja, ka, la) {
+var ma = [], na = ja === "fim" ? ia.xOff + ia.L : ia.xOff, oa = ja === "fim" ? -1 : 1;
+for (var pa = 0; pa < ka; pa++) ma.push(na + oa * (la.eS + pa * la.passo));
+return ma;
+}
+function R(ia, ja, ka) {
+var la = [];
+ia.forEach(function (ma) { la = la.concat(q(ma, ja)); });
+return r(la.concat(ka || []));
+}
+function S(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a DIAGONAL e o APOIO (pilar ou viga) — perfis de aço.");
+var na = n(ka), oa = D("contraventamento", ka, [la, ma]);
+var pa = m().cross(la.X, ma.X); if (m().len(pa) < 0.05) return E("A diagonal é paralela ao apoio.");
+var qa = m().unit(pa), ra = O(la, qa); if (!ra) return E("A diagonal precisa de uma aba plana no plano do contraventamento (cantoneira, U, chata) — gire a peça.");
+var sa = f(ka.t, 0.0095), ta = Math.max(1, Math.round(f(ka.parafusos, 2)));
+var ua = u(la, ma);
+var va = m().cross(ra.nOut, ma.X), wa = m().unit(va); if (m().dot(wa, m().sub(ua.P, ma.Pref)) - m().dot(wa, m().mul(ma.X, m().dot(m().sub(ua.P, ma.Pref), ma.X))) < 0) wa = m().mul(wa, -1);
+var xa = Math.abs(m().dot(wa, ma.B)), ya = Math.abs(m().dot(wa, ma.A)), za = xa >= ya ? "b" : "a", Aa = za === "b" ? ma.B : ma.A, Ba = m().dot(Aa, wa) > 0 ? 1 : -1;
+var Ca = null; c().faces(ma.perfil).filter(function (cb) { return cb.n === za; }).forEach(function (cb) { if (!Ca || Ba * cb.meio > Ba * Ca.meio) Ca = cb; });
+var Da = Ca ? Ca.meio + Ba * Ca.t / 2 : Ba * (za === "b" ? ma.s.alt : ma.s.larg) / 2;
+var Ea = m().add(ma.Pref, m().mul(Aa, Da)), Fa = m().dot(m().sub(ua.P, Ea), m().mul(Aa, Ba)), Ga = Math.abs(m().dot(ua.sai, Aa));
+var Ha = f(ka.folga, 0.02), Ia = Ha + Math.max(la.s.alt, la.s.larg) / 2 * Math.sqrt(Math.max(0, 1 - Ga * Ga));
+if (ka.ajustar !== false && Ga > 0.05) {
+var Ja = (Fa - Ia) / Ga;
+var Ka = v(la, ua.qual, Ja); if (Ka) la = x(oa, la, Ka);
+}
+var La = Q(la, ua.qual, ta, na), Ma = P(la, ra, La, sa);
+var Na = ra.nOut, Oa = Ma[0].Pc, Pa = m().unit(m().sub(ma.X, m().mul(Na, m().dot(ma.X, Na)))), Qa = m().cross(Na, Pa);
+if (m().dot(Qa, wa) < 0) { Pa = m().mul(Pa, -1); Qa = m().cross(Na, Pa); }
+var Ra = m().dot(m().sub(Oa, Ea), Aa) * Ba, Sa = m().sub(Oa, m().mul(Qa, Ra / Math.max(1e-6, m().dot(Qa, m().mul(Aa, Ba)))));
+var Ta = Ma.map(function (cb) { return p(Sa, Pa, Qa, cb.Pc); });
+var Ua = Ta.map(function (cb) { return cb[0]; }), Va = Math.min.apply(null, Ua) - na.eP * 1.2, Wa = Math.max.apply(null, Ua) + na.eP * 1.2;
+var Xa = R(Ta, na.eP, [[Va, 0], [Wa, 0]]);
+var Ya = Math.min.apply(null, Xa.map(function (cb) { return cb[0]; })), Za = Math.min.apply(null, Xa.map(function (cb) { return cb[1]; }));
+var _a = m().add(m().add(Sa, m().mul(Pa, Ya)), m().mul(Qa, Za));
+Xa = Xa.map(function (cb) { return [cb[0] - Ya, cb[1] - Za]; }); Ta = Ta.map(function (cb) { return [cb[0] - Ya, cb[1] - Za]; });
+var $a = Wa - Va;
+var ab = c().chapa({ origem: _a, ex: Pa, ey: Qa, t: sa, contorno: Xa, papel: "Chapa gusset", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(sa, Ca ? Ca.t : sa), "ambos", $a, false), furos: Ta.map(function (cb) { return { u: cb[0], v: cb[1], db: na.db, tipo: na.furo }; }) });
+if (ab.erro) return E(ab.erro);
+if (m().dot(m().cross(Pa, Qa), Na) < 0) oa.avisos.push("Gusset: conferir o lado da chapa");
+if (Ca && Ca.n === "b") {
+var bb = m().dot(m().sub(Oa, ma.Pref), ma.A);
+if (Math.abs(bb) + sa > ma.s.larg / 2 + 1e-6) oa.avisos.push("O gusset sai da largura da mesa do apoio (" + h(Math.abs(bb) * 1000) + " mm do eixo) — confira a excentricidade");
+}
+oa.pecas.push(ab);
+y(Ma, [la], na, oa);
+if (oa.furos[ia.id] == null && oa.furos[la.id]) oa.furos[ia.id] = oa.furos[la.id];
+oa.parafusos = z(Ma, na, oa.lig);
+oa.resumo = "Contraventamento: chapa gusset " + h(sa * 1000) + " mm soldada no apoio (" + h($a * 1000) + " mm de solda, 2 lados), " + ta + " parafuso(s) " + na.id + " na diagonal";
+return C(oa, na);
+}
+function T(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a BARRA REDONDA e o APOIO (pilar ou viga) — perfis de aço.");
+var na = D("barraRedonda", ka, [la, ma]);
+var oa = u(la, ma), pa = oa.sai, qa = f(ka.d, Math.max(la.s.alt, la.s.larg) * 1000), ra = Math.max(f(ka.b, 0), 3 * qa + 20) / 1000, sa = f(ka.t, 0.0125);
+var ta = Math.abs(m().dot(pa, ma.X)), ua = (Math.max(ma.s.alt, ma.s.larg) / 2 + 0.01) / Math.max(0.2, Math.sqrt(Math.max(0, 1 - ta * ta))) + sa;
+if (ka.ajustar !== false) { var va = v(la, oa.qual, -ua); if (va) la = x(na, la, va); }
+var wa = t(la).filter(function (Ca) { return Ca.qual === oa.qual; })[0].P;
+var xa = Math.abs(pa[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], ya = m().unit(m().cross(pa, xa)), za = m().cross(pa, ya);
+var Aa = m().sub(m().sub(wa, m().mul(ya, ra / 2)), m().mul(za, ra / 2));
+var Ba = c().chapa({ origem: Aa, ex: ya, ey: za, t: sa, ret: { L: ra, B: ra }, papel: "Chapa de apoio do tirante", aco: ka.aco || "ASTM A36", lig: na.lig, soldadaEm: ja.id,
+solda: F(G(sa, sa), "ambos", ra, false), furos: [{ u: ra / 2, v: ra / 2, db: qa, tipo: "padrao" }] });
+if (Ba.erro) return E(Ba.erro);
+na.pecas.push(Ba);
+na.avisos.push("Desenho esquemático: chapa de apoio perpendicular à barra; a solda no apoio, a arruela biselada, a porca e a contraporca vão no detalhe de fabricação.");
+na.ok = true; na.resumo = "Barra redonda Ø " + h(qa) + " mm: chapa de apoio " + Math.round(ra * 1000) + " × " + Math.round(ra * 1000) + " × " + h(sa * 1000) + " mm com furo, arruela biselada, porca e contraporca";
+return na;
+}
+function U(ia, ja) {
+ja = ja || {};
+var ka = g(ia).map(function (gb) { return c().membro(gb); });
+if (ka.length < 2 || ka.some(function (gb) { return !gb; })) return E("Selecione 2 ou mais barras de aço que chegam no nó.");
+var la = n(ja), ma = D("noTrelica", ja, ka);
+var na = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], oa = [0, 0, 0];
+ka.forEach(function (gb) { var hb = gb.X, ib = gb.Pref; for (var jb = 0; jb < 3; jb++) for (var kb = 0; kb < 3; kb++) { var lb = (jb === kb ? 1 : 0) - hb[jb] * hb[kb]; na[jb][kb] += lb; oa[jb] += lb * ib[kb]; } });
+var pa = V(na, oa); if (!pa) return E("As barras são paralelas — não há nó.");
+var qa = null; for (var ra = 1; ra < ka.length && !qa; ra++) { var sa = m().cross(ka[0].X, ka[ra].X); if (m().len(sa) > 0.05) qa = m().unit(sa); }
+if (!qa) return E("As barras são paralelas — não há nó.");
+ka.forEach(function (gb, hb) { if (Math.abs(m().dot(gb.X, qa)) > 0.02) ma.avisos.push("Barra " + (hb + 1) + " fora do plano da treliça (" + h(Math.asin(Math.min(1, Math.abs(m().dot(gb.X, qa)))) * 180 / Math.PI) + "°)"); });
+var ta = O(ka[0], qa); if (!ta) return E("A barra 1 precisa de aba plana no plano da treliça.");
+var ua = ta.nOut, va = f(ja.t, 0.0095), wa = Math.max(1, Math.round(f(ja.parafusos, 2)));
+var xa = m().dot(P(ka[0], ta, [ka[0].xOff + ka[0].L / 2], va)[0].Pc, ua);
+var ya = [];
+ka.forEach(function (gb, hb) {
+var ib = O(gb, qa); if (!ib) { ma.avisos.push("Barra " + (hb + 1) + ": sem aba no plano da treliça — ficou sem parafuso"); return; }
+if (m().dot(ib.nOut, ua) < 0) ma.avisos.push("Barra " + (hb + 1) + ": a aba está do outro lado do plano — vire a cantoneira");
+ib.nOut = ua;
+var jb = m().dot(m().sub(pa, gb.Pref), gb.X), kb = gb.xOff, lb = gb.xOff + gb.L, mb = la.eS + (wa - 1) * la.passo;
+var nb = m().unit(m().cross(ua, gb.X)), ob = Math.abs(m().dot(nb, gb.A)) * gb.s.larg + Math.abs(m().dot(nb, gb.B)) * gb.s.alt;
+var pb = jb > kb + mb + 0.05 && jb < lb - mb - 0.05, qb = Math.abs(jb - kb) < Math.abs(jb - lb) ? "ini" : "fim";
+ya.push({ m: gb, k: hb, fn: ib, dx: jb, cont: pb, qual: qb, dir: qb === "ini" ? 1 : -1, larg: ob, recuo: 0 });
+});
+ya.forEach(function (gb) {
+if (gb.cont) return;
+ya.forEach(function (hb) {
+if (hb === gb) return;
+var ib = Math.abs(m().dot(gb.m.X, hb.m.X)), jb = Math.sqrt(Math.max(0, 1 - ib * ib));
+var kb = jb < 0.1 ? 0.005 : (hb.larg / 2 + 0.01) / jb + (gb.larg / 2) * ib / jb;
+if (kb > gb.recuo) gb.recuo = kb;
+});
+});
+function za(gb) {
+var hb = [];
+if (gb.cont) { for (var ib = 0; ib < wa; ib++) hb.push(gb.dx + (ib - (wa - 1) / 2) * la.passo); }
+else for (var jb = 0; jb < wa; jb++) hb.push(gb.dx + gb.dir * (gb.recuo + la.eS + jb * la.passo));
+return hb;
+}
+var Aa = [];
+for (var Ba = 0; Ba < 60; Ba++) {
+Aa = [];
+ya.forEach(function (gb) { P(gb.m, gb.fn, za(gb), va).forEach(function (hb) { hb.mb = gb.m; hb.inf = gb; Aa.push(hb); }); });
+var Ca = null;
+for (var Da = 0; Da < Aa.length && !Ca; Da++) for (var Ea = Da + 1; Ea < Aa.length; Ea++) {
+if (Aa[Da].inf === Aa[Ea].inf) continue;
+if (m().len(m().sub(Aa[Da].Pc, Aa[Ea].Pc)) < 3 * la.db / 1000 - 1e-6) { Ca = [Aa[Da].inf, Aa[Ea].inf]; break; }
+}
+if (!Ca) break;
+Ca.forEach(function (gb) { if (!gb.cont) gb.recuo += 0.01; });
+if (Ca[0].cont && Ca[1].cont) { ma.avisos.push("Duas barras contínuas com parafusos a menos de 3 db no nó — confira"); break; }
+}
+ya.forEach(function (gb) {
+if (gb.cont || ja.ajustar === false) return;
+var hb = gb.qual === "ini" ? gb.m.xOff : gb.m.xOff + gb.m.L, ib = gb.dx + gb.dir * gb.recuo;
+var jb = gb.qual === "ini" ? hb - ib : ib - hb;
+var kb = v(gb.m, gb.qual, jb); if (kb) x(ma, gb.m, kb);
+});
+Aa.forEach(function (gb) { var hb = m().dot(gb.Pc, ua) - xa; if (Math.abs(hb) > 0.002) ma.avisos.push("Barra " + (gb.inf.k + 1) + ": a aba fica a " + h(hb * 1000) + " mm do plano do gusset"); });
+if (!Aa.length) return E("Nenhuma barra ficou com parafuso.");
+var Fa = m().unit(m().sub(ka[0].X, m().mul(ua, m().dot(ka[0].X, ua)))), Ga = m().cross(ua, Fa);
+var Ha = m().add(pa, m().mul(ua, xa - m().dot(pa, ua)));
+var Ia = Aa.map(function (gb) { return p(Ha, Fa, Ga, gb.Pc); });
+var Ja = q([0, 0], la.eP), Ka = ja.apoio ? c().membro(ja.apoio) : null, La = 0, Ma = null;
+if (Ka) {
+var Na = m().cross(ua, Ka.X); if (m().len(Na) < 0.05) return E("O apoio é perpendicular ao plano da treliça.");
+Na = m().unit(Na); var Oa = m().sub(pa, Ka.Pref); if (m().dot(Na, Oa) < 0) Na = m().mul(Na, -1);
+var Pa = Math.abs(m().dot(Na, Ka.B)) >= Math.abs(m().dot(Na, Ka.A)) ? "b" : "a", Qa = Pa === "b" ? Ka.B : Ka.A, Ra = m().dot(Qa, Na) > 0 ? 1 : -1;
+c().faces(Ka.perfil).filter(function (gb) { return gb.n === Pa; }).forEach(function (gb) { if (!Ma || Ra * gb.meio > Ra * Ma.meio) Ma = gb; });
+var Sa = m().mul(Qa, Ra), Ta = m().add(Ka.Pref, m().mul(Qa, Ma ? Ma.meio + Ra * Ma.t / 2 : Ra * Ka.s.alt / 2));
+var Ua = m().dot(m().sub(Ha, Ta), Sa), Va = m().dot(Fa, Sa), Wa = m().dot(Ga, Sa);
+var Xa = [-Wa, Va], Ya = Math.sqrt(Xa[0] * Xa[0] + Xa[1] * Xa[1]); Xa = [Xa[0] / Ya, Xa[1] / Ya];
+var Za = [-Ua * Va / (Va * Va + Wa * Wa), -Ua * Wa / (Va * Va + Wa * Wa)];
+var _a = Ia.map(function (gb) { return (gb[0] - Za[0]) * Xa[0] + (gb[1] - Za[1]) * Xa[1]; });
+var $a = Math.min.apply(null, _a) - la.eP * 1.2, ab = Math.max.apply(null, _a) + la.eP * 1.2;
+Ja = [[Za[0] + Xa[0] * $a, Za[1] + Xa[1] * $a], [Za[0] + Xa[0] * ab, Za[1] + Xa[1] * ab]];
+La = ab - $a;
+}
+var bb = R(Ia, la.eP, Ja);
+var cb = Math.min.apply(null, bb.map(function (gb) { return gb[0]; })), db = Math.min.apply(null, bb.map(function (gb) { return gb[1]; }));
+var eb = m().add(m().add(Ha, m().mul(Fa, cb)), m().mul(Ga, db));
+bb = bb.map(function (gb) { return [gb[0] - cb, gb[1] - db]; }); Ia = Ia.map(function (gb) { return [gb[0] - cb, gb[1] - db]; });
+var fb = c().chapa({ origem: eb, ex: Fa, ey: Ga, t: va, contorno: bb, papel: "Gusset de nó", aco: ja.aco || "ASTM A36", lig: ma.lig, furos: Ia.map(function (gb) { return { u: gb[0], v: gb[1], db: la.db, tipo: la.furo }; }),
+soldadaEm: Ka ? ja.apoio.id : null, solda: Ka ? F(G(va, Ma ? Ma.t : va), "ambos", La, false) : null });
+if (fb.erro) return E(fb.erro);
+ma.pecas.push(fb);
+ka.forEach(function (gb) { y(Aa.filter(function (hb) { return hb.mb === gb; }), [gb], la, ma); });
+ma.parafusos = z(Aa, la, ma.lig);
+ma.resumo = "Nó de treliça: gusset " + h(va * 1000) + " mm, " + ka.length + " barras, " + Aa.length + " parafusos " + la.id;
+return C(ma, la);
+}
+function V(ia, ja) {
+var ka = ia.map(function (sa, ta) { return sa.concat([ja[ta]]); });
+for (var la = 0; la < 3; la++) {
+var ma = la; for (var na = la + 1; na < 3; na++) if (Math.abs(ka[na][la]) > Math.abs(ka[ma][la])) ma = na;
+if (Math.abs(ka[ma][la]) < 1e-10) return null;
+var oa = ka[la]; ka[la] = ka[ma]; ka[ma] = oa;
+for (var pa = 0; pa < 3; pa++) if (pa !== la) { var qa = ka[pa][la] / ka[la][la]; for (var ra = la; ra < 4; ra++) ka[pa][ra] -= qa * ka[la][ra]; }
+}
+return [ka[0][3] / ka[0][0], ka[1][3] / ka[1][1], ka[2][3] / ka[2][2]];
+}
+function W(ia, ja) {
+ja = ja || {};
+var ka = c().membro(ia); if (!ka || !(ka.perfil.forma === "I" || ka.perfil.forma === "U")) return E("Selecione um pilar ou viga de perfil I ou U.");
+var la = D("enrijecedor", ja, [ka]), ma = ka.perfil, na = ka.s.alt, oa = ka.s.larg, pa = f(ma.tw, 0.006), qa = f(ma.tf, 0.01), ra = f(ma.r, 0);
+var sa = f(ja.t, 0.008), ta = ka.xOff + f(ja.x, ka.L / 2), ua = f(ja.chanfro, ra + 0.005), va = na - 2 * qa;
+var wa = ja.lados === "um" ? [1] : (ma.forma === "U" ? [1] : [1, -1]);
+var xa = ma.forma === "U" ? -oa / 2 + pa / 2 : 0;
+wa.forEach(function (ya) {
+var za = ma.forma === "U" ? oa - pa : (oa - pa) / 2;
+if (!(za > 0.01 && va > 0.02)) return;
+var Aa = m().mul(ka.A, ya), Ba = ka.B;
+var Ca = c().membroPonto(ka, ta + ya * sa / 2, xa + ya * pa / 2, -(na / 2 - qa));
+var Da = [[0, 0], [za, 0], [za, va], [0, va]];
+var Ea = c().chapa({ origem: Ca, ex: Aa, ey: Ba, t: sa, contorno: Da, chanfros: ua > 0 ? [{ i: 0, c: ua }, { i: 3, c: ua }] : [], papel: "Enrijecedor", aco: ja.aco || "ASTM A36", lig: la.lig, soldadaEm: ia.id,
+solda: F(G(sa, Math.min(pa, qa)), "ambos", 2 * (za - ua) + (va - 2 * ua), false) });
+if (!Ea.erro) la.pecas.push(Ea);
+});
+if (!la.pecas.length) return E("O perfil não tem espaço para o enrijecedor.");
+la.resumo = la.pecas.length + " enrijecedor(es) #" + h(sa * 1000) + " mm a " + h((ta - ka.xOff) * 1000) + " mm do início, soldados na alma e nas mesas (chanfro " + h(ua * 1000) + " mm)";
+return C(la, {});
+}
+function X(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o APOIO (pilar ou viga principal) — perfis de aço.");
+if (ia.id === ja.id) return E("A viga e o apoio são a mesma peça.");
+var na = n(ka), oa = D("chapaSimples", ka, [la, ma]);
+var pa = u(la, ma), qa = pa.sai, ra = f(ka.folga, 0.0127), sa = f(ka.t, 0.0095), ta = f(ka.a, 0.075);
+var ua = Math.abs(m().dot(qa, ma.B)), va = Math.abs(m().dot(qa, ma.A)), wa = ua >= va ? "b" : "a", xa = wa === "b" ? ma.B : ma.A, ya = m().dot(xa, qa) < 0 ? 1 : -1;
+var za = null, Aa, Ba = 0, Ca = f(la.perfil.tw, 0.006);
+if (ma.perfil && ma.perfil.forma === "tubo-circ") {
+var Da = f(ma.perfil.D, f(ma.perfil.d, 0.2)) / 2, Ea = f(ma.perfil.t, 0.006), Fa = Ca / 2 + sa / 2, Ga = m().sub(pa.P, ma.Pref); Ga = m().sub(Ga, m().mul(ma.X, m().dot(Ga, ma.X)));
+var Ha = -m().dot(Ga, qa) / Math.max(1e-9, m().dot(qa, qa)), Ia = Math.sqrt(Math.max(Da * Da - Fa * Fa, 0));
+Aa = Ha - Ia; za = { t: Ea, meio: 0 }; Ba = 2 * Ia;
+} else {
+c().faces(ma.perfil).filter(function (hb) { return hb.n === wa; }).forEach(function (hb) { if (!za || ya * hb.meio > ya * za.meio) za = hb; });
+if (!za) return E("O apoio não tem face plana voltada para a viga.");
+var Ja = m().add(ma.Pref, m().mul(xa, za.meio + ya * za.t / 2)); Aa = m().dot(m().sub(Ja, pa.P), xa) / m().dot(qa, xa);
+if (ka.passante) Ba = ma.perfil.forma === "tubo-ret" ? (wa === "b" ? f(ma.perfil.h, ma.s.alt) : f(ma.perfil.b, ma.s.larg)) : 0;
+}
+if (ka.passante && !(Ba > 0)) return E("Chapa passante: o apoio tem de ser um pilar TUBULAR.");
+var Ka = m().add(pa.P, m().mul(qa, Aa));
+if (ka.ajustar !== false) { var La = v(la, pa.qual, Aa - ra); if (La) { la = x(oa, la, La); oa.avisos.push((la.origem === "arq" ? "Viga " : "Barra ") + ia.id + ": a ponta " + (Aa - ra > 0 ? "estica " : "encurta ") + h(Math.abs(Aa - ra) * 1000) + " mm (folga de " + h(ra * 1000) + " mm até o apoio)"); } }
+var Ma = la.s, Na = f(la.perfil.tw, 0.006), Oa = f(la.perfil.tf, 0.01), Pa = f(la.perfil.r, 0);
+var Qa = Math.round(f(ka.linhas, 0)), Ra = Ma.alt - 2 * (Oa + Pa) - 0.015;
+if (!(Qa >= 1)) Qa = Math.max(2, Math.min(9, Math.floor((Ra - 2 * na.eP) / na.passo + 1e-9) + 1));
+var Sa = f(ka.altura, (Qa - 1) * na.passo + 2 * na.eP), Ta = f(ka.largura, ta + Math.max(na.eP, 0.035));
+if (Sa > Ra + 0.015 + 1e-6) oa.avisos.push("A chapa (" + Math.round(Sa * 1000) + " mm) passa da altura livre da alma (" + Math.round((Ra + 0.015) * 1000) + " mm)");
+if (wa === "a" && ma.perfil.forma === "I" && Ma.larg > ma.s.alt - 2 * f(ma.perfil.tf, 0) + 1e-6) oa.avisos.push("Ligação na ALMA do pilar: a viga (" + Math.round(Ma.larg * 1000) + " mm) não cabe entre as mesas — recorte as mesas da viga");
+var Ua = m().mul(qa, -1), Va = m().dot(Ua, la.X) > 0 ? 1 : -1, Wa = m().mul(la.B, Va);
+var Xa = m().sub(m().add(Ka, m().mul(la.A, Na / 2)), m().mul(Wa, Sa / 2));
+var Ya = [], Za = [];
+var _a = ka.passante ? Ba : 0, $a = ka.passante ? m().add(Xa, m().mul(qa, Ba)) : Xa;
+for (var ab = 0; ab < Qa; ab++) {
+var bb = Sa / 2 + (ab - (Qa - 1) / 2) * na.passo, cb = m().add(m().add(m().add(Xa, m().mul(Ua, ta)), m().mul(Wa, bb)), m().mul(la.A, sa));
+Ya.push({ P: cb, D: m().mul(la.A, -1), aperto: (ka.dupla ? 2 * sa : sa) + Na }); Za.push([ta + _a, bb]);
+}
+var db = c().chapa({ origem: $a, ex: Ua, ey: Wa, t: sa, ret: { L: Ta + _a, B: Sa }, papel: "Chapa simples", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(sa, za.t), "ambos", ka.passante ? 2 * Sa : Sa, false), furos: Za.map(function (hb) { return { u: hb[0], v: hb[1], db: na.db, tipo: na.furo }; }) });
+if (ka.passante) oa.avisos.push("Chapa passante: rasgos nas duas paredes do tubo (largura da chapa + 2 mm) e solda dos dois lados da chapa em cada parede — no desenho de fabricação");
+if (db.erro) return E(db.erro);
+if (m().dot(m().cross(Ua, Wa), la.A) < 0) oa.avisos.push("Chapa simples: conferir o lado da chapa");
+oa.pecas.push(db);
+if (ka.dupla) {
+var eb = m().mul(Wa, -1), fb = m().add(m().sub(Ka, m().mul(la.A, Na / 2)), m().mul(Wa, Sa / 2));
+var gb = c().chapa({ origem: fb, ex: Ua, ey: eb, t: sa, ret: { L: Ta, B: Sa }, papel: "Chapa simples", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(sa, za.t), "ambos", Sa, false), furos: Ya.map(function (hb) { var ib = p(fb, Ua, eb, hb.P); return { u: ib[0], v: ib[1], db: na.db, tipo: na.furo }; }) });
+if (gb.erro) return E(gb.erro);
+oa.pecas.push(gb);
+}
+y(Ya, [la], na, oa);
+oa.parafusos = z(Ya, na, oa.lig);
+oa.resumo = (ka.dupla ? "Tala dupla (2 chapas) " : ka.passante ? "Chapa passante " : "Chapa simples ") + Math.round((Ta + _a) * 1000) + " × " + Math.round(Sa * 1000) + " × " + h(sa * 1000) + " mm " + (ka.passante ? "atravessando o tubo" : "soldada no apoio") + ", " + Qa + " parafusos " + na.id + " na alma (a = " + Math.round(ta * 1000) + " mm, folga " + h(ra * 1000) + " mm)";
+return C(oa, na);
+}
+function Y(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o APOIO (pilar) — perfis de aço.");
+var na = n(ka), oa = D("assento", ka, [la, ma]);
+var pa = u(la, ma), qa = pa.sai, ra = f(ka.folga, 0.0127);
+var sa = Math.abs(m().dot(qa, ma.B)), ta = Math.abs(m().dot(qa, ma.A)), ua = sa >= ta ? "b" : "a", va = ua === "b" ? ma.B : ma.A, wa = m().dot(va, qa) < 0 ? 1 : -1;
+var xa = null; c().faces(ma.perfil).filter(function (wb) { return wb.n === ua; }).forEach(function (wb) { if (!xa || wa * wb.meio > wa * xa.meio) xa = wb; });
+if (!xa) return E("O apoio não tem face plana voltada para a viga.");
+var ya = m().add(ma.Pref, m().mul(va, xa.meio + wa * xa.t / 2)), za = m().dot(m().sub(ya, pa.P), va) / m().dot(qa, va);
+var Aa = m().add(pa.P, m().mul(qa, za));
+if (ka.ajustar !== false) { var Ba = v(la, pa.qual, za - ra); if (Ba) la = x(oa, la, Ba); }
+var Ca = la.s, Da = f(la.perfil.tf, 0.01), Ea = Ca.larg, Fa = [0, 1, 0];
+var Ga = m().dot(la.B, Fa) >= 0 ? m().mul(la.B, -1) : la.B, Ha = m().mul(Ga, -1);
+var Ia = m().mul(qa, -1);
+function Ja(wb, xb, yb, zb, Ab) {
+var Bb = e() ? e().paraPerfil(wb) : null; if (!Bb || Bb.forma !== "L") return null;
+var Cb = m().cross(Ia, yb), Db = m().add(m().add(xb, m().mul(yb, Bb.b / 2)), m().mul(Ia, Bb.a / 2)), Eb = m().sub(Db, m().mul(Cb, zb / 2));
+var Fb = c().perfil({ origem: Eb, ex: Cb, ey: Ia, perfil: Bb, L: zb, papel: Ab, aco: ka.aco || "ASTM A36", lig: oa.lig });
+return Fb.erro ? null : { cx: Fb, Lp: Bb, X: Cb };
+}
+var Ka = f(ka.comprimento, Math.ceil((Ea + 0.02) * 100 - 1e-9) / 100), La = [], Ma = [], Na = [];
+var Oa = Math.max(3 * na.db / 1000, j(0.55 * Ea * 1000) / 1000), Pa = 0, Qa = 0;
+var Ra = m().add(Aa, m().mul(Ga, Ca.alt / 2)), Sa = m().add(Aa, m().mul(Ha, Ca.alt / 2));
+if (!ka.enrijecido) {
+var Ta = Ja(ka.cat || "L102X102X12.7", Ra, Ga, Ka, "Cantoneira de assento"); if (!Ta) return E("Cantoneira de assento não encontrada no catálogo: " + (ka.cat || "L102X102X12.7") + ".");
+var Ua = Ta.Lp.t, Va = Ta.X, Wa = Math.round(f(ka.parafusos, 2)) >= 4 ? 4 : 2;
+Pa = Math.max(j((Ua + na.eP) * 1000) / 1000, j(0.55 * Ta.Lp.b * 1000) / 1000);
+Qa = Math.max(j((ra + na.eS) * 1000) / 1000, j(0.5 * Ta.Lp.a * 1000) / 1000);
+if (ka.gv != null) Pa = f(ka.gv, Pa); if (ka.gh != null) Qa = f(ka.gh, Qa);
+var Xa = ka.gx != null ? f(ka.gx, 0) : Math.min(Oa, Ka - 2 * na.eP), Ya = ka.gxPilar != null ? f(ka.gxPilar, Xa) : Xa, Za = Wa === 4 ? [Pa, Pa + na.passo] : [Pa];
+var _a = Math.max(1, Math.round(f(ka.linhasViga, 1))), $a = f(ka.passoViga, na.passo), ab = []; for (var bb = 0; bb < _a; bb++) ab.push(Qa + bb * $a);
+if (Wa === 4 && Pa + na.passo > Ta.Lp.b - na.eP + 1e-6) oa.avisos.push("Assento: a 2ª linha de parafusos não cabe na aba vertical (" + Math.round(Ta.Lp.b * 1000) + " mm)");
+Za.forEach(function (wb) { [-Ya / 2, Ya / 2].forEach(function (xb) { La.push({ P: m().add(m().add(m().add(Ra, m().mul(Ga, wb)), m().mul(Va, xb)), m().mul(Ia, Ua)), D: qa, aperto: Ua + xa.t }); }); });
+ab.forEach(function (wb) { [-Xa / 2, Xa / 2].forEach(function (xb) { Ma.push({ P: m().add(m().add(m().add(Ra, m().mul(Ia, wb)), m().mul(Va, xb)), m().mul(Ga, Ua)), D: Ha, aperto: Ua + Da }); }); });
+Na.push(Ta);
+} else {
+var cb = m().cross(Ia, Ga), db = f(ka.largura, 0.15), eb = f(ka.t, 0.0125), fb = f(ka.ts, 0.0125), gb = f(ka.hs, Math.max(2 * db, 0.15));
+var hb = m().sub(Ra, m().mul(cb, Ka / 2));
+var ib = c().chapa({ origem: hb, ex: cb, ey: Ia, t: eb, ret: { L: Ka, B: db }, papel: "Chapa de assento", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id, solda: F(G(eb, xa.t), "ambos", Ka, false), furos: [] });
+if (ib.erro) return E(ib.erro);
+var jb = m().sub(m().add(Ra, m().mul(Ga, eb)), m().mul(cb, fb / 2)), kb = [[0, 0], [db, 0], [db, Math.min(0.3 * gb, 0.06)], [0, gb]];
+var lb = c().chapa({ origem: jb, ex: Ia, ey: Ga, t: fb, contorno: kb, papel: "Enrijecedor do assento", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id, solda: F(G(fb, xa.t), "ambos", gb + db, false) });
+if (lb.erro) return E(lb.erro);
+Qa = Math.max(j((ra + na.eS) * 1000) / 1000, db / 2);
+var mb = Math.min(Oa, Ka - 2 * na.eP);
+[-mb / 2, mb / 2].forEach(function (wb) { Ma.push({ P: m().add(m().add(m().add(Ra, m().mul(Ia, Qa)), m().mul(cb, wb)), m().mul(Ga, eb)), D: Ha, aperto: eb + Da }); });
+ib.metal.furos = Ma.map(function (wb) { var xb = p(hb, cb, Ia, wb.P); return c().normFuroFace ? { u: xb[0], v: xb[1], db: na.db, tipo: na.furo } : { u: xb[0], v: xb[1], db: na.db, tipo: na.furo }; });
+ib = c().chapa({ origem: hb, ex: cb, ey: Ia, t: eb, ret: { L: Ka, B: db }, papel: "Chapa de assento", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id, solda: F(G(eb, xa.t), "ambos", Ka, false), furos: ib.metal.furos });
+oa.pecas.push(ib, lb);
+}
+var nb = Ja(ka.catTopo || "L89X89X6.4", Sa, Ha, Ka, ka.topoMomento ? "Cantoneira de topo (momento)" : "Cantoneira de topo");
+if (nb) {
+var ob = nb.Lp.t, pb = nb.X, qb = Math.max(j((ob + na.eP) * 1000) / 1000, j(0.55 * nb.Lp.b * 1000) / 1000), rb = Math.max(j((ra + na.eS) * 1000) / 1000, j(0.5 * nb.Lp.a * 1000) / 1000), sb = Math.min(Oa, Ka - 2 * na.eP), tb = sb, ub = [rb];
+if (ka.topoMomento) { if (ka.gv != null) qb = f(ka.gv, qb); if (ka.gh != null) rb = f(ka.gh, rb); if (ka.gxPilar != null) sb = f(ka.gxPilar, sb); if (ka.gx != null) tb = f(ka.gx, tb);
+ub = []; for (var vb = 0; vb < Math.max(1, Math.round(f(ka.linhasViga, 1))); vb++) ub.push(rb + vb * f(ka.passoViga, na.passo)); }
+[-sb / 2, sb / 2].forEach(function (wb) { La.push({ P: m().add(m().add(m().add(Sa, m().mul(Ha, qb)), m().mul(pb, wb)), m().mul(Ia, ob)), D: qa, aperto: ob + xa.t }); });
+ub.forEach(function (wb) { [-tb / 2, tb / 2].forEach(function (xb) { Ma.push({ P: m().add(m().add(m().add(Sa, m().mul(Ia, wb)), m().mul(pb, xb)), m().mul(Ha, ob)), D: Ga, aperto: ob + Da }); }); });
+Na.push(nb);
+}
+Na.forEach(function (wb) {
+var xb = c().membro(wb.cx), yb = [];
+La.concat(Ma).forEach(function (Cb) { c().furosDoEixo(xb, Cb.P, Cb.D, 0, Cb.aperto).forEach(function (Db) { var Eb = d().furo(na.db, na.furo); yb.push({ face: Db.face, x: Db.x, y: Db.y, db: na.db, d: Eb.d, l: Eb.l, tipo: Eb.tipo }); }); });
+var zb = wb.cx.metal, Ab = c().quadro(wb.cx);
+var Bb = c().perfil({ origem: Ab.O, ex: Ab.X, ey: Ab.Y, perfil: zb.perfil, L: zb.L, furos: yb, papel: zb.papel, aco: zb.aco, lig: oa.lig });
+oa.conferencia.push({ peca: zb.papel, avisos: B(c().membro(Bb), Bb.metal.furos, zb.papel) });
+oa.pecas.push(Bb);
+});
+y(Ma, [la], na, oa);
+if (La.length) y(La, [ma], na, oa);
+oa.parafusos = z(La.concat(Ma), na, oa.lig);
+oa.resumo = (ka.enrijecido ? "Assento enrijecido (chapa de assento + enrijecedor soldados no apoio)" : "Cantoneira de assento " + (ka.cat || "L102X102X12.7") + " × " + Math.round(Ka * 1000) + " mm") + ", cantoneira de topo " + (ka.catTopo || "L89X89X6.4") + ", " + oa.parafusos.length + " parafusos " + na.id;
+return C(oa, na);
+}
+function Z(ia, ja, ka, la, ma) {
+var na = u(ia, ja), oa = na.sai, pa = f(ka.folga, 0.0127);
+var qa = Math.abs(m().dot(oa, ja.B)), ra = Math.abs(m().dot(oa, ja.A)), sa = qa >= ra ? "b" : "a", ta = sa === "b" ? ja.B : ja.A, ua = m().dot(ta, oa) < 0 ? 1 : -1;
+var va = null; c().faces(ja.perfil).filter(function (Ca) { return Ca.n === sa; }).forEach(function (Ca) { if (!va || ua * Ca.meio > ua * va.meio) va = Ca; });
+if (!va) return null;
+var wa = m().add(ja.Pref, m().mul(ta, va.meio + ua * va.t / 2)), xa = m().dot(m().sub(wa, na.P), ta) / m().dot(oa, ta);
+var ya = m().add(na.P, m().mul(oa, xa)), za = ma;
+if (ka.ajustar !== false) { var Aa = v(ia, na.qual, xa - pa); if (Aa) { ia = x(la, ia, Aa); if (Aa._apos) za = Aa._apos; } }
+var Ba = m().dot(ia.B, [0, 1, 0]) >= 0 ? m().mul(ia.B, -1) : ia.B;
+return { mb: ia, Pf: ya, d: oa, Y: m().mul(oa, -1), fc: va, folga: pa, dn: Ba, up: m().mul(Ba, -1), viga: za };
+}
+function _(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o PILAR — perfis de aço.");
+if (!(la.perfil.forma === "I")) return E("Talas de mesa: viga de perfil I.");
+var na = n(ka), oa = D("talasMesa", ka, [la, ma]), pa = Z(la, ma, ka, oa, ia);
+if (!pa) return E("O apoio não tem face plana voltada para a viga.");
+la = pa.mb;
+var qa = la.s, ra = f(la.perfil.tf, 0.01), sa = f(ka.t, 0.0125), ta = f(ka.largura, qa.larg), ua = !!ka.soldada;
+var va = Math.max(1, Math.round(f(ka.linhas, 2))), wa = f(ka.passo, na.passo), xa = f(ka.gage, j(Math.max(3 * na.db, 0.55 * qa.larg * 1000)) / 1000);
+var ya = pa.folga + Math.max(na.eS, na.eP), za = f(ka.comprimento, ua ? pa.folga + 0.1 : ya + (va - 1) * wa + na.eP);
+if (!ua) za = Math.max(za, ya + (va - 1) * wa + na.eP);
+var Aa = [];
+[[pa.up, "Chapa de mesa (superior)"], [pa.dn, "Chapa de mesa (inferior)"]].forEach(function (Da) {
+var Ea = Da[0], Fa = m().cross(Ea, pa.Y), Ga = m().add(pa.Pf, m().mul(Ea, qa.alt / 2)), Ha = m().sub(Ga, m().mul(Fa, ta / 2)), Ia = [], Ja = [];
+if (!ua) for (var Ka = 0; Ka < va; Ka++) [ta / 2 - xa / 2, ta / 2 + xa / 2].forEach(function (Ma) {
+var Na = ya + Ka * wa; Ia.push({ u: Na, v: Ma, db: na.db, tipo: na.furo });
+Ja.push({ P: m().add(m().add(m().add(Ha, m().mul(pa.Y, Na)), m().mul(Fa, Ma)), m().mul(Ea, sa)), D: m().mul(Ea, -1), aperto: sa + ra });
+});
+var La = c().chapa({ origem: Ha, ex: pa.Y, ey: Fa, t: sa, ret: { L: za, B: ta }, papel: Da[1], aco: ka.aco || "ASTM A572 Gr.50", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(sa, pa.fc.t), "ambos", ta, false), furos: Ia });
+if (!La.erro) oa.pecas.push(La);
+Aa = Aa.concat(Ja);
+});
+if (oa.pecas.length < 2) return E("Não deu para montar as talas de mesa.");
+y(Aa, [la], na, oa);
+oa.parafusos = z(Aa, na, oa.lig);
+if (ka.alma !== null) {
+var Ba = {}; Object.keys(ka.alma || {}).forEach(function (Da) { Ba[Da] = ka.alma[Da]; }); Ba.lig = oa.lig; Ba.ajustar = false; Ba.folga = pa.folga;
+var Ca = X(pa.viga, ja, Ba);
+if (Ca.ok) {
+oa.pecas = oa.pecas.concat(Ca.pecas); oa.parafusos = oa.parafusos.concat(Ca.parafusos);
+Object.keys(Ca.furos).forEach(function (Da) { oa.furos[Da] = (oa.furos[Da] || []).concat(Ca.furos[Da]); });
+oa.conferencia = oa.conferencia.concat(Ca.conferencia);
+} else oa.avisos.push("Chapa da alma: " + Ca.motivo);
+}
+oa.resumo = "Talas de mesa " + Math.round(ta * 1000) + " × " + Math.round(za * 1000) + " × " + h(sa * 1000) + " mm soldadas no apoio" + (ua ? " e na viga (sem parafusos)" : ", " + Aa.length + " parafusos " + na.id + " nas mesas") + (ka.alma !== null ? " + chapa simples na alma" : "");
+return C(oa, na);
+}
+function $(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o PILAR — perfis de aço.");
+var na = {}; Object.keys(ka).forEach(function (wa) { na[wa] = ka[wa]; }); if (na.folga == null) na.folga = 0.006;
+var oa = n(ka), pa = D("soldadaDireta", ka, [la, ma]), qa = Z(la, ma, na, pa, ia);
+if (!qa) return E("O apoio não tem face plana voltada para a viga.");
+var ra = qa.mb.s, sa = f(qa.mb.perfil.tf, 0.01), ta = ra.larg + 0.05, ua = 0.025, va = 0.008;
+[[ra.alt / 2 - sa, "Mata-junta (mesa superior)"], [ra.alt / 2, "Mata-junta (mesa inferior)"]].forEach(function (wa, xa) {
+var ya = m().cross(qa.dn, qa.Y), za = xa === 0 ? m().add(qa.Pf, m().mul(qa.up, wa[0])) : m().add(qa.Pf, m().mul(qa.dn, wa[0]));
+var Aa = m().sub(za, m().mul(ya, ta / 2));
+var Ba = c().chapa({ origem: Aa, ex: qa.Y, ey: ya, t: va, ret: { L: ua, B: ta }, papel: wa[1], aco: "ASTM A36", lig: pa.lig, soldadaEm: ja.id, solda: F(5, "ambos", ta, true) });
+if (!Ba.erro) pa.pecas.push(Ba);
+});
+pa.resumo = "Viga soldada no apoio: mesas em penetração total com mata-juntas " + Math.round(ua * 1000) + " × " + Math.round(va * 1000) + " mm, alma em filete (abertura da raiz " + h(qa.folga * 1000) + " mm)";
+return C(pa, oa);
+}
+function aa(ia, ja) {
+ja = ja || {};
+var ka = c().membro(ia); if (!ka || ka.perfil.forma !== "I") return E("Selecione um pilar de perfil I.");
+var la = D("reforcoAlma", ja, [ka]), ma = ka.perfil, na = f(ma.tw, 0.008), oa = f(ma.tf, 0.012), pa = f(ma.r, 0);
+var qa = f(ja.t, 0.008), ra = f(ja.altura, 0.5), sa = ka.xOff + Math.max(ra / 2, Math.min(ka.L - ra / 2, f(ja.x, ka.L / 2))), ta = ka.s.alt - 2 * (oa + pa) - 0.01;
+if (!(ta > 0.03)) return E("O pilar não tem altura de alma livre para a chapa de reforço.");
+var ua = ja.lado !== "-", va = ua ? ka.X : ka.B, wa = ua ? ka.B : ka.X;
+var xa = c().membroPonto(ka, sa - ra / 2, (ua ? 1 : -1) * na / 2, -ta / 2);
+var ya = c().chapa({ origem: xa, ex: va, ey: wa, t: qa, ret: ua ? { L: ra, B: ta } : { L: ta, B: ra }, papel: "Chapa de reforço da alma", aco: ja.aco || "ASTM A572 Gr.50", lig: la.lig, soldadaEm: ia.id,
+solda: F(G(qa, na), "contorno", 2 * (ra + ta), false) });
+if (ya.erro) return E(ya.erro);
+la.pecas.push(ya);
+la.resumo = "Chapa de reforço da alma " + Math.round(ta * 1000) + " × " + Math.round(ra * 1000) + " × " + h(qa * 1000) + " mm soldada entre as mesas do pilar";
+return C(la, {});
+}
+function ba(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA e o PILAR — perfis de aço.");
+if (la.perfil.forma !== "I") return E("Mísula: viga de perfil I.");
+var na = n(ka), oa = f(ka.t, 0.019), pa = D("misula", ka, [la, ma]);
+var qa = {}; Object.keys(ka).forEach(function (Wa) { qa[Wa] = ka[Wa]; }); qa.folga = oa;
+var ra = Z(la, ma, qa, pa, ia); if (!ra) return E("O apoio não tem face plana voltada para a viga.");
+var sa = ra.mb.s, ta = f(ra.mb.perfil.tf, 0.01), ua = f(ra.mb.perfil.tw, 0.006), va = f(ka.hm, Math.ceil(sa.alt * 50) / 100), wa = f(ka.Lm, 2 * va);
+var xa = f(ka.ext, Math.max(2 * na.eP, 0.05)), ya = f(ka.largura, sa.larg), za = f(ka.gage, j(Math.max(3 * na.db, 0.6 * sa.larg * 1000)) / 1000);
+var Aa = f(ka.tMesa, ta), Ba = f(ka.tAlma, Math.max(ua, 0.008)), Ca = sa.alt + va + 2 * xa;
+var Da = m().cross(ra.up, ra.Y), Ea = m().add(m().sub(ra.Pf, m().mul(Da, ya / 2)), m().mul(ra.dn, sa.alt / 2 + va + xa));
+var Fa = Math.max(0.035, na.db / 1000 + 0.008), Ga = [sa.alt / 2 + xa / 2, sa.alt / 2 - ta - Fa, -(sa.alt / 2 + va) + Aa + Fa, -(sa.alt / 2 + va) - xa / 2];
+var Ha = [], Ia = [];
+Ga.forEach(function (Wa) { [-za / 2, za / 2].forEach(function (Xa) {
+var Ya = m().add(m().add(m().add(ra.Pf, m().mul(ra.up, Wa)), m().mul(Da, Xa)), m().mul(ra.Y, oa));
+Ha.push({ P: Ya, D: ra.d, aperto: oa + ra.fc.t }); Ia.push(p(Ea, Da, ra.up, Ya));
+}); });
+var Ja = c().chapa({ origem: Ea, ex: Da, ey: ra.up, t: oa, ret: { L: ya, B: Ca }, papel: "Chapa de extremidade", aco: ka.aco || "ASTM A36", lig: pa.lig, soldadaEm: ia.id,
+solda: F(G(oa, ta), "contorno", 2 * (sa.larg + sa.alt + va), false), furos: Ia.map(function (Wa) { return { u: Wa[0], v: Wa[1], db: na.db, tipo: na.furo }; }) });
+if (Ja.erro) return E(Ja.erro);
+if (m().dot(m().cross(Da, ra.up), ra.Y) < 0) pa.avisos.push("Mísula: conferir o lado da chapa de extremidade");
+pa.pecas.push(Ja);
+var Ka = m().add(m().add(ra.Pf, m().mul(ra.Y, oa)), m().mul(ra.dn, sa.alt / 2 + va)), La = m().add(m().add(ra.Pf, m().mul(ra.Y, oa + wa)), m().mul(ra.dn, sa.alt / 2));
+var Ma = m().unit(m().sub(La, Ka)), Na = m().len(m().sub(La, Ka)), Oa = Ma, Pa = Da, Qa = Na, Ra = sa.larg;
+if (m().dot(m().cross(Oa, Pa), ra.dn) < 0) { Oa = Da; Pa = Ma; Qa = sa.larg; Ra = Na; }
+var Sa = c().chapa({ origem: m().sub(Ka, m().mul(Da, sa.larg / 2)), ex: Oa, ey: Pa, t: Aa, ret: { L: Qa, B: Ra }, papel: "Mísula (mesa)", aco: ka.aco || "ASTM A572 Gr.50", lig: pa.lig, soldadaEm: ia.id,
+solda: F(G(Aa, ta), "ambos", Na, false) });
+if (!Sa.erro) pa.pecas.push(Sa);
+var Ta = m().cross(ra.Y, ra.dn), Ua = m().sub(m().add(ra.Pf, m().mul(ra.dn, sa.alt / 2)), m().mul(Ta, Ba / 2));
+var Va = c().chapa({ origem: Ua, ex: ra.Y, ey: ra.dn, t: Ba, contorno: [[oa, 0], [oa + wa, 0], [oa, va]], papel: "Mísula (alma)", aco: ka.aco || "ASTM A572 Gr.50", lig: pa.lig, soldadaEm: ia.id,
+solda: F(G(Ba, ua), "ambos", wa + va, false) });
+if (!Va.erro) pa.pecas.push(Va);
+y(Ha, [ma], na, pa);
+pa.parafusos = z(Ha, na, pa.lig);
+pa.resumo = "Mísula " + Math.round(va * 1000) + " × " + Math.round(wa * 1000) + " mm e chapa de extremidade " + Math.round(ya * 1000) + " × " + Math.round(Ca * 1000) + " × " + h(oa * 1000) + " mm, " + Ha.length + " parafusos " + na.id;
+return C(pa, na);
+}
+function ca(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione o PILAR e a VIGA que senta no consolo — perfis de aço.");
+var na = ka.perfil || "W250X32.7", oa = e() ? e().paraPerfil(na) : null; if (!oa) return E("Perfil do consolo não encontrado: " + na + ".");
+var pa = D("consolo", ka, [la]), qa = m().dot(m().sub(la.Pref, ma.Pref), ma.X), ra = m().add(ma.Pref, m().mul(ma.X, qa));
+var sa = m().sub(ra, la.Pref); sa = m().sub(sa, m().mul(la.X, m().dot(sa, la.X))); if (m().len(sa) < 1e-6) return E("A viga passa pelo eixo do pilar: não é consolo.");
+var ta = m().unit(sa), ua = Math.abs(m().dot(ta, la.B)), va = Math.abs(m().dot(ta, la.A)), wa = ua >= va ? "b" : "a", xa = wa === "b" ? la.B : la.A, ya = m().dot(xa, ta) > 0 ? 1 : -1;
+var za = null; c().faces(la.perfil).filter(function (Ja) { return Ja.n === wa; }).forEach(function (Ja) { if (!za || ya * Ja.meio > ya * za.meio) za = Ja; });
+if (!za) return E("O pilar não tem face plana voltada para a viga.");
+var Aa = m().dot(xa, ta) * (za.meio + ya * za.t / 2) * ya, Ba = [0, 1, 0];
+var Ca = ra[1] - Math.abs(m().dot(ma.B, Ba)) * ma.s.alt / 2, Da = oa.d;
+var Ea = m().len(sa), Fa = Ea - Math.abs(za.meio + ya * za.t / 2) + f(ka.alem, 0.15);
+if (!(Fa > 0.1)) return E("A viga está encostada no pilar: use a ligação viga × pilar.");
+var Ga = m().add(m().add(la.Pref, m().mul(la.X, m().dot(m().sub(ra, la.Pref), la.X))), m().mul(ta, Math.abs(za.meio + ya * za.t / 2)));
+var Ha = [Ga[0], Ca - Da / 2, Ga[2]];
+var Ia = c().perfil({ origem: Ha, ex: ta, ey: Ba, perfil: oa, L: Fa, papel: "Consolo", aco: ka.aco || "ASTM A572 Gr.50", lig: pa.lig, soldadaEm: ia.id });
+if (Ia.erro) return E(Ia.erro);
+pa.pecas.push(Ia);
+pa.resumo = "Consolo " + na + " × " + Math.round(Fa * 1000) + " mm soldado no pilar (topo na mesa de baixo da viga, a " + Math.round(Ea * 1000) + " mm do eixo do pilar)";
+pa.avisos.push("Consolo: os enrijecedores do pilar na altura das mesas do consolo, se o cálculo pedir, vão pelo comando Enrijecedor.");
+return C(pa, {});
+}
+function da(ia, ja, ka) {
+ka = ka || {};
+var la = c().membro(ia), ma = c().membro(ja); if (!la || !ma) return E("Selecione a VIGA contínua e o PILAR que acaba sob ela — perfis de aço.");
+if (Math.abs(m().dot(ma.X, [0, 1, 0])) < 0.9) return E("Chapa de cabeça: o pilar tem de ser vertical.");
+var na = n(ka), oa = D("chapaCabeca", ka, [la, ma]), pa = f(ka.t, 0.016), qa = [0, 1, 0];
+var ra = t(ma), sa = ra[0].P[1] >= ra[1].P[1] ? ra[0] : ra[1], ta = sa.P;
+var ua = m().dot(la.B, qa) >= 0 ? la.B : m().mul(la.B, -1), va = m().mul(ua, -1);
+var wa = m().dot(m().sub(ta, la.Pref), la.X), xa = m().add(la.Pref, m().mul(la.X, wa));
+if (wa < la.xOff + 0.05 || wa > la.xOff + la.L - 0.05) return E("O topo do pilar não fica sob a viga (a viga tem de passar sobre o pilar).");
+var ya = m().add(xa, m().mul(va, la.s.alt / 2)), za = m().add(ya, m().mul(va, pa));
+var Aa = m().sub(ta, xa); Aa = m().sub(Aa, m().mul(la.X, m().dot(Aa, la.X))); Aa = m().sub(Aa, m().mul(qa, m().dot(Aa, qa)));
+if (m().len(Aa) > 0.02) oa.avisos.push("O eixo do pilar está a " + Math.round(m().len(Aa) * 1000) + " mm do plano da alma da viga — a chapa fica centrada na viga");
+var Ba = m().dot(m().sub(za, ta), sa.sai);
+if (ka.ajustar !== false && Math.abs(Ba) > 0.0005) {
+var Ca = v(ma, sa.qual, Ba);
+if (Ca) { x(oa, ma, Ca); oa.avisos.push("Pilar " + ja.id + ": o topo " + (Ba > 0 ? "sobe " : "desce ") + h(Math.abs(Ba) * 1000) + " mm para encostar na chapa de cabeça"); }
+else oa.avisos.push("Ajuste o topo do pilar " + ja.id + " em " + h(Ba * 1000) + " mm para encostar na chapa de cabeça (pilar que não é do modelador)");
+}
+var Da = f(ka.L, 0.3), Ea = f(ka.B, Math.max(la.s.larg, 0.15)), Fa = f(ka.gx, 0.09), Ga = f(ka.xb, Da / 2 - 0.04);
+var Ha = la.X, Ia = m().unit(m().cross(ua, Ha)), Ja = m().sub(m().sub(za, m().mul(Ha, Da / 2)), m().mul(Ia, Ea / 2)), Ka = f(la.perfil.tf, 0.01);
+var La = [], Ma = [];
+[-Ga, Ga].forEach(function (Pa) { [-Fa / 2, Fa / 2].forEach(function (Qa) {
+var Ra = m().add(m().add(za, m().mul(Ha, Pa)), m().mul(Ia, Qa)); La.push({ P: Ra, D: ua, aperto: pa + Ka }); Ma.push([Da / 2 + Pa, Ea / 2 + Qa]);
+}); });
+var Na = c().chapa({ origem: Ja, ex: Ha, ey: Ia, t: pa, ret: { L: Da, B: Ea }, papel: "Chapa de cabeça", aco: ka.aco || "ASTM A36", lig: oa.lig, soldadaEm: ja.id,
+solda: F(G(pa, f(ma.perfil.tf, f(ma.perfil.t, pa))), "contorno", 2 * (ma.s.alt + ma.s.larg), false), furos: Ma.map(function (Pa) { return { u: Pa[0], v: Pa[1], db: na.db, tipo: na.furo }; }) });
+if (Na.erro) return E(Na.erro);
+oa.pecas.push(Na);
+y(La, [la], na, oa);
+oa.parafusos = z(La, na, oa.lig);
+if (ka.enrij !== null && la.perfil.forma === "I") {
+var Oa = ka.enrij && ka.enrij.xs && ka.enrij.xs.length ? ka.enrij.xs : [0];
+Oa.forEach(function (Pa) {
+var Qa = W(ia, { x: wa - la.xOff + f(Pa, 0), t: f(ka.enrij && ka.enrij.t, 0.0095), lig: oa.lig, aco: ka.aco });
+if (Qa.ok) Qa.pecas.forEach(function (Ra) { Ra.metal.papel = "Enrijecedor de apoio"; oa.pecas.push(Ra); }); else oa.avisos.push("Enrijecedores de apoio: " + Qa.motivo);
+});
+}
+oa.resumo = "Chapa de cabeça " + Math.round(Da * 1000) + " × " + Math.round(Ea * 1000) + " × " + h(pa * 1000) + " mm no topo do pilar, " + La.length + " parafusos " + na.id + " na mesa de baixo da viga" + (ka.enrij !== null ? (ka.enrij && ka.enrij.xs && ka.enrij.xs.length > 1 ? " e " + ka.enrij.xs.length + " pares de enrijecedores de apoio sobre as mesas do pilar" : " e par de enrijecedores de apoio") : "");
+return C(oa, na);
+}
+function ea(ia, ja) {
+var ka = c().membro(ia); if (!ka) return null;
+var la = t(ka), ma = la[0].P[1] >= la[1].P[1] ? la[0] : la[1];
+return v(ka, ma.qual, f(ja, 0));
+}
+function fa(ia, ja) {
+if (!ia || !ia.ok || typeof ja !== "function") return null;
+var ka = [], la = ia.lig;
+ia.ajustes.forEach(function (ma) { ka.push(ma); });
+ia.pecas.concat(ia.parafusos).forEach(function (ma) {
+var na = l(ma); na.metal.lig = la;
+ka.push({ op: "criar", id: String(ja()), caixa: na });
+});
+Object.keys(ia.furos).forEach(function (ma) { ka.push({ op: "metalFuros", id: ma, lig: la, furos: ia.furos[ma] }); });
+return { op: "lote", id: String(ja()), origem: "metal-lig", ops: ka };
+}
+var ga = {
+placaBase: { rotulo: "Placa de base", pede: ["pilar"], fn: function (ia, ja) { return H(ia[0], ja); } },
+placaBaseColuna: { rotulo: "Placa de base da coluna treliçada", pede: ["montantes (2 ou mais)"], fn: function (ia, ja) { return I(ia, ja); } },
+chapaExtremidade: { rotulo: "Chapa de extremidade", pede: ["viga", "apoio"], fn: function (ia, ja) { return J(ia[0], ia[1], ja); } },
+cantoneiraDupla: { rotulo: "Cantoneira dupla", pede: ["viga", "pilar"], fn: function (ia, ja) { return K(ia[0], ia[1], ja); } },
+emendaCobrejunta: { rotulo: "Emenda por cobrejunta", pede: ["viga", "viga"], fn: function (ia, ja) { return L(ia[0], ia[1], ja); } },
+clipTerca: { rotulo: "Clip de terça", pede: ["terça", "viga"], fn: function (ia, ja) { return N(ia[0], ia[1], ja); } },
+contraventamento: { rotulo: "Contraventamento com gusset", pede: ["diagonal", "apoio"], fn: function (ia, ja) { return S(ia[0], ia[1], ja); } },
+barraRedonda: { rotulo: "Contraventamento em barra redonda", pede: ["barra redonda", "apoio"], fn: function (ia, ja) { return T(ia[0], ia[1], ja); } },
+noTrelica: { rotulo: "Nó de treliça", pede: ["barras (2 ou mais)"], fn: function (ia, ja) { return U(ia, ja); } },
+enrijecedor: { rotulo: "Enrijecedor", pede: ["pilar ou viga (I/U)"], fn: function (ia, ja) { return W(ia[0], ja); } },
+chapaSimples: { rotulo: "Chapa simples", pede: ["viga", "apoio"], fn: function (ia, ja) { return X(ia[0], ia[1], ja); } },
+assento: { rotulo: "Assento", pede: ["viga", "apoio"], fn: function (ia, ja) { return Y(ia[0], ia[1], ja); } },
+talasMesa: { rotulo: "Talas de mesa", pede: ["viga", "pilar"], fn: function (ia, ja) { return _(ia[0], ia[1], ja); } },
+soldadaDireta: { rotulo: "Viga soldada no pilar", pede: ["viga", "pilar"], fn: function (ia, ja) { return $(ia[0], ia[1], ja); } },
+reforcoAlma: { rotulo: "Chapa de reforço da alma", pede: ["pilar"], fn: function (ia, ja) { return aa(ia[0], ja); } },
+misula: { rotulo: "Mísula", pede: ["viga", "pilar"], fn: function (ia, ja) { return ba(ia[0], ia[1], ja); } },
+consolo: { rotulo: "Consolo", pede: ["pilar", "viga"], fn: function (ia, ja) { return ca(ia[0], ia[1], ja); } },
+chapaCabeca: { rotulo: "Chapa de cabeça (viga contínua sobre o pilar)", pede: ["viga", "pilar"], fn: function (ia, ja) { return da(ia[0], ia[1], ja); } }
+};
+var ha = {
+MACROS: ga,
+placaBase: H, placaBaseColuna: I, chapaExtremidade: J, cantoneiraDupla: K, emendaCobrejunta: L,
+clipTerca: N, contraventamento: S, noTrelica: U, enrijecedor: W, chapaSimples: X, assento: Y, talasMesa: _, barraRedonda: T, soldadaDireta: $, reforcoAlma: aa, prolongar: ea, misula: ba, consolo: ca,
+aplicar: function (ia, ja, ka) { var la = ga[ia]; return la ? la.fn(ja, ka || {}) : E("Ligação desconhecida: " + ia + "."); },
+ops: fa, conferirChapa: A, conferirMembro: B, casca: r
+};
+a.BimMetalLig = ha;
+if (typeof module !== "undefined" && module.exports) module.exports = ha;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,567 +1,498 @@
-/* =====================================================================
- * infrede.js — REDE DE DISTRIBUICAO DE AGUA (INF-8, NativBIM Infra). Motor PURO, ES5, sem DOM, Node-testavel.
- *
- * METODO: Metodo do Gradiente Global (GGA) de Todini e Pilati (1988, "A gradient method for the solution of looped pipe networks", in Coulbeck e Orr (eds.),
- * Computer Applications in Water Supply, v.1, Wiley), o mesmo do EPANET (Rossman et al., EPANET 2.2 Users Manual, EPA/600/R-20/133, 2020, cap. 12 "Algoritmos de analise", eqs. 12.5 a 12.12, p. 116
- * da traducao oficial em espanhol que a EPA publica). Em cada iteracao: (1) sistema linear simetrico para as cargas dos nos desconhecidos
- *   [A]{H} = {F},  A_ii = soma de P_k dos trechos ligados ao no,  A_ij = -P_k,  F_i = soma_entra(Q-Y) - soma_sai(Q-Y) - d_i + soma(P_k * H_fixo)     com  P_k = 1/g_k,  Y_k = h_k(Q_k)/g_k
- * onde h_k(Q) e a perda de carga do trecho e g_k = dh_k/dQ; (2) fluxo novo Q_k = Q_k - Y_k + P_k (H_a - H_b), que conserva a massa em todo no desde a 1a iteracao.
- * O sistema e resolvido por Cholesky em perfil (skyline) com ordenacao de Cuthill-McKee reversa (tecnica classica; implementacao propria).
- *
- * PERDA DE CARGA (m, vazao em m3/s, diametro em m, comprimento em m):
- *   Hazen-Williams:  h = K_HW * L * Q^1,852 / (C^1,852 * d^4,871), com K_HW = 10,66683 = 4,727 (EPANET 2.2, tab. 3.1, p. 19, pes e cfs; conversao feita aqui) convertido para o SI.
- *   Darcy-Weisbach:  h = f * 8 L Q^2 / (pi^2 g d^5); f por Hagen-Poiseuille (Re<2000), Swamee-Jain (Re>4000) e interpolacao cubica de Dunlop (2000<Re<4000) — EPANET 2.2 cap. 12, p. 118-119 (as constantes AB e AC do trecho de transicao saem das formulas, nao de literal).
- *   Perdas localizadas:  h = K v^2/(2g) = 8 K Q^2 / (pi^2 g d^4) (EPANET 2.2, cap. 3 p. 20 e eq. 12.19, p. 120).
- * BOMBA: curva de 1 ponto (ponto de projeto: H0=1,33334 Hd, vazao maxima 2 Qd), de 3 pontos (Q1=0): H = H0 - r Q^n, ou de varios pontos (linear por partes) — EPANET 2.2 cap. 3, "Curva da bomba", p. 23.
- * PERIODO ESTENDIDO: passo hidraulico, padroes de consumo, tanques cilindricos de nivel variavel, controles simples (por nivel/pressao, por tempo e por hora do dia),
- * passo variavel que encontra tanque cheio/vazio e controle. Unidades de ENTRADA do modelo: m, mm, L/s, mca. Dentro: SI (m3/s).
- *
- * O QUE NAO ESTA: regras (RULES) do EPANET, valvulas PSV/PBV/FCV/GPV, curva de volume do tanque, demanda dependente de pressao, emissores, qualidade da agua, energia, bomba de velocidade variavel por padrao.
- * Teste: node tools/test-infrede.js   (paridade com o EPANET 2.2 de verdade, pacote npm epanet-js, MIT)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var PI = Math.PI;
-  var K_HW = 10.66683;           /* derivado de 4,727 (EPANET 2.2 tab. 3.1) para SI */
-  var N_HW = 1.852;
-  var CBIG = 1e8;                /* "resistencia" enorme (EPANET: CBIG) para ligacao fechada e no preso */
-  var GMIN = 1e-6;               /* gradiente minimo (EPANET: RQtol, 1e-7 ft/cfs ~ 1,1e-6 m/(m3/s)) */
-  var HTOL = 0.00015;            /* m   (EPANET: 0,0005 ft) */
-  var QTOL = 2.83e-6;            /* m3/s (EPANET: 1e-4 cfs) */
-  var FT = 0.3048;
-  var CHKFREQ = 2, MAXCHECK = 10;
-
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function porId(lista) { var m = {}, i; for (i = 0; i < lista.length; i++) m[String(lista[i].id)] = i; return m; }
-
-  /* ---------------------------------------------------------------- atrito de Darcy-Weisbach (EPANET 2.2 cap. 12) */
-  var A9 = -2 / Math.LN10;
-  var AB = 5.74 / Math.pow(4000, 0.9);
-  var AC = 1.8 * AB * A9;
-  /* f e df/dRe; rel = rugosidade relativa (eps/d) */
-  function atrito(Re, rel) {
-    var y2, y3, f, df, fa, fb, R, x1, x2, x3, x4;
-    if (Re >= 4000) {
-      y2 = rel / 3.7 + 5.74 / Math.pow(Re, 0.9); y3 = A9 * Math.log(y2);
-      f = 1 / (y3 * y3);
-      df = -2 / (y3 * y3 * y3) * A9 * (-0.9 * 5.74 * Math.pow(Re, -1.9)) / y2;
-      return { f: f, df: df };
-    }
-    if (Re > 2000) {
-      y2 = rel / 3.7 + AB; y3 = A9 * Math.log(y2);
-      fa = 1 / (y3 * y3); fb = (2 + AC / (y2 * y3)) * fa;
-      R = Re / 2000;
-      x1 = 7 * fa - fb; x2 = 0.128 - 17 * fa + 2.5 * fb; x3 = -0.128 + 13 * fa - 2 * fb; x4 = 0.032 - 3 * fa + 0.5 * fb;
-      return { f: x1 + R * (x2 + R * (x3 + R * x4)), df: (x2 + R * (2 * x3 + 3 * R * x4)) / 2000 };
-    }
-    if (Re < 1e-9) return { f: 0.032, df: 0 };
-    return { f: 64 / Re, df: -64 / (Re * Re) };
-  }
-
-  /* ---------------------------------------------------------------- curva da bomba */
-  /* pts: [{q (L/s), h (m)}]. Devolve {tipo, h0, r, n, qmax, hmax} (SI: m3/s e m) ou {tipo:"lista", q:[], h:[]} */
-  function ajustarCurva(pts) {
-    var p = arr(pts).map(function (x) { return { q: num(x.q, NaN) / 1000, h: num(x.h, NaN) }; }).filter(function (x) { return fin(x.q) && fin(x.h); });
-    p.sort(function (a, b) { return a.q - b.q; });
-    if (p.length === 0) return { ok: false, motivo: "Curva da bomba sem pontos." };
-    if (p.length === 1) {
-      var h0 = 1.33334 * p[0].h, q3 = 2 * p[0].q;
-      return potencia(h0, p[0].q, p[0].h, q3, 0);
-    }
-    if (p.length === 3 && p[0].q === 0) return potencia(p[0].h, p[1].q, p[1].h, p[2].q, p[2].h);
-    var i; for (i = 1; i < p.length; i++) if (p[i].h > p[i - 1].h + 1e-12 && false) return { ok: false, motivo: "Curva da bomba precisa ser decrescente." };
-    return { ok: true, tipo: "lista", q: p.map(function (x) { return x.q; }), h: p.map(function (x) { return x.h; }), hmax: p[0].h, qmax: p[p.length - 1].q };
-  }
-  function potencia(h0, q1, h1, q2, h2) {
-    var a = h0 - h1, b = h0 - h2;
-    if (!(a > 0) || !(b > a) || !(q2 > q1) || !(q1 > 0)) return { ok: false, motivo: "Curva da bomba de 1 ou 3 pontos precisa ser decrescente (H0 > H1 > H2, Q1 < Q2)." };
-    var n = Math.log(b / a) / Math.log(q2 / q1);
-    if (!(n > 0) || n > 20) return { ok: false, motivo: "Curva da bomba de 3 pontos fora do ajuste potencia (expoente invalido)." };
-    var r = a / Math.pow(q1, n);
-    return { ok: true, tipo: "pot", h0: h0, r: r, n: n, hmax: h0, qmax: Math.pow(h0 / r, 1 / n) };
-  }
-  /* ganho de carga e gradiente (>=0) para vazao q>=0 (m3/s), velocidade relativa s */
-  function bombaGanho(c, q, s) {
-    var h, g, i, qs;
-    s = s || 1; qs = q / s;
-    if (c.tipo === "pot") {
-      h = c.h0 - c.r * Math.pow(qs, c.n); g = c.n * c.r * Math.pow(Math.max(qs, 1e-12), c.n - 1);
-      return { h: h * s * s, g: g * s };
-    }
-    if (qs <= c.q[0]) { i = 0; } else { i = c.q.length - 2; var k; for (k = 0; k < c.q.length - 1; k++) if (qs <= c.q[k + 1]) { i = k; break; } }
-    if (c.q.length < 2) return { h: c.h[0] * s * s, g: GMIN };
-    var sl = (c.h[i + 1] - c.h[i]) / (c.q[i + 1] - c.q[i]);
-    h = c.h[i] + sl * (qs - c.q[i]);
-    return { h: h * s * s, g: Math.max(-sl * s, 0) };
-  }
-
-  /* ---------------------------------------------------------------- validacao e compilacao */
-  function normalizar(m) {
-    var erros = [], avisos = [];
-    m = m || {};
-    var nos = arr(m.nos), tr = arr(m.trechos);
-    if (!nos.length) erros.push("Rede sem nos.");
-    if (!tr.length) erros.push("Rede sem trechos.");
-    var ix = porId(nos), vistos = {}, i, k;
-    for (i = 0; i < nos.length; i++) { var idn = String(nos[i].id); if (vistos[idn]) erros.push("No repetido: " + idn); vistos[idn] = 1; }
-    var fonte = 0;
-    for (i = 0; i < nos.length; i++) if (nos[i].tipo === "reservatorio" || nos[i].tipo === "tanque") fonte++;
-    if (!fonte) erros.push("A rede precisa de ao menos um reservatorio ou tanque.");
-    var vt = {};
-    for (k = 0; k < tr.length; k++) {
-      var t = tr[k], tid = String(t.id);
-      if (vt[tid]) erros.push("Trecho repetido: " + tid); vt[tid] = 1;
-      if (ix[String(t.de)] == null || ix[String(t.para)] == null) erros.push("Trecho " + tid + " liga no inexistente.");
-      else if (String(t.de) === String(t.para)) erros.push("Trecho " + tid + " liga o no a ele mesmo.");
-      var tp = t.tipo || "tubo";
-      if (tp === "tubo" || tp === "valvula") {
-        if (!(num(t.diam, 0) > 0)) erros.push("Trecho " + tid + " sem diametro.");
-        if (tp === "tubo" && !(num(t.comp, 0) > 0)) erros.push("Trecho " + tid + " sem comprimento.");
-        if (tp === "tubo" && !(num(t.rug, 0) > 0)) erros.push("Trecho " + tid + " sem rugosidade.");
-      }
-      if (tp === "bomba") { var cb = buscaCurva(m, t.curva); if (!cb) erros.push("Bomba " + tid + " sem curva."); else { var aj = ajustarCurva(cb.pts); if (!aj.ok) erros.push("Bomba " + tid + ": " + aj.motivo); } }
-      if (tp === "valvula" && !(t.valvTipo === "PRV" || t.valvTipo === "TCV")) erros.push("Valvula " + tid + ": tipo nao suportado (aceita PRV e TCV).");
-    }
-    for (i = 0; i < nos.length; i++) {
-      var n = nos[i];
-      if (!fin(num(n.cota, NaN))) erros.push("No " + n.id + " sem cota.");
-      if (n.tipo === "reservatorio" && !fin(num(n.carga, NaN))) erros.push("Reservatorio " + n.id + " sem nivel (carga).");
-      if (n.tipo === "tanque") { if (!(num(n.diam, 0) > 0)) erros.push("Tanque " + n.id + " sem diametro."); if (!fin(num(n.nivelIni, NaN))) erros.push("Tanque " + n.id + " sem nivel inicial."); }
-    }
-    return { ok: erros.length === 0, erros: erros, avisos: avisos };
-  }
-  function buscaCurva(m, id) { var c = arr(m.curvas), i; for (i = 0; i < c.length; i++) if (String(c[i].id) === String(id)) return c[i]; return null; }
-  function buscaPadrao(m, id) { var c = arr(m.padroes), i; if (id == null || id === "") return null; for (i = 0; i < c.length; i++) if (String(c[i].id) === String(id)) return c[i]; return null; }
-
-  /* ---------------------------------------------------------------- solver esparso (perfil + Cuthill-McKee reverso) */
-  function montarEstrutura(nU, pares) {
-    /* pares: [[i,j],...] entre linhas 0..nU-1. Devolve ordem[] (nova->antiga), pos[] (antiga->nova), f[] (1a coluna da linha, nova), off[] */
-    var adj = [], i, k;
-    for (i = 0; i < nU; i++) adj.push([]);
-    for (k = 0; k < pares.length; k++) { var a = pares[k][0], b = pares[k][1]; if (a !== b) { adj[a].push(b); adj[b].push(a); } }
-    var grau = adj.map(function (l) { return l.length; });
-    var vis = new Array(nU), ordem = [];
-    for (i = 0; i < nU; i++) vis[i] = false;
-    var cand = []; for (i = 0; i < nU; i++) cand.push(i);
-    cand.sort(function (a, b) { return grau[a] - grau[b]; });
-    var ci;
-    for (ci = 0; ci < cand.length; ci++) {
-      var s = cand[ci]; if (vis[s]) continue;
-      var fila = [s]; vis[s] = true; var h = 0;
-      while (h < fila.length) {
-        var u = fila[h++]; ordem.push(u);
-        var viz = adj[u].filter(function (w) { return !vis[w]; }); viz.sort(function (a, b) { return grau[a] - grau[b]; });
-        var q; for (q = 0; q < viz.length; q++) if (!vis[viz[q]]) { vis[viz[q]] = true; fila.push(viz[q]); }
-      }
-    }
-    ordem.reverse();
-    var pos = new Array(nU); for (i = 0; i < nU; i++) pos[ordem[i]] = i;
-    var f = new Array(nU); for (i = 0; i < nU; i++) f[i] = i;
-    for (k = 0; k < pares.length; k++) { var pa = pos[pares[k][0]], pb = pos[pares[k][1]]; if (pa > pb) { if (pb < f[pa]) f[pa] = pb; } else if (pa < pb) { if (pa < f[pb]) f[pb] = pa; } }
-    var off = new Array(nU + 1); off[0] = 0; for (i = 0; i < nU; i++) off[i + 1] = off[i] + (i - f[i] + 1);
-    return { n: nU, ordem: ordem, pos: pos, f: f, off: off, tam: off[nU] };
-  }
-  /* L: vetor do perfil (preenchido com A), b: vetor na ordem NOVA. Fatora e resolve in-place. Devolve false se nao for definida positiva. */
-  function cholPerfil(E, L, b) {
-    var n = E.n, f = E.f, off = E.off, i, j, k, s;
-    for (i = 0; i < n; i++) {
-      var fi = f[i], oi = off[i];
-      for (j = fi; j <= i; j++) {
-        s = L[oi + j - fi];
-        var fj = f[j], oj = off[j], k0 = fi > fj ? fi : fj;
-        for (k = k0; k < j; k++) s -= L[oi + k - fi] * L[oj + k - fj];
-        if (j < i) L[oi + j - fi] = s / L[oj + j - fj];
-        else { if (!(s > 0)) return false; L[oi + i - fi] = Math.sqrt(s); }
-      }
-    }
-    for (i = 0; i < n; i++) {   /* L y = b */
-      s = b[i]; var fi2 = f[i], oi2 = off[i];
-      for (k = fi2; k < i; k++) s -= L[oi2 + k - fi2] * b[k];
-      b[i] = s / L[oi2 + i - fi2];
-    }
-    for (i = n - 1; i >= 0; i--) {   /* L^T x = y */
-      var fi3 = f[i], oi3 = off[i];
-      b[i] = b[i] / L[oi3 + i - fi3];
-      for (k = fi3; k < i; k++) b[k] -= L[oi3 + k - fi3] * b[i];
-    }
-    return true;
-  }
-
-  /* ---------------------------------------------------------------- compilacao */
-  function compilar(m, op) {
-    op = op || {};
-    var o = m.opcoes || {};
-    var C = { m: m, g: num(o.g, 9.80665), nu: num(o.viscosidade, 1.004e-6), formula: o.formula === "DW" ? "DW" : "HW" };
-    var nos = arr(m.nos), tr = arr(m.trechos), i, k;
-    C.nN = nos.length; C.nL = tr.length;
-    C.ixNo = porId(nos); C.ixTr = porId(tr);
-    C.nid = nos.map(function (n) { return String(n.id); });
-    C.lid = tr.map(function (t) { return String(t.id); });
-    C.cota = nos.map(function (n) { return num(n.cota, 0); });
-    C.tipoNo = nos.map(function (n) { return n.tipo === "reservatorio" ? 1 : (n.tipo === "tanque" ? 2 : 0); });
-    C.dem0 = nos.map(function (n) { return num(n.demanda, 0) / 1000; });
-    C.demPad = nos.map(function (n) { var p = n.padrao != null && n.padrao !== "" ? n.padrao : o.padraoPadrao; return p != null && p !== "" ? buscaPadrao(m, p) : null; });
-    /* categorias extras de demanda: n.demandas [{vazao (L/s), padrao}] somadas ao base */
-    C.demExtra = nos.map(function (n) { return arr(n.demandas).map(function (d) { return { q: num(d.vazao, 0) / 1000, pad: d.padrao != null && d.padrao !== "" ? buscaPadrao(m, d.padrao) : null }; }); });
-    C.fixo = C.tipoNo.map(function (t) { return t !== 0; });
-    C.cargaRes = nos.map(function (n) { return n.tipo === "reservatorio" ? num(n.carga, 0) : 0; });
-    C.resPad = nos.map(function (n) { return n.tipo === "reservatorio" ? buscaPadrao(m, n.padrao) : null; });
-    C.tkA = nos.map(function (n) { return n.tipo === "tanque" ? PI * n.diam * n.diam / 4 : 0; });
-    C.tkMin = nos.map(function (n) { return n.tipo === "tanque" ? num(n.nivelMin, 0) : 0; });
-    C.tkMax = nos.map(function (n) { return n.tipo === "tanque" ? num(n.nivelMax, num(n.nivelIni, 0)) : 0; });
-    C.tkIni = nos.map(function (n) { return n.tipo === "tanque" ? num(n.nivelIni, 0) : 0; });
-    C.a = []; C.b = []; C.tp = []; C.L = []; C.d = []; C.rug = []; C.r = []; C.mk = []; C.estado0 = []; C.cv = []; C.curva = []; C.vel = []; C.valv = []; C.aj = [];
-    for (k = 0; k < tr.length; k++) {
-      var t = tr[k], tp = t.tipo === "bomba" ? 1 : (t.tipo === "valvula" ? 2 : 0);
-      C.a.push(C.ixNo[String(t.de)]); C.b.push(C.ixNo[String(t.para)]); C.tp.push(tp);
-      var d = num(t.diam, 0) / 1000; C.d.push(d);
-      C.L.push(num(t.comp, 0)); C.rug.push(num(t.rug, 0));
-      C.estado0.push(t.estado === "fechado" ? 0 : 1);
-      C.cv.push(!!t.retencao && tp === 0);
-      var K = num(t.kLocal, 0);
-      C.mk.push(tp === 1 || !(d > 0) ? 0 : 8 * K / (PI * PI * C.g * Math.pow(d, 4)));
-      var r = 0;
-      if (tp !== 1 && d > 0) {
-        if (C.formula === "HW") r = K_HW * C.L[k] / (Math.pow(C.rug[k], N_HW) * Math.pow(d, 4.871));
-        else r = 8 * C.L[k] / (PI * PI * C.g * Math.pow(d, 5));
-      }
-      if (tp === 2) r = 0;
-      C.r.push(r);
-      C.curva.push(tp === 1 ? ajustarCurva((buscaCurva(m, t.curva) || {}).pts) : null);
-      C.vel.push(num(t.velocidade, 1));
-      C.valv.push(tp === 2 ? t.valvTipo : null);
-      C.aj.push(tp === 2 ? num(t.ajuste, 0) : 0);
-    }
-    C.controles = arr(m.controles).map(function (c) {
-      return { tipo: c.tipo, trecho: C.ixTr[String(c.trecho)], no: c.no != null ? C.ixNo[String(c.no)] : null, acao: c.acao, cond: c.cond, valor: num(c.valor, 0), t: num(c.t, 0) };
-    }).filter(function (c) { return c.trecho != null; });
-    /* estrutura do sistema linear: linhas = nos nao fixos */
-    C.lin = new Array(C.nN); var nU = 0;
-    for (i = 0; i < C.nN; i++) { if (C.fixo[i]) C.lin[i] = -1; else C.lin[i] = nU++; }
-    C.nU = nU;
-    var pares = [];
-    for (k = 0; k < C.nL; k++) { var la = C.lin[C.a[k]], lb = C.lin[C.b[k]]; if (la >= 0 && lb >= 0) pares.push([la, lb]); }
-    C.E = montarEstrutura(nU, pares);
-    return C;
-  }
-
-  /* ---------------------------------------------------------------- hidraulica (um instante) */
-  function area(C, k) { return PI * C.d[k] * C.d[k] / 4; }
-  /* perda de carga h(Q) e gradiente do trecho aberto, com Q em m3/s */
-  function perdaTrecho(C, k, Q) {
-    var q = Math.abs(Q), r = C.r[k], mk = C.mk[k], h, g;
-    if (C.formula === "HW") {
-      h = r * Math.pow(q, N_HW) + mk * q * q; g = N_HW * r * Math.pow(q, N_HW - 1) + 2 * mk * q;
-    } else {
-      var d = C.d[k], Re = 4 * q / (PI * C.nu * d), rel = C.rug[k] / 1000 / d, fr = atrito(Re, rel);
-      var dRe = q > 0 ? Re / q : 4 / (PI * C.nu * d);
-      h = (fr.f * r + mk) * q * q; g = 2 * (fr.f * r + mk) * q + r * q * q * fr.df * dRe;
-    }
-    if (g < GMIN) { g = GMIN; h = g * q; }
-    return { h: Q < 0 ? -h : h, g: g };
-  }
-
-  function resolverInstante(C, S) {
-    /* S: {H[], Q[], st[], dem[], aberto[]...}. st: 0 fechado, 1 aberto, 2 ativo(PRV), 3 fechado temp, 4 bomba XHEAD */
-    var nU = C.nU, nL = C.nL, nN = C.nN, E = C.E, it, k, i;
-    var P = new Array(nL), Y = new Array(nL), erro = 1, mudou = false, conv = false, tent = S.tentativas || 100, prec = S.precisao || 1e-9;
-    var Lp = new Array(E.tam), bv = new Array(nU), lastChk = false;
-    var cargaFixa = S.cargaFixa;
-    for (it = 1; it <= tent; it++) {
-      var pen = [], penV = [];
-      for (k = 0; k < nL; k++) {
-        var st = S.st[k], Q = S.Q[k];
-        if (st === 0 || st === 3 || st === 4) { P[k] = 1 / CBIG; Y[k] = Q; }
-        else if (C.tp[k] === 1) {
-          var c = C.curva[k], gn = bombaGanho(c, Math.max(Q, 0), C.vel[k]);
-          var g1 = Math.max(gn.g, GMIN);
-          P[k] = 1 / g1; Y[k] = -gn.h / g1;
-        } else if (C.tp[k] === 2 && st === 2) {
-          P[k] = 0; Y[k] = 0;
-          pen.push(C.b[k]); penV.push(C.cota[C.b[k]] + C.aj[k]);
-        } else {
-          var pp = perdaTrecho(C, k, Q);
-          P[k] = 1 / pp.g; Y[k] = pp.h / pp.g;
-        }
-      }
-      /* monta A e F */
-      var A = Lp; for (i = 0; i < E.tam; i++) A[i] = 0;
-      for (i = 0; i < nU; i++) bv[i] = 0;
-      /* F na ordem antiga primeiro */
-      var F = new Array(nU); for (i = 0; i < nU; i++) F[i] = 0;
-      var diag = new Array(nU); for (i = 0; i < nU; i++) diag[i] = 0;
-      for (i = 0; i < nN; i++) { var li = C.lin[i]; if (li >= 0) F[li] -= S.dem[i]; }
-      for (k = 0; k < nL; k++) {
-        var X = S.Q[k] - Y[k], ia = C.lin[C.a[k]], ib = C.lin[C.b[k]], p = P[k];
-        if (ia >= 0) { F[ia] -= X; diag[ia] += p; }
-        if (ib >= 0) { F[ib] += X; diag[ib] += p; }
-        if (ia >= 0 && ib >= 0) {
-          var pa = E.pos[ia], pb = E.pos[ib], hi = pa > pb ? pa : pb, lo = pa > pb ? pb : pa;
-          A[E.off[hi] + lo - E.f[hi]] -= p;
-        } else if (ia >= 0) F[ia] += p * S.H[C.b[k]];
-        else if (ib >= 0) F[ib] += p * S.H[C.a[k]];
-      }
-      for (i = 0; i < pen.length; i++) { var lp = C.lin[pen[i]]; if (lp >= 0) { diag[lp] += CBIG; F[lp] += CBIG * penV[i]; } }
-      for (i = 0; i < S.ancora.length; i++) { var la = C.lin[S.ancora[i]]; if (la >= 0) { diag[la] += CBIG; F[la] += CBIG * C.cota[S.ancora[i]]; } }
-      for (i = 0; i < nU; i++) { var pi_ = E.pos[i]; A[E.off[pi_] + pi_ - E.f[pi_]] = diag[i]; bv[pi_] = F[i]; }
-      if (!cholPerfil(E, A, bv)) return { ok: false, motivo: "Sistema singular (no isolado ou rede desconectada das fontes).", iter: it };
-      for (i = 0; i < nN; i++) { var l2 = C.lin[i]; if (l2 >= 0) S.H[i] = bv[E.pos[l2]]; else S.H[i] = cargaFixa[i]; }
-      /* fluxos novos */
-      var sdq = 0, sq = 0, Qn = new Array(nL);
-      for (k = 0; k < nL; k++) {
-        if (S.st[k] === 2 && C.tp[k] === 2) { Qn[k] = 0; continue; }
-        Qn[k] = S.Q[k] - Y[k] + P[k] * (S.H[C.a[k]] - S.H[C.b[k]]);
-      }
-      /* vazao das valvulas ativas pela continuidade no no de jusante */
-      for (k = 0; k < nL; k++) if (S.st[k] === 2 && C.tp[k] === 2) {
-        var jn = C.b[k], soma = S.dem[jn], q2;
-        for (q2 = 0; q2 < nL; q2++) { if (q2 === k) continue; if (C.b[q2] === jn) soma -= (S.st[q2] === 2 && C.tp[q2] === 2 ? S.Q[q2] : Qn[q2]); else if (C.a[q2] === jn) soma += (S.st[q2] === 2 && C.tp[q2] === 2 ? S.Q[q2] : Qn[q2]); }
-        Qn[k] = soma;
-      }
-      for (k = 0; k < nL; k++) { sdq += Math.abs(Qn[k] - S.Q[k]); sq += Math.abs(Qn[k]); S.Q[k] = Qn[k]; }
-      erro = sq > 0 ? sdq / sq : sdq;
-      /* status */
-      var mudouIt = false;
-      if (it <= MAXCHECK && it % CHKFREQ === 0) mudouIt = atualizarStatus(C, S);
-      if (erro <= prec && !mudouIt) {
-        if (atualizarStatus(C, S)) { mudou = true; continue; }
-        conv = true; break;
-      }
-    }
-    for (k = 0; k < nL; k++) if (S.st[k] === 0 || S.st[k] === 3 || S.st[k] === 4) S.Q[k] = 0;
-    return { ok: true, convergiu: conv, iter: it > tent ? tent : it, erro: erro };
-  }
-
-  /* atualiza status de bombas, retencoes, valvulas e ligacoes a tanque. Devolve true se algo mudou. */
-  function atualizarStatus(C, S) {
-    var k, mu = false;
-    for (k = 0; k < C.nL; k++) {
-      var st = S.st[k], tp = C.tp[k], a = C.a[k], b = C.b[k], dh = S.H[a] - S.H[b], q = S.Q[k], novo = st;
-      if (S.aberto[k] === 0) { continue; }   /* fechado por usuario/controle */
-      if (tp === 0) {
-        if (C.cv[k]) { if (st === 3 || st === 4) continue; novo = cvStatus(1, dh, q); }
-      } else if (tp === 1) {
-        if (st === 3) continue;
-        var cu = C.curva[k], hmax = cu.hmax * C.vel[k] * C.vel[k];
-        novo = (-dh > hmax + HTOL) ? 4 : 1;
-        if (novo === 1 && q < -QTOL) novo = 4;
-      } else if (tp === 2 && C.valv[k] === "PRV") {
-        var hset = C.cota[b] + C.aj[k];
-        if (st === 3) continue;
-        if (st === 2) { if (q < -QTOL) novo = 0; else if (S.H[a] < hset - HTOL) novo = 1; else novo = 2; }
-        else if (st === 1) { if (q < -QTOL) novo = 0; else if (S.H[b] > hset + HTOL) novo = 2; else novo = 1; }
-        else if (st === 0) { if (S.H[a] >= hset + HTOL && S.H[b] < hset - HTOL) novo = 2; else if (S.H[a] < hset - HTOL && S.H[a] > S.H[b] + HTOL) novo = 1; else novo = 0; }
-      }
-      if (novo !== st) { S.st[k] = novo; mu = true; }
-    }
-    /* ligacoes a tanque cheio/vazio */
-    for (k = 0; k < C.nL; k++) {
-      if (S.st[k] === 0 || S.st[k] === 3 || S.st[k] === 4 || S.aberto[k] === 0) continue;
-      var n1 = C.a[k], n2 = C.b[k], tk = -1, qo, h;
-      if (C.tipoNo[n1] === 2) { tk = n1; qo = S.Q[k]; h = S.H[n1] - S.H[n2]; }
-      else if (C.tipoNo[n2] === 2) { tk = n2; qo = -S.Q[k]; h = S.H[n2] - S.H[n1]; }
-      if (tk < 0) continue;
-      var Hm = C.cota[tk] + C.tkMax[tk], Hn = C.cota[tk] + C.tkMin[tk], bloq = false;
-      if (S.H[tk] >= Hm - HTOL) {
-        if (C.tp[k] === 1) { if (C.b[k] === tk) bloq = true; }
-        else if (cvStatus(1, h, qo) === 0) bloq = true;
-      }
-      if (S.H[tk] <= Hn + HTOL) {
-        if (C.tp[k] === 1) { if (C.a[k] === tk) bloq = true; }
-        else if (cvStatus(1, h, qo) === 1) bloq = true;
-      }
-      if (bloq) { S.st[k] = 3; mu = true; }
-    }
-    return mu;
-  }
-  function cvStatus(s, dh, q) {
-    if (Math.abs(dh) > HTOL) { if (dh < -HTOL) return 0; if (q < -QTOL) return 0; return 1; }
-    if (q < -QTOL) return 0;
-    return s;
-  }
-
-  /* componentes conexos a partir das fontes pelos trechos nao fechados -> nos desconectados */
-  function desconectados(C, S) {
-    var ok = new Array(C.nN), i, k, ch = true;
-    for (i = 0; i < C.nN; i++) ok[i] = C.fixo[i];
-    while (ch) {
-      ch = false;
-      for (k = 0; k < C.nL; k++) {
-        var st = S.st[k]; if (st === 0 || st === 3 || st === 4) continue;
-        if (ok[C.a[k]] && !ok[C.b[k]]) { ok[C.b[k]] = true; ch = true; } else if (ok[C.b[k]] && !ok[C.a[k]]) { ok[C.a[k]] = true; ch = true; }
-      }
-    }
-    var l = []; for (i = 0; i < C.nN; i++) if (!ok[i]) l.push(i);
-    return l;
-  }
-
-  /* ---------------------------------------------------------------- simulacao (regime permanente e periodo estendido) */
-  function multPadrao(p, idx) { if (!p || !arr(p.mult).length) return 1; var mm = p.mult; return num(mm[((idx % mm.length) + mm.length) % mm.length], 1); }
-  function horaParaS(v) { return Math.round(num(v, 0) * 3600); }
-
-  /* opcoes do modelo: duracao (h), passoHid (h), passoPadrao (h), passoRel (h), inicioPadrao (h), multDemanda, inicioRelogio (h) */
-  function simular(m, op) {
-    op = op || {};
-    var v = normalizar(m);
-    if (!v.ok) return { ok: false, motivo: v.erros.join(" "), erros: v.erros };
-    var C = compilar(m, op), o = m.opcoes || {}, i, k;
-    var dur = Math.round(num(o.duracao, 0) * 3600), hStep = Math.max(1, Math.round(num(o.passoHid, 1) * 3600)), pStep = Math.max(1, Math.round(num(o.passoPadrao, 1) * 3600));
-    var rStep = Math.max(1, Math.round(num(o.passoRel, 1) * 3600)), pStart = Math.round(num(o.inicioPadrao, 0) * 3600), tStart = Math.round(num(o.inicioRelogio, 0) * 3600);
-    var multD = num(o.multDemanda, 1);
-    var S = { H: new Array(C.nN), Q: new Array(C.nL), st: new Array(C.nL), dem: new Array(C.nN), aberto: new Array(C.nL), ancora: [], cargaFixa: new Array(C.nN),
-      precisao: num(op.precisao, 1e-9), tentativas: num(op.tentativas, 100) };   /* a precisao do .inp (EPANET 0,001) NAO vale: este motor converge ate 1e-9 */
-    var nivel = C.tkIni.slice(), avisos = v.avisos.slice();
-    for (k = 0; k < C.nL; k++) {
-      S.aberto[k] = C.estado0[k]; S.st[k] = C.estado0[k] ? 1 : 0;
-      var A0 = area(C, k);
-      if (C.tp[k] === 1) { var cu = C.curva[k]; S.Q[k] = cu.tipo === "pot" ? cu.qmax * 0.5 : cu.qmax * 0.5; if (cu.tipo === "pot") { var dq = cu.hmax; S.Q[k] = Math.pow(0.5 * cu.h0 / cu.r, 1 / cu.n); } }
-      else S.Q[k] = (C.estado0[k] ? 1 : 0) * 0.3048 * A0 + (C.estado0[k] ? 0 : 0);
-      if (!C.estado0[k]) S.Q[k] = 0;
-      if (C.tp[k] === 2) { S.st[k] = C.estado0[k] ? 1 : 0; }
-    }
-    /* valvulas PRV comecam ativas se a montante tem carga acima do ajuste (resolvido nas checagens) */
-    var res = { ok: true, nos: C.nid.slice(), trechos: C.lid.slice(), passos: [], avisos: avisos, naoConvergiu: 0 };
-    var t = 0, rTime = 0, passoN = 0, usedCtl = {};
-    var prevStatusUser = S.aberto.slice();
-    while (true) {
-      /* TEMPCLOSED volta ao aberto */
-      for (k = 0; k < C.nL; k++) if (S.st[k] === 3 || S.st[k] === 4) S.st[k] = S.aberto[k] ? 1 : 0;
-      /* cargas fixas e demandas no instante t */
-      var pIdx = Math.floor((t + pStart) / pStep);
-      for (i = 0; i < C.nN; i++) {
-        if (C.tipoNo[i] === 1) S.cargaFixa[i] = C.cargaRes[i] * multPadrao(C.resPad[i], pIdx), S.H[i] = S.cargaFixa[i];
-        else if (C.tipoNo[i] === 2) { S.cargaFixa[i] = C.cota[i] + nivel[i]; S.H[i] = S.cargaFixa[i]; }
-        else {
-          var dm = C.dem0[i] * multPadrao(C.demPad[i], pIdx), ex = C.demExtra[i], e;
-          for (e = 0; e < ex.length; e++) dm += ex[e].q * multPadrao(ex[e].pad, pIdx);
-          S.dem[i] = dm * multD;
-          if (passoN === 0) S.H[i] = S.H[i] != null && fin(S.H[i]) ? S.H[i] : 0;
-        }
-      }
-      if (passoN === 0) {   /* chute inicial: carga media das fontes */
-        var hm = 0, nf = 0; for (i = 0; i < C.nN; i++) if (C.fixo[i]) { hm += S.cargaFixa[i]; nf++; }
-        for (i = 0; i < C.nN; i++) if (!C.fixo[i]) S.H[i] = hm / Math.max(nf, 1);
-      }
-      aplicarControles(C, S, t, tStart, nivel, usedCtl);
-      /* PRV: estado inicial por comparacao */
-      for (k = 0; k < C.nL; k++) if (C.tp[k] === 2 && C.valv[k] === "PRV" && S.aberto[k] && S.st[k] === 1 && passoN === 0) S.st[k] = 2;
-      var desc = desconectados(C, S);
-      S.ancora = desc;
-      var r = resolverInstante(C, S);
-      if (!r.ok) { res.ok = false; res.motivo = r.motivo + " (t = " + (t / 3600) + " h)"; return res; }
-      if (!r.convergiu) { res.naoConvergiu++; avisos.push("Nao convergiu em t = " + (t / 3600).toFixed(2) + " h (erro relativo " + r.erro.toExponential(2) + ")."); }
-      for (i = 0; i < desc.length; i++) S.dem[desc[i]] = S.dem[desc[i]];
-      var passo = registrar(C, S, t, nivel, r, rTime === t || t === 0 || t % rStep === 0, desc);
-      res.passos.push(passo);
-      passoN++;
-      if (t >= dur) break;
-      /* proximo passo */
-      var ts = hStep, tt = pStep - ((t + pStart) % pStep); if (tt > 0 && tt < ts) ts = tt;
-      tt = rStep - (t % rStep); if (tt > 0 && tt < ts) ts = tt;
-      for (i = 0; i < C.nN; i++) if (C.tipoNo[i] === 2) {
-        var qn = -S.dem[i]; /* S.dem do tanque = saida; ver registrar */
-        qn = passo._qTanque[i]; var A = C.tkA[i];
-        if (Math.abs(qn) > QTOL) {
-          if (qn > 0 && nivel[i] < C.tkMax[i]) { tt = Math.round((C.tkMax[i] - nivel[i]) * A / qn); if (tt > 0 && tt < ts) ts = tt; }
-          else if (qn < 0 && nivel[i] > C.tkMin[i]) { tt = Math.round((C.tkMin[i] - nivel[i]) * A / qn); if (tt > 0 && tt < ts) ts = tt; }
-        }
-      }
-      tt = passoControle(C, S, t, tStart, nivel, passo._qTanque, usedCtl); if (tt > 0 && tt < ts) ts = tt;
-      if (t + ts > dur) ts = dur - t;
-      for (i = 0; i < C.nN; i++) if (C.tipoNo[i] === 2) {
-        var nv = nivel[i] + passo._qTanque[i] * ts / C.tkA[i];
-        if (nv > C.tkMax[i]) nv = C.tkMax[i]; if (nv < C.tkMin[i]) nv = C.tkMin[i];
-        nivel[i] = nv;
-      }
-      t += ts;
-      for (k = 0; k < C.nL; k++) delete passo._qTanque;
-    }
-    for (i = 0; i < res.passos.length; i++) delete res.passos[i]._qTanque;
-    res.avisos = avisos.concat(desconexosAviso(res, C));
-    return res;
-  }
-  function desconexosAviso(res, C) { var u = {}, av = []; res.passos.forEach(function (p) { p.desconectados.forEach(function (id) { u[id] = 1; }); }); Object.keys(u).forEach(function (id) { av.push("No " + id + " sem ligacao com nenhuma fonte (trechos fechados): pressao nao calculada."); }); return av; }
-
-  function registrar(C, S, t, nivel, r, rel, desc) {
-    var i, k, nos = C.nN, qT = new Array(nos), carga = [], pres = [], dem = [], niv = [];
-    for (i = 0; i < nos; i++) qT[i] = 0;
-    for (k = 0; k < C.nL; k++) { qT[C.b[k]] += S.Q[k]; qT[C.a[k]] -= S.Q[k]; }
-    var dsc = {}; desc.forEach(function (x) { dsc[x] = 1; });
-    var tanques = {};
-    for (i = 0; i < nos; i++) {
-      var isd = !!dsc[i];
-      carga.push(isd ? null : S.H[i]);
-      pres.push(isd ? null : S.H[i] - C.cota[i]);
-      if (C.tipoNo[i] === 0) { dem.push(isd ? 0 : S.dem[i] * 1000); niv.push(null); }
-      else { dem.push(-qT[i] * 1000); niv.push(C.tipoNo[i] === 2 ? nivel[i] : null); }
-    }
-    var vaz = [], vel = [], perda = [], gradiente = [], status = [];
-    for (k = 0; k < C.nL; k++) {
-      var Q = S.Q[k], A = C.tp[k] === 1 ? 0 : area(C, k), st = S.st[k];
-      vaz.push(Q * 1000);
-      vel.push(A > 0 ? Q / A : 0);
-      var hl = S.H[C.a[k]] - S.H[C.b[k]];
-      perda.push(C.tp[k] === 1 ? -hl : hl);
-      gradiente.push(C.tp[k] === 0 && C.L[k] > 0 ? Math.abs(hl) / C.L[k] * 1000 : 0);
-      status.push(["fechado", "aberto", "ativo", "fechado (tanque)", "fechado (bomba sem carga)"][st]);
-    }
-    var passo = { t: t, relatorio: !!rel, carga: carga, pressao: pres, demanda: dem, nivel: niv, vazao: vaz, velocidade: vel, perda: perda, gradiente: gradiente, status: status,
-      iter: r.iter, erro: r.erro, convergiu: r.convergiu, desconectados: desc.map(function (x) { return C.nid[x]; }) };
-    passo._qTanque = qT;
-    return passo;
-  }
-
-  /* ---------------------------------------------------------------- controles */
-  function aplicarControles(C, S, t, tStart, nivel, usado) {
-    var j;
-    for (j = 0; j < C.controles.length; j++) {
-      var c = C.controles[j], ativa = false;
-      if (c.tipo === "tempo") ativa = (Math.round(c.t * 3600) === t);
-      else if (c.tipo === "hora") ativa = (((t + tStart) % 86400) === Math.round(c.t * 3600));
-      else if (c.tipo === "nivel" && c.no != null) {
-        var h = C.tipoNo[c.no] === 2 ? nivel[c.no] : S.H[c.no] - C.cota[c.no];
-        if (c.cond === "abaixo" && h <= c.valor + HTOL) ativa = true;
-        else if (c.cond === "acima" && h >= c.valor - HTOL) ativa = true;
-      }
-      if (!ativa) continue;
-      var k = c.trecho;
-      if (c.acao === "fechado") { if (S.aberto[k] !== 0) { S.aberto[k] = 0; S.st[k] = 0; } }
-      else if (c.acao === "aberto") { if (S.aberto[k] !== 1) { S.aberto[k] = 1; S.st[k] = 1; if (C.tp[k] === 1) S.Q[k] = Math.max(S.Q[k], 1e-4); } }
-    }
-  }
-  /* tempo ate o proximo evento de controle por nivel de tanque (s), 0 se nenhum */
-  function passoControle(C, S, t, tStart, nivel, qT, usado) {
-    var j, melhor = 0;
-    for (j = 0; j < C.controles.length; j++) {
-      var c = C.controles[j], tt = 0;
-      if ((c.acao === "aberto" && S.aberto[c.trecho]) || (c.acao === "fechado" && !S.aberto[c.trecho])) continue;   /* so conta o controle que MUDARIA o trecho (como o EPANET) */
-      if (c.tipo === "tempo") { var ts = Math.round(c.t * 3600); if (ts > t) tt = ts - t; }
-      else if (c.tipo === "hora") { var th = Math.round(c.t * 3600), ahora = (t + tStart) % 86400; tt = th > ahora ? th - ahora : th + 86400 - ahora; }
-      else if (c.tipo === "nivel" && c.no != null && C.tipoNo[c.no] === 2) {
-        var h = nivel[c.no], q = qT[c.no];
-        if (c.cond === "abaixo" && q < 0 && h > c.valor) tt = Math.round((c.valor - h) * C.tkA[c.no] / q);
-        else if (c.cond === "acima" && q > 0 && h < c.valor) tt = Math.round((c.valor - h) * C.tkA[c.no] / q);
-      }
-      if (tt > 0 && (melhor === 0 || tt < melhor)) melhor = tt;
-    }
-    return melhor;
-  }
-
-  /* regime permanente (instante t=0 com padroes no multiplicador do 1o intervalo) */
-  function resolver(m, op) {
-    var cp = JSON.parse(JSON.stringify(m)); cp.opcoes = cp.opcoes || {}; cp.opcoes.duracao = 0;
-    var r = simular(cp, op);
-    if (!r.ok) return r;
-    var p = r.passos[0];
-    return { ok: true, nos: r.nos, trechos: r.trechos, carga: p.carga, pressao: p.pressao, demanda: p.demanda, vazao: p.vazao, velocidade: p.velocidade, perda: p.perda, gradiente: p.gradiente, status: p.status, iter: p.iter, erro: p.erro, convergiu: p.convergiu, avisos: r.avisos, desconectados: p.desconectados };
-  }
-
-  var InfRede = {
-    VERSAO: 1, K_HW: K_HW, normalizar: normalizar, compilar: compilar, simular: simular, resolver: resolver, ajustarCurva: ajustarCurva, bombaGanho: bombaGanho,
-    atrito: atrito, perdaTrecho: perdaTrecho, montarEstrutura: montarEstrutura, cholPerfil: cholPerfil
-  };
-  global.InfRede = InfRede;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfRede;
+/*RA:da355a87cefc3eca521b0c868decc241:8c226927f8bc6bbbade2d48009ba1cf3*/
+(function (a) {
+"use strict";
+var b = Math.PI;
+var c = 10.66683;
+var d = 1.852;
+var e = 1e8;
+var f = 1e-6;
+var g = 0.00015;
+var h = 2.83e-6;
+var i = 0.3048;
+var j = 2, k = 10;
+function l(R) { return typeof R === "number" && isFinite(R); }
+function m(R, S) { if (R == null || R === "") return S; var T = Number(R); return isFinite(T) ? T : S; }
+function n(R) { return Array.isArray(R) ? R : []; }
+function o(R) { var S = {}, T; for (T = 0; T < R.length; T++) S[String(R[T].id)] = T; return S; }
+var p = -2 / Math.LN10;
+var q = 5.74 / Math.pow(4000, 0.9);
+var r = 1.8 * q * p;
+function s(R, S) {
+var T, U, V, W, X, Y, Z, _, $, aa, ba;
+if (R >= 4000) {
+T = S / 3.7 + 5.74 / Math.pow(R, 0.9); U = p * Math.log(T);
+V = 1 / (U * U);
+W = -2 / (U * U * U) * p * (-0.9 * 5.74 * Math.pow(R, -1.9)) / T;
+return { f: V, df: W };
+}
+if (R > 2000) {
+T = S / 3.7 + q; U = p * Math.log(T);
+X = 1 / (U * U); Y = (2 + r / (T * U)) * X;
+Z = R / 2000;
+_ = 7 * X - Y; $ = 0.128 - 17 * X + 2.5 * Y; aa = -0.128 + 13 * X - 2 * Y; ba = 0.032 - 3 * X + 0.5 * Y;
+return { f: _ + Z * ($ + Z * (aa + Z * ba)), df: ($ + Z * (2 * aa + 3 * Z * ba)) / 2000 };
+}
+if (R < 1e-9) return { f: 0.032, df: 0 };
+return { f: 64 / R, df: -64 / (R * R) };
+}
+function t(R) {
+var S = n(R).map(function (W) { return { q: m(W.q, NaN) / 1000, h: m(W.h, NaN) }; }).filter(function (W) { return l(W.q) && l(W.h); });
+S.sort(function (W, X) { return W.q - X.q; });
+if (S.length === 0) return { ok: false, motivo: "Curva da bomba sem pontos." };
+if (S.length === 1) {
+var T = 1.33334 * S[0].h, U = 2 * S[0].q;
+return u(T, S[0].q, S[0].h, U, 0);
+}
+if (S.length === 3 && S[0].q === 0) return u(S[0].h, S[1].q, S[1].h, S[2].q, S[2].h);
+var V; for (V = 1; V < S.length; V++) if (S[V].h > S[V - 1].h + 1e-12 && false) return { ok: false, motivo: "Curva da bomba precisa ser decrescente." };
+return { ok: true, tipo: "lista", q: S.map(function (W) { return W.q; }), h: S.map(function (W) { return W.h; }), hmax: S[0].h, qmax: S[S.length - 1].q };
+}
+function u(R, S, T, U, V) {
+var W = R - T, X = R - V;
+if (!(W > 0) || !(X > W) || !(U > S) || !(S > 0)) return { ok: false, motivo: "Curva da bomba de 1 ou 3 pontos precisa ser decrescente (H0 > H1 > H2, Q1 < Q2)." };
+var Y = Math.log(X / W) / Math.log(U / S);
+if (!(Y > 0) || Y > 20) return { ok: false, motivo: "Curva da bomba de 3 pontos fora do ajuste potencia (expoente invalido)." };
+var Z = W / Math.pow(S, Y);
+return { ok: true, tipo: "pot", h0: R, r: Z, n: Y, hmax: R, qmax: Math.pow(R / Z, 1 / Y) };
+}
+function v(R, S, T) {
+var U, V, W, X;
+T = T || 1; X = S / T;
+if (R.tipo === "pot") {
+U = R.h0 - R.r * Math.pow(X, R.n); V = R.n * R.r * Math.pow(Math.max(X, 1e-12), R.n - 1);
+return { h: U * T * T, g: V * T };
+}
+if (X <= R.q[0]) { W = 0; } else { W = R.q.length - 2; var Y; for (Y = 0; Y < R.q.length - 1; Y++) if (X <= R.q[Y + 1]) { W = Y; break; } }
+if (R.q.length < 2) return { h: R.h[0] * T * T, g: f };
+var Z = (R.h[W + 1] - R.h[W]) / (R.q[W + 1] - R.q[W]);
+U = R.h[W] + Z * (X - R.q[W]);
+return { h: U * T * T, g: Math.max(-Z * T, 0) };
+}
+function w(R) {
+var S = [], T = [];
+R = R || {};
+var U = n(R.nos), V = n(R.trechos);
+if (!U.length) S.push("Rede sem nos.");
+if (!V.length) S.push("Rede sem trechos.");
+var W = o(U), X = {}, Y, Z;
+for (Y = 0; Y < U.length; Y++) { var _ = String(U[Y].id); if (X[_]) S.push("No repetido: " + _); X[_] = 1; }
+var $ = 0;
+for (Y = 0; Y < U.length; Y++) if (U[Y].tipo === "reservatorio" || U[Y].tipo === "tanque") $++;
+if (!$) S.push("A rede precisa de ao menos um reservatorio ou tanque.");
+var aa = {};
+for (Z = 0; Z < V.length; Z++) {
+var ba = V[Z], ca = String(ba.id);
+if (aa[ca]) S.push("Trecho repetido: " + ca); aa[ca] = 1;
+if (W[String(ba.de)] == null || W[String(ba.para)] == null) S.push("Trecho " + ca + " liga no inexistente.");
+else if (String(ba.de) === String(ba.para)) S.push("Trecho " + ca + " liga o no a ele mesmo.");
+var da = ba.tipo || "tubo";
+if (da === "tubo" || da === "valvula") {
+if (!(m(ba.diam, 0) > 0)) S.push("Trecho " + ca + " sem diametro.");
+if (da === "tubo" && !(m(ba.comp, 0) > 0)) S.push("Trecho " + ca + " sem comprimento.");
+if (da === "tubo" && !(m(ba.rug, 0) > 0)) S.push("Trecho " + ca + " sem rugosidade.");
+}
+if (da === "bomba") { var ea = x(R, ba.curva); if (!ea) S.push("Bomba " + ca + " sem curva."); else { var fa = t(ea.pts); if (!fa.ok) S.push("Bomba " + ca + ": " + fa.motivo); } }
+if (da === "valvula" && !(ba.valvTipo === "PRV" || ba.valvTipo === "TCV")) S.push("Valvula " + ca + ": tipo nao suportado (aceita PRV e TCV).");
+}
+for (Y = 0; Y < U.length; Y++) {
+var ga = U[Y];
+if (!l(m(ga.cota, NaN))) S.push("No " + ga.id + " sem cota.");
+if (ga.tipo === "reservatorio" && !l(m(ga.carga, NaN))) S.push("Reservatorio " + ga.id + " sem nivel (carga).");
+if (ga.tipo === "tanque") { if (!(m(ga.diam, 0) > 0)) S.push("Tanque " + ga.id + " sem diametro."); if (!l(m(ga.nivelIni, NaN))) S.push("Tanque " + ga.id + " sem nivel inicial."); }
+}
+return { ok: S.length === 0, erros: S, avisos: T };
+}
+function x(R, S) { var T = n(R.curvas), U; for (U = 0; U < T.length; U++) if (String(T[U].id) === String(S)) return T[U]; return null; }
+function y(R, S) { var T = n(R.padroes), U; if (S == null || S === "") return null; for (U = 0; U < T.length; U++) if (String(T[U].id) === String(S)) return T[U]; return null; }
+function z(R, S) {
+var T = [], U, V;
+for (U = 0; U < R; U++) T.push([]);
+for (V = 0; V < S.length; V++) { var W = S[V][0], X = S[V][1]; if (W !== X) { T[W].push(X); T[X].push(W); } }
+var Y = T.map(function (ma) { return ma.length; });
+var Z = new Array(R), _ = [];
+for (U = 0; U < R; U++) Z[U] = false;
+var $ = []; for (U = 0; U < R; U++) $.push(U);
+$.sort(function (ma, na) { return Y[ma] - Y[na]; });
+var aa;
+for (aa = 0; aa < $.length; aa++) {
+var ba = $[aa]; if (Z[ba]) continue;
+var ca = [ba]; Z[ba] = true; var da = 0;
+while (da < ca.length) {
+var ea = ca[da++]; _.push(ea);
+var fa = T[ea].filter(function (ma) { return !Z[ma]; }); fa.sort(function (ma, na) { return Y[ma] - Y[na]; });
+var ga; for (ga = 0; ga < fa.length; ga++) if (!Z[fa[ga]]) { Z[fa[ga]] = true; ca.push(fa[ga]); }
+}
+}
+_.reverse();
+var ha = new Array(R); for (U = 0; U < R; U++) ha[_[U]] = U;
+var ia = new Array(R); for (U = 0; U < R; U++) ia[U] = U;
+for (V = 0; V < S.length; V++) { var ja = ha[S[V][0]], ka = ha[S[V][1]]; if (ja > ka) { if (ka < ia[ja]) ia[ja] = ka; } else if (ja < ka) { if (ja < ia[ka]) ia[ka] = ja; } }
+var la = new Array(R + 1); la[0] = 0; for (U = 0; U < R; U++) la[U + 1] = la[U] + (U - ia[U] + 1);
+return { n: R, ordem: _, pos: ha, f: ia, off: la, tam: la[R] };
+}
+function A(R, S, T) {
+var U = R.n, V = R.f, W = R.off, X, Y, Z, _;
+for (X = 0; X < U; X++) {
+var $ = V[X], aa = W[X];
+for (Y = $; Y <= X; Y++) {
+_ = S[aa + Y - $];
+var ba = V[Y], ca = W[Y], da = $ > ba ? $ : ba;
+for (Z = da; Z < Y; Z++) _ -= S[aa + Z - $] * S[ca + Z - ba];
+if (Y < X) S[aa + Y - $] = _ / S[ca + Y - ba];
+else { if (!(_ > 0)) return false; S[aa + X - $] = Math.sqrt(_); }
+}
+}
+for (X = 0; X < U; X++) {
+_ = T[X]; var ea = V[X], fa = W[X];
+for (Z = ea; Z < X; Z++) _ -= S[fa + Z - ea] * T[Z];
+T[X] = _ / S[fa + X - ea];
+}
+for (X = U - 1; X >= 0; X--) {
+var ga = V[X], ha = W[X];
+T[X] = T[X] / S[ha + X - ga];
+for (Z = ga; Z < X; Z++) T[Z] -= S[ha + Z - ga] * T[X];
+}
+return true;
+}
+function B(R, S) {
+S = S || {};
+var T = R.opcoes || {};
+var U = { m: R, g: m(T.g, 9.80665), nu: m(T.viscosidade, 1.004e-6), formula: T.formula === "DW" ? "DW" : "HW" };
+var V = n(R.nos), W = n(R.trechos), X, Y;
+U.nN = V.length; U.nL = W.length;
+U.ixNo = o(V); U.ixTr = o(W);
+U.nid = V.map(function (ga) { return String(ga.id); });
+U.lid = W.map(function (ga) { return String(ga.id); });
+U.cota = V.map(function (ga) { return m(ga.cota, 0); });
+U.tipoNo = V.map(function (ga) { return ga.tipo === "reservatorio" ? 1 : (ga.tipo === "tanque" ? 2 : 0); });
+U.dem0 = V.map(function (ga) { return m(ga.demanda, 0) / 1000; });
+U.demPad = V.map(function (ga) { var ha = ga.padrao != null && ga.padrao !== "" ? ga.padrao : T.padraoPadrao; return ha != null && ha !== "" ? y(R, ha) : null; });
+U.demExtra = V.map(function (ga) { return n(ga.demandas).map(function (ha) { return { q: m(ha.vazao, 0) / 1000, pad: ha.padrao != null && ha.padrao !== "" ? y(R, ha.padrao) : null }; }); });
+U.fixo = U.tipoNo.map(function (ga) { return ga !== 0; });
+U.cargaRes = V.map(function (ga) { return ga.tipo === "reservatorio" ? m(ga.carga, 0) : 0; });
+U.resPad = V.map(function (ga) { return ga.tipo === "reservatorio" ? y(R, ga.padrao) : null; });
+U.tkA = V.map(function (ga) { return ga.tipo === "tanque" ? b * ga.diam * ga.diam / 4 : 0; });
+U.tkMin = V.map(function (ga) { return ga.tipo === "tanque" ? m(ga.nivelMin, 0) : 0; });
+U.tkMax = V.map(function (ga) { return ga.tipo === "tanque" ? m(ga.nivelMax, m(ga.nivelIni, 0)) : 0; });
+U.tkIni = V.map(function (ga) { return ga.tipo === "tanque" ? m(ga.nivelIni, 0) : 0; });
+U.a = []; U.b = []; U.tp = []; U.L = []; U.d = []; U.rug = []; U.r = []; U.mk = []; U.estado0 = []; U.cv = []; U.curva = []; U.vel = []; U.valv = []; U.aj = [];
+for (Y = 0; Y < W.length; Y++) {
+var Z = W[Y], _ = Z.tipo === "bomba" ? 1 : (Z.tipo === "valvula" ? 2 : 0);
+U.a.push(U.ixNo[String(Z.de)]); U.b.push(U.ixNo[String(Z.para)]); U.tp.push(_);
+var $ = m(Z.diam, 0) / 1000; U.d.push($);
+U.L.push(m(Z.comp, 0)); U.rug.push(m(Z.rug, 0));
+U.estado0.push(Z.estado === "fechado" ? 0 : 1);
+U.cv.push(!!Z.retencao && _ === 0);
+var aa = m(Z.kLocal, 0);
+U.mk.push(_ === 1 || !($ > 0) ? 0 : 8 * aa / (b * b * U.g * Math.pow($, 4)));
+var ba = 0;
+if (_ !== 1 && $ > 0) {
+if (U.formula === "HW") ba = c * U.L[Y] / (Math.pow(U.rug[Y], d) * Math.pow($, 4.871));
+else ba = 8 * U.L[Y] / (b * b * U.g * Math.pow($, 5));
+}
+if (_ === 2) ba = 0;
+U.r.push(ba);
+U.curva.push(_ === 1 ? t((x(R, Z.curva) || {}).pts) : null);
+U.vel.push(m(Z.velocidade, 1));
+U.valv.push(_ === 2 ? Z.valvTipo : null);
+U.aj.push(_ === 2 ? m(Z.ajuste, 0) : 0);
+}
+U.controles = n(R.controles).map(function (ga) {
+return { tipo: ga.tipo, trecho: U.ixTr[String(ga.trecho)], no: ga.no != null ? U.ixNo[String(ga.no)] : null, acao: ga.acao, cond: ga.cond, valor: m(ga.valor, 0), t: m(ga.t, 0) };
+}).filter(function (ga) { return ga.trecho != null; });
+U.lin = new Array(U.nN); var ca = 0;
+for (X = 0; X < U.nN; X++) { if (U.fixo[X]) U.lin[X] = -1; else U.lin[X] = ca++; }
+U.nU = ca;
+var da = [];
+for (Y = 0; Y < U.nL; Y++) { var ea = U.lin[U.a[Y]], fa = U.lin[U.b[Y]]; if (ea >= 0 && fa >= 0) da.push([ea, fa]); }
+U.E = z(ca, da);
+return U;
+}
+function C(R, S) { return b * R.d[S] * R.d[S] / 4; }
+function D(R, S, T) {
+var U = Math.abs(T), V = R.r[S], W = R.mk[S], X, Y;
+if (R.formula === "HW") {
+X = V * Math.pow(U, d) + W * U * U; Y = d * V * Math.pow(U, d - 1) + 2 * W * U;
+} else {
+var Z = R.d[S], _ = 4 * U / (b * R.nu * Z), $ = R.rug[S] / 1000 / Z, aa = s(_, $);
+var ba = U > 0 ? _ / U : 4 / (b * R.nu * Z);
+X = (aa.f * V + W) * U * U; Y = 2 * (aa.f * V + W) * U + V * U * U * aa.df * ba;
+}
+if (Y < f) { Y = f; X = Y * U; }
+return { h: T < 0 ? -X : X, g: Y };
+}
+function E(R, S) {
+var T = R.nU, U = R.nL, V = R.nN, W = R.E, X, Y, Z;
+var _ = new Array(U), $ = new Array(U), aa = 1, ba = false, ca = false, da = S.tentativas || 100, ea = S.precisao || 1e-9;
+var fa = new Array(W.tam), ga = new Array(T), ha = false;
+var ia = S.cargaFixa;
+for (X = 1; X <= da; X++) {
+var ja = [], ka = [];
+for (Y = 0; Y < U; Y++) {
+var la = S.st[Y], ma = S.Q[Y];
+if (la === 0 || la === 3 || la === 4) { _[Y] = 1 / e; $[Y] = ma; }
+else if (R.tp[Y] === 1) {
+var na = R.curva[Y], oa = v(na, Math.max(ma, 0), R.vel[Y]);
+var pa = Math.max(oa.g, f);
+_[Y] = 1 / pa; $[Y] = -oa.h / pa;
+} else if (R.tp[Y] === 2 && la === 2) {
+_[Y] = 0; $[Y] = 0;
+ja.push(R.b[Y]); ka.push(R.cota[R.b[Y]] + R.aj[Y]);
+} else {
+var qa = D(R, Y, ma);
+_[Y] = 1 / qa.g; $[Y] = qa.h / qa.g;
+}
+}
+var ra = fa; for (Z = 0; Z < W.tam; Z++) ra[Z] = 0;
+for (Z = 0; Z < T; Z++) ga[Z] = 0;
+var sa = new Array(T); for (Z = 0; Z < T; Z++) sa[Z] = 0;
+var ta = new Array(T); for (Z = 0; Z < T; Z++) ta[Z] = 0;
+for (Z = 0; Z < V; Z++) { var ua = R.lin[Z]; if (ua >= 0) sa[ua] -= S.dem[Z]; }
+for (Y = 0; Y < U; Y++) {
+var va = S.Q[Y] - $[Y], wa = R.lin[R.a[Y]], xa = R.lin[R.b[Y]], ya = _[Y];
+if (wa >= 0) { sa[wa] -= va; ta[wa] += ya; }
+if (xa >= 0) { sa[xa] += va; ta[xa] += ya; }
+if (wa >= 0 && xa >= 0) {
+var za = W.pos[wa], Aa = W.pos[xa], Ba = za > Aa ? za : Aa, Ca = za > Aa ? Aa : za;
+ra[W.off[Ba] + Ca - W.f[Ba]] -= ya;
+} else if (wa >= 0) sa[wa] += ya * S.H[R.b[Y]];
+else if (xa >= 0) sa[xa] += ya * S.H[R.a[Y]];
+}
+for (Z = 0; Z < ja.length; Z++) { var Da = R.lin[ja[Z]]; if (Da >= 0) { ta[Da] += e; sa[Da] += e * ka[Z]; } }
+for (Z = 0; Z < S.ancora.length; Z++) { var Ea = R.lin[S.ancora[Z]]; if (Ea >= 0) { ta[Ea] += e; sa[Ea] += e * R.cota[S.ancora[Z]]; } }
+for (Z = 0; Z < T; Z++) { var Fa = W.pos[Z]; ra[W.off[Fa] + Fa - W.f[Fa]] = ta[Z]; ga[Fa] = sa[Z]; }
+if (!A(W, ra, ga)) return { ok: false, motivo: "Sistema singular (no isolado ou rede desconectada das fontes).", iter: X };
+for (Z = 0; Z < V; Z++) { var Ga = R.lin[Z]; if (Ga >= 0) S.H[Z] = ga[W.pos[Ga]]; else S.H[Z] = ia[Z]; }
+var Ha = 0, Ia = 0, Ja = new Array(U);
+for (Y = 0; Y < U; Y++) {
+if (S.st[Y] === 2 && R.tp[Y] === 2) { Ja[Y] = 0; continue; }
+Ja[Y] = S.Q[Y] - $[Y] + _[Y] * (S.H[R.a[Y]] - S.H[R.b[Y]]);
+}
+for (Y = 0; Y < U; Y++) if (S.st[Y] === 2 && R.tp[Y] === 2) {
+var Ka = R.b[Y], La = S.dem[Ka], Ma;
+for (Ma = 0; Ma < U; Ma++) { if (Ma === Y) continue; if (R.b[Ma] === Ka) La -= (S.st[Ma] === 2 && R.tp[Ma] === 2 ? S.Q[Ma] : Ja[Ma]); else if (R.a[Ma] === Ka) La += (S.st[Ma] === 2 && R.tp[Ma] === 2 ? S.Q[Ma] : Ja[Ma]); }
+Ja[Y] = La;
+}
+for (Y = 0; Y < U; Y++) { Ha += Math.abs(Ja[Y] - S.Q[Y]); Ia += Math.abs(Ja[Y]); S.Q[Y] = Ja[Y]; }
+aa = Ia > 0 ? Ha / Ia : Ha;
+var Na = false;
+if (X <= k && X % j === 0) Na = F(R, S);
+if (aa <= ea && !Na) {
+if (F(R, S)) { ba = true; continue; }
+ca = true; break;
+}
+}
+for (Y = 0; Y < U; Y++) if (S.st[Y] === 0 || S.st[Y] === 3 || S.st[Y] === 4) S.Q[Y] = 0;
+return { ok: true, convergiu: ca, iter: X > da ? da : X, erro: aa };
+}
+function F(R, S) {
+var T, U = false;
+for (T = 0; T < R.nL; T++) {
+var V = S.st[T], W = R.tp[T], X = R.a[T], Y = R.b[T], Z = S.H[X] - S.H[Y], _ = S.Q[T], $ = V;
+if (S.aberto[T] === 0) { continue; }
+if (W === 0) {
+if (R.cv[T]) { if (V === 3 || V === 4) continue; $ = G(1, Z, _); }
+} else if (W === 1) {
+if (V === 3) continue;
+var aa = R.curva[T], ba = aa.hmax * R.vel[T] * R.vel[T];
+$ = (-Z > ba + g) ? 4 : 1;
+if ($ === 1 && _ < -h) $ = 4;
+} else if (W === 2 && R.valv[T] === "PRV") {
+var ca = R.cota[Y] + R.aj[T];
+if (V === 3) continue;
+if (V === 2) { if (_ < -h) $ = 0; else if (S.H[X] < ca - g) $ = 1; else $ = 2; }
+else if (V === 1) { if (_ < -h) $ = 0; else if (S.H[Y] > ca + g) $ = 2; else $ = 1; }
+else if (V === 0) { if (S.H[X] >= ca + g && S.H[Y] < ca - g) $ = 2; else if (S.H[X] < ca - g && S.H[X] > S.H[Y] + g) $ = 1; else $ = 0; }
+}
+if ($ !== V) { S.st[T] = $; U = true; }
+}
+for (T = 0; T < R.nL; T++) {
+if (S.st[T] === 0 || S.st[T] === 3 || S.st[T] === 4 || S.aberto[T] === 0) continue;
+var da = R.a[T], ea = R.b[T], fa = -1, ga, ha;
+if (R.tipoNo[da] === 2) { fa = da; ga = S.Q[T]; ha = S.H[da] - S.H[ea]; }
+else if (R.tipoNo[ea] === 2) { fa = ea; ga = -S.Q[T]; ha = S.H[ea] - S.H[da]; }
+if (fa < 0) continue;
+var ia = R.cota[fa] + R.tkMax[fa], ja = R.cota[fa] + R.tkMin[fa], ka = false;
+if (S.H[fa] >= ia - g) {
+if (R.tp[T] === 1) { if (R.b[T] === fa) ka = true; }
+else if (G(1, ha, ga) === 0) ka = true;
+}
+if (S.H[fa] <= ja + g) {
+if (R.tp[T] === 1) { if (R.a[T] === fa) ka = true; }
+else if (G(1, ha, ga) === 1) ka = true;
+}
+if (ka) { S.st[T] = 3; U = true; }
+}
+return U;
+}
+function G(R, S, T) {
+if (Math.abs(S) > g) { if (S < -g) return 0; if (T < -h) return 0; return 1; }
+if (T < -h) return 0;
+return R;
+}
+function H(R, S) {
+var T = new Array(R.nN), U, V, W = true;
+for (U = 0; U < R.nN; U++) T[U] = R.fixo[U];
+while (W) {
+W = false;
+for (V = 0; V < R.nL; V++) {
+var X = S.st[V]; if (X === 0 || X === 3 || X === 4) continue;
+if (T[R.a[V]] && !T[R.b[V]]) { T[R.b[V]] = true; W = true; } else if (T[R.b[V]] && !T[R.a[V]]) { T[R.a[V]] = true; W = true; }
+}
+}
+var Y = []; for (U = 0; U < R.nN; U++) if (!T[U]) Y.push(U);
+return Y;
+}
+function I(R, S) { if (!R || !n(R.mult).length) return 1; var T = R.mult; return m(T[((S % T.length) + T.length) % T.length], 1); }
+function J(R) { return Math.round(m(R, 0) * 3600); }
+function K(R, S) {
+S = S || {};
+var T = w(R);
+if (!T.ok) return { ok: false, motivo: T.erros.join(" "), erros: T.erros };
+var U = B(R, S), V = R.opcoes || {}, W, X;
+var Y = Math.round(m(V.duracao, 0) * 3600), Z = Math.max(1, Math.round(m(V.passoHid, 1) * 3600)), _ = Math.max(1, Math.round(m(V.passoPadrao, 1) * 3600));
+var $ = Math.max(1, Math.round(m(V.passoRel, 1) * 3600)), aa = Math.round(m(V.inicioPadrao, 0) * 3600), ba = Math.round(m(V.inicioRelogio, 0) * 3600);
+var ca = m(V.multDemanda, 1);
+var da = { H: new Array(U.nN), Q: new Array(U.nL), st: new Array(U.nL), dem: new Array(U.nN), aberto: new Array(U.nL), ancora: [], cargaFixa: new Array(U.nN),
+precisao: m(S.precisao, 1e-9), tentativas: m(S.tentativas, 100) };
+var ea = U.tkIni.slice(), fa = T.avisos.slice();
+for (X = 0; X < U.nL; X++) {
+da.aberto[X] = U.estado0[X]; da.st[X] = U.estado0[X] ? 1 : 0;
+var ga = C(U, X);
+if (U.tp[X] === 1) { var ha = U.curva[X]; da.Q[X] = ha.tipo === "pot" ? ha.qmax * 0.5 : ha.qmax * 0.5; if (ha.tipo === "pot") { var ia = ha.hmax; da.Q[X] = Math.pow(0.5 * ha.h0 / ha.r, 1 / ha.n); } }
+else da.Q[X] = (U.estado0[X] ? 1 : 0) * 0.3048 * ga + (U.estado0[X] ? 0 : 0);
+if (!U.estado0[X]) da.Q[X] = 0;
+if (U.tp[X] === 2) { da.st[X] = U.estado0[X] ? 1 : 0; }
+}
+var ja = { ok: true, nos: U.nid.slice(), trechos: U.lid.slice(), passos: [], avisos: fa, naoConvergiu: 0 };
+var ka = 0, la = 0, ma = 0, na = {};
+var oa = da.aberto.slice();
+while (true) {
+for (X = 0; X < U.nL; X++) if (da.st[X] === 3 || da.st[X] === 4) da.st[X] = da.aberto[X] ? 1 : 0;
+var pa = Math.floor((ka + aa) / _);
+for (W = 0; W < U.nN; W++) {
+if (U.tipoNo[W] === 1) da.cargaFixa[W] = U.cargaRes[W] * I(U.resPad[W], pa), da.H[W] = da.cargaFixa[W];
+else if (U.tipoNo[W] === 2) { da.cargaFixa[W] = U.cota[W] + ea[W]; da.H[W] = da.cargaFixa[W]; }
+else {
+var qa = U.dem0[W] * I(U.demPad[W], pa), ra = U.demExtra[W], sa;
+for (sa = 0; sa < ra.length; sa++) qa += ra[sa].q * I(ra[sa].pad, pa);
+da.dem[W] = qa * ca;
+if (ma === 0) da.H[W] = da.H[W] != null && l(da.H[W]) ? da.H[W] : 0;
+}
+}
+if (ma === 0) {
+var ta = 0, ua = 0; for (W = 0; W < U.nN; W++) if (U.fixo[W]) { ta += da.cargaFixa[W]; ua++; }
+for (W = 0; W < U.nN; W++) if (!U.fixo[W]) da.H[W] = ta / Math.max(ua, 1);
+}
+N(U, da, ka, ba, ea, na);
+for (X = 0; X < U.nL; X++) if (U.tp[X] === 2 && U.valv[X] === "PRV" && da.aberto[X] && da.st[X] === 1 && ma === 0) da.st[X] = 2;
+var va = H(U, da);
+da.ancora = va;
+var wa = E(U, da);
+if (!wa.ok) { ja.ok = false; ja.motivo = wa.motivo + " (t = " + (ka / 3600) + " h)"; return ja; }
+if (!wa.convergiu) { ja.naoConvergiu++; fa.push("Nao convergiu em t = " + (ka / 3600).toFixed(2) + " h (erro relativo " + wa.erro.toExponential(2) + ")."); }
+for (W = 0; W < va.length; W++) da.dem[va[W]] = da.dem[va[W]];
+var xa = M(U, da, ka, ea, wa, la === ka || ka === 0 || ka % $ === 0, va);
+ja.passos.push(xa);
+ma++;
+if (ka >= Y) break;
+var ya = Z, za = _ - ((ka + aa) % _); if (za > 0 && za < ya) ya = za;
+za = $ - (ka % $); if (za > 0 && za < ya) ya = za;
+for (W = 0; W < U.nN; W++) if (U.tipoNo[W] === 2) {
+var Aa = -da.dem[W];
+Aa = xa._qTanque[W]; var Ba = U.tkA[W];
+if (Math.abs(Aa) > h) {
+if (Aa > 0 && ea[W] < U.tkMax[W]) { za = Math.round((U.tkMax[W] - ea[W]) * Ba / Aa); if (za > 0 && za < ya) ya = za; }
+else if (Aa < 0 && ea[W] > U.tkMin[W]) { za = Math.round((U.tkMin[W] - ea[W]) * Ba / Aa); if (za > 0 && za < ya) ya = za; }
+}
+}
+za = O(U, da, ka, ba, ea, xa._qTanque, na); if (za > 0 && za < ya) ya = za;
+if (ka + ya > Y) ya = Y - ka;
+for (W = 0; W < U.nN; W++) if (U.tipoNo[W] === 2) {
+var Ca = ea[W] + xa._qTanque[W] * ya / U.tkA[W];
+if (Ca > U.tkMax[W]) Ca = U.tkMax[W]; if (Ca < U.tkMin[W]) Ca = U.tkMin[W];
+ea[W] = Ca;
+}
+ka += ya;
+for (X = 0; X < U.nL; X++) delete xa._qTanque;
+}
+for (W = 0; W < ja.passos.length; W++) delete ja.passos[W]._qTanque;
+ja.avisos = fa.concat(L(ja, U));
+return ja;
+}
+function L(R, S) { var T = {}, U = []; R.passos.forEach(function (V) { V.desconectados.forEach(function (W) { T[W] = 1; }); }); Object.keys(T).forEach(function (V) { U.push("No " + V + " sem ligacao com nenhuma fonte (trechos fechados): pressao nao calculada."); }); return U; }
+function M(R, S, T, U, V, W, X) {
+var Y, Z, _ = R.nN, $ = new Array(_), aa = [], ba = [], ca = [], da = [];
+for (Y = 0; Y < _; Y++) $[Y] = 0;
+for (Z = 0; Z < R.nL; Z++) { $[R.b[Z]] += S.Q[Z]; $[R.a[Z]] -= S.Q[Z]; }
+var ea = {}; X.forEach(function (ra) { ea[ra] = 1; });
+var fa = {};
+for (Y = 0; Y < _; Y++) {
+var ga = !!ea[Y];
+aa.push(ga ? null : S.H[Y]);
+ba.push(ga ? null : S.H[Y] - R.cota[Y]);
+if (R.tipoNo[Y] === 0) { ca.push(ga ? 0 : S.dem[Y] * 1000); da.push(null); }
+else { ca.push(-$[Y] * 1000); da.push(R.tipoNo[Y] === 2 ? U[Y] : null); }
+}
+var ha = [], ia = [], ja = [], ka = [], la = [];
+for (Z = 0; Z < R.nL; Z++) {
+var ma = S.Q[Z], na = R.tp[Z] === 1 ? 0 : C(R, Z), oa = S.st[Z];
+ha.push(ma * 1000);
+ia.push(na > 0 ? ma / na : 0);
+var pa = S.H[R.a[Z]] - S.H[R.b[Z]];
+ja.push(R.tp[Z] === 1 ? -pa : pa);
+ka.push(R.tp[Z] === 0 && R.L[Z] > 0 ? Math.abs(pa) / R.L[Z] * 1000 : 0);
+la.push(["fechado", "aberto", "ativo", "fechado (tanque)", "fechado (bomba sem carga)"][oa]);
+}
+var qa = { t: T, relatorio: !!W, carga: aa, pressao: ba, demanda: ca, nivel: da, vazao: ha, velocidade: ia, perda: ja, gradiente: ka, status: la,
+iter: V.iter, erro: V.erro, convergiu: V.convergiu, desconectados: X.map(function (ra) { return R.nid[ra]; }) };
+qa._qTanque = $;
+return qa;
+}
+function N(R, S, T, U, V, W) {
+var X;
+for (X = 0; X < R.controles.length; X++) {
+var Y = R.controles[X], Z = false;
+if (Y.tipo === "tempo") Z = (Math.round(Y.t * 3600) === T);
+else if (Y.tipo === "hora") Z = (((T + U) % 86400) === Math.round(Y.t * 3600));
+else if (Y.tipo === "nivel" && Y.no != null) {
+var _ = R.tipoNo[Y.no] === 2 ? V[Y.no] : S.H[Y.no] - R.cota[Y.no];
+if (Y.cond === "abaixo" && _ <= Y.valor + g) Z = true;
+else if (Y.cond === "acima" && _ >= Y.valor - g) Z = true;
+}
+if (!Z) continue;
+var $ = Y.trecho;
+if (Y.acao === "fechado") { if (S.aberto[$] !== 0) { S.aberto[$] = 0; S.st[$] = 0; } }
+else if (Y.acao === "aberto") { if (S.aberto[$] !== 1) { S.aberto[$] = 1; S.st[$] = 1; if (R.tp[$] === 1) S.Q[$] = Math.max(S.Q[$], 1e-4); } }
+}
+}
+function O(R, S, T, U, V, W, X) {
+var Y, Z = 0;
+for (Y = 0; Y < R.controles.length; Y++) {
+var _ = R.controles[Y], $ = 0;
+if ((_.acao === "aberto" && S.aberto[_.trecho]) || (_.acao === "fechado" && !S.aberto[_.trecho])) continue;
+if (_.tipo === "tempo") { var aa = Math.round(_.t * 3600); if (aa > T) $ = aa - T; }
+else if (_.tipo === "hora") { var ba = Math.round(_.t * 3600), ca = (T + U) % 86400; $ = ba > ca ? ba - ca : ba + 86400 - ca; }
+else if (_.tipo === "nivel" && _.no != null && R.tipoNo[_.no] === 2) {
+var da = V[_.no], ea = W[_.no];
+if (_.cond === "abaixo" && ea < 0 && da > _.valor) $ = Math.round((_.valor - da) * R.tkA[_.no] / ea);
+else if (_.cond === "acima" && ea > 0 && da < _.valor) $ = Math.round((_.valor - da) * R.tkA[_.no] / ea);
+}
+if ($ > 0 && (Z === 0 || $ < Z)) Z = $;
+}
+return Z;
+}
+function P(R, S) {
+var T = JSON.parse(JSON.stringify(R)); T.opcoes = T.opcoes || {}; T.opcoes.duracao = 0;
+var U = K(T, S);
+if (!U.ok) return U;
+var V = U.passos[0];
+return { ok: true, nos: U.nos, trechos: U.trechos, carga: V.carga, pressao: V.pressao, demanda: V.demanda, vazao: V.vazao, velocidade: V.velocidade, perda: V.perda, gradiente: V.gradiente, status: V.status, iter: V.iter, erro: V.erro, convergiu: V.convergiu, avisos: U.avisos, desconectados: V.desconectados };
+}
+var Q = {
+VERSAO: 1, K_HW: c, normalizar: w, compilar: B, simular: K, resolver: P, ajustarCurva: t, bombaGanho: v,
+atrito: s, perdaTrecho: D, montarEstrutura: z, cholPerfil: A
+};
+a.InfRede = Q;
+if (typeof module !== "undefined" && module.exports) module.exports = Q;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

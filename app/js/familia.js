@@ -1,824 +1,685 @@
-/* =====================================================================
- * familia.js — FAMÍLIA PARAMÉTRICA do OrçaPRO (motor puro, Node-testável)
- *
- * A família paramétrica (o equivalente do .rfa de terceiros), criada DENTRO do OrçaPRO e
- * gravado como `.opfam` (js/opformato.js). Pedido do Rogério, 07/10/2026:
- * "cria os parâmetros para a gente conseguir criar a família aí dentro,
- * parametrizado". Ver PLANO-BIM-FAMILIAS-FORMATOS.md.
- *
- * FAMÍLIA = {
- *   id, nome, categoria, descricao, hospedagem: 'livre' | 'parede',
- *   parametros: [{ nome, tipoDado, escopo:'tipo'|'instancia', valor, formula, grupo, descricao }],
- *   tipos:      [{ id, nome, valores: { <param>: valor } }],
- *   solidos:    [{ id, nome, forma, ...medidas em FÓRMULA, material, visivel }],
- *   abertura:   { largura, altura, peitoril, profundidade? }      (fórmulas; só hospedada).
- *               `profundidade` (opcional) = NICHO: o vão só entra essa distância a partir da face da FRENTE (+Z da família); o resto da
- *               espessura fica de fundo. Sem ela (ou >= espessura da parede) o vão atravessa, como sempre.
- *   partesMoveis: [{ id, nome, tipo: giro|basculante|pivotante|correr|gaveta, solidos: [ids],
- *                    eixo:{x,y,z}, dir:{x,y,z}, angulo, sentido      (rotação; fórmulas, sistema local)
- *                    vetor:{x,y,z}, curso                            (translação; fórmulas) }]   (js/partesmoveis.js)
- *   quantitativo: { unidade, quantidade (fórmula), codigo, fonte, descricao }
- * }
- * SISTEMA LOCAL da família (metros): origem no ponto de inserção, no PISO do
- * nível; X = ao longo da parede (largura), Y = para cima, Z = para fora da
- * parede (profundidade). Hospedada: a origem é o meio do vão, no eixo da parede.
- *
- * FÓRMULA (avaliador próprio — NUNCA eval): números com vírgula ou ponto,
- * + − * / ^, ( ), < > <= >= = <>, e/ou/nao, e as funções se(c; a; b), min,
- * max, arred(x; casas), raiz, abs, teto, piso, sen/cos/tan (graus), pi().
- * Argumentos separados por ";" (como no Excel em português). Os outros
- * parâmetros entram pelo NOME. Ciclo (A usa B, B usa A) é recusado.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TIPOS_DADO = {
-    comprimento: "Comprimento (m)", area: "Área (m²)", volume: "Volume (m³)", angulo: "Ângulo (graus)",
-    numero: "Número", inteiro: "Inteiro", simnao: "Sim/não", texto: "Texto", material: "Material"
-  };
-  var CATEGORIAS = {
-    porta: "Porta", janela: "Janela", pilar: "Pilar", viga: "Viga", mobiliario: "Mobiliário",
-    equipamento: "Equipamento", loucas: "Louças e metais", estrutural: "Estrutural", generico: "Genérico",
-    /* F1 (orçamento pelo modelo): as famílias orçáveis de alvenaria, laje e piso */
-    parede: "Parede", laje: "Laje", piso: "Piso",
-    /* as peças soltas de alvenaria estrutural (js/familiasalv.js) */
-    alvenaria: "Alvenaria estrutural (peças)",
-    /* P12: instalações (acessório de tubo e dispositivos com conector) — nomes das categorias em PT-BR (convenção de mercado) */
-    /* MOBILIÁRIO E PAISAGISMO (js/familiasmob.js, familiasmobcoz.js, familiaspais.js) */
-    cozinha: "Cozinha", banho: "Banho", lazer: "Lazer e área gourmet", paisagismo: "Paisagismo", guarda_corpo: "Guarda-corpo",
-    acessorio_tubo: "Acessórios do tubo", dispositivo_eletrico: "Dispositivos elétricos", luminaria: "Luminárias", equipamento_eletrico: "Equipamento elétrico",
-    /* FAMIMPORT (js/familiamalha.js): as conexões das famílias importadas de .rfa */
-    conexao_tubo: "Conexões de tubo", conexao_duto: "Conexões de duto", conexao_eletroduto: "Conexões do conduite"
-  };
-  var FORMAS = { caixa: "Caixa", cilindro: "Cilindro", extrusao: "Extrusão de contorno", revolucao: "Revolução de perfil", gerada: "Forma gerada (louça/equipamento RA)" };
-  var UNIDADES_QTO = { un: "unidade", m: "metro", m2: "m²", m3: "m³", kg: "kg", h: "hora" };   /* h: a montagem da peça pronta (mobiliário, js/familiascat.js) é mão de obra por hora */
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  /* PARTES MÓVEIS (porta, folha, gaveta): o motor puro vive em js/partesmoveis.js */
-  function motorPartes() {
-    if (global.PartesMoveis) return global.PartesMoveis;
-    if (typeof require === "function") { try { return require("./partesmoveis.js"); } catch (e) { return null; } }
-    return null;
-  }
-  function nomeValido(n) { return /^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(txt(n)); }
-  function chave(n) { return txt(n).toLowerCase(); }
-
-  /* ------------------------------------------------------------ FÓRMULA */
-  var FUNCOES = {
-    se: { n: 3 }, min: { n: -1 }, max: { n: -1 }, arred: { n: -1 }, raiz: { n: 1 }, abs: { n: 1 },
-    teto: { n: 1 }, piso: { n: 1 }, sen: { n: 1 }, cos: { n: 1 }, tan: { n: 1 }, pi: { n: 0 }
-  };
-  function tokens(s) {
-    var out = [], i = 0, t = txt(s);
-    while (i < t.length) {
-      var c = t.charAt(i);
-      if (/\s/.test(c)) { i++; continue; }
-      if (/[0-9]/.test(c) || ((c === "," || c === ".") && /[0-9]/.test(t.charAt(i + 1)))) {
-        var j = i, viuSep = false;
-        while (j < t.length && (/[0-9]/.test(t.charAt(j)) || (!viuSep && (t.charAt(j) === "," || t.charAt(j) === ".") && /[0-9]/.test(t.charAt(j + 1))))) {
-          if (t.charAt(j) === "," || t.charAt(j) === ".") viuSep = true; j++;
-        }
-        out.push({ t: "num", v: parseFloat(t.slice(i, j).replace(",", ".")) }); i = j; continue;
-      }
-      if (/[A-Za-zÀ-ÿ_]/.test(c)) {
-        var k = i; while (k < t.length && /[A-Za-zÀ-ÿ0-9_]/.test(t.charAt(k))) k++;
-        out.push({ t: "id", v: t.slice(i, k) }); i = k; continue;
-      }
-      var dois = t.substr(i, 2);
-      if (dois === "<=" || dois === ">=" || dois === "<>") { out.push({ t: "op", v: dois }); i += 2; continue; }
-      if ("+-*/^()<>=;".indexOf(c) >= 0) { out.push({ t: c === "(" || c === ")" || c === ";" ? c : "op", v: c }); i++; continue; }
-      throw new Error("caractere inválido \"" + c + "\" na fórmula");
-    }
-    return out;
-  }
-  /* descida recursiva: ou → e → comparação → soma → produto → potência → unário → primário */
-  function analisar(s) {
-    var tk = tokens(s), p = 0;
-    if (!tk.length) throw new Error("fórmula vazia");
-    function ver() { return tk[p]; }
-    function comer(tipo, v) { var x = tk[p]; if (!x || x.t !== tipo || (v != null && chave(x.v) !== v)) throw new Error("esperava " + (v || tipo) + (x ? " e veio \"" + x.v + "\"" : " no fim")); p++; return x; }
-    function ou() { var a = e(); while (ver() && ver().t === "id" && chave(ver().v) === "ou") { p++; a = { k: "ou", a: a, b: e() }; } return a; }
-    function e() { var a = cmp(); while (ver() && ver().t === "id" && chave(ver().v) === "e") { p++; a = { k: "e", a: a, b: cmp() }; } return a; }
-    function cmp() {
-      var a = soma(), x = ver();
-      if (x && x.t === "op" && ["<", ">", "<=", ">=", "=", "<>"].indexOf(x.v) >= 0) { p++; return { k: "cmp", op: x.v, a: a, b: soma() }; }
-      return a;
-    }
-    function soma() { var a = prod(); while (ver() && ver().t === "op" && (ver().v === "+" || ver().v === "-")) { var o = tk[p++].v; a = { k: "bin", op: o, a: a, b: prod() }; } return a; }
-    function prod() { var a = pot(); while (ver() && ver().t === "op" && (ver().v === "*" || ver().v === "/")) { var o = tk[p++].v; a = { k: "bin", op: o, a: a, b: pot() }; } return a; }
-    function pot() { var a = un(); if (ver() && ver().t === "op" && ver().v === "^") { p++; return { k: "bin", op: "^", a: a, b: pot() }; } return a; }
-    function un() {
-      var x = ver();
-      if (x && x.t === "op" && x.v === "-") { p++; return { k: "neg", a: un() }; }
-      if (x && x.t === "op" && x.v === "+") { p++; return un(); }
-      if (x && x.t === "id" && chave(x.v) === "nao") { p++; return { k: "nao", a: un() }; }
-      return prim();
-    }
-    function prim() {
-      var x = ver(); if (!x) throw new Error("fórmula incompleta");
-      if (x.t === "num") { p++; return { k: "num", v: x.v }; }
-      if (x.t === "(") { p++; var d = ou(); comer(")"); return d; }
-      if (x.t === "id") {
-        p++;
-        var nm = chave(x.v);
-        if (nm === "sim" || nm === "verdadeiro") return { k: "num", v: 1 };
-        if (nm === "nao" || nm === "falso") return { k: "num", v: 0 };
-        if (ver() && ver().t === "(") {
-          if (!FUNCOES[nm]) throw new Error("função desconhecida \"" + x.v + "\"");
-          p++; var args = [];
-          if (!(ver() && ver().t === ")")) { args.push(ou()); while (ver() && ver().t === ";") { p++; args.push(ou()); } }
-          comer(")");
-          var f = FUNCOES[nm];
-          if (f.n >= 0 && args.length !== f.n) throw new Error(x.v + "() precisa de " + f.n + " argumento(s); veio " + args.length);
-          if (f.n < 0 && !args.length) throw new Error(x.v + "() precisa de argumento");
-          return { k: "fn", f: nm, args: args };
-        }
-        return { k: "ref", nome: x.v };
-      }
-      throw new Error("não esperava \"" + x.v + "\"");
-    }
-    var r = ou();
-    if (p < tk.length) throw new Error("sobrou \"" + tk[p].v + "\" no fim da fórmula");
-    return r;
-  }
-  function refs(ast, out) {
-    out = out || {};
-    if (!ast) return out;
-    if (ast.k === "ref") out[chave(ast.nome)] = ast.nome;
-    ["a", "b"].forEach(function (k) { if (ast[k]) refs(ast[k], out); });
-    arr(ast.args).forEach(function (x) { refs(x, out); });
-    return out;
-  }
-  function calc(ast, env) {
-    switch (ast.k) {
-      case "num": return ast.v;
-      case "ref": {
-        var k = chave(ast.nome);
-        if (!Object.prototype.hasOwnProperty.call(env, k)) throw new Error("parâmetro \"" + ast.nome + "\" não existe");
-        var v = env[k]; if (typeof v === "boolean") return v ? 1 : 0;
-        if (typeof v !== "number") throw new Error("\"" + ast.nome + "\" não é número");
-        return v;
-      }
-      case "neg": return -calc(ast.a, env);
-      case "nao": return calc(ast.a, env) ? 0 : 1;
-      case "e": return (calc(ast.a, env) && calc(ast.b, env)) ? 1 : 0;
-      case "ou": return (calc(ast.a, env) || calc(ast.b, env)) ? 1 : 0;
-      case "cmp": {
-        var a = calc(ast.a, env), b = calc(ast.b, env), eps = 1e-9;
-        switch (ast.op) { case "<": return a < b - eps ? 1 : 0; case ">": return a > b + eps ? 1 : 0; case "<=": return a <= b + eps ? 1 : 0;
-          case ">=": return a >= b - eps ? 1 : 0; case "=": return Math.abs(a - b) <= eps ? 1 : 0; default: return Math.abs(a - b) > eps ? 1 : 0; }
-      }
-      case "bin": {
-        var x = calc(ast.a, env), y = calc(ast.b, env);
-        if (ast.op === "+") return x + y; if (ast.op === "-") return x - y; if (ast.op === "*") return x * y;
-        if (ast.op === "/") { if (y === 0) throw new Error("divisão por zero"); return x / y; }
-        return Math.pow(x, y);
-      }
-      case "fn": {
-        if (ast.f === "se") return calc(ast.args[0], env) ? calc(ast.args[1], env) : calc(ast.args[2], env);
-        var v2 = ast.args.map(function (q) { return calc(q, env); });
-        switch (ast.f) {
-          case "min": return Math.min.apply(null, v2); case "max": return Math.max.apply(null, v2);
-          case "arred": { var c = v2.length > 1 ? Math.round(v2[1]) : 0, m = Math.pow(10, c); return Math.round(v2[0] * m) / m; }
-          case "raiz": if (v2[0] < 0) throw new Error("raiz de número negativo"); return Math.sqrt(v2[0]);
-          case "abs": return Math.abs(v2[0]); case "teto": return Math.ceil(v2[0]); case "piso": return Math.floor(v2[0]);
-          case "sen": return Math.sin(v2[0] * Math.PI / 180); case "cos": return Math.cos(v2[0] * Math.PI / 180); case "tan": return Math.tan(v2[0] * Math.PI / 180);
-          case "pi": return Math.PI;
-        }
-      }
-    }
-    throw new Error("expressão inválida");
-  }
-  /* avalia uma fórmula solta contra um ambiente {nome: valor} — p/ tela e testes */
-  function formula(s, env) {
-    var e2 = {}; Object.keys(env || {}).forEach(function (k) { e2[chave(k)] = env[k]; });
-    var v = calc(analisar(s), e2);
-    if (!isFinite(v)) throw new Error("o resultado não é um número finito");
-    return v;
-  }
-
-  /* ---------------------------------------------------------- VALIDAÇÃO */
-  function validar(fam, opc) {
-    fam = comHeranca(fam);
-    var erros = [], avisos = [];
-    if (!fam || typeof fam !== "object") return { ok: false, erros: ["família vazia"], avisos: [] };
-    if (!txt(fam.nome).trim()) erros.push("a família precisa de nome");
-    if (fam.categoria && !CATEGORIAS[fam.categoria]) avisos.push("categoria \"" + fam.categoria + "\" desconhecida — tratada como genérico");
-    var nomes = {};
-    arr(fam.parametros).forEach(function (p, i) {
-      if (!nomeValido(p.nome)) erros.push("parâmetro " + (i + 1) + ": nome \"" + txt(p.nome) + "\" inválido (letras, números e _; sem espaço)");
-      else if (nomes[chave(p.nome)]) erros.push("parâmetro \"" + p.nome + "\" repetido");
-      else if (FUNCOES[chave(p.nome)] || ["e", "ou", "nao", "sim", "verdadeiro", "falso"].indexOf(chave(p.nome)) >= 0) erros.push("\"" + p.nome + "\" é palavra reservada da fórmula");
-      nomes[chave(p.nome)] = p;
-      if (p.tipoDado && !TIPOS_DADO[p.tipoDado]) erros.push("parâmetro \"" + p.nome + "\": tipo de dado \"" + p.tipoDado + "\" desconhecido");
-      if (p.escopo && p.escopo !== "tipo" && p.escopo !== "instancia") erros.push("parâmetro \"" + p.nome + "\": escopo deve ser tipo ou instância");
-      if (p.formula) { try { analisar(p.formula); } catch (e) { erros.push("fórmula de \"" + p.nome + "\": " + e.message); } }
-    });
-    var ordem = ordemCalculo(fam);
-    if (ordem.ciclo) erros.push("as fórmulas dependem umas das outras em círculo: " + ordem.ciclo.join(" → "));
-    arr(fam.parametros).forEach(function (p) {
-      if (!p.formula) return;
-      try { Object.keys(refs(analisar(p.formula))).forEach(function (r) { if (!nomes[r]) erros.push("fórmula de \"" + p.nome + "\" usa \"" + r + "\", que não existe"); }); } catch (e) {}
-    });
-    var ids = {};
-    arr(fam.tipos).forEach(function (t) {
-      if (!txt(t.nome).trim()) erros.push("um tipo está sem nome");
-      if (ids[t.id]) erros.push("tipo \"" + t.nome + "\" com id repetido"); ids[t.id] = 1;
-      Object.keys(t.valores || {}).forEach(function (k) {
-        var p = nomes[chave(k)];
-        if (!p) erros.push("tipo \"" + t.nome + "\" dá valor a \"" + k + "\", que não existe");
-        else if (p.formula) avisos.push("tipo \"" + t.nome + "\": \"" + k + "\" tem fórmula — o valor do tipo é ignorado");
-      });
-    });
-    if (!arr(fam.tipos).length) avisos.push("a família não tem tipo — será criado o tipo \"Padrão\"");
-    arr(fam.solidos).forEach(function (s, i) {
-      if (!FORMAS[s.forma]) { erros.push("sólido " + (i + 1) + ": forma \"" + txt(s.forma) + "\" desconhecida"); return; }
-      camposDoSolido(s).forEach(function (c) {
-        if (s[c] == null || s[c] === "") return;
-        try { Object.keys(refs(analisar(String(s[c])))).forEach(function (r) { if (!nomes[r]) erros.push("sólido \"" + (s.nome || i + 1) + "\", " + c + ": usa \"" + r + "\", que não existe"); }); }
-        catch (e) { erros.push("sólido \"" + (s.nome || i + 1) + "\", " + c + ": " + e.message); }
-      });
-      if (s.forma === "revolucao") {
-        /* REVOLUÇÃO: perfil [[raio, altura]…] em FÓRMULA, girado em volta do eixo (y por padrão); sem nome de parâmetro inexistente */
-        var rotS = "sólido \"" + (s.nome || i + 1) + "\"";
-        if (arr(s.perfil).length < 2) erros.push(rotS + ": o perfil da revolução precisa de 2 pontos ou mais");
-        arr(s.perfil).forEach(function (q, iq) {
-          [0, 1].forEach(function (c) {
-            if (!q || q[c] == null || q[c] === "") { erros.push(rotS + ": ponto " + (iq + 1) + " do perfil incompleto"); return; }
-            try { Object.keys(refs(analisar(String(q[c])))).forEach(function (r) { if (!nomes[r]) erros.push(rotS + ", perfil: usa \"" + r + "\", que não existe"); }); }
-            catch (e) { erros.push(rotS + ", perfil: " + e.message); }
-          });
-        });
-        if (s.segmentos != null && !(s.segmentos >= SEG_MIN && s.segmentos <= SEG_MAX)) erros.push(rotS + ": segmentos da revolução entre " + SEG_MIN + " e " + SEG_MAX);
-      }
-      if (s.forma === "gerada") {
-        /* GERADA (js/hidlouca.js): o gerador de malha pelo nome + os parâmetros dele em FÓRMULA */
-        var rotG = "sólido \"" + (s.nome || i + 1) + "\"";
-        if (!txt(s.gerador)) erros.push(rotG + ": falta o nome do gerador da forma");
-        else { var GL = geradorLouca(s.gerador); if (GL && !GL.existe(s.gerador)) erros.push(rotG + ": gerador \"" + s.gerador + "\" desconhecido"); }
-        Object.keys(s.p || {}).forEach(function (kp) {
-          if (typeof s.p[kp] === "string" && s.p[kp].charAt(0) === "@") { if (!nomes[chave(s.p[kp].slice(1))]) erros.push(rotG + ", " + kp + ": usa \"" + s.p[kp].slice(1) + "\", que não existe"); return; }   /* "@Param": texto do parâmetro */
-          try { Object.keys(refs(analisar(String(s.p[kp])))).forEach(function (r) { if (!nomes[r]) erros.push(rotG + ", " + kp + ": usa \"" + r + "\", que não existe"); }); }
-          catch (e) { erros.push(rotG + ", " + kp + ": " + e.message); }
-        });
-      }
-      if (s.forma === "extrusao" && arr(s.contorno).length < 3) erros.push("sólido \"" + (s.nome || i + 1) + "\": o contorno precisa de 3 pontos ou mais");
-    });
-    /* PARTES MÓVEIS: estrutura (tipo, sólidos, fórmulas) e, com a estrutura sã, a conferência NUMÉRICA com o tipo padrão
-       (eixo dentro da caixa da peça, ângulo de 0 a 180, curso > 0) */
-    validarPartes(fam, nomes, erros, avisos, opc);
-    /* FAMIMPORT: a família importada (malha) traz o vão POR TIPO (tipo.vao), não em fórmula */
-    if (fam.hospedagem === "parede" && fam.geometria !== "malha" && !(fam.abertura && fam.abertura.largura && fam.abertura.altura)) erros.push("família hospedada em parede precisa dizer a largura e a altura do vão");
-    /* ORÇAMENTO (F1, 07/10/2026): o tipo pode ter o próprio código (sobrepõe o
-       da família) e a família pode ter SERVIÇOS a mais além do quantitativo
-       (ex.: a fôrma do pilar além do concreto). Código é texto; preço NUNCA. */
-    var q0 = fam.quantitativo || {};
-    /* AVISO, não erro: família de outro usuário com "M2" ou "m²" não pode ser
-       recusada na importação — o orçamento compara a unidade por chave */
-    if (q0.unidade && !UNIDADES_QTO[q0.unidade]) avisos.push("quantitativo: unidade \"" + q0.unidade + "\" fora da lista (" + Object.keys(UNIDADES_QTO).join(", ") + ")");
-    var sids = {};
-    arr(fam.servicos).forEach(function (s, i) {
-      var rot = "serviço " + (s && s.id ? "\"" + s.id + "\"" : (i + 1));
-      if (!s || !nomeValido(s.id)) { erros.push(rot + ": id inválido (letras, números e _)"); return; }
-      if (sids[chave(s.id)]) erros.push(rot + " repetido"); sids[chave(s.id)] = 1;
-      if (!UNIDADES_QTO[s.unidade]) erros.push(rot + ": unidade \"" + txt(s.unidade) + "\" desconhecida");
-      if (s.quantidade == null || s.quantidade === "") erros.push(rot + ": falta a fórmula da quantidade");
-      else { try { Object.keys(refs(analisar(String(s.quantidade)))).forEach(function (r) { if (!nomes[r]) erros.push(rot + ": usa \"" + r + "\", que não existe"); }); } catch (e) { erros.push(rot + ": " + e.message); } }
-    });
-    arr(fam.tipos).forEach(function (t) {
-      if (t.codigo != null && typeof t.codigo !== "string" && typeof t.codigo !== "number") erros.push("tipo \"" + t.nome + "\": código precisa ser texto");
-      Object.keys(t.codigos || {}).forEach(function (k) { if (!sids[chave(k)]) avisos.push("tipo \"" + t.nome + "\" dá código ao serviço \"" + k + "\", que não existe"); });
-    });
-    return { ok: !erros.length, erros: erros, avisos: avisos };
-  }
-  /* PARTES MÓVEIS HERDADAS: a cópia de obra de uma família RA de porta/janela (gravada antes de existirem as partes móveis) herda as da BASE
-     (js/familiasra.js baseDePartes: mesma categoria e mesmo conjunto de sólidos). Traz também os parâmetros que as fórmulas das partes usam e
-     a cópia não tem. Família que já declara as próprias partes, ou de geometria gerada, passa direto. */
-  function motorEsq() { return global.EsquadriaReal || (typeof require === "function" ? (function () { try { return require("./esquadriareal.js"); } catch (e) { return null; } })() : null); }
-  function comHeranca(fam) {
-    if (!fam || fam.geometria) return fam;
-    if (fam.categoria !== "porta" && fam.categoria !== "janela") return fam;
-    if (arr(fam.partesMoveis).length) {
-      /* PEÇA REAL (24/12/2026): a cópia da obra com o pivô ANTIGO da biblioteca (no meio da folha) usa o de hoje (na dobradiça); pivô mexido pela pessoa fica o dela */
-      var ER = motorEsq(), novas = ER ? ER.partesDeHoje(fam) : null; if (!novas) return fam;
-      var f3 = {}; Object.keys(fam).forEach(function (k) { f3[k] = fam[k]; }); f3.partesMoveis = novas; return f3;
-    }
-    var RA = global.FamiliasRA || (typeof require === "function" ? (function () { try { return require("./familiasra.js"); } catch (e) { return null; } })() : null);
-    var b = RA && RA.baseDePartes ? RA.baseDePartes(fam) : null;
-    if (!b) return fam;
-    var f2 = {}; Object.keys(fam).forEach(function (k) { f2[k] = fam[k]; });
-    var tem = {}, deBase = {}, falta = [], need = {};
-    arr(fam.parametros).forEach(function (p) { tem[chave(p.nome)] = 1; });
-    arr(b.parametros).forEach(function (p) { deBase[chave(p.nome)] = p; });
-    function precisa(expr) { try { Object.keys(refs(analisar(String(expr)))).forEach(function (r) { need[r] = 1; }); } catch (e) {} }
-    b.partesMoveis.forEach(function (p) { formulasDaParte(p).forEach(function (fm) { precisa(fm[1]); }); });
-    need.aberto = 1; need.abertura = 1;
-    var mudou = true, add = [];
-    while (mudou) {
-      mudou = false;
-      Object.keys(need).forEach(function (k) {
-        if (tem[k] || !deBase[k]) return;
-        tem[k] = 1; add.push(deBase[k]); mudou = true;
-        if (deBase[k].formula) precisa(deBase[k].formula);
-      });
-    }
-    f2.parametros = arr(fam.parametros).concat(add);
-    f2.partesMoveis = b.partesMoveis;
-    f2.partesHerdadas = true;
-    return f2;
-  }
-  /* ---------------------------------------------------- PARTES MÓVEIS */
-  var CAMPOS_PARTE = { eixo: ["x", "y", "z"], dir: ["x", "y", "z"], vetor: ["x", "y", "z"] };
-  function formulasDaParte(p) {
-    var out = [];
-    ["eixo", "dir", "vetor"].forEach(function (g) { if (p[g]) CAMPOS_PARTE[g].forEach(function (c) { if (p[g][c] != null && p[g][c] !== "") out.push([g + "." + c, p[g][c]]); }); });
-    if (p.janela) { if (p.janela.ini != null) out.push(["janela.ini", p.janela.ini]); if (p.janela.fim != null) out.push(["janela.fim", p.janela.fim]); }
-    ["angulo", "sentido", "curso"].forEach(function (g) { if (p[g] != null && p[g] !== "") out.push([g, p[g]]); });
-    return out;
-  }
-  function validarPartes(fam, nomes, erros, avisos, opc) {
-    var lista = arr(fam.partesMoveis);
-    if (!lista.length) return;
-    var PM = motorPartes();
-    /* sem o motor carregado (um carregador antigo, um teste isolado) a família vale sem as partes: a porta fica fechada, nunca inválida */
-    if (!PM) { avisos.push("partes móveis ignoradas: o motor (js/partesmoveis.js) não carregou"); return; }
-    var ids = {}, sol = {}, n0 = erros.length;
-    arr(fam.solidos).forEach(function (s) { if (s && s.id != null) sol[String(s.id)] = 1; });
-    lista.forEach(function (p, i) {
-      var rot = "parte móvel " + (p && p.id ? "\"" + p.id + "\"" : (i + 1));
-      if (!p || !nomeValido(p.id)) { erros.push(rot + ": id inválido (letras, números e _)"); return; }
-      if (ids[chave(p.id)]) erros.push(rot + " repetida"); ids[chave(p.id)] = 1;
-      var T = PM.TIPOS[p.tipo];
-      if (!T) { erros.push(rot + ": tipo \"" + txt(p.tipo) + "\" desconhecido (" + Object.keys(PM.TIPOS).join(", ") + ")"); return; }
-      /* a família com geometria gerada (mob, malha, marcenaria) não tem `solidos` por id: as partes vêm do gerador */
-      if (!fam.geometria) {
-        if (!arr(p.solidos).length) erros.push(rot + ": nenhum sólido na parte");
-        arr(p.solidos).forEach(function (sid) { if (!sol[String(sid)]) erros.push(rot + ": o sólido \"" + sid + "\" não existe"); });
-      }
-      if (T.mov === "rotacao" || T.mov === "composto") { if (!p.eixo) erros.push(rot + ": falta o eixo (ponto x, y, z)"); if (p.angulo == null || p.angulo === "") erros.push(rot + ": falta o ângulo de abertura"); }
-      if (T.mov === "composto" || T.mov === "translacao") { if (!p.vetor) erros.push(rot + ": falta o vetor do movimento"); if (p.curso == null || p.curso === "") erros.push(rot + ": falta o curso"); }
-      formulasDaParte(p).forEach(function (fm) {
-        try { Object.keys(refs(analisar(String(fm[1])))).forEach(function (r) { if (!nomes[r]) erros.push(rot + ", " + fm[0] + ": usa \"" + r + "\", que não existe"); }); }
-        catch (e) { erros.push(rot + ", " + fm[0] + ": " + e.message); }
-      });
-    });
-    /* conferência numérica: só com a estrutura sã e fora da própria avaliação (que já confere) */
-    if (erros.length === n0 && !(opc && opc.semNumerico)) {
-      var av = avaliar(fam, arr(fam.tipos).length ? fam.tipos[0].id : null, {}, { semNumerico: true });
-      if (av && av.errosPartes) av.errosPartes.forEach(function (m) { erros.push(m); });
-    }
-  }
-  /* avalia as partes móveis contra o ambiente (f = avaliador de fórmula, sólidos já avaliados, caixa da peça) */
-  function avaliarPartes(fam, f, solidos, caixa, erros) {
-    var PM = motorPartes(), lista = arr(fam.partesMoveis), out = [], vistos = {};
-    if (!lista.length || !PM) return out;
-    solidos.forEach(function (s) { vistos[String(s.id)] = 1; });
-    lista.forEach(function (p) {
-      var T = PM.TIPOS[p.tipo]; if (!T) return;
-      /* parte cujos sólidos todos estão invisíveis neste tipo/instância (a folha 7 de uma pele de 4 folhas) não existe: sem malha, sem eixo a conferir */
-      if (arr(p.solidos).length && !p.solidos.some(function (sid) { return vistos[String(sid)]; })) return;
-      function v3(o, pad) { return o ? [f(o.x, pad ? pad[0] : 0), f(o.y, pad ? pad[1] : 0), f(o.z, pad ? pad[2] : 0)] : null; }
-      var def = { id: p.id, nome: p.nome, tipo: p.tipo, solidos: p.solidos, geoEstado: !!p.geoEstado, grupo: p.grupo };
-      if (T.mov === "rotacao" || T.mov === "composto") { def.eixo = v3(p.eixo); def.dir = p.dir ? v3(p.dir) : null; def.angulo = f(p.angulo, NaN); def.sentido = f(p.sentido, 1); }
-      if (T.mov === "composto" || T.mov === "translacao") { def.vetor = v3(p.vetor); def.curso = f(p.curso, NaN); }
-      if (p.janela) def.janela = [f(p.janela.ini, 0), f(p.janela.fim, 1)];
-      var r = PM.normalizar(def);
-      if (!r.ok) { r.erros.forEach(function (m) { erros.push(m); }); return; }
-      out.push(r.parte);
-    });
-    var chk = PM.checar(out, caixa);
-    chk.erros.forEach(function (m) { erros.push(m); });
-    return out;
-  }
-  function camposDoSolido(s) {
-    var base = ["x", "y", "z", "rot", "visivel"];
-    if (s.forma === "caixa") return base.concat(["dx", "dy", "dz"]);
-    if (s.forma === "cilindro") return base.concat(["raio", "altura"]);
-    if (s.forma === "revolucao") return base.concat(["ex", "ez"]);
-    if (s.forma === "gerada") return base;
-    return base.concat(["altura"]);
-  }
-  /* ordem topológica dos parâmetros com fórmula; { ordem:[nomes], ciclo:[...]|null } */
-  function ordemCalculo(fam) {
-    var ps = {}, deps = {};
-    arr(fam.parametros).forEach(function (p) { ps[chave(p.nome)] = p; });
-    Object.keys(ps).forEach(function (k) {
-      var p = ps[k]; deps[k] = [];
-      if (p.formula) { try { deps[k] = Object.keys(refs(analisar(p.formula))).filter(function (r) { return ps[r]; }); } catch (e) { deps[k] = []; } }
-    });
-    var ordem = [], marca = {}, pilha = [], ciclo = null;
-    function visita(k) {
-      if (ciclo) return;
-      if (marca[k] === 2) return;
-      if (marca[k] === 1) { var i = pilha.indexOf(k); ciclo = pilha.slice(i).concat([k]).map(function (x) { return ps[x].nome; }); return; }
-      marca[k] = 1; pilha.push(k);
-      deps[k].forEach(visita);
-      pilha.pop(); marca[k] = 2; ordem.push(k);
-    }
-    Object.keys(ps).forEach(visita);
-    return { ordem: ordem, ciclo: ciclo };
-  }
-
-  /* ------------------------------------------------------ REVOLUÇÃO
-   * Perfil [[raio, altura]…] (fórmulas) girado 360° em volta do eixo (y por padrão; "x" ou "z"
-   * deitam o sólido). ex/ez estiram a seção (oval: bacia, lavatório). O perfil que começa ou termina
-   * longe do eixo é FECHADO NO EIXO (tampa plana); `fechar: "perfil"` fecha o perfil sobre si mesmo
-   * (anel oco: assento, aro, grade). A malha sai INDEXADA, com os vértices repetidos em cada trecho do
-   * perfil: a aresta do perfil fica viva e o giro fica liso (`suave`: o 3D não "achata" as faces).
-   * Vira forma "malha" para o 3D, o IFC e o quantitativo (o mesmo caminho da família importada). */
-  var SEG_MIN = 6, SEG_MAX = 48, SEG_PAD = 24;
-  function malhaRevolucao(s, f, erros) {
-    var rotulo = "sólido \"" + (s.nome || s.id) + "\"";
-    var pts = arr(s.perfil).map(function (q) { return [f(q[0], 0), f(q[1], 0)]; });
-    var seg = s.segmentos != null ? Math.round(s.segmentos) : SEG_PAD, ex = f(s.ex, 1), ez = f(s.ez, 1), eps = 1e-9;
-    if (!(ex > 0) || !(ez > 0)) { erros.push(rotulo + ": escala da revolução ≤ 0"); return null; }
-    var ni = -1; pts.forEach(function (q, iq) { if (ni < 0 && !(q[0] >= 0)) ni = iq; });
-    if (ni >= 0) { erros.push(rotulo + ": o ponto " + (ni + 1) + " do perfil está do lado NEGATIVO do eixo (raio " + pts[ni][0] + "); o raio é a distância ao eixo e não pode ser negativo"); return null; }
-    var ig = -1; pts.forEach(function (q, iq) { if (ig < 0 && iq > 0 && Math.abs(q[0] - pts[iq - 1][0]) <= eps && Math.abs(q[1] - pts[iq - 1][1]) <= eps) ig = iq; });
-    if (ig >= 0) { erros.push(rotulo + ": os pontos " + ig + " e " + (ig + 1) + " do perfil são iguais (segmento sem comprimento); apague um deles"); return null; }
-    if (s.fechar === "perfil") pts.push([pts[0][0], pts[0][1]]);
-    else {
-      if (pts[0][0] > eps) pts.unshift([0, pts[0][1]]);
-      if (pts[pts.length - 1][0] > eps) pts.push([0, pts[pts.length - 1][1]]);
-    }
-    /* auto-interseção do perfil (com o fechamento já posto): dois trechos que não são vizinhos não podem se tocar */
-    var nseg = pts.length - 1, fechado = s.fechar === "perfil";
-    function ori(p1, p2, p3) { var o = (p2[0] - p1[0]) * (p3[1] - p1[1]) - (p2[1] - p1[1]) * (p3[0] - p1[0]); return Math.abs(o) <= eps ? 0 : (o > 0 ? 1 : -1); }
-    function noSeg(p1, p2, p3) { return Math.min(p1[0], p2[0]) - eps <= p3[0] && p3[0] <= Math.max(p1[0], p2[0]) + eps && Math.min(p1[1], p2[1]) - eps <= p3[1] && p3[1] <= Math.max(p1[1], p2[1]) + eps; }
-    function cruza(a1, a2, b1, b2) {
-      var o1 = ori(a1, a2, b1), o2 = ori(a1, a2, b2), o3 = ori(b1, b2, a1), o4 = ori(b1, b2, a2);
-      if (o1 !== o2 && o3 !== o4) return true;
-      return (o1 === 0 && noSeg(a1, a2, b1)) || (o2 === 0 && noSeg(a1, a2, b2)) || (o3 === 0 && noSeg(b1, b2, a1)) || (o4 === 0 && noSeg(b1, b2, a2));
-    }
-    for (var i1 = 0; i1 < nseg; i1++) for (var i2 = i1 + 2; i2 < nseg; i2++) {
-      if (fechado && i1 === 0 && i2 === nseg - 1) continue;     /* o último trecho encosta no primeiro */
-      if (cruza(pts[i1], pts[i1 + 1], pts[i2], pts[i2 + 1])) { erros.push(rotulo + ": o perfil se cruza (trecho " + (i1 + 1) + " com o trecho " + (i2 + 1) + "); o sólido sairia com volume errado"); return null; }
-    }
-    var eixo = s.eixo === "x" || s.eixo === "z" ? s.eixo : "y", v = [], fc = [], k, j;
-    function ponto(r, h, ang) {
-      var a = r * Math.cos(ang) * ex, b = r * Math.sin(ang) * ez;
-      if (eixo === "x") return [h, a, b];
-      if (eixo === "z") return [a, b, h];
-      return [a, h, b];
-    }
-    function ring(q) { for (var jj = 0; jj < seg; jj++) { var pp = ponto(q[0], q[1], 2 * Math.PI * jj / seg); v.push(pp[0], pp[1], pp[2]); } }
-    for (k = 0; k + 1 < pts.length; k++) {
-      var rA = pts[k][0], rB = pts[k + 1][0];
-      if (rA <= eps && rB <= eps) continue;
-      var A = v.length / 3, B = A + seg;
-      ring(pts[k]); ring(pts[k + 1]);
-      for (j = 0; j < seg; j++) {
-        var j2 = (j + 1) % seg, a0 = A + j, a1 = A + j2, b0 = B + j, b1 = B + j2;
-        if (rA > eps && rB > eps) fc.push(a0, b0, b1, a0, b1, a1);
-        else if (rA <= eps) fc.push(a0, b0, b1);
-        else fc.push(a0, b0, a1);
-      }
-    }
-    /* descarta triângulo de área zero (vértices coincidentes no eixo) */
-    var bom = [];
-    for (k = 0; k + 2 < fc.length; k += 3) {
-      var i0 = fc[k] * 3, i1 = fc[k + 1] * 3, i2 = fc[k + 2] * 3;
-      var ux = v[i1] - v[i0], uy = v[i1 + 1] - v[i0 + 1], uz = v[i1 + 2] - v[i0 + 2], wx = v[i2] - v[i0], wy = v[i2 + 1] - v[i0 + 1], wz = v[i2 + 2] - v[i0 + 2];
-      var cx = uy * wz - uz * wy, cy = uz * wx - ux * wz, cz = ux * wy - uy * wx;
-      if (cx * cx + cy * cy + cz * cz > 1e-24) bom.push(fc[k], fc[k + 1], fc[k + 2]);
-    }
-    fc = bom;
-    if (!fc.length) { erros.push(rotulo + ": o perfil não gera superfície"); return null; }
-    /* orientação para fora: o volume com sinal tem de dar positivo (teorema da divergência) */
-    var vv = 0, q, i0, i1, i2;
-    for (q = 0; q + 2 < fc.length; q += 3) {
-      i0 = fc[q] * 3; i1 = fc[q + 1] * 3; i2 = fc[q + 2] * 3;
-      vv += v[i0] * (v[i1 + 1] * v[i2 + 2] - v[i1 + 2] * v[i2 + 1]) - v[i0 + 1] * (v[i1] * v[i2 + 2] - v[i1 + 2] * v[i2]) + v[i0 + 2] * (v[i1] * v[i2 + 1] - v[i1 + 1] * v[i2]);
-    }
-    vv = vv / 6;
-    if (vv < 0) { for (k = 0; k + 2 < fc.length; k += 3) { var tmp = fc[k + 1]; fc[k + 1] = fc[k + 2]; fc[k + 2] = tmp; } vv = -vv; }
-    var rot = f(s.rot, 0) * Math.PI / 180;
-    if (rot) { var c = Math.cos(rot), sn = Math.sin(rot); for (k = 0; k + 2 < v.length; k += 3) { var vx = v[k], vz = v[k + 2]; v[k] = vx * c + vz * sn; v[k + 2] = -vx * sn + vz * c; } }
-    for (k = 0; k < v.length; k++) v[k] = Math.round(v[k] * 1e6) / 1e6;
-    return { forma: "malha", origemForma: "revolucao", suave: true, x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0), rot: 0, v: v, f: fc, volume: vv };
-  }
-  /* ------------------------------------------------------ FORMA GERADA
-   * (QUALIDADE VISUAL 3, 17/10/2026) A louça/o equipamento com geometria real: o js/hidlouca.js gera as
-   * PARTES (bacia, assento, tampa, torneira, sifão…) a partir dos parâmetros do sólido (fórmulas). Aqui as
-   * partes se juntam POR MATERIAL (uma malha — uma chamada de desenho — por material) e levam os níveis de
-   * detalhe (lod: [nível 1, nível 2]) que o 3D troca pela distância. Parte "acessório" (metais, sifão) vai
-   * em malha própria, marcada, para a conferência da envolvente olhar só o corpo. Sem o gerador carregado
-   * (o grupo do hidro não baixou), a forma vira a CAIXA da envolvente `s.env` — nunca some calada. */
-  function geradorLouca(nome) {
-    if (Familia.geradorForcado !== undefined) return Familia.geradorForcado;   /* gancho de teste: null = "o grupo do hidro não carregou" */
-    /* a peça ELÉTRICA (js/elefoto.js, 28/12/2026) tem a mesma interface e mora no grupo do BIM: o prefixo do gerador diz quem gera */
-    if (/^ele_/.test(String(nome || ""))) { if (global.EleFoto) return global.EleFoto; if (typeof require === "function") { try { return require("./elefoto.js"); } catch (e2) { return null; } } return null; }
-    if (global.HidLouca) return global.HidLouca;
-    if (typeof require === "function") { try { return require("./hidlouca.js"); } catch (e) { return null; } }
-    return null;
-  }
-  function malhasGeradas(s, f, mat, erros, tracado) {
-    var rotulo = "sólido \"" + (s.nome || s.id) + "\"", G = geradorLouca(s.gerador), P = {}, base = { x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0) };
-    Object.keys(s.p || {}).forEach(function (k) { var e = s.p[k]; P[k] = typeof e === "string" && e.charAt(0) === "@" ? mat(e.slice(1)) : f(e, 0); });   /* "@Param": o TEXTO do parâmetro (ex.: o código do modelo) */
-    if (!G) {
-      var e = s.env || null;
-      if (!e) { erros.push(rotulo + ": o gerador de forma (" + (/^ele_/.test(s.gerador) ? "js/elefoto.js" : "js/hidlouca.js") + ") não carregou"); return []; }
-      return [{ id: s.id, nome: s.nome || "", forma: "caixa", x: base.x + f(e.x, 0), y: base.y + f(e.y, 0), z: base.z + f(e.z, 0), rot: 0, dx: f(e.dx, 0.1), dy: f(e.dy, 0.1), dz: f(e.dz, 0.1), material: mat(s.material), cor: "" }];
-    }
-    var niveis = [], n;
-    for (n = 0; n < (G.NIVEIS || 1); n++) {
-      var r = G.gerar(s.gerador, P, { nivel: n });
-      if (!r.ok) { erros.push(rotulo + ": " + r.erros.join("; ")); return []; }
-      niveis.push(r.partes);
-      if (n === 0 && r.caixaTracado && tracado && !f(s.rot, 0)) { var cT = r.caixaTracado; tracado[s.id] = { x0: base.x + cT.x0, y0: base.y + cT.y0, z0: base.z + cT.z0, x1: base.x + cT.x1, y1: base.y + cT.y1, z1: base.z + cT.z1 }; }
-    }
-    var rot = f(s.rot, 0) * Math.PI / 180, c = Math.cos(rot), sn = Math.sin(rot);
-    function grupos(partes) {
-      var gs = {}, ordem = [];
-      partes.forEach(function (p) {
-        var m = p.material === "@" ? mat(s.material) : p.material, k = m + (p.acessorio ? "|acessorio" : "") + (p.marca ? "|marca|" + p.marca.texto + "|" + p.marca.cor : "") + (/\(interno\)/.test(String(p.nome || "")) ? "|interno" : "");
-        if (!gs[k]) { gs[k] = { material: m, acessorio: !!p.acessorio, interno: /\(interno\)/.test(String(p.nome || "")), v: [], f: [], volume: 0, partes: [] }; if (p.marca) { gs[k].marca = p.marca; gs[k].uv = []; } ordem.push(k); }
-        var g = gs[k], i0 = g.v.length / 3, q;
-        if (g.uv) g.uv.push.apply(g.uv, p.uv || []);   /* FAMÍLIAS R2: a gravação do fabricante leva a uv junto */
-        for (q = 0; q + 2 < p.v.length; q += 3) {
-          var x = p.v[q], z = p.v[q + 2];
-          g.v.push(rot ? Math.round((x * c + z * sn) * 1e6) / 1e6 : x, p.v[q + 1], rot ? Math.round((-x * sn + z * c) * 1e6) / 1e6 : z);
-        }
-        if (p.esc) { if (!g.esc) { g.esc = []; for (q = 0; q < i0; q++) g.esc.push(0); } g.esc.push.apply(g.esc, p.esc); } else if (g.esc) for (q = 0; q < p.v.length / 3; q++) g.esc.push(0);   /* sombra de contato por vértice (js/hidlouca.js), quando a forma tem */
-        for (q = 0; q < p.f.length; q++) g.f.push(p.f[q] + i0);
-        g.volume += p.volume; g.partes.push(p.id);
-        return g;
-      });
-      return { gs: gs, ordem: ordem };
-    }
-    var g0 = grupos(niveis[0]), gl = niveis.slice(1).map(grupos);
-    return g0.ordem.map(function (k) {
-      var g = g0.gs[k], o = { id: s.id + ":" + k, nome: (s.nome || "") + (g.acessorio ? " — acessórios" : ""), forma: "malha", origemForma: "gerada", gerador: s.gerador, suave: true,
-        x: base.x, y: base.y, z: base.z, rot: 0, v: g.v, f: g.f, volume: g.volume, material: g.material, cor: s.cor || "", partes: g.partes };   /* cor própria do sólido gerado (alavanca laranja com material "PVC") */
-      if (g.acessorio) o.acessorio = true;
-      /* PEÇA INTERNA (15/12/2026: sifão e cesto da caixa de gordura Tigre): existe no 3D, mas a planta não a desenha — a tampa cobre */
-      if (g.interno) o.interno = true;
-      if (g.marca) { o.marca = g.marca; o.uv = g.uv; }
-      if (g.esc) o.esc = g.esc;
-      o.lod = gl.map(function (x) { var h = x.gs[k]; return h ? (h.esc ? { v: h.v, f: h.f, esc: h.esc } : { v: h.v, f: h.f }) : { v: [], f: [] }; });
-      return o;
-    });
-  }
-
-  /* triângulos que o 3D desenha para o resultado de avaliar() (caixa 12; cilindro 28 lados; malha pelos índices) */
-  function triangulos(av) {
-    var n = 0;
-    arr(av && av.solidos).forEach(function (s) {
-      if (s.forma === "caixa") n += 12;
-      else if (s.forma === "cilindro") n += 28 * 4;
-      else if (s.forma === "malha") n += s.f.length / 3;
-      else { var m = arr(s.contorno).length; n += Math.max(0, 2 * (m - 2)) + 2 * m; }
-    });
-    return n;
-  }
-
-  /* --------------------------------------------------------- AVALIAÇÃO
-   * valores finais = padrão do parâmetro → valor do TIPO → valor da INSTÂNCIA
-   * (instância só vale para parâmetro de instância) → fórmula (sempre ganha).
-   * Devolve a geometria resolvida (números), o vão e a quantidade. */
-  function tipoDe(fam, tipoId) {
-    var ts = arr(fam.tipos);
-    for (var i = 0; i < ts.length; i++) if (ts[i].id === tipoId) return ts[i];
-    return ts[0] || { id: "padrao", nome: "Padrão", valores: {} };
-  }
-  function converter(p, v) {
-    if (p.tipoDado === "texto" || p.tipoDado === "material") return v == null ? "" : String(v);
-    if (p.tipoDado === "simnao") return v === true || v === 1 || v === "1" || chave(v) === "sim" || chave(v) === "true";
-    var n = typeof v === "number" ? v : parseFloat(txt(v).replace(",", "."));
-    if (!isFinite(n)) n = 0;
-    return p.tipoDado === "inteiro" ? Math.round(n) : n;
-  }
-  function avaliar(fam, tipoId, instancia, opc) {
-    fam = comHeranca(fam);
-    var v = validar(fam, { semNumerico: true });
-    if (!v.ok) return { ok: false, erros: v.erros };
-    var tipo = tipoDe(fam, tipoId), inst = instancia || {}, env = {}, valores = {}, erros = [];
-    var ps = {}; arr(fam.parametros).forEach(function (p) { ps[chave(p.nome)] = p; });
-    Object.keys(ps).forEach(function (k) {
-      var p = ps[k], val = p.valor;
-      var tv = lerChave(tipo.valores, p.nome); if (tv !== undefined) val = tv;
-      /* TIPO DO PROJETO (js/bimparam.js, ajustarTipo "fam:Nome"): o replay grava em inst.$tipo os valores que a obra deu ao TIPO;
-         valem para todas as instâncias dele e ficam entre o valor do tipo da família e o da instância (a família da biblioteca não muda) */
-      if (p.escopo !== "instancia" && !p.formula && inst.$tipo) { var tp = lerChave(inst.$tipo, p.nome); if (tp !== undefined) val = tp; }
-      if (p.escopo === "instancia") { var iv = lerChave(inst, p.nome); if (iv !== undefined) val = iv; }
-      env[k] = converter(p, val);
-    });
-    ordemCalculo(fam).ordem.forEach(function (k) {
-      var p = ps[k]; if (!p.formula) return;
-      try { var r = calc(analisar(p.formula), env); if (!isFinite(r)) throw new Error("resultado não finito"); env[k] = p.tipoDado === "simnao" ? !!r : (p.tipoDado === "inteiro" ? Math.round(r) : r); }
-      catch (e) { erros.push("\"" + p.nome + "\": " + e.message); }
-    });
-    Object.keys(ps).forEach(function (k) { valores[ps[k].nome] = env[k]; });
-    function f(expr, pad) {
-      if (expr == null || expr === "") return pad;
-      if (typeof expr === "number") return expr;
-      try { var r2 = calc(analisar(String(expr)), env); return isFinite(r2) ? r2 : pad; } catch (e) { erros.push(e.message + " (\"" + expr + "\")"); return pad; }
-    }
-    function mat(m) {
-      if (m == null || m === "") return "";
-      var p = ps[chave(m)]; return p ? String(env[chave(m)]) : String(m);
-    }
-    var solidos = [], tracado = {};   /* tracado: o volume que o Traçar desvia, quando a forma gerada declara um que não é o do desenho (js/hidlouca.js caixaDoTracado) */
-    arr(fam.solidos).forEach(function (s) {
-      if (!f(s.visivel, 1)) return;
-      var o = { id: s.id, nome: s.nome || "", forma: s.forma, x: f(s.x, 0), y: f(s.y, 0), z: f(s.z, 0), rot: f(s.rot, 0), material: mat(s.material), cor: s.cor || "" };
-      if (s.forma === "caixa") { o.dx = f(s.dx, 0.1); o.dy = f(s.dy, 0.1); o.dz = f(s.dz, 0.1); }
-      else if (s.forma === "cilindro") { o.raio = f(s.raio, 0.05); o.altura = f(s.altura, 1); o.eixo = s.eixo === "x" || s.eixo === "z" ? s.eixo : "y"; }
-      else if (s.forma === "revolucao") { var rv = malhaRevolucao(s, f, erros); if (!rv) return; rv.id = s.id; rv.nome = s.nome || ""; rv.material = mat(s.material); rv.cor = s.cor || ""; solidos.push(rv); return; }
-      else if (s.forma === "gerada") { malhasGeradas(s, f, mat, erros, tracado).forEach(function (mg) { solidos.push(mg); }); return; }
-      else { o.altura = f(s.altura, 0.1); o.contorno = arr(s.contorno).map(function (q) { return [f(q[0], 0), f(q[1], 0)]; }); o.plano = s.plano === "frente" ? "frente" : "planta"; }
-      if (s.naParede) o.naParede = true;   /* REVISÃO H5: peça rente à face da parede (canopla/volante de registro) — fora do volume de obstáculo */
-      ["dx", "dy", "dz", "raio", "altura"].forEach(function (c) { if (o[c] != null && o[c] <= 0) erros.push("sólido \"" + (s.nome || s.id) + "\": " + c + " ficou ≤ 0 (" + o[c] + ")"); });
-      solidos.push(o);
-    });
-    /* B5 (instalações, js/biminst.js): pontos de LIGAÇÃO do aparelho — sistema,
-       DN e a posição LOCAL (fórmula, como os sólidos). O tubo que chega nele
-       está ligado; família sem `conectores` continua igual. */
-    /* REVISÃO H5 (21/10/2026): o conector pode ter `visivel` (fórmula, como o sólido): o chuveiro ELÉTRICO não tem o ponto de
-       água quente da ducha com misturador. Sem `visivel` = sempre (nada muda nas outras famílias) */
-    var conectores = arr(fam.conectores).filter(function (k) { return k && k.sistema && (k.visivel == null || f(k.visivel, 1)); }).map(function (k, i) {
-      var o = { id: txt(k.id) || ("c" + (i + 1)), nome: txt(k.nome), sistema: txt(k.sistema), dn: f(k.dn, 0), x: f(k.x, 0), y: f(k.y, 0), z: f(k.z, 0) };
-      /* ENTRADA E SAÍDA ASSERTIVAS (27/10/2026): o conector pode DECLARAR o papel (entrada | saida | respiro | succao | recalque), a direção em que o
-         tubo sai da peça (dir = vetor unitário LOCAL), a porta de reservatório, se a porta é opcional (sem tubo não é desconexão) e se o fluxo é
-         bidirecional. Só repassa o que a família declarou; quem LÊ é o motor (js/biminst.js — frente 1b). Família sem estes campos: nada muda. */
-      if (k.papel) o.papel = txt(k.papel);
-      if (k.dir && typeof k.dir === "object") o.dir = { x: Number(k.dir.x) || 0, y: Number(k.dir.y) || 0, z: Number(k.dir.z) || 0 };
-      /* dirf: a direção em FÓRMULA (conexão ajustável: a boca do segmento girado aponta para onde o ângulo manda); `dir` fica como o valor padrão (ângulo de repouso) */
-      if (k.dirf && typeof k.dirf === "object") o.dir = { x: f(k.dirf.x, 0), y: f(k.dirf.y, 0), z: f(k.dirf.z, 0) };
-      if (k.porta) o.porta = txt(k.porta);
-      if (k.opcional === true) o.opcional = true;
-      if (k.bidirecional === true || k.bidirecional === false) o.bidirecional = k.bidirecional;
-      if (k.aConferir) o.aConferir = txt(k.aConferir);
-      /* ROSCA DA BOCA (29/12/2026, js/hidmistfam.js): a bitola que a peça declara ("@Param" = o texto do parâmetro do tipo), se é FÊMEA (o tubo chega com a peça macho) e se a boca
-         é de SOLDA direta num material (corpo PPR). Quem decide a peça de ligação é o js/biminst.js pontoAguaDe */
-      if (k.rosca) { var rsK = String(k.rosca).charAt(0) === "@" ? mat(String(k.rosca).slice(1)) : txt(k.rosca); if (rsK) { o.rosca = rsK; if (k.roscaFemea === true) o.roscaFemea = true; } }
-      if (k.solda) { var sdK = String(k.solda).charAt(0) === "@" ? mat(String(k.solda).slice(1)) : txt(k.solda); if (sdK) o.solda = sdK; }
-      /* `cabe` (fórmula, 1 | 0): a bolsa dessa boca cabe INTEIRA no corpo na cota do conector (js/hidfamilias.js ligarBocas). Quem desenha (js/hidlouca.js) e o painel das bocas (js/hidfambocas.js) leem este mesmo número */
-      if (k.cabe != null) o.cabe = f(k.cabe, 1) > 0.5 ? 1 : 0;
-      if (k.origemPos) o.origemPos = txt(k.origemPos);
-      if (k.foraDoCorpo) o.foraDoCorpo = txt(k.foraDoCorpo);
-      return o;
-    });
-    /* `pecaCabe`: TODAS as bocas visíveis da peça cabem no corpo (a peça só é desenhada com as bolsas nos conectores nesse caso — js/hidlouca.js, tudo ou nada). O "sair com tubo" lateral da caixa
-       (js/biminstui.js) só liga quando a peça cabe: peça "fora" sai do jeito de antes */
-    var pcCabe = conectores.every(function (o) { return o.cabe !== 0; });
-    conectores.forEach(function (o) { if (o.cabe != null) o.pecaCabe = pcCabe ? 1 : 0; });
-    var abertura = null;
-    if (fam.hospedagem === "parede" && fam.abertura) {
-      abertura = { largura: f(fam.abertura.largura, 0.8), altura: f(fam.abertura.altura, 2.1), peitoril: f(fam.abertura.peitoril, 0) };
-      if (fam.abertura.profundidade != null && fam.abertura.profundidade !== "") { var pfN = f(fam.abertura.profundidade, 0); if (pfN > 0) abertura.profundidade = pfN; }   /* NICHO: só vai se > 0 (família antiga: sem o campo) */
-      if (!(abertura.largura > 0) || !(abertura.altura > 0)) erros.push("o vão ficou sem tamanho");
-    }
-    var q = fam.quantitativo || {};
-    /* código do TIPO vence o da família: "Alvenaria 9 cm" e "Alvenaria 14 cm"
-       são tipos da mesma família, cada um com a sua composição */
-    var codTipo = txt(tipo.codigo).trim(), codFam = txt(q.codigo).trim();
-    var qtd = { unidade: q.unidade || "un", quantidade: f(q.quantidade, 1), codigo: codTipo || codFam, codigoOrigem: codTipo ? "tipo" : (codFam ? "familia" : ""),
-                fonte: txt(tipo.fonte).trim() || txt(q.fonte), descricao: txt(q.descricao) || fam.nome };
-    if (q.porServicos === true) qtd.porServicos = true;
-    if (arr(q.equivale).length) qtd.equivale = q.equivale.slice();   /* as composições que são ESTA peça inteira: a que a instância já trouxe toma o lugar da do tipo (js/orcmodelo.js) */
-    if (q.ambientacao === true) qtd.ambientacao = true;   /* ACERVO E3 (05/12/2026): peça de ambientação (o carro) — js/orcmodelo.js não a orça */   /* N23: a família orçada pelos serviços medidos (js/orcmodelo.js tira a linha principal sem código) */
-    /* serviço com `falta` (a bancada de pedra sob a cuba): não tem composição, e só existe quando a peça tem o item (quantidade > 0) */
-    var servicos = arr(fam.servicos).filter(function (s) { return !s.falta || f(s.quantidade, 0) > 0; }).map(function (s) {
-      var ct = tipo.codigos ? txt(lerChave(tipo.codigos, s.id)).trim() : "", cf = txt(s.codigo).trim();
-      var sv = { id: s.id, descricao: txt(s.descricao) || s.id, unidade: s.unidade, quantidade: f(s.quantidade, 0), codigo: ct || cf, codigoOrigem: ct ? "tipo" : (cf ? "familia" : "") };
-      if (arr(s.equivale).length) sv.equivale = s.equivale.slice();
-      if (s.falta) sv.falta = txt(s.falta);
-      if (s.alternativa === true) sv.alternativa = true;   /* serviço que concorre com outro (a mesma placa montada baixa, média ou alta): o que não vale nesta peça não vira linha de quantidade zero (js/orcmodelo.js) */
-      return sv;
-    });
-    /* PARTES MÓVEIS (porta, folha, gaveta — js/partesmoveis.js): a geometria NÃO muda com o estado (o quantitativo é o mesmo
-       aberta ou fechada); a parte diz o movimento e os sólidos dela levam a marca `parte`. Geometria gerada (mob) traz as
-       próprias partes pelo gerador (js/familiasmob.js). */
-    var partesMov = [], errosPartes = [], PMo = motorPartes();
-    if (arr(fam.partesMoveis).length && !fam.geometria) {
-      var nE0 = erros.length;
-      partesMov = avaliarPartes(fam, f, solidos, caixaDe(solidos), erros);
-      errosPartes = erros.slice(nE0);
-      partesMov.forEach(function (pm) { solidos.forEach(function (sd) { if (pm.solidos.indexOf(String(sd.id)) >= 0) sd.parte = pm.id; }); });
-    }
-    var saida = { ok: !erros.length, erros: erros, tipo: { id: tipo.id, nome: tipo.nome }, valores: valores, solidos: solidos, abertura: abertura, quantitativo: qtd, semQuantitativo: !!fam.semQuantitativo, servicos: servicos, caixa: caixaDe(solidos), conectores: conectores,
-                  partesMoveis: partesMov, errosPartes: errosPartes };
-    /* REVISÃO H5 (21/10/2026): a caixa de OBSTÁCULO do traçado sem as peças rentes à parede (o registro do misturador da ducha, a
-       1,10 m sob o braço: a caixa do aparelho inteiro ficaria com 1,3 m de altura na frente da parede e desviaria os ramais vizinhos) */
-    if (solidos.some(function (sd) { return sd.naParede; })) { var semP = solidos.filter(function (sd) { return !sd.naParede; }); if (semP.length) saida.caixaObstaculo = caixaDe(semP); }
-    if (Object.keys(tracado).length) {
-      var resto = solidos.filter(function (sd) { return !sd.naParede && !tracado[String(sd.id).split(":")[0]]; }), cxT = resto.length ? caixaDe(resto) : null;
-      Object.keys(tracado).forEach(function (k) { var t = tracado[k]; cxT = cxT ? { x0: Math.min(cxT.x0, t.x0), y0: Math.min(cxT.y0, t.y0), z0: Math.min(cxT.z0, t.z0), x1: Math.max(cxT.x1, t.x1), y1: Math.max(cxT.y1, t.y1), z1: Math.max(cxT.z1, t.z1) } : t; });
-      saida.caixaObstaculo = cxT;
-    }
-    if (PMo && (partesMov.length || arr(fam.partesMoveis).length)) saida.estadoPartes = { fracao: PMo.fracaoDe(valores, inst) };
-    /* PEÇA REAL (24/12/2026, js/esquadriareal.js): a porta/janela da biblioteca tem um desenho de verdade (perfil do batente, ferragem, vidro) — só para a
-       TELA e a planta. `solidos` continua sendo o contrato de vão, área que abre, IFC e orçamento. */
-    if (fam.categoria === "porta" || fam.categoria === "janela") { var ERa = motorEsq(), idEsq = ERa ? ERa.serve(fam) : ""; if (idEsq) saida.esquadria = idEsq; }
-    /* P12: a família MEP diz ao js/biminst.js que peça SINAPI ela é ({peca}); sem `mep`, nada muda */
-    if (fam.mep && typeof fam.mep === "object" && fam.mep.peca) saida.mep = { peca: txt(fam.mep.peca) };
-    /* RALO/CAIXA SIFONADA (15/12/2026): a família declara que é embutida no piso — o BimEdit.furosDosRalos corta a laje, o contrapiso e o porcelanato sob ela */
-    if (fam.cortaPiso === true) saida.cortaPiso = true;
-    /* CÓPIA DE OBRA (18/12/2026): a família do arquivo que embrulha uma da biblioteca guarda o id-base em `mob` (js/familiasmob.js, js/hidkit.js).
-       Quem reconhece a família pelo id (a elétrica: bancada, pia, cooktop) lê `famBase`; sem ela, a bancada copiada para a obra não era bancada
-       e o "Corrigir" das tomadas acima da pia não lançava nada (o auditor via a pia; o lançador não via a bancada). */
-    if (typeof fam.mob === "string" && fam.mob && fam.mob !== fam.id) saida.famBase = fam.mob;
-    /* FAMIMPORT: família importada (js/familiamalha.js) — a geometria, o vão, os conectores e a luz vêm da malha do TIPO */
-    if (fam.geometria === "malha") {
-      var FM = global.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (eR) { return null; } })() : null);
-      if (FM) FM.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o leitor de família importada (js/familiamalha.js) não carregou"); }
-    }
-    /* MARCENARIA (js/marcenaria.js): o módulo em chapa / a estrutura de madeira — os sólidos são as PEÇAS do corte */
-    if (fam.geometria === "marcenaria") {
-      var MC = global.Marcenaria || (typeof require === "function" ? (function () { try { return require("./marcenaria.js"); } catch (eR) { return null; } })() : null);
-      if (MC) MC.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o motor de marcenaria (js/marcenaria.js) não carregou"); }
-    }
-    /* MOBILIÁRIO E PAISAGISMO (js/familiasmob.js): a malha sai do gerador da família (js/mobgeo.js), por material */
-    if (fam.geometria === "mob") {
-      var FMb = global.FamiliasMob || (typeof require === "function" ? (function () { try { return require("./familiasmob.js"); } catch (eR) { return null; } })() : null);
-      if (FMb) FMb.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o gerador de mobiliário (js/familiasmob.js) não carregou"); }
-    }
-    /* ANDAIME (js/familiasandaime.js, E7): as 15 peças do andaime tubo-roll, com a malha nos 3 níveis de detalhe e a massa do catálogo */
-    if (fam.geometria === "andaime") {
-      var FAn = global.FamiliasAndaime || (typeof require === "function" ? (function () { try { return require("./familiasandaime.js"); } catch (eR) { return null; } })() : null);
-      if (FAn) FAn.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o gerador do andaime (js/familiasandaime.js) não carregou"); }
-    }
-    /* PISCINA PRONTA E CASA DE MÁQUINAS (js/familiaspiscina.js + js/piscinageo.js): a malha sai dos parâmetros, com as cotas do fabricante */
-    if (fam.geometria === "piscinageo") {
-      var FPg = global.FamiliasPiscina || (typeof require === "function" ? (function () { try { return require("./familiaspiscina.js"); } catch (eR) { return null; } })() : null);
-      if (FPg && FPg.completar) FPg.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o gerador da piscina (js/familiaspiscina.js) não carregou"); }
-    }
-    /* MARMORARIA (js/marmoraria.js): bancada de pedra com a cuba e a torneira — a pedra recortada, os pontos do hidro e o quantitativo */
-    if (fam.geometria === "marmoraria") {
-      var MM = global.Marmoraria || (typeof require === "function" ? (function () { try { return require("./marmoraria.js"); } catch (eR) { return null; } })() : null);
-      if (MM) MM.completar(fam, tipo, inst, saida); else { saida.ok = false; saida.erros.push("o motor de marmoraria (js/marmoraria.js) não carregou"); }
-    }
-    /* FRENTE H7 (21/10/2026): a FACE DA PAREDE declarada pela família (fórmula do Z local) — a churrasqueira tem o rufo e o chapéu da
-       chaminé atrás do fundo (sobre a cobertura) e a caixa envolvente passava da parede: os pontos de água e esgoto, encostados no
-       fundo, deixavam de ser pontos de PAREDE (js/biminst.js conectoresDe). Sem `faceParede`, nada muda. */
-    if (fam.faceParede != null && fam.faceParede !== "") {
-      saida.faceParede = f(fam.faceParede, 0);
-      /* o que fica atrás da face (o chapéu, sobre a cobertura) não é obstáculo do traçado embutido na parede */
-      var cxO = saida.caixaObstaculo || saida.caixa;
-      if (cxO && isFinite(cxO.z0) && cxO.z0 < saida.faceParede) { saida.caixaObstaculo = { x0: cxO.x0, y0: cxO.y0, z0: saida.faceParede, x1: cxO.x1, y1: cxO.y1, z1: cxO.z1 }; }
-    }
-    return saida;
-  }
-  function lerChave(o, nome) {
-    if (!o) return undefined;
-    if (Object.prototype.hasOwnProperty.call(o, nome)) return o[nome];
-    var k = chave(nome), ks = Object.keys(o);
-    for (var i = 0; i < ks.length; i++) if (chave(ks[i]) === k) return o[ks[i]];
-    return undefined;
-  }
-  /* caixa envolvente local (sem rotação de sólido: aproximação para encaixe/seleção) */
-  function caixaDe(sol) {
-    var b = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity };
-    function p(x, y, z) { if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y; if (z < b.z0) b.z0 = z; if (z > b.z1) b.z1 = z; }
-    sol.forEach(function (s) {
-      if (s.forma === "caixa") { p(s.x - s.dx / 2, s.y, s.z - s.dz / 2); p(s.x + s.dx / 2, s.y + s.dy, s.z + s.dz / 2); }
-      else if (s.forma === "cilindro") {
-        if (s.eixo === "y") { p(s.x - s.raio, s.y, s.z - s.raio); p(s.x + s.raio, s.y + s.altura, s.z + s.raio); }
-        else if (s.eixo === "x") { p(s.x, s.y - s.raio, s.z - s.raio); p(s.x + s.altura, s.y + s.raio, s.z + s.raio); }
-        else { p(s.x - s.raio, s.y - s.raio, s.z); p(s.x + s.raio, s.y + s.raio, s.z + s.altura); }
-      } else if (s.forma === "malha") {
-        for (var im = 0; im + 2 < s.v.length; im += 3) p(s.x + s.v[im], s.y + s.v[im + 1], s.z + s.v[im + 2]);
-      } else {
-        /* LOTE 2 (28/10/2026): a extrusão GIRADA (rot, em torno de Y, como o 3D desenha) entra na caixa já girada — a viga com chanfro corre em X */
-        var rr = (s.rot || 0) * Math.PI / 180, cr = Math.cos(rr), sr = Math.sin(rr);
-        var pg = function (qx, qy, qz) { p(s.x + qx * cr + qz * sr, s.y + qy, s.z - qx * sr + qz * cr); };
-        s.contorno.forEach(function (q) {
-          if (s.plano === "frente") { pg(q[0], q[1], 0); pg(q[0], q[1], s.altura); }
-          else { pg(q[0], 0, q[1]); pg(q[0], s.altura, q[1]); }
-        });
-      }
-    });
-    return b.x0 === Infinity ? null : b;
-  }
-
-  /* ------------------------------------------------------ CRIAR / EDITAR */
-  function nova(nome, categoria) {
-    return {
-      id: "fam-" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
-      nome: nome || "Família nova", categoria: CATEGORIAS[categoria] ? categoria : "generico", descricao: "", hospedagem: "livre",
-      parametros: [
-        { nome: "Largura", tipoDado: "comprimento", escopo: "tipo", valor: 0.6, grupo: "Dimensões" },
-        { nome: "Profundidade", tipoDado: "comprimento", escopo: "tipo", valor: 0.6, grupo: "Dimensões" },
-        { nome: "Altura", tipoDado: "comprimento", escopo: "tipo", valor: 0.9, grupo: "Dimensões" },
-        { nome: "Material", tipoDado: "material", escopo: "tipo", valor: "Concreto", grupo: "Materiais" }
-      ],
-      tipos: [{ id: "t1", nome: "Padrão", valores: {} }],
-      solidos: [{ id: "s1", nome: "Corpo", forma: "caixa", x: "0", y: "0", z: "0", dx: "Largura", dy: "Altura", dz: "Profundidade", material: "Material" }],
-      quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "" }
-    };
-  }
-  function clonar(f) { return JSON.parse(JSON.stringify(f)); }
-
-  var Familia = {
-    TIPOS_DADO: TIPOS_DADO, CATEGORIAS: CATEGORIAS, FORMAS: FORMAS, UNIDADES_QTO: UNIDADES_QTO,
-    formula: formula, analisar: analisar, referencias: function (s) { return Object.keys(refs(analisar(s))); },
-    validar: validar, ordemCalculo: ordemCalculo, avaliar: avaliar, nova: nova, clonar: clonar,
-    camposDoSolido: camposDoSolido, nomeValido: nomeValido, triangulos: triangulos,
-    /* partes móveis (porta, folha, gaveta): parâmetros de estado da instância e a pose */
-    parametrosEstado: function () { var P = motorPartes(); return P ? P.parametrosEstado() : []; }
-  };
-  global.Familia = Familia;
-  if (typeof module !== "undefined" && module.exports) module.exports = Familia;
+/*RA:b5549326a073c09471277a9dcf8825ca:61a206ad131d870d7f41986bf3553341*/
+(function (a) {
+"use strict";
+var b = {
+comprimento: "Comprimento (m)", area: "Área (m²)", volume: "Volume (m³)", angulo: "Ângulo (graus)",
+numero: "Número", inteiro: "Inteiro", simnao: "Sim/não", texto: "Texto", material: "Material"
+};
+var c = {
+porta: "Porta", janela: "Janela", pilar: "Pilar", viga: "Viga", mobiliario: "Mobiliário",
+equipamento: "Equipamento", loucas: "Louças e metais", estrutural: "Estrutural", generico: "Genérico",
+parede: "Parede", laje: "Laje", piso: "Piso",
+alvenaria: "Alvenaria estrutural (peças)",
+cozinha: "Cozinha", banho: "Banho", lazer: "Lazer e área gourmet", paisagismo: "Paisagismo", guarda_corpo: "Guarda-corpo",
+acessorio_tubo: "Acessórios do tubo", dispositivo_eletrico: "Dispositivos elétricos", luminaria: "Luminárias", equipamento_eletrico: "Equipamento elétrico",
+conexao_tubo: "Conexões de tubo", conexao_duto: "Conexões de duto", conexao_eletroduto: "Conexões do conduite"
+};
+var d = { caixa: "Caixa", cilindro: "Cilindro", extrusao: "Extrusão de contorno", revolucao: "Revolução de perfil", gerada: "Forma gerada (louça/equipamento RA)" };
+var e = { un: "unidade", m: "metro", m2: "m²", m3: "m³", kg: "kg", h: "hora" };
+function f(O) { return O == null ? "" : String(O); }
+function g(O) { return Array.isArray(O) ? O : []; }
+function h() {
+if (a.PartesMoveis) return a.PartesMoveis;
+if (typeof require === "function") { try { return require("./partesmoveis.js"); } catch (O) { return null; } }
+return null;
+}
+function i(O) { return /^[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*$/.test(f(O)); }
+function j(O) { return f(O).toLowerCase(); }
+var k = {
+se: { n: 3 }, min: { n: -1 }, max: { n: -1 }, arred: { n: -1 }, raiz: { n: 1 }, abs: { n: 1 },
+teto: { n: 1 }, piso: { n: 1 }, sen: { n: 1 }, cos: { n: 1 }, tan: { n: 1 }, pi: { n: 0 }
+};
+function l(O) {
+var P = [], Q = 0, R = f(O);
+while (Q < R.length) {
+var S = R.charAt(Q);
+if (/\s/.test(S)) { Q++; continue; }
+if (/[0-9]/.test(S) || ((S === "," || S === ".") && /[0-9]/.test(R.charAt(Q + 1)))) {
+var T = Q, U = false;
+while (T < R.length && (/[0-9]/.test(R.charAt(T)) || (!U && (R.charAt(T) === "," || R.charAt(T) === ".") && /[0-9]/.test(R.charAt(T + 1))))) {
+if (R.charAt(T) === "," || R.charAt(T) === ".") U = true; T++;
+}
+P.push({ t: "num", v: parseFloat(R.slice(Q, T).replace(",", ".")) }); Q = T; continue;
+}
+if (/[A-Za-zÀ-ÿ_]/.test(S)) {
+var V = Q; while (V < R.length && /[A-Za-zÀ-ÿ0-9_]/.test(R.charAt(V))) V++;
+P.push({ t: "id", v: R.slice(Q, V) }); Q = V; continue;
+}
+var W = R.substr(Q, 2);
+if (W === "<=" || W === ">=" || W === "<>") { P.push({ t: "op", v: W }); Q += 2; continue; }
+if ("+-*/^()<>=;".indexOf(S) >= 0) { P.push({ t: S === "(" || S === ")" || S === ";" ? S : "op", v: S }); Q++; continue; }
+throw new Error("caractere inválido \"" + S + "\" na fórmula");
+}
+return P;
+}
+function m(O) {
+var P = l(O), Q = 0;
+if (!P.length) throw new Error("fórmula vazia");
+function R() { return P[Q]; }
+function S(aa, ba) { var ca = P[Q]; if (!ca || ca.t !== aa || (ba != null && j(ca.v) !== ba)) throw new Error("esperava " + (ba || aa) + (ca ? " e veio \"" + ca.v + "\"" : " no fim")); Q++; return ca; }
+function T() { var aa = U(); while (R() && R().t === "id" && j(R().v) === "ou") { Q++; aa = { k: "ou", a: aa, b: U() }; } return aa; }
+function U() { var aa = V(); while (R() && R().t === "id" && j(R().v) === "e") { Q++; aa = { k: "e", a: aa, b: V() }; } return aa; }
+function V() {
+var aa = W(), ba = R();
+if (ba && ba.t === "op" && ["<", ">", "<=", ">=", "=", "<>"].indexOf(ba.v) >= 0) { Q++; return { k: "cmp", op: ba.v, a: aa, b: W() }; }
+return aa;
+}
+function W() { var aa = X(); while (R() && R().t === "op" && (R().v === "+" || R().v === "-")) { var ba = P[Q++].v; aa = { k: "bin", op: ba, a: aa, b: X() }; } return aa; }
+function X() { var aa = Y(); while (R() && R().t === "op" && (R().v === "*" || R().v === "/")) { var ba = P[Q++].v; aa = { k: "bin", op: ba, a: aa, b: Y() }; } return aa; }
+function Y() { var aa = Z(); if (R() && R().t === "op" && R().v === "^") { Q++; return { k: "bin", op: "^", a: aa, b: Y() }; } return aa; }
+function Z() {
+var aa = R();
+if (aa && aa.t === "op" && aa.v === "-") { Q++; return { k: "neg", a: Z() }; }
+if (aa && aa.t === "op" && aa.v === "+") { Q++; return Z(); }
+if (aa && aa.t === "id" && j(aa.v) === "nao") { Q++; return { k: "nao", a: Z() }; }
+return _();
+}
+function _() {
+var aa = R(); if (!aa) throw new Error("fórmula incompleta");
+if (aa.t === "num") { Q++; return { k: "num", v: aa.v }; }
+if (aa.t === "(") { Q++; var ba = T(); S(")"); return ba; }
+if (aa.t === "id") {
+Q++;
+var ca = j(aa.v);
+if (ca === "sim" || ca === "verdadeiro") return { k: "num", v: 1 };
+if (ca === "nao" || ca === "falso") return { k: "num", v: 0 };
+if (R() && R().t === "(") {
+if (!k[ca]) throw new Error("função desconhecida \"" + aa.v + "\"");
+Q++; var da = [];
+if (!(R() && R().t === ")")) { da.push(T()); while (R() && R().t === ";") { Q++; da.push(T()); } }
+S(")");
+var ea = k[ca];
+if (ea.n >= 0 && da.length !== ea.n) throw new Error(aa.v + "() precisa de " + ea.n + " argumento(s); veio " + da.length);
+if (ea.n < 0 && !da.length) throw new Error(aa.v + "() precisa de argumento");
+return { k: "fn", f: ca, args: da };
+}
+return { k: "ref", nome: aa.v };
+}
+throw new Error("não esperava \"" + aa.v + "\"");
+}
+var $ = T();
+if (Q < P.length) throw new Error("sobrou \"" + P[Q].v + "\" no fim da fórmula");
+return $;
+}
+function n(O, P) {
+P = P || {};
+if (!O) return P;
+if (O.k === "ref") P[j(O.nome)] = O.nome;
+["a", "b"].forEach(function (Q) { if (O[Q]) n(O[Q], P); });
+g(O.args).forEach(function (Q) { n(Q, P); });
+return P;
+}
+function o(O, P) {
+switch (O.k) {
+case "num": return O.v;
+case "ref": {
+var Q = j(O.nome);
+if (!Object.prototype.hasOwnProperty.call(P, Q)) throw new Error("parâmetro \"" + O.nome + "\" não existe");
+var R = P[Q]; if (typeof R === "boolean") return R ? 1 : 0;
+if (typeof R !== "number") throw new Error("\"" + O.nome + "\" não é número");
+return R;
+}
+case "neg": return -o(O.a, P);
+case "nao": return o(O.a, P) ? 0 : 1;
+case "e": return (o(O.a, P) && o(O.b, P)) ? 1 : 0;
+case "ou": return (o(O.a, P) || o(O.b, P)) ? 1 : 0;
+case "cmp": {
+var S = o(O.a, P), T = o(O.b, P), U = 1e-9;
+switch (O.op) { case "<": return S < T - U ? 1 : 0; case ">": return S > T + U ? 1 : 0; case "<=": return S <= T + U ? 1 : 0;
+case ">=": return S >= T - U ? 1 : 0; case "=": return Math.abs(S - T) <= U ? 1 : 0; default: return Math.abs(S - T) > U ? 1 : 0; }
+}
+case "bin": {
+var V = o(O.a, P), W = o(O.b, P);
+if (O.op === "+") return V + W; if (O.op === "-") return V - W; if (O.op === "*") return V * W;
+if (O.op === "/") { if (W === 0) throw new Error("divisão por zero"); return V / W; }
+return Math.pow(V, W);
+}
+case "fn": {
+if (O.f === "se") return o(O.args[0], P) ? o(O.args[1], P) : o(O.args[2], P);
+var X = O.args.map(function (_) { return o(_, P); });
+switch (O.f) {
+case "min": return Math.min.apply(null, X); case "max": return Math.max.apply(null, X);
+case "arred": { var Y = X.length > 1 ? Math.round(X[1]) : 0, Z = Math.pow(10, Y); return Math.round(X[0] * Z) / Z; }
+case "raiz": if (X[0] < 0) throw new Error("raiz de número negativo"); return Math.sqrt(X[0]);
+case "abs": return Math.abs(X[0]); case "teto": return Math.ceil(X[0]); case "piso": return Math.floor(X[0]);
+case "sen": return Math.sin(X[0] * Math.PI / 180); case "cos": return Math.cos(X[0] * Math.PI / 180); case "tan": return Math.tan(X[0] * Math.PI / 180);
+case "pi": return Math.PI;
+}
+}
+}
+throw new Error("expressão inválida");
+}
+function p(O, P) {
+var Q = {}; Object.keys(P || {}).forEach(function (S) { Q[j(S)] = P[S]; });
+var R = o(m(O), Q);
+if (!isFinite(R)) throw new Error("o resultado não é um número finito");
+return R;
+}
+function q(O, P) {
+O = s(O);
+var Q = [], R = [];
+if (!O || typeof O !== "object") return { ok: false, erros: ["família vazia"], avisos: [] };
+if (!f(O.nome).trim()) Q.push("a família precisa de nome");
+if (O.categoria && !c[O.categoria]) R.push("categoria \"" + O.categoria + "\" desconhecida — tratada como genérico");
+var S = {};
+g(O.parametros).forEach(function (X, Y) {
+if (!i(X.nome)) Q.push("parâmetro " + (Y + 1) + ": nome \"" + f(X.nome) + "\" inválido (letras, números e _; sem espaço)");
+else if (S[j(X.nome)]) Q.push("parâmetro \"" + X.nome + "\" repetido");
+else if (k[j(X.nome)] || ["e", "ou", "nao", "sim", "verdadeiro", "falso"].indexOf(j(X.nome)) >= 0) Q.push("\"" + X.nome + "\" é palavra reservada da fórmula");
+S[j(X.nome)] = X;
+if (X.tipoDado && !b[X.tipoDado]) Q.push("parâmetro \"" + X.nome + "\": tipo de dado \"" + X.tipoDado + "\" desconhecido");
+if (X.escopo && X.escopo !== "tipo" && X.escopo !== "instancia") Q.push("parâmetro \"" + X.nome + "\": escopo deve ser tipo ou instância");
+if (X.formula) { try { m(X.formula); } catch (Z) { Q.push("fórmula de \"" + X.nome + "\": " + Z.message); } }
+});
+var T = y(O);
+if (T.ciclo) Q.push("as fórmulas dependem umas das outras em círculo: " + T.ciclo.join(" → "));
+g(O.parametros).forEach(function (X) {
+if (!X.formula) return;
+try { Object.keys(n(m(X.formula))).forEach(function (Y) { if (!S[Y]) Q.push("fórmula de \"" + X.nome + "\" usa \"" + Y + "\", que não existe"); }); } catch (Y) {}
+});
+var U = {};
+g(O.tipos).forEach(function (X) {
+if (!f(X.nome).trim()) Q.push("um tipo está sem nome");
+if (U[X.id]) Q.push("tipo \"" + X.nome + "\" com id repetido"); U[X.id] = 1;
+Object.keys(X.valores || {}).forEach(function (Y) {
+var Z = S[j(Y)];
+if (!Z) Q.push("tipo \"" + X.nome + "\" dá valor a \"" + Y + "\", que não existe");
+else if (Z.formula) R.push("tipo \"" + X.nome + "\": \"" + Y + "\" tem fórmula — o valor do tipo é ignorado");
+});
+});
+if (!g(O.tipos).length) R.push("a família não tem tipo — será criado o tipo \"Padrão\"");
+g(O.solidos).forEach(function (X, Y) {
+if (!d[X.forma]) { Q.push("sólido " + (Y + 1) + ": forma \"" + f(X.forma) + "\" desconhecida"); return; }
+x(X).forEach(function (aa) {
+if (X[aa] == null || X[aa] === "") return;
+try { Object.keys(n(m(String(X[aa])))).forEach(function (ba) { if (!S[ba]) Q.push("sólido \"" + (X.nome || Y + 1) + "\", " + aa + ": usa \"" + ba + "\", que não existe"); }); }
+catch (ba) { Q.push("sólido \"" + (X.nome || Y + 1) + "\", " + aa + ": " + ba.message); }
+});
+if (X.forma === "revolucao") {
+var Z = "sólido \"" + (X.nome || Y + 1) + "\"";
+if (g(X.perfil).length < 2) Q.push(Z + ": o perfil da revolução precisa de 2 pontos ou mais");
+g(X.perfil).forEach(function (aa, ba) {
+[0, 1].forEach(function (ca) {
+if (!aa || aa[ca] == null || aa[ca] === "") { Q.push(Z + ": ponto " + (ba + 1) + " do perfil incompleto"); return; }
+try { Object.keys(n(m(String(aa[ca])))).forEach(function (da) { if (!S[da]) Q.push(Z + ", perfil: usa \"" + da + "\", que não existe"); }); }
+catch (da) { Q.push(Z + ", perfil: " + da.message); }
+});
+});
+if (X.segmentos != null && !(X.segmentos >= z && X.segmentos <= A)) Q.push(Z + ": segmentos da revolução entre " + z + " e " + A);
+}
+if (X.forma === "gerada") {
+var _ = "sólido \"" + (X.nome || Y + 1) + "\"";
+if (!f(X.gerador)) Q.push(_ + ": falta o nome do gerador da forma");
+else { var $ = D(X.gerador); if ($ && !$.existe(X.gerador)) Q.push(_ + ": gerador \"" + X.gerador + "\" desconhecido"); }
+Object.keys(X.p || {}).forEach(function (aa) {
+if (typeof X.p[aa] === "string" && X.p[aa].charAt(0) === "@") { if (!S[j(X.p[aa].slice(1))]) Q.push(_ + ", " + aa + ": usa \"" + X.p[aa].slice(1) + "\", que não existe"); return; }
+try { Object.keys(n(m(String(X.p[aa])))).forEach(function (ba) { if (!S[ba]) Q.push(_ + ", " + aa + ": usa \"" + ba + "\", que não existe"); }); }
+catch (ba) { Q.push(_ + ", " + aa + ": " + ba.message); }
+});
+}
+if (X.forma === "extrusao" && g(X.contorno).length < 3) Q.push("sólido \"" + (X.nome || Y + 1) + "\": o contorno precisa de 3 pontos ou mais");
+});
+v(O, S, Q, R, P);
+if (O.hospedagem === "parede" && O.geometria !== "malha" && !(O.abertura && O.abertura.largura && O.abertura.altura)) Q.push("família hospedada em parede precisa dizer a largura e a altura do vão");
+var V = O.quantitativo || {};
+if (V.unidade && !e[V.unidade]) R.push("quantitativo: unidade \"" + V.unidade + "\" fora da lista (" + Object.keys(e).join(", ") + ")");
+var W = {};
+g(O.servicos).forEach(function (X, Y) {
+var Z = "serviço " + (X && X.id ? "\"" + X.id + "\"" : (Y + 1));
+if (!X || !i(X.id)) { Q.push(Z + ": id inválido (letras, números e _)"); return; }
+if (W[j(X.id)]) Q.push(Z + " repetido"); W[j(X.id)] = 1;
+if (!e[X.unidade]) Q.push(Z + ": unidade \"" + f(X.unidade) + "\" desconhecida");
+if (X.quantidade == null || X.quantidade === "") Q.push(Z + ": falta a fórmula da quantidade");
+else { try { Object.keys(n(m(String(X.quantidade)))).forEach(function (_) { if (!S[_]) Q.push(Z + ": usa \"" + _ + "\", que não existe"); }); } catch (_) { Q.push(Z + ": " + _.message); } }
+});
+g(O.tipos).forEach(function (X) {
+if (X.codigo != null && typeof X.codigo !== "string" && typeof X.codigo !== "number") Q.push("tipo \"" + X.nome + "\": código precisa ser texto");
+Object.keys(X.codigos || {}).forEach(function (Y) { if (!W[j(Y)]) R.push("tipo \"" + X.nome + "\" dá código ao serviço \"" + Y + "\", que não existe"); });
+});
+return { ok: !Q.length, erros: Q, avisos: R };
+}
+function r() { return a.EsquadriaReal || (typeof require === "function" ? (function () { try { return require("./esquadriareal.js"); } catch (O) { return null; } })() : null); }
+function s(O) {
+if (!O || O.geometria) return O;
+if (O.categoria !== "porta" && O.categoria !== "janela") return O;
+if (g(O.partesMoveis).length) {
+var P = r(), Q = P ? P.partesDeHoje(O) : null; if (!Q) return O;
+var R = {}; Object.keys(O).forEach(function (aa) { R[aa] = O[aa]; }); R.partesMoveis = Q; return R;
+}
+var S = a.FamiliasRA || (typeof require === "function" ? (function () { try { return require("./familiasra.js"); } catch (aa) { return null; } })() : null);
+var T = S && S.baseDePartes ? S.baseDePartes(O) : null;
+if (!T) return O;
+var U = {}; Object.keys(O).forEach(function (aa) { U[aa] = O[aa]; });
+var V = {}, W = {}, X = [], Y = {};
+g(O.parametros).forEach(function (aa) { V[j(aa.nome)] = 1; });
+g(T.parametros).forEach(function (aa) { W[j(aa.nome)] = aa; });
+function Z(aa) { try { Object.keys(n(m(String(aa)))).forEach(function (ba) { Y[ba] = 1; }); } catch (ba) {} }
+T.partesMoveis.forEach(function (aa) { u(aa).forEach(function (ba) { Z(ba[1]); }); });
+Y.aberto = 1; Y.abertura = 1;
+var _ = true, $ = [];
+while (_) {
+_ = false;
+Object.keys(Y).forEach(function (aa) {
+if (V[aa] || !W[aa]) return;
+V[aa] = 1; $.push(W[aa]); _ = true;
+if (W[aa].formula) Z(W[aa].formula);
+});
+}
+U.parametros = g(O.parametros).concat($);
+U.partesMoveis = T.partesMoveis;
+U.partesHerdadas = true;
+return U;
+}
+var t = { eixo: ["x", "y", "z"], dir: ["x", "y", "z"], vetor: ["x", "y", "z"] };
+function u(O) {
+var P = [];
+["eixo", "dir", "vetor"].forEach(function (Q) { if (O[Q]) t[Q].forEach(function (R) { if (O[Q][R] != null && O[Q][R] !== "") P.push([Q + "." + R, O[Q][R]]); }); });
+if (O.janela) { if (O.janela.ini != null) P.push(["janela.ini", O.janela.ini]); if (O.janela.fim != null) P.push(["janela.fim", O.janela.fim]); }
+["angulo", "sentido", "curso"].forEach(function (Q) { if (O[Q] != null && O[Q] !== "") P.push([Q, O[Q]]); });
+return P;
+}
+function v(O, P, Q, R, S) {
+var T = g(O.partesMoveis);
+if (!T.length) return;
+var U = h();
+if (!U) { R.push("partes móveis ignoradas: o motor (js/partesmoveis.js) não carregou"); return; }
+var V = {}, W = {}, X = Q.length;
+g(O.solidos).forEach(function (Z) { if (Z && Z.id != null) W[String(Z.id)] = 1; });
+T.forEach(function (Z, _) {
+var $ = "parte móvel " + (Z && Z.id ? "\"" + Z.id + "\"" : (_ + 1));
+if (!Z || !i(Z.id)) { Q.push($ + ": id inválido (letras, números e _)"); return; }
+if (V[j(Z.id)]) Q.push($ + " repetida"); V[j(Z.id)] = 1;
+var aa = U.TIPOS[Z.tipo];
+if (!aa) { Q.push($ + ": tipo \"" + f(Z.tipo) + "\" desconhecido (" + Object.keys(U.TIPOS).join(", ") + ")"); return; }
+if (!O.geometria) {
+if (!g(Z.solidos).length) Q.push($ + ": nenhum sólido na parte");
+g(Z.solidos).forEach(function (ba) { if (!W[String(ba)]) Q.push($ + ": o sólido \"" + ba + "\" não existe"); });
+}
+if (aa.mov === "rotacao" || aa.mov === "composto") { if (!Z.eixo) Q.push($ + ": falta o eixo (ponto x, y, z)"); if (Z.angulo == null || Z.angulo === "") Q.push($ + ": falta o ângulo de abertura"); }
+if (aa.mov === "composto" || aa.mov === "translacao") { if (!Z.vetor) Q.push($ + ": falta o vetor do movimento"); if (Z.curso == null || Z.curso === "") Q.push($ + ": falta o curso"); }
+u(Z).forEach(function (ba) {
+try { Object.keys(n(m(String(ba[1])))).forEach(function (ca) { if (!P[ca]) Q.push($ + ", " + ba[0] + ": usa \"" + ca + "\", que não existe"); }); }
+catch (ca) { Q.push($ + ", " + ba[0] + ": " + ca.message); }
+});
+});
+if (Q.length === X && !(S && S.semNumerico)) {
+var Y = I(O, g(O.tipos).length ? O.tipos[0].id : null, {}, { semNumerico: true });
+if (Y && Y.errosPartes) Y.errosPartes.forEach(function (Z) { Q.push(Z); });
+}
+}
+function w(O, P, Q, R, S) {
+var T = h(), U = g(O.partesMoveis), V = [], W = {};
+if (!U.length || !T) return V;
+Q.forEach(function (Y) { W[String(Y.id)] = 1; });
+U.forEach(function (Y) {
+var Z = T.TIPOS[Y.tipo]; if (!Z) return;
+if (g(Y.solidos).length && !Y.solidos.some(function (ba) { return W[String(ba)]; })) return;
+function _(ba, ca) { return ba ? [P(ba.x, ca ? ca[0] : 0), P(ba.y, ca ? ca[1] : 0), P(ba.z, ca ? ca[2] : 0)] : null; }
+var $ = { id: Y.id, nome: Y.nome, tipo: Y.tipo, solidos: Y.solidos, geoEstado: !!Y.geoEstado, grupo: Y.grupo };
+if (Z.mov === "rotacao" || Z.mov === "composto") { $.eixo = _(Y.eixo); $.dir = Y.dir ? _(Y.dir) : null; $.angulo = P(Y.angulo, NaN); $.sentido = P(Y.sentido, 1); }
+if (Z.mov === "composto" || Z.mov === "translacao") { $.vetor = _(Y.vetor); $.curso = P(Y.curso, NaN); }
+if (Y.janela) $.janela = [P(Y.janela.ini, 0), P(Y.janela.fim, 1)];
+var aa = T.normalizar($);
+if (!aa.ok) { aa.erros.forEach(function (ba) { S.push(ba); }); return; }
+V.push(aa.parte);
+});
+var X = T.checar(V, R);
+X.erros.forEach(function (Y) { S.push(Y); });
+return V;
+}
+function x(O) {
+var P = ["x", "y", "z", "rot", "visivel"];
+if (O.forma === "caixa") return P.concat(["dx", "dy", "dz"]);
+if (O.forma === "cilindro") return P.concat(["raio", "altura"]);
+if (O.forma === "revolucao") return P.concat(["ex", "ez"]);
+if (O.forma === "gerada") return P;
+return P.concat(["altura"]);
+}
+function y(O) {
+var P = {}, Q = {};
+g(O.parametros).forEach(function (W) { P[j(W.nome)] = W; });
+Object.keys(P).forEach(function (W) {
+var X = P[W]; Q[W] = [];
+if (X.formula) { try { Q[W] = Object.keys(n(m(X.formula))).filter(function (Y) { return P[Y]; }); } catch (Y) { Q[W] = []; } }
+});
+var R = [], S = {}, T = [], U = null;
+function V(W) {
+if (U) return;
+if (S[W] === 2) return;
+if (S[W] === 1) { var X = T.indexOf(W); U = T.slice(X).concat([W]).map(function (Y) { return P[Y].nome; }); return; }
+S[W] = 1; T.push(W);
+Q[W].forEach(V);
+T.pop(); S[W] = 2; R.push(W);
+}
+Object.keys(P).forEach(V);
+return { ordem: R, ciclo: U };
+}
+var z = 6, A = 48, B = 24;
+function C(O, P, Q) {
+var R = "sólido \"" + (O.nome || O.id) + "\"";
+var S = g(O.perfil).map(function (Na) { return [P(Na[0], 0), P(Na[1], 0)]; });
+var T = O.segmentos != null ? Math.round(O.segmentos) : B, U = P(O.ex, 1), V = P(O.ez, 1), W = 1e-9;
+if (!(U > 0) || !(V > 0)) { Q.push(R + ": escala da revolução ≤ 0"); return null; }
+var X = -1; S.forEach(function (Na, Oa) { if (X < 0 && !(Na[0] >= 0)) X = Oa; });
+if (X >= 0) { Q.push(R + ": o ponto " + (X + 1) + " do perfil está do lado NEGATIVO do eixo (raio " + S[X][0] + "); o raio é a distância ao eixo e não pode ser negativo"); return null; }
+var Y = -1; S.forEach(function (Na, Oa) { if (Y < 0 && Oa > 0 && Math.abs(Na[0] - S[Oa - 1][0]) <= W && Math.abs(Na[1] - S[Oa - 1][1]) <= W) Y = Oa; });
+if (Y >= 0) { Q.push(R + ": os pontos " + Y + " e " + (Y + 1) + " do perfil são iguais (segmento sem comprimento); apague um deles"); return null; }
+if (O.fechar === "perfil") S.push([S[0][0], S[0][1]]);
+else {
+if (S[0][0] > W) S.unshift([0, S[0][1]]);
+if (S[S.length - 1][0] > W) S.push([0, S[S.length - 1][1]]);
+}
+var Z = S.length - 1, _ = O.fechar === "perfil";
+function $(Na, Oa, Pa) { var Qa = (Oa[0] - Na[0]) * (Pa[1] - Na[1]) - (Oa[1] - Na[1]) * (Pa[0] - Na[0]); return Math.abs(Qa) <= W ? 0 : (Qa > 0 ? 1 : -1); }
+function aa(Na, Oa, Pa) { return Math.min(Na[0], Oa[0]) - W <= Pa[0] && Pa[0] <= Math.max(Na[0], Oa[0]) + W && Math.min(Na[1], Oa[1]) - W <= Pa[1] && Pa[1] <= Math.max(Na[1], Oa[1]) + W; }
+function ba(Na, Oa, Pa, Qa) {
+var Ra = $(Na, Oa, Pa), Sa = $(Na, Oa, Qa), Ta = $(Pa, Qa, Na), Ua = $(Pa, Qa, Oa);
+if (Ra !== Sa && Ta !== Ua) return true;
+return (Ra === 0 && aa(Na, Oa, Pa)) || (Sa === 0 && aa(Na, Oa, Qa)) || (Ta === 0 && aa(Pa, Qa, Na)) || (Ua === 0 && aa(Pa, Qa, Oa));
+}
+for (var ca = 0; ca < Z; ca++) for (var da = ca + 2; da < Z; da++) {
+if (_ && ca === 0 && da === Z - 1) continue;
+if (ba(S[ca], S[ca + 1], S[da], S[da + 1])) { Q.push(R + ": o perfil se cruza (trecho " + (ca + 1) + " com o trecho " + (da + 1) + "); o sólido sairia com volume errado"); return null; }
+}
+var ea = O.eixo === "x" || O.eixo === "z" ? O.eixo : "y", fa = [], ga = [], ha, ia;
+function ja(Na, Oa, Pa) {
+var Qa = Na * Math.cos(Pa) * U, Ra = Na * Math.sin(Pa) * V;
+if (ea === "x") return [Oa, Qa, Ra];
+if (ea === "z") return [Qa, Ra, Oa];
+return [Qa, Oa, Ra];
+}
+function ka(Na) { for (var Oa = 0; Oa < T; Oa++) { var Pa = ja(Na[0], Na[1], 2 * Math.PI * Oa / T); fa.push(Pa[0], Pa[1], Pa[2]); } }
+for (ha = 0; ha + 1 < S.length; ha++) {
+var la = S[ha][0], ma = S[ha + 1][0];
+if (la <= W && ma <= W) continue;
+var na = fa.length / 3, oa = na + T;
+ka(S[ha]); ka(S[ha + 1]);
+for (ia = 0; ia < T; ia++) {
+var pa = (ia + 1) % T, qa = na + ia, ra = na + pa, sa = oa + ia, ta = oa + pa;
+if (la > W && ma > W) ga.push(qa, sa, ta, qa, ta, ra);
+else if (la <= W) ga.push(qa, sa, ta);
+else ga.push(qa, sa, ra);
+}
+}
+var ua = [];
+for (ha = 0; ha + 2 < ga.length; ha += 3) {
+var va = ga[ha] * 3, ca = ga[ha + 1] * 3, da = ga[ha + 2] * 3;
+var wa = fa[ca] - fa[va], xa = fa[ca + 1] - fa[va + 1], ya = fa[ca + 2] - fa[va + 2], za = fa[da] - fa[va], Aa = fa[da + 1] - fa[va + 1], Ba = fa[da + 2] - fa[va + 2];
+var Ca = xa * Ba - ya * Aa, Da = ya * za - wa * Ba, Ea = wa * Aa - xa * za;
+if (Ca * Ca + Da * Da + Ea * Ea > 1e-24) ua.push(ga[ha], ga[ha + 1], ga[ha + 2]);
+}
+ga = ua;
+if (!ga.length) { Q.push(R + ": o perfil não gera superfície"); return null; }
+var Fa = 0, Ga, va, ca, da;
+for (Ga = 0; Ga + 2 < ga.length; Ga += 3) {
+va = ga[Ga] * 3; ca = ga[Ga + 1] * 3; da = ga[Ga + 2] * 3;
+Fa += fa[va] * (fa[ca + 1] * fa[da + 2] - fa[ca + 2] * fa[da + 1]) - fa[va + 1] * (fa[ca] * fa[da + 2] - fa[ca + 2] * fa[da]) + fa[va + 2] * (fa[ca] * fa[da + 1] - fa[ca + 1] * fa[da]);
+}
+Fa = Fa / 6;
+if (Fa < 0) { for (ha = 0; ha + 2 < ga.length; ha += 3) { var Ha = ga[ha + 1]; ga[ha + 1] = ga[ha + 2]; ga[ha + 2] = Ha; } Fa = -Fa; }
+var Ia = P(O.rot, 0) * Math.PI / 180;
+if (Ia) { var Ja = Math.cos(Ia), Ka = Math.sin(Ia); for (ha = 0; ha + 2 < fa.length; ha += 3) { var La = fa[ha], Ma = fa[ha + 2]; fa[ha] = La * Ja + Ma * Ka; fa[ha + 2] = -La * Ka + Ma * Ja; } }
+for (ha = 0; ha < fa.length; ha++) fa[ha] = Math.round(fa[ha] * 1e6) / 1e6;
+return { forma: "malha", origemForma: "revolucao", suave: true, x: P(O.x, 0), y: P(O.y, 0), z: P(O.z, 0), rot: 0, v: fa, f: ga, volume: Fa };
+}
+function D(O) {
+if (N.geradorForcado !== undefined) return N.geradorForcado;
+if (/^ele_/.test(String(O || ""))) { if (a.EleFoto) return a.EleFoto; if (typeof require === "function") { try { return require("./elefoto.js"); } catch (P) { return null; } } return null; }
+if (a.HidLouca) return a.HidLouca;
+if (typeof require === "function") { try { return require("./hidlouca.js"); } catch (P) { return null; } }
+return null;
+}
+function E(O, P, Q, R, S) {
+var T = "sólido \"" + (O.nome || O.id) + "\"", U = D(O.gerador), V = {}, W = { x: P(O.x, 0), y: P(O.y, 0), z: P(O.z, 0) };
+Object.keys(O.p || {}).forEach(function (ga) { var ha = O.p[ga]; V[ga] = typeof ha === "string" && ha.charAt(0) === "@" ? Q(ha.slice(1)) : P(ha, 0); });
+if (!U) {
+var X = O.env || null;
+if (!X) { R.push(T + ": o gerador de forma (" + (/^ele_/.test(O.gerador) ? "js/elefoto.js" : "js/hidlouca.js") + ") não carregou"); return []; }
+return [{ id: O.id, nome: O.nome || "", forma: "caixa", x: W.x + P(X.x, 0), y: W.y + P(X.y, 0), z: W.z + P(X.z, 0), rot: 0, dx: P(X.dx, 0.1), dy: P(X.dy, 0.1), dz: P(X.dz, 0.1), material: Q(O.material), cor: "" }];
+}
+var Y = [], Z;
+for (Z = 0; Z < (U.NIVEIS || 1); Z++) {
+var _ = U.gerar(O.gerador, V, { nivel: Z });
+if (!_.ok) { R.push(T + ": " + _.erros.join("; ")); return []; }
+Y.push(_.partes);
+if (Z === 0 && _.caixaTracado && S && !P(O.rot, 0)) { var $ = _.caixaTracado; S[O.id] = { x0: W.x + $.x0, y0: W.y + $.y0, z0: W.z + $.z0, x1: W.x + $.x1, y1: W.y + $.y1, z1: W.z + $.z1 }; }
+}
+var aa = P(O.rot, 0) * Math.PI / 180, ba = Math.cos(aa), ca = Math.sin(aa);
+function da(ga) {
+var ha = {}, ia = [];
+ga.forEach(function (ja) {
+var ka = ja.material === "@" ? Q(O.material) : ja.material, la = ka + (ja.acessorio ? "|acessorio" : "") + (ja.marca ? "|marca|" + ja.marca.texto + "|" + ja.marca.cor : "") + (/\(interno\)/.test(String(ja.nome || "")) ? "|interno" : "");
+if (!ha[la]) { ha[la] = { material: ka, acessorio: !!ja.acessorio, interno: /\(interno\)/.test(String(ja.nome || "")), v: [], f: [], volume: 0, partes: [] }; if (ja.marca) { ha[la].marca = ja.marca; ha[la].uv = []; } ia.push(la); }
+var ma = ha[la], na = ma.v.length / 3, oa;
+if (ma.uv) ma.uv.push.apply(ma.uv, ja.uv || []);
+for (oa = 0; oa + 2 < ja.v.length; oa += 3) {
+var pa = ja.v[oa], qa = ja.v[oa + 2];
+ma.v.push(aa ? Math.round((pa * ba + qa * ca) * 1e6) / 1e6 : pa, ja.v[oa + 1], aa ? Math.round((-pa * ca + qa * ba) * 1e6) / 1e6 : qa);
+}
+if (ja.esc) { if (!ma.esc) { ma.esc = []; for (oa = 0; oa < na; oa++) ma.esc.push(0); } ma.esc.push.apply(ma.esc, ja.esc); } else if (ma.esc) for (oa = 0; oa < ja.v.length / 3; oa++) ma.esc.push(0);
+for (oa = 0; oa < ja.f.length; oa++) ma.f.push(ja.f[oa] + na);
+ma.volume += ja.volume; ma.partes.push(ja.id);
+return ma;
+});
+return { gs: ha, ordem: ia };
+}
+var ea = da(Y[0]), fa = Y.slice(1).map(da);
+return ea.ordem.map(function (ga) {
+var ha = ea.gs[ga], ia = { id: O.id + ":" + ga, nome: (O.nome || "") + (ha.acessorio ? " — acessórios" : ""), forma: "malha", origemForma: "gerada", gerador: O.gerador, suave: true,
+x: W.x, y: W.y, z: W.z, rot: 0, v: ha.v, f: ha.f, volume: ha.volume, material: ha.material, cor: O.cor || "", partes: ha.partes };
+if (ha.acessorio) ia.acessorio = true;
+if (ha.interno) ia.interno = true;
+if (ha.marca) { ia.marca = ha.marca; ia.uv = ha.uv; }
+if (ha.esc) ia.esc = ha.esc;
+ia.lod = fa.map(function (ja) { var ka = ja.gs[ga]; return ka ? (ka.esc ? { v: ka.v, f: ka.f, esc: ka.esc } : { v: ka.v, f: ka.f }) : { v: [], f: [] }; });
+return ia;
+});
+}
+function F(O) {
+var P = 0;
+g(O && O.solidos).forEach(function (Q) {
+if (Q.forma === "caixa") P += 12;
+else if (Q.forma === "cilindro") P += 28 * 4;
+else if (Q.forma === "malha") P += Q.f.length / 3;
+else { var R = g(Q.contorno).length; P += Math.max(0, 2 * (R - 2)) + 2 * R; }
+});
+return P;
+}
+function G(O, P) {
+var Q = g(O.tipos);
+for (var R = 0; R < Q.length; R++) if (Q[R].id === P) return Q[R];
+return Q[0] || { id: "padrao", nome: "Padrão", valores: {} };
+}
+function H(O, P) {
+if (O.tipoDado === "texto" || O.tipoDado === "material") return P == null ? "" : String(P);
+if (O.tipoDado === "simnao") return P === true || P === 1 || P === "1" || j(P) === "sim" || j(P) === "true";
+var Q = typeof P === "number" ? P : parseFloat(f(P).replace(",", "."));
+if (!isFinite(Q)) Q = 0;
+return O.tipoDado === "inteiro" ? Math.round(Q) : Q;
+}
+function I(O, P, Q, R) {
+O = s(O);
+var S = q(O, { semNumerico: true });
+if (!S.ok) return { ok: false, erros: S.erros };
+var T = G(O, P), U = Q || {}, V = {}, W = {}, X = [];
+var Y = {}; g(O.parametros).forEach(function (Ba) { Y[j(Ba.nome)] = Ba; });
+Object.keys(Y).forEach(function (Ba) {
+var Ca = Y[Ba], Da = Ca.valor;
+var Ea = J(T.valores, Ca.nome); if (Ea !== undefined) Da = Ea;
+if (Ca.escopo !== "instancia" && !Ca.formula && U.$tipo) { var Fa = J(U.$tipo, Ca.nome); if (Fa !== undefined) Da = Fa; }
+if (Ca.escopo === "instancia") { var Ga = J(U, Ca.nome); if (Ga !== undefined) Da = Ga; }
+V[Ba] = H(Ca, Da);
+});
+y(O).ordem.forEach(function (Ba) {
+var Ca = Y[Ba]; if (!Ca.formula) return;
+try { var Da = o(m(Ca.formula), V); if (!isFinite(Da)) throw new Error("resultado não finito"); V[Ba] = Ca.tipoDado === "simnao" ? !!Da : (Ca.tipoDado === "inteiro" ? Math.round(Da) : Da); }
+catch (Ea) { X.push("\"" + Ca.nome + "\": " + Ea.message); }
+});
+Object.keys(Y).forEach(function (Ba) { W[Y[Ba].nome] = V[Ba]; });
+function Z(Ba, Ca) {
+if (Ba == null || Ba === "") return Ca;
+if (typeof Ba === "number") return Ba;
+try { var Da = o(m(String(Ba)), V); return isFinite(Da) ? Da : Ca; } catch (Ea) { X.push(Ea.message + " (\"" + Ba + "\")"); return Ca; }
+}
+function _(Ba) {
+if (Ba == null || Ba === "") return "";
+var Ca = Y[j(Ba)]; return Ca ? String(V[j(Ba)]) : String(Ba);
+}
+var $ = [], aa = {};
+g(O.solidos).forEach(function (Ba) {
+if (!Z(Ba.visivel, 1)) return;
+var Ca = { id: Ba.id, nome: Ba.nome || "", forma: Ba.forma, x: Z(Ba.x, 0), y: Z(Ba.y, 0), z: Z(Ba.z, 0), rot: Z(Ba.rot, 0), material: _(Ba.material), cor: Ba.cor || "" };
+if (Ba.forma === "caixa") { Ca.dx = Z(Ba.dx, 0.1); Ca.dy = Z(Ba.dy, 0.1); Ca.dz = Z(Ba.dz, 0.1); }
+else if (Ba.forma === "cilindro") { Ca.raio = Z(Ba.raio, 0.05); Ca.altura = Z(Ba.altura, 1); Ca.eixo = Ba.eixo === "x" || Ba.eixo === "z" ? Ba.eixo : "y"; }
+else if (Ba.forma === "revolucao") { var Da = C(Ba, Z, X); if (!Da) return; Da.id = Ba.id; Da.nome = Ba.nome || ""; Da.material = _(Ba.material); Da.cor = Ba.cor || ""; $.push(Da); return; }
+else if (Ba.forma === "gerada") { E(Ba, Z, _, X, aa).forEach(function (Ea) { $.push(Ea); }); return; }
+else { Ca.altura = Z(Ba.altura, 0.1); Ca.contorno = g(Ba.contorno).map(function (Ea) { return [Z(Ea[0], 0), Z(Ea[1], 0)]; }); Ca.plano = Ba.plano === "frente" ? "frente" : "planta"; }
+if (Ba.naParede) Ca.naParede = true;
+["dx", "dy", "dz", "raio", "altura"].forEach(function (Ea) { if (Ca[Ea] != null && Ca[Ea] <= 0) X.push("sólido \"" + (Ba.nome || Ba.id) + "\": " + Ea + " ficou ≤ 0 (" + Ca[Ea] + ")"); });
+$.push(Ca);
+});
+var ba = g(O.conectores).filter(function (Ba) { return Ba && Ba.sistema && (Ba.visivel == null || Z(Ba.visivel, 1)); }).map(function (Ba, Ca) {
+var Da = { id: f(Ba.id) || ("c" + (Ca + 1)), nome: f(Ba.nome), sistema: f(Ba.sistema), dn: Z(Ba.dn, 0), x: Z(Ba.x, 0), y: Z(Ba.y, 0), z: Z(Ba.z, 0) };
+if (Ba.papel) Da.papel = f(Ba.papel);
+if (Ba.dir && typeof Ba.dir === "object") Da.dir = { x: Number(Ba.dir.x) || 0, y: Number(Ba.dir.y) || 0, z: Number(Ba.dir.z) || 0 };
+if (Ba.dirf && typeof Ba.dirf === "object") Da.dir = { x: Z(Ba.dirf.x, 0), y: Z(Ba.dirf.y, 0), z: Z(Ba.dirf.z, 0) };
+if (Ba.porta) Da.porta = f(Ba.porta);
+if (Ba.opcional === true) Da.opcional = true;
+if (Ba.bidirecional === true || Ba.bidirecional === false) Da.bidirecional = Ba.bidirecional;
+if (Ba.aConferir) Da.aConferir = f(Ba.aConferir);
+if (Ba.rosca) { var Ea = String(Ba.rosca).charAt(0) === "@" ? _(String(Ba.rosca).slice(1)) : f(Ba.rosca); if (Ea) { Da.rosca = Ea; if (Ba.roscaFemea === true) Da.roscaFemea = true; } }
+if (Ba.solda) { var Fa = String(Ba.solda).charAt(0) === "@" ? _(String(Ba.solda).slice(1)) : f(Ba.solda); if (Fa) Da.solda = Fa; }
+if (Ba.cabe != null) Da.cabe = Z(Ba.cabe, 1) > 0.5 ? 1 : 0;
+if (Ba.origemPos) Da.origemPos = f(Ba.origemPos);
+if (Ba.foraDoCorpo) Da.foraDoCorpo = f(Ba.foraDoCorpo);
+return Da;
+});
+var ca = ba.every(function (Ba) { return Ba.cabe !== 0; });
+ba.forEach(function (Ba) { if (Ba.cabe != null) Ba.pecaCabe = ca ? 1 : 0; });
+var da = null;
+if (O.hospedagem === "parede" && O.abertura) {
+da = { largura: Z(O.abertura.largura, 0.8), altura: Z(O.abertura.altura, 2.1), peitoril: Z(O.abertura.peitoril, 0) };
+if (O.abertura.profundidade != null && O.abertura.profundidade !== "") { var ea = Z(O.abertura.profundidade, 0); if (ea > 0) da.profundidade = ea; }
+if (!(da.largura > 0) || !(da.altura > 0)) X.push("o vão ficou sem tamanho");
+}
+var fa = O.quantitativo || {};
+var ga = f(T.codigo).trim(), ha = f(fa.codigo).trim();
+var ia = { unidade: fa.unidade || "un", quantidade: Z(fa.quantidade, 1), codigo: ga || ha, codigoOrigem: ga ? "tipo" : (ha ? "familia" : ""),
+fonte: f(T.fonte).trim() || f(fa.fonte), descricao: f(fa.descricao) || O.nome };
+if (fa.porServicos === true) ia.porServicos = true;
+if (g(fa.equivale).length) ia.equivale = fa.equivale.slice();
+if (fa.ambientacao === true) ia.ambientacao = true;
+var ja = g(O.servicos).filter(function (Ba) { return !Ba.falta || Z(Ba.quantidade, 0) > 0; }).map(function (Ba) {
+var Ca = T.codigos ? f(J(T.codigos, Ba.id)).trim() : "", Da = f(Ba.codigo).trim();
+var Ea = { id: Ba.id, descricao: f(Ba.descricao) || Ba.id, unidade: Ba.unidade, quantidade: Z(Ba.quantidade, 0), codigo: Ca || Da, codigoOrigem: Ca ? "tipo" : (Da ? "familia" : "") };
+if (g(Ba.equivale).length) Ea.equivale = Ba.equivale.slice();
+if (Ba.falta) Ea.falta = f(Ba.falta);
+if (Ba.alternativa === true) Ea.alternativa = true;
+return Ea;
+});
+var ka = [], la = [], ma = h();
+if (g(O.partesMoveis).length && !O.geometria) {
+var na = X.length;
+ka = w(O, Z, $, K($), X);
+la = X.slice(na);
+ka.forEach(function (Ba) { $.forEach(function (Ca) { if (Ba.solidos.indexOf(String(Ca.id)) >= 0) Ca.parte = Ba.id; }); });
+}
+var oa = { ok: !X.length, erros: X, tipo: { id: T.id, nome: T.nome }, valores: W, solidos: $, abertura: da, quantitativo: ia, semQuantitativo: !!O.semQuantitativo, servicos: ja, caixa: K($), conectores: ba,
+partesMoveis: ka, errosPartes: la };
+if ($.some(function (Ba) { return Ba.naParede; })) { var pa = $.filter(function (Ba) { return !Ba.naParede; }); if (pa.length) oa.caixaObstaculo = K(pa); }
+if (Object.keys(aa).length) {
+var qa = $.filter(function (Ba) { return !Ba.naParede && !aa[String(Ba.id).split(":")[0]]; }), ra = qa.length ? K(qa) : null;
+Object.keys(aa).forEach(function (Ba) { var Ca = aa[Ba]; ra = ra ? { x0: Math.min(ra.x0, Ca.x0), y0: Math.min(ra.y0, Ca.y0), z0: Math.min(ra.z0, Ca.z0), x1: Math.max(ra.x1, Ca.x1), y1: Math.max(ra.y1, Ca.y1), z1: Math.max(ra.z1, Ca.z1) } : Ca; });
+oa.caixaObstaculo = ra;
+}
+if (ma && (ka.length || g(O.partesMoveis).length)) oa.estadoPartes = { fracao: ma.fracaoDe(W, U) };
+if (O.categoria === "porta" || O.categoria === "janela") { var sa = r(), ta = sa ? sa.serve(O) : ""; if (ta) oa.esquadria = ta; }
+if (O.mep && typeof O.mep === "object" && O.mep.peca) oa.mep = { peca: f(O.mep.peca) };
+if (O.cortaPiso === true) oa.cortaPiso = true;
+if (typeof O.mob === "string" && O.mob && O.mob !== O.id) oa.famBase = O.mob;
+if (O.geometria === "malha") {
+var ua = a.FamiliaMalha || (typeof require === "function" ? (function () { try { return require("./familiamalha.js"); } catch (Ba) { return null; } })() : null);
+if (ua) ua.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o leitor de família importada (js/familiamalha.js) não carregou"); }
+}
+if (O.geometria === "marcenaria") {
+var va = a.Marcenaria || (typeof require === "function" ? (function () { try { return require("./marcenaria.js"); } catch (Ba) { return null; } })() : null);
+if (va) va.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o motor de marcenaria (js/marcenaria.js) não carregou"); }
+}
+if (O.geometria === "mob") {
+var wa = a.FamiliasMob || (typeof require === "function" ? (function () { try { return require("./familiasmob.js"); } catch (Ba) { return null; } })() : null);
+if (wa) wa.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador de mobiliário (js/familiasmob.js) não carregou"); }
+}
+if (O.geometria === "andaime") {
+var xa = a.FamiliasAndaime || (typeof require === "function" ? (function () { try { return require("./familiasandaime.js"); } catch (Ba) { return null; } })() : null);
+if (xa) xa.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador do andaime (js/familiasandaime.js) não carregou"); }
+}
+if (O.geometria === "piscinageo") {
+var ya = a.FamiliasPiscina || (typeof require === "function" ? (function () { try { return require("./familiaspiscina.js"); } catch (Ba) { return null; } })() : null);
+if (ya && ya.completar) ya.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o gerador da piscina (js/familiaspiscina.js) não carregou"); }
+}
+if (O.geometria === "marmoraria") {
+var za = a.Marmoraria || (typeof require === "function" ? (function () { try { return require("./marmoraria.js"); } catch (Ba) { return null; } })() : null);
+if (za) za.completar(O, T, U, oa); else { oa.ok = false; oa.erros.push("o motor de marmoraria (js/marmoraria.js) não carregou"); }
+}
+if (O.faceParede != null && O.faceParede !== "") {
+oa.faceParede = Z(O.faceParede, 0);
+var Aa = oa.caixaObstaculo || oa.caixa;
+if (Aa && isFinite(Aa.z0) && Aa.z0 < oa.faceParede) { oa.caixaObstaculo = { x0: Aa.x0, y0: Aa.y0, z0: oa.faceParede, x1: Aa.x1, y1: Aa.y1, z1: Aa.z1 }; }
+}
+return oa;
+}
+function J(O, P) {
+if (!O) return undefined;
+if (Object.prototype.hasOwnProperty.call(O, P)) return O[P];
+var Q = j(P), R = Object.keys(O);
+for (var S = 0; S < R.length; S++) if (j(R[S]) === Q) return O[R[S]];
+return undefined;
+}
+function K(O) {
+var P = { x0: Infinity, y0: Infinity, z0: Infinity, x1: -Infinity, y1: -Infinity, z1: -Infinity };
+function Q(R, S, T) { if (R < P.x0) P.x0 = R; if (R > P.x1) P.x1 = R; if (S < P.y0) P.y0 = S; if (S > P.y1) P.y1 = S; if (T < P.z0) P.z0 = T; if (T > P.z1) P.z1 = T; }
+O.forEach(function (R) {
+if (R.forma === "caixa") { Q(R.x - R.dx / 2, R.y, R.z - R.dz / 2); Q(R.x + R.dx / 2, R.y + R.dy, R.z + R.dz / 2); }
+else if (R.forma === "cilindro") {
+if (R.eixo === "y") { Q(R.x - R.raio, R.y, R.z - R.raio); Q(R.x + R.raio, R.y + R.altura, R.z + R.raio); }
+else if (R.eixo === "x") { Q(R.x, R.y - R.raio, R.z - R.raio); Q(R.x + R.altura, R.y + R.raio, R.z + R.raio); }
+else { Q(R.x - R.raio, R.y - R.raio, R.z); Q(R.x + R.raio, R.y + R.raio, R.z + R.altura); }
+} else if (R.forma === "malha") {
+for (var S = 0; S + 2 < R.v.length; S += 3) Q(R.x + R.v[S], R.y + R.v[S + 1], R.z + R.v[S + 2]);
+} else {
+var T = (R.rot || 0) * Math.PI / 180, U = Math.cos(T), V = Math.sin(T);
+var W = function (X, Y, Z) { Q(R.x + X * U + Z * V, R.y + Y, R.z - X * V + Z * U); };
+R.contorno.forEach(function (X) {
+if (R.plano === "frente") { W(X[0], X[1], 0); W(X[0], X[1], R.altura); }
+else { W(X[0], 0, X[1]); W(X[0], R.altura, X[1]); }
+});
+}
+});
+return P.x0 === Infinity ? null : P;
+}
+function L(O, P) {
+return {
+id: "fam-" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+nome: O || "Família nova", categoria: c[P] ? P : "generico", descricao: "", hospedagem: "livre",
+parametros: [
+{ nome: "Largura", tipoDado: "comprimento", escopo: "tipo", valor: 0.6, grupo: "Dimensões" },
+{ nome: "Profundidade", tipoDado: "comprimento", escopo: "tipo", valor: 0.6, grupo: "Dimensões" },
+{ nome: "Altura", tipoDado: "comprimento", escopo: "tipo", valor: 0.9, grupo: "Dimensões" },
+{ nome: "Material", tipoDado: "material", escopo: "tipo", valor: "Concreto", grupo: "Materiais" }
+],
+tipos: [{ id: "t1", nome: "Padrão", valores: {} }],
+solidos: [{ id: "s1", nome: "Corpo", forma: "caixa", x: "0", y: "0", z: "0", dx: "Largura", dy: "Altura", dz: "Profundidade", material: "Material" }],
+quantitativo: { unidade: "un", quantidade: "1", codigo: "", fonte: "", descricao: "" }
+};
+}
+function M(O) { return JSON.parse(JSON.stringify(O)); }
+var N = {
+TIPOS_DADO: b, CATEGORIAS: c, FORMAS: d, UNIDADES_QTO: e,
+formula: p, analisar: m, referencias: function (O) { return Object.keys(n(m(O))); },
+validar: q, ordemCalculo: y, avaliar: I, nova: L, clonar: M,
+camposDoSolido: x, nomeValido: i, triangulos: F,
+parametrosEstado: function () { var O = h(); return O ? O.parametrosEstado() : []; }
+};
+a.Familia = N;
+if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,114 +1,103 @@
-/* =====================================================================
- * fundcorridadesenho.js — desenhos (SVG) da sapata corrida, da sapata de divisa com viga de equilíbrio e da sapata
- * associada: planta, corte e diagramas V/M. Motor PURO (ES5): recebe o resultado do FundCorrida. Cotas em cm.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function fmt(v, n) { n = n == null ? 0 : n; return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  var CINZA = "#5f6b78", ACO = "#c0392b", CONC = "#e9ecef", BIELA = "#1b4f8a";
-  function linha(x1, y1, x2, y2, cor, esp, extra) { return '<line x1="' + r1(x1) + '" y1="' + r1(y1) + '" x2="' + r1(x2) + '" y2="' + r1(y2) + '" stroke="' + cor + '" stroke-width="' + (esp || 1) + '"' + (extra || "") + "/>"; }
-  function texto(x, y, s, extra) { return '<text x="' + r1(x) + '" y="' + r1(y) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (extra || ' text-anchor="middle"') + ">" + s + "</text>"; }
-  function poli(pts, fill, stroke, esp) { return '<polygon points="' + pts.map(function (p) { return r1(p[0]) + "," + r1(p[1]); }).join(" ") + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (esp || 1) + '"/>'; }
-  function circ(x, y, r, fill, stroke) { return '<circle cx="' + r1(x) + '" cy="' + r1(y) + '" r="' + r1(r) + '" fill="' + fill + '" stroke="' + stroke + '" stroke-width="1"/>'; }
-  function cotaH(x1, x2, y, s) { return linha(x1, y, x2, y, CINZA) + linha(x1, y - 4, x1, y + 4, CINZA) + linha(x2, y - 4, x2, y + 4, CINZA) + texto((x1 + x2) / 2, y - 4, s); }
-  function cotaV(y1, y2, x, s) { return linha(x, y1, x, y2, CINZA) + linha(x - 4, y1, x + 4, y1, CINZA) + linha(x - 4, y2, x + 4, y2, CINZA) + '<text transform="translate(' + r1(x - 4) + "," + r1((y1 + y2) / 2) + ') rotate(-90)" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#1d2733">' + s + "</text>"; }
-  function svg(w, h, corpo, titulo) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r1(w) + " " + r1(h) + '" width="' + r1(w) + '" height="' + r1(h) + '" role="img" aria-label="' + titulo + '" style="max-width:100%;height:auto;background:#fff">' + corpo + "</svg>"; }
-  function barrasDe(p) { return p.barras || p.copias.map(function (c) { return p.pontos.map(function (v) { return [v[0] + c[0], v[1] + c[1], v[2] + c[2]]; }); }); }
-
-  function ret(x, y, w, h, fill, stroke, esp) { return poli([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill, stroke || "#1d2733", esp || 1.2); }
-
-  function corridaCorte(res) {
-    var d = res.dims, k = 380 / Math.max(d.A, 2 * d.h), W = d.A * k + 120, base = 30 + (d.h + 45) * k, x0 = 60;
-    function P(x, y) { return [x0 + x * k, base - y * k]; }
-    var a = d.A / 2 - d.ap / 2 - 3, c = poli([P(0, 0), P(d.A, 0), P(d.A, d.h0), P(d.A - a, d.h), P(a, d.h), P(0, d.h0)], CONC, "#1d2733", 1.4);
-    c += poli([P(d.A / 2 - d.ap / 2, d.h), P(d.A / 2 + d.ap / 2, d.h), P(d.A / 2 + d.ap / 2, d.h + 45), P(d.A / 2 - d.ap / 2, d.h + 45)], "#dfe3e8", CINZA);
-    var y = d.cob + 0.6, i, n = Math.max(2, Math.floor((d.A - 2 * d.cob) / res.dist.s) + 1), p = d.h0 - 6;
-    c += '<polyline points="' + [P(d.cob, p), P(d.cob, y), P(d.A - d.cob, y), P(d.A - d.cob, p)].map(function (q) { return r1(q[0]) + "," + r1(q[1]); }).join(" ") + '" fill="none" stroke="' + ACO + '" stroke-width="2"/>';
-    for (i = 0; i < n; i++) { var q = P(d.cob + 1 + i * (d.A - 2 * d.cob - 2) / (n - 1), y + 1.4); c += circ(q[0], q[1], 2.2, ACO, ACO); }
-    c += texto(x0 + d.A * k / 2, P(0, d.h + 45)[1] - 6, "parede " + fmt(d.ap) + " cm");
-    c += cotaH(P(0, 0)[0], P(d.A, 0)[0], base + 22, "A = " + fmt(d.A));
-    c += cotaV(P(0, d.h)[1], P(0, 0)[1], 30, "h = " + fmt(d.h));
-    c += cotaV(P(0, d.h0)[1], P(0, 0)[1], W - 30, "h0 = " + fmt(d.h0));
-    c += texto(x0 + d.A * k / 2, base + 40, "CORTE — principal φ" + fmt(res.barras.phi, 1) + " c/" + fmt(res.barras.s) + " · distribuição φ" + fmt(res.dist.phi, 1) + " c/" + fmt(res.dist.s));
-    return svg(W, base + 52, c, "Corte da sapata corrida");
-  }
-
-  function divisaPlanta(res) {
-    var d = res.dims, s2 = res.sapata2 && res.sapata2.ok ? res.sapata2.dims : null, L = d.z + d.bp1 / 2 + d.f + (s2 ? s2.A / 2 : 60);
-    var alt = Math.max(d.A1, s2 ? s2.B : 100), k = Math.min(560 / L, 330 / alt), x0 = 40 + (d.bp1 / 2 + d.f) * k, cy = 30 + alt * k / 2;
-    function X(x) { return x0 + x * k; } function Y(z) { return cy + z * k; }
-    var xDiv = -d.bp1 / 2 - d.f, c = "";
-    c += linha(X(xDiv), 8, X(xDiv), 40 + alt * k, "#b3261e", 1.4, ' stroke-dasharray="9 4 2 4"') + texto(X(xDiv) + 4, 16, "divisa", ' text-anchor="start"');
-    c += ret(X(xDiv), Y(-d.A1 / 2), d.B1 * k, d.A1 * k, CONC);
-    if (s2) c += ret(X(d.z - s2.A / 2), Y(-s2.B / 2), s2.A * k, s2.B * k, CONC);
-    c += ret(X(xDiv), Y(-d.bw / 2), (d.z - xDiv) * k, d.bw * k, "rgba(27,79,138,0.14)", "#1b4f8a");
-    c += ret(X(-d.bp1 / 2), Y(-d.ap1 / 2), d.bp1 * k, d.ap1 * k, "#8b97a6") + ret(X(d.z - d.ap2 / 2), Y(-d.bp2 / 2), d.ap2 * k, d.bp2 * k, "#8b97a6");
-    c += texto(X(0), Y(-d.ap1 / 2) - 4, "P1") + texto(X(d.z), Y(-d.bp2 / 2) - 4, "P2") + texto(X(d.z / 2 + d.B1 / 2), Y(0) + 4, "viga " + fmt(d.bw) + "×" + fmt(d.h));
-    c += cotaH(X(0), X(d.z), 42 + alt * k, "z = " + fmt(d.z)) + cotaH(X(xDiv), X(xDiv + d.B1), 62 + alt * k, "B1 = " + fmt(d.B1));
-    c += cotaV(Y(-d.A1 / 2), Y(d.A1 / 2), 24, "A1 = " + fmt(d.A1));
-    c += texto(X(d.z / 2), 82 + alt * k, "PLANTA — sapata de divisa P1, viga de equilíbrio e sapata P2" + (s2 ? " " + fmt(s2.A) + "×" + fmt(s2.B) + " h=" + fmt(s2.h) : ""));
-    return svg(Math.max(640, X(L) + 40), 92 + alt * k, c, "Planta da divisa com viga de equilíbrio");
-  }
-  /* diagrama simples: pontos [{x, v}] num eixo horizontal; positivo para baixo quando momento (tração embaixo) */
-  function diagrama(pts, W, titulo, un, sinal) {
-    var xmax = pts[pts.length - 1].x, vmax = 1e-9, i; for (i = 0; i < pts.length; i++) vmax = Math.max(vmax, Math.abs(pts[i].v));
-    var kx = (W - 80) / xmax, ky = 55 / vmax, y0 = 75;
-    var poly = [[40, y0]].concat(pts.map(function (p) { return [40 + p.x * kx, y0 + sinal * p.v * ky]; })).concat([[40 + xmax * kx, y0]]);
-    var c = poli(poly, "rgba(27,79,138,0.14)", "#1b4f8a", 1.4) + linha(40, y0, W - 40, y0, "#1d2733", 1.2);
-    var mn = pts[0], mx = pts[0]; pts.forEach(function (p) { if (p.v < mn.v) mn = p; if (p.v > mx.v) mx = p; });
-    [mn, mx].forEach(function (p) { if (Math.abs(p.v) > 1e-6) c += texto(40 + p.x * kx, y0 + sinal * p.v * ky + (sinal * p.v > 0 ? 12 : -4), fmt(p.v, 0)); });
-    c += texto(W / 2, 148, titulo + " (" + un + ")");
-    return svg(W, 156, c, titulo);
-  }
-  function divisaDiagramas(res) {
-    var e = res.esforcos, d = res.dims, pts = [], i, n = 60, p = e.p, q1 = e.q1;
-    for (i = 0; i <= n; i++) {
-      var x = d.z * i / n, V, M;
-      if (x <= d.bp1) { V = x * (p - q1); M = x * x / 2 * (p - q1); }
-      else if (x <= d.B1) { V = p * x - q1 * d.bp1; M = p * x * x / 2 - q1 * d.bp1 * (x - d.bp1 / 2); }
-      else { V = p * d.B1 - q1 * d.bp1; M = p * d.B1 * (x - d.B1 / 2) - q1 * d.bp1 * (x - d.bp1 / 2); }
-      pts.push({ x: x, V: V, M: M });
-    }
-    return [diagrama(pts.map(function (q) { return { x: q.x, v: q.V }; }), 620, "Cortante na viga, a partir da face do P1", "kN", -1),
-      diagrama(pts.map(function (q) { return { x: q.x, v: q.M / 100 }; }), 620, "Momento fletor na viga (tração em cima)", "kN·m", 1)];
-  }
-
-  function assocPlanta(res) {
-    var d = res.dims, B1 = d.B1 || d.B, B2 = d.B2 || d.B, Bm = Math.max(B1, B2), k = Math.min(560 / d.A, 280 / Bm), x0 = 70, y0 = 30, W = d.A * k + 150;
-    function X(x) { return x0 + x * k; } function Y(z) { return y0 + (z + Bm / 2) * k; }
-    function larg(x) { return B1 + (B2 - B1) * x / d.A; }
-    var c = poli([[X(0), Y(-B1 / 2)], [X(d.A), Y(-B2 / 2)], [X(d.A), Y(B2 / 2)], [X(0), Y(B1 / 2)]], CONC, "#1d2733", 1.2);
-    if (res.comVR) {
-      c += ret(X(0), Y(-d.bw / 2), d.A * k, d.bw * k, "rgba(27,79,138,0.14)", BIELA, 1);
-      c += texto(X(d.A / 2), Y(-d.bw / 2) - 5, "viga de rigidez " + fmt(d.bw) + " × " + fmt(d.hv));
-    } else res.faixas.forEach(function (f, i) {
-      var a = i === 0 && d.x1 - d.ap1 / 2 < d.d / 2 ? 0 : f.x - f.w / 2, z = Math.min(d.A, f.x + f.w / 2);
-      c += poli([[X(a), Y(-larg(a) / 2)], [X(z), Y(-larg(z) / 2)], [X(z), Y(larg(z) / 2)], [X(a), Y(larg(a) / 2)]], "rgba(192,57,43,0.08)", ACO, 0.8);
-    });
-    c += ret(X(d.x1 - d.ap1 / 2), Y(-d.bp1 / 2), d.ap1 * k, d.bp1 * k, "#8b97a6") + ret(X(d.x2 - d.ap2 / 2), Y(-d.bp2 / 2), d.ap2 * k, d.bp2 * k, "#8b97a6");
-    c += texto(X(d.x1), Y(d.bp1 / 2) + 13, "P1") + texto(X(d.x2), Y(d.bp2 / 2) + 13, "P2");
-    var baixo = y0 + Bm * k;
-    c += cotaH(X(d.x1), X(d.x2), baixo + 18, fmt(d.z)) + cotaH(X(0), X(d.A), baixo + 40, "A = " + fmt(d.A));
-    if (res.forma === "trapezoidal") c += cotaV(Y(-B1 / 2), Y(B1 / 2), 34, "B1 = " + fmt(B1)) + cotaV(Y(-B2 / 2), Y(B2 / 2), W - 30, "B2 = " + fmt(B2));
-    else c += cotaV(y0, baixo, 34, "B = " + fmt(d.B));
-    c += texto(X(d.A / 2), baixo + 58, "PLANTA — " + (res.comVR ? "sapata armada na transversal a partir da viga" : "faixas sob os pilares com armadura transversal calculada") + " · h = " + fmt(d.h));
-    return svg(W, baixo + 68, c, "Planta da sapata associada");
-  }
-  function assocDiagramas(res) {
-    var D = res.esforcos.diagrama;
-    return [diagrama(D.map(function (q) { return { x: q.x, v: q.V }; }), 620, "Cortante longitudinal", "kN", -1),
-      diagrama(D.map(function (q) { return { x: q.x, v: q.M / 100 }; }), 620, "Momento longitudinal (negativo = tração em cima)", "kN·m", 1)];
-  }
-
-  function figuras(res) {
-    if (res.tipo === "divisa") { var dd = divisaDiagramas(res); return [{ titulo: "Planta", svg: divisaPlanta(res) }, { titulo: "Cortante", svg: dd[0] }, { titulo: "Momento", svg: dd[1] }]; }
-    if (res.tipo === "associada") { var da = assocDiagramas(res); return [{ titulo: "Planta", svg: assocPlanta(res) }, { titulo: "Cortante", svg: da[0] }, { titulo: "Momento", svg: da[1] }]; }
-    return [{ titulo: "Corte", svg: corridaCorte(res) }];
-  }
-
-  var FundCorridaDesenho = { figuras: figuras };
-  global.FundCorridaDesenho = FundCorridaDesenho;
-  if (typeof module !== "undefined" && module.exports) module.exports = FundCorridaDesenho;
+/*RA:6035ba64fb0f7a455f6c09c475f0aaac:a23835d7802b0f2a9ac223c35e83542a*/
+(function (a) {
+"use strict";
+function b(y, z) { z = z == null ? 0 : z; return (Math.round(y * Math.pow(10, z)) / Math.pow(10, z)).toFixed(z).replace(".", ","); }
+function c(y) { return Math.round(y * 10) / 10; }
+var d = "#5f6b78", e = "#c0392b", f = "#e9ecef", g = "#1b4f8a";
+function h(y, z, A, B, C, D, E) { return '<line x1="' + c(y) + '" y1="' + c(z) + '" x2="' + c(A) + '" y2="' + c(B) + '" stroke="' + C + '" stroke-width="' + (D || 1) + '"' + (E || "") + "/>"; }
+function i(y, z, A, B) { return '<text x="' + c(y) + '" y="' + c(z) + '" font-family="Arial, sans-serif" font-size="11" fill="#1d2733"' + (B || ' text-anchor="middle"') + ">" + A + "</text>"; }
+function j(y, z, A, B) { return '<polygon points="' + y.map(function (C) { return c(C[0]) + "," + c(C[1]); }).join(" ") + '" fill="' + z + '" stroke="' + A + '" stroke-width="' + (B || 1) + '"/>'; }
+function k(y, z, A, B, C) { return '<circle cx="' + c(y) + '" cy="' + c(z) + '" r="' + c(A) + '" fill="' + B + '" stroke="' + C + '" stroke-width="1"/>'; }
+function l(y, z, A, B) { return h(y, A, z, A, d) + h(y, A - 4, y, A + 4, d) + h(z, A - 4, z, A + 4, d) + i((y + z) / 2, A - 4, B); }
+function m(y, z, A, B) { return h(A, y, A, z, d) + h(A - 4, y, A + 4, y, d) + h(A - 4, z, A + 4, z, d) + '<text transform="translate(' + c(A - 4) + "," + c((y + z) / 2) + ') rotate(-90)" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#1d2733">' + B + "</text>"; }
+function n(y, z, A, B) { return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + c(y) + " " + c(z) + '" width="' + c(y) + '" height="' + c(z) + '" role="img" aria-label="' + B + '" style="max-width:100%;height:auto;background:#fff">' + A + "</svg>"; }
+function o(y) { return y.barras || y.copias.map(function (z) { return y.pontos.map(function (A) { return [A[0] + z[0], A[1] + z[1], A[2] + z[2]]; }); }); }
+function p(y, z, A, B, C, D, E) { return j([[y, z], [y + A, z], [y + A, z + B], [y, z + B]], C, D || "#1d2733", E || 1.2); }
+function q(y) {
+var z = y.dims, A = 380 / Math.max(z.A, 2 * z.h), B = z.A * A + 120, C = 30 + (z.h + 45) * A, D = 60;
+function E(M, N) { return [D + M * A, C - N * A]; }
+var F = z.A / 2 - z.ap / 2 - 3, G = j([E(0, 0), E(z.A, 0), E(z.A, z.h0), E(z.A - F, z.h), E(F, z.h), E(0, z.h0)], f, "#1d2733", 1.4);
+G += j([E(z.A / 2 - z.ap / 2, z.h), E(z.A / 2 + z.ap / 2, z.h), E(z.A / 2 + z.ap / 2, z.h + 45), E(z.A / 2 - z.ap / 2, z.h + 45)], "#dfe3e8", d);
+var H = z.cob + 0.6, I, J = Math.max(2, Math.floor((z.A - 2 * z.cob) / y.dist.s) + 1), K = z.h0 - 6;
+G += '<polyline points="' + [E(z.cob, K), E(z.cob, H), E(z.A - z.cob, H), E(z.A - z.cob, K)].map(function (M) { return c(M[0]) + "," + c(M[1]); }).join(" ") + '" fill="none" stroke="' + e + '" stroke-width="2"/>';
+for (I = 0; I < J; I++) { var L = E(z.cob + 1 + I * (z.A - 2 * z.cob - 2) / (J - 1), H + 1.4); G += k(L[0], L[1], 2.2, e, e); }
+G += i(D + z.A * A / 2, E(0, z.h + 45)[1] - 6, "parede " + b(z.ap) + " cm");
+G += l(E(0, 0)[0], E(z.A, 0)[0], C + 22, "A = " + b(z.A));
+G += m(E(0, z.h)[1], E(0, 0)[1], 30, "h = " + b(z.h));
+G += m(E(0, z.h0)[1], E(0, 0)[1], B - 30, "h0 = " + b(z.h0));
+G += i(D + z.A * A / 2, C + 40, "CORTE — principal φ" + b(y.barras.phi, 1) + " c/" + b(y.barras.s) + " · distribuição φ" + b(y.dist.phi, 1) + " c/" + b(y.dist.s));
+return n(B, C + 52, G, "Corte da sapata corrida");
+}
+function r(y) {
+var z = y.dims, A = y.sapata2 && y.sapata2.ok ? y.sapata2.dims : null, B = z.z + z.bp1 / 2 + z.f + (A ? A.A / 2 : 60);
+var C = Math.max(z.A1, A ? A.B : 100), D = Math.min(560 / B, 330 / C), E = 40 + (z.bp1 / 2 + z.f) * D, F = 30 + C * D / 2;
+function G(K) { return E + K * D; } function H(K) { return F + K * D; }
+var I = -z.bp1 / 2 - z.f, J = "";
+J += h(G(I), 8, G(I), 40 + C * D, "#b3261e", 1.4, ' stroke-dasharray="9 4 2 4"') + i(G(I) + 4, 16, "divisa", ' text-anchor="start"');
+J += p(G(I), H(-z.A1 / 2), z.B1 * D, z.A1 * D, f);
+if (A) J += p(G(z.z - A.A / 2), H(-A.B / 2), A.A * D, A.B * D, f);
+J += p(G(I), H(-z.bw / 2), (z.z - I) * D, z.bw * D, "rgba(27,79,138,0.14)", "#1b4f8a");
+J += p(G(-z.bp1 / 2), H(-z.ap1 / 2), z.bp1 * D, z.ap1 * D, "#8b97a6") + p(G(z.z - z.ap2 / 2), H(-z.bp2 / 2), z.ap2 * D, z.bp2 * D, "#8b97a6");
+J += i(G(0), H(-z.ap1 / 2) - 4, "P1") + i(G(z.z), H(-z.bp2 / 2) - 4, "P2") + i(G(z.z / 2 + z.B1 / 2), H(0) + 4, "viga " + b(z.bw) + "×" + b(z.h));
+J += l(G(0), G(z.z), 42 + C * D, "z = " + b(z.z)) + l(G(I), G(I + z.B1), 62 + C * D, "B1 = " + b(z.B1));
+J += m(H(-z.A1 / 2), H(z.A1 / 2), 24, "A1 = " + b(z.A1));
+J += i(G(z.z / 2), 82 + C * D, "PLANTA — sapata de divisa P1, viga de equilíbrio e sapata P2" + (A ? " " + b(A.A) + "×" + b(A.B) + " h=" + b(A.h) : ""));
+return n(Math.max(640, G(B) + 40), 92 + C * D, J, "Planta da divisa com viga de equilíbrio");
+}
+function s(y, z, A, B, C) {
+var D = y[y.length - 1].x, E = 1e-9, F; for (F = 0; F < y.length; F++) E = Math.max(E, Math.abs(y[F].v));
+var G = (z - 80) / D, H = 55 / E, I = 75;
+var J = [[40, I]].concat(y.map(function (N) { return [40 + N.x * G, I + C * N.v * H]; })).concat([[40 + D * G, I]]);
+var K = j(J, "rgba(27,79,138,0.14)", "#1b4f8a", 1.4) + h(40, I, z - 40, I, "#1d2733", 1.2);
+var L = y[0], M = y[0]; y.forEach(function (N) { if (N.v < L.v) L = N; if (N.v > M.v) M = N; });
+[L, M].forEach(function (N) { if (Math.abs(N.v) > 1e-6) K += i(40 + N.x * G, I + C * N.v * H + (C * N.v > 0 ? 12 : -4), b(N.v, 0)); });
+K += i(z / 2, 148, A + " (" + B + ")");
+return n(z, 156, K, A);
+}
+function t(y) {
+var z = y.esforcos, A = y.dims, B = [], C, D = 60, E = z.p, F = z.q1;
+for (C = 0; C <= D; C++) {
+var G = A.z * C / D, H, I;
+if (G <= A.bp1) { H = G * (E - F); I = G * G / 2 * (E - F); }
+else if (G <= A.B1) { H = E * G - F * A.bp1; I = E * G * G / 2 - F * A.bp1 * (G - A.bp1 / 2); }
+else { H = E * A.B1 - F * A.bp1; I = E * A.B1 * (G - A.B1 / 2) - F * A.bp1 * (G - A.bp1 / 2); }
+B.push({ x: G, V: H, M: I });
+}
+return [s(B.map(function (J) { return { x: J.x, v: J.V }; }), 620, "Cortante na viga, a partir da face do P1", "kN", -1),
+s(B.map(function (J) { return { x: J.x, v: J.M / 100 }; }), 620, "Momento fletor na viga (tração em cima)", "kN·m", 1)];
+}
+function u(y) {
+var z = y.dims, A = z.B1 || z.B, B = z.B2 || z.B, C = Math.max(A, B), D = Math.min(560 / z.A, 280 / C), E = 70, F = 30, G = z.A * D + 150;
+function H(M) { return E + M * D; } function I(M) { return F + (M + C / 2) * D; }
+function J(M) { return A + (B - A) * M / z.A; }
+var K = j([[H(0), I(-A / 2)], [H(z.A), I(-B / 2)], [H(z.A), I(B / 2)], [H(0), I(A / 2)]], f, "#1d2733", 1.2);
+if (y.comVR) {
+K += p(H(0), I(-z.bw / 2), z.A * D, z.bw * D, "rgba(27,79,138,0.14)", g, 1);
+K += i(H(z.A / 2), I(-z.bw / 2) - 5, "viga de rigidez " + b(z.bw) + " × " + b(z.hv));
+} else y.faixas.forEach(function (M, N) {
+var O = N === 0 && z.x1 - z.ap1 / 2 < z.d / 2 ? 0 : M.x - M.w / 2, P = Math.min(z.A, M.x + M.w / 2);
+K += j([[H(O), I(-J(O) / 2)], [H(P), I(-J(P) / 2)], [H(P), I(J(P) / 2)], [H(O), I(J(O) / 2)]], "rgba(192,57,43,0.08)", e, 0.8);
+});
+K += p(H(z.x1 - z.ap1 / 2), I(-z.bp1 / 2), z.ap1 * D, z.bp1 * D, "#8b97a6") + p(H(z.x2 - z.ap2 / 2), I(-z.bp2 / 2), z.ap2 * D, z.bp2 * D, "#8b97a6");
+K += i(H(z.x1), I(z.bp1 / 2) + 13, "P1") + i(H(z.x2), I(z.bp2 / 2) + 13, "P2");
+var L = F + C * D;
+K += l(H(z.x1), H(z.x2), L + 18, b(z.z)) + l(H(0), H(z.A), L + 40, "A = " + b(z.A));
+if (y.forma === "trapezoidal") K += m(I(-A / 2), I(A / 2), 34, "B1 = " + b(A)) + m(I(-B / 2), I(B / 2), G - 30, "B2 = " + b(B));
+else K += m(F, L, 34, "B = " + b(z.B));
+K += i(H(z.A / 2), L + 58, "PLANTA — " + (y.comVR ? "sapata armada na transversal a partir da viga" : "faixas sob os pilares com armadura transversal calculada") + " · h = " + b(z.h));
+return n(G, L + 68, K, "Planta da sapata associada");
+}
+function v(y) {
+var z = y.esforcos.diagrama;
+return [s(z.map(function (A) { return { x: A.x, v: A.V }; }), 620, "Cortante longitudinal", "kN", -1),
+s(z.map(function (A) { return { x: A.x, v: A.M / 100 }; }), 620, "Momento longitudinal (negativo = tração em cima)", "kN·m", 1)];
+}
+function w(y) {
+if (y.tipo === "divisa") { var z = t(y); return [{ titulo: "Planta", svg: r(y) }, { titulo: "Cortante", svg: z[0] }, { titulo: "Momento", svg: z[1] }]; }
+if (y.tipo === "associada") { var A = v(y); return [{ titulo: "Planta", svg: u(y) }, { titulo: "Cortante", svg: A[0] }, { titulo: "Momento", svg: A[1] }]; }
+return [{ titulo: "Corte", svg: q(y) }];
+}
+var x = { figuras: w };
+a.FundCorridaDesenho = x;
+if (typeof module !== "undefined" && module.exports) module.exports = x;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

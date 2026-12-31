@@ -1,1067 +1,890 @@
-/* =====================================================================
- * icarplano.js — MOTOR DO PLANO DE IÇAMENTO (plano de rigging). Puro, Node-testável.
- *
- * Recebe as peças (com o peso do js/bimpeso.js e a geometria do viewer), o
- * equipamento (js/icarcatalogo.js ou informado) e a posição marcada no
- * projeto, e devolve, para cada içamento: raio, altura do gancho, capacidade
- * pela tabela do fabricante, composição da carga, utilização, classificação
- * (normal / crítico / reprovado), lingas e manilhas, pontos de içamento,
- * vento (NBR 6123) e tempo. A tela (gestao.js) só orquestra.
- *
- * REGRAS QUE NÃO CEDEM
- * ⚠ CARGA DE PESO DESCONHECIDO NÃO SE IÇA (NR-18 18.10.1.29). Uma peça sem
- *   peso no içamento = içamento BLOQUEADO, com o nome da peça. Nunca "0 kg".
- * ⚠ CAPACIDADE NUNCA INTERPOLADA PARA CIMA. Entre duas linhas da tabela vale
- *   o MENOR dos dois valores — a capacidade não é monótona perto do raio
- *   mínimo (LTM 1030, lança 14,4 m: 19,3 t a 3 m, 19,8 t a 3,5 m), então "a
- *   linha do raio maior" sozinha não é a favor da segurança.
- * ⚠ A TABELA INCLUI O MOITÃO E OS ACESSÓRIOS (nota dos fabricantes): o peso
- *   deles ENTRA na carga. Moitão não informado = pendência, não zero.
- * ⚠ FATOR DINÂMICO: nenhuma norma brasileira com valor confirmado (pesquisa
- *   de 01/10/2026) — é premissa do engenheiro, padrão 1,00 e dito assim.
- * ⚠ V0 DO VENTO É INFORMADO (só existe o mapa de isopletas da NBR 6123; o
- *   software não tem tabela por cidade — uma tabela "de capitais" seria
- *   número inventado). As faixas por capital só aparecem como aviso.
- * ⚠ GEOMETRIA DO GUINDASTE É ESTIMATIVA: altura do pé da lança e folga
- *   ponta-gancho são premissas editáveis; o plano manda conferir no
- *   diagrama de alcance do fabricante.
- *
- * Coordenadas: metros, do modelo (x, y em planta; z para cima).
- * Fontes das normas: PLANO-ICAMENTO.md (levantamento de 01/10/2026).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var G = 9.80665;           // m/s² — kg ↔ N
-  var CRITICO_UTIL = 0.80;   // Ultracargo ULC/0430 v11 (norma de empresa): crítico acima de 80 % da tabela
-  var CRITICO_KG = 10000;    // ULC/0430 e Supergasbras PR-QSMS-31: crítico acima de 10 t
-  var ANG_MAX_VERT = 60;     // cintas (NBR 15637-1, via fabricantes): perna a mais de 60° da vertical = proibido
-
-  /* ---------------- premissas (todas editáveis; o relatório imprime as adotadas) ---------------- */
-  var PREMISSAS = {
-    contingenciaPct: 10,       // ULC/0430: 5 % a 10 % — adotado o teto da faixa
-    fatorDinamico: 1.0,        // sem valor normativo confirmado
-    folgaGancho_m: 1.0,        // folga entre o fundo da peça içada e o obstáculo/ponto de assentamento
-    alturaPeLanca_m: 2.5,      // GUINDASTE: altura do pino do pé da lança acima do apoio (estimativa)
-    pontaGancho_m: 3.0,        // GUINDASTE: da ponta da lança ao gancho (moitão + folga do limitador) (estimativa)
-    anguloLinga_graus: 30,     // ângulo-alvo da perna com a vertical (≤ 45° = fator 1,4 da cinta)
-    Ca: 2.0,                   // coeficiente de arrasto da carga: placa plana alongada, a favor da segurança — ajuste pela forma
-    isolamentoFolga_m: 2.0,    // área isolada = raio + metade da maior dimensão da carga + esta folga (premissa; a NR-18 manda isolar, não dá número)
-    /* largura da via quando o mapa não traz (premissa, ESPEC §II.9.1): local 6 m, coletora 9 m, arterial 14 m, passeio 2 m */
-    larguraVia_m: { local: 6, coletora: 9, arterial: 14, pedestre: 2 },
-    /* ACESSO DO EQUIPAMENTO (premissas, ESPEC §II.14): folga na passagem, folga embaixo do obstáculo baixo, rampa que pede conferência */
-    acessoFolgaLateral_m: 0.25, acessoFolgaAltura_m: 0.30, acessoRampaAviso_pct: 10, acessoEixoAtencao: 0.8,
-    /* TANDEM (premissas): cada guindaste até 75 % da própria tabela (prática de mercado; a NR-18 manda planejar, não dá número) e
-       a incerteza do CG em 5 % da distância entre os pontos — a repartição pior vale para cada lado */
-    tandemFator: 0.75, tandemIncertezaCG_pct: 5,
-    olhoGuindaste_m: 3.0,      // VISÃO DO OPERADOR: olho na cabina da superestrutura, acima do apoio (premissa)
-    olhoMunck_m: 1.7,          // munck: o operador em pé no comando, ao lado do caminhão (premissa; com rádio-controle, ele anda — confira em campo)
-    olhoLateral_m: 1.2,        // a cabina/comando fica de lado para a lança (premissa)
-    tempo: { amarrar_min: 10, vIcar_m_min: 6, giro_rpm: 0.5, posicionar_min: 15, soltar_min: 5 }
-  };
-
-  /* FS dos acessórios — a capacidade marcada (CMT) já vem dividida por eles; o
-     plano imprime a ruptura mínima que o certificado tem de mostrar. */
-  var FS = {
-    cabo: { fs: 5, fonte: "NR-18, Anexo II, item 3 (obrigação legal)" },
-    cinta: { fs: 7, fonte: "NBR 15637-1/-2, segundo os fabricantes (Tecnotextil, Okubo)" },
-    corrente: { fs: 4, fonte: "corrente grau 8 — NBR 15516-1 / EN 818, segundo os fabricantes" },
-    manilha: { fs: 6, fonte: "NBR 13545, segundo o fabricante (Okubo)" }
-  };
-  /* fator de uso da amarração (cintas, NBR 15637-1 via fabricantes) */
-  var MODO_AMARRACAO = {
-    direto: { f: 1.0, rotulo: "direta (olhal no ponto)" },
-    enforcado: { f: 0.8, rotulo: "enforcada (choker)" },
-    cesto: { f: 2.0, rotulo: "em cesto (basket)" }
-  };
-
-  /* NBR 6123 — S2 = b·Fr·(z/10)^p (tabela igual em 1988 e 2023) */
-  var S2_TAB = {
-    I: { zg: 250, A: [1.10, 0.06], B: [1.11, 0.065], C: [1.12, 0.07] },
-    II: { zg: 300, A: [1.00, 0.085], B: [1.00, 0.09], C: [1.00, 0.10] },
-    III: { zg: 350, A: [0.94, 0.10], B: [0.94, 0.105], C: [0.93, 0.115] },
-    IV: { zg: 420, A: [0.86, 0.12], B: [0.85, 0.125], C: [0.84, 0.135] },
-    V: { zg: 500, A: [0.74, 0.15], B: [0.73, 0.16], C: [0.71, 0.175] }
-  };
-  var FR = { A: 1.00, B: 0.98, C: 0.95 };
-  var S3_TAB = {
-    "2023": { 1: 1.11, 2: 1.06, 3: 1.00, 4: 0.95, 5: 0.83 },
-    "1988": { 1: 1.10, 2: 1.00, 3: 0.95, 4: 0.88, 5: 0.83 }
-  };
-  var S3_ROTULO = {
-    1: "Grupo 1 — ruína prejudica o socorro (hospitais, bombeiros)",
-    2: "Grupo 2 — aglomeração de pessoas",
-    3: "Grupo 3 — residências, hotéis, comércio, indústria",
-    4: "Grupo 4 — sem ocupação humana (depósitos, silos)",
-    5: "Grupo 5 — temporárias / estruturas em construção (até 2 anos)"
-  };
-  /* faixas do mapa (NBR 10821 / isopletas da NBR 6123, leitura visual — catálogo Hydro Inova p. B-02).
-     ⚠ Só AVISO: o V0 do cálculo é o que o engenheiro lê no mapa da norma pela coordenada da obra. */
-  var V0_FAIXAS_CAPITAIS = {
-    "Porto Alegre": "45–50 (borda com 40–45); valor pontual citado: 45 m/s", "Florianópolis": "40–45", "Curitiba": "40–45",
-    "Campo Grande": "40–45 (perto da borda com 35–40)", "São Paulo": "35–40", "Rio de Janeiro": "30–35 ou 35–40 (borda — ambíguo)",
-    "Boa Vista": "35–40", "Belo Horizonte": "30–35", "Vitória": "30–35 (borda)", "Brasília": "30–35 (borda com ≤ 30)", "Goiânia": "30–35",
-    "Cuiabá": "30–35", "Manaus": "30–35; valor pontual citado: 33 m/s", "Belém": "30–35", "São Luís": "≤ 30 ou 30–35 (ambíguo)",
-    "Fortaleza": "≤ 30 ou 30–35 (ambíguo)", "Macapá": "≤ 30", "Rio Branco": "≤ 30", "Porto Velho": "≤ 30", "Palmas": "≤ 30", "Teresina": "≤ 30",
-    "Natal": "≤ 30", "João Pessoa": "≤ 30", "Recife": "≤ 30", "Maceió": "≤ 30", "Aracaju": "≤ 30", "Salvador": "≤ 30"
-  };
-
-  function num(v) { var n = +v; return isFinite(n) ? n : null; }
-  function r2(v, c) { var f = Math.pow(10, c == null ? 2 : c); return Math.round(v * f) / f; }
-  /* número para frase: vírgula decimal, ponto de milhar, sem "-0" (a frase vai para o plano impresso) */
-  function br(v, c) {
-    c = c == null ? 2 : c;
-    var x = +v; if (!isFinite(x)) return "—";
-    var f = Math.pow(10, c), r = Math.round(x * f) / f; // -0 < 0 é falso: o arredondado a zero nunca leva sinal
-    var t = Math.abs(r).toFixed(c).split("."), ip = t[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-    var s = ip + (t[1] && /[1-9]/.test(t[1]) ? "," + t[1].replace(/0+$/, "") : "");
-    return (r < 0 ? "-" : "") + s;
-  }
-  function dist2(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
-  function prem(p) {
-    var o = {}, k;
-    for (k in PREMISSAS) if (Object.prototype.hasOwnProperty.call(PREMISSAS, k)) o[k] = PREMISSAS[k];
-    o.tempo = {}; for (k in PREMISSAS.tempo) o.tempo[k] = PREMISSAS.tempo[k];
-    if (p) for (k in p) if (Object.prototype.hasOwnProperty.call(p, k) && p[k] != null && k !== "tempo") o[k] = p[k];
-    if (p && p.tempo) for (k in p.tempo) if (p.tempo[k] != null) o.tempo[k] = p.tempo[k];
-    return o;
-  }
-
-  /* ======================= CAPACIDADE PELA TABELA ======================= */
-  /* as duas linhas que cercam o raio: [baixo, alto]; null = fora da tabela */
-  function cercar(raios, R) {
-    var lo = -1, hi = -1;
-    for (var i = 0; i < raios.length; i++) {
-      if (raios[i] <= R + 1e-9) lo = i;
-      if (hi < 0 && raios[i] >= R - 1e-9) hi = i;
-    }
-    return { lo: lo, hi: hi };
-  }
-
-  /* guindaste telescópico: a melhor lança que alcança o raio E a altura do gancho */
-  function capGuindaste(eq, R, H, p) {
-    p = prem(p);
-    var t = eq.tabela, fator = t.unidade === "t" ? 1000 : 1, raios = t.linhas.map(function (l) { return l[0]; });
-    var out = { tipo: "guindaste", ok: false, cap_kg: null, raio: R, raioTab: null, lanca: null, alturaGancho: null, motivo: "", tentativas: [], avisos: [] };
-    if (!(R >= 0)) { out.motivo = "raio indefinido — marque a posição do equipamento"; return out; }
-    var c = cercar(raios, R);
-    if (c.lo < 0) { out.motivo = "raio de " + br(R, 2) + " m menor que o mínimo da tabela (" + br(raios[0], 2) + " m): afaste o equipamento da peça"; return out; }
-    if (c.hi < 0) { out.motivo = "raio de " + br(R, 2) + " m maior que o máximo da tabela (" + br(raios[raios.length - 1], 2) + " m)"; return out; }
-    var melhor = null, cond = t.condicional || null, condAtiva = !!(cond && p.condicoes && p.condicoes[cond.id]), puladas = 0;
-    var ehCond = function (raio, j) { var l = cond && cond.celulas[raio]; return !!(l && l.indexOf(j) >= 0); };
-    for (var j = 0; j < t.lancas.length; j++) {
-      var a = t.linhas[c.lo][1][j], b = t.linhas[c.hi][1][j], L = t.lancas[j];
-      if (a == null || b == null) continue;           // a lança não trabalha neste raio
-      /* ⚠ célula que só vale numa montagem especial (LTM 1090: contrapeso a 4,71 m) — sem a confirmação no plano, não conta */
-      if (cond && !condAtiva && (ehCond(raios[c.lo], j) || ehCond(raios[c.hi], j))) { puladas++; continue; }
-      var cap = Math.min(a, b) * fator;
-      var Rcalc = raios[c.hi];                        // geometria no raio maior das duas linhas (a lança mais deitada)
-      if (L <= Rcalc) continue;
-      var ponta = p.alturaPeLanca_m + Math.sqrt(L * L - Rcalc * Rcalc), gancho = ponta - p.pontaGancho_m;
-      var alcanca = !(H > 0) || gancho >= H - 1e-9;
-      out.tentativas.push({ lanca: L, cap_kg: cap, alturaGancho: r2(gancho, 2), alcanca: alcanca });
-      if (alcanca && (!melhor || cap > melhor.cap)) melhor = { cap: cap, L: L, gancho: gancho, ponta: ponta };
-    }
-    if (puladas) out.avisos.push(puladas + " lança(s) não consideradas neste raio: a capacidade delas só vale com " + cond.rotulo + " — confirme no plano se o equipamento vier montado assim.");
-    if (condAtiva) out.avisos.push("Considerada a montagem com " + cond.rotulo + " (confirmada no plano).");
-    if (!melhor) {
-      out.motivo = out.tentativas.length ? "nenhuma lança alcança a altura do gancho de " + br(H, 2) + " m neste raio (estimativa geométrica)"
-        : puladas ? "neste raio a tabela só tem capacidade com " + cond.rotulo + " (não confirmado no plano)" : "a tabela não tem capacidade neste raio";
-      return out;
-    }
-    out.ok = true; out.cap_kg = melhor.cap; out.lanca = melhor.L; out.alturaGancho = r2(melhor.gancho, 2); out.alturaPonta = r2(melhor.ponta, 2);
-    out.raioTab = c.lo === c.hi ? raios[c.lo] : [raios[c.lo], raios[c.hi]];
-    out.avisos.push("Altura do gancho estimada pela geometria da lança (pé a " + br(p.alturaPeLanca_m, 2) + " m, " + br(p.pontaGancho_m, 2) + " m da ponta ao gancho): confira no diagrama de alcance do fabricante.");
-    return out;
-  }
-
-  /* munck: raio → kg; altura só pelo máximo declarado */
-  function capMunck(eq, R, H) {
-    var pts = eq.tabela.pontos.slice().sort(function (a, b) { return a[0] - b[0]; }), raios = pts.map(function (x) { return x[0]; });
-    var out = { tipo: "munck", ok: false, cap_kg: null, raio: R, raioTab: null, prolonga: false, motivo: "", avisos: [] };
-    if (!(R >= 0)) { out.motivo = "raio indefinido — marque a posição do equipamento"; return out; }
-    if (R > raios[raios.length - 1] + 1e-9) { out.motivo = "raio de " + br(R, 2) + " m maior que o alcance do gráfico (" + br(raios[raios.length - 1], 2) + " m)"; return out; }
-    var c = cercar(raios, R), cap, pr;
-    if (c.lo < 0) {
-      cap = pts[0][1]; pr = !!pts[0][2]; out.raioTab = raios[0];
-      out.avisos.push("Raio menor que o primeiro ponto do gráfico (" + br(raios[0], 2) + " m): adotada a capacidade desse ponto.");
-    } else {
-      cap = Math.min(pts[c.lo][1], pts[c.hi][1]); pr = !!(pts[c.hi][2] || pts[c.lo][2]);
-      out.raioTab = c.lo === c.hi ? raios[c.lo] : [raios[c.lo], raios[c.hi]];
-    }
-    if (H > 0 && eq.altura_max_m != null && H > eq.altura_max_m + 1e-9) {
-      out.motivo = "altura do gancho de " + br(H, 2) + " m acima da altura máxima do equipamento (" + br(eq.altura_max_m, 2) + " m)"; return out;
-    }
-    out.ok = true; out.cap_kg = cap; out.prolonga = pr;
-    if (pr) out.avisos.push("Este raio usa prolonga manual: desconte o peso da prolonga (ficha do fabricante).");
-    out.avisos.push(eq.altura_max_m != null ? "Altura × raio: confira no diagrama de alcance do fabricante (o catálogo guarda só a altura máxima, " + br(eq.altura_max_m, 2) + " m)."
-      : "Altura máxima não declarada no catálogo: confira no diagrama de alcance do fabricante.");
-    return out;
-  }
-
-  function capacidade(eq, R, H, p) {
-    if (!eq || !eq.tabela) return { ok: false, motivo: "equipamento sem tabela de carga" };
-    /* equipamento informado pelo engenheiro vem como pontos raio → kg da configuração montada (guindaste ou munck) */
-    var r = (eq.tipo === "munck" || eq.tabela.pontos) ? capMunck(eq, R, H) : capGuindaste(eq, R, H, p);
-    r.tipo = eq.tipo || r.tipo;
-    if (r.ok && eq.tabela.status === "V") r.avisos.push("Tabela lida do gráfico em imagem (status V): confira cada número na placa de carga do equipamento.");
-    r.avisos.push("Vale a tabela da PLACA DE CARGA do equipamento que chegar na obra (NR-18 18.10.1.25e) — esta é a do catálogo do fabricante (" + (eq.tabela.condicao || "") + ").");
-    return r;
-  }
-
-  /* porte do equipamento (para ordenar do menor para o maior) */
-  function porte(eq) {
-    if (!eq || !eq.tabela) return Infinity;
-    if (eq.tipo === "munck") return Math.max.apply(null, eq.tabela.pontos.map(function (x) { return x[1]; }));
-    var f = eq.tabela.unidade === "t" ? 1000 : 1, m = 0;
-    eq.tabela.linhas.forEach(function (l) { l[1].forEach(function (v) { if (v != null && v * f > m) m = v * f; }); });
-    return m;
-  }
-
-  /* ======================= CARGA ======================= */
-  /* pecas: [{uid, nome, kg, estimado, ok, motivo}] (do bimpeso)
-     p: { contingenciaPct, fatorDinamico, acessorios:[{nome, kg, qtd}], moitao_kg (null = não informado) } */
-  function carga(pecas, p) {
-    p = prem(p);
-    var o = { pecas_kg: 0, n: 0, semPeso: [], estimadas: [], contingencia_kg: 0, acessorios_kg: 0, moitao_kg: null, fatorDinamico: +p.fatorDinamico || 1,
-      total_kg: null, total_kN: null, bloqueios: [], avisos: [], composicao: [] };
-    (pecas || []).forEach(function (x) {
-      if (!x) return;
-      o.n++;
-      if (!x.ok || !(x.kg > 0)) { o.semPeso.push({ uid: x.uid, nome: x.nome || x.uid, motivo: x.motivo || "sem peso" }); return; }
-      o.pecas_kg += +x.kg;
-      if (x.estimado) o.estimadas.push(x.nome || x.uid);
-    });
-    if (!o.n) o.bloqueios.push("Nenhuma peça neste içamento.");
-    if (o.semPeso.length) o.bloqueios.push("Carga de peso desconhecido não se iça (NR-18 18.10.1.29): " + o.semPeso.length + " peça(s) sem peso — " +
-      o.semPeso.slice(0, 5).map(function (s) { return s.nome; }).join(", ") + (o.semPeso.length > 5 ? "…" : "") + ".");
-    if (o.estimadas.length) o.avisos.push(o.estimadas.length + " peça(s) com peso estimado pelo volume da malha — confira o peso real (romaneio/fabricante).");
-    var cp = num(p.contingenciaPct); if (cp == null || cp < 0) cp = 0;
-    if (cp < 5) o.avisos.push("Contingência de " + br(cp, 1) + " % abaixo da faixa de 5 % a 10 % (ULC/0430).");
-    o.contingenciaPct = cp;
-    o.contingencia_kg = o.pecas_kg * cp / 100;
-    (p.acessorios || []).forEach(function (a) {
-      var kg = num(a && a.kg), q = num(a && a.qtd); if (q == null) q = 1;
-      if (kg != null && kg > 0) { o.acessorios_kg += kg * q; o.composicao.push({ rotulo: (a.nome || "acessório") + (q !== 1 ? " × " + q : ""), kg: kg * q }); }
-    });
-    var mo = num(p.moitao_kg);
-    if (mo == null) o.bloqueios.push("Peso do moitão/gancho não informado (placa/manual do equipamento) — nas tabelas de guindaste ele faz parte da carga.");
-    else o.moitao_kg = mo;
-    if (o.fatorDinamico < 1) o.avisos.push("Fator dinâmico menor que 1 não faz sentido: adotado 1,00."), o.fatorDinamico = 1;
-    var base = o.pecas_kg + o.contingencia_kg + o.acessorios_kg + (mo || 0);
-    o.total_kg = base * o.fatorDinamico;
-    o.total_kN = o.total_kg * G / 1000;
-    o.composicao.unshift({ rotulo: "peças (" + (o.n - o.semPeso.length) + ")", kg: o.pecas_kg }, { rotulo: "contingência " + br(cp, 1) + " %", kg: o.contingencia_kg });
-    o.composicao.push({ rotulo: "moitão / gancho", kg: mo == null ? null : mo });
-    if (o.fatorDinamico !== 1) o.composicao.push({ rotulo: "fator dinâmico × " + br(o.fatorDinamico, 2), kg: o.total_kg - base });
-    return o;
-  }
-
-  /* ======================= GEOMETRIA: CG, PONTOS, LINGAS ======================= */
-  /* geos: [{min:{x,y,z}, max:{x,y,z}, cg?:{x,y,z}, kg}] das peças do içamento → caixa e CG ponderado pelo peso */
-  function geometria(geos) {
-    var mn = { x: Infinity, y: Infinity, z: Infinity }, mx = { x: -Infinity, y: -Infinity, z: -Infinity }, sw = 0, cg = { x: 0, y: 0, z: 0 }, n = 0;
-    (geos || []).forEach(function (g) {
-      if (!g || !g.min || !g.max) return;
-      n++;
-      ["x", "y", "z"].forEach(function (k) { if (g.min[k] < mn[k]) mn[k] = g.min[k]; if (g.max[k] > mx[k]) mx[k] = g.max[k]; });
-      var c = g.cg || { x: (g.min.x + g.max.x) / 2, y: (g.min.y + g.max.y) / 2, z: (g.min.z + g.max.z) / 2 }, w = g.kg > 0 ? g.kg : 1;
-      cg.x += c.x * w; cg.y += c.y * w; cg.z += c.z * w; sw += w;
-    });
-    if (!n) return null;
-    cg.x /= sw; cg.y /= sw; cg.z /= sw;
-    return { min: mn, max: mx, cg: cg, dx: mx.x - mn.x, dy: mx.y - mn.y, dz: mx.z - mn.z };
-  }
-
-  /* pontos de içamento no topo da carga. "1": um ponto acima do CG (pilar em pé,
-     peça compacta). "2": dois pontos no eixo maior a 0,207·L das pontas — onde o
-     momento negativo nos balanços iguala o positivo no vão (viga/estaca/painel
-     deitado de seção constante). "4": 0,207 nas duas direções. */
-  function pontosIcamento(geo, modo) {
-    if (!geo) return [];
-    var z = geo.max.z, c = geo.cg, k = 0.207;
-    if (modo === "2") {
-      if (geo.dx >= geo.dy) return [{ x: geo.min.x + k * geo.dx, y: c.y, z: z }, { x: geo.max.x - k * geo.dx, y: c.y, z: z }];
-      return [{ x: c.x, y: geo.min.y + k * geo.dy, z: z }, { x: c.x, y: geo.max.y - k * geo.dy, z: z }];
-    }
-    if (modo === "4") {
-      var x1 = geo.min.x + k * geo.dx, x2 = geo.max.x - k * geo.dx, y1 = geo.min.y + k * geo.dy, y2 = geo.max.y - k * geo.dy;
-      return [{ x: x1, y: y1, z: z }, { x: x2, y: y1, z: z }, { x: x2, y: y2, z: z }, { x: x1, y: y2, z: z }];
-    }
-    return [{ x: c.x, y: c.y, z: z }];
-  }
-
-  /* tração nas pernas com o gancho na vertical do CG.
-     2 pernas: equilíbrio exato no plano (T1·senα1 = T2·senα2; T1·cosα1 + T2·cosα2 = W).
-     4 pernas (hiperestático): carga rígida apoia em 2 — a pior diagonal leva tudo.
-     ⚠ A perna a mais de 60° da vertical é proibida (fator de uso das cintas). */
-  function lingas(geo, pontos, carga_kg, p) {
-    p = p || {};
-    var alvo = num(p.anguloAlvo) || PREMISSAS.anguloLinga_graus;
-    var o = { pernas: pontos.length, ok: true, alturaLingas: 0, gancho: null, pernasDet: [], tracaoMax_kg: 0, anguloMax: 0, bloqueios: [], avisos: [] };
-    if (!geo || !pontos.length) { o.ok = false; o.bloqueios.push("Sem geometria da carga."); return o; }
-    var gx = geo.cg.x, gy = geo.cg.y, dmax = 0;
-    pontos.forEach(function (pt) { var d = dist2(pt, { x: gx, y: gy }); if (d > dmax) dmax = d; });
-    var h = num(p.alturaLingas_m);
-    if (!(h > 0)) h = dmax > 1e-6 ? dmax / Math.tan(alvo * Math.PI / 180) : 1.0;
-    o.alturaLingas = r2(h, 3);
-    var hook = { x: gx, y: gy, z: geo.max.z + h };
-    o.gancho = hook;
-    var angs = pontos.map(function (pt) { var dh = dist2(pt, hook), dv = hook.z - pt.z; return Math.atan2(dh, dv); });
-    function par(i, j) {
-      var a1 = angs[i], a2 = angs[j], s = Math.sin(a1 + a2);
-      if (s < 1e-9) return [carga_kg / 2 / Math.cos(a1), carga_kg / 2 / Math.cos(a2)];
-      return [carga_kg * Math.sin(a2) / s, carga_kg * Math.sin(a1) / s];
-    }
-    var T = pontos.map(function () { return 0; });
-    if (pontos.length === 1) T[0] = carga_kg;
-    else if (pontos.length === 2) T = par(0, 1);
-    else if (pontos.length === 4) {
-      var d1 = par(0, 2), d2 = par(1, 3);
-      T = [Math.max(d1[0], 0), Math.max(d2[0], 0), Math.max(d1[1], 0), Math.max(d2[1], 0)];
-      o.avisos.push("Linga de 4 pernas em carga rígida: considerado que só 2 pernas (uma diagonal) carregam.");
-    } else {
-      var ef = Math.min(2, pontos.length);
-      T = angs.map(function (a) { return carga_kg / ef / Math.cos(a); });
-    }
-    pontos.forEach(function (pt, i) {
-      var g = angs[i] * 180 / Math.PI, comp = Math.sqrt(Math.pow(dist2(pt, hook), 2) + Math.pow(hook.z - pt.z, 2));
-      o.pernasDet.push({ ponto: pt, anguloVert: r2(g, 1), comprimento: r2(comp, 2), tracao_kg: r2(T[i], 1) });
-      if (T[i] > o.tracaoMax_kg) o.tracaoMax_kg = T[i];
-      if (g > o.anguloMax) o.anguloMax = g;
-    });
-    o.anguloMax = r2(o.anguloMax, 1);
-    if (o.anguloMax > ANG_MAX_VERT + 1e-9) { o.ok = false; o.bloqueios.push("Perna a " + br(o.anguloMax, 1) + "° da vertical: acima de 60° é proibido — lingas mais compridas ou balancim."); }
-    else if (o.anguloMax > 45 + 1e-9) o.avisos.push("Perna entre 45° e 60° da vertical: fator de uso da cinta cai de 1,4 para 1,0.");
-    return o;
-  }
-
-  /* acessório: a CMT marcada (por perna) × fator do modo de amarração ≥ tração */
-  function conferirAcessorio(tipo, cmt_kg, tracao_kg, modo) {
-    var fs = FS[tipo] || null, md = MODO_AMARRACAO[modo || "direto"] || MODO_AMARRACAO.direto;
-    var o = { tipo: tipo, fs: fs ? fs.fs : null, fonteFs: fs ? fs.fonte : "", cmt_kg: num(cmt_kg), modo: md.rotulo, fatorModo: md.f, tracao_kg: r2(tracao_kg, 1), ok: false, motivo: "" };
-    o.rupturaMin_kg = fs ? r2(tracao_kg * fs.fs, 0) : null;
-    if (!(o.cmt_kg > 0)) { o.motivo = "CMT não informada (está na etiqueta/plaqueta do acessório)"; return o; }
-    o.cmtEfetiva_kg = r2(o.cmt_kg * (tipo === "cinta" ? md.f : 1), 1);
-    o.util = tracao_kg / o.cmtEfetiva_kg;
-    o.ok = o.util <= 1 + 1e-9;
-    if (!o.ok) o.motivo = "tração de " + br(tracao_kg, 0) + " kg acima da CMT efetiva de " + br(o.cmtEfetiva_kg, 0) + " kg";
-    return o;
-  }
-
-  /* ======================= VENTO — NBR 6123 ======================= */
-  function classeVento(maiorDim) { return maiorDim > 50 ? "C" : maiorDim > 20 ? "B" : "A"; }
-  function S2(cat, classe, z) {
-    var c = S2_TAB[cat]; if (!c) return null;
-    var bp = c[classe]; if (!bp) return null;
-    var zz = Math.min(Math.max(z, 0), c.zg);
-    return bp[0] * FR[classe] * Math.pow(zz / 10, bp[1]);
-  }
-  function S3(grupo, edicao) { var t = S3_TAB[String(edicao || "2023")] || S3_TAB["2023"]; return t[grupo] != null ? t[grupo] : null; }
-
-  /* p: { V0, S1, cat, grupo, edicao, z (altura da carga, m), area (m², maior face), Ca, carga_kg,
-          vLim (limite de operação do fabricante, m/s, no gancho/ponta), vPrev10 (rajada prevista a 10 m, m/s), maiorDim } */
-  function vento(p) {
-    p = p || {};
-    var o = { ok: true, bloqueios: [], avisos: [], memoria: [] };
-    var cat = p.cat || "III", classe = p.classe || classeVento(num(p.maiorDim) || 0), z = Math.max(num(p.z) || 0, 10);
-    // ⚠ abaixo de 10 m adota-se o vento a 10 m: S2 menor que o de referência reduziria o vento previsto (contra a segurança)
-    o.cat = cat; o.classe = classe; o.z = r2(z, 2);
-    o.s2 = S2(cat, classe, z); o.s2_10 = S2(cat, classe, 10);
-    o.Ca = num(p.Ca) || PREMISSAS.Ca;
-    o.area = num(p.area) || 0;
-    var W = (num(p.carga_kg) || 0) * G;
-    /* rajada de projeto do local (V0·S1·S2·S3) — referência de clima, não condição de operação */
-    if (num(p.V0) > 0) {
-      o.V0 = +p.V0; o.S1 = num(p.S1) || 1.0; o.grupo = +p.grupo || 5; o.edicao = String(p.edicao || "2023"); o.S3 = S3(o.grupo, o.edicao);
-      o.Vk = o.V0 * o.S1 * o.s2 * o.S3; o.q = 0.613 * o.Vk * o.Vk; o.Fk_N = o.q * o.Ca * o.area;
-      o.memoria.push("Vk = V0·S1·S2·S3 = " + br(o.V0, 1) + " × " + br(o.S1, 2) + " × " + br(o.s2, 3) + " × " + br(o.S3, 2) + " = " + br(o.Vk, 2) + " m/s (NBR 6123:" + o.edicao + ")");
-      o.memoria.push("q = 0,613·Vk² = " + br(o.q, 0) + " N/m²; força de projeto na carga = q·Ca·A = " + br(o.q, 0) + " × " + br(o.Ca, 2) + " × " + br(o.area, 2) + " = " + br(o.Fk_N / 1000, 2) + " kN");
-    } else o.avisos.push("V0 não informado: leia no mapa de isopletas da NBR 6123 pela coordenada da obra (o software não tem tabela por cidade).");
-    /* operação: vento previsto a 10 m levado à altura da carga pelo mesmo perfil S2 */
-    var vLim = num(p.vLim);
-    if (!(vLim > 0)) { o.ok = false; o.bloqueios.push("Limite de vento de operação do fabricante não informado (manual/tabela do equipamento)."); }
-    else {
-      o.vLim = vLim; o.qLim = 0.613 * vLim * vLim; o.FLim_N = o.qLim * o.Ca * o.area;
-      o.anguloLim = W > 0 ? Math.atan(o.FLim_N / W) * 180 / Math.PI : null;
-      o.memoria.push("No limite de " + br(vLim, 1) + " m/s: q = " + br(o.qLim, 1) + " N/m², força lateral na carga = " + br(o.FLim_N, 0) + " N" +
-        (o.anguloLim != null ? " (desvio do cabo ≈ " + br(o.anguloLim, 1) + "°)" : ""));
-    }
-    if (num(p.vPrev10) > 0 && o.s2 && o.s2_10) {
-      o.vPrev10 = +p.vPrev10; o.vPrevZ = o.vPrev10 * o.s2 / o.s2_10;
-      o.memoria.push("Previsto: " + br(o.vPrev10, 1) + " m/s a 10 m → " + br(o.vPrevZ, 1) + " m/s a " + br(z, 1) + " m (S2(z)/S2(10), categoria " + cat + ", classe " + classe + ")");
-      if (vLim > 0 && o.vPrevZ > vLim + 1e-9) { o.ok = false; o.bloqueios.push("Vento previsto na altura da carga (" + br(o.vPrevZ, 1) + " m/s) acima do limite do fabricante (" + br(vLim, 1) + " m/s): não içar."); }
-    }
-    if (W > 0 && o.area > 0) {
-      o.areaPorT = o.area / (W / G / 1000);
-      o.avisos.push("Área exposta de " + br(o.areaPorT, 2) + " m² por tonelada: o limite de vento da tabela pressupõe uma área de referência — carga leve e grande (painel, vidro) pode exigir limite menor (manual do equipamento).");
-    }
-    o.avisos.push("Vento medido no anemômetro do equipamento antes e durante o içamento manda sobre qualquer previsão.");
-    return o;
-  }
-
-  /* ======================= TEMPO ======================= */
-  /* sobe, gira, posiciona, solta, volta. p: {altura_m, giro_graus, tempo:{...}} */
-  function tempo(p) {
-    p = p || {};
-    var t = prem({ tempo: p.tempo }).tempo, H = Math.max(num(p.altura_m) || 0, 0), giro = Math.abs(num(p.giro_graus) || 0) % 360;
-    if (giro > 180) giro = 360 - giro;
-    var subir = t.vIcar_m_min > 0 ? H / t.vIcar_m_min : 0, girar = t.giro_rpm > 0 ? (giro / 360) / t.giro_rpm : 0;
-    var etapas = [
-      { rotulo: "amarrar e içamento de teste", min: t.amarrar_min },
-      { rotulo: "subir " + br(H, 1) + " m", min: subir },
-      { rotulo: "girar " + br(giro, 0) + "°", min: girar },
-      { rotulo: "posicionar e fixar", min: t.posicionar_min },
-      { rotulo: "soltar a carga", min: t.soltar_min },
-      { rotulo: "voltar o gancho", min: subir + girar }
-    ];
-    var total = 0; etapas.forEach(function (e) { e.min = r2(e.min, 1); total += e.min; });
-    return { etapas: etapas, total_min: r2(total, 1), premissas: t };
-  }
-
-  /* ======================= AVALIAÇÃO DE UM IÇAMENTO ======================= */
-  /* ic: { pecas:[{uid,nome,kg,ok,estimado,motivo}], geos:[...], pos:{x,y,z}, coleta:{x,y,z}|null, modo:"1"|"2"|"4",
-           premissas, acessorios, moitao_kg, lingas:{tipo,cmt_kg,modo,anguloAlvo,alturaLingas_m}, manilha_cmt_kg,
-           flags:{redeEletrica, doisEquipamentos, geometriaComplexa, sobreLinhas}, vento:{...} }
-     eq: equipamento (catálogo ou informado) */
-  function avaliar(ic, eq) {
-    var p = prem(ic && ic.premissas);
-    var o = { status: "pendente", bloqueios: [], avisos: [], criticoPor: [] };
-    var c = carga(ic.pecas, { contingenciaPct: p.contingenciaPct, fatorDinamico: p.fatorDinamico, acessorios: ic.acessorios,
-      moitao_kg: ic.moitao_kg != null ? ic.moitao_kg : (eq && eq.moitao_kg != null ? eq.moitao_kg : null) });
-    o.carga = c; o.bloqueios = o.bloqueios.concat(c.bloqueios); o.avisos = o.avisos.concat(c.avisos);
-    var geo = geometria(ic.geos); o.geo = geo;
-    var pts = pontosIcamento(geo, ic.modo || "1"); o.pontos = pts;
-    var L = lingas(geo, pts, c.total_kg || 0, ic.lingas || {}); o.lingas = L;
-    o.bloqueios = o.bloqueios.concat(L.bloqueios); o.avisos = o.avisos.concat(L.avisos);
-    /* posição → raio e altura */
-    if (!ic.pos || !geo) o.bloqueios.push(!geo ? "Sem geometria das peças." : "Marque no projeto a posição do equipamento (centro de giro).");
-    else {
-      o.raioDestino = dist2(ic.pos, geo.cg);
-      /* sem coleta marcada: a carroceria do munck / o lado oposto do guindaste — e o plano diz que é suposição */
-      if (!ic.coleta && eq) {
-        var ctmp = {}; for (var kc in ic) ctmp[kc] = ic[kc];
-        ctmp.coleta = coletaPadrao(eq, ic.pos, ic.rumo != null ? ic.rumo : rumoPadrao(ic.pos, geo.cg), geo);
-        o.coletaPadrao = ctmp.coleta;
-        o.avisos.push("Coleta não marcada: adotada " + (eq.tipo === "munck" ? "a carroceria do caminhão" : "o lado oposto do guindaste") + " — marque onde a peça estará (carreta, pátio) para o plano real.");
-        ic = ctmp;
-      }
-      o.raioColeta = ic.coleta ? dist2(ic.pos, ic.coleta) : null;
-      o.raio = Math.max(o.raioDestino, o.raioColeta || 0);
-      var zFundoNoDestino = geo.min.z, alturaCarga = geo.dz;
-      /* o gancho tem de passar a carga por cima do ponto de assentamento: fundo + folga + altura da carga + lingas */
-      o.alturaGancho = (zFundoNoDestino - (ic.pos.z || 0)) + p.folgaGancho_m + alturaCarga + (L.alturaLingas || 0);
-      o.giro = ic.coleta ? Math.abs(angulo(ic.pos, ic.coleta) - angulo(ic.pos, geo.cg)) * 180 / Math.PI : 0;
-      if (o.giro > 180) o.giro = 360 - o.giro;
-      o.isolamento = o.raio + Math.max(geo.dx, geo.dy) / 2 + p.isolamentoFolga_m;
-      /* a área isolada sobre a VIA PÚBLICA (ruas do mapa guardadas no plano): interdição com permissão do órgão de trânsito */
-      o.vias = viasAfetadas(ic.pos, o.isolamento, ic.vias, p);
-      o.vias.forEach(function (v) {
-        o.avisos.push("A área isolada (raio " + br(o.isolamento, 1) + " m) avança " + br(v.invasao, 1) + " m sobre " + v.rotulo + (v.larguraEstimada ? " (largura " + br(v.largura, 0) + " m estimada)" : "") +
-          ": interdição com permissão do órgão de trânsito do município (CTB art. 95), sinalização e horário de menor movimento.");
-      });
-    }
-    var tdm = ic.tandem && ic.tandem.eq2 && ic.tandem.pos2 ? ic.tandem : null;
-    /* ⚠ 2º equipamento escolhido SEM posição: não cai na conta de um guindaste só (que aprovaria a peça inteira sem querer) */
-    if (ic.tandem && ic.tandem.eq2 && !ic.tandem.pos2) { o.bloqueios.push("Tandem: marque no projeto onde fica o 2º equipamento."); o.criticoPor.push("içamento em tandem (dois equipamentos)"); }
-    if (!eq) o.bloqueios.push("Escolha o equipamento.");
-    else if (tdm && ic.pos && geo) {
-      /* TANDEM: cada equipamento pega UM ponto, na vertical; nada de "a peça inteira num guindaste só" */
-      /* a coleta só vale a MARCADA: a suposta ("lado oposto do guindaste") é a de um equipamento só */
-      var T = tandem({ carga_kg: c.total_kg, geo: geo, pontos: pts, eq1: eq, pos1: ic.pos, eq2: tdm.eq2, pos2: tdm.pos2, alturaGancho: o.alturaGancho, premissas: ic.premissas,
-        coleta: o.coletaPadrao ? null : ic.coleta });
-      o.tandem = T; o.bloqueios = o.bloqueios.concat(T.bloqueios); o.avisos = o.avisos.concat(T.avisos);
-      o.criticoPor.push("içamento em tandem (dois equipamentos)");
-      if (T.lados.length === 2) {
-        o.cap = T.lados[0].capObj; o.util = Math.max(T.lados[0].util, T.lados[1].util);
-        if (T.reprovado) o.reprovado = T.reprovado;
-        /* as lingas: uma por gancho, vertical — a tração é a parte de cada guindaste */
-        L = { pernas: 2, ok: true, alturaLingas: L.alturaLingas, gancho: T.lados[0].gancho, pernasDet: T.lados.map(function (l) { return { ponto: l.pt, rotulo: l.ponto, anguloVert: 0, comprimento: null, tracao_kg: l.carga_kg }; }),
-          tracaoMax_kg: Math.max(T.lados[0].carga_kg, T.lados[1].carga_kg), anguloMax: 0, bloqueios: [], avisos: ["Tandem: cada gancho na vertical do seu ponto — a linga de cada lado trabalha a parte do seu guindaste."] };
-        o.lingas = L;
-      }
-    }
-    else if (o.raio != null) {
-      var cap = capacidade(eq, o.raio, o.alturaGancho, p); o.cap = cap;
-      o.avisos = o.avisos.concat(cap.avisos || []);
-      if (!cap.ok) o.bloqueios.push("Equipamento não atende: " + cap.motivo + ".");
-      else if (c.total_kg != null) {
-        o.util = c.total_kg / cap.cap_kg;
-        if (o.util > 1 + 1e-9) o.reprovado = "carga de " + br(c.total_kg, 0) + " kg acima da capacidade de " + br(cap.cap_kg, 0) + " kg (" + br(o.util * 100, 1) + " %)";
-        else if (o.util > CRITICO_UTIL) o.criticoPor.push("utilização de " + br(o.util * 100, 1) + " % da tabela (> 80 %)");
-      }
-    }
-    if (c.total_kg > CRITICO_KG) o.criticoPor.push("carga acima de 10 t");
-    var f = ic.flags || {};
-    if (f.redeEletrica) o.criticoPor.push("perto de rede elétrica");
-    if (f.doisEquipamentos && !ic.tandem) o.criticoPor.push("dois ou mais equipamentos");
-    if (f.geometriaComplexa) o.criticoPor.push("geometria complexa");
-    if (f.sobreLinhas) o.criticoPor.push("sobre linhas ou equipamentos em operação");
-    /* acessórios */
-    var lg = ic.lingas || {};
-    o.acLinga = conferirAcessorio(lg.tipo || "cinta", lg.cmt_kg, L.tracaoMax_kg, lg.modo);
-    o.acManilha = conferirAcessorio("manilha", ic.manilha_cmt_kg, L.tracaoMax_kg);
-    if (!o.acLinga.ok) o.bloqueios.push("Linga: " + o.acLinga.motivo + ".");
-    if (!o.acManilha.ok && (ic.manilha_cmt_kg != null || pts.length > 1)) o.bloqueios.push("Manilha: " + o.acManilha.motivo + ".");
-    /* vento */
-    if (ic.vento) {
-      var vw = {}; for (var k in ic.vento) vw[k] = ic.vento[k];
-      if (geo) {
-        if (vw.z == null) vw.z = o.alturaGancho != null ? o.alturaGancho : geo.max.z + (L.alturaLingas || 0);
-        if (vw.area == null) vw.area = Math.max(geo.dx * geo.dy, geo.dx * geo.dz, geo.dy * geo.dz);
-        if (vw.maiorDim == null) vw.maiorDim = Math.max(geo.dx, geo.dy, geo.dz);
-      }
-      if (vw.carga_kg == null) vw.carga_kg = c.total_kg;
-      if (vw.vLim == null && eq && eq.vento_ms) vw.vLim = eq.vento_ms;
-      o.vento = vento(vw);
-      o.bloqueios = o.bloqueios.concat(o.vento.bloqueios);
-    } else o.bloqueios.push("Vento não verificado.");
-    /* O ENTORNO MUDOU depois de o caminho ser verificado (Gestao._icarEntornoMudou zera a verificação e marca ic.caminhoVelho): a velha não vale
-       e a nova ainda não existe — pendência, nunca verde. Some quando a pessoa roda "Verificar o caminho" de novo. */
-    if (ic.caminhoVelho && !ic.colisao) o.caminhoVelho = true;
-    if (ic.caminhoVelho && !ic.colisao) o.bloqueios.push("O entorno mudou depois da última verificação do caminho: rode \"Verificar o caminho\" de novo.");
-    /* choques no caminho (js/icarcolisao.js, conferido no 3D): choque ou zona da NR-10 = bloqueio; rede elétrica perto = crítico */
-    if (ic.colisao && ic.colisao.resumo) {
-      ic.colisao.resumo.forEach(function (r) {
-        var onde = "em " + br(r.primeiro * 100, 0) + " % do caminho";
-        if (r.tipo === "choque") o.bloqueios.push("Choque no caminho: " + r.quem + " × " + r.contra + " (" + onde + ").");
-        else if (r.tipo === "zona-de-risco" || r.tipo === "zona-controlada") o.bloqueios.push("Rede elétrica: " + r.quem + " entra na " + (r.tipo === "zona-de-risco" ? "zona de RISCO" : "zona controlada") + " da NR-10 de " + r.contra + " (" + onde + ", a " + br(r.menor, 2) + " m).");
-        else if (r.tipo === "folga") o.avisos.push("Folga pequena no caminho: " + r.quem + " a " + br(r.menor, 2) + " m de " + r.contra + " (" + onde + "; folga mínima " + br(ic.colisao.folga, 2) + " m).");
-      });
-      if (ic.colisao.resumo.some(function (r) { return /^zona/.test(r.tipo); })) o.criticoPor.push("perto de rede elétrica (dentro das zonas da NR-10 no caminho)");
-    }
-    /* VISÃO DO OPERADOR (conferida no 3D, js/icarcolisao.js visada): sem visão do ponto de assentamento a NR-18 manda sinaleiro —
-       não bloqueia, OBRIGA (o plano diz quem e onde; a conferência "sinaleiro presente" deixa de ser opcional) */
-    if (ic.visada) {
-      o.visada = ic.visada;
-      if (ic.visada.livre === false) { o.sinaleiroObrigatorio = true; o.avisos.unshift("O operador NÃO vê o ponto de assentamento (a visada da cabine passa por " + ((ic.visada.por || {}).nome || "uma peça") + ", a " + br(ic.visada.distOlho, 1) + " m dele): SINALEIRO obrigatório (NR-18 18.10.1.30), com rádio e posição que veja o ponto e o operador."); }
-    }
-    /* sapata em área proibida = bloqueio (o plano não libera) */
-    if (eq && ic.pos && ic.proibidoApoiar && ic.proibidoApoiar.length) {
-      o.proibidas = sapatasProibidas(layoutEquip(eq, ic.pos, ic.rumo != null ? ic.rumo : rumoPadrao(ic.pos, geo && geo.cg)), ic.proibidoApoiar);
-      o.proibidas.forEach(function (s) { o.bloqueios.push("Sapata " + s.nome + " dentro de área onde não se pode apoiar (" + s.motivo + ") — mude a posição ou o rumo do equipamento."); });
-    }
-    o.tempo = tempo({ altura_m: o.alturaGancho || 0, giro_graus: o.giro || 0, tempo: p.tempo });
-    o.premissas = p;
-    o.status = o.reprovado ? "reprovado" : o.bloqueios.length ? "pendente" : o.criticoPor.length ? "critico" : "aprovado";
-    return o;
-  }
-  /* "TKA 12.700" e não "TKA TKA 12.700" */
-  function nomeEq(eq) {
-    if (!eq) return "";
-    var f = String(eq.fabricante || ""), m = String(eq.modelo || "");
-    return f && m.toLowerCase().indexOf(f.toLowerCase()) === 0 ? m : (f ? f + " " : "") + m;
-  }
-  function angulo(a, b) { return Math.atan2(b.y - a.y, b.x - a.x); }
-
-  /* os equipamentos do catálogo que atendem, do menor para o maior.
-     ⚠ Ordena pelo PORTE (capacidade máxima), não pela utilização: o "melhor" é
-       o menor que atende com folga — o que chega na obra, cabe no acesso e custa menos. */
-  function melhores(catalogo, carga_kg, R, H, p) {
-    var out = [];
-    (catalogo || []).forEach(function (eq) {
-      var cap = capacidade(eq, R, H, p);
-      if (!cap.ok) return;
-      /* o moitão do próprio equipamento quando o catálogo traz; senão o informado no içamento (mesma carga do cartão) */
-      var moP = p && p.moitaoPadrao_kg != null ? +p.moitaoPadrao_kg : null;
-      var mo = eq.moitao_kg != null ? eq.moitao_kg : (moP != null ? moP : 0), tot = carga_kg + mo, u = tot / cap.cap_kg;
-      if (u > 1 + 1e-9) return;
-      out.push({ eq: eq, cap: cap, util: u, critico: u > CRITICO_UTIL, moitaoConhecido: eq.moitao_kg != null || moP != null, porte: porte(eq) });
-    });
-    out.sort(function (a, b) { return (a.critico - b.critico) || (a.porte - b.porte) || (a.util - b.util); });
-    return out;
-  }
-
-  /* ======================= DOCUMENTOS E LIBERAÇÃO (NR-18) ======================= */
-  var DOCUMENTOS = [
-    { id: "plano-assinado", rotulo: "Plano de cargas assinado por profissional legalmente habilitado (no PGR)", ref: "NR-18 18.10.1.16", obrig: true },
-    { id: "art", rotulo: "ART do plano de içamento", ref: "Lei 6.496/1977 (CONFEA) — a NR-18 exige o profissional habilitado", obrig: false },
-    { id: "ar-pt", rotulo: "Análise de risco (e permissão de trabalho, se o içamento não for rotineiro)", ref: "NR-18 18.10.1.18 / 18.10.1.19", obrig: true },
-    { id: "manutencao", rotulo: "Registros de manutenção e inspeção do equipamento (plano de manutenção)", ref: "NR-18 18.10.1.23; NR-12 12.11", obrig: true },
-    { id: "entrega-tecnica", rotulo: "Termo de entrega técnica do equipamento", ref: "NR-18 18.10.1.23; NR-12 12.11", obrig: true },
-    { id: "laudo", rotulo: "Laudo / inspeção do equipamento", ref: "NR-18 18.10.1.23", obrig: true, vence: true },
-    { id: "operador", rotulo: "Capacitação do operador (guindaste: 120 h, NR-18 Anexo I)", ref: "NR-18 18.10.1.23 / Anexo I", obrig: true, vence: true },
-    { id: "sinaleiro", rotulo: "Capacitação do sinaleiro/amarrador (16 h, reciclagem a cada 2 anos)", ref: "NR-18 18.10.1.23 / Anexo I", obrig: true, vence: true },
-    { id: "cnh", rotulo: "CNH do motorista compatível com o veículo", ref: "CTB", obrig: false, vence: true },
-    { id: "acessorios", rotulo: "Certificados dos acessórios (lingas, cintas, manilhas) com marcação indelével", ref: "NR-18 18.10.1.27", obrig: true },
-    { id: "aterramento", rotulo: "Laudo de aterramento (semestral)", ref: "NR-18 18.10.1.23", obrig: false, vence: true },
-    { id: "tabela-cabine", rotulo: "Tabela de cargas em português na cabine", ref: "NR-18 18.10.1.25e", obrig: true },
-    /* condicional: a liberação só cobra quando a área isolada de algum içamento avança sobre via pública (ver liberacao) */
-    { id: "interdicao-via", rotulo: "Autorização de interdição da via e sinalização (quando a área isolada avança sobre a rua ou o passeio)", ref: "CTB art. 95 (Lei 9.503/1997)", obrig: false }
-  ];
-  var CONFERENCIAS = [
-    { id: "isolamento", rotulo: "Área de operação isolada; ninguém sob a carga", ref: "NR-18 18.10.1.17e / 18.10.1.29" },
-    { id: "solo", rotulo: "Solo e apoio das patolas conferidos (estabilidade da máquina e do solo)", ref: "NR-18 18.10.1.20" },
-    { id: "nivel", rotulo: "Equipamento nivelado, patolas totalmente estendidas como na tabela usada", ref: "fabricante" },
-    { id: "inclinado", rotulo: "Sem içamento inclinado nem arrasto; carga totalmente desprendida", ref: "NR-18 18.10.1.29" },
-    { id: "fibra", rotulo: "Sem cordas de fibra natural", ref: "NR-18 18.10.1.29" },
-    { id: "clima", rotulo: "Clima adequado (vento no anemômetro abaixo do limite, sem chuva forte/raios)", ref: "NR-18 18.10.1.29" },
-    { id: "dispositivos", rotulo: "Limitadores de carga/momento, anemômetro e trava do gancho funcionando", ref: "NR-18 18.10.1.24 / 18.10.1.26" },
-    { id: "sinaleiro-presente", rotulo: "Sinaleiro presente quando o operador não vê a carga", ref: "NR-18 18.10.1.30" },
-    { id: "interferencias", rotulo: "Interferências (rede elétrica, outros equipamentos) identificadas no croqui", ref: "NR-18 18.10.1.17d / 18.10.1.22" }
-  ];
-
-  /* liberação do plano: tudo verificado e documentos obrigatórios OK — ou a PORTA:
-     liberar com pendência, registrando quem, quando e por quê (toda trava precisa de porta). */
-  /* quando = o dia de referência (AAAA-MM-DD: o 1º içamento, ou hoje). ⚠ Documento que VENCE (capacitação, laudo, CNH…) marcado
-     "ok" mas vencido NESSE dia é pendência — o "ok" foi dado quando ainda valia. Perto de vencer (30 dias) só avisa. */
-  /* VIAS AFETADAS pela área isolada: círculo (centro de giro, raio de isolamento) contra a faixa de cada via (linha do eixo ± meia
-     largura). Largura do mapa quando há; senão pela classe da via (premissa larguraVia_m) — e a frase diz que é estimada. */
-  function classeVia(tipo) {
-    var t = String(tipo || "");
-    if (/^(footway|pedestrian|path|steps|cycleway)$/.test(t)) return "pedestre";
-    if (/^(primary|secondary|trunk|motorway)(_link)?$/.test(t)) return "arterial";
-    if (/^tertiary(_link)?$/.test(t)) return "coletora";
-    return "local";
-  }
-  function viasAfetadas(pos, raioIso, vias, pp) {
-    var out = [], larg = (pp && pp.larguraVia_m) || PREMISSAS.larguraVia_m;
-    if (!pos || !(raioIso > 0)) return out;
-    (vias || []).forEach(function (v) {
-      var pts = v && v.pontos; if (!pts || pts.length < 2) return;
-      var d = Infinity;
-      for (var i = 1; i < pts.length; i++) {
-        var ax = +pts[i - 1][0], ay = +pts[i - 1][1], bx = +pts[i][0], by = +pts[i][1], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
-        var u = l > 0 ? Math.max(0, Math.min(1, ((pos.x - ax) * dx + (pos.y - ay) * dy) / l)) : 0, ex = ax + u * dx - pos.x, ey = ay + u * dy - pos.y;
-        d = Math.min(d, Math.sqrt(ex * ex + ey * ey));
-      }
-      var cls = classeVia(v.tipo), w = +v.largura > 0 ? +v.largura : larg[cls], inv = raioIso + w / 2 - d;
-      if (inv > 0) out.push({ nome: v.nome || "", tipo: v.tipo || "", classe: cls, largura: w, larguraEstimada: v.larguraEstimada === true || !(+v.largura > 0), distancia: r2(d, 2), invasao: r2(Math.min(inv, raioIso + w / 2), 2),
-        rotulo: (cls === "pedestre" ? "o passeio" : "a via") + (v.nome ? " " + v.nome : " sem nome no mapa") });
-    });
-    return out;
-  }
-
-  /* ACESSO DO EQUIPAMENTO À OBRA (ESPEC §II.14): o caminho até a posição contra as medidas do equipamento.
-     f = ficha montada (js/icarficha.js: comprimento, largura, altura, eixos, taraCaminhao_kg, guindasteMassa_kg);
-     a = plano.acesso (o que a pessoa mediu no caminho + o que o fabricante informa: raio de curva, rampa, peso).
-     ⚠ Nada inventado: sem o número de um dos lados, o item fica "sem" e a frase diz o que falta. Peso por eixo = peso ÷ eixos
-       (distribuição igual) e a frase diz que é estimado. */
-  function acesso(f, a, premissas) {
-    var pp = prem(premissas), it = [], bloq = [], av = [];
-    f = f || {}; a = a || {};
-    function n(v) { return v == null || v === "" || !isFinite(+v) ? null : +v; }
-    function item(id, rot, estado, texto) { it.push({ id: id, rotulo: rot, estado: estado, texto: texto }); if (estado === "falha") bloq.push(texto); else if (estado === "atencao") av.push(texto); }
-    var L = n(a.larguraEquip_m) != null ? n(a.larguraEquip_m) : n(f.largura), H = n(a.alturaEquip_m) != null ? n(a.alturaEquip_m) : n(f.altura);
-    var Lp = n(a.largura_m), Hp = n(a.alturaLivre_m);
-    if (L == null || Lp == null) item("largura", "Largura da passagem", "sem", L == null ? "Largura do equipamento desconhecida: informe (ficha do fabricante ou CRLV)." : "Informe a largura da passagem mais estreita do caminho (portão, rua, rampa).");
-    else { var need = L + 2 * pp.acessoFolgaLateral_m;
-      item("largura", "Largura da passagem", Lp + 1e-9 >= need ? "ok" : "falha", Lp + 1e-9 >= need ? "Passa: " + br(L, 2) + " m de equipamento em " + br(Lp, 2) + " m de passagem (folga de " + br(pp.acessoFolgaLateral_m, 2) + " m de cada lado)."
-        : "Não passa: o equipamento tem " + br(L, 2) + " m e a passagem " + br(Lp, 2) + " m — precisa de " + br(need, 2) + " m com " + br(pp.acessoFolgaLateral_m, 2) + " m de folga de cada lado."); }
-    if (H == null || Hp == null) item("altura", "Altura livre", "sem", H == null ? "Altura do equipamento em transporte desconhecida: informe (ficha do fabricante ou CRLV)." : "Informe a altura livre mais baixa do caminho (fio, marquise, viga do portão).");
-    else { var needH = H + pp.acessoFolgaAltura_m;
-      item("altura", "Altura livre", Hp + 1e-9 >= needH ? "ok" : "falha", Hp + 1e-9 >= needH ? "Passa: " + br(H, 2) + " m de altura sob " + br(Hp, 2) + " m livres." :
-        "Não passa por baixo: o equipamento tem " + br(H, 2) + " m e o vão livre " + br(Hp, 2) + " m — precisa de " + br(needH, 2) + " m. Se o obstáculo é fio energizado, vale a zona da NR-10 (cadastre a rede).") ; }
-    var Rq = n(a.raioCurvaEquip_m), Rp = n(a.raioCurva_m);
-    if (Rq == null || Rp == null) item("curva", "Raio de curva", "sem", "Não conferido: informe o raio de curva do equipamento (ficha do fabricante) e o da curva mais fechada do caminho.");
-    else item("curva", "Raio de curva", Rq <= Rp + 1e-9 ? "ok" : "falha", Rq <= Rp + 1e-9 ? "Faz a curva: raio do equipamento " + br(Rq, 1) + " m na curva de " + br(Rp, 1) + " m." : "Não faz a curva: o equipamento precisa de " + br(Rq, 1) + " m de raio e a curva tem " + br(Rp, 1) + " m.");
-    var Ip = n(a.rampa_pct), Iq = n(a.rampaMaxEquip_pct);
-    if (Ip == null) item("rampa", "Rampa", "sem", "Informe a rampa mais forte do caminho (%), se houver.");
-    else if (Iq != null) item("rampa", "Rampa", Ip <= Iq + 1e-9 ? "ok" : "falha", Ip <= Iq + 1e-9 ? "Sobe: rampa de " + br(Ip, 1) + " % para " + br(Iq, 1) + " % do fabricante." : "Rampa de " + br(Ip, 1) + " % acima dos " + br(Iq, 1) + " % que o fabricante admite.");
-    else item("rampa", "Rampa", Ip >= pp.acessoRampaAviso_pct ? "atencao" : "ok", Ip >= pp.acessoRampaAviso_pct ? "Rampa de " + br(Ip, 1) + " %: confira com a locadora ou o fabricante (aderência e frenagem com o equipamento)." : "Rampa de " + br(Ip, 1) + " %.");
-    var peso = n(a.pesoTotal_t) != null ? n(a.pesoTotal_t) * 1000 : (n(f.taraCaminhao_kg) != null && n(f.guindasteMassa_kg) != null ? n(f.taraCaminhao_kg) + n(f.guindasteMassa_kg) : null);
-    var eixos = n(a.eixos) != null ? n(a.eixos) : n(f.eixos), lim = n(a.cargaEixo_t);
-    if (lim == null) item("eixo", "Carga por eixo no caminho", "sem", "Se o caminho passa por laje, ponte ou pavimento com limite, informe a carga máxima por eixo (t).");
-    else if (peso == null || !(eixos > 0)) item("eixo", "Carga por eixo no caminho", "sem", "Para conferir o limite de " + br(lim, 1) + " t por eixo, informe o peso total do equipamento (ficha/CRLV)" + (eixos > 0 ? "." : " e o número de eixos."));
-    else { var pe = peso / eixos / 1000, est = " (estimada: " + br(peso / 1000, 1) + " t ÷ " + eixos + " eixos, distribuição igual)";
-      item("eixo", "Carga por eixo no caminho", pe > lim + 1e-9 ? "falha" : pe >= pp.acessoEixoAtencao * lim ? "atencao" : "ok",
-        pe > lim + 1e-9 ? "Carga por eixo de " + br(pe, 1) + " t" + est + " acima do limite de " + br(lim, 1) + " t do caminho." : "Carga por eixo de " + br(pe, 1) + " t" + est + " para " + br(lim, 1) + " t do caminho" + (pe >= pp.acessoEixoAtencao * lim ? " — perto do limite: confirme a pesagem por eixo." : ".")); }
-    return { itens: it, bloqueios: bloq, avisos: av, conferidos: it.filter(function (x) { return x.estado !== "sem"; }).length };
-  }
-
-  /* TANDEM — dois equipamentos numa peça (ESPEC §II.14). Pontos A (1º equipamento) e B (2º); a carga se reparte pela alavanca
-     do CG entre eles; com o CG incerto (premissa) cada lado recebe a sua PIOR parte. Cada um na própria tabela, no próprio raio,
-     até tandemFator (premissa). CG fora do segmento AB = a peça vira: bloqueia. */
-  function tandem(t) {
-    var pp = prem(t.premissas), o = { ok: true, bloqueios: [], avisos: [], lados: [], reprovado: null, reparticao: null };
-    var A = t.pontos && t.pontos[0], B = t.pontos && t.pontos[1], g = t.geo;
-    if (!A || !B || (t.pontos.length !== 2)) { o.ok = false; o.bloqueios.push("Tandem: use 2 pontos de içamento (amarração em 2 pontos) — cada equipamento pega um."); return o; }
-    var Lb = dist2(A, B); if (!(Lb > 0.1)) { o.ok = false; o.bloqueios.push("Tandem: os 2 pontos estão juntos demais."); return o; }
-    var s = ((g.cg.x - A.x) * (B.x - A.x) + (g.cg.y - A.y) * (B.y - A.y)) / (Lb * Lb);
-    if (s < 0 || s > 1) { o.ok = false; o.bloqueios.push("Tandem: o centro de gravidade fica FORA dos dois pontos — um equipamento levaria mais que a peça inteira e o outro seria puxado para cima (a peça vira). Mude os pontos."); return o; }
-    var d = (+pp.tandemIncertezaCG_pct || 0) / 100, sMin = Math.max(0, s - d), sMax = Math.min(1, s + d), W = +t.carga_kg || 0;
-    o.reparticao = { s: r2(s, 4), incerteza_pct: +pp.tandemIncertezaCG_pct, A: r2(1 - s, 4), B: r2(s, 4) };
-    var lados = [{ ponto: "P1", eq: t.eq1, pos: t.pos1, gancho: A, F: W * (1 - sMin) }, { ponto: "P2", eq: t.eq2, pos: t.pos2, gancho: B, F: W * sMax }];
-    /* coleta MARCADA: a peça sai de lá com os mesmos pontos (translação do CG) — vale o MAIOR raio de cada lado, como no
-       içamento de um equipamento só. Sem coleta marcada, só a posição final (e o plano diz). */
-    var dC = t.coleta ? { x: t.coleta.x - g.cg.x, y: t.coleta.y - g.cg.y } : null, zG = (+t.pos1.z || 0) + (+t.alturaGancho || 0);
-    lados.forEach(function (l, i) {
-      var Rd = dist2(l.pos, l.gancho), Rc = dC ? dist2(l.pos, { x: l.gancho.x + dC.x, y: l.gancho.y + dC.y }) : null, R = Math.max(Rd, Rc || 0);
-      var H = (+t.alturaGancho || 0) + ((+t.pos1.z || 0) - (+l.pos.z || 0)), cap = capacidade(l.eq, R, H, pp);
-      var lim = cap.ok ? cap.cap_kg * pp.tandemFator : null, util = lim ? l.F / lim : null;
-      o.lados.push({ ponto: l.ponto, equipamento: nomeEq(l.eq), raio: r2(R, 2), raioDestino: r2(Rd, 2), raioColeta: Rc != null ? r2(Rc, 2) : null,
-        gancho: { x: l.gancho.x, y: l.gancho.y, z: zG }, pt: { x: l.gancho.x, y: l.gancho.y, z: l.gancho.z }, pos: { x: l.pos.x, y: l.pos.y, z: +l.pos.z || 0 }, carga_kg: Math.round(l.F), cap_kg: cap.ok ? cap.cap_kg : null, limite_kg: lim != null ? Math.round(lim) : null, util: util != null ? r2(util, 4) : null, capObj: cap });
-      if (!cap.ok) { o.ok = false; o.bloqueios.push("Tandem, " + (i + 1) + "º equipamento: " + cap.motivo + "."); return; }
-      if (util > 1 + 1e-9 && !o.reprovado) o.reprovado = (i + 1) + "º equipamento do tandem levaria " + br(l.F, 0) + " kg no ponto " + l.ponto + ", acima de " + br(pp.tandemFator * 100, 0) + " % da tabela (" + br(lim, 0) + " kg de " + br(cap.cap_kg, 0) + " kg a " + br(R, 2) + " m)";
-    });
-    o.avisos.push("Tandem: repartição pelo CG entre os pontos (" + br((1 - s) * 100, 0) + " % / " + br(s * 100, 0) + " %), com o CG incerto em " + br(pp.tandemIncertezaCG_pct, 0) + " % — cada lado conferido na sua pior parte, até " + br(pp.tandemFator * 100, 0) + " % da tabela (premissas).");
-    if (!dC) o.avisos.push("Tandem: coleta não marcada — conferido só na posição final; marque onde a peça estará para conferir também a saída (os dois raios mudam juntos).");
-    o.avisos.push("Tandem: um sinaleiro só comanda os dois; movimentos lentos e sincronizados; cabos sempre na vertical (desvio joga carga de um para o outro); nada de girar os dois ao mesmo tempo sem plano para isso.");
-    return o;
-  }
-
-  function liberacao(plano, avaliacoes, quando, extra) {
-    var docs = (plano && plano.docs) || {}, conf = (plano && plano.conf) || {};
-    var falta = [], vencendo = [], semValidade = [], ref = /^\d{4}-\d{2}-\d{2}$/.test(String(quando || "")) ? String(quando) : "";
-    function dbr(x) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(x); return m ? m[3] + "/" + m[2] + "/" + m[1] : x; }
-    function dias(a, b) { return Math.round((Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 86400000); }
-    DOCUMENTOS.forEach(function (d) {
-      var r = docs[d.id] || {}, s = r.status, v = String(r.validade || "");
-      if (d.vence && s === "ok" && ref) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-          var dd = dias(v, ref);
-          if (dd < 0) { falta.push(d.rotulo + " — VENCIDO em " + dbr(v) + " (o içamento é em " + dbr(ref) + ")"); return; }
-          if (dd <= 30) vencendo.push(d.rotulo + " vence em " + dbr(v) + " (" + dd + " dia(s) depois do içamento)");
-        } else semValidade.push(d.rotulo);
-      }
-      if (d.obrig && s !== "ok" && s !== "na") falta.push(d.rotulo);
-    });
-    CONFERENCIAS.forEach(function (d) { var s = conf[d.id]; if (s !== "ok" && s !== "na") falta.push(d.rotulo); });
-    /* interdição: só cobra quando alguma área isolada avança sobre via — e aí é obrigatória (CTB art. 95) */
-    var vs = [];
-    (avaliacoes || []).forEach(function (a, i) { (a && a.vias || []).forEach(function (v) { var k = v.rotulo; if (vs.indexOf(k) < 0) vs.push(k); }); });
-    var di = docs["interdicao-via"] || {};
-    if (vs.length && di.status !== "ok") falta.push("Autorização de interdição da via (órgão de trânsito do município, CTB art. 95) — a área isolada avança sobre " + vs.join(", "));
-    /* o acesso que não passa (largura, altura, curva, rampa, eixo) é pendência do plano inteiro */
-    if (extra && extra.acesso && (extra.acesso.bloqueios || []).length) extra.acesso.bloqueios.forEach(function (b) { falta.push("Acesso do equipamento — " + b); });
-    var porIc = [];
-    (avaliacoes || []).forEach(function (a, i) { if (a && (a.status === "pendente" || a.status === "reprovado")) porIc.push((i + 1) + "º içamento: " + (a.reprovado || a.bloqueios[0] || a.status)); });
-    var reprovado = (avaliacoes || []).some(function (a) { return a && a.status === "reprovado"; });
-    var porta = plano && plano.liberacaoPorta;
-    return { liberado: !reprovado && !falta.length && !porIc.length, comPorta: !reprovado && !!(porta && porta.quem && porta.motivo) && (falta.length + porIc.length > 0),
-      reprovado: reprovado, faltaDocs: falta, pendIcamentos: porIc, porta: porta || null, vencendo: vencendo, semValidade: semValidade, referencia: ref };
-  }
-
-  /* passo a passo de um içamento (o texto que vai para o plano e para a obra) */
-  function passoAPasso(ic, a, eq) {
-    var s = [], nm = eq ? nomeEq(eq) : "equipamento";
-    s.push("Isolar a área de operação (raio de giro do equipamento e projeção da carga) e conferir que ninguém fica sob a carga.");
-    if (ic.pos) s.push("Posicionar o " + nm + " com o centro de giro em X " + br(ic.pos.x, 2) + " / Y " + br(ic.pos.y, 2) + "; patolas totalmente estendidas sobre placas de apoio, equipamento nivelado.");
-    s.push("Conferir o vento no anemômetro" + (a.vento && a.vento.vLim ? " (limite " + br(a.vento.vLim, 1) + " m/s)" : "") + " e os limitadores de carga/momento.");
-    s.push("Inspecionar lingas e manilhas (etiqueta legível, sem dano) — " + (a.lingas ? a.lingas.pernas : 1) + " perna(s)" + (a.lingas && a.lingas.alturaLingas ? ", ~" + br(a.lingas.alturaLingas, 2) + " m de altura do gancho ao topo da carga" : "") + ".");
-    var td = a.tandem && a.tandem.lados && a.tandem.lados.length === 2 ? a.tandem.lados : null;
-    if (td) {
-      s.push("Posicionar o 2º equipamento (" + td[1].equipamento + ") com o centro de giro em X " + br(td[1].pos.x, 2) + " / Y " + br(td[1].pos.y, 2) + "; patolas totalmente estendidas sobre placas de apoio, equipamento nivelado.");
-      s.push("Amarrar P1 (" + br(td[0].pt.x, 2) + "; " + br(td[0].pt.y, 2) + ") no gancho do 1º equipamento e P2 (" + br(td[1].pt.x, 2) + "; " + br(td[1].pt.y, 2) + ") no gancho do 2º — cada gancho na vertical do seu ponto.");
-      s.push("Um sinaleiro só comanda os dois equipamentos (rádio no mesmo canal); içar juntos, devagar, conferindo o nível da peça a cada parada.");
-      s.push("Levar a carga com os dois ao mesmo tempo: 1º a " + br(td[0].raio, 2) + " m de raio (" + br(td[0].carga_kg, 0) + " kg de " + br(td[0].limite_kg, 0) + " kg) e 2º a " + br(td[1].raio, 2) + " m (" + br(td[1].carga_kg, 0) + " kg de " + br(td[1].limite_kg, 0) + " kg), cabos sempre na vertical.");
-      s.push("Assentar, fixar provisoriamente (escora/travamento) e só então aliviar os dois ganchos juntos e soltar as lingas.");
-      s.push("Recolher os ganchos e liberar a área.");
-      return s;
-    }
-    if (a.pontos && a.pontos.length) s.push("Amarrar nos pontos " + a.pontos.map(function (p, i) { return "P" + (i + 1) + " (" + br(p.x, 2) + "; " + br(p.y, 2) + ")"; }).join(", ") + "; gancho na vertical do centro de gravidade.");
-    s.push("Içar poucos centímetros e parar: conferir estabilidade do equipamento, nivelamento da carga e amarração.");
-    if (a.raio != null) s.push("Subir até " + br(a.alturaGancho, 2) + " m de gancho" + (a.giro ? ", girar " + br(a.giro, 0) + "°" : "") + " e levar a carga ao raio de " + br(a.raio, 2) + " m com movimentos suaves, guiada por cabo-guia.");
-    s.push("Assentar, fixar provisoriamente (escora/travamento) e só então aliviar e soltar as lingas.");
-    s.push("Recolher o gancho e liberar a área.");
-    return s;
-  }
-
-  /* ======================= CROQUI EM PLANTA (o mesmo desenho no PDF, no DXF e no IFC) ======================= */
-  /* o caminhão no chão, no MESMO arranjo do 3D (bim.js icDesenhar): munck com o giro logo atrás da cabine e
-     patolas no giro e na traseira; guindaste com o giro no meio da base das patolas.
-     ⚠ ILUSTRATIVO no tamanho do caminhão; patolas e alcance vêm do catálogo. */
-  function layoutEquip(eq, pos, rumoGraus) {
-    eq = eq || {};
-    var ehMunck = eq.tipo === "munck", dim = eq.dim_m || [], comp = +dim[0] || (ehMunck ? 8.5 : 12), larg = +dim[1] || 2.5;
-    var pat = eq.patolas_m || [], pLat = Math.max(+pat[pat.length - 1] || larg + 2, larg), pLong = ehMunck ? null : (+pat[0] || comp * 0.55);
-    var a = (+rumoGraus || 0) * Math.PI / 180, ax = { x: Math.cos(a), y: Math.sin(a) }, lt = { x: -Math.sin(a), y: Math.cos(a) };
-    function P(al, sd) { return { x: pos.x + ax.x * al + lt.x * sd, y: pos.y + ax.y * al + lt.y * sd }; }
-    function ret(a0, a1, s0, s1) { return [P(a0, s0), P(a1, s0), P(a1, s1), P(a0, s1)]; }
-    var o = { ehMunck: ehMunck, comp: comp, larg: larg, retangulos: [], sapatas: [], sapatasNomes: [] };
-    /* nome da sapata pelo lugar dela no caminhão: dianteira/traseira (cabine = frente) e direita/esquerda (olhando para a frente) */
-    function sap(al, sd, frente) { o.sapatas.push(P(al, sd)); o.sapatasNomes.push((frente ? "dianteira" : "traseira") + " " + (sd > 0 ? "esquerda" : "direita")); }
-    if (ehMunck) {
-      o.retangulos.push({ rotulo: "caminhão", pts: ret(-comp + 2.6, 2.8, -larg / 2, larg / 2) }, { rotulo: "cabine", pts: ret(0.7, 2.8, -larg / 2, larg / 2) });
-      [0.15, -comp + 2.9].forEach(function (al, i) { sap(al, -pLat / 2, i === 0); sap(al, pLat / 2, i === 0); });
-    } else {
-      /* ⚠ com a FICHA do fabricante (desenho de dimensões), as patolas ficam onde o PDF diz: o giro NÃO é o centro delas
-         (LTM 1030-2.1: 3,9155 m à frente, 2,3895 m atrás). Sem ficha, simétricas como antes. O 3D (js/bim.js, icGerar) usa os
-         mesmos números — planta, DXF, IFC e 3D têm de bater. */
-      var fb = eq.ficha || {}, aF = +fb.giroFrente_m > 0 ? +fb.giroFrente_m : pLong / 2, aT = +fb.giroTras_m > 0 ? +fb.giroTras_m : pLong / 2, cC = (aF - aT) / 2;
-      o.retangulos.push({ rotulo: "guindaste", pts: ret(cC - comp / 2, cC + comp / 2, -larg / 2, larg / 2) }, { rotulo: "cabine", pts: ret(cC + comp / 2 - 2.3, cC + comp / 2 - 0.1, -larg / 2, larg / 2) });
-      [-aT, aF].forEach(function (al, i) { sap(al, -pLat / 2, i === 1); sap(al, pLat / 2, i === 1); });
-    }
-    o.patolasLat = pLat; o.patolasLong = pLong;
-    return o;
-  }
-  /* ÁREAS ONDE NÃO SE PODE APOIAR (fossa, galeria, tubulação, laje sem escoramento) — ESPEC-ICAMENTO §II.4.3: sapata dentro =
-     bloqueio. Ponto no polígono por cruzamento de raio (motor: x, y em metros). areas = [{ poligono: [[x, y]…], motivo }] */
-  function dentroPoligono(pt, pol) {
-    var dentro = false;
-    for (var i = 0, j = pol.length - 1; i < pol.length; j = i++) {
-      var xi = +pol[i][0], yi = +pol[i][1], xj = +pol[j][0], yj = +pol[j][1];
-      if (((yi > pt.y) !== (yj > pt.y)) && (pt.x < (xj - xi) * (pt.y - yi) / ((yj - yi) || 1e-12) + xi)) dentro = !dentro;
-    }
-    return dentro;
-  }
-  function sapatasProibidas(lay, areas) {
-    var out = [];
-    (lay && lay.sapatas || []).forEach(function (s, k) {
-      (areas || []).forEach(function (ar) {
-        if (ar && ar.poligono && ar.poligono.length >= 3 && dentroPoligono(s, ar.poligono)) out.push({ k: k, nome: lay.sapatasNomes[k], motivo: ar.motivo || "área marcada" });
-      });
-    });
-    return out;
-  }
-  /* o OLHO do operador (motor): guindaste = cabina girando com a lança, de lado para ela, a olhoGuindaste_m do apoio; munck = de pé no
-     comando ao lado do caminhão, a olhoMunck_m. alvo = o ponto de assentamento. Tudo premissa (PREMISSAS), impresso no plano. */
-  function pontoOlho(eq, pos, alvo, p) {
-    p = prem(p);
-    if (!pos || !alvo) return null;
-    var dx = alvo.x - pos.x, dy = alvo.y - pos.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, lx = -uy, ly = ux;
-    var munck = eq && eq.tipo === "munck", lat = p.olhoLateral_m;
-    return { x: pos.x + lx * lat, y: pos.y + ly * lat, z: (+pos.z || 0) + (munck ? p.olhoMunck_m : p.olhoGuindaste_m) };
-  }
-  /* rumo padrão: o caminhão de lado para a carga (eixo perpendicular ao raio) */
-  function rumoPadrao(pos, cg) { return pos && cg ? (Math.atan2(cg.y - pos.y, cg.x - pos.x) * 180 / Math.PI + 90) : 0; }
-  /* onde a peça está antes de subir, quando ninguém marcou: no munck, a carroceria (2,6 m atrás
-     do giro, 1,35 m acima do chão); no guindaste, o lado oposto ao destino, no chão */
-  function coletaPadrao(eq, pos, rumoGraus, geo) {
-    if (!pos) return null;
-    if (eq && eq.tipo === "munck") {
-      var a = (+rumoGraus || 0) * Math.PI / 180;
-      return { x: pos.x - Math.cos(a) * 2.6, y: pos.y - Math.sin(a) * 2.6, z: (+pos.z || 0) + 1.35 };
-    }
-    var cg = geo && geo.cg ? geo.cg : { x: pos.x + 1, y: pos.y }, dx = pos.x - cg.x, dy = pos.y - cg.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-    var r = Math.min(d, Math.max(0.8 * d, 4));
-    return { x: pos.x + dx / d * r, y: pos.y + dy / d * r, z: +pos.z || 0 };
-  }
-  /* 1 ponto para peça em pé (pilar), 4 para placa/painel deitado, 2 para viga/estaca/perfil */
-  function modoSugerido(geo) {
-    if (!geo) return "2";
-    var h = Math.max(geo.dx, geo.dy), m = Math.min(geo.dx, geo.dy);
-    if (geo.dz >= h * 0.9) return "1";
-    if (m >= 1.0 && h / m < 4) return "4";
-    return "2";
-  }
-
-  /* entidades do croqui (motor, planta): {tipo:'linha'|'circulo'|'texto', ..., camada} */
-  function croqui(itens) {
-    var E = [];
-    function L(a, b, c) { E.push({ tipo: "linha", a: a, b: b, camada: c }); }
-    function poly(pts, c) { for (var i = 0; i < pts.length; i++) L(pts[i], pts[(i + 1) % pts.length], c); }
-    function T(p, txt, h, c) { E.push({ tipo: "texto", p: p, txt: txt, h: h || 0.25, camada: c || "TEXTO" }); }
-    (itens || []).forEach(function (it, idx) {
-      var a = it.aval, eq = it.eq, pos = it.pos; if (!a || !pos) return;
-      var lay = layoutEquip(eq, pos, it.rumo != null ? it.rumo : rumoPadrao(pos, a.geo && a.geo.cg));
-      if (idx === 0 || !it.mesmaPosicao) {
-        lay.retangulos.forEach(function (r) { poly(r.pts, "EQUIPAMENTO"); });
-        lay.sapatas.forEach(function (s) { poly([{ x: s.x - 0.35, y: s.y - 0.35 }, { x: s.x + 0.35, y: s.y - 0.35 }, { x: s.x + 0.35, y: s.y + 0.35 }, { x: s.x - 0.35, y: s.y + 0.35 }], "PATOLAS"); });
-        L({ x: pos.x - 0.6, y: pos.y }, { x: pos.x + 0.6, y: pos.y }, "EQUIPAMENTO"); L({ x: pos.x, y: pos.y - 0.6 }, { x: pos.x, y: pos.y + 0.6 }, "EQUIPAMENTO");
-        T({ x: pos.x + 0.4, y: pos.y + 0.4 }, "CENTRO DE GIRO X " + br(pos.x, 2) + " Y " + br(pos.y, 2), 0.22);
-        if (eq && (eq.alcance_max_m || eq.raio_max_m)) E.push({ tipo: "circulo", c: pos, r: eq.alcance_max_m || eq.raio_max_m, camada: "ALCANCE" });
-      }
-      if (a.raio > 0) E.push({ tipo: "circulo", c: pos, r: a.raio, camada: "RAIO" });
-      if (a.isolamento > 0) E.push({ tipo: "circulo", c: pos, r: a.isolamento, camada: "ISOLAMENTO" });
-      if (a.geo) {
-        var g = a.geo;
-        poly([{ x: g.min.x, y: g.min.y }, { x: g.max.x, y: g.min.y }, { x: g.max.x, y: g.max.y }, { x: g.min.x, y: g.max.y }], "PECAS");
-        L(pos, { x: g.cg.x, y: g.cg.y }, "RAIO");
-        T({ x: (pos.x + g.cg.x) / 2, y: (pos.y + g.cg.y) / 2 + 0.25 }, "R=" + br(a.raio, 2) + "m", 0.25, "RAIO");
-        T({ x: g.max.x + 0.2, y: g.max.y + 0.2 }, (idx + 1) + " - " + (it.nome || "icamento") + " (" + br(a.carga && a.carga.total_kg || 0, 0) + " kg)", 0.25);
-        (a.pontos || []).forEach(function (p, i) { E.push({ tipo: "circulo", c: { x: p.x, y: p.y }, r: 0.08, camada: "LINGAS" }); T({ x: p.x + 0.1, y: p.y - 0.3 }, "P" + (i + 1), 0.18, "LINGAS"); });
-        E.push({ tipo: "circulo", c: { x: g.cg.x, y: g.cg.y }, r: 0.12, camada: "PECAS" });
-      }
-      var colt = it.coleta || (a && a.coletaPadrao);
-      if (colt) { E.push({ tipo: "circulo", c: colt, r: 0.3, camada: "COLETA" }); T({ x: colt.x + 0.35, y: colt.y }, "COLETA " + (idx + 1) + (it.coleta ? "" : " (suposta)"), 0.2, "COLETA"); }
-    });
-    return E;
-  }
-  function semAcento(s) {
-    var t = String(s == null ? "" : s);
-    try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {}
-    return t.replace(/[^\x20-\x7e]/g, "?");
-  }
-  /* DXF R12 ASCII (abre em qualquer CAD; o DWG sai salvando este arquivo no CAD) */
-  var CORES_DXF = { EQUIPAMENTO: 2, PATOLAS: 30, RAIO: 30, ALCANCE: 8, ISOLAMENTO: 1, PECAS: 4, LINGAS: 3, COLETA: 5, TEXTO: 7 };
-  function dxf(ents) {
-    var o = [], camadas = {};
-    function p(c, v) { o.push(String(c), String(v)); }
-    function f(v) { return (Math.round(v * 10000) / 10000).toFixed(4); }
-    (ents || []).forEach(function (e) { camadas[e.camada || "0"] = 1; });
-    p(0, "SECTION"); p(2, "HEADER"); p(9, "$ACADVER"); p(1, "AC1009"); p(9, "$INSUNITS"); p(70, 6); p(0, "ENDSEC");
-    p(0, "SECTION"); p(2, "TABLES"); p(0, "TABLE"); p(2, "LAYER"); p(70, Object.keys(camadas).length);
-    Object.keys(camadas).forEach(function (c) { p(0, "LAYER"); p(2, c); p(70, 0); p(62, CORES_DXF[c] || 7); p(6, "CONTINUOUS"); });
-    p(0, "ENDTAB"); p(0, "ENDSEC");
-    p(0, "SECTION"); p(2, "ENTITIES");
-    (ents || []).forEach(function (e) {
-      var c = e.camada || "0";
-      if (e.tipo === "linha") { p(0, "LINE"); p(8, c); p(10, f(e.a.x)); p(20, f(e.a.y)); p(30, "0.0"); p(11, f(e.b.x)); p(21, f(e.b.y)); p(31, "0.0"); }
-      else if (e.tipo === "circulo") { p(0, "CIRCLE"); p(8, c); p(10, f(e.c.x)); p(20, f(e.c.y)); p(30, "0.0"); p(40, f(e.r)); }
-      else if (e.tipo === "texto") { p(0, "TEXT"); p(8, c); p(10, f(e.p.x)); p(20, f(e.p.y)); p(30, "0.0"); p(40, f(e.h || 0.25)); p(1, semAcento(e.txt)); }
-    });
-    p(0, "ENDSEC"); p(0, "EOF");
-    return o.join("\r\n") + "\r\n";
-  }
-  /* SVG do croqui (o PDF do plano): enquadra tudo, norte (y do modelo) para cima */
-  var CORES_SVG = { EQUIPAMENTO: "#b45309", PATOLAS: "#ca8a04", RAIO: "#f97316", ALCANCE: "#94a3b8", ISOLAMENTO: "#ef4444", PECAS: "#0369a1", LINGAS: "#16a34a", COLETA: "#2563eb", TEXTO: "#111827" };
-  function svgCroqui(ents, larg, alt) {
-    larg = larg || 700; alt = alt || 520;
-    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    function inc(x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    (ents || []).forEach(function (e) {
-      if (e.tipo === "linha") { inc(e.a.x, e.a.y); inc(e.b.x, e.b.y); }
-      else if (e.tipo === "circulo") { inc(e.c.x - e.r, e.c.y - e.r); inc(e.c.x + e.r, e.c.y + e.r); }
-      else if (e.tipo === "texto") inc(e.p.x, e.p.y);
-    });
-    if (!isFinite(x0)) return "";
-    var m = 24, esc = Math.min((larg - 2 * m) / Math.max(x1 - x0, 1), (alt - 2 * m) / Math.max(y1 - y0, 1));
-    function X(x) { return (m + (x - x0) * esc).toFixed(1); }
-    function Y(y) { return (alt - m - (y - y0) * esc).toFixed(1); }
-    function h(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-    var s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + larg + '" height="' + alt + '" viewBox="0 0 ' + larg + " " + alt + '" style="background:#fff;border:1px solid #cbd5e1">';
-    (ents || []).forEach(function (e) {
-      var cor = CORES_SVG[e.camada] || "#111", tr = (e.camada === "RAIO" || e.camada === "ALCANCE" || e.camada === "ISOLAMENTO") ? ' stroke-dasharray="6 4"' : "";
-      if (e.tipo === "linha") s += '<line x1="' + X(e.a.x) + '" y1="' + Y(e.a.y) + '" x2="' + X(e.b.x) + '" y2="' + Y(e.b.y) + '" stroke="' + cor + '" stroke-width="1.3"' + tr + "/>";
-      else if (e.tipo === "circulo") s += '<circle cx="' + X(e.c.x) + '" cy="' + Y(e.c.y) + '" r="' + Math.max(1.5, e.r * esc).toFixed(1) + '" fill="none" stroke="' + cor + '" stroke-width="1.3"' + tr + "/>";
-      else if (e.tipo === "texto") s += '<text x="' + X(e.p.x) + '" y="' + Y(e.p.y) + '" font-size="' + Math.max(9, Math.min(13, (e.h || 0.25) * esc * 0.9)).toFixed(1) + '" font-family="Arial" fill="' + cor + '">' + h(e.txt) + "</text>";
-    });
-    /* escala gráfica e norte */
-    var passo = [1, 2, 5, 10, 20, 50].filter(function (v) { return v * esc <= larg * 0.3; }).pop() || 1;
-    s += '<g font-family="Arial" font-size="10" fill="#111"><line x1="' + m + '" y1="' + (alt - 8) + '" x2="' + (m + passo * esc).toFixed(1) + '" y2="' + (alt - 8) + '" stroke="#111" stroke-width="2"/><text x="' + (m + passo * esc + 6).toFixed(1) + '" y="' + (alt - 5) + '">' + passo + " m</text>" +
-      '<text x="' + (larg - 30) + '" y="20">N ↑</text></g></svg>';
-    return s;
-  }
-
-  /* ======================= IFC DO PLANO (equipamento, sapatas, área isolada e raio) ======================= */
-  var B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
-  function ifcTxt(s) {
-    var o = "", t = String(s == null ? "" : s);
-    for (var i = 0; i < t.length; i++) {
-      var c = t.charCodeAt(i);
-      if (c === 39) o += "''"; else if (c === 92) o += "\\\\"; else if (c >= 32 && c < 127) o += t[i];
-      else { var hx = c.toString(16).toUpperCase(); while (hx.length < 4) hx = "0" + hx; o += "\\X2\\" + hx + "\\X0\\"; }
-    }
-    return "'" + o + "'";
-  }
-  function ifcNum(v) { var s = String(Math.round((+v || 0) * 100000) / 100000); return s.indexOf(".") < 0 && s.indexOf("e") < 0 ? s + "." : s; }
-  /* itens: [{ nome, eq, pos, rumo, aval }]; meta: { projeto, semente } */
-  function ifc(itens, meta) {
-    meta = meta || {};
-    var linhas = [], id = 0, sem = 0;
-    var seed = String(meta.semente || "orcapro-icamento");
-    for (var q = 0; q < seed.length; q++) sem = (sem * 31 + seed.charCodeAt(q)) >>> 0;
-    function guid() { var g = ""; for (var k = 0; k < 22; k++) { sem = (sem * 1103515245 + 12345) >>> 0; g += B64[(sem >>> 8) % (k === 0 ? 4 : 64)]; } return "'" + g + "'"; }
-    function E(txt) { id++; linhas.push("#" + id + "=" + txt + ";"); return "#" + id; }
-    function pt(x, y, z) { return E("IFCCARTESIANPOINT((" + ifcNum(x) + "," + ifcNum(y) + "," + ifcNum(z) + "))"); }
-    function dir(x, y, z) { return E("IFCDIRECTION((" + ifcNum(x) + "," + ifcNum(y) + "," + ifcNum(z) + "))"); }
-    var pessoa = E("IFCPERSON($,$,'',$,$,$,$,$)"), org = E("IFCORGANIZATION($,'OrcaPRO',$,$,$)"), po = E("IFCPERSONANDORGANIZATION(" + pessoa + "," + org + ",$)");
-    var app = E("IFCAPPLICATION(" + org + ",'1','OrcaPRO','OrcaPRO')"), oh = E("IFCOWNERHISTORY(" + po + "," + app + ",$,.ADDED.,$,$,$,0)");
-    var un = E("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)"), unM = E("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)"), ua = E("IFCUNITASSIGNMENT((" + un + "," + unM + "))");
-    var o0 = pt(0, 0, 0), ax0 = E("IFCAXIS2PLACEMENT3D(" + o0 + ",$,$)");
-    var ctx = E("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05," + ax0 + ",$)");
-    var body = E("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*," + ctx + ",$,.MODEL_VIEW.,$)");
-    var proj = E("IFCPROJECT(" + guid() + "," + oh + "," + ifcTxt(meta.projeto || "Plano de içamento") + ",$,$,$,$,(" + ctx + ")," + ua + ")");
-    var lpS = E("IFCLOCALPLACEMENT($," + ax0 + ")");
-    var site = E("IFCSITE(" + guid() + "," + oh + ",'Canteiro',$,$," + lpS + ",$,$,.ELEMENT.,$,$,$,$,$)");
-    E("IFCRELAGGREGATES(" + guid() + "," + oh + ",$,$," + proj + ",(" + site + "))");
-    var estilos = {};
-    function estilo(nome, r, g, b, tr) {
-      if (estilos[nome]) return estilos[nome];
-      var cor = E("IFCCOLOURRGB($," + ifcNum(r) + "," + ifcNum(g) + "," + ifcNum(b) + ")");
-      var sh = E("IFCSURFACESTYLESHADING(" + cor + "," + ifcNum(tr || 0) + ")");
-      return (estilos[nome] = E("IFCSURFACESTYLE(" + ifcTxt(nome) + ",.BOTH.,(" + sh + "))"));
-    }
-    /* caixa: centro da base (x,y,z), eixo do comprimento (ux,uy,uz), comprimento, largura, altura */
-    function caixa(x, y, z, ux, uy, uz, comp, larg, alt, st) {
-      var n = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1; ux /= n; uy /= n; uz /= n;
-      /* extrusão ao longo do eixo; a seção larg × alt no plano perpendicular */
-      var ref = Math.abs(uz) < 0.9 ? [-uy, ux, 0] : [1, 0, 0], rn = Math.sqrt(ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2]);
-      var pl = E("IFCAXIS2PLACEMENT3D(" + pt(x, y, z) + "," + dir(ux, uy, uz) + "," + dir(ref[0] / rn, ref[1] / rn, ref[2] / rn) + ")");
-      var pf = E("IFCRECTANGLEPROFILEDEF(.AREA.,$," + E("IFCAXIS2PLACEMENT2D(" + E("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ifcNum(larg) + "," + ifcNum(alt) + ")");
-      var so = E("IFCEXTRUDEDAREASOLID(" + pf + "," + pl + "," + dir(0, 0, 1) + "," + ifcNum(comp) + ")");
-      if (st) E("IFCSTYLEDITEM(" + so + ",(" + st + "),$)");
-      return so;
-    }
-    function caixaVert(x, y, z0, rumoRad, comp, larg, alt, st) {
-      /* caixa deitada no chão: perfil comp × larg (girado pelo rumo), extrudada para cima */
-      var pl = E("IFCAXIS2PLACEMENT3D(" + pt(x, y, z0) + "," + dir(0, 0, 1) + "," + dir(Math.cos(rumoRad), Math.sin(rumoRad), 0) + ")");
-      var pf = E("IFCRECTANGLEPROFILEDEF(.AREA.,$," + E("IFCAXIS2PLACEMENT2D(" + E("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ifcNum(comp) + "," + ifcNum(larg) + ")");
-      var so = E("IFCEXTRUDEDAREASOLID(" + pf + "," + pl + "," + dir(0, 0, 1) + "," + ifcNum(alt) + ")");
-      if (st) E("IFCSTYLEDITEM(" + so + ",(" + st + "),$)");
-      return so;
-    }
-    function anel(x, y, z0, r, esp, st) {
-      var pl = E("IFCAXIS2PLACEMENT3D(" + pt(x, y, z0) + ",$,$)");
-      var pf = E("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$," + E("IFCAXIS2PLACEMENT2D(" + E("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ifcNum(r) + "," + ifcNum(Math.min(esp, r * 0.5)) + ")");
-      var so = E("IFCEXTRUDEDAREASOLID(" + pf + "," + pl + "," + dir(0, 0, 1) + ",0.02)");
-      if (st) E("IFCSTYLEDITEM(" + so + ",(" + st + "),$)");
-      return so;
-    }
-    function elemento(nome, itensRep, props, tipoObj) {
-      var rep = E("IFCSHAPEREPRESENTATION(" + body + ",'Body','SweptSolid',(" + itensRep.join(",") + "))");
-      var pds = E("IFCPRODUCTDEFINITIONSHAPE($,$,(" + rep + "))");
-      var lp = E("IFCLOCALPLACEMENT(" + lpS + "," + ax0 + ")");
-      var el = E("IFCBUILDINGELEMENTPROXY(" + guid() + "," + oh + "," + ifcTxt(nome) + ",$," + ifcTxt(tipoObj || "OrcaPRO_Icamento") + "," + lp + "," + pds + ",$,.NOTDEFINED.)");
-      var ps = Object.keys(props || {}).map(function (k) {
-        var v = props[k];
-        var val = typeof v === "number" ? "IFCREAL(" + ifcNum(v) + ")" : "IFCLABEL(" + ifcTxt(v) + ")";
-        return E("IFCPROPERTYSINGLEVALUE(" + ifcTxt(k) + ",$," + val + ",$)");
-      });
-      if (ps.length) { var pset = E("IFCPROPERTYSET(" + guid() + "," + oh + ",'OrcaPRO_Icamento',$,(" + ps.join(",") + "))"); E("IFCRELDEFINESBYPROPERTIES(" + guid() + "," + oh + ",$,$,(" + el + ")," + pset + ")"); }
-      return el;
-    }
-    var stEq = estilo("Equipamento de içamento", 0.96, 0.62, 0.04), stCab = estilo("Cabine", 0.11, 0.3, 0.85), stPat = estilo("Patola", 0.79, 0.54, 0.02),
-      stIso = estilo("Área isolada", 0.94, 0.27, 0.27, 0.3), stRaio = estilo("Raio de trabalho", 0.98, 0.45, 0.09, 0.2), stLg = estilo("Linga", 0.09, 0.64, 0.29);
-    var els = [];
-    (itens || []).forEach(function (it, idx) {
-      var a = it.aval, eq = it.eq || {}, pos = it.pos; if (!a || !pos) return;
-      var z0 = +pos.z || 0, rumo = it.rumo != null ? it.rumo : rumoPadrao(pos, a.geo && a.geo.cg), rr = rumo * Math.PI / 180;
-      var lay = layoutEquip(eq, pos, rumo), reps = [];
-      var cxEq = lay.ehMunck ? -lay.comp / 2 + 2.7 : 0;
-      reps.push(caixaVert(pos.x + Math.cos(rr) * cxEq, pos.y + Math.sin(rr) * cxEq, z0 + 0.5, rr, lay.comp, lay.larg, 1.0, stEq));
-      var cab = lay.ehMunck ? 1.75 : lay.comp / 2 - 1.2;
-      reps.push(caixaVert(pos.x + Math.cos(rr) * cab, pos.y + Math.sin(rr) * cab, z0 + 1.5, rr, 2.1, lay.larg, 1.4, stCab));
-      lay.sapatas.forEach(function (s) { reps.push(caixaVert(s.x, s.y, z0, rr, 0.7, 0.7, 0.1, stPat)); });
-      /* lança: do pé até a ponta sobre o gancho */
-      if (a.lingas && a.lingas.gancho) {
-        var gk = a.lingas.gancho, pe = { x: pos.x, y: pos.y, z: z0 + (a.premissas ? a.premissas.alturaPeLanca_m : 2.5) };
-        var ponta = { x: gk.x, y: gk.y, z: gk.z + (lay.ehMunck ? 1.2 : (a.premissas ? a.premissas.pontaGancho_m : 3)) };
-        /* guindaste: a lança da coluna da tabela (a mesma conta do 3D) — a ponta pela geometria, o cabo desce ao gancho */
-        var Lb = !lay.ehMunck && a.cap && a.cap.ok ? +a.cap.lanca : 0, dHz = Math.sqrt((gk.x - pe.x) * (gk.x - pe.x) + (gk.y - pe.y) * (gk.y - pe.y));
-        if (Lb > dHz + 0.05) ponta.z = Math.max(pe.z + Math.sqrt(Lb * Lb - dHz * dHz), gk.z + 0.6);
-        var ux = ponta.x - pe.x, uy = ponta.y - pe.y, uz = ponta.z - pe.z, L = Math.sqrt(ux * ux + uy * uy + uz * uz);
-        reps.push(caixa(pe.x, pe.y, pe.z, ux, uy, uz, L, 0.45, 0.45, stEq));
-        (a.pontos || []).forEach(function (p) {
-          var vx = p.x - gk.x, vy = p.y - gk.y, vz = p.z - gk.z, Lg = Math.sqrt(vx * vx + vy * vy + vz * vz);
-          if (Lg > 0.01) reps.push(caixa(gk.x, gk.y, gk.z, vx, vy, vz, Lg, 0.04, 0.04, stLg));
-        });
-      }
-      var nm = (idx + 1) + " — " + (it.nome || "Içamento");
-      els.push(elemento("Equipamento " + nm + " — " + nomeEq(eq), reps, {
-        Equipamento: nomeEq(eq), Raio_m: r2(a.raio || 0, 3), AlturaGancho_m: r2(a.alturaGancho || 0, 3), Carga_kg: r2(a.carga && a.carga.total_kg || 0, 1),
-        Capacidade_kg: r2(a.cap && a.cap.cap_kg || 0, 1), Utilizacao_pct: r2((a.util || 0) * 100, 2), Situacao: a.status || "", Tabela: (eq.tabela && eq.tabela.condicao) || ""
-      }, "Equipamento de içamento"));
-      if (a.isolamento > 0) els.push(elemento("Área isolada " + nm, [anel(pos.x, pos.y, z0, a.isolamento, 0.25, stIso)], { Raio_m: r2(a.isolamento, 3) }, "Área isolada"));
-      if (a.raio > 0) els.push(elemento("Raio de trabalho " + nm, [anel(pos.x, pos.y, z0 + 0.01, a.raio, 0.12, stRaio)], { Raio_m: r2(a.raio, 3) }, "Raio de trabalho"));
-    });
-    if (els.length) E("IFCRELCONTAINEDINSPATIALSTRUCTURE(" + guid() + "," + oh + ",$,$,(" + els.join(",") + ")," + site + ")");
-    var agora = meta.data || "2026-01-01T00:00:00";
-    return "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(" + ifcTxt(meta.arquivo || "plano-icamento.ifc") + ",'" + agora + "',(''),(''),'OrcaPRO','OrcaPRO','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n" +
-      linhas.join("\n") + "\nENDSEC;\nEND-ISO-10303-21;\n";
-  }
-
-  /* planilha de cargas (CSV com ; e vírgula decimal, como o resto do app) */
-  function csvCargas(linhas) {
-    function c(v) { var s = v == null ? "" : String(v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-    function n(v, d) { return v == null || !isFinite(v) ? "" : (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace(".", ","); }
-    var o = ["Içamento;Peça;Tipo;Peso (kg);Peso (kN);Origem do peso;Equipamento;Raio (m);Capacidade (kg);Carga total (kg);Utilização (%);Situação"];
-    (linhas || []).forEach(function (l) {
-      o.push([c(l.icamento), c(l.peca), c(l.tipo), n(l.kg, 1), n(l.kN, 3), c(l.origem), c(l.equipamento), n(l.raio, 2), n(l.cap, 0), n(l.total, 0), n(l.util, 1), c(l.situacao)].join(";"));
-    });
-    return "﻿" + o.join("\r\n") + "\r\n";
-  }
-
-  var IcarPlano = {
-    G: G, CRITICO_UTIL: CRITICO_UTIL, CRITICO_KG: CRITICO_KG, ANG_MAX_VERT: ANG_MAX_VERT, PREMISSAS: PREMISSAS, FS: FS, MODO_AMARRACAO: MODO_AMARRACAO,
-    S2_TAB: S2_TAB, FR: FR, S3_TAB: S3_TAB, S3_ROTULO: S3_ROTULO, V0_FAIXAS_CAPITAIS: V0_FAIXAS_CAPITAIS, DOCUMENTOS: DOCUMENTOS, CONFERENCIAS: CONFERENCIAS,
-    prem: prem, cercar: cercar, capGuindaste: capGuindaste, capMunck: capMunck, capacidade: capacidade, porte: porte,
-    carga: carga, geometria: geometria, pontosIcamento: pontosIcamento, lingas: lingas, conferirAcessorio: conferirAcessorio,
-    classeVento: classeVento, S2: S2, S3: S3, vento: vento, tempo: tempo, avaliar: avaliar, melhores: melhores,
-    liberacao: liberacao, passoAPasso: passoAPasso, nomeEq: nomeEq, pontoOlho: pontoOlho, viasAfetadas: viasAfetadas, classeVia: classeVia, acesso: acesso, tandem: tandem,
-    layoutEquip: layoutEquip, dentroPoligono: dentroPoligono, sapatasProibidas: sapatasProibidas, rumoPadrao: rumoPadrao, coletaPadrao: coletaPadrao, modoSugerido: modoSugerido, croqui: croqui, dxf: dxf, svgCroqui: svgCroqui, ifc: ifc, ifcTxt: ifcTxt, csvCargas: csvCargas
-  };
-  global.IcarPlano = IcarPlano;
-  if (typeof module !== "undefined" && module.exports) module.exports = IcarPlano;
+/*RA:f88e4437ae420e1641d79061315205f1:6abcf6df0283038bd30318091dad7fb6*/
+(function (a) {
+"use strict";
+var b = 9.80665;
+var c = 0.80;
+var d = 10000;
+var e = 60;
+var f = {
+contingenciaPct: 10,
+fatorDinamico: 1.0,
+folgaGancho_m: 1.0,
+alturaPeLanca_m: 2.5,
+pontaGancho_m: 3.0,
+anguloLinga_graus: 30,
+Ca: 2.0,
+isolamentoFolga_m: 2.0,
+larguraVia_m: { local: 6, coletora: 9, arterial: 14, pedestre: 2 },
+acessoFolgaLateral_m: 0.25, acessoFolgaAltura_m: 0.30, acessoRampaAviso_pct: 10, acessoEixoAtencao: 0.8,
+tandemFator: 0.75, tandemIncertezaCG_pct: 5,
+olhoGuindaste_m: 3.0,
+olhoMunck_m: 1.7,
+olhoLateral_m: 1.2,
+tempo: { amarrar_min: 10, vIcar_m_min: 6, giro_rpm: 0.5, posicionar_min: 15, soltar_min: 5 }
+};
+var g = {
+cabo: { fs: 5, fonte: "NR-18, Anexo II, item 3 (obrigação legal)" },
+cinta: { fs: 7, fonte: "NBR 15637-1/-2, segundo os fabricantes (Tecnotextil, Okubo)" },
+corrente: { fs: 4, fonte: "corrente grau 8 — NBR 15516-1 / EN 818, segundo os fabricantes" },
+manilha: { fs: 6, fonte: "NBR 13545, segundo o fabricante (Okubo)" }
+};
+var h = {
+direto: { f: 1.0, rotulo: "direta (olhal no ponto)" },
+enforcado: { f: 0.8, rotulo: "enforcada (choker)" },
+cesto: { f: 2.0, rotulo: "em cesto (basket)" }
+};
+var i = {
+I: { zg: 250, A: [1.10, 0.06], B: [1.11, 0.065], C: [1.12, 0.07] },
+II: { zg: 300, A: [1.00, 0.085], B: [1.00, 0.09], C: [1.00, 0.10] },
+III: { zg: 350, A: [0.94, 0.10], B: [0.94, 0.105], C: [0.93, 0.115] },
+IV: { zg: 420, A: [0.86, 0.12], B: [0.85, 0.125], C: [0.84, 0.135] },
+V: { zg: 500, A: [0.74, 0.15], B: [0.73, 0.16], C: [0.71, 0.175] }
+};
+var j = { A: 1.00, B: 0.98, C: 0.95 };
+var k = {
+"2023": { 1: 1.11, 2: 1.06, 3: 1.00, 4: 0.95, 5: 0.83 },
+"1988": { 1: 1.10, 2: 1.00, 3: 0.95, 4: 0.88, 5: 0.83 }
+};
+var l = {
+1: "Grupo 1 — ruína prejudica o socorro (hospitais, bombeiros)",
+2: "Grupo 2 — aglomeração de pessoas",
+3: "Grupo 3 — residências, hotéis, comércio, indústria",
+4: "Grupo 4 — sem ocupação humana (depósitos, silos)",
+5: "Grupo 5 — temporárias / estruturas em construção (até 2 anos)"
+};
+var m = {
+"Porto Alegre": "45–50 (borda com 40–45); valor pontual citado: 45 m/s", "Florianópolis": "40–45", "Curitiba": "40–45",
+"Campo Grande": "40–45 (perto da borda com 35–40)", "São Paulo": "35–40", "Rio de Janeiro": "30–35 ou 35–40 (borda — ambíguo)",
+"Boa Vista": "35–40", "Belo Horizonte": "30–35", "Vitória": "30–35 (borda)", "Brasília": "30–35 (borda com ≤ 30)", "Goiânia": "30–35",
+"Cuiabá": "30–35", "Manaus": "30–35; valor pontual citado: 33 m/s", "Belém": "30–35", "São Luís": "≤ 30 ou 30–35 (ambíguo)",
+"Fortaleza": "≤ 30 ou 30–35 (ambíguo)", "Macapá": "≤ 30", "Rio Branco": "≤ 30", "Porto Velho": "≤ 30", "Palmas": "≤ 30", "Teresina": "≤ 30",
+"Natal": "≤ 30", "João Pessoa": "≤ 30", "Recife": "≤ 30", "Maceió": "≤ 30", "Aracaju": "≤ 30", "Salvador": "≤ 30"
+};
+function n(ka) { var la = +ka; return isFinite(la) ? la : null; }
+function o(ka, la) { var ma = Math.pow(10, la == null ? 2 : la); return Math.round(ka * ma) / ma; }
+function p(ka, la) {
+la = la == null ? 2 : la;
+var ma = +ka; if (!isFinite(ma)) return "—";
+var na = Math.pow(10, la), oa = Math.round(ma * na) / na;
+var pa = Math.abs(oa).toFixed(la).split("."), qa = pa[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+var ra = qa + (pa[1] && /[1-9]/.test(pa[1]) ? "," + pa[1].replace(/0+$/, "") : "");
+return (oa < 0 ? "-" : "") + ra;
+}
+function q(ka, la) { var ma = ka.x - la.x, na = ka.y - la.y; return Math.sqrt(ma * ma + na * na); }
+function r(ka) {
+var la = {}, ma;
+for (ma in f) if (Object.prototype.hasOwnProperty.call(f, ma)) la[ma] = f[ma];
+la.tempo = {}; for (ma in f.tempo) la.tempo[ma] = f.tempo[ma];
+if (ka) for (ma in ka) if (Object.prototype.hasOwnProperty.call(ka, ma) && ka[ma] != null && ma !== "tempo") la[ma] = ka[ma];
+if (ka && ka.tempo) for (ma in ka.tempo) if (ka.tempo[ma] != null) la.tempo[ma] = ka.tempo[ma];
+return la;
+}
+function s(ka, la) {
+var ma = -1, na = -1;
+for (var oa = 0; oa < ka.length; oa++) {
+if (ka[oa] <= la + 1e-9) ma = oa;
+if (na < 0 && ka[oa] >= la - 1e-9) na = oa;
+}
+return { lo: ma, hi: na };
+}
+function t(ka, la, ma, na) {
+na = r(na);
+var oa = ka.tabela, pa = oa.unidade === "t" ? 1000 : 1, qa = oa.linhas.map(function (Ha) { return Ha[0]; });
+var ra = { tipo: "guindaste", ok: false, cap_kg: null, raio: la, raioTab: null, lanca: null, alturaGancho: null, motivo: "", tentativas: [], avisos: [] };
+if (!(la >= 0)) { ra.motivo = "raio indefinido — marque a posição do equipamento"; return ra; }
+var sa = s(qa, la);
+if (sa.lo < 0) { ra.motivo = "raio de " + p(la, 2) + " m menor que o mínimo da tabela (" + p(qa[0], 2) + " m): afaste o equipamento da peça"; return ra; }
+if (sa.hi < 0) { ra.motivo = "raio de " + p(la, 2) + " m maior que o máximo da tabela (" + p(qa[qa.length - 1], 2) + " m)"; return ra; }
+var ta = null, ua = oa.condicional || null, va = !!(ua && na.condicoes && na.condicoes[ua.id]), wa = 0;
+var xa = function (Ha, Ia) { var Ja = ua && ua.celulas[Ha]; return !!(Ja && Ja.indexOf(Ia) >= 0); };
+for (var ya = 0; ya < oa.lancas.length; ya++) {
+var za = oa.linhas[sa.lo][1][ya], Aa = oa.linhas[sa.hi][1][ya], Ba = oa.lancas[ya];
+if (za == null || Aa == null) continue;
+if (ua && !va && (xa(qa[sa.lo], ya) || xa(qa[sa.hi], ya))) { wa++; continue; }
+var Ca = Math.min(za, Aa) * pa;
+var Da = qa[sa.hi];
+if (Ba <= Da) continue;
+var Ea = na.alturaPeLanca_m + Math.sqrt(Ba * Ba - Da * Da), Fa = Ea - na.pontaGancho_m;
+var Ga = !(ma > 0) || Fa >= ma - 1e-9;
+ra.tentativas.push({ lanca: Ba, cap_kg: Ca, alturaGancho: o(Fa, 2), alcanca: Ga });
+if (Ga && (!ta || Ca > ta.cap)) ta = { cap: Ca, L: Ba, gancho: Fa, ponta: Ea };
+}
+if (wa) ra.avisos.push(wa + " lança(s) não consideradas neste raio: a capacidade delas só vale com " + ua.rotulo + " — confirme no plano se o equipamento vier montado assim.");
+if (va) ra.avisos.push("Considerada a montagem com " + ua.rotulo + " (confirmada no plano).");
+if (!ta) {
+ra.motivo = ra.tentativas.length ? "nenhuma lança alcança a altura do gancho de " + p(ma, 2) + " m neste raio (estimativa geométrica)"
+: wa ? "neste raio a tabela só tem capacidade com " + ua.rotulo + " (não confirmado no plano)" : "a tabela não tem capacidade neste raio";
+return ra;
+}
+ra.ok = true; ra.cap_kg = ta.cap; ra.lanca = ta.L; ra.alturaGancho = o(ta.gancho, 2); ra.alturaPonta = o(ta.ponta, 2);
+ra.raioTab = sa.lo === sa.hi ? qa[sa.lo] : [qa[sa.lo], qa[sa.hi]];
+ra.avisos.push("Altura do gancho estimada pela geometria da lança (pé a " + p(na.alturaPeLanca_m, 2) + " m, " + p(na.pontaGancho_m, 2) + " m da ponta ao gancho): confira no diagrama de alcance do fabricante.");
+return ra;
+}
+function u(ka, la, ma) {
+var na = ka.tabela.pontos.slice().sort(function (ta, ua) { return ta[0] - ua[0]; }), oa = na.map(function (ta) { return ta[0]; });
+var pa = { tipo: "munck", ok: false, cap_kg: null, raio: la, raioTab: null, prolonga: false, motivo: "", avisos: [] };
+if (!(la >= 0)) { pa.motivo = "raio indefinido — marque a posição do equipamento"; return pa; }
+if (la > oa[oa.length - 1] + 1e-9) { pa.motivo = "raio de " + p(la, 2) + " m maior que o alcance do gráfico (" + p(oa[oa.length - 1], 2) + " m)"; return pa; }
+var qa = s(oa, la), ra, sa;
+if (qa.lo < 0) {
+ra = na[0][1]; sa = !!na[0][2]; pa.raioTab = oa[0];
+pa.avisos.push("Raio menor que o primeiro ponto do gráfico (" + p(oa[0], 2) + " m): adotada a capacidade desse ponto.");
+} else {
+ra = Math.min(na[qa.lo][1], na[qa.hi][1]); sa = !!(na[qa.hi][2] || na[qa.lo][2]);
+pa.raioTab = qa.lo === qa.hi ? oa[qa.lo] : [oa[qa.lo], oa[qa.hi]];
+}
+if (ma > 0 && ka.altura_max_m != null && ma > ka.altura_max_m + 1e-9) {
+pa.motivo = "altura do gancho de " + p(ma, 2) + " m acima da altura máxima do equipamento (" + p(ka.altura_max_m, 2) + " m)"; return pa;
+}
+pa.ok = true; pa.cap_kg = ra; pa.prolonga = sa;
+if (sa) pa.avisos.push("Este raio usa prolonga manual: desconte o peso da prolonga (ficha do fabricante).");
+pa.avisos.push(ka.altura_max_m != null ? "Altura × raio: confira no diagrama de alcance do fabricante (o catálogo guarda só a altura máxima, " + p(ka.altura_max_m, 2) + " m)."
+: "Altura máxima não declarada no catálogo: confira no diagrama de alcance do fabricante.");
+return pa;
+}
+function v(ka, la, ma, na) {
+if (!ka || !ka.tabela) return { ok: false, motivo: "equipamento sem tabela de carga" };
+var oa = (ka.tipo === "munck" || ka.tabela.pontos) ? u(ka, la, ma) : t(ka, la, ma, na);
+oa.tipo = ka.tipo || oa.tipo;
+if (oa.ok && ka.tabela.status === "V") oa.avisos.push("Tabela lida do gráfico em imagem (status V): confira cada número na placa de carga do equipamento.");
+oa.avisos.push("Vale a tabela da PLACA DE CARGA do equipamento que chegar na obra (NR-18 18.10.1.25e) — esta é a do catálogo do fabricante (" + (ka.tabela.condicao || "") + ").");
+return oa;
+}
+function w(ka) {
+if (!ka || !ka.tabela) return Infinity;
+if (ka.tipo === "munck") return Math.max.apply(null, ka.tabela.pontos.map(function (na) { return na[1]; }));
+var la = ka.tabela.unidade === "t" ? 1000 : 1, ma = 0;
+ka.tabela.linhas.forEach(function (na) { na[1].forEach(function (oa) { if (oa != null && oa * la > ma) ma = oa * la; }); });
+return ma;
+}
+function x(ka, la) {
+la = r(la);
+var ma = { pecas_kg: 0, n: 0, semPeso: [], estimadas: [], contingencia_kg: 0, acessorios_kg: 0, moitao_kg: null, fatorDinamico: +la.fatorDinamico || 1,
+total_kg: null, total_kN: null, bloqueios: [], avisos: [], composicao: [] };
+(ka || []).forEach(function (qa) {
+if (!qa) return;
+ma.n++;
+if (!qa.ok || !(qa.kg > 0)) { ma.semPeso.push({ uid: qa.uid, nome: qa.nome || qa.uid, motivo: qa.motivo || "sem peso" }); return; }
+ma.pecas_kg += +qa.kg;
+if (qa.estimado) ma.estimadas.push(qa.nome || qa.uid);
+});
+if (!ma.n) ma.bloqueios.push("Nenhuma peça neste içamento.");
+if (ma.semPeso.length) ma.bloqueios.push("Carga de peso desconhecido não se iça (NR-18 18.10.1.29): " + ma.semPeso.length + " peça(s) sem peso — " +
+ma.semPeso.slice(0, 5).map(function (qa) { return qa.nome; }).join(", ") + (ma.semPeso.length > 5 ? "…" : "") + ".");
+if (ma.estimadas.length) ma.avisos.push(ma.estimadas.length + " peça(s) com peso estimado pelo volume da malha — confira o peso real (romaneio/fabricante).");
+var na = n(la.contingenciaPct); if (na == null || na < 0) na = 0;
+if (na < 5) ma.avisos.push("Contingência de " + p(na, 1) + " % abaixo da faixa de 5 % a 10 % (ULC/0430).");
+ma.contingenciaPct = na;
+ma.contingencia_kg = ma.pecas_kg * na / 100;
+(la.acessorios || []).forEach(function (qa) {
+var ra = n(qa && qa.kg), sa = n(qa && qa.qtd); if (sa == null) sa = 1;
+if (ra != null && ra > 0) { ma.acessorios_kg += ra * sa; ma.composicao.push({ rotulo: (qa.nome || "acessório") + (sa !== 1 ? " × " + sa : ""), kg: ra * sa }); }
+});
+var oa = n(la.moitao_kg);
+if (oa == null) ma.bloqueios.push("Peso do moitão/gancho não informado (placa/manual do equipamento) — nas tabelas de guindaste ele faz parte da carga.");
+else ma.moitao_kg = oa;
+if (ma.fatorDinamico < 1) ma.avisos.push("Fator dinâmico menor que 1 não faz sentido: adotado 1,00."), ma.fatorDinamico = 1;
+var pa = ma.pecas_kg + ma.contingencia_kg + ma.acessorios_kg + (oa || 0);
+ma.total_kg = pa * ma.fatorDinamico;
+ma.total_kN = ma.total_kg * b / 1000;
+ma.composicao.unshift({ rotulo: "peças (" + (ma.n - ma.semPeso.length) + ")", kg: ma.pecas_kg }, { rotulo: "contingência " + p(na, 1) + " %", kg: ma.contingencia_kg });
+ma.composicao.push({ rotulo: "moitão / gancho", kg: oa == null ? null : oa });
+if (ma.fatorDinamico !== 1) ma.composicao.push({ rotulo: "fator dinâmico × " + p(ma.fatorDinamico, 2), kg: ma.total_kg - pa });
+return ma;
+}
+function y(ka) {
+var la = { x: Infinity, y: Infinity, z: Infinity }, ma = { x: -Infinity, y: -Infinity, z: -Infinity }, na = 0, oa = { x: 0, y: 0, z: 0 }, pa = 0;
+(ka || []).forEach(function (qa) {
+if (!qa || !qa.min || !qa.max) return;
+pa++;
+["x", "y", "z"].forEach(function (ta) { if (qa.min[ta] < la[ta]) la[ta] = qa.min[ta]; if (qa.max[ta] > ma[ta]) ma[ta] = qa.max[ta]; });
+var ra = qa.cg || { x: (qa.min.x + qa.max.x) / 2, y: (qa.min.y + qa.max.y) / 2, z: (qa.min.z + qa.max.z) / 2 }, sa = qa.kg > 0 ? qa.kg : 1;
+oa.x += ra.x * sa; oa.y += ra.y * sa; oa.z += ra.z * sa; na += sa;
+});
+if (!pa) return null;
+oa.x /= na; oa.y /= na; oa.z /= na;
+return { min: la, max: ma, cg: oa, dx: ma.x - la.x, dy: ma.y - la.y, dz: ma.z - la.z };
+}
+function z(ka, la) {
+if (!ka) return [];
+var ma = ka.max.z, na = ka.cg, oa = 0.207;
+if (la === "2") {
+if (ka.dx >= ka.dy) return [{ x: ka.min.x + oa * ka.dx, y: na.y, z: ma }, { x: ka.max.x - oa * ka.dx, y: na.y, z: ma }];
+return [{ x: na.x, y: ka.min.y + oa * ka.dy, z: ma }, { x: na.x, y: ka.max.y - oa * ka.dy, z: ma }];
+}
+if (la === "4") {
+var pa = ka.min.x + oa * ka.dx, qa = ka.max.x - oa * ka.dx, ra = ka.min.y + oa * ka.dy, sa = ka.max.y - oa * ka.dy;
+return [{ x: pa, y: ra, z: ma }, { x: qa, y: ra, z: ma }, { x: qa, y: sa, z: ma }, { x: pa, y: sa, z: ma }];
+}
+return [{ x: na.x, y: na.y, z: ma }];
+}
+function A(ka, la, ma, na) {
+na = na || {};
+var oa = n(na.anguloAlvo) || f.anguloLinga_graus;
+var pa = { pernas: la.length, ok: true, alturaLingas: 0, gancho: null, pernasDet: [], tracaoMax_kg: 0, anguloMax: 0, bloqueios: [], avisos: [] };
+if (!ka || !la.length) { pa.ok = false; pa.bloqueios.push("Sem geometria da carga."); return pa; }
+var qa = ka.cg.x, ra = ka.cg.y, sa = 0;
+la.forEach(function (Ba) { var Ca = q(Ba, { x: qa, y: ra }); if (Ca > sa) sa = Ca; });
+var ta = n(na.alturaLingas_m);
+if (!(ta > 0)) ta = sa > 1e-6 ? sa / Math.tan(oa * Math.PI / 180) : 1.0;
+pa.alturaLingas = o(ta, 3);
+var ua = { x: qa, y: ra, z: ka.max.z + ta };
+pa.gancho = ua;
+var va = la.map(function (Ba) { var Ca = q(Ba, ua), Da = ua.z - Ba.z; return Math.atan2(Ca, Da); });
+function wa(Ba, Ca) {
+var Da = va[Ba], Ea = va[Ca], Fa = Math.sin(Da + Ea);
+if (Fa < 1e-9) return [ma / 2 / Math.cos(Da), ma / 2 / Math.cos(Ea)];
+return [ma * Math.sin(Ea) / Fa, ma * Math.sin(Da) / Fa];
+}
+var xa = la.map(function () { return 0; });
+if (la.length === 1) xa[0] = ma;
+else if (la.length === 2) xa = wa(0, 1);
+else if (la.length === 4) {
+var ya = wa(0, 2), za = wa(1, 3);
+xa = [Math.max(ya[0], 0), Math.max(za[0], 0), Math.max(ya[1], 0), Math.max(za[1], 0)];
+pa.avisos.push("Linga de 4 pernas em carga rígida: considerado que só 2 pernas (uma diagonal) carregam.");
+} else {
+var Aa = Math.min(2, la.length);
+xa = va.map(function (Ba) { return ma / Aa / Math.cos(Ba); });
+}
+la.forEach(function (Ba, Ca) {
+var Da = va[Ca] * 180 / Math.PI, Ea = Math.sqrt(Math.pow(q(Ba, ua), 2) + Math.pow(ua.z - Ba.z, 2));
+pa.pernasDet.push({ ponto: Ba, anguloVert: o(Da, 1), comprimento: o(Ea, 2), tracao_kg: o(xa[Ca], 1) });
+if (xa[Ca] > pa.tracaoMax_kg) pa.tracaoMax_kg = xa[Ca];
+if (Da > pa.anguloMax) pa.anguloMax = Da;
+});
+pa.anguloMax = o(pa.anguloMax, 1);
+if (pa.anguloMax > e + 1e-9) { pa.ok = false; pa.bloqueios.push("Perna a " + p(pa.anguloMax, 1) + "° da vertical: acima de 60° é proibido — lingas mais compridas ou balancim."); }
+else if (pa.anguloMax > 45 + 1e-9) pa.avisos.push("Perna entre 45° e 60° da vertical: fator de uso da cinta cai de 1,4 para 1,0.");
+return pa;
+}
+function B(ka, la, ma, na) {
+var oa = g[ka] || null, pa = h[na || "direto"] || h.direto;
+var qa = { tipo: ka, fs: oa ? oa.fs : null, fonteFs: oa ? oa.fonte : "", cmt_kg: n(la), modo: pa.rotulo, fatorModo: pa.f, tracao_kg: o(ma, 1), ok: false, motivo: "" };
+qa.rupturaMin_kg = oa ? o(ma * oa.fs, 0) : null;
+if (!(qa.cmt_kg > 0)) { qa.motivo = "CMT não informada (está na etiqueta/plaqueta do acessório)"; return qa; }
+qa.cmtEfetiva_kg = o(qa.cmt_kg * (ka === "cinta" ? pa.f : 1), 1);
+qa.util = ma / qa.cmtEfetiva_kg;
+qa.ok = qa.util <= 1 + 1e-9;
+if (!qa.ok) qa.motivo = "tração de " + p(ma, 0) + " kg acima da CMT efetiva de " + p(qa.cmtEfetiva_kg, 0) + " kg";
+return qa;
+}
+function C(ka) { return ka > 50 ? "C" : ka > 20 ? "B" : "A"; }
+function D(ka, la, ma) {
+var na = i[ka]; if (!na) return null;
+var oa = na[la]; if (!oa) return null;
+var pa = Math.min(Math.max(ma, 0), na.zg);
+return oa[0] * j[la] * Math.pow(pa / 10, oa[1]);
+}
+function E(ka, la) { var ma = k[String(la || "2023")] || k["2023"]; return ma[ka] != null ? ma[ka] : null; }
+function F(ka) {
+ka = ka || {};
+var la = { ok: true, bloqueios: [], avisos: [], memoria: [] };
+var ma = ka.cat || "III", na = ka.classe || C(n(ka.maiorDim) || 0), oa = Math.max(n(ka.z) || 0, 10);
+la.cat = ma; la.classe = na; la.z = o(oa, 2);
+la.s2 = D(ma, na, oa); la.s2_10 = D(ma, na, 10);
+la.Ca = n(ka.Ca) || f.Ca;
+la.area = n(ka.area) || 0;
+var pa = (n(ka.carga_kg) || 0) * b;
+if (n(ka.V0) > 0) {
+la.V0 = +ka.V0; la.S1 = n(ka.S1) || 1.0; la.grupo = +ka.grupo || 5; la.edicao = String(ka.edicao || "2023"); la.S3 = E(la.grupo, la.edicao);
+la.Vk = la.V0 * la.S1 * la.s2 * la.S3; la.q = 0.613 * la.Vk * la.Vk; la.Fk_N = la.q * la.Ca * la.area;
+la.memoria.push("Vk = V0·S1·S2·S3 = " + p(la.V0, 1) + " × " + p(la.S1, 2) + " × " + p(la.s2, 3) + " × " + p(la.S3, 2) + " = " + p(la.Vk, 2) + " m/s (NBR 6123:" + la.edicao + ")");
+la.memoria.push("q = 0,613·Vk² = " + p(la.q, 0) + " N/m²; força de projeto na carga = q·Ca·A = " + p(la.q, 0) + " × " + p(la.Ca, 2) + " × " + p(la.area, 2) + " = " + p(la.Fk_N / 1000, 2) + " kN");
+} else la.avisos.push("V0 não informado: leia no mapa de isopletas da NBR 6123 pela coordenada da obra (o software não tem tabela por cidade).");
+var qa = n(ka.vLim);
+if (!(qa > 0)) { la.ok = false; la.bloqueios.push("Limite de vento de operação do fabricante não informado (manual/tabela do equipamento)."); }
+else {
+la.vLim = qa; la.qLim = 0.613 * qa * qa; la.FLim_N = la.qLim * la.Ca * la.area;
+la.anguloLim = pa > 0 ? Math.atan(la.FLim_N / pa) * 180 / Math.PI : null;
+la.memoria.push("No limite de " + p(qa, 1) + " m/s: q = " + p(la.qLim, 1) + " N/m², força lateral na carga = " + p(la.FLim_N, 0) + " N" +
+(la.anguloLim != null ? " (desvio do cabo ≈ " + p(la.anguloLim, 1) + "°)" : ""));
+}
+if (n(ka.vPrev10) > 0 && la.s2 && la.s2_10) {
+la.vPrev10 = +ka.vPrev10; la.vPrevZ = la.vPrev10 * la.s2 / la.s2_10;
+la.memoria.push("Previsto: " + p(la.vPrev10, 1) + " m/s a 10 m → " + p(la.vPrevZ, 1) + " m/s a " + p(oa, 1) + " m (S2(z)/S2(10), categoria " + ma + ", classe " + na + ")");
+if (qa > 0 && la.vPrevZ > qa + 1e-9) { la.ok = false; la.bloqueios.push("Vento previsto na altura da carga (" + p(la.vPrevZ, 1) + " m/s) acima do limite do fabricante (" + p(qa, 1) + " m/s): não içar."); }
+}
+if (pa > 0 && la.area > 0) {
+la.areaPorT = la.area / (pa / b / 1000);
+la.avisos.push("Área exposta de " + p(la.areaPorT, 2) + " m² por tonelada: o limite de vento da tabela pressupõe uma área de referência — carga leve e grande (painel, vidro) pode exigir limite menor (manual do equipamento).");
+}
+la.avisos.push("Vento medido no anemômetro do equipamento antes e durante o içamento manda sobre qualquer previsão.");
+return la;
+}
+function G(ka) {
+ka = ka || {};
+var la = r({ tempo: ka.tempo }).tempo, ma = Math.max(n(ka.altura_m) || 0, 0), na = Math.abs(n(ka.giro_graus) || 0) % 360;
+if (na > 180) na = 360 - na;
+var oa = la.vIcar_m_min > 0 ? ma / la.vIcar_m_min : 0, pa = la.giro_rpm > 0 ? (na / 360) / la.giro_rpm : 0;
+var qa = [
+{ rotulo: "amarrar e içamento de teste", min: la.amarrar_min },
+{ rotulo: "subir " + p(ma, 1) + " m", min: oa },
+{ rotulo: "girar " + p(na, 0) + "°", min: pa },
+{ rotulo: "posicionar e fixar", min: la.posicionar_min },
+{ rotulo: "soltar a carga", min: la.soltar_min },
+{ rotulo: "voltar o gancho", min: oa + pa }
+];
+var ra = 0; qa.forEach(function (sa) { sa.min = o(sa.min, 1); ra += sa.min; });
+return { etapas: qa, total_min: o(ra, 1), premissas: la };
+}
+function H(ka, la) {
+var ma = r(ka && ka.premissas);
+var na = { status: "pendente", bloqueios: [], avisos: [], criticoPor: [] };
+var oa = x(ka.pecas, { contingenciaPct: ma.contingenciaPct, fatorDinamico: ma.fatorDinamico, acessorios: ka.acessorios,
+moitao_kg: ka.moitao_kg != null ? ka.moitao_kg : (la && la.moitao_kg != null ? la.moitao_kg : null) });
+na.carga = oa; na.bloqueios = na.bloqueios.concat(oa.bloqueios); na.avisos = na.avisos.concat(oa.avisos);
+var pa = y(ka.geos); na.geo = pa;
+var qa = z(pa, ka.modo || "1"); na.pontos = qa;
+var ra = A(pa, qa, oa.total_kg || 0, ka.lingas || {}); na.lingas = ra;
+na.bloqueios = na.bloqueios.concat(ra.bloqueios); na.avisos = na.avisos.concat(ra.avisos);
+if (!ka.pos || !pa) na.bloqueios.push(!pa ? "Sem geometria das peças." : "Marque no projeto a posição do equipamento (centro de giro).");
+else {
+na.raioDestino = q(ka.pos, pa.cg);
+if (!ka.coleta && la) {
+var sa = {}; for (var ta in ka) sa[ta] = ka[ta];
+sa.coleta = Y(la, ka.pos, ka.rumo != null ? ka.rumo : X(ka.pos, pa.cg), pa);
+na.coletaPadrao = sa.coleta;
+na.avisos.push("Coleta não marcada: adotada " + (la.tipo === "munck" ? "a carroceria do caminhão" : "o lado oposto do guindaste") + " — marque onde a peça estará (carreta, pátio) para o plano real.");
+ka = sa;
+}
+na.raioColeta = ka.coleta ? q(ka.pos, ka.coleta) : null;
+na.raio = Math.max(na.raioDestino, na.raioColeta || 0);
+var ua = pa.min.z, va = pa.dz;
+na.alturaGancho = (ua - (ka.pos.z || 0)) + ma.folgaGancho_m + va + (ra.alturaLingas || 0);
+na.giro = ka.coleta ? Math.abs(J(ka.pos, ka.coleta) - J(ka.pos, pa.cg)) * 180 / Math.PI : 0;
+if (na.giro > 180) na.giro = 360 - na.giro;
+na.isolamento = na.raio + Math.max(pa.dx, pa.dy) / 2 + ma.isolamentoFolga_m;
+na.vias = O(ka.pos, na.isolamento, ka.vias, ma);
+na.vias.forEach(function (Da) {
+na.avisos.push("A área isolada (raio " + p(na.isolamento, 1) + " m) avança " + p(Da.invasao, 1) + " m sobre " + Da.rotulo + (Da.larguraEstimada ? " (largura " + p(Da.largura, 0) + " m estimada)" : "") +
+": interdição com permissão do órgão de trânsito do município (CTB art. 95), sinalização e horário de menor movimento.");
+});
+}
+var wa = ka.tandem && ka.tandem.eq2 && ka.tandem.pos2 ? ka.tandem : null;
+if (ka.tandem && ka.tandem.eq2 && !ka.tandem.pos2) { na.bloqueios.push("Tandem: marque no projeto onde fica o 2º equipamento."); na.criticoPor.push("içamento em tandem (dois equipamentos)"); }
+if (!la) na.bloqueios.push("Escolha o equipamento.");
+else if (wa && ka.pos && pa) {
+var xa = Q({ carga_kg: oa.total_kg, geo: pa, pontos: qa, eq1: la, pos1: ka.pos, eq2: wa.eq2, pos2: wa.pos2, alturaGancho: na.alturaGancho, premissas: ka.premissas,
+coleta: na.coletaPadrao ? null : ka.coleta });
+na.tandem = xa; na.bloqueios = na.bloqueios.concat(xa.bloqueios); na.avisos = na.avisos.concat(xa.avisos);
+na.criticoPor.push("içamento em tandem (dois equipamentos)");
+if (xa.lados.length === 2) {
+na.cap = xa.lados[0].capObj; na.util = Math.max(xa.lados[0].util, xa.lados[1].util);
+if (xa.reprovado) na.reprovado = xa.reprovado;
+ra = { pernas: 2, ok: true, alturaLingas: ra.alturaLingas, gancho: xa.lados[0].gancho, pernasDet: xa.lados.map(function (Da) { return { ponto: Da.pt, rotulo: Da.ponto, anguloVert: 0, comprimento: null, tracao_kg: Da.carga_kg }; }),
+tracaoMax_kg: Math.max(xa.lados[0].carga_kg, xa.lados[1].carga_kg), anguloMax: 0, bloqueios: [], avisos: ["Tandem: cada gancho na vertical do seu ponto — a linga de cada lado trabalha a parte do seu guindaste."] };
+na.lingas = ra;
+}
+}
+else if (na.raio != null) {
+var ya = v(la, na.raio, na.alturaGancho, ma); na.cap = ya;
+na.avisos = na.avisos.concat(ya.avisos || []);
+if (!ya.ok) na.bloqueios.push("Equipamento não atende: " + ya.motivo + ".");
+else if (oa.total_kg != null) {
+na.util = oa.total_kg / ya.cap_kg;
+if (na.util > 1 + 1e-9) na.reprovado = "carga de " + p(oa.total_kg, 0) + " kg acima da capacidade de " + p(ya.cap_kg, 0) + " kg (" + p(na.util * 100, 1) + " %)";
+else if (na.util > c) na.criticoPor.push("utilização de " + p(na.util * 100, 1) + " % da tabela (> 80 %)");
+}
+}
+if (oa.total_kg > d) na.criticoPor.push("carga acima de 10 t");
+var za = ka.flags || {};
+if (za.redeEletrica) na.criticoPor.push("perto de rede elétrica");
+if (za.doisEquipamentos && !ka.tandem) na.criticoPor.push("dois ou mais equipamentos");
+if (za.geometriaComplexa) na.criticoPor.push("geometria complexa");
+if (za.sobreLinhas) na.criticoPor.push("sobre linhas ou equipamentos em operação");
+var Aa = ka.lingas || {};
+na.acLinga = B(Aa.tipo || "cinta", Aa.cmt_kg, ra.tracaoMax_kg, Aa.modo);
+na.acManilha = B("manilha", ka.manilha_cmt_kg, ra.tracaoMax_kg);
+if (!na.acLinga.ok) na.bloqueios.push("Linga: " + na.acLinga.motivo + ".");
+if (!na.acManilha.ok && (ka.manilha_cmt_kg != null || qa.length > 1)) na.bloqueios.push("Manilha: " + na.acManilha.motivo + ".");
+if (ka.vento) {
+var Ba = {}; for (var Ca in ka.vento) Ba[Ca] = ka.vento[Ca];
+if (pa) {
+if (Ba.z == null) Ba.z = na.alturaGancho != null ? na.alturaGancho : pa.max.z + (ra.alturaLingas || 0);
+if (Ba.area == null) Ba.area = Math.max(pa.dx * pa.dy, pa.dx * pa.dz, pa.dy * pa.dz);
+if (Ba.maiorDim == null) Ba.maiorDim = Math.max(pa.dx, pa.dy, pa.dz);
+}
+if (Ba.carga_kg == null) Ba.carga_kg = oa.total_kg;
+if (Ba.vLim == null && la && la.vento_ms) Ba.vLim = la.vento_ms;
+na.vento = F(Ba);
+na.bloqueios = na.bloqueios.concat(na.vento.bloqueios);
+} else na.bloqueios.push("Vento não verificado.");
+if (ka.caminhoVelho && !ka.colisao) na.caminhoVelho = true;
+if (ka.caminhoVelho && !ka.colisao) na.bloqueios.push("O entorno mudou depois da última verificação do caminho: rode \"Verificar o caminho\" de novo.");
+if (ka.colisao && ka.colisao.resumo) {
+ka.colisao.resumo.forEach(function (Da) {
+var Ea = "em " + p(Da.primeiro * 100, 0) + " % do caminho";
+if (Da.tipo === "choque") na.bloqueios.push("Choque no caminho: " + Da.quem + " × " + Da.contra + " (" + Ea + ").");
+else if (Da.tipo === "zona-de-risco" || Da.tipo === "zona-controlada") na.bloqueios.push("Rede elétrica: " + Da.quem + " entra na " + (Da.tipo === "zona-de-risco" ? "zona de RISCO" : "zona controlada") + " da NR-10 de " + Da.contra + " (" + Ea + ", a " + p(Da.menor, 2) + " m).");
+else if (Da.tipo === "folga") na.avisos.push("Folga pequena no caminho: " + Da.quem + " a " + p(Da.menor, 2) + " m de " + Da.contra + " (" + Ea + "; folga mínima " + p(ka.colisao.folga, 2) + " m).");
+});
+if (ka.colisao.resumo.some(function (Da) { return /^zona/.test(Da.tipo); })) na.criticoPor.push("perto de rede elétrica (dentro das zonas da NR-10 no caminho)");
+}
+if (ka.visada) {
+na.visada = ka.visada;
+if (ka.visada.livre === false) { na.sinaleiroObrigatorio = true; na.avisos.unshift("O operador NÃO vê o ponto de assentamento (a visada da cabine passa por " + ((ka.visada.por || {}).nome || "uma peça") + ", a " + p(ka.visada.distOlho, 1) + " m dele): SINALEIRO obrigatório (NR-18 18.10.1.30), com rádio e posição que veja o ponto e o operador."); }
+}
+if (la && ka.pos && ka.proibidoApoiar && ka.proibidoApoiar.length) {
+na.proibidas = V(T(la, ka.pos, ka.rumo != null ? ka.rumo : X(ka.pos, pa && pa.cg)), ka.proibidoApoiar);
+na.proibidas.forEach(function (Da) { na.bloqueios.push("Sapata " + Da.nome + " dentro de área onde não se pode apoiar (" + Da.motivo + ") — mude a posição ou o rumo do equipamento."); });
+}
+na.tempo = G({ altura_m: na.alturaGancho || 0, giro_graus: na.giro || 0, tempo: ma.tempo });
+na.premissas = ma;
+na.status = na.reprovado ? "reprovado" : na.bloqueios.length ? "pendente" : na.criticoPor.length ? "critico" : "aprovado";
+return na;
+}
+function I(ka) {
+if (!ka) return "";
+var la = String(ka.fabricante || ""), ma = String(ka.modelo || "");
+return la && ma.toLowerCase().indexOf(la.toLowerCase()) === 0 ? ma : (la ? la + " " : "") + ma;
+}
+function J(ka, la) { return Math.atan2(la.y - ka.y, la.x - ka.x); }
+function K(ka, la, ma, na, oa) {
+var pa = [];
+(ka || []).forEach(function (qa) {
+var ra = v(qa, ma, na, oa);
+if (!ra.ok) return;
+var sa = oa && oa.moitaoPadrao_kg != null ? +oa.moitaoPadrao_kg : null;
+var ta = qa.moitao_kg != null ? qa.moitao_kg : (sa != null ? sa : 0), ua = la + ta, va = ua / ra.cap_kg;
+if (va > 1 + 1e-9) return;
+pa.push({ eq: qa, cap: ra, util: va, critico: va > c, moitaoConhecido: qa.moitao_kg != null || sa != null, porte: w(qa) });
+});
+pa.sort(function (qa, ra) { return (qa.critico - ra.critico) || (qa.porte - ra.porte) || (qa.util - ra.util); });
+return pa;
+}
+var L = [
+{ id: "plano-assinado", rotulo: "Plano de cargas assinado por profissional legalmente habilitado (no PGR)", ref: "NR-18 18.10.1.16", obrig: true },
+{ id: "art", rotulo: "ART do plano de içamento", ref: "Lei 6.496/1977 (CONFEA) — a NR-18 exige o profissional habilitado", obrig: false },
+{ id: "ar-pt", rotulo: "Análise de risco (e permissão de trabalho, se o içamento não for rotineiro)", ref: "NR-18 18.10.1.18 / 18.10.1.19", obrig: true },
+{ id: "manutencao", rotulo: "Registros de manutenção e inspeção do equipamento (plano de manutenção)", ref: "NR-18 18.10.1.23; NR-12 12.11", obrig: true },
+{ id: "entrega-tecnica", rotulo: "Termo de entrega técnica do equipamento", ref: "NR-18 18.10.1.23; NR-12 12.11", obrig: true },
+{ id: "laudo", rotulo: "Laudo / inspeção do equipamento", ref: "NR-18 18.10.1.23", obrig: true, vence: true },
+{ id: "operador", rotulo: "Capacitação do operador (guindaste: 120 h, NR-18 Anexo I)", ref: "NR-18 18.10.1.23 / Anexo I", obrig: true, vence: true },
+{ id: "sinaleiro", rotulo: "Capacitação do sinaleiro/amarrador (16 h, reciclagem a cada 2 anos)", ref: "NR-18 18.10.1.23 / Anexo I", obrig: true, vence: true },
+{ id: "cnh", rotulo: "CNH do motorista compatível com o veículo", ref: "CTB", obrig: false, vence: true },
+{ id: "acessorios", rotulo: "Certificados dos acessórios (lingas, cintas, manilhas) com marcação indelével", ref: "NR-18 18.10.1.27", obrig: true },
+{ id: "aterramento", rotulo: "Laudo de aterramento (semestral)", ref: "NR-18 18.10.1.23", obrig: false, vence: true },
+{ id: "tabela-cabine", rotulo: "Tabela de cargas em português na cabine", ref: "NR-18 18.10.1.25e", obrig: true },
+{ id: "interdicao-via", rotulo: "Autorização de interdição da via e sinalização (quando a área isolada avança sobre a rua ou o passeio)", ref: "CTB art. 95 (Lei 9.503/1997)", obrig: false }
+];
+var M = [
+{ id: "isolamento", rotulo: "Área de operação isolada; ninguém sob a carga", ref: "NR-18 18.10.1.17e / 18.10.1.29" },
+{ id: "solo", rotulo: "Solo e apoio das patolas conferidos (estabilidade da máquina e do solo)", ref: "NR-18 18.10.1.20" },
+{ id: "nivel", rotulo: "Equipamento nivelado, patolas totalmente estendidas como na tabela usada", ref: "fabricante" },
+{ id: "inclinado", rotulo: "Sem içamento inclinado nem arrasto; carga totalmente desprendida", ref: "NR-18 18.10.1.29" },
+{ id: "fibra", rotulo: "Sem cordas de fibra natural", ref: "NR-18 18.10.1.29" },
+{ id: "clima", rotulo: "Clima adequado (vento no anemômetro abaixo do limite, sem chuva forte/raios)", ref: "NR-18 18.10.1.29" },
+{ id: "dispositivos", rotulo: "Limitadores de carga/momento, anemômetro e trava do gancho funcionando", ref: "NR-18 18.10.1.24 / 18.10.1.26" },
+{ id: "sinaleiro-presente", rotulo: "Sinaleiro presente quando o operador não vê a carga", ref: "NR-18 18.10.1.30" },
+{ id: "interferencias", rotulo: "Interferências (rede elétrica, outros equipamentos) identificadas no croqui", ref: "NR-18 18.10.1.17d / 18.10.1.22" }
+];
+function N(ka) {
+var la = String(ka || "");
+if (/^(footway|pedestrian|path|steps|cycleway)$/.test(la)) return "pedestre";
+if (/^(primary|secondary|trunk|motorway)(_link)?$/.test(la)) return "arterial";
+if (/^tertiary(_link)?$/.test(la)) return "coletora";
+return "local";
+}
+function O(ka, la, ma, na) {
+var oa = [], pa = (na && na.larguraVia_m) || f.larguraVia_m;
+if (!ka || !(la > 0)) return oa;
+(ma || []).forEach(function (qa) {
+var ra = qa && qa.pontos; if (!ra || ra.length < 2) return;
+var sa = Infinity;
+for (var ta = 1; ta < ra.length; ta++) {
+var ua = +ra[ta - 1][0], va = +ra[ta - 1][1], wa = +ra[ta][0], xa = +ra[ta][1], ya = wa - ua, za = xa - va, Aa = ya * ya + za * za;
+var Ba = Aa > 0 ? Math.max(0, Math.min(1, ((ka.x - ua) * ya + (ka.y - va) * za) / Aa)) : 0, Ca = ua + Ba * ya - ka.x, Da = va + Ba * za - ka.y;
+sa = Math.min(sa, Math.sqrt(Ca * Ca + Da * Da));
+}
+var Ea = N(qa.tipo), Fa = +qa.largura > 0 ? +qa.largura : pa[Ea], Ga = la + Fa / 2 - sa;
+if (Ga > 0) oa.push({ nome: qa.nome || "", tipo: qa.tipo || "", classe: Ea, largura: Fa, larguraEstimada: qa.larguraEstimada === true || !(+qa.largura > 0), distancia: o(sa, 2), invasao: o(Math.min(Ga, la + Fa / 2), 2),
+rotulo: (Ea === "pedestre" ? "o passeio" : "a via") + (qa.nome ? " " + qa.nome : " sem nome no mapa") });
+});
+return oa;
+}
+function P(ka, la, ma) {
+var na = r(ma), oa = [], pa = [], qa = [];
+ka = ka || {}; la = la || {};
+function ra(Ia) { return Ia == null || Ia === "" || !isFinite(+Ia) ? null : +Ia; }
+function sa(Ia, Ja, Ka, La) { oa.push({ id: Ia, rotulo: Ja, estado: Ka, texto: La }); if (Ka === "falha") pa.push(La); else if (Ka === "atencao") qa.push(La); }
+var ta = ra(la.larguraEquip_m) != null ? ra(la.larguraEquip_m) : ra(ka.largura), ua = ra(la.alturaEquip_m) != null ? ra(la.alturaEquip_m) : ra(ka.altura);
+var va = ra(la.largura_m), wa = ra(la.alturaLivre_m);
+if (ta == null || va == null) sa("largura", "Largura da passagem", "sem", ta == null ? "Largura do equipamento desconhecida: informe (ficha do fabricante ou CRLV)." : "Informe a largura da passagem mais estreita do caminho (portão, rua, rampa).");
+else { var xa = ta + 2 * na.acessoFolgaLateral_m;
+sa("largura", "Largura da passagem", va + 1e-9 >= xa ? "ok" : "falha", va + 1e-9 >= xa ? "Passa: " + p(ta, 2) + " m de equipamento em " + p(va, 2) + " m de passagem (folga de " + p(na.acessoFolgaLateral_m, 2) + " m de cada lado)."
+: "Não passa: o equipamento tem " + p(ta, 2) + " m e a passagem " + p(va, 2) + " m — precisa de " + p(xa, 2) + " m com " + p(na.acessoFolgaLateral_m, 2) + " m de folga de cada lado."); }
+if (ua == null || wa == null) sa("altura", "Altura livre", "sem", ua == null ? "Altura do equipamento em transporte desconhecida: informe (ficha do fabricante ou CRLV)." : "Informe a altura livre mais baixa do caminho (fio, marquise, viga do portão).");
+else { var ya = ua + na.acessoFolgaAltura_m;
+sa("altura", "Altura livre", wa + 1e-9 >= ya ? "ok" : "falha", wa + 1e-9 >= ya ? "Passa: " + p(ua, 2) + " m de altura sob " + p(wa, 2) + " m livres." :
+"Não passa por baixo: o equipamento tem " + p(ua, 2) + " m e o vão livre " + p(wa, 2) + " m — precisa de " + p(ya, 2) + " m. Se o obstáculo é fio energizado, vale a zona da NR-10 (cadastre a rede).") ; }
+var za = ra(la.raioCurvaEquip_m), Aa = ra(la.raioCurva_m);
+if (za == null || Aa == null) sa("curva", "Raio de curva", "sem", "Não conferido: informe o raio de curva do equipamento (ficha do fabricante) e o da curva mais fechada do caminho.");
+else sa("curva", "Raio de curva", za <= Aa + 1e-9 ? "ok" : "falha", za <= Aa + 1e-9 ? "Faz a curva: raio do equipamento " + p(za, 1) + " m na curva de " + p(Aa, 1) + " m." : "Não faz a curva: o equipamento precisa de " + p(za, 1) + " m de raio e a curva tem " + p(Aa, 1) + " m.");
+var Ba = ra(la.rampa_pct), Ca = ra(la.rampaMaxEquip_pct);
+if (Ba == null) sa("rampa", "Rampa", "sem", "Informe a rampa mais forte do caminho (%), se houver.");
+else if (Ca != null) sa("rampa", "Rampa", Ba <= Ca + 1e-9 ? "ok" : "falha", Ba <= Ca + 1e-9 ? "Sobe: rampa de " + p(Ba, 1) + " % para " + p(Ca, 1) + " % do fabricante." : "Rampa de " + p(Ba, 1) + " % acima dos " + p(Ca, 1) + " % que o fabricante admite.");
+else sa("rampa", "Rampa", Ba >= na.acessoRampaAviso_pct ? "atencao" : "ok", Ba >= na.acessoRampaAviso_pct ? "Rampa de " + p(Ba, 1) + " %: confira com a locadora ou o fabricante (aderência e frenagem com o equipamento)." : "Rampa de " + p(Ba, 1) + " %.");
+var Da = ra(la.pesoTotal_t) != null ? ra(la.pesoTotal_t) * 1000 : (ra(ka.taraCaminhao_kg) != null && ra(ka.guindasteMassa_kg) != null ? ra(ka.taraCaminhao_kg) + ra(ka.guindasteMassa_kg) : null);
+var Ea = ra(la.eixos) != null ? ra(la.eixos) : ra(ka.eixos), Fa = ra(la.cargaEixo_t);
+if (Fa == null) sa("eixo", "Carga por eixo no caminho", "sem", "Se o caminho passa por laje, ponte ou pavimento com limite, informe a carga máxima por eixo (t).");
+else if (Da == null || !(Ea > 0)) sa("eixo", "Carga por eixo no caminho", "sem", "Para conferir o limite de " + p(Fa, 1) + " t por eixo, informe o peso total do equipamento (ficha/CRLV)" + (Ea > 0 ? "." : " e o número de eixos."));
+else { var Ga = Da / Ea / 1000, Ha = " (estimada: " + p(Da / 1000, 1) + " t ÷ " + Ea + " eixos, distribuição igual)";
+sa("eixo", "Carga por eixo no caminho", Ga > Fa + 1e-9 ? "falha" : Ga >= na.acessoEixoAtencao * Fa ? "atencao" : "ok",
+Ga > Fa + 1e-9 ? "Carga por eixo de " + p(Ga, 1) + " t" + Ha + " acima do limite de " + p(Fa, 1) + " t do caminho." : "Carga por eixo de " + p(Ga, 1) + " t" + Ha + " para " + p(Fa, 1) + " t do caminho" + (Ga >= na.acessoEixoAtencao * Fa ? " — perto do limite: confirme a pesagem por eixo." : ".")); }
+return { itens: oa, bloqueios: pa, avisos: qa, conferidos: oa.filter(function (Ia) { return Ia.estado !== "sem"; }).length };
+}
+function Q(ka) {
+var la = r(ka.premissas), ma = { ok: true, bloqueios: [], avisos: [], lados: [], reprovado: null, reparticao: null };
+var na = ka.pontos && ka.pontos[0], oa = ka.pontos && ka.pontos[1], pa = ka.geo;
+if (!na || !oa || (ka.pontos.length !== 2)) { ma.ok = false; ma.bloqueios.push("Tandem: use 2 pontos de içamento (amarração em 2 pontos) — cada equipamento pega um."); return ma; }
+var qa = q(na, oa); if (!(qa > 0.1)) { ma.ok = false; ma.bloqueios.push("Tandem: os 2 pontos estão juntos demais."); return ma; }
+var ra = ((pa.cg.x - na.x) * (oa.x - na.x) + (pa.cg.y - na.y) * (oa.y - na.y)) / (qa * qa);
+if (ra < 0 || ra > 1) { ma.ok = false; ma.bloqueios.push("Tandem: o centro de gravidade fica FORA dos dois pontos — um equipamento levaria mais que a peça inteira e o outro seria puxado para cima (a peça vira). Mude os pontos."); return ma; }
+var sa = (+la.tandemIncertezaCG_pct || 0) / 100, ta = Math.max(0, ra - sa), ua = Math.min(1, ra + sa), va = +ka.carga_kg || 0;
+ma.reparticao = { s: o(ra, 4), incerteza_pct: +la.tandemIncertezaCG_pct, A: o(1 - ra, 4), B: o(ra, 4) };
+var wa = [{ ponto: "P1", eq: ka.eq1, pos: ka.pos1, gancho: na, F: va * (1 - ta) }, { ponto: "P2", eq: ka.eq2, pos: ka.pos2, gancho: oa, F: va * ua }];
+var xa = ka.coleta ? { x: ka.coleta.x - pa.cg.x, y: ka.coleta.y - pa.cg.y } : null, ya = (+ka.pos1.z || 0) + (+ka.alturaGancho || 0);
+wa.forEach(function (za, Aa) {
+var Ba = q(za.pos, za.gancho), Ca = xa ? q(za.pos, { x: za.gancho.x + xa.x, y: za.gancho.y + xa.y }) : null, Da = Math.max(Ba, Ca || 0);
+var Ea = (+ka.alturaGancho || 0) + ((+ka.pos1.z || 0) - (+za.pos.z || 0)), Fa = v(za.eq, Da, Ea, la);
+var Ga = Fa.ok ? Fa.cap_kg * la.tandemFator : null, Ha = Ga ? za.F / Ga : null;
+ma.lados.push({ ponto: za.ponto, equipamento: I(za.eq), raio: o(Da, 2), raioDestino: o(Ba, 2), raioColeta: Ca != null ? o(Ca, 2) : null,
+gancho: { x: za.gancho.x, y: za.gancho.y, z: ya }, pt: { x: za.gancho.x, y: za.gancho.y, z: za.gancho.z }, pos: { x: za.pos.x, y: za.pos.y, z: +za.pos.z || 0 }, carga_kg: Math.round(za.F), cap_kg: Fa.ok ? Fa.cap_kg : null, limite_kg: Ga != null ? Math.round(Ga) : null, util: Ha != null ? o(Ha, 4) : null, capObj: Fa });
+if (!Fa.ok) { ma.ok = false; ma.bloqueios.push("Tandem, " + (Aa + 1) + "º equipamento: " + Fa.motivo + "."); return; }
+if (Ha > 1 + 1e-9 && !ma.reprovado) ma.reprovado = (Aa + 1) + "º equipamento do tandem levaria " + p(za.F, 0) + " kg no ponto " + za.ponto + ", acima de " + p(la.tandemFator * 100, 0) + " % da tabela (" + p(Ga, 0) + " kg de " + p(Fa.cap_kg, 0) + " kg a " + p(Da, 2) + " m)";
+});
+ma.avisos.push("Tandem: repartição pelo CG entre os pontos (" + p((1 - ra) * 100, 0) + " % / " + p(ra * 100, 0) + " %), com o CG incerto em " + p(la.tandemIncertezaCG_pct, 0) + " % — cada lado conferido na sua pior parte, até " + p(la.tandemFator * 100, 0) + " % da tabela (premissas).");
+if (!xa) ma.avisos.push("Tandem: coleta não marcada — conferido só na posição final; marque onde a peça estará para conferir também a saída (os dois raios mudam juntos).");
+ma.avisos.push("Tandem: um sinaleiro só comanda os dois; movimentos lentos e sincronizados; cabos sempre na vertical (desvio joga carga de um para o outro); nada de girar os dois ao mesmo tempo sem plano para isso.");
+return ma;
+}
+function R(ka, la, ma, na) {
+var oa = (ka && ka.docs) || {}, pa = (ka && ka.conf) || {};
+var qa = [], ra = [], sa = [], ta = /^\d{4}-\d{2}-\d{2}$/.test(String(ma || "")) ? String(ma) : "";
+function ua(Ba) { var Ca = /^(\d{4})-(\d{2})-(\d{2})$/.exec(Ba); return Ca ? Ca[3] + "/" + Ca[2] + "/" + Ca[1] : Ba; }
+function va(Ba, Ca) { return Math.round((Date.UTC(+Ba.slice(0, 4), +Ba.slice(5, 7) - 1, +Ba.slice(8, 10)) - Date.UTC(+Ca.slice(0, 4), +Ca.slice(5, 7) - 1, +Ca.slice(8, 10))) / 86400000); }
+L.forEach(function (Ba) {
+var Ca = oa[Ba.id] || {}, Da = Ca.status, Ea = String(Ca.validade || "");
+if (Ba.vence && Da === "ok" && ta) {
+if (/^\d{4}-\d{2}-\d{2}$/.test(Ea)) {
+var Fa = va(Ea, ta);
+if (Fa < 0) { qa.push(Ba.rotulo + " — VENCIDO em " + ua(Ea) + " (o içamento é em " + ua(ta) + ")"); return; }
+if (Fa <= 30) ra.push(Ba.rotulo + " vence em " + ua(Ea) + " (" + Fa + " dia(s) depois do içamento)");
+} else sa.push(Ba.rotulo);
+}
+if (Ba.obrig && Da !== "ok" && Da !== "na") qa.push(Ba.rotulo);
+});
+M.forEach(function (Ba) { var Ca = pa[Ba.id]; if (Ca !== "ok" && Ca !== "na") qa.push(Ba.rotulo); });
+var wa = [];
+(la || []).forEach(function (Ba, Ca) { (Ba && Ba.vias || []).forEach(function (Da) { var Ea = Da.rotulo; if (wa.indexOf(Ea) < 0) wa.push(Ea); }); });
+var xa = oa["interdicao-via"] || {};
+if (wa.length && xa.status !== "ok") qa.push("Autorização de interdição da via (órgão de trânsito do município, CTB art. 95) — a área isolada avança sobre " + wa.join(", "));
+if (na && na.acesso && (na.acesso.bloqueios || []).length) na.acesso.bloqueios.forEach(function (Ba) { qa.push("Acesso do equipamento — " + Ba); });
+var ya = [];
+(la || []).forEach(function (Ba, Ca) { if (Ba && (Ba.status === "pendente" || Ba.status === "reprovado")) ya.push((Ca + 1) + "º içamento: " + (Ba.reprovado || Ba.bloqueios[0] || Ba.status)); });
+var za = (la || []).some(function (Ba) { return Ba && Ba.status === "reprovado"; });
+var Aa = ka && ka.liberacaoPorta;
+return { liberado: !za && !qa.length && !ya.length, comPorta: !za && !!(Aa && Aa.quem && Aa.motivo) && (qa.length + ya.length > 0),
+reprovado: za, faltaDocs: qa, pendIcamentos: ya, porta: Aa || null, vencendo: ra, semValidade: sa, referencia: ta };
+}
+function S(ka, la, ma) {
+var na = [], oa = ma ? I(ma) : "equipamento";
+na.push("Isolar a área de operação (raio de giro do equipamento e projeção da carga) e conferir que ninguém fica sob a carga.");
+if (ka.pos) na.push("Posicionar o " + oa + " com o centro de giro em X " + p(ka.pos.x, 2) + " / Y " + p(ka.pos.y, 2) + "; patolas totalmente estendidas sobre placas de apoio, equipamento nivelado.");
+na.push("Conferir o vento no anemômetro" + (la.vento && la.vento.vLim ? " (limite " + p(la.vento.vLim, 1) + " m/s)" : "") + " e os limitadores de carga/momento.");
+na.push("Inspecionar lingas e manilhas (etiqueta legível, sem dano) — " + (la.lingas ? la.lingas.pernas : 1) + " perna(s)" + (la.lingas && la.lingas.alturaLingas ? ", ~" + p(la.lingas.alturaLingas, 2) + " m de altura do gancho ao topo da carga" : "") + ".");
+var pa = la.tandem && la.tandem.lados && la.tandem.lados.length === 2 ? la.tandem.lados : null;
+if (pa) {
+na.push("Posicionar o 2º equipamento (" + pa[1].equipamento + ") com o centro de giro em X " + p(pa[1].pos.x, 2) + " / Y " + p(pa[1].pos.y, 2) + "; patolas totalmente estendidas sobre placas de apoio, equipamento nivelado.");
+na.push("Amarrar P1 (" + p(pa[0].pt.x, 2) + "; " + p(pa[0].pt.y, 2) + ") no gancho do 1º equipamento e P2 (" + p(pa[1].pt.x, 2) + "; " + p(pa[1].pt.y, 2) + ") no gancho do 2º — cada gancho na vertical do seu ponto.");
+na.push("Um sinaleiro só comanda os dois equipamentos (rádio no mesmo canal); içar juntos, devagar, conferindo o nível da peça a cada parada.");
+na.push("Levar a carga com os dois ao mesmo tempo: 1º a " + p(pa[0].raio, 2) + " m de raio (" + p(pa[0].carga_kg, 0) + " kg de " + p(pa[0].limite_kg, 0) + " kg) e 2º a " + p(pa[1].raio, 2) + " m (" + p(pa[1].carga_kg, 0) + " kg de " + p(pa[1].limite_kg, 0) + " kg), cabos sempre na vertical.");
+na.push("Assentar, fixar provisoriamente (escora/travamento) e só então aliviar os dois ganchos juntos e soltar as lingas.");
+na.push("Recolher os ganchos e liberar a área.");
+return na;
+}
+if (la.pontos && la.pontos.length) na.push("Amarrar nos pontos " + la.pontos.map(function (qa, ra) { return "P" + (ra + 1) + " (" + p(qa.x, 2) + "; " + p(qa.y, 2) + ")"; }).join(", ") + "; gancho na vertical do centro de gravidade.");
+na.push("Içar poucos centímetros e parar: conferir estabilidade do equipamento, nivelamento da carga e amarração.");
+if (la.raio != null) na.push("Subir até " + p(la.alturaGancho, 2) + " m de gancho" + (la.giro ? ", girar " + p(la.giro, 0) + "°" : "") + " e levar a carga ao raio de " + p(la.raio, 2) + " m com movimentos suaves, guiada por cabo-guia.");
+na.push("Assentar, fixar provisoriamente (escora/travamento) e só então aliviar e soltar as lingas.");
+na.push("Recolher o gancho e liberar a área.");
+return na;
+}
+function T(ka, la, ma) {
+ka = ka || {};
+var na = ka.tipo === "munck", oa = ka.dim_m || [], pa = +oa[0] || (na ? 8.5 : 12), qa = +oa[1] || 2.5;
+var ra = ka.patolas_m || [], sa = Math.max(+ra[ra.length - 1] || qa + 2, qa), ta = na ? null : (+ra[0] || pa * 0.55);
+var ua = (+ma || 0) * Math.PI / 180, va = { x: Math.cos(ua), y: Math.sin(ua) }, wa = { x: -Math.sin(ua), y: Math.cos(ua) };
+function xa(Fa, Ga) { return { x: la.x + va.x * Fa + wa.x * Ga, y: la.y + va.y * Fa + wa.y * Ga }; }
+function ya(Fa, Ga, Ha, Ia) { return [xa(Fa, Ha), xa(Ga, Ha), xa(Ga, Ia), xa(Fa, Ia)]; }
+var za = { ehMunck: na, comp: pa, larg: qa, retangulos: [], sapatas: [], sapatasNomes: [] };
+function Aa(Fa, Ga, Ha) { za.sapatas.push(xa(Fa, Ga)); za.sapatasNomes.push((Ha ? "dianteira" : "traseira") + " " + (Ga > 0 ? "esquerda" : "direita")); }
+if (na) {
+za.retangulos.push({ rotulo: "caminhão", pts: ya(-pa + 2.6, 2.8, -qa / 2, qa / 2) }, { rotulo: "cabine", pts: ya(0.7, 2.8, -qa / 2, qa / 2) });
+[0.15, -pa + 2.9].forEach(function (Fa, Ga) { Aa(Fa, -sa / 2, Ga === 0); Aa(Fa, sa / 2, Ga === 0); });
+} else {
+var Ba = ka.ficha || {}, Ca = +Ba.giroFrente_m > 0 ? +Ba.giroFrente_m : ta / 2, Da = +Ba.giroTras_m > 0 ? +Ba.giroTras_m : ta / 2, Ea = (Ca - Da) / 2;
+za.retangulos.push({ rotulo: "guindaste", pts: ya(Ea - pa / 2, Ea + pa / 2, -qa / 2, qa / 2) }, { rotulo: "cabine", pts: ya(Ea + pa / 2 - 2.3, Ea + pa / 2 - 0.1, -qa / 2, qa / 2) });
+[-Da, Ca].forEach(function (Fa, Ga) { Aa(Fa, -sa / 2, Ga === 1); Aa(Fa, sa / 2, Ga === 1); });
+}
+za.patolasLat = sa; za.patolasLong = ta;
+return za;
+}
+function U(ka, la) {
+var ma = false;
+for (var na = 0, oa = la.length - 1; na < la.length; oa = na++) {
+var pa = +la[na][0], qa = +la[na][1], ra = +la[oa][0], sa = +la[oa][1];
+if (((qa > ka.y) !== (sa > ka.y)) && (ka.x < (ra - pa) * (ka.y - qa) / ((sa - qa) || 1e-12) + pa)) ma = !ma;
+}
+return ma;
+}
+function V(ka, la) {
+var ma = [];
+(ka && ka.sapatas || []).forEach(function (na, oa) {
+(la || []).forEach(function (pa) {
+if (pa && pa.poligono && pa.poligono.length >= 3 && U(na, pa.poligono)) ma.push({ k: oa, nome: ka.sapatasNomes[oa], motivo: pa.motivo || "área marcada" });
+});
+});
+return ma;
+}
+function W(ka, la, ma, na) {
+na = r(na);
+if (!la || !ma) return null;
+var oa = ma.x - la.x, pa = ma.y - la.y, qa = Math.sqrt(oa * oa + pa * pa) || 1, ra = oa / qa, sa = pa / qa, ta = -sa, ua = ra;
+var va = ka && ka.tipo === "munck", wa = na.olhoLateral_m;
+return { x: la.x + ta * wa, y: la.y + ua * wa, z: (+la.z || 0) + (va ? na.olhoMunck_m : na.olhoGuindaste_m) };
+}
+function X(ka, la) { return ka && la ? (Math.atan2(la.y - ka.y, la.x - ka.x) * 180 / Math.PI + 90) : 0; }
+function Y(ka, la, ma, na) {
+if (!la) return null;
+if (ka && ka.tipo === "munck") {
+var oa = (+ma || 0) * Math.PI / 180;
+return { x: la.x - Math.cos(oa) * 2.6, y: la.y - Math.sin(oa) * 2.6, z: (+la.z || 0) + 1.35 };
+}
+var pa = na && na.cg ? na.cg : { x: la.x + 1, y: la.y }, qa = la.x - pa.x, ra = la.y - pa.y, sa = Math.sqrt(qa * qa + ra * ra) || 1;
+var ta = Math.min(sa, Math.max(0.8 * sa, 4));
+return { x: la.x + qa / sa * ta, y: la.y + ra / sa * ta, z: +la.z || 0 };
+}
+function Z(ka) {
+if (!ka) return "2";
+var la = Math.max(ka.dx, ka.dy), ma = Math.min(ka.dx, ka.dy);
+if (ka.dz >= la * 0.9) return "1";
+if (ma >= 1.0 && la / ma < 4) return "4";
+return "2";
+}
+function _(ka) {
+var la = [];
+function ma(pa, qa, ra) { la.push({ tipo: "linha", a: pa, b: qa, camada: ra }); }
+function na(pa, qa) { for (var ra = 0; ra < pa.length; ra++) ma(pa[ra], pa[(ra + 1) % pa.length], qa); }
+function oa(pa, qa, ra, sa) { la.push({ tipo: "texto", p: pa, txt: qa, h: ra || 0.25, camada: sa || "TEXTO" }); }
+(ka || []).forEach(function (pa, qa) {
+var ra = pa.aval, sa = pa.eq, ta = pa.pos; if (!ra || !ta) return;
+var ua = T(sa, ta, pa.rumo != null ? pa.rumo : X(ta, ra.geo && ra.geo.cg));
+if (qa === 0 || !pa.mesmaPosicao) {
+ua.retangulos.forEach(function (xa) { na(xa.pts, "EQUIPAMENTO"); });
+ua.sapatas.forEach(function (xa) { na([{ x: xa.x - 0.35, y: xa.y - 0.35 }, { x: xa.x + 0.35, y: xa.y - 0.35 }, { x: xa.x + 0.35, y: xa.y + 0.35 }, { x: xa.x - 0.35, y: xa.y + 0.35 }], "PATOLAS"); });
+ma({ x: ta.x - 0.6, y: ta.y }, { x: ta.x + 0.6, y: ta.y }, "EQUIPAMENTO"); ma({ x: ta.x, y: ta.y - 0.6 }, { x: ta.x, y: ta.y + 0.6 }, "EQUIPAMENTO");
+oa({ x: ta.x + 0.4, y: ta.y + 0.4 }, "CENTRO DE GIRO X " + p(ta.x, 2) + " Y " + p(ta.y, 2), 0.22);
+if (sa && (sa.alcance_max_m || sa.raio_max_m)) la.push({ tipo: "circulo", c: ta, r: sa.alcance_max_m || sa.raio_max_m, camada: "ALCANCE" });
+}
+if (ra.raio > 0) la.push({ tipo: "circulo", c: ta, r: ra.raio, camada: "RAIO" });
+if (ra.isolamento > 0) la.push({ tipo: "circulo", c: ta, r: ra.isolamento, camada: "ISOLAMENTO" });
+if (ra.geo) {
+var va = ra.geo;
+na([{ x: va.min.x, y: va.min.y }, { x: va.max.x, y: va.min.y }, { x: va.max.x, y: va.max.y }, { x: va.min.x, y: va.max.y }], "PECAS");
+ma(ta, { x: va.cg.x, y: va.cg.y }, "RAIO");
+oa({ x: (ta.x + va.cg.x) / 2, y: (ta.y + va.cg.y) / 2 + 0.25 }, "R=" + p(ra.raio, 2) + "m", 0.25, "RAIO");
+oa({ x: va.max.x + 0.2, y: va.max.y + 0.2 }, (qa + 1) + " - " + (pa.nome || "icamento") + " (" + p(ra.carga && ra.carga.total_kg || 0, 0) + " kg)", 0.25);
+(ra.pontos || []).forEach(function (xa, ya) { la.push({ tipo: "circulo", c: { x: xa.x, y: xa.y }, r: 0.08, camada: "LINGAS" }); oa({ x: xa.x + 0.1, y: xa.y - 0.3 }, "P" + (ya + 1), 0.18, "LINGAS"); });
+la.push({ tipo: "circulo", c: { x: va.cg.x, y: va.cg.y }, r: 0.12, camada: "PECAS" });
+}
+var wa = pa.coleta || (ra && ra.coletaPadrao);
+if (wa) { la.push({ tipo: "circulo", c: wa, r: 0.3, camada: "COLETA" }); oa({ x: wa.x + 0.35, y: wa.y }, "COLETA " + (qa + 1) + (pa.coleta ? "" : " (suposta)"), 0.2, "COLETA"); }
+});
+return la;
+}
+function $(ka) {
+var la = String(ka == null ? "" : ka);
+try { la = la.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (ma) {}
+return la.replace(/[^\x20-\x7e]/g, "?");
+}
+var aa = { EQUIPAMENTO: 2, PATOLAS: 30, RAIO: 30, ALCANCE: 8, ISOLAMENTO: 1, PECAS: 4, LINGAS: 3, COLETA: 5, TEXTO: 7 };
+function ba(ka) {
+var la = [], ma = {};
+function na(pa, qa) { la.push(String(pa), String(qa)); }
+function oa(pa) { return (Math.round(pa * 10000) / 10000).toFixed(4); }
+(ka || []).forEach(function (pa) { ma[pa.camada || "0"] = 1; });
+na(0, "SECTION"); na(2, "HEADER"); na(9, "$ACADVER"); na(1, "AC1009"); na(9, "$INSUNITS"); na(70, 6); na(0, "ENDSEC");
+na(0, "SECTION"); na(2, "TABLES"); na(0, "TABLE"); na(2, "LAYER"); na(70, Object.keys(ma).length);
+Object.keys(ma).forEach(function (pa) { na(0, "LAYER"); na(2, pa); na(70, 0); na(62, aa[pa] || 7); na(6, "CONTINUOUS"); });
+na(0, "ENDTAB"); na(0, "ENDSEC");
+na(0, "SECTION"); na(2, "ENTITIES");
+(ka || []).forEach(function (pa) {
+var qa = pa.camada || "0";
+if (pa.tipo === "linha") { na(0, "LINE"); na(8, qa); na(10, oa(pa.a.x)); na(20, oa(pa.a.y)); na(30, "0.0"); na(11, oa(pa.b.x)); na(21, oa(pa.b.y)); na(31, "0.0"); }
+else if (pa.tipo === "circulo") { na(0, "CIRCLE"); na(8, qa); na(10, oa(pa.c.x)); na(20, oa(pa.c.y)); na(30, "0.0"); na(40, oa(pa.r)); }
+else if (pa.tipo === "texto") { na(0, "TEXT"); na(8, qa); na(10, oa(pa.p.x)); na(20, oa(pa.p.y)); na(30, "0.0"); na(40, oa(pa.h || 0.25)); na(1, $(pa.txt)); }
+});
+na(0, "ENDSEC"); na(0, "EOF");
+return la.join("\r\n") + "\r\n";
+}
+var ca = { EQUIPAMENTO: "#b45309", PATOLAS: "#ca8a04", RAIO: "#f97316", ALCANCE: "#94a3b8", ISOLAMENTO: "#ef4444", PECAS: "#0369a1", LINGAS: "#16a34a", COLETA: "#2563eb", TEXTO: "#111827" };
+function da(ka, la, ma) {
+la = la || 700; ma = ma || 520;
+var na = Infinity, oa = Infinity, pa = -Infinity, qa = -Infinity;
+function ra(za, Aa) { if (za < na) na = za; if (za > pa) pa = za; if (Aa < oa) oa = Aa; if (Aa > qa) qa = Aa; }
+(ka || []).forEach(function (za) {
+if (za.tipo === "linha") { ra(za.a.x, za.a.y); ra(za.b.x, za.b.y); }
+else if (za.tipo === "circulo") { ra(za.c.x - za.r, za.c.y - za.r); ra(za.c.x + za.r, za.c.y + za.r); }
+else if (za.tipo === "texto") ra(za.p.x, za.p.y);
+});
+if (!isFinite(na)) return "";
+var sa = 24, ta = Math.min((la - 2 * sa) / Math.max(pa - na, 1), (ma - 2 * sa) / Math.max(qa - oa, 1));
+function ua(za) { return (sa + (za - na) * ta).toFixed(1); }
+function va(za) { return (ma - sa - (za - oa) * ta).toFixed(1); }
+function wa(za) { return String(za).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+var xa = '<svg xmlns="http://www.w3.org/2000/svg" width="' + la + '" height="' + ma + '" viewBox="0 0 ' + la + " " + ma + '" style="background:#fff;border:1px solid #cbd5e1">';
+(ka || []).forEach(function (za) {
+var Aa = ca[za.camada] || "#111", Ba = (za.camada === "RAIO" || za.camada === "ALCANCE" || za.camada === "ISOLAMENTO") ? ' stroke-dasharray="6 4"' : "";
+if (za.tipo === "linha") xa += '<line x1="' + ua(za.a.x) + '" y1="' + va(za.a.y) + '" x2="' + ua(za.b.x) + '" y2="' + va(za.b.y) + '" stroke="' + Aa + '" stroke-width="1.3"' + Ba + "/>";
+else if (za.tipo === "circulo") xa += '<circle cx="' + ua(za.c.x) + '" cy="' + va(za.c.y) + '" r="' + Math.max(1.5, za.r * ta).toFixed(1) + '" fill="none" stroke="' + Aa + '" stroke-width="1.3"' + Ba + "/>";
+else if (za.tipo === "texto") xa += '<text x="' + ua(za.p.x) + '" y="' + va(za.p.y) + '" font-size="' + Math.max(9, Math.min(13, (za.h || 0.25) * ta * 0.9)).toFixed(1) + '" font-family="Arial" fill="' + Aa + '">' + wa(za.txt) + "</text>";
+});
+var ya = [1, 2, 5, 10, 20, 50].filter(function (za) { return za * ta <= la * 0.3; }).pop() || 1;
+xa += '<g font-family="Arial" font-size="10" fill="#111"><line x1="' + sa + '" y1="' + (ma - 8) + '" x2="' + (sa + ya * ta).toFixed(1) + '" y2="' + (ma - 8) + '" stroke="#111" stroke-width="2"/><text x="' + (sa + ya * ta + 6).toFixed(1) + '" y="' + (ma - 5) + '">' + ya + " m</text>" +
+'<text x="' + (la - 30) + '" y="20">N ↑</text></g></svg>';
+return xa;
+}
+var ea = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$";
+function fa(ka) {
+var la = "", ma = String(ka == null ? "" : ka);
+for (var na = 0; na < ma.length; na++) {
+var oa = ma.charCodeAt(na);
+if (oa === 39) la += "''"; else if (oa === 92) la += "\\\\"; else if (oa >= 32 && oa < 127) la += ma[na];
+else { var pa = oa.toString(16).toUpperCase(); while (pa.length < 4) pa = "0" + pa; la += "\\X2\\" + pa + "\\X0\\"; }
+}
+return "'" + la + "'";
+}
+function ga(ka) { var la = String(Math.round((+ka || 0) * 100000) / 100000); return la.indexOf(".") < 0 && la.indexOf("e") < 0 ? la + "." : la; }
+function ha(ka, la) {
+la = la || {};
+var ma = [], na = 0, oa = 0;
+var pa = String(la.semente || "orcapro-icamento");
+for (var qa = 0; qa < pa.length; qa++) oa = (oa * 31 + pa.charCodeAt(qa)) >>> 0;
+function ra() { var Ya = ""; for (var Za = 0; Za < 22; Za++) { oa = (oa * 1103515245 + 12345) >>> 0; Ya += ea[(oa >>> 8) % (Za === 0 ? 4 : 64)]; } return "'" + Ya + "'"; }
+function sa(Ya) { na++; ma.push("#" + na + "=" + Ya + ";"); return "#" + na; }
+function ta(Ya, Za, _a) { return sa("IFCCARTESIANPOINT((" + ga(Ya) + "," + ga(Za) + "," + ga(_a) + "))"); }
+function ua(Ya, Za, _a) { return sa("IFCDIRECTION((" + ga(Ya) + "," + ga(Za) + "," + ga(_a) + "))"); }
+var va = sa("IFCPERSON($,$,'',$,$,$,$,$)"), wa = sa("IFCORGANIZATION($,'OrcaPRO',$,$,$)"), xa = sa("IFCPERSONANDORGANIZATION(" + va + "," + wa + ",$)");
+var ya = sa("IFCAPPLICATION(" + wa + ",'1','OrcaPRO','OrcaPRO')"), za = sa("IFCOWNERHISTORY(" + xa + "," + ya + ",$,.ADDED.,$,$,$,0)");
+var Aa = sa("IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)"), Ba = sa("IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.)"), Ca = sa("IFCUNITASSIGNMENT((" + Aa + "," + Ba + "))");
+var Da = ta(0, 0, 0), Ea = sa("IFCAXIS2PLACEMENT3D(" + Da + ",$,$)");
+var Fa = sa("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05," + Ea + ",$)");
+var Ga = sa("IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*," + Fa + ",$,.MODEL_VIEW.,$)");
+var Ha = sa("IFCPROJECT(" + ra() + "," + za + "," + fa(la.projeto || "Plano de içamento") + ",$,$,$,$,(" + Fa + ")," + Ca + ")");
+var Ia = sa("IFCLOCALPLACEMENT($," + Ea + ")");
+var Ja = sa("IFCSITE(" + ra() + "," + za + ",'Canteiro',$,$," + Ia + ",$,$,.ELEMENT.,$,$,$,$,$)");
+sa("IFCRELAGGREGATES(" + ra() + "," + za + ",$,$," + Ha + ",(" + Ja + "))");
+var Ka = {};
+function La(Ya, Za, _a, $a, ab) {
+if (Ka[Ya]) return Ka[Ya];
+var bb = sa("IFCCOLOURRGB($," + ga(Za) + "," + ga(_a) + "," + ga($a) + ")");
+var cb = sa("IFCSURFACESTYLESHADING(" + bb + "," + ga(ab || 0) + ")");
+return (Ka[Ya] = sa("IFCSURFACESTYLE(" + fa(Ya) + ",.BOTH.,(" + cb + "))"));
+}
+function Ma(Ya, Za, _a, $a, ab, bb, cb, db, eb, fb) {
+var gb = Math.sqrt($a * $a + ab * ab + bb * bb) || 1; $a /= gb; ab /= gb; bb /= gb;
+var hb = Math.abs(bb) < 0.9 ? [-ab, $a, 0] : [1, 0, 0], ib = Math.sqrt(hb[0] * hb[0] + hb[1] * hb[1] + hb[2] * hb[2]);
+var jb = sa("IFCAXIS2PLACEMENT3D(" + ta(Ya, Za, _a) + "," + ua($a, ab, bb) + "," + ua(hb[0] / ib, hb[1] / ib, hb[2] / ib) + ")");
+var kb = sa("IFCRECTANGLEPROFILEDEF(.AREA.,$," + sa("IFCAXIS2PLACEMENT2D(" + sa("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ga(db) + "," + ga(eb) + ")");
+var lb = sa("IFCEXTRUDEDAREASOLID(" + kb + "," + jb + "," + ua(0, 0, 1) + "," + ga(cb) + ")");
+if (fb) sa("IFCSTYLEDITEM(" + lb + ",(" + fb + "),$)");
+return lb;
+}
+function Na(Ya, Za, _a, $a, ab, bb, cb, db) {
+var eb = sa("IFCAXIS2PLACEMENT3D(" + ta(Ya, Za, _a) + "," + ua(0, 0, 1) + "," + ua(Math.cos($a), Math.sin($a), 0) + ")");
+var fb = sa("IFCRECTANGLEPROFILEDEF(.AREA.,$," + sa("IFCAXIS2PLACEMENT2D(" + sa("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ga(ab) + "," + ga(bb) + ")");
+var gb = sa("IFCEXTRUDEDAREASOLID(" + fb + "," + eb + "," + ua(0, 0, 1) + "," + ga(cb) + ")");
+if (db) sa("IFCSTYLEDITEM(" + gb + ",(" + db + "),$)");
+return gb;
+}
+function Oa(Ya, Za, _a, $a, ab, bb) {
+var cb = sa("IFCAXIS2PLACEMENT3D(" + ta(Ya, Za, _a) + ",$,$)");
+var db = sa("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$," + sa("IFCAXIS2PLACEMENT2D(" + sa("IFCCARTESIANPOINT((0.,0.))") + ",$)") + "," + ga($a) + "," + ga(Math.min(ab, $a * 0.5)) + ")");
+var eb = sa("IFCEXTRUDEDAREASOLID(" + db + "," + cb + "," + ua(0, 0, 1) + ",0.02)");
+if (bb) sa("IFCSTYLEDITEM(" + eb + ",(" + bb + "),$)");
+return eb;
+}
+function Pa(Ya, Za, _a, $a) {
+var ab = sa("IFCSHAPEREPRESENTATION(" + Ga + ",'Body','SweptSolid',(" + Za.join(",") + "))");
+var bb = sa("IFCPRODUCTDEFINITIONSHAPE($,$,(" + ab + "))");
+var cb = sa("IFCLOCALPLACEMENT(" + Ia + "," + Ea + ")");
+var db = sa("IFCBUILDINGELEMENTPROXY(" + ra() + "," + za + "," + fa(Ya) + ",$," + fa($a || "OrcaPRO_Icamento") + "," + cb + "," + bb + ",$,.NOTDEFINED.)");
+var eb = Object.keys(_a || {}).map(function (gb) {
+var hb = _a[gb];
+var ib = typeof hb === "number" ? "IFCREAL(" + ga(hb) + ")" : "IFCLABEL(" + fa(hb) + ")";
+return sa("IFCPROPERTYSINGLEVALUE(" + fa(gb) + ",$," + ib + ",$)");
+});
+if (eb.length) { var fb = sa("IFCPROPERTYSET(" + ra() + "," + za + ",'OrcaPRO_Icamento',$,(" + eb.join(",") + "))"); sa("IFCRELDEFINESBYPROPERTIES(" + ra() + "," + za + ",$,$,(" + db + ")," + fb + ")"); }
+return db;
+}
+var Qa = La("Equipamento de içamento", 0.96, 0.62, 0.04), Ra = La("Cabine", 0.11, 0.3, 0.85), Sa = La("Patola", 0.79, 0.54, 0.02),
+Ta = La("Área isolada", 0.94, 0.27, 0.27, 0.3), Ua = La("Raio de trabalho", 0.98, 0.45, 0.09, 0.2), Va = La("Linga", 0.09, 0.64, 0.29);
+var Wa = [];
+(ka || []).forEach(function (Ya, Za) {
+var _a = Ya.aval, $a = Ya.eq || {}, ab = Ya.pos; if (!_a || !ab) return;
+var bb = +ab.z || 0, cb = Ya.rumo != null ? Ya.rumo : X(ab, _a.geo && _a.geo.cg), db = cb * Math.PI / 180;
+var eb = T($a, ab, cb), fb = [];
+var gb = eb.ehMunck ? -eb.comp / 2 + 2.7 : 0;
+fb.push(Na(ab.x + Math.cos(db) * gb, ab.y + Math.sin(db) * gb, bb + 0.5, db, eb.comp, eb.larg, 1.0, Qa));
+var hb = eb.ehMunck ? 1.75 : eb.comp / 2 - 1.2;
+fb.push(Na(ab.x + Math.cos(db) * hb, ab.y + Math.sin(db) * hb, bb + 1.5, db, 2.1, eb.larg, 1.4, Ra));
+eb.sapatas.forEach(function (sb) { fb.push(Na(sb.x, sb.y, bb, db, 0.7, 0.7, 0.1, Sa)); });
+if (_a.lingas && _a.lingas.gancho) {
+var ib = _a.lingas.gancho, jb = { x: ab.x, y: ab.y, z: bb + (_a.premissas ? _a.premissas.alturaPeLanca_m : 2.5) };
+var kb = { x: ib.x, y: ib.y, z: ib.z + (eb.ehMunck ? 1.2 : (_a.premissas ? _a.premissas.pontaGancho_m : 3)) };
+var lb = !eb.ehMunck && _a.cap && _a.cap.ok ? +_a.cap.lanca : 0, mb = Math.sqrt((ib.x - jb.x) * (ib.x - jb.x) + (ib.y - jb.y) * (ib.y - jb.y));
+if (lb > mb + 0.05) kb.z = Math.max(jb.z + Math.sqrt(lb * lb - mb * mb), ib.z + 0.6);
+var nb = kb.x - jb.x, ob = kb.y - jb.y, pb = kb.z - jb.z, qb = Math.sqrt(nb * nb + ob * ob + pb * pb);
+fb.push(Ma(jb.x, jb.y, jb.z, nb, ob, pb, qb, 0.45, 0.45, Qa));
+(_a.pontos || []).forEach(function (sb) {
+var tb = sb.x - ib.x, ub = sb.y - ib.y, vb = sb.z - ib.z, wb = Math.sqrt(tb * tb + ub * ub + vb * vb);
+if (wb > 0.01) fb.push(Ma(ib.x, ib.y, ib.z, tb, ub, vb, wb, 0.04, 0.04, Va));
+});
+}
+var rb = (Za + 1) + " — " + (Ya.nome || "Içamento");
+Wa.push(Pa("Equipamento " + rb + " — " + I($a), fb, {
+Equipamento: I($a), Raio_m: o(_a.raio || 0, 3), AlturaGancho_m: o(_a.alturaGancho || 0, 3), Carga_kg: o(_a.carga && _a.carga.total_kg || 0, 1),
+Capacidade_kg: o(_a.cap && _a.cap.cap_kg || 0, 1), Utilizacao_pct: o((_a.util || 0) * 100, 2), Situacao: _a.status || "", Tabela: ($a.tabela && $a.tabela.condicao) || ""
+}, "Equipamento de içamento"));
+if (_a.isolamento > 0) Wa.push(Pa("Área isolada " + rb, [Oa(ab.x, ab.y, bb, _a.isolamento, 0.25, Ta)], { Raio_m: o(_a.isolamento, 3) }, "Área isolada"));
+if (_a.raio > 0) Wa.push(Pa("Raio de trabalho " + rb, [Oa(ab.x, ab.y, bb + 0.01, _a.raio, 0.12, Ua)], { Raio_m: o(_a.raio, 3) }, "Raio de trabalho"));
+});
+if (Wa.length) sa("IFCRELCONTAINEDINSPATIALSTRUCTURE(" + ra() + "," + za + ",$,$,(" + Wa.join(",") + ")," + Ja + ")");
+var Xa = la.data || "2026-01-01T00:00:00";
+return "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');\nFILE_NAME(" + fa(la.arquivo || "plano-icamento.ifc") + ",'" + Xa + "',(''),(''),'OrcaPRO','OrcaPRO','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n" +
+ma.join("\n") + "\nENDSEC;\nEND-ISO-10303-21;\n";
+}
+function ia(ka) {
+function la(oa) { var pa = oa == null ? "" : String(oa); return /[;"\n]/.test(pa) ? '"' + pa.replace(/"/g, '""') + '"' : pa; }
+function ma(oa, pa) { return oa == null || !isFinite(oa) ? "" : (Math.round(oa * Math.pow(10, pa)) / Math.pow(10, pa)).toFixed(pa).replace(".", ","); }
+var na = ["Içamento;Peça;Tipo;Peso (kg);Peso (kN);Origem do peso;Equipamento;Raio (m);Capacidade (kg);Carga total (kg);Utilização (%);Situação"];
+(ka || []).forEach(function (oa) {
+na.push([la(oa.icamento), la(oa.peca), la(oa.tipo), ma(oa.kg, 1), ma(oa.kN, 3), la(oa.origem), la(oa.equipamento), ma(oa.raio, 2), ma(oa.cap, 0), ma(oa.total, 0), ma(oa.util, 1), la(oa.situacao)].join(";"));
+});
+return "﻿" + na.join("\r\n") + "\r\n";
+}
+var ja = {
+G: b, CRITICO_UTIL: c, CRITICO_KG: d, ANG_MAX_VERT: e, PREMISSAS: f, FS: g, MODO_AMARRACAO: h,
+S2_TAB: i, FR: j, S3_TAB: k, S3_ROTULO: l, V0_FAIXAS_CAPITAIS: m, DOCUMENTOS: L, CONFERENCIAS: M,
+prem: r, cercar: s, capGuindaste: t, capMunck: u, capacidade: v, porte: w,
+carga: x, geometria: y, pontosIcamento: z, lingas: A, conferirAcessorio: B,
+classeVento: C, S2: D, S3: E, vento: F, tempo: G, avaliar: H, melhores: K,
+liberacao: R, passoAPasso: S, nomeEq: I, pontoOlho: W, viasAfetadas: O, classeVia: N, acesso: P, tandem: Q,
+layoutEquip: T, dentroPoligono: U, sapatasProibidas: V, rumoPadrao: X, coletaPadrao: Y, modoSugerido: Z, croqui: _, dxf: ba, svgCroqui: da, ifc: ha, ifcTxt: fa, csvCargas: ia
+};
+a.IcarPlano = ja;
+if (typeof module !== "undefined" && module.exports) module.exports = ja;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

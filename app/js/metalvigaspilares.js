@@ -1,545 +1,423 @@
-/* =====================================================================
- * metalvigaspilares.js — METÁLICA: VIGAS ENTRE PILARES (motor PURO, ES5,
- * sem DOM, Node-testável). 15/10/2026.
- *
- * Pedido do Rogério (15/10/2026): "tenho uma linha de pilares de fora a fora
- * e quero lançar as vigas parafusadas neles (não no topo, por cima — entre um
- * pilar e outro). Hoje teria de lançar uma a uma. Se eu puxar de fora a
- * fora, ele entende, corta as vigas e já deixa entre um e outro. E a opção de
- * lançar as vigas em todos os sentidos dos pilares: posicionei vários
- * pilares, clico e ele lança as vigas automaticamente, em todos os sentidos
- * ou nos que eu marcar (X, Y), travando todos os pilares. Tem de ser
- * paramétrico." Complemento do mesmo dia: a viga termina na FACE do pilar
- * onde chega (mesa ou alma, conforme o giro do pilar e a direção da viga) e
- * a viga contínua respeita o COMPRIMENTO MÁXIMO DA BARRA (12 m comercial;
- * 6 m como opção rápida), com a emenda desenhada e listada.
- *
- * O QUE MORA AQUI (a tela é o js/metalvigaspilaresui.js e a barra de opções
- * da ferramenta Viga, js/metalcriarui.js)
- *   pilares(caixas, ids) .. os pilares de aço VERTICAIS (Metálica e aba
- *                           Estrutura): eixo na planta, base, topo, eixos da
- *                           seção (B = altura d, A = largura bf) e medidas;
- *   face(P, dir, perfil) .. a face onde a viga chega: MESA quando a direção de
- *                           chegada fica mais perto do eixo d do pilar (a
- *                           mesma regra do js/acoligsugere.js), ALMA senão; a
- *                           distância do eixo à face (alma: a viga entra
- *                           entre as mesas se couber; senão para na ponta
- *                           delas, com aviso);
- *   planoLinha(...) ....... a linha desenhada de fora a fora → as vigas:
- *                           DIVIDIR = uma por vão, a LINHA (receita, nó do
- *                           cálculo, vínculos) de eixo a eixo e o SÓLIDO
- *                           recuado até a face + a folga de fabricação;
- *                           CONTÍNUA = sobre os pilares (a mesa de baixo na
- *                           chapa de cabeça), quebrada no comprimento máximo:
- *                           (a) EMENDA SOBRE O PILAR (padrão) — a quebra vai
- *                               para o eixo do pilar mais longe que ainda
- *                               cabe no máximo; ali a viga deixa de ser
- *                               contínua (as duas pontas rotuladas no
- *                               cálculo — metal.calc) e a chapa de cabeça
- *                               recebe as duas vigas;
- *                           (b) EMENDA DE CONTINUIDADE — a 0,2·L do apoio
- *                               (perto do momento nulo), talas parafusadas
- *                               (emenda-viga-talas-paraf), dimensionada com
- *                               os esforços da análise — sem análise, A
- *                               DIMENSIONAR.
- *                           Nenhuma barra passa do máximo: o trecho que não
- *                           cabe NÃO é lançado e vira pendência com o motivo;
- *   planoGrade(...) ....... os pilares selecionados → os pares VIZINHOS
- *                           alinhados em X e/ou em Y da planta (tolerância;
- *                           diagonal fica de fora; viga que já existe entre o
- *                           par não é lançada de novo) → uma viga por vão;
- *   executar(...) ......... o plano → as ops de UM lote (um Ctrl+Z): as
- *                           vigas e, em cada encontro, a ligação PARAFUSADA
- *                           FLEXÍVEL escolhida pela sugestão que já existe
- *                           (AcoLigSugere.analisar → sugerir → escolherLote,
- *                           aplicada pelo MetalLigSugUI.aplicarOpcao). Sem
- *                           esforço da análise a ligação fica marcada A
- *                           DIMENSIONAR (ligInfo.aDimensionar, ok = false);
- *                           sem tipologia aplicável, a ponta fica "a
- *                           dimensionar" na receita da viga (vp.pend) — nunca
- *                           aprovada.
- * PARAMÉTRICO: as pontas da LINHA ficam no eixo do pilar; o js/bimvinculos.js
- * liga a ponta ao pilar e, quando o pilar anda, refaz a viga pelo
- * MetalCriar.editar — o recuo vai junto (metal.cria.recuo); o js/metalligacao.js
- * ajustarPonta preserva a receita dessas vigas. O cálculo guardado fica
- * DESATUALIZADO pela assinatura da geometria (BimVinculos.assinatura).
- * Teste: node tools/test-metal-vigas-pilares.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) {
-    if (global[nome]) return global[nome];
-    if (typeof require === "function") { try { return require(arq); } catch (e) {} }
-    return null;
-  }
-  function BM() { return dep("BimMetal", "./metalpeca.js"); }
-  function MC() { return dep("MetalCriar", "./metalcriar.js"); }
-  function Aco() { return dep("PerfisAco", "./perfisaco.js"); }
-  function Sug() { return dep("AcoLigSugere", "./acoligsugere.js"); }
-  function BL() { return dep("BimMetalLig", "./metalligacao.js"); }
-  function LSU() { return dep("MetalLigSugUI", "./metalligsugui.js"); }
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function r4(v) { return Math.round(v * 1e4) / 1e4; }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function mul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function unit(a) { var l = len(a); return l > 1e-12 ? mul(a, 1 / l) : null; }
-  function hor(v) { return [v[0], 0, v[2]]; }
-  function br(v, c) { c = c == null ? 2 : c; return (Math.round(num(v, 0) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function P3(v) { return [r6(v[0]), r6(v[1]), r6(v[2])]; }
-
-  var FOLGA = 0.0127;        /* folga de fabricação até a face do pilar: a mesma das macros de chapa simples e cantoneira (js/metalligacao.js) */
-  var GAP_EMENDA = 0.010;    /* a junta da emenda: 10 mm entre as duas vigas (5 mm de cada lado da linha) */
-  var MAX_PADRAO = 12;       /* comprimento comercial do perfil laminado (m) */
-  var MAX_RAPIDOS = [6, 12];
-  var TOL_ALINH = 0.05;      /* pilares "alinhados" na grade: até 5 cm fora da linha */
-  var T_CABECA = 0.016;      /* chapa de cabeça de partida (js/metalligacao.js chapaCabeca) */
-  var FRAC_EMENDA = 0.2;     /* emenda de continuidade a 0,2·L do apoio (perto do momento nulo da viga contínua) */
-  var COS_VERT = 0.999;      /* pilar vertical (a ferramenta Pilar cria assim; inclinado fica de fora) */
-
-  /* ================================================================ PILARES */
-  function dimDe(mb) {
-    var p = mb.perfil || {}, s = mb.s || {}, A = Aco(), reg = p.cat && A && A.paraPerfil ? A.paraPerfil(p.cat) : null;
-    var q = reg && reg.forma ? reg : p;
-    var alt = num(s.alt, num(q.d, 0.2)), larg = num(s.larg, num(q.bf, alt));
-    var forma = String(q.forma || ""), d = num(q.d, alt), bf = num(q.bf, larg), tw = num(q.tw, 0), tf = num(q.tf, 0);
-    return { forma: forma, d: d, bf: bf, tw: tw, tf: tf, alt: alt, larg: larg, h: Math.max(alt, larg), ehI: forma === "I" && tw > 0 && tf > 0, nome: p.cat || forma };
-  }
-  function pilarDe(c) {
-    if (!c || c.id == null) return null;
-    var metal = c.tipo === "metal" && c.metal && c.metal.kind === "perfil" && !c.metal.lig;
-    var estr = (c.tipo === "pilar") && !c.metal && c.material === "aco" && c.perfil;
-    if (!metal && !estr) return null;
-    if (metal && /contravent|diagonal|tirante|ter[cç]a/i.test(String(c.metal.papel || ""))) return null;
-    var B = BM(); if (!B) return null;
-    var mb = null; try { mb = B.membro(c); } catch (e) { mb = null; }
-    if (!mb || !(mb.L > 0.05) || Math.abs(mb.X[1]) < COS_VERT) return null;
-    var fim = add(mb.P0, mul(mb.X, mb.L));
-    var Bh = unit(hor(mb.B)) || [1, 0, 0], Ah = unit(hor(mb.A)) || [0, 0, 1];
-    var nome = ""; try { nome = metal && B.nome ? B.nome(c) : "Pilar " + c.id; } catch (e2) { nome = "Pilar " + c.id; }
-    return { id: String(c.id), c: c, mb: mb, x: r6(mb.P0[0]), z: r6(mb.P0[2]), y0: Math.min(mb.P0[1], fim[1]), y1: Math.max(mb.P0[1], fim[1]), B: Bh, A: Ah, dim: dimDe(mb), nome: nome };
-  }
-  function pilares(caixas, ids) {
-    var so = null; if (arr(ids).length) { so = {}; ids.forEach(function (id) { so[String(id)] = 1; }); }
-    var out = [];
-    arr(caixas).forEach(function (c) { if (!c || (so && !so[String(c.id)])) return; var p = pilarDe(c); if (p) out.push(p); });
-    return out;
-  }
-  function rotuloP(P) { return String(P.c && P.c.marca ? P.c.marca : P.id); }
-
-  /* ================================================================ FACE
-   * dir = a direção, NA PLANTA, do eixo do pilar para o lado de onde a viga chega. */
-  function face(P, dir, perfilViga) {
-    var d = unit(hor(dir)) || [1, 0, 0], D = P.dim;
-    var eB = Math.abs(dot(d, P.B)), eA = Math.abs(dot(d, P.A)), mesa = eB >= eA, out = { face: mesa ? "mesa" : "alma" };
-    var c = Math.max(mesa ? eB : eA, 0.2);
-    out.obliqua = Math.round(Math.acos(Math.min(1, Math.max(eB, eA))) * 180 / Math.PI * 10) / 10;
-    if (!D.ehI) {
-      if (/circ|ret|tubo|quad|hss/i.test(D.forma + " " + D.nome)) out.face = "tubo";
-      out.dist = (mesa ? D.alt : D.larg) / 2 / c;
-      return out;
-    }
-    if (mesa) { out.dist = D.d / 2 / c; return out; }
-    var bfV = num(perfilViga && perfilViga.bf, 0), livre = D.d - 2 * D.tf;
-    out.cabe = bfV <= livre - 0.010 + 1e-9;
-    out.dist = (out.cabe ? D.tw / 2 : D.bf / 2) / c;
-    if (!out.cabe) out.aviso = "a viga (mesa de " + br(bfV * 1000, 0) + " mm) não cabe entre as mesas do pilar " + rotuloP(P) + " (" + br(livre * 1000, 0) + " mm livres): ela para na ponta das mesas — recorte as mesas da viga ou gire o pilar";
-    return out;
-  }
-
-  /* ================================================================ OS PILARES NA LINHA */
-  function tolPlanta(P) { return P.dim.h / 2 + 0.01; }
-  function naLinha(pils, a, b) {
-    var dd = [b[0] - a[0], 0, b[2] - a[2]], L = len(dd); if (!(L > 0.05)) return [];
-    var u = mul(dd, 1 / L), out = [];
-    pils.forEach(function (P) {
-      var w = [P.x - a[0], 0, P.z - a[2]], t = dot(w, u), perp = Math.abs(w[0] * u[2] - w[2] * u[0]), tol = tolPlanta(P);
-      if (perp > tol || t < -tol || t > L + tol) return;
-      out.push({ P: P, t: t, perp: perp, interior: t > tol && t < L - tol });
-    });
-    out.sort(function (p, q) { return p.t - q.t; });
-    var o2 = []; out.forEach(function (x) { if (o2.length && Math.abs(x.t - o2[o2.length - 1].t) < 0.05) return; o2.push(x); });
-    return o2;
-  }
-
-  /* ================================================================ VIGA QUE JÁ EXISTE
-   * entre os dois eixos (na planta) e na mesma faixa de altura — de eixo a eixo, recuada pela ligação ou passando sobre os dois */
-  function existentes(caixas) {
-    var B = BM(), M = MC(), out = [];
-    arr(caixas).forEach(function (c) {
-      if (!c || !B) return;
-      var ok = (c.tipo === "metal" && c.metal && c.metal.kind === "perfil" && !c.metal.lig) || (c.tipo === "viga" && !c.metal);
-      if (!ok) return;
-      var mb = null; try { mb = B.membro(c); } catch (e) { mb = null; }
-      if (!mb || !(mb.L > 0.05) || Math.abs(mb.X[1]) > 0.2) return;
-      var meia = Math.abs(num(mb.B && mb.B[1], 1)) * num(mb.s && mb.s.alt, 0.2) / 2;
-      var linhas = [{ a: mb.P0, b: add(mb.P0, mul(mb.X, mb.L)) }];
-      if (c.tipo === "metal" && M) { try { var li = M.linhaAtual(c); if (li && li.a && li.b) linhas.push({ a: li.a, b: li.b }); } catch (e2) {} }
-      out.push({ id: String(c.id), linhas: linhas, y0: mb.P0[1] - meia, y1: mb.P0[1] + meia });
-    });
-    return out;
-  }
-  function cobre(ex, P1, P2, y0, y1) {
-    if (Math.min(ex.y1, y1) - Math.max(ex.y0, y0) < 0.05) return false;
-    return ex.linhas.some(function (l) {
-      var d = [l.b[0] - l.a[0], 0, l.b[2] - l.a[2]], L = len(d); if (!(L > 0.05)) return false;
-      var u = mul(d, 1 / L);
-      return [P1, P2].every(function (P) {
-        var w = [P.x - l.a[0], 0, P.z - l.a[2]], t = dot(w, u), perp = Math.abs(w[0] * u[2] - w[2] * u[0]), tol = P.dim.h / 2 + 0.05;
-        return perp <= tol && t >= -tol && t <= L + tol;
-      });
-    });
-  }
-
-  /* ================================================================ DIVIDIR UM TRECHO NO MÁXIMO
-   * seg = { E (m, do início), oS, oE (recuo do sólido nas pontas: + encurta, − estica), cands: [{ t, tipo, … }] } →
-   * { ok, pecas: [{ de: {t, r, emenda?}, ate: {t, r, emenda?} }] } — o sólido de cada peça ≤ max. Guloso: a quebra mais
-   * longe que ainda cabe. Sem quebra que caiba → ok false (o trecho inteiro NÃO é lançado: nenhuma barra acima do máximo). */
-  function dividirSeg(seg, max) {
-    var pecas = [], cur = { t: 0, r: seg.oS }, g = GAP_EMENDA / 2;
-    function comp(a, ra, b, rb) { return b - a - ra - rb; }
-    for (var k = 0; k < 400; k++) {
-      if (comp(cur.t, cur.r, seg.E, seg.oE) <= max + 1e-6) { pecas.push({ de: cur, ate: { t: seg.E, r: seg.oE } }); return { ok: true, pecas: pecas }; }
-      var best = null;
-      arr(seg.cands).forEach(function (c) {
-        if (c.t <= cur.t + 0.3 || c.t >= seg.E - 0.3) return;
-        if (comp(cur.t, cur.r, c.t, g) <= max + 1e-6 && (!best || c.t > best.t)) best = c;
-      });
-      if (!best) return { ok: false, pecas: pecas, falta: comp(cur.t, cur.r, seg.E, seg.oE), de: cur.t };
-      pecas.push({ de: cur, ate: { t: best.t, r: g, emenda: best } });
-      cur = { t: best.t, r: g, emenda: best };
-    }
-    return { ok: false, pecas: pecas };
-  }
-
-  function perfilDe(cat) {
-    var M = MC(), A = Aco(); if (!M || !A) return null;
-    var nome = M.perfilCat(cat); if (!nome) return null;
-    var pf = A.paraPerfil(nome), ds = pf ? M.dimSecao(pf) : null;
-    return pf && ds ? { cat: nome, pf: pf, d: ds.alt, larg: ds.larg } : null;
-  }
-  function novoPlano(modo, perfil) { return { ok: true, modo: modo, cat: perfil ? perfil.cat : null, just: modo === "continua" ? "base" : "topo", pecas: [], emendas: [], apoios: [], pendentes: [], avisos: [], existentes: 0, pares: 0, porEixo: { x: 0, y: 0 } }; }
-  function avisar(pl, t) { if (t && pl.avisos.indexOf(t) < 0) pl.avisos.push(t); }
-
-  /* ---------------------------------------------------------------- um vão entre dois pilares (dividir e grade) */
-  function vao(pl, P1, P2, o, ex, eixo) {
-    var pf = o.perfil, dV = pf.d, yT = o.yTop != null && fin(o.yTop) ? o.yTop : Math.min(P1.y1, P2.y1), nomes = rotuloP(P1) + "–" + rotuloP(P2);
-    var A0 = [P1.x, yT, P1.z], B0 = [P2.x, yT, P2.z], Lp = len(hor(sub(B0, A0)));
-    if (!(Lp > 0.3)) { pl.pendentes.push({ texto: "Pilares " + nomes + " a menos de 30 cm: sem viga.", de: P1.id, ate: P2.id }); return; }
-    var alto = [P1, P2].filter(function (P) { return yT - dV > P.y1 - 0.005; }), baixo = [P1, P2].filter(function (P) { return yT - dV < P.y0 - 1e-6; });
-    if (alto.length) { pl.pendentes.push({ texto: "Vão " + nomes + ": com o topo na cota " + br(yT) + " m a viga passa por cima do pilar " + alto.map(rotuloP).join(", ") + " — use \"Contínua sobre os pilares\" ou baixe a cota.", de: P1.id, ate: P2.id }); return; }
-    if (baixo.length) { pl.pendentes.push({ texto: "Vão " + nomes + ": a viga ficaria abaixo da base do pilar " + baixo.map(rotuloP).join(", ") + ".", de: P1.id, ate: P2.id }); return; }
-    [P1, P2].forEach(function (P) { if (yT > P.y1 + 0.005) avisar(pl, "O topo da viga passa " + br((yT - P.y1) * 1000, 0) + " mm do topo do pilar " + rotuloP(P) + " (a ligação na face fica abaixo do topo da viga)."); });
-    if (arr(ex).some(function (e) { return cobre(e, P1, P2, yT - dV, yT); })) { pl.existentes++; return; }
-    var dir = unit(hor(sub(B0, A0))), fA = face(P1, dir, pf.pf), fB = face(P2, mul(dir, -1), pf.pf), folga = num(o.folga, FOLGA);
-    [fA, fB].forEach(function (f) { if (f.aviso) avisar(pl, f.aviso); if (f.obliqua > 3) avisar(pl, "Vão " + nomes + " chega oblíquo (" + br(f.obliqua, 1) + "°) na " + f.face + " do pilar."); });
-    var seg = { E: Lp, oS: fA.dist + folga, oE: fB.dist + folga, cands: [] };
-    if (o.emenda === "continuidade") seg.cands = [{ t: FRAC_EMENDA * Lp, tipo: "continuidade", s: FRAC_EMENDA * Lp, apoio: P1.id, vao: Lp }, { t: (1 - FRAC_EMENDA) * Lp, tipo: "continuidade", s: FRAC_EMENDA * Lp, apoio: P2.id, vao: Lp }];
-    var dv = dividirSeg(seg, o.max);
-    if (!dv.ok) {
-      pl.pendentes.push({ texto: "Vão " + nomes + " de " + br(Lp) + " m: a peça teria " + br(Lp - seg.oS - seg.oE) + " m, acima do máximo de " + br(o.max) + " m — " +
-        (o.emenda === "continuidade" ? "nem com as emendas a 0,2·L do apoio cabe no máximo (aumente o máximo)." : "a emenda no meio do vão exige \"Emenda de continuidade\" (ou aumente o máximo). NÃO lançado."), de: P1.id, ate: P2.id, excede: true });
-      return;
-    }
-    pl.pares++; if (eixo) pl.porEixo[eixo]++;
-    var i0 = pl.pecas.length;
-    dv.pecas.forEach(function (pc, k) {
-      var a = add(A0, mul(dir, pc.de.t)), b = add(A0, mul(dir, pc.ate.t));
-      var pa = pc.de.emenda ? { tipo: "emenda-continuidade" } : { tipo: "pilar", pilar: P1.id, face: fA.face };
-      var pb = pc.ate.emenda ? { tipo: "emenda-continuidade" } : { tipo: "pilar", pilar: P2.id, face: fB.face };
-      pl.pecas.push({ a: P3(a), b: P3(b), recuo: { a: r6(pc.de.r), b: r6(pc.ate.r) }, Ls: r4(pc.ate.t - pc.de.t - pc.de.r - pc.ate.r), L: r4(pc.ate.t - pc.de.t), pontas: { a: pa, b: pb }, eixo: eixo || null, vao: nomes });
-      if (pc.ate.emenda) pl.emendas.push({ tipo: "continuidade", entre: [i0 + k, i0 + k + 1], P: P3(b), s: r4(pc.ate.emenda.s), apoio: pc.ate.emenda.apoio, vao: r4(Lp), texto: "Emenda de continuidade no vão " + nomes + " a " + br(pc.ate.emenda.s) + " m (0,2·L) do pilar " + pc.ate.emenda.apoio });
-    });
-  }
-
-  /* ================================================================ A LINHA DE FORA A FORA
-   * a, b = a linha da ferramenta Viga (o topo da viga na cota da ferramenta); o = { cat, modo ("auto" | "dividir" |
-   * "continua" | "nao"), topo ("ferramenta" | "pilar"), max (m), emenda ("pilar" | "continuidade"), folga } →
-   * plano | null (null = a linha não atravessa pilares: a ferramenta faz a viga de sempre). "auto": divide quando
-   * há pilar no MIOLO da linha e 2 ou mais pilares nela (a viga de ponta a ponta entre dois topos continua inteira). */
-  function planoLinha(caixas, a, b, o) {
-    o = o || {};
-    var modo = o.modo || "auto"; if (modo === "nao") return null;
-    var perfil = perfilDe(o.cat); if (!perfil) return null;
-    var on = naLinha(pilares(caixas), a, b), nInt = on.filter(function (x) { return x.interior; }).length;
-    if (on.length < 2 || (modo === "auto" && nInt < 1)) return null;
-    var max = num(o.max, MAX_PADRAO); if (!(max >= 1)) max = MAX_PADRAO;
-    var emenda = o.emenda === "continuidade" ? "continuidade" : "pilar", y = Math.max(num(a[1], 0), num(b[1], 0));
-    var pl;
-    if (modo === "continua") pl = planoContinua(on, { perfil: perfil, max: max, emenda: emenda, yTop: o.topo === "pilar" ? null : y });
-    else {
-      pl = novoPlano("dividir", perfil);
-      var ex = existentes(caixas), oo = { perfil: perfil, max: max, emenda: emenda, folga: o.folga, yTop: o.topo === "pilar" ? null : y };
-      for (var i = 0; i + 1 < on.length; i++) vao(pl, on[i].P, on[i + 1].P, oo, ex, null);
-    }
-    var desc = Math.max(0, on[0].t) + Math.max(0, len(hor(sub(b, a))) - on[on.length - 1].t);
-    if (desc > 0.3) avisar(pl, "Os trechos da linha fora dos pilares das pontas (" + br(desc) + " m) não viram viga: a viga fica entre um pilar e outro.");
-    pl.pilaresNaLinha = on.map(function (x) { return x.P.id; });
-    pl.max = max; pl.emenda = emenda;
-    return pl;
-  }
-
-  /* ---------------------------------------------------------------- CONTÍNUA sobre os pilares */
-  function planoContinua(on, o) {
-    var pf = o.perfil, pl = novoPlano("continua", pf), sup = [];
-    var yB = o.yTop != null ? o.yTop - pf.d : Math.max.apply(null, on.map(function (x) { return x.P.y1; })) + T_CABECA;
-    on.forEach(function (x) {
-      var topo = x.P.y1, chapa = yB - T_CABECA;
-      if (topo > chapa + 0.005) { avisar(pl, "O pilar " + rotuloP(x.P) + " passa " + br((topo - chapa) * 1000, 0) + " mm da chapa de cabeça: na contínua a viga apoia no TOPO dos pilares — ele fica de fora (baixe o pilar ou use \"Dividir nos pilares\")."); return; }
-      if (topo < chapa - 0.5) { avisar(pl, "O pilar " + rotuloP(x.P) + " fica " + br(chapa - topo) + " m abaixo da viga contínua: não é apoio dela."); return; }
-      if (topo < chapa - 0.0005) avisar(pl, "O topo do pilar " + rotuloP(x.P) + " fica " + br((chapa - topo) * 1000, 0) + " mm abaixo da chapa de cabeça: a ligação sobe o topo até ela.");
-      sup.push(x);
-    });
-    if (sup.length < 2) { pl.ok = false; pl.pendentes.push({ texto: "Menos de dois pilares apoiam a viga contínua: nada lançado." }); return pl; }
-    var Pa = sup[0].P, Pz = sup[sup.length - 1].P, A0 = [Pa.x, yB, Pa.z], dir = unit(hor(sub([Pz.x, yB, Pz.z], A0))) || [1, 0, 0];
-    var ts = sup.map(function (x) { return dot(hor(sub([x.P.x, yB, x.P.z], A0)), dir); });
-    var E = ts[ts.length - 1];
-    /* a ponta da viga cobre o pilar da ponta (a chapa de cabeça fica toda sob a mesa): o sólido passa o eixo meia seção + 7 cm */
-    var eS = Pa.dim.h / 2 + 0.07, eE = Pz.dim.h / 2 + 0.07, cands = [];
-    if (o.emenda === "pilar") for (var i = 1; i + 1 < sup.length; i++) cands.push({ t: ts[i], tipo: "pilar", pilar: sup[i].P.id });
-    else for (var j = 0; j + 1 < sup.length; j++) { var Lv = ts[j + 1] - ts[j]; cands.push({ t: ts[j] + FRAC_EMENDA * Lv, tipo: "continuidade", s: FRAC_EMENDA * Lv, apoio: sup[j].P.id, vao: Lv }, { t: ts[j + 1] - FRAC_EMENDA * Lv, tipo: "continuidade", s: FRAC_EMENDA * Lv, apoio: sup[j + 1].P.id, vao: Lv }); }
-    var dv = dividirSeg({ E: E, oS: -eS, oE: -eE, cands: cands }, o.max);
-    if (!dv.ok) {
-      var maior = 0; for (var k = 0; k + 1 < ts.length; k++) maior = Math.max(maior, ts[k + 1] - ts[k]);
-      pl.ok = false;
-      pl.pendentes.push({ excede: true, texto: "Viga contínua de " + br(E + eS + eE) + " m não cabe no máximo de " + br(o.max) + " m " + (o.emenda === "pilar" ? (maior + 0.2 > o.max ? "— o vão de " + br(maior) + " m sozinho passa do máximo: a emenda no meio do vão exige \"Emenda de continuidade\" (ou aumente o máximo)." : "com as emendas sobre os pilares.") : "nem com as emendas a 0,2·L do apoio (aumente o máximo).") + " NADA lançado: nenhuma barra acima do máximo." });
-      return pl;
-    }
-    dv.pecas.forEach(function (pc, n) {
-      var a = add(A0, mul(dir, pc.de.t)), b = add(A0, mul(dir, pc.ate.t)), calc = null;
-      if (pc.de.emenda && pc.de.emenda.tipo === "pilar") calc = { ini: "rotulada", tipologia: "emenda sobre o pilar" };
-      if (pc.ate.emenda && pc.ate.emenda.tipo === "pilar") { calc = calc || { tipologia: "emenda sobre o pilar" }; calc.fim = "rotulada"; }
-      var tipoP = function (e, fimLinha) { return e ? (e.tipo === "pilar" ? { tipo: "emenda-pilar", pilar: e.pilar } : { tipo: "emenda-continuidade" }) : { tipo: "apoio", pilar: (fimLinha ? Pz : Pa).id }; };
-      pl.pecas.push({ a: P3(a), b: P3(b), recuo: { a: r6(pc.de.r), b: r6(pc.ate.r) }, Ls: r4(pc.ate.t - pc.de.t - pc.de.r - pc.ate.r), L: r4(pc.ate.t - pc.de.t), pontas: { a: tipoP(pc.de.emenda, false), b: tipoP(pc.ate.emenda, true) }, calc: calc });
-      if (pc.ate.emenda) {
-        var e = pc.ate.emenda;
-        pl.emendas.push(e.tipo === "pilar" ? { tipo: "pilar", entre: [n, n + 1], pilar: e.pilar, P: P3(b), texto: "Emenda sobre o pilar " + e.pilar + " a " + br(e.t) + " m do início: nesta emenda a viga deixa de ser contínua (as duas vigas biapoiadas no pilar)." }
-          : { tipo: "continuidade", entre: [n, n + 1], P: P3(b), s: r4(e.s), apoio: e.apoio, vao: r4(e.vao), texto: "Emenda de continuidade a " + br(e.s) + " m (0,2·L) do pilar " + e.apoio + " — dimensionada com os esforços da análise naquele ponto" });
-      }
-    });
-    /* os apoios que a viga atravessa (o pilar sob a peça, fora das emendas sobre pilar) */
-    sup.forEach(function (x, i) {
-      var t = ts[i]; if (pl.emendas.some(function (e) { return e.tipo === "pilar" && e.pilar === x.P.id; })) return;
-      for (var n = 0; n < dv.pecas.length; n++) { var pc = dv.pecas[n]; if (t >= pc.de.t - 1e-6 && t <= pc.ate.t + 1e-6) { pl.apoios.push({ peca: n, pilar: x.P.id }); return; } }
-    });
-    pl.pares = sup.length - 1;
-    return pl;
-  }
-
-  /* ================================================================ A GRADE SELECIONADA
-   * o = { x, y (sentidos: X e Y da PLANTA — o Y da planta é o Z do mundo; false desliga), tol (m), cat, topo ("pilar" |
-   * "cota"), cota (m, o topo da viga com topo "cota"), max, emenda, folga }.
-   * ⚠ A cota NÃO é `y`: até 15/10/2026 as duas usavam `o.y` e a tela montava { y: sentido, …, y: cota } — a 2ª chave
-   * apagava a 1ª (null !== false = Y ligado) e desmarcar Y no diálogo não mudava nada (achado pela e2e). */
-  function pares(pils, o) {
-    var tol = num(o.tol, TOL_ALINH), out = [], vistos = {};
-    var sentidos = []; if (o.x !== false) sentidos.push("x"); if (o.y !== false) sentidos.push("y");
-    pils.forEach(function (P) {
-      sentidos.forEach(function (s) {
-        var best = null, dm = Infinity;
-        pils.forEach(function (Q) {
-          if (Q === P) return;
-          var al = s === "x" ? Q.x - P.x : Q.z - P.z, tr = s === "x" ? Q.z - P.z : Q.x - P.x;
-          if (al <= 0.05 || Math.abs(tr) > tol) return;   /* só para a frente; fora da linha (diagonal) não conta */
-          if (al < dm) { dm = al; best = Q; }
-        });
-        if (!best) return;
-        var k = s + "|" + P.id + "|" + best.id; if (vistos[k]) return; vistos[k] = 1;
-        out.push({ P1: P, P2: best, eixo: s });
-      });
-    });
-    return out;
-  }
-  function planoGrade(caixas, ids, o) {
-    o = o || {};
-    var perfil = perfilDe(o.cat), pl = novoPlano("grade", perfil);
-    if (!perfil) { pl.ok = false; pl.pendentes.push({ texto: "Perfil não encontrado no catálogo: " + (o.cat || "?") + "." }); return pl; }
-    var pils = pilares(caixas, ids);
-    if (pils.length < 2) { pl.ok = false; pl.pendentes.push({ texto: "Selecione dois ou mais pilares de aço verticais." }); return pl; }
-    if (o.x === false && o.y === false) { pl.ok = false; pl.pendentes.push({ texto: "Marque ao menos um sentido (X ou Y)." }); return pl; }
-    var max = num(o.max, MAX_PADRAO); if (!(max >= 1)) max = MAX_PADRAO;
-    var oo = { perfil: perfil, max: max, emenda: o.emenda === "continuidade" ? "continuidade" : "pilar", folga: o.folga, yTop: o.topo === "cota" && fin(num(o.cota, NaN)) ? num(o.cota, 0) : null };
-    var ex = existentes(caixas), ps = pares(pils, o);
-    ps.forEach(function (p) { vao(pl, p.P1, p.P2, oo, ex, p.eixo); });
-    var semPar = pils.filter(function (P) { return !ps.some(function (p) { return p.P1 === P || p.P2 === P; }); });
-    if (semPar.length) avisar(pl, semPar.length + " pilar(es) sem vizinho alinhado nos sentidos marcados (tolerância " + br(num(o.tol, TOL_ALINH) * 100, 0) + " cm): " + semPar.map(rotuloP).join(", ") + ".");
-    pl.max = max; pl.emenda = oo.emenda; pl.pilares = pils.length;
-    return pl;
-  }
-
-  /* ================================================================ PRÉVIA: as vigas do plano como peças (sem id) */
-  function opcoesPeca(pl, pc, o) {
-    var vp = { modo: pl.modo, pilares: { a: pc.pontas.a.pilar || null, b: pc.pontas.b.pilar || null }, faces: { a: pc.pontas.a.face || null, b: pc.pontas.b.face || null }, pontas: { a: pc.pontas.a.tipo, b: pc.pontas.b.tipo } };
-    if (pc.calc) vp.calc = clone(pc.calc);
-    return { ferr: "viga", cat: o.cat || pl.cat, just: pl.just, recuo: pc.recuo, vp: vp, nivel: o.nivel || null, aco: o.aco || undefined };
-  }
-  function previa(pl, o) {
-    o = o || {};
-    var M = MC(); if (!M || !pl) return [];
-    return pl.pecas.map(function (pc) { var c = M.barra(pc.a, pc.b, opcoesPeca(pl, pc, o)); return c && !c.erro ? c : null; }).filter(Boolean);
-  }
-
-  /* ================================================================ EXECUTAR
-   * caixas = o estado de agora; pl = planoLinha/planoGrade; o = { cat, novoId(), nivel (a viga acompanha o nível da
-   * ferramenta), resultado (o último cálculo — esforços da análise), fundacoes, materiais } → { ok, ops (UM lote), vigas,
-   * ligacoes, emendas, pendentes, avisos, resumo } */
-  /* #57 (2) (16/10/2026): sem o resultado do cálculo, o fck da tela "Bases dos pilares" (apoios.fckFundacao) vale — antes a
-     placa analisada aqui ficava sem fck (A CONFIRMAR) mesmo com ele informado; com resultado, vale o do cálculo */
-  function fckDaTelaCalc() { try { var U0 = global.MetalCalcLivreUI; var v = U0 && U0.fckFundacao ? U0.fckFundacao() : null; var n = v == null || v === "" ? null : Number(String(v).replace(",", ".")); return n != null && isFinite(n) && n > 0 ? n : null; } catch (e) { return null; } }
-  function executar(caixas, pl, o) {
-    o = o || {};
-    var M = MC(), S0 = Sug(), L0 = BL(), U = LSU(), Bm = BM();
-    var seq = 0, base = Date.now().toString(36);
-    var novoId = typeof o.novoId === "function" ? o.novoId : function () { return "mvp-" + base + "-" + (seq++); };
-    var res = { ok: false, ops: [], vigas: [], ligacoes: [], emendas: [], pendentes: arr(pl && pl.pendentes).slice(), avisos: arr(pl && pl.avisos).slice(), aDimensionar: 0 };
-    if (!M || !pl || !pl.pecas.length) { res.resumo = "Nenhuma viga a lançar" + (res.pendentes.length ? ": " + res.pendentes[0].texto : "."); return res; }
-    var porId = {}; arr(caixas).forEach(function (c) { if (c && c.id != null) porId[String(c.id)] = c; });
-    var pend = {};
-    function pendPonta(id, k, t) { (pend[id] = pend[id] || {})[k] = t; }
-    /* o estado LOCAL anda junto (como o "Ligar todos os nós"): a 2ª ligação da mesma viga vê o recuo e os furos da 1ª */
-    function emular(ops) {
-      ops.forEach(function (q) {
-        if (q.op === "criar" && q.caixa) { var k = clone(q.caixa); k.id = String(q.id); porId[String(q.id)] = k; }
-        else if (q.op === "metalFuros" && porId[String(q.id)]) { var c = clone(porId[String(q.id)]); c.metalFuros = arr(c.metalFuros).filter(function (f) { return f.lig !== q.lig; }).concat(arr(q.furos).map(function (f) { var h = clone(f); h.lig = q.lig; return h; })); porId[String(q.id)] = c; }
-      });
-    }
-    /* 1. as vigas */
-    var ids = pl.pecas.map(function (pc, i) {
-      var c = M.barra(pc.a, pc.b, opcoesPeca(pl, pc, o));
-      if (!c || c.erro) { res.pendentes.push({ texto: "Viga " + (i + 1) + ": " + ((c && c.erro) || "não deu para criar") }); return null; }
-      var id = String(novoId()); c.id = id;
-      res.ops.push({ op: "criar", id: id, caixa: c }); res.vigas.push(id); porId[id] = clone(c);
-      return id;
-    });
-    var aDim = "esforços ESTIMADOS (sem o cálculo da estrutura): calcule a estrutura e confira a ligação com os esforços da análise";
-    var motoresOk = !!(S0 && L0 && U && U.aplicarOpcao);
-    /* 2. uma ligação pela sugestão que já existe (a mesma escolha do "Ligar todos os nós", parafusada) */
-    function ligar(tipo, pecas, quer, rotulo, extra) {
-      if (!motoresOk) return { ok: false, motivo: "os motores de ligação (js/acoligsugere.js, js/metalligacao.js, js/metalligsugui.js) não carregaram" };
-      var cx = pecas.map(function (id) { return porId[String(id)]; });
-      if (cx.some(function (x) { return !x; })) return { ok: false, motivo: "peça fora do modelo" };
-      var pref = tipo === "viga-pilar" ? "flexivel" : undefined;
-      var ctx = S0.analisar(cx, { resultado: o.resultado || null, fundacoes: o.fundacoes || [], preferir: pref, fckFundacao: o.resultado ? null : (o.fckFundacao != null ? o.fckFundacao : fckDaTelaCalc()) });
-      if (!ctx.ok) return { ok: false, motivo: ctx.motivo };
-      if (quer && quer.indexOf(ctx.relacao) < 0) return { ok: false, motivo: "a sugestão leu o encontro como \"" + ctx.relacao + "\", não " + quer.join(" / ") };
-      var opS = { execucao: "parafusada", preferir: pref, materiais: o.materiais || null }, CFo = global.AcoLigConfig, UIc = global.MetalLigSugUI, cfgO = o.configObra !== undefined ? o.configObra : (UIc && UIc.configuracaoSalva ? UIc.configuracaoSalva() : null);
-      if (CFo && cfgO) { opS = CFo.opSugerir(cfgO, opS); opS.execucao = "parafusada"; }   /* F3b: a configuração da obra (as vigas entre pilares seguem parafusadas) */
-      var sg = S0.sugerir(ctx, opS);
-      var esc = S0.escolherLote(sg), op = esc.opcao;
-      if (!op) return { ok: false, motivo: esc.motivo || "a sugestão não tem tipologia aplicável" };
-      var a = U.aplicarOpcao(op, ctx, porId, novoId);
-      if (!a.ok) return { ok: false, motivo: a.motivo };
-      var adz = ctx.estimativa ? aDim : null;
-      a.lote.ops.forEach(function (q) {
-        var li = q.caixa && q.caixa.ligInfo; if (!li) return;
-        li.origem = "vigas-pilares"; if (extra && extra.emenda) li.emenda = extra.emenda;
-        if (adz) { li.aDimensionar = adz; li.passaEstimativa = !!li.ok; li.ok = false; }
-      });
-      emular(a.lote.ops); res.ops = res.ops.concat(a.lote.ops);
-      if (adz) res.aDimensionar++;
-      var item = { tipo: tipo, pecas: pecas.map(String), relacao: ctx.relacao, face: ctx.face, tipologia: op.tipologia, nome: op.nome, aDimensionar: adz, rotulo: rotulo };
-      res.ligacoes.push(item);
-      return { ok: true, item: item };
-    }
-    function falhou(r, rotulo, vigaId, ponta) {
-      var t = rotulo + ": A DIMENSIONAR — " + r.motivo;
-      res.ligacoes.push({ rotulo: rotulo, pendente: true, motivo: r.motivo, aDimensionar: t });
-      res.aDimensionar++;
-      if (vigaId) pendPonta(vigaId, ponta, "a dimensionar — " + r.motivo);
-    }
-    /* 2a. viga × pilar (dividir e grade): cada ponta na face */
-    pl.pecas.forEach(function (pc, i) {
-      var id = ids[i]; if (!id) return;
-      ["a", "b"].forEach(function (k) {
-        var pt = pc.pontas[k]; if (pt.tipo !== "pilar") return;
-        var rot = "Viga " + (i + 1) + " × pilar " + pt.pilar + " (" + pt.face + ")";
-        var r = ligar("viga-pilar", [id, pt.pilar], ["viga-pilar"], rot);
-        if (!r.ok) falhou(r, rot, id, k);
-      });
-    });
-    /* 2b. a viga contínua sobre o pilar (chapa de cabeça da tipologia viga-continua-cabeca) */
-    pl.apoios.forEach(function (ap) {
-      var id = ids[ap.peca]; if (!id) return;
-      var rot = "Viga " + (ap.peca + 1) + " sobre o pilar " + ap.pilar;
-      var r = ligar("viga-sobre-pilar", [id, ap.pilar], ["viga-sobre-pilar"], rot);
-      if (!r.ok) falhou(r, rot, id, null);
-    });
-    /* 2c. as emendas */
-    pl.emendas.forEach(function (e) {
-      var i1 = ids[e.entre[0]], i2 = ids[e.entre[1]]; if (!i1 || !i2) return;
-      var item = { tipo: e.tipo, pecas: [i1, i2], P: e.P, texto: e.texto, pilar: e.pilar || null, s: e.s || null };
-      if (e.tipo === "continuidade") {
-        var r = ligar("emenda", [i1, i2], ["emenda-viga"], "Emenda de continuidade", { emenda: "continuidade" });
-        item.ligacao = r.ok ? r.item : null;
-        if (!r.ok) { falhou(r, "Emenda de continuidade (vigas " + (e.entre[0] + 1) + " e " + (e.entre[1] + 1) + ")", i1, "b"); item.aDimensionar = "A DIMENSIONAR — " + r.motivo; }
-        else item.aDimensionar = r.item.aDimensionar;
-      } else {
-        var r2 = emendaPilar(i1, i2, e.pilar);
-        item.ligacao = r2.ok ? r2.item : null;
-        if (!r2.ok) { falhou(r2, "Emenda sobre o pilar " + e.pilar, i1, "b"); item.aDimensionar = "A DIMENSIONAR — " + r2.motivo; }
-        else item.aDimensionar = r2.item.aDimensionar;
-      }
-      res.emendas.push(item);
-    });
-    /* (a) EMENDA SOBRE O PILAR: a chapa de cabeça da viga contínua (js/metalligacao.js chapaCabeca) desenhada numa viga
-       VIRTUAL das duas (a mesma linha), e os furos e enrijecedores devolvidos à viga de cada lado da junta */
-    function emendaPilar(i1, i2, pid) {
-      if (!L0 || !Bm) return { ok: false, motivo: "o motor das ligações (js/metalligacao.js) não carregou" };
-      var b1 = porId[i1], b2 = porId[i2], pil = porId[String(pid)], P = pil ? pilarDe(pil) : null;
-      if (!b1 || !b2 || !P) return { ok: false, motivo: "peça fora do modelo" };
-      var w1 = M.linhaAtual(b1), w2 = M.linhaAtual(b2);
-      var virt = M.barra(w1.a, w2.b, { ferr: "viga", cat: (b1.metal.perfil && b1.metal.perfil.cat) || o.cat || pl.cat, just: w1.just, recuo: { a: w1.recuo ? w1.recuo.a : 0, b: w2.recuo ? w2.recuo.b : 0 } });
-      if (!virt || virt.erro) return { ok: false, motivo: (virt && virt.erro) || "viga virtual" };
-      virt.id = "__mvp-virtual";
-      var mv = Bm.membro(virt), along = Math.abs(dot(mv.X, P.B)) >= Math.abs(dot(mv.X, P.A)), D = P.dim;
-      var xs = along && D.ehI ? [-(D.d - D.tf) / 2, (D.d - D.tf) / 2] : [-0.05, 0.05];
-      var lig = String(novoId());
-      var r = L0.aplicar("chapaCabeca", [virt, pil], { lig: lig, t: T_CABECA, enrij: { xs: xs, t: 0.0095 } });
-      if (!r.ok) return { ok: false, motivo: r.motivo || "a chapa de cabeça recusou" };
-      var tS = dot(sub(w1.b, mv.Pref), mv.X), m1 = Bm.membro(b1), m2 = Bm.membro(b2), fur = {};
-      arr(r.furos[virt.id]).forEach(function (f) {
-        var lado = num(f.x, 0) < tS ? { id: i1, m: m1 } : { id: i2, m: m2 }, g = clone(f);
-        g.x = r6(num(f.x, 0) + dot(sub(mv.Pref, lado.m.Pref), mv.X));
-        (fur[lado.id] = fur[lado.id] || []).push(g);
-      });
-      Object.keys(r.furos).forEach(function (k) { if (k !== virt.id) fur[k] = r.furos[k]; });
-      r.furos = fur;
-      r.pecas.forEach(function (q) { if (q.metal && String(q.metal.soldadaEm) === virt.id) { var tq = dot(sub([num(q.cx, 0), num(q.cy, 0), num(q.cz, 0)], mv.Pref), mv.X); q.metal.soldadaEm = tq < tS ? i1 : i2; } });
-      var lote = L0.ops(r, novoId); if (!lote) return { ok: false, motivo: "nada a desenhar" };
-      var txt = "emenda sobre o pilar: nesta emenda a viga deixa de ser contínua (as duas vigas biapoiadas no pilar " + pid + "); chapa de cabeça, parafusos e enrijecedores de partida — dimensionar com as reações da análise";
-      var pri = lote.ops.filter(function (q) { return q.op === "criar" && q.caixa && q.caixa.metal && q.caixa.metal.papel === "Chapa de cabeça"; })[0];
-      if (pri) pri.caixa.ligInfo = { v: 1, tipologia: "viga-continua-cabeca", nome: "Emenda sobre o pilar — chapa de cabeça", familia: "flexivel", regra: "R-VSP", pecas: [i1, i2, String(pid)], entrada: null, resumo: r.resumo || "",
-        razao: 0, ok: false, estimativa: true, aDimensionar: txt, emenda: "pilar", origem: "vigas-pilares", em: new Date().toISOString() };
-      emular(lote.ops); res.ops = res.ops.concat(lote.ops); res.aDimensionar++;
-      var item = { tipo: "emenda-pilar", pecas: [i1, i2, String(pid)], tipologia: "viga-continua-cabeca", nome: "Emenda sobre o pilar — chapa de cabeça", aDimensionar: txt, rotulo: "Emenda sobre o pilar " + pid };
-      res.ligacoes.push(item);
-      return { ok: true, item: item };
-    }
-    /* 3. a pendência de ligação fica na RECEITA da viga (as Propriedades mostram "a dimensionar") */
-    Object.keys(pend).forEach(function (id) {
-      res.ops.forEach(function (q) { if (q.caixa && String(q.id) === id && q.caixa.metal && q.caixa.metal.cria && q.caixa.metal.cria.vp) q.caixa.metal.cria.vp.pend = clone(pend[id]); });
-    });
-    res.ok = res.vigas.length > 0;
-    var nEm = res.emendas.length, nLig = res.ligacoes.filter(function (l) { return !l.pendente; }).length;
-    res.resumo = res.vigas.length + " viga(s)" + (pl.modo === "continua" ? " contínua(s)" : " entre pilares") + ", " + nLig + " ligação(ões) parafusada(s)" + (nEm ? ", " + nEm + " emenda(s)" : "") +
-      (res.aDimensionar ? " — " + res.aDimensionar + " A DIMENSIONAR" : "") + (pl.existentes ? "; " + pl.existentes + " vão(s) já tinham viga" : "") + (res.pendentes.length ? "; " + res.pendentes.length + " pendência(s)" : "") + ".";
-    if (res.emendas.some(function (e) { return e.tipo === "pilar"; })) res.avisos.push("Nas emendas sobre o pilar a viga deixa de ser contínua: no cálculo as duas vigas ficam biapoiadas naquele apoio.");
-    return res;
-  }
-
-  var MetalVigasPilares = {
-    FOLGA: FOLGA, GAP_EMENDA: GAP_EMENDA, MAX_PADRAO: MAX_PADRAO, MAX_RAPIDOS: MAX_RAPIDOS, TOL_ALINH: TOL_ALINH, T_CABECA: T_CABECA, FRAC_EMENDA: FRAC_EMENDA,
-    pilares: pilares, pilarDe: pilarDe, face: face, naLinha: naLinha, existentes: existentes, cobre: cobre, dividirSeg: dividirSeg, pares: pares,
-    planoLinha: planoLinha, planoGrade: planoGrade, previa: previa, executar: executar, opcoesPeca: opcoesPeca, perfilDe: perfilDe
-  };
-  global.MetalVigasPilares = MetalVigasPilares;
-  if (typeof module !== "undefined" && module.exports) module.exports = MetalVigasPilares;
+/*RA:ccf1c71ededcf855d8904b651047cf70:406786437044d28298291eb7ecbfd799*/
+(function (a) {
+"use strict";
+function b(aa, ba) {
+if (a[aa]) return a[aa];
+if (typeof require === "function") { try { return require(ba); } catch (ca) {} }
+return null;
+}
+function c() { return b("BimMetal", "./metalpeca.js"); }
+function d() { return b("MetalCriar", "./metalcriar.js"); }
+function e() { return b("PerfisAco", "./perfisaco.js"); }
+function f() { return b("AcoLigSugere", "./acoligsugere.js"); }
+function g() { return b("BimMetalLig", "./metalligacao.js"); }
+function h() { return b("MetalLigSugUI", "./metalligsugui.js"); }
+function i(aa, ba) { if (aa == null || aa === "") return ba; var ca = Number(String(aa).replace(",", ".")); return isFinite(ca) ? ca : ba; }
+function j(aa) { return typeof aa === "number" && isFinite(aa); }
+function k(aa) { return Array.isArray(aa) ? aa : []; }
+function l(aa) { return aa == null ? aa : JSON.parse(JSON.stringify(aa)); }
+function m(aa) { return Math.round(aa * 1e4) / 1e4; }
+function n(aa) { return Math.round(aa * 1e6) / 1e6; }
+function o(aa, ba) { return [aa[0] + ba[0], aa[1] + ba[1], aa[2] + ba[2]]; }
+function p(aa, ba) { return [aa[0] - ba[0], aa[1] - ba[1], aa[2] - ba[2]]; }
+function q(aa, ba) { return [aa[0] * ba, aa[1] * ba, aa[2] * ba]; }
+function r(aa, ba) { return aa[0] * ba[0] + aa[1] * ba[1] + aa[2] * ba[2]; }
+function s(aa) { return Math.sqrt(r(aa, aa)); }
+function t(aa) { var ba = s(aa); return ba > 1e-12 ? q(aa, 1 / ba) : null; }
+function u(aa) { return [aa[0], 0, aa[2]]; }
+function v(aa, ba) { ba = ba == null ? 2 : ba; return (Math.round(i(aa, 0) * Math.pow(10, ba)) / Math.pow(10, ba)).toFixed(ba).replace(".", ","); }
+function w(aa) { return [n(aa[0]), n(aa[1]), n(aa[2])]; }
+var x = 0.0127;
+var y = 0.010;
+var z = 12;
+var A = [6, 12];
+var B = 0.05;
+var C = 0.016;
+var D = 0.2;
+var E = 0.999;
+function F(aa) {
+var ba = aa.perfil || {}, ca = aa.s || {}, da = e(), ea = ba.cat && da && da.paraPerfil ? da.paraPerfil(ba.cat) : null;
+var fa = ea && ea.forma ? ea : ba;
+var ga = i(ca.alt, i(fa.d, 0.2)), ha = i(ca.larg, i(fa.bf, ga));
+var ia = String(fa.forma || ""), ja = i(fa.d, ga), ka = i(fa.bf, ha), la = i(fa.tw, 0), ma = i(fa.tf, 0);
+return { forma: ia, d: ja, bf: ka, tw: la, tf: ma, alt: ga, larg: ha, h: Math.max(ga, ha), ehI: ia === "I" && la > 0 && ma > 0, nome: ba.cat || ia };
+}
+function G(aa) {
+if (!aa || aa.id == null) return null;
+var ba = aa.tipo === "metal" && aa.metal && aa.metal.kind === "perfil" && !aa.metal.lig;
+var ca = (aa.tipo === "pilar") && !aa.metal && aa.material === "aco" && aa.perfil;
+if (!ba && !ca) return null;
+if (ba && /contravent|diagonal|tirante|ter[cç]a/i.test(String(aa.metal.papel || ""))) return null;
+var da = c(); if (!da) return null;
+var ea = null; try { ea = da.membro(aa); } catch (ja) { ea = null; }
+if (!ea || !(ea.L > 0.05) || Math.abs(ea.X[1]) < E) return null;
+var fa = o(ea.P0, q(ea.X, ea.L));
+var ga = t(u(ea.B)) || [1, 0, 0], ha = t(u(ea.A)) || [0, 0, 1];
+var ia = ""; try { ia = ba && da.nome ? da.nome(aa) : "Pilar " + aa.id; } catch (ja) { ia = "Pilar " + aa.id; }
+return { id: String(aa.id), c: aa, mb: ea, x: n(ea.P0[0]), z: n(ea.P0[2]), y0: Math.min(ea.P0[1], fa[1]), y1: Math.max(ea.P0[1], fa[1]), B: ga, A: ha, dim: F(ea), nome: ia };
+}
+function H(aa, ba) {
+var ca = null; if (k(ba).length) { ca = {}; ba.forEach(function (ea) { ca[String(ea)] = 1; }); }
+var da = [];
+k(aa).forEach(function (ea) { if (!ea || (ca && !ca[String(ea.id)])) return; var fa = G(ea); if (fa) da.push(fa); });
+return da;
+}
+function I(aa) { return String(aa.c && aa.c.marca ? aa.c.marca : aa.id); }
+function J(aa, ba, ca) {
+var da = t(u(ba)) || [1, 0, 0], ea = aa.dim;
+var fa = Math.abs(r(da, aa.B)), ga = Math.abs(r(da, aa.A)), ha = fa >= ga, ia = { face: ha ? "mesa" : "alma" };
+var ja = Math.max(ha ? fa : ga, 0.2);
+ia.obliqua = Math.round(Math.acos(Math.min(1, Math.max(fa, ga))) * 180 / Math.PI * 10) / 10;
+if (!ea.ehI) {
+if (/circ|ret|tubo|quad|hss/i.test(ea.forma + " " + ea.nome)) ia.face = "tubo";
+ia.dist = (ha ? ea.alt : ea.larg) / 2 / ja;
+return ia;
+}
+if (ha) { ia.dist = ea.d / 2 / ja; return ia; }
+var ka = i(ca && ca.bf, 0), la = ea.d - 2 * ea.tf;
+ia.cabe = ka <= la - 0.010 + 1e-9;
+ia.dist = (ia.cabe ? ea.tw / 2 : ea.bf / 2) / ja;
+if (!ia.cabe) ia.aviso = "a viga (mesa de " + v(ka * 1000, 0) + " mm) não cabe entre as mesas do pilar " + I(aa) + " (" + v(la * 1000, 0) + " mm livres): ela para na ponta das mesas — recorte as mesas da viga ou gire o pilar";
+return ia;
+}
+function K(aa) { return aa.dim.h / 2 + 0.01; }
+function L(aa, ba, ca) {
+var da = [ca[0] - ba[0], 0, ca[2] - ba[2]], ea = s(da); if (!(ea > 0.05)) return [];
+var fa = q(da, 1 / ea), ga = [];
+aa.forEach(function (ia) {
+var ja = [ia.x - ba[0], 0, ia.z - ba[2]], ka = r(ja, fa), la = Math.abs(ja[0] * fa[2] - ja[2] * fa[0]), ma = K(ia);
+if (la > ma || ka < -ma || ka > ea + ma) return;
+ga.push({ P: ia, t: ka, perp: la, interior: ka > ma && ka < ea - ma });
+});
+ga.sort(function (ia, ja) { return ia.t - ja.t; });
+var ha = []; ga.forEach(function (ia) { if (ha.length && Math.abs(ia.t - ha[ha.length - 1].t) < 0.05) return; ha.push(ia); });
+return ha;
+}
+function M(aa) {
+var ba = c(), ca = d(), da = [];
+k(aa).forEach(function (ea) {
+if (!ea || !ba) return;
+var fa = (ea.tipo === "metal" && ea.metal && ea.metal.kind === "perfil" && !ea.metal.lig) || (ea.tipo === "viga" && !ea.metal);
+if (!fa) return;
+var ga = null; try { ga = ba.membro(ea); } catch (ka) { ga = null; }
+if (!ga || !(ga.L > 0.05) || Math.abs(ga.X[1]) > 0.2) return;
+var ha = Math.abs(i(ga.B && ga.B[1], 1)) * i(ga.s && ga.s.alt, 0.2) / 2;
+var ia = [{ a: ga.P0, b: o(ga.P0, q(ga.X, ga.L)) }];
+if (ea.tipo === "metal" && ca) { try { var ja = ca.linhaAtual(ea); if (ja && ja.a && ja.b) ia.push({ a: ja.a, b: ja.b }); } catch (ka) {} }
+da.push({ id: String(ea.id), linhas: ia, y0: ga.P0[1] - ha, y1: ga.P0[1] + ha });
+});
+return da;
+}
+function N(aa, ba, ca, da, ea) {
+if (Math.min(aa.y1, ea) - Math.max(aa.y0, da) < 0.05) return false;
+return aa.linhas.some(function (fa) {
+var ga = [fa.b[0] - fa.a[0], 0, fa.b[2] - fa.a[2]], ha = s(ga); if (!(ha > 0.05)) return false;
+var ia = q(ga, 1 / ha);
+return [ba, ca].every(function (ja) {
+var ka = [ja.x - fa.a[0], 0, ja.z - fa.a[2]], la = r(ka, ia), ma = Math.abs(ka[0] * ia[2] - ka[2] * ia[0]), na = ja.dim.h / 2 + 0.05;
+return ma <= na && la >= -na && la <= ha + na;
+});
+});
+}
+function O(aa, ba) {
+var ca = [], da = { t: 0, r: aa.oS }, ea = y / 2;
+function fa(ia, ja, ka, la) { return ka - ia - ja - la; }
+for (var ga = 0; ga < 400; ga++) {
+if (fa(da.t, da.r, aa.E, aa.oE) <= ba + 1e-6) { ca.push({ de: da, ate: { t: aa.E, r: aa.oE } }); return { ok: true, pecas: ca }; }
+var ha = null;
+k(aa.cands).forEach(function (ia) {
+if (ia.t <= da.t + 0.3 || ia.t >= aa.E - 0.3) return;
+if (fa(da.t, da.r, ia.t, ea) <= ba + 1e-6 && (!ha || ia.t > ha.t)) ha = ia;
+});
+if (!ha) return { ok: false, pecas: ca, falta: fa(da.t, da.r, aa.E, aa.oE), de: da.t };
+ca.push({ de: da, ate: { t: ha.t, r: ea, emenda: ha } });
+da = { t: ha.t, r: ea, emenda: ha };
+}
+return { ok: false, pecas: ca };
+}
+function P(aa) {
+var ba = d(), ca = e(); if (!ba || !ca) return null;
+var da = ba.perfilCat(aa); if (!da) return null;
+var ea = ca.paraPerfil(da), fa = ea ? ba.dimSecao(ea) : null;
+return ea && fa ? { cat: da, pf: ea, d: fa.alt, larg: fa.larg } : null;
+}
+function Q(aa, ba) { return { ok: true, modo: aa, cat: ba ? ba.cat : null, just: aa === "continua" ? "base" : "topo", pecas: [], emendas: [], apoios: [], pendentes: [], avisos: [], existentes: 0, pares: 0, porEixo: { x: 0, y: 0 } }; }
+function R(aa, ba) { if (ba && aa.avisos.indexOf(ba) < 0) aa.avisos.push(ba); }
+function S(aa, ba, ca, da, ea, fa) {
+var ga = da.perfil, ha = ga.d, ia = da.yTop != null && j(da.yTop) ? da.yTop : Math.min(ba.y1, ca.y1), ja = I(ba) + "–" + I(ca);
+var ka = [ba.x, ia, ba.z], la = [ca.x, ia, ca.z], ma = s(u(p(la, ka)));
+if (!(ma > 0.3)) { aa.pendentes.push({ texto: "Pilares " + ja + " a menos de 30 cm: sem viga.", de: ba.id, ate: ca.id }); return; }
+var na = [ba, ca].filter(function (wa) { return ia - ha > wa.y1 - 0.005; }), oa = [ba, ca].filter(function (wa) { return ia - ha < wa.y0 - 1e-6; });
+if (na.length) { aa.pendentes.push({ texto: "Vão " + ja + ": com o topo na cota " + v(ia) + " m a viga passa por cima do pilar " + na.map(I).join(", ") + " — use \"Contínua sobre os pilares\" ou baixe a cota.", de: ba.id, ate: ca.id }); return; }
+if (oa.length) { aa.pendentes.push({ texto: "Vão " + ja + ": a viga ficaria abaixo da base do pilar " + oa.map(I).join(", ") + ".", de: ba.id, ate: ca.id }); return; }
+[ba, ca].forEach(function (wa) { if (ia > wa.y1 + 0.005) R(aa, "O topo da viga passa " + v((ia - wa.y1) * 1000, 0) + " mm do topo do pilar " + I(wa) + " (a ligação na face fica abaixo do topo da viga)."); });
+if (k(ea).some(function (wa) { return N(wa, ba, ca, ia - ha, ia); })) { aa.existentes++; return; }
+var pa = t(u(p(la, ka))), qa = J(ba, pa, ga.pf), ra = J(ca, q(pa, -1), ga.pf), sa = i(da.folga, x);
+[qa, ra].forEach(function (wa) { if (wa.aviso) R(aa, wa.aviso); if (wa.obliqua > 3) R(aa, "Vão " + ja + " chega oblíquo (" + v(wa.obliqua, 1) + "°) na " + wa.face + " do pilar."); });
+var ta = { E: ma, oS: qa.dist + sa, oE: ra.dist + sa, cands: [] };
+if (da.emenda === "continuidade") ta.cands = [{ t: D * ma, tipo: "continuidade", s: D * ma, apoio: ba.id, vao: ma }, { t: (1 - D) * ma, tipo: "continuidade", s: D * ma, apoio: ca.id, vao: ma }];
+var ua = O(ta, da.max);
+if (!ua.ok) {
+aa.pendentes.push({ texto: "Vão " + ja + " de " + v(ma) + " m: a peça teria " + v(ma - ta.oS - ta.oE) + " m, acima do máximo de " + v(da.max) + " m — " +
+(da.emenda === "continuidade" ? "nem com as emendas a 0,2·L do apoio cabe no máximo (aumente o máximo)." : "a emenda no meio do vão exige \"Emenda de continuidade\" (ou aumente o máximo). NÃO lançado."), de: ba.id, ate: ca.id, excede: true });
+return;
+}
+aa.pares++; if (fa) aa.porEixo[fa]++;
+var va = aa.pecas.length;
+ua.pecas.forEach(function (wa, xa) {
+var ya = o(ka, q(pa, wa.de.t)), za = o(ka, q(pa, wa.ate.t));
+var Aa = wa.de.emenda ? { tipo: "emenda-continuidade" } : { tipo: "pilar", pilar: ba.id, face: qa.face };
+var Ba = wa.ate.emenda ? { tipo: "emenda-continuidade" } : { tipo: "pilar", pilar: ca.id, face: ra.face };
+aa.pecas.push({ a: w(ya), b: w(za), recuo: { a: n(wa.de.r), b: n(wa.ate.r) }, Ls: m(wa.ate.t - wa.de.t - wa.de.r - wa.ate.r), L: m(wa.ate.t - wa.de.t), pontas: { a: Aa, b: Ba }, eixo: fa || null, vao: ja });
+if (wa.ate.emenda) aa.emendas.push({ tipo: "continuidade", entre: [va + xa, va + xa + 1], P: w(za), s: m(wa.ate.emenda.s), apoio: wa.ate.emenda.apoio, vao: m(ma), texto: "Emenda de continuidade no vão " + ja + " a " + v(wa.ate.emenda.s) + " m (0,2·L) do pilar " + wa.ate.emenda.apoio });
+});
+}
+function T(aa, ba, ca, da) {
+da = da || {};
+var ea = da.modo || "auto"; if (ea === "nao") return null;
+var fa = P(da.cat); if (!fa) return null;
+var ga = L(H(aa), ba, ca), ha = ga.filter(function (qa) { return qa.interior; }).length;
+if (ga.length < 2 || (ea === "auto" && ha < 1)) return null;
+var ia = i(da.max, z); if (!(ia >= 1)) ia = z;
+var ja = da.emenda === "continuidade" ? "continuidade" : "pilar", ka = Math.max(i(ba[1], 0), i(ca[1], 0));
+var la;
+if (ea === "continua") la = U(ga, { perfil: fa, max: ia, emenda: ja, yTop: da.topo === "pilar" ? null : ka });
+else {
+la = Q("dividir", fa);
+var ma = M(aa), na = { perfil: fa, max: ia, emenda: ja, folga: da.folga, yTop: da.topo === "pilar" ? null : ka };
+for (var oa = 0; oa + 1 < ga.length; oa++) S(la, ga[oa].P, ga[oa + 1].P, na, ma, null);
+}
+var pa = Math.max(0, ga[0].t) + Math.max(0, s(u(p(ca, ba))) - ga[ga.length - 1].t);
+if (pa > 0.3) R(la, "Os trechos da linha fora dos pilares das pontas (" + v(pa) + " m) não viram viga: a viga fica entre um pilar e outro.");
+la.pilaresNaLinha = ga.map(function (qa) { return qa.P.id; });
+la.max = ia; la.emenda = ja;
+return la;
+}
+function U(aa, ba) {
+var ca = ba.perfil, da = Q("continua", ca), ea = [];
+var fa = ba.yTop != null ? ba.yTop - ca.d : Math.max.apply(null, aa.map(function (va) { return va.P.y1; })) + C;
+aa.forEach(function (va) {
+var wa = va.P.y1, xa = fa - C;
+if (wa > xa + 0.005) { R(da, "O pilar " + I(va.P) + " passa " + v((wa - xa) * 1000, 0) + " mm da chapa de cabeça: na contínua a viga apoia no TOPO dos pilares — ele fica de fora (baixe o pilar ou use \"Dividir nos pilares\")."); return; }
+if (wa < xa - 0.5) { R(da, "O pilar " + I(va.P) + " fica " + v(xa - wa) + " m abaixo da viga contínua: não é apoio dela."); return; }
+if (wa < xa - 0.0005) R(da, "O topo do pilar " + I(va.P) + " fica " + v((xa - wa) * 1000, 0) + " mm abaixo da chapa de cabeça: a ligação sobe o topo até ela.");
+ea.push(va);
+});
+if (ea.length < 2) { da.ok = false; da.pendentes.push({ texto: "Menos de dois pilares apoiam a viga contínua: nada lançado." }); return da; }
+var ga = ea[0].P, ha = ea[ea.length - 1].P, ia = [ga.x, fa, ga.z], ja = t(u(p([ha.x, fa, ha.z], ia))) || [1, 0, 0];
+var ka = ea.map(function (va) { return r(u(p([va.P.x, fa, va.P.z], ia)), ja); });
+var la = ka[ka.length - 1];
+var ma = ga.dim.h / 2 + 0.07, na = ha.dim.h / 2 + 0.07, oa = [];
+if (ba.emenda === "pilar") for (var pa = 1; pa + 1 < ea.length; pa++) oa.push({ t: ka[pa], tipo: "pilar", pilar: ea[pa].P.id });
+else for (var qa = 0; qa + 1 < ea.length; qa++) { var ra = ka[qa + 1] - ka[qa]; oa.push({ t: ka[qa] + D * ra, tipo: "continuidade", s: D * ra, apoio: ea[qa].P.id, vao: ra }, { t: ka[qa + 1] - D * ra, tipo: "continuidade", s: D * ra, apoio: ea[qa + 1].P.id, vao: ra }); }
+var sa = O({ E: la, oS: -ma, oE: -na, cands: oa }, ba.max);
+if (!sa.ok) {
+var ta = 0; for (var ua = 0; ua + 1 < ka.length; ua++) ta = Math.max(ta, ka[ua + 1] - ka[ua]);
+da.ok = false;
+da.pendentes.push({ excede: true, texto: "Viga contínua de " + v(la + ma + na) + " m não cabe no máximo de " + v(ba.max) + " m " + (ba.emenda === "pilar" ? (ta + 0.2 > ba.max ? "— o vão de " + v(ta) + " m sozinho passa do máximo: a emenda no meio do vão exige \"Emenda de continuidade\" (ou aumente o máximo)." : "com as emendas sobre os pilares.") : "nem com as emendas a 0,2·L do apoio (aumente o máximo).") + " NADA lançado: nenhuma barra acima do máximo." });
+return da;
+}
+sa.pecas.forEach(function (va, wa) {
+var xa = o(ia, q(ja, va.de.t)), ya = o(ia, q(ja, va.ate.t)), za = null;
+if (va.de.emenda && va.de.emenda.tipo === "pilar") za = { ini: "rotulada", tipologia: "emenda sobre o pilar" };
+if (va.ate.emenda && va.ate.emenda.tipo === "pilar") { za = za || { tipologia: "emenda sobre o pilar" }; za.fim = "rotulada"; }
+var Aa = function (Ca, Da) { return Ca ? (Ca.tipo === "pilar" ? { tipo: "emenda-pilar", pilar: Ca.pilar } : { tipo: "emenda-continuidade" }) : { tipo: "apoio", pilar: (Da ? ha : ga).id }; };
+da.pecas.push({ a: w(xa), b: w(ya), recuo: { a: n(va.de.r), b: n(va.ate.r) }, Ls: m(va.ate.t - va.de.t - va.de.r - va.ate.r), L: m(va.ate.t - va.de.t), pontas: { a: Aa(va.de.emenda, false), b: Aa(va.ate.emenda, true) }, calc: za });
+if (va.ate.emenda) {
+var Ba = va.ate.emenda;
+da.emendas.push(Ba.tipo === "pilar" ? { tipo: "pilar", entre: [wa, wa + 1], pilar: Ba.pilar, P: w(ya), texto: "Emenda sobre o pilar " + Ba.pilar + " a " + v(Ba.t) + " m do início: nesta emenda a viga deixa de ser contínua (as duas vigas biapoiadas no pilar)." }
+: { tipo: "continuidade", entre: [wa, wa + 1], P: w(ya), s: m(Ba.s), apoio: Ba.apoio, vao: m(Ba.vao), texto: "Emenda de continuidade a " + v(Ba.s) + " m (0,2·L) do pilar " + Ba.apoio + " — dimensionada com os esforços da análise naquele ponto" });
+}
+});
+ea.forEach(function (va, wa) {
+var xa = ka[wa]; if (da.emendas.some(function (Aa) { return Aa.tipo === "pilar" && Aa.pilar === va.P.id; })) return;
+for (var ya = 0; ya < sa.pecas.length; ya++) { var za = sa.pecas[ya]; if (xa >= za.de.t - 1e-6 && xa <= za.ate.t + 1e-6) { da.apoios.push({ peca: ya, pilar: va.P.id }); return; } }
+});
+da.pares = ea.length - 1;
+return da;
+}
+function V(aa, ba) {
+var ca = i(ba.tol, B), da = [], ea = {};
+var fa = []; if (ba.x !== false) fa.push("x"); if (ba.y !== false) fa.push("y");
+aa.forEach(function (ga) {
+fa.forEach(function (ha) {
+var ia = null, ja = Infinity;
+aa.forEach(function (la) {
+if (la === ga) return;
+var ma = ha === "x" ? la.x - ga.x : la.z - ga.z, na = ha === "x" ? la.z - ga.z : la.x - ga.x;
+if (ma <= 0.05 || Math.abs(na) > ca) return;
+if (ma < ja) { ja = ma; ia = la; }
+});
+if (!ia) return;
+var ka = ha + "|" + ga.id + "|" + ia.id; if (ea[ka]) return; ea[ka] = 1;
+da.push({ P1: ga, P2: ia, eixo: ha });
+});
+});
+return da;
+}
+function W(aa, ba, ca) {
+ca = ca || {};
+var da = P(ca.cat), ea = Q("grade", da);
+if (!da) { ea.ok = false; ea.pendentes.push({ texto: "Perfil não encontrado no catálogo: " + (ca.cat || "?") + "." }); return ea; }
+var fa = H(aa, ba);
+if (fa.length < 2) { ea.ok = false; ea.pendentes.push({ texto: "Selecione dois ou mais pilares de aço verticais." }); return ea; }
+if (ca.x === false && ca.y === false) { ea.ok = false; ea.pendentes.push({ texto: "Marque ao menos um sentido (X ou Y)." }); return ea; }
+var ga = i(ca.max, z); if (!(ga >= 1)) ga = z;
+var ha = { perfil: da, max: ga, emenda: ca.emenda === "continuidade" ? "continuidade" : "pilar", folga: ca.folga, yTop: ca.topo === "cota" && j(i(ca.cota, NaN)) ? i(ca.cota, 0) : null };
+var ia = M(aa), ja = V(fa, ca);
+ja.forEach(function (la) { S(ea, la.P1, la.P2, ha, ia, la.eixo); });
+var ka = fa.filter(function (la) { return !ja.some(function (ma) { return ma.P1 === la || ma.P2 === la; }); });
+if (ka.length) R(ea, ka.length + " pilar(es) sem vizinho alinhado nos sentidos marcados (tolerância " + v(i(ca.tol, B) * 100, 0) + " cm): " + ka.map(I).join(", ") + ".");
+ea.max = ga; ea.emenda = ha.emenda; ea.pilares = fa.length;
+return ea;
+}
+function X(aa, ba, ca) {
+var da = { modo: aa.modo, pilares: { a: ba.pontas.a.pilar || null, b: ba.pontas.b.pilar || null }, faces: { a: ba.pontas.a.face || null, b: ba.pontas.b.face || null }, pontas: { a: ba.pontas.a.tipo, b: ba.pontas.b.tipo } };
+if (ba.calc) da.calc = l(ba.calc);
+return { ferr: "viga", cat: ca.cat || aa.cat, just: aa.just, recuo: ba.recuo, vp: da, nivel: ca.nivel || null, aco: ca.aco || undefined };
+}
+function Y(aa, ba) {
+ba = ba || {};
+var ca = d(); if (!ca || !aa) return [];
+return aa.pecas.map(function (da) { var ea = ca.barra(da.a, da.b, X(aa, da, ba)); return ea && !ea.erro ? ea : null; }).filter(Boolean);
+}
+function Z() { try { var aa = a.MetalCalcLivreUI; var ba = aa && aa.fckFundacao ? aa.fckFundacao() : null; var ca = ba == null || ba === "" ? null : Number(String(ba).replace(",", ".")); return ca != null && isFinite(ca) && ca > 0 ? ca : null; } catch (da) { return null; } }
+function _(aa, ba, ca) {
+ca = ca || {};
+var da = d(), ea = f(), fa = g(), ga = h(), ha = c();
+var ia = 0, ja = Date.now().toString(36);
+var ka = typeof ca.novoId === "function" ? ca.novoId : function () { return "mvp-" + ja + "-" + (ia++); };
+var la = { ok: false, ops: [], vigas: [], ligacoes: [], emendas: [], pendentes: k(ba && ba.pendentes).slice(), avisos: k(ba && ba.avisos).slice(), aDimensionar: 0 };
+if (!da || !ba || !ba.pecas.length) { la.resumo = "Nenhuma viga a lançar" + (la.pendentes.length ? ": " + la.pendentes[0].texto : "."); return la; }
+var ma = {}; k(aa).forEach(function (ya) { if (ya && ya.id != null) ma[String(ya.id)] = ya; });
+var na = {};
+function oa(ya, za, Aa) { (na[ya] = na[ya] || {})[za] = Aa; }
+function pa(ya) {
+ya.forEach(function (za) {
+if (za.op === "criar" && za.caixa) { var Aa = l(za.caixa); Aa.id = String(za.id); ma[String(za.id)] = Aa; }
+else if (za.op === "metalFuros" && ma[String(za.id)]) { var Ba = l(ma[String(za.id)]); Ba.metalFuros = k(Ba.metalFuros).filter(function (Ca) { return Ca.lig !== za.lig; }).concat(k(za.furos).map(function (Ca) { var Da = l(Ca); Da.lig = za.lig; return Da; })); ma[String(za.id)] = Ba; }
+});
+}
+var qa = ba.pecas.map(function (ya, za) {
+var Aa = da.barra(ya.a, ya.b, X(ba, ya, ca));
+if (!Aa || Aa.erro) { la.pendentes.push({ texto: "Viga " + (za + 1) + ": " + ((Aa && Aa.erro) || "não deu para criar") }); return null; }
+var Ba = String(ka()); Aa.id = Ba;
+la.ops.push({ op: "criar", id: Ba, caixa: Aa }); la.vigas.push(Ba); ma[Ba] = l(Aa);
+return Ba;
+});
+var ra = "esforços ESTIMADOS (sem o cálculo da estrutura): calcule a estrutura e confira a ligação com os esforços da análise";
+var sa = !!(ea && fa && ga && ga.aplicarOpcao);
+function ta(ya, za, Aa, Ba, Ca) {
+if (!sa) return { ok: false, motivo: "os motores de ligação (js/acoligsugere.js, js/metalligacao.js, js/metalligsugui.js) não carregaram" };
+var Da = za.map(function (Qa) { return ma[String(Qa)]; });
+if (Da.some(function (Qa) { return !Qa; })) return { ok: false, motivo: "peça fora do modelo" };
+var Ea = ya === "viga-pilar" ? "flexivel" : undefined;
+var Fa = ea.analisar(Da, { resultado: ca.resultado || null, fundacoes: ca.fundacoes || [], preferir: Ea, fckFundacao: ca.resultado ? null : (ca.fckFundacao != null ? ca.fckFundacao : Z()) });
+if (!Fa.ok) return { ok: false, motivo: Fa.motivo };
+if (Aa && Aa.indexOf(Fa.relacao) < 0) return { ok: false, motivo: "a sugestão leu o encontro como \"" + Fa.relacao + "\", não " + Aa.join(" / ") };
+var Ga = { execucao: "parafusada", preferir: Ea, materiais: ca.materiais || null }, Ha = a.AcoLigConfig, Ia = a.MetalLigSugUI, Ja = ca.configObra !== undefined ? ca.configObra : (Ia && Ia.configuracaoSalva ? Ia.configuracaoSalva() : null);
+if (Ha && Ja) { Ga = Ha.opSugerir(Ja, Ga); Ga.execucao = "parafusada"; }
+var Ka = ea.sugerir(Fa, Ga);
+var La = ea.escolherLote(Ka), Ma = La.opcao;
+if (!Ma) return { ok: false, motivo: La.motivo || "a sugestão não tem tipologia aplicável" };
+var Na = ga.aplicarOpcao(Ma, Fa, ma, ka);
+if (!Na.ok) return { ok: false, motivo: Na.motivo };
+var Oa = Fa.estimativa ? ra : null;
+Na.lote.ops.forEach(function (Qa) {
+var Ra = Qa.caixa && Qa.caixa.ligInfo; if (!Ra) return;
+Ra.origem = "vigas-pilares"; if (Ca && Ca.emenda) Ra.emenda = Ca.emenda;
+if (Oa) { Ra.aDimensionar = Oa; Ra.passaEstimativa = !!Ra.ok; Ra.ok = false; }
+});
+pa(Na.lote.ops); la.ops = la.ops.concat(Na.lote.ops);
+if (Oa) la.aDimensionar++;
+var Pa = { tipo: ya, pecas: za.map(String), relacao: Fa.relacao, face: Fa.face, tipologia: Ma.tipologia, nome: Ma.nome, aDimensionar: Oa, rotulo: Ba };
+la.ligacoes.push(Pa);
+return { ok: true, item: Pa };
+}
+function ua(ya, za, Aa, Ba) {
+var Ca = za + ": A DIMENSIONAR — " + ya.motivo;
+la.ligacoes.push({ rotulo: za, pendente: true, motivo: ya.motivo, aDimensionar: Ca });
+la.aDimensionar++;
+if (Aa) oa(Aa, Ba, "a dimensionar — " + ya.motivo);
+}
+ba.pecas.forEach(function (ya, za) {
+var Aa = qa[za]; if (!Aa) return;
+["a", "b"].forEach(function (Ba) {
+var Ca = ya.pontas[Ba]; if (Ca.tipo !== "pilar") return;
+var Da = "Viga " + (za + 1) + " × pilar " + Ca.pilar + " (" + Ca.face + ")";
+var Ea = ta("viga-pilar", [Aa, Ca.pilar], ["viga-pilar"], Da);
+if (!Ea.ok) ua(Ea, Da, Aa, Ba);
+});
+});
+ba.apoios.forEach(function (ya) {
+var za = qa[ya.peca]; if (!za) return;
+var Aa = "Viga " + (ya.peca + 1) + " sobre o pilar " + ya.pilar;
+var Ba = ta("viga-sobre-pilar", [za, ya.pilar], ["viga-sobre-pilar"], Aa);
+if (!Ba.ok) ua(Ba, Aa, za, null);
+});
+ba.emendas.forEach(function (ya) {
+var za = qa[ya.entre[0]], Aa = qa[ya.entre[1]]; if (!za || !Aa) return;
+var Ba = { tipo: ya.tipo, pecas: [za, Aa], P: ya.P, texto: ya.texto, pilar: ya.pilar || null, s: ya.s || null };
+if (ya.tipo === "continuidade") {
+var Ca = ta("emenda", [za, Aa], ["emenda-viga"], "Emenda de continuidade", { emenda: "continuidade" });
+Ba.ligacao = Ca.ok ? Ca.item : null;
+if (!Ca.ok) { ua(Ca, "Emenda de continuidade (vigas " + (ya.entre[0] + 1) + " e " + (ya.entre[1] + 1) + ")", za, "b"); Ba.aDimensionar = "A DIMENSIONAR — " + Ca.motivo; }
+else Ba.aDimensionar = Ca.item.aDimensionar;
+} else {
+var Da = va(za, Aa, ya.pilar);
+Ba.ligacao = Da.ok ? Da.item : null;
+if (!Da.ok) { ua(Da, "Emenda sobre o pilar " + ya.pilar, za, "b"); Ba.aDimensionar = "A DIMENSIONAR — " + Da.motivo; }
+else Ba.aDimensionar = Da.item.aDimensionar;
+}
+la.emendas.push(Ba);
+});
+function va(ya, za, Aa) {
+if (!fa || !ha) return { ok: false, motivo: "o motor das ligações (js/metalligacao.js) não carregou" };
+var Ba = ma[ya], Ca = ma[za], Da = ma[String(Aa)], Ea = Da ? G(Da) : null;
+if (!Ba || !Ca || !Ea) return { ok: false, motivo: "peça fora do modelo" };
+var Fa = da.linhaAtual(Ba), Ga = da.linhaAtual(Ca);
+var Ha = da.barra(Fa.a, Ga.b, { ferr: "viga", cat: (Ba.metal.perfil && Ba.metal.perfil.cat) || ca.cat || ba.cat, just: Fa.just, recuo: { a: Fa.recuo ? Fa.recuo.a : 0, b: Ga.recuo ? Ga.recuo.b : 0 } });
+if (!Ha || Ha.erro) return { ok: false, motivo: (Ha && Ha.erro) || "viga virtual" };
+Ha.id = "__mvp-virtual";
+var Ia = ha.membro(Ha), Ja = Math.abs(r(Ia.X, Ea.B)) >= Math.abs(r(Ia.X, Ea.A)), Ka = Ea.dim;
+var La = Ja && Ka.ehI ? [-(Ka.d - Ka.tf) / 2, (Ka.d - Ka.tf) / 2] : [-0.05, 0.05];
+var Ma = String(ka());
+var Na = fa.aplicar("chapaCabeca", [Ha, Da], { lig: Ma, t: C, enrij: { xs: La, t: 0.0095 } });
+if (!Na.ok) return { ok: false, motivo: Na.motivo || "a chapa de cabeça recusou" };
+var Oa = r(p(Fa.b, Ia.Pref), Ia.X), Pa = ha.membro(Ba), Qa = ha.membro(Ca), Ra = {};
+k(Na.furos[Ha.id]).forEach(function (Wa) {
+var Xa = i(Wa.x, 0) < Oa ? { id: ya, m: Pa } : { id: za, m: Qa }, Ya = l(Wa);
+Ya.x = n(i(Wa.x, 0) + r(p(Ia.Pref, Xa.m.Pref), Ia.X));
+(Ra[Xa.id] = Ra[Xa.id] || []).push(Ya);
+});
+Object.keys(Na.furos).forEach(function (Wa) { if (Wa !== Ha.id) Ra[Wa] = Na.furos[Wa]; });
+Na.furos = Ra;
+Na.pecas.forEach(function (Wa) { if (Wa.metal && String(Wa.metal.soldadaEm) === Ha.id) { var Xa = r(p([i(Wa.cx, 0), i(Wa.cy, 0), i(Wa.cz, 0)], Ia.Pref), Ia.X); Wa.metal.soldadaEm = Xa < Oa ? ya : za; } });
+var Sa = fa.ops(Na, ka); if (!Sa) return { ok: false, motivo: "nada a desenhar" };
+var Ta = "emenda sobre o pilar: nesta emenda a viga deixa de ser contínua (as duas vigas biapoiadas no pilar " + Aa + "); chapa de cabeça, parafusos e enrijecedores de partida — dimensionar com as reações da análise";
+var Ua = Sa.ops.filter(function (Wa) { return Wa.op === "criar" && Wa.caixa && Wa.caixa.metal && Wa.caixa.metal.papel === "Chapa de cabeça"; })[0];
+if (Ua) Ua.caixa.ligInfo = { v: 1, tipologia: "viga-continua-cabeca", nome: "Emenda sobre o pilar — chapa de cabeça", familia: "flexivel", regra: "R-VSP", pecas: [ya, za, String(Aa)], entrada: null, resumo: Na.resumo || "",
+razao: 0, ok: false, estimativa: true, aDimensionar: Ta, emenda: "pilar", origem: "vigas-pilares", em: new Date().toISOString() };
+pa(Sa.ops); la.ops = la.ops.concat(Sa.ops); la.aDimensionar++;
+var Va = { tipo: "emenda-pilar", pecas: [ya, za, String(Aa)], tipologia: "viga-continua-cabeca", nome: "Emenda sobre o pilar — chapa de cabeça", aDimensionar: Ta, rotulo: "Emenda sobre o pilar " + Aa };
+la.ligacoes.push(Va);
+return { ok: true, item: Va };
+}
+Object.keys(na).forEach(function (ya) {
+la.ops.forEach(function (za) { if (za.caixa && String(za.id) === ya && za.caixa.metal && za.caixa.metal.cria && za.caixa.metal.cria.vp) za.caixa.metal.cria.vp.pend = l(na[ya]); });
+});
+la.ok = la.vigas.length > 0;
+var wa = la.emendas.length, xa = la.ligacoes.filter(function (ya) { return !ya.pendente; }).length;
+la.resumo = la.vigas.length + " viga(s)" + (ba.modo === "continua" ? " contínua(s)" : " entre pilares") + ", " + xa + " ligação(ões) parafusada(s)" + (wa ? ", " + wa + " emenda(s)" : "") +
+(la.aDimensionar ? " — " + la.aDimensionar + " A DIMENSIONAR" : "") + (ba.existentes ? "; " + ba.existentes + " vão(s) já tinham viga" : "") + (la.pendentes.length ? "; " + la.pendentes.length + " pendência(s)" : "") + ".";
+if (la.emendas.some(function (ya) { return ya.tipo === "pilar"; })) la.avisos.push("Nas emendas sobre o pilar a viga deixa de ser contínua: no cálculo as duas vigas ficam biapoiadas naquele apoio.");
+return la;
+}
+var $ = {
+FOLGA: x, GAP_EMENDA: y, MAX_PADRAO: z, MAX_RAPIDOS: A, TOL_ALINH: B, T_CABECA: C, FRAC_EMENDA: D,
+pilares: H, pilarDe: G, face: J, naLinha: L, existentes: M, cobre: N, dividirSeg: O, pares: V,
+planoLinha: T, planoGrade: W, previa: Y, executar: _, opcoesPeca: X, perfilDe: P
+};
+a.MetalVigasPilares = $;
+if (typeof module !== "undefined" && module.exports) module.exports = $;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

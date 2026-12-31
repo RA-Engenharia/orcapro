@@ -1,173 +1,143 @@
-/* =====================================================================
- * hidguias.js — ALINHAMENTO COM LINHA-GUIA no traçado à mão (25/12/2026). Global: HidGuias. ES5, motor puro + o desenho da guia.
- *
- * PEDIDO (25/12/2026): "se eu estiver puxando, ele entender que eu quero alinhar com tudo que está embaixo, alguma referência ali, eixo de parede e
- * tal... nossa ideia é deixar mais eficiente possível, mais intuitivo." Vale ao TRAÇAR e ao PUXAR; o encaixe é por PROXIMIDADE EM PIXELS; segurar Alt
- * suspende.
- *
- * ⚠ O QUE JÁ EXISTIA e continua: o pontinho azul da boca (js/hidselecaoui.js), o agarrar do tubo sob o cursor, o prolongamento do tubo do mesmo
- * sistema (js/biminstconectar.js) e o encaixe PARALELO do arraste (js/biminstarr.js). Faltava alinhar com o que está AO LADO ou EMBAIXO: o eixo de
- * outro tubo (qualquer sistema), a coluna, a boca da louça, a caixa, o eixo e a face da parede, o eixo da grade — e ver contra o quê.
- *
- *   referencias(estado, o)     → { linhas:[{ a, b, tipo, prio, rotulo, anc }], cotas:[{ y, rotulo, anc }] }  (o.conectores = BimInst.conectoresDoEstado)
- *   encaixar(cur, refs, o)     → { p:{x,z}, guias:[{ a, b, tipo, rotulo }] } | null    o = { tol (m), de, dir, fora:[ids] }
- *                                com de+dir (traço travado em ângulo, ponta puxada no eixo) o ponto NUNCA sai da direção: é o cruzamento dela com a guia
- *   cota(y, refs, tol)         → { y, rotulo, anc } | null    (corte: a mesma altura de outro tubo ou de uma boca)
- *   desenhar(guias, y) / limpar()  — as linhas tracejadas por cima da vista ativa (planta, corte, 3D)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var NS = "http://www.w3.org/2000/svg";
-  var ALC_EIXO = 6, ALC_PONTO = 12, ALC_PAREDE = 0.4;   // hid:ok alcance (m) das linhas de referência: quanto além do tubo, do ponto e da parede a guia ainda vale
-  var PRIO = { boca: 0, caixa: 0, tubo: 1, coluna: 1, ponta: 2, eixoParede: 2, face: 3, eixo: 4 };
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok 0,1 mm
-  function hd(a, b) { return Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.z - a.z, 2)); }
-
-  var SIS = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES", ventilacao: "VE", pluvial: "AP", gas: "gás", incendio: "incêndio", dreno: "dreno", piscina: "piscina" };
-  function nomeTubo(t) { return "tubo " + (SIS[t.sistema] || t.sistema) + " DN " + t.dn; }
-
-  function referencias(estado, o) {
-    o = o || {};
-    var L = [], C = [], visto = {}, ins = (estado && estado.instalacoes) || {}, fora = {};
-    arr(o.fora).forEach(function (i) { fora[String(i).replace(/^edit:/, "")] = 1; });
-    function linha(a, b, tipo, rotulo, anc) {
-      if (hd(a, b) < 1e-6) return;
-      var k = tipo + "|" + [a.x, a.z, b.x, b.z].map(function (v) { return Math.round(v * 500); }).join(",");   // hid:ok 2 mm: duas peças na mesma reta dão uma guia só
-      if (visto[k]) return; visto[k] = 1;
-      L.push({ a: { x: r4(a.x), z: r4(a.z) }, b: { x: r4(b.x), z: r4(b.z) }, tipo: tipo, prio: PRIO[tipo], rotulo: rotulo, anc: anc ? { x: anc.x, y: anc.y, z: anc.z } : null });
-    }
-    function ponto(p, tipo, rotulo) {
-      linha({ x: p.x, z: p.z - ALC_PONTO }, { x: p.x, z: p.z + ALC_PONTO }, tipo, rotulo, p);
-      linha({ x: p.x - ALC_PONTO, z: p.z }, { x: p.x + ALC_PONTO, z: p.z }, tipo, rotulo, p);
-      if (isFinite(p.y)) C.push({ y: r4(p.y), rotulo: rotulo, anc: { x: p.x, y: p.y, z: p.z }, prio: PRIO[tipo], inst: p.famInst != null ? p.famInst : null });
-    }
-    arr(o.conectores).forEach(function (k) { if (!fora[k.famInst]) ponto(k, "boca", "na boca " + (k.nome ? "“" + k.nome + "”" : "da peça")); });
-    arr(ins.pecas).forEach(function (p) { if (!fora[p.id] && isFinite(Number(p.x))) ponto(p, "caixa", "na caixa/ralo"); });
-    arr(ins.trechos).forEach(function (t) {
-      if (fora[t.id] || !t.p1 || !t.p2) return;
-      var Lh = hd(t.p1, t.p2);
-      if (Lh <= 0.02) { ponto({ x: t.p1.x, y: Math.max(t.p1.y, t.p2.y), z: t.p1.z }, "coluna", "na coluna do " + nomeTubo(t)); return; }   // hid:ok 2 cm: tubo em pé
-      var ux = (t.p2.x - t.p1.x) / Lh, uz = (t.p2.z - t.p1.z) / Lh;
-      linha({ x: t.p1.x - ux * ALC_EIXO, z: t.p1.z - uz * ALC_EIXO }, { x: t.p2.x + ux * ALC_EIXO, z: t.p2.z + uz * ALC_EIXO }, "tubo", "no eixo do " + nomeTubo(t), { x: t.p1.x, y: t.p1.y, z: t.p1.z });
-      [t.p1, t.p2].forEach(function (p) { ponto(p, "ponta", "na ponta do " + nomeTubo(t)); });
-    });
-    var meia = num(o.de, 0.05) / 2;   // hid:ok raio do tubo que encosta na face (padrão 2,5 cm)
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (c.tipo !== "parede" || !(c.comprimento > 0) || fora[c.id]) return;
-      var co = Math.cos(c.rotY || 0), si = Math.sin(c.rotY || 0), ux = co, uz = -si, nx = -uz, nz = ux, h = c.comprimento / 2 + ALC_PAREDE, e = (c.espessura || 0) / 2;
-      function lin(off, tipo, rotulo) { linha({ x: c.cx - ux * h + nx * off, z: c.cz - uz * h + nz * off }, { x: c.cx + ux * h + nx * off, z: c.cz + uz * h + nz * off }, tipo, rotulo, { x: c.cx + nx * off, y: null, z: c.cz + nz * off }); }
-      lin(0, "eixoParede", "no eixo da parede");
-      lin(e + meia, "face", "encostado na face da parede"); lin(-(e + meia), "face", "encostado na face da parede");
-    });
-    arr(estado && estado.eixos).forEach(function (x) { linha({ x: x.x0, z: x.z0 }, { x: x.x1, z: x.z1 }, "eixo", "no eixo " + x.nome, { x: x.x0, y: null, z: x.z0 }); });
-    return { linhas: L, cotas: C };
-  }
-
-  /* pé da perpendicular de p sobre a reta de l; u = posição ao longo do segmento (0..1) */
-  function pe(l, p) {
-    var dx = l.b.x - l.a.x, dz = l.b.z - l.a.z, L2 = dx * dx + dz * dz, u = ((p.x - l.a.x) * dx + (p.z - l.a.z) * dz) / L2;
-    var q = { x: l.a.x + dx * u, z: l.a.z + dz * u };
-    return { x: q.x, z: q.z, u: u, d: hd(p, q) };
-  }
-  /* cruzamento da reta (o + t·v) com o segmento l → { x, z, t } | null (paralelas ou fora do alcance) */
-  function cruza(o, v, l) {
-    var dx = l.b.x - l.a.x, dz = l.b.z - l.a.z, den = v.x * dz - v.z * dx; if (Math.abs(den) < 1e-9) return null;
-    var t = ((l.a.x - o.x) * dz - (l.a.z - o.z) * dx) / den, u = ((l.a.x - o.x) * v.z - (l.a.z - o.z) * v.x) / den;
-    if (u < -0.001 || u > 1.001) return null;
-    return { x: o.x + v.x * t, z: o.z + v.z * t, t: t };
-  }
-  function guia(l, p) {
-    var a = l.anc ? { x: l.anc.x, y: l.anc.y, z: l.anc.z } : { x: l.a.x, y: null, z: l.a.z };
-    return { a: a, b: { x: r4(p.x), z: r4(p.z) }, tipo: l.tipo, rotulo: l.rotulo };
-  }
-
-  function encaixar(cur, refs, o) {
-    o = o || {};
-    var tol = num(o.tol, 0.1), L = (refs && refs.linhas) || [], best = null;
-    if (!(tol > 0)) return null;
-    if (o.de && o.dir) {
-      var dl = Math.sqrt(o.dir.x * o.dir.x + o.dir.z * o.dir.z); if (!(dl > 1e-9)) return null;
-      var v = { x: o.dir.x / dl, z: o.dir.z / dl };
-      L.forEach(function (l) {
-        var q = cruza(o.de, v, l); if (!q || q.t < 0.02) return;   // hid:ok 2 cm: a própria origem não é alinhamento
-        var d = hd(q, cur); if (d > tol) return;
-        var s = d + l.prio * tol * 0.2; if (!best || s < best.s) best = { s: s, p: q, l: l };   // hid:ok prioridade: a boca ganha da face a 1/5 da tolerância
-      });
-      return best ? { p: { x: r4(best.p.x), z: r4(best.p.z) }, guias: [guia(best.l, best.p)] } : null;
-    }
-    var cands = [];
-    L.forEach(function (l) { var f = pe(l, cur); if (f.u < -0.001 || f.u > 1.001 || f.d > tol) return; cands.push({ s: f.d + l.prio * tol * 0.2, p: f, l: l }); });   // hid:ok
-    if (!cands.length) return null;
-    cands.sort(function (a, b) { return a.s - b.s; });
-    var c1 = cands[0], p = { x: c1.p.x, z: c1.p.z }, gs = [];
-    var dx1 = c1.l.b.x - c1.l.a.x, dz1 = c1.l.b.z - c1.l.a.z, n1 = Math.sqrt(dx1 * dx1 + dz1 * dz1);
-    for (var i = 1; i < cands.length; i++) {   /* segunda guia cruzando: o ponto fica no canto das duas */
-      var l2 = cands[i].l, dx2 = l2.b.x - l2.a.x, dz2 = l2.b.z - l2.a.z, n2 = Math.sqrt(dx2 * dx2 + dz2 * dz2);
-      if (Math.abs(dx1 * dz2 - dz1 * dx2) / (n1 * n2) < 0.42) continue;   // hid:ok seno de 25°: quase paralelas não fecham canto
-      var q2 = cruza(c1.l.a, { x: dx1 / n1, z: dz1 / n1 }, l2); if (!q2 || hd(q2, cur) > tol * 1.6) continue;   // hid:ok o canto pode ficar até 1,6 × a tolerância
-      p = { x: q2.x, z: q2.z }; gs.push(guia(l2, p)); break;
-    }
-    gs.unshift(guia(c1.l, p));
-    return { p: { x: r4(p.x), z: r4(p.z) }, guias: gs };
-  }
-
-  function cota(y, refs, tol) {
-    var best = null;
-    arr(refs && refs.cotas).forEach(function (c) { var d = Math.abs(c.y - y); if (d > tol) return; var s = d + c.prio * tol * 0.2; if (!best || s < best.s) best = { s: s, c: c }; });   // hid:ok
-    return best ? { y: best.c.y, rotulo: "na altura " + best.c.rotulo.replace(/^na |^encostado na /, "da ").replace(/^no /, "do "), anc: best.c.anc } : null;
-  }
-
-  /* ---------------------------------------------------------------- a tela */
-  var _el = null, _raf = null, _g = null;
-  function camada() {
-    if (_el && _el.parentNode) return _el;
-    _el = document.createElementNS(NS, "svg"); _el.setAttribute("class", "hid-guias"); _el.setAttribute("aria-hidden", "true");
-    _el.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:40;pointer-events:none;display:none"; document.body.appendChild(_el);
-    return _el;
-  }
-  function cria(pai, tag, at, txt) { var e = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { e.setAttribute(k, at[k]); }); if (txt != null) e.textContent = txt; pai.appendChild(e); return e; }
-  function limpar() { _g = null; if (_raf) { cancelAnimationFrame(_raf); _raf = null; } if (!_el) return; _el.style.display = "none"; while (_el.firstChild) _el.removeChild(_el.firstChild); }
-  function pintar() {
-    if (!_g) return;
-    var K = global.BimInstCon, pr = K && K._projetor ? K._projetor() : null, vista = document.querySelector('.bim-tela[data-ativa="1"]');
-    var el = camada(); while (el.firstChild) el.removeChild(el.firstChild);
-    if (!pr || !vista) { el.style.display = "none"; return; }
-    var R = vista.getBoundingClientRect(), y = _g.y, n = 0;
-    _g.guias.forEach(function (g, i) {
-      var a = pr({ x: g.a.x, y: g.a.y == null ? y : g.a.y, z: g.a.z }), b = pr({ x: g.b.x, y: g.b.y == null ? y : g.b.y, z: g.b.z });
-      if (!a || !b || a.atras || b.atras) return;
-      var dx = b.x - a.x, dy = b.y - a.y, L = Math.sqrt(dx * dx + dy * dy);
-      /* a guia passa um pouco além do ponto: é a reta que se está seguindo, não só o segmento */
-      var ex = L > 1 ? dx / L * 40 : 0, ey = L > 1 ? dy / L * 40 : 0;   // hid:ok 40 px de sobra
-      cria(el, "line", { x1: a.x, y1: a.y, x2: b.x + ex, y2: b.y + ey, stroke: "#d6007e", "stroke-width": 1.2, "stroke-dasharray": "7 4", "class": "hg-linha", "data-tipo": g.tipo });   // hid:ok px
-      if (L > 6) cria(el, "rect", { x: a.x - 3.5, y: a.y - 3.5, width: 7, height: 7, fill: "none", stroke: "#d6007e", "stroke-width": 1.5, "class": "hg-ref" });   // hid:ok px
-      cria(el, "circle", { cx: b.x, cy: b.y, r: 4, fill: "none", stroke: "#d6007e", "stroke-width": 1.5, "class": "hg-ponto" });   // hid:ok px
-      var tx = Math.max(R.left + 4, Math.min(R.right - 200, b.x + 12)), ty = Math.max(R.top + 14, Math.min(R.bottom - 6, b.y - 12 - i * 16));   // hid:ok px: o nome não sai da vista
-      cria(el, "text", { x: tx, y: ty, fill: "#a3005f", stroke: "#fff", "stroke-width": 3.5, "paint-order": "stroke", "font-size": 12, "font-weight": 600, "font-family": "sans-serif", "class": "hg-nome" }, "alinhado " + g.rotulo);   // hid:ok px
-      n++;
-    });
-    el.style.display = n ? "" : "none";
-  }
-  /* guias = as do encaixar(); y = a cota em que se desenha (3D); ficam na tela até limpar(), o próximo desenhar() ou vivo() dizer que o traço acabou */
-  function desenhar(guias, y, vivo) {
-    if (typeof document === "undefined") return;
-    if (!guias || !guias.length) { limpar(); return; }
-    _g = { guias: guias, y: num(y, 0), vivo: vivo || null }; pintar();
-    if (!_raf && typeof requestAnimationFrame === "function") { var passo = function () { _raf = null; if (!_g) return; if (_g.vivo && !_g.vivo()) { limpar(); return; } pintar(); _raf = requestAnimationFrame(passo); }; _raf = requestAnimationFrame(passo); }
-  }
-
-  /* ALT SEGURADO suspende o encaixe: a prévia do 3D não recebe o evento do mouse, então a tecla é lembrada aqui */
-  var _alt = false;
-  if (typeof window !== "undefined" && window.addEventListener) {
-    window.addEventListener("keydown", function (e) { if (e.key === "Alt") _alt = true; }, true);
-    window.addEventListener("keyup", function (e) { if (e.key === "Alt") _alt = false; }, true);
-    window.addEventListener("blur", function () { _alt = false; });
-  }
-  function suspenso(ev) { return !!(_alt || (ev && ev.altKey)); }
-
-  var API = { suspenso: suspenso, referencias: referencias, encaixar: encaixar, cota: cota, desenhar: desenhar, limpar: limpar, atual: function () { return _g; }, PRIO: PRIO };
-  global.HidGuias = API;
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:7b19a03b91532d30911f0cb408503920:4b33f9a6a69a74b8cbd34c736b3723d8*/
+(function (a) {
+"use strict";
+var b = "http://www.w3.org/2000/svg";
+var c = 6, d = 12, e = 0.4;
+var f = { boca: 0, caixa: 0, tubo: 1, coluna: 1, ponta: 2, eixoParede: 2, face: 3, eixo: 4 };
+function g(D) { return Array.isArray(D) ? D : []; }
+function h(D, E) { var F = Number(D); return isFinite(F) ? F : E; }
+function i(D) { return Math.round(D * 10000) / 10000; }
+function j(D, E) { return Math.sqrt(Math.pow(E.x - D.x, 2) + Math.pow(E.z - D.z, 2)); }
+var k = { agua_fria: "AF", agua_quente: "AQ", esgoto: "ES", ventilacao: "VE", pluvial: "AP", gas: "gás", incendio: "incêndio", dreno: "dreno", piscina: "piscina" };
+function l(D) { return "tubo " + (k[D.sistema] || D.sistema) + " DN " + D.dn; }
+function m(D, E) {
+E = E || {};
+var F = [], G = [], H = {}, I = (D && D.instalacoes) || {}, J = {};
+g(E.fora).forEach(function (N) { J[String(N).replace(/^edit:/, "")] = 1; });
+function K(N, O, P, Q, R) {
+if (j(N, O) < 1e-6) return;
+var S = P + "|" + [N.x, N.z, O.x, O.z].map(function (T) { return Math.round(T * 500); }).join(",");
+if (H[S]) return; H[S] = 1;
+F.push({ a: { x: i(N.x), z: i(N.z) }, b: { x: i(O.x), z: i(O.z) }, tipo: P, prio: f[P], rotulo: Q, anc: R ? { x: R.x, y: R.y, z: R.z } : null });
+}
+function L(N, O, P) {
+K({ x: N.x, z: N.z - d }, { x: N.x, z: N.z + d }, O, P, N);
+K({ x: N.x - d, z: N.z }, { x: N.x + d, z: N.z }, O, P, N);
+if (isFinite(N.y)) G.push({ y: i(N.y), rotulo: P, anc: { x: N.x, y: N.y, z: N.z }, prio: f[O], inst: N.famInst != null ? N.famInst : null });
+}
+g(E.conectores).forEach(function (N) { if (!J[N.famInst]) L(N, "boca", "na boca " + (N.nome ? "“" + N.nome + "”" : "da peça")); });
+g(I.pecas).forEach(function (N) { if (!J[N.id] && isFinite(Number(N.x))) L(N, "caixa", "na caixa/ralo"); });
+g(I.trechos).forEach(function (N) {
+if (J[N.id] || !N.p1 || !N.p2) return;
+var O = j(N.p1, N.p2);
+if (O <= 0.02) { L({ x: N.p1.x, y: Math.max(N.p1.y, N.p2.y), z: N.p1.z }, "coluna", "na coluna do " + l(N)); return; }
+var P = (N.p2.x - N.p1.x) / O, Q = (N.p2.z - N.p1.z) / O;
+K({ x: N.p1.x - P * c, z: N.p1.z - Q * c }, { x: N.p2.x + P * c, z: N.p2.z + Q * c }, "tubo", "no eixo do " + l(N), { x: N.p1.x, y: N.p1.y, z: N.p1.z });
+[N.p1, N.p2].forEach(function (R) { L(R, "ponta", "na ponta do " + l(N)); });
+});
+var M = h(E.de, 0.05) / 2;
+g(D && D.caixas).forEach(function (N) {
+if (N.tipo !== "parede" || !(N.comprimento > 0) || J[N.id]) return;
+var O = Math.cos(N.rotY || 0), P = Math.sin(N.rotY || 0), Q = O, R = -P, S = -R, T = Q, U = N.comprimento / 2 + e, V = (N.espessura || 0) / 2;
+function W(X, Y, Z) { K({ x: N.cx - Q * U + S * X, z: N.cz - R * U + T * X }, { x: N.cx + Q * U + S * X, z: N.cz + R * U + T * X }, Y, Z, { x: N.cx + S * X, y: null, z: N.cz + T * X }); }
+W(0, "eixoParede", "no eixo da parede");
+W(V + M, "face", "encostado na face da parede"); W(-(V + M), "face", "encostado na face da parede");
+});
+g(D && D.eixos).forEach(function (N) { K({ x: N.x0, z: N.z0 }, { x: N.x1, z: N.z1 }, "eixo", "no eixo " + N.nome, { x: N.x0, y: null, z: N.z0 }); });
+return { linhas: F, cotas: G };
+}
+function n(D, E) {
+var F = D.b.x - D.a.x, G = D.b.z - D.a.z, H = F * F + G * G, I = ((E.x - D.a.x) * F + (E.z - D.a.z) * G) / H;
+var J = { x: D.a.x + F * I, z: D.a.z + G * I };
+return { x: J.x, z: J.z, u: I, d: j(E, J) };
+}
+function o(D, E, F) {
+var G = F.b.x - F.a.x, H = F.b.z - F.a.z, I = E.x * H - E.z * G; if (Math.abs(I) < 1e-9) return null;
+var J = ((F.a.x - D.x) * H - (F.a.z - D.z) * G) / I, K = ((F.a.x - D.x) * E.z - (F.a.z - D.z) * E.x) / I;
+if (K < -0.001 || K > 1.001) return null;
+return { x: D.x + E.x * J, z: D.z + E.z * J, t: J };
+}
+function p(D, E) {
+var F = D.anc ? { x: D.anc.x, y: D.anc.y, z: D.anc.z } : { x: D.a.x, y: null, z: D.a.z };
+return { a: F, b: { x: i(E.x), z: i(E.z) }, tipo: D.tipo, rotulo: D.rotulo };
+}
+function q(D, E, F) {
+F = F || {};
+var G = h(F.tol, 0.1), H = (E && E.linhas) || [], I = null;
+if (!(G > 0)) return null;
+if (F.de && F.dir) {
+var J = Math.sqrt(F.dir.x * F.dir.x + F.dir.z * F.dir.z); if (!(J > 1e-9)) return null;
+var K = { x: F.dir.x / J, z: F.dir.z / J };
+H.forEach(function (Y) {
+var Z = o(F.de, K, Y); if (!Z || Z.t < 0.02) return;
+var _ = j(Z, D); if (_ > G) return;
+var $ = _ + Y.prio * G * 0.2; if (!I || $ < I.s) I = { s: $, p: Z, l: Y };
+});
+return I ? { p: { x: i(I.p.x), z: i(I.p.z) }, guias: [p(I.l, I.p)] } : null;
+}
+var L = [];
+H.forEach(function (Y) { var Z = n(Y, D); if (Z.u < -0.001 || Z.u > 1.001 || Z.d > G) return; L.push({ s: Z.d + Y.prio * G * 0.2, p: Z, l: Y }); });
+if (!L.length) return null;
+L.sort(function (Y, Z) { return Y.s - Z.s; });
+var M = L[0], N = { x: M.p.x, z: M.p.z }, O = [];
+var P = M.l.b.x - M.l.a.x, Q = M.l.b.z - M.l.a.z, R = Math.sqrt(P * P + Q * Q);
+for (var S = 1; S < L.length; S++) {
+var T = L[S].l, U = T.b.x - T.a.x, V = T.b.z - T.a.z, W = Math.sqrt(U * U + V * V);
+if (Math.abs(P * V - Q * U) / (R * W) < 0.42) continue;
+var X = o(M.l.a, { x: P / R, z: Q / R }, T); if (!X || j(X, D) > G * 1.6) continue;
+N = { x: X.x, z: X.z }; O.push(p(T, N)); break;
+}
+O.unshift(p(M.l, N));
+return { p: { x: i(N.x), z: i(N.z) }, guias: O };
+}
+function r(D, E, F) {
+var G = null;
+g(E && E.cotas).forEach(function (H) { var I = Math.abs(H.y - D); if (I > F) return; var J = I + H.prio * F * 0.2; if (!G || J < G.s) G = { s: J, c: H }; });
+return G ? { y: G.c.y, rotulo: "na altura " + G.c.rotulo.replace(/^na |^encostado na /, "da ").replace(/^no /, "do "), anc: G.c.anc } : null;
+}
+var s = null, t = null, u = null;
+function v() {
+if (s && s.parentNode) return s;
+s = document.createElementNS(b, "svg"); s.setAttribute("class", "hid-guias"); s.setAttribute("aria-hidden", "true");
+s.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:40;pointer-events:none;display:none"; document.body.appendChild(s);
+return s;
+}
+function w(D, E, F, G) { var H = document.createElementNS(b, E); Object.keys(F).forEach(function (I) { H.setAttribute(I, F[I]); }); if (G != null) H.textContent = G; D.appendChild(H); return H; }
+function x() { u = null; if (t) { cancelAnimationFrame(t); t = null; } if (!s) return; s.style.display = "none"; while (s.firstChild) s.removeChild(s.firstChild); }
+function y() {
+if (!u) return;
+var D = a.BimInstCon, E = D && D._projetor ? D._projetor() : null, F = document.querySelector('.bim-tela[data-ativa="1"]');
+var G = v(); while (G.firstChild) G.removeChild(G.firstChild);
+if (!E || !F) { G.style.display = "none"; return; }
+var H = F.getBoundingClientRect(), I = u.y, J = 0;
+u.guias.forEach(function (K, L) {
+var M = E({ x: K.a.x, y: K.a.y == null ? I : K.a.y, z: K.a.z }), N = E({ x: K.b.x, y: K.b.y == null ? I : K.b.y, z: K.b.z });
+if (!M || !N || M.atras || N.atras) return;
+var O = N.x - M.x, P = N.y - M.y, Q = Math.sqrt(O * O + P * P);
+var R = Q > 1 ? O / Q * 40 : 0, S = Q > 1 ? P / Q * 40 : 0;
+w(G, "line", { x1: M.x, y1: M.y, x2: N.x + R, y2: N.y + S, stroke: "#d6007e", "stroke-width": 1.2, "stroke-dasharray": "7 4", "class": "hg-linha", "data-tipo": K.tipo });
+if (Q > 6) w(G, "rect", { x: M.x - 3.5, y: M.y - 3.5, width: 7, height: 7, fill: "none", stroke: "#d6007e", "stroke-width": 1.5, "class": "hg-ref" });
+w(G, "circle", { cx: N.x, cy: N.y, r: 4, fill: "none", stroke: "#d6007e", "stroke-width": 1.5, "class": "hg-ponto" });
+var T = Math.max(H.left + 4, Math.min(H.right - 200, N.x + 12)), U = Math.max(H.top + 14, Math.min(H.bottom - 6, N.y - 12 - L * 16));
+w(G, "text", { x: T, y: U, fill: "#a3005f", stroke: "#fff", "stroke-width": 3.5, "paint-order": "stroke", "font-size": 12, "font-weight": 600, "font-family": "sans-serif", "class": "hg-nome" }, "alinhado " + K.rotulo);
+J++;
+});
+G.style.display = J ? "" : "none";
+}
+function z(D, E, F) {
+if (typeof document === "undefined") return;
+if (!D || !D.length) { x(); return; }
+u = { guias: D, y: h(E, 0), vivo: F || null }; y();
+if (!t && typeof requestAnimationFrame === "function") { var G = function () { t = null; if (!u) return; if (u.vivo && !u.vivo()) { x(); return; } y(); t = requestAnimationFrame(G); }; t = requestAnimationFrame(G); }
+}
+var A = false;
+if (typeof window !== "undefined" && window.addEventListener) {
+window.addEventListener("keydown", function (D) { if (D.key === "Alt") A = true; }, true);
+window.addEventListener("keyup", function (D) { if (D.key === "Alt") A = false; }, true);
+window.addEventListener("blur", function () { A = false; });
+}
+function B(D) { return !!(A || (D && D.altKey)); }
+var C = { suspenso: B, referencias: m, encaixar: q, cota: r, desenhar: z, limpar: x, atual: function () { return u; }, PRIO: f };
+a.HidGuias = C;
+if (typeof module !== "undefined" && module.exports) module.exports = C;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

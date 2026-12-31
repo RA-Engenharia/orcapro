@@ -1,210 +1,194 @@
-/* =====================================================================
- * infesgotopranchas.js — PRANCHAS DA REDE DE ESGOTO (INF-7, NativBIM Infra). Motor PURO (ES5, Node-testavel).
- * Mesmo caminho das pranchas da rede de agua (js/infredepranchas.js): o desenho do js/acopranchas.js (penas, letra RomanS), o carimbo RA do js/prancha.js INTOCADO e a saida em SVG por folha
- * (o PDF vetorial e do js/svgpdf.js). Texto nenhum nasce sobre outro: o desenho procura o lugar livre (D.textoLivre) e o teste confere as caixas.
- *
- *   InfEsgotoPranchas.gerar(d, opcoes) -> { ok, folhas:[{ id, rotulo, numero, titulo, formato, escala, svg, caixas, area }], avisos, coletores }
- *   d: { nome, modelo (js/infesgoto.js), res (InfEsgoto.calcular), criterio, terreno (function(x,z)->cota), S (superficie, para as curvas de nivel), qto (InfEsgotoQto), interf (InfEsgotoAud) }
- *   FOLHAS (A1 paisagem): 1 PLANTA DA REDE (PV numerado com cota do terreno e profundidade, DN, declividade e extensao de cada trecho, seta do sentido, trecho FORA do criterio em vermelho tracejado, curvas de nivel);
- *   PERFIS LONGITUDINAIS de cada coletor (terreno, tubo, PVs com cotas, profundidades, DN, declividade, vazao, lamina e velocidade; coletor com mais de 12 PVs vira varias folhas);
- *   QUADROS paginados (planilha de calculo, PVs, quantitativos, interferencias).
- * Criterios sem fonte entram nas notas como pendencia em vermelho.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function Ar() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function BT() { return dep("BimTerreno", "./bimterreno.js"); }
-  function EG() { return dep("InfEsgoto", "./infesgoto.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function n(v) { return fin(v) ? String(Math.round(v * 1000) / 1000) : "NaN"; }
-  function esc(s) { return txt(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function fm(v, c) { return v != null && fin(Number(v)) ? (Math.round(Number(v) * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ",") : "—"; }
-  function dois(k) { return ("0" + k).slice(-2); }
-  function hoje() { var dt = new Date(); return dois(dt.getDate()) + "/" + dois(dt.getMonth() + 1) + "/" + dt.getFullYear(); }
-  var VERMELHO = "#c00000", SER = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 10000], SERV = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200], MAXPV = 12;
-
-  function folhaPlanta(c) {
-    var D = c.D, E = c.E, T = E.T, geo = c.geo, d = c.d, m = d.modelo, res = d.res, area = geo.area, B = BT();
-    var nos = arr(m.nos), tr = arr(m.trechos), ix = {};
-    nos.forEach(function (x, i) { ix[x.id] = i; });
-    D.texto(area.x + 4, area.y + 8, "PLANTA DA REDE COLETORA DE ESGOTO" + (txt(d.nome) && !/ESGOTO/i.test(txt(d.nome)) ? " — " + txt(d.nome).toUpperCase() : ""), T.titulo, { peso: 0.3 });
-    var bx0 = area.x + 4, by0 = area.y + 16, bw = area.w - 8, bh = area.h - 16 - 24, minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
-    nos.forEach(function (p) { if (p.x < minx) minx = p.x; if (p.x > maxx) maxx = p.x; if (p.z < minz) minz = p.z; if (p.z > maxz) maxz = p.z; });
-    var W = Math.max(maxx - minx, 1), H = Math.max(maxz - minz, 1), esc0 = SER[SER.length - 1], i;
-    for (i = 0; i < SER.length; i++) if (W * 1000 / SER[i] <= bw - 50 && H * 1000 / SER[i] <= bh - 40) { esc0 = SER[i]; break; }
-    if (W * 1000 / esc0 > bw - 50 || H * 1000 / esc0 > bh - 40) c.avisos.push("A rede não cabe na planta nem na menor escala da série (1:" + esc0 + ").");
-    var k = 1000 / esc0, ox = bx0 + (bw - W * k) / 2, oy = by0 + (bh - H * k) / 2;
-    function PXY(x, z) { return [ox + (x - minx) * k, oy + (z - minz) * k]; }
-    var caixa = [bx0, by0, bx0 + bw, by0 + bh];
-    D.ret(bx0, by0, bw, bh, "MET-TABELA");
-    if (d.S && d.S.ok && B && B.curvas) {
-      var passo = Math.max(0.5, Math.round((d.S.zmax - d.S.zmin) / 20 * 2) / 2 || 1), TP = dep("InfTerraPranchas", "./infterrapranchas.js"), nSg = D.sg ? D.sg.length : -1;
-      try { B.curvas(d.S, passo).forEach(function (cv) { var pts = cv.pts.map(function (q) { return PXY(q[0], q[1]); }); (TP && TP.recortar ? TP.recortar(pts, caixa) : [pts]).forEach(function (sg) { D.poli(sg, cv.mestra ? "MET-CONTEXTO" : "MET-HACHURA", false); }); }); } catch (e) { c.avisos.push("Curvas de nível não desenhadas: " + (e && e.message ? e.message : e)); }
-      if (nSg >= 0 && D.sg && D.sg.length >= nSg) D.sg.length = nSg;
-    }
-    var tmp = [];
-    tr.forEach(function (t) {
-      var a = nos[ix[t.de]], b = nos[ix[t.para]]; if (!a || !b) return;
-      var pa = PXY(a.x, a.z), pb = PXY(b.x, b.z), r = res.trechos[String(t.id)], pend = r && r.fora;
-      D.linha(pa[0], pa[1], pb[0], pb[1], pend ? "MET-PEND" : "MET-PRINCIPAL");
-      var mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2, dx = pb[0] - pa[0], dy = pb[1] - pa[1], L = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / L, ny = dx / L, ux = dx / L, uy = dy / L, ar = 2.4;
-      tmp.push({ pref: [mx + nx * 2.6, my + ny * 2.6], t: "DN " + fm(t.diam, 0) + " · " + fm(t.decl * 100, 2) + " % · " + fm(r ? r.comp : t.comp, 1) + " m", pend: pend });
-      if (L > 12) { /* seta do sentido do escoamento (de montante para jusante) */
-        D.linha(mx - ux * ar * 0.6, my - uy * ar * 0.6, mx + ux * ar * 0.6, my + uy * ar * 0.6, "MET-FINA");
-        D.linha(mx + ux * ar * 0.6, my + uy * ar * 0.6, mx + ux * ar * 0.6 - (ux + nx * 0.6) * 1.4, my + uy * ar * 0.6 - (uy + ny * 0.6) * 1.4, "MET-FINA");
-        D.linha(mx + ux * ar * 0.6, my + uy * ar * 0.6, mx + ux * ar * 0.6 - (ux - nx * 0.6) * 1.4, my + uy * ar * 0.6 - (uy - ny * 0.6) * 1.4, "MET-FINA");
-      }
-    });
-    var nl = [];
-    nos.forEach(function (p) {
-      var q = PXY(p.x, p.z), info = res.nos[String(p.id)], tipo = p.tipo || "pv";
-      if (tipo === "exutorio") { D.ret(q[0] - 2.2, q[1] - 2.2, 4.4, 4.4, "MET-PRINCIPAL"); D.circ(q[0], q[1], 1.2, "MET-PRINCIPAL"); }
-      else if (tipo === "til" || tipo === "tl") D.ret(q[0] - 1.3, q[1] - 1.3, 2.6, 2.6, "MET-PRINCIPAL");
-      else { D.circ(q[0], q[1], 1.8, "MET-PRINCIPAL"); D.circ(q[0], q[1], 0.5, "MET-PRINCIPAL"); }
-      nl.push({ pref: [q[0] + 2.8, q[1] - 3.8], t: p.id + (tipo === "exutorio" ? " (EXUTÓRIO)" : (tipo === "til" ? " (TIL)" : "")), pend: false });
-      nl.push({ pref: [q[0] + 2.8, q[1] + 3.6], t: "CT " + fm(p.cota, 2) + " · CF " + fm(info.cotaFundoSaida, 2) + " · P " + fm(info.profundidade, 2), pend: false });
-    });
-    tmp.concat(nl).forEach(function (l) { D.textoLivre(l.pref, l.t, T.nota * 0.8, [bx0 + 1, by0 + 1, bx0 + bw - 1, by0 + bh - 1], { passo: 0.6, cor: l.pend ? VERMELHO : undefined }); });
-    var nxn = bx0 + bw - 14, nyn = by0 + 22; D.linha(nxn, nyn, nxn, nyn - 14, "MET-PRINCIPAL"); D.linha(nxn, nyn - 14, nxn - 2, nyn - 9, "MET-PRINCIPAL"); D.linha(nxn, nyn - 14, nxn + 2, nyn - 9, "MET-PRINCIPAL"); D.texto(nxn, nyn + 5, "N", T.nota, { al: "C" });
-    var ly = by0 + bh + 6;
-    D.texto(bx0, ly, "ESCALA 1:" + esc0 + " · COTAS EM METROS · CT = COTA DO TERRENO · CF = COTA DO FUNDO (GERATRIZ INFERIOR) · P = PROFUNDIDADE DO PV · SETA = SENTIDO DO ESCOAMENTO", T.nota * 0.9, {});
-    D.texto(bx0, ly + 7, "TRAÇO CHEIO = DENTRO DO CRITÉRIO · TRAÇO VERMELHO TRACEJADO = TRECHO FORA DO CRITÉRIO INFORMADO · CURVAS DE NÍVEL DO TERRENO EM CINZA", T.nota * 0.9, {});
-    return { escala: "1:" + esc0 };
-  }
-
-  /* perfil de um trecho de coletor (ids de PV de montante a jusante, ate MAXPV) */
-  function folhaPerfil(c) {
-    var D = c.D, E = c.E, T = E.T, geo = c.geo, d = c.d, res = d.res, area = geo.area, G = EG(), seg = c.seg, i;
-    D.texto(area.x + 4, area.y + 8, "PERFIL LONGITUDINAL DO COLETOR " + seg.id + " — " + seg.nos[0] + " ATÉ " + seg.nos[seg.nos.length - 1] + (seg.parte ? " (PARTE " + seg.parte + ")" : "") + (seg.ramalDe ? " — RAMAL DO " + seg.ramalDe : ""), T.titulo, { peso: 0.3 });
-    var pf = G.perfil(res, { nos: seg.nos, trechos: seg.trechos }, typeof d.terreno === "function" ? d.terreno : null, 2), pts = pf.pts, Ltot = Math.max(pf.extensao, 1);
-    var gx0 = area.x + 40, gw = area.w - 40 - 8, py0 = area.y + 16, ph = 130, escH = SER[SER.length - 1], ymin = Infinity, ymax = -Infinity;
-    for (i = 0; i < SER.length; i++) if (Ltot * 1000 / SER[i] <= gw) { escH = SER[i]; break; }
-    var kH = 1000 / escH;
-    pts.forEach(function (p) { ymin = Math.min(ymin, p.fundo, p.terreno); ymax = Math.max(ymax, p.terreno, p.topo); });
-    ymin = Math.floor(ymin - 0.5); ymax = Math.ceil(ymax + 0.5);
-    var escV = SERV[SERV.length - 1]; for (i = 0; i < SERV.length; i++) if ((ymax - ymin) * 1000 / SERV[i] <= ph - 10) { escV = SERV[i]; break; }
-    var kV = 1000 / escV;
-    function PX(s, y) { return [gx0 + s * kH, py0 + ph - 5 - (y - ymin) * kV]; }
-    D.ret(gx0, py0, gw, ph, "MET-TABELA");
-    var passoY = Math.max(1, Math.ceil((ymax - ymin) / 8)); for (var yy = ymin; yy <= ymax; yy += passoY) { var p0 = PX(0, yy); D.linha(gx0 - 2, p0[1], gx0, p0[1], "MET-FINA"); D.texto(gx0 - 3, p0[1], fm(yy, 0), T.nota * 0.8, { al: "D", meio: true }); }
-    D.poli(pts.map(function (p) { return PX(p.s, p.terreno); }), "MET-CONTEXTO", false);
-    D.poli(pts.map(function (p) { return PX(p.s, p.fundo); }), "MET-PRINCIPAL", false);
-    D.poli(pts.map(function (p) { return PX(p.s, p.topo); }), "MET-SECUNDARIO", false);
-    pf.pvs.forEach(function (p, k) {
-      var x = gx0 + p.s * kH, y1 = PX(0, p.cota)[1], y2 = PX(0, Math.min(p.fundoSaida, p.fundoChegada == null ? p.fundoSaida : p.fundoChegada))[1];
-      D.linha(x, y1, x, y2, "MET-PRINCIPAL"); D.linha(x - 1, y1, x + 1, y1, "MET-PRINCIPAL");
-      D.textoLivre([x, py0 + 6 + (k % 3) * 5], p.id, T.nota * 0.85, [x - 14, py0 + 2, x + 14, py0 + ph - 2], { passo: 0.6 });
-    });
-    var ty = py0 + ph + 8, cw = Math.min(46, Math.max(30, (area.w - 8 - 74) / Math.max(seg.nos.length, 1))), cols = [{ t: "PV", w: 74 }].concat(seg.nos.map(function (id) { return { t: id, w: cw }; }));
-    var tr = seg.trechos.map(function (id) { return res.trechos[id]; });
-    function lin(rot, f) { return [rot].concat(seg.nos.map(function (id, k) { return f(id, k); })); }
-    function pt(k) { return pf.pvs[k]; }
-    var linhas = [
-      lin("DISTÂNCIA ACUMULADA (m)", function (id, k) { return fm(pt(k).s, 1); }),
-      lin("COTA DO TERRENO (m)", function (id, k) { return fm(pt(k).cota, 2); }),
-      lin("COTA DO FUNDO DE SAÍDA (m)", function (id, k) { return fm(pt(k).fundoSaida, 2); }),
-      lin("COTA DO FUNDO DE CHEGADA (m)", function (id, k) { return pt(k).fundoChegada == null ? "—" : fm(pt(k).fundoChegada, 2); }),
-      lin("PROFUNDIDADE DO PV (m)", function (id, k) { return fm(pt(k).prof, 2); }),
-      ["TRECHO: DN (mm) · L (m) · I (%)"].concat(seg.nos.map(function (id, k) { var r = tr[k]; return r ? "DN " + fm(r.diam, 0) + " · " + fm(r.comp, 0) + " m · " + fm(r.decl * 100, 2) : ""; })),
-      ["VAZÃO INÍCIO / FIM DE PLANO (L/s)"].concat(seg.nos.map(function (id, k) { var r = tr[k]; return r ? fm(r.qIni, 2) + " / " + fm(r.qFim, 2) : ""; })),
-      ["LÂMINA y/D FIM DE PLANO · V (m/s)"].concat(seg.nos.map(function (id, k) { var r = tr[k]; return r ? fm(r.hFim.yD, 2) + " · " + fm(r.hFim.V, 2) : ""; })),
-      ["TENSÃO TRATIVA INÍCIO DE PLANO (Pa)"].concat(seg.nos.map(function (id, k) { var r = tr[k]; return r ? fm(r.hIni.tau, 2) + (r.fora ? " FORA" : "") : ""; }))
-    ];
-    D.tabela(area.x + 4, ty, cols, linhas, { fs: T.nota * 0.8, fsc: T.nota * 0.8, hl: 5.2 });
-    D.texto(area.x + 4, py0 + ph + 3.5, "ESCALA H 1:" + escH + " · V 1:" + escV + " (EXAGERO " + fm(escH / escV, 0) + "×) · LINHA FINA CINZA = TERRENO · LINHA CHEIA = FUNDO (GERATRIZ INFERIOR) · TRACEJADA = GERATRIZ SUPERIOR", T.nota * 0.85, {});
-    return { escala: "H 1:" + escH + " V 1:" + escV };
-  }
-
-  function folhaQuadro(c) {
-    var D = c.D, E = c.E, T = E.T, geo = c.geo, area = geo.area, y = area.y + 10, pg = c.pagina;
-    D.texto(area.x + 4, y, "QUADROS DA REDE DE ESGOTO — " + pg.titulo + (pg.n > 1 ? " (" + pg.i + "/" + pg.n + ")" : ""), T.titulo, { peso: 0.3 }); y += 8;
-    D.tabela(area.x + 4, y, pg.cols, pg.linhas, { fs: T.nota * 0.85, fsc: T.nota * 0.85, hl: 4.8 });
-    return { escala: "—" };
-  }
-  function paginas(d) {
-    var res = d.res, out = [], P = 34, G = EG();
-    function pagina(titulo, cols, linhas) { var n0 = Math.max(1, Math.ceil(linhas.length / P)), k; for (k = 0; k < n0; k++) out.push({ titulo: titulo, cols: cols, linhas: linhas.slice(k * P, (k + 1) * P), i: k + 1, n: n0 }); }
-    pagina("PLANILHA DE CÁLCULO (VAZÃO E HIDRÁULICA POR TRECHO)", [{ t: "TRECHO", w: 17 }, { t: "PV MONT.", w: 18 }, { t: "PV JUS.", w: 18 }, { t: "L (m)", w: 15 }, { t: "I (m/m)", w: 18 }, { t: "DN", w: 12 }, { t: "Q INI.", w: 15 }, { t: "Q FIM", w: 15 }, { t: "y/D FIM", w: 16 }, { t: "V FIM", w: 14 }, { t: "TENSÃO INI.", w: 19 }, { t: "CF MONT.", w: 19 }, { t: "CF JUS.", w: 19 }, { t: "PROF. MONT.", w: 20 }, { t: "PROF. JUS.", w: 19 }, { t: "SITUAÇÃO", w: 38 }],
-      res.listaTrechos.map(function (r) { return [r.id, r.de, r.para, fm(r.comp, 1), fm(r.decl, 5), fm(r.diam, 0), fm(r.qIni, 2), fm(r.qFim, 2), fm(r.hFim.yD, 3), fm(r.hFim.V, 2), fm(r.hIni.tau, 2), fm(r.cotaFundoMont, 3), fm(r.cotaFundoJus, 3), fm(r.profMont, 2), fm(r.profJus, 2), r.fora ? "FORA DO CRITÉRIO" : "ok"]; }));
-    pagina("POÇOS DE VISITA (COTAS, PROFUNDIDADES E DEGRAUS)", [{ t: "PV", w: 22 }, { t: "TIPO", w: 22 }, { t: "CT (m)", w: 24 }, { t: "CF SAÍDA (m)", w: 28 }, { t: "PROF. (m)", w: 24 }, { t: "ORIGEM DO FUNDO", w: 60 }, { t: "CHEGADAS E DEGRAUS (m)", w: 90 }],
-      res.listaNos.map(function (n) { return [n.id, n.tipo.toUpperCase(), fm(n.cota, 3), fm(n.cotaFundoSaida, 3), fm(n.profundidade, 2), n.origem.toUpperCase(), n.degraus.map(function (g) { return g.trecho + ": " + fm(g.altura, 2) + (g.tuboQueda ? " (TUBO DE QUEDA)" : ""); }).join("; ")]; }));
-    if (d.qto && arr(d.qto.itens).length) pagina("QUANTITATIVOS (CHAVE ESTÁVEL · CÓDIGO SÓ COM CANDIDATO ÚNICO)", [{ t: "CHAVE", w: 56 }, { t: "DESCRIÇÃO", w: 140 }, { t: "UN", w: 14 }, { t: "QUANT.", w: 24 }, { t: "SITUAÇÃO", w: 28 }, { t: "CÓDIGO", w: 22 }],
-      d.qto.itens.map(function (it) { return [it.chave, it.descricao, it.un, fm(it.qtd, 2), it.status || "PENDENTE", it.codigo || "—"]; }));
-    if (d.interf && arr(d.interf.todos).length) pagina("INTERFERÊNCIAS COM OUTRAS REDES E COM O EIXO", [{ t: "TIPO", w: 26 }, { t: "ESGOTO", w: 30 }, { t: "OUTRO", w: 30 }, { t: "X", w: 24 }, { t: "Z", w: 24 }, { t: "FOLGA VERT. (m)", w: 30 }, { t: "AFAST. HOR. (m)", w: 30 }, { t: "SITUAÇÃO", w: 30 }],
-      d.interf.todos.map(function (q) { return [q.tipo.toUpperCase(), q.a, q.b, q.x == null ? "—" : fm(q.x, 1), q.z == null ? "—" : fm(q.z, 1), q.vertical == null ? "—" : fm(q.vertical, 2), q.horizontal == null ? "—" : fm(q.horizontal, 2), q.conflito ? "CONFLITO" : "ok"]; }));
-    return out;
-  }
-  function notas(d, c) {
-    var pend = [], crit = d.criterio || {}, T = dep("InfEsgotoTabelas", "./infesgototabelas.js");
-    (T ? T.pendenciasCriterio(crit, d.opcoes || (d.modelo && d.modelo.opcoes) || {}) : []).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    arr(d.res && d.res.pendencias).concat(arr(d.res && d.res.avisos), arr(c.avisos)).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    if (d.interf) arr(d.interf.pendencias).forEach(function (x) { pend.push({ t: x, cor: VERMELHO }); });
-    if (!(d.terreno || (d.S && d.S.ok))) pend.push({ t: "Sem superfície de terreno: o perfil usa as cotas dos PVs, sem terreno amostrado.", cor: VERMELHO });
-    return [
-      { titulo: "NOTAS GERAIS", numerar: true, itens: [
-        "Rede por gravidade, ramificada, escoamento uniforme em seção circular parcialmente cheia: Manning, lâmina y/D, velocidade e tensão trativa (gama · Rh · I) por trecho, no início e no fim de plano.",
-        "Vazão de cálculo no fim de cada trecho: doméstica (população x per capita x retorno x K1 x K2 / 86400) + infiltração + concentradas, acumuladas de montante para jusante; vazão mínima de cálculo aplicada quando informada.",
-        "Cotas em metros; CT = cota do terreno; CF = cota da geratriz inferior interna do tubo. Diâmetro = interno nominal da lista de projeto (conferir com o catálogo do fabricante).",
-        "Critérios, coeficientes, n de Manning e afastamentos: informados pelo projetista, com a fonte registrada no memorial; nenhum valor de norma foi assumido pelo programa (NBR 9649 e NBR 14486 não estão na biblioteca de normas da RA).",
-        "Escalas declaradas em cada folha. Traço vermelho tracejado = trecho fora do critério informado." ] },
-      { titulo: "PENDÊNCIAS E AVISOS", numerar: false, itens: pend.length ? pend : ["Sem pendencias registradas."] }
-    ];
-  }
-  function segmentos(d) {
-    var G = EG(), cs = G.coletores(d.res), out = [];
-    cs.forEach(function (c) {
-      if (c.nos.length <= MAXPV) { out.push({ id: c.id, nos: c.nos, trechos: c.trechos, ramalDe: c.ramalDe }); return; }
-      var ini = 0, parte = 1;
-      while (ini < c.nos.length - 1) {
-        var fim = Math.min(c.nos.length - 1, ini + MAXPV - 1);
-        out.push({ id: c.id, nos: c.nos.slice(ini, fim + 1), trechos: c.trechos.slice(ini, fim), ramalDe: c.ramalDe, parte: parte++ });
-        ini = fim;
-      }
-    });
-    return out;
-  }
-
-  function gerar(d, opcoes) {
-    opcoes = opcoes || {};
-    var avisos = [], A_ = Ar(), Pr = PR();
-    if (!A_ || !Pr || !Pr.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js, js/acopranchas.js) não carregado."] };
-    if (!d || !d.modelo || !d.res || !d.res.ok) return { ok: false, folhas: [], avisos: ["Sem resultado de calculo da rede: calcule antes de gerar as pranchas."] };
-    var formato = "A1", geo = Pr.geometria(formato, "paisagem", "RA"), E = A_.estilo(opcoes.padrao), Desenho = A_.Desenho;
-    var segs = segmentos(d), pgs = paginas(d);
-    var defs = [{ id: "planta", titulo: "PLANTA DA REDE DE ESGOTO", fn: function (c) { return folhaPlanta(Object.assign({}, c, { avisos: avisos })); } }];
-    segs.forEach(function (s, i) { defs.push({ id: "perfil" + (i + 1), titulo: "PERFIL DO COLETOR " + s.id + (s.parte ? " PARTE " + s.parte : ""), fn: function (c) { return folhaPerfil(Object.assign({}, c, { seg: s, avisos: avisos })); } }); });
-    pgs.forEach(function (pg, i) { defs.push({ id: "quadro" + (i + 1), titulo: "QUADROS DA REDE DE ESGOTO", fn: function (c) { return folhaQuadro(Object.assign({}, c, { pagina: pg })); } }); });
-    var codigo = txt(opcoes.codigo).trim() || "ESGOTO", rev = (txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = txt(opcoes.data).trim() || hoje(), revNum = rev.replace(/^R/i, "") || "00";
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, N = defs.length, feitas = [];
-    defs.forEach(function (df, i) {
-      var D = new Desenho(E, null), c = { D: D, E: E, geo: geo, d: d, opcoes: opcoes }, res = {};
-      try { res = df.fn(c) || {}; } catch (er) { avisos.push("Folha " + dois(i + 1) + " (" + df.titulo + "): " + (er && er.message ? er.message : er)); D.texto(geo.area.x + 10, geo.area.y + 20, "FALHA AO DESENHAR ESTA FOLHA: " + (er && er.message ? er.message : er), E.T.nota, {}); }
-      feitas.push({ def: df, D: D, escala: res.escala || "INDICADA", rotulo: dois(i + 1) });
-    });
-    var blocos = notas(d, { avisos: avisos });
-    var pr = Pr.normalizar({ id: "esgoto", nome: "Rede de esgoto", formato: formato, orientacao: "paisagem", origem: "esgoto",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : txt(emp), responsavel: txt(opcoes.responsavel), registro: txt(opcoes.registro), titulo: txt(opcoes.tituloProfissional), obra: txt(opcoes.obra), proprietario: txt(opcoes.proprietario),
-                 contratante: txt(opcoes.contratante), local: txt(opcoes.local), codigo: codigo, data: data, revisoes: [[revNum, txt(opcoes.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO DA REDE DE ESGOTO", data]] },
-      folhas: feitas.map(function (f, i) { return { id: f.def.id, n: i + 1, conteudo: f.def.titulo, escala: f.escala, numero: codigo + " " + rev }; }) });
-    var folhas = [];
-    feitas.forEach(function (f, i) {
-      var Fd = new Desenho(E, null), fl = pr.folhas[i], W = geo.papel.w, H = geo.papel.h, Mg = geo.moldura;
-      Fd.ret(Mg.x, Mg.y, Mg.w, Mg.h, "MET-MOLDURA");
-      if (!A_.colunaNotas(Fd, geo, blocos) && i === 0) avisos.push("As notas nao cabem na coluna da direita com a letra minima do padrao: conferir.");
-      A_.carimbo(Fd, pr, fl, geo, empObj, opcoes.logo || null, f.rotulo + "/" + dois(N));
-      var numero = codigo + "-ESG-" + f.rotulo;
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + n(W) + 'mm" height="' + n(H) + 'mm" viewBox="0 0 ' + n(W) + " " + n(H) + '" font-family="' + A_.FONTE + '" data-folha="' + f.def.id + '" data-numero="' + esc(numero) + '">' +
-        "<title>" + esc(numero + " - " + f.def.titulo + " - " + rev) + "</title>" + '<rect x="0" y="0" width="' + n(W) + '" height="' + n(H) + '" fill="#fff"/>' + '<g data-corpo="1">' + f.D.svg() + "</g>" + Fd.svg() + "</svg>";
-      folhas.push({ id: f.def.id, rotulo: f.rotulo, numero: numero, titulo: f.def.titulo, formato: formato, escala: f.escala, svg: svg, caixas: f.D.tb.concat(Fd.tb), area: geo.area });
-    });
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": ha valor invalido (NaN/undefined) no desenho."); });
-    return { ok: true, folhas: folhas, avisos: avisos, coletores: segs.map(function (s) { return s.id + (s.parte ? "." + s.parte : ""); }) };
-  }
-  var InfEsgotoPranchas = { VERSAO: 1, gerar: gerar, segmentos: segmentos };
-  global.InfEsgotoPranchas = InfEsgotoPranchas;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfEsgotoPranchas;
+/*RA:3b3b2e768d47be519be3f4fd830e73b2:e6acf1a6ff808dc5d832525c982cc50c*/
+(function (a) {
+"use strict";
+function b(A, B) { if (a[A]) return a[A]; if (typeof require === "function") { try { return require(B); } catch (C) {} } return null; }
+function c() { return b("AcoPranchas", "./acopranchas.js"); }
+function d() { return b("Prancha", "./prancha.js"); }
+function e() { return b("BimTerreno", "./bimterreno.js"); }
+function f() { return b("InfEsgoto", "./infesgoto.js"); }
+function g(A) { return Array.isArray(A) ? A : []; }
+function h(A) { return A == null ? "" : String(A); }
+function i(A) { return typeof A === "number" && isFinite(A); }
+function j(A) { return i(A) ? String(Math.round(A * 1000) / 1000) : "NaN"; }
+function k(A) { return h(A).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function l(A, B) { return A != null && i(Number(A)) ? (Math.round(Number(A) * Math.pow(10, B)) / Math.pow(10, B)).toFixed(B).replace(".", ",") : "—"; }
+function m(A) { return ("0" + A).slice(-2); }
+function n() { var A = new Date(); return m(A.getDate()) + "/" + m(A.getMonth() + 1) + "/" + A.getFullYear(); }
+var o = "#c00000", p = [100, 200, 250, 500, 750, 1000, 1500, 2000, 2500, 5000, 10000], q = [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200], r = 12;
+function s(A) {
+var B = A.D, C = A.E, D = C.T, E = A.geo, F = A.d, G = F.modelo, H = F.res, I = E.area, J = e();
+var K = g(G.nos), L = g(G.trechos), M = {};
+K.forEach(function (ka, la) { M[ka.id] = la; });
+B.texto(I.x + 4, I.y + 8, "PLANTA DA REDE COLETORA DE ESGOTO" + (h(F.nome) && !/ESGOTO/i.test(h(F.nome)) ? " — " + h(F.nome).toUpperCase() : ""), D.titulo, { peso: 0.3 });
+var N = I.x + 4, O = I.y + 16, P = I.w - 8, Q = I.h - 16 - 24, R = Infinity, S = -Infinity, T = Infinity, U = -Infinity;
+K.forEach(function (ka) { if (ka.x < R) R = ka.x; if (ka.x > S) S = ka.x; if (ka.z < T) T = ka.z; if (ka.z > U) U = ka.z; });
+var V = Math.max(S - R, 1), W = Math.max(U - T, 1), X = p[p.length - 1], Y;
+for (Y = 0; Y < p.length; Y++) if (V * 1000 / p[Y] <= P - 50 && W * 1000 / p[Y] <= Q - 40) { X = p[Y]; break; }
+if (V * 1000 / X > P - 50 || W * 1000 / X > Q - 40) A.avisos.push("A rede não cabe na planta nem na menor escala da série (1:" + X + ").");
+var Z = 1000 / X, _ = N + (P - V * Z) / 2, $ = O + (Q - W * Z) / 2;
+function aa(ka, la) { return [_ + (ka - R) * Z, $ + (la - T) * Z]; }
+var ba = [N, O, N + P, O + Q];
+B.ret(N, O, P, Q, "MET-TABELA");
+if (F.S && F.S.ok && J && J.curvas) {
+var ca = Math.max(0.5, Math.round((F.S.zmax - F.S.zmin) / 20 * 2) / 2 || 1), da = b("InfTerraPranchas", "./infterrapranchas.js"), ea = B.sg ? B.sg.length : -1;
+try { J.curvas(F.S, ca).forEach(function (ka) { var la = ka.pts.map(function (ma) { return aa(ma[0], ma[1]); }); (da && da.recortar ? da.recortar(la, ba) : [la]).forEach(function (ma) { B.poli(ma, ka.mestra ? "MET-CONTEXTO" : "MET-HACHURA", false); }); }); } catch (ka) { A.avisos.push("Curvas de nível não desenhadas: " + (ka && ka.message ? ka.message : ka)); }
+if (ea >= 0 && B.sg && B.sg.length >= ea) B.sg.length = ea;
+}
+var fa = [];
+L.forEach(function (ka) {
+var la = K[M[ka.de]], ma = K[M[ka.para]]; if (!la || !ma) return;
+var na = aa(la.x, la.z), oa = aa(ma.x, ma.z), pa = H.trechos[String(ka.id)], qa = pa && pa.fora;
+B.linha(na[0], na[1], oa[0], oa[1], qa ? "MET-PEND" : "MET-PRINCIPAL");
+var ra = (na[0] + oa[0]) / 2, sa = (na[1] + oa[1]) / 2, ta = oa[0] - na[0], ua = oa[1] - na[1], va = Math.sqrt(ta * ta + ua * ua) || 1, wa = -ua / va, xa = ta / va, ya = ta / va, za = ua / va, Aa = 2.4;
+fa.push({ pref: [ra + wa * 2.6, sa + xa * 2.6], t: "DN " + l(ka.diam, 0) + " · " + l(ka.decl * 100, 2) + " % · " + l(pa ? pa.comp : ka.comp, 1) + " m", pend: qa });
+if (va > 12) {
+B.linha(ra - ya * Aa * 0.6, sa - za * Aa * 0.6, ra + ya * Aa * 0.6, sa + za * Aa * 0.6, "MET-FINA");
+B.linha(ra + ya * Aa * 0.6, sa + za * Aa * 0.6, ra + ya * Aa * 0.6 - (ya + wa * 0.6) * 1.4, sa + za * Aa * 0.6 - (za + xa * 0.6) * 1.4, "MET-FINA");
+B.linha(ra + ya * Aa * 0.6, sa + za * Aa * 0.6, ra + ya * Aa * 0.6 - (ya - wa * 0.6) * 1.4, sa + za * Aa * 0.6 - (za - xa * 0.6) * 1.4, "MET-FINA");
+}
+});
+var ga = [];
+K.forEach(function (ka) {
+var la = aa(ka.x, ka.z), ma = H.nos[String(ka.id)], na = ka.tipo || "pv";
+if (na === "exutorio") { B.ret(la[0] - 2.2, la[1] - 2.2, 4.4, 4.4, "MET-PRINCIPAL"); B.circ(la[0], la[1], 1.2, "MET-PRINCIPAL"); }
+else if (na === "til" || na === "tl") B.ret(la[0] - 1.3, la[1] - 1.3, 2.6, 2.6, "MET-PRINCIPAL");
+else { B.circ(la[0], la[1], 1.8, "MET-PRINCIPAL"); B.circ(la[0], la[1], 0.5, "MET-PRINCIPAL"); }
+ga.push({ pref: [la[0] + 2.8, la[1] - 3.8], t: ka.id + (na === "exutorio" ? " (EXUTÓRIO)" : (na === "til" ? " (TIL)" : "")), pend: false });
+ga.push({ pref: [la[0] + 2.8, la[1] + 3.6], t: "CT " + l(ka.cota, 2) + " · CF " + l(ma.cotaFundoSaida, 2) + " · P " + l(ma.profundidade, 2), pend: false });
+});
+fa.concat(ga).forEach(function (ka) { B.textoLivre(ka.pref, ka.t, D.nota * 0.8, [N + 1, O + 1, N + P - 1, O + Q - 1], { passo: 0.6, cor: ka.pend ? o : undefined }); });
+var ha = N + P - 14, ia = O + 22; B.linha(ha, ia, ha, ia - 14, "MET-PRINCIPAL"); B.linha(ha, ia - 14, ha - 2, ia - 9, "MET-PRINCIPAL"); B.linha(ha, ia - 14, ha + 2, ia - 9, "MET-PRINCIPAL"); B.texto(ha, ia + 5, "N", D.nota, { al: "C" });
+var ja = O + Q + 6;
+B.texto(N, ja, "ESCALA 1:" + X + " · COTAS EM METROS · CT = COTA DO TERRENO · CF = COTA DO FUNDO (GERATRIZ INFERIOR) · P = PROFUNDIDADE DO PV · SETA = SENTIDO DO ESCOAMENTO", D.nota * 0.9, {});
+B.texto(N, ja + 7, "TRAÇO CHEIO = DENTRO DO CRITÉRIO · TRAÇO VERMELHO TRACEJADO = TRECHO FORA DO CRITÉRIO INFORMADO · CURVAS DE NÍVEL DO TERRENO EM CINZA", D.nota * 0.9, {});
+return { escala: "1:" + X };
+}
+function t(A) {
+var B = A.D, C = A.E, D = C.T, E = A.geo, F = A.d, G = F.res, H = E.area, I = f(), J = A.seg, K;
+B.texto(H.x + 4, H.y + 8, "PERFIL LONGITUDINAL DO COLETOR " + J.id + " — " + J.nos[0] + " ATÉ " + J.nos[J.nos.length - 1] + (J.parte ? " (PARTE " + J.parte + ")" : "") + (J.ramalDe ? " — RAMAL DO " + J.ramalDe : ""), D.titulo, { peso: 0.3 });
+var L = I.perfil(G, { nos: J.nos, trechos: J.trechos }, typeof F.terreno === "function" ? F.terreno : null, 2), M = L.pts, N = Math.max(L.extensao, 1);
+var O = H.x + 40, P = H.w - 40 - 8, Q = H.y + 16, R = 130, S = p[p.length - 1], T = Infinity, U = -Infinity;
+for (K = 0; K < p.length; K++) if (N * 1000 / p[K] <= P) { S = p[K]; break; }
+var V = 1000 / S;
+M.forEach(function (ha) { T = Math.min(T, ha.fundo, ha.terreno); U = Math.max(U, ha.terreno, ha.topo); });
+T = Math.floor(T - 0.5); U = Math.ceil(U + 0.5);
+var W = q[q.length - 1]; for (K = 0; K < q.length; K++) if ((U - T) * 1000 / q[K] <= R - 10) { W = q[K]; break; }
+var X = 1000 / W;
+function Y(ha, ia) { return [O + ha * V, Q + R - 5 - (ia - T) * X]; }
+B.ret(O, Q, P, R, "MET-TABELA");
+var Z = Math.max(1, Math.ceil((U - T) / 8)); for (var _ = T; _ <= U; _ += Z) { var $ = Y(0, _); B.linha(O - 2, $[1], O, $[1], "MET-FINA"); B.texto(O - 3, $[1], l(_, 0), D.nota * 0.8, { al: "D", meio: true }); }
+B.poli(M.map(function (ha) { return Y(ha.s, ha.terreno); }), "MET-CONTEXTO", false);
+B.poli(M.map(function (ha) { return Y(ha.s, ha.fundo); }), "MET-PRINCIPAL", false);
+B.poli(M.map(function (ha) { return Y(ha.s, ha.topo); }), "MET-SECUNDARIO", false);
+L.pvs.forEach(function (ha, ia) {
+var ja = O + ha.s * V, ka = Y(0, ha.cota)[1], la = Y(0, Math.min(ha.fundoSaida, ha.fundoChegada == null ? ha.fundoSaida : ha.fundoChegada))[1];
+B.linha(ja, ka, ja, la, "MET-PRINCIPAL"); B.linha(ja - 1, ka, ja + 1, ka, "MET-PRINCIPAL");
+B.textoLivre([ja, Q + 6 + (ia % 3) * 5], ha.id, D.nota * 0.85, [ja - 14, Q + 2, ja + 14, Q + R - 2], { passo: 0.6 });
+});
+var aa = Q + R + 8, ba = Math.min(46, Math.max(30, (H.w - 8 - 74) / Math.max(J.nos.length, 1))), ca = [{ t: "PV", w: 74 }].concat(J.nos.map(function (ha) { return { t: ha, w: ba }; }));
+var da = J.trechos.map(function (ha) { return G.trechos[ha]; });
+function ea(ha, ia) { return [ha].concat(J.nos.map(function (ja, ka) { return ia(ja, ka); })); }
+function fa(ha) { return L.pvs[ha]; }
+var ga = [
+ea("DISTÂNCIA ACUMULADA (m)", function (ha, ia) { return l(fa(ia).s, 1); }),
+ea("COTA DO TERRENO (m)", function (ha, ia) { return l(fa(ia).cota, 2); }),
+ea("COTA DO FUNDO DE SAÍDA (m)", function (ha, ia) { return l(fa(ia).fundoSaida, 2); }),
+ea("COTA DO FUNDO DE CHEGADA (m)", function (ha, ia) { return fa(ia).fundoChegada == null ? "—" : l(fa(ia).fundoChegada, 2); }),
+ea("PROFUNDIDADE DO PV (m)", function (ha, ia) { return l(fa(ia).prof, 2); }),
+["TRECHO: DN (mm) · L (m) · I (%)"].concat(J.nos.map(function (ha, ia) { var ja = da[ia]; return ja ? "DN " + l(ja.diam, 0) + " · " + l(ja.comp, 0) + " m · " + l(ja.decl * 100, 2) : ""; })),
+["VAZÃO INÍCIO / FIM DE PLANO (L/s)"].concat(J.nos.map(function (ha, ia) { var ja = da[ia]; return ja ? l(ja.qIni, 2) + " / " + l(ja.qFim, 2) : ""; })),
+["LÂMINA y/D FIM DE PLANO · V (m/s)"].concat(J.nos.map(function (ha, ia) { var ja = da[ia]; return ja ? l(ja.hFim.yD, 2) + " · " + l(ja.hFim.V, 2) : ""; })),
+["TENSÃO TRATIVA INÍCIO DE PLANO (Pa)"].concat(J.nos.map(function (ha, ia) { var ja = da[ia]; return ja ? l(ja.hIni.tau, 2) + (ja.fora ? " FORA" : "") : ""; }))
+];
+B.tabela(H.x + 4, aa, ca, ga, { fs: D.nota * 0.8, fsc: D.nota * 0.8, hl: 5.2 });
+B.texto(H.x + 4, Q + R + 3.5, "ESCALA H 1:" + S + " · V 1:" + W + " (EXAGERO " + l(S / W, 0) + "×) · LINHA FINA CINZA = TERRENO · LINHA CHEIA = FUNDO (GERATRIZ INFERIOR) · TRACEJADA = GERATRIZ SUPERIOR", D.nota * 0.85, {});
+return { escala: "H 1:" + S + " V 1:" + W };
+}
+function u(A) {
+var B = A.D, C = A.E, D = C.T, E = A.geo, F = E.area, G = F.y + 10, H = A.pagina;
+B.texto(F.x + 4, G, "QUADROS DA REDE DE ESGOTO — " + H.titulo + (H.n > 1 ? " (" + H.i + "/" + H.n + ")" : ""), D.titulo, { peso: 0.3 }); G += 8;
+B.tabela(F.x + 4, G, H.cols, H.linhas, { fs: D.nota * 0.85, fsc: D.nota * 0.85, hl: 4.8 });
+return { escala: "—" };
+}
+function v(A) {
+var B = A.res, C = [], D = 34, E = f();
+function F(G, H, I) { var J = Math.max(1, Math.ceil(I.length / D)), K; for (K = 0; K < J; K++) C.push({ titulo: G, cols: H, linhas: I.slice(K * D, (K + 1) * D), i: K + 1, n: J }); }
+F("PLANILHA DE CÁLCULO (VAZÃO E HIDRÁULICA POR TRECHO)", [{ t: "TRECHO", w: 17 }, { t: "PV MONT.", w: 18 }, { t: "PV JUS.", w: 18 }, { t: "L (m)", w: 15 }, { t: "I (m/m)", w: 18 }, { t: "DN", w: 12 }, { t: "Q INI.", w: 15 }, { t: "Q FIM", w: 15 }, { t: "y/D FIM", w: 16 }, { t: "V FIM", w: 14 }, { t: "TENSÃO INI.", w: 19 }, { t: "CF MONT.", w: 19 }, { t: "CF JUS.", w: 19 }, { t: "PROF. MONT.", w: 20 }, { t: "PROF. JUS.", w: 19 }, { t: "SITUAÇÃO", w: 38 }],
+B.listaTrechos.map(function (G) { return [G.id, G.de, G.para, l(G.comp, 1), l(G.decl, 5), l(G.diam, 0), l(G.qIni, 2), l(G.qFim, 2), l(G.hFim.yD, 3), l(G.hFim.V, 2), l(G.hIni.tau, 2), l(G.cotaFundoMont, 3), l(G.cotaFundoJus, 3), l(G.profMont, 2), l(G.profJus, 2), G.fora ? "FORA DO CRITÉRIO" : "ok"]; }));
+F("POÇOS DE VISITA (COTAS, PROFUNDIDADES E DEGRAUS)", [{ t: "PV", w: 22 }, { t: "TIPO", w: 22 }, { t: "CT (m)", w: 24 }, { t: "CF SAÍDA (m)", w: 28 }, { t: "PROF. (m)", w: 24 }, { t: "ORIGEM DO FUNDO", w: 60 }, { t: "CHEGADAS E DEGRAUS (m)", w: 90 }],
+B.listaNos.map(function (G) { return [G.id, G.tipo.toUpperCase(), l(G.cota, 3), l(G.cotaFundoSaida, 3), l(G.profundidade, 2), G.origem.toUpperCase(), G.degraus.map(function (H) { return H.trecho + ": " + l(H.altura, 2) + (H.tuboQueda ? " (TUBO DE QUEDA)" : ""); }).join("; ")]; }));
+if (A.qto && g(A.qto.itens).length) F("QUANTITATIVOS (CHAVE ESTÁVEL · CÓDIGO SÓ COM CANDIDATO ÚNICO)", [{ t: "CHAVE", w: 56 }, { t: "DESCRIÇÃO", w: 140 }, { t: "UN", w: 14 }, { t: "QUANT.", w: 24 }, { t: "SITUAÇÃO", w: 28 }, { t: "CÓDIGO", w: 22 }],
+A.qto.itens.map(function (G) { return [G.chave, G.descricao, G.un, l(G.qtd, 2), G.status || "PENDENTE", G.codigo || "—"]; }));
+if (A.interf && g(A.interf.todos).length) F("INTERFERÊNCIAS COM OUTRAS REDES E COM O EIXO", [{ t: "TIPO", w: 26 }, { t: "ESGOTO", w: 30 }, { t: "OUTRO", w: 30 }, { t: "X", w: 24 }, { t: "Z", w: 24 }, { t: "FOLGA VERT. (m)", w: 30 }, { t: "AFAST. HOR. (m)", w: 30 }, { t: "SITUAÇÃO", w: 30 }],
+A.interf.todos.map(function (G) { return [G.tipo.toUpperCase(), G.a, G.b, G.x == null ? "—" : l(G.x, 1), G.z == null ? "—" : l(G.z, 1), G.vertical == null ? "—" : l(G.vertical, 2), G.horizontal == null ? "—" : l(G.horizontal, 2), G.conflito ? "CONFLITO" : "ok"]; }));
+return C;
+}
+function w(A, B) {
+var C = [], D = A.criterio || {}, E = b("InfEsgotoTabelas", "./infesgototabelas.js");
+(E ? E.pendenciasCriterio(D, A.opcoes || (A.modelo && A.modelo.opcoes) || {}) : []).forEach(function (F) { C.push({ t: F, cor: o }); });
+g(A.res && A.res.pendencias).concat(g(A.res && A.res.avisos), g(B.avisos)).forEach(function (F) { C.push({ t: F, cor: o }); });
+if (A.interf) g(A.interf.pendencias).forEach(function (F) { C.push({ t: F, cor: o }); });
+if (!(A.terreno || (A.S && A.S.ok))) C.push({ t: "Sem superfície de terreno: o perfil usa as cotas dos PVs, sem terreno amostrado.", cor: o });
+return [
+{ titulo: "NOTAS GERAIS", numerar: true, itens: [
+"Rede por gravidade, ramificada, escoamento uniforme em seção circular parcialmente cheia: Manning, lâmina y/D, velocidade e tensão trativa (gama · Rh · I) por trecho, no início e no fim de plano.",
+"Vazão de cálculo no fim de cada trecho: doméstica (população x per capita x retorno x K1 x K2 / 86400) + infiltração + concentradas, acumuladas de montante para jusante; vazão mínima de cálculo aplicada quando informada.",
+"Cotas em metros; CT = cota do terreno; CF = cota da geratriz inferior interna do tubo. Diâmetro = interno nominal da lista de projeto (conferir com o catálogo do fabricante).",
+"Critérios, coeficientes, n de Manning e afastamentos: informados pelo projetista, com a fonte registrada no memorial; nenhum valor de norma foi assumido pelo programa (NBR 9649 e NBR 14486 não estão na biblioteca de normas da RA).",
+"Escalas declaradas em cada folha. Traço vermelho tracejado = trecho fora do critério informado." ] },
+{ titulo: "PENDÊNCIAS E AVISOS", numerar: false, itens: C.length ? C : ["Sem pendencias registradas."] }
+];
+}
+function x(A) {
+var B = f(), C = B.coletores(A.res), D = [];
+C.forEach(function (E) {
+if (E.nos.length <= r) { D.push({ id: E.id, nos: E.nos, trechos: E.trechos, ramalDe: E.ramalDe }); return; }
+var F = 0, G = 1;
+while (F < E.nos.length - 1) {
+var H = Math.min(E.nos.length - 1, F + r - 1);
+D.push({ id: E.id, nos: E.nos.slice(F, H + 1), trechos: E.trechos.slice(F, H), ramalDe: E.ramalDe, parte: G++ });
+F = H;
+}
+});
+return D;
+}
+function y(A, B) {
+B = B || {};
+var C = [], D = c(), E = d();
+if (!D || !E || !E.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js, js/acopranchas.js) não carregado."] };
+if (!A || !A.modelo || !A.res || !A.res.ok) return { ok: false, folhas: [], avisos: ["Sem resultado de calculo da rede: calcule antes de gerar as pranchas."] };
+var F = "A1", G = E.geometria(F, "paisagem", "RA"), H = D.estilo(B.padrao), I = D.Desenho;
+var J = x(A), K = v(A);
+var L = [{ id: "planta", titulo: "PLANTA DA REDE DE ESGOTO", fn: function (X) { return s(Object.assign({}, X, { avisos: C })); } }];
+J.forEach(function (X, Y) { L.push({ id: "perfil" + (Y + 1), titulo: "PERFIL DO COLETOR " + X.id + (X.parte ? " PARTE " + X.parte : ""), fn: function (Z) { return t(Object.assign({}, Z, { seg: X, avisos: C })); } }); });
+K.forEach(function (X, Y) { L.push({ id: "quadro" + (Y + 1), titulo: "QUADROS DA REDE DE ESGOTO", fn: function (Z) { return u(Object.assign({}, Z, { pagina: X })); } }); });
+var M = h(B.codigo).trim() || "ESGOTO", N = (h(B.revisao).trim() || "R00").toUpperCase(), O = h(B.data).trim() || n(), P = N.replace(/^R/i, "") || "00";
+var Q = B.empresa, R = Q && typeof Q === "object" ? Q : null, S = L.length, T = [];
+L.forEach(function (X, Y) {
+var Z = new I(H, null), _ = { D: Z, E: H, geo: G, d: A, opcoes: B }, $ = {};
+try { $ = X.fn(_) || {}; } catch (aa) { C.push("Folha " + m(Y + 1) + " (" + X.titulo + "): " + (aa && aa.message ? aa.message : aa)); Z.texto(G.area.x + 10, G.area.y + 20, "FALHA AO DESENHAR ESTA FOLHA: " + (aa && aa.message ? aa.message : aa), H.T.nota, {}); }
+T.push({ def: X, D: Z, escala: $.escala || "INDICADA", rotulo: m(Y + 1) });
+});
+var U = w(A, { avisos: C });
+var V = E.normalizar({ id: "esgoto", nome: "Rede de esgoto", formato: F, orientacao: "paisagem", origem: "esgoto",
+carimbo: { modelo: "RA", empresa: R ? "" : h(Q), responsavel: h(B.responsavel), registro: h(B.registro), titulo: h(B.tituloProfissional), obra: h(B.obra), proprietario: h(B.proprietario),
+contratante: h(B.contratante), local: h(B.local), codigo: M, data: O, revisoes: [[P, h(B.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO DA REDE DE ESGOTO", O]] },
+folhas: T.map(function (X, Y) { return { id: X.def.id, n: Y + 1, conteudo: X.def.titulo, escala: X.escala, numero: M + " " + N }; }) });
+var W = [];
+T.forEach(function (X, Y) {
+var Z = new I(H, null), _ = V.folhas[Y], $ = G.papel.w, aa = G.papel.h, ba = G.moldura;
+Z.ret(ba.x, ba.y, ba.w, ba.h, "MET-MOLDURA");
+if (!D.colunaNotas(Z, G, U) && Y === 0) C.push("As notas nao cabem na coluna da direita com a letra minima do padrao: conferir.");
+D.carimbo(Z, V, _, G, R, B.logo || null, X.rotulo + "/" + m(S));
+var ca = M + "-ESG-" + X.rotulo;
+var da = '<svg xmlns="http://www.w3.org/2000/svg" width="' + j($) + 'mm" height="' + j(aa) + 'mm" viewBox="0 0 ' + j($) + " " + j(aa) + '" font-family="' + D.FONTE + '" data-folha="' + X.def.id + '" data-numero="' + k(ca) + '">' +
+"<title>" + k(ca + " - " + X.def.titulo + " - " + N) + "</title>" + '<rect x="0" y="0" width="' + j($) + '" height="' + j(aa) + '" fill="#fff"/>' + '<g data-corpo="1">' + X.D.svg() + "</g>" + Z.svg() + "</svg>";
+W.push({ id: X.def.id, rotulo: X.rotulo, numero: ca, titulo: X.def.titulo, formato: F, escala: X.escala, svg: da, caixas: X.D.tb.concat(Z.tb), area: G.area });
+});
+W.forEach(function (X) { if (/NaN|undefined/.test(X.svg)) C.push("Folha " + X.numero + ": ha valor invalido (NaN/undefined) no desenho."); });
+return { ok: true, folhas: W, avisos: C, coletores: J.map(function (X) { return X.id + (X.parte ? "." + X.parte : ""); }) };
+}
+var z = { VERSAO: 1, gerar: y, segmentos: x };
+a.InfEsgotoPranchas = z;
+if (typeof module !== "undefined" && module.exports) module.exports = z;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

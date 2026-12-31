@@ -1,975 +1,641 @@
-/* =====================================================================
- * paginacao.js — PAGINAÇÃO DE PISO E REVESTIMENTO.
- *
- * Motor PURO (Node-testável, ES5). Nada de DOM, nada de three.js.
- *
- * ---------------------------------------------------------------------
- * O QUE ESTE ARQUIVO RESOLVE
- * ---------------------------------------------------------------------
- * Paginar é decidir ONDE começa a primeira peça. Quem decide isso na
- * obra é o assentador, no olho, e o erro clássico é o mesmo sempre: a
- * peça começa cheia na porta e termina numa tira de 3 cm na parede do
- * fundo. A "bolacha" — o recorte fino — é feia, quebra na hora de
- * cortar, descola com o tempo e é a primeira coisa que o cliente vê.
- *
- * Aqui a decisão sai calculada: o motor varre os pontos de partida
- * possíveis e escolhe o que MAXIMIZA o menor recorte. E mostra as três
- * saídas lado a lado, com número, para o usuário escolher:
- *   · CANTO        — peça inteira num canto (o que todo mundo faz)
- *   · CENTRALIZADA — sobra dividida igual nos dois lados
- *   · OTIMIZADA    — a varredura, que quase sempre ganha das duas
- *
- * ---------------------------------------------------------------------
- * DE ONDE VÊM OS NÚMEROS
- * ---------------------------------------------------------------------
- * · Geometria: recorte de polígono (Sutherland–Hodgman). Cada peça é a
- *   interseção da célula da grade com o contorno do ambiente. Vale para
- *   ambiente em L, para 45° e para vão de porta — uma conta só.
- * · Rejunte: volume da junta pela geometria —
- *      (a+b) · j · e / (a·b)  [m³ por m² de piso] × massa específica.
- *   Conferido contra ficha de fabricante: 60×60, junta 3 mm, peça de
- *   9 mm dá 0,14 kg/m², e a faixa publicada é 0,15–0,20 kg/m².
- * · Argamassa colante: consumo por tipo de desempeno é dado de
- *   fabricante (NBR 14081 padroniza o produto, não o consumo). Vem como
- *   FAIXA com a fonte à vista, nunca como número fechado inventado.
- * · Dupla colagem para peça com lado >= 60 cm: recomendação da NBR
- *   13753/13754 e das fichas técnicas. É AVISO, não conta automática.
- *
- * ---------------------------------------------------------------------
- * O QUE ESTE ARQUIVO NÃO FAZ (e diz que não faz)
- * ---------------------------------------------------------------------
- * · Não decide o desenho artístico da paginação (espinha de peixe,
- *   paginação em losango com peça de cor). Faz reto, amarração e 45°.
- * · O aproveitamento de recorte é uma ESTIMATIVA de bancada: assume que
- *   o assentador reusa o pedaço bom do outro lado. Quem não reusa compra
- *   mais — por isso os dois números aparecem, não só o otimista.
- *
- * Teste: node tools/test-paginacao.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function num(v) {
-    if (v == null) return 0;
-    if (typeof v === "number") return isFinite(v) ? v : 0;
-    var s = String(v).trim();
-    if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
-    return parseFloat(s) || 0;
-  }
-  function r3(n) { return Math.round(num(n) * 1000) / 1000; }
-  function r4(n) { return Math.round(num(n) * 10000) / 10000; }
-  var EPS = 1e-9;
-  /* Acima desta fração da peça, o que se corta fora vira LASCA: 3 mm de
-     porcelanato não saem inteiros da serra, lascam a borda e gastam a
-     peça toda. É a bolacha ao contrário, e o motor conta as duas. */
-  var RENTE = 0.92;
-
-  /* ==================================================================
-   * GEOMETRIA — recorte de polígono
-   * ================================================================== */
-
-  /* área com sinal (shoelace). O sinal diz a orientação; quem quer área
-     mede o módulo. */
-  function areaAssinada(p) {
-    var s = 0;
-    for (var i = 0; i < p.length; i++) {
-      var a = p[i], b = p[(i + 1) % p.length];
-      s += a[0] * b[1] - b[0] * a[1];
-    }
-    return s / 2;
-  }
-  function area(p) { return Math.abs(areaAssinada(p)); }
-
-  function lado(A, B, P) { return (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]); }
-
-  function inter(S, E, A, B) {
-    var dx1 = E[0] - S[0], dy1 = E[1] - S[1];
-    var dx2 = B[0] - A[0], dy2 = B[1] - A[1];
-    var den = dx1 * dy2 - dy1 * dx2;
-    if (Math.abs(den) < 1e-15) return [E[0], E[1]];
-    var t = ((A[0] - S[0]) * dy2 - (A[1] - S[1]) * dx2) / den;
-    return [S[0] + t * dx1, S[1] + t * dy1];
-  }
-
-  /* Sutherland–Hodgman. O SUJEITO pode ser côncavo (ambiente em L); o
-     RECORTE tem que ser convexo — e é sempre um retângulo aqui. */
-  function recortar(sujeito, convexo) {
-    var out = sujeito.slice();
-    for (var i = 0; i < convexo.length; i++) {
-      if (!out.length) return [];
-      var A = convexo[i], B = convexo[(i + 1) % convexo.length];
-      var inp = out; out = [];
-      var S = inp[inp.length - 1];
-      for (var k = 0; k < inp.length; k++) {
-        var E = inp[k];
-        var eDentro = lado(A, B, E) >= -1e-12;
-        var sDentro = lado(A, B, S) >= -1e-12;
-        if (eDentro) {
-          if (!sDentro) out.push(inter(S, E, A, B));
-          out.push(E);
-        } else if (sDentro) {
-          out.push(inter(S, E, A, B));
-        }
-        S = E;
-      }
-    }
-    return out;
-  }
-
-  /* retângulo em ordem anti-horária — o recorte exige convexo e orientado */
-  function ret(x, y, w, h) { return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]; }
-
-  function caixa(p) {
-    if (!p || !p.length) return null;
-    var x0 = p[0][0], x1 = x0, y0 = p[0][1], y1 = y0;
-    for (var i = 1; i < p.length; i++) {
-      if (p[i][0] < x0) x0 = p[i][0];
-      if (p[i][0] > x1) x1 = p[i][0];
-      if (p[i][1] < y0) y0 = p[i][1];
-      if (p[i][1] > y1) y1 = p[i][1];
-    }
-    return { x0: x0, y0: y0, x1: x1, y1: y1, l: x1 - x0, c: y1 - y0 };
-  }
-
-  function girar(p, rad, cx, cy) {
-    var co = Math.cos(rad), si = Math.sin(rad);
-    return p.map(function (q) {
-      var dx = q[0] - cx, dy = q[1] - cy;
-      return [cx + dx * co - dy * si, cy + dx * si + dy * co];
-    });
-  }
-
-  /* garante anti-horário: o recorte assume essa orientação */
-  function ccw(p) { return areaAssinada(p) < 0 ? p.slice().reverse() : p; }
-
-  /* ------------------------------------------------------------------
-   * UNIÃO DE VÃOS — área que um conjunto de retângulos cobre DENTRO de
-   * um polígono, contando a sobreposição UMA vez só.
-   *
-   * Somar vão a vão parece inofensivo até dois se cruzarem: a porta-
-   * balcão que encosta na janela, dois retângulos desenhados por cima do
-   * mesmo pilar. A interseção descia duas vezes da área a revestir, e é
-   * essa área que vai para a planilha em m², para o rejunte e para o
-   * número de peças. Aqui a conta é exata: comprime as coordenadas, e
-   * cada sub-retângulo entra uma vez, se estiver dentro de algum vão.
-   * ------------------------------------------------------------------ */
-  function uniaoVaos(poli, rects) {
-    if (!rects || !rects.length) return 0;
-    var xs = [], ys = [], i, k;
-    for (i = 0; i < rects.length; i++) {
-      xs.push(rects[i][0][0]); xs.push(rects[i][1][0]);
-      ys.push(rects[i][0][1]); ys.push(rects[i][2][1]);
-    }
-    function nsort(a, b) { return a - b; }
-    xs.sort(nsort); ys.sort(nsort);
-    var total = 0;
-    for (i = 0; i < xs.length - 1; i++) {
-      var w = xs[i + 1] - xs[i];
-      if (w <= 1e-9) continue;
-      for (k = 0; k < ys.length - 1; k++) {
-        var h = ys[k + 1] - ys[k];
-        if (h <= 1e-9) continue;
-        var cx = xs[i] + w / 2, cy = ys[k] + h / 2, dentro = false;
-        for (var r = 0; r < rects.length; r++) {
-          var R = rects[r];
-          if (cx > R[0][0] && cx < R[1][0] && cy > R[0][1] && cy < R[2][1]) { dentro = true; break; }
-        }
-        if (!dentro) continue;
-        var iv = recortar(poli, ret(xs[i], ys[k], w, h));
-        if (iv.length >= 3) total += area(iv);
-      }
-    }
-    return total;
-  }
-
-  /* ==================================================================
-   * CATÁLOGO DE FORMATOS
-   * Os formatos que o mercado brasileiro realmente vende. Servem de
-   * atalho na tela; o usuário digita qualquer medida.
-   * ================================================================== */
-  var FORMATOS = [
-    { id: "60x60",   rotulo: "60 × 60 cm",   l: 0.60,  c: 0.60,  esp: 0.009, junta: 0.002, uso: "porcelanato — o mais vendido" },
-    { id: "80x80",   rotulo: "80 × 80 cm",   l: 0.80,  c: 0.80,  esp: 0.010, junta: 0.002, uso: "porcelanato grande formato" },
-    { id: "120x120", rotulo: "120 × 120 cm", l: 1.20,  c: 1.20,  esp: 0.011, junta: 0.002, uso: "grande formato — exige dupla colagem" },
-    { id: "20x120",  rotulo: "20 × 120 cm",  l: 0.20,  c: 1.20,  esp: 0.009, junta: 0.002, uso: "réguas amadeiradas" },
-    { id: "15x90",   rotulo: "15 × 90 cm",   l: 0.15,  c: 0.90,  esp: 0.009, junta: 0.002, uso: "réguas amadeiradas estreitas" },
-    { id: "45x45",   rotulo: "45 × 45 cm",   l: 0.45,  c: 0.45,  esp: 0.008, junta: 0.003, uso: "cerâmica de piso popular" },
-    { id: "32x57",   rotulo: "32 × 57 cm",   l: 0.32,  c: 0.57,  esp: 0.007, junta: 0.003, uso: "azulejo de parede" },
-    { id: "30x60",   rotulo: "30 × 60 cm",   l: 0.30,  c: 0.60,  esp: 0.008, junta: 0.002, uso: "revestimento de parede" },
-    { id: "10x10",   rotulo: "10 × 10 cm",   l: 0.10,  c: 0.10,  esp: 0.006, junta: 0.003, uso: "pastilha / azulejo pequeno" }
-  ];
-
-  var ASSENTAMENTOS = [
-    { id: "reto",      rotulo: "Reto (junta alinhada)", defasagem: 0,     angulo: 0,  nota: "Junta corrida nas duas direções. É o mais usado e o que mais denuncia parede fora de esquadro." },
-    { id: "amarr-1-2", rotulo: "Amarração 1/2",         defasagem: 0.5,   angulo: 0,  nota: "Cada fiada desloca meia peça. Some o desalinho e é o padrão de régua amadeirada — mas em peça grande pode empenar a junta (efeito de arqueamento)." },
-    { id: "amarr-1-3", rotulo: "Amarração 1/3",         defasagem: 1 / 3, angulo: 0,  nota: "Deslocamento de um terço. É o recomendado para peça acima de 60 cm, justamente por causa do arqueamento." },
-    { id: "diagonal",  rotulo: "Diagonal 45°",          defasagem: 0,     angulo: 45, nota: "Grade girada 45°. Aumenta o recorte de borda (todo o perímetro vira triângulo) e o consumo — conte com perda maior." }
-  ];
-
-  /* Consumo de argamassa colante — DADO DE FABRICANTE, em faixa.
-     A NBR 14081 padroniza o produto (AC-I, AC-II, AC-III), não o consumo:
-     quem publica kg/m² é a ficha técnica de cada fábrica. */
-  var COLANTE = [
-    { id: "6mm",   rotulo: "Desempenadeira 6 mm",  min: 3.5, max: 5.0, uso: "peça até 30 × 30 cm, colagem simples" },
-    { id: "8mm",   rotulo: "Desempenadeira 8 mm",  min: 4.5, max: 6.0, uso: "peça até 60 × 60 cm, colagem simples" },
-    { id: "dupla", rotulo: "Dupla colagem",        min: 7.0, max: 9.0, uso: "peça com lado >= 60 cm, fachada e área externa" }
-  ];
-  var DENS_REJUNTE = 1600;   /* kg/m³ — rejunte cimentício; epóxi é outro produto */
-
-  var Paginacao = {
-    FORMATOS: FORMATOS,
-    ASSENTAMENTOS: ASSENTAMENTOS,
-    COLANTE: COLANTE,
-    DENS_REJUNTE: DENS_REJUNTE,
-    /* Abaixo disso o recorte é "bolacha": quebra ao cortar e descola.
-       10 cm é o número para peça grande — mas ele NÃO pode ser fixo: numa
-       pastilha de 10 × 10 todo recorte ficaria abaixo de 10 cm e o motor
-       declarava bolacha em tudo, inclusive na única paginação possível.
-       A régua real é proporcional: um terço da peça, limitado a 10 cm. */
-    RECORTE_MIN: 0.10,
-    recorteMinDe: function (pl, pc) {
-      var menor = Math.min(num(pl), num(pc));
-      if (!(menor > 0)) return this.RECORTE_MIN;
-      return Math.min(this.RECORTE_MIN, Math.round(menor / 3 * 1000) / 1000);
-    },
-    SERRA: 0.003,
-
-    formato: function (id) {
-      for (var i = 0; i < FORMATOS.length; i++) if (FORMATOS[i].id === id) return FORMATOS[i];
-      return null;
-    },
-    assentamento: function (id) {
-      for (var i = 0; i < ASSENTAMENTOS.length; i++) if (ASSENTAMENTOS[i].id === id) return ASSENTAMENTOS[i];
-      return null;
-    },
-
-    /* ----------------------------------------------------------------
-     * PAGINAR — o coração.
-     *
-     * opts:
-     *   largura, comprimento  — retângulo do ambiente (m); OU
-     *   ambiente: [[x,y],...] — polígono qualquer (m), inclusive em L
-     *   peca: {l, c}          — dimensão da peça em X e em Y (m)
-     *   junta                 — largura da junta (m)
-     *   assentamento          — id da lista acima
-     *   offX, offY            — deslocamento da grade (m)
-     *   vaos: [{x,y,l,c}]     — retângulos descontados (porta, pilar, vão)
-     *   recorteMin            — abaixo disso é bolacha (m)
-     * ---------------------------------------------------------------- */
-    paginar: function (opts) {
-      opts = opts || {};
-      var amb = opts.ambiente;
-      if (!amb || !amb.length) {
-        var L = num(opts.largura), C = num(opts.comprimento);
-        if (!(L > 0) || !(C > 0)) return { ok: false, motivo: "Informe largura e comprimento do ambiente." };
-        amb = ret(0, 0, L, C);
-      }
-      amb = ccw(amb.map(function (p) { return [num(p[0]), num(p[1])]; }));
-      var areaAmb = area(amb);
-      if (!(areaAmb > 0)) return { ok: false, motivo: "O contorno do ambiente não fecha uma área." };
-
-      var pe = opts.peca || {};
-      var pl = num(pe.l), pc = num(pe.c);
-      if (!(pl > 0) || !(pc > 0)) return { ok: false, motivo: "Informe as duas dimensões da peça." };
-
-      var j = opts.junta != null ? num(opts.junta) : 0.003;
-      if (j < 0) j = 0;
-      var recMin = opts.recorteMin != null ? num(opts.recorteMin) : this.recorteMinDe(pl, pc);
-
-      var asId = opts.assentamento || "reto";
-      var as = this.assentamento(asId) || ASSENTAMENTOS[0];
-      var defas = opts.defasagem != null ? num(opts.defasagem) : as.defasagem;
-      var angGrau = opts.angulo != null ? num(opts.angulo) : as.angulo;
-      var ang = angGrau * Math.PI / 180;
-
-      var vaos = (opts.vaos || []).map(function (v) {
-        return ret(num(v.x), num(v.y), num(v.l), num(v.c));
-      });
-      /* ILHAS como POLÍGONO (pilar solto, girado ou não — o furo do ambiente
-         do modelo). O vão retangular alinhado aos eixos não serve para o
-         pilar de uma sala girada a 30°: ele sairia como a caixa envolvente e
-         descontaria piso que existe. Aqui cada peça desconta a interseção
-         exata com a ilha. A ilha fica DENTRO do contorno (é como o ambiente
-         a entrega), então a interseção com a célula é a que sai da peça. */
-      var furos = (opts.furos || []).filter(function (f) { return f && f.length >= 3; }).map(function (f) {
-        return f.map(function (p) { return [num(p[0]), num(p[1])]; });
-      });
-
-      /* Tudo acontece no referencial DA GRADE: gira o ambiente por −θ,
-         resolve com retângulos alinhados aos eixos, gira o resultado de
-         volta. Uma conta só serve para reto, amarração e 45°. */
-      var cb = caixa(amb);
-      var cx = (cb.x0 + cb.x1) / 2, cy = (cb.y0 + cb.y1) / 2;
-      var ambG = ang ? girar(amb, -ang, cx, cy) : amb;
-      var cg = caixa(ambG);
-
-      var mx = pl + j, my = pc + j;
-      var offX = num(opts.offX), offY = num(opts.offY);
-
-      var r0 = Math.floor((cg.y0 - offY) / my) - 1;
-      var r1 = Math.ceil((cg.y1 - offY) / my) + 1;
-      var kSpan = Math.ceil((cg.x1 - cg.x0) / mx) + 3;
-      /* trava de sanidade: peça minúscula em ambiente grande geraria
-         milhões de células e travaria o navegador */
-      var estim = (r1 - r0 + 1) * (kSpan + 2);
-      if (estim > 60000) {
-        return { ok: false, motivo: "São " + Math.round(estim / 1000) + " mil peças nesse ambiente — confira a dimensão da peça (está em metros)." };
-      }
-
-      var pecas = [], inteiras = 0, recortes = 0, bolachas = 0, rentes = 0;
-      var areaAssentada = 0, menorRecorte = Infinity, areaCel = pl * pc;
-      var tolA = areaCel * 1e-4;
-
-      for (var r = r0; r <= r1; r++) {
-        var desl = defas ? (((r * defas) % 1) + 1) % 1 : 0;
-        var baseX = offX + desl * mx;
-        var k0 = Math.floor((cg.x0 - baseX) / mx) - 1;
-        for (var k = k0; k <= k0 + kSpan; k++) {
-          var x = baseX + k * mx, y = offY + r * my;
-          var cel = ret(x, y, pl, pc);
-          var pg = recortar(ambG, cel);
-          if (pg.length < 3) continue;
-          var aBruta = area(pg);
-          if (aBruta <= tolA) continue;
-
-          var pw = ang ? girar(pg, ang, cx, cy) : pg;
-
-          /* vão descontado: a interseção com cada abertura sai da área.
-             Aberturas sobrepostas contariam duas vezes — o motor avisa
-             em vez de somar errado calado. */
-          var aVao = vaos.length ? uniaoVaos(pw, vaos) : 0;
-          if (furos.length) {
-            var celW = ang ? girar(cel, ang, cx, cy) : cel;
-            for (var fi = 0; fi < furos.length; fi++) {
-              var ifu = recortar(furos[fi], celW);
-              if (ifu.length >= 3) aVao += area(ifu);
-            }
-          }
-          if (aVao > aBruta) aVao = aBruta;
-          var aLiq = aBruta - aVao;
-          if (aLiq <= tolA) continue;      /* peça inteiramente dentro do vão: não existe */
-
-          var bg = caixa(pg);
-          var cortada = Math.abs(aBruta - areaCel) > tolA || aVao > tolA;
-          var menorLado = Math.min(bg.l, bg.c);
-          var bolacha = false, rente = false;
-          if (cortada) {
-            recortes++;
-            /* recorte causado por ABERTURA é inevitável — não conta como
-               bolacha, senão o otimizador passa a fugir das portas */
-            if (aVao <= tolA && menorLado < recMin - 1e-6) { bolacha = true; bolachas++; }
-            /* corte rente: sobrou quase a peça inteira, o que sai é lasca */
-            if (aVao <= tolA && !bolacha &&
-                ((bg.l > pl * RENTE && bg.l < pl - 1e-6) || (bg.c > pc * RENTE && bg.c < pc - 1e-6))) {
-              rente = true; rentes++;
-            }
-            if (aVao <= tolA && menorLado < menorRecorte) menorRecorte = menorLado;
-          } else {
-            inteiras++;
-          }
-          areaAssentada += aLiq;
-
-          pecas.push({
-            i: pecas.length, linha: r, coluna: k,
-            poli: pw.map(function (q) { return [r4(q[0]), r4(q[1])]; }),
-            x: r4(x), y: r4(y),
-            inteira: !cortada, bolacha: bolacha, rente: rente, comVao: aVao > tolA,
-            corteL: r4(bg.l), corteC: r4(bg.c),
-            area: r4(aLiq)
-          });
-        }
-      }
-
-      if (menorRecorte === Infinity) menorRecorte = null;
-
-      /* larguras das faixas de borda — é o que o assentador olha */
-      var bordas = this._bordas(cg, offX, offY, mx, my, pl, pc);
-
-      /* TRÊS áreas, e confundi-las é o erro que infla ou enxuga o
-         orçamento inteiro:
-         · areaAmbiente — o piso, cru;
-         · areaCoberta  — o piso menos os vãos. É ESTA que se mede no
-           SINAPI, é sobre ela que se calcula colante e rejunte, e é ela
-           que entra na planilha em m²;
-         · areaCeramica — só a face das peças. É menor que a coberta
-           porque a junta não é cerâmica. Serve para conferir o desenho,
-           nunca para orçar. */
-      var areaVaoTotal = uniaoVaos(amb, vaos);
-      var areaFuros = 0;
-      for (var fk = 0; fk < furos.length; fk++) areaFuros += area(furos[fk]);
-      areaVaoTotal += areaFuros;
-      var somaSolta = areaFuros;
-      for (var vj = 0; vj < vaos.length; vj++) {
-        var ivAmb = recortar(amb, vaos[vj]);
-        if (ivAmb.length >= 3) somaSolta += area(ivAmb);
-      }
-      var avisosPag = [];
-      if (somaSolta - areaVaoTotal > 1e-4) {
-        avisosPag.push("Há vãos sobrepostos: " + (Math.round((somaSolta - areaVaoTotal) * 100) / 100) +
-          " m² aparecem em mais de um. A área comum foi contada UMA vez — junte os vãos num só para o desenho ficar claro.");
-      }
-      var areaCoberta = Math.max(0, areaAmb - areaVaoTotal);
-
-      return {
-        ok: true,
-        ambiente: amb, areaAmbiente: r4(areaAmb),
-        areaVaos: r4(areaVaoTotal), areaCoberta: r4(areaCoberta),
-        areaCeramica: r4(areaAssentada),
-        /* nome antigo mantido para não quebrar quem já lia daqui */
-        areaAssentada: r4(areaAssentada),
-        peca: { l: r3(pl), c: r3(pc) }, junta: r4(j),
-        assentamento: as.id, assentamentoRotulo: as.rotulo, notaAssentamento: as.nota,
-        defasagem: defas, angulo: angGrau,
-        offX: r4(offX), offY: r4(offY),
-        pecas: pecas, total: pecas.length,
-        inteiras: inteiras, recortes: recortes, bolachas: bolachas, rentes: rentes,
-        menorRecorte: menorRecorte != null ? r3(menorRecorte) : null,
-        recorteMin: r3(recMin), fracaoRente: RENTE,
-        bordas: bordas,
-        vaos: (opts.vaos || []).slice(),
-        furos: furos, areaFuros: r4(areaFuros),
-        avisos: avisosPag
-      };
-    },
-
-    /* A NOTA de uma paginação — a MESMA régua da varredura (melhorPartida).
-       Exposta para quem monta uma estratégia a mais (a peça inteira na
-       porta, no BIM) poder ser comparada com as três sem uma régua nova,
-       que deixaria a "mais eficiente" da tela divergir da do motor. */
-    _nota: function (res, pl, pc) {
-      if (!res || !res.ok) return -1e9;
-      var menor = res.menorRecorte == null ? Math.min(pl, pc) : res.menorRecorte;
-      var b = res.bordas || { x: { inicio: 0, fim: 0 }, y: { inicio: 0, fim: 0 } };
-      var assim = Math.abs(b.x.inicio - b.x.fim) + Math.abs(b.y.inicio - b.y.fim);
-      /* as duas bolachas pesam igual: o recorte fino e o corte rente.
-         Sem a segunda, a varredura ADORA a borda de 59,7 cm — o maior
-         "menor recorte" possível — e manda o assentador tirar 3 mm de
-         cada peça de borda. */
-      return menor * 1000 - res.bolachas * 10000 - (res.rentes || 0) * 10000 + res.inteiras * 0.5 - assim * 60;
-    },
-    notaDe: function (res, peca) {
-      if (!res || !res.ok) return -1e9;
-      var pe = peca || res.peca || {};
-      return this._nota(res, num(pe.l), num(pe.c));
-    },
-
-    /* ----------------------------------------------------------------
-     * NOTA RÁPIDA — o atalho que faz a varredura caber num teclado.
-     *
-     * Pontua uma partida sem montar peça nenhuma: só as quatro faixas de
-     * borda da caixa envolvente, que é o que decide a paginação. Usa os
-     * MESMOS pesos da nota completa, para o ranking não divergir.
-     * É aproximação para ambiente em L e para 45° — por isso os
-     * finalistas ainda passam pelo motor de verdade.
-     * ---------------------------------------------------------------- */
-    _notaRapida: function (cg, offX, offY, mx, my, pl, pc, recMin) {
-      var b = this._bordas(cg, offX, offY, mx, my, pl, pc);
-      var faixas = [
-        { v: b.x.inicio, p: pl }, { v: b.x.fim, p: pl },
-        { v: b.y.inicio, p: pc }, { v: b.y.fim, p: pc }
-      ];
-      var menor = Math.min(pl, pc), bol = 0, ren = 0, i;
-      for (i = 0; i < faixas.length; i++) {
-        var v = faixas[i].v, p = faixas[i].p;
-        if (v <= 1e-6) continue;                 /* borda fecha exata: sem recorte */
-        if (v < recMin - 1e-6) bol++;
-        else if (v > p * RENTE && v < p - 1e-6) ren++;
-        if (v < menor) menor = v;
-      }
-      var assim = Math.abs(b.x.inicio - b.x.fim) + Math.abs(b.y.inicio - b.y.fim);
-      var inteiras = Math.max(0, b.x.cheias) * Math.max(0, b.y.cheias);
-      return menor * 1000 - bol * 10000 - ren * 10000 + inteiras * 0.5 - assim * 60;
-    },
-
-    /* ----------------------------------------------------------------
-     * A FAIXA DE BORDA — a peça que o assentador vai cortar.
-     *
-     * Cuidado com uma junta: da última peça inteira até a parede há a
-     * folga do MÓDULO, e a peça de borda é essa folga MENOS a junta.
-     * Reportar a folga é errar por 2 ou 3 mm — pouco no papel, mas o
-     * bastante para o motor chamar de "corte rente" um recorte que não
-     * é, e recusar a melhor paginação por causa disso.
-     * Devolve as duas medidas, com o nome de cada uma.
-     * ---------------------------------------------------------------- */
-    _bordas: function (cg, offX, offY, mx, my, pl, pc) {
-      function faixa(min, max, off, m, p) {
-        var j = m - p;
-        var k0 = Math.ceil((min - off) / m - 1e-9);
-        var kN = Math.floor((max - off - p) / m + 1e-9);
-        if (kN < k0) return { inicio: r3(max - min), fim: 0, cheias: 0, folgaInicio: r3(max - min), folgaFim: 0 };
-        var fi = off + k0 * m - min, ff = max - (off + kN * m + p);
-        return {
-          /* a PEÇA: a folga menos a junta, nunca negativa */
-          inicio: r3(Math.max(0, fi - (fi > 1e-9 ? j : 0))),
-          fim: r3(Math.max(0, ff - (ff > 1e-9 ? j : 0))),
-          /* a FOLGA do módulo, para quem quiser conferir a conta */
-          folgaInicio: r3(fi), folgaFim: r3(ff),
-          cheias: kN - k0 + 1
-        };
-      }
-      return {
-        x: faixa(cg.x0, cg.x1, offX, mx, pl),
-        y: faixa(cg.y0, cg.y1, offY, my, pc)
-      };
-    },
-
-    /* ----------------------------------------------------------------
-     * MELHOR PARTIDA — a varredura anti-bolacha.
-     * Duas passadas: grosseira para achar a região, fina de 1 mm para
-     * cravar. Devolve as TRÊS estratégias com número, não só a vencedora
-     * — quem assenta às vezes prefere a peça inteira na porta.
-     * ---------------------------------------------------------------- */
-    melhorPartida: function (opts) {
-      opts = opts || {};
-      var self = this;
-      var pe = opts.peca || {};
-      var pl = num(pe.l), pc = num(pe.c);
-      if (!(pl > 0) || !(pc > 0)) return { ok: false, motivo: "Informe as duas dimensões da peça." };
-      var j = opts.junta != null ? num(opts.junta) : 0.003;
-      var mx = pl + j, my = pc + j;
-      var recMin = opts.recorteMin != null ? num(opts.recorteMin) : this.recorteMinDe(pl, pc);
-
-      /* EIXO TRAVADO (fixoX / fixoY, no referencial da grade): a parede que
-         HERDA a grade do piso não escolhe onde começa na horizontal — a junta
-         vertical dela tem de cair na junta do piso. Ela só varre a altura.
-         As três estratégias continuam, mas no eixo livre. */
-      var fixoX = opts.fixoX != null && isFinite(num(opts.fixoX)) ? num(opts.fixoX) : null;
-      var fixoY = opts.fixoY != null && isFinite(num(opts.fixoY)) ? num(opts.fixoY) : null;
-      function rodar(ox, oy) {
-        var o = {}; for (var k in opts) if (Object.prototype.hasOwnProperty.call(opts, k)) o[k] = opts[k];
-        o.offX = fixoX != null ? fixoX : ox; o.offY = fixoY != null ? fixoY : oy;
-        return self.paginar(o);
-      }
-      function nota(res) { return self._nota(res, pl, pc); }
-
-      /* 1) canto: peça inteira encostada no canto do ambiente */
-      var base = rodar(0, 0);
-      if (!base.ok) return base;
-      var cbb = caixa(base.ambiente);
-      var ang = base.angulo * Math.PI / 180;
-      var cgb = ang ? caixa(girar(base.ambiente, -ang, (cbb.x0 + cbb.x1) / 2, (cbb.y0 + cbb.y1) / 2)) : cbb;
-      var canto = rodar(cgb.x0, cgb.y0);
-
-      /* 2) centralizada: sobra dividida igual nos dois lados.
-         COM a regra de bancada do assentador — mas com os DOIS limites,
-         não só um. A regra clássica é "nunca menos de meia peça na
-         borda"; aplicada sozinha ela erra feio: num ambiente de 3,00 m
-         com peça de 60 a borda dá 29,5 cm, um fio abaixo da metade, e a
-         regra tira uma fileira e devolve borda de 59,7 cm — quer dizer,
-         cortar 3 mm de uma peça de porcelanato. Ninguém faz isso: a
-         lasca quebra, lasca a borda e gasta a peça inteira.
-         Então há duas bolachas, não uma: o recorte fino (ruim de
-         assentar) e o CORTE RENTE (impossível de fazer limpo). A nota
-         de cada opção vale a borda, mas desconta para o corte rente. */
-      function centro(min, max, m, p) {
-        var vao = max - min;
-        function borda(k) { return (vao - (k * p + (k - 1) * (m - p))) / 2; }
-        function nota(b) { return b > p * RENTE ? (p - b) : b; }
-        var n = Math.floor((vao + (m - p)) / m);
-        if (n < 1) n = 1;
-        if (n > 1 && nota(borda(n - 1)) > nota(borda(n))) n--;
-        return min + borda(n);
-      }
-      var central = rodar(centro(cgb.x0, cgb.x1, mx, pl), centro(cgb.y0, cgb.y1, my, pc));
-
-      /* 3) VARREDURA.
-         A conta cara é montar as peças; a decisão só precisa das FAIXAS
-         DE BORDA, que saem por aritmética da caixa envolvente. Então a
-         varredura pontua no barato — centenas de candidatos em
-         microssegundos — e só os finalistas passam pelo motor completo.
-         Antes, cada tecla digitada disparava ~600 paginações inteiras:
-         629 ms num galpão de 30 × 20 m, com a tela travando a cada
-         dígito. Agora são sete paginações, sempre. */
-      var passos = fixoX != null ? 1 : Math.max(12, Math.min(60, Math.round(mx / 0.005)));
-      var passosY = fixoY != null ? 1 : Math.max(12, Math.min(60, Math.round(my / 0.005)));
-      var cands = [];
-      for (var a = 0; a < passos; a++) {
-        for (var b = 0; b < passosY; b++) {
-          var ox = fixoX != null ? fixoX : cgb.x0 + (a / passos) * mx, oy = fixoY != null ? fixoY : cgb.y0 + (b / passosY) * my;
-          cands.push({ x: ox, y: oy, n: self._notaRapida(cgb, ox, oy, mx, my, pl, pc, recMin) });
-        }
-      }
-      cands.sort(function (p, q) { return q.n - p.n; });
-
-      /* Os finalistas passam pelo motor de verdade: em ambiente em L ou a
-         45° a caixa envolvente é aproximação, e quem decide é a paginação
-         completa — nunca o atalho. */
-      var melhor = null, melhorNota = -Infinity;
-      var FINALISTAS = 5;
-      for (var f = 0; f < Math.min(FINALISTAS, cands.length); f++) {
-        var rf = rodar(cands[f].x, cands[f].y), nf = nota(rf);
-        if (nf > melhorNota) { melhorNota = nf; melhor = rf; }
-      }
-
-      var ops = [
-        { id: "canto", rotulo: "Peça inteira no canto", res: canto, nota: nota(canto),
-          quando: "Mais rápido de assentar e é o que o pedreiro faz sozinho. Só serve quando a sobra já cai grande." },
-        { id: "central", rotulo: "Centralizada", res: central, nota: nota(central),
-          quando: "Recorte igual dos dois lados. É a escolha de projeto quando o ambiente é visto de frente — banheiro, hall." },
-        { id: "otimizada", rotulo: "Otimizada (menor recorte máximo)", res: melhor, nota: melhorNota,
-          quando: "A varredura: empurra a grade até o menor recorte ficar o maior possível." }
-      ].filter(function (o) { return o.res && o.res.ok; });
-
-      ops.sort(function (a, b) { return b.nota - a.nota; });
-      return { ok: true, escolhida: ops[0], opcoes: ops };
-    },
-
-    /* ----------------------------------------------------------------
-     * QUANTITATIVO — quantas caixas comprar.
-     *
-     * Recorte NÃO é peça perdida por definição: o assentador tira o
-     * outro lado do mesmo pedaço. Mas nem todo mundo faz isso, e quem
-     * compra pelo número otimista fica sem material no meio da obra.
-     * Por isso saem os DOIS números, com o nome de cada um.
-     * ---------------------------------------------------------------- */
-    quantitativo: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return { ok: false, motivo: "Pagine antes de contar." };
-      var pl = res.peca.l, pc = res.peca.c, areaPeca = pl * pc;
-      var serra = opts.serra != null ? num(opts.serra) : this.SERRA;
-      var girar = !!opts.girarRecorte;
-      var reserva = opts.reserva != null ? num(opts.reserva) : 0;
-
-      /* agrupa os recortes por medida (5 mm de tolerância) */
-      var grupos = {}, nRec = 0;
-      res.pecas.forEach(function (p) {
-        if (p.inteira) return;
-        nRec++;
-        /* 1 cm de tolerância, não 5 mm: as duas faixas de borda de um
-           ambiente saem com 288 e 297 mm, e ninguém na bancada corta
-           duas medidas diferentes por causa de 9 mm — corta 29 e pronto.
-           Separar em dois grupos fazia o aproveitamento parecer inútil. */
-        var a = Math.round(p.corteL * 100) / 100, b = Math.round(p.corteC * 100) / 100;
-        var ch = a + "x" + b;
-        if (!grupos[ch]) grupos[ch] = { l: a, c: b, qtd: 0 };
-        grupos[ch].qtd++;
-      });
-
-      var lista = [], pecasParaRecorte = 0;
-      for (var ch in grupos) {
-        if (!Object.prototype.hasOwnProperty.call(grupos, ch)) continue;
-        var g = grupos[ch];
-        function cabem(w, h) {
-          var nx = Math.floor((pl + serra) / (w + serra) + 1e-9);
-          var ny = Math.floor((pc + serra) / (h + serra) + 1e-9);
-          return Math.max(0, nx) * Math.max(0, ny);
-        }
-        var porPeca = cabem(g.l, g.c);
-        if (girar) porPeca = Math.max(porPeca, cabem(g.c, g.l));
-        if (porPeca < 1) porPeca = 1;
-        var gasta = Math.ceil(g.qtd / porPeca);
-        pecasParaRecorte += gasta;
-        lista.push({
-          l: r3(g.l), c: r3(g.c), qtd: g.qtd, porPeca: porPeca, pecas: gasta,
-          rotulo: Math.round(g.l * 100) + " × " + Math.round(g.c * 100) + " cm"
-        });
-      }
-      lista.sort(function (a, b) { return b.qtd - a.qtd; });
-
-      var comAprov = res.inteiras + pecasParaRecorte;
-      var semAprov = res.inteiras + nRec;
-      function comReserva(n) { return Math.ceil(n * (1 + reserva / 100)); }
-
-      /* PERDA — contra o quê?
-         A caixa de piso é vendida em m² de FACE (0,60 × 0,60 = 0,36 m²
-         por peça). A junta não é cerâmica: um piso de 12 m² com junta de
-         3 mm precisa de ~11,88 m² de face. Medir a perda contra os 12 m²
-         do piso devolve perda NEGATIVA num ambiente perfeitamente modular
-         — "perda de −1 %", que não quer dizer nada e destrói a confiança
-         no resto da tabela.
-         A referência certa é a face REALMENTE ASSENTADA. Aí a perda é o
-         que sobra da caixa: nunca negativa, e é o número que o lojista e
-         o mestre de obras entendem. A área do piso continua ali ao lado,
-         com o nome dela, porque é ela que vai para a planilha em m². */
-      var areaCob = res.areaCoberta != null ? res.areaCoberta : res.areaAssentada;
-      var areaCer = res.areaCeramica != null ? res.areaCeramica : res.areaAssentada;
-      function perda(n) {
-        if (!(areaCer > 0)) return 0;
-        return Math.round((n * areaPeca - areaCer) / areaCer * 1000) / 10;
-      }
-
-      /* RODAPÉ: as tiras saem da MESMA peça de piso, e ninguém pede
-         rodapé em separado quando ele é recortado do próprio porcelanato.
-         Ficar fora da linha "peças a comprar" faz o pedido sair curto e
-         o lote não bater — e lote diferente é tom diferente. */
-      var rod = opts.rodape && opts.rodape.ok ? opts.rodape : null;
-      var pecasRodape = 0;
-      if (rod && rod.metros > 0 && rod.tirasPorPeca > 0) {
-        var tirasNec = Math.ceil(rod.metros / Math.max(pl, pc));
-        pecasRodape = Math.ceil(tirasNec / rod.tirasPorPeca);
-      }
-
-      return {
-        ok: true,
-        areaPeca: r4(areaPeca),
-        /* os dois números, com o nome de cada um */
-        areaCoberta: r4(areaCob), areaCeramica: r4(areaCer),
-        areaLiquida: r4(areaCob),          /* nome antigo = área do piso */
-        inteiras: res.inteiras, recortes: nRec,
-        rodapePecas: pecasRodape,
-        comAproveitamento: { pecas: comReserva(comAprov) + pecasRodape, piso: comReserva(comAprov),
-          m2: r3((comReserva(comAprov) + pecasRodape) * areaPeca), perdaPct: perda(comReserva(comAprov)),
-          rotulo: "com aproveitamento de recorte", nota: "assume que o assentador tira o outro lado do mesmo pedaço — é estimativa de bancada, não garantia" },
-        semAproveitamento: { pecas: comReserva(semAprov) + pecasRodape, piso: comReserva(semAprov),
-          m2: r3((comReserva(semAprov) + pecasRodape) * areaPeca), perdaPct: perda(comReserva(semAprov)),
-          rotulo: "cada recorte gasta uma peça", nota: "é o número seguro para comprar; sobra material, não falta" },
-        reservaPct: reserva,
-        grupos: lista,
-        serra: r3(serra),
-        notaPerda: "a perda é medida contra a cerâmica assentada (" + r3(areaCer) +
-          " m² de face), não contra o piso (" + r3(areaCob) + " m²): a junta não é cerâmica"
-      };
-    },
-
-    /* ---- rejunte: geometria da junta, não chute -------------------- */
-    rejunte: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return { ok: false, motivo: "Pagine antes de contar." };
-      var pl = res.peca.l, pc = res.peca.c, j = res.junta;
-      var esp = opts.espessura != null ? num(opts.espessura) : 0.009;
-      var dens = opts.densidade != null ? num(opts.densidade) : DENS_REJUNTE;
-      if (!(j > 0)) return { ok: true, kgM2: 0, kg: 0, nota: "Junta zero: assentamento sem rejunte (junta seca)." };
-      var volM2 = (pl + pc) * j * esp / (pl * pc);      /* m³ por m² */
-      var kgM2 = volM2 * dens;
-      var A = res.areaCoberta != null ? res.areaCoberta : res.areaAssentada;
-      return {
-        ok: true,
-        kgM2: Math.round(kgM2 * 1000) / 1000,
-        kg: Math.round(kgM2 * A * 100) / 100,
-        volumeM3: r4(volM2 * A),
-        espessura: r3(esp), junta: r4(j), densidade: dens,
-        formula: "(a + b) × junta × espessura ÷ (a × b) × massa específica",
-        nota: "Volume geométrico da junta. Fabricante costuma publicar de 10 a 20 % a mais, por causa da perda de aplicação e do enchimento acima do topo do rebaixo."
-      };
-    },
-
-    /* ---- argamassa colante: faixa de fabricante, com o aviso certo -- */
-    colante: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return { ok: false, motivo: "Pagine antes de contar." };
-      var maior = Math.max(res.peca.l, res.peca.c);
-      var externo = !!opts.externo;
-      /* porcelanato: a junta fina do catálogo é o indício, mas quem diz é
-         o usuário — por isso é opção, com um padrão explicável */
-      var porcelanato = opts.porcelanato != null ? !!opts.porcelanato : (maior >= 0.45 && res.junta <= 0.0035);
-      var sugerido = maior >= 0.60 ? "dupla" : (maior > 0.30 ? "8mm" : "6mm");
-      var id = opts.tipo || sugerido;
-      var t = null;
-      for (var i = 0; i < COLANTE.length; i++) if (COLANTE[i].id === id) t = COLANTE[i];
-      if (!t) t = COLANTE[1];
-      var A = res.areaCoberta != null ? res.areaCoberta : res.areaAssentada;
-      /* A CLASSE da argamassa (NBR 14081), que faltava.
-         Dizer só "5 kg/m²" e não dizer QUAL argamassa deixa o item de
-         orçamento com preço 2 a 3 vezes errado — AC-III custa muito mais
-         que AC-I — e, pior, deixa o assentador comprar a errada. A regra
-         é da absorção da peça e de onde ela vai: porcelanato (absorção
-         <= 0,5 %, grupo BIa da NBR ISO 13006) não "bebe" a água da
-         argamassa, e por isso precisa de aderência maior. */
-      var classe = "AC-I", porqueClasse = "cerâmica de absorção normal, em área interna seca";
-      if (externo) { classe = "AC-III"; porqueClasse = "área externa, fachada ou piso sobre piso — exposição a sol, chuva e movimentação"; }
-      else if (maior >= 0.60) { classe = "AC-III"; porqueClasse = "peça de grande formato (" + Math.round(maior * 100) + " cm): o peso próprio exige aderência de AC-III"; }
-      else if (porcelanato) { classe = "AC-II"; porqueClasse = "porcelanato (absorção <= 0,5 %) não absorve a água da argamassa — AC-I não adere"; }
-      else if (opts.areaUmida) { classe = "AC-II"; porqueClasse = "área molhada (box, cozinha, área de serviço)"; }
-
-      return {
-        ok: true, tipo: t.id, rotulo: t.rotulo, uso: t.uso,
-        classe: classe, porqueClasse: porqueClasse,
-        classeFonte: "NBR 14081 classifica AC-I, AC-II e AC-III pela aderência. O enquadramento da PEÇA " +
-          "(absorção, grupo da NBR ISO 13006) vem da caixa — confira antes de fechar o preço.",
-        kgM2Min: t.min, kgM2Max: t.max,
-        kgMin: Math.round(t.min * A * 10) / 10, kgMax: Math.round(t.max * A * 10) / 10,
-        sacosMin: Math.ceil(t.min * A / 20), sacosMax: Math.ceil(t.max * A / 20),
-        sugerido: sugerido, sugeridoAplicado: id === sugerido,
-        aviso: maior >= 0.60
-          ? "Peça com lado de " + Math.round(maior * 100) + " cm: a recomendação de fabricante e das NBR 13753/13754 é DUPLA COLAGEM — argamassa também no verso da peça. Sem isso o índice de contato não fecha e a peça descola."
-          : "",
-        fonte: "faixas de ficha técnica de fabricante. A NBR 14081 classifica o produto (AC-I, AC-II, AC-III); o consumo em kg/m² é de cada fábrica — confira o saco que você comprou."
-      };
-    },
-
-    /* ----------------------------------------------------------------
-     * JUNTAS DE MOVIMENTAÇÃO — o que faltava para a prancha poder ir
-     * para a obra.
-     *
-     * O motor pagina o ambiente como um tabuleiro contínuo. Piso não se
-     * executa assim: cerâmica e contrapiso se movem com a temperatura e
-     * com a retração, e sem junta o piso estufa e descola em placa. A
-     * NBR 13753 subdivide o pano — a referência corrente é 32 m² e no
-     * máximo 8 m de maior dimensão em área interna, e pano bem menor em
-     * área externa, onde a insolação é direta.
-     *
-     * Aqui isso é CONFERÊNCIA, não desenho automático: o motor diz
-     * quantos panos são necessários e quantos metros de junta, e o
-     * projetista decide onde passar cada uma. Os limites são editáveis
-     * porque quem manda é a ficha do produto e o projeto.
-     * ---------------------------------------------------------------- */
-    LIMITE_PANO: { interno: { area: 32, lado: 8 }, externo: { area: 20, lado: 4.5 } },
-
-    juntasMovimentacao: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return { ok: false, motivo: "Pagine antes de conferir." };
-      var externo = !!opts.externo;
-      var lim = opts.limite || (externo ? this.LIMITE_PANO.externo : this.LIMITE_PANO.interno);
-      var cb = caixa(res.ambiente);
-      var A = res.areaCoberta != null ? res.areaCoberta : res.areaAssentada;
-
-      var nx = Math.max(1, Math.ceil(cb.l / lim.lado));
-      var ny = Math.max(1, Math.ceil(cb.c / lim.lado));
-      /* e ainda pode faltar por ÁREA, mesmo com o lado dentro do limite */
-      while ((A / (nx * ny)) > lim.area + 1e-9) { if (cb.l / nx >= cb.c / ny) nx++; else ny++; }
-
-      var linhas = [];
-      var i;
-      for (i = 1; i < nx; i++) linhas.push({ eixo: "x", pos: r3(cb.x0 + cb.l * i / nx), comprimento: r3(cb.c) });
-      for (i = 1; i < ny; i++) linhas.push({ eixo: "y", pos: r3(cb.y0 + cb.c * i / ny), comprimento: r3(cb.l) });
-      var metros = 0;
-      linhas.forEach(function (l) { metros += l.comprimento; });
-
-      var perim = 0;
-      var p = res.ambiente;
-      for (i = 0; i < p.length; i++) {
-        var a = p[i], b = p[(i + 1) % p.length];
-        perim += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
-      }
-
-      return {
-        ok: true, externo: externo, limite: lim,
-        panos: nx * ny, nx: nx, ny: ny,
-        areaPorPano: r3(A / (nx * ny)),
-        linhas: linhas, metros: r3(metros),
-        dessolidarizacao: r3(perim),
-        precisa: linhas.length > 0,
-        nota: linhas.length
-          ? "Este piso pede " + linhas.length + " junta(s) de movimentação (" + r3(metros) +
-            " m), dividindo em " + (nx * ny) + " panos de até " + r3(A / (nx * ny)) + " m². " +
-            "O motor NÃO desenha a paginação já dividida — escolha onde passar cada junta e pagine cada pano."
-          : "O pano cabe dentro do limite: não precisa de junta de movimentação no meio.",
-        sempre: "Junta de DESSOLIDARIZAÇÃO no perímetro (" + r3(perim) + " m) é sempre necessária, " +
-                "no encontro com parede, pilar e soleira — o rodapé costuma escondê-la.",
-        fonte: "limites de referência da NBR 13753 (interno) e da prática de área externa. " +
-               "Confira a ficha do produto e o projeto: quem manda são eles."
-      };
-    },
-
-    /* ---- rodapé: perímetro menos as portas ------------------------- */
-    rodape: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return { ok: false, motivo: "Pagine antes de contar." };
-      var p = res.ambiente, per = 0;
-      for (var i = 0; i < p.length; i++) {
-        var a = p[i], b = p[(i + 1) % p.length];
-        per += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
-      }
-      var portas = num(opts.portas);
-      var largPorta = opts.larguraPorta != null ? num(opts.larguraPorta) : 0.80;
-      var desconto = portas * largPorta;
-      var util = Math.max(0, per - desconto);
-      var altura = opts.altura != null ? num(opts.altura) : 0.07;
-      var barra = opts.barra != null ? num(opts.barra) : res.peca.c;
-      return {
-        ok: true, perimetro: r3(per), portas: portas, desconto: r3(desconto),
-        metros: r3(util), altura: r3(altura), barra: r3(barra),
-        barras: barra > 0 ? Math.ceil(util / barra) : 0,
-        /* rodapé recortado da mesma peça: quantas tiras saem de uma */
-        tirasPorPeca: altura > 0 ? Math.floor((res.peca.l + this.SERRA) / (altura + this.SERRA)) : 0,
-        nota: "Rodapé cortado da própria peça de piso: cada peça rende as tiras acima. Metragem já descontada das portas."
-      };
-    },
-
-    /* ----------------------------------------------------------------
-     * DESENHO — a prancha que vai para a obra.
-     * SVG puro: imprime, entra no PDF e abre em qualquer lugar.
-     * ---------------------------------------------------------------- */
-    svg: function (res, opts) {
-      opts = opts || {};
-      if (!res || !res.ok) return "";
-      var larg = opts.largura || 900;
-      var mg = 46;
-      var cb = caixa(res.ambiente);
-      var esc = (larg - mg * 2) / Math.max(cb.l, 0.001);
-      var altPx = cb.c * esc + mg * 2;
-      function X(v) { return mg + (v - cb.x0) * esc; }
-      /* Y do desenho cresce para cima — menos com opts.yBaixo: a paginação de PISO do
-         modelo vem no plano (x, z) da planta baixa, em que o z desce na folha; sem
-         isto a prévia sairia espelhada em relação à planta */
-      var yBaixo = !!opts.yBaixo;
-      function Y(v) { return yBaixo ? mg + (v - cb.y0) * esc : altPx - mg - (v - cb.y0) * esc; }
-
-      var corInt = opts.corInteira || "#e8eef4";
-      var corRec = opts.corRecorte || "#f6d9b0";
-      var corBol = opts.corBolacha || "#f2b8b8";
-      var traco = opts.traco || "#334155";
-
-      var h = '<svg data-desenho="paginacao" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + larg + " " + Math.round(altPx) + '" width="100%" style="max-width:' + larg + 'px;background:#fff">';
-      h += '<defs><pattern id="pgHachB" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
-           '<line x1="0" y1="0" x2="0" y2="6" stroke="#c23a3a" stroke-width="1.4"/></pattern></defs>';
-
-      /* peças */
-      res.pecas.forEach(function (p) {
-        var d = p.poli.map(function (q, i) { return (i ? "L" : "M") + r3(X(q[0])) + " " + r3(Y(q[1])); }).join(" ") + " Z";
-        var fill = p.inteira ? corInt : (p.bolacha ? corBol : corRec);
-        h += '<path d="' + d + '" fill="' + fill + '" stroke="' + traco + '" stroke-width="0.7"/>';
-        if (p.bolacha) h += '<path d="' + d + '" fill="url(#pgHachB)" opacity="0.55"/>';
-      });
-
-      /* vãos por cima — o que não recebe piso */
-      (res.vaos || []).forEach(function (v) {
-        h += '<rect x="' + r3(X(num(v.x))) + '" y="' + r3(Y(num(v.y) + num(v.c))) + '" width="' + r3(num(v.l) * esc) +
-             '" height="' + r3(num(v.c) * esc) + '" fill="#fff" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>';
-      });
-      /* ilhas (pilar solto) — também não recebem piso */
-      (res.furos || []).forEach(function (f) {
-        var df = f.map(function (q, i) { return (i ? "L" : "M") + r3(X(q[0])) + " " + r3(Y(q[1])); }).join(" ") + " Z";
-        h += '<path d="' + df + '" fill="#fff" stroke="#0f172a" stroke-width="1.4"/>';
-      });
-      /* o ponto de partida (opts.partida = [x, y]): onde a primeira peça cheia encosta */
-      if (opts.partida && opts.partida.length === 2) {
-        var px = r3(X(num(opts.partida[0]))), py = r3(Y(num(opts.partida[1])));
-        h += '<g data-pag-partida="1"><circle cx="' + px + '" cy="' + py + '" r="6" fill="none" stroke="#1a6cb5" stroke-width="2"/>' +
-             '<line x1="' + (px - 10) + '" y1="' + py + '" x2="' + (px + 10) + '" y2="' + py + '" stroke="#1a6cb5" stroke-width="1.4"/>' +
-             '<line x1="' + px + '" y1="' + (py - 10) + '" x2="' + px + '" y2="' + (py + 10) + '" stroke="#1a6cb5" stroke-width="1.4"/></g>';
-      }
-
-      /* contorno do ambiente */
-      var dAmb = res.ambiente.map(function (q, i) { return (i ? "L" : "M") + r3(X(q[0])) + " " + r3(Y(q[1])); }).join(" ") + " Z";
-      h += '<path d="' + dAmb + '" fill="none" stroke="#0f172a" stroke-width="2.2"/>';
-      /* as juntas do PISO que chegam na base desta face (a parede que herda o piso):
-         a seta tem de cair na junta vertical da parede — é a conferência no olho */
-      if (opts.marcasBase && opts.marcasBase.length) {
-        var yb = Y(cb.y0);
-        h += '<g data-pag-marcas="' + opts.marcasBase.length + '">';
-        opts.marcasBase.forEach(function (sx) { var xx = r3(X(num(sx))); h += '<path d="M' + xx + " " + r3(yb + 2) + ' l-4 9 h8 z" fill="#0f766e"/>'; });
-        h += '<text x="' + (larg - mg) + '" y="' + (mg - 22) + '" text-anchor="end" font-family="Arial" font-size="11.5" fill="#0f766e">▲ junta do piso na base da parede</text></g>';
-      }
-
-      /* cotas gerais */
-      var yc = altPx - mg + 22, xc = mg - 26;
-      h += '<line x1="' + X(cb.x0) + '" y1="' + yc + '" x2="' + X(cb.x1) + '" y2="' + yc + '" stroke="#0f172a" stroke-width="1"/>';
-      h += '<text x="' + ((X(cb.x0) + X(cb.x1)) / 2) + '" y="' + (yc - 5) + '" text-anchor="middle" font-family="Arial" font-size="12" fill="#0f172a">' +
-           cb.l.toFixed(2).replace(".", ",") + " m</text>";
-      h += '<line x1="' + xc + '" y1="' + Y(cb.y0) + '" x2="' + xc + '" y2="' + Y(cb.y1) + '" stroke="#0f172a" stroke-width="1"/>';
-      h += '<text x="' + (xc - 4) + '" y="' + ((Y(cb.y0) + Y(cb.y1)) / 2) + '" text-anchor="middle" font-family="Arial" font-size="12" fill="#0f172a" transform="rotate(-90 ' +
-           (xc - 4) + " " + ((Y(cb.y0) + Y(cb.y1)) / 2) + ')">' + cb.c.toFixed(2).replace(".", ",") + " m</text>";
-
-      /* faixas de borda: o número que decide a paginação */
-      if (res.bordas) {
-        h += '<text x="' + mg + '" y="' + (mg - 22) + '" font-family="Arial" font-size="11.5" fill="#475569">' +
-             "faixa de borda — X: " + Math.round(res.bordas.x.inicio * 1000) + " / " + Math.round(res.bordas.x.fim * 1000) +
-             " mm · Y: " + Math.round(res.bordas.y.inicio * 1000) + " / " + Math.round(res.bordas.y.fim * 1000) + " mm</text>";
-      }
-      h += '<text x="' + mg + '" y="' + (mg - 8) + '" font-family="Arial" font-size="12.5" fill="#0f172a">' +
-           res.inteiras + " inteiras · " + res.recortes + " recortes" +
-           (res.bolachas ? " · " + res.bolachas + " abaixo de " + Math.round(res.recorteMin * 100) + " cm" : " · nenhum recorte fino") +
-           (res.rentes ? " · " + res.rentes + " corte(s) rente(s)" : "") +
-           " · " + res.assentamentoRotulo + "</text>";
-      h += "</svg>";
-      return h;
-    },
-
-    /* utilidades expostas para quem desenha e para os testes */
-    _geo: { area: area, recortar: recortar, ret: ret, caixa: caixa, girar: girar, ccw: ccw }
-  };
-
-  global.Paginacao = Paginacao;
-  if (typeof module !== "undefined" && module.exports) module.exports = Paginacao;
+/*RA:88c64dbc91bf1c1ecedb2e2c826e171b:30f8e0222e182fb2d7b3caa4a6304e54*/
+(function (a) {
+"use strict";
+function b(v) {
+if (v == null) return 0;
+if (typeof v === "number") return isFinite(v) ? v : 0;
+var w = String(v).trim();
+if (w.indexOf(",") >= 0) w = w.replace(/\./g, "").replace(",", ".");
+return parseFloat(w) || 0;
+}
+function c(v) { return Math.round(b(v) * 1000) / 1000; }
+function d(v) { return Math.round(b(v) * 10000) / 10000; }
+var e = 1e-9;
+var f = 0.92;
+function g(v) {
+var w = 0;
+for (var x = 0; x < v.length; x++) {
+var y = v[x], z = v[(x + 1) % v.length];
+w += y[0] * z[1] - z[0] * y[1];
+}
+return w / 2;
+}
+function h(v) { return Math.abs(g(v)); }
+function i(v, w, x) { return (w[0] - v[0]) * (x[1] - v[1]) - (w[1] - v[1]) * (x[0] - v[0]); }
+function j(v, w, x, y) {
+var z = w[0] - v[0], A = w[1] - v[1];
+var B = y[0] - x[0], C = y[1] - x[1];
+var D = z * C - A * B;
+if (Math.abs(D) < 1e-15) return [w[0], w[1]];
+var E = ((x[0] - v[0]) * C - (x[1] - v[1]) * B) / D;
+return [v[0] + E * z, v[1] + E * A];
+}
+function k(v, w) {
+var x = v.slice();
+for (var y = 0; y < w.length; y++) {
+if (!x.length) return [];
+var z = w[y], A = w[(y + 1) % w.length];
+var B = x; x = [];
+var C = B[B.length - 1];
+for (var D = 0; D < B.length; D++) {
+var E = B[D];
+var F = i(z, A, E) >= -1e-12;
+var G = i(z, A, C) >= -1e-12;
+if (F) {
+if (!G) x.push(j(C, E, z, A));
+x.push(E);
+} else if (G) {
+x.push(j(C, E, z, A));
+}
+C = E;
+}
+}
+return x;
+}
+function l(v, w, x, y) { return [[v, w], [v + x, w], [v + x, w + y], [v, w + y]]; }
+function m(v) {
+if (!v || !v.length) return null;
+var w = v[0][0], x = w, y = v[0][1], z = y;
+for (var A = 1; A < v.length; A++) {
+if (v[A][0] < w) w = v[A][0];
+if (v[A][0] > x) x = v[A][0];
+if (v[A][1] < y) y = v[A][1];
+if (v[A][1] > z) z = v[A][1];
+}
+return { x0: w, y0: y, x1: x, y1: z, l: x - w, c: z - y };
+}
+function n(v, w, x, y) {
+var z = Math.cos(w), A = Math.sin(w);
+return v.map(function (B) {
+var C = B[0] - x, D = B[1] - y;
+return [x + C * z - D * A, y + C * A + D * z];
+});
+}
+function o(v) { return g(v) < 0 ? v.slice().reverse() : v; }
+function p(v, w) {
+if (!w || !w.length) return 0;
+var x = [], y = [], z, A;
+for (z = 0; z < w.length; z++) {
+x.push(w[z][0][0]); x.push(w[z][1][0]);
+y.push(w[z][0][1]); y.push(w[z][2][1]);
+}
+function B(L, M) { return L - M; }
+x.sort(B); y.sort(B);
+var C = 0;
+for (z = 0; z < x.length - 1; z++) {
+var D = x[z + 1] - x[z];
+if (D <= 1e-9) continue;
+for (A = 0; A < y.length - 1; A++) {
+var E = y[A + 1] - y[A];
+if (E <= 1e-9) continue;
+var F = x[z] + D / 2, G = y[A] + E / 2, H = false;
+for (var I = 0; I < w.length; I++) {
+var J = w[I];
+if (F > J[0][0] && F < J[1][0] && G > J[0][1] && G < J[2][1]) { H = true; break; }
+}
+if (!H) continue;
+var K = k(v, l(x[z], y[A], D, E));
+if (K.length >= 3) C += h(K);
+}
+}
+return C;
+}
+var q = [
+{ id: "60x60", rotulo: "60 × 60 cm", l: 0.60, c: 0.60, esp: 0.009, junta: 0.002, uso: "porcelanato — o mais vendido" },
+{ id: "80x80", rotulo: "80 × 80 cm", l: 0.80, c: 0.80, esp: 0.010, junta: 0.002, uso: "porcelanato grande formato" },
+{ id: "120x120", rotulo: "120 × 120 cm", l: 1.20, c: 1.20, esp: 0.011, junta: 0.002, uso: "grande formato — exige dupla colagem" },
+{ id: "20x120", rotulo: "20 × 120 cm", l: 0.20, c: 1.20, esp: 0.009, junta: 0.002, uso: "réguas amadeiradas" },
+{ id: "15x90", rotulo: "15 × 90 cm", l: 0.15, c: 0.90, esp: 0.009, junta: 0.002, uso: "réguas amadeiradas estreitas" },
+{ id: "45x45", rotulo: "45 × 45 cm", l: 0.45, c: 0.45, esp: 0.008, junta: 0.003, uso: "cerâmica de piso popular" },
+{ id: "32x57", rotulo: "32 × 57 cm", l: 0.32, c: 0.57, esp: 0.007, junta: 0.003, uso: "azulejo de parede" },
+{ id: "30x60", rotulo: "30 × 60 cm", l: 0.30, c: 0.60, esp: 0.008, junta: 0.002, uso: "revestimento de parede" },
+{ id: "10x10", rotulo: "10 × 10 cm", l: 0.10, c: 0.10, esp: 0.006, junta: 0.003, uso: "pastilha / azulejo pequeno" }
+];
+var r = [
+{ id: "reto", rotulo: "Reto (junta alinhada)", defasagem: 0, angulo: 0, nota: "Junta corrida nas duas direções. É o mais usado e o que mais denuncia parede fora de esquadro." },
+{ id: "amarr-1-2", rotulo: "Amarração 1/2", defasagem: 0.5, angulo: 0, nota: "Cada fiada desloca meia peça. Some o desalinho e é o padrão de régua amadeirada — mas em peça grande pode empenar a junta (efeito de arqueamento)." },
+{ id: "amarr-1-3", rotulo: "Amarração 1/3", defasagem: 1 / 3, angulo: 0, nota: "Deslocamento de um terço. É o recomendado para peça acima de 60 cm, justamente por causa do arqueamento." },
+{ id: "diagonal", rotulo: "Diagonal 45°", defasagem: 0, angulo: 45, nota: "Grade girada 45°. Aumenta o recorte de borda (todo o perímetro vira triângulo) e o consumo — conte com perda maior." }
+];
+var s = [
+{ id: "6mm", rotulo: "Desempenadeira 6 mm", min: 3.5, max: 5.0, uso: "peça até 30 × 30 cm, colagem simples" },
+{ id: "8mm", rotulo: "Desempenadeira 8 mm", min: 4.5, max: 6.0, uso: "peça até 60 × 60 cm, colagem simples" },
+{ id: "dupla", rotulo: "Dupla colagem", min: 7.0, max: 9.0, uso: "peça com lado >= 60 cm, fachada e área externa" }
+];
+var t = 1600;
+var u = {
+FORMATOS: q,
+ASSENTAMENTOS: r,
+COLANTE: s,
+DENS_REJUNTE: t,
+RECORTE_MIN: 0.10,
+recorteMinDe: function (v, w) {
+var x = Math.min(b(v), b(w));
+if (!(x > 0)) return this.RECORTE_MIN;
+return Math.min(this.RECORTE_MIN, Math.round(x / 3 * 1000) / 1000);
+},
+SERRA: 0.003,
+formato: function (v) {
+for (var w = 0; w < q.length; w++) if (q[w].id === v) return q[w];
+return null;
+},
+assentamento: function (v) {
+for (var w = 0; w < r.length; w++) if (r[w].id === v) return r[w];
+return null;
+},
+paginar: function (v) {
+v = v || {};
+var w = v.ambiente;
+if (!w || !w.length) {
+var x = b(v.largura), y = b(v.comprimento);
+if (!(x > 0) || !(y > 0)) return { ok: false, motivo: "Informe largura e comprimento do ambiente." };
+w = l(0, 0, x, y);
+}
+w = o(w.map(function (Ka) { return [b(Ka[0]), b(Ka[1])]; }));
+var z = h(w);
+if (!(z > 0)) return { ok: false, motivo: "O contorno do ambiente não fecha uma área." };
+var A = v.peca || {};
+var B = b(A.l), C = b(A.c);
+if (!(B > 0) || !(C > 0)) return { ok: false, motivo: "Informe as duas dimensões da peça." };
+var D = v.junta != null ? b(v.junta) : 0.003;
+if (D < 0) D = 0;
+var E = v.recorteMin != null ? b(v.recorteMin) : this.recorteMinDe(B, C);
+var F = v.assentamento || "reto";
+var G = this.assentamento(F) || r[0];
+var H = v.defasagem != null ? b(v.defasagem) : G.defasagem;
+var I = v.angulo != null ? b(v.angulo) : G.angulo;
+var J = I * Math.PI / 180;
+var K = (v.vaos || []).map(function (Ka) {
+return l(b(Ka.x), b(Ka.y), b(Ka.l), b(Ka.c));
+});
+var L = (v.furos || []).filter(function (Ka) { return Ka && Ka.length >= 3; }).map(function (Ka) {
+return Ka.map(function (La) { return [b(La[0]), b(La[1])]; });
+});
+var M = m(w);
+var N = (M.x0 + M.x1) / 2, O = (M.y0 + M.y1) / 2;
+var P = J ? n(w, -J, N, O) : w;
+var Q = m(P);
+var R = B + D, S = C + D;
+var T = b(v.offX), U = b(v.offY);
+var V = Math.floor((Q.y0 - U) / S) - 1;
+var W = Math.ceil((Q.y1 - U) / S) + 1;
+var X = Math.ceil((Q.x1 - Q.x0) / R) + 3;
+var Y = (W - V + 1) * (X + 2);
+if (Y > 60000) {
+return { ok: false, motivo: "São " + Math.round(Y / 1000) + " mil peças nesse ambiente — confira a dimensão da peça (está em metros)." };
+}
+var Z = [], _ = 0, $ = 0, aa = 0, ba = 0;
+var ca = 0, da = Infinity, ea = B * C;
+var fa = ea * 1e-4;
+for (var ga = V; ga <= W; ga++) {
+var ha = H ? (((ga * H) % 1) + 1) % 1 : 0;
+var ia = T + ha * R;
+var ja = Math.floor((Q.x0 - ia) / R) - 1;
+for (var ka = ja; ka <= ja + X; ka++) {
+var la = ia + ka * R, ma = U + ga * S;
+var na = l(la, ma, B, C);
+var oa = k(P, na);
+if (oa.length < 3) continue;
+var pa = h(oa);
+if (pa <= fa) continue;
+var qa = J ? n(oa, J, N, O) : oa;
+var ra = K.length ? p(qa, K) : 0;
+if (L.length) {
+var sa = J ? n(na, J, N, O) : na;
+for (var ta = 0; ta < L.length; ta++) {
+var ua = k(L[ta], sa);
+if (ua.length >= 3) ra += h(ua);
+}
+}
+if (ra > pa) ra = pa;
+var va = pa - ra;
+if (va <= fa) continue;
+var wa = m(oa);
+var xa = Math.abs(pa - ea) > fa || ra > fa;
+var ya = Math.min(wa.l, wa.c);
+var za = false, Aa = false;
+if (xa) {
+$++;
+if (ra <= fa && ya < E - 1e-6) { za = true; aa++; }
+if (ra <= fa && !za &&
+((wa.l > B * f && wa.l < B - 1e-6) || (wa.c > C * f && wa.c < C - 1e-6))) {
+Aa = true; ba++;
+}
+if (ra <= fa && ya < da) da = ya;
+} else {
+_++;
+}
+ca += va;
+Z.push({
+i: Z.length, linha: ga, coluna: ka,
+poli: qa.map(function (Ka) { return [d(Ka[0]), d(Ka[1])]; }),
+x: d(la), y: d(ma),
+inteira: !xa, bolacha: za, rente: Aa, comVao: ra > fa,
+corteL: d(wa.l), corteC: d(wa.c),
+area: d(va)
+});
+}
+}
+if (da === Infinity) da = null;
+var Ba = this._bordas(Q, T, U, R, S, B, C);
+var Ca = p(w, K);
+var Da = 0;
+for (var Ea = 0; Ea < L.length; Ea++) Da += h(L[Ea]);
+Ca += Da;
+var Fa = Da;
+for (var Ga = 0; Ga < K.length; Ga++) {
+var Ha = k(w, K[Ga]);
+if (Ha.length >= 3) Fa += h(Ha);
+}
+var Ia = [];
+if (Fa - Ca > 1e-4) {
+Ia.push("Há vãos sobrepostos: " + (Math.round((Fa - Ca) * 100) / 100) +
+" m² aparecem em mais de um. A área comum foi contada UMA vez — junte os vãos num só para o desenho ficar claro.");
+}
+var Ja = Math.max(0, z - Ca);
+return {
+ok: true,
+ambiente: w, areaAmbiente: d(z),
+areaVaos: d(Ca), areaCoberta: d(Ja),
+areaCeramica: d(ca),
+areaAssentada: d(ca),
+peca: { l: c(B), c: c(C) }, junta: d(D),
+assentamento: G.id, assentamentoRotulo: G.rotulo, notaAssentamento: G.nota,
+defasagem: H, angulo: I,
+offX: d(T), offY: d(U),
+pecas: Z, total: Z.length,
+inteiras: _, recortes: $, bolachas: aa, rentes: ba,
+menorRecorte: da != null ? c(da) : null,
+recorteMin: c(E), fracaoRente: f,
+bordas: Ba,
+vaos: (v.vaos || []).slice(),
+furos: L, areaFuros: d(Da),
+avisos: Ia
+};
+},
+_nota: function (v, w, x) {
+if (!v || !v.ok) return -1e9;
+var y = v.menorRecorte == null ? Math.min(w, x) : v.menorRecorte;
+var z = v.bordas || { x: { inicio: 0, fim: 0 }, y: { inicio: 0, fim: 0 } };
+var A = Math.abs(z.x.inicio - z.x.fim) + Math.abs(z.y.inicio - z.y.fim);
+return y * 1000 - v.bolachas * 10000 - (v.rentes || 0) * 10000 + v.inteiras * 0.5 - A * 60;
+},
+notaDe: function (v, w) {
+if (!v || !v.ok) return -1e9;
+var x = w || v.peca || {};
+return this._nota(v, b(x.l), b(x.c));
+},
+_notaRapida: function (v, w, x, y, z, A, B, C) {
+var D = this._bordas(v, w, x, y, z, A, B);
+var E = [
+{ v: D.x.inicio, p: A }, { v: D.x.fim, p: A },
+{ v: D.y.inicio, p: B }, { v: D.y.fim, p: B }
+];
+var F = Math.min(A, B), G = 0, H = 0, I;
+for (I = 0; I < E.length; I++) {
+var J = E[I].v, K = E[I].p;
+if (J <= 1e-6) continue;
+if (J < C - 1e-6) G++;
+else if (J > K * f && J < K - 1e-6) H++;
+if (J < F) F = J;
+}
+var L = Math.abs(D.x.inicio - D.x.fim) + Math.abs(D.y.inicio - D.y.fim);
+var M = Math.max(0, D.x.cheias) * Math.max(0, D.y.cheias);
+return F * 1000 - G * 10000 - H * 10000 + M * 0.5 - L * 60;
+},
+_bordas: function (v, w, x, y, z, A, B) {
+function C(D, E, F, G, H) {
+var I = G - H;
+var J = Math.ceil((D - F) / G - 1e-9);
+var K = Math.floor((E - F - H) / G + 1e-9);
+if (K < J) return { inicio: c(E - D), fim: 0, cheias: 0, folgaInicio: c(E - D), folgaFim: 0 };
+var L = F + J * G - D, M = E - (F + K * G + H);
+return {
+inicio: c(Math.max(0, L - (L > 1e-9 ? I : 0))),
+fim: c(Math.max(0, M - (M > 1e-9 ? I : 0))),
+folgaInicio: c(L), folgaFim: c(M),
+cheias: K - J + 1
+};
+}
+return {
+x: C(v.x0, v.x1, w, y, A),
+y: C(v.y0, v.y1, x, z, B)
+};
+},
+melhorPartida: function (v) {
+v = v || {};
+var w = this;
+var x = v.peca || {};
+var y = b(x.l), z = b(x.c);
+if (!(y > 0) || !(z > 0)) return { ok: false, motivo: "Informe as duas dimensões da peça." };
+var A = v.junta != null ? b(v.junta) : 0.003;
+var B = y + A, C = z + A;
+var D = v.recorteMin != null ? b(v.recorteMin) : this.recorteMinDe(y, z);
+var E = v.fixoX != null && isFinite(b(v.fixoX)) ? b(v.fixoX) : null;
+var F = v.fixoY != null && isFinite(b(v.fixoY)) ? b(v.fixoY) : null;
+function G(ba, ca) {
+var da = {}; for (var ea in v) if (Object.prototype.hasOwnProperty.call(v, ea)) da[ea] = v[ea];
+da.offX = E != null ? E : ba; da.offY = F != null ? F : ca;
+return w.paginar(da);
+}
+function H(ba) { return w._nota(ba, y, z); }
+var I = G(0, 0);
+if (!I.ok) return I;
+var J = m(I.ambiente);
+var K = I.angulo * Math.PI / 180;
+var L = K ? m(n(I.ambiente, -K, (J.x0 + J.x1) / 2, (J.y0 + J.y1) / 2)) : J;
+var M = G(L.x0, L.y0);
+function N(ba, ca, da, ea) {
+var fa = ca - ba;
+function ga(ja) { return (fa - (ja * ea + (ja - 1) * (da - ea))) / 2; }
+function ha(ja) { return ja > ea * f ? (ea - ja) : ja; }
+var ia = Math.floor((fa + (da - ea)) / da);
+if (ia < 1) ia = 1;
+if (ia > 1 && ha(ga(ia - 1)) > ha(ga(ia))) ia--;
+return ba + ga(ia);
+}
+var O = G(N(L.x0, L.x1, B, y), N(L.y0, L.y1, C, z));
+var P = E != null ? 1 : Math.max(12, Math.min(60, Math.round(B / 0.005)));
+var Q = F != null ? 1 : Math.max(12, Math.min(60, Math.round(C / 0.005)));
+var R = [];
+for (var S = 0; S < P; S++) {
+for (var T = 0; T < Q; T++) {
+var U = E != null ? E : L.x0 + (S / P) * B, V = F != null ? F : L.y0 + (T / Q) * C;
+R.push({ x: U, y: V, n: w._notaRapida(L, U, V, B, C, y, z, D) });
+}
+}
+R.sort(function (ba, ca) { return ca.n - ba.n; });
+var W = null, X = -Infinity;
+var Y = 5;
+for (var Z = 0; Z < Math.min(Y, R.length); Z++) {
+var _ = G(R[Z].x, R[Z].y), $ = H(_);
+if ($ > X) { X = $; W = _; }
+}
+var aa = [
+{ id: "canto", rotulo: "Peça inteira no canto", res: M, nota: H(M),
+quando: "Mais rápido de assentar e é o que o pedreiro faz sozinho. Só serve quando a sobra já cai grande." },
+{ id: "central", rotulo: "Centralizada", res: O, nota: H(O),
+quando: "Recorte igual dos dois lados. É a escolha de projeto quando o ambiente é visto de frente — banheiro, hall." },
+{ id: "otimizada", rotulo: "Otimizada (menor recorte máximo)", res: W, nota: X,
+quando: "A varredura: empurra a grade até o menor recorte ficar o maior possível." }
+].filter(function (ba) { return ba.res && ba.res.ok; });
+aa.sort(function (ba, ca) { return ca.nota - ba.nota; });
+return { ok: true, escolhida: aa[0], opcoes: aa };
+},
+quantitativo: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return { ok: false, motivo: "Pagine antes de contar." };
+var x = v.peca.l, y = v.peca.c, z = x * y;
+var A = w.serra != null ? b(w.serra) : this.SERRA;
+var B = !!w.girarRecorte;
+var C = w.reserva != null ? b(w.reserva) : 0;
+var D = {}, E = 0;
+v.pecas.forEach(function (U) {
+if (U.inteira) return;
+E++;
+var V = Math.round(U.corteL * 100) / 100, W = Math.round(U.corteC * 100) / 100;
+var X = V + "x" + W;
+if (!D[X]) D[X] = { l: V, c: W, qtd: 0 };
+D[X].qtd++;
+});
+var F = [], G = 0;
+for (var H in D) {
+if (!Object.prototype.hasOwnProperty.call(D, H)) continue;
+var I = D[H];
+function cabem(U, V) {
+var W = Math.floor((x + A) / (U + A) + 1e-9);
+var X = Math.floor((y + A) / (V + A) + 1e-9);
+return Math.max(0, W) * Math.max(0, X);
+}
+var J = cabem(I.l, I.c);
+if (B) J = Math.max(J, cabem(I.c, I.l));
+if (J < 1) J = 1;
+var K = Math.ceil(I.qtd / J);
+G += K;
+F.push({
+l: c(I.l), c: c(I.c), qtd: I.qtd, porPeca: J, pecas: K,
+rotulo: Math.round(I.l * 100) + " × " + Math.round(I.c * 100) + " cm"
+});
+}
+F.sort(function (U, V) { return V.qtd - U.qtd; });
+var L = v.inteiras + G;
+var M = v.inteiras + E;
+function N(U) { return Math.ceil(U * (1 + C / 100)); }
+var O = v.areaCoberta != null ? v.areaCoberta : v.areaAssentada;
+var P = v.areaCeramica != null ? v.areaCeramica : v.areaAssentada;
+function Q(U) {
+if (!(P > 0)) return 0;
+return Math.round((U * z - P) / P * 1000) / 10;
+}
+var R = w.rodape && w.rodape.ok ? w.rodape : null;
+var S = 0;
+if (R && R.metros > 0 && R.tirasPorPeca > 0) {
+var T = Math.ceil(R.metros / Math.max(x, y));
+S = Math.ceil(T / R.tirasPorPeca);
+}
+return {
+ok: true,
+areaPeca: d(z),
+areaCoberta: d(O), areaCeramica: d(P),
+areaLiquida: d(O),
+inteiras: v.inteiras, recortes: E,
+rodapePecas: S,
+comAproveitamento: { pecas: N(L) + S, piso: N(L),
+m2: c((N(L) + S) * z), perdaPct: Q(N(L)),
+rotulo: "com aproveitamento de recorte", nota: "assume que o assentador tira o outro lado do mesmo pedaço — é estimativa de bancada, não garantia" },
+semAproveitamento: { pecas: N(M) + S, piso: N(M),
+m2: c((N(M) + S) * z), perdaPct: Q(N(M)),
+rotulo: "cada recorte gasta uma peça", nota: "é o número seguro para comprar; sobra material, não falta" },
+reservaPct: C,
+grupos: F,
+serra: c(A),
+notaPerda: "a perda é medida contra a cerâmica assentada (" + c(P) +
+" m² de face), não contra o piso (" + c(O) + " m²): a junta não é cerâmica"
+};
+},
+rejunte: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return { ok: false, motivo: "Pagine antes de contar." };
+var x = v.peca.l, y = v.peca.c, z = v.junta;
+var A = w.espessura != null ? b(w.espessura) : 0.009;
+var B = w.densidade != null ? b(w.densidade) : t;
+if (!(z > 0)) return { ok: true, kgM2: 0, kg: 0, nota: "Junta zero: assentamento sem rejunte (junta seca)." };
+var C = (x + y) * z * A / (x * y);
+var D = C * B;
+var E = v.areaCoberta != null ? v.areaCoberta : v.areaAssentada;
+return {
+ok: true,
+kgM2: Math.round(D * 1000) / 1000,
+kg: Math.round(D * E * 100) / 100,
+volumeM3: d(C * E),
+espessura: c(A), junta: d(z), densidade: B,
+formula: "(a + b) × junta × espessura ÷ (a × b) × massa específica",
+nota: "Volume geométrico da junta. Fabricante costuma publicar de 10 a 20 % a mais, por causa da perda de aplicação e do enchimento acima do topo do rebaixo."
+};
+},
+colante: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return { ok: false, motivo: "Pagine antes de contar." };
+var x = Math.max(v.peca.l, v.peca.c);
+var y = !!w.externo;
+var z = w.porcelanato != null ? !!w.porcelanato : (x >= 0.45 && v.junta <= 0.0035);
+var A = x >= 0.60 ? "dupla" : (x > 0.30 ? "8mm" : "6mm");
+var B = w.tipo || A;
+var C = null;
+for (var D = 0; D < s.length; D++) if (s[D].id === B) C = s[D];
+if (!C) C = s[1];
+var E = v.areaCoberta != null ? v.areaCoberta : v.areaAssentada;
+var F = "AC-I", G = "cerâmica de absorção normal, em área interna seca";
+if (y) { F = "AC-III"; G = "área externa, fachada ou piso sobre piso — exposição a sol, chuva e movimentação"; }
+else if (x >= 0.60) { F = "AC-III"; G = "peça de grande formato (" + Math.round(x * 100) + " cm): o peso próprio exige aderência de AC-III"; }
+else if (z) { F = "AC-II"; G = "porcelanato (absorção <= 0,5 %) não absorve a água da argamassa — AC-I não adere"; }
+else if (w.areaUmida) { F = "AC-II"; G = "área molhada (box, cozinha, área de serviço)"; }
+return {
+ok: true, tipo: C.id, rotulo: C.rotulo, uso: C.uso,
+classe: F, porqueClasse: G,
+classeFonte: "NBR 14081 classifica AC-I, AC-II e AC-III pela aderência. O enquadramento da PEÇA " +
+"(absorção, grupo da NBR ISO 13006) vem da caixa — confira antes de fechar o preço.",
+kgM2Min: C.min, kgM2Max: C.max,
+kgMin: Math.round(C.min * E * 10) / 10, kgMax: Math.round(C.max * E * 10) / 10,
+sacosMin: Math.ceil(C.min * E / 20), sacosMax: Math.ceil(C.max * E / 20),
+sugerido: A, sugeridoAplicado: B === A,
+aviso: x >= 0.60
+? "Peça com lado de " + Math.round(x * 100) + " cm: a recomendação de fabricante e das NBR 13753/13754 é DUPLA COLAGEM — argamassa também no verso da peça. Sem isso o índice de contato não fecha e a peça descola."
+: "",
+fonte: "faixas de ficha técnica de fabricante. A NBR 14081 classifica o produto (AC-I, AC-II, AC-III); o consumo em kg/m² é de cada fábrica — confira o saco que você comprou."
+};
+},
+LIMITE_PANO: { interno: { area: 32, lado: 8 }, externo: { area: 20, lado: 4.5 } },
+juntasMovimentacao: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return { ok: false, motivo: "Pagine antes de conferir." };
+var x = !!w.externo;
+var y = w.limite || (x ? this.LIMITE_PANO.externo : this.LIMITE_PANO.interno);
+var z = m(v.ambiente);
+var A = v.areaCoberta != null ? v.areaCoberta : v.areaAssentada;
+var B = Math.max(1, Math.ceil(z.l / y.lado));
+var C = Math.max(1, Math.ceil(z.c / y.lado));
+while ((A / (B * C)) > y.area + 1e-9) { if (z.l / B >= z.c / C) B++; else C++; }
+var D = [];
+var E;
+for (E = 1; E < B; E++) D.push({ eixo: "x", pos: c(z.x0 + z.l * E / B), comprimento: c(z.c) });
+for (E = 1; E < C; E++) D.push({ eixo: "y", pos: c(z.y0 + z.c * E / C), comprimento: c(z.l) });
+var F = 0;
+D.forEach(function (K) { F += K.comprimento; });
+var G = 0;
+var H = v.ambiente;
+for (E = 0; E < H.length; E++) {
+var I = H[E], J = H[(E + 1) % H.length];
+G += Math.sqrt((J[0] - I[0]) * (J[0] - I[0]) + (J[1] - I[1]) * (J[1] - I[1]));
+}
+return {
+ok: true, externo: x, limite: y,
+panos: B * C, nx: B, ny: C,
+areaPorPano: c(A / (B * C)),
+linhas: D, metros: c(F),
+dessolidarizacao: c(G),
+precisa: D.length > 0,
+nota: D.length
+? "Este piso pede " + D.length + " junta(s) de movimentação (" + c(F) +
+" m), dividindo em " + (B * C) + " panos de até " + c(A / (B * C)) + " m². " +
+"O motor NÃO desenha a paginação já dividida — escolha onde passar cada junta e pagine cada pano."
+: "O pano cabe dentro do limite: não precisa de junta de movimentação no meio.",
+sempre: "Junta de DESSOLIDARIZAÇÃO no perímetro (" + c(G) + " m) é sempre necessária, " +
+"no encontro com parede, pilar e soleira — o rodapé costuma escondê-la.",
+fonte: "limites de referência da NBR 13753 (interno) e da prática de área externa. " +
+"Confira a ficha do produto e o projeto: quem manda são eles."
+};
+},
+rodape: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return { ok: false, motivo: "Pagine antes de contar." };
+var x = v.ambiente, y = 0;
+for (var z = 0; z < x.length; z++) {
+var A = x[z], B = x[(z + 1) % x.length];
+y += Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1]));
+}
+var C = b(w.portas);
+var D = w.larguraPorta != null ? b(w.larguraPorta) : 0.80;
+var E = C * D;
+var F = Math.max(0, y - E);
+var G = w.altura != null ? b(w.altura) : 0.07;
+var H = w.barra != null ? b(w.barra) : v.peca.c;
+return {
+ok: true, perimetro: c(y), portas: C, desconto: c(E),
+metros: c(F), altura: c(G), barra: c(H),
+barras: H > 0 ? Math.ceil(F / H) : 0,
+tirasPorPeca: G > 0 ? Math.floor((v.peca.l + this.SERRA) / (G + this.SERRA)) : 0,
+nota: "Rodapé cortado da própria peça de piso: cada peça rende as tiras acima. Metragem já descontada das portas."
+};
+},
+svg: function (v, w) {
+w = w || {};
+if (!v || !v.ok) return "";
+var x = w.largura || 900;
+var y = 46;
+var z = m(v.ambiente);
+var A = (x - y * 2) / Math.max(z.l, 0.001);
+var B = z.c * A + y * 2;
+function C(Q) { return y + (Q - z.x0) * A; }
+var D = !!w.yBaixo;
+function E(Q) { return D ? y + (Q - z.y0) * A : B - y - (Q - z.y0) * A; }
+var F = w.corInteira || "#e8eef4";
+var G = w.corRecorte || "#f6d9b0";
+var H = w.corBolacha || "#f2b8b8";
+var I = w.traco || "#334155";
+var J = '<svg data-desenho="paginacao" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + x + " " + Math.round(B) + '" width="100%" style="max-width:' + x + 'px;background:#fff">';
+J += '<defs><pattern id="pgHachB" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+'<line x1="0" y1="0" x2="0" y2="6" stroke="#c23a3a" stroke-width="1.4"/></pattern></defs>';
+v.pecas.forEach(function (Q) {
+var R = Q.poli.map(function (T, U) { return (U ? "L" : "M") + c(C(T[0])) + " " + c(E(T[1])); }).join(" ") + " Z";
+var S = Q.inteira ? F : (Q.bolacha ? H : G);
+J += '<path d="' + R + '" fill="' + S + '" stroke="' + I + '" stroke-width="0.7"/>';
+if (Q.bolacha) J += '<path d="' + R + '" fill="url(#pgHachB)" opacity="0.55"/>';
+});
+(v.vaos || []).forEach(function (Q) {
+J += '<rect x="' + c(C(b(Q.x))) + '" y="' + c(E(b(Q.y) + b(Q.c))) + '" width="' + c(b(Q.l) * A) +
+'" height="' + c(b(Q.c) * A) + '" fill="#fff" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>';
+});
+(v.furos || []).forEach(function (Q) {
+var R = Q.map(function (S, T) { return (T ? "L" : "M") + c(C(S[0])) + " " + c(E(S[1])); }).join(" ") + " Z";
+J += '<path d="' + R + '" fill="#fff" stroke="#0f172a" stroke-width="1.4"/>';
+});
+if (w.partida && w.partida.length === 2) {
+var K = c(C(b(w.partida[0]))), L = c(E(b(w.partida[1])));
+J += '<g data-pag-partida="1"><circle cx="' + K + '" cy="' + L + '" r="6" fill="none" stroke="#1a6cb5" stroke-width="2"/>' +
+'<line x1="' + (K - 10) + '" y1="' + L + '" x2="' + (K + 10) + '" y2="' + L + '" stroke="#1a6cb5" stroke-width="1.4"/>' +
+'<line x1="' + K + '" y1="' + (L - 10) + '" x2="' + K + '" y2="' + (L + 10) + '" stroke="#1a6cb5" stroke-width="1.4"/></g>';
+}
+var M = v.ambiente.map(function (Q, R) { return (R ? "L" : "M") + c(C(Q[0])) + " " + c(E(Q[1])); }).join(" ") + " Z";
+J += '<path d="' + M + '" fill="none" stroke="#0f172a" stroke-width="2.2"/>';
+if (w.marcasBase && w.marcasBase.length) {
+var N = E(z.y0);
+J += '<g data-pag-marcas="' + w.marcasBase.length + '">';
+w.marcasBase.forEach(function (Q) { var R = c(C(b(Q))); J += '<path d="M' + R + " " + c(N + 2) + ' l-4 9 h8 z" fill="#0f766e"/>'; });
+J += '<text x="' + (x - y) + '" y="' + (y - 22) + '" text-anchor="end" font-family="Arial" font-size="11.5" fill="#0f766e">▲ junta do piso na base da parede</text></g>';
+}
+var O = B - y + 22, P = y - 26;
+J += '<line x1="' + C(z.x0) + '" y1="' + O + '" x2="' + C(z.x1) + '" y2="' + O + '" stroke="#0f172a" stroke-width="1"/>';
+J += '<text x="' + ((C(z.x0) + C(z.x1)) / 2) + '" y="' + (O - 5) + '" text-anchor="middle" font-family="Arial" font-size="12" fill="#0f172a">' +
+z.l.toFixed(2).replace(".", ",") + " m</text>";
+J += '<line x1="' + P + '" y1="' + E(z.y0) + '" x2="' + P + '" y2="' + E(z.y1) + '" stroke="#0f172a" stroke-width="1"/>';
+J += '<text x="' + (P - 4) + '" y="' + ((E(z.y0) + E(z.y1)) / 2) + '" text-anchor="middle" font-family="Arial" font-size="12" fill="#0f172a" transform="rotate(-90 ' +
+(P - 4) + " " + ((E(z.y0) + E(z.y1)) / 2) + ')">' + z.c.toFixed(2).replace(".", ",") + " m</text>";
+if (v.bordas) {
+J += '<text x="' + y + '" y="' + (y - 22) + '" font-family="Arial" font-size="11.5" fill="#475569">' +
+"faixa de borda — X: " + Math.round(v.bordas.x.inicio * 1000) + " / " + Math.round(v.bordas.x.fim * 1000) +
+" mm · Y: " + Math.round(v.bordas.y.inicio * 1000) + " / " + Math.round(v.bordas.y.fim * 1000) + " mm</text>";
+}
+J += '<text x="' + y + '" y="' + (y - 8) + '" font-family="Arial" font-size="12.5" fill="#0f172a">' +
+v.inteiras + " inteiras · " + v.recortes + " recortes" +
+(v.bolachas ? " · " + v.bolachas + " abaixo de " + Math.round(v.recorteMin * 100) + " cm" : " · nenhum recorte fino") +
+(v.rentes ? " · " + v.rentes + " corte(s) rente(s)" : "") +
+" · " + v.assentamentoRotulo + "</text>";
+J += "</svg>";
+return J;
+},
+_geo: { area: h, recortar: k, ret: l, caixa: m, girar: n, ccw: o }
+};
+a.Paginacao = u;
+if (typeof module !== "undefined" && module.exports) module.exports = u;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

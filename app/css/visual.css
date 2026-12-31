@@ -1,35 +1,9 @@
-/* =====================================================================
- * visual.css — CARA NOVA DO ORÇAPRO (prévia `?previa=visual`, 07/10/2026)
- *
- * O QUE É: o sistema inteiro na identidade NativBIM aprovada em 23/12/2026
- * (marinho e azul de ação, Bricolage nos títulos, IBM Plex no texto, vidro e aurora nas
- * superfícies escuras). Pedido do Rogério — tarefas a11/a12/b01 da Central de
- * Crescimento; base: AUDITORIA-DESIGN-SYSTEM.md (29/100) e PLANO-BIM-MODELADOR.md.
- *
- * REGRA DE OURO: TUDO aqui mora sob `html[data-visual="nova"]`. Quem não ligou
- * a prévia vê o app de sempre, byte a byte. O index.html marca a raiz antes do
- * primeiro paint lendo `orcapro:tela:visual:v1` (gravada por App._previaDaUrl).
- * Só aparência: nenhuma regra daqui esconde dado, muda conta ou move botão de
- * lugar — exceto no BIM, onde os atalhos REPETIDOS da barra de título e do
- * canto da fita somem porque o mesmo comando já mora na fita (B0/B1).
- *
- * POR QUE TOKEN PRIMEIRO: o app.css é todo em variáveis. Trocar o valor do
- * token na raiz leva a cor nova a todos os módulos (Içamento, RDO, Financeiro,
- * Compras, Portal…) de uma vez — o "padrão único" vem do token, não de 40
- * telas reescritas. Depois vêm os componentes canônicos (.btn, .card, .tab,
- * .tbl, .field, .modal) e, por fim, as três telas vitrine e o BIM.
- *
- * EFEITOS: curtos e para todos (decisão de 07/10: o Windows do Rogério manda
- * reduced-motion e ele quer ver os efeitos). Nada pisca nem se mexe enquanto
- * a pessoa digita; o que anda é só luz de fundo, devagar.
- * ===================================================================== */
-
-/* ---------------------------------------------------------------- tokens */
+/*RA:f8df60e8eae1ca309007b6e78ce5c210:42935c21865b3df2bce160521a3409df*/
 html[data-visual="nova"] {
   --navy: #0a1d39;
   --navy-2: #142d52;
-  --aco: #1463c6;           /* azul de ação: 5,8:1 sobre branco */
-  --aco-claro: #3a88ff;     /* linha de foco e hover de borda: 3,4:1 sobre branco */
+  --aco: #1463c6;
+  --aco-claro: #3a88ff;
   --ciano: #5aaeff;
   --bg: #f5f8fb;
   --surface: #ffffff;
@@ -47,12 +21,6 @@ html[data-visual="nova"] {
   --raio: 12px;
   --raio-lg: 18px;
   --raio-ctl: 99px;
-  /* ⚠ --h-ctl NÃO muda aqui (era 36px até 08/10/2026). No app.css ele só
-     desenha duas coisas: o .pn-ctl do Painel — que tem altura própria logo
-     abaixo — e o `.btn.sm.icone`, o botão N3 de ícone. Com 36 só os ícones
-     cresciam: [Imprimir/PDF] [Documentos] [MS Project] saíam 36×36 ao lado
-     de botões de 32 na mesma barra do Cronograma (e2e-padrao-cronograma, régua
-     32). O .btn.sm da cara nova mede 32; o ícone acompanha. */
   --sombra-sm: 0 1px 2px rgba(10,29,57,.05);
   --sombra: 0 1px 2px rgba(10,29,57,.04), 0 10px 28px -14px rgba(10,29,57,.16);
   --sombra-lg: 0 2px 6px rgba(10,29,57,.06), 0 34px 70px -28px rgba(10,29,57,.38);
@@ -60,7 +28,6 @@ html[data-visual="nova"] {
   --realce: inset 0 1px 0 rgba(255,255,255,.7);
   --anel: 0 0 0 3px rgba(20,99,198,.22);
   --fonte-tit: "Bricolage Grotesque", "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  /* vidro */
   --vidro: rgba(255,255,255,.72);
   --vidro-topo: rgba(255,255,255,.94);
   --vidro-borda: rgba(10,29,57,.09);
@@ -92,18 +59,6 @@ html[data-visual="nova"][data-tema="dark"] {
   --vidro-topo: rgba(11,20,34,.95);
   --vidro-borda: rgba(255,255,255,.1);
 }
-
-/* ------------------------------------------------------------- base/tipo
- * ⚠ O DOCUMENTO DO CLIENTE NÃO É TELA DO APP (08/10/2026). `h1`/`h2` soltos
- * pegavam também o título da proposta comercial (.tp-h2, .tp-h1…), do
- * relatório (.rel-tit) e das páginas da proposta antiga (.pg h1): o seletor
- * daqui, (0,1,2), vence o `.tp-h2{font-family:var(--tp-f-tit)}` (0,1,0) do
- * modelo — e a fonte que a pessoa ESCOLHEU (Editorial = Playfair, Impacto =
- * Bebas…) virava Bricolage na tela e no PDF. tools/e2e-tipografia-proposta.js
- * pegou. A exclusão vai num `:where()` para não somar especificidade: os
- * títulos do app continuam com a letra da cara nova, e dentro de um documento
- * vale o que o documento disser. A lista é a das folhas que viram papel
- * (js/app.js `_abrirPrint`, js/proptpl.js, .pg da proposta). */
 html[data-visual="nova"] body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 html[data-visual="nova"] :is(h1, h2):where(:not(.proposta-overlay *, .tp-doc *, .rel-doc *, .doc-folha *, .pg *)),
 html[data-visual="nova"] .tela-nome,
@@ -116,19 +71,7 @@ html[data-visual="nova"] .modal-header h3 {
 html[data-visual="nova"] h1:where(:not(.proposta-overlay *, .tp-doc *, .rel-doc *, .doc-folha *, .pg *)),
 html[data-visual="nova"] .pn-cab h1 { font-weight: 720; letter-spacing: -.04em; }
 html[data-visual="nova"] .main { background: var(--bg-grad); background-attachment: local; }
-/* ⚠ o anel GERAL da cara nova não pode passar por cima do anel que um
-   componente desenhou para o próprio fundo. Com `html[data-visual] :focus-visible`
-   (0,2,1) ele vencia o `.ov-aba:focus-visible` (0,2,0) da ficha de Obras: o
-   anel voltava para FORA (offset 2px, a regra de lá põe -3px justamente porque
-   a barra rola e corta) e na cor da tela clara, #2f8fc8 — que invadia as abas
-   vizinhas e, sobre a foto branca, deixava «Resumo» e «Diário» a 2,11:1
-   (tools/e2e-obras-vitrine.js). No :where() ele vale onde ninguém disse nada. */
 :where(html[data-visual="nova"]) :focus-visible { outline: 2px solid var(--aco-claro); outline-offset: 2px; }
-
-/* ---------------------------------------------------- barra de módulos ---
- * Sempre escura, nos dois temas: é a aurora do site (fundo #0a1d39 com duas
- * luzes que derivam devagar) + a luz que segue o mouse que já existia
- * (Gestao.menuLuz escreve --lx/--ly/--lr). O módulo aberto acende em ciano. */
 html[data-visual="nova"] .sidebar {
   background:
     radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.12) 0, rgba(90,174,255,.30) 18%, rgba(90,174,255,.10) 46%, rgba(90,174,255,0) 72%),
@@ -164,10 +107,6 @@ html[data-visual="nova"] .sb-org { color: #a9bdd1; }
   html[data-visual="nova"] .sb-fly .sb-item.sb-filho { border-radius: 10px; }
   html[data-visual="nova"] .sb-fly .sb-item.sb-filho:hover { background: rgba(90,174,255,.14); }
 }
-
-/* ------------------------------------------------------------ topo -----
- * Vidro claro (escuro no tema escuro), como o cabeçalho do site depois de
- * rolar. A marca continua à esquerda, sem o degradê navy. */
 html[data-visual="nova"] .topbar {
   background: var(--vidro-topo); color: var(--texto);
   box-shadow: none; border-bottom: 1px solid var(--vidro-borda);
@@ -191,8 +130,6 @@ html[data-visual="nova"] .conta-foto { background: linear-gradient(140deg, #1c4c
 html[data-visual="nova"] .conta-ic,
 html[data-visual="nova"] .conta-ca { color: var(--texto-fraco); }
 html[data-visual="nova"] .conta-drop { border-radius: 16px; border: 1px solid var(--linha); box-shadow: var(--sombra-lg); }
-/* em Obras o topo vira o vidro escuro da cena (regra do app.css, .app[data-mk-cena]):
-   letra e botões claros, senão o nome da marca some sobre a cena */
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .logo,
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .logo small,
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .topbar-burger { color: #fff; }
@@ -205,9 +142,6 @@ html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-btn:hover { backgro
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-kbd { background: rgba(255,255,255,.1); color: #dbe6f2; border-color: rgba(255,255,255,.18); }
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-ic,
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .conta-ca { color: #c6d3e2; }
-
-/* -------------------------------------------------------- botões -------
- * Pílula, como no site. O principal é o azul de ação (manual NativBIM pg14): um só por janela. */
 html[data-visual="nova"] .btn { border-radius: 99px; padding: 9px 17px; font-weight: 600; border-color: var(--linha); }
 html[data-visual="nova"] .btn.sm { padding: 6px 13px; }
 html[data-visual="nova"] .btn.sm.ico,
@@ -215,14 +149,12 @@ html[data-visual="nova"] .btn.ico { padding: 6px 9px; }
 html[data-visual="nova"] .btn:hover { border-color: var(--linha-forte); background-color: var(--surface-2); }
 html[data-visual="nova"] .btn.primary { background: #1463c6; border-color: #1463c6; color: #fff; }
 html[data-visual="nova"] .btn.primary:hover { background: #0f4fa3; border-color: #0f4fa3; box-shadow: 0 12px 28px -14px rgba(20,99,198,.55); }
-/* no escuro o azul cheio leva letra marinho: branco sobre ele não dá para ler (manual pg14) */
 html[data-visual="nova"][data-tema="dark"] .btn.primary { background: #3a88ff; border-color: #3a88ff; color: #0a1d39; }
 html[data-visual="nova"][data-tema="dark"] .btn.primary:hover { background: #5aaeff; border-color: #5aaeff; }
 html[data-visual="nova"] .btn.success { background: #00753a; border-color: #00753a; color: #fff; }
 html[data-visual="nova"] .btn.success:hover { background: #00612f; border-color: #00612f; }
 html[data-visual="nova"] .btn.ghost { background: transparent; border-color: transparent; }
 html[data-visual="nova"] .btn.ghost:hover { background: var(--surface-3); border-color: transparent; }
-/* botão ghost ligado: as mesmas cores do .primary desta folha (o porquê está em css/app.css) */
 html[data-visual="nova"] .btn.ghost.primary { background: #1463c6; border-color: #1463c6; color: #fff; }
 html[data-visual="nova"] .btn.ghost.primary:hover { background: #0f4fa3; border-color: #0f4fa3; color: #fff; }
 html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { background: #3a88ff; border-color: #3a88ff; color: #0a1d39; }
@@ -230,8 +162,6 @@ html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary:hover { background
 html[data-visual="nova"] .btn[disabled],
 html[data-visual="nova"] .btn[aria-disabled="true"],
 html[data-visual="nova"] .btn.disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-
-/* ------------------------------------------------- cartões e indicadores */
 html[data-visual="nova"] .card { border-radius: 20px; border-color: var(--linha); box-shadow: var(--sombra); }
 html[data-visual="nova"] .orc-card::before { background: linear-gradient(180deg, var(--ciano), var(--aco)); }
 html[data-visual="nova"] .orc-card:hover { transform: translateY(-2px); border-color: var(--aco-claro); }
@@ -240,7 +170,6 @@ html[data-visual="nova"] .kpi .rotulo { font-weight: 600; letter-spacing: .06em;
 html[data-visual="nova"] .kpi .num {
   font-family: var(--fonte-tit); font-weight: 700; letter-spacing: -.035em; font-variant-numeric: tabular-nums;
 }
-/* o indicador DESTAQUE (preço de venda) vira a faixa escura de vidro do site */
 html[data-visual="nova"] .kpi.destaque {
   background: radial-gradient(400px 200px at 90% -40%, rgba(90,174,255,.32), transparent 70%), #0a1d39;
   border-color: rgba(255,255,255,.1); color: #c6d3e2;
@@ -248,16 +177,12 @@ html[data-visual="nova"] .kpi.destaque {
 html[data-visual="nova"] .kpi.destaque .rotulo { color: #8fa3ba; }
 html[data-visual="nova"] .kpi.destaque .num { color: #a9d3ff; }
 html[data-visual="nova"] .kpi.destaque .btn.primary { background: #fff; border-color: #fff; color: #15181d; }
-
-/* ------------------------------------------------------------------ abas */
 html[data-visual="nova"] .tabs { gap: 2px; border-bottom-color: var(--linha); }
 html[data-visual="nova"] .tab { border-radius: 10px 10px 0 0; color: var(--texto-fraco); transition: color .2s, background .2s; }
 html[data-visual="nova"] .tab:hover { color: var(--texto); background: var(--surface-3); }
 html[data-visual="nova"] .tab.ativa { color: var(--texto); }
 html[data-visual="nova"] .tab.ativa::after { background: var(--aco); height: 2px; left: 10px; right: 10px; }
 html[data-visual="nova"] .tab:focus-visible { outline: 2px solid var(--aco-claro); outline-offset: -2px; }
-
-/* --------------------------------------------------------------- tabelas */
 html[data-visual="nova"] .tbl th {
   font-size: var(--t-micro); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-fraco);
 }
@@ -270,8 +195,6 @@ html[data-visual="nova"] .tbl tfoot tr.tot-geral > td {
 }
 html[data-visual="nova"] .tbl tfoot tr.tot-geral > td.num:last-of-type,
 html[data-visual="nova"] .tbl tfoot tr.tot-geral > td.num + td.num { color: #a9d3ff; }
-
-/* ------------------------------------------------------------ formulário */
 html[data-visual="nova"] .field input:not([type="checkbox"]):not([type="radio"]),
 html[data-visual="nova"] .field select,
 html[data-visual="nova"] .field textarea { border-radius: 12px; }
@@ -280,25 +203,13 @@ html[data-visual="nova"] .field select:focus,
 html[data-visual="nova"] .field textarea:focus {
   border-color: var(--aco); outline: 2px solid var(--aco-claro); outline-offset: 0; box-shadow: var(--anel);
 }
-/* ⚠ especificidade do app.css (0,1,1), não (0,2,2): a regra antiga vencia o
-   `.opt-linha.opt-alerta` (0,2,0), que é um <label> DENTRO de .field com fundo
-   creme FIXO — o nome do relatório que revela custo, no Portal da obra, saía
-   em --texto-fraco do tema escuro (#a9b8ca) sobre #fff7ed: 1,9:1
-   (tools/e2e-portal-tema-escuro.js). Com o prefixo no :where() a letra da cara
-   nova vale para o rótulo comum e quem pinta o próprio fundo segue mandando. */
 :where(html[data-visual="nova"]) .field label { font-weight: 600; color: var(--texto-fraco); }
-
-/* ---------------------------------------------------------------- modais */
 html[data-visual="nova"] .modal { border-radius: 22px; border-color: var(--linha); box-shadow: var(--sombra-lg); }
 html[data-visual="nova"] .modal-bg {
   background: rgba(6,11,22,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
 }
-
-/* ------------------------------------------------------------- etiquetas */
 html[data-visual="nova"] .pill { border-radius: 99px; letter-spacing: .03em; }
 html[data-visual="nova"] .toast { border-radius: 14px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-
-/* ================================================================ PAINEL */
 html[data-visual="nova"] .pv-card, html[data-visual="nova"] .pv-fila { background: var(--card-bg); }
 html[data-visual="nova"] .pn-ctl { border-radius: 99px; }
 html[data-visual="nova"] .pn-filtro select { border-radius: 99px; }
@@ -307,11 +218,6 @@ html[data-visual="nova"] .pv-kpi-v, html[data-visual="nova"] .pv-st-v, html[data
 html[data-visual="nova"] .pv-cstats dd, html[data-visual="nova"] .pv-op-v, html[data-visual="nova"] .pv-g-val { font-family: var(--fonte-tit); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 html[data-visual="nova"] .pv-fr { font-family: var(--fonte-tit); letter-spacing: -.025em; }
 html[data-visual="nova"] .pv-chip, html[data-visual="nova"] .pn-btn, html[data-visual="nova"] .pn-btn-p, html[data-visual="nova"] .pn-btn-mini { border-radius: 99px; }
-
-
-/* ================================================================= OBRAS
- * A cena escura continua (com foto quando a obra tem). Sem foto, ela ganha a
- * aurora do site no lugar do quadro vazio, e a luz acompanha o mouse. */
 html[data-visual="nova"] .ov-cena { --ov-fundo: #0a1d39; --ov-aco: #a9d3ff; }
 html[data-visual="nova"] .ov-cenario.sem-foto {
   background:
@@ -340,26 +246,10 @@ html[data-visual="nova"] .ov-card { border-radius: 18px; }
 html[data-visual="nova"] .ov-card.em-cena { box-shadow: 0 0 0 2px var(--ciano), 0 20px 40px -20px rgba(90,174,255,.5); }
 html[data-visual="nova"] .ov-seta { border-radius: 50%; }
 html[data-visual="nova"] .ov-ficha { border-radius: 22px; }
-
-/* ===================================================== EDITOR DE ORÇAMENTO */
-/* o cabeçalho do editor é o Modulo.cab do padrão de tela (08/10/2026): a
-   barra de duas linhas e o título próprio saíram */
 html[data-visual="nova"] .pl-tabela { border-radius: 18px; }
-
-/* =========================================================== APP DA PLAY
- * Aberto pelo app da Google Play (?origem=play): nenhum botão de compra.
- * O JS também se recusa (Gestao._upsell, Assinatura.texto) — isto aqui é só
- * para o botão nem aparecer. Vale com ou sem a prévia visual. */
 html[data-origem="play"] .sb-upsell,
 html[data-origem="play"] .topo-instalar,
 html[data-origem="play"] [data-compra] { display: none !important; }
-
-/* ==================================================================== BIM
- * PADRÃO NOVO (o padrão da casa): a mesma tela, os mesmos comandos e os
- * mesmos painéis — só a pele muda. Quem preferir o cinza
- * clássico marca "Estilo clássico" em Vista › Janelas (a casca põe
- * `.bim-pele-revit` na raiz do BIM e nada daqui vale lá dentro).
- * Os --rv-* são os tokens do css/bim-revit.css. */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) {
   --rv-titulo-bg: #ffffff;
   --rv-titulo-tx: #0a1d39;
@@ -410,14 +300,12 @@ html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) 
   background: #0b1422;
 }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-titulo { border-bottom: 1px solid var(--rv-linha); }
-/* abas da fita em pílula; a ativa é grafite (branca no escuro), como o site */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-abas { padding: 6px 8px 2px; gap: 2px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba { border-radius: 99px; padding: 5px 13px; font-weight: 500; color: var(--rv-tx-fraco); border: 0; box-shadow: none; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba:hover { background: var(--rv-hover); color: var(--rv-fita-tx); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { background: var(--rv-aba-ativa-bg); color: var(--rv-titulo-bg); color: #fff; }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-aba[aria-selected="true"] { color: #0a1d39; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-aba.rv-aba-arquivo { background: var(--rv-arquivo-bg); color: #fff; }
-/* comandos: ícone na cor da marca, cantos arredondados */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita button { border-radius: 9px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita button svg { color: #1463c6; }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-fita button svg { color: #5aaeff; }
@@ -429,51 +317,21 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-doca-cab { font-wei
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-lat-aba { border-radius: 0 12px 12px 0; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-docs button,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-doc { border-radius: 99px; }
-
-/* B0 · NENHUM COMANDO EM DOIS LUGARES (vale nas duas peles, com a prévia).
- * Cada um destes já mora na fita reorganizada (js/bimribbon.js, LAYOUT_B1):
- *  - canto direito das abas: +IFC e Arquivo da obra (Arquivo), Órbita, Voo,
- *    Enquadrar, Mesa e Ultra (Vista);
- *  - barra de título: Abrir IFC (Arquivo), Foto da vista (Anotar), Reunião,
- *    Maximizar 3D e 3D em outra janela (Vista › Janelas), Exportar p/ Revit
- *    (Arquivo), Gerar orçamento e Quantitativo ilustrado (Quantitativos),
- *    QR · RA/RV (Vista › Realidade virtual).
- * Os botões continuam no DOM (as e2e e o contador da Reunião os procuram por
- * id) — só deixam de ser desenhados. Na barra de título ficam: voltar,
- * Salvar, Desfazer, Refazer, a obra, o tema e Tela cheia. */
 html[data-visual="nova"] .bim-revit .rv-abas-dir,
 html[data-visual="nova"] .bim-revit .rv-titulo-acoes,
 html[data-visual="nova"] .bim-revit .rv-qat [data-rv-qat="abrir-ifc"],
 html[data-visual="nova"] .bim-revit .rv-qat [data-rv-qat="foto"],
-/* ao lado das abas de vista: Nova vista e Lado a lado moram em Vista › Janelas */
 html[data-visual="nova"] .bim-revit .rv-docs-dir,
-/* barra de vista (embaixo do 3D): ficam Sombras, Esconder painéis e Modo foco,
-   que não existem em outro lugar, e o ESTILO VISUAL — este é a exceção de
-   propósito (07/10/2026): o estilo visual mora no rodapé da vista, e o
-   pedido foi o menu ali, com o estilo ativo escrito no botão. Os outros
-   seis são comandos da fita */
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="planta"],
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="corte"],
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="visibilidade"],
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="snap"],
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="home"],
 html[data-visual="nova"] .bim-revit .rv-vistabar [data-rv-vb="foto"] { display: none !important; }
-
-/* AUDITORIA DAS FERRAMENTAS (12/10/2026): "Só o 3D" (modo foco) trazia de volta a barra
-   flutuante da PRIMEIRA VERSÃO (+ IFC, Exemplo, lixeira, Ultra roxo, Órbita verde, o dock de
-   ícones à esquerda) por cima do ViewCube e do "Sair do foco" — o "modo antigo" que o
-   Rogério via ao clicar. Na cara nova, no computador, ela não volta: cada botão dela mora
-   na fita, e Esc (ou "Sair do foco") devolve a fita. No celular (≤ 640 px) continua sendo
-   a barra de ferramentas (css/bim-revit.css). */
 @media (min-width: 641px) {
   html[data-visual="nova"] .bim-revit .rv-palco [data-bim-barra],
   html[data-visual="nova"] .bim-revit .rv-palco [data-bim-barra-toggle] { display: none !important; }
 }
-
-/* DISCIPLINA DA MODELAGEM (09/10/2026, js/bimdisciplinas.js): na pele nova a
-   aba ativa é a pílula — ela, a aba Arquivo e os ícones da fita ganham a cor
-   da disciplina (só com `data-rv-disc-on`; em "Todas" fica a cor da marca).
-   Depois das regras da pele (mesma especificidade: a ordem decide). */
 html[data-visual="nova"] .bim-revit[data-rv-disc-on]:not(.bim-pele-revit) {
   --rv-aba-ativa-bg: var(--rv-disc);
   --rv-arquivo-bg: var(--rv-disc);
@@ -486,46 +344,11 @@ html[data-visual="nova"] .bim-revit[data-rv-disc-on]:not(.bim-pele-revit) .rv-ab
 html[data-visual="nova"] .bim-revit[data-rv-disc-on]:not(.bim-pele-revit) .rv-fita button svg { color: var(--rv-disc-acento); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-disc-sel { border-radius: 99px; border-left-width: 1px; padding-left: 9px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-disc-menu { border-radius: 14px; }
-
-/* ENCAIXE (25/10/2026): o lado de Propriedades/Navegador e de qualquer outro painel é do gerenciador de painéis
-   (js/bimdocaui.js, css/bim-revit.css); as regras de `order` do antigo encaixe só da coluna saíram. */
-
-/* campos dentro do BIM escuro (busca do Navegador, valores de Propriedades) */
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) input:not([type="checkbox"]):not([type="radio"]),
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) select {
-  background-color: rgba(255,255,255,.06);   /* ⚠ nunca o atalho `background`: zera a seta do select (ver bimbarraopcoes.css) */ color: #eaf0f7; border-color: rgba(255,255,255,.16);
+  background-color: rgba(255,255,255,.06);    color: #eaf0f7; border-color: rgba(255,255,255,.16);
 }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) select option { background: #0d1626; color: #eaf0f7; }
-
-/* =====================================================================
- * SISTEMA DE INTERFACE — 23/10/2026 (pedido do Rogério: "interface principal
- * fraca e amadora; gráficos melhores; tudo mais interativo")
- *
- * O QUE ESTA SEÇÃO CONSERTA (medido nos prints antes/depois, claro e escuro,
- * 1440 px e 390 px):
- *  1. CONTROLES. O mesmo <select>/campo saía com 38, 44 e 46 px de altura,
- *     fonte de 17 px (o corpo é 15) e canto de 8 ou 12 px — tudo na mesma
- *     barra de filtro. Agora: UMA altura (--ctl-h), UMA fonte (--ctl-fs) e o
- *     canto de pílula dos botões, só nas barras de filtro; dentro de
- *     formulário (.field) o canto continua o de formulário.
- *  2. FOCO. O anel do teclado era o --anel (azul a 22%: ~1,2:1 sobre branco)
- *     em .btn, no menu lateral e no <select>: quem navega por Tab não via
- *     onde estava. Agora: contorno de 2 px em --aco-claro (≥ 3:1 nos dois
- *     temas), mais o halo suave de antes.
- *  3. INDICADORES DO PAINEL. Cartão com degradê pastel + barra de 5 px de
- *     ponta a ponta era o "kit de template". Agora: cartão liso, marca curta
- *     de estado na borda, e o minigráfico ocupa a largura (era um risco de
- *     60 px no meio).
- *  4. TABELAS E FAIXAS DE INDICADOR. Cabeçalho em caixa alta com degradê vira
- *     texto de frase com fio; a faixa de indicadores dos módulos usa a mesma
- *     letra dos cartões do Painel.
- *  5. CELULAR (≤ 480 px). O topo ocupava duas linhas (burger, marca, PRO,
- *     instalar, busca, sino, conta); agora cabe em uma. Os botões do
- *     cabeçalho do módulo dividem a largura em vez de empilhar quatro linhas.
- *
- * Régua nova (tokens abaixo): --esp-1…6 (espaçamento), --ctl-h/--ctl-fs/--ctl-raio
- * (controle), --foco (anel). Só aparência: nada aqui esconde dado nem muda conta.
- * ===================================================================== */
 html[data-visual="nova"] {
   --esp-1: 4px; --esp-2: 8px; --esp-3: 12px; --esp-4: 16px; --esp-5: 24px; --esp-6: 32px;
   --ctl-h: 40px;
@@ -534,8 +357,6 @@ html[data-visual="nova"] {
   --foco: 2px solid var(--aco-claro);
 }
 @media (max-width: 820px) { html[data-visual="nova"] { --ctl-h: 44px; --ctl-fs: var(--t-campo-toque); } }
-
-/* ---- 1. controles de barra de filtro */
 html[data-visual="nova"] .mod-lado select:not(.cell),
 html[data-visual="nova"] .mod-obra select:not(.cell),
 html[data-visual="nova"] .mod-filtros .field select,
@@ -550,8 +371,6 @@ html[data-visual="nova"] .mod-filtros .field select,
 html[data-visual="nova"] .mod-lado select:not(.cell),
 html[data-visual="nova"] .mod-obra select:not(.cell) { padding-right: 32px; background-position: right 12px center; }
 html[data-visual="nova"] .mod-filtros .field label { font-size: var(--t-peq); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--texto-fraco); margin-bottom: var(--esp-1); }
-
-/* ---- 2. foco visível (WCAG 2.4.7): o contorno é o indicador, o halo é só enfeite */
 html[data-visual="nova"] .btn:focus-visible,
 html[data-visual="nova"] .conta-item:focus-visible,
 html[data-visual="nova"] .sb-item:focus-visible,
@@ -563,8 +382,6 @@ html[data-visual="nova"] input[type="date"]:not(.cell):focus-visible {
   outline: var(--foco); outline-offset: 2px; box-shadow: var(--anel);
 }
 html[data-visual="nova"] .sb-item:focus-visible { outline-offset: -2px; }
-
-/* ---- 4. tabelas e faixas de indicador */
 html[data-visual="nova"] table.tbl th {
   background: var(--surface-2); text-transform: none; letter-spacing: 0; font-size: var(--t-peq); font-weight: 600; color: var(--texto-fraco);
   border-bottom: 1px solid var(--linha-forte);
@@ -575,17 +392,12 @@ html[data-visual="nova"] table.tbl td { border-bottom-color: var(--linha); }
 html[data-visual="nova"] .mod-kpi-r { text-transform: none; letter-spacing: 0; font-size: var(--t-peq); font-weight: 600; }
 html[data-visual="nova"] .mod-kpi-v { font-family: var(--fonte-tit); font-size: var(--t-tit); letter-spacing: -.03em; }
 html[data-visual="nova"] .mod-kpi { padding: 16px 20px; gap: 6px; }
-
-/* ---- 5. celular */
 @media (max-width: 480px) {
   html[data-visual="nova"] .topbar { flex-wrap: nowrap; gap: 6px; }
   html[data-visual="nova"] .topbar .badge-plano,
   html[data-visual="nova"] .topbar .conta-btn .conta-ic,
   html[data-visual="nova"] .topbar .conta-btn .conta-ca { display: none; }
   html[data-visual="nova"] .topbar .conta-btn { padding: 4px; min-width: 0; }
-  /* ⚠ o menu da conta pendura pela ESQUERDA do botão (app.css, "SAÍA PELA BORDA ESQUERDA") porque, com o topo em
-     duas linhas, o botão ia para a esquerda da tela. Com o topo em UMA linha o botão volta para a direita, e
-     pendurar pela esquerda joga o menu para fora da borda direita (e2e-menu-conta reprovou: 208–382 num aparelho de 375). */
   html[data-visual="nova"] .topbar-conta .conta-drop { left: auto; right: 0; transform-origin: top right; width: max-content; min-width: min(252px, calc(100vw - 16px)); max-width: calc(100vw - 16px); }
   html[data-visual="nova"] .topbar .spacer { flex: 1 1 0; min-width: 0; order: 0; height: 0; }
   html[data-visual="nova"] .mod-lado { width: 100%; margin-left: 0; justify-content: stretch; }
@@ -596,26 +408,13 @@ html[data-visual="nova"] .mod-kpi { padding: 16px 20px; gap: 6px; }
   html[data-visual="nova"] .mod-acoes > .btn.primary { flex: 1 1 100%; }
   html[data-visual="nova"] .mod-acoes > .mod-mais > .btn { width: 100%; }
 }
-/* aparelhos estreitos: o topo em UMA linha precisa caber em 375 e em 320 (medido: com a marca inteira, o botão da conta
-   passava 7 px da borda). "Instalar app" continua no menu da conta ("Usar no celular…"). */
 @media (max-width: 420px) {
   html[data-visual="nova"] .topbar { padding-left: 8px; padding-right: 8px; }
   html[data-visual="nova"] .topbar .topo-instalar { display: none; }
 }
 @media (max-width: 360px) {
-  html[data-visual="nova"] .topbar .logo > div { display: none !important; } /* o bloco da marca leva display inline no JS */
+  html[data-visual="nova"] .topbar .logo > div { display: none !important; }
 }
-
-/* ============================================================== IMPRESSÃO
- * ⚠ O PAPEL É BRANCO E NÃO TEM CARA NOVA (08/10/2026). O app.css já devolve
- * os tokens aos valores claros no `@media print` — mas com seletor (0,1,0) a
- * (0,2,0), e o tema escuro daqui é `html[data-visual="nova"][data-tema="dark"]`
- * (0,2,1): vencia o reset, e quem trabalha no tema escuro voltou a receber o
- * PDF com --surface #0d1626 e o CARD do documento pintado de #0b1424 — o
- * mesmo "PDF sai preto" que o cliente relatou na 1.1 (tools/e2e-print.js).
- * Aqui, com especificidade igual à do tema e depois dele, os tokens voltam
- * aos do app.css (os da folha impressa), inclusive aço, navy e raios: o
- * documento é o entregável do cliente, não segue a pele da tela. */
 @media print {
   html[data-visual="nova"],
   html[data-visual="nova"][data-tema="dark"] {
@@ -640,30 +439,6 @@ html[data-visual="nova"] .mod-kpi { padding: 16px 20px; gap: 6px; }
     --raio-sm: 6px; --raio: 10px; --raio-lg: 16px; --raio-ctl: 8px;
   }
 }
-
-/* =====================================================================
- * ORGANIZAÇÃO + METAL (23/11/2026) — análise de sistema pedida pelo Rogério
- * (RA-Equipe\orcapro\revisoes\2026-11-23-analise-organizacao-visual.md).
- *
- * O QUE ISTO FAZ, em ordem de impacto:
- *   A1 Painel na régua do roteiro: faixa de aço, indicadores do mesmo tecido
- *      (vidro-aço, não seis cores), filtros compactos numa linha.
- *   A2 Celular: ações secundárias compactas, primária inteira por último;
- *      os filtros do Painel numa fileira que rola.
- *   A3 Ações de linha em tabela: um desenho só (contorno + cor no texto),
- *      sem botão cheio verde/preto/vermelho na mesma linha.
- *   M2 Menu: bloco do vendedor mais fraco.   M3 Topo: versão fora da marca.
- *   M4 BIM: 18 abas cabem a 1440 px.         M1 Obras: capa sem foto.
- *   B1 METAL = AÇO ESCOVADO, NÃO CROMADO: gradiente vertical de 3–6 %, linha
- *      de realce de 1 px no topo (--realce) e sombra curta. Só nos "móveis"
- *      (barra, topo, botão principal, faixa de indicadores, fita do BIM);
- *      nunca em tabela, campo ou gráfico — metal nos dados tira a leitura.
- *   B2 Entrada escalonada dos cartões (opacidade; sem transform no .card
- *      porque o BIM é position:fixed dentro de um .card — ver 07/10/2026).
- *
- * REGRA DE OURO mantida: tudo sob html[data-visual="nova"]; nenhum id,
- * data-* ou texto de botão muda. Só CSS e ordem de montagem.
- * ===================================================================== */
 html[data-visual="nova"] {
   --realce: inset 0 1px 0 rgba(255,255,255,.72);
   --metal-escuro: linear-gradient(170deg, #10284a 0%, #0a1d39 55%, #07162c 100%);
@@ -677,8 +452,6 @@ html[data-visual="nova"][data-tema="dark"] {
   --metal-claro: linear-gradient(180deg, #111c2e 0%, #0c1526 100%);
   --sombra-metal: 0 1px 2px rgba(0,0,0,.4), 0 10px 24px -14px rgba(0,0,0,.7);
 }
-
-/* ---- B1 · barra de módulos: aço escovado + a luz do mouse vira o reflexo ---- */
 html[data-visual="nova"] .sidebar {
   background:
     radial-gradient(var(--lr) circle at var(--lx) var(--ly), rgba(255,255,255,.07) 0, rgba(90,174,255,.15) 18%, rgba(90,174,255,.05) 46%, rgba(90,174,255,0) 72%),
@@ -697,16 +470,11 @@ html[data-visual="nova"] .sb-item.on {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(90,174,255,.42), 0 8px 16px -10px rgba(0,0,0,.8);
 }
 html[data-visual="nova"] .sb-item.sb-grp-bt.aberto { background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
-/* M2: o bloco de quem vende (Apresentação, Painel de vendas) fica mais fraco que os módulos do cliente */
 html[data-visual="nova"] .sb-item.sb-venda { opacity: .72; }
 html[data-visual="nova"] .sb-item.sb-venda:hover { opacity: 1; }
-
-/* ---- B1 · topo: vidro com realce; M3 · a versão sai da marca (fica em Ajuda → Sobre) ---- */
 html[data-visual="nova"] .topbar { box-shadow: inset 0 -1px 0 var(--vidro-borda), inset 0 1px 0 rgba(255,255,255,.8); border-bottom: 0; }
 html[data-visual="nova"][data-tema="dark"] .topbar { box-shadow: inset 0 -1px 0 rgba(255,255,255,.08), inset 0 1px 0 rgba(255,255,255,.05); }
 html[data-visual="nova"] .topbar .logo .topo-ver { display: none; }
-
-/* ---- B1 · botão principal: azul de ação (identidade de 23/12/2026); o realce de 1 px é o que sobrou do aço ---- */
 html[data-visual="nova"] .btn.primary,
 html[data-visual="nova"] .btn.ghost.primary { box-shadow: var(--metal-realce-escuro), 0 1px 2px rgba(10,29,57,.2); }
 html[data-visual="nova"] .btn.primary:hover,
@@ -714,19 +482,11 @@ html[data-visual="nova"] .btn.ghost.primary:hover { box-shadow: var(--metal-real
 html[data-visual="nova"][data-tema="dark"] .btn.primary,
 html[data-visual="nova"][data-tema="dark"] .btn.ghost.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 1px 2px rgba(0,0,0,.4); }
 html[data-visual="nova"] .btn.success { background: #00753a; box-shadow: var(--metal-realce-escuro); }
-
-/* ---- B1 · faixa de indicadores do kit: aço claro com realce ---- */
 html[data-visual="nova"] .mod-kpis { background: var(--metal-claro); box-shadow: var(--realce), var(--sombra-metal); border-radius: var(--raio-lg); }
 html[data-visual="nova"] .mod-kpi-v { font-family: var(--fonte-tit); font-weight: 700; letter-spacing: -.03em; font-size: 24px; }
 html[data-visual="nova"] .mod-kpi-r { letter-spacing: .08em; }
 html[data-visual="nova"] .mod-filtros { box-shadow: var(--realce), var(--sombra-sm); }
 html[data-visual="nova"] .card { box-shadow: var(--realce), var(--sombra); }
-
-/* ---- A3 · ações de linha em tabela: um desenho só ----
-   Antes, numa mesma linha de Compras: Aprovar preto, Receber verde cheio,
-   Rejeitar vermelho em contorno e um ícone. Aqui todo botão de linha é
-   contorno com a cor no texto; o cheio fica para a ação primária do cabeçalho
-   e para a confirmação dentro do modal. Os data-gacao não mudam. */
 html[data-visual="nova"] .tbl td .btn.sm { min-height: 32px; padding: 4px 12px; background: var(--surface); border-color: var(--linha); color: var(--texto); box-shadow: none; font-weight: 600; }
 html[data-visual="nova"] .tbl td .btn.sm.primary,
 html[data-visual="nova"] .tbl td .btn.sm.ghost.primary { background: var(--surface); border-color: var(--linha-forte); color: var(--texto); }
@@ -736,13 +496,6 @@ html[data-visual="nova"] .tbl td .btn.sm.danger { background: var(--surface); bo
 html[data-visual="nova"] .tbl td .btn.sm:hover { background: var(--surface-2); border-color: var(--linha-forte); }
 html[data-visual="nova"] .tbl td .btn.sm.success:hover { background: rgba(0,117,58,.08); border-color: #00753a; }
 html[data-visual="nova"] .tbl td .btn.sm.primary:hover { background: var(--surface-3); }
-
-/* ---- A1 · PAINEL (Modelo A): faixa de aço e indicadores do mesmo tecido ----
-   O problema medido: seis cartões com fundo cheio em seis cores (azul, teal,
-   verde, laranja, roxo, navy) em cima de uma faixa navy com 3 fileiras de
-   pílulas. Cor virava decoração. Agora: um tecido só (vidro sobre aço), o
-   ícone leva a tinta de SIGNIFICADO (entra = verde, sai = tijolo, resto =
-   ciano) e os números são todos brancos. */
 html[data-visual="nova"] .pv-faixa {
   background: var(--metal-grao), linear-gradient(170deg, #133159 0%, #0a1d39 60%, #08182f 100%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.1), inset 0 -1px 0 rgba(0,0,0,.35);
@@ -750,7 +503,6 @@ html[data-visual="nova"] .pv-faixa {
 html[data-visual="nova"] button.pv-kpi,
 html[data-visual="nova"] .pv-k-caixaHoje, html[data-visual="nova"] .pv-k-projetado, html[data-visual="nova"] .pv-k-aReceber,
 html[data-visual="nova"] .pv-k-aPagar, html[data-visual="nova"] .pv-k-margem, html[data-visual="nova"] .pv-k-saldoFaturar {
-  /* cor de fundo OPACA + vidro por cima: o medidor da e2e-painel-v2 [8] mistura cada ponta do degradê sobre a cor base */
   background-color: #112a4d;
   background-image: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.05) 100%);
   border: 1px solid rgba(255,255,255,.16);
@@ -764,10 +516,7 @@ html[data-visual="nova"] .pv-k-aPagar .pv-k-ic { background: rgba(244,153,157,.1
 html[data-visual="nova"] button.pv-kpi .pv-kpi-v { font-family: var(--fonte-tit); font-weight: 700; letter-spacing: -.03em; }
 html[data-visual="nova"] button.pv-kpi .pv-kpi-r { opacity: .8; letter-spacing: .08em; }
 html[data-visual="nova"] button.pv-kpi .pv-spark { opacity: .55; }
-/* Modelo B (central escura): o mesmo tecido */
 html[data-visual="nova"] .pn[data-modelo="b"] button.pv-kpi { background-color: var(--surface); background-image: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.02)); border-color: var(--linha); box-shadow: var(--realce); }
-
-/* A1 · cabeçalho: 2 ações à vista + "Mais" (o JS mudou a ordem; aqui só o desenho) */
 html[data-visual="nova"] .pv-faixa .pv-bt-prim { background: linear-gradient(180deg, #ffffff, #dfe7f0); color: #0a1d39; border-color: #e6edf4; box-shadow: inset 0 1px 0 #fff; }
 html[data-visual="nova"] .pv-faixa .pv-vistas .btn,
 html[data-visual="nova"] .pv-faixa .mod-mais-bt { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.22); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
@@ -781,13 +530,10 @@ html[data-visual="nova"] .pv-faixa .mod-mais-menu .pn-filtro { color: var(--text
 html[data-visual="nova"] .pv-faixa .mod-mais-menu .pv-bt { background: transparent; border-color: transparent; color: var(--texto); width: 100%; justify-content: flex-start; text-align: left; box-shadow: none; }
 html[data-visual="nova"] .pv-faixa .mod-mais-menu .pv-bt:hover { background: var(--surface-2); }
 html[data-visual="nova"] .pv-faixa .mod-mais-menu .btn { box-shadow: none; }
-
-/* A1 · filtros: chips compactos (32 px) com o rótulo ao lado, tudo numa fileira que quebra o menos possível */
 html[data-visual="nova"] .pv-seg { gap: 6px 18px; margin-bottom: 10px; align-items: center; }
 html[data-visual="nova"] .pv-seg-g { grid-auto-flow: column; align-items: center; gap: 8px; }
 html[data-visual="nova"] .pv-seg-t { white-space: nowrap; }
 html[data-visual="nova"] .pv-seg-c { gap: 4px; }
-/* alvo de clique de 40 px (regra do Painel, e2e-painel-v2 [8]); o compacto vem do padding e da letra, não da altura */
 html[data-visual="nova"] button.pv-chipseg { min-height: 40px; padding: 0 12px; font-size: var(--t-micro); border-radius: 99px; }
 html[data-visual="nova"] .pv-faixa button.pv-chipseg { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.2); }
 html[data-visual="nova"] .pv-faixa button.pv-chipseg.on,
@@ -795,8 +541,6 @@ html[data-visual="nova"] .pv-faixa button.pv-chipseg[aria-pressed="true"] { back
 html[data-visual="nova"] .pv-seg-c select,
 html[data-visual="nova"] .pv-seg-c .btn { min-height: 40px; padding-top: 0; padding-bottom: 0; font-size: var(--t-micro); }
 html[data-visual="nova"] .pv-faixa .pv-seg-c .btn { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.2); color: #fff; }
-
-/* ---- M4 · BIM: fita de aço (combina com o molde, sem copiar) e 18 abas cabendo a 1440 px ---- */
 html[data-visual="nova"] .bim-revit .rv-abas { background: linear-gradient(180deg, rgba(255,255,255,.35), rgba(255,255,255,0)), var(--rv-abas-bg); box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"] .rv-abas { background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,0)), var(--rv-abas-bg); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
 @media (max-width: 1540px) {
@@ -805,12 +549,9 @@ html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"] .rv-abas { background
 @media (max-width: 1300px) {
   html[data-visual="nova"] .bim-revit .rv-aba { padding: 6px 7px 7px; }
 }
-
-/* ---- M1 · Obras: cartão sem foto ganha uma capa de aço com silhueta de obra (não o logotipo) ---- */
 html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto {
   background:
     linear-gradient(0deg, rgba(8,20,33,.55) 0%, rgba(8,20,33,0) 55%),
-    /* silhueta: quatro blocos e um guindaste, desenhados só com gradientes */
     linear-gradient(90deg, transparent 12%, rgba(255,255,255,.07) 12%, rgba(255,255,255,.07) 26%, transparent 26%) 0 100% / 100% 42% no-repeat,
     linear-gradient(90deg, transparent 30%, rgba(255,255,255,.1) 30%, rgba(255,255,255,.1) 46%, transparent 46%) 0 100% / 100% 62% no-repeat,
     linear-gradient(90deg, transparent 50%, rgba(255,255,255,.08) 50%, rgba(255,255,255,.08) 68%, transparent 68%) 0 100% / 100% 50% no-repeat,
@@ -821,8 +562,6 @@ html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
 }
 html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto svg { display: none; }
-
-/* ---- A2 · celular: ações secundárias compactas, primária inteira por último; filtros do Painel numa fileira que rola ---- */
 @media (max-width: 720px) {
   html[data-visual="nova"] .mod-acoes { gap: 6px; }
   html[data-visual="nova"] .mod-acoes > .btn:not(.primary),
@@ -837,10 +576,6 @@ html[data-visual="nova"] .ov-grade .orc-card .obra-capa.sem-foto svg { display: 
   html[data-visual="nova"] .pv-acoes { flex-wrap: wrap; justify-content: flex-start; }
   html[data-visual="nova"] button.pv-kpi { min-height: 80px; }
 }
-
-/* ---- B2 · entrada escalonada: cartões e faixas aparecem em sequência (240 ms, só opacidade) ----
-   ⚠ sem transform: o BIM é position:fixed dentro de um .card e um transform
-   no ancestral vira bloco contentor e o encolhe (medido em 07/10/2026). */
 @keyframes vm-entra { from { opacity: 0; } to { opacity: 1; } }
 html[data-visual="nova"] #main .card,
 html[data-visual="nova"] #main .pv-card,
@@ -853,30 +588,17 @@ html[data-visual="nova"] #main :is(.card, .pv-card):nth-child(4) { animation-del
 html[data-visual="nova"] #main :is(.card, .pv-card):nth-child(5) { animation-delay: .16s; }
 html[data-visual="nova"] #main :is(.card, .pv-card):nth-child(n+6) { animation-delay: .2s; }
 html[data-visual="nova"] #main .mod-kpis { animation-delay: .04s; }
-/* impressão e captura de PDF não esperam animação */
 @media print { html[data-visual="nova"] #main * { animation: none !important; } }
-
-/* ---- FITA DO BIM: interface, ferramentas e ícones (23/11/2026) ----
-   Medido na 1.2.443: 320 comandos com 100 ícones (58 repetidos), ícone de
-   32 px com traço de 1,25 (sumia no claro), rótulo cortado em "…" no botão
-   de 62 px e selo PRO por cima do texto do botão pequeno. O desenho de
-   ícones por comando está em js/icones.js (POR_COMANDO_FITA); aqui é o
-   acabamento: aço na fita, traço legível, botão que cabe o nome. */
-/* traço: 1,5 no ícone grande (32 px) e 1,6 no pequeno (16 px). A regra do
-   bim-fino.css (1,25) tem 5 classes repetidas; esta tem 6 e o atributo. */
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd:not(.rv-cmd-sm) svg { stroke-width: 1.5; }
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd.rv-cmd-sm svg { stroke-width: 1.7; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd-ico { height: 30px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:not(.rv-cmd-sm) .rv-cmd-ico svg { width: 28px; height: 28px; }
-/* o botão grande cresce até 92 px para o nome caber ("Importar de outros programas") em vez de cortar em "…" */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:not(.rv-cmd-sm) { width: auto; min-width: 62px; max-width: 92px; padding: 5px 5px 4px; border-radius: 8px; gap: 4px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd-rot { font-size: var(--t-mini); line-height: 1.2; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd-rot span { white-space: nowrap; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd.rv-cmd-sm { border-radius: 6px; height: 24px; min-width: 104px; }
-/* selo PRO: no botão pequeno vai depois do texto; no grande, canto com respiro */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd.rv-cmd-sm .rv-cmd-pro { position: static; margin-left: 4px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd-pro { background: #e8b04f; color: #1a1a1a; border-radius: 4px; font-size: .8em; padding: 0 4px; line-height: 1.5; }
-/* hover e ligado: aço, não um retângulo azul chapado */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:hover:not(:disabled) {
   background: linear-gradient(180deg, rgba(255,255,255,.75), rgba(255,255,255,.3)); border-color: rgba(21,24,29,.12);
   box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(10,20,40,.1);
@@ -892,16 +614,13 @@ html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) 
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-cmd[aria-pressed="true"] {
   background: linear-gradient(180deg, rgba(90,174,255,.22), rgba(90,174,255,.1)); border-color: rgba(90,174,255,.5);
 }
-/* nome do painel: caixa alta pequena, como legenda de régua */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-painel-nome { font-size: .86em; letter-spacing: .06em; text-transform: uppercase; opacity: .7; padding: 3px 0 4px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-painel { padding: 0 10px; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-painel-corpo { gap: 3px; }
-/* fita e barra de título em aço: realce em cima, sombra curta embaixo */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita { box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 0 rgba(10,20,40,.06); }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-fita { box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 1px 0 rgba(0,0,0,.4); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-titulo { box-shadow: inset 0 -1px 0 rgba(10,20,40,.08), inset 0 1px 0 rgba(255,255,255,.6); }
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"]:not(.bim-pele-revit) .rv-titulo { box-shadow: inset 0 -1px 0 rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.06); }
-/* "Mais painéis": o mesmo desenho de um botão grande (no escuro aparecia um cartão branco solto) */
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel-rec {
   background: transparent; border: 1px solid transparent; border-radius: 8px; box-shadow: none; color: var(--rv-fita-tx);
 }
@@ -911,19 +630,10 @@ html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-
 html[data-visual="nova"] .bim-revit[data-rv-tema="escuro"].bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-painel-rec:hover {
   background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); border-color: rgba(255,255,255,.14);
 }
-
-/* o nome do comando NÃO corta em "…": o botão cresce até 112 px (bim-fino.css trava em 98 e corta) */
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd:not(.rv-cmd-sm) { max-width: 112px; }
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd-rot > span { overflow: visible; text-overflow: clip; }
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-cmd.rv-cmd-sm { max-width: 230px; }
 html[data-visual="nova"] .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit.bim-revit:not(.bim-pele-revit) .rv-col { max-width: 230px; }
-
-/* ---- FITA DO BIM: duas cores + letra de software de projeto (23/11/2026) ----
-   Pedido: "ícones e letras no padrão de software de projeto e modelagem".
-   Os programas de projeto desenham o contexto em cinza e o ELEMENTO que a
-   ferramenta cria em cor (azul), com preenchimento leve; a letra é Segoe UI
-   a 11 px, caixa normal. A camada de acento vem de js/icones.js (ACENTO):
-   fora do BIM ela fica escondida, então Painel, menus e módulos não mudam. */
 html[data-visual="nova"] .ic-svg .ic-a,
 html[data-visual="nova"] .ic-svg .ic-al { display: none; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) {
@@ -941,13 +651,11 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita .ic-svg .ic-al
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita-mais .ic-svg .ic-a { display: inline; stroke: var(--rv-acento); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita .ic-svg .ic-a { fill: var(--rv-acento-fill); }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-fita .ic-svg .ic-al { fill: none; }
-/* o contexto do ícone em cinza-escuro neutro (não o preto do texto): o azul do elemento se destaca */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd .rv-cmd-ico { color: var(--rv-ink); opacity: .9; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:disabled .rv-cmd-ico { opacity: .35; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:disabled .ic-a,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd:disabled .ic-al { stroke: currentColor; fill: none; }
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-cmd .ic-svg { shape-rendering: geometricPrecision; }
-/* letra de software de projeto: Segoe UI, 11 px, caixa normal, sem suavização pesada */
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) {
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased; letter-spacing: 0;
@@ -960,12 +668,6 @@ html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-titulo,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-doca-cab,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-params,
 html[data-visual="nova"] .bim-revit:not(.bim-pele-revit) .rv-status { font-family: inherit; }
-
-/* =====================================================================
- * CASCA (14/12/2026) — menu em LISTA com seções, recolhível, e topo com busca em campo + tema de 1 clique.
- * O desenho da lista está em css/app.css; aqui só o que é da PELE (aço escovado, ciano, vidro).
- * ===================================================================== */
-/* o grupo que contém a tela aberta acende igual ao item ativo: fundo mais claro + anel ciano + o marcador de 3 px do app.css */
 html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo {
   background: linear-gradient(180deg, rgba(255,255,255,.15), rgba(255,255,255,.04));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(90,174,255,.42);
@@ -974,18 +676,15 @@ html[data-visual="nova"] .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--cian
 html[data-visual="nova"] .sb-pe { background: #0a1d39; border-top-color: rgba(255,255,255,.08); }
 html[data-visual="nova"] .sb-recolher { border-radius: 12px; }
 html[data-visual="nova"] .sb-sec-tit { color: #a9bdd1; }
-/* ícone do menu: #7f90a6 dava 2,9:1 no ponto mais claro da luz do mouse (componente pede 3:1); #9fb2c8 dá ≥ 3,8:1 e continua mais quieto que o rótulo */
 html[data-visual="nova"] .sb-nav .sb-ic { color: #9fb2c8; }
 html[data-visual="nova"] .sb-nav .sb-item:hover .sb-ic { color: #fff; }
 html[data-visual="nova"] .sb-nav .sb-item.on .sb-ic, html[data-visual="nova"] .sb-nav .sb-item.sb-grp-bt.tem-ativo .sb-ic { color: var(--ciano); }
-/* a busca em campo: o mesmo tecido dos botões do topo (superfície + fio), cantos de campo e não de pílula */
 html[data-visual="nova"] .topbar .topo-busca { color: var(--texto-fraco); }
 html[data-visual="nova"] .topbar .topo-busca svg { color: var(--texto-fraco); }
 @media screen and (min-width: 1024px) { html[data-visual="nova"] .topbar .topo-busca { border-radius: 12px; } }
 html[data-visual="nova"] .topbar .topo-busca:hover { color: var(--texto); }
 html[data-visual="nova"] .topbar .topo-busca:hover svg { color: var(--texto); }
 html[data-visual="nova"] .topbar .topo-tema svg { color: var(--texto); }
-/* sobre a cena de Obras (topo escuro): o campo e o tema ficam claros, como os outros botões */
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-busca,
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-busca svg,
 html[data-visual="nova"] .app[data-mk-cena] > .topbar .topo-tema svg { color: #dbe6f2; }

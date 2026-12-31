@@ -1,169 +1,119 @@
-/* =====================================================================
- * bimceuhdri.js — O CÉU FOTOGRAFADO (HDRI) DO RENDER (módulo ES, 20/10/2026)
- *
- * O céu calculado (Preetham + CIE, js/rendermat.js) acerta a LUZ, mas não
- * tem nuvem, nem horizonte, nem a "cara" de foto. Aqui um céu fotografado
- * de verdade (Poly Haven, CC0 — img/ceus/, manifesto data/ceus-hdri.json,
- * frente B) entra NO LUGAR da imagem do céu, com três cuidados para não
- * estragar a física que o resto do render usa:
- *
- *  1. O SOL DA FOTO SAI. O sol é a luz direcional com sombra (nítida) e a
- *     iluminância do js/rendermat.js; deixar o disco do sol na foto somaria
- *     um segundo sol, borrado, no reflexo e na luz da obra. Os pixels do
- *     disco viram a média do anel em volta.
- *  2. A FOTO GIRA para o sol dela ficar NA DIREÇÃO do sol da obra (local,
- *     norte, data e hora) — a sombra e o brilho do céu concordam.
- *  3. A FOTO É CALIBRADA: a iluminância horizontal do céu dela (sem o sol)
- *     vira a do céu calculado para a mesma hora e nuvens. A cor e as nuvens
- *     são da foto; a QUANTIDADE de luz é a física (lux, cd/m²).
- *
- * Saída no MESMO formato do RenderMat.ceu: { largura, altura, dados:
- * Float32 RGBA, linha 0 = embaixo (nadir) } — quem já usa o céu calculado
- * (o tempo real, a luz da obra, o path tracer) usa este sem mudar nada.
- * ===================================================================== */
-
-const MANIFESTO = 'data/ceus-hdri.json';
-let _manifesto = null;
-const _cache = new Map();   /* url → hdr lido (a foto não muda; trocar a hora não relê o arquivo) */
-
+/*RA:b34d5b4914b08ea30e6f8916d10e01b4:59aef118fc499f06a1ea42219cc9dbfd*/
+const a = 'data/ceus-hdri.json';
+let b = null;
+const c = new Map();
 export async function manifesto() {
-  if (!_manifesto) _manifesto = fetch(MANIFESTO, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(MANIFESTO + ' ' + r.status); return r.json(); });
-  return _manifesto;
+if (!b) b = fetch(a, { cache: 'no-cache' }).then((h) => { if (!h.ok) throw new Error(a + ' ' + h.status); return h.json(); });
+return b;
 }
-
-/* ESCOLHA AUTOMÁTICA pela altura do sol e pelas nuvens da obra (0..1) */
-export function escolher(lista, elevacao, nuvens) {
-  const por = (t) => lista.filter((c) => c.tipo === t);
-  const perto = (l, e) => l.slice().sort((a, b) => Math.abs(a.sol.elevacao - e) - Math.abs(b.sol.elevacao - e))[0];
-  if (elevacao < -6) return por('noite')[0] || null;
-  if (elevacao < 3) return por('entardecer-azul')[0] || por('por-do-sol')[0] || null;
-  if (nuvens >= 0.65) return perto(por('nublado'), elevacao) || null;
-  if (nuvens >= 0.25) return perto(por('parcialmente-nublado'), elevacao) || null;
-  if (elevacao < 12) return por('por-do-sol')[0] || null;
-  return perto(lista.filter((c) => /^limpo/.test(c.tipo)), elevacao) || null;
+export function escolher(h, i, j) {
+const k = (m) => h.filter((n) => n.tipo === m);
+const l = (m, n) => m.slice().sort((o, p) => Math.abs(o.sol.elevacao - n) - Math.abs(p.sol.elevacao - n))[0];
+if (i < -6) return k('noite')[0] || null;
+if (i < 3) return k('entardecer-azul')[0] || k('por-do-sol')[0] || null;
+if (j >= 0.65) return l(k('nublado'), i) || null;
+if (j >= 0.25) return l(k('parcialmente-nublado'), i) || null;
+if (i < 12) return k('por-do-sol')[0] || null;
+return l(h.filter((m) => /^limpo/.test(m.tipo)), i) || null;
 }
-
-/* ---------------------------------------------------------------------
- * LEITOR RADIANCE (.hdr, RGBE): cabeçalho até a linha vazia, "-Y h +X w",
- * linhas no formato RLE novo (2,2,w>>8,w&255) ou cruas. Linha 0 = topo.
- * --------------------------------------------------------------------- */
-export function lerHdr(buf) {
-  const b = new Uint8Array(buf); let p = 0;
-  const linha = () => { let s = ''; while (p < b.length && b[p] !== 10) s += String.fromCharCode(b[p++]); p++; return s; };
-  const l0 = linha(); if (!/^#\?(RADIANCE|RGBE)/.test(l0)) throw new Error('não é um arquivo .hdr (Radiance)');
-  for (;;) { const l = linha(); if (l === '' || p >= b.length) break; if (/^FORMAT=/.test(l) && !/32-bit_rle_rgbe/.test(l)) throw new Error('formato .hdr não suportado: ' + l); }
-  const m = /-Y\s+(\d+)\s+\+X\s+(\d+)/.exec(linha()); if (!m) throw new Error('resolução do .hdr não reconhecida');
-  const H = +m[1], W = +m[2], rgbe = new Uint8Array(W * H * 4), sl = new Uint8Array(W * 4);
-  for (let y = 0; y < H; y++) {
-    if (W >= 8 && W < 32768 && b[p] === 2 && b[p + 1] === 2 && ((b[p + 2] << 8) | b[p + 3]) === W) {
-      p += 4;
-      for (let c = 0; c < 4; c++) {
-        let x = 0;
-        while (x < W) {
-          let n = b[p++];
-          if (n > 128) { n -= 128; const v = b[p++]; for (let k = 0; k < n; k++) sl[(x++) * 4 + c] = v; }
-          else { for (let k = 0; k < n; k++) sl[(x++) * 4 + c] = b[p++]; }
-        }
-      }
-      rgbe.set(sl, y * W * 4);
-    } else { rgbe.set(b.subarray(p, p + W * 4), y * W * 4); p += W * 4; }
-  }
-  const f = new Float32Array(W * H * 4);
-  for (let i = 0; i < W * H; i++) {
-    const e = rgbe[i * 4 + 3];
-    if (e) { const s = Math.pow(2, e - 136); f[i * 4] = rgbe[i * 4] * s; f[i * 4 + 1] = rgbe[i * 4 + 1] * s; f[i * 4 + 2] = rgbe[i * 4 + 2] * s; }
-    f[i * 4 + 3] = 1;
-  }
-  return { largura: W, altura: H, dados: f };
+export function lerHdr(h) {
+const i = new Uint8Array(h); let j = 0;
+const k = () => { let s = ''; while (j < i.length && i[j] !== 10) s += String.fromCharCode(i[j++]); j++; return s; };
+const l = k(); if (!/^#\?(RADIANCE|RGBE)/.test(l)) throw new Error('não é um arquivo .hdr (Radiance)');
+for (;;) { const s = k(); if (s === '' || j >= i.length) break; if (/^FORMAT=/.test(s) && !/32-bit_rle_rgbe/.test(s)) throw new Error('formato .hdr não suportado: ' + s); }
+const m = /-Y\s+(\d+)\s+\+X\s+(\d+)/.exec(k()); if (!m) throw new Error('resolução do .hdr não reconhecida');
+const n = +m[1], o = +m[2], p = new Uint8Array(o * n * 4), q = new Uint8Array(o * 4);
+for (let s = 0; s < n; s++) {
+if (o >= 8 && o < 32768 && i[j] === 2 && i[j + 1] === 2 && ((i[j + 2] << 8) | i[j + 3]) === o) {
+j += 4;
+for (let t = 0; t < 4; t++) {
+let u = 0;
+while (u < o) {
+let v = i[j++];
+if (v > 128) { v -= 128; const w = i[j++]; for (let x = 0; x < v; x++) q[(u++) * 4 + t] = w; }
+else { for (let w = 0; w < v; w++) q[(u++) * 4 + t] = i[j++]; }
 }
-
-export async function carregar(url) {
-  if (!_cache.has(url)) _cache.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); }).then(lerHdr));
-  return _cache.get(url);
 }
-
-const lum = (d, i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-
-/* iluminância horizontal do hemisfério de cima de um céu (linha 0 = embaixo, como o RenderMat) */
-function iluminancia(c) {
-  const W = c.largura, H = c.altura, d = c.dados; let E = 0;
-  for (let y = Math.floor(H / 2); y < H; y++) {
-    const el = ((y + 0.5) / H - 0.5) * Math.PI, dw = Math.cos(el) * (Math.PI / H) * (2 * Math.PI / W), s = Math.sin(el);
-    if (s <= 0) continue;
-    for (let x = 0; x < W; x++) E += lum(d, (y * W + x) * 4) * s * dw;
-  }
-  return E;
+p.set(q, s * o * 4);
+} else { p.set(i.subarray(j, j + o * 4), s * o * 4); j += o * 4; }
 }
-
-/* ---------------------------------------------------------------------
- * O CÉU PRONTO: a foto sem sol, girada para o sol da obra e na luz física
- * hdr: o lido (linha 0 = topo) · info: entrada do manifesto · solDir: [x,y,z] do sol da obra (y para cima)
- * ref: o céu calculado da mesma hora (RenderMat.ceu) para a calibração
- * --------------------------------------------------------------------- */
-export function preparar(hdr, info, solDir, ref) {
-  const W = hdr.largura, H = hdr.altura, src = hdr.dados, out = new Float32Array(W * H * 4);
-  /* giro: o u do sol da obra (a mesma conta do equirectUV do three) menos o u do sol da foto */
-  const uObra = Math.atan2(solDir[2], solDir[0]) / (2 * Math.PI) + 0.5;
-  const du = ((uObra - info.sol.azimuteU) % 1 + 1) % 1, dx = Math.round(du * W);
-  for (let y = 0; y < H; y++) {
-    const yo = H - 1 - y;   /* vira: linha 0 do arquivo = topo; aqui linha 0 = embaixo */
-    for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 4, o = (yo * W + ((x + dx) % W)) * 4;
-      out[o] = src[i]; out[o + 1] = src[i + 1]; out[o + 2] = src[i + 2]; out[o + 3] = 1;
-    }
-  }
-  const ceu = { largura: W, altura: H, dados: out };
-  /* tira o disco do sol (ou da lua): o que passa de 20 × a média do anel de 4–8° vira a média do anel */
-  if (info.sol && info.sol.visivel) {
-    const el = info.sol.elevacao * Math.PI / 180, u = (info.sol.azimuteU + du) % 1, az = (u - 0.5) * 2 * Math.PI;
-    const s = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
-    const dir = (x, y) => { const e = ((y + 0.5) / H - 0.5) * Math.PI, a = ((x + 0.5) / W - 0.5) * 2 * Math.PI; return [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)]; };
-    const yc = Math.round((el / Math.PI + 0.5) * H - 0.5), r = Math.ceil(9 / 180 * H) + 1;
-    const anel = [0, 0, 0]; let na = 0; const disco = [];
-    for (let y = Math.max(0, yc - r); y <= Math.min(H - 1, yc + r); y++) for (let k = -Math.ceil(r / Math.max(0.2, Math.cos(el))) - 2; k <= Math.ceil(r / Math.max(0.2, Math.cos(el))) + 2; k++) {
-      const x = ((Math.round(u * W) + k) % W + W) % W, v = dir(x, y), ang = Math.acos(Math.max(-1, Math.min(1, v[0] * s[0] + v[1] * s[1] + v[2] * s[2]))) * 180 / Math.PI, i = (y * W + x) * 4;
-      if (ang >= 4 && ang <= 8) { anel[0] += out[i]; anel[1] += out[i + 1]; anel[2] += out[i + 2]; na++; } else if (ang < 4) disco.push(i);
-    }
-    if (na) {
-      anel[0] /= na; anel[1] /= na; anel[2] /= na; const la = 0.2126 * anel[0] + 0.7152 * anel[1] + 0.0722 * anel[2];
-      disco.forEach((i) => { if (lum(out, i) > 20 * la) { out[i] = anel[0]; out[i + 1] = anel[1]; out[i + 2] = anel[2]; } });
-    }
-  }
-  /* calibra: a luz do céu da foto = a do céu calculado (sem sol nos dois) */
-  const Ef = iluminancia(ceu), Er = ref ? iluminancia(ref) : 0;
-  const k = Ef > 0 && Er > 0 ? Er / Ef : 1;
-  for (let i = 0; i < out.length; i += 4) { out[i] *= k; out[i + 1] *= k; out[i + 2] *= k; }
-  ceu.foto = { id: info.id, nome: info.nome, autores: info.autores, link: info.link, escala: k, giroGraus: Math.round(du * 360) };
-  return ceu;
+const r = new Float32Array(o * n * 4);
+for (let s = 0; s < o * n; s++) {
+const t = p[s * 4 + 3];
+if (t) { const u = Math.pow(2, t - 136); r[s * 4] = p[s * 4] * u; r[s * 4 + 1] = p[s * 4 + 1] * u; r[s * 4 + 2] = p[s * 4 + 2] * u; }
+r[s * 4 + 3] = 1;
 }
-
-/* [entrega pesada, 25/10/2026] os .hdr NÃO vêm no pacote (76 MB): o js/bimpesado.js baixa o céu escolhido, uma vez, e guarda.
-   Enquanto não chegou (ou sem rede) ceuFoto devolve null — quem chamou segue no céu CALCULADO — e, chegando, chama
-   op.aoChegar(id) para a tela refazer o céu. op.fonte: o módulo (teste) ou false (o caminho antigo, arquivo ao lado do app). */
-let _fonte = null;
-async function fonte(op) {
-  if (op && op.fonte === false) return null;
-  if (op && op.fonte) return op.fonte;
-  if (!_fonte) _fonte = import('./bimpesado.js').catch(() => null);
-  return _fonte;
+return { largura: o, altura: n, dados: r };
 }
-
-/* tudo junto: escolhe (ou usa o pedido), carrega, prepara. resolucao: '2k' (tela) ou '1k' */
-export async function ceuFoto(op) {
-  const m = await manifesto(), lista = m.ceus || [];
-  const info = (op.id && lista.find((c) => c.id === op.id)) || escolher(lista, op.elevacao, op.nuvens || 0);
-  if (!info) return null;
-  const rel = info.arquivos[op.resolucao || '2k'] || info.arquivos['1k'];
-  let url = rel;
-  const F = await fonte(op);
-  if (F) {
-    const d = await F.disponiveis([rel]);
-    if (d.urls[rel]) url = d.urls[rel];
-    else if (d.desconhecidos.indexOf(rel) < 0) {
-      F.baixar([rel], { rotulo: 'céu de alta qualidade' }).then((r) => { if (r && r.ok && typeof op.aoChegar === 'function') { try { op.aoChegar(info.id); } catch (e) { /* a tela já fechou */ } } });
-      return null;
-    }
-  }
-  const hdr = await carregar(url);
-  return preparar(hdr, info, op.solDir, op.ref);
+export async function carregar(h) {
+if (!c.has(h)) c.set(h, fetch(h).then((i) => { if (!i.ok) throw new Error(h + ' ' + i.status); return i.arrayBuffer(); }).then(lerHdr));
+return c.get(h);
+}
+const d = (h, i) => 0.2126 * h[i] + 0.7152 * h[i + 1] + 0.0722 * h[i + 2];
+function e(h) {
+const i = h.largura, j = h.altura, k = h.dados; let l = 0;
+for (let m = Math.floor(j / 2); m < j; m++) {
+const n = ((m + 0.5) / j - 0.5) * Math.PI, o = Math.cos(n) * (Math.PI / j) * (2 * Math.PI / i), p = Math.sin(n);
+if (p <= 0) continue;
+for (let q = 0; q < i; q++) l += d(k, (m * i + q) * 4) * p * o;
+}
+return l;
+}
+export function preparar(h, i, j, k) {
+const l = h.largura, m = h.altura, n = h.dados, o = new Float32Array(l * m * 4);
+const p = Math.atan2(j[2], j[0]) / (2 * Math.PI) + 0.5;
+const q = ((p - i.sol.azimuteU) % 1 + 1) % 1, r = Math.round(q * l);
+for (let w = 0; w < m; w++) {
+const x = m - 1 - w;
+for (let y = 0; y < l; y++) {
+const z = (w * l + y) * 4, A = (x * l + ((y + r) % l)) * 4;
+o[A] = n[z]; o[A + 1] = n[z + 1]; o[A + 2] = n[z + 2]; o[A + 3] = 1;
+}
+}
+const s = { largura: l, altura: m, dados: o };
+if (i.sol && i.sol.visivel) {
+const w = i.sol.elevacao * Math.PI / 180, x = (i.sol.azimuteU + q) % 1, y = (x - 0.5) * 2 * Math.PI;
+const z = [Math.cos(w) * Math.cos(y), Math.sin(w), Math.cos(w) * Math.sin(y)];
+const A = (G, H) => { const I = ((H + 0.5) / m - 0.5) * Math.PI, J = ((G + 0.5) / l - 0.5) * 2 * Math.PI; return [Math.cos(I) * Math.cos(J), Math.sin(I), Math.cos(I) * Math.sin(J)]; };
+const B = Math.round((w / Math.PI + 0.5) * m - 0.5), C = Math.ceil(9 / 180 * m) + 1;
+const D = [0, 0, 0]; let E = 0; const F = [];
+for (let G = Math.max(0, B - C); G <= Math.min(m - 1, B + C); G++) for (let H = -Math.ceil(C / Math.max(0.2, Math.cos(w))) - 2; H <= Math.ceil(C / Math.max(0.2, Math.cos(w))) + 2; H++) {
+const I = ((Math.round(x * l) + H) % l + l) % l, J = A(I, G), K = Math.acos(Math.max(-1, Math.min(1, J[0] * z[0] + J[1] * z[1] + J[2] * z[2]))) * 180 / Math.PI, L = (G * l + I) * 4;
+if (K >= 4 && K <= 8) { D[0] += o[L]; D[1] += o[L + 1]; D[2] += o[L + 2]; E++; } else if (K < 4) F.push(L);
+}
+if (E) {
+D[0] /= E; D[1] /= E; D[2] /= E; const G = 0.2126 * D[0] + 0.7152 * D[1] + 0.0722 * D[2];
+F.forEach((H) => { if (d(o, H) > 20 * G) { o[H] = D[0]; o[H + 1] = D[1]; o[H + 2] = D[2]; } });
+}
+}
+const t = e(s), u = k ? e(k) : 0;
+const v = t > 0 && u > 0 ? u / t : 1;
+for (let w = 0; w < o.length; w += 4) { o[w] *= v; o[w + 1] *= v; o[w + 2] *= v; }
+s.foto = { id: i.id, nome: i.nome, autores: i.autores, link: i.link, escala: v, giroGraus: Math.round(q * 360) };
+return s;
+}
+let f = null;
+async function g(h) {
+if (h && h.fonte === false) return null;
+if (h && h.fonte) return h.fonte;
+if (!f) f = import('./bimpesado.js').catch(() => null);
+return f;
+}
+export async function ceuFoto(h) {
+const i = await manifesto(), j = i.ceus || [];
+const k = (h.id && j.find((p) => p.id === h.id)) || escolher(j, h.elevacao, h.nuvens || 0);
+if (!k) return null;
+const l = k.arquivos[h.resolucao || '2k'] || k.arquivos['1k'];
+let m = l;
+const n = await g(h);
+if (n) {
+const p = await n.disponiveis([l]);
+if (p.urls[l]) m = p.urls[l];
+else if (p.desconhecidos.indexOf(l) < 0) {
+n.baixar([l], { rotulo: 'céu de alta qualidade' }).then((q) => { if (q && q.ok && typeof h.aoChegar === 'function') { try { h.aoChegar(k.id); } catch (r) { } } });
+return null;
+}
+}
+const o = await carregar(m);
+return preparar(o, k, h.solDir, h.ref);
 }

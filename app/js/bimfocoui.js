@@ -1,473 +1,394 @@
-/* =====================================================================
- * bimfocoui.js — a TELA da disciplina ativa e da visibilidade por categoria
- * (motor: js/bimfoco.js; aplica: js/bim.js, BIM.foco).
- *
- *  1. A DISCIPLINA DA FITA MANDA NO FOCO. O seletor de disciplina (js/bimshell.js, "Todas ▾") já escolhe a
- *     disciplina da modelagem; agora a escolha também esmaece e trava o que é das outras
- *     (Coordenação = tudo normal). `sincronizar()` é chamado pela casca a cada troca e na montagem.
- *  2. VISIBILIDADE POR CATEGORIA: Vista › Exibir › "Visibilidade por categoria" abre um painel pequeno sobre
- *     o 3D — cada categoria com liga/desliga e transparência (100, 75, 50, 25 %), a disciplina ativa no topo
- *     e "Mostrar tudo". Esc ou o X fecham. Só gráfico.
- *  3. (16/11/2026) POR DISCIPLINA E POR CATEGORIA, COM MEMÓRIA POR VISTA: o título de cada disciplina (Arquitetura, Estrutura,
- *     Hidrossanitário, Elétrica, Climatização) é uma caixa que esconde a disciplina inteira num clique (meio marcada = só parte das
- *     categorias); dentro dela, uma caixa por categoria (Hidro: tubos, conexões, acessórios, louças e metais, caixas, equipamentos;
- *     Elétrica: eletrodutos, fiação, caixas, luminárias, tomadas, quadros…). "Ocultar cotas no 3D" fica no topo do painel e na fita
- *     (Vista › Exibir). O que a pessoa escondeu fica GRAVADO por vista (BimFoco.salvarVista) e volta ao reabrir (`restaurar`).
- *     Só visible=false nos grupos — a cena não é recriada. As plantas, cortes e folhas abertos leem a mesma visibilidade da cena
- *     (cadeiaVisivel) e são redesenhados quando ela muda; por isso não há chave "valer no 2D".
- * ES5, sem framework.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function F() { return global.BimFoco || null; }
-  function B() { return global.BIM || null; }
-  function SH() { return global.BimShell || null; }
-  function R() { return global.BimRibbon || null; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
-  function status(t) { try { if (SH() && SH().status) SH().status(t); } catch (e) {} }
-  function ico(n, t) { try { return (global.IconesBim || global.Icones) ? (global.IconesBim || global.Icones).get(n, 16) : ""; } catch (e) { return ""; } }
-
-  /* o id da disciplina da FITA que corresponde a cada foco (o inverso de BimFoco.DA_FITA) */
-  var PARA_FITA = { coordenacao: "completo", arquitetura: "civil", hidrossanitario: "hidraulica", eletrica: "eletrica", estrutura: "estrutura" };
-
-  var UI = {
-    _painel: null,
-    _eventos: false,
-
-    /* a casca avisa: a disciplina da fita mudou (ou acabou de montar) → o foco acompanha */
-    sincronizar: function () {
-      var f = F(), dd = global.BimDisciplinas;
-      if (!f || !dd) return false;
-      /* na montagem a disciplina GRAVADA na vista ativa manda sobre a fita guardada do outro dia (o campo da vista e a fita são um só) */
-      if (!this._montou) {
-        this._montou = true;
-        /* COORDENAÇÃO LIVRE: quem fechou o programa em Coordenação volta nela, mesmo que a vista ativa seja a planta de uma disciplina */
-        if (this.livre()) { this.aplicarVista(this._ativa, this._ativaTipo); this._pintarCaixa(); return false; }
-        if (this._ler3()[this._ativa] || (this._ehDois(this._ativa) && this._explicita(this._ativa))) { this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; } }
-      }
-      var id = "completo"; try { id = dd.atual(); } catch (e) {}
-      var mudou = f.set({ disc: f.daFita(id) });
-      if (mudou) { try { var b = B(); if (b && b.foco) b.foco({}); } catch (e2) {} this.repintar(); }
-      this._pintarCaixa();
-      return mudou;
-    },
-
-    /* ------------------------------------------------------------ COORDENAÇÃO LIVRE + DESTAQUE (29/12/2026)
-     * Pedido do Rogério: na Coordenação "você pode fazer qualquer disciplina… vai estar liberado para clicar em qualquer coisa", e uma caixa
-     * diz qual disciplina destacar. O DEFEITO QUE ISTO FECHA: as plantas prontas (arquitetura, hidrossanitária, elétrica…) têm a disciplina
-     * travada pelo modelo de vista; abrir uma delas empurrava a fita para a disciplina dela e escolher Coordenação de novo era RECUSADO —
-     * medido na Casa 487: 0 de 666 peças da elétrica e 0 de 712 do hidro clicáveis na planta de arquitetura, sem saída.
-     *   · com a fita em Coordenação, abrir vista nenhuma muda a fita, e nenhuma vista 2D ou 3D recusa clique;
-     *   · a vista continua DESENHADA como sempre (a planta hidrossanitária é hidro sobre arquitetura cinza) até a pessoa escolher na caixa;
-     *   · a escolha é por vista, no aparelho, e ⚠ só da TELA: a folha e o PDF saem com a disciplina da própria vista. */
-    CHAVE_RL: "orcapro:bim:realce:v1", _rl: null,
-    livre: function () { var dd = global.BimDisciplinas; try { return !!(dd && dd.atual() === "completo"); } catch (e) { return false; } },
-    _lerR: function () {
-      if (this._rl) return this._rl;
-      var o = {}; try { o = JSON.parse(global.localStorage.getItem(this.CHAVE_RL) || "{}") || {}; } catch (e) { o = {}; }
-      return (this._rl = o);
-    },
-    /* a escolha da caixa nesta vista: "" (nada escolhido), "nenhuma" ou a disciplina */
-    realce: function (id) { return this._lerR()[id || this._ativa] || ""; },
-    /* para o desenho 2D (BimModeloVista.realceNaTela): null = desenha como a vista manda */
-    realceDaVista: function (id) {
-      var f = F(); if (!f || !this.livre() || !this._ehDois(id)) return null;
-      var r = this.realce(id); if (!r) return null;
-      return r === "nenhuma" ? "coordenacao" : f.paraVista(r);
-    },
-    destacar: function (disc, id) {
-      var f = F(); id = id || this._ativa; if (!f) return false;
-      disc = String(disc || "");
-      if (disc && disc !== "nenhuma" && !f.DISC_VIS.some(function (d) { return d.id === disc; })) return false;
-      if (!this.livre() || this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
-      var o = this._lerR(), antes = this.realceDaVista(id);
-      if (disc) o[id] = disc; else delete o[id];
-      try { global.localStorage.setItem(this.CHAVE_RL, JSON.stringify(o)); } catch (e) {}
-      if (this._ehDois(id)) { if (antes !== this.realceDaVista(id)) { try { global.BimModeloVista._redesenhar(id, true); } catch (e1) {} } }
-      else this.aplicarVista(id, this._ativaTipo);
-      this._pintarCaixa(); this.repintar();
-      status(this.frase());
-      return true;
-    },
-    /* MODELO DE VISTA PRONTO (js/bimvisual.js) × DESTACAR: quem acaba de escolher um modelo quer vê-lo como na galeria. O "Nenhuma" que ficou na caixa (a própria fita o grava quando
-       a pessoa volta à Coordenação numa planta de disciplina) deixava a planta Humanizada cheia de tubo e eletroduto. O destaque de uma disciplina, que é escolha mesmo, fica. */
-    modeloEscolhido: function () {
-      var o = this._lerR(), n = 0; Object.keys(o).forEach(function (k) { if (o[k] === "nenhuma") { delete o[k]; n++; } });
-      if (n) { try { global.localStorage.setItem(this.CHAVE_RL, JSON.stringify(o)); } catch (e) {} }
-      return n;
-    },
-    _temModelo: function (id) { var M = global.BimModeloVista; try { return !!(M && M.visualDe && M.visualDe(id)); } catch (e) { return false; } },
-    /* a disciplina com que a vista 2D foi feita (campo Disciplina / modelo de vista), sem o destaque */
-    _rotuloDaVista: function (id) {
-      var f = F(), d = f.daVista(this.discDaVista(id, "2d")), r = "";
-      f.DISC_VIS.forEach(function (x) { if (x.id === d) r = x.rotulo; });
-      return r;
-    },
-    /* o modelo de vista de instalações (Hidro Colorido, Elétrica Colorida…) também manda no 3D: a casa vai para o fundo sem ninguém ter mexido na caixa. Dizer "Nenhuma" aí era mentira,
-       e a pessoa não tinha como pedir a casa inteira de volta */
-    _rotuloDoModelo3d: function () {
-      var M = global.BimModeloVista, V = global.BimVisual, q = null, t = null, r = ""; if (!M || !M.visualDe || !V) return "";
-      try { q = M.visualDe(null); t = q ? V.ler(q.id, "tres") : null; t = t && t.tres; } catch (e) { t = null; }
-      if (t && t.foco && t.foco.disc) F().DISC_VIS.forEach(function (x) { if (x.id === t.foco.disc) r = x.rotulo; });
-      return r;
-    },
-    /* a caixa "Destacar": mora na barra de status (js/bimshell.js) e só existe na Coordenação */
-    _pintarCaixa: function () {
-      var f = F(), doc = global.document; if (!f || !doc || !doc.querySelector) return;
-      var cx = doc.querySelector("[data-rv-destacar-caixa]"), sel = doc.querySelector("[data-rv-destacar]"); if (!cx || !sel) return;
-      var ok = this.livre() && this._ativaTipo !== "folha" && this._ativaTipo !== "delim";
-      cx.hidden = !ok; cx.style.display = ok ? "inline-flex" : "none"; if (!ok) return;
-      var dois = this._ehDois(this._ativa), rot = dois ? this._rotuloDaVista(this._ativa) : this._rotuloDoModelo3d(), v = this.realce(this._ativa) || (rot ? "" : "nenhuma");
-      var h = (rot ? '<option value="">Como ' + (dois ? "a vista" : "o modelo") + " (" + esc(rot) + ")</option>" : "") + '<option value="nenhuma">Nenhuma</option>' +
-        f.DISC_VIS.map(function (d) { return '<option value="' + d.id + '">' + esc(d.rotulo) + "</option>"; }).join("");
-      if (sel._h !== h) { sel.innerHTML = h; sel._h = h; }
-      sel.value = v;
-    },
-
-    /* ------------------------------------------------------------ DISCIPLINA DA VISTA (16/11/2026)
-     * Pedido do Rogério: o campo "Disciplina" das Propriedades da vista (planta, corte, elevação, 3D) e o seletor da fita ("Arquitetura ▾")
-     * são UM SÓ. Escolher uma disciplina: o que é dela fica pleno e selecionável; o das outras fica em meio-tom e sem clique; Coordenação =
-     * tudo pleno e selecionável. 3D: o mesmo foco de sempre (bimfoco.js → bim.js). 2D: o desenho sai com as outras em meio-tom
-     * (BimModeloVista.classificar) e o clique ignora as outras (BimSelecao.candidatosEm). Folha/PDF: cada viewport desenha com a disciplina da
-     * vista dele (hidro sobre arquitetura em cinza).
-     *   · 2D: a disciplina é da própria vista (BimModeloVista, gravada com as vistas; o modelo de vista pode travá-la).
-     *   · 3D: gravada por vista no aparelho (localStorage; sem nada gravado, a vista nova herda a disciplina de agora).
-     *   · A VISTA ATIVA manda no foco do 3D e na fita: trocar de aba troca os dois; mexer na fita grava na vista ativa. */
-    _ativa: "3d", _ativaTipo: "3d", _v3: null, _sinc: false,
-    _ler3: function () {
-      if (this._v3) return this._v3;
-      var o = {}; try { o = JSON.parse(global.localStorage.getItem("orcapro:bim:vistadisc:v1") || "{}") || {}; } catch (e) { o = {}; }
-      return (this._v3 = o);
-    },
-    _gravar3: function () { try { global.localStorage.setItem("orcapro:bim:vistadisc:v1", JSON.stringify(this._v3 || {})); } catch (e) {} },
-    _ehDois: function (id) { var P = global.Bim2D; return !!(P && P.ehVista2d && P.ehVista2d(id)); },
-    /* a disciplina (vocabulário do campo da vista) de uma vista; null = vista sem disciplina (folha, tabela) */
-    discDaVista: function (id, tipo) {
-      id = id || this._ativa; tipo = tipo || (id === this._ativa ? this._ativaTipo : null);
-      var f = F(); if (!f) return null;
-      if (this._ehDois(id)) {
-        var M = global.BimModeloVista, P = global.Bim2D;
-        if (!M || !P) return "arquitetura";
-        try {
-          var v = M.vistaObj(id, P.def(id));
-          if (!v) return "arquitetura";   /* a nativa ainda sem objeto: o padrão da vista (Arquitetura) */
-          return M.efetivo(v, M.estado()).disciplina || "arquitetura";
-        } catch (e) { return "arquitetura"; }
-      }
-      if (tipo === "folha" || tipo === "2d" || tipo === "delim") return null;
-      var o = this._ler3();
-      if (this.livre() && id === this._ativa && !this._cru) return "coordenacao";   /* a 3D na Coordenação é Coordenação; a disciplina gravada nela fica guardada, não se perde */
-      if (o[id]) return o[id];
-      return f.paraVista(f.get().disc);   /* vista 3D sem nada gravado: a disciplina de agora (a fita) */
-    },
-    /* escreve a disciplina numa vista; devolve false se o modelo de vista a trava */
-    _gravarVista: function (id, disc) {
-      if (this._ehDois(id)) {
-        var M = global.BimModeloVista, P = global.Bim2D; if (!M || !P || !M.DISCIPLINAS[disc]) return false;
-        var v = M.vistaObj(id, P.def(id)); if (!v) return false;
-        var ef = M.efetivo(v, M.estado());
-        if (ef.travados && ef.travados.disciplina) return false;
-        if (v.disciplina === disc && v.discExp === true) return true;
-        v.disciplina = disc; v.discExp = true; M.gravar();
-        try { M._redesenhar(id, true); } catch (e) {}
-        try { if (M._arvore) M._arvore(); } catch (e1) {}
-        try { if (global.BimFolhaUI && global.BimFolhaUI._desenhos) { var DD = global.BimFolhaUI._desenhos; Object.keys(DD).forEach(function (k) { if (k === id || k.indexOf(id + "@") === 0 || k.indexOf(id + "#") === 0) delete DD[k]; }); } } catch (e2) {}
-        return true;
-      }
-      var o = this._ler3(); if (o[id] === disc) return true;
-      o[id] = disc; this._gravar3(); return true;
-    },
-    /* põe o foco do 3D e a fita na disciplina da vista (sem trocar a aba da fita nem gravar de volta) */
-    aplicarVista: function (id, tipo, escolheu) {
-      var f = F(); if (!f) return false;
-      if (this.livre() && !escolheu) {   /* COORDENAÇÃO LIVRE: a vista não muda a fita nem trava nada; na 3D vale o destaque escolhido nela */
-        var qr = { disc: "coordenacao" }; if (!this._ehDois(id)) { var rl = this.realce(id); qr.realce = rl === "nenhuma" ? "" : rl; }
-        var mudouL = f.set(qr);
-        if (mudouL) { try { var bL = B(); if (bL && bL.foco) bL.foco({}); } catch (eL) {} }
-        this._pintarCaixa(); this.repintar();
-        return mudouL;
-      }
-      this._cru = true; var d; try { d = this.discDaVista(id, tipo); } finally { this._cru = false; }
-      if (d == null) return false;
-      if (this._ehDois(id) && !this._explicita(id)) return false;   /* vista 2D sem escolha: segue a fita, nada a empurrar */
-      var foco = f.daVista(d), mudou = f.set({ disc: foco, vista: true });
-      var dd = global.BimDisciplinas, sh = SH();
-      if (dd && sh) {
-        var fita = PARA_FITA[foco] || null;
-        try {
-          if (fita && fita !== dd.atual()) {
-            var r = dd.escolher(fita);
-            if (r && r.ok) { if (sh._aplicarDisc) sh._aplicarDisc(); if (sh.pintarFita) sh.pintarFita(); this._refazerImplicitas(id); }   /* _aplicarDisc → sincronizar: o mesmo valor */
-          }
-        } catch (eF) {}
-      }
-      if (mudou) { try { var b = B(); if (b && b.foco) b.foco({}); } catch (e2) {} }
-      this.repintar();
-      return mudou;
-    },
-    _explicita: function (id) {
-      var M = global.BimModeloVista, P = global.Bim2D; if (!M || !P) return false;
-      try { var v = M.vistaObj(id, P.def(id)); return !!(v && v.discExp === true); } catch (e) { return false; }
-    },
-    /* a fita mudou: as vistas 2D abertas SEM disciplina escolhida (seguem a fita) refazem o desenho; `menos` = a que já foi refeita */
-    _refazerImplicitas: function (menos) {
-      var M = global.BimModeloVista, P = global.Bim2D; if (!M || !P || !P._cache) return;
-      var self = this;
-      Object.keys(P._cache).forEach(function (k) {
-        if (k === menos || !self._ehDois(k) || self._explicita(k)) return;
-        try { M._redesenhar(k, true); } catch (e) {}
-      });
-    },
-    /* a casca avisa: a vista ativa mudou */
-    vistaAtiva: function (id, tipo) {
-      this._ativa = id || "3d"; this._ativaTipo = tipo || (this._ativa === "3d" ? "3d" : "2d");
-      this._pintarCaixa();
-      if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
-      /* cada vista tem o seu destaque: a frase da barra dizia "Hidrossanitário em destaque" ao passar para uma vista em Nenhuma */
-      if (this.livre() && this._rlDito != null && this._rlDito !== (this.realce(this._ativa) || "")) status(this.frase());
-      /* vista 3D sem nada gravado herda a disciplina de agora e grava (a vista nova nasce igual à anterior) */
-      if (!this._ehDois(this._ativa)) { var o = this._ler3(), f = F(); if (f && !o[this._ativa]) { o[this._ativa] = f.paraVista(f.get().disc); this._gravar3(); } }
-      this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; }
-    },
-    /* o campo da vista mudou (ou outra vista foi tocada pelas Propriedades) */
-    vistaMudou: function (id) { if (id && id === this._ativa) this.aplicarVista(id, this._ativaTipo, true); else if (id && this._ehDois(id) && !this._ativa) this._ativa = id; },
-    /* o campo "Disciplina" das Propriedades de uma vista 3D */
-    definirVista: function (id, disc) {
-      var f = F(); if (!f || !f.DA_VISTA[disc]) return false;
-      this._gravarVista(id, disc);
-      if (id === this._ativa) this.aplicarVista(id, this._ativaTipo, true);
-      status(this.frase());
-      return true;
-    },
-    /* o seletor da FITA foi mexido pela pessoa: grava na vista ativa (a vista e a fita ficam iguais) */
-    daFita: function (fitaId) {
-      var f = F(); if (!f || this._sinc) return false;
-      if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
-      if (fitaId === "completo" && this._ehDois(this._ativa)) {
-        /* Coordenação na planta de uma disciplina: ⚠ não mexe no campo da vista (é o que sai na folha) — só a tela passa a mostrar tudo em tom normal */
-        if (this._rotuloDaVista(this._ativa) && !this._temModelo(this._ativa)) this.destacar("nenhuma");   /* com um modelo de vista pronto a planta segue o desenho dele; tubo por cima, só pedindo na caixa */
-        this._refazerImplicitas(this._ativa); this._pintarCaixa();
-        return true;
-      }
-      var antesR = this._ehDois(this._ativa) && !!this.realce(this._ativa);
-      var disc = f.paraVista(f.daFita(fitaId));
-      var ok = this._gravarVista(this._ativa, disc);
-      if (!ok) { status("A disciplina desta vista é controlada pelo modelo de vista: tire o modelo para mudar só nela."); this.aplicarVista(this._ativa, this._ativaTipo); return false; }
-      try { if (SH() && SH().repintarVista) SH().repintarVista(); } catch (e) {}
-      this._refazerImplicitas(this._ativa);
-      if (antesR) { try { global.BimModeloVista._redesenhar(this._ativa, true); } catch (eR) {} }   /* saiu da Coordenação: o destaque da tela deixa de valer */
-      this._pintarCaixa();
-      return true;
-    },
-    /* o clique desta vista 2D pode pegar a peça? (a de OUTRA disciplina que a da vista não pega) */
-    selecionavelNaVista: function (vistaId, uid) {
-      var f = F(); if (!f || this.livre()) return true;   /* Coordenação: liberado para clicar em qualquer coisa */
-      var d = this.discDaVista(vistaId, "2d"); if (d == null || f.daVista(d) === "coordenacao") return true;
-      var inf = this._info(uid); if (!inf) return true;
-      /* 30/11/2026: na vista hidrossanitária a família com ponto de água/esgoto (pia, cuba, equipamento) é clicável — a mesma regra do 3D (js/bim.js famComPontoHidro) */
-      if (f.daVista(d) === "hidrossanitario" && B() && B().famComPontoHidro && B().famComPontoHidro(uid)) return true;
-      return !f.fundoNaVista(d, inf.tipo, inf.disc);
-    },
-    _info: function (uid) {
-      var b = B(), els = b && b.elementos; if (!els) return null;
-      if (!this._idx || this._idxN !== els.length || this._idxRef !== els) {
-        var m = {}; for (var i = 0; i < els.length; i++) { var e = els[i]; if (e && e.uid != null) m[e.uid] = { tipo: e.tipo, disc: e.disciplina }; }
-        this._idx = m; this._idxN = els.length; this._idxRef = els;
-      }
-      return this._idx[uid] || null;
-    },
-    /* texto da barra de status ao trocar de disciplina */
-    frase: function () {
-      var f = F(); if (!f) return "";
-      var e = f.get(), d = null;
-      f.DISCIPLINAS.concat(f.DISC_VIS).forEach(function (x) { if (x.id === e.disc && !d) d = x; });
-      if (!d || e.disc === "coordenacao") {
-        var r = this.realce(this._ativa), rt = ""; f.DISC_VIS.forEach(function (x) { if (x.id === r) rt = x.rotulo; });
-        this._rlDito = r || "";
-        return "Coordenação: todas as disciplinas liberadas" + (rt ? "; " + rt + " em destaque, as outras em meio-tom e também clicáveis." : ".");
-      }
-      /* OCULTA_EM (js/bimfoco.js, 29/11/2026): no Hidrossanitário a elétrica não fica esmaecida — some */
-      var oc = e.esmaecer && f.OCULTA_EM && f.OCULTA_EM[e.disc] ? Object.keys(f.OCULTA_EM[e.disc]).map(function (k) { var r = null; f.DISC_VIS.forEach(function (x) { if (x.id === k) r = x.rotulo; }); return r || k; }) : [];
-      if (oc.length) return d.rotulo + " em foco: " + oc.join(", ").replace(/^./, function (c) { return c.toUpperCase(); }) + " oculta; as outras disciplinas ficam esmaecidas e sem clique.";
-      return d.rotulo + " em foco: as outras disciplinas ficam esmaecidas e sem clique" + (e.esmaecer ? "." : " (desligado no painel Visibilidade por categoria).");
-    },
-
-    /* ------------------------------------------------------------ fita */
-    registrar: function (reg, G) {
-      var self = this, r = R(); if (!r || !reg) return false;
-      r.acrescentar("vista", "Vista", "Exibir", [
-        { id: "foco-categorias", rotulo: "Visibilidade\npor categoria", icone: "olho", grande: true, tipo: "alterna", requer: "modelo",
-          dica: "Liga e desliga cada categoria (paredes, tubos, conexões, pilares…) e muda a transparência dela — e escolhe a disciplina em foco: as outras ficam esmaecidas e sem clique. Só gráfico: não muda o modelo." }
-      ]);
-      r.acrescentar("vista", "Vista", "Exibir", [
-        { id: "cotas-ocultar", rotulo: "Ocultar\ncotas 3D", icone: "regua", grande: true, tipo: "alterna", requer: "modelo",
-          dica: "Esconde (ou mostra) as cotas e os rótulos de medida que ficam sobre o 3D — as de seleção, as de precisão e as cotas gravadas. Só gráfico: nada é apagado, e as cotas da planta, do corte e da folha continuam. Fica lembrado por vista." }
-      ]);
-      reg["foco-categorias"] = function () { self.alternar(); return true; };
-      reg["cotas-ocultar"] = function () { self.cotas(); return true; };
-      this._ligarEventos();
-      return true;
-    },
-    _ligarEventos: function () {
-      var self = this; if (this._eventos) return; this._eventos = true;
-      try {
-        global.addEventListener("bim:modelos", function () { self.restaurar(); self.repintar(); });
-        global.addEventListener("bim:foco", function () { self.repintar(); });
-      } catch (e) {}
-    },
-
-    /* ------------------------------------------------------------ painel */
-    aberto: function () { return !!(this._painel && this._painel.parentNode); },
-    alternar: function (on) {
-      var quer = on == null ? !this.aberto() : !!on;
-      if (quer) return this.abrir(); this.fechar(); return false;
-    },
-    fechar: function () {
-      if (this._painel && this._painel.parentNode) this._painel.parentNode.removeChild(this._painel);
-      this._painel = null;
-      try { if (R()) { R().setAtivo("foco-categorias", false); if (SH() && SH().pintarFita) SH().pintarFita(); } } catch (e) {}
-    },
-    abrir: function () {
-      var sh = SH(), palco = sh && sh.palco ? sh.palco() : null, f = F();
-      if (!palco || !f) return false;
-      if (this._painel && this._painel.parentNode) { this.repintar(); return true; }
-      var self = this, p = document.createElement("div");
-      p.className = "bim-foco-painel";
-      p.setAttribute("role", "dialog");
-      p.setAttribute("aria-label", "Visibilidade por categoria");
-      p.setAttribute("data-bim-foco", "1");
-      palco.appendChild(p);
-      this._painel = p;
-      p.addEventListener("change", function (ev) { self._mudou(ev.target); });
-      p.addEventListener("click", function (ev) {
-        var b = ev.target && ev.target.closest ? ev.target.closest("[data-bf]") : null; if (!b) return;
-        var k = b.getAttribute("data-bf");
-        if (k === "fechar") self.fechar();
-        else if (k === "tudo") { f.restaurarCategorias(); self._aplicar(); status("Todas as disciplinas e categorias visíveis e opacas."); }
-      });
-      p.addEventListener("keydown", function (ev) {
-        ev.stopPropagation();   /* digitar/usar o teclado aqui não aciona atalho do visualizador */
-        if (ev.key === "Escape") { ev.preventDefault(); self.fechar(); }
-      });
-      this.repintar();
-      try { if (R()) { R().setAtivo("foco-categorias", true); if (sh.pintarFita) sh.pintarFita(); } } catch (e) {}
-      try { var c0 = p.querySelector("select,input"); if (c0) c0.focus(); } catch (e2) {}
-      return true;
-    },
-    /* a vista a que o estado pertence: a {3D} principal (as vistas 2D leem a visibilidade da cena) */
-    VISTA: "3d",
-    _aplicar: function () {
-      var f = F();
-      try { var b = B(); if (b && b.foco) b.foco({}); } catch (e) {}
-      try { if (f) f.salvarVista(this.VISTA); } catch (e1) {}
-      this._sincronizarBotao();
-      this._redesenhar2D();
-      this.repintar();
-    },
-    /* plantas, cortes e folhas abertos: leem a visibilidade da cena, então refazem o desenho (uma vez, sem recalcular o que não mudou) */
-    _redesenhar2D: function () {
-      var self = this; if (this._rd) return;
-      this._rd = setTimeout(function () {
-        self._rd = null;
-        try { var B2 = global.Bim2D; if (B2 && B2._cache) Object.keys(B2._cache).forEach(function (k) { try { B2.redesenhar(k, true); } catch (e) {} }); } catch (e2) {}
-      }, 120);
-    },
-    _sincronizarBotao: function () {
-      try { var f = F(), r = R(); if (f && r) { r.setAtivo("cotas-ocultar", !!f.cotasOc()); var sh = SH(); if (sh && sh.pintarFita) sh.pintarFita(); } } catch (e) {}
-    },
-    /* liga/desliga o esconder cotas (a fita e o painel) */
-    cotas: function (on) {
-      var f = F(); if (!f) return false;
-      var quer = on == null ? !f.cotasOc() : !!on;
-      f.set({ cotasOc: quer });
-      this._aplicar();
-      status(quer ? "Cotas escondidas no 3D (nada foi apagado; a planta, o corte e a folha mantêm as cotas). Clique de novo para mostrar." : "Cotas do 3D visíveis de novo.");
-      return quer;
-    },
-    /* o que estava gravado para esta vista volta uma vez por sessão, na primeira vez que o modelo aparece */
-    restaurar: function () {
-      var f = F(); if (!f || this._restaurado) return false;
-      var b = B(); try { if (!(b && b.elementos && b.elementos.length)) return false; } catch (e) { return false; }
-      this._restaurado = true;
-      var tinha = false; try { tinha = f.carregarVista(this.VISTA); } catch (e1) {}
-      if (!tinha) return false;
-      try { if (b.foco) b.foco({}); } catch (e2) {}
-      this._sincronizarBotao();
-      var e3 = f.get(), nc = Object.keys(e3.cats).length, nd = Object.keys(e3.discOc).length;
-      if (nc || nd) status("Visibilidade lembrada desta vista: " + (nd ? nd + (nd === 1 ? " disciplina escondida" : " disciplinas escondidas") : "") + (nd && nc ? " e " : "") + (nc ? nc + (nc === 1 ? " categoria alterada" : " categorias alteradas") : "") + ". Painel Visibilidade por categoria › Mostrar tudo desfaz.");
-      this.repintar();
-      return true;
-    },
-    _mudou: function (t) {
-      var f = F(); if (!f || !t) return;
-      if (t.hasAttribute("data-bf-disc")) {
-        var id = PARA_FITA[t.value] || "completo", sh = SH();
-        if (sh && sh.escolherDisciplina) { var res = sh.escolherDisciplina(id); if (res && res.ok === false) { this.repintar(); return; } }
-        else { f.set({ disc: t.value }); this._aplicar(); }
-        this.repintar();
-        return;
-      }
-      if (t.hasAttribute("data-bf-realce")) { this.destacar(t.value || "nenhuma"); return; }
-      var dv = t.getAttribute("data-bf-dvis");
-      if (dv) {   /* a disciplina inteira num clique: marcada = visível */
-        var od = {}; od[dv] = !t.checked; f.set({ discOc: od });
-        if (t.checked) { var oc0 = {}; f.CATEGORIAS.forEach(function (c) { if (c.disc === dv) oc0[c.id] = { vis: true }; }); f.set({ cats: oc0 }); }   /* ligar a disciplina liga também as categorias que estavam apagadas dentro dela */
-        this._aplicar(); status(t.checked ? "Disciplina visível." : "Disciplina escondida (" + dv + "): só visible=false, nada foi apagado."); return;
-      }
-      if (t.hasAttribute("data-bf-cotas")) { this.cotas(!!t.checked); return; }
-      if (t.hasAttribute("data-bf-esm")) { f.set({ esmaecer: !!t.checked }); this._aplicar(); status(this.frase()); return; }
-      var cv = t.getAttribute("data-bf-vis"), co = t.getAttribute("data-bf-op");
-      if (cv) { var o = {}; o[cv] = { vis: !!t.checked }; f.set({ cats: o }); this._aplicar(); return; }
-      if (co) { var o2 = {}; o2[co] = { op: +t.value }; f.set({ cats: o2 }); this._aplicar(); }
-    },
-    repintar: function () {
-      var p = this._painel, f = F(); if (!p || !p.parentNode || !f) return;
-      var b = B(), est = f.get(), info = null;
-      try { info = b && b.foco ? b.foco() : null; } catch (e) { info = null; }
-      var grupos = (info && info.grupos) || [];
-      /* não repinta por cima de um controle que a pessoa está usando */
-      var ativo = document.activeElement;
-      var h = '<div class="bf-cab"><b>Visibilidade por categoria</b><button type="button" class="bf-x" data-bf="fechar" aria-label="Fechar" title="Fechar (Esc)">' + ico("fechar", 12) + "</button></div>";
-      h += '<div class="bf-disc"><label>Disciplina em foco <select data-bf-disc="1" aria-label="Disciplina em foco">' +
-        f.DISCIPLINAS.map(function (d) { return '<option value="' + d.id + '"' + (d.id === est.disc ? " selected" : "") + ">" + esc(d.rotulo) + "</option>"; }).join("") + "</select></label>" +
-        '<label class="bf-esm"><input type="checkbox" data-bf-esm="1"' + (est.esmaecer ? " checked" : "") + '> Esmaecer as outras e travar o clique nelas</label>' +
-        (est.disc === "coordenacao" ? '<label>Destacar <select data-bf-realce="1" aria-label="Disciplina em destaque">' + [{ id: "", rotulo: "Nenhuma" }].concat(f.DISC_VIS).map(function (d) { return '<option value="' + d.id + '"' + (d.id === est.realce ? " selected" : "") + ">" + esc(d.rotulo) + "</option>"; }).join("") + "</select></label>" : "") + "</div>";
-      h += '<div class="bf-cotas bf-topo"><label><input type="checkbox" data-bf-cotas="1"' + (est.cotasOc ? " checked" : "") + '> Ocultar cotas no 3D</label>' +
-        '<span class="bf-nota">Só esconde: as cotas continuam gravadas e saem na planta, no corte e na folha.</span></div>';
-      if (!grupos.length) h += '<p class="bf-vazio">Abra um modelo para ver as categorias.</p>';
-      grupos.forEach(function (g) {
-        /* a caixa da DISCIPLINA: marcada = tudo visível; vazia = disciplina escondida; "meio" = parte das categorias escondida */
-        var discOc = !!(est.discOc && est.discOc[g.disc]), escond = 0;
-        g.itens.forEach(function (it) { var cc = est.cats[it.id]; if (discOc || (cc && cc.vis === false)) escond++; });
-        var estadoD = discOc || escond === g.itens.length ? "off" : escond ? "meio" : "on";
-        h += '<div class="bf-grupo' + (estadoD === "off" ? " bf-goff" : "") + '"><div class="bf-gtit">' + (g.disc === "outros" ? esc(g.rotulo) :
-          '<label class="bf-gnome"><input type="checkbox" data-bf-dvis="' + g.disc + '" data-bf-meio="' + (estadoD === "meio" ? "1" : "0") + '"' + (estadoD === "on" || estadoD === "meio" ? " checked" : "") + ' aria-label="Mostrar a disciplina ' + esc(g.rotulo) + ' inteira" title="Esconde ou mostra a disciplina inteira num clique"> ' + esc(g.rotulo) + '</label><span class="bf-n">' + (g.n || "") + "</span>") + "</div>";
-        g.itens.forEach(function (it) {
-          var c = est.cats[it.id] || { vis: true, op: 1 }, vis = c.vis !== false && !discOc, op = c.op == null ? 1 : c.op;
-          h += '<div class="bf-lin' + (vis ? "" : " bf-off") + '"><label class="bf-nome"><input type="checkbox" data-bf-vis="' + it.id + '"' + (vis ? " checked" : "") + ' aria-label="Mostrar ' + esc(it.rotulo) + '"> ' + esc(it.rotulo) + '</label><span class="bf-n">' + it.n + "</span>" +
-            '<select data-bf-op="' + it.id + '" aria-label="Transparência de ' + esc(it.rotulo) + '"' + (vis ? "" : " disabled") + ">" +
-            f.OPACIDADES.map(function (o) { return '<option value="' + o + '"' + (Math.abs(o - op) < 0.01 ? " selected" : "") + ">" + Math.round(o * 100) + " %</option>"; }).join("") + "</select></div>";
-        });
-        h += "</div>";
-      });
-      h += '<p class="bf-nota bf-aviso">Plantas, cortes e folhas abertos seguem o que está escondido aqui. A escolha fica lembrada nesta vista.</p>';
-      h += '<div class="bf-pe"><button type="button" class="bf-bt" data-bf="tudo">Mostrar tudo</button>' +
-        '<span class="bf-leg">' + (info && info.on ? (info.fundo ? info.fundo + " peças esmaecidas" : "") + (info.fundo && info.ocultas ? " · " : "") + (info.ocultas ? info.ocultas + " ocultas" : "") : "Nada esmaecido nem oculto") + "</span></div>";
-      if (ativo && p.contains(ativo) && ativo.tagName === "SELECT" && p.getAttribute("data-bf-mexendo") === "1") return;
-      var rolou = p.scrollTop;
-      p.innerHTML = h;
-      p.scrollTop = rolou;
-      try { Array.prototype.forEach.call(p.querySelectorAll('[data-bf-meio="1"]'), function (c) { c.indeterminate = true; }); } catch (e4) {}   /* "meio marcada": só parte das categorias da disciplina está escondida */
-      try {
-        if (ativo && ativo.getAttribute) {
-          var q = ativo.getAttribute("data-bf-dvis") ? '[data-bf-dvis="' + ativo.getAttribute("data-bf-dvis") + '"]' : ativo.getAttribute("data-bf-cotas") ? "[data-bf-cotas]" : ativo.getAttribute("data-bf-disc") ? "[data-bf-disc]" : ativo.getAttribute("data-bf-esm") ? "[data-bf-esm]" : ativo.getAttribute("data-bf-vis") ? '[data-bf-vis="' + ativo.getAttribute("data-bf-vis") + '"]' : ativo.getAttribute("data-bf-op") ? '[data-bf-op="' + ativo.getAttribute("data-bf-op") + '"]' : "";
-          if (q) { var n = p.querySelector(q); if (n) n.focus(); }
-        }
-      } catch (e3) {}
-    }
-  };
-
-  global.BimFocoUI = UI;
-  if (typeof module !== "undefined" && module.exports) module.exports = UI;
+/*RA:d864efbca7fc7b83692622ba43c55cfb:f8543b48cd02fbabeb4943e9d9325a0d*/
+(function (a) {
+"use strict";
+function b() { return a.BimFoco || null; }
+function c() { return a.BIM || null; }
+function d() { return a.BimShell || null; }
+function e() { return a.BimRibbon || null; }
+function f(k) { return String(k == null ? "" : k).replace(/[&<>"]/g, function (l) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[l]; }); }
+function g(k) { try { if (d() && d().status) d().status(k); } catch (l) {} }
+function h(k, l) { try { return (a.IconesBim || a.Icones) ? (a.IconesBim || a.Icones).get(k, 16) : ""; } catch (m) { return ""; } }
+var i = { coordenacao: "completo", arquitetura: "civil", hidrossanitario: "hidraulica", eletrica: "eletrica", estrutura: "estrutura" };
+var j = {
+_painel: null,
+_eventos: false,
+sincronizar: function () {
+var k = b(), l = a.BimDisciplinas;
+if (!k || !l) return false;
+if (!this._montou) {
+this._montou = true;
+if (this.livre()) { this.aplicarVista(this._ativa, this._ativaTipo); this._pintarCaixa(); return false; }
+if (this._ler3()[this._ativa] || (this._ehDois(this._ativa) && this._explicita(this._ativa))) { this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; } }
+}
+var m = "completo"; try { m = l.atual(); } catch (p) {}
+var n = k.set({ disc: k.daFita(m) });
+if (n) { try { var o = c(); if (o && o.foco) o.foco({}); } catch (p) {} this.repintar(); }
+this._pintarCaixa();
+return n;
+},
+CHAVE_RL: "orcapro:bim:realce:v1", _rl: null,
+livre: function () { var k = a.BimDisciplinas; try { return !!(k && k.atual() === "completo"); } catch (l) { return false; } },
+_lerR: function () {
+if (this._rl) return this._rl;
+var k = {}; try { k = JSON.parse(a.localStorage.getItem(this.CHAVE_RL) || "{}") || {}; } catch (l) { k = {}; }
+return (this._rl = k);
+},
+realce: function (k) { return this._lerR()[k || this._ativa] || ""; },
+realceDaVista: function (k) {
+var l = b(); if (!l || !this.livre() || !this._ehDois(k)) return null;
+var m = this.realce(k); if (!m) return null;
+return m === "nenhuma" ? "coordenacao" : l.paraVista(m);
+},
+destacar: function (k, l) {
+var m = b(); l = l || this._ativa; if (!m) return false;
+k = String(k || "");
+if (k && k !== "nenhuma" && !m.DISC_VIS.some(function (p) { return p.id === k; })) return false;
+if (!this.livre() || this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+var n = this._lerR(), o = this.realceDaVista(l);
+if (k) n[l] = k; else delete n[l];
+try { a.localStorage.setItem(this.CHAVE_RL, JSON.stringify(n)); } catch (p) {}
+if (this._ehDois(l)) { if (o !== this.realceDaVista(l)) { try { a.BimModeloVista._redesenhar(l, true); } catch (p) {} } }
+else this.aplicarVista(l, this._ativaTipo);
+this._pintarCaixa(); this.repintar();
+g(this.frase());
+return true;
+},
+modeloEscolhido: function () {
+var k = this._lerR(), l = 0; Object.keys(k).forEach(function (m) { if (k[m] === "nenhuma") { delete k[m]; l++; } });
+if (l) { try { a.localStorage.setItem(this.CHAVE_RL, JSON.stringify(k)); } catch (m) {} }
+return l;
+},
+_temModelo: function (k) { var l = a.BimModeloVista; try { return !!(l && l.visualDe && l.visualDe(k)); } catch (m) { return false; } },
+_rotuloDaVista: function (k) {
+var l = b(), m = l.daVista(this.discDaVista(k, "2d")), n = "";
+l.DISC_VIS.forEach(function (o) { if (o.id === m) n = o.rotulo; });
+return n;
+},
+_rotuloDoModelo3d: function () {
+var k = a.BimModeloVista, l = a.BimVisual, m = null, n = null, o = ""; if (!k || !k.visualDe || !l) return "";
+try { m = k.visualDe(null); n = m ? l.ler(m.id, "tres") : null; n = n && n.tres; } catch (p) { n = null; }
+if (n && n.foco && n.foco.disc) b().DISC_VIS.forEach(function (p) { if (p.id === n.foco.disc) o = p.rotulo; });
+return o;
+},
+_pintarCaixa: function () {
+var k = b(), l = a.document; if (!k || !l || !l.querySelector) return;
+var m = l.querySelector("[data-rv-destacar-caixa]"), n = l.querySelector("[data-rv-destacar]"); if (!m || !n) return;
+var o = this.livre() && this._ativaTipo !== "folha" && this._ativaTipo !== "delim";
+m.hidden = !o; m.style.display = o ? "inline-flex" : "none"; if (!o) return;
+var p = this._ehDois(this._ativa), q = p ? this._rotuloDaVista(this._ativa) : this._rotuloDoModelo3d(), r = this.realce(this._ativa) || (q ? "" : "nenhuma");
+var s = (q ? '<option value="">Como ' + (p ? "a vista" : "o modelo") + " (" + f(q) + ")</option>" : "") + '<option value="nenhuma">Nenhuma</option>' +
+k.DISC_VIS.map(function (t) { return '<option value="' + t.id + '">' + f(t.rotulo) + "</option>"; }).join("");
+if (n._h !== s) { n.innerHTML = s; n._h = s; }
+n.value = r;
+},
+_ativa: "3d", _ativaTipo: "3d", _v3: null, _sinc: false,
+_ler3: function () {
+if (this._v3) return this._v3;
+var k = {}; try { k = JSON.parse(a.localStorage.getItem("orcapro:bim:vistadisc:v1") || "{}") || {}; } catch (l) { k = {}; }
+return (this._v3 = k);
+},
+_gravar3: function () { try { a.localStorage.setItem("orcapro:bim:vistadisc:v1", JSON.stringify(this._v3 || {})); } catch (k) {} },
+_ehDois: function (k) { var l = a.Bim2D; return !!(l && l.ehVista2d && l.ehVista2d(k)); },
+discDaVista: function (k, l) {
+k = k || this._ativa; l = l || (k === this._ativa ? this._ativaTipo : null);
+var m = b(); if (!m) return null;
+if (this._ehDois(k)) {
+var n = a.BimModeloVista, o = a.Bim2D;
+if (!n || !o) return "arquitetura";
+try {
+var p = n.vistaObj(k, o.def(k));
+if (!p) return "arquitetura";
+return n.efetivo(p, n.estado()).disciplina || "arquitetura";
+} catch (r) { return "arquitetura"; }
+}
+if (l === "folha" || l === "2d" || l === "delim") return null;
+var q = this._ler3();
+if (this.livre() && k === this._ativa && !this._cru) return "coordenacao";
+if (q[k]) return q[k];
+return m.paraVista(m.get().disc);
+},
+_gravarVista: function (k, l) {
+if (this._ehDois(k)) {
+var m = a.BimModeloVista, n = a.Bim2D; if (!m || !n || !m.DISCIPLINAS[l]) return false;
+var o = m.vistaObj(k, n.def(k)); if (!o) return false;
+var p = m.efetivo(o, m.estado());
+if (p.travados && p.travados.disciplina) return false;
+if (o.disciplina === l && o.discExp === true) return true;
+o.disciplina = l; o.discExp = true; m.gravar();
+try { m._redesenhar(k, true); } catch (s) {}
+try { if (m._arvore) m._arvore(); } catch (s) {}
+try { if (a.BimFolhaUI && a.BimFolhaUI._desenhos) { var q = a.BimFolhaUI._desenhos; Object.keys(q).forEach(function (s) { if (s === k || s.indexOf(k + "@") === 0 || s.indexOf(k + "#") === 0) delete q[s]; }); } } catch (s) {}
+return true;
+}
+var r = this._ler3(); if (r[k] === l) return true;
+r[k] = l; this._gravar3(); return true;
+},
+aplicarVista: function (k, l, m) {
+var n = b(); if (!n) return false;
+if (this.livre() && !m) {
+var o = { disc: "coordenacao" }; if (!this._ehDois(k)) { var p = this.realce(k); o.realce = p === "nenhuma" ? "" : p; }
+var q = n.set(o);
+if (q) { try { var r = c(); if (r && r.foco) r.foco({}); } catch (A) {} }
+this._pintarCaixa(); this.repintar();
+return q;
+}
+this._cru = true; var s; try { s = this.discDaVista(k, l); } finally { this._cru = false; }
+if (s == null) return false;
+if (this._ehDois(k) && !this._explicita(k)) return false;
+var t = n.daVista(s), u = n.set({ disc: t, vista: true });
+var v = a.BimDisciplinas, w = d();
+if (v && w) {
+var x = i[t] || null;
+try {
+if (x && x !== v.atual()) {
+var y = v.escolher(x);
+if (y && y.ok) { if (w._aplicarDisc) w._aplicarDisc(); if (w.pintarFita) w.pintarFita(); this._refazerImplicitas(k); }
+}
+} catch (A) {}
+}
+if (u) { try { var z = c(); if (z && z.foco) z.foco({}); } catch (A) {} }
+this.repintar();
+return u;
+},
+_explicita: function (k) {
+var l = a.BimModeloVista, m = a.Bim2D; if (!l || !m) return false;
+try { var n = l.vistaObj(k, m.def(k)); return !!(n && n.discExp === true); } catch (o) { return false; }
+},
+_refazerImplicitas: function (k) {
+var l = a.BimModeloVista, m = a.Bim2D; if (!l || !m || !m._cache) return;
+var n = this;
+Object.keys(m._cache).forEach(function (o) {
+if (o === k || !n._ehDois(o) || n._explicita(o)) return;
+try { l._redesenhar(o, true); } catch (p) {}
+});
+},
+vistaAtiva: function (k, l) {
+this._ativa = k || "3d"; this._ativaTipo = l || (this._ativa === "3d" ? "3d" : "2d");
+this._pintarCaixa();
+if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+if (this.livre() && this._rlDito != null && this._rlDito !== (this.realce(this._ativa) || "")) g(this.frase());
+if (!this._ehDois(this._ativa)) { var m = this._ler3(), n = b(); if (n && !m[this._ativa]) { m[this._ativa] = n.paraVista(n.get().disc); this._gravar3(); } }
+this._sinc = true; try { return this.aplicarVista(this._ativa, this._ativaTipo); } finally { this._sinc = false; }
+},
+vistaMudou: function (k) { if (k && k === this._ativa) this.aplicarVista(k, this._ativaTipo, true); else if (k && this._ehDois(k) && !this._ativa) this._ativa = k; },
+definirVista: function (k, l) {
+var m = b(); if (!m || !m.DA_VISTA[l]) return false;
+this._gravarVista(k, l);
+if (k === this._ativa) this.aplicarVista(k, this._ativaTipo, true);
+g(this.frase());
+return true;
+},
+daFita: function (k) {
+var l = b(); if (!l || this._sinc) return false;
+if (this._ativaTipo === "folha" || this._ativaTipo === "delim") return false;
+if (k === "completo" && this._ehDois(this._ativa)) {
+if (this._rotuloDaVista(this._ativa) && !this._temModelo(this._ativa)) this.destacar("nenhuma");
+this._refazerImplicitas(this._ativa); this._pintarCaixa();
+return true;
+}
+var m = this._ehDois(this._ativa) && !!this.realce(this._ativa);
+var n = l.paraVista(l.daFita(k));
+var o = this._gravarVista(this._ativa, n);
+if (!o) { g("A disciplina desta vista é controlada pelo modelo de vista: tire o modelo para mudar só nela."); this.aplicarVista(this._ativa, this._ativaTipo); return false; }
+try { if (d() && d().repintarVista) d().repintarVista(); } catch (p) {}
+this._refazerImplicitas(this._ativa);
+if (m) { try { a.BimModeloVista._redesenhar(this._ativa, true); } catch (p) {} }
+this._pintarCaixa();
+return true;
+},
+selecionavelNaVista: function (k, l) {
+var m = b(); if (!m || this.livre()) return true;
+var n = this.discDaVista(k, "2d"); if (n == null || m.daVista(n) === "coordenacao") return true;
+var o = this._info(l); if (!o) return true;
+if (m.daVista(n) === "hidrossanitario" && c() && c().famComPontoHidro && c().famComPontoHidro(l)) return true;
+return !m.fundoNaVista(n, o.tipo, o.disc);
+},
+_info: function (k) {
+var l = c(), m = l && l.elementos; if (!m) return null;
+if (!this._idx || this._idxN !== m.length || this._idxRef !== m) {
+var n = {}; for (var o = 0; o < m.length; o++) { var p = m[o]; if (p && p.uid != null) n[p.uid] = { tipo: p.tipo, disc: p.disciplina }; }
+this._idx = n; this._idxN = m.length; this._idxRef = m;
+}
+return this._idx[k] || null;
+},
+frase: function () {
+var k = b(); if (!k) return "";
+var l = k.get(), m = null;
+k.DISCIPLINAS.concat(k.DISC_VIS).forEach(function (q) { if (q.id === l.disc && !m) m = q; });
+if (!m || l.disc === "coordenacao") {
+var n = this.realce(this._ativa), o = ""; k.DISC_VIS.forEach(function (q) { if (q.id === n) o = q.rotulo; });
+this._rlDito = n || "";
+return "Coordenação: todas as disciplinas liberadas" + (o ? "; " + o + " em destaque, as outras em meio-tom e também clicáveis." : ".");
+}
+var p = l.esmaecer && k.OCULTA_EM && k.OCULTA_EM[l.disc] ? Object.keys(k.OCULTA_EM[l.disc]).map(function (q) { var r = null; k.DISC_VIS.forEach(function (s) { if (s.id === q) r = s.rotulo; }); return r || q; }) : [];
+if (p.length) return m.rotulo + " em foco: " + p.join(", ").replace(/^./, function (q) { return q.toUpperCase(); }) + " oculta; as outras disciplinas ficam esmaecidas e sem clique.";
+return m.rotulo + " em foco: as outras disciplinas ficam esmaecidas e sem clique" + (l.esmaecer ? "." : " (desligado no painel Visibilidade por categoria).");
+},
+registrar: function (k, l) {
+var m = this, n = e(); if (!n || !k) return false;
+n.acrescentar("vista", "Vista", "Exibir", [
+{ id: "foco-categorias", rotulo: "Visibilidade\npor categoria", icone: "olho", grande: true, tipo: "alterna", requer: "modelo",
+dica: "Liga e desliga cada categoria (paredes, tubos, conexões, pilares…) e muda a transparência dela — e escolhe a disciplina em foco: as outras ficam esmaecidas e sem clique. Só gráfico: não muda o modelo." }
+]);
+n.acrescentar("vista", "Vista", "Exibir", [
+{ id: "cotas-ocultar", rotulo: "Ocultar\ncotas 3D", icone: "regua", grande: true, tipo: "alterna", requer: "modelo",
+dica: "Esconde (ou mostra) as cotas e os rótulos de medida que ficam sobre o 3D — as de seleção, as de precisão e as cotas gravadas. Só gráfico: nada é apagado, e as cotas da planta, do corte e da folha continuam. Fica lembrado por vista." }
+]);
+k["foco-categorias"] = function () { m.alternar(); return true; };
+k["cotas-ocultar"] = function () { m.cotas(); return true; };
+this._ligarEventos();
+return true;
+},
+_ligarEventos: function () {
+var k = this; if (this._eventos) return; this._eventos = true;
+try {
+a.addEventListener("bim:modelos", function () { k.restaurar(); k.repintar(); });
+a.addEventListener("bim:foco", function () { k.repintar(); });
+} catch (l) {}
+},
+aberto: function () { return !!(this._painel && this._painel.parentNode); },
+alternar: function (k) {
+var l = k == null ? !this.aberto() : !!k;
+if (l) return this.abrir(); this.fechar(); return false;
+},
+fechar: function () {
+if (this._painel && this._painel.parentNode) this._painel.parentNode.removeChild(this._painel);
+this._painel = null;
+try { if (e()) { e().setAtivo("foco-categorias", false); if (d() && d().pintarFita) d().pintarFita(); } } catch (k) {}
+},
+abrir: function () {
+var k = d(), l = k && k.palco ? k.palco() : null, m = b();
+if (!l || !m) return false;
+if (this._painel && this._painel.parentNode) { this.repintar(); return true; }
+var n = this, o = document.createElement("div");
+o.className = "bim-foco-painel";
+o.setAttribute("role", "dialog");
+o.setAttribute("aria-label", "Visibilidade por categoria");
+o.setAttribute("data-bim-foco", "1");
+l.appendChild(o);
+this._painel = o;
+o.addEventListener("change", function (q) { n._mudou(q.target); });
+o.addEventListener("click", function (q) {
+var r = q.target && q.target.closest ? q.target.closest("[data-bf]") : null; if (!r) return;
+var s = r.getAttribute("data-bf");
+if (s === "fechar") n.fechar();
+else if (s === "tudo") { m.restaurarCategorias(); n._aplicar(); g("Todas as disciplinas e categorias visíveis e opacas."); }
+});
+o.addEventListener("keydown", function (q) {
+q.stopPropagation();
+if (q.key === "Escape") { q.preventDefault(); n.fechar(); }
+});
+this.repintar();
+try { if (e()) { e().setAtivo("foco-categorias", true); if (k.pintarFita) k.pintarFita(); } } catch (q) {}
+try { var p = o.querySelector("select,input"); if (p) p.focus(); } catch (q) {}
+return true;
+},
+VISTA: "3d",
+_aplicar: function () {
+var k = b();
+try { var l = c(); if (l && l.foco) l.foco({}); } catch (m) {}
+try { if (k) k.salvarVista(this.VISTA); } catch (m) {}
+this._sincronizarBotao();
+this._redesenhar2D();
+this.repintar();
+},
+_redesenhar2D: function () {
+var k = this; if (this._rd) return;
+this._rd = setTimeout(function () {
+k._rd = null;
+try { var l = a.Bim2D; if (l && l._cache) Object.keys(l._cache).forEach(function (m) { try { l.redesenhar(m, true); } catch (n) {} }); } catch (m) {}
+}, 120);
+},
+_sincronizarBotao: function () {
+try { var k = b(), l = e(); if (k && l) { l.setAtivo("cotas-ocultar", !!k.cotasOc()); var m = d(); if (m && m.pintarFita) m.pintarFita(); } } catch (n) {}
+},
+cotas: function (k) {
+var l = b(); if (!l) return false;
+var m = k == null ? !l.cotasOc() : !!k;
+l.set({ cotasOc: m });
+this._aplicar();
+g(m ? "Cotas escondidas no 3D (nada foi apagado; a planta, o corte e a folha mantêm as cotas). Clique de novo para mostrar." : "Cotas do 3D visíveis de novo.");
+return m;
+},
+restaurar: function () {
+var k = b(); if (!k || this._restaurado) return false;
+var l = c(); try { if (!(l && l.elementos && l.elementos.length)) return false; } catch (q) { return false; }
+this._restaurado = true;
+var m = false; try { m = k.carregarVista(this.VISTA); } catch (q) {}
+if (!m) return false;
+try { if (l.foco) l.foco({}); } catch (q) {}
+this._sincronizarBotao();
+var n = k.get(), o = Object.keys(n.cats).length, p = Object.keys(n.discOc).length;
+if (o || p) g("Visibilidade lembrada desta vista: " + (p ? p + (p === 1 ? " disciplina escondida" : " disciplinas escondidas") : "") + (p && o ? " e " : "") + (o ? o + (o === 1 ? " categoria alterada" : " categorias alteradas") : "") + ". Painel Visibilidade por categoria › Mostrar tudo desfaz.");
+this.repintar();
+return true;
+},
+_mudou: function (k) {
+var l = b(); if (!l || !k) return;
+if (k.hasAttribute("data-bf-disc")) {
+var m = i[k.value] || "completo", n = d();
+if (n && n.escolherDisciplina) { var o = n.escolherDisciplina(m); if (o && o.ok === false) { this.repintar(); return; } }
+else { l.set({ disc: k.value }); this._aplicar(); }
+this.repintar();
+return;
+}
+if (k.hasAttribute("data-bf-realce")) { this.destacar(k.value || "nenhuma"); return; }
+var p = k.getAttribute("data-bf-dvis");
+if (p) {
+var q = {}; q[p] = !k.checked; l.set({ discOc: q });
+if (k.checked) { var r = {}; l.CATEGORIAS.forEach(function (w) { if (w.disc === p) r[w.id] = { vis: true }; }); l.set({ cats: r }); }
+this._aplicar(); g(k.checked ? "Disciplina visível." : "Disciplina escondida (" + p + "): só visible=false, nada foi apagado."); return;
+}
+if (k.hasAttribute("data-bf-cotas")) { this.cotas(!!k.checked); return; }
+if (k.hasAttribute("data-bf-esm")) { l.set({ esmaecer: !!k.checked }); this._aplicar(); g(this.frase()); return; }
+var s = k.getAttribute("data-bf-vis"), t = k.getAttribute("data-bf-op");
+if (s) { var u = {}; u[s] = { vis: !!k.checked }; l.set({ cats: u }); this._aplicar(); return; }
+if (t) { var v = {}; v[t] = { op: +k.value }; l.set({ cats: v }); this._aplicar(); }
+},
+repintar: function () {
+var k = this._painel, l = b(); if (!k || !k.parentNode || !l) return;
+var m = c(), n = l.get(), o = null;
+try { o = m && m.foco ? m.foco() : null; } catch (v) { o = null; }
+var p = (o && o.grupos) || [];
+var q = document.activeElement;
+var r = '<div class="bf-cab"><b>Visibilidade por categoria</b><button type="button" class="bf-x" data-bf="fechar" aria-label="Fechar" title="Fechar (Esc)">' + h("fechar", 12) + "</button></div>";
+r += '<div class="bf-disc"><label>Disciplina em foco <select data-bf-disc="1" aria-label="Disciplina em foco">' +
+l.DISCIPLINAS.map(function (v) { return '<option value="' + v.id + '"' + (v.id === n.disc ? " selected" : "") + ">" + f(v.rotulo) + "</option>"; }).join("") + "</select></label>" +
+'<label class="bf-esm"><input type="checkbox" data-bf-esm="1"' + (n.esmaecer ? " checked" : "") + '> Esmaecer as outras e travar o clique nelas</label>' +
+(n.disc === "coordenacao" ? '<label>Destacar <select data-bf-realce="1" aria-label="Disciplina em destaque">' + [{ id: "", rotulo: "Nenhuma" }].concat(l.DISC_VIS).map(function (v) { return '<option value="' + v.id + '"' + (v.id === n.realce ? " selected" : "") + ">" + f(v.rotulo) + "</option>"; }).join("") + "</select></label>" : "") + "</div>";
+r += '<div class="bf-cotas bf-topo"><label><input type="checkbox" data-bf-cotas="1"' + (n.cotasOc ? " checked" : "") + '> Ocultar cotas no 3D</label>' +
+'<span class="bf-nota">Só esconde: as cotas continuam gravadas e saem na planta, no corte e na folha.</span></div>';
+if (!p.length) r += '<p class="bf-vazio">Abra um modelo para ver as categorias.</p>';
+p.forEach(function (v) {
+var w = !!(n.discOc && n.discOc[v.disc]), x = 0;
+v.itens.forEach(function (z) { var A = n.cats[z.id]; if (w || (A && A.vis === false)) x++; });
+var y = w || x === v.itens.length ? "off" : x ? "meio" : "on";
+r += '<div class="bf-grupo' + (y === "off" ? " bf-goff" : "") + '"><div class="bf-gtit">' + (v.disc === "outros" ? f(v.rotulo) :
+'<label class="bf-gnome"><input type="checkbox" data-bf-dvis="' + v.disc + '" data-bf-meio="' + (y === "meio" ? "1" : "0") + '"' + (y === "on" || y === "meio" ? " checked" : "") + ' aria-label="Mostrar a disciplina ' + f(v.rotulo) + ' inteira" title="Esconde ou mostra a disciplina inteira num clique"> ' + f(v.rotulo) + '</label><span class="bf-n">' + (v.n || "") + "</span>") + "</div>";
+v.itens.forEach(function (z) {
+var A = n.cats[z.id] || { vis: true, op: 1 }, B = A.vis !== false && !w, C = A.op == null ? 1 : A.op;
+r += '<div class="bf-lin' + (B ? "" : " bf-off") + '"><label class="bf-nome"><input type="checkbox" data-bf-vis="' + z.id + '"' + (B ? " checked" : "") + ' aria-label="Mostrar ' + f(z.rotulo) + '"> ' + f(z.rotulo) + '</label><span class="bf-n">' + z.n + "</span>" +
+'<select data-bf-op="' + z.id + '" aria-label="Transparência de ' + f(z.rotulo) + '"' + (B ? "" : " disabled") + ">" +
+l.OPACIDADES.map(function (D) { return '<option value="' + D + '"' + (Math.abs(D - C) < 0.01 ? " selected" : "") + ">" + Math.round(D * 100) + " %</option>"; }).join("") + "</select></div>";
+});
+r += "</div>";
+});
+r += '<p class="bf-nota bf-aviso">Plantas, cortes e folhas abertos seguem o que está escondido aqui. A escolha fica lembrada nesta vista.</p>';
+r += '<div class="bf-pe"><button type="button" class="bf-bt" data-bf="tudo">Mostrar tudo</button>' +
+'<span class="bf-leg">' + (o && o.on ? (o.fundo ? o.fundo + " peças esmaecidas" : "") + (o.fundo && o.ocultas ? " · " : "") + (o.ocultas ? o.ocultas + " ocultas" : "") : "Nada esmaecido nem oculto") + "</span></div>";
+if (q && k.contains(q) && q.tagName === "SELECT" && k.getAttribute("data-bf-mexendo") === "1") return;
+var s = k.scrollTop;
+k.innerHTML = r;
+k.scrollTop = s;
+try { Array.prototype.forEach.call(k.querySelectorAll('[data-bf-meio="1"]'), function (v) { v.indeterminate = true; }); } catch (v) {}
+try {
+if (q && q.getAttribute) {
+var t = q.getAttribute("data-bf-dvis") ? '[data-bf-dvis="' + q.getAttribute("data-bf-dvis") + '"]' : q.getAttribute("data-bf-cotas") ? "[data-bf-cotas]" : q.getAttribute("data-bf-disc") ? "[data-bf-disc]" : q.getAttribute("data-bf-esm") ? "[data-bf-esm]" : q.getAttribute("data-bf-vis") ? '[data-bf-vis="' + q.getAttribute("data-bf-vis") + '"]' : q.getAttribute("data-bf-op") ? '[data-bf-op="' + q.getAttribute("data-bf-op") + '"]' : "";
+if (t) { var u = k.querySelector(t); if (u) u.focus(); }
+}
+} catch (v) {}
+}
+};
+a.BimFocoUI = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

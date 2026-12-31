@@ -1,299 +1,227 @@
-/* =====================================================================
- * acoresolverlivre.js — SOLUÇÕES PARA A ESTRUTURA QUE VIRA MECANISMO
- * (motor PURO, ES5, sem DOM, Node-testável). 15/10/2026.
- *
- * Pedido do Rogério (15/10/2026, print do "Calcular a estrutura desenhada"):
- * "A análise não fechou (ELU2: Estrutura instável (mecanismo) no nó …)" com
- * barra redonda numa diagonal sozinha — "a gente sempre precisa dessas
- * soluções, para o usuário conseguir entender e já resolver; fala o
- * problema e coloca o botão de corrigir o problema, mostrar no 3D".
- *
- * Por que acontece: a barra redonda só trabalha à TRAÇÃO (sai do modelo
- * quando comprimida). Num plano com UMA diagonal só, a combinação que
- * empurra no sentido que a comprime deixa o plano sem travamento — a
- * análise acusa mecanismo. O X (a diagonal do outro sentido) traciona
- * nessa combinação; uma cantoneira/tubo trabalha nos dois sentidos.
- *
- *   diagonaisSemPar(G)            as barras redondas em diagonal sem a do
- *                                 outro sentido: a diagonal oposta (pontas
- *                                 cruzadas do mesmo painel) e o plano
- *   solucoesMecanismo(G, motivo)  as soluções LOCALIZADAS (completar o X,
- *                                 trocar por cantoneira/tubo, engastar as
- *                                 bases, ligações rígidas) com o que muda
- *   aplicarNaEntrada(ent, sol)    a entrada do cálculo numa CÓPIA com a
- *                                 solução (nada é gravado)
- *   testar(ent, sol)              refaz o cálculo inteiro na cópia
- *   escolher(testes)              a mais LEVE que fecha (menor acréscimo
- *                                 de aço; empate → menos mudança)
- *   resolver(ent, solucoes, op)   testa todas (com limite de tempo) e
- *                                 PROPÕE — nunca aplica
- *   opsModelo(sol, caixas, novoId) o lote do editor (um Ctrl+Z) para as
- *                                 soluções que mexem nas peças
- * Regras: a solução proposta é RE-CALCULADA (nunca presumida); ∞/NaN não
- * vira "fecha"; perfil só do catálogo (barra redonda igual à que está;
- * cantoneira/tubo dos catálogos nacionais já carregados); esbeltez da
- * diagonal comprimida pela regra do próprio cálculo (L/r ≤ 200, a mesma
- * do js/acodimlivre.js — NBR 8800, 5.3.4.1).
- * Teste: node tools/test-metal-mecanismo-resolver.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function Cat() { return dep("PerfisAco", "./perfisaco.js"); }
-  function Mod() { return dep("AcoModelo", "./acomodelo.js"); }
-  function Cri() { return dep("MetalCriar", "./metalcriar.js"); }
-  function DL() { return dep("AcoDimLivre", "./acodimlivre.js"); }
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function br(v, c) { if (v == null || !isFinite(v)) return "—"; c = c == null ? 2 : c; return (Math.round(v * Math.pow(10, c)) / Math.pow(10, c)).toFixed(c).replace(".", ","); }
-  function copia(o) { return JSON.parse(JSON.stringify(o)); }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function soma(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-  function mul(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function cruz(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function len(a) { return Math.sqrt(dot(a, a)); }
-  function dist(a, b) { return len(sub(a, b)); }
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }
-  function pt(p) { return [r6(p[0]), r6(p[1]), r6(p[2])]; }
-  /* distância do ponto ao segmento a–b */
-  function distSeg(p, a, b) { var d = sub(b, a), L2 = dot(d, d); if (!(L2 > 0)) return dist(p, a); var t = Math.max(0, Math.min(1, dot(sub(p, a), d) / L2)); return dist(p, soma(a, mul(d, t))); }
-
-  var TOL_NO = 0.03, TOL_PAR = 0.05, TOL_PLANO = 0.05, LAMBDA_COMP = 200;
-  /* catálogos de onde sai a cantoneira/tubo que substitui a barra redonda (nacionais, já no js/perfisaco.js) */
-  var SERIES_COMP = ["GERDAU-L", "AM-L", "VMB-TC", "VMB-TQ"];
-  var TESTAVEIS = { "completar-x": 1, "completar-x-todos": 1, "trocar-diagonais": 1, "engastar-bases": 1, "ligacoes-rigidas": 1 };
-
-  /* o ponto cai na estrutura? (num nó ou ao longo de uma peça que não seja diagonal) */
-  function naEstrutura(G, P) {
-    var ks = Object.keys(G.noInfo || {});
-    for (var i = 0; i < ks.length; i++) { var I = G.noInfo[ks[i]]; if (I && I.P && dist(I.P, P) <= TOL_NO) return true; }
-    return arr(G.membros).some(function (m) { return m.papelLivre !== "diagonal" && m.a && m.b && distSeg(P, m.a, m.b) <= TOL_NO; });
-  }
-  function temDiagonal(G, C, D) {
-    return arr(G.membros).some(function (m) { return m.papelLivre === "diagonal" && m.a && m.b && ((dist(m.a, C) <= TOL_PAR && dist(m.b, D) <= TOL_PAR) || (dist(m.a, D) <= TOL_PAR && dist(m.b, C) <= TOL_PAR)); });
-  }
-  /* liga A e C por uma peça (as duas pontas ao longo da mesma peça) */
-  function aresta(G, A, C) { return arr(G.membros).some(function (m) { return m.papelLivre !== "diagonal" && m.a && m.b && distSeg(A, m.a, m.b) <= TOL_NO && distSeg(C, m.a, m.b) <= TOL_NO; }); }
-  /* as pontas cruzadas do painel da diagonal A–B: painel alinhado aos eixos (troca de UMA coordenada) ou, num plano
-     inclinado, os dois nós da estrutura que fecham o retângulo com A e B e têm peça nas arestas */
-  function oposta(G, A, B) {
-    var d = sub(B, A), ax = [0, 1, 2].filter(function (k) { return Math.abs(d[k]) > 0.02; });
-    if (ax.length === 2) {
-      var i = ax[0], C = A.slice(), D = B.slice(); C[i] = B[i]; D[i] = A[i];
-      if (naEstrutura(G, C) && naEstrutura(G, D)) return { C: pt(C), D: pt(D) };
-      return null;
-    }
-    if (ax.length !== 3) return null;
-    var M0 = mul(soma(A, B), 0.5), R = dist(A, B) / 2, ks = Object.keys(G.noInfo || {}), melhor = null;
-    ks.forEach(function (k) {
-      var C = G.noInfo[k].P; if (!C || dist(C, A) <= TOL_NO || dist(C, B) <= TOL_NO || Math.abs(dist(C, M0) - R) > TOL_PAR) return;
-      var D = sub(mul(M0, 2), C); if (!naEstrutura(G, D)) return;
-      var nA = (aresta(G, A, C) ? 1 : 0) + (aresta(G, C, B) ? 1 : 0) + (aresta(G, B, D) ? 1 : 0) + (aresta(G, D, A) ? 1 : 0);
-      if (nA >= 3 && (!melhor || nA > melhor.n)) melhor = { C: pt(C), D: pt(D), n: nA };
-    });
-    return melhor ? { C: melhor.C, D: melhor.D } : null;
-  }
-  function nomePlano(n, P) {
-    var a = [Math.abs(n[0]), Math.abs(n[1]), Math.abs(n[2])];
-    if (a[1] > 0.99) return "plano horizontal y = " + br(P[1], 2) + " m";
-    if (a[0] > 0.99) return "plano x = " + br(P[0], 2) + " m";
-    if (a[2] > 0.99) return "plano z = " + br(P[2], 2) + " m";
-    return "plano inclinado por (" + br(P[0], 2) + "; " + br(P[1], 2) + "; " + br(P[2], 2) + ")";
-  }
-
-  /* ================================================================ DIAGONAIS SEM PAR */
-  function diagonaisSemPar(G) {
-    var out = [];
-    arr(G && G.membros).forEach(function (m) {
-      if (m.papelLivre !== "diagonal" || m.papel !== "tirante" || !m.a || !m.b) return;
-      var o = oposta(G, m.a, m.b); if (!o || temDiagonal(G, o.C, o.D)) return;
-      var n = cruz(sub(m.b, m.a), sub(o.C, m.a)), Ln = len(n); if (!(Ln > 1e-9)) return;
-      n = mul(n, 1 / Ln);
-      out.push({ membro: m.id, peca: String(m.peca), perfil: m.secao && m.secao.nome, a: pt(m.a), b: pt(m.b), C: o.C, D: o.D, L: dist(o.C, o.D), normal: n, plano: nomePlano(n, m.a) });
-    });
-    return out;
-  }
-  /* onde a análise acusou o mecanismo: o nó (ou o sub-nó "V9_1#1" = trecho V9_1 da peça V9) → pontos e membros */
-  function localDoNo(G, motivo) {
-    var noM = (/nó ([^,\s)]+)/.exec(String(motivo || "")) || [])[1] || null, o = { no: noM, pontos: [], membros: [] };
-    if (!noM || !G) return o;
-    var I = G.noInfo && G.noInfo[noM];
-    if (I && I.P) { o.pontos.push(I.P); o.membros = arr(G.membros).filter(function (m) { return arr(m.nos).indexOf(noM) >= 0; }); return o; }
-    var seg = String(noM).split("#")[0], B = arr(G.modelo && G.modelo.barras).filter(function (b) { return b.id === seg; })[0];
-    if (B) { [B.i, B.j].forEach(function (id) { var J = G.noInfo && G.noInfo[id]; if (J && J.P) o.pontos.push(J.P); }); }
-    o.membros = arr(G.membros).filter(function (m) { return arr(m.segs).indexOf(seg) >= 0 || arr(m.nos).indexOf(seg) >= 0 || noM.indexOf(m.id + "_") === 0; });
-    if (!o.pontos.length) o.membros.forEach(function (m) { if (m.a) o.pontos.push(m.a); if (m.b) o.pontos.push(m.b); });
-    return o;
-  }
-  function noPlano(d, P) { return Math.abs(dot(d.normal, sub(P, d.a))) <= TOL_PLANO; }
-
-  /* a cantoneira/tubo mais leve do catálogo nacional que atende L/r ≤ 200 na diagonal mais longa (a regra do cálculo) */
-  function perfilComprimido(Lmax) {
-    var C = Cat(), Mo = Mod(), MC = Cri(), D = DL(); if (!C || !Mo || !D || !D.esbeltezMembro) return null;
-    var melhor = null;
-    SERIES_COMP.forEach(function (s) {
-      C.listar(s).forEach(function (nome) {
-        if (MC && MC.desenhavel && !MC.desenhavel(nome)) return;
-        var reg = C.obter(nome), sec = reg ? Mo.secaoDe(reg.nome) : null; if (!reg || !sec || !(num(reg.massa, 0) > 0)) return;
-        var e = D.esbeltezMembro({ secao: sec, L: Lmax, flambagem: { Lx: Lmax, Ly: Lmax } });
-        if (!e || !isFinite(e.lam) || e.lam > LAMBDA_COMP) return;
-        if (!melhor || reg.massa < melhor.massa - 1e-9) melhor = { nome: reg.nome, massa: num(reg.massa, 0), lam: e.lam, forma: reg.forma };
-      });
-    });
-    return melhor;
-  }
-  function massaDe(nome) { var C = Cat(), c = C && C.obter(nome); return c ? num(c.massa, NaN) : NaN; }
-
-  /* ================================================================ AS SOLUÇÕES */
-  function solucoesMecanismo(G, motivo, op) {
-    op = op || {};
-    var sol = [], L = localDoNo(G, motivo), todas = diagonaisSemPar(G);
-    var locais = todas.filter(function (d) { return L.pontos.some(function (P) { return noPlano(d, P); }); });
-    if (!locais.length) locais = todas;
-    function planos(ds) { var p = []; ds.forEach(function (d) { if (p.indexOf(d.plano) < 0) p.push(d.plano); }); return p; }
-    function completar(ds, id, rot) {
-      var novas = ds.map(function (d) { return { a: d.C, b: d.D, cat: d.perfil, de: d.peca, membro: d.membro, L: d.L }; });
-      var kg = novas.reduce(function (t, q) { return t + q.L * massaDe(q.cat); }, 0);
-      sol.push({ id: id, texto: "Completar o X" + rot + ": criar a diagonal do outro sentido (" + (ds[0].perfil || "o mesmo perfil") + ", pontas cruzadas) em " + ds.length + " painel(is) — " + planos(ds).join("; ") + ". Em cada combinação uma das duas fica tracionada e o plano fica travado.",
-                 muda: "cria " + novas.length + " diagonal(is): " + ds.map(function (d) { return "par de " + d.membro; }).join(", "), novas: novas, pecas: ds.map(function (d) { return d.peca; }), massa: kg, mudancas: novas.length });
-    }
-    if (locais.length) {
-      completar(locais, "completar-x", locais.length < todas.length ? " no plano do problema" : "");
-      if (locais.length < todas.length) completar(todas, "completar-x-todos", " em todos os planos com diagonal sozinha");
-      var Lmax = locais.reduce(function (t, d) { return Math.max(t, dist(d.a, d.b)); }, 0), pc = perfilComprimido(Lmax);
-      if (pc) {
-        var kgT = locais.reduce(function (t, d) { var Ld = dist(d.a, d.b); return t + Ld * (pc.massa - num(massaDe(d.perfil), 0)); }, 0);
-        sol.push({ id: "trocar-diagonais", texto: "Trocar a barra redonda das " + locais.length + " diagonal(is) sozinha(s) por " + pc.nome + " (" + (pc.forma === "L" ? "cantoneira" : "tubo") + ": trabalha à tração E à compressão; L/r = " + br(pc.lam, 0) + " ≤ 200) — o plano fica travado com uma diagonal só.",
-                  muda: "troca o perfil de " + locais.map(function (d) { return d.membro; }).join(", ") + ": " + (locais[0].perfil || "") + " → " + pc.nome, trocas: locais.map(function (d) { return { peca: d.peca, membro: d.membro, de: d.perfil, para: pc.nome }; }), pecas: locais.map(function (d) { return d.peca; }), massa: kgT, mudancas: locais.length });
-      }
-    }
-    var basesRot = arr(G && G.bases).filter(function (b) { return b.tipo !== "engastada"; }).length;
-    if (basesRot) sol.push({ id: "engastar-bases", texto: "Engastar as bases dos pilares (" + basesRot + " base(s) rotulada(s) passam a engastadas: a fundação passa a receber MOMENTO — informe o fck da fundação para a placa de base)", efeito: EFEITO["engastar-bases"], muda: basesRot + " base(s) rotulada(s) → engastada(s)", massa: 0, mudancas: basesRot, estado: { basePadrao: "engastada" } });
-    var temRig = arr(G && G.membros).some(function (m) { return (m.pontas.ini || {}).tipo === "rigida" || (m.pontas.fim || {}).tipo === "rigida"; });
-    var nVig = arr(G && G.membros).filter(function (m) { return m.papelLivre === "viga" && ((m.pontas.ini || {}).tipo === "rotulada" || (m.pontas.fim || {}).tipo === "rotulada"); }).length;
-    if (!temRig && nVig && !op.semRigidas) sol.push({ id: "ligacoes-rigidas", texto: "Ligações viga × pilar RÍGIDAS (chapa de topo — pórtico): as vigas passam a travar os pilares pelo momento", efeito: EFEITO["ligacoes-rigidas"], muda: "ligações viga × pilar sem desenho: rotuladas → rígidas (" + nVig + " viga(s))", massa: 0, mudancas: nVig, estado: { vigaPilar: "rigida" } });
-    return { solucoes: sol, no: L.no, pecas: L.membros.map(function (m) { return String(m.peca); }).concat(locais.map(function (d) { return d.peca; })).filter(function (x, i, a) { return a.indexOf(x) === i; }), semPar: todas };
-  }
-
-  /* as soluções de apoio/ligação que vêm sem dados (as do js/acomodelolivre.js, estabilidade) valem o mesmo que as daqui */
-  var ESTADO_POR_ID = { "engastar-bases": { basePadrao: "engastada" }, "ligacoes-rigidas": { vigaPilar: "rigida" } };
-  function estadoDe(sol) { return sol ? (sol.estado || (!sol.novas && !sol.trocas ? ESTADO_POR_ID[sol.id] : null) || null) : null; }
-
-  /* ================================================================ NUMA CÓPIA */
-  function aplicarNaEntrada(entrada, sol) {
-    var MC = Cri(), e = copia(entrada || {}); e.otimizar = false;
-    if (!sol) return { erro: "Sem solução." };
-    var est = estadoDe(sol);
-    if (est) {
-      e.apoios = e.apoios || {}; e.ligacoes = e.ligacoes || {};
-      if (est.basePadrao) e.apoios.basePadrao = est.basePadrao;
-      if (est.vigaPilar) { e.ligacoes.vigaPilar = est.vigaPilar; e.ligacoes.vigaPilarX = est.vigaPilar; e.ligacoes.vigaPilarY = est.vigaPilar; }   /* 1.2.149: X/Y mandam sobre o vigaPilar antigo (#51) */
-      return { entrada: e };
-    }
-    if (!arr(sol.novas).length && !arr(sol.trocas).length) return { erro: "a solução não diz o que mudar" };
-    if (!MC) return { erro: "O motor das peças (js/metalcriar.js) não carregou." };
-    var cx = arr(e.caixas), k = 0, erros = [];
-    arr(sol.novas).forEach(function (q) {
-      var c = MC.barra(q.a, q.b, { ferr: "diagonal", cat: q.cat });
-      if (!c || c.erro) { erros.push((c && c.erro) || "diagonal não criada"); return; }
-      c.id = "resolver-" + (++k); cx.push(c);
-      if (arr(e.ids).length) e.ids.push(c.id);
-    });
-    arr(sol.trocas).forEach(function (t) {
-      for (var i = 0; i < cx.length; i++) {
-        if (String(cx[i].id) !== String(t.peca)) continue;
-        var cat = MC.perfilCat(t.para), r = cat ? MC.editar(cx[i], { cat: cat }) : { erro: t.para + " não é desenhável" };
-        if (!r || r.erro || !r.caixa) { erros.push((r && r.erro) || "troca recusada"); return; }
-        var nc = r.caixa; nc.id = cx[i].id; cx[i] = nc; return;
-      }
-      erros.push("peça " + t.peca + " não está no modelo");
-    });
-    e.caixas = cx;
-    return erros.length ? { erro: erros.join("; "), entrada: e } : { entrada: e };
-  }
-  /* as barras com alguma razão NaN/∞ (a da barra, as das verificações, as de serviço) */
-  function razoesRuins(r) {
-    var o = [], fin = function (v) { return typeof v === "number" && isFinite(v); };
-    Object.keys((r && r.membros) || {}).forEach(function (k) { var v = r.membros[k] || {}; if (!fin(v.razao) || arr(v.verificacoes).some(function (q) { return q && q.razao != null && !fin(q.razao); })) o.push(k); });
-    arr(r && r.servico).forEach(function (sv) { if (sv && !fin(sv.razao) && o.indexOf(sv.membro) < 0) o.push(String(sv.membro)); });
-    return o;
-  }
-  function testar(entrada, sol, op) {
-    /* sem dados (as da estabilidade): apoio/ligação não acrescenta aço (0 kg) — o resto sem massa conhecida não vira "fecha" */
-    var D = DL(), t0 = Date.now(), kg = sol.massa != null ? num(sol.massa, NaN) : (estadoDe(sol) ? 0 : NaN);
-    var o = { id: sol.id, texto: sol.texto, muda: sol.muda || sol.texto, massa: kg, mudancas: num(sol.mudancas, 1), fecha: false, local: !!LOCAIS[sol.id], efeito: sol.efeito || EFEITO[sol.id] || null };
-    if (!TESTAVEIS[sol.id]) { o.motivo = "solução sem teste automático"; o.naoTestada = true; return o; }
-    var ap = aplicarNaEntrada(entrada, sol);
-    if (ap.erro) { o.motivo = "não deu para montar a solução: " + ap.erro; return o; }
-    var r; try { r = D.calcular(ap.entrada, op && op.calc); } catch (e) { r = { ok: false, motivo: "erro no cálculo: " + (e && e.message) }; }
-    o.tempoMs = Date.now() - t0;
-    o.fecha = !!(r && r.ok === true && isFinite(num(r.peso, NaN)) && isFinite(kg));
-    o.aprovado = !!(r && r.aprovado); o.falhas = r ? r.falhas : null; o.peso = r ? r.peso : null; o.situacao = r && r.situacao ? r.situacao.id : null;
-    /* REVISÃO (15/10/2026): fechou mas alguma razão de verificação é NaN/∞ → CÁLCULO INCONSISTENTE — nunca "1 falha, ajuste
-       os perfis depois" e nunca proposta */
-    if (o.fecha) { var ruins = razoesRuins(r); if (ruins.length) { o.fecha = false; o.inconsistente = true; o.aprovado = false; o.motivo = "cálculo inconsistente — não use (razão sem número em " + ruins.slice(0, 4).join(", ") + (ruins.length > 4 ? "…" : "") + ")"; } }
-    if (!o.fecha && !o.motivo) o.motivo = String((r && (r.motivo || (arr(r.problemas)[0] || {}).texto)) || "o cálculo não fechou").slice(0, 400);
-    return o;
-  }
-  /* a mais LEVE que fecha (menor acréscimo de aço), empate (±0,05 kg) → a de menos mudança; nenhuma fecha → nenhuma */
-  /* CRITÉRIO (decisão da gerência, 15/10/2026 — "menos kg" sozinho subestima a fundação; desde a 1.2.148 a placa engastada
-     sem fck fica A CONFIRMAR):
-     (1) LOCAIS primeiro, onde está o problema (completar o X, trocar a barra redonda): entre elas, a de menor acréscimo de
-         aço (empate ±0,05 kg → menos mudança);
-     (2) GLOBAIS só se nenhuma local fecha: ligações rígidas antes de engastar as bases (engastar muda a fundação);
-     (3) a que não fecha nunca é proposta; o quadro mostra todas as que fecham, cada uma com "Aplicar esta". */
-  var LOCAIS = { "completar-x": 1, "completar-x-todos": 1, "trocar-diagonais": 1 }, ORDEM_GLOBAL = { "ligacoes-rigidas": 1, "engastar-bases": 2 };
-  var EFEITO = { "engastar-bases": "a fundação passa a receber momento; informe o fck da fundação (sem ele a placa de base engastada fica A CONFIRMAR)",
-                 "ligacoes-rigidas": "os nós viga × pilar passam a transmitir momento (chapa de topo a detalhar); as bases não mudam" };
-  function local(t) { return !!LOCAIS[t.id]; }
-  function nomeSol(t) { return String(t.texto || t.id).split(" — ")[0].split(": ")[0].split(" (")[0]; }
-  function escolher(testes) {
-    var ok = arr(testes).filter(function (t) { return t.fecha; });
-    if (!ok.length) {
-      var feitos = arr(testes).filter(function (t) { return !t.naoTestada; });
-      return { proposta: null, porque: !feitos.length ? "Nenhuma solução pôde ser testada." : "Nenhuma das " + feitos.length + " soluções testadas fecha a análise: " + feitos.map(function (t) { return nomeSol(t) + " — " + (t.motivo || "não fechou"); }).join(" | ") };
-    }
-    ok.sort(function (a, b) {
-      var la = local(a), lb = local(b); if (la !== lb) return la ? -1 : 1;
-      if (la) { var d = num(a.massa, 0) - num(b.massa, 0); if (Math.abs(d) > 0.05) return d; return num(a.mudancas, 0) - num(b.mudancas, 0); }
-      return (ORDEM_GLOBAL[a.id] || 9) - (ORDEM_GLOBAL[b.id] || 9);
-    });
-    var p = ok[0], nLoc = ok.filter(local).length, seg = ok[1];
-    var porque = local(p) ? "Solução LOCAL, onde está o problema: das " + nLoc + " locais que fecham, a de menor acréscimo de aço (" + br(num(p.massa, 0), 1) + " kg)." + (ok.length > nLoc ? " As globais que também fecham (" + ok.filter(function (t) { return !local(t); }).map(nomeSol).join("; ") + ") mexem na estrutura inteira ou na fundação — ficam como alternativa." : "")
-                          : "Nenhuma solução local fecha: proposta a global de menor impacto (" + (p.id === "ligacoes-rigidas" ? "ligações rígidas antes de engastar, que muda a fundação" : nomeSol(p)) + "). Efeito: " + (EFEITO[p.id] || p.muda || "") + ".";
-    if (seg) porque += " A seguinte: " + nomeSol(seg) + (local(seg) ? " (" + br(num(seg.massa, 0), 1) + " kg)" : "") + ".";
-    return { proposta: p.id, porque: porque, local: local(p), efeito: EFEITO[p.id] || null };
-  }
-  function resolver(entrada, solucoes, op) {
-    op = op || {}; var lim = num(op.limiteMs, 30000), t0 = Date.now(), testes = [];
-    arr(solucoes).forEach(function (s) {
-      if (Date.now() - t0 > lim) { testes.push({ id: s.id, texto: s.texto, muda: s.muda, massa: s.massa, fecha: false, naoTestada: true, motivo: "não testada: passou do limite de tempo" }); return; }
-      testes.push(testar(entrada, s, op));
-    });
-    var e = escolher(testes); e.testes = testes; e.tempoMs = Date.now() - t0;
-    return e;
-  }
-
-  /* ================================================================ NO MODELO (um lote, um Ctrl+Z) */
-  function opsModelo(sol, caixas, novoId) {
-    var MC = Cri(); if (!MC || !sol) return { lote: null, n: 0, erros: ["motor das peças não carregou"] };
-    var por = {}; arr(caixas).forEach(function (c) { if (c) por[String(c.id)] = c; });
-    var ops = [], erros = [], nid = function () { return String(typeof novoId === "function" ? novoId() : "r" + Date.now() + Math.round(Math.random() * 1e6)); };
-    arr(sol.novas).forEach(function (q) { var c = MC.barra(q.a, q.b, { ferr: "diagonal", cat: q.cat }); if (c && !c.erro) ops.push({ op: "criar", id: nid(), caixa: c }); else erros.push((c && c.erro) || "diagonal"); });
-    arr(sol.trocas).forEach(function (t) {
-      var c = por[String(t.peca)]; if (!c) { erros.push("peça " + t.peca + " não está mais no modelo"); return; }
-      var cat = MC.perfilCat(t.para), r = cat ? MC.editar(c, { cat: cat }) : null;
-      if (!r || r.erro || !r.caixa) { erros.push(t.membro + ": " + ((r && r.erro) || "perfil " + t.para + " não desenhável")); return; }
-      ops.push(MC.opAjustar(String(t.peca), r.caixa));
-    });
-    if (!ops.length) return { lote: null, n: 0, erros: erros };
-    return { lote: { op: "lote", id: nid(), origem: "metal-calc-livre-resolver", pedido: sol.texto, ops: ops }, n: ops.length, erros: erros };
-  }
-
-  var AcoResolverLivre = { diagonaisSemPar: diagonaisSemPar, localDoNo: localDoNo, solucoesMecanismo: solucoesMecanismo, perfilComprimido: perfilComprimido, aplicarNaEntrada: aplicarNaEntrada, testar: testar, escolher: escolher, resolver: resolver, opsModelo: opsModelo, estadoDe: estadoDe, EFEITO: EFEITO, LOCAIS: LOCAIS, TESTAVEIS: TESTAVEIS, LAMBDA_COMP: LAMBDA_COMP };
-  global.AcoResolverLivre = AcoResolverLivre;
-  if (typeof module !== "undefined" && module.exports) module.exports = AcoResolverLivre;
+/*RA:f6937069315b9639c3dfd0f6d0e72922:aa9fb3b76704189d3e415d14bd798456*/
+(function (a) {
+"use strict";
+function b(Z, _) { if (a[Z]) return a[Z]; if (typeof require === "function") { try { return require(_); } catch ($) {} } return null; }
+function c() { return b("PerfisAco", "./perfisaco.js"); }
+function d() { return b("AcoModelo", "./acomodelo.js"); }
+function e() { return b("MetalCriar", "./metalcriar.js"); }
+function f() { return b("AcoDimLivre", "./acodimlivre.js"); }
+function g(Z, _) { if (Z == null || Z === "") return _; var $ = Number(Z); return isFinite($) ? $ : _; }
+function h(Z) { return Array.isArray(Z) ? Z : []; }
+function i(Z, _) { if (Z == null || !isFinite(Z)) return "—"; _ = _ == null ? 2 : _; return (Math.round(Z * Math.pow(10, _)) / Math.pow(10, _)).toFixed(_).replace(".", ","); }
+function j(Z) { return JSON.parse(JSON.stringify(Z)); }
+function k(Z, _) { return [Z[0] - _[0], Z[1] - _[1], Z[2] - _[2]]; }
+function l(Z, _) { return [Z[0] + _[0], Z[1] + _[1], Z[2] + _[2]]; }
+function m(Z, _) { return [Z[0] * _, Z[1] * _, Z[2] * _]; }
+function n(Z, _) { return Z[0] * _[0] + Z[1] * _[1] + Z[2] * _[2]; }
+function o(Z, _) { return [Z[1] * _[2] - Z[2] * _[1], Z[2] * _[0] - Z[0] * _[2], Z[0] * _[1] - Z[1] * _[0]]; }
+function p(Z) { return Math.sqrt(n(Z, Z)); }
+function q(Z, _) { return p(k(Z, _)); }
+function r(Z) { return Math.round(Z * 1e6) / 1e6; }
+function s(Z) { return [r(Z[0]), r(Z[1]), r(Z[2])]; }
+function t(Z, _, $) { var aa = k($, _), ba = n(aa, aa); if (!(ba > 0)) return q(Z, _); var ca = Math.max(0, Math.min(1, n(k(Z, _), aa) / ba)); return q(Z, l(_, m(aa, ca))); }
+var u = 0.03, v = 0.05, w = 0.05, x = 200;
+var y = ["GERDAU-L", "AM-L", "VMB-TC", "VMB-TQ"];
+var z = { "completar-x": 1, "completar-x-todos": 1, "trocar-diagonais": 1, "engastar-bases": 1, "ligacoes-rigidas": 1 };
+function A(Z, _) {
+var $ = Object.keys(Z.noInfo || {});
+for (var aa = 0; aa < $.length; aa++) { var ba = Z.noInfo[$[aa]]; if (ba && ba.P && q(ba.P, _) <= u) return true; }
+return h(Z.membros).some(function (ca) { return ca.papelLivre !== "diagonal" && ca.a && ca.b && t(_, ca.a, ca.b) <= u; });
+}
+function B(Z, _, $) {
+return h(Z.membros).some(function (aa) { return aa.papelLivre === "diagonal" && aa.a && aa.b && ((q(aa.a, _) <= v && q(aa.b, $) <= v) || (q(aa.a, $) <= v && q(aa.b, _) <= v)); });
+}
+function C(Z, _, $) { return h(Z.membros).some(function (aa) { return aa.papelLivre !== "diagonal" && aa.a && aa.b && t(_, aa.a, aa.b) <= u && t($, aa.a, aa.b) <= u; }); }
+function D(Z, _, $) {
+var aa = k($, _), ba = [0, 1, 2].filter(function (ja) { return Math.abs(aa[ja]) > 0.02; });
+if (ba.length === 2) {
+var ca = ba[0], da = _.slice(), ea = $.slice(); da[ca] = $[ca]; ea[ca] = _[ca];
+if (A(Z, da) && A(Z, ea)) return { C: s(da), D: s(ea) };
+return null;
+}
+if (ba.length !== 3) return null;
+var fa = m(l(_, $), 0.5), ga = q(_, $) / 2, ha = Object.keys(Z.noInfo || {}), ia = null;
+ha.forEach(function (ja) {
+var ka = Z.noInfo[ja].P; if (!ka || q(ka, _) <= u || q(ka, $) <= u || Math.abs(q(ka, fa) - ga) > v) return;
+var la = k(m(fa, 2), ka); if (!A(Z, la)) return;
+var ma = (C(Z, _, ka) ? 1 : 0) + (C(Z, ka, $) ? 1 : 0) + (C(Z, $, la) ? 1 : 0) + (C(Z, la, _) ? 1 : 0);
+if (ma >= 3 && (!ia || ma > ia.n)) ia = { C: s(ka), D: s(la), n: ma };
+});
+return ia ? { C: ia.C, D: ia.D } : null;
+}
+function E(Z, _) {
+var $ = [Math.abs(Z[0]), Math.abs(Z[1]), Math.abs(Z[2])];
+if ($[1] > 0.99) return "plano horizontal y = " + i(_[1], 2) + " m";
+if ($[0] > 0.99) return "plano x = " + i(_[0], 2) + " m";
+if ($[2] > 0.99) return "plano z = " + i(_[2], 2) + " m";
+return "plano inclinado por (" + i(_[0], 2) + "; " + i(_[1], 2) + "; " + i(_[2], 2) + ")";
+}
+function F(Z) {
+var _ = [];
+h(Z && Z.membros).forEach(function ($) {
+if ($.papelLivre !== "diagonal" || $.papel !== "tirante" || !$.a || !$.b) return;
+var aa = D(Z, $.a, $.b); if (!aa || B(Z, aa.C, aa.D)) return;
+var ba = o(k($.b, $.a), k(aa.C, $.a)), ca = p(ba); if (!(ca > 1e-9)) return;
+ba = m(ba, 1 / ca);
+_.push({ membro: $.id, peca: String($.peca), perfil: $.secao && $.secao.nome, a: s($.a), b: s($.b), C: aa.C, D: aa.D, L: q(aa.C, aa.D), normal: ba, plano: E(ba, $.a) });
+});
+return _;
+}
+function G(Z, _) {
+var $ = (/nó ([^,\s)]+)/.exec(String(_ || "")) || [])[1] || null, aa = { no: $, pontos: [], membros: [] };
+if (!$ || !Z) return aa;
+var ba = Z.noInfo && Z.noInfo[$];
+if (ba && ba.P) { aa.pontos.push(ba.P); aa.membros = h(Z.membros).filter(function (ea) { return h(ea.nos).indexOf($) >= 0; }); return aa; }
+var ca = String($).split("#")[0], da = h(Z.modelo && Z.modelo.barras).filter(function (ea) { return ea.id === ca; })[0];
+if (da) { [da.i, da.j].forEach(function (ea) { var fa = Z.noInfo && Z.noInfo[ea]; if (fa && fa.P) aa.pontos.push(fa.P); }); }
+aa.membros = h(Z.membros).filter(function (ea) { return h(ea.segs).indexOf(ca) >= 0 || h(ea.nos).indexOf(ca) >= 0 || $.indexOf(ea.id + "_") === 0; });
+if (!aa.pontos.length) aa.membros.forEach(function (ea) { if (ea.a) aa.pontos.push(ea.a); if (ea.b) aa.pontos.push(ea.b); });
+return aa;
+}
+function H(Z, _) { return Math.abs(n(Z.normal, k(_, Z.a))) <= w; }
+function I(Z) {
+var _ = c(), $ = d(), aa = e(), ba = f(); if (!_ || !$ || !ba || !ba.esbeltezMembro) return null;
+var ca = null;
+y.forEach(function (da) {
+_.listar(da).forEach(function (ea) {
+if (aa && aa.desenhavel && !aa.desenhavel(ea)) return;
+var fa = _.obter(ea), ga = fa ? $.secaoDe(fa.nome) : null; if (!fa || !ga || !(g(fa.massa, 0) > 0)) return;
+var ha = ba.esbeltezMembro({ secao: ga, L: Z, flambagem: { Lx: Z, Ly: Z } });
+if (!ha || !isFinite(ha.lam) || ha.lam > x) return;
+if (!ca || fa.massa < ca.massa - 1e-9) ca = { nome: fa.nome, massa: g(fa.massa, 0), lam: ha.lam, forma: fa.forma };
+});
+});
+return ca;
+}
+function J(Z) { var _ = c(), $ = _ && _.obter(Z); return $ ? g($.massa, NaN) : NaN; }
+function K(Z, _, $) {
+$ = $ || {};
+var aa = [], ba = G(Z, _), ca = F(Z);
+var da = ca.filter(function (ma) { return ba.pontos.some(function (na) { return H(ma, na); }); });
+if (!da.length) da = ca;
+function ea(ma) { var na = []; ma.forEach(function (oa) { if (na.indexOf(oa.plano) < 0) na.push(oa.plano); }); return na; }
+function fa(ma, na, oa) {
+var pa = ma.map(function (ra) { return { a: ra.C, b: ra.D, cat: ra.perfil, de: ra.peca, membro: ra.membro, L: ra.L }; });
+var qa = pa.reduce(function (ra, sa) { return ra + sa.L * J(sa.cat); }, 0);
+aa.push({ id: na, texto: "Completar o X" + oa + ": criar a diagonal do outro sentido (" + (ma[0].perfil || "o mesmo perfil") + ", pontas cruzadas) em " + ma.length + " painel(is) — " + ea(ma).join("; ") + ". Em cada combinação uma das duas fica tracionada e o plano fica travado.",
+muda: "cria " + pa.length + " diagonal(is): " + ma.map(function (ra) { return "par de " + ra.membro; }).join(", "), novas: pa, pecas: ma.map(function (ra) { return ra.peca; }), massa: qa, mudancas: pa.length });
+}
+if (da.length) {
+fa(da, "completar-x", da.length < ca.length ? " no plano do problema" : "");
+if (da.length < ca.length) fa(ca, "completar-x-todos", " em todos os planos com diagonal sozinha");
+var ga = da.reduce(function (ma, na) { return Math.max(ma, q(na.a, na.b)); }, 0), ha = I(ga);
+if (ha) {
+var ia = da.reduce(function (ma, na) { var oa = q(na.a, na.b); return ma + oa * (ha.massa - g(J(na.perfil), 0)); }, 0);
+aa.push({ id: "trocar-diagonais", texto: "Trocar a barra redonda das " + da.length + " diagonal(is) sozinha(s) por " + ha.nome + " (" + (ha.forma === "L" ? "cantoneira" : "tubo") + ": trabalha à tração E à compressão; L/r = " + i(ha.lam, 0) + " ≤ 200) — o plano fica travado com uma diagonal só.",
+muda: "troca o perfil de " + da.map(function (ma) { return ma.membro; }).join(", ") + ": " + (da[0].perfil || "") + " → " + ha.nome, trocas: da.map(function (ma) { return { peca: ma.peca, membro: ma.membro, de: ma.perfil, para: ha.nome }; }), pecas: da.map(function (ma) { return ma.peca; }), massa: ia, mudancas: da.length });
+}
+}
+var ja = h(Z && Z.bases).filter(function (ma) { return ma.tipo !== "engastada"; }).length;
+if (ja) aa.push({ id: "engastar-bases", texto: "Engastar as bases dos pilares (" + ja + " base(s) rotulada(s) passam a engastadas: a fundação passa a receber MOMENTO — informe o fck da fundação para a placa de base)", efeito: S["engastar-bases"], muda: ja + " base(s) rotulada(s) → engastada(s)", massa: 0, mudancas: ja, estado: { basePadrao: "engastada" } });
+var ka = h(Z && Z.membros).some(function (ma) { return (ma.pontas.ini || {}).tipo === "rigida" || (ma.pontas.fim || {}).tipo === "rigida"; });
+var la = h(Z && Z.membros).filter(function (ma) { return ma.papelLivre === "viga" && ((ma.pontas.ini || {}).tipo === "rotulada" || (ma.pontas.fim || {}).tipo === "rotulada"); }).length;
+if (!ka && la && !$.semRigidas) aa.push({ id: "ligacoes-rigidas", texto: "Ligações viga × pilar RÍGIDAS (chapa de topo — pórtico): as vigas passam a travar os pilares pelo momento", efeito: S["ligacoes-rigidas"], muda: "ligações viga × pilar sem desenho: rotuladas → rígidas (" + la + " viga(s))", massa: 0, mudancas: la, estado: { vigaPilar: "rigida" } });
+return { solucoes: aa, no: ba.no, pecas: ba.membros.map(function (ma) { return String(ma.peca); }).concat(da.map(function (ma) { return ma.peca; })).filter(function (ma, na, oa) { return oa.indexOf(ma) === na; }), semPar: ca };
+}
+var L = { "engastar-bases": { basePadrao: "engastada" }, "ligacoes-rigidas": { vigaPilar: "rigida" } };
+function M(Z) { return Z ? (Z.estado || (!Z.novas && !Z.trocas ? L[Z.id] : null) || null) : null; }
+function N(Z, _) {
+var $ = e(), aa = j(Z || {}); aa.otimizar = false;
+if (!_) return { erro: "Sem solução." };
+var ba = M(_);
+if (ba) {
+aa.apoios = aa.apoios || {}; aa.ligacoes = aa.ligacoes || {};
+if (ba.basePadrao) aa.apoios.basePadrao = ba.basePadrao;
+if (ba.vigaPilar) { aa.ligacoes.vigaPilar = ba.vigaPilar; aa.ligacoes.vigaPilarX = ba.vigaPilar; aa.ligacoes.vigaPilarY = ba.vigaPilar; }
+return { entrada: aa };
+}
+if (!h(_.novas).length && !h(_.trocas).length) return { erro: "a solução não diz o que mudar" };
+if (!$) return { erro: "O motor das peças (js/metalcriar.js) não carregou." };
+var ca = h(aa.caixas), da = 0, ea = [];
+h(_.novas).forEach(function (fa) {
+var ga = $.barra(fa.a, fa.b, { ferr: "diagonal", cat: fa.cat });
+if (!ga || ga.erro) { ea.push((ga && ga.erro) || "diagonal não criada"); return; }
+ga.id = "resolver-" + (++da); ca.push(ga);
+if (h(aa.ids).length) aa.ids.push(ga.id);
+});
+h(_.trocas).forEach(function (fa) {
+for (var ga = 0; ga < ca.length; ga++) {
+if (String(ca[ga].id) !== String(fa.peca)) continue;
+var ha = $.perfilCat(fa.para), ia = ha ? $.editar(ca[ga], { cat: ha }) : { erro: fa.para + " não é desenhável" };
+if (!ia || ia.erro || !ia.caixa) { ea.push((ia && ia.erro) || "troca recusada"); return; }
+var ja = ia.caixa; ja.id = ca[ga].id; ca[ga] = ja; return;
+}
+ea.push("peça " + fa.peca + " não está no modelo");
+});
+aa.caixas = ca;
+return ea.length ? { erro: ea.join("; "), entrada: aa } : { entrada: aa };
+}
+function O(Z) {
+var _ = [], $ = function (aa) { return typeof aa === "number" && isFinite(aa); };
+Object.keys((Z && Z.membros) || {}).forEach(function (aa) { var ba = Z.membros[aa] || {}; if (!$(ba.razao) || h(ba.verificacoes).some(function (ca) { return ca && ca.razao != null && !$(ca.razao); })) _.push(aa); });
+h(Z && Z.servico).forEach(function (aa) { if (aa && !$(aa.razao) && _.indexOf(aa.membro) < 0) _.push(String(aa.membro)); });
+return _;
+}
+function P(Z, _, $) {
+var aa = f(), ba = Date.now(), ca = _.massa != null ? g(_.massa, NaN) : (M(_) ? 0 : NaN);
+var da = { id: _.id, texto: _.texto, muda: _.muda || _.texto, massa: ca, mudancas: g(_.mudancas, 1), fecha: false, local: !!Q[_.id], efeito: _.efeito || S[_.id] || null };
+if (!z[_.id]) { da.motivo = "solução sem teste automático"; da.naoTestada = true; return da; }
+var ea = N(Z, _);
+if (ea.erro) { da.motivo = "não deu para montar a solução: " + ea.erro; return da; }
+var fa; try { fa = aa.calcular(ea.entrada, $ && $.calc); } catch (ha) { fa = { ok: false, motivo: "erro no cálculo: " + (ha && ha.message) }; }
+da.tempoMs = Date.now() - ba;
+da.fecha = !!(fa && fa.ok === true && isFinite(g(fa.peso, NaN)) && isFinite(ca));
+da.aprovado = !!(fa && fa.aprovado); da.falhas = fa ? fa.falhas : null; da.peso = fa ? fa.peso : null; da.situacao = fa && fa.situacao ? fa.situacao.id : null;
+if (da.fecha) { var ga = O(fa); if (ga.length) { da.fecha = false; da.inconsistente = true; da.aprovado = false; da.motivo = "cálculo inconsistente — não use (razão sem número em " + ga.slice(0, 4).join(", ") + (ga.length > 4 ? "…" : "") + ")"; } }
+if (!da.fecha && !da.motivo) da.motivo = String((fa && (fa.motivo || (h(fa.problemas)[0] || {}).texto)) || "o cálculo não fechou").slice(0, 400);
+return da;
+}
+var Q = { "completar-x": 1, "completar-x-todos": 1, "trocar-diagonais": 1 }, R = { "ligacoes-rigidas": 1, "engastar-bases": 2 };
+var S = { "engastar-bases": "a fundação passa a receber momento; informe o fck da fundação (sem ele a placa de base engastada fica A CONFIRMAR)",
+"ligacoes-rigidas": "os nós viga × pilar passam a transmitir momento (chapa de topo a detalhar); as bases não mudam" };
+function T(Z) { return !!Q[Z.id]; }
+function U(Z) { return String(Z.texto || Z.id).split(" — ")[0].split(": ")[0].split(" (")[0]; }
+function V(Z) {
+var _ = h(Z).filter(function (ea) { return ea.fecha; });
+if (!_.length) {
+var $ = h(Z).filter(function (ea) { return !ea.naoTestada; });
+return { proposta: null, porque: !$.length ? "Nenhuma solução pôde ser testada." : "Nenhuma das " + $.length + " soluções testadas fecha a análise: " + $.map(function (ea) { return U(ea) + " — " + (ea.motivo || "não fechou"); }).join(" | ") };
+}
+_.sort(function (ea, fa) {
+var ga = T(ea), ha = T(fa); if (ga !== ha) return ga ? -1 : 1;
+if (ga) { var ia = g(ea.massa, 0) - g(fa.massa, 0); if (Math.abs(ia) > 0.05) return ia; return g(ea.mudancas, 0) - g(fa.mudancas, 0); }
+return (R[ea.id] || 9) - (R[fa.id] || 9);
+});
+var aa = _[0], ba = _.filter(T).length, ca = _[1];
+var da = T(aa) ? "Solução LOCAL, onde está o problema: das " + ba + " locais que fecham, a de menor acréscimo de aço (" + i(g(aa.massa, 0), 1) + " kg)." + (_.length > ba ? " As globais que também fecham (" + _.filter(function (ea) { return !T(ea); }).map(U).join("; ") + ") mexem na estrutura inteira ou na fundação — ficam como alternativa." : "")
+: "Nenhuma solução local fecha: proposta a global de menor impacto (" + (aa.id === "ligacoes-rigidas" ? "ligações rígidas antes de engastar, que muda a fundação" : U(aa)) + "). Efeito: " + (S[aa.id] || aa.muda || "") + ".";
+if (ca) da += " A seguinte: " + U(ca) + (T(ca) ? " (" + i(g(ca.massa, 0), 1) + " kg)" : "") + ".";
+return { proposta: aa.id, porque: da, local: T(aa), efeito: S[aa.id] || null };
+}
+function W(Z, _, $) {
+$ = $ || {}; var aa = g($.limiteMs, 30000), ba = Date.now(), ca = [];
+h(_).forEach(function (ea) {
+if (Date.now() - ba > aa) { ca.push({ id: ea.id, texto: ea.texto, muda: ea.muda, massa: ea.massa, fecha: false, naoTestada: true, motivo: "não testada: passou do limite de tempo" }); return; }
+ca.push(P(Z, ea, $));
+});
+var da = V(ca); da.testes = ca; da.tempoMs = Date.now() - ba;
+return da;
+}
+function X(Z, _, $) {
+var aa = e(); if (!aa || !Z) return { lote: null, n: 0, erros: ["motor das peças não carregou"] };
+var ba = {}; h(_).forEach(function (fa) { if (fa) ba[String(fa.id)] = fa; });
+var ca = [], da = [], ea = function () { return String(typeof $ === "function" ? $() : "r" + Date.now() + Math.round(Math.random() * 1e6)); };
+h(Z.novas).forEach(function (fa) { var ga = aa.barra(fa.a, fa.b, { ferr: "diagonal", cat: fa.cat }); if (ga && !ga.erro) ca.push({ op: "criar", id: ea(), caixa: ga }); else da.push((ga && ga.erro) || "diagonal"); });
+h(Z.trocas).forEach(function (fa) {
+var ga = ba[String(fa.peca)]; if (!ga) { da.push("peça " + fa.peca + " não está mais no modelo"); return; }
+var ha = aa.perfilCat(fa.para), ia = ha ? aa.editar(ga, { cat: ha }) : null;
+if (!ia || ia.erro || !ia.caixa) { da.push(fa.membro + ": " + ((ia && ia.erro) || "perfil " + fa.para + " não desenhável")); return; }
+ca.push(aa.opAjustar(String(fa.peca), ia.caixa));
+});
+if (!ca.length) return { lote: null, n: 0, erros: da };
+return { lote: { op: "lote", id: ea(), origem: "metal-calc-livre-resolver", pedido: Z.texto, ops: ca }, n: ca.length, erros: da };
+}
+var Y = { diagonaisSemPar: F, localDoNo: G, solucoesMecanismo: K, perfilComprimido: I, aplicarNaEntrada: N, testar: P, escolher: V, resolver: W, opsModelo: X, estadoDe: M, EFEITO: S, LOCAIS: Q, TESTAVEIS: z, LAMBDA_COMP: x };
+a.AcoResolverLivre = Y;
+if (typeof module !== "undefined" && module.exports) module.exports = Y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

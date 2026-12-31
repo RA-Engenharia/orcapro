@@ -1,212 +1,154 @@
-/* =====================================================================
- * lancrapido.js — LANÇAMENTO RÁPIDO DE ITEM DENTRO DA PLANILHA (modo leitura)
- *
- * Pedido do Rogério (14/12/2026), com prints do NT Orça: "o que eu queria era
- * isso aí, pra colocar os itens mais rápidos" — e "não quero que você copie
- * nada de cor dele". Na barra da linha, Composição ou Insumo abre uma linha de
- * busca LOGO ABAIXO daquele item, dentro da tabela: tipo, base, campo de busca
- * e a lista de resultados. Escolheu (clique ou Enter), o item entra depois da
- * linha e a busca continua aberta para o próximo. Esc fecha.
- *
- * Este arquivo é o MOTOR: estado, filtro, lista e HTML. Não grava nada.
- * Quem insere no orçamento é App._lancarItem (js/app.js) — o MESMO caminho da
- * busca completa (limite do plano, preço zerado, vaga, inserir logo abaixo),
- * para a regra de preço não divergir entre as duas portas.
- * ⚠ Cores: só os tokens do OrçaPRO (css/app.css, bloco "LANÇAMENTO RÁPIDO").
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TIPOS = { composicao: "Composição", insumo: "Insumo" };
-  var MAX = 30;
-
-  function esc(s) { return Util.esc(s); }
-  function up(s) { return String(s || "").toUpperCase(); }
-
-  /* "04/2026", "2026-04" e "2026-04-01" são o MESMO mês → "2026-04" ("" se não for mês) */
-  function iso(c) {
-    c = String(c || "").trim();
-    var m = /^(\d{2})[\/\-](\d{4})$/.exec(c); if (m) return m[2] + "-" + m[1];
-    m = /^(\d{4})-(\d{2})/.exec(c); return m ? (m[1] + "-" + m[2]) : "";
-  }
-
-  var LancRapido = {
-    TIPOS: TIPOS,
-    MAX: MAX,
-    iso: iso,
-    fmtMes: function (c) { var i = iso(c); return i ? i.slice(5) + "/" + i.slice(0, 4) : String(c || ""); },
-
-    /* ===== MÊS DE REFERÊNCIA DE CADA BASE =====
-       Pedido do Rogério (14/12/2026), olhando a busca: "deveria ter a opção de escolher o mês de
-       referência de cada". Para cada base ativa do orçamento, os meses que dá para usar:
-       - SINAPI: os que existem no disco/espelho para a UF carregada (App._compsPorUf);
-       - base com histórico (desonerada, SICRO, SETOP, SUDECAP, ORSE…): os que alguma fonte DIZ ter
-         (BasesCat.competenciasConhecidas — o mesmo do painel "Bases exigidas pelo edital");
-       - as demais: só o mês instalado (acao "fixo"; a tela mostra, não oferece troca).
-       ⚠ Nunca oferece mês que ninguém anunciou: escolher e não achar o arquivo seria pior que não
-         oferecer. O mês em uso entra sempre, mesmo que nenhuma fonte o liste.
-       ctx = { excluidas, compsPorUf, temHistorico(catId), conhecidas(catId, uf, regime) }
-       → [{ fonte, catId, rotulo, uf, regime, atual, opcoes:[iso, mais novo primeiro], acao }] */
-    mesesDasBases: function (lista, ctx) {
-      ctx = ctx || {};
-      var fora = {}, out = [], visto = {};
-      (ctx.excluidas || []).forEach(function (f) { fora[up(f)] = 1; });
-      (lista || []).forEach(function (b) {
-        var f = up(b && b.fonte);
-        if (!f || !b.ativa || fora[f] || visto[f]) return;
-        visto[f] = 1;
-        var cat = up(b.catId || f), uf = up(b.uf), atual = iso(b.competencia);
-        var regime = b.desonerado === true ? "desonerado" : (b.desonerado === false ? "onerado" : "");
-        var acao = "fixo", lst = [];
-        if (f === "SINAPI") { acao = "sinapi"; lst = (ctx.compsPorUf && ctx.compsPorUf[uf]) || []; }
-        else if (ctx.temHistorico && ctx.temHistorico(cat)) { acao = "historico"; lst = (ctx.conhecidas && ctx.conhecidas(cat, uf, regime)) || []; }
-        var ops = [];
-        lst.concat(atual ? [atual] : []).forEach(function (c) { var i = iso(c); if (i && ops.indexOf(i) < 0) ops.push(i); });
-        ops.sort(function (a, z) { return a < z ? 1 : (a > z ? -1 : 0); });
-        if (ops.length < 2) acao = "fixo";
-        out.push({ fonte: f, catId: cat, rotulo: String(b.label || f), uf: uf, regime: regime, atual: atual, opcoes: ops, acao: acao });
-      });
-      return out;
-    },
-
-    /* um seletor por base (ou o mês escrito, quando não há troca). attr = nome do data-* que a tela escuta */
-    mesesHtml: function (meses, attr) {
-      if (!meses || !meses.length) return "";
-      return meses.map(function (m) {
-        var nome = esc(m.rotulo) + (m.uf ? " " + esc(m.uf) : "");
-        if (m.acao === "fixo") return '<span class="mes-base" title="Só este mês está disponível para esta base">' + nome + ' <b>' + esc(m.atual ? LancRapido.fmtMes(m.atual) : "—") + '</b></span>';
-        return '<label class="mes-base">' + nome + ' <select ' + attr + '="' + esc(m.fonte) + '" aria-label="Mês de referência da ' + nome + '">' +
-          m.opcoes.map(function (c) { return '<option value="' + esc(c) + '"' + (c === m.atual ? " selected" : "") + '>' + esc(LancRapido.fmtMes(c)) + '</option>'; }).join("") +
-          '</select></label>';
-      }).join("");
-    },
-
-    /* estado novo. destino: etapa (obrigatória), sub (""), apos (id do item; "" = fim da etapa/sub) */
-    novo: function (etapa, sub, apos, tipo, fonte) {
-      if (!etapa) return null;
-      return { etapa: String(etapa), sub: String(sub || ""), apos: String(apos || ""),
-        tipo: TIPOS[tipo] ? tipo : "composicao", fonte: up(fonte), termo: "", qtd: "" };
-    },
-
-    /* onde a linha de busca aparece. Devolve true quando ela vai logo depois de:
-       - "item":  o item `id` (apos === id)
-       - "fim":   a lista de itens soltos da etapa `id` (sem sub e sem apos)
-       - "sub":   a lista da sub etapa `id` (sem apos) */
-    mostraApos: function (est, onde, id, etapaId) {
-      if (!est || !id) return false;
-      if (onde === "item") return est.apos === id && (!etapaId || est.etapa === etapaId);
-      if (onde === "fim") return !est.apos && !est.sub && est.etapa === id;
-      if (onde === "sub") return !est.apos && est.sub === id && (!etapaId || est.etapa === etapaId);
-      return false;
-    },
-
-    /* chips de base: "Todas" + as bases instaladas e ativas que o orçamento não desmarcou.
-       lista = Bases.lista() ([{fonte,label,ativa}]); excluidas = cfg.basesExcluidas */
-    chips: function (lista, excluidas) {
-      var fora = {};
-      (excluidas || []).forEach(function (f) { fora[up(f)] = 1; });
-      var out = [{ fonte: "", rotulo: "Todas" }], visto = {};
-      (lista || []).forEach(function (b) {
-        var f = up(b && b.fonte);
-        if (!f || !b.ativa || fora[f] || visto[f]) return;
-        visto[f] = 1;
-        out.push({ fonte: f, rotulo: String(b.label || f), mes: iso(b.competencia) });
-      });
-      return out;
-    },
-
-    /* filtro do Bases.buscar. A base escolhida que saiu da lista (desmarcada ou
-       desinstalada) volta a "Todas" — filtrar por algo que não está ali devolveria
-       lista vazia e a pessoa acharia que o item não existe. */
-    filtro: function (est, chips, excluidas) {
-      var fonte = est && est.fonte || "";
-      if (fonte && !(chips || []).some(function (c) { return c.fonte === fonte; })) fonte = "";
-      return { max: MAX, fonte: fonte, excluirFontes: (excluidas && excluidas.length) ? excluidas : null,
-        tipo: est && TIPOS[est.tipo] ? est.tipo : "composicao", desonerado: null };
-    },
-
-    /* resultado do Bases.buscar → linhas da lista (sem item, sem código: fora) */
-    normalizar: function (res, max) {
-      var out = [], lim = max || MAX;
-      (res || []).forEach(function (r) {
-        if (out.length >= lim || !r || !r.item || !r.item.codigo) return;
-        var it = r.item, cu = Util.num(it.custoUnitario);
-        out.push({ pick: String(it.codigo) + "|" + String(r.fonte || "SINAPI"), codigo: String(it.codigo),
-          descricao: String(it.descricao || ""), unidade: String(it.unidade || ""), preco: cu,
-          semPreco: !!r.semPrecoUF || !(cu > 0), rotulo: String(r.label || r.fonte || ""), cor: String(r.cor || "sinapi") });
-      });
-      return out;
-    },
-
-    /* seta para cima/baixo na lista, sem dar a volta (no fim, fica no fim) */
-    mover: function (i, delta, n) {
-      if (!(n > 0)) return -1;
-      var j = (i < 0 ? (delta > 0 ? -1 : n) : i) + delta;
-      return Math.max(0, Math.min(n - 1, j));
-    },
-
-    placeholder: function (est, chips) {
-      var nome = "todas as bases";
-      (chips || []).forEach(function (c) { if (c.fonte && c.fonte === (est && est.fonte)) nome = c.rotulo; });
-      return "Buscar " + (est && est.tipo === "insumo" ? "insumo" : "composição") + " em " + nome + " (código ou descrição)…";
-    },
-
-    /* a linha inteira da tabela (colspan) */
-    linhaHtml: function (est, chips, cols, cadeia, oculta) {
-      var tipos = "";
-      for (var k in TIPOS) {
-        tipos += '<button type="button" class="lr-tipo' + (est.tipo === k ? " on" : "") + '" data-acao="lr-tipo" data-tipo="' + k + '" aria-pressed="' + (est.tipo === k ? "true" : "false") + '">' + TIPOS[k] + '</button>';
-      }
-      var ch = (chips || []).map(function (c) {
-        var on = (c.fonte || "") === (est.fonte || "");
-        return '<button type="button" class="lr-chip' + (on ? " on" : "") + '" data-acao="lr-fonte" data-fonte="' + esc(c.fonte) + '" aria-pressed="' + (on ? "true" : "false") + '"' +
-          (c.mes ? ' title="Mês de referência: ' + esc(LancRapido.fmtMes(c.mes)) + '"' : "") + '>' + esc(c.rotulo) + (c.mes ? ' <small>' + esc(LancRapido.fmtMes(c.mes)) + '</small>' : "") + '</button>';
-      }).join("") + '<button type="button" class="lr-chip lr-outras" data-acao="lr-avancada" title="Abre a busca completa: outro banco, outro estado, oneração e instalar bases">+ Outras</button>';
-      return '<tr class="nt-lanc' + (oculta ? " oculta" : "") + '"' + (cadeia ? ' data-etapa-linhas="' + esc(cadeia) + '"' : "") + '><td colspan="' + cols + '">' +
-        '<div class="lr-caixa" role="search">' +
-          '<div class="lr-topo">' +
-            '<div class="lr-tipos" role="group" aria-label="Tipo de item">' + tipos + '</div>' +
-            '<div class="lr-chips" role="group" aria-label="Banco de preços">' + ch + '</div>' +
-            '<span class="lr-acoes">' +
-              '<button type="button" class="lr-link" data-acao="lr-avancada" title="Busca completa (filtros de banco, estado e oneração)">Avançada</button>' +
-              '<button type="button" class="lr-link lr-x" data-acao="lr-fechar" title="Fechar (Esc)" aria-label="Fechar a busca">✕</button>' +
-            '</span>' +
-          '</div>' +
-          (function () {
-            var sel = null;
-            (chips || []).forEach(function (c) { if (c.fonte && c.fonte === est.fonte && c.meses) sel = c.meses; });
-            return sel ? '<div class="lr-meses"><span>Mês de referência:</span>' + LancRapido.mesesHtml([sel], "data-lr-mes") + '</div>' : "";
-          })() +
-          '<div class="lr-campos">' +
-            '<input id="lr-q" class="lr-q" autocomplete="off" spellcheck="false" value="' + esc(est.termo) + '" placeholder="' + esc(LancRapido.placeholder(est, chips)) + '" aria-label="Buscar item" aria-controls="lr-res">' +
-            '<input id="lr-qtd" class="lr-qtd" autocomplete="off" inputmode="decimal" value="' + esc(est.qtd) + '" placeholder="Quant." title="Quantidade do item (pode deixar em branco e preencher depois na planilha)" aria-label="Quantidade">' +
-          '</div>' +
-          '<div id="lr-res" class="lr-res" role="listbox">' + LancRapido.dicaHtml(est.termo) + '</div>' +
-        '</div></td></tr>';
-    },
-
-    dicaHtml: function (termo) {
-      return '<div class="lr-dica">' + (String(termo || "").trim().length < 2
-        ? "Digite ao menos 2 letras. <b>↑ ↓</b> escolhem, <b>Enter</b> lança logo abaixo, <b>Esc</b> fecha."
-        : "Procurando…") + '</div>';
-    },
-
-    resultadosHtml: function (lista, ativo, termo) {
-      if (String(termo || "").trim().length < 2) return LancRapido.dicaHtml(termo);
-      if (!lista || !lista.length) {
-        return '<div class="lr-dica">Nada encontrado para "' + esc(termo) + '" nesta base. Tente outra base, o outro tipo ou a busca <button type="button" class="lr-link" data-acao="lr-avancada">Avançada</button>.</div>';
-      }
-      return lista.map(function (r, i) {
-        return '<div class="lr-item' + (i === ativo ? " on" : "") + '" role="option" aria-selected="' + (i === ativo ? "true" : "false") + '" data-acao="lr-pick" data-pick="' + esc(r.pick) + '" data-i="' + i + '">' +
-          '<span class="lr-cod">' + esc(r.codigo) + '</span>' +
-          '<span class="lr-desc">' + esc(r.descricao) + '</span>' +
-          '<span class="lr-und">' + esc(Util.unidadeExibir ? Util.unidadeExibir(r.unidade) : r.unidade) + '</span>' +
-          '<span class="lr-preco' + (r.semPreco ? " sem" : "") + '"' + (r.semPreco ? ' title="Sem preço nesta base: ao escolher, informe o custo unitário"' : "") + '>' + (r.semPreco ? "sem preço" : Util.fmtMoeda(r.preco)) + '</span>' +
-          '<span class="pill lr-base ' + esc(r.cor) + '">' + esc(r.rotulo) + '</span></div>';
-      }).join("");
-    }
-  };
-
-  global.LancRapido = LancRapido;
-  if (typeof module !== "undefined" && module.exports) module.exports = LancRapido;
+/*RA:56f0ca7a6be6ebab11dbe8e00af3c06a:4a78c5cc6a6aed6d3c658f3a6e8aff72*/
+(function (a) {
+"use strict";
+var b = { composicao: "Composição", insumo: "Insumo" };
+var c = 30;
+function d(h) { return Util.esc(h); }
+function e(h) { return String(h || "").toUpperCase(); }
+function f(h) {
+h = String(h || "").trim();
+var i = /^(\d{2})[\/\-](\d{4})$/.exec(h); if (i) return i[2] + "-" + i[1];
+i = /^(\d{4})-(\d{2})/.exec(h); return i ? (i[1] + "-" + i[2]) : "";
+}
+var g = {
+TIPOS: b,
+MAX: c,
+iso: f,
+fmtMes: function (h) { var i = f(h); return i ? i.slice(5) + "/" + i.slice(0, 4) : String(h || ""); },
+mesesDasBases: function (h, i) {
+i = i || {};
+var j = {}, k = [], l = {};
+(i.excluidas || []).forEach(function (m) { j[e(m)] = 1; });
+(h || []).forEach(function (m) {
+var n = e(m && m.fonte);
+if (!n || !m.ativa || j[n] || l[n]) return;
+l[n] = 1;
+var o = e(m.catId || n), p = e(m.uf), q = f(m.competencia);
+var r = m.desonerado === true ? "desonerado" : (m.desonerado === false ? "onerado" : "");
+var s = "fixo", t = [];
+if (n === "SINAPI") { s = "sinapi"; t = (i.compsPorUf && i.compsPorUf[p]) || []; }
+else if (i.temHistorico && i.temHistorico(o)) { s = "historico"; t = (i.conhecidas && i.conhecidas(o, p, r)) || []; }
+var u = [];
+t.concat(q ? [q] : []).forEach(function (v) { var w = f(v); if (w && u.indexOf(w) < 0) u.push(w); });
+u.sort(function (v, w) { return v < w ? 1 : (v > w ? -1 : 0); });
+if (u.length < 2) s = "fixo";
+k.push({ fonte: n, catId: o, rotulo: String(m.label || n), uf: p, regime: r, atual: q, opcoes: u, acao: s });
+});
+return k;
+},
+mesesHtml: function (h, i) {
+if (!h || !h.length) return "";
+return h.map(function (j) {
+var k = d(j.rotulo) + (j.uf ? " " + d(j.uf) : "");
+if (j.acao === "fixo") return '<span class="mes-base" title="Só este mês está disponível para esta base">' + k + ' <b>' + d(j.atual ? g.fmtMes(j.atual) : "—") + '</b></span>';
+return '<label class="mes-base">' + k + ' <select ' + i + '="' + d(j.fonte) + '" aria-label="Mês de referência da ' + k + '">' +
+j.opcoes.map(function (l) { return '<option value="' + d(l) + '"' + (l === j.atual ? " selected" : "") + '>' + d(g.fmtMes(l)) + '</option>'; }).join("") +
+'</select></label>';
+}).join("");
+},
+novo: function (h, i, j, k, l) {
+if (!h) return null;
+return { etapa: String(h), sub: String(i || ""), apos: String(j || ""),
+tipo: b[k] ? k : "composicao", fonte: e(l), termo: "", qtd: "" };
+},
+mostraApos: function (h, i, j, k) {
+if (!h || !j) return false;
+if (i === "item") return h.apos === j && (!k || h.etapa === k);
+if (i === "fim") return !h.apos && !h.sub && h.etapa === j;
+if (i === "sub") return !h.apos && h.sub === j && (!k || h.etapa === k);
+return false;
+},
+chips: function (h, i) {
+var j = {};
+(i || []).forEach(function (m) { j[e(m)] = 1; });
+var k = [{ fonte: "", rotulo: "Todas" }], l = {};
+(h || []).forEach(function (m) {
+var n = e(m && m.fonte);
+if (!n || !m.ativa || j[n] || l[n]) return;
+l[n] = 1;
+k.push({ fonte: n, rotulo: String(m.label || n), mes: f(m.competencia) });
+});
+return k;
+},
+filtro: function (h, i, j) {
+var k = h && h.fonte || "";
+if (k && !(i || []).some(function (l) { return l.fonte === k; })) k = "";
+return { max: c, fonte: k, excluirFontes: (j && j.length) ? j : null,
+tipo: h && b[h.tipo] ? h.tipo : "composicao", desonerado: null };
+},
+normalizar: function (h, i) {
+var j = [], k = i || c;
+(h || []).forEach(function (l) {
+if (j.length >= k || !l || !l.item || !l.item.codigo) return;
+var m = l.item, n = Util.num(m.custoUnitario);
+j.push({ pick: String(m.codigo) + "|" + String(l.fonte || "SINAPI"), codigo: String(m.codigo),
+descricao: String(m.descricao || ""), unidade: String(m.unidade || ""), preco: n,
+semPreco: !!l.semPrecoUF || !(n > 0), rotulo: String(l.label || l.fonte || ""), cor: String(l.cor || "sinapi") });
+});
+return j;
+},
+mover: function (h, i, j) {
+if (!(j > 0)) return -1;
+var k = (h < 0 ? (i > 0 ? -1 : j) : h) + i;
+return Math.max(0, Math.min(j - 1, k));
+},
+placeholder: function (h, i) {
+var j = "todas as bases";
+(i || []).forEach(function (k) { if (k.fonte && k.fonte === (h && h.fonte)) j = k.rotulo; });
+return "Buscar " + (h && h.tipo === "insumo" ? "insumo" : "composição") + " em " + j + " (código ou descrição)…";
+},
+linhaHtml: function (h, i, j, k, l) {
+var m = "";
+for (var n in b) {
+m += '<button type="button" class="lr-tipo' + (h.tipo === n ? " on" : "") + '" data-acao="lr-tipo" data-tipo="' + n + '" aria-pressed="' + (h.tipo === n ? "true" : "false") + '">' + b[n] + '</button>';
+}
+var o = (i || []).map(function (p) {
+var q = (p.fonte || "") === (h.fonte || "");
+return '<button type="button" class="lr-chip' + (q ? " on" : "") + '" data-acao="lr-fonte" data-fonte="' + d(p.fonte) + '" aria-pressed="' + (q ? "true" : "false") + '"' +
+(p.mes ? ' title="Mês de referência: ' + d(g.fmtMes(p.mes)) + '"' : "") + '>' + d(p.rotulo) + (p.mes ? ' <small>' + d(g.fmtMes(p.mes)) + '</small>' : "") + '</button>';
+}).join("") + '<button type="button" class="lr-chip lr-outras" data-acao="lr-avancada" title="Abre a busca completa: outro banco, outro estado, oneração e instalar bases">+ Outras</button>';
+return '<tr class="nt-lanc' + (l ? " oculta" : "") + '"' + (k ? ' data-etapa-linhas="' + d(k) + '"' : "") + '><td colspan="' + j + '">' +
+'<div class="lr-caixa" role="search">' +
+'<div class="lr-topo">' +
+'<div class="lr-tipos" role="group" aria-label="Tipo de item">' + m + '</div>' +
+'<div class="lr-chips" role="group" aria-label="Banco de preços">' + o + '</div>' +
+'<span class="lr-acoes">' +
+'<button type="button" class="lr-link" data-acao="lr-avancada" title="Busca completa (filtros de banco, estado e oneração)">Avançada</button>' +
+'<button type="button" class="lr-link lr-x" data-acao="lr-fechar" title="Fechar (Esc)" aria-label="Fechar a busca">✕</button>' +
+'</span>' +
+'</div>' +
+(function () {
+var p = null;
+(i || []).forEach(function (q) { if (q.fonte && q.fonte === h.fonte && q.meses) p = q.meses; });
+return p ? '<div class="lr-meses"><span>Mês de referência:</span>' + g.mesesHtml([p], "data-lr-mes") + '</div>' : "";
+})() +
+'<div class="lr-campos">' +
+'<input id="lr-q" class="lr-q" autocomplete="off" spellcheck="false" value="' + d(h.termo) + '" placeholder="' + d(g.placeholder(h, i)) + '" aria-label="Buscar item" aria-controls="lr-res">' +
+'<input id="lr-qtd" class="lr-qtd" autocomplete="off" inputmode="decimal" value="' + d(h.qtd) + '" placeholder="Quant." title="Quantidade do item (pode deixar em branco e preencher depois na planilha)" aria-label="Quantidade">' +
+'</div>' +
+'<div id="lr-res" class="lr-res" role="listbox">' + g.dicaHtml(h.termo) + '</div>' +
+'</div></td></tr>';
+},
+dicaHtml: function (h) {
+return '<div class="lr-dica">' + (String(h || "").trim().length < 2
+? "Digite ao menos 2 letras. <b>↑ ↓</b> escolhem, <b>Enter</b> lança logo abaixo, <b>Esc</b> fecha."
+: "Procurando…") + '</div>';
+},
+resultadosHtml: function (h, i, j) {
+if (String(j || "").trim().length < 2) return g.dicaHtml(j);
+if (!h || !h.length) {
+return '<div class="lr-dica">Nada encontrado para "' + d(j) + '" nesta base. Tente outra base, o outro tipo ou a busca <button type="button" class="lr-link" data-acao="lr-avancada">Avançada</button>.</div>';
+}
+return h.map(function (k, l) {
+return '<div class="lr-item' + (l === i ? " on" : "") + '" role="option" aria-selected="' + (l === i ? "true" : "false") + '" data-acao="lr-pick" data-pick="' + d(k.pick) + '" data-i="' + l + '">' +
+'<span class="lr-cod">' + d(k.codigo) + '</span>' +
+'<span class="lr-desc">' + d(k.descricao) + '</span>' +
+'<span class="lr-und">' + d(Util.unidadeExibir ? Util.unidadeExibir(k.unidade) : k.unidade) + '</span>' +
+'<span class="lr-preco' + (k.semPreco ? " sem" : "") + '"' + (k.semPreco ? ' title="Sem preço nesta base: ao escolher, informe o custo unitário"' : "") + '>' + (k.semPreco ? "sem preço" : Util.fmtMoeda(k.preco)) + '</span>' +
+'<span class="pill lr-base ' + d(k.cor) + '">' + d(k.rotulo) + '</span></div>';
+}).join("");
+}
+};
+a.LancRapido = g;
+if (typeof module !== "undefined" && module.exports) module.exports = g;
 })(typeof window !== "undefined" ? window : this);

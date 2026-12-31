@@ -1,636 +1,545 @@
-/* =====================================================================
- * hidpiscinadoc.js — PISCINA: DOCUMENTOS (motor PURO, ES5; Node gera HTML/SVG/planilha). Frente PISCINA, 18/10/2026.
- *
- *   HidPiscinaDoc.memorial(rede, info)      → { ok, titulo, html }   memorial de cálculo parametrizado (fonte em cada número)
- *   HidPiscinaDoc.manual(rede, info)        → { ok, titulo, html }   manual de operação e manutenção da piscina
- *   HidPiscinaDoc.quantitativo(estado, avaliarFam, rede) → { linhas[], avisos[] }   equipamentos, dispositivos, tubos,
- *        conexões (do BimInst.qto), vala; SINAPI só a conferida (dados-fonte/hidro/piscina/sinapi-piscina.json) — o resto PENDENTE
- *   HidPiscinaDoc.planilha(rede, quant, ExcelJS) → Promise<Buffer> (.xlsx formatado: cálculo, verificações, quantitativo, pendências)
- *   HidPiscinaDoc.pranchas(estado, rede, opcoes) → { ok, folhas[], avisos[] }   no FORMATO das folhas do js/hidpranchas.js
- *        (RA: carimbo e penas do Padrão): planta da piscina, casa de máquinas, cortes, isométrico, detalhes
- *   HidPiscinaDoc.secoes(rede) → os blocos que o "Gerar documentos" das outras frentes acrescenta (gancho em js/hidpiscinaui.js)
- *
- * `rede` = o resultado do HidPiscinaRede.gerar (traz o dimensionamento final em rede.dim, a casa, os dispositivos e as linhas).
- * ⚠ Nenhum número de norma aqui: os textos citam o que o motor calculou e a fonte que ele guardou. Os números escritos são
- *   DIAGRAMAÇÃO (mm de papel, escala, letra) dentro dos blocos hid:geometria.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function HP() { return dep("HidPiscina", "./hidpiscina.js"); }
-  function BI() { return dep("BimInst", "./biminst.js"); }
-  function AP() { return dep("AcoPranchas", "./acopranchas.js"); }
-  function PR() { return dep("Prancha", "./prancha.js"); }
-  function HPR() { return dep("HidPranchas", "./hidpranchas.js"); }
-  function DADOS() { return dep("HidPiscinaDados", "./hidpiscinadados.js") || { sinapi: { itens: [] } }; }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { if (v === null || v === undefined || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function txt(v) { return v == null ? "" : String(v); }
-  function esc(s) { return txt(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function fx(v, c) { if (v == null || !isFinite(v)) return "—"; var m = Math.pow(10, c); return (Math.round(v * m) / m).toFixed(c).replace(".", ","); }   // hid:ok casas decimais (base 10)
-  function f2(v) { return fx(v, 2); }
-  function f1(v) { return fx(v, 1); }
-  var NOME_SIS = { pisc_succao: "Sucção", pisc_retorno: "Retorno", pisc_hidro: "Hidromassagem", pisc_aquec: "Aquecimento", pisc_dreno: "Dreno e descarte", pisc_reposicao: "Reposição de água potável", pluvial: "Saída do descarte (pluvial)", esgoto: "Saída do descarte (esgoto)" };
-  var STATUS = { atende: "atende", nao_atende: "NÃO ATENDE", pendente: "pendente" };
-  function hoje() { var d = new Date(); return ("0" + d.getDate()).slice(-2) + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + d.getFullYear(); }   // hid:ok formatação de data
-
-  /* ======================================================= HTML comum */
-  var CSS = "body{font-family:Arial,Helvetica,sans-serif;color:#1d2733;margin:28px auto;max-width:980px;font-size:13px;line-height:1.45}" +
-    "h1{font-size:21px;margin:0 0 4px}h2{font-size:15.5px;margin:22px 0 6px;border-bottom:2px solid #0f2740;padding-bottom:3px}h3{font-size:13.5px;margin:14px 0 4px}" +
-    "table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:12px}th,td{border:1px solid #c9d2dc;padding:4px 6px;vertical-align:top;text-align:left}" +
-    "th{background:#eef2f7}td.n{text-align:right;white-space:nowrap}.pend{color:#a3352b}.ok{color:#1b6e37}.nao{color:#a3352b;font-weight:700}" +
-    ".muted{color:#5b6775}.capa{border:1px solid #c9d2dc;padding:10px 14px;border-radius:6px;background:#fafbfd}.tag{display:inline-block;padding:1px 6px;border-radius:4px;background:#eef2f7;font-size:11px}";
-  function pagina(titulo, corpo) { return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + esc(titulo) + "</title><style>" + CSS + "</style></head><body>" + corpo + "</body></html>"; }
-  function tabela(cab, linhas, nCols) {
-    return "<table><thead><tr>" + cab.map(function (c, i) { return "<th" + (nCols && nCols.indexOf(i) >= 0 ? ' class="n"' : "") + ">" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
-      linhas.map(function (l) { return "<tr>" + l.map(function (c, i) { return "<td" + (nCols && nCols.indexOf(i) >= 0 ? ' class="n"' : "") + ">" + (c && c.html != null ? c.html : esc(c)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
-  }
-  function cabecalho(rede, info, tipo) {
-    info = info || {}; var d = rede.dim || {}, P = d.piscina || {}, o = info.obra || {}, em = info.empresa || {}, rs = info.responsavel || {};
-    return "<div class=\"capa\"><h1>" + esc(tipo) + " — " + esc(P.nome || "Piscina") + "</h1>" +
-      "<div class=\"muted\">" + esc(o.nome || "Obra") + (o.endereco ? " · " + esc(o.endereco) : "") + (o.cliente ? " · " + esc(o.cliente) : "") + "</div>" +
-      "<div>" + (em.nome ? esc(em.nome) + " · " : "") + (rs.nome ? "Responsável técnico: " + esc(rs.nome) + (rs.crea ? " (CREA " + esc(rs.crea) + ")" : "") + " · " : "") + "Revisão " + esc(info.revisao || "R00") + " · " + esc(info.data || hoje()) + "</div>" +
-      "<div style=\"margin-top:6px\">Situação do cálculo: <b class=\"" + (d.status === "atende" ? "ok" : (d.status === "nao_atende" ? "nao" : "pend")) + "\">" + esc(STATUS[d.status] || d.status || "—") + "</b>" +
-      (d.status !== "atende" ? " <span class=\"muted\">— com pendência ou verificação a conferir, este documento NÃO afirma atendimento (ver o item Pendências)</span>" : "") + "</div></div>";
-  }
-
-  /* ======================================================= MEMORIAL */
-  function normasTabela(d) {
-    return tabela(["Tabela usada", "Documento", "Página / tabela", "Fonte"], arr(d.normas).map(function (n) {
-      var tipo = n.tipo === "primaria" ? "primária" : "secundária";
-      if (n.exemplarLicenciado === false) tipo += " — conferido em exemplar de terceiro; a RA precisa do exemplar próprio";
-      return [n.titulo || n.chave, n.doc || n.norma, [n.pagina, n.tabela].filter(Boolean).join(" · "), tipo];
-    }));
-  }
-  function memorial(rede, info) {
-    if (!rede || !rede.dim || !rede.dim.ok) return { ok: false, motivo: "Lance o projeto da piscina primeiro (o dimensionamento não fechou)." };
-    var d = rede.dim, P = d.piscina, h = cabecalho(rede, info, "Memorial de cálculo da piscina");
-    h += "<h2>1. Objeto e premissas</h2>" + tabela(["Item", "Valor"], [
-      ["Contorno", P.origem === "desenhado" ? "desenhado no OrçaPRO" : "do modelo arquitetônico (" + P.origem + ")"],
-      ["Uso (NBR 10339, 4.2.1)", d.vazao && d.vazao.uso], ["Dimensões (eixo principal)", f2(P.comprimento) + " × " + f2(P.largura) + " m"],
-      ["Área da superfície da água", f2(P.area) + " m²"], ["Profundidade da água (rasa → funda)", f2(P.profRasa) + " → " + f2(P.profFunda) + " m (média " + f2(P.profMedia) + " m)"],
-      ["Volume", f2(P.volume) + " m³"], ["Cota da borda / do nível da água", f2(P.yBorda) + " / " + f2(P.yAgua) + " m"]]);
-    h += "<h2>2. Normas e fontes</h2><p class=\"muted\">Cada número do cálculo vem de uma destas tabelas (dados-fonte/hidro/normas/piscina.json). Fonte secundária = manual de fabricante; o RT confere.</p>" + normasTabela(d);
-    h += "<h2>3. Memória de cálculo</h2>" + tabela(["Grandeza", "Cálculo", "Valor", "Un.", "Fonte"], arr(d.memoria).map(function (m) { return [m.rotulo, m.formula, m.valor, m.unidade, m.fonte]; }), [2]);
-    var lin = arr(rede.linhas);
-    h += "<h2>4. Tubulações (PVC soldável, NBR 5648)</h2>" + tabela(["Linha", "Sistema", "Conjunto", "Q (m³/h)", "DN", "L (m)", "Trechos", "Joelhos", "Tês"], lin.map(function (l) {
-      return [l.id.replace(/^[^-]*-/, ""), NOME_SIS[l.sistema] || l.sistema, l.conjunto === "succao" ? "sucção" : "recalque", f2(l.Q), l.dn, f2(l.L), l.trechos, l.pecas.joelho_90, num(l.pecas.te90_passagem_direta, 0) + num(l.pecas.te90_saida_lado, 0)];
-    }), [3, 4, 5, 6, 7, 8]);   // hid:ok apresentação (índice de coluna, fatia de lista)
-    var eq = d.equipamentos || {}, eqL = [];
-    function linEq(nome, e, extra) { if (e) eqL.push([nome, e.fabricante + " " + e.codigo, extra || "", e.fonte]); }
-    linEq("Filtro de areia", eq.filtro, eq.filtro ? "área " + f2(eq.filtro.area) + " m²; taxa " + f1(eq.filtro.taxa) + " m³/h/m²" : "");
-    linEq("Motobomba de recirculação", eq.bomba, eq.bomba && eq.bomba.op ? "ponto " + f2(eq.bomba.op.Q) + " m³/h × " + f2(eq.bomba.op.H) + " mca; " + f2(num(eq.bomba.norm.potencia_cv, null)) + " cv" : "");
-    linEq("Motobomba da hidromassagem", eq.bombaHidro, eq.bombaHidro && eq.bombaHidro.op ? "ponto " + f2(eq.bombaHidro.op.Q) + " m³/h × " + f2(eq.bombaHidro.op.H) + " mca" : "");
-    linEq("Coadeira", eq.coadeira, eq.coadeira ? "vazão máx. " + f2(eq.coadeira.norm.vazao_max_m3h) + " m³/h" : "");
-    linEq("Ralo de fundo", eq.ralo, eq.ralo ? "vazão máx. " + f2(eq.ralo.norm.vazao_max_m3h) + " m³/h (0,5 m/s nas aberturas)" : "");
-    linEq("Dispositivo de aspiração", eq.aspiracao, ""); linEq("Dispositivo de retorno", eq.retorno, "");
-    if (d.hidro && d.hidro.bocal) linEq("Bocal de hidromassagem", d.hidro.bocal, d.hidro.bocais + " un × " + f2(d.hidro.q_bocal) + " m³/h");
-    if (d.aquecimento && d.aquecimento.solar && d.aquecimento.solar.placa) linEq("Placa coletora solar", d.aquecimento.solar.placa, d.aquecimento.solar.nPlacas + " placa(s); " + f2(d.aquecimento.solar.areaColetores) + " m² de coletor");
-    if (d.aquecimento && d.aquecimento.bombaCalor) linEq("Bomba de calor", d.aquecimento.bombaCalor, f1(num(d.aquecimento.bombaCalor.norm.capacidade_kw, null)) + " kW");
-    if (rede.aquecimento && rede.aquecimento.escolha) linEq("Motobomba do aquecimento solar", rede.aquecimento.escolha, rede.aquecimento.escolha.op ? "ponto " + f2(rede.aquecimento.escolha.op.Q) + " m³/h × " + f2(rede.aquecimento.escolha.op.H) + " mca (desnível " + f2(rede.aquecimento.estimativa.estatica) + " m)" : "");
-    h += "<h2>5. Equipamentos e dispositivos (catálogo do fabricante, com página)</h2>" + tabela(["Função", "Produto", "Dados", "Fonte"], eqL);
-    var es = d.estimativa || {};
-    h += "<h2>6. Altura manométrica e NPSH (com os comprimentos e conexões traçados)</h2>" + tabela(["Parcela", "Valor (mca)"], [
-      ["Sucção (pior ramo)", f2(es.hs)], ["Recalque (bomba → filtro → retornos)", f2(es.hr)], ["Filtro sujo (na iminência da lavagem)", f2(es.filtro)], ["Válvula seletora", f2(es.seletora)],
-      ["Saída no bocal de retorno (v²/2g)", f2(es.bocal)], ["Desnível estático (circuito fechado)", f2(es.estatica)], [{ html: "<b>Altura manométrica total</b>" }, { html: "<b>" + f2(es.amt) + "</b>" }]], [1]) +
-      tabela(["Trecho", "Q (m³/h)", "DN", "L (m)", "L eq. (m)", "v (m/s)", "h_f (mca)"], arr(es.detalhe).map(function (x) { return [x.papel, f2(x.Q), x.dn, f2(x.L), f2(x.Leq), f2(x.v), f2(x.hf)]; }), [1, 2, 3, 4, 5, 6]);   // hid:ok apresentação (índice de coluna, fatia de lista)
-    if (d.npsh) h += tabela(["NPSH", "Valor"], [["Pressão atmosférica (m)", f2(d.npsh.hAtm)], ["Pressão de vapor (m)", f2(d.npsh.hVapor)], ["Desnível água → bomba (+ = afogada)", f2(d.npsh.desnivel)], ["Perda na sucção (m)", f2(d.npsh.hfSuccao)], [{ html: "<b>NPSH disponível</b>" }, { html: "<b>" + f2(d.npsh.disp) + " m</b>" }], ["NPSH requerido", d.npsh.req != null ? f2(d.npsh.req) + " m" : "não publicado em tabela pelo fabricante"]], [1]) + (d.npsh.obs ? "<p class=\"pend\">" + esc(d.npsh.obs) + "</p>" : "");
-    h += "<h2>7. Verificações</h2>" + tabela(["Verificação", "Valor", "Limite", "Un.", "Situação", "Fonte"], arr(rede.verificacoes).map(function (v) {
-      return [v.nome, v.valor, v.limite, v.unidade, { html: "<b class=\"" + (v.status === "atende" ? "ok" : (v.status === "nao_atende" ? "nao" : "pend")) + "\">" + esc(STATUS[v.status] || v.status) + "</b>" + (v.obs ? "<div class=\"muted\">" + esc(v.obs) + "</div>" : "") }, v.fonte];
-    }));
-    h += "<h2>8. Decisões de projeto (declaradas)</h2><ul>" + arr(rede.decisoes).map(function (x) { return "<li>" + esc(x.texto) + "</li>"; }).join("") + "</ul>";
-    var C = rede.casa || {}, cm = d.casaMaquinas || {};
-    h += "<h2>9. Casa de máquinas</h2>" + tabela(["Item", "Valor"], [["Dimensões internas (C × L × pé-direito)", f2(C.C) + " × " + f2(C.L) + " × " + f2(C.H) + " m"], ["Nível", C.nivel === "afogada" ? "enterrada — bomba abaixo do nível da água (afogada)" : "na superfície — bomba acima do nível da água"], ["Piso (cota)", f2(C.yPiso) + " m"], ["Alçapão de acesso", f2(C.alcapao) + " m"], ["Posição", C.origem === "usuario" ? "definida pelo projetista (arrastada no modelo)" : "o melhor lugar calculado pelo OrçaPRO"]]) +
-      "<ul>" + arr(cm.requisitos).map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul><p class=\"muted\">" + esc(cm.fonte || "") + "</p>";
-    h += "<h2>10. Pendências (o que falta para o RT fechar)</h2>" + (arr(rede.pendencias).length ? "<ul>" + arr(rede.pendencias).map(function (p) { return "<li class=\"pend\"><span class=\"tag\">" + esc(p.chave) + "</span> " + esc(p.motivo) + "</li>"; }).join("") + "</ul>" : "<p>Nenhuma.</p>") +
-      (arr(rede.avisos).length ? "<h3>Avisos</h3><ul>" + arr(rede.avisos).map(function (a) { return "<li>" + esc(a.texto) + "</li>"; }).join("") + "</ul>" : "");
-    return { ok: true, titulo: "Memorial de cálculo da piscina", html: pagina("Memorial de cálculo da piscina", h) };
-  }
-
-  /* ======================================================= MANUAL DE OPERAÇÃO E MANUTENÇÃO */
-  /* a qualidade da água (NBR 10818:2016) pela tabela — sem a tabela, o manual diz que falta (nunca um número de cabeça) */
-  function qualidadeAgua() {
-    var N = global.HidNormas || (typeof require === "function" ? (function () { try { return require("./hidnormas.js"); } catch (e) { return null; } })() : null);
-    var L = N && N.linhas ? N.linhas("pisc.qualidade_agua") : null;
-    if (!L || !L.length) return null;
-    var v = {}; L.forEach(function (x) { v[x.parametro] = Number(x.valor); });
-    var f = N.fonte("pisc.qualidade_agua") || {};
-    return { ph: [v.ph_min, v.ph_max], cloro: [v.cloro_livre_min, v.cloro_livre_max], lavapes: v.cloro_lavapes_min, fonte: (f.norma || "") + (f.edicao ? ":" + f.edicao : "") + (f.tabela ? ", " + f.tabela : "") };
-  }
-  function manual(rede, info) {
-    if (!rede || !rede.dim || !rede.dim.ok) return { ok: false, motivo: "Lance o projeto da piscina primeiro." };
-    var d = rede.dim, P = d.piscina, eq = d.equipamentos || {}, h = cabecalho(rede, info, "Manual de operação e manutenção da piscina");
-    var filt = d.vazao || {}, bomba = eq.bomba, fil = eq.filtro, QA = qualidadeAgua();
-    h += "<h2>1. O sistema instalado</h2><ul>" +
-      "<li>Volume: <b>" + f2(P.volume) + " m³</b>; recirculação de projeto <b>" + f2(filt.Q_m3h) + " m³/h</b> — a água inteira passa pelo filtro em até <b>" + f1(filt.t_max_h) + " h</b> (NBR 10339:2018, 5.4.4.14, Tabela 4).</li>" +
-      (fil ? "<li>Filtro de areia " + esc(fil.fabricante + " " + fil.codigo) + " com válvula seletora (" + esc(fil.fonte) + ").</li>" : "") +
-      (bomba ? "<li>Motobomba " + esc(bomba.fabricante + " " + bomba.codigo) + " com pré-filtro (cesto) na casa de máquinas.</li>" : "") +
-      "<li>Sucção: " + arr(rede.dispositivos).filter(function (x) { return x.tipo === "coadeira"; }).length + " coadeira(s), " + arr(rede.dispositivos).filter(function (x) { return x.tipo === "ralo"; }).length + " ralo(s) de fundo com grelha antiaprisionamento e " + arr(rede.dispositivos).filter(function (x) { return x.tipo === "aspiracao"; }).length + " dispositivo(s) de aspiração; retorno por " + arr(rede.dispositivos).filter(function (x) { return x.tipo === "retorno"; }).length + " bocal(is).</li>" +
-      (d.hidro ? "<li>Hidromassagem: " + d.hidro.bocais + " bocais com bomba própria, ligada pelo botão pneumático na borda.</li>" : "") +
-      (d.aquecimento ? "<li>Aquecimento: " + esc(d.aquecimento.tipo === "solar" ? "solar (placas coletoras) com bomba própria" : (d.aquecimento.tipo === "bomba_calor" ? "bomba de calor" : d.aquecimento.tipo)) + "; água a " + f1(d.aquecimento.tAgua) + " °C.</li>" : "") + "</ul>";
-    h += "<h2>2. Rotina diária</h2><ol><li>Ligar a filtração (seletora em <b>FILTRAR</b>) pelo tempo do item 1 — com a piscina em uso, sempre ligada.</li><li>Recolher as folhas da superfície (peneira) e esvaziar o cesto das coadeiras.</li>" +
-      (QA ? "<li>Medir o pH e o cloro livre (kit) e anotar no livro de registro (item 6): <b>pH de " + f1(QA.ph[0]) + " a " + f1(QA.ph[1]) + "</b> e <b>cloro livre de " + f1(QA.cloro[0]) + " a " + f1(QA.cloro[1]) + " mg/L</b>" + (QA.lavapes ? "; lava-pés com no mínimo " + f1(QA.lavapes) + " mg/L" : "") + " (" + esc(QA.fonte) + ").</li>" : "<li>Medir pH e cloro livre (kit) e anotar no livro de registro (item 6) — os limites da NBR 10818 não estão carregados (ver Pendências).</li>") + "<li>Conferir se o botão de emergência está desobstruído e visível.</li></ol>";
-    h += "<h2>3. Válvula seletora — quando usar cada posição</h2>" + tabela(["Posição", "Para quê", "Como"], [
-      ["FILTRAR", "operação normal", "bomba ligada; a água passa pela areia e volta pelos retornos"],
-      ["RETROLAVAR", "limpar a areia", "com a bomba DESLIGADA, mude a posição; ligue até a água sair limpa no visor de lavagem; o descarte vai para a rede indicada no projeto" + (rede.dim.decisoes.some(function (x) { return x.id === "pisc.filtro_sujo"; }) ? " — faça quando a diferença entre os manômetros chegar ao valor do fabricante (ver memorial)" : "")],
-      ["ENXAGUAR", "assentar a areia depois da retrolavagem", "1 a 2 minutos, depois volte para FILTRAR (conforme o manual do filtro)"],
-      ["DRENAR", "aspirar sujeira pesada ou baixar o nível", "a água aspirada vai ao descarte sem passar pela areia"],
-      ["RECIRCULAR", "circular sem filtrar (tratamento de choque)", "a água não passa pela areia"],
-      ["FECHADO", "manutenção da bomba", "nunca ligue a bomba nesta posição"]]) + "<p class=\"muted\">⚠ Nunca mude a posição da seletora com a bomba ligada. Os tempos e a sequência exatos são os do manual do fabricante do filtro.</p>";
-    h += "<h2>4. Aspiração do fundo</h2><ol><li>Encher a mangueira de água e encaixá-la no dispositivo de aspiração (a tampa fecha sozinha ao retirar).</li><li>Fechar os registros das outras sucções no barrilete da casa de máquinas e deixar só a aspiração aberta.</li><li>Aspirar devagar; ao terminar, reabrir os registros na posição de operação (todos abertos).</li></ol>" +
-      (arr(rede.pendencias).some(function (p) { return p.chave === "pisc.fab.mangueira_aspiracao"; }) ? "<p class=\"pend\">O alcance da mangueira não foi publicado pelo fabricante: confira na obra se o aspirador alcança todo o fundo.</p>" : "");
-    h += "<h2>5. Manutenção periódica</h2>" + tabela(["Quando", "O quê"], [
-      ["Semanal", "limpar o cesto do pré-filtro da bomba (bomba desligada, registros fechados); escovar paredes e fundo; aspirar"],
-      ["Na diferença de pressão do fabricante", "retrolavar o filtro e enxaguar"],
-      ["Mensal", "alcalinidade e dureza cálcica (NBR 10339, 6 h); conferir vazamentos no barrilete e na casa de máquinas; testar o botão de emergência"],
-      ["Trimestral", "ácido cianúrico (recomendação da NBR 10339); conferir o ralo do piso da casa de máquinas"],
-      ["Na periodicidade do fabricante", "trocar as tampas/grelhas antiaprisionamento dos ralos (o fabricante indica a troca periódica); trocar a areia do filtro"],
-      ["Anual", "revisar motores, quadro de comando, DR e aterramento (NBR 5410); programa de manutenção pela NBR 5674"]]);
-    h += "<h2>6. Livro de registro (NBR 10339:2018, seção 6 h)</h2><p>Manter um livro com: volume dos tanques; número de banhistas simultâneos; vazão pelos filtros; anotação diária de banhistas, temperatura da água (e do ar, se coberta), limpidez, pH e desinfetante; mensal de alcalinidade e dureza; anormalidades; análises microbiológicas pela NBR 10818. (Piscina residencial: a anotação diária é recomendada, não exigida.)</p>";
-    h += "<h2>7. Casa de máquinas e produtos químicos (NBR 10339:2018, 6.1.2 e 6.2; 5.2.1 h)</h2><ul><li>Manter trancada; acesso só de pessoa autorizada.</li><li>Não armazenar produto químico que não esteja em uso; guardar em compartimento separado, em estrados ou prateleiras, nunca no piso, nas embalagens originais.</li><li>Nunca misturar produtos; diluir sempre o produto na água (nunca a água no produto); não fumar perto dos produtos.</li><li>Em vazamento: limpar e ventilar na hora. Manter as FISPQ e os manuais dos equipamentos.</li><li>O ralo do piso tem de escoar: casa enterrada inunda.</li></ul>";
-    h += "<h2>8. Segurança</h2><ul><li>Nunca tirar as grelhas dos ralos com a bomba ligada; grelha quebrada = piscina interditada até a troca.</li><li>Nunca nadar com capa de proteção ou térmica sobre a água.</li><li>O botão de emergência desliga toda a circulação: mostre a todos onde fica.</li><li>Equipamento elétrico só com DR e aterramento (NBR 5410).</li></ul>";
-    if (d.hidro) h += "<h2>9. Hidromassagem</h2><ul><li>Liga e desliga pelo botão pneumático na borda (sem eletricidade junto da água).</li><li>Não ligar com o nível da água abaixo dos bocais nem com a grelha da sucção obstruída.</li><li>Cada bocal tem a sua entrada de ar: mantenha-a desobstruída.</li></ul>";
-    if (d.aquecimento) h += "<h2>10. Aquecimento</h2><ul>" + (d.aquecimento.tipo === "solar" ? "<li>A bomba do aquecimento liga pelo controlador (sol nas placas mais quente que a água). Registros da derivação abertos; o by-pass fica parcialmente fechado conforme o ajuste do instalador.</li><li>Lave as placas com água; inspecione vazamentos depois de granizo.</li>" : "<li>Siga o manual da bomba de calor: vazão mínima pelo aparelho, by-pass e registros da derivação.</li>") + "<li>Use a capa térmica à noite: a evaporação é a maior perda de calor.</li></ul>";
-    h += "<h2>Pendências deste projeto</h2>" + (arr(rede.pendencias).length ? "<ul>" + arr(rede.pendencias).map(function (p) { return "<li class=\"pend\">" + esc(p.motivo) + "</li>"; }).join("") + "</ul>" : "<p>Nenhuma.</p>");
-    return { ok: true, titulo: "Manual de operação e manutenção da piscina", html: pagina("Manual de operação e manutenção da piscina", h) };
-  }
-
-  /* ======================================================= QUANTITATIVO */
-  function sinapiDe(chave) { var s = arr(DADOS().sinapi && DADOS().sinapi.itens).filter(function (x) { return x.chave === chave; })[0]; return s || null; }
-  function quantitativo(estado, avaliarFam, rede) {
-    var out = { linhas: [], avisos: [] }, B = BI();
-    function add(grupo, descricao, un, q, sin, fonte, obs) { out.linhas.push({ grupo: grupo, descricao: descricao, unidade: un, quantidade: q, codigo: sin ? sin.codigo : "", sinapi: sin ? sin.descricao : "", status: sin ? "SINAPI " + (DADOS().sinapi.mes || "") : "pendente", fonte: fonte || "", obs: obs || "" }); }
-    var pid = rede && rede.geometria ? rede.geometria.id : null, fams = arr(estado && estado.familias).filter(function (f) { return pid && String(f.id).indexOf(pid + "-") === 0; });
-    var grupos = {};
-    fams.forEach(function (f) { var k = f.famId + "|" + txt(f.inst && f.inst.Produto); (grupos[k] = grupos[k] || { f: f, n: 0 }).n++; });
-    var FAM = dep("HidPiscinaFam", "./hidpiscinafam.js");
-    Object.keys(grupos).forEach(function (k) {
-      var g = grupos[k], fa = FAM && FAM.porId(g.f.famId), nome = fa ? fa.nome : g.f.famId, prod = txt(g.f.inst && g.f.inst.Produto);
-      var sin = null;
-      if (g.f.famId === "hid-pisc-coletor") sin = sinapiDe("coletor_laje");
-      if (g.f.famId === "hid-pisc-registro") { var dn = num(g.f.inst && g.f.inst.DN, 0); sin = sinapiDe("registro_esfera_soldavel_" + dn); }
-      if (g.f.famId === "hid-pisc-coletor" && sin) {
-        /* a composição é de coletor de 1,5 m² "ou área equivalente": a quantidade vai pela ÁREA */
-        var aTot = 0; fams.forEach(function (f) { if (f.famId === "hid-pisc-coletor") aTot += num(f.inst.Largura, 0) * num(f.inst.Profundidade, 0); });
-        var aSin = num((/(\d+,\d+) M2/.exec(sin.descricao) || [])[1] ? String((/(\d+,\d+) M2/.exec(sin.descricao) || [])[1]).replace(",", ".") : null, null);
-        var area = rede.dim && rede.dim.aquecimento && rede.dim.aquecimento.solar ? rede.dim.aquecimento.solar.areaColetores : aTot;
-        add("Aquecimento", nome + (prod ? " — " + prod : ""), sin.unidade, aSin ? Math.ceil(area / aSin - 1e-9) : g.n, sin, txt(g.f.inst && g.f.inst.Fonte), "composição por placa de " + (aSin ? f2(aSin) : "—") + " m² 'ou área equivalente': quantidade = área de coletor do cálculo ÷ área da composição");   // hid:ok tolerância de arredondamento
-        return;
-      }
-      add(/bomba|filtro|casa|quadro|caixa-descarte|poco/.test(g.f.famId) ? "Equipamentos e casa de máquinas" : "Dispositivos do tanque", nome + (prod ? " — " + prod : ""), "un", g.n, sin, txt(g.f.inst && g.f.inst.Fonte), sin ? "" : "sem composição SINAPI deste produto — cotação do fornecedor");
-    });
-    var q = null; try { q = B && B.qto ? B.qto(estado, avaliarFam) : null; } catch (e) { q = null; out.avisos.push("quantitativo do modelo: " + e.message); }
-    var Lvala = 0;
-    if (q) {
-      arr(q.tubos).filter(function (t) { return /^pisc_/.test(t.sistema); }).forEach(function (t) {
-        Lvala += num(t.metros, 0);
-        add("Tubulação", "Tubo PVC soldável DN " + t.dn + " — " + (NOME_SIS[t.sistema] || t.sistema), "m", Math.round(num(t.quantidade, 0) * 100) / 100, t.sinapi && t.sinapi.status === "ok" ? { codigo: t.sinapi.codigo, descricao: t.sinapi.descricao } : null, "modelo (BimInst)", t.sinapi && t.sinapi.status !== "ok" ? t.sinapi.motivo : "aplicação SINAPI 'reservação (barrilete)'");   // hid:ok 2 casas
-      });
-      arr(q.conexoes).filter(function (c) { return /^pisc_/.test(c.sistema); }).forEach(function (c) {
-        add("Conexões", c.nome + " PVC soldável DN " + c.dn + (c.dn2 ? " × " + c.dn2 : "") + " — " + (NOME_SIS[c.sistema] || c.sistema), "un", c.n, c.sinapi && c.sinapi.status === "ok" ? { codigo: c.sinapi.codigo, descricao: c.sinapi.descricao } : null, "modelo (BimInst)", c.sinapi && c.sinapi.status !== "ok" ? c.sinapi.motivo : "");
-      });
-    }
-    /* a ESPERA da saída da caixa receptora do descarte (rede pluvial ou de esgoto, frente C 19/10/2026): tubo da rede, não de PVC soldável */
-    arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) {
-      if (!pid || String(t.id) !== pid + "-saida-descarte") return;
-      add("Tubulação", "Tubo DN " + t.dn + " — saída da caixa receptora do descarte (espera para a rede " + (t.sistema === "esgoto" ? "de esgoto" : "pluvial") + ")", "m", Math.round(num(t.comprimento, 0) * 100) / 100, null, "modelo (BimInst)", "liga na rede da obra; composição SINAPI pela rede escolhida");   // hid:ok 2 casas
-    });
-    /* VALA: os tubos enterrados (fora da casa de máquinas) — largura × profundidade de DESENHO, declaradas */
-    var GV = { largura: 0.40, profundidade: 0.60 };   // hid:ok vala de referência (40 × 60 cm): critério do projetista; o volume real é da execução
-    var enterr = 0; arr(estado && estado.instalacoes && estado.instalacoes.trechos).forEach(function (t) { if (/^pisc_/.test(t.sistema) && Math.max(t.p1.y, t.p2.y) < num(rede.geometria && rede.geometria.yBorda, 0) && Math.abs(t.p1.y - t.p2.y) < 1e-6) enterr += num(t.comprimento, 0); });   // hid:ok tolerância
-    if (enterr > 0) {
-      var vol = Math.round(enterr * GV.largura * GV.profundidade * 100) / 100;   // hid:ok 2 casas
-      add("Serviços", "Escavação manual de vala para os tubos da piscina (" + f2(enterr) + " m × " + f2(GV.largura) + " × " + f2(GV.profundidade) + " m)", "m³", vol, sinapiDe("escavacao_vala"), "comprimento horizontal enterrado do modelo", "seção de vala de referência (critério do projetista) — ajustar à execução");
-      add("Serviços", "Reaterro manual da vala", "m³", vol, sinapiDe("reaterro_vala"), "idem", "descontar o volume dos tubos na execução");
-    }
-    return out;
-  }
-
-  /* ======================================================= PLANILHA .xlsx */
-  function planilha(rede, quant, ExcelJS) {
-    var X = ExcelJS || global.ExcelJS || dep("ExcelJS", "exceljs");
-    if (!X) return Promise.reject(new Error("ExcelJS não carregado"));
-    var wb = new X.Workbook(), d = rede.dim || {};
-    /* hid:geometria-inicio — APRESENTAÇÃO da planilha (larguras de coluna, cores): não é norma */
-    var AZUL = "FF0F2740", BR = "FFFFFFFF";
-    function aba(nome, cab, linhas, larg) {
-      var ws = wb.addWorksheet(nome); ws.addRow(cab);
-      var h = ws.getRow(1); h.font = { bold: true, color: { argb: BR } }; h.eachCell(function (c) { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: AZUL } }; c.alignment = { wrapText: true, vertical: "middle" }; });
-      linhas.forEach(function (l) { var r = ws.addRow(l); r.alignment = { wrapText: true, vertical: "top" }; });
-      (larg || []).forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
-      ws.views = [{ state: "frozen", ySplit: 1 }];
-      return ws;
-    }
-    aba("Cálculo", ["Grandeza", "Cálculo", "Valor", "Unidade", "Fonte"], arr(d.memoria).map(function (m) { return [m.rotulo, m.formula, m.valor, m.unidade, m.fonte]; }), [34, 60, 14, 10, 60]);
-    aba("Linhas", ["Linha", "Sistema", "Q (m³/h)", "DN", "L (m)", "Joelhos", "Tês"], arr(rede.linhas).map(function (l) { return [l.id, NOME_SIS[l.sistema] || l.sistema, l.Q, l.dn, l.L, l.pecas.joelho_90, num(l.pecas.te90_passagem_direta, 0) + num(l.pecas.te90_saida_lado, 0)]; }), [22, 18, 10, 8, 10, 10, 8]);
-    aba("Verificações", ["Verificação", "Valor", "Limite", "Unidade", "Situação", "Fonte"], arr(rede.verificacoes).map(function (v) { return [v.nome, v.valor, v.limite, v.unidade, STATUS[v.status] || v.status, v.fonte]; }), [60, 12, 20, 10, 14, 70]);
-    var wq = aba("Quantitativo", ["Grupo", "Descrição", "Un.", "Quantidade", "SINAPI", "Descrição SINAPI", "Situação", "Fonte", "Observação"], arr(quant && quant.linhas).map(function (l) { return [l.grupo, l.descricao, l.unidade, l.quantidade, l.codigo, l.sinapi, l.status, l.fonte, l.obs]; }), [22, 60, 6, 12, 10, 60, 16, 40, 50]);
-    wq.getColumn(4).numFmt = "#,##0.00";
-    aba("Pendências", ["Chave", "O que falta"], arr(rede.pendencias).map(function (p) { return [p.chave, p.motivo]; }), [34, 120]);
-    /* hid:geometria-fim */
-    return wb.xlsx.writeBuffer();
-  }
-
-  /* ======================================================= PRANCHAS (formato do js/hidpranchas.js) */
-  /* hid:geometria-inicio — DIAGRAMAÇÃO da prancha: mm de papel, escalas candidatas, tamanhos de letra e símbolo. Nenhuma norma. */
-  var K = { formato: "A1", escalas: [20, 25, 50, 75, 100, 125, 150, 200], margem: 12, hTitulo: 5, hTexto: 2.5, hRot: 2.0, hTab: 2.2, rDisp: 1.4, tabLin: 4.2,
-            cores: { pisc_succao: "#00838F", pisc_retorno: "#29B6F6", pisc_hidro: "#7E57C2", pisc_aquec: "#EF6C00", pisc_dreno: "#8D6E63", pisc_reposicao: "#1565C0" }, pena: 0.35, penaFina: 0.18, isoAng: 30 };
-  var SIGLA_DISP = { coadeira: "CO", aspiracao: "AS", retorno: "RE", ralo: "RF", hidro: "HI", succao_hidro: "SH", refletor: "IL" };
-  function estiloP() {
-    var H = HPR(), A = AP(), E = H && H.estilo ? H.estilo() : (A ? A.estilo() : null); if (!E) return null;
-    Object.keys(K.cores).forEach(function (s) { var PS = H.PSC && H.PSC.cor; E.camadas["PISC-" + s] = { mm: K.pena, dash: null, cor: (PS && PS[s]) || K.cores[s] }; });   /* as MESMAS cores próprias da PIS-04 em todas as folhas PIS */
-    E.camadas["PISC-AGUA"] = { mm: K.penaFina, dash: "4 2", cor: "#1E6FD9" };
-    return E;
-  }
-  function caixaDe(pts) { var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; pts.forEach(function (p) { b.x0 = Math.min(b.x0, p[0]); b.y0 = Math.min(b.y0, p[1]); b.x1 = Math.max(b.x1, p[0]); b.y1 = Math.max(b.y1, p[1]); }); return b; }
-  /* escala que cabe: o maior denominador da lista em que o desenho (m) cabe na janela (mm) */
-  function escalaQueCabe(wM, hM, wMm, hMm) { for (var i = 0; i < K.escalas.length; i++) { var e = K.escalas[i]; if (wM * 1000 / e <= wMm && hM * 1000 / e <= hMm) return e; } return K.escalas[K.escalas.length - 1]; }
-  function Janela(b, jan, esc) { this.b = b; this.j = jan; this.e = esc; this.k = 1000 / esc; var wM = (b.x1 - b.x0) * this.k, hM = (b.y1 - b.y0) * this.k; this.ox = jan.x + (jan.w - wM) / 2; this.oy = jan.y + (jan.h - hM) / 2; }
-  Janela.prototype.p = function (u, v) { return [this.ox + (u - this.b.x0) * this.k, this.oy + (v - this.b.y0) * this.k]; };
-  function tituloVista(D, x, y, t, esc) { D.texto(x, y, t, K.hTitulo, { cor: "#000" }); if (esc) D.texto(x, y + K.hTitulo + 1.5, "ESCALA 1:" + esc, K.hTexto); }
-  /* corta o texto da célula pela LARGURA MEDIDA (não por contagem de letras): o texto de uma coluna nunca entra na vizinha (17/11/2026: sobreposição = 0) */
-  function cortarTxt(s, w, h) { s = txt(s); var A0 = AP(); while (s.length > 4 && A0 && A0.largTexto && A0.largTexto(s, h) > w) s = s.slice(0, -1); return s; }   // hid:ok 4 = mínimo de letras
-  function tabelaP(D, x, y, cab, linhas, larg) {
-    var lh = K.tabLin, W = larg.reduce(function (a, b) { return a + b; }, 0), yy = y;
-    D.ret(x, yy, W, lh, "HID-TABELA"); var xx = x; cab.forEach(function (c, i) { D.texto(xx + 1, yy + lh - 1.2, c, K.hTab); xx += larg[i]; }); yy += lh;
-    linhas.forEach(function (l) { D.ret(x, yy, W, lh, "HID-TABELA"); var x2 = x; l.forEach(function (c, i) { D.texto(x2 + 1, yy + lh - 1.2, cortarTxt(c, larg[i] - 1.5, K.hTab), K.hTab); x2 += larg[i]; }); yy += lh; });
-    return yy;
-  }
-  /* a moldura das folhas HID (margem esquerda de 25 mm, a do arquivamento) */
-  function geoPis(P, formato) { var H = HPR(), f = H && H._int && H._int.geoHid; return f ? f(P, formato) : P.geometria(formato, "paisagem", "RA"); }
-  /* hid:geometria-fim */
-
-  /* O QUE FALTA CONFIRMAR da piscina: não vai escrito na prancha; aparece na janela Gerar pranchas e no memorial (seções 7 e 10) */
-  function confirmar(rede) {
-    if (!rede || !rede.ok) return [];
-    var out = arr(rede.pendencias).map(function (p) { return "Piscina: " + txt(p.motivo); });
-    /* linha sem caminho livre sai em L direto e pode cruzar o tanque: quem emite a folha tem de saber antes */
-    var fr = arr(rede.falhasRota).map(function (f) { return txt(f.nome); });
-    if (fr.length) out.push("Piscina: sem espaço para contornar o tanque, " + (fr.length > 1 ? "estas linhas saíram em linha reta e podem cruzá-lo" : "esta linha saiu em linha reta e pode cruzá-lo") + ": " + fr.join("; ") + ". Afaste a casa de máquinas da piscina e lance de novo.");
-    arr(rede.verificacoes).forEach(function (v) { if (v.status === "nao_atende") out.push("Piscina, não atende: " + txt(v.nome) + " (" + txt(v.valor) + " " + txt(v.unidade) + "; limite " + txt(v.limite) + ")"); });
-    var np = arr(rede.verificacoes).filter(function (v) { return v.status === "pendente"; }).map(function (v) { return txt(v.nome); });
-    if (np.length) out.push("Piscina, sem dado para verificar: " + np.join("; "));
-    return out;
-  }
-
-  function pranchas(estado, rede, opcoes) {
-    opcoes = opcoes || {};
-    var A = AP(), P = PR(), E = estiloP(), avisos = [];
-    if (!A || !P || !E || !rede || !rede.ok) return { ok: false, folhas: [], avisos: ["Motores de prancha não carregados ou projeto da piscina não lançado."] };
-    var g = rede.geometria, d = rede.dim, pid = g.id, cm = rede.cm, casa = rede.casa;
-    var linhaDe = {}; arr(rede.ops).forEach(function (o) { if (o && o.op === "trecho" && o.piscLinha) linhaDe[o.id] = o.piscLinha; });   /* o estado não guarda a marca da linha: vem do lote */
-    var trs = arr(estado && estado.instalacoes && estado.instalacoes.trechos).filter(function (t) { return /^pisc_/.test(t.sistema); }).map(function (t) { var c = JSON.parse(JSON.stringify(t)); c.piscLinha = linhaDe[t.id] || null; return c; });
-    var fams = arr(estado && estado.familias).filter(function (f) { return String(f.id).indexOf(pid + "-") === 0; });
-    var formato = opcoes.formato || K.formato, geo = geoPis(P, formato), ar = geo.area;
-    var defs = [], prefixo = (opcoes.prefixo || "PIS").toUpperCase(), rev = opcoes.revisao || "R00", data = opcoes.data || hoje();
-    /* o MESMO desenho das folhas HID: letra regular, cota em vermelho, camada no SVG e rótulo que procura o lugar livre (resolverRotulos, no fim da folha) */
-    function novaFolha(id, titulo) { var Hn = HPR()._int, D = Hn.marcarCamadas(new A.Desenho(E, [])); D._area = ar; defs.push({ id: id, titulo: titulo, D: D, escala: "INDICADA", chk: { tubos: [], cotas: [], pecas: [] } }); return defs[defs.length - 1]; }
-    function cantoCasa(lx, lz) { var c = Math.cos(cm.rotY), s = Math.sin(cm.rotY); return { x: cm.x + lx * c + lz * s, z: cm.z - lx * s + lz * c }; }
-    function contornoCasa(m) { var hc = casa.C / 2 + m, hl = casa.L / 2 + m; return [cantoCasa(-hc, -hl), cantoCasa(hc, -hl), cantoCasa(hc, hl), cantoCasa(-hc, hl)]; }
-
-    /* ⚠ 26/12/2026 — AS FOLHAS DA PISCINA SEGUEM O PADRÃO DAS HID (casa de referência gerada dentro do sistema). O que havia: a folha da casa de máquinas saía EM BRANCO (o traço era passado
-       como objeto e o SVG ficava malformado), as paredes do terreno atravessavam a moldura, os textos caíam sobre os tubos e a folha 05 levava verificações e pendências escritas na prancha
-       (decisão do RT da RA: isso fica no memorial e na janela Gerar pranchas). Agora: 4 folhas (planta; casa de máquinas em planta e corte; cortes e detalhes; perspectiva), título, cotas,
-       tabelas e letra do gerador hidro, tubo com o diâmetro REAL na escala e a peça desenhada pela geometria do modelo. */
-    var HPi = HPR() && HPR()._int, H2 = HPR();
-    if (!HPi || !HPi.tituloVistaRv || !HPi.marcarCamadas) return { ok: false, folhas: [], avisos: ["Gerador de pranchas hidro não carregado: folhas da piscina não geradas."] };
-    /* hid:geometria-inicio */
-    var K3 = { escalas: [10, 20, 25, 50, 75, 100, 125, 150, 200], escalasDet: [5, 10, 20, 25, 50], tituloK: 0.6, folgaVista: 34, alcanceArq: 1.5, alcanceTubo: 4, ep: 0.2, epCasa: 0.12, dMinTubo: 0.9, hRot: 3, hPeq: 2.6,
-      agua: "#e6f4fc", parede: "#ececec", offCota: 9, tab: { tit: 7.2, cab: 7, lin: 6.2, hTit: 3.4, hCab: 2.8, hLin: 2.7 } };
-    var col = { x: geo.coluna.x + 4, y: ar.y, w: geo.coluna.w - 8 };
-    function cam3(s) { return H2.PSC.camada[s] || "HID-SIMBOLO"; }
-    function cor3(s) { return H2.PSC.cor[s] || "#000"; }
-    /* recorta o segmento na janela j {x,y,w,h}; null = fora */
-    function recorta(a, b, j) {
-      var t0 = 0, t1 = 1, dx = b[0] - a[0], dy = b[1] - a[1], p = [-dx, dx, -dy, dy], q = [a[0] - j.x, j.x + j.w - a[0], a[1] - j.y, j.y + j.h - a[1]];
-      for (var i = 0; i < 4; i++) { if (Math.abs(p[i]) < 1e-12) { if (q[i] < 0) return null; continue; } var t = q[i] / p[i]; if (p[i] < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t); }
-      return t0 < t1 ? [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]] : null;
-    }
-    /* o tubo com o diâmetro real na escala da vista (nunca menor que 0,9 mm); de topo = círculo */
-    /* na quina (outro trecho da mesma rede sai daqui em outra direção) o tubo avança meio diâmetro: sem isso o joelho saía com um dente */
-    function quina(t, p) { var o = p === t.p1 ? t.p2 : t.p1, u = [o.x - p.x, o.y - p.y, o.z - p.z], lu = Math.hypot(u[0], u[1], u[2]) || 1; return trs.some(function (q) { if (q === t || q.sistema !== t.sistema) return false; return [[q.p1, q.p2], [q.p2, q.p1]].some(function (w) { if (Math.hypot(w[0].x - p.x, w[0].y - p.y, w[0].z - p.z) > 0.005) return false; var v = [w[1].x - p.x, w[1].y - p.y, w[1].z - p.z], lv = Math.hypot(v[0], v[1], v[2]) || 1; return Math.abs(u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / lu / lv < 0.9; }); }); }
-    function trecho(F, t, a, e, j, k) {
-      var r = recorta(a, e, j); if (!r) return null; var m = function (p, q) { return Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.01; };
-      tubo(F, r[0], r[1], t, k, m(r[0], a) && quina(t, t.p1), m(r[1], e) && quina(t, t.p2)); return r;
-    }
-    function tubo(F, a, e, t, k, qa, qe) {
-      var D = F.D, d2 = Math.max(num(t.dn, 50) / 1000 * k, K3.dMinTubo) / 2, L = Math.hypot(e[0] - a[0], e[1] - a[1]), pts = [], i;
-      if (L < 0.1) { for (i = 0; i < 20; i++) pts.push([a[0] + d2 * Math.cos(i * Math.PI / 10), a[1] + d2 * Math.sin(i * Math.PI / 10)]); F.chk.pecas.push([a[0] - d2, a[1] - d2, a[0] + d2, a[1] + d2]); }
-      else { var nx = -(e[1] - a[1]) / L * d2, ny = (e[0] - a[0]) / L * d2; if (qa) a = [a[0] - ny, a[1] + nx]; if (qe) e = [e[0] + ny, e[1] - nx]; pts = [[a[0] + nx, a[1] + ny], [e[0] + nx, e[1] + ny], [e[0] - nx, e[1] - ny], [a[0] - nx, a[1] - ny]]; F.chk.tubos.push([a[0], a[1], e[0], e[1]]); F.chk.pecas.push(caixaL([[Math.min(a[0], e[0]) - (Math.abs(nx) > Math.abs(ny) ? d2 : 0), Math.min(a[1], e[1]) - (Math.abs(ny) > Math.abs(nx) ? d2 : 0)], [Math.max(a[0], e[0]) + (Math.abs(nx) > Math.abs(ny) ? d2 : 0), Math.max(a[1], e[1]) + (Math.abs(ny) > Math.abs(nx) ? d2 : 0)]])); }
-      HPi.poliCheio(D, pts, cor3(t.sistema), "#000", 0.09, cam3(t.sistema));
-    }
-    function caixaL(pts) { var b = caixaDe(pts); return [b.x0, b.y0, b.x1, b.y1]; }
-    /* as linhas da peça do modelo vistas de `viewer` (sem o avaliador de famílias, quem chama desenha o símbolo); devolve a caixa em papel */
-    function peca(F, f, viewer, proj, j) {
-      var ls = []; try { ls = typeof opcoes.avaliarFam === "function" ? HPi.linhasLoucas(estado, opcoes.avaliarFam, viewer, function (q) { return q.id === f.id; }) : []; } catch (e) { ls = []; }
-      var todos = [], segs = [];
-      ls.forEach(function (sg) { for (var i = 0; i + 1 < sg.length; i++) { var s = recorta(proj(sg[i][0], sg[i][1], sg[i][2]), proj(sg[i + 1][0], sg[i + 1][1], sg[i + 1][2]), j); if (s) { segs.push(s); todos.push(s[0], s[1]); } } });
-      if (!todos.length) return null;
-      segs.forEach(function (s) { F.D.linha(s[0][0], s[0][1], s[1][0], s[1][1], "HID-CONEXAO"); });
-      var c = caixaL(todos); F.chk.pecas.push(c); return c;
-    }
-    function simbolo(F, p) { F.D.circ(p[0], p[1], K.rDisp, "HID-SIMBOLO"); var c = [p[0] - K.rDisp, p[1] - K.rDisp, p[0] + K.rDisp, p[1] + K.rDisp]; F.chk.pecas.push(c); return c; }
-    /* nome ao lado da peça: anda sozinho para o lugar livre mais perto, com linha de chamada saindo da peça */
-    function nome(F, c, s, h, cor) { h = h || K3.hRot; F.D.texto(c[2] + 1.2, c[1] - 0.6, s, h, { evitar: true, alvo: [(c[0] + c[2]) / 2, (c[1] + c[3]) / 2], cor: cor }); }
-    /* ⚠ 26/12/2026: o nome e as medidas do tanque são UM bloco. Linha por linha, com o posicionador, cada uma ia para um lado e ganhava linha de chamada, como se fosse nome de peça.
-       O bloco inteiro procura, dentro do contorno, o lugar livre de tubo e de peça mais perto do centro; não achando, fica no centro. */
-    function bloco(F, linhas, poli, centro, h0) {
-      var b = caixaDe(poli), h = K3.hRot, w = 0, passo = h * 1.7, i;
-      linhas.forEach(function (s, k) { w = Math.max(w, s.length * (k ? h : h0) * 0.62); });   // hid:ok largura média da letra regular
-      var ht = h0 + (linhas.length - 1) * passo, obst = F.chk.pecas.slice(), melhor = null;
-      function naPoli(x, y) { var c = false; for (var a = 0, z = poli.length - 1; a < poli.length; z = a++) if ((poli[a][1] > y) !== (poli[z][1] > y) && x < (poli[z][0] - poli[a][0]) * (y - poli[a][1]) / (poli[z][1] - poli[a][1]) + poli[a][0]) c = !c; return c; }
-      for (var y = b.y0 + 1; y + ht <= b.y1 - 1; y += 1) for (var x = b.x0 + 1; x + w <= b.x1 - 1; x += 1) {
-        var d = Math.hypot(x + w / 2 - centro[0], y + ht / 2 - centro[1]); if (melhor && d >= melhor.d) continue;
-        if (![[x, y], [x + w, y], [x + w, y + ht], [x, y + ht]].every(function (q) { return naPoli(q[0], q[1]); })) continue;
-        if (obst.some(function (o) { return o[0] < x + w + 1 && o[2] > x - 1 && o[1] < y + ht + 1 && o[3] > y - 1; })) continue;
-        melhor = { x: x, y: y, d: d };
-      }
-      var cx = melhor ? melhor.x + w / 2 : centro[0], y0 = melhor ? melhor.y + h0 : centro[1];
-      for (i = 0; i < linhas.length; i++) F.D.texto(cx, y0 + i * passo, linhas[i], i ? h : h0, { al: "C", evitar: !melhor });
-      return !!melhor;
-    }
-    /* cadeia de cotas em mm de papel; pts = [[papel],[metro]]; lado = vetor para onde a cota sai */
-    function cadeia(F, P0, lado, dist) {
-      var P = P0.slice().sort(function (a, b) { return a.m - b.m; }), lim = []; P.forEach(function (p) { if (!lim.length || p.m - lim[lim.length - 1].m > 0.015) lim.push(p); });
-      if (lim.length < 2) return;
-      var a = lim[0].p, z = lim[lim.length - 1].p, L = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, nx = (z[1] - a[1]) / L, ny = -(z[0] - a[0]) / L, sg = nx * lado[0] + ny * lado[1] >= 0 ? 1 : -1;
-      F.D.cadeia(lim.map(function (p) { return p.p; }), sg * dist, lim.slice(1).map(function (p, i) { return f2(p.m - lim[i].m); }), { h: K3.hRot });
-      F.chk.cotas.push([a[0] + nx * sg * dist, a[1] + ny * sg * dist, z[0] + nx * sg * dist, z[1] + ny * sg * dist]);
-    }
-    /* o título fica logo abaixo do que a vista desenhou (i0 = quantos traços a folha tinha antes dela), nunca além do limite dela */
-    function titulo(F, x, y, t, esc, wMax, i0) {
-      var D = F.D, q = D.sg.slice(i0 || 0); if (q.length) { var bx = Infinity, by = -Infinity; q.forEach(function (g0) { bx = Math.min(bx, g0[0], g0[2]); by = Math.max(by, g0[1], g0[3]); }); y = Math.min(y, by + 9); if (i0 == null || wMax) x = Math.max(x, bx); }
-      D._tituloK = K3.tituloK; D._tituloMaxW = wMax || null; HPi.tituloVistaRv(D, x, y, t, esc ? "ESC 1:" + esc : "SEM ESCALA"); D._tituloK = null; D._tituloMaxW = null; }
-    function tabelaCol(F, y, tit, cab, linhas, pesos, centro) {
-      var D = F.D, T = K3.tab, s = pesos.reduce(function (a, b) { return a + b; }, 0), W = pesos.map(function (p) { return col.w * p / s; });
-      function lin(cels, h, alt, cab0) { var x = col.x; cels.forEach(function (c, i) { D.ret(x, y, W[i], alt, "HID-TABELA"); var c0 = cortarTxt(c, W[i] - 2.4, h); if (cab0 || (centro && centro[i])) D.texto(x + W[i] / 2, y + alt / 2, c0, h, { al: "C", meio: true }); else D.texto(x + 1.4, y + alt / 2, c0, h, { meio: true }); x += W[i]; }); y += alt; }
-      D.ret(col.x, y, col.w, T.tit, "HID-TABELA"); D.texto(col.x + col.w / 2, y + T.tit / 2, tit, T.hTit, { al: "C", meio: true }); y += T.tit;
-      lin(cab, T.hCab, T.cab, true); linhas.forEach(function (l) { lin(l, T.hLin, T.lin, false); });
-      return y + 6;
-    }
-    function coresCol(F, y) {
-      var D = F.D, pres = H2.PSC.sis.filter(function (s) { return trs.some(function (t) { return t.sistema === s; }); });
-      D.texto(col.x, y + 3.4, "CORES POR SISTEMA", K3.tab.hTit); y += 8;
-      pres.forEach(function (s) { HPi.poliCheio(D, [[col.x, y], [col.x + 15, y], [col.x + 15, y + 2.5], [col.x, y + 2.5]], cor3(s), "#000", 0.09, cam3(s)); D.texto(col.x + 18, y + 2.4, H2.PSC.sigla[s] + " - " + H2.PSC.nome[s], K3.hRot); y += 5.4; });
-      return y + 4;
-    }
-    function notasCol(F, y, notas) {
-      var D = F.D; D.texto(col.x, y + 3.4, "NOTAS", K3.tab.hTit); y += 9;
-      notas.filter(Boolean).forEach(function (n, i) { HPi.quebrarNota((i + 1) + ". " + n, K3.hRot, col.w - 2).forEach(function (q) { D.texto(col.x, y, q, K3.hRot); y += K3.hRot * 1.5; }); y += 1.4; });
-      return y;
-    }
-    var uE = g.eixo.u, vE = g.eixo.v || { x: -g.eixo.u.z, z: g.eixo.u.x };
-    function sDe(p) { return p.x * uE.x + p.z * uE.z; }
-    function tDe(p) { return p.x * vE.x + p.z * vE.z; }
-    function noPlano(s, t) { return { x: s * uE.x + t * vE.x, z: s * uE.z + t * vE.z }; }
-    var tMin = Math.min.apply(null, g.contorno.map(tDe)), tMax = Math.max.apply(null, g.contorno.map(tDe));
-    /* sigla e número de cada dispositivo: os MESMOS em todas as folhas */
-    var contD = {}, disp = arr(rede.dispositivos).map(function (dv) { var s = SIGLA_DISP[dv.tipo] || "D"; contD[s] = (contD[s] || 0) + 1; return { d: dv, sigla: s, nome: s + contD[s], fam: fams.filter(function (f) { return f.id === dv.id; })[0] || null }; });
-    var NOMES = { CO: "Coadeira (skimmer)", AS: "Dispositivo de aspiração", RE: "Bocal de retorno", RF: "Ralo de fundo antiaprisionamento", HI: "Bocal de hidromassagem", SH: "Sucção da hidro (grelha)", IL: "Refletor LED" };
-    var folgaTub = function (t) { return Math.abs(t.p1.y - t.p2.y); };
-
-    /* ---------------- 01 PLANTA */
-    (function () {
-      var F = novaFolha("planta", "PISCINA — PLANTA DOS DISPOSITIVOS E TUBULAÇÕES"), D = F.D;
-      var nucleo = caixaDe(g.contorno.concat(contornoCasa(K3.epCasa)).map(function (p) { return [p.x, p.z]; })), pts = [[nucleo.x0, nucleo.y0], [nucleo.x1, nucleo.y1]];
-      function perto(p) { return p.x > nucleo.x0 - K3.alcanceTubo && p.x < nucleo.x1 + K3.alcanceTubo && p.z > nucleo.y0 - K3.alcanceTubo && p.z < nucleo.y1 + K3.alcanceTubo; }
-      trs.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { if (perto(p)) pts.push([p.x, p.z]); }); });
-      var b = caixaDe(pts), H0 = ar.h - 26, jan = { x: ar.x + K3.folgaVista, y: ar.y + K3.folgaVista, w: ar.w - 2 * K3.folgaVista, h: H0 - 2 * K3.folgaVista }, esc = 0;
-      K3.escalas.slice(1).some(function (e) { esc = e; return (b.x1 - b.x0) * 1000 / e <= jan.w && (b.y1 - b.y0) * 1000 / e <= jan.h; });
-      var J = new Janela(b, jan, esc), lim = { x: ar.x + 2, y: ar.y + 2, w: ar.w - 4, h: H0 - 4 }, pj = function (x, y, z) { return J.p(x, z); };
-      F.escala = "1:" + esc;
-      /* arquitetura: as paredes a até 1,5 m da piscina e da casa, recortadas no retângulo da vista */
-      var a0 = J.p(b.x0 - K3.alcanceArq, b.y0 - K3.alcanceArq), a1 = J.p(b.x1 + K3.alcanceArq, b.y1 + K3.alcanceArq), jq = { x: Math.max(lim.x, a0[0]), y: Math.max(lim.y, a0[1]) }; jq.w = Math.min(lim.x + lim.w, a1[0]) - jq.x; jq.h = Math.min(lim.y + lim.h, a1[1]) - jq.y;
-      arr(estado && estado.caixas).forEach(function (c) {
-        if (!c || c.tipo !== "parede" || !(c.comprimento > 0)) return;
-        var cs = Math.cos(c.rotY || 0), sn = Math.sin(c.rotY || 0), h = c.comprimento / 2, e2 = num(c.espessura, 0) / 2, q = [[-h, -e2], [h, -e2], [h, e2], [-h, e2]].map(function (r) { return J.p(c.cx + r[0] * cs + r[1] * sn, c.cz - r[0] * sn + r[1] * cs); });
-        q.forEach(function (p, i) { var s = recorta(p, q[(i + 1) % 4], jq); if (s) D.linha(s[0][0], s[0][1], s[1][0], s[1][1], "HID-CONTEXTO"); });
-      });
-      /* tanque: parede, água */
-      g.lados.forEach(function (l) { HPi.poliCheio(D, [J.p(l.a.x, l.a.z), J.p(l.b.x, l.b.z), J.p(l.b.x + l.n.x * K3.ep, l.b.z + l.n.z * K3.ep), J.p(l.a.x + l.n.x * K3.ep, l.a.z + l.n.z * K3.ep)], K3.parede, "#7f7f7f", 0.13, "HID-CONTEXTO"); });
-      HPi.poliCheio(D, g.contorno.map(function (p) { return J.p(p.x, p.z); }), K3.agua, "#000", 0.35, "HID-SIMBOLO");
-      /* casa de máquinas */
-      var ce = contornoCasa(K3.epCasa).map(function (p) { return J.p(p.x, p.z); }), ci = contornoCasa(0).map(function (p) { return J.p(p.x, p.z); });
-      HPi.poliCheio(D, ce, K3.parede, "#000", 0.25, "HID-SIMBOLO"); HPi.poliCheio(D, ci, "#ffffff", "#000", 0.13, "HID-SIMBOLO");
-      var janTubo = { x: lim.x + K3.folgaVista * 0.4, y: lim.y + K3.folgaVista * 0.4, w: lim.w - K3.folgaVista * 0.8, h: lim.h - K3.folgaVista * 0.8 };
-      trs.slice().sort(function (p, q) { return (p.p1.y + p.p2.y) - (q.p1.y + q.p2.y); }).forEach(function (t) { var a = J.p(t.p1.x, t.p1.z); if (trecho(F, t, a, J.p(t.p2.x, t.p2.z), janTubo, J.k)) return; if (folgaTub(t) > 0.01 && a[0] > janTubo.x && a[0] < janTubo.x + janTubo.w && a[1] > janTubo.y && a[1] < janTubo.y + janTubo.h) tubo(F, a, a, t, J.k); });
-      var cxD = {};
-      fams.forEach(function (f) { if (f.famId === "hid-pisc-casa-maquinas") return; var c = peca(F, f, [0, 1, 0], pj, janTubo); if (c) cxD[f.id] = c; });
-      disp.forEach(function (o) { nome(F, cxD[o.d.id] || simbolo(F, J.p(o.d.x, o.d.z)), o.nome); });
-      fams.forEach(function (f) { var q = cxD[f.id] && !disp.some(function (o) { return o.d.id === f.id; }) && !/registro|derivacao/.test(f.famId) && H2.PSC.fam[f.famId]; if (q) nome(F, cxD[f.id], q[1], K3.hPeq); });
-      /* um rótulo de DN por linha, no trecho horizontal mais comprido */
-      arr(rede.linhas).forEach(function (l) {
-        var m = null; trs.forEach(function (t) { var L = Math.hypot(t.p1.x - t.p2.x, t.p1.z - t.p2.z); if (t.piscLinha === l.id && folgaTub(t) < 1e-6 && L > 0.3 && (!m || L > m.L)) m = { t: t, L: L }; });
-        if (!m) return; var p = recorta(J.p(m.t.p1.x, m.t.p1.z), J.p(m.t.p2.x, m.t.p2.z), janTubo); if (!p) return;
-        var mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2; D.texto(mx + 1, my - 1.6, H2.PSC.sigla[l.sistema] + " ø" + l.dn, K3.hRot, { evitar: true, alvo: [mx, my] });
-      });
-      /* textos da piscina e da casa */
-      var c0 = J.p(g.centroide.x, g.centroide.z);
-      bloco(F, [g.nome && !/^piscina$/i.test(g.nome) ? txt(g.nome).toUpperCase() : "PISCINA", f2(g.eixo.comprimento) + " x " + f2(g.eixo.largura) + " m", "A = " + f2(g.area) + " m²   V = " + f2(g.volume) + " m³", "PROF. " + (Math.abs(g.profRasa - g.profFunda) < 0.005 ? f2(g.profRasa) : f2(g.profRasa) + " a " + f2(g.profFunda)) + " m   N.A. " + f2(g.yAgua)], g.contorno.map(function (p) { return J.p(p.x, p.z); }), c0, 3.4);
-      var cc = J.p(cm.x, cm.z); bloco(F, ["CASA DE MÁQUINAS"], ci, cc, K3.hRot);
-      /* cotas: do lado dos retornos, os bocais; do lado da casa, coadeira e aspiração; na ponta, a largura, os ralos e a casa */
-      var sC = sDe(cm), tC = tDe(cm), ladoCasa = tC < (tMin + tMax) / 2 ? -1 : 1, s0 = g.eixo.s0, s1 = g.eixo.s1, cC = contornoCasa(K3.epCasa), sCasa = cC.map(sDe), tCasa = cC.map(tDe);
-      function PP(s, t) { var q = noPlano(s, t); return J.p(q.x, q.z); }
-      function dirPapel(ds, dt) { var o = PP(0, 0), e = PP(ds, dt); return [e[0] - o[0], e[1] - o[1]]; }
-      function alem(fn, sinal, base) { var m = 0; trs.forEach(function (t) { [t.p1, t.p2].forEach(function (p) { if (perto(p)) m = Math.max(m, sinal * (fn(p) - base)); }); }); fams.forEach(function (f) { if (perto(f)) m = Math.max(m, sinal * (fn(f) - base) + 0.15); }); return m; }
-      var tR = ladoCasa < 0 ? tMax : tMin, tS = ladoCasa < 0 ? tMin : tMax;
-      function noLado(t0) { return disp.filter(function (o) { return o.sigla !== "RF" && Math.abs(tDe(o.d) - t0) < K3.ep; }).map(function (o) { return { m: sDe(o.d), p: PP(sDe(o.d), t0) }; }); }
-      var dR = Math.max(K3.ep, alem(tDe, -ladoCasa, tR)) * J.k + K3.offCota, dS = Math.max(K3.ep, alem(tDe, ladoCasa, tS), Math.max.apply(null, tCasa.map(function (t) { return ladoCasa * (t - tS); }))) * J.k + K3.offCota;
-      var fimS = [{ m: s0, p: PP(s0, tR) }, { m: s1, p: PP(s1, tR) }], fimC = [{ m: s0, p: PP(s0, tS) }, { m: s1, p: PP(s1, tS) }], bocais = noLado(tR), suc = noLado(tS);
-      if (bocais.length) cadeia(F, fimS.concat(bocais), dirPapel(0, -ladoCasa), dR);
-      cadeia(F, fimS, dirPapel(0, -ladoCasa), dR + (bocais.length ? K3.offCota : 0));
-      if (suc.length) cadeia(F, fimC.concat(suc), dirPapel(0, ladoCasa), dS);
-      var tc0 = Math.min.apply(null, tCasa), tc1 = Math.max.apply(null, tCasa), sc0 = Math.min.apply(null, sCasa), sc1 = Math.max.apply(null, sCasa);
-      if (tc1 - tc0 < casa.C + casa.L) cadeia(F, fimC.concat([{ m: sc0, p: PP(sc0, tS) }, { m: sc1, p: PP(sc1, tS) }]), dirPapel(0, ladoCasa), dS + (suc.length ? K3.offCota : 0));
-      var fim1 = alem(sDe, 1, s1) <= alem(sDe, -1, s0), sF = fim1 ? s1 : s0, dF = Math.max(K3.ep, alem(sDe, fim1 ? 1 : -1, sF), fim1 ? sc1 - s1 : s0 - sc0) * J.k + K3.offCota;
-      cadeia(F, [{ m: tMin, p: PP(sF, tMin) }, { m: tMax, p: PP(sF, tMax) }, { m: tc0, p: PP(sF, tc0) }, { m: tc1, p: PP(sF, tc1) }].concat(disp.filter(function (o) { return o.sigla === "RF"; }).map(function (o) { return { m: tDe(o.d), p: PP(sF, tDe(o.d)) }; })), dirPapel(fim1 ? 1 : -1, 0), dF);
-      titulo(F, ar.x + 4, ar.y + H0 + 4, "PLANTA DA PISCINA", esc);
-      /* coluna */
-      var y = coresCol(F, col.y), qt = {}; disp.forEach(function (o) { qt[o.sigla] = (qt[o.sigla] || 0) + 1; });
-      y = tabelaCol(F, y, "DISPOSITIVOS DA PISCINA", ["Sigla", "Descrição", "Qtd."], Object.keys(qt).map(function (s) { return [s, NOMES[s] || s, String(qt[s])]; }), [1, 5, 1], [1, 0, 1]);
-      notasCol(F, y, ["Cotas e níveis em metros, referidos à borda da piscina (deck " + f2(g.yBorda) + "); diâmetros nominais em mm.",
-        "Tubos de PVC soldável (NBR 5648) enterrados em vala: sucção a " + f2(g.yBorda - rede.vala.ySuccao) + " m e retorno a " + f2(g.yBorda - rede.vala.yRetorno) + " m abaixo do deck.",
-        qt.RF > 1 ? "Ralos de fundo interligados por tê no meio, com os dois ramos iguais." : "", "Casa de máquinas ampliada na folha " + prefixo + "-02; vazões e dimensionamento no memorial."]);
-    })();
-
-    /* ---------------- 02 CASA DE MÁQUINAS (planta ampliada e corte) */
-    (function () {
-      var F = novaFolha("casa", "PISCINA — CASA DE MÁQUINAS"), D = F.D, c = Math.cos(cm.rotY), s = Math.sin(cm.rotY), e = K3.epCasa, hc = casa.C / 2, hl = casa.L / 2, H1 = ar.h * 0.56, H2b = ar.h - H1;
-      function loc(x, z) { var dx = x - cm.x, dz = z - cm.z; return [dx * c - dz * s, dx * s + dz * c]; }
-      var altC = g.yBorda - casa.yPiso, mx = 0.45, esc = 0;
-      K3.escalas.some(function (q) { esc = q; return (casa.C + 2 * mx) * 1000 / q <= ar.w - 60 && (casa.L + 2 * mx) * 1000 / q <= H1 - 62 && (altC + 0.3) * 1000 / q <= H2b - 52; });
-      F.escala = "1:" + esc;
-      var b = { x0: -hc - mx, x1: hc + mx, y0: -hl - mx, y1: hl + mx }, J = new Janela(b, { x: ar.x + 30, y: ar.y + 22, w: ar.w - 60, h: H1 - 62 }, esc), q0 = J.p(b.x0, b.y0), q1 = J.p(b.x1, b.y1), jan = { x: q0[0], y: q0[1], w: q1[0] - q0[0], h: q1[1] - q0[1] };
-      var pl = function (x, y, z) { var l = loc(x, z); return J.p(l[0], l[1]); };
-      HPi.poliCheio(D, [J.p(-hc - e, -hl - e), J.p(hc + e, -hl - e), J.p(hc + e, hl + e), J.p(-hc - e, hl + e)], K3.parede, "#000", 0.35, "HID-SIMBOLO");
-      HPi.poliCheio(D, [J.p(-hc, -hl), J.p(hc, -hl), J.p(hc, hl), J.p(-hc, hl)], "#ffffff", "#000", 0.25, "HID-SIMBOLO");
-      var al0 = J.p(-hc, hl - casa.alcapao); D.ret(al0[0], al0[1], casa.alcapao * J.k, casa.alcapao * J.k, "HID-CONTEXTO", ' stroke-dasharray="2 1"');
-      D.texto(al0[0] + 2, al0[1] + casa.alcapao * J.k - 2, "ALÇAPÃO " + f2(casa.alcapao) + " x " + f2(casa.alcapao), K3.hPeq, { evitar: true });
-      function dentroCasa(l, fz) { return Math.abs(l[0]) <= hc + fz && Math.abs(l[1]) <= hl + fz; }
-      trs.slice().sort(function (p, q) { return (p.p1.y + p.p2.y) - (q.p1.y + q.p2.y); }).forEach(function (t) { var a = pl(t.p1.x, 0, t.p1.z), z = pl(t.p2.x, 0, t.p2.z), r = trecho(F, t, a, z, jan, J.k); if (!r && Math.hypot(a[0] - z[0], a[1] - z[1]) < 0.1 && dentroCasa(loc(t.p1.x, t.p1.z), mx)) tubo(F, a, a, t, J.k); });
-      /* equipamentos e registros, com a geometria do modelo */
-      var lista = [], eqX = [], eqZ = [], k = 0, RE_NOME = { fundo: "RALOS", coadeira: "COADEIRA", aspiracao: "ASPIRAÇÃO", hidro: "HIDRO", retorno: "RETORNO", reposicao: "REPOSIÇÃO", aquec: "AQUECIMENTO" };
-      fams.forEach(function (f) {
-        var l = loc(f.x, f.z); if (!dentroCasa(l, mx - 0.05) || f.famId === "hid-pisc-casa-maquinas" || disp.some(function (o) { return o.d.id === f.id; })) return;
-        var cx = peca(F, f, [0, 1, 0], pl, jan), I = f.inst || {}, info = H2.PSC.fam[f.famId]; if (!cx) cx = simbolo(F, pl(f.x, 0, f.z));
-        if (/registro|derivacao/.test(f.famId)) { var mR = /(fundo|coadeira|aspiracao|hidro|retorno|reposicao|aquec)/.exec(f.id); nome(F, cx, (info ? info[0] : "RE") + (mR ? " " + RE_NOME[mR[1]] : ""), K3.hPeq); return; }
-        k++; nome(F, cx, k + " - " + (info ? info[1] : FAMN(f.famId)).toUpperCase()); lista.push([String(k), info ? info[1] : FAMN(f.famId), txt(I.Produto) || "—"]);
-        if (/filtro|hid-pisc-bomba/.test(f.famId)) { eqX.push({ m: l[0], p: J.p(l[0], -hl - e) }); eqZ.push({ m: l[1], p: J.p(hc + e, l[1]) }); }
-      });
-      cadeia(F, [{ m: -hc, p: J.p(-hc, -hl - e) }, { m: hc, p: J.p(hc, -hl - e) }].concat(eqX), [0, -1], (mx - e) * J.k + 4);
-      cadeia(F, [{ m: -hl, p: J.p(hc + e, -hl) }, { m: hl, p: J.p(hc + e, hl) }].concat(eqZ), [1, 0], (mx - e) * J.k + 4);
-      var paraPisc = loc(g.centroide.x, g.centroide.z)[1] > 0 ? 1 : -1, pB = J.p(-hc * 0.5, paraPisc * (hl + e + 0.08)); D.texto(pB[0], pB[1], "LADO DA PISCINA", K3.hPeq, { al: "C", evitar: true });
-      titulo(F, ar.x + 4, ar.y + H1 - 26, "CASA DE MÁQUINAS - PLANTA", esc, ar.w * 0.7, 0); var i2 = D.sg.length;
-      /* corte B-B, visto do lado da piscina */
-      var b2 = { x0: -hc - mx, x1: hc + mx, y0: -(g.yBorda + 0.1), y1: -(casa.yPiso - 0.2) }, J2 = new Janela(b2, { x: ar.x + 30, y: ar.y + H1 + 10, w: ar.w - 60, h: H2b - 48 }, esc), r0 = J2.p(b2.x0, b2.y0), r1 = J2.p(b2.x1, b2.y1), jan2 = { x: r0[0], y: r0[1], w: r1[0] - r0[0], h: r1[1] - r0[1] };
-      function Q2(xl, y) { return J2.p(xl, -y); }
-      var topo = casa.yPiso + casa.H, yB = g.yBorda, vw = [s, 0, c], pc = function (x, y, z) { return Q2(loc(x, z)[0], y); };
-      HPi.poliCheio(D, [Q2(-hc - e, yB), Q2(-hc - e, casa.yPiso - e), Q2(hc + e, casa.yPiso - e), Q2(hc + e, yB)], K3.parede, "#000", 0.35, "HID-SIMBOLO");
-      HPi.poliCheio(D, [Q2(-hc, topo), Q2(-hc, casa.yPiso), Q2(hc, casa.yPiso), Q2(hc, topo)], "#ffffff", "#000", 0.25, "HID-SIMBOLO");
-      [[-hc - mx, -hc - e], [hc + e, hc + mx]].forEach(function (q) { var a = Q2(q[0], yB), z = Q2(q[1], yB); D.linha(a[0], a[1], z[0], z[1], "HID-SIMBOLO"); });
-      trs.filter(function (t) { return dentroCasa(loc(t.p1.x, t.p1.z), 0.05) || dentroCasa(loc(t.p2.x, t.p2.z), 0.05); }).sort(function (p, q) { return loc(p.p1.x, p.p1.z)[1] - loc(q.p1.x, q.p1.z)[1]; }).forEach(function (t) { var a = pc(t.p1.x, t.p1.y, t.p1.z), z = pc(t.p2.x, t.p2.y, t.p2.z), r = trecho(F, t, a, z, jan2, J2.k); if (!r && Math.hypot(a[0] - z[0], a[1] - z[1]) < 0.1) tubo(F, a, a, t, J2.k); });
-      var n2 = 0; fams.forEach(function (f) {
-        var l = loc(f.x, f.z); if (!dentroCasa(l, 0) || f.famId === "hid-pisc-casa-maquinas") return;
-        var cx = peca(F, f, vw, pc, jan2), info = H2.PSC.fam[f.famId]; if (cx && /filtro|bomba|quadro/.test(f.famId)) { n2++; nome(F, cx, (info ? info[1] : FAMN(f.famId)).toUpperCase(), K3.hRot); }
-      });
-      var w0 = Q2(-hc - mx, g.yAgua), w1 = Q2(-hc - e, g.yAgua); D.linha(w0[0], w0[1], w1[0], w1[1], "PISC-AGUA"); D.texto(w0[0], w0[1] - 1.2, "N.A. " + f2(g.yAgua), K3.hPeq, { cor: "#1E6FD9", evitar: true });
-      cadeia(F, [{ m: casa.yPiso, p: Q2(hc + e, casa.yPiso) }, { m: topo, p: Q2(hc + e, topo) }, { m: yB, p: Q2(hc + e, yB) }], [1, 0], (mx - e) * J2.k + 4);
-      titulo(F, ar.x + 4, ar.y + ar.h - 22, "CORTE B-B - CASA DE MÁQUINAS, VISTA " + (paraPisc > 0 ? "DO LADO DA PISCINA" : "DE FRENTE PARA A PISCINA"), esc, ar.w * 0.7, i2);
-      var y = coresCol(F, col.y); y = tabelaCol(F, y, "EQUIPAMENTOS DA CASA DE MÁQUINAS", ["Nº", "Equipamento", "Produto"], lista, [0.7, 2.4, 3.4], [1, 0, 0]);
-      notasCol(F, y, ["Piso da casa de máquinas a " + f2(casa.yPiso) + " m; altura interna " + f2(casa.H) + " m.", casa.nivel === "afogada" ? "Bomba afogada: eixo abaixo do nível da água da piscina." : "Bomba acima do nível da água: usar bomba autoescorvante.",
-        "Um registro de esfera por linha de sucção, antes do pré-filtro da bomba.", "Prever ventilação permanente, iluminação, ponto de água, dreno no piso e aterramento (NBR 10339, 5.2, e NBR 5410).", "Instalar cada equipamento conforme o manual do fabricante."]);
-    })();
-
-    /* ---------------- 03 CORTE LONGITUDINAL E DETALHES DOS DISPOSITIVOS */
-    (function () {
-      var F = novaFolha("cortes", "PISCINA — CORTE E DETALHES DOS DISPOSITIVOS"), D = F.D, E2 = g.eixo, s0 = E2.s0, s1 = E2.s1, prof = Math.max(g.profRasa, g.profFunda), mx = 0.8, esc = 0, H1 = ar.h * 0.45;
-      var b = { x0: s0 - mx, x1: s1 + mx, y0: -(g.yBorda + 0.1), y1: -(g.yAgua - prof - K3.ep) };
-      K3.escalas.slice(1).some(function (q) { esc = q; return (b.x1 - b.x0) * 1000 / q <= ar.w - 30 && (b.y1 - b.y0) * 1000 / q <= H1 - 62; });
-      H1 = Math.min(H1, (b.y1 - b.y0) * 1000 / esc + 62);
-      var J = new Janela(b, { x: ar.x + 15, y: ar.y + 12, w: ar.w - 30, h: H1 - 62 }, esc), jan = { x: ar.x + 4, y: ar.y + 4, w: ar.w - 8, h: H1 - 30 };
-      function P2(sv, y) { return J.p(sv, -y); }
-      var yR = g.yBorda, yF0 = g.yAgua - (g.fundoInvertido ? g.profFunda : g.profRasa), yF1 = g.yAgua - (g.fundoInvertido ? g.profRasa : g.profFunda), ep = K3.ep;
-      HPi.poliCheio(D, [P2(s0 - ep, yR), P2(s0 - ep, yF0 - ep), P2(s1 + ep, yF1 - ep), P2(s1 + ep, yR), P2(s1, yR), P2(s1, yF1), P2(s0, yF0), P2(s0, yR)], K3.parede, "#000", 0.35, "HID-SIMBOLO");
-      HPi.poliCheio(D, [P2(s0, g.yAgua), P2(s0, yF0), P2(s1, yF1), P2(s1, g.yAgua)], K3.agua, null, 0, "PISC-AGUA");
-      var na0 = P2(s0, g.yAgua), na1 = P2(s1, g.yAgua); D.linha(na0[0], na0[1], na1[0], na1[1], "PISC-AGUA");
-      [[s0 - mx, s0 - ep], [s1 + ep, s1 + mx]].forEach(function (q) { var a = P2(q[0], yR), z = P2(q[1], yR); D.linha(a[0], a[1], z[0], z[1], "HID-SIMBOLO"); });
-      var vw = [-uE.z, 0, uE.x], pc = function (x, y, z) { return P2(x * uE.x + z * uE.z, y); }, cxs = [];
-      disp.forEach(function (o) { var c = (o.fam && peca(F, o.fam, vw, pc, jan)) || simbolo(F, P2(sDe(o.d), o.d.y)); cxs.push(c); nome(F, c, o.nome + " " + f2(o.d.y - g.yBorda)); });
-      D.texto(na1[0] - 4, na1[1] - 1, "N.A. " + f2(g.yAgua), K3.hRot, { cor: "#1E6FD9", al: "D", evitar: true });
-      D.texto(P2(s0 - mx, yR)[0], P2(s0, yR)[1] - 1.4, "DECK " + f2(yR), K3.hRot, { evitar: true });
-      cadeia(F, [{ m: yF0, p: P2(s0 - ep, yF0) }, { m: g.yAgua, p: P2(s0 - ep, g.yAgua) }, { m: yR, p: P2(s0 - ep, yR) }], [-1, 0], K3.offCota);
-      if (Math.abs(yF1 - yF0) > 0.005) cadeia(F, [{ m: yF1, p: P2(s1 + ep, yF1) }, { m: g.yAgua, p: P2(s1 + ep, g.yAgua) }, { m: yR, p: P2(s1 + ep, yR) }], [1, 0], K3.offCota);
-      var yCh = Math.min(yF0, yF1) - ep, ch = [{ m: s0, p: P2(s0, yCh) }, { m: s1, p: P2(s1, yCh) }], rf = disp.filter(function (o) { return o.sigla === "RF"; }).map(function (o) { return { m: sDe(o.d), p: P2(sDe(o.d), yCh) }; });
-      if (rf.length) cadeia(F, ch.concat(rf), [0, 1], K3.offCota); cadeia(F, ch, [0, 1], K3.offCota * (rf.length ? 2 : 1));
-      titulo(F, ar.x + 4, ar.y + H1 - 24, "CORTE A-A - LONGITUDINAL DA PISCINA", esc, ar.w * 0.7, 0);
-      /* detalhes: um por tipo de dispositivo, na escala, com a peça e o tubo do modelo */
-      var tipos = []; disp.forEach(function (o) { if (!tipos.some(function (q) { return q.sigla === o.sigla; })) tipos.push(o); });
-      /* ⚠ 26/12/2026: numa A2 os quatro detalhes iam numa fila só, a 1:20, com meia folha vazia embaixo, e o título comprido entrava no carimbo. Agora o corte ocupa só a altura dele e os detalhes
-         vão na divisão (1 fila ou mais) que dá a MAIOR escala, alinhados pelo deck, com os títulos na mesma linha. */
-      var yD = ar.y + H1 + 4, hD = ar.y + ar.h - yD;
-      function medirDet(o) {
-        var dv = o.d, ralo = o.sigla === "RF" || dv.lado == null, n, og = { x: dv.x, z: dv.z }, bD, par = null;
-        if (ralo) { par = disp.filter(function (q) { return q.sigla === o.sigla && q !== o; })[0]; var dx = par ? par.d.x - dv.x : uE.x, dz = par ? par.d.z - dv.z : uE.z, L = Math.hypot(dx, dz) || 1; n = { x: dx / L, z: dz / L }; bD = { x0: -0.35, x1: (par ? L : 0) + 0.35, y0: -(dv.y + 0.25), y1: -(dv.y - 0.4) }; }
-        else {
-          n = g.lados[dv.lado].n; var fundo = Math.min(dv.y, g.yAgua) - 0.2;   /* até 10 cm abaixo do tubo mais baixo desta linha */
-          trs.forEach(function (t) { [t.p1, t.p2].forEach(function (q) { var r = (q.x - og.x) * n.x + (q.z - og.z) * n.z, w = Math.abs((q.z - og.z) * n.x - (q.x - og.x) * n.z); if (w < 0.12 && r > -0.35 && r < 0.6 && q.y > dv.y - 0.6) fundo = Math.min(fundo, q.y - 0.1); }); });
-          bD = { x0: -0.35, x1: 0.6, y0: -(g.yBorda + 0.05), y1: -fundo };
-        }
-        return { ralo: ralo, n: n, og: og, bD: bD, par: par };
-      }
-      var med = tipos.map(medirDet);
-      function escalaDet(m, w, h) { var e = 0; K3.escalasDet.some(function (q) { e = q; return (m.bD.x1 - m.bD.x0) * 1000 / q <= w && (m.bD.y1 - m.bD.y0) * 1000 / q <= h; }); return e; }
-      var nC = 1, nota = Infinity; [4, 3, 2].forEach(function (c) { if (c > tipos.length && c > 2) return; var h = hD / Math.ceil(tipos.length / c) - 40, soma = 0; med.forEach(function (m) { soma += escalaDet(m, ar.w / c - 20, h); }); if (soma < nota) { nota = soma; nC = c; } });
-      var nL = Math.ceil(tipos.length / nC), wC = ar.w / nC, hC = hD / nL, pes = [];
-      tipos.forEach(function (o, i) {
-        var dv = o.d, x0 = ar.x + (i % nC) * wC, y0 = yD + Math.floor(i / nC) * hC, m = med[i], ralo = m.ralo, n = m.n, og = m.og, bD = m.bD, par = m.par;
-        var i3 = D.sg.length, eD = escalaDet(m, wC - 20, hC - 40), area = { x: x0 + 14, y: y0 + 8, w: wC - 20, h: (bD.y1 - bD.y0) * 1000 / eD };
-        var JD = new Janela(bD, area, eD), a0 = JD.p(bD.x0, bD.y0), a1 = JD.p(bD.x1, bD.y1), jD = { x: a0[0], y: a0[1], w: a1[0] - a0[0], h: a1[1] - a0[1] }, tg = { x: -n.z, z: n.x };
-        function R(r, y) { return JD.p(r, -y); }
-        function pd(x, y, z) { return R((x - og.x) * n.x + (z - og.z) * n.z, y); }
-        function longe(p) { return Math.abs((p.x - og.x) * tg.x + (p.z - og.z) * tg.z); }
-        if (ralo) {
-          HPi.poliCheio(D, [R(bD.x0, dv.y), R(bD.x1, dv.y), R(bD.x1, dv.y - ep), R(bD.x0, dv.y - ep)], K3.parede, "#000", 0.25, "HID-SIMBOLO");
-          HPi.poliCheio(D, [R(bD.x0, dv.y), R(bD.x1, dv.y), R(bD.x1, -bD.y0), R(bD.x0, -bD.y0)], K3.agua, null, 0, "PISC-AGUA");
-        } else {
-          HPi.poliCheio(D, [R(0, g.yBorda), R(ep, g.yBorda), R(ep, -bD.y1), R(0, -bD.y1)], K3.parede, "#000", 0.25, "HID-SIMBOLO");
-          HPi.poliCheio(D, [R(bD.x0, g.yAgua), R(0, g.yAgua), R(0, -bD.y1), R(bD.x0, -bD.y1)], K3.agua, null, 0, "PISC-AGUA");
-          var l0 = R(bD.x0, g.yAgua), l1 = R(0, g.yAgua), d0 = R(ep, g.yBorda), d1 = R(bD.x1, g.yBorda); D.linha(l0[0], l0[1], l1[0], l1[1], "PISC-AGUA"); D.linha(d0[0], d0[1], d1[0], d1[1], "HID-SIMBOLO");
-          D.texto(l0[0] + 1, l0[1] - 1, "N.A. " + f2(g.yAgua), K3.hPeq, { cor: "#1E6FD9", evitar: true });
-        }
-        var tD = trs.filter(function (t) { return longe(t.p1) < 0.12 && longe(t.p2) < 0.12; }), dnD = null;
-        tD.forEach(function (t) { var a = pd(t.p1.x, t.p1.y, t.p1.z), z = pd(t.p2.x, t.p2.y, t.p2.z), r = trecho(F, t, a, z, jD, JD.k); if (r) { if (!dnD || Math.hypot(r[0][0] - r[1][0], r[0][1] - r[1][1]) > dnD.L) dnD = { L: Math.hypot(r[0][0] - r[1][0], r[0][1] - r[1][1]), t: t, p: [(r[0][0] + r[1][0]) / 2, (r[0][1] + r[1][1]) / 2] }; } });
-        [o].concat(par ? [par] : []).forEach(function (q) { var c = (q.fam && peca(F, q.fam, [-n.z, 0, n.x], pd, jD)) || simbolo(F, pd(q.d.x, q.d.y, q.d.z)), I = q.fam && q.fam.inst || {}; nome(F, c, q.nome + (q === o && txt(I.Produto) ? " - " + txt(I.Produto) : ""), K3.hPeq); });
-        if (dnD) D.texto(dnD.p[0] + 1, dnD.p[1] - 1.4, H2.PSC.sigla[dnD.t.sistema] + " ø" + dnD.t.dn, K3.hPeq, { evitar: true, alvo: dnD.p });
-        if (ralo) { if (par) { var L2 = Math.hypot(par.d.x - dv.x, par.d.z - dv.z); cadeia(F, [{ m: 0, p: R(0, -bD.y0) }, { m: L2, p: R(L2, -bD.y0) }], [0, -1], 3); } }
-        else cadeia(F, [{ m: dv.y, p: R(bD.x0, dv.y) }, { m: g.yAgua, p: R(bD.x0, g.yAgua) }, { m: g.yBorda, p: R(bD.x0, g.yBorda) }], [-1, 0], 5);
-        var by = -Infinity, bx = Infinity; D.sg.slice(i3).forEach(function (q) { bx = Math.min(bx, q[0], q[2]); by = Math.max(by, q[1], q[3]); });
-        pes.push({ fila: Math.floor(i / nC), x: Math.max(x0 + 4, bx), y: Math.max(by, a1[1]), t: o.sigla === "RF" ? "RALO DE FUNDO" : (NOMES[o.sigla] || o.sigla).toUpperCase(), e: eD, fim: x0 + wC - 6 });
-      });
-      pes.forEach(function (q) { var yT = Math.max.apply(null, pes.filter(function (z) { return z.fila === q.fila; }).map(function (z) { return z.y; })) + 9; D._tituloK = K3.tituloK; D._tituloMaxW = q.fim - q.x; HPi.tituloVistaRv(D, q.x, yT, q.t, "ESC 1:" + q.e); D._tituloK = null; D._tituloMaxW = null; });
-      var y = coresCol(F, col.y);
-      y = tabelaCol(F, y, "NÍVEL DOS DISPOSITIVOS", ["Sigla", "Descrição", "Nível (m)", "Abaixo do N.A. (m)"], disp.map(function (o) { return [o.nome, NOMES[o.sigla] || o.sigla, f2(o.d.y - g.yBorda), f2(Math.max(0, g.yAgua - o.d.y))]; }), [1, 4, 1.4, 2.2], [1, 0, 1, 1]);
-      notasCol(F, y, ["Níveis em metros, referidos à borda da piscina (deck " + f2(g.yBorda) + ").", "Espessura das paredes e do fundo ilustrativa: vale o projeto estrutural do tanque.", "O corte mostra a posição de todos os dispositivos projetada no eixo da piscina.",
-        rf.length ? "Ralos de fundo com grelha antiaprisionamento, afastados no mínimo " + f2(d.dispositivos.distanciaRalos) + " m entre centros." : "", "Impermeabilizar em volta de cada dispositivo antes do revestimento, conforme o fabricante."]);
-    })();
-    /* hid:geometria-fim */
-
-    /* ---------------- 04 ISOMÉTRICO */
-    /* 17/11/2026 (decisão da coordenação): a PIS-04 é a PERSPECTIVA ISOMÉTRICA — PISCINA do gerador de pranchas hidro (HidPranchas.folhaPiscina): tubos nas cores
-       próprias de cada sistema, tanque/N.A., casa de máquinas e peças do modelo, DN por corrida, cotas pela borda e chamada com o nome do produto. Substitui o
-       isométrico de linha única de antes (só tubo, contorno e rótulo da linha: o DN por linha e a legenda dos sistemas estão na nova). */
-    (function () {
-      var HPx = HPR(); if (!HPx || !HPx.folhaPiscina) { avisos.push("PIS-04: o gerador de pranchas hidro (js/hidpranchas.js) não carregou; folha do isométrico não gerada."); return; }
-      var F = novaFolha("iso", "PERSPECTIVA ISOMÉTRICA — PISCINA"), rdI = null;
-      try { var BIx = BI(); rdI = BIx && BIx.rede && typeof opcoes.avaliarFam === "function" ? BIx.rede(estado, opcoes.avaliarFam) : null; } catch (eR) { rdI = null; }
-      if (!rdI || !arr(rdI.trechos).some(function (t) { return /^pisc_/.test(t.sistema); })) rdI = { trechos: trs, conexoes: rdI ? arr(rdI.conexoes) : [] };
-      F.escala = "SEM ESCALA"; F.D._tituloK = K3.tituloK;
-      HPx.folhaPiscina({ D: F.D, geo: geo, AP: A, rede: rdI, modelo: { estado: estado, avaliarFam: opcoes.avaliarFam }, titulo: F.titulo, chk: F.chk, avisos: avisos, prims: [], cfg: opcoes.cfg || {} });
-    })();
-
-    function FAMN(id) { var FM = dep("HidPiscinaFam", "./hidpiscinafam.js"), f = FM && FM.porId(id); return f ? f.nome : id; }
-    defs.forEach(function (f) { if (f.D.resolverRotulos) f.D.resolverRotulos(f.chk); });
-    /* carimbo RA (o MESMO das pranchas do hidrossanitário) */
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, codigo = opcoes.codigo || prefixo;
-    var pr = P.normalizar({ id: "hidpiscina", nome: "Projeto da piscina", formato: formato, orientacao: "paisagem", origem: "hidro",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : txt(emp), responsavel: txt(opcoes.responsavel), registro: txt(opcoes.registro), titulo: txt(opcoes.tituloProfissional),
-                 obra: txt(opcoes.obra), proprietario: txt(opcoes.proprietario), contratante: txt(opcoes.contratante), local: txt(opcoes.local), codigo: codigo, data: data, revisoes: [[rev.replace(/^R/i, "") || "00", "EMISSÃO INICIAL", data]] },
-      folhas: defs.map(function (f, i) { return { id: f.id, n: i + 1, conteudo: f.titulo, escala: f.escala, numero: codigo + " " + rev }; }) });
-    var folhas = defs.map(function (f, i) {
-      var W = geo.papel.w, Hp = geo.papel.h, M = geo.moldura, Fd = HPi.marcarCamadas(new A.Desenho(E, null)), rot = ("0" + (i + 1)).slice(-2), numero = prefixo + "-" + rot;   // hid:ok número da folha com 2 dígitos
-      Fd.ret(M.x, M.y, M.w, M.h, "HID-MOLDURA"); if (HPi.marcasDobra) HPi.marcasDobra(Fd, geo);
-      A.carimbo(Fd, pr, pr.folhas[i], geo, empObj, opcoes.logo || null, rot + "/" + ("0" + defs.length).slice(-2));   // hid:ok idem
-      var nn = function (v) { return (Math.round(v * 100) / 100).toString(); };   // hid:ok 2 casas
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + nn(W) + 'mm" height="' + nn(Hp) + 'mm" viewBox="0 0 ' + nn(W) + " " + nn(Hp) + '" font-family="' + (A.FONTE || "Arial") + '" data-folha="pisc-' + esc(f.id) + '" data-numero="' + esc(numero) + '">' +
-        "<title>" + esc(numero + " - " + f.titulo + " - " + rev) + "</title><rect x=\"0\" y=\"0\" width=\"" + nn(W) + "\" height=\"" + nn(Hp) + "\" fill=\"#fff\"/><g data-corpo=\"1\">" + f.D.svg() + "</g><g data-folha-moldura=\"1\">" + Fd.svg() + "</g></svg>";
-      if (/NaN|undefined|\[object /.test(svg)) avisos.push("Folha " + numero + ": há valor inválido no desenho.");
-      /* a conferência de sobreposição do gerador de pranchas hidro, também nas folhas da piscina (texto×texto, rótulo×tubo, rótulo×cota) */
-      var cxT = f.D.caixas || [], pares = A.sobreposicoes ? A.sobreposicoes(cxT) : [], HPc = HPR(), cf = f.chk && HPc && HPc.conferirFolha ? HPc.conferirFolha(cxT, f.chk) : { rotuloTubo: [], rotuloCota: [] };
-      if (pares.length || cf.rotuloTubo.length || cf.rotuloCota.length) avisos.push("Folha " + numero + ": " + pares.length + " texto(s) sobreposto(s), " + cf.rotuloTubo.length + " rótulo(s) sobre tubo, " + cf.rotuloCota.length + " sobre cota.");
-      return { id: "pisc-" + f.id, rotulo: rot, numero: numero, titulo: f.titulo, tipo: "piscina", grupo: "piscina", formato: formato, escala: f.escala, svg: svg, caixasTexto: cxT, verificacao: { textos: cxT.length, sobreposicoes: pares.length, rotuloTubo: cf.rotuloTubo.length, rotuloCota: cf.rotuloCota.length } };
-    });
-    return { ok: true, folhas: folhas, avisos: avisos, confirmar: confirmar(rede), prefixo: prefixo, revisao: rev };
-  }
-
-  /* os blocos que o "Gerar documentos" das outras frentes acrescenta ao memorial e ao manual (gancho do js/hidpiscinaui.js) */
-  function secoes(rede, info) {
-    var m = memorial(rede, info), u = manual(rede, info);
-    function corpo(h) { var a = h.indexOf("<body>"), b = h.lastIndexOf("</body>"); return a >= 0 && b > a ? h.slice(a + 6, b) : h; }   // hid:ok apresentação (índice de coluna, fatia de lista)
-    return { ok: m.ok && u.ok, memorial: m.ok ? "<section data-piscina=\"memorial\" style=\"page-break-before:always\">" + corpo(m.html) + "</section>" : "", manual: u.ok ? "<section data-piscina=\"manual\" style=\"page-break-before:always\">" + corpo(u.html) + "</section>" : "" };
-  }
-
-  /* PROJETO EM UM CLIQUE (frente C, 19/10/2026): memorial + lista de material + pranchas num documento só — o "Traçar
-     automaticamente" e o botão "Projeto da piscina em um clique" abrem este (a planilha .xlsx segue no botão dela) */
-  function pacote(estado, avaliarFam, rede, info, opcoes) {
-    var m = memorial(rede, info); if (!m.ok) return { ok: false, motivo: m.motivo };
-    var I = info || {}, o = opcoes || {}, q = quantitativo(estado, avaliarFam, rede), pr = null;
-    try { pr = pranchas(estado, rede, { obra: o.obra || (I.obra || {}).nome, responsavel: o.responsavel || (I.responsavel || {}).nome, registro: o.registro || (I.responsavel || {}).crea, empresa: o.empresa || (I.empresa || {}).nome, avaliarFam: avaliarFam }); } catch (e) { pr = { ok: false, avisos: [String(e && e.message || e)] }; }
-    var lista = "<h2>Lista de material</h2>" + tabela(["Grupo", "Descrição", "Un.", "Qtd.", "SINAPI", "Situação"], q.linhas.map(function (l) { return [l.grupo, l.descricao, l.unidade, l.quantidade, l.codigo, l.status]; }), [3]);   // hid:ok índice da coluna numérica
-    var folhas = pr && pr.ok ? pr.folhas.map(function (f) { return "<div style=\"margin:8px 0\">" + f.svg + "</div>"; }).join("") : "<p class=\"pend\">Pranchas não geradas: " + esc(arr(pr && pr.avisos).join("; ")) + "</p>";
-    var html = m.html.replace(/<\/body>/i, "<div style=\"page-break-before:always\">" + lista + "</div><div style=\"page-break-before:always\"><h2>Pranchas</h2>" + folhas + "</div></body>");
-    return { ok: true, titulo: "Projeto da piscina — memorial, lista de material e pranchas", html: html, memorial: m, quantitativo: q, pranchas: pr };
-  }
-  var HidPiscinaDoc = { VERSAO: 1, memorial: memorial, manual: manual, quantitativo: quantitativo, planilha: planilha, pranchas: pranchas, confirmar: confirmar, secoes: secoes, pacote: pacote, K: K };
-  global.HidPiscinaDoc = HidPiscinaDoc;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidPiscinaDoc;
+/*RA:54fd8f1328c2ea4533be36acf805b510:d6517a17b66bec77807d05d40f772ed5*/
+(function (a) {
+"use strict";
+function b(S, T) { if (a[S]) return a[S]; if (typeof require === "function") { try { return require(T); } catch (U) {} } return null; }
+function c() { return b("HidPiscina", "./hidpiscina.js"); }
+function d() { return b("BimInst", "./biminst.js"); }
+function e() { return b("AcoPranchas", "./acopranchas.js"); }
+function f() { return b("Prancha", "./prancha.js"); }
+function g() { return b("HidPranchas", "./hidpranchas.js"); }
+function h() { return b("HidPiscinaDados", "./hidpiscinadados.js") || { sinapi: { itens: [] } }; }
+function i(S) { return Array.isArray(S) ? S : []; }
+function j(S, T) { if (S === null || S === undefined || S === "") return T; var U = Number(S); return isFinite(U) ? U : T; }
+function k(S) { return S == null ? "" : String(S); }
+function l(S) { return k(S).replace(/[&<>"]/g, function (T) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[T]; }); }
+function m(S, T) { if (S == null || !isFinite(S)) return "—"; var U = Math.pow(10, T); return (Math.round(S * U) / U).toFixed(T).replace(".", ","); }
+function n(S) { return m(S, 2); }
+function o(S) { return m(S, 1); }
+var p = { pisc_succao: "Sucção", pisc_retorno: "Retorno", pisc_hidro: "Hidromassagem", pisc_aquec: "Aquecimento", pisc_dreno: "Dreno e descarte", pisc_reposicao: "Reposição de água potável", pluvial: "Saída do descarte (pluvial)", esgoto: "Saída do descarte (esgoto)" };
+var q = { atende: "atende", nao_atende: "NÃO ATENDE", pendente: "pendente" };
+function r() { var S = new Date(); return ("0" + S.getDate()).slice(-2) + "/" + ("0" + (S.getMonth() + 1)).slice(-2) + "/" + S.getFullYear(); }
+var s = "body{font-family:Arial,Helvetica,sans-serif;color:#1d2733;margin:28px auto;max-width:980px;font-size:13px;line-height:1.45}" +
+"h1{font-size:21px;margin:0 0 4px}h2{font-size:15.5px;margin:22px 0 6px;border-bottom:2px solid #0f2740;padding-bottom:3px}h3{font-size:13.5px;margin:14px 0 4px}" +
+"table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:12px}th,td{border:1px solid #c9d2dc;padding:4px 6px;vertical-align:top;text-align:left}" +
+"th{background:#eef2f7}td.n{text-align:right;white-space:nowrap}.pend{color:#a3352b}.ok{color:#1b6e37}.nao{color:#a3352b;font-weight:700}" +
+".muted{color:#5b6775}.capa{border:1px solid #c9d2dc;padding:10px 14px;border-radius:6px;background:#fafbfd}.tag{display:inline-block;padding:1px 6px;border-radius:4px;background:#eef2f7;font-size:11px}";
+function t(S, T) { return "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>" + l(S) + "</title><style>" + s + "</style></head><body>" + T + "</body></html>"; }
+function u(S, T, U) {
+return "<table><thead><tr>" + S.map(function (V, W) { return "<th" + (U && U.indexOf(W) >= 0 ? ' class="n"' : "") + ">" + l(V) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+T.map(function (V) { return "<tr>" + V.map(function (W, X) { return "<td" + (U && U.indexOf(X) >= 0 ? ' class="n"' : "") + ">" + (W && W.html != null ? W.html : l(W)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
+}
+function v(S, T, U) {
+T = T || {}; var V = S.dim || {}, W = V.piscina || {}, X = T.obra || {}, Y = T.empresa || {}, Z = T.responsavel || {};
+return "<div class=\"capa\"><h1>" + l(U) + " — " + l(W.nome || "Piscina") + "</h1>" +
+"<div class=\"muted\">" + l(X.nome || "Obra") + (X.endereco ? " · " + l(X.endereco) : "") + (X.cliente ? " · " + l(X.cliente) : "") + "</div>" +
+"<div>" + (Y.nome ? l(Y.nome) + " · " : "") + (Z.nome ? "Responsável técnico: " + l(Z.nome) + (Z.crea ? " (CREA " + l(Z.crea) + ")" : "") + " · " : "") + "Revisão " + l(T.revisao || "R00") + " · " + l(T.data || r()) + "</div>" +
+"<div style=\"margin-top:6px\">Situação do cálculo: <b class=\"" + (V.status === "atende" ? "ok" : (V.status === "nao_atende" ? "nao" : "pend")) + "\">" + l(q[V.status] || V.status || "—") + "</b>" +
+(V.status !== "atende" ? " <span class=\"muted\">— com pendência ou verificação a conferir, este documento NÃO afirma atendimento (ver o item Pendências)</span>" : "") + "</div></div>";
+}
+function w(S) {
+return u(["Tabela usada", "Documento", "Página / tabela", "Fonte"], i(S.normas).map(function (T) {
+var U = T.tipo === "primaria" ? "primária" : "secundária";
+if (T.exemplarLicenciado === false) U += " — conferido em exemplar de terceiro; a RA precisa do exemplar próprio";
+return [T.titulo || T.chave, T.doc || T.norma, [T.pagina, T.tabela].filter(Boolean).join(" · "), U];
+}));
+}
+function x(S, T) {
+if (!S || !S.dim || !S.dim.ok) return { ok: false, motivo: "Lance o projeto da piscina primeiro (o dimensionamento não fechou)." };
+var U = S.dim, V = U.piscina, W = v(S, T, "Memorial de cálculo da piscina");
+W += "<h2>1. Objeto e premissas</h2>" + u(["Item", "Valor"], [
+["Contorno", V.origem === "desenhado" ? "desenhado no OrçaPRO" : "do modelo arquitetônico (" + V.origem + ")"],
+["Uso (NBR 10339, 4.2.1)", U.vazao && U.vazao.uso], ["Dimensões (eixo principal)", n(V.comprimento) + " × " + n(V.largura) + " m"],
+["Área da superfície da água", n(V.area) + " m²"], ["Profundidade da água (rasa → funda)", n(V.profRasa) + " → " + n(V.profFunda) + " m (média " + n(V.profMedia) + " m)"],
+["Volume", n(V.volume) + " m³"], ["Cota da borda / do nível da água", n(V.yBorda) + " / " + n(V.yAgua) + " m"]]);
+W += "<h2>2. Normas e fontes</h2><p class=\"muted\">Cada número do cálculo vem de uma destas tabelas (dados-fonte/hidro/normas/piscina.json). Fonte secundária = manual de fabricante; o RT confere.</p>" + w(U);
+W += "<h2>3. Memória de cálculo</h2>" + u(["Grandeza", "Cálculo", "Valor", "Un.", "Fonte"], i(U.memoria).map(function (ca) { return [ca.rotulo, ca.formula, ca.valor, ca.unidade, ca.fonte]; }), [2]);
+var X = i(S.linhas);
+W += "<h2>4. Tubulações (PVC soldável, NBR 5648)</h2>" + u(["Linha", "Sistema", "Conjunto", "Q (m³/h)", "DN", "L (m)", "Trechos", "Joelhos", "Tês"], X.map(function (ca) {
+return [ca.id.replace(/^[^-]*-/, ""), p[ca.sistema] || ca.sistema, ca.conjunto === "succao" ? "sucção" : "recalque", n(ca.Q), ca.dn, n(ca.L), ca.trechos, ca.pecas.joelho_90, j(ca.pecas.te90_passagem_direta, 0) + j(ca.pecas.te90_saida_lado, 0)];
+}), [3, 4, 5, 6, 7, 8]);
+var Y = U.equipamentos || {}, Z = [];
+function _(ca, da, ea) { if (da) Z.push([ca, da.fabricante + " " + da.codigo, ea || "", da.fonte]); }
+_("Filtro de areia", Y.filtro, Y.filtro ? "área " + n(Y.filtro.area) + " m²; taxa " + o(Y.filtro.taxa) + " m³/h/m²" : "");
+_("Motobomba de recirculação", Y.bomba, Y.bomba && Y.bomba.op ? "ponto " + n(Y.bomba.op.Q) + " m³/h × " + n(Y.bomba.op.H) + " mca; " + n(j(Y.bomba.norm.potencia_cv, null)) + " cv" : "");
+_("Motobomba da hidromassagem", Y.bombaHidro, Y.bombaHidro && Y.bombaHidro.op ? "ponto " + n(Y.bombaHidro.op.Q) + " m³/h × " + n(Y.bombaHidro.op.H) + " mca" : "");
+_("Coadeira", Y.coadeira, Y.coadeira ? "vazão máx. " + n(Y.coadeira.norm.vazao_max_m3h) + " m³/h" : "");
+_("Ralo de fundo", Y.ralo, Y.ralo ? "vazão máx. " + n(Y.ralo.norm.vazao_max_m3h) + " m³/h (0,5 m/s nas aberturas)" : "");
+_("Dispositivo de aspiração", Y.aspiracao, ""); _("Dispositivo de retorno", Y.retorno, "");
+if (U.hidro && U.hidro.bocal) _("Bocal de hidromassagem", U.hidro.bocal, U.hidro.bocais + " un × " + n(U.hidro.q_bocal) + " m³/h");
+if (U.aquecimento && U.aquecimento.solar && U.aquecimento.solar.placa) _("Placa coletora solar", U.aquecimento.solar.placa, U.aquecimento.solar.nPlacas + " placa(s); " + n(U.aquecimento.solar.areaColetores) + " m² de coletor");
+if (U.aquecimento && U.aquecimento.bombaCalor) _("Bomba de calor", U.aquecimento.bombaCalor, o(j(U.aquecimento.bombaCalor.norm.capacidade_kw, null)) + " kW");
+if (S.aquecimento && S.aquecimento.escolha) _("Motobomba do aquecimento solar", S.aquecimento.escolha, S.aquecimento.escolha.op ? "ponto " + n(S.aquecimento.escolha.op.Q) + " m³/h × " + n(S.aquecimento.escolha.op.H) + " mca (desnível " + n(S.aquecimento.estimativa.estatica) + " m)" : "");
+W += "<h2>5. Equipamentos e dispositivos (catálogo do fabricante, com página)</h2>" + u(["Função", "Produto", "Dados", "Fonte"], Z);
+var $ = U.estimativa || {};
+W += "<h2>6. Altura manométrica e NPSH (com os comprimentos e conexões traçados)</h2>" + u(["Parcela", "Valor (mca)"], [
+["Sucção (pior ramo)", n($.hs)], ["Recalque (bomba → filtro → retornos)", n($.hr)], ["Filtro sujo (na iminência da lavagem)", n($.filtro)], ["Válvula seletora", n($.seletora)],
+["Saída no bocal de retorno (v²/2g)", n($.bocal)], ["Desnível estático (circuito fechado)", n($.estatica)], [{ html: "<b>Altura manométrica total</b>" }, { html: "<b>" + n($.amt) + "</b>" }]], [1]) +
+u(["Trecho", "Q (m³/h)", "DN", "L (m)", "L eq. (m)", "v (m/s)", "h_f (mca)"], i($.detalhe).map(function (ca) { return [ca.papel, n(ca.Q), ca.dn, n(ca.L), n(ca.Leq), n(ca.v), n(ca.hf)]; }), [1, 2, 3, 4, 5, 6]);
+if (U.npsh) W += u(["NPSH", "Valor"], [["Pressão atmosférica (m)", n(U.npsh.hAtm)], ["Pressão de vapor (m)", n(U.npsh.hVapor)], ["Desnível água → bomba (+ = afogada)", n(U.npsh.desnivel)], ["Perda na sucção (m)", n(U.npsh.hfSuccao)], [{ html: "<b>NPSH disponível</b>" }, { html: "<b>" + n(U.npsh.disp) + " m</b>" }], ["NPSH requerido", U.npsh.req != null ? n(U.npsh.req) + " m" : "não publicado em tabela pelo fabricante"]], [1]) + (U.npsh.obs ? "<p class=\"pend\">" + l(U.npsh.obs) + "</p>" : "");
+W += "<h2>7. Verificações</h2>" + u(["Verificação", "Valor", "Limite", "Un.", "Situação", "Fonte"], i(S.verificacoes).map(function (ca) {
+return [ca.nome, ca.valor, ca.limite, ca.unidade, { html: "<b class=\"" + (ca.status === "atende" ? "ok" : (ca.status === "nao_atende" ? "nao" : "pend")) + "\">" + l(q[ca.status] || ca.status) + "</b>" + (ca.obs ? "<div class=\"muted\">" + l(ca.obs) + "</div>" : "") }, ca.fonte];
+}));
+W += "<h2>8. Decisões de projeto (declaradas)</h2><ul>" + i(S.decisoes).map(function (ca) { return "<li>" + l(ca.texto) + "</li>"; }).join("") + "</ul>";
+var aa = S.casa || {}, ba = U.casaMaquinas || {};
+W += "<h2>9. Casa de máquinas</h2>" + u(["Item", "Valor"], [["Dimensões internas (C × L × pé-direito)", n(aa.C) + " × " + n(aa.L) + " × " + n(aa.H) + " m"], ["Nível", aa.nivel === "afogada" ? "enterrada — bomba abaixo do nível da água (afogada)" : "na superfície — bomba acima do nível da água"], ["Piso (cota)", n(aa.yPiso) + " m"], ["Alçapão de acesso", n(aa.alcapao) + " m"], ["Posição", aa.origem === "usuario" ? "definida pelo projetista (arrastada no modelo)" : "o melhor lugar calculado pelo OrçaPRO"]]) +
+"<ul>" + i(ba.requisitos).map(function (ca) { return "<li>" + l(ca) + "</li>"; }).join("") + "</ul><p class=\"muted\">" + l(ba.fonte || "") + "</p>";
+W += "<h2>10. Pendências (o que falta para o RT fechar)</h2>" + (i(S.pendencias).length ? "<ul>" + i(S.pendencias).map(function (ca) { return "<li class=\"pend\"><span class=\"tag\">" + l(ca.chave) + "</span> " + l(ca.motivo) + "</li>"; }).join("") + "</ul>" : "<p>Nenhuma.</p>") +
+(i(S.avisos).length ? "<h3>Avisos</h3><ul>" + i(S.avisos).map(function (ca) { return "<li>" + l(ca.texto) + "</li>"; }).join("") + "</ul>" : "");
+return { ok: true, titulo: "Memorial de cálculo da piscina", html: t("Memorial de cálculo da piscina", W) };
+}
+function y() {
+var S = a.HidNormas || (typeof require === "function" ? (function () { try { return require("./hidnormas.js"); } catch (W) { return null; } })() : null);
+var T = S && S.linhas ? S.linhas("pisc.qualidade_agua") : null;
+if (!T || !T.length) return null;
+var U = {}; T.forEach(function (W) { U[W.parametro] = Number(W.valor); });
+var V = S.fonte("pisc.qualidade_agua") || {};
+return { ph: [U.ph_min, U.ph_max], cloro: [U.cloro_livre_min, U.cloro_livre_max], lavapes: U.cloro_lavapes_min, fonte: (V.norma || "") + (V.edicao ? ":" + V.edicao : "") + (V.tabela ? ", " + V.tabela : "") };
+}
+function z(S, T) {
+if (!S || !S.dim || !S.dim.ok) return { ok: false, motivo: "Lance o projeto da piscina primeiro." };
+var U = S.dim, V = U.piscina, W = U.equipamentos || {}, X = v(S, T, "Manual de operação e manutenção da piscina");
+var Y = U.vazao || {}, Z = W.bomba, _ = W.filtro, $ = y();
+X += "<h2>1. O sistema instalado</h2><ul>" +
+"<li>Volume: <b>" + n(V.volume) + " m³</b>; recirculação de projeto <b>" + n(Y.Q_m3h) + " m³/h</b> — a água inteira passa pelo filtro em até <b>" + o(Y.t_max_h) + " h</b> (NBR 10339:2018, 5.4.4.14, Tabela 4).</li>" +
+(_ ? "<li>Filtro de areia " + l(_.fabricante + " " + _.codigo) + " com válvula seletora (" + l(_.fonte) + ").</li>" : "") +
+(Z ? "<li>Motobomba " + l(Z.fabricante + " " + Z.codigo) + " com pré-filtro (cesto) na casa de máquinas.</li>" : "") +
+"<li>Sucção: " + i(S.dispositivos).filter(function (aa) { return aa.tipo === "coadeira"; }).length + " coadeira(s), " + i(S.dispositivos).filter(function (aa) { return aa.tipo === "ralo"; }).length + " ralo(s) de fundo com grelha antiaprisionamento e " + i(S.dispositivos).filter(function (aa) { return aa.tipo === "aspiracao"; }).length + " dispositivo(s) de aspiração; retorno por " + i(S.dispositivos).filter(function (aa) { return aa.tipo === "retorno"; }).length + " bocal(is).</li>" +
+(U.hidro ? "<li>Hidromassagem: " + U.hidro.bocais + " bocais com bomba própria, ligada pelo botão pneumático na borda.</li>" : "") +
+(U.aquecimento ? "<li>Aquecimento: " + l(U.aquecimento.tipo === "solar" ? "solar (placas coletoras) com bomba própria" : (U.aquecimento.tipo === "bomba_calor" ? "bomba de calor" : U.aquecimento.tipo)) + "; água a " + o(U.aquecimento.tAgua) + " °C.</li>" : "") + "</ul>";
+X += "<h2>2. Rotina diária</h2><ol><li>Ligar a filtração (seletora em <b>FILTRAR</b>) pelo tempo do item 1 — com a piscina em uso, sempre ligada.</li><li>Recolher as folhas da superfície (peneira) e esvaziar o cesto das coadeiras.</li>" +
+($ ? "<li>Medir o pH e o cloro livre (kit) e anotar no livro de registro (item 6): <b>pH de " + o($.ph[0]) + " a " + o($.ph[1]) + "</b> e <b>cloro livre de " + o($.cloro[0]) + " a " + o($.cloro[1]) + " mg/L</b>" + ($.lavapes ? "; lava-pés com no mínimo " + o($.lavapes) + " mg/L" : "") + " (" + l($.fonte) + ").</li>" : "<li>Medir pH e cloro livre (kit) e anotar no livro de registro (item 6) — os limites da NBR 10818 não estão carregados (ver Pendências).</li>") + "<li>Conferir se o botão de emergência está desobstruído e visível.</li></ol>";
+X += "<h2>3. Válvula seletora — quando usar cada posição</h2>" + u(["Posição", "Para quê", "Como"], [
+["FILTRAR", "operação normal", "bomba ligada; a água passa pela areia e volta pelos retornos"],
+["RETROLAVAR", "limpar a areia", "com a bomba DESLIGADA, mude a posição; ligue até a água sair limpa no visor de lavagem; o descarte vai para a rede indicada no projeto" + (S.dim.decisoes.some(function (aa) { return aa.id === "pisc.filtro_sujo"; }) ? " — faça quando a diferença entre os manômetros chegar ao valor do fabricante (ver memorial)" : "")],
+["ENXAGUAR", "assentar a areia depois da retrolavagem", "1 a 2 minutos, depois volte para FILTRAR (conforme o manual do filtro)"],
+["DRENAR", "aspirar sujeira pesada ou baixar o nível", "a água aspirada vai ao descarte sem passar pela areia"],
+["RECIRCULAR", "circular sem filtrar (tratamento de choque)", "a água não passa pela areia"],
+["FECHADO", "manutenção da bomba", "nunca ligue a bomba nesta posição"]]) + "<p class=\"muted\">⚠ Nunca mude a posição da seletora com a bomba ligada. Os tempos e a sequência exatos são os do manual do fabricante do filtro.</p>";
+X += "<h2>4. Aspiração do fundo</h2><ol><li>Encher a mangueira de água e encaixá-la no dispositivo de aspiração (a tampa fecha sozinha ao retirar).</li><li>Fechar os registros das outras sucções no barrilete da casa de máquinas e deixar só a aspiração aberta.</li><li>Aspirar devagar; ao terminar, reabrir os registros na posição de operação (todos abertos).</li></ol>" +
+(i(S.pendencias).some(function (aa) { return aa.chave === "pisc.fab.mangueira_aspiracao"; }) ? "<p class=\"pend\">O alcance da mangueira não foi publicado pelo fabricante: confira na obra se o aspirador alcança todo o fundo.</p>" : "");
+X += "<h2>5. Manutenção periódica</h2>" + u(["Quando", "O quê"], [
+["Semanal", "limpar o cesto do pré-filtro da bomba (bomba desligada, registros fechados); escovar paredes e fundo; aspirar"],
+["Na diferença de pressão do fabricante", "retrolavar o filtro e enxaguar"],
+["Mensal", "alcalinidade e dureza cálcica (NBR 10339, 6 h); conferir vazamentos no barrilete e na casa de máquinas; testar o botão de emergência"],
+["Trimestral", "ácido cianúrico (recomendação da NBR 10339); conferir o ralo do piso da casa de máquinas"],
+["Na periodicidade do fabricante", "trocar as tampas/grelhas antiaprisionamento dos ralos (o fabricante indica a troca periódica); trocar a areia do filtro"],
+["Anual", "revisar motores, quadro de comando, DR e aterramento (NBR 5410); programa de manutenção pela NBR 5674"]]);
+X += "<h2>6. Livro de registro (NBR 10339:2018, seção 6 h)</h2><p>Manter um livro com: volume dos tanques; número de banhistas simultâneos; vazão pelos filtros; anotação diária de banhistas, temperatura da água (e do ar, se coberta), limpidez, pH e desinfetante; mensal de alcalinidade e dureza; anormalidades; análises microbiológicas pela NBR 10818. (Piscina residencial: a anotação diária é recomendada, não exigida.)</p>";
+X += "<h2>7. Casa de máquinas e produtos químicos (NBR 10339:2018, 6.1.2 e 6.2; 5.2.1 h)</h2><ul><li>Manter trancada; acesso só de pessoa autorizada.</li><li>Não armazenar produto químico que não esteja em uso; guardar em compartimento separado, em estrados ou prateleiras, nunca no piso, nas embalagens originais.</li><li>Nunca misturar produtos; diluir sempre o produto na água (nunca a água no produto); não fumar perto dos produtos.</li><li>Em vazamento: limpar e ventilar na hora. Manter as FISPQ e os manuais dos equipamentos.</li><li>O ralo do piso tem de escoar: casa enterrada inunda.</li></ul>";
+X += "<h2>8. Segurança</h2><ul><li>Nunca tirar as grelhas dos ralos com a bomba ligada; grelha quebrada = piscina interditada até a troca.</li><li>Nunca nadar com capa de proteção ou térmica sobre a água.</li><li>O botão de emergência desliga toda a circulação: mostre a todos onde fica.</li><li>Equipamento elétrico só com DR e aterramento (NBR 5410).</li></ul>";
+if (U.hidro) X += "<h2>9. Hidromassagem</h2><ul><li>Liga e desliga pelo botão pneumático na borda (sem eletricidade junto da água).</li><li>Não ligar com o nível da água abaixo dos bocais nem com a grelha da sucção obstruída.</li><li>Cada bocal tem a sua entrada de ar: mantenha-a desobstruída.</li></ul>";
+if (U.aquecimento) X += "<h2>10. Aquecimento</h2><ul>" + (U.aquecimento.tipo === "solar" ? "<li>A bomba do aquecimento liga pelo controlador (sol nas placas mais quente que a água). Registros da derivação abertos; o by-pass fica parcialmente fechado conforme o ajuste do instalador.</li><li>Lave as placas com água; inspecione vazamentos depois de granizo.</li>" : "<li>Siga o manual da bomba de calor: vazão mínima pelo aparelho, by-pass e registros da derivação.</li>") + "<li>Use a capa térmica à noite: a evaporação é a maior perda de calor.</li></ul>";
+X += "<h2>Pendências deste projeto</h2>" + (i(S.pendencias).length ? "<ul>" + i(S.pendencias).map(function (aa) { return "<li class=\"pend\">" + l(aa.motivo) + "</li>"; }).join("") + "</ul>" : "<p>Nenhuma.</p>");
+return { ok: true, titulo: "Manual de operação e manutenção da piscina", html: t("Manual de operação e manutenção da piscina", X) };
+}
+function A(S) { var T = i(h().sinapi && h().sinapi.itens).filter(function (U) { return U.chave === S; })[0]; return T || null; }
+function B(S, T, U) {
+var V = { linhas: [], avisos: [] }, W = d();
+function X(fa, ga, ha, ia, ja, ka, la) { V.linhas.push({ grupo: fa, descricao: ga, unidade: ha, quantidade: ia, codigo: ja ? ja.codigo : "", sinapi: ja ? ja.descricao : "", status: ja ? "SINAPI " + (h().sinapi.mes || "") : "pendente", fonte: ka || "", obs: la || "" }); }
+var Y = U && U.geometria ? U.geometria.id : null, Z = i(S && S.familias).filter(function (fa) { return Y && String(fa.id).indexOf(Y + "-") === 0; });
+var _ = {};
+Z.forEach(function (fa) { var ga = fa.famId + "|" + k(fa.inst && fa.inst.Produto); (_[ga] = _[ga] || { f: fa, n: 0 }).n++; });
+var $ = b("HidPiscinaFam", "./hidpiscinafam.js");
+Object.keys(_).forEach(function (fa) {
+var ga = _[fa], ha = $ && $.porId(ga.f.famId), ia = ha ? ha.nome : ga.f.famId, ja = k(ga.f.inst && ga.f.inst.Produto);
+var ka = null;
+if (ga.f.famId === "hid-pisc-coletor") ka = A("coletor_laje");
+if (ga.f.famId === "hid-pisc-registro") { var la = j(ga.f.inst && ga.f.inst.DN, 0); ka = A("registro_esfera_soldavel_" + la); }
+if (ga.f.famId === "hid-pisc-coletor" && ka) {
+var ma = 0; Z.forEach(function (pa) { if (pa.famId === "hid-pisc-coletor") ma += j(pa.inst.Largura, 0) * j(pa.inst.Profundidade, 0); });
+var na = j((/(\d+,\d+) M2/.exec(ka.descricao) || [])[1] ? String((/(\d+,\d+) M2/.exec(ka.descricao) || [])[1]).replace(",", ".") : null, null);
+var oa = U.dim && U.dim.aquecimento && U.dim.aquecimento.solar ? U.dim.aquecimento.solar.areaColetores : ma;
+X("Aquecimento", ia + (ja ? " — " + ja : ""), ka.unidade, na ? Math.ceil(oa / na - 1e-9) : ga.n, ka, k(ga.f.inst && ga.f.inst.Fonte), "composição por placa de " + (na ? n(na) : "—") + " m² 'ou área equivalente': quantidade = área de coletor do cálculo ÷ área da composição");
+return;
+}
+X(/bomba|filtro|casa|quadro|caixa-descarte|poco/.test(ga.f.famId) ? "Equipamentos e casa de máquinas" : "Dispositivos do tanque", ia + (ja ? " — " + ja : ""), "un", ga.n, ka, k(ga.f.inst && ga.f.inst.Fonte), ka ? "" : "sem composição SINAPI deste produto — cotação do fornecedor");
+});
+var aa = null; try { aa = W && W.qto ? W.qto(S, T) : null; } catch (fa) { aa = null; V.avisos.push("quantitativo do modelo: " + fa.message); }
+var ba = 0;
+if (aa) {
+i(aa.tubos).filter(function (fa) { return /^pisc_/.test(fa.sistema); }).forEach(function (fa) {
+ba += j(fa.metros, 0);
+X("Tubulação", "Tubo PVC soldável DN " + fa.dn + " — " + (p[fa.sistema] || fa.sistema), "m", Math.round(j(fa.quantidade, 0) * 100) / 100, fa.sinapi && fa.sinapi.status === "ok" ? { codigo: fa.sinapi.codigo, descricao: fa.sinapi.descricao } : null, "modelo (BimInst)", fa.sinapi && fa.sinapi.status !== "ok" ? fa.sinapi.motivo : "aplicação SINAPI 'reservação (barrilete)'");
+});
+i(aa.conexoes).filter(function (fa) { return /^pisc_/.test(fa.sistema); }).forEach(function (fa) {
+X("Conexões", fa.nome + " PVC soldável DN " + fa.dn + (fa.dn2 ? " × " + fa.dn2 : "") + " — " + (p[fa.sistema] || fa.sistema), "un", fa.n, fa.sinapi && fa.sinapi.status === "ok" ? { codigo: fa.sinapi.codigo, descricao: fa.sinapi.descricao } : null, "modelo (BimInst)", fa.sinapi && fa.sinapi.status !== "ok" ? fa.sinapi.motivo : "");
+});
+}
+i(S && S.instalacoes && S.instalacoes.trechos).forEach(function (fa) {
+if (!Y || String(fa.id) !== Y + "-saida-descarte") return;
+X("Tubulação", "Tubo DN " + fa.dn + " — saída da caixa receptora do descarte (espera para a rede " + (fa.sistema === "esgoto" ? "de esgoto" : "pluvial") + ")", "m", Math.round(j(fa.comprimento, 0) * 100) / 100, null, "modelo (BimInst)", "liga na rede da obra; composição SINAPI pela rede escolhida");
+});
+var ca = { largura: 0.40, profundidade: 0.60 };
+var da = 0; i(S && S.instalacoes && S.instalacoes.trechos).forEach(function (fa) { if (/^pisc_/.test(fa.sistema) && Math.max(fa.p1.y, fa.p2.y) < j(U.geometria && U.geometria.yBorda, 0) && Math.abs(fa.p1.y - fa.p2.y) < 1e-6) da += j(fa.comprimento, 0); });
+if (da > 0) {
+var ea = Math.round(da * ca.largura * ca.profundidade * 100) / 100;
+X("Serviços", "Escavação manual de vala para os tubos da piscina (" + n(da) + " m × " + n(ca.largura) + " × " + n(ca.profundidade) + " m)", "m³", ea, A("escavacao_vala"), "comprimento horizontal enterrado do modelo", "seção de vala de referência (critério do projetista) — ajustar à execução");
+X("Serviços", "Reaterro manual da vala", "m³", ea, A("reaterro_vala"), "idem", "descontar o volume dos tubos na execução");
+}
+return V;
+}
+function C(S, T, U) {
+var V = U || a.ExcelJS || b("ExcelJS", "exceljs");
+if (!V) return Promise.reject(new Error("ExcelJS não carregado"));
+var W = new V.Workbook(), X = S.dim || {};
+var Y = "FF0F2740", Z = "FFFFFFFF";
+function _(aa, ba, ca, da) {
+var ea = W.addWorksheet(aa); ea.addRow(ba);
+var fa = ea.getRow(1); fa.font = { bold: true, color: { argb: Z } }; fa.eachCell(function (ga) { ga.fill = { type: "pattern", pattern: "solid", fgColor: { argb: Y } }; ga.alignment = { wrapText: true, vertical: "middle" }; });
+ca.forEach(function (ga) { var ha = ea.addRow(ga); ha.alignment = { wrapText: true, vertical: "top" }; });
+(da || []).forEach(function (ga, ha) { ea.getColumn(ha + 1).width = ga; });
+ea.views = [{ state: "frozen", ySplit: 1 }];
+return ea;
+}
+_("Cálculo", ["Grandeza", "Cálculo", "Valor", "Unidade", "Fonte"], i(X.memoria).map(function (aa) { return [aa.rotulo, aa.formula, aa.valor, aa.unidade, aa.fonte]; }), [34, 60, 14, 10, 60]);
+_("Linhas", ["Linha", "Sistema", "Q (m³/h)", "DN", "L (m)", "Joelhos", "Tês"], i(S.linhas).map(function (aa) { return [aa.id, p[aa.sistema] || aa.sistema, aa.Q, aa.dn, aa.L, aa.pecas.joelho_90, j(aa.pecas.te90_passagem_direta, 0) + j(aa.pecas.te90_saida_lado, 0)]; }), [22, 18, 10, 8, 10, 10, 8]);
+_("Verificações", ["Verificação", "Valor", "Limite", "Unidade", "Situação", "Fonte"], i(S.verificacoes).map(function (aa) { return [aa.nome, aa.valor, aa.limite, aa.unidade, q[aa.status] || aa.status, aa.fonte]; }), [60, 12, 20, 10, 14, 70]);
+var $ = _("Quantitativo", ["Grupo", "Descrição", "Un.", "Quantidade", "SINAPI", "Descrição SINAPI", "Situação", "Fonte", "Observação"], i(T && T.linhas).map(function (aa) { return [aa.grupo, aa.descricao, aa.unidade, aa.quantidade, aa.codigo, aa.sinapi, aa.status, aa.fonte, aa.obs]; }), [22, 60, 6, 12, 10, 60, 16, 40, 50]);
+$.getColumn(4).numFmt = "#,##0.00";
+_("Pendências", ["Chave", "O que falta"], i(S.pendencias).map(function (aa) { return [aa.chave, aa.motivo]; }), [34, 120]);
+return W.xlsx.writeBuffer();
+}
+var D = { formato: "A1", escalas: [20, 25, 50, 75, 100, 125, 150, 200], margem: 12, hTitulo: 5, hTexto: 2.5, hRot: 2.0, hTab: 2.2, rDisp: 1.4, tabLin: 4.2,
+cores: { pisc_succao: "#00838F", pisc_retorno: "#29B6F6", pisc_hidro: "#7E57C2", pisc_aquec: "#EF6C00", pisc_dreno: "#8D6E63", pisc_reposicao: "#1565C0" }, pena: 0.35, penaFina: 0.18, isoAng: 30 };
+var E = { coadeira: "CO", aspiracao: "AS", retorno: "RE", ralo: "RF", hidro: "HI", succao_hidro: "SH", refletor: "IL" };
+function F() {
+var S = g(), T = e(), U = S && S.estilo ? S.estilo() : (T ? T.estilo() : null); if (!U) return null;
+Object.keys(D.cores).forEach(function (V) { var W = S.PSC && S.PSC.cor; U.camadas["PISC-" + V] = { mm: D.pena, dash: null, cor: (W && W[V]) || D.cores[V] }; });
+U.camadas["PISC-AGUA"] = { mm: D.penaFina, dash: "4 2", cor: "#1E6FD9" };
+return U;
+}
+function G(S) { var T = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }; S.forEach(function (U) { T.x0 = Math.min(T.x0, U[0]); T.y0 = Math.min(T.y0, U[1]); T.x1 = Math.max(T.x1, U[0]); T.y1 = Math.max(T.y1, U[1]); }); return T; }
+function H(S, T, U, V) { for (var W = 0; W < D.escalas.length; W++) { var X = D.escalas[W]; if (S * 1000 / X <= U && T * 1000 / X <= V) return X; } return D.escalas[D.escalas.length - 1]; }
+function I(S, T, U) { this.b = S; this.j = T; this.e = U; this.k = 1000 / U; var V = (S.x1 - S.x0) * this.k, W = (S.y1 - S.y0) * this.k; this.ox = T.x + (T.w - V) / 2; this.oy = T.y + (T.h - W) / 2; }
+I.prototype.p = function (S, T) { return [this.ox + (S - this.b.x0) * this.k, this.oy + (T - this.b.y0) * this.k]; };
+function J(S, T, U, V, W) { S.texto(T, U, V, D.hTitulo, { cor: "#000" }); if (W) S.texto(T, U + D.hTitulo + 1.5, "ESCALA 1:" + W, D.hTexto); }
+function K(S, T, U) { S = k(S); var V = e(); while (S.length > 4 && V && V.largTexto && V.largTexto(S, U) > T) S = S.slice(0, -1); return S; }
+function L(S, T, U, V, W, X) {
+var Y = D.tabLin, Z = X.reduce(function (aa, ba) { return aa + ba; }, 0), _ = U;
+S.ret(T, _, Z, Y, "HID-TABELA"); var $ = T; V.forEach(function (aa, ba) { S.texto($ + 1, _ + Y - 1.2, aa, D.hTab); $ += X[ba]; }); _ += Y;
+W.forEach(function (aa) { S.ret(T, _, Z, Y, "HID-TABELA"); var ba = T; aa.forEach(function (ca, da) { S.texto(ba + 1, _ + Y - 1.2, K(ca, X[da] - 1.5, D.hTab), D.hTab); ba += X[da]; }); _ += Y; });
+return _;
+}
+function M(S, T) { var U = g(), V = U && U._int && U._int.geoHid; return V ? V(S, T) : S.geometria(T, "paisagem", "RA"); }
+function N(S) {
+if (!S || !S.ok) return [];
+var T = i(S.pendencias).map(function (W) { return "Piscina: " + k(W.motivo); });
+var U = i(S.falhasRota).map(function (W) { return k(W.nome); });
+if (U.length) T.push("Piscina: sem espaço para contornar o tanque, " + (U.length > 1 ? "estas linhas saíram em linha reta e podem cruzá-lo" : "esta linha saiu em linha reta e pode cruzá-lo") + ": " + U.join("; ") + ". Afaste a casa de máquinas da piscina e lance de novo.");
+i(S.verificacoes).forEach(function (W) { if (W.status === "nao_atende") T.push("Piscina, não atende: " + k(W.nome) + " (" + k(W.valor) + " " + k(W.unidade) + "; limite " + k(W.limite) + ")"); });
+var V = i(S.verificacoes).filter(function (W) { return W.status === "pendente"; }).map(function (W) { return k(W.nome); });
+if (V.length) T.push("Piscina, sem dado para verificar: " + V.join("; "));
+return T;
+}
+function O(S, T, U) {
+U = U || {};
+var V = e(), W = f(), X = F(), Y = [];
+if (!V || !W || !X || !T || !T.ok) return { ok: false, folhas: [], avisos: ["Motores de prancha não carregados ou projeto da piscina não lançado."] };
+var Z = T.geometria, _ = T.dim, $ = Z.id, aa = T.cm, ba = T.casa;
+var ca = {}; i(T.ops).forEach(function (_a) { if (_a && _a.op === "trecho" && _a.piscLinha) ca[_a.id] = _a.piscLinha; });
+var da = i(S && S.instalacoes && S.instalacoes.trechos).filter(function (_a) { return /^pisc_/.test(_a.sistema); }).map(function (_a) { var $a = JSON.parse(JSON.stringify(_a)); $a.piscLinha = ca[_a.id] || null; return $a; });
+var ea = i(S && S.familias).filter(function (_a) { return String(_a.id).indexOf($ + "-") === 0; });
+var fa = U.formato || D.formato, ga = M(W, fa), ha = ga.area;
+var ia = [], ja = (U.prefixo || "PIS").toUpperCase(), ka = U.revisao || "R00", la = U.data || r();
+function ma(_a, $a) { var ab = g()._int, bb = ab.marcarCamadas(new V.Desenho(X, [])); bb._area = ha; ia.push({ id: _a, titulo: $a, D: bb, escala: "INDICADA", chk: { tubos: [], cotas: [], pecas: [] } }); return ia[ia.length - 1]; }
+function na(_a, $a) { var ab = Math.cos(aa.rotY), bb = Math.sin(aa.rotY); return { x: aa.x + _a * ab + $a * bb, z: aa.z - _a * bb + $a * ab }; }
+function oa(_a) { var $a = ba.C / 2 + _a, ab = ba.L / 2 + _a; return [na(-$a, -ab), na($a, -ab), na($a, ab), na(-$a, ab)]; }
+var pa = g() && g()._int, qa = g();
+if (!pa || !pa.tituloVistaRv || !pa.marcarCamadas) return { ok: false, folhas: [], avisos: ["Gerador de pranchas hidro não carregado: folhas da piscina não geradas."] };
+var ra = { escalas: [10, 20, 25, 50, 75, 100, 125, 150, 200], escalasDet: [5, 10, 20, 25, 50], tituloK: 0.6, folgaVista: 34, alcanceArq: 1.5, alcanceTubo: 4, ep: 0.2, epCasa: 0.12, dMinTubo: 0.9, hRot: 3, hPeq: 2.6,
+agua: "#e6f4fc", parede: "#ececec", offCota: 9, tab: { tit: 7.2, cab: 7, lin: 6.2, hTit: 3.4, hCab: 2.8, hLin: 2.7 } };
+var sa = { x: ga.coluna.x + 4, y: ha.y, w: ga.coluna.w - 8 };
+function ta(_a) { return qa.PSC.camada[_a] || "HID-SIMBOLO"; }
+function ua(_a) { return qa.PSC.cor[_a] || "#000"; }
+function va(_a, $a, ab) {
+var bb = 0, cb = 1, db = $a[0] - _a[0], eb = $a[1] - _a[1], fb = [-db, db, -eb, eb], gb = [_a[0] - ab.x, ab.x + ab.w - _a[0], _a[1] - ab.y, ab.y + ab.h - _a[1]];
+for (var hb = 0; hb < 4; hb++) { if (Math.abs(fb[hb]) < 1e-12) { if (gb[hb] < 0) return null; continue; } var ib = gb[hb] / fb[hb]; if (fb[hb] < 0) bb = Math.max(bb, ib); else cb = Math.min(cb, ib); }
+return bb < cb ? [[_a[0] + db * bb, _a[1] + eb * bb], [_a[0] + db * cb, _a[1] + eb * cb]] : null;
+}
+function wa(_a, $a) { var ab = $a === _a.p1 ? _a.p2 : _a.p1, bb = [ab.x - $a.x, ab.y - $a.y, ab.z - $a.z], cb = Math.hypot(bb[0], bb[1], bb[2]) || 1; return da.some(function (db) { if (db === _a || db.sistema !== _a.sistema) return false; return [[db.p1, db.p2], [db.p2, db.p1]].some(function (eb) { if (Math.hypot(eb[0].x - $a.x, eb[0].y - $a.y, eb[0].z - $a.z) > 0.005) return false; var fb = [eb[1].x - $a.x, eb[1].y - $a.y, eb[1].z - $a.z], gb = Math.hypot(fb[0], fb[1], fb[2]) || 1; return Math.abs(bb[0] * fb[0] + bb[1] * fb[1] + bb[2] * fb[2]) / cb / gb < 0.9; }); }); }
+function xa(_a, $a, ab, bb, cb, db) {
+var eb = va(ab, bb, cb); if (!eb) return null; var fb = function (gb, hb) { return Math.hypot(gb[0] - hb[0], gb[1] - hb[1]) < 0.01; };
+ya(_a, eb[0], eb[1], $a, db, fb(eb[0], ab) && wa($a, $a.p1), fb(eb[1], bb) && wa($a, $a.p2)); return eb;
+}
+function ya(_a, $a, ab, bb, cb, db, eb) {
+var fb = _a.D, gb = Math.max(j(bb.dn, 50) / 1000 * cb, ra.dMinTubo) / 2, hb = Math.hypot(ab[0] - $a[0], ab[1] - $a[1]), ib = [], jb;
+if (hb < 0.1) { for (jb = 0; jb < 20; jb++) ib.push([$a[0] + gb * Math.cos(jb * Math.PI / 10), $a[1] + gb * Math.sin(jb * Math.PI / 10)]); _a.chk.pecas.push([$a[0] - gb, $a[1] - gb, $a[0] + gb, $a[1] + gb]); }
+else { var kb = -(ab[1] - $a[1]) / hb * gb, lb = (ab[0] - $a[0]) / hb * gb; if (db) $a = [$a[0] - lb, $a[1] + kb]; if (eb) ab = [ab[0] + lb, ab[1] - kb]; ib = [[$a[0] + kb, $a[1] + lb], [ab[0] + kb, ab[1] + lb], [ab[0] - kb, ab[1] - lb], [$a[0] - kb, $a[1] - lb]]; _a.chk.tubos.push([$a[0], $a[1], ab[0], ab[1]]); _a.chk.pecas.push(za([[Math.min($a[0], ab[0]) - (Math.abs(kb) > Math.abs(lb) ? gb : 0), Math.min($a[1], ab[1]) - (Math.abs(lb) > Math.abs(kb) ? gb : 0)], [Math.max($a[0], ab[0]) + (Math.abs(kb) > Math.abs(lb) ? gb : 0), Math.max($a[1], ab[1]) + (Math.abs(lb) > Math.abs(kb) ? gb : 0)]])); }
+pa.poliCheio(fb, ib, ua(bb.sistema), "#000", 0.09, ta(bb.sistema));
+}
+function za(_a) { var $a = G(_a); return [$a.x0, $a.y0, $a.x1, $a.y1]; }
+function Aa(_a, $a, ab, bb, cb) {
+var db = []; try { db = typeof U.avaliarFam === "function" ? pa.linhasLoucas(S, U.avaliarFam, ab, function (hb) { return hb.id === $a.id; }) : []; } catch (hb) { db = []; }
+var eb = [], fb = [];
+db.forEach(function (hb) { for (var ib = 0; ib + 1 < hb.length; ib++) { var jb = va(bb(hb[ib][0], hb[ib][1], hb[ib][2]), bb(hb[ib + 1][0], hb[ib + 1][1], hb[ib + 1][2]), cb); if (jb) { fb.push(jb); eb.push(jb[0], jb[1]); } } });
+if (!eb.length) return null;
+fb.forEach(function (hb) { _a.D.linha(hb[0][0], hb[0][1], hb[1][0], hb[1][1], "HID-CONEXAO"); });
+var gb = za(eb); _a.chk.pecas.push(gb); return gb;
+}
+function Ba(_a, $a) { _a.D.circ($a[0], $a[1], D.rDisp, "HID-SIMBOLO"); var ab = [$a[0] - D.rDisp, $a[1] - D.rDisp, $a[0] + D.rDisp, $a[1] + D.rDisp]; _a.chk.pecas.push(ab); return ab; }
+function Ca(_a, $a, ab, bb, cb) { bb = bb || ra.hRot; _a.D.texto($a[2] + 1.2, $a[1] - 0.6, ab, bb, { evitar: true, alvo: [($a[0] + $a[2]) / 2, ($a[1] + $a[3]) / 2], cor: cb }); }
+function Da(_a, $a, ab, bb, cb) {
+var db = G(ab), eb = ra.hRot, fb = 0, gb = eb * 1.7, hb;
+$a.forEach(function (rb, sb) { fb = Math.max(fb, rb.length * (sb ? eb : cb) * 0.62); });
+var ib = cb + ($a.length - 1) * gb, jb = _a.chk.pecas.slice(), kb = null;
+function lb(rb, sb) { var tb = false; for (var ub = 0, vb = ab.length - 1; ub < ab.length; vb = ub++) if ((ab[ub][1] > sb) !== (ab[vb][1] > sb) && rb < (ab[vb][0] - ab[ub][0]) * (sb - ab[ub][1]) / (ab[vb][1] - ab[ub][1]) + ab[ub][0]) tb = !tb; return tb; }
+for (var mb = db.y0 + 1; mb + ib <= db.y1 - 1; mb += 1) for (var nb = db.x0 + 1; nb + fb <= db.x1 - 1; nb += 1) {
+var ob = Math.hypot(nb + fb / 2 - bb[0], mb + ib / 2 - bb[1]); if (kb && ob >= kb.d) continue;
+if (![[nb, mb], [nb + fb, mb], [nb + fb, mb + ib], [nb, mb + ib]].every(function (rb) { return lb(rb[0], rb[1]); })) continue;
+if (jb.some(function (rb) { return rb[0] < nb + fb + 1 && rb[2] > nb - 1 && rb[1] < mb + ib + 1 && rb[3] > mb - 1; })) continue;
+kb = { x: nb, y: mb, d: ob };
+}
+var pb = kb ? kb.x + fb / 2 : bb[0], qb = kb ? kb.y + cb : bb[1];
+for (hb = 0; hb < $a.length; hb++) _a.D.texto(pb, qb + hb * gb, $a[hb], hb ? eb : cb, { al: "C", evitar: !kb });
+return !!kb;
+}
+function Ea(_a, $a, ab, bb) {
+var cb = $a.slice().sort(function (kb, lb) { return kb.m - lb.m; }), db = []; cb.forEach(function (kb) { if (!db.length || kb.m - db[db.length - 1].m > 0.015) db.push(kb); });
+if (db.length < 2) return;
+var eb = db[0].p, fb = db[db.length - 1].p, gb = Math.hypot(fb[0] - eb[0], fb[1] - eb[1]) || 1, hb = (fb[1] - eb[1]) / gb, ib = -(fb[0] - eb[0]) / gb, jb = hb * ab[0] + ib * ab[1] >= 0 ? 1 : -1;
+_a.D.cadeia(db.map(function (kb) { return kb.p; }), jb * bb, db.slice(1).map(function (kb, lb) { return n(kb.m - db[lb].m); }), { h: ra.hRot });
+_a.chk.cotas.push([eb[0] + hb * jb * bb, eb[1] + ib * jb * bb, fb[0] + hb * jb * bb, fb[1] + ib * jb * bb]);
+}
+function Fa(_a, $a, ab, bb, cb, db, eb) {
+var fb = _a.D, gb = fb.sg.slice(eb || 0); if (gb.length) { var hb = Infinity, ib = -Infinity; gb.forEach(function (jb) { hb = Math.min(hb, jb[0], jb[2]); ib = Math.max(ib, jb[1], jb[3]); }); ab = Math.min(ab, ib + 9); if (eb == null || db) $a = Math.max($a, hb); }
+fb._tituloK = ra.tituloK; fb._tituloMaxW = db || null; pa.tituloVistaRv(fb, $a, ab, bb, cb ? "ESC 1:" + cb : "SEM ESCALA"); fb._tituloK = null; fb._tituloMaxW = null; }
+function Ga(_a, $a, ab, bb, cb, db, eb) {
+var fb = _a.D, gb = ra.tab, hb = db.reduce(function (kb, lb) { return kb + lb; }, 0), ib = db.map(function (kb) { return sa.w * kb / hb; });
+function jb(kb, lb, mb, nb) { var ob = sa.x; kb.forEach(function (pb, qb) { fb.ret(ob, $a, ib[qb], mb, "HID-TABELA"); var rb = K(pb, ib[qb] - 2.4, lb); if (nb || (eb && eb[qb])) fb.texto(ob + ib[qb] / 2, $a + mb / 2, rb, lb, { al: "C", meio: true }); else fb.texto(ob + 1.4, $a + mb / 2, rb, lb, { meio: true }); ob += ib[qb]; }); $a += mb; }
+fb.ret(sa.x, $a, sa.w, gb.tit, "HID-TABELA"); fb.texto(sa.x + sa.w / 2, $a + gb.tit / 2, ab, gb.hTit, { al: "C", meio: true }); $a += gb.tit;
+jb(bb, gb.hCab, gb.cab, true); cb.forEach(function (kb) { jb(kb, gb.hLin, gb.lin, false); });
+return $a + 6;
+}
+function Ha(_a, $a) {
+var ab = _a.D, bb = qa.PSC.sis.filter(function (cb) { return da.some(function (db) { return db.sistema === cb; }); });
+ab.texto(sa.x, $a + 3.4, "CORES POR SISTEMA", ra.tab.hTit); $a += 8;
+bb.forEach(function (cb) { pa.poliCheio(ab, [[sa.x, $a], [sa.x + 15, $a], [sa.x + 15, $a + 2.5], [sa.x, $a + 2.5]], ua(cb), "#000", 0.09, ta(cb)); ab.texto(sa.x + 18, $a + 2.4, qa.PSC.sigla[cb] + " - " + qa.PSC.nome[cb], ra.hRot); $a += 5.4; });
+return $a + 4;
+}
+function Ia(_a, $a, ab) {
+var bb = _a.D; bb.texto(sa.x, $a + 3.4, "NOTAS", ra.tab.hTit); $a += 9;
+ab.filter(Boolean).forEach(function (cb, db) { pa.quebrarNota((db + 1) + ". " + cb, ra.hRot, sa.w - 2).forEach(function (eb) { bb.texto(sa.x, $a, eb, ra.hRot); $a += ra.hRot * 1.5; }); $a += 1.4; });
+return $a;
+}
+var Ja = Z.eixo.u, Ka = Z.eixo.v || { x: -Z.eixo.u.z, z: Z.eixo.u.x };
+function La(_a) { return _a.x * Ja.x + _a.z * Ja.z; }
+function Ma(_a) { return _a.x * Ka.x + _a.z * Ka.z; }
+function Na(_a, $a) { return { x: _a * Ja.x + $a * Ka.x, z: _a * Ja.z + $a * Ka.z }; }
+var Oa = Math.min.apply(null, Z.contorno.map(Ma)), Pa = Math.max.apply(null, Z.contorno.map(Ma));
+var Qa = {}, Ra = i(T.dispositivos).map(function (_a) { var $a = E[_a.tipo] || "D"; Qa[$a] = (Qa[$a] || 0) + 1; return { d: _a, sigla: $a, nome: $a + Qa[$a], fam: ea.filter(function (ab) { return ab.id === _a.id; })[0] || null }; });
+var Sa = { CO: "Coadeira (skimmer)", AS: "Dispositivo de aspiração", RE: "Bocal de retorno", RF: "Ralo de fundo antiaprisionamento", HI: "Bocal de hidromassagem", SH: "Sucção da hidro (grelha)", IL: "Refletor LED" };
+var Ta = function (_a) { return Math.abs(_a.p1.y - _a.p2.y); };
+(function () {
+var _a = ma("planta", "PISCINA — PLANTA DOS DISPOSITIVOS E TUBULAÇÕES"), $a = _a.D;
+var ab = G(Z.contorno.concat(oa(ra.epCasa)).map(function (Wb) { return [Wb.x, Wb.z]; })), bb = [[ab.x0, ab.y0], [ab.x1, ab.y1]];
+function cb(Wb) { return Wb.x > ab.x0 - ra.alcanceTubo && Wb.x < ab.x1 + ra.alcanceTubo && Wb.z > ab.y0 - ra.alcanceTubo && Wb.z < ab.y1 + ra.alcanceTubo; }
+da.forEach(function (Wb) { [Wb.p1, Wb.p2].forEach(function (Xb) { if (cb(Xb)) bb.push([Xb.x, Xb.z]); }); });
+var db = G(bb), eb = ha.h - 26, fb = { x: ha.x + ra.folgaVista, y: ha.y + ra.folgaVista, w: ha.w - 2 * ra.folgaVista, h: eb - 2 * ra.folgaVista }, gb = 0;
+ra.escalas.slice(1).some(function (Wb) { gb = Wb; return (db.x1 - db.x0) * 1000 / Wb <= fb.w && (db.y1 - db.y0) * 1000 / Wb <= fb.h; });
+var hb = new I(db, fb, gb), ib = { x: ha.x + 2, y: ha.y + 2, w: ha.w - 4, h: eb - 4 }, jb = function (Wb, Xb, Yb) { return hb.p(Wb, Yb); };
+_a.escala = "1:" + gb;
+var kb = hb.p(db.x0 - ra.alcanceArq, db.y0 - ra.alcanceArq), lb = hb.p(db.x1 + ra.alcanceArq, db.y1 + ra.alcanceArq), mb = { x: Math.max(ib.x, kb[0]), y: Math.max(ib.y, kb[1]) }; mb.w = Math.min(ib.x + ib.w, lb[0]) - mb.x; mb.h = Math.min(ib.y + ib.h, lb[1]) - mb.y;
+i(S && S.caixas).forEach(function (Wb) {
+if (!Wb || Wb.tipo !== "parede" || !(Wb.comprimento > 0)) return;
+var Xb = Math.cos(Wb.rotY || 0), Yb = Math.sin(Wb.rotY || 0), Zb = Wb.comprimento / 2, _b = j(Wb.espessura, 0) / 2, $b = [[-Zb, -_b], [Zb, -_b], [Zb, _b], [-Zb, _b]].map(function (ac) { return hb.p(Wb.cx + ac[0] * Xb + ac[1] * Yb, Wb.cz - ac[0] * Yb + ac[1] * Xb); });
+$b.forEach(function (ac, bc) { var cc = va(ac, $b[(bc + 1) % 4], mb); if (cc) $a.linha(cc[0][0], cc[0][1], cc[1][0], cc[1][1], "HID-CONTEXTO"); });
+});
+Z.lados.forEach(function (Wb) { pa.poliCheio($a, [hb.p(Wb.a.x, Wb.a.z), hb.p(Wb.b.x, Wb.b.z), hb.p(Wb.b.x + Wb.n.x * ra.ep, Wb.b.z + Wb.n.z * ra.ep), hb.p(Wb.a.x + Wb.n.x * ra.ep, Wb.a.z + Wb.n.z * ra.ep)], ra.parede, "#7f7f7f", 0.13, "HID-CONTEXTO"); });
+pa.poliCheio($a, Z.contorno.map(function (Wb) { return hb.p(Wb.x, Wb.z); }), ra.agua, "#000", 0.35, "HID-SIMBOLO");
+var nb = oa(ra.epCasa).map(function (Wb) { return hb.p(Wb.x, Wb.z); }), ob = oa(0).map(function (Wb) { return hb.p(Wb.x, Wb.z); });
+pa.poliCheio($a, nb, ra.parede, "#000", 0.25, "HID-SIMBOLO"); pa.poliCheio($a, ob, "#ffffff", "#000", 0.13, "HID-SIMBOLO");
+var pb = { x: ib.x + ra.folgaVista * 0.4, y: ib.y + ra.folgaVista * 0.4, w: ib.w - ra.folgaVista * 0.8, h: ib.h - ra.folgaVista * 0.8 };
+da.slice().sort(function (Wb, Xb) { return (Wb.p1.y + Wb.p2.y) - (Xb.p1.y + Xb.p2.y); }).forEach(function (Wb) { var Xb = hb.p(Wb.p1.x, Wb.p1.z); if (xa(_a, Wb, Xb, hb.p(Wb.p2.x, Wb.p2.z), pb, hb.k)) return; if (Ta(Wb) > 0.01 && Xb[0] > pb.x && Xb[0] < pb.x + pb.w && Xb[1] > pb.y && Xb[1] < pb.y + pb.h) ya(_a, Xb, Xb, Wb, hb.k); });
+var qb = {};
+ea.forEach(function (Wb) { if (Wb.famId === "hid-pisc-casa-maquinas") return; var Xb = Aa(_a, Wb, [0, 1, 0], jb, pb); if (Xb) qb[Wb.id] = Xb; });
+Ra.forEach(function (Wb) { Ca(_a, qb[Wb.d.id] || Ba(_a, hb.p(Wb.d.x, Wb.d.z)), Wb.nome); });
+ea.forEach(function (Wb) { var Xb = qb[Wb.id] && !Ra.some(function (Yb) { return Yb.d.id === Wb.id; }) && !/registro|derivacao/.test(Wb.famId) && qa.PSC.fam[Wb.famId]; if (Xb) Ca(_a, qb[Wb.id], Xb[1], ra.hPeq); });
+i(T.linhas).forEach(function (Wb) {
+var Xb = null; da.forEach(function ($b) { var ac = Math.hypot($b.p1.x - $b.p2.x, $b.p1.z - $b.p2.z); if ($b.piscLinha === Wb.id && Ta($b) < 1e-6 && ac > 0.3 && (!Xb || ac > Xb.L)) Xb = { t: $b, L: ac }; });
+if (!Xb) return; var Yb = va(hb.p(Xb.t.p1.x, Xb.t.p1.z), hb.p(Xb.t.p2.x, Xb.t.p2.z), pb); if (!Yb) return;
+var Zb = (Yb[0][0] + Yb[1][0]) / 2, _b = (Yb[0][1] + Yb[1][1]) / 2; $a.texto(Zb + 1, _b - 1.6, qa.PSC.sigla[Wb.sistema] + " ø" + Wb.dn, ra.hRot, { evitar: true, alvo: [Zb, _b] });
+});
+var rb = hb.p(Z.centroide.x, Z.centroide.z);
+Da(_a, [Z.nome && !/^piscina$/i.test(Z.nome) ? k(Z.nome).toUpperCase() : "PISCINA", n(Z.eixo.comprimento) + " x " + n(Z.eixo.largura) + " m", "A = " + n(Z.area) + " m²   V = " + n(Z.volume) + " m³", "PROF. " + (Math.abs(Z.profRasa - Z.profFunda) < 0.005 ? n(Z.profRasa) : n(Z.profRasa) + " a " + n(Z.profFunda)) + " m   N.A. " + n(Z.yAgua)], Z.contorno.map(function (Wb) { return hb.p(Wb.x, Wb.z); }), rb, 3.4);
+var sb = hb.p(aa.x, aa.z); Da(_a, ["CASA DE MÁQUINAS"], ob, sb, ra.hRot);
+var tb = La(aa), ub = Ma(aa), vb = ub < (Oa + Pa) / 2 ? -1 : 1, wb = Z.eixo.s0, xb = Z.eixo.s1, yb = oa(ra.epCasa), zb = yb.map(La), Ab = yb.map(Ma);
+function Bb(Wb, Xb) { var Yb = Na(Wb, Xb); return hb.p(Yb.x, Yb.z); }
+function Cb(Wb, Xb) { var Yb = Bb(0, 0), Zb = Bb(Wb, Xb); return [Zb[0] - Yb[0], Zb[1] - Yb[1]]; }
+function Db(Wb, Xb, Yb) { var Zb = 0; da.forEach(function (_b) { [_b.p1, _b.p2].forEach(function ($b) { if (cb($b)) Zb = Math.max(Zb, Xb * (Wb($b) - Yb)); }); }); ea.forEach(function (_b) { if (cb(_b)) Zb = Math.max(Zb, Xb * (Wb(_b) - Yb) + 0.15); }); return Zb; }
+var Eb = vb < 0 ? Pa : Oa, Fb = vb < 0 ? Oa : Pa;
+function Gb(Wb) { return Ra.filter(function (Xb) { return Xb.sigla !== "RF" && Math.abs(Ma(Xb.d) - Wb) < ra.ep; }).map(function (Xb) { return { m: La(Xb.d), p: Bb(La(Xb.d), Wb) }; }); }
+var Hb = Math.max(ra.ep, Db(Ma, -vb, Eb)) * hb.k + ra.offCota, Ib = Math.max(ra.ep, Db(Ma, vb, Fb), Math.max.apply(null, Ab.map(function (Wb) { return vb * (Wb - Fb); }))) * hb.k + ra.offCota;
+var Jb = [{ m: wb, p: Bb(wb, Eb) }, { m: xb, p: Bb(xb, Eb) }], Kb = [{ m: wb, p: Bb(wb, Fb) }, { m: xb, p: Bb(xb, Fb) }], Lb = Gb(Eb), Mb = Gb(Fb);
+if (Lb.length) Ea(_a, Jb.concat(Lb), Cb(0, -vb), Hb);
+Ea(_a, Jb, Cb(0, -vb), Hb + (Lb.length ? ra.offCota : 0));
+if (Mb.length) Ea(_a, Kb.concat(Mb), Cb(0, vb), Ib);
+var Nb = Math.min.apply(null, Ab), Ob = Math.max.apply(null, Ab), Pb = Math.min.apply(null, zb), Qb = Math.max.apply(null, zb);
+if (Ob - Nb < ba.C + ba.L) Ea(_a, Kb.concat([{ m: Pb, p: Bb(Pb, Fb) }, { m: Qb, p: Bb(Qb, Fb) }]), Cb(0, vb), Ib + (Mb.length ? ra.offCota : 0));
+var Rb = Db(La, 1, xb) <= Db(La, -1, wb), Sb = Rb ? xb : wb, Tb = Math.max(ra.ep, Db(La, Rb ? 1 : -1, Sb), Rb ? Qb - xb : wb - Pb) * hb.k + ra.offCota;
+Ea(_a, [{ m: Oa, p: Bb(Sb, Oa) }, { m: Pa, p: Bb(Sb, Pa) }, { m: Nb, p: Bb(Sb, Nb) }, { m: Ob, p: Bb(Sb, Ob) }].concat(Ra.filter(function (Wb) { return Wb.sigla === "RF"; }).map(function (Wb) { return { m: Ma(Wb.d), p: Bb(Sb, Ma(Wb.d)) }; })), Cb(Rb ? 1 : -1, 0), Tb);
+Fa(_a, ha.x + 4, ha.y + eb + 4, "PLANTA DA PISCINA", gb);
+var Ub = Ha(_a, sa.y), Vb = {}; Ra.forEach(function (Wb) { Vb[Wb.sigla] = (Vb[Wb.sigla] || 0) + 1; });
+Ub = Ga(_a, Ub, "DISPOSITIVOS DA PISCINA", ["Sigla", "Descrição", "Qtd."], Object.keys(Vb).map(function (Wb) { return [Wb, Sa[Wb] || Wb, String(Vb[Wb])]; }), [1, 5, 1], [1, 0, 1]);
+Ia(_a, Ub, ["Cotas e níveis em metros, referidos à borda da piscina (deck " + n(Z.yBorda) + "); diâmetros nominais em mm.",
+"Tubos de PVC soldável (NBR 5648) enterrados em vala: sucção a " + n(Z.yBorda - T.vala.ySuccao) + " m e retorno a " + n(Z.yBorda - T.vala.yRetorno) + " m abaixo do deck.",
+Vb.RF > 1 ? "Ralos de fundo interligados por tê no meio, com os dois ramos iguais." : "", "Casa de máquinas ampliada na folha " + ja + "-02; vazões e dimensionamento no memorial."]);
+})();
+(function () {
+var _a = ma("casa", "PISCINA — CASA DE MÁQUINAS"), $a = _a.D, ab = Math.cos(aa.rotY), bb = Math.sin(aa.rotY), cb = ra.epCasa, db = ba.C / 2, eb = ba.L / 2, fb = ha.h * 0.56, gb = ha.h - fb;
+function hb(Pb, Qb) { var Rb = Pb - aa.x, Sb = Qb - aa.z; return [Rb * ab - Sb * bb, Rb * bb + Sb * ab]; }
+var ib = Z.yBorda - ba.yPiso, jb = 0.45, kb = 0;
+ra.escalas.some(function (Pb) { kb = Pb; return (ba.C + 2 * jb) * 1000 / Pb <= ha.w - 60 && (ba.L + 2 * jb) * 1000 / Pb <= fb - 62 && (ib + 0.3) * 1000 / Pb <= gb - 52; });
+_a.escala = "1:" + kb;
+var lb = { x0: -db - jb, x1: db + jb, y0: -eb - jb, y1: eb + jb }, mb = new I(lb, { x: ha.x + 30, y: ha.y + 22, w: ha.w - 60, h: fb - 62 }, kb), nb = mb.p(lb.x0, lb.y0), ob = mb.p(lb.x1, lb.y1), pb = { x: nb[0], y: nb[1], w: ob[0] - nb[0], h: ob[1] - nb[1] };
+var qb = function (Pb, Qb, Rb) { var Sb = hb(Pb, Rb); return mb.p(Sb[0], Sb[1]); };
+pa.poliCheio($a, [mb.p(-db - cb, -eb - cb), mb.p(db + cb, -eb - cb), mb.p(db + cb, eb + cb), mb.p(-db - cb, eb + cb)], ra.parede, "#000", 0.35, "HID-SIMBOLO");
+pa.poliCheio($a, [mb.p(-db, -eb), mb.p(db, -eb), mb.p(db, eb), mb.p(-db, eb)], "#ffffff", "#000", 0.25, "HID-SIMBOLO");
+var rb = mb.p(-db, eb - ba.alcapao); $a.ret(rb[0], rb[1], ba.alcapao * mb.k, ba.alcapao * mb.k, "HID-CONTEXTO", ' stroke-dasharray="2 1"');
+$a.texto(rb[0] + 2, rb[1] + ba.alcapao * mb.k - 2, "ALÇAPÃO " + n(ba.alcapao) + " x " + n(ba.alcapao), ra.hPeq, { evitar: true });
+function sb(Pb, Qb) { return Math.abs(Pb[0]) <= db + Qb && Math.abs(Pb[1]) <= eb + Qb; }
+da.slice().sort(function (Pb, Qb) { return (Pb.p1.y + Pb.p2.y) - (Qb.p1.y + Qb.p2.y); }).forEach(function (Pb) { var Qb = qb(Pb.p1.x, 0, Pb.p1.z), Rb = qb(Pb.p2.x, 0, Pb.p2.z), Sb = xa(_a, Pb, Qb, Rb, pb, mb.k); if (!Sb && Math.hypot(Qb[0] - Rb[0], Qb[1] - Rb[1]) < 0.1 && sb(hb(Pb.p1.x, Pb.p1.z), jb)) ya(_a, Qb, Qb, Pb, mb.k); });
+var tb = [], ub = [], vb = [], wb = 0, xb = { fundo: "RALOS", coadeira: "COADEIRA", aspiracao: "ASPIRAÇÃO", hidro: "HIDRO", retorno: "RETORNO", reposicao: "REPOSIÇÃO", aquec: "AQUECIMENTO" };
+ea.forEach(function (Pb) {
+var Qb = hb(Pb.x, Pb.z); if (!sb(Qb, jb - 0.05) || Pb.famId === "hid-pisc-casa-maquinas" || Ra.some(function (Vb) { return Vb.d.id === Pb.id; })) return;
+var Rb = Aa(_a, Pb, [0, 1, 0], qb, pb), Sb = Pb.inst || {}, Tb = qa.PSC.fam[Pb.famId]; if (!Rb) Rb = Ba(_a, qb(Pb.x, 0, Pb.z));
+if (/registro|derivacao/.test(Pb.famId)) { var Ub = /(fundo|coadeira|aspiracao|hidro|retorno|reposicao|aquec)/.exec(Pb.id); Ca(_a, Rb, (Tb ? Tb[0] : "RE") + (Ub ? " " + xb[Ub[1]] : ""), ra.hPeq); return; }
+wb++; Ca(_a, Rb, wb + " - " + (Tb ? Tb[1] : Ua(Pb.famId)).toUpperCase()); tb.push([String(wb), Tb ? Tb[1] : Ua(Pb.famId), k(Sb.Produto) || "—"]);
+if (/filtro|hid-pisc-bomba/.test(Pb.famId)) { ub.push({ m: Qb[0], p: mb.p(Qb[0], -eb - cb) }); vb.push({ m: Qb[1], p: mb.p(db + cb, Qb[1]) }); }
+});
+Ea(_a, [{ m: -db, p: mb.p(-db, -eb - cb) }, { m: db, p: mb.p(db, -eb - cb) }].concat(ub), [0, -1], (jb - cb) * mb.k + 4);
+Ea(_a, [{ m: -eb, p: mb.p(db + cb, -eb) }, { m: eb, p: mb.p(db + cb, eb) }].concat(vb), [1, 0], (jb - cb) * mb.k + 4);
+var yb = hb(Z.centroide.x, Z.centroide.z)[1] > 0 ? 1 : -1, zb = mb.p(-db * 0.5, yb * (eb + cb + 0.08)); $a.texto(zb[0], zb[1], "LADO DA PISCINA", ra.hPeq, { al: "C", evitar: true });
+Fa(_a, ha.x + 4, ha.y + fb - 26, "CASA DE MÁQUINAS - PLANTA", kb, ha.w * 0.7, 0); var Ab = $a.sg.length;
+var Bb = { x0: -db - jb, x1: db + jb, y0: -(Z.yBorda + 0.1), y1: -(ba.yPiso - 0.2) }, Cb = new I(Bb, { x: ha.x + 30, y: ha.y + fb + 10, w: ha.w - 60, h: gb - 48 }, kb), Db = Cb.p(Bb.x0, Bb.y0), Eb = Cb.p(Bb.x1, Bb.y1), Fb = { x: Db[0], y: Db[1], w: Eb[0] - Db[0], h: Eb[1] - Db[1] };
+function Gb(Pb, Qb) { return Cb.p(Pb, -Qb); }
+var Hb = ba.yPiso + ba.H, Ib = Z.yBorda, Jb = [bb, 0, ab], Kb = function (Pb, Qb, Rb) { return Gb(hb(Pb, Rb)[0], Qb); };
+pa.poliCheio($a, [Gb(-db - cb, Ib), Gb(-db - cb, ba.yPiso - cb), Gb(db + cb, ba.yPiso - cb), Gb(db + cb, Ib)], ra.parede, "#000", 0.35, "HID-SIMBOLO");
+pa.poliCheio($a, [Gb(-db, Hb), Gb(-db, ba.yPiso), Gb(db, ba.yPiso), Gb(db, Hb)], "#ffffff", "#000", 0.25, "HID-SIMBOLO");
+[[-db - jb, -db - cb], [db + cb, db + jb]].forEach(function (Pb) { var Qb = Gb(Pb[0], Ib), Rb = Gb(Pb[1], Ib); $a.linha(Qb[0], Qb[1], Rb[0], Rb[1], "HID-SIMBOLO"); });
+da.filter(function (Pb) { return sb(hb(Pb.p1.x, Pb.p1.z), 0.05) || sb(hb(Pb.p2.x, Pb.p2.z), 0.05); }).sort(function (Pb, Qb) { return hb(Pb.p1.x, Pb.p1.z)[1] - hb(Qb.p1.x, Qb.p1.z)[1]; }).forEach(function (Pb) { var Qb = Kb(Pb.p1.x, Pb.p1.y, Pb.p1.z), Rb = Kb(Pb.p2.x, Pb.p2.y, Pb.p2.z), Sb = xa(_a, Pb, Qb, Rb, Fb, Cb.k); if (!Sb && Math.hypot(Qb[0] - Rb[0], Qb[1] - Rb[1]) < 0.1) ya(_a, Qb, Qb, Pb, Cb.k); });
+var Lb = 0; ea.forEach(function (Pb) {
+var Qb = hb(Pb.x, Pb.z); if (!sb(Qb, 0) || Pb.famId === "hid-pisc-casa-maquinas") return;
+var Rb = Aa(_a, Pb, Jb, Kb, Fb), Sb = qa.PSC.fam[Pb.famId]; if (Rb && /filtro|bomba|quadro/.test(Pb.famId)) { Lb++; Ca(_a, Rb, (Sb ? Sb[1] : Ua(Pb.famId)).toUpperCase(), ra.hRot); }
+});
+var Mb = Gb(-db - jb, Z.yAgua), Nb = Gb(-db - cb, Z.yAgua); $a.linha(Mb[0], Mb[1], Nb[0], Nb[1], "PISC-AGUA"); $a.texto(Mb[0], Mb[1] - 1.2, "N.A. " + n(Z.yAgua), ra.hPeq, { cor: "#1E6FD9", evitar: true });
+Ea(_a, [{ m: ba.yPiso, p: Gb(db + cb, ba.yPiso) }, { m: Hb, p: Gb(db + cb, Hb) }, { m: Ib, p: Gb(db + cb, Ib) }], [1, 0], (jb - cb) * Cb.k + 4);
+Fa(_a, ha.x + 4, ha.y + ha.h - 22, "CORTE B-B - CASA DE MÁQUINAS, VISTA " + (yb > 0 ? "DO LADO DA PISCINA" : "DE FRENTE PARA A PISCINA"), kb, ha.w * 0.7, Ab);
+var Ob = Ha(_a, sa.y); Ob = Ga(_a, Ob, "EQUIPAMENTOS DA CASA DE MÁQUINAS", ["Nº", "Equipamento", "Produto"], tb, [0.7, 2.4, 3.4], [1, 0, 0]);
+Ia(_a, Ob, ["Piso da casa de máquinas a " + n(ba.yPiso) + " m; altura interna " + n(ba.H) + " m.", ba.nivel === "afogada" ? "Bomba afogada: eixo abaixo do nível da água da piscina." : "Bomba acima do nível da água: usar bomba autoescorvante.",
+"Um registro de esfera por linha de sucção, antes do pré-filtro da bomba.", "Prever ventilação permanente, iluminação, ponto de água, dreno no piso e aterramento (NBR 10339, 5.2, e NBR 5410).", "Instalar cada equipamento conforme o manual do fabricante."]);
+})();
+(function () {
+var _a = ma("cortes", "PISCINA — CORTE E DETALHES DOS DISPOSITIVOS"), $a = _a.D, ab = Z.eixo, bb = ab.s0, cb = ab.s1, db = Math.max(Z.profRasa, Z.profFunda), eb = 0.8, fb = 0, gb = ha.h * 0.45;
+var hb = { x0: bb - eb, x1: cb + eb, y0: -(Z.yBorda + 0.1), y1: -(Z.yAgua - db - ra.ep) };
+ra.escalas.slice(1).some(function (Kb) { fb = Kb; return (hb.x1 - hb.x0) * 1000 / Kb <= ha.w - 30 && (hb.y1 - hb.y0) * 1000 / Kb <= gb - 62; });
+gb = Math.min(gb, (hb.y1 - hb.y0) * 1000 / fb + 62);
+var ib = new I(hb, { x: ha.x + 15, y: ha.y + 12, w: ha.w - 30, h: gb - 62 }, fb), jb = { x: ha.x + 4, y: ha.y + 4, w: ha.w - 8, h: gb - 30 };
+function kb(Kb, Lb) { return ib.p(Kb, -Lb); }
+var lb = Z.yBorda, mb = Z.yAgua - (Z.fundoInvertido ? Z.profFunda : Z.profRasa), nb = Z.yAgua - (Z.fundoInvertido ? Z.profRasa : Z.profFunda), ob = ra.ep;
+pa.poliCheio($a, [kb(bb - ob, lb), kb(bb - ob, mb - ob), kb(cb + ob, nb - ob), kb(cb + ob, lb), kb(cb, lb), kb(cb, nb), kb(bb, mb), kb(bb, lb)], ra.parede, "#000", 0.35, "HID-SIMBOLO");
+pa.poliCheio($a, [kb(bb, Z.yAgua), kb(bb, mb), kb(cb, nb), kb(cb, Z.yAgua)], ra.agua, null, 0, "PISC-AGUA");
+var pb = kb(bb, Z.yAgua), qb = kb(cb, Z.yAgua); $a.linha(pb[0], pb[1], qb[0], qb[1], "PISC-AGUA");
+[[bb - eb, bb - ob], [cb + ob, cb + eb]].forEach(function (Kb) { var Lb = kb(Kb[0], lb), Mb = kb(Kb[1], lb); $a.linha(Lb[0], Lb[1], Mb[0], Mb[1], "HID-SIMBOLO"); });
+var rb = [-Ja.z, 0, Ja.x], sb = function (Kb, Lb, Mb) { return kb(Kb * Ja.x + Mb * Ja.z, Lb); }, tb = [];
+Ra.forEach(function (Kb) { var Lb = (Kb.fam && Aa(_a, Kb.fam, rb, sb, jb)) || Ba(_a, kb(La(Kb.d), Kb.d.y)); tb.push(Lb); Ca(_a, Lb, Kb.nome + " " + n(Kb.d.y - Z.yBorda)); });
+$a.texto(qb[0] - 4, qb[1] - 1, "N.A. " + n(Z.yAgua), ra.hRot, { cor: "#1E6FD9", al: "D", evitar: true });
+$a.texto(kb(bb - eb, lb)[0], kb(bb, lb)[1] - 1.4, "DECK " + n(lb), ra.hRot, { evitar: true });
+Ea(_a, [{ m: mb, p: kb(bb - ob, mb) }, { m: Z.yAgua, p: kb(bb - ob, Z.yAgua) }, { m: lb, p: kb(bb - ob, lb) }], [-1, 0], ra.offCota);
+if (Math.abs(nb - mb) > 0.005) Ea(_a, [{ m: nb, p: kb(cb + ob, nb) }, { m: Z.yAgua, p: kb(cb + ob, Z.yAgua) }, { m: lb, p: kb(cb + ob, lb) }], [1, 0], ra.offCota);
+var ub = Math.min(mb, nb) - ob, vb = [{ m: bb, p: kb(bb, ub) }, { m: cb, p: kb(cb, ub) }], wb = Ra.filter(function (Kb) { return Kb.sigla === "RF"; }).map(function (Kb) { return { m: La(Kb.d), p: kb(La(Kb.d), ub) }; });
+if (wb.length) Ea(_a, vb.concat(wb), [0, 1], ra.offCota); Ea(_a, vb, [0, 1], ra.offCota * (wb.length ? 2 : 1));
+Fa(_a, ha.x + 4, ha.y + gb - 24, "CORTE A-A - LONGITUDINAL DA PISCINA", fb, ha.w * 0.7, 0);
+var xb = []; Ra.forEach(function (Kb) { if (!xb.some(function (Lb) { return Lb.sigla === Kb.sigla; })) xb.push(Kb); });
+var yb = ha.y + gb + 4, zb = ha.y + ha.h - yb;
+function Ab(Kb) {
+var Lb = Kb.d, Mb = Kb.sigla === "RF" || Lb.lado == null, Nb, Ob = { x: Lb.x, z: Lb.z }, Pb, Qb = null;
+if (Mb) { Qb = Ra.filter(function (Vb) { return Vb.sigla === Kb.sigla && Vb !== Kb; })[0]; var Rb = Qb ? Qb.d.x - Lb.x : Ja.x, Sb = Qb ? Qb.d.z - Lb.z : Ja.z, Tb = Math.hypot(Rb, Sb) || 1; Nb = { x: Rb / Tb, z: Sb / Tb }; Pb = { x0: -0.35, x1: (Qb ? Tb : 0) + 0.35, y0: -(Lb.y + 0.25), y1: -(Lb.y - 0.4) }; }
+else {
+Nb = Z.lados[Lb.lado].n; var Ub = Math.min(Lb.y, Z.yAgua) - 0.2;
+da.forEach(function (Vb) { [Vb.p1, Vb.p2].forEach(function (Wb) { var Xb = (Wb.x - Ob.x) * Nb.x + (Wb.z - Ob.z) * Nb.z, Yb = Math.abs((Wb.z - Ob.z) * Nb.x - (Wb.x - Ob.x) * Nb.z); if (Yb < 0.12 && Xb > -0.35 && Xb < 0.6 && Wb.y > Lb.y - 0.6) Ub = Math.min(Ub, Wb.y - 0.1); }); });
+Pb = { x0: -0.35, x1: 0.6, y0: -(Z.yBorda + 0.05), y1: -Ub };
+}
+return { ralo: Mb, n: Nb, og: Ob, bD: Pb, par: Qb };
+}
+var Bb = xb.map(Ab);
+function Cb(Kb, Lb, Mb) { var Nb = 0; ra.escalasDet.some(function (Ob) { Nb = Ob; return (Kb.bD.x1 - Kb.bD.x0) * 1000 / Ob <= Lb && (Kb.bD.y1 - Kb.bD.y0) * 1000 / Ob <= Mb; }); return Nb; }
+var Db = 1, Eb = Infinity; [4, 3, 2].forEach(function (Kb) { if (Kb > xb.length && Kb > 2) return; var Lb = zb / Math.ceil(xb.length / Kb) - 40, Mb = 0; Bb.forEach(function (Nb) { Mb += Cb(Nb, ha.w / Kb - 20, Lb); }); if (Mb < Eb) { Eb = Mb; Db = Kb; } });
+var Fb = Math.ceil(xb.length / Db), Gb = ha.w / Db, Hb = zb / Fb, Ib = [];
+xb.forEach(function (Kb, Lb) {
+var Mb = Kb.d, Nb = ha.x + (Lb % Db) * Gb, Ob = yb + Math.floor(Lb / Db) * Hb, Pb = Bb[Lb], Qb = Pb.ralo, Rb = Pb.n, Sb = Pb.og, Tb = Pb.bD, Ub = Pb.par;
+var Vb = $a.sg.length, Wb = Cb(Pb, Gb - 20, Hb - 40), Xb = { x: Nb + 14, y: Ob + 8, w: Gb - 20, h: (Tb.y1 - Tb.y0) * 1000 / Wb };
+var Yb = new I(Tb, Xb, Wb), Zb = Yb.p(Tb.x0, Tb.y0), _b = Yb.p(Tb.x1, Tb.y1), $b = { x: Zb[0], y: Zb[1], w: _b[0] - Zb[0], h: _b[1] - Zb[1] }, ac = { x: -Rb.z, z: Rb.x };
+function bc(nc, oc) { return Yb.p(nc, -oc); }
+function cc(nc, oc, pc) { return bc((nc - Sb.x) * Rb.x + (pc - Sb.z) * Rb.z, oc); }
+function dc(nc) { return Math.abs((nc.x - Sb.x) * ac.x + (nc.z - Sb.z) * ac.z); }
+if (Qb) {
+pa.poliCheio($a, [bc(Tb.x0, Mb.y), bc(Tb.x1, Mb.y), bc(Tb.x1, Mb.y - ob), bc(Tb.x0, Mb.y - ob)], ra.parede, "#000", 0.25, "HID-SIMBOLO");
+pa.poliCheio($a, [bc(Tb.x0, Mb.y), bc(Tb.x1, Mb.y), bc(Tb.x1, -Tb.y0), bc(Tb.x0, -Tb.y0)], ra.agua, null, 0, "PISC-AGUA");
+} else {
+pa.poliCheio($a, [bc(0, Z.yBorda), bc(ob, Z.yBorda), bc(ob, -Tb.y1), bc(0, -Tb.y1)], ra.parede, "#000", 0.25, "HID-SIMBOLO");
+pa.poliCheio($a, [bc(Tb.x0, Z.yAgua), bc(0, Z.yAgua), bc(0, -Tb.y1), bc(Tb.x0, -Tb.y1)], ra.agua, null, 0, "PISC-AGUA");
+var ec = bc(Tb.x0, Z.yAgua), fc = bc(0, Z.yAgua), gc = bc(ob, Z.yBorda), hc = bc(Tb.x1, Z.yBorda); $a.linha(ec[0], ec[1], fc[0], fc[1], "PISC-AGUA"); $a.linha(gc[0], gc[1], hc[0], hc[1], "HID-SIMBOLO");
+$a.texto(ec[0] + 1, ec[1] - 1, "N.A. " + n(Z.yAgua), ra.hPeq, { cor: "#1E6FD9", evitar: true });
+}
+var ic = da.filter(function (nc) { return dc(nc.p1) < 0.12 && dc(nc.p2) < 0.12; }), jc = null;
+ic.forEach(function (nc) { var oc = cc(nc.p1.x, nc.p1.y, nc.p1.z), pc = cc(nc.p2.x, nc.p2.y, nc.p2.z), qc = xa(_a, nc, oc, pc, $b, Yb.k); if (qc) { if (!jc || Math.hypot(qc[0][0] - qc[1][0], qc[0][1] - qc[1][1]) > jc.L) jc = { L: Math.hypot(qc[0][0] - qc[1][0], qc[0][1] - qc[1][1]), t: nc, p: [(qc[0][0] + qc[1][0]) / 2, (qc[0][1] + qc[1][1]) / 2] }; } });
+[Kb].concat(Ub ? [Ub] : []).forEach(function (nc) { var oc = (nc.fam && Aa(_a, nc.fam, [-Rb.z, 0, Rb.x], cc, $b)) || Ba(_a, cc(nc.d.x, nc.d.y, nc.d.z)), pc = nc.fam && nc.fam.inst || {}; Ca(_a, oc, nc.nome + (nc === Kb && k(pc.Produto) ? " - " + k(pc.Produto) : ""), ra.hPeq); });
+if (jc) $a.texto(jc.p[0] + 1, jc.p[1] - 1.4, qa.PSC.sigla[jc.t.sistema] + " ø" + jc.t.dn, ra.hPeq, { evitar: true, alvo: jc.p });
+if (Qb) { if (Ub) { var kc = Math.hypot(Ub.d.x - Mb.x, Ub.d.z - Mb.z); Ea(_a, [{ m: 0, p: bc(0, -Tb.y0) }, { m: kc, p: bc(kc, -Tb.y0) }], [0, -1], 3); } }
+else Ea(_a, [{ m: Mb.y, p: bc(Tb.x0, Mb.y) }, { m: Z.yAgua, p: bc(Tb.x0, Z.yAgua) }, { m: Z.yBorda, p: bc(Tb.x0, Z.yBorda) }], [-1, 0], 5);
+var lc = -Infinity, mc = Infinity; $a.sg.slice(Vb).forEach(function (nc) { mc = Math.min(mc, nc[0], nc[2]); lc = Math.max(lc, nc[1], nc[3]); });
+Ib.push({ fila: Math.floor(Lb / Db), x: Math.max(Nb + 4, mc), y: Math.max(lc, _b[1]), t: Kb.sigla === "RF" ? "RALO DE FUNDO" : (Sa[Kb.sigla] || Kb.sigla).toUpperCase(), e: Wb, fim: Nb + Gb - 6 });
+});
+Ib.forEach(function (Kb) { var Lb = Math.max.apply(null, Ib.filter(function (Mb) { return Mb.fila === Kb.fila; }).map(function (Mb) { return Mb.y; })) + 9; $a._tituloK = ra.tituloK; $a._tituloMaxW = Kb.fim - Kb.x; pa.tituloVistaRv($a, Kb.x, Lb, Kb.t, "ESC 1:" + Kb.e); $a._tituloK = null; $a._tituloMaxW = null; });
+var Jb = Ha(_a, sa.y);
+Jb = Ga(_a, Jb, "NÍVEL DOS DISPOSITIVOS", ["Sigla", "Descrição", "Nível (m)", "Abaixo do N.A. (m)"], Ra.map(function (Kb) { return [Kb.nome, Sa[Kb.sigla] || Kb.sigla, n(Kb.d.y - Z.yBorda), n(Math.max(0, Z.yAgua - Kb.d.y))]; }), [1, 4, 1.4, 2.2], [1, 0, 1, 1]);
+Ia(_a, Jb, ["Níveis em metros, referidos à borda da piscina (deck " + n(Z.yBorda) + ").", "Espessura das paredes e do fundo ilustrativa: vale o projeto estrutural do tanque.", "O corte mostra a posição de todos os dispositivos projetada no eixo da piscina.",
+wb.length ? "Ralos de fundo com grelha antiaprisionamento, afastados no mínimo " + n(_.dispositivos.distanciaRalos) + " m entre centros." : "", "Impermeabilizar em volta de cada dispositivo antes do revestimento, conforme o fabricante."]);
+})();
+(function () {
+var _a = g(); if (!_a || !_a.folhaPiscina) { Y.push("PIS-04: o gerador de pranchas hidro (js/hidpranchas.js) não carregou; folha do isométrico não gerada."); return; }
+var $a = ma("iso", "PERSPECTIVA ISOMÉTRICA — PISCINA"), ab = null;
+try { var bb = d(); ab = bb && bb.rede && typeof U.avaliarFam === "function" ? bb.rede(S, U.avaliarFam) : null; } catch (cb) { ab = null; }
+if (!ab || !i(ab.trechos).some(function (cb) { return /^pisc_/.test(cb.sistema); })) ab = { trechos: da, conexoes: ab ? i(ab.conexoes) : [] };
+$a.escala = "SEM ESCALA"; $a.D._tituloK = ra.tituloK;
+_a.folhaPiscina({ D: $a.D, geo: ga, AP: V, rede: ab, modelo: { estado: S, avaliarFam: U.avaliarFam }, titulo: $a.titulo, chk: $a.chk, avisos: Y, prims: [], cfg: U.cfg || {} });
+})();
+function Ua(_a) { var $a = b("HidPiscinaFam", "./hidpiscinafam.js"), ab = $a && $a.porId(_a); return ab ? ab.nome : _a; }
+ia.forEach(function (_a) { if (_a.D.resolverRotulos) _a.D.resolverRotulos(_a.chk); });
+var Va = U.empresa, Wa = Va && typeof Va === "object" ? Va : null, Xa = U.codigo || ja;
+var Ya = W.normalizar({ id: "hidpiscina", nome: "Projeto da piscina", formato: fa, orientacao: "paisagem", origem: "hidro",
+carimbo: { modelo: "RA", empresa: Wa ? "" : k(Va), responsavel: k(U.responsavel), registro: k(U.registro), titulo: k(U.tituloProfissional),
+obra: k(U.obra), proprietario: k(U.proprietario), contratante: k(U.contratante), local: k(U.local), codigo: Xa, data: la, revisoes: [[ka.replace(/^R/i, "") || "00", "EMISSÃO INICIAL", la]] },
+folhas: ia.map(function (_a, $a) { return { id: _a.id, n: $a + 1, conteudo: _a.titulo, escala: _a.escala, numero: Xa + " " + ka }; }) });
+var Za = ia.map(function (_a, $a) {
+var ab = ga.papel.w, bb = ga.papel.h, cb = ga.moldura, db = pa.marcarCamadas(new V.Desenho(X, null)), eb = ("0" + ($a + 1)).slice(-2), fb = ja + "-" + eb;
+db.ret(cb.x, cb.y, cb.w, cb.h, "HID-MOLDURA"); if (pa.marcasDobra) pa.marcasDobra(db, ga);
+V.carimbo(db, Ya, Ya.folhas[$a], ga, Wa, U.logo || null, eb + "/" + ("0" + ia.length).slice(-2));
+var gb = function (mb) { return (Math.round(mb * 100) / 100).toString(); };
+var hb = '<svg xmlns="http://www.w3.org/2000/svg" width="' + gb(ab) + 'mm" height="' + gb(bb) + 'mm" viewBox="0 0 ' + gb(ab) + " " + gb(bb) + '" font-family="' + (V.FONTE || "Arial") + '" data-folha="pisc-' + l(_a.id) + '" data-numero="' + l(fb) + '">' +
+"<title>" + l(fb + " - " + _a.titulo + " - " + ka) + "</title><rect x=\"0\" y=\"0\" width=\"" + gb(ab) + "\" height=\"" + gb(bb) + "\" fill=\"#fff\"/><g data-corpo=\"1\">" + _a.D.svg() + "</g><g data-folha-moldura=\"1\">" + db.svg() + "</g></svg>";
+if (/NaN|undefined|\[object /.test(hb)) Y.push("Folha " + fb + ": há valor inválido no desenho.");
+var ib = _a.D.caixas || [], jb = V.sobreposicoes ? V.sobreposicoes(ib) : [], kb = g(), lb = _a.chk && kb && kb.conferirFolha ? kb.conferirFolha(ib, _a.chk) : { rotuloTubo: [], rotuloCota: [] };
+if (jb.length || lb.rotuloTubo.length || lb.rotuloCota.length) Y.push("Folha " + fb + ": " + jb.length + " texto(s) sobreposto(s), " + lb.rotuloTubo.length + " rótulo(s) sobre tubo, " + lb.rotuloCota.length + " sobre cota.");
+return { id: "pisc-" + _a.id, rotulo: eb, numero: fb, titulo: _a.titulo, tipo: "piscina", grupo: "piscina", formato: fa, escala: _a.escala, svg: hb, caixasTexto: ib, verificacao: { textos: ib.length, sobreposicoes: jb.length, rotuloTubo: lb.rotuloTubo.length, rotuloCota: lb.rotuloCota.length } };
+});
+return { ok: true, folhas: Za, avisos: Y, confirmar: N(T), prefixo: ja, revisao: ka };
+}
+function P(S, T) {
+var U = x(S, T), V = z(S, T);
+function W(X) { var Y = X.indexOf("<body>"), Z = X.lastIndexOf("</body>"); return Y >= 0 && Z > Y ? X.slice(Y + 6, Z) : X; }
+return { ok: U.ok && V.ok, memorial: U.ok ? "<section data-piscina=\"memorial\" style=\"page-break-before:always\">" + W(U.html) + "</section>" : "", manual: V.ok ? "<section data-piscina=\"manual\" style=\"page-break-before:always\">" + W(V.html) + "</section>" : "" };
+}
+function Q(S, T, U, V, W) {
+var X = x(U, V); if (!X.ok) return { ok: false, motivo: X.motivo };
+var Y = V || {}, Z = W || {}, _ = B(S, T, U), $ = null;
+try { $ = O(S, U, { obra: Z.obra || (Y.obra || {}).nome, responsavel: Z.responsavel || (Y.responsavel || {}).nome, registro: Z.registro || (Y.responsavel || {}).crea, empresa: Z.empresa || (Y.empresa || {}).nome, avaliarFam: T }); } catch (da) { $ = { ok: false, avisos: [String(da && da.message || da)] }; }
+var aa = "<h2>Lista de material</h2>" + u(["Grupo", "Descrição", "Un.", "Qtd.", "SINAPI", "Situação"], _.linhas.map(function (da) { return [da.grupo, da.descricao, da.unidade, da.quantidade, da.codigo, da.status]; }), [3]);
+var ba = $ && $.ok ? $.folhas.map(function (da) { return "<div style=\"margin:8px 0\">" + da.svg + "</div>"; }).join("") : "<p class=\"pend\">Pranchas não geradas: " + l(i($ && $.avisos).join("; ")) + "</p>";
+var ca = X.html.replace(/<\/body>/i, "<div style=\"page-break-before:always\">" + aa + "</div><div style=\"page-break-before:always\"><h2>Pranchas</h2>" + ba + "</div></body>");
+return { ok: true, titulo: "Projeto da piscina — memorial, lista de material e pranchas", html: ca, memorial: X, quantitativo: _, pranchas: $ };
+}
+var R = { VERSAO: 1, memorial: x, manual: z, quantitativo: B, planilha: C, pranchas: O, confirmar: N, secoes: P, pacote: Q, K: D };
+a.HidPiscinaDoc = R;
+if (typeof module !== "undefined" && module.exports) module.exports = R;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

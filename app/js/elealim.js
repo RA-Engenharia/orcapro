@@ -1,362 +1,299 @@
-/* =====================================================================
- * elealim.js — CIRCUITOS E ALIMENTADORES DE BAIXA TENSÃO (27/12/2026). Motor PURO (ES5, sem DOM, Node-testável).
- *
- * O "Circuitos e quadro" (js/elecircuitos.js) é de residência por ambiente. Este motor atende o que ele não atende: circuito ou
- * alimentador de qualquer carga (comércio, indústria, motor), quadro com vários alimentadores, curto-circuito (capacidade de
- * interrupção, suportabilidade do cabo, disparo magnético no fim do circuito) e correção do fator de potência.
- *
- *   EleAlim.calcular(e)        → resultado NativCalc de UM circuito/alimentador (escolhe a seção e o disjuntor)
- *   EleAlim.quadro(e)          → { itens[], alimentador, unifilar } + verificações (cascata de queda e de curto-circuito)
- *   EleAlim.conferirModelo(o)  → curto-circuito dos circuitos já dimensionados no modelo (EleCircuitos.analisar)
- *   EleAlim.capacitor(e)       → banco de capacitores e ordem de ressonância com o transformador
- *
- * Tabelas: js/eletabelas.js (NBR 5410:2004, só PVC 70 °C em cobre — as tabelas de EPR/XLPE não foram transcritas: não há
- * cálculo para elas, em vez de usar número não conferido). Níveis como no eletabelas: N norma, C critério RA, X usual.
- * Teste: node tools/test-ele-alim.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function TB() { return dep("EleTabelas", "./eletabelas.js"); }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function num(v, d) { var n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : Number(v); return v != null && v !== "" && isFinite(n) ? n : d; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function f2(v) { return (Math.round(v * 100) / 100).toFixed(2).replace(".", ","); }
-  function arr(a) { return Object.prototype.toString.call(a) === "[object Array]" ? a : []; }
-  var RAIZ3 = Math.sqrt(3);
-
-  /* correntes nominais usuais (série IEC 60898 / 60947) — escolha de disjuntor */
-  var IN = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63, 70, 80, 100, 125, 160, 200, 225, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600];
-  /* seções de cobre com resistência conhecida (eletabelas RESISTENCIA vai até 300) */
-  var SECOES = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
-  /* faixa magnética da NBR NM 60898 (múltiplos de In); usa-se o LIMITE SUPERIOR: é a corrente que garante o disparo instantâneo */
-  var CURVAS = { B: 5, C: 10, D: 20 };
-  var METODOS = { A1: "A1 — condutor isolado em eletroduto em parede isolante", A2: "A2 — cabo multipolar em eletroduto em parede isolante",
-    B1: "B1 — condutor isolado em eletroduto (embutido ou aparente)", B2: "B2 — cabo multipolar em eletroduto", C: "C — cabo sobre parede ou bandeja não perfurada",
-    D: "D — enterrado em eletroduto", E: "E — cabo multipolar em bandeja perfurada ou leito", F: "F — cabos unipolares em bandeja perfurada ou leito" };
-  /* queda máxima do ponto de entrega ao ponto de utilização (6.2.7.1) */
-  var LIMITE_TOTAL = { publica: 5, propria: 7 };
-  /* ⚠ fator de tensão da IEC 60909-0 em baixa tensão, o mesmo do js/qibeletrica.js: 1,05 na Icc máxima (o que o disjuntor interrompe) e
-     0,95 na mínima (a que tem de fazer o disjuntor disparar). Sem eles as duas contas saíam 5 % do lado inseguro. */
-  var C_MAX = 1.05, C_MIN = 0.95;
-  /* início da faixa magnética (múltiplos de In): a partida do motor acima disto PODE desarmar o disjuntor */
-  var MAG_MIN = { B: 3, C: 5, D: 10 };
-  /* solo ≠ 20 °C, PVC (NBR 5410 Tabela 40, parte do solo): 10, 30, 50 e 60 °C lidos no guia de dimensionamento da Prysmian (Tabela 11);
-     as demais são as da mesma série da IEC 60364-5-52, e todas batem com √((70 − θ)/50) */
-  var TSOLO = [[10, 1.10], [15, 1.05], [20, 1.00], [25, 0.95], [30, 0.89], [35, 0.84], [40, 0.77], [45, 0.71], [50, 0.63], [55, 0.55], [60, 0.45]];
-  function fatorSolo(t) { for (var i = 0; i < TSOLO.length; i++) if (TSOLO[i][0] >= t - 1e-9) return TSOLO[i][1]; return null; }
-  /* fase, neutro e carga trifásica com 3ª harmônica acima de 15 %: o neutro aquece junto (4 condutores carregados) — 6.2.5.6.1 */
-  var F_HARM = 0.86;
-  var HARM = { nao: 1, h15: F_HARM, h33: F_HARM };
-  var K_PVC = 115;   /* NBR 5410 5.3.5.5.2 / Tabela 30: cobre, PVC, até 300 mm² (70 → 160 °C) */
-
-  var PADRAO = { uso: "forca", potUn: "kW", fp: 0.92, rend: 1, fd: 1, sistema: "3FN", V: 220, ref: "B1", temp: 30, nAgrup: 1, L: 20,
-    quedaMax: 4, quedaMontante: 0, origem: "propria", x: 0.10, curva: "C", tTermico: 0, i2t: 0, ipIn: 7, cosPartida: 0.3, secao: 0, harm: "nao" };
-
-  function normalizar(e) {
-    var o = {}; Object.keys(PADRAO).forEach(function (k) { o[k] = PADRAO[k]; });
-    Object.keys(e || {}).forEach(function (k) { if (e[k] !== "" && e[k] != null) o[k] = e[k]; });
-    ["pot", "fp", "rend", "fd", "V", "temp", "nAgrup", "L", "quedaMax", "quedaMontante", "x", "iccOrig", "icn", "tTermico", "i2t", "ipIn", "cosPartida", "secao", "quedaTotalMax", "zLaco", "quedaMontantePartida"].forEach(function (k) { if (o[k] != null) o[k] = num(o[k], k === "iccOrig" || k === "icn" || k === "pot" || k === "quedaTotalMax" || k === "zLaco" || k === "quedaMontantePartida" ? null : PADRAO[k]); });
-    return o;
-  }
-  /* tensão de linha e fase-neutro do sistema informado (V = fase-neutro no FN; V de linha no FF e nos trifásicos) */
-  function tensoes(e) {
-    if (e.sistema === "FN") return { V: e.V, VFN: e.V, VLL: e.V * RAIZ3, fases: 1 };
-    var f = e.sistema === "FF" ? 2 : 3;
-    return { V: e.V, VFN: e.V / RAIZ3, VLL: e.V, fases: f };
-  }
-  /* corrente de projeto: a potência em kW/cv é a ÚTIL (motor: eixo); o rendimento só vale para motor */
-  function correntes(e) {
-    var t = tensoes(e), eta = e.uso === "motor" ? e.rend : 1, S;
-    if (e.potUn === "A") S = e.pot * (e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 * t.V : t.V) / 1000;
-    else if (e.potUn === "kVA") S = e.pot;
-    else S = (e.potUn === "cv" ? 0.7355 * e.pot : e.pot) / (e.fp * eta);
-    var In = S * 1000 / (e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 * t.V : t.V);
-    return { S_kVA: S, Inom: In, Ib: In * e.fd, t: t };
-  }
-  function carregados(e) { return e.sistema === "3F" || e.sistema === "3FN" ? 3 : 2; }
-  function iz(ref, nc, S) { var T = TB(); return ref === "E" || ref === "F" ? T.izEFG(ref, nc, S) : T.iz(ref, nc, S); }
-  function r20min(S) { var r = TB().rCurto(S); return r ? r.min20 : null; }
-  /* impedância da origem (mΩ → Ω) a partir da Icc trifásica; tratada como reatância (premissa) */
-  function zOrigem(VLL, iccKA) { return iccKA > 0 ? VLL / (RAIZ3 * iccKA * 1000) : null; }
-
-  /* curto-circuito de um trecho: máxima trifásica no fim (R a 20 °C) e mínima fase-terra/neutro no fim (R a 70 °C, soma em módulo).
-     ⚠ zLaco (Ω) = laço fase-terra já existente a montante (rede + fase e PE do alimentador). A impedância tirada da Icc trifásica do
-     quadro não tem o PE do alimentador: com ela só, o quadro com alimentador longo e fino dizia que o disjuntor disparava no fim do
-     circuito quando não disparava. */
-  function curto(e, S, n) {
-    var t = tensoes(e), Zo = zOrigem(t.VLL, e.iccOrig); if (Zo == null) return null;
-    var L = e.L / 1000, T = TB(), pe = T.secaoPE(S);
-    var Rmax = r20min(S) * L / n, Xc = e.x * L / n;
-    var icc3 = C_MAX * (t.VLL / RAIZ3) / Math.sqrt(Rmax * Rmax + Math.pow(C_MAX * Zo + Xc, 2)) / 1000;
-    var Zf = Math.sqrt(Math.pow(T.r70(S) * L / n, 2) + Xc * Xc), Zpe = Math.sqrt(Math.pow(T.r70(pe) * L / n, 2) + Xc * Xc);
-    var Zm = e.zLaco > 0 ? e.zLaco : Zo, iccMin = C_MIN * t.VFN / (Zm + Zf + Zpe) / 1000;
-    return { icc3: icc3, iccMin: iccMin, zLaco: Zm + Zf + Zpe };
-  }
-  /* seção mínima para o curto (k²S² ≥ I²t). ⚠ A conta Icc²·t só vale de 0,1 s a 5 s. Disjuntor com disparo instantâneo abre
-     em milissegundos e LIMITA a corrente: quem manda é a energia passante do catálogo. Sem ela, devolve null (não conferido) —
-     adotar 0,1 s reprovava o cabo de 4 mm² de um chuveiro com 5 kA, o que está errado. */
-  function secaoCurto(iccKA, t, i2t, n) {
-    if (i2t > 0) return Math.sqrt(i2t) / K_PVC / n;
-    if (t >= 0.1) return iccKA * 1000 * Math.sqrt(t) / K_PVC / n;
-    return null;
-  }
-  function origemCurto(t, i2t) { return i2t > 0 ? "energia passante " + Math.round(i2t) + " A²s (catálogo)" : "t = " + f2(t) + " s (tempo de atuação informado)"; }
-  function semEnergia(S) { return "energia passante do disjuntor não informada: o cabo de " + String(S).replace(".", ",") + " mm² suporta k²S² = " + Math.round(K_PVC * K_PVC * S * S) + " A²s — conferir no catálogo que o disjuntor deixa passar menos"; }
-  function queda(e, S, n, I, cos) {
-    var T = TB(), sen = Math.sqrt(Math.max(0, 1 - cos * cos)), k = e.sistema === "3F" || e.sistema === "3FN" ? RAIZ3 : 2;
-    var t = tensoes(e);
-    return k * I * (e.L / 1000) * (T.r70(S) * cos + e.x * sen) / n / t.V * 100;
-  }
-  function secaoMinima(e) { var T = TB(); return e.uso === "luz" ? T.T47.iluminacao : T.T47.forca; }
-  /* avalia uma opção (seção, cabos em paralelo) sem escolher nada */
-  function avaliar(e, c, S, n) {
-    var T = TB(), nc = carregados(e), z0 = iz(e.ref, nc, S); if (z0 == null) return null;
-    var ft = e.ref === "D" ? fatorSolo(e.temp) : T.fatorTemperatura(e.temp); if (ft == null) return null;
-    /* cada cabo em paralelo conta como mais um circuito no agrupamento (lado conservador) */
-    var fa = T.fatorAgrupamento(e.nAgrup * n), fh = carregados(e) === 3 && e.sistema === "3FN" ? (HARM[e.harm] || 1) : 1, izc = z0 * ft * fa * fh * n;
-    var In = null; for (var i = 0; i < IN.length; i++) if (IN[i] >= c.Ib - 1e-9) { In = IN[i]; break; }
-    var dv = queda(e, S, n, c.Ib, e.fp), dvT = dv + e.quedaMontante;
-    /* ⚠ 10 % é nos TERMINAIS do dispositivo de partida, desde a origem da instalação: a queda a montante entra na soma */
-    var dvP = e.uso === "motor" ? queda(e, S, n, e.ipIn * c.Inom, e.cosPartida) + (e.quedaMontantePartida != null ? e.quedaMontantePartida : e.quedaMontante) : null;
-    var st = e.iccOrig > 0 ? secaoCurto(e.iccOrig, e.tTermico, e.i2t, n) : null;
-    var cc = curto(e, S, n);
-    return { S: S, n: n, iz: z0, ft: ft, fa: fa, fh: fh, izc: izc, In: In, dv: dv, dvTotal: dvT, dvPartida: dvP, sTerm: st, cc: cc };
-  }
-  function limiteTotal(e) { return e.quedaTotalMax > 0 ? e.quedaTotalMax : (LIMITE_TOTAL[e.origem] || 5); }
-  /* ⚠ circuito terminal nunca passa de 4 % (6.2.7.2), mesmo que se peça mais; só o alimentador de quadro usa o limite informado */
-  function limiteTrecho(e) { return e.uso === "alimentador" ? e.quedaMax : Math.min(e.quedaMax, TB().QUEDA.terminal_pct); }
-  function atende(e, c, a) {
-    return a && a.In != null && a.In <= a.izc + 1e-9 && a.S >= secaoMinima(e) - 1e-9 && a.dv <= limiteTrecho(e) + 1e-9 && a.dvTotal <= limiteTotal(e) + 1e-9 &&
-      (a.dvPartida == null || a.dvPartida <= 10 + 1e-9) && (a.sTerm == null || a.S >= a.sTerm - 1e-9);
-  }
-  function escolher(e, c) {
-    var n, i, a, ultimo = null;
-    var forcada = num(e.secao, 0);
-    for (n = 1; n <= 6; n++) {
-      for (i = 0; i < SECOES.length; i++) {
-        var S = SECOES[i];
-        if (forcada > 0 && S !== forcada) continue;
-        if (n > 1 && S < 50) continue;   /* critério RA: cabos em paralelo só a partir de 50 mm² */
-        a = avaliar(e, c, S, n); if (!a) continue;
-        ultimo = a;
-        if (atende(e, c, a)) return a;
-      }
-      if (forcada > 0) break;
-    }
-    return ultimo;
-  }
-
-  function invalidoSe(e) {
-    if (!(e.pot > 0)) return "Informe a potência (ou a corrente) da carga.";
-    if (!(e.V > 0)) return "Informe a tensão.";
-    if (!(e.fp > 0 && e.fp <= 1)) return "Fator de potência deve estar entre 0 e 1.";
-    if (!(e.rend > 0 && e.rend <= 1)) return "Rendimento deve estar entre 0 e 1.";
-    if (!(e.fd > 0 && e.fd <= 1)) return "Fator de demanda deve estar entre 0 e 1.";
-    if (!(e.L >= 0)) return "Comprimento inválido.";
-    if (!METODOS[e.ref]) return "Método de instalação não reconhecido.";
-    if (e.tTermico > 5) return "Tempo de atuação acima de 5 s: a conta de suportabilidade do cabo (k²S²) só vale até 5 s.";
-    if (!(e.quedaMontante >= 0)) return "Queda a montante inválida.";
-    if (!(e.nAgrup >= 1)) return "O número de circuitos agrupados começa em 1.";
-    return "";
-  }
-
-  function calcular(entrada) {
-    var T = TB(), NativCalc = NC(), e = normalizar(entrada);
-    var m = invalidoSe(e); if (m) return NativCalc.invalido("ele-alim", m);
-    var c = correntes(e);
-    if (c.Ib > IN[IN.length - 1]) return NativCalc.invalido("ele-alim", "Corrente de projeto de " + f2(c.Ib) + " A, acima do maior disjuntor da série (" + IN[IN.length - 1] + " A): divida a carga em mais de um alimentador.");
-    var a = escolher(e, c);
-    if (!a) return NativCalc.invalido("ele-alim", "Sem capacidade de condução tabelada para este método com esta temperatura (PVC vale até 60 °C).");
-    var R = NativCalc.novo("ele-alim");
-    var cit = function (it) { return T.n5410(it); };
-    R.premissa("Carga", r2(c.S_kVA) + " kVA; corrente nominal " + f2(c.Inom) + " A" + (e.fd < 1 ? "; fator de demanda " + f2(e.fd) : ""), "");
-    R.premissa("Sistema", e.sistema + " " + (e.sistema === "FN" ? e.V + " V fase-neutro" : e.V + " V") + "; fp " + f2(e.fp) + (e.uso === "motor" ? "; rendimento " + f2(e.rend) : ""), "");
-    R.premissa("Instalação", METODOS[e.ref] + "; " + e.temp + " °C" + (e.ref === "D" ? " no solo" : "") + "; " + (e.nAgrup === 1 ? "1 circuito" : e.nAgrup + " circuitos agrupados") + "; " + f2(e.L) + " m", cit("Tabelas 33, 40 e 42"));
-    R.premissa("Cabo", "cobre, PVC 70 °C (750 V ou 0,6/1 kV)", cit("Tabelas 36 e 38"));
-    R.premissa("Reatância do cabo", f2(e.x) + " Ω/km (valor usual — conferir no catálogo do cabo)", "");
-    R.ver("Disjuntor ≥ corrente de projeto", c.Ib, a.In, "A", { norma: cit("5.3.4.1 a)") });
-    R.ver("Disjuntor ≤ capacidade do cabo (corrigida)", a.In, r2(a.izc), "A", { norma: cit("5.3.4.1 a)"), obs: "Iz " + a.iz + " A × fator temperatura " + f2(a.ft) + " × agrupamento " + f2(a.fa) + (a.fh < 1 ? " × neutro carregado " + f2(a.fh) : "") + (a.n > 1 ? " × " + a.n + " cabos por fase" : "") });
-    R.ver("Seção mínima", secaoMinima(e), a.S, "mm²", { norma: cit("Tabela 47") });
-    R.ver("Queda de tensão no trecho", r2(a.dv), limiteTrecho(e), "%", { norma: cit("6.2.7.2"), obs: e.uso === "alimentador" ? "critério do trecho" : "circuito terminal: nunca acima de 4 %" });
-    R.ver("Queda acumulada desde o ponto de entrega", r2(a.dvTotal), limiteTotal(e), "%", { norma: cit("6.2.7.1"), obs: f2(e.quedaMontante) + " % a montante; limite " + (e.quedaTotalMax > 0 ? "informado" : (e.origem === "propria" ? "7 % (transformador próprio)" : "5 % (rede pública)")) });
-    if (a.dvPartida != null) R.ver("Queda de tensão na partida do motor", r2(a.dvPartida), 10, "%", { norma: cit("6.5.1.3.3"), obs: "Ip/In " + f2(e.ipIn) + "; fator de potência na partida " + f2(e.cosPartida) + "; inclui " + f2(e.quedaMontantePartida != null ? e.quedaMontantePartida : e.quedaMontante) + " % a montante" + (e.quedaMontantePartida != null ? " (com a corrente de partida no alimentador)" : " (em regime: na partida ela cresce — o Quadro de cargas faz essa conta)") });
-    if (e.uso === "motor" && a.In != null && e.ipIn * c.Inom > MAG_MIN[e.curva] * a.In) R.aviso("Partida de " + f2(e.ipIn * c.Inom) + " A dentro da faixa magnética do disjuntor (curva " + e.curva + ", a partir de " + f2(MAG_MIN[e.curva] * a.In) + " A): pode desarmar ao ligar. Usar curva D, disjuntor-motor ou partida suave.");
-    if (e.iccOrig > 0) {
-      if (e.icn > 0) R.ver("Capacidade de interrupção do disjuntor", r2(e.iccOrig), e.icn, "kA", { norma: cit("5.3.5.5.1") });
-      else R.pendencia("Informe a capacidade de interrupção (Icn/Icu) do disjuntor para conferir contra " + f2(e.iccOrig) + " kA.");
-      if (a.sTerm != null) R.ver("Seção mínima para o curto (k²S² ≥ I²t)", r2(a.sTerm), a.S, "mm²", { norma: cit("5.3.5.5.2"), obs: "k = " + K_PVC + "; " + origemCurto(e.tTermico, e.i2t) });
-      else R.pendencia("Cabo no curto: " + semEnergia(a.S) + ".");
-      if (a.In != null) R.ver("Disparo magnético no curto mínimo (fim do circuito)", CURVAS[e.curva] * a.In, r2(a.cc.iccMin * 1000), "A", { norma: cit("5.1.2.2.4"), soAviso: true, obs: "curva " + e.curva + " (" + CURVAS[e.curva] + " × In); se não atender, conferir o tempo de seccionamento ou usar DR" });
-    } else R.pendencia("Corrente de curto-circuito no ponto de origem não informada: capacidade de interrupção, suportabilidade do cabo e disparo não conferidos.");
-    if (e.ref === "D") R.aviso("Enterrado: a temperatura informada vale como a do SOLO (referência 20 °C); solo com resistividade térmica de 2,5 K·m/W; o fator de agrupamento usado é o de feixe, mais severo que o de eletrodutos enterrados.");
-    if ((e.ref === "E" || e.ref === "F") && e.nAgrup > 1) R.aviso("Bandeja com vários circuitos: usado o fator de feixe (Tabela 42, ref. 1), mais severo que os fatores de bandeja.");
-    if (a.n > 1) R.aviso("Cabos em paralelo: mesma seção, mesmo comprimento e mesmo trajeto em todas as fases; cada cabo com a mesma quantidade no neutro e no PE (" + cit("6.2.5.7") + ").");
-    if (e.sistema === "3FN" && e.harm === "h33") R.pendencia("Terceira harmônica acima de 33 %: a corrente do neutro passa da de fase — calcular a seção do neutro (" + cit("6.2.6.2") + "); aqui o neutro saiu igual à fase.");
-    else if (e.sistema === "3FN" && a.fh === 1) R.aviso("Neutro igual à fase e carga com até 15 % de terceira harmônica. Com muito LED, informática ou inversor, informe a faixa de harmônica: a capacidade do cabo cai para 86 % (" + cit("6.2.5.6.1") + ").");
-    var pe = T.secaoPE(a.S);
-    R.premissa("Condutor de proteção", a.n + " × " + f2(pe) + " mm²", cit("Tabela 58"));
-    return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, Ib: c.Ib, S_kVA: c.S_kVA, secao: a.S, nCabos: a.n, In: a.In, izc: a.izc, dv: a.dv, dvTotal: a.dvTotal, dvPartida: a.dvPartida, pe: pe,
-      neutro: e.sistema === "FF" || e.sistema === "3F" ? 0 : a.S, iccFim: a.cc ? a.cc.icc3 : null, iccMin: a.cc ? a.cc.iccMin : null, zLaco: a.cc ? a.cc.zLaco : null, sTermica: a.sTerm,
-      condutores: descreverCabos(e, a, pe) });
-  }
-  function descreverCabos(e, a, pe) {
-    var fn = e.sistema === "FN" ? "F+N" : (e.sistema === "FF" ? "2F" : (e.sistema === "3F" ? "3F" : "3F+N"));
-    return (a.n > 1 ? a.n + " × (" : "") + fn + " " + String(a.S).replace(".", ",") + " mm² + PE " + String(pe).replace(".", ",") + " mm²" + (a.n > 1 ? ")" : "");
-  }
-
-  /* --------------------------------------------------------------- QUADRO COM ALIMENTADORES
-     e = { itens:[entrada de circuito + nome, sistema], alim:{ L, ref, temp, nAgrup, fd, quedaMax, curva, icn, tTermico }, V (linha), origem, iccOrig, fdGeral, quedaTotalMax } */
-  function quadro(e) {
-    var NativCalc = NC(), itens = arr(e && e.itens);
-    if (!itens.length) return NativCalc.invalido("ele-quadro", "Adicione ao menos um circuito à lista do quadro.");
-    var V = num(e.V, 220), VFN = V / RAIZ3, al = e.alim || {};
-    var fases = { A: 0, B: 0, C: 0 }, ordem = itens.map(function (it, i) { var n = normalizar(it); n.V = n.sistema === "FN" ? VFN : V; return { it: it, e: n, i: i, c: correntes(n) }; });
-    var erro = ""; ordem.forEach(function (o) { var m = invalidoSe(o.e); if (m && !erro) erro = (o.it.nome || "Circuito " + (o.i + 1)) + ": " + m; });
-    if (erro) return NativCalc.invalido("ele-quadro", erro);
-    /* divide as cargas monofásicas e bifásicas pelas fases (maior primeiro na fase mais leve) */
-    ordem.slice().sort(function (a, b) { return b.c.S_kVA * b.e.fd - a.c.S_kVA * a.e.fd; }).forEach(function (o) {
-      var S = o.c.S_kVA * o.e.fd, L = ["A", "B", "C"].sort(function (x, y) { return fases[x] - fases[y] || (x < y ? -1 : 1); });
-      if (o.e.sistema === "FN") { o.fases = L[0]; fases[L[0]] += S; }
-      else if (o.e.sistema === "FF") { o.fases = [L[0], L[1]].sort().join(""); fases[L[0]] += S / 2; fases[L[1]] += S / 2; }
-      else { o.fases = "ABC"; ["A", "B", "C"].forEach(function (f) { fases[f] += S / 3; }); }
-    });
-    var fdG = num(e.fdGeral, 1); if (!(fdG > 0 && fdG <= 1)) return NativCalc.invalido("ele-quadro", "Fator de demanda geral deve estar entre 0 e 1.");
-    /* ⚠ a corrente de cada fase é a soma VETORIAL. A carga fase-fase puxa S/VLL nas DUAS fases, a ±30° da fase-neutro: em kVA por fase isso
-       é S/√3 (0,577·S), não S/2. Com a metade, um quadro com um chuveiro ou máquina 2F de um lado só saía com o alimentador até 15 % menor.
-       Três cargas 2F iguais (AB, BC, CA) dão o mesmo S por fase das duas contas. */
-    var corr = {};
-    ["A", "B", "C"].forEach(function (f) {
-      var re = 0, im = 0;
-      ordem.forEach(function (o) {
-        if (o.fases.indexOf(f) < 0) return;
-        var S = o.c.S_kVA * o.e.fd, m = o.fases.length === 1 ? S : (o.fases.length === 2 ? S / RAIZ3 : S / 3), ang = -Math.acos(o.e.fp);
-        if (o.fases.length === 2) ang += (({ A: "B", B: "C", C: "A" })[f] === o.fases.replace(f, "") ? 1 : -1) * Math.PI / 6;
-        re += m * Math.cos(ang); im += m * Math.sin(ang);
-      });
-      corr[f] = Math.sqrt(re * re + im * im);
-    });
-    var maxF = Math.max(corr.A, corr.B, corr.C), somaS = fases.A + fases.B + fases.C;
-    var sAlim = 3 * maxF * fdG;   /* o alimentador é dimensionado pela fase mais carregada */
-    var fpMed = ordem.reduce(function (s, o) { return s + o.c.S_kVA * o.e.fd * o.e.fp; }, 0) / Math.max(somaS, 1e-9);
-    var ea = { uso: "alimentador", pot: sAlim, potUn: "kVA", fp: r2(fpMed), sistema: "3FN", V: V, ref: al.ref || "B1", temp: al.temp, nAgrup: al.nAgrup, L: al.L, quedaMax: al.quedaMax != null && al.quedaMax !== "" ? al.quedaMax : 2,
-      quedaMontante: 0, origem: e.origem || "propria", quedaTotalMax: e.quedaTotalMax, iccOrig: e.iccOrig, icn: al.icn, curva: al.curva, tTermico: al.tTermico, i2t: al.i2t, x: al.x, secao: al.secao, harm: al.harm };
-    var alim = calcular(ea); if (!alim.ok) return alim;
-    var iccQ = alim.iccFim;
-    var R = NativCalc.novo("ele-quadro");
-    var res = ordem.map(function (o) {
-      var ei = {}; Object.keys(o.it).forEach(function (k) { ei[k] = o.it[k]; });
-      ei.V = o.e.V; ei.quedaMontante = alim.dvTotal; ei.origem = e.origem || "propria"; ei.quedaTotalMax = e.quedaTotalMax;
-      if (iccQ != null) { ei.iccOrig = r2(iccQ); ei.zLaco = alim.zLaco; }
-      /* na partida o alimentador leva a corrente do quadro MAIS o acréscimo da partida */
-      if (o.e.uso === "motor") ei.quedaMontantePartida = alim.dvTotal + queda({ sistema: o.e.sistema, V: o.e.V, L: alim.e.L, x: alim.e.x }, alim.secao, alim.nCabos, (Math.max(1, o.e.ipIn) - 1) * o.c.Inom, o.e.cosPartida);
-      if (!(num(ei.i2t, 0) > 0)) ei.i2t = e.i2t;
-      var r = calcular(ei); return { nome: o.it.nome || "Circuito " + (o.i + 1), fases: o.fases, r: r };
-    });
-    /* as verificações do quadro: cada circuito vira uma linha-resumo com o pior caso dele */
-    alim.verificacoes.forEach(function (v) { var u = {}; Object.keys(v).forEach(function (k) { u[k] = v[k]; }); R.ver("Alimentador: " + v.nome, v.solicitante, v.resistente, v.unidade, { norma: u.norma, obs: u.obs, sit: u.sit, razao: u.razao }); });
-    var semI2t = [];
-    res.forEach(function (x) {
-      if (!x.r.ok) { R.pendencia(x.nome + ": " + x.r.motivo); return; }
-      var pior = null;
-      x.r.verificacoes.forEach(function (v) { var peso = v.sit === "falha" ? 3 : (v.sit === "atencao" ? 2 : 1); var raz = v.razao == null ? 0 : v.razao; if (!pior || peso > pior.p || (peso === pior.p && raz > pior.raz)) pior = { p: peso, raz: raz, v: v }; });
-      R.ver(x.nome + " — " + x.r.condutores + ", " + x.r.In + " A: " + pior.v.nome.toLowerCase(), pior.v.solicitante, pior.v.resistente, pior.v.unidade, { norma: pior.v.norma, sit: pior.v.sit, razao: pior.v.razao, obs: "fase(s) " + x.fases });
-      x.r.pendencias.forEach(function (p) { if (/^Cabo no curto/.test(p)) semI2t.push(x.r.secao); else if (!/curto-circuito no ponto de origem/.test(p)) R.pendencia(x.nome + ": " + p); });
-    });
-    if (semI2t.length) R.pendencia("Cabos dos circuitos no curto: " + semEnergia(Math.min.apply(null, semI2t)) + " (vale para o menor cabo da lista).");
-    var maiorF = Math.max(fases.A, fases.B, fases.C), deseq = maiorF > 0 ? (maiorF - Math.min(fases.A, fases.B, fases.C)) / maiorF * 100 : 0;
-    R.premissa("Demanda", "soma " + f2(somaS) + " kVA; fator de demanda geral " + f2(fdG) + "; alimentador pela fase mais carregada (" + f2(sAlim) + " kVA)", "");
-    R.premissa("Fases", "A " + f2(fases.A) + " kVA; B " + f2(fases.B) + " kVA; C " + f2(fases.C) + " kVA (desequilíbrio " + f2(deseq) + " %)", TB().n5410("4.2.5.6"));
-    if (iccQ != null) R.premissa("Curto-circuito no quadro", f2(iccQ) + " kA (trifásico, após o alimentador)", "");
-    else R.pendencia("Informe a corrente de curto-circuito no ponto de entrega para conferir os disjuntores.");
-    if (deseq > 15) R.aviso("Desequilíbrio entre fases de " + f2(deseq) + " %: redistribua as cargas monofásicas (critério RA: até 15 %).");
-    alim.avisos.forEach(function (a) { R.aviso("Alimentador: " + a); });
-    /* ⚠ as pendências do alimentador sumiam: sem a capacidade de interrupção do GERAL o quadro podia sair verde */
-    alim.pendencias.forEach(function (p) { if (!/ponto de origem não informada/.test(p)) R.pendencia("Alimentador: " + p); });
-    return R.fechar({ assinatura: NativCalc.assinatura(e), e: e, alimentador: alim, itens: res, fases: fases, fasesCorrente_kVA: corr, demanda_kVA: sAlim, iccQuadro: iccQ, V: V });
-  }
-
-  /* --------------------------------------------------------------- CURTO-CIRCUITO DOS CIRCUITOS DO MODELO
-     o = { analise: EleCircuitos.analisar(...), iccEntrada (kA no ponto de entrega), icnGeral, icn (terminais), curva, tTermico } */
-  function conferirModelo(o) {
-    var NativCalc = NC(), T = TB(), A = o && o.analise;
-    if (!A || !A.ok) return NativCalc.invalido("ele-curto", (A && A.motivo) || "Não há circuitos no modelo: lance os pontos e rode o \"Circuitos e quadro\".");
-    var icc0 = num(o.iccEntrada, null); if (!(icc0 > 0)) return NativCalc.invalido("ele-curto", "Informe a corrente de curto-circuito no ponto de entrega (a concessionária fornece; kA).");
-    var C = A.criterios, VFN = C.tensaoFN.valor, VLL = C.tensaoFF.valor, curva = CURVAS[o.curva] ? o.curva : "C", t = num(o.tTermico, 0), i2t = num(o.i2t, 0), i2tG = num(o.i2tGeral, 0), x = num(o.x, 0.10);
-    var al = A.alimentador || {}, Zo = zOrigem(VLL, icc0), R = NativCalc.novo("ele-curto");
-    if (!al.secao) R.pendencia("O alimentador não tem seção calculada: o curto no quadro foi tomado igual ao do ponto de entrega (lado conservador para os disjuntores).");
-    var La = al.secao ? al.comprimento / 1000 : 0;
-    var rAl = al.secao ? r20min(al.secao) * La : 0, xAl = x * La;
-    var iccQ = al.secao ? C_MAX * (VLL / RAIZ3) / Math.sqrt(rAl * rAl + Math.pow(C_MAX * Zo + xAl, 2)) / 1000 : icc0;
-    if (al.secao) {
-      var st = secaoCurto(icc0, t, i2tG, 1);
-      if (st != null) R.ver("Alimentador: seção para o curto", r2(st), al.secao, "mm²", { norma: T.n5410("5.3.5.5.2"), obs: "k = " + K_PVC + "; " + origemCurto(t, i2tG) });
-      else R.pendencia("Alimentador no curto: " + semEnergia(al.secao) + ".");
-    }
-    var icnG = num(o.icnGeral, null);
-    if (icnG > 0) R.ver("Disjuntor geral: capacidade de interrupção", r2(iccQ), icnG, "kA", { norma: T.n5410("5.3.5.5.1") });
-    else R.pendencia("Informe a capacidade de interrupção do disjuntor geral (no quadro: " + f2(iccQ) + " kA).");
-    var icn = num(o.icn, null), linhas = [], menor = null;
-    if (!(icn > 0)) R.pendencia("Informe a capacidade de interrupção dos disjuntores dos circuitos.");
-    arr(A.circuitos).forEach(function (c) {
-      var S = c.dim && c.dim.secao, In = c.dim && c.dim.In; if (!S || !In) { R.pendencia(c.id + ": sem seção ou disjuntor."); return; }
-      var L = num(c.Lmax, 0) / 1000, pe = c.dim.pe || T.secaoPE(S);
-      var Zf = Math.sqrt(Math.pow(T.r70(S) * L, 2) + Math.pow(x * L, 2)), Zpe = Math.sqrt(Math.pow(T.r70(pe) * L, 2) + Math.pow(x * L, 2));
-      var ZaF = al.secao ? Math.sqrt(Math.pow(T.r70(al.secao) * La, 2) + xAl * xAl) : 0;
-      var iccMin = C_MIN * VFN / (Zo + ZaF + (al.pe ? Math.sqrt(Math.pow(T.r70(al.pe) * La, 2) + xAl * xAl) : ZaF) + Zf + Zpe) / 1000;
-      var st2 = secaoCurto(iccQ, t, i2t, 1);
-      var rot = c.id + " (" + c.nome + ")";
-      if (icn > 0) R.ver(rot + ": capacidade de interrupção", r2(iccQ), icn, "kA", { norma: T.n5410("5.3.5.5.1") });
-      if (st2 != null) R.ver(rot + ": seção para o curto", r2(st2), S, "mm²", { norma: T.n5410("5.3.5.5.2"), obs: origemCurto(t, i2t) });
-      else menor = menor == null ? S : Math.min(menor, S);
-      R.ver(rot + ": disparo magnético no fim do circuito", CURVAS[curva] * In, r2(iccMin * 1000), "A", { norma: T.n5410("5.1.2.2.4"), soAviso: true, obs: "curva " + curva + "; " + f2(num(c.Lmax, 0)) + " m" });
-      linhas.push({ id: c.id, nome: c.nome, secao: S, In: In, L: num(c.Lmax, 0), iccMin: iccMin, ok: iccMin * 1000 >= CURVAS[curva] * In });
-    });
-    if (menor != null) R.pendencia("Cabos dos circuitos no curto: " + semEnergia(menor) + " (vale para o menor cabo).");
-    R.premissa("Curto no ponto de entrega", f2(icc0) + " kA (informado)", "");
-    R.premissa("Curto no quadro", f2(iccQ) + " kA (trifásico, após o alimentador de " + f2(al.comprimento || 0) + " m)", "");
-    R.premissa("Curto fase-terra na entrada", "impedância da rede tomada igual à do curto trifásico; se a concessionária informar o fase-terra e ele for menor, o disparo no fim dos circuitos tem de ser refeito", "");
-    R.premissa("Fator de tensão", "1,05 no curto máximo e 0,95 no mínimo", "IEC 60909-0");
-    R.premissa("Curva dos disjuntores", curva + " (disparo garantido em " + CURVAS[curva] + " × In)", "NBR NM 60898");
-    R.premissa("Reatância dos cabos", f2(x) + " Ω/km (valor usual — conferir)", "");
-    if (al.provisorio) R.aviso("O comprimento do alimentador é o provisório: informe o real no \"Circuitos e quadro\".");
-    return R.fechar({ assinatura: NativCalc.assinatura([o.iccEntrada, o.icnGeral, o.icn, o.curva, o.tTermico, o.i2t, o.i2tGeral, linhas]), iccEntrada: icc0, iccQuadro: iccQ, linhas: linhas, curva: curva });
-  }
-
-  /* --------------------------------------------------------------- CORREÇÃO DO FATOR DE POTÊNCIA
-     Qc = P (tan φ1 − tan φ2); ordem de ressonância com o transformador h = √(Scc / Qc), Scc = S_trafo / z */
-  var PASSOS = [2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40, 50, 60, 75, 80, 90, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
-  function capacitor(e) {
-    var NativCalc = NC(), P = num(e.P, null), f1 = num(e.fp1, null), f2a = num(e.fpAlvo, 0.95), V = num(e.V, 380), S = num(e.trafo, null), z = num(e.z, null);
-    if (!(P > 0)) return NativCalc.invalido("ele-capacitor", "Informe a potência ativa (kW) da instalação.");
-    if (!(f1 > 0 && f1 < 1)) return NativCalc.invalido("ele-capacitor", "Informe o fator de potência atual (entre 0 e 1).");
-    if (!(f2a > 0 && f2a <= 1) || f2a < f1) return NativCalc.invalido("ele-capacitor", "O fator de potência desejado deve ser maior que o atual e no máximo 1.");
-    var R = NativCalc.novo("ele-capacitor");
-    var tan = function (c) { return Math.tan(Math.acos(c)); };
-    var qMin = P * (tan(f1) - tan(f2a)), banco = null;
-    for (var i = 0; i < PASSOS.length; i++) if (PASSOS[i] >= qMin - 1e-9) { banco = PASSOS[i]; break; }
-    if (banco == null) return NativCalc.invalido("ele-capacitor", "Banco acima de 1.000 kvar: dividir em mais de um ponto de correção.");
-    var Q1 = P * tan(f1), Q2 = Q1 - banco, fpFinal = P / Math.sqrt(P * P + Q2 * Q2);
-    var Ic = banco * 1000 / (RAIZ3 * V), Icab = 1.35 * Ic, In = null;
-    for (i = 0; i < IN.length; i++) if (IN[i] >= Icab - 1e-9) { In = IN[i]; break; }
-    R.ver("Fator de potência obtido", 0.92, r2(fpFinal * 1000) / 1000, "", { norma: "ANEEL, REN 1000/2021", item: "fator de potência de referência 0,92", obs: "com " + banco + " kvar" });
-    if (Q2 < 0) R.ver("Sem excesso de capacitivo", banco, r2(Q1), "kvar", { soAviso: true, obs: "o banco passa a carga reativa: use estágios automáticos" });
-    var h = null;
-    if (S > 0 && z > 0) {
-      h = Math.sqrt((S / (z / 100)) / banco);
-      var perto = [3, 5, 7, 11, 13].filter(function (k) { return Math.abs(h - k) < 0.5; })[0];
-      R.ver("Ressonância longe das harmônicas (3, 5, 7, 11, 13)", perto ? 1 : 0, perto ? 0.5 : 1, "", { soAviso: true, obs: "ordem de ressonância " + f2(h) + (perto ? " — perto da " + perto + "ª: usar reatores de dessintonia" : "") });
-    } else R.pendencia("Informe o transformador (kVA e Z%) para calcular a ressonância.");
-    R.premissa("Potência ativa e fp atual", f2(P) + " kW; fp " + f2(f1), "");
-    R.premissa("Potência reativa a compensar", f2(qMin) + " kvar para fp " + f2(f2a) + " — banco comercial " + banco + " kvar", "Qc = P (tan φ1 − tan φ2)");
-    R.premissa("Corrente do banco", f2(Ic) + " A em " + V + " V; condutores e proteção para 135 % = " + f2(Icab) + " A" + (In ? " (disjuntor " + In + " A)" : ""), "critério RA (tolerância e harmônicas dos capacitores; conferir o manual do fabricante)");
-    R.aviso("Banco fixo só para carga constante; carga variável pede banco automático em estágios.");
-    return R.fechar({ assinatura: NativCalc.assinatura([P, f1, f2a, V, S, z]), qMin: qMin, banco: banco, fpFinal: fpFinal, Ic: Ic, In: In, ressonancia: h, P: P, fp1: f1, fpAlvo: f2a, Q1: Q1, Q2: Q2, V: V });
-  }
-
-  var EleAlim = { calcular: calcular, quadro: quadro, conferirModelo: conferirModelo, capacitor: capacitor, correntes: correntes, normalizar: normalizar,
-    IN: IN, SECOES: SECOES, CURVAS: CURVAS, METODOS: METODOS, fatorSolo: fatorSolo, PADRAO: PADRAO, K_PVC: K_PVC };
-  global.EleAlim = EleAlim;
-  if (typeof module !== "undefined" && module.exports) module.exports = EleAlim;
+/*RA:67f1529aab9397ab9d1657aa32aaf21f:50e33dd7b3c59104a9db0f68dd0944a5*/
+(function (a) {
+"use strict";
+function b(X, Y) { if (a[X]) return a[X]; if (typeof require === "function") { try { return require(Y); } catch (Z) { } } return null; }
+function c() { return b("EleTabelas", "./eletabelas.js"); }
+function d() { return b("NativCalc", "./nativcalc.js"); }
+function e(X, Y) { var Z = typeof X === "string" ? Number(X.trim().replace(",", ".")) : Number(X); return X != null && X !== "" && isFinite(Z) ? Z : Y; }
+function f(X) { return Math.round(X * 100) / 100; }
+function g(X) { return (Math.round(X * 100) / 100).toFixed(2).replace(".", ","); }
+function h(X) { return Object.prototype.toString.call(X) === "[object Array]" ? X : []; }
+var i = Math.sqrt(3);
+var j = [6, 10, 13, 16, 20, 25, 32, 40, 50, 63, 70, 80, 100, 125, 160, 200, 225, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600];
+var k = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+var l = { B: 5, C: 10, D: 20 };
+var m = { A1: "A1 — condutor isolado em eletroduto em parede isolante", A2: "A2 — cabo multipolar em eletroduto em parede isolante",
+B1: "B1 — condutor isolado em eletroduto (embutido ou aparente)", B2: "B2 — cabo multipolar em eletroduto", C: "C — cabo sobre parede ou bandeja não perfurada",
+D: "D — enterrado em eletroduto", E: "E — cabo multipolar em bandeja perfurada ou leito", F: "F — cabos unipolares em bandeja perfurada ou leito" };
+var n = { publica: 5, propria: 7 };
+var o = 1.05, p = 0.95;
+var q = { B: 3, C: 5, D: 10 };
+var r = [[10, 1.10], [15, 1.05], [20, 1.00], [25, 0.95], [30, 0.89], [35, 0.84], [40, 0.77], [45, 0.71], [50, 0.63], [55, 0.55], [60, 0.45]];
+function s(X) { for (var Y = 0; Y < r.length; Y++) if (r[Y][0] >= X - 1e-9) return r[Y][1]; return null; }
+var t = 0.86;
+var u = { nao: 1, h15: t, h33: t };
+var v = 115;
+var w = { uso: "forca", potUn: "kW", fp: 0.92, rend: 1, fd: 1, sistema: "3FN", V: 220, ref: "B1", temp: 30, nAgrup: 1, L: 20,
+quedaMax: 4, quedaMontante: 0, origem: "propria", x: 0.10, curva: "C", tTermico: 0, i2t: 0, ipIn: 7, cosPartida: 0.3, secao: 0, harm: "nao" };
+function x(X) {
+var Y = {}; Object.keys(w).forEach(function (Z) { Y[Z] = w[Z]; });
+Object.keys(X || {}).forEach(function (Z) { if (X[Z] !== "" && X[Z] != null) Y[Z] = X[Z]; });
+["pot", "fp", "rend", "fd", "V", "temp", "nAgrup", "L", "quedaMax", "quedaMontante", "x", "iccOrig", "icn", "tTermico", "i2t", "ipIn", "cosPartida", "secao", "quedaTotalMax", "zLaco", "quedaMontantePartida"].forEach(function (Z) { if (Y[Z] != null) Y[Z] = e(Y[Z], Z === "iccOrig" || Z === "icn" || Z === "pot" || Z === "quedaTotalMax" || Z === "zLaco" || Z === "quedaMontantePartida" ? null : w[Z]); });
+return Y;
+}
+function y(X) {
+if (X.sistema === "FN") return { V: X.V, VFN: X.V, VLL: X.V * i, fases: 1 };
+var Y = X.sistema === "FF" ? 2 : 3;
+return { V: X.V, VFN: X.V / i, VLL: X.V, fases: Y };
+}
+function z(X) {
+var Y = y(X), Z = X.uso === "motor" ? X.rend : 1, _;
+if (X.potUn === "A") _ = X.pot * (X.sistema === "3F" || X.sistema === "3FN" ? i * Y.V : Y.V) / 1000;
+else if (X.potUn === "kVA") _ = X.pot;
+else _ = (X.potUn === "cv" ? 0.7355 * X.pot : X.pot) / (X.fp * Z);
+var $ = _ * 1000 / (X.sistema === "3F" || X.sistema === "3FN" ? i * Y.V : Y.V);
+return { S_kVA: _, Inom: $, Ib: $ * X.fd, t: Y };
+}
+function A(X) { return X.sistema === "3F" || X.sistema === "3FN" ? 3 : 2; }
+function B(X, Y, Z) { var _ = c(); return X === "E" || X === "F" ? _.izEFG(X, Y, Z) : _.iz(X, Y, Z); }
+function C(X) { var Y = c().rCurto(X); return Y ? Y.min20 : null; }
+function D(X, Y) { return Y > 0 ? X / (i * Y * 1000) : null; }
+function E(X, Y, Z) {
+var _ = y(X), $ = D(_.VLL, X.iccOrig); if ($ == null) return null;
+var aa = X.L / 1000, ba = c(), ca = ba.secaoPE(Y);
+var da = C(Y) * aa / Z, ea = X.x * aa / Z;
+var fa = o * (_.VLL / i) / Math.sqrt(da * da + Math.pow(o * $ + ea, 2)) / 1000;
+var ga = Math.sqrt(Math.pow(ba.r70(Y) * aa / Z, 2) + ea * ea), ha = Math.sqrt(Math.pow(ba.r70(ca) * aa / Z, 2) + ea * ea);
+var ia = X.zLaco > 0 ? X.zLaco : $, ja = p * _.VFN / (ia + ga + ha) / 1000;
+return { icc3: fa, iccMin: ja, zLaco: ia + ga + ha };
+}
+function F(X, Y, Z, _) {
+if (Z > 0) return Math.sqrt(Z) / v / _;
+if (Y >= 0.1) return X * 1000 * Math.sqrt(Y) / v / _;
+return null;
+}
+function G(X, Y) { return Y > 0 ? "energia passante " + Math.round(Y) + " A²s (catálogo)" : "t = " + g(X) + " s (tempo de atuação informado)"; }
+function H(X) { return "energia passante do disjuntor não informada: o cabo de " + String(X).replace(".", ",") + " mm² suporta k²S² = " + Math.round(v * v * X * X) + " A²s — conferir no catálogo que o disjuntor deixa passar menos"; }
+function I(X, Y, Z, _, $) {
+var aa = c(), ba = Math.sqrt(Math.max(0, 1 - $ * $)), ca = X.sistema === "3F" || X.sistema === "3FN" ? i : 2;
+var da = y(X);
+return ca * _ * (X.L / 1000) * (aa.r70(Y) * $ + X.x * ba) / Z / da.V * 100;
+}
+function J(X) { var Y = c(); return X.uso === "luz" ? Y.T47.iluminacao : Y.T47.forca; }
+function K(X, Y, Z, _) {
+var $ = c(), aa = A(X), ba = B(X.ref, aa, Z); if (ba == null) return null;
+var ca = X.ref === "D" ? s(X.temp) : $.fatorTemperatura(X.temp); if (ca == null) return null;
+var da = $.fatorAgrupamento(X.nAgrup * _), ea = A(X) === 3 && X.sistema === "3FN" ? (u[X.harm] || 1) : 1, fa = ba * ca * da * ea * _;
+var ga = null; for (var ha = 0; ha < j.length; ha++) if (j[ha] >= Y.Ib - 1e-9) { ga = j[ha]; break; }
+var ia = I(X, Z, _, Y.Ib, X.fp), ja = ia + X.quedaMontante;
+var ka = X.uso === "motor" ? I(X, Z, _, X.ipIn * Y.Inom, X.cosPartida) + (X.quedaMontantePartida != null ? X.quedaMontantePartida : X.quedaMontante) : null;
+var la = X.iccOrig > 0 ? F(X.iccOrig, X.tTermico, X.i2t, _) : null;
+var ma = E(X, Z, _);
+return { S: Z, n: _, iz: ba, ft: ca, fa: da, fh: ea, izc: fa, In: ga, dv: ia, dvTotal: ja, dvPartida: ka, sTerm: la, cc: ma };
+}
+function L(X) { return X.quedaTotalMax > 0 ? X.quedaTotalMax : (n[X.origem] || 5); }
+function M(X) { return X.uso === "alimentador" ? X.quedaMax : Math.min(X.quedaMax, c().QUEDA.terminal_pct); }
+function N(X, Y, Z) {
+return Z && Z.In != null && Z.In <= Z.izc + 1e-9 && Z.S >= J(X) - 1e-9 && Z.dv <= M(X) + 1e-9 && Z.dvTotal <= L(X) + 1e-9 &&
+(Z.dvPartida == null || Z.dvPartida <= 10 + 1e-9) && (Z.sTerm == null || Z.S >= Z.sTerm - 1e-9);
+}
+function O(X, Y) {
+var Z, _, $, aa = null;
+var ba = e(X.secao, 0);
+for (Z = 1; Z <= 6; Z++) {
+for (_ = 0; _ < k.length; _++) {
+var ca = k[_];
+if (ba > 0 && ca !== ba) continue;
+if (Z > 1 && ca < 50) continue;
+$ = K(X, Y, ca, Z); if (!$) continue;
+aa = $;
+if (N(X, Y, $)) return $;
+}
+if (ba > 0) break;
+}
+return aa;
+}
+function P(X) {
+if (!(X.pot > 0)) return "Informe a potência (ou a corrente) da carga.";
+if (!(X.V > 0)) return "Informe a tensão.";
+if (!(X.fp > 0 && X.fp <= 1)) return "Fator de potência deve estar entre 0 e 1.";
+if (!(X.rend > 0 && X.rend <= 1)) return "Rendimento deve estar entre 0 e 1.";
+if (!(X.fd > 0 && X.fd <= 1)) return "Fator de demanda deve estar entre 0 e 1.";
+if (!(X.L >= 0)) return "Comprimento inválido.";
+if (!m[X.ref]) return "Método de instalação não reconhecido.";
+if (X.tTermico > 5) return "Tempo de atuação acima de 5 s: a conta de suportabilidade do cabo (k²S²) só vale até 5 s.";
+if (!(X.quedaMontante >= 0)) return "Queda a montante inválida.";
+if (!(X.nAgrup >= 1)) return "O número de circuitos agrupados começa em 1.";
+return "";
+}
+function Q(X) {
+var Y = c(), Z = d(), _ = x(X);
+var $ = P(_); if ($) return Z.invalido("ele-alim", $);
+var aa = z(_);
+if (aa.Ib > j[j.length - 1]) return Z.invalido("ele-alim", "Corrente de projeto de " + g(aa.Ib) + " A, acima do maior disjuntor da série (" + j[j.length - 1] + " A): divida a carga em mais de um alimentador.");
+var ba = O(_, aa);
+if (!ba) return Z.invalido("ele-alim", "Sem capacidade de condução tabelada para este método com esta temperatura (PVC vale até 60 °C).");
+var ca = Z.novo("ele-alim");
+var da = function (fa) { return Y.n5410(fa); };
+ca.premissa("Carga", f(aa.S_kVA) + " kVA; corrente nominal " + g(aa.Inom) + " A" + (_.fd < 1 ? "; fator de demanda " + g(_.fd) : ""), "");
+ca.premissa("Sistema", _.sistema + " " + (_.sistema === "FN" ? _.V + " V fase-neutro" : _.V + " V") + "; fp " + g(_.fp) + (_.uso === "motor" ? "; rendimento " + g(_.rend) : ""), "");
+ca.premissa("Instalação", m[_.ref] + "; " + _.temp + " °C" + (_.ref === "D" ? " no solo" : "") + "; " + (_.nAgrup === 1 ? "1 circuito" : _.nAgrup + " circuitos agrupados") + "; " + g(_.L) + " m", da("Tabelas 33, 40 e 42"));
+ca.premissa("Cabo", "cobre, PVC 70 °C (750 V ou 0,6/1 kV)", da("Tabelas 36 e 38"));
+ca.premissa("Reatância do cabo", g(_.x) + " Ω/km (valor usual — conferir no catálogo do cabo)", "");
+ca.ver("Disjuntor ≥ corrente de projeto", aa.Ib, ba.In, "A", { norma: da("5.3.4.1 a)") });
+ca.ver("Disjuntor ≤ capacidade do cabo (corrigida)", ba.In, f(ba.izc), "A", { norma: da("5.3.4.1 a)"), obs: "Iz " + ba.iz + " A × fator temperatura " + g(ba.ft) + " × agrupamento " + g(ba.fa) + (ba.fh < 1 ? " × neutro carregado " + g(ba.fh) : "") + (ba.n > 1 ? " × " + ba.n + " cabos por fase" : "") });
+ca.ver("Seção mínima", J(_), ba.S, "mm²", { norma: da("Tabela 47") });
+ca.ver("Queda de tensão no trecho", f(ba.dv), M(_), "%", { norma: da("6.2.7.2"), obs: _.uso === "alimentador" ? "critério do trecho" : "circuito terminal: nunca acima de 4 %" });
+ca.ver("Queda acumulada desde o ponto de entrega", f(ba.dvTotal), L(_), "%", { norma: da("6.2.7.1"), obs: g(_.quedaMontante) + " % a montante; limite " + (_.quedaTotalMax > 0 ? "informado" : (_.origem === "propria" ? "7 % (transformador próprio)" : "5 % (rede pública)")) });
+if (ba.dvPartida != null) ca.ver("Queda de tensão na partida do motor", f(ba.dvPartida), 10, "%", { norma: da("6.5.1.3.3"), obs: "Ip/In " + g(_.ipIn) + "; fator de potência na partida " + g(_.cosPartida) + "; inclui " + g(_.quedaMontantePartida != null ? _.quedaMontantePartida : _.quedaMontante) + " % a montante" + (_.quedaMontantePartida != null ? " (com a corrente de partida no alimentador)" : " (em regime: na partida ela cresce — o Quadro de cargas faz essa conta)") });
+if (_.uso === "motor" && ba.In != null && _.ipIn * aa.Inom > q[_.curva] * ba.In) ca.aviso("Partida de " + g(_.ipIn * aa.Inom) + " A dentro da faixa magnética do disjuntor (curva " + _.curva + ", a partir de " + g(q[_.curva] * ba.In) + " A): pode desarmar ao ligar. Usar curva D, disjuntor-motor ou partida suave.");
+if (_.iccOrig > 0) {
+if (_.icn > 0) ca.ver("Capacidade de interrupção do disjuntor", f(_.iccOrig), _.icn, "kA", { norma: da("5.3.5.5.1") });
+else ca.pendencia("Informe a capacidade de interrupção (Icn/Icu) do disjuntor para conferir contra " + g(_.iccOrig) + " kA.");
+if (ba.sTerm != null) ca.ver("Seção mínima para o curto (k²S² ≥ I²t)", f(ba.sTerm), ba.S, "mm²", { norma: da("5.3.5.5.2"), obs: "k = " + v + "; " + G(_.tTermico, _.i2t) });
+else ca.pendencia("Cabo no curto: " + H(ba.S) + ".");
+if (ba.In != null) ca.ver("Disparo magnético no curto mínimo (fim do circuito)", l[_.curva] * ba.In, f(ba.cc.iccMin * 1000), "A", { norma: da("5.1.2.2.4"), soAviso: true, obs: "curva " + _.curva + " (" + l[_.curva] + " × In); se não atender, conferir o tempo de seccionamento ou usar DR" });
+} else ca.pendencia("Corrente de curto-circuito no ponto de origem não informada: capacidade de interrupção, suportabilidade do cabo e disparo não conferidos.");
+if (_.ref === "D") ca.aviso("Enterrado: a temperatura informada vale como a do SOLO (referência 20 °C); solo com resistividade térmica de 2,5 K·m/W; o fator de agrupamento usado é o de feixe, mais severo que o de eletrodutos enterrados.");
+if ((_.ref === "E" || _.ref === "F") && _.nAgrup > 1) ca.aviso("Bandeja com vários circuitos: usado o fator de feixe (Tabela 42, ref. 1), mais severo que os fatores de bandeja.");
+if (ba.n > 1) ca.aviso("Cabos em paralelo: mesma seção, mesmo comprimento e mesmo trajeto em todas as fases; cada cabo com a mesma quantidade no neutro e no PE (" + da("6.2.5.7") + ").");
+if (_.sistema === "3FN" && _.harm === "h33") ca.pendencia("Terceira harmônica acima de 33 %: a corrente do neutro passa da de fase — calcular a seção do neutro (" + da("6.2.6.2") + "); aqui o neutro saiu igual à fase.");
+else if (_.sistema === "3FN" && ba.fh === 1) ca.aviso("Neutro igual à fase e carga com até 15 % de terceira harmônica. Com muito LED, informática ou inversor, informe a faixa de harmônica: a capacidade do cabo cai para 86 % (" + da("6.2.5.6.1") + ").");
+var ea = Y.secaoPE(ba.S);
+ca.premissa("Condutor de proteção", ba.n + " × " + g(ea) + " mm²", da("Tabela 58"));
+return ca.fechar({ assinatura: Z.assinatura(_), e: _, Ib: aa.Ib, S_kVA: aa.S_kVA, secao: ba.S, nCabos: ba.n, In: ba.In, izc: ba.izc, dv: ba.dv, dvTotal: ba.dvTotal, dvPartida: ba.dvPartida, pe: ea,
+neutro: _.sistema === "FF" || _.sistema === "3F" ? 0 : ba.S, iccFim: ba.cc ? ba.cc.icc3 : null, iccMin: ba.cc ? ba.cc.iccMin : null, zLaco: ba.cc ? ba.cc.zLaco : null, sTermica: ba.sTerm,
+condutores: R(_, ba, ea) });
+}
+function R(X, Y, Z) {
+var _ = X.sistema === "FN" ? "F+N" : (X.sistema === "FF" ? "2F" : (X.sistema === "3F" ? "3F" : "3F+N"));
+return (Y.n > 1 ? Y.n + " × (" : "") + _ + " " + String(Y.S).replace(".", ",") + " mm² + PE " + String(Z).replace(".", ",") + " mm²" + (Y.n > 1 ? ")" : "");
+}
+function S(X) {
+var Y = d(), Z = h(X && X.itens);
+if (!Z.length) return Y.invalido("ele-quadro", "Adicione ao menos um circuito à lista do quadro.");
+var _ = e(X.V, 220), $ = _ / i, aa = X.alim || {};
+var ba = { A: 0, B: 0, C: 0 }, ca = Z.map(function (sa, ta) { var ua = x(sa); ua.V = ua.sistema === "FN" ? $ : _; return { it: sa, e: ua, i: ta, c: z(ua) }; });
+var da = ""; ca.forEach(function (sa) { var ta = P(sa.e); if (ta && !da) da = (sa.it.nome || "Circuito " + (sa.i + 1)) + ": " + ta; });
+if (da) return Y.invalido("ele-quadro", da);
+ca.slice().sort(function (sa, ta) { return ta.c.S_kVA * ta.e.fd - sa.c.S_kVA * sa.e.fd; }).forEach(function (sa) {
+var ta = sa.c.S_kVA * sa.e.fd, ua = ["A", "B", "C"].sort(function (va, wa) { return ba[va] - ba[wa] || (va < wa ? -1 : 1); });
+if (sa.e.sistema === "FN") { sa.fases = ua[0]; ba[ua[0]] += ta; }
+else if (sa.e.sistema === "FF") { sa.fases = [ua[0], ua[1]].sort().join(""); ba[ua[0]] += ta / 2; ba[ua[1]] += ta / 2; }
+else { sa.fases = "ABC"; ["A", "B", "C"].forEach(function (va) { ba[va] += ta / 3; }); }
+});
+var ea = e(X.fdGeral, 1); if (!(ea > 0 && ea <= 1)) return Y.invalido("ele-quadro", "Fator de demanda geral deve estar entre 0 e 1.");
+var fa = {};
+["A", "B", "C"].forEach(function (sa) {
+var ta = 0, ua = 0;
+ca.forEach(function (va) {
+if (va.fases.indexOf(sa) < 0) return;
+var wa = va.c.S_kVA * va.e.fd, xa = va.fases.length === 1 ? wa : (va.fases.length === 2 ? wa / i : wa / 3), ya = -Math.acos(va.e.fp);
+if (va.fases.length === 2) ya += (({ A: "B", B: "C", C: "A" })[sa] === va.fases.replace(sa, "") ? 1 : -1) * Math.PI / 6;
+ta += xa * Math.cos(ya); ua += xa * Math.sin(ya);
+});
+fa[sa] = Math.sqrt(ta * ta + ua * ua);
+});
+var ga = Math.max(fa.A, fa.B, fa.C), ha = ba.A + ba.B + ba.C;
+var ia = 3 * ga * ea;
+var ja = ca.reduce(function (sa, ta) { return sa + ta.c.S_kVA * ta.e.fd * ta.e.fp; }, 0) / Math.max(ha, 1e-9);
+var ka = { uso: "alimentador", pot: ia, potUn: "kVA", fp: f(ja), sistema: "3FN", V: _, ref: aa.ref || "B1", temp: aa.temp, nAgrup: aa.nAgrup, L: aa.L, quedaMax: aa.quedaMax != null && aa.quedaMax !== "" ? aa.quedaMax : 2,
+quedaMontante: 0, origem: X.origem || "propria", quedaTotalMax: X.quedaTotalMax, iccOrig: X.iccOrig, icn: aa.icn, curva: aa.curva, tTermico: aa.tTermico, i2t: aa.i2t, x: aa.x, secao: aa.secao, harm: aa.harm };
+var la = Q(ka); if (!la.ok) return la;
+var ma = la.iccFim;
+var na = Y.novo("ele-quadro");
+var oa = ca.map(function (sa) {
+var ta = {}; Object.keys(sa.it).forEach(function (va) { ta[va] = sa.it[va]; });
+ta.V = sa.e.V; ta.quedaMontante = la.dvTotal; ta.origem = X.origem || "propria"; ta.quedaTotalMax = X.quedaTotalMax;
+if (ma != null) { ta.iccOrig = f(ma); ta.zLaco = la.zLaco; }
+if (sa.e.uso === "motor") ta.quedaMontantePartida = la.dvTotal + I({ sistema: sa.e.sistema, V: sa.e.V, L: la.e.L, x: la.e.x }, la.secao, la.nCabos, (Math.max(1, sa.e.ipIn) - 1) * sa.c.Inom, sa.e.cosPartida);
+if (!(e(ta.i2t, 0) > 0)) ta.i2t = X.i2t;
+var ua = Q(ta); return { nome: sa.it.nome || "Circuito " + (sa.i + 1), fases: sa.fases, r: ua };
+});
+la.verificacoes.forEach(function (sa) { var ta = {}; Object.keys(sa).forEach(function (ua) { ta[ua] = sa[ua]; }); na.ver("Alimentador: " + sa.nome, sa.solicitante, sa.resistente, sa.unidade, { norma: ta.norma, obs: ta.obs, sit: ta.sit, razao: ta.razao }); });
+var pa = [];
+oa.forEach(function (sa) {
+if (!sa.r.ok) { na.pendencia(sa.nome + ": " + sa.r.motivo); return; }
+var ta = null;
+sa.r.verificacoes.forEach(function (ua) { var va = ua.sit === "falha" ? 3 : (ua.sit === "atencao" ? 2 : 1); var wa = ua.razao == null ? 0 : ua.razao; if (!ta || va > ta.p || (va === ta.p && wa > ta.raz)) ta = { p: va, raz: wa, v: ua }; });
+na.ver(sa.nome + " — " + sa.r.condutores + ", " + sa.r.In + " A: " + ta.v.nome.toLowerCase(), ta.v.solicitante, ta.v.resistente, ta.v.unidade, { norma: ta.v.norma, sit: ta.v.sit, razao: ta.v.razao, obs: "fase(s) " + sa.fases });
+sa.r.pendencias.forEach(function (ua) { if (/^Cabo no curto/.test(ua)) pa.push(sa.r.secao); else if (!/curto-circuito no ponto de origem/.test(ua)) na.pendencia(sa.nome + ": " + ua); });
+});
+if (pa.length) na.pendencia("Cabos dos circuitos no curto: " + H(Math.min.apply(null, pa)) + " (vale para o menor cabo da lista).");
+var qa = Math.max(ba.A, ba.B, ba.C), ra = qa > 0 ? (qa - Math.min(ba.A, ba.B, ba.C)) / qa * 100 : 0;
+na.premissa("Demanda", "soma " + g(ha) + " kVA; fator de demanda geral " + g(ea) + "; alimentador pela fase mais carregada (" + g(ia) + " kVA)", "");
+na.premissa("Fases", "A " + g(ba.A) + " kVA; B " + g(ba.B) + " kVA; C " + g(ba.C) + " kVA (desequilíbrio " + g(ra) + " %)", c().n5410("4.2.5.6"));
+if (ma != null) na.premissa("Curto-circuito no quadro", g(ma) + " kA (trifásico, após o alimentador)", "");
+else na.pendencia("Informe a corrente de curto-circuito no ponto de entrega para conferir os disjuntores.");
+if (ra > 15) na.aviso("Desequilíbrio entre fases de " + g(ra) + " %: redistribua as cargas monofásicas (critério RA: até 15 %).");
+la.avisos.forEach(function (sa) { na.aviso("Alimentador: " + sa); });
+la.pendencias.forEach(function (sa) { if (!/ponto de origem não informada/.test(sa)) na.pendencia("Alimentador: " + sa); });
+return na.fechar({ assinatura: Y.assinatura(X), e: X, alimentador: la, itens: oa, fases: ba, fasesCorrente_kVA: fa, demanda_kVA: ia, iccQuadro: ma, V: _ });
+}
+function T(X) {
+var Y = d(), Z = c(), _ = X && X.analise;
+if (!_ || !_.ok) return Y.invalido("ele-curto", (_ && _.motivo) || "Não há circuitos no modelo: lance os pontos e rode o \"Circuitos e quadro\".");
+var $ = e(X.iccEntrada, null); if (!($ > 0)) return Y.invalido("ele-curto", "Informe a corrente de curto-circuito no ponto de entrega (a concessionária fornece; kA).");
+var aa = _.criterios, ba = aa.tensaoFN.valor, ca = aa.tensaoFF.valor, da = l[X.curva] ? X.curva : "C", ea = e(X.tTermico, 0), fa = e(X.i2t, 0), ga = e(X.i2tGeral, 0), ha = e(X.x, 0.10);
+var ia = _.alimentador || {}, ja = D(ca, $), ka = Y.novo("ele-curto");
+if (!ia.secao) ka.pendencia("O alimentador não tem seção calculada: o curto no quadro foi tomado igual ao do ponto de entrega (lado conservador para os disjuntores).");
+var la = ia.secao ? ia.comprimento / 1000 : 0;
+var ma = ia.secao ? C(ia.secao) * la : 0, na = ha * la;
+var oa = ia.secao ? o * (ca / i) / Math.sqrt(ma * ma + Math.pow(o * ja + na, 2)) / 1000 : $;
+if (ia.secao) {
+var pa = F($, ea, ga, 1);
+if (pa != null) ka.ver("Alimentador: seção para o curto", f(pa), ia.secao, "mm²", { norma: Z.n5410("5.3.5.5.2"), obs: "k = " + v + "; " + G(ea, ga) });
+else ka.pendencia("Alimentador no curto: " + H(ia.secao) + ".");
+}
+var qa = e(X.icnGeral, null);
+if (qa > 0) ka.ver("Disjuntor geral: capacidade de interrupção", f(oa), qa, "kA", { norma: Z.n5410("5.3.5.5.1") });
+else ka.pendencia("Informe a capacidade de interrupção do disjuntor geral (no quadro: " + g(oa) + " kA).");
+var ra = e(X.icn, null), sa = [], ta = null;
+if (!(ra > 0)) ka.pendencia("Informe a capacidade de interrupção dos disjuntores dos circuitos.");
+h(_.circuitos).forEach(function (ua) {
+var va = ua.dim && ua.dim.secao, wa = ua.dim && ua.dim.In; if (!va || !wa) { ka.pendencia(ua.id + ": sem seção ou disjuntor."); return; }
+var xa = e(ua.Lmax, 0) / 1000, ya = ua.dim.pe || Z.secaoPE(va);
+var za = Math.sqrt(Math.pow(Z.r70(va) * xa, 2) + Math.pow(ha * xa, 2)), Aa = Math.sqrt(Math.pow(Z.r70(ya) * xa, 2) + Math.pow(ha * xa, 2));
+var Ba = ia.secao ? Math.sqrt(Math.pow(Z.r70(ia.secao) * la, 2) + na * na) : 0;
+var Ca = p * ba / (ja + Ba + (ia.pe ? Math.sqrt(Math.pow(Z.r70(ia.pe) * la, 2) + na * na) : Ba) + za + Aa) / 1000;
+var Da = F(oa, ea, fa, 1);
+var Ea = ua.id + " (" + ua.nome + ")";
+if (ra > 0) ka.ver(Ea + ": capacidade de interrupção", f(oa), ra, "kA", { norma: Z.n5410("5.3.5.5.1") });
+if (Da != null) ka.ver(Ea + ": seção para o curto", f(Da), va, "mm²", { norma: Z.n5410("5.3.5.5.2"), obs: G(ea, fa) });
+else ta = ta == null ? va : Math.min(ta, va);
+ka.ver(Ea + ": disparo magnético no fim do circuito", l[da] * wa, f(Ca * 1000), "A", { norma: Z.n5410("5.1.2.2.4"), soAviso: true, obs: "curva " + da + "; " + g(e(ua.Lmax, 0)) + " m" });
+sa.push({ id: ua.id, nome: ua.nome, secao: va, In: wa, L: e(ua.Lmax, 0), iccMin: Ca, ok: Ca * 1000 >= l[da] * wa });
+});
+if (ta != null) ka.pendencia("Cabos dos circuitos no curto: " + H(ta) + " (vale para o menor cabo).");
+ka.premissa("Curto no ponto de entrega", g($) + " kA (informado)", "");
+ka.premissa("Curto no quadro", g(oa) + " kA (trifásico, após o alimentador de " + g(ia.comprimento || 0) + " m)", "");
+ka.premissa("Curto fase-terra na entrada", "impedância da rede tomada igual à do curto trifásico; se a concessionária informar o fase-terra e ele for menor, o disparo no fim dos circuitos tem de ser refeito", "");
+ka.premissa("Fator de tensão", "1,05 no curto máximo e 0,95 no mínimo", "IEC 60909-0");
+ka.premissa("Curva dos disjuntores", da + " (disparo garantido em " + l[da] + " × In)", "NBR NM 60898");
+ka.premissa("Reatância dos cabos", g(ha) + " Ω/km (valor usual — conferir)", "");
+if (ia.provisorio) ka.aviso("O comprimento do alimentador é o provisório: informe o real no \"Circuitos e quadro\".");
+return ka.fechar({ assinatura: Y.assinatura([X.iccEntrada, X.icnGeral, X.icn, X.curva, X.tTermico, X.i2t, X.i2tGeral, sa]), iccEntrada: $, iccQuadro: oa, linhas: sa, curva: da });
+}
+var U = [2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 35, 40, 50, 60, 75, 80, 90, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
+function V(X) {
+var Y = d(), Z = e(X.P, null), _ = e(X.fp1, null), $ = e(X.fpAlvo, 0.95), aa = e(X.V, 380), ba = e(X.trafo, null), ca = e(X.z, null);
+if (!(Z > 0)) return Y.invalido("ele-capacitor", "Informe a potência ativa (kW) da instalação.");
+if (!(_ > 0 && _ < 1)) return Y.invalido("ele-capacitor", "Informe o fator de potência atual (entre 0 e 1).");
+if (!($ > 0 && $ <= 1) || $ < _) return Y.invalido("ele-capacitor", "O fator de potência desejado deve ser maior que o atual e no máximo 1.");
+var da = Y.novo("ele-capacitor");
+var ea = function (qa) { return Math.tan(Math.acos(qa)); };
+var fa = Z * (ea(_) - ea($)), ga = null;
+for (var ha = 0; ha < U.length; ha++) if (U[ha] >= fa - 1e-9) { ga = U[ha]; break; }
+if (ga == null) return Y.invalido("ele-capacitor", "Banco acima de 1.000 kvar: dividir em mais de um ponto de correção.");
+var ia = Z * ea(_), ja = ia - ga, ka = Z / Math.sqrt(Z * Z + ja * ja);
+var la = ga * 1000 / (i * aa), ma = 1.35 * la, na = null;
+for (ha = 0; ha < j.length; ha++) if (j[ha] >= ma - 1e-9) { na = j[ha]; break; }
+da.ver("Fator de potência obtido", 0.92, f(ka * 1000) / 1000, "", { norma: "ANEEL, REN 1000/2021", item: "fator de potência de referência 0,92", obs: "com " + ga + " kvar" });
+if (ja < 0) da.ver("Sem excesso de capacitivo", ga, f(ia), "kvar", { soAviso: true, obs: "o banco passa a carga reativa: use estágios automáticos" });
+var oa = null;
+if (ba > 0 && ca > 0) {
+oa = Math.sqrt((ba / (ca / 100)) / ga);
+var pa = [3, 5, 7, 11, 13].filter(function (qa) { return Math.abs(oa - qa) < 0.5; })[0];
+da.ver("Ressonância longe das harmônicas (3, 5, 7, 11, 13)", pa ? 1 : 0, pa ? 0.5 : 1, "", { soAviso: true, obs: "ordem de ressonância " + g(oa) + (pa ? " — perto da " + pa + "ª: usar reatores de dessintonia" : "") });
+} else da.pendencia("Informe o transformador (kVA e Z%) para calcular a ressonância.");
+da.premissa("Potência ativa e fp atual", g(Z) + " kW; fp " + g(_), "");
+da.premissa("Potência reativa a compensar", g(fa) + " kvar para fp " + g($) + " — banco comercial " + ga + " kvar", "Qc = P (tan φ1 − tan φ2)");
+da.premissa("Corrente do banco", g(la) + " A em " + aa + " V; condutores e proteção para 135 % = " + g(ma) + " A" + (na ? " (disjuntor " + na + " A)" : ""), "critério RA (tolerância e harmônicas dos capacitores; conferir o manual do fabricante)");
+da.aviso("Banco fixo só para carga constante; carga variável pede banco automático em estágios.");
+return da.fechar({ assinatura: Y.assinatura([Z, _, $, aa, ba, ca]), qMin: fa, banco: ga, fpFinal: ka, Ic: la, In: na, ressonancia: oa, P: Z, fp1: _, fpAlvo: $, Q1: ia, Q2: ja, V: aa });
+}
+var W = { calcular: Q, quadro: S, conferirModelo: T, capacitor: V, correntes: z, normalizar: x,
+IN: j, SECOES: k, CURVAS: l, METODOS: m, fatorSolo: s, PADRAO: w, K_PVC: v };
+a.EleAlim = W;
+if (typeof module !== "undefined" && module.exports) module.exports = W;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

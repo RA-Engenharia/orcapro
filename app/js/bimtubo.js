@@ -1,231 +1,157 @@
-/* =====================================================================
- * bimtubo.js — NUMERAR A REDE SEGUINDO O ENCADEAMENTO, e dizer o que
- * entra em cada ponta de cada tubo.
- *
- * PARA QUE SERVE: o encanador leva a lista, pega o tubo já numerado e já
- * cortado, e só cola. Cada linha diz o comprimento e qual peça vai em cada
- * extremidade.
- *
- * ⚠ ESTE MOTOR NÃO INVENTA NEM CALCULA NADA. Ele recebe o comprimento que o
- *   IFC publicou e a topologia que o IFC publicou (IfcDistributionPort +
- *   IfcRelConnectsPorts + IfcRelConnectsPortToElement). Onde o arquivo não
- *   declara, a saída DIZ que não declara — nunca deduz vizinho por
- *   proximidade geométrica.
- *
- * ⚠ E NÃO É A MESMA LISTA DAS ETIQUETAS DA TELA. O índice do rótulo descarta
- *   tubo abaixo de 30 cm porque a etiqueta ficaria maior que a peça. Medido
- *   no projeto hidrossanitário real: isso são 732 dos 1.725 tubos — 42,4%.
- *   Reaproveitar aquele índice aqui entregaria uma folha com 993 tubos e
- *   1.580,55 m sob um cabeçalho dizendo 1.725 e 1.667,20 m; e pior, quebraria
- *   o encadeamento — R01-T013 seguido de R01-T015 com uma peça de 17 cm
- *   entre os dois na parede. Filtro de estética não decide papel de obra.
- *
- * ⚠ O GRAFO TEM CICLO. O ramal principal do arquivo real tem 2.837 peças e
- *   2.897 arestas — 61 a mais que uma árvore. Por isso o percurso é DFS com
- *   marca de visitado, e NÃO um cálculo de sub-árvore (que só existe em
- *   árvore enraizada e aqui seria circular).
- *
- * ⚠ E TUBO NUNCA É VIZINHO DE TUBO. Entre dois tubos há sempre uma conexão:
- *   das peças com três ou mais ligações, 100% são conexão, nenhuma é tubo.
- *   Por isso a coluna do vizinho se chama "anterior/seguinte NA SEQUÊNCIA" —
- *   é a ordem do percurso, não vizinhança física. Quem é fisicamente vizinho
- *   está nas colunas de conexão.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TUBO = { IFCFLOWSEGMENT: 1, IFCPIPESEGMENT: 1, IFCDUCTSEGMENT: 1 };
-
-  function ehTubo(p) { return !!(p && TUBO[String(p.tipo || '').toUpperCase()]); }
-  /* ⚠ ordenar SEMPRE por chave explícita. Percorrer `Object.keys` cru amarra
-     a numeração à ordem de inserção do motor de JS — o mesmo IFC daria
-     números diferentes conforme o caminho de leitura. */
-  function porId(a, b) { return (a.id || 0) - (b.id || 0) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0); }
-
-  /* Adjacência peça↔peça, derivada das portas. */
-  function adjacencia(topo) {
-    var adj = {};
-    function lig(a, b) {
-      if (!a || !b || a === b) return;
-      (adj[a] = adj[a] || {})[b] = 1;
-      (adj[b] = adj[b] || {})[a] = 1;
-    }
-    Object.keys(topo.ligacao || {}).forEach(function (pa) {
-      var pb = topo.ligacao[pa];
-      lig(topo.portaDe[pa], topo.portaDe[pb]);
-    });
-    return adj;
-  }
-
-  /* Componentes conexos ("ramais"). */
-  function componentes(adj, pecas) {
-    var vistos = {}, comps = [];
-    Object.keys(adj).sort(function (a, b) {
-      return porId(pecas[a] || { uid: a }, pecas[b] || { uid: b });
-    }).forEach(function (ini) {
-      if (vistos[ini]) return;
-      var pilha = [ini], comp = [];
-      vistos[ini] = 1;
-      while (pilha.length) {
-        var x = pilha.pop(); comp.push(x);
-        Object.keys(adj[x] || {}).forEach(function (y) {
-          if (!vistos[y]) { vistos[y] = 1; pilha.push(y); }
-        });
-      }
-      comps.push(comp);
-    });
-    return comps;
-  }
-
-  /* De onde começa o ramal — e a regra usada fica REGISTRADA, porque em 27%
-     das portas o IFC declara SOURCEANDSINK, ou seja, não diz o sentido. Aí a
-     origem é arbitrária e a folha tem de dizer isso em vez de fingir que o
-     projeto mandou começar ali. */
-  function origemDe(comp, adj, pecas, topo) {
-    var pontas = comp.filter(function (u) { return Object.keys(adj[u] || {}).length === 1; });
-    var ordena = function (l) {
-      return l.slice().sort(function (a, b) { return porId(pecas[a] || { uid: a }, pecas[b] || { uid: b }); });
-    };
-    var fonte = ordena(pontas).filter(function (u) {
-      return (topo.portasDe[u] || []).some(function (p) { return topo.dirPorta[p] === 'SOURCE'; });
-    });
-    if (fonte.length) return { uid: fonte[0], regra: 'origem declarada pelo IFC (porta de saída)' };
-    if (pontas.length) return { uid: ordena(pontas)[0], regra: 'arbitrária — ponta do ramal, sem sentido declarado' };
-    return { uid: ordena(comp)[0], regra: 'arbitrária — ramal em anel, sem ponta' };
-  }
-
-  /* Percurso: caminha o ramal como quem segue o tubo. DFS com marca de
-     visitado — é o que aguenta o ciclo sem entrar em laço nem pular trecho. */
-  function percorrer(comp, ini, adj, pecas) {
-    var dentro = {}, vis = {}, ordem = [], pilha = [ini];
-    comp.forEach(function (u) { dentro[u] = 1; });
-    vis[ini] = 1;
-    while (pilha.length) {
-      var x = pilha.pop(); ordem.push(x);
-      var viz = Object.keys(adj[x] || {}).filter(function (y) { return dentro[y] && !vis[y]; })
-        .sort(function (a, b) { return porId(pecas[a] || { uid: a }, pecas[b] || { uid: b }); });
-      /* empilha ao contrário para a pilha desempilhar na ordem crescente */
-      for (var i = viz.length - 1; i >= 0; i--) { vis[viz[i]] = 1; pilha.push(viz[i]); }
-    }
-    return ordem;
-  }
-
-  /* O que entra em cada ponta: porta do tubo → porta ligada → peça de lá. */
-  function pontasDe(uid, topo, pecas) {
-    var portas = (topo.portasDe[uid] || []).slice().sort();
-    return portas.map(function (p) {
-      var pv = topo.ligacao[p];
-      var viz = pv != null ? topo.portaDe[pv] : null;
-      var peca = viz ? pecas[viz] : null;
-      return {
-        porta: p,
-        dir: topo.dirPorta[p] || '',
-        vizinhoUid: viz || null,
-        /* célula NUNCA vazia: em obra, vazio se lê como ponta livre */
-        texto: !viz ? 'sem ligação publicada no IFC'
-          : (peca && (peca.familia || peca.nome)) ? String(peca.familia || peca.nome)
-            : 'extremidade não declarada'
-      };
-    });
-  }
-
-  function pad(n, k) { var s = String(n); while (s.length < k) s = '0' + s; return s; }
-
-  /* =====================================================================
-   * numerar(pecas, topo)
-   *   pecas: { uid: { id, uid, tipo, nome, familia, sistema, pavimento,
-   *                   L, compFonte } }   — L em metros, já do IFC
-   *   topo:  { portaDe:{porta:uid}, ligacao:{porta:porta},
-   *            portasDe:{uid:[porta]}, dirPorta:{porta:'SINK'|'SOURCE'|...} }
-   * ===================================================================== */
-  function numerar(pecas, topo) {
-    topo = topo || {};
-    topo.portaDe = topo.portaDe || {}; topo.ligacao = topo.ligacao || {};
-    topo.portasDe = topo.portasDe || {}; topo.dirPorta = topo.dirPorta || {};
-
-    var adj = adjacencia(topo);
-    var comps = componentes(adj, pecas);
-
-    /* ramais na ordem: mais tubos primeiro, depois mais metros, depois menor
-       id — o último critério nunca empata, então a ordem é sempre a mesma */
-    var info = comps.map(function (c) {
-      var nT = 0, m = 0, menor = Infinity;
-      c.forEach(function (u) {
-        var p = pecas[u]; if (!p) return;
-        if (p.id != null && p.id < menor) menor = p.id;
-        if (ehTubo(p) && p.L > 0) { nT++; m += p.L; }
-      });
-      return { comp: c, tubos: nT, metros: m, menor: menor };
-    }).filter(function (x) { return x.tubos > 0; });
-    info.sort(function (a, b) { return (b.tubos - a.tubos) || (b.metros - a.metros) || (a.menor - b.menor); });
-
-    var linhas = [], ramais = [], numDe = {};
-    info.forEach(function (x, i) {
-      var rot = 'R' + pad(i + 1, 2);
-      var org = origemDe(x.comp, adj, pecas, topo);
-      var ordem = percorrer(x.comp, org.uid, adj, pecas);
-      var k = 0, doRamal = [];
-      ordem.forEach(function (u) {
-        var p = pecas[u];
-        if (!ehTubo(p) || !(p.L > 0)) return;
-        k++;
-        var n = rot + '-T' + pad(k, 3);
-        numDe[u] = n;
-        doRamal.push({ n: n, uid: u, ordem: k, peca: p });
-      });
-      doRamal.forEach(function (r, j) {
-        var pt = pontasDe(r.uid, topo, pecas);
-        linhas.push({
-          n: r.n, ramal: rot, ordem: r.ordem, uid: r.uid, id: r.peca.id,
-          sistema: r.peca.sistema || '', familia: r.peca.familia || r.peca.nome || '',
-          dn: r.peca.dnMm > 0 ? r.peca.dnMm : '',
-          L: r.peca.L, compFonte: r.peca.compFonte || '',
-          pavimento: r.peca.pavimento || '',
-          antes: j > 0 ? doRamal[j - 1].n : '—',
-          depois: j < doRamal.length - 1 ? doRamal[j + 1].n : '—',
-          pontaA: pt[0] ? pt[0].texto : 'sem ligação publicada no IFC',
-          pontaB: pt[1] ? pt[1].texto : 'sem ligação publicada no IFC',
-          obs: pt.length > 2 ? (pt.length + ' portas neste trecho') : ''
-        });
-      });
-      ramais.push({ ramal: rot, tubos: x.tubos, metros: x.metros, pecas: x.comp.length, origem: org.regra });
-    });
-
-    /* tubo com comprimento e SEM ligação publicada: não entra no encadeamento,
-       mas não some — vai para a lista de avulsos, com o motivo escrito */
-    var avulsos = [];
-    Object.keys(pecas).sort(function (a, b) { return porId(pecas[a], pecas[b]); }).forEach(function (u) {
-      var p = pecas[u];
-      if (!ehTubo(p) || !(p.L > 0) || numDe[u]) return;
-      avulsos.push({
-        n: 'AVULSO-' + pad(avulsos.length + 1, 3), uid: u, id: p.id,
-        sistema: p.sistema || '', familia: p.familia || p.nome || '',
-        dn: p.dnMm > 0 ? p.dnMm : '',
-        L: p.L, compFonte: p.compFonte || '', pavimento: p.pavimento || '',
-        motivo: 'sem ligação publicada no IFC'
-      });
-    });
-
-    var somaNum = 0; linhas.forEach(function (l) { somaNum += l.L; });
-    var somaAv = 0; avulsos.forEach(function (l) { somaAv += l.L; });
-    var totTubos = 0, totM = 0;
-    Object.keys(pecas).forEach(function (u) {
-      var p = pecas[u]; if (ehTubo(p) && p.L > 0) { totTubos++; totM += p.L; }
-    });
-
-    return {
-      linhas: linhas, ramais: ramais, avulsos: avulsos,
-      resumo: {
-        tubosComComprimento: totTubos, metrosTotais: totM,
-        numerados: linhas.length, metrosNumerados: somaNum,
-        avulsos: avulsos.length, metrosAvulsos: somaAv,
-        ramais: ramais.length,
-        /* o balanço TEM de fechar; se não fechar, a folha está mentindo */
-        fecha: (linhas.length + avulsos.length) === totTubos
-      }
-    };
-  }
-
-  global.BimTubo = { numerar: numerar, ehTubo: ehTubo, _adjacencia: adjacencia, _percorrer: percorrer, _origemDe: origemDe };
-  if (typeof module !== 'undefined' && module.exports) module.exports = global.BimTubo;
+/*RA:754a4989912013c671b267b78b5c4fa6:a38a57976d19dbe8ba397441133ccdeb*/
+(function (a) {
+"use strict";
+var b = { IFCFLOWSEGMENT: 1, IFCPIPESEGMENT: 1, IFCDUCTSEGMENT: 1 };
+function c(l) { return !!(l && b[String(l.tipo || '').toUpperCase()]); }
+function d(l, m) { return (l.id || 0) - (m.id || 0) || (l.uid < m.uid ? -1 : l.uid > m.uid ? 1 : 0); }
+function e(l) {
+var m = {};
+function n(o, p) {
+if (!o || !p || o === p) return;
+(m[o] = m[o] || {})[p] = 1;
+(m[p] = m[p] || {})[o] = 1;
+}
+Object.keys(l.ligacao || {}).forEach(function (o) {
+var p = l.ligacao[o];
+n(l.portaDe[o], l.portaDe[p]);
+});
+return m;
+}
+function f(l, m) {
+var n = {}, o = [];
+Object.keys(l).sort(function (p, q) {
+return d(m[p] || { uid: p }, m[q] || { uid: q });
+}).forEach(function (p) {
+if (n[p]) return;
+var q = [p], r = [];
+n[p] = 1;
+while (q.length) {
+var s = q.pop(); r.push(s);
+Object.keys(l[s] || {}).forEach(function (t) {
+if (!n[t]) { n[t] = 1; q.push(t); }
+});
+}
+o.push(r);
+});
+return o;
+}
+function g(l, m, n, o) {
+var p = l.filter(function (s) { return Object.keys(m[s] || {}).length === 1; });
+var q = function (s) {
+return s.slice().sort(function (t, u) { return d(n[t] || { uid: t }, n[u] || { uid: u }); });
+};
+var r = q(p).filter(function (s) {
+return (o.portasDe[s] || []).some(function (t) { return o.dirPorta[t] === 'SOURCE'; });
+});
+if (r.length) return { uid: r[0], regra: 'origem declarada pelo IFC (porta de saída)' };
+if (p.length) return { uid: q(p)[0], regra: 'arbitrária — ponta do ramal, sem sentido declarado' };
+return { uid: q(l)[0], regra: 'arbitrária — ramal em anel, sem ponta' };
+}
+function h(l, m, n, o) {
+var p = {}, q = {}, r = [], s = [m];
+l.forEach(function (w) { p[w] = 1; });
+q[m] = 1;
+while (s.length) {
+var t = s.pop(); r.push(t);
+var u = Object.keys(n[t] || {}).filter(function (w) { return p[w] && !q[w]; })
+.sort(function (w, x) { return d(o[w] || { uid: w }, o[x] || { uid: x }); });
+for (var v = u.length - 1; v >= 0; v--) { q[u[v]] = 1; s.push(u[v]); }
+}
+return r;
+}
+function i(l, m, n) {
+var o = (m.portasDe[l] || []).slice().sort();
+return o.map(function (p) {
+var q = m.ligacao[p];
+var r = q != null ? m.portaDe[q] : null;
+var s = r ? n[r] : null;
+return {
+porta: p,
+dir: m.dirPorta[p] || '',
+vizinhoUid: r || null,
+texto: !r ? 'sem ligação publicada no IFC'
+: (s && (s.familia || s.nome)) ? String(s.familia || s.nome)
+: 'extremidade não declarada'
+};
+});
+}
+function j(l, m) { var n = String(l); while (n.length < m) n = '0' + n; return n; }
+function k(l, m) {
+m = m || {};
+m.portaDe = m.portaDe || {}; m.ligacao = m.ligacao || {};
+m.portasDe = m.portasDe || {}; m.dirPorta = m.dirPorta || {};
+var n = e(m);
+var o = f(n, l);
+var p = o.map(function (y) {
+var z = 0, A = 0, B = Infinity;
+y.forEach(function (C) {
+var D = l[C]; if (!D) return;
+if (D.id != null && D.id < B) B = D.id;
+if (c(D) && D.L > 0) { z++; A += D.L; }
+});
+return { comp: y, tubos: z, metros: A, menor: B };
+}).filter(function (y) { return y.tubos > 0; });
+p.sort(function (y, z) { return (z.tubos - y.tubos) || (z.metros - y.metros) || (y.menor - z.menor); });
+var q = [], r = [], s = {};
+p.forEach(function (y, z) {
+var A = 'R' + j(z + 1, 2);
+var B = g(y.comp, n, l, m);
+var C = h(y.comp, B.uid, n, l);
+var D = 0, E = [];
+C.forEach(function (F) {
+var G = l[F];
+if (!c(G) || !(G.L > 0)) return;
+D++;
+var H = A + '-T' + j(D, 3);
+s[F] = H;
+E.push({ n: H, uid: F, ordem: D, peca: G });
+});
+E.forEach(function (F, G) {
+var H = i(F.uid, m, l);
+q.push({
+n: F.n, ramal: A, ordem: F.ordem, uid: F.uid, id: F.peca.id,
+sistema: F.peca.sistema || '', familia: F.peca.familia || F.peca.nome || '',
+dn: F.peca.dnMm > 0 ? F.peca.dnMm : '',
+L: F.peca.L, compFonte: F.peca.compFonte || '',
+pavimento: F.peca.pavimento || '',
+antes: G > 0 ? E[G - 1].n : '—',
+depois: G < E.length - 1 ? E[G + 1].n : '—',
+pontaA: H[0] ? H[0].texto : 'sem ligação publicada no IFC',
+pontaB: H[1] ? H[1].texto : 'sem ligação publicada no IFC',
+obs: H.length > 2 ? (H.length + ' portas neste trecho') : ''
+});
+});
+r.push({ ramal: A, tubos: y.tubos, metros: y.metros, pecas: y.comp.length, origem: B.regra });
+});
+var t = [];
+Object.keys(l).sort(function (y, z) { return d(l[y], l[z]); }).forEach(function (y) {
+var z = l[y];
+if (!c(z) || !(z.L > 0) || s[y]) return;
+t.push({
+n: 'AVULSO-' + j(t.length + 1, 3), uid: y, id: z.id,
+sistema: z.sistema || '', familia: z.familia || z.nome || '',
+dn: z.dnMm > 0 ? z.dnMm : '',
+L: z.L, compFonte: z.compFonte || '', pavimento: z.pavimento || '',
+motivo: 'sem ligação publicada no IFC'
+});
+});
+var u = 0; q.forEach(function (y) { u += y.L; });
+var v = 0; t.forEach(function (y) { v += y.L; });
+var w = 0, x = 0;
+Object.keys(l).forEach(function (y) {
+var z = l[y]; if (c(z) && z.L > 0) { w++; x += z.L; }
+});
+return {
+linhas: q, ramais: r, avulsos: t,
+resumo: {
+tubosComComprimento: w, metrosTotais: x,
+numerados: q.length, metrosNumerados: u,
+avulsos: t.length, metrosAvulsos: v,
+ramais: r.length,
+fecha: (q.length + t.length) === w
+}
+};
+}
+a.BimTubo = { numerar: k, ehTubo: c, _adjacencia: e, _percorrer: h, _origemDe: g };
+if (typeof module !== 'undefined' && module.exports) module.exports = a.BimTubo;
 })(typeof window !== 'undefined' ? window : globalThis);

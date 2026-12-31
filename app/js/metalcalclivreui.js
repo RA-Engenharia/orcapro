@@ -1,1445 +1,1257 @@
-/* =====================================================================
- * metalcalclivreui.js — a TELA "CALCULAR A ESTRUTURA DESENHADA" (Metálica
- * › Cálculo, ao lado do assistente de galpão). 13/10/2026.
- *
- * Fina: quem calcula é o js/acodimlivre.js (+ js/acomodelolivre.js); o
- * memorial é o js/acomemoriallivre.js; a vista 3D (js/metalcalcvista.js) e
- * o CYPE (js/acocype.js) são os do galpão. Passo a passo enxuto:
- *   1. ESTRUTURA — o que o sistema leu do modelo (barras, nós, ligações
- *      desenhadas, problemas), as BASES (rotulada/engastada, todas ou pilar
- *      a pilar) e o padrão das ligações que não foram desenhadas;
- *   2. CARGAS — áreas (um piso por nível ou as vigas selecionadas) com o
- *      revestimento e o USO da NBR 6120 (valor da Tabela 10), carga pontual
- *      na peça selecionada e, se a estrutura é fechada/coberta, o vento;
- *   3. CALCULAR — com a opção de achar o perfil mais leve por grupo; o
- *      resultado (aprovado, peso, razões, flechas, reações, decisões,
- *      problemas com o botão da solução), Ver em 3D, Memorial, CYPE e
- *      "Aplicar os perfis no modelo" — as peças são TROCADAS NO LUGAR (op
- *      metalAjustar), num lote só: um Ctrl+Z desfaz tudo.
- * Os dados ficam na obra (localStorage `orcapro:metal:livre:<obra>`).
- * ⚠ Sem backdrop-filter; a janela fica no z 49 (abaixo do modal do app).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var doc = global.document;
-
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(/\s/g, "").replace(",", ".")); return isFinite(n) ? n : d; }
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function copia(o) { return JSON.parse(JSON.stringify(o)); }
-  function fmt(v, c) { if (v == null || !isFinite(v)) return "—"; c = c == null ? 2 : c; var s = Math.abs(v).toFixed(c).split("."), i = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return (v < 0 && Number(s.join(".")) !== 0 ? "−" : "") + i + (c ? "," + s[1] : ""); }
-  function fin(v) { return v == null || v === "" ? "" : String(v).replace(".", ","); }
-  function toast(t, tipo, ms) { try { if (global.UI && UI.toast) UI.toast(t, tipo || "ok", ms || 6000); } catch (e) {} }
-  function status(t) { try { if (global.BimShell && BimShell.status) BimShell.status(t); } catch (e) {} }
-  function ML() { return global.AcoModeloLivre; }
-  function DL() { return global.AcoDimLivre; }
-  function MU() { return global.BimMetalUI; }
-  /* FRENTE S5 (14/10/2026): o envoltório (faces + fechamento → vento), as pranchas e o DXF da estrutura desenhada */
-  function EV() { return global.AcoEnvoltorio; }
-  function PL() { return global.AcoPranchasLivre; }
-  /* 15/10/2026: as soluções do mecanismo e o "Resolver" (js/acoresolverlivre.js) */
-  function RS() { return global.AcoResolverLivre; }
-  /* BACKLOG #53 (16/10/2026): o cartão único de problema (js/problemacard.js) — no Node vem pelo require */
-  function PC() { if (global.ProblemaCard) return global.ProblemaCard; try { return typeof require === "function" ? require("./problemacard.js") : null; } catch (e) { return null; } }
-  /* FRENTE S5: o LOCAL da obra sem formulário — as coordenadas do cadastro da obra ou, sem elas, as que o assistente do
-     galpão já achou para esta obra; o endereço/link/coordenadas digitados no envoltório mandam */
-  function localObra() {
-    var o = obra();
-    if (o && o.lat != null && o.lon != null && isFinite(+o.lat) && isFinite(+o.lon)) return { lat: +o.lat, lon: +o.lon, fonte: "cadastro da obra", endereco: String(o.local || o.endereco || o.cidade || "") };
-    try { var g = global.localStorage && JSON.parse(localStorage.getItem("orcapro:metal:calc:" + obraId()) || "null"), l = g && g.local; if (l && isFinite(+l.lat) && isFinite(+l.lon) && l.lat !== null && l.lon !== null) return { lat: +l.lat, lon: +l.lon, fonte: "local do assistente do galpão desta obra", endereco: String(l.endereco || "") }; } catch (e) {}
-    return null;
-  }
-  function eixosModelo() { try { var st = global.BIM && BIM.editarEstado ? BIM.editarEstado().estado : null; return (st && st.eixos) || []; } catch (e) { return []; } }
-  function obraId() { var g = global.Gestao; return String((g && g._bimSel) || "geral"); }
-  function obra() { var g = global.Gestao, o = null; try { if (g && g._bimSel && global.Store && global.Auth) o = Store.obter(Auth.empresaId(), "obras", g._bimSel); } catch (e) {} return o; }
-  function chave() { return "orcapro:metal:livre:" + obraId(); }
-
-  /* #50 (15/10/2026, pedido do Rogério): base ENGASTADA por padrão ("em galpão a maioria são engastados"), com o fck da fundação
-     (MPa) ao lado — sem ele a placa fica A CONFIRMAR (js/acoligcalc2.js). #51: viga × pilar POR DIREÇÃO da planta (X e Y);
-     "auto" = rígida no plano do pórtico que o motor identificar, rotulada na outra (js/acomodelolivre.js, planoPortico) */
-  var PADRAO = { apoios: { basePadrao: "engastada", bases: {}, fckFundacao: "" }, ligacoes: { vigaPilarX: "auto", vigaPilarY: "auto", vigaViga: "rotulada" }, areas: [], pontuais: [], escadas: [],
-                 vento: { ativo: false, v0: "", lat: "", lon: "", local: "", endereco: "", fonte: "", categoria: "II", grupoS3: 20233, faces: { frente: true, fundo: true, esquerda: true, direita: true } }, otimizar: false, soSelecao: false, acrescimo: 0.05,
-                 envoltorio: { situacao: "livre", porChave: {}, cobertura: { tipo: "sem" } }, acoEstrutura: "" };
-  var U = { est: null, obra: null, passo: 1, modo: "passos", r: null, lido: null, G: null, calculando: false, sel: [] };
-
-  function ler() { try { var s = global.localStorage && localStorage.getItem(chave()); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-  function salvar() { try { if (global.localStorage) localStorage.setItem(chave(), JSON.stringify(U.est)); } catch (e) {} }
-  function estado() {
-    if (U.obra !== obraId()) { U.obra = obraId(); U.est = null; U.r = null; }
-    if (!U.est) { var s = ler(), e = copia(PADRAO); if (s) Object.keys(s).forEach(function (k) { e[k] = s[k]; }); U.est = migrar(e, s); }
-    return U.est;
-  }
-  /* MIGRAÇÃO do estado salvo (#50/#51, 15/10/2026). O estado é gravado INTEIRO (salvar → JSON de U.est), então todo estado antigo
-     tem basePadrao gravado — não dá para saber se "rotulada" foi escolha ou o padrão antigo: o que está gravado MANTÉM; só o
-     estado sem o campo pega o padrão novo (engastada). Ligações: o vigaPilar único antigo vira as DUAS direções iguais a ele. */
-  var LIG_OK = { rigida: 1, rotulada: 1, auto: 1 };
-  var MSG_PADRAO = "Padrão desde a 1.2.149: base engastada e viga × pilar automática — confira.";
-  function padraoNovo(e) { return !!(e && ((e.apoios && e.apoios.padraoNovo) || (e.ligacoes && e.ligacoes.padraoNovo))); }
-  function migrar(e, salvo) {
-    /* o que veio GRAVADO (salvo = o estado lido; null = estado novo) decide se o padrão novo foi aplicado sem escolha */
-    var sa = salvo && salvo.apoios, sl = salvo && salvo.ligacoes;
-    var baseGravada = !!(sa && (sa.basePadrao === "rotulada" || sa.basePadrao === "engastada")), ligGravada = !!(sl && ((LIG_OK[sl.vigaPilarX] && LIG_OK[sl.vigaPilarY]) || sl.vigaPilar === "rigida" || sl.vigaPilar === "rotulada"));
-    var ap = e.apoios = e.apoios && typeof e.apoios === "object" ? e.apoios : copia(PADRAO.apoios);
-    /* revisão 1.2.149: o padrão novo aplicado sem escolha fica MARCADO (padraoNovo) até o engenheiro escolher — a decisão e o resumo dizem "confira" */
-    if (ap.basePadrao !== "rotulada" && ap.basePadrao !== "engastada") ap.basePadrao = PADRAO.apoios.basePadrao;
-    if (!baseGravada && ap.padraoNovo == null) ap.padraoNovo = true;
-    if (!ap.bases || typeof ap.bases !== "object") ap.bases = {};
-    if (ap.fckFundacao == null) ap.fckFundacao = "";
-    var lg = e.ligacoes = e.ligacoes && typeof e.ligacoes === "object" ? e.ligacoes : copia(PADRAO.ligacoes);
-    var vp = lg.vigaPilar === "rigida" || lg.vigaPilar === "rotulada" ? lg.vigaPilar : null;
-    if (!LIG_OK[lg.vigaPilarX]) lg.vigaPilarX = vp || PADRAO.ligacoes.vigaPilarX;
-    if (!LIG_OK[lg.vigaPilarY]) lg.vigaPilarY = vp || PADRAO.ligacoes.vigaPilarY;
-    if (!ligGravada && lg.padraoNovo == null) lg.padraoNovo = true;
-    delete lg.vigaPilar;
-    if (lg.vigaViga !== "rigida" && lg.vigaViga !== "rotulada") lg.vigaViga = "rotulada";
-    return e;
-  }
-  function caixas() { var M = MU(), st = M && M.estado ? M.estado() : null; return (st && st.caixas) || []; }
-  /* VÍNCULOS (14/10/2026, js/bimvinculos.js): o resultado guarda a ASSINATURA da geometria (linhas das barras, fundações)
-     de quando foi calculado. Mover ou esticar uma peça (e o que acompanhou) muda a assinatura: o resultado passa a
-     DESATUALIZADO — nunca é mostrado nem exportado como se valesse para o modelo de agora. */
-  function assinaturaAgora() { var BV = global.BimVinculos, M = MU(), st = null; try { st = M && M.estado ? M.estado() : null; } catch (e) { st = null; } return BV && BV.assinatura && st ? BV.assinatura(st) : null; }
-  /* PESO TOTAL DA ESTRUTURA (22/11/2026): perfis + chapas/placas/enrijecedores + fixação (parafusos e chumbadores) — o MESMO
-     levantamento do orçamento (MetalOrc.levantar sobre o modelo). "Aço dos perfis" é só o das barras calculadas. Guardado por
-     resultado (o levantamento numera o modelo inteiro). Desatualizado → não mostra (o modelo não é o do cálculo). */
-  function pesoTotal(r) {
-    if (!r || velho()) return null;
-    if (r._pesoTot !== undefined) return r._pesoTot;
-    var MO = global.MetalOrc, st = MU() && MU().estado ? MU().estado() : null, lv = null;
-    try { lv = MO && MO.levantar && st ? MO.levantar(st) : null; } catch (e) { lv = null; }
-    if (!lv || !lv.ok) { r._pesoTot = null; return null; }
-    var kgP = 0, kgC = 0; arr(lv.perfis).forEach(function (x) { kgP += Number(x.kg) || 0; }); arr(lv.chapas).forEach(function (x) { kgC += Number(x.kg) || 0; });
-    r._pesoTot = { total: lv.kgTotal, perfis: kgP, chapas: kgC, fixacao: (Number(lv.kgParafusos) || 0) + (Number(lv.kgChumbadores) || 0), semPeso: arr(lv.semPeso).length };
-    return r._pesoTot;
-  }
-  function pesoTotalHtml(r) {
-    var p = pesoTotal(r); if (!p || !(p.total > 0)) return "";
-    var det = "perfis " + fmt(p.perfis, 0) + " kg + chapas/placas/enrijecedores " + fmt(p.chapas, 0) + " kg + fixação " + fmt(p.fixacao, 0) + " kg" + (p.semPeso ? " · " + p.semPeso + " peça(s) sem peso" : "");
-    return '<div class="ml-kpi" data-ml-kpi="peso-total" title="' + esc("Peso total = " + det + " (o mesmo levantamento do orçamento)") + '"><small>Peso total da estrutura</small><b>' + fmt(p.total, 0) + ' kg</b><span class="ml-nota" data-ml="peso-total-det">' + esc(det) + "</span></div>";
-  }
-  function velho() { var r = U.r; if (!r || !r._assin) return false; var a = assinaturaAgora(); return a != null && a !== r._assin; }
-  var MSG_VELHO = "DESATUALIZADO — o modelo mudou depois deste cálculo (peças movidas, esticadas ou fundação deslocada): recalcule antes de usar o resultado.";
-  function barrarVelho() { if (!velho()) return false; toast(MSG_VELHO, "aviso", 9000); status(MSG_VELHO); return true; }
-  function selecao() { var M = MU(); try { return M && M.selecao ? M.selecao() : []; } catch (e) { return []; } }
-
-  /* ============================================================ LEITURA (prévia, sem calcular) */
-  /* PÓRTICOS M4: o pórtico da biblioteca (js/metalporticosui.js) preparado para o cálculo — as peças dele (caixa.portico) */
-  function idsPortico(e) {
-    if (!e || !e.portico) return null;
-    var ids = caixas().filter(function (c) { return c && String(c.portico || "") === String(e.portico); }).map(function (c) { return String(c.id); });
-    return ids.length ? ids : null;
-  }
-  function lerModelo() {
-    var M = ML(), e = estado(); if (!M) return null;
-    var ids = e.soSelecao ? selecao() : idsPortico(e);
-    U.lido = M.ler(caixas(), { ids: ids && ids.length ? ids : null, acoEstrutura: e.acoEstrutura || null });
-    U.G = null; U.env = null;
-    if (U.lido.pecas.length) { try { U.G = M.montar(U.lido, { basePadrao: e.apoios.basePadrao, bases: e.apoios.bases, vigaPilarX: e.ligacoes.vigaPilarX, vigaPilarY: e.ligacoes.vigaPilarY, padraoNovo: padraoNovo(e), vigaViga: e.ligacoes.vigaViga, rigidezLigacoes: e.ligacoes.rigidez === "sim", ligacoes: e.ligacoes.pontas || {} }); } catch (er) { U.G = null; } }
-    if (U.G && EV()) { try { U.env = EV().ler(U.G, { eixos: eixosModelo() }); } catch (er2) { U.env = null; } }
-    return U.lido;
-  }
-  function entrada() {
-    var e = estado(), ids = e.soSelecao ? selecao() : idsPortico(e);
-    var areas = e.areas.map(function (a) { var o = copia(a); o.g = num(a.g, 0); o.qInformado = num(a.qInformado, null); o.alturaEstoque = num(a.alturaEstoque, null); o.inclinacaoPct = num(a.inclinacaoPct, 3); if (!o.uso) delete o.uso; return o; });
-    /* FRENTE S5: o vento sai do ENVOLTÓRIO (situação + fechamento de cada face lida da geometria — js/acoenvoltorio.js); aqui
-       vão só o local e o terreno */
-    var env = e.envoltorio || PADRAO.envoltorio, livre = env.situacao !== "interna";
-    var v = livre ? { v0: num(e.vento.v0, null), lat: num(e.vento.lat, null), lon: num(e.vento.lon, null), endereco: e.vento.endereco || "", categoria: e.vento.categoria, grupoS3: num(e.vento.grupoS3, 2) } : null;
-    if (v && v.v0 == null && (v.lat == null || v.lon == null)) { var lo = localObra(); if (lo) { v.lat = lo.lat; v.lon = lo.lon; v.endereco = v.endereco || lo.endereco || ""; v.fonteLocal = lo.fonte; } }
-    var escs = arr(e.escadas).map(function (x) { var o = copia(x); o.g = num(x.g, 0); o.largura = num(x.largura, 0); if (!o.uso) delete o.uso; return o; });
-    return { caixas: caixas(), ids: ids && ids.length ? ids : null, apoios: copia(e.apoios), ligacoes: copia(e.ligacoes), acoEstrutura: e.acoEstrutura || null,
-             envoltorio: { situacao: env.situacao || "livre", porChave: copia(env.porChave || {}), cobertura: copia(env.cobertura || { tipo: "sem" }), eixos: eixosModelo(), todasAbertas: !!env.todasAbertas },
-             cargas: { areas: areas, pontuais: copia(e.pontuais), escadas: escs, acrescimoLigacoes: num(e.acrescimo, 0.05), vento: v }, otimizar: !!e.otimizar };
-  }
-
-  /* ============================================================ ESTILO */
-  function estilo() {
-    if (!doc || doc.getElementById("ml-css")) return;
-    var st = doc.createElement("style"); st.id = "ml-css";
-    st.textContent = [
-      ".ml-veu{position:fixed;inset:0;z-index:49;background:rgba(9,20,33,.5);display:flex;align-items:center;justify-content:center;padding:18px}",
-      ".ml-jan{--ml-bg:#f3f6fa;--ml-sup:#fff;--ml-sup2:#eef3f8;--ml-linha:#d8e1ea;--ml-tx:#13202e;--ml-tx2:#55677a;--ml-navy:#0f2740;--ml-aco:#0d6ebd;--ml-ambar:#e9a23b;--ml-ok:#15803d;--ml-aviso:#aa6200;--ml-erro:#c81e25;--ml-okbg:#e9f6ee;--ml-errobg:#fdecec;--ml-avbg:#fff6e6;",
-      "width:min(1180px,100%);height:min(820px,100%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--ml-bg);border-radius:16px;overflow:hidden;color:var(--ml-tx);font-family:var(--fonte,'Segoe UI',system-ui,sans-serif);font-size:13.5px;line-height:1.45;box-shadow:0 30px 90px rgba(4,12,24,.5)}",
-      "[data-tema='dark'] .ml-jan{--ml-bg:#0e1824;--ml-sup:#142130;--ml-sup2:#1b2b3c;--ml-linha:#28394b;--ml-tx:#e3ecf5;--ml-tx2:#9db0c4;--ml-okbg:#12301f;--ml-errobg:#3a1517;--ml-avbg:#3a2a10}",
-      ".ml-jan *{box-sizing:border-box} .ml-jan:focus{outline:none}",
-      ".ml-cab{display:flex;align-items:center;gap:14px;padding:13px 18px;background:linear-gradient(120deg,#0f2740,#1d4a74);color:#fff;border-bottom:3px solid var(--ml-ambar)}",
-      ".ml-cab h2{margin:0;font-size:17px;font-weight:700;color:#fff} .ml-cab p{margin:1px 0 0;font-size:12px;color:#a9c3dc} .ml-esp{flex:1}",
-      ".ml-cb{height:34px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#e6eff8;font:600 12.5px inherit;cursor:pointer} .ml-cb:hover{background:rgba(255,255,255,.15)}",
-      ".ml-corpo{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:0} .ml-corpo.cheio{grid-template-columns:minmax(0,1fr)}",
-      ".ml-trilho{background:var(--ml-sup);border-right:1px solid var(--ml-linha);padding:14px 10px;display:flex;flex-direction:column;gap:4px}",
-      ".ml-passo{display:grid;grid-template-columns:28px 1fr;gap:9px;text-align:left;background:none;border:0;border-radius:10px;padding:9px;cursor:pointer;color:inherit;font:inherit}",
-      ".ml-passo:hover{background:var(--ml-sup2)} .ml-passo[aria-current='step']{background:var(--ml-sup2);box-shadow:inset 3px 0 0 var(--ml-ambar)}",
-      ".ml-passo .n{width:26px;height:26px;border-radius:50%;border:2px solid var(--ml-linha);display:grid;place-items:center;font-weight:700;font-size:12px}",
-      ".ml-passo[aria-current='step'] .n{background:var(--ml-navy);border-color:var(--ml-navy);color:#fff} .ml-passo b{display:block;font-size:13.5px} .ml-passo small{display:block;color:var(--ml-tx2);font-size:11.5px}",
-      ".ml-palco{overflow:auto;padding:18px 22px} .ml-palco h3{margin:0 0 4px;font-size:16px} .ml-palco .ml-d{margin:0 0 14px;color:var(--ml-tx2)}",
-      ".ml-card{background:var(--ml-sup);border:1px solid var(--ml-linha);border-radius:12px;padding:12px 14px;margin:0 0 12px}",
-      ".ml-card h4{margin:0 0 8px;font-size:13.5px} .ml-lin{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0}",
-      ".ml-campo{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ml-tx2)} .ml-campo input,.ml-campo select{height:32px;border:1px solid var(--ml-linha);border-radius:8px;padding:0 8px;background:var(--ml-sup);color:var(--ml-tx);font:inherit;min-width:90px}",
-      ".ml-campo select{max-width:420px}",
-      ".ml-seg{display:inline-flex;border:1px solid var(--ml-linha);border-radius:9px;overflow:hidden} .ml-seg button{border:0;background:var(--ml-sup);color:var(--ml-tx);padding:7px 12px;font:600 12.5px inherit;cursor:pointer}",
-      ".ml-seg button[aria-pressed='true']{background:var(--ml-navy);color:#fff}",
-      ".ml-bt{height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--ml-linha);background:var(--ml-sup);color:var(--ml-tx);font:600 13px inherit;cursor:pointer} .ml-bt:hover{border-color:var(--ml-aco)}",
-      ".ml-bt.pri{background:var(--ml-aco);border-color:var(--ml-aco);color:#fff} .ml-bt.mini{height:28px;padding:0 10px;font-size:12px} .ml-bt:disabled{opacity:.5;cursor:default}",
-      ".ml-rod{display:flex;align-items:center;gap:10px;padding:11px 18px;background:var(--ml-sup);border-top:1px solid var(--ml-linha)} .ml-rod .ml-msg{flex:1;color:var(--ml-tx2);font-size:12.5px}",
-      "table.ml-t{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums} table.ml-t th{text-align:left;font-weight:650;color:var(--ml-tx2);border-bottom:1px solid var(--ml-linha);padding:5px 6px} table.ml-t td{border-bottom:1px solid var(--ml-linha);padding:5px 6px;vertical-align:top} table.ml-t td.n{text-align:right;white-space:nowrap}",
-      ".ml-chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:650;background:var(--ml-sup2);color:var(--ml-tx2)} .ml-chip.ok{background:var(--ml-okbg);color:var(--ml-ok)} .ml-chip.erro{background:var(--ml-errobg);color:var(--ml-erro)} .ml-chip.av{background:var(--ml-avbg);color:var(--ml-aviso)}",
-      ".ml-kpi span{display:block;margin-top:2px} .ml-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px} .ml-kpi{background:var(--ml-sup);border:1px solid var(--ml-linha);border-radius:12px;padding:10px 12px} .ml-kpi small{display:block;color:var(--ml-tx2);font-size:11.5px} .ml-kpi b{font-size:19px}",
-      ".ml-barra{height:7px;border-radius:9px;background:var(--ml-sup2);overflow:hidden;min-width:70px} .ml-barra i{display:block;height:100%;border-radius:9px}",
-      ".ml-prob{border:1px solid var(--ml-erro);background:var(--ml-errobg);border-radius:12px;padding:12px 14px;margin:0 0 12px} .ml-prob p{margin:0 0 8px}",
-      ".ml-aviso{color:var(--ml-aviso);font-size:12.5px} .ml-nota{color:var(--ml-tx2);font-size:12px} ul.ml-l{margin:4px 0;padding-left:18px} ul.ml-l li{margin:2px 0}"
-    ].join("");
-    doc.head.appendChild(st);
-  }
-  function raiz() { return doc ? doc.getElementById("ml-veu") : null; }
-  function garantir() {
-    estilo(); estado();
-    var v = raiz(); if (v) return v;
-    v = doc.createElement("div"); v.id = "ml-veu"; v.className = "ml-veu";
-    v.innerHTML = '<div class="ml-jan" role="dialog" aria-modal="true" aria-labelledby="ml-tit" tabindex="-1"></div>';
-    doc.body.appendChild(v);
-    v.addEventListener("click", function (ev) { var b = ev.target.closest("[data-ml-acao]"); if (b && v.contains(b)) { ev.preventDefault(); acao(b.getAttribute("data-ml-acao"), b.getAttribute("data-ml-v"), b); } });
-    v.addEventListener("change", function (ev) { var c = ev.target.closest("[data-ml-campo]"); if (c) campo(c); });
-    /* REVISÃO S5 C3: com a tela aberta, Ctrl+Z desfaz o último "Apoiar os cantos" e NÃO chega ao editor do modelo — na
-       CAPTURA do document (o foco pode estar no body depois do redesenho, fora da tela; o desfazer do editor está no
-       document, na fase de borbulha) */
-    ligarCtrlZ(doc);
-    v.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape") { ev.stopPropagation(); if (U.modo === "folha") { U.modo = "pranchas"; render(); } else if (U.modo === "vista" || U.modo === "pranchas") { U.modo = "resultado"; render(); } else fechar(); } });
-    return v;
-  }
-  /* Ctrl+Z da tela: um ouvinte por DOCUMENTO (a principal e a janela destacada); só vale para o documento onde a tela está agora */
-  function ctrlZ(ev) {
-    var t = ev.target || {}; if (!raiz() || (t.ownerDocument || t) !== doc || !(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.altKey || !(ev.key === "z" || ev.key === "Z") || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) return;
-    if ((U.pilhaApoios || []).length) { ev.preventDefault(); ev.stopPropagation(); desfazerApoios(); }
-  }
-  function ligarCtrlZ(d) { if (d && d.addEventListener && !d.__mlCtrlZ) { d.__mlCtrlZ = true; d.addEventListener("keydown", ctrlZ, true); } }
-
-  /* ============================================================ OUTRA JANELA (BACKLOG #54)
-     A tela inteira (#ml-veu) MUDA DE DOCUMENTO (js/janeladestacavel.js: adoptNode): o mesmo nó, os mesmos ouvintes e o mesmo
-     estado em JS — por isso `doc` aponta para o documento onde a tela está agora (o getElementById/querySelector dela acham o nó).
-     Os toasts e os modais do app continuam na janela principal. */
-  function aoMudarDocumento(d) { doc = d; ligarCtrlZ(d); }
-  function destacarJanela() {
-    var JD = global.JanelaDestacavel, v = raiz(); if (!JD || !v) return false;
-    if (U.jd) { U.jd.focar(); return true; }
-    var vista = U.modo === "vista"; soltarVista();
-    var j = JD.destacar(v, { titulo: "Calcular a estrutura desenhada — OrçaPRO", nome: "orcapro-calculo", chaveArmazem: "orcapro:calc:janela", barra: false,
-      css: ".ml-veu{position:fixed;inset:0;background:#0e1824;padding:0!important}.ml-jan{width:100%!important;height:100%!important;border-radius:0!important;box-shadow:none!important}",
-      aoMudarDocumento: aoMudarDocumento,
-      aoVoltar: function () { U.jd = null; render(); if (vista && U.modo === "vista") reabrirVista(); } });
-    if (!j || !j.ok) return false;   /* pop-up bloqueado: o aviso já saiu e a tela continua onde estava */
-    U.jd = j; render(); if (vista && U.modo === "vista") reabrirVista();
-    return true;
-  }
-  function voltarJanela() { if (U.jd) { var j = U.jd; j.voltar(); } return true; }
-  function reabrirVista() { var V3 = global.MetalCalcVista, r = U.r; if (!r || !V3 || !V3.abrir) return; try { vistaCtl = V3.abrir(doc.querySelector("[data-ml='vista3d']"), r, { modo: "aproveitamento", tema: "auto" }); } catch (e) { toast("Vista 3D: " + e.message, "erro", 8000); } }
-  function fechar() { soltarVista(); salvar(); if (U.jd) { var j = U.jd; U.jd = null; j.descartar(); } var v = raiz(); if (v) v.remove(); }
-
-  /* ============================================================ RENDER */
-  var PASSOS = [{ n: 1, t: "Estrutura, envoltório e apoios" }, { n: 2, t: "Cargas" }, { n: 3, t: "Calcular" }];
-  function resumoPasso(n) {
-    var e = estado(), L = U.lido;
-    if (n === 1) return L ? L.pecas.length + " barras · bases " + (e.apoios.basePadrao === "engastada" ? "engastadas" : "rotuladas") : "—";
-    if (n === 2) return e.areas.length + " área(s) · " + e.pontuais.length + " pontual(is)" + (arr(e.escadas).length ? " · " + e.escadas.length + " escada(s)" : "") + (e.vento.ativo ? " · vento" : "");
-    return U.r ? (U.r.ok ? (U.r.aprovado ? "Aprovado" : U.r.situacao && U.r.situacao.id === "incompleto" ? "Incompleto" : "Reprovado") + " · " + fmt(U.r.peso, 0) + " kg" : "Não calculou") : "Pronto para calcular";
-  }
-  function cab() {
-    var o = obra();
-    return '<header class="ml-cab"><div><h2 id="ml-tit">Calcular a estrutura desenhada</h2><p>' + esc((o && o.nome ? o.nome + " · " : "") + "NBR 8800 · NBR 14762 · NBR 6120 · NBR 8681 · NBR 6123") + '</p></div><span class="ml-esp"></span>' +
-      (global.MetalCalcUI ? '<button class="ml-cb" data-ml-acao="galpao" title="O assistente do galpão (pórticos, terças, vento pelo endereço)">Assistente de galpão</button>' : "") +
-      (U.r && U.modo !== "resultado" ? '<button class="ml-cb" data-ml-acao="resultado">Resultado</button>' : "") +
-      (global.JanelaDestacavel ? (U.jd ? '<button class="ml-cb" data-ml-acao="janela-voltar" title="Traz a tela de volta para a janela principal">Voltar para a tela principal</button>'
-        : '<button class="ml-cb" data-ml-acao="janela-destacar" aria-label="Abrir em outra janela" title="Abrir em outra janela — para o outro monitor; o 3D fica livre"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:6px"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M7 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9"/></svg>Abrir em outra janela</button>') : "") +
-      '<button class="ml-cb" data-ml-acao="fechar" aria-label="Fechar" title="Fechar (Esc) — os dados ficam na obra">✕</button></header>';
-  }
-  function render() {
-    var v = garantir(), jan = v.querySelector(".ml-jan"), h = cab();
-    if (U.modo !== "vista") soltarVista();
-    if (U.modo === "passos") {
-      h += '<div class="ml-corpo"><nav class="ml-trilho" aria-label="Passos">' + PASSOS.map(function (p) { return '<button class="ml-passo" data-ml-acao="passo" data-ml-v="' + p.n + '"' + (p.n === U.passo ? ' aria-current="step"' : "") + '><span class="n">' + p.n + "</span><span><b>" + p.t + "</b><small data-ml-resumo=\"" + p.n + "\">" + esc(resumoPasso(p.n)) + "</small></span></button>"; }).join("") + "</nav>" +
-        '<main class="ml-palco" data-ml-passo="' + U.passo + '">' + (U.passo === 1 ? passoEstrutura() : U.passo === 2 ? passoCargas() : passoCalcular()) + "</main></div>" +
-        '<footer class="ml-rod"><span class="ml-msg">' + esc(U.passo === 3 ? "O sistema decide nós, flambagem e travamentos; o que ele não sabe vira aviso, nunca número chutado." : "Os dados ficam salvos na obra.") + "</span>" +
-        (U.passo > 1 ? '<button class="ml-bt" data-ml-acao="passo" data-ml-v="' + (U.passo - 1) + '">Voltar</button>' : "") +
-        (U.passo < 3 ? '<button class="ml-bt" data-ml-acao="passo" data-ml-v="' + (U.passo + 1) + '">Próximo</button>' : "") + '<button class="ml-bt pri" data-ml-acao="calcular"' + (U.calculando ? " disabled" : "") + ">Calcular</button>" + '<button class="ml-bt" data-ml-acao="corrigir" title="Calcula e corrige sozinho, em até 5 voltas: barras (o perfil mais leve que passa), nós de tubo e com chapa, mecanismo e ligações/placas — tudo recalculado, num lote só no modelo (Ctrl+Z desfaz). O que não tem correção automática aparece como pendência."' + (U.calculando ? " disabled" : "") + ">Calcular e corrigir</button></footer>";
-    } else if (U.modo === "calculando") {
-      h += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="calculando"><div class="ml-card" style="max-width:520px;margin:60px auto;text-align:center"><h3>Calculando a estrutura</h3><p class="ml-nota">Modelo, combinações, 2ª ordem, verificação de cada barra' + (estado().otimizar ? " e a busca do perfil mais leve por grupo" : "") + ".</p><div data-ml=\"progresso\" style=\"text-align:left\"></div></div></main></div><footer class=\"ml-rod\"><span class=\"ml-msg\"></span></footer>";
-    } else if (U.modo === "resultado") {
-      h += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="resultado">' + resultadoHtml(U.r) + "</main></div>" + rodapeResultado();
-    } else if (U.modo === "pranchas" || U.modo === "folha") {
-      h += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="' + U.modo + '">' + (U.modo === "pranchas" ? pranchasHtml() : folhaHtml()) + "</main></div>" +
-        '<footer class="ml-rod"><span class="ml-msg">' + esc(U.pranchas ? U.pranchas.folhas.length + " folhas · carimbo RA · Padrão RA de detalhamento (penas, letra RomanS, cotas em mm)" : "") + "</span>" +
-        (U.modo === "folha" ? '<button class="ml-bt" data-ml-acao="pranchas-voltar">Todas as folhas</button><button class="ml-bt" data-ml-acao="folha-nav" data-ml-v="-1">← Anterior</button><button class="ml-bt" data-ml-acao="folha-nav" data-ml-v="1">Próxima →</button>'
-          : '<button class="ml-bt" data-ml-acao="resultado">Voltar ao resultado</button><button class="ml-bt" data-ml-acao="pranchas-svg">Baixar SVG (.zip)</button><button class="ml-bt" data-ml-acao="pranchas-dxf">DXF (.zip)</button><button class="ml-bt" data-ml-acao="pranchas-dwg">DWG</button><button class="ml-bt pri" data-ml-acao="pranchas-imprimir">Imprimir / PDF</button>') + "</footer>";
-    } else if (U.modo === "vista") {
-      h += '<div class="ml-corpo cheio"><main class="ml-palco" style="padding:0" data-ml-modo="vista"><div data-ml="vista3d" style="position:relative;width:100%;height:100%;min-height:420px"></div></main></div><footer class="ml-rod"><span class="ml-msg">Aproveitamento, deformada e flambagem global do cálculo.</span><button class="ml-bt" data-ml-acao="resultado">Voltar ao resultado</button></footer>';
-    }
-    jan.innerHTML = h; jan.setAttribute("data-ml-modo", U.modo);
-    if (!v.contains(doc.activeElement)) { try { jan.focus({ preventScroll: true }); } catch (e) {} }
-  }
-
-  /* ---------------------------------------------------------- passo 1 */
-  function seg(acaoId, atual, ops) { return '<div class="ml-seg" role="group">' + ops.map(function (o) { return '<button type="button" data-ml-acao="' + acaoId + '" data-ml-v="' + o[0] + '" aria-pressed="' + (String(atual) === String(o[0])) + '">' + esc(o[1]) + "</button>"; }).join("") + "</div>"; }
-  function passoEstrutura() {
-    var e = estado(), L = lerModelo(), G = U.G, h = '<h3>Estrutura e apoios</h3><p class="ml-d">O sistema lê as peças desenhadas na Metálica: as pontas que se tocam viram nós; a peça que passa por um nó continua por ele. Diga só como são as bases e as ligações que não foram desenhadas.</p>';
-    if (!L) return h + '<div class="ml-prob"><p>O motor do cálculo não carregou nesta tela.</p></div>';
-    var cont = {}; L.pecas.forEach(function (p) { cont[p.papel] = (cont[p.papel] || 0) + 1; });
-    h += '<div class="ml-card"><h4>O que o sistema leu</h4><div class="ml-lin">' +
-      ["pilar", "viga", "terca", "diagonal"].map(function (k) { return '<span class="ml-chip">' + (cont[k] || 0) + " " + { pilar: "pilares", viga: "vigas", terca: "terças", diagonal: "diagonais" }[k] + "</span>"; }).join("") +
-      (G ? '<span class="ml-chip">' + G.modelo.nos.length + " nós</span><span class=\"ml-chip\">" + G.modelo.apoios.length + " apoios</span>" : "") +
-      (Object.keys(L.ligacoes).length ? '<span class="ml-chip ok">' + Object.keys(L.ligacoes).length + " ligação(ões) desenhada(s)</span>" : "") + "</div>" +
-      '<label class="ml-lin" style="gap:6px;font-size:12.5px"><input type="checkbox" data-ml-campo="soSelecao"' + (e.soSelecao ? " checked" : "") + "> Calcular só as peças selecionadas no modelo (" + selecao().length + " selecionada(s))</label>";
-    /* PÓRTICOS M4: o pórtico da biblioteca preparado — o cálculo fica só nas peças dele; as outras barras de aço do modelo ficam
-       FORA, e a tela diz quantas (nada calado) */
-    var idsP = !e.soSelecao ? idsPortico(e) : null;
-    if (idsP) {
-      var outras = caixas().filter(function (c) { return c && idsP.indexOf(String(c.id)) < 0 && ((c.tipo === "metal" && c.metal && c.metal.kind === "perfil" && !c.metal.lig) || ((c.tipo === "pilar" || c.tipo === "viga") && c.material === "aco")); }).length;
-      h += '<p class="' + (outras ? "ml-aviso" : "ml-nota") + '" data-ml="portico">Calculando só as <b>' + idsP.length + " peças do pórtico paramétrico</b> da biblioteca" + (outras ? " — <b>" + outras + " outra(s) barra(s) de aço do modelo ficam fora</b>" : "") + '. <button class="ml-bt mini" data-ml-acao="todas-pecas">Calcular todas as barras do modelo</button></p>';
-    }
-    if (!L.pecas.length) h += '<p class="ml-aviso">Nenhuma barra de aço desenhada' + (e.soSelecao ? " na seleção" : "") + ": use Metálica › Peças (Pilar, Viga, Diagonal, Terça).</p>";
-    if (L.semPerfil.length) h += '<p class="ml-aviso">' + L.semPerfil.length + " peça(s) sem perfil do catálogo: " + esc(L.semPerfil.map(function (s) { return s.nome; }).join("; ")) + ' — escolha o perfil nas Propriedades. <button class="ml-bt mini" data-ml-acao="selecionar" data-ml-v="' + esc(L.semPerfil.map(function (s) { return s.id; }).join(",")) + '">Selecionar</button></p>';
-    if (L.semAco.length) h += '<p class="ml-aviso">' + L.semAco.length + " peça(s) com aço desconhecido: " + esc(L.semAco.map(function (s) { return s.nome + " (" + s.aco + ")"; }).join("; ")) + "." + (L.semAco.some(function (q) { return q.estrutura; }) ? ' <button class="ml-bt mini pri" data-ml-acao="solucao" data-ml-v="aco-estrutura">Usar ASTM A572 Gr.50 nas peças da aba Estrutura</button>' : "") + "</p>";
-    if (L.estrutura && L.estrutura.aco) h += '<p class="ml-nota" data-ml="estrutura-aco">' + L.estrutura.aco + " pilar(es)/viga(s) de aço da aba Estrutura lido(s)" + (e.acoEstrutura ? " (aço " + esc(e.acoEstrutura) + ")" : "") + ".</p>";
-    arr(L.avisos).forEach(function (a) { h += '<p class="ml-nota">' + esc(a) + "</p>"; });
-    h += "</div>";
-    h += envoltorioHtml() + apoiosHtml();
-    var pil = G ? G.bases : [];
-    var fckV = e.apoios.fckFundacao, semFck = fckV == null || String(fckV).trim() === "" || !(num(String(fckV).replace(",", "."), 0) > 0);
-    var algumaEng = pil.some(function (b) { return b.tipo === "engastada"; }) || (!pil.length && e.apoios.basePadrao === "engastada");
-    h += '<div class="ml-card" data-ml="bases"><h4>Bases dos pilares</h4><div class="ml-lin">' + seg("basePadrao", e.apoios.basePadrao, [["engastada", "Todas engastadas"], ["rotulada", "Todas rotuladas"]]) + '<span class="ml-nota">Padrão: engastada (em galpão a maioria das bases é engastada). Engastada: a fundação recebe momento (bloco maior, chumbadores fora das mesas). Rotulada: recebe só forças.</span></div>' +
-      '<div class="ml-lin"><label class="ml-campo">fck da fundação (MPa)<input data-ml-campo="fckFundacao" value="' + esc(fckV == null ? "" : String(fckV)) + '" inputmode="decimal" placeholder="ex.: 25" style="width:7em"></label><span class="ml-nota">Os chumbadores da placa ancoram no concreto da fundação: sem o fck a ancoragem não é verificada e a placa fica A CONFIRMAR. O fck informado na fundação desenhada (Propriedades) manda sobre este; vale a partir do próximo cálculo.</span></div>' +
-      (semFck && algumaEng ? probSemFck(pil) : "") +
-      (pil.length ? '<table class="ml-t"><thead><tr><th>Pilar</th><th>Peça</th><th>Cota da base</th><th>Base</th></tr></thead><tbody>' + pil.map(function (b) {
-        var val = e.apoios.bases[b.peca] || "";
-        return "<tr><td>" + esc(b.mid) + "</td><td>" + esc((U.lido.pecas.filter(function (p) { return p.id === b.peca; })[0] || {}).nome || b.peca) + '</td><td class="n">' + fmt(b.cota, 2) + ' m</td><td><select data-ml-campo="base" data-ml-peca="' + esc(b.peca) + '"><option value=""' + (!val ? " selected" : "") + ">como todas (" + (e.apoios.basePadrao === "engastada" ? "engastada" : "rotulada") + ')</option><option value="rotulada"' + (val === "rotulada" ? " selected" : "") + '>rotulada</option><option value="engastada"' + (val === "engastada" ? " selected" : "") + ">engastada</option></select></td></tr>";
-      }).join("") + "</tbody></table>" : '<p class="ml-nota">Nenhuma base encontrada: a ponta de baixo do pilar que não encosta em nenhuma peça vira base.</p>') + "</div>";
-    h += '<div class="ml-card"><h4>Ligações que NÃO foram desenhadas</h4><p class="ml-nota" style="margin-top:0">A ligação desenhada (chapa de extremidade → rígida; cantoneira dupla, clip, gusset → rotulada; cobrejunta → contínua) sempre manda.</p>' +
-      dirLigHtml(G, e) +
-      '<div class="ml-lin"><span style="min-width:120px">Viga × viga</span>' + seg("vigaViga", e.ligacoes.vigaViga, [["rotulada", "Rotulada"], ["rigida", "Rígida"]]) + "</div>" +
-      /* frente D (15/10/2026): a ponta de viga com ligação RÍGIDA desenhada e rigidez calculada (4E, 4ES, soldada) entra como mola Sj,ini/η */
-      '<div class="ml-lin" title="Ligação de momento desenhada com rigidez calculada (método dos componentes, EN 1993-1-8): a ponta da viga vira mola rotacional Sj,ini/η (5.1.2). Sem rigidez válida, a ponta fica rígida e o motivo sai nas decisões."><span style="min-width:120px">Rigidez das ligações</span>' + seg("rigidezLig", e.ligacoes.rigidez === "sim" ? "sim" : "nao", [["nao", "Não considerar"], ["sim", "Considerar (mola Sj)"]]) + "</div>" + pontasHtml(G, e) + "</div>";
-    return h;
-  }
-  /* #51 (15/10/2026): viga × pilar POR DIREÇÃO da planta — "Automático" mostra o que o motor decidiu agora (plano do pórtico) */
-  function dirLigHtml(G, e) {
-    var LD = G && G.ligDirecao, au = LD && LD.auto;
-    function lin(d) { var v = e.ligacoes["vigaPilar" + d]; return '<div class="ml-lin" data-ml="vp' + d + '"><span style="min-width:150px">Vigas na direção ' + d + '</span>' + seg("vigaPilar" + d, v, [["auto", "Automático"], ["rotulada", "Rotulada"], ["rigida", "Rígida (pórtico)"]]) + (LD && v === "auto" ? '<span class="ml-nota">agora: ' + esc(LD[d].txt) + "</span>" : "") + "</div>"; }
-    var nota = au ? (au.plano ? "Plano do pórtico identificado na direção " + au.plano + ": " + au.motivo + "." : "Não deu para identificar o plano do pórtico com segurança (" + au.motivo + "): no Automático as duas direções ficam rotuladas — escolha Rígida na direção do pórtico.") : "";
-    return '<p class="ml-nota" style="margin:6px 0 0"><b>Viga × pilar</b> — no galpão: rígida no plano do pórtico, rotulada na longitudinal (o X do contraventamento segura). X e Y são os eixos da planta; a viga oblíqua usa a direção dominante; Ponta a ponta e a ligação desenhada mandam sobre a direção.</p>' +
-      lin("X") + lin("Y") + (nota ? '<p class="ml-nota" data-ml="plano-portico">' + esc(nota) + "</p>" : "");
-  }
-  /* SIMULAÇÃO S2 (14/10/2026): a ligação de CADA PONTA de viga (sem ligação desenhada) — o pórtico espacial tem joelhos
-     rígidos nos pórticos e as vigas de ligação rotuladas; só o padrão geral não dava para fazer isso pela tela */
-  function pontasHtml(G, e) {
-    if (!G) return "";
-    var pt = e.ligacoes.pontas || {}, linhas = [];
-    G.membros.forEach(function (m) {
-      if (m.papelLivre !== "viga") return;
-      var cel = ["ini", "fim"].map(function (k) {
-        var c = (m.pontas || {})[k] || {}; if (c.tipo === "livre" || c.tipo === "apoio" || c.lig) return "<td>" + esc(c.tipo === "livre" ? "livre" : c.tipo === "apoio" ? "apoio" : "desenhada (" + (c.tipo === "continua" ? "contínua" : c.tipo) + ")") + "</td>";
-        var ch = m.peca + ":" + k, v = pt[ch] || "";
-        return '<td><select data-ml-campo="ponta" data-ml-chave="' + esc(ch) + '"><option value=""' + (!v ? " selected" : "") + ">padrão</option><option value=\"rigida\"" + (v === "rigida" ? " selected" : "") + ">rígida</option><option value=\"rotulada\"" + (v === "rotulada" ? " selected" : "") + ">rotulada</option></select></td>";
-      }).join("");
-      linhas.push('<tr data-ml-viga="' + esc(m.peca) + '"><td><b>' + esc(m.id) + "</b></td><td>" + esc(m.nome) + '</td><td class="n">' + fmt(m.L, 2) + " m</td>" + cel + "</tr>");
-    });
-    if (!linhas.length) return "";
-    return '<details class="ml-card" data-ml="pontas" style="margin:10px 0 0"' + (Object.keys(pt).length ? " open" : "") + '><summary><b>Ponta a ponta</b> — a ligação de cada viga (quando uma é rígida e outra rotulada: pórtico com vigas de ligação)</summary>' +
-      '<table class="ml-t"><thead><tr><th>Viga</th><th>Peça</th><th>L</th><th>Início</th><th>Fim</th></tr></thead><tbody>' + linhas.join("") + "</tbody></table></details>";
-  }
-  /* ---------------------------------------------------------- passo 2 */
-  function opcoesUso(atual) {
-    var M = ML(), gr = {}, h = '<option value=""' + (!atual ? " selected" : "") + ">sem sobrecarga de uso</option>";
-    M.USOS.forEach(function (u) { (gr[u.grupo] = gr[u.grupo] || []).push(u); });
-    Object.keys(gr).forEach(function (g) { h += '<optgroup label="' + esc(g) + '">' + gr[g].map(function (u) { return '<option value="' + u.id + '"' + (u.id === atual ? " selected" : "") + ">" + esc(u.local) + (u.q != null ? " — " + fmt(u.q, u.q < 1 ? 2 : 1) + " kN/m²" : "") + (u.pag ? " (p. " + u.pag + ")" : "") + "</option>"; }).join("") + "</optgroup>"; });
-    return h;
-  }
-  function passoCargas() {
-    var e = estado(), M = ML(), h = '<h3>Cargas</h3><p class="ml-d">Peso próprio automático (perfis + ' + fmt(num(e.acrescimo, 0.05) * 100, 0) + ' % de ligações). Por área: o revestimento (permanente) e o USO da NBR 6120 — a carga vai para as vigas por faixas. Pontual: na peça selecionada.</p>';
-    h += '<div class="ml-card"><h4>Áreas carregadas</h4><div class="ml-lin"><button class="ml-bt" data-ml-acao="area-niveis">Um piso por nível</button><button class="ml-bt" data-ml-acao="area-sel">Área com as vigas selecionadas</button><span class="ml-nota">O contorno é o das vigas; a placa vence o menor vão entre vigas paralelas.</span></div>';
-    if (!e.areas.length) h += '<p class="ml-nota">Nenhuma área ainda.</p>';
-    e.areas.forEach(function (a, k) {
-      var u = a.uso ? M.usoDe(a.uso) : null, uc = a.uso ? M.usoCarga({ uso: a.uso, qInformado: num(a.qInformado, null), alturaEstoque: num(a.alturaEstoque, null), inclinacaoPct: num(a.inclinacaoPct, 3) }) : null;
-      h += '<div class="ml-card" style="background:var(--ml-sup2)" data-ml-area="' + k + '"><div class="ml-lin" style="justify-content:space-between"><b>' + esc(a.nome) + '</b><span class="ml-nota">' + fmt(M.areaPoligono(a.poligono), 2) + " m² · cota " + fmt(a.cota, 2) + " m · " + arr(a.vigas).length + ' vigas</span><button class="ml-bt mini" data-ml-acao="area-tirar" data-ml-v="' + k + '">Remover</button></div>' +
-        '<div class="ml-lin"><label class="ml-campo">Revestimento / piso g (kN/m²)<input data-grandeza="superficie" data-ml-campo="area.g" data-ml-k="' + k + '" value="' + esc(fin(a.g)) + '" inputmode="decimal"></label>' +
-        '<label class="ml-campo">γ do permanente<select data-ml-campo="area.gCategoria" data-ml-k="' + k + '">' + [["G-geral", "em geral / equipamentos (1,50)"], ["G-insitu", "industrializado + in loco, p. ex. steel deck com concreto (1,40)"], ["G-industrializado", "industrializado, p. ex. grade, chapa (1,35)"]].map(function (o) { return '<option value="' + o[0] + '"' + ((a.gCategoria || "G-geral") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>" +
-        '<label class="ml-campo">Uso — NBR 6120:2019, Tabela 10<select data-grandeza="superficie" data-ml-campo="area.uso" data-ml-k="' + k + '">' + opcoesUso(a.uso) + "</select></label>" +
-        (u && (u.informado || u.q == null) && !u.cobertura ? '<label class="ml-campo">q informado (kN/m²)<input data-grandeza="superficie" data-ml-campo="area.qInformado" data-ml-k="' + k + '" value="' + esc(fin(a.qInformado)) + '" inputmode="decimal"></label>' : "") +
-        (u && u.estoque ? '<label class="ml-campo">Altura de estoque (m)<input data-ml-campo="area.alturaEstoque" data-ml-k="' + k + '" value="' + esc(fin(a.alturaEstoque == null ? 2.5 : a.alturaEstoque)) + '" inputmode="decimal"></label>' : "") +
-        (u && u.cobertura ? '<label class="ml-campo">Inclinação (%)<input data-ml-campo="area.inclinacaoPct" data-ml-k="' + k + '" value="' + esc(fin(a.inclinacaoPct == null ? 3 : a.inclinacaoPct)) + '" inputmode="decimal"></label>' : "") +
-        '<label class="ml-campo">Direção da placa<select data-ml-campo="area.direcao" data-ml-k="' + k + '">' + [["auto", "automática (menor vão)"], ["x", "vigas em x"], ["z", "vigas em z"]].map(function (o) { return '<option value="' + o[0] + '"' + ((a.direcao || "auto") === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>" +
-        '<label class="ml-lin" style="gap:6px;font-size:12.5px"><input type="checkbox" data-ml-campo="area.cobertura" data-ml-k="' + k + '"' + (a.cobertura ? " checked" : "") + "> é cobertura (flecha L/250; recebe o vento)</label></div>" +
-        (uc ? (uc.ok ? '<p class="ml-nota" style="margin:2px 0 0">' + esc(uc.texto) + " — " + esc(uc.referencia) + (uc.avisos.length ? '<br><span class="ml-aviso">' + esc(uc.avisos.join(" ")) + "</span>" : "") + "</p>" : '<p class="ml-aviso" style="margin:2px 0 0">' + esc(uc.motivo) + "</p>") : "") + "</div>";
-    });
-    h += "</div>";
-    h += '<div class="ml-card"><h4>Cargas pontuais (equipamento, talha, reação de outra estrutura)</h4><div class="ml-lin"><label class="ml-campo">Distância do início da peça (m)<input data-ml-campo="pt.s" value="' + esc(fin(U.ptS)) + '" inputmode="decimal" placeholder="meio"></label>' +
-      '<label class="ml-campo">Fx (kN)<input data-grandeza="forca" data-ml-campo="pt.fx" value="' + esc(fin(U.ptF && U.ptF[0])) + '" inputmode="decimal" placeholder="0"></label><label class="ml-campo">Fy (kN, − para baixo)<input data-grandeza="forca" data-ml-campo="pt.fy" value="' + esc(fin(U.ptF && U.ptF[1])) + '" inputmode="decimal" placeholder="−10"></label><label class="ml-campo">Fz (kN)<input data-grandeza="forca" data-ml-campo="pt.fz" value="' + esc(fin(U.ptF && U.ptF[2])) + '" inputmode="decimal" placeholder="0"></label>' +
-      '<label class="ml-campo">Caso<select data-ml-campo="pt.caso"><option value="G">permanente (equipamento fixo)</option><option value="Q"' + (U.ptCaso === "Q" ? " selected" : "") + '>variável</option></select></label><button class="ml-bt" data-ml-acao="pt-add">Na peça selecionada</button></div>' +
-      (e.pontuais.length ? '<table class="ml-t"><thead><tr><th>Carga</th><th>Peça</th><th>s (m)</th><th>F x; y; z (kN)</th><th>Caso</th><th></th></tr></thead><tbody>' + e.pontuais.map(function (p, k) { return "<tr><td>" + esc(p.nome) + "</td><td>" + esc(p.peca) + '</td><td class="n">' + fmt(p.s, 2) + '</td><td class="n">' + p.F.map(function (x) { return fmt(x, 2); }).join("; ") + "</td><td>" + esc(p.caso) + '</td><td><button class="ml-bt mini" data-ml-acao="pt-tirar" data-ml-v="' + k + '">Remover</button></td></tr>'; }).join("") + "</tbody></table>" : "") + "</div>";
-    /* SIMULAÇÃO S3 (14/10/2026): ESCADAS — as longarinas aos pares; o peso dos degraus do modelo e o uso da NBR 6120
-       (Tabela 10, "Escadas e passarelas"); o pé apoia no piso */
-    var M2 = ML(), usosEsc = M2.USOS.filter(function (u) { return /Escadas e passarelas/.test(u.grupo); });
-    h += '<div class="ml-card" data-ml="escadas"><h4>Escadas (NBR 6120)</h4><div class="ml-lin"><button class="ml-bt" data-ml-acao="esc-achar">Achar as escadas</button><span class="ml-nota">Longarinas aos pares: cada uma leva (degraus + uso) × largura/2 por metro em planta; o pé apoia no piso.</span></div>' +
-      (arr(e.escadas).length ? '<table class="ml-t"><thead><tr><th>Escada</th><th>Largura</th><th>Degraus (kN/m²)</th><th>Uso — NBR 6120:2019, Tabela 10</th><th></th></tr></thead><tbody>' + e.escadas.map(function (x, k) {
-        return '<tr data-ml-escada="' + k + '"><td>' + esc(x.nome) + '</td><td class="n">' + fmt(num(x.largura, 0), 2) + ' m</td><td><input data-ml-campo="esc.g" data-ml-k="' + k + '" value="' + esc(fin(x.g)) + '" inputmode="decimal" style="width:6em"></td><td><select data-ml-campo="esc.uso" data-ml-k="' + k + '"><option value=""' + (!x.uso ? " selected" : "") + '>sem sobrecarga</option>' + usosEsc.map(function (u) { return '<option value="' + u.id + '"' + (x.uso === u.id ? " selected" : "") + ">" + esc(u.local) + " — " + fmt(u.q, 1) + " kN/m²</option>"; }).join("") + '</select></td><td><button class="ml-bt mini" data-ml-acao="esc-tirar" data-ml-v="' + k + '">Remover</button></td></tr>';
-      }).join("") + "</tbody></table>" : '<p class="ml-nota">Nenhuma escada nesta obra ainda.</p>') + "</div>";
-    var sitV = (e.envoltorio || {}).situacao === "interna";
-    h += '<div class="ml-card" data-ml="vento-recado"><h4>Vento (NBR 6123)</h4><p class="ml-nota" style="margin:0">' + (sitV ? "Estrutura dentro de outra edificação: sem vento (o memorial diz isso)." : "O vento sai do envoltório: as faces que o sistema leu da geometria, o fechamento de cada uma e o local da obra — no passo 1.") + ' <button class="ml-bt mini" data-ml-acao="passo" data-ml-v="1">Envoltório e vento</button></p></div>';
-    return h;
-  }
-  /* ---------------------------------------------------------- FRENTE S5: o que o sistema entendeu + envoltório e vento */
-  function plantaSvg(env) {
-    var c = env.caixa; if (!c) return "";
-    var W = 300, Hh = 180, m = 26, dx = Math.max(0.5, c.x1 - c.x0), dz = Math.max(0.5, c.z1 - c.z0), k = Math.min((W - 2 * m) / dx, (Hh - 2 * m) / dz);
-    function X(x) { return m + (x - c.x0) * k + ((W - 2 * m) - dx * k) / 2; } function Z(z) { return m + (z - c.z0) * k + ((Hh - 2 * m) - dz * k) / 2; }
-    var h = '<svg viewBox="0 0 ' + W + " " + Hh + '" width="' + W + '" height="' + Hh + '" role="img" aria-label="Planta: contorno e faces" data-ml="planta-faces" style="background:var(--ml-sup2);border-radius:10px;flex:none">';
-    arr(env.eixos).forEach(function (e) { h += '<line x1="' + X(e.x0).toFixed(1) + '" y1="' + Z(e.z0).toFixed(1) + '" x2="' + X(e.x1).toFixed(1) + '" y2="' + Z(e.z1).toFixed(1) + '" stroke="#8aa0b6" stroke-width="0.6" stroke-dasharray="6 2 1 2"/>'; var bx = e.dir === "x" ? X(e.c) : Math.max(9, X(e.x0) - 8), bz = e.dir === "x" ? Math.max(9, Z(e.z0) - 8) : Z(e.c); h += '<circle cx="' + bx.toFixed(1) + '" cy="' + bz.toFixed(1) + '" r="7" fill="var(--ml-sup)" stroke="#8aa0b6"/><text x="' + bx.toFixed(1) + '" y="' + (bz + 3.5).toFixed(1) + '" font-size="9" text-anchor="middle" fill="currentColor">' + esc(e.nome) + "</text>"; });
-    if (arr(env.contorno).length >= 3) h += '<polygon points="' + env.contorno.map(function (q) { return X(q[0]).toFixed(1) + "," + Z(q[1]).toFixed(1); }).join(" ") + '" fill="rgba(13,110,189,.08)" stroke="none"/>';
-    arr(env.faces).forEach(function (f, i) { var fa = (U.fechV || {})[f.id], cor = fa && fa !== "aberta" ? "#0d6ebd" : "#e9a23b"; h += '<line x1="' + X(f.a[0]).toFixed(1) + '" y1="' + Z(f.a[1]).toFixed(1) + '" x2="' + X(f.b[0]).toFixed(1) + '" y2="' + Z(f.b[1]).toFixed(1) + '" stroke="' + cor + '" stroke-width="' + (fa && fa !== "aberta" ? 3.2 : 1.6) + '"' + (fa && fa !== "aberta" ? "" : ' stroke-dasharray="5 3"') + "/>";
-      var mx = (X(f.a[0]) + X(f.b[0])) / 2 + f.normal[0] * 11, mz = (Z(f.a[1]) + Z(f.b[1])) / 2 + f.normal[1] * 11; h += '<text x="' + mx.toFixed(1) + '" y="' + (mz + 3.5).toFixed(1) + '" font-size="9.5" font-weight="700" text-anchor="middle" fill="' + cor + '">' + (i + 1) + "</text>"; });
-    var EVm = EV(); arr(EVm && U.G ? EVm.pilaresPlanta(U.G) : []).forEach(function (p) { h += '<rect x="' + (X(p.x) - 2.5).toFixed(1) + '" y="' + (Z(p.z) - 2.5).toFixed(1) + '" width="5" height="5" fill="currentColor"/>'; });
-    return h + '<text x="' + (W - 6) + '" y="12" font-size="9" text-anchor="end" fill="#8aa0b6">N ↑ (z−)</text></svg>';
-  }
-  function envoltorioHtml() {
-    var e = estado(), env = U.env, E = EV(); if (!E || !env || !U.G) return "";
-    var f = E.casarFechamentos(env, e.envoltorio), sit = f.situacao, vt = e.vento;
-    U.fechV = {}; Object.keys(f.faces).forEach(function (k) { U.fechV[k] = f.faces[k].tipo; });
-    var h = '<div class="ml-card" data-ml="entendeu"><h4>O que o sistema entendeu da geometria</h4><div class="ml-lin" style="align-items:flex-start;gap:14px">' + plantaSvg(env) +
-      '<ul class="ml-l" style="flex:1;min-width:240px">' + env.resumo.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div></div>";
-    h += '<div class="ml-card" data-ml="faces"><h4>Envoltório e vento (NBR 6123)</h4><div class="ml-lin">' + seg("situacao", sit, [["livre", "Ao ar livre (vento da NBR 6123)"], ["interna", "Dentro de outra edificação (sem vento)"]]) + "</div>";
-    if (sit === "interna") return h + '<p class="ml-nota">Sem vento: o memorial registra que a estrutura fica protegida dentro de outra edificação (decisão do engenheiro).</p></div>';
-    if (env.faces.length) h += '<table class="ml-t" data-ml="tabela-faces"><thead><tr><th>#</th><th>Face</th><th>Comprimento</th><th>Altura</th><th>Pilares</th><th>Fechamento</th><th>h (m)</th></tr></thead><tbody>' + env.faces.map(function (fc, i) {
-      var d = f.faces[fc.id] || {}, F = E.fechamentoDe(d.tipo), ch = E.chaveFace(fc);
-      return '<tr data-ml-face="' + esc(fc.id) + '"><td><b>' + (i + 1) + "</b></td><td>" + esc(fc.nome) + '</td><td class="n">' + fmt(fc.L, 2) + ' m</td><td class="n">' + fmt(fc.altura, 2) + ' m</td><td>' + esc(fc.marcas.join(", ") || "—") + "</td>" +
-        '<td><select data-ml-campo="face.tipo" data-ml-face="' + esc(fc.id) + '" data-ml-chave="' + esc(ch) + '"' + (d.semEscolha ? ' style="border-color:var(--ml-erro)"' : "") + ">" + (d.semEscolha ? '<option value="" selected>— escolha —</option>' : "") + E.FECHAMENTOS.map(function (o) { return '<option value="' + o.id + '"' + (!d.semEscolha && o.id === F.id ? " selected" : "") + ">" + esc(o.nome) + "</option>"; }).join("") + "</select></td>" +
-        "<td>" + (F.comH ? '<input data-ml-campo="face.h" data-ml-chave="' + esc(ch) + '" value="' + esc(fin(d.h != null ? d.h : Math.min(fc.altura, 1.2))) + '" inputmode="decimal" style="width:5em">' : "—") + "</td></tr>";
-    }).join("") + "</tbody></table>";
-    var cob = f.cobertura || { tipo: "sem" }, C0 = E.coberturaDe(cob.tipo), tI = C0.grupoTelha ? E.telhaInfo(cob.telha || E.telhaPadrao(C0.grupoTelha)) : null;
-    if (env.cobertura) h += '<div class="ml-lin" data-ml="cobertura"><span style="min-width:120px"><b>Cobertura</b> (' + (env.cobertura.tipo === "plana" ? "topo a " + fmt(env.cobertura.cota, 2) + " m" : "vigas a " + fmt(env.cobertura.inclinacaoGraus, 1) + "°") + ')</span><label class="ml-campo">Fechamento<select data-ml-campo="cob.tipo">' + E.COBERTURAS.map(function (o) { return '<option value="' + o.id + '"' + (o.id === C0.id ? " selected" : "") + ">" + esc(o.nome) + "</option>"; }).join("") + "</select></label>" +
-      (C0.id !== "sem" ? '<label class="ml-campo">Inclinação (%)<input data-ml-campo="cob.incl" value="' + esc(fin(cob.inclinacaoPct)) + '" placeholder="' + esc(env.cobertura.inclinacaoPct >= 1 ? fmt(env.cobertura.inclinacaoPct, 1) : (tI && tI.inclMin ? fmt(tI.inclMin, 0) + " (mín. da telha)" : "")) + '" inputmode="decimal" style="width:7em"></label><span class="ml-nota">' + esc(tI ? tI.nome + " — " + fmt(tI.peso, 4) + " kN/m² (" + tI.texto + ")" : "") + "</span>" : "") + "</div>";
-    if ((e.envoltorio || {}).todasAbertas) h += '<p class="ml-aviso" data-ml="faces-todas-abertas">As faces sem fechamento escolhido estão DECLARADAS abertas (cálculo de plataforma dos Acessos). <button class="ml-bt mini" data-ml-acao="faces-escolher">Escolher face a face</button></p>';
-    if (f.semEscolha.length) h += '<p class="ml-aviso" data-ml="faces-sem-escolha">' + f.semEscolha.length + ' face(s) sem fechamento escolhido — nada vira "aberta" sozinho. <button class="ml-bt mini" data-ml-acao="faces-abertas">As faces sem escolha são abertas</button></p>';
-    var v = E.vento(env, f, { coberturaArea: arr(e.areas).some(function (a) { return a.cobertura; }) });
-    h += v.ok ? '<p class="ml-nota" data-ml="vento-status">' + (v.coberturaIsolada ? "Vento: cobertura isolada (faces abertas) — NBR 6123, Tabelas 17/18." : "Vento: calculado pela NBR 6123 com o fechamento destas faces (Tabela 4 nas paredes, Tabelas 5/6 na cobertura, cpi pelo 6.2 e Anexo D).") + "</p>"
-      : '<p class="ml-aviso" data-ml="vento-status"><b>Vento NÃO VERIFICADO:</b> ' + esc(v.naoVerificado) + ' <button class="ml-bt mini" data-ml-acao="situacao" data-ml-v="interna">É dentro de outra edificação</button></p>';
-    h += localVentoHtml(vt) + '<div class="ml-lin"><label class="ml-campo">V0 (m/s)<input data-ml-campo="vento.v0" value="' + esc(fin(vt.v0)) + '" inputmode="decimal" placeholder="mapa"></label><label class="ml-campo">ou latitude<input data-ml-campo="vento.lat" value="' + esc(fin(vt.lat)) + '"></label><label class="ml-campo">longitude<input data-ml-campo="vento.lon" value="' + esc(fin(vt.lon)) + '"></label>' +
-      '<label class="ml-campo">Rugosidade<select data-ml-campo="vento.categoria">' + ["I", "II", "III", "IV", "V"].map(function (c) { return '<option value="' + c + '"' + (vt.categoria === c ? " selected" : "") + ">Categoria " + c + "</option>"; }).join("") + "</select></label>" +
-      '<label class="ml-campo">Uso (S3)<select data-ml-campo="vento.grupoS3">' + (global.AcoVento && global.AcoVento.opcoesS3 ? global.AcoVento.opcoesS3(vt.grupoS3) : [["20233", "3 (1,00)"]]).map(function (g) { return '<option value="' + g[0] + '"' + (String(vt.grupoS3) === g[0] ? " selected" : "") + ">" + esc(g[1]) + "</option>"; }).join("") + "</select></label></div>";
-    return h + "</div>";
-  }
-  /* SIMULAÇÃO S2 (14/10/2026): o VENTO PELO ENDEREÇO — o endereço da obra (busca do servidor, com internet), o link do
-     mapa ou as coordenadas → latitude e longitude → V0 no mapa de isopletas da NBR 6123 (js/acoisopletas.js) */
-  function localVentoHtml(vt) {
-    var o = obra() || {}, txt = vt.local || [o.endereco, o.cidade].filter(Boolean).join(", "), la = num(vt.lat, null), lo = num(vt.lon, null), Iso = global.AcoIsopletas, v0 = null;
-    if ((la == null || lo == null) && num(vt.v0, null) == null) { var lO = localObra(); if (lO) { la = lO.lat; lo = lO.lon; vt = { fonte: lO.fonte, endereco: lO.endereco, local: vt.local }; } }
-    if (la != null && lo != null && Iso && Iso.v0) { try { v0 = Iso.v0(la, lo); } catch (e) { v0 = null; } }
-    return '<div class="ml-lin" data-ml="local-vento"><label class="ml-campo" style="flex:1;min-width:260px">Endereço da obra, link do mapa ou coordenadas<input data-ml-campo="vento.local" value="' + esc(txt) + '" placeholder="Rua, número, cidade/UF · link do Google Maps · −18,92, −48,28"></label>' +
-      '<button class="ml-bt" data-ml-acao="vento-localizar"' + (U.localizando ? " disabled" : "") + ">" + (U.localizando ? "Procurando…" : "Localizar") + "</button></div>" +
-      (la != null && lo != null ? '<p class="ml-nota" data-ml="v0-mapa">Obra em ' + fmt(la, 4) + "°; " + fmt(lo, 4) + "°" + (vt.fonte ? " (" + esc(vt.fonte) + ")" : "") + (vt.endereco ? " — " + esc(vt.endereco) : "") + (v0 && v0.v0Adotado ? " · V0 = " + fmt(v0.v0Adotado, 0) + " m/s no mapa de isopletas da NBR 6123" : "") + "</p>" : "") +
-      (U.erroLocal ? '<p class="ml-aviso">' + esc(U.erroLocal) + "</p>" : "");
-  }
-  function localizarVento() {
-    var e = estado(), vt = e.vento, inp = doc && doc.querySelector('#ml-veu [data-ml-campo="vento.local"]'), txt = String((inp && inp.value) || vt.local || "").replace(/[−–]/g, "-").trim();
-    vt.local = txt; U.erroLocal = null;
-    function usar(la, lo, fonte, end) { vt.lat = Math.round(la * 1e6) / 1e6; vt.lon = Math.round(lo * 1e6) / 1e6; vt.fonte = fonte || ""; vt.endereco = end || ""; vt.v0 = ""; salvar(); render(); toast("Obra localizada (" + (fonte || "coordenadas") + "): o V0 sai do mapa de isopletas.", "ok", 5000); }
-    var G0 = global.IcarGeo, c = null;
-    try { c = G0 && G0.lerCoordenada ? G0.lerCoordenada(txt) : null; } catch (eC) { c = null; }
-    if (!c) { var m = /^\s*(-?\d+(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d+(?:[.,]\d+)?)\s*$/.exec(txt); if (m) { var la0 = num(m[1], NaN), lo0 = num(m[2], NaN); if (Math.abs(la0) <= 90 && Math.abs(lo0) <= 180) c = { lat: la0, lon: lo0, fonte: "coordenadas" }; } }
-    if (c) return usar(c.lat, c.lon, c.fonte, "");
-    if (txt.length < 4) { U.erroLocal = "Escreva o endereço (rua, número, cidade/UF), cole o link do mapa ou as coordenadas."; render(); return; }
-    var g = global.Gestao;
-    if (!g || !g._icarGeoPost) { U.erroLocal = "A busca de endereço não está disponível aqui: cole o link do mapa ou as coordenadas."; render(); return; }
-    U.localizando = true; render();
-    g._icarGeoPost("/ia/geo/busca", { q: txt }).then(function (x) {
-      U.localizando = false;
-      var L = x && x.s === 200 && x.j && x.j.ok ? arr(x.j.resultados) : [];
-      if (!L.length) { U.erroLocal = (x && x.s === 200 ? "Não achei esse endereço." : "A busca de endereço não respondeu.") + " Tente com cidade e estado, ou cole o link do mapa ou as coordenadas."; if (raiz()) render(); return; }
-      usar(+L[0].lat, +L[0].lon, "endereço (OpenStreetMap)", L[0].nome);
-    }, function () { U.localizando = false; U.erroLocal = "Sem conexão com a busca de endereço: cole o link do mapa ou as coordenadas."; if (raiz()) render(); });
-  }
-  /* ---------------------------------------------------------- passo 3 */
-  function passoCalcular() {
-    var e = estado(), L = U.lido || lerModelo(), G = U.G, gr = G ? Object.keys(G.grupos) : [];
-    return '<h3>Calcular</h3><p class="ml-d">Combinações da NBR 8681, análise de 2ª ordem, verificação de todas as barras (NBR 8800 / NBR 14762), flechas (NBR 8800, Anexo C), reações e o memorial.</p>' +
-      '<div class="ml-card"><label class="ml-lin" style="gap:6px"><input type="checkbox" data-ml-campo="otimizar"' + (e.otimizar ? " checked" : "") + "> <b>Achar o perfil mais leve</b> de cada grupo de peças iguais (mesmo papel e mesmo perfil) — o cálculo inteiro é refeito a cada troca</label>" +
-      (gr.length ? '<table class="ml-t"><thead><tr><th>Grupo</th><th>Perfil</th><th>Peças</th></tr></thead><tbody>' + gr.map(function (k) { var g = G.grupos[k]; return "<tr><td>" + esc({ pilar: "Pilares", viga: "Vigas", terca: "Terças", diagonal: "Diagonais" }[g.papel] || g.papel) + "</td><td>" + esc(g.perfil) + '</td><td class="n">' + g.membros.length + "</td></tr>"; }).join("") + "</tbody></table>" : "") + "</div>" +
-      '<div class="ml-card"><h4>Resumo</h4><ul class="ml-l"><li>' + esc(resumoPasso(1)) + "</li><li>" + esc(resumoPasso(2)) + "</li><li>Ligações sem desenho: viga × pilar X " + esc(e.ligacoes.vigaPilarX === "auto" ? "automático" : e.ligacoes.vigaPilarX) + " / Y " + esc(e.ligacoes.vigaPilarY === "auto" ? "automático" : e.ligacoes.vigaPilarY) + ", viga × viga " + esc(e.ligacoes.vigaViga) + "</li>" + (padraoNovo(e) ? '<li class="ml-aviso" data-ml="padrao-novo">' + esc(MSG_PADRAO) + "</li>" : "") + "</ul>" + (!e.areas.length && !e.pontuais.length ? '<p class="ml-aviso">Sem área nem carga pontual: só o peso próprio será calculado.</p>' : "") + "</div>";
-  }
-  /* ---------------------------------------------------------- resultado */
-  function cor(r) { return r > 1 ? "var(--ml-erro)" : r > 0.9 ? "var(--ml-aviso)" : r > 0.7 ? "#d4a017" : "var(--ml-ok)"; }
-  function barra(r) { return '<div class="ml-barra"><i style="width:' + Math.min(100, Math.round(r * 100)) + "%;background:" + cor(r) + '"></i></div>'; }
-  function resultadoHtml(r) {
-    if (!r) return '<p class="ml-nota">Ainda não há cálculo.</p>';
-    var h = (U.pilhaSol || []).length ? '<div class="ml-lin" data-ml="sol-desfazer" style="margin-bottom:8px"><span class="ml-nota">Última solução: ' + esc(U.pilhaSol[U.pilhaSol.length - 1].texto.split(" (")[0]) + '</span><button class="ml-bt mini" data-ml-acao="sol-desfazer">Desfazer a solução</button></div>' : "";
-    if (!r.ok) {
-      /* BACKLOG #53: o cartão único (o que é · Mostrar no 3D · Corrigir: …); os atributos data-ml-* continuam (pre "ml") */
-      var nTestDe = function (p) { return arr(p.solucoes).filter(function (s) { return RS() && RS().TESTAVEIS[s.id]; }).length; };
-      h += PC() ? PC().lista(r.problemas, { pre: "ml", titulo: "O cálculo não seguiu", attrs: 'data-ml="problemas"', acoes: BOTAO_SOL, vazio: r.motivo || "",
-        antes: function (p, kP) { var n = nTestDe(p); return (arr(p.pecas).length ? '<button class="ml-bt mini" data-ml-acao="selecionar" data-ml-v="' + esc(p.pecas.join(",")) + '">Selecionar no modelo</button>' : "") +
-          (n >= 2 ? ' <button class="ml-bt mini pri" data-ml-acao="resolver" data-ml-p="' + kP + '" title="Testa cada solução numa cópia do modelo (o cálculo inteiro refeito, nada gravado) e propõe a mais leve que fecha">Resolver (testar ' + n + " soluções)</button>" : ""); },
-        depois: function (p, kP) { return U.resolver && U.resolver.r === r && U.resolver.kP === kP ? resolverHtml(U.resolver) : ""; } })
-        : '<div class="ml-prob" data-ml="problemas"><h3>O cálculo não seguiu</h3>' + arr(r.problemas).map(function (p) { return '<p data-ml-prob="' + esc(p.tipo) + '"><b>' + esc(p.texto) + "</b></p>"; }).join("") + "</div>";
-      U.probExtra = U.probExtra || {}; h += autoHtml(r);
-      return h;
-    }
-    var lmin = arr(r.flambagem).reduce(function (a, f) { return f.lambda > 0 && f.lambda < a ? f.lambda : a; }, Infinity);
-    /* FRENTE S5: "aprovado" só com o vento verificado (ou a estrutura declarada interna) — senão "incompleto" */
-    var sit = r.situacao ? r.situacao.id : (r.aprovado ? "aprovado" : "reprovado"), nvs = arr(r.naoVerificados);
-    /* VÍNCULOS: o resultado de ANTES de o modelo mudar não é "aprovado" de nada — diz que está velho e oferece recalcular */
-    if (velho()) {
-      sit = "desatualizado";
-      h += '<div class="ml-prob" data-ml="desatualizado" style="border-color:var(--ml-aviso);background:var(--ml-avbg)"><h3 style="margin:0 0 6px">DESATUALIZADO — recalcular</h3><p>O modelo mudou depois deste cálculo (peças movidas ou esticadas — inclusive as que acompanharam pelos vínculos — ou fundação deslocada). Os números abaixo são do modelo de antes e <b>não valem</b> para o de agora; memorial, pranchas e a troca de perfis ficam bloqueados até recalcular.</p><button class="ml-bt pri" data-ml-acao="calcular">Recalcular</button></div>';
-    }
-    var pr0 = r.parametros || {};
-    if (padraoNovo({ apoios: pr0.apoios, ligacoes: pr0.ligacoes })) h += '<p class="ml-aviso" data-ml="padrao-novo" style="margin:0 0 10px"><b>' + esc(MSG_PADRAO) + "</b> Escolha a base e a ligação viga × pilar em Dados para tirar este aviso.</p>";
-    h += '<div class="ml-kpis"><div class="ml-kpi" data-ml-kpi="situacao"><small>Situação</small><b style="color:' + (sit === "aprovado" ? "var(--ml-ok)" : sit === "incompleto" ? "var(--ml-aviso)" : "var(--ml-erro)") + '">' + ({ aprovado: "Aprovado", reprovado: "Reprovado", incompleto: "Incompleto", desatualizado: "Desatualizado" }[sit] || "Reprovado") + '</b><span class="ml-nota">' + (sit === "desatualizado" ? "o modelo mudou depois deste cálculo — recalcule" : sit === "aprovado" ? (tudoDimensionado(r) ? "barras, nós e ligações atendem — conferir e assinar pelo responsável técnico" : "as verificações das barras atendem — emitir só com as ligações e as placas de base dimensionadas (o memorial e as pranchas dizem o que falta)") : sit === "incompleto" ? "barras atendem; NÃO verificado: " + esc(nvs.map(function (x) { return x.tema; }).join(", ")) : r.falhas + " verificação(ões) não atende(m)") + "</span></div>" +
-      '<div class="ml-kpi" data-ml-kpi="peso"><small>Aço dos perfis</small><b>' + fmt(r.peso, 0) + ' kg</b><span class="ml-nota">' + (r.taxa ? fmt(r.taxa, 1) + " kg/m² da área carregada" : "") + "</span></div>" +
-      pesoTotalHtml(r) +
-      '<div class="ml-kpi"><small>Flambagem global</small><b>' + (isFinite(lmin) ? "λcr " + fmt(lmin, 2) : "—") + '</b><span class="ml-nota">deslocabilidade ' + esc(r.deslocabilidade.classe) + " (Δ2/Δ1 " + fmt(r.deslocabilidade.razao, 2) + ")</span></div>" +
-      '<div class="ml-kpi"><small>Modelo</small><b>' + r.modelo.membros.length + ' barras</b><span class="ml-nota">' + r.modelo.modelo.nos.length + " nós · " + r.combinacoes.length + " combinações · " + fmt(r.tempoMs / 1000, 1) + " s</span></div></div>";
-    U.probExtra = {};
-    h += autoHtml(r);
-    if (r.estabilidadeGlobal && !r.estabilidadeGlobal.ok) h += probExtraHtml("estabilidade", { tipo: "estabilidade", titulo: "A estrutura se desloca demais de lado (grande deslocabilidade)", texto: r.estabilidadeGlobal.texto,
-      solucoes: [{ id: "engastar-bases", texto: "Engastar as bases dos pilares", muda: "bases engastadas e novo cálculo (\"Desfazer a solução\" volta)" }, { id: "ligacoes-rigidas", texto: "Ligações viga × pilar rígidas", muda: "ligações rígidas e novo cálculo (\"Desfazer a solução\" volta)" }, { id: "contraventar", texto: "Gerar o contraventamento (X nos planos que se movem)", muda: "diagonais novas no modelo (Ctrl+Z desfaz)" }] }, 'data-ml="estabilidade"');
-    if (nvs.length) h += PC() ? PC().lista(nvs.map(function (x, k) {
-        var vento = /Vento/.test(x.tema), sols = vento ? [{ id: "interna", texto: "A estrutura fica dentro de outra edificação (sem vento)" }, { id: "vento-local", texto: "Informar o local da obra (vento)" }] : [];
-        /* 20/11: "Rever o envoltório" só faz sentido no que vem do vento/envoltório; nas LIGAÇÕES da tipologia (e nos outros não
-           verificados das peças) o botão era a ação errada — some até o dimensionamento das ligações existir */
-        if (vento) sols.push({ id: "rever-envoltorio", texto: "Rever o envoltório (faces e fechamentos)" });
-        var p = { tipo: "nao-verificado", titulo: x.tema + " não foi verificado", texto: x.motivo, gravidade: "aviso", solucoes: sols }; U.probExtra["nv" + k] = p; return p;
-      }), { pre: "ml", titulo: "Não verificado", gravidade: "aviso", attrs: 'data-ml="nao-verificado"', acoes: BOTAO_SOL, prefixoIndice: "x:nv" })
-      : '<div class="ml-prob" data-ml="nao-verificado"><h4>Não verificado</h4>' + nvs.map(function (x) { return "<p><b>" + esc(x.tema) + ":</b> " + esc(x.motivo) + "</p>"; }).join("") + "</div>";
-    /* 21/11/2026: LIGAÇÕES DIMENSIONADAS (js/metalligdim.js) — resumo, as 12 mais solicitadas e o botão que leva o nº de parafusos,
-       a placa e o chumbador CALCULADOS para o modelo 3D e para a lista de montagem */
-    if (r.ligDim && r.ligDim.n && global.MetalLigDim) h += '<div class="ml-card" data-ml="lig-dim"><h4>Ligações dimensionadas (NBR 8800:2008)</h4><p class="ml-nota" style="margin-top:0">' + esc(r.ligDim.resumo) + "</p>" +
-      (r.ligDim.pendencias.length ? '<ul class="ml-l">' + r.ligDim.pendencias.map(function (x) { return '<li class="ml-aviso">' + esc(x) + "</li>"; }).join("") + "</ul>" : "") +
-      '<button class="ml-bt mini pri" data-ml-acao="ligdim-modelo">Atualizar parafusos, placas e chumbadores no modelo</button> <span class="ml-nota">memória completa de cada ligação: selecione a peça e abra a Ligação inteligente</span>' +
-      MetalLigDim.memoriaHtml(r.ligDim, { max: 12 }) + "</div>";
-    if (U.ligAuto && U.ligAuto.r === r && global.MetalLigAutoUI) { try { h += MetalLigAutoUI.quadroHtml(U.ligAuto); } catch (eQ) {} }
-    var ajC = ajustesCota(); if (ajC.length) h += '<div class="ml-card" data-ml="ajuste-cota" style="border-color:var(--ml-aviso)"><h4>Ajuste de cota das fundações</h4><ul class="ml-l">' + ajC.map(function (x) { return '<li class="ml-aviso">' + esc(x.texto) + "</li>"; }).join("") + '</ul><button class="ml-bt mini pri" data-ml-acao="solucao" data-ml-v="ajustar-topos">Ajustar o topo das fundações (' + ajC.length + ")</button></div>";
-    if (r.trocas) h += '<div class="ml-card" data-ml="trocas" style="border-color:var(--ml-aco)"><b>' + r.trocas + " peça(s) com perfil novo</b> (o mais leve que passa): " + esc(Object.keys(r.pecas).filter(function (k) { return r.pecas[k].mudou; }).map(function (k) { var mb = r.membros && r.membros[r.pecas[k].membro]; return r.pecas[k].membro + " " + r.pecas[k].de + " → " + r.pecas[k].para + (mb && isFinite(mb.razao) ? " (razão " + String(Math.round(mb.razao * 100) / 100).replace(".", ",") + ")" : ""); }).slice(0, 40).join("; ")) + (r.aplicado ? ' <span class="ml-chip ok">aplicado no modelo</span>' : ' — <button class="ml-bt mini pri" data-ml-acao="aplicar">Aplicar os perfis no modelo</button>') + "</div>";
-    h += '<div class="ml-card"><h4>Barras (estado-limite último e deslocamentos)</h4><table class="ml-t" data-ml="barras"><thead><tr><th>Barra</th><th>Peça</th><th>Perfil</th><th>Razão</th><th></th><th>Governa</th><th>Flecha / desloc.</th></tr></thead><tbody>' +
-      r.modelo.membros.map(function (m) {
-        var v = r.membros[m.id] || {}, sv = r.servico.filter(function (s) { return s.membro === m.id; }).sort(function (a, b) { return b.razao - a.razao; })[0];
-        return '<tr data-ml-membro="' + esc(m.id) + '"><td><b>' + esc(m.id) + "</b></td><td>" + esc(m.nome) + "</td><td>" + esc(m.secao.nome) + '</td><td class="n" style="color:' + cor(v.razao) + '">' + fmt(v.razao, 2) + "</td><td>" + barra(v.razao || 0) + "</td><td>" + esc(v.governante || "—") + (v.sugestao ? '<br><span class="ml-aviso">' + esc(v.sugestao) + "</span>" : "") + "</td><td>" + (sv ? '<span style="color:' + cor(sv.razao) + '">' + fmt(sv.valor * 1000, 1) + " / " + fmt(sv.limite * 1000, 1) + " mm</span>" : "—") + "</td></tr>";
-      }).join("") + "</tbody></table></div>";
-    var reac = Object.keys(r.reacoes);
-    if (reac.length) h += '<div class="ml-card"><h4>Cargas na fundação (envoltória ELU)</h4><table class="ml-t"><thead><tr><th>Apoio</th><th>Pilar</th><th>Tipo</th><th>Fy mín./máx. (kN)</th><th>H máx. (kN)</th><th>M máx. (kN·m)</th></tr></thead><tbody>' + reac.map(function (n) {
-      var R = r.reacoes[n], e = R.envELU, H = Math.max(Math.abs(e.Fx[0]), Math.abs(e.Fx[1]), Math.abs(e.Fz[0]), Math.abs(e.Fz[1])), Mm = Math.max(Math.abs(e.Mx[0]), Math.abs(e.Mx[1]), Math.abs(e.Mz[0]), Math.abs(e.Mz[1]));
-      return "<tr><td>" + esc(n) + "</td><td>" + esc(R.membro || "") + "</td><td>" + esc(R.tipo || "") + '</td><td class="n">' + fmt(e.Fy[0], 1) + " / " + fmt(e.Fy[1], 1) + '</td><td class="n">' + fmt(H, 1) + '</td><td class="n">' + fmt(Mm, 1) + "</td></tr>";
-    }).join("") + "</tbody></table></div>";
-    h += '<div class="ml-card"><h4>Decisões do sistema</h4><table class="ml-t"><tbody>' + r.decisoes.map(function (d) { return "<tr><td><b>" + esc(d.tema) + "</b></td><td>" + esc(d.decisao) + '<br><span class="ml-nota">' + esc(d.motivo) + "</span></td></tr>"; }).join("") + "</tbody></table></div>";
-    if (r.avisos.length) h += '<div class="ml-card"><h4>Avisos</h4><ul class="ml-l">' + r.avisos.map(function (a) { return '<li class="ml-aviso">' + esc(a) + "</li>"; }).join("") + "</ul></div>";
-    h += '<div class="ml-card"><h4>Itens não abrangidos (vão para o memorial)</h4><ul class="ml-l">' + arr(r.naoAbrangidos).map(function (a) { return '<li class="ml-nota">' + esc(a) + "</li>"; }).join("") + "</ul></div>";
-    if (r.otimizacao && r.otimizacao.log.length) h += '<details class="ml-card"><summary><b>Otimização</b> — ' + r.otimizacao.iteracoes + " rodadas</summary><ul class=\"ml-l\">" + r.otimizacao.log.map(function (x) { return '<li class="ml-nota">' + esc(x) + "</li>"; }).join("") + "</ul></details>";
-    return h;
-  }
-  function rodapeResultado() {
-    var r = U.r, ok = r && r.ok;
-    return '<footer class="ml-rod"><span class="ml-msg">' + (ok ? "Memorial, pranchas (DXF/DWG) e vista 3D saem deste resultado." : "Resolva o problema e calcule de novo.") + '</span><button class="ml-bt" data-ml-acao="passo" data-ml-v="1">Dados</button>' +
-      (ok ? '<button class="ml-bt" data-ml-acao="ver3d">Ver em 3D</button><button class="ml-bt" data-ml-acao="memorial">Memorial</button><button class="ml-bt" data-ml-acao="memorial-docx">Memorial em Word (.docx)</button>' + (global.MetalNativUI ? '<button class="ml-bt" data-ml-acao="nativ" title="Cada verificação do cálculo, o 3D por aproveitamento e o memorial no padrão NativBIM">Verificações NativBIM</button>' : "") + (PL() ? '<button class="ml-bt" data-ml-acao="pranchas">Pranchas</button>' : "") + '' : "") +
-      '<button class="ml-bt pri" data-ml-acao="calcular">Calcular de novo</button></footer>';
-  }
-
-  /* ============================================================ AÇÕES */
-  /* a janela única NATIV (js/metalnativui.js) */
-  function abrirNativ() {
-    if (!global.MetalNativUI || !U.r) return null;
-    var r = U.r;
-    return global.MetalNativUI.abrir("livre", { resultado: function () { return r; }, velho: function () { return U.r !== r || velho(); },
-      podeMemorial: function () { return lic("gerar o memorial"); }, completo: function () { memorial(); } });
-  }
-  function campo(el) {
-    var e = estado(), c = el.getAttribute("data-ml-campo"), k = +el.getAttribute("data-ml-k"), v = el.type === "checkbox" ? el.checked : (global.UnidadesUI ? UnidadesUI.texto(el) : el.value), rer = false;
-    if (c === "soSelecao") { e.soSelecao = v; rer = true; }
-    else if (c === "fckFundacao") { e.apoios.fckFundacao = String(v == null ? "" : v).trim(); rer = true; }
-    else if (c === "base") { var p = el.getAttribute("data-ml-peca"); if (v) e.apoios.bases[p] = v; else delete e.apoios.bases[p]; }
-    else if (c === "ponta") { var chv = el.getAttribute("data-ml-chave"); e.ligacoes.pontas = e.ligacoes.pontas || {}; if (v) e.ligacoes.pontas[chv] = v; else delete e.ligacoes.pontas[chv]; rer = true; }
-    else if (/^area\./.test(c)) { var a = e.areas[k]; if (!a) return; var f = c.slice(5); a[f] = v; if (f === "uso" || f === "cobertura") rer = true; if (f === "qInformado" || f === "alturaEstoque" || f === "inclinacaoPct") rer = true; }
-    else if (c === "pt.s") U.ptS = num(v, null);
-    else if (/^pt\.f[xyz]$/.test(c)) { U.ptF = U.ptF || [0, 0, 0]; U.ptF["xyz".indexOf(c.slice(4))] = num(v, 0); }
-    else if (c === "pt.caso") U.ptCaso = v;
-    else if (c === "vento.ativo") { e.vento.ativo = v; rer = true; }
-    else if (c === "face.tipo" && !v) { return; }
-    else if (c === "face.tipo" || c === "face.h") { var chF = el.getAttribute("data-ml-chave"), env0 = e.envoltorio = e.envoltorio || copia(PADRAO.envoltorio); env0.porChave = env0.porChave || {}; var d0 = env0.porChave[chF] || { tipo: "aberta" }; if (c === "face.tipo") d0.tipo = v; else d0.h = num(v, null); env0.porChave[chF] = d0; rer = true; }
-    else if (c === "cob.tipo" || c === "cob.incl") { var env1 = e.envoltorio = e.envoltorio || copia(PADRAO.envoltorio); env1.cobertura = env1.cobertura || { tipo: "sem" }; if (c === "cob.tipo") env1.cobertura.tipo = v; else env1.cobertura.inclinacaoPct = num(v, null); rer = true; }
-    else if (c === "vento.face") e.vento.faces[el.getAttribute("data-ml-f")] = v;
-    else if (c === "vento.local") e.vento.local = v;
-    else if (/^esc\./.test(c)) { var es0 = e.escadas[k]; if (es0) es0[c.slice(4)] = v; }
-    else if (/^vento\./.test(c)) e.vento[c.slice(6)] = v;
-    else if (c === "otimizar") e.otimizar = v;
-    else if (c === "ligAutoModo") { if (global.MetalLigAutoUI) MetalLigAutoUI.definir("aposCalculo", v === "sugerir" ? "sugerir" : "ajustar"); return; }
-    salvar();
-    /* o fechamento escolhido vira peça no modelo (VEDAÇÃO, js/acovedacao.js) */
-    if (c === "face.tipo" || c === "face.h" || c === "cob.tipo") { try { vedacaoNoModelo(); } catch (eV) { toast("Fechamento no modelo: " + (eV && eV.message ? eV.message : eV), "erro", 8000); } }
-    if (rer) render(); else atualizarResumos();
-  }
-  function atualizarResumos() { PASSOS.forEach(function (p) { var el = doc.querySelector('[data-ml-resumo="' + p.n + '"]'); if (el) el.textContent = resumoPasso(p.n); }); }
-  function acao(a, v, el) {
-    var e = estado();
-    if (a === "fechar") return fechar();
-    if (a === "janela-destacar") return destacarJanela();
-    if (a === "janela-voltar") return voltarJanela();
-    if (a === "galpao") { fechar(); if (global.MetalCalcUI) MetalCalcUI.abrir(); return; }
-    if (a === "passo") { U.modo = "passos"; U.passo = Math.max(1, Math.min(3, +v)); render(); return; }
-    if (a === "resultado") { U.modo = U.r ? "resultado" : "passos"; render(); return; }
-    if (a === "basePadrao") { e.apoios.basePadrao = v; delete e.apoios.padraoNovo; salvar(); render(); return; }
-    if (a === "vigaPilarX" || a === "vigaPilarY" || a === "vigaViga") { e.ligacoes[a] = v; if (a !== "vigaViga") delete e.ligacoes.padraoNovo; salvar(); render(); return; }
-    if (a === "rigidezLig") { e.ligacoes.rigidez = v === "sim" ? "sim" : "nao"; salvar(); render(); return; }
-    if (a === "selecionar") { selecionarNoModelo(String(v || "").split(",").filter(Boolean)); return; }
-    if (a === "area-niveis") {
-      if (!U.G) lerModelo(); if (!U.G) { toast("Nenhuma estrutura lida para achar os níveis.", "aviso"); return; }
-      var ns = ML().areasPorNivel(U.G); if (!ns.length) { toast("Nenhuma viga horizontal para formar um piso.", "aviso"); return; }
-      ns.forEach(function (n) { if (!e.areas.some(function (x) { return x.id === n.id; })) e.areas.push({ id: n.id, nome: n.nome, cota: n.cota, poligono: n.poligono, vigas: n.vigas, g: "", gCategoria: "G-geral", uso: "", direcao: "auto" }); });
-      salvar(); render(); toast(ns.length + " piso(s) — escolha o revestimento e o uso de cada um.", "ok", 4000); return;
-    }
-    if (a === "area-sel") {
-      if (!U.G) lerModelo(); var sel = selecao(); var ar = U.G ? ML().areaDasVigas(U.G, sel, "Área " + (e.areas.length + 1)) : null;
-      if (!ar) { toast("Selecione no modelo as vigas (horizontais) da área.", "aviso", 5000); return; }
-      ar.g = ""; ar.gCategoria = "G-geral"; ar.uso = ""; ar.direcao = "auto"; e.areas.push(ar); salvar(); render(); return;
-    }
-    if (a === "area-tirar") { e.areas.splice(+v, 1); salvar(); render(); return; }
-    if (a === "pt-add") {
-      var s0 = selecao(); if (s0.length !== 1) { toast("Selecione UMA peça no modelo para receber a carga.", "aviso", 5000); return; }
-      var F = (U.ptF || [0, 0, 0]).slice(); if (!F.some(function (x) { return x; })) { toast("Informe a força (Fy negativa = para baixo).", "aviso"); return; }
-      /* SIMULAÇÃO S1 (14/10/2026): guarda também o PONTO no espaço — a ligação que encurta a peça não leva a carga junto */
-      var Pt = null; try { var cP = caixas().filter(function (c) { return String(c.id) === String(s0[0]); })[0], li = cP && global.MetalCriar ? MetalCriar.linhaAtual(cP) : null;
-        if (li) { var dv = [li.b[0] - li.a[0], li.b[1] - li.a[1], li.b[2] - li.a[2]], Lp = Math.sqrt(dv[0] * dv[0] + dv[1] * dv[1] + dv[2] * dv[2]), sx = U.ptS == null ? Lp / 2 : Math.max(0, Math.min(Lp, U.ptS)); if (Lp > 0) Pt = [0, 1, 2].map(function (k) { return Math.round((li.a[k] + dv[k] * sx / Lp) * 1e6) / 1e6; }); } } catch (eP) { Pt = null; }
-      /* REVISÃO C4: guarda também a linha da peça no lançamento (ref) — se a peça for movida, a carga a acompanha */
-      var Ref = null; try { var cR = caixas().filter(function (c) { return String(c.id) === String(s0[0]); })[0], lR = cR && global.MetalCriar ? MetalCriar.linhaAtual(cR) : null; if (lR) Ref = { a: lR.a.map(function (v) { return Math.round(v * 1e6) / 1e6; }), b: lR.b.map(function (v) { return Math.round(v * 1e6) / 1e6; }) }; } catch (eR) { Ref = null; }
-      e.pontuais.push({ nome: "Carga " + (e.pontuais.length + 1), peca: s0[0], s: U.ptS, P: Pt, ref: Ref, F: F, caso: U.ptCaso === "Q" ? "Q" : "G" }); salvar(); render(); return;
-    }
-    if (a === "pt-tirar") { e.pontuais.splice(+v, 1); salvar(); render(); return; }
-    if (a === "vento-localizar") return localizarVento();
-    if (a === "esc-achar") {
-      if (!U.G) lerModelo(); var L2 = U.G && ML().escadas ? ML().escadas(caixas(), U.G) : [];
-      if (!L2.length) { toast("Nenhuma escada no modelo (longarinas aos pares, paralelas).", "aviso", 5000); return; }
-      e.escadas = L2.map(function (x) { var velho = arr(e.escadas).filter(function (y) { return y.pecas && y.pecas.join() === x.pecas.join(); })[0]; return { id: x.id, nome: x.nome, pecas: x.pecas, largura: x.largura, g: velho ? velho.g : x.g, gCategoria: "G-industrializado", uso: velho ? velho.uso : "passarela-sem-publico", kgDegraus: x.kgDegraus, nDegraus: x.nDegraus }; });
-      salvar(); render(); toast(L2.length + " escada(s): degraus pelo peso das chapas do modelo; confira o uso.", "ok", 5000); return;
-    }
-    if (a === "esc-tirar") { e.escadas.splice(+v, 1); salvar(); render(); return; }
-    if (a === "calcular") return calcular();
-    if (a === "apoio-tirar") { var ex0 = e.apoios.extras || {}; U.pilhaApoios = U.pilhaApoios || []; U.pilhaApoios.push(copia(ex0)); if (v === "*") e.apoios.extras = {}; else delete ex0[v]; salvar(); lerModelo(); render(); return; }
-    if (a === "apoio-desfazer") { desfazerApoios(); return; }
-    if (a === "faces-abertas") { marcarFacesAbertas(); return; }
-    if (a === "faces-escolher") { if (e.envoltorio) delete e.envoltorio.todasAbertas; salvar(); lerModelo(); render(); return; }
-    if (a === "todas-pecas") { e.portico = null; salvar(); lerModelo(); render(); return; }   /* PÓRTICOS M4 */
-    if (a === "situacao") { e.envoltorio = e.envoltorio || copia(PADRAO.envoltorio); e.envoltorio.situacao = v === "interna" ? "interna" : "livre"; salvar(); render(); return; }
-    if (a === "solucao") return solucao(v, el);
-    if (a === "mostrar3d") return mostrar3d(el);
-    if (a === "resolver") return resolverIniciar(el);
-    if (a === "resolver-cancelar") { if (U.resolver) U.resolver.cancelado = true; U.resolver = null; render(); return; }
-    if (a === "resolver-aplicar") { var RZ = U.resolver, sA = RZ && arr(RZ.solucoes).filter(function (s) { return s.id === v; })[0]; if (!sA) return; U.resolver = null; return aplicarSolucao(sA); }
-    if (a === "sol-desfazer") return desfazerSolucao();
-    if (a === "pranchas") return pranchas();
-    if (a === "pranchas-voltar") { U.modo = "pranchas"; render(); return; }
-    if (a === "prancha-ver") { U.folha = +v || 0; U.modo = "folha"; render(); return; }
-    if (a === "folha-nav") { var nf = U.pranchas ? U.pranchas.folhas.length : 1; U.folha = ((U.folha || 0) + (+v || 0) + nf) % nf; render(); return; }
-    if (a === "pranchas-imprimir") return imprimirPranchas();
-    if (a === "pranchas-svg") return baixarSvgs();
-    if (a === "pranchas-dxf") return baixarDxf();
-    if (a === "pranchas-dwg") return explicarDwg();
-    if (a === "aplicar") return aplicar();
-    if (a === "ligdim-modelo") { if (barrarVelho()) return; var PU0 = global.MetalPorticosUI; if (PU0 && PU0.atualizarLigacoes) { PU0.atualizarLigacoes(U.r); U.convergirLig = 3; } else toast("A biblioteca de pórticos não carregou.", "aviso"); return; }
-    if (a === "corrigir") return calcularCorrigir();
-    if (a === "ver3d") return verEm3D();
-    if (a === "memorial") return memorial();
-    if (a === "memorial-docx") return memorialDocx();
-    if (a === "nativ") return abrirNativ();
-    if (a === "cype") return cype();
-  }
-  /* ============================================================ FRENTE S5: as SOLUÇÕES com botão (nada de botão que não faz nada) */
-  /* REVISÃO S5 A4: as faces sem fechamento escolhido (novas ou de um modelo que mudou) viram "aberta" só por este botão */
-  function marcarFacesAbertas() {
-    var e = estado(), E = EV(); lerModelo(); if (!E || !U.env) return;
-    var env0 = e.envoltorio = e.envoltorio || copia(PADRAO.envoltorio); env0.porChave = env0.porChave || {};
-    var f = E.casarFechamentos(U.env, env0), n = 0;
-    U.env.faces.forEach(function (fc) { if (f.semEscolha.indexOf(fc.id) >= 0) { env0.porChave[E.chaveFace(fc)] = { tipo: "aberta" }; n++; } });
-    salvar(); try { vedacaoNoModelo(); } catch (eV) {} render(); toast(n ? n + " face(s) sem escolha marcada(s) como ABERTAS." : "Todas as faces já têm fechamento.", "ok", 5000);
-  }
-  var BOTAO_SOL = { "engastar-bases": true, "ligacoes-rigidas": true, "completar-x": "Completar o X (diagonal do outro sentido)", "completar-x-todos": "Completar o X em todos os planos", "trocar-diagonais": "Trocar a barra redonda por cantoneira/tubo", contraventar: "Gerar o contraventamento (X nos planos que se movem)", "contraventar-plano": "Gerar o X no plano do piso",
-                    ligar: "Ligar as peças soltas (a ponta vai à peça mais perto)", base: "Apoiar os cantos numa parede/estrutura existente", "aco-estrutura": true, "vento-local": true, interna: true, "faces-abertas": true, "rever-envoltorio": true, "informar-fck": true };
-  /* BACKLOG #53: o problema do botão — índice do "O cálculo não seguiu" ou "x:<nome>" (estabilidade, não verificado, fck) */
-  function probDoBotao(el) {
-    var a = el && el.getAttribute ? String(el.getAttribute("data-ml-p") == null ? "" : el.getAttribute("data-ml-p")) : "";
-    if (/^x:/.test(a)) return (U.probExtra || {})[a.slice(2)] || null;
-    return a !== "" && U.r ? arr(U.r.problemas)[+a] || null : null;
-  }
-  function probExtraHtml(nome, p, attrs) {
-    U.probExtra = U.probExtra || {}; U.probExtra[nome] = p;
-    if (!PC()) return '<div class="ml-prob" ' + (attrs || "") + "><p><b>" + esc(p.texto || p.titulo) + "</b></p></div>";
-    return PC().html(p, { pre: "ml", indice: "x:" + nome, acoes: BOTAO_SOL, attrs: attrs || "" });
-  }
-  function probSemFck(pil) {
-    var ids = arr(pil).filter(function (b) { return b.tipo === "engastada"; }).map(function (b) { return b.peca; });
-    return probExtraHtml("sem-fck", { tipo: "sem-fck", gravidade: "aviso", titulo: "Falta o fck da fundação", texto: "Com a base engastada, os chumbadores da placa ancoram no concreto da fundação. Sem o fck do concreto a ancoragem não é verificada e as placas de base ficam A CONFIRMAR.",
-      pecas: ids, solucoes: [{ id: "informar-fck", texto: "Informar o fck da fundação" }] }, 'data-ml="sem-fck"');
-  }
-  function solucao(v, el) {
-    var e = estado(), prob = probDoBotao(el);
-    /* 15/10/2026: as soluções do mecanismo com dados (peças a criar/trocar, o que muda) vão pelo aplicador único — o mesmo do
-       "Resolver": peças por um lote do editor (Ctrl+Z), apoios/ligações com "Desfazer a solução" */
-    var sD = prob && arr(prob.solucoes).filter(function (s) { return s.id === v; })[0];
-    /* REVISÃO (15/10/2026): engastar/rígidas da ESTABILIDADE (sem dados) também pelo aplicador único — com "Desfazer a solução" */
-    if (sD && (sD.novas || sD.trocas || (RS() && RS().estadoDe(sD)))) return aplicarSolucao(sD);
-    if (v === "engastar-bases") { e.apoios.basePadrao = "engastada"; delete e.apoios.padraoNovo; salvar(); return calcular(); }
-    if (v === "ligacoes-rigidas") { e.ligacoes.vigaPilarX = "rigida"; e.ligacoes.vigaPilarY = "rigida"; delete e.ligacoes.padraoNovo; salvar(); return calcular(); }
-    if (v === "aco-estrutura") { e.acoEstrutura = "ASTM A572 Gr.50"; salvar(); toast("Peças de aço da aba Estrutura: ASTM A572 Gr.50 (fy 345 MPa) — o padrão de pilar e viga da Metálica. Vai para as decisões do memorial.", "ok", 6000); if (U.modo === "passos") { lerModelo(); render(); return; } return calcular(); }
-    if (v === "interna") { e.envoltorio = e.envoltorio || copia(PADRAO.envoltorio); e.envoltorio.situacao = "interna"; salvar(); return calcular(); }
-    if (v === "vento-local") { U.modo = "passos"; U.passo = 1; render(); setTimeout(function () { var i = doc.querySelector('#ml-veu [data-ml-campo="vento.local"]'); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } }, 60); return; }
-    if (v === "ajustar-topos") { var L0 = global.MetalLigSugUI && MetalLigSugUI.ajustarTopos ? MetalLigSugUI.ajustarTopos(ajustesCota()) : false; if (L0) { U.ajustesFeitos = true; render(); } return; }
-    if (v === "contraventar" || v === "contraventar-plano") return gerarContraventamento(v === "contraventar-plano");
-    if (v === "ligar") return ligarSoltas(prob ? arr(prob.pecas) : []);
-    if (v === "base") return apoiarCantos(prob ? arr(prob.pecas) : []);
-    if (v === "faces-abertas") { marcarFacesAbertas(); return calcular(); }
-    if (v === "informar-fck") { U.modo = "passos"; U.passo = 1; render(); if (PC()) PC().irPara('[data-ml-campo="fckFundacao"]', raiz()); return; }
-    if (v === "lig-todos") { if (global.MetalLigSugUI && MetalLigSugUI.lote) MetalLigSugUI.lote(); return; }
-    if (v === "lig-tipos") { if (global.MetalLigSugUI && MetalLigSugUI.tipos) MetalLigSugUI.tipos(); return; }
-    if (v === "recalcular") { U.modo = "passos"; U.passo = 3; render(); return; }
-    if (v === "rever-envoltorio") { U.modo = "passos"; U.passo = 1; render(); setTimeout(function () { var c = doc.querySelector('#ml-veu [data-ml="faces"]'); if (c) c.scrollIntoView({ block: "start" }); }, 60); return; }
-  }
-  /* ============================================================ 15/10/2026: RESOLVER O MECANISMO (js/acoresolverlivre.js)
-     Pedido do Rogério: "fala o problema e coloca o botão de corrigir o problema, mostrar no 3D". O Resolver refaz o cálculo
-     INTEIRO numa cópia para cada solução (uma por vez, a tela atualiza entre elas — o cálculo não roda em Worker), descarta
-     as que não fecham e PROPÕE a de menor acréscimo de aço (empate → menos mudança). Nada é aplicado sem o clique em
-     "Aplicar"; peças vão num lote do editor (Ctrl+Z) e apoios/ligações têm "Desfazer a solução". */
-  var LIM_RESOLVER = 45000;
-  /* ⚠ o Resolver refaz o cálculo INTEIRO para cada solução: é cálculo, não consulta (revisão adversarial 21/10/2026 — sem esta
-     trava, com o teste vencido, a proposta de solução saía de cálculos novos sem licença) */
-  function resolverIniciar(el) {
-    if (!lic("resolver o problema")) return;
-    var R0 = RS(), D = DL(), r = U.r, kP = el ? +el.getAttribute("data-ml-p") : 0, prob = r && arr(r.problemas)[kP];
-    if (!R0 || !D || !prob) { toast("O Resolver não carregou (js/acoresolverlivre.js).", "erro"); return; }
-    if (barrarVelho()) return;
-    var sols = arr(prob.solucoes).filter(function (s) { return R0.TESTAVEIS[s.id]; });
-    if (!sols.length) { toast("Nenhuma solução deste problema tem teste automático.", "aviso"); return; }
-    var Z = U.resolver = { r: r, kP: kP, solucoes: sols, ent: entrada(), testes: [], i: 0, t0: Date.now(), rodando: true, cancelado: false };
-    render();
-    function passo() {
-      if (U.resolver !== Z || Z.cancelado) return;
-      if (Z.i >= sols.length) { var esc0 = R0.escolher(Z.testes); Z.proposta = esc0.proposta; Z.porque = esc0.porque; Z.rodando = false; render(); status(Z.proposta ? "Resolver: proposta pronta — confira e aplique (nada foi mudado)." : "Resolver: nenhuma solução fecha a análise."); return; }
-      var s = sols[Z.i];
-      if (Date.now() - Z.t0 > LIM_RESOLVER) Z.testes.push({ id: s.id, texto: s.texto, muda: s.muda, massa: s.massa, fecha: false, naoTestada: true, motivo: "não testada: passou do limite de " + Math.round(LIM_RESOLVER / 1000) + " s" });
-      else { try { Z.testes.push(R0.testar(Z.ent, s)); } catch (e) { Z.testes.push({ id: s.id, texto: s.texto, fecha: false, motivo: "erro: " + (e && e.message) }); } }
-      Z.i++; render(); setTimeout(passo, 30);
-    }
-    setTimeout(passo, 40);
-  }
-  function resolverHtml(Z) {
-    var h = '<div class="ml-card" data-ml="resolver" style="margin-top:10px;border-color:var(--ml-aco)"><h4 style="margin:0 0 6px">Resolver o problema</h4>';
-    if (Z.rodando) {
-      var s = Z.solucoes[Z.i];
-      h += '<p class="ml-nota" data-ml="resolver-progresso">Testando ' + Math.min(Z.i + 1, Z.solucoes.length) + " de " + Z.solucoes.length + (s ? ": " + esc(s.texto.split(":")[0]) : "") + "… (o cálculo inteiro numa cópia do modelo; nada é gravado)</p>" +
-        '<button class="ml-bt mini" data-ml-acao="resolver-cancelar">Cancelar</button></div>';
-      return h;
-    }
-    var P = Z.proposta ? arr(Z.solucoes).filter(function (x) { return x.id === Z.proposta; })[0] : null, tP = P ? Z.testes.filter(function (t) { return t.id === P.id; })[0] : null;
-    if (P) {
-      h += '<p data-ml="resolver-proposta"><b>Proposta: ' + esc(P.texto) + '</b></p><ul class="ml-l"><li>O que muda: ' + esc(P.muda || "") + "</li>" +
-        (arr(P.novas).length ? "<li>Peças criadas: " + P.novas.length + " (" + esc(P.novas[0].cat || "") + ")</li>" : "") +
-        (arr(P.trocas).length ? "<li>Peças trocadas: " + esc(P.trocas.map(function (t) { return t.membro + " " + t.de + " → " + t.para; }).join("; ")) + "</li>" : "") +
-        "<li>Aço a mais: " + fmt(tP ? tP.massa : P.massa, 1) + " kg (perfis)</li>" + (tP && tP.efeito ? '<li class="ml-aviso" data-ml="resolver-efeito">Efeito: ' + esc(tP.efeito) + "</li>" : "") +
-        (tP ? "<li>Recalculada: a análise fecha — " + (tP.aprovado ? "barras aprovadas" : (tP.falhas || 0) + " verificação(ões) ainda não atende(m) (ajuste os perfis depois)") + "</li>" : "") + "</ul>" +
-        '<p class="ml-nota">' + esc(Z.porque || "") + "</p>" +
-        '<div class="ml-lin"><button class="ml-bt pri" data-ml-acao="resolver-aplicar" data-ml-v="' + esc(P.id) + '">Aplicar</button> <button class="ml-bt" data-ml-acao="resolver-cancelar">Cancelar</button></div>';
-    } else h += '<p class="ml-aviso" data-ml="resolver-nenhuma"><b>Nenhuma solução automática fecha a análise.</b> ' + esc(Z.porque || "") + "</p>" + '<button class="ml-bt mini" data-ml-acao="resolver-cancelar">Fechar</button>';
-    h += '<table class="ml-t" data-ml="resolver-testes" style="margin-top:8px"><thead><tr><th>Solução testada</th><th>Análise</th><th>Aço a mais</th><th></th></tr></thead><tbody>' + Z.testes.map(function (t) {
-      return "<tr><td>" + esc(String(t.texto || t.id).split(" — ")[0].split(":")[0]) + (t.efeito ? '<br><span class="ml-nota">global — ' + esc(t.efeito) + "</span>" : "") + "</td><td>" + (t.fecha ? '<span style="color:var(--ml-ok)">fecha' + (t.aprovado ? ", aprovada" : ", " + (t.falhas || 0) + " falha(s)") + "</span>" : '<span class="ml-aviso">' + esc(t.naoTestada || t.inconsistente ? t.motivo : "não fecha") + "</span>") + '</td><td class="n">' + (t.fecha ? fmt(t.massa, 1) + " kg" : "—") + "</td><td>" +
-        (t.fecha && t.id !== Z.proposta ? '<button class="ml-bt mini" data-ml-acao="resolver-aplicar" data-ml-v="' + esc(t.id) + '">Aplicar esta</button>' : "") + "</td></tr>";
-    }).join("") + "</tbody></table></div>";
-    return h;
-  }
-  /* o aplicador ÚNICO das soluções com dados (o botão da solução e o "Aplicar" do Resolver) */
-  function aplicarSolucao(sol) {
-    var R0 = RS(), M = MU(), e = estado(); if (!R0 || !sol) return;
-    if (barrarVelho()) return;
-    var est = R0.estadoDe(sol);
-    if (est) {
-      /* #57 (1) (16/10/2026): o "Desfazer a solução" volta SÓ os campos que a solução mudou (antes: a foto INTEIRA de apoios e
-         ligações — perdia o que o engenheiro mudou no meio, ex.: a base de um pilar escolhida depois) */
-      var campos = [];
-      function muda(obj, k, novo, apagar) {
-        var tinha = Object.prototype.hasOwnProperty.call(e[obj], k);
-        campos.push({ o: obj, k: k, tinha: tinha, antes: tinha ? copiaV(e[obj][k]) : undefined, pos: apagar ? undefined : copiaV(novo), apagou: !!apagar });
-        if (apagar) delete e[obj][k]; else e[obj][k] = novo;
-      }
-      if (est.basePadrao) { muda("apoios", "basePadrao", est.basePadrao); muda("apoios", "padraoNovo", null, true); }
-      if (est.vigaPilar) { muda("ligacoes", "padraoNovo", null, true); muda("ligacoes", "vigaPilar", est.vigaPilar); muda("ligacoes", "vigaPilarX", est.vigaPilar); muda("ligacoes", "vigaPilarY", est.vigaPilar); }   /* 1.2.149: X/Y mandam sobre o vigaPilar antigo (#51) */
-      U.pilhaSol = U.pilhaSol || []; U.pilhaSol.push({ campos: campos, texto: sol.texto });
-      salvar(); toast("Aplicado: " + (sol.muda || sol.texto) + " — \"Desfazer a solução\" no resultado volta como estava. Calculando…", "ok", 8000);
-      return calcular();
-    }
-    if (!M || !M.enviar) { toast("O editor do modelo não está aberto.", "erro"); return; }
-    var lt = R0.opsModelo(sol, caixas(), function () { return M.novoId(); });
-    if (!lt.lote) { toast("Nada a aplicar" + (lt.erros.length ? ": " + lt.erros.join("; ") : "."), "aviso", 8000); return; }
-    if (!M.enviar(lt.lote)) { toast("O editor recusou a solução.", "erro"); return; }
-    toast("Aplicado: " + (sol.muda || sol.texto) + (lt.erros.length ? " (não feito: " + lt.erros.join("; ") + ")" : "") + " — Ctrl+Z desfaz. Calculando…", "ok", 9000);
-    setTimeout(calcular, 300);
-  }
-  function copiaV(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
-  /* volta campo a campo, do último ao primeiro; o campo que o engenheiro mexeu DEPOIS da solução (o valor de agora não é o
-     que a solução pôs) fica como ele deixou — e o aviso diz qual */
-  function desfazerCampos(e, campos) {
-    var mantidos = [];
-    campos.slice().reverse().forEach(function (c) {
-      var alvo = e[c.o] = e[c.o] || {}, tem = Object.prototype.hasOwnProperty.call(alvo, c.k);
-      var igual = c.apagou ? !tem : (tem && JSON.stringify(alvo[c.k]) === JSON.stringify(c.pos));
-      if (!igual) { if (mantidos.indexOf(c.k) < 0) mantidos.push(c.k); return; }
-      if (c.tinha) alvo[c.k] = copiaV(c.antes); else delete alvo[c.k];
-    });
-    return mantidos;
-  }
-  function desfazerSolucao() {
-    var e = estado(), p = U.pilhaSol || []; if (!p.length) return false;
-    var q = p.pop(), mant = [];
-    if (q.campos) mant = desfazerCampos(e, q.campos);
-    else { e.apoios = q.apoios; e.ligacoes = q.ligacoes; }   /* entrada antiga da pilha (foto inteira) */
-    salvar(); toast("Desfeito: " + q.texto.split(" (")[0] + "." + (mant.length ? " Mantido o que você mudou depois: " + mant.join(", ") + "." : ""), "ok", 6000); calcular(); return true;
-  }
-  /* "Mostrar no 3D": seleciona as peças do problema (as do nó e as diagonais do plano) e enquadra; a janela do cálculo
-     fecha para o 3D aparecer — o resultado fica guardado (reabrir o cálculo volta a ele) */
-  function mostrar3d(el) {
-    var prob = probDoBotao(el); if (!prob) return;
-    var ids = PC() ? PC().pecasDe(prob) : arr(prob.pecas).map(String);
-    if (!ids.length) { toast("Este problema não aponta peças no modelo.", "aviso"); return; }
-    var uids = ids.map(function (id) { return "edit:" + id; }), feito = false;
-    try { if (global.BIM && BIM.selecionar) { BIM.selecionar(uids, "trocar"); feito = true; } } catch (e1) {}
-    var enq = false; try { if (global.BIM && BIM.enquadrarUids) enq = !!BIM.enquadrarUids(uids); } catch (e2) {}
-    U.ultimoMostrar = { ids: ids, no: prob.no || null, selecionou: feito, enquadrou: enq };
-    if (!feito && !enq) { toast("O 3D não está disponível aqui.", "aviso"); return; }
-    fechar();
-    toast(ids.length + " peça(s) do problema selecionada(s)" + (prob.no ? " (nó " + prob.no + ")" : "") + (enq ? " e enquadrada(s)" : "") + ". Reabra \"Calcular a estrutura desenhada\" para voltar ao resultado.", "ok", 8000);
-  }
-  function ajustesCota() {
-    if (U.ajustesFeitos) return [];
-    var o = [], vistos = {};
-    var fu = {}; fundacoesModelo().forEach(function (f) { if (f && f.id != null) fu[String(f.id)] = f; });
-    arr(U.ultimasLigacoes).concat(global.MetalLigSugUI && MetalLigSugUI.ajustesCota ? MetalLigSugUI.ajustesCota() : []).forEach(function (x) {
-      var a = x && (x.ajusteCota || (x.fundacao != null && x.deslocTopoNovo != null ? x : null)); if (!a || vistos[a.fundacao]) return;
-      var f = fu[String(a.fundacao)]; if (f && Math.abs(num(f.deslocTopo, 0) - num(a.deslocTopoNovo, 0)) < 1e-4) return;   /* já ajustada */
-      vistos[a.fundacao] = true; o.push(a);
-    });
-    return o;
-  }
-  /* VEDAÇÃO DA ESTRUTURA DESENHADA (14/10/2026, js/acovedacao.js): o fechamento escolhido em cada face e a cobertura viram
-     as MESMAS peças do galpão (telha, alvenaria, painel; tipo "vedacao") — refeitas a cada escolha, num lote só (Ctrl+Z
-     desfaz) e só as desta tela (marca c.vedacaoDe = "livre"; as do galpão do assistente têm a marca do galpão). A face fica
-     por fora dos pilares dela (meia largura do pilar na normal) e a telha da cobertura sobre as vigas do topo (meia altura
-     da viga). O peso NÃO vai para o cálculo pelas peças: a cobertura entra pela área automática do envoltório, como antes. */
-  function vedacaoNoModelo() {
-    var M = MU(), E = EV(), VD = global.AcoVedacao; if (!M || !E || !VD || !M.enviar) return null;
-    lerModelo(); if (!U.G || !U.env) return null;
-    var e = estado(), fech = E.casarFechamentos(U.env, e.envoltorio || PADRAO.envoltorio), por = {}, alt = {};
-    caixas().forEach(function (c) { if (c && c.id != null) por[String(c.id)] = c; });
-    arr(U.lido && U.lido.pecas).forEach(function (p) { alt[String(p.id)] = num(p.alt, 0); });
-    var af = {};
-    U.env.faces.forEach(function (f) {
-      var mx = 0, nx = Math.abs(num(f.normal[0], 0)), nz = Math.abs(num(f.normal[1], 0));
-      arr(f.pilares).forEach(function (pid) { var c = por[String(pid)]; if (c) mx = Math.max(mx, (nx * num(c.comprimento, 0) + nz * num(c.espessura, 0)) / 2); });
-      af[f.id] = mx > 0 ? mx : 0.10;
-    });
-    var ap = 0; arr(U.env.cobertura && U.env.cobertura.vigas).forEach(function (pid) { ap = Math.max(ap, num(alt[String(pid)], 0) / 2); });
-    var r = VD.estrutura(U.env, fech, { membros: U.G.membros, afastamento: af, apoio: ap || 0.10 });
-    var velhas = caixas().filter(function (c) { return c && c.tipo === "vedacao" && c.vedacaoDe === "livre"; });
-    var ops = velhas.map(function (c) { return { op: "apagar", id: c.id }; }), erros = [];
-    arr(r.pecas).forEach(function (p) { var c = VD.caixa(p); if (c.erro) { erros.push(p.nome + ": " + c.erro); return; } c.vedacaoDe = "livre"; ops.push({ op: "criar", id: String(M.novoId()), caixa: c }); });
-    U.vedacao = { pecas: r.pecas.length - erros.length, quantidades: r.quantidades, avisos: arr(r.avisos).concat(erros) };
-    if (!ops.length) return U.vedacao;
-    if (!M.enviar({ op: "lote", id: String(M.novoId()), origem: "metal-calc-livre-vedacao", pedido: "Fechamento da estrutura desenhada (" + U.vedacao.pecas + " peças)", ops: ops })) { toast("O editor recusou as peças do fechamento.", "erro"); return U.vedacao; }
-    var Q = r.quantidades, tx = [];
-    if (Q.cobertura.area > 0) tx.push("cobertura " + fmt(Q.cobertura.area, 1) + " m²");
-    if (Q.fechamento.area > 0) tx.push("fechamento " + fmt(Q.fechamento.area, 1) + " m²");
-    if (Q.paredes.area > 0) tx.push("alvenaria " + fmt(Q.paredes.area, 1) + " m²");
-    status(U.vedacao.pecas ? "Fechamento no modelo: " + U.vedacao.pecas + " peça(s) — " + tx.join(", ") + ". Ctrl+Z desfaz." : "Fechamento no modelo: nenhuma face fechada nem cobertura — as peças anteriores saíram. Ctrl+Z desfaz.");
-    return U.vedacao;
-  }
-  function gerarContraventamento(soPlano) {
-    var M = MU(), E = EV(), MC = global.MetalCriar; if (!M || !E || !MC) return;
-    lerModelo(); if (!U.G || !U.env) { toast("Não deu para ler a estrutura para gerar o contraventamento.", "aviso"); return; }
-    var L0 = E.contraventar(U.G, U.env); if (soPlano) L0 = L0.filter(function (q) { return Math.abs(q.a[1] - q.b[1]) < 1e-6; });
-    /* barra redonda 5/8" em X (só tração — a do outro sentido trabalha), a mesma do cenário 2 das simulações; sem ela no
-       catálogo, a cantoneira de partida da ferramenta Diagonal */
-    var ops = [], erros = [], BR = 'BR 5/8" (D 15,88 mm) Gerdau', perfil = MC.perfilCat && MC.perfilCat(BR) ? BR : ((MC.FERRAMENTAS && MC.FERRAMENTAS.diagonal && MC.FERRAMENTAS.diagonal.perfil) || "L51X51X4.8");
-    L0.forEach(function (q) { var c = MC.barra(q.a, q.b, { ferr: "diagonal", cat: perfil }); if (c && !c.erro) ops.push({ op: "criar", id: String(M.novoId()), caixa: c }); else erros.push(c && c.erro); });
-    if (!ops.length) { toast("Nenhum plano para contraventar automaticamente" + (U.env.tipo === "plano" ? ": o pórtico é plano — fora do plano dele só engastando as bases" : "") + ".", "aviso", 8000); return; }
-    if (!M.enviar({ op: "lote", id: String(M.novoId()), origem: "metal-calc-livre-contravento", ops: ops })) { toast("O editor recusou o contraventamento.", "erro"); return; }
-    var planos = []; L0.forEach(function (q) { if (planos.indexOf(q.plano) < 0) planos.push(q.plano); });
-    toast(ops.length + " diagonais " + (perfil === BR ? "de barra redonda 5/8\" em X (só tração)" : perfil.replace(/X/g, " × ")) + " em " + planos.join("; ") + " — Ctrl+Z desfaz; o cálculo confere (e o perfil mais leve acha outra se precisar). Calculando…", "ok", 8000);
-    setTimeout(calcular, 300);
-  }
-  function ligarSoltas(pecas) {
-    var M = MU(), E = EV(), MC = global.MetalCriar; if (!M || !E || !MC) return;
-    lerModelo(); if (!U.G) return;
-    var lg = E.ligarSoltas(U.G, pecas), por = {}; caixas().forEach(function (c) { por[String(c.id)] = c; });
-    var ops = [], fora = lg.semAlvo.slice();
-    lg.linhas.forEach(function (q) {
-      var c = por[q.peca]; if (!c || c.tipo !== "metal") { fora.push(q.peca); return; }
-      var li = MC.linhaAtual(c), n = MC.barra(q.a, q.b, { ferr: li.ferr || "viga", perfil: c.metal.perfil, giro: li.giro, just: li.just, lado: li.lado, espelhar: li.espelhar, papel: c.metal.papel, ifc: c.ifc, aco: c.metal.aco, nivel: li.nivel });
-      if (n && !n.erro) ops.push(MC.opAjustar(q.peca, n)); else fora.push(q.peca);
-    });
-    if (ops.length && !M.enviar({ op: "lote", id: String(M.novoId()), origem: "metal-calc-livre-ligar", ops: ops })) { toast("O editor recusou a ligação das peças soltas.", "erro"); return; }
-    toast((ops.length ? ops.length + " peça(s) ligada(s): a ponta foi até a peça mais perto (" + lg.linhas.map(function (q) { return fmt(q.d * 100, 0) + " cm"; }).join(", ") + ") — Ctrl+Z desfaz." : "") + (fora.length ? " Sem peça a até 1 m: " + fora.join(", ") + " — encoste à mão ou apague." : ""), ops.length ? "ok" : "aviso", 9000);
-    if (ops.length) setTimeout(calcular, 300);
-  }
-  /* REVISÃO S5 C3 (14/10/2026): "Apoiar os cantos" só põe apoio em nó que é VÉRTICE do contorno da estrutura e onde
-     nenhuma peça passa (antes a regra "≤ 2 peças no nó" pegava o nó em T no MEIO do vão da viga e aprovava a grelha —
-     r3 do revisor: V1 1,376 → 0,036). Os apoios declarados ficam listados no passo 1 (remover um a um), Ctrl+Z desfaz o
-     último "apoiar" e a decisão vai para o memorial. */
-  function apoiarCantos(pecas) {
-    lerModelo(); var G = U.G, e = estado(), env = U.env; if (!G) return;
-    var ex = e.apoios.extras = e.apoios.extras || {}, antes = copia(ex), n = 0, E = EV();
-    (E && E.cantosApoio ? E.cantosApoio(G, env, pecas) : []).forEach(function (c) { if (ex[c.chave] !== "fixo") { ex[c.chave] = "fixo"; n++; } });
-    if (!n) { toast("Nenhum vértice do contorno sem peça passando para apoiar — marque o apoio na ponta certa ou desça um pilar.", "aviso", 9000); return; }
-    U.pilhaApoios = U.pilhaApoios || []; U.pilhaApoios.push(antes); salvar();
-    toast(n + " canto(s) do contorno apoiado(s) (apoio fixo: parede ou estrutura existente — declarado pelo engenheiro; lista no passo 1, Ctrl+Z desfaz).", "ok", 9000);
-    calcular();
-  }
-  function desfazerApoios() {
-    var e = estado(), p = U.pilhaApoios || []; if (!p.length) return false;
-    e.apoios.extras = p.pop(); salvar(); toast("Apoios declarados desfeitos (o último \"Apoiar os cantos\").", "ok", 6000); if (U.modo === "resultado") calcular(); else { lerModelo(); render(); } return true;
-  }
-  function apoiosHtml() {
-    var e = estado(), ex = (e.apoios && e.apoios.extras) || {}, ks = Object.keys(ex); if (!ks.length) return "";
-    var G = U.G, pos = {}; if (G) G.membros.forEach(function (m) { [["ini", m.nos[0]], ["fim", m.nos[m.nos.length - 1]]].forEach(function (k) { var I = G.noInfo[k[1]]; if (I) pos[m.peca + ":" + k[0]] = { P: I.P, mid: m.id }; }); });
-    return '<div class="ml-card" data-ml="apoios-declarados"><h4>Apoios declarados (parede ou estrutura existente)</h4><table class="ml-t"><thead><tr><th>Ponta</th><th>Posição (m)</th><th>Apoio</th><th></th></tr></thead><tbody>' + ks.map(function (k) { var q = pos[k]; return "<tr><td>" + esc(q ? q.mid + (/:ini$/.test(k) ? " (início)" : " (fim)") : k) + '</td><td class="n">' + (q ? fmt(q.P[0], 2) + "; " + fmt(q.P[1], 2) + "; " + fmt(q.P[2], 2) : "—") + "</td><td>" + esc(ex[k]) + '</td><td><button class="ml-bt mini" data-ml-acao="apoio-tirar" data-ml-v="' + esc(k) + '">Remover</button></td></tr>'; }).join("") + "</tbody></table>" +
-      '<div class="ml-lin"><button class="ml-bt mini" data-ml-acao="apoio-tirar" data-ml-v="*">Remover todos</button>' + ((U.pilhaApoios || []).length ? '<button class="ml-bt mini" data-ml-acao="apoio-desfazer">Desfazer o último (Ctrl+Z)</button>' : "") + '<span class="ml-nota">Vão para as decisões do memorial: confirme na obra que a parede/estrutura recebe as reações.</span></div></div>';
-  }
-  /* ============================================================ FRENTE S5: PRANCHAS da estrutura desenhada (js/acopranchaslivre.js) */
-  function hojeBR() { var d = new Date(), z = function (n) { return (n < 10 ? "0" : "") + n; }; return z(d.getDate()) + "/" + z(d.getMonth() + 1) + "/" + d.getFullYear(); }
-  function opcoesPranchas() {
-    var em = {}, logo = null, o = obra() || {}; try { if (global.Empresa && Empresa.dados) em = Empresa.dados() || {}; if (global.Empresa && Empresa.logo) logo = Empresa.logo(); } catch (e) {}
-    var vt = estado().vento || {};
-    var cb = carimboObra(o, em);
-    return { empresa: em && em.nome ? em : "", responsavel: em.responsavel || "", registro: em.crea || "", tituloProfissional: em.titulo || "", obra: o.nome || "", proprietario: cb.cliente, contratante: cb.cliente,
-             local: cb.local || vt.endereco || "", foto3d: global.BIM && global.BIM.fotoIso ? function (x) { return global.BIM.fotoIso(x); } : undefined, codigo: "EST-MET", revisao: "R00", data: hojeBR(), formato: "A1", logo: logo, ligacoes: U.ultimasLigacoesCompletas || null, caixas: caixas(), fundacoes: fundacoesModelo() };
-  }
-  /* 23/11/2026 (Estância Montalvão: o carimbo saía "PROPRIETÁRIO / CONTRATANTE: RA ENGENHARIA ESPECIAL LTDA" e "LOCAL: [a preencher]"):
-     o MESMO caminho do concreto (js/concui.js ctxCarimbo) e da madeira — a obra do OrçaPRO (Store "obras"): o cliente é o clienteNome
-     dela (ou o cadastro do clienteId, quando a obra antiga não guardou o nome) e o local é o `local` (o campo do cadastro da obra) ou o
-     endereço + cidade. Sem cliente, o campo fica VAZIO para preencher à mão — e a própria empresa do projeto (a RA) nunca entra como
-     proprietária/contratante. */
-  function carimboObra(o, em) {
-    o = o || {}; em = em || {};
-    var cli = String(o.clienteNome || o.cliente || "").trim();
-    if (!cli && o.clienteId) { try { var c = Store.obter(Auth.empresaId(), "clientes", o.clienteId); cli = String((c && (c.nome || c.razaoSocial)) || "").trim(); } catch (e) { cli = ""; } }
-    var norm = function (v) { return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); };
-    if (cli && em.nome && norm(cli) === norm(em.nome)) cli = "";
-    var local = String(o.local || "").trim() || [o.endereco, o.cidade].filter(Boolean).join(", ");
-    return { cliente: cli, local: local };
-  }
-  function fundacoesModelo() { try { var st = global.BIM && BIM.editarEstado ? BIM.editarEstado().estado : null; return (st && st.fundacoes) || []; } catch (e) { return []; } }
-  function pranchas() {
-    if (!lic("gerar as pranchas")) return;
-    var r = U.r, P = PL(); if (!r || !r.ok || !P) { toast("As pranchas saem de um cálculo que fechou.", "aviso"); return; }
-    if (barrarVelho()) return;
-    var ligs = []; try { if (global.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo) ligs = MetalLigSugUI.ligacoesComCalculo(r); } catch (eL) { ligs = []; }
-    U.ultimasLigacoesCompletas = ligs;
-    var x; try { x = P.gerar(r, opcoesPranchas()); } catch (e) { toast("Pranchas: " + e.message, "erro", 9000); return; }
-    if (!x || !x.ok || !arr(x.folhas).length) { toast("Pranchas: " + ((x && arr(x.avisos)[0]) || "nada gerado") + ".", "erro", 9000); return; }
-    U.pranchas = x; U.modo = "pranchas"; render();
-    var env = null; try { env = global.MetalFolhasBim ? global.MetalFolhasBim.enviar(x, {}) : null; } catch (eF) { env = null; }
-    status("Pranchas da estrutura desenhada: " + x.folhas.length + " folhas" + (env && env.cancelado ? " (as Folhas do BIM ficaram como estavam)." : env ? " (também em Navegador › Folhas)." : "."));
-  }
-  /* BACKLOG #59/#53 — os avisos das pranchas como CARTÕES: o que é, "Corrigir: …" só quando há ação real (ligar todos os nós, ver as
-     ligações que não atendem, refazer o cálculo) e o resto como texto ("Sem correção automática — …"). Os avisos de desenho (folha com
-     erro, valor inválido) não têm correção na tela: ficam como aviso simples. */
-  function solucoesAvisoPrancha(a) {
-    a = String(a);
-    if (/Nenhuma ligação dimensionada/.test(a)) return [{ id: "lig-todos", texto: "Ligar todos os nós (dimensiona as ligações do modelo)" }];
-    if (/ligação\(ões\) que NÃO atende|Ligações: \d+ verificação/.test(a)) return [{ id: "lig-tipos", texto: "Ver as ligações que não atendem, por Tipo" }];
-    if (/O cálculo não está aprovado|SEM vento|casos de vento/.test(a)) return [{ id: "recalcular", texto: "Voltar ao cálculo e refazê-lo" }];
-    if (/Correntes de terça|Correntes das terças|Mãos-francesas|Sem perfil no resultado/.test(a)) return [{ id: "sem-acao", texto: "o diâmetro / perfil é definido no dimensionamento das peças secundárias; a folha sai com a pendência em vermelho" }];
-    return [];
-  }
-  function avisosPranchasHtml(avisos) {
-    var P = PC();
-    if (!P) return '<div class="ml-card" data-ml="pranchas-avisos"><h4>Avisos</h4><ul class="ml-l">' + avisos.map(function (a) { return '<li class="ml-aviso">' + esc(a) + "</li>"; }).join("") + "</ul></div>";
-    function acoes(sol) {
-      if (!sol) return false;
-      if (sol.id === "lig-todos") return !!(global.MetalLigSugUI && MetalLigSugUI.lote);
-      if (sol.id === "lig-tipos") return !!(global.MetalLigSugUI && MetalLigSugUI.tipos);
-      return sol.id === "recalcular";
-    }
-    return '<div class="ml-card" data-ml="pranchas-avisos"><h4>Avisos das pranchas</h4>' + avisos.map(function (a, i) {
-      U.probExtra = U.probExtra || {};
-      var p = { tipo: "prancha-aviso", gravidade: "aviso", titulo: String(a), texto: "", solucoes: solucoesAvisoPrancha(a) };
-      U.probExtra["prancha" + i] = p;
-      return P.html(p, { pre: "ml", indice: "x:prancha" + i, acoes: acoes, attrs: 'data-ml="prancha-aviso"' });
-    }).join("") + "</div>";
-  }
-  function pranchasHtml() {
-    var x = U.pranchas || { folhas: [], avisos: [] };
-    var h = '<h3>Pranchas do projeto executivo — estrutura desenhada</h3><p class="ml-d">' + x.folhas.length + " folhas " + esc((x.folhas[0] || {}).formato || "A1") + " no Padrão RA (carimbo RA). Abra uma folha, imprima em PDF ou baixe os desenhos (SVG, DXF com as penas por camada; DWG pelo DXF).</p>";
-    if (arr(x.avisos).length) h += avisosPranchasHtml(x.avisos);
-    h += '<div data-ml="pranchas" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">' + x.folhas.map(function (f, i) {
-      return '<div class="ml-card" style="margin:0;padding:8px" data-ml-folha="' + esc(f.id) + '"><div style="background:#fff;border:1px solid var(--ml-linha);border-radius:8px;overflow:hidden;cursor:zoom-in;aspect-ratio:841/594" data-ml-acao="prancha-ver" data-ml-v="' + i + '" title="Ver a folha grande">' + f.svg.replace("<svg ", '<svg style="width:100%;height:100%;display:block" ') + '</div><p style="margin:6px 2px 0"><b>' + esc(f.numero) + "</b> — " + esc(f.titulo) + '<br><span class="ml-nota">Escala ' + esc(f.escala || "indicada") + "</span></p></div>";
-    }).join("") + "</div>";
-    return h;
-  }
-  function folhaHtml() {
-    var x = U.pranchas || { folhas: [] }, i = U.folha || 0, f = x.folhas[i];
-    if (!f) return '<p class="ml-nota">Sem folha.</p>';
-    return '<h3 style="margin-bottom:8px">' + esc(f.numero + " — " + f.titulo) + ' <span class="ml-nota">folha ' + (i + 1) + " de " + x.folhas.length + " · escala " + esc(f.escala || "indicada") + '</span></h3><div data-ml="folha" style="background:#fff;border-radius:8px;overflow:hidden">' + f.svg.replace("<svg ", '<svg style="width:100%;height:auto;display:block" ') + "</div>";
-  }
-  function imprimirPranchas() {
-    var x = U.pranchas; if (!x) return;
-    if (!lic("imprimir as pranchas")) return;
-    var f0 = x.folhas[0] || {}, A = { A0: [1189, 841], A1: [841, 594], A2: [594, 420], A3: [420, 297] }[f0.formato || "A1"] || [841, 594];
-    var html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pranchas — estrutura metálica — ' + esc((obra() || {}).nome || "") + "</title><style>@page{size:" + A[0] + "mm " + A[1] + "mm;margin:0}html,body{margin:0;background:#888}.f{width:" + A[0] + "mm;height:" + A[1] + "mm;background:#fff;page-break-after:always;overflow:hidden;margin:0 auto 8mm}.f svg{width:100%;height:100%;display:block}@media print{body{background:#fff}.f{margin:0}}</style></head><body>" +
-      x.folhas.map(function (f) { return '<div class="f">' + f.svg + "</div>"; }).join("") + "</body></html>";
-    /* teste de 1 hora: a janela de impressão leva a marca; vencido não abre (o `baixar` de reserva marca sozinho) */
-    var hP = global.TesteModulo && TesteModulo.marcarHtml ? TesteModulo.marcarHtml(html, "modela:metalica") : html;
-    if (hP == null) return;
-    U.ultimoPrint = hP;
-    var w = null; try { w = global.open("", "_blank"); } catch (e) { w = null; }
-    if (w && w.document) { w.document.open(); w.document.write(hP); w.document.close(); toast("Pranchas abertas em outra aba: imprima em PDF no tamanho " + (f0.formato || "A1") + ".", "ok", 7000); }
-    else baixar(nomeArq() + "-pranchas-estrutura-desenhada.html", html, "text/html");
-  }
-  function nomeFolha(f, i, ext) { return (f.numero || ("folha-" + (i + 1))).replace(/[^\w.-]+/g, "-") + "-" + String(f.titulo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").slice(0, 40) + "." + ext; }
-  function baixarSvgs() {
-    var x = U.pranchas; if (!x || !global.BimBcf || !BimBcf.zipEscrever) { toast("O gerador de .zip não carregou.", "erro"); return; }
-    if (!lic("baixar as pranchas")) return;
-    var arqs = {}; x.folhas.forEach(function (f, i) { arqs[nomeFolha(f, i, "svg")] = f.svg; });
-    baixar(nomeArq() + "-pranchas-estrutura-desenhada-svg.zip", BimBcf.zipEscrever(arqs), "application/zip");
-  }
-  function baixarDxf() {
-    var x = U.pranchas, P = PL(); if (!x || !P || !P.dxf) { toast("O DXF das pranchas não carregou.", "erro"); return; }
-    if (!lic("baixar o DXF das pranchas")) return;
-    var arqs = {}, nomes = [];
-    try { x.folhas.forEach(function (f, i) { var n = nomeFolha(f, i, "dxf"); arqs[n] = P.dxf(f); nomes.push(n); }); } catch (e) { toast("DXF: " + e.message, "erro", 9000); return; }
-    U.ultimoDxf = { nomes: nomes, bytes: Object.keys(arqs).reduce(function (t, k) { return t + arqs[k].length; }, 0), primeiro: arqs[nomes[0]], arquivos: arqs };
-    if (global.BimBcf && BimBcf.zipEscrever) baixar(nomeArq() + "-pranchas-estrutura-desenhada-dxf.zip", BimBcf.zipEscrever(arqs), "application/zip");
-    else nomes.forEach(function (n) { baixar(n, arqs[n], "application/dxf"); });
-    toast(nomes.length + " DXF (R2000, mm de papel 1:1, camadas do Padrão RA com a pena e a cor do CTB, carimbo RA). O AutoCAD abre direto e salva em DWG.", "ok", 9000);
-  }
-  function explicarDwg() {
-    var m = (global.BimDxf && BimDxf.DWG && BimDxf.DWG.motivo) || "Use o DXF: o AutoCAD abre direto e salva em DWG.";
-    if (global.UI && UI.modal) UI.modal("DWG das pranchas", '<p style="font-size:13px;line-height:1.5">' + esc(m) + '</p><p class="muted" style="font-size:12px">O DXF das pranchas sai com as camadas do Padrão RA (pena = espessura de linha da camada; cor = a do CTB), o texto em RomanS e o carimbo RA: no AutoCAD, Abrir → Salvar como → DWG — as camadas, as espessuras e o carimbo vão junto.</p>',
-      [{ texto: "Baixar o DXF", classe: "primary", onClick: function () { UI.fecharModal(); baixarDxf(); } }, { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
-    else baixarDxf();
-  }
-  function selecionarNoModelo(ids) { try { if (global.BIM && BIM.selecionar) BIM.selecionar(ids.map(function (id) { return "edit:" + id; }), "trocar"); toast(ids.length + " peça(s) selecionada(s) no modelo.", "ok", 3000); } catch (e) { toast("Não deu para selecionar: " + e.message, "aviso"); } }
-
-  /* PROGRESSO E CANCELAR (20/11/2026): o cálculo roda no Web Worker (js/acolivreworker.js) e a barra (js/progresso.js,
-     UI.progresso) mostra a etapa, a combinação/barra, o % e o tempo; Cancelar mata o processo (nada volta, nada é gravado).
-     Sem Worker (arquivo local, política do navegador), roda na página como antes (a tela para enquanto calcula). */
-  var ROT_FASE = { modelo: "Montando o modelo", analise: "Análise", analise80: "Análise com rigidez 0,8 (2ª ordem)", flambagem: "Flambagem global", verificacao: "Verificando as barras" };
-  function textoProg(p) {
-    var t = ROT_FASE[p.fase] || "Calculando";
-    if (p.n && (p.fase === "analise" || p.fase === "analise80")) t += " — combinação " + p.k + " de " + p.n;
-    if (p.n && p.fase === "verificacao") t += " — barra " + p.k + " de " + p.n;
-    if (p.rodada > 1) t = "Otimizador, rodada " + p.rodada + ": " + t;
-    return t;
-  }
-  function etapasProg(otim) {
-    var P = global.Progresso, base = P ? P.ETAPAS_CALCULO.slice() : [];
-    return otim ? base.map(function (e) { return { id: e.id, peso: e.peso * 0.3, rotulo: e.rotulo }; }).concat([{ id: "otimizador", peso: 70, rotulo: "Otimizador" }]) : base;
-  }
-  function progressoDe(pg, p) {
-    if (!pg) return;
-    if (p.rodada > 1) { pg.etapa("otimizador", 1 - Math.pow(0.85, p.rodada - 1), textoProg(p)); return; }   /* nº de rodadas desconhecido: aproxima de 100 % sem passar */
-    var f = p.n ? p.k / p.n : 0.5; pg.etapa(p.fase === "flambagem" ? "flambagem" : p.fase, f, textoProg(p));
-  }
-  function calcular() {
-    if (!lic("calcular a estrutura desenhada")) return false;
-    var D = DL(); if (!D) { toast("O cálculo da estrutura desenhada não carregou (js/acodimlivre.js).", "erro", 8000); return false; }
-    var ent = entrada(), idc = "c" + Date.now(), otim = !!ent.otimizar, pg = null, w = null;
-    U.calculando = true; U.modo = "calculando"; U.calcId = idc; render();
-    function concluir(r) {
-      if (U.calcId !== idc) return;   /* cancelado ou substituído: nada é aplicado */
-      if (w) { try { w.terminate(); } catch (eT) {} w = null; }
-      if (pg) pg.fim();
-      if (r) r._assin = assinaturaAgora();   /* VÍNCULOS: a geometria que este resultado verificou */
-      /* LIGAÇÃO AO LANÇAR (15/10/2026, js/metalligautoui.js): as ligações "a confirmar" verificadas com os esforços da análise —
-         confirmadas, trocadas (um lote, Ctrl+Z) ou sugeridas; balanço com rótula = CRÍTICO; sugestão de travamento (FLT). A troca
-         não mexe na linha das barras (a assinatura não muda) e mantém a família do nó como o cálculo o tratou */
-      U.ligAuto = null;
-      if (r && r.ok && global.MetalLigAutoUI) { try { U.ligAuto = MetalLigAutoUI.aposCalculo(r); if (U.ligAuto) U.ligAuto.r = r; } catch (eLa) { U.ligAuto = null; toast("Ligações a confirmar: " + (eLa && eLa.message ? eLa.message : eLa), "aviso", 8000); } }
-      U.calculando = false; U.r = r; U.modo = "resultado";
-      /* CALCULAR E CORRIGIR (20/11/2026): o otimizador já trocou os grupos que não passavam (e aliviou os com folga) — aplica no modelo */
-      var corr = U.corrigir; U.corrigir = false; if (corr) estado().otimizar = corr.otimizarAntes;
-      render();
-      if (corr && r && r.ok) { if (r.trocas) aplicar(); else toast("Calcular e corrigir: nenhuma peça precisou trocar.", "ok", 6000); }
-      /* R10 (21/11/2026): depois de "Atualizar … no modelo", a placa/clip desenhados mudam a análise (a placa de base desenhada manda
-         na rigidez do apoio) e o cálculo de agora pode pedir mais que o que foi posto — o modelo é atualizado de novo e recalculado
-         (até 3 vezes) até o que está no modelo atender ao cálculo: a tela fecha na MESMA situação do Node */
-      var faltaLig = r && r.ok ? arr(r.ligacoesDesatualizadas).filter(function (q) { return q.ligDim; }) : [];
-      if (U.convergirLig > 0 && faltaLig.length && r.ligDim && global.MetalPorticosUI && MetalPorticosUI.atualizarLigacoes) {
-        U.convergirLig--;
-        toast("Ligações: o cálculo de agora pede mais que o posto em " + faltaLig.length + " ligação(ões) — atualizando o modelo e recalculando.", "info", 6000);
-        try { MetalPorticosUI.atualizarLigacoes(r); } catch (eCv) { U.convergirLig = 0; }
-        if (U.convergirLig >= 0) { setTimeout(function () { calcular(); }, 0); return; }
-      }
-      if (!faltaLig.length) U.convergirLig = 0;
-      status(r && r.ok ? "Estrutura desenhada: " + (r.situacao && r.situacao.id === "incompleto" ? "INCOMPLETA (não verificado: " + arr(r.naoVerificados).map(function (x) { return x.tema; }).join(", ") + ")" : r.aprovado ? "APROVADA" : "REPROVADA") : "Estrutura desenhada: não calculou");
-    }
-    function erroCalc(msg) { return { ok: false, motivo: "Erro no cálculo: " + msg, problemas: [{ tipo: "erro", texto: "Erro no cálculo: " + msg, solucoes: [] }] }; }
-    function cancelar() {
-      if (U.calcId !== idc) return;
-      U.calcId = null; if (w) { try { w.terminate(); } catch (eT) {} w = null; } if (wAnt) { try { wAnt.terminate(); } catch (eT2) {} wAnt = null; }
-      U.calculando = false; U.corrigir = false; U.modo = U.r ? "resultado" : "passos"; render();
-      toast("Cálculo cancelado — nada foi gravado.", "aviso", 6000);
-    }
-    function naPagina() {
-      setTimeout(function () {
-        if (U.calcId !== idc) return;
-        var r; try { r = D.calcular(ent); } catch (e) { r = erroCalc(e && e.message); }
-        concluir(r);
-      }, 40);
-    }
-    setTimeout(function () {
-      var el = document.querySelector('[data-ml="progresso"]');
-      if (el && global.UI && UI.progresso) pg = UI.progresso(el, { titulo: otim ? "Calcular e otimizar" : "Calcular", etapas: etapasProg(otim), cancelar: cancelar, texto: "Montando o modelo", fundo: true });
-      var podeW = typeof Worker === "function" && !(global.location && global.location.protocol === "file:");
-      if (podeW) { try { w = new Worker("js/acolivreworker.js" + (global.ORCAPRO_VER ? "?v=" + global.ORCAPRO_VER : "")); } catch (eW) { w = null; } }
-      if (!w) { if (pg) pg.texto("Calculando nesta tela (sem processo paralelo) — a tela fica parada até terminar"); naPagina(); return; }
-      w.onmessage = function (ev) {
-        var m = ev.data || {}; if (m.id !== idc || U.calcId !== idc) return;
-        if (m.tipo === "progresso") progressoDe(pg, m);
-        else if (m.tipo === "fim") { var r; try { r = JSON.parse(m.texto); } catch (eJ) { r = erroCalc("resultado ilegível do processo paralelo"); } concluir(r); }
-        else if (m.tipo === "erro") { try { w.terminate(); } catch (eT) {} w = null; if (pg) pg.texto("O processo paralelo falhou (" + m.mensagem + ") — calculando nesta tela"); naPagina(); }
-      };
-      w.onerror = function (ev) { if (U.calcId !== idc) return; if (ev && ev.preventDefault) ev.preventDefault(); try { w.terminate(); } catch (eT) {} w = null; naPagina(); };
-      w.postMessage({ tipo: "calcular", id: idc, entrada: JSON.parse(JSON.stringify(ent)), op: {} });
-    }, 30);
-    return true;
-  }
-  /* ============================================================ 21/11/2026: CALCULAR E CORRIGIR = A AUTOCORREÇÃO (js/acoautocorrige.js)
-     Pedido do Rogério: "o módulo de cálculo da estrutura metálica deve ser capaz de solucionar os problemas que encontrar através de
-     automação e corrigir de uma vez; aí somem todos os erros". Até 5 voltas: calcula (com o otimizador, no Worker), corrige o que tem
-     correção (barra, nó de tubo, nó com chapa, mecanismo, ligações/placas) numa CÓPIA do modelo e recalcula; no fim o modelo recebe UM
-     lote (um Ctrl+Z) com tudo o que o cálculo aprovou. O que não tem correção automática vira cartão (js/problemacard.js).
-     Cancelar para o Worker: nada é gravado. Sem o motor (arquivo velho em cache): o "Calcular e corrigir" antigo (só os perfis). */
-  var AUTO_VOLTAS = 5;
-  function calcularCorrigir() {
-    var AC = global.AcoAutoCorrigir, D = DL(), M = MU();
-    if (!AC || !D || !M || !M.enviar) { var e0 = estado(); U.corrigir = { otimizarAntes: !!e0.otimizar }; e0.otimizar = true; return calcular(); }
-    if (!lic("calcular a estrutura desenhada")) return false;
-    var ent0 = entrada(), caixas0 = copia(caixas()), idc = "a" + Date.now(), pg = null, w = null, wAnt = null, porId = {}, idAnt = null, nCalc = 0, voltaAgora = 1, extras = [];
-    U.calculando = true; U.modo = "calculando"; U.calcId = idc; U.auto = null; render();
-    var cancelado = function () { return U.calcId !== idc; };
-    /* medição (21/11/2026): localStorage "orcapro:metal:tempo" = "1" põe no console o tempo de cada fase de cada volta */
-    var DBGT = null; try { if (global.localStorage && localStorage.getItem("orcapro:metal:tempo") === "1") DBGT = { t0: Date.now(), u: "" }; } catch (eD) {}
-    function cancelar() {
-      if (U.calcId !== idc) return;
-      U.calcId = null; if (w) { try { w.terminate(); } catch (eT) {} w = null; }
-      if (pg) pg.fim();
-      U.calculando = false; U.modo = U.r ? "resultado" : "passos"; render();
-      toast("Calcular e corrigir cancelado — nada foi gravado no modelo.", "aviso", 6000);
-    }
-    function etapas() { var l = []; for (var i = 1; i <= AUTO_VOLTAS; i++) l.push({ id: "v" + i, peso: 1, rotulo: "Volta " + i + " de " + AUTO_VOLTAS }); return l; }
-    /* um cálculo (no Worker quando dá; o mesmo Worker serve às voltas): fim(r) */
-    function umCalculo(e, fim) {
-      if (cancelado()) return;
-      var id = idc + "-" + (++nCalc), ok0 = false;
-      function naPagina() { setTimeout(function () { if (cancelado()) return; var r; try { r = D.calcular(e); } catch (eC) { r = { ok: false, motivo: "Erro no cálculo: " + (eC && eC.message) }; } fim(r); }, 30); }
-      var podeW = typeof Worker === "function" && !(global.location && global.location.protocol === "file:");
-      /* 22/11/2026: um Worker NOVO por volta. No mesmo processo, depois das trocas de perfil da descida, a análise do modelo da volta
-         seguinte ficava 9× mais lenta (o V8 desotimiza a fatoração: "dependent prototype chain changed"; Gabriel 22 s → 199 s por
-         rodada, reproduzido no Node). O da volta anterior fica vivo só com a análise compactada (o resultado escolhido pode ser dele). */
-      if (podeW) {
-        if (w) { if (wAnt && wAnt !== w) { try { wAnt.terminate(); } catch (eT0) {} } wAnt = w; porId[idAnt] = wAnt; }
-        try { w = new Worker("js/acolivreworker.js" + (global.ORCAPRO_VER ? "?v=" + global.ORCAPRO_VER : "")); } catch (eW) { w = null; }
-        Object.keys(porId).forEach(function (k) { if (porId[k] !== wAnt) delete porId[k]; });
-        if (w) { porId[id] = w; idAnt = id; }
-      }
-      if (!w) { if (pg) pg.texto("Volta " + voltaAgora + " de " + AUTO_VOLTAS + ": calculando nesta tela (sem processo paralelo)"); naPagina(); return; }
-      w.onmessage = function (ev) {
-        var m = ev.data || {}; if (m.id !== id || cancelado()) return;
-        if (DBGT && m.tipo === "progresso" && m.fase + m.rodada !== DBGT.u) { DBGT.u = m.fase + m.rodada; console.log("[auto-tempo] " + ((Date.now() - DBGT.t0) / 1000).toFixed(1) + " s volta " + voltaAgora + " rodada " + m.rodada + " fase " + m.fase); }
-        if (DBGT && m.tipo === "fim") console.log("[auto-tempo] " + ((Date.now() - DBGT.t0) / 1000).toFixed(1) + " s volta " + voltaAgora + " fim do Worker: " + m.ms + " ms no Worker, " + m.bytes + " bytes");
-        if (m.tipo === "progresso") { if (pg) pg.etapa("v" + voltaAgora, m.rodada > 1 ? 1 - Math.pow(0.85, m.rodada - 1) : (m.n ? 0.3 * m.k / m.n : 0.1), "Volta " + voltaAgora + " de " + AUTO_VOLTAS + " — " + textoProg(m)); }
-        else if (m.tipo === "fim") { ok0 = true; var r; try { r = JSON.parse(m.texto); } catch (eJ) { r = { ok: false, motivo: "resultado ilegível do processo paralelo" }; } fim(r); }
-        else if (m.tipo === "erro") { try { w.terminate(); } catch (eT) {} w = null; naPagina(); }
-      };
-      w.onerror = function (ev) { if (cancelado() || ok0) return; if (ev && ev.preventDefault) ev.preventDefault(); try { w.terminate(); } catch (eT) {} w = null; naPagina(); };
-      w.postMessage({ tipo: "calcular", id: id, entrada: JSON.parse(JSON.stringify(e)), op: { leve: true } });
-    }
-    /* o resultado escolhido sem r.analise (op.leve): a análise vem do Worker só agora, uma vez */
-    function analiseDe(r, fim) {
-      var wa = r && r._analiseNoWorker ? porId[r._analiseNoWorker] : null;
-      if (!r || !r._analiseNoWorker || !wa) { if (r && r._analiseNoWorker && r.avisos) r.avisos.push("A análise completa desta volta não voltou do processo paralelo: calcule de novo para ver a deformada e o memorial completos."); fim(); return; }
-      var de = r._analiseNoWorker, idA = idc + "-an";
-      wa.onmessage = function (ev) {
-        var m = ev.data || {}; if (m.id !== idA) return;
-        var an = null; try { an = m.achou ? JSON.parse(m.texto) : null; } catch (eJ) { an = null; }
-        if (an) { r.analise = an; delete r._analiseNoWorker; } else if (r.avisos) r.avisos.push("A análise completa desta volta não voltou do processo paralelo: calcule de novo para ver a deformada e o memorial completos.");
-        fim();
-      };
-      wa.postMessage({ tipo: "analise", id: idA, de: de });
-    }
-    var io = {
-      entrada: ent0,
-      novoId: function () { return M.novoId(); },
-      calcular: function (e, fim) { umCalculo(e, fim); },
-      cancelado: cancelado,
-      progresso: function (p) { voltaAgora = Math.max(1, Math.min(AUTO_VOLTAS, p.volta || 1)); if (pg) pg.etapa("v" + voltaAgora, p.etapa === "calculo" ? 0.02 : 0.95, p.texto); },
-      /* as ligações dimensionadas no modelo: o pórtico da biblioteca refeito (na cópia) com r.ligDim.modelo */
-      ligacoes: function (r, e) {
-        var PU = global.MetalPorticosUI; if (!PU || !PU.ligacoesLote) return null;
-        var L = PU.ligacoesLote(r, e.caixas); if (!L) return null;
-        var sai = {}; L.alvo.pecas.forEach(function (id) { sai[String(id)] = true; });
-        var e2 = copia(e); e2.caixas = arr(e.caixas).filter(function (c) { return c && !sai[String(c.id)]; }).concat(L.caixas);
-        if (Array.isArray(e2.ids)) e2.ids = e2.ids.filter(function (id) { return !sai[String(id)]; }).concat(L.caixas.map(function (c) { return String(c.id); }));
-        extras = L.extras;   /* os furos das ligações (metalFuros) do pórtico refeito vão no lote final */
-        return { entrada: AC.reaplicar(e2, e), texto: L.lote.pedido || "" };
-      }
-    };
-    setTimeout(function () {
-      var el = document.querySelector('[data-ml="progresso"]');
-      if (el && global.UI && UI.progresso) pg = UI.progresso(el, { titulo: "Calcular e corrigir", etapas: etapas(), cancelar: cancelar, texto: "Volta 1 de " + AUTO_VOLTAS + ": calculando", fundo: true });
-      AC.rodar(io, { voltas: AUTO_VOLTAS, aoFim: function (res0) { if (U.calcId !== idc) return; analiseDe(res0.resultado, function () { fimAuto(res0); }); } });
-    }, 30);
-    function fimAuto(res) {
-      {
-        if (U.calcId !== idc) return;
-        if (w) { try { w.terminate(); } catch (eT) {} w = null; } if (wAnt) { try { wAnt.terminate(); } catch (eT3) {} wAnt = null; }
-        if (pg) pg.fim();
-        U.calculando = false;
-        if (res.cancelado) { U.modo = U.r ? "resultado" : "passos"; render(); return; }
-        var r = res.resultado;
-        /* o modelo recebe UM lote com o que o cálculo aprovou (um Ctrl+Z) */
-        var tG = Date.now(), lt = AC.loteModelo(caixas0, res.entrada.caixas, function () { return M.novoId(); }), gravou = false;
-        if (lt) {
-          var vivos = {}; arr(res.entrada.caixas).forEach(function (c) { vivos[String(c.id)] = true; });
-          extras.forEach(function (o) { if (o && o.id != null && vivos[String(o.id)]) lt.ops.push(o); });
-          gravou = !!M.enviar(lt);
-          if (!gravou) toast("O editor recusou as correções — o modelo ficou como estava.", "erro", 9000);
-        }
-        if (r) { r._assin = gravou || !lt ? assinaturaAgora() : null; if (gravou || !lt) r.aplicado = true; }
-        U.auto = { tempos: res.tempos, gravarMs: Date.now() - tG, voltas: res.voltas, tempoMs: res.tempoMs, aplicadas: res.aplicadas, pendencias: res.pendencias, relatorio: res.relatorio, convergiu: res.convergiu, gravou: gravou, r: r };
-        U.ligAuto = null;
-        U.r = r; U.modo = "resultado"; render();
-        var n = res.aplicadas.length;
-        toast(res.convergiu ? "Calcular e corrigir: APROVADO em " + res.voltas + " volta(s)" + (n ? " — " + n + " correção(ões) no modelo (Ctrl+Z desfaz tudo)" : "") + "." : "Calcular e corrigir: " + res.voltas + " volta(s), " + n + " correção(ões); " + res.pendencias.length + " pendência(s) sem correção automática (ver abaixo).", res.convergiu ? "ok" : "aviso", 10000);
-        status(r && r.ok ? "Estrutura desenhada: " + (r.aprovado ? "APROVADA" : r.situacao && r.situacao.id === "incompleto" ? "INCOMPLETA" : "REPROVADA") + " — Calcular e corrigir (" + res.voltas + " volta(s))" : "Estrutura desenhada: não calculou");
-      }
-    }
-    return true;
-  }
-  /* o quadro do "Calcular e corrigir" no resultado: voltas, o que foi corrigido e as pendências (cartões com "Mostrar no 3D") */
-  function autoHtml(r) {
-    var A = U.auto; if (!A || A.r !== r) return "";
-    var h = '<div class="ml-card" data-ml="autocorrigir" style="border-color:' + (A.convergiu ? "var(--ml-ok)" : "var(--ml-aviso)") + '"><h4>Calcular e corrigir — ' + A.voltas + " volta(s), " + fmt(A.tempoMs / 1000, 0) + " s</h4>" +
-      (A.aplicadas.length ? '<ul class="ml-l" data-ml="auto-aplicadas">' + A.aplicadas.slice(0, 30).map(function (a) { return "<li>" + esc(a.texto) + "</li>"; }).join("") + "</ul>" + (A.gravou ? '<p class="ml-nota">Tudo isso foi para o modelo num lote só — Ctrl+Z desfaz de uma vez.</p>' : "") : '<p class="ml-nota">Nada precisou mudar.</p>') +
-      '<details><summary class="ml-nota">Como foi cada volta</summary><ul class="ml-l">' + A.relatorio.map(function (t) { return '<li class="ml-nota">' + esc(t) + "</li>"; }).join("") + "</ul></details></div>";
-    if (A.pendencias.length && PC()) {
-      U.probExtra = U.probExtra || {};
-      h += PC().lista(A.pendencias.map(function (p, k) { U.probExtra["auto" + k] = p; return p; }), { pre: "ml", titulo: "O que não tem correção automática", gravidade: "aviso", attrs: 'data-ml="auto-pendencias"', acoes: function () { return false; }, prefixoIndice: "x:auto" });
-    }
-    return h;
-  }
-  function aplicar() {
-    var r = U.r, D = DL(), M = MU(); if (!r || !r.ok || !r.trocas || !D || !M) return;
-    if (barrarVelho()) return;   /* VÍNCULOS: a troca de perfis de um modelo que já não existe */
-    var lt = D.opsAplicar(r, caixas(), function () { return M.novoId(); });
-    if (!lt || !lt.lote) { toast("Nada a aplicar" + (lt && lt.erros.length ? ": " + lt.erros.join("; ") : "."), "aviso", 7000); return; }
-    if (!M.enviar(lt.lote)) { toast("O editor recusou a troca de perfis.", "erro"); return; }
-    r.aplicado = true; render();
-    toast(lt.n + " peça(s) trocada(s) no lugar — Ctrl+Z desfaz tudo de uma vez." + (lt.erros.length ? " Não trocadas: " + lt.erros.join("; ") : ""), "ok", 8000);
-  }
-  var vistaCtl = null;
-  function soltarVista() { if (vistaCtl && vistaCtl.destruir) { try { vistaCtl.destruir(); } catch (e) {} } vistaCtl = null; }
-  function verEm3D() {
-    var r = U.r, V3 = global.MetalCalcVista; if (!r || !r.ok || !V3 || !V3.abrir) { toast("A vista 3D dos resultados não carregou.", "aviso"); return; }
-    if (barrarVelho()) return;
-    U.modo = "vista"; render();
-    try { vistaCtl = V3.abrir(doc.querySelector("[data-ml='vista3d']"), r, { modo: "aproveitamento", tema: "auto" }); } catch (e) { toast("Vista 3D: " + e.message, "erro", 8000); U.modo = "resultado"; render(); }
-  }
-  function fotos(r) {
-    var V3 = global.MetalCalcVista; if (!V3 || !V3.abrir || !doc) return Promise.resolve({});
-    return new Promise(function (ok) {
-      var box = doc.createElement("div"), c = null, img = {}; box.style.cssText = "position:fixed;left:-12000px;top:0;width:1400px;height:900px;pointer-events:none"; doc.body.appendChild(box);
-      function fim() { try { if (c && c.destruir) c.destruir(); } catch (e) {} box.remove(); ok(img); }
-      try { c = V3.abrir(box, r, { modo: "aproveitamento", tema: "claro", animar: false, barra: false }); } catch (e) { fim(); return; }
-      setTimeout(function () {
-        try { img.perspectiva = c.foto(1400, 900); } catch (e) {}
-        try { c.modo("deformada"); img.deformada = c.foto(1400, 900); } catch (e) {}
-        try { c.modo("flambagem"); if (c.animar) c.animar(false); img.flambagem = c.foto(1400, 900); } catch (e) {}
-        Object.keys(img).forEach(function (k) { if (!/^data:image\/png/.test(String(img[k] || ""))) delete img[k]; });
-        fim();
-      }, 450);
-    });
-  }
-  function nomeArq() { var o = obra(), n = String((o && o.nome) || "obra"); try { n = n.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {} return n.replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "obra"; }
-  function baixar(nome, dados, mime) { var M = MU(); if (M && M.baixar) return M.baixar(nome, dados, mime); return false; }
-  /* ⚠ TRAVA DE LICENÇA NA FUNÇÃO (21/10/2026, js/licencafuncao.js): igual à do cálculo do galpão (js/metalcalcui.js) — o cálculo e cada
-     entrega da estrutura desenhada conferem sozinhos a disciplina Metálica (teste de 1 hora: libera e conta; vencido ou sem licença
-     recusa e mostra a oferta). Consultar o que já foi calculado continua livre. Sem o módulo: não trava. */
-  function lic(acao) { var L = global.LicencaFuncao; return L && L.guarda ? L.guarda("metalica", acao) : true; }
-  /* o subtítulo do "Aprovado" depende das ligações — a MESMA régua da faixa "NÃO EMITIR" das pranchas
-     (js/acopranchaslivre.js): todo encontro com ligação refeita com ESTE cálculo, atendendo, conferindo com o desenhado,
-     sem verificação crítica pendente nem ajuste de cota. Sem isso continua "emitir só com as ligações…" */
-  function tudoDimensionado(r) {
-    var v = false;
-    try {
-      var ligs = global.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo ? arr(MetalLigSugUI.ligacoesComCalculo(r)) : [];
-      var Mm = global.AcoMemorialLivre, encs = Mm && Mm._int && Mm._int.encontros ? arr(Mm._int.encontros(r, ligs)) : [];
-      v = ligs.length > 0 && encs.length > 0 && !encs.some(function (e) { return !e.lig || e.incoerente; }) &&
-        !ligs.some(function (l) { var R = l.resultado; return !(R && R.ok) || !l.comCalculo || l.confere === false || arr(R.naoVerificadoCritico).length || R.ajusteCota; });
-    } catch (e) { v = false; }
-    return v;
-  }
-  function memorial() {
-    if (!lic("gerar o memorial")) return;
-    var r = U.r, Mm = global.AcoMemorialLivre; if (!r || !r.ok || !Mm) { toast("O memorial sai de um cálculo que fechou.", "aviso"); return; }
-    if (barrarVelho()) return;
-    var w = null; try { w = global.open("", "_blank"); } catch (e) { w = null; }
-    var emp = {}, logo = null; try { if (global.Empresa && Empresa.dados) emp = Empresa.dados() || {}; if (global.Empresa && Empresa.logo) logo = Empresa.logo(); } catch (e) {}
-    var o = obra() || {};
-    status("Montando o memorial (fotos do 3D, verificações)…");
-    fotos(r).then(function (img) {
-      /* SIMULAÇÃO S1 (14/10/2026): as ligações do modelo refeitas com os esforços DESTE cálculo (js/metalligsugui.js) */
-      var ligs = []; try { if (global.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo) ligs = MetalLigSugUI.ligacoesComCalculo(r); } catch (eL) { ligs = []; }
-      U.ultimasLigacoesCompletas = ligs;
-      U.ultimasLigacoes = ligs.map(function (l) { return { id: l.id, tipologia: l.info && l.info.tipologia, ok: !!(l.resultado && l.resultado.ok), razao: l.resultado && l.resultado.razao, confere: l.confere, comCalculo: l.comCalculo, fundacao: l.resultado && l.resultado.fundacao ? l.resultado.fundacao.id : null, ajusteCota: l.resultado && l.resultado.ajusteCota ? l.resultado.ajusteCota : null }; });
-      /* 1.2.149: a fixação das escadas calculada UMA vez — INCOMPLETA/A CONFIRMAR barra a emissão (situação + avisos) */
-      var fxE = null, pendE = []; try { if (global.MetalEscadaLinhaUI && MetalEscadaLinhaUI.fixacoesDoModelo) { fxE = MetalEscadaLinhaUI.fixacoesDoModelo(); pendE = MetalEscadaLinhaUI.pendenciasMemorial ? MetalEscadaLinhaUI.pendenciasMemorial(fxE) : []; } } catch (eP) { fxE = null; pendE = []; }
-      var x = Mm.gerar(r, { pendenciasExternas: pendE, ligacoes: ligs, obra: { nome: o.nome, endereco: o.endereco, cidade: o.cidade, cliente: o.cliente }, empresa: { nome: emp.nome || emp.razaoSocial, cnpj: emp.cnpj, logoDataUrl: logo }, responsavel: { nome: emp.responsavel, titulo: emp.titulo, crea: emp.crea }, imagens: img, versao: global.CONFIG && CONFIG.versao });
-      if (x && x.ok && global.MetalEscadaLinhaUI && MetalEscadaLinhaUI.secaoMemorial) try { x.html = MetalEscadaLinhaUI.secaoMemorial(x.html, fxE); } catch (eE) {}   /* S6 (14/10/2026): a fixação das escadas — js/metalescadalinhaui.js */
-      if (x && x.ok) try { x.html = secaoTiposLigacoes(x.html, ligs); } catch (eT) {}   /* relatório por Tipo das ligações dentro do memorial — js/acoliglote.js */
-      if (x && x.ok && global.UnidadesMemorial) x.html = UnidadesMemorial.preparar(x.html);   /* aba SI | Técnica (kgf / tf) — js/unidadesmemorial.js */
-      U.ultimoMemorial = x && x.ok ? { titulo: x.titulo, secoes: x.secoes.length, bytes: x.html.length, avisos: x.avisos.length, ids: x.secoes.map(function (q) { return q.id; }) } : null;
-      U.ultimoHtml = x && x.ok ? x.html : null;
-      if (!x || !x.ok) { if (w) try { w.close(); } catch (e) {} toast("Memorial: " + ((x && x.motivo) || "falhou"), "erro"); return; }
-      /* teste de 1 hora (js/testemodulo.js): a janela nova leva a marca "Versão de teste"; vencido não abre (revisão adversarial
-         21/10/2026 — esta tela abria o memorial limpo em teste). O U.ultimoHtml fica sem marca: o Word passa pelo `baixar`, que marca. */
-      var hT = global.TesteModulo && TesteModulo.marcarHtml ? TesteModulo.marcarHtml(x.html, "modela:metalica") : x.html;
-      if (hT == null) { if (w) try { w.close(); } catch (eW) {} return; }
-      if (w && w.document) { w.document.open(); w.document.write(hT); w.document.close(); toast("Memorial aberto em outra aba: imprima ou salve em PDF (Ctrl+P).", "ok", 7000); }
-      else { baixar(nomeArq() + "-memorial-estrutura-metalica.html", x.html, "text/html"); toast("Memorial baixado (.html).", "ok", 6000); }
-      try { quadroEmissao(fxE, pendE, x); } catch (eQ) { if (global.console) global.console.error(eQ); }
-    });
-  }
-  /* BACKLOG #59/#53 — o que BARRA a emissão do memorial, repetido na tela como cartões (o documento continua trazendo o texto, que é o
-     lugar certo): cada fixação de escada pendente (fck → campo; reprovada → abrir a escada) e cada divergência do memorial. Só aparece
-     se há algo a resolver; solução sem ação vira texto. */
-  function quadroEmissao(fxE, pendE, x) {
-    var P = PC(), EL = global.MetalEscadaLinhaUI; if (!P || !global.UI || !UI.modal || !x || !x.ok) return null;
-    var probs = EL && EL.problemasFixacao ? EL.problemasFixacao(fxE) : [], jaDitos = arr(pendE).map(String);
-    arr(x.avisos).filter(function (a) { return jaDitos.indexOf(String(a)) < 0; }).forEach(function (a) {
-      var eq = /Equilíbrio do caso|Peso da lista/.test(a);
-      probs.push({ tipo: "memorial-aviso", gravidade: "aviso", titulo: String(a), texto: "Divergência do memorial — não emita até resolver.",
-        solucoes: [eq ? { id: "recalcular", texto: "Refazer o cálculo (passo 3)" } : { id: "sem-acao", texto: "o texto do motor ficou com valor indefinido: não emita e avise o suporte" }] });
-    });
-    if (!probs.length) return null;
-    function acoes(sol) { return sol && sol.id === "recalcular" ? true : (EL && EL.acoesFixacao ? EL.acoesFixacao(sol) : false); }
-    var bg = UI.modal("O que barra a emissão do memorial", P.lista(probs, { acoes: acoes, titulo: probs.length + " pendência(s) — o memorial saiu com o aviso \"não emitir\"", attrs: 'data-ml="emissao"' }), [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
-    P.ligar(bg, {
-      corrigir: function (id, k) {
-        var pr = probs[+k]; if (!pr) return;
-        UI.fecharModal();
-        if (id === "recalcular") { if (global.MetalCalcLivreUI) MetalCalcLivreUI.abrir(3); return; }
-        if (EL && EL.corrigirFixacao) EL.corrigirFixacao(id, pr);
-      },
-      mostrar: function (ids) { UI.fecharModal(); var mo = P.mostrarNo3D(ids); toast(mo.selecionou ? ids.length + " peça(s) selecionada(s)" + (mo.enquadrou ? " e enquadrada(s)" : "") + "." : "O 3D não está disponível aqui.", mo.selecionou ? "ok" : "aviso", 6000); }
-    });
-    U.ultimaEmissao = probs;
-    return probs;
-  }
-  /* RELATÓRIO POR TIPO DENTRO DO MEMORIAL: nós iguais viram um Tipo (js/acoliglote.js); a situação vem do motor, nunca é escrita aqui.
-     Pura: sem AcoLigLote ou sem ligação com esforços, devolve o html como veio. */
-  function secaoTiposLigacoes(html, ligs) {
-    var LL = global.AcoLigLote; html = String(html == null ? "" : html);
-    if (!LL || !LL.dimensionarTodas || !LL.relatorioHtml || !arr(ligs).length) return html;
-    var itens = [];
-    arr(ligs).forEach(function (l) {
-      var info = (l && l.info) || {}; if (!info.tipologia) return;
-      var no = String(l.titulo || l.id || ""), e = l.entrada || info.entrada;
-      /* revisão 1.2.148: a ligação A CONFIRMAR, A DIMENSIONAR ou DESATUALIZADA (na ligação, na info ou no resultado) nunca sai PASSA no Tipo */
-      var marca = l.aConfirmar || l.aDimensionar || l.desatualizada || info.aConfirmar || info.aDimensionar || (l.resultado && (l.resultado.aConfirmar || l.resultado.aDimensionar)) || null;
-      if (e && arr(e.esforcos).length) { var ec = copia(e); if (marca && !ec.aConfirmar) ec.aConfirmar = String(marca); itens.push({ no: no, tipologia: info.tipologia, nome: info.nome || info.tipologia, entrada: ec, relacao: info.relacao || "", face: info.face || e.face || "" }); }
-      else itens.push({ no: no, semOpcao: "sem esforços do cálculo" });
-    });
-    if (!itens.length) return html;
-    var corpo = '<section id="ligacoes-por-tipo"><h2>Ligações por Tipo</h2><p>Nós iguais (mesma tipologia, perfis, aços e componentes) formam um Tipo; cada Tipo é verificado no nó de maior esforço e vale para todos os nós dele. A situação de cada Tipo é a do motor de cálculo.</p>' + LL.relatorioHtml(LL.dimensionarTodas(itens)) + "</section>";
-    var i = html.lastIndexOf("</body>");
-    return i < 0 ? html + corpo : html.slice(0, i) + corpo + html.slice(i);
-  }
-  /* MEMORIAL EM WORD: o mesmo html do memorial (U.ultimoHtml) passado pelo js/docx.js */
-  function memorialDocx() {
-    if (!lic("baixar o memorial em Word")) return false;
-    if (!U.ultimoHtml) { toast("Gere o memorial primeiro.", "aviso"); return false; }
-    if (!global.Docx || !Docx.deHtml) { toast("O gerador de Word não carregou (js/docx.js).", "erro"); return false; }
-    var d; try { d = Docx.deHtml(U.ultimoHtml, { titulo: "Memorial — estrutura metálica" }); } catch (e) { toast("Memorial em Word: " + (e && e.message ? e.message : e), "erro", 9000); return false; }
-    U.ultimoDocx = { bytes: d && d.bytes ? d.bytes.length : 0 };
-    baixar(nomeArq() + "-memorial-estrutura-metalica.docx", d.bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    toast("Memorial baixado (.docx).", "ok", 6000); return true;
-  }
-  function cype() {
-    if (!lic("exportar para o CYPE 3D")) return;
-    var r = U.r, CY = global.AcoCype; if (!r || !r.ok || !CY) { toast("A exportação para o CYPE sai de um cálculo que fechou.", "aviso"); return; }
-    if (barrarVelho()) return;
-    var b = (nomeArq() + "-estrutura-cype3d").replace(/[^A-Za-z0-9_-]+/g, "_"), lista;
-    try { lista = CY.arquivos(r, { base: b, arquivoIfc: b + ".ifc", obra: (obra() || {}).nome || "" }); } catch (e) { toast("CYPE: " + e.message, "erro", 9000); return; }
-    U.ultimoCype = lista.map(function (x) { return x.nome; });
-    if (global.BimBcf && BimBcf.zipEscrever) { var arqs = {}; lista.forEach(function (x) { arqs[x.nome] = x.conteudo; }); baixar(b + ".zip", BimBcf.zipEscrever(arqs), "application/zip"); }
-    else lista.forEach(function (x) { baixar(x.nome, x.conteudo, x.tipo); });
-    toast("Pacote para o CYPE 3D baixado: IFC analítico, texto da geometria e o roteiro com seções, cargas e combinações.", "ok", 8000);
-  }
-
-  /* ============================================================ API */
-  var MetalCalcLivreUI = {
-    localObra: localObra,   /* ANDAIME (E5.1): o local da obra (cadastro ou assistente do galpão) para o V0 do painel de traçado */
-    /* #57 (2): o fck da fundação informado na tela (Bases dos pilares) — para a ligação analisada sem o resultado do cálculo */
-    fckFundacao: function () { var e = estado(); return e && e.apoios ? e.apoios.fckFundacao : null; },
-    abrir: function (passo) { estado(); garantir(); if (U.jd) { U.jd.focar(); } U.modo = "passos"; if (passo) U.passo = Math.max(1, Math.min(3, +passo)); lerModelo(); render(); return true; },
-    /* PÓRTICOS M4 (14/10/2026, js/metalporticosui.js): a tipologia da biblioteca de pórticos manda o que ELA sabe — a base, as
-       áreas de cobertura por água (as terças que recebem), o piso do mezanino, as cargas da ponte rolante, o fechamento de cada
-       face do envoltório e as peças do pórtico (o cálculo fica só nelas) —, sem formulário. O local do vento e o terreno ficam
-       como o engenheiro deixou. Devolve o estado. */
-    preparar: function (d) {
-      var e = estado(); d = d || {};
-      if (d.apoios) e.apoios = copia(d.apoios);
-      if (d.ligacoes) e.ligacoes = copia(d.ligacoes);
-      migrar(e, { apoios: d.apoios || e.apoios, ligacoes: d.ligacoes || e.ligacoes });   /* #50/#51: o vigaPilar único da tipologia vira as duas direções; apoios sem basePadrao pegam o padrão */
-      if (d.areas) e.areas = copia(d.areas);
-      if (d.pontuais) e.pontuais = copia(d.pontuais);
-      if (d.envoltorio) { var ev = e.envoltorio || copia(PADRAO.envoltorio); ev.situacao = d.envoltorio.situacao || ev.situacao || "livre"; ev.porChave = copia(d.envoltorio.porChave || {}); ev.cobertura = copia(d.envoltorio.cobertura || { tipo: "sem" }); e.envoltorio = ev; }
-      if (d.vento) Object.keys(d.vento).forEach(function (k) { e.vento[k] = d.vento[k]; });
-      e.portico = d.portico ? String(d.portico) : null; e.soSelecao = false;
-      if (d.otimizar != null) e.otimizar = !!d.otimizar;
-      U.r = null; salvar();
-      return e;
-    },
-    calcular: function () { if (!lic("calcular a estrutura desenhada")) return false; estado(); garantir(); return calcular(); },
-    calcularCorrigir: function () { if (!lic("calcular a estrutura desenhada")) return false; estado(); garantir(); return calcularCorrigir(); },
-    /* a trava na função, para quem integra e para o teste */
-    licenca: function (acao) { return lic(acao || "usar a função"); },
-    resultado: function () { return U.r; },
-    /* 21/11: o que o último "Calcular e corrigir" fez (a e2e lê) */
-    autocorrecao: function () { var A = U.auto; return A ? { tempos: A.tempos || [], gravarMs: A.gravarMs, voltas: A.voltas, tempoMs: A.tempoMs, convergiu: A.convergiu, gravou: A.gravou, aplicadas: A.aplicadas.map(function (a) { return a.tipo + ": " + a.texto; }), pendencias: A.pendencias.map(function (p) { return p.titulo; }), relatorio: A.relatorio.slice() } : null; },
-    convergindo: function () { return !!U.calculando || (U.convergirLig > 0 && arr(U.r && U.r.ligacoesDesatualizadas).some(function (q) { return q.ligDim; })); },
-    /* LIGAÇÃO AO LANÇAR: o que o último cálculo fez com as ligações "a confirmar" (a e2e lê) */
-    ligAuto: function () { return U.ligAuto || null; },
-    /* VÍNCULOS: o resultado guardado é do modelo de antes? (o memorial das ligações e as e2e perguntam) */
-    desatualizado: function () { return velho(); },
-    estado: function () { return estado(); },
-    fechar: fechar,
-    destacar: destacarJanela, voltarJanela: voltarJanela, janela: function () { return U.jd || null; },
-    tela: function () { return raiz() ? U.modo : null; },
-    _avisosPranchasHtml: function (a) { return avisosPranchasHtml(arr(a)); },   /* só para os testes */
-    _quadroEmissao: quadroEmissao,
-    ultimas: function () { return { memorial: U.ultimoMemorial || null, cype: U.ultimoCype || null, ligacoes: U.ultimasLigacoes || null, html: U.ultimoHtml || null, pranchas: U.pranchas || null, dxf: U.ultimoDxf || null }; },
-    envoltorio: function () { return U.env || null; },
-    /* refaz as peças do fechamento escolhido (VEDAÇÃO) — a tela chama sozinha ao escolher; a e2e e o console chamam por aqui */
-    vedacaoNoModelo: function () { estado(); return vedacaoNoModelo(); },
-    pranchas: function () { estado(); garantir(); if (!U.r) { U.modo = "passos"; lerModelo(); render(); toast("Calcule primeiro: as pranchas saem do resultado.", "aviso"); return false; } pranchas(); return true; },
-    /* BACKLOG #53: "Corrigir: Informar o fck da fundação" de outras telas (ligações A CONFIRMAR) — abre Dados e foca o campo */
-    irParaFck: function () { estado(); garantir(); solucao("informar-fck", null); return true; },
-    abrirResultado: function () { estado(); garantir(); if (!U.r) { U.modo = "passos"; lerModelo(); render(); return false; } U.modo = "resultado"; render(); return true; },
-    memorial: function () { estado(); garantir(); if (!U.r || !U.r.ok) { U.modo = "passos"; lerModelo(); render(); toast("Calcule primeiro: o memorial sai do resultado.", "aviso"); return false; } U.modo = "resultado"; render(); memorial(); return true; },
-    cype: function () { estado(); garantir(); if (!U.r || !U.r.ok) { U.modo = "passos"; lerModelo(); render(); toast("Calcule primeiro: o pacote do CYPE sai do resultado.", "aviso"); return false; } U.modo = "resultado"; render(); cype(); return true; },
-    secaoTiposLigacoes: secaoTiposLigacoes,
-    memorialDocx: memorialDocx,
-    ultimoDocx: function () { return U.ultimoDocx || null; },
-    /* 15/10/2026: o Resolver do mecanismo e o "Mostrar no 3D" (a e2e lê) */
-    resolverEstado: function () { var Z = U.resolver; return Z ? { rodando: Z.rodando, proposta: Z.proposta || null, porque: Z.porque || "", testes: Z.testes.slice() } : null; },
-    ultimoMostrar: function () { return U.ultimoMostrar || null; },
-    entrada: entrada,
-    /* #50/#51 (testes de Node): o padrão e a migração do estado salvo */
-    _padrao: function () { return copia(PADRAO); },
-    _msgPadrao: MSG_PADRAO, _padraoNovo: padraoNovo,
-    _migrar: function (s) { var e = copia(PADRAO); if (s) Object.keys(s).forEach(function (k) { if (s[k] !== undefined) e[k] = copia(s[k]); }); return migrar(e, s); }
-  };
-  global.MetalCalcLivreUI = MetalCalcLivreUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = MetalCalcLivreUI;
+/*RA:8295a8d5eb4227f2d40a61f0030295d7:1d1a58a16090c1144b9b6f27aad63fe7*/
+(function (a) {
+"use strict";
+var b = a.document;
+function c(Ab, Bb) { if (Ab == null || Ab === "") return Bb; var Cb = Number(String(Ab).replace(/\s/g, "").replace(",", ".")); return isFinite(Cb) ? Cb : Bb; }
+function d(Ab) { return String(Ab == null ? "" : Ab).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function e(Ab) { return Array.isArray(Ab) ? Ab : []; }
+function f(Ab) { return JSON.parse(JSON.stringify(Ab)); }
+function g(Ab, Bb) { if (Ab == null || !isFinite(Ab)) return "—"; Bb = Bb == null ? 2 : Bb; var Cb = Math.abs(Ab).toFixed(Bb).split("."), Db = Cb[0].replace(/\B(?=(\d{3})+(?!\d))/g, "."); return (Ab < 0 && Number(Cb.join(".")) !== 0 ? "−" : "") + Db + (Bb ? "," + Cb[1] : ""); }
+function h(Ab) { return Ab == null || Ab === "" ? "" : String(Ab).replace(".", ","); }
+function i(Ab, Bb, Cb) { try { if (a.UI && UI.toast) UI.toast(Ab, Bb || "ok", Cb || 6000); } catch (Db) {} }
+function j(Ab) { try { if (a.BimShell && BimShell.status) BimShell.status(Ab); } catch (Bb) {} }
+function k() { return a.AcoModeloLivre; }
+function l() { return a.AcoDimLivre; }
+function m() { return a.BimMetalUI; }
+function n() { return a.AcoEnvoltorio; }
+function o() { return a.AcoPranchasLivre; }
+function p() { return a.AcoResolverLivre; }
+function q() { if (a.ProblemaCard) return a.ProblemaCard; try { return typeof require === "function" ? require("./problemacard.js") : null; } catch (Ab) { return null; } }
+function r() {
+var Ab = u();
+if (Ab && Ab.lat != null && Ab.lon != null && isFinite(+Ab.lat) && isFinite(+Ab.lon)) return { lat: +Ab.lat, lon: +Ab.lon, fonte: "cadastro da obra", endereco: String(Ab.local || Ab.endereco || Ab.cidade || "") };
+try { var Bb = a.localStorage && JSON.parse(localStorage.getItem("orcapro:metal:calc:" + t()) || "null"), Cb = Bb && Bb.local; if (Cb && isFinite(+Cb.lat) && isFinite(+Cb.lon) && Cb.lat !== null && Cb.lon !== null) return { lat: +Cb.lat, lon: +Cb.lon, fonte: "local do assistente do galpão desta obra", endereco: String(Cb.endereco || "") }; } catch (Db) {}
+return null;
+}
+function s() { try { var Ab = a.BIM && BIM.editarEstado ? BIM.editarEstado().estado : null; return (Ab && Ab.eixos) || []; } catch (Bb) { return []; } }
+function t() { var Ab = a.Gestao; return String((Ab && Ab._bimSel) || "geral"); }
+function u() { var Ab = a.Gestao, Bb = null; try { if (Ab && Ab._bimSel && a.Store && a.Auth) Bb = Store.obter(Auth.empresaId(), "obras", Ab._bimSel); } catch (Cb) {} return Bb; }
+function v() { return "orcapro:metal:livre:" + t(); }
+var w = { apoios: { basePadrao: "engastada", bases: {}, fckFundacao: "" }, ligacoes: { vigaPilarX: "auto", vigaPilarY: "auto", vigaViga: "rotulada" }, areas: [], pontuais: [], escadas: [],
+vento: { ativo: false, v0: "", lat: "", lon: "", local: "", endereco: "", fonte: "", categoria: "II", grupoS3: 20233, faces: { frente: true, fundo: true, esquerda: true, direita: true } }, otimizar: false, soSelecao: false, acrescimo: 0.05,
+envoltorio: { situacao: "livre", porChave: {}, cobertura: { tipo: "sem" } }, acoEstrutura: "" };
+var x = { est: null, obra: null, passo: 1, modo: "passos", r: null, lido: null, G: null, calculando: false, sel: [] };
+function y() { try { var Ab = a.localStorage && localStorage.getItem(v()); return Ab ? JSON.parse(Ab) : null; } catch (Bb) { return null; } }
+function z() { try { if (a.localStorage) localStorage.setItem(v(), JSON.stringify(x.est)); } catch (Ab) {} }
+function A() {
+if (x.obra !== t()) { x.obra = t(); x.est = null; x.r = null; }
+if (!x.est) { var Ab = y(), Bb = f(w); if (Ab) Object.keys(Ab).forEach(function (Cb) { Bb[Cb] = Ab[Cb]; }); x.est = E(Bb, Ab); }
+return x.est;
+}
+var B = { rigida: 1, rotulada: 1, auto: 1 };
+var C = "Padrão desde a 1.2.149: base engastada e viga × pilar automática — confira.";
+function D(Ab) { return !!(Ab && ((Ab.apoios && Ab.apoios.padraoNovo) || (Ab.ligacoes && Ab.ligacoes.padraoNovo))); }
+function E(Ab, Bb) {
+var Cb = Bb && Bb.apoios, Db = Bb && Bb.ligacoes;
+var Eb = !!(Cb && (Cb.basePadrao === "rotulada" || Cb.basePadrao === "engastada")), Fb = !!(Db && ((B[Db.vigaPilarX] && B[Db.vigaPilarY]) || Db.vigaPilar === "rigida" || Db.vigaPilar === "rotulada"));
+var Gb = Ab.apoios = Ab.apoios && typeof Ab.apoios === "object" ? Ab.apoios : f(w.apoios);
+if (Gb.basePadrao !== "rotulada" && Gb.basePadrao !== "engastada") Gb.basePadrao = w.apoios.basePadrao;
+if (!Eb && Gb.padraoNovo == null) Gb.padraoNovo = true;
+if (!Gb.bases || typeof Gb.bases !== "object") Gb.bases = {};
+if (Gb.fckFundacao == null) Gb.fckFundacao = "";
+var Hb = Ab.ligacoes = Ab.ligacoes && typeof Ab.ligacoes === "object" ? Ab.ligacoes : f(w.ligacoes);
+var Ib = Hb.vigaPilar === "rigida" || Hb.vigaPilar === "rotulada" ? Hb.vigaPilar : null;
+if (!B[Hb.vigaPilarX]) Hb.vigaPilarX = Ib || w.ligacoes.vigaPilarX;
+if (!B[Hb.vigaPilarY]) Hb.vigaPilarY = Ib || w.ligacoes.vigaPilarY;
+if (!Fb && Hb.padraoNovo == null) Hb.padraoNovo = true;
+delete Hb.vigaPilar;
+if (Hb.vigaViga !== "rigida" && Hb.vigaViga !== "rotulada") Hb.vigaViga = "rotulada";
+return Ab;
+}
+function F() { var Ab = m(), Bb = Ab && Ab.estado ? Ab.estado() : null; return (Bb && Bb.caixas) || []; }
+function G() { var Ab = a.BimVinculos, Bb = m(), Cb = null; try { Cb = Bb && Bb.estado ? Bb.estado() : null; } catch (Db) { Cb = null; } return Ab && Ab.assinatura && Cb ? Ab.assinatura(Cb) : null; }
+function H(Ab) {
+if (!Ab || J()) return null;
+if (Ab._pesoTot !== undefined) return Ab._pesoTot;
+var Bb = a.MetalOrc, Cb = m() && m().estado ? m().estado() : null, Db = null;
+try { Db = Bb && Bb.levantar && Cb ? Bb.levantar(Cb) : null; } catch (Gb) { Db = null; }
+if (!Db || !Db.ok) { Ab._pesoTot = null; return null; }
+var Eb = 0, Fb = 0; e(Db.perfis).forEach(function (Gb) { Eb += Number(Gb.kg) || 0; }); e(Db.chapas).forEach(function (Gb) { Fb += Number(Gb.kg) || 0; });
+Ab._pesoTot = { total: Db.kgTotal, perfis: Eb, chapas: Fb, fixacao: (Number(Db.kgParafusos) || 0) + (Number(Db.kgChumbadores) || 0), semPeso: e(Db.semPeso).length };
+return Ab._pesoTot;
+}
+function I(Ab) {
+var Bb = H(Ab); if (!Bb || !(Bb.total > 0)) return "";
+var Cb = "perfis " + g(Bb.perfis, 0) + " kg + chapas/placas/enrijecedores " + g(Bb.chapas, 0) + " kg + fixação " + g(Bb.fixacao, 0) + " kg" + (Bb.semPeso ? " · " + Bb.semPeso + " peça(s) sem peso" : "");
+return '<div class="ml-kpi" data-ml-kpi="peso-total" title="' + d("Peso total = " + Cb + " (o mesmo levantamento do orçamento)") + '"><small>Peso total da estrutura</small><b>' + g(Bb.total, 0) + ' kg</b><span class="ml-nota" data-ml="peso-total-det">' + d(Cb) + "</span></div>";
+}
+function J() { var Ab = x.r; if (!Ab || !Ab._assin) return false; var Bb = G(); return Bb != null && Bb !== Ab._assin; }
+var K = "DESATUALIZADO — o modelo mudou depois deste cálculo (peças movidas, esticadas ou fundação deslocada): recalcule antes de usar o resultado.";
+function L() { if (!J()) return false; i(K, "aviso", 9000); j(K); return true; }
+function M() { var Ab = m(); try { return Ab && Ab.selecao ? Ab.selecao() : []; } catch (Bb) { return []; } }
+function N(Ab) {
+if (!Ab || !Ab.portico) return null;
+var Bb = F().filter(function (Cb) { return Cb && String(Cb.portico || "") === String(Ab.portico); }).map(function (Cb) { return String(Cb.id); });
+return Bb.length ? Bb : null;
+}
+function O() {
+var Ab = k(), Bb = A(); if (!Ab) return null;
+var Cb = Bb.soSelecao ? M() : N(Bb);
+x.lido = Ab.ler(F(), { ids: Cb && Cb.length ? Cb : null, acoEstrutura: Bb.acoEstrutura || null });
+x.G = null; x.env = null;
+if (x.lido.pecas.length) { try { x.G = Ab.montar(x.lido, { basePadrao: Bb.apoios.basePadrao, bases: Bb.apoios.bases, vigaPilarX: Bb.ligacoes.vigaPilarX, vigaPilarY: Bb.ligacoes.vigaPilarY, padraoNovo: D(Bb), vigaViga: Bb.ligacoes.vigaViga, rigidezLigacoes: Bb.ligacoes.rigidez === "sim", ligacoes: Bb.ligacoes.pontas || {} }); } catch (Db) { x.G = null; } }
+if (x.G && n()) { try { x.env = n().ler(x.G, { eixos: s() }); } catch (Db) { x.env = null; } }
+return x.lido;
+}
+function P() {
+var Ab = A(), Bb = Ab.soSelecao ? M() : N(Ab);
+var Cb = Ab.areas.map(function (Ib) { var Jb = f(Ib); Jb.g = c(Ib.g, 0); Jb.qInformado = c(Ib.qInformado, null); Jb.alturaEstoque = c(Ib.alturaEstoque, null); Jb.inclinacaoPct = c(Ib.inclinacaoPct, 3); if (!Jb.uso) delete Jb.uso; return Jb; });
+var Db = Ab.envoltorio || w.envoltorio, Eb = Db.situacao !== "interna";
+var Fb = Eb ? { v0: c(Ab.vento.v0, null), lat: c(Ab.vento.lat, null), lon: c(Ab.vento.lon, null), endereco: Ab.vento.endereco || "", categoria: Ab.vento.categoria, grupoS3: c(Ab.vento.grupoS3, 2) } : null;
+if (Fb && Fb.v0 == null && (Fb.lat == null || Fb.lon == null)) { var Gb = r(); if (Gb) { Fb.lat = Gb.lat; Fb.lon = Gb.lon; Fb.endereco = Fb.endereco || Gb.endereco || ""; Fb.fonteLocal = Gb.fonte; } }
+var Hb = e(Ab.escadas).map(function (Ib) { var Jb = f(Ib); Jb.g = c(Ib.g, 0); Jb.largura = c(Ib.largura, 0); if (!Jb.uso) delete Jb.uso; return Jb; });
+return { caixas: F(), ids: Bb && Bb.length ? Bb : null, apoios: f(Ab.apoios), ligacoes: f(Ab.ligacoes), acoEstrutura: Ab.acoEstrutura || null,
+envoltorio: { situacao: Db.situacao || "livre", porChave: f(Db.porChave || {}), cobertura: f(Db.cobertura || { tipo: "sem" }), eixos: s(), todasAbertas: !!Db.todasAbertas },
+cargas: { areas: Cb, pontuais: f(Ab.pontuais), escadas: Hb, acrescimoLigacoes: c(Ab.acrescimo, 0.05), vento: Fb }, otimizar: !!Ab.otimizar };
+}
+function Q() {
+if (!b || b.getElementById("ml-css")) return;
+var Ab = b.createElement("style"); Ab.id = "ml-css";
+Ab.textContent = [
+".ml-veu{position:fixed;inset:0;z-index:49;background:rgba(9,20,33,.5);display:flex;align-items:center;justify-content:center;padding:18px}",
+".ml-jan{--ml-bg:#f3f6fa;--ml-sup:#fff;--ml-sup2:#eef3f8;--ml-linha:#d8e1ea;--ml-tx:#13202e;--ml-tx2:#55677a;--ml-navy:#0f2740;--ml-aco:#0d6ebd;--ml-ambar:#e9a23b;--ml-ok:#15803d;--ml-aviso:#aa6200;--ml-erro:#c81e25;--ml-okbg:#e9f6ee;--ml-errobg:#fdecec;--ml-avbg:#fff6e6;",
+"width:min(1180px,100%);height:min(820px,100%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--ml-bg);border-radius:16px;overflow:hidden;color:var(--ml-tx);font-family:var(--fonte,'Segoe UI',system-ui,sans-serif);font-size:13.5px;line-height:1.45;box-shadow:0 30px 90px rgba(4,12,24,.5)}",
+"[data-tema='dark'] .ml-jan{--ml-bg:#0e1824;--ml-sup:#142130;--ml-sup2:#1b2b3c;--ml-linha:#28394b;--ml-tx:#e3ecf5;--ml-tx2:#9db0c4;--ml-okbg:#12301f;--ml-errobg:#3a1517;--ml-avbg:#3a2a10}",
+".ml-jan *{box-sizing:border-box} .ml-jan:focus{outline:none}",
+".ml-cab{display:flex;align-items:center;gap:14px;padding:13px 18px;background:linear-gradient(120deg,#0f2740,#1d4a74);color:#fff;border-bottom:3px solid var(--ml-ambar)}",
+".ml-cab h2{margin:0;font-size:17px;font-weight:700;color:#fff} .ml-cab p{margin:1px 0 0;font-size:12px;color:#a9c3dc} .ml-esp{flex:1}",
+".ml-cb{height:34px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:#e6eff8;font:600 12.5px inherit;cursor:pointer} .ml-cb:hover{background:rgba(255,255,255,.15)}",
+".ml-corpo{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:0} .ml-corpo.cheio{grid-template-columns:minmax(0,1fr)}",
+".ml-trilho{background:var(--ml-sup);border-right:1px solid var(--ml-linha);padding:14px 10px;display:flex;flex-direction:column;gap:4px}",
+".ml-passo{display:grid;grid-template-columns:28px 1fr;gap:9px;text-align:left;background:none;border:0;border-radius:10px;padding:9px;cursor:pointer;color:inherit;font:inherit}",
+".ml-passo:hover{background:var(--ml-sup2)} .ml-passo[aria-current='step']{background:var(--ml-sup2);box-shadow:inset 3px 0 0 var(--ml-ambar)}",
+".ml-passo .n{width:26px;height:26px;border-radius:50%;border:2px solid var(--ml-linha);display:grid;place-items:center;font-weight:700;font-size:12px}",
+".ml-passo[aria-current='step'] .n{background:var(--ml-navy);border-color:var(--ml-navy);color:#fff} .ml-passo b{display:block;font-size:13.5px} .ml-passo small{display:block;color:var(--ml-tx2);font-size:11.5px}",
+".ml-palco{overflow:auto;padding:18px 22px} .ml-palco h3{margin:0 0 4px;font-size:16px} .ml-palco .ml-d{margin:0 0 14px;color:var(--ml-tx2)}",
+".ml-card{background:var(--ml-sup);border:1px solid var(--ml-linha);border-radius:12px;padding:12px 14px;margin:0 0 12px}",
+".ml-card h4{margin:0 0 8px;font-size:13.5px} .ml-lin{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0}",
+".ml-campo{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ml-tx2)} .ml-campo input,.ml-campo select{height:32px;border:1px solid var(--ml-linha);border-radius:8px;padding:0 8px;background:var(--ml-sup);color:var(--ml-tx);font:inherit;min-width:90px}",
+".ml-campo select{max-width:420px}",
+".ml-seg{display:inline-flex;border:1px solid var(--ml-linha);border-radius:9px;overflow:hidden} .ml-seg button{border:0;background:var(--ml-sup);color:var(--ml-tx);padding:7px 12px;font:600 12.5px inherit;cursor:pointer}",
+".ml-seg button[aria-pressed='true']{background:var(--ml-navy);color:#fff}",
+".ml-bt{height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--ml-linha);background:var(--ml-sup);color:var(--ml-tx);font:600 13px inherit;cursor:pointer} .ml-bt:hover{border-color:var(--ml-aco)}",
+".ml-bt.pri{background:var(--ml-aco);border-color:var(--ml-aco);color:#fff} .ml-bt.mini{height:28px;padding:0 10px;font-size:12px} .ml-bt:disabled{opacity:.5;cursor:default}",
+".ml-rod{display:flex;align-items:center;gap:10px;padding:11px 18px;background:var(--ml-sup);border-top:1px solid var(--ml-linha)} .ml-rod .ml-msg{flex:1;color:var(--ml-tx2);font-size:12.5px}",
+"table.ml-t{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums} table.ml-t th{text-align:left;font-weight:650;color:var(--ml-tx2);border-bottom:1px solid var(--ml-linha);padding:5px 6px} table.ml-t td{border-bottom:1px solid var(--ml-linha);padding:5px 6px;vertical-align:top} table.ml-t td.n{text-align:right;white-space:nowrap}",
+".ml-chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:650;background:var(--ml-sup2);color:var(--ml-tx2)} .ml-chip.ok{background:var(--ml-okbg);color:var(--ml-ok)} .ml-chip.erro{background:var(--ml-errobg);color:var(--ml-erro)} .ml-chip.av{background:var(--ml-avbg);color:var(--ml-aviso)}",
+".ml-kpi span{display:block;margin-top:2px} .ml-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px} .ml-kpi{background:var(--ml-sup);border:1px solid var(--ml-linha);border-radius:12px;padding:10px 12px} .ml-kpi small{display:block;color:var(--ml-tx2);font-size:11.5px} .ml-kpi b{font-size:19px}",
+".ml-barra{height:7px;border-radius:9px;background:var(--ml-sup2);overflow:hidden;min-width:70px} .ml-barra i{display:block;height:100%;border-radius:9px}",
+".ml-prob{border:1px solid var(--ml-erro);background:var(--ml-errobg);border-radius:12px;padding:12px 14px;margin:0 0 12px} .ml-prob p{margin:0 0 8px}",
+".ml-aviso{color:var(--ml-aviso);font-size:12.5px} .ml-nota{color:var(--ml-tx2);font-size:12px} ul.ml-l{margin:4px 0;padding-left:18px} ul.ml-l li{margin:2px 0}"
+].join("");
+b.head.appendChild(Ab);
+}
+function R() { return b ? b.getElementById("ml-veu") : null; }
+function S() {
+Q(); A();
+var Ab = R(); if (Ab) return Ab;
+Ab = b.createElement("div"); Ab.id = "ml-veu"; Ab.className = "ml-veu";
+Ab.innerHTML = '<div class="ml-jan" role="dialog" aria-modal="true" aria-labelledby="ml-tit" tabindex="-1"></div>';
+b.body.appendChild(Ab);
+Ab.addEventListener("click", function (Bb) { var Cb = Bb.target.closest("[data-ml-acao]"); if (Cb && Ab.contains(Cb)) { Bb.preventDefault(); ua(Cb.getAttribute("data-ml-acao"), Cb.getAttribute("data-ml-v"), Cb); } });
+Ab.addEventListener("change", function (Bb) { var Cb = Bb.target.closest("[data-ml-campo]"); if (Cb) sa(Cb); });
+U(b);
+Ab.addEventListener("keydown", function (Bb) {
+if (Bb.key === "Escape") { Bb.stopPropagation(); if (x.modo === "folha") { x.modo = "pranchas"; ba(); } else if (x.modo === "vista" || x.modo === "pranchas") { x.modo = "resultado"; ba(); } else Z(); } });
+return Ab;
+}
+function T(Ab) {
+var Bb = Ab.target || {}; if (!R() || (Bb.ownerDocument || Bb) !== b || !(Ab.ctrlKey || Ab.metaKey) || Ab.shiftKey || Ab.altKey || !(Ab.key === "z" || Ab.key === "Z") || /^(INPUT|TEXTAREA|SELECT)$/.test(Bb.tagName || "")) return;
+if ((x.pilhaApoios || []).length) { Ab.preventDefault(); Ab.stopPropagation(); Oa(); }
+}
+function U(Ab) { if (Ab && Ab.addEventListener && !Ab.__mlCtrlZ) { Ab.__mlCtrlZ = true; Ab.addEventListener("keydown", T, true); } }
+function V(Ab) { b = Ab; U(Ab); }
+function W() {
+var Ab = a.JanelaDestacavel, Bb = R(); if (!Ab || !Bb) return false;
+if (x.jd) { x.jd.focar(); return true; }
+var Cb = x.modo === "vista"; nb();
+var Db = Ab.destacar(Bb, { titulo: "Calcular a estrutura desenhada — OrçaPRO", nome: "orcapro-calculo", chaveArmazem: "orcapro:calc:janela", barra: false,
+css: ".ml-veu{position:fixed;inset:0;background:#0e1824;padding:0!important}.ml-jan{width:100%!important;height:100%!important;border-radius:0!important;box-shadow:none!important}",
+aoMudarDocumento: V,
+aoVoltar: function () { x.jd = null; ba(); if (Cb && x.modo === "vista") Y(); } });
+if (!Db || !Db.ok) return false;
+x.jd = Db; ba(); if (Cb && x.modo === "vista") Y();
+return true;
+}
+function X() { if (x.jd) { var Ab = x.jd; Ab.voltar(); } return true; }
+function Y() { var Ab = a.MetalCalcVista, Bb = x.r; if (!Bb || !Ab || !Ab.abrir) return; try { mb = Ab.abrir(b.querySelector("[data-ml='vista3d']"), Bb, { modo: "aproveitamento", tema: "auto" }); } catch (Cb) { i("Vista 3D: " + Cb.message, "erro", 8000); } }
+function Z() { nb(); z(); if (x.jd) { var Ab = x.jd; x.jd = null; Ab.descartar(); } var Bb = R(); if (Bb) Bb.remove(); }
+var _ = [{ n: 1, t: "Estrutura, envoltório e apoios" }, { n: 2, t: "Cargas" }, { n: 3, t: "Calcular" }];
+function $(Ab) {
+var Bb = A(), Cb = x.lido;
+if (Ab === 1) return Cb ? Cb.pecas.length + " barras · bases " + (Bb.apoios.basePadrao === "engastada" ? "engastadas" : "rotuladas") : "—";
+if (Ab === 2) return Bb.areas.length + " área(s) · " + Bb.pontuais.length + " pontual(is)" + (e(Bb.escadas).length ? " · " + Bb.escadas.length + " escada(s)" : "") + (Bb.vento.ativo ? " · vento" : "");
+return x.r ? (x.r.ok ? (x.r.aprovado ? "Aprovado" : x.r.situacao && x.r.situacao.id === "incompleto" ? "Incompleto" : "Reprovado") + " · " + g(x.r.peso, 0) + " kg" : "Não calculou") : "Pronto para calcular";
+}
+function aa() {
+var Ab = u();
+return '<header class="ml-cab"><div><h2 id="ml-tit">Calcular a estrutura desenhada</h2><p>' + d((Ab && Ab.nome ? Ab.nome + " · " : "") + "NBR 8800 · NBR 14762 · NBR 6120 · NBR 8681 · NBR 6123") + '</p></div><span class="ml-esp"></span>' +
+(a.MetalCalcUI ? '<button class="ml-cb" data-ml-acao="galpao" title="O assistente do galpão (pórticos, terças, vento pelo endereço)">Assistente de galpão</button>' : "") +
+(x.r && x.modo !== "resultado" ? '<button class="ml-cb" data-ml-acao="resultado">Resultado</button>' : "") +
+(a.JanelaDestacavel ? (x.jd ? '<button class="ml-cb" data-ml-acao="janela-voltar" title="Traz a tela de volta para a janela principal">Voltar para a tela principal</button>'
+: '<button class="ml-cb" data-ml-acao="janela-destacar" aria-label="Abrir em outra janela" title="Abrir em outra janela — para o outro monitor; o 3D fica livre"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:6px"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M7 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9"/></svg>Abrir em outra janela</button>') : "") +
+'<button class="ml-cb" data-ml-acao="fechar" aria-label="Fechar" title="Fechar (Esc) — os dados ficam na obra">✕</button></header>';
+}
+function ba() {
+var Ab = S(), Bb = Ab.querySelector(".ml-jan"), Cb = aa();
+if (x.modo !== "vista") nb();
+if (x.modo === "passos") {
+Cb += '<div class="ml-corpo"><nav class="ml-trilho" aria-label="Passos">' + _.map(function (Db) { return '<button class="ml-passo" data-ml-acao="passo" data-ml-v="' + Db.n + '"' + (Db.n === x.passo ? ' aria-current="step"' : "") + '><span class="n">' + Db.n + "</span><span><b>" + Db.t + "</b><small data-ml-resumo=\"" + Db.n + "\">" + d($(Db.n)) + "</small></span></button>"; }).join("") + "</nav>" +
+'<main class="ml-palco" data-ml-passo="' + x.passo + '">' + (x.passo === 1 ? da() : x.passo === 2 ? ha() : ma()) + "</main></div>" +
+'<footer class="ml-rod"><span class="ml-msg">' + d(x.passo === 3 ? "O sistema decide nós, flambagem e travamentos; o que ele não sabe vira aviso, nunca número chutado." : "Os dados ficam salvos na obra.") + "</span>" +
+(x.passo > 1 ? '<button class="ml-bt" data-ml-acao="passo" data-ml-v="' + (x.passo - 1) + '">Voltar</button>' : "") +
+(x.passo < 3 ? '<button class="ml-bt" data-ml-acao="passo" data-ml-v="' + (x.passo + 1) + '">Próximo</button>' : "") + '<button class="ml-bt pri" data-ml-acao="calcular"' + (x.calculando ? " disabled" : "") + ">Calcular</button>" + '<button class="ml-bt" data-ml-acao="corrigir" title="Calcula e corrige sozinho, em até 5 voltas: barras (o perfil mais leve que passa), nós de tubo e com chapa, mecanismo e ligações/placas — tudo recalculado, num lote só no modelo (Ctrl+Z desfaz). O que não tem correção automática aparece como pendência."' + (x.calculando ? " disabled" : "") + ">Calcular e corrigir</button></footer>";
+} else if (x.modo === "calculando") {
+Cb += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="calculando"><div class="ml-card" style="max-width:520px;margin:60px auto;text-align:center"><h3>Calculando a estrutura</h3><p class="ml-nota">Modelo, combinações, 2ª ordem, verificação de cada barra' + (A().otimizar ? " e a busca do perfil mais leve por grupo" : "") + ".</p><div data-ml=\"progresso\" style=\"text-align:left\"></div></div></main></div><footer class=\"ml-rod\"><span class=\"ml-msg\"></span></footer>";
+} else if (x.modo === "resultado") {
+Cb += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="resultado">' + pa(x.r) + "</main></div>" + qa();
+} else if (x.modo === "pranchas" || x.modo === "folha") {
+Cb += '<div class="ml-corpo cheio"><main class="ml-palco" data-ml-modo="' + x.modo + '">' + (x.modo === "pranchas" ? Xa() : Ya()) + "</main></div>" +
+'<footer class="ml-rod"><span class="ml-msg">' + d(x.pranchas ? x.pranchas.folhas.length + " folhas · carimbo RA · Padrão RA de detalhamento (penas, letra RomanS, cotas em mm)" : "") + "</span>" +
+(x.modo === "folha" ? '<button class="ml-bt" data-ml-acao="pranchas-voltar">Todas as folhas</button><button class="ml-bt" data-ml-acao="folha-nav" data-ml-v="-1">← Anterior</button><button class="ml-bt" data-ml-acao="folha-nav" data-ml-v="1">Próxima →</button>'
+: '<button class="ml-bt" data-ml-acao="resultado">Voltar ao resultado</button><button class="ml-bt" data-ml-acao="pranchas-svg">Baixar SVG (.zip)</button><button class="ml-bt" data-ml-acao="pranchas-dxf">DXF (.zip)</button><button class="ml-bt" data-ml-acao="pranchas-dwg">DWG</button><button class="ml-bt pri" data-ml-acao="pranchas-imprimir">Imprimir / PDF</button>') + "</footer>";
+} else if (x.modo === "vista") {
+Cb += '<div class="ml-corpo cheio"><main class="ml-palco" style="padding:0" data-ml-modo="vista"><div data-ml="vista3d" style="position:relative;width:100%;height:100%;min-height:420px"></div></main></div><footer class="ml-rod"><span class="ml-msg">Aproveitamento, deformada e flambagem global do cálculo.</span><button class="ml-bt" data-ml-acao="resultado">Voltar ao resultado</button></footer>';
+}
+Bb.innerHTML = Cb; Bb.setAttribute("data-ml-modo", x.modo);
+if (!Ab.contains(b.activeElement)) { try { Bb.focus({ preventScroll: true }); } catch (Db) {} }
+}
+function ca(Ab, Bb, Cb) { return '<div class="ml-seg" role="group">' + Cb.map(function (Db) { return '<button type="button" data-ml-acao="' + Ab + '" data-ml-v="' + Db[0] + '" aria-pressed="' + (String(Bb) === String(Db[0])) + '">' + d(Db[1]) + "</button>"; }).join("") + "</div>"; }
+function da() {
+var Ab = A(), Bb = O(), Cb = x.G, Db = '<h3>Estrutura e apoios</h3><p class="ml-d">O sistema lê as peças desenhadas na Metálica: as pontas que se tocam viram nós; a peça que passa por um nó continua por ele. Diga só como são as bases e as ligações que não foram desenhadas.</p>';
+if (!Bb) return Db + '<div class="ml-prob"><p>O motor do cálculo não carregou nesta tela.</p></div>';
+var Eb = {}; Bb.pecas.forEach(function (Lb) { Eb[Lb.papel] = (Eb[Lb.papel] || 0) + 1; });
+Db += '<div class="ml-card"><h4>O que o sistema leu</h4><div class="ml-lin">' +
+["pilar", "viga", "terca", "diagonal"].map(function (Lb) { return '<span class="ml-chip">' + (Eb[Lb] || 0) + " " + { pilar: "pilares", viga: "vigas", terca: "terças", diagonal: "diagonais" }[Lb] + "</span>"; }).join("") +
+(Cb ? '<span class="ml-chip">' + Cb.modelo.nos.length + " nós</span><span class=\"ml-chip\">" + Cb.modelo.apoios.length + " apoios</span>" : "") +
+(Object.keys(Bb.ligacoes).length ? '<span class="ml-chip ok">' + Object.keys(Bb.ligacoes).length + " ligação(ões) desenhada(s)</span>" : "") + "</div>" +
+'<label class="ml-lin" style="gap:6px;font-size:12.5px"><input type="checkbox" data-ml-campo="soSelecao"' + (Ab.soSelecao ? " checked" : "") + "> Calcular só as peças selecionadas no modelo (" + M().length + " selecionada(s))</label>";
+var Fb = !Ab.soSelecao ? N(Ab) : null;
+if (Fb) {
+var Gb = F().filter(function (Lb) { return Lb && Fb.indexOf(String(Lb.id)) < 0 && ((Lb.tipo === "metal" && Lb.metal && Lb.metal.kind === "perfil" && !Lb.metal.lig) || ((Lb.tipo === "pilar" || Lb.tipo === "viga") && Lb.material === "aco")); }).length;
+Db += '<p class="' + (Gb ? "ml-aviso" : "ml-nota") + '" data-ml="portico">Calculando só as <b>' + Fb.length + " peças do pórtico paramétrico</b> da biblioteca" + (Gb ? " — <b>" + Gb + " outra(s) barra(s) de aço do modelo ficam fora</b>" : "") + '. <button class="ml-bt mini" data-ml-acao="todas-pecas">Calcular todas as barras do modelo</button></p>';
+}
+if (!Bb.pecas.length) Db += '<p class="ml-aviso">Nenhuma barra de aço desenhada' + (Ab.soSelecao ? " na seleção" : "") + ": use Metálica › Peças (Pilar, Viga, Diagonal, Terça).</p>";
+if (Bb.semPerfil.length) Db += '<p class="ml-aviso">' + Bb.semPerfil.length + " peça(s) sem perfil do catálogo: " + d(Bb.semPerfil.map(function (Lb) { return Lb.nome; }).join("; ")) + ' — escolha o perfil nas Propriedades. <button class="ml-bt mini" data-ml-acao="selecionar" data-ml-v="' + d(Bb.semPerfil.map(function (Lb) { return Lb.id; }).join(",")) + '">Selecionar</button></p>';
+if (Bb.semAco.length) Db += '<p class="ml-aviso">' + Bb.semAco.length + " peça(s) com aço desconhecido: " + d(Bb.semAco.map(function (Lb) { return Lb.nome + " (" + Lb.aco + ")"; }).join("; ")) + "." + (Bb.semAco.some(function (Lb) { return Lb.estrutura; }) ? ' <button class="ml-bt mini pri" data-ml-acao="solucao" data-ml-v="aco-estrutura">Usar ASTM A572 Gr.50 nas peças da aba Estrutura</button>' : "") + "</p>";
+if (Bb.estrutura && Bb.estrutura.aco) Db += '<p class="ml-nota" data-ml="estrutura-aco">' + Bb.estrutura.aco + " pilar(es)/viga(s) de aço da aba Estrutura lido(s)" + (Ab.acoEstrutura ? " (aço " + d(Ab.acoEstrutura) + ")" : "") + ".</p>";
+e(Bb.avisos).forEach(function (Lb) { Db += '<p class="ml-nota">' + d(Lb) + "</p>"; });
+Db += "</div>";
+Db += ja() + Pa();
+var Hb = Cb ? Cb.bases : [];
+var Ib = Ab.apoios.fckFundacao, Jb = Ib == null || String(Ib).trim() === "" || !(c(String(Ib).replace(",", "."), 0) > 0);
+var Kb = Hb.some(function (Lb) { return Lb.tipo === "engastada"; }) || (!Hb.length && Ab.apoios.basePadrao === "engastada");
+Db += '<div class="ml-card" data-ml="bases"><h4>Bases dos pilares</h4><div class="ml-lin">' + ca("basePadrao", Ab.apoios.basePadrao, [["engastada", "Todas engastadas"], ["rotulada", "Todas rotuladas"]]) + '<span class="ml-nota">Padrão: engastada (em galpão a maioria das bases é engastada). Engastada: a fundação recebe momento (bloco maior, chumbadores fora das mesas). Rotulada: recebe só forças.</span></div>' +
+'<div class="ml-lin"><label class="ml-campo">fck da fundação (MPa)<input data-ml-campo="fckFundacao" value="' + d(Ib == null ? "" : String(Ib)) + '" inputmode="decimal" placeholder="ex.: 25" style="width:7em"></label><span class="ml-nota">Os chumbadores da placa ancoram no concreto da fundação: sem o fck a ancoragem não é verificada e a placa fica A CONFIRMAR. O fck informado na fundação desenhada (Propriedades) manda sobre este; vale a partir do próximo cálculo.</span></div>' +
+(Jb && Kb ? za(Hb) : "") +
+(Hb.length ? '<table class="ml-t"><thead><tr><th>Pilar</th><th>Peça</th><th>Cota da base</th><th>Base</th></tr></thead><tbody>' + Hb.map(function (Lb) {
+var Mb = Ab.apoios.bases[Lb.peca] || "";
+return "<tr><td>" + d(Lb.mid) + "</td><td>" + d((x.lido.pecas.filter(function (Nb) { return Nb.id === Lb.peca; })[0] || {}).nome || Lb.peca) + '</td><td class="n">' + g(Lb.cota, 2) + ' m</td><td><select data-ml-campo="base" data-ml-peca="' + d(Lb.peca) + '"><option value=""' + (!Mb ? " selected" : "") + ">como todas (" + (Ab.apoios.basePadrao === "engastada" ? "engastada" : "rotulada") + ')</option><option value="rotulada"' + (Mb === "rotulada" ? " selected" : "") + '>rotulada</option><option value="engastada"' + (Mb === "engastada" ? " selected" : "") + ">engastada</option></select></td></tr>";
+}).join("") + "</tbody></table>" : '<p class="ml-nota">Nenhuma base encontrada: a ponta de baixo do pilar que não encosta em nenhuma peça vira base.</p>') + "</div>";
+Db += '<div class="ml-card"><h4>Ligações que NÃO foram desenhadas</h4><p class="ml-nota" style="margin-top:0">A ligação desenhada (chapa de extremidade → rígida; cantoneira dupla, clip, gusset → rotulada; cobrejunta → contínua) sempre manda.</p>' +
+ea(Cb, Ab) +
+'<div class="ml-lin"><span style="min-width:120px">Viga × viga</span>' + ca("vigaViga", Ab.ligacoes.vigaViga, [["rotulada", "Rotulada"], ["rigida", "Rígida"]]) + "</div>" +
+'<div class="ml-lin" title="Ligação de momento desenhada com rigidez calculada (método dos componentes, EN 1993-1-8): a ponta da viga vira mola rotacional Sj,ini/η (5.1.2). Sem rigidez válida, a ponta fica rígida e o motivo sai nas decisões."><span style="min-width:120px">Rigidez das ligações</span>' + ca("rigidezLig", Ab.ligacoes.rigidez === "sim" ? "sim" : "nao", [["nao", "Não considerar"], ["sim", "Considerar (mola Sj)"]]) + "</div>" + fa(Cb, Ab) + "</div>";
+return Db;
+}
+function ea(Ab, Bb) {
+var Cb = Ab && Ab.ligDirecao, Db = Cb && Cb.auto;
+function Eb(Gb) { var Hb = Bb.ligacoes["vigaPilar" + Gb]; return '<div class="ml-lin" data-ml="vp' + Gb + '"><span style="min-width:150px">Vigas na direção ' + Gb + '</span>' + ca("vigaPilar" + Gb, Hb, [["auto", "Automático"], ["rotulada", "Rotulada"], ["rigida", "Rígida (pórtico)"]]) + (Cb && Hb === "auto" ? '<span class="ml-nota">agora: ' + d(Cb[Gb].txt) + "</span>" : "") + "</div>"; }
+var Fb = Db ? (Db.plano ? "Plano do pórtico identificado na direção " + Db.plano + ": " + Db.motivo + "." : "Não deu para identificar o plano do pórtico com segurança (" + Db.motivo + "): no Automático as duas direções ficam rotuladas — escolha Rígida na direção do pórtico.") : "";
+return '<p class="ml-nota" style="margin:6px 0 0"><b>Viga × pilar</b> — no galpão: rígida no plano do pórtico, rotulada na longitudinal (o X do contraventamento segura). X e Y são os eixos da planta; a viga oblíqua usa a direção dominante; Ponta a ponta e a ligação desenhada mandam sobre a direção.</p>' +
+Eb("X") + Eb("Y") + (Fb ? '<p class="ml-nota" data-ml="plano-portico">' + d(Fb) + "</p>" : "");
+}
+function fa(Ab, Bb) {
+if (!Ab) return "";
+var Cb = Bb.ligacoes.pontas || {}, Db = [];
+Ab.membros.forEach(function (Eb) {
+if (Eb.papelLivre !== "viga") return;
+var Fb = ["ini", "fim"].map(function (Gb) {
+var Hb = (Eb.pontas || {})[Gb] || {}; if (Hb.tipo === "livre" || Hb.tipo === "apoio" || Hb.lig) return "<td>" + d(Hb.tipo === "livre" ? "livre" : Hb.tipo === "apoio" ? "apoio" : "desenhada (" + (Hb.tipo === "continua" ? "contínua" : Hb.tipo) + ")") + "</td>";
+var Ib = Eb.peca + ":" + Gb, Jb = Cb[Ib] || "";
+return '<td><select data-ml-campo="ponta" data-ml-chave="' + d(Ib) + '"><option value=""' + (!Jb ? " selected" : "") + ">padrão</option><option value=\"rigida\"" + (Jb === "rigida" ? " selected" : "") + ">rígida</option><option value=\"rotulada\"" + (Jb === "rotulada" ? " selected" : "") + ">rotulada</option></select></td>";
+}).join("");
+Db.push('<tr data-ml-viga="' + d(Eb.peca) + '"><td><b>' + d(Eb.id) + "</b></td><td>" + d(Eb.nome) + '</td><td class="n">' + g(Eb.L, 2) + " m</td>" + Fb + "</tr>");
+});
+if (!Db.length) return "";
+return '<details class="ml-card" data-ml="pontas" style="margin:10px 0 0"' + (Object.keys(Cb).length ? " open" : "") + '><summary><b>Ponta a ponta</b> — a ligação de cada viga (quando uma é rígida e outra rotulada: pórtico com vigas de ligação)</summary>' +
+'<table class="ml-t"><thead><tr><th>Viga</th><th>Peça</th><th>L</th><th>Início</th><th>Fim</th></tr></thead><tbody>' + Db.join("") + "</tbody></table></details>";
+}
+function ga(Ab) {
+var Bb = k(), Cb = {}, Db = '<option value=""' + (!Ab ? " selected" : "") + ">sem sobrecarga de uso</option>";
+Bb.USOS.forEach(function (Eb) { (Cb[Eb.grupo] = Cb[Eb.grupo] || []).push(Eb); });
+Object.keys(Cb).forEach(function (Eb) { Db += '<optgroup label="' + d(Eb) + '">' + Cb[Eb].map(function (Fb) { return '<option value="' + Fb.id + '"' + (Fb.id === Ab ? " selected" : "") + ">" + d(Fb.local) + (Fb.q != null ? " — " + g(Fb.q, Fb.q < 1 ? 2 : 1) + " kN/m²" : "") + (Fb.pag ? " (p. " + Fb.pag + ")" : "") + "</option>"; }).join("") + "</optgroup>"; });
+return Db;
+}
+function ha() {
+var Ab = A(), Bb = k(), Cb = '<h3>Cargas</h3><p class="ml-d">Peso próprio automático (perfis + ' + g(c(Ab.acrescimo, 0.05) * 100, 0) + ' % de ligações). Por área: o revestimento (permanente) e o USO da NBR 6120 — a carga vai para as vigas por faixas. Pontual: na peça selecionada.</p>';
+Cb += '<div class="ml-card"><h4>Áreas carregadas</h4><div class="ml-lin"><button class="ml-bt" data-ml-acao="area-niveis">Um piso por nível</button><button class="ml-bt" data-ml-acao="area-sel">Área com as vigas selecionadas</button><span class="ml-nota">O contorno é o das vigas; a placa vence o menor vão entre vigas paralelas.</span></div>';
+if (!Ab.areas.length) Cb += '<p class="ml-nota">Nenhuma área ainda.</p>';
+Ab.areas.forEach(function (Gb, Hb) {
+var Ib = Gb.uso ? Bb.usoDe(Gb.uso) : null, Jb = Gb.uso ? Bb.usoCarga({ uso: Gb.uso, qInformado: c(Gb.qInformado, null), alturaEstoque: c(Gb.alturaEstoque, null), inclinacaoPct: c(Gb.inclinacaoPct, 3) }) : null;
+Cb += '<div class="ml-card" style="background:var(--ml-sup2)" data-ml-area="' + Hb + '"><div class="ml-lin" style="justify-content:space-between"><b>' + d(Gb.nome) + '</b><span class="ml-nota">' + g(Bb.areaPoligono(Gb.poligono), 2) + " m² · cota " + g(Gb.cota, 2) + " m · " + e(Gb.vigas).length + ' vigas</span><button class="ml-bt mini" data-ml-acao="area-tirar" data-ml-v="' + Hb + '">Remover</button></div>' +
+'<div class="ml-lin"><label class="ml-campo">Revestimento / piso g (kN/m²)<input data-grandeza="superficie" data-ml-campo="area.g" data-ml-k="' + Hb + '" value="' + d(h(Gb.g)) + '" inputmode="decimal"></label>' +
+'<label class="ml-campo">γ do permanente<select data-ml-campo="area.gCategoria" data-ml-k="' + Hb + '">' + [["G-geral", "em geral / equipamentos (1,50)"], ["G-insitu", "industrializado + in loco, p. ex. steel deck com concreto (1,40)"], ["G-industrializado", "industrializado, p. ex. grade, chapa (1,35)"]].map(function (Kb) { return '<option value="' + Kb[0] + '"' + ((Gb.gCategoria || "G-geral") === Kb[0] ? " selected" : "") + ">" + Kb[1] + "</option>"; }).join("") + "</select></label>" +
+'<label class="ml-campo">Uso — NBR 6120:2019, Tabela 10<select data-grandeza="superficie" data-ml-campo="area.uso" data-ml-k="' + Hb + '">' + ga(Gb.uso) + "</select></label>" +
+(Ib && (Ib.informado || Ib.q == null) && !Ib.cobertura ? '<label class="ml-campo">q informado (kN/m²)<input data-grandeza="superficie" data-ml-campo="area.qInformado" data-ml-k="' + Hb + '" value="' + d(h(Gb.qInformado)) + '" inputmode="decimal"></label>' : "") +
+(Ib && Ib.estoque ? '<label class="ml-campo">Altura de estoque (m)<input data-ml-campo="area.alturaEstoque" data-ml-k="' + Hb + '" value="' + d(h(Gb.alturaEstoque == null ? 2.5 : Gb.alturaEstoque)) + '" inputmode="decimal"></label>' : "") +
+(Ib && Ib.cobertura ? '<label class="ml-campo">Inclinação (%)<input data-ml-campo="area.inclinacaoPct" data-ml-k="' + Hb + '" value="' + d(h(Gb.inclinacaoPct == null ? 3 : Gb.inclinacaoPct)) + '" inputmode="decimal"></label>' : "") +
+'<label class="ml-campo">Direção da placa<select data-ml-campo="area.direcao" data-ml-k="' + Hb + '">' + [["auto", "automática (menor vão)"], ["x", "vigas em x"], ["z", "vigas em z"]].map(function (Kb) { return '<option value="' + Kb[0] + '"' + ((Gb.direcao || "auto") === Kb[0] ? " selected" : "") + ">" + Kb[1] + "</option>"; }).join("") + "</select></label>" +
+'<label class="ml-lin" style="gap:6px;font-size:12.5px"><input type="checkbox" data-ml-campo="area.cobertura" data-ml-k="' + Hb + '"' + (Gb.cobertura ? " checked" : "") + "> é cobertura (flecha L/250; recebe o vento)</label></div>" +
+(Jb ? (Jb.ok ? '<p class="ml-nota" style="margin:2px 0 0">' + d(Jb.texto) + " — " + d(Jb.referencia) + (Jb.avisos.length ? '<br><span class="ml-aviso">' + d(Jb.avisos.join(" ")) + "</span>" : "") + "</p>" : '<p class="ml-aviso" style="margin:2px 0 0">' + d(Jb.motivo) + "</p>") : "") + "</div>";
+});
+Cb += "</div>";
+Cb += '<div class="ml-card"><h4>Cargas pontuais (equipamento, talha, reação de outra estrutura)</h4><div class="ml-lin"><label class="ml-campo">Distância do início da peça (m)<input data-ml-campo="pt.s" value="' + d(h(x.ptS)) + '" inputmode="decimal" placeholder="meio"></label>' +
+'<label class="ml-campo">Fx (kN)<input data-grandeza="forca" data-ml-campo="pt.fx" value="' + d(h(x.ptF && x.ptF[0])) + '" inputmode="decimal" placeholder="0"></label><label class="ml-campo">Fy (kN, − para baixo)<input data-grandeza="forca" data-ml-campo="pt.fy" value="' + d(h(x.ptF && x.ptF[1])) + '" inputmode="decimal" placeholder="−10"></label><label class="ml-campo">Fz (kN)<input data-grandeza="forca" data-ml-campo="pt.fz" value="' + d(h(x.ptF && x.ptF[2])) + '" inputmode="decimal" placeholder="0"></label>' +
+'<label class="ml-campo">Caso<select data-ml-campo="pt.caso"><option value="G">permanente (equipamento fixo)</option><option value="Q"' + (x.ptCaso === "Q" ? " selected" : "") + '>variável</option></select></label><button class="ml-bt" data-ml-acao="pt-add">Na peça selecionada</button></div>' +
+(Ab.pontuais.length ? '<table class="ml-t"><thead><tr><th>Carga</th><th>Peça</th><th>s (m)</th><th>F x; y; z (kN)</th><th>Caso</th><th></th></tr></thead><tbody>' + Ab.pontuais.map(function (Gb, Hb) { return "<tr><td>" + d(Gb.nome) + "</td><td>" + d(Gb.peca) + '</td><td class="n">' + g(Gb.s, 2) + '</td><td class="n">' + Gb.F.map(function (Ib) { return g(Ib, 2); }).join("; ") + "</td><td>" + d(Gb.caso) + '</td><td><button class="ml-bt mini" data-ml-acao="pt-tirar" data-ml-v="' + Hb + '">Remover</button></td></tr>'; }).join("") + "</tbody></table>" : "") + "</div>";
+var Db = k(), Eb = Db.USOS.filter(function (Gb) { return /Escadas e passarelas/.test(Gb.grupo); });
+Cb += '<div class="ml-card" data-ml="escadas"><h4>Escadas (NBR 6120)</h4><div class="ml-lin"><button class="ml-bt" data-ml-acao="esc-achar">Achar as escadas</button><span class="ml-nota">Longarinas aos pares: cada uma leva (degraus + uso) × largura/2 por metro em planta; o pé apoia no piso.</span></div>' +
+(e(Ab.escadas).length ? '<table class="ml-t"><thead><tr><th>Escada</th><th>Largura</th><th>Degraus (kN/m²)</th><th>Uso — NBR 6120:2019, Tabela 10</th><th></th></tr></thead><tbody>' + Ab.escadas.map(function (Gb, Hb) {
+return '<tr data-ml-escada="' + Hb + '"><td>' + d(Gb.nome) + '</td><td class="n">' + g(c(Gb.largura, 0), 2) + ' m</td><td><input data-ml-campo="esc.g" data-ml-k="' + Hb + '" value="' + d(h(Gb.g)) + '" inputmode="decimal" style="width:6em"></td><td><select data-ml-campo="esc.uso" data-ml-k="' + Hb + '"><option value=""' + (!Gb.uso ? " selected" : "") + '>sem sobrecarga</option>' + Eb.map(function (Ib) { return '<option value="' + Ib.id + '"' + (Gb.uso === Ib.id ? " selected" : "") + ">" + d(Ib.local) + " — " + g(Ib.q, 1) + " kN/m²</option>"; }).join("") + '</select></td><td><button class="ml-bt mini" data-ml-acao="esc-tirar" data-ml-v="' + Hb + '">Remover</button></td></tr>';
+}).join("") + "</tbody></table>" : '<p class="ml-nota">Nenhuma escada nesta obra ainda.</p>') + "</div>";
+var Fb = (Ab.envoltorio || {}).situacao === "interna";
+Cb += '<div class="ml-card" data-ml="vento-recado"><h4>Vento (NBR 6123)</h4><p class="ml-nota" style="margin:0">' + (Fb ? "Estrutura dentro de outra edificação: sem vento (o memorial diz isso)." : "O vento sai do envoltório: as faces que o sistema leu da geometria, o fechamento de cada uma e o local da obra — no passo 1.") + ' <button class="ml-bt mini" data-ml-acao="passo" data-ml-v="1">Envoltório e vento</button></p></div>';
+return Cb;
+}
+function ia(Ab) {
+var Bb = Ab.caixa; if (!Bb) return "";
+var Cb = 300, Db = 180, Eb = 26, Fb = Math.max(0.5, Bb.x1 - Bb.x0), Gb = Math.max(0.5, Bb.z1 - Bb.z0), Hb = Math.min((Cb - 2 * Eb) / Fb, (Db - 2 * Eb) / Gb);
+function Ib(Mb) { return Eb + (Mb - Bb.x0) * Hb + ((Cb - 2 * Eb) - Fb * Hb) / 2; } function Jb(Mb) { return Eb + (Mb - Bb.z0) * Hb + ((Db - 2 * Eb) - Gb * Hb) / 2; }
+var Kb = '<svg viewBox="0 0 ' + Cb + " " + Db + '" width="' + Cb + '" height="' + Db + '" role="img" aria-label="Planta: contorno e faces" data-ml="planta-faces" style="background:var(--ml-sup2);border-radius:10px;flex:none">';
+e(Ab.eixos).forEach(function (Mb) { Kb += '<line x1="' + Ib(Mb.x0).toFixed(1) + '" y1="' + Jb(Mb.z0).toFixed(1) + '" x2="' + Ib(Mb.x1).toFixed(1) + '" y2="' + Jb(Mb.z1).toFixed(1) + '" stroke="#8aa0b6" stroke-width="0.6" stroke-dasharray="6 2 1 2"/>'; var Nb = Mb.dir === "x" ? Ib(Mb.c) : Math.max(9, Ib(Mb.x0) - 8), Ob = Mb.dir === "x" ? Math.max(9, Jb(Mb.z0) - 8) : Jb(Mb.c); Kb += '<circle cx="' + Nb.toFixed(1) + '" cy="' + Ob.toFixed(1) + '" r="7" fill="var(--ml-sup)" stroke="#8aa0b6"/><text x="' + Nb.toFixed(1) + '" y="' + (Ob + 3.5).toFixed(1) + '" font-size="9" text-anchor="middle" fill="currentColor">' + d(Mb.nome) + "</text>"; });
+if (e(Ab.contorno).length >= 3) Kb += '<polygon points="' + Ab.contorno.map(function (Mb) { return Ib(Mb[0]).toFixed(1) + "," + Jb(Mb[1]).toFixed(1); }).join(" ") + '" fill="rgba(13,110,189,.08)" stroke="none"/>';
+e(Ab.faces).forEach(function (Mb, Nb) { var Ob = (x.fechV || {})[Mb.id], Pb = Ob && Ob !== "aberta" ? "#0d6ebd" : "#e9a23b"; Kb += '<line x1="' + Ib(Mb.a[0]).toFixed(1) + '" y1="' + Jb(Mb.a[1]).toFixed(1) + '" x2="' + Ib(Mb.b[0]).toFixed(1) + '" y2="' + Jb(Mb.b[1]).toFixed(1) + '" stroke="' + Pb + '" stroke-width="' + (Ob && Ob !== "aberta" ? 3.2 : 1.6) + '"' + (Ob && Ob !== "aberta" ? "" : ' stroke-dasharray="5 3"') + "/>";
+var Qb = (Ib(Mb.a[0]) + Ib(Mb.b[0])) / 2 + Mb.normal[0] * 11, Rb = (Jb(Mb.a[1]) + Jb(Mb.b[1])) / 2 + Mb.normal[1] * 11; Kb += '<text x="' + Qb.toFixed(1) + '" y="' + (Rb + 3.5).toFixed(1) + '" font-size="9.5" font-weight="700" text-anchor="middle" fill="' + Pb + '">' + (Nb + 1) + "</text>"; });
+var Lb = n(); e(Lb && x.G ? Lb.pilaresPlanta(x.G) : []).forEach(function (Mb) { Kb += '<rect x="' + (Ib(Mb.x) - 2.5).toFixed(1) + '" y="' + (Jb(Mb.z) - 2.5).toFixed(1) + '" width="5" height="5" fill="currentColor"/>'; });
+return Kb + '<text x="' + (Cb - 6) + '" y="12" font-size="9" text-anchor="end" fill="#8aa0b6">N ↑ (z−)</text></svg>';
+}
+function ja() {
+var Ab = A(), Bb = x.env, Cb = n(); if (!Cb || !Bb || !x.G) return "";
+var Db = Cb.casarFechamentos(Bb, Ab.envoltorio), Eb = Db.situacao, Fb = Ab.vento;
+x.fechV = {}; Object.keys(Db.faces).forEach(function (Lb) { x.fechV[Lb] = Db.faces[Lb].tipo; });
+var Gb = '<div class="ml-card" data-ml="entendeu"><h4>O que o sistema entendeu da geometria</h4><div class="ml-lin" style="align-items:flex-start;gap:14px">' + ia(Bb) +
+'<ul class="ml-l" style="flex:1;min-width:240px">' + Bb.resumo.map(function (Lb) { return "<li>" + d(Lb) + "</li>"; }).join("") + "</ul></div></div>";
+Gb += '<div class="ml-card" data-ml="faces"><h4>Envoltório e vento (NBR 6123)</h4><div class="ml-lin">' + ca("situacao", Eb, [["livre", "Ao ar livre (vento da NBR 6123)"], ["interna", "Dentro de outra edificação (sem vento)"]]) + "</div>";
+if (Eb === "interna") return Gb + '<p class="ml-nota">Sem vento: o memorial registra que a estrutura fica protegida dentro de outra edificação (decisão do engenheiro).</p></div>';
+if (Bb.faces.length) Gb += '<table class="ml-t" data-ml="tabela-faces"><thead><tr><th>#</th><th>Face</th><th>Comprimento</th><th>Altura</th><th>Pilares</th><th>Fechamento</th><th>h (m)</th></tr></thead><tbody>' + Bb.faces.map(function (Lb, Mb) {
+var Nb = Db.faces[Lb.id] || {}, Ob = Cb.fechamentoDe(Nb.tipo), Pb = Cb.chaveFace(Lb);
+return '<tr data-ml-face="' + d(Lb.id) + '"><td><b>' + (Mb + 1) + "</b></td><td>" + d(Lb.nome) + '</td><td class="n">' + g(Lb.L, 2) + ' m</td><td class="n">' + g(Lb.altura, 2) + ' m</td><td>' + d(Lb.marcas.join(", ") || "—") + "</td>" +
+'<td><select data-ml-campo="face.tipo" data-ml-face="' + d(Lb.id) + '" data-ml-chave="' + d(Pb) + '"' + (Nb.semEscolha ? ' style="border-color:var(--ml-erro)"' : "") + ">" + (Nb.semEscolha ? '<option value="" selected>— escolha —</option>' : "") + Cb.FECHAMENTOS.map(function (Qb) { return '<option value="' + Qb.id + '"' + (!Nb.semEscolha && Qb.id === Ob.id ? " selected" : "") + ">" + d(Qb.nome) + "</option>"; }).join("") + "</select></td>" +
+"<td>" + (Ob.comH ? '<input data-ml-campo="face.h" data-ml-chave="' + d(Pb) + '" value="' + d(h(Nb.h != null ? Nb.h : Math.min(Lb.altura, 1.2))) + '" inputmode="decimal" style="width:5em">' : "—") + "</td></tr>";
+}).join("") + "</tbody></table>";
+var Hb = Db.cobertura || { tipo: "sem" }, Ib = Cb.coberturaDe(Hb.tipo), Jb = Ib.grupoTelha ? Cb.telhaInfo(Hb.telha || Cb.telhaPadrao(Ib.grupoTelha)) : null;
+if (Bb.cobertura) Gb += '<div class="ml-lin" data-ml="cobertura"><span style="min-width:120px"><b>Cobertura</b> (' + (Bb.cobertura.tipo === "plana" ? "topo a " + g(Bb.cobertura.cota, 2) + " m" : "vigas a " + g(Bb.cobertura.inclinacaoGraus, 1) + "°") + ')</span><label class="ml-campo">Fechamento<select data-ml-campo="cob.tipo">' + Cb.COBERTURAS.map(function (Lb) { return '<option value="' + Lb.id + '"' + (Lb.id === Ib.id ? " selected" : "") + ">" + d(Lb.nome) + "</option>"; }).join("") + "</select></label>" +
+(Ib.id !== "sem" ? '<label class="ml-campo">Inclinação (%)<input data-ml-campo="cob.incl" value="' + d(h(Hb.inclinacaoPct)) + '" placeholder="' + d(Bb.cobertura.inclinacaoPct >= 1 ? g(Bb.cobertura.inclinacaoPct, 1) : (Jb && Jb.inclMin ? g(Jb.inclMin, 0) + " (mín. da telha)" : "")) + '" inputmode="decimal" style="width:7em"></label><span class="ml-nota">' + d(Jb ? Jb.nome + " — " + g(Jb.peso, 4) + " kN/m² (" + Jb.texto + ")" : "") + "</span>" : "") + "</div>";
+if ((Ab.envoltorio || {}).todasAbertas) Gb += '<p class="ml-aviso" data-ml="faces-todas-abertas">As faces sem fechamento escolhido estão DECLARADAS abertas (cálculo de plataforma dos Acessos). <button class="ml-bt mini" data-ml-acao="faces-escolher">Escolher face a face</button></p>';
+if (Db.semEscolha.length) Gb += '<p class="ml-aviso" data-ml="faces-sem-escolha">' + Db.semEscolha.length + ' face(s) sem fechamento escolhido — nada vira "aberta" sozinho. <button class="ml-bt mini" data-ml-acao="faces-abertas">As faces sem escolha são abertas</button></p>';
+var Kb = Cb.vento(Bb, Db, { coberturaArea: e(Ab.areas).some(function (Lb) { return Lb.cobertura; }) });
+Gb += Kb.ok ? '<p class="ml-nota" data-ml="vento-status">' + (Kb.coberturaIsolada ? "Vento: cobertura isolada (faces abertas) — NBR 6123, Tabelas 17/18." : "Vento: calculado pela NBR 6123 com o fechamento destas faces (Tabela 4 nas paredes, Tabelas 5/6 na cobertura, cpi pelo 6.2 e Anexo D).") + "</p>"
+: '<p class="ml-aviso" data-ml="vento-status"><b>Vento NÃO VERIFICADO:</b> ' + d(Kb.naoVerificado) + ' <button class="ml-bt mini" data-ml-acao="situacao" data-ml-v="interna">É dentro de outra edificação</button></p>';
+Gb += ka(Fb) + '<div class="ml-lin"><label class="ml-campo">V0 (m/s)<input data-ml-campo="vento.v0" value="' + d(h(Fb.v0)) + '" inputmode="decimal" placeholder="mapa"></label><label class="ml-campo">ou latitude<input data-ml-campo="vento.lat" value="' + d(h(Fb.lat)) + '"></label><label class="ml-campo">longitude<input data-ml-campo="vento.lon" value="' + d(h(Fb.lon)) + '"></label>' +
+'<label class="ml-campo">Rugosidade<select data-ml-campo="vento.categoria">' + ["I", "II", "III", "IV", "V"].map(function (Lb) { return '<option value="' + Lb + '"' + (Fb.categoria === Lb ? " selected" : "") + ">Categoria " + Lb + "</option>"; }).join("") + "</select></label>" +
+'<label class="ml-campo">Uso (S3)<select data-ml-campo="vento.grupoS3">' + (a.AcoVento && a.AcoVento.opcoesS3 ? a.AcoVento.opcoesS3(Fb.grupoS3) : [["20233", "3 (1,00)"]]).map(function (Lb) { return '<option value="' + Lb[0] + '"' + (String(Fb.grupoS3) === Lb[0] ? " selected" : "") + ">" + d(Lb[1]) + "</option>"; }).join("") + "</select></label></div>";
+return Gb + "</div>";
+}
+function ka(Ab) {
+var Bb = u() || {}, Cb = Ab.local || [Bb.endereco, Bb.cidade].filter(Boolean).join(", "), Db = c(Ab.lat, null), Eb = c(Ab.lon, null), Fb = a.AcoIsopletas, Gb = null;
+if ((Db == null || Eb == null) && c(Ab.v0, null) == null) { var Hb = r(); if (Hb) { Db = Hb.lat; Eb = Hb.lon; Ab = { fonte: Hb.fonte, endereco: Hb.endereco, local: Ab.local }; } }
+if (Db != null && Eb != null && Fb && Fb.v0) { try { Gb = Fb.v0(Db, Eb); } catch (Ib) { Gb = null; } }
+return '<div class="ml-lin" data-ml="local-vento"><label class="ml-campo" style="flex:1;min-width:260px">Endereço da obra, link do mapa ou coordenadas<input data-ml-campo="vento.local" value="' + d(Cb) + '" placeholder="Rua, número, cidade/UF · link do Google Maps · −18,92, −48,28"></label>' +
+'<button class="ml-bt" data-ml-acao="vento-localizar"' + (x.localizando ? " disabled" : "") + ">" + (x.localizando ? "Procurando…" : "Localizar") + "</button></div>" +
+(Db != null && Eb != null ? '<p class="ml-nota" data-ml="v0-mapa">Obra em ' + g(Db, 4) + "°; " + g(Eb, 4) + "°" + (Ab.fonte ? " (" + d(Ab.fonte) + ")" : "") + (Ab.endereco ? " — " + d(Ab.endereco) : "") + (Gb && Gb.v0Adotado ? " · V0 = " + g(Gb.v0Adotado, 0) + " m/s no mapa de isopletas da NBR 6123" : "") + "</p>" : "") +
+(x.erroLocal ? '<p class="ml-aviso">' + d(x.erroLocal) + "</p>" : "");
+}
+function la() {
+var Ab = A(), Bb = Ab.vento, Cb = b && b.querySelector('#ml-veu [data-ml-campo="vento.local"]'), Db = String((Cb && Cb.value) || Bb.local || "").replace(/[−–]/g, "-").trim();
+Bb.local = Db; x.erroLocal = null;
+function Eb(Lb, Mb, Nb, Ob) { Bb.lat = Math.round(Lb * 1e6) / 1e6; Bb.lon = Math.round(Mb * 1e6) / 1e6; Bb.fonte = Nb || ""; Bb.endereco = Ob || ""; Bb.v0 = ""; z(); ba(); i("Obra localizada (" + (Nb || "coordenadas") + "): o V0 sai do mapa de isopletas.", "ok", 5000); }
+var Fb = a.IcarGeo, Gb = null;
+try { Gb = Fb && Fb.lerCoordenada ? Fb.lerCoordenada(Db) : null; } catch (Lb) { Gb = null; }
+if (!Gb) { var Hb = /^\s*(-?\d+(?:[.,]\d+)?)\s*[;,\s]\s*(-?\d+(?:[.,]\d+)?)\s*$/.exec(Db); if (Hb) { var Ib = c(Hb[1], NaN), Jb = c(Hb[2], NaN); if (Math.abs(Ib) <= 90 && Math.abs(Jb) <= 180) Gb = { lat: Ib, lon: Jb, fonte: "coordenadas" }; } }
+if (Gb) return Eb(Gb.lat, Gb.lon, Gb.fonte, "");
+if (Db.length < 4) { x.erroLocal = "Escreva o endereço (rua, número, cidade/UF), cole o link do mapa ou as coordenadas."; ba(); return; }
+var Kb = a.Gestao;
+if (!Kb || !Kb._icarGeoPost) { x.erroLocal = "A busca de endereço não está disponível aqui: cole o link do mapa ou as coordenadas."; ba(); return; }
+x.localizando = true; ba();
+Kb._icarGeoPost("/ia/geo/busca", { q: Db }).then(function (Lb) {
+x.localizando = false;
+var Mb = Lb && Lb.s === 200 && Lb.j && Lb.j.ok ? e(Lb.j.resultados) : [];
+if (!Mb.length) { x.erroLocal = (Lb && Lb.s === 200 ? "Não achei esse endereço." : "A busca de endereço não respondeu.") + " Tente com cidade e estado, ou cole o link do mapa ou as coordenadas."; if (R()) ba(); return; }
+Eb(+Mb[0].lat, +Mb[0].lon, "endereço (OpenStreetMap)", Mb[0].nome);
+}, function () { x.localizando = false; x.erroLocal = "Sem conexão com a busca de endereço: cole o link do mapa ou as coordenadas."; if (R()) ba(); });
+}
+function ma() {
+var Ab = A(), Bb = x.lido || O(), Cb = x.G, Db = Cb ? Object.keys(Cb.grupos) : [];
+return '<h3>Calcular</h3><p class="ml-d">Combinações da NBR 8681, análise de 2ª ordem, verificação de todas as barras (NBR 8800 / NBR 14762), flechas (NBR 8800, Anexo C), reações e o memorial.</p>' +
+'<div class="ml-card"><label class="ml-lin" style="gap:6px"><input type="checkbox" data-ml-campo="otimizar"' + (Ab.otimizar ? " checked" : "") + "> <b>Achar o perfil mais leve</b> de cada grupo de peças iguais (mesmo papel e mesmo perfil) — o cálculo inteiro é refeito a cada troca</label>" +
+(Db.length ? '<table class="ml-t"><thead><tr><th>Grupo</th><th>Perfil</th><th>Peças</th></tr></thead><tbody>' + Db.map(function (Eb) { var Fb = Cb.grupos[Eb]; return "<tr><td>" + d({ pilar: "Pilares", viga: "Vigas", terca: "Terças", diagonal: "Diagonais" }[Fb.papel] || Fb.papel) + "</td><td>" + d(Fb.perfil) + '</td><td class="n">' + Fb.membros.length + "</td></tr>"; }).join("") + "</tbody></table>" : "") + "</div>" +
+'<div class="ml-card"><h4>Resumo</h4><ul class="ml-l"><li>' + d($(1)) + "</li><li>" + d($(2)) + "</li><li>Ligações sem desenho: viga × pilar X " + d(Ab.ligacoes.vigaPilarX === "auto" ? "automático" : Ab.ligacoes.vigaPilarX) + " / Y " + d(Ab.ligacoes.vigaPilarY === "auto" ? "automático" : Ab.ligacoes.vigaPilarY) + ", viga × viga " + d(Ab.ligacoes.vigaViga) + "</li>" + (D(Ab) ? '<li class="ml-aviso" data-ml="padrao-novo">' + d(C) + "</li>" : "") + "</ul>" + (!Ab.areas.length && !Ab.pontuais.length ? '<p class="ml-aviso">Sem área nem carga pontual: só o peso próprio será calculado.</p>' : "") + "</div>";
+}
+function na(Ab) { return Ab > 1 ? "var(--ml-erro)" : Ab > 0.9 ? "var(--ml-aviso)" : Ab > 0.7 ? "#d4a017" : "var(--ml-ok)"; }
+function oa(Ab) { return '<div class="ml-barra"><i style="width:' + Math.min(100, Math.round(Ab * 100)) + "%;background:" + na(Ab) + '"></i></div>'; }
+function pa(Ab) {
+if (!Ab) return '<p class="ml-nota">Ainda não há cálculo.</p>';
+var Bb = (x.pilhaSol || []).length ? '<div class="ml-lin" data-ml="sol-desfazer" style="margin-bottom:8px"><span class="ml-nota">Última solução: ' + d(x.pilhaSol[x.pilhaSol.length - 1].texto.split(" (")[0]) + '</span><button class="ml-bt mini" data-ml-acao="sol-desfazer">Desfazer a solução</button></div>' : "";
+if (!Ab.ok) {
+var Cb = function (Jb) { return e(Jb.solucoes).filter(function (Kb) { return p() && p().TESTAVEIS[Kb.id]; }).length; };
+Bb += q() ? q().lista(Ab.problemas, { pre: "ml", titulo: "O cálculo não seguiu", attrs: 'data-ml="problemas"', acoes: wa, vazio: Ab.motivo || "",
+antes: function (Jb, Kb) { var Lb = Cb(Jb); return (e(Jb.pecas).length ? '<button class="ml-bt mini" data-ml-acao="selecionar" data-ml-v="' + d(Jb.pecas.join(",")) + '">Selecionar no modelo</button>' : "") +
+(Lb >= 2 ? ' <button class="ml-bt mini pri" data-ml-acao="resolver" data-ml-p="' + Kb + '" title="Testa cada solução numa cópia do modelo (o cálculo inteiro refeito, nada gravado) e propõe a mais leve que fecha">Resolver (testar ' + Lb + " soluções)</button>" : ""); },
+depois: function (Jb, Kb) { return x.resolver && x.resolver.r === Ab && x.resolver.kP === Kb ? Da(x.resolver) : ""; } })
+: '<div class="ml-prob" data-ml="problemas"><h3>O cálculo não seguiu</h3>' + e(Ab.problemas).map(function (Jb) { return '<p data-ml-prob="' + d(Jb.tipo) + '"><b>' + d(Jb.texto) + "</b></p>"; }).join("") + "</div>";
+x.probExtra = x.probExtra || {}; Bb += kb(Ab);
+return Bb;
+}
+var Db = e(Ab.flambagem).reduce(function (Jb, Kb) { return Kb.lambda > 0 && Kb.lambda < Jb ? Kb.lambda : Jb; }, Infinity);
+var Eb = Ab.situacao ? Ab.situacao.id : (Ab.aprovado ? "aprovado" : "reprovado"), Fb = e(Ab.naoVerificados);
+if (J()) {
+Eb = "desatualizado";
+Bb += '<div class="ml-prob" data-ml="desatualizado" style="border-color:var(--ml-aviso);background:var(--ml-avbg)"><h3 style="margin:0 0 6px">DESATUALIZADO — recalcular</h3><p>O modelo mudou depois deste cálculo (peças movidas ou esticadas — inclusive as que acompanharam pelos vínculos — ou fundação deslocada). Os números abaixo são do modelo de antes e <b>não valem</b> para o de agora; memorial, pranchas e a troca de perfis ficam bloqueados até recalcular.</p><button class="ml-bt pri" data-ml-acao="calcular">Recalcular</button></div>';
+}
+var Gb = Ab.parametros || {};
+if (D({ apoios: Gb.apoios, ligacoes: Gb.ligacoes })) Bb += '<p class="ml-aviso" data-ml="padrao-novo" style="margin:0 0 10px"><b>' + d(C) + "</b> Escolha a base e a ligação viga × pilar em Dados para tirar este aviso.</p>";
+Bb += '<div class="ml-kpis"><div class="ml-kpi" data-ml-kpi="situacao"><small>Situação</small><b style="color:' + (Eb === "aprovado" ? "var(--ml-ok)" : Eb === "incompleto" ? "var(--ml-aviso)" : "var(--ml-erro)") + '">' + ({ aprovado: "Aprovado", reprovado: "Reprovado", incompleto: "Incompleto", desatualizado: "Desatualizado" }[Eb] || "Reprovado") + '</b><span class="ml-nota">' + (Eb === "desatualizado" ? "o modelo mudou depois deste cálculo — recalcule" : Eb === "aprovado" ? (tb(Ab) ? "barras, nós e ligações atendem — conferir e assinar pelo responsável técnico" : "as verificações das barras atendem — emitir só com as ligações e as placas de base dimensionadas (o memorial e as pranchas dizem o que falta)") : Eb === "incompleto" ? "barras atendem; NÃO verificado: " + d(Fb.map(function (Jb) { return Jb.tema; }).join(", ")) : Ab.falhas + " verificação(ões) não atende(m)") + "</span></div>" +
+'<div class="ml-kpi" data-ml-kpi="peso"><small>Aço dos perfis</small><b>' + g(Ab.peso, 0) + ' kg</b><span class="ml-nota">' + (Ab.taxa ? g(Ab.taxa, 1) + " kg/m² da área carregada" : "") + "</span></div>" +
+I(Ab) +
+'<div class="ml-kpi"><small>Flambagem global</small><b>' + (isFinite(Db) ? "λcr " + g(Db, 2) : "—") + '</b><span class="ml-nota">deslocabilidade ' + d(Ab.deslocabilidade.classe) + " (Δ2/Δ1 " + g(Ab.deslocabilidade.razao, 2) + ")</span></div>" +
+'<div class="ml-kpi"><small>Modelo</small><b>' + Ab.modelo.membros.length + ' barras</b><span class="ml-nota">' + Ab.modelo.modelo.nos.length + " nós · " + Ab.combinacoes.length + " combinações · " + g(Ab.tempoMs / 1000, 1) + " s</span></div></div>";
+x.probExtra = {};
+Bb += kb(Ab);
+if (Ab.estabilidadeGlobal && !Ab.estabilidadeGlobal.ok) Bb += ya("estabilidade", { tipo: "estabilidade", titulo: "A estrutura se desloca demais de lado (grande deslocabilidade)", texto: Ab.estabilidadeGlobal.texto,
+solucoes: [{ id: "engastar-bases", texto: "Engastar as bases dos pilares", muda: "bases engastadas e novo cálculo (\"Desfazer a solução\" volta)" }, { id: "ligacoes-rigidas", texto: "Ligações viga × pilar rígidas", muda: "ligações rígidas e novo cálculo (\"Desfazer a solução\" volta)" }, { id: "contraventar", texto: "Gerar o contraventamento (X nos planos que se movem)", muda: "diagonais novas no modelo (Ctrl+Z desfaz)" }] }, 'data-ml="estabilidade"');
+if (Fb.length) Bb += q() ? q().lista(Fb.map(function (Jb, Kb) {
+var Lb = /Vento/.test(Jb.tema), Mb = Lb ? [{ id: "interna", texto: "A estrutura fica dentro de outra edificação (sem vento)" }, { id: "vento-local", texto: "Informar o local da obra (vento)" }] : [];
+if (Lb) Mb.push({ id: "rever-envoltorio", texto: "Rever o envoltório (faces e fechamentos)" });
+var Nb = { tipo: "nao-verificado", titulo: Jb.tema + " não foi verificado", texto: Jb.motivo, gravidade: "aviso", solucoes: Mb }; x.probExtra["nv" + Kb] = Nb; return Nb;
+}), { pre: "ml", titulo: "Não verificado", gravidade: "aviso", attrs: 'data-ml="nao-verificado"', acoes: wa, prefixoIndice: "x:nv" })
+: '<div class="ml-prob" data-ml="nao-verificado"><h4>Não verificado</h4>' + Fb.map(function (Jb) { return "<p><b>" + d(Jb.tema) + ":</b> " + d(Jb.motivo) + "</p>"; }).join("") + "</div>";
+if (Ab.ligDim && Ab.ligDim.n && a.MetalLigDim) Bb += '<div class="ml-card" data-ml="lig-dim"><h4>Ligações dimensionadas (NBR 8800:2008)</h4><p class="ml-nota" style="margin-top:0">' + d(Ab.ligDim.resumo) + "</p>" +
+(Ab.ligDim.pendencias.length ? '<ul class="ml-l">' + Ab.ligDim.pendencias.map(function (Jb) { return '<li class="ml-aviso">' + d(Jb) + "</li>"; }).join("") + "</ul>" : "") +
+'<button class="ml-bt mini pri" data-ml-acao="ligdim-modelo">Atualizar parafusos, placas e chumbadores no modelo</button> <span class="ml-nota">memória completa de cada ligação: selecione a peça e abra a Ligação inteligente</span>' +
+MetalLigDim.memoriaHtml(Ab.ligDim, { max: 12 }) + "</div>";
+if (x.ligAuto && x.ligAuto.r === Ab && a.MetalLigAutoUI) { try { Bb += MetalLigAutoUI.quadroHtml(x.ligAuto); } catch (Jb) {} }
+var Hb = Ja(); if (Hb.length) Bb += '<div class="ml-card" data-ml="ajuste-cota" style="border-color:var(--ml-aviso)"><h4>Ajuste de cota das fundações</h4><ul class="ml-l">' + Hb.map(function (Jb) { return '<li class="ml-aviso">' + d(Jb.texto) + "</li>"; }).join("") + '</ul><button class="ml-bt mini pri" data-ml-acao="solucao" data-ml-v="ajustar-topos">Ajustar o topo das fundações (' + Hb.length + ")</button></div>";
+if (Ab.trocas) Bb += '<div class="ml-card" data-ml="trocas" style="border-color:var(--ml-aco)"><b>' + Ab.trocas + " peça(s) com perfil novo</b> (o mais leve que passa): " + d(Object.keys(Ab.pecas).filter(function (Jb) { return Ab.pecas[Jb].mudou; }).map(function (Jb) { var Kb = Ab.membros && Ab.membros[Ab.pecas[Jb].membro]; return Ab.pecas[Jb].membro + " " + Ab.pecas[Jb].de + " → " + Ab.pecas[Jb].para + (Kb && isFinite(Kb.razao) ? " (razão " + String(Math.round(Kb.razao * 100) / 100).replace(".", ",") + ")" : ""); }).slice(0, 40).join("; ")) + (Ab.aplicado ? ' <span class="ml-chip ok">aplicado no modelo</span>' : ' — <button class="ml-bt mini pri" data-ml-acao="aplicar">Aplicar os perfis no modelo</button>') + "</div>";
+Bb += '<div class="ml-card"><h4>Barras (estado-limite último e deslocamentos)</h4><table class="ml-t" data-ml="barras"><thead><tr><th>Barra</th><th>Peça</th><th>Perfil</th><th>Razão</th><th></th><th>Governa</th><th>Flecha / desloc.</th></tr></thead><tbody>' +
+Ab.modelo.membros.map(function (Jb) {
+var Kb = Ab.membros[Jb.id] || {}, Lb = Ab.servico.filter(function (Mb) { return Mb.membro === Jb.id; }).sort(function (Mb, Nb) { return Nb.razao - Mb.razao; })[0];
+return '<tr data-ml-membro="' + d(Jb.id) + '"><td><b>' + d(Jb.id) + "</b></td><td>" + d(Jb.nome) + "</td><td>" + d(Jb.secao.nome) + '</td><td class="n" style="color:' + na(Kb.razao) + '">' + g(Kb.razao, 2) + "</td><td>" + oa(Kb.razao || 0) + "</td><td>" + d(Kb.governante || "—") + (Kb.sugestao ? '<br><span class="ml-aviso">' + d(Kb.sugestao) + "</span>" : "") + "</td><td>" + (Lb ? '<span style="color:' + na(Lb.razao) + '">' + g(Lb.valor * 1000, 1) + " / " + g(Lb.limite * 1000, 1) + " mm</span>" : "—") + "</td></tr>";
+}).join("") + "</tbody></table></div>";
+var Ib = Object.keys(Ab.reacoes);
+if (Ib.length) Bb += '<div class="ml-card"><h4>Cargas na fundação (envoltória ELU)</h4><table class="ml-t"><thead><tr><th>Apoio</th><th>Pilar</th><th>Tipo</th><th>Fy mín./máx. (kN)</th><th>H máx. (kN)</th><th>M máx. (kN·m)</th></tr></thead><tbody>' + Ib.map(function (Jb) {
+var Kb = Ab.reacoes[Jb], Lb = Kb.envELU, Mb = Math.max(Math.abs(Lb.Fx[0]), Math.abs(Lb.Fx[1]), Math.abs(Lb.Fz[0]), Math.abs(Lb.Fz[1])), Nb = Math.max(Math.abs(Lb.Mx[0]), Math.abs(Lb.Mx[1]), Math.abs(Lb.Mz[0]), Math.abs(Lb.Mz[1]));
+return "<tr><td>" + d(Jb) + "</td><td>" + d(Kb.membro || "") + "</td><td>" + d(Kb.tipo || "") + '</td><td class="n">' + g(Lb.Fy[0], 1) + " / " + g(Lb.Fy[1], 1) + '</td><td class="n">' + g(Mb, 1) + '</td><td class="n">' + g(Nb, 1) + "</td></tr>";
+}).join("") + "</tbody></table></div>";
+Bb += '<div class="ml-card"><h4>Decisões do sistema</h4><table class="ml-t"><tbody>' + Ab.decisoes.map(function (Jb) { return "<tr><td><b>" + d(Jb.tema) + "</b></td><td>" + d(Jb.decisao) + '<br><span class="ml-nota">' + d(Jb.motivo) + "</span></td></tr>"; }).join("") + "</tbody></table></div>";
+if (Ab.avisos.length) Bb += '<div class="ml-card"><h4>Avisos</h4><ul class="ml-l">' + Ab.avisos.map(function (Jb) { return '<li class="ml-aviso">' + d(Jb) + "</li>"; }).join("") + "</ul></div>";
+Bb += '<div class="ml-card"><h4>Itens não abrangidos (vão para o memorial)</h4><ul class="ml-l">' + e(Ab.naoAbrangidos).map(function (Jb) { return '<li class="ml-nota">' + d(Jb) + "</li>"; }).join("") + "</ul></div>";
+if (Ab.otimizacao && Ab.otimizacao.log.length) Bb += '<details class="ml-card"><summary><b>Otimização</b> — ' + Ab.otimizacao.iteracoes + " rodadas</summary><ul class=\"ml-l\">" + Ab.otimizacao.log.map(function (Jb) { return '<li class="ml-nota">' + d(Jb) + "</li>"; }).join("") + "</ul></details>";
+return Bb;
+}
+function qa() {
+var Ab = x.r, Bb = Ab && Ab.ok;
+return '<footer class="ml-rod"><span class="ml-msg">' + (Bb ? "Memorial, pranchas (DXF/DWG) e vista 3D saem deste resultado." : "Resolva o problema e calcule de novo.") + '</span><button class="ml-bt" data-ml-acao="passo" data-ml-v="1">Dados</button>' +
+(Bb ? '<button class="ml-bt" data-ml-acao="ver3d">Ver em 3D</button><button class="ml-bt" data-ml-acao="memorial">Memorial</button><button class="ml-bt" data-ml-acao="memorial-docx">Memorial em Word (.docx)</button>' + (a.MetalNativUI ? '<button class="ml-bt" data-ml-acao="nativ" title="Cada verificação do cálculo, o 3D por aproveitamento e o memorial no padrão NativBIM">Verificações NativBIM</button>' : "") + (o() ? '<button class="ml-bt" data-ml-acao="pranchas">Pranchas</button>' : "") + '' : "") +
+'<button class="ml-bt pri" data-ml-acao="calcular">Calcular de novo</button></footer>';
+}
+function ra() {
+if (!a.MetalNativUI || !x.r) return null;
+var Ab = x.r;
+return a.MetalNativUI.abrir("livre", { resultado: function () { return Ab; }, velho: function () { return x.r !== Ab || J(); },
+podeMemorial: function () { return sb("gerar o memorial"); }, completo: function () { ub(); } });
+}
+function sa(Ab) {
+var Bb = A(), Cb = Ab.getAttribute("data-ml-campo"), Db = +Ab.getAttribute("data-ml-k"), Eb = Ab.type === "checkbox" ? Ab.checked : (a.UnidadesUI ? UnidadesUI.texto(Ab) : Ab.value), Fb = false;
+if (Cb === "soSelecao") { Bb.soSelecao = Eb; Fb = true; }
+else if (Cb === "fckFundacao") { Bb.apoios.fckFundacao = String(Eb == null ? "" : Eb).trim(); Fb = true; }
+else if (Cb === "base") { var Gb = Ab.getAttribute("data-ml-peca"); if (Eb) Bb.apoios.bases[Gb] = Eb; else delete Bb.apoios.bases[Gb]; }
+else if (Cb === "ponta") { var Hb = Ab.getAttribute("data-ml-chave"); Bb.ligacoes.pontas = Bb.ligacoes.pontas || {}; if (Eb) Bb.ligacoes.pontas[Hb] = Eb; else delete Bb.ligacoes.pontas[Hb]; Fb = true; }
+else if (/^area\./.test(Cb)) { var Ib = Bb.areas[Db]; if (!Ib) return; var Jb = Cb.slice(5); Ib[Jb] = Eb; if (Jb === "uso" || Jb === "cobertura") Fb = true; if (Jb === "qInformado" || Jb === "alturaEstoque" || Jb === "inclinacaoPct") Fb = true; }
+else if (Cb === "pt.s") x.ptS = c(Eb, null);
+else if (/^pt\.f[xyz]$/.test(Cb)) { x.ptF = x.ptF || [0, 0, 0]; x.ptF["xyz".indexOf(Cb.slice(4))] = c(Eb, 0); }
+else if (Cb === "pt.caso") x.ptCaso = Eb;
+else if (Cb === "vento.ativo") { Bb.vento.ativo = Eb; Fb = true; }
+else if (Cb === "face.tipo" && !Eb) { return; }
+else if (Cb === "face.tipo" || Cb === "face.h") { var Kb = Ab.getAttribute("data-ml-chave"), Lb = Bb.envoltorio = Bb.envoltorio || f(w.envoltorio); Lb.porChave = Lb.porChave || {}; var Mb = Lb.porChave[Kb] || { tipo: "aberta" }; if (Cb === "face.tipo") Mb.tipo = Eb; else Mb.h = c(Eb, null); Lb.porChave[Kb] = Mb; Fb = true; }
+else if (Cb === "cob.tipo" || Cb === "cob.incl") { var Nb = Bb.envoltorio = Bb.envoltorio || f(w.envoltorio); Nb.cobertura = Nb.cobertura || { tipo: "sem" }; if (Cb === "cob.tipo") Nb.cobertura.tipo = Eb; else Nb.cobertura.inclinacaoPct = c(Eb, null); Fb = true; }
+else if (Cb === "vento.face") Bb.vento.faces[Ab.getAttribute("data-ml-f")] = Eb;
+else if (Cb === "vento.local") Bb.vento.local = Eb;
+else if (/^esc\./.test(Cb)) { var Ob = Bb.escadas[Db]; if (Ob) Ob[Cb.slice(4)] = Eb; }
+else if (/^vento\./.test(Cb)) Bb.vento[Cb.slice(6)] = Eb;
+else if (Cb === "otimizar") Bb.otimizar = Eb;
+else if (Cb === "ligAutoModo") { if (a.MetalLigAutoUI) MetalLigAutoUI.definir("aposCalculo", Eb === "sugerir" ? "sugerir" : "ajustar"); return; }
+z();
+if (Cb === "face.tipo" || Cb === "face.h" || Cb === "cob.tipo") { try { Ka(); } catch (Pb) { i("Fechamento no modelo: " + (Pb && Pb.message ? Pb.message : Pb), "erro", 8000); } }
+if (Fb) ba(); else ta();
+}
+function ta() { _.forEach(function (Ab) { var Bb = b.querySelector('[data-ml-resumo="' + Ab.n + '"]'); if (Bb) Bb.textContent = $(Ab.n); }); }
+function ua(Ab, Bb, Cb) {
+var Db = A();
+if (Ab === "fechar") return Z();
+if (Ab === "janela-destacar") return W();
+if (Ab === "janela-voltar") return X();
+if (Ab === "galpao") { Z(); if (a.MetalCalcUI) MetalCalcUI.abrir(); return; }
+if (Ab === "passo") { x.modo = "passos"; x.passo = Math.max(1, Math.min(3, +Bb)); ba(); return; }
+if (Ab === "resultado") { x.modo = x.r ? "resultado" : "passos"; ba(); return; }
+if (Ab === "basePadrao") { Db.apoios.basePadrao = Bb; delete Db.apoios.padraoNovo; z(); ba(); return; }
+if (Ab === "vigaPilarX" || Ab === "vigaPilarY" || Ab === "vigaViga") { Db.ligacoes[Ab] = Bb; if (Ab !== "vigaViga") delete Db.ligacoes.padraoNovo; z(); ba(); return; }
+if (Ab === "rigidezLig") { Db.ligacoes.rigidez = Bb === "sim" ? "sim" : "nao"; z(); ba(); return; }
+if (Ab === "selecionar") { cb(String(Bb || "").split(",").filter(Boolean)); return; }
+if (Ab === "area-niveis") {
+if (!x.G) O(); if (!x.G) { i("Nenhuma estrutura lida para achar os níveis.", "aviso"); return; }
+var Eb = k().areasPorNivel(x.G); if (!Eb.length) { i("Nenhuma viga horizontal para formar um piso.", "aviso"); return; }
+Eb.forEach(function (Yb) { if (!Db.areas.some(function (Zb) { return Zb.id === Yb.id; })) Db.areas.push({ id: Yb.id, nome: Yb.nome, cota: Yb.cota, poligono: Yb.poligono, vigas: Yb.vigas, g: "", gCategoria: "G-geral", uso: "", direcao: "auto" }); });
+z(); ba(); i(Eb.length + " piso(s) — escolha o revestimento e o uso de cada um.", "ok", 4000); return;
+}
+if (Ab === "area-sel") {
+if (!x.G) O(); var Fb = M(); var Gb = x.G ? k().areaDasVigas(x.G, Fb, "Área " + (Db.areas.length + 1)) : null;
+if (!Gb) { i("Selecione no modelo as vigas (horizontais) da área.", "aviso", 5000); return; }
+Gb.g = ""; Gb.gCategoria = "G-geral"; Gb.uso = ""; Gb.direcao = "auto"; Db.areas.push(Gb); z(); ba(); return;
+}
+if (Ab === "area-tirar") { Db.areas.splice(+Bb, 1); z(); ba(); return; }
+if (Ab === "pt-add") {
+var Hb = M(); if (Hb.length !== 1) { i("Selecione UMA peça no modelo para receber a carga.", "aviso", 5000); return; }
+var Ib = (x.ptF || [0, 0, 0]).slice(); if (!Ib.some(function (Yb) { return Yb; })) { i("Informe a força (Fy negativa = para baixo).", "aviso"); return; }
+var Jb = null; try { var Kb = F().filter(function (Yb) { return String(Yb.id) === String(Hb[0]); })[0], Lb = Kb && a.MetalCriar ? MetalCriar.linhaAtual(Kb) : null;
+if (Lb) { var Mb = [Lb.b[0] - Lb.a[0], Lb.b[1] - Lb.a[1], Lb.b[2] - Lb.a[2]], Nb = Math.sqrt(Mb[0] * Mb[0] + Mb[1] * Mb[1] + Mb[2] * Mb[2]), Ob = x.ptS == null ? Nb / 2 : Math.max(0, Math.min(Nb, x.ptS)); if (Nb > 0) Jb = [0, 1, 2].map(function (Yb) { return Math.round((Lb.a[Yb] + Mb[Yb] * Ob / Nb) * 1e6) / 1e6; }); } } catch (Yb) { Jb = null; }
+var Pb = null; try { var Qb = F().filter(function (Yb) { return String(Yb.id) === String(Hb[0]); })[0], Rb = Qb && a.MetalCriar ? MetalCriar.linhaAtual(Qb) : null; if (Rb) Pb = { a: Rb.a.map(function (Yb) { return Math.round(Yb * 1e6) / 1e6; }), b: Rb.b.map(function (Yb) { return Math.round(Yb * 1e6) / 1e6; }) }; } catch (Yb) { Pb = null; }
+Db.pontuais.push({ nome: "Carga " + (Db.pontuais.length + 1), peca: Hb[0], s: x.ptS, P: Jb, ref: Pb, F: Ib, caso: x.ptCaso === "Q" ? "Q" : "G" }); z(); ba(); return;
+}
+if (Ab === "pt-tirar") { Db.pontuais.splice(+Bb, 1); z(); ba(); return; }
+if (Ab === "vento-localizar") return la();
+if (Ab === "esc-achar") {
+if (!x.G) O(); var Sb = x.G && k().escadas ? k().escadas(F(), x.G) : [];
+if (!Sb.length) { i("Nenhuma escada no modelo (longarinas aos pares, paralelas).", "aviso", 5000); return; }
+Db.escadas = Sb.map(function (Yb) { var Zb = e(Db.escadas).filter(function (_b) { return _b.pecas && _b.pecas.join() === Yb.pecas.join(); })[0]; return { id: Yb.id, nome: Yb.nome, pecas: Yb.pecas, largura: Yb.largura, g: Zb ? Zb.g : Yb.g, gCategoria: "G-industrializado", uso: Zb ? Zb.uso : "passarela-sem-publico", kgDegraus: Yb.kgDegraus, nDegraus: Yb.nDegraus }; });
+z(); ba(); i(Sb.length + " escada(s): degraus pelo peso das chapas do modelo; confira o uso.", "ok", 5000); return;
+}
+if (Ab === "esc-tirar") { Db.escadas.splice(+Bb, 1); z(); ba(); return; }
+if (Ab === "calcular") return hb();
+if (Ab === "apoio-tirar") { var Tb = Db.apoios.extras || {}; x.pilhaApoios = x.pilhaApoios || []; x.pilhaApoios.push(f(Tb)); if (Bb === "*") Db.apoios.extras = {}; else delete Tb[Bb]; z(); O(); ba(); return; }
+if (Ab === "apoio-desfazer") { Oa(); return; }
+if (Ab === "faces-abertas") { va(); return; }
+if (Ab === "faces-escolher") { if (Db.envoltorio) delete Db.envoltorio.todasAbertas; z(); O(); ba(); return; }
+if (Ab === "todas-pecas") { Db.portico = null; z(); O(); ba(); return; }
+if (Ab === "situacao") { Db.envoltorio = Db.envoltorio || f(w.envoltorio); Db.envoltorio.situacao = Bb === "interna" ? "interna" : "livre"; z(); ba(); return; }
+if (Ab === "solucao") return Aa(Bb, Cb);
+if (Ab === "mostrar3d") return Ia(Cb);
+if (Ab === "resolver") return Ca(Cb);
+if (Ab === "resolver-cancelar") { if (x.resolver) x.resolver.cancelado = true; x.resolver = null; ba(); return; }
+if (Ab === "resolver-aplicar") { var Ub = x.resolver, Vb = Ub && e(Ub.solucoes).filter(function (Yb) { return Yb.id === Bb; })[0]; if (!Vb) return; x.resolver = null; return Ea(Vb); }
+if (Ab === "sol-desfazer") return Ha();
+if (Ab === "pranchas") return Ua();
+if (Ab === "pranchas-voltar") { x.modo = "pranchas"; ba(); return; }
+if (Ab === "prancha-ver") { x.folha = +Bb || 0; x.modo = "folha"; ba(); return; }
+if (Ab === "folha-nav") { var Wb = x.pranchas ? x.pranchas.folhas.length : 1; x.folha = ((x.folha || 0) + (+Bb || 0) + Wb) % Wb; ba(); return; }
+if (Ab === "pranchas-imprimir") return Za();
+if (Ab === "pranchas-svg") return $a();
+if (Ab === "pranchas-dxf") return ab();
+if (Ab === "pranchas-dwg") return bb();
+if (Ab === "aplicar") return lb();
+if (Ab === "ligdim-modelo") { if (L()) return; var Xb = a.MetalPorticosUI; if (Xb && Xb.atualizarLigacoes) { Xb.atualizarLigacoes(x.r); x.convergirLig = 3; } else i("A biblioteca de pórticos não carregou.", "aviso"); return; }
+if (Ab === "corrigir") return jb();
+if (Ab === "ver3d") return ob();
+if (Ab === "memorial") return ub();
+if (Ab === "memorial-docx") return xb();
+if (Ab === "nativ") return ra();
+if (Ab === "cype") return yb();
+}
+function va() {
+var Ab = A(), Bb = n(); O(); if (!Bb || !x.env) return;
+var Cb = Ab.envoltorio = Ab.envoltorio || f(w.envoltorio); Cb.porChave = Cb.porChave || {};
+var Db = Bb.casarFechamentos(x.env, Cb), Eb = 0;
+x.env.faces.forEach(function (Fb) { if (Db.semEscolha.indexOf(Fb.id) >= 0) { Cb.porChave[Bb.chaveFace(Fb)] = { tipo: "aberta" }; Eb++; } });
+z(); try { Ka(); } catch (Fb) {} ba(); i(Eb ? Eb + " face(s) sem escolha marcada(s) como ABERTAS." : "Todas as faces já têm fechamento.", "ok", 5000);
+}
+var wa = { "engastar-bases": true, "ligacoes-rigidas": true, "completar-x": "Completar o X (diagonal do outro sentido)", "completar-x-todos": "Completar o X em todos os planos", "trocar-diagonais": "Trocar a barra redonda por cantoneira/tubo", contraventar: "Gerar o contraventamento (X nos planos que se movem)", "contraventar-plano": "Gerar o X no plano do piso",
+ligar: "Ligar as peças soltas (a ponta vai à peça mais perto)", base: "Apoiar os cantos numa parede/estrutura existente", "aco-estrutura": true, "vento-local": true, interna: true, "faces-abertas": true, "rever-envoltorio": true, "informar-fck": true };
+function xa(Ab) {
+var Bb = Ab && Ab.getAttribute ? String(Ab.getAttribute("data-ml-p") == null ? "" : Ab.getAttribute("data-ml-p")) : "";
+if (/^x:/.test(Bb)) return (x.probExtra || {})[Bb.slice(2)] || null;
+return Bb !== "" && x.r ? e(x.r.problemas)[+Bb] || null : null;
+}
+function ya(Ab, Bb, Cb) {
+x.probExtra = x.probExtra || {}; x.probExtra[Ab] = Bb;
+if (!q()) return '<div class="ml-prob" ' + (Cb || "") + "><p><b>" + d(Bb.texto || Bb.titulo) + "</b></p></div>";
+return q().html(Bb, { pre: "ml", indice: "x:" + Ab, acoes: wa, attrs: Cb || "" });
+}
+function za(Ab) {
+var Bb = e(Ab).filter(function (Cb) { return Cb.tipo === "engastada"; }).map(function (Cb) { return Cb.peca; });
+return ya("sem-fck", { tipo: "sem-fck", gravidade: "aviso", titulo: "Falta o fck da fundação", texto: "Com a base engastada, os chumbadores da placa ancoram no concreto da fundação. Sem o fck do concreto a ancoragem não é verificada e as placas de base ficam A CONFIRMAR.",
+pecas: Bb, solucoes: [{ id: "informar-fck", texto: "Informar o fck da fundação" }] }, 'data-ml="sem-fck"');
+}
+function Aa(Ab, Bb) {
+var Cb = A(), Db = xa(Bb);
+var Eb = Db && e(Db.solucoes).filter(function (Gb) { return Gb.id === Ab; })[0];
+if (Eb && (Eb.novas || Eb.trocas || (p() && p().estadoDe(Eb)))) return Ea(Eb);
+if (Ab === "engastar-bases") { Cb.apoios.basePadrao = "engastada"; delete Cb.apoios.padraoNovo; z(); return hb(); }
+if (Ab === "ligacoes-rigidas") { Cb.ligacoes.vigaPilarX = "rigida"; Cb.ligacoes.vigaPilarY = "rigida"; delete Cb.ligacoes.padraoNovo; z(); return hb(); }
+if (Ab === "aco-estrutura") { Cb.acoEstrutura = "ASTM A572 Gr.50"; z(); i("Peças de aço da aba Estrutura: ASTM A572 Gr.50 (fy 345 MPa) — o padrão de pilar e viga da Metálica. Vai para as decisões do memorial.", "ok", 6000); if (x.modo === "passos") { O(); ba(); return; } return hb(); }
+if (Ab === "interna") { Cb.envoltorio = Cb.envoltorio || f(w.envoltorio); Cb.envoltorio.situacao = "interna"; z(); return hb(); }
+if (Ab === "vento-local") { x.modo = "passos"; x.passo = 1; ba(); setTimeout(function () { var Gb = b.querySelector('#ml-veu [data-ml-campo="vento.local"]'); if (Gb) { Gb.scrollIntoView({ block: "center" }); Gb.focus(); } }, 60); return; }
+if (Ab === "ajustar-topos") { var Fb = a.MetalLigSugUI && MetalLigSugUI.ajustarTopos ? MetalLigSugUI.ajustarTopos(Ja()) : false; if (Fb) { x.ajustesFeitos = true; ba(); } return; }
+if (Ab === "contraventar" || Ab === "contraventar-plano") return La(Ab === "contraventar-plano");
+if (Ab === "ligar") return Ma(Db ? e(Db.pecas) : []);
+if (Ab === "base") return Na(Db ? e(Db.pecas) : []);
+if (Ab === "faces-abertas") { va(); return hb(); }
+if (Ab === "informar-fck") { x.modo = "passos"; x.passo = 1; ba(); if (q()) q().irPara('[data-ml-campo="fckFundacao"]', R()); return; }
+if (Ab === "lig-todos") { if (a.MetalLigSugUI && MetalLigSugUI.lote) MetalLigSugUI.lote(); return; }
+if (Ab === "lig-tipos") { if (a.MetalLigSugUI && MetalLigSugUI.tipos) MetalLigSugUI.tipos(); return; }
+if (Ab === "recalcular") { x.modo = "passos"; x.passo = 3; ba(); return; }
+if (Ab === "rever-envoltorio") { x.modo = "passos"; x.passo = 1; ba(); setTimeout(function () { var Gb = b.querySelector('#ml-veu [data-ml="faces"]'); if (Gb) Gb.scrollIntoView({ block: "start" }); }, 60); return; }
+}
+var Ba = 45000;
+function Ca(Ab) {
+if (!sb("resolver o problema")) return;
+var Bb = p(), Cb = l(), Db = x.r, Eb = Ab ? +Ab.getAttribute("data-ml-p") : 0, Fb = Db && e(Db.problemas)[Eb];
+if (!Bb || !Cb || !Fb) { i("O Resolver não carregou (js/acoresolverlivre.js).", "erro"); return; }
+if (L()) return;
+var Gb = e(Fb.solucoes).filter(function (Jb) { return Bb.TESTAVEIS[Jb.id]; });
+if (!Gb.length) { i("Nenhuma solução deste problema tem teste automático.", "aviso"); return; }
+var Hb = x.resolver = { r: Db, kP: Eb, solucoes: Gb, ent: P(), testes: [], i: 0, t0: Date.now(), rodando: true, cancelado: false };
+ba();
+function Ib() {
+if (x.resolver !== Hb || Hb.cancelado) return;
+if (Hb.i >= Gb.length) { var Jb = Bb.escolher(Hb.testes); Hb.proposta = Jb.proposta; Hb.porque = Jb.porque; Hb.rodando = false; ba(); j(Hb.proposta ? "Resolver: proposta pronta — confira e aplique (nada foi mudado)." : "Resolver: nenhuma solução fecha a análise."); return; }
+var Kb = Gb[Hb.i];
+if (Date.now() - Hb.t0 > Ba) Hb.testes.push({ id: Kb.id, texto: Kb.texto, muda: Kb.muda, massa: Kb.massa, fecha: false, naoTestada: true, motivo: "não testada: passou do limite de " + Math.round(Ba / 1000) + " s" });
+else { try { Hb.testes.push(Bb.testar(Hb.ent, Kb)); } catch (Lb) { Hb.testes.push({ id: Kb.id, texto: Kb.texto, fecha: false, motivo: "erro: " + (Lb && Lb.message) }); } }
+Hb.i++; ba(); setTimeout(Ib, 30);
+}
+setTimeout(Ib, 40);
+}
+function Da(Ab) {
+var Bb = '<div class="ml-card" data-ml="resolver" style="margin-top:10px;border-color:var(--ml-aco)"><h4 style="margin:0 0 6px">Resolver o problema</h4>';
+if (Ab.rodando) {
+var Cb = Ab.solucoes[Ab.i];
+Bb += '<p class="ml-nota" data-ml="resolver-progresso">Testando ' + Math.min(Ab.i + 1, Ab.solucoes.length) + " de " + Ab.solucoes.length + (Cb ? ": " + d(Cb.texto.split(":")[0]) : "") + "… (o cálculo inteiro numa cópia do modelo; nada é gravado)</p>" +
+'<button class="ml-bt mini" data-ml-acao="resolver-cancelar">Cancelar</button></div>';
+return Bb;
+}
+var Db = Ab.proposta ? e(Ab.solucoes).filter(function (Fb) { return Fb.id === Ab.proposta; })[0] : null, Eb = Db ? Ab.testes.filter(function (Fb) { return Fb.id === Db.id; })[0] : null;
+if (Db) {
+Bb += '<p data-ml="resolver-proposta"><b>Proposta: ' + d(Db.texto) + '</b></p><ul class="ml-l"><li>O que muda: ' + d(Db.muda || "") + "</li>" +
+(e(Db.novas).length ? "<li>Peças criadas: " + Db.novas.length + " (" + d(Db.novas[0].cat || "") + ")</li>" : "") +
+(e(Db.trocas).length ? "<li>Peças trocadas: " + d(Db.trocas.map(function (Fb) { return Fb.membro + " " + Fb.de + " → " + Fb.para; }).join("; ")) + "</li>" : "") +
+"<li>Aço a mais: " + g(Eb ? Eb.massa : Db.massa, 1) + " kg (perfis)</li>" + (Eb && Eb.efeito ? '<li class="ml-aviso" data-ml="resolver-efeito">Efeito: ' + d(Eb.efeito) + "</li>" : "") +
+(Eb ? "<li>Recalculada: a análise fecha — " + (Eb.aprovado ? "barras aprovadas" : (Eb.falhas || 0) + " verificação(ões) ainda não atende(m) (ajuste os perfis depois)") + "</li>" : "") + "</ul>" +
+'<p class="ml-nota">' + d(Ab.porque || "") + "</p>" +
+'<div class="ml-lin"><button class="ml-bt pri" data-ml-acao="resolver-aplicar" data-ml-v="' + d(Db.id) + '">Aplicar</button> <button class="ml-bt" data-ml-acao="resolver-cancelar">Cancelar</button></div>';
+} else Bb += '<p class="ml-aviso" data-ml="resolver-nenhuma"><b>Nenhuma solução automática fecha a análise.</b> ' + d(Ab.porque || "") + "</p>" + '<button class="ml-bt mini" data-ml-acao="resolver-cancelar">Fechar</button>';
+Bb += '<table class="ml-t" data-ml="resolver-testes" style="margin-top:8px"><thead><tr><th>Solução testada</th><th>Análise</th><th>Aço a mais</th><th></th></tr></thead><tbody>' + Ab.testes.map(function (Fb) {
+return "<tr><td>" + d(String(Fb.texto || Fb.id).split(" — ")[0].split(":")[0]) + (Fb.efeito ? '<br><span class="ml-nota">global — ' + d(Fb.efeito) + "</span>" : "") + "</td><td>" + (Fb.fecha ? '<span style="color:var(--ml-ok)">fecha' + (Fb.aprovado ? ", aprovada" : ", " + (Fb.falhas || 0) + " falha(s)") + "</span>" : '<span class="ml-aviso">' + d(Fb.naoTestada || Fb.inconsistente ? Fb.motivo : "não fecha") + "</span>") + '</td><td class="n">' + (Fb.fecha ? g(Fb.massa, 1) + " kg" : "—") + "</td><td>" +
+(Fb.fecha && Fb.id !== Ab.proposta ? '<button class="ml-bt mini" data-ml-acao="resolver-aplicar" data-ml-v="' + d(Fb.id) + '">Aplicar esta</button>' : "") + "</td></tr>";
+}).join("") + "</tbody></table></div>";
+return Bb;
+}
+function Ea(Ab) {
+var Bb = p(), Cb = m(), Db = A(); if (!Bb || !Ab) return;
+if (L()) return;
+var Eb = Bb.estadoDe(Ab);
+if (Eb) {
+var Fb = [];
+function muda(Hb, Ib, Jb, Kb) {
+var Lb = Object.prototype.hasOwnProperty.call(Db[Hb], Ib);
+Fb.push({ o: Hb, k: Ib, tinha: Lb, antes: Lb ? Fa(Db[Hb][Ib]) : undefined, pos: Kb ? undefined : Fa(Jb), apagou: !!Kb });
+if (Kb) delete Db[Hb][Ib]; else Db[Hb][Ib] = Jb;
+}
+if (Eb.basePadrao) { muda("apoios", "basePadrao", Eb.basePadrao); muda("apoios", "padraoNovo", null, true); }
+if (Eb.vigaPilar) { muda("ligacoes", "padraoNovo", null, true); muda("ligacoes", "vigaPilar", Eb.vigaPilar); muda("ligacoes", "vigaPilarX", Eb.vigaPilar); muda("ligacoes", "vigaPilarY", Eb.vigaPilar); }
+x.pilhaSol = x.pilhaSol || []; x.pilhaSol.push({ campos: Fb, texto: Ab.texto });
+z(); i("Aplicado: " + (Ab.muda || Ab.texto) + " — \"Desfazer a solução\" no resultado volta como estava. Calculando…", "ok", 8000);
+return hb();
+}
+if (!Cb || !Cb.enviar) { i("O editor do modelo não está aberto.", "erro"); return; }
+var Gb = Bb.opsModelo(Ab, F(), function () { return Cb.novoId(); });
+if (!Gb.lote) { i("Nada a aplicar" + (Gb.erros.length ? ": " + Gb.erros.join("; ") : "."), "aviso", 8000); return; }
+if (!Cb.enviar(Gb.lote)) { i("O editor recusou a solução.", "erro"); return; }
+i("Aplicado: " + (Ab.muda || Ab.texto) + (Gb.erros.length ? " (não feito: " + Gb.erros.join("; ") + ")" : "") + " — Ctrl+Z desfaz. Calculando…", "ok", 9000);
+setTimeout(hb, 300);
+}
+function Fa(Ab) { return Ab === undefined ? undefined : JSON.parse(JSON.stringify(Ab)); }
+function Ga(Ab, Bb) {
+var Cb = [];
+Bb.slice().reverse().forEach(function (Db) {
+var Eb = Ab[Db.o] = Ab[Db.o] || {}, Fb = Object.prototype.hasOwnProperty.call(Eb, Db.k);
+var Gb = Db.apagou ? !Fb : (Fb && JSON.stringify(Eb[Db.k]) === JSON.stringify(Db.pos));
+if (!Gb) { if (Cb.indexOf(Db.k) < 0) Cb.push(Db.k); return; }
+if (Db.tinha) Eb[Db.k] = Fa(Db.antes); else delete Eb[Db.k];
+});
+return Cb;
+}
+function Ha() {
+var Ab = A(), Bb = x.pilhaSol || []; if (!Bb.length) return false;
+var Cb = Bb.pop(), Db = [];
+if (Cb.campos) Db = Ga(Ab, Cb.campos);
+else { Ab.apoios = Cb.apoios; Ab.ligacoes = Cb.ligacoes; }
+z(); i("Desfeito: " + Cb.texto.split(" (")[0] + "." + (Db.length ? " Mantido o que você mudou depois: " + Db.join(", ") + "." : ""), "ok", 6000); hb(); return true;
+}
+function Ia(Ab) {
+var Bb = xa(Ab); if (!Bb) return;
+var Cb = q() ? q().pecasDe(Bb) : e(Bb.pecas).map(String);
+if (!Cb.length) { i("Este problema não aponta peças no modelo.", "aviso"); return; }
+var Db = Cb.map(function (Gb) { return "edit:" + Gb; }), Eb = false;
+try { if (a.BIM && BIM.selecionar) { BIM.selecionar(Db, "trocar"); Eb = true; } } catch (Gb) {}
+var Fb = false; try { if (a.BIM && BIM.enquadrarUids) Fb = !!BIM.enquadrarUids(Db); } catch (Gb) {}
+x.ultimoMostrar = { ids: Cb, no: Bb.no || null, selecionou: Eb, enquadrou: Fb };
+if (!Eb && !Fb) { i("O 3D não está disponível aqui.", "aviso"); return; }
+Z();
+i(Cb.length + " peça(s) do problema selecionada(s)" + (Bb.no ? " (nó " + Bb.no + ")" : "") + (Fb ? " e enquadrada(s)" : "") + ". Reabra \"Calcular a estrutura desenhada\" para voltar ao resultado.", "ok", 8000);
+}
+function Ja() {
+if (x.ajustesFeitos) return [];
+var Ab = [], Bb = {};
+var Cb = {}; Ta().forEach(function (Db) { if (Db && Db.id != null) Cb[String(Db.id)] = Db; });
+e(x.ultimasLigacoes).concat(a.MetalLigSugUI && MetalLigSugUI.ajustesCota ? MetalLigSugUI.ajustesCota() : []).forEach(function (Db) {
+var Eb = Db && (Db.ajusteCota || (Db.fundacao != null && Db.deslocTopoNovo != null ? Db : null)); if (!Eb || Bb[Eb.fundacao]) return;
+var Fb = Cb[String(Eb.fundacao)]; if (Fb && Math.abs(c(Fb.deslocTopo, 0) - c(Eb.deslocTopoNovo, 0)) < 1e-4) return;
+Bb[Eb.fundacao] = true; Ab.push(Eb);
+});
+return Ab;
+}
+function Ka() {
+var Ab = m(), Bb = n(), Cb = a.AcoVedacao; if (!Ab || !Bb || !Cb || !Ab.enviar) return null;
+O(); if (!x.G || !x.env) return null;
+var Db = A(), Eb = Bb.casarFechamentos(x.env, Db.envoltorio || w.envoltorio), Fb = {}, Gb = {};
+F().forEach(function (Pb) { if (Pb && Pb.id != null) Fb[String(Pb.id)] = Pb; });
+e(x.lido && x.lido.pecas).forEach(function (Pb) { Gb[String(Pb.id)] = c(Pb.alt, 0); });
+var Hb = {};
+x.env.faces.forEach(function (Pb) {
+var Qb = 0, Rb = Math.abs(c(Pb.normal[0], 0)), Sb = Math.abs(c(Pb.normal[1], 0));
+e(Pb.pilares).forEach(function (Tb) { var Ub = Fb[String(Tb)]; if (Ub) Qb = Math.max(Qb, (Rb * c(Ub.comprimento, 0) + Sb * c(Ub.espessura, 0)) / 2); });
+Hb[Pb.id] = Qb > 0 ? Qb : 0.10;
+});
+var Ib = 0; e(x.env.cobertura && x.env.cobertura.vigas).forEach(function (Pb) { Ib = Math.max(Ib, c(Gb[String(Pb)], 0) / 2); });
+var Jb = Cb.estrutura(x.env, Eb, { membros: x.G.membros, afastamento: Hb, apoio: Ib || 0.10 });
+var Kb = F().filter(function (Pb) { return Pb && Pb.tipo === "vedacao" && Pb.vedacaoDe === "livre"; });
+var Lb = Kb.map(function (Pb) { return { op: "apagar", id: Pb.id }; }), Mb = [];
+e(Jb.pecas).forEach(function (Pb) { var Qb = Cb.caixa(Pb); if (Qb.erro) { Mb.push(Pb.nome + ": " + Qb.erro); return; } Qb.vedacaoDe = "livre"; Lb.push({ op: "criar", id: String(Ab.novoId()), caixa: Qb }); });
+x.vedacao = { pecas: Jb.pecas.length - Mb.length, quantidades: Jb.quantidades, avisos: e(Jb.avisos).concat(Mb) };
+if (!Lb.length) return x.vedacao;
+if (!Ab.enviar({ op: "lote", id: String(Ab.novoId()), origem: "metal-calc-livre-vedacao", pedido: "Fechamento da estrutura desenhada (" + x.vedacao.pecas + " peças)", ops: Lb })) { i("O editor recusou as peças do fechamento.", "erro"); return x.vedacao; }
+var Nb = Jb.quantidades, Ob = [];
+if (Nb.cobertura.area > 0) Ob.push("cobertura " + g(Nb.cobertura.area, 1) + " m²");
+if (Nb.fechamento.area > 0) Ob.push("fechamento " + g(Nb.fechamento.area, 1) + " m²");
+if (Nb.paredes.area > 0) Ob.push("alvenaria " + g(Nb.paredes.area, 1) + " m²");
+j(x.vedacao.pecas ? "Fechamento no modelo: " + x.vedacao.pecas + " peça(s) — " + Ob.join(", ") + ". Ctrl+Z desfaz." : "Fechamento no modelo: nenhuma face fechada nem cobertura — as peças anteriores saíram. Ctrl+Z desfaz.");
+return x.vedacao;
+}
+function La(Ab) {
+var Bb = m(), Cb = n(), Db = a.MetalCriar; if (!Bb || !Cb || !Db) return;
+O(); if (!x.G || !x.env) { i("Não deu para ler a estrutura para gerar o contraventamento.", "aviso"); return; }
+var Eb = Cb.contraventar(x.G, x.env); if (Ab) Eb = Eb.filter(function (Kb) { return Math.abs(Kb.a[1] - Kb.b[1]) < 1e-6; });
+var Fb = [], Gb = [], Hb = 'BR 5/8" (D 15,88 mm) Gerdau', Ib = Db.perfilCat && Db.perfilCat(Hb) ? Hb : ((Db.FERRAMENTAS && Db.FERRAMENTAS.diagonal && Db.FERRAMENTAS.diagonal.perfil) || "L51X51X4.8");
+Eb.forEach(function (Kb) { var Lb = Db.barra(Kb.a, Kb.b, { ferr: "diagonal", cat: Ib }); if (Lb && !Lb.erro) Fb.push({ op: "criar", id: String(Bb.novoId()), caixa: Lb }); else Gb.push(Lb && Lb.erro); });
+if (!Fb.length) { i("Nenhum plano para contraventar automaticamente" + (x.env.tipo === "plano" ? ": o pórtico é plano — fora do plano dele só engastando as bases" : "") + ".", "aviso", 8000); return; }
+if (!Bb.enviar({ op: "lote", id: String(Bb.novoId()), origem: "metal-calc-livre-contravento", ops: Fb })) { i("O editor recusou o contraventamento.", "erro"); return; }
+var Jb = []; Eb.forEach(function (Kb) { if (Jb.indexOf(Kb.plano) < 0) Jb.push(Kb.plano); });
+i(Fb.length + " diagonais " + (Ib === Hb ? "de barra redonda 5/8\" em X (só tração)" : Ib.replace(/X/g, " × ")) + " em " + Jb.join("; ") + " — Ctrl+Z desfaz; o cálculo confere (e o perfil mais leve acha outra se precisar). Calculando…", "ok", 8000);
+setTimeout(hb, 300);
+}
+function Ma(Ab) {
+var Bb = m(), Cb = n(), Db = a.MetalCriar; if (!Bb || !Cb || !Db) return;
+O(); if (!x.G) return;
+var Eb = Cb.ligarSoltas(x.G, Ab), Fb = {}; F().forEach(function (Ib) { Fb[String(Ib.id)] = Ib; });
+var Gb = [], Hb = Eb.semAlvo.slice();
+Eb.linhas.forEach(function (Ib) {
+var Jb = Fb[Ib.peca]; if (!Jb || Jb.tipo !== "metal") { Hb.push(Ib.peca); return; }
+var Kb = Db.linhaAtual(Jb), Lb = Db.barra(Ib.a, Ib.b, { ferr: Kb.ferr || "viga", perfil: Jb.metal.perfil, giro: Kb.giro, just: Kb.just, lado: Kb.lado, espelhar: Kb.espelhar, papel: Jb.metal.papel, ifc: Jb.ifc, aco: Jb.metal.aco, nivel: Kb.nivel });
+if (Lb && !Lb.erro) Gb.push(Db.opAjustar(Ib.peca, Lb)); else Hb.push(Ib.peca);
+});
+if (Gb.length && !Bb.enviar({ op: "lote", id: String(Bb.novoId()), origem: "metal-calc-livre-ligar", ops: Gb })) { i("O editor recusou a ligação das peças soltas.", "erro"); return; }
+i((Gb.length ? Gb.length + " peça(s) ligada(s): a ponta foi até a peça mais perto (" + Eb.linhas.map(function (Ib) { return g(Ib.d * 100, 0) + " cm"; }).join(", ") + ") — Ctrl+Z desfaz." : "") + (Hb.length ? " Sem peça a até 1 m: " + Hb.join(", ") + " — encoste à mão ou apague." : ""), Gb.length ? "ok" : "aviso", 9000);
+if (Gb.length) setTimeout(hb, 300);
+}
+function Na(Ab) {
+O(); var Bb = x.G, Cb = A(), Db = x.env; if (!Bb) return;
+var Eb = Cb.apoios.extras = Cb.apoios.extras || {}, Fb = f(Eb), Gb = 0, Hb = n();
+(Hb && Hb.cantosApoio ? Hb.cantosApoio(Bb, Db, Ab) : []).forEach(function (Ib) { if (Eb[Ib.chave] !== "fixo") { Eb[Ib.chave] = "fixo"; Gb++; } });
+if (!Gb) { i("Nenhum vértice do contorno sem peça passando para apoiar — marque o apoio na ponta certa ou desça um pilar.", "aviso", 9000); return; }
+x.pilhaApoios = x.pilhaApoios || []; x.pilhaApoios.push(Fb); z();
+i(Gb + " canto(s) do contorno apoiado(s) (apoio fixo: parede ou estrutura existente — declarado pelo engenheiro; lista no passo 1, Ctrl+Z desfaz).", "ok", 9000);
+hb();
+}
+function Oa() {
+var Ab = A(), Bb = x.pilhaApoios || []; if (!Bb.length) return false;
+Ab.apoios.extras = Bb.pop(); z(); i("Apoios declarados desfeitos (o último \"Apoiar os cantos\").", "ok", 6000); if (x.modo === "resultado") hb(); else { O(); ba(); } return true;
+}
+function Pa() {
+var Ab = A(), Bb = (Ab.apoios && Ab.apoios.extras) || {}, Cb = Object.keys(Bb); if (!Cb.length) return "";
+var Db = x.G, Eb = {}; if (Db) Db.membros.forEach(function (Fb) { [["ini", Fb.nos[0]], ["fim", Fb.nos[Fb.nos.length - 1]]].forEach(function (Gb) { var Hb = Db.noInfo[Gb[1]]; if (Hb) Eb[Fb.peca + ":" + Gb[0]] = { P: Hb.P, mid: Fb.id }; }); });
+return '<div class="ml-card" data-ml="apoios-declarados"><h4>Apoios declarados (parede ou estrutura existente)</h4><table class="ml-t"><thead><tr><th>Ponta</th><th>Posição (m)</th><th>Apoio</th><th></th></tr></thead><tbody>' + Cb.map(function (Fb) { var Gb = Eb[Fb]; return "<tr><td>" + d(Gb ? Gb.mid + (/:ini$/.test(Fb) ? " (início)" : " (fim)") : Fb) + '</td><td class="n">' + (Gb ? g(Gb.P[0], 2) + "; " + g(Gb.P[1], 2) + "; " + g(Gb.P[2], 2) : "—") + "</td><td>" + d(Bb[Fb]) + '</td><td><button class="ml-bt mini" data-ml-acao="apoio-tirar" data-ml-v="' + d(Fb) + '">Remover</button></td></tr>'; }).join("") + "</tbody></table>" +
+'<div class="ml-lin"><button class="ml-bt mini" data-ml-acao="apoio-tirar" data-ml-v="*">Remover todos</button>' + ((x.pilhaApoios || []).length ? '<button class="ml-bt mini" data-ml-acao="apoio-desfazer">Desfazer o último (Ctrl+Z)</button>' : "") + '<span class="ml-nota">Vão para as decisões do memorial: confirme na obra que a parede/estrutura recebe as reações.</span></div></div>';
+}
+function Qa() { var Ab = new Date(), Bb = function (Cb) { return (Cb < 10 ? "0" : "") + Cb; }; return Bb(Ab.getDate()) + "/" + Bb(Ab.getMonth() + 1) + "/" + Ab.getFullYear(); }
+function Ra() {
+var Ab = {}, Bb = null, Cb = u() || {}; try { if (a.Empresa && Empresa.dados) Ab = Empresa.dados() || {}; if (a.Empresa && Empresa.logo) Bb = Empresa.logo(); } catch (Fb) {}
+var Db = A().vento || {};
+var Eb = Sa(Cb, Ab);
+return { empresa: Ab && Ab.nome ? Ab : "", responsavel: Ab.responsavel || "", registro: Ab.crea || "", tituloProfissional: Ab.titulo || "", obra: Cb.nome || "", proprietario: Eb.cliente, contratante: Eb.cliente,
+local: Eb.local || Db.endereco || "", foto3d: a.BIM && a.BIM.fotoIso ? function (Fb) { return a.BIM.fotoIso(Fb); } : undefined, codigo: "EST-MET", revisao: "R00", data: Qa(), formato: "A1", logo: Bb, ligacoes: x.ultimasLigacoesCompletas || null, caixas: F(), fundacoes: Ta() };
+}
+function Sa(Ab, Bb) {
+Ab = Ab || {}; Bb = Bb || {};
+var Cb = String(Ab.clienteNome || Ab.cliente || "").trim();
+if (!Cb && Ab.clienteId) { try { var Db = Store.obter(Auth.empresaId(), "clientes", Ab.clienteId); Cb = String((Db && (Db.nome || Db.razaoSocial)) || "").trim(); } catch (Gb) { Cb = ""; } }
+var Eb = function (Gb) { return String(Gb || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+if (Cb && Bb.nome && Eb(Cb) === Eb(Bb.nome)) Cb = "";
+var Fb = String(Ab.local || "").trim() || [Ab.endereco, Ab.cidade].filter(Boolean).join(", ");
+return { cliente: Cb, local: Fb };
+}
+function Ta() { try { var Ab = a.BIM && BIM.editarEstado ? BIM.editarEstado().estado : null; return (Ab && Ab.fundacoes) || []; } catch (Bb) { return []; } }
+function Ua() {
+if (!sb("gerar as pranchas")) return;
+var Ab = x.r, Bb = o(); if (!Ab || !Ab.ok || !Bb) { i("As pranchas saem de um cálculo que fechou.", "aviso"); return; }
+if (L()) return;
+var Cb = []; try { if (a.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo) Cb = MetalLigSugUI.ligacoesComCalculo(Ab); } catch (Fb) { Cb = []; }
+x.ultimasLigacoesCompletas = Cb;
+var Db; try { Db = Bb.gerar(Ab, Ra()); } catch (Fb) { i("Pranchas: " + Fb.message, "erro", 9000); return; }
+if (!Db || !Db.ok || !e(Db.folhas).length) { i("Pranchas: " + ((Db && e(Db.avisos)[0]) || "nada gerado") + ".", "erro", 9000); return; }
+x.pranchas = Db; x.modo = "pranchas"; ba();
+var Eb = null; try { Eb = a.MetalFolhasBim ? a.MetalFolhasBim.enviar(Db, {}) : null; } catch (Fb) { Eb = null; }
+j("Pranchas da estrutura desenhada: " + Db.folhas.length + " folhas" + (Eb && Eb.cancelado ? " (as Folhas do BIM ficaram como estavam)." : Eb ? " (também em Navegador › Folhas)." : "."));
+}
+function Va(Ab) {
+Ab = String(Ab);
+if (/Nenhuma ligação dimensionada/.test(Ab)) return [{ id: "lig-todos", texto: "Ligar todos os nós (dimensiona as ligações do modelo)" }];
+if (/ligação\(ões\) que NÃO atende|Ligações: \d+ verificação/.test(Ab)) return [{ id: "lig-tipos", texto: "Ver as ligações que não atendem, por Tipo" }];
+if (/O cálculo não está aprovado|SEM vento|casos de vento/.test(Ab)) return [{ id: "recalcular", texto: "Voltar ao cálculo e refazê-lo" }];
+if (/Correntes de terça|Correntes das terças|Mãos-francesas|Sem perfil no resultado/.test(Ab)) return [{ id: "sem-acao", texto: "o diâmetro / perfil é definido no dimensionamento das peças secundárias; a folha sai com a pendência em vermelho" }];
+return [];
+}
+function Wa(Ab) {
+var Bb = q();
+if (!Bb) return '<div class="ml-card" data-ml="pranchas-avisos"><h4>Avisos</h4><ul class="ml-l">' + Ab.map(function (Db) { return '<li class="ml-aviso">' + d(Db) + "</li>"; }).join("") + "</ul></div>";
+function Cb(Db) {
+if (!Db) return false;
+if (Db.id === "lig-todos") return !!(a.MetalLigSugUI && MetalLigSugUI.lote);
+if (Db.id === "lig-tipos") return !!(a.MetalLigSugUI && MetalLigSugUI.tipos);
+return Db.id === "recalcular";
+}
+return '<div class="ml-card" data-ml="pranchas-avisos"><h4>Avisos das pranchas</h4>' + Ab.map(function (Db, Eb) {
+x.probExtra = x.probExtra || {};
+var Fb = { tipo: "prancha-aviso", gravidade: "aviso", titulo: String(Db), texto: "", solucoes: Va(Db) };
+x.probExtra["prancha" + Eb] = Fb;
+return Bb.html(Fb, { pre: "ml", indice: "x:prancha" + Eb, acoes: Cb, attrs: 'data-ml="prancha-aviso"' });
+}).join("") + "</div>";
+}
+function Xa() {
+var Ab = x.pranchas || { folhas: [], avisos: [] };
+var Bb = '<h3>Pranchas do projeto executivo — estrutura desenhada</h3><p class="ml-d">' + Ab.folhas.length + " folhas " + d((Ab.folhas[0] || {}).formato || "A1") + " no Padrão RA (carimbo RA). Abra uma folha, imprima em PDF ou baixe os desenhos (SVG, DXF com as penas por camada; DWG pelo DXF).</p>";
+if (e(Ab.avisos).length) Bb += Wa(Ab.avisos);
+Bb += '<div data-ml="pranchas" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">' + Ab.folhas.map(function (Cb, Db) {
+return '<div class="ml-card" style="margin:0;padding:8px" data-ml-folha="' + d(Cb.id) + '"><div style="background:#fff;border:1px solid var(--ml-linha);border-radius:8px;overflow:hidden;cursor:zoom-in;aspect-ratio:841/594" data-ml-acao="prancha-ver" data-ml-v="' + Db + '" title="Ver a folha grande">' + Cb.svg.replace("<svg ", '<svg style="width:100%;height:100%;display:block" ') + '</div><p style="margin:6px 2px 0"><b>' + d(Cb.numero) + "</b> — " + d(Cb.titulo) + '<br><span class="ml-nota">Escala ' + d(Cb.escala || "indicada") + "</span></p></div>";
+}).join("") + "</div>";
+return Bb;
+}
+function Ya() {
+var Ab = x.pranchas || { folhas: [] }, Bb = x.folha || 0, Cb = Ab.folhas[Bb];
+if (!Cb) return '<p class="ml-nota">Sem folha.</p>';
+return '<h3 style="margin-bottom:8px">' + d(Cb.numero + " — " + Cb.titulo) + ' <span class="ml-nota">folha ' + (Bb + 1) + " de " + Ab.folhas.length + " · escala " + d(Cb.escala || "indicada") + '</span></h3><div data-ml="folha" style="background:#fff;border-radius:8px;overflow:hidden">' + Cb.svg.replace("<svg ", '<svg style="width:100%;height:auto;display:block" ') + "</div>";
+}
+function Za() {
+var Ab = x.pranchas; if (!Ab) return;
+if (!sb("imprimir as pranchas")) return;
+var Bb = Ab.folhas[0] || {}, Cb = { A0: [1189, 841], A1: [841, 594], A2: [594, 420], A3: [420, 297] }[Bb.formato || "A1"] || [841, 594];
+var Db = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pranchas — estrutura metálica — ' + d((u() || {}).nome || "") + "</title><style>@page{size:" + Cb[0] + "mm " + Cb[1] + "mm;margin:0}html,body{margin:0;background:#888}.f{width:" + Cb[0] + "mm;height:" + Cb[1] + "mm;background:#fff;page-break-after:always;overflow:hidden;margin:0 auto 8mm}.f svg{width:100%;height:100%;display:block}@media print{body{background:#fff}.f{margin:0}}</style></head><body>" +
+Ab.folhas.map(function (Gb) { return '<div class="f">' + Gb.svg + "</div>"; }).join("") + "</body></html>";
+var Eb = a.TesteModulo && TesteModulo.marcarHtml ? TesteModulo.marcarHtml(Db, "modela:metalica") : Db;
+if (Eb == null) return;
+x.ultimoPrint = Eb;
+var Fb = null; try { Fb = a.open("", "_blank"); } catch (Gb) { Fb = null; }
+if (Fb && Fb.document) { Fb.document.open(); Fb.document.write(Eb); Fb.document.close(); i("Pranchas abertas em outra aba: imprima em PDF no tamanho " + (Bb.formato || "A1") + ".", "ok", 7000); }
+else rb(qb() + "-pranchas-estrutura-desenhada.html", Db, "text/html");
+}
+function _a(Ab, Bb, Cb) { return (Ab.numero || ("folha-" + (Bb + 1))).replace(/[^\w.-]+/g, "-") + "-" + String(Ab.titulo || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").slice(0, 40) + "." + Cb; }
+function $a() {
+var Ab = x.pranchas; if (!Ab || !a.BimBcf || !BimBcf.zipEscrever) { i("O gerador de .zip não carregou.", "erro"); return; }
+if (!sb("baixar as pranchas")) return;
+var Bb = {}; Ab.folhas.forEach(function (Cb, Db) { Bb[_a(Cb, Db, "svg")] = Cb.svg; });
+rb(qb() + "-pranchas-estrutura-desenhada-svg.zip", BimBcf.zipEscrever(Bb), "application/zip");
+}
+function ab() {
+var Ab = x.pranchas, Bb = o(); if (!Ab || !Bb || !Bb.dxf) { i("O DXF das pranchas não carregou.", "erro"); return; }
+if (!sb("baixar o DXF das pranchas")) return;
+var Cb = {}, Db = [];
+try { Ab.folhas.forEach(function (Eb, Fb) { var Gb = _a(Eb, Fb, "dxf"); Cb[Gb] = Bb.dxf(Eb); Db.push(Gb); }); } catch (Eb) { i("DXF: " + Eb.message, "erro", 9000); return; }
+x.ultimoDxf = { nomes: Db, bytes: Object.keys(Cb).reduce(function (Eb, Fb) { return Eb + Cb[Fb].length; }, 0), primeiro: Cb[Db[0]], arquivos: Cb };
+if (a.BimBcf && BimBcf.zipEscrever) rb(qb() + "-pranchas-estrutura-desenhada-dxf.zip", BimBcf.zipEscrever(Cb), "application/zip");
+else Db.forEach(function (Eb) { rb(Eb, Cb[Eb], "application/dxf"); });
+i(Db.length + " DXF (R2000, mm de papel 1:1, camadas do Padrão RA com a pena e a cor do CTB, carimbo RA). O AutoCAD abre direto e salva em DWG.", "ok", 9000);
+}
+function bb() {
+var Ab = (a.BimDxf && BimDxf.DWG && BimDxf.DWG.motivo) || "Use o DXF: o AutoCAD abre direto e salva em DWG.";
+if (a.UI && UI.modal) UI.modal("DWG das pranchas", '<p style="font-size:13px;line-height:1.5">' + d(Ab) + '</p><p class="muted" style="font-size:12px">O DXF das pranchas sai com as camadas do Padrão RA (pena = espessura de linha da camada; cor = a do CTB), o texto em RomanS e o carimbo RA: no AutoCAD, Abrir → Salvar como → DWG — as camadas, as espessuras e o carimbo vão junto.</p>',
+[{ texto: "Baixar o DXF", classe: "primary", onClick: function () { UI.fecharModal(); ab(); } }, { texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
+else ab();
+}
+function cb(Ab) { try { if (a.BIM && BIM.selecionar) BIM.selecionar(Ab.map(function (Bb) { return "edit:" + Bb; }), "trocar"); i(Ab.length + " peça(s) selecionada(s) no modelo.", "ok", 3000); } catch (Bb) { i("Não deu para selecionar: " + Bb.message, "aviso"); } }
+var db = { modelo: "Montando o modelo", analise: "Análise", analise80: "Análise com rigidez 0,8 (2ª ordem)", flambagem: "Flambagem global", verificacao: "Verificando as barras" };
+function eb(Ab) {
+var Bb = db[Ab.fase] || "Calculando";
+if (Ab.n && (Ab.fase === "analise" || Ab.fase === "analise80")) Bb += " — combinação " + Ab.k + " de " + Ab.n;
+if (Ab.n && Ab.fase === "verificacao") Bb += " — barra " + Ab.k + " de " + Ab.n;
+if (Ab.rodada > 1) Bb = "Otimizador, rodada " + Ab.rodada + ": " + Bb;
+return Bb;
+}
+function fb(Ab) {
+var Bb = a.Progresso, Cb = Bb ? Bb.ETAPAS_CALCULO.slice() : [];
+return Ab ? Cb.map(function (Db) { return { id: Db.id, peso: Db.peso * 0.3, rotulo: Db.rotulo }; }).concat([{ id: "otimizador", peso: 70, rotulo: "Otimizador" }]) : Cb;
+}
+function gb(Ab, Bb) {
+if (!Ab) return;
+if (Bb.rodada > 1) { Ab.etapa("otimizador", 1 - Math.pow(0.85, Bb.rodada - 1), eb(Bb)); return; }
+var Cb = Bb.n ? Bb.k / Bb.n : 0.5; Ab.etapa(Bb.fase === "flambagem" ? "flambagem" : Bb.fase, Cb, eb(Bb));
+}
+function hb() {
+if (!sb("calcular a estrutura desenhada")) return false;
+var Ab = l(); if (!Ab) { i("O cálculo da estrutura desenhada não carregou (js/acodimlivre.js).", "erro", 8000); return false; }
+var Bb = P(), Cb = "c" + Date.now(), Db = !!Bb.otimizar, Eb = null, Fb = null;
+x.calculando = true; x.modo = "calculando"; x.calcId = Cb; ba();
+function Gb(Kb) {
+if (x.calcId !== Cb) return;
+if (Fb) { try { Fb.terminate(); } catch (Nb) {} Fb = null; }
+if (Eb) Eb.fim();
+if (Kb) Kb._assin = G();
+x.ligAuto = null;
+if (Kb && Kb.ok && a.MetalLigAutoUI) { try { x.ligAuto = MetalLigAutoUI.aposCalculo(Kb); if (x.ligAuto) x.ligAuto.r = Kb; } catch (Nb) { x.ligAuto = null; i("Ligações a confirmar: " + (Nb && Nb.message ? Nb.message : Nb), "aviso", 8000); } }
+x.calculando = false; x.r = Kb; x.modo = "resultado";
+var Lb = x.corrigir; x.corrigir = false; if (Lb) A().otimizar = Lb.otimizarAntes;
+ba();
+if (Lb && Kb && Kb.ok) { if (Kb.trocas) lb(); else i("Calcular e corrigir: nenhuma peça precisou trocar.", "ok", 6000); }
+var Mb = Kb && Kb.ok ? e(Kb.ligacoesDesatualizadas).filter(function (Nb) { return Nb.ligDim; }) : [];
+if (x.convergirLig > 0 && Mb.length && Kb.ligDim && a.MetalPorticosUI && MetalPorticosUI.atualizarLigacoes) {
+x.convergirLig--;
+i("Ligações: o cálculo de agora pede mais que o posto em " + Mb.length + " ligação(ões) — atualizando o modelo e recalculando.", "info", 6000);
+try { MetalPorticosUI.atualizarLigacoes(Kb); } catch (Nb) { x.convergirLig = 0; }
+if (x.convergirLig >= 0) { setTimeout(function () { hb(); }, 0); return; }
+}
+if (!Mb.length) x.convergirLig = 0;
+j(Kb && Kb.ok ? "Estrutura desenhada: " + (Kb.situacao && Kb.situacao.id === "incompleto" ? "INCOMPLETA (não verificado: " + e(Kb.naoVerificados).map(function (Nb) { return Nb.tema; }).join(", ") + ")" : Kb.aprovado ? "APROVADA" : "REPROVADA") : "Estrutura desenhada: não calculou");
+}
+function Hb(Kb) { return { ok: false, motivo: "Erro no cálculo: " + Kb, problemas: [{ tipo: "erro", texto: "Erro no cálculo: " + Kb, solucoes: [] }] }; }
+function Ib() {
+if (x.calcId !== Cb) return;
+x.calcId = null; if (Fb) { try { Fb.terminate(); } catch (Kb) {} Fb = null; } if (wAnt) { try { wAnt.terminate(); } catch (Kb) {} wAnt = null; }
+x.calculando = false; x.corrigir = false; x.modo = x.r ? "resultado" : "passos"; ba();
+i("Cálculo cancelado — nada foi gravado.", "aviso", 6000);
+}
+function Jb() {
+setTimeout(function () {
+if (x.calcId !== Cb) return;
+var Kb; try { Kb = Ab.calcular(Bb); } catch (Lb) { Kb = Hb(Lb && Lb.message); }
+Gb(Kb);
+}, 40);
+}
+setTimeout(function () {
+var Kb = document.querySelector('[data-ml="progresso"]');
+if (Kb && a.UI && UI.progresso) Eb = UI.progresso(Kb, { titulo: Db ? "Calcular e otimizar" : "Calcular", etapas: fb(Db), cancelar: Ib, texto: "Montando o modelo", fundo: true });
+var Lb = typeof Worker === "function" && !(a.location && a.location.protocol === "file:");
+if (Lb) { try { Fb = new Worker("js/acolivreworker.js" + (a.ORCAPRO_VER ? "?v=" + a.ORCAPRO_VER : "")); } catch (Mb) { Fb = null; } }
+if (!Fb) { if (Eb) Eb.texto("Calculando nesta tela (sem processo paralelo) — a tela fica parada até terminar"); Jb(); return; }
+Fb.onmessage = function (Mb) {
+var Nb = Mb.data || {}; if (Nb.id !== Cb || x.calcId !== Cb) return;
+if (Nb.tipo === "progresso") gb(Eb, Nb);
+else if (Nb.tipo === "fim") { var Ob; try { Ob = JSON.parse(Nb.texto); } catch (Pb) { Ob = Hb("resultado ilegível do processo paralelo"); } Gb(Ob); }
+else if (Nb.tipo === "erro") { try { Fb.terminate(); } catch (Pb) {} Fb = null; if (Eb) Eb.texto("O processo paralelo falhou (" + Nb.mensagem + ") — calculando nesta tela"); Jb(); }
+};
+Fb.onerror = function (Mb) { if (x.calcId !== Cb) return; if (Mb && Mb.preventDefault) Mb.preventDefault(); try { Fb.terminate(); } catch (Nb) {} Fb = null; Jb(); };
+Fb.postMessage({ tipo: "calcular", id: Cb, entrada: JSON.parse(JSON.stringify(Bb)), op: {} });
+}, 30);
+return true;
+}
+var ib = 5;
+function jb() {
+var Ab = a.AcoAutoCorrigir, Bb = l(), Cb = m();
+if (!Ab || !Bb || !Cb || !Cb.enviar) { var Db = A(); x.corrigir = { otimizarAntes: !!Db.otimizar }; Db.otimizar = true; return hb(); }
+if (!sb("calcular a estrutura desenhada")) return false;
+var Eb = P(), Fb = f(F()), Gb = "a" + Date.now(), Hb = null, Ib = null, Jb = null, Kb = {}, Lb = null, Mb = 0, Nb = 1, Ob = [];
+x.calculando = true; x.modo = "calculando"; x.calcId = Gb; x.auto = null; ba();
+var Pb = function () { return x.calcId !== Gb; };
+var Qb = null; try { if (a.localStorage && localStorage.getItem("orcapro:metal:tempo") === "1") Qb = { t0: Date.now(), u: "" }; } catch (Xb) {}
+function Rb() {
+if (x.calcId !== Gb) return;
+x.calcId = null; if (Ib) { try { Ib.terminate(); } catch (Xb) {} Ib = null; }
+if (Hb) Hb.fim();
+x.calculando = false; x.modo = x.r ? "resultado" : "passos"; ba();
+i("Calcular e corrigir cancelado — nada foi gravado no modelo.", "aviso", 6000);
+}
+function Sb() { var Xb = []; for (var Yb = 1; Yb <= ib; Yb++) Xb.push({ id: "v" + Yb, peso: 1, rotulo: "Volta " + Yb + " de " + ib }); return Xb; }
+function Tb(Xb, Yb) {
+if (Pb()) return;
+var Zb = Gb + "-" + (++Mb), _b = false;
+function $b() { setTimeout(function () { if (Pb()) return; var bc; try { bc = Bb.calcular(Xb); } catch (cc) { bc = { ok: false, motivo: "Erro no cálculo: " + (cc && cc.message) }; } Yb(bc); }, 30); }
+var ac = typeof Worker === "function" && !(a.location && a.location.protocol === "file:");
+if (ac) {
+if (Ib) { if (Jb && Jb !== Ib) { try { Jb.terminate(); } catch (bc) {} } Jb = Ib; Kb[Lb] = Jb; }
+try { Ib = new Worker("js/acolivreworker.js" + (a.ORCAPRO_VER ? "?v=" + a.ORCAPRO_VER : "")); } catch (bc) { Ib = null; }
+Object.keys(Kb).forEach(function (bc) { if (Kb[bc] !== Jb) delete Kb[bc]; });
+if (Ib) { Kb[Zb] = Ib; Lb = Zb; }
+}
+if (!Ib) { if (Hb) Hb.texto("Volta " + Nb + " de " + ib + ": calculando nesta tela (sem processo paralelo)"); $b(); return; }
+Ib.onmessage = function (bc) {
+var cc = bc.data || {}; if (cc.id !== Zb || Pb()) return;
+if (Qb && cc.tipo === "progresso" && cc.fase + cc.rodada !== Qb.u) { Qb.u = cc.fase + cc.rodada; console.log("[auto-tempo] " + ((Date.now() - Qb.t0) / 1000).toFixed(1) + " s volta " + Nb + " rodada " + cc.rodada + " fase " + cc.fase); }
+if (Qb && cc.tipo === "fim") console.log("[auto-tempo] " + ((Date.now() - Qb.t0) / 1000).toFixed(1) + " s volta " + Nb + " fim do Worker: " + cc.ms + " ms no Worker, " + cc.bytes + " bytes");
+if (cc.tipo === "progresso") { if (Hb) Hb.etapa("v" + Nb, cc.rodada > 1 ? 1 - Math.pow(0.85, cc.rodada - 1) : (cc.n ? 0.3 * cc.k / cc.n : 0.1), "Volta " + Nb + " de " + ib + " — " + eb(cc)); }
+else if (cc.tipo === "fim") { _b = true; var dc; try { dc = JSON.parse(cc.texto); } catch (ec) { dc = { ok: false, motivo: "resultado ilegível do processo paralelo" }; } Yb(dc); }
+else if (cc.tipo === "erro") { try { Ib.terminate(); } catch (ec) {} Ib = null; $b(); }
+};
+Ib.onerror = function (bc) { if (Pb() || _b) return; if (bc && bc.preventDefault) bc.preventDefault(); try { Ib.terminate(); } catch (cc) {} Ib = null; $b(); };
+Ib.postMessage({ tipo: "calcular", id: Zb, entrada: JSON.parse(JSON.stringify(Xb)), op: { leve: true } });
+}
+function Ub(Xb, Yb) {
+var Zb = Xb && Xb._analiseNoWorker ? Kb[Xb._analiseNoWorker] : null;
+if (!Xb || !Xb._analiseNoWorker || !Zb) { if (Xb && Xb._analiseNoWorker && Xb.avisos) Xb.avisos.push("A análise completa desta volta não voltou do processo paralelo: calcule de novo para ver a deformada e o memorial completos."); Yb(); return; }
+var _b = Xb._analiseNoWorker, $b = Gb + "-an";
+Zb.onmessage = function (ac) {
+var bc = ac.data || {}; if (bc.id !== $b) return;
+var cc = null; try { cc = bc.achou ? JSON.parse(bc.texto) : null; } catch (dc) { cc = null; }
+if (cc) { Xb.analise = cc; delete Xb._analiseNoWorker; } else if (Xb.avisos) Xb.avisos.push("A análise completa desta volta não voltou do processo paralelo: calcule de novo para ver a deformada e o memorial completos.");
+Yb();
+};
+Zb.postMessage({ tipo: "analise", id: $b, de: _b });
+}
+var Vb = {
+entrada: Eb,
+novoId: function () { return Cb.novoId(); },
+calcular: function (Xb, Yb) { Tb(Xb, Yb); },
+cancelado: Pb,
+progresso: function (Xb) { Nb = Math.max(1, Math.min(ib, Xb.volta || 1)); if (Hb) Hb.etapa("v" + Nb, Xb.etapa === "calculo" ? 0.02 : 0.95, Xb.texto); },
+ligacoes: function (Xb, Yb) {
+var Zb = a.MetalPorticosUI; if (!Zb || !Zb.ligacoesLote) return null;
+var _b = Zb.ligacoesLote(Xb, Yb.caixas); if (!_b) return null;
+var $b = {}; _b.alvo.pecas.forEach(function (bc) { $b[String(bc)] = true; });
+var ac = f(Yb); ac.caixas = e(Yb.caixas).filter(function (bc) { return bc && !$b[String(bc.id)]; }).concat(_b.caixas);
+if (Array.isArray(ac.ids)) ac.ids = ac.ids.filter(function (bc) { return !$b[String(bc)]; }).concat(_b.caixas.map(function (bc) { return String(bc.id); }));
+Ob = _b.extras;
+return { entrada: Ab.reaplicar(ac, Yb), texto: _b.lote.pedido || "" };
+}
+};
+setTimeout(function () {
+var Xb = document.querySelector('[data-ml="progresso"]');
+if (Xb && a.UI && UI.progresso) Hb = UI.progresso(Xb, { titulo: "Calcular e corrigir", etapas: Sb(), cancelar: Rb, texto: "Volta 1 de " + ib + ": calculando", fundo: true });
+Ab.rodar(Vb, { voltas: ib, aoFim: function (Yb) { if (x.calcId !== Gb) return; Ub(Yb.resultado, function () { Wb(Yb); }); } });
+}, 30);
+function Wb(Xb) {
+{
+if (x.calcId !== Gb) return;
+if (Ib) { try { Ib.terminate(); } catch (cc) {} Ib = null; } if (Jb) { try { Jb.terminate(); } catch (cc) {} Jb = null; }
+if (Hb) Hb.fim();
+x.calculando = false;
+if (Xb.cancelado) { x.modo = x.r ? "resultado" : "passos"; ba(); return; }
+var Yb = Xb.resultado;
+var Zb = Date.now(), _b = Ab.loteModelo(Fb, Xb.entrada.caixas, function () { return Cb.novoId(); }), $b = false;
+if (_b) {
+var ac = {}; e(Xb.entrada.caixas).forEach(function (cc) { ac[String(cc.id)] = true; });
+Ob.forEach(function (cc) { if (cc && cc.id != null && ac[String(cc.id)]) _b.ops.push(cc); });
+$b = !!Cb.enviar(_b);
+if (!$b) i("O editor recusou as correções — o modelo ficou como estava.", "erro", 9000);
+}
+if (Yb) { Yb._assin = $b || !_b ? G() : null; if ($b || !_b) Yb.aplicado = true; }
+x.auto = { tempos: Xb.tempos, gravarMs: Date.now() - Zb, voltas: Xb.voltas, tempoMs: Xb.tempoMs, aplicadas: Xb.aplicadas, pendencias: Xb.pendencias, relatorio: Xb.relatorio, convergiu: Xb.convergiu, gravou: $b, r: Yb };
+x.ligAuto = null;
+x.r = Yb; x.modo = "resultado"; ba();
+var bc = Xb.aplicadas.length;
+i(Xb.convergiu ? "Calcular e corrigir: APROVADO em " + Xb.voltas + " volta(s)" + (bc ? " — " + bc + " correção(ões) no modelo (Ctrl+Z desfaz tudo)" : "") + "." : "Calcular e corrigir: " + Xb.voltas + " volta(s), " + bc + " correção(ões); " + Xb.pendencias.length + " pendência(s) sem correção automática (ver abaixo).", Xb.convergiu ? "ok" : "aviso", 10000);
+j(Yb && Yb.ok ? "Estrutura desenhada: " + (Yb.aprovado ? "APROVADA" : Yb.situacao && Yb.situacao.id === "incompleto" ? "INCOMPLETA" : "REPROVADA") + " — Calcular e corrigir (" + Xb.voltas + " volta(s))" : "Estrutura desenhada: não calculou");
+}
+}
+return true;
+}
+function kb(Ab) {
+var Bb = x.auto; if (!Bb || Bb.r !== Ab) return "";
+var Cb = '<div class="ml-card" data-ml="autocorrigir" style="border-color:' + (Bb.convergiu ? "var(--ml-ok)" : "var(--ml-aviso)") + '"><h4>Calcular e corrigir — ' + Bb.voltas + " volta(s), " + g(Bb.tempoMs / 1000, 0) + " s</h4>" +
+(Bb.aplicadas.length ? '<ul class="ml-l" data-ml="auto-aplicadas">' + Bb.aplicadas.slice(0, 30).map(function (Db) { return "<li>" + d(Db.texto) + "</li>"; }).join("") + "</ul>" + (Bb.gravou ? '<p class="ml-nota">Tudo isso foi para o modelo num lote só — Ctrl+Z desfaz de uma vez.</p>' : "") : '<p class="ml-nota">Nada precisou mudar.</p>') +
+'<details><summary class="ml-nota">Como foi cada volta</summary><ul class="ml-l">' + Bb.relatorio.map(function (Db) { return '<li class="ml-nota">' + d(Db) + "</li>"; }).join("") + "</ul></details></div>";
+if (Bb.pendencias.length && q()) {
+x.probExtra = x.probExtra || {};
+Cb += q().lista(Bb.pendencias.map(function (Db, Eb) { x.probExtra["auto" + Eb] = Db; return Db; }), { pre: "ml", titulo: "O que não tem correção automática", gravidade: "aviso", attrs: 'data-ml="auto-pendencias"', acoes: function () { return false; }, prefixoIndice: "x:auto" });
+}
+return Cb;
+}
+function lb() {
+var Ab = x.r, Bb = l(), Cb = m(); if (!Ab || !Ab.ok || !Ab.trocas || !Bb || !Cb) return;
+if (L()) return;
+var Db = Bb.opsAplicar(Ab, F(), function () { return Cb.novoId(); });
+if (!Db || !Db.lote) { i("Nada a aplicar" + (Db && Db.erros.length ? ": " + Db.erros.join("; ") : "."), "aviso", 7000); return; }
+if (!Cb.enviar(Db.lote)) { i("O editor recusou a troca de perfis.", "erro"); return; }
+Ab.aplicado = true; ba();
+i(Db.n + " peça(s) trocada(s) no lugar — Ctrl+Z desfaz tudo de uma vez." + (Db.erros.length ? " Não trocadas: " + Db.erros.join("; ") : ""), "ok", 8000);
+}
+var mb = null;
+function nb() { if (mb && mb.destruir) { try { mb.destruir(); } catch (Ab) {} } mb = null; }
+function ob() {
+var Ab = x.r, Bb = a.MetalCalcVista; if (!Ab || !Ab.ok || !Bb || !Bb.abrir) { i("A vista 3D dos resultados não carregou.", "aviso"); return; }
+if (L()) return;
+x.modo = "vista"; ba();
+try { mb = Bb.abrir(b.querySelector("[data-ml='vista3d']"), Ab, { modo: "aproveitamento", tema: "auto" }); } catch (Cb) { i("Vista 3D: " + Cb.message, "erro", 8000); x.modo = "resultado"; ba(); }
+}
+function pb(Ab) {
+var Bb = a.MetalCalcVista; if (!Bb || !Bb.abrir || !b) return Promise.resolve({});
+return new Promise(function (Cb) {
+var Db = b.createElement("div"), Eb = null, Fb = {}; Db.style.cssText = "position:fixed;left:-12000px;top:0;width:1400px;height:900px;pointer-events:none"; b.body.appendChild(Db);
+function Gb() { try { if (Eb && Eb.destruir) Eb.destruir(); } catch (Hb) {} Db.remove(); Cb(Fb); }
+try { Eb = Bb.abrir(Db, Ab, { modo: "aproveitamento", tema: "claro", animar: false, barra: false }); } catch (Hb) { Gb(); return; }
+setTimeout(function () {
+try { Fb.perspectiva = Eb.foto(1400, 900); } catch (Hb) {}
+try { Eb.modo("deformada"); Fb.deformada = Eb.foto(1400, 900); } catch (Hb) {}
+try { Eb.modo("flambagem"); if (Eb.animar) Eb.animar(false); Fb.flambagem = Eb.foto(1400, 900); } catch (Hb) {}
+Object.keys(Fb).forEach(function (Hb) { if (!/^data:image\/png/.test(String(Fb[Hb] || ""))) delete Fb[Hb]; });
+Gb();
+}, 450);
+});
+}
+function qb() { var Ab = u(), Bb = String((Ab && Ab.nome) || "obra"); try { Bb = Bb.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (Cb) {} return Bb.replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "obra"; }
+function rb(Ab, Bb, Cb) { var Db = m(); if (Db && Db.baixar) return Db.baixar(Ab, Bb, Cb); return false; }
+function sb(Ab) { var Bb = a.LicencaFuncao; return Bb && Bb.guarda ? Bb.guarda("metalica", Ab) : true; }
+function tb(Ab) {
+var Bb = false;
+try {
+var Cb = a.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo ? e(MetalLigSugUI.ligacoesComCalculo(Ab)) : [];
+var Db = a.AcoMemorialLivre, Eb = Db && Db._int && Db._int.encontros ? e(Db._int.encontros(Ab, Cb)) : [];
+Bb = Cb.length > 0 && Eb.length > 0 && !Eb.some(function (Fb) { return !Fb.lig || Fb.incoerente; }) &&
+!Cb.some(function (Fb) { var Gb = Fb.resultado; return !(Gb && Gb.ok) || !Fb.comCalculo || Fb.confere === false || e(Gb.naoVerificadoCritico).length || Gb.ajusteCota; });
+} catch (Fb) { Bb = false; }
+return Bb;
+}
+function ub() {
+if (!sb("gerar o memorial")) return;
+var Ab = x.r, Bb = a.AcoMemorialLivre; if (!Ab || !Ab.ok || !Bb) { i("O memorial sai de um cálculo que fechou.", "aviso"); return; }
+if (L()) return;
+var Cb = null; try { Cb = a.open("", "_blank"); } catch (Gb) { Cb = null; }
+var Db = {}, Eb = null; try { if (a.Empresa && Empresa.dados) Db = Empresa.dados() || {}; if (a.Empresa && Empresa.logo) Eb = Empresa.logo(); } catch (Gb) {}
+var Fb = u() || {};
+j("Montando o memorial (fotos do 3D, verificações)…");
+pb(Ab).then(function (Gb) {
+var Hb = []; try { if (a.MetalLigSugUI && MetalLigSugUI.ligacoesComCalculo) Hb = MetalLigSugUI.ligacoesComCalculo(Ab); } catch (Mb) { Hb = []; }
+x.ultimasLigacoesCompletas = Hb;
+x.ultimasLigacoes = Hb.map(function (Mb) { return { id: Mb.id, tipologia: Mb.info && Mb.info.tipologia, ok: !!(Mb.resultado && Mb.resultado.ok), razao: Mb.resultado && Mb.resultado.razao, confere: Mb.confere, comCalculo: Mb.comCalculo, fundacao: Mb.resultado && Mb.resultado.fundacao ? Mb.resultado.fundacao.id : null, ajusteCota: Mb.resultado && Mb.resultado.ajusteCota ? Mb.resultado.ajusteCota : null }; });
+var Ib = null, Jb = []; try { if (a.MetalEscadaLinhaUI && MetalEscadaLinhaUI.fixacoesDoModelo) { Ib = MetalEscadaLinhaUI.fixacoesDoModelo(); Jb = MetalEscadaLinhaUI.pendenciasMemorial ? MetalEscadaLinhaUI.pendenciasMemorial(Ib) : []; } } catch (Mb) { Ib = null; Jb = []; }
+var Kb = Bb.gerar(Ab, { pendenciasExternas: Jb, ligacoes: Hb, obra: { nome: Fb.nome, endereco: Fb.endereco, cidade: Fb.cidade, cliente: Fb.cliente }, empresa: { nome: Db.nome || Db.razaoSocial, cnpj: Db.cnpj, logoDataUrl: Eb }, responsavel: { nome: Db.responsavel, titulo: Db.titulo, crea: Db.crea }, imagens: Gb, versao: a.CONFIG && CONFIG.versao });
+if (Kb && Kb.ok && a.MetalEscadaLinhaUI && MetalEscadaLinhaUI.secaoMemorial) try { Kb.html = MetalEscadaLinhaUI.secaoMemorial(Kb.html, Ib); } catch (Mb) {}
+if (Kb && Kb.ok) try { Kb.html = wb(Kb.html, Hb); } catch (Mb) {}
+if (Kb && Kb.ok && a.UnidadesMemorial) Kb.html = UnidadesMemorial.preparar(Kb.html);
+x.ultimoMemorial = Kb && Kb.ok ? { titulo: Kb.titulo, secoes: Kb.secoes.length, bytes: Kb.html.length, avisos: Kb.avisos.length, ids: Kb.secoes.map(function (Mb) { return Mb.id; }) } : null;
+x.ultimoHtml = Kb && Kb.ok ? Kb.html : null;
+if (!Kb || !Kb.ok) { if (Cb) try { Cb.close(); } catch (Mb) {} i("Memorial: " + ((Kb && Kb.motivo) || "falhou"), "erro"); return; }
+var Lb = a.TesteModulo && TesteModulo.marcarHtml ? TesteModulo.marcarHtml(Kb.html, "modela:metalica") : Kb.html;
+if (Lb == null) { if (Cb) try { Cb.close(); } catch (Mb) {} return; }
+if (Cb && Cb.document) { Cb.document.open(); Cb.document.write(Lb); Cb.document.close(); i("Memorial aberto em outra aba: imprima ou salve em PDF (Ctrl+P).", "ok", 7000); }
+else { rb(qb() + "-memorial-estrutura-metalica.html", Kb.html, "text/html"); i("Memorial baixado (.html).", "ok", 6000); }
+try { vb(Ib, Jb, Kb); } catch (Mb) { if (a.console) a.console.error(Mb); }
+});
+}
+function vb(Ab, Bb, Cb) {
+var Db = q(), Eb = a.MetalEscadaLinhaUI; if (!Db || !a.UI || !UI.modal || !Cb || !Cb.ok) return null;
+var Fb = Eb && Eb.problemasFixacao ? Eb.problemasFixacao(Ab) : [], Gb = e(Bb).map(String);
+e(Cb.avisos).filter(function (Jb) { return Gb.indexOf(String(Jb)) < 0; }).forEach(function (Jb) {
+var Kb = /Equilíbrio do caso|Peso da lista/.test(Jb);
+Fb.push({ tipo: "memorial-aviso", gravidade: "aviso", titulo: String(Jb), texto: "Divergência do memorial — não emita até resolver.",
+solucoes: [Kb ? { id: "recalcular", texto: "Refazer o cálculo (passo 3)" } : { id: "sem-acao", texto: "o texto do motor ficou com valor indefinido: não emita e avise o suporte" }] });
+});
+if (!Fb.length) return null;
+function Hb(Jb) { return Jb && Jb.id === "recalcular" ? true : (Eb && Eb.acoesFixacao ? Eb.acoesFixacao(Jb) : false); }
+var Ib = UI.modal("O que barra a emissão do memorial", Db.lista(Fb, { acoes: Hb, titulo: Fb.length + " pendência(s) — o memorial saiu com o aviso \"não emitir\"", attrs: 'data-ml="emissao"' }), [{ texto: "Fechar", classe: "ghost", onClick: function () { UI.fecharModal(); } }]);
+Db.ligar(Ib, {
+corrigir: function (Jb, Kb) {
+var Lb = Fb[+Kb]; if (!Lb) return;
+UI.fecharModal();
+if (Jb === "recalcular") { if (a.MetalCalcLivreUI) zb.abrir(3); return; }
+if (Eb && Eb.corrigirFixacao) Eb.corrigirFixacao(Jb, Lb);
+},
+mostrar: function (Jb) { UI.fecharModal(); var Kb = Db.mostrarNo3D(Jb); i(Kb.selecionou ? Jb.length + " peça(s) selecionada(s)" + (Kb.enquadrou ? " e enquadrada(s)" : "") + "." : "O 3D não está disponível aqui.", Kb.selecionou ? "ok" : "aviso", 6000); }
+});
+x.ultimaEmissao = Fb;
+return Fb;
+}
+function wb(Ab, Bb) {
+var Cb = a.AcoLigLote; Ab = String(Ab == null ? "" : Ab);
+if (!Cb || !Cb.dimensionarTodas || !Cb.relatorioHtml || !e(Bb).length) return Ab;
+var Db = [];
+e(Bb).forEach(function (Gb) {
+var Hb = (Gb && Gb.info) || {}; if (!Hb.tipologia) return;
+var Ib = String(Gb.titulo || Gb.id || ""), Jb = Gb.entrada || Hb.entrada;
+var Kb = Gb.aConfirmar || Gb.aDimensionar || Gb.desatualizada || Hb.aConfirmar || Hb.aDimensionar || (Gb.resultado && (Gb.resultado.aConfirmar || Gb.resultado.aDimensionar)) || null;
+if (Jb && e(Jb.esforcos).length) { var Lb = f(Jb); if (Kb && !Lb.aConfirmar) Lb.aConfirmar = String(Kb); Db.push({ no: Ib, tipologia: Hb.tipologia, nome: Hb.nome || Hb.tipologia, entrada: Lb, relacao: Hb.relacao || "", face: Hb.face || Jb.face || "" }); }
+else Db.push({ no: Ib, semOpcao: "sem esforços do cálculo" });
+});
+if (!Db.length) return Ab;
+var Eb = '<section id="ligacoes-por-tipo"><h2>Ligações por Tipo</h2><p>Nós iguais (mesma tipologia, perfis, aços e componentes) formam um Tipo; cada Tipo é verificado no nó de maior esforço e vale para todos os nós dele. A situação de cada Tipo é a do motor de cálculo.</p>' + Cb.relatorioHtml(Cb.dimensionarTodas(Db)) + "</section>";
+var Fb = Ab.lastIndexOf("</body>");
+return Fb < 0 ? Ab + Eb : Ab.slice(0, Fb) + Eb + Ab.slice(Fb);
+}
+function xb() {
+if (!sb("baixar o memorial em Word")) return false;
+if (!x.ultimoHtml) { i("Gere o memorial primeiro.", "aviso"); return false; }
+if (!a.Docx || !Docx.deHtml) { i("O gerador de Word não carregou (js/docx.js).", "erro"); return false; }
+var Ab; try { Ab = Docx.deHtml(x.ultimoHtml, { titulo: "Memorial — estrutura metálica" }); } catch (Bb) { i("Memorial em Word: " + (Bb && Bb.message ? Bb.message : Bb), "erro", 9000); return false; }
+x.ultimoDocx = { bytes: Ab && Ab.bytes ? Ab.bytes.length : 0 };
+rb(qb() + "-memorial-estrutura-metalica.docx", Ab.bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+i("Memorial baixado (.docx).", "ok", 6000); return true;
+}
+function yb() {
+if (!sb("exportar para o CYPE 3D")) return;
+var Ab = x.r, Bb = a.AcoCype; if (!Ab || !Ab.ok || !Bb) { i("A exportação para o CYPE sai de um cálculo que fechou.", "aviso"); return; }
+if (L()) return;
+var Cb = (qb() + "-estrutura-cype3d").replace(/[^A-Za-z0-9_-]+/g, "_"), Db;
+try { Db = Bb.arquivos(Ab, { base: Cb, arquivoIfc: Cb + ".ifc", obra: (u() || {}).nome || "" }); } catch (Fb) { i("CYPE: " + Fb.message, "erro", 9000); return; }
+x.ultimoCype = Db.map(function (Fb) { return Fb.nome; });
+if (a.BimBcf && BimBcf.zipEscrever) { var Eb = {}; Db.forEach(function (Fb) { Eb[Fb.nome] = Fb.conteudo; }); rb(Cb + ".zip", BimBcf.zipEscrever(Eb), "application/zip"); }
+else Db.forEach(function (Fb) { rb(Fb.nome, Fb.conteudo, Fb.tipo); });
+i("Pacote para o CYPE 3D baixado: IFC analítico, texto da geometria e o roteiro com seções, cargas e combinações.", "ok", 8000);
+}
+var zb = {
+localObra: r,
+fckFundacao: function () { var Ab = A(); return Ab && Ab.apoios ? Ab.apoios.fckFundacao : null; },
+abrir: function (Ab) { A(); S(); if (x.jd) { x.jd.focar(); } x.modo = "passos"; if (Ab) x.passo = Math.max(1, Math.min(3, +Ab)); O(); ba(); return true; },
+preparar: function (Ab) {
+var Bb = A(); Ab = Ab || {};
+if (Ab.apoios) Bb.apoios = f(Ab.apoios);
+if (Ab.ligacoes) Bb.ligacoes = f(Ab.ligacoes);
+E(Bb, { apoios: Ab.apoios || Bb.apoios, ligacoes: Ab.ligacoes || Bb.ligacoes });
+if (Ab.areas) Bb.areas = f(Ab.areas);
+if (Ab.pontuais) Bb.pontuais = f(Ab.pontuais);
+if (Ab.envoltorio) { var Cb = Bb.envoltorio || f(w.envoltorio); Cb.situacao = Ab.envoltorio.situacao || Cb.situacao || "livre"; Cb.porChave = f(Ab.envoltorio.porChave || {}); Cb.cobertura = f(Ab.envoltorio.cobertura || { tipo: "sem" }); Bb.envoltorio = Cb; }
+if (Ab.vento) Object.keys(Ab.vento).forEach(function (Db) { Bb.vento[Db] = Ab.vento[Db]; });
+Bb.portico = Ab.portico ? String(Ab.portico) : null; Bb.soSelecao = false;
+if (Ab.otimizar != null) Bb.otimizar = !!Ab.otimizar;
+x.r = null; z();
+return Bb;
+},
+calcular: function () { if (!sb("calcular a estrutura desenhada")) return false; A(); S(); return hb(); },
+calcularCorrigir: function () { if (!sb("calcular a estrutura desenhada")) return false; A(); S(); return jb(); },
+licenca: function (Ab) { return sb(Ab || "usar a função"); },
+resultado: function () { return x.r; },
+autocorrecao: function () { var Ab = x.auto; return Ab ? { tempos: Ab.tempos || [], gravarMs: Ab.gravarMs, voltas: Ab.voltas, tempoMs: Ab.tempoMs, convergiu: Ab.convergiu, gravou: Ab.gravou, aplicadas: Ab.aplicadas.map(function (Bb) { return Bb.tipo + ": " + Bb.texto; }), pendencias: Ab.pendencias.map(function (Bb) { return Bb.titulo; }), relatorio: Ab.relatorio.slice() } : null; },
+convergindo: function () { return !!x.calculando || (x.convergirLig > 0 && e(x.r && x.r.ligacoesDesatualizadas).some(function (Ab) { return Ab.ligDim; })); },
+ligAuto: function () { return x.ligAuto || null; },
+desatualizado: function () { return J(); },
+estado: function () { return A(); },
+fechar: Z,
+destacar: W, voltarJanela: X, janela: function () { return x.jd || null; },
+tela: function () { return R() ? x.modo : null; },
+_avisosPranchasHtml: function (Ab) { return Wa(e(Ab)); },
+_quadroEmissao: vb,
+ultimas: function () { return { memorial: x.ultimoMemorial || null, cype: x.ultimoCype || null, ligacoes: x.ultimasLigacoes || null, html: x.ultimoHtml || null, pranchas: x.pranchas || null, dxf: x.ultimoDxf || null }; },
+envoltorio: function () { return x.env || null; },
+vedacaoNoModelo: function () { A(); return Ka(); },
+pranchas: function () { A(); S(); if (!x.r) { x.modo = "passos"; O(); ba(); i("Calcule primeiro: as pranchas saem do resultado.", "aviso"); return false; } Ua(); return true; },
+irParaFck: function () { A(); S(); Aa("informar-fck", null); return true; },
+abrirResultado: function () { A(); S(); if (!x.r) { x.modo = "passos"; O(); ba(); return false; } x.modo = "resultado"; ba(); return true; },
+memorial: function () { A(); S(); if (!x.r || !x.r.ok) { x.modo = "passos"; O(); ba(); i("Calcule primeiro: o memorial sai do resultado.", "aviso"); return false; } x.modo = "resultado"; ba(); ub(); return true; },
+cype: function () { A(); S(); if (!x.r || !x.r.ok) { x.modo = "passos"; O(); ba(); i("Calcule primeiro: o pacote do CYPE sai do resultado.", "aviso"); return false; } x.modo = "resultado"; ba(); yb(); return true; },
+secaoTiposLigacoes: wb,
+memorialDocx: xb,
+ultimoDocx: function () { return x.ultimoDocx || null; },
+resolverEstado: function () { var Ab = x.resolver; return Ab ? { rodando: Ab.rodando, proposta: Ab.proposta || null, porque: Ab.porque || "", testes: Ab.testes.slice() } : null; },
+ultimoMostrar: function () { return x.ultimoMostrar || null; },
+entrada: P,
+_padrao: function () { return f(w); },
+_msgPadrao: C, _padraoNovo: D,
+_migrar: function (Ab) { var Bb = f(w); if (Ab) Object.keys(Ab).forEach(function (Cb) { if (Ab[Cb] !== undefined) Bb[Cb] = f(Ab[Cb]); }); return E(Bb, Ab); }
+};
+a.MetalCalcLivreUI = zb;
+if (typeof module !== "undefined" && module.exports) module.exports = zb;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

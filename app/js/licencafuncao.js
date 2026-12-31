@@ -1,125 +1,78 @@
-/* =====================================================================
- * licencafuncao.js — A TRAVA DE LICENÇA NA FUNÇÃO (Metálica e Madeira; 21/10/2026)
- *
- * ⚠ A trava é na FUNÇÃO, não no botão. A fita esconde o grupo da disciplina que não está liberada (js/bimdisciplinas.js),
- *   mas o cálculo e os documentos também são chamados pelo botão de dentro da janela, por atalho, pela API da tela e pelo
- *   "Corrigir" de cartões de problema — por isso cada função que calcula ou entrega confere sozinha. É o padrão que a
- *   elétrica já usava (js/eleautoui.js, `liberada()`), do Blocok (js/blocokexecui.js) e da Marmoraria
- *   (js/marmorariaui.js, `porta`), agora num lugar só para as duas disciplinas que ainda dependiam da fita.
- *
- * COMO RESPONDE (nesta ordem; a regra do teste de 1 hora mora no js/testemodulo.js — aqui só se PERGUNTA a ele):
- *   vencido / pausado  → recusa e mostra a oferta de compra do teste (TesteModuloUI.oferta). O trabalho continua salvo e
- *                        visível (consulta); calcular, gerar documento e exportar ficam para depois da compra;
- *   sem licença        → recusa (BimDisciplinas.trancada: a disciplina não está liberada nesta conta);
- *   em teste (1 hora)  → LIBERA e CONTA (TesteModulo.tocar: o relógio só anda com uso ativo da função);
- *   comprado / 7 dias / vitrine → libera, como antes.
- * O ENTREGÁVEL em teste sai com a marca "Versão de teste" e o vencido não sai: isso é do TesteModulo.marcarArquivo /
- * marcarHtml, que os `baixar` das telas já chamam com o módulo dono — não se repete aqui.
- *
- * ⚠ Sem o js/bimdisciplinas.js ou o js/testemodulo.js carregados a função NÃO trava (o mesmo que a elétrica faz): o app
- *   inteiro sem o módulo de licença é o app de antes. O index.html carrega os dois no núcleo e o teste confere a fiação.
- * Teste: node tools/test-licenca-funcao.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function TM() { return global.TesteModulo || null; }
-  function BD() { return global.BimDisciplinas || null; }
-  function status(t) { try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e) { /* sem a casca */ } }
-  function toast(t) { try { if (global.UI && global.UI.toast) global.UI.toast(t, "erro", 9000); } catch (e) { /* sem a tela */ } }
-
-  var NOMES = { metalica: "Metálica & Mecânica", marcenaria: "Carpintaria & Marcenaria" };
-
-  var LicencaFuncao = {
-    NOMES: NOMES,
-    ultima: null,
-
-    /* O ESTADO da disciplina, sem efeito colateral: { ok, motivo, modulo }
-       motivo: "liberado" | "teste-1h" | "vencido" | "pausado" | "sem-licenca" */
-    estado: function (disc) {
-      var t = TM(), id = "", est = "fora";
-      try { id = t && t.idDisciplina ? t.idDisciplina(disc) : ""; } catch (e) { id = ""; }
-      try { est = id && t && t.estado ? t.estado(id) : "fora"; } catch (e2) { est = "fora"; }
-      if (est === "vencido" || est === "pausado") return { ok: false, motivo: est, modulo: id };
-      var tr = false;
-      try { tr = !!(BD() && BD().trancada && BD().trancada(disc)); } catch (e3) { tr = false; }
-      if (tr) return { ok: false, motivo: "sem-licenca", modulo: id };
-      return { ok: true, motivo: est === "teste" ? "teste-1h" : "liberado", modulo: id };
-    },
-
-    /* A PORTA: true = pode executar `acao`; false = recusou (a mensagem e a oferta já estão na tela).
-       disc: "metalica" | "marcenaria"; acao: o que a pessoa pediu, em palavras ("calcular a estrutura") */
-    guarda: function (disc, acao) {
-      var e = this.estado(disc);
-      this.ultima = { disc: disc, acao: String(acao || ""), motivo: e.motivo, modulo: e.modulo, ok: e.ok, em: Date.now() };
-      if (e.ok) {
-        /* em teste: a função usada põe o relógio do módulo para andar (o relógio só conta uso ativo — js/testemodulo.js) */
-        if (e.motivo === "teste-1h") { try { if (TM() && TM().tocar) TM().tocar(e.modulo); } catch (x) { /* sem relógio */ } }
-        return true;
-      }
-      this.recusar(e, disc, acao);
-      return false;
-    },
-
-    /* A PORTA DOS COMANDOS DA FITA (js/bimcmd.js chama, logo depois do TesteModulo.guardaComando). Revisão adversarial
-       (21/10/2026): a trava das três telas de cálculo não cobria o resto da Metálica e da Marcenaria — tanque (calcular,
-       memorial, folha em PDF), fabricação, DSTV/DXF, listas, IFC, pacote, peso e içamento. Fora do regime do teste de 1 hora
-       o TesteModulo deixa todo comando passar, e o único freio era a fita esconder o grupo. Roteiro do defeito: quem comprou
-       só a Civil testou os 7 dias do Modela, pôs "Pacote" da Metálica na barra de acesso rápido (botão direito no comando) e,
-       com o teste encerrado, o botão continuava na barra (ela não filtra por disciplina) e entregava o pacote. Agora o
-       comando cujas disciplinas estão TODAS trancadas e que é da Metálica ou da Marcenaria recusa aqui, venha da fita, da barra
-       de acesso rápido, do atalho, do menu de contexto, do "repetir" ou da IA. Basta UMA disciplina do comando liberada
-       (pilar e viga são também da Estrutura) — a mesma regra do TesteModulo.guardaComando.
-       opts: { aba, rotulo, mostrar:false (sem oferta nem recado na tela) } · true = pode */
-    disciplinasDoComando: function (cmdId, aba) {
-      var D = BD(), de = null, a = aba || "";
-      if (!a) { try { a = TM() && TM()._abaDe ? TM()._abaDe(cmdId) : ""; } catch (e) { a = ""; } }
-      try { de = D && D.disciplinasDe ? D.disciplinasDe(cmdId, a) : null; } catch (e2) { de = null; }
-      return Object.prototype.toString.call(de) === "[object Array]" ? de : [];
-    },
-    guardaComando: function (cmdId, opts) {
-      opts = opts || {};
-      var de = this.disciplinasDoComando(cmdId, opts.aba), self = this;
-      var nossas = de.filter(function (d) { return Object.prototype.hasOwnProperty.call(NOMES, d); });
-      if (!nossas.length) return true;
-      var livre = de.some(function (d) {
-        if (Object.prototype.hasOwnProperty.call(NOMES, d)) return self.estado(d).ok;
-        try { return !(BD() && BD().trancada && BD().trancada(d)); } catch (e) { return true; }
-      });
-      if (livre) return true;
-      var acao = opts.rotulo ? "usar “" + String(opts.rotulo).replace(/\s+/g, " ") + "”" : "usar este comando";
-      if (opts.mostrar === false) {
-        var e = this.estado(nossas[0]);
-        this.ultima = { disc: nossas[0], acao: acao, motivo: e.motivo, modulo: e.modulo, ok: false, em: Date.now(), cmd: cmdId };
-        return false;
-      }
-      var ok = this.guarda(nossas[0], acao);
-      if (this.ultima) this.ultima.cmd = cmdId;
-      return ok;
-    },
-
-    /* o texto da recusa (também usado pelo teste) */
-    mensagem: function (e, disc, acao) {
-      var nome = NOMES[disc] || String(disc || ""), a = acao ? " para " + acao : "";
-      if (e.motivo === "pausado") return "O teste de 1 hora de " + nome + " está pausado: conecte à internet para continuar" + a + ".";
-      if (e.motivo === "vencido") return "O teste de 1 hora de " + nome + " terminou. O que você fez continua salvo e visível; compre o módulo" + a + ".";
-      return nome + " não está liberado nesta conta: contrate o módulo (NativBIM)" + a + ".";
-    },
-    recusar: function (e, disc, acao) {
-      var msg = this.mensagem(e, disc, acao), mostrou = false;
-      status(msg);
-      if (e.modulo && (e.motivo === "vencido" || e.motivo === "pausado")) {
-        /* a oferta (modal, ou o recado quando há um formulário aberto) já leva a mensagem: só sem ela o toast entra */
-        try { if (global.TesteModuloUI && global.TesteModuloUI.oferta) { global.TesteModuloUI.oferta(e.modulo, msg); mostrou = true; } } catch (x) { /* sem a oferta */ }
-      } else {
-        /* sem licença: o aviso de compra do Modela abre, e o recado desta função (o que foi pedido e por que não rodou) vai junto no toast */
-        try { if (global.Modela && global.Modela.oferta) global.Modela.oferta(disc); } catch (x2) { /* sem o Modela */ }
-      }
-      if (!mostrou) toast(msg);
-      return msg;
-    }
-  };
-
-  global.LicencaFuncao = LicencaFuncao;
-  if (typeof module !== "undefined" && module.exports) module.exports = LicencaFuncao;
+/*RA:a5138b11742f7ccedcef0069b235370e:f5fc74a7fa24eda53c52d64c4e88a0d5*/
+(function (a) {
+"use strict";
+function b() { return a.TesteModulo || null; }
+function c() { return a.BimDisciplinas || null; }
+function d(h) { try { if (a.BimShell && a.BimShell.status) a.BimShell.status(h); } catch (i) { } }
+function e(h) { try { if (a.UI && a.UI.toast) a.UI.toast(h, "erro", 9000); } catch (i) { } }
+var f = { metalica: "Metálica & Mecânica", marcenaria: "Carpintaria & Marcenaria" };
+var g = {
+NOMES: f,
+ultima: null,
+estado: function (h) {
+var i = b(), j = "", k = "fora";
+try { j = i && i.idDisciplina ? i.idDisciplina(h) : ""; } catch (m) { j = ""; }
+try { k = j && i && i.estado ? i.estado(j) : "fora"; } catch (m) { k = "fora"; }
+if (k === "vencido" || k === "pausado") return { ok: false, motivo: k, modulo: j };
+var l = false;
+try { l = !!(c() && c().trancada && c().trancada(h)); } catch (m) { l = false; }
+if (l) return { ok: false, motivo: "sem-licenca", modulo: j };
+return { ok: true, motivo: k === "teste" ? "teste-1h" : "liberado", modulo: j };
+},
+guarda: function (h, i) {
+var j = this.estado(h);
+this.ultima = { disc: h, acao: String(i || ""), motivo: j.motivo, modulo: j.modulo, ok: j.ok, em: Date.now() };
+if (j.ok) {
+if (j.motivo === "teste-1h") { try { if (b() && b().tocar) b().tocar(j.modulo); } catch (k) { } }
+return true;
+}
+this.recusar(j, h, i);
+return false;
+},
+disciplinasDoComando: function (h, i) {
+var j = c(), k = null, l = i || "";
+if (!l) { try { l = b() && b()._abaDe ? b()._abaDe(h) : ""; } catch (m) { l = ""; } }
+try { k = j && j.disciplinasDe ? j.disciplinasDe(h, l) : null; } catch (m) { k = null; }
+return Object.prototype.toString.call(k) === "[object Array]" ? k : [];
+},
+guardaComando: function (h, i) {
+i = i || {};
+var j = this.disciplinasDoComando(h, i.aba), k = this;
+var l = j.filter(function (q) { return Object.prototype.hasOwnProperty.call(f, q); });
+if (!l.length) return true;
+var m = j.some(function (q) {
+if (Object.prototype.hasOwnProperty.call(f, q)) return k.estado(q).ok;
+try { return !(c() && c().trancada && c().trancada(q)); } catch (r) { return true; }
+});
+if (m) return true;
+var n = i.rotulo ? "usar “" + String(i.rotulo).replace(/\s+/g, " ") + "”" : "usar este comando";
+if (i.mostrar === false) {
+var o = this.estado(l[0]);
+this.ultima = { disc: l[0], acao: n, motivo: o.motivo, modulo: o.modulo, ok: false, em: Date.now(), cmd: h };
+return false;
+}
+var p = this.guarda(l[0], n);
+if (this.ultima) this.ultima.cmd = h;
+return p;
+},
+mensagem: function (h, i, j) {
+var k = f[i] || String(i || ""), l = j ? " para " + j : "";
+if (h.motivo === "pausado") return "O teste de 1 hora de " + k + " está pausado: conecte à internet para continuar" + l + ".";
+if (h.motivo === "vencido") return "O teste de 1 hora de " + k + " terminou. O que você fez continua salvo e visível; compre o módulo" + l + ".";
+return k + " não está liberado nesta conta: contrate o módulo (NativBIM)" + l + ".";
+},
+recusar: function (h, i, j) {
+var k = this.mensagem(h, i, j), l = false;
+d(k);
+if (h.modulo && (h.motivo === "vencido" || h.motivo === "pausado")) {
+try { if (a.TesteModuloUI && a.TesteModuloUI.oferta) { a.TesteModuloUI.oferta(h.modulo, k); l = true; } } catch (m) { }
+} else {
+try { if (a.Modela && a.Modela.oferta) a.Modela.oferta(i); } catch (m) { }
+}
+if (!l) e(k);
+return k;
+}
+};
+a.LicencaFuncao = g;
+if (typeof module !== "undefined" && module.exports) module.exports = g;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

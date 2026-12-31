@@ -1,17 +1,4 @@
-/* =====================================================================
- * bimbarraopcoes.css — a BARRA DE OPÇÕES da ferramenta (sob a fita do BIM)
- * e a prévia de MODELAR NA PLANTA (js/bimbarraopcoes.js,
- * js/bimplantamodelar.js). Só tokens da casca (--rv-*) e da planta
- * (--d2-*): o tema escuro do BIM vem junto, sem cor escrita aqui. Só existe
- * com a prévia do modelador (a barra não é criada sem ela).
- * ===================================================================== */
-
-/* ------------------------------------------------------------- a barra */
-/* ⚠ ALTURA FIXA, UMA LINHA, nasce com a casca (js/gestao.js): a barra que aparecesse no 1º
-   comando, ou que quebrasse em duas linhas numa ferramenta e não na outra, mudaria a altura
-   do palco no meio do uso — o canvas do 3D se mede de novo e o clique já mirado cai fora (foi
-   o que a e2e-bim-b3 pegou). Tela estreita: rola na horizontal; a ordem põe à esquerda o que
-   se usa a cada traço (formas e precisão) e por último o que também está em Propriedades. */
+/*RA:0168ebfb5a0f7e35e2371ce3688c6027:b075a8babefa57615a668fe055703d0d*/
 .bbo {
   position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 4px;
   height: 32px; box-sizing: border-box; padding: 0 8px; border-bottom: 1px solid var(--rv-linha-forte);
@@ -27,16 +14,12 @@
 .bbo-campo { display: inline-flex; align-items: center; gap: 4px; color: var(--rv-tx-fraco); }
 .bbo-campo input, .bbo-campo select {
   height: 24px; padding: 0 4px; border: 1px solid var(--rv-linha-forte); border-radius: 3px;
-  /* ⚠ `background-color`, NUNCA o atalho `background` (22/12/2026): o atalho zerava a seta do select
-     (`select:not(.cell)` do app.css) e o repeat voltava a `repeat` — zigue-zague sobre o texto. */
   background-color: var(--rv-tela); color: var(--rv-fita-tx); font-size: var(--t-micro); font-variant-numeric: tabular-nums;
 }
 .bbo-campo input { width: 4.5em; }
-.bbo-campo select { max-width: 8em; text-overflow: ellipsis; padding-right: 22px; }   /* espaço da seta (12px a 9px da borda) */
-.bbo-campo select[data-bbo^="inst:"] { max-width: 11em; }   /* "Do tubo clicado" inteiro */
+.bbo-campo select { max-width: 8em; text-overflow: ellipsis; padding-right: 22px; }
+.bbo-campo select[data-bbo^="inst:"] { max-width: 11em; }
 .bbo-campo input:focus-visible, .bbo-campo select:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 0; }
-
-/* liga/desliga (Ortogonal, Snaps, Grade, Encadear) e os botões de forma */
 .bbo-liga, .bbo-menu-bt, .bbo-forma {
   display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px;
   border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--rv-fita-tx);
@@ -49,8 +32,6 @@
 .bbo-liga svg, .bbo-menu-bt svg, .bbo-forma svg { flex: 0 0 auto; }
 .bbo-so-seta { padding: 0 3px; margin-left: -4px; }
 .bbo-seta { font-size: var(--t-mini); color: var(--rv-tx-fraco); }
-
-/* menus (incrementos de ângulo, tipos de snap) */
 .bbo-pop {
   position: absolute; top: 100%; z-index: 30; min-width: 170px; padding: 6px 10px;
   border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-painel-bg);
@@ -59,22 +40,14 @@
 .bbo-pop-tit { font-weight: var(--p-forte); margin-bottom: 4px; }
 .bbo-pop-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
 .bbo-pop-nota { margin-top: 4px; color: var(--rv-tx-fraco); max-width: 200px; }
-/* a barra fica por cima do palco quando um menu abre (o overflow-x da barra cortaria o menu) */
 .bbo:has(.bbo-pop) { z-index: 30; }
-
-/* as opções de Mover/Copiar/Girar (js/bimprecisaoui.js) dentro da barra */
 .bbo-slot { display: inline-flex; align-items: center; }
 .bbo .bp-opcoes { position: static; transform: none; box-shadow: none; border: 0; background: transparent; padding: 0; color: inherit; font-size: var(--t-micro); }
-
-/* ------------------------------------------------------------- DENTRO DA FITA (29/12/2026, pedido 263)
-   Com a ferramenta armada as opções são PAINÉIS da aba "Modificar | Colocar …": 3 linhas de 24 px por coluna e o nome do painel embaixo. A barra
-   solta (regras acima) continua na tela estreita, na fita recolhida e no modo modelagem. */
 .rv-fita > .bbo { height: 92px; flex: 0 0 auto; align-items: stretch; gap: 0; padding: 0; border: 0; background: transparent; z-index: auto; }
 .rv-fita > .bbo[data-bbo-vazio]:not(:has(.bbo-slot > *)) { display: none; }
-/* noutra aba (a pessoa clicou nela com a ferramenta na mão) as opções esperam na aba da ferramenta */
 .bim-revit:not([data-rv-aba-ativa="modificar"]):not([data-rv-aba-fixa]) .rv-fita > .bbo { display: none; }
 .rv-fita > .bbo > .bbo-corpo { flex: 0 0 auto; align-items: stretch; gap: 0; overflow: visible; height: 100%; }
-.rv-fita > .bbo .bbo-nome { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }   /* o nome já está na aba */
+.rv-fita > .bbo .bbo-nome { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; }
 .rv-fita > .bbo .bbo-rot { display: none; }
 .rv-fita > .bbo .bbo-grupo { position: relative; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); grid-auto-columns: max-content; align-content: start; align-items: center; gap: 1px 10px; padding: 3px 8px 0; min-width: 52px; box-sizing: border-box; }
 .rv-fita > .bbo .bbo-grupo::after { content: attr(data-bbo-grupo); position: absolute; left: 0; right: 0; bottom: 0; height: 17px; line-height: 16px; text-align: center; white-space: nowrap; }
@@ -82,29 +55,22 @@
 .rv-fita > .bbo .bbo-campo :is(input, select) { height: 21px; box-sizing: border-box; }
 .rv-fita > .bbo .bbo-campo select { width: 150px; max-width: 150px; }
 .rv-fita > .bbo .bbo-liga { height: 24px; justify-self: start; }
-/* a galeria das formas de desenho: grade de ícones em quadro próprio */
 .rv-fita > .bbo .bbo-desenhar { grid-auto-columns: 24px; gap: 1px 1px; }
 .rv-fita > .bbo .bbo-desenhar > .bbo-campo { width: max-content; margin-left: 6px; }
 .rv-fita > .bbo .bbo-forma { width: 24px; height: 24px; }
 .rv-fita > .bbo .bbo-modo { grid-template-rows: repeat(2, 37px); min-width: 48px; justify-items: center; gap: 0; }
 .rv-fita > .bbo .bbo-slot { align-items: center; padding: 0 8px; }
 .rv-fita > .bbo .bbo-slot:empty { display: none; }
-
-/* ------------------------------------------------------------- a planta */
 .d2-vista-tela[data-pm-ferr] { cursor: crosshair; }
 .pm-elastico { fill: none; stroke: var(--d2-sel); stroke-width: 1.5; }
 .pm-faixa { fill: var(--d2-sel); fill-opacity: .12; stroke: var(--d2-sel); stroke-width: 1; stroke-dasharray: 4 3; }
-/* a parede sendo puxada: o núcleo destacado dentro da faixa e a linha por onde ela é puxada (Espaço troca) */
 .pm-nucleo { fill: var(--d2-sel); fill-opacity: .16; stroke: var(--d2-sel); stroke-width: 1; }
 .pm-puxa { fill: none; stroke: var(--d2-sel); stroke-width: 3; }
 .pm-fecho { fill: none; stroke: var(--d2-sel); stroke-width: 1; stroke-dasharray: 3 4; }
 .pm-forma { fill: none; stroke: var(--d2-sel); stroke-width: 1.5; stroke-dasharray: 6 3; }
-/* o ÍMÃ do traço à mão (js/hidsugestao.js): a rota sugerida, tracejada, na cor do sistema (a cor vem no style) */
 .pm-sugestao { fill: none; stroke-width: 2; stroke-dasharray: 7 4; opacity: .9; }
-/* T4: o telhado que vai nascer (contorno + setas do caimento) */
 .pm-telhado { fill: rgba(47, 191, 113, 0.12); stroke: var(--d2-sel); stroke-width: 1.5; stroke-dasharray: 6 3; }
 .pm-telhado-seta { fill: none; stroke: #e8a33d; stroke-width: 2; }
-/* TELHADO PARAMÉTRICO (conjunto): o contorno em tracejado e a aresta da queda (a calha) */
 .pm-telhado-param { fill: rgba(47, 191, 113, 0.10); stroke: var(--d2-sel); stroke-width: 1.5; stroke-dasharray: 6 3; }
 .pm-telhado-queda { fill: none; stroke: #2a7fd4; stroke-width: 3.5; }
 .pm-vert { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 1.5; }
@@ -115,8 +81,6 @@
 .pm-hospede { fill: var(--d2-sel); fill-opacity: .08; stroke: var(--d2-sel); stroke-width: 1.5; }
 .pm-vao { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 2; }
 .pm-folha { fill: none; stroke: var(--d2-sel); stroke-width: 2; }
-/* PORTA E JANELA ANTES DO CLIQUE (24/12/2026, js/vaoprevia.js): a peça como vai ficar. O vão perde o contorno (na planta pronta não há linha
-   fechando a porta), as ombreiras e a folha são as linhas fortes, o arco e a ferragem as finas. Em cima de outro vão, tudo em vermelho. */
 .pm-vao-peca { stroke: none; }
 .pm-ombreira { fill: none; stroke: var(--d2-sel); stroke-width: 2.4; stroke-linecap: square; }
 .pm-esq-corte { fill: var(--d2-papel); stroke: var(--d2-sel); stroke-width: 1.5; stroke-linejoin: round; }
@@ -129,7 +93,7 @@
 .pm-esq-frente-vidro { fill: var(--d2-sel); fill-opacity: .22; stroke: none; }
 .pm-esq-quina { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
 .pm-vcota { fill: none; stroke: var(--d2-sel); stroke-width: 1; }
-.pm-vcota-tx { fill: var(--d2-sel); font-family: inherit; font-weight: 600; letter-spacing: 0; word-spacing: 0; paint-order: stroke; stroke: var(--d2-papel); stroke-width: 3px; stroke-linejoin: round; }   /* ⚠ a espessura vem no próprio texto (js/bimplantamodelar.js e js/bimvistamodelar.js): em 3 px o contorno do número são 3 METROS do desenho, e ele apagava a parede e a porta da prévia (30/12/2026) */
+.pm-vcota-tx { fill: var(--d2-sel); font-family: inherit; font-weight: 600; letter-spacing: 0; word-spacing: 0; paint-order: stroke; stroke: var(--d2-papel); stroke-width: 3px; stroke-linejoin: round; }
 .pm-choque { stroke: var(--vermelho); }
 .pm-esq-ferragem.pm-choque { fill: var(--vermelho); }
 .pm-seta { cursor: pointer; }
@@ -137,8 +101,6 @@
 .pm-seta path { fill: none; stroke: var(--d2-sel); stroke-width: 1.6; }
 .pm-seta:hover .pm-seta-fundo { fill: var(--d2-sel); }
 .pm-seta:hover path { stroke: var(--d2-papel); }
-
-/* comprimento · ângulo junto ao cursor, e a caixa de digitar */
 .pm-rot, .tcp-rot, .pm-dig {
   position: absolute; z-index: 7; padding: 2px 6px; border: 1px solid var(--d2-sel); border-radius: 3px;
   background: var(--d2-papel); color: var(--d2-tinta); font-size: var(--t-micro); font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -148,11 +110,6 @@
 .pm-dig label { display: inline-flex; align-items: center; gap: 4px; }
 .pm-dig input { width: 5em; height: 22px; padding: 0 4px; border: 1px solid var(--d2-fraco); border-radius: 3px; background: var(--d2-papel); color: var(--d2-tinta); font-size: var(--t-micro); }
 .pm-dig input:focus-visible { outline: 2px solid var(--d2-sel); outline-offset: 0; }
-
-/* ------------------------------------------------- a PRECISÃO na barra de baixo (14/10/2026)
-   js/bimbarrasnaps.js: Snap (F3) e Orto (F8), com os menus dos tipos e dos incrementos. Mora na
-   `.rv-vistabar` (rodapé da área, FORA do palco): nunca fica por cima do desenho. A luz diz se está
-   aceso ou apagado mesmo sem passar o mouse. */
 .bbs { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; padding-left: 8px; border-left: 1px solid var(--rv-linha); flex: 0 0 auto; }
 .bbs-tit { color: var(--rv-tx-fraco); margin-right: 4px; white-space: nowrap; }
 .rv-vb.bbs-bt { width: auto; padding: 0 7px; gap: 5px; }
@@ -166,7 +123,6 @@
 .bbs-bt[aria-pressed="false"] .bbs-rot { color: var(--rv-tx-fraco); }
 .bbs-bt:focus-visible, .bbs-seta:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 1px; }
 .bbs-seta[aria-expanded="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
-/* o menu sobe da barra (position fixed, preso à casca — o overflow da barra cortaria) */
 .bbs-pop {
   position: fixed; z-index: 80; min-width: 210px; max-width: 280px; padding: 8px 10px;
   border: 1px solid var(--rv-linha-forte); border-radius: 4px; background: var(--rv-painel-bg);
@@ -187,25 +143,14 @@
 .bbs-pop-passo input:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: 0; }
 .bbs-pop-nota { margin-top: 5px; color: var(--rv-tx-fraco); line-height: 1.35; }
 @media (max-width: 640px) { .bbs-tit { display: none; } }
-/* com a Precisão na barra, o botão "Snap" antigo da mesma barra (o da TRENA, que mora também em
-   Anotar › Medir › Snap) sai dela: dois "Snap" lado a lado confundiam qual era o do desenho */
 .rv-vistabar:has(.bbs) [data-rv-vb="snap"] { display: none; }
-/* O SELO DA DISCIPLINA (canto de baixo da vista, js/bimshell.js) apaga enquanto uma ferramenta de CRIAR
-   está armada (a barra de opções mostra o comando): ele fica por cima do canto do desenho, onde a parede,
-   a viga ou a cota caem. Sem ferramenta ele volta — é o que sai no print da tela. (A cota 2D já apaga
-   pelo css/bimcotas.css; esta regra vale para todo comando.) */
 .bim-revit[data-mk-sub][data-mk-sub][data-mk-sub] .rv-disc-selo { opacity: 0; transition: opacity .15s ease; }
-/* SNAPS COMPLETOS (14/10/2026): o menu do Snap agrupado (Pontos · Geometria · Relações · Referências ·
-   Rastreamento), em duas colunas; tela baixa rola dentro do menu */
 .bbs-pop[data-bbs-pop="snapMenu"] { max-width: min(520px, calc(100vw - 16px)); min-width: 300px; max-height: calc(100vh - 120px); overflow-y: auto; }
 .bbs-pop-acoes { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
 .bbs-pop-grupos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
 .bbs-pop-grupo { min-width: 0; }
 .bbs-pop-gtit { font-weight: var(--p-forte); font-size: var(--t-mini); color: var(--rv-tx-fraco); text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
 @media (max-width: 640px) { .bbs-pop-grupos { grid-template-columns: 1fr; } }
-/* as guias do rastreamento e os pontos adquiridos ficam no 3D (js/bimprecisaoui.js); aqui só o menu */
-
-/* O NOME do encaixe junto ao cursor (23/10/2026): "Ponto final", "Prolongamento · cota 3,00 m · Tab 1/2" */
 .pm-snaprot {
   position: absolute; z-index: 7; padding: 2px 6px; border: 1px solid var(--d2-sel); border-radius: 3px; pointer-events: none;
   background: var(--d2-papel); color: var(--d2-tinta); font-size: var(--t-micro); white-space: nowrap;

@@ -1,195 +1,179 @@
-/* =====================================================================
- * madt4pranchas.js — PRANCHAS DA T4 (telhado sextavado/oitavado) em MLC. Motor PURO, ES5, sem DOM, Node-testável.
- * Mesmo padrão e mesmo carimbo RA da T1/T2/T3: reaproveita os desenhistas internos (MadEngPranchas._p) e os da T3 (MadEngT3._i: vistas, células de nó) e acrescenta só o que é do polígono.
- *   MadEngT4.gerar(res, opcoes) → { ok, folhas, avisos, tabela, marcas }
- * Folhas: E01 planta de cobertura (espigões radiais, terças em anel, frechal, caibros) · E02 elevações (frontal e lateral) · E03 seção pelo espigão (elevação girada, canto a canto pelo cubo) e elevação pela face ·
- *         E04 detalhes dos nós — planta do canto, do CUBO DO ÁPICE e da terça, e a elevação de cada nó com CHAPA + PINOS e a FOLGA de 10 mm COTADA · E10 lista de peças.
- * Peças desenhadas = as APARADAS (res.t4.membros: p0/p1 depois do aparo; o eixo de cálculo fica em eixo0/eixo1).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* ausente */ } } return null; }
-  var EP = dep("MadEngPranchas", "./madengpranchas.js"), Q = EP && EP._p, I = Q && Q.I, SX = function () { return dep("MadT4Saidas", "./madt4saidas.js"); }, X3 = function () { var t = dep("MadEngT3", "./madt3pranchas.js"); return t && t._i; };
-  var VERMELHO = "#c00000";
-  var PREF = { P: "PL", PC: "PC", FR: "FR", E: "EP", T: "TL", CB: "CB", DX: "DX", DP: "CP" };
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function br(v, c) { return I.br(v, c); }
-  function camadaDe(pc) { return /^(E|CB|PC)$/.test(pc.g) ? "MAD-PRINCIPAL" : "MAD-PECA"; }
-
-  function contexto(res) {
-    var pecas = SX().pecasMembros(res), pcs = Q.desenhaveis(pecas), porId = {}, d = { res: res, pecasM: pecas };
-    pecas.forEach(function (p) { porId[p.id] = p; });
-    pcs.forEach(function (pc) { var p = porId[pc.id]; pc.g = p.g; pc.agua = p.agua; pc.prefixo = PREF[p.g]; });
-    d.pcs = pcs; d.marcas = Q.marcar(pcs);
-    d.grupo = function () { var gs = Array.prototype.slice.call(arguments); return pcs.filter(function (p) { return gs.indexOf(p.g) >= 0; }); };
-    d.pilares = d.grupo("P"); d.fonteTodos = arr(res.fonte && res.fonte.pecas);
-    d.pend = {}; arr(res.auditoria && res.auditoria.achados).forEach(function (a) { if (a.peca) d.pend[a.peca] = a.mensagem; });
-    pcs.forEach(function (pc) { if (!pc.marca) pc.marca = d.marcas.porId[pc.id]; });
-    return d;
-  }
-  /** gira as peças em torno do eixo vertical do centro (cx, cz) pelo ângulo `a` (rad): [X, Z, H] */
-  function girar(pcs, a, cx, cz) {
-    var c = Math.cos(a), s = Math.sin(a);
-    function P(p) { var x = p[0] - cx, z = p[1] - cz; return [cx + x * c - z * s, cz + x * s + z * c, p[2]]; }
-    function Vv(v) { return [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]]; }
-    return pcs.map(function (pc) { var o = {}; Object.keys(pc).forEach(function (k) { o[k] = pc[k]; }); o.p0 = P(pc.p0); o.p1 = P(pc.p1); ["u", "v", "w", "dl"].forEach(function (k) { if (pc[k]) o[k] = Vv(pc[k]); }); return o; });
-  }
-
-  /* ---- E01: planta de cobertura ---- */
-  function folhaE01(c) {
-    var D = c.D, d = c.d, T = D.E.T, a = c.geo.area, res = c.res, inf = res.t4.info;
-    var lista = d.pcs.filter(function (p) { return !/^(DX|DP)$/.test(p.g); });
-    var pl = Q.plantaPecas(c, lista, { tit: "PLANTA DE COBERTURA - ESPIGÕES, TERÇAS EM ANEL, FRECHAL" + (inf.caibro ? ", CAIBROS" : ""), fw: 0.64 }), f3 = pl.f3;
-    var ord = { P: 0, PC: 0, FR: 1, T: 2, CB: 3, E: 4 };
-    var itens = Q.desenharLista(D, c, lista.slice().sort(function (p, q) { return (ord[p.g] || 0) - (ord[q.g] || 0); }), f3, camadaDe);
-    Q.rotular(c, itens.filter(function (it) { return /^(E|CB|PC|FR)$/.test(it.pc.g); }), T.marca, { umaPorMarca: true, raio: 30 });
-    Q.rotular(c, itens.filter(function (it) { return it.pc.g === "T"; }), T.marcaDensa, { umaPorMarca: true, raio: 34 });
-    Q.rotular(c, itens.filter(function (it) { return it.pc.prefixo === "PL"; }), T.marcaDensa, { umaPorMarca: true, raio: 30 });
-    var pt = f3([inf.cx, inf.cz, inf.Hap]); D.circ(pt[0], pt[1], 2.2, "MAD-FINA"); D.texto(pt[0] + 3, pt[1] - 3, "CUBO", T.nota * 0.9, { peso: 0.1 });
-    var xr = a.x + a.w * 0.66, yr = a.y + 18;
-    var Lg = Q.legenda(D, xr, yr, [{ tipo: "ret", cam: "MAD-PRINCIPAL", t: "espigão EP" + (inf.caibro ? ", caibro CB" : "") + (inf.pilarCentral ? ", pilar central PC" : "") }, { tipo: "ret", cam: "MAD-PECA", t: "pilar PL, frechal FR (em anel), terça TL" }, { tipo: "ret", cam: "MAD-PEND", t: "peça com pendência da auditoria (vermelho)" }], T.nota * 0.9);
-    var yS = yr + Lg + 6, tx = [];
-    tx.push("Telhado de " + inf.n + " águas (planta " + (inf.n === 8 ? "octogonal" : "hexagonal") + " regular), i = " + Q.pct(inf.incl) + ", beiral " + br(inf.beiral, 2) + " m; raio " + br(inf.R, 2) + " m, lado " + br(inf.lado, 2) + " m, apótema " + br(inf.apotema, 2) + " m.");
-    tx.push(inf.n + " espigões a " + br(180 / inf.n * 2, 0) + "° entre si, do canto ao CUBO DO ÁPICE (tubo de aço com chapas radiais; folga >= 10 mm entre as peças); terças das " + inf.n + " águas de espigão a espigão, com ponta aparada em bisel de " + br(90 - 180 / inf.n, 1) + "° em planta (estribo, folga >= 10 mm).");
-    tx.push("Frechal FR em anel: para a >= 10 mm do espigão em cada canto; a tração do anel passa pela CINTA de aço (detalhe na folha E04).");
-    var yy2 = yS + 4 + D.textos(xr, yS + 4, tx, T.nota * 0.9, { wmax: a.x + a.w - xr - 3 }) + 2;
-    Q.tabMarcas(c, xr, yy2 + 4, ["PL", "PC", "FR", "EP", "CB", "TL"].filter(function (mk) { return lista.some(function (p) { return PREF[p.g] === mk; }); }), "QUADRO DE MARCAS DA COBERTURA", 150);
-    return { escala: "1:" + pl.esc0 };
-  }
-  function folhaE02(c) {
-    var D = c.D, d = c.d, a = c.geo.area, T = D.E.T, tudo = d.pcs.filter(function (p) { return !/^(DX|DP)$/.test(p.g); }), V = X3().vistaPecas;
-    var h = (a.h - 10) / 2, w = a.w * 0.68;
-    var v1 = V(c, tudo, "xz", a.x + 4, a.y + 2, w, h, "ELEVAÇÃO FRONTAL (EIXO X) - PROJEÇÃO DE TODAS AS PEÇAS");
-    var v2 = V(c, tudo, "yz", a.x + 4, a.y + 2 + h + 6, w, h, "ELEVAÇÃO LATERAL (EIXO Z) - PROJEÇÃO DE TODAS AS PEÇAS");
-    Q.rotular(c, v1.itens.filter(function (it) { return /^(E|CB|PC|T|FR)$/.test(it.pc.g); }), T.marcaDensa, { umaPorMarca: true, raio: 30 });
-    var inf = c.res.t4.info, xr = a.x + w + 12, tx = ["Ápice a " + br(inf.Hap, 2) + " m do piso (pé-direito " + br(inf.Hp, 2) + " m no respaldo).", "Os " + inf.n + " espigões convergem no cubo do ápice; as terças são projetadas sobre o plano.", "Seção pelo espigão e elevação pela face: folha E03."];
-    D.textos(xr, a.y + 8, tx, T.nota * 0.9, { wmax: a.x + a.w - xr - 3 });
-    return { escala: "1:" + v1.esc };
-  }
-  /* ---- E03: seção pelo espigão (elevação girada: espigão 1 e o oposto, pelo centro) e elevação pela face do lado 1 ---- */
-  function folhaE03(c) {
-    var D = c.D, d = c.d, a = c.geo.area, T = D.E.T, res = c.res, inf = res.t4.info, V = X3().vistaPecas, h = (a.h - 12) / 2, w = a.w * 0.72, th0 = inf.ang0;
-    var g1 = girar(d.pcs, -th0, inf.cx, inf.cz), perto = g1.filter(function (p) { return /^(E|PC|P|CB)$/.test(p.g) && Math.abs(p.p0[1] - inf.cz) < 0.5 && Math.abs(p.p1[1] - inf.cz) < 0.5; });
-    var v1 = V(c, perto, "xz", a.x + 4, a.y + 2, w, h, "SEÇÃO PELO ESPIGÃO EP1 E PELO CUBO - ELEVAÇÃO GIRADA (ESPIGÕES NO PLANO)");
-    var g2 = girar(d.pcs, -inf.angLado0, inf.cx, inf.cz), face = g2.filter(function (p) { return !/^(DX|DP)$/.test(p.g); });
-    var v2 = V(c, face, "yz", a.x + 4, a.y + 2 + h + 8, w, h, "ELEVAÇÃO PELA FACE DO LADO 1 - PROJEÇÃO DE TODAS AS PEÇAS");
-    Q.rotular(c, v1.itens, T.marcaDensa, { umaPorMarca: true, raio: 26 }); Q.rotular(c, v2.itens.filter(function (it) { return /^(E|CB|PC|FR)$/.test(it.pc.g); }), T.marcaDensa, { umaPorMarca: true, raio: 26 });
-    var xr = a.x + w + 12, tx = ["O espigão trabalha como viga inclinada (canto → cubo) e, sem o pilar central, como ARCO: o empuxo horizontal no canto é resolvido pela tração do anel de frechal (cinta). Envolvente de modelos: " + (res.modelos || "") + ".", "No cubo, cada espigão" + (inf.caibro ? " e cada caibro" : "") + " entra com a sua chapa interna em fenda, a >= 10 mm do tubo e dos vizinhos: a carga passa só por chapa e pinos.", "Os grupos de pinos de cada nó estão no quadro de ligações (folha E04) e no memorial."];
-    D.textos(xr, a.y + 8, tx, T.nota * 0.9, { wmax: a.x + a.w - xr - 3 });
-    return { escala: "1:" + v1.esc };
-  }
-  /* ---- E04: planta das folgas (A canto, B cubo, C terça) + elevação com chapa e pinos de CADA nó ---- */
-  function folhaE04(c) {
-    var D = c.D, d = c.d, a = c.geo.area, T = D.E.T, res = c.res, I4 = res.t4.info, L4 = (res.ligacoesT4 && res.ligacoesT4.ligacoes) || {}, ps = d.pcs, S = res.secoes, folg = res.aparo && res.aparo.resumo ? res.aparo.resumo : { n: 0, minimo_mm: 0 }, escs = [], XI = X3(), CUBO = dep("MadT4", "./madt4.js").CUBO;
-    function perto(P, r) { return ps.filter(function (pc) { var A = pc.p0, B = pc.p1, dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], L2 = dx * dx + dy * dy + dz * dz, t = Math.max(0, Math.min(1, ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy + (P[2] - A[2]) * dz) / L2)), Q2 = [A[0] + dx * t, A[1] + dy * t, A[2] + dz * t]; return Math.hypot(Q2[0] - P[0], Q2[1] - P[1], Q2[2] - P[2]) < r; }); }
-    var larg = 128, h = Math.round(a.h * 0.27), c0 = I4.cantos[0], hip1 = I4.hip1;
-    var canto = perto([c0[0], c0[1], I4.Hp], 1.1).filter(function (p) { return /^(E|FR|P)$/.test(p.g); }), apice = perto([I4.cx, I4.cz, I4.Hap], 1.0).filter(function (p) { return /^(E|CB)$/.test(p.g); }), ter = perto(hip1, 0.9).filter(function (p) { return /^(E|T)$/.test(p.g); });
-    var vs = [[canto, "A - ESPIGÃO NO CANTO (PLANTA)"], [apice, "B - ESPIGÕES NO CUBO DO ÁPICE (PLANTA)"], [ter, "C - TERÇA EM BISEL NO ESPIGÃO (PLANTA)"]], alvo = [[c0[0], c0[1], I4.Hp], [I4.cx, I4.cz, I4.Hap], hip1], k;
-    for (k = 0; k < 3; k++) {
-      var xk = a.x + 2 + k * (larg + 3), v = XI.vistaPecas(c, vs[k][0], "xy", xk, a.y + 2, larg, h, vs[k][1]); Q.rotular(c, v.itens, T.marcaDensa, { umaPorMarca: true, raio: 20 });
-      var pt = v.f3(alvo[k]); if (k === 1) D.circ(pt[0], pt[1], Math.max(0.8, CUBO.d / 2 * v.s), "MAD-FINA"); else { D.circ(pt[0], pt[1], 4, "MAD-FINA"); D.linha(pt[0] + 3, pt[1] - 3, pt[0] + 14, pt[1] - 16, "MAD-FINA"); } escs.push(v.esc);
-    }
-    var xq = a.x + 2 + 3 * (larg + 3) + 3, wq = a.x + a.w - xq - 2, linhas = [], nome = { espigaoApice: "Espigão x cubo do ápice", cuboApice: "Cubo (tubo de aço)", espigaoCanto: "Sela do espigão (canto)", cintaCanto: "Cinta do canto", torcaoFrechal: "Torção do frechal (canto)", tercaEspigao: "Terça x espigão (rosca 45°)", tercaEspigaoAxial: "Terça x espigão (estribo)", caibroApice: "Caibro x cubo", caibroPe: "Caibro x frechal (pé)", tercaCaibro: "Terça x caibro (rosca 45°)", pilarCentralTopo: "Pilar central x tubo", cuboRadial: "Chapa radial do cubo + solda", chapaUnicaCanto: "Chapa única sela + cinta", pontaFrechalCabe: "Grupos cabem na ponta do FR" };
-    Object.keys(nome).forEach(function (kk) { var l = L4[kk]; if (!l) return; linhas.push([nome[kk], l.pinos && l.pinos.n ? l.pinos.n + " pinos Ø" + Math.round((l.pinos.d || 0) * 1000) : (l.porApoio ? l.porApoio + " parafusos WT-T" : (kk === "cuboApice" ? "tubo Ø114,3x6,3" : (kk === "cuboRadial" ? "solda filete " + l.solda.perna_mm + " mm" : "-"))), I.br(l.eta, 3), l.ok === false ? "NÃO ATENDE" : "ok"]); });
-    D.tabela(xq, a.y + 2, [{ t: "LIGAÇÃO" }, { t: "FIXADORES" }, { t: "η" }, { t: "SITUAÇÃO" }], linhas, { fs: T.tabela * 0.85 });
-    D.textos(xq, a.y + 2 + 6 * (linhas.length + 2), ["FOLGA CONSTRUTIVA >= 10 mm: " + folg.n + " pontas aparadas (espigão e caibro no cubo, frechal nos 2 lados do canto, terças em bisel de " + br(90 - 180 / I4.n, 1) + "°); mínima medida " + br(folg.minimo_mm, 1) + " mm. A carga passa SÓ pelas chapas de aço internas (t = 8 mm), selas/estribos, cubo e pinos inox.", "Empuxo horizontal do espigão no canto: " + br(res.espigao && res.espigao.heel ? res.espigao.heel.H : 0, 1) + " kN, resolvido pela tração do anel; a cinta transmite a força de extremidade do frechal (" + br(res.cinta && res.cinta.fim ? res.cinta.fim.N : 0, 1) + " kN)."], T.nota * 0.9, { wmax: wq - 1 });
-    var y0 = a.y + h + 6, cw = (a.w - 4 - 2 * 3) / 3, ch = (a.h - h - 6 - 2 - 3) / 2, tch = 8;
-    function par(cod, titulo, chave, A, B, extra) {
-      var l = L4[chave]; if (!l || !l.pinos || !l.pinos.n) return null;
-      var chW = Math.max(l.chapa ? l.chapa.largura_mm : 0, 30), gA = XI.gPinos(cod + " " + A.rot, l.pinos, A.S), pnB = B.pn || l.pinos, gB = XI.gPinos(cod + " " + B.rot, pnB, B.S);
-      var notas = [{ t: cod + " - " + titulo + ": " + (l.descricao || "") }, "1 - chapa interna de aço t = " + tch + " mm, " + chW + " mm de largura, em fenda " + (B.aco ? "no espigão (a outra metade é a aba radial do cubo, soldada ao tubo)" : "nas duas peças") + "; 2 - " + l.pinos.n + " pinos inox A4 Ø" + Math.round(l.pinos.d * 1000) + " em " + A.rot + (B.aco ? "" : " e " + pnB.n + " pinos Ø" + Math.round(pnB.d * 1000) + " em " + B.rot) + " (esquema em linha; posição e ângulo do encontro: folhas E01 e E03); 3 - FOLGA CONSTRUTIVA de 10 mm entre as peças (cotada): nada encosta, a carga passa só por chapa + pinos; furo da chapa Ø(d + 1).",
-        "Espaçamentos real | mínimo (mm) - " + A.rot + ": " + Q.esp2(gA) + (B.aco ? "" : (pnB !== l.pinos ? "; " + B.rot + ": " + Q.esp2(gB) : "; a hospedeira " + B.rot + " leva o MESMO NÚMERO de pinos (grupo espelhado) — a confirmar pelo RT/fabricante")) + ". Mínimo: " + Q.FONTE_MIN + "; conferir o ETA do fabricante.", Q.etaLinha(l.pinos, cod + "-pinos", "Pinos em " + A.rot + " (Johansen):")];
-      var chp = l.chapa; if (chp) notas.push(Q.etaLinha(chp, cod + "-chapa", "Chapa (NBR 8800: bruta, líquida fu/1,35 e esmagamento):"));
-      (extra || []).forEach(function (t) { notas.push(t); });
-      return { cod: cod, titulo: titulo, A: { pn: l.pinos, S: A.S, rot: A.rot }, B: { pn: pnB, S: B.S, rot: B.rot, aco: !!B.aco }, gap: 10, chW: chW, tch: tch, notas: notas, solda: B.aco && L4.cuboRadial ? L4.cuboRadial.solda.perna_mm : null };
-    }
-    var folgaTxt = function (re) { var m = Infinity; (res.aparo ? res.aparo.folgas : []).forEach(function (f) { if (re.test(f.peca) && f.folga_mm < m) m = f.folga_mm; }); return isFinite(m) ? "Folga mínima medida no modelo aparado: " + br(m, 1) + " mm (>= 10 mm)." : "Folga de projeto: 10 mm."; };
-    var ms = L4.espigaoCanto && L4.espigaoCanto.momentoSela, tubo = { b: CUBO.d, h: CUBO.d };
-    var cels = [
-      par("N1", "SELA DO ESPIGÃO NO CANTO", "espigaoCanto", { rot: "EP", S: S.E }, { rot: "FR", S: S.FR }, [{ t: (ms ? "Momento da sela M = N·δ = " + br(ms.M_d_kNm, 2) + " kN·m (δ = h_FR/2 = " + br(ms.delta_m * 100, 0) + " cm) no grupo de pinos; " : "") + "arrancamento " + br(L4.espigaoCanto ? L4.espigaoCanto.arrancamento_kN : 0, 2) + " kN (inclui a faixa de aresta, cpe local -1,2, a confirmar pelo RT). " + folgaTxt(/^FR\d+\/(ini|fim)/) }]),
-      par("N2", "CINTA DO CANTO (FRECHAL X FRECHAL)", "cintaCanto", { rot: "FR", S: S.FR }, { rot: "FR", S: S.FR }, [{ t: "Força de EXTREMIDADE do frechal no canto: " + br(L4.cintaCanto ? L4.cintaCanto.N_fim_kN : 0, 1) + " kN. Os dois frechais param a >= 10 mm do espigão. " + folgaTxt(/^FR\d+\/(ini|fim)/) }]),
-      par("N3", "ESPIGÃO NO CUBO DO ÁPICE", "espigaoApice", { rot: "EP", S: S.E }, { rot: "CUBO", S: tubo, aco: true }, [{ t: "Ponta do espigão aparada a >= 10 mm do tubo do cubo e dos espigões e caibros vizinhos; envolvente de " + (I4.pilarCentral ? "4" : "3") + " modelos. " + (L4.cuboRadial ? "Chapa radial em balanço e = " + br(L4.cuboRadial.e_m * 1000, 0) + " mm do tubo ao centróide dos pinos: M = S·e = " + br(L4.cuboRadial.M_kNm, 2) + " kN·m, flambagem local chi = " + br(L4.cuboRadial.chi, 3) + "; SOLDA DE FILETE " + L4.cuboRadial.solda.perna_mm + " mm nos 2 lados (eta " + br(L4.cuboRadial.solda.eta, 2) + "), eletrodo fw = 485 MPa (adocao). " : "") + folgaTxt(/^E\d+$/) }]),
-      par("N4", "TERÇA NO ESPIGÃO (ESTRIBO)", "tercaEspigaoAxial", { rot: "TL", S: S.T }, { rot: "EP", S: S.E }, [{ t: "Terça em bisel de " + br(90 - 180 / I4.n, 1) + "° em planta, a >= 10 mm do espigão, em estribo de aço; rosca total a 45°: " + (L4.tercaEspigao ? L4.tercaEspigao.porApoio + " parafusos WT-T por apoio (eta " + br(L4.tercaEspigao.eta, 3) + ")" : "") + ". " + folgaTxt(/^T\d+_\d+\/(ini|fim)/) }]),
-      I4.caibro ? par("N5", "CAIBRO NO CUBO DO ÁPICE", "caibroApice", { rot: "CB", S: S.CB }, { rot: "CUBO", S: tubo, aco: true }, [{ t: "Ponta do caibro aparada a >= 10 mm do tubo e dos espigões vizinhos. " + folgaTxt(/^CB\d+$/) }]) : null,
-      I4.caibro ? par("N6", "PÉ DO CAIBRO SOBRE O FRECHAL", "caibroPe", { rot: "CB", S: S.CB }, { rot: "FR", S: S.FR }, [{ t: "Pé do caibro sobre o frechal/pilar do meio do lado; terças contínuas sobre o caibro (rosca total 45°: " + (L4.tercaCaibro ? L4.tercaCaibro.porApoio : 0) + " parafusos por cruzamento)." }]) : (I4.pilarCentral ? par("N5", "PILAR CENTRAL NO TUBO DO CUBO", "pilarCentralTopo", { rot: "PC", S: S.PC }, { rot: "CUBO", S: tubo, aco: true }, [{ t: "O tubo desce " + br(CUBO.desce * 100, 0) + " cm dentro do pilar (fenda + pinos); a madeira do pilar termina abaixo do nó." }]) : null)
-    ].filter(function (o) { return !!o; });
-    cels.forEach(function (o, i) { escs = escs.concat(celulaNoT4(c, a.x + 2 + (i % 3) * (cw + 3), y0 + Math.floor(i / 3) * (ch + 3), cw, ch, o, XI)); });
-    var u = []; escs.sort(function (p, q) { return p - q; }).forEach(function (e) { if (u.indexOf(e) < 0) u.push(e); });
-    return { escala: u.length ? u.map(function (e) { return "1:" + e; }).join(" e ") : "INDICADA" };
-  }
-  /** célula do nó: como a da T3, mas com a elevação do cubo (aço) quando a peça B é o tubo */
-  function elevAco(o, XI) {
-    return function (cc, r) {
-      var A = o.A, gA = XI.posGrupo(A.pn), g = o.gap, hA = Math.round(A.S.h * 1000), hT = Math.round(o.B.S.h * 1000), chW = o.chW, m = 36, Lt = 60, hh = Math.max(hA, hT);
-      (cc.cels.pinosDes = cc.cels.pinosDes || []).push({ cod: o.cod, grupo: A.rot, n: gA.xr.length * gA.zc.length, d: gA.d });
-      var V = Q.vista(cc, r, { x0: -gA.L - m, x1: g + Lt + m, z0: -hh / 2, z1: hh / 2 }, [14, 14, 14, 24], [5, 10, 20, 25, 50]), xa = function (x) { return -gA.L + x; };
-      V.fundo(-gA.L - m, -hA / 2, gA.L + m, hA); V.mad(-gA.L - m, -hA / 2, gA.L + m, hA, { horiz: true }); V.vis(-gA.L - m, -hA / 2, gA.L + m, hA, "MAD-PECA");
-      V.aco(g, -hT / 2, Lt + m, hT); V.oc(-gA.L, -chW / 2, gA.L, chW); V.aco(0, -chW / 2, g + Lt, chW);
-      gA.xr.forEach(function (x) { gA.zc.forEach(function (z) { V.pino(xa(x), z, gA.d, true); }); });
-      V.cadH([-gA.L].concat(gA.xr.map(xa)).concat([0]), -hh / 2, -6, [String(gA.a3)].concat(gA.xr.slice(1).map(function () { return String(gA.a1); })).concat([String(gA.L - gA.xr[gA.xr.length - 1])]), { semExt: true });
-      V.ch(0, g, hh / 2, 9, String(g), { semExt: false });
-      V.tx(-gA.L - m + 4, hh / 2 + 5, A.rot + " (" + gA.xr.length * gA.zc.length + " pinos Ø" + gA.d + ")", null, { al: "L" }); V.tx(g + 6, hh / 2 + 5, o.B.rot + " (aço, Ø" + hT + ")", null, { al: "L" }); if (o.solda) { V.tx(g + 6, -hh / 2 - 9, "SOLDA DE FILETE " + o.solda + " mm, 2 LADOS (tubo-chapa radial)", null, { al: "L" }); V.bal(g + 2, -chW / 2, 8, -14, 3); }
-      V.bal(g / 2, chW / 2, 0, -12, 1); V.bal(xa(gA.xr[0]), gA.zc[0], -12, -14, 2);
-      return V;
-    };
-  }
-  function celulaNoT4(c, x, y, w, h, o, XI) {
-    if (!o.B.aco) return XI.celulaNo(c, x, y, w, h, o);
-    var D = c.D, T = D.E.T, ht = I.tituloVista(D, x + 1, y + 1, o.cod + " - " + o.titulo, null), by = y + ht, bh = h - ht - 2, h1 = Math.round(bh * 0.36), h2 = Math.round(bh * 0.26), hv = 6, escs = [], reg = { cod: o.cod, vistas: [] };
-    var oc = { cod: o.cod, A: o.A, B: { pn: o.B.pn, S: o.B.S, rot: o.B.rot }, gap: o.gap, chW: o.chW, tch: o.tch, solda: o.solda };
-    [["ELEVAÇÃO DO NÓ (corte na fenda; folga " + o.gap + " mm cotada)", elevAco(o, XI), { x: x + 1, y: by, w: w - 2, h: h1 }], ["CORTE (peça " + o.A.rot + ")", XI.corteNo(oc), { x: x + 1, y: by + h1 + 2, w: w / 2 - 2, h: h2 }]].forEach(function (v) {
-      var rp = v[2], V = v[1](c, { x: rp.x, y: rp.y + hv, w: rp.w, h: rp.h - hv });
-      D.texto(rp.x + 0.5, rp.y + 3.4, v[0] + " - ESC 1:" + V.esc, T.nota, { peso: 0.12, attr: ' data-vista="1"' }); reg.vistas.push({ t: v[0], esc: V.esc }); if (escs.indexOf(V.esc) < 0) escs.push(V.esc);
-    });
-    var yn = by + h1 + h2 + 5, hu = D.textos(x + 1, yn, o.notas, T.nota * 0.92, { wmax: w - 3 });
-    if (yn + hu > y + h + 0.5) c.avisos.push("Folha " + c.rotulo + ": a nota de " + o.cod + " passa do painel (" + Math.round(yn + hu - y) + " > " + Math.round(h) + " mm).");
-    c.cels.push(reg); return escs;
-  }
-  function folhaE05(c) { return Q.folhaE10(c); }
-
-  function gerar(res, opcoes) {
-    opcoes = opcoes || {}; var avisos = [];
-    if (!EP || !Q || !I) return { ok: false, folhas: [], avisos: ["js/madengpranchas.js não carregou."] };
-    var P = Q.PR(); if (!P || !P.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js) não carregado."] };
-    if (!res || res.tipologia !== "T4" || !res.t4 || !res.fonte || !arr(res.fonte.pecas).length || !res.ligacoes || !res.secoes) return { ok: false, folhas: [], avisos: ["Resultado do cálculo da T4 sem fonte/ligações: não há pranchas."] };
-    var E = I.estilo(opcoes.padrao);
-    Object.keys(Q.PADRAO_ENG.base).forEach(function (k) { var b = E.camadas[Q.PADRAO_ENG.base[k]]; E.camadas[k] = { mm: b.mm, dash: b.dash, cor: b.cor }; });
-    var formato = P.FORMATOS[opcoes.formato] ? opcoes.formato : "A1", geo = P.geometria(formato, "paisagem", "RA"), codigo = Q.txt(opcoes.codigo).trim() || "EST-MAD-T4", rev = (Q.txt(opcoes.revisao).trim() || "R00").toUpperCase(), data = Q.txt(opcoes.data).trim() || Q.hoje();
-    var classe = Q.txt(opcoes.classe) || Q.classeDe((arr(res.fonte.pecas).filter(function (x) { return /MLC/.test(x.material || ""); })[0] || {}).material || "MLC GL24h");
-    var ctx0 = { res: res, E: E, geo: geo, op: opcoes, rev: rev, avisos: avisos, classe: classe, pc: [], cels: [] }; ctx0.d = contexto(res); ctx0.pend = ctx0.d.pend;
-    var inf = res.t4.info, hip0 = res.t4.membros.filter(function (m) { return m.id === "E1"; })[0]; inf.ang0 = Math.atan2(hip0.eixo0[1] - inf.cz, hip0.eixo0[0] - inf.cx); inf.angLado0 = inf.ang0 + inf.beta; inf.hip1 = res.t4.membros.filter(function (m) { return m.id === "E1"; })[0].nos[Math.min(1, hip0.nos.length - 1)] || hip0.eixo0;
-    var ORDEM = [["E01", "cobertura", folhaE01, null, "PLANTA DE COBERTURA - ESPIGÕES, TERÇAS EM ANEL E FRECHAL"], ["E02", "elevacoes", folhaE02, null, "ELEVAÇÕES FRONTAL E LATERAL"], ["E03", "espigao", folhaE03, null, "SEÇÃO PELO ESPIGÃO E ELEVAÇÃO PELA FACE"], ["E04", "nos", folhaE04, null, "DETALHES DOS NÓS - CUBO DO ÁPICE, ESPIGÃO NO CANTO, TERÇA EM BISEL, CINTA"], ["E10", "pecas", folhaE05, null, "LISTA DE PEÇAS POR POSIÇÃO"]];
-    var feitas = [];
-    ORDEM.forEach(function (def, i) {
-      var D = new I.Desenho(E, opcoes.depurar ? [] : null), c = {}, resF = {}; Object.keys(ctx0).forEach(function (k) { c[k] = ctx0[k]; }); c.D = D; c.rotulo = "0" + (i + 1);
-      try { resF = def[2](c) || {}; } catch (e) { avisos.push("Folha " + def[0] + ": " + (e && e.message ? e.message : String(e)) + (e && e.stack ? " @ " + String(e.stack).split("\n")[1] : "")); D.texto(geo.area.x + 10, geo.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", E.T.titulo, { cor: VERMELHO }); }
-      feitas.push({ def: def, D: D, escala: resF.escala || "INDICADA", rotulo: c.rotulo, titulo: def[4] });
-    });
-    var emp = opcoes.empresa, empObj = emp && typeof emp === "object" ? emp : null, revNum = rev.replace(/^R/i, "") || "00";
-    var pr = P.normalizar({ id: "madt4pranchas", nome: "Estrutura de madeira engenharada (T4, telhado " + (inf.n === 8 ? "oitavado" : "sextavado") + ") - projeto executivo", formato: formato, orientacao: "paisagem", origem: "madeira",
-      carimbo: { modelo: "RA", empresa: empObj ? "" : Q.txt(emp), responsavel: Q.txt(opcoes.responsavel), registro: Q.txt(opcoes.registro), titulo: Q.txt(opcoes.tituloProfissional), obra: Q.txt((opcoes.preliminar ? "PRELIMINAR — NÃO ATENDE — " : "") + (opcoes.obra || "")), proprietario: Q.txt(opcoes.proprietario),
-        contratante: Q.txt(opcoes.contratante), local: Q.txt(opcoes.local), codigo: codigo, data: data, revisoes: [[revNum, Q.txt(opcoes.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", data]] },
-      folhas: feitas.map(function (f, i) { return { id: f.def[1], n: i + 1, conteudo: f.titulo, escala: f.escala, numero: codigo + " " + rev }; }) });
-    var notas = [{ t: "Telhado " + (inf.n === 8 ? "oitavado" : "sextavado") + " (T4). Cotas e seções de madeira em centímetros; ferragem e chapa em milímetros; níveis em metros. Não medir no desenho." }, { t: "Marca da peça: {marca} - MLC " + classe + " - {b}x{h} x {L} (cm), igual em todas as folhas, na tabela e no IFC." }, { t: "Pontas aparadas com folga >= 10 mm: a carga passa só por chapa de aço interna (t = 8 mm), sela/estribo, cubo do ápice e pinos inox. Tratamento NBR 16143 conforme a tabela E10." }, { t: "Vento em telhado poligonal: premissa conservadora (Tabela 5 da NBR 6123 do retângulo circunscrito), a confirmar pelo RT." }, { t: SX().EXIGENCIA }, { t: "VERMELHO = o que impede emitir: não fabricar nem comprar o item antes de resolver." }];
-    var blocos = [{ titulo: "NOTAS GERAIS", itens: notas }];
-    var camadas = {}; Object.keys(Q.MP.PADRAO_MAD.camadas).forEach(function (k) { camadas[k] = Q.MP.PADRAO_MAD.camadas[k]; }); Object.keys(Q.PADRAO_ENG.layers).forEach(function (k) { camadas[k] = Q.PADRAO_ENG.layers[k]; });
-    var folhas = feitas.map(function (f, i) {
-      var D = f.D, fl = pr.folhas[i], W = geo.papel.w, H = geo.papel.h, M = geo.moldura, Fd = new I.Desenho(E, null);
-      Fd.ret(M.x, M.y, M.w, M.h, "MAD-MOLDURA");
-      try { I.colunaNotas(Fd, geo, blocos); } catch (e) { avisos.push("Notas: " + e.message); }
-      var rotuloFolha = f.rotulo + "/05"; I.carimbo(Fd, pr, fl, geo, empObj, opcoes.logo || null, rotuloFolha);
-      var numero = codigo + "-E" + f.rotulo;
-      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + I.n(W) + 'mm" height="' + I.n(H) + 'mm" viewBox="0 0 ' + I.n(W) + " " + I.n(H) + '" font-family="' + I.FONTE + '" data-folha="' + f.def[1] + '" data-numero="' + I.esc(numero) + '">' +
-        "<title>" + I.esc(numero + " - " + f.titulo + " - " + rev) + "</title>" + '<rect x="0" y="0" width="' + I.n(W) + '" height="' + I.n(H) + '" fill="#fff"/>' + '<g data-corpo="1">' + D.svg() + "</g>" + Fd.svg() + '<text x="' + I.n(W / 2) + '" y="7" font-size="3" text-anchor="middle" fill="#c00000" data-faixa="1">' + I.esc(((opcoes.preliminar ? "PRELIMINAR — NÃO ATENDE — " : "") + SX().FAIXA)) + "</text></svg>";
-      var o = { id: f.def[1], rotulo: f.rotulo, numero: numero, titulo: f.titulo, formato: formato, escala: f.escala, svg: svg, rotuloCarimbo: rotuloFolha };
-      o.dxf = { familia: "madeira", pr: pr, folha: fl, geo: geo, empresa: empObj, rotulo: rotuloFolha, logo: !!opcoes.logo, padrao: opcoes.padrao || null, camadas: camadas, tituloH: E.T.titulo, codigo: codigo };
-      return o;
-    });
-    folhas.forEach(function (f) { if (/NaN|undefined/.test(f.svg)) avisos.push("Folha " + f.numero + ": há valor inválido (NaN/undefined) no desenho."); });
-    return { ok: true, folhas: folhas, avisos: avisos, celulas: ctx0.cels, tabela: ctx0.d.marcas.tab, marcas: ctx0.d.marcas.porId, desenhaveis: ctx0.d.pcs };
-  }
-
-  var MadEngT4 = { gerar: gerar, contexto: contexto, girar: girar };
-  global.MadEngT4 = MadEngT4;
-  if (typeof module !== "undefined" && module.exports) module.exports = MadEngT4;
+/*RA:e017120fe054ca3074af03df5742f4b8:da8b1f29532288024fe89c695595506a*/
+(function (a) {
+"use strict";
+function b(x, y) { if (a[x]) return a[x]; if (typeof require === "function") { try { return require(y); } catch (z) { } } return null; }
+var c = b("MadEngPranchas", "./madengpranchas.js"), d = c && c._p, e = d && d.I, f = function () { return b("MadT4Saidas", "./madt4saidas.js"); }, g = function () { var x = b("MadEngT3", "./madt3pranchas.js"); return x && x._i; };
+var h = "#c00000";
+var i = { P: "PL", PC: "PC", FR: "FR", E: "EP", T: "TL", CB: "CB", DX: "DX", DP: "CP" };
+function j(x) { return Array.isArray(x) ? x : []; }
+function k(x, y) { return e.br(x, y); }
+function l(x) { return /^(E|CB|PC)$/.test(x.g) ? "MAD-PRINCIPAL" : "MAD-PECA"; }
+function m(x) {
+var y = f().pecasMembros(x), z = d.desenhaveis(y), A = {}, B = { res: x, pecasM: y };
+y.forEach(function (C) { A[C.id] = C; });
+z.forEach(function (C) { var D = A[C.id]; C.g = D.g; C.agua = D.agua; C.prefixo = i[D.g]; });
+B.pcs = z; B.marcas = d.marcar(z);
+B.grupo = function () { var C = Array.prototype.slice.call(arguments); return z.filter(function (D) { return C.indexOf(D.g) >= 0; }); };
+B.pilares = B.grupo("P"); B.fonteTodos = j(x.fonte && x.fonte.pecas);
+B.pend = {}; j(x.auditoria && x.auditoria.achados).forEach(function (C) { if (C.peca) B.pend[C.peca] = C.mensagem; });
+z.forEach(function (C) { if (!C.marca) C.marca = B.marcas.porId[C.id]; });
+return B;
+}
+function n(x, y, z, A) {
+var B = Math.cos(y), C = Math.sin(y);
+function D(F) { var G = F[0] - z, H = F[1] - A; return [z + G * B - H * C, A + G * C + H * B, F[2]]; }
+function E(F) { return [F[0] * B - F[1] * C, F[0] * C + F[1] * B, F[2]]; }
+return x.map(function (F) { var G = {}; Object.keys(F).forEach(function (H) { G[H] = F[H]; }); G.p0 = D(F.p0); G.p1 = D(F.p1); ["u", "v", "w", "dl"].forEach(function (H) { if (F[H]) G[H] = E(F[H]); }); return G; });
+}
+function o(x) {
+var y = x.D, z = x.d, A = y.E.T, B = x.geo.area, C = x.res, D = C.t4.info;
+var E = z.pcs.filter(function (Q) { return !/^(DX|DP)$/.test(Q.g); });
+var F = d.plantaPecas(x, E, { tit: "PLANTA DE COBERTURA - ESPIGÕES, TERÇAS EM ANEL, FRECHAL" + (D.caibro ? ", CAIBROS" : ""), fw: 0.64 }), G = F.f3;
+var H = { P: 0, PC: 0, FR: 1, T: 2, CB: 3, E: 4 };
+var I = d.desenharLista(y, x, E.slice().sort(function (Q, R) { return (H[Q.g] || 0) - (H[R.g] || 0); }), G, l);
+d.rotular(x, I.filter(function (Q) { return /^(E|CB|PC|FR)$/.test(Q.pc.g); }), A.marca, { umaPorMarca: true, raio: 30 });
+d.rotular(x, I.filter(function (Q) { return Q.pc.g === "T"; }), A.marcaDensa, { umaPorMarca: true, raio: 34 });
+d.rotular(x, I.filter(function (Q) { return Q.pc.prefixo === "PL"; }), A.marcaDensa, { umaPorMarca: true, raio: 30 });
+var J = G([D.cx, D.cz, D.Hap]); y.circ(J[0], J[1], 2.2, "MAD-FINA"); y.texto(J[0] + 3, J[1] - 3, "CUBO", A.nota * 0.9, { peso: 0.1 });
+var K = B.x + B.w * 0.66, L = B.y + 18;
+var M = d.legenda(y, K, L, [{ tipo: "ret", cam: "MAD-PRINCIPAL", t: "espigão EP" + (D.caibro ? ", caibro CB" : "") + (D.pilarCentral ? ", pilar central PC" : "") }, { tipo: "ret", cam: "MAD-PECA", t: "pilar PL, frechal FR (em anel), terça TL" }, { tipo: "ret", cam: "MAD-PEND", t: "peça com pendência da auditoria (vermelho)" }], A.nota * 0.9);
+var N = L + M + 6, O = [];
+O.push("Telhado de " + D.n + " águas (planta " + (D.n === 8 ? "octogonal" : "hexagonal") + " regular), i = " + d.pct(D.incl) + ", beiral " + k(D.beiral, 2) + " m; raio " + k(D.R, 2) + " m, lado " + k(D.lado, 2) + " m, apótema " + k(D.apotema, 2) + " m.");
+O.push(D.n + " espigões a " + k(180 / D.n * 2, 0) + "° entre si, do canto ao CUBO DO ÁPICE (tubo de aço com chapas radiais; folga >= 10 mm entre as peças); terças das " + D.n + " águas de espigão a espigão, com ponta aparada em bisel de " + k(90 - 180 / D.n, 1) + "° em planta (estribo, folga >= 10 mm).");
+O.push("Frechal FR em anel: para a >= 10 mm do espigão em cada canto; a tração do anel passa pela CINTA de aço (detalhe na folha E04).");
+var P = N + 4 + y.textos(K, N + 4, O, A.nota * 0.9, { wmax: B.x + B.w - K - 3 }) + 2;
+d.tabMarcas(x, K, P + 4, ["PL", "PC", "FR", "EP", "CB", "TL"].filter(function (Q) { return E.some(function (R) { return i[R.g] === Q; }); }), "QUADRO DE MARCAS DA COBERTURA", 150);
+return { escala: "1:" + F.esc0 };
+}
+function p(x) {
+var y = x.D, z = x.d, A = x.geo.area, B = y.E.T, C = z.pcs.filter(function (L) { return !/^(DX|DP)$/.test(L.g); }), D = g().vistaPecas;
+var E = (A.h - 10) / 2, F = A.w * 0.68;
+var G = D(x, C, "xz", A.x + 4, A.y + 2, F, E, "ELEVAÇÃO FRONTAL (EIXO X) - PROJEÇÃO DE TODAS AS PEÇAS");
+var H = D(x, C, "yz", A.x + 4, A.y + 2 + E + 6, F, E, "ELEVAÇÃO LATERAL (EIXO Z) - PROJEÇÃO DE TODAS AS PEÇAS");
+d.rotular(x, G.itens.filter(function (L) { return /^(E|CB|PC|T|FR)$/.test(L.pc.g); }), B.marcaDensa, { umaPorMarca: true, raio: 30 });
+var I = x.res.t4.info, J = A.x + F + 12, K = ["Ápice a " + k(I.Hap, 2) + " m do piso (pé-direito " + k(I.Hp, 2) + " m no respaldo).", "Os " + I.n + " espigões convergem no cubo do ápice; as terças são projetadas sobre o plano.", "Seção pelo espigão e elevação pela face: folha E03."];
+y.textos(J, A.y + 8, K, B.nota * 0.9, { wmax: A.x + A.w - J - 3 });
+return { escala: "1:" + G.esc };
+}
+function q(x) {
+var y = x.D, z = x.d, A = x.geo.area, B = y.E.T, C = x.res, D = C.t4.info, E = g().vistaPecas, F = (A.h - 12) / 2, G = A.w * 0.72, H = D.ang0;
+var I = n(z.pcs, -H, D.cx, D.cz), J = I.filter(function (Q) { return /^(E|PC|P|CB)$/.test(Q.g) && Math.abs(Q.p0[1] - D.cz) < 0.5 && Math.abs(Q.p1[1] - D.cz) < 0.5; });
+var K = E(x, J, "xz", A.x + 4, A.y + 2, G, F, "SEÇÃO PELO ESPIGÃO EP1 E PELO CUBO - ELEVAÇÃO GIRADA (ESPIGÕES NO PLANO)");
+var L = n(z.pcs, -D.angLado0, D.cx, D.cz), M = L.filter(function (Q) { return !/^(DX|DP)$/.test(Q.g); });
+var N = E(x, M, "yz", A.x + 4, A.y + 2 + F + 8, G, F, "ELEVAÇÃO PELA FACE DO LADO 1 - PROJEÇÃO DE TODAS AS PEÇAS");
+d.rotular(x, K.itens, B.marcaDensa, { umaPorMarca: true, raio: 26 }); d.rotular(x, N.itens.filter(function (Q) { return /^(E|CB|PC|FR)$/.test(Q.pc.g); }), B.marcaDensa, { umaPorMarca: true, raio: 26 });
+var O = A.x + G + 12, P = ["O espigão trabalha como viga inclinada (canto → cubo) e, sem o pilar central, como ARCO: o empuxo horizontal no canto é resolvido pela tração do anel de frechal (cinta). Envolvente de modelos: " + (C.modelos || "") + ".", "No cubo, cada espigão" + (D.caibro ? " e cada caibro" : "") + " entra com a sua chapa interna em fenda, a >= 10 mm do tubo e dos vizinhos: a carga passa só por chapa e pinos.", "Os grupos de pinos de cada nó estão no quadro de ligações (folha E04) e no memorial."];
+y.textos(O, A.y + 8, P, B.nota * 0.9, { wmax: A.x + A.w - O - 3 });
+return { escala: "1:" + K.esc };
+}
+function r(x) {
+var y = x.D, z = x.d, A = x.geo.area, B = y.E.T, C = x.res, D = C.t4.info, E = (C.ligacoesT4 && C.ligacoesT4.ligacoes) || {}, F = z.pcs, G = C.secoes, H = C.aparo && C.aparo.resumo ? C.aparo.resumo : { n: 0, minimo_mm: 0 }, I = [], J = g(), K = b("MadT4", "./madt4.js").CUBO;
+function L(la, ma) { return F.filter(function (na) { var oa = na.p0, pa = na.p1, qa = pa[0] - oa[0], ra = pa[1] - oa[1], sa = pa[2] - oa[2], ta = qa * qa + ra * ra + sa * sa, ua = Math.max(0, Math.min(1, ((la[0] - oa[0]) * qa + (la[1] - oa[1]) * ra + (la[2] - oa[2]) * sa) / ta)), va = [oa[0] + qa * ua, oa[1] + ra * ua, oa[2] + sa * ua]; return Math.hypot(va[0] - la[0], va[1] - la[1], va[2] - la[2]) < ma; }); }
+var M = 128, N = Math.round(A.h * 0.27), O = D.cantos[0], P = D.hip1;
+var Q = L([O[0], O[1], D.Hp], 1.1).filter(function (la) { return /^(E|FR|P)$/.test(la.g); }), R = L([D.cx, D.cz, D.Hap], 1.0).filter(function (la) { return /^(E|CB)$/.test(la.g); }), S = L(P, 0.9).filter(function (la) { return /^(E|T)$/.test(la.g); });
+var T = [[Q, "A - ESPIGÃO NO CANTO (PLANTA)"], [R, "B - ESPIGÕES NO CUBO DO ÁPICE (PLANTA)"], [S, "C - TERÇA EM BISEL NO ESPIGÃO (PLANTA)"]], U = [[O[0], O[1], D.Hp], [D.cx, D.cz, D.Hap], P], V;
+for (V = 0; V < 3; V++) {
+var W = A.x + 2 + V * (M + 3), X = J.vistaPecas(x, T[V][0], "xy", W, A.y + 2, M, N, T[V][1]); d.rotular(x, X.itens, B.marcaDensa, { umaPorMarca: true, raio: 20 });
+var Y = X.f3(U[V]); if (V === 1) y.circ(Y[0], Y[1], Math.max(0.8, K.d / 2 * X.s), "MAD-FINA"); else { y.circ(Y[0], Y[1], 4, "MAD-FINA"); y.linha(Y[0] + 3, Y[1] - 3, Y[0] + 14, Y[1] - 16, "MAD-FINA"); } I.push(X.esc);
+}
+var Z = A.x + 2 + 3 * (M + 3) + 3, _ = A.x + A.w - Z - 2, $ = [], aa = { espigaoApice: "Espigão x cubo do ápice", cuboApice: "Cubo (tubo de aço)", espigaoCanto: "Sela do espigão (canto)", cintaCanto: "Cinta do canto", torcaoFrechal: "Torção do frechal (canto)", tercaEspigao: "Terça x espigão (rosca 45°)", tercaEspigaoAxial: "Terça x espigão (estribo)", caibroApice: "Caibro x cubo", caibroPe: "Caibro x frechal (pé)", tercaCaibro: "Terça x caibro (rosca 45°)", pilarCentralTopo: "Pilar central x tubo", cuboRadial: "Chapa radial do cubo + solda", chapaUnicaCanto: "Chapa única sela + cinta", pontaFrechalCabe: "Grupos cabem na ponta do FR" };
+Object.keys(aa).forEach(function (la) { var ma = E[la]; if (!ma) return; $.push([aa[la], ma.pinos && ma.pinos.n ? ma.pinos.n + " pinos Ø" + Math.round((ma.pinos.d || 0) * 1000) : (ma.porApoio ? ma.porApoio + " parafusos WT-T" : (la === "cuboApice" ? "tubo Ø114,3x6,3" : (la === "cuboRadial" ? "solda filete " + ma.solda.perna_mm + " mm" : "-"))), e.br(ma.eta, 3), ma.ok === false ? "NÃO ATENDE" : "ok"]); });
+y.tabela(Z, A.y + 2, [{ t: "LIGAÇÃO" }, { t: "FIXADORES" }, { t: "η" }, { t: "SITUAÇÃO" }], $, { fs: B.tabela * 0.85 });
+y.textos(Z, A.y + 2 + 6 * ($.length + 2), ["FOLGA CONSTRUTIVA >= 10 mm: " + H.n + " pontas aparadas (espigão e caibro no cubo, frechal nos 2 lados do canto, terças em bisel de " + k(90 - 180 / D.n, 1) + "°); mínima medida " + k(H.minimo_mm, 1) + " mm. A carga passa SÓ pelas chapas de aço internas (t = 8 mm), selas/estribos, cubo e pinos inox.", "Empuxo horizontal do espigão no canto: " + k(C.espigao && C.espigao.heel ? C.espigao.heel.H : 0, 1) + " kN, resolvido pela tração do anel; a cinta transmite a força de extremidade do frechal (" + k(C.cinta && C.cinta.fim ? C.cinta.fim.N : 0, 1) + " kN)."], B.nota * 0.9, { wmax: _ - 1 });
+var ba = A.y + N + 6, ca = (A.w - 4 - 2 * 3) / 3, da = (A.h - N - 6 - 2 - 3) / 2, ea = 8;
+function fa(la, ma, na, oa, pa, qa) {
+var ra = E[na]; if (!ra || !ra.pinos || !ra.pinos.n) return null;
+var sa = Math.max(ra.chapa ? ra.chapa.largura_mm : 0, 30), ta = J.gPinos(la + " " + oa.rot, ra.pinos, oa.S), ua = pa.pn || ra.pinos, va = J.gPinos(la + " " + pa.rot, ua, pa.S);
+var wa = [{ t: la + " - " + ma + ": " + (ra.descricao || "") }, "1 - chapa interna de aço t = " + ea + " mm, " + sa + " mm de largura, em fenda " + (pa.aco ? "no espigão (a outra metade é a aba radial do cubo, soldada ao tubo)" : "nas duas peças") + "; 2 - " + ra.pinos.n + " pinos inox A4 Ø" + Math.round(ra.pinos.d * 1000) + " em " + oa.rot + (pa.aco ? "" : " e " + ua.n + " pinos Ø" + Math.round(ua.d * 1000) + " em " + pa.rot) + " (esquema em linha; posição e ângulo do encontro: folhas E01 e E03); 3 - FOLGA CONSTRUTIVA de 10 mm entre as peças (cotada): nada encosta, a carga passa só por chapa + pinos; furo da chapa Ø(d + 1).",
+"Espaçamentos real | mínimo (mm) - " + oa.rot + ": " + d.esp2(ta) + (pa.aco ? "" : (ua !== ra.pinos ? "; " + pa.rot + ": " + d.esp2(va) : "; a hospedeira " + pa.rot + " leva o MESMO NÚMERO de pinos (grupo espelhado) — a confirmar pelo RT/fabricante")) + ". Mínimo: " + d.FONTE_MIN + "; conferir o ETA do fabricante.", d.etaLinha(ra.pinos, la + "-pinos", "Pinos em " + oa.rot + " (Johansen):")];
+var xa = ra.chapa; if (xa) wa.push(d.etaLinha(xa, la + "-chapa", "Chapa (NBR 8800: bruta, líquida fu/1,35 e esmagamento):"));
+(qa || []).forEach(function (ya) { wa.push(ya); });
+return { cod: la, titulo: ma, A: { pn: ra.pinos, S: oa.S, rot: oa.rot }, B: { pn: ua, S: pa.S, rot: pa.rot, aco: !!pa.aco }, gap: 10, chW: sa, tch: ea, notas: wa, solda: pa.aco && E.cuboRadial ? E.cuboRadial.solda.perna_mm : null };
+}
+var ga = function (la) { var ma = Infinity; (C.aparo ? C.aparo.folgas : []).forEach(function (na) { if (la.test(na.peca) && na.folga_mm < ma) ma = na.folga_mm; }); return isFinite(ma) ? "Folga mínima medida no modelo aparado: " + k(ma, 1) + " mm (>= 10 mm)." : "Folga de projeto: 10 mm."; };
+var ha = E.espigaoCanto && E.espigaoCanto.momentoSela, ia = { b: K.d, h: K.d };
+var ja = [
+fa("N1", "SELA DO ESPIGÃO NO CANTO", "espigaoCanto", { rot: "EP", S: G.E }, { rot: "FR", S: G.FR }, [{ t: (ha ? "Momento da sela M = N·δ = " + k(ha.M_d_kNm, 2) + " kN·m (δ = h_FR/2 = " + k(ha.delta_m * 100, 0) + " cm) no grupo de pinos; " : "") + "arrancamento " + k(E.espigaoCanto ? E.espigaoCanto.arrancamento_kN : 0, 2) + " kN (inclui a faixa de aresta, cpe local -1,2, a confirmar pelo RT). " + ga(/^FR\d+\/(ini|fim)/) }]),
+fa("N2", "CINTA DO CANTO (FRECHAL X FRECHAL)", "cintaCanto", { rot: "FR", S: G.FR }, { rot: "FR", S: G.FR }, [{ t: "Força de EXTREMIDADE do frechal no canto: " + k(E.cintaCanto ? E.cintaCanto.N_fim_kN : 0, 1) + " kN. Os dois frechais param a >= 10 mm do espigão. " + ga(/^FR\d+\/(ini|fim)/) }]),
+fa("N3", "ESPIGÃO NO CUBO DO ÁPICE", "espigaoApice", { rot: "EP", S: G.E }, { rot: "CUBO", S: ia, aco: true }, [{ t: "Ponta do espigão aparada a >= 10 mm do tubo do cubo e dos espigões e caibros vizinhos; envolvente de " + (D.pilarCentral ? "4" : "3") + " modelos. " + (E.cuboRadial ? "Chapa radial em balanço e = " + k(E.cuboRadial.e_m * 1000, 0) + " mm do tubo ao centróide dos pinos: M = S·e = " + k(E.cuboRadial.M_kNm, 2) + " kN·m, flambagem local chi = " + k(E.cuboRadial.chi, 3) + "; SOLDA DE FILETE " + E.cuboRadial.solda.perna_mm + " mm nos 2 lados (eta " + k(E.cuboRadial.solda.eta, 2) + "), eletrodo fw = 485 MPa (adocao). " : "") + ga(/^E\d+$/) }]),
+fa("N4", "TERÇA NO ESPIGÃO (ESTRIBO)", "tercaEspigaoAxial", { rot: "TL", S: G.T }, { rot: "EP", S: G.E }, [{ t: "Terça em bisel de " + k(90 - 180 / D.n, 1) + "° em planta, a >= 10 mm do espigão, em estribo de aço; rosca total a 45°: " + (E.tercaEspigao ? E.tercaEspigao.porApoio + " parafusos WT-T por apoio (eta " + k(E.tercaEspigao.eta, 3) + ")" : "") + ". " + ga(/^T\d+_\d+\/(ini|fim)/) }]),
+D.caibro ? fa("N5", "CAIBRO NO CUBO DO ÁPICE", "caibroApice", { rot: "CB", S: G.CB }, { rot: "CUBO", S: ia, aco: true }, [{ t: "Ponta do caibro aparada a >= 10 mm do tubo e dos espigões vizinhos. " + ga(/^CB\d+$/) }]) : null,
+D.caibro ? fa("N6", "PÉ DO CAIBRO SOBRE O FRECHAL", "caibroPe", { rot: "CB", S: G.CB }, { rot: "FR", S: G.FR }, [{ t: "Pé do caibro sobre o frechal/pilar do meio do lado; terças contínuas sobre o caibro (rosca total 45°: " + (E.tercaCaibro ? E.tercaCaibro.porApoio : 0) + " parafusos por cruzamento)." }]) : (D.pilarCentral ? fa("N5", "PILAR CENTRAL NO TUBO DO CUBO", "pilarCentralTopo", { rot: "PC", S: G.PC }, { rot: "CUBO", S: ia, aco: true }, [{ t: "O tubo desce " + k(K.desce * 100, 0) + " cm dentro do pilar (fenda + pinos); a madeira do pilar termina abaixo do nó." }]) : null)
+].filter(function (la) { return !!la; });
+ja.forEach(function (la, ma) { I = I.concat(t(x, A.x + 2 + (ma % 3) * (ca + 3), ba + Math.floor(ma / 3) * (da + 3), ca, da, la, J)); });
+var ka = []; I.sort(function (la, ma) { return la - ma; }).forEach(function (la) { if (ka.indexOf(la) < 0) ka.push(la); });
+return { escala: ka.length ? ka.map(function (la) { return "1:" + la; }).join(" e ") : "INDICADA" };
+}
+function s(x, y) {
+return function (z, A) {
+var B = x.A, C = y.posGrupo(B.pn), D = x.gap, E = Math.round(B.S.h * 1000), F = Math.round(x.B.S.h * 1000), G = x.chW, H = 36, I = 60, J = Math.max(E, F);
+(z.cels.pinosDes = z.cels.pinosDes || []).push({ cod: x.cod, grupo: B.rot, n: C.xr.length * C.zc.length, d: C.d });
+var K = d.vista(z, A, { x0: -C.L - H, x1: D + I + H, z0: -J / 2, z1: J / 2 }, [14, 14, 14, 24], [5, 10, 20, 25, 50]), L = function (M) { return -C.L + M; };
+K.fundo(-C.L - H, -E / 2, C.L + H, E); K.mad(-C.L - H, -E / 2, C.L + H, E, { horiz: true }); K.vis(-C.L - H, -E / 2, C.L + H, E, "MAD-PECA");
+K.aco(D, -F / 2, I + H, F); K.oc(-C.L, -G / 2, C.L, G); K.aco(0, -G / 2, D + I, G);
+C.xr.forEach(function (M) { C.zc.forEach(function (N) { K.pino(L(M), N, C.d, true); }); });
+K.cadH([-C.L].concat(C.xr.map(L)).concat([0]), -J / 2, -6, [String(C.a3)].concat(C.xr.slice(1).map(function () { return String(C.a1); })).concat([String(C.L - C.xr[C.xr.length - 1])]), { semExt: true });
+K.ch(0, D, J / 2, 9, String(D), { semExt: false });
+K.tx(-C.L - H + 4, J / 2 + 5, B.rot + " (" + C.xr.length * C.zc.length + " pinos Ø" + C.d + ")", null, { al: "L" }); K.tx(D + 6, J / 2 + 5, x.B.rot + " (aço, Ø" + F + ")", null, { al: "L" }); if (x.solda) { K.tx(D + 6, -J / 2 - 9, "SOLDA DE FILETE " + x.solda + " mm, 2 LADOS (tubo-chapa radial)", null, { al: "L" }); K.bal(D + 2, -G / 2, 8, -14, 3); }
+K.bal(D / 2, G / 2, 0, -12, 1); K.bal(L(C.xr[0]), C.zc[0], -12, -14, 2);
+return K;
+};
+}
+function t(x, y, z, A, B, C, D) {
+if (!C.B.aco) return D.celulaNo(x, y, z, A, B, C);
+var E = x.D, F = E.E.T, G = e.tituloVista(E, y + 1, z + 1, C.cod + " - " + C.titulo, null), H = z + G, I = B - G - 2, J = Math.round(I * 0.36), K = Math.round(I * 0.26), L = 6, M = [], N = { cod: C.cod, vistas: [] };
+var O = { cod: C.cod, A: C.A, B: { pn: C.B.pn, S: C.B.S, rot: C.B.rot }, gap: C.gap, chW: C.chW, tch: C.tch, solda: C.solda };
+[["ELEVAÇÃO DO NÓ (corte na fenda; folga " + C.gap + " mm cotada)", s(C, D), { x: y + 1, y: H, w: A - 2, h: J }], ["CORTE (peça " + C.A.rot + ")", D.corteNo(O), { x: y + 1, y: H + J + 2, w: A / 2 - 2, h: K }]].forEach(function (R) {
+var S = R[2], T = R[1](x, { x: S.x, y: S.y + L, w: S.w, h: S.h - L });
+E.texto(S.x + 0.5, S.y + 3.4, R[0] + " - ESC 1:" + T.esc, F.nota, { peso: 0.12, attr: ' data-vista="1"' }); N.vistas.push({ t: R[0], esc: T.esc }); if (M.indexOf(T.esc) < 0) M.push(T.esc);
+});
+var P = H + J + K + 5, Q = E.textos(y + 1, P, C.notas, F.nota * 0.92, { wmax: A - 3 });
+if (P + Q > z + B + 0.5) x.avisos.push("Folha " + x.rotulo + ": a nota de " + C.cod + " passa do painel (" + Math.round(P + Q - z) + " > " + Math.round(B) + " mm).");
+x.cels.push(N); return M;
+}
+function u(x) { return d.folhaE10(x); }
+function v(x, y) {
+y = y || {}; var z = [];
+if (!c || !d || !e) return { ok: false, folhas: [], avisos: ["js/madengpranchas.js não carregou."] };
+var A = d.PR(); if (!A || !A.carimboRA) return { ok: false, folhas: [], avisos: ["Motor de pranchas (js/prancha.js) não carregado."] };
+if (!x || x.tipologia !== "T4" || !x.t4 || !x.fonte || !j(x.fonte.pecas).length || !x.ligacoes || !x.secoes) return { ok: false, folhas: [], avisos: ["Resultado do cálculo da T4 sem fonte/ligações: não há pranchas."] };
+var B = e.estilo(y.padrao);
+Object.keys(d.PADRAO_ENG.base).forEach(function (V) { var W = B.camadas[d.PADRAO_ENG.base[V]]; B.camadas[V] = { mm: W.mm, dash: W.dash, cor: W.cor }; });
+var C = A.FORMATOS[y.formato] ? y.formato : "A1", D = A.geometria(C, "paisagem", "RA"), E = d.txt(y.codigo).trim() || "EST-MAD-T4", F = (d.txt(y.revisao).trim() || "R00").toUpperCase(), G = d.txt(y.data).trim() || d.hoje();
+var H = d.txt(y.classe) || d.classeDe((j(x.fonte.pecas).filter(function (V) { return /MLC/.test(V.material || ""); })[0] || {}).material || "MLC GL24h");
+var I = { res: x, E: B, geo: D, op: y, rev: F, avisos: z, classe: H, pc: [], cels: [] }; I.d = m(x); I.pend = I.d.pend;
+var J = x.t4.info, K = x.t4.membros.filter(function (V) { return V.id === "E1"; })[0]; J.ang0 = Math.atan2(K.eixo0[1] - J.cz, K.eixo0[0] - J.cx); J.angLado0 = J.ang0 + J.beta; J.hip1 = x.t4.membros.filter(function (V) { return V.id === "E1"; })[0].nos[Math.min(1, K.nos.length - 1)] || K.eixo0;
+var L = [["E01", "cobertura", o, null, "PLANTA DE COBERTURA - ESPIGÕES, TERÇAS EM ANEL E FRECHAL"], ["E02", "elevacoes", p, null, "ELEVAÇÕES FRONTAL E LATERAL"], ["E03", "espigao", q, null, "SEÇÃO PELO ESPIGÃO E ELEVAÇÃO PELA FACE"], ["E04", "nos", r, null, "DETALHES DOS NÓS - CUBO DO ÁPICE, ESPIGÃO NO CANTO, TERÇA EM BISEL, CINTA"], ["E10", "pecas", u, null, "LISTA DE PEÇAS POR POSIÇÃO"]];
+var M = [];
+L.forEach(function (V, W) {
+var X = new e.Desenho(B, y.depurar ? [] : null), Y = {}, Z = {}; Object.keys(I).forEach(function (_) { Y[_] = I[_]; }); Y.D = X; Y.rotulo = "0" + (W + 1);
+try { Z = V[2](Y) || {}; } catch (_) { z.push("Folha " + V[0] + ": " + (_ && _.message ? _.message : String(_)) + (_ && _.stack ? " @ " + String(_.stack).split("\n")[1] : "")); X.texto(D.area.x + 10, D.area.y + 20, "ERRO AO DESENHAR ESTA FOLHA - ver avisos", B.T.titulo, { cor: h }); }
+M.push({ def: V, D: X, escala: Z.escala || "INDICADA", rotulo: Y.rotulo, titulo: V[4] });
+});
+var N = y.empresa, O = N && typeof N === "object" ? N : null, P = F.replace(/^R/i, "") || "00";
+var Q = A.normalizar({ id: "madt4pranchas", nome: "Estrutura de madeira engenharada (T4, telhado " + (J.n === 8 ? "oitavado" : "sextavado") + ") - projeto executivo", formato: C, orientacao: "paisagem", origem: "madeira",
+carimbo: { modelo: "RA", empresa: O ? "" : d.txt(N), responsavel: d.txt(y.responsavel), registro: d.txt(y.registro), titulo: d.txt(y.tituloProfissional), obra: d.txt((y.preliminar ? "PRELIMINAR — NÃO ATENDE — " : "") + (y.obra || "")), proprietario: d.txt(y.proprietario),
+contratante: d.txt(y.contratante), local: d.txt(y.local), codigo: E, data: G, revisoes: [[P, d.txt(y.descricaoRevisao) || "EMISSÃO INICIAL - PROJETO EXECUTIVO", G]] },
+folhas: M.map(function (V, W) { return { id: V.def[1], n: W + 1, conteudo: V.titulo, escala: V.escala, numero: E + " " + F }; }) });
+var R = [{ t: "Telhado " + (J.n === 8 ? "oitavado" : "sextavado") + " (T4). Cotas e seções de madeira em centímetros; ferragem e chapa em milímetros; níveis em metros. Não medir no desenho." }, { t: "Marca da peça: {marca} - MLC " + H + " - {b}x{h} x {L} (cm), igual em todas as folhas, na tabela e no IFC." }, { t: "Pontas aparadas com folga >= 10 mm: a carga passa só por chapa de aço interna (t = 8 mm), sela/estribo, cubo do ápice e pinos inox. Tratamento NBR 16143 conforme a tabela E10." }, { t: "Vento em telhado poligonal: premissa conservadora (Tabela 5 da NBR 6123 do retângulo circunscrito), a confirmar pelo RT." }, { t: f().EXIGENCIA }, { t: "VERMELHO = o que impede emitir: não fabricar nem comprar o item antes de resolver." }];
+var S = [{ titulo: "NOTAS GERAIS", itens: R }];
+var T = {}; Object.keys(d.MP.PADRAO_MAD.camadas).forEach(function (V) { T[V] = d.MP.PADRAO_MAD.camadas[V]; }); Object.keys(d.PADRAO_ENG.layers).forEach(function (V) { T[V] = d.PADRAO_ENG.layers[V]; });
+var U = M.map(function (V, W) {
+var X = V.D, Y = Q.folhas[W], Z = D.papel.w, _ = D.papel.h, $ = D.moldura, aa = new e.Desenho(B, null);
+aa.ret($.x, $.y, $.w, $.h, "MAD-MOLDURA");
+try { e.colunaNotas(aa, D, S); } catch (fa) { z.push("Notas: " + fa.message); }
+var ba = V.rotulo + "/05"; e.carimbo(aa, Q, Y, D, O, y.logo || null, ba);
+var ca = E + "-E" + V.rotulo;
+var da = '<svg xmlns="http://www.w3.org/2000/svg" width="' + e.n(Z) + 'mm" height="' + e.n(_) + 'mm" viewBox="0 0 ' + e.n(Z) + " " + e.n(_) + '" font-family="' + e.FONTE + '" data-folha="' + V.def[1] + '" data-numero="' + e.esc(ca) + '">' +
+"<title>" + e.esc(ca + " - " + V.titulo + " - " + F) + "</title>" + '<rect x="0" y="0" width="' + e.n(Z) + '" height="' + e.n(_) + '" fill="#fff"/>' + '<g data-corpo="1">' + X.svg() + "</g>" + aa.svg() + '<text x="' + e.n(Z / 2) + '" y="7" font-size="3" text-anchor="middle" fill="#c00000" data-faixa="1">' + e.esc(((y.preliminar ? "PRELIMINAR — NÃO ATENDE — " : "") + f().FAIXA)) + "</text></svg>";
+var ea = { id: V.def[1], rotulo: V.rotulo, numero: ca, titulo: V.titulo, formato: C, escala: V.escala, svg: da, rotuloCarimbo: ba };
+ea.dxf = { familia: "madeira", pr: Q, folha: Y, geo: D, empresa: O, rotulo: ba, logo: !!y.logo, padrao: y.padrao || null, camadas: T, tituloH: B.T.titulo, codigo: E };
+return ea;
+});
+U.forEach(function (V) { if (/NaN|undefined/.test(V.svg)) z.push("Folha " + V.numero + ": há valor inválido (NaN/undefined) no desenho."); });
+return { ok: true, folhas: U, avisos: z, celulas: I.cels, tabela: I.d.marcas.tab, marcas: I.d.marcas.porId, desenhaveis: I.d.pcs };
+}
+var w = { gerar: v, contexto: m, girar: n };
+a.MadEngT4 = w;
+if (typeof module !== "undefined" && module.exports) module.exports = w;
 })(typeof window !== "undefined" ? window : this);

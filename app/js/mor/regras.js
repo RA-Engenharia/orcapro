@@ -1,213 +1,169 @@
-/* =====================================================================
- * mor/regras.js — AVALIADOR DE FÓRMULAS SEGURO do Motor de Orçamento por Regras
- *
- * O catálogo do MOR é DADO (js/mor/catalogo-dados/*.js): cada item diz "quando"
- * entra e "qtd" quanto vale, em texto. Este arquivo é o único que transforma
- * esse texto em número — e faz isso SEM `eval`, SEM `new Function`: um parser
- * próprio (descida recursiva) que só conhece o que está escrito abaixo.
- * ⚠ Por que não eval: o catálogo vem de arquivo, de memória da empresa e, nas
- *   próximas fases, de documento do cliente. Texto de fora nunca pode virar
- *   código executável. O que o parser não reconhece é ERRO, nunca "tenta".
- *
- * GRAMÁTICA (do que liga menos ao que liga mais)
- *   ou        a || b
- *   e         a && b
- *   igual     a == b   a != b            (estrito: 1 == "1" é falso)
- *   relação   <  <=  >  >=
- *   soma      +  -
- *   produto   *  /  %
- *   unário    !  -  +
- *   átomo     número | 'texto' | "texto" | true | false | variável | f(a, b) | (expr)
- * Variáveis: nomes com ponto são permitidos (`cob.tipo`) e buscados PELO NOME
- * INTEIRO no contexto. Funções liberadas: sqrt max min ceil floor round abs cos atan
- * e se(condição, então, senão).
- *
- * ⚠ ERRO CLARO, NUNCA NÚMERO MUDO: variável que não existe no contexto,
- *   divisão por zero, função fora da lista e resultado que não é número finito
- *   viram exceção `MorRegrasErro` com a posição. Um item com fórmula quebrada é
- *   mostrado como "fórmula inválida" — não entra com quantidade 0 nem NaN.
- * Motor puro, ES5, Node-testável: tools/test-mor-regras.js.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var FUNCOES = {
-    sqrt: { n: 1, f: Math.sqrt }, abs: { n: 1, f: Math.abs },
-    ceil: { n: 1, f: Math.ceil }, floor: { n: 1, f: Math.floor },
-    round: { n: 1, f: Math.round }, cos: { n: 1, f: Math.cos }, atan: { n: 1, f: Math.atan },
-    max: { n: -1, f: Math.max }, min: { n: -1, f: Math.min },
-    /* se(condição, então, senão): só avalia o ramo escolhido (o outro pode nem existir no contexto) */
-    se: { n: 3, f: null }
-  };
-
-  function MorRegrasErro(msg, expr, pos) {
-    var e = new Error(msg + (expr != null ? "  [expressão: " + expr + (pos != null && pos >= 0 ? " — posição " + pos : "") + "]" : ""));
-    e.name = "MorRegrasErro"; e.posicao = pos == null ? -1 : pos; e.expressao = expr;
-    return e;
-  }
-
-  /* ---------------- léxico ---------------- */
-  function tokenizar(src) {
-    var t = [], i = 0, n = src.length, c, m;
-    while (i < n) {
-      c = src.charAt(i);
-      if (/\s/.test(c)) { i++; continue; }
-      if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(src.charAt(i + 1)))) {
-        m = /^(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/.exec(src.slice(i));
-        t.push({ k: "num", v: parseFloat(m[0]), p: i }); i += m[0].length; continue;
-      }
-      if (/[A-Za-z_]/.test(c)) {
-        m = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/.exec(src.slice(i));
-        t.push({ k: "id", v: m[0], p: i }); i += m[0].length; continue;
-      }
-      if (c === "'" || c === '"') {
-        var j = i + 1, s = "";
-        while (j < n && src.charAt(j) !== c) s += src.charAt(j++);
-        if (j >= n) throw MorRegrasErro("Texto sem aspas de fechamento", src, i);
-        t.push({ k: "str", v: s, p: i }); i = j + 1; continue;
-      }
-      var d = src.substr(i, 2);
-      if (d === "&&" || d === "||" || d === "==" || d === "!=" || d === "<=" || d === ">=") { t.push({ k: "op", v: d, p: i }); i += 2; continue; }
-      if ("+-*/%<>!(),".indexOf(c) > -1) { t.push({ k: "op", v: c, p: i }); i++; continue; }
-      if (c === "=") throw MorRegrasErro("Use == para comparar (o = sozinho não é aceito)", src, i);
-      if (c === "&" || c === "|") throw MorRegrasErro("Use && ou || (símbolo único não é aceito)", src, i);
-      throw MorRegrasErro("Caractere não permitido «" + c + "»", src, i);
-    }
-    t.push({ k: "fim", v: "", p: n });
-    return t;
-  }
-
-  /* ---------------- sintaxe → árvore ---------------- */
-  function parse(src) {
-    var tk = tokenizar(src), i = 0, vars = [];
-    function ver() { return tk[i]; }
-    function op(v) { return tk[i].k === "op" && tk[i].v === v; }
-    function come(v) {
-      if (!op(v)) throw MorRegrasErro("Esperava «" + v + "» e achei «" + (tk[i].v === "" ? "fim da expressão" : tk[i].v) + "»", src, tk[i].p);
-      i++;
-    }
-    function ou() { var a = e(); while (op("||")) { i++; a = { t: "||", a: a, b: e() }; } return a; }
-    function e() { var a = igual(); while (op("&&")) { i++; a = { t: "&&", a: a, b: igual() }; } return a; }
-    function igual() { var a = rel(); while (op("==") || op("!=")) { var o = tk[i++].v; a = { t: o, a: a, b: rel() }; } return a; }
-    function rel() { var a = soma(); while (op("<") || op("<=") || op(">") || op(">=")) { var p = tk[i].p, o = tk[i++].v; a = { t: o, a: a, b: soma(), p: p }; } return a; }
-    function soma() { var a = prod(); while (op("+") || op("-")) { var p = tk[i].p, o = tk[i++].v; a = { t: o, a: a, b: prod(), p: p }; } return a; }
-    function prod() { var a = un(); while (op("*") || op("/") || op("%")) { var p = tk[i].p, o = tk[i++].v; a = { t: o, a: a, b: un(), p: p }; } return a; }
-    function un() {
-      var p = tk[i].p;
-      if (op("!")) { i++; return { t: "!", a: un() }; }
-      if (op("-")) { i++; return { t: "neg", a: un(), p: p }; }
-      if (op("+")) { i++; return { t: "pos", a: un(), p: p }; }
-      return atomo();
-    }
-    function atomo() {
-      var k = ver();
-      if (k.k === "num") { i++; return { t: "lit", v: k.v }; }
-      if (k.k === "str") { i++; return { t: "lit", v: k.v }; }
-      if (k.k === "id") {
-        i++;
-        if (k.v === "true") return { t: "lit", v: true };
-        if (k.v === "false") return { t: "lit", v: false };
-        if (op("(")) {
-          if (!Object.prototype.hasOwnProperty.call(FUNCOES, k.v)) throw MorRegrasErro("Função «" + k.v + "» não existe (permitidas: " + Object.keys(FUNCOES).join(", ") + ")", src, k.p);
-          i++;
-          var args = [];
-          if (!op(")")) { args.push(ou()); while (op(",")) { i++; args.push(ou()); } }
-          come(")");
-          var f = FUNCOES[k.v];
-          if (f.n >= 0 && args.length !== f.n) throw MorRegrasErro("Função «" + k.v + "» pede " + f.n + " argumento(s) e recebeu " + args.length, src, k.p);
-          if (f.n < 0 && !args.length) throw MorRegrasErro("Função «" + k.v + "» pede ao menos 1 argumento", src, k.p);
-          return { t: "fn", n: k.v, args: args, p: k.p };
-        }
-        if (vars.indexOf(k.v) < 0) vars.push(k.v);
-        return { t: "var", n: k.v, p: k.p };
-      }
-      if (op("(")) { i++; var x = ou(); come(")"); return x; }
-      throw MorRegrasErro(k.k === "fim" ? "Expressão incompleta" : "Não esperava «" + k.v + "»", src, k.p);
-    }
-    if (tk.length === 1) throw MorRegrasErro("Expressão vazia", src, 0);
-    var raiz = ou();
-    if (ver().k !== "fim") throw MorRegrasErro("Sobrou «" + ver().v + "» depois do fim da expressão", src, ver().p);
-    return { raiz: raiz, vars: vars };
-  }
-
-  /* ---------------- avaliação ---------------- */
-  function num(v, src, pos, rotulo) {
-    if (typeof v !== "number") throw MorRegrasErro("«" + rotulo + "» exige número, mas recebeu " + (typeof v === "boolean" ? "verdadeiro/falso" : "texto"), src, pos);
-    return v;
-  }
-  function ev(n, ctx, src) {
-    var a, b;
-    switch (n.t) {
-      case "lit": return n.v;
-      case "var":
-        if (!ctx || !Object.prototype.hasOwnProperty.call(ctx, n.n) || ctx[n.n] === undefined || ctx[n.n] === null) throw MorRegrasErro("Variável «" + n.n + "» não está definida (responda a pergunta ou informe o parâmetro)", src, n.p);
-        return ctx[n.n];
-      case "!": return !ev(n.a, ctx, src);
-      case "neg": return -num(ev(n.a, ctx, src), src, n.p, "-");
-      case "pos": return num(ev(n.a, ctx, src), src, n.p, "+");
-      case "||": return !!ev(n.a, ctx, src) || !!ev(n.b, ctx, src);
-      case "&&": return !!ev(n.a, ctx, src) && !!ev(n.b, ctx, src);
-      case "==": return ev(n.a, ctx, src) === ev(n.b, ctx, src);
-      case "!=": return ev(n.a, ctx, src) !== ev(n.b, ctx, src);
-      case "fn":
-        if (n.n === "se") return ev(n.args[0], ctx, src) ? ev(n.args[1], ctx, src) : ev(n.args[2], ctx, src);
-        var xs = n.args.map(function (x) { return num(ev(x, ctx, src), src, n.p, n.n + "()"); });
-        return FUNCOES[n.n].f.apply(null, xs);
-    }
-    a = ev(n.a, ctx, src); b = ev(n.b, ctx, src);
-    if (n.t === "+" && (typeof a === "string" || typeof b === "string")) throw MorRegrasErro("Não some texto com número; use só números em contas", src, n.p);
-    a = num(a, src, n.p, n.t); b = num(b, src, n.p, n.t);
-    switch (n.t) {
-      case "+": return a + b;
-      case "-": return a - b;
-      case "*": return a * b;
-      case "/": if (b === 0) throw MorRegrasErro("Divisão por zero", src, n.p); return a / b;
-      case "%": if (b === 0) throw MorRegrasErro("Divisão por zero", src, n.p); return a % b;
-      case "<": return a < b;
-      case "<=": return a <= b;
-      case ">": return a > b;
-      case ">=": return a >= b;
-    }
-    throw MorRegrasErro("Operador desconhecido «" + n.t + "»", src, n.p);
-  }
-
-  var CACHE = {}, NCACHE = 0;
-  function compilar(expr) {
-    var src = String(expr == null ? "" : expr);
-    if (Object.prototype.hasOwnProperty.call(CACHE, src)) return CACHE[src];
-    var p = parse(src);
-    var c = {
-      fonte: src, variaveis: p.vars,
-      avaliar: function (ctx) {
-        var v = ev(p.raiz, ctx || {}, src);
-        if (typeof v === "number" && !isFinite(v)) throw MorRegrasErro("O resultado não é um número válido", src, -1);
-        return v;
-      }
-    };
-    if (NCACHE > 4000) { CACHE = {}; NCACHE = 0; }   /* teto: catálogo real tem centenas, não milhares */
-    CACHE[src] = c; NCACHE++;
-    return c;
-  }
-
-  var MorRegras = {
-    MorRegrasErro: MorRegrasErro,
-    FUNCOES: Object.keys(FUNCOES),
-    compilar: compilar,
-    /* avalia ou lança MorRegrasErro */
-    avaliar: function (expr, ctx) { return compilar(expr).avaliar(ctx); },
-    /* nunca lança: { ok, valor, erro } — para a tela e para o relatório de pendências */
-    tentar: function (expr, ctx) {
-      try { return { ok: true, valor: compilar(expr).avaliar(ctx), erro: "" }; }
-      catch (e) { return { ok: false, valor: null, erro: String((e && e.message) || e) }; }
-    },
-    /* só a sintaxe: { ok, erro, variaveis } */
-    validar: function (expr) {
-      try { var c = compilar(expr); return { ok: true, erro: "", variaveis: c.variaveis.slice() }; }
-      catch (e) { return { ok: false, erro: String((e && e.message) || e), variaveis: [] }; }
-    },
-    variaveis: function (expr) { return compilar(expr).variaveis.slice(); }
-  };
-
-  if (typeof module !== "undefined" && module.exports) module.exports = MorRegras;
-  global.MorRegras = MorRegras;
+/*RA:b75100fa6efa4e5e01e82ec3ff3fe23d:e3e33555529be1fe32959d9d32ccf9e9*/
+(function (a) {
+"use strict";
+var b = {
+sqrt: { n: 1, f: Math.sqrt }, abs: { n: 1, f: Math.abs },
+ceil: { n: 1, f: Math.ceil }, floor: { n: 1, f: Math.floor },
+round: { n: 1, f: Math.round }, cos: { n: 1, f: Math.cos }, atan: { n: 1, f: Math.atan },
+max: { n: -1, f: Math.max }, min: { n: -1, f: Math.min },
+se: { n: 3, f: null }
+};
+function c(l, m, n) {
+var o = new Error(l + (m != null ? "  [expressão: " + m + (n != null && n >= 0 ? " — posição " + n : "") + "]" : ""));
+o.name = "MorRegrasErro"; o.posicao = n == null ? -1 : n; o.expressao = m;
+return o;
+}
+function d(l) {
+var m = [], n = 0, o = l.length, p, q;
+while (n < o) {
+p = l.charAt(n);
+if (/\s/.test(p)) { n++; continue; }
+if (/[0-9]/.test(p) || (p === "." && /[0-9]/.test(l.charAt(n + 1)))) {
+q = /^(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/.exec(l.slice(n));
+m.push({ k: "num", v: parseFloat(q[0]), p: n }); n += q[0].length; continue;
+}
+if (/[A-Za-z_]/.test(p)) {
+q = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*/.exec(l.slice(n));
+m.push({ k: "id", v: q[0], p: n }); n += q[0].length; continue;
+}
+if (p === "'" || p === '"') {
+var r = n + 1, s = "";
+while (r < o && l.charAt(r) !== p) s += l.charAt(r++);
+if (r >= o) throw c("Texto sem aspas de fechamento", l, n);
+m.push({ k: "str", v: s, p: n }); n = r + 1; continue;
+}
+var t = l.substr(n, 2);
+if (t === "&&" || t === "||" || t === "==" || t === "!=" || t === "<=" || t === ">=") { m.push({ k: "op", v: t, p: n }); n += 2; continue; }
+if ("+-*/%<>!(),".indexOf(p) > -1) { m.push({ k: "op", v: p, p: n }); n++; continue; }
+if (p === "=") throw c("Use == para comparar (o = sozinho não é aceito)", l, n);
+if (p === "&" || p === "|") throw c("Use && ou || (símbolo único não é aceito)", l, n);
+throw c("Caractere não permitido «" + p + "»", l, n);
+}
+m.push({ k: "fim", v: "", p: o });
+return m;
+}
+function e(l) {
+var m = d(l), n = 0, o = [];
+function p() { return m[n]; }
+function q(B) { return m[n].k === "op" && m[n].v === B; }
+function r(B) {
+if (!q(B)) throw c("Esperava «" + B + "» e achei «" + (m[n].v === "" ? "fim da expressão" : m[n].v) + "»", l, m[n].p);
+n++;
+}
+function s() { var B = t(); while (q("||")) { n++; B = { t: "||", a: B, b: t() }; } return B; }
+function t() { var B = u(); while (q("&&")) { n++; B = { t: "&&", a: B, b: u() }; } return B; }
+function u() { var B = v(); while (q("==") || q("!=")) { var C = m[n++].v; B = { t: C, a: B, b: v() }; } return B; }
+function v() { var B = w(); while (q("<") || q("<=") || q(">") || q(">=")) { var C = m[n].p, D = m[n++].v; B = { t: D, a: B, b: w(), p: C }; } return B; }
+function w() { var B = x(); while (q("+") || q("-")) { var C = m[n].p, D = m[n++].v; B = { t: D, a: B, b: x(), p: C }; } return B; }
+function x() { var B = y(); while (q("*") || q("/") || q("%")) { var C = m[n].p, D = m[n++].v; B = { t: D, a: B, b: y(), p: C }; } return B; }
+function y() {
+var B = m[n].p;
+if (q("!")) { n++; return { t: "!", a: y() }; }
+if (q("-")) { n++; return { t: "neg", a: y(), p: B }; }
+if (q("+")) { n++; return { t: "pos", a: y(), p: B }; }
+return z();
+}
+function z() {
+var B = p();
+if (B.k === "num") { n++; return { t: "lit", v: B.v }; }
+if (B.k === "str") { n++; return { t: "lit", v: B.v }; }
+if (B.k === "id") {
+n++;
+if (B.v === "true") return { t: "lit", v: true };
+if (B.v === "false") return { t: "lit", v: false };
+if (q("(")) {
+if (!Object.prototype.hasOwnProperty.call(b, B.v)) throw c("Função «" + B.v + "» não existe (permitidas: " + Object.keys(b).join(", ") + ")", l, B.p);
+n++;
+var C = [];
+if (!q(")")) { C.push(s()); while (q(",")) { n++; C.push(s()); } }
+r(")");
+var D = b[B.v];
+if (D.n >= 0 && C.length !== D.n) throw c("Função «" + B.v + "» pede " + D.n + " argumento(s) e recebeu " + C.length, l, B.p);
+if (D.n < 0 && !C.length) throw c("Função «" + B.v + "» pede ao menos 1 argumento", l, B.p);
+return { t: "fn", n: B.v, args: C, p: B.p };
+}
+if (o.indexOf(B.v) < 0) o.push(B.v);
+return { t: "var", n: B.v, p: B.p };
+}
+if (q("(")) { n++; var E = s(); r(")"); return E; }
+throw c(B.k === "fim" ? "Expressão incompleta" : "Não esperava «" + B.v + "»", l, B.p);
+}
+if (m.length === 1) throw c("Expressão vazia", l, 0);
+var A = s();
+if (p().k !== "fim") throw c("Sobrou «" + p().v + "» depois do fim da expressão", l, p().p);
+return { raiz: A, vars: o };
+}
+function f(l, m, n, o) {
+if (typeof l !== "number") throw c("«" + o + "» exige número, mas recebeu " + (typeof l === "boolean" ? "verdadeiro/falso" : "texto"), m, n);
+return l;
+}
+function g(l, m, n) {
+var o, p;
+switch (l.t) {
+case "lit": return l.v;
+case "var":
+if (!m || !Object.prototype.hasOwnProperty.call(m, l.n) || m[l.n] === undefined || m[l.n] === null) throw c("Variável «" + l.n + "» não está definida (responda a pergunta ou informe o parâmetro)", n, l.p);
+return m[l.n];
+case "!": return !g(l.a, m, n);
+case "neg": return -f(g(l.a, m, n), n, l.p, "-");
+case "pos": return f(g(l.a, m, n), n, l.p, "+");
+case "||": return !!g(l.a, m, n) || !!g(l.b, m, n);
+case "&&": return !!g(l.a, m, n) && !!g(l.b, m, n);
+case "==": return g(l.a, m, n) === g(l.b, m, n);
+case "!=": return g(l.a, m, n) !== g(l.b, m, n);
+case "fn":
+if (l.n === "se") return g(l.args[0], m, n) ? g(l.args[1], m, n) : g(l.args[2], m, n);
+var q = l.args.map(function (r) { return f(g(r, m, n), n, l.p, l.n + "()"); });
+return b[l.n].f.apply(null, q);
+}
+o = g(l.a, m, n); p = g(l.b, m, n);
+if (l.t === "+" && (typeof o === "string" || typeof p === "string")) throw c("Não some texto com número; use só números em contas", n, l.p);
+o = f(o, n, l.p, l.t); p = f(p, n, l.p, l.t);
+switch (l.t) {
+case "+": return o + p;
+case "-": return o - p;
+case "*": return o * p;
+case "/": if (p === 0) throw c("Divisão por zero", n, l.p); return o / p;
+case "%": if (p === 0) throw c("Divisão por zero", n, l.p); return o % p;
+case "<": return o < p;
+case "<=": return o <= p;
+case ">": return o > p;
+case ">=": return o >= p;
+}
+throw c("Operador desconhecido «" + l.t + "»", n, l.p);
+}
+var h = {}, i = 0;
+function j(l) {
+var m = String(l == null ? "" : l);
+if (Object.prototype.hasOwnProperty.call(h, m)) return h[m];
+var n = e(m);
+var o = {
+fonte: m, variaveis: n.vars,
+avaliar: function (p) {
+var q = g(n.raiz, p || {}, m);
+if (typeof q === "number" && !isFinite(q)) throw c("O resultado não é um número válido", m, -1);
+return q;
+}
+};
+if (i > 4000) { h = {}; i = 0; }
+h[m] = o; i++;
+return o;
+}
+var k = {
+MorRegrasErro: c,
+FUNCOES: Object.keys(b),
+compilar: j,
+avaliar: function (l, m) { return j(l).avaliar(m); },
+tentar: function (l, m) {
+try { return { ok: true, valor: j(l).avaliar(m), erro: "" }; }
+catch (n) { return { ok: false, valor: null, erro: String((n && n.message) || n) }; }
+},
+validar: function (l) {
+try { var m = j(l); return { ok: true, erro: "", variaveis: m.variaveis.slice() }; }
+catch (n) { return { ok: false, erro: String((n && n.message) || n), variaveis: [] }; }
+},
+variaveis: function (l) { return j(l).variaveis.slice(); }
+};
+if (typeof module !== "undefined" && module.exports) module.exports = k;
+a.MorRegras = k;
 })(typeof window !== "undefined" ? window : globalThis);

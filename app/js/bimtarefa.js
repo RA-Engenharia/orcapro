@@ -1,597 +1,381 @@
-/* =====================================================================
- * bimtarefa.js — O 4D COM O CRONOGRAMA DO ENGENHEIRO (motor PURO).
- *
- * O `js/bim4d.js` continua sendo o DERIVADOR AUTOMÁTICO: ele olha o tipo IFC
- * e monta uma linha do tempo plausível sem ninguém pedir. Isso é excelente
- * como ponto de partida — nenhum concorrente entrega uma simulação 4D sem
- * trabalho de cadastro. Mas é um chute educado, e o engenheiro não conseguia
- * CORRIGIR: a laje do 2º pavimento sobia na semana que o motor achou, não na
- * que está no cronograma dele.
- *
- * Aqui entram as TAREFAS: nome, alvo, as quatro datas (previsto e real), e o
- * tipo (construir, demolir, temporário). O automático vira o padrão; a tarefa
- * vira a correção.
- *
- * ⚠ O QUE MUDA DE SEMANA PARA DATA. O 4D antigo conta SEMANAS a partir do
- * início da obra. Isso funciona para uma barra de progresso e não funciona
- * para comparar com a realidade: medição, diário e Last Planner falam em DATA.
- * A tarefa guarda data ISO, e a régua converte.
- *
- * ⚠ E O ATRASO NÃO PISCA. A versão anterior do 4D usava uma cor só para tudo
- * que estava em andamento. "Atrasado" virava um vermelho piscante que não
- * serve para relatório — a foto sai ora vermelha, ora não, e o engenheiro não
- * consegue mandar a imagem para o cliente. Aqui o atraso é um CONTORNO fixo,
- * e todas as aparências são editáveis, porque a cor certa depende do que a
- * empresa já usa nos relatórios dela.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var TIPOS = {
-    construir:  { rotulo: "Construir",  dica: "Aparece ao começar e fica ao terminar." },
-    demolir:    { rotulo: "Demolir",    dica: "Já está lá; SOME ao terminar — o inverso de construir." },
-    temporario: { rotulo: "Temporário", dica: "Escoramento, andaime, contenção: aparece ao começar e some ao terminar." }
-  };
-
-  var TIPOS_ALVO = { conjunto: 1, etapaOrcamento: 1, elementos: 1, auto: 1 };
-
-  /* ---------------------------------------------------------------------
-   * ESTADOS e APARÊNCIAS
-   *
-   * `oculto: true` some da cena. `cor: null` = material original da peça —
-   * e essa é a escolha certa para "concluído": o que está pronto tem de
-   * parecer o que é, senão a imagem final da obra sai colorida de amarelo.
-   * ------------------------------------------------------------------- */
-  var ESTADOS = ["futuro", "em-execucao", "atrasado", "concluido", "removido"];
-
-  var APARENCIA_PADRAO = {
-    /* antes de começar: não existe ainda (ou já existe, se for demolição) */
-    futuro:        { oculto: true,  cor: null,      opacidade: 1,   contorno: null,     rotulo: "Não iniciado" },
-    /* em execução — o tipo decide a cor, ver `aparenciaDe` */
-    "em-execucao": { oculto: false, cor: "#f59e0b", opacidade: 0.6, contorno: null,     rotulo: "Em execução" },
-    atrasado:      { oculto: false, cor: "#f59e0b", opacidade: 0.6, contorno: "#ea580c", rotulo: "Atrasado" },
-    concluido:     { oculto: false, cor: null,      opacidade: 1,   contorno: null,     rotulo: "Concluído" },
-    /* demolido/desmontado: sumiu da obra */
-    removido:      { oculto: true,  cor: null,      opacidade: 1,   contorno: null,     rotulo: "Removido" }
-  };
-  /* a execução muda de cor conforme o tipo: derrubar não é o mesmo que erguer */
-  var COR_EXECUCAO = { construir: "#f59e0b", demolir: "#dc2626", temporario: "#06b6d4" };
-  var OPACIDADE_EXECUCAO = { construir: 0.6, demolir: 0.6, temporario: 0.4 };
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function num(v, d) { var n = +v; return isFinite(n) ? n : (d || 0); }
-
-  /* ---------------------------------------------------------------------
-   * DATA: só o dia importa, e a comparação é de STRING.
-   *
-   * ⚠ NADA DE `new Date()` AQUI DENTRO. Comparar datas com objeto Date
-   * arrasta fuso horário: "2026-03-10" vira 09/03 às 21h no Brasil, e uma
-   * tarefa que termina no dia 10 aparece concluída no dia 9. A base já
-   * apanhou disso — a data ISO no formato AAAA-MM-DD compara certo como
-   * texto, e é assim que o resto do app grava.
-   * ------------------------------------------------------------------- */
-  /* ⚠ FORA DE FAIXA É DATA VAZIA, NÃO É DATA ESQUISITA. Um CSV em mm/dd/aaaa
-     entrava por aqui: "03/15/2026" virava o mês 15, `validar` não reclamava
-     (texto compara "certo"), e `serial` devolvia NaN — que fazia o laço de
-     `deSerial` girar para sempre e MATAR a aba. Devolvendo "", o caminho que
-     já existe assume: `validar` acusa a data faltando e o importador põe a
-     linha em `recusadas`, com o número, na tela. */
-  function faixaOk(a, m, d) { return a >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= 31; }
-  function dia(v) {
-    var s = txt(v).trim();
-    if (!s) return "";
-    /* aceita "2026-03-10", "2026-03-10T08:00:00Z" e "10/03/2026" */
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-    if (m) return faixaOk(+m[1], +m[2], +m[3]) ? (m[1] + "-" + m[2] + "-" + m[3]) : "";
-    m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
-    if (m) return faixaOk(+m[3], +m[2], +m[1]) ? (m[3] + "-" + m[2] + "-" + m[1]) : "";
-    return "";
-  }
-
-  /* ---------------------------------------------------------------------
-   * A TAREFA
-   * ------------------------------------------------------------------- */
-  function alvo(spec) {
-    spec = spec || {};
-    var tipo = txt(spec.tipo).trim();
-    if (!TIPOS_ALVO[tipo]) tipo = "auto";
-    var out = { tipo: tipo, ref: txt(spec.ref) };
-    if (tipo === "elementos") out.chaves = (spec.chaves || []).map(txt).filter(Boolean);
-    return out;
-  }
-
-  function tarefa(t) {
-    t = t || {};
-    var tp = txt(t.tipoTarefa).trim();
-    if (!TIPOS[tp]) tp = "construir";
-    var out = {
-      id: txt(t.id) || "",
-      obraId: txt(t.obraId),
-      nome: txt(t.nome) || "Tarefa sem nome",
-      wbs: txt(t.wbs),
-      alvo: alvo(t.alvo),
-      tipoTarefa: tp,
-      previstoInicio: dia(t.previstoInicio),
-      previstoFim: dia(t.previstoFim),
-      realInicio: dia(t.realInicio),
-      realFim: dia(t.realFim),
-      /* o percentual é o que a medição informa; sem ele, o plano manda */
-      percentual: Math.max(0, Math.min(100, num(t.percentual, 0))),
-      dependeDe: (t.dependeDe || []).map(txt).filter(Boolean),
-      etapaOrc: txt(t.etapaOrc),
-      itemOrcId: txt(t.itemOrcId),
-      origem: txt(t.origem) || "manual"    /* manual | csv | mspdi | cronograma | icamento */
-    };
-    /* ⚠ O CARIMBO DO PLANO DE IÇAMENTO (js/icarlanca.js) passa pela normalização: sem ele, editar a tarefa no 4D gravava o
-       registro sem a chave, e o próximo "Lançar no sistema" do içamento criava OUTRA tarefa para as mesmas peças. */
-    if (t.origemIcamento && typeof t.origemIcamento === "object")
-      out.origemIcamento = { planoId: txt(t.origemIcamento.planoId), icamentoId: txt(t.origemIcamento.icamentoId), chave: txt(t.origemIcamento.chave) };
-    return out;
-  }
-
-  function validar(t) {
-    var e = [];
-    t = t || {};
-    if (!txt(t.nome).trim()) e.push("Dê um nome à tarefa — é como ela aparece na régua e no relatório.");
-    if (!txt(t.obraId)) e.push("A tarefa precisa estar ligada a uma obra.");
-    var tp = txt(t.tipoTarefa).trim();
-    if (tp && !TIPOS[tp]) e.push('Tipo de tarefa desconhecido: "' + txt(t.tipoTarefa) + '".');
-    var pi = dia(t.previstoInicio), pf = dia(t.previstoFim);
-    var ri = dia(t.realInicio), rf = dia(t.realFim);
-    if (!pi || !pf) e.push("Informe as datas previstas de início e fim — sem elas a tarefa não entra na régua.");
-    /* ⚠ DATA INVERTIDA É RECUSADA, e não corrigida em silêncio. Trocar as duas
-       "para ajudar" esconde o erro de digitação: a tarefa passa a simular uma
-       janela que ninguém planejou, e o engenheiro só descobre olhando a obra
-       subir na ordem errada. */
-    if (pi && pf && pf < pi) e.push("O fim previsto (" + pf + ") é ANTES do início previsto (" + pi + ").");
-    if (ri && rf && rf < ri) e.push("O fim real (" + rf + ") é ANTES do início real (" + ri + ").");
-    if (rf && !ri) e.push("Tem fim real sem início real — informe quando começou.");
-    var al = txt((t.alvo || {}).tipo);
-    if (al && !TIPOS_ALVO[al]) e.push('Alvo de tipo "' + al + '" não existe.');
-    if ((al === "conjunto" || al === "etapaOrcamento") && !txt((t.alvo || {}).ref)) {
-      e.push("Escolha qual " + (al === "conjunto" ? "conjunto" : "etapa do orçamento") + " a tarefa representa.");
-    }
-    return { ok: e.length === 0, erros: e };
-  }
-
-  /* ---------------------------------------------------------------------
-   * O ESTADO DA TAREFA NUMA DATA
-   *
-   * ⚠ A RÉGUA TEM DUAS METADES, E ELAS NÃO SIGNIFICAM A MESMA COISA.
-   *   Antes de hoje é REALIDADE: o que não foi apontado como terminado e já
-   *   passou do prazo está atrasado. Depois de hoje é PLANO: ali não existe
-   *   atraso, porque o futuro ainda não aconteceu — arrastar a régua para
-   *   dezembro e ver a obra inteira laranja seria ruído, não informação.
-   *   Sem essa separação, um cronograma importado sem apontamento nenhum
-   *   pinta tudo de atrasado e o recurso vira inútil no primeiro uso.
-   *
-   *   `hoje` é INJETADO. O motor é puro e não lê relógio: assim o teste
-   *   controla o dia, e a simulação não muda de resultado à meia-noite.
-   * ------------------------------------------------------------------- */
-  /* `real` (4º argumento, opcional) é o que a MEDIÇÃO informa naquela data:
-     `{ pct: 0..100, folga: pontos percentuais }`. Sem ele — e são três
-     argumentos em todo o app até o B9 — nada muda: manda o calendário.
-
-     ⚠ ATÉ HOJE MANDA O MEDIDO; DEPOIS DE HOJE, O PLANO. O acumulado da
-     medição numa data futura é igual ao de hoje (não existe boletim do mês
-     que vem), então deixar o medido mandar no futuro congelaria a obra no
-     percentual de hoje e nada chegaria a "concluído" na régua — o vídeo do
-     4D terminaria com o prédio pela metade para sempre. A leitura certa é a
-     que o engenheiro faz: até hoje, a obra que aconteceu; daí em diante, a
-     que está planejada. */
-  function estadoEm(t, data, hoje, real) {
-    t = tarefa(t);
-    var d = dia(data);
-    if (!d) return "futuro";
-    hoje = dia(hoje) || d;
-
-    var ini = t.realInicio || t.previstoInicio;
-    var fim = t.realFim || t.previstoFim;
-
-    if (real && real.pct != null && d <= hoje) {
-      var pc = Math.max(0, Math.min(100, num(real.pct, 0)));
-      if (pc >= 100) return t.tipoTarefa === "construir" ? "concluido" : "removido";
-      /* o que o plano prometia neste dia, para acusar defasagem */
-      var prev = 0;
-      if (t.previstoInicio && t.previstoFim) {
-        if (d >= t.previstoFim) prev = 100;
-        else if (d > t.previstoInicio) {
-          var tot = diasEntre(t.previstoInicio, t.previstoFim);
-          prev = tot > 0 ? (diasEntre(t.previstoInicio, d) / tot) * 100 : 100;
-        }
-      }
-      var folga = real.folga == null ? 10 : num(real.folga, 10);
-      /* ⚠ UMA REGRA SÓ PARA OS DOIS ATRASOS. "Não começou e já devia" e
-         "começou mas está atrás" são o mesmo fato — medido abaixo do
-         prometido — e separá-los em dois ramos deixava um deles de fora
-         conforme a ordem dos ifs. A folga em pontos percentuais existe
-         porque a comparação é contra interpolação LINEAR, e obra tem curva
-         S: sem ela, toda tarefa nasceria atrasada no primeiro dia. */
-      if (prev - pc > folga) return "atrasado";
-      if (pc > 0) return "em-execucao";
-      /* nada medido e o plano ainda não cobrava: a peça não existe na cena.
-         O modo plano mostraria "em execução" aqui — amarelo por calendário,
-         sem nada construído. */
-      return "futuro";
-    }
-
-    /* ainda não começou nesta data */
-    if (ini && d < ini) return "futuro";
-
-    /* terminou de verdade */
-    if (t.realFim && d >= t.realFim) return t.tipoTarefa === "construir" ? "concluido" : "removido";
-
-    /* passou do prazo, ainda NÃO tinha terminado NAQUELE DIA, e estamos na
-       metade REAL da régua.
-       ⚠ A condição é sobre a DATA D, não sobre existir um fim real hoje. A
-       primeira versão exigia `!t.realFim` e com isso uma tarefa que estourou
-       o prazo e só terminou dez dias depois aparecia como "em execução" em
-       todo o período do estouro — o atraso sumia da régua justamente porque
-       a obra o resolveu. A checagem de conclusão logo acima já garante que,
-       chegando ao dia do fim real, ela vira concluída. */
-    if (t.previstoFim && d > t.previstoFim && d <= hoje) return "atrasado";
-
-    /* dentro da janela */
-    if (fim && d < fim) return "em-execucao";
-    if (fim && d >= fim) return t.tipoTarefa === "construir" ? "concluido" : "removido";
-
-    return "em-execucao";
-  }
-
-  /* aparência efetiva de um estado para um tipo de tarefa, já misturando o
-     que a empresa editou por cima do padrão */
-  function aparenciaDe(estado, tipoTarefa, editadas) {
-    var base = APARENCIA_PADRAO[estado] || APARENCIA_PADRAO.futuro;
-    var out = {
-      oculto: base.oculto, cor: base.cor, opacidade: base.opacidade,
-      contorno: base.contorno, rotulo: base.rotulo
-    };
-    if (estado === "em-execucao" || estado === "atrasado") {
-      out.cor = COR_EXECUCAO[tipoTarefa] || out.cor;
-      out.opacidade = OPACIDADE_EXECUCAO[tipoTarefa] || out.opacidade;
-      if (estado === "atrasado") out.contorno = APARENCIA_PADRAO.atrasado.contorno;
-    }
-    /* ⚠ o DEMOLIR e o TEMPORÁRIO existem ANTES de começar: um está para ser
-       derrubado, o outro ainda não foi montado. Só o temporário some antes. */
-    if (estado === "futuro" && tipoTarefa === "demolir") out.oculto = false;
-
-    var e = (editadas || {})[estado + ":" + tipoTarefa] || (editadas || {})[estado];
-    if (e) {
-      if (e.oculto != null) out.oculto = !!e.oculto;
-      if (e.cor !== undefined) out.cor = e.cor || null;
-      if (e.opacidade != null) out.opacidade = Math.max(0, Math.min(1, num(e.opacidade, out.opacidade)));
-      if (e.contorno !== undefined) out.contorno = e.contorno || null;
-    }
-    return out;
-  }
-
-  /* ---------------------------------------------------------------------
-   * Resolver o ALVO em chaves do B0.
-   *
-   * ⚠ NA HORA DA SIMULAÇÃO, NÃO NO CADASTRO. Um alvo por conjunto tem de
-   * reavaliar a regra a cada rodada: o projetista publica o IFC novo com mais
-   * três paredes no Térreo e elas TÊM de entrar na tarefa "Alvenaria do
-   * Térreo" sem ninguém reeditar nada. Congelar a lista no cadastro faria a
-   * simulação envelhecer junto com o modelo do dia em que ela foi criada.
-   * ------------------------------------------------------------------- */
-  function chaveDe(el) {
-    if (!el) return "";
-    if (el.chave) return txt(el.chave);
-    if (global.BimId && global.BimId.doElemento) { try { return txt(global.BimId.doElemento(el)); } catch (e) {} }
-    return "";
-  }
-
-  function resolverAlvo(t, elementos, ctx) {
-    ctx = ctx || {};
-    t = tarefa(t);
-    var a = t.alvo, fora = {}, n = 0, avisos = [];
-
-    if (a.tipo === "elementos") {
-      a.chaves.forEach(function (k) { if (!fora[k]) { fora[k] = 1; n++; } });
-    } else if (a.tipo === "conjunto") {
-      var chaves = null;
-      if (typeof ctx.resolverConjunto === "function") chaves = ctx.resolverConjunto(a.ref);
-      else if (global.BimSet && global.BimSet.resolver && ctx.conjuntos) {
-        var cj = null;
-        (ctx.conjuntos || []).forEach(function (c) { if (txt(c.id) === a.ref) cj = c; });
-        if (cj) { try { var r = global.BimSet.resolver(cj, elementos || []); chaves = r && r.chaves; } catch (e) {} }
-      }
-      if (!chaves) avisos.push('A tarefa "' + t.nome + '" aponta para um conjunto que não existe mais (' + a.ref + ').');
-      else if (!chaves.length) avisos.push('A tarefa "' + t.nome + '" aponta para o conjunto "' + a.ref + '", que não casou nenhuma peça do modelo aberto.');
-      (chaves || []).forEach(function (k) { if (!fora[k]) { fora[k] = 1; n++; } });
-    } else if (a.tipo === "etapaOrcamento") {
-      (elementos || []).forEach(function (el) {
-        if (txt(el.etapa) !== a.ref && txt(el.codOrc) !== a.ref) return;
-        var k = chaveDe(el); if (k && !fora[k]) { fora[k] = 1; n++; }
-      });
-      if (!n) avisos.push('A tarefa "' + t.nome + '" aponta para a etapa "' + a.ref + '", e nenhuma peça do modelo carrega esse carimbo.');
-    } else {
-      /* auto: quem manda é o derivador do bim4d.js; a tarefa não pinta nada */
-      avisos.push('A tarefa "' + t.nome + '" está no modo automático — ela não tem alvo próprio.');
-    }
-    return { chaves: fora, total: n, avisos: avisos };
-  }
-
-  /* ---------------------------------------------------------------------
-   * A SIMULAÇÃO numa data
-   *
-   * Devolve o que a cena precisa e NADA mais: quem some, quem é pintado de
-   * quê, e quem ficou sem alvo. A cena não sabe o que é uma tarefa.
-   * ------------------------------------------------------------------- */
-  function simular(tarefas, elementos, data, opts) {
-    opts = opts || {};
-    var d = dia(data), hoje = dia(opts.hoje) || d;
-    var editadas = opts.aparencias || {};
-    var ocultos = {}, pinturas = {}, contornos = {}, avisos = [], semAlvo = [];
-    var comMedicao = 0, semMedicao = 0;
-    var porEstado = {};
-    ESTADOS.forEach(function (s) { porEstado[s] = 0; });
-
-    (tarefas || []).forEach(function (bruta) {
-      var t = tarefa(bruta);
-      var r = resolverAlvo(t, elementos, opts);
-      r.avisos.forEach(function (a) { avisos.push(a); });
-      if (!r.total) { semAlvo.push({ id: t.id, nome: t.nome, alvo: t.alvo }); return; }
-
-      /* B9: quando a tela liga o modo "real", `opts.real.pctDe` devolve o que
-         a medição informa para ESTA tarefa NESTA data (ou null, quando a
-         tarefa não está ligada a item nem etapa do orçamento — e aí o plano
-         continua mandando nela, sozinha, sem contaminar as outras). */
-      var med = null;
-      if (opts.real && typeof opts.real.pctDe === "function") {
-        var pv = opts.real.pctDe(t, d);
-        if (pv != null) med = { pct: pv, folga: opts.real.folga };
-      }
-      var estado = estadoEm(t, d, hoje, med);
-      if (med) comMedicao++; else semMedicao++;
-      var ap = aparenciaDe(estado, t.tipoTarefa, editadas);
-      porEstado[estado] = (porEstado[estado] || 0) + r.total;
-
-      Object.keys(r.chaves).forEach(function (k) {
-        /* ⚠ ÚLTIMA TAREFA VENCE, e isso é decisão: uma peça pode estar em duas
-           tarefas (a laje entra em "estrutura" e em "acabamento"), e a ordem da
-           lista é a ordem do cronograma. A de baixo é a mais recente. */
-        if (ap.oculto) { ocultos[k] = 1; delete pinturas[k]; delete contornos[k]; return; }
-        delete ocultos[k];
-        if (ap.cor) pinturas[k] = { cor: ap.cor, opacidade: ap.opacidade };
-        else delete pinturas[k];
-        if (ap.contorno) contornos[k] = ap.contorno; else delete contornos[k];
-      });
-    });
-
-    return {
-      data: d, ocultos: Object.keys(ocultos), pinturas: pinturas, contornos: contornos,
-      semAlvo: semAlvo, avisos: avisos, porEstado: porEstado,
-      /* ⚠ quantas tarefas a medição alcançou. Sem este número a tela ligaria
-         o modo "real" e mostraria o plano, sem nada dizendo que ninguém
-         estava ligado ao orçamento — o modo pareceria quebrado. */
-      comMedicao: comMedicao, semMedicao: semMedicao
-    };
-  }
-
-  /* janela total do conjunto de tarefas — é o que a régua percorre */
-  function janela(tarefas) {
-    var ini = "", fim = "";
-    (tarefas || []).forEach(function (bruta) {
-      var t = tarefa(bruta);
-      [t.previstoInicio, t.realInicio].forEach(function (x) { if (x && (!ini || x < ini)) ini = x; });
-      [t.previstoFim, t.realFim].forEach(function (x) { if (x && (!fim || x > fim)) fim = x; });
-    });
-    return { inicio: ini, fim: fim, dias: (ini && fim) ? diasEntre(ini, fim) : 0 };
-  }
-
-  /* dias entre duas datas ISO, sem objeto Date (fuso não entra na conta) */
-  var DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  function bissexto(a) { return (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0; }
-  function serial(d) {
-    var p = dia(d).split("-");
-    if (p.length !== 3) return 0;
-    var a = +p[0], m = +p[1], x = +p[2], n = 0, i;
-    /* ⚠ CINTO DE SEGURANÇA, ainda que `dia()` já barre a faixa: nada que saia
-       daqui pode ser NaN, porque quem consome é um laço. */
-    if (!(a >= 1970) || !faixaOk(a, m, x)) return 0;
-    for (i = 1970; i < a; i++) n += bissexto(i) ? 366 : 365;
-    for (i = 1; i < m; i++) n += DIAS_MES[i - 1] + (i === 2 && bissexto(a) ? 1 : 0);
-    return n + x - 1;
-  }
-  function deSerial(n) {
-    /* ⚠ E AQUI O LAÇO TEM FIM ESCRITO. Com n = NaN as comparações são todas
-       falsas e o `while (true)` gira até a aba morrer — sem erro no console,
-       porque não há exceção nenhuma, só a thread da tela parada. Uma data
-       vazia é um defeito visível; uma aba congelada não é nem diagnosticável. */
-    if (!isFinite(n) || n < 0) return "";
-    var a = 1970, m = 1, dd, g;
-    for (g = 0; g < 4000; g++) { var t = bissexto(a) ? 366 : 365; if (n < t) break; n -= t; a++; }
-    for (g = 0; g < 24; g++) { var t2 = DIAS_MES[m - 1] + (m === 2 && bissexto(a) ? 1 : 0); if (n < t2) break; n -= t2; m++; }
-    if (m > 12) return "";
-    dd = n + 1;
-    return a + "-" + (m < 10 ? "0" : "") + m + "-" + (dd < 10 ? "0" : "") + dd;
-  }
-  function diasEntre(a, b) { return serial(b) - serial(a); }
-  function somaDias(d, n) { return deSerial(serial(d) + n); }
-
-  /* ---------------------------------------------------------------------
-   * IMPORTAÇÃO
-   * ------------------------------------------------------------------- */
-
-  /* CSV: nome;wbs;inicio;fim;tipo;alvo  — separador ; ou , detectado */
-  function importarCsv(texto, opts) {
-    opts = opts || {};
-    var linhas = txt(texto).split(/\r?\n/).filter(function (l) { return l.trim(); });
-    if (!linhas.length) return { ok: false, erro: "arquivo vazio", tarefas: [] };
-    var sep = (linhas[0].split(";").length > linhas[0].split(",").length) ? ";" : ",";
-    var cab = linhas[0].split(sep).map(function (c) { return txt(c).trim().toLowerCase().replace(/^"|"$/g, ""); });
-    function col() {
-      for (var i = 0; i < arguments.length; i++) {
-        var k = cab.indexOf(arguments[i]);
-        if (k > -1) return k;
-      }
-      return -1;
-    }
-    var cNome = col("nome", "tarefa", "name", "atividade");
-    var cIni = col("inicio", "início", "previstoinicio", "start", "data inicio");
-    var cFim = col("fim", "termino", "término", "previstofim", "finish", "data fim");
-    if (cNome < 0 || cIni < 0 || cFim < 0) {
-      return { ok: false, tarefas: [], erro: "não achei as colunas obrigatórias. O arquivo precisa de uma linha de cabeçalho com, no mínimo: nome, inicio, fim." };
-    }
-    var cWbs = col("wbs", "edt", "codigo", "código");
-    var cTipo = col("tipo", "tipotarefa");
-    var cAlvo = col("alvo", "conjunto", "etapa");
-    var cRi = col("realinicio", "inicio real", "início real");
-    var cRf = col("realfim", "fim real", "termino real");
-    var cPc = col("percentual", "%", "avanco", "avanço");
-
-    /* ⚠ O ARQUIVO DECIDE O FORMATO, NÃO A LINHA. "03/05/2026" é 3 de maio para
-       o Brasil e 5 de março para os Estados Unidos, e as duas leituras são
-       datas válidas — nenhuma validação pega. Linha a linha, um cronograma em
-       mm/dd/aaaa entrava metade trocado e calado, afirmando na régua um
-       planejamento que ninguém fez. Varremos a coluna inteira antes: um campo
-       acima de 12 diz de que lado ele está. Se os dois lados aparecerem, o
-       arquivo é lixo e é recusado inteiro — misturar é pior que recusar.
-       O sinal é por eliminação: campo acima de 12 NÃO pode ser mês, então ele é
-       o dia — primeiro campo alto quer dizer dd/mm, segundo campo alto quer
-       dizer mm/dd. */
-    var colsData = [cIni, cFim, cRi, cRf].filter(function (k) { return k > -1; });
-    var viPrimeiroAlto = false, viSegundoAlto = false, viBarra = false;
-    for (var q = 1; q < linhas.length; q++) {
-      var cq = linhas[q].split(sep);
-      for (var w = 0; w < colsData.length; w++) {
-        var mq = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(txt(cq[colsData[w]]).trim().replace(/^"|"$/g, ""));
-        if (!mq) continue;
-        viBarra = true;
-        if (+mq[1] > 12) viPrimeiroAlto = true;
-        if (+mq[2] > 12) viSegundoAlto = true;
-      }
-    }
-    if (viPrimeiroAlto && viSegundoAlto) {
-      return { ok: false, tarefas: [], erro: "as datas do arquivo estão em dois formatos ao mesmo tempo (dd/mm e mm/dd). Padronize a coluna de datas no Excel e importe de novo — adivinhar aqui seria inventar o seu cronograma." };
-    }
-    var ehMesPrimeiro = viSegundoAlto;             /* mm/dd/aaaa */
-    /* ambíguo é só quando HÁ data com barra e ela não se denuncia; arquivo em
-       ISO não tem ambiguidade nenhuma e não merece o aviso. */
-    var formatoAmbiguo = viBarra && !viPrimeiroAlto && !viSegundoAlto;
-    function normData(v) {
-      var s = txt(v).trim().replace(/^"|"$/g, "");
-      if (!ehMesPrimeiro) return s;
-      var m2 = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
-      return m2 ? (m2[2] + "/" + m2[1] + "/" + m2[3]) : s;
-    }
-
-    var out = [], erros = [];
-    for (var i = 1; i < linhas.length; i++) {
-      var c = linhas[i].split(sep).map(function (x) { return txt(x).trim().replace(/^"|"$/g, ""); });
-      var t = tarefa({
-        obraId: opts.obraId, nome: c[cNome], wbs: cWbs > -1 ? c[cWbs] : "",
-        previstoInicio: normData(c[cIni]), previstoFim: normData(c[cFim]),
-        realInicio: cRi > -1 ? normData(c[cRi]) : "", realFim: cRf > -1 ? normData(c[cRf]) : "",
-        percentual: cPc > -1 ? String(c[cPc]).replace("%", "").replace(",", ".") : 0,
-        tipoTarefa: cTipo > -1 ? txt(c[cTipo]).toLowerCase() : "construir",
-        alvo: (cAlvo > -1 && c[cAlvo]) ? { tipo: "conjunto", ref: c[cAlvo] } : { tipo: "auto" },
-        origem: "csv"
-      });
-      var v = validar(t);
-      /* ⚠ A LINHA RUIM NÃO DERRUBA O ARQUIVO, e também não entra calada. Um
-         cronograma de 300 linhas com duas datas invertidas tem 298 boas; parar
-         tudo faria o engenheiro procurar no Excel sem saber onde. As recusadas
-         voltam com o número da linha. */
-      if (v.ok) out.push(t);
-      else erros.push({ linha: i + 1, nome: txt(c[cNome]), motivos: v.erros });
-    }
-    return { ok: out.length > 0, tarefas: out, recusadas: erros, total: linhas.length - 1,
-      formato: ehMesPrimeiro ? "mm/dd/aaaa" : "dd/mm/aaaa", formatoAmbiguo: formatoAmbiguo };
-  }
-
-  /* MSPDI (XML do MS Project). Leitura mínima e honesta: nome, WBS, datas e
-     percentual. Não lê calendário, recurso nem dependência — e diz isso. */
-  function importarMspdi(xml, opts) {
-    opts = opts || {};
-    var s = txt(xml);
-    if (!/<Project[\s>]/i.test(s)) return { ok: false, tarefas: [], erro: "não parece um arquivo MSPDI (XML do MS Project)." };
-    var out = [], erros = [], n = 0;
-    var re = /<Task>([\s\S]*?)<\/Task>/gi, m;
-    function campo(bloco, nome) {
-      var r = new RegExp("<" + nome + ">([\\s\\S]*?)</" + nome + ">", "i").exec(bloco);
-      return r ? txt(r[1]).trim() : "";
-    }
-    while ((m = re.exec(s))) {
-      var b = m[1];
-      n++;
-      /* a tarefa-resumo (Summary=1) é agrupador: as filhas já cobrem o período,
-         e importá-la pintaria a obra inteira em cada nível da EDT */
-      if (/^1$/.test(campo(b, "Summary"))) continue;
-      var nome = campo(b, "Name");
-      if (!nome) continue;
-      var t = tarefa({
-        obraId: opts.obraId, nome: nome, wbs: campo(b, "WBS"),
-        previstoInicio: campo(b, "Start"), previstoFim: campo(b, "Finish"),
-        realInicio: campo(b, "ActualStart"), realFim: campo(b, "ActualFinish"),
-        percentual: campo(b, "PercentComplete"),
-        tipoTarefa: "construir", alvo: { tipo: "auto" }, origem: "mspdi"
-      });
-      var v = validar(t);
-      if (v.ok) out.push(t); else erros.push({ linha: n, nome: nome, motivos: v.erros });
-    }
-    return {
-      ok: out.length > 0, tarefas: out, recusadas: erros, total: n,
-      naoLido: ["calendário de trabalho", "recursos", "dependências entre tarefas"]
-    };
-  }
-
-  /* ---------------------------------------------------------------------
-   * Resumo previsto × real, que é o número que vai para o relatório
-   * ------------------------------------------------------------------- */
-  /* ⚠ O RESUMO TEM DE FALAR A MESMA LÍNGUA DA LISTA. Ele ficou de fora do
-     B9 na primeira passada, e o resultado apareceu na tela em dez segundos:
-     as bolinhas mostravam a alvenaria CONCLUÍDA (100% medidos) e a pílula
-     acima dizia "4 atrasada(s)" — duas sentenças opostas sobre as mesmas
-     quatro tarefas, na mesma tela. O `real` daqui é o mesmo que o `simular`
-     recebe; sem ele, nada muda. */
-  function resumo(tarefas, hoje, real) {
-    var h = dia(hoje);
-    var r = { total: 0, concluidas: 0, emExecucao: 0, atrasadas: 0, naoIniciadas: 0, semAlvo: 0, diasDeAtraso: 0, comMedicao: 0 };
-    (tarefas || []).forEach(function (bruta) {
-      var t = tarefa(bruta);
-      r.total++;
-      if (txt(t.alvo.tipo) === "auto") r.semAlvo++;
-      var md = null;
-      if (real && typeof real.pctDe === "function" && h) {
-        var pv = real.pctDe(t, h);
-        if (pv != null) { md = { pct: pv, folga: real.folga }; r.comMedicao++; }
-      }
-      var e = h ? estadoEm(t, h, h, md) : "futuro";
-      if (e === "concluido" || e === "removido") r.concluidas++;
-      else if (e === "atrasado") {
-        r.atrasadas++;
-        if (t.previstoFim && h > t.previstoFim) r.diasDeAtraso = Math.max(r.diasDeAtraso, diasEntre(t.previstoFim, h));
-      } else if (e === "em-execucao") r.emExecucao++;
-      else r.naoIniciadas++;
-    });
-    return r;
-  }
-
-  var BimTarefa = {
-    TIPOS: TIPOS,
-    TIPOS_ALVO: TIPOS_ALVO,
-    ESTADOS: ESTADOS,
-    APARENCIA_PADRAO: APARENCIA_PADRAO,
-    COR_EXECUCAO: COR_EXECUCAO,
-    dia: dia,
-    serial: serial,
-    diasEntre: diasEntre,
-    somaDias: somaDias,
-    alvo: alvo,
-    tarefa: tarefa,
-    validar: validar,
-    estadoEm: estadoEm,
-    aparenciaDe: aparenciaDe,
-    resolverAlvo: resolverAlvo,
-    simular: simular,
-    janela: janela,
-    importarCsv: importarCsv,
-    importarMspdi: importarMspdi,
-    resumo: resumo
-  };
-
-  global.BimTarefa = BimTarefa;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimTarefa;
+/*RA:61d4d168736155de391342e13b9e9f75:0e2b3528173cca54bdb2e03b9f4db409*/
+(function (a) {
+"use strict";
+var b = {
+construir: { rotulo: "Construir", dica: "Aparece ao começar e fica ao terminar." },
+demolir: { rotulo: "Demolir", dica: "Já está lá; SOME ao terminar — o inverso de construir." },
+temporario: { rotulo: "Temporário", dica: "Escoramento, andaime, contenção: aparece ao começar e some ao terminar." }
+};
+var c = { conjunto: 1, etapaOrcamento: 1, elementos: 1, auto: 1 };
+var d = ["futuro", "em-execucao", "atrasado", "concluido", "removido"];
+var e = {
+futuro: { oculto: true, cor: null, opacidade: 1, contorno: null, rotulo: "Não iniciado" },
+"em-execucao": { oculto: false, cor: "#f59e0b", opacidade: 0.6, contorno: null, rotulo: "Em execução" },
+atrasado: { oculto: false, cor: "#f59e0b", opacidade: 0.6, contorno: "#ea580c", rotulo: "Atrasado" },
+concluido: { oculto: false, cor: null, opacidade: 1, contorno: null, rotulo: "Concluído" },
+removido: { oculto: true, cor: null, opacidade: 1, contorno: null, rotulo: "Removido" }
+};
+var f = { construir: "#f59e0b", demolir: "#dc2626", temporario: "#06b6d4" };
+var g = { construir: 0.6, demolir: 0.6, temporario: 0.4 };
+function h(E) { return E == null ? "" : String(E); }
+function i(E, F) { var G = +E; return isFinite(G) ? G : (F || 0); }
+function j(E, F, G) { return E >= 1 && F >= 1 && F <= 12 && G >= 1 && G <= 31; }
+function k(E) {
+var F = h(E).trim();
+if (!F) return "";
+var G = /^(\d{4})-(\d{2})-(\d{2})/.exec(F);
+if (G) return j(+G[1], +G[2], +G[3]) ? (G[1] + "-" + G[2] + "-" + G[3]) : "";
+G = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(F);
+if (G) return j(+G[3], +G[2], +G[1]) ? (G[3] + "-" + G[2] + "-" + G[1]) : "";
+return "";
+}
+function l(E) {
+E = E || {};
+var F = h(E.tipo).trim();
+if (!c[F]) F = "auto";
+var G = { tipo: F, ref: h(E.ref) };
+if (F === "elementos") G.chaves = (E.chaves || []).map(h).filter(Boolean);
+return G;
+}
+function m(E) {
+E = E || {};
+var F = h(E.tipoTarefa).trim();
+if (!b[F]) F = "construir";
+var G = {
+id: h(E.id) || "",
+obraId: h(E.obraId),
+nome: h(E.nome) || "Tarefa sem nome",
+wbs: h(E.wbs),
+alvo: l(E.alvo),
+tipoTarefa: F,
+previstoInicio: k(E.previstoInicio),
+previstoFim: k(E.previstoFim),
+realInicio: k(E.realInicio),
+realFim: k(E.realFim),
+percentual: Math.max(0, Math.min(100, i(E.percentual, 0))),
+dependeDe: (E.dependeDe || []).map(h).filter(Boolean),
+etapaOrc: h(E.etapaOrc),
+itemOrcId: h(E.itemOrcId),
+origem: h(E.origem) || "manual"
+};
+if (E.origemIcamento && typeof E.origemIcamento === "object")
+G.origemIcamento = { planoId: h(E.origemIcamento.planoId), icamentoId: h(E.origemIcamento.icamentoId), chave: h(E.origemIcamento.chave) };
+return G;
+}
+function n(E) {
+var F = [];
+E = E || {};
+if (!h(E.nome).trim()) F.push("Dê um nome à tarefa — é como ela aparece na régua e no relatório.");
+if (!h(E.obraId)) F.push("A tarefa precisa estar ligada a uma obra.");
+var G = h(E.tipoTarefa).trim();
+if (G && !b[G]) F.push('Tipo de tarefa desconhecido: "' + h(E.tipoTarefa) + '".');
+var H = k(E.previstoInicio), I = k(E.previstoFim);
+var J = k(E.realInicio), K = k(E.realFim);
+if (!H || !I) F.push("Informe as datas previstas de início e fim — sem elas a tarefa não entra na régua.");
+if (H && I && I < H) F.push("O fim previsto (" + I + ") é ANTES do início previsto (" + H + ").");
+if (J && K && K < J) F.push("O fim real (" + K + ") é ANTES do início real (" + J + ").");
+if (K && !J) F.push("Tem fim real sem início real — informe quando começou.");
+var L = h((E.alvo || {}).tipo);
+if (L && !c[L]) F.push('Alvo de tipo "' + L + '" não existe.');
+if ((L === "conjunto" || L === "etapaOrcamento") && !h((E.alvo || {}).ref)) {
+F.push("Escolha qual " + (L === "conjunto" ? "conjunto" : "etapa do orçamento") + " a tarefa representa.");
+}
+return { ok: F.length === 0, erros: F };
+}
+function o(E, F, G, H) {
+E = m(E);
+var I = k(F);
+if (!I) return "futuro";
+G = k(G) || I;
+var J = E.realInicio || E.previstoInicio;
+var K = E.realFim || E.previstoFim;
+if (H && H.pct != null && I <= G) {
+var L = Math.max(0, Math.min(100, i(H.pct, 0)));
+if (L >= 100) return E.tipoTarefa === "construir" ? "concluido" : "removido";
+var M = 0;
+if (E.previstoInicio && E.previstoFim) {
+if (I >= E.previstoFim) M = 100;
+else if (I > E.previstoInicio) {
+var N = y(E.previstoInicio, E.previstoFim);
+M = N > 0 ? (y(E.previstoInicio, I) / N) * 100 : 100;
+}
+}
+var O = H.folga == null ? 10 : i(H.folga, 10);
+if (M - L > O) return "atrasado";
+if (L > 0) return "em-execucao";
+return "futuro";
+}
+if (J && I < J) return "futuro";
+if (E.realFim && I >= E.realFim) return E.tipoTarefa === "construir" ? "concluido" : "removido";
+if (E.previstoFim && I > E.previstoFim && I <= G) return "atrasado";
+if (K && I < K) return "em-execucao";
+if (K && I >= K) return E.tipoTarefa === "construir" ? "concluido" : "removido";
+return "em-execucao";
+}
+function p(E, F, G) {
+var H = e[E] || e.futuro;
+var I = {
+oculto: H.oculto, cor: H.cor, opacidade: H.opacidade,
+contorno: H.contorno, rotulo: H.rotulo
+};
+if (E === "em-execucao" || E === "atrasado") {
+I.cor = f[F] || I.cor;
+I.opacidade = g[F] || I.opacidade;
+if (E === "atrasado") I.contorno = e.atrasado.contorno;
+}
+if (E === "futuro" && F === "demolir") I.oculto = false;
+var J = (G || {})[E + ":" + F] || (G || {})[E];
+if (J) {
+if (J.oculto != null) I.oculto = !!J.oculto;
+if (J.cor !== undefined) I.cor = J.cor || null;
+if (J.opacidade != null) I.opacidade = Math.max(0, Math.min(1, i(J.opacidade, I.opacidade)));
+if (J.contorno !== undefined) I.contorno = J.contorno || null;
+}
+return I;
+}
+function q(E) {
+if (!E) return "";
+if (E.chave) return h(E.chave);
+if (a.BimId && a.BimId.doElemento) { try { return h(a.BimId.doElemento(E)); } catch (F) {} }
+return "";
+}
+function r(E, F, G) {
+G = G || {};
+E = m(E);
+var H = E.alvo, I = {}, J = 0, K = [];
+if (H.tipo === "elementos") {
+H.chaves.forEach(function (O) { if (!I[O]) { I[O] = 1; J++; } });
+} else if (H.tipo === "conjunto") {
+var L = null;
+if (typeof G.resolverConjunto === "function") L = G.resolverConjunto(H.ref);
+else if (a.BimSet && a.BimSet.resolver && G.conjuntos) {
+var M = null;
+(G.conjuntos || []).forEach(function (O) { if (h(O.id) === H.ref) M = O; });
+if (M) { try { var N = a.BimSet.resolver(M, F || []); L = N && N.chaves; } catch (O) {} }
+}
+if (!L) K.push('A tarefa "' + E.nome + '" aponta para um conjunto que não existe mais (' + H.ref + ').');
+else if (!L.length) K.push('A tarefa "' + E.nome + '" aponta para o conjunto "' + H.ref + '", que não casou nenhuma peça do modelo aberto.');
+(L || []).forEach(function (O) { if (!I[O]) { I[O] = 1; J++; } });
+} else if (H.tipo === "etapaOrcamento") {
+(F || []).forEach(function (O) {
+if (h(O.etapa) !== H.ref && h(O.codOrc) !== H.ref) return;
+var P = q(O); if (P && !I[P]) { I[P] = 1; J++; }
+});
+if (!J) K.push('A tarefa "' + E.nome + '" aponta para a etapa "' + H.ref + '", e nenhuma peça do modelo carrega esse carimbo.');
+} else {
+K.push('A tarefa "' + E.nome + '" está no modo automático — ela não tem alvo próprio.');
+}
+return { chaves: I, total: J, avisos: K };
+}
+function s(E, F, G, H) {
+H = H || {};
+var I = k(G), J = k(H.hoje) || I;
+var K = H.aparencias || {};
+var L = {}, M = {}, N = {}, O = [], P = [];
+var Q = 0, R = 0;
+var S = {};
+d.forEach(function (T) { S[T] = 0; });
+(E || []).forEach(function (T) {
+var U = m(T);
+var V = r(U, F, H);
+V.avisos.forEach(function (_) { O.push(_); });
+if (!V.total) { P.push({ id: U.id, nome: U.nome, alvo: U.alvo }); return; }
+var W = null;
+if (H.real && typeof H.real.pctDe === "function") {
+var X = H.real.pctDe(U, I);
+if (X != null) W = { pct: X, folga: H.real.folga };
+}
+var Y = o(U, I, J, W);
+if (W) Q++; else R++;
+var Z = p(Y, U.tipoTarefa, K);
+S[Y] = (S[Y] || 0) + V.total;
+Object.keys(V.chaves).forEach(function (_) {
+if (Z.oculto) { L[_] = 1; delete M[_]; delete N[_]; return; }
+delete L[_];
+if (Z.cor) M[_] = { cor: Z.cor, opacidade: Z.opacidade };
+else delete M[_];
+if (Z.contorno) N[_] = Z.contorno; else delete N[_];
+});
+});
+return {
+data: I, ocultos: Object.keys(L), pinturas: M, contornos: N,
+semAlvo: P, avisos: O, porEstado: S,
+comMedicao: Q, semMedicao: R
+};
+}
+function t(E) {
+var F = "", G = "";
+(E || []).forEach(function (H) {
+var I = m(H);
+[I.previstoInicio, I.realInicio].forEach(function (J) { if (J && (!F || J < F)) F = J; });
+[I.previstoFim, I.realFim].forEach(function (J) { if (J && (!G || J > G)) G = J; });
+});
+return { inicio: F, fim: G, dias: (F && G) ? y(F, G) : 0 };
+}
+var u = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function v(E) { return (E % 4 === 0 && E % 100 !== 0) || E % 400 === 0; }
+function w(E) {
+var F = k(E).split("-");
+if (F.length !== 3) return 0;
+var G = +F[0], H = +F[1], I = +F[2], J = 0, K;
+if (!(G >= 1970) || !j(G, H, I)) return 0;
+for (K = 1970; K < G; K++) J += v(K) ? 366 : 365;
+for (K = 1; K < H; K++) J += u[K - 1] + (K === 2 && v(G) ? 1 : 0);
+return J + I - 1;
+}
+function x(E) {
+if (!isFinite(E) || E < 0) return "";
+var F = 1970, G = 1, H, I;
+for (I = 0; I < 4000; I++) { var J = v(F) ? 366 : 365; if (E < J) break; E -= J; F++; }
+for (I = 0; I < 24; I++) { var K = u[G - 1] + (G === 2 && v(F) ? 1 : 0); if (E < K) break; E -= K; G++; }
+if (G > 12) return "";
+H = E + 1;
+return F + "-" + (G < 10 ? "0" : "") + G + "-" + (H < 10 ? "0" : "") + H;
+}
+function y(E, F) { return w(F) - w(E); }
+function z(E, F) { return x(w(E) + F); }
+function A(E, F) {
+F = F || {};
+var G = h(E).split(/\r?\n/).filter(function (ia) { return ia.trim(); });
+if (!G.length) return { ok: false, erro: "arquivo vazio", tarefas: [] };
+var H = (G[0].split(";").length > G[0].split(",").length) ? ";" : ",";
+var I = G[0].split(H).map(function (ia) { return h(ia).trim().toLowerCase().replace(/^"|"$/g, ""); });
+function J() {
+for (var ia = 0; ia < arguments.length; ia++) {
+var ja = I.indexOf(arguments[ia]);
+if (ja > -1) return ja;
+}
+return -1;
+}
+var K = J("nome", "tarefa", "name", "atividade");
+var L = J("inicio", "início", "previstoinicio", "start", "data inicio");
+var M = J("fim", "termino", "término", "previstofim", "finish", "data fim");
+if (K < 0 || L < 0 || M < 0) {
+return { ok: false, tarefas: [], erro: "não achei as colunas obrigatórias. O arquivo precisa de uma linha de cabeçalho com, no mínimo: nome, inicio, fim." };
+}
+var N = J("wbs", "edt", "codigo", "código");
+var O = J("tipo", "tipotarefa");
+var P = J("alvo", "conjunto", "etapa");
+var Q = J("realinicio", "inicio real", "início real");
+var R = J("realfim", "fim real", "termino real");
+var S = J("percentual", "%", "avanco", "avanço");
+var T = [L, M, Q, R].filter(function (ia) { return ia > -1; });
+var U = false, V = false, W = false;
+for (var X = 1; X < G.length; X++) {
+var Y = G[X].split(H);
+for (var Z = 0; Z < T.length; Z++) {
+var _ = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(h(Y[T[Z]]).trim().replace(/^"|"$/g, ""));
+if (!_) continue;
+W = true;
+if (+_[1] > 12) U = true;
+if (+_[2] > 12) V = true;
+}
+}
+if (U && V) {
+return { ok: false, tarefas: [], erro: "as datas do arquivo estão em dois formatos ao mesmo tempo (dd/mm e mm/dd). Padronize a coluna de datas no Excel e importe de novo — adivinhar aqui seria inventar o seu cronograma." };
+}
+var $ = V;
+var aa = W && !U && !V;
+function ba(ia) {
+var ja = h(ia).trim().replace(/^"|"$/g, "");
+if (!$) return ja;
+var ka = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(ja);
+return ka ? (ka[2] + "/" + ka[1] + "/" + ka[3]) : ja;
+}
+var ca = [], da = [];
+for (var ea = 1; ea < G.length; ea++) {
+var fa = G[ea].split(H).map(function (ia) { return h(ia).trim().replace(/^"|"$/g, ""); });
+var ga = m({
+obraId: F.obraId, nome: fa[K], wbs: N > -1 ? fa[N] : "",
+previstoInicio: ba(fa[L]), previstoFim: ba(fa[M]),
+realInicio: Q > -1 ? ba(fa[Q]) : "", realFim: R > -1 ? ba(fa[R]) : "",
+percentual: S > -1 ? String(fa[S]).replace("%", "").replace(",", ".") : 0,
+tipoTarefa: O > -1 ? h(fa[O]).toLowerCase() : "construir",
+alvo: (P > -1 && fa[P]) ? { tipo: "conjunto", ref: fa[P] } : { tipo: "auto" },
+origem: "csv"
+});
+var ha = n(ga);
+if (ha.ok) ca.push(ga);
+else da.push({ linha: ea + 1, nome: h(fa[K]), motivos: ha.erros });
+}
+return { ok: ca.length > 0, tarefas: ca, recusadas: da, total: G.length - 1,
+formato: $ ? "mm/dd/aaaa" : "dd/mm/aaaa", formatoAmbiguo: aa };
+}
+function B(E, F) {
+F = F || {};
+var G = h(E);
+if (!/<Project[\s>]/i.test(G)) return { ok: false, tarefas: [], erro: "não parece um arquivo MSPDI (XML do MS Project)." };
+var H = [], I = [], J = 0;
+var K = /<Task>([\s\S]*?)<\/Task>/gi, L;
+function M(R, S) {
+var T = new RegExp("<" + S + ">([\\s\\S]*?)</" + S + ">", "i").exec(R);
+return T ? h(T[1]).trim() : "";
+}
+while ((L = K.exec(G))) {
+var N = L[1];
+J++;
+if (/^1$/.test(M(N, "Summary"))) continue;
+var O = M(N, "Name");
+if (!O) continue;
+var P = m({
+obraId: F.obraId, nome: O, wbs: M(N, "WBS"),
+previstoInicio: M(N, "Start"), previstoFim: M(N, "Finish"),
+realInicio: M(N, "ActualStart"), realFim: M(N, "ActualFinish"),
+percentual: M(N, "PercentComplete"),
+tipoTarefa: "construir", alvo: { tipo: "auto" }, origem: "mspdi"
+});
+var Q = n(P);
+if (Q.ok) H.push(P); else I.push({ linha: J, nome: O, motivos: Q.erros });
+}
+return {
+ok: H.length > 0, tarefas: H, recusadas: I, total: J,
+naoLido: ["calendário de trabalho", "recursos", "dependências entre tarefas"]
+};
+}
+function C(E, F, G) {
+var H = k(F);
+var I = { total: 0, concluidas: 0, emExecucao: 0, atrasadas: 0, naoIniciadas: 0, semAlvo: 0, diasDeAtraso: 0, comMedicao: 0 };
+(E || []).forEach(function (J) {
+var K = m(J);
+I.total++;
+if (h(K.alvo.tipo) === "auto") I.semAlvo++;
+var L = null;
+if (G && typeof G.pctDe === "function" && H) {
+var M = G.pctDe(K, H);
+if (M != null) { L = { pct: M, folga: G.folga }; I.comMedicao++; }
+}
+var N = H ? o(K, H, H, L) : "futuro";
+if (N === "concluido" || N === "removido") I.concluidas++;
+else if (N === "atrasado") {
+I.atrasadas++;
+if (K.previstoFim && H > K.previstoFim) I.diasDeAtraso = Math.max(I.diasDeAtraso, y(K.previstoFim, H));
+} else if (N === "em-execucao") I.emExecucao++;
+else I.naoIniciadas++;
+});
+return I;
+}
+var D = {
+TIPOS: b,
+TIPOS_ALVO: c,
+ESTADOS: d,
+APARENCIA_PADRAO: e,
+COR_EXECUCAO: f,
+dia: k,
+serial: w,
+diasEntre: y,
+somaDias: z,
+alvo: l,
+tarefa: m,
+validar: n,
+estadoEm: o,
+aparenciaDe: p,
+resolverAlvo: r,
+simular: s,
+janela: t,
+importarCsv: A,
+importarMspdi: B,
+resumo: C
+};
+a.BimTarefa = D;
+if (typeof module !== "undefined" && module.exports) module.exports = D;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

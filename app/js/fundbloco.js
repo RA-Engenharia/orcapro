@@ -1,329 +1,268 @@
-/* =====================================================================
- * fundbloco.js — BLOCO SOBRE ESTACAS (1 a 6) de concreto armado: carga em cada estaca, altura pela inclinação da biela,
- * tensões nas bielas, tirantes, armaduras complementares, ancoragem e armadura em 3D. Motor PURO (ES5, sem DOM).
- * Cálculo de apoio — o engenheiro responsável confere e assina (ART). Números em js/funddados.js, cada um com fonte.
- * Método: Blévot (bielas e tirantes), como em Bastos, "Blocos de fundação" (UNESP). Conferido com os Ex. 1 e 3 da
- * apostila (tools/test-fund-bloco.js). Arranjos em planta iguais aos do modelo (BimFundacao.arranjo).
- *
- *   FundBloco.calcular({ pilar:{ap,bp,phi,gancho,n}, cargas:{N,MA,MB,HA,HB}, estaca:{tipo,d,Radm,L,n,e},
- *                        mat:{fck,cob}, geo:{h}, opc:{kmaj,KR,dLinha} })
- *   Unidades: cm na geometria, kN e kN·m nas ações (características), mm nas bitolas, L em m. A = x (lado ap do pilar).
- *
- * ⚠ 6 estacas é o retangular 2×3 do modelo: a apostila não dá fórmula fechada para ele, então os tirantes saem do
- *   equilíbrio da treliça (a mesma conta que, em 2 e 4 estacas, reproduz Blévot). Vira premissa declarada.
- * ⚠ Momento numa direção sem estacas para equilibrá-lo (1 estaca; 2 estacas fora da linha) NÃO é absorvido pelo
- *   bloco: vira pendência (viga de travamento), nunca some calado.
- * ⚠ A estaca em si (tensão no concreto, armadura da NBR 6122) não é verificada: a carga admissível é informada.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) { /* sem o módulo */ } } return null; }
-  function D() { return dep("FundDados", "./funddados.js"); }
-  function NC() { return dep("NativCalc", "./nativcalc.js"); }
-  function NA() { return dep("NativArmadura", "./nativarmadura.js"); }
-  function BF() { return dep("BimFundacao", "./bimfundacao.js"); }
-  function VG() { return dep("ConcViga", "./concviga.js"); }
-  function CD() { return dep("ConcDetalhe", "./concdetalhe.js"); }
-  function cv(k, d) { var X = D(); return X ? X.v(k, d) : d; }
-  function fonte(k) { var X = D(); return X ? X.fonteDe(k) : ""; }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  function fmt(v, n) { return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-  function teto(v, p) { return Math.ceil(v / p - 1e-7) * p; }
-  function areaBarra(phi) { return Math.PI * phi * phi / 400; }
-  var BIT = [6.3, 8, 10, 12.5, 16, 20, 25];
-  var TIPOS = { premoldada: "Pré-moldada", moldada: "Moldada no local" };
-
-  /* posições em cm, centro do bloco no eixo do pilar (o triângulo tem o centroide no pilar) */
-  function posicoesEstacas(n, e) { return BF().arranjo(n, e).map(function (q) { return { u: q[0], w: q[1] }; }); }
-
-  /* reação em cada estaca: Ri = Kmaj·N/n ± M·u/Σu² ± M·w/Σw² (M em kN·m, u em m) */
-  function reacoes(ests, P, MA, MB) {
-    var su = 0, sw = 0; ests.forEach(function (s) { su += Math.pow(s.u / 100, 2); sw += Math.pow(s.w / 100, 2); });
-    return ests.map(function (s) { return P / ests.length + (su > 1e-12 ? MA * (s.u / 100) / su : 0) + (sw > 1e-12 ? MB * (s.w / 100) / sw : 0); });
-  }
-
-  /* distância horizontal do ponto de partida da biela no pilar até a estaca (define α) */
-  function braco(n, e, ap, bp, apEq) {
-    if (n === 2) return e / 2 - ap / 4;
-    if (n === 3) return e * Math.sqrt(3) / 3 - 0.3 * apEq;
-    if (n === 4 || n === 5) return (e / 2 - apEq / 4) * Math.SQRT2;
-    if (n === 6) return Math.sqrt(Math.pow(e - ap / 4, 2) + Math.pow(e / 2 - bp / 4, 2));
-    return 0;
-  }
-  /* faixa de d da fonte para cada arranjo (45° a 55°) */
-  function faixaD(n, e, ap, bp, apEq) {
-    if (n === 2) return [0.5 * (e - ap / 2), 0.71 * (e - ap / 2)];
-    if (n === 3) return [0.58 * (e - apEq / 2), 0.825 * (e - apEq / 2)];
-    if (n === 4 || n === 5) return [0.71 * (e - apEq / 2), e - apEq / 2];
-    var r = braco(n, e, ap, bp, apEq); return [r, r * Math.tan(cv("blocoAnguloMax", 55) * Math.PI / 180)];
-  }
-
-  function geometria(e, ctx) {
-    var n = ctx.n, ests = posicoesEstacas(n, ctx.e), borda = n === 1 ? cv("blocoBordaUmaCm", 10) : cv("blocoBordaEstacaCm", 15), mu = 0, mw = 0;
-    ests.forEach(function (s) { mu = Math.max(mu, Math.abs(s.u)); mw = Math.max(mw, Math.abs(s.w)); });
-    var Bx = teto(Math.max(2 * (mu + ctx.de / 2 + borda), ctx.ap + 2 * 10), 5), Wz = teto(Math.max(2 * (mw + ctx.de / 2 + borda), ctx.bp + 2 * 10), 5);
-    var apEq = Math.sqrt(ctx.ap * ctx.bp), aest = Math.sqrt(Math.PI) / 2 * ctx.de;
-    var dL = num(ctx.dLinha, 0) > 0 ? num(ctx.dLinha) : Math.max(cv("blocoDlinhaMinCm", 5), Math.round(aest / 5));
-    var fx = n === 1 ? [ctx.de, 1.2 * ctx.de] : faixaD(n, ctx.e, ctx.ap, ctx.bp, apEq);
-    var h = num(ctx.h, 0);
-    if (!(h > 0)) {
-      var dAlvo = n === 1 ? cv("blocoUmaDFator", 1.1) * ctx.de : (fx[0] + fx[1]) / 2;
-      h = teto(Math.max(dAlvo, ctx.lbPilar) + dL, 5);
-    }
-    return { ests: ests, borda: borda, Bx: Bx, Wz: Wz, h: h, d: h - dL, dL: dL, faixa: fx, apEq: apEq, aest: aest };
-  }
-
-  function invalido(m) { return NC().invalido("bloco", m); }
-
-  function calcular(e) {
-    e = e || {};
-    var N = NC(), pil = e.pilar || {}, cg = e.cargas || {}, est = e.estaca || {}, mat = e.mat || {}, geo = e.geo || {}, opc = e.opc || {};
-    var ap = num(pil.ap, 0), bp = num(pil.bp, 0), Nk = num(cg.N, 0), de = num(est.d, 0), Radm = num(est.Radm, 0), L = num(est.L, 0);
-    if (!(ap > 0 && bp > 0)) return invalido("Informe as dimensões do pilar (ap e bp).");
-    if (!(Nk > 0)) return invalido("Informe a carga vertical característica do pilar (compressão).");
-    if (!(de >= 10)) return invalido("Informe o diâmetro da estaca.");
-    if (!(Radm > 0)) return invalido("Informe a carga admissível da estaca (do laudo, da sondagem ou do fabricante).");
-    var fck = num(mat.fck, 25), V = VG(), m = V.material(fck, cv("fykMPa", 500), {});
-    if (!m || m.ok === false) return invalido((m && m.motivo) || "fck fora do intervalo do motor (C20 a C50).");
-    var tipo = est.tipo === "moldada" ? "moldada" : "premoldada", cob = num(mat.cob, cv("blocoCobrimentoCm", 4)), phiP = num(pil.phi, 12.5), gancho = pil.gancho !== false;
-    var MA = num(cg.MA, 0), MB = num(cg.MB, 0), HA = num(cg.HA, 0), HB = num(cg.HB, 0), gf = cv("gammaF", 1.4), kmaj = num(opc.kmaj, cv("kmajBloco", 1.1)), KR = num(opc.KR, cv("blocoKR", 0.95));
-    var fator = tipo === "moldada" ? cv("blocoEspacamentoMoldada", 3) : cv("blocoEspacamentoPre", 2.5);
-    var lbPilar = V.ancoragemNecessaria(phiP, m, 1, 1, { gancho: gancho }).lbNec;
-    var nImp = Math.round(num(est.n, 0)), eImp = num(est.e, 0);
-    if (nImp < 0 || nImp > 6) return invalido("O bloco vai de 1 a 6 estacas. Para mais estacas é outro cálculo.");
-    var apEq = Math.sqrt(ap * bp);
-
-    /* ⚠ com 5 estacas `e` é o lado do quadrado, e a do meio fica a e/√2 das outras: o mínimo vale para ESSA distância.
-       Com e = 2,5φ a do meio ficava a 1,77φ */
-    function espMin(n) { return fator * de * (n === 5 ? Math.SQRT2 : 1); }
-    function contexto(n) {
-      var esp = eImp > 0 ? eImp : teto(espMin(n), 5);
-      /* a biela precisa sair do pilar para fora: espaçamento maior que meio pilar */
-      if (!(eImp > 0) && n > 1) while (braco(n, esp, ap, bp, apEq) <= 0.2 * de && esp < 2000) esp += 5;
-      return { n: n, e: esp, de: de, ap: ap, bp: bp, h: num(geo.h, 0), dLinha: opc.dLinha, lbPilar: lbPilar };
-    }
-    function solicita(n) {
-      var c = contexto(n), g = geometria(e, c), R = reacoes(g.ests, kmaj * Nk, MA + HA * g.h / 100, MB + HB * g.h / 100);
-      return { c: c, g: g, R: R, max: Math.max.apply(null, R), min: Math.min.apply(null, R) };
-    }
-    var n = nImp, s = null;
-    if (!n) {
-      for (n = 1; n <= 6; n++) { s = solicita(n); if (s.max <= Radm * (1 + 1e-9) && s.min >= -1e-9) break; }
-      if (n > 6) return invalido("Nem 6 estacas de " + fmt(Radm, 0) + " kN atendem estas ações: aumente a estaca ou use outro arranjo (mais de 6 estacas).");
-    } else s = solicita(n);
-    var c = s.c, g = s.g, R = s.R, Rmax = s.max, Bx = g.Bx, Wz = g.Wz, h = g.h, d = g.d, esp = c.e;
-    if (!(d > 0)) return invalido("Altura menor que d' (" + fmt(g.dL, 0) + " cm): aumente h.");
-
-    var res = N.novo("bloco");
-    res.norma("ABNT NBR 6118 (citada pela apostila)").norma("ABNT NBR 6122 (citada pela apostila)");
-    res.premissa("Estaca", TIPOS[tipo] + " Ø" + fmt(de, 0) + " cm, carga admissível " + fmt(Radm, 0) + " kN (informada)", "projetista");
-    res.premissa("Espaçamento entre estacas", fmt(esp, 0) + " cm" + (eImp > 0 ? " (informado)" : " (mínimo)"), eImp > 0 ? "projetista" : fonte(tipo === "moldada" ? "blocoEspacamentoMoldada" : "blocoEspacamentoPre"));
-    res.premissa("Concreto e aço", "C" + fck + ", CA-50", "projetista");
-    res.premissa("Cobrimento", fmt(cob, 1) + " cm", fonte("blocoCobrimentoCm"));
-    res.premissa("Majorador do peso próprio e solo (Kmaj)", fmt(kmaj, 2), fonte("kmajBloco"));
-    res.premissa("γf, γc, γs", fmt(gf, 2) + " / " + fmt(cv("gammaC", 1.4), 2) + " / " + fmt(cv("gammaS", 1.15), 2), fonte("gammaF"));
-    res.premissa("Método", "bielas e tirantes (Blévot), com todas as estacas na maior carga", fonte("blocoKR"));
-    if (n === 6) res.premissa("Bloco de 6 estacas", "retangular 2×3: tirantes pelo equilíbrio da treliça; limites de tensão do bloco de 5", fonte("blocoLimiteBiela"));
-    res.pendencia("Estaca não verificada como peça (tensão no concreto e armadura da NBR 6122): conferir com o fabricante ou o projeto da estaca.");
-    res.pendencia("Recalque do grupo de estacas não calculado.");
-
-    /* ---- estacas */
-    res.ver("Carga na estaca mais carregada", Rmax, Radm, "kN", { fonte: fonte("kmajBloco") });
-    res.ver("Tração em estaca (não admitida)", Math.max(0, -s.min), 0, "kN", { obs: s.min < 0 ? "há estaca tracionada: este motor não dimensiona estaca à tração" : "" });
-    if (eImp > 0) res.ver(n === 5 ? "Espaçamento mínimo (estaca do meio até as outras)" : "Espaçamento mínimo entre estacas", fator * de, n === 5 ? esp / Math.SQRT2 : esp, "cm", { soAviso: true, fonte: fonte(tipo === "moldada" ? "blocoEspacamentoMoldada" : "blocoEspacamentoPre") });
-    var su = 0, sw = 0; g.ests.forEach(function (q) { su += q.u * q.u; sw += q.w * q.w; });
-    if (su < 1e-9 && (MA || HA)) res.pendencia("Momento/força na direção A não é equilibrado por este bloco: prever viga de travamento ou mais estacas nessa direção.");
-    if (sw < 1e-9 && (MB || HB)) res.pendencia("Momento/força na direção B não é equilibrado por este bloco: prever viga de travamento ou mais estacas nessa direção.");
-    if (HA || HB) res.pendencia("Força horizontal no topo das estacas não verificada (estaca sob esforço lateral).");
-    if (n === 2) res.aviso("Bloco sobre 2 estacas pede viga de travamento na direção perpendicular à linha das estacas.");
-    if (n === 1) res.aviso("Bloco sobre 1 estaca pede vigas de travamento nas duas direções e excentricidade executiva absorvida por elas.");
-
-    /* ---- altura, bielas */
-    var Nd = gf * n * Rmax, fcd = m.fcd, fyd = m.fyd, r = braco(n, esp, ap, bp, g.apEq), alfa = n > 1 ? Math.atan(d / r) * 180 / Math.PI : null, biela = null;
-    res.ver("Ancoragem das barras do pilar no bloco", lbPilar, d, "cm", { norma: "NBR 6118", item: "22.7.4.1.4", obs: "φ" + fmt(phiP, 1) + (gancho ? " com gancho" : " reta") });
-    if (n === 1) {
-      res.ver("Altura útil mínima (d ≥ φ da estaca)", g.faixa[0], d, "cm", { fonte: fonte("blocoUmaDFator") });
-    } else {
-      res.ver("Inclinação da biela: mínimo " + cv("blocoAnguloMin", 45) + "°", cv("blocoAnguloMin", 45), alfa, "°", { soAviso: alfa >= cv("blocoAnguloAceito", 40), fonte: fonte("blocoAnguloMin") });
-      res.ver("Inclinação da biela: máximo " + cv("blocoAnguloMax", 55) + "°", alfa, cv("blocoAnguloMax", 55), "°", { soAviso: true, fonte: fonte("blocoAnguloMax") });
-      var lim = cv("blocoLimiteBiela", { "2": 1.4, "3": 1.75, "4": 2.1, "5pil": 2.6, "5est": 2.1 });
-      var kp = n >= 5 ? lim["5pil"] : lim[String(n)], ke = n >= 5 ? lim["5est"] : lim[String(n)];
-      var Ap = ap * bp, Ae = Math.PI * de * de / 4, s2 = Math.pow(Math.sin(alfa * Math.PI / 180), 2);
-      biela = { alfa: alfa, sigPil: Nd / (Ap * s2) * 10, limPil: kp * KR * fcd * 10, sigEst: Nd / (n * Ae * s2) * 10, limEst: ke * KR * fcd * 10 };
-      res.ver("Tensão na biela junto ao pilar", biela.sigPil, biela.limPil, "MPa", { fonte: fonte("blocoLimiteBiela") });
-      res.ver("Tensão na biela junto à estaca", biela.sigEst, biela.limEst, "MPa", { fonte: fonte("blocoLimiteBiela") });
-    }
-
-    /* ---- tirantes (cm²) */
-    var t = tirantes(n, Nd, d, esp, ap, bp, g.apEq, fyd, de, Bx, Wz);
-    var det = detalhar({ n: n, ests: g.ests, Bx: Bx, Wz: Wz, h: h, d: d, dL: g.dL, de: de, ap: ap, bp: bp, borda: g.borda, cob: cob, t: t, m: m, fyd: fyd, Nd: Nd, phiP: phiP, gancho: gancho, nPilar: num(pil.n, 0), nx: num(pil.nx, 0), nz: num(pil.nz, 0), L: L, e: esp });
-    det.verif.forEach(function (v) { res.ver.apply(res, v); });
-    det.avisos.forEach(function (a) { res.aviso(a); });
-    res.aviso("A apostila não fixa armadura mínima para o tirante do bloco: conferir a taxa adotada.");
-    if (!(L > 0)) res.aviso("Comprimento da estaca não informado: as estacas não entram no quantitativo.");
-
-    var vol = Bx * Wz * h / 1e6, lastro = cv("lastroMinimoCm", 5), tab = det.tabela;
-    var quant = { concretoM3: vol, lastroM3: (Bx + 10) * (Wz + 10) * lastro / 1e6, formaM2: 2 * (Bx + Wz) * h / 1e4, estacas: n, estacasM: L > 0 ? n * L : null,
-      concretoEstacasM3: L > 0 ? n * Math.PI * de * de / 4 / 1e4 * L : null, acoKg: tab ? tab.totalKg : null, taxaKgM3: tab && vol > 0 ? tab.totalKg / vol : null };
-
-    return res.fechar({
-      assinatura: N.assinatura(e), n: n, imposto: !!nImp, tipoEstaca: tipo,
-      dims: { Bx: Bx, Wz: Wz, h: h, d: d, dL: g.dL, ap: ap, bp: bp, e: esp, de: de, borda: g.borda, L: L, lastro: lastro, cob: cob, faixaD: g.faixa },
-      estacas: g.ests.map(function (q, i) { return { u: q.u, w: q.w, R: R[i] }; }), Rmax: Rmax, Rmin: s.min, Radm: Radm, Nd: Nd, biela: biela, tirantes: t, lbPilar: lbPilar, kmaj: kmaj,
-      detalhe: det, quantitativos: quant
-    });
-  }
-
-  /* áreas de aço dos tirantes e complementares (cm²), pelas fórmulas da fonte */
-  function tirantes(n, Nd, d, e, ap, bp, apEq, fyd, de, Bx, Wz) {
-    var o = { principais: [], malha: null, superior: null, peleFace: null, peleModo: "", suspensao: null, fretagem: null };
-    var susp = n >= 3 ? Nd / (cv("blocoSuspensaoDiv", 1.5) * n * fyd) : null;
-    if (n === 1) { o.fretagem = cv("blocoFretagemFracao", 0.25) * Nd / fyd; return o; }
-    if (n === 2) o.principais.push({ id: "A", nome: "sobre as estacas", As: cv("blocoFator2Estacas", 1.15) * Nd * (2 * e - ap) / (8 * d * fyd), qtd: 1 });
-    if (n === 3) o.principais.push({ id: "L", nome: "de cada lado", As: Math.sqrt(3) * Nd * (e * Math.sqrt(3) - 0.9 * apEq) / (27 * d * fyd), qtd: 3 });
-    if (n === 4) o.principais.push({ id: "L", nome: "de cada lado", As: Nd * (2 * e - apEq) / (16 * d * fyd), qtd: 4 });
-    if (n === 5) o.principais.push({ id: "L", nome: "de cada lado", As: Nd * (2 * e - apEq) / (20 * d * fyd), qtd: 4 });
-    if (n === 6) {
-      o.principais.push({ id: "X", nome: "de cada fileira (direção A)", As: Nd * (e - ap / 4) / (6 * d * fyd), qtd: 2 });
-      o.principais.push({ id: "Z", nome: "de cada coluna (direção B)", As: Nd * (2 * e - bp) / (24 * d * fyd), qtd: 3 });
-    }
-    var total = o.principais.reduce(function (a, p) { return a + p.As * p.qtd; }, 0), maior = Math.max.apply(null, o.principais.map(function (p) { return p.As; }));
-    o.superior = n === 2 ? cv("blocoAsSupFracao", 0.2) * total : cv("blocoAsSupFracao", 0.2) * total / 2;
-    if (n === 2) { o.peleFace = cv("blocoPeleMinCoef", 0.075) * Wz; o.peleModo = "cm²/m"; }
-    else {
-      var faces = n === 3 ? 3 : 4; o.suspensao = susp; o.suspensaoFace = susp / faces;
-      o.malha = Math.max(cv(n === 3 ? "blocoMalha3" : "blocoMalha4", n === 3 ? 0.2 : 0.25) * maior, susp / faces);
-      o.peleFace = total / cv("blocoPeleDiv", 8); o.peleModo = "cm² por face";
-    }
-    o.total = total;
-    return o;
-  }
-
-  /* n barras de φ que dão As e cabem na faixa (cm) sobre a estaca; devolve também a camada */
-  function barrasNaFaixa(As, faixa, phiMin) {
-    var i, ultimo, cabeUma = null;
-    for (i = 0; i < BIT.length; i++) {
-      var phi = BIT[i]; if (phi < phiMin - 1e-9) continue;
-      var n = Math.max(2, Math.ceil(As / areaBarra(phi) - 1e-7)), cabe = Math.floor((faixa + 2) / (phi / 10 + 2));
-      ultimo = { phi: phi, n: n, As: n * areaBarra(phi), camadas: Math.ceil(n / Math.max(1, cabe)) };
-      /* até 6 barras por tirante: feixe de barras finas é difícil de montar e de ancorar */
-      if (ultimo.camadas === 1) { if (n <= 6) return ultimo; if (!cabeUma) cabeUma = ultimo; }
-    }
-    return cabeUma || ultimo;
-  }
-  function barrasNaLargura(As, largura, sMax, phiMin) {
-    var i, ultimo;
-    for (i = 0; i < BIT.length; i++) {
-      var phi = BIT[i]; if (phi < phiMin - 1e-9) continue;
-      var n = Math.max(Math.ceil(As / areaBarra(phi) - 1e-7), Math.ceil(largura / sMax - 1e-7) + 1, 2);
-      ultimo = { phi: phi, n: n, s: largura / (n - 1), As: n * areaBarra(phi) };
-      if (ultimo.s >= 8) return ultimo;
-    }
-    return ultimo;
-  }
-
-  function detalhar(q) {
-    var na = NA(), C = CD(), V = VG(), pos = [], verif = [], avisos = [], cob = q.cob, n = q.n;
-    var yT = Math.max(q.dL, cv("blocoEmbutimentoCm", 5) + 1), id = 0;
-    function nid() { id++; return "N" + id; }
-    function P(pt, y) { return [pt.u, y, pt.w]; }
-    /* tirante entre duas estacas: a barra passa pelas duas e segue até a face do bloco, com perna vertical nas pontas.
-       Lados iguais viram UMA posição com todas as barras (e uma verificação), como no detalhamento da fonte. */
-    function tirante(pares, T, y, desnivel) {
-      var bar = barrasNaFaixa(T.As, q.de, 10), lb = V.ancoragemBasica(bar.phi, q.m, {}).lb, lbNec = Math.max(0.7 * lb * T.As / bar.As, 0.3 * lb, bar.phi, 10);
-      var porCamada = Math.ceil(bar.n / bar.camadas), offs = na.distribuir(porCamada, Math.min(q.de - bar.phi / 10, (porCamada - 1) * (bar.phi / 10 + 6)));
-      var barras = [], disp = 1e9, perna = 1e9, total = 0;
-      pares.forEach(function (par, i) {
-        var a = E[par[0]], b = E[par[1]], dx = b.u - a.u, dz = b.w - a.w, L = Math.sqrt(dx * dx + dz * dz), ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
-        function atePonta(p, sx, sz) { var t = 1e9; if (Math.abs(sx) > 1e-9) t = Math.min(t, (q.Bx / 2 - cob - p.u * Math.sign(sx)) / Math.abs(sx)); if (Math.abs(sz) > 1e-9) t = Math.min(t, (q.Wz / 2 - cob - p.w * Math.sign(sz)) / Math.abs(sz)); return Math.min(t, q.de / 2 + q.borda - cob); }
-        var yi = y + (desnivel ? desnivel(i) : 0);
-        for (var k = 0; k < bar.n; k++) {
-          var o = offs[k % porCamada], yy = yi + Math.floor(k / porCamada) * (bar.phi / 10 + 2);
-          /* a ponta é medida na barra deslocada: nos lados inclinados do triângulo a do canto passaria da face */
-          var e0 = atePonta({ u: a.u + nx * o, w: a.w + nz * o }, -ux, -uz), e1 = atePonta({ u: b.u + nx * o, w: b.w + nz * o }, ux, uz), dp = Math.min(e0, e1) + q.de / 2;   /* a partir da face interna da estaca */
-          var pn = Math.round(Math.min(Math.max(C.ganchoTracao(bar.phi, 90), lbNec - dp), q.h - yy - cob));
-          disp = Math.min(disp, dp); perna = Math.min(perna, pn);
-          var A0 = [a.u - ux * e0 + nx * o, yy, a.w - uz * e0 + nz * o], B1 = [b.u + ux * e1 + nx * o, yy, b.w + uz * e1 + nz * o];
-          var br = [[A0[0], yy + pn, A0[2]], A0, B1, [B1[0], yy + pn, B1[2]]];
-          barras.push(br); total += na.comprimentoPolilinha(br);
-        }
-      });
-      pos.push({ id: nid(), elemento: "Bloco", nome: "tirante " + T.nome, aco: C.acoDe(bar.phi), phi: bar.phi, qtd: barras.length, comprimentoCm: Math.round(total / barras.length * 100) / 100, pontos: null, copias: [], barras: barras });
-      if (bar.camadas > 1) avisos.push("Tirante " + T.nome + ": " + bar.n + " barras em " + bar.camadas + " camadas sobre a estaca; conferir o d.");
-      verif.push(["Armadura do tirante " + T.nome, T.As, bar.As, "cm²", { fonte: fonte(n === 2 ? "blocoFator2Estacas" : "blocoKR") }]);
-      if (lbNec <= disp + 1e-6) verif.push(["Ancoragem do tirante " + T.nome + " (da face interna da estaca)", lbNec, disp, "cm", { norma: "NBR 6118", item: "22.7.4.1.1" }]);
-      else verif.push(["Ancoragem do tirante " + T.nome + " (da face interna da estaca)", lbNec, disp + perna, "cm", { norma: "NBR 6118", item: "22.7.4.1.1", ressalva: true, obs: "completada pela perna vertical" }]);
-    }
-    var E = q.ests, T = q.t.principais;
-    if (n === 2) tirante([[0, 1]], T[0], yT);
-    if (n === 3) tirante([[0, 1], [1, 2], [2, 0]], T[0], yT, function (i) { return i * 1.2; });
-    if (n === 4 || n === 5) tirante([[0, 1], [3, 2], [0, 3], [1, 2]], T[0], yT, function (i) { return i < 2 ? 0 : 1.6; });
-    if (n === 6) { tirante([[0, 2], [3, 5]], T[0], yT); tirante([[0, 3], [1, 4], [2, 5]], T[1], yT + 1.6); }
-
-    /* malhas (cada direção), superior e inferior */
-    function malha(nome, As, y, fnt, semGancho) {
-      var bx = barrasNaLargura(As, q.Wz - 2 * cob, 20, 8), bz = barrasNaLargura(As, q.Bx - 2 * cob, 20, 8);
-      pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: nome + " direção A", phi: bx.phi, pontos: na.barraComGanchos("x", q.Bx - 2 * cob, semGancho ? 0 : 10), copias: na.distribuir(bx.n, q.Wz - 2 * cob).map(function (z) { return [0, y, z]; }) }));
-      pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: nome + " direção B", phi: bz.phi, pontos: na.barraComGanchos("z", q.Wz - 2 * cob, semGancho ? 0 : 10), copias: na.distribuir(bz.n, q.Bx - 2 * cob).map(function (x) { return [x, y + bx.phi / 10, 0]; }) }));
-      verif.push(["Armadura " + nome + " (cada direção)", As, Math.min(bx.As, bz.As), "cm²", { fonte: fnt }]);
-    }
-    if (q.t.malha != null) malha("em malha inferior", q.t.malha, yT + 3.2, fonte(n === 3 ? "blocoMalha3" : "blocoMalha4"));
-    if (q.t.superior != null) {
-      var ySup = q.h - cob - 2;
-      if (n === 2) {
-        var sx = barrasNaLargura(q.t.superior, q.Wz - 2 * cob, 20, 8);
-        pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "superior", phi: sx.phi, pontos: na.barraComGanchos("x", q.Bx - 2 * cob, 0), copias: na.distribuir(sx.n, q.Wz - 2 * cob).map(function (z) { return [0, ySup, z]; }) }));
-        verif.push(["Armadura superior", q.t.superior, sx.As, "cm²", { fonte: fonte("blocoAsSupFracao") }]);
-      } else malha("superior", q.t.superior, ySup - 1.6, fonte("blocoAsSupFracao"), true); /* gancho para cima furaria o topo */
-    }
-
-    var phiEst = 8;
-    if (n === 1) {
-      /* fretagem: estribos horizontais fechados (2 ramos em cada direção) e verticais iguais nas duas direções */
-      var As = q.t.fretagem, phi = As / (2 * areaBarra(8)) > 12 ? 10 : 8, qe = Math.max(3, Math.ceil(As / (2 * areaBarra(phi)) - 1e-7), Math.ceil((q.h - 2 * cob) / 20) + 1);
-      var eh = na.estriboRet(q.Bx, q.Wz, cob, phi, "xz"), ys = na.distribuir(qe, q.h - 2 * cob - 4).map(function (y) { return [0, q.h / 2 + y, 0]; });
-      pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "estribo horizontal (fretagem)", phi: phi, pontos: eh.pontos, comprimentoCm: eh.comprimentoCm, copias: ys }));
-      var ev = na.estriboRet(q.Wz, q.h, cob, phi, "zy"), ev2 = [];
-      pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "estribo vertical direção A", phi: phi, pontos: ev.pontos, comprimentoCm: ev.comprimentoCm, copias: na.distribuir(qe, q.Bx - 2 * cob - 4).map(function (x) { return [x, q.h / 2, 0]; }) }));
-      var p2 = na.estriboRet(q.Bx, q.h, cob, phi, "zy"); p2.pontos.forEach(function (pt) { ev2.push([pt[2], pt[1], pt[0]]); });
-      pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "estribo vertical direção B", phi: phi, pontos: ev2, comprimentoCm: p2.comprimentoCm, copias: na.distribuir(qe, q.Wz - 2 * cob - 4).map(function (z) { return [0, q.h / 2, z]; }) }));
-      verif.push(["Armadura de fretagem", As, qe * 2 * areaBarra(phi), "cm²", { fonte: fonte("blocoFretagemFracao") }]);
-    } else {
-      /* pele: barras horizontais fechadas em volta, do tirante à malha superior */
-      var y0 = yT + 8, y1 = q.h - cob - 8, sMax = Math.max(8, Math.min(20, q.d / 3)), AsFace = n === 2 ? q.t.peleFace * q.h / 100 : q.t.peleFace;
-      /* pele com barra fina e mais fiadas (até 10 mm), espaçando no mínimo 8 cm; só então barra maior */
-      var qtMin = Math.max(2, Math.ceil((y1 - y0) / sMax - 1e-7) + 1), qtMax = Math.max(qtMin, Math.floor((y1 - y0) / 8 + 1e-7) + 1), qt = qtMin, k, phiP2 = 6.3;
-      for (k = 0; k < BIT.length; k++) { phiP2 = BIT[k]; qt = Math.max(qtMin, Math.ceil(AsFace / areaBarra(phiP2) - 1e-7)); if (qt <= qtMax) break; }
-      var pe = na.estriboRet(q.Bx, q.Wz, cob, phiP2, "xz"), yp = [], i;
-      for (i = 0; i < qt; i++) yp.push([0, y0 + (y1 - y0) * i / Math.max(1, qt - 1), 0]);
-      if (y1 > y0) {
-        pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "armadura de pele", phi: phiP2, pontos: pe.pontos, comprimentoCm: pe.comprimentoCm, copias: yp }));
-        verif.push(["Armadura de pele (por face)", AsFace, qt * areaBarra(phiP2), "cm²", { fonte: fonte(n === 2 ? "blocoPeleMinCoef" : "blocoPeleDiv") }]);
-      }
-      if (n === 2) {
-        /* estribos verticais ≤ 15 cm (a regra sobre as estacas, usada no bloco todo) */
-        var sv = cv("blocoEstriboSobreEstacaCm", 15), aMin = cv("blocoPeleMinCoef", 0.075) * q.Wz / 100 * sv, phiV = 6.3;
-        for (k = 0; k < BIT.length; k++) { phiV = BIT[k]; if (areaBarra(phiV) >= aMin - 1e-7) break; }
-        var nv = Math.floor((q.Bx - 2 * cob) / sv) + 1, st = na.estriboRet(q.Wz, q.h, cob, phiV, "zy");
-        pos.push(na.posicao({ id: nid(), elemento: "Bloco", nome: "estribo vertical c/" + fmt((q.Bx - 2 * cob - 4) / Math.max(1, nv - 1), 1), phi: phiV, pontos: st.pontos, comprimentoCm: st.comprimentoCm, copias: na.distribuir(nv, q.Bx - 2 * cob - 4).map(function (x) { return [x, q.h / 2, 0]; }) }));
-        verif.push(["Estribos verticais (por face, s = " + sv + " cm)", aMin, areaBarra(phiV), "cm²", { fonte: fonte("blocoPeleMinCoef") }]);
-      }
-    }
-
-    /* arranques do pilar */
-    if (C) {
-      var l0 = teto(C.traspasseComprimida(q.phiP, q.m, {}).l0c, 5);
-      na.esperas({ ap: q.ap, bp: q.bp, nx: q.nx, nz: q.nz, n: q.nPilar, phi: q.phiP, yb: yT + 4.8, alto: q.h + l0, ys: [q.h - 10, q.h + l0 / 3, q.h + 2 * l0 / 3], elemento: "Bloco", traspasse: l0 }).forEach(function (p) { p.id = nid(); pos.push(p); });
-    }
-
-    /* concreto: bloco, pilar (esboço) e estacas (trecho de cima, para a cena) */
-    var vis = q.L > 0 ? Math.min(90, q.L * 100) : 90, concreto = [{ tipo: "prisma", base: na.ret(q.Bx, q.Wz), y0: 0, y1: q.h }, { tipo: "prisma", base: na.ret(q.ap, q.bp), y0: q.h, y1: q.h + 40, esboco: true }];
-    q.ests.forEach(function (s) { concreto.push({ tipo: "cilindro", cx: s.u, cz: s.w, r: q.de / 2, y0: -vis, y1: cv("blocoEmbutimentoCm", 5), estaca: true }); });
-    return { posicoes: pos, tabela: C ? C.tabelaAco(pos) : null, concreto: concreto, verif: verif, avisos: avisos };
-  }
-
-  var FundBloco = { calcular: calcular, reacoes: reacoes, posicoesEstacas: posicoesEstacas, braco: braco, faixaD: faixaD, TIPOS: TIPOS };
-  global.FundBloco = FundBloco;
-  if (typeof module !== "undefined" && module.exports) module.exports = FundBloco;
+/*RA:6d9185cc90346146cc297a575c4e9694:99c2262d571a83d2c8b8bad3d6fe7d5d*/
+(function (a) {
+"use strict";
+function b(C, D) { if (a[C]) return a[C]; if (typeof require === "function") { try { return require(D); } catch (E) { } } return null; }
+function c() { return b("FundDados", "./funddados.js"); }
+function d() { return b("NativCalc", "./nativcalc.js"); }
+function e() { return b("NativArmadura", "./nativarmadura.js"); }
+function f() { return b("BimFundacao", "./bimfundacao.js"); }
+function g() { return b("ConcViga", "./concviga.js"); }
+function h() { return b("ConcDetalhe", "./concdetalhe.js"); }
+function i(C, D) { var E = c(); return E ? E.v(C, D) : D; }
+function j(C) { var D = c(); return D ? D.fonteDe(C) : ""; }
+function k(C, D) { if (C == null || C === "") return D; var E = Number(String(C).replace(",", ".")); return isFinite(E) ? E : D; }
+function l(C, D) { return (Math.round(C * Math.pow(10, D)) / Math.pow(10, D)).toFixed(D).replace(".", ","); }
+function m(C, D) { return Math.ceil(C / D - 1e-7) * D; }
+function n(C) { return Math.PI * C * C / 400; }
+var o = [6.3, 8, 10, 12.5, 16, 20, 25];
+var p = { premoldada: "Pré-moldada", moldada: "Moldada no local" };
+function q(C, D) { return f().arranjo(C, D).map(function (E) { return { u: E[0], w: E[1] }; }); }
+function r(C, D, E, F) {
+var G = 0, H = 0; C.forEach(function (I) { G += Math.pow(I.u / 100, 2); H += Math.pow(I.w / 100, 2); });
+return C.map(function (I) { return D / C.length + (G > 1e-12 ? E * (I.u / 100) / G : 0) + (H > 1e-12 ? F * (I.w / 100) / H : 0); });
+}
+function s(C, D, E, F, G) {
+if (C === 2) return D / 2 - E / 4;
+if (C === 3) return D * Math.sqrt(3) / 3 - 0.3 * G;
+if (C === 4 || C === 5) return (D / 2 - G / 4) * Math.SQRT2;
+if (C === 6) return Math.sqrt(Math.pow(D - E / 4, 2) + Math.pow(D / 2 - F / 4, 2));
+return 0;
+}
+function t(C, D, E, F, G) {
+if (C === 2) return [0.5 * (D - E / 2), 0.71 * (D - E / 2)];
+if (C === 3) return [0.58 * (D - G / 2), 0.825 * (D - G / 2)];
+if (C === 4 || C === 5) return [0.71 * (D - G / 2), D - G / 2];
+var H = s(C, D, E, F, G); return [H, H * Math.tan(i("blocoAnguloMax", 55) * Math.PI / 180)];
+}
+function u(C, D) {
+var E = D.n, F = q(E, D.e), G = E === 1 ? i("blocoBordaUmaCm", 10) : i("blocoBordaEstacaCm", 15), H = 0, I = 0;
+F.forEach(function (R) { H = Math.max(H, Math.abs(R.u)); I = Math.max(I, Math.abs(R.w)); });
+var J = m(Math.max(2 * (H + D.de / 2 + G), D.ap + 2 * 10), 5), K = m(Math.max(2 * (I + D.de / 2 + G), D.bp + 2 * 10), 5);
+var L = Math.sqrt(D.ap * D.bp), M = Math.sqrt(Math.PI) / 2 * D.de;
+var N = k(D.dLinha, 0) > 0 ? k(D.dLinha) : Math.max(i("blocoDlinhaMinCm", 5), Math.round(M / 5));
+var O = E === 1 ? [D.de, 1.2 * D.de] : t(E, D.e, D.ap, D.bp, L);
+var P = k(D.h, 0);
+if (!(P > 0)) {
+var Q = E === 1 ? i("blocoUmaDFator", 1.1) * D.de : (O[0] + O[1]) / 2;
+P = m(Math.max(Q, D.lbPilar) + N, 5);
+}
+return { ests: F, borda: G, Bx: J, Wz: K, h: P, d: P - N, dL: N, faixa: O, apEq: L, aest: M };
+}
+function v(C) { return d().invalido("bloco", C); }
+function w(C) {
+C = C || {};
+var D = d(), E = C.pilar || {}, F = C.cargas || {}, G = C.estaca || {}, H = C.mat || {}, I = C.geo || {}, J = C.opc || {};
+var K = k(E.ap, 0), L = k(E.bp, 0), M = k(F.N, 0), N = k(G.d, 0), O = k(G.Radm, 0), P = k(G.L, 0);
+if (!(K > 0 && L > 0)) return v("Informe as dimensões do pilar (ap e bp).");
+if (!(M > 0)) return v("Informe a carga vertical característica do pilar (compressão).");
+if (!(N >= 10)) return v("Informe o diâmetro da estaca.");
+if (!(O > 0)) return v("Informe a carga admissível da estaca (do laudo, da sondagem ou do fabricante).");
+var Q = k(H.fck, 25), R = g(), S = R.material(Q, i("fykMPa", 500), {});
+if (!S || S.ok === false) return v((S && S.motivo) || "fck fora do intervalo do motor (C20 a C50).");
+var T = G.tipo === "moldada" ? "moldada" : "premoldada", U = k(H.cob, i("blocoCobrimentoCm", 4)), V = k(E.phi, 12.5), W = E.gancho !== false;
+var X = k(F.MA, 0), Y = k(F.MB, 0), Z = k(F.HA, 0), _ = k(F.HB, 0), $ = i("gammaF", 1.4), aa = k(J.kmaj, i("kmajBloco", 1.1)), ba = k(J.KR, i("blocoKR", 0.95));
+var ca = T === "moldada" ? i("blocoEspacamentoMoldada", 3) : i("blocoEspacamentoPre", 2.5);
+var da = R.ancoragemNecessaria(V, S, 1, 1, { gancho: W }).lbNec;
+var ea = Math.round(k(G.n, 0)), fa = k(G.e, 0);
+if (ea < 0 || ea > 6) return v("O bloco vai de 1 a 6 estacas. Para mais estacas é outro cálculo.");
+var ga = Math.sqrt(K * L);
+function ha(Qa) { return ca * N * (Qa === 5 ? Math.SQRT2 : 1); }
+function ia(Qa) {
+var Ra = fa > 0 ? fa : m(ha(Qa), 5);
+if (!(fa > 0) && Qa > 1) while (s(Qa, Ra, K, L, ga) <= 0.2 * N && Ra < 2000) Ra += 5;
+return { n: Qa, e: Ra, de: N, ap: K, bp: L, h: k(I.h, 0), dLinha: J.dLinha, lbPilar: da };
+}
+function ja(Qa) {
+var Ra = ia(Qa), Sa = u(C, Ra), Ta = r(Sa.ests, aa * M, X + Z * Sa.h / 100, Y + _ * Sa.h / 100);
+return { c: Ra, g: Sa, R: Ta, max: Math.max.apply(null, Ta), min: Math.min.apply(null, Ta) };
+}
+var ka = ea, la = null;
+if (!ka) {
+for (ka = 1; ka <= 6; ka++) { la = ja(ka); if (la.max <= O * (1 + 1e-9) && la.min >= -1e-9) break; }
+if (ka > 6) return v("Nem 6 estacas de " + l(O, 0) + " kN atendem estas ações: aumente a estaca ou use outro arranjo (mais de 6 estacas).");
+} else la = ja(ka);
+var ma = la.c, na = la.g, oa = la.R, pa = la.max, qa = na.Bx, ra = na.Wz, sa = na.h, ta = na.d, ua = ma.e;
+if (!(ta > 0)) return v("Altura menor que d' (" + l(na.dL, 0) + " cm): aumente h.");
+var va = D.novo("bloco");
+va.norma("ABNT NBR 6118 (citada pela apostila)").norma("ABNT NBR 6122 (citada pela apostila)");
+va.premissa("Estaca", p[T] + " Ø" + l(N, 0) + " cm, carga admissível " + l(O, 0) + " kN (informada)", "projetista");
+va.premissa("Espaçamento entre estacas", l(ua, 0) + " cm" + (fa > 0 ? " (informado)" : " (mínimo)"), fa > 0 ? "projetista" : j(T === "moldada" ? "blocoEspacamentoMoldada" : "blocoEspacamentoPre"));
+va.premissa("Concreto e aço", "C" + Q + ", CA-50", "projetista");
+va.premissa("Cobrimento", l(U, 1) + " cm", j("blocoCobrimentoCm"));
+va.premissa("Majorador do peso próprio e solo (Kmaj)", l(aa, 2), j("kmajBloco"));
+va.premissa("γf, γc, γs", l($, 2) + " / " + l(i("gammaC", 1.4), 2) + " / " + l(i("gammaS", 1.15), 2), j("gammaF"));
+va.premissa("Método", "bielas e tirantes (Blévot), com todas as estacas na maior carga", j("blocoKR"));
+if (ka === 6) va.premissa("Bloco de 6 estacas", "retangular 2×3: tirantes pelo equilíbrio da treliça; limites de tensão do bloco de 5", j("blocoLimiteBiela"));
+va.pendencia("Estaca não verificada como peça (tensão no concreto e armadura da NBR 6122): conferir com o fabricante ou o projeto da estaca.");
+va.pendencia("Recalque do grupo de estacas não calculado.");
+va.ver("Carga na estaca mais carregada", pa, O, "kN", { fonte: j("kmajBloco") });
+va.ver("Tração em estaca (não admitida)", Math.max(0, -la.min), 0, "kN", { obs: la.min < 0 ? "há estaca tracionada: este motor não dimensiona estaca à tração" : "" });
+if (fa > 0) va.ver(ka === 5 ? "Espaçamento mínimo (estaca do meio até as outras)" : "Espaçamento mínimo entre estacas", ca * N, ka === 5 ? ua / Math.SQRT2 : ua, "cm", { soAviso: true, fonte: j(T === "moldada" ? "blocoEspacamentoMoldada" : "blocoEspacamentoPre") });
+var wa = 0, xa = 0; na.ests.forEach(function (Qa) { wa += Qa.u * Qa.u; xa += Qa.w * Qa.w; });
+if (wa < 1e-9 && (X || Z)) va.pendencia("Momento/força na direção A não é equilibrado por este bloco: prever viga de travamento ou mais estacas nessa direção.");
+if (xa < 1e-9 && (Y || _)) va.pendencia("Momento/força na direção B não é equilibrado por este bloco: prever viga de travamento ou mais estacas nessa direção.");
+if (Z || _) va.pendencia("Força horizontal no topo das estacas não verificada (estaca sob esforço lateral).");
+if (ka === 2) va.aviso("Bloco sobre 2 estacas pede viga de travamento na direção perpendicular à linha das estacas.");
+if (ka === 1) va.aviso("Bloco sobre 1 estaca pede vigas de travamento nas duas direções e excentricidade executiva absorvida por elas.");
+var ya = $ * ka * pa, za = S.fcd, Aa = S.fyd, Ba = s(ka, ua, K, L, na.apEq), Ca = ka > 1 ? Math.atan(ta / Ba) * 180 / Math.PI : null, Da = null;
+va.ver("Ancoragem das barras do pilar no bloco", da, ta, "cm", { norma: "NBR 6118", item: "22.7.4.1.4", obs: "φ" + l(V, 1) + (W ? " com gancho" : " reta") });
+if (ka === 1) {
+va.ver("Altura útil mínima (d ≥ φ da estaca)", na.faixa[0], ta, "cm", { fonte: j("blocoUmaDFator") });
+} else {
+va.ver("Inclinação da biela: mínimo " + i("blocoAnguloMin", 45) + "°", i("blocoAnguloMin", 45), Ca, "°", { soAviso: Ca >= i("blocoAnguloAceito", 40), fonte: j("blocoAnguloMin") });
+va.ver("Inclinação da biela: máximo " + i("blocoAnguloMax", 55) + "°", Ca, i("blocoAnguloMax", 55), "°", { soAviso: true, fonte: j("blocoAnguloMax") });
+var Ea = i("blocoLimiteBiela", { "2": 1.4, "3": 1.75, "4": 2.1, "5pil": 2.6, "5est": 2.1 });
+var Fa = ka >= 5 ? Ea["5pil"] : Ea[String(ka)], Ga = ka >= 5 ? Ea["5est"] : Ea[String(ka)];
+var Ha = K * L, Ia = Math.PI * N * N / 4, Ja = Math.pow(Math.sin(Ca * Math.PI / 180), 2);
+Da = { alfa: Ca, sigPil: ya / (Ha * Ja) * 10, limPil: Fa * ba * za * 10, sigEst: ya / (ka * Ia * Ja) * 10, limEst: Ga * ba * za * 10 };
+va.ver("Tensão na biela junto ao pilar", Da.sigPil, Da.limPil, "MPa", { fonte: j("blocoLimiteBiela") });
+va.ver("Tensão na biela junto à estaca", Da.sigEst, Da.limEst, "MPa", { fonte: j("blocoLimiteBiela") });
+}
+var Ka = x(ka, ya, ta, ua, K, L, na.apEq, Aa, N, qa, ra);
+var La = A({ n: ka, ests: na.ests, Bx: qa, Wz: ra, h: sa, d: ta, dL: na.dL, de: N, ap: K, bp: L, borda: na.borda, cob: U, t: Ka, m: S, fyd: Aa, Nd: ya, phiP: V, gancho: W, nPilar: k(E.n, 0), nx: k(E.nx, 0), nz: k(E.nz, 0), L: P, e: ua });
+La.verif.forEach(function (Qa) { va.ver.apply(va, Qa); });
+La.avisos.forEach(function (Qa) { va.aviso(Qa); });
+va.aviso("A apostila não fixa armadura mínima para o tirante do bloco: conferir a taxa adotada.");
+if (!(P > 0)) va.aviso("Comprimento da estaca não informado: as estacas não entram no quantitativo.");
+var Ma = qa * ra * sa / 1e6, Na = i("lastroMinimoCm", 5), Oa = La.tabela;
+var Pa = { concretoM3: Ma, lastroM3: (qa + 10) * (ra + 10) * Na / 1e6, formaM2: 2 * (qa + ra) * sa / 1e4, estacas: ka, estacasM: P > 0 ? ka * P : null,
+concretoEstacasM3: P > 0 ? ka * Math.PI * N * N / 4 / 1e4 * P : null, acoKg: Oa ? Oa.totalKg : null, taxaKgM3: Oa && Ma > 0 ? Oa.totalKg / Ma : null };
+return va.fechar({
+assinatura: D.assinatura(C), n: ka, imposto: !!ea, tipoEstaca: T,
+dims: { Bx: qa, Wz: ra, h: sa, d: ta, dL: na.dL, ap: K, bp: L, e: ua, de: N, borda: na.borda, L: P, lastro: Na, cob: U, faixaD: na.faixa },
+estacas: na.ests.map(function (Qa, Ra) { return { u: Qa.u, w: Qa.w, R: oa[Ra] }; }), Rmax: pa, Rmin: la.min, Radm: O, Nd: ya, biela: Da, tirantes: Ka, lbPilar: da, kmaj: aa,
+detalhe: La, quantitativos: Pa
+});
+}
+function x(C, D, E, F, G, H, I, J, K, L, M) {
+var N = { principais: [], malha: null, superior: null, peleFace: null, peleModo: "", suspensao: null, fretagem: null };
+var O = C >= 3 ? D / (i("blocoSuspensaoDiv", 1.5) * C * J) : null;
+if (C === 1) { N.fretagem = i("blocoFretagemFracao", 0.25) * D / J; return N; }
+if (C === 2) N.principais.push({ id: "A", nome: "sobre as estacas", As: i("blocoFator2Estacas", 1.15) * D * (2 * F - G) / (8 * E * J), qtd: 1 });
+if (C === 3) N.principais.push({ id: "L", nome: "de cada lado", As: Math.sqrt(3) * D * (F * Math.sqrt(3) - 0.9 * I) / (27 * E * J), qtd: 3 });
+if (C === 4) N.principais.push({ id: "L", nome: "de cada lado", As: D * (2 * F - I) / (16 * E * J), qtd: 4 });
+if (C === 5) N.principais.push({ id: "L", nome: "de cada lado", As: D * (2 * F - I) / (20 * E * J), qtd: 4 });
+if (C === 6) {
+N.principais.push({ id: "X", nome: "de cada fileira (direção A)", As: D * (F - G / 4) / (6 * E * J), qtd: 2 });
+N.principais.push({ id: "Z", nome: "de cada coluna (direção B)", As: D * (2 * F - H) / (24 * E * J), qtd: 3 });
+}
+var P = N.principais.reduce(function (S, T) { return S + T.As * T.qtd; }, 0), Q = Math.max.apply(null, N.principais.map(function (S) { return S.As; }));
+N.superior = C === 2 ? i("blocoAsSupFracao", 0.2) * P : i("blocoAsSupFracao", 0.2) * P / 2;
+if (C === 2) { N.peleFace = i("blocoPeleMinCoef", 0.075) * M; N.peleModo = "cm²/m"; }
+else {
+var R = C === 3 ? 3 : 4; N.suspensao = O; N.suspensaoFace = O / R;
+N.malha = Math.max(i(C === 3 ? "blocoMalha3" : "blocoMalha4", C === 3 ? 0.2 : 0.25) * Q, O / R);
+N.peleFace = P / i("blocoPeleDiv", 8); N.peleModo = "cm² por face";
+}
+N.total = P;
+return N;
+}
+function y(C, D, E) {
+var F, G, H = null;
+for (F = 0; F < o.length; F++) {
+var I = o[F]; if (I < E - 1e-9) continue;
+var J = Math.max(2, Math.ceil(C / n(I) - 1e-7)), K = Math.floor((D + 2) / (I / 10 + 2));
+G = { phi: I, n: J, As: J * n(I), camadas: Math.ceil(J / Math.max(1, K)) };
+if (G.camadas === 1) { if (J <= 6) return G; if (!H) H = G; }
+}
+return H || G;
+}
+function z(C, D, E, F) {
+var G, H;
+for (G = 0; G < o.length; G++) {
+var I = o[G]; if (I < F - 1e-9) continue;
+var J = Math.max(Math.ceil(C / n(I) - 1e-7), Math.ceil(D / E - 1e-7) + 1, 2);
+H = { phi: I, n: J, s: D / (J - 1), As: J * n(I) };
+if (H.s >= 8) return H;
+}
+return H;
+}
+function A(C) {
+var D = e(), E = h(), F = g(), G = [], H = [], I = [], J = C.cob, K = C.n;
+var L = Math.max(C.dL, i("blocoEmbutimentoCm", 5) + 1), M = 0;
+function N() { M++; return "N" + M; }
+function O(wa, xa) { return [wa.u, xa, wa.w]; }
+function P(wa, xa, ya, za) {
+var Aa = y(xa.As, C.de, 10), Ba = F.ancoragemBasica(Aa.phi, C.m, {}).lb, Ca = Math.max(0.7 * Ba * xa.As / Aa.As, 0.3 * Ba, Aa.phi, 10);
+var Da = Math.ceil(Aa.n / Aa.camadas), Ea = D.distribuir(Da, Math.min(C.de - Aa.phi / 10, (Da - 1) * (Aa.phi / 10 + 6)));
+var Fa = [], Ga = 1e9, Ha = 1e9, Ia = 0;
+wa.forEach(function (Ja, Ka) {
+var La = Q[Ja[0]], Ma = Q[Ja[1]], Na = Ma.u - La.u, Oa = Ma.w - La.w, Pa = Math.sqrt(Na * Na + Oa * Oa), Qa = Na / Pa, Ra = Oa / Pa, Sa = -Ra, Ta = Qa;
+function Ua(eb, fb, gb) { var hb = 1e9; if (Math.abs(fb) > 1e-9) hb = Math.min(hb, (C.Bx / 2 - J - eb.u * Math.sign(fb)) / Math.abs(fb)); if (Math.abs(gb) > 1e-9) hb = Math.min(hb, (C.Wz / 2 - J - eb.w * Math.sign(gb)) / Math.abs(gb)); return Math.min(hb, C.de / 2 + C.borda - J); }
+var Va = ya + (za ? za(Ka) : 0);
+for (var Wa = 0; Wa < Aa.n; Wa++) {
+var Xa = Ea[Wa % Da], Ya = Va + Math.floor(Wa / Da) * (Aa.phi / 10 + 2);
+var Za = Ua({ u: La.u + Sa * Xa, w: La.w + Ta * Xa }, -Qa, -Ra), _a = Ua({ u: Ma.u + Sa * Xa, w: Ma.w + Ta * Xa }, Qa, Ra), $a = Math.min(Za, _a) + C.de / 2;
+var ab = Math.round(Math.min(Math.max(E.ganchoTracao(Aa.phi, 90), Ca - $a), C.h - Ya - J));
+Ga = Math.min(Ga, $a); Ha = Math.min(Ha, ab);
+var bb = [La.u - Qa * Za + Sa * Xa, Ya, La.w - Ra * Za + Ta * Xa], cb = [Ma.u + Qa * _a + Sa * Xa, Ya, Ma.w + Ra * _a + Ta * Xa];
+var db = [[bb[0], Ya + ab, bb[2]], bb, cb, [cb[0], Ya + ab, cb[2]]];
+Fa.push(db); Ia += D.comprimentoPolilinha(db);
+}
+});
+G.push({ id: N(), elemento: "Bloco", nome: "tirante " + xa.nome, aco: E.acoDe(Aa.phi), phi: Aa.phi, qtd: Fa.length, comprimentoCm: Math.round(Ia / Fa.length * 100) / 100, pontos: null, copias: [], barras: Fa });
+if (Aa.camadas > 1) I.push("Tirante " + xa.nome + ": " + Aa.n + " barras em " + Aa.camadas + " camadas sobre a estaca; conferir o d.");
+H.push(["Armadura do tirante " + xa.nome, xa.As, Aa.As, "cm²", { fonte: j(K === 2 ? "blocoFator2Estacas" : "blocoKR") }]);
+if (Ca <= Ga + 1e-6) H.push(["Ancoragem do tirante " + xa.nome + " (da face interna da estaca)", Ca, Ga, "cm", { norma: "NBR 6118", item: "22.7.4.1.1" }]);
+else H.push(["Ancoragem do tirante " + xa.nome + " (da face interna da estaca)", Ca, Ga + Ha, "cm", { norma: "NBR 6118", item: "22.7.4.1.1", ressalva: true, obs: "completada pela perna vertical" }]);
+}
+var Q = C.ests, R = C.t.principais;
+if (K === 2) P([[0, 1]], R[0], L);
+if (K === 3) P([[0, 1], [1, 2], [2, 0]], R[0], L, function (wa) { return wa * 1.2; });
+if (K === 4 || K === 5) P([[0, 1], [3, 2], [0, 3], [1, 2]], R[0], L, function (wa) { return wa < 2 ? 0 : 1.6; });
+if (K === 6) { P([[0, 2], [3, 5]], R[0], L); P([[0, 3], [1, 4], [2, 5]], R[1], L + 1.6); }
+function S(wa, xa, ya, za, Aa) {
+var Ba = z(xa, C.Wz - 2 * J, 20, 8), Ca = z(xa, C.Bx - 2 * J, 20, 8);
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: wa + " direção A", phi: Ba.phi, pontos: D.barraComGanchos("x", C.Bx - 2 * J, Aa ? 0 : 10), copias: D.distribuir(Ba.n, C.Wz - 2 * J).map(function (Da) { return [0, ya, Da]; }) }));
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: wa + " direção B", phi: Ca.phi, pontos: D.barraComGanchos("z", C.Wz - 2 * J, Aa ? 0 : 10), copias: D.distribuir(Ca.n, C.Bx - 2 * J).map(function (Da) { return [Da, ya + Ba.phi / 10, 0]; }) }));
+H.push(["Armadura " + wa + " (cada direção)", xa, Math.min(Ba.As, Ca.As), "cm²", { fonte: za }]);
+}
+if (C.t.malha != null) S("em malha inferior", C.t.malha, L + 3.2, j(K === 3 ? "blocoMalha3" : "blocoMalha4"));
+if (C.t.superior != null) {
+var T = C.h - J - 2;
+if (K === 2) {
+var U = z(C.t.superior, C.Wz - 2 * J, 20, 8);
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "superior", phi: U.phi, pontos: D.barraComGanchos("x", C.Bx - 2 * J, 0), copias: D.distribuir(U.n, C.Wz - 2 * J).map(function (wa) { return [0, T, wa]; }) }));
+H.push(["Armadura superior", C.t.superior, U.As, "cm²", { fonte: j("blocoAsSupFracao") }]);
+} else S("superior", C.t.superior, T - 1.6, j("blocoAsSupFracao"), true);
+}
+var V = 8;
+if (K === 1) {
+var W = C.t.fretagem, X = W / (2 * n(8)) > 12 ? 10 : 8, Y = Math.max(3, Math.ceil(W / (2 * n(X)) - 1e-7), Math.ceil((C.h - 2 * J) / 20) + 1);
+var Z = D.estriboRet(C.Bx, C.Wz, J, X, "xz"), _ = D.distribuir(Y, C.h - 2 * J - 4).map(function (wa) { return [0, C.h / 2 + wa, 0]; });
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "estribo horizontal (fretagem)", phi: X, pontos: Z.pontos, comprimentoCm: Z.comprimentoCm, copias: _ }));
+var $ = D.estriboRet(C.Wz, C.h, J, X, "zy"), aa = [];
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "estribo vertical direção A", phi: X, pontos: $.pontos, comprimentoCm: $.comprimentoCm, copias: D.distribuir(Y, C.Bx - 2 * J - 4).map(function (wa) { return [wa, C.h / 2, 0]; }) }));
+var ba = D.estriboRet(C.Bx, C.h, J, X, "zy"); ba.pontos.forEach(function (wa) { aa.push([wa[2], wa[1], wa[0]]); });
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "estribo vertical direção B", phi: X, pontos: aa, comprimentoCm: ba.comprimentoCm, copias: D.distribuir(Y, C.Wz - 2 * J - 4).map(function (wa) { return [0, C.h / 2, wa]; }) }));
+H.push(["Armadura de fretagem", W, Y * 2 * n(X), "cm²", { fonte: j("blocoFretagemFracao") }]);
+} else {
+var ca = L + 8, da = C.h - J - 8, ea = Math.max(8, Math.min(20, C.d / 3)), fa = K === 2 ? C.t.peleFace * C.h / 100 : C.t.peleFace;
+var ga = Math.max(2, Math.ceil((da - ca) / ea - 1e-7) + 1), ha = Math.max(ga, Math.floor((da - ca) / 8 + 1e-7) + 1), ia = ga, ja, ka = 6.3;
+for (ja = 0; ja < o.length; ja++) { ka = o[ja]; ia = Math.max(ga, Math.ceil(fa / n(ka) - 1e-7)); if (ia <= ha) break; }
+var la = D.estriboRet(C.Bx, C.Wz, J, ka, "xz"), ma = [], na;
+for (na = 0; na < ia; na++) ma.push([0, ca + (da - ca) * na / Math.max(1, ia - 1), 0]);
+if (da > ca) {
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "armadura de pele", phi: ka, pontos: la.pontos, comprimentoCm: la.comprimentoCm, copias: ma }));
+H.push(["Armadura de pele (por face)", fa, ia * n(ka), "cm²", { fonte: j(K === 2 ? "blocoPeleMinCoef" : "blocoPeleDiv") }]);
+}
+if (K === 2) {
+var oa = i("blocoEstriboSobreEstacaCm", 15), pa = i("blocoPeleMinCoef", 0.075) * C.Wz / 100 * oa, qa = 6.3;
+for (ja = 0; ja < o.length; ja++) { qa = o[ja]; if (n(qa) >= pa - 1e-7) break; }
+var ra = Math.floor((C.Bx - 2 * J) / oa) + 1, sa = D.estriboRet(C.Wz, C.h, J, qa, "zy");
+G.push(D.posicao({ id: N(), elemento: "Bloco", nome: "estribo vertical c/" + l((C.Bx - 2 * J - 4) / Math.max(1, ra - 1), 1), phi: qa, pontos: sa.pontos, comprimentoCm: sa.comprimentoCm, copias: D.distribuir(ra, C.Bx - 2 * J - 4).map(function (wa) { return [wa, C.h / 2, 0]; }) }));
+H.push(["Estribos verticais (por face, s = " + oa + " cm)", pa, n(qa), "cm²", { fonte: j("blocoPeleMinCoef") }]);
+}
+}
+if (E) {
+var ta = m(E.traspasseComprimida(C.phiP, C.m, {}).l0c, 5);
+D.esperas({ ap: C.ap, bp: C.bp, nx: C.nx, nz: C.nz, n: C.nPilar, phi: C.phiP, yb: L + 4.8, alto: C.h + ta, ys: [C.h - 10, C.h + ta / 3, C.h + 2 * ta / 3], elemento: "Bloco", traspasse: ta }).forEach(function (wa) { wa.id = N(); G.push(wa); });
+}
+var ua = C.L > 0 ? Math.min(90, C.L * 100) : 90, va = [{ tipo: "prisma", base: D.ret(C.Bx, C.Wz), y0: 0, y1: C.h }, { tipo: "prisma", base: D.ret(C.ap, C.bp), y0: C.h, y1: C.h + 40, esboco: true }];
+C.ests.forEach(function (wa) { va.push({ tipo: "cilindro", cx: wa.u, cz: wa.w, r: C.de / 2, y0: -ua, y1: i("blocoEmbutimentoCm", 5), estaca: true }); });
+return { posicoes: G, tabela: E ? E.tabelaAco(G) : null, concreto: va, verif: H, avisos: I };
+}
+var B = { calcular: w, reacoes: r, posicoesEstacas: q, braco: s, faixaD: t, TIPOS: p };
+a.FundBloco = B;
+if (typeof module !== "undefined" && module.exports) module.exports = B;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

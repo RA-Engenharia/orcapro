@@ -1,808 +1,645 @@
-/* =====================================================================
- * planilhacompleta.js — A PLANILHA ORÇAMENTÁRIA COMPLETA DE OUTRO PROGRAMA VIRA
- *                ORÇAMENTO DE VERDADE, e as composições próprias dela
- *                podem entrar no banco do sistema
- *
- * Motor PURO (sem DOM), testado em tools/test-planilha-completa.js. A tela só
- * orquestra (App._abrirImportPlanilhaCompleta / App.criarOrcamentoDaPlanilhaCompleta).
- *
- * O QUE O ARQUIVO TRAZ, e de onde cada coisa sai:
- *   linhas 1-2 de toda aba ........... obra, banco/competência/estado, BDI e
- *                                      regime de encargos
- *   "Sintético" ...................... a árvore 1 › 1.1 › 1.1.1, o código, o
- *                                      BANCO de cada item, a quantidade e o
- *                                      custo unitário sem BDI
- *   "Sintético c MO MAT EQ" .......... a divisão MO/MAT/EQ de cada item
- *   "CPUs" / "Orçamento Analítico" ... a estrutura de cada composição:
- *                                      insumos, coeficientes e preços
- *
- * As abas são achadas pelo CABEÇALHO, não pelo nome — quem exporta só
- * algumas abas, ou renomeia, continua sendo lido. O nome só desempata.
- *
- * ⚠ O CÓDIGO PRÓPRIO DO ARQUIVO NÃO É CHAVE SOZINHO. Ele numera composição
- *   e insumo em sequências SEPARADAS: no primeiro arquivo real, 00000004 era
- *   a composição de um piso E o insumo de uma sondagem; 00000005 era uma
- *   fossa E um combustível. Casar só pelo código gravaria um por cima do
- *   outro, calado. A chave aqui é TIPO + código, e o código gravado no
- *   sistema carrega o tipo: COMP- (composição) e INS- (insumo).
- *
- * ⚠ O CÓDIGO SINAPI DE INSUMO VEM COM ZEROS À ESQUERDA (00004083); a base do
- *   app guarda 4083. Sem tirar os zeros, nenhum insumo SINAPI de composição
- *   própria seria achado na base, e o detalhamento oficial do item nunca
- *   abriria. Só o SINAPI perde os zeros: de outro banco não se sabe se o
- *   zero é significativo, e na dúvida o código fica como veio.
- *
- * ⚠ O ARREDONDAMENTO É O DO ARQUIVO. O programa de origem arredonda
- *   (103,44 × 1,15 = 118,956 → 118,96); o padrão do app é truncar (TCU), que
- *   daria 118,95 — e o total importado sairia centavos abaixo do que o
- *   cliente já recebeu. O orçamento importado nasce em "arred2", e a tela
- *   confere o total contra o do arquivo ANTES de gravar.
- *
- * ⚠ NUNCA INVENTA. Banco que o app não conhece fica com o nome que veio;
- *   composição sem estrutura no arquivo vira insumo de preço fechado (e diz
- *   isso); regime de encargos que o cabeçalho não declara fica sem marca.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ⚠ UM LUGAR SÓ para o nome do formato: é o que a tela mostra e o que
-     fica gravado no rastro do orçamento e de cada composição importada. */
-  /* ⚠ NOME NEUTRO, DE PROPÓSITO. O arquivo não diz qual programa o gerou
-     (medido em 11/09/2026: nenhuma parte do .xlsx cita o software, e o autor
-     gravado não é nome de programa). Marca de terceiro na tela — e gravada
-     no rastro de cada orçamento e composição — seria um recado que pode
-     mentir, e ainda é marca dos outros dentro do produto. O formato é
-     reconhecido pelo LAYOUT, e o nome diz o que ele é. */
-  var NOME_FORMATO = "Planilha orçamentária completa";
-  var METODO = "arred2";
-  var PREFIXO = { composicao: "COMP-", insumo: "INS-" };
-
-  function U() { return global.Util; }
-
-  /* ---------- célula → texto / número ----------
-     A matriz vem do ExcelJS (fórmula = {formula, result}, texto rico =
-     {richText}) ou do SheetJS/CSV (primitivos). O número em si é do
-     Util.num — o parser da casa; réplica local de parser apodrece. */
-  function txt(v) {
-    if (v == null) return "";
-    if (typeof v === "object") {
-      if (v instanceof Date) return v.toISOString().slice(0, 10);
-      if (v.result != null) return typeof v.result === "object" ? "" : String(v.result);
-      if (v.richText) return v.richText.map(function (t) { return t.text; }).join("");
-      if (v.text != null) return String(v.text);
-      return "";
-    }
-    return String(v);
-  }
-  function num(v) {
-    if (v && typeof v === "object") v = (v.result != null && typeof v.result !== "object") ? v.result : txt(v);
-    return U().num(v);
-  }
-  function limpa(v) { return txt(v).replace(/\s+/g, " ").trim(); }
-  function norm(s) {
-    s = String(s == null ? "" : s).toLowerCase();
-    try { s = s.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) {}
-    return s.replace(/[.\-_\/:]+/g, " ").replace(/\s+/g, " ").trim();
-  }
-  function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-  function ehNumeroItem(s) { return /^\d+(\.\d+)*$/.test(s); }
-  function chaveUn(u) {
-    var Ut = U();
-    return (Ut && Ut.unidadeChave) ? Ut.unidadeChave(u) : norm(u).replace(/[^a-z0-9]/g, "");
-  }
-
-  /* ---------- cabeçalho de tabela ---------- */
-  var CAB = {
-    item: ["item"],
-    codigo: ["codigo"],
-    banco: ["banco"],
-    descricao: ["descricao"],
-    tipo: ["tipo"],
-    unidade: ["und", "unid", "unidade"],
-    quantidade: ["quant", "quantidade", "qtd", "qtde"],
-    valorUnit: ["valor unit", "valor unitario", "custo unit", "custo unitario"],
-    total: ["total"]
-  };
-  function mapaCabecalho(linha) {
-    var m = {};
-    (linha || []).forEach(function (c, i) {
-      var n = norm(txt(c));
-      if (!n) return;
-      for (var k in CAB) {
-        /* ⚠ PRIMEIRA OCORRÊNCIA VENCE: célula mesclada chega repetida em
-           cada coluna da mescla ("Tipo" em E e em F, "Total" de L a O). */
-        if (CAB.hasOwnProperty(k) && m[k] == null && CAB[k].indexOf(n) >= 0) { m[k] = i; break; }
-      }
-    });
-    return m;
-  }
-  function acharTabela(matriz) {
-    var lim = Math.min((matriz || []).length, 20);
-    for (var r = 0; r < lim; r++) {
-      var m = mapaCabecalho(matriz[r]);
-      if (m.item != null && m.codigo != null && m.banco != null && m.descricao != null &&
-          m.quantidade != null && m.valorUnit != null) return { linha: r, col: m };
-    }
-    return null;
-  }
-
-  /* ---------- banco, estado, competência ---------- */
-  var ESTADOS = {
-    "acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM", "bahia": "BA", "ceara": "CE",
-    "distrito federal": "DF", "espirito santo": "ES", "goias": "GO", "maranhao": "MA",
-    "mato grosso": "MT", "mato grosso do sul": "MS", "minas gerais": "MG", "para": "PA",
-    "paraiba": "PB", "parana": "PR", "pernambuco": "PE", "piaui": "PI", "rio de janeiro": "RJ",
-    "rio grande do norte": "RN", "rio grande do sul": "RS", "rondonia": "RO", "roraima": "RR",
-    "santa catarina": "SC", "sao paulo": "SP", "sergipe": "SE", "tocantins": "TO"
-  };
-  /* "Próprio" → PROPRIA; "SINAPI" → SINAPI; "SEINFRA-CE" → SEINFRA. Banco
-     desconhecido fica com o próprio nome: é o rótulo honesto na planilha. */
-  function fonteDoBanco(banco) {
-    var n = norm(banco).toUpperCase();
-    if (!n) return "";
-    if (/^PROPRI/.test(n)) return "PROPRIA";
-    if (/^SINAPI/.test(n)) return "SINAPI";
-    if (/^SICRO/.test(n)) return "SICRO";
-    var chave = n.split(" ")[0].replace(/[^A-Z0-9]/g, "");
-    return chave || n;
-  }
-  function codigoDaBase(fonte, codigo) {
-    var c = String(codigo == null ? "" : codigo).replace(/\s+/g, "");
-    if (fonte === "SINAPI" && /^\d+$/.test(c)) c = c.replace(/^0+(?=\d)/, "");
-    return c;
-  }
-  /* "SINAPI - 07/2026 - Bahia" (uma linha por banco, quando há vários) */
-  function lerBancos(texto) {
-    return String(texto || "").split(/[\n;]+/).map(function (p) { return p.trim(); }).filter(Boolean).map(function (p) {
-      var m = p.match(/^(.+?)\s*-\s*(\d{1,2})\s*\/\s*(\d{4})\s*(?:-\s*(.+))?$/);
-      if (!m) return { nome: p, fonte: fonteDoBanco(p), competencia: "", estado: "", uf: "" };
-      var est = String(m[4] || "").trim();
-      var uf = ESTADOS[norm(est)] || (/^[A-Z]{2}$/.test(est) ? est : "");
-      var mes = m[2].length === 1 ? "0" + m[2] : m[2];
-      return { nome: m[1].trim(), fonte: fonteDoBanco(m[1]), competencia: m[3] + "-" + mes, estado: est, uf: uf };
-    });
-  }
-  function lerCabecalho(matriz) {
-    var cab = { obra: "", bancosTexto: "", bancos: [], bdi: null, encargosTexto: "", desonerado: null, uf: "", competencia: "" };
-    for (var r = 0; r < Math.min(4, (matriz || []).length - 1); r++) {
-      var L = matriz[r] || [], P = matriz[r + 1] || [];
-      for (var c = 0; c < L.length; c++) {
-        var n = norm(txt(L[c])), v = P[c];
-        if (n === "obra" && !cab.obra) cab.obra = limpa(v);
-        else if (n === "bancos" && !cab.bancosTexto) cab.bancosTexto = txt(v).trim();
-        else if ((n === "b d i" || n === "bdi") && cab.bdi == null && limpa(v)) cab.bdi = num(v);
-        else if (n === "encargos sociais" && !cab.encargosTexto) cab.encargosTexto = limpa(v);
-      }
-    }
-    cab.bancos = lerBancos(cab.bancosTexto);
-    var principal = cab.bancos.filter(function (b) { return b.fonte === "SINAPI"; })[0] || cab.bancos[0];
-    if (principal) { cab.uf = principal.uf; cab.competencia = principal.competencia; }
-    /* ⚠ A ORDEM IMPORTA: "Não Desonerado" contém "desonerado". */
-    var ne = norm(cab.encargosTexto);
-    if (/^nao desonerad/.test(ne)) cab.desonerado = false;
-    else if (/^desonerad/.test(ne)) cab.desonerado = true;
-    return cab;
-  }
-
-  /* ---------- Sintético: a árvore e os itens ---------- */
-  function lerSintetico(matriz, tab) {
-    var col = tab.col, linhas = [], totais = {};
-    for (var r = tab.linha + 1; r < matriz.length; r++) {
-      var L = matriz[r] || [];
-      /* rodapé: "Total sem BDI" / "Total do BDI" / "Total Geral" — o valor é a
-         primeira célula à direita que não repete o rótulo (mescla repete) */
-      for (var c = 0; c < L.length; c++) {
-        var n = norm(txt(L[c]));
-        if (n === "total sem bdi" || n === "total do bdi" || n === "total geral") {
-          for (var d = c + 1; d < L.length; d++) {
-            var t = limpa(L[d]);
-            if (t && norm(t) !== n) {
-              totais[n === "total sem bdi" ? "semBdi" : (n === "total do bdi" ? "bdi" : "geral")] = num(L[d]);
-              break;
-            }
-          }
-        }
-      }
-      var numero = limpa(L[col.item]).replace(/\.$/, "");
-      if (!ehNumeroItem(numero)) continue;
-      var codigo = limpa(L[col.codigo]), banco = limpa(L[col.banco]);
-      var desc = limpa(L[col.descricao]);
-      var nivel = numero.split(".").length;
-      if (!codigo && !banco) { linhas.push({ tipo: "grupo", numero: numero, nome: desc, nivel: nivel }); continue; }
-      var fonte = fonteDoBanco(banco);
-      linhas.push({
-        tipo: "item", numero: numero, nivel: nivel, linha: r + 1,
-        codigoOrigem: codigo, banco: banco, fonte: fonte,
-        codigo: fonte === "PROPRIA" ? "" : codigoDaBase(fonte, codigo),
-        descricao: desc, unidade: limpa(L[col.unidade]),
-        quantidade: num(L[col.quantidade]), valorUnit: num(L[col.valorUnit])
-      });
-    }
-    return { linhas: linhas, totais: totais };
-  }
-
-  /* ---------- Sintético c MO MAT EQ: a divisão por item ----------
-     Duas linhas de cabeçalho: a de cima diz "Valor Unit com BDI" / "Total"
-     (mesclados), a de baixo "M. O. | EQ. | MAT. | Total". O primeiro quarteto
-     à direita do "Valor Unit" é o UNITÁRIO com BDI. */
-  function subcabecalhoMoMatEq(matriz, tab) {
-    var sub = matriz[tab.linha + 1] || [], ix = { mo: -1, eq: -1, mat: -1, total: -1 };
-    for (var c = tab.col.valorUnit + 1; c < sub.length; c++) {
-      var n = norm(txt(sub[c]));
-      if (n === "m o" && ix.mo < 0) ix.mo = c;
-      else if (ix.mo >= 0 && n === "eq" && ix.eq < 0) ix.eq = c;
-      else if (ix.mo >= 0 && n === "mat" && ix.mat < 0) ix.mat = c;
-      else if (ix.mo >= 0 && n === "total" && ix.total < 0) { ix.total = c; break; }
-    }
-    return (ix.mo >= 0 && ix.eq >= 0 && ix.mat >= 0 && ix.total >= 0) ? ix : null;
-  }
-  function lerMoMatEq(matriz, tab) {
-    var ix = subcabecalhoMoMatEq(matriz, tab);
-    if (!ix) return null;
-    var out = {};
-    for (var r = tab.linha + 2; r < matriz.length; r++) {
-      var L = matriz[r] || [];
-      var numero = limpa(L[tab.col.item]).replace(/\.$/, "");
-      if (!ehNumeroItem(numero) || !limpa(L[tab.col.codigo])) continue;
-      out[numero] = { mo: num(L[ix.mo]), eq: num(L[ix.eq]), mat: num(L[ix.mat]), total: num(L[ix.total]) };
-    }
-    return out;
-  }
-
-  /* ---------- CPUs / Analítico: os blocos de composição ---------- */
-  var TIPO_LINHA = { "composicao": "composicao", "composicao auxiliar": "auxiliar", "insumo": "insumo" };
-  function ehAbaDeComposicoes(matriz) {
-    for (var r = 0; r < (matriz || []).length; r++) {
-      if (TIPO_LINHA[norm(txt((matriz[r] || [])[0]))]) return true;
-    }
-    return false;
-  }
-  function lerBlocos(matriz) {
-    var blocos = [], atual = null, col = null, secao = "";
-    for (var r = 0; r < matriz.length; r++) {
-      var L = matriz[r] || [];
-      var a = norm(txt(L[0]));
-      if (a === "composicoes principais") { secao = "principal"; continue; }
-      if (a === "composicoes auxiliares") { secao = "auxiliar"; continue; }
-      var m = mapaCabecalho(L);
-      if (m.codigo != null && m.banco != null && m.descricao != null && m.quantidade != null) {
-        col = m;
-        var numero = limpa(L[0]);
-        atual = { numero: ehNumeroItem(numero) ? numero : "", secao: secao, principal: null, filhos: [], linha: r + 1 };
-        blocos.push(atual);
-        continue;
-      }
-      if (!atual || !col) continue;
-      var tl = TIPO_LINHA[a];
-      if (!tl) continue;
-      var reg = {
-        tipoLinha: tl, codigoOrigem: limpa(L[col.codigo]), banco: limpa(L[col.banco]),
-        descricao: limpa(L[col.descricao]), tipo: col.tipo != null ? limpa(L[col.tipo]) : "",
-        unidade: limpa(L[col.unidade]), coeficiente: num(L[col.quantidade]),
-        valorUnit: num(L[col.valorUnit]), total: col.total != null ? num(L[col.total]) : 0
-      };
-      reg.fonte = fonteDoBanco(reg.banco);
-      if (!atual.principal) atual.principal = reg; else atual.filhos.push(reg);
-    }
-    return blocos.filter(function (b) { return !!b.principal; });
-  }
-
-  /* Categoria do insumo dentro da composição própria — os mesmos rótulos que
-     o criador grava (MAO DE OBRA / EQUIPAMENTO / MATERIAL / COMPOSICAO
-     AUXILIAR), que é o que o ComposicaoPropria.catDe sabe ler.
-     ⚠ A composição auxiliar de mão de obra do SINAPI ("SERVENTE COM
-     ENCARGOS COMPLEMENTARES") não traz categoria: é a mesma convenção do
-     criador (app.js, cpAdd) que decide — senão MO vira material na curva. */
-  var RE_MO = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
-  function categoriaDe(reg) {
-    var t = norm(reg.tipo);
-    if (reg.tipoLinha === "insumo") {
-      if (/^mao de obra/.test(t) || /encargos complementares/.test(t)) return "MAO DE OBRA";
-      if (/^equipamento/.test(t)) return "EQUIPAMENTO";
-      return "MATERIAL";
-    }
-    var d = String(reg.descricao || "").toUpperCase(), u = norm(reg.unidade);
-    if (RE_MO.test(d)) return "MAO DE OBRA";
-    if (u === "chp" || u === "chi" || /custos horarios/.test(t)) return "EQUIPAMENTO";
-    return "COMPOSICAO AUXILIAR";
-  }
-  function catCurta(cat) {
-    var CP = global.ComposicaoPropria;
-    if (CP && CP.catDe) return CP.catDe(cat);
-    var s = String(cat || "").toUpperCase();
-    return /MAO|ENCARGO/.test(s) ? "MO" : (/EQUIP/.test(s) ? "EQ" : "MAT");
-  }
-  function custoDosInsumos(insumos) {
-    var CP = global.ComposicaoPropria;
-    if (CP && CP.custo) return CP.custo(insumos, METODO);
-    /* sem o motor do criador (não acontece no app): soma simples, arredondada */
-    var t = { total: 0, mo: 0, mat: 0, eq: 0 };
-    (insumos || []).forEach(function (i) {
-      var l = r2(Number(i.coeficiente) * Number(i.custoUnitario)), c = catCurta(i.categoria);
-      t.total += l; if (c === "MO") t.mo += l; else if (c === "EQ") t.eq += l; else t.mat += l;
-    });
-    return { total: r2(t.total), mo: r2(t.mo), mat: r2(t.mat), eq: r2(t.eq) };
-  }
-  /* "PARE - PAREDES/PAINEIS" → "PAREDES/PAINEIS" → um dos 18 grupos do criador */
-  function grupoDe(tipoOrigem) {
-    var g = String(tipoOrigem || "").replace(/^\s*[A-Z]{2,6}\s*-\s*/, "").trim();
-    var CP = global.ComposicaoPropria;
-    return (CP && CP.grupoDoCriador) ? CP.grupoDoCriador(g) : "OUTROS";
-  }
-  function chaveProp(tipo, codigoOrigem) { return (tipo === "composicao" ? "C:" : "I:") + String(codigoOrigem || "").replace(/\s+/g, ""); }
-
-  /* ---------- a árvore do orçamento ----------
-     O app tem etapa › sub etapa › item. O arquivo pode ser mais fundo: todo
-     grupo abaixo do 1º nível vira sub etapa, com o caminho no nome
-     ("INFRAESTRUTURA › FUNDAÇÃO"), e o item vai para o grupo imediato. */
-  function montarArvore(linhas, avisos) {
-    var etapas = [], etapaAtual = null, grupos = {};
-    function etapaAvulsa() {
-      if (!etapaAtual) { etapaAtual = { numero: "", nome: "Serviços", subetapas: [], itens: [] }; etapas.push(etapaAtual); }
-      return etapaAtual;
-    }
-    linhas.forEach(function (l) {
-      var pai = l.numero.split(".").slice(0, -1).join(".");
-      if (l.tipo === "grupo") {
-        if (l.nivel === 1) {
-          etapaAtual = { numero: l.numero, nome: l.nome, subetapas: [], itens: [] };
-          etapas.push(etapaAtual);
-          grupos[l.numero] = { etapa: etapaAtual, sub: null, caminho: [] };
-          return;
-        }
-        var gp = grupos[pai] || { etapa: etapaAvulsa(), sub: null, caminho: [] };
-        var caminho = gp.caminho.concat([l.nome]);
-        var sub = { numero: l.numero, nome: caminho.join(" › "), nItens: 0 };
-        gp.etapa.subetapas.push(sub);
-        grupos[l.numero] = { etapa: gp.etapa, sub: sub, caminho: caminho };
-        return;
-      }
-      var g = grupos[pai] || { etapa: etapaAvulsa(), sub: null };
-      l.subNumero = g.sub ? g.sub.numero : "";
-      if (g.sub) g.sub.nItens++;
-      g.etapa.itens.push(l);
-    });
-    /* ⚠ O APP NUMERA OS ITENS SOLTOS ANTES DAS SUB ETAPAS (orcamento.js,
-       calcular). No arquivo, "1.2 SONDAGEM" vem DEPOIS da sub etapa "1.1
-       PROJETOS"; aqui ela passa a ser 1.1. O conteúdo e o total não mudam —
-       mas quem confere item a item contra o PDF de origem precisa saber. */
-    etapas.forEach(function (e) {
-      var comSub = e.subetapas.some(function (s) { return s.nItens > 0; });
-      var soltos = e.itens.filter(function (i) { return !i.subNumero; });
-      if (comSub && soltos.length) {
-        avisos.push("Na etapa " + (e.numero || "") + " " + e.nome + ", " + soltos.length +
-          " item(ns) fora de sub etapa (" + soltos.slice(0, 3).map(function (i) { return i.numero; }).join(", ") +
-          ") ganham numeração nova: o OrçaPRO numera os itens soltos antes das sub etapas. O número do arquivo fica guardado no item.");
-      }
-    });
-    return etapas;
-  }
-
-  /* ---------- comparação com o que já está no banco ---------- */
-  function assinatura(insumos, doArquivo) {
-    return (insumos || []).map(function (i) {
-      var f = String(i.fonte || "").toUpperCase();
-      var prop = doArquivo ? !!i.chaveProprio : (f === "PROPRIA" || f === "PROPRIO");
-      var id = prop ? ("P|" + norm(i.descricao)) : (f + "|" + String(i.codigo));
-      return id + "|" + (Math.round(Number(i.coeficiente) * 1e6) / 1e6) + "|" + r2(i.custoUnitario);
-    }).sort().join("#");
-  }
-  function tipoGravacao(p) { return (p.tipo === "composicao" && p.insumos && p.insumos.length) ? "composicao" : "insumo"; }
-  function mesmoConteudo(p, ex) {
-    if (Math.abs(r2(p.custo.total) - r2(ex.custoUnitario)) >= 0.005) return false;
-    if (norm(p.descricao) !== norm(ex.descricao) || chaveUn(p.unidade) !== chaveUn(ex.unidade)) return false;
-    if (tipoGravacao(p) === "composicao") return assinatura(p.insumos, true) === assinatura(ex.insumos, false);
-    return true;
-  }
-  var OPCOES = {
-    nova: ["salvar", "naoSalvar"],
-    identica: ["manter", "copia"],
-    diferente: ["sobrescrever", "copia", "naoSalvar"],
-    mesmaDescricao: ["manter", "sobrescrever", "copia", "naoSalvar"]
-  };
-  /* ⚠ "diferente" e "mesmaDescricao" NÃO TÊM PADRÃO. O pedido é que o sistema
-     PERGUNTE; um padrão pré-marcado é o sistema decidindo pela pessoa — e
-     gravar por cima de uma composição que ela já usa em outros orçamentos é
-     justamente o que não se faz sem ela ver. A importação fica travada até
-     cada uma dessas ter resposta. */
-  var PADRAO = { nova: "salvar", identica: "manter", diferente: "", mesmaDescricao: "" };
-
-  var PlanilhaCompleta = {
-    NOME: NOME_FORMATO,
-    METODO: METODO,
-    PREFIXO: PREFIXO,
-    OPCOES: OPCOES,
-
-    /* A planilha tem a tabela de orçamento com a coluna BANCO e ao menos um
-       item com banco preenchido? Planilha comum não tem essa coluna. */
-    detectar: function (abas) {
-      var achou = "";
-      (abas || []).forEach(function (a) {
-        if (achou || !a || !a.matriz) return;
-        var tab = acharTabela(a.matriz);
-        if (!tab) return;
-        for (var r = tab.linha + 1; r < a.matriz.length; r++) {
-          var L = a.matriz[r] || [];
-          if (ehNumeroItem(limpa(L[tab.col.item]).replace(/\.$/, "")) && limpa(L[tab.col.banco]) && limpa(L[tab.col.codigo])) { achou = String(a.nome || "planilha"); break; }
-        }
-      });
-      return { ok: !!achou, aba: achou };
-    },
-
-    analisar: function (abas, opts) {
-      opts = opts || {};
-      var avisos = [];
-      abas = (abas || []).filter(function (a) { return a && a.matriz && a.matriz.length; });
-      var sint = null, mme = null, abasComp = [];
-      abas.forEach(function (a) {
-        var n = norm(a.nome);
-        if (ehAbaDeComposicoes(a.matriz)) { abasComp.push(a); return; }
-        var tab = acharTabela(a.matriz);
-        if (!tab) return;
-        if (subcabecalhoMoMatEq(a.matriz, tab)) {
-          if (!mme || /mo mat eq/.test(n)) mme = { aba: a, tab: tab };
-          return;
-        }
-        if (!sint || (n === "sintetico" && norm(sint.aba.nome) !== "sintetico")) sint = { aba: a, tab: tab };
-      });
-      if (!sint && mme) sint = mme; // a aba MO/MAT/EQ tem as mesmas colunas de item
-      if (!sint) return { ok: false, erro: "Não achei a tabela do orçamento (colunas Item, Código, Banco, Descrição, Quant. e Valor Unit)." };
-
-      var cab = lerCabecalho(sint.aba.matriz);
-      var sin = lerSintetico(sint.aba.matriz, sint.tab);
-      var divisao = mme ? lerMoMatEq(mme.aba.matriz, mme.tab) : null;
-      var itens = sin.linhas.filter(function (l) { return l.tipo === "item"; });
-      if (!itens.length) return { ok: false, erro: "A tabela do orçamento foi achada, mas não tem nenhum item com código e banco." };
-
-      /* blocos de composição: CPUs e Analítico repetem o mesmo bloco — fica
-         o de estrutura mais completa */
-      var blocos = [];
-      abasComp.forEach(function (a) { blocos = blocos.concat(lerBlocos(a.matriz)); });
-      var porPrincipal = {};
-      blocos.forEach(function (b) {
-        var p = b.principal;
-        var k = p.fonte + "|" + p.codigoOrigem.replace(/\s+/g, "") + "|" + norm(p.descricao);
-        var ant = porPrincipal[k];
-        if (!ant || b.filhos.length > ant.filhos.length) porPrincipal[k] = b;
-      });
-
-      var proprias = {}, ordem = [];
-      function registrar(tipo, reg) {
-        var ch = chaveProp(tipo, reg.codigoOrigem);
-        var p = proprias[ch];
-        if (!p) {
-          p = proprias[ch] = {
-            chave: ch, tipo: tipo, codigoOrigem: String(reg.codigoOrigem || "").replace(/\s+/g, ""),
-            descricao: reg.descricao, unidade: reg.unidade, custoUnitario: reg.valorUnit,
-            categoria: reg.tipoLinha === "insumo" ? categoriaDe(reg) : "", tipoOrigem: reg.tipo || "",
-            insumos: [], usadaEm: [], usadaEmComposicao: [], avisos: []
-          };
-          ordem.push(ch);
-        } else if (reg.valorUnit > 0 && p.custoUnitario > 0 && Math.abs(reg.valorUnit - p.custoUnitario) >= 0.005) {
-          p.avisos.push("Aparece com dois preços no arquivo (" + p.custoUnitario + " e " + reg.valorUnit + "); ficou o primeiro.");
-        }
-        if (!p.tipoOrigem && reg.tipo) p.tipoOrigem = reg.tipo;
-        if (!p.categoria && reg.tipoLinha === "insumo") p.categoria = categoriaDe(reg);
-        return p;
-      }
-      function paraInsumo(f, pai) {
-        var tipoF = f.tipoLinha === "auxiliar" ? "composicao" : "insumo";
-        var ins = {
-          codigo: "", fonte: f.fonte, descricao: f.descricao, unidade: f.unidade,
-          coeficiente: f.coeficiente, custoUnitario: f.valorUnit, categoria: categoriaDe(f),
-          tipo: tipoF, codigoOrigem: f.codigoOrigem.replace(/\s+/g, ""), tipoOrigem: f.tipo
-        };
-        if (f.fonte === "PROPRIA") {
-          var dep = registrar(tipoF, f);
-          if (dep.usadaEmComposicao.indexOf(pai.chave) < 0) dep.usadaEmComposicao.push(pai.chave);
-          ins.chaveProprio = dep.chave;
-        } else {
-          ins.codigo = codigoDaBase(f.fonte, f.codigoOrigem);
-        }
-        return ins;
-      }
-
-      /* 1) os itens do orçamento: qual própria é composição e qual é insumo
-            decide o bloco do Analítico (mesmo código + mesma descrição) */
-      var semEstrutura = 0;
-      itens.forEach(function (it) {
-        if (it.fonte !== "PROPRIA") return;
-        var b = porPrincipal["PROPRIA|" + it.codigoOrigem.replace(/\s+/g, "") + "|" + norm(it.descricao)];
-        var tipo = (b && b.principal.tipoLinha === "insumo") ? "insumo" : "composicao";
-        if (!b) semEstrutura++;
-        var p = registrar(tipo, b ? b.principal : { codigoOrigem: it.codigoOrigem, descricao: it.descricao, unidade: it.unidade, valorUnit: it.valorUnit, tipoLinha: "composicao", tipo: "" });
-        if (p.usadaEm.indexOf(it.numero) < 0) p.usadaEm.push(it.numero);
-        it.chaveProprio = p.chave;
-      });
-      /* 2) toda composição própria com bloco — inclusive as auxiliares, que
-            não aparecem no Sintético — e os insumos próprios dentro delas */
-      blocos.forEach(function (b) {
-        var pr = b.principal;
-        if (pr.fonte !== "PROPRIA" || pr.tipoLinha === "insumo") return;
-        var k = "PROPRIA|" + pr.codigoOrigem.replace(/\s+/g, "") + "|" + norm(pr.descricao);
-        if (porPrincipal[k] !== b) return; // bloco repetido (CPUs × Analítico)
-        var p = registrar("composicao", pr);
-        if (b.filhos.length > p.insumos.length) p.insumos = b.filhos.map(function (f) { return paraInsumo(f, p); });
-      });
-      /* 3) custo, grupo e sanidade de cada própria */
-      ordem.forEach(function (ch) {
-        var p = proprias[ch];
-        if (p.tipo === "composicao" && p.insumos.length) {
-          p.custo = custoDosInsumos(p.insumos);
-          p.grupo = grupoDe(p.tipoOrigem);
-          p.maoDeObra = p.insumos.some(function (i) { return catCurta(i.categoria) === "MO"; });
-          if (p.custoUnitario > 0 && Math.abs(p.custo.total - p.custoUnitario) >= 0.01) {
-            p.avisos.push("O custo refeito pelos insumos (" + p.custo.total.toFixed(2) + ") difere do custo da planilha (" +
-              Number(p.custoUnitario).toFixed(2) + "); o orçamento usa o da planilha, a composição gravada usa o dos insumos.");
-          }
-        } else {
-          if (p.tipo === "composicao") {
-            p.semEstrutura = true;
-            p.avisos.push("A estrutura desta composição não veio no arquivo (faltam as abas CPUs/Analítico, ou ela não está lá): só dá para guardar como insumo de preço fechado.");
-          }
-          var cat = catCurta(p.categoria || "MATERIAL"), v = Number(p.custoUnitario) || 0;
-          p.custo = { total: v, mo: cat === "MO" ? v : 0, mat: cat === "MAT" ? v : 0, eq: cat === "EQ" ? v : 0 };
-        }
-      });
-      if (semEstrutura) {
-        avisos.push(semEstrutura + " item(ns) próprio(s) do orçamento não têm a composição no arquivo — entram com o preço fechado da planilha.");
-      }
-
-      /* 4) MO/MAT/EQ de cada item: a aba de divisão traz o UNITÁRIO COM BDI;
-            o fator devolve a proporção ao custo sem BDI */
-      var semDivisao = 0;
-      itens.forEach(function (it) {
-        var d = divisao && divisao[it.numero];
-        /* ⚠ O FATOR É SOBRE A SOMA DAS TRÊS, NÃO SOBRE O "Total" DA ABA. O
-           arquivo arredonda cada parcela sozinha (EQ 21,1255 com total 21,13),
-           e o fator pelo total deixava MO+MAT+EQ até R$ 0,004 fora do custo do
-           item no arquivo real — a curva e o relatório SINAPI desbatem disso. */
-        var soma = d ? (d.mo + d.eq + d.mat) : 0;
-        if (d && soma > 0) {
-          var f = it.valorUnit / soma;
-          it.custoMO = d.mo * f; it.custoMAT = d.mat * f; it.custoEQ = d.eq * f;
-        } else if (it.chaveProprio && proprias[it.chaveProprio].custo && proprias[it.chaveProprio].custo.total > 0) {
-          var c = proprias[it.chaveProprio].custo, f2 = it.valorUnit / c.total;
-          it.custoMO = c.mo * f2; it.custoMAT = c.mat * f2; it.custoEQ = c.eq * f2;
-        } else { it.custoMO = 0; it.custoMAT = 0; it.custoEQ = 0; semDivisao++; }
-      });
-      if (!divisao) avisos.push("A aba \"Sintético c MO MAT EQ\" não veio: a divisão mão de obra/material/equipamento dos itens de banco oficial fica zerada (o custo total não muda).");
-
-      var etapas = montarArvore(sin.linhas, avisos);
-      var porFonte = {};
-      itens.forEach(function (it) { var f = it.fonte || "?"; porFonte[f] = (porFonte[f] || 0) + 1; });
-      var lista = ordem.map(function (ch) { return proprias[ch]; }).sort(function (a, b) {
-        if (a.tipo !== b.tipo) return a.tipo === "composicao" ? -1 : 1;
-        return a.codigoOrigem < b.codigoOrigem ? -1 : (a.codigoOrigem > b.codigoOrigem ? 1 : 0);
-      });
-      return {
-        ok: true, formato: NOME_FORMATO, arquivo: String(opts.arquivo || ""),
-        cabecalho: cab, etapas: etapas, itens: itens, proprias: lista, totais: sin.totais,
-        abas: { sintetico: sint.aba.nome, divisao: mme ? mme.aba.nome : "", composicoes: abasComp.map(function (a) { return a.nome; }) },
-        contagem: {
-          etapas: etapas.length,
-          subetapas: etapas.reduce(function (s, e) { return s + e.subetapas.filter(function (x) { return x.nItens > 0; }).length; }, 0),
-          itens: itens.length, porFonte: porFonte,
-          composicoesProprias: lista.filter(function (p) { return p.tipo === "composicao"; }).length,
-          insumosProprios: lista.filter(function (p) { return p.tipo === "insumo"; }).length
-        },
-        avisos: avisos
-      };
-    },
-
-    /* O que cada própria do arquivo é diante do banco do usuário.
-       ctx.todos = registros da base PROPRIA (lidos do disco, por quem chama). */
-    classificar: function (plano, ctx) {
-      ctx = ctx || {};
-      var todos = U().arr(ctx.todos), porCodigo = {};
-      todos.forEach(function (d) { if (d && d.codigo != null) porCodigo[String(d.codigo).trim().toLowerCase()] = d; });
-      var reservados = {};
-      function resumo(d) {
-        return { codigo: String(d.codigo), descricao: d.descricao || "", unidade: d.unidade || "",
-          custoUnitario: Number(d.custoUnitario) || 0, criadoPor: d.criadoPor || "", criadoEm: d.criadoEm || "",
-          tipoItem: String(d.tipoItem || "composicao") };
-      }
-      U().arr(plano && plano.proprias).forEach(function (p) {
-        var tg = tipoGravacao(p);
-        p.alvo = PREFIXO[p.tipo] + p.codigoOrigem;
-        p.existente = null; p.status = "nova"; p.mesmoCodigo = false;
-        var ex = porCodigo[p.alvo.toLowerCase()];
-        if (ex) {
-          p.existente = resumo(ex); p.mesmoCodigo = true;
-          p.status = mesmoConteudo(p, ex) ? "identica" : "diferente";
-        } else {
-          var par = todos.filter(function (d) {
-            var t = String(d.tipoItem || "composicao") === "insumo" ? "insumo" : "composicao";
-            return d && t === tg && norm(d.descricao) === norm(p.descricao) && chaveUn(d.unidade) === chaveUn(p.unidade);
-          })[0];
-          if (par) { p.existente = resumo(par); p.status = mesmoConteudo(p, par) ? "identica" : "mesmaDescricao"; }
-        }
-        /* a cópia de quem colide no código ganha prefixo 2-, 3-…; a de quem só
-           se parece na descrição usa o próprio código do arquivo, que está livre */
-        if (p.mesmoCodigo) {
-          var n = 2, c;
-          do { c = n + "-" + p.alvo; n++; } while ((porCodigo[c.toLowerCase()] || reservados[c.toLowerCase()]) && n < 1000);
-          p.codigoCopia = c;
-        } else p.codigoCopia = p.alvo;
-        reservados[p.codigoCopia.toLowerCase()] = 1;
-        p.opcoes = OPCOES[p.status].slice();
-        p.padrao = PADRAO[p.status];
-      });
-      return plano;
-    },
-
-    rotuloAcao: function (p, acao) {
-      /* ⚠ CURTO DE PROPÓSITO: o rótulo mora num <select> estreito, e a parte
-         que importa é o CÓDIGO — "Salvar no meu banco como COMP-000…" saía
-         cortado bem nele (visto na foto da e2e). */
-      if (acao === "salvar") return "Salvar como " + p.alvo;
-      if (acao === "naoSalvar") return "Não salvar (fica só neste orçamento)";
-      if (acao === "manter") return "Usar a que já existe (" + (p.existente ? p.existente.codigo : "") + ")";
-      if (acao === "sobrescrever") return "Gravar por cima de " + (p.existente ? p.existente.codigo : "");
-      if (acao === "copia") return "Salvar como cópia: " + p.codigoCopia;
-      return acao;
-    },
-    rotuloStatus: function (p) {
-      if (p.status === "nova") return "Nova — não está no seu banco";
-      if (p.status === "identica") return "Já salva, igual (" + p.existente.codigo + ")";
-      if (p.status === "diferente") return "Já salva com OUTRO conteúdo (" + p.existente.codigo + ")";
-      if (p.status === "mesmaDescricao") return "Parecida: mesma descrição em " + p.existente.codigo;
-      return p.status;
-    },
-
-    /* Decisões → o que gravar e com que código cada item do orçamento fica.
-       decisoes: { chave: acao }. meta: { agora, autor, arquivo }. */
-    planejarGravacao: function (plano, decisoes, meta) {
-      meta = meta || {}; decisoes = decisoes || {};
-      var lista = U().arr(plano && plano.proprias), porChave = {}, acao = {}, pendentes = [], avisos = [];
-      lista.forEach(function (p) {
-        porChave[p.chave] = p;
-        var a = Object.prototype.hasOwnProperty.call(decisoes, p.chave) ? decisoes[p.chave] : p.padrao;
-        if (!a || U().arr(p.opcoes).indexOf(a) < 0) { pendentes.push(p); a = ""; }
-        acao[p.chave] = a;
-      });
-      if (pendentes.length) {
-        return { ok: false, pendentes: pendentes,
-          erro: "Falta decidir " + pendentes.length + " item(ns) próprio(s) que já existem no seu banco: " +
-            pendentes.slice(0, 4).map(function (p) { return p.alvo; }).join(", ") + (pendentes.length > 4 ? "…" : "") + "." };
-      }
-      /* ⚠ COMPOSIÇÃO GRAVADA PUXA O QUE ELA USA. Composição salva apontando
-         para insumo próprio que não foi salvo é composição que não abre para
-         edição ("código não existe nas bases ativas") e não reprecifica.
-         Em vez de recusar, o insumo entra — e a pessoa fica sabendo. */
-      function grava(a) { return a === "salvar" || a === "sobrescrever" || a === "copia"; }
-      var mudou = true, voltas = 0;
-      while (mudou && voltas++ < 50) {
-        mudou = false;
-        lista.forEach(function (p) {
-          if (!grava(acao[p.chave]) || tipoGravacao(p) !== "composicao") return;
-          p.insumos.forEach(function (i) {
-            var d = i.chaveProprio && porChave[i.chaveProprio];
-            if (!d || acao[d.chave] !== "naoSalvar") return;
-            acao[d.chave] = d.status === "nova" ? "salvar" : (d.status === "identica" ? "manter" : "copia");
-            avisos.push(d.alvo + " (" + d.descricao + ") entrou mesmo desmarcado: a composição " + p.alvo + " usa este item e não se sustenta sem ele.");
-            mudou = true;
-          });
-        });
-      }
-      var cod = {};
-      lista.forEach(function (p) {
-        var a = acao[p.chave];
-        cod[p.chave] = a === "salvar" ? p.alvo
-          : ((a === "manter" || a === "sobrescrever") ? (p.existente ? p.existente.codigo : p.alvo)
-          : (a === "copia" ? p.codigoCopia : null));
-      });
-      var agora = meta.agora || new Date().toISOString();
-      var gravar = [], resumo = { novas: 0, sobrescritas: 0, copias: 0, mantidas: 0, ignoradas: 0 };
-      lista.forEach(function (p) {
-        var a = acao[p.chave];
-        if (a === "manter") { resumo.mantidas++; return; }
-        if (a === "naoSalvar") { resumo.ignoradas++; return; }
-        /* ⚠ POR CIMA PRESERVA O AUTOR E A DATA DE CRIAÇÃO. O merge da nuvem
-           (propriasync.js) lê "autores diferentes + conteúdo diferente" como
-           colisão e exila a versão nova num código novo — foi assim que
-           nasceram os 65 clones de uma mesma composição. */
-        var ex = a === "sobrescrever" ? p.existente : null;
-        var rec = {
-          codigo: cod[p.chave], codigoSecundario: p.codigoOrigem, descricao: p.descricao, unidade: p.unidade,
-          origem: "PROPRIA",
-          criadoEm: (ex && ex.criadoEm) || agora, atualizadoEm: agora,
-          criadoPor: (ex && ex.criadoPor) || meta.autor || "",
-          importadoDe: { formato: NOME_FORMATO, arquivo: meta.arquivo || plano.arquivo || "", codigo: p.codigoOrigem, em: agora }
-        };
-        if (tipoGravacao(p) === "insumo") {
-          var cat = catCurta(p.categoria || "MATERIAL"), v = Number(p.custo.total) || 0;
-          if (p.semEstrutura && (p.custo.mo || p.custo.eq)) cat = p.custo.mo >= p.custo.eq ? "MO" : "EQ";
-          rec.tipoItem = "insumo"; rec.categoria = cat; rec.custoUnitario = v;
-          rec.custoMO = cat === "MO" ? v : 0; rec.custoMAT = cat === "MAT" ? v : 0; rec.custoEQ = cat === "EQ" ? v : 0;
-        } else {
-          rec.tipoItem = "composicao"; rec.grupo = p.grupo || "OUTROS"; rec.metodo = METODO; rec.modeloRef = "SINAPI";
-          rec.maoDeObra = !!p.maoDeObra; rec.referenciaCodigo = "";
-          rec.observacao = "Importada de uma " + NOME_FORMATO.toLowerCase() + " (código " + p.codigoOrigem + " no arquivo).";
-          rec.custoUnitario = p.custo.total; rec.custoMO = p.custo.mo; rec.custoMAT = p.custo.mat; rec.custoEQ = p.custo.eq;
-          rec.insumos = p.insumos.map(function (i) {
-            return { codigo: i.chaveProprio ? cod[i.chaveProprio] : i.codigo,
-              fonte: i.chaveProprio ? "PROPRIA" : i.fonte, descricao: i.descricao, unidade: i.unidade,
-              coeficiente: i.coeficiente, custoUnitario: i.custoUnitario, categoria: i.categoria, tipo: i.tipo };
-          });
-        }
-        gravar.push(rec);
-        resumo[a === "salvar" ? "novas" : (a === "sobrescrever" ? "sobrescritas" : "copias")]++;
-      });
-      return { ok: true, gravar: gravar, codigoPorChave: cod, acao: acao, avisos: avisos, resumo: resumo };
-    },
-
-    /* O orçamento, pelo MESMO motor dos outros (Orcamento.novo/addEtapa/
-       addSubEtapa/addItem). opts: { codigoPorChave, nome, cliente, obra, arquivo } */
-    montarOrcamento: function (plano, opts) {
-      opts = opts || {};
-      var O = global.Orcamento, B = global.Bdi, cab = plano.cabecalho || {}, cod = opts.codigoPorChave || {};
-      var orc = O.novo({ nome: opts.nome || cab.obra || "Orçamento importado", cliente: opts.cliente || "", obra: opts.obra != null ? opts.obra : (cab.obra || "") });
-      if (cab.uf) orc.uf = cab.uf;
-      if (cab.competencia) orc.competenciaSinapi = cab.competencia;
-      O.garantirConfig(orc);
-      if (typeof cab.desonerado === "boolean") {
-        orc.desonerado = cab.desonerado;
-        orc.config.encargos.tipo = cab.desonerado ? "desonerado" : "nao_desonerado";
-      }
-      orc.config.arredondamento = METODO;
-      orc.config.bdiIncidencia = "unitario";
-      if (cab.bdi != null && isFinite(cab.bdi)) {
-        /* só o percentual vem no arquivo: os campos da aba BDI são os que o
-           PRODUZEM (paramsParaPercentual), senão a aba mostraria 27,03 % por
-           baixo de um orçamento de 15 % */
-        var params = (B && B.paramsParaPercentual) ? B.paramsParaPercentual(cab.bdi) : null;
-        orc.bdi = { modeloId: "custom", params: params, percentual: cab.bdi };
-      }
-      U().arr(plano.etapas).forEach(function (et) {
-        O.addEtapa(orc, et.nome || "Etapa");
-        var e = orc.etapas[orc.etapas.length - 1], subId = {}, vistos = {};
-        et.subetapas.forEach(function (s) {
-          if (!s.nItens) return; // grupo que só contém grupos não vira linha
-          var sub = O.addSubEtapa(orc, e.id, s.nome, false);
-          if (sub) subId[s.numero] = sub.id;
-        });
-        et.itens.forEach(function (it) {
-          var codigo, bf;
-          if (it.fonte === "PROPRIA") {
-            var cf = cod[it.chaveProprio];
-            /* salva no banco → aponta para ela; não salva → item próprio solto,
-               com o código do arquivo (rastreável, mas sem estrutura aqui) */
-            if (cf) { codigo = cf; bf = "PROPRIA"; } else { codigo = it.codigoOrigem; bf = "PROPRIO"; }
-          } else { codigo = it.codigo; bf = it.fonte || null; }
-          var item = { codigo: codigo, baseFonte: bf, descricao: it.descricao, unidade: it.unidade,
-            custoUnitario: it.valorUnit, custoMO: it.custoMO, custoMAT: it.custoMAT, custoEQ: it.custoEQ };
-          if (typeof cab.desonerado === "boolean" && it.fonte === "SINAPI") item.desonerado = cab.desonerado;
-          e.itens.forEach(function (x) { vistos[x.id] = 1; });
-          O.addItem(orc, e.id, item, it.quantidade, subId[it.subNumero] || "");
-          /* o número do arquivo viaja com o item: a numeração do app pode ser
-             outra (ver montarArvore), e conferir contra o PDF de origem exige ele */
-          e.itens.forEach(function (x) { if (!vistos[x.id]) { x.numeroOrigem = it.numero; vistos[x.id] = 1; } });
-        });
-      });
-      orc.importacao = {
-        formato: NOME_FORMATO, arquivo: opts.arquivo || plano.arquivo || "", em: new Date().toISOString(),
-        bancos: cab.bancosTexto || "", encargos: cab.encargosTexto || "", totaisArquivo: plano.totais || {}
-      };
-      return orc;
-    },
-
-    /* O total que o app calcula bate com o que o arquivo diz? */
-    conferirTotais: function (orc, plano) {
-      var r = global.Orcamento.calcular(orc), t = (plano && plano.totais) || {};
-      var out = { custoDireto: r.custoDireto, precoVenda: r.precoVenda, arquivo: t, difCusto: null, difVenda: null };
-      if (t.semBdi != null) out.difCusto = r2(r.custoDireto - t.semBdi);
-      if (t.geral != null) out.difVenda = r2(r.precoVenda - t.geral);
-      out.bate = out.difVenda === 0 && (out.difCusto == null || out.difCusto === 0);
-      out.conferivel = t.geral != null;
-      return out;
-    },
-
-    // internos expostos para o teste
-    _txt: txt, _norm: norm, _codigoDaBase: codigoDaBase, _fonteDoBanco: fonteDoBanco,
-    _lerBancos: lerBancos, _categoriaDe: categoriaDe
-  };
-
-  global.PlanilhaCompleta = PlanilhaCompleta;
-  if (typeof module !== "undefined" && module.exports) module.exports = PlanilhaCompleta;
+/*RA:c9026e6de147e09667040a476d262777:9dfc91b706040fed65ec951c4bfaff94*/
+(function (a) {
+"use strict";
+var b = "Planilha orçamentária completa";
+var c = "arred2";
+var d = { composicao: "COMP-", insumo: "INS-" };
+function e() { return a.Util; }
+function f(N) {
+if (N == null) return "";
+if (typeof N === "object") {
+if (N instanceof Date) return N.toISOString().slice(0, 10);
+if (N.result != null) return typeof N.result === "object" ? "" : String(N.result);
+if (N.richText) return N.richText.map(function (O) { return O.text; }).join("");
+if (N.text != null) return String(N.text);
+return "";
+}
+return String(N);
+}
+function g(N) {
+if (N && typeof N === "object") N = (N.result != null && typeof N.result !== "object") ? N.result : f(N);
+return e().num(N);
+}
+function h(N) { return f(N).replace(/\s+/g, " ").trim(); }
+function i(N) {
+N = String(N == null ? "" : N).toLowerCase();
+try { N = N.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (O) {}
+return N.replace(/[.\-_\/:]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function j(N) { return Math.round((Number(N) || 0) * 100) / 100; }
+function k(N) { return /^\d+(\.\d+)*$/.test(N); }
+function l(N) {
+var O = e();
+return (O && O.unidadeChave) ? O.unidadeChave(N) : i(N).replace(/[^a-z0-9]/g, "");
+}
+var m = {
+item: ["item"],
+codigo: ["codigo"],
+banco: ["banco"],
+descricao: ["descricao"],
+tipo: ["tipo"],
+unidade: ["und", "unid", "unidade"],
+quantidade: ["quant", "quantidade", "qtd", "qtde"],
+valorUnit: ["valor unit", "valor unitario", "custo unit", "custo unitario"],
+total: ["total"]
+};
+function n(N) {
+var O = {};
+(N || []).forEach(function (P, Q) {
+var R = i(f(P));
+if (!R) return;
+for (var S in m) {
+if (m.hasOwnProperty(S) && O[S] == null && m[S].indexOf(R) >= 0) { O[S] = Q; break; }
+}
+});
+return O;
+}
+function o(N) {
+var O = Math.min((N || []).length, 20);
+for (var P = 0; P < O; P++) {
+var Q = n(N[P]);
+if (Q.item != null && Q.codigo != null && Q.banco != null && Q.descricao != null &&
+Q.quantidade != null && Q.valorUnit != null) return { linha: P, col: Q };
+}
+return null;
+}
+var p = {
+"acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM", "bahia": "BA", "ceara": "CE",
+"distrito federal": "DF", "espirito santo": "ES", "goias": "GO", "maranhao": "MA",
+"mato grosso": "MT", "mato grosso do sul": "MS", "minas gerais": "MG", "para": "PA",
+"paraiba": "PB", "parana": "PR", "pernambuco": "PE", "piaui": "PI", "rio de janeiro": "RJ",
+"rio grande do norte": "RN", "rio grande do sul": "RS", "rondonia": "RO", "roraima": "RR",
+"santa catarina": "SC", "sao paulo": "SP", "sergipe": "SE", "tocantins": "TO"
+};
+function q(N) {
+var O = i(N).toUpperCase();
+if (!O) return "";
+if (/^PROPRI/.test(O)) return "PROPRIA";
+if (/^SINAPI/.test(O)) return "SINAPI";
+if (/^SICRO/.test(O)) return "SICRO";
+var P = O.split(" ")[0].replace(/[^A-Z0-9]/g, "");
+return P || O;
+}
+function r(N, O) {
+var P = String(O == null ? "" : O).replace(/\s+/g, "");
+if (N === "SINAPI" && /^\d+$/.test(P)) P = P.replace(/^0+(?=\d)/, "");
+return P;
+}
+function s(N) {
+return String(N || "").split(/[\n;]+/).map(function (O) { return O.trim(); }).filter(Boolean).map(function (O) {
+var P = O.match(/^(.+?)\s*-\s*(\d{1,2})\s*\/\s*(\d{4})\s*(?:-\s*(.+))?$/);
+if (!P) return { nome: O, fonte: q(O), competencia: "", estado: "", uf: "" };
+var Q = String(P[4] || "").trim();
+var R = p[i(Q)] || (/^[A-Z]{2}$/.test(Q) ? Q : "");
+var S = P[2].length === 1 ? "0" + P[2] : P[2];
+return { nome: P[1].trim(), fonte: q(P[1]), competencia: P[3] + "-" + S, estado: Q, uf: R };
+});
+}
+function t(N) {
+var O = { obra: "", bancosTexto: "", bancos: [], bdi: null, encargosTexto: "", desonerado: null, uf: "", competencia: "" };
+for (var P = 0; P < Math.min(4, (N || []).length - 1); P++) {
+var Q = N[P] || [], R = N[P + 1] || [];
+for (var S = 0; S < Q.length; S++) {
+var T = i(f(Q[S])), U = R[S];
+if (T === "obra" && !O.obra) O.obra = h(U);
+else if (T === "bancos" && !O.bancosTexto) O.bancosTexto = f(U).trim();
+else if ((T === "b d i" || T === "bdi") && O.bdi == null && h(U)) O.bdi = g(U);
+else if (T === "encargos sociais" && !O.encargosTexto) O.encargosTexto = h(U);
+}
+}
+O.bancos = s(O.bancosTexto);
+var V = O.bancos.filter(function (X) { return X.fonte === "SINAPI"; })[0] || O.bancos[0];
+if (V) { O.uf = V.uf; O.competencia = V.competencia; }
+var W = i(O.encargosTexto);
+if (/^nao desonerad/.test(W)) O.desonerado = false;
+else if (/^desonerad/.test(W)) O.desonerado = true;
+return O;
+}
+function u(N, O) {
+var P = O.col, Q = [], R = {};
+for (var S = O.linha + 1; S < N.length; S++) {
+var T = N[S] || [];
+for (var U = 0; U < T.length; U++) {
+var V = i(f(T[U]));
+if (V === "total sem bdi" || V === "total do bdi" || V === "total geral") {
+for (var W = U + 1; W < T.length; W++) {
+var X = h(T[W]);
+if (X && i(X) !== V) {
+R[V === "total sem bdi" ? "semBdi" : (V === "total do bdi" ? "bdi" : "geral")] = g(T[W]);
+break;
+}
+}
+}
+}
+var Y = h(T[P.item]).replace(/\.$/, "");
+if (!k(Y)) continue;
+var Z = h(T[P.codigo]), _ = h(T[P.banco]);
+var $ = h(T[P.descricao]);
+var aa = Y.split(".").length;
+if (!Z && !_) { Q.push({ tipo: "grupo", numero: Y, nome: $, nivel: aa }); continue; }
+var ba = q(_);
+Q.push({
+tipo: "item", numero: Y, nivel: aa, linha: S + 1,
+codigoOrigem: Z, banco: _, fonte: ba,
+codigo: ba === "PROPRIA" ? "" : r(ba, Z),
+descricao: $, unidade: h(T[P.unidade]),
+quantidade: g(T[P.quantidade]), valorUnit: g(T[P.valorUnit])
+});
+}
+return { linhas: Q, totais: R };
+}
+function v(N, O) {
+var P = N[O.linha + 1] || [], Q = { mo: -1, eq: -1, mat: -1, total: -1 };
+for (var R = O.col.valorUnit + 1; R < P.length; R++) {
+var S = i(f(P[R]));
+if (S === "m o" && Q.mo < 0) Q.mo = R;
+else if (Q.mo >= 0 && S === "eq" && Q.eq < 0) Q.eq = R;
+else if (Q.mo >= 0 && S === "mat" && Q.mat < 0) Q.mat = R;
+else if (Q.mo >= 0 && S === "total" && Q.total < 0) { Q.total = R; break; }
+}
+return (Q.mo >= 0 && Q.eq >= 0 && Q.mat >= 0 && Q.total >= 0) ? Q : null;
+}
+function w(N, O) {
+var P = v(N, O);
+if (!P) return null;
+var Q = {};
+for (var R = O.linha + 2; R < N.length; R++) {
+var S = N[R] || [];
+var T = h(S[O.col.item]).replace(/\.$/, "");
+if (!k(T) || !h(S[O.col.codigo])) continue;
+Q[T] = { mo: g(S[P.mo]), eq: g(S[P.eq]), mat: g(S[P.mat]), total: g(S[P.total]) };
+}
+return Q;
+}
+var x = { "composicao": "composicao", "composicao auxiliar": "auxiliar", "insumo": "insumo" };
+function y(N) {
+for (var O = 0; O < (N || []).length; O++) {
+if (x[i(f((N[O] || [])[0]))]) return true;
+}
+return false;
+}
+function z(N) {
+var O = [], P = null, Q = null, R = "";
+for (var S = 0; S < N.length; S++) {
+var T = N[S] || [];
+var U = i(f(T[0]));
+if (U === "composicoes principais") { R = "principal"; continue; }
+if (U === "composicoes auxiliares") { R = "auxiliar"; continue; }
+var V = n(T);
+if (V.codigo != null && V.banco != null && V.descricao != null && V.quantidade != null) {
+Q = V;
+var W = h(T[0]);
+P = { numero: k(W) ? W : "", secao: R, principal: null, filhos: [], linha: S + 1 };
+O.push(P);
+continue;
+}
+if (!P || !Q) continue;
+var X = x[U];
+if (!X) continue;
+var Y = {
+tipoLinha: X, codigoOrigem: h(T[Q.codigo]), banco: h(T[Q.banco]),
+descricao: h(T[Q.descricao]), tipo: Q.tipo != null ? h(T[Q.tipo]) : "",
+unidade: h(T[Q.unidade]), coeficiente: g(T[Q.quantidade]),
+valorUnit: g(T[Q.valorUnit]), total: Q.total != null ? g(T[Q.total]) : 0
+};
+Y.fonte = q(Y.banco);
+if (!P.principal) P.principal = Y; else P.filhos.push(Y);
+}
+return O.filter(function (Z) { return !!Z.principal; });
+}
+var A = / COM ENCARGOS COMPLEMENTARES| COM ENCARGOS SOCIAIS|\(HORISTA\)|\(MENSALISTA\)/;
+function B(N) {
+var O = i(N.tipo);
+if (N.tipoLinha === "insumo") {
+if (/^mao de obra/.test(O) || /encargos complementares/.test(O)) return "MAO DE OBRA";
+if (/^equipamento/.test(O)) return "EQUIPAMENTO";
+return "MATERIAL";
+}
+var P = String(N.descricao || "").toUpperCase(), Q = i(N.unidade);
+if (A.test(P)) return "MAO DE OBRA";
+if (Q === "chp" || Q === "chi" || /custos horarios/.test(O)) return "EQUIPAMENTO";
+return "COMPOSICAO AUXILIAR";
+}
+function C(N) {
+var O = a.ComposicaoPropria;
+if (O && O.catDe) return O.catDe(N);
+var P = String(N || "").toUpperCase();
+return /MAO|ENCARGO/.test(P) ? "MO" : (/EQUIP/.test(P) ? "EQ" : "MAT");
+}
+function D(N) {
+var O = a.ComposicaoPropria;
+if (O && O.custo) return O.custo(N, c);
+var P = { total: 0, mo: 0, mat: 0, eq: 0 };
+(N || []).forEach(function (Q) {
+var R = j(Number(Q.coeficiente) * Number(Q.custoUnitario)), S = C(Q.categoria);
+P.total += R; if (S === "MO") P.mo += R; else if (S === "EQ") P.eq += R; else P.mat += R;
+});
+return { total: j(P.total), mo: j(P.mo), mat: j(P.mat), eq: j(P.eq) };
+}
+function E(N) {
+var O = String(N || "").replace(/^\s*[A-Z]{2,6}\s*-\s*/, "").trim();
+var P = a.ComposicaoPropria;
+return (P && P.grupoDoCriador) ? P.grupoDoCriador(O) : "OUTROS";
+}
+function F(N, O) { return (N === "composicao" ? "C:" : "I:") + String(O || "").replace(/\s+/g, ""); }
+function G(N, O) {
+var P = [], Q = null, R = {};
+function S() {
+if (!Q) { Q = { numero: "", nome: "Serviços", subetapas: [], itens: [] }; P.push(Q); }
+return Q;
+}
+N.forEach(function (T) {
+var U = T.numero.split(".").slice(0, -1).join(".");
+if (T.tipo === "grupo") {
+if (T.nivel === 1) {
+Q = { numero: T.numero, nome: T.nome, subetapas: [], itens: [] };
+P.push(Q);
+R[T.numero] = { etapa: Q, sub: null, caminho: [] };
+return;
+}
+var V = R[U] || { etapa: S(), sub: null, caminho: [] };
+var W = V.caminho.concat([T.nome]);
+var X = { numero: T.numero, nome: W.join(" › "), nItens: 0 };
+V.etapa.subetapas.push(X);
+R[T.numero] = { etapa: V.etapa, sub: X, caminho: W };
+return;
+}
+var Y = R[U] || { etapa: S(), sub: null };
+T.subNumero = Y.sub ? Y.sub.numero : "";
+if (Y.sub) Y.sub.nItens++;
+Y.etapa.itens.push(T);
+});
+P.forEach(function (T) {
+var U = T.subetapas.some(function (W) { return W.nItens > 0; });
+var V = T.itens.filter(function (W) { return !W.subNumero; });
+if (U && V.length) {
+O.push("Na etapa " + (T.numero || "") + " " + T.nome + ", " + V.length +
+" item(ns) fora de sub etapa (" + V.slice(0, 3).map(function (W) { return W.numero; }).join(", ") +
+") ganham numeração nova: o OrçaPRO numera os itens soltos antes das sub etapas. O número do arquivo fica guardado no item.");
+}
+});
+return P;
+}
+function H(N, O) {
+return (N || []).map(function (P) {
+var Q = String(P.fonte || "").toUpperCase();
+var R = O ? !!P.chaveProprio : (Q === "PROPRIA" || Q === "PROPRIO");
+var S = R ? ("P|" + i(P.descricao)) : (Q + "|" + String(P.codigo));
+return S + "|" + (Math.round(Number(P.coeficiente) * 1e6) / 1e6) + "|" + j(P.custoUnitario);
+}).sort().join("#");
+}
+function I(N) { return (N.tipo === "composicao" && N.insumos && N.insumos.length) ? "composicao" : "insumo"; }
+function J(N, O) {
+if (Math.abs(j(N.custo.total) - j(O.custoUnitario)) >= 0.005) return false;
+if (i(N.descricao) !== i(O.descricao) || l(N.unidade) !== l(O.unidade)) return false;
+if (I(N) === "composicao") return H(N.insumos, true) === H(O.insumos, false);
+return true;
+}
+var K = {
+nova: ["salvar", "naoSalvar"],
+identica: ["manter", "copia"],
+diferente: ["sobrescrever", "copia", "naoSalvar"],
+mesmaDescricao: ["manter", "sobrescrever", "copia", "naoSalvar"]
+};
+var L = { nova: "salvar", identica: "manter", diferente: "", mesmaDescricao: "" };
+var M = {
+NOME: b,
+METODO: c,
+PREFIXO: d,
+OPCOES: K,
+detectar: function (N) {
+var O = "";
+(N || []).forEach(function (P) {
+if (O || !P || !P.matriz) return;
+var Q = o(P.matriz);
+if (!Q) return;
+for (var R = Q.linha + 1; R < P.matriz.length; R++) {
+var S = P.matriz[R] || [];
+if (k(h(S[Q.col.item]).replace(/\.$/, "")) && h(S[Q.col.banco]) && h(S[Q.col.codigo])) { O = String(P.nome || "planilha"); break; }
+}
+});
+return { ok: !!O, aba: O };
+},
+analisar: function (N, O) {
+O = O || {};
+var P = [];
+N = (N || []).filter(function (ga) { return ga && ga.matriz && ga.matriz.length; });
+var Q = null, R = null, S = [];
+N.forEach(function (ga) {
+var ha = i(ga.nome);
+if (y(ga.matriz)) { S.push(ga); return; }
+var ia = o(ga.matriz);
+if (!ia) return;
+if (v(ga.matriz, ia)) {
+if (!R || /mo mat eq/.test(ha)) R = { aba: ga, tab: ia };
+return;
+}
+if (!Q || (ha === "sintetico" && i(Q.aba.nome) !== "sintetico")) Q = { aba: ga, tab: ia };
+});
+if (!Q && R) Q = R;
+if (!Q) return { ok: false, erro: "Não achei a tabela do orçamento (colunas Item, Código, Banco, Descrição, Quant. e Valor Unit)." };
+var T = t(Q.aba.matriz);
+var U = u(Q.aba.matriz, Q.tab);
+var V = R ? w(R.aba.matriz, R.tab) : null;
+var W = U.linhas.filter(function (ga) { return ga.tipo === "item"; });
+if (!W.length) return { ok: false, erro: "A tabela do orçamento foi achada, mas não tem nenhum item com código e banco." };
+var X = [];
+S.forEach(function (ga) { X = X.concat(z(ga.matriz)); });
+var Y = {};
+X.forEach(function (ga) {
+var ha = ga.principal;
+var ia = ha.fonte + "|" + ha.codigoOrigem.replace(/\s+/g, "") + "|" + i(ha.descricao);
+var ja = Y[ia];
+if (!ja || ga.filhos.length > ja.filhos.length) Y[ia] = ga;
+});
+var Z = {}, _ = [];
+function $(ga, ha) {
+var ia = F(ga, ha.codigoOrigem);
+var ja = Z[ia];
+if (!ja) {
+ja = Z[ia] = {
+chave: ia, tipo: ga, codigoOrigem: String(ha.codigoOrigem || "").replace(/\s+/g, ""),
+descricao: ha.descricao, unidade: ha.unidade, custoUnitario: ha.valorUnit,
+categoria: ha.tipoLinha === "insumo" ? B(ha) : "", tipoOrigem: ha.tipo || "",
+insumos: [], usadaEm: [], usadaEmComposicao: [], avisos: []
+};
+_.push(ia);
+} else if (ha.valorUnit > 0 && ja.custoUnitario > 0 && Math.abs(ha.valorUnit - ja.custoUnitario) >= 0.005) {
+ja.avisos.push("Aparece com dois preços no arquivo (" + ja.custoUnitario + " e " + ha.valorUnit + "); ficou o primeiro.");
+}
+if (!ja.tipoOrigem && ha.tipo) ja.tipoOrigem = ha.tipo;
+if (!ja.categoria && ha.tipoLinha === "insumo") ja.categoria = B(ha);
+return ja;
+}
+function aa(ga, ha) {
+var ia = ga.tipoLinha === "auxiliar" ? "composicao" : "insumo";
+var ja = {
+codigo: "", fonte: ga.fonte, descricao: ga.descricao, unidade: ga.unidade,
+coeficiente: ga.coeficiente, custoUnitario: ga.valorUnit, categoria: B(ga),
+tipo: ia, codigoOrigem: ga.codigoOrigem.replace(/\s+/g, ""), tipoOrigem: ga.tipo
+};
+if (ga.fonte === "PROPRIA") {
+var ka = $(ia, ga);
+if (ka.usadaEmComposicao.indexOf(ha.chave) < 0) ka.usadaEmComposicao.push(ha.chave);
+ja.chaveProprio = ka.chave;
+} else {
+ja.codigo = r(ga.fonte, ga.codigoOrigem);
+}
+return ja;
+}
+var ba = 0;
+W.forEach(function (ga) {
+if (ga.fonte !== "PROPRIA") return;
+var ha = Y["PROPRIA|" + ga.codigoOrigem.replace(/\s+/g, "") + "|" + i(ga.descricao)];
+var ia = (ha && ha.principal.tipoLinha === "insumo") ? "insumo" : "composicao";
+if (!ha) ba++;
+var ja = $(ia, ha ? ha.principal : { codigoOrigem: ga.codigoOrigem, descricao: ga.descricao, unidade: ga.unidade, valorUnit: ga.valorUnit, tipoLinha: "composicao", tipo: "" });
+if (ja.usadaEm.indexOf(ga.numero) < 0) ja.usadaEm.push(ga.numero);
+ga.chaveProprio = ja.chave;
+});
+X.forEach(function (ga) {
+var ha = ga.principal;
+if (ha.fonte !== "PROPRIA" || ha.tipoLinha === "insumo") return;
+var ia = "PROPRIA|" + ha.codigoOrigem.replace(/\s+/g, "") + "|" + i(ha.descricao);
+if (Y[ia] !== ga) return;
+var ja = $("composicao", ha);
+if (ga.filhos.length > ja.insumos.length) ja.insumos = ga.filhos.map(function (ka) { return aa(ka, ja); });
+});
+_.forEach(function (ga) {
+var ha = Z[ga];
+if (ha.tipo === "composicao" && ha.insumos.length) {
+ha.custo = D(ha.insumos);
+ha.grupo = E(ha.tipoOrigem);
+ha.maoDeObra = ha.insumos.some(function (ka) { return C(ka.categoria) === "MO"; });
+if (ha.custoUnitario > 0 && Math.abs(ha.custo.total - ha.custoUnitario) >= 0.01) {
+ha.avisos.push("O custo refeito pelos insumos (" + ha.custo.total.toFixed(2) + ") difere do custo da planilha (" +
+Number(ha.custoUnitario).toFixed(2) + "); o orçamento usa o da planilha, a composição gravada usa o dos insumos.");
+}
+} else {
+if (ha.tipo === "composicao") {
+ha.semEstrutura = true;
+ha.avisos.push("A estrutura desta composição não veio no arquivo (faltam as abas CPUs/Analítico, ou ela não está lá): só dá para guardar como insumo de preço fechado.");
+}
+var ia = C(ha.categoria || "MATERIAL"), ja = Number(ha.custoUnitario) || 0;
+ha.custo = { total: ja, mo: ia === "MO" ? ja : 0, mat: ia === "MAT" ? ja : 0, eq: ia === "EQ" ? ja : 0 };
+}
+});
+if (ba) {
+P.push(ba + " item(ns) próprio(s) do orçamento não têm a composição no arquivo — entram com o preço fechado da planilha.");
+}
+var ca = 0;
+W.forEach(function (ga) {
+var ha = V && V[ga.numero];
+var ia = ha ? (ha.mo + ha.eq + ha.mat) : 0;
+if (ha && ia > 0) {
+var ja = ga.valorUnit / ia;
+ga.custoMO = ha.mo * ja; ga.custoMAT = ha.mat * ja; ga.custoEQ = ha.eq * ja;
+} else if (ga.chaveProprio && Z[ga.chaveProprio].custo && Z[ga.chaveProprio].custo.total > 0) {
+var ka = Z[ga.chaveProprio].custo, la = ga.valorUnit / ka.total;
+ga.custoMO = ka.mo * la; ga.custoMAT = ka.mat * la; ga.custoEQ = ka.eq * la;
+} else { ga.custoMO = 0; ga.custoMAT = 0; ga.custoEQ = 0; ca++; }
+});
+if (!V) P.push("A aba \"Sintético c MO MAT EQ\" não veio: a divisão mão de obra/material/equipamento dos itens de banco oficial fica zerada (o custo total não muda).");
+var da = G(U.linhas, P);
+var ea = {};
+W.forEach(function (ga) { var ha = ga.fonte || "?"; ea[ha] = (ea[ha] || 0) + 1; });
+var fa = _.map(function (ga) { return Z[ga]; }).sort(function (ga, ha) {
+if (ga.tipo !== ha.tipo) return ga.tipo === "composicao" ? -1 : 1;
+return ga.codigoOrigem < ha.codigoOrigem ? -1 : (ga.codigoOrigem > ha.codigoOrigem ? 1 : 0);
+});
+return {
+ok: true, formato: b, arquivo: String(O.arquivo || ""),
+cabecalho: T, etapas: da, itens: W, proprias: fa, totais: U.totais,
+abas: { sintetico: Q.aba.nome, divisao: R ? R.aba.nome : "", composicoes: S.map(function (ga) { return ga.nome; }) },
+contagem: {
+etapas: da.length,
+subetapas: da.reduce(function (ga, ha) { return ga + ha.subetapas.filter(function (ia) { return ia.nItens > 0; }).length; }, 0),
+itens: W.length, porFonte: ea,
+composicoesProprias: fa.filter(function (ga) { return ga.tipo === "composicao"; }).length,
+insumosProprios: fa.filter(function (ga) { return ga.tipo === "insumo"; }).length
+},
+avisos: P
+};
+},
+classificar: function (N, O) {
+O = O || {};
+var P = e().arr(O.todos), Q = {};
+P.forEach(function (T) { if (T && T.codigo != null) Q[String(T.codigo).trim().toLowerCase()] = T; });
+var R = {};
+function S(T) {
+return { codigo: String(T.codigo), descricao: T.descricao || "", unidade: T.unidade || "",
+custoUnitario: Number(T.custoUnitario) || 0, criadoPor: T.criadoPor || "", criadoEm: T.criadoEm || "",
+tipoItem: String(T.tipoItem || "composicao") };
+}
+e().arr(N && N.proprias).forEach(function (T) {
+var U = I(T);
+T.alvo = d[T.tipo] + T.codigoOrigem;
+T.existente = null; T.status = "nova"; T.mesmoCodigo = false;
+var V = Q[T.alvo.toLowerCase()];
+if (V) {
+T.existente = S(V); T.mesmoCodigo = true;
+T.status = J(T, V) ? "identica" : "diferente";
+} else {
+var W = P.filter(function (Z) {
+var _ = String(Z.tipoItem || "composicao") === "insumo" ? "insumo" : "composicao";
+return Z && _ === U && i(Z.descricao) === i(T.descricao) && l(Z.unidade) === l(T.unidade);
+})[0];
+if (W) { T.existente = S(W); T.status = J(T, W) ? "identica" : "mesmaDescricao"; }
+}
+if (T.mesmoCodigo) {
+var X = 2, Y;
+do { Y = X + "-" + T.alvo; X++; } while ((Q[Y.toLowerCase()] || R[Y.toLowerCase()]) && X < 1000);
+T.codigoCopia = Y;
+} else T.codigoCopia = T.alvo;
+R[T.codigoCopia.toLowerCase()] = 1;
+T.opcoes = K[T.status].slice();
+T.padrao = L[T.status];
+});
+return N;
+},
+rotuloAcao: function (N, O) {
+if (O === "salvar") return "Salvar como " + N.alvo;
+if (O === "naoSalvar") return "Não salvar (fica só neste orçamento)";
+if (O === "manter") return "Usar a que já existe (" + (N.existente ? N.existente.codigo : "") + ")";
+if (O === "sobrescrever") return "Gravar por cima de " + (N.existente ? N.existente.codigo : "");
+if (O === "copia") return "Salvar como cópia: " + N.codigoCopia;
+return O;
+},
+rotuloStatus: function (N) {
+if (N.status === "nova") return "Nova — não está no seu banco";
+if (N.status === "identica") return "Já salva, igual (" + N.existente.codigo + ")";
+if (N.status === "diferente") return "Já salva com OUTRO conteúdo (" + N.existente.codigo + ")";
+if (N.status === "mesmaDescricao") return "Parecida: mesma descrição em " + N.existente.codigo;
+return N.status;
+},
+planejarGravacao: function (N, O, P) {
+P = P || {}; O = O || {};
+var Q = e().arr(N && N.proprias), R = {}, S = {}, T = [], U = [];
+Q.forEach(function (aa) {
+R[aa.chave] = aa;
+var ba = Object.prototype.hasOwnProperty.call(O, aa.chave) ? O[aa.chave] : aa.padrao;
+if (!ba || e().arr(aa.opcoes).indexOf(ba) < 0) { T.push(aa); ba = ""; }
+S[aa.chave] = ba;
+});
+if (T.length) {
+return { ok: false, pendentes: T,
+erro: "Falta decidir " + T.length + " item(ns) próprio(s) que já existem no seu banco: " +
+T.slice(0, 4).map(function (aa) { return aa.alvo; }).join(", ") + (T.length > 4 ? "…" : "") + "." };
+}
+function V(aa) { return aa === "salvar" || aa === "sobrescrever" || aa === "copia"; }
+var W = true, X = 0;
+while (W && X++ < 50) {
+W = false;
+Q.forEach(function (aa) {
+if (!V(S[aa.chave]) || I(aa) !== "composicao") return;
+aa.insumos.forEach(function (ba) {
+var ca = ba.chaveProprio && R[ba.chaveProprio];
+if (!ca || S[ca.chave] !== "naoSalvar") return;
+S[ca.chave] = ca.status === "nova" ? "salvar" : (ca.status === "identica" ? "manter" : "copia");
+U.push(ca.alvo + " (" + ca.descricao + ") entrou mesmo desmarcado: a composição " + aa.alvo + " usa este item e não se sustenta sem ele.");
+W = true;
+});
+});
+}
+var Y = {};
+Q.forEach(function (aa) {
+var ba = S[aa.chave];
+Y[aa.chave] = ba === "salvar" ? aa.alvo
+: ((ba === "manter" || ba === "sobrescrever") ? (aa.existente ? aa.existente.codigo : aa.alvo)
+: (ba === "copia" ? aa.codigoCopia : null));
+});
+var Z = P.agora || new Date().toISOString();
+var _ = [], $ = { novas: 0, sobrescritas: 0, copias: 0, mantidas: 0, ignoradas: 0 };
+Q.forEach(function (aa) {
+var ba = S[aa.chave];
+if (ba === "manter") { $.mantidas++; return; }
+if (ba === "naoSalvar") { $.ignoradas++; return; }
+var ca = ba === "sobrescrever" ? aa.existente : null;
+var da = {
+codigo: Y[aa.chave], codigoSecundario: aa.codigoOrigem, descricao: aa.descricao, unidade: aa.unidade,
+origem: "PROPRIA",
+criadoEm: (ca && ca.criadoEm) || Z, atualizadoEm: Z,
+criadoPor: (ca && ca.criadoPor) || P.autor || "",
+importadoDe: { formato: b, arquivo: P.arquivo || N.arquivo || "", codigo: aa.codigoOrigem, em: Z }
+};
+if (I(aa) === "insumo") {
+var ea = C(aa.categoria || "MATERIAL"), fa = Number(aa.custo.total) || 0;
+if (aa.semEstrutura && (aa.custo.mo || aa.custo.eq)) ea = aa.custo.mo >= aa.custo.eq ? "MO" : "EQ";
+da.tipoItem = "insumo"; da.categoria = ea; da.custoUnitario = fa;
+da.custoMO = ea === "MO" ? fa : 0; da.custoMAT = ea === "MAT" ? fa : 0; da.custoEQ = ea === "EQ" ? fa : 0;
+} else {
+da.tipoItem = "composicao"; da.grupo = aa.grupo || "OUTROS"; da.metodo = c; da.modeloRef = "SINAPI";
+da.maoDeObra = !!aa.maoDeObra; da.referenciaCodigo = "";
+da.observacao = "Importada de uma " + b.toLowerCase() + " (código " + aa.codigoOrigem + " no arquivo).";
+da.custoUnitario = aa.custo.total; da.custoMO = aa.custo.mo; da.custoMAT = aa.custo.mat; da.custoEQ = aa.custo.eq;
+da.insumos = aa.insumos.map(function (ga) {
+return { codigo: ga.chaveProprio ? Y[ga.chaveProprio] : ga.codigo,
+fonte: ga.chaveProprio ? "PROPRIA" : ga.fonte, descricao: ga.descricao, unidade: ga.unidade,
+coeficiente: ga.coeficiente, custoUnitario: ga.custoUnitario, categoria: ga.categoria, tipo: ga.tipo };
+});
+}
+_.push(da);
+$[ba === "salvar" ? "novas" : (ba === "sobrescrever" ? "sobrescritas" : "copias")]++;
+});
+return { ok: true, gravar: _, codigoPorChave: Y, acao: S, avisos: U, resumo: $ };
+},
+montarOrcamento: function (N, O) {
+O = O || {};
+var P = a.Orcamento, Q = a.Bdi, R = N.cabecalho || {}, S = O.codigoPorChave || {};
+var T = P.novo({ nome: O.nome || R.obra || "Orçamento importado", cliente: O.cliente || "", obra: O.obra != null ? O.obra : (R.obra || "") });
+if (R.uf) T.uf = R.uf;
+if (R.competencia) T.competenciaSinapi = R.competencia;
+P.garantirConfig(T);
+if (typeof R.desonerado === "boolean") {
+T.desonerado = R.desonerado;
+T.config.encargos.tipo = R.desonerado ? "desonerado" : "nao_desonerado";
+}
+T.config.arredondamento = c;
+T.config.bdiIncidencia = "unitario";
+if (R.bdi != null && isFinite(R.bdi)) {
+var U = (Q && Q.paramsParaPercentual) ? Q.paramsParaPercentual(R.bdi) : null;
+T.bdi = { modeloId: "custom", params: U, percentual: R.bdi };
+}
+e().arr(N.etapas).forEach(function (V) {
+P.addEtapa(T, V.nome || "Etapa");
+var W = T.etapas[T.etapas.length - 1], X = {}, Y = {};
+V.subetapas.forEach(function (Z) {
+if (!Z.nItens) return;
+var _ = P.addSubEtapa(T, W.id, Z.nome, false);
+if (_) X[Z.numero] = _.id;
+});
+V.itens.forEach(function (Z) {
+var _, $;
+if (Z.fonte === "PROPRIA") {
+var aa = S[Z.chaveProprio];
+if (aa) { _ = aa; $ = "PROPRIA"; } else { _ = Z.codigoOrigem; $ = "PROPRIO"; }
+} else { _ = Z.codigo; $ = Z.fonte || null; }
+var ba = { codigo: _, baseFonte: $, descricao: Z.descricao, unidade: Z.unidade,
+custoUnitario: Z.valorUnit, custoMO: Z.custoMO, custoMAT: Z.custoMAT, custoEQ: Z.custoEQ };
+if (typeof R.desonerado === "boolean" && Z.fonte === "SINAPI") ba.desonerado = R.desonerado;
+W.itens.forEach(function (ca) { Y[ca.id] = 1; });
+P.addItem(T, W.id, ba, Z.quantidade, X[Z.subNumero] || "");
+W.itens.forEach(function (ca) { if (!Y[ca.id]) { ca.numeroOrigem = Z.numero; Y[ca.id] = 1; } });
+});
+});
+T.importacao = {
+formato: b, arquivo: O.arquivo || N.arquivo || "", em: new Date().toISOString(),
+bancos: R.bancosTexto || "", encargos: R.encargosTexto || "", totaisArquivo: N.totais || {}
+};
+return T;
+},
+conferirTotais: function (N, O) {
+var P = a.Orcamento.calcular(N), Q = (O && O.totais) || {};
+var R = { custoDireto: P.custoDireto, precoVenda: P.precoVenda, arquivo: Q, difCusto: null, difVenda: null };
+if (Q.semBdi != null) R.difCusto = j(P.custoDireto - Q.semBdi);
+if (Q.geral != null) R.difVenda = j(P.precoVenda - Q.geral);
+R.bate = R.difVenda === 0 && (R.difCusto == null || R.difCusto === 0);
+R.conferivel = Q.geral != null;
+return R;
+},
+_txt: f, _norm: i, _codigoDaBase: r, _fonteDoBanco: q,
+_lerBancos: s, _categoriaDe: B
+};
+a.PlanilhaCompleta = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

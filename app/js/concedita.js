@@ -1,243 +1,200 @@
-/* =====================================================================
- * concedita.js — os FERROS ESCOLHIDOS PELA PESSOA nas vigas e nos pilares do último Calcular. Motor PURO (ES5).
- *
- * A pessoa fixa quantas barras, a bitola, o estribo e a pele; o mesmo motor do Calcular confere com ELES
- * (ConcViga.dimensionarTramo / ConcPilar.dimensionarPilar com opc.fixo) e o mesmo detalhamento desenha (ConcDetalhe).
- * Por isso folha, 3D, tabela de aço e memorial mudam juntos, sem segunda conta.
- *
- * ⚠ Só vale o que ATENDE: ferro que não passa não é gravado; e se um novo cálculo (mais carga, outra seção) fizer um
- *   ferro gravado deixar de atender, ele NÃO é aplicado: volta o automático e a lista diz qual e por quê.
- *
- *   ConcEdita.listar(pac) → [{ ref, tipo, rotulo }]
- *   ConcEdita.conferir(pac, ref, fixo) → { ok, atende, res, det, auto: { res, det }, verificacoes, motivo }
- *   ConcEdita.aplicar(pac, dados) → { pac, aplicados: [], ignorados: [{ rotulo, motivo }] }
- *   ConcEdita.otimizar(pac, ref) → { ok, opcoes: [{ id, nome, fixo, kg, bitolas, nPos, nBarras }] }  (automático + até 3 prontas)
- *   ConcEdita.ler(storage, obra) / gravar(storage, obra, dados) / definir(dados, pac, ref, fixo | null)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { return global[nome] || (typeof require === "function" ? require(arq) : null); }
-  function VG() { return dep("ConcViga", "./concviga.js"); }
-  function CP() { return dep("ConcPilar", "./concpilar.js"); }
-  function DT() { return dep("ConcDetalhe", "./concdetalhe.js"); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function copia(o) { var c = {}, k; for (k in o || {}) c[k] = o[k]; return c; }
-  function fmt(v, n) { return (Math.round(v * Math.pow(10, n)) / Math.pow(10, n)).toFixed(n).replace(".", ","); }
-
-  function barraDoModelo(pac, id) { return arr(pac.an && pac.an.modelo && pac.an.modelo.barras).filter(function (b) { return b.id === id; })[0] || {}; }
-
-  /* cada tramo de viga e cada lance de pilar do cálculo, na ordem do resultado */
-  function pecas(pac) {
-    var out = [];
-    if (!pac || !pac.an) return out;
-    var mp = (pac.an.modelo && pac.an.modelo.pecas) || {};
-    arr(pac.dv && pac.dv.vigas).forEach(function (v) {
-      arr(v.tramos).forEach(function (t, i) {
-        if (!t.ok || !t.e || !t.entrada) return;
-        var pv = (mp.vigas || {})[barraDoModelo(pac, t.id).peca] || {}, marca = v.marca || pv.marca || t.id, en = t.entrada;
-        out.push({ ref: "v:" + t.id, tipo: "viga", v: v, t: t, i: i, sig: [Math.round(en.bw), Math.round(en.h), Math.round(en.L)].join("x"),
-          rotulo: "Viga " + marca + (v.tramos.length > 1 ? ", tramo " + (i + 1) : "") + " (" + fmt(en.bw, 0) + " × " + fmt(en.h, 0) + ", L = " + fmt(en.L / 100, 2) + " m)" });
-      });
-    });
-    arr(pac.dp && pac.dp.pilares).forEach(function (q, i) {
-      if (!q.ok || !q.e || !q.secao) return;
-      var L = q.lance && q.lance.L != null ? q.lance.L : barraDoModelo(pac, q.id).L;
-      out.push({ ref: "p:" + q.id, tipo: "pilar", q: q, i: i, sig: [Math.round(q.secao.hx), Math.round(q.secao.hy), Math.round((L || 0) * 100)].join("x"),
-        rotulo: "Pilar " + (q.marca || q.id) + (q.lance ? ", de " + fmt(q.lance.base, 2) + " a " + fmt(q.lance.topo, 2) + " m" : "") + " (" + fmt(q.secao.hx, 0) + " × " + fmt(q.secao.hy, 0) + ")" });
-    });
-    return out;
-  }
-  function achar(pac, ref) { return pecas(pac).filter(function (p) { return p.ref === ref; })[0] || null; }
-  function listar(pac) { return pecas(pac).map(function (p) { return { ref: p.ref, tipo: p.tipo, rotulo: p.rotulo }; }); }
-
-  /* o mesmo motor do Calcular, com os mesmos dados de entrada, e o fixo por cima */
-  function redimensionar(p, fixo, fatias) {
-    if (p.tipo === "viga") return VG().dimensionarTramo(p.t.e, { fixo: fixo });
-    var opc = copia(p.q.opcUsada); opc.fixo = fixo; delete opc.fatiado; if (fatias) opc.fatias = fatias;
-    var novo = CP().dimensionarPilar(p.q.e, opc);
-    ["lance", "marca"].forEach(function (k) { if (p.q[k] !== undefined) novo[k] = p.q[k]; });
-    return novo;
-  }
-  function detalhar(pac, p, res) {
-    var caa = pac.projeto && pac.projeto.caa, det;
-    if (p.tipo === "viga") { det = DT().detalharDeAnalise(pac.an, { vigas: [{ id: p.v.id, marca: p.v.marca, tramos: [res] }] }, { pilares: [] }, [], { caa: caa }); return det.vigas[0] || null; }
-    det = DT().detalharDeAnalise(pac.an, { vigas: [] }, { pilares: [res] }, [], { caa: caa }); return det.pilares[0] || null;
-  }
-  function verificacoesDe(p, res) {
-    var l = p.tipo === "viga" ? arr(res.verificacoes) : arr(res.verificacoesFixo);
-    return l.map(function (v) { return { nome: v.nome, valor: v.valor }; });
-  }
-  /* ⚠ o que só o detalhamento descobre (a barra de cima não ancora na largura do apoio). O automático pode já vir com essa
-   * falha; o ferro da pessoa não pode criá-la nem piorá-la: a bitola maior precisa de mais apoio e passava calada */
-  function falhasDoDet(det, autoDet) {
-    return arr(det && det.falhas).filter(function (f) { return !arr(autoDet && autoDet.falhas).some(function (a) { return a.nome === f.nome && a.valor >= f.valor - 1e-9; }); });
-  }
-  function atendeDe(res) { return !!(res && res.ok !== false && res.atende !== false); }
-
-  function conferir(pac, ref, fixo) {
-    var p = achar(pac, ref);
-    if (!p) return { ok: false, motivo: "Essa peça não está no último Calcular. Calcule a estrutura de novo." };
-    var res = redimensionar(p, fixo), det = res.ok === false ? null : detalhar(pac, p, res);
-    var autoRes = p.tipo === "viga" ? p.t : p.q, autoDet = detalhar(pac, p, autoRes);
-    if (res.ok === false) return { ok: false, motivo: res.motivo || "O motor não fechou com esses ferros.", peca: p, auto: { res: autoRes, det: autoDet } };
-    /* o que o motor já reprovou com o mesmo nome não entra de novo */
-    var vs = verificacoesDe(p, res), fd = falhasDoDet(det, autoDet).filter(function (f) { return !vs.some(function (v) { return v.nome === f.nome; }); });
-    return { ok: true, peca: p, res: res, det: det, atende: atendeDe(res) && !!det && det.ok && !fd.length, verificacoes: vs.concat(fd), avisosDet: arr(det && det.falhas).map(function (f) { return f.nome + " = " + fmt(f.valor, 2) + " (> 1)" + (fd.indexOf(f) < 0 ? ": já é assim no automático; alargue o apoio ou use bitola menor." : "."); }), auto: { res: autoRes, det: autoDet } };
-  }
-
-  /* ------------------------------------------------------------ opções prontas
-   * Busca simples e conferida: para cada bitola principal, o MENOR número de barras que o motor aprova em cada posição e o
-   * MAIOR espaçamento de estribo; monta as combinações, confere cada uma inteira e mede no detalhamento. Daí saem três
-   * escolhas com critério claro. ⚠ Nada entra na lista sem passar no mesmo motor do Calcular. */
-  var BITOLAS_L = [8, 10, 12.5, 16, 20], PASSOS = [30, 25, 22.5, 20, 17.5, 15, 12.5, 10, 7.5];
-  function medir(fixo, det) {
-    var bit = [], barras = 0;
-    det.posicoes.forEach(function (p) { if (bit.indexOf(p.phi) < 0) bit.push(p.phi); barras += p.qtd || 0; });
-    return { fixo: fixo, kg: det.tabela.totalKg, bitolas: bit.sort(function (a, b) { return a - b; }), nPos: det.posicoes.length, nBarras: barras };
-  }
-  function ordem(chaves) { return function (a, b) { for (var i = 0; i < chaves.length; i++) { var x = chaves[i](a), y = chaves[i](b); if (Math.abs(x - y) > 1e-6) return x - y; } return 0; }; }
-  function kgDe(o) { return o.kg; }
-  function nBit(o) { return o.bitolas.length; }
-  function nPos(o) { return o.nPos; }
-  function nBar(o) { return o.nBarras; }
-  /* cada opção só aparece se ENTREGA o que o nome diz em relação ao automático */
-  var CRITERIOS = [
-    ["economica", "Menos aço", [kgDe, nBit, nPos], function (o, a) { return o.kg < a.kg - 0.05; }],
-    ["bitolas", "Poucas bitolas", [nBit, kgDe, nPos], function (o, a) { return nBit(o) < nBit(a) || (nBit(o) === nBit(a) && o.kg < a.kg - 0.05); }],
-    ["facil", "Mais fácil de armar", [nPos, nBar, kgDe], function (o, a) { return o.nPos < a.nPos || (o.nPos === a.nPos && o.nBarras < a.nBarras); }]];
-  function igual(a, b) { return Math.abs(a.kg - b.kg) < 0.005 && a.nPos === b.nPos && a.nBarras === b.nBarras && a.bitolas.join() === b.bitolas.join(); }
-  /* ⚠ "poucas bitolas" ou "fácil" não podem custar muito mais aço que o automático: acima de 15 % a opção não presta */
-  function escolher(auto, todas) {
-    var cands = todas.filter(function (o) { return o.kg <= 1.15 * auto.kg + 0.05; });
-    var out = [{ id: "auto", nome: "Automático", fixo: null, kg: auto.kg, bitolas: auto.bitolas, nPos: auto.nPos, nBarras: auto.nBarras }];
-    CRITERIOS.forEach(function (c) {
-      var l = cands.filter(function (o) { return c[3](o, auto); }).sort(ordem(c[2])), i;
-      for (i = 0; i < l.length; i++) {
-        if (out.some(function (o) { return igual(o, l[i]); })) continue;
-        var o = copia(l[i]); o.id = c[0]; o.nome = c[1]; out.push(o); return;
-      }
-    });
-    return out;
-  }
-  /* viga (e baldrame): passa(fixo) → o motor aprova?; avaliar(fixo) → medida (ou null); topo = grupos de barra em cima,
-   * cada um uma lista (na viga, um apoio por grupo; no baldrame, os dois juntos, porque a tela tem um campo só) */
-  function buscarViga(passa, avaliar, topo) {
-    var estribos = [], cands = [];
-    function menorN(grupos, phi) {
-      for (var n = 2; n <= 5; n++) {   /* mais que 5 barras numa posição é ferro demais para o armador: passa para a bitola de cima */ var f = {}; grupos.forEach(function (g) { f[g] = { n: n, phi: phi }; }); if (passa(f)) return n; }
-      return 0;
-    }
-    function maiorS(phi, sPontas) {
-      for (var i = 0; i < PASSOS.length; i++) { var e = { phi: phi, s: PASSOS[i] }; if (sPontas) { if (PASSOS[i] < sPontas) return 0; e.sPontas = sPontas; } if (passa({ estribo: e })) return PASSOS[i]; }
-      return 0;
-    }
-    [5, 6.3, 8].forEach(function (phiT) {
-      if (estribos.length >= 4) return;   /* φ 8 só quando 5 e 6,3 não fecham */
-      var su = maiorS(phiT); if (!su) return;
-      estribos.push({ phi: phiT, s: su });
-      var sm = maiorS(phiT, su);
-      estribos.push(sm > su ? { phi: phiT, s: sm, sPontas: su, zonas: true } : { phi: phiT, s: su, repetido: true });
-    });
-    BITOLAS_L.forEach(function (phi) {
-      var base = {}, n = menorN(["positivo"], phi); if (!n) return;
-      base.positivo = { n: n, phi: phi };
-      for (var t = 0; t < topo.length; t++) { var nt = menorN(topo[t], phi); if (!nt) return; topo[t].forEach(function (g) { base[g] = { n: nt, phi: phi }; }); }
-      estribos.forEach(function (es) {
-        if (es.repetido) return;
-        /* porta-estribo: a mais fina que amarra (nas pontas variadas) ou a mesma bitola das outras (menos bitolas) */
-        var fina = Math.max(es.phi > 6.3 ? 8 : 6.3, 6.3);
-        (phi === fina ? [fina] : [fina, phi]).forEach(function (porta) {
-          if (porta < es.phi) return;
-          var f = copia(base); f.porta = { n: 2, phi: porta }; f.estribo = { phi: es.phi, s: es.s }; if (es.sPontas) f.estribo.sPontas = es.sPontas;
-          var m = avaliar(f); if (m) cands.push(m);
-        });
-      });
-    });
-    return cands;
-  }
-  function buscarPilar(p, passa, avaliar) {
-    var cands = [], asAuto = (p.q.armadura && p.q.armadura.AsEf) || 0;
-    [10, 12.5, 16, 20].forEach(function (phi) {
-      var melhor = null, combos = [], nx, ny, i, a1 = Math.PI * phi * phi / 400;
-      for (nx = 0; nx <= 3; nx++) for (ny = 0; ny <= 3; ny++) {
-        var as = (4 + 2 * (nx + ny)) * a1;
-        /* muito abaixo do aço que o automático pôs não passa: nem tenta (cada conferência de pilar custa caro) */
-        if (as >= 0.5 * asAuto && as <= 2 * asAuto + 4 * a1) combos.push({ nx: nx, ny: ny, phi: phi });
-      }
-      combos.sort(function (a, b) { return (a.nx + a.ny) - (b.nx + b.ny) || Math.abs(a.nx - a.ny) - Math.abs(b.nx - b.ny); });
-      for (i = 0; i < combos.length && !melhor; i++) if (passa(combos[i])) melhor = combos[i];
-      if (!melhor) return;
-      /* estribo: o maior espaçamento do item 18.4.3 (20 cm, menor lado, 12 φ); o motor confirma */
-      var teto = Math.min(20, p.q.secao.hx, p.q.secao.hy, 1.2 * phi), s = PASSOS.filter(function (x) { return x <= teto + 1e-9; })[0];
-      if (!s) return;
-      [5, 6.3].forEach(function (phiT) { var f = copia(melhor); f.phiT = phiT; f.s = s; var m = avaliar(f); if (m) cands.push(m); });
-    });
-    return cands;
-  }
-  function otimizar(pac, ref) {
-    var p = achar(pac, ref);
-    if (!p) return { ok: false, motivo: "Essa peça não está no último Calcular. Calcule a estrutura de novo." };
-    var autoRes = p.tipo === "viga" ? p.t : p.q, autoDet = detalhar(pac, p, autoRes);
-    if (!atendeDe(autoRes) || !autoDet || !autoDet.ok) return { ok: false, motivo: "Essa peça não atende nem no automático: mude a seção e calcule de novo." };
-    /* o pilar integra a seção em menos fatias na busca (o resultado é o mesmo na terceira casa e a conta cai a um quarto);
-     * quem escolhe uma opção passa pelo Calcular, que confere com a precisão normal */
-    function passa(f) { return atendeDe(redimensionar(p, f, 24)); }
-    function avaliar(f) { var r = redimensionar(p, f, 60); if (!atendeDe(r)) return null; var d = detalhar(pac, p, r); return d && d.ok && !falhasDoDet(d, autoDet).length ? medir(f, d) : null; }
-    var cands;
-    if (p.tipo === "viga") { var tr = p.t.trechos, topo = []; if (tr.negEsq && tr.negEsq.barras) topo.push(["negEsq"]); if (tr.negDir && tr.negDir.barras) topo.push(["negDir"]); cands = buscarViga(passa, avaliar, topo); }
-    else cands = buscarPilar(p, passa, avaliar);
-    return { ok: true, opcoes: escolher(medir(null, autoDet), cands) };
-  }
-  function rotuloOpcao(o) {
-    return o.nome + ": " + fmt(o.kg, 1) + " kg, bitolas " + o.bitolas.map(function (b) { return fmt(b, b % 1 ? 1 : 0); }).join(" e ") + ", " + o.nPos + " posições";
-  }
-
-  /* ------------------------------------------------------------ guardar e aplicar */
-  function obraAtual() { var G = global.Gestao; return String((G && G._bimSel) || "geral"); }
-  function chave(obra) { return "orcapro:conc:ferros:" + (obra || "geral"); }
-  function vazio() { return { v: 1, pecas: {} }; }
-  function ler(st, obra) {
-    try { var d = JSON.parse((st && st.getItem(chave(obra))) || "null"); return d && d.v === 1 && d.pecas && typeof d.pecas === "object" ? d : vazio(); } catch (e) { return vazio(); }
-  }
-  function gravar(st, obra, dados) { try { st.setItem(chave(obra), JSON.stringify(dados)); return true; } catch (e) { return false; } }
-  /* fixo = null volta a peça ao automático */
-  function definir(dados, pac, ref, fixo) {
-    var d = dados || vazio(), p = achar(pac, ref);
-    if (!fixo) delete d.pecas[ref]; else if (p) d.pecas[ref] = { sig: p.sig, fixo: fixo };
-    return d;
-  }
-
-  function aplicar(pac, dados) {
-    var out = { pac: pac, aplicados: [], ignorados: [] }, m = dados && dados.pecas;
-    if (!pac || !m || !Object.keys(m).length) return out;
-    var vigas = arr(pac.dv && pac.dv.vigas).slice(), pilares = arr(pac.dp && pac.dp.pilares).slice(), lista = pecas(pac);
-    Object.keys(m).forEach(function (ref) {
-      var p = lista.filter(function (x) { return x.ref === ref; })[0], g = m[ref];
-      if (!p) { out.ignorados.push({ ref: ref, rotulo: ref, motivo: "a peça não está mais no cálculo" }); return; }
-      if (g.sig !== p.sig) { out.ignorados.push({ ref: ref, rotulo: p.rotulo, motivo: "a seção ou o vão mudou desde a escolha" }); return; }
-      var res = redimensionar(p, g.fixo);
-      if (!atendeDe(res)) { out.ignorados.push({ ref: ref, rotulo: p.rotulo, motivo: res.ok === false ? res.motivo : "com o cálculo atual esses ferros não atendem" + (res.governa && typeof res.governa === "string" ? " (" + res.governa + ")" : "") }); return; }
-      var fd = p.tipo === "viga" ? falhasDoDet(detalhar(pac, p, res), detalhar(pac, p, p.t)) : [];
-      if (fd.length) { out.ignorados.push({ ref: ref, rotulo: p.rotulo, motivo: "com o cálculo atual esses ferros não atendem (" + fd[0].nome + ")" }); return; }
-      if (p.tipo === "viga") {
-        var i = vigas.indexOf(p.v); if (i < 0) i = vigas.map(function (v) { return v.id; }).indexOf(p.v.id);
-        var nv = copia(vigas[i]); nv.tramos = arr(nv.tramos).slice(); nv.tramos[p.i] = res;
-        nv.aproveitamento = Math.max.apply(null, nv.tramos.map(function (t) { return t.aproveitamento || 0; }));
-        nv.atende = nv.ok !== false && nv.aproveitamento <= 1 + 1e-9; vigas[i] = nv;
-      } else pilares[p.i] = res;
-      out.aplicados.push({ ref: ref, rotulo: p.rotulo });
-    });
-    if (out.aplicados.length) {
-      var novo = copia(pac);
-      if (pac.dv) { novo.dv = copia(pac.dv); novo.dv.vigas = vigas; }
-      if (pac.dp) { novo.dp = copia(pac.dp); novo.dp.pilares = pilares; }
-      delete novo.det;
-      out.pac = novo;
-    }
-    return out;
-  }
-
-  var ConcEdita = { otimizar: otimizar, buscarViga: buscarViga, escolher: escolher, medir: medir, rotuloOpcao: rotuloOpcao, achar: achar, obraAtual: obraAtual, listar: listar, conferir: conferir, aplicar: aplicar, ler: ler, gravar: gravar, definir: definir, chave: chave };
-  global.ConcEdita = ConcEdita;
-  if (typeof module !== "undefined" && module.exports) module.exports = ConcEdita;
+/*RA:b679fd8c3123154778ae139f8028a184:3b4529dd19d20c7d10dbe7b9caf05a77*/
+(function (a) {
+"use strict";
+function b(P, Q) { return a[P] || (typeof require === "function" ? require(Q) : null); }
+function c() { return b("ConcViga", "./concviga.js"); }
+function d() { return b("ConcPilar", "./concpilar.js"); }
+function e() { return b("ConcDetalhe", "./concdetalhe.js"); }
+function f(P) { return Array.isArray(P) ? P : []; }
+function g(P) { var Q = {}, R; for (R in P || {}) Q[R] = P[R]; return Q; }
+function h(P, Q) { return (Math.round(P * Math.pow(10, Q)) / Math.pow(10, Q)).toFixed(Q).replace(".", ","); }
+function i(P, Q) { return f(P.an && P.an.modelo && P.an.modelo.barras).filter(function (R) { return R.id === Q; })[0] || {}; }
+function j(P) {
+var Q = [];
+if (!P || !P.an) return Q;
+var R = (P.an.modelo && P.an.modelo.pecas) || {};
+f(P.dv && P.dv.vigas).forEach(function (S) {
+f(S.tramos).forEach(function (T, U) {
+if (!T.ok || !T.e || !T.entrada) return;
+var V = (R.vigas || {})[i(P, T.id).peca] || {}, W = S.marca || V.marca || T.id, X = T.entrada;
+Q.push({ ref: "v:" + T.id, tipo: "viga", v: S, t: T, i: U, sig: [Math.round(X.bw), Math.round(X.h), Math.round(X.L)].join("x"),
+rotulo: "Viga " + W + (S.tramos.length > 1 ? ", tramo " + (U + 1) : "") + " (" + h(X.bw, 0) + " × " + h(X.h, 0) + ", L = " + h(X.L / 100, 2) + " m)" });
+});
+});
+f(P.dp && P.dp.pilares).forEach(function (S, T) {
+if (!S.ok || !S.e || !S.secao) return;
+var U = S.lance && S.lance.L != null ? S.lance.L : i(P, S.id).L;
+Q.push({ ref: "p:" + S.id, tipo: "pilar", q: S, i: T, sig: [Math.round(S.secao.hx), Math.round(S.secao.hy), Math.round((U || 0) * 100)].join("x"),
+rotulo: "Pilar " + (S.marca || S.id) + (S.lance ? ", de " + h(S.lance.base, 2) + " a " + h(S.lance.topo, 2) + " m" : "") + " (" + h(S.secao.hx, 0) + " × " + h(S.secao.hy, 0) + ")" });
+});
+return Q;
+}
+function k(P, Q) { return j(P).filter(function (R) { return R.ref === Q; })[0] || null; }
+function l(P) { return j(P).map(function (Q) { return { ref: Q.ref, tipo: Q.tipo, rotulo: Q.rotulo }; }); }
+function m(P, Q, R) {
+if (P.tipo === "viga") return c().dimensionarTramo(P.t.e, { fixo: Q });
+var S = g(P.q.opcUsada); S.fixo = Q; delete S.fatiado; if (R) S.fatias = R;
+var T = d().dimensionarPilar(P.q.e, S);
+["lance", "marca"].forEach(function (U) { if (P.q[U] !== undefined) T[U] = P.q[U]; });
+return T;
+}
+function n(P, Q, R) {
+var S = P.projeto && P.projeto.caa, T;
+if (Q.tipo === "viga") { T = e().detalharDeAnalise(P.an, { vigas: [{ id: Q.v.id, marca: Q.v.marca, tramos: [R] }] }, { pilares: [] }, [], { caa: S }); return T.vigas[0] || null; }
+T = e().detalharDeAnalise(P.an, { vigas: [] }, { pilares: [R] }, [], { caa: S }); return T.pilares[0] || null;
+}
+function o(P, Q) {
+var R = P.tipo === "viga" ? f(Q.verificacoes) : f(Q.verificacoesFixo);
+return R.map(function (S) { return { nome: S.nome, valor: S.valor }; });
+}
+function p(P, Q) {
+return f(P && P.falhas).filter(function (R) { return !f(Q && Q.falhas).some(function (S) { return S.nome === R.nome && S.valor >= R.valor - 1e-9; }); });
+}
+function q(P) { return !!(P && P.ok !== false && P.atende !== false); }
+function r(P, Q, R) {
+var S = k(P, Q);
+if (!S) return { ok: false, motivo: "Essa peça não está no último Calcular. Calcule a estrutura de novo." };
+var T = m(S, R), U = T.ok === false ? null : n(P, S, T);
+var V = S.tipo === "viga" ? S.t : S.q, W = n(P, S, V);
+if (T.ok === false) return { ok: false, motivo: T.motivo || "O motor não fechou com esses ferros.", peca: S, auto: { res: V, det: W } };
+var X = o(S, T), Y = p(U, W).filter(function (Z) { return !X.some(function (_) { return _.nome === Z.nome; }); });
+return { ok: true, peca: S, res: T, det: U, atende: q(T) && !!U && U.ok && !Y.length, verificacoes: X.concat(Y), avisosDet: f(U && U.falhas).map(function (Z) { return Z.nome + " = " + h(Z.valor, 2) + " (> 1)" + (Y.indexOf(Z) < 0 ? ": já é assim no automático; alargue o apoio ou use bitola menor." : "."); }), auto: { res: V, det: W } };
+}
+var s = [8, 10, 12.5, 16, 20], t = [30, 25, 22.5, 20, 17.5, 15, 12.5, 10, 7.5];
+function u(P, Q) {
+var R = [], S = 0;
+Q.posicoes.forEach(function (T) { if (R.indexOf(T.phi) < 0) R.push(T.phi); S += T.qtd || 0; });
+return { fixo: P, kg: Q.tabela.totalKg, bitolas: R.sort(function (T, U) { return T - U; }), nPos: Q.posicoes.length, nBarras: S };
+}
+function v(P) { return function (Q, R) { for (var S = 0; S < P.length; S++) { var T = P[S](Q), U = P[S](R); if (Math.abs(T - U) > 1e-6) return T - U; } return 0; }; }
+function w(P) { return P.kg; }
+function x(P) { return P.bitolas.length; }
+function y(P) { return P.nPos; }
+function z(P) { return P.nBarras; }
+var A = [
+["economica", "Menos aço", [w, x, y], function (P, Q) { return P.kg < Q.kg - 0.05; }],
+["bitolas", "Poucas bitolas", [x, w, y], function (P, Q) { return x(P) < x(Q) || (x(P) === x(Q) && P.kg < Q.kg - 0.05); }],
+["facil", "Mais fácil de armar", [y, z, w], function (P, Q) { return P.nPos < Q.nPos || (P.nPos === Q.nPos && P.nBarras < Q.nBarras); }]];
+function B(P, Q) { return Math.abs(P.kg - Q.kg) < 0.005 && P.nPos === Q.nPos && P.nBarras === Q.nBarras && P.bitolas.join() === Q.bitolas.join(); }
+function C(P, Q) {
+var R = Q.filter(function (T) { return T.kg <= 1.15 * P.kg + 0.05; });
+var S = [{ id: "auto", nome: "Automático", fixo: null, kg: P.kg, bitolas: P.bitolas, nPos: P.nPos, nBarras: P.nBarras }];
+A.forEach(function (T) {
+var U = R.filter(function (X) { return T[3](X, P); }).sort(v(T[2])), V;
+for (V = 0; V < U.length; V++) {
+if (S.some(function (X) { return B(X, U[V]); })) continue;
+var W = g(U[V]); W.id = T[0]; W.nome = T[1]; S.push(W); return;
+}
+});
+return S;
+}
+function D(P, Q, R) {
+var S = [], T = [];
+function U(W, X) {
+for (var Y = 2; Y <= 5; Y++) { var Z = {}; W.forEach(function (_) { Z[_] = { n: Y, phi: X }; }); if (P(Z)) return Y; }
+return 0;
+}
+function V(W, X) {
+for (var Y = 0; Y < t.length; Y++) { var Z = { phi: W, s: t[Y] }; if (X) { if (t[Y] < X) return 0; Z.sPontas = X; } if (P({ estribo: Z })) return t[Y]; }
+return 0;
+}
+[5, 6.3, 8].forEach(function (W) {
+if (S.length >= 4) return;
+var X = V(W); if (!X) return;
+S.push({ phi: W, s: X });
+var Y = V(W, X);
+S.push(Y > X ? { phi: W, s: Y, sPontas: X, zonas: true } : { phi: W, s: X, repetido: true });
+});
+s.forEach(function (W) {
+var X = {}, Y = U(["positivo"], W); if (!Y) return;
+X.positivo = { n: Y, phi: W };
+for (var Z = 0; Z < R.length; Z++) { var _ = U(R[Z], W); if (!_) return; R[Z].forEach(function ($) { X[$] = { n: _, phi: W }; }); }
+S.forEach(function ($) {
+if ($.repetido) return;
+var aa = Math.max($.phi > 6.3 ? 8 : 6.3, 6.3);
+(W === aa ? [aa] : [aa, W]).forEach(function (ba) {
+if (ba < $.phi) return;
+var ca = g(X); ca.porta = { n: 2, phi: ba }; ca.estribo = { phi: $.phi, s: $.s }; if ($.sPontas) ca.estribo.sPontas = $.sPontas;
+var da = Q(ca); if (da) T.push(da);
+});
+});
+});
+return T;
+}
+function E(P, Q, R) {
+var S = [], T = (P.q.armadura && P.q.armadura.AsEf) || 0;
+[10, 12.5, 16, 20].forEach(function (U) {
+var V = null, W = [], X, Y, Z, _ = Math.PI * U * U / 400;
+for (X = 0; X <= 3; X++) for (Y = 0; Y <= 3; Y++) {
+var $ = (4 + 2 * (X + Y)) * _;
+if ($ >= 0.5 * T && $ <= 2 * T + 4 * _) W.push({ nx: X, ny: Y, phi: U });
+}
+W.sort(function (ca, da) { return (ca.nx + ca.ny) - (da.nx + da.ny) || Math.abs(ca.nx - ca.ny) - Math.abs(da.nx - da.ny); });
+for (Z = 0; Z < W.length && !V; Z++) if (Q(W[Z])) V = W[Z];
+if (!V) return;
+var aa = Math.min(20, P.q.secao.hx, P.q.secao.hy, 1.2 * U), ba = t.filter(function (ca) { return ca <= aa + 1e-9; })[0];
+if (!ba) return;
+[5, 6.3].forEach(function (ca) { var da = g(V); da.phiT = ca; da.s = ba; var ea = R(da); if (ea) S.push(ea); });
+});
+return S;
+}
+function F(P, Q) {
+var R = k(P, Q);
+if (!R) return { ok: false, motivo: "Essa peça não está no último Calcular. Calcule a estrutura de novo." };
+var S = R.tipo === "viga" ? R.t : R.q, T = n(P, R, S);
+if (!q(S) || !T || !T.ok) return { ok: false, motivo: "Essa peça não atende nem no automático: mude a seção e calcule de novo." };
+function U(Z) { return q(m(R, Z, 24)); }
+function V(Z) { var _ = m(R, Z, 60); if (!q(_)) return null; var $ = n(P, R, _); return $ && $.ok && !p($, T).length ? u(Z, $) : null; }
+var W;
+if (R.tipo === "viga") { var X = R.t.trechos, Y = []; if (X.negEsq && X.negEsq.barras) Y.push(["negEsq"]); if (X.negDir && X.negDir.barras) Y.push(["negDir"]); W = D(U, V, Y); }
+else W = E(R, U, V);
+return { ok: true, opcoes: C(u(null, T), W) };
+}
+function G(P) {
+return P.nome + ": " + h(P.kg, 1) + " kg, bitolas " + P.bitolas.map(function (Q) { return h(Q, Q % 1 ? 1 : 0); }).join(" e ") + ", " + P.nPos + " posições";
+}
+function H() { var P = a.Gestao; return String((P && P._bimSel) || "geral"); }
+function I(P) { return "orcapro:conc:ferros:" + (P || "geral"); }
+function J() { return { v: 1, pecas: {} }; }
+function K(P, Q) {
+try { var R = JSON.parse((P && P.getItem(I(Q))) || "null"); return R && R.v === 1 && R.pecas && typeof R.pecas === "object" ? R : J(); } catch (S) { return J(); }
+}
+function L(P, Q, R) { try { P.setItem(I(Q), JSON.stringify(R)); return true; } catch (S) { return false; } }
+function M(P, Q, R, S) {
+var T = P || J(), U = k(Q, R);
+if (!S) delete T.pecas[R]; else if (U) T.pecas[R] = { sig: U.sig, fixo: S };
+return T;
+}
+function N(P, Q) {
+var R = { pac: P, aplicados: [], ignorados: [] }, S = Q && Q.pecas;
+if (!P || !S || !Object.keys(S).length) return R;
+var T = f(P.dv && P.dv.vigas).slice(), U = f(P.dp && P.dp.pilares).slice(), V = j(P);
+Object.keys(S).forEach(function (X) {
+var Y = V.filter(function (ca) { return ca.ref === X; })[0], Z = S[X];
+if (!Y) { R.ignorados.push({ ref: X, rotulo: X, motivo: "a peça não está mais no cálculo" }); return; }
+if (Z.sig !== Y.sig) { R.ignorados.push({ ref: X, rotulo: Y.rotulo, motivo: "a seção ou o vão mudou desde a escolha" }); return; }
+var _ = m(Y, Z.fixo);
+if (!q(_)) { R.ignorados.push({ ref: X, rotulo: Y.rotulo, motivo: _.ok === false ? _.motivo : "com o cálculo atual esses ferros não atendem" + (_.governa && typeof _.governa === "string" ? " (" + _.governa + ")" : "") }); return; }
+var $ = Y.tipo === "viga" ? p(n(P, Y, _), n(P, Y, Y.t)) : [];
+if ($.length) { R.ignorados.push({ ref: X, rotulo: Y.rotulo, motivo: "com o cálculo atual esses ferros não atendem (" + $[0].nome + ")" }); return; }
+if (Y.tipo === "viga") {
+var aa = T.indexOf(Y.v); if (aa < 0) aa = T.map(function (ca) { return ca.id; }).indexOf(Y.v.id);
+var ba = g(T[aa]); ba.tramos = f(ba.tramos).slice(); ba.tramos[Y.i] = _;
+ba.aproveitamento = Math.max.apply(null, ba.tramos.map(function (ca) { return ca.aproveitamento || 0; }));
+ba.atende = ba.ok !== false && ba.aproveitamento <= 1 + 1e-9; T[aa] = ba;
+} else U[Y.i] = _;
+R.aplicados.push({ ref: X, rotulo: Y.rotulo });
+});
+if (R.aplicados.length) {
+var W = g(P);
+if (P.dv) { W.dv = g(P.dv); W.dv.vigas = T; }
+if (P.dp) { W.dp = g(P.dp); W.dp.pilares = U; }
+delete W.det;
+R.pac = W;
+}
+return R;
+}
+var O = { otimizar: F, buscarViga: D, escolher: C, medir: u, rotuloOpcao: G, achar: k, obraAtual: H, listar: l, conferir: r, aplicar: N, ler: K, gravar: L, definir: M, chave: I };
+a.ConcEdita = O;
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,961 +1,711 @@
-/* =====================================================================
- * js/biminstsombra.js — HidSombra: a PLANTA (e o corte) no nível ALTO como a VISTA ORTOGRÁFICA DA PRÓPRIA CENA 3D.
- *
- * Pedido do Rogério (18/10/2026, alvo = a planta Fina da referência, imagem 15): "a representação das conexões, na planta
- * e no 3D, tem que ficar igualzinha à peça" — o tubo sombreado com o contorno fino nas geratrizes, o joelho com o corpo
- * curvo contínuo, a bolsa mais larga com o friso (duas linhas paralelas atravessando o tubo), a junção em Y com o ramal a
- * 45°, o tê reto com o ramal a 90°, a conexão mais escura que o tubo. Em vez de DESENHAR cada peça à mão em 2D (o que
- * dava a "planta escrota" da imagem 16), a planta Alto passa a ser a PROJEÇÃO das malhas do 3D (js/biminstgeo.js):
- *
- *   1) RASTER sombreado por elemento (tubo, conexão, peça, registro): rasterização por software (z-buffer, normal
- *      interpolada, luz de cima-esquerda), supersample 2×, cortada pela faixa da vista; contorno escuro fino onde a
- *      cobertura acaba (silhueta), onde a profundidade salta (a bolsa sobre o tubo) e onde a normal dobra (o friso, o
- *      degrau da bolsa). Cada elemento na moldura do eixo dele (tubo inclinado não vira um quadrado enorme).
- *   2) ARESTAS EM VETOR para a prancha/PDF/DXF: silhueta (a face vira de frente para de costas) e dobra (> 30°) da malha,
- *      com a linha escondida removida — pelo z-buffer do próprio elemento e pelos elementos que ficam por cima.
- *   3) Cor: NEUTRA por padrão (tubo branco, conexão cinza — como a referência); "sistema" pinta o tubo na cor do
- *      sistema (modo de vista). O que é escuro no material (anel de borracha) continua escuro.
- *
- * Sem DOM e sem THREE: roda no Node (testes) e no navegador (js/bim.js vista2d chama com as malhas do modelo; o PNG
- * sai por canvas em pngDe). Unidades: metros; tela = x à direita, y para baixo (o mesmo telaX/telaY do vista2d).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* cor-base NEUTRA por papel (0–1): a referência pinta o tubo quase branco e a conexão em cinza médio */
-  var NEUTRO = { tubo: [0.95, 0.95, 0.95], conexao: [0.58, 0.58, 0.58], peca: [0.78, 0.78, 0.78], acessorio: [0.58, 0.58, 0.58] };
-  var CONTORNO = [0.16, 0.16, 0.16];
-  var SS = 2;                   /* supersample por eixo */
-  var ANG_DOBRA = 30;           /* graus: aresta de dobra da malha (friso, degrau da bolsa) */
-  var ANG_DOBRA_PX = 38;        /* graus: dobra no raster (entre pixels vizinhos) */
-  /* ⚠ MEMÓRIA (19/10/2026, causa do "Out of Memory" do Rogério). Cada elemento rasteriza com Z/normais/cores em
-     Float32 do tamanho do quadro: a 24 milhões de pixels eram ~700 MB por elemento, e o CACHE guardava até 600
-     resultados COM o z-buffer (_Z) e os triângulos (_T) — e a chave leva a posição da câmera, então cada zoom/pan
-     enchia mais. A página chegava a 4 GB em ~2 min na planta Alto (perfil do navegador no uso real: 1.489 de 2.208
-     amostras em renderElemento). Agora: quadro de no máximo TETO_PX (pico ~170 MB) e o cache com teto em BYTES. */
-  var TETO_PX = 6e6;                       /* pixels por elemento, já com o supersample */
-  var TETO_CACHE_BYTES = 128 * 1048576;    /* o que vistas VELHAS podem reter (abaixo do teto da cena) */
-
-  /* ⚠ BUFFERS DE TRABALHO REAPROVEITADOS (14/11/2026). Cada peça alocava ~43 bytes por pixel (z, normal, cor, alfa,
-     borda, RGB) e jogava fora: a 6 milhões de pixels eram ~260 MB de lixo POR PEÇA, e o laço por pixel ainda criava
-     listas novas (a normal, os vizinhos) — milhões de objetos por peça. Nos diag/ do Rogério (12–14/11/2026) a página
-     subia de ~0,8 GB a 2–4,2 GB ao desenhar a planta com 75–145 peças, e o vigia recarregava ("o sistema saiu"); no Mac
-     do cliente, travava. Agora os buffers de TRABALHO (normal, nº do material, RGB, borda) nascem UMA vez por
-     `renderizar` e são soltos no fim (pool_soltar); por peça só nasce o que ela GUARDA (z-buffer e alfa, que as arestas
-     e o cache usam). A cor por pixel virou o NÚMERO do material (2 bytes em vez de 13: a cor é a mesma, lida na hora).
-     A saída é IDÊNTICA pixel a pixel: tools/test-hid-sombra-identico.js compara a impressão digital com a de antes. */
-  var POOL = { n: 0, NB: null, MI: null, RGB: null, borda: null };
-  function pool(n) {
-    if (POOL.n < n) { POOL.n = n; POOL.NB = new Float32Array(n * 3); POOL.MI = new Uint16Array(n); POOL.RGB = new Float32Array(n * 3); POOL.borda = new Uint8Array(n); }
-    return POOL;
-  }
-  function poolSoltar() { POOL.n = 0; POOL.NB = POOL.MI = POOL.RGB = POOL.borda = null; }
-  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-  function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function nrmz(a) { var l = Math.sqrt(dot(a, a)) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
-  function lum(c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
-
-  /* a base de cor do elemento: neutra (por papel; o material escuro — anel, borracha — fica escuro) ou a do sistema */
-  function corBase(papel, corMaterial, modo, corSistema) {
-    var n = NEUTRO[papel] || NEUTRO.peca;
-    /* a cor do sistema CLAREADA (o canal × 1,55, como a faixa clara do tubo sombreado da apresentação): o sombreado
-       escurece as bordas; sem clarear, o meio do tubo ficava na cor escura do contorno */
-    /* no modo "sistema" o tubo é a cor CHAPADA do sistema com sombreado SUAVE (a referência pinta o tubo de verde quase
-       uniforme, mais escuro só na borda) — o sombreado forte escurecia metade da largura */
-    if (modo === "sistema" && papel === "tubo" && corSistema) {
-      /* o tom do sistema levado ao brilho da referência (o canal mais forte a 0,80: o verde escuro do contorno vira o verde
-         vivo do preenchimento, o azul da água o azul claro) */
-      var mx = Math.max(corSistema[0], corSistema[1], corSistema[2], 0.01), cs = corSistema.slice(0, 3).map(function (v) { return Math.min(1, v * 0.80 / mx); }); cs.suave = true; return cs;
-    }
-    /* só o QUASE PRETO do material (anel de borracha) fica escuro; a cor do sistema no 3D não conta */
-    if (corMaterial && lum(corMaterial) < 0.15) { var l = Math.max(0.12, lum(corMaterial)); return [l, l, l]; }
-    return n.slice();
-  }
-
-  /* ------------------------------------------------------------- recorte pela faixa da vista (lo ≤ f(p) ≤ hi) */
-  function recortarTri(P, N, f, lo, hi) {
-    var poly = [0, 1, 2].map(function (i) { return { p: P[i], n: N[i], f: f(P[i]) }; });
-    function clip(pl, dentro, cruza) {
-      var out = [];
-      for (var i = 0; i < pl.length; i++) {
-        var a = pl[i], b = pl[(i + 1) % pl.length], ia = dentro(a.f), ib = dentro(b.f);
-        if (ia) out.push(a);
-        if (ia !== ib) {
-          var t = (cruza - a.f) / (b.f - a.f);
-          out.push({ p: [a.p[0] + (b.p[0] - a.p[0]) * t, a.p[1] + (b.p[1] - a.p[1]) * t, a.p[2] + (b.p[2] - a.p[2]) * t],
-                     n: [a.n[0] + (b.n[0] - a.n[0]) * t, a.n[1] + (b.n[1] - a.n[1]) * t, a.n[2] + (b.n[2] - a.n[2]) * t], f: cruza });
-        }
-      }
-      return out;
-    }
-    if (lo != null) poly = clip(poly, function (v) { return v >= lo; }, lo);
-    if (poly.length >= 3 && hi != null) poly = clip(poly, function (v) { return v <= hi; }, hi);
-    var tris = [];
-    for (var k = 1; k + 1 < poly.length; k++) tris.push([poly[0], poly[k], poly[k + 1]]);
-    return tris;
-  }
-
-  /* ------------------------------------------------------------- um elemento: raster + arestas */
-  /* el = { id, papel, malhas: [{ pos, nrm, idx, base:[r,g,b] }], eixo2d: [dx, dy] (opcional) }
-     B = { O, r, up, dir } (mundo); o = { ppm, faixa: { f, lo, hi }, luz } */
-  function triangulosDe(el, B, o) {
-    var f = o.faixa && o.faixa.f, lo = o.faixa ? o.faixa.lo : null, hi = o.faixa ? o.faixa.hi : null, out = [];
-    el.malhas.forEach(function (ml, im) {
-      var pos = ml.pos, nrm = ml.nrm, idx = ml.idx;
-      for (var t = 0; t + 2 < idx.length; t += 3) {
-        var P = [], N = [];
-        for (var j = 0; j < 3; j++) { var v = idx[t + j]; P.push([pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]]); N.push(nrm ? [nrm[3 * v], nrm[3 * v + 1], nrm[3 * v + 2]] : null); }
-        if (!N[0]) { var gn = nrmz(cross(sub(P[1], P[0]), sub(P[2], P[0]))); N = [gn, gn, gn]; }
-        if (f) {
-          var fa = f(P[0]), fb = f(P[1]), fc = f(P[2]);
-          if ((lo != null && fa < lo && fb < lo && fc < lo) || (hi != null && fa > hi && fb > hi && fc > hi)) continue;
-          if ((lo == null || (fa >= lo && fb >= lo && fc >= lo)) && (hi == null || (fa <= hi && fb <= hi && fc <= hi))) { out.push({ P: P, N: N, m: im }); continue; }
-          recortarTri(P, N, f, lo, hi).forEach(function (q) { out.push({ P: [q[0].p, q[1].p, q[2].p], N: [q[0].n, q[1].n, q[2].n], m: im }); });
-        } else out.push({ P: P, N: N, m: im });
-      }
-    });
-    return out;
-  }
-
-  function renderElemento(el, B, o) {
-    /* LOUÇA do detalhe: entra para ESCONDER o que está atrás dela (pintor + linha escondida). Sai branca, sem contorno de
-       raster (a linha fina é a aresta) e INTEIRA: cortada pela faixa da vista ela saía pela metade */
-    var louca = el.papel === "louca";
-    var tris = triangulosDe(el, B, louca ? {} : o); if (!tris.length) return null;
-    /* o TUBO é um cilindro: 600 px/m bastam (DN 100 = 60 px) e o traço vem do vetor; a conexão na resolução pedida */
-    var ppmE = el.papel === "tubo" ? Math.min(o.ppm, o.ppmTubo || 600) : o.ppm;
-    var ppm = ppmE * SS, V = [-B.dir[0], -B.dir[1], -B.dir[2]];
-    /* a moldura do elemento: o eixo dele na tela (tubo inclinado) ou a da tela */
-    var ex = el.eixo2d && Math.hypot(el.eixo2d[0], el.eixo2d[1]) > 1e-9 ? el.eixo2d : [1, 0], la = Math.hypot(ex[0], ex[1]), ca = ex[0] / la, sa = ex[1] / la;
-    function tela(p) { var w = sub(p, B.O), X = dot(w, B.r), Y = -dot(w, B.up); return [X * ca + Y * sa, -X * sa + Y * ca, dot(w, B.dir)]; }
-    var T = tris.map(function (q) { return { S: q.P.map(tela), N: q.N, m: q.m, P: q.P }; });
-    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    T.forEach(function (q) { q.S.forEach(function (s) { if (s[0] < x0) x0 = s[0]; if (s[0] > x1) x1 = s[0]; if (s[1] < y0) y0 = s[1]; if (s[1] > y1) y1 = s[1]; }); });
-    var marg = 2 / ppmE; x0 -= marg; y0 -= marg; x1 += marg; y1 += marg;
-    var W = Math.max(2, Math.ceil((x1 - x0) * ppmE)) * SS, H = Math.max(2, Math.ceil((y1 - y0) * ppmE)) * SS;
-    if (W * H > TETO_PX) { var red = Math.sqrt(TETO_PX / (W * H)); W = Math.max(2, Math.floor(W * red)); H = Math.max(2, Math.floor(H * red)); ppm = Math.min(W / (x1 - x0), H / (y1 - y0)); }
-    var Z = new Float32Array(W * H).fill(Infinity), PL = pool(W * H), NB = PL.NB, MI = PL.MI;
-    /* as cores-base por número de material (o MI de cada pixel aponta para cá) */
-    var BASES = el.malhas.map(function (m) { return m.base || NEUTRO.peca; });
-    var V0 = V[0], V1 = V[1], V2 = V[2];
-    /* ⚠ LIXO (15/11/2026): laço for em vez de forEach — no callback os números do laço por pixel saíam encaixotados
-       (~20 MB de lixo por peça no perfil de alocação); as contas são as mesmas */
-    for (var iqr = 0; iqr < T.length; iqr++) {
-      var q = T[iqr], mi = q.m;
-      var a0 = (q.S[0][0] - x0) * ppm, a1 = (q.S[0][1] - y0) * ppm, a2 = q.S[0][2];
-      var b0 = (q.S[1][0] - x0) * ppm, b1 = (q.S[1][1] - y0) * ppm, b2 = q.S[1][2];
-      var c0 = (q.S[2][0] - x0) * ppm, c1 = (q.S[2][1] - y0) * ppm, c2 = q.S[2][2];
-      var area = (b0 - a0) * (c1 - a1) - (b1 - a1) * (c0 - a0);
-      if (Math.abs(area) < 1e-12) continue;
-      var N0 = q.N[0], N1 = q.N[1], N2 = q.N[2];
-      var bx0 = Math.max(0, Math.floor(Math.min(a0, b0, c0))), bx1 = Math.min(W - 1, Math.ceil(Math.max(a0, b0, c0)));
-      var by0 = Math.max(0, Math.floor(Math.min(a1, b1, c1))), by1 = Math.min(H - 1, Math.ceil(Math.max(a1, b1, c1)));
-      for (var y = by0; y <= by1; y++) {
-        var cy = y + 0.5;
-        for (var x = bx0; x <= bx1; x++) {
-          var cx = x + 0.5;
-          var w0 = ((b0 - cx) * (c1 - cy) - (b1 - cy) * (c0 - cx)) / area, w1 = ((c0 - cx) * (a1 - cy) - (c1 - cy) * (a0 - cx)) / area, w2 = 1 - w0 - w1;
-          if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
-          var d = w0 * a2 + w1 * b2 + w2 * c2, k = y * W + x;
-          if (d >= Z[k]) continue;
-          Z[k] = d;
-          /* ⚠ as MESMAS contas, na MESMA ordem, de nrmz/dot (saída idêntica): sem lista nova por pixel */
-          var nx = w0 * N0[0] + w1 * N1[0] + w2 * N2[0], ny = w0 * N0[1] + w1 * N1[1] + w2 * N2[1], nz = w0 * N0[2] + w1 * N1[2] + w2 * N2[2];
-          var ln = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-          nx = nx / ln; ny = ny / ln; nz = nz / ln;
-          if (nx * V0 + ny * V1 + nz * V2 < 0) { nx = -nx; ny = -ny; nz = -nz; }
-          NB[3 * k] = nx; NB[3 * k + 1] = ny; NB[3 * k + 2] = nz;
-          MI[k] = mi;
-        }
-      }
-    }
-    /* SOMBREAMENTO: luz de cima-esquerda da tela, quase do observador (o cilindro fica claro no meio e escurece nas bordas) */
-    var L = nrmz([V[0] + 0.42 * B.up[0] - 0.30 * B.r[0], V[1] + 0.42 * B.up[1] - 0.30 * B.r[1], V[2] + 0.42 * B.up[2] - 0.30 * B.r[2]]);
-    var Hh = nrmz([L[0] + V[0], L[1] + V[1], L[2] + V[2]]);
-    var RGB = PL.RGB, A = new Uint8Array(W * H);
-    var dTol = Math.max(0.0015, 1.5 / ppm);
-    var L0 = L[0], L1 = L[1], L2 = L[2], H0 = Hh[0], H1 = Hh[1], H2 = Hh[2];
-    for (var k = 0; k < W * H; k++) {
-      if (Z[k] === Infinity) continue;
-      A[k] = 1;
-      var p0 = NB[3 * k], p1 = NB[3 * k + 1], p2 = NB[3 * k + 2], bs = BASES[MI[k]], su = !!bs.suave;
-      var df = Math.max(0, p0 * L0 + p1 * L1 + p2 * L2), sp = Math.pow(Math.max(0, p0 * H0 + p1 * H1 + p2 * H2), 28);
-      var fat = su ? 0.80 + 0.22 * df : 0.34 + 0.72 * df;
-      for (var ch = 0; ch < 3; ch++) RGB[3 * k + ch] = louca ? 1 : Math.min(1, Math.fround(bs[ch]) * fat + (su ? 0.03 : 0.10) * sp);
-    }
-    /* CONTORNO no raster: silhueta (vizinho vazio), salto de profundidade (a bolsa sobre o tubo) e dobra da normal */
-    var cosD = Math.cos(ANG_DOBRA_PX * Math.PI / 180), borda = PL.borda;
-    borda.fill(0, 0, W * H);
-    /* vizinhos na ordem de sempre: direita, esquerda, abaixo, acima */
-    var DX = [1, -1, 0, 0], DY = [0, 0, 1, -1];
-    for (var yy = 0; yy < H; yy++) for (var xx = 0; xx < W; xx++) {
-      var kk = yy * W + xx; if (!A[kk]) continue;
-      for (var q2 = 0; q2 < 4; q2++) {
-        var X2 = xx + DX[q2], Y2 = yy + DY[q2];
-        if (X2 < 0 || Y2 < 0 || X2 >= W || Y2 >= H) { borda[kk] = 1; break; }
-        var k2 = Y2 * W + X2;
-        if (!A[k2]) { borda[kk] = 1; break; }
-        if (Z[k2] < Z[kk] - dTol) { borda[kk] = 1; break; }   /* o vizinho está bem mais perto: este pixel é a borda de baixo */
-        if (NB[3 * kk] * NB[3 * k2] + NB[3 * kk + 1] * NB[3 * k2 + 1] + NB[3 * kk + 2] * NB[3 * k2 + 2] < cosD && Z[k2] <= Z[kk]) { borda[kk] = 1; break; }
-      }
-    }
-    for (k = 0; k < W * H; k++) if (borda[k] && !louca) for (ch = 0; ch < 3; ch++) RGB[3 * k + ch] = RGB[3 * k + ch] * 0.15 + CONTORNO[ch] * 0.85;
-    /* REDUÇÃO do supersample (média 2×2, alfa = cobertura) */
-    var w = W / SS | 0, h = H / SS | 0, rgba = new Uint8ClampedArray(w * h * 4);
-    for (var yo = 0; yo < h; yo++) for (var xo = 0; xo < w; xo++) {
-      var sr = 0, sg = 0, sb = 0, sa2 = 0;
-      for (var dy = 0; dy < SS; dy++) for (var dx = 0; dx < SS; dx++) { var ks = (yo * SS + dy) * W + xo * SS + dx; if (A[ks]) { sr += RGB[3 * ks]; sg += RGB[3 * ks + 1]; sb += RGB[3 * ks + 2]; sa2++; } }
-      var ko = (yo * w + xo) * 4;
-      if (sa2) { rgba[ko] = sr / sa2 * 255; rgba[ko + 1] = sg / sa2 * 255; rgba[ko + 2] = sb / sa2 * 255; rgba[ko + 3] = sa2 / (SS * SS) * 255; }
-    }
-    /* ⚠ MEMÓRIA (15/11/2026): o resultado guardava os triângulos inteiros (_T: ~10 listas por triângulo, ~700 bytes; a
-       conexão tem ~5 mil triângulos = ~3,5 MB por peça) e o _tela, cuja closure prendia o contexto do renderElemento
-       (o NB/MI do POOL também). Agora só os vértices em lista compacta (9 números por triângulo) — é o que as arestas
-       usam — e a menor profundidade (a mesma conta de antes). */
-    var TP = new Float64Array(T.length * 9), zMin = Math.min.apply(null, T.map(function (q) { return Math.min(q.S[0][2], q.S[1][2], q.S[2][2]); }));
-    for (var it = 0; it < T.length; it++) for (var iv = 0; iv < 3; iv++) { var Pv = T[it].P[iv]; TP[it * 9 + iv * 3] = Pv[0]; TP[it * 9 + iv * 3 + 1] = Pv[1]; TP[it * 9 + iv * 3 + 2] = Pv[2]; }
-    SERIAL++;
-    return { _n: SERIAL, id: el.id, papel: el.papel, x: x0, y: y0, w: w * SS / ppm, h: h * SS / ppm, ang: Math.atan2(sa, ca) * 180 / Math.PI, W: w, H: h, rgba: rgba,
-             _B: B, _o: o, _Z: Z, _W: W, _H: H, _ppm: ppm, _x0: x0, _y0: y0, _ca: ca, _sa: sa, _TP: TP, _min: zMin };
-  }
-
-  /* ------------------------------------------------------------- arestas de feição (silhueta + dobra), linha escondida */
-  /* ⚠ LIXO ALOCADO (15/11/2026). Roteiro do defeito: no projeto hidro de 1.039 peças / 314 trechos o heap profiler de
-     alocação do navegador mediu ~30 GB alocados POR MINUTO de edição na planta Alto — o GC não acompanhava, o heap usado
-     chegava a 2–2,9 GB e a página travava. Quase tudo daqui: cada ponto amostrado de cada aresta (até 400 por aresta,
-     mais 10 passos de bisseção em cada troca visível/escondido) criava uma lista nova no pT, outra no R._tela(p) e mais
-     uma por elemento de `outros` (TODOS os elementos de depois, mesmo longe); o mapa das arestas (chaves em texto) era
-     refeito a cada vista e percorrido por Object.keys().forEach; e o renderizar copiava R.slice(i + 1) por elemento.
-     Agora: o ponto é escalar (telaEm escreve no vetor TS do módulo), as feições da malha ficam guardadas no próprio
-     resultado do elemento (R._fe, refeitas só se a direção da vista mudar), e cada aresta só testa os elementos cujo
-     retângulo na tela cruza o dela. ⚠ SAÍDA IDÊNTICA: as contas são as MESMAS, na MESMA ordem, de sub/dot/_tela/pT
-     (ponto flutuante não é associativo — trocar a ordem muda o último bit e a ponta da linha anda);
-     tools/test-hid-sombra-identico.js compara a impressão digital. A régua do lixo: tools/bench-sombra-alocacao.js. */
-  var TS = [0, 0, 0];
-  /* = Rx._tela(p) (a moldura do elemento, com a vista em que ele foi rasterizado), sem lista nova: o resultado vai em TS */
-  function telaEm(Rx, px, py, pz) {
-    var Bx = Rx._B, O = Bx.O, r = Bx.r, up = Bx.up, d = Bx.dir;
-    var w0 = px - O[0], w1 = py - O[1], w2 = pz - O[2];
-    var X = w0 * r[0] + w1 * r[1] + w2 * r[2], Y = -(w0 * up[0] + w1 * up[1] + w2 * up[2]);
-    TS[0] = X * Rx._ca + Y * Rx._sa; TS[1] = -X * Rx._sa + Y * Rx._ca; TS[2] = w0 * d[0] + w1 * d[1] + w2 * d[2];
-  }
-  /* o retângulo do quadro do elemento na tela SEM a rotação do eixo dele (para saber quem pode cobrir quem). A folga de
-     1 mm cobre a vista refeita do cache (a chave arredonda a câmera a 1e-6) — folga só faz testar a mais, nunca a menos */
-  var FOLGA_G = 1e-3;
-  function caixaG(Rx) {
-    if (Rx._gx0 != null) return;
-    var u0 = Rx._x0, v0 = Rx._y0, u1 = Rx._x0 + Rx._W / Rx._ppm, v1 = Rx._y0 + Rx._H / Rx._ppm, ca = Rx._ca, sa = Rx._sa;
-    var gx0 = Infinity, gx1 = -Infinity, gy0 = Infinity, gy1 = -Infinity;
-    for (var c = 0; c < 4; c++) {
-      var u = (c & 1) ? u1 : u0, v = (c & 2) ? v1 : v0, gx = u * ca - v * sa, gy = u * sa + v * ca;
-      if (gx < gx0) gx0 = gx; if (gx > gx1) gx1 = gx; if (gy < gy0) gy0 = gy; if (gy > gy1) gy1 = gy;
-    }
-    Rx._gx0 = gx0 - FOLGA_G; Rx._gx1 = gx1 + FOLGA_G; Rx._gy0 = gy0 - FOLGA_G; Rx._gy1 = gy1 + FOLGA_G;
-  }
-  /* as arestas de feição da malha (silhueta e dobra visível), na ordem de sempre — dependem só dos triângulos e da
-     direção da vista: guardadas no resultado do elemento (que o CACHE reaproveita entre uma edição e outra) em lista
-     COMPACTA (FE: 6 números por aresta, FS: 1 = silhueta). ⚠ As mesmas contas de nrmz(cross(sub, sub)) e dot, na mesma
-     ordem, em escalar; a ordem das arestas = a de inserção do mapa (a do Object.keys de antes). */
-  function feicoesDe(R, B) {
-    var V0 = -B.dir[0], V1 = -B.dir[1], V2 = -B.dir[2];
-    if (R._FE && R._feV[0] === V0 && R._feV[1] === V1 && R._feV[2] === V2) return R;
-    var TP = R._TP, nT = TP.length / 9, Q = 1e5, cosD = Math.cos(ANG_DOBRA * Math.PI / 180);
-    var GN = new Float64Array(nT * 3), FR = new Float64Array(nT), lista = [];
-    /* ⚠ a identidade do vértice e da aresta é a de antes (o vértice arredondado a 1e-5 m; a aresta = o par sem ordem),
-       mas por NÚMERO: o texto "x,y,z|x,y,z" por aresta custava ~30 ms e milhares de textos na peça editada */
-    var VX = new Map(), nV = 0, ARE = new Map(), VID = new Int32Array(nT * 3);
-    for (var iv0 = 0; iv0 < nT * 3; iv0++) {
-      var rx = Math.round(TP[iv0 * 3] * Q), ry = Math.round(TP[iv0 * 3 + 1] * Q), rz = Math.round(TP[iv0 * 3 + 2] * Q);
-      var my = VX.get(rx); if (!my) { my = new Map(); VX.set(rx, my); }
-      var mz = my.get(ry); if (!mz) { mz = new Map(); my.set(ry, mz); }
-      var id = mz.get(rz); if (id === undefined) { id = nV++; mz.set(rz, id); }
-      VID[iv0] = id;
-    }
-    for (var iq = 0; iq < nT; iq++) {
-      var o9 = iq * 9;
-      var ux = TP[o9 + 3] - TP[o9], uy = TP[o9 + 4] - TP[o9 + 1], uz = TP[o9 + 5] - TP[o9 + 2];
-      var vx = TP[o9 + 6] - TP[o9], vy = TP[o9 + 7] - TP[o9 + 1], vz = TP[o9 + 8] - TP[o9 + 2];
-      var c0 = uy * vz - uz * vy, c1 = uz * vx - ux * vz, c2 = ux * vy - uy * vx, l = Math.sqrt(c0 * c0 + c1 * c1 + c2 * c2) || 1;
-      var g0 = c0 / l, g1 = c1 / l, g2 = c2 / l;
-      GN[iq * 3] = g0; GN[iq * 3 + 1] = g1; GN[iq * 3 + 2] = g2; FR[iq] = g0 * V0 + g1 * V1 + g2 * V2;
-      for (var i = 0; i < 3; i++) {
-        var ia = iq * 3 + i, ib = iq * 3 + (i + 1) % 3, va = VID[ia], vb = VID[ib]; if (va === vb) continue;
-        var key = va < vb ? va * nT * 3 + vb : vb * nT * 3 + va, e = ARE.get(key);
-        if (!e) { e = { oa: ia * 3, ob: ib * 3, n: 0, f0: 0, f1: 0 }; ARE.set(key, e); lista.push(e); }
-        if (e.n === 0) e.f0 = iq; else if (e.n === 1) e.f1 = iq;
-        e.n++;
-      }
-    }
-    var FE = [], FS = [], EPS = 1e-4;
-    for (var k = 0; k < lista.length; k++) {
-      var ed = lista[k], feicao = false, sil = false;
-      if (ed.n === 1) { feicao = true; sil = true; }
-      else if (ed.n >= 2) {
-        /* silhueta: uma face de frente e a outra de costas OU de perfil (no cilindro de lados múltiplos de 4 a face do
-           equador fica exatamente de perfil) */
-        var r0 = FR[ed.f0], r1 = FR[ed.f1], fa = r0 > EPS ? 1 : (r0 < -EPS ? -1 : 0), fb = r1 > EPS ? 1 : (r1 < -EPS ? -1 : 0);
-        var n0 = ed.f0 * 3, n1 = ed.f1 * 3;
-        if (fa !== fb && (fa === 1 || fb === 1)) { feicao = true; sil = true; }
-        else if (GN[n0] * GN[n1] + GN[n0 + 1] * GN[n1 + 1] + GN[n0 + 2] * GN[n1 + 2] < cosD && (fa === 1 || fb === 1)) feicao = true;   /* dobra visível */
-      }
-      if (feicao) { FE.push(TP[ed.oa], TP[ed.oa + 1], TP[ed.oa + 2], TP[ed.ob], TP[ed.ob + 1], TP[ed.ob + 2]); FS.push(sil ? 1 : 0); }
-    }
-    R._FE = new Float64Array(FE); R._FS = new Uint8Array(FS); R._feV = [V0, V1, V2];
-    somarBytes(R, R._FE.byteLength + R._FS.byteLength);   /* o teto do cache conta as feições também */
-    return R;
-  }
-  var CE = [];   /* os elementos que podem cobrir a aresta da vez (reaproveitada: não nasce lista por aresta) */
-  function arestasDe(R, B, outros, o) {
-    var FR0 = feicoesDe(R, B), FE = FR0._FE, FS = FR0._FS, segs = [], tolZ = Math.max(0.0025, 3 / R._ppm), tolS = R._tolS || Math.max(tolZ, 0.008);
-    var BO = B.O, Br = B.r, Bu = B.up;
-    /* a profundidade no pixel do ponto (o z-buffer do elemento): na silhueta a superfície é rasante — o pixel guarda um
-       ponto alguns mm mais perto, então a silhueta do próprio elemento tem tolerância maior (8 mm); a dobra, a normal */
-    function zEm(Rx, lx, ly) {
-      var X = Math.floor((lx - Rx._x0) * Rx._ppm), Y = Math.floor((ly - Rx._y0) * Rx._ppm);
-      if (X < 0 || Y < 0 || X >= Rx._W || Y >= Rx._H) return Infinity;
-      return Rx._Z[Y * Rx._W + X];   /* o pixel vazio já é Infinity no z-buffer (o alfa A[k] = 1 só onde Z < Infinity): sem guardar o A */
-    }
-    var a0, a1, a2, b0, b1, b2, sil, nc;
-    /* o ponto t da aresta da vez: as contas do pT de antes (a + (b − a)·t), em escalar */
-    function visivel(t) {
-      var px = a0 + (b0 - a0) * t, py = a1 + (b1 - a1) * t, pz = a2 + (b2 - a2) * t;
-      telaEm(R, px, py, pz);
-      if (zEm(R, TS[0], TS[1]) < TS[2] - (sil ? tolS : tolZ)) return false;
-      for (var j = 0; j < nc; j++) {
-        var Ro = CE[j]; telaEm(Ro, px, py, pz);
-        var s0 = TS[0], s1 = TS[1];
-        if (s0 < Ro._x0 || s1 < Ro._y0 || s0 > Ro._x0 + Ro._W / Ro._ppm || s1 > Ro._y0 + Ro._H / Ro._ppm) continue;
-        if (zEm(Ro, s0, s1) < TS[2] - tolZ) return false;
-      }
-      return true;
-    }
-    /* o ponto t na tela global (as contas do telaG(pT(t)) de antes) — só nas pontas dos segmentos, que são a saída */
-    function ptG(t) {
-      var px = a0 + (b0 - a0) * t, py = a1 + (b1 - a1) * t, pz = a2 + (b2 - a2) * t;
-      var w0 = px - BO[0], w1 = py - BO[1], w2 = pz - BO[2];
-      return [w0 * Br[0] + w1 * Br[1] + w2 * Br[2], -(w0 * Bu[0] + w1 * Bu[1] + w2 * Bu[2])];
-    }
-    function borda(t0, t1, v0) { for (var it = 0; it < 10; it++) { var tm = (t0 + t1) / 2; if (visivel(tm) === v0) t0 = tm; else t1 = tm; } return v0 ? t0 : t1; }
-    for (var ie = 0; ie < FS.length; ie++) {
-      var o6 = ie * 6;
-      a0 = FE[o6]; a1 = FE[o6 + 1]; a2 = FE[o6 + 2]; b0 = FE[o6 + 3]; b1 = FE[o6 + 4]; b2 = FE[o6 + 5]; sil = FS[ie] === 1;
-      /* o comprimento na tela com as pontas da malha (telaG(e.a), telaG(e.b) de antes: o n de amostras sai igual) */
-      var wa0 = a0 - BO[0], wa1 = a1 - BO[1], wa2 = a2 - BO[2], wb0 = b0 - BO[0], wb1 = b1 - BO[1], wb2 = b2 - BO[2];
-      var gax = wa0 * Br[0] + wa1 * Br[1] + wa2 * Br[2], gay = -(wa0 * Bu[0] + wa1 * Bu[1] + wa2 * Bu[2]);
-      var gbx = wb0 * Br[0] + wb1 * Br[1] + wb2 * Br[2], gby = -(wb0 * Bu[0] + wb1 * Bu[1] + wb2 * Bu[2]);
-      var L = Math.hypot(gbx - gax, gby - gay); if (L < 1e-5) continue;
-      var A2 = ptG(0), B2 = ptG(1);
-      /* só quem tem o retângulo cruzando o da aresta pode cobrir algum ponto dela */
-      var ex0 = Math.min(gax, gbx), ex1 = Math.max(gax, gbx), ey0 = Math.min(gay, gby), ey1 = Math.max(gay, gby);
-      nc = 0;
-      for (var jo = 0; jo < outros.length; jo++) { var Rc = outros[jo]; if (Rc._gx0 <= ex1 && Rc._gx1 >= ex0 && Rc._gy0 <= ey1 && Rc._gy1 >= ey0) CE[nc++] = Rc; }
-      /* amostras a cada ~3 mm e a TRANSIÇÃO visível/escondido refinada por bisseção (a ponta da linha cai na borda certa) */
-      var n = Math.max(2, Math.min(400, Math.ceil(L / 0.003))), ini = null, ult = null, tAnt = 0, vAnt = null;
-      for (var i = 0; i <= n; i++) {
-        var t = i / n, vis = visivel(t);
-        if (vAnt !== null && vis !== vAnt) {
-          var tb = borda(tAnt, t, vAnt);
-          if (vis) ini = ptG(tb); else { ult = ptG(tb); if (ini && (Math.abs(ult[0] - ini[0]) + Math.abs(ult[1] - ini[1]) > 1e-6)) segs.push({ s: [ini[0], ini[1], ult[0], ult[1]], sil: sil }); ini = null; }
-        } else if (vAnt === null && vis) ini = A2;
-        if (i === n && vis && ini) { var fim = B2; if (Math.abs(fim[0] - ini[0]) + Math.abs(fim[1] - ini[1]) > 1e-6) segs.push({ s: [ini[0], ini[1], fim[0], fim[1]], sil: sil }); }
-        vAnt = vis; tAnt = t;
-      }
-    }
-    CE.length = 0;   /* não prende elemento entre uma vista e outra */
-    return segs;
-  }
-
-  /* ⚠ PLANTA POR PEÇA (15/11/2026). Antes a cada edição as arestas de TODAS as peças eram refeitas contra todas (e com
-     o teto de 192 MB o cache de um projeto de ~1.000 peças não cabia: a cada vista ele expulsava as próprias peças da
-     vista e rasterizava tudo de novo). Agora:
-       · o resultado de cada peça leva um número de série (_n): a MESMA peça (mesma chave = geometria + lugar + cor)
-         volta do cache com o mesmo número; peça mudada é resultado novo, número novo;
-       · as ARESTAS de uma peça dependem só dela e das peças desenhadas DEPOIS (mais perto) cujo retângulo na tela cruza
-         o dela — são as únicas que podem cobrir um ponto dela (visivel). A assinatura delas = o número da peça + os
-         números dessas vizinhas, em ordem, + a vista exata. Peça que muda invalida as próprias arestas e as de quem está
-         ATRÁS dela no retângulo (as que ela cobre ou deixa de cobrir); peça que entra ou sai do retângulo muda a lista.
-         Fora disso a conta seria a mesma — a saída é IDÊNTICA à do cálculo completo
-         (tools/test-hid-sombra-incremental.js, com controle negativo);
-       · as peças da VISTA ATUAL não são expulsas pelo teto de 192 MB (só as de vistas/edições velhas), até TETO_CENA:
-         acima disso volta a valer o teto para todas (o projeto enorme fica mais lento, mas não estoura a memória). */
-  /* Teto DURO do retido (pedido da coordenadora 16/11): 6% do limite do heap do JS, entre 128 e 256 MB; sem
-     performance.memory (Firefox/Node) = 256 MB. Antes eram 768 MB fixos: num projeto de ~1.000 peças o cache ficava em
-     ~690 MB e o vigia de memória voltava a agir. Acima do teto o PESADO é esvaziado e refeito quando falta (mesma saída). */
-  function tetoCena() {
-    var lim = 0; try { lim = (typeof performance !== 'undefined' && performance.memory && performance.memory.jsHeapSizeLimit) || 0; } catch (e) { lim = 0; }
-    var MB = 1048576; if (!lim) return 256 * MB;
-    return Math.max(128 * MB, Math.min(256 * MB, Math.floor(lim * 0.06)));
-  }
-  var TETO_CENA_BYTES = tetoCena();
-  var SERIAL = 0;
-  var CACHE = new Map(); CACHE.MAX = 600; CACHE.acertos = 0; CACHE.bytes = 0; CACHE.TETO = TETO_CACHE_BYTES; CACHE.TETO_CENA = TETO_CENA_BYTES; CACHE.gen = 0; CACHE.arestasReuso = 0;
-  function bytesDe(r) {
-    var b = 0;
-    try { if (r.rgba) b += r.rgba.byteLength; if (r._Z) b += r._Z.byteLength; if (r._TP) b += r._TP.byteLength; if (r._FE) b += r._FE.byteLength + r._FS.byteLength; } catch (e) {}
-    return b;
-  }
-  function guardar(k, r) {
-    r._bytes = bytesDe(r);
-    if (r._bytes > CACHE.TETO) return;   /* sozinho já passa do teto: não guarda */
-    CACHE.set(k, r); CACHE.bytes += r._bytes; r._emCache = true; r._k = k; r._gen = CACHE.gen;
-    /* ⚠ no meio da vista só o teto DURO: as peças desta vista ainda não tocadas estão com a marca da vista anterior e
-       seriam expulsas como velhas (era o que fazia o cache "esquecer" a planta inteira a cada edição) */
-    if (CACHE.bytes > CACHE.TETO_CENA) aparar(true);
-  }
-  /* o PESADO de um resultado (z-buffer, vértices, feições) — refeito de novo pelo renderElemento quando faltar (a mesma
-     conta, o mesmo resultado); o LEVE (imagem, arestas, retângulo) fica */
-  function pesoPesado(r) { return (r._Z ? r._Z.byteLength : 0) + (r._TP ? r._TP.byteLength : 0); }   /* as feições (pequenas) ficam: refazê-las custava mais que guardá-las */
-  function esvaziar(r) { var nb = pesoPesado(r); if (!nb) return 0; r._Z = null; r._TP = null; r._leve = true; r._bytes -= nb; CACHE.bytes -= nb; return nb; }
-  /* a ordem de expulsão:
-       1) o que não é desta vista (edição/câmera velha), do mais antigo ao mais novo, até o TETO (192 MB) e o MAX;
-       2) passou do TETO_CENA: esvazia o PESADO das peças desta vista menos usado como oclusão (_uso) — 10% de folga;
-       3) ainda passou: expulsa do mais antigo, mesmo desta vista. `duro` = no meio da vista (só 2 e 3). */
-  function aparar(duro) {
-    var k0, r0;
-    if (!duro) {
-      var it = CACHE.keys();
-      while ((CACHE.size > CACHE.MAX || CACHE.bytes > CACHE.TETO) && CACHE.size) {
-        k0 = it.next().value; if (k0 === undefined) break;
-        r0 = CACHE.get(k0); if (r0 && r0._gen === CACHE.gen) break;   /* daqui em diante, tudo é desta vista */
-        CACHE["delete"](k0); CACHE.bytes -= (r0 && r0._bytes) || 0; if (r0) r0._emCache = false;
-      }
-    }
-    if (CACHE.bytes > CACHE.TETO_CENA) {
-      var pes = []; CACHE.forEach(function (r) { if (!r._leve) pes.push(r); });
-      pes.sort(function (a, b) { return (a._uso || 0) - (b._uso || 0); });
-      for (var i = 0; i < pes.length && CACHE.bytes > CACHE.TETO_CENA * 0.9; i++) esvaziar(pes[i]);
-    }
-    while (CACHE.bytes > CACHE.TETO_CENA && CACHE.size) { k0 = CACHE.keys().next().value; r0 = CACHE.get(k0); CACHE["delete"](k0); CACHE.bytes -= (r0 && r0._bytes) || 0; if (r0) r0._emCache = false; }
-  }
-  function somarBytes(r, nb) { if (r._emCache && CACHE.get(r._k) === r) { r._bytes += nb; CACHE.bytes += nb; } }
-  var USO = 0;
-  /* o resultado esvaziado volta a ter o z-buffer e os vértices (renderElemento com a vista em que ele nasceu) */
-  function encher(r, o) {
-    r._uso = ++USO;
-    if (!r._leve) return true;
-    var el = r._el, rr = null; if (!el) { CACHE.falhaEncher = "sem elemento"; return false; }
-    /* ⚠ COM A VISTA E AS OPÇÕES EM QUE ELE NASCEU (16/11/2026, e2e-bim-troca-vista com GPU real): a chave do cache arredonda
-       a faixa a 1e-4 e a câmera a 1e-6; refeito com a faixa DESTA chamada, a peça na beira saía sem triângulo (ou com outra
-       moldura) e o Worker morria com "resultado esvaziado sem como refazer" — a sessão inteira caía no síncrono (a planta
-       Alto de ~1.000 peças: 3 a 34 s na thread da página). Com as opções de nascença a conta é a mesma de quando nasceu. */
-    try { rr = renderElemento(el, r._B, r._o || o); } catch (e) { rr = null; CACHE.falhaEncher = "erro: " + (e && e.message); }
-    if (!rr || rr._W !== r._W || rr._H !== r._H) { if (rr) CACHE.falhaEncher = "moldura " + rr._W + "x" + rr._H + " != " + r._W + "x" + r._H + " (" + el.papel + ")"; else if (!CACHE.falhaEncher) CACHE.falhaEncher = "sem triângulos (" + el.papel + ")"; return false; }
-    r._Z = rr._Z; r._TP = rr._TP; r._leve = false; CACHE.reenchidos = (CACHE.reenchidos || 0) + 1;
-    somarBytes(r, rr._Z.byteLength + rr._TP.byteLength);
-    return true;
-  }
-  /* ------------------------------------------------------------- a vista inteira */
-  /* elementos em qualquer ordem: o pintor desenha do mais fundo para o mais perto (a bolsa cobre a ponta do tubo, a
-     conexão cobre o tubo, o tubo de cima cobre o de baixo); as arestas de cada um levam em conta os que vêm depois */
-  function renderizar(elementos, B, o) {
-    o = o || {}; o.ppm = o.ppm || 1500;
-    var R = [], base = [B.O, B.r, B.up, B.dir].map(function (v) { return v.map(function (x) { return Math.round(x * 1e6); }).join(","); }).join("|") + "|" + o.ppm +
-      "|" + (o.faixa ? Math.round(o.faixa.lo * 1e4) + "," + Math.round(o.faixa.hi * 1e4) : "");
-    /* CACHE por elemento (a chave vem de quem chama: a geometria + o lugar + a cor): a vista refeita sem mudar o elemento
-       não rasteriza de novo — e as arestas também saem do cache quando nem ela nem quem a cobre mudou */
-    CACHE.gen++;
-    var out = { imagens: [], arestas: [] };
-    try {
-      elementos.forEach(function (el) {
-        var k = el.chave ? el.chave + "|" + base : null, r = k ? CACHE.get(k) : null;
-        if (r) {
-          CACHE["delete"](k); CACHE.set(k, r); CACHE.acertos++; r._gen = CACHE.gen;
-          /* ⚠ A CHAVE NÃO LEVA O ID (16/11/2026, achado pela e2e do Worker): a chave é geometria + lugar + cor, e a rede
-             RENUMERA as conexões numa edição (a "cx299-1" passa a ser a "cx300-1" no mesmo lugar). O resultado do cache
-             voltava com o id VELHO — na imagem e nas arestas guardadas — e o clique na planta selecionava a peça errada
-             (2.080 arestas de 195 mil com o id trocado depois de mudar o DN de UM trecho). O id e o papel são os desta
-             vista; as arestas guardadas trocam de id junto (objetos novos: a saída anterior fica como estava). */
-          if (r.id !== el.id || r.papel !== el.papel) {
-            r.id = el.id; r.papel = el.papel;
-            if (r._segs) r._segs = r._segs.map(function (q) { return { id: el.id, papel: el.papel, seg: q.seg, sil: q.sil }; });
-          }
-        }
-        else { try { r = renderElemento(el, B, o); } catch (e) { r = null; } if (r && k) guardar(k, r); }
-        if (r) { r._el = el; r._ordK = String(el.chave || el.id); R.push(r); }   /* _el só durante a chamada (para encher o esvaziado) */
-      });
-      /* ⚠ ORDEM ESTÁVEL (16/11/2026): o empate de profundidade (peças na mesma altura) saía na ordem de CHEGADA — a do traverse
-         da cena, que muda quando a cena é reconstruída sem nada mudar — e a mesma cena dava a lista de arestas em outra ordem
-         (e2e com tela: 1.897 de 195.031 arestas trocadas de lugar). O desempate é pelo CONTEÚDO (a chave: geometria + lugar +
-         cor; sem chave, o id): a ordem só muda se a cena mudar. tools/test-hid-sombra-ids.js [2]. */
-      R.sort(function (a, b) { return (b._min - a._min) || (a._ordK < b._ordK ? -1 : (a._ordK > b._ordK ? 1 : 0)); });
-      /* ⚠ LIXO (15/11/2026): era R.slice(i + 1) por elemento (N²/2 cópias de lista) e TODOS os de depois testados em cada
-         ponto amostrado. Agora só os de depois cujo retângulo na tela cruza o deste (os outros não cobrem nenhum ponto dele:
-         o teste de dentro do quadro em visivel já os pulava) — o resultado é o mesmo */
-      if (o.arestas !== false) {
-        for (var i = 0; i < R.length; i++) caixaG(R[i]);
-        /* a vista EXATA (a chave do cache arredonda a câmera; as arestas usam a vista desta chamada) */
-        var vB = [B.O, B.r, B.up, B.dir].join("|");
-        for (i = 0; i < R.length; i++) {
-          /* a assinatura das arestas: os números das vizinhas que podem cobri-la, comparados com os da última vez sem
-             montar texto (o número da própria peça é o do resultado: peça mudada = resultado novo, sem arestas) */
-          var r = R[i], cand = [], ant = r._segCand, igual = !!(r._segs && ant && r._segB === vB), nc2 = 0;
-          for (var j = i + 1; j < R.length; j++) {
-            var Rj = R[j];
-            if (Rj._gx0 <= r._gx1 && Rj._gx1 >= r._gx0 && Rj._gy0 <= r._gy1 && Rj._gy1 >= r._gy0) {
-              cand.push(Rj);
-              if (igual && (nc2 >= ant.length || ant[nc2] !== Rj._n)) igual = false;
-              nc2++;
-            }
-          }
-          if (igual && nc2 !== ant.length) igual = false;
-          if (igual) CACHE.arestasReuso++;
-          else {
-            /* precisa do z-buffer dela e de quem pode cobri-la (o esvaziado é refeito: a mesma conta) */
-            var cheio = encher(r, o);
-            for (var c = 0; c < cand.length; c++) if (!encher(cand[c], o)) cheio = false;
-            if (!cheio) throw new Error("HidSombra: resultado esvaziado sem como refazer (" + (CACHE.falhaEncher || "?") + ")");
-            var sg = arestasDe(r, B, cand, o), so = [];
-            for (var m = 0; m < sg.length; m++) so.push({ id: r.id, papel: r.papel, seg: sg[m].s, sil: sg[m].sil });
-            if (r._segs) somarBytes(r, -r._segs.length * 96);
-            r._segs = so; r._segB = vB; r._segCand = cand.map(function (q) { return q._n; }); somarBytes(r, so.length * 96);
-          }
-          /* ⚠ os MESMOS objetos de aresta da última vez (quem chama só lê: js/bim.js copia o seg com slice) */
-          var sv = r._segs; for (var m2 = 0; m2 < sv.length; m2++) out.arestas.push(sv[m2]);
-        }
-      }
-    } finally {
-      poolSoltar();   /* ⚠ os buffers de trabalho não ficam presos entre uma planta e outra */
-      for (var z = 0; z < R.length; z++) R[z]._el = null;   /* não prende as malhas de quem chamou */
-    }
-    R.forEach(function (r) { out.imagens.push({ id: r.id, papel: r.papel, x: r.x, y: r.y, w: r.w, h: r.h, ang: r.ang, W: r.W, H: r.H, rgba: r.rgba }); });
-    var apS0 = CACHE.size, apB0 = CACHE.bytes;
-    aparar(false);   /* MEDIÇÃO 16/11: o tamanho antes/depois fica em CACHE.ultimoAparar */
-    CACHE.ultimoAparar = { antes: apS0, depois: CACHE.size, mbAntes: Math.round(apB0 / 1048576), mbDepois: Math.round(CACHE.bytes / 1048576), elementos: elementos.length };
-    /* a vista acabou: o que não é desta vista sai até o teto; o pesado, até o TETO_CENA */
-    return out;
-  }
-
-  /* SÓ AS ARESTAS (25/12/2026): o detalhe isométrico é uma FOTO da cena, e no DXF ele saía só com as chamadas, sem desenho.
-     Aqui as mesmas peças da foto viram linha. Diferente do `renderizar`, cada ponto é testado contra TODOS os sólidos (o
-     z-buffer deles), não só contra os que o pintor desenha depois. `veu: true` = a peça que a foto mostra transparente
-     (parede do fundo, piso): tem aresta, mas não esconde ninguém. Devolve [{ id, papel, ifc, seg: [x1, y1, x2, y2], sil }]. */
-  /* ⚠ O TUBO É OCO: a silhueta da parede de DENTRO corre a 1,8 mm da de fora e a tolerância de 8 mm da silhueta não separa as
-     duas — cada tubo saía com linha dupla de um lado e tracejada do outro. Aqui sai a face que olha para o eixo (fica o anel da
-     ponta) e a tolerância abre: num cilindro cheio a silhueta nunca é tapada por ele mesmo. */
-  function semMiolo(ml) {
-    var P = ml.pos, I = ml.idx, n = P.length / 3, c = [0, 0, 0], M = [0, 0, 0, 0, 0, 0], d = [0.6, 0.5, 0.62], i, k;
-    if (!n || !ml.nrm) return ml;
-    for (i = 0; i < n; i++) for (k = 0; k < 3; k++) c[k] += P[3 * i + k] / n;
-    for (i = 0; i < n; i++) { var x = P[3 * i] - c[0], y = P[3 * i + 1] - c[1], z = P[3 * i + 2] - c[2]; M[0] += x * x; M[1] += x * y; M[2] += x * z; M[3] += y * y; M[4] += y * z; M[5] += z * z; }
-    for (k = 0; k < 40; k++) {   /* o eixo = a direção em que os vértices mais se espalham (potência na matriz de inércia) */
-      var a = M[0] * d[0] + M[1] * d[1] + M[2] * d[2], b = M[1] * d[0] + M[3] * d[1] + M[4] * d[2], g = M[2] * d[0] + M[4] * d[1] + M[5] * d[2], L = Math.sqrt(a * a + b * b + g * g);
-      if (!(L > 0)) return ml; d = [a / L, b / L, g / L];
-    }
-    var fica = [];
-    for (i = 0; i + 2 < I.length; i += 3) {
-      var m = [0, 0, 0], q = [0, 0, 0];
-      for (k = 0; k < 3; k++) for (var j = 0; j < 3; j++) { m[k] += P[3 * I[i + j] + k] / 3; q[k] += ml.nrm[3 * I[i + j] + k]; }
-      var w = [m[0] - c[0], m[1] - c[1], m[2] - c[2]], t = w[0] * d[0] + w[1] * d[1] + w[2] * d[2], r = [w[0] - t * d[0], w[1] - t * d[1], w[2] - t * d[2]];
-      if ((r[0] * q[0] + r[1] * q[1] + r[2] * q[2]) < -0.3 * Math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]) * Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])) continue;
-      fica.push(I[i], I[i + 1], I[i + 2]);
-    }
-    return { pos: P, nrm: ml.nrm, idx: fica, base: ml.base };
-  }
-  function vetor(elementos, B, o) {
-    o = o || {}; o.ppm = o.ppm || 1200;
-    var R = [], S = [], out = [];
-    try {
-      elementos.forEach(function (el) {
-        var tubo = el.papel === "tubo", e2 = el;
-        if (tubo) { e2 = {}; Object.keys(el).forEach(function (k) { e2[k] = el[k]; }); e2.malhas = el.malhas.map(semMiolo); }
-        var r = renderElemento(e2, B, o); if (!r) return;
-        r._ifc = el.ifc || ""; r._veu = !!el.veu; if (tubo) r._tolS = 0.2; caixaG(r); R.push(r); if (!el.veu) S.push(r);
-      });
-      R.forEach(function (r) {
-        arestasDe(r, B, S.filter(function (q) { return q !== r; }), o).forEach(function (q) { out.push({ id: r.id, papel: r.papel, ifc: r._ifc, veu: r._veu, seg: q.s, sil: q.sil }); });
-      });
-    } finally { poolSoltar(); }
-    return out;
-  }
-  /* a malha cortada pela caixa [mn, mx] (os seis planos de corte da foto): a mesma forma da malhaMundo, em triângulos soltos */
-  function malhaNaCaixa(ml, mn, mx) {
-    var pos = [], nrm = [], I = ml.idx;
-    function eixo(i) { return function (p) { return p[i]; }; }
-    for (var t = 0; t + 2 < I.length; t += 3) {
-      var P = [], N = [];
-      for (var j = 0; j < 3; j++) { var v = I[t + j]; P.push([ml.pos[3 * v], ml.pos[3 * v + 1], ml.pos[3 * v + 2]]); N.push(ml.nrm ? [ml.nrm[3 * v], ml.nrm[3 * v + 1], ml.nrm[3 * v + 2]] : [0, 0, 0]); }
-      var L = [[{ p: P[0], n: N[0] }, { p: P[1], n: N[1] }, { p: P[2], n: N[2] }]];
-      for (var e = 0; e < 3 && L.length; e++) {
-        var f = eixo(e), L2 = [];
-        L.forEach(function (q) { recortarTri([q[0].p, q[1].p, q[2].p], [q[0].n, q[1].n, q[2].n], f, mn[e], mx[e]).forEach(function (s) { L2.push(s); }); });
-        L = L2;
-      }
-      L.forEach(function (q) { q.forEach(function (s) { pos.push(s.p[0], s.p[1], s.p[2]); nrm.push(s.n[0], s.n[1], s.n[2]); }); });
-    }
-    var idx = []; for (var k = 0; k < pos.length / 3; k++) idx.push(k);
-    return { pos: pos, nrm: ml.nrm ? nrm : null, idx: idx, base: ml.base };
-  }
-
-  /* o PNG da imagem (navegador): canvas → data URL; sem DOM devolve null (quem chama pode usar o rgba) */
-  /* ⚠ PNG GUARDADO NO RESULTADO DO CACHE (29/11/2026, medido na Casa 487 sem o Worker: ~800 ms de toDataURL por edição). A imagem
-     de saída é um objeto NOVO a cada vista, então o PNG guardado nela morria junto — e as ~600 peças que NÃO mudaram eram
-     codificadas de novo a cada Delete. Agora o PNG fica guardado PRESO À IMAGEM (WeakMap pelo rgba, que é o mesmo objeto enquanto o
-     resultado está no cache): só a peça nova ou mudada é codificada, e o PNG some junto quando o cache solta a peça.
-     ⚠ NÃO entra na conta de bytes do cache: contado lá, empurrava o cache para o TETO_CENA e o esvaziar/encher refazia as peças
-     pesadas (picos de 9 s medidos). */
-  var PNG_DO_RGBA = typeof WeakMap !== "undefined" ? new WeakMap() : null;
-  function pngDe(im) {
-    try {
-      if (typeof document === "undefined") return null;
-      var guard = PNG_DO_RGBA && im.rgba && typeof im.rgba === "object" ? PNG_DO_RGBA.get(im.rgba) : null;
-      if (guard) return guard;
-      var cv = document.createElement("canvas"); cv.width = im.W; cv.height = im.H;
-      var cx = cv.getContext("2d"), id = cx.createImageData(im.W, im.H); id.data.set(im.rgba); cx.putImageData(id, 0, 0);
-      var href = cv.toDataURL("image/png");
-      if (href && PNG_DO_RGBA && im.rgba && typeof im.rgba === "object") PNG_DO_RGBA.set(im.rgba, href);
-      return href;
-    } catch (e) { return null; }
-  }
-
-
-  /* ===================================================================== C3 (16/11/2026): A PLANTA FORA DA THREAD PRINCIPAL
-     Roteiro do defeito: a 1ª planta Alto de ~1.000 peças levava ~39 s e ~11 GB alocados NA THREAD PRINCIPAL (medido com
-     tools/bench-sombra-alocacao.js na 1.2.346) — a tela inteira congelava esse tempo. Agora o MESMO arquivo roda também
-     como Web Worker (new Worker("js/biminstsombra.js")): a página manda as malhas (Float64Array TRANSFERIDOS: a página não
-     fica com cópia) e recebe as imagens (PNG pronto quando o Worker tem OffscreenCanvas; senão o rgba transferido) e as
-     arestas em lista compacta. A conta é a do `renderizar` de cima — uma fonte só: o Worker carrega este mesmo arquivo.
-     ⚠ SAÍDA IDÊNTICA: tools/test-hid-sombra-worker.js compara, por impressão digital, o resultado do protocolo com o do
-     caminho síncrono (com controle negativo). Sem Worker (file://, Node, erro ao criar, Worker que falhou), `assincrona()`
-     é false e quem chama segue no caminho síncrono de sempre.
-     Protocolo:  página → { tipo: "renderizar", gen, els, B, o, teto, png, rgba }
-                 Worker → { tipo: "pronto", gen, imagens, ids, papeis, segs (Float64Array, 4 por aresta), ia (Int32Array:
-                            índice do elemento em ids), sil (Uint8Array), ms } | { tipo: "descartado", gen } | { tipo: "erro", gen, mensagem }
-     Vista pedida de novo antes de terminar: o Worker só desenha o ÚLTIMO pedido da fila (os do meio voltam "descartado");
-     o que já está desenhando não se interrompe, mas só a geração mais nova de cada vista avisa a página. */
-  /* MEDIÇÃO (16/11/2026): relógio comum à página e ao Worker (época em ms, com fração) — as etapas do pedido voltam na resposta */
-  function agoraEp() { try { if (typeof performance !== "undefined" && performance.timeOrigin) return performance.timeOrigin + performance.now(); } catch (e) {} return Date.now(); }
-  var NO_WORKER = typeof importScripts === "function" && typeof document === "undefined" && typeof self !== "undefined" && typeof module === "undefined";
-
-  /* a faixa da vista viaja como PLANO (n·p + c): a função não atravessa o postMessage. ⚠ a mesma conta, na mesma ordem,
-     do sFn de js/bim.js (nx·x + ny·y + nz·z + c) — senão o recorte anda no último bit */
-  function faixaDoPlano(fx) {
-    if (!fx || typeof fx.f === "function" || !fx.plano) return fx;
-    var pl = fx.plano, nx = pl[0], ny = pl[1], nz = pl[2], c = pl[3];
-    return { f: function (p) { return nx * p[0] + ny * p[1] + nz * p[2] + c; }, lo: fx.lo, hi: fx.hi };
-  }
-  /* o pedido em forma que atravessa o postMessage: { els, transfer }. COPIA o índice (o da geometria do 3D não pode ser
-     transferido: o 3D ficaria sem ele) e TRANSFERE as posições/normais (feitas na hora, só para o pedido) */
-  /* a malha no MUNDO a partir da geometria LOCAL do 3D (posição Float32 + normal + índice) e das matrizes da peça.
-     ⚠ A MESMA conta, na MESMA ordem, que o js/bim.js fazia com o THREE: posição = e16 (Matrix4.elements, por coluna) ×
-     (x, y, z, 1); normal = Vector3.applyMatrix3(matriz normal).normalize() — x' = e0·x + e3·y + e6·z…, depois × 1/|n|
-     (o divideScalar do THREE multiplica pelo inverso). Uma fonte só: a página (caminho síncrono) e o Worker chamam esta. */
-  function malhaMundo(A, N, I, nV, e16, nm, base) {
-    var pos = new Float64Array(nV * 3), nrm = N ? new Float64Array(nV * 3) : null;
-    for (var iv = 0; iv < nV; iv++) {
-      var x = A[iv * 3], y = A[iv * 3 + 1], z = A[iv * 3 + 2];
-      pos[iv * 3] = e16[0] * x + e16[4] * y + e16[8] * z + e16[12]; pos[iv * 3 + 1] = e16[1] * x + e16[5] * y + e16[9] * z + e16[13]; pos[iv * 3 + 2] = e16[2] * x + e16[6] * y + e16[10] * z + e16[14];
-      if (nrm) {
-        var a = N[iv * 3], b = N[iv * 3 + 1], c = N[iv * 3 + 2];
-        var nx = nm[0] * a + nm[3] * b + nm[6] * c, ny = nm[1] * a + nm[4] * b + nm[7] * c, nz = nm[2] * a + nm[5] * b + nm[8] * c;
-        var s = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
-        nrm[iv * 3] = nx * s; nrm[iv * 3 + 1] = ny * s; nrm[iv * 3 + 2] = nz * s;
-      }
-    }
-    var idx = I || (function () { var q = []; for (var k3 = 0; k3 < nV; k3++) q.push(k3); return q; })();
-    return { pos: pos, nrm: nrm, idx: idx, base: base };
-  }
-  /* ⚠ GEOMETRIA UMA VEZ SÓ (C3): a malha do pedido pode vir LOCAL ({ g: uuid da geometria, A, N, I, nV, e16, nm, base }).
-     A geometria (cópia) vai ao Worker só na 1ª vez que aquele uuid aparece; depois, só as matrizes — a conta das ~1.000
-     malhas no mundo sai da thread da página. `enviadas` = o que o Worker já tem (AS.geo na página). */
-  function empacotarPedido(elementos, enviadas) {
-    var tr = [], geos = [], visto = {};
-    var els = elementos.map(function (el) {
-      return { id: el.id, papel: el.papel, eixo2d: el.eixo2d || null, chave: el.chave || null, malhas: el.malhas.map(function (ml) {
-        if (ml.g != null && enviadas) {
-          var b0 = ml.base || null;
-          if (!enviadas.has(ml.g) && !visto[ml.g]) {
-            visto[ml.g] = 1;
-            var Ac = new ml.A.constructor(ml.A.subarray(0, ml.nV * 3)), Nc = ml.N ? new ml.N.constructor(ml.N.subarray(0, ml.nV * 3)) : null, Ic = ml.I ? new ml.I.constructor(ml.I) : null;
-            geos.push({ g: ml.g, A: Ac, N: Nc, I: Ic, nV: ml.nV }); tr.push(Ac.buffer); if (Nc) tr.push(Nc.buffer); if (Ic) tr.push(Ic.buffer);
-            enviadas.set(ml.g, Ac.byteLength + (Nc ? Nc.byteLength : 0) + (Ic ? Ic.byteLength : 0));
-          }
-          return { g: ml.g, e16: Array.prototype.slice.call(ml.e16), nm: Array.prototype.slice.call(ml.nm), base: b0 ? [b0[0], b0[1], b0[2]] : null, suave: !!(b0 && b0.suave) };
-        }
-        var pos = ml.pos instanceof Float64Array ? ml.pos : new Float64Array(ml.pos), nrm = ml.nrm ? (ml.nrm instanceof Float64Array ? ml.nrm : new Float64Array(ml.nrm)) : null;
-        var idx = ml.idx, ic = (idx && idx.BYTES_PER_ELEMENT === 2) ? new Uint16Array(idx) : new Uint32Array(idx);
-        if (tr.indexOf(pos.buffer) < 0) tr.push(pos.buffer);
-        if (nrm && tr.indexOf(nrm.buffer) < 0) tr.push(nrm.buffer);
-        tr.push(ic.buffer);
-        var b = ml.base || null;
-        return { pos: pos, nrm: nrm, idx: ic, base: b ? [b[0], b[1], b[2]] : null, suave: !!(b && b.suave) };
-      }) };
-    });
-    return { els: els, geos: geos, transfer: tr };
-  }
-  /* GEO: a geometria local que o Worker guarda (uuid → cópia); a página só a manda de novo depois de "limparGeo" */
-  var GEO = new Map();
-  function desempacotarEls(els) {
-    els.forEach(function (el) {
-      /* ⚠ PREGUIÇOSA (16/11/2026, medido na e2e): montar no mundo as 1.452 malhas a cada pedido custava ~11 s por EDIÇÃO
-         no Worker com 1.447 acertos no cache — a peça do cache não lê as malhas. Agora a malha no mundo só nasce quando o
-         renderizar a lê (peça nova ou esvaziada). A geometria que falta é conferida JÁ: dentro do renderizar o erro
-         viraria "peça sem desenho" calado. */
-      var cru = el.malhas, feito = null, local = false;
-      for (var ic = 0; ic < cru.length; ic++) if (cru[ic].g != null) { local = true; if (!GEO.has(cru[ic].g)) throw new Error("geometria " + cru[ic].g + " não chegou ao processo paralelo"); }
-      var fazer = function () {
-        if (feito) return feito;
-        feito = cru.map(function (ml) {
-          if (ml.g != null) { var gq = GEO.get(ml.g), mm = malhaMundo(gq.A, gq.N, gq.I, gq.nV, ml.e16, ml.nm, ml.base); mm.suave = ml.suave; ml = mm; }
-          return ml;
-        });
-        feito.forEach(function (ml) { if (ml.base && ml.suave) ml.base.suave = true; delete ml.suave; if (!ml.base) delete ml.base; });
-        return feito;
-      };
-      if (local) Object.defineProperty(el, "malhas", { get: fazer, enumerable: true, configurable: true }); else el.malhas = fazer();
-      if (!el.chave) delete el.chave; if (!el.eixo2d) delete el.eixo2d;
-    });
-    return els;
-  }
-  /* a resposta em forma COMPACTA (milhares de arestas como objetos custariam a desserialização na thread da página) */
-  function empacotarSaida(out, comRgba) {
-    var ids = [], ix = {}, papel = {}, n = out.arestas.length, segs = new Float64Array(n * 4), ia = new Int32Array(n), sil = new Uint8Array(n);
-    var tr = [segs.buffer, ia.buffer, sil.buffer];
-    for (var i = 0; i < n; i++) {
-      var a = out.arestas[i], j = ix[a.id];
-      if (j === undefined) { j = ix[a.id] = ids.length; ids.push(a.id); papel[a.id] = a.papel; }
-      segs[i * 4] = a.seg[0]; segs[i * 4 + 1] = a.seg[1]; segs[i * 4 + 2] = a.seg[2]; segs[i * 4 + 3] = a.seg[3]; ia[i] = j; sil[i] = a.sil ? 1 : 0;
-    }
-    var imagens = out.imagens.map(function (im) {
-      var q = { id: im.id, papel: im.papel, x: im.x, y: im.y, w: im.w, h: im.h, ang: im.ang, W: im.W, H: im.H };
-      /* ⚠ CÓPIA do rgba: o original mora no cache do Worker (transferir o original o deixaria vazio para a próxima vista) */
-      if (comRgba) { q.rgba = new Uint8ClampedArray(im.rgba); tr.push(q.rgba.buffer); }
-      return q;
-    });
-    return { imagens: imagens, ids: ids, papeis: ids.map(function (k) { return papel[k]; }), segs: segs, ia: ia, sil: sil, transfer: tr };
-  }
-  function desempacotarSaida(m) {
-    var arestas = [], n = m.sil ? m.sil.length : 0;
-    for (var i = 0; i < n; i++) arestas.push({ id: m.ids[m.ia[i]], papel: m.papeis[m.ia[i]], seg: [m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3]], sil: m.sil[i] === 1 });
-    return { imagens: m.imagens || [], arestas: arestas };
-  }
-
-  /* ------------------------------------------------------------- lado do WORKER */
-  if (NO_WORKER) {
-    /* ⚠ FILA POR VISTA (16/11/2026): era UM lugar só — o desenho de antemão de outra vista (Bim2D, em segundo plano)
-       tomava o lugar do pedido da vista na tela e a tela esperava. Agora: um pedido por vista (o mais novo dela vale; o
-       anterior volta "descartado") e a vista NA TELA (prio 1) passa na frente do desenho de antemão (prio 0). */
-    var FILA = new Map(), AGENDADO = false, HIST = [], TESTANDO = false;   /* HIST: os últimos pedidos desenhados (MEDIÇÃO) */
-    var proximo = function () { var best = null; FILA.forEach(function (q) { if (!best || (q.prio || 0) > (best.prio || 0) || ((q.prio || 0) === (best.prio || 0) && q.gen > best.gen)) best = q; }); if (best) FILA["delete"](best.vista); return best; };
-    var seguir = function () { if (FILA.size && !AGENDADO) { AGENDADO = true; setTimeout(processar, 0); } };
-    var temPngW = function () { return typeof OffscreenCanvas !== "undefined" && typeof FileReaderSync !== "undefined"; };
-    /* o PNG aqui (OffscreenCanvas + FileReaderSync): a codificação das ~1.000 imagens também sai da thread da página */
-    /* ⚠ o PNG de cada imagem é guardado junto do rgba do cache (WeakMap: sai quando o cache solta a peça) — na edição
-       com 1.447 peças do cache, codificar de novo as 1.450 imagens era o grosso do tempo */
-    var HREF = typeof WeakMap !== "undefined" ? new WeakMap() : null;
-    /* ⚠ PNG POR REFERÊNCIA (16/11/2026, medido na e2e: 6,5 s entre o fim do desenho e a resposta numa edição com 1.447
-       peças do cache). Cada imagem ganha um número (PID, pelo rgba do cache de peça); a página guarda o PNG por número e
-       por vista (AS.png). O que a página JÁ TEM desta vista volta só como `pngRef` (sem PNG nem texto); só as imagens
-       novas são codificadas e mandadas. Os dois lados guardam exatamente o conjunto da ÚLTIMA resposta de cada vista
-       (até PNG_VISTAS vistas, na mesma ordem), então a referência nunca aponta para o que a página soltou. */
-    var PIDS = typeof WeakMap !== "undefined" ? new WeakMap() : null, NPID = 0, ENTREGUE = new Map(), PNG_VISTAS = 8, MED = { blobs: 0, blobMs: 0, guardados: 0, refs: 0 };
-    var pidDe = function (rgba) { var p = PIDS && PIDS.get(rgba); if (!p) { p = ++NPID; if (PIDS) PIDS.set(rgba, p); } return p; };
-    var pngWorker = function (im) {
-      var ja = HREF && HREF.get(im.rgba); if (ja) { MED.guardados++; return Promise.resolve(ja); }
-      var tB = agoraEp(); MED.blobs++;
-      try {
-        var cv = new OffscreenCanvas(im.W, im.H), cx = cv.getContext("2d"), id = cx.createImageData(im.W, im.H); id.data.set(im.rgba); cx.putImageData(id, 0, 0);
-        return cv.convertToBlob({ type: "image/png" }).then(function (b) { var u = new FileReaderSync().readAsDataURL(b); MED.blobMs += agoraEp() - tB; if (HREF && u) HREF.set(im.rgba, u); return u; }, function () { return null; });
-      } catch (e) { return Promise.resolve(null); }
-    };
-    var processar = function () {
-      AGENDADO = false;
-      /* ⚠ o teste do PNG primeiro (e2e 16/11: com o desenho da 1ª planta na frente, o teste media 70–78 s — o tempo do
-         desenho, não o do PNG — e desligava o Worker até com GPU real): a fila espera o teste acabar */
-      if (TESTANDO) { AGENDADO = true; setTimeout(processar, 5); return; }
-      var naFila = []; FILA.forEach(function (q) { naFila.push({ vista: String(q.vista).slice(0, 40), prio: q.prio, gen: q.gen }); });
-      var m = proximo(); if (!m) return;
-      var tIni = agoraEp(), tRend = 0;
-      var t0 = Date.now(), out, ac0 = CACHE.acertos, ar0 = CACHE.arestasReuso, nEl = m.els ? m.els.length : 0;
-      try {
-        if (m.teto) CACHE.TETO_CENA = m.teto;   /* o mesmo teto do retido que a página usaria */
-        var o = m.o || {}; o.faixa = faixaDoPlano(o.faixa);
-        if (!o.faixa) delete o.faixa;
-        out = renderizar(desempacotarEls(m.els), m.B, o); tRend = agoraEp();
-      } catch (e) { self.postMessage({ tipo: "erro", gen: m.gen, mensagem: String(e && e.message || e) }); return; }
-      m.els = null;
-      var semPng = !m.png || !temPngW();
-      var pk = empacotarSaida(out, semPng || m.rgba);
-      MED = { blobs: 0, blobMs: 0, guardados: 0, refs: 0 };
-      /* o que a página já tem desta vista (a última resposta dela): vai por referência */
-      var jaTem = (!semPng && !m.rgba && ENTREGUE.get(m.vista)) || null, pids = out.imagens.map(function (im) { return pidDe(im.rgba); }), aCodificar = [];
-      out.imagens.forEach(function (im, i) { pk.imagens[i].pid = pids[i]; if (jaTem && jaTem.has(pids[i])) { pk.imagens[i].pngRef = pids[i]; MED.refs++; } else aCodificar.push(i); });
-      if (!semPng && !m.rgba) { ENTREGUE["delete"](m.vista); ENTREGUE.set(m.vista, new Set(pids)); while (ENTREGUE.size > PNG_VISTAS) ENTREGUE["delete"](ENTREGUE.keys().next().value); }
-      var fim = function (hrefs) {
-        if (hrefs) for (var i = 0; i < hrefs.length; i++) if (hrefs[i]) pk.imagens[aCodificar[i]].href = hrefs[i];
-        self.postMessage({ tipo: "pronto", gen: m.gen, imagens: pk.imagens, ids: pk.ids, papeis: pk.papeis, segs: pk.segs, ia: pk.ia, sil: pk.sil, ms: Date.now() - t0, vista: m.vista, etapas: { png: { codificados: MED.blobs, msCodificar: Math.round(MED.blobMs), msEtapa: Math.round(agoraEp() - tRend), jaGuardados: MED.guardados, porReferencia: MED.refs }, recebido: m._tRec, inicio: tIni, desenhado: tRend, fim: agoraEp(), filaAoComecar: naFila, prio: m.prio, aparar: CACHE.ultimoAparar, cacheSize: CACHE.size, antes: HIST.slice() }, cacheBytes: CACHE.bytes, acertos: CACHE.acertos - ac0, arestasReuso: CACHE.arestasReuso - ar0, n: nEl }, pk.transfer);
-      };
-      HIST.push({ vista: String(m.vista).slice(0, 40), gen: m.gen, prio: m.prio, inicio: tIni, fim: agoraEp(), n: nEl, acertos: CACHE.acertos - ac0 }); if (HIST.length > 6) HIST.shift();
-      var fim0 = fim; fim = function (h) { fim0(h); seguir(); };
-      if (semPng) fim(null);
-      else Promise.all(aCodificar.map(function (i) { return pngWorker(out.imagens[i]); })).then(fim, function () { fim(null); });
-    };
-    self.onmessage = function (ev) {
-      var m = ev.data || {};
-      m._tRec = agoraEp();
-      if (m.tipo === "limpar") { CACHE.clear(); CACHE.bytes = 0; return; }
-      if (m.tipo === "limparGeo") { GEO.clear(); return; }
-      if (m.tipo === "pngReset") { ENTREGUE.clear(); return; }
-      /* o teste rápido do PNG (1 imagem 256×256): a página decide se vale o Worker (ver QUEDA PARA O SÍNCRONO) */
-      if (m.tipo === "testePng") {
-        if (!temPngW()) { self.postMessage({ tipo: "testePng", ms: -1 }); return; }
-        TESTANDO = true;
-        var W0 = 256, ti = agoraEp(), px = new Uint8ClampedArray(W0 * W0 * 4);
-        for (var ip = 0; ip < px.length; ip += 4) { px[ip] = ip & 255; px[ip + 1] = (ip >> 8) & 255; px[ip + 2] = 128; px[ip + 3] = 255; }
-        try {
-          var cvT = new OffscreenCanvas(W0, W0), cxT = cvT.getContext("2d"), idT = cxT.createImageData(W0, W0); idT.data.set(px); cxT.putImageData(idT, 0, 0);
-          cvT.convertToBlob({ type: "image/png" }).then(function (b) { new FileReaderSync().readAsDataURL(b); TESTANDO = false; self.postMessage({ tipo: "testePng", ms: agoraEp() - ti }); }, function () { TESTANDO = false; self.postMessage({ tipo: "testePng", ms: 1e9 }); });
-        } catch (eT) { TESTANDO = false; self.postMessage({ tipo: "testePng", ms: 1e9 }); }
-        return;
-      }
-      /* ⚠ a geometria entra JÁ (antes da fila): um pedido descartado não pode levar junto a geometria que só ele trouxe */
-      if (m.geos) { for (var ig = 0; ig < m.geos.length; ig++) GEO.set(m.geos[ig].g, m.geos[ig]); m.geos = null; }
-      if (m.tipo !== "renderizar") return;
-      var velho = FILA.get(m.vista);
-      if (velho) self.postMessage({ tipo: "descartado", gen: velho.gen });   /* um pedido mais novo DESTA vista chegou antes de começar */
-      FILA.set(m.vista, m);
-      /* ⚠ não desenha dentro do onmessage: os pedidos que já estão na fila de mensagens entram antes (fica só o último) */
-      seguir();
-    };
-  }
-
-  /* ------------------------------------------------------------- lado da PÁGINA */
-  var AS = { png: new Map(), geo: new Map(), TETO_GEO: 192 * 1048576, w: null, falhou: false, gen: 0, voo: {}, ultimaGen: {}, prontos: new Map(), porVista: new Map(), MAX: 2, motivo: "" };
-  function urlWorker() {
-    var v = ""; try { v = (global.CONFIG && global.CONFIG.versao) || ""; } catch (e) { v = ""; }
-    return "js/biminstsombra.js" + (v ? "?v=" + encodeURIComponent(v) : "");
-  }
-  function avisar(assin) { var f = API.aoPronto; if (typeof f === "function") { try { f(assin); } catch (e) {} } }
-  function falhar(motivo) {
-    AS.falhou = true; AS.motivo = motivo || "erro";
-    try { if (AS.w) AS.w.terminate(); } catch (e) {}
-    AS.w = null; AS.geo.clear(); AS.png.clear();
-    var tinha = Object.keys(AS.voo).length; AS.voo = {};
-    /* quem esperava refaz a vista — agora no caminho síncrono (assincrona() = false) */
-    if (tinha) avisar(null);
-  }
-  /* o PNG por número da última resposta de cada vista (ver PNG POR REFERÊNCIA no lado do Worker) */
-  function resolverPng(m) {
-    var ant = AS.png.get(m.vista) || null, novo = new Map(), ok = true;
-    (m.imagens || []).forEach(function (im) {
-      if (im.pngRef != null) { var h = ant && ant.get(im.pngRef); if (h) im.href = h; else ok = false; delete im.pngRef; }
-      if (im.pid != null && im.href) novo.set(im.pid, im.href);
-    });
-    if (!ok) { AS.png.clear(); return false; }
-    if (novo.size) { AS.png["delete"](m.vista); AS.png.set(m.vista, novo); while (AS.png.size > 8) AS.png["delete"](AS.png.keys().next().value); }
-    return true;
-  }
-  function guardarPronto(assin, vista, r) {
-    AS.prontos["delete"](assin); AS.prontos.set(assin, r);
-    while (AS.prontos.size > AS.MAX) AS.prontos["delete"](AS.prontos.keys().next().value);
-    AS.porVista["delete"](vista); AS.porVista.set(vista, r);
-    while (AS.porVista.size > AS.MAX) AS.porVista["delete"](AS.porVista.keys().next().value);
-    API.geracaoPronta++;
-  }
-  function obterWorker() {
-    if (AS.falhou) return null;
-    if (AS.w) return AS.w;
-    var w = null;
-    try {
-      if (typeof API.criarWorker === "function") w = API.criarWorker();
-      else if (typeof Worker !== "undefined" && typeof document !== "undefined" && typeof location !== "undefined" && /^https?:$/.test(location.protocol)) w = new Worker(urlWorker());
-    } catch (e) { w = null; }
-    if (!w) { AS.falhou = true; AS.motivo = "sem processo paralelo (Worker) neste navegador/endereço"; return null; }
-    w.onmessage = function (ev) {
-      var tRecP = agoraEp(), m = ev.data || {}, p = AS.voo[m.gen];
-      API.respostas = (API.respostas || []).slice(-9); API.respostas.push({ tipo: m.tipo, gen: m.gen, recebidoPagina: tRecP, etapas: m.etapas || null, ms: m.ms, acertos: m.acertos, n: m.n, valia: !!p });
-      /* ⚠ ATÉ 3 TENTATIVAS (29/11/2026): com o PC ocupado (Revit, outro programa) UM teste lento — 299 ms medidos com GPU real —
-         desligava o Worker a sessão inteira, e toda edição da planta Alto ia para a thread da página (4 a 6 s por Delete na Casa 487).
-         Vale o MELHOR de 3 testes, 2 s entre eles; o navegador sem aceleração (8 a 14 s por PNG) continua reprovando. */
-      if (m.tipo === "testePng" && m.ms > API.LIMITE_TESTE_PNG_MS && (API._testesPng = (API._testesPng || 0) + 1) < 3) {
-        API.testePngMs = API.testePngMs == null ? m.ms : Math.min(API.testePngMs, m.ms);
-        setTimeout(function () { try { if (AS.w === w) w.postMessage({ tipo: "testePng" }); } catch (eT) {} }, 2000);
-        return;
-      }
-      if (m.tipo === "testePng") { API.testePngMs = API.testePngMs == null ? m.ms : Math.min(API.testePngMs, m.ms); if (m.ms > API.LIMITE_TESTE_PNG_MS) desligar("o teste do PNG no processo paralelo levou " + Math.round(m.ms) + " ms (limite " + API.LIMITE_TESTE_PNG_MS + " ms: navegador sem aceleração de vídeo)"); return; }
-      if (m.tipo === "pronto" && m.vista != null && !resolverPng(m)) { falhar("o PNG guardado de uma peça não estava na página"); return; }
-      if (!p) return;
-      delete AS.voo[m.gen];
-      if (m.tipo === "descartado") return;
-      if (m.tipo === "erro") { falhar("o processo paralelo falhou: " + m.mensagem); return; }
-      if (m.tipo !== "pronto") return;
-      var r = desempacotarSaida(m); r.ms = m.ms; r.gen = m.gen; r.assin = p.assin; r.cacheBytes = m.cacheBytes; API.ultimoWorker = { ms: m.ms, n: m.n, acertos: m.acertos, arestasReuso: m.arestasReuso, cacheMB: Math.round((m.cacheBytes || 0) / 1048576) };
-      guardarPronto(p.assin, p.vista, r);
-      /* geração velha (a vista já foi pedida de novo): fica guardada, mas só a mais nova avisa */
-      if (m.gen === AS.ultimaGen[p.vista]) avisar(p.assin);
-      /* a resposta vale (o desenho é o mesmo); se o PNG dela foi lento, as próximas vão pelo síncrono */
-      var pg = m.etapas && m.etapas.png;
-      /* ⚠ a etapa inteira (1,5 s) só conta em resposta de EDIÇÃO (até 50 PNGs): a 1ª planta codifica ~1.450 de uma vez e passa
-         de 1,5 s até com GPU real (e2e com tela 16/11 desligou o Worker logo depois da 1ª planta); a média por imagem vale sempre */
-      /* ⚠ a média por imagem é a etapa de RELÓGIO ÷ codificados: os convertToBlob correm juntos, e a soma das latências
-         (msCodificar) dava 1.488 ms "por imagem" numa 1ª planta de 1.450 PNGs em 3 s com GPU real (e2e 16/11) */
-      var lentaPng = !!(pg && pg.codificados > 0 && (pg.msEtapa / pg.codificados > API.LIMITE_PNG_MS_IMAGEM || (pg.codificados <= 50 && pg.msEtapa > API.LIMITE_PNG_MS_ETAPA)));
-      API._lentasSeguidas = lentaPng ? (API._lentasSeguidas || 0) + 1 : 0;   /* 29/11/2026: só DUAS respostas lentas seguidas desligam (um pico do PC não) */
-      if (lentaPng && API._lentasSeguidas >= 2)
-        desligar("o PNG no processo paralelo ficou lento: " + Math.round(pg.msEtapa / pg.codificados) + " ms por imagem (limite " + API.LIMITE_PNG_MS_IMAGEM + "), etapa de " + pg.msEtapa + " ms (limite " + API.LIMITE_PNG_MS_ETAPA + ")");
-    };
-    w.onerror = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); falhar("o processo paralelo falhou (" + ((ev && ev.message) || "erro") + ")"); };
-    AS.w = w;
-    try { w.postMessage({ tipo: "testePng" }); } catch (eTP) {}
-    return w;
-  }
-  /* ⚠ QUEDA PARA O SÍNCRONO (16/11/2026, decisão da coordenação). Medido: no navegador SEM aceleração de vídeo (Chrome sem
-     tela, swiftshader) cada convertToBlob do OffscreenCanvas levou de 8 a 14 s com o PC carregado — a edição no Worker
-     ficava pior que a síncrona; com GPU real, 56 ms para 5 imagens. Então: um teste de 1 imagem 256×256 ao abrir o
-     Worker (> LIMITE_TESTE_PNG_MS → nem começa), e cada resposta conferida (média por imagem > LIMITE_PNG_MS_IMAGEM ou a
-     etapa > LIMITE_PNG_MS_ETAPA). Passou: o Worker é DESLIGADO para a sessão — assincrona() = false, motivoSinc() diz
-     por quê, e as vistas e edições seguintes vão pelo caminho síncrono (o de sempre, a mesma saída). */
-  function desligar(motivo) {
-    if (AS.falhou) return;
-    try { if (global.console && console.warn) console.warn("[HidSombra] planta das instalações de volta ao caminho síncrono: " + motivo); } catch (e) {}
-    API.desligadoPor = motivo;
-    falhar(motivo);
-  }
-  /* a assinatura de um pedido (sem as malhas): a vista EXATA + a resolução + a faixa + as chaves dos elementos */
-  function assinaturaVista(B, o) {
-    var fx = o.faixa || null;
-    return [B.O, B.r, B.up, B.dir].join("|") + "|" + (o.ppm || 1500) + "|" + (fx ? (fx.plano ? fx.plano.join(",") : "f") + ":" + fx.lo + "," + fx.hi : "");
-  }
-  function assinatura(chaves, B, o) { return assinaturaVista(B, o) + "#" + chaves.join(";"); }
-  /* a página pode usar o Worker agora? */
-  function assincrona() { return !AS.falhou && !!obterWorker(); }
-  function pronto(assin) { return AS.prontos.get(assin) || null; }
-  /* o último resultado pronto desta vista (de uma edição anterior): fica na tela enquanto a nova desenha */
-  function ultimoDaVista(B, o) { return AS.porVista.get(assinaturaVista(B, o)) || null; }
-  function emVoo(assin) { for (var k in AS.voo) if (AS.voo[k].assin === assin) return true; return false; }
-  /* pede ao Worker. `materializar()` devolve os elementos com as malhas — só é chamada quando o pedido de fato sai */
-  function pedir(assin, B, o, materializar, opc) {
-    opc = opc || {};
-    if (emVoo(assin)) return true;
-    var w = obterWorker(); if (!w) return false;
-    var vista = assinaturaVista(B, o), gen = ++AS.gen, pk;   /* gen sobe antes: a medição (ultimoPedido) o leva */
-    /* a geometria guardada no Worker passou do teto: ele esquece tudo e as deste pedido vão de novo */
-    var gb = 0; AS.geo.forEach(function (v) { gb += v; });
-    if (gb > AS.TETO_GEO) { try { w.postMessage({ tipo: "limparGeo" }); } catch (eL) {} AS.geo.clear(); }
-    var tMat = agoraEp();
-    try { pk = empacotarPedido(materializar(true), AS.geo); } catch (e) { return false; }
-    var bytesTr = 0; pk.transfer.forEach(function (b) { bytesTr += b.byteLength; });
-    API.ultimoPedido = { gen: gen, materializar: tMat, postado: agoraEp(), elementos: pk.els.length, geometriasEnviadas: pk.geos.length, bytesTransferidos: bytesTr, geometriasNoWorker: AS.geo.size, prio: API.prioAgora === 0 ? 0 : 1 };
-    var fx = o.faixa ? { plano: o.faixa.plano, lo: o.faixa.lo, hi: o.faixa.hi } : null;
-    AS.voo[gen] = { assin: assin, vista: vista }; AS.ultimaGen[vista] = gen;
-    try {
-      w.postMessage({ tipo: "renderizar", gen: gen, vista: vista, prio: API.prioAgora === 0 ? 0 : 1, geos: pk.geos, els: pk.els, B: B, o: { ppm: o.ppm, ppmTubo: o.ppmTubo, arestas: o.arestas, faixa: fx }, teto: TETO_CENA_BYTES,
-                      png: opc.png !== false, rgba: !!opc.rgba }, pk.transfer);
-    } catch (e2) { delete AS.voo[gen]; falhar("não consegui mandar a vista ao processo paralelo: " + (e2 && e2.message || e2)); return false; }
-    return true;
-  }
-  function desenhando() { return Object.keys(AS.voo).length; }
-  function reiniciarAssinc() {
-    try { if (AS.w) AS.w.terminate(); } catch (e) {}
-    AS.w = null; AS.falhou = false; AS.motivo = ""; AS.voo = {}; AS.geo.clear(); AS.png.clear(); AS.ultimaGen = {}; AS.prontos.clear(); AS.porVista.clear();
-  }
-
-  var API = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: CACHE, TETO_PX: TETO_PX, TETO_CACHE_BYTES: TETO_CACHE_BYTES, TETO_CENA_BYTES: TETO_CENA_BYTES, renderizar: renderizar, renderElemento: renderElemento, vetor: vetor, malhaNaCaixa: malhaNaCaixa, malhaMundo: malhaMundo, agoraEp: agoraEp, corBase: corBase, pngDe: pngDe, recortarTri: recortarTri, NEUTRO: NEUTRO, SS: SS,
-    /* C3: o Worker (ver "A PLANTA FORA DA THREAD PRINCIPAL") */
-    assincrona: assincrona, pedir: pedir, pronto: pronto, ultimoDaVista: ultimoDaVista, assinatura: assinatura, desenhando: desenhando,
-    reiniciarAssinc: reiniciarAssinc, geracaoPronta: 0, aoPronto: null, criarWorker: null, _as: AS,
-    _proto: { empacotarPedido: empacotarPedido, desempacotarEls: desempacotarEls, empacotarSaida: empacotarSaida, desempacotarSaida: desempacotarSaida, faixaDoPlano: faixaDoPlano } };
-  API.motivoSinc = function () { return AS.motivo; };
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
-  global.HidSombra = API;
+/*RA:569fa0ef90ae3d4ed1b679b07a06d035:9937b9467865bf4c77d67ca3ca873ea0*/
+(function (a) {
+"use strict";
+var b = { tubo: [0.95, 0.95, 0.95], conexao: [0.58, 0.58, 0.58], peca: [0.78, 0.78, 0.78], acessorio: [0.58, 0.58, 0.58] };
+var c = [0.16, 0.16, 0.16];
+var d = 2;
+var e = 30;
+var f = 38;
+var g = 6e6;
+var h = 128 * 1048576;
+var i = { n: 0, NB: null, MI: null, RGB: null, borda: null };
+function j(Ia) {
+if (i.n < Ia) { i.n = Ia; i.NB = new Float32Array(Ia * 3); i.MI = new Uint16Array(Ia); i.RGB = new Float32Array(Ia * 3); i.borda = new Uint8Array(Ia); }
+return i;
+}
+function k() { i.n = 0; i.NB = i.MI = i.RGB = i.borda = null; }
+function l(Ia, Ja) { return Ia[0] * Ja[0] + Ia[1] * Ja[1] + Ia[2] * Ja[2]; }
+function m(Ia, Ja) { return [Ia[0] - Ja[0], Ia[1] - Ja[1], Ia[2] - Ja[2]]; }
+function n(Ia, Ja) { return [Ia[1] * Ja[2] - Ia[2] * Ja[1], Ia[2] * Ja[0] - Ia[0] * Ja[2], Ia[0] * Ja[1] - Ia[1] * Ja[0]]; }
+function o(Ia) { var Ja = Math.sqrt(l(Ia, Ia)) || 1; return [Ia[0] / Ja, Ia[1] / Ja, Ia[2] / Ja]; }
+function p(Ia) { return 0.2126 * Ia[0] + 0.7152 * Ia[1] + 0.0722 * Ia[2]; }
+function q(Ia, Ja, Ka, La) {
+var Ma = b[Ia] || b.peca;
+if (Ka === "sistema" && Ia === "tubo" && La) {
+var Na = Math.max(La[0], La[1], La[2], 0.01), Oa = La.slice(0, 3).map(function (Qa) { return Math.min(1, Qa * 0.80 / Na); }); Oa.suave = true; return Oa;
+}
+if (Ja && p(Ja) < 0.15) { var Pa = Math.max(0.12, p(Ja)); return [Pa, Pa, Pa]; }
+return Ma.slice();
+}
+function r(Ia, Ja, Ka, La, Ma) {
+var Na = [0, 1, 2].map(function (Ra) { return { p: Ia[Ra], n: Ja[Ra], f: Ka(Ia[Ra]) }; });
+function Oa(Ra, Sa, Ta) {
+var Ua = [];
+for (var Va = 0; Va < Ra.length; Va++) {
+var Wa = Ra[Va], Xa = Ra[(Va + 1) % Ra.length], Ya = Sa(Wa.f), Za = Sa(Xa.f);
+if (Ya) Ua.push(Wa);
+if (Ya !== Za) {
+var _a = (Ta - Wa.f) / (Xa.f - Wa.f);
+Ua.push({ p: [Wa.p[0] + (Xa.p[0] - Wa.p[0]) * _a, Wa.p[1] + (Xa.p[1] - Wa.p[1]) * _a, Wa.p[2] + (Xa.p[2] - Wa.p[2]) * _a],
+n: [Wa.n[0] + (Xa.n[0] - Wa.n[0]) * _a, Wa.n[1] + (Xa.n[1] - Wa.n[1]) * _a, Wa.n[2] + (Xa.n[2] - Wa.n[2]) * _a], f: Ta });
+}
+}
+return Ua;
+}
+if (La != null) Na = Oa(Na, function (Ra) { return Ra >= La; }, La);
+if (Na.length >= 3 && Ma != null) Na = Oa(Na, function (Ra) { return Ra <= Ma; }, Ma);
+var Pa = [];
+for (var Qa = 1; Qa + 1 < Na.length; Qa++) Pa.push([Na[0], Na[Qa], Na[Qa + 1]]);
+return Pa;
+}
+function s(Ia, Ja, Ka) {
+var La = Ka.faixa && Ka.faixa.f, Ma = Ka.faixa ? Ka.faixa.lo : null, Na = Ka.faixa ? Ka.faixa.hi : null, Oa = [];
+Ia.malhas.forEach(function (Pa, Qa) {
+var Ra = Pa.pos, Sa = Pa.nrm, Ta = Pa.idx;
+for (var Ua = 0; Ua + 2 < Ta.length; Ua += 3) {
+var Va = [], Wa = [];
+for (var Xa = 0; Xa < 3; Xa++) { var Ya = Ta[Ua + Xa]; Va.push([Ra[3 * Ya], Ra[3 * Ya + 1], Ra[3 * Ya + 2]]); Wa.push(Sa ? [Sa[3 * Ya], Sa[3 * Ya + 1], Sa[3 * Ya + 2]] : null); }
+if (!Wa[0]) { var Za = o(n(m(Va[1], Va[0]), m(Va[2], Va[0]))); Wa = [Za, Za, Za]; }
+if (La) {
+var _a = La(Va[0]), $a = La(Va[1]), ab = La(Va[2]);
+if ((Ma != null && _a < Ma && $a < Ma && ab < Ma) || (Na != null && _a > Na && $a > Na && ab > Na)) continue;
+if ((Ma == null || (_a >= Ma && $a >= Ma && ab >= Ma)) && (Na == null || (_a <= Na && $a <= Na && ab <= Na))) { Oa.push({ P: Va, N: Wa, m: Qa }); continue; }
+r(Va, Wa, La, Ma, Na).forEach(function (bb) { Oa.push({ P: [bb[0].p, bb[1].p, bb[2].p], N: [bb[0].n, bb[1].n, bb[2].n], m: Qa }); });
+} else Oa.push({ P: Va, N: Wa, m: Qa });
+}
+});
+return Oa;
+}
+function t(Ia, Ja, Ka) {
+var La = Ia.papel === "louca";
+var Ma = s(Ia, Ja, La ? {} : Ka); if (!Ma.length) return null;
+var Na = Ia.papel === "tubo" ? Math.min(Ka.ppm, Ka.ppmTubo || 600) : Ka.ppm;
+var Oa = Na * d, Pa = [-Ja.dir[0], -Ja.dir[1], -Ja.dir[2]];
+var Qa = Ia.eixo2d && Math.hypot(Ia.eixo2d[0], Ia.eixo2d[1]) > 1e-9 ? Ia.eixo2d : [1, 0], Ra = Math.hypot(Qa[0], Qa[1]), Sa = Qa[0] / Ra, Ta = Qa[1] / Ra;
+function Ua(Mc) { var Nc = m(Mc, Ja.O), Oc = l(Nc, Ja.r), Pc = -l(Nc, Ja.up); return [Oc * Sa + Pc * Ta, -Oc * Ta + Pc * Sa, l(Nc, Ja.dir)]; }
+var Va = Ma.map(function (Mc) { return { S: Mc.P.map(Ua), N: Mc.N, m: Mc.m, P: Mc.P }; });
+var Wa = Infinity, Xa = Infinity, Ya = -Infinity, Za = -Infinity;
+Va.forEach(function (Mc) { Mc.S.forEach(function (Nc) { if (Nc[0] < Wa) Wa = Nc[0]; if (Nc[0] > Ya) Ya = Nc[0]; if (Nc[1] < Xa) Xa = Nc[1]; if (Nc[1] > Za) Za = Nc[1]; }); });
+var _a = 2 / Na; Wa -= _a; Xa -= _a; Ya += _a; Za += _a;
+var $a = Math.max(2, Math.ceil((Ya - Wa) * Na)) * d, ab = Math.max(2, Math.ceil((Za - Xa) * Na)) * d;
+if ($a * ab > g) { var bb = Math.sqrt(g / ($a * ab)); $a = Math.max(2, Math.floor($a * bb)); ab = Math.max(2, Math.floor(ab * bb)); Oa = Math.min($a / (Ya - Wa), ab / (Za - Xa)); }
+var cb = new Float32Array($a * ab).fill(Infinity), db = j($a * ab), eb = db.NB, fb = db.MI;
+var gb = Ia.malhas.map(function (Mc) { return Mc.base || b.peca; });
+var hb = Pa[0], ib = Pa[1], jb = Pa[2];
+for (var kb = 0; kb < Va.length; kb++) {
+var lb = Va[kb], mb = lb.m;
+var nb = (lb.S[0][0] - Wa) * Oa, ob = (lb.S[0][1] - Xa) * Oa, pb = lb.S[0][2];
+var qb = (lb.S[1][0] - Wa) * Oa, rb = (lb.S[1][1] - Xa) * Oa, sb = lb.S[1][2];
+var tb = (lb.S[2][0] - Wa) * Oa, ub = (lb.S[2][1] - Xa) * Oa, vb = lb.S[2][2];
+var wb = (qb - nb) * (ub - ob) - (rb - ob) * (tb - nb);
+if (Math.abs(wb) < 1e-12) continue;
+var xb = lb.N[0], yb = lb.N[1], zb = lb.N[2];
+var Ab = Math.max(0, Math.floor(Math.min(nb, qb, tb))), Bb = Math.min($a - 1, Math.ceil(Math.max(nb, qb, tb)));
+var Cb = Math.max(0, Math.floor(Math.min(ob, rb, ub))), Db = Math.min(ab - 1, Math.ceil(Math.max(ob, rb, ub)));
+for (var Eb = Cb; Eb <= Db; Eb++) {
+var Fb = Eb + 0.5;
+for (var Gb = Ab; Gb <= Bb; Gb++) {
+var Hb = Gb + 0.5;
+var Ib = ((qb - Hb) * (ub - Fb) - (rb - Fb) * (tb - Hb)) / wb, Jb = ((tb - Hb) * (ob - Fb) - (ub - Fb) * (nb - Hb)) / wb, Kb = 1 - Ib - Jb;
+if (Ib < -1e-6 || Jb < -1e-6 || Kb < -1e-6) continue;
+var Lb = Ib * pb + Jb * sb + Kb * vb, Mb = Eb * $a + Gb;
+if (Lb >= cb[Mb]) continue;
+cb[Mb] = Lb;
+var Nb = Ib * xb[0] + Jb * yb[0] + Kb * zb[0], Ob = Ib * xb[1] + Jb * yb[1] + Kb * zb[1], Pb = Ib * xb[2] + Jb * yb[2] + Kb * zb[2];
+var Qb = Math.sqrt(Nb * Nb + Ob * Ob + Pb * Pb) || 1;
+Nb = Nb / Qb; Ob = Ob / Qb; Pb = Pb / Qb;
+if (Nb * hb + Ob * ib + Pb * jb < 0) { Nb = -Nb; Ob = -Ob; Pb = -Pb; }
+eb[3 * Mb] = Nb; eb[3 * Mb + 1] = Ob; eb[3 * Mb + 2] = Pb;
+fb[Mb] = mb;
+}
+}
+}
+var Rb = o([Pa[0] + 0.42 * Ja.up[0] - 0.30 * Ja.r[0], Pa[1] + 0.42 * Ja.up[1] - 0.30 * Ja.r[1], Pa[2] + 0.42 * Ja.up[2] - 0.30 * Ja.r[2]]);
+var Sb = o([Rb[0] + Pa[0], Rb[1] + Pa[1], Rb[2] + Pa[2]]);
+var Tb = db.RGB, Ub = new Uint8Array($a * ab);
+var Vb = Math.max(0.0015, 1.5 / Oa);
+var Wb = Rb[0], Xb = Rb[1], Yb = Rb[2], Zb = Sb[0], _b = Sb[1], $b = Sb[2];
+for (var Mb = 0; Mb < $a * ab; Mb++) {
+if (cb[Mb] === Infinity) continue;
+Ub[Mb] = 1;
+var ac = eb[3 * Mb], bc = eb[3 * Mb + 1], cc = eb[3 * Mb + 2], dc = gb[fb[Mb]], ec = !!dc.suave;
+var fc = Math.max(0, ac * Wb + bc * Xb + cc * Yb), gc = Math.pow(Math.max(0, ac * Zb + bc * _b + cc * $b), 28);
+var hc = ec ? 0.80 + 0.22 * fc : 0.34 + 0.72 * fc;
+for (var ic = 0; ic < 3; ic++) Tb[3 * Mb + ic] = La ? 1 : Math.min(1, Math.fround(dc[ic]) * hc + (ec ? 0.03 : 0.10) * gc);
+}
+var jc = Math.cos(f * Math.PI / 180), kc = db.borda;
+kc.fill(0, 0, $a * ab);
+var lc = [1, -1, 0, 0], mc = [0, 0, 1, -1];
+for (var nc = 0; nc < ab; nc++) for (var oc = 0; oc < $a; oc++) {
+var pc = nc * $a + oc; if (!Ub[pc]) continue;
+for (var qc = 0; qc < 4; qc++) {
+var rc = oc + lc[qc], sc = nc + mc[qc];
+if (rc < 0 || sc < 0 || rc >= $a || sc >= ab) { kc[pc] = 1; break; }
+var tc = sc * $a + rc;
+if (!Ub[tc]) { kc[pc] = 1; break; }
+if (cb[tc] < cb[pc] - Vb) { kc[pc] = 1; break; }
+if (eb[3 * pc] * eb[3 * tc] + eb[3 * pc + 1] * eb[3 * tc + 1] + eb[3 * pc + 2] * eb[3 * tc + 2] < jc && cb[tc] <= cb[pc]) { kc[pc] = 1; break; }
+}
+}
+for (Mb = 0; Mb < $a * ab; Mb++) if (kc[Mb] && !La) for (ic = 0; ic < 3; ic++) Tb[3 * Mb + ic] = Tb[3 * Mb + ic] * 0.15 + c[ic] * 0.85;
+var uc = $a / d | 0, vc = ab / d | 0, wc = new Uint8ClampedArray(uc * vc * 4);
+for (var xc = 0; xc < vc; xc++) for (var yc = 0; yc < uc; yc++) {
+var zc = 0, Ac = 0, Bc = 0, Cc = 0;
+for (var Dc = 0; Dc < d; Dc++) for (var Ec = 0; Ec < d; Ec++) { var Fc = (xc * d + Dc) * $a + yc * d + Ec; if (Ub[Fc]) { zc += Tb[3 * Fc]; Ac += Tb[3 * Fc + 1]; Bc += Tb[3 * Fc + 2]; Cc++; } }
+var Gc = (xc * uc + yc) * 4;
+if (Cc) { wc[Gc] = zc / Cc * 255; wc[Gc + 1] = Ac / Cc * 255; wc[Gc + 2] = Bc / Cc * 255; wc[Gc + 3] = Cc / (d * d) * 255; }
+}
+var Hc = new Float64Array(Va.length * 9), Ic = Math.min.apply(null, Va.map(function (Mc) { return Math.min(Mc.S[0][2], Mc.S[1][2], Mc.S[2][2]); }));
+for (var Jc = 0; Jc < Va.length; Jc++) for (var Kc = 0; Kc < 3; Kc++) { var Lc = Va[Jc].P[Kc]; Hc[Jc * 9 + Kc * 3] = Lc[0]; Hc[Jc * 9 + Kc * 3 + 1] = Lc[1]; Hc[Jc * 9 + Kc * 3 + 2] = Lc[2]; }
+D++;
+return { _n: D, id: Ia.id, papel: Ia.papel, x: Wa, y: Xa, w: uc * d / Oa, h: vc * d / Oa, ang: Math.atan2(Ta, Sa) * 180 / Math.PI, W: uc, H: vc, rgba: wc,
+_B: Ja, _o: Ka, _Z: cb, _W: $a, _H: ab, _ppm: Oa, _x0: Wa, _y0: Xa, _ca: Sa, _sa: Ta, _TP: Hc, _min: Ic };
+}
+var u = [0, 0, 0];
+function v(Ia, Ja, Ka, La) {
+var Ma = Ia._B, Na = Ma.O, Oa = Ma.r, Pa = Ma.up, Qa = Ma.dir;
+var Ra = Ja - Na[0], Sa = Ka - Na[1], Ta = La - Na[2];
+var Ua = Ra * Oa[0] + Sa * Oa[1] + Ta * Oa[2], Va = -(Ra * Pa[0] + Sa * Pa[1] + Ta * Pa[2]);
+u[0] = Ua * Ia._ca + Va * Ia._sa; u[1] = -Ua * Ia._sa + Va * Ia._ca; u[2] = Ra * Qa[0] + Sa * Qa[1] + Ta * Qa[2];
+}
+var w = 1e-3;
+function x(Ia) {
+if (Ia._gx0 != null) return;
+var Ja = Ia._x0, Ka = Ia._y0, La = Ia._x0 + Ia._W / Ia._ppm, Ma = Ia._y0 + Ia._H / Ia._ppm, Na = Ia._ca, Oa = Ia._sa;
+var Pa = Infinity, Qa = -Infinity, Ra = Infinity, Sa = -Infinity;
+for (var Ta = 0; Ta < 4; Ta++) {
+var Ua = (Ta & 1) ? La : Ja, Va = (Ta & 2) ? Ma : Ka, Wa = Ua * Na - Va * Oa, Xa = Ua * Oa + Va * Na;
+if (Wa < Pa) Pa = Wa; if (Wa > Qa) Qa = Wa; if (Xa < Ra) Ra = Xa; if (Xa > Sa) Sa = Xa;
+}
+Ia._gx0 = Pa - w; Ia._gx1 = Qa + w; Ia._gy0 = Ra - w; Ia._gy1 = Sa + w;
+}
+function y(Ia, Ja) {
+var Ka = -Ja.dir[0], La = -Ja.dir[1], Ma = -Ja.dir[2];
+if (Ia._FE && Ia._feV[0] === Ka && Ia._feV[1] === La && Ia._feV[2] === Ma) return Ia;
+var Na = Ia._TP, Oa = Na.length / 9, Pa = 1e5, Qa = Math.cos(e * Math.PI / 180);
+var Ra = new Float64Array(Oa * 3), Sa = new Float64Array(Oa), Ta = [];
+var Ua = new Map(), Va = 0, Wa = new Map(), Xa = new Int32Array(Oa * 3);
+for (var Ya = 0; Ya < Oa * 3; Ya++) {
+var Za = Math.round(Na[Ya * 3] * Pa), _a = Math.round(Na[Ya * 3 + 1] * Pa), $a = Math.round(Na[Ya * 3 + 2] * Pa);
+var ab = Ua.get(Za); if (!ab) { ab = new Map(); Ua.set(Za, ab); }
+var bb = ab.get(_a); if (!bb) { bb = new Map(); ab.set(_a, bb); }
+var cb = bb.get($a); if (cb === undefined) { cb = Va++; bb.set($a, cb); }
+Xa[Ya] = cb;
+}
+for (var db = 0; db < Oa; db++) {
+var eb = db * 9;
+var fb = Na[eb + 3] - Na[eb], gb = Na[eb + 4] - Na[eb + 1], hb = Na[eb + 5] - Na[eb + 2];
+var ib = Na[eb + 6] - Na[eb], jb = Na[eb + 7] - Na[eb + 1], kb = Na[eb + 8] - Na[eb + 2];
+var lb = gb * kb - hb * jb, mb = hb * ib - fb * kb, nb = fb * jb - gb * ib, ob = Math.sqrt(lb * lb + mb * mb + nb * nb) || 1;
+var pb = lb / ob, qb = mb / ob, rb = nb / ob;
+Ra[db * 3] = pb; Ra[db * 3 + 1] = qb; Ra[db * 3 + 2] = rb; Sa[db] = pb * Ka + qb * La + rb * Ma;
+for (var sb = 0; sb < 3; sb++) {
+var tb = db * 3 + sb, ub = db * 3 + (sb + 1) % 3, vb = Xa[tb], wb = Xa[ub]; if (vb === wb) continue;
+var xb = vb < wb ? vb * Oa * 3 + wb : wb * Oa * 3 + vb, yb = Wa.get(xb);
+if (!yb) { yb = { oa: tb * 3, ob: ub * 3, n: 0, f0: 0, f1: 0 }; Wa.set(xb, yb); Ta.push(yb); }
+if (yb.n === 0) yb.f0 = db; else if (yb.n === 1) yb.f1 = db;
+yb.n++;
+}
+}
+var zb = [], Ab = [], Bb = 1e-4;
+for (var Cb = 0; Cb < Ta.length; Cb++) {
+var Db = Ta[Cb], Eb = false, Fb = false;
+if (Db.n === 1) { Eb = true; Fb = true; }
+else if (Db.n >= 2) {
+var Gb = Sa[Db.f0], Hb = Sa[Db.f1], Ib = Gb > Bb ? 1 : (Gb < -Bb ? -1 : 0), Jb = Hb > Bb ? 1 : (Hb < -Bb ? -1 : 0);
+var Kb = Db.f0 * 3, Lb = Db.f1 * 3;
+if (Ib !== Jb && (Ib === 1 || Jb === 1)) { Eb = true; Fb = true; }
+else if (Ra[Kb] * Ra[Lb] + Ra[Kb + 1] * Ra[Lb + 1] + Ra[Kb + 2] * Ra[Lb + 2] < Qa && (Ib === 1 || Jb === 1)) Eb = true;
+}
+if (Eb) { zb.push(Na[Db.oa], Na[Db.oa + 1], Na[Db.oa + 2], Na[Db.ob], Na[Db.ob + 1], Na[Db.ob + 2]); Ab.push(Fb ? 1 : 0); }
+}
+Ia._FE = new Float64Array(zb); Ia._FS = new Uint8Array(Ab); Ia._feV = [Ka, La, Ma];
+K(Ia, Ia._FE.byteLength + Ia._FS.byteLength);
+return Ia;
+}
+var z = [];
+function A(Ia, Ja, Ka, La) {
+var Ma = y(Ia, Ja), Na = Ma._FE, Oa = Ma._FS, Pa = [], Qa = Math.max(0.0025, 3 / Ia._ppm), Ra = Ia._tolS || Math.max(Qa, 0.008);
+var Sa = Ja.O, Ta = Ja.r, Ua = Ja.up;
+function Va(Kb, Lb, Mb) {
+var Nb = Math.floor((Lb - Kb._x0) * Kb._ppm), Ob = Math.floor((Mb - Kb._y0) * Kb._ppm);
+if (Nb < 0 || Ob < 0 || Nb >= Kb._W || Ob >= Kb._H) return Infinity;
+return Kb._Z[Ob * Kb._W + Nb];
+}
+var Wa, Xa, Ya, Za, _a, $a, ab, bb;
+function cb(Kb) {
+var Lb = Wa + (Za - Wa) * Kb, Mb = Xa + (_a - Xa) * Kb, Nb = Ya + ($a - Ya) * Kb;
+v(Ia, Lb, Mb, Nb);
+if (Va(Ia, u[0], u[1]) < u[2] - (ab ? Ra : Qa)) return false;
+for (var Ob = 0; Ob < bb; Ob++) {
+var Pb = z[Ob]; v(Pb, Lb, Mb, Nb);
+var Qb = u[0], Rb = u[1];
+if (Qb < Pb._x0 || Rb < Pb._y0 || Qb > Pb._x0 + Pb._W / Pb._ppm || Rb > Pb._y0 + Pb._H / Pb._ppm) continue;
+if (Va(Pb, Qb, Rb) < u[2] - Qa) return false;
+}
+return true;
+}
+function db(Kb) {
+var Lb = Wa + (Za - Wa) * Kb, Mb = Xa + (_a - Xa) * Kb, Nb = Ya + ($a - Ya) * Kb;
+var Ob = Lb - Sa[0], Pb = Mb - Sa[1], Qb = Nb - Sa[2];
+return [Ob * Ta[0] + Pb * Ta[1] + Qb * Ta[2], -(Ob * Ua[0] + Pb * Ua[1] + Qb * Ua[2])];
+}
+function eb(Kb, Lb, Mb) { for (var Nb = 0; Nb < 10; Nb++) { var Ob = (Kb + Lb) / 2; if (cb(Ob) === Mb) Kb = Ob; else Lb = Ob; } return Mb ? Kb : Lb; }
+for (var fb = 0; fb < Oa.length; fb++) {
+var gb = fb * 6;
+Wa = Na[gb]; Xa = Na[gb + 1]; Ya = Na[gb + 2]; Za = Na[gb + 3]; _a = Na[gb + 4]; $a = Na[gb + 5]; ab = Oa[fb] === 1;
+var hb = Wa - Sa[0], ib = Xa - Sa[1], jb = Ya - Sa[2], kb = Za - Sa[0], lb = _a - Sa[1], mb = $a - Sa[2];
+var nb = hb * Ta[0] + ib * Ta[1] + jb * Ta[2], ob = -(hb * Ua[0] + ib * Ua[1] + jb * Ua[2]);
+var pb = kb * Ta[0] + lb * Ta[1] + mb * Ta[2], qb = -(kb * Ua[0] + lb * Ua[1] + mb * Ua[2]);
+var rb = Math.hypot(pb - nb, qb - ob); if (rb < 1e-5) continue;
+var sb = db(0), tb = db(1);
+var ub = Math.min(nb, pb), vb = Math.max(nb, pb), wb = Math.min(ob, qb), xb = Math.max(ob, qb);
+bb = 0;
+for (var yb = 0; yb < Ka.length; yb++) { var zb = Ka[yb]; if (zb._gx0 <= vb && zb._gx1 >= ub && zb._gy0 <= xb && zb._gy1 >= wb) z[bb++] = zb; }
+var Ab = Math.max(2, Math.min(400, Math.ceil(rb / 0.003))), Bb = null, Cb = null, Db = 0, Eb = null;
+for (var Fb = 0; Fb <= Ab; Fb++) {
+var Gb = Fb / Ab, Hb = cb(Gb);
+if (Eb !== null && Hb !== Eb) {
+var Ib = eb(Db, Gb, Eb);
+if (Hb) Bb = db(Ib); else { Cb = db(Ib); if (Bb && (Math.abs(Cb[0] - Bb[0]) + Math.abs(Cb[1] - Bb[1]) > 1e-6)) Pa.push({ s: [Bb[0], Bb[1], Cb[0], Cb[1]], sil: ab }); Bb = null; }
+} else if (Eb === null && Hb) Bb = sb;
+if (Fb === Ab && Hb && Bb) { var Jb = tb; if (Math.abs(Jb[0] - Bb[0]) + Math.abs(Jb[1] - Bb[1]) > 1e-6) Pa.push({ s: [Bb[0], Bb[1], Jb[0], Jb[1]], sil: ab }); }
+Eb = Hb; Db = Gb;
+}
+}
+z.length = 0;
+return Pa;
+}
+function B() {
+var Ia = 0; try { Ia = (typeof performance !== 'undefined' && performance.memory && performance.memory.jsHeapSizeLimit) || 0; } catch (Ka) { Ia = 0; }
+var Ja = 1048576; if (!Ia) return 256 * Ja;
+return Math.max(128 * Ja, Math.min(256 * Ja, Math.floor(Ia * 0.06)));
+}
+var C = B();
+var D = 0;
+var E = new Map(); E.MAX = 600; E.acertos = 0; E.bytes = 0; E.TETO = h; E.TETO_CENA = C; E.gen = 0; E.arestasReuso = 0;
+function F(Ia) {
+var Ja = 0;
+try { if (Ia.rgba) Ja += Ia.rgba.byteLength; if (Ia._Z) Ja += Ia._Z.byteLength; if (Ia._TP) Ja += Ia._TP.byteLength; if (Ia._FE) Ja += Ia._FE.byteLength + Ia._FS.byteLength; } catch (Ka) {}
+return Ja;
+}
+function G(Ia, Ja) {
+Ja._bytes = F(Ja);
+if (Ja._bytes > E.TETO) return;
+E.set(Ia, Ja); E.bytes += Ja._bytes; Ja._emCache = true; Ja._k = Ia; Ja._gen = E.gen;
+if (E.bytes > E.TETO_CENA) J(true);
+}
+function H(Ia) { return (Ia._Z ? Ia._Z.byteLength : 0) + (Ia._TP ? Ia._TP.byteLength : 0); }
+function I(Ia) { var Ja = H(Ia); if (!Ja) return 0; Ia._Z = null; Ia._TP = null; Ia._leve = true; Ia._bytes -= Ja; E.bytes -= Ja; return Ja; }
+function J(Ia) {
+var Ja, Ka;
+if (!Ia) {
+var La = E.keys();
+while ((E.size > E.MAX || E.bytes > E.TETO) && E.size) {
+Ja = La.next().value; if (Ja === undefined) break;
+Ka = E.get(Ja); if (Ka && Ka._gen === E.gen) break;
+E["delete"](Ja); E.bytes -= (Ka && Ka._bytes) || 0; if (Ka) Ka._emCache = false;
+}
+}
+if (E.bytes > E.TETO_CENA) {
+var Ma = []; E.forEach(function (Oa) { if (!Oa._leve) Ma.push(Oa); });
+Ma.sort(function (Oa, Pa) { return (Oa._uso || 0) - (Pa._uso || 0); });
+for (var Na = 0; Na < Ma.length && E.bytes > E.TETO_CENA * 0.9; Na++) I(Ma[Na]);
+}
+while (E.bytes > E.TETO_CENA && E.size) { Ja = E.keys().next().value; Ka = E.get(Ja); E["delete"](Ja); E.bytes -= (Ka && Ka._bytes) || 0; if (Ka) Ka._emCache = false; }
+}
+function K(Ia, Ja) { if (Ia._emCache && E.get(Ia._k) === Ia) { Ia._bytes += Ja; E.bytes += Ja; } }
+var L = 0;
+function M(Ia, Ja) {
+Ia._uso = ++L;
+if (!Ia._leve) return true;
+var Ka = Ia._el, La = null; if (!Ka) { E.falhaEncher = "sem elemento"; return false; }
+try { La = t(Ka, Ia._B, Ia._o || Ja); } catch (Ma) { La = null; E.falhaEncher = "erro: " + (Ma && Ma.message); }
+if (!La || La._W !== Ia._W || La._H !== Ia._H) { if (La) E.falhaEncher = "moldura " + La._W + "x" + La._H + " != " + Ia._W + "x" + Ia._H + " (" + Ka.papel + ")"; else if (!E.falhaEncher) E.falhaEncher = "sem triângulos (" + Ka.papel + ")"; return false; }
+Ia._Z = La._Z; Ia._TP = La._TP; Ia._leve = false; E.reenchidos = (E.reenchidos || 0) + 1;
+K(Ia, La._Z.byteLength + La._TP.byteLength);
+return true;
+}
+function N(Ia, Ja, Ka) {
+Ka = Ka || {}; Ka.ppm = Ka.ppm || 1500;
+var La = [], Ma = [Ja.O, Ja.r, Ja.up, Ja.dir].map(function (fb) { return fb.map(function (gb) { return Math.round(gb * 1e6); }).join(","); }).join("|") + "|" + Ka.ppm +
+"|" + (Ka.faixa ? Math.round(Ka.faixa.lo * 1e4) + "," + Math.round(Ka.faixa.hi * 1e4) : "");
+E.gen++;
+var Na = { imagens: [], arestas: [] };
+try {
+Ia.forEach(function (fb) {
+var gb = fb.chave ? fb.chave + "|" + Ma : null, hb = gb ? E.get(gb) : null;
+if (hb) {
+E["delete"](gb); E.set(gb, hb); E.acertos++; hb._gen = E.gen;
+if (hb.id !== fb.id || hb.papel !== fb.papel) {
+hb.id = fb.id; hb.papel = fb.papel;
+if (hb._segs) hb._segs = hb._segs.map(function (ib) { return { id: fb.id, papel: fb.papel, seg: ib.seg, sil: ib.sil }; });
+}
+}
+else { try { hb = t(fb, Ja, Ka); } catch (ib) { hb = null; } if (hb && gb) G(gb, hb); }
+if (hb) { hb._el = fb; hb._ordK = String(fb.chave || fb.id); La.push(hb); }
+});
+La.sort(function (fb, gb) { return (gb._min - fb._min) || (fb._ordK < gb._ordK ? -1 : (fb._ordK > gb._ordK ? 1 : 0)); });
+if (Ka.arestas !== false) {
+for (var Oa = 0; Oa < La.length; Oa++) x(La[Oa]);
+var Pa = [Ja.O, Ja.r, Ja.up, Ja.dir].join("|");
+for (Oa = 0; Oa < La.length; Oa++) {
+var Qa = La[Oa], Ra = [], Sa = Qa._segCand, Ta = !!(Qa._segs && Sa && Qa._segB === Pa), Ua = 0;
+for (var Va = Oa + 1; Va < La.length; Va++) {
+var Wa = La[Va];
+if (Wa._gx0 <= Qa._gx1 && Wa._gx1 >= Qa._gx0 && Wa._gy0 <= Qa._gy1 && Wa._gy1 >= Qa._gy0) {
+Ra.push(Wa);
+if (Ta && (Ua >= Sa.length || Sa[Ua] !== Wa._n)) Ta = false;
+Ua++;
+}
+}
+if (Ta && Ua !== Sa.length) Ta = false;
+if (Ta) E.arestasReuso++;
+else {
+var Xa = M(Qa, Ka);
+for (var Ya = 0; Ya < Ra.length; Ya++) if (!M(Ra[Ya], Ka)) Xa = false;
+if (!Xa) throw new Error("HidSombra: resultado esvaziado sem como refazer (" + (E.falhaEncher || "?") + ")");
+var Za = A(Qa, Ja, Ra, Ka), _a = [];
+for (var $a = 0; $a < Za.length; $a++) _a.push({ id: Qa.id, papel: Qa.papel, seg: Za[$a].s, sil: Za[$a].sil });
+if (Qa._segs) K(Qa, -Qa._segs.length * 96);
+Qa._segs = _a; Qa._segB = Pa; Qa._segCand = Ra.map(function (fb) { return fb._n; }); K(Qa, _a.length * 96);
+}
+var ab = Qa._segs; for (var bb = 0; bb < ab.length; bb++) Na.arestas.push(ab[bb]);
+}
+}
+} finally {
+k();
+for (var cb = 0; cb < La.length; cb++) La[cb]._el = null;
+}
+La.forEach(function (fb) { Na.imagens.push({ id: fb.id, papel: fb.papel, x: fb.x, y: fb.y, w: fb.w, h: fb.h, ang: fb.ang, W: fb.W, H: fb.H, rgba: fb.rgba }); });
+var db = E.size, eb = E.bytes;
+J(false);
+E.ultimoAparar = { antes: db, depois: E.size, mbAntes: Math.round(eb / 1048576), mbDepois: Math.round(E.bytes / 1048576), elementos: Ia.length };
+return Na;
+}
+function O(Ia) {
+var Ja = Ia.pos, Ka = Ia.idx, La = Ja.length / 3, Ma = [0, 0, 0], Na = [0, 0, 0, 0, 0, 0], Oa = [0.6, 0.5, 0.62], Pa, Qa;
+if (!La || !Ia.nrm) return Ia;
+for (Pa = 0; Pa < La; Pa++) for (Qa = 0; Qa < 3; Qa++) Ma[Qa] += Ja[3 * Pa + Qa] / La;
+for (Pa = 0; Pa < La; Pa++) { var Ra = Ja[3 * Pa] - Ma[0], Sa = Ja[3 * Pa + 1] - Ma[1], Ta = Ja[3 * Pa + 2] - Ma[2]; Na[0] += Ra * Ra; Na[1] += Ra * Sa; Na[2] += Ra * Ta; Na[3] += Sa * Sa; Na[4] += Sa * Ta; Na[5] += Ta * Ta; }
+for (Qa = 0; Qa < 40; Qa++) {
+var Ua = Na[0] * Oa[0] + Na[1] * Oa[1] + Na[2] * Oa[2], Va = Na[1] * Oa[0] + Na[3] * Oa[1] + Na[4] * Oa[2], Wa = Na[2] * Oa[0] + Na[4] * Oa[1] + Na[5] * Oa[2], Xa = Math.sqrt(Ua * Ua + Va * Va + Wa * Wa);
+if (!(Xa > 0)) return Ia; Oa = [Ua / Xa, Va / Xa, Wa / Xa];
+}
+var Ya = [];
+for (Pa = 0; Pa + 2 < Ka.length; Pa += 3) {
+var Za = [0, 0, 0], _a = [0, 0, 0];
+for (Qa = 0; Qa < 3; Qa++) for (var $a = 0; $a < 3; $a++) { Za[Qa] += Ja[3 * Ka[Pa + $a] + Qa] / 3; _a[Qa] += Ia.nrm[3 * Ka[Pa + $a] + Qa]; }
+var ab = [Za[0] - Ma[0], Za[1] - Ma[1], Za[2] - Ma[2]], bb = ab[0] * Oa[0] + ab[1] * Oa[1] + ab[2] * Oa[2], cb = [ab[0] - bb * Oa[0], ab[1] - bb * Oa[1], ab[2] - bb * Oa[2]];
+if ((cb[0] * _a[0] + cb[1] * _a[1] + cb[2] * _a[2]) < -0.3 * Math.sqrt(cb[0] * cb[0] + cb[1] * cb[1] + cb[2] * cb[2]) * Math.sqrt(_a[0] * _a[0] + _a[1] * _a[1] + _a[2] * _a[2])) continue;
+Ya.push(Ka[Pa], Ka[Pa + 1], Ka[Pa + 2]);
+}
+return { pos: Ja, nrm: Ia.nrm, idx: Ya, base: Ia.base };
+}
+function P(Ia, Ja, Ka) {
+Ka = Ka || {}; Ka.ppm = Ka.ppm || 1200;
+var La = [], Ma = [], Na = [];
+try {
+Ia.forEach(function (Oa) {
+var Pa = Oa.papel === "tubo", Qa = Oa;
+if (Pa) { Qa = {}; Object.keys(Oa).forEach(function (Sa) { Qa[Sa] = Oa[Sa]; }); Qa.malhas = Oa.malhas.map(O); }
+var Ra = t(Qa, Ja, Ka); if (!Ra) return;
+Ra._ifc = Oa.ifc || ""; Ra._veu = !!Oa.veu; if (Pa) Ra._tolS = 0.2; x(Ra); La.push(Ra); if (!Oa.veu) Ma.push(Ra);
+});
+La.forEach(function (Oa) {
+A(Oa, Ja, Ma.filter(function (Pa) { return Pa !== Oa; }), Ka).forEach(function (Pa) { Na.push({ id: Oa.id, papel: Oa.papel, ifc: Oa._ifc, veu: Oa._veu, seg: Pa.s, sil: Pa.sil }); });
+});
+} finally { k(); }
+return Na;
+}
+function Q(Ia, Ja, Ka) {
+var La = [], Ma = [], Na = Ia.idx;
+function Oa(_a) { return function ($a) { return $a[_a]; }; }
+for (var Pa = 0; Pa + 2 < Na.length; Pa += 3) {
+var Qa = [], Ra = [];
+for (var Sa = 0; Sa < 3; Sa++) { var Ta = Na[Pa + Sa]; Qa.push([Ia.pos[3 * Ta], Ia.pos[3 * Ta + 1], Ia.pos[3 * Ta + 2]]); Ra.push(Ia.nrm ? [Ia.nrm[3 * Ta], Ia.nrm[3 * Ta + 1], Ia.nrm[3 * Ta + 2]] : [0, 0, 0]); }
+var Ua = [[{ p: Qa[0], n: Ra[0] }, { p: Qa[1], n: Ra[1] }, { p: Qa[2], n: Ra[2] }]];
+for (var Va = 0; Va < 3 && Ua.length; Va++) {
+var Wa = Oa(Va), Xa = [];
+Ua.forEach(function (_a) { r([_a[0].p, _a[1].p, _a[2].p], [_a[0].n, _a[1].n, _a[2].n], Wa, Ja[Va], Ka[Va]).forEach(function ($a) { Xa.push($a); }); });
+Ua = Xa;
+}
+Ua.forEach(function (_a) { _a.forEach(function ($a) { La.push($a.p[0], $a.p[1], $a.p[2]); Ma.push($a.n[0], $a.n[1], $a.n[2]); }); });
+}
+var Ya = []; for (var Za = 0; Za < La.length / 3; Za++) Ya.push(Za);
+return { pos: La, nrm: Ia.nrm ? Ma : null, idx: Ya, base: Ia.base };
+}
+var R = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+function S(Ia) {
+try {
+if (typeof document === "undefined") return null;
+var Ja = R && Ia.rgba && typeof Ia.rgba === "object" ? R.get(Ia.rgba) : null;
+if (Ja) return Ja;
+var Ka = document.createElement("canvas"); Ka.width = Ia.W; Ka.height = Ia.H;
+var La = Ka.getContext("2d"), Ma = La.createImageData(Ia.W, Ia.H); Ma.data.set(Ia.rgba); La.putImageData(Ma, 0, 0);
+var Na = Ka.toDataURL("image/png");
+if (Na && R && Ia.rgba && typeof Ia.rgba === "object") R.set(Ia.rgba, Na);
+return Na;
+} catch (Oa) { return null; }
+}
+function T() { try { if (typeof performance !== "undefined" && performance.timeOrigin) return performance.timeOrigin + performance.now(); } catch (Ia) {} return Date.now(); }
+var U = typeof importScripts === "function" && typeof document === "undefined" && typeof self !== "undefined" && typeof module === "undefined";
+function V(Ia) {
+if (!Ia || typeof Ia.f === "function" || !Ia.plano) return Ia;
+var Ja = Ia.plano, Ka = Ja[0], La = Ja[1], Ma = Ja[2], Na = Ja[3];
+return { f: function (Oa) { return Ka * Oa[0] + La * Oa[1] + Ma * Oa[2] + Na; }, lo: Ia.lo, hi: Ia.hi };
+}
+function W(Ia, Ja, Ka, La, Ma, Na, Oa) {
+var Pa = new Float64Array(La * 3), Qa = Ja ? new Float64Array(La * 3) : null;
+for (var Ra = 0; Ra < La; Ra++) {
+var Sa = Ia[Ra * 3], Ta = Ia[Ra * 3 + 1], Ua = Ia[Ra * 3 + 2];
+Pa[Ra * 3] = Ma[0] * Sa + Ma[4] * Ta + Ma[8] * Ua + Ma[12]; Pa[Ra * 3 + 1] = Ma[1] * Sa + Ma[5] * Ta + Ma[9] * Ua + Ma[13]; Pa[Ra * 3 + 2] = Ma[2] * Sa + Ma[6] * Ta + Ma[10] * Ua + Ma[14];
+if (Qa) {
+var Va = Ja[Ra * 3], Wa = Ja[Ra * 3 + 1], Xa = Ja[Ra * 3 + 2];
+var Ya = Na[0] * Va + Na[3] * Wa + Na[6] * Xa, Za = Na[1] * Va + Na[4] * Wa + Na[7] * Xa, _a = Na[2] * Va + Na[5] * Wa + Na[8] * Xa;
+var $a = 1 / (Math.sqrt(Ya * Ya + Za * Za + _a * _a) || 1);
+Qa[Ra * 3] = Ya * $a; Qa[Ra * 3 + 1] = Za * $a; Qa[Ra * 3 + 2] = _a * $a;
+}
+}
+var ab = Ka || (function () { var bb = []; for (var cb = 0; cb < La; cb++) bb.push(cb); return bb; })();
+return { pos: Pa, nrm: Qa, idx: ab, base: Oa };
+}
+function X(Ia, Ja) {
+var Ka = [], La = [], Ma = {};
+var Na = Ia.map(function (Oa) {
+return { id: Oa.id, papel: Oa.papel, eixo2d: Oa.eixo2d || null, chave: Oa.chave || null, malhas: Oa.malhas.map(function (Pa) {
+if (Pa.g != null && Ja) {
+var Qa = Pa.base || null;
+if (!Ja.has(Pa.g) && !Ma[Pa.g]) {
+Ma[Pa.g] = 1;
+var Ra = new Pa.A.constructor(Pa.A.subarray(0, Pa.nV * 3)), Sa = Pa.N ? new Pa.N.constructor(Pa.N.subarray(0, Pa.nV * 3)) : null, Ta = Pa.I ? new Pa.I.constructor(Pa.I) : null;
+La.push({ g: Pa.g, A: Ra, N: Sa, I: Ta, nV: Pa.nV }); Ka.push(Ra.buffer); if (Sa) Ka.push(Sa.buffer); if (Ta) Ka.push(Ta.buffer);
+Ja.set(Pa.g, Ra.byteLength + (Sa ? Sa.byteLength : 0) + (Ta ? Ta.byteLength : 0));
+}
+return { g: Pa.g, e16: Array.prototype.slice.call(Pa.e16), nm: Array.prototype.slice.call(Pa.nm), base: Qa ? [Qa[0], Qa[1], Qa[2]] : null, suave: !!(Qa && Qa.suave) };
+}
+var Ua = Pa.pos instanceof Float64Array ? Pa.pos : new Float64Array(Pa.pos), Va = Pa.nrm ? (Pa.nrm instanceof Float64Array ? Pa.nrm : new Float64Array(Pa.nrm)) : null;
+var Wa = Pa.idx, Xa = (Wa && Wa.BYTES_PER_ELEMENT === 2) ? new Uint16Array(Wa) : new Uint32Array(Wa);
+if (Ka.indexOf(Ua.buffer) < 0) Ka.push(Ua.buffer);
+if (Va && Ka.indexOf(Va.buffer) < 0) Ka.push(Va.buffer);
+Ka.push(Xa.buffer);
+var Ya = Pa.base || null;
+return { pos: Ua, nrm: Va, idx: Xa, base: Ya ? [Ya[0], Ya[1], Ya[2]] : null, suave: !!(Ya && Ya.suave) };
+}) };
+});
+return { els: Na, geos: La, transfer: Ka };
+}
+var Y = new Map();
+function Z(Ia) {
+Ia.forEach(function (Ja) {
+var Ka = Ja.malhas, La = null, Ma = false;
+for (var Na = 0; Na < Ka.length; Na++) if (Ka[Na].g != null) { Ma = true; if (!Y.has(Ka[Na].g)) throw new Error("geometria " + Ka[Na].g + " não chegou ao processo paralelo"); }
+var Oa = function () {
+if (La) return La;
+La = Ka.map(function (Pa) {
+if (Pa.g != null) { var Qa = Y.get(Pa.g), Ra = W(Qa.A, Qa.N, Qa.I, Qa.nV, Pa.e16, Pa.nm, Pa.base); Ra.suave = Pa.suave; Pa = Ra; }
+return Pa;
+});
+La.forEach(function (Pa) { if (Pa.base && Pa.suave) Pa.base.suave = true; delete Pa.suave; if (!Pa.base) delete Pa.base; });
+return La;
+};
+if (Ma) Object.defineProperty(Ja, "malhas", { get: Oa, enumerable: true, configurable: true }); else Ja.malhas = Oa();
+if (!Ja.chave) delete Ja.chave; if (!Ja.eixo2d) delete Ja.eixo2d;
+});
+return Ia;
+}
+function _(Ia, Ja) {
+var Ka = [], La = {}, Ma = {}, Na = Ia.arestas.length, Oa = new Float64Array(Na * 4), Pa = new Int32Array(Na), Qa = new Uint8Array(Na);
+var Ra = [Oa.buffer, Pa.buffer, Qa.buffer];
+for (var Sa = 0; Sa < Na; Sa++) {
+var Ta = Ia.arestas[Sa], Ua = La[Ta.id];
+if (Ua === undefined) { Ua = La[Ta.id] = Ka.length; Ka.push(Ta.id); Ma[Ta.id] = Ta.papel; }
+Oa[Sa * 4] = Ta.seg[0]; Oa[Sa * 4 + 1] = Ta.seg[1]; Oa[Sa * 4 + 2] = Ta.seg[2]; Oa[Sa * 4 + 3] = Ta.seg[3]; Pa[Sa] = Ua; Qa[Sa] = Ta.sil ? 1 : 0;
+}
+var Va = Ia.imagens.map(function (Wa) {
+var Xa = { id: Wa.id, papel: Wa.papel, x: Wa.x, y: Wa.y, w: Wa.w, h: Wa.h, ang: Wa.ang, W: Wa.W, H: Wa.H };
+if (Ja) { Xa.rgba = new Uint8ClampedArray(Wa.rgba); Ra.push(Xa.rgba.buffer); }
+return Xa;
+});
+return { imagens: Va, ids: Ka, papeis: Ka.map(function (Wa) { return Ma[Wa]; }), segs: Oa, ia: Pa, sil: Qa, transfer: Ra };
+}
+function $(Ia) {
+var Ja = [], Ka = Ia.sil ? Ia.sil.length : 0;
+for (var La = 0; La < Ka; La++) Ja.push({ id: Ia.ids[Ia.ia[La]], papel: Ia.papeis[Ia.ia[La]], seg: [Ia.segs[La * 4], Ia.segs[La * 4 + 1], Ia.segs[La * 4 + 2], Ia.segs[La * 4 + 3]], sil: Ia.sil[La] === 1 });
+return { imagens: Ia.imagens || [], arestas: Ja };
+}
+if (U) {
+var aa = new Map(), ba = false, ca = [], da = false;
+var ea = function () { var Ia = null; aa.forEach(function (Ja) { if (!Ia || (Ja.prio || 0) > (Ia.prio || 0) || ((Ja.prio || 0) === (Ia.prio || 0) && Ja.gen > Ia.gen)) Ia = Ja; }); if (Ia) aa["delete"](Ia.vista); return Ia; };
+var fa = function () { if (aa.size && !ba) { ba = true; setTimeout(pa, 0); } };
+var ga = function () { return typeof OffscreenCanvas !== "undefined" && typeof FileReaderSync !== "undefined"; };
+var ha = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+var ia = typeof WeakMap !== "undefined" ? new WeakMap() : null, ja = 0, ka = new Map(), la = 8, ma = { blobs: 0, blobMs: 0, guardados: 0, refs: 0 };
+var na = function (Ia) { var Ja = ia && ia.get(Ia); if (!Ja) { Ja = ++ja; if (ia) ia.set(Ia, Ja); } return Ja; };
+var oa = function (Ia) {
+var Ja = ha && ha.get(Ia.rgba); if (Ja) { ma.guardados++; return Promise.resolve(Ja); }
+var Ka = T(); ma.blobs++;
+try {
+var La = new OffscreenCanvas(Ia.W, Ia.H), Ma = La.getContext("2d"), Na = Ma.createImageData(Ia.W, Ia.H); Na.data.set(Ia.rgba); Ma.putImageData(Na, 0, 0);
+return La.convertToBlob({ type: "image/png" }).then(function (Oa) { var Pa = new FileReaderSync().readAsDataURL(Oa); ma.blobMs += T() - Ka; if (ha && Pa) ha.set(Ia.rgba, Pa); return Pa; }, function () { return null; });
+} catch (Oa) { return Promise.resolve(null); }
+};
+var pa = function () {
+ba = false;
+if (da) { ba = true; setTimeout(pa, 5); return; }
+var Ia = []; aa.forEach(function (Za) { Ia.push({ vista: String(Za.vista).slice(0, 40), prio: Za.prio, gen: Za.gen }); });
+var Ja = ea(); if (!Ja) return;
+var Ka = T(), La = 0;
+var Ma = Date.now(), Na, Oa = E.acertos, Pa = E.arestasReuso, Qa = Ja.els ? Ja.els.length : 0;
+try {
+if (Ja.teto) E.TETO_CENA = Ja.teto;
+var Ra = Ja.o || {}; Ra.faixa = V(Ra.faixa);
+if (!Ra.faixa) delete Ra.faixa;
+Na = N(Z(Ja.els), Ja.B, Ra); La = T();
+} catch (Za) { self.postMessage({ tipo: "erro", gen: Ja.gen, mensagem: String(Za && Za.message || Za) }); return; }
+Ja.els = null;
+var Sa = !Ja.png || !ga();
+var Ta = _(Na, Sa || Ja.rgba);
+ma = { blobs: 0, blobMs: 0, guardados: 0, refs: 0 };
+var Ua = (!Sa && !Ja.rgba && ka.get(Ja.vista)) || null, Va = Na.imagens.map(function (Za) { return na(Za.rgba); }), Wa = [];
+Na.imagens.forEach(function (Za, _a) { Ta.imagens[_a].pid = Va[_a]; if (Ua && Ua.has(Va[_a])) { Ta.imagens[_a].pngRef = Va[_a]; ma.refs++; } else Wa.push(_a); });
+if (!Sa && !Ja.rgba) { ka["delete"](Ja.vista); ka.set(Ja.vista, new Set(Va)); while (ka.size > la) ka["delete"](ka.keys().next().value); }
+var Xa = function (Za) {
+if (Za) for (var _a = 0; _a < Za.length; _a++) if (Za[_a]) Ta.imagens[Wa[_a]].href = Za[_a];
+self.postMessage({ tipo: "pronto", gen: Ja.gen, imagens: Ta.imagens, ids: Ta.ids, papeis: Ta.papeis, segs: Ta.segs, ia: Ta.ia, sil: Ta.sil, ms: Date.now() - Ma, vista: Ja.vista, etapas: { png: { codificados: ma.blobs, msCodificar: Math.round(ma.blobMs), msEtapa: Math.round(T() - La), jaGuardados: ma.guardados, porReferencia: ma.refs }, recebido: Ja._tRec, inicio: Ka, desenhado: La, fim: T(), filaAoComecar: Ia, prio: Ja.prio, aparar: E.ultimoAparar, cacheSize: E.size, antes: ca.slice() }, cacheBytes: E.bytes, acertos: E.acertos - Oa, arestasReuso: E.arestasReuso - Pa, n: Qa }, Ta.transfer);
+};
+ca.push({ vista: String(Ja.vista).slice(0, 40), gen: Ja.gen, prio: Ja.prio, inicio: Ka, fim: T(), n: Qa, acertos: E.acertos - Oa }); if (ca.length > 6) ca.shift();
+var Ya = Xa; Xa = function (Za) { Ya(Za); fa(); };
+if (Sa) Xa(null);
+else Promise.all(Wa.map(function (Za) { return oa(Na.imagens[Za]); })).then(Xa, function () { Xa(null); });
+};
+self.onmessage = function (Ia) {
+var Ja = Ia.data || {};
+Ja._tRec = T();
+if (Ja.tipo === "limpar") { E.clear(); E.bytes = 0; return; }
+if (Ja.tipo === "limparGeo") { Y.clear(); return; }
+if (Ja.tipo === "pngReset") { ka.clear(); return; }
+if (Ja.tipo === "testePng") {
+if (!ga()) { self.postMessage({ tipo: "testePng", ms: -1 }); return; }
+da = true;
+var Ka = 256, La = T(), Ma = new Uint8ClampedArray(Ka * Ka * 4);
+for (var Na = 0; Na < Ma.length; Na += 4) { Ma[Na] = Na & 255; Ma[Na + 1] = (Na >> 8) & 255; Ma[Na + 2] = 128; Ma[Na + 3] = 255; }
+try {
+var Oa = new OffscreenCanvas(Ka, Ka), Pa = Oa.getContext("2d"), Qa = Pa.createImageData(Ka, Ka); Qa.data.set(Ma); Pa.putImageData(Qa, 0, 0);
+Oa.convertToBlob({ type: "image/png" }).then(function (Ta) { new FileReaderSync().readAsDataURL(Ta); da = false; self.postMessage({ tipo: "testePng", ms: T() - La }); }, function () { da = false; self.postMessage({ tipo: "testePng", ms: 1e9 }); });
+} catch (Ta) { da = false; self.postMessage({ tipo: "testePng", ms: 1e9 }); }
+return;
+}
+if (Ja.geos) { for (var Ra = 0; Ra < Ja.geos.length; Ra++) Y.set(Ja.geos[Ra].g, Ja.geos[Ra]); Ja.geos = null; }
+if (Ja.tipo !== "renderizar") return;
+var Sa = aa.get(Ja.vista);
+if (Sa) self.postMessage({ tipo: "descartado", gen: Sa.gen });
+aa.set(Ja.vista, Ja);
+fa();
+};
+}
+var qa = { png: new Map(), geo: new Map(), TETO_GEO: 192 * 1048576, w: null, falhou: false, gen: 0, voo: {}, ultimaGen: {}, prontos: new Map(), porVista: new Map(), MAX: 2, motivo: "" };
+function ra() {
+var Ia = ""; try { Ia = (a.CONFIG && a.CONFIG.versao) || ""; } catch (Ja) { Ia = ""; }
+return "js/biminstsombra.js" + (Ia ? "?v=" + encodeURIComponent(Ia) : "");
+}
+function sa(Ia) { var Ja = Ha.aoPronto; if (typeof Ja === "function") { try { Ja(Ia); } catch (Ka) {} } }
+function ta(Ia) {
+qa.falhou = true; qa.motivo = Ia || "erro";
+try { if (qa.w) qa.w.terminate(); } catch (Ka) {}
+qa.w = null; qa.geo.clear(); qa.png.clear();
+var Ja = Object.keys(qa.voo).length; qa.voo = {};
+if (Ja) sa(null);
+}
+function ua(Ia) {
+var Ja = qa.png.get(Ia.vista) || null, Ka = new Map(), La = true;
+(Ia.imagens || []).forEach(function (Ma) {
+if (Ma.pngRef != null) { var Na = Ja && Ja.get(Ma.pngRef); if (Na) Ma.href = Na; else La = false; delete Ma.pngRef; }
+if (Ma.pid != null && Ma.href) Ka.set(Ma.pid, Ma.href);
+});
+if (!La) { qa.png.clear(); return false; }
+if (Ka.size) { qa.png["delete"](Ia.vista); qa.png.set(Ia.vista, Ka); while (qa.png.size > 8) qa.png["delete"](qa.png.keys().next().value); }
+return true;
+}
+function va(Ia, Ja, Ka) {
+qa.prontos["delete"](Ia); qa.prontos.set(Ia, Ka);
+while (qa.prontos.size > qa.MAX) qa.prontos["delete"](qa.prontos.keys().next().value);
+qa.porVista["delete"](Ja); qa.porVista.set(Ja, Ka);
+while (qa.porVista.size > qa.MAX) qa.porVista["delete"](qa.porVista.keys().next().value);
+Ha.geracaoPronta++;
+}
+function wa() {
+if (qa.falhou) return null;
+if (qa.w) return qa.w;
+var Ia = null;
+try {
+if (typeof Ha.criarWorker === "function") Ia = Ha.criarWorker();
+else if (typeof Worker !== "undefined" && typeof document !== "undefined" && typeof location !== "undefined" && /^https?:$/.test(location.protocol)) Ia = new Worker(ra());
+} catch (Ja) { Ia = null; }
+if (!Ia) { qa.falhou = true; qa.motivo = "sem processo paralelo (Worker) neste navegador/endereço"; return null; }
+Ia.onmessage = function (Ja) {
+var Ka = T(), La = Ja.data || {}, Ma = qa.voo[La.gen];
+Ha.respostas = (Ha.respostas || []).slice(-9); Ha.respostas.push({ tipo: La.tipo, gen: La.gen, recebidoPagina: Ka, etapas: La.etapas || null, ms: La.ms, acertos: La.acertos, n: La.n, valia: !!Ma });
+if (La.tipo === "testePng" && La.ms > Ha.LIMITE_TESTE_PNG_MS && (Ha._testesPng = (Ha._testesPng || 0) + 1) < 3) {
+Ha.testePngMs = Ha.testePngMs == null ? La.ms : Math.min(Ha.testePngMs, La.ms);
+setTimeout(function () { try { if (qa.w === Ia) Ia.postMessage({ tipo: "testePng" }); } catch (Qa) {} }, 2000);
+return;
+}
+if (La.tipo === "testePng") { Ha.testePngMs = Ha.testePngMs == null ? La.ms : Math.min(Ha.testePngMs, La.ms); if (La.ms > Ha.LIMITE_TESTE_PNG_MS) xa("o teste do PNG no processo paralelo levou " + Math.round(La.ms) + " ms (limite " + Ha.LIMITE_TESTE_PNG_MS + " ms: navegador sem aceleração de vídeo)"); return; }
+if (La.tipo === "pronto" && La.vista != null && !ua(La)) { ta("o PNG guardado de uma peça não estava na página"); return; }
+if (!Ma) return;
+delete qa.voo[La.gen];
+if (La.tipo === "descartado") return;
+if (La.tipo === "erro") { ta("o processo paralelo falhou: " + La.mensagem); return; }
+if (La.tipo !== "pronto") return;
+var Na = $(La); Na.ms = La.ms; Na.gen = La.gen; Na.assin = Ma.assin; Na.cacheBytes = La.cacheBytes; Ha.ultimoWorker = { ms: La.ms, n: La.n, acertos: La.acertos, arestasReuso: La.arestasReuso, cacheMB: Math.round((La.cacheBytes || 0) / 1048576) };
+va(Ma.assin, Ma.vista, Na);
+if (La.gen === qa.ultimaGen[Ma.vista]) sa(Ma.assin);
+var Oa = La.etapas && La.etapas.png;
+var Pa = !!(Oa && Oa.codificados > 0 && (Oa.msEtapa / Oa.codificados > Ha.LIMITE_PNG_MS_IMAGEM || (Oa.codificados <= 50 && Oa.msEtapa > Ha.LIMITE_PNG_MS_ETAPA)));
+Ha._lentasSeguidas = Pa ? (Ha._lentasSeguidas || 0) + 1 : 0;
+if (Pa && Ha._lentasSeguidas >= 2)
+xa("o PNG no processo paralelo ficou lento: " + Math.round(Oa.msEtapa / Oa.codificados) + " ms por imagem (limite " + Ha.LIMITE_PNG_MS_IMAGEM + "), etapa de " + Oa.msEtapa + " ms (limite " + Ha.LIMITE_PNG_MS_ETAPA + ")");
+};
+Ia.onerror = function (Ja) { if (Ja && Ja.preventDefault) Ja.preventDefault(); ta("o processo paralelo falhou (" + ((Ja && Ja.message) || "erro") + ")"); };
+qa.w = Ia;
+try { Ia.postMessage({ tipo: "testePng" }); } catch (Ja) {}
+return Ia;
+}
+function xa(Ia) {
+if (qa.falhou) return;
+try { if (a.console && console.warn) console.warn("[HidSombra] planta das instalações de volta ao caminho síncrono: " + Ia); } catch (Ja) {}
+Ha.desligadoPor = Ia;
+ta(Ia);
+}
+function ya(Ia, Ja) {
+var Ka = Ja.faixa || null;
+return [Ia.O, Ia.r, Ia.up, Ia.dir].join("|") + "|" + (Ja.ppm || 1500) + "|" + (Ka ? (Ka.plano ? Ka.plano.join(",") : "f") + ":" + Ka.lo + "," + Ka.hi : "");
+}
+function za(Ia, Ja, Ka) { return ya(Ja, Ka) + "#" + Ia.join(";"); }
+function Aa() { return !qa.falhou && !!wa(); }
+function Ba(Ia) { return qa.prontos.get(Ia) || null; }
+function Ca(Ia, Ja) { return qa.porVista.get(ya(Ia, Ja)) || null; }
+function Da(Ia) { for (var Ja in qa.voo) if (qa.voo[Ja].assin === Ia) return true; return false; }
+function Ea(Ia, Ja, Ka, La, Ma) {
+Ma = Ma || {};
+if (Da(Ia)) return true;
+var Na = wa(); if (!Na) return false;
+var Oa = ya(Ja, Ka), Pa = ++qa.gen, Qa;
+var Ra = 0; qa.geo.forEach(function (Va) { Ra += Va; });
+if (Ra > qa.TETO_GEO) { try { Na.postMessage({ tipo: "limparGeo" }); } catch (Va) {} qa.geo.clear(); }
+var Sa = T();
+try { Qa = X(La(true), qa.geo); } catch (Va) { return false; }
+var Ta = 0; Qa.transfer.forEach(function (Va) { Ta += Va.byteLength; });
+Ha.ultimoPedido = { gen: Pa, materializar: Sa, postado: T(), elementos: Qa.els.length, geometriasEnviadas: Qa.geos.length, bytesTransferidos: Ta, geometriasNoWorker: qa.geo.size, prio: Ha.prioAgora === 0 ? 0 : 1 };
+var Ua = Ka.faixa ? { plano: Ka.faixa.plano, lo: Ka.faixa.lo, hi: Ka.faixa.hi } : null;
+qa.voo[Pa] = { assin: Ia, vista: Oa }; qa.ultimaGen[Oa] = Pa;
+try {
+Na.postMessage({ tipo: "renderizar", gen: Pa, vista: Oa, prio: Ha.prioAgora === 0 ? 0 : 1, geos: Qa.geos, els: Qa.els, B: Ja, o: { ppm: Ka.ppm, ppmTubo: Ka.ppmTubo, arestas: Ka.arestas, faixa: Ua }, teto: C,
+png: Ma.png !== false, rgba: !!Ma.rgba }, Qa.transfer);
+} catch (Va) { delete qa.voo[Pa]; ta("não consegui mandar a vista ao processo paralelo: " + (Va && Va.message || Va)); return false; }
+return true;
+}
+function Fa() { return Object.keys(qa.voo).length; }
+function Ga() {
+try { if (qa.w) qa.w.terminate(); } catch (Ia) {}
+qa.w = null; qa.falhou = false; qa.motivo = ""; qa.voo = {}; qa.geo.clear(); qa.png.clear(); qa.ultimaGen = {}; qa.prontos.clear(); qa.porVista.clear();
+}
+var Ha = { LIMITE_TESTE_PNG_MS: 400, LIMITE_PNG_MS_IMAGEM: 150, LIMITE_PNG_MS_ETAPA: 1500, desligadoPor: null, testePngMs: null, ligada: true, cache: E, TETO_PX: g, TETO_CACHE_BYTES: h, TETO_CENA_BYTES: C, renderizar: N, renderElemento: t, vetor: P, malhaNaCaixa: Q, malhaMundo: W, agoraEp: T, corBase: q, pngDe: S, recortarTri: r, NEUTRO: b, SS: d,
+assincrona: Aa, pedir: Ea, pronto: Ba, ultimoDaVista: Ca, assinatura: za, desenhando: Fa,
+reiniciarAssinc: Ga, geracaoPronta: 0, aoPronto: null, criarWorker: null, _as: qa,
+_proto: { empacotarPedido: X, desempacotarEls: Z, empacotarSaida: _, desempacotarSaida: $, faixaDoPlano: V } };
+Ha.motivoSinc = function () { return qa.motivo; };
+if (typeof module !== "undefined" && module.exports) module.exports = Ha;
+a.HidSombra = Ha;
 })(typeof window !== "undefined" ? window : globalThis);

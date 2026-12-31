@@ -1,248 +1,200 @@
-/* =====================================================================
- * hidlados.js — ABRIR E FECHAR SAÍDA NA CONEXÃO (motor puro, ES5, Node-testável; 24/12/2026). Global: HidLados.
- *
- * Pedido do RT da RA (24/12/2026): "onde tiver um joelho, ter a opção de colocar um tê ou uma cruzeta: ao clicar no joelho ele mostra todos os lados
- * onde pode sair um tubo; vira tê para o lado escolhido; mais um e vira cruzeta; o contrário é um menos; e o tê com medida diferente na saída, pelas
- * referências dos catálogos".
- *
- * A conexão NÃO é um objeto gravado: a rede (js/biminst.js) deduz a peça dos tubos que chegam no nó. Por isso abrir uma saída = pôr um TUBO CURTO DE ESPERA
- * no lado escolhido (a peça + 6 cm de tubo à mostra). A peça muda sozinha em toda parte: 3D, planta, orçamento e cálculo. O tubo segue da ponta da espera
- * pelo mesmo "+" de sempre (no mesmo eixo continua sendo o mesmo tubo, sem luva).
- *
- *   lados(estado, no, o)              → { ok, no, saidas:[{ dir, P, tipo, nome, dn, dns, op }], recusas:[{ dir, P, motivo }], fechar:[{ trecho, dir, P, dn, dns, nome, op }], motivo }
- *   abrir(estado, no, i, dn)          → { ok, op, trecho, tipo, nome } | { ok:false, motivo }
- *   fechar(estado, no, trecho)        → { ok, op, nome }   (só o tubo com a outra ponta solta: ramal ligado se apaga selecionando o ramal)
- *   mudarSaida(estado, no, trecho, dn)→ { ok, op }
- *   dnsDaSaida(material, sistema, dnLinha) → os DN de saída que TÊM peça no catálogo (tê igual + tê ou junção de redução)
- * `no` = o nó da rede (BimInst.rede(...).conexoes[i]: tipo, sistema, material, dn, x, y, z, ramos).
- *
- * ⚠ NENHUM LADO É OFERECIDO SEM PEÇA: cada candidato é simulado no próprio motor da rede, e só passa o que vira tê, junção ou cruzeta sem aviso de
- * defeito. O lado que não tem peça aparece como recusa com o motivo (a cruzeta soldável, por exemplo, só existe em DN 25 e 50).
- *
- * Teste: node tools/test-hid-lados.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function BI() { return dep("BimInst", "./biminst.js"); }
-  function HE() { return dep("HidEditar", "./hideditar.js"); }
-  function HG() { return dep("HidGeo", "./biminstgeo.js"); }
-  function HF() { return dep("HidFotos", "./hidfotos.js"); }
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function cp(o) { return JSON.parse(JSON.stringify(o)); }
-  function r4(v) { return Math.round(v * 10000) / 10000; }   // hid:ok o biminst grava x e z com 4 casas (0,1 mm)
-  function r6(v) { return Math.round(v * 1e6) / 1e6; }       // hid:ok e a cota com 6
-  function rp(p) { return { x: r4(p.x), y: r6(p.y), z: r4(p.z) }; }
-  function dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-  function d3(a, b) { return Math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
-  function un(v) { var L = Math.sqrt(dot(v, v)) || 1; return { x: v.x / L, y: v.y / L, z: v.z / L }; }
-  function neg(v) { return { x: -v.x, y: -v.y, z: -v.z }; }
-  function vetorial(a, b) { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; }
-  function mais(a, u, s) { return { x: a.x + u.x * s, y: a.y + u.y * s, z: a.z + u.z * s }; }
-
-  /* GEOMETRIA DE DESENHO (não é norma) */
-  var TOL_NO = 0.021;        // hid:ok o raio de "mesmo nó" do motor (BimInst.TOL = 2 cm)
-  var TUBO_A_MOSTRA = 0.06;  // hid:ok tubo que sobra para fora da peça na espera: 6 cm (dá para ver, selecionar e continuar)
-  var MESMO_LADO = 0.9;      // hid:ok cosseno: a menos de ~25° de um tubo que já existe, o lado está ocupado
-  var EM_PE = 0.95;          // hid:ok cosseno com a vertical (o mesmo do biminst)
-  var EM_LINHA = 0.98;       // hid:ok dois tubos opostos (até ~11°): peça em linha
-  var MEIO = Math.SQRT1_2;
-  var COS25 = 0.906, COS65 = 0.423;   // hid:ok a janela da junção no motor (25° a 65°)
-  var MEIO_MM = 0.5;         // hid:ok dois DN a menos de meio milímetro são o mesmo
-  var TE = 3, CRUZ = 4;      // hid:ok quantos tubos chegam no nó: tê = 3, cruzeta = 4
-  var RUIM = /CONTRA o fluxo|sem dois alinhados|não existe|desdobre a ligação|nenhuma conexão|não existe tê|o DN não pode reduzir|boca|bocas/;
-
-  function escoa(s) { return /^(esgoto|pluvial)$/.test(String(s)); }
-  function nomeSis(s) { var B = BI(); return (B && B.SISTEMAS[s] && B.SISTEMAS[s].nome ? B.SISTEMAS[s].nome : String(s)).toLowerCase(); }
-  function recusa(m) { return { ok: false, motivo: m, saidas: [], recusas: [], fechar: [] }; }
-  function serve(no) {
-    if (!no) return "Clique numa conexão da rede.";
-    if (/^(eletrica|ar|frigorigeno|bandeja)$/.test(no.sistema)) return "Vale para conexão hidrossanitária (esta é de " + nomeSis(no.sistema) + ").";
-    var M = (BI().MATERIAIS || {})[no.material]; if (!M || M.flexivel || M.secao || M.larguras) return "Vale para tubo rígido redondo.";
-    return null;
-  }
-
-  /* os tubos do nó: [{ t, k: "p1"|"p2"|null (passa), dir (saindo do nó), L, solta }] */
-  function ramosDe(estado, no) {
-    var ids = {}, out = [], tr = arr(((estado || {}).instalacoes || {}).trechos);
-    arr(no.ramos).forEach(function (r) { ids[String(r && r.trecho != null ? r.trecho : r)] = 1; });
-    tr.forEach(function (t) {
-      if (!ids[String(t.id)] || t.sistema !== no.sistema) return;
-      var em1 = d3(t.p1, no) <= TOL_NO, em2 = d3(t.p2, no) <= TOL_NO;
-      if (em1 || em2) {
-        var a = em1 ? t.p1 : t.p2, b = em1 ? t.p2 : t.p1;
-        out.push({ t: t, k: em1 ? "p1" : "p2", dir: un({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }), L: d3(a, b), solta: pontaSolta(tr, t, b, estado) });
-      } else {
-        var u = un({ x: t.p2.x - t.p1.x, y: t.p2.y - t.p1.y, z: t.p2.z - t.p1.z });
-        out.push({ t: t, k: null, dir: u, L: d3(no, t.p2), solta: false }); out.push({ t: t, k: null, dir: neg(u), L: d3(no, t.p1), solta: false });
-      }
-    });
-    return out;
-  }
-  /* a outra ponta do tubo não toca em nada: nem tubo, nem peça, nem ponto de aparelho */
-  function pontaSolta(tr, t, P, estado) {
-    var B = BI(), R = estado.__redeLados;
-    if (!R) { try { R = B.rede(estado, estado.__avalLados); } catch (e) { R = null; } }
-    if (R) return arr(R.pontasLivres).some(function (q) { return String(q.trecho) === String(t.id) && d3(q, P) <= TOL_NO; });
-    return !tr.some(function (o) { return o !== t && (d3(o.p1, P) <= TOL_NO || d3(o.p2, P) <= TOL_NO); });
-  }
-
-  /* os DN de saída com peça no catálogo, do maior para o menor */
-  function dnsDaSaida(material, sistema, dnLinha) {
-    var B = BI(), F = HF(), out = {}, tp = escoa(sistema) || sistema === "ventilacao" ? ["juncao", "juncao_reducao"] : ["te", "te_reducao"];
-    function tem(tipo, ch) {
-      if (B.conexaoNoCatalogo(material, tipo, ch)) return true;
-      var it = F && F.itens ? F.itens().filter(function (x) { return x.tipo === tipo && x.mat === material; })[0] : null;
-      return !!(it && it.cod && it.cod[ch] != null);
-    }
-    var dns = arr((B.MATERIAIS[material] || {}).dns);
-    dns.forEach(function (d) {
-      if (d > dnLinha + MEIO_MM) return;
-      if (Math.abs(d - dnLinha) < MEIO_MM) { out[d] = 1; return; }
-      /* o PPR escreve o tê de redução com as três bocas (25x20x25: linha × saída × linha) */
-      if (tem(tp[1], dnLinha + "x" + d) || tem(tp[1], dnLinha + "x" + d + "x" + dnLinha)) out[d] = 1;
-    });
-    return Object.keys(out).map(Number).sort(function (a, b) { return b - a; });
-  }
-
-  /* a peça que o motor dá com o tubo novo: só os tubos do nó, sem o resto do modelo (rápido: dezenas de lados por clique) */
-  function simular(ramos, no, op) {
-    var B = BI(), E = HE(), ids = {}, ts = [];
-    ramos.forEach(function (r) { if (!ids[r.t.id]) { ids[r.t.id] = 1; var c = cp(r.t); if (c.pecaIni || c.pecaFim) limpaPeca(c, no); ts.push(c); } });
-    var mini = E._int.estadoCom({ instalacoes: { trechos: ts, pecas: [] }, familias: [] }, op ? [op] : []);
-    if (!mini) return null;
-    var R = B.rede(mini), c0 = arr(R.conexoes).filter(function (c) { return c.juntaDe == null && !c.extra && d3(c, no) <= TOL_NO * 2 && /^(te|juncao|cruzeta)/.test(c.tipo); })[0];
-    var av = arr(R.avisos).filter(function (a) { return d3(a, no) <= TOL_NO * 2; }).map(function (a) { return a.texto; });
-    return { cx: c0 || null, avisos: av };
-  }
-  function limpaPeca(t, no) { if (d3(t.p1, no) <= TOL_NO) delete t.pecaIni; if (d3(t.p2, no) <= TOL_NO) delete t.pecaFim; }
-
-  /* a face da peça ao centro (m), para a espera começar já fora dela */
-  function face(material, tipo, dn, dnS) {
-    var G = HG(), c = null; try { c = G && G.cotasConexao ? G.cotasConexao(material, /^juncao/.test(tipo) ? "juncao" : "te", dn, 0, dn) : null; } catch (e) { c = null; }
-    var z = c ? Math.max(+c.zb || 0, +c.zr || 0, +c.zp || 0, +c.z || 0) : 0;
-    return z > 0 ? z / 1000 : 1.3 * dn / 1000 + 0.01;   // hid:ok sem cota no catálogo: proporção de desenho
-  }
-  function opEspera(estado, no, ramos, dir, dn, tipo) {
-    var B = BI(), grav = escoa(no.sistema), base = ramos[0].t, P = { x: no.x, y: no.y, z: no.z };
-    /* o centro exato do nó é a ponta dos tubos que chegam nele (o do nó pode vir arredondado) */
-    ramos.forEach(function (r) { if (r.k) P = r.t[r.k]; });
-    var L = Math.ceil((face(no.material, tipo, no.dn, dn) + TUBO_A_MOSTRA) * 100) / 100, Q = mais(P, dir, L);   // hid:ok arredonda para o centímetro de cima
-    if (grav && Math.abs(dir.y) < EM_PE) Q.y = P.y + Math.sqrt(Math.max(0, 1 - dir.y * dir.y)) * L * Math.max(Math.abs(dir.y) > 0.001 ? Math.abs(dir.y) : 0, B.inclinacaoMinima(no.sistema, dn) / 100);   // hid:ok % → m/m
-    var ids = {}, k; arr(estado.instalacoes.trechos).forEach(function (t) { ids[t.id] = 1; });
-    k = B.idLivre ? B.idLivre(estado, base.id, { sufixo: "-s", usados: ids }) : base.id + "-s" + (Object.keys(ids).length + 1);
-    var o = { op: "trecho", id: k, sistema: no.sistema, material: no.material, dn: dn, p1: rp(grav ? Q : P), p2: rp(grav ? P : Q) };
-    if (base.juntaPadrao) o.juntaPadrao = base.juntaPadrao;
-    return o;
-  }
-
-  function candidatos(no, ramos) {
-    var out = [], grav = escoa(no.sistema), dirs = ramos.map(function (r) { return r.dir; }), i;
-    function por(d) {
-      d = un(d);
-      if (grav && d.y < -0.05) return;                       // hid:ok no esgoto a saída nova RECEBE (sobe ou é deitada): descer abriria uma segunda saída
-      if (dirs.some(function (e) { return dot(e, d) > MESMO_LADO; })) return;
-      if (out.some(function (e) { return dot(e, d) > 0.97; })) return;   // hid:ok o mesmo lado
-      out.push(d);
-    }
-    dirs.forEach(function (d) { por(neg(d)); });
-    /* JUNÇÃO SIMPLES → DUPLA: o lado que serve é o ESPELHO do ramal no tubo principal (o oposto do ramal viria de jusante, contra o fluxo) */
-    if ((grav || no.sistema === "ventilacao") && dirs.length === TE) {
-      var lin = null, a, b;
-      for (a = 0; a < TE; a++) for (b = a + 1; b < TE; b++) if (dot(dirs[a], dirs[b]) < -EM_LINHA) lin = [a, b];
-      if (lin) {
-        var m = dirs[lin[0]], r = dirs[TE - lin[0] - lin[1]], c2 = 2 * dot(r, m);
-        if (Math.abs(dot(r, m)) > COS65 && Math.abs(dot(r, m)) < COS25) por({ x: c2 * m.x - r.x, y: c2 * m.y - r.y, z: c2 * m.z - r.z });
-      }
-    }
-    /* em linha (luva, redução, tê de inspeção): os lados em volta do tubo */
-    if (dirs.length === 2 && dot(dirs[0], dirs[1]) < -EM_LINHA) {
-      var u = dirs[0], v, w;
-      if (Math.abs(u.y) > EM_PE) { v = { x: 1, y: 0, z: 0 }; w = { x: 0, y: 0, z: 1 }; } else { v = { x: 0, y: 1, z: 0 }; w = un(vetorial(u, v)); v = un(vetorial(w, u)); if (v.y < 0) v = neg(v); }
-      var volta = [w, neg(w), v, neg(v)];
-      if (grav || no.sistema === "ventilacao") {
-        /* a favor do escoamento: a derivação chega a 45°, vinda de montante */
-        var jus = null; ramos.forEach(function (r) { if (r.k === "p1") jus = r.dir; });
-        if (jus) volta.forEach(function (e) { por({ x: (e.x - jus.x) * MEIO, y: (e.y - jus.y) * MEIO, z: (e.z - jus.z) * MEIO }); });
-      }
-      if (!grav || Math.abs(u.y) > EM_PE) volta.forEach(por);
-    }
-    return out;
-  }
-  function motivoDe(av) { var m = av.filter(function (a) { return RUIM.test(a); })[0]; return m || null; }
-  function nomePeca(c) { var B = BI(), nm = c.nome || (B.NOMES_CONEXAO || {})[c.tipo] || c.tipo; return nm + " DN " + c.dn + (c.dn2 ? " × " + c.dn2 : ""); }
-  function ladoTexto(d) { return d.y > EM_PE ? "para cima" : (d.y < -EM_PE ? "para baixo" : (Math.abs(d.y) > 0.3 ? (d.y > 0 ? "de lado, subindo" : "de lado, descendo") : "de lado")); }   // hid:ok texto
-
-  function preparar(estado, no, o) {
-    var m = serve(no); if (m) return { erro: m };
-    var e = { instalacoes: estado.instalacoes, familias: estado.familias }; Object.keys(estado).forEach(function (k) { if (!(k in e)) e[k] = estado[k]; });
-    e.__redeLados = o && o.rede; e.__avalLados = o && o.avaliar;
-    var rs = ramosDe(e, no);
-    if (rs.length < 2) return { erro: "Esta peça tem um tubo só: comece o tubo pelo \"+\" da ponta." };
-    return { ramos: rs };
-  }
-  /* o nó com um aparelho (joelho com bucha de latão): a saída nova tiraria o ponto dele */
-  function lados(estado, no, o) {
-    var p = preparar(estado, no, o); if (p.erro) return recusa(p.erro);
-    var rs = p.ramos, out = { ok: true, no: no, saidas: [], recusas: [], fechar: [], motivo: null }, dnL = Math.max.apply(null, rs.map(function (r) { return r.t.dn; }));
-    var iguais = rs.every(function (r) { return Math.abs(r.t.dn - dnL) < MEIO_MM; });
-    if (rs.length < CRUZ) candidatos(no, rs).forEach(function (d) {
-      var cruz = rs.length === TE, dns = cruz ? [dnL] : dnsDaSaida(no.material, no.sistema, dnL), tipo = cruz ? "cruzeta" : (escoa(no.sistema) || no.sistema === "ventilacao" ? "juncao" : "te");
-      var op = opEspera(estado, no, rs, d, dnL, tipo), S = simular(rs, no, op), ruim = S ? motivoDe(S.avisos) : "a peça não pôde ser conferida", P = d3(op.p1, no) > TOL_NO ? op.p1 : op.p2;
-      if (S && S.cx && !ruim && S.cx.tipo === "cruzeta") {
-        var tem = (BI().CRUZETA_DN || {})[no.material] || [];
-        if (escoa(no.sistema) || no.sistema === "ventilacao") ruim = "No esgoto a segunda entrada é outra junção, não cruzeta: " +
-          (BI().conexaoNoCatalogo(no.material, "juncao_dupla", String(dnL)) ? "para a junção dupla use o lado espelhado do ramal, ou continue o tubo e ponha a junção adiante." : "continue o tubo e ponha a junção adiante.");
-        else if (!iguais || tem.indexOf(dnL) < 0) ruim = "Cruzeta de " + (BI().MATERIAIS[no.material] || {}).nome + (tem.length ? " só existe no catálogo em DN " + tem.join(" e ") + (iguais ? "" : ", com as quatro bocas iguais") : " não existe no catálogo") + ": use dois tês seguidos.";
-      }
-      if (!S || !S.cx || ruim) { if (cruz || (S && S.cx)) out.recusas.push({ dir: d, P: P, motivo: ruim || "Não há peça de catálogo para este lado." }); return; }
-      /* só ficam os DN de saída que o motor aceita com o MESMO desenho */
-      dns = dns.filter(function (dn) { if (dn === dnL) return true; var S2 = simular(rs, no, opEspera(estado, no, rs, d, dn, tipo)); return !!(S2 && S2.cx && !motivoDe(S2.avisos)); });
-      out.saidas.push({ dir: d, P: P, tipo: S.cx.tipo, dn: dnL, dns: dns, op: op, nome: nomePeca(S.cx) + ", saída " + ladoTexto(d) });
-    });
-    if (rs.length >= TE) rs.forEach(function (r) {
-      if (!r.k || !r.solta) return;
-      var princ = rs.filter(function (q) { return q !== r && dot(q.dir, r.dir) < -EM_LINHA; }).length > 0 && rs.length === TE, dn2 = princ ? [r.t.dn] : dnsDaSaida(no.material, no.sistema, dnL);
-      if (dn2.indexOf(r.t.dn) < 0) dn2.push(r.t.dn);
-      out.fechar.push({ trecho: r.t.id, dir: r.dir, P: r.t[r.k === "p1" ? "p2" : "p1"], dn: r.t.dn, dns: dn2, comp: r4(r.L), nome: "Tirar esta saída (o tubo " + r.t.id + ", " + String(Math.round(r.L * 100)) + " cm)", op: { op: "apagar", id: r.t.id } });   // hid:ok m → cm
-    });
-    if (!out.saidas.length && !out.recusas.length && !out.fechar.length) out.motivo = "Nenhum lado desta peça tem saída de catálogo.";
-    return out;
-  }
-
-  function lote(id, pedido, ops) { return ops.length === 1 ? ops[0] : { op: "lote", id: id, origem: "saida-conexao", pedido: pedido, ops: ops }; }
-  function abrir(estado, no, i, dn, o) {
-    var L = lados(estado, no, o); if (!L.ok) return L;
-    var s = L.saidas[i]; if (!s) return recusa("Este lado não tem saída de catálogo.");
-    dn = dn || s.dn; if (s.dns.indexOf(dn) < 0) return recusa("Não há peça de catálogo com saída DN " + dn + " na linha DN " + s.dn + " (há " + s.dns.join(", ") + ").");
-    var rs = preparar(estado, no, o).ramos, op = opEspera(estado, no, rs, s.dir, dn, s.tipo), ops = [], S = simular(rs, no, op);
-    /* a peça escolhida à mão para DOIS tubos (joelho, curva longa) não serve ao tê: a escolha sai, senão o nó ficaria com a peça errada e um aviso */
-    rs.forEach(function (r) { var c = r.k === "p1" ? "pecaIni" : (r.k === "p2" ? "pecaFim" : null); if (c && r.t[c] && !/^(te|juncao|cruzeta)/.test(r.t[c])) { var x = { op: "instAlterar", id: r.t.id }; x[c] = ""; ops.push(x); } });
-    ops.push(op);
-    return { ok: true, op: lote("sd" + op.id, "Abrir saída na conexão", ops), trecho: op.id, tipo: S.cx.tipo, nome: nomePeca(S.cx), ponta: d3(op.p1, no) > TOL_NO ? op.p1 : op.p2 };
-  }
-  function fechar(estado, no, trecho, o) {
-    var L = lados(estado, no, o); if (!L.ok) return L;
-    var f = L.fechar.filter(function (x) { return String(x.trecho) === String(trecho); })[0];
-    if (!f) return recusa("Esta saída tem tubo ligado na outra ponta: selecione o ramal e apague por ele.");
-    return { ok: true, op: f.op, nome: f.nome };
-  }
-  function mudarSaida(estado, no, trecho, dn, o) {
-    var L = lados(estado, no, o); if (!L.ok) return L;
-    var f = L.fechar.filter(function (x) { return String(x.trecho) === String(trecho); })[0];
-    if (!f) return recusa("Só a saída com a ponta solta muda de medida por aqui: no ramal ligado, troque o DN do tubo.");
-    if (f.dns.indexOf(+dn) < 0) return recusa("Não há peça de catálogo com saída DN " + dn + ".");
-    var t = arr(estado.instalacoes.trechos).filter(function (x) { return String(x.id) === String(trecho); })[0], B = BI(), H = t ? Math.hypot(t.p1.x - t.p2.x, t.p1.z - t.p2.z) : 0;
-    /* ⚠ no esgoto o DN menor pede mais inclinação (DN 100 = 1 %, DN 50 = 2 %): a ponta solta, que é a de montante, sobe até a mínima do DN novo.
-       Só trocar o DN deixava a saída DN 50 com 1 % sem aviso (revisão de 24/12/2026). */
-    if (t && escoa(t.sistema) && H > TOL_NO && B.opDoTrecho) {
-      var minY = r4(t.p2.y + H * B.inclinacaoMinima(t.sistema, +dn) / 100 + 0.00005), no2 = d3(t.p2, no) <= TOL_NO;   // hid:ok % → m/m; 0,05 mm: o arredondamento da cota nunca fica abaixo da mínima
-      if (no2 && t.p1.y < minY) { var o2 = B.opDoTrecho(t); o2.dn = +dn; o2.p1 = { x: t.p1.x, y: minY, z: t.p1.z }; return { ok: true, op: o2 }; }
-    }
-    return { ok: true, op: { op: "instAlterar", id: trecho, dn: +dn } };
-  }
-
-  var HidLados = { lados: lados, abrir: abrir, fechar: fechar, mudarSaida: mudarSaida, dnsDaSaida: dnsDaSaida };
-  global.HidLados = HidLados;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidLados;
+/*RA:72d8e762820582fcefd4050a6d1c4233:5d4ed85146a4f1de1c255a33395d619a*/
+(function (a) {
+"use strict";
+function b(Z, _) { if (a[Z]) return a[Z]; if (typeof require === "function") { try { return require(_); } catch ($) {} } return null; }
+function c() { return b("BimInst", "./biminst.js"); }
+function d() { return b("HidEditar", "./hideditar.js"); }
+function e() { return b("HidGeo", "./biminstgeo.js"); }
+function f() { return b("HidFotos", "./hidfotos.js"); }
+function g(Z) { return Array.isArray(Z) ? Z : []; }
+function h(Z) { return JSON.parse(JSON.stringify(Z)); }
+function i(Z) { return Math.round(Z * 10000) / 10000; }
+function j(Z) { return Math.round(Z * 1e6) / 1e6; }
+function k(Z) { return { x: i(Z.x), y: j(Z.y), z: i(Z.z) }; }
+function l(Z, _) { return Z.x * _.x + Z.y * _.y + Z.z * _.z; }
+function m(Z, _) { return Math.sqrt((Z.x - _.x) * (Z.x - _.x) + (Z.y - _.y) * (Z.y - _.y) + (Z.z - _.z) * (Z.z - _.z)); }
+function n(Z) { var _ = Math.sqrt(l(Z, Z)) || 1; return { x: Z.x / _, y: Z.y / _, z: Z.z / _ }; }
+function o(Z) { return { x: -Z.x, y: -Z.y, z: -Z.z }; }
+function p(Z, _) { return { x: Z.y * _.z - Z.z * _.y, y: Z.z * _.x - Z.x * _.z, z: Z.x * _.y - Z.y * _.x }; }
+function q(Z, _, $) { return { x: Z.x + _.x * $, y: Z.y + _.y * $, z: Z.z + _.z * $ }; }
+var r = 0.021;
+var s = 0.06;
+var t = 0.9;
+var u = 0.95;
+var v = 0.98;
+var w = Math.SQRT1_2;
+var x = 0.906, y = 0.423;
+var z = 0.5;
+var A = 3, B = 4;
+var C = /CONTRA o fluxo|sem dois alinhados|não existe|desdobre a ligação|nenhuma conexão|não existe tê|o DN não pode reduzir|boca|bocas/;
+function D(Z) { return /^(esgoto|pluvial)$/.test(String(Z)); }
+function E(Z) { var _ = c(); return (_ && _.SISTEMAS[Z] && _.SISTEMAS[Z].nome ? _.SISTEMAS[Z].nome : String(Z)).toLowerCase(); }
+function F(Z) { return { ok: false, motivo: Z, saidas: [], recusas: [], fechar: [] }; }
+function G(Z) {
+if (!Z) return "Clique numa conexão da rede.";
+if (/^(eletrica|ar|frigorigeno|bandeja)$/.test(Z.sistema)) return "Vale para conexão hidrossanitária (esta é de " + E(Z.sistema) + ").";
+var _ = (c().MATERIAIS || {})[Z.material]; if (!_ || _.flexivel || _.secao || _.larguras) return "Vale para tubo rígido redondo.";
+return null;
+}
+function H(Z, _) {
+var $ = {}, aa = [], ba = g(((Z || {}).instalacoes || {}).trechos);
+g(_.ramos).forEach(function (ca) { $[String(ca && ca.trecho != null ? ca.trecho : ca)] = 1; });
+ba.forEach(function (ca) {
+if (!$[String(ca.id)] || ca.sistema !== _.sistema) return;
+var da = m(ca.p1, _) <= r, ea = m(ca.p2, _) <= r;
+if (da || ea) {
+var fa = da ? ca.p1 : ca.p2, ga = da ? ca.p2 : ca.p1;
+aa.push({ t: ca, k: da ? "p1" : "p2", dir: n({ x: ga.x - fa.x, y: ga.y - fa.y, z: ga.z - fa.z }), L: m(fa, ga), solta: I(ba, ca, ga, Z) });
+} else {
+var ha = n({ x: ca.p2.x - ca.p1.x, y: ca.p2.y - ca.p1.y, z: ca.p2.z - ca.p1.z });
+aa.push({ t: ca, k: null, dir: ha, L: m(_, ca.p2), solta: false }); aa.push({ t: ca, k: null, dir: o(ha), L: m(_, ca.p1), solta: false });
+}
+});
+return aa;
+}
+function I(Z, _, $, aa) {
+var ba = c(), ca = aa.__redeLados;
+if (!ca) { try { ca = ba.rede(aa, aa.__avalLados); } catch (da) { ca = null; } }
+if (ca) return g(ca.pontasLivres).some(function (da) { return String(da.trecho) === String(_.id) && m(da, $) <= r; });
+return !Z.some(function (da) { return da !== _ && (m(da.p1, $) <= r || m(da.p2, $) <= r); });
+}
+function J(Z, _, $) {
+var aa = c(), ba = f(), ca = {}, da = D(_) || _ === "ventilacao" ? ["juncao", "juncao_reducao"] : ["te", "te_reducao"];
+function ea(ga, ha) {
+if (aa.conexaoNoCatalogo(Z, ga, ha)) return true;
+var ia = ba && ba.itens ? ba.itens().filter(function (ja) { return ja.tipo === ga && ja.mat === Z; })[0] : null;
+return !!(ia && ia.cod && ia.cod[ha] != null);
+}
+var fa = g((aa.MATERIAIS[Z] || {}).dns);
+fa.forEach(function (ga) {
+if (ga > $ + z) return;
+if (Math.abs(ga - $) < z) { ca[ga] = 1; return; }
+if (ea(da[1], $ + "x" + ga) || ea(da[1], $ + "x" + ga + "x" + $)) ca[ga] = 1;
+});
+return Object.keys(ca).map(Number).sort(function (ga, ha) { return ha - ga; });
+}
+function K(Z, _, $) {
+var aa = c(), ba = d(), ca = {}, da = [];
+Z.forEach(function (ia) { if (!ca[ia.t.id]) { ca[ia.t.id] = 1; var ja = h(ia.t); if (ja.pecaIni || ja.pecaFim) L(ja, _); da.push(ja); } });
+var ea = ba._int.estadoCom({ instalacoes: { trechos: da, pecas: [] }, familias: [] }, $ ? [$] : []);
+if (!ea) return null;
+var fa = aa.rede(ea), ga = g(fa.conexoes).filter(function (ia) { return ia.juntaDe == null && !ia.extra && m(ia, _) <= r * 2 && /^(te|juncao|cruzeta)/.test(ia.tipo); })[0];
+var ha = g(fa.avisos).filter(function (ia) { return m(ia, _) <= r * 2; }).map(function (ia) { return ia.texto; });
+return { cx: ga || null, avisos: ha };
+}
+function L(Z, _) { if (m(Z.p1, _) <= r) delete Z.pecaIni; if (m(Z.p2, _) <= r) delete Z.pecaFim; }
+function M(Z, _, $, aa) {
+var ba = e(), ca = null; try { ca = ba && ba.cotasConexao ? ba.cotasConexao(Z, /^juncao/.test(_) ? "juncao" : "te", $, 0, $) : null; } catch (ea) { ca = null; }
+var da = ca ? Math.max(+ca.zb || 0, +ca.zr || 0, +ca.zp || 0, +ca.z || 0) : 0;
+return da > 0 ? da / 1000 : 1.3 * $ / 1000 + 0.01;
+}
+function N(Z, _, $, aa, ba, ca) {
+var da = c(), ea = D(_.sistema), fa = $[0].t, ga = { x: _.x, y: _.y, z: _.z };
+$.forEach(function (ma) { if (ma.k) ga = ma.t[ma.k]; });
+var ha = Math.ceil((M(_.material, ca, _.dn, ba) + s) * 100) / 100, ia = q(ga, aa, ha);
+if (ea && Math.abs(aa.y) < u) ia.y = ga.y + Math.sqrt(Math.max(0, 1 - aa.y * aa.y)) * ha * Math.max(Math.abs(aa.y) > 0.001 ? Math.abs(aa.y) : 0, da.inclinacaoMinima(_.sistema, ba) / 100);
+var ja = {}, ka; g(Z.instalacoes.trechos).forEach(function (ma) { ja[ma.id] = 1; });
+ka = da.idLivre ? da.idLivre(Z, fa.id, { sufixo: "-s", usados: ja }) : fa.id + "-s" + (Object.keys(ja).length + 1);
+var la = { op: "trecho", id: ka, sistema: _.sistema, material: _.material, dn: ba, p1: k(ea ? ia : ga), p2: k(ea ? ga : ia) };
+if (fa.juntaPadrao) la.juntaPadrao = fa.juntaPadrao;
+return la;
+}
+function O(Z, _) {
+var $ = [], aa = D(Z.sistema), ba = _.map(function (pa) { return pa.dir; }), ca;
+function da(pa) {
+pa = n(pa);
+if (aa && pa.y < -0.05) return;
+if (ba.some(function (qa) { return l(qa, pa) > t; })) return;
+if ($.some(function (qa) { return l(qa, pa) > 0.97; })) return;
+$.push(pa);
+}
+ba.forEach(function (pa) { da(o(pa)); });
+if ((aa || Z.sistema === "ventilacao") && ba.length === A) {
+var ea = null, fa, ga;
+for (fa = 0; fa < A; fa++) for (ga = fa + 1; ga < A; ga++) if (l(ba[fa], ba[ga]) < -v) ea = [fa, ga];
+if (ea) {
+var ha = ba[ea[0]], ia = ba[A - ea[0] - ea[1]], ja = 2 * l(ia, ha);
+if (Math.abs(l(ia, ha)) > y && Math.abs(l(ia, ha)) < x) da({ x: ja * ha.x - ia.x, y: ja * ha.y - ia.y, z: ja * ha.z - ia.z });
+}
+}
+if (ba.length === 2 && l(ba[0], ba[1]) < -v) {
+var ka = ba[0], la, ma;
+if (Math.abs(ka.y) > u) { la = { x: 1, y: 0, z: 0 }; ma = { x: 0, y: 0, z: 1 }; } else { la = { x: 0, y: 1, z: 0 }; ma = n(p(ka, la)); la = n(p(ma, ka)); if (la.y < 0) la = o(la); }
+var na = [ma, o(ma), la, o(la)];
+if (aa || Z.sistema === "ventilacao") {
+var oa = null; _.forEach(function (pa) { if (pa.k === "p1") oa = pa.dir; });
+if (oa) na.forEach(function (pa) { da({ x: (pa.x - oa.x) * w, y: (pa.y - oa.y) * w, z: (pa.z - oa.z) * w }); });
+}
+if (!aa || Math.abs(ka.y) > u) na.forEach(da);
+}
+return $;
+}
+function P(Z) { var _ = Z.filter(function ($) { return C.test($); })[0]; return _ || null; }
+function Q(Z) { var _ = c(), $ = Z.nome || (_.NOMES_CONEXAO || {})[Z.tipo] || Z.tipo; return $ + " DN " + Z.dn + (Z.dn2 ? " × " + Z.dn2 : ""); }
+function R(Z) { return Z.y > u ? "para cima" : (Z.y < -u ? "para baixo" : (Math.abs(Z.y) > 0.3 ? (Z.y > 0 ? "de lado, subindo" : "de lado, descendo") : "de lado")); }
+function S(Z, _, $) {
+var aa = G(_); if (aa) return { erro: aa };
+var ba = { instalacoes: Z.instalacoes, familias: Z.familias }; Object.keys(Z).forEach(function (da) { if (!(da in ba)) ba[da] = Z[da]; });
+ba.__redeLados = $ && $.rede; ba.__avalLados = $ && $.avaliar;
+var ca = H(ba, _);
+if (ca.length < 2) return { erro: "Esta peça tem um tubo só: comece o tubo pelo \"+\" da ponta." };
+return { ramos: ca };
+}
+function T(Z, _, $) {
+var aa = S(Z, _, $); if (aa.erro) return F(aa.erro);
+var ba = aa.ramos, ca = { ok: true, no: _, saidas: [], recusas: [], fechar: [], motivo: null }, da = Math.max.apply(null, ba.map(function (fa) { return fa.t.dn; }));
+var ea = ba.every(function (fa) { return Math.abs(fa.t.dn - da) < z; });
+if (ba.length < B) O(_, ba).forEach(function (fa) {
+var ga = ba.length === A, ha = ga ? [da] : J(_.material, _.sistema, da), ia = ga ? "cruzeta" : (D(_.sistema) || _.sistema === "ventilacao" ? "juncao" : "te");
+var ja = N(Z, _, ba, fa, da, ia), ka = K(ba, _, ja), la = ka ? P(ka.avisos) : "a peça não pôde ser conferida", ma = m(ja.p1, _) > r ? ja.p1 : ja.p2;
+if (ka && ka.cx && !la && ka.cx.tipo === "cruzeta") {
+var na = (c().CRUZETA_DN || {})[_.material] || [];
+if (D(_.sistema) || _.sistema === "ventilacao") la = "No esgoto a segunda entrada é outra junção, não cruzeta: " +
+(c().conexaoNoCatalogo(_.material, "juncao_dupla", String(da)) ? "para a junção dupla use o lado espelhado do ramal, ou continue o tubo e ponha a junção adiante." : "continue o tubo e ponha a junção adiante.");
+else if (!ea || na.indexOf(da) < 0) la = "Cruzeta de " + (c().MATERIAIS[_.material] || {}).nome + (na.length ? " só existe no catálogo em DN " + na.join(" e ") + (ea ? "" : ", com as quatro bocas iguais") : " não existe no catálogo") + ": use dois tês seguidos.";
+}
+if (!ka || !ka.cx || la) { if (ga || (ka && ka.cx)) ca.recusas.push({ dir: fa, P: ma, motivo: la || "Não há peça de catálogo para este lado." }); return; }
+ha = ha.filter(function (oa) { if (oa === da) return true; var pa = K(ba, _, N(Z, _, ba, fa, oa, ia)); return !!(pa && pa.cx && !P(pa.avisos)); });
+ca.saidas.push({ dir: fa, P: ma, tipo: ka.cx.tipo, dn: da, dns: ha, op: ja, nome: Q(ka.cx) + ", saída " + R(fa) });
+});
+if (ba.length >= A) ba.forEach(function (fa) {
+if (!fa.k || !fa.solta) return;
+var ga = ba.filter(function (ia) { return ia !== fa && l(ia.dir, fa.dir) < -v; }).length > 0 && ba.length === A, ha = ga ? [fa.t.dn] : J(_.material, _.sistema, da);
+if (ha.indexOf(fa.t.dn) < 0) ha.push(fa.t.dn);
+ca.fechar.push({ trecho: fa.t.id, dir: fa.dir, P: fa.t[fa.k === "p1" ? "p2" : "p1"], dn: fa.t.dn, dns: ha, comp: i(fa.L), nome: "Tirar esta saída (o tubo " + fa.t.id + ", " + String(Math.round(fa.L * 100)) + " cm)", op: { op: "apagar", id: fa.t.id } });
+});
+if (!ca.saidas.length && !ca.recusas.length && !ca.fechar.length) ca.motivo = "Nenhum lado desta peça tem saída de catálogo.";
+return ca;
+}
+function U(Z, _, $) { return $.length === 1 ? $[0] : { op: "lote", id: Z, origem: "saida-conexao", pedido: _, ops: $ }; }
+function V(Z, _, $, aa, ba) {
+var ca = T(Z, _, ba); if (!ca.ok) return ca;
+var da = ca.saidas[$]; if (!da) return F("Este lado não tem saída de catálogo.");
+aa = aa || da.dn; if (da.dns.indexOf(aa) < 0) return F("Não há peça de catálogo com saída DN " + aa + " na linha DN " + da.dn + " (há " + da.dns.join(", ") + ").");
+var ea = S(Z, _, ba).ramos, fa = N(Z, _, ea, da.dir, aa, da.tipo), ga = [], ha = K(ea, _, fa);
+ea.forEach(function (ia) { var ja = ia.k === "p1" ? "pecaIni" : (ia.k === "p2" ? "pecaFim" : null); if (ja && ia.t[ja] && !/^(te|juncao|cruzeta)/.test(ia.t[ja])) { var ka = { op: "instAlterar", id: ia.t.id }; ka[ja] = ""; ga.push(ka); } });
+ga.push(fa);
+return { ok: true, op: U("sd" + fa.id, "Abrir saída na conexão", ga), trecho: fa.id, tipo: ha.cx.tipo, nome: Q(ha.cx), ponta: m(fa.p1, _) > r ? fa.p1 : fa.p2 };
+}
+function W(Z, _, $, aa) {
+var ba = T(Z, _, aa); if (!ba.ok) return ba;
+var ca = ba.fechar.filter(function (da) { return String(da.trecho) === String($); })[0];
+if (!ca) return F("Esta saída tem tubo ligado na outra ponta: selecione o ramal e apague por ele.");
+return { ok: true, op: ca.op, nome: ca.nome };
+}
+function X(Z, _, $, aa, ba) {
+var ca = T(Z, _, ba); if (!ca.ok) return ca;
+var da = ca.fechar.filter(function (ka) { return String(ka.trecho) === String($); })[0];
+if (!da) return F("Só a saída com a ponta solta muda de medida por aqui: no ramal ligado, troque o DN do tubo.");
+if (da.dns.indexOf(+aa) < 0) return F("Não há peça de catálogo com saída DN " + aa + ".");
+var ea = g(Z.instalacoes.trechos).filter(function (ka) { return String(ka.id) === String($); })[0], fa = c(), ga = ea ? Math.hypot(ea.p1.x - ea.p2.x, ea.p1.z - ea.p2.z) : 0;
+if (ea && D(ea.sistema) && ga > r && fa.opDoTrecho) {
+var ha = i(ea.p2.y + ga * fa.inclinacaoMinima(ea.sistema, +aa) / 100 + 0.00005), ia = m(ea.p2, _) <= r;
+if (ia && ea.p1.y < ha) { var ja = fa.opDoTrecho(ea); ja.dn = +aa; ja.p1 = { x: ea.p1.x, y: ha, z: ea.p1.z }; return { ok: true, op: ja }; }
+}
+return { ok: true, op: { op: "instAlterar", id: $, dn: +aa } };
+}
+var Y = { lados: T, abrir: V, fechar: W, mudarSaida: X, dnsDaSaida: J };
+a.HidLados = Y;
+if (typeof module !== "undefined" && module.exports) module.exports = Y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

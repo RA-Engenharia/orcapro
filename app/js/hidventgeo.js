@@ -1,55 +1,40 @@
-/* =====================================================================
- * hidventgeo.js — o TERMINAL DE VENTILAÇÃO como o produto da ficha (motor PURO de geometria, ES5, Node-testável). 18/10/2026.
- *
- * Correção do Rogério na ventilação do "Traçar automaticamente": a coluna DN 50 sobe embutida no eixo da parede até a altura de
- * saída (padrão +3,50 m) e "lá em cima vai a tampinha" — o TERMINAL DE VENTILAÇÃO, com a volumetria do produto: ficha de esgoto
- * série normal (Amanco Wavin, p.25–26; Tigre equivalente 59502719/59502980/59502999 sem cotas no acervo), cotas geradas por
- * tools/gerar-hidgeo-dados.js em js/biminstgeodados.js (pecas.terminal_ventilacao): A = altura total, B = Ø do chapéu,
- * C = altura da bolsa (o tubo entra nela), E = Ø externo da bolsa. As aletas entre a bolsa e o chapéu não são cotadas: forma do
- * desenho (FORMA, hid:ok).
- *
- *   HidVentGeo.terminal(k, o) → { partes:[{papel, malha}], compra:[{codigo, descricao, qtd, obs}], cotas, fontes, aConferir } | null
- *     k = { x, y (o TOPO do tubo, dentro da bolsa), z, dn }
- *   HidVentGeo.dados(dn) → a linha da ficha (ou null: sem forma inventada)
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function G() { return dep("HidGeo", "./biminstgeo.js"); }
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  var MM = 0.001;   // hid:ok mm → m
-  var FORMA = {
-    chapeu: 6,        // hid:ok mm — espessura visual do chapéu
-    passoAleta: 8,    // hid:ok mm — passo das aletas (desenho da ficha; não cotado)
-    fracAleta: 0.92,  // hid:ok — a aleta um pouco menor que o chapéu (desenho)
-    fracCorpo: 0.72,  // hid:ok — o miolo entre as aletas (desenho)
-    lados: 24,        // hid:ok lados do polígono (perto)
-    ladosLonge: 10    // hid:ok lados do polígono (longe)
-  };
-  function escala(p) { return p.map(function (x) { return [x[0] * MM, x[1] * MM]; }); }
-  function tabela() { var d = dep("HidGeoDados", "./biminstgeodados.js"); return d && d.pecas ? d.pecas.terminal_ventilacao || null : null; }
-  function dados(dn) { var t = tabela(); return t ? (t[String(dn)] || null) : null; }
-
-  function terminal(k, o) {
-    o = o || {};
-    var H = G(), t = k ? dados(k.dn) : null; if (!H || !t) return null;
-    var seg = o.lod === "longe" ? FORMA.ladosLonge : FORMA.lados, Y = [0, 1, 0];
-    var base = [num(k.x, 0), num(k.y, 0) - t.altBolsa * MM, num(k.z, 0)], m = new H.Malha(), mc = new H.Malha();
-    var rE = t.diamBolsa / 2, rB = t.diamChapeu / 2, topoAletas = t.alt - FORMA.chapeu, perfil = [[0, 0], [0, rE], [t.altBolsa, rE]];
-    for (var y0 = t.altBolsa; y0 + FORMA.passoAleta <= topoAletas; y0 += FORMA.passoAleta) {
-      perfil.push([y0, rB * FORMA.fracAleta], [y0 + FORMA.passoAleta / 2, rB * FORMA.fracAleta], [y0 + FORMA.passoAleta / 2, rE * FORMA.fracCorpo], [y0 + FORMA.passoAleta, rE * FORMA.fracCorpo]);
-    }
-    perfil.push([topoAletas, rE * FORMA.fracCorpo], [topoAletas, 0]);
-    H.varrer(m, H.reta(base, Y), escala(perfil), seg, false);
-    H.varrer(mc, H.reta([base[0], base[1] + topoAletas * MM, base[2]], Y), escala([[0, 0], [0, rB], [FORMA.chapeu, rB * FORMA.fracAleta], [FORMA.chapeu, 0]]), seg, false);
-    var tg = (tabela().tigre || {})[String(k.dn)] || null;
-    return { partes: [{ papel: "corpo", malha: m }, { papel: "corpo", malha: mc }], portas: [], avisos: [], aConferir: true,
-             compra: [{ codigo: t.codigo, descricao: t.descricao, qtd: 1, obs: tg ? "Tigre equivalente " + tg + " (sem cotas no acervo)" : null }],
-             cotas: { alt: t.alt, diamChapeu: t.diamChapeu, altBolsa: t.altBolsa, diamBolsa: t.diamBolsa },
-             fontes: ["ficha de esgoto série normal (Amanco Wavin) p." + t.pag] };
-  }
-
-  var HidVentGeo = { VERSAO: 1, FORMA: FORMA, terminal: terminal, dados: dados };
-  global.HidVentGeo = HidVentGeo;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidVentGeo;
+/*RA:3ee37d67331515dc67dcfae579ed7a61:e9156629c2cf2881a87386b76c2b749f*/
+(function (a) {
+"use strict";
+function b(l, m) { if (a[l]) return a[l]; if (typeof require === "function") { try { return require(m); } catch (n) {} } return null; }
+function c() { return b("HidGeo", "./biminstgeo.js"); }
+function d(l, m) { var n = Number(l); return isFinite(n) ? n : m; }
+var e = 0.001;
+var f = {
+chapeu: 6,
+passoAleta: 8,
+fracAleta: 0.92,
+fracCorpo: 0.72,
+lados: 24,
+ladosLonge: 10
+};
+function g(l) { return l.map(function (m) { return [m[0] * e, m[1] * e]; }); }
+function h() { var l = b("HidGeoDados", "./biminstgeodados.js"); return l && l.pecas ? l.pecas.terminal_ventilacao || null : null; }
+function i(l) { var m = h(); return m ? (m[String(l)] || null) : null; }
+function j(l, m) {
+m = m || {};
+var n = c(), o = l ? i(l.dn) : null; if (!n || !o) return null;
+var p = m.lod === "longe" ? f.ladosLonge : f.lados, q = [0, 1, 0];
+var r = [d(l.x, 0), d(l.y, 0) - o.altBolsa * e, d(l.z, 0)], s = new n.Malha(), t = new n.Malha();
+var u = o.diamBolsa / 2, v = o.diamChapeu / 2, w = o.alt - f.chapeu, x = [[0, 0], [0, u], [o.altBolsa, u]];
+for (var y = o.altBolsa; y + f.passoAleta <= w; y += f.passoAleta) {
+x.push([y, v * f.fracAleta], [y + f.passoAleta / 2, v * f.fracAleta], [y + f.passoAleta / 2, u * f.fracCorpo], [y + f.passoAleta, u * f.fracCorpo]);
+}
+x.push([w, u * f.fracCorpo], [w, 0]);
+n.varrer(s, n.reta(r, q), g(x), p, false);
+n.varrer(t, n.reta([r[0], r[1] + w * e, r[2]], q), g([[0, 0], [0, v], [f.chapeu, v * f.fracAleta], [f.chapeu, 0]]), p, false);
+var z = (h().tigre || {})[String(l.dn)] || null;
+return { partes: [{ papel: "corpo", malha: s }, { papel: "corpo", malha: t }], portas: [], avisos: [], aConferir: true,
+compra: [{ codigo: o.codigo, descricao: o.descricao, qtd: 1, obs: z ? "Tigre equivalente " + z + " (sem cotas no acervo)" : null }],
+cotas: { alt: o.alt, diamChapeu: o.diamChapeu, altBolsa: o.altBolsa, diamBolsa: o.diamBolsa },
+fontes: ["ficha de esgoto série normal (Amanco Wavin) p." + o.pag] };
+}
+var k = { VERSAO: 1, FORMA: f, terminal: j, dados: i };
+a.HidVentGeo = k;
+if (typeof module !== "undefined" && module.exports) module.exports = k;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

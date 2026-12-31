@@ -1,676 +1,537 @@
-/* =====================================================================
- * rvnuvem.js — as regras do LINK da RA/RV (o projeto no celular de
- * qualquer pessoa). Motor puro: sem DOM, sem Store, sem THREE.
- *
- * O que ele decide:
- *   - o que vai junto com o modelo no link (marca da empresa, pontos de
- *     vista, cronograma 4D) — por LISTA BRANCA;
- *   - como o celular traduz as chaves das peças do computador;
- *   - a regra do apontamento de campo (espelho da do servidor) e como ele
- *     vira ponto de vista na obra;
- *   - os textos de "Meus links".
- *
- * ⚠ O QUE NUNCA SAI NO LINK — DINHEIRO. A Simulação 4D guarda, por
- *   atividade, `custo` (custo direto), `valor` (venda) e `peso` — que É o
- *   custo quando o orçamento tem custo, então a proporção entre etapas
- *   revelaria o orçamento. Nada disso é removido em lugar nenhum do app (a
- *   tela só esconde). O link vai para o cliente final, sem login: por isso
- *   aqui é LISTA BRANCA — campo novo na simulação não viaja até alguém
- *   decidir que pode. `test-rvnuvem.js` reprova se qualquer número de
- *   dinheiro aparecer no JSON do link.
- *
- * ⚠ AS CHAVES NÃO BATEM ENTRE OS APARELHOS. A chave durável da peça é
- *   `<modeloId>::<GlobalId>`, e o modeloId do computador leva a obra
- *   (`<obraId>/<arquivo>`, ou a vaga da federação), enquanto o celular, que
- *   não tem obra, monta `sem_obra/<arquivo>`. O GlobalId é o mesmo, e o
- *   hash do conteúdo (arquivoId/versaoId) também. O link leva o par
- *   {arquivoId, modeloId} de cada modelo, e o celular troca o prefixo.
- *   Sem isto, toda vista abria com todas as peças "não localizadas".
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var SEP = "::";
-  var VALIDADES = [
-    { dias: 1, rotulo: "1 dia" },
-    { dias: 3, rotulo: "3 dias" },
-    { dias: 7, rotulo: "7 dias" },
-    { dias: 30, rotulo: "30 dias" }
-  ];
-  var DIAS_PADRAO = 3;
-  var MAX_VISTAS = 60;
-  var MAX_LOGO = 30000;          // dataURL; a camisa do avatar já usa ≤ 20 KB
-  var TIPOS_NOTA = [
-    { id: "obs", rotulo: "Observação" },
-    { id: "problema", rotulo: "Problema" },
-    { id: "duvida", rotulo: "Dúvida" }
-  ];
-
-  /* PEDIDO DE REVISÃO: o que a pessoa do link quer mudar na peça, e em que pé está. ⚠ Espelho de server/vps/bim-rv.js */
-  var ACOES_REVISAO = [
-    { id: "mudar", rotulo: "Mudar de posição" },
-    { id: "trocar", rotulo: "Trocar" },
-    { id: "remover", rotulo: "Remover" },
-    { id: "outra", rotulo: "Outra observação" }
-  ];
-  var SITUACOES_REVISAO = [
-    { id: "pendente", rotulo: "Pendente" }, { id: "aceita", rotulo: "Aceita" }, { id: "recusada", rotulo: "Recusada" }, { id: "feita", rotulo: "Feita" }
-  ];
-  function rotuloDe(lista, id, padrao) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i].rotulo; return padrao; }
-  function rotuloAcao(id) { return rotuloDe(ACOES_REVISAO, id, "Outra observação"); }
-  function rotuloSituacao(id) { return rotuloDe(SITUACOES_REVISAO, id, "Pendente"); }
-  function metros(v) { return Math.abs(v).toFixed(2).replace(".", ",") + " m"; }
-  /* "0,60 m" (no chão) e "sobe 0,20 m": sem "esquerda/direita", que dependem de onde cada um olha */
-  function textoDeslocamento(d) {
-    if (!vec(d, 3)) return "";
-    var h = Math.sqrt(d[0] * d[0] + d[2] * d[2]), r = [];
-    if (h >= 0.005) r.push(metros(h) + " no chão");
-    if (Math.abs(d[1]) >= 0.005) r.push((d[1] > 0 ? "sobe " : "desce ") + metros(d[1]));
-    return r.join(" e ");
-  }
-  /* a frase do pedido quando a pessoa não escreveu nada */
-  function textoRevisao(rev) {
-    if (!rev) return "";
-    var d = rev.acao === "mudar" ? textoDeslocamento(rev.desloc) : "";
-    return rotuloAcao(rev.acao) + (d ? ": " + d : "");
-  }
-
-  function txt(v, max) { var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim(); return max ? s.slice(0, max) : s; }
-  function num(v) { return typeof v === "number" && isFinite(v); }
-  function copia(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
-  function vec(a, n) {
-    if (!a || a.length !== n) return null;
-    for (var i = 0; i < n; i++) if (!num(a[i])) return null;
-    return a.slice(0, n);
-  }
-  function pega(o, campos) {
-    var r = {};
-    if (!o) return r;
-    for (var i = 0; i < campos.length; i++) if (o[campos[i]] !== undefined) r[campos[i]] = copia(o[campos[i]]);
-    return r;
-  }
-
-  /* ---------------- marca ---------------- */
-  function marca(empresa, obra, logo) {
-    var l = String(logo || "");
-    return {
-      empresa: txt(empresa, 80),
-      obra: txt(obra, 120),
-      /* só imagem de verdade e pequena: o manifesto inteiro vai ao celular
-         antes do modelo, e um logo de 2 MB atrasaria a primeira tela */
-      logo: /^data:image\/(png|jpeg|webp);base64,/.test(l) && l.length <= MAX_LOGO ? l : ""
-    };
-  }
-
-  /* ---------------- pontos de vista ---------------- */
-  /* ⚠ sem comentarios, autor, marcacoes nem obraId: o comentário da vista é
-     conversa interna da equipe, e o link vai para o cliente */
-  var CAMPOS_VISTA = ["id", "nome", "completa", "camera", "cortes", "visibilidade", "aparencias", "modelos", "estilo", "medidas"];
-  function vistasParaLink(vistas) {
-    return (vistas || []).filter(function (v) {
-      /* só as vistas que a equipe salvou: as que vieram do BCF e as de
-         apontamento de campo são pendência de coordenação, não apresentação.
-         ⚠ A DO PACOTE DA OBRA VAI (01/10/2026): "Arquivo da obra" traz as
-         vistas de APRESENTAÇÃO preparadas para a obra (origem "pacote"), e o
-         filtro antigo (`!v.origem`) barrava todas — o link e a placa saíam
-         sem nenhuma, calados. A regra é pelo que a origem É, não por ter uma. */
-      return v && v.camera && v.origem !== "bcf" && v.origem !== "campo";
-    }).slice(0, MAX_VISTAS).map(function (v) {
-      var r = pega(v, CAMPOS_VISTA);
-      r.nome = txt(v.nome, 80) || "Vista";
-      return r;
-    });
-  }
-
-  /* ---------------- 4D ---------------- */
-  var CAMPOS_ATV = ["id", "codigo", "n", "nome", "pai", "sub", "categoria", "corEtapa", "inicio", "termino", "marco", "critico", "estimado", "demolicao"];
-  function cronoParaLink(sim, uidParaChave) {
-    if (!sim || !sim.atividades || !sim.eixo) return null;
-    var semChave = 0;
-    var atividades = sim.atividades.map(function (a) {
-      var r = pega(a, CAMPOS_ATV);
-      r.base = a.base ? pega(a.base, ["inicio", "termino", "marco"]) : { inicio: a.inicio, termino: a.termino, marco: !!a.marco };
-      r.real = a.real ? pega(a.real, ["ini", "fim", "pct"]) : null;
-      r.peso = 0;           // ⚠ o peso É o custo quando há custo — ver o cabeçalho
-      return r;
-    });
-    var elementos = [];
-    (sim.elementos || []).forEach(function (el) {
-      var ch = uidParaChave ? uidParaChave(el.id) : "";
-      if (!ch) { semChave++; return; }
-      elementos.push({ chave: ch, atv: el.atv == null ? null : el.atv, fase: el.fase || "" });
-    });
-    var E = sim.eixo;
-    return {
-      versao: 1,
-      inicio: sim.inicio, fim: sim.fim, hoje: sim.hoje || "",
-      temReal: !!sim.temReal, corte: sim.corte || null,
-      dataInicioObra: sim.dataInicioObra || sim.inicio, dataFimObra: sim.dataFimObra || "",
-      eixo: {
-        dias: (E.dias || []).map(function (d) { return { data: d.data, util: !!d.util, feriado: d.feriado || null, c: d.c, dow: d.dow }; }),
-        idx: copia(E.idx || {}), totalUteis: E.totalUteis || 0
-      },
-      atividades: atividades,
-      porId: copia(sim.porId || {}),
-      elementos: elementos,
-      semChave: semChave
-    };
-  }
-  /* o que o motor da Simulação 4D (BIM4DSim.estadoEm/cena) precisa, com as
-     peças já no uid DESTE aparelho. pesoTotal 0 = sem % na tela: o % do
-     computador é pesado pelo custo, e um % "por contagem" seria outro
-     número com o mesmo nome. */
-  function cronoNoCelular(crono, chaveParaUid) {
-    if (!crono) return null;
-    var sim = copia(crono), els = [], perdidas = 0;
-    (crono.elementos || []).forEach(function (el) {
-      var uid = chaveParaUid ? chaveParaUid(el.chave) : "";
-      if (!uid) { perdidas++; return; }
-      els.push({ id: uid, atv: el.atv, fase: el.fase });
-    });
-    sim.elementos = els;
-    sim.pesoTotal = 0; sim.custoTotal = 0; sim.peso = "sem";
-    sim.naoLocalizadas = perdidas;
-    return sim;
-  }
-
-  /* ---------------- chaves ---------------- */
-  function partes(ch) {
-    var s = String(ch || ""), i = s.indexOf(SEP);
-    if (i <= 0) return null;
-    return { modeloId: s.slice(0, i), resto: s.slice(i + SEP.length) };
-  }
-  /* {modeloIdDoComputador: modeloIdDoCelular}, casando pelo hash do arquivo.
-     ⚠ RESERVA PELO NOME DO ARQUIVO (01/10/2026): o servidor v5 tira os
-     valores de custo/venda do .ifc, e o link criado por um app que ainda não
-     limpa antes de enviar (≤ 1.2.108) chega com o hash do arquivo ORIGINAL —
-     o do celular é o do arquivo limpo. O modeloId é "<obra>/<arquivo>" no
-     computador e "sem_obra/<arquivo>" no celular: o que vem depois da barra
-     casa. Só par ÚNICO dos dois lados — dois arquivos de mesmo nome ficam sem
-     par (peça "não localizada" é melhor que peça trocada). */
-  function nomeDoModelo(mid) { var s = String(mid || ""), i = s.indexOf("/"); return i > -1 ? s.slice(i + 1) : ""; }
-  function mapaModelos(doLink, doCelular) {
-    var porArq = {}, mapa = {}, usados = {}, porNome = {}, nomesLink = {};
-    (doCelular || []).forEach(function (m) { if (m && m.arquivoId) porArq[m.arquivoId] = m.modeloId; });
-    (doLink || []).forEach(function (m) {
-      if (m && m.arquivoId && m.modeloId && porArq[m.arquivoId]) { mapa[m.modeloId] = porArq[m.arquivoId]; usados[porArq[m.arquivoId]] = 1; }
-    });
-    (doCelular || []).forEach(function (m) { var nm = m && !usados[m.modeloId] ? nomeDoModelo(m.modeloId) : ""; if (nm) porNome[nm] = porNome[nm] ? "*" : m.modeloId; });
-    (doLink || []).forEach(function (m) { var nm = m && m.modeloId && !mapa[m.modeloId] ? nomeDoModelo(m.modeloId) : ""; if (nm) nomesLink[nm] = (nomesLink[nm] || 0) + 1; });
-    (doLink || []).forEach(function (m) {
-      if (!m || !m.modeloId || mapa[m.modeloId]) return;
-      var nm = nomeDoModelo(m.modeloId), alvo = nm ? porNome[nm] : "";
-      if (alvo && alvo !== "*" && nomesLink[nm] === 1) mapa[m.modeloId] = alvo;
-    });
-    return mapa;
-  }
-  function inverter(mapa) { var r = {}; Object.keys(mapa || {}).forEach(function (k) { r[mapa[k]] = k; }); return r; }
-  function traduzir(ch, mapa) {
-    var p = partes(ch);
-    if (!p || !mapa || !Object.prototype.hasOwnProperty.call(mapa, p.modeloId)) return ch;
-    return mapa[p.modeloId] + SEP + p.resto;
-  }
-  function traduzLista(l, mapa) { return (l || []).map(function (c) { return traduzir(c, mapa); }); }
-  function traduzirDados(dados, doCelular) {
-    var d = copia(dados) || {}, mapa = mapaModelos(d.modelos, doCelular);
-    (d.vistas || []).forEach(function (v) {
-      var vis = v.visibilidade;
-      if (vis) {
-        if (vis.ocultos) vis.ocultos = traduzLista(vis.ocultos, mapa);
-        if (vis.isolados) vis.isolados = traduzLista(vis.isolados, mapa);
-        if (vis.raioXAlvo) vis.raioXAlvo = traduzLista(vis.raioXAlvo, mapa);
-      }
-      (v.aparencias || []).forEach(function (a) { a.chave = traduzir(a.chave, mapa); });
-      (v.modelos || []).forEach(function (m) { if (mapa[m.modeloId]) m.modeloId = mapa[m.modeloId]; });
-    });
-    if (d.crono) (d.crono.elementos || []).forEach(function (el) { el.chave = traduzir(el.chave, mapa); });
-    var semPar = (d.modelos || []).filter(function (m) { return !mapa[m.modeloId]; }).map(function (m) { return m.modeloId; });
-    return { dados: d, mapa: mapa, semPar: semPar };
-  }
-
-  /* ---------------- apontamento de campo ---------------- */
-  /* ⚠ ESPELHO da regra do servidor (validarNota em server/vps/bim-rv.js):
-     o celular recusa ANTES de enviar, para a pessoa não perder o texto e a
-     foto por um 400. Os números têm de ser os mesmos dos dois lados. */
-  var MAX_FOTO = 700 * 1024;
-  function validarNota(n) {
-    n = n || {};
-    if (txt(n.texto).length < 2) return "Escreva o apontamento (pelo menos 2 letras).";
-    if (txt(n.texto).length > 1000) return "O texto passa de 1000 letras.";
-    if (txt(n.autor).length < 2) return "Diga seu nome.";
-    if (!vec(n.ponto, 3)) return "Toque num ponto do modelo.";
-    if (n.tipo === "revisao") {
-      var rv = n.revisao;
-      if (!rv || !rotuloDe(ACOES_REVISAO, rv.acao, "")) return "Escolha o que fazer com a peça.";
-      if (rv.acao === "mudar" && !(vec(rv.desloc, 3) && Math.abs(rv.desloc[0]) + Math.abs(rv.desloc[1]) + Math.abs(rv.desloc[2]) >= 0.005)) return "Toque no lugar novo da peça.";
-    }
-    if (n.foto) {
-      var m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(n.foto));
-      if (!m) return "Foto em formato inválido (use JPEG ou PNG).";
-      if (Math.floor(m[2].length * 3 / 4) > MAX_FOTO) return "Foto grande demais (máx " + Math.round(MAX_FOTO / 1024) + " KB).";
-    }
-    return null;
-  }
-  function rotuloTipo(id) {
-    if (id === "revisao") return "Pedido de revisão";
-    for (var i = 0; i < TIPOS_NOTA.length; i++) if (TIPOS_NOTA[i].id === id) return TIPOS_NOTA[i].rotulo;
-    return "Observação";
-  }
-  /* a câmera que olha para o ponto: um pouco acima e ao lado, a ~5 m */
-  function cameraPara(p) {
-    return { pos: [p[0] + 3.5, p[1] + 2.5, p[2] + 3.5], alvo: [p[0], p[1], p[2]], up: [0, 1, 0], fov: 50, orto: false };
-  }
-  /* o apontamento vira PONTO DE VISTA da obra (bim_vistas, origem "campo"),
-     no mesmo molde que a importação de BCF já usa: aparece na lista de
-     pontos de vista, com o comentário aberto, e o clique leva a câmera ao
-     ponto. `origemId` torna a importação idempotente. */
-  function notaParaVista(nota, ctx) {
-    ctx = ctx || {};
-    var p = vec(nota.ponto, 3) || [0, 0, 0];
-    var quando = num(nota.criado) ? new Date(nota.criado).toISOString() : "";
-    var rev = nota.tipo === "revisao" && nota.revisao ? { acao: txt(nota.revisao.acao, 10), desloc: vec(nota.revisao.desloc, 3), situacao: nota.situacao || "pendente" } : null;
-    var rec = {
-      obraId: ctx.obraId || "",
-      nome: rotuloTipo(nota.tipo) + ": " + txt(nota.texto, 60),
-      origem: "campo",
-      origemId: String(ctx.token || "") + ":" + String(nota.id || ""),
-      completa: false,
-      camera: cameraPara(p),
-      comentarios: [{ autor: txt(nota.autor, 60), em: quando, texto: txt(nota.texto, 1000), status: "aberto" }],
-      campo: {
-        tipo: nota.tipo || "obs", autor: txt(nota.autor, 60), criado: nota.criado || 0,
-        elemento: txt(nota.elemento, 200), chave: txt(nota.chave, 200), ponto: p,
-        token: String(ctx.token || ""), notaId: String(nota.id || ""), temFoto: !!nota.foto, link: txt(ctx.nomeLink, 120)
-      }
-    };
-    if (rev) {
-      rec.campo.revisao = rev;
-      rec.nome = "Revisão: " + rotuloAcao(rev.acao) + (nota.elemento ? " · " + txt(nota.elemento, 50) : "");
-    }
-    return rec;
-  }
-  /* as que ainda não entraram na obra */
-  function notasNovas(notas, vistasDaObra, token) {
-    var ja = {};
-    (vistasDaObra || []).forEach(function (v) { if (v && v.origemId) ja[v.origemId] = 1; });
-    return (notas || []).filter(function (n) { return n && n.id && !ja[String(token) + ":" + n.id]; });
-  }
-
-  /* ---------------- Meus links ---------------- */
-  function doisDig(n) { return (n < 10 ? "0" : "") + n; }
-  function dataHora(ms) { var d = new Date(ms); return doisDig(d.getDate()) + "/" + doisDig(d.getMonth() + 1) + " às " + doisDig(d.getHours()) + ":" + doisDig(d.getMinutes()); }
-  function tempoRelativo(ms, agora) {
-    var s = Math.max(0, Math.round(((agora || Date.now()) - ms) / 1000));
-    if (s < 60) return "agora há pouco";
-    if (s < 3600) return "há " + Math.round(s / 60) + " min";
-    if (s < 86400) return "há " + Math.round(s / 3600) + " h";
-    var d = Math.round(s / 86400);
-    return "há " + d + (d === 1 ? " dia" : " dias");
-  }
-  function resumoLink(l, agora) {
-    agora = agora || Date.now();
-    var falta = (l.expira || 0) - agora, validade;
-    if (falta <= 0) validade = "vencido";
-    else if (falta < 86400000) validade = "vence hoje às " + dataHora(l.expira).split(" às ")[1];
-    else { var d = Math.ceil(falta / 86400000); validade = "vence em " + d + (d === 1 ? " dia" : " dias") + " (" + dataHora(l.expira) + ")"; }
-    var ab = l.aberturas || 0;
-    return {
-      titulo: txt(l.nome, 120) || "Projeto",
-      validade: validade,
-      aberturas: ab ? "aberto " + ab + (ab === 1 ? " vez" : " vezes") + " · última " + tempoRelativo(l.ultimaAbertura, agora) : "ainda não foi aberto",
-      notas: l.notas ? l.notas + (l.notas === 1 ? " apontamento" : " apontamentos") : "",
-      /* `=== false`, não `!`: servidor anterior ao v4 nem manda o campo, e aí
-         não dá para afirmar nada */
-      semApontar: l.aceitaNotas === false ? "Não recebe apontamentos (link criado antes da versão que os traz para a obra). Gere um link novo para receber." : "",
-      vencendo: falta > 0 && falta < 86400000
-    };
-  }
-
-  /* ---------------- DINHEIRO FORA DO IFC ----------------
-     O .ifc ia CRU para o link, com custo e venda por peça (pset RA_5D_*,
-     parâmetro "Custo"): quem tinha o link baixava o arquivo e lia o orçamento.
-     A propriedade FICA e perde o VALOR — ('RA_5D_Preco_Venda',$,$,$) — e o
-     arquivo continua abrindo. Por nome (custo, preço, venda, valor, BDI…) e
-     por tipo (IFCMONETARYMEASURE); IfcCostValue perde o AppliedValue.
-     ⚠ O COMPUTADOR LIMPA ANTES DE ENVIAR, E O SERVIDOR LIMPA DE NOVO. O
-       celular casa as peças pelo hash do arquivo (BimId.versaoId): se só o
-       servidor mudasse os bytes, o hash do celular não bateria com o que o
-       computador mandou e toda vista abriria com as peças "não localizadas".
-       Limpo antes, o computador manda o hash do arquivo LIMPO, e o servidor,
-       ao limpar de novo, não acha nada (é idempotente) e não muda um byte.
-     ⚠ ESTA FUNÇÃO É IDÊNTICA à de server/vps/bim-rv.js — o test-rvnuvem
-       compara o texto das duas e roda as duas no mesmo arquivo. Mudou uma,
-       copie para a outra. Trabalha nos BYTES (Uint8Array/Buffer): um IFC de
-       80 MB não vira string inteira; só as instâncias candidatas são lidas. */
-  function limparDinheiroIfc(bytes) {
-    var RX_NOME = /(custo|\bcost|pre[cç]o|price|venda|valor|r\$|bdi|desembolso|_5d_|^5d_)/i;
-    var RX_ENT = /^(\s*#\d+\s*=\s*)(IFCPROPERTY(?:SINGLE|BOUNDED|ENUMERATED|LIST|TABLE)VALUE|IFCCOSTVALUE|IFCAPPLIEDVALUE)(\s*\()([\s\S]*)\)\s*$/i;
-    var n = bytes ? bytes.length : 0;
-    function latin1(a, b) { var s = "", P = 8192; for (var k = a; k < b; k += P) s += String.fromCharCode.apply(null, bytes.subarray(k, Math.min(b, k + P))); return s; }
-    function decodificar(s) {
-      return String(s).replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, function (m, h) { var r = ""; for (var i = 0; i + 4 <= h.length; i += 4) r += String.fromCharCode(parseInt(h.substr(i, 4), 16)); return r; })
-        .replace(/\\X\\([0-9A-F]{2})/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); })
-        .replace(/\\S\\(.)/g, function (m, c) { return String.fromCharCode(c.charCodeAt(0) + 128); })
-        .replace(/''/g, "'");
-    }
-    function argumentos(s) {
-      var out = [], prof = 0, emStr = false, ini = 0;
-      for (var i = 0; i < s.length; i++) {
-        var c = s.charCodeAt(i);
-        if (c === 39) { if (emStr && s.charCodeAt(i + 1) === 39) { i++; continue; } emStr = !emStr; continue; }
-        if (emStr) continue;
-        if (c === 40) prof++; else if (c === 41) prof--;
-        else if (c === 44 && prof === 0) { out.push(s.slice(ini, i)); ini = i + 1; }
-      }
-      out.push(s.slice(ini));
-      return out;
-    }
-    /* cabeça da instância nos bytes: "#123=" seguido de IFCP / IFCC / IFCA (sem criar string) */
-    function cabecaDin(a, b) {
-      var k = a, lim = Math.min(b, a + 48);
-      while (k < lim && (bytes[k] === 32 || bytes[k] === 10 || bytes[k] === 13 || bytes[k] === 9)) k++;
-      if (bytes[k] !== 35) return false;
-      k++;
-      while (k < lim && bytes[k] >= 48 && bytes[k] <= 57) k++;
-      while (k < lim && (bytes[k] === 32 || bytes[k] === 9)) k++;
-      if (bytes[k] !== 61) return false;
-      k++;
-      while (k < lim && (bytes[k] === 32 || bytes[k] === 9 || bytes[k] === 10 || bytes[k] === 13)) k++;
-      if (k + 4 > b) return false;
-      var c3 = bytes[k + 3] & 0xDF;
-      return (bytes[k] & 0xDF) === 73 && (bytes[k + 1] & 0xDF) === 70 && (bytes[k + 2] & 0xDF) === 67 && (c3 === 80 || c3 === 67 || c3 === 65);
-    }
-    function limparInstancia(st, nomes) {
-      var m = RX_ENT.exec(st);
-      if (!m) return null;
-      var ent = m[2].toUpperCase(), a = argumentos(m[4]), mudou = false, k;
-      var bruto = String(a[0] || "").replace(/^\s+|\s+$/g, ""), nome = /^'[\s\S]*'$/.test(bruto) ? decodificar(bruto.slice(1, -1)) : "";
-      var LST = "(IFCLABEL(''))";
-      if (ent === "IFCCOSTVALUE" || ent === "IFCAPPLIEDVALUE") {
-        if (a.length > 2 && a[2].replace(/\s/g, "") !== "$") { a[2] = "$"; mudou = true; }
-      } else {
-        var din = RX_NOME.test(nome) || (ent === "IFCPROPERTYSINGLEVALUE" && /^\s*IFCMONETARYMEASURE\s*\(/i.test(a[2] || ""));
-        if (!din) return null;
-        /* SINGLE: o valor vira $ (a unidade fica); listas obrigatórias no IFC2x3 viram uma etiqueta vazia; BOUNDED: tudo depois da descrição */
-        var mapa = { IFCPROPERTYSINGLEVALUE: { 2: "$" }, IFCPROPERTYENUMERATEDVALUE: { 2: LST }, IFCPROPERTYLISTVALUE: { 2: LST }, IFCPROPERTYTABLEVALUE: { 2: LST, 3: LST } }[ent];
-        for (k = 2; k < a.length; k++) {
-          var novo = mapa ? (mapa[k] || null) : "$";
-          if (novo === null) continue;
-          if (a[k].replace(/^\s+|\s+$/g, "") !== novo) { a[k] = novo; mudou = true; }
-        }
-      }
-      if (!mudou) return null;
-      if (nomes) nomes[nome || ent] = (nomes[nome || ent] || 0) + 1;
-      return m[1] + m[2] + m[3] + a.join(",") + ")";
-    }
-    if (!/ISO-10303-21\s*;/.test(latin1(0, Math.min(n, 1024)))) return { erro: "nao-step" };
-    var partes = [], ultimo = 0, ini = 0, emStr = false, limpos = 0, nomes = {}, tam = n;
-    for (var i = 0; i < n; i++) {
-      var c = bytes[i];
-      if (c === 39) { if (emStr && bytes[i + 1] === 39) { i++; continue; } emStr = !emStr; continue; }
-      if (c !== 59 || emStr) continue;
-      if (i - ini > 20 && cabecaDin(ini, i)) {
-        var novo = limparInstancia(latin1(ini, i), nomes);
-        if (novo !== null) { partes.push({ de: ultimo, ate: ini, novo: novo }); ultimo = i; limpos++; tam += novo.length - (i - ini); }
-      }
-      ini = i + 1;
-    }
-    if (!limpos) return { bytes: bytes, limpos: 0, nomes: {} };
-    var out = new Uint8Array(tam), p = 0;
-    for (var t = 0; t < partes.length; t++) {
-      out.set(bytes.subarray(partes[t].de, partes[t].ate), p); p += partes[t].ate - partes[t].de;
-      for (var j = 0; j < partes[t].novo.length; j++) out[p++] = partes[t].novo.charCodeAt(j) & 255;
-    }
-    out.set(bytes.subarray(ultimo, n), p);
-    return { bytes: out, limpos: limpos, nomes: nomes };
-  } /* fim limparDinheiroIfc */
-
-  /* ---------------- PLACA DA OBRA (QR permanente com senha) ----------------
-     ⚠ ESPELHO das regras do servidor (validarVisitante, cnpjOk, foneE164 e as
-     listas TIPOS_VIS/DEPTOS em server/vps/bim-rv.js): o celular recusa ANTES
-     de enviar, e o test-rvnuvem confere que as listas são as mesmas. */
-  var PLACA_DIAS = [30, 60, 90, 180, 365];
-  var PLACA_DIAS_PADRAO = 90, PLACA_DIAS_MAX = 365, SENHA_MIN = 6, SENHA_MAX = 64;
-  var TIPOS_VISITANTE = [
-    { id: "equipe", rotulo: "Equipe da obra", dica: "construtora, empreiteira, projetista" },
-    { id: "cliente", rotulo: "Cliente / proprietário", dica: "dono da obra ou empresa contratante" },
-    { id: "fornecedor", rotulo: "Fornecedor / prestador", dica: "material, equipamento ou serviço" },
-    { id: "visitante", rotulo: "Outro / visitante", dica: "" }
-  ];
-  var DEPARTAMENTOS = ["Engenharia / Projetos", "Obra / Canteiro", "Planejamento / Orçamento", "Compras / Suprimentos", "Financeiro / Administrativo",
-    "Segurança do Trabalho / Qualidade", "Diretoria / Gestão", "Arquitetura / Design", "Outro"];
-  /* CNPJ numérico ou alfanumérico (desde julho/2026): 12 posições 0-9A-Z + 2 dígitos */
-  function cnpjOk(v) {
-    var s = String(v || "").toUpperCase().replace(/[.\/\-\s]/g, "");
-    if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(s) || /^(.)\1{13}$/.test(s)) return "";
-    function dv(base) {
-      var pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], t = 0;
-      for (var i = 0; i < base.length; i++) t += (base.charCodeAt(i) - 48) * pesos[i];
-      var r = t % 11; return r < 2 ? 0 : 11 - r;
-    }
-    var d1 = dv(s.slice(0, 12)), d2 = dv(s.slice(0, 12) + d1);
-    return (String(d1) + String(d2)) === s.slice(12) ? s : "";
-  }
-  function foneE164(v) {
-    var t = String(v || "").trim(), d = t.replace(/\D/g, "");
-    if (/^\+/.test(t) && !/^\+?55/.test(t.replace(/\s/g, ""))) return d.length >= 8 && d.length <= 15 ? "+" + d : "";
-    if ((d.length === 12 || d.length === 13) && d.slice(0, 2) === "55") d = d.slice(2);
-    if (d.length !== 10 && d.length !== 11) return "";
-    if (!/^[1-9][1-9]/.test(d)) return "";
-    if (d.length === 11 && d.charAt(2) !== "9") return "";
-    return "+55" + d;
-  }
-  /* devolve {erro, campo} ou {visitante} — o mesmo veredito do servidor */
-  function validarVisitante(b) {
-    b = b || {};
-    var nome = String(b.nome == null ? "" : b.nome).replace(/\s+/g, " ").trim().slice(0, 80);
-    if (nome.split(" ").filter(function (w) { return w.replace(/[^A-Za-zÀ-ÿ]/g, "").length >= 2; }).length < 2) return { erro: "Escreva o nome completo (nome e sobrenome).", campo: "nome" };
-    var tel = foneE164(b.telefone);
-    if (!tel) return { erro: "Telefone inválido — use DDD + número (ex.: 48 99999-9999).", campo: "telefone" };
-    var tipos = TIPOS_VISITANTE.map(function (t) { return t.id; });
-    if (tipos.indexOf(b.tipo) < 0) return { erro: "Diga quem você é nesta obra.", campo: "tipo" };
-    var r = { nome: nome, telefone: tel, tipo: b.tipo, departamento: "", empresa: String(b.empresa == null ? "" : b.empresa).trim().slice(0, 80), cnpj: "", aceitaContato: b.aceitaContato === true };
-    if (b.tipo === "equipe") { if (DEPARTAMENTOS.indexOf(b.departamento) < 0) return { erro: "Escolha o seu departamento.", campo: "departamento" }; r.departamento = b.departamento; }
-    if (b.tipo === "cliente" && r.empresa.length < 2) return { erro: "Diga o nome da empresa (ou o seu, se for pessoa física).", campo: "empresa" };
-    if (b.tipo === "fornecedor") { r.cnpj = cnpjOk(b.cnpj); if (!r.cnpj) return { erro: "CNPJ inválido — confira os 14 caracteres.", campo: "cnpj" }; }
-    return { visitante: r };
-  }
-  function validarSenhaPlaca(s) {
-    s = String(s == null ? "" : s);
-    return s.length < SENHA_MIN || s.length > SENHA_MAX ? "A senha precisa ter de " + SENHA_MIN + " a " + SENHA_MAX + " caracteres." : null;
-  }
-  /* os textos da placa no computador (Meus links / tela da placa) */
-  function resumoPlaca(p, agora) {
-    agora = agora || Date.now();
-    var falta = (p.expira || 0) - agora, d = Math.ceil(falta / 86400000);
-    var estado = !p.temModelo ? "sem modelo" : !p.publicado ? "despublicada" : falta <= 0 ? "vencida" : "no ar";
-    return {
-      titulo: txt(p.nome, 120) || "Obra",
-      estado: estado,
-      validade: falta <= 0 ? "venceu em " + dataHora(p.expira) : "fica publicada até " + dataHora(p.expira) + " (" + d + (d === 1 ? " dia" : " dias") + ")",
-      visitantes: p.visitantes ? p.visitantes + (p.visitantes === 1 ? " pessoa cadastrada" : " pessoas cadastradas") + (p.ultimoAcesso ? " · último acesso " + tempoRelativo(p.ultimoAcesso, agora) : "") : "ninguém entrou ainda",
-      vencendo: falta > 0 && falta < 7 * 86400000
-    };
-  }
-
-  /* hash curto e estável (FNV-1a, 2 × 32 bits) — chave do .glb no servidor:
-     o mesmo recorte do modelo não sobe duas vezes */
-  function hashCurto(s) {
-    s = String(s);
-    var h1 = 0x811c9dc5, h2 = 0x01000193 ^ s.length;
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      h1 ^= c; h1 = (h1 + ((h1 << 1) + (h1 << 4) + (h1 << 7) + (h1 << 8) + (h1 << 24))) >>> 0;
-      h2 ^= c; h2 = (h2 + ((h2 << 1) + (h2 << 4) + (h2 << 7) + (h2 << 8) + (h2 << 24))) >>> 0;
-    }
-    function hx(n) { var x = n.toString(16); while (x.length < 8) x = "0" + x; return x; }
-    return hx(h1) + hx(h2);
-  }
-
-
-  /* ---------------- QR DO AMBIENTE (15/11/2026) ----------------
-   * As pranchas do hidro levam um QR por ambiente: <portal>?amb=<id>[,<id>] (js/hidpranchas.js linkAmbientes). O servidor repassa o
-   * parâmetro para o # do visor (/rv/p/<placa>?amb=x -> /rvapp/#placa=<placa>&amb=x) e o visor ENQUADRA o(s) ambiente(s) pela CAIXA
-   * dele(s): dados.ambientes = [{ id, nome, min:[x,y,z], max:[x,y,z] }] em metros, o mesmo mundo do modelo (o hid3d das vistas
-   * "3D — <ambiente>" do computador). Sem a caixa do ambiente nos dados o visor diz isso e fica na visão geral: nunca inventa a caixa. */
-  var AMB_ID = /^[A-Za-z0-9_.:-]{1,64}$/, MAX_AMB = 200, MAX_AMB_LINK = 20, ISO_AMB = [0.62, 0.48, 0.62];
-  /* os ids pedidos no endereço (#...&amb=a,b ou ?amb=a,b): só id de forma segura, sem repetir */
-  function ambienteDoLink(hash, search) {
-    var fonte = String(hash || "") + "&" + String(search || ""), m = /[#&?]amb=([^&#]*)/.exec(fonte), ids = [], vistos = {};
-    if (!m) return ids;
-    var bruto = m[1]; try { bruto = decodeURIComponent(bruto); } catch (e) { /* fica como veio */ }
-    bruto.split(",").forEach(function (x) { x = x.trim(); if (x && AMB_ID.test(x) && !vistos[x] && ids.length < MAX_AMB_LINK) { vistos[x] = 1; ids.push(x); } });
-    return ids;
-  }
-  /* a lista que viaja: { id, nome, min, max } (ou { id, nome, x0, x1, z0, z1, y0, y1 } do gerador de pranchas); caixa inválida ou vazia fica de fora */
-  function caixaValida(min, max) { return vec(min, 3) && vec(max, 3) && max[0] > min[0] && max[1] > min[1] && max[2] > min[2]; }
-  function ambientesParaLink(lista) {
-    var out = [], vistos = {};
-    (lista || []).forEach(function (a) {
-      if (!a || out.length >= MAX_AMB) return;
-      var id = txt(a.id, 64), min = a.min, max = a.max;
-      if (!min && num(a.x0) && num(a.x1) && num(a.z0) && num(a.z1) && num(a.y0) && num(a.y1)) { min = [a.x0, a.y0, a.z0]; max = [a.x1, a.y1, a.z1]; }
-      if (!AMB_ID.test(id) || vistos[id] || !caixaValida(min, max)) return;
-      vistos[id] = 1; out.push({ id: id, nome: txt(a.nome, 80) || id, min: min.slice(0, 3), max: max.slice(0, 3) });
-    });
-    return out;
-  }
-  /* os ambientes das vistas "3D — <ambiente>" salvas no computador (v.hid3d = { ambiente, nome, min, max }) */
-  function ambientesDasVistas(vistas) {
-    return ambientesParaLink((vistas || []).filter(function (v) { return v && v.hid3d && v.hid3d.ambiente != null; }).map(function (v) { return { id: v.hid3d.ambiente, nome: v.hid3d.nome || v.nome, min: v.hid3d.min, max: v.hid3d.max }; }));
-  }
-  /* os ids pedidos × os ambientes dos dados: a caixa que junta os achados e os que faltam */
-  function resolverAmbientes(ids, dados) {
-    var lista = (dados && dados.ambientes) || [], porId = {}, achados = [], faltam = [], min = null, max = null;
-    lista.forEach(function (a) { if (a && a.id != null && caixaValida(a.min, a.max)) porId[String(a.id)] = a; });
-    (ids || []).forEach(function (id) {
-      var a = porId[id]; if (!a) { faltam.push(id); return; }
-      achados.push(a);
-      min = min ? [Math.min(min[0], a.min[0]), Math.min(min[1], a.min[1]), Math.min(min[2], a.min[2])] : a.min.slice();
-      max = max ? [Math.max(max[0], a.max[0]), Math.max(max[1], a.max[1]), Math.max(max[2], a.max[2])] : a.max.slice();
-    });
-    return { achados: achados, faltam: faltam, min: min, max: max, nomes: achados.map(function (a) { return txt(a.nome, 80) || String(a.id); }) };
-  }
-  /* a câmera isométrica sobre a caixa (a que o visor usa se a caixa de corte do 3D não existir): { pos, alvo, up, fov } */
-  function cameraAmbiente(min, max, iso, fov) {
-    if (!caixaValida(min, max)) return null;
-    var k = vec(iso, 3) || ISO_AMB, c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], d = Math.sqrt(Math.pow(max[0] - min[0], 2) + Math.pow(max[1] - min[1], 2) + Math.pow(max[2] - min[2], 2));
-    return { pos: [c[0] + d * k[0], c[1] + d * k[1], c[2] + d * k[2]], alvo: c, up: [0, 1, 0], fov: num(fov) ? fov : 50 };
-  }
-
-  /* =====================================================================
-   * A ETIQUETA DO EQUIPAMENTO (26/12/2026) — docs/gemeo-da-obra/PLANO-QR.md
-   * O QR colado na bomba leva a /rv/p/<placa>?ativo=<id>; o servidor repassa o id ao # do visor. Aqui moram as regras puras:
-   * o id que veio, o que a tela diz da ficha e ONDE a peça está. ⚠ Nunca abre a ficha nem aponta a peça de outro equipamento.
-   * ===================================================================== */
-  var PLACA_VERSAO_ETIQUETA = 6, MAX_FICHAS = 500;
-  function ativoDoLink(hash) {
-    var m = /[#&]ativo=([^&#]*)/.exec(String(hash || "")), v = m ? m[1] : "";
-    try { v = decodeURIComponent(v); } catch (e) { /* fica como veio */ }
-    return AMB_ID.test(v) ? v : "";
-  }
-  function enderecoEtiqueta(urlPlaca, id) { return AMB_ID.test(String(id || "")) && urlPlaca ? String(urlPlaca) + "?ativo=" + id : ""; }
-  /* o código escrito embaixo do QR: a pessoa dita, e a busca das fichas acha */
-  function codigoCurto(id) { return String(id || "").replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase(); }
-  function dataBR(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "")); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; }
-  /* { achou, titulo, local, aviso, linhas: [[rótulo, valor]] } — `hoje` em aaaa-mm-dd, do aparelho de quem lê */
-  function fichaParaTela(f, hoje) {
-    if (!f) return { achou: false, titulo: "Equipamento", local: "", aviso: "Esta ficha não está publicada. Fale com a construtora.", linhas: [] };
-    var o = { achou: true, titulo: txt(f.nome, 160) || "Equipamento", local: "", aviso: "", linhas: [] };
-    if (f.situacao === "substituido") { o.aviso = "Este equipamento foi substituído. Peça a etiqueta nova à construtora."; return o; }
-    if (f.situacao === "retirado") { o.aviso = "Este equipamento foi retirado."; return o; }
-    o.local = [f.pavimento, f.ambiente].map(function (x) { return txt(x, 120); }).filter(Boolean).join(", ");
-    function ln(r, v) { if (v) o.linhas.push([r, v]); }
-    ln("Marca e modelo", [txt(f.marca, 120), txt(f.modelo, 120)].filter(Boolean).join(" "));
-    var ate = dataBR(f.garantiaAte);
-    ln("Garantia", !ate ? "Não informada" : String(f.garantiaAte) < String(hoje || "") ? "Encerrada em " + ate : "Até " + ate);
-    ln("Instalado em", dataBR(f.instaladoEm));
-    if (Number(f.qtd) > 1) ln("Peças iguais", String(f.qtd));
-    ln("Número de série", txt(f.serie, 120));
-    return o;
-  }
-  /* ONDE ESTÁ: primeiro a identidade (a chave traduzida para o arquivo deste aparelho). A peça modelada no OrçaPRO troca de
-     GlobalId ao virar IFC: aí vale a CAIXA que a etiqueta levou, e o que está DENTRO dela (5 mm de folga). Sem uma coisa
-     nem outra, devolve null: a ficha abre e a tela diz que não achou o lugar. */
-  function lugarDaFicha(f, mapa, elementos) {
-    if (!f || f.situacao !== "ativo") return null;
-    var quer = {}, achadas = [], F = 0.005, min = null, max = null;
-    (f.chaves || []).forEach(function (c) { quer[traduzir(c, mapa)] = 1; });
-    (elementos || []).forEach(function (e) { if (e && e.chave && e.aabb && Object.prototype.hasOwnProperty.call(quer, e.chave)) achadas.push(e); });
-    var como = achadas.length ? "peca" : "", uma = (f.chaves || []).length <= 1;   /* várias peças: a caixa junta todas, e o que está entre elas não é o equipamento */
-    if (!como && caixaValida(f.min, f.max)) {
-      como = "caixa"; min = f.min.slice(); max = f.max.slice();
-      (elementos || []).forEach(function (e) {
-        if (!uma || !e || !e.chave || !e.aabb || !e.aabb.min) return;
-        for (var i = 0; i < 3; i++) if (e.aabb.min[i] < f.min[i] - F || e.aabb.max[i] > f.max[i] + F) return;
-        achadas.push(e);
-      });
-    } else achadas.forEach(function (e) {
-      min = min ? min.map(function (v, i) { return Math.min(v, e.aabb.min[i]); }) : e.aabb.min.slice(0, 3);
-      max = max ? max.map(function (v, i) { return Math.max(v, e.aabb.max[i]); }) : e.aabb.max.slice(0, 3);
-    });
-    return como && min ? { como: como, chaves: achadas.map(function (e) { return e.chave; }), min: min, max: max } : null;
-  }
-  /* a câmera da ficha: a peça no meio da parte de CIMA da tela (a ficha ocupa a de baixo), com 1 m de casa em volta.
-     `aspecto` = largura/altura; `livre` = que fração da altura sobra para o 3D. */
-  function cameraFicha(min, max, aspecto, livre) {
-    if (!vec(min, 3) || !vec(max, 3)) return null;
-    var k = ISO_AMB, n = Math.sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]), dir = [k[0] / n, k[1] / n, k[2] / n], fov = 50, meia = Math.tan(fov * Math.PI / 360);
-    var c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], lv = livre > 0.2 && livre <= 1 ? livre : 1;
-    var raio = Math.sqrt(Math.pow(max[0] - min[0], 2) + Math.pow(max[1] - min[1], 2) + Math.pow(max[2] - min[2], 2)) / 2 + 1;
-    var d = raio / (meia * Math.min(lv, num(aspecto) && aspecto > 0 ? aspecto : 1));
-    /* "para cima" da tela, no mundo: o que sobra do eixo Y tirando a direção do olhar. Desce o alvo, sobe a peça. */
-    var up = [-dir[1] * dir[0], 1 - dir[1] * dir[1], -dir[1] * dir[2]], nu = Math.sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]), desce = d * meia * (1 - lv);
-    var a = c.map(function (v, i) { return v - up[i] / nu * desce; });
-    return { pos: a.map(function (v, i) { return v + dir[i] * d; }), alvo: a, up: [0, 1, 0], fov: fov };
-  }
-  /* o que mudou desde a última publicação: { novas, mudadas, sairam, total }. A caixa não conta: ela só existe com o modelo aberto. */
-  function mudancasFichas(publicadas, atuais) {
-    var antes = {}, r = { novas: 0, mudadas: 0, sairam: 0, total: 0 };
-    function cara(f) { return JSON.stringify(["nome", "situacao", "categoria", "qtd", "pavimento", "ambiente", "marca", "modelo", "instaladoEm", "garantiaAte", "serie"].map(function (k) { return f.situacao !== "ativo" && k !== "nome" && k !== "situacao" ? "" : String(f[k] == null ? "" : f[k]); }).concat(f.situacao === "ativo" ? (f.chaves || []) : [])); }
-    (publicadas || []).forEach(function (f) { antes[f.id] = cara(f); });
-    (atuais || []).forEach(function (f) { if (!Object.prototype.hasOwnProperty.call(antes, f.id)) r.novas++; else if (antes[f.id] !== cara(f)) r.mudadas++; delete antes[f.id]; });
-    r.sairam = Object.keys(antes).length; r.total = r.novas + r.mudadas + r.sairam;
-    return r;
-  }
-  /* a folha A4 de recortar (o molde das etiquetas da metálica): { id, nome, local, url }. QR de 31 mm, lido a 30 cm da peça */
-  function folhaEtiquetas(itens, o) {
-    o = o || {}; itens = itens || [];
-    function e(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-    var css = "@page{size:A4;margin:8mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#111;margin:0}.bar{padding:10px 14px;background:#eef2f7;font-size:14px}.bar button{padding:8px 14px;margin-right:10px;font-size:14px}" +
-      ".folha{display:grid;grid-template-columns:repeat(2,1fr);gap:4mm;padding:4mm;max-width:210mm}.et{display:flex;gap:3mm;align-items:center;border:1px dashed #667;border-radius:2mm;padding:2mm;height:37mm;break-inside:avoid;overflow:hidden}" +
-      ".qr{flex:0 0 31mm;height:31mm}.qr svg{width:31mm;height:31mm;display:block}.tx{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}.nm{font-size:14px;font-weight:700;line-height:1.15;max-height:3.45em;overflow:hidden;overflow-wrap:anywhere}" +
-      ".lo,.ob{font-size:10.5px;line-height:1.25;margin-top:1mm;max-height:2.5em;overflow:hidden}.ob{color:#444}.cd{font-size:10.5px;margin-top:1mm}.cd b{font-size:12px;letter-spacing:.6px}@media print{.bar{display:none}}";
-    return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas de equipamento: ' + e(o.obraNome) + "</title><style>" + css + "</style></head><body>" +
-      '<div class="bar"><button onclick="window.print()">Imprimir ou salvar em PDF</button>' + itens.length + (itens.length === 1 ? " etiqueta" : " etiquetas") + ". Imprima em tamanho real (100%), em papel adesivo. Teste a leitura antes de colar.</div>" +
-      '<div class="folha">' + itens.map(function (x) {
-        return '<div class="et"><div class="qr">' + o.svg(x.url) + '</div><div class="tx"><div class="nm">' + e(x.nome) + "</div>" + (x.local ? '<div class="lo">' + e(x.local) + "</div>" : "") + '<div class="ob">' + e(o.obraNome) + '</div><div class="cd">Código <b>' + e(codigoCurto(x.id)) + "</b></div><div class=\"ob\">Aponte a câmera do celular</div></div></div>";
-      }).join("") + "</div></body></html>";
-  }
-  /* sem o modelo aberto não há caixa para medir: vale a que já estava publicada, se a peça é a mesma */
-  function juntarCaixas(atuais, publicadas) {
-    var p = {}; (publicadas || []).forEach(function (f) { p[f.id] = f; });
-    return (atuais || []).map(function (f) {
-      var a = p[f.id]; if (f.min || !a || !a.min || JSON.stringify(a.chaves || []) !== JSON.stringify(f.chaves || [])) return f;
-      var o = copia(f); o.min = a.min; o.max = a.max; return o;
-    });
-  }
-
-  var RvNuvem = {
-    PLACA_VERSAO_ETIQUETA: PLACA_VERSAO_ETIQUETA, MAX_FICHAS: MAX_FICHAS, ativoDoLink: ativoDoLink, enderecoEtiqueta: enderecoEtiqueta, codigoCurto: codigoCurto,
-    fichaParaTela: fichaParaTela, lugarDaFicha: lugarDaFicha, cameraFicha: cameraFicha, mudancasFichas: mudancasFichas, juntarCaixas: juntarCaixas, folhaEtiquetas: folhaEtiquetas,
-    VALIDADES: VALIDADES, DIAS_PADRAO: DIAS_PADRAO, TIPOS_NOTA: TIPOS_NOTA, MAX_FOTO: MAX_FOTO,
-    marca: marca, vistasParaLink: vistasParaLink, cronoParaLink: cronoParaLink, cronoNoCelular: cronoNoCelular,
-    mapaModelos: mapaModelos, inverter: inverter, traduzir: traduzir, traduzirDados: traduzirDados,
-    ACOES_REVISAO: ACOES_REVISAO, SITUACOES_REVISAO: SITUACOES_REVISAO, rotuloAcao: rotuloAcao, rotuloSituacao: rotuloSituacao, textoDeslocamento: textoDeslocamento, textoRevisao: textoRevisao,
-    validarNota: validarNota, rotuloTipo: rotuloTipo, cameraPara: cameraPara, notaParaVista: notaParaVista, notasNovas: notasNovas,
-    resumoLink: resumoLink, tempoRelativo: tempoRelativo, hashCurto: hashCurto,
-    PLACA_DIAS: PLACA_DIAS, PLACA_DIAS_PADRAO: PLACA_DIAS_PADRAO, PLACA_DIAS_MAX: PLACA_DIAS_MAX, SENHA_MIN: SENHA_MIN, SENHA_MAX: SENHA_MAX,
-    TIPOS_VISITANTE: TIPOS_VISITANTE, DEPARTAMENTOS: DEPARTAMENTOS,
-    cnpjOk: cnpjOk, foneE164: foneE164, validarVisitante: validarVisitante, validarSenhaPlaca: validarSenhaPlaca, resumoPlaca: resumoPlaca,
-    limparDinheiroIfc: limparDinheiroIfc,
-    ambienteDoLink: ambienteDoLink, ambientesParaLink: ambientesParaLink, ambientesDasVistas: ambientesDasVistas, resolverAmbientes: resolverAmbientes, cameraAmbiente: cameraAmbiente, ISO_AMB: ISO_AMB
-  };
-  global.RvNuvem = RvNuvem;
-  if (typeof module !== "undefined" && module.exports) module.exports = RvNuvem;
+/*RA:72c95af993ae69771f818fbecad289b7:65fc4012eccf62ae8fca6ba00eb94f59*/
+(function (a) {
+"use strict";
+var b = "::";
+var c = [
+{ dias: 1, rotulo: "1 dia" },
+{ dias: 3, rotulo: "3 dias" },
+{ dias: 7, rotulo: "7 dias" },
+{ dias: 30, rotulo: "30 dias" }
+];
+var d = 3;
+var e = 60;
+var f = 30000;
+var g = [
+{ id: "obs", rotulo: "Observação" },
+{ id: "problema", rotulo: "Problema" },
+{ id: "duvida", rotulo: "Dúvida" }
+];
+var h = [
+{ id: "mudar", rotulo: "Mudar de posição" },
+{ id: "trocar", rotulo: "Trocar" },
+{ id: "remover", rotulo: "Remover" },
+{ id: "outra", rotulo: "Outra observação" }
+];
+var i = [
+{ id: "pendente", rotulo: "Pendente" }, { id: "aceita", rotulo: "Aceita" }, { id: "recusada", rotulo: "Recusada" }, { id: "feita", rotulo: "Feita" }
+];
+function j(Aa, Ba, Ca) { for (var Da = 0; Da < Aa.length; Da++) if (Aa[Da].id === Ba) return Aa[Da].rotulo; return Ca; }
+function k(Aa) { return j(h, Aa, "Outra observação"); }
+function l(Aa) { return j(i, Aa, "Pendente"); }
+function m(Aa) { return Math.abs(Aa).toFixed(2).replace(".", ",") + " m"; }
+function n(Aa) {
+if (!s(Aa, 3)) return "";
+var Ba = Math.sqrt(Aa[0] * Aa[0] + Aa[2] * Aa[2]), Ca = [];
+if (Ba >= 0.005) Ca.push(m(Ba) + " no chão");
+if (Math.abs(Aa[1]) >= 0.005) Ca.push((Aa[1] > 0 ? "sobe " : "desce ") + m(Aa[1]));
+return Ca.join(" e ");
+}
+function o(Aa) {
+if (!Aa) return "";
+var Ba = Aa.acao === "mudar" ? n(Aa.desloc) : "";
+return k(Aa.acao) + (Ba ? ": " + Ba : "");
+}
+function p(Aa, Ba) { var Ca = String(Aa == null ? "" : Aa).replace(/\s+/g, " ").trim(); return Ba ? Ca.slice(0, Ba) : Ca; }
+function q(Aa) { return typeof Aa === "number" && isFinite(Aa); }
+function r(Aa) { return Aa == null ? Aa : JSON.parse(JSON.stringify(Aa)); }
+function s(Aa, Ba) {
+if (!Aa || Aa.length !== Ba) return null;
+for (var Ca = 0; Ca < Ba; Ca++) if (!q(Aa[Ca])) return null;
+return Aa.slice(0, Ba);
+}
+function t(Aa, Ba) {
+var Ca = {};
+if (!Aa) return Ca;
+for (var Da = 0; Da < Ba.length; Da++) if (Aa[Ba[Da]] !== undefined) Ca[Ba[Da]] = r(Aa[Ba[Da]]);
+return Ca;
+}
+function u(Aa, Ba, Ca) {
+var Da = String(Ca || "");
+return {
+empresa: p(Aa, 80),
+obra: p(Ba, 120),
+logo: /^data:image\/(png|jpeg|webp);base64,/.test(Da) && Da.length <= f ? Da : ""
+};
+}
+var v = ["id", "nome", "completa", "camera", "cortes", "visibilidade", "aparencias", "modelos", "estilo", "medidas"];
+function w(Aa) {
+return (Aa || []).filter(function (Ba) {
+return Ba && Ba.camera && Ba.origem !== "bcf" && Ba.origem !== "campo";
+}).slice(0, e).map(function (Ba) {
+var Ca = t(Ba, v);
+Ca.nome = p(Ba.nome, 80) || "Vista";
+return Ca;
+});
+}
+var x = ["id", "codigo", "n", "nome", "pai", "sub", "categoria", "corEtapa", "inicio", "termino", "marco", "critico", "estimado", "demolicao"];
+function y(Aa, Ba) {
+if (!Aa || !Aa.atividades || !Aa.eixo) return null;
+var Ca = 0;
+var Da = Aa.atividades.map(function (Ga) {
+var Ha = t(Ga, x);
+Ha.base = Ga.base ? t(Ga.base, ["inicio", "termino", "marco"]) : { inicio: Ga.inicio, termino: Ga.termino, marco: !!Ga.marco };
+Ha.real = Ga.real ? t(Ga.real, ["ini", "fim", "pct"]) : null;
+Ha.peso = 0;
+return Ha;
+});
+var Ea = [];
+(Aa.elementos || []).forEach(function (Ga) {
+var Ha = Ba ? Ba(Ga.id) : "";
+if (!Ha) { Ca++; return; }
+Ea.push({ chave: Ha, atv: Ga.atv == null ? null : Ga.atv, fase: Ga.fase || "" });
+});
+var Fa = Aa.eixo;
+return {
+versao: 1,
+inicio: Aa.inicio, fim: Aa.fim, hoje: Aa.hoje || "",
+temReal: !!Aa.temReal, corte: Aa.corte || null,
+dataInicioObra: Aa.dataInicioObra || Aa.inicio, dataFimObra: Aa.dataFimObra || "",
+eixo: {
+dias: (Fa.dias || []).map(function (Ga) { return { data: Ga.data, util: !!Ga.util, feriado: Ga.feriado || null, c: Ga.c, dow: Ga.dow }; }),
+idx: r(Fa.idx || {}), totalUteis: Fa.totalUteis || 0
+},
+atividades: Da,
+porId: r(Aa.porId || {}),
+elementos: Ea,
+semChave: Ca
+};
+}
+function z(Aa, Ba) {
+if (!Aa) return null;
+var Ca = r(Aa), Da = [], Ea = 0;
+(Aa.elementos || []).forEach(function (Fa) {
+var Ga = Ba ? Ba(Fa.chave) : "";
+if (!Ga) { Ea++; return; }
+Da.push({ id: Ga, atv: Fa.atv, fase: Fa.fase });
+});
+Ca.elementos = Da;
+Ca.pesoTotal = 0; Ca.custoTotal = 0; Ca.peso = "sem";
+Ca.naoLocalizadas = Ea;
+return Ca;
+}
+function A(Aa) {
+var Ba = String(Aa || ""), Ca = Ba.indexOf(b);
+if (Ca <= 0) return null;
+return { modeloId: Ba.slice(0, Ca), resto: Ba.slice(Ca + b.length) };
+}
+function B(Aa) { var Ba = String(Aa || ""), Ca = Ba.indexOf("/"); return Ca > -1 ? Ba.slice(Ca + 1) : ""; }
+function C(Aa, Ba) {
+var Ca = {}, Da = {}, Ea = {}, Fa = {}, Ga = {};
+(Ba || []).forEach(function (Ha) { if (Ha && Ha.arquivoId) Ca[Ha.arquivoId] = Ha.modeloId; });
+(Aa || []).forEach(function (Ha) {
+if (Ha && Ha.arquivoId && Ha.modeloId && Ca[Ha.arquivoId]) { Da[Ha.modeloId] = Ca[Ha.arquivoId]; Ea[Ca[Ha.arquivoId]] = 1; }
+});
+(Ba || []).forEach(function (Ha) { var Ia = Ha && !Ea[Ha.modeloId] ? B(Ha.modeloId) : ""; if (Ia) Fa[Ia] = Fa[Ia] ? "*" : Ha.modeloId; });
+(Aa || []).forEach(function (Ha) { var Ia = Ha && Ha.modeloId && !Da[Ha.modeloId] ? B(Ha.modeloId) : ""; if (Ia) Ga[Ia] = (Ga[Ia] || 0) + 1; });
+(Aa || []).forEach(function (Ha) {
+if (!Ha || !Ha.modeloId || Da[Ha.modeloId]) return;
+var Ia = B(Ha.modeloId), Ja = Ia ? Fa[Ia] : "";
+if (Ja && Ja !== "*" && Ga[Ia] === 1) Da[Ha.modeloId] = Ja;
+});
+return Da;
+}
+function D(Aa) { var Ba = {}; Object.keys(Aa || {}).forEach(function (Ca) { Ba[Aa[Ca]] = Ca; }); return Ba; }
+function E(Aa, Ba) {
+var Ca = A(Aa);
+if (!Ca || !Ba || !Object.prototype.hasOwnProperty.call(Ba, Ca.modeloId)) return Aa;
+return Ba[Ca.modeloId] + b + Ca.resto;
+}
+function F(Aa, Ba) { return (Aa || []).map(function (Ca) { return E(Ca, Ba); }); }
+function G(Aa, Ba) {
+var Ca = r(Aa) || {}, Da = C(Ca.modelos, Ba);
+(Ca.vistas || []).forEach(function (Fa) {
+var Ga = Fa.visibilidade;
+if (Ga) {
+if (Ga.ocultos) Ga.ocultos = F(Ga.ocultos, Da);
+if (Ga.isolados) Ga.isolados = F(Ga.isolados, Da);
+if (Ga.raioXAlvo) Ga.raioXAlvo = F(Ga.raioXAlvo, Da);
+}
+(Fa.aparencias || []).forEach(function (Ha) { Ha.chave = E(Ha.chave, Da); });
+(Fa.modelos || []).forEach(function (Ha) { if (Da[Ha.modeloId]) Ha.modeloId = Da[Ha.modeloId]; });
+});
+if (Ca.crono) (Ca.crono.elementos || []).forEach(function (Fa) { Fa.chave = E(Fa.chave, Da); });
+var Ea = (Ca.modelos || []).filter(function (Fa) { return !Da[Fa.modeloId]; }).map(function (Fa) { return Fa.modeloId; });
+return { dados: Ca, mapa: Da, semPar: Ea };
+}
+var H = 700 * 1024;
+function I(Aa) {
+Aa = Aa || {};
+if (p(Aa.texto).length < 2) return "Escreva o apontamento (pelo menos 2 letras).";
+if (p(Aa.texto).length > 1000) return "O texto passa de 1000 letras.";
+if (p(Aa.autor).length < 2) return "Diga seu nome.";
+if (!s(Aa.ponto, 3)) return "Toque num ponto do modelo.";
+if (Aa.tipo === "revisao") {
+var Ba = Aa.revisao;
+if (!Ba || !j(h, Ba.acao, "")) return "Escolha o que fazer com a peça.";
+if (Ba.acao === "mudar" && !(s(Ba.desloc, 3) && Math.abs(Ba.desloc[0]) + Math.abs(Ba.desloc[1]) + Math.abs(Ba.desloc[2]) >= 0.005)) return "Toque no lugar novo da peça.";
+}
+if (Aa.foto) {
+var Ca = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(Aa.foto));
+if (!Ca) return "Foto em formato inválido (use JPEG ou PNG).";
+if (Math.floor(Ca[2].length * 3 / 4) > H) return "Foto grande demais (máx " + Math.round(H / 1024) + " KB).";
+}
+return null;
+}
+function J(Aa) {
+if (Aa === "revisao") return "Pedido de revisão";
+for (var Ba = 0; Ba < g.length; Ba++) if (g[Ba].id === Aa) return g[Ba].rotulo;
+return "Observação";
+}
+function K(Aa) {
+return { pos: [Aa[0] + 3.5, Aa[1] + 2.5, Aa[2] + 3.5], alvo: [Aa[0], Aa[1], Aa[2]], up: [0, 1, 0], fov: 50, orto: false };
+}
+function L(Aa, Ba) {
+Ba = Ba || {};
+var Ca = s(Aa.ponto, 3) || [0, 0, 0];
+var Da = q(Aa.criado) ? new Date(Aa.criado).toISOString() : "";
+var Ea = Aa.tipo === "revisao" && Aa.revisao ? { acao: p(Aa.revisao.acao, 10), desloc: s(Aa.revisao.desloc, 3), situacao: Aa.situacao || "pendente" } : null;
+var Fa = {
+obraId: Ba.obraId || "",
+nome: J(Aa.tipo) + ": " + p(Aa.texto, 60),
+origem: "campo",
+origemId: String(Ba.token || "") + ":" + String(Aa.id || ""),
+completa: false,
+camera: K(Ca),
+comentarios: [{ autor: p(Aa.autor, 60), em: Da, texto: p(Aa.texto, 1000), status: "aberto" }],
+campo: {
+tipo: Aa.tipo || "obs", autor: p(Aa.autor, 60), criado: Aa.criado || 0,
+elemento: p(Aa.elemento, 200), chave: p(Aa.chave, 200), ponto: Ca,
+token: String(Ba.token || ""), notaId: String(Aa.id || ""), temFoto: !!Aa.foto, link: p(Ba.nomeLink, 120)
+}
+};
+if (Ea) {
+Fa.campo.revisao = Ea;
+Fa.nome = "Revisão: " + k(Ea.acao) + (Aa.elemento ? " · " + p(Aa.elemento, 50) : "");
+}
+return Fa;
+}
+function M(Aa, Ba, Ca) {
+var Da = {};
+(Ba || []).forEach(function (Ea) { if (Ea && Ea.origemId) Da[Ea.origemId] = 1; });
+return (Aa || []).filter(function (Ea) { return Ea && Ea.id && !Da[String(Ca) + ":" + Ea.id]; });
+}
+function N(Aa) { return (Aa < 10 ? "0" : "") + Aa; }
+function O(Aa) { var Ba = new Date(Aa); return N(Ba.getDate()) + "/" + N(Ba.getMonth() + 1) + " às " + N(Ba.getHours()) + ":" + N(Ba.getMinutes()); }
+function P(Aa, Ba) {
+var Ca = Math.max(0, Math.round(((Ba || Date.now()) - Aa) / 1000));
+if (Ca < 60) return "agora há pouco";
+if (Ca < 3600) return "há " + Math.round(Ca / 60) + " min";
+if (Ca < 86400) return "há " + Math.round(Ca / 3600) + " h";
+var Da = Math.round(Ca / 86400);
+return "há " + Da + (Da === 1 ? " dia" : " dias");
+}
+function Q(Aa, Ba) {
+Ba = Ba || Date.now();
+var Ca = (Aa.expira || 0) - Ba, Da;
+if (Ca <= 0) Da = "vencido";
+else if (Ca < 86400000) Da = "vence hoje às " + O(Aa.expira).split(" às ")[1];
+else { var Ea = Math.ceil(Ca / 86400000); Da = "vence em " + Ea + (Ea === 1 ? " dia" : " dias") + " (" + O(Aa.expira) + ")"; }
+var Fa = Aa.aberturas || 0;
+return {
+titulo: p(Aa.nome, 120) || "Projeto",
+validade: Da,
+aberturas: Fa ? "aberto " + Fa + (Fa === 1 ? " vez" : " vezes") + " · última " + P(Aa.ultimaAbertura, Ba) : "ainda não foi aberto",
+notas: Aa.notas ? Aa.notas + (Aa.notas === 1 ? " apontamento" : " apontamentos") : "",
+semApontar: Aa.aceitaNotas === false ? "Não recebe apontamentos (link criado antes da versão que os traz para a obra). Gere um link novo para receber." : "",
+vencendo: Ca > 0 && Ca < 86400000
+};
+}
+function R(Aa) {
+var Ba = /(custo|\bcost|pre[cç]o|price|venda|valor|r\$|bdi|desembolso|_5d_|^5d_)/i;
+var Ca = /^(\s*#\d+\s*=\s*)(IFCPROPERTY(?:SINGLE|BOUNDED|ENUMERATED|LIST|TABLE)VALUE|IFCCOSTVALUE|IFCAPPLIEDVALUE)(\s*\()([\s\S]*)\)\s*$/i;
+var Da = Aa ? Aa.length : 0;
+function Ea(Xa, Ya) { var Za = "", _a = 8192; for (var $a = Xa; $a < Ya; $a += _a) Za += String.fromCharCode.apply(null, Aa.subarray($a, Math.min(Ya, $a + _a))); return Za; }
+function Fa(Xa) {
+return String(Xa).replace(/\\X2\\([0-9A-F]+)\\X0\\/gi, function (Ya, Za) { var _a = ""; for (var $a = 0; $a + 4 <= Za.length; $a += 4) _a += String.fromCharCode(parseInt(Za.substr($a, 4), 16)); return _a; })
+.replace(/\\X\\([0-9A-F]{2})/gi, function (Ya, Za) { return String.fromCharCode(parseInt(Za, 16)); })
+.replace(/\\S\\(.)/g, function (Ya, Za) { return String.fromCharCode(Za.charCodeAt(0) + 128); })
+.replace(/''/g, "'");
+}
+function Ga(Xa) {
+var Ya = [], Za = 0, _a = false, $a = 0;
+for (var ab = 0; ab < Xa.length; ab++) {
+var bb = Xa.charCodeAt(ab);
+if (bb === 39) { if (_a && Xa.charCodeAt(ab + 1) === 39) { ab++; continue; } _a = !_a; continue; }
+if (_a) continue;
+if (bb === 40) Za++; else if (bb === 41) Za--;
+else if (bb === 44 && Za === 0) { Ya.push(Xa.slice($a, ab)); $a = ab + 1; }
+}
+Ya.push(Xa.slice($a));
+return Ya;
+}
+function Ha(Xa, Ya) {
+var Za = Xa, _a = Math.min(Ya, Xa + 48);
+while (Za < _a && (Aa[Za] === 32 || Aa[Za] === 10 || Aa[Za] === 13 || Aa[Za] === 9)) Za++;
+if (Aa[Za] !== 35) return false;
+Za++;
+while (Za < _a && Aa[Za] >= 48 && Aa[Za] <= 57) Za++;
+while (Za < _a && (Aa[Za] === 32 || Aa[Za] === 9)) Za++;
+if (Aa[Za] !== 61) return false;
+Za++;
+while (Za < _a && (Aa[Za] === 32 || Aa[Za] === 9 || Aa[Za] === 10 || Aa[Za] === 13)) Za++;
+if (Za + 4 > Ya) return false;
+var $a = Aa[Za + 3] & 0xDF;
+return (Aa[Za] & 0xDF) === 73 && (Aa[Za + 1] & 0xDF) === 70 && (Aa[Za + 2] & 0xDF) === 67 && ($a === 80 || $a === 67 || $a === 65);
+}
+function Ia(Xa, Ya) {
+var Za = Ca.exec(Xa);
+if (!Za) return null;
+var _a = Za[2].toUpperCase(), $a = Ga(Za[4]), ab = false, bb;
+var cb = String($a[0] || "").replace(/^\s+|\s+$/g, ""), db = /^'[\s\S]*'$/.test(cb) ? Fa(cb.slice(1, -1)) : "";
+var eb = "(IFCLABEL(''))";
+if (_a === "IFCCOSTVALUE" || _a === "IFCAPPLIEDVALUE") {
+if ($a.length > 2 && $a[2].replace(/\s/g, "") !== "$") { $a[2] = "$"; ab = true; }
+} else {
+var fb = Ba.test(db) || (_a === "IFCPROPERTYSINGLEVALUE" && /^\s*IFCMONETARYMEASURE\s*\(/i.test($a[2] || ""));
+if (!fb) return null;
+var gb = { IFCPROPERTYSINGLEVALUE: { 2: "$" }, IFCPROPERTYENUMERATEDVALUE: { 2: eb }, IFCPROPERTYLISTVALUE: { 2: eb }, IFCPROPERTYTABLEVALUE: { 2: eb, 3: eb } }[_a];
+for (bb = 2; bb < $a.length; bb++) {
+var hb = gb ? (gb[bb] || null) : "$";
+if (hb === null) continue;
+if ($a[bb].replace(/^\s+|\s+$/g, "") !== hb) { $a[bb] = hb; ab = true; }
+}
+}
+if (!ab) return null;
+if (Ya) Ya[db || _a] = (Ya[db || _a] || 0) + 1;
+return Za[1] + Za[2] + Za[3] + $a.join(",") + ")";
+}
+if (!/ISO-10303-21\s*;/.test(Ea(0, Math.min(Da, 1024)))) return { erro: "nao-step" };
+var Ja = [], Ka = 0, La = 0, Ma = false, Na = 0, Oa = {}, Pa = Da;
+for (var Qa = 0; Qa < Da; Qa++) {
+var Ra = Aa[Qa];
+if (Ra === 39) { if (Ma && Aa[Qa + 1] === 39) { Qa++; continue; } Ma = !Ma; continue; }
+if (Ra !== 59 || Ma) continue;
+if (Qa - La > 20 && Ha(La, Qa)) {
+var Sa = Ia(Ea(La, Qa), Oa);
+if (Sa !== null) { Ja.push({ de: Ka, ate: La, novo: Sa }); Ka = Qa; Na++; Pa += Sa.length - (Qa - La); }
+}
+La = Qa + 1;
+}
+if (!Na) return { bytes: Aa, limpos: 0, nomes: {} };
+var Ta = new Uint8Array(Pa), Ua = 0;
+for (var Va = 0; Va < Ja.length; Va++) {
+Ta.set(Aa.subarray(Ja[Va].de, Ja[Va].ate), Ua); Ua += Ja[Va].ate - Ja[Va].de;
+for (var Wa = 0; Wa < Ja[Va].novo.length; Wa++) Ta[Ua++] = Ja[Va].novo.charCodeAt(Wa) & 255;
+}
+Ta.set(Aa.subarray(Ka, Da), Ua);
+return { bytes: Ta, limpos: Na, nomes: Oa };
+}
+var S = [30, 60, 90, 180, 365];
+var T = 90, U = 365, V = 6, W = 64;
+var X = [
+{ id: "equipe", rotulo: "Equipe da obra", dica: "construtora, empreiteira, projetista" },
+{ id: "cliente", rotulo: "Cliente / proprietário", dica: "dono da obra ou empresa contratante" },
+{ id: "fornecedor", rotulo: "Fornecedor / prestador", dica: "material, equipamento ou serviço" },
+{ id: "visitante", rotulo: "Outro / visitante", dica: "" }
+];
+var Y = ["Engenharia / Projetos", "Obra / Canteiro", "Planejamento / Orçamento", "Compras / Suprimentos", "Financeiro / Administrativo",
+"Segurança do Trabalho / Qualidade", "Diretoria / Gestão", "Arquitetura / Design", "Outro"];
+function Z(Aa) {
+var Ba = String(Aa || "").toUpperCase().replace(/[.\/\-\s]/g, "");
+if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(Ba) || /^(.)\1{13}$/.test(Ba)) return "";
+function Ca(Fa) {
+var Ga = Fa.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2], Ha = 0;
+for (var Ia = 0; Ia < Fa.length; Ia++) Ha += (Fa.charCodeAt(Ia) - 48) * Ga[Ia];
+var Ja = Ha % 11; return Ja < 2 ? 0 : 11 - Ja;
+}
+var Da = Ca(Ba.slice(0, 12)), Ea = Ca(Ba.slice(0, 12) + Da);
+return (String(Da) + String(Ea)) === Ba.slice(12) ? Ba : "";
+}
+function _(Aa) {
+var Ba = String(Aa || "").trim(), Ca = Ba.replace(/\D/g, "");
+if (/^\+/.test(Ba) && !/^\+?55/.test(Ba.replace(/\s/g, ""))) return Ca.length >= 8 && Ca.length <= 15 ? "+" + Ca : "";
+if ((Ca.length === 12 || Ca.length === 13) && Ca.slice(0, 2) === "55") Ca = Ca.slice(2);
+if (Ca.length !== 10 && Ca.length !== 11) return "";
+if (!/^[1-9][1-9]/.test(Ca)) return "";
+if (Ca.length === 11 && Ca.charAt(2) !== "9") return "";
+return "+55" + Ca;
+}
+function $(Aa) {
+Aa = Aa || {};
+var Ba = String(Aa.nome == null ? "" : Aa.nome).replace(/\s+/g, " ").trim().slice(0, 80);
+if (Ba.split(" ").filter(function (Fa) { return Fa.replace(/[^A-Za-zÀ-ÿ]/g, "").length >= 2; }).length < 2) return { erro: "Escreva o nome completo (nome e sobrenome).", campo: "nome" };
+var Ca = _(Aa.telefone);
+if (!Ca) return { erro: "Telefone inválido — use DDD + número (ex.: 48 99999-9999).", campo: "telefone" };
+var Da = X.map(function (Fa) { return Fa.id; });
+if (Da.indexOf(Aa.tipo) < 0) return { erro: "Diga quem você é nesta obra.", campo: "tipo" };
+var Ea = { nome: Ba, telefone: Ca, tipo: Aa.tipo, departamento: "", empresa: String(Aa.empresa == null ? "" : Aa.empresa).trim().slice(0, 80), cnpj: "", aceitaContato: Aa.aceitaContato === true };
+if (Aa.tipo === "equipe") { if (Y.indexOf(Aa.departamento) < 0) return { erro: "Escolha o seu departamento.", campo: "departamento" }; Ea.departamento = Aa.departamento; }
+if (Aa.tipo === "cliente" && Ea.empresa.length < 2) return { erro: "Diga o nome da empresa (ou o seu, se for pessoa física).", campo: "empresa" };
+if (Aa.tipo === "fornecedor") { Ea.cnpj = Z(Aa.cnpj); if (!Ea.cnpj) return { erro: "CNPJ inválido — confira os 14 caracteres.", campo: "cnpj" }; }
+return { visitante: Ea };
+}
+function aa(Aa) {
+Aa = String(Aa == null ? "" : Aa);
+return Aa.length < V || Aa.length > W ? "A senha precisa ter de " + V + " a " + W + " caracteres." : null;
+}
+function ba(Aa, Ba) {
+Ba = Ba || Date.now();
+var Ca = (Aa.expira || 0) - Ba, Da = Math.ceil(Ca / 86400000);
+var Ea = !Aa.temModelo ? "sem modelo" : !Aa.publicado ? "despublicada" : Ca <= 0 ? "vencida" : "no ar";
+return {
+titulo: p(Aa.nome, 120) || "Obra",
+estado: Ea,
+validade: Ca <= 0 ? "venceu em " + O(Aa.expira) : "fica publicada até " + O(Aa.expira) + " (" + Da + (Da === 1 ? " dia" : " dias") + ")",
+visitantes: Aa.visitantes ? Aa.visitantes + (Aa.visitantes === 1 ? " pessoa cadastrada" : " pessoas cadastradas") + (Aa.ultimoAcesso ? " · último acesso " + P(Aa.ultimoAcesso, Ba) : "") : "ninguém entrou ainda",
+vencendo: Ca > 0 && Ca < 7 * 86400000
+};
+}
+function ca(Aa) {
+Aa = String(Aa);
+var Ba = 0x811c9dc5, Ca = 0x01000193 ^ Aa.length;
+for (var Da = 0; Da < Aa.length; Da++) {
+var Ea = Aa.charCodeAt(Da);
+Ba ^= Ea; Ba = (Ba + ((Ba << 1) + (Ba << 4) + (Ba << 7) + (Ba << 8) + (Ba << 24))) >>> 0;
+Ca ^= Ea; Ca = (Ca + ((Ca << 1) + (Ca << 4) + (Ca << 7) + (Ca << 8) + (Ca << 24))) >>> 0;
+}
+function Fa(Ga) { var Ha = Ga.toString(16); while (Ha.length < 8) Ha = "0" + Ha; return Ha; }
+return Fa(Ba) + Fa(Ca);
+}
+var da = /^[A-Za-z0-9_.:-]{1,64}$/, ea = 200, fa = 20, ga = [0.62, 0.48, 0.62];
+function ha(Aa, Ba) {
+var Ca = String(Aa || "") + "&" + String(Ba || ""), Da = /[#&?]amb=([^&#]*)/.exec(Ca), Ea = [], Fa = {};
+if (!Da) return Ea;
+var Ga = Da[1]; try { Ga = decodeURIComponent(Ga); } catch (Ha) { }
+Ga.split(",").forEach(function (Ha) { Ha = Ha.trim(); if (Ha && da.test(Ha) && !Fa[Ha] && Ea.length < fa) { Fa[Ha] = 1; Ea.push(Ha); } });
+return Ea;
+}
+function ia(Aa, Ba) { return s(Aa, 3) && s(Ba, 3) && Ba[0] > Aa[0] && Ba[1] > Aa[1] && Ba[2] > Aa[2]; }
+function ja(Aa) {
+var Ba = [], Ca = {};
+(Aa || []).forEach(function (Da) {
+if (!Da || Ba.length >= ea) return;
+var Ea = p(Da.id, 64), Fa = Da.min, Ga = Da.max;
+if (!Fa && q(Da.x0) && q(Da.x1) && q(Da.z0) && q(Da.z1) && q(Da.y0) && q(Da.y1)) { Fa = [Da.x0, Da.y0, Da.z0]; Ga = [Da.x1, Da.y1, Da.z1]; }
+if (!da.test(Ea) || Ca[Ea] || !ia(Fa, Ga)) return;
+Ca[Ea] = 1; Ba.push({ id: Ea, nome: p(Da.nome, 80) || Ea, min: Fa.slice(0, 3), max: Ga.slice(0, 3) });
+});
+return Ba;
+}
+function ka(Aa) {
+return ja((Aa || []).filter(function (Ba) { return Ba && Ba.hid3d && Ba.hid3d.ambiente != null; }).map(function (Ba) { return { id: Ba.hid3d.ambiente, nome: Ba.hid3d.nome || Ba.nome, min: Ba.hid3d.min, max: Ba.hid3d.max }; }));
+}
+function la(Aa, Ba) {
+var Ca = (Ba && Ba.ambientes) || [], Da = {}, Ea = [], Fa = [], Ga = null, Ha = null;
+Ca.forEach(function (Ia) { if (Ia && Ia.id != null && ia(Ia.min, Ia.max)) Da[String(Ia.id)] = Ia; });
+(Aa || []).forEach(function (Ia) {
+var Ja = Da[Ia]; if (!Ja) { Fa.push(Ia); return; }
+Ea.push(Ja);
+Ga = Ga ? [Math.min(Ga[0], Ja.min[0]), Math.min(Ga[1], Ja.min[1]), Math.min(Ga[2], Ja.min[2])] : Ja.min.slice();
+Ha = Ha ? [Math.max(Ha[0], Ja.max[0]), Math.max(Ha[1], Ja.max[1]), Math.max(Ha[2], Ja.max[2])] : Ja.max.slice();
+});
+return { achados: Ea, faltam: Fa, min: Ga, max: Ha, nomes: Ea.map(function (Ia) { return p(Ia.nome, 80) || String(Ia.id); }) };
+}
+function ma(Aa, Ba, Ca, Da) {
+if (!ia(Aa, Ba)) return null;
+var Ea = s(Ca, 3) || ga, Fa = [(Aa[0] + Ba[0]) / 2, (Aa[1] + Ba[1]) / 2, (Aa[2] + Ba[2]) / 2], Ga = Math.sqrt(Math.pow(Ba[0] - Aa[0], 2) + Math.pow(Ba[1] - Aa[1], 2) + Math.pow(Ba[2] - Aa[2], 2));
+return { pos: [Fa[0] + Ga * Ea[0], Fa[1] + Ga * Ea[1], Fa[2] + Ga * Ea[2]], alvo: Fa, up: [0, 1, 0], fov: q(Da) ? Da : 50 };
+}
+var na = 6, oa = 500;
+function pa(Aa) {
+var Ba = /[#&]ativo=([^&#]*)/.exec(String(Aa || "")), Ca = Ba ? Ba[1] : "";
+try { Ca = decodeURIComponent(Ca); } catch (Da) { }
+return da.test(Ca) ? Ca : "";
+}
+function qa(Aa, Ba) { return da.test(String(Ba || "")) && Aa ? String(Aa) + "?ativo=" + Ba : ""; }
+function ra(Aa) { return String(Aa || "").replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase(); }
+function sa(Aa) { var Ba = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(Aa || "")); return Ba ? Ba[3] + "/" + Ba[2] + "/" + Ba[1] : ""; }
+function ta(Aa, Ba) {
+if (!Aa) return { achou: false, titulo: "Equipamento", local: "", aviso: "Esta ficha não está publicada. Fale com a construtora.", linhas: [] };
+var Ca = { achou: true, titulo: p(Aa.nome, 160) || "Equipamento", local: "", aviso: "", linhas: [] };
+if (Aa.situacao === "substituido") { Ca.aviso = "Este equipamento foi substituído. Peça a etiqueta nova à construtora."; return Ca; }
+if (Aa.situacao === "retirado") { Ca.aviso = "Este equipamento foi retirado."; return Ca; }
+Ca.local = [Aa.pavimento, Aa.ambiente].map(function (Fa) { return p(Fa, 120); }).filter(Boolean).join(", ");
+function Da(Fa, Ga) { if (Ga) Ca.linhas.push([Fa, Ga]); }
+Da("Marca e modelo", [p(Aa.marca, 120), p(Aa.modelo, 120)].filter(Boolean).join(" "));
+var Ea = sa(Aa.garantiaAte);
+Da("Garantia", !Ea ? "Não informada" : String(Aa.garantiaAte) < String(Ba || "") ? "Encerrada em " + Ea : "Até " + Ea);
+Da("Instalado em", sa(Aa.instaladoEm));
+if (Number(Aa.qtd) > 1) Da("Peças iguais", String(Aa.qtd));
+Da("Número de série", p(Aa.serie, 120));
+return Ca;
+}
+function ua(Aa, Ba, Ca) {
+if (!Aa || Aa.situacao !== "ativo") return null;
+var Da = {}, Ea = [], Fa = 0.005, Ga = null, Ha = null;
+(Aa.chaves || []).forEach(function (Ka) { Da[E(Ka, Ba)] = 1; });
+(Ca || []).forEach(function (Ka) { if (Ka && Ka.chave && Ka.aabb && Object.prototype.hasOwnProperty.call(Da, Ka.chave)) Ea.push(Ka); });
+var Ia = Ea.length ? "peca" : "", Ja = (Aa.chaves || []).length <= 1;
+if (!Ia && ia(Aa.min, Aa.max)) {
+Ia = "caixa"; Ga = Aa.min.slice(); Ha = Aa.max.slice();
+(Ca || []).forEach(function (Ka) {
+if (!Ja || !Ka || !Ka.chave || !Ka.aabb || !Ka.aabb.min) return;
+for (var La = 0; La < 3; La++) if (Ka.aabb.min[La] < Aa.min[La] - Fa || Ka.aabb.max[La] > Aa.max[La] + Fa) return;
+Ea.push(Ka);
+});
+} else Ea.forEach(function (Ka) {
+Ga = Ga ? Ga.map(function (La, Ma) { return Math.min(La, Ka.aabb.min[Ma]); }) : Ka.aabb.min.slice(0, 3);
+Ha = Ha ? Ha.map(function (La, Ma) { return Math.max(La, Ka.aabb.max[Ma]); }) : Ka.aabb.max.slice(0, 3);
+});
+return Ia && Ga ? { como: Ia, chaves: Ea.map(function (Ka) { return Ka.chave; }), min: Ga, max: Ha } : null;
+}
+function va(Aa, Ba, Ca, Da) {
+if (!s(Aa, 3) || !s(Ba, 3)) return null;
+var Ea = ga, Fa = Math.sqrt(Ea[0] * Ea[0] + Ea[1] * Ea[1] + Ea[2] * Ea[2]), Ga = [Ea[0] / Fa, Ea[1] / Fa, Ea[2] / Fa], Ha = 50, Ia = Math.tan(Ha * Math.PI / 360);
+var Ja = [(Aa[0] + Ba[0]) / 2, (Aa[1] + Ba[1]) / 2, (Aa[2] + Ba[2]) / 2], Ka = Da > 0.2 && Da <= 1 ? Da : 1;
+var La = Math.sqrt(Math.pow(Ba[0] - Aa[0], 2) + Math.pow(Ba[1] - Aa[1], 2) + Math.pow(Ba[2] - Aa[2], 2)) / 2 + 1;
+var Ma = La / (Ia * Math.min(Ka, q(Ca) && Ca > 0 ? Ca : 1));
+var Na = [-Ga[1] * Ga[0], 1 - Ga[1] * Ga[1], -Ga[1] * Ga[2]], Oa = Math.sqrt(Na[0] * Na[0] + Na[1] * Na[1] + Na[2] * Na[2]), Pa = Ma * Ia * (1 - Ka);
+var Qa = Ja.map(function (Ra, Sa) { return Ra - Na[Sa] / Oa * Pa; });
+return { pos: Qa.map(function (Ra, Sa) { return Ra + Ga[Sa] * Ma; }), alvo: Qa, up: [0, 1, 0], fov: Ha };
+}
+function wa(Aa, Ba) {
+var Ca = {}, Da = { novas: 0, mudadas: 0, sairam: 0, total: 0 };
+function Ea(Fa) { return JSON.stringify(["nome", "situacao", "categoria", "qtd", "pavimento", "ambiente", "marca", "modelo", "instaladoEm", "garantiaAte", "serie"].map(function (Ga) { return Fa.situacao !== "ativo" && Ga !== "nome" && Ga !== "situacao" ? "" : String(Fa[Ga] == null ? "" : Fa[Ga]); }).concat(Fa.situacao === "ativo" ? (Fa.chaves || []) : [])); }
+(Aa || []).forEach(function (Fa) { Ca[Fa.id] = Ea(Fa); });
+(Ba || []).forEach(function (Fa) { if (!Object.prototype.hasOwnProperty.call(Ca, Fa.id)) Da.novas++; else if (Ca[Fa.id] !== Ea(Fa)) Da.mudadas++; delete Ca[Fa.id]; });
+Da.sairam = Object.keys(Ca).length; Da.total = Da.novas + Da.mudadas + Da.sairam;
+return Da;
+}
+function xa(Aa, Ba) {
+Ba = Ba || {}; Aa = Aa || [];
+function Ca(Ea) { return String(Ea == null ? "" : Ea).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+var Da = "@page{size:A4;margin:8mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#111;margin:0}.bar{padding:10px 14px;background:#eef2f7;font-size:14px}.bar button{padding:8px 14px;margin-right:10px;font-size:14px}" +
+".folha{display:grid;grid-template-columns:repeat(2,1fr);gap:4mm;padding:4mm;max-width:210mm}.et{display:flex;gap:3mm;align-items:center;border:1px dashed #667;border-radius:2mm;padding:2mm;height:37mm;break-inside:avoid;overflow:hidden}" +
+".qr{flex:0 0 31mm;height:31mm}.qr svg{width:31mm;height:31mm;display:block}.tx{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center}.nm{font-size:14px;font-weight:700;line-height:1.15;max-height:3.45em;overflow:hidden;overflow-wrap:anywhere}" +
+".lo,.ob{font-size:10.5px;line-height:1.25;margin-top:1mm;max-height:2.5em;overflow:hidden}.ob{color:#444}.cd{font-size:10.5px;margin-top:1mm}.cd b{font-size:12px;letter-spacing:.6px}@media print{.bar{display:none}}";
+return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Etiquetas de equipamento: ' + Ca(Ba.obraNome) + "</title><style>" + Da + "</style></head><body>" +
+'<div class="bar"><button onclick="window.print()">Imprimir ou salvar em PDF</button>' + Aa.length + (Aa.length === 1 ? " etiqueta" : " etiquetas") + ". Imprima em tamanho real (100%), em papel adesivo. Teste a leitura antes de colar.</div>" +
+'<div class="folha">' + Aa.map(function (Ea) {
+return '<div class="et"><div class="qr">' + Ba.svg(Ea.url) + '</div><div class="tx"><div class="nm">' + Ca(Ea.nome) + "</div>" + (Ea.local ? '<div class="lo">' + Ca(Ea.local) + "</div>" : "") + '<div class="ob">' + Ca(Ba.obraNome) + '</div><div class="cd">Código <b>' + Ca(ra(Ea.id)) + "</b></div><div class=\"ob\">Aponte a câmera do celular</div></div></div>";
+}).join("") + "</div></body></html>";
+}
+function ya(Aa, Ba) {
+var Ca = {}; (Ba || []).forEach(function (Da) { Ca[Da.id] = Da; });
+return (Aa || []).map(function (Da) {
+var Ea = Ca[Da.id]; if (Da.min || !Ea || !Ea.min || JSON.stringify(Ea.chaves || []) !== JSON.stringify(Da.chaves || [])) return Da;
+var Fa = r(Da); Fa.min = Ea.min; Fa.max = Ea.max; return Fa;
+});
+}
+var za = {
+PLACA_VERSAO_ETIQUETA: na, MAX_FICHAS: oa, ativoDoLink: pa, enderecoEtiqueta: qa, codigoCurto: ra,
+fichaParaTela: ta, lugarDaFicha: ua, cameraFicha: va, mudancasFichas: wa, juntarCaixas: ya, folhaEtiquetas: xa,
+VALIDADES: c, DIAS_PADRAO: d, TIPOS_NOTA: g, MAX_FOTO: H,
+marca: u, vistasParaLink: w, cronoParaLink: y, cronoNoCelular: z,
+mapaModelos: C, inverter: D, traduzir: E, traduzirDados: G,
+ACOES_REVISAO: h, SITUACOES_REVISAO: i, rotuloAcao: k, rotuloSituacao: l, textoDeslocamento: n, textoRevisao: o,
+validarNota: I, rotuloTipo: J, cameraPara: K, notaParaVista: L, notasNovas: M,
+resumoLink: Q, tempoRelativo: P, hashCurto: ca,
+PLACA_DIAS: S, PLACA_DIAS_PADRAO: T, PLACA_DIAS_MAX: U, SENHA_MIN: V, SENHA_MAX: W,
+TIPOS_VISITANTE: X, DEPARTAMENTOS: Y,
+cnpjOk: Z, foneE164: _, validarVisitante: $, validarSenhaPlaca: aa, resumoPlaca: ba,
+limparDinheiroIfc: R,
+ambienteDoLink: ha, ambientesParaLink: ja, ambientesDasVistas: ka, resolverAmbientes: la, cameraAmbiente: ma, ISO_AMB: ga
+};
+a.RvNuvem = za;
+if (typeof module !== "undefined" && module.exports) module.exports = za;
 })(typeof window !== "undefined" ? window : this);

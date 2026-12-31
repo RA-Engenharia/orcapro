@@ -1,374 +1,298 @@
-/* =====================================================================
- * madcalcworker.js — o CÁLCULO DA ESTRUTURA DE MADEIRA num Web Worker
- * (processo paralelo do navegador) e o PACOTE DA OBRA de madeira.
- * O MadDimensionar.calcular leva ~25 s (piso seco, modelo analítico com
- * casca, 14+ combinações, autovalor da estabilidade, verificação por
- * membro): na página, a tela ficaria parada esse tempo todo.
- *
- * DOIS JEITOS DE RODAR, O MESMO CÓDIGO (o molde do js/acocalcworker.js):
- *   · como Worker (new Worker("js/madcalcworker.js")): carrega os motores
- *     com importScripts NA ORDEM DO docs/madeira/CONTRATO.md, recebe
- *       { tipo: "calcular", id, pacote, premissas }
- *     e devolve { tipo: "progresso", etapa, … } durante o cálculo e
- *     { tipo: "fim", texto } (o RESUMO em JSON) no fim — ou { tipo: "erro" }.
- *     O resultado COMPLETO fica guardado no Worker; as saídas pedem
- *       { tipo: "gerar", id, qual: "memorial"|"pranchas"|"manual"|"cype", opcoes }
- *     e voltam como { tipo: "saida", id, qual, texto }.
- *   · na página (o <script> do grupo "bim"): registra `MadCalcWorker` com as
- *     mesmas funções — o pacote da obra (montar, conferir) é usado pela tela
- *     sempre, e o cálculo roda aqui quando o navegador não deixa abrir o
- *     Worker (a tela então injeta os motores e avisa que fica parada).
- *
- * ⚠ AS SAÍDAS SAEM DO RESULTADO ORIGINAL, NO MESMO PROCESSO DO CÁLCULO. O
- *   resultado tem RegExp (as regras de espécie), Infinity e ~10 MB de
- *   modelo; uma cópia por JSON para a página perderia parte disso e os
- *   geradores (memorial, pranchas, manual, CYPE) nunca foram provados sobre
- *   uma cópia. Para a tela viaja só o resumo (texto), e cada documento é
- *   gerado onde o resultado nasceu.
- *
- * PACOTE DA OBRA DE MADEIRA (formato "orcapro-madeira-obra", versão 1): UM
- * arquivo .json (ou .json.gz) com tudo o que o cálculo precisa —
- *   { formato, versao, nome, criadoEm, obra: { nome, local },
- *     arquivos: { fonte, sobreposicao, calcPiso, cargasCype, ventoParedes,
- *                 ligacoes, calcLigacoes, cena, resultadosCype, calcPisoPrevio,
- *                 paredes, camadasPiso },
- *     premissasObra: { painelPiso, pendenciasObra } }
- * `juntar` reconhece cada arquivo da obra PELO CONTEÚDO (as chaves que só
- * ele tem), não pelo nome: o nome muda a cada rodada (V18, R03, R04…).
- * Exemplo servido pelo app: data/madeira-exemplo.json.gz (montado por
- * tools/montar-mad-exemplo.js, anonimizado). Teste: tools/test-mad-pacote.js.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  var NO_WORKER = typeof global.importScripts === "function" && typeof global.document === "undefined";
-  /* ordem do contrato: materiais → viga → verificações → espécies → modelo → análise → ligações → piso → mercado → paredes → catálogo → orquestrador */
-  var MOTORES = ["madmateriais.js", "madviga.js", "maddim7190.js", "madespecie.js", "madmodelo.js", "madanalise.js", "madligcalc.js",
-                 "madpiso.js", "madmercado.js", "madwoodframe.js", "madcatalogo.js", "maddimensionar.js"];
-  /* geradores das saídas (prancha/padraodet/acopranchas são do padrão de desenho da casa, usados pelo madpranchas) */
-  var SAIDAS = ["prancha.js", "padraodet.js", "acopranchas.js", "madmemorial.js", "madpranchas.js", "madmanual.js", "madcype.js"];
-  var GLOBAL_DE = { "madmateriais.js": "MadMateriais", "madviga.js": "MadViga", "maddim7190.js": "MadDim", "madespecie.js": "MadEspecie", "madmodelo.js": "MadModelo",
-    "madanalise.js": "MadAnalise", "madligcalc.js": "MadLigCalc", "madpiso.js": "MadPiso", "madmercado.js": "MadMercado", "madwoodframe.js": "MadWoodFrame",
-    "madcatalogo.js": "MadCatalogo", "maddimensionar.js": "MadDimensionar", "prancha.js": "Prancha", "padraodet.js": "PadraoDet", "acopranchas.js": "AcoPranchas",
-    "madmemorial.js": "MadMemorial", "madpranchas.js": "MadPranchas", "madmanual.js": "MadManual", "madcype.js": "MadCype" };
-  var FORMATO = "orcapro-madeira-obra", VERSAO = 1;
-
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function obj(v) { return v && typeof v === "object" && !Array.isArray(v); }
-  function num(v, d) { var n = Number(v); return v == null || v === "" || !isFinite(n) ? d : n; }
-  function tem(o, ks) { return obj(o) && ks.every(function (k) { return o[k] !== undefined; }); }
-  /* cópia profunda que PRESERVA RegExp (as regras de espécie e os grupos do orquestrador são RegExp) */
-  function clonar(o) {
-    if (o instanceof RegExp) return new RegExp(o.source, o.flags);
-    if (Array.isArray(o)) return o.map(clonar);
-    if (obj(o)) { var r = {}; Object.keys(o).forEach(function (k) { r[k] = clonar(o[k]); }); return r; }
-    return o;
-  }
-  function G(nome) { return global[nome] || null; }
-
-  /* ============================================================ PACOTE DA OBRA */
-  /* cada arquivo da obra pelo que SÓ ele tem (medido nos arquivos da rodada R03 do quiosque de referência) */
-  var ARQUIVOS = [
-    { id: "fonte", rotulo: "Fonte de peças (peças com seção, espécie e posição)", obrigatorio: true, arquivo: "madeira_*.json", e: function (j) { return obj(j) && Array.isArray(j.pecas) && j.piso_pw !== undefined; } },
-    { id: "sobreposicao", rotulo: "Sobreposição do modelo (pilaretes e painéis)", obrigatorio: true, arquivo: "*_sobreposicao.json", e: function (j) { return tem(j, ["pilaretes_v18"]) || tem(j, ["paineis_v18", "novas"]); } },
-    { id: "calcPiso", rotulo: "Cargas do piso por zona (calc_piso_v18)", obrigatorio: true, arquivo: "calc_piso_v18.json", e: function (j) { return tem(j, ["G_Z_kN_m2", "cargas_area_barrotes"]); } },
-    { id: "cargasCype", rotulo: "Cargas da cobertura e das paredes", obrigatorio: true, arquivo: "cargas_cype.json", e: function (j) { return tem(j, ["cobertura_g_kN_m2", "piso_SC_kN_m2"]); } },
-    { id: "ventoParedes", rotulo: "Vento nas paredes (NBR 6123)", obrigatorio: true, arquivo: "vento_paredes.json", e: function (j) { return tem(j, ["q_kPa", "X", "Y"]); } },
-    { id: "ligacoes", rotulo: "Ligações da fonte (tipos, quantidades, ferragens)", obrigatorio: false, arquivo: "ligacoes_*.json", e: function (j) { return tem(j, ["ligacoes", "ferragens", "regras"]); } },
-    { id: "calcLigacoes", rotulo: "Cálculo das ligações emitido (L01–L15)", obrigatorio: false, arquivo: "calc_ligacoes.json", e: function (j) { return obj(j) && j.premissas !== undefined && Object.keys(j).some(function (k) { return /^L\d{2}$/.test(k); }); } },
-    { id: "cena", rotulo: "Cena 3D (piso e manual de montagem)", obrigatorio: false, arquivo: "cena_*.json", e: function (j) { return tem(j, ["objetos", "mats"]); } },
-    { id: "resultadosCype", rotulo: "Resultados do CYPE 3D (reações e esforços)", obrigatorio: false, arquivo: "resultados_*.json", e: function (j) { return tem(j, ["reacoes", "esforcos", "bandas_placas"]); } },
-    { id: "calcPisoPrevio", rotulo: "Piso — hold-downs e cortante do vento", obrigatorio: false, arquivo: "calc_piso.json", e: function (j) { return tem(j, ["hold_downs", "cortante_vento", "painel"]); } },
-    { id: "paredes", rotulo: "Paredes de contraventamento (painéis e planos)", obrigatorio: false, arquivo: "entrada.json (wood frame)", e: function (j) { return obj(j) && j.paineis && typeof j.paineis === "object" && Array.isArray(j.planos); } },
-    { id: "camadasPiso", rotulo: "Camadas do piso por zona", obrigatorio: false, arquivo: "camadas_piso.json", e: function (j) { return tem(j, ["pacotes", "zonas", "camadas"]); } }
-  ];
-  function reconhecer(json) {
-    if (obj(json) && json.formato === FORMATO) return "pacote";
-    for (var i = 0; i < ARQUIVOS.length; i++) { try { if (ARQUIVOS[i].e(json)) return ARQUIVOS[i].id; } catch (e) {} }
-    return null;
-  }
-  function novoPacote(obra) {
-    return { formato: FORMATO, versao: VERSAO, nome: (obra && obra.nome) || "", criadoEm: new Date().toISOString().slice(0, 10), obra: { nome: (obra && obra.nome) || "", local: (obra && obra.local) || "" },
-             arquivos: {}, premissasObra: {} };
-  }
-  /* põe um arquivo no pacote; devolve { ok, id, rotulo, motivo } */
-  function juntar(pacote, nome, json) {
-    var id = reconhecer(json);
-    if (id === "pacote") {
-      if (num(json.versao, 0) > VERSAO) return { ok: false, motivo: "“" + nome + "” é de uma versão mais nova do pacote (" + json.versao + "): atualize o OrçaPRO." };
-      Object.keys(json.arquivos || {}).forEach(function (k) { pacote.arquivos[k] = json.arquivos[k]; });
-      if (json.obra) pacote.obra = json.obra;
-      if (json.nome) pacote.nome = json.nome;
-      if (json.premissasObra) pacote.premissasObra = json.premissasObra;
-      if (json.exemplo) pacote.exemplo = json.exemplo;
-      return { ok: true, id: "pacote", rotulo: "Pacote da obra (" + Object.keys(json.arquivos || {}).length + " arquivos)" };
-    }
-    if (!id) return { ok: false, motivo: "“" + nome + "” não é um arquivo que o cálculo da madeira conheça (fonte de peças, sobreposição, cargas, vento, ligações, cena, piso, paredes)." };
-    pacote.arquivos[id] = json;
-    var d = ARQUIVOS.filter(function (a) { return a.id === id; })[0];
-    return { ok: true, id: id, rotulo: d.rotulo };
-  }
-  function conferir(pacote) {
-    var a = (pacote && pacote.arquivos) || {}, falta = [], tem2 = [], opc = [];
-    ARQUIVOS.forEach(function (d) {
-      if (a[d.id]) tem2.push({ id: d.id, rotulo: d.rotulo, obrigatorio: d.obrigatorio });
-      else if (d.obrigatorio) falta.push({ id: d.id, rotulo: d.rotulo, arquivo: d.arquivo });
-      else opc.push({ id: d.id, rotulo: d.rotulo, arquivo: d.arquivo });
-    });
-    var avisos = [];
-    if (!a.cena || !a.resultadosCype || !a.calcPisoPrevio || !a.ligacoes) avisos.push("Sem cena, resultados do CYPE, piso prévio e ligações da fonte o piso seco não é verificado localmente (fica em “não abrangido”) e o manual de montagem sai sem ilustração.");
-    if (!a.paredes) avisos.push("Sem os painéis de wood frame as paredes de contraventamento ficam fora do cálculo.");
-    return { ok: !falta.length, falta: falta, tem: tem2, opcionais: opc, avisos: avisos,
-             pecas: a.fonte ? arr(a.fonte.pecas).length : 0 };
-  }
-
-  /* ============================================================ PREMISSAS */
-  /* espécie POR FUNÇÃO: cada função liga os grupos do MODELO analítico (MadDimensionar.QUIOSQUE.grupoEspecie)
-     às regras da FONTE (MadEspecie.QUIOSQUE). ⚠ Trocar só um lado deixaria o cálculo numa madeira e a compra,
-     as pranchas e o memorial em outra — por isso a tela troca a FUNÇÃO e os dois lados mudam juntos. */
-  var FUNCOES = [
-    { id: "pergolado", rotulo: "Pergolado — pilares compostos e vigas das coberturas", modelo: "^PILAR$|^COB_|^COBINF_", fonte: ["^PILAR_|^COB_"] },
-    { id: "embutida", rotulo: "Viga de topo e vergas (embutidas na parede)", modelo: "^GUIA_10x20$|^VERGA_10x20$", fonte: ["^WF_GUIA_SUP$", "^WF_VERGA$"] },
-    { id: "piso", rotulo: "Piso seco — barrotes, vigas principais e testeiras", modelo: "^BAR_|^VP_|^DORM_|^TEST_", fonte: ["^PISO_"] },
-    { id: "woodframe", rotulo: "Wood frame (montantes, guias) e forro", modelo: "^FORRO_|^GUIA_10x5$", fonte: ["^WF_|^FORRO_"] },
-    { id: "aparente", rotulo: "Brise e ripado (fora do modelo analítico)", modelo: null, fonte: ["^BRISE|^RIPADO|^PERGOLADO"] }
-  ];
-  function regraModelo(Q, src) { var g = arr(Q && Q.grupoEspecie); for (var i = 0; i < g.length; i++) if (g[i][0] && g[i][0].source === src) return g[i]; return null; }
-  function regraFonte(regras, src) { for (var i = 0; i < regras.length; i++) if (regras[i].grupo && regras[i].grupo.source === src && !regras[i].secoes) return regras[i]; for (var j = 0; j < regras.length; j++) if (regras[j].grupo && regras[j].grupo.source === src) return regras[j]; return null; }
-  function premissasPadrao() {
-    var D = G("MadDimensionar"), ME = G("MadEspecie"), Q = D && D.QUIOSQUE, R = (ME && ME.QUIOSQUE) || [], esp = {};
-    FUNCOES.forEach(function (f) {
-      var rm = f.modelo ? regraModelo(Q, f.modelo) : null, rf = regraFonte(R, f.fonte[0]);
-      esp[f.id] = (rm && rm[1]) || (rf && rf.especie) || "";
-    });
-    var dec = {};
-    Object.keys((Q && Q.decisoesRT) || {}).forEach(function (g) { var d = Q.decisoesRT[g]; dec[g] = { ativo: true, b_cm: d.b_cm, h_cm: d.h_cm, especie: d.especie || "", motivo: d.motivo || "" }; });
-    return { especiePorFuncao: esp, classes: { tatajuba: "nativa:D40", itauba: "nativa:D40", pinus_cca: "peca:C20" },
-             perfil: { umidade: 3, limVao: 350, limBalanco: 175, psi2: 0.4 }, decisoesRT: dec };
-  }
-  /* as listas que a tela oferece (do motor de materiais — nada digitado aqui) */
-  function opcoes() {
-    var MM = G("MadMateriais"), o = { especies: [], classes: [], funcoes: FUNCOES.map(function (f) { return { id: f.id, rotulo: f.rotulo, modelo: !!f.modelo }; }) };
-    if (MM) {
-      Object.keys(MM.ESPECIES || {}).forEach(function (k) { o.especies.push({ id: k, nome: MM.ESPECIES[k].nome, classe2022: MM.ESPECIES[k].classe2022 }); });
-      Object.keys(MM.CLASSES_2022 || {}).forEach(function (k) { o.classes.push({ id: k, nome: MM.CLASSES_2022[k].nome, grupo: MM.CLASSES_2022[k].grupo }); });
-    }
-    return o;
-  }
-  /* catálogo de madeira serrada da compra: o da Nibra que já está no MadCatalogo (gerado de nibra_pro_2025.json) */
-  function catalogoMadeira() {
-    var MC = G("MadCatalogo"), MER = G("MadMercado");
-    if (!MC || !MER || !MC.DADOS) return { lista: null, fonte: "" };
-    var f = MC.DADOS.fontes && MC.DADOS.fontes.nibra_pro_2025;
-    var lista = MER.catalogoDeJson({ fonte: f, produtos: MC.DADOS.produtos.filter(function (p) { return p.catalogo === "nibra_pro_2025"; }) }, "Nibra");
-    return { lista: lista, fonte: "Nibra — " + ((f && (f.titulo || f.arquivo)) || "Catálogo Pro 2025") + " (Wood Framing, p. 5)" };
-  }
-
-  /* a entrada do MadDimensionar.calcular a partir do pacote e das premissas da tela */
-  function entrada(pacote, premissas) {
-    var a = (pacote && pacote.arquivos) || {}, P = premissas || premissasPadrao(), D = G("MadDimensionar"), ME = G("MadEspecie"), MP = G("MadPiso"), MC = G("MadCatalogo");
-    if (!D || !ME) throw new Error("os motores da madeira não carregaram (maddimensionar.js / madespecie.js)");
-    var cf = conferir(pacote);
-    if (!cf.ok) throw new Error("faltam no pacote: " + cf.falta.map(function (x) { return x.rotulo; }).join("; "));
-    /* espécie por função → os dois lados (modelo e fonte) */
-    var Q = clonar(D.QUIOSQUE), regras = clonar(ME.QUIOSQUE), hoje = new Date().toISOString().slice(0, 10), mudou = [];
-    FUNCOES.forEach(function (f) {
-      var e2 = (P.especiePorFuncao || {})[f.id]; if (!e2) return;
-      if (f.modelo) { var rm = regraModelo(Q, f.modelo); if (rm && rm[1] !== e2) { rm[1] = e2; mudou.push(f.id); } }
-      f.fonte.forEach(function (src) {
-        regras.forEach(function (r) {
-          if (r.grupo && r.grupo.source === src && r.especie !== e2) { r.especie = e2; r.origem = "premissa alterada na tela do cálculo (" + hoje + ")"; r.data = hoje; if (mudou.indexOf(f.id) < 0) mudou.push(f.id); }
-        });
-      });
-    });
-    /* decisões do RT (troca de seção): as desligadas saem; as ligadas valem com a seção/espécie da tela */
-    var dec = {};
-    Object.keys(P.decisoesRT || {}).forEach(function (g) {
-      var d = P.decisoesRT[g], base = (D.QUIOSQUE.decisoesRT || {})[g] || {};
-      if (!d || d.ativo === false) return;
-      dec[g] = { b_cm: num(d.b_cm, base.b_cm), h_cm: num(d.h_cm, base.h_cm), especie: d.especie || base.especie, grupoFonte: base.grupoFonte, motivo: d.motivo || base.motivo || "decisão do RT (tela do cálculo)" };
-    });
-    Q.decisoesRT = dec;
-    var po = pacote.premissasObra || {}, cat = catalogoMadeira();
-    var e = {
-      fonte: a.fonte, sobreposicao: a.sobreposicao, calcPiso: a.calcPiso, cargasCype: a.cargasCype, ventoParedes: a.ventoParedes,
-      especies: regras, grupos: Q, semDecisoesRT: !Object.keys(dec).length,
-      classes: clonar(P.classes || premissasPadrao().classes),
-      perfil: { umidade: num(P.perfil && P.perfil.umidade, 3), limVao: num(P.perfil && P.perfil.limVao, 350), limBalanco: num(P.perfil && P.perfil.limBalanco, 175), psi2: num(P.perfil && P.perfil.psi2, 0.4) },
-      catalogo: MC || undefined, catalogoMadeira: cat.lista || undefined, catalogoMadeiraFonte: cat.lista ? cat.fonte : undefined,
-      calcLigacoes: a.calcLigacoes, ligacoesFonte: a.ligacoes, camadasPiso: a.camadasPiso,
-      painelPiso: po.painelPiso, pendenciasObra: arr(po.pendenciasObra).slice()
-    };
-    if (a.paredes) { e.paineis = a.paredes.paineis; e.planos = a.paredes.planos; }
-    if (MP && MP.entradasQuiosque && a.cena && a.resultadosCype && a.calcPisoPrevio && a.ligacoes) {
-      e.entradasPiso = MP.entradasQuiosque({ madeira: a.fonte, sobreposicao: a.sobreposicao, ligacoes: a.ligacoes, cena: a.cena, cype: a.resultadosCype, calcPiso: a.calcPisoPrevio });
-    }
-    e._mudou = mudou;
-    return e;
-  }
-
-  /* ============================================================ PROGRESSO */
-  /* ⚠ só etapas que o orquestrador de fato chama, na ordem dele (medido em 12/10/2026): as ligações vêm do cálculo
-     emitido com os passos refeitos e não passam por uma função embrulhável — uma etapa listada que nunca acende
-     diria à pessoa que algo ficou por fazer */
-  var ETAPAS = ["motores", "especies", "piso", "modelo", "analise", "esforcos", "estabilidade", "verificacao", "compra", "paredes"];
-  function comProgresso(fn, aviso) {
-    var orig = [], nVer = 0, ultimo = 0, t0 = Date.now();
-    function av(x) { x.ms = Date.now() - t0; try { aviso(x); } catch (e) {} }
-    function embrulha(o, nome, antes) {
-      if (!o || typeof o[nome] !== "function") return;
-      var f0 = o[nome]; orig.push([o, nome, f0]);
-      o[nome] = function () { antes.apply(this, arguments); return f0.apply(this, arguments); };
-    }
-    embrulha(G("MadEspecie"), "aplicar", function () { av({ etapa: "especies" }); });
-    embrulha(G("MadPiso"), "calcular", function () { av({ etapa: "piso" }); });
-    embrulha(G("MadModelo"), "gerar", function () { av({ etapa: "modelo" }); });
-    embrulha(G("MadAnalise"), "montar", function (m) { av({ etapa: "analise", barras: m && m.barras ? m.barras.length : 0, nos: m && m.nos ? m.nos.length : 0 }); });
-    embrulha(G("MadAnalise"), "esforcos", function () { av({ etapa: "esforcos" }); });
-    embrulha(G("MadAnalise"), "estabilidade", function () { av({ etapa: "estabilidade" }); });
-    embrulha(G("MadDim"), "barra2022", function () { nVer++; var t = Date.now(); if (t - ultimo > 150) { ultimo = t; av({ etapa: "verificacao", n: nVer }); } });
-    embrulha(G("MadMercado"), "listaDeCompra", function () { av({ etapa: "compra" }); });
-    embrulha(G("MadWoodFrame"), "calcular", function () { av({ etapa: "paredes" }); });
-    try { return fn(); }
-    finally { orig.forEach(function (o) { o[0][o[1]] = o[2]; }); }
-  }
-
-  /* ============================================================ CALCULAR + RESUMO */
-  var ULTIMO = null;   /* { r, pacote, premissas } — o resultado completo fica onde nasceu */
-  function rodar(pacote, premissas, aviso) {
-    aviso = typeof aviso === "function" ? aviso : function () {};
-    var D = G("MadDimensionar");
-    if (!D || !D.calcular) throw new Error("O motor do cálculo da madeira (js/maddimensionar.js) não carregou.");
-    var t0 = Date.now();
-    var r = comProgresso(function () { var e = entrada(pacote, premissas); var x = D.calcular(e); x._mudou = e._mudou; return x; }, aviso);
-    r.msTotal = Date.now() - t0;
-    ULTIMO = { r: r, pacote: pacote, premissas: premissas || premissasPadrao() };
-    return r;
-  }
-  function nomeEspecie(id) { var MM = G("MadMateriais"); try { return (MM && MM.especie(id).nome) || id; } catch (e) { return id; } }
-  function curto(nome) { return String(nome || "").split(" (")[0]; }
-  function resumir(r) {
-    if (!r) return null;
-    var Q = (G("MadDimensionar") || {}).QUIOSQUE || {}, nomes = Q.funcoes || {}, por = {}, ordem = [];
-    arr(r.verificacoes).forEach(function (v) {
-      var g = por[v.grupo];
-      if (!g) { g = por[v.grupo] = { grupo: v.grupo, funcao: v.funcao || nomes[v.grupo] || v.grupo, n: 0, reprovados: 0, max: null }; ordem.push(v.grupo); }
-      g.n++; if (!(v.eta <= 1)) g.reprovados++;
-      if (!g.max || v.eta > g.max.eta) g.max = v;
-    });
-    var funcoes = ordem.map(function (k) {
-      var g = por[k], m = g.max;
-      return { grupo: g.grupo, funcao: g.funcao, n: g.n, reprovados: g.reprovados, etaMax: m.eta, governa: m.governa, combinacao: m.combinacao, membro: m.membro,
-               especie: curto(m.especie), classe: m.classe, secao: m.secao, beta: m.beta, ok: g.reprovados === 0 };
-    });
-    var an = r.analise || {}, est = an.estabilidade || {};
-    var comp = r.compra ? { pendencias: arr(r.compra.pendencias), catalogoFonte: r.compra.catalogoFonte || "", cotacao: arr(r.compra.cotacao), grupos: arr(r.compra.grupos).map(function (x) {
-      var pl = x.plano || null;
-      return { especie: x.especie, especieNome: curto(nomeEspecie(x.especie)), secao: x.secao, b_mm: x.b_mm, h_mm: x.h_mm, n: x.n, util_m: x.util_m, volume_m3: x.volume_m3,
-               fornecedor: x.catalogo ? x.catalogo.fornecedor : (x.sobMedida ? x.sobMedida.fornecedor : ""), produto: x.catalogo ? (x.catalogo.nome || x.catalogo.produtoId) + (x.origem ? " — " + x.origem.texto : "") : (x.sobMedida ? "serrada sob medida (cotação por m³)" : ""), bruta: !!(x.catalogo && x.catalogo.bruta),
-               origem: x.origem ? x.origem.texto : "", sobMedida: !!x.sobMedida,
-               porComprimento: pl ? pl.porComprimento : null, barras: pl ? arr(pl.barras).length : 0, comprado_m: pl ? pl.comprado_m : null, aproveitamento: pl ? pl.aproveitamento : null,
-               pendencia: x.pendencia || "" };
-    }) } : null;
-    return {
-      ok: !!r.ok, msTotal: r.msTotal || r.ms || 0, mudou: arr(r._mudou),
-      impedimentos: arr(r.impedimentos), pendencias: arr(r.pendencias), avisos: arr(r.avisos), naoAbrangido: arr(r.naoAbrangido),
-      premissas: arr(r.premissas).map(function (p) { return { item: p.item, valor: p.valor, fonte: p.fonte, confianca: p.confianca }; }),
-      alphaCr: an.alphaCr == null ? null : an.alphaCr, alphaCrMin: est.alphaCrMin == null ? null : est.alphaCrMin, combinacaoCritica: est.combinacaoCritica || "",
-      criterioBeta: an.criterioBeta || "", beta: an.beta || {}, combinacoes: arr(r.combinacoes).length,
-      funcoes: funcoes, verificados: arr(r.verificacoes).length,
-      reprovacoes: arr(r.reprovacoes).map(function (x) { return { grupo: x.grupo, funcao: x.funcao, membros: arr(x.membros).length, etaMax: x.etaMax, mecanismo: x.mecanismo, alternativas: arr(x.alternativas) }; }),
-      reacoes: arr(r.reacoesFundacao).map(function (x) {
-        var o = { pilarete: x.pilarete, x: x.x, y: x.y, G: x.G ? x.G.N : null, Q: x.Q ? x.Q.N : null };
-        ["V1", "V2", "V3", "V4"].forEach(function (k) { o[k] = x[k] ? { N: x[k].N, Vx: x[k].Vx, Vy: x[k].Vy } : null; });
-        return o;
-      }),
-      reacoesConvencao: r.reacoesConvencao || "",
-      ligacoes: arr(r.ligacoes).map(function (l) { return { codigo: l.codigo, sub: l.sub || "", tipo: l.tipo, descricao: l.descricao, quantidade: l.quantidade, eta: l.eta == null ? null : l.eta, ok: l.ok }; }),
-      painelWall: r.painelWall ? { conclusao: r.painelWall.conclusao || "", impedeUso: !!r.painelWall.impedeUso } : null,
-      nivel: r.nivel || null,
-      modelo: r.modelo ? { nos: r.modelo.nos, barras: r.modelo.barras, placas: r.modelo.placas } : null,
-      porEspecie: r.especies && r.especies.porEspecie ? Object.keys(r.especies.porEspecie).map(function (k) { var x = r.especies.porEspecie[k]; return { especie: k, nome: curto(nomeEspecie(k)), n: x.n, volume_m3: x.volume_m3 }; }) : [],
-      compra: comp
-    };
-  }
-
-  /* ============================================================ SAÍDAS (do resultado guardado) */
-  /* ⚠ LATIN-1 DE VERDADE: o MadCype.paraLatin1 só troca as quebras de linha; o caractere fora do latin-1 (o
-     travessão "—" da tabela de séries, medido em 12/10/2026) virava outro byte ao gravar e o CYPE lia lixo.
-     Aqui ele vira o equivalente ASCII; o que não tiver equivalente vira "?" — visível, nunca um byte errado. */
-  var TRANSLIT = { "\u2014": "-", "\u2013": "-", "\u2212": "-", "\u2264": "<=", "\u2265": ">=", "\u2192": "->", "\u2018": "'", "\u2019": "'", "\u201c": "\"", "\u201d": "\"",
-    "\u2026": "...", "\u03b7": "eta", "\u03c3": "sigma", "\u03a3": "Soma", "\u03b1": "alfa", "\u03b2": "beta", "\u03b3": "gama", "\u03bb": "lambda", "\u2248": "~", "\u26a0": "!" };
-  function latin1Seguro(t) { return String(t).replace(/[^\u0000-\u00ff]/g, function (ch) { return TRANSLIT[ch] || "?"; }); }
-  function gerar(qual, opcoes) {
-    if (!ULTIMO || !ULTIMO.r) throw new Error("Calcule primeiro: os documentos saem do resultado do cálculo.");
-    var r = ULTIMO.r, a = ULTIMO.pacote.arquivos || {}, o = clonar(opcoes || {});
-    if (qual === "memorial") {
-      var MM = G("MadMemorial"); if (!MM) throw new Error("o gerador do memorial (js/madmemorial.js) não carregou");
-      var m = MM.gerar(r, o);
-      return { ok: m.ok, html: m.html, titulo: m.titulo, secoes: arr(m.secoes).length, avisos: arr(m.avisos) };
-    }
-    if (qual === "pranchas") {
-      var MP = G("MadPranchas"); if (!MP) throw new Error("o gerador das pranchas (js/madpranchas.js) não carregou");
-      o.fonte = a.fonte; o.ligacoesFonte = a.ligacoes; o.catalogo = G("MadCatalogo");
-      var p = MP.gerar(r, o);
-      return { ok: p.ok, avisos: arr(p.avisos), folhas: arr(p.folhas).map(function (f) { return { id: f.id, numero: f.numero, titulo: f.titulo, formato: f.formato, escala: f.escala, svg: f.svg, dxf: f.dxf }; }) };
-    }
-    if (qual === "manual") {
-      var MN = G("MadManual"); if (!MN) throw new Error("o gerador do manual (js/madmanual.js) não carregou");
-      o.fonte = a.fonte; o.cena = a.cena; o.catalogo = G("MadCatalogo");
-      var n = MN.gerar(r, o);
-      return { ok: n.ok, html: n.html, paginas: arr(n.paginas).length, etapas: arr(n.etapas).length, avisos: arr(n.avisos) };
-    }
-    if (qual === "cype") {
-      var MC = G("MadCype"); if (!MC) throw new Error("o exportador do CYPE (js/madcype.js) não carregou");
-      var c = MC.pacote(r, o), arqs = {};
-      /* o CYPE 3D lê os textos em latin-1 (o .md do roteiro fica em UTF-8, como no teste do motor) */
-      Object.keys(c.arquivos || {}).forEach(function (k) { arqs[k] = { latin1: !/\.md$/i.test(k), texto: /\.md$/i.test(k) ? c.arquivos[k] : latin1Seguro(MC.paraLatin1(c.arquivos[k])) }; });
-      return { ok: true, arquivos: arqs, avisos: arr(c.avisos), series: arr(c.series).length, cargas: arr(c.cargas).length };
-    }
-    throw new Error("saída desconhecida: " + qual);
-  }
-
-  var API = { FORMATO: FORMATO, VERSAO: VERSAO, MOTORES: MOTORES, SAIDAS: SAIDAS, GLOBAL_DE: GLOBAL_DE, ARQUIVOS: ARQUIVOS, FUNCOES: FUNCOES, ETAPAS: ETAPAS,
-    reconhecer: reconhecer, novoPacote: novoPacote, juntar: juntar, conferir: conferir, premissasPadrao: premissasPadrao, opcoes: opcoes,
-    catalogoMadeira: catalogoMadeira, entrada: entrada, comProgresso: comProgresso, rodar: rodar, resumir: resumir, gerar: gerar,
-    ultimo: function () { return ULTIMO; }, clonar: clonar };
-
-  if (!NO_WORKER) {
-    global.MadCalcWorker = API;
-    if (typeof module !== "undefined" && module.exports) module.exports = API;
-    return;
-  }
-
-  /* ============================================================ WORKER */
-  var carregados = null, faltam = [], ver = "";
-  try { var mv = /[?&]v=([^&]+)/.exec(String(global.location && global.location.search || "")); if (mv) ver = "?v=" + mv[1]; } catch (e) {}
-  function carregar() {
-    if (carregados) return;
-    carregados = [];
-    MOTORES.concat(SAIDAS).forEach(function (arq) {
-      try { global.importScripts(arq + ver); carregados.push(arq); }
-      catch (e) { faltam.push(arq); }
-    });
-  }
-  global.onmessage = function (ev) {
-    var m = ev.data || {}, t0 = Date.now();
-    try {
-      carregar();
-      if (m.tipo === "calcular") {
-        global.postMessage({ tipo: "motores", id: m.id, carregados: carregados, faltam: faltam });
-        var obrig = faltam.filter(function (f) { return MOTORES.indexOf(f) >= 0; });
-        if (obrig.length) { global.postMessage({ tipo: "erro", id: m.id, mensagem: "Não carregou: " + obrig.join(", ") }); return; }
-        var prog = function (p) { p.tipo = "progresso"; p.id = m.id; global.postMessage(p); };
-        var r = rodar(m.pacote, m.premissas, prog);
-        global.postMessage({ tipo: "fim", id: m.id, ms: Date.now() - t0, texto: JSON.stringify(resumir(r)) });
-      } else if (m.tipo === "gerar") {
-        var s = gerar(m.qual, m.opcoes);
-        global.postMessage({ tipo: "saida", id: m.id, qual: m.qual, ms: Date.now() - t0, texto: JSON.stringify(s) });
-      }
-    } catch (e) {
-      global.postMessage({ tipo: "erro", id: m.id, qual: m.qual, mensagem: e && e.message ? e.message : String(e), pilha: e && e.stack ? String(e.stack).slice(0, 1200) : "" });
-    }
-  };
+/*RA:7c61339d5f2ec3785311f558ec3223c2:b2f43cb093649f33039a8f986f9c8a62*/
+(function (a) {
+"use strict";
+var b = typeof a.importScripts === "function" && typeof a.document === "undefined";
+var c = ["madmateriais.js", "madviga.js", "maddim7190.js", "madespecie.js", "madmodelo.js", "madanalise.js", "madligcalc.js",
+"madpiso.js", "madmercado.js", "madwoodframe.js", "madcatalogo.js", "maddimensionar.js"];
+var d = ["prancha.js", "padraodet.js", "acopranchas.js", "madmemorial.js", "madpranchas.js", "madmanual.js", "madcype.js"];
+var e = { "madmateriais.js": "MadMateriais", "madviga.js": "MadViga", "maddim7190.js": "MadDim", "madespecie.js": "MadEspecie", "madmodelo.js": "MadModelo",
+"madanalise.js": "MadAnalise", "madligcalc.js": "MadLigCalc", "madpiso.js": "MadPiso", "madmercado.js": "MadMercado", "madwoodframe.js": "MadWoodFrame",
+"madcatalogo.js": "MadCatalogo", "maddimensionar.js": "MadDimensionar", "prancha.js": "Prancha", "padraodet.js": "PadraoDet", "acopranchas.js": "AcoPranchas",
+"madmemorial.js": "MadMemorial", "madpranchas.js": "MadPranchas", "madmanual.js": "MadManual", "madcype.js": "MadCype" };
+var f = "orcapro-madeira-obra", g = 1;
+function h(P) { return Array.isArray(P) ? P : []; }
+function i(P) { return P && typeof P === "object" && !Array.isArray(P); }
+function j(P, Q) { var R = Number(P); return P == null || P === "" || !isFinite(R) ? Q : R; }
+function k(P, Q) { return i(P) && Q.every(function (R) { return P[R] !== undefined; }); }
+function l(P) {
+if (P instanceof RegExp) return new RegExp(P.source, P.flags);
+if (Array.isArray(P)) return P.map(l);
+if (i(P)) { var Q = {}; Object.keys(P).forEach(function (R) { Q[R] = l(P[R]); }); return Q; }
+return P;
+}
+function m(P) { return a[P] || null; }
+var n = [
+{ id: "fonte", rotulo: "Fonte de peças (peças com seção, espécie e posição)", obrigatorio: true, arquivo: "madeira_*.json", e: function (P) { return i(P) && Array.isArray(P.pecas) && P.piso_pw !== undefined; } },
+{ id: "sobreposicao", rotulo: "Sobreposição do modelo (pilaretes e painéis)", obrigatorio: true, arquivo: "*_sobreposicao.json", e: function (P) { return k(P, ["pilaretes_v18"]) || k(P, ["paineis_v18", "novas"]); } },
+{ id: "calcPiso", rotulo: "Cargas do piso por zona (calc_piso_v18)", obrigatorio: true, arquivo: "calc_piso_v18.json", e: function (P) { return k(P, ["G_Z_kN_m2", "cargas_area_barrotes"]); } },
+{ id: "cargasCype", rotulo: "Cargas da cobertura e das paredes", obrigatorio: true, arquivo: "cargas_cype.json", e: function (P) { return k(P, ["cobertura_g_kN_m2", "piso_SC_kN_m2"]); } },
+{ id: "ventoParedes", rotulo: "Vento nas paredes (NBR 6123)", obrigatorio: true, arquivo: "vento_paredes.json", e: function (P) { return k(P, ["q_kPa", "X", "Y"]); } },
+{ id: "ligacoes", rotulo: "Ligações da fonte (tipos, quantidades, ferragens)", obrigatorio: false, arquivo: "ligacoes_*.json", e: function (P) { return k(P, ["ligacoes", "ferragens", "regras"]); } },
+{ id: "calcLigacoes", rotulo: "Cálculo das ligações emitido (L01–L15)", obrigatorio: false, arquivo: "calc_ligacoes.json", e: function (P) { return i(P) && P.premissas !== undefined && Object.keys(P).some(function (Q) { return /^L\d{2}$/.test(Q); }); } },
+{ id: "cena", rotulo: "Cena 3D (piso e manual de montagem)", obrigatorio: false, arquivo: "cena_*.json", e: function (P) { return k(P, ["objetos", "mats"]); } },
+{ id: "resultadosCype", rotulo: "Resultados do CYPE 3D (reações e esforços)", obrigatorio: false, arquivo: "resultados_*.json", e: function (P) { return k(P, ["reacoes", "esforcos", "bandas_placas"]); } },
+{ id: "calcPisoPrevio", rotulo: "Piso — hold-downs e cortante do vento", obrigatorio: false, arquivo: "calc_piso.json", e: function (P) { return k(P, ["hold_downs", "cortante_vento", "painel"]); } },
+{ id: "paredes", rotulo: "Paredes de contraventamento (painéis e planos)", obrigatorio: false, arquivo: "entrada.json (wood frame)", e: function (P) { return i(P) && P.paineis && typeof P.paineis === "object" && Array.isArray(P.planos); } },
+{ id: "camadasPiso", rotulo: "Camadas do piso por zona", obrigatorio: false, arquivo: "camadas_piso.json", e: function (P) { return k(P, ["pacotes", "zonas", "camadas"]); } }
+];
+function o(P) {
+if (i(P) && P.formato === f) return "pacote";
+for (var Q = 0; Q < n.length; Q++) { try { if (n[Q].e(P)) return n[Q].id; } catch (R) {} }
+return null;
+}
+function p(P) {
+return { formato: f, versao: g, nome: (P && P.nome) || "", criadoEm: new Date().toISOString().slice(0, 10), obra: { nome: (P && P.nome) || "", local: (P && P.local) || "" },
+arquivos: {}, premissasObra: {} };
+}
+function q(P, Q, R) {
+var S = o(R);
+if (S === "pacote") {
+if (j(R.versao, 0) > g) return { ok: false, motivo: "“" + Q + "” é de uma versão mais nova do pacote (" + R.versao + "): atualize o OrçaPRO." };
+Object.keys(R.arquivos || {}).forEach(function (U) { P.arquivos[U] = R.arquivos[U]; });
+if (R.obra) P.obra = R.obra;
+if (R.nome) P.nome = R.nome;
+if (R.premissasObra) P.premissasObra = R.premissasObra;
+if (R.exemplo) P.exemplo = R.exemplo;
+return { ok: true, id: "pacote", rotulo: "Pacote da obra (" + Object.keys(R.arquivos || {}).length + " arquivos)" };
+}
+if (!S) return { ok: false, motivo: "“" + Q + "” não é um arquivo que o cálculo da madeira conheça (fonte de peças, sobreposição, cargas, vento, ligações, cena, piso, paredes)." };
+P.arquivos[S] = R;
+var T = n.filter(function (U) { return U.id === S; })[0];
+return { ok: true, id: S, rotulo: T.rotulo };
+}
+function r(P) {
+var Q = (P && P.arquivos) || {}, R = [], S = [], T = [];
+n.forEach(function (V) {
+if (Q[V.id]) S.push({ id: V.id, rotulo: V.rotulo, obrigatorio: V.obrigatorio });
+else if (V.obrigatorio) R.push({ id: V.id, rotulo: V.rotulo, arquivo: V.arquivo });
+else T.push({ id: V.id, rotulo: V.rotulo, arquivo: V.arquivo });
+});
+var U = [];
+if (!Q.cena || !Q.resultadosCype || !Q.calcPisoPrevio || !Q.ligacoes) U.push("Sem cena, resultados do CYPE, piso prévio e ligações da fonte o piso seco não é verificado localmente (fica em “não abrangido”) e o manual de montagem sai sem ilustração.");
+if (!Q.paredes) U.push("Sem os painéis de wood frame as paredes de contraventamento ficam fora do cálculo.");
+return { ok: !R.length, falta: R, tem: S, opcionais: T, avisos: U,
+pecas: Q.fonte ? h(Q.fonte.pecas).length : 0 };
+}
+var s = [
+{ id: "pergolado", rotulo: "Pergolado — pilares compostos e vigas das coberturas", modelo: "^PILAR$|^COB_|^COBINF_", fonte: ["^PILAR_|^COB_"] },
+{ id: "embutida", rotulo: "Viga de topo e vergas (embutidas na parede)", modelo: "^GUIA_10x20$|^VERGA_10x20$", fonte: ["^WF_GUIA_SUP$", "^WF_VERGA$"] },
+{ id: "piso", rotulo: "Piso seco — barrotes, vigas principais e testeiras", modelo: "^BAR_|^VP_|^DORM_|^TEST_", fonte: ["^PISO_"] },
+{ id: "woodframe", rotulo: "Wood frame (montantes, guias) e forro", modelo: "^FORRO_|^GUIA_10x5$", fonte: ["^WF_|^FORRO_"] },
+{ id: "aparente", rotulo: "Brise e ripado (fora do modelo analítico)", modelo: null, fonte: ["^BRISE|^RIPADO|^PERGOLADO"] }
+];
+function t(P, Q) { var R = h(P && P.grupoEspecie); for (var S = 0; S < R.length; S++) if (R[S][0] && R[S][0].source === Q) return R[S]; return null; }
+function u(P, Q) { for (var R = 0; R < P.length; R++) if (P[R].grupo && P[R].grupo.source === Q && !P[R].secoes) return P[R]; for (var S = 0; S < P.length; S++) if (P[S].grupo && P[S].grupo.source === Q) return P[S]; return null; }
+function v() {
+var P = m("MadDimensionar"), Q = m("MadEspecie"), R = P && P.QUIOSQUE, S = (Q && Q.QUIOSQUE) || [], T = {};
+s.forEach(function (V) {
+var W = V.modelo ? t(R, V.modelo) : null, X = u(S, V.fonte[0]);
+T[V.id] = (W && W[1]) || (X && X.especie) || "";
+});
+var U = {};
+Object.keys((R && R.decisoesRT) || {}).forEach(function (V) { var W = R.decisoesRT[V]; U[V] = { ativo: true, b_cm: W.b_cm, h_cm: W.h_cm, especie: W.especie || "", motivo: W.motivo || "" }; });
+return { especiePorFuncao: T, classes: { tatajuba: "nativa:D40", itauba: "nativa:D40", pinus_cca: "peca:C20" },
+perfil: { umidade: 3, limVao: 350, limBalanco: 175, psi2: 0.4 }, decisoesRT: U };
+}
+function w() {
+var P = m("MadMateriais"), Q = { especies: [], classes: [], funcoes: s.map(function (R) { return { id: R.id, rotulo: R.rotulo, modelo: !!R.modelo }; }) };
+if (P) {
+Object.keys(P.ESPECIES || {}).forEach(function (R) { Q.especies.push({ id: R, nome: P.ESPECIES[R].nome, classe2022: P.ESPECIES[R].classe2022 }); });
+Object.keys(P.CLASSES_2022 || {}).forEach(function (R) { Q.classes.push({ id: R, nome: P.CLASSES_2022[R].nome, grupo: P.CLASSES_2022[R].grupo }); });
+}
+return Q;
+}
+function x() {
+var P = m("MadCatalogo"), Q = m("MadMercado");
+if (!P || !Q || !P.DADOS) return { lista: null, fonte: "" };
+var R = P.DADOS.fontes && P.DADOS.fontes.nibra_pro_2025;
+var S = Q.catalogoDeJson({ fonte: R, produtos: P.DADOS.produtos.filter(function (T) { return T.catalogo === "nibra_pro_2025"; }) }, "Nibra");
+return { lista: S, fonte: "Nibra — " + ((R && (R.titulo || R.arquivo)) || "Catálogo Pro 2025") + " (Wood Framing, p. 5)" };
+}
+function y(P, Q) {
+var R = (P && P.arquivos) || {}, S = Q || v(), T = m("MadDimensionar"), U = m("MadEspecie"), V = m("MadPiso"), W = m("MadCatalogo");
+if (!T || !U) throw new Error("os motores da madeira não carregaram (maddimensionar.js / madespecie.js)");
+var X = r(P);
+if (!X.ok) throw new Error("faltam no pacote: " + X.falta.map(function (ea) { return ea.rotulo; }).join("; "));
+var Y = l(T.QUIOSQUE), Z = l(U.QUIOSQUE), _ = new Date().toISOString().slice(0, 10), $ = [];
+s.forEach(function (ea) {
+var fa = (S.especiePorFuncao || {})[ea.id]; if (!fa) return;
+if (ea.modelo) { var ga = t(Y, ea.modelo); if (ga && ga[1] !== fa) { ga[1] = fa; $.push(ea.id); } }
+ea.fonte.forEach(function (ha) {
+Z.forEach(function (ia) {
+if (ia.grupo && ia.grupo.source === ha && ia.especie !== fa) { ia.especie = fa; ia.origem = "premissa alterada na tela do cálculo (" + _ + ")"; ia.data = _; if ($.indexOf(ea.id) < 0) $.push(ea.id); }
+});
+});
+});
+var aa = {};
+Object.keys(S.decisoesRT || {}).forEach(function (ea) {
+var fa = S.decisoesRT[ea], ga = (T.QUIOSQUE.decisoesRT || {})[ea] || {};
+if (!fa || fa.ativo === false) return;
+aa[ea] = { b_cm: j(fa.b_cm, ga.b_cm), h_cm: j(fa.h_cm, ga.h_cm), especie: fa.especie || ga.especie, grupoFonte: ga.grupoFonte, motivo: fa.motivo || ga.motivo || "decisão do RT (tela do cálculo)" };
+});
+Y.decisoesRT = aa;
+var ba = P.premissasObra || {}, ca = x();
+var da = {
+fonte: R.fonte, sobreposicao: R.sobreposicao, calcPiso: R.calcPiso, cargasCype: R.cargasCype, ventoParedes: R.ventoParedes,
+especies: Z, grupos: Y, semDecisoesRT: !Object.keys(aa).length,
+classes: l(S.classes || v().classes),
+perfil: { umidade: j(S.perfil && S.perfil.umidade, 3), limVao: j(S.perfil && S.perfil.limVao, 350), limBalanco: j(S.perfil && S.perfil.limBalanco, 175), psi2: j(S.perfil && S.perfil.psi2, 0.4) },
+catalogo: W || undefined, catalogoMadeira: ca.lista || undefined, catalogoMadeiraFonte: ca.lista ? ca.fonte : undefined,
+calcLigacoes: R.calcLigacoes, ligacoesFonte: R.ligacoes, camadasPiso: R.camadasPiso,
+painelPiso: ba.painelPiso, pendenciasObra: h(ba.pendenciasObra).slice()
+};
+if (R.paredes) { da.paineis = R.paredes.paineis; da.planos = R.paredes.planos; }
+if (V && V.entradasQuiosque && R.cena && R.resultadosCype && R.calcPisoPrevio && R.ligacoes) {
+da.entradasPiso = V.entradasQuiosque({ madeira: R.fonte, sobreposicao: R.sobreposicao, ligacoes: R.ligacoes, cena: R.cena, cype: R.resultadosCype, calcPiso: R.calcPisoPrevio });
+}
+da._mudou = $;
+return da;
+}
+var z = ["motores", "especies", "piso", "modelo", "analise", "esforcos", "estabilidade", "verificacao", "compra", "paredes"];
+function A(P, Q) {
+var R = [], S = 0, T = 0, U = Date.now();
+function V(X) { X.ms = Date.now() - U; try { Q(X); } catch (Y) {} }
+function W(X, Y, Z) {
+if (!X || typeof X[Y] !== "function") return;
+var _ = X[Y]; R.push([X, Y, _]);
+X[Y] = function () { Z.apply(this, arguments); return _.apply(this, arguments); };
+}
+W(m("MadEspecie"), "aplicar", function () { V({ etapa: "especies" }); });
+W(m("MadPiso"), "calcular", function () { V({ etapa: "piso" }); });
+W(m("MadModelo"), "gerar", function () { V({ etapa: "modelo" }); });
+W(m("MadAnalise"), "montar", function (X) { V({ etapa: "analise", barras: X && X.barras ? X.barras.length : 0, nos: X && X.nos ? X.nos.length : 0 }); });
+W(m("MadAnalise"), "esforcos", function () { V({ etapa: "esforcos" }); });
+W(m("MadAnalise"), "estabilidade", function () { V({ etapa: "estabilidade" }); });
+W(m("MadDim"), "barra2022", function () { S++; var X = Date.now(); if (X - T > 150) { T = X; V({ etapa: "verificacao", n: S }); } });
+W(m("MadMercado"), "listaDeCompra", function () { V({ etapa: "compra" }); });
+W(m("MadWoodFrame"), "calcular", function () { V({ etapa: "paredes" }); });
+try { return P(); }
+finally { R.forEach(function (X) { X[0][X[1]] = X[2]; }); }
+}
+var B = null;
+function C(P, Q, R) {
+R = typeof R === "function" ? R : function () {};
+var S = m("MadDimensionar");
+if (!S || !S.calcular) throw new Error("O motor do cálculo da madeira (js/maddimensionar.js) não carregou.");
+var T = Date.now();
+var U = A(function () { var V = y(P, Q); var W = S.calcular(V); W._mudou = V._mudou; return W; }, R);
+U.msTotal = Date.now() - T;
+B = { r: U, pacote: P, premissas: Q || v() };
+return U;
+}
+function D(P) { var Q = m("MadMateriais"); try { return (Q && Q.especie(P).nome) || P; } catch (R) { return P; } }
+function E(P) { return String(P || "").split(" (")[0]; }
+function F(P) {
+if (!P) return null;
+var Q = (m("MadDimensionar") || {}).QUIOSQUE || {}, R = Q.funcoes || {}, S = {}, T = [];
+h(P.verificacoes).forEach(function (Y) {
+var Z = S[Y.grupo];
+if (!Z) { Z = S[Y.grupo] = { grupo: Y.grupo, funcao: Y.funcao || R[Y.grupo] || Y.grupo, n: 0, reprovados: 0, max: null }; T.push(Y.grupo); }
+Z.n++; if (!(Y.eta <= 1)) Z.reprovados++;
+if (!Z.max || Y.eta > Z.max.eta) Z.max = Y;
+});
+var U = T.map(function (Y) {
+var Z = S[Y], _ = Z.max;
+return { grupo: Z.grupo, funcao: Z.funcao, n: Z.n, reprovados: Z.reprovados, etaMax: _.eta, governa: _.governa, combinacao: _.combinacao, membro: _.membro,
+especie: E(_.especie), classe: _.classe, secao: _.secao, beta: _.beta, ok: Z.reprovados === 0 };
+});
+var V = P.analise || {}, W = V.estabilidade || {};
+var X = P.compra ? { pendencias: h(P.compra.pendencias), catalogoFonte: P.compra.catalogoFonte || "", cotacao: h(P.compra.cotacao), grupos: h(P.compra.grupos).map(function (Y) {
+var Z = Y.plano || null;
+return { especie: Y.especie, especieNome: E(D(Y.especie)), secao: Y.secao, b_mm: Y.b_mm, h_mm: Y.h_mm, n: Y.n, util_m: Y.util_m, volume_m3: Y.volume_m3,
+fornecedor: Y.catalogo ? Y.catalogo.fornecedor : (Y.sobMedida ? Y.sobMedida.fornecedor : ""), produto: Y.catalogo ? (Y.catalogo.nome || Y.catalogo.produtoId) + (Y.origem ? " — " + Y.origem.texto : "") : (Y.sobMedida ? "serrada sob medida (cotação por m³)" : ""), bruta: !!(Y.catalogo && Y.catalogo.bruta),
+origem: Y.origem ? Y.origem.texto : "", sobMedida: !!Y.sobMedida,
+porComprimento: Z ? Z.porComprimento : null, barras: Z ? h(Z.barras).length : 0, comprado_m: Z ? Z.comprado_m : null, aproveitamento: Z ? Z.aproveitamento : null,
+pendencia: Y.pendencia || "" };
+}) } : null;
+return {
+ok: !!P.ok, msTotal: P.msTotal || P.ms || 0, mudou: h(P._mudou),
+impedimentos: h(P.impedimentos), pendencias: h(P.pendencias), avisos: h(P.avisos), naoAbrangido: h(P.naoAbrangido),
+premissas: h(P.premissas).map(function (Y) { return { item: Y.item, valor: Y.valor, fonte: Y.fonte, confianca: Y.confianca }; }),
+alphaCr: V.alphaCr == null ? null : V.alphaCr, alphaCrMin: W.alphaCrMin == null ? null : W.alphaCrMin, combinacaoCritica: W.combinacaoCritica || "",
+criterioBeta: V.criterioBeta || "", beta: V.beta || {}, combinacoes: h(P.combinacoes).length,
+funcoes: U, verificados: h(P.verificacoes).length,
+reprovacoes: h(P.reprovacoes).map(function (Y) { return { grupo: Y.grupo, funcao: Y.funcao, membros: h(Y.membros).length, etaMax: Y.etaMax, mecanismo: Y.mecanismo, alternativas: h(Y.alternativas) }; }),
+reacoes: h(P.reacoesFundacao).map(function (Y) {
+var Z = { pilarete: Y.pilarete, x: Y.x, y: Y.y, G: Y.G ? Y.G.N : null, Q: Y.Q ? Y.Q.N : null };
+["V1", "V2", "V3", "V4"].forEach(function (_) { Z[_] = Y[_] ? { N: Y[_].N, Vx: Y[_].Vx, Vy: Y[_].Vy } : null; });
+return Z;
+}),
+reacoesConvencao: P.reacoesConvencao || "",
+ligacoes: h(P.ligacoes).map(function (Y) { return { codigo: Y.codigo, sub: Y.sub || "", tipo: Y.tipo, descricao: Y.descricao, quantidade: Y.quantidade, eta: Y.eta == null ? null : Y.eta, ok: Y.ok }; }),
+painelWall: P.painelWall ? { conclusao: P.painelWall.conclusao || "", impedeUso: !!P.painelWall.impedeUso } : null,
+nivel: P.nivel || null,
+modelo: P.modelo ? { nos: P.modelo.nos, barras: P.modelo.barras, placas: P.modelo.placas } : null,
+porEspecie: P.especies && P.especies.porEspecie ? Object.keys(P.especies.porEspecie).map(function (Y) { var Z = P.especies.porEspecie[Y]; return { especie: Y, nome: E(D(Y)), n: Z.n, volume_m3: Z.volume_m3 }; }) : [],
+compra: X
+};
+}
+var G = { "\u2014": "-", "\u2013": "-", "\u2212": "-", "\u2264": "<=", "\u2265": ">=", "\u2192": "->", "\u2018": "'", "\u2019": "'", "\u201c": "\"", "\u201d": "\"",
+"\u2026": "...", "\u03b7": "eta", "\u03c3": "sigma", "\u03a3": "Soma", "\u03b1": "alfa", "\u03b2": "beta", "\u03b3": "gama", "\u03bb": "lambda", "\u2248": "~", "\u26a0": "!" };
+function H(P) { return String(P).replace(/[^\u0000-\u00ff]/g, function (Q) { return G[Q] || "?"; }); }
+function I(P, Q) {
+if (!B || !B.r) throw new Error("Calcule primeiro: os documentos saem do resultado do cálculo.");
+var R = B.r, S = B.pacote.arquivos || {}, T = l(Q || {});
+if (P === "memorial") {
+var U = m("MadMemorial"); if (!U) throw new Error("o gerador do memorial (js/madmemorial.js) não carregou");
+var V = U.gerar(R, T);
+return { ok: V.ok, html: V.html, titulo: V.titulo, secoes: h(V.secoes).length, avisos: h(V.avisos) };
+}
+if (P === "pranchas") {
+var W = m("MadPranchas"); if (!W) throw new Error("o gerador das pranchas (js/madpranchas.js) não carregou");
+T.fonte = S.fonte; T.ligacoesFonte = S.ligacoes; T.catalogo = m("MadCatalogo");
+var X = W.gerar(R, T);
+return { ok: X.ok, avisos: h(X.avisos), folhas: h(X.folhas).map(function (ba) { return { id: ba.id, numero: ba.numero, titulo: ba.titulo, formato: ba.formato, escala: ba.escala, svg: ba.svg, dxf: ba.dxf }; }) };
+}
+if (P === "manual") {
+var Y = m("MadManual"); if (!Y) throw new Error("o gerador do manual (js/madmanual.js) não carregou");
+T.fonte = S.fonte; T.cena = S.cena; T.catalogo = m("MadCatalogo");
+var Z = Y.gerar(R, T);
+return { ok: Z.ok, html: Z.html, paginas: h(Z.paginas).length, etapas: h(Z.etapas).length, avisos: h(Z.avisos) };
+}
+if (P === "cype") {
+var _ = m("MadCype"); if (!_) throw new Error("o exportador do CYPE (js/madcype.js) não carregou");
+var $ = _.pacote(R, T), aa = {};
+Object.keys($.arquivos || {}).forEach(function (ba) { aa[ba] = { latin1: !/\.md$/i.test(ba), texto: /\.md$/i.test(ba) ? $.arquivos[ba] : H(_.paraLatin1($.arquivos[ba])) }; });
+return { ok: true, arquivos: aa, avisos: h($.avisos), series: h($.series).length, cargas: h($.cargas).length };
+}
+throw new Error("saída desconhecida: " + P);
+}
+var J = { FORMATO: f, VERSAO: g, MOTORES: c, SAIDAS: d, GLOBAL_DE: e, ARQUIVOS: n, FUNCOES: s, ETAPAS: z,
+reconhecer: o, novoPacote: p, juntar: q, conferir: r, premissasPadrao: v, opcoes: w,
+catalogoMadeira: x, entrada: y, comProgresso: A, rodar: C, resumir: F, gerar: I,
+ultimo: function () { return B; }, clonar: l };
+if (!b) {
+a.MadCalcWorker = J;
+if (typeof module !== "undefined" && module.exports) module.exports = J;
+return;
+}
+var K = null, L = [], M = "";
+try { var N = /[?&]v=([^&]+)/.exec(String(a.location && a.location.search || "")); if (N) M = "?v=" + N[1]; } catch (P) {}
+function O() {
+if (K) return;
+K = [];
+c.concat(d).forEach(function (P) {
+try { a.importScripts(P + M); K.push(P); }
+catch (Q) { L.push(P); }
+});
+}
+a.onmessage = function (P) {
+var Q = P.data || {}, R = Date.now();
+try {
+O();
+if (Q.tipo === "calcular") {
+a.postMessage({ tipo: "motores", id: Q.id, carregados: K, faltam: L });
+var S = L.filter(function (W) { return c.indexOf(W) >= 0; });
+if (S.length) { a.postMessage({ tipo: "erro", id: Q.id, mensagem: "Não carregou: " + S.join(", ") }); return; }
+var T = function (W) { W.tipo = "progresso"; W.id = Q.id; a.postMessage(W); };
+var U = C(Q.pacote, Q.premissas, T);
+a.postMessage({ tipo: "fim", id: Q.id, ms: Date.now() - R, texto: JSON.stringify(F(U)) });
+} else if (Q.tipo === "gerar") {
+var V = I(Q.qual, Q.opcoes);
+a.postMessage({ tipo: "saida", id: Q.id, qual: Q.qual, ms: Date.now() - R, texto: JSON.stringify(V) });
+}
+} catch (W) {
+a.postMessage({ tipo: "erro", id: Q.id, qual: Q.qual, mensagem: W && W.message ? W.message : String(W), pilha: W && W.stack ? String(W.stack).slice(0, 1200) : "" });
+}
+};
 })(typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : (typeof global !== "undefined" ? global : this)));

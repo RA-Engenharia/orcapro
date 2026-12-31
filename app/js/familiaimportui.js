@@ -1,233 +1,189 @@
-/* =====================================================================
- * familiaimportui.js — IMPORTAR FAMÍLIAS DO MERCADO no BIM (a TELA;
- *                      prévia `?previa=modelador`)
- *
- * Pedido do Rogério (09/10/2026): "reconhecer as famílias que já existem no
- * mercado e usar as próprias famílias — com todos os parâmetros". O motor é o
- * js/familiamalha.js (puro); aqui só a fiação:
- *   • arrastar no BIM (ou "Importar" na biblioteca) um ou vários .opfam (v2,
- *     do plugin OrçaPRO for Revit; v1, do próprio OrçaPRO), .rfa (com o .txt
- *     do catálogo de tipos, se vier junto) ou um .zip com a pasta;
- *   • a família LEVE vai para a biblioteca do PROJETO (Store "bim_familias",
- *     registro com a obra) e, se a pessoa marcar, também para a MINHA
- *     biblioteca (registro com o dono, aparece em todas as obras dela);
- *   • a GEOMETRIA (malhas por tipo) vai para o IndexedDB do aparelho e para
- *     a nuvem de arquivos da obra (js/arquivosnuvem.js) — na família fica só
- *     a referência (`importada.ref`). Motivo: a lista de famílias da nuvem
- *     tem teto de 1 MiB e recusa lista dentro de lista;
- *   • malha grande (> 2 MB) avisa e oferece simplificar;
- *   • o .rfa entra com tipos e parâmetros e uma CAIXA — "geometria pendente";
- *     o botão "Converter geometria" explica o passo no plugin, e o .opfam
- *     convertido de MESMO nome entra no lugar (mesmo id: as peças seguem).
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function FM() { return global.FamiliaMalha || null; }
-  function toast(t, k, ms) { try { if (global.UI && UI.toast) UI.toast(t, k || "info", ms); } catch (e) {} }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function ext(nome) { var m = /\.([a-z0-9]+)$/i.exec(String(nome || "")); return m ? m[1].toLowerCase() : ""; }
-  function base(nome) { return String(nome || "").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, ""); }
-  function bytesDe(file) {
-    if (file && typeof file.arrayBuffer === "function") return file.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
-    return new Promise(function (ok, falha) { var fr = new FileReader(); fr.onload = function () { ok(new Uint8Array(fr.result)); }; fr.onerror = function () { falha(fr.error || new Error("não consegui ler o arquivo")); }; fr.readAsArrayBuffer(file); });
-  }
-  function texto(b) { var s = new TextDecoder("utf-8").decode(b); return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s; }
-  function inflar() {
-    if (typeof DecompressionStream === "undefined") return null;
-    return function (b) { var ds = new DecompressionStream("deflate-raw"); return new Response(new Blob([b]).stream().pipeThrough(ds)).arrayBuffer().then(function (ab) { return new Uint8Array(ab); }); };
-  }
-  function usuario() { try { var u = global.Auth && Auth._usuario; return u ? String(u._usuarioId || u.uid || u.email || "") : ""; } catch (e) { return ""; } }
-  function obraAtual() { try { return (global.Gestao && Gestao._bimSel) || ""; } catch (e) { return ""; } }
-
-  var FamiliaImportUI = {
-    ativo: function () { try { return !!(global.BimPrevia && global.BimPrevia.modelador() && FM()); } catch (e) { return false; } },
-
-    /* separa o que é família (importa, assíncrono) do resto (volta já). O .zip só se sabe abrindo: o que não tiver família volta por `devolver` */
-    interceptar: function (lista, devolver) {
-      var self = this, fam = [], zips = [], resto = [];
-      (lista || []).forEach(function (f) {
-        var e = ext(f && f.name);
-        if (e === "opfam" || e === "rfa") fam.push(f);
-        else if (e === "zip") zips.push(f);
-        else if (e === "txt") fam.push(f);   /* catálogo de tipos do .rfa — sem o .rfa, avisa */
-        else resto.push(f);
-      });
-      if (fam.length) self.receber(fam);
-      zips.forEach(function (z) {
-        bytesDe(z).then(function (b) {
-          return global.BimBcf.zipLer(b, { inflar: inflar() }).then(function (arq) {
-            var nomes = Object.keys(arq).filter(function (n) { return /\.(opfam|rfa|txt)$/i.test(n) && !/(^|\/)__MACOSX\//.test(n); });
-            if (!nomes.some(function (n) { return /\.(opfam|rfa)$/i.test(n); })) { if (typeof devolver === "function") devolver([z]); return; }
-            self.receber(nomes.map(function (n) { return { name: n.replace(/^.*\//, ""), _bytes: arq[n] }; }));
-          });
-        })["catch"](function () { if (typeof devolver === "function") devolver([z]); });
-      });
-      return resto;
-    },
-
-    /* importa uma lista de arquivos → Promise { importadas, erros, avisos } */
-    receber: function (arquivos, opts) {
-      var self = this; opts = opts || {};
-      if (!FM()) { toast("O leitor de famílias importadas não carregou.", "erro"); return Promise.resolve({ importadas: [], erros: ["sem leitor"], avisos: [] }); }
-      var lista = (arquivos || []).slice(), catalogos = {};
-      lista.forEach(function (f) { if (ext(f.name) === "txt") catalogos[base(f.name).toLowerCase()] = f; });
-      var alvos = lista.filter(function (f) { return ext(f.name) !== "txt"; });
-      Object.keys(catalogos).forEach(function (k) { if (!alvos.some(function (f) { return base(f.name).toLowerCase() === k; })) toast("\"" + catalogos[k].name + "\": catálogo de tipos sem o .rfa de mesmo nome — arraste os dois juntos.", "aviso", 7000); });
-      var out = { importadas: [], erros: [], avisos: [] }, i = 0;
-      return new Promise(function (fim) {
-        (function prox() {
-          if (i >= alvos.length) { self._concluir(out, opts); fim(out); return; }
-          var f = alvos[i++];
-          var bp = f._bytes ? Promise.resolve(f._bytes) : bytesDe(f);
-          var cat = catalogos[base(f.name).toLowerCase()];
-          var cp = cat ? (cat._bytes ? Promise.resolve(cat._bytes) : bytesDe(cat)).then(function (b) { return texto(b); }) : Promise.resolve(null);
-          Promise.all([bp, cp]).then(function (r) { return self._lerUm(f.name, r[0], r[1]); }).then(function (res) {
-            if (!res) return null;
-            if (!res.ok) { out.erros.push(f.name + ": " + res.erros.join("; ")); return null; }
-            (res.avisos || []).forEach(function (a) { out.avisos.push(res.familia.nome + ": " + a); });
-            return self._guardar(res, opts).then(function (fam) { if (fam) out.importadas.push(fam); });
-          })["catch"](function (e) { out.erros.push(f.name + ": " + (e && e.message ? e.message : e)); }).then(prox);
-        })();
-      });
-    },
-
-    /* um arquivo → { ok, familia, geometria, avisos } */
-    _lerUm: function (nome, bytes, catalogo) {
-      var M = FM(), e = ext(nome);
-      if (e === "rfa") {
-        var pend = this._pendentePorNome(base(nome));
-        return M.lerRfa(bytes, nome, { catalogo: catalogo, id: pend ? pend.id : null });
-      }
-      var s = texto(bytes), o;
-      try { o = JSON.parse(s); } catch (x) { return { ok: false, erros: ["o arquivo não é JSON"] }; }
-      if (M.ehOpfamV2(o)) {
-        /* a conversão de uma família que entrou pelo .rfa (geometria pendente) entra NO LUGAR dela: mesmo id e mesmos ids de tipo */
-        var p = this._pendentePorNome(o.familia && o.familia.nome), ids = null;
-        if (p) { ids = {}; (p.tipos || []).forEach(function (t) { ids[String(t.nome).toLowerCase()] = t.id; }); }
-        return M.lerOpfamV2(o, { id: p ? p.id : null, idsTipo: ids });
-      }
-      /* .opfam v1 (Família OrçaPRO): o caminho de sempre, com a malha embutida de volta ao registro */
-      var r = global.OpFormato ? OpFormato.lerFamilia(s, global.Familia.validar) : { ok: false, erros: ["o formato .opfam não carregou"] };
-      if (!r.ok) return r;
-      var fam = M.desembutir(r.familia);
-      var g = fam.importada && fam.importada.ref ? M.geometria(fam.importada.ref) : null;
-      return { ok: true, familia: fam, geometria: g, avisos: r.avisos || [], v1: true };
-    },
-    _pendentePorNome: function (nome) {
-      var n = String(nome || "").trim().toLowerCase(); if (!n || !global.FamiliaUI) return null;
-      var l = []; try { l = FamiliaUI.biblioteca(); } catch (e) { l = []; }
-      for (var i = 0; i < l.length; i++) if (l[i].importada && l[i].importada.geometriaPendente && String(l[i].nome).trim().toLowerCase() === n) return l[i];
-      return null;
-    },
-
-    /* malha grande → pergunta; depois guarda a geometria (aparelho + nuvem) e a família (biblioteca) */
-    _guardar: function (res, opts) {
-      var self = this, M = FM(), fam = res.familia, geo = res.geometria;
-      var passo = Promise.resolve(res);
-      if (fam.importada && fam.importada.bytes > M.LIMITE_BYTES && geo) passo = this._perguntarGrande(fam).then(function (esc) {
-        if (esc === "cancelar") return null;
-        if (esc === "simplificar") { var s = M.simplificar(fam, geo); toast("\"" + fam.nome + "\" simplificada: " + Math.round(s.antes / 1024) + " kB → " + Math.round(s.depois / 1024) + " kB.", "ok"); return { familia: s.familia, geometria: s.geometria }; }
-        return res;
-      });
-      return passo.then(function (r) {
-        if (!r) return null;
-        var f = r.familia, g = r.geometria;
-        f._origem = "importada";
-        /* BIBLIOTECA DO ESCRITÓRIO (js/biminstbiblioteca.js): família de instalação importada é reconhecida (tipo do motor,
-           fabricante, código, SINAPI que ela traz) para entrar na rede, no quantitativo e no cálculo */
-        try { if (global.HidBiblioteca && f.importada && (f.importada.conectores || (opts && opts.escritorio))) HidBiblioteca.preparar(f, { escritorio: !!(opts && opts.escritorio) }); } catch (eH) {}
-        f._escopo = { obraId: obraAtual() || null };
-        return self._guardarGeometria(f, g).then(function () {
-          if (!global.FamiliaUI || !FamiliaUI._salvar(f)) return null;
-          if (opts && opts.minha) self._guardarMinha(f);
-          return f;
-        });
-      });
-    },
-    _perguntarGrande: function (fam) {
-      var mb = String(Math.round(fam.importada.bytes / 104857.6) / 10).replace(".", ",");
-      if (!(global.UI && UI.modal)) return Promise.resolve("simplificar");
-      return new Promise(function (ok) {
-        UI.modal("Malha grande: " + esc(fam.nome), "<p>A geometria tem <b>" + mb + " MB</b> (" + (fam.importada.triangulos || 0).toLocaleString("pt-BR") + " triângulos). Acima de 2 MB o modelo fica pesado para abrir no celular e para subir para a nuvem.</p>" +
-          "<p class=\"muted\" style=\"font-size:12.5px\">Simplificar junta os vértices muito próximos até caber em ~2 MB. Detalhe pequeno (parafuso, puxador) pode sumir; as medidas e os parâmetros não mudam.</p>", [
-          { texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); ok("cancelar"); } },
-          { texto: "Manter assim", classe: "ghost", onClick: function () { UI.fecharModal(); ok("manter"); } },
-          { texto: "Simplificar", classe: "primary", onClick: function () { UI.fecharModal(); ok("simplificar"); } }
-        ]);
-      });
-    },
-    /* a geometria vai para o IndexedDB (abre sem rede) e sobe para a nuvem de arquivos da obra */
-    _guardarGeometria: function (fam, geo) {
-      var M = FM(), ref = fam.importada && fam.importada.ref;
-      if (!ref || !geo) return Promise.resolve(true);
-      M.registrarGeometria(ref, geo);
-      var txt = M.geometriaParaTexto(geo, fam.id), bytes = new TextEncoder().encode(txt);
-      if (typeof global.Idb === "undefined") return Promise.resolve(true);
-      var copia = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      return Idb.set(ref, { nome: fam.nome + ".geometria.json", tipo: "application/json", dados: copia }).then(function () {
-        try { if (global.ArquivosNuvem) ArquivosNuvem.subir(ref, { obraId: obraAtual() || "biblioteca", pasta: "familias", nome: fam.nome + ".geometria.json", tipo: "application/json" }, bytes); } catch (eN) {}
-        return true;
-      }, function () { toast("A geometria de \"" + fam.nome + "\" ficou só na memória (este navegador não guardou o arquivo).", "aviso"); return true; });
-    },
-    /* "minha biblioteca": uma cópia do registro com o DONO (aparece em todas as obras dele); a família é a mesma (mesmo id) */
-    _guardarMinha: function (fam) {
-      var u = usuario(); if (!u || !global.FamiliaUI || !FamiliaUI._ctx || !FamiliaUI._ctx.salvar) return false;
-      var c = JSON.parse(JSON.stringify(fam)); c._escopo = { dono: u, registro: fam.id + "@u:" + u };
-      if (FamiliaUI._esquecerPaleta) FamiliaUI._esquecerPaleta(); FamiliaUI._ixTarefa = null;   /* FLUIDEZ: o índice de obter() da tarefa cai (a família nova aparece na hora) */
-      try { return !!FamiliaUI._ctx.salvar(c); } catch (e) { return false; }
-    },
-
-    _concluir: function (out, opts) {
-      var n = out.importadas.length;
-      try { if (global.FamiliaUI) FamiliaUI._sincronizarVisor(); } catch (e) {}
-      try { if (global.Gestao && Gestao._famAbrir && n) Gestao._famAbrir("biblioteca"); } catch (e2) {}
-      if (n) {
-        var pend = out.importadas.filter(function (f) { return f.importada && f.importada.geometriaPendente; }).length;
-        toast(n + " família(s) importada(s): " + out.importadas.map(function (f) { return f.nome; }).slice(0, 4).join(", ") + (n > 4 ? "…" : "") + "." +
-          (pend ? " " + pend + " com geometria pendente (veio do .rfa: converta pelo plugin OrçaPRO for Revit)." : "") + (out.erros.length ? " Não entrou: " + out.erros.join("; ") + "." : ""), out.erros.length || pend ? "aviso" : "ok", 9000);
-      } else if (out.erros.length) toast("Não importei: " + out.erros.join("; "), "erro", 9000);
-      this._ultimo = out;
-    },
-    /* o botão "Minha biblioteca" do cartão da família importada (opcional, por usuário) */
-    paraMinha: function (fam) {
-      if (!usuario()) { toast("Entre com o seu usuário para ter uma biblioteca só sua.", "aviso"); return false; }
-      var ok = this._guardarMinha(fam);
-      toast(ok ? "\"" + fam.nome + "\" está na sua biblioteca: aparece em todas as suas obras." : "Não consegui guardar na sua biblioteca.", ok ? "ok" : "erro");
-      return ok;
-    },
-
-    /* as geometrias que ainda não estão na memória: IndexedDB do aparelho → nuvem; depois redesenha */
-    carregarFaltantes: function (lista) {
-      var M = FM(); if (!M || typeof global.Idb === "undefined") return Promise.resolve(0);
-      var falta = (lista || []).filter(function (f) { return f && f.geometria === "malha" && f.importada && f.importada.ref && !M.geometria(f.importada.ref) && !(f.importada.geometriaPendente && !f.importada.triangulos); });
-      var self = this; this._carregando = this._carregando || {};
-      falta = falta.filter(function (f) { return !self._carregando[f.importada.ref]; });
-      if (!falta.length) return Promise.resolve(0);
-      var n = 0;
-      return Promise.all(falta.map(function (f) {
-        var ref = f.importada.ref; self._carregando[ref] = 1;
-        return Idb.get(ref).then(function (v) {
-          if (v && v.dados) return new Uint8Array(v.dados);
-          if (global.ArquivosNuvem && ArquivosNuvem.ativo()) return ArquivosNuvem.baixar(ref).then(function (b) { var c = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); return Idb.set(ref, { nome: f.nome + ".geometria.json", tipo: "application/json", dados: c }).then(function () { return b; }, function () { return b; }); });
-          return null;
-        }).then(function (b) {
-          if (!b) return;
-          var r = M.geometriaDeTexto(texto(b)); if (r.ok) { M.registrarGeometria(ref, r.geometria); n++; }
-        }, function () {}).then(function () { delete self._carregando[ref]; });
-      })).then(function () { if (n) { try { if (global.BIM && BIM.familiasDefinir && global.FamiliaUI) BIM.familiasDefinir(FamiliaUI.biblioteca({ registro: true })); } catch (e) {} } return n; });
-    },
-
-    /* o botão "Converter geometria" da família que veio do .rfa: o passo, na cara */
-    explicarConversao: function (fam) {
-      var corpo = "<p>\"" + esc(fam.nome) + "\" entrou do <b>.rfa</b> com os tipos e os parâmetros, mas sem a forma 3D: a geometria do .rfa fica num formato fechado do Revit que só o próprio Revit lê. No lugar dela há uma <b>caixa</b> com as medidas do tipo.</p>" +
-        "<ol style=\"margin:0 0 10px 18px;padding:0;line-height:1.5\"><li>Abra o Revit com o plugin <b>OrçaPRO for Revit</b>.</li><li>Na aba Integração do plugin, use o comando que converte uma pasta de .rfa em <b>.opfam</b> e escolha a pasta com este .rfa.</li>" +
-        "<li>Arraste o <b>.opfam</b> gerado para o BIM do OrçaPRO.</li></ol><p class=\"muted\" style=\"font-size:12.5px\">A família convertida, de mesmo nome, entra NO LUGAR desta: as peças já colocadas ganham a forma, o vão e os conectores sem precisar recolocar.</p>";
-      if (global.UI && UI.modal) UI.modal("Geometria pendente — converter pelo plugin", corpo, [{ texto: "Entendi", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
-      return corpo;
-    }
-  };
-
-  global.FamiliaImportUI = FamiliaImportUI;
-  if (typeof module !== "undefined" && module.exports) module.exports = FamiliaImportUI;
+/*RA:70034d81d360b31aa563f8dfb82f835f:77e30fdb79384581dae2b66f067b668c*/
+(function (a) {
+"use strict";
+function b() { return a.FamiliaMalha || null; }
+function c(m, n, o) { try { if (a.UI && UI.toast) UI.toast(m, n || "info", o); } catch (p) {} }
+function d(m) { return String(m == null ? "" : m).replace(/[&<>"]/g, function (n) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[n]; }); }
+function e(m) { var n = /\.([a-z0-9]+)$/i.exec(String(m || "")); return n ? n[1].toLowerCase() : ""; }
+function f(m) { return String(m || "").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, ""); }
+function g(m) {
+if (m && typeof m.arrayBuffer === "function") return m.arrayBuffer().then(function (n) { return new Uint8Array(n); });
+return new Promise(function (n, o) { var p = new FileReader(); p.onload = function () { n(new Uint8Array(p.result)); }; p.onerror = function () { o(p.error || new Error("não consegui ler o arquivo")); }; p.readAsArrayBuffer(m); });
+}
+function h(m) { var n = new TextDecoder("utf-8").decode(m); return n.charCodeAt(0) === 0xfeff ? n.slice(1) : n; }
+function i() {
+if (typeof DecompressionStream === "undefined") return null;
+return function (m) { var n = new DecompressionStream("deflate-raw"); return new Response(new Blob([m]).stream().pipeThrough(n)).arrayBuffer().then(function (o) { return new Uint8Array(o); }); };
+}
+function j() { try { var m = a.Auth && Auth._usuario; return m ? String(m._usuarioId || m.uid || m.email || "") : ""; } catch (n) { return ""; } }
+function k() { try { return (a.Gestao && Gestao._bimSel) || ""; } catch (m) { return ""; } }
+var l = {
+ativo: function () { try { return !!(a.BimPrevia && a.BimPrevia.modelador() && b()); } catch (m) { return false; } },
+interceptar: function (m, n) {
+var o = this, p = [], q = [], r = [];
+(m || []).forEach(function (s) {
+var t = e(s && s.name);
+if (t === "opfam" || t === "rfa") p.push(s);
+else if (t === "zip") q.push(s);
+else if (t === "txt") p.push(s);
+else r.push(s);
+});
+if (p.length) o.receber(p);
+q.forEach(function (s) {
+g(s).then(function (t) {
+return a.BimBcf.zipLer(t, { inflar: i() }).then(function (u) {
+var v = Object.keys(u).filter(function (w) { return /\.(opfam|rfa|txt)$/i.test(w) && !/(^|\/)__MACOSX\//.test(w); });
+if (!v.some(function (w) { return /\.(opfam|rfa)$/i.test(w); })) { if (typeof n === "function") n([s]); return; }
+o.receber(v.map(function (w) { return { name: w.replace(/^.*\//, ""), _bytes: u[w] }; }));
+});
+})["catch"](function () { if (typeof n === "function") n([s]); });
+});
+return r;
+},
+receber: function (m, n) {
+var o = this; n = n || {};
+if (!b()) { c("O leitor de famílias importadas não carregou.", "erro"); return Promise.resolve({ importadas: [], erros: ["sem leitor"], avisos: [] }); }
+var p = (m || []).slice(), q = {};
+p.forEach(function (u) { if (e(u.name) === "txt") q[f(u.name).toLowerCase()] = u; });
+var r = p.filter(function (u) { return e(u.name) !== "txt"; });
+Object.keys(q).forEach(function (u) { if (!r.some(function (v) { return f(v.name).toLowerCase() === u; })) c("\"" + q[u].name + "\": catálogo de tipos sem o .rfa de mesmo nome — arraste os dois juntos.", "aviso", 7000); });
+var s = { importadas: [], erros: [], avisos: [] }, t = 0;
+return new Promise(function (u) {
+(function v() {
+if (t >= r.length) { o._concluir(s, n); u(s); return; }
+var w = r[t++];
+var x = w._bytes ? Promise.resolve(w._bytes) : g(w);
+var y = q[f(w.name).toLowerCase()];
+var z = y ? (y._bytes ? Promise.resolve(y._bytes) : g(y)).then(function (A) { return h(A); }) : Promise.resolve(null);
+Promise.all([x, z]).then(function (A) { return o._lerUm(w.name, A[0], A[1]); }).then(function (A) {
+if (!A) return null;
+if (!A.ok) { s.erros.push(w.name + ": " + A.erros.join("; ")); return null; }
+(A.avisos || []).forEach(function (B) { s.avisos.push(A.familia.nome + ": " + B); });
+return o._guardar(A, n).then(function (B) { if (B) s.importadas.push(B); });
+})["catch"](function (A) { s.erros.push(w.name + ": " + (A && A.message ? A.message : A)); }).then(v);
+})();
+});
+},
+_lerUm: function (m, n, o) {
+var p = b(), q = e(m);
+if (q === "rfa") {
+var r = this._pendentePorNome(f(m));
+return p.lerRfa(n, m, { catalogo: o, id: r ? r.id : null });
+}
+var s = h(n), t;
+try { t = JSON.parse(s); } catch (z) { return { ok: false, erros: ["o arquivo não é JSON"] }; }
+if (p.ehOpfamV2(t)) {
+var u = this._pendentePorNome(t.familia && t.familia.nome), v = null;
+if (u) { v = {}; (u.tipos || []).forEach(function (z) { v[String(z.nome).toLowerCase()] = z.id; }); }
+return p.lerOpfamV2(t, { id: u ? u.id : null, idsTipo: v });
+}
+var w = a.OpFormato ? OpFormato.lerFamilia(s, a.Familia.validar) : { ok: false, erros: ["o formato .opfam não carregou"] };
+if (!w.ok) return w;
+var x = p.desembutir(w.familia);
+var y = x.importada && x.importada.ref ? p.geometria(x.importada.ref) : null;
+return { ok: true, familia: x, geometria: y, avisos: w.avisos || [], v1: true };
+},
+_pendentePorNome: function (m) {
+var n = String(m || "").trim().toLowerCase(); if (!n || !a.FamiliaUI) return null;
+var o = []; try { o = FamiliaUI.biblioteca(); } catch (q) { o = []; }
+for (var p = 0; p < o.length; p++) if (o[p].importada && o[p].importada.geometriaPendente && String(o[p].nome).trim().toLowerCase() === n) return o[p];
+return null;
+},
+_guardar: function (m, n) {
+var o = this, p = b(), q = m.familia, r = m.geometria;
+var s = Promise.resolve(m);
+if (q.importada && q.importada.bytes > p.LIMITE_BYTES && r) s = this._perguntarGrande(q).then(function (t) {
+if (t === "cancelar") return null;
+if (t === "simplificar") { var u = p.simplificar(q, r); c("\"" + q.nome + "\" simplificada: " + Math.round(u.antes / 1024) + " kB → " + Math.round(u.depois / 1024) + " kB.", "ok"); return { familia: u.familia, geometria: u.geometria }; }
+return m;
+});
+return s.then(function (t) {
+if (!t) return null;
+var u = t.familia, v = t.geometria;
+u._origem = "importada";
+try { if (a.HidBiblioteca && u.importada && (u.importada.conectores || (n && n.escritorio))) HidBiblioteca.preparar(u, { escritorio: !!(n && n.escritorio) }); } catch (w) {}
+u._escopo = { obraId: k() || null };
+return o._guardarGeometria(u, v).then(function () {
+if (!a.FamiliaUI || !FamiliaUI._salvar(u)) return null;
+if (n && n.minha) o._guardarMinha(u);
+return u;
+});
+});
+},
+_perguntarGrande: function (m) {
+var n = String(Math.round(m.importada.bytes / 104857.6) / 10).replace(".", ",");
+if (!(a.UI && UI.modal)) return Promise.resolve("simplificar");
+return new Promise(function (o) {
+UI.modal("Malha grande: " + d(m.nome), "<p>A geometria tem <b>" + n + " MB</b> (" + (m.importada.triangulos || 0).toLocaleString("pt-BR") + " triângulos). Acima de 2 MB o modelo fica pesado para abrir no celular e para subir para a nuvem.</p>" +
+"<p class=\"muted\" style=\"font-size:12.5px\">Simplificar junta os vértices muito próximos até caber em ~2 MB. Detalhe pequeno (parafuso, puxador) pode sumir; as medidas e os parâmetros não mudam.</p>", [
+{ texto: "Cancelar", classe: "ghost", onClick: function () { UI.fecharModal(); o("cancelar"); } },
+{ texto: "Manter assim", classe: "ghost", onClick: function () { UI.fecharModal(); o("manter"); } },
+{ texto: "Simplificar", classe: "primary", onClick: function () { UI.fecharModal(); o("simplificar"); } }
+]);
+});
+},
+_guardarGeometria: function (m, n) {
+var o = b(), p = m.importada && m.importada.ref;
+if (!p || !n) return Promise.resolve(true);
+o.registrarGeometria(p, n);
+var q = o.geometriaParaTexto(n, m.id), r = new TextEncoder().encode(q);
+if (typeof a.Idb === "undefined") return Promise.resolve(true);
+var s = r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength);
+return Idb.set(p, { nome: m.nome + ".geometria.json", tipo: "application/json", dados: s }).then(function () {
+try { if (a.ArquivosNuvem) ArquivosNuvem.subir(p, { obraId: k() || "biblioteca", pasta: "familias", nome: m.nome + ".geometria.json", tipo: "application/json" }, r); } catch (t) {}
+return true;
+}, function () { c("A geometria de \"" + m.nome + "\" ficou só na memória (este navegador não guardou o arquivo).", "aviso"); return true; });
+},
+_guardarMinha: function (m) {
+var n = j(); if (!n || !a.FamiliaUI || !FamiliaUI._ctx || !FamiliaUI._ctx.salvar) return false;
+var o = JSON.parse(JSON.stringify(m)); o._escopo = { dono: n, registro: m.id + "@u:" + n };
+if (FamiliaUI._esquecerPaleta) FamiliaUI._esquecerPaleta(); FamiliaUI._ixTarefa = null;
+try { return !!FamiliaUI._ctx.salvar(o); } catch (p) { return false; }
+},
+_concluir: function (m, n) {
+var o = m.importadas.length;
+try { if (a.FamiliaUI) FamiliaUI._sincronizarVisor(); } catch (q) {}
+try { if (a.Gestao && Gestao._famAbrir && o) Gestao._famAbrir("biblioteca"); } catch (q) {}
+if (o) {
+var p = m.importadas.filter(function (q) { return q.importada && q.importada.geometriaPendente; }).length;
+c(o + " família(s) importada(s): " + m.importadas.map(function (q) { return q.nome; }).slice(0, 4).join(", ") + (o > 4 ? "…" : "") + "." +
+(p ? " " + p + " com geometria pendente (veio do .rfa: converta pelo plugin OrçaPRO for Revit)." : "") + (m.erros.length ? " Não entrou: " + m.erros.join("; ") + "." : ""), m.erros.length || p ? "aviso" : "ok", 9000);
+} else if (m.erros.length) c("Não importei: " + m.erros.join("; "), "erro", 9000);
+this._ultimo = m;
+},
+paraMinha: function (m) {
+if (!j()) { c("Entre com o seu usuário para ter uma biblioteca só sua.", "aviso"); return false; }
+var n = this._guardarMinha(m);
+c(n ? "\"" + m.nome + "\" está na sua biblioteca: aparece em todas as suas obras." : "Não consegui guardar na sua biblioteca.", n ? "ok" : "erro");
+return n;
+},
+carregarFaltantes: function (m) {
+var n = b(); if (!n || typeof a.Idb === "undefined") return Promise.resolve(0);
+var o = (m || []).filter(function (r) { return r && r.geometria === "malha" && r.importada && r.importada.ref && !n.geometria(r.importada.ref) && !(r.importada.geometriaPendente && !r.importada.triangulos); });
+var p = this; this._carregando = this._carregando || {};
+o = o.filter(function (r) { return !p._carregando[r.importada.ref]; });
+if (!o.length) return Promise.resolve(0);
+var q = 0;
+return Promise.all(o.map(function (r) {
+var s = r.importada.ref; p._carregando[s] = 1;
+return Idb.get(s).then(function (t) {
+if (t && t.dados) return new Uint8Array(t.dados);
+if (a.ArquivosNuvem && ArquivosNuvem.ativo()) return ArquivosNuvem.baixar(s).then(function (u) { var v = u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); return Idb.set(s, { nome: r.nome + ".geometria.json", tipo: "application/json", dados: v }).then(function () { return u; }, function () { return u; }); });
+return null;
+}).then(function (t) {
+if (!t) return;
+var u = n.geometriaDeTexto(h(t)); if (u.ok) { n.registrarGeometria(s, u.geometria); q++; }
+}, function () {}).then(function () { delete p._carregando[s]; });
+})).then(function () { if (q) { try { if (a.BIM && BIM.familiasDefinir && a.FamiliaUI) BIM.familiasDefinir(FamiliaUI.biblioteca({ registro: true })); } catch (r) {} } return q; });
+},
+explicarConversao: function (m) {
+var n = "<p>\"" + d(m.nome) + "\" entrou do <b>.rfa</b> com os tipos e os parâmetros, mas sem a forma 3D: a geometria do .rfa fica num formato fechado do Revit que só o próprio Revit lê. No lugar dela há uma <b>caixa</b> com as medidas do tipo.</p>" +
+"<ol style=\"margin:0 0 10px 18px;padding:0;line-height:1.5\"><li>Abra o Revit com o plugin <b>OrçaPRO for Revit</b>.</li><li>Na aba Integração do plugin, use o comando que converte uma pasta de .rfa em <b>.opfam</b> e escolha a pasta com este .rfa.</li>" +
+"<li>Arraste o <b>.opfam</b> gerado para o BIM do OrçaPRO.</li></ol><p class=\"muted\" style=\"font-size:12.5px\">A família convertida, de mesmo nome, entra NO LUGAR desta: as peças já colocadas ganham a forma, o vão e os conectores sem precisar recolocar.</p>";
+if (a.UI && UI.modal) UI.modal("Geometria pendente — converter pelo plugin", n, [{ texto: "Entendi", classe: "primary", onClick: function () { UI.fecharModal(); } }]);
+return n;
+}
+};
+a.FamiliaImportUI = l;
+if (typeof module !== "undefined" && module.exports) module.exports = l;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,289 +1,221 @@
-/* =====================================================================
- * baseexigida.js — A BASE DE PREÇO CERTA, INSTALADA E ESCOLHIDA SOZINHA (leva L, 10/11/2026)
- *
- * Pedido do Rogério (10/11/2026): «toda vez que estiver gerando um processo e precisar de um banco de dados / fonte para o
- * orçamento, o sistema automaticamente já marca e usa no orçamento. Eu não tenho que ir lá instalar, senão dá erro porque não
- * instalei. Tem que estar lá já.»
- *
- * DUAS METADES (padrão da casa: motor puro + fiação fina)
- *   resolver(ctx)          PURO. UF, município, regulamento, recurso federal, tipo do objeto, data-base e regime
- *                          → lista ORDENADA de {base, catId, uf, competencia, regime, motivo}.
- *   situacao(lista, inst)  PURO. Para cada base: já instalada | ausente | de assinatura (precisa importar).
- *   garantir(lista, opts)  Instala SÓ o que falta, pelo caminho que já existe (opts.instalar), com faixa de progresso.
- *                          Idempotente; sem internet não inventa base: devolve a mensagem e `tentarDeNovo`.
- *   instaladorPadrao()     A FIAÇÃO com App/Bases/Sinapi (VPS `/bases/`, histórico e espelho; o pacote do app como queda).
- *   marcar(orc, lista)     Grava no orçamento a base exigida (a MESMA que precifica), sem a pessoa abrir Tabelas.
- *
- * ⚠ REGRAS QUE NÃO CEDEM
- *   a) NUNCA INVENTA BASE NEM PREÇO. Sem rede, a base fica «ausente» e quem chama recebe o recado; nada é «simulado».
- *   b) BASE DE ASSINATURA (FDE, EMOP…) NÃO É PAGA NEM BAIXADA POR AQUI: a RA não a distribui. Ausente → estado
- *      «precisa-importar» com a ação «Importar meu arquivo» (Tabelas). Nunca devolve preço.
- *   c) COMPETÊNCIA EXATA PRIMEIRO. Se a pedida não existe em fonte nenhuma e `permitirAtual`, instala a atual e DIZ
- *      («usando X, a planilha pede Y») — nunca em silêncio.
- * ES5 puro.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function s(v) { return String(v === null || v === undefined ? "" : v).replace(/^\s+|\s+$/g, ""); }
-  function up(v) { return s(v).toUpperCase(); }
-  function norm(v) {
-    return s(v).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i").replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ");
-  }
-  function arr(v) { return Object.prototype.toString.call(v) === "[object Array]" ? v : []; }
-  /* «06/2026», «2026-06», «2026-06-01» → «2026-06»; outra coisa → «» */
-  function comp(v) {
-    var t = s(v), m = /^(\d{4})-(\d{2})/.exec(t) || null;
-    if (m) return m[1] + "-" + m[2];
-    m = /^(\d{1,2})\s*[\/\-]\s*(\d{4})$/.exec(t);
-    if (m) return m[2] + "-" + (m[1].length < 2 ? "0" : "") + m[1];
-    return "";
-  }
-  function regimeDe(v) {
-    var t = norm(v);
-    if (!t) return "";
-    if (/nao\s*desoner|^oner/.test(t)) return "onerado";
-    if (/desoner/.test(t)) return "desonerado";
-    return "";
-  }
-  function fmtComp(c) { var m = /^(\d{4})-(\d{2})$/.exec(c || ""); return m ? m[2] + "/" + m[1] : ""; }
-
-  /* tipos do objeto que pedem tabela de INFRAESTRUTURA (a base do tipo vem da biblioteca CPLPRO quando carregada) */
-  var INFRA_URBANA = { pavimentacao: 1, drenagem: 1 };
-  function baseDoTipo(tipo, ctx) {
-    if (ctx && ctx.baseDoTipo) return up(ctx.baseDoTipo);
-    var R = global.CplproRegras;
-    if (!R && typeof require === "function") { try { R = require("./cplproregras.js"); } catch (e) { R = null; } }
-    return R && R.TIPOS_OBJETO && R.TIPOS_OBJETO[tipo] ? up(R.TIPOS_OBJETO[tipo].base) : "SINAPI";
-  }
-
-  function item(catId, base, uf, competencia, regime, motivo, extra) {
-    var o = { base: base, catId: catId, uf: up(uf), competencia: comp(competencia), regime: regime || "", motivo: motivo };
-    if (extra) for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) o[k] = extra[k];
-    return o;
-  }
-  function sinapi(uf, c, regime, motivo, extra) {
-    return item(regime === "desonerado" ? "SINAPI_DES" : "SINAPI", "SINAPI", uf, c, regime || "onerado", motivo, extra);
-  }
-
-  /* ------------------------------------------------------------------ *
-   * RESOLVER
-   * ctx: { uf, municipio, regulamentoId, recursoFederal, tipoObjeto, competencia, regime, baseDoTipo, extras }
-   *   extras: bases que o edital/usuário já exigem [{catId|base, uf, competencia, regime}] — entram no fim, sem repetir.
-   * ------------------------------------------------------------------ */
-  function resolver(ctx) {
-    var c = ctx || {}, uf = up(c.uf), mun = norm(c.municipio), cp = comp(c.competencia), rg = regimeDe(c.regime) || "onerado";
-    var federal = c.recursoFederal === true;
-    var reg = s(c.regulamentoId);
-    /* a capital paulista tem decreto próprio — mas com recurso da União valem as regras federais (Decreto 62.100/2022, art. 28, §2º) */
-    if (!reg && mun === "sao paulo" && uf === "SP") reg = "sp-capital-62100";
-    if (federal) reg = "federal-14133";
-    var tipo = s(c.tipoObjeto), baseTipo = baseDoTipo(tipo, c);
-    var out = [];
-    if (reg === "sp-capital-62100") {
-      var infra = !!INFRA_URBANA[tipo];
-      out.push(item(infra ? "SIURB_INFRA" : "SIURB", infra ? "SIURB Infraestrutura Urbana" : "SIURB Edificações", "SP", cp, rg,
-        "Decreto Municipal 62.100/2022, art. 28: a Tabela de Custos Unitários da SIURB vem primeiro na capital paulista.", { regulamento: reg }));
-      out.push(sinapi("SP", cp, rg, "Complemento do que a SIURB não tem (mesma ordem do regulamento: outros sistemas oficiais depois da SIURB).", { complemento: true, regulamento: reg }));
-    } else if (baseTipo === "SICRO") {
-      out.push(item("SICRO", "SICRO", uf, cp, "", "Objeto de infraestrutura de transportes: SICRO (DNIT) primeiro (Lei 14.133, art. 23, §2º, I).", { regulamento: reg || "federal-14133" }));
-      out.push(sinapi(uf, cp, rg, "Complemento do que o SICRO não tem (SINAPI, mesmo artigo).", { complemento: true, regulamento: reg || "federal-14133" }));
-    } else {
-      out.push(sinapi(uf, cp, rg, federal ? "Recurso federal: SINAPI (Lei 14.133, art. 23, §2º, I; IN SEGES/ME 91/2022)." : "Edificação sem decreto próprio no sistema: SINAPI do estado da obra (Lei 14.133, art. 23, §2º, I).", { regulamento: reg || "federal-14133" }));
-    }
-    arr(c.extras).forEach(function (e) {
-      var id = up(e && (e.catId || e.base || e.fonte));
-      if (!id) return;
-      if (out.some(function (x) { return x.catId === id && (x.uf === up(e.uf) || !e.uf) && (!comp(e.competencia) || x.competencia === comp(e.competencia)); })) return;
-      out.push(item(id, e.nome || id, e.uf, e.competencia, regimeDe(e.regime), e.motivo || "Exigida pelo edital."));
-    });
-    out.forEach(function (x, i) { x.ordem = i + 1; });
-    return out;
-  }
-
-  /* ------------------------------------------------------------------ *
-   * SITUAÇÃO — o que já está instalado (lista = Bases.lista())
-   * ------------------------------------------------------------------ */
-  function assinaturaDe(catId, cat) {
-    var C = cat || global.BasesCat;
-    return !!(C && C.assinatura && C.assinatura(catId));
-  }
-  function estadoDe(it, instaladas, cat) {
-    var inst = arr(instaladas).filter(function (b) { return b && up(b.fonte) === it.catId && b.ativa !== false; })[0] || null;
-    if (inst) {
-      var ufOk = !it.uf || !inst.uf || up(inst.uf) === it.uf || up(inst.uf) === "BR";
-      var compOk = !it.competencia || comp(inst.competencia) === it.competencia;
-      var rgInst = inst.desonerado === true ? "desonerado" : (inst.desonerado === false ? "onerado" : "");
-      var rgOk = !it.regime || it.catId === "SICRO" || !rgInst || rgInst === it.regime;
-      if (ufOk && compOk && rgOk) return { estado: "instalada", instalada: inst };
-    }
-    if (assinaturaDe(it.catId, cat)) return { estado: "assinatura", instalada: inst };
-    return { estado: "ausente", instalada: inst };
-  }
-  function situacao(lista, instaladas, cat) {
-    return arr(lista).map(function (it) { var e = estadoDe(it, instaladas, cat); return { item: it, estado: e.estado, instalada: e.instalada }; });
-  }
-
-  function rotulo(it) {
-    return it.base + (it.catId === "SINAPI_DES" ? " desonerada" : "") + " (" + (it.uf || "—") + (it.competencia ? ", " + fmtComp(it.competencia) : "") + ")";
-  }
-  function pareceSemRede(err) {
-    var m = s(err && err.message ? err.message : err);
-    if (err && err.semRede === true) return true;
-    try { if (typeof navigator !== "undefined" && navigator.onLine === false) return true; } catch (e) {}
-    return /failed to fetch|networkerror|network error|load failed|tempo esgotado|sem conex|precisa de internet|offline|sem rede|HTTP 5\d\d|HTTP 404|n[aã]o foi encontrada|n[aã]o tem essa base/i.test(m);
-  }
-
-  /* ------------------------------------------------------------------ *
-   * GARANTIR — instala SÓ o que falta
-   * opts: { instaladas: fn()|array (relida a cada base), instalar: fn(item)→Promise, onProgresso: fn(msg,k,n), catalogo,
-   *         permitirAtual }
-   * → Promise { ok, itens:[{item, estado: ja|instalada|precisa-importar|falhou, motivo, aviso, acao}], falhou, precisaImportar,
-   *             semRede, tentarDeNovo, avisos }
-   * ------------------------------------------------------------------ */
-  var VOANDO = {};   // instalações em andamento (duas chamadas seguidas esperam a mesma)
-  function chaveDe(it) { return [it.catId, it.uf, it.competencia, it.regime].join("|"); }
-
-  function garantir(lista, opts) {
-    var o = opts || {}, itens = arr(lista), res = { ok: true, itens: [], falhou: [], precisaImportar: [], semRede: false, tentarDeNovo: false, avisos: [] };
-    var inst = function () { return typeof o.instaladas === "function" ? o.instaladas() : arr(o.instaladas); };
-    /* `confere(item)` troca a régua: a licitação já tem a sua (LicitacaoAuto.situacaoAuto, que conhece regime e variante) */
-    var estado = function (it) {
-      if (typeof o.confere === "function") return { estado: o.confere(it) ? "instalada" : (assinaturaDe(it.catId, o.catalogo) ? "assinatura" : "ausente") };
-      return estadoDe(it, inst(), o.catalogo);
-    };
-    var falta = itens.filter(function (it) { return estado(it).estado !== "instalada"; }).length;
-    var k = 0, seq = Promise.resolve();
-    itens.forEach(function (it) {
-      seq = seq.then(function () {
-        var e = estado(it);
-        if (e.estado === "instalada") { res.itens.push({ item: it, estado: "ja" }); return; }
-        if (e.estado === "assinatura") {
-          var r0 = { item: it, estado: "precisa-importar", acao: "Importar meu arquivo", motivo: it.base + " é fonte por assinatura: a RA não a distribui. Contrate no site do órgão e importe o arquivo da sua empresa em Tabelas." };
-          res.itens.push(r0); res.precisaImportar.push(r0); res.ok = false; return;
-        }
-        if (typeof o.instalar !== "function") {
-          var rn = { item: it, estado: "falhou", motivo: "Não há como instalar " + rotulo(it) + " neste ambiente." };
-          res.itens.push(rn); res.falhou.push(rn); res.ok = false; return;
-        }
-        k++;
-        var msg = "Carregando a base " + it.base + " (" + (it.uf || "—") + (it.competencia ? ", " + fmtComp(it.competencia) : "") + ")…";
-        if (typeof o.onProgresso === "function") { try { o.onProgresso(msg, k, falta); } catch (eP) {} }
-        var ch = chaveDe(it);
-        var p = VOANDO[ch] || (VOANDO[ch] = Promise.resolve().then(function () { return o.instalar(it); }));
-        return p.then(function (r) {
-          delete VOANDO[ch];
-          /* instalou DE VERDADE? relê o que está instalado — «ok» do instalador sem a base lá não vale */
-          var conf = estado(it), confInst = typeof o.confere === "function" ? null : estadoDe(it, inst(), o.catalogo).instalada;
-          if (conf.estado === "instalada" || (r && r.fallback === true && confInst)) {
-            var rr = { item: it, estado: "instalada", aviso: (r && r.aviso) || "" };
-            if (rr.aviso) res.avisos.push(rr.aviso);
-            res.itens.push(rr); return;
-          }
-          var rf = { item: it, estado: "falhou", motivo: rotulo(it) + " foi instalada, mas não confere com o pedido (UF, mês ou regime). Nada foi marcado no orçamento." };
-          res.itens.push(rf); res.falhou.push(rf); res.ok = false;
-        }, function (err) {
-          delete VOANDO[ch];
-          var sr = pareceSemRede(err), detalhe = s(err && err.message ? err.message : err);
-          var rf2 = { item: it, estado: "falhou", semRede: sr, tentarDeNovo: true,
-            motivo: sr ? "Não consegui carregar " + rotulo(it) + " agora: sem conexão com o servidor da RA. Confira a internet e tente de novo — nenhuma base foi inventada." + (detalhe ? " (" + detalhe + ")" : "")
-              : "Não consegui carregar " + rotulo(it) + ": " + detalhe + "." };
-          res.itens.push(rf2); res.falhou.push(rf2); res.ok = false;
-          if (sr) res.semRede = true;
-          res.tentarDeNovo = true;
-        });
-      });
-    });
-    return seq.then(function () { return res; });
-  }
-
-  /* ------------------------------------------------------------------ *
-   * MARCAR no orçamento a base exigida (a mesma que precifica)
-   * ------------------------------------------------------------------ */
-  function marcar(orc, lista) {
-    if (!orc) return 0;
-    var n = 0;
-    arr(lista).forEach(function (it) {
-      var catId = it.catId;   /* mesmo formato de Licitacao.declararBaseUsada */
-      if (it.catId === "SINAPI" || it.catId === "SINAPI_DES") {
-        if (it.uf) orc.uf = it.uf;
-        if (it.competencia) orc.competenciaSinapi = it.competencia;
-        if (it.catId === "SINAPI") { n++; return; }
-      }
-      orc.config = (orc.config && typeof orc.config === "object") ? orc.config : {};
-      var l = arr(orc.config.bases).length ? orc.config.bases : (orc.config.bases = []);
-      var reg = l.filter(function (b) { return b && up(b.fonte) === catId; })[0];
-      if (!reg) { reg = { fonte: catId }; l.push(reg); }
-      reg.uf = it.uf || reg.uf || ""; reg.competencia = it.competencia || reg.competencia || "";
-      n++;
-    });
-    orc.baseExigida = arr(lista).map(function (it) { return { catId: it.catId, uf: it.uf, competencia: it.competencia, regime: it.regime, motivo: it.motivo }; });
-    return n;
-  }
-
-  /* a lista com o que está DE FATO instalado (UF e mês reais, inclusive quando a atual substituiu o mês pedido): é isto que o orçamento marca */
-  function usadas(lista, instaladas) {
-    var out = [];
-    arr(lista).forEach(function (it) {
-      var b = arr(instaladas).filter(function (x) { return x && up(x.fonte) === it.catId && x.ativa !== false; })[0] || null;
-      if (!b) return;
-      /* UF errada NUNCA serve: preço de outro estado não é «competência diferente», é outra tabela */
-      if (it.uf && b.uf && up(b.uf) !== "BR" && up(b.uf) !== it.uf) return;
-      var rgB = b.desonerado === true ? "desonerado" : (b.desonerado === false ? "onerado" : "");
-      if (it.regime && it.catId !== "SICRO" && rgB && rgB !== it.regime) return;
-      var x = {}; for (var k in it) if (Object.prototype.hasOwnProperty.call(it, k)) x[k] = it[k];
-      x.competencia = comp(b.competencia) || it.competencia;
-      if (b.uf && up(b.uf) !== "BR") x.uf = up(b.uf);
-      x.divergeDoPedido = !!(it.competencia && comp(b.competencia) && comp(b.competencia) !== it.competencia);
-      out.push(x);
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------------ *
-   * FIAÇÃO — o instalador que usa o que o app JÁ tem (nenhum caminho novo de rede)
-   *   SINAPI (pacote do app → servidor → espelho): App.trocarBaseSinapi
-   *   SINAPI desonerada, SICRO, SETOP, SUDECAP, ORSE: Bases.garantirCompetencia (disco → servidor → espelho)
-   *   demais (SIURB…): Bases.instalar (servidor ao vivo, arquivo do pacote como queda)
-   * ⚠ Instalar base grava na EMPRESA INTEIRA: respeita o mesmo aval de App._podeBases().
-   * ------------------------------------------------------------------ */
-  function instaladorPadrao(op) {
-    var exata = !!(op && op.exata);   // licitação: o mês do edital ou nada (nunca outra competência, nem com aviso)
-    return function (it) {
-      var A = global.App, B = global.Bases, C = global.BasesCat;
-      if (it.catId === "SINAPI") {
-        if (!A || !A.trocarBaseSinapi) return Promise.reject(new Error("a troca de base SINAPI não está disponível"));
-        var tentar = function (compPedida) {
-          return new Promise(function (ok, no) {
-            A.trocarBaseSinapi(it.uf, compPedida, function (certo) { certo ? ok() : no(new Error("não foi encontrada" + (compPedida ? " (" + fmtComp(compPedida) + ")" : ""))); });
-          });
-        };
-        return tentar(it.competencia).then(function () { return { ok: true }; }, function (err) {
-          if (exata || !it.competencia || !(err && /n[aã]o foi encontrada/.test(err.message))) throw err;
-          /* mês pedido não existe em fonte nenhuma: usa o atual e DIZ (nunca em silêncio) */
-          return tentar("").then(function () {
-            var gl = global.Sinapi || {};
-            return { ok: true, fallback: true, aviso: "Usando SINAPI " + up(it.uf) + " de " + (fmtComp(comp(gl.competencia)) || "competência não declarada") + " — a planilha pede " + fmtComp(it.competencia) + "." };
-          });
-        });
-      }
-      if (!B || !C) return Promise.reject(new Error("o gerenciador de bases não está disponível"));
-      if (A && A._podeBases && !A._podeBases()) return Promise.reject(new Error("seu perfil não instala tabela de preço — peça ao administrador da conta"));
-      if (C.temHistorico && C.temHistorico(it.catId) && it.competencia) {
-        return B.garantirCompetencia(it.catId, { uf: it.uf, competencia: it.competencia, regime: it.regime }, { permitirAtual: !exata, pesoMb: 3 });
-      }
-      var sel = { uf: it.uf || undefined };
-      var ent = C.get ? C.get(it.catId) : null;
-      var eixoR = ent && arr(ent.eixos).filter(function (x) { return x && x.id === "regime"; })[0];
-      if (eixoR && it.regime) sel.regime = it.regime === "onerado" ? "onerada" : "desonerada";
-      return B.instalar(it.catId, sel, { pesoMb: ent && ent.pesoMb });
-    };
-  }
-
-  var BaseExigida = {
-    resolver: resolver, situacao: situacao, garantir: garantir, marcar: marcar, usadas: usadas, instaladorPadrao: instaladorPadrao,
-    rotulo: rotulo, fmtComp: fmtComp, comp: comp, regimeDe: regimeDe, pareceSemRede: pareceSemRede
-  };
-  global.BaseExigida = BaseExigida;
-  if (typeof module !== "undefined" && module.exports) module.exports = BaseExigida;
+/*RA:69543f7f902e0b385974fb82ba4a8b86:41b6e3d94117173b99560b8885efe5ca*/
+(function (a) {
+"use strict";
+function b(z) { return String(z === null || z === undefined ? "" : z).replace(/^\s+|\s+$/g, ""); }
+function c(z) { return b(z).toUpperCase(); }
+function d(z) {
+return b(z).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i").replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ");
+}
+function e(z) { return Object.prototype.toString.call(z) === "[object Array]" ? z : []; }
+function f(z) {
+var A = b(z), B = /^(\d{4})-(\d{2})/.exec(A) || null;
+if (B) return B[1] + "-" + B[2];
+B = /^(\d{1,2})\s*[\/\-]\s*(\d{4})$/.exec(A);
+if (B) return B[2] + "-" + (B[1].length < 2 ? "0" : "") + B[1];
+return "";
+}
+function g(z) {
+var A = d(z);
+if (!A) return "";
+if (/nao\s*desoner|^oner/.test(A)) return "onerado";
+if (/desoner/.test(A)) return "desonerado";
+return "";
+}
+function h(z) { var A = /^(\d{4})-(\d{2})$/.exec(z || ""); return A ? A[2] + "/" + A[1] : ""; }
+var i = { pavimentacao: 1, drenagem: 1 };
+function j(z, A) {
+if (A && A.baseDoTipo) return c(A.baseDoTipo);
+var B = a.CplproRegras;
+if (!B && typeof require === "function") { try { B = require("./cplproregras.js"); } catch (C) { B = null; } }
+return B && B.TIPOS_OBJETO && B.TIPOS_OBJETO[z] ? c(B.TIPOS_OBJETO[z].base) : "SINAPI";
+}
+function k(z, A, B, C, D, E, F) {
+var G = { base: A, catId: z, uf: c(B), competencia: f(C), regime: D || "", motivo: E };
+if (F) for (var H in F) if (Object.prototype.hasOwnProperty.call(F, H)) G[H] = F[H];
+return G;
+}
+function l(z, A, B, C, D) {
+return k(B === "desonerado" ? "SINAPI_DES" : "SINAPI", "SINAPI", z, A, B || "onerado", C, D);
+}
+function m(z) {
+var A = z || {}, B = c(A.uf), C = d(A.municipio), D = f(A.competencia), E = g(A.regime) || "onerado";
+var F = A.recursoFederal === true;
+var G = b(A.regulamentoId);
+if (!G && C === "sao paulo" && B === "SP") G = "sp-capital-62100";
+if (F) G = "federal-14133";
+var H = b(A.tipoObjeto), I = j(H, A);
+var J = [];
+if (G === "sp-capital-62100") {
+var K = !!i[H];
+J.push(k(K ? "SIURB_INFRA" : "SIURB", K ? "SIURB Infraestrutura Urbana" : "SIURB Edificações", "SP", D, E,
+"Decreto Municipal 62.100/2022, art. 28: a Tabela de Custos Unitários da SIURB vem primeiro na capital paulista.", { regulamento: G }));
+J.push(l("SP", D, E, "Complemento do que a SIURB não tem (mesma ordem do regulamento: outros sistemas oficiais depois da SIURB).", { complemento: true, regulamento: G }));
+} else if (I === "SICRO") {
+J.push(k("SICRO", "SICRO", B, D, "", "Objeto de infraestrutura de transportes: SICRO (DNIT) primeiro (Lei 14.133, art. 23, §2º, I).", { regulamento: G || "federal-14133" }));
+J.push(l(B, D, E, "Complemento do que o SICRO não tem (SINAPI, mesmo artigo).", { complemento: true, regulamento: G || "federal-14133" }));
+} else {
+J.push(l(B, D, E, F ? "Recurso federal: SINAPI (Lei 14.133, art. 23, §2º, I; IN SEGES/ME 91/2022)." : "Edificação sem decreto próprio no sistema: SINAPI do estado da obra (Lei 14.133, art. 23, §2º, I).", { regulamento: G || "federal-14133" }));
+}
+e(A.extras).forEach(function (L) {
+var M = c(L && (L.catId || L.base || L.fonte));
+if (!M) return;
+if (J.some(function (N) { return N.catId === M && (N.uf === c(L.uf) || !L.uf) && (!f(L.competencia) || N.competencia === f(L.competencia)); })) return;
+J.push(k(M, L.nome || M, L.uf, L.competencia, g(L.regime), L.motivo || "Exigida pelo edital."));
+});
+J.forEach(function (L, M) { L.ordem = M + 1; });
+return J;
+}
+function n(z, A) {
+var B = A || a.BasesCat;
+return !!(B && B.assinatura && B.assinatura(z));
+}
+function o(z, A, B) {
+var C = e(A).filter(function (H) { return H && c(H.fonte) === z.catId && H.ativa !== false; })[0] || null;
+if (C) {
+var D = !z.uf || !C.uf || c(C.uf) === z.uf || c(C.uf) === "BR";
+var E = !z.competencia || f(C.competencia) === z.competencia;
+var F = C.desonerado === true ? "desonerado" : (C.desonerado === false ? "onerado" : "");
+var G = !z.regime || z.catId === "SICRO" || !F || F === z.regime;
+if (D && E && G) return { estado: "instalada", instalada: C };
+}
+if (n(z.catId, B)) return { estado: "assinatura", instalada: C };
+return { estado: "ausente", instalada: C };
+}
+function p(z, A, B) {
+return e(z).map(function (C) { var D = o(C, A, B); return { item: C, estado: D.estado, instalada: D.instalada }; });
+}
+function q(z) {
+return z.base + (z.catId === "SINAPI_DES" ? " desonerada" : "") + " (" + (z.uf || "—") + (z.competencia ? ", " + h(z.competencia) : "") + ")";
+}
+function r(z) {
+var A = b(z && z.message ? z.message : z);
+if (z && z.semRede === true) return true;
+try { if (typeof navigator !== "undefined" && navigator.onLine === false) return true; } catch (B) {}
+return /failed to fetch|networkerror|network error|load failed|tempo esgotado|sem conex|precisa de internet|offline|sem rede|HTTP 5\d\d|HTTP 404|n[aã]o foi encontrada|n[aã]o tem essa base/i.test(A);
+}
+var s = {};
+function t(z) { return [z.catId, z.uf, z.competencia, z.regime].join("|"); }
+function u(z, A) {
+var B = A || {}, C = e(z), D = { ok: true, itens: [], falhou: [], precisaImportar: [], semRede: false, tentarDeNovo: false, avisos: [] };
+var E = function () { return typeof B.instaladas === "function" ? B.instaladas() : e(B.instaladas); };
+var F = function (J) {
+if (typeof B.confere === "function") return { estado: B.confere(J) ? "instalada" : (n(J.catId, B.catalogo) ? "assinatura" : "ausente") };
+return o(J, E(), B.catalogo);
+};
+var G = C.filter(function (J) { return F(J).estado !== "instalada"; }).length;
+var H = 0, I = Promise.resolve();
+C.forEach(function (J) {
+I = I.then(function () {
+var K = F(J);
+if (K.estado === "instalada") { D.itens.push({ item: J, estado: "ja" }); return; }
+if (K.estado === "assinatura") {
+var L = { item: J, estado: "precisa-importar", acao: "Importar meu arquivo", motivo: J.base + " é fonte por assinatura: a RA não a distribui. Contrate no site do órgão e importe o arquivo da sua empresa em Tabelas." };
+D.itens.push(L); D.precisaImportar.push(L); D.ok = false; return;
+}
+if (typeof B.instalar !== "function") {
+var M = { item: J, estado: "falhou", motivo: "Não há como instalar " + q(J) + " neste ambiente." };
+D.itens.push(M); D.falhou.push(M); D.ok = false; return;
+}
+H++;
+var N = "Carregando a base " + J.base + " (" + (J.uf || "—") + (J.competencia ? ", " + h(J.competencia) : "") + ")…";
+if (typeof B.onProgresso === "function") { try { B.onProgresso(N, H, G); } catch (Q) {} }
+var O = t(J);
+var P = s[O] || (s[O] = Promise.resolve().then(function () { return B.instalar(J); }));
+return P.then(function (Q) {
+delete s[O];
+var R = F(J), S = typeof B.confere === "function" ? null : o(J, E(), B.catalogo).instalada;
+if (R.estado === "instalada" || (Q && Q.fallback === true && S)) {
+var T = { item: J, estado: "instalada", aviso: (Q && Q.aviso) || "" };
+if (T.aviso) D.avisos.push(T.aviso);
+D.itens.push(T); return;
+}
+var U = { item: J, estado: "falhou", motivo: q(J) + " foi instalada, mas não confere com o pedido (UF, mês ou regime). Nada foi marcado no orçamento." };
+D.itens.push(U); D.falhou.push(U); D.ok = false;
+}, function (Q) {
+delete s[O];
+var R = r(Q), S = b(Q && Q.message ? Q.message : Q);
+var T = { item: J, estado: "falhou", semRede: R, tentarDeNovo: true,
+motivo: R ? "Não consegui carregar " + q(J) + " agora: sem conexão com o servidor da RA. Confira a internet e tente de novo — nenhuma base foi inventada." + (S ? " (" + S + ")" : "")
+: "Não consegui carregar " + q(J) + ": " + S + "." };
+D.itens.push(T); D.falhou.push(T); D.ok = false;
+if (R) D.semRede = true;
+D.tentarDeNovo = true;
+});
+});
+});
+return I.then(function () { return D; });
+}
+function v(z, A) {
+if (!z) return 0;
+var B = 0;
+e(A).forEach(function (C) {
+var D = C.catId;
+if (C.catId === "SINAPI" || C.catId === "SINAPI_DES") {
+if (C.uf) z.uf = C.uf;
+if (C.competencia) z.competenciaSinapi = C.competencia;
+if (C.catId === "SINAPI") { B++; return; }
+}
+z.config = (z.config && typeof z.config === "object") ? z.config : {};
+var E = e(z.config.bases).length ? z.config.bases : (z.config.bases = []);
+var F = E.filter(function (G) { return G && c(G.fonte) === D; })[0];
+if (!F) { F = { fonte: D }; E.push(F); }
+F.uf = C.uf || F.uf || ""; F.competencia = C.competencia || F.competencia || "";
+B++;
+});
+z.baseExigida = e(A).map(function (C) { return { catId: C.catId, uf: C.uf, competencia: C.competencia, regime: C.regime, motivo: C.motivo }; });
+return B;
+}
+function w(z, A) {
+var B = [];
+e(z).forEach(function (C) {
+var D = e(A).filter(function (H) { return H && c(H.fonte) === C.catId && H.ativa !== false; })[0] || null;
+if (!D) return;
+if (C.uf && D.uf && c(D.uf) !== "BR" && c(D.uf) !== C.uf) return;
+var E = D.desonerado === true ? "desonerado" : (D.desonerado === false ? "onerado" : "");
+if (C.regime && C.catId !== "SICRO" && E && E !== C.regime) return;
+var F = {}; for (var G in C) if (Object.prototype.hasOwnProperty.call(C, G)) F[G] = C[G];
+F.competencia = f(D.competencia) || C.competencia;
+if (D.uf && c(D.uf) !== "BR") F.uf = c(D.uf);
+F.divergeDoPedido = !!(C.competencia && f(D.competencia) && f(D.competencia) !== C.competencia);
+B.push(F);
+});
+return B;
+}
+function x(z) {
+var A = !!(z && z.exata);
+return function (B) {
+var C = a.App, D = a.Bases, E = a.BasesCat;
+if (B.catId === "SINAPI") {
+if (!C || !C.trocarBaseSinapi) return Promise.reject(new Error("a troca de base SINAPI não está disponível"));
+var F = function (J) {
+return new Promise(function (K, L) {
+C.trocarBaseSinapi(B.uf, J, function (M) { M ? K() : L(new Error("não foi encontrada" + (J ? " (" + h(J) + ")" : ""))); });
+});
+};
+return F(B.competencia).then(function () { return { ok: true }; }, function (J) {
+if (A || !B.competencia || !(J && /n[aã]o foi encontrada/.test(J.message))) throw J;
+return F("").then(function () {
+var K = a.Sinapi || {};
+return { ok: true, fallback: true, aviso: "Usando SINAPI " + c(B.uf) + " de " + (h(f(K.competencia)) || "competência não declarada") + " — a planilha pede " + h(B.competencia) + "." };
+});
+});
+}
+if (!D || !E) return Promise.reject(new Error("o gerenciador de bases não está disponível"));
+if (C && C._podeBases && !C._podeBases()) return Promise.reject(new Error("seu perfil não instala tabela de preço — peça ao administrador da conta"));
+if (E.temHistorico && E.temHistorico(B.catId) && B.competencia) {
+return D.garantirCompetencia(B.catId, { uf: B.uf, competencia: B.competencia, regime: B.regime }, { permitirAtual: !A, pesoMb: 3 });
+}
+var G = { uf: B.uf || undefined };
+var H = E.get ? E.get(B.catId) : null;
+var I = H && e(H.eixos).filter(function (J) { return J && J.id === "regime"; })[0];
+if (I && B.regime) G.regime = B.regime === "onerado" ? "onerada" : "desonerada";
+return D.instalar(B.catId, G, { pesoMb: H && H.pesoMb });
+};
+}
+var y = {
+resolver: m, situacao: p, garantir: u, marcar: v, usadas: w, instaladorPadrao: x,
+rotulo: q, fmtComp: h, comp: f, regimeDe: g, pareceSemRede: r
+};
+a.BaseExigida = y;
+if (typeof module !== "undefined" && module.exports) module.exports = y;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

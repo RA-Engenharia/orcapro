@@ -1,434 +1,379 @@
-/* =====================================================================
- * hidparede.js — MODELAR NA PAREDE, no 3D (pedido do Rogério, 25/12/2026: "em vez dele modelar em um corte ele vai escolher a parede e daí ele vai ser
- * capaz de modelar vendo em isométrico"). Global: HidParede. ES5.
- *
- * O que faz: a parede clicada vira o PLANO DE TRABALHO, na profundidade em que o tubo fica embutido (a mesma do traçado na planta: BimInstUI.EMBUTIR, e nunca
- * menos que o raio + 1 cm de reboco). Os pontos saem do raio do mouse nesse plano e entram no clique de SEMPRE do tubo: vertical/horizontal/45° são os do
- * corte (pontoCorte), a guia é a do traço (hidguias), e a conexão, o caimento e a gravação são os que já existem. Esta ferramenta só dá o plano e o ponto.
- *   · passar o canto: clicar na parede vizinha leva o traço até o canto e segue nela;
- *   · tecla P: segue deitado na altura do último ponto (piso ou teto); P de novo volta à parede;
- *   · tecla F: vista de frente ↔ isométrica;
- *   · Esc sem traço em curso: sai e devolve a câmera e as paredes como estavam.
- * ⚠ Só muda o que se VÊ (opacidade, visível, câmera). Nada de refazer a cena a cada movimento do mouse.
- * Teste: tools/test-hidparede.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  /* hid:geometria-inicio — só geometria de tela e de plano (m, px, graus de câmera); nenhum valor de norma */
-  function arr(a) { return Array.isArray(a) ? a : []; }
-  function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
-  function r4(v) { return Math.round(v * 10000) / 10000; }
-  function fmt(v) { return (Math.round(num(v, 0) * 100) / 100).toFixed(2).replace(".", ","); }
-  var SIS_NOME = "Modelar na parede";
-
-  /* ------------------------------------------------ motor (puro) */
-  /* a profundidade do EIXO atrás da face: a mesma conta do traço em planta (BimInstUI.chegada) */
-  function profundidade(dn, embutir) { return Math.max(num(embutir, 0.05), num(dn, 0) / 2000 + 0.01); }
-  /* o referencial da parede (o mesmo do js/bimplano.js deElemento): u ao longo do eixo, n perpendicular */
-  function eixos(c) { var co = Math.cos(num(c.rotY, 0)), si = Math.sin(num(c.rotY, 0)); return { u: [co, 0, -si], n: [si, 0, co] }; }
-  /* a parede clicada → o plano de trabalho. ponto = onde se clicou (ou a posição de quem olha, para o topo/ponta); o lado é o do clique */
-  function plano(c, ponto, olho, dn, embutir) {
-    if (!c || c.tipo !== "parede" || !(num(c.comprimento, 0) > 0)) return null;
-    var e = eixos(c), cx = num(c.cx, 0), cz = num(c.cz, 0), esp = num(c.espessura, 0.15), H = num(c.altura, 2.8);
-    var s = ponto ? (ponto.x - cx) * e.n[0] + (ponto.z - cz) * e.n[2] : 0;
-    if (!(Math.abs(s) > esp * 0.25) && olho) s = (olho.x - cx) * e.n[0] + (olho.z - cz) * e.n[2];   /* clique no topo ou na ponta: vale o lado de quem olha */
-    var lado = s < 0 ? -1 : 1, prof = profundidade(dn, embutir), off = esp / 2 - prof, yb = num(c.cy, H / 2) - H / 2;
-    var o = [r4(cx + e.n[0] * lado * off), r4(yb), r4(cz + e.n[2] * lado * off)];
-    return { tipo: "parede", id: String(c.id), o: o, u: e.u, v: [0, 1, 0], n: [e.n[0] * lado, 0, e.n[2] * lado], lado: lado, prof: prof, esp: esp,
-      L: num(c.comprimento, 0), H: H, yb: yb, cabe: prof + num(dn, 0) / 2000 <= esp + 1e-9 };
-  }
-  /* a FACE clicada num modelo aberto (BIM.faceNoRaio) → o mesmo plano. ⚠ A espessura não é conhecida e NÃO se inventa: o eixo fica na profundidade padrão,
-     medida a partir da face que se clicou, e não há como dizer se o diâmetro cabe (cabe = null). yb = o piso do pavimento */
-  function planoFace(f, piso, dn, embutir) {
-    if (!f || !f.n || !(f.s1 > f.s0)) return null;
-    var n = [num(f.n[0], 0), 0, num(f.n[2], 0)], u = [n[2], 0, -n[0]], meio = (f.s0 + f.s1) / 2, prof = profundidade(dn, embutir);
-    var yb = isFinite(piso) && piso <= f.p.y + 0.01 ? piso : f.y0;
-    return { tipo: "parede", id: String(f.uid), ref: true, o: [r4(f.p.x + u[0] * meio - n[0] * prof), r4(yb), r4(f.p.z + u[2] * meio - n[2] * prof)], u: u, v: [0, 1, 0], n: n,
-      lado: 1, prof: prof, esp: null, L: r4(f.s1 - f.s0), H: r4(f.y1 - yb), yb: r4(yb), cabe: true };
-  }
-  /* o que do modelo aberto sai da frente: paredes, portas, janelas, fachadas e pilares do lado de quem olha; lajes, telhado e forro acima */
-  function escondidasRef(elems, pl) {
-    var ids = [];
-    arr(elems).forEach(function (e) {
-      if (e.uid === pl.id) return;
-      var cx = (e.min[0] + e.max[0]) / 2, cz = (e.min[2] + e.max[2]) / 2, s = (cx - pl.o[0]) * pl.n[0] + (cz - pl.o[2]) * pl.n[2];
-      if (/^IFC(SLAB|ROOF|COVERING)/.test(e.tipo) && e.min[1] > pl.yb + 1) ids.push(e.uid);
-      else if (/^IFC(WALL|DOOR|WINDOW|CURTAINWALL|COLUMN|MEMBER|PLATE|COVERING)/.test(e.tipo) && s > 0.3) ids.push(e.uid);
-    });
-    return ids;
-  }
-  var NAO_E_PAREDE = "Modelar na parede: isso não é a face de uma parede. Clique numa face EM PÉ de parede (ou pilar) — não no piso, no teto, no topo, num tubo ou numa louça.";
-  /* o plano deitado na altura y (piso ou teto do trecho) */
-  function deitado(y, base) { return { tipo: "piso", o: [0, r4(y), 0], u: [1, 0, 0], v: [0, 0, -1], n: [0, 1, 0], yb: num(base, y) }; }
-  function noRaio(pl, ray) {
-    var den = pl.n[0] * ray.d.x + pl.n[1] * ray.d.y + pl.n[2] * ray.d.z; if (Math.abs(den) < 1e-6) return null;
-    var t = (pl.n[0] * (pl.o[0] - ray.o.x) + pl.n[1] * (pl.o[1] - ray.o.y) + pl.n[2] * (pl.o[2] - ray.o.z)) / den; if (t < 0) return null;
-    return { x: r4(ray.o.x + ray.d.x * t), y: r4(ray.o.y + ray.d.y * t), z: r4(ray.o.z + ray.d.z * t) };
-  }
-  /* onde o ponto está na face: altura do piso e distância ao canto mais perto */
-  function naFace(pl, p) {
-    var s = (p.x - pl.o[0]) * pl.u[0] + (p.z - pl.o[2]) * pl.u[2], c = s + pl.L / 2;
-    return { s: s, altura: p.y - pl.yb, canto: Math.min(c, pl.L - c), fora: c < -0.02 || c > pl.L + 0.02 };
-  }
-  /* a parede que o raio do mouse acerta primeiro (caixa orientada), sem as que foram tiradas da frente → { c, p, t } | null. A conta é sobre o
-     estado, não sobre a cena: a malha escondida ainda "pega" clique */
-  function paredeNoRaio(estado, ray, fora) {
-    var best = null, ign = {}; arr(fora).forEach(function (id) { ign[id] = 1; });
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (c.tipo !== "parede" || ign[String(c.id)] || !(num(c.comprimento, 0) > 0)) return;
-      var e = eixos(c), H = num(c.altura, 2.8), cy = num(c.cy, H / 2), dx = ray.o.x - num(c.cx, 0), dy = ray.o.y - cy, dz = ray.o.z - num(c.cz, 0);
-      var O = [dx * e.u[0] + dz * e.u[2], dy, dx * e.n[0] + dz * e.n[2]], D = [ray.d.x * e.u[0] + ray.d.z * e.u[2], ray.d.y, ray.d.x * e.n[0] + ray.d.z * e.n[2]];
-      var M = [num(c.comprimento, 0) / 2, H / 2, num(c.espessura, 0.15) / 2], t0 = 0, t1 = Infinity, k;
-      for (k = 0; k < 3; k++) {
-        if (Math.abs(D[k]) < 1e-9) { if (Math.abs(O[k]) > M[k]) return; continue; }
-        var a = (-M[k] - O[k]) / D[k], b = (M[k] - O[k]) / D[k]; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
-      }
-      if (t0 > t1) return;
-      if (!best || t0 < best.t) best = { c: c, t: t0, p: { x: r4(ray.o.x + ray.d.x * t0), y: r4(ray.o.y + ray.d.y * t0), z: r4(ray.o.z + ray.d.z * t0) } };
-    });
-    return best;
-  }
-  /* o CANTO: onde os dois planos de parede se cruzam em planta. null = paralelas */
-  function canto(a, b) {
-    var den = a.u[0] * b.u[2] - a.u[2] * b.u[0]; if (Math.abs(den) < 0.05) return null;
-    var t = ((b.o[0] - a.o[0]) * b.u[2] - (b.o[2] - a.o[2]) * b.u[0]) / den;
-    return { x: r4(a.o[0] + a.u[0] * t), z: r4(a.o[2] + a.u[2] * t) };
-  }
-  /* a câmera: isométrica (35° de lado, 28° de cima) ou de frente */
-  function camera(pl, frente) {
-    var az = frente ? 0 : 35 * Math.PI / 180, el = frente ? 0 : 28 * Math.PI / 180, d = Math.max(pl.L, pl.H * 1.6) * 1.15 + 0.8;
-    var c = Math.cos(az), s = Math.sin(az), dx = pl.n[0] * c + pl.u[0] * s, dz = pl.n[2] * c + pl.u[2] * s, ce = Math.cos(el);
-    var alvo = [r4(pl.o[0]), r4(pl.yb + pl.H * 0.45), r4(pl.o[2])];
-    return { pos: [r4(alvo[0] + dx * ce * d), r4(alvo[1] + Math.sin(el) * d), r4(alvo[2] + dz * ce * d)], alvo: alvo, up: [0, 1, 0], fov: 40 };
-  }
-  /* o que sai da frente: paredes do lado de quem olha (e as portas/janelas delas), laje, telhado e forro acima */
-  function escondidas(estado, pl) {
-    var ids = [], por = {};
-    arr(estado && estado.caixas).forEach(function (c) {
-      if (String(c.id) === pl.id) return;
-      if (c.tipo === "parede") { var s = (num(c.cx, 0) - pl.o[0]) * pl.n[0] + (num(c.cz, 0) - pl.o[2]) * pl.n[2]; if (s > 0.3) { ids.push(String(c.id)); por[c.id] = 1; } }
-      else if (/^(laje|cobertura|telhado|forro)/.test(String(c.tipo)) && num(c.cy, 0) > pl.yb + 1) ids.push(String(c.id));
-    });
-    arr(estado && estado.familias).forEach(function (f) { var h = f.paredeId != null ? f.paredeId : f.host; if (h != null && por[h]) ids.push(String(f.id)); });
-    return ids;
-  }
-
-  /* ISOLAR O CÔMODO (26/12/2026, pedido do Rogério): com o AMBIENTE da face escolhida definido, o que está fora do contorno dele (e de outro pavimento) some;
-     as outras paredes do cômodo ficam quase transparentes; a louça ganha contorno. Sem ambiente não se inventa cômodo: só as paredes ficam quase transparentes.
-     o = { amb (ambiente do BIM ou null), ehLouca(familia), elems (modelo aberto), fora (o que já saiu da frente) } → { fora, quase, louca } */
-  var MARGEM_COMODO = 0.35;   /* m: a parede do cômodo tem o eixo até meia espessura fora do contorno (que é na face) */
-  function noContorno(C, x, z) {
-    var dentro = false, i, j;
-    for (i = 0, j = C.length - 1; i < C.length; j = i++) {
-      var a = C[i], b = C[j], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz, t = L2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / L2)) : 0;
-      var px = a.x + dx * t - x, pz = a.z + dz * t - z;
-      if (px * px + pz * pz <= MARGEM_COMODO * MARGEM_COMODO) return true;
-      if ((a.z > z) !== (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) dentro = !dentro;
-    }
-    return dentro;
-  }
-  function isolar(estado, pl, o) {
-    o = o || {};
-    var out = { fora: [], quase: [], louca: [] }, C = o.amb && o.amb.calc ? arr(o.amb.calc.contorno) : [], tem = C.length >= 3, ja = {};
-    arr(o.fora).forEach(function (id) { ja[String(id)] = 1; });
-    var y0 = pl.yb - 0.5, y1 = pl.yb + Math.max(pl.H, 2.4) + 0.3;
-    var noAlto = function (y) { return !isFinite(y) || (y >= y0 && y <= y1); };
-    var poe = function (lista, id) { if (!ja[id]) lista.push(id); };
-    /* a parede DO CÔMODO fica quase transparente mesmo quando está do lado de quem olha (antes ela sumia e o cômodo perdia as paredes) */
-    var poeParede = function (id) { if (tem || !ja[id]) out.quase.push(id); };
-    arr(estado && estado.caixas).forEach(function (c) {
-      var id = String(c.id); if (id === pl.id) return;
-      if (c.tipo === "parede") {
-        if (tem) {
-          var e = eixos(c), L = num(c.comprimento, 0), n = Math.max(1, Math.ceil(L / 0.25)), k, perto = 0;
-          for (k = 0; k <= n; k++) { var s = -L / 2 + L * k / n; if (noContorno(C, num(c.cx, 0) + e.u[0] * s, num(c.cz, 0) + e.u[2] * s)) perto++; }
-          /* encostar numa ponta não faz a parede ser do cômodo: pede 40% dela (ou 1 m) junto ao contorno */
-          if (!noAlto(num(c.cy, 1.4)) || (perto / (n + 1) < 0.4 && perto * L / n < 1)) { poe(out.fora, id); return; }
-        }
-        poeParede(id);
-      } else if (tem && (!noContorno(C, num(c.cx, 0), num(c.cz, 0)) || !noAlto(num(c.cy, 1)))) poe(out.fora, id);
-    });
-    arr(estado && estado.familias).forEach(function (f) {
-      var id = String(f.id), dentro = !tem || (noContorno(C, num(f.x, 0), num(f.z, 0)) && noAlto(num(f.y, pl.yb)));
-      if (!dentro) poe(out.fora, id);
-      else if (o.ehLouca && o.ehLouca(f)) poe(out.louca, id);
-    });
-    if (tem) {
-      var ins = (estado && estado.instalacoes) || {};
-      var dentroP = function (p) { return p && noContorno(C, p.x, p.z) && noAlto(p.y); };
-      arr(ins.trechos).forEach(function (t) { if (!dentroP(t.p1) && !dentroP(t.p2)) poe(out.fora, String(t.id)); });
-      arr(ins.pecas).forEach(function (k) { if (!noContorno(C, num(k.x, 0), num(k.z, 0)) || !noAlto(num(k.y, pl.yb))) poe(out.fora, String(k.id)); });
-    }
-    arr(o.elems).forEach(function (e) {
-      if (e.uid === pl.id) return;
-      var cx = (e.min[0] + e.max[0]) / 2, cz = (e.min[2] + e.max[2]) / 2, parede = /^IFC(WALL|CURTAINWALL)/.test(e.tipo);
-      if (tem) {
-        var mx = Math.min.apply(null, C.map(function (p) { return p.x; })) - MARGEM_COMODO, Mx = Math.max.apply(null, C.map(function (p) { return p.x; })) + MARGEM_COMODO;
-        var mz = Math.min.apply(null, C.map(function (p) { return p.z; })) - MARGEM_COMODO, Mz = Math.max.apply(null, C.map(function (p) { return p.z; })) + MARGEM_COMODO;
-        var fora = parede ? (e.max[0] < mx || e.min[0] > Mx || e.max[2] < mz || e.min[2] > Mz) : !noContorno(C, cx, cz);
-        if (fora || e.min[1] > y1 || e.max[1] < y0) { poe(out.fora, e.uid); return; }
-      }
-      if (parede) poeParede(e.uid);
-      else if (/^IFCSANITARY/.test(e.tipo)) poe(out.louca, e.uid);
-    });
-    return out;
-  }
-
-  /* "Lavatório suspenso" → "lavatório": o rótulo da altura tem de ser curto */
-  function nomeCurto(nome) {
-    var w = String(nome || "").toLowerCase().split(/\s+/); if (!w[0]) return "";
-    if (/^(caixa|ponto|máquina|aquecedor)$/.test(w[0]) && w[1]) return w.slice(0, w[1] === "de" && w[2] ? 3 : 2).join(" ");
-    return w[0];
-  }
-  /* os rótulos das alturas de ponto: os que ficariam a menos de tol px um do outro viram um só ("lavatório 0,50 / 0,58"). lista = [{x, y (tela), h (m), nomes[]}] */
-  function juntarRotulos(lista, tol) {
-    var ord = arr(lista).slice().sort(function (a, b) { return a.h - b.h; }), grupos = [];
-    ord.forEach(function (q) {
-      var g = grupos[grupos.length - 1];
-      if (g && Math.abs(q.y - g.ult) < tol) { g.hs.push(q.h); g.ult = q.y; }
-      else grupos.push(g = { x: q.x, y0: q.y, ult: q.y, hs: [q.h], nomes: [] });
-      arr(q.nomes).forEach(function (n) { if (n && g.nomes.indexOf(n) < 0) g.nomes.push(n); });
-    });
-    return grupos.map(function (g) {
-      return { x: g.x, y: (g.y0 + g.ult) / 2, txt: (g.nomes.length ? g.nomes.join(", ") : "ponto") + " " + g.hs.map(fmt).join(" / ") };
-    });
-  }
-  /* a caixa de digitar fica por cima: o rótulo que cairia embaixo dela sai enquanto ela estiver ali. textos = [[x, y da linha de base, texto, âncora]] */
-  function foraDaCaixa(textos, cx) {
-    if (!cx) return textos;
-    return textos.filter(function (t) {
-      var larg = String(t[2]).length * 6.4, x0 = t[3] === "end" ? t[0] - larg : t[0];
-      return x0 + larg < cx.left - 2 || x0 > cx.right + 2 || t[1] + 3 < cx.top - 2 || t[1] - 10 > cx.bottom + 2;
-    });
-  }
-  function nomesPorInstancia(est) {
-    var bib = null; try { bib = global.FamiliaUI && global.FamiliaUI.biblioteca ? global.FamiliaUI.biblioteca() : null; } catch (e) {}
-    var porId = {}, out = {}; arr(bib).forEach(function (f) { if (f && f.id) porId[f.id] = f.nome; });
-    arr(est && est.familias).forEach(function (f) { if (porId[f.famId]) out[f.id] = nomeCurto(porId[f.famId]); });
-    return out;
-  }
-
-  /* ------------------------------------------------ a ferramenta (só no navegador) */
-  var S = null;   /* { pl, parede, frente, camAntes, vistos, ultima:{p1,p}, el, raf, sig, xy } */
-  function B() { return global.BIM || null; }
-  function U() { return global.BimInstUI || null; }
-  function hint(t) { try { var x = U() && U()._ctx(); if (x && x.hint) x.hint(t); } catch (e) {} try { if (global.BimShell && global.BimShell.status) global.BimShell.status(t); } catch (e2) {} }
-  function toast(t) { try { if (global.UI && global.UI.toast) global.UI.toast(t, "aviso"); } catch (e) {} }
-  function ctx() { try { return U() && U()._ctx(); } catch (e) { return null; } }
-  function estado() { var x = ctx(); return (x && x.edit && x.edit.estado) || (B() && B().editarEstado && B().editarEstado().estado) || { caixas: [], familias: [] }; }
-  function p1() { var x = ctx(); return x && x.edit && x.edit.p1 ? x.edit.p1 : null; }
-  function aplicarVista(fundir) {
-    if (!S || !S.pl || S.pl.tipo !== "parede" || !B()) return;
-    var est = estado(), elems = B().elementosRef ? B().elementosRef() : [], K = global.HidKit, amb = null;
-    try { if (K && K._int && K._int.ambienteDe) amb = K._int.ambienteDe(est, { x: S.pl.o[0] + S.pl.n[0] * 0.3, y: S.pl.yb + 0.5, z: S.pl.o[2] + S.pl.n[2] * 0.3 }); } catch (eA) { amb = null; }
-    var frente = escondidas(est, S.pl).concat(escondidasRef(elems, S.pl));
-    var iso = isolar(est, S.pl, { amb: amb, elems: elems, fora: frente, ehLouca: function (f) { try { return !!(K && K.tipoDaFamilia(f.famId, f.tipoId)); } catch (eT) { return false; } } });
-    var vulto = {}; iso.quase.forEach(function (id) { vulto[id] = 1; });
-    S.ignora = frente.concat(iso.fora);   /* o clique atravessa o que saiu da frente, inclusive a parede que só virou vulto */
-    S.fora = frente.filter(function (id) { return !vulto[String(id)]; }).concat(iso.fora); S.iso = { comodo: amb ? (amb.nome || String(amb.id)) : null, fora: iso.fora, quase: iso.quase, louca: iso.louca };
-    B().paredeVista(S.fora, S.pl.id, { quase: iso.quase, contorno: iso.louca });
-    S.versao = B().versaoCena ? B().versaoCena() : 0;
-    if (!fundir) B().irCamera(camera(S.pl, S.frente));
-  }
-  /* a parede sob o mouse: a do editor (pela caixa) ou a face em pé de um modelo aberto, a que estiver na frente. → { id, p, t, c } | { id, p, t, f } | { recusa } | null */
-  function acertar(e, ray, fora) {
-    var c = paredeNoRaio(estado(), ray, fora), f = B() && B().faceNoRaio && e && isFinite(e.clientX) ? B().faceNoRaio(e.clientX, e.clientY) : null;
-    if (f && f.uid != null && fora && fora.indexOf(f.uid) >= 0) f = null;
-    if (f && !f.recusa && (!c || f.t < c.t - 0.02)) return { id: f.uid, p: f.p, t: f.t, f: f };
-    if (c) return { id: String(c.c.id), p: c.p, t: c.t, c: c.c };
-    return f ? { recusa: true, t: f.t } : null;
-  }
-  function planoDe(w, olho) {
-    var cfg = U().cfg;
-    if (w.c) return plano(w.c, w.p, olho, cfg && cfg.dn, U().EMBUTIR);
-    return planoFace(w.f, B().pisoSob ? B().pisoSob(w.p.y, w.f.y0) : w.f.y0, cfg && cfg.dn, U().EMBUTIR);
-  }
-  function olhoAtual() { var cam = B().cameraAtual(); return cam && cam.pos ? { x: cam.pos[0], y: cam.pos[1], z: cam.pos[2] } : null; }
-  function escolher(w, semCamera) {
-    var x = ctx(), pl = planoDe(w, olhoAtual()); if (!pl) return false;
-    S.pl = pl; S.parede = pl; aplicarVista(semCamera);
-    hint(SIS_NOME + ": parede " + (pl.ref ? "do modelo aberto " : "") + "escolhida (" + fmt(pl.L) + " m, eixo a " + fmt(pl.prof * 100) + " cm da face" + (pl.ref ? "; espessura não conhecida" : "") + "). " + (x && x.edit && x.edit.p1 ? "Siga o traço." : "Clique o 1º ponto.") +
-      " Clique na parede vizinha para passar o canto · P = piso/teto · F = de frente/isométrico · Esc sai." + (S.iso && S.iso.comodo ? " Mostrando só o cômodo " + S.iso.comodo + "." : " Defina o ambiente (Arquitetura › Ambiente) para isolar o cômodo.") + (pl.cabe ? "" : " ATENÇÃO: este diâmetro não cabe embutido nesta parede."));
-    if (!pl.cabe) toast("O diâmetro escolhido não cabe embutido nesta parede de " + fmt(pl.esp * 100) + " cm.");
-    return true;
-  }
-  /* o ponto do cursor no plano, já travado em vertical/horizontal/45° e alinhado. → { p, alvo } | null */
-  function ponto(e, ray, desenhar) {
-    if (!S || !S.pl) return null;
-    var UI = U(), a = p1(), pk = null;
-    try { var SU = global.HidSelecaoUI; pk = SU && SU.encaixeDoClique && UI.cfg ? SU.encaixeDoClique(UI.cfg.sistema) : null; } catch (eE) { pk = null; }
-    if (pk && pk.P && Math.abs((pk.P.x - S.pl.o[0]) * S.pl.n[0] + (pk.P.y - S.pl.o[1]) * S.pl.n[1] + (pk.P.z - S.pl.o[2]) * S.pl.n[2]) <= 0.25) return { p: { x: pk.P.x, y: pk.P.y, z: pk.P.z }, alvo: true };
-    var w = noRaio(S.pl, ray); if (!w) return null;
-    if (a) {
-      var trava = UI.travaCorte ? UI.travaCorte() : null, r;
-      if (S.pl.tipo === "piso") r = { tipo: "horizontal", p: UI.travar ? (function () { var q = e && e.altKey ? w : UI.travar(a, w, !!(e && e.shiftKey)); return { x: q.x, y: a.y, z: q.z }; })() : { x: w.x, y: a.y, z: w.z } };
-      else r = UI.pontoCorte(a, w, !!(e && e.altKey), trava);
-      r = UI.alinharCorte(a, r, e, { desenhar: !!desenhar });
-      return { p: r.p, alvo: false };
-    }
-    /* 1º ponto: na altura de uma boca ou de outro tubo, se estiver perto */
-    var H = global.HidGuias;
-    if (H && S.pl.tipo === "parede" && !H.suspenso(e)) {
-      var refs = UI._refsGuias(ctx()), q = refs ? H.cota(w.y, refs, UI.tolGuia(w, w.y)) : null;
-      if (q) { w.y = r4(q.y); if (desenhar) H.desenhar([{ a: q.anc, b: { x: w.x, y: q.y, z: w.z }, tipo: "cota", rotulo: q.rotulo }], q.y, function () { return !!S; }); }
-      else if (desenhar) H.limpar();
-    }
-    return { p: w, alvo: false };
-  }
-
-  var API = {
-    planoFace: planoFace, isolar: isolar, escondidasRef: escondidasRef, NAO_E_PAREDE: NAO_E_PAREDE,
-    nomeCurto: nomeCurto, juntarRotulos: juntarRotulos, foraDaCaixa: foraDaCaixa, profundidade: profundidade, plano: plano, deitado: deitado, noRaio: noRaio, naFace: naFace, canto: canto, camera: camera, escondidas: escondidas, paredeNoRaio: paredeNoRaio,
-    ativo: function () { return !!S; },
-    plano3d: function () { return S && S.pl; },
-    isolado: function () { return (S && S.iso) || null; },
-    /* botão da aba Hidrossanitário */
-    ligar: function () {
-      var b = B(), Sh = global.BimShell; if (!b || !b.paredeVista || !U()) return false;
-      if (S) { API.sair(); return true; }
-      if (!arr(estado().caixas).some(function (c) { return c.tipo === "parede"; }) && !(b.temModeloAberto && b.temModeloAberto())) { toast("Não há parede no modelo. Lance as paredes em Arquitetura › Parede ou abra um modelo IFC."); return false; }
-      try { if (global.Gestao && global.Gestao._bimVxAtivar) global.Gestao._bimVxAtivar("3d"); } catch (e) {}
-      try { Sh.executar("tubo"); } catch (e2) {}
-      var cam = b.cameraAtual ? b.cameraAtual() : null;
-      S = { pl: null, parede: null, frente: false, camAntes: cam, ultima: null, el: null, raf: null, sig: "", xy: null };
-      setTimeout(function () { if (S && !S.pl) hint(SIS_NOME + ": clique na face da parede onde o tubo vai passar. Esc sai."); }, 400);
-      if (typeof requestAnimationFrame === "function") { var passo = function () { if (!S) return; API._quadro(); S.raf = requestAnimationFrame(passo); }; S.raf = requestAnimationFrame(passo); }
-      return true;
-    },
-    sair: function () {
-      if (!S) return false;
-      var s = S; S = null;
-      if (s.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(s.raf);
-      if (s.el && s.el.parentNode) s.el.parentNode.removeChild(s.el);
-      if (global.HidGuias) global.HidGuias.limpar();
-      try { B().paredeVista(null); if (s.camAntes) B().irCamera(s.camAntes); } catch (e) {}
-      hint("Saiu de Modelar na parede: a vista voltou como estava.");
-      return true;
-    },
-    /* js/bim.js editClique: o clique do tubo passa por aqui. → false = clique consumido (escolha de parede) · null = segue o clique de sempre · {p, alvo} */
-    clique: function (e, ray) {
-      if (!S) return null;
-      var w = acertar(e, ray, S.pl ? S.ignora : null), achou = w && !w.recusa;
-      if (!S.pl) { if (!achou || !escolher(w, false)) { hint(NAO_E_PAREDE); toast(NAO_E_PAREDE); } return false; }
-      var aqui = noRaio(S.pl, ray), longe = aqui ? Math.sqrt(Math.pow(aqui.x - ray.o.x, 2) + Math.pow(aqui.y - ray.o.y, 2) + Math.pow(aqui.z - ray.o.z, 2)) : Infinity;
-      /* outra parede (mais perto que o plano, ou o clique passou do fim da escolhida): vai até o canto e segue nela */
-      if (achou && S.pl.tipo === "parede" && w.id !== S.pl.id && (!aqui || w.t < longe - 0.02 || naFace(S.pl, aqui).fora)) {
-        var nova = planoDe(w, olhoAtual()), k = nova ? canto(S.pl, nova) : null, a = p1();
-        var daFrente = k && a ? Math.abs(naFace(S.pl, { x: k.x, y: a.y, z: k.z }).canto) < 0.6 : false;
-        if (nova && (!a || daFrente)) {
-          escolher(w, !!a);
-          if (a && k && Math.sqrt(Math.pow(k.x - a.x, 2) + Math.pow(k.z - a.z, 2)) > 0.05) { hint(SIS_NOME + ": canto — o trecho foi até ele e o traço segue na outra parede."); return { p: { x: k.x, y: a.y, z: k.z }, alvo: false, canto: true }; }
-          return false;
-        }
-      }
-      var r = ponto(e, ray, false); if (!r) { hint(SIS_NOME + ": a vista está de lado para a parede. Gire um pouco (F volta à frente)."); return false; }
-      return r;
-    },
-    /* js/bim.js no movimento do mouse: → o ponto da prévia, ou null (nada a mostrar) */
-    mover: function (e, ray) {
-      if (!S || !S.pl) return null;
-      S.xy = { x: e.clientX, y: e.clientY };
-      var r = ponto(e, ray, true); if (!r) return null;
-      S.ultima = { p: r.p, p1: p1() };
-      return r.p;
-    },
-    /* o comprimento digitado anda na direção que a prévia mostra */
-    direcao: function () {
-      var a = p1(), u = S && S.ultima; if (!a || !u) return null;
-      var dx = u.p.x - a.x, dy = u.p.y - a.y, dz = u.p.z - a.z, L = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      return L > 1e-4 ? { x: dx / L, y: dy / L, z: dz / L } : null;
-    },
-    piso: function () {
-      if (!S || !S.pl) return false;
-      if (S.pl.tipo === "piso") { S.pl = S.parede; hint(SIS_NOME + ": de volta à parede."); return true; }
-      var a = p1(); if (!a) { hint(SIS_NOME + ": clique um ponto antes de seguir pelo piso ou pelo teto."); return false; }
-      S.pl = deitado(a.y, S.parede.yb);
-      hint(SIS_NOME + ": deitado a " + fmt(a.y - S.parede.yb) + " m do pé da parede (90° e 45°). P volta à parede.");
-      return true;
-    },
-    frente: function () { if (!S || !S.parede) return false; S.frente = !S.frente; B().irCamera(camera(S.parede, S.frente)); return true; },
-    /* a grade na face, as alturas e a cota viva junto do cursor: SVG por cima, redesenhado só quando algo mudou */
-    _quadro: function () {
-      if (!S || typeof document === "undefined") return;
-      var x = ctx();
-      if (!x || !x.edit || x.edit.sub !== "inst") { if (S.pl) API.sair(); return; }   /* outra ferramenta armada: sai e devolve a vista */
-      /* o modelo do editor é refeito a cada tubo gravado: as malhas novas nascem opacas e à vista — tira da frente de novo */
-      if (S.pl && S.pl.tipo === "parede" && B().versaoCena && B().versaoCena() !== S.versao) aplicarVista(true);
-      var pl = S.pl, K = global.BimInstCon, pr = K && K._projetor ? K._projetor() : null; if (!pl || !pr) { if (S.el) S.el.style.display = "none"; return; }
-      var NS = "http://www.w3.org/2000/svg", linhas = [], textos = [];
-      if (!S.el) { S.el = document.createElementNS(NS, "svg"); S.el.setAttribute("class", "hid-parede"); S.el.setAttribute("aria-hidden", "true"); S.el.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:37;pointer-events:none"; document.body.appendChild(S.el); }
-      S.el.style.display = "";
-      var par = S.parede, ux = par.u[0], uz = par.u[2], x0 = par.o[0] - ux * par.L / 2, z0 = par.o[2] - uz * par.L / 2;
-      var P = function (s, h) { return pr({ x: x0 + ux * s, y: par.yb + h, z: z0 + uz * s }); };
-      var seg = function (a, b, cls) { if (a && b && !a.atras && !b.atras) linhas.push([Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y), cls]); };
-      var i, h;
-      for (i = 0; i <= par.L + 1e-6; i += 0.5) seg(P(i, 0), P(i, par.H), "g");
-      for (h = 0; h <= par.H + 1e-6; h += 0.5) { seg(P(0, h), P(par.L, h), "g"); var t = P(0, h); if (t && !t.atras && h > 0) textos.push([Math.round(t.x) - 4, Math.round(t.y) + 3, fmt(h), "end"]); }
-      var refs = U()._refsGuias(x), vistas = {}, marcas = [];
-      if (S.nomesDe !== refs) { S.nomesDe = refs; S.nomes = nomesPorInstancia(estado()); }
-      arr(refs && refs.cotas).forEach(function (c) {
-        if (c.prio !== 0) return; var h2 = c.y - par.yb, k = Math.round(h2 * 100); if (h2 < 0 || h2 > par.H) return;
-        if (!vistas[k]) { var tm = P(par.L, h2); seg(P(0, h2), tm, "m"); vistas[k] = { x: tm && !tm.atras ? Math.round(tm.x) + 6 : null, y: tm ? Math.round(tm.y) : 0, h: h2, nomes: [] }; if (vistas[k].x !== null) marcas.push(vistas[k]); }
-        var nm = c.inst != null ? S.nomes[c.inst] : ""; if (nm && vistas[k].nomes.indexOf(nm) < 0) vistas[k].nomes.push(nm);
-      });
-      juntarRotulos(marcas, 14).forEach(function (r) { textos.push([r.x, Math.round(r.y) + 3, r.txt, "start"]); });   // hid:ok 14 px: a altura de uma linha de texto
-      var cxD = document.querySelector('input[data-edd="inp"]'), bx = cxD && cxD.parentNode && cxD.parentNode.offsetParent ? cxD.parentNode.getBoundingClientRect() : null;
-      textos = foraDaCaixa(textos, bx);
-      /* ⚠ a cota do cursor é um texto à parte: refazer a grade inteira a cada movimento do mouse pesava (19,9 ms medidos no e2e-hid-parede) */
-      var vivo = function () {
-        var f = S.ultima && S.xy ? naFace(par, S.ultima.p) : null;
-        if (!f) { if (S.cota) S.cota.style.display = "none"; return; }
-        if (!S.cota) { S.cota = document.createElementNS(NS, "text"); var at = { "class": "hp-cota", fill: "#21445f", stroke: "#fff", "stroke-width": 3, "paint-order": "stroke", "font-size": 11, "font-family": "sans-serif" }; Object.keys(at).forEach(function (k) { S.cota.setAttribute(k, at[k]); }); S.el.appendChild(S.cota); }
-        var tx = "altura " + fmt(S.ultima.p.y - par.yb) + " m" + (f.fora ? "" : " · " + fmt(f.canto) + " m do canto");
-        S.cota.style.display = ""; S.cota.setAttribute("x", S.xy.x + 16); S.cota.setAttribute("y", S.xy.y - 14); if (S.cota.textContent !== tx) S.cota.textContent = tx;
-      };
-      var sig = JSON.stringify([linhas, textos, pl.tipo]); if (sig === S.sig) { vivo(); return; } S.sig = sig;
-      while (S.el.firstChild) S.el.removeChild(S.el.firstChild);
-      S.cota = null;
-      var cria = function (tag, at, txt) { var el = document.createElementNS(NS, tag); Object.keys(at).forEach(function (k) { el.setAttribute(k, at[k]); }); if (txt != null) el.textContent = txt; S.el.appendChild(el); };
-      linhas.forEach(function (l) { cria("line", { x1: l[0], y1: l[1], x2: l[2], y2: l[3], stroke: l[4] === "m" ? "#d6007e" : "#5b7c99", "stroke-width": l[4] === "m" ? 1 : 0.7, "stroke-opacity": l[4] === "m" ? 0.7 : 0.35, "stroke-dasharray": l[4] === "m" ? "5 4" : "", "class": l[4] === "m" ? "hp-ponto" : "hp-grade" }); });
-      textos.forEach(function (t2) { cria("text", { x: t2[0], y: t2[1], fill: "#21445f", stroke: "#fff", "stroke-width": 3, "paint-order": "stroke", "font-size": 11, "font-family": "sans-serif", "text-anchor": t2[3] }, t2[2]); });
-      vivo();
-    },
-    _tecla: function (ev) {
-      if (!S || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-      var t = ev.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable || (typeof document !== "undefined" && document.getElementById("modal-bg"))) return;
-      var k = String(ev.key || "").toLowerCase();
-      if (k === "escape") { if (!p1()) API.sair(); return; }   /* a tecla segue: o 1º Esc encerra o traço (o de sempre); sem traço, sai daqui e desarma o tubo */
-      if (k === "p" && API.piso()) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
-      if (k === "f" && API.frente()) { ev.preventDefault(); ev.stopImmediatePropagation(); }
-    },
-    /* a fita */
-    registrar: function (reg, R) {
-      R = R || global.BimRibbon; if (!R || !reg) return false;
-      var ID = "hid-parede";
-      if (!(R.comando && R.comando(ID))) try {
-        R.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [
-          { id: ID, rotulo: "Modelar na\nparede", icone: "cubo", grande: true,
-            dica: "Modela o tubo direto na parede, vendo em 3D: clique na face da parede e ela vira o plano de trabalho, na profundidade em que o tubo fica embutido. Vertical, horizontal e 45°; clique na parede vizinha para passar o canto; P segue pelo piso ou pelo teto; F alterna de frente e isométrico; dá para digitar o comprimento. Esc sai e devolve a vista como estava." }
-        ]);
-      } catch (e) {}
-      reg[ID] = function () { return API.ligar(); };
-      try { var BD = global.BimDisciplinas; if (BD && BD.declarar) BD.declarar([ID], "hidraulica"); } catch (eD) {}
-      return true;
-    },
-    _registrarTarde: function () {
-      try {
-        var R = global.BimRibbon, Cm = global.BimCmd; if (!R || !Cm || !R.aba || !R.aba("instalacoes") || (R.comando && R.comando("hid-parede"))) return false;
-        var reg = {}; API.registrar(reg, R); Cm.registrar(reg);
-        var Sh = global.BimShell; if (Sh && Sh.pintarFita && Sh._raiz) Sh.pintarFita();
-        return true;
-      } catch (e) { return false; }
-    }
-  };
-  /* o mesmo gancho do js/hidcadtuboui.js: o registrar do projeto inteligente chama o meu */
-  (function embrulhar() {
-    var K = global.HidKitUI; if (!K || K._hidParedeEmbrulho) return;
-    K._hidParedeEmbrulho = true;
-    var origR = K.registrar;
-    if (typeof origR === "function") K.registrar = function (reg, R) { var r = origR.apply(this, arguments); try { API.registrar(reg, R); } catch (e) {} return r; };
-  })();
-  global.HidParede = API;
-  if (typeof window !== "undefined" && window.addEventListener && global.document) { window.addEventListener("keydown", API._tecla, true); global.setTimeout(function () { API._registrarTarde(); }, 0); }
-  if (typeof module !== "undefined" && module.exports) module.exports = API;
+/*RA:2c0a51107e5ebc3fa90f682f7a0bd481:fab8ef8957238d5bcb3b2176bd6e6129*/
+(function (a) {
+"use strict";
+function b(P) { return Array.isArray(P) ? P : []; }
+function c(P, Q) { var R = Number(P); return isFinite(R) ? R : Q; }
+function d(P) { return Math.round(P * 10000) / 10000; }
+function e(P) { return (Math.round(c(P, 0) * 100) / 100).toFixed(2).replace(".", ","); }
+var f = "Modelar na parede";
+function g(P, Q) { return Math.max(c(Q, 0.05), c(P, 0) / 2000 + 0.01); }
+function h(P) { var Q = Math.cos(c(P.rotY, 0)), R = Math.sin(c(P.rotY, 0)); return { u: [Q, 0, -R], n: [R, 0, Q] }; }
+function i(P, Q, R, S, T) {
+if (!P || P.tipo !== "parede" || !(c(P.comprimento, 0) > 0)) return null;
+var U = h(P), V = c(P.cx, 0), W = c(P.cz, 0), X = c(P.espessura, 0.15), Y = c(P.altura, 2.8);
+var Z = Q ? (Q.x - V) * U.n[0] + (Q.z - W) * U.n[2] : 0;
+if (!(Math.abs(Z) > X * 0.25) && R) Z = (R.x - V) * U.n[0] + (R.z - W) * U.n[2];
+var _ = Z < 0 ? -1 : 1, $ = g(S, T), aa = X / 2 - $, ba = c(P.cy, Y / 2) - Y / 2;
+var ca = [d(V + U.n[0] * _ * aa), d(ba), d(W + U.n[2] * _ * aa)];
+return { tipo: "parede", id: String(P.id), o: ca, u: U.u, v: [0, 1, 0], n: [U.n[0] * _, 0, U.n[2] * _], lado: _, prof: $, esp: X,
+L: c(P.comprimento, 0), H: Y, yb: ba, cabe: $ + c(S, 0) / 2000 <= X + 1e-9 };
+}
+function j(P, Q, R, S) {
+if (!P || !P.n || !(P.s1 > P.s0)) return null;
+var T = [c(P.n[0], 0), 0, c(P.n[2], 0)], U = [T[2], 0, -T[0]], V = (P.s0 + P.s1) / 2, W = g(R, S);
+var X = isFinite(Q) && Q <= P.p.y + 0.01 ? Q : P.y0;
+return { tipo: "parede", id: String(P.uid), ref: true, o: [d(P.p.x + U[0] * V - T[0] * W), d(X), d(P.p.z + U[2] * V - T[2] * W)], u: U, v: [0, 1, 0], n: T,
+lado: 1, prof: W, esp: null, L: d(P.s1 - P.s0), H: d(P.y1 - X), yb: d(X), cabe: true };
+}
+function k(P, Q) {
+var R = [];
+b(P).forEach(function (S) {
+if (S.uid === Q.id) return;
+var T = (S.min[0] + S.max[0]) / 2, U = (S.min[2] + S.max[2]) / 2, V = (T - Q.o[0]) * Q.n[0] + (U - Q.o[2]) * Q.n[2];
+if (/^IFC(SLAB|ROOF|COVERING)/.test(S.tipo) && S.min[1] > Q.yb + 1) R.push(S.uid);
+else if (/^IFC(WALL|DOOR|WINDOW|CURTAINWALL|COLUMN|MEMBER|PLATE|COVERING)/.test(S.tipo) && V > 0.3) R.push(S.uid);
+});
+return R;
+}
+var l = "Modelar na parede: isso não é a face de uma parede. Clique numa face EM PÉ de parede (ou pilar) — não no piso, no teto, no topo, num tubo ou numa louça.";
+function m(P, Q) { return { tipo: "piso", o: [0, d(P), 0], u: [1, 0, 0], v: [0, 0, -1], n: [0, 1, 0], yb: c(Q, P) }; }
+function n(P, Q) {
+var R = P.n[0] * Q.d.x + P.n[1] * Q.d.y + P.n[2] * Q.d.z; if (Math.abs(R) < 1e-6) return null;
+var S = (P.n[0] * (P.o[0] - Q.o.x) + P.n[1] * (P.o[1] - Q.o.y) + P.n[2] * (P.o[2] - Q.o.z)) / R; if (S < 0) return null;
+return { x: d(Q.o.x + Q.d.x * S), y: d(Q.o.y + Q.d.y * S), z: d(Q.o.z + Q.d.z * S) };
+}
+function o(P, Q) {
+var R = (Q.x - P.o[0]) * P.u[0] + (Q.z - P.o[2]) * P.u[2], S = R + P.L / 2;
+return { s: R, altura: Q.y - P.yb, canto: Math.min(S, P.L - S), fora: S < -0.02 || S > P.L + 0.02 };
+}
+function p(P, Q, R) {
+var S = null, T = {}; b(R).forEach(function (U) { T[U] = 1; });
+b(P && P.caixas).forEach(function (U) {
+if (U.tipo !== "parede" || T[String(U.id)] || !(c(U.comprimento, 0) > 0)) return;
+var V = h(U), W = c(U.altura, 2.8), X = c(U.cy, W / 2), Y = Q.o.x - c(U.cx, 0), Z = Q.o.y - X, _ = Q.o.z - c(U.cz, 0);
+var $ = [Y * V.u[0] + _ * V.u[2], Z, Y * V.n[0] + _ * V.n[2]], aa = [Q.d.x * V.u[0] + Q.d.z * V.u[2], Q.d.y, Q.d.x * V.n[0] + Q.d.z * V.n[2]];
+var ba = [c(U.comprimento, 0) / 2, W / 2, c(U.espessura, 0.15) / 2], ca = 0, da = Infinity, ea;
+for (ea = 0; ea < 3; ea++) {
+if (Math.abs(aa[ea]) < 1e-9) { if (Math.abs($[ea]) > ba[ea]) return; continue; }
+var fa = (-ba[ea] - $[ea]) / aa[ea], ga = (ba[ea] - $[ea]) / aa[ea]; ca = Math.max(ca, Math.min(fa, ga)); da = Math.min(da, Math.max(fa, ga));
+}
+if (ca > da) return;
+if (!S || ca < S.t) S = { c: U, t: ca, p: { x: d(Q.o.x + Q.d.x * ca), y: d(Q.o.y + Q.d.y * ca), z: d(Q.o.z + Q.d.z * ca) } };
+});
+return S;
+}
+function q(P, Q) {
+var R = P.u[0] * Q.u[2] - P.u[2] * Q.u[0]; if (Math.abs(R) < 0.05) return null;
+var S = ((Q.o[0] - P.o[0]) * Q.u[2] - (Q.o[2] - P.o[2]) * Q.u[0]) / R;
+return { x: d(P.o[0] + P.u[0] * S), z: d(P.o[2] + P.u[2] * S) };
+}
+function r(P, Q) {
+var R = Q ? 0 : 35 * Math.PI / 180, S = Q ? 0 : 28 * Math.PI / 180, T = Math.max(P.L, P.H * 1.6) * 1.15 + 0.8;
+var U = Math.cos(R), V = Math.sin(R), W = P.n[0] * U + P.u[0] * V, X = P.n[2] * U + P.u[2] * V, Y = Math.cos(S);
+var Z = [d(P.o[0]), d(P.yb + P.H * 0.45), d(P.o[2])];
+return { pos: [d(Z[0] + W * Y * T), d(Z[1] + Math.sin(S) * T), d(Z[2] + X * Y * T)], alvo: Z, up: [0, 1, 0], fov: 40 };
+}
+function s(P, Q) {
+var R = [], S = {};
+b(P && P.caixas).forEach(function (T) {
+if (String(T.id) === Q.id) return;
+if (T.tipo === "parede") { var U = (c(T.cx, 0) - Q.o[0]) * Q.n[0] + (c(T.cz, 0) - Q.o[2]) * Q.n[2]; if (U > 0.3) { R.push(String(T.id)); S[T.id] = 1; } }
+else if (/^(laje|cobertura|telhado|forro)/.test(String(T.tipo)) && c(T.cy, 0) > Q.yb + 1) R.push(String(T.id));
+});
+b(P && P.familias).forEach(function (T) { var U = T.paredeId != null ? T.paredeId : T.host; if (U != null && S[U]) R.push(String(T.id)); });
+return R;
+}
+var t = 0.35;
+function u(P, Q, R) {
+var S = false, T, U;
+for (T = 0, U = P.length - 1; T < P.length; U = T++) {
+var V = P[T], W = P[U], X = W.x - V.x, Y = W.z - V.z, Z = X * X + Y * Y, _ = Z > 0 ? Math.max(0, Math.min(1, ((Q - V.x) * X + (R - V.z) * Y) / Z)) : 0;
+var $ = V.x + X * _ - Q, aa = V.z + Y * _ - R;
+if ($ * $ + aa * aa <= t * t) return true;
+if ((V.z > R) !== (W.z > R) && Q < (W.x - V.x) * (R - V.z) / (W.z - V.z) + V.x) S = !S;
+}
+return S;
+}
+function v(P, Q, R) {
+R = R || {};
+var S = { fora: [], quase: [], louca: [] }, T = R.amb && R.amb.calc ? b(R.amb.calc.contorno) : [], U = T.length >= 3, V = {};
+b(R.fora).forEach(function (ba) { V[String(ba)] = 1; });
+var W = Q.yb - 0.5, X = Q.yb + Math.max(Q.H, 2.4) + 0.3;
+var Y = function (ba) { return !isFinite(ba) || (ba >= W && ba <= X); };
+var Z = function (ba, ca) { if (!V[ca]) ba.push(ca); };
+var _ = function (ba) { if (U || !V[ba]) S.quase.push(ba); };
+b(P && P.caixas).forEach(function (ba) {
+var ca = String(ba.id); if (ca === Q.id) return;
+if (ba.tipo === "parede") {
+if (U) {
+var da = h(ba), ea = c(ba.comprimento, 0), fa = Math.max(1, Math.ceil(ea / 0.25)), ga, ha = 0;
+for (ga = 0; ga <= fa; ga++) { var ia = -ea / 2 + ea * ga / fa; if (u(T, c(ba.cx, 0) + da.u[0] * ia, c(ba.cz, 0) + da.u[2] * ia)) ha++; }
+if (!Y(c(ba.cy, 1.4)) || (ha / (fa + 1) < 0.4 && ha * ea / fa < 1)) { Z(S.fora, ca); return; }
+}
+_(ca);
+} else if (U && (!u(T, c(ba.cx, 0), c(ba.cz, 0)) || !Y(c(ba.cy, 1)))) Z(S.fora, ca);
+});
+b(P && P.familias).forEach(function (ba) {
+var ca = String(ba.id), da = !U || (u(T, c(ba.x, 0), c(ba.z, 0)) && Y(c(ba.y, Q.yb)));
+if (!da) Z(S.fora, ca);
+else if (R.ehLouca && R.ehLouca(ba)) Z(S.louca, ca);
+});
+if (U) {
+var $ = (P && P.instalacoes) || {};
+var aa = function (ba) { return ba && u(T, ba.x, ba.z) && Y(ba.y); };
+b($.trechos).forEach(function (ba) { if (!aa(ba.p1) && !aa(ba.p2)) Z(S.fora, String(ba.id)); });
+b($.pecas).forEach(function (ba) { if (!u(T, c(ba.x, 0), c(ba.z, 0)) || !Y(c(ba.y, Q.yb))) Z(S.fora, String(ba.id)); });
+}
+b(R.elems).forEach(function (ba) {
+if (ba.uid === Q.id) return;
+var ca = (ba.min[0] + ba.max[0]) / 2, da = (ba.min[2] + ba.max[2]) / 2, ea = /^IFC(WALL|CURTAINWALL)/.test(ba.tipo);
+if (U) {
+var fa = Math.min.apply(null, T.map(function (ka) { return ka.x; })) - t, ga = Math.max.apply(null, T.map(function (ka) { return ka.x; })) + t;
+var ha = Math.min.apply(null, T.map(function (ka) { return ka.z; })) - t, ia = Math.max.apply(null, T.map(function (ka) { return ka.z; })) + t;
+var ja = ea ? (ba.max[0] < fa || ba.min[0] > ga || ba.max[2] < ha || ba.min[2] > ia) : !u(T, ca, da);
+if (ja || ba.min[1] > X || ba.max[1] < W) { Z(S.fora, ba.uid); return; }
+}
+if (ea) _(ba.uid);
+else if (/^IFCSANITARY/.test(ba.tipo)) Z(S.louca, ba.uid);
+});
+return S;
+}
+function w(P) {
+var Q = String(P || "").toLowerCase().split(/\s+/); if (!Q[0]) return "";
+if (/^(caixa|ponto|máquina|aquecedor)$/.test(Q[0]) && Q[1]) return Q.slice(0, Q[1] === "de" && Q[2] ? 3 : 2).join(" ");
+return Q[0];
+}
+function x(P, Q) {
+var R = b(P).slice().sort(function (T, U) { return T.h - U.h; }), S = [];
+R.forEach(function (T) {
+var U = S[S.length - 1];
+if (U && Math.abs(T.y - U.ult) < Q) { U.hs.push(T.h); U.ult = T.y; }
+else S.push(U = { x: T.x, y0: T.y, ult: T.y, hs: [T.h], nomes: [] });
+b(T.nomes).forEach(function (V) { if (V && U.nomes.indexOf(V) < 0) U.nomes.push(V); });
+});
+return S.map(function (T) {
+return { x: T.x, y: (T.y0 + T.ult) / 2, txt: (T.nomes.length ? T.nomes.join(", ") : "ponto") + " " + T.hs.map(e).join(" / ") };
+});
+}
+function y(P, Q) {
+if (!Q) return P;
+return P.filter(function (R) {
+var S = String(R[2]).length * 6.4, T = R[3] === "end" ? R[0] - S : R[0];
+return T + S < Q.left - 2 || T > Q.right + 2 || R[1] + 3 < Q.top - 2 || R[1] - 10 > Q.bottom + 2;
+});
+}
+function z(P) {
+var Q = null; try { Q = a.FamiliaUI && a.FamiliaUI.biblioteca ? a.FamiliaUI.biblioteca() : null; } catch (T) {}
+var R = {}, S = {}; b(Q).forEach(function (T) { if (T && T.id) R[T.id] = T.nome; });
+b(P && P.familias).forEach(function (T) { if (R[T.famId]) S[T.id] = w(R[T.famId]); });
+return S;
+}
+var A = null;
+function B() { return a.BIM || null; }
+function C() { return a.BimInstUI || null; }
+function D(P) { try { var Q = C() && C()._ctx(); if (Q && Q.hint) Q.hint(P); } catch (R) {} try { if (a.BimShell && a.BimShell.status) a.BimShell.status(P); } catch (R) {} }
+function E(P) { try { if (a.UI && a.UI.toast) a.UI.toast(P, "aviso"); } catch (Q) {} }
+function F() { try { return C() && C()._ctx(); } catch (P) { return null; } }
+function G() { var P = F(); return (P && P.edit && P.edit.estado) || (B() && B().editarEstado && B().editarEstado().estado) || { caixas: [], familias: [] }; }
+function H() { var P = F(); return P && P.edit && P.edit.p1 ? P.edit.p1 : null; }
+function I(P) {
+if (!A || !A.pl || A.pl.tipo !== "parede" || !B()) return;
+var Q = G(), R = B().elementosRef ? B().elementosRef() : [], S = a.HidKit, T = null;
+try { if (S && S._int && S._int.ambienteDe) T = S._int.ambienteDe(Q, { x: A.pl.o[0] + A.pl.n[0] * 0.3, y: A.pl.yb + 0.5, z: A.pl.o[2] + A.pl.n[2] * 0.3 }); } catch (X) { T = null; }
+var U = s(Q, A.pl).concat(k(R, A.pl));
+var V = v(Q, A.pl, { amb: T, elems: R, fora: U, ehLouca: function (X) { try { return !!(S && S.tipoDaFamilia(X.famId, X.tipoId)); } catch (Y) { return false; } } });
+var W = {}; V.quase.forEach(function (X) { W[X] = 1; });
+A.ignora = U.concat(V.fora);
+A.fora = U.filter(function (X) { return !W[String(X)]; }).concat(V.fora); A.iso = { comodo: T ? (T.nome || String(T.id)) : null, fora: V.fora, quase: V.quase, louca: V.louca };
+B().paredeVista(A.fora, A.pl.id, { quase: V.quase, contorno: V.louca });
+A.versao = B().versaoCena ? B().versaoCena() : 0;
+if (!P) B().irCamera(r(A.pl, A.frente));
+}
+function J(P, Q, R) {
+var S = p(G(), Q, R), T = B() && B().faceNoRaio && P && isFinite(P.clientX) ? B().faceNoRaio(P.clientX, P.clientY) : null;
+if (T && T.uid != null && R && R.indexOf(T.uid) >= 0) T = null;
+if (T && !T.recusa && (!S || T.t < S.t - 0.02)) return { id: T.uid, p: T.p, t: T.t, f: T };
+if (S) return { id: String(S.c.id), p: S.p, t: S.t, c: S.c };
+return T ? { recusa: true, t: T.t } : null;
+}
+function K(P, Q) {
+var R = C().cfg;
+if (P.c) return i(P.c, P.p, Q, R && R.dn, C().EMBUTIR);
+return j(P.f, B().pisoSob ? B().pisoSob(P.p.y, P.f.y0) : P.f.y0, R && R.dn, C().EMBUTIR);
+}
+function L() { var P = B().cameraAtual(); return P && P.pos ? { x: P.pos[0], y: P.pos[1], z: P.pos[2] } : null; }
+function M(P, Q) {
+var R = F(), S = K(P, L()); if (!S) return false;
+A.pl = S; A.parede = S; I(Q);
+D(f + ": parede " + (S.ref ? "do modelo aberto " : "") + "escolhida (" + e(S.L) + " m, eixo a " + e(S.prof * 100) + " cm da face" + (S.ref ? "; espessura não conhecida" : "") + "). " + (R && R.edit && R.edit.p1 ? "Siga o traço." : "Clique o 1º ponto.") +
+" Clique na parede vizinha para passar o canto · P = piso/teto · F = de frente/isométrico · Esc sai." + (A.iso && A.iso.comodo ? " Mostrando só o cômodo " + A.iso.comodo + "." : " Defina o ambiente (Arquitetura › Ambiente) para isolar o cômodo.") + (S.cabe ? "" : " ATENÇÃO: este diâmetro não cabe embutido nesta parede."));
+if (!S.cabe) E("O diâmetro escolhido não cabe embutido nesta parede de " + e(S.esp * 100) + " cm.");
+return true;
+}
+function N(P, Q, R) {
+if (!A || !A.pl) return null;
+var S = C(), T = H(), U = null;
+try { var V = a.HidSelecaoUI; U = V && V.encaixeDoClique && S.cfg ? V.encaixeDoClique(S.cfg.sistema) : null; } catch (aa) { U = null; }
+if (U && U.P && Math.abs((U.P.x - A.pl.o[0]) * A.pl.n[0] + (U.P.y - A.pl.o[1]) * A.pl.n[1] + (U.P.z - A.pl.o[2]) * A.pl.n[2]) <= 0.25) return { p: { x: U.P.x, y: U.P.y, z: U.P.z }, alvo: true };
+var W = n(A.pl, Q); if (!W) return null;
+if (T) {
+var X = S.travaCorte ? S.travaCorte() : null, Y;
+if (A.pl.tipo === "piso") Y = { tipo: "horizontal", p: S.travar ? (function () { var aa = P && P.altKey ? W : S.travar(T, W, !!(P && P.shiftKey)); return { x: aa.x, y: T.y, z: aa.z }; })() : { x: W.x, y: T.y, z: W.z } };
+else Y = S.pontoCorte(T, W, !!(P && P.altKey), X);
+Y = S.alinharCorte(T, Y, P, { desenhar: !!R });
+return { p: Y.p, alvo: false };
+}
+var Z = a.HidGuias;
+if (Z && A.pl.tipo === "parede" && !Z.suspenso(P)) {
+var _ = S._refsGuias(F()), $ = _ ? Z.cota(W.y, _, S.tolGuia(W, W.y)) : null;
+if ($) { W.y = d($.y); if (R) Z.desenhar([{ a: $.anc, b: { x: W.x, y: $.y, z: W.z }, tipo: "cota", rotulo: $.rotulo }], $.y, function () { return !!A; }); }
+else if (R) Z.limpar();
+}
+return { p: W, alvo: false };
+}
+var O = {
+planoFace: j, isolar: v, escondidasRef: k, NAO_E_PAREDE: l,
+nomeCurto: w, juntarRotulos: x, foraDaCaixa: y, profundidade: g, plano: i, deitado: m, noRaio: n, naFace: o, canto: q, camera: r, escondidas: s, paredeNoRaio: p,
+ativo: function () { return !!A; },
+plano3d: function () { return A && A.pl; },
+isolado: function () { return (A && A.iso) || null; },
+ligar: function () {
+var P = B(), Q = a.BimShell; if (!P || !P.paredeVista || !C()) return false;
+if (A) { O.sair(); return true; }
+if (!b(G().caixas).some(function (T) { return T.tipo === "parede"; }) && !(P.temModeloAberto && P.temModeloAberto())) { E("Não há parede no modelo. Lance as paredes em Arquitetura › Parede ou abra um modelo IFC."); return false; }
+try { if (a.Gestao && a.Gestao._bimVxAtivar) a.Gestao._bimVxAtivar("3d"); } catch (T) {}
+try { Q.executar("tubo"); } catch (T) {}
+var R = P.cameraAtual ? P.cameraAtual() : null;
+A = { pl: null, parede: null, frente: false, camAntes: R, ultima: null, el: null, raf: null, sig: "", xy: null };
+setTimeout(function () { if (A && !A.pl) D(f + ": clique na face da parede onde o tubo vai passar. Esc sai."); }, 400);
+if (typeof requestAnimationFrame === "function") { var S = function () { if (!A) return; O._quadro(); A.raf = requestAnimationFrame(S); }; A.raf = requestAnimationFrame(S); }
+return true;
+},
+sair: function () {
+if (!A) return false;
+var P = A; A = null;
+if (P.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(P.raf);
+if (P.el && P.el.parentNode) P.el.parentNode.removeChild(P.el);
+if (a.HidGuias) a.HidGuias.limpar();
+try { B().paredeVista(null); if (P.camAntes) B().irCamera(P.camAntes); } catch (Q) {}
+D("Saiu de Modelar na parede: a vista voltou como estava.");
+return true;
+},
+clique: function (P, Q) {
+if (!A) return null;
+var R = J(P, Q, A.pl ? A.ignora : null), S = R && !R.recusa;
+if (!A.pl) { if (!S || !M(R, false)) { D(l); E(l); } return false; }
+var T = n(A.pl, Q), U = T ? Math.sqrt(Math.pow(T.x - Q.o.x, 2) + Math.pow(T.y - Q.o.y, 2) + Math.pow(T.z - Q.o.z, 2)) : Infinity;
+if (S && A.pl.tipo === "parede" && R.id !== A.pl.id && (!T || R.t < U - 0.02 || o(A.pl, T).fora)) {
+var V = K(R, L()), W = V ? q(A.pl, V) : null, X = H();
+var Y = W && X ? Math.abs(o(A.pl, { x: W.x, y: X.y, z: W.z }).canto) < 0.6 : false;
+if (V && (!X || Y)) {
+M(R, !!X);
+if (X && W && Math.sqrt(Math.pow(W.x - X.x, 2) + Math.pow(W.z - X.z, 2)) > 0.05) { D(f + ": canto — o trecho foi até ele e o traço segue na outra parede."); return { p: { x: W.x, y: X.y, z: W.z }, alvo: false, canto: true }; }
+return false;
+}
+}
+var Z = N(P, Q, false); if (!Z) { D(f + ": a vista está de lado para a parede. Gire um pouco (F volta à frente)."); return false; }
+return Z;
+},
+mover: function (P, Q) {
+if (!A || !A.pl) return null;
+A.xy = { x: P.clientX, y: P.clientY };
+var R = N(P, Q, true); if (!R) return null;
+A.ultima = { p: R.p, p1: H() };
+return R.p;
+},
+direcao: function () {
+var P = H(), Q = A && A.ultima; if (!P || !Q) return null;
+var R = Q.p.x - P.x, S = Q.p.y - P.y, T = Q.p.z - P.z, U = Math.sqrt(R * R + S * S + T * T);
+return U > 1e-4 ? { x: R / U, y: S / U, z: T / U } : null;
+},
+piso: function () {
+if (!A || !A.pl) return false;
+if (A.pl.tipo === "piso") { A.pl = A.parede; D(f + ": de volta à parede."); return true; }
+var P = H(); if (!P) { D(f + ": clique um ponto antes de seguir pelo piso ou pelo teto."); return false; }
+A.pl = m(P.y, A.parede.yb);
+D(f + ": deitado a " + e(P.y - A.parede.yb) + " m do pé da parede (90° e 45°). P volta à parede.");
+return true;
+},
+frente: function () { if (!A || !A.parede) return false; A.frente = !A.frente; B().irCamera(r(A.parede, A.frente)); return true; },
+_quadro: function () {
+if (!A || typeof document === "undefined") return;
+var P = F();
+if (!P || !P.edit || P.edit.sub !== "inst") { if (A.pl) O.sair(); return; }
+if (A.pl && A.pl.tipo === "parede" && B().versaoCena && B().versaoCena() !== A.versao) I(true);
+var Q = A.pl, R = a.BimInstCon, S = R && R._projetor ? R._projetor() : null; if (!Q || !S) { if (A.el) A.el.style.display = "none"; return; }
+var T = "http://www.w3.org/2000/svg", U = [], V = [];
+if (!A.el) { A.el = document.createElementNS(T, "svg"); A.el.setAttribute("class", "hid-parede"); A.el.setAttribute("aria-hidden", "true"); A.el.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:37;pointer-events:none"; document.body.appendChild(A.el); }
+A.el.style.display = "";
+var W = A.parede, X = W.u[0], Y = W.u[2], Z = W.o[0] - X * W.L / 2, _ = W.o[2] - Y * W.L / 2;
+var $ = function (ma, na) { return S({ x: Z + X * ma, y: W.yb + na, z: _ + Y * ma }); };
+var aa = function (ma, na, oa) { if (ma && na && !ma.atras && !na.atras) U.push([Math.round(ma.x), Math.round(ma.y), Math.round(na.x), Math.round(na.y), oa]); };
+var ba, ca;
+for (ba = 0; ba <= W.L + 1e-6; ba += 0.5) aa($(ba, 0), $(ba, W.H), "g");
+for (ca = 0; ca <= W.H + 1e-6; ca += 0.5) { aa($(0, ca), $(W.L, ca), "g"); var da = $(0, ca); if (da && !da.atras && ca > 0) V.push([Math.round(da.x) - 4, Math.round(da.y) + 3, e(ca), "end"]); }
+var ea = C()._refsGuias(P), fa = {}, ga = [];
+if (A.nomesDe !== ea) { A.nomesDe = ea; A.nomes = z(G()); }
+b(ea && ea.cotas).forEach(function (ma) {
+if (ma.prio !== 0) return; var na = ma.y - W.yb, oa = Math.round(na * 100); if (na < 0 || na > W.H) return;
+if (!fa[oa]) { var pa = $(W.L, na); aa($(0, na), pa, "m"); fa[oa] = { x: pa && !pa.atras ? Math.round(pa.x) + 6 : null, y: pa ? Math.round(pa.y) : 0, h: na, nomes: [] }; if (fa[oa].x !== null) ga.push(fa[oa]); }
+var qa = ma.inst != null ? A.nomes[ma.inst] : ""; if (qa && fa[oa].nomes.indexOf(qa) < 0) fa[oa].nomes.push(qa);
+});
+x(ga, 14).forEach(function (ma) { V.push([ma.x, Math.round(ma.y) + 3, ma.txt, "start"]); });
+var ha = document.querySelector('input[data-edd="inp"]'), ia = ha && ha.parentNode && ha.parentNode.offsetParent ? ha.parentNode.getBoundingClientRect() : null;
+V = y(V, ia);
+var ja = function () {
+var ma = A.ultima && A.xy ? o(W, A.ultima.p) : null;
+if (!ma) { if (A.cota) A.cota.style.display = "none"; return; }
+if (!A.cota) { A.cota = document.createElementNS(T, "text"); var na = { "class": "hp-cota", fill: "#21445f", stroke: "#fff", "stroke-width": 3, "paint-order": "stroke", "font-size": 11, "font-family": "sans-serif" }; Object.keys(na).forEach(function (pa) { A.cota.setAttribute(pa, na[pa]); }); A.el.appendChild(A.cota); }
+var oa = "altura " + e(A.ultima.p.y - W.yb) + " m" + (ma.fora ? "" : " · " + e(ma.canto) + " m do canto");
+A.cota.style.display = ""; A.cota.setAttribute("x", A.xy.x + 16); A.cota.setAttribute("y", A.xy.y - 14); if (A.cota.textContent !== oa) A.cota.textContent = oa;
+};
+var ka = JSON.stringify([U, V, Q.tipo]); if (ka === A.sig) { ja(); return; } A.sig = ka;
+while (A.el.firstChild) A.el.removeChild(A.el.firstChild);
+A.cota = null;
+var la = function (ma, na, oa) { var pa = document.createElementNS(T, ma); Object.keys(na).forEach(function (qa) { pa.setAttribute(qa, na[qa]); }); if (oa != null) pa.textContent = oa; A.el.appendChild(pa); };
+U.forEach(function (ma) { la("line", { x1: ma[0], y1: ma[1], x2: ma[2], y2: ma[3], stroke: ma[4] === "m" ? "#d6007e" : "#5b7c99", "stroke-width": ma[4] === "m" ? 1 : 0.7, "stroke-opacity": ma[4] === "m" ? 0.7 : 0.35, "stroke-dasharray": ma[4] === "m" ? "5 4" : "", "class": ma[4] === "m" ? "hp-ponto" : "hp-grade" }); });
+V.forEach(function (ma) { la("text", { x: ma[0], y: ma[1], fill: "#21445f", stroke: "#fff", "stroke-width": 3, "paint-order": "stroke", "font-size": 11, "font-family": "sans-serif", "text-anchor": ma[3] }, ma[2]); });
+ja();
+},
+_tecla: function (P) {
+if (!A || P.ctrlKey || P.metaKey || P.altKey) return;
+var Q = P.target || {}; if (/^(INPUT|TEXTAREA|SELECT)$/.test(Q.tagName || "") || Q.isContentEditable || (typeof document !== "undefined" && document.getElementById("modal-bg"))) return;
+var R = String(P.key || "").toLowerCase();
+if (R === "escape") { if (!H()) O.sair(); return; }
+if (R === "p" && O.piso()) { P.preventDefault(); P.stopImmediatePropagation(); return; }
+if (R === "f" && O.frente()) { P.preventDefault(); P.stopImmediatePropagation(); }
+},
+registrar: function (P, Q) {
+Q = Q || a.BimRibbon; if (!Q || !P) return false;
+var R = "hid-parede";
+if (!(Q.comando && Q.comando(R))) try {
+Q.acrescentar("instalacoes", "Instalações", "Hidrossanitário", [
+{ id: R, rotulo: "Modelar na\nparede", icone: "cubo", grande: true,
+dica: "Modela o tubo direto na parede, vendo em 3D: clique na face da parede e ela vira o plano de trabalho, na profundidade em que o tubo fica embutido. Vertical, horizontal e 45°; clique na parede vizinha para passar o canto; P segue pelo piso ou pelo teto; F alterna de frente e isométrico; dá para digitar o comprimento. Esc sai e devolve a vista como estava." }
+]);
+} catch (T) {}
+P[R] = function () { return O.ligar(); };
+try { var S = a.BimDisciplinas; if (S && S.declarar) S.declarar([R], "hidraulica"); } catch (T) {}
+return true;
+},
+_registrarTarde: function () {
+try {
+var P = a.BimRibbon, Q = a.BimCmd; if (!P || !Q || !P.aba || !P.aba("instalacoes") || (P.comando && P.comando("hid-parede"))) return false;
+var R = {}; O.registrar(R, P); Q.registrar(R);
+var S = a.BimShell; if (S && S.pintarFita && S._raiz) S.pintarFita();
+return true;
+} catch (T) { return false; }
+}
+};
+(function P() {
+var Q = a.HidKitUI; if (!Q || Q._hidParedeEmbrulho) return;
+Q._hidParedeEmbrulho = true;
+var R = Q.registrar;
+if (typeof R === "function") Q.registrar = function (S, T) { var U = R.apply(this, arguments); try { O.registrar(S, T); } catch (V) {} return U; };
+})();
+a.HidParede = O;
+if (typeof window !== "undefined" && window.addEventListener && a.document) { window.addEventListener("keydown", O._tecla, true); a.setTimeout(function () { O._registrarTarde(); }, 0); }
+if (typeof module !== "undefined" && module.exports) module.exports = O;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

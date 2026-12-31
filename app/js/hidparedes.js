@@ -1,159 +1,128 @@
-/* OrçaPRO — hidparedes.js: A PAREDE DAS PRANCHAS DO HIDRO, com a quina fechada e o vão aberto.
- *
- * ⚠ PEDIDO DO ROGÉRIO (29/12/2026, repetido): "todas as paredes têm que se encaixar e ficar abertas, não tem que ficar passando nada para o lado; é como fazer as linhas no AutoCAD e depois
- * vir com o trim". Roteiro do defeito: com a foto do modelo por baixo, cada desenho da prancha riscava a parede por conta própria. A planta do ambiente e a da caixa d'água punham um retângulo
- * por parede e um por pilar (as linhas se cruzavam na quina e em todo T); a planta geral juntava os retângulos, mas sem levar a ponta até a face de fora da outra parede (o canto ficava com um
- * dente) e somava o pilar embutido, que sai 2 a 5 cm da parede (outro dente). No isométrico as duas paredes do fundo eram dois prismas atravessados na quina.
- * Agora há UM lugar que dá a linha da parede, para todos: a ponta vai até a face da outra (ArqDesenho.emendarParedes), a parede abre no vão (cortarParedesNosVaos), o pilar que está dentro da
- * parede some no contorno, e só sai a linha de fora da união. Na borda do recorte a parede fica ABERTA (sem o traço que a fechava).
- */
-(function (global) {
-  "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function num(v, d) { v = +v; return isFinite(v) ? v : d; }
-  function dep(nome, caminho) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(caminho); } catch (e) { return null; } } return null; }
-  function ARQD() { return dep("ArqDesenho", "./arqdesenho.js"); }
-  var K = {
-    pilarEmbutido: 0.06,   /* m que o pilar pode sair da parede e ainda contar como embutido nela (o reboco cobre); acima disso é ressalto de verdade e o contorno mostra */
-    juntaIso: 0.35,        /* m de folga entre a ponta de uma parede do fundo e a face da outra, no isométrico, para as duas fecharem a quina */
-    capaIso: 0.05,         /* m de parede que sobra depois do tubo, na ponta que andou para cobri-lo */
-    emendaIso: 0.05        /* m entre dois pedaços da mesma parede (vão, fase) que o isométrico lê como uma só */
-  };
-
-  function dentro(q, p) {
-    var d = false;
-    for (var i = 0, j = p.length - 1; i < p.length; j = i++) {
-      var a = p[i], b = p[j];
-      if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) d = !d;
-    }
-    return d;
-  }
-  function distSeg(q, a, b) {
-    var dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz, t = L2 > 0 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L2)) : 0, x = q[0] - a[0] - dx * t, z = q[1] - a[1] - dz * t;
-    return Math.sqrt(x * x + z * z);
-  }
-  function distPol(q, p) { if (dentro(q, p)) return 0; var m = Infinity; for (var i = 0; i < p.length; i++) m = Math.min(m, distSeg(q, p[i], p[(i + 1) % p.length])); return m; }
-
-  /* o pilar está DENTRO da parede? Cada ponto do contorno dele (e o centro) fica na parede ou a menos de K.pilarEmbutido dela. Pilar que fecha um buraco entre duas paredes não é embutido:
-     sem ele a parede ficaria aberta no meio */
-  function embutido(pts, paredes) {
-    var P = arr(pts), L = arr(paredes); if (P.length < 3 || !L.length) return false;
-    var am = [], cx = 0, cz = 0;
-    P.forEach(function (a, i) { var b = P[(i + 1) % P.length]; cx += a[0] / P.length; cz += a[1] / P.length; [0, 0.25, 0.5, 0.75].forEach(function (t) { am.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }); });
-    am.push([cx, cz]);
-    return am.every(function (q, k) { var lim = k === am.length - 1 ? 1e-6 : K.pilarEmbutido; return L.some(function (w) { return distPol(q, w.pts) <= lim; }); });
-  }
-
-  /* os polígonos de parede prontos para a linha: { polys, cortados } em metros. `vaos` é opcional. A emenda vem ANTES do recorte: a parede cortada pela borda não tem mais ponta para emendar */
-  function poligonos(paredes, pilares, vaos, rec, clip) {
-    var A = ARQD(), L = arr(paredes).filter(function (w) { return w && arr(w.pts).length >= 3; }), cortados = [];
-    if (A && A.emendarParedes) L = A.emendarParedes(L);
-    var inteiras = L;
-    if (A && A.cortarParedesNosVaos && arr(vaos).length) L = A.cortarParedesNosVaos(L, vaos, cortados);
-    var pil = arr(pilares).filter(function (p) { return p && arr(p.pts).length >= 3 && !embutido(p.pts, inteiras); });
-    /* o pilar que sobra ao lado de um vão não tapa a abertura: o vão já saiu da parede e o pilar é outra peça */
-    var polys = [];
-    L.concat(pil).forEach(function (w) { var q = rec && clip ? clip(w.pts, rec) : w.pts; if (q && q.length >= 3) polys.push(q); });
-    return { polys: polys, cortados: cortados, pilaresEmbutidos: arr(pilares).length - pil.length };
-  }
-
-  /* A LINHA DE FORA da união (05/12/2026; veio do js/hidpranchas.js em 29/12): cada aresta é partida onde cruza outra parede e só o pedaço que separa dentro de fora é desenhado.
-     Aresta sobre a borda do recorte não sai: a parede cortada pela ampliação fica aberta */
-  function contornoUniao(polys, rec) {
-    var P = arr(polys).filter(function (p) { return p && p.length >= 3; }), out = [], E = 1e-9, vistosS = {};
-    var bb = P.map(function (p) { var xs = p.map(function (q) { return q[0]; }), zs = p.map(function (q) { return q[1]; }); return [Math.min.apply(null, xs), Math.min.apply(null, zs), Math.max.apply(null, xs), Math.max.apply(null, zs)]; });
-    function dentro(q, p) { var d = false; for (var i = 0, j = p.length - 1; i < p.length; j = i++) { var a = p[i], b = p[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) d = !d; } return d; }
-    function naBorda(a, b) { if (!rec) return false; var t = 1e-6; return (Math.abs(a[0] - rec.x0) < t && Math.abs(b[0] - rec.x0) < t) || (Math.abs(a[0] - rec.x1) < t && Math.abs(b[0] - rec.x1) < t) || (Math.abs(a[1] - rec.z0) < t && Math.abs(b[1] - rec.z0) < t) || (Math.abs(a[1] - rec.z1) < t && Math.abs(b[1] - rec.z1) < t); }
-    P.forEach(function (p, i) {
-      var viz = []; for (var j = 0; j < P.length; j++) if (j !== i && bb[j][0] <= bb[i][2] + E && bb[j][2] >= bb[i][0] - E && bb[j][1] <= bb[i][3] + E && bb[j][3] >= bb[i][1] - E) viz.push(j);
-      for (var k = 0; k < p.length; k++) {
-        var A = p[k], B = p[(k + 1) % p.length], dx = B[0] - A[0], dz = B[1] - A[1], ts = [0, 1];
-        if (dx * dx + dz * dz < 1e-12 || naBorda(A, B)) continue;
-        viz.forEach(function (j) { var q = P[j]; for (var m = 0; m < q.length; m++) { var C = q[m], D2 = q[(m + 1) % q.length], ex = D2[0] - C[0], ez = D2[1] - C[1], den = dx * ez - dz * ex; if (Math.abs(den) < 1e-12) continue; var t = ((C[0] - A[0]) * ez - (C[1] - A[1]) * ex) / den, u = ((C[0] - A[0]) * dz - (C[1] - A[1]) * dx) / den; if (t > E && t < 1 - E && u >= -E && u <= 1 + E) ts.push(t); } });
-        ts.sort(function (a, b) { return a - b; });
-        for (var r = 0; r + 1 < ts.length; r++) {
-          if (ts[r + 1] - ts[r] < 1e-7) continue;
-          var tm = (ts[r] + ts[r + 1]) / 2, M = [A[0] + dx * tm, A[1] + dz * tm], ln = Math.sqrt(dx * dx + dz * dz), eps = 1e-5, nx = -dz / ln * eps, nz = dx / ln * eps;
-          var naUniao = function (q) { return dentro(q, p) || viz.some(function (j) { return dentro(q, P[j]); }); };
-          if (naUniao([M[0] + nx, M[1] + nz]) === naUniao([M[0] - nx, M[1] - nz])) continue;   /* revisão 05/12: o ponto SOBRE a aresta de outra parede (face coincidente) caía "dentro" e as duas cópias sumiam */
-          var a0 = [A[0] + dx * ts[r], A[1] + dz * ts[r]], b0 = [A[0] + dx * ts[r + 1], A[1] + dz * ts[r + 1]], kS = [a0, b0].map(function (q) { return Math.round(q[0] * 1e4) + "," + Math.round(q[1] * 1e4); }).sort().join("|");
-          if (vistosS[kS]) continue; vistosS[kS] = 1;
-          out.push([a0, b0]);
-        }
-      }
-    });
-    return out;
-  }
-
-  /* a porta e a janela em poucos riscos, para a planta baixa no piso do isométrico: a janela em dois traços no vão, a porta com a folha aberta (o mesmo lado e a mesma mão da planta de
-     arquitetura, js/arqdesenho.js vaosPlanta) → [[[x, z], [x, z]]…] */
-  function riscosDosVaos(vaos, paredes) {
-    var por = {}, out = []; arr(paredes).forEach(function (w) { por[w.id] = w; });
-    arr(vaos).forEach(function (v) {
-      var w = por[v.parede]; if (!w || !(num(v.largura, 0) > 0)) return;
-      var th = num(v.rotY, num(w.rotY, 0)), cs = Math.cos(th), sn = Math.sin(th), h = v.largura / 2, e = num(w.espessura, 0.15) / 2;
-      function Q(a, b) { return [v.x + cs * a + sn * b, v.z - sn * a + cs * b]; }
-      if (v.tipo === "janela" || /correr/i.test(String(v.famId || ""))) { out.push([Q(-h, -e / 3), Q(h, -e / 3)], [Q(-h, e / 3), Q(h, e / 3)]); return; }
-      var lado = v.abreFora ? 1 : -1, sH = v.maoDireita ? 1 : -1; out.push([Q(sH * h, 0), Q(sH * h, lado * v.largura)]);
-    });
-    return out;
-  }
-
-  /* ------------------------------------------------------------ A QUINA DAS DUAS PAREDES DO ISOMÉTRICO
-     lista = [{ pl: [[x,z]×4], y0, y1, lado: "x0"|"x1"|"z0"|"z1"|null }] → a mesma lista com os pedaços da mesma parede juntos e a quina em MEIA-ESQUADRIA: o canto de fora de uma é o canto de
-     fora da outra, o de dentro também. `junta` = o lado do polígono que encosta na outra parede (não leva linha nem o creme da espessura: ali não há ponta). O polígono segue CONVEXO: o véu do
-     isométrico (js/bim.js facesDaParede) separa a face da frente da de trás pelo centro dele. */
-  function caixa(pl) { var xs = pl.map(function (q) { return q[0]; }), zs = pl.map(function (q) { return q[1]; }); return { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), z0: Math.min.apply(null, zs), z1: Math.max.apply(null, zs) }; }
-  function retangulo(w) { var b = caixa(w.pl); return w.pl.length === 4 && w.pl.every(function (q) { return (Math.abs(q[0] - b.x0) < 2e-3 || Math.abs(q[0] - b.x1) < 2e-3) && (Math.abs(q[1] - b.z0) < 2e-3 || Math.abs(q[1] - b.z1) < 2e-3); }); }
-  function copia(w, pl) { var o = {}; Object.keys(w).forEach(function (k) { o[k] = w[k]; }); o.pl = pl; return o; }
-  /* ⚠ o tubo que está DENTRO de uma parede, logo depois da ponta em que o isométrico cortou a parede do fundo (o encontro com a parede do cômodo ao lado), ficava solto no ar ao lado dela
-     (29/12/2026, a prumada AF-4 do Banho 2). A ponta anda até cobrir o tubo. tubos = [{ x, z, de }] em pé; naParede(x, z) = o ponto está dentro de alguma parede do modelo */
-  function cobrirTubos(lista, tubos, naParede) {
-    return arr(lista).map(function (w) {
-      if (!w || !w.lado || !retangulo(w)) return w;
-      var b = caixa(w.pl), eX = w.lado.charAt(0) === "x", a = eX ? "z0" : "x0", z = eX ? "z1" : "x1", n0 = eX ? b.x0 : b.z0, n1 = eX ? b.x1 : b.z1, mudou = false;
-      arr(tubos).forEach(function (t) {
-        var s = eX ? t.z : t.x, c = eX ? t.x : t.z, r = num(t.de, 0.05) / 2 + K.capaIso;
-        if (c < n0 - 0.02 || c > n1 + 0.02 || !naParede(t.x, t.z)) return;
-        if (s + r > b[z] && s - b[z] <= K.juntaIso) { b[z] = s + r; mudou = true; } else if (s - r < b[a] && b[a] - s <= K.juntaIso) { b[a] = s - r; mudou = true; }
-      });
-      return mudou ? copia(w, [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]]) : w;
-    });
-  }
-  /* o tubo em pé corre POR FORA da parede do fundo (o condutor pluvial na fachada)? Depois da face de fora, para quem está no cômodo */
-  function porFora(lista, x, z) { return arr(lista).some(function (w) { if (!w || !w.lado) return false; var b = caixa(w.pl); return w.lado === "x0" ? x < b.x0 : w.lado === "x1" ? x > b.x1 : w.lado === "z0" ? z < b.z0 : z > b.z1; }); }
-  function quinaIso(lista) {
-    var resto = [], por = {}, out = [];
-    arr(lista).forEach(function (w) { if (w && w.lado && retangulo(w)) (por[w.lado] = por[w.lado] || []).push({ w: w, b: caixa(w.pl) }); else if (w) resto.push(w); });
-    Object.keys(por).forEach(function (l) {   /* os pedaços alinhados da mesma parede viram um */
-      var eX = l.charAt(0) === "x", a = eX ? "z0" : "x0", z = eX ? "z1" : "x1", n0 = eX ? "x0" : "z0", n1 = eX ? "x1" : "z1", L = por[l].sort(function (p, q) { return p.b[a] - q.b[a]; }), J = [];
-      L.forEach(function (p) {
-        var u = J[J.length - 1];
-        if (u && p.b[a] - u.b[z] <= K.emendaIso && Math.abs(p.b[n0] - u.b[n0]) < 0.03 && Math.abs(p.b[n1] - u.b[n1]) < 0.03 && Math.abs(p.w.y0 - u.w.y0) < 0.02 && Math.abs(p.w.y1 - u.w.y1) < 0.02) { u.b[z] = Math.max(u.b[z], p.b[z]); return; }
-        J.push(p);
-      });
-      por[l] = J;
-    });
-    function pol(b) { return [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]]; }
-    var lx = por.x0 ? "x0" : por.x1 ? "x1" : null, lz = por.z0 ? "z0" : por.z1 ? "z1" : null, feitos = [];
-    if (lx && lz) {
-      /* de cada lado, o pedaço que chega mais perto da quina */
-      var X = null, Z = null, baixoZ = lz === "z0", baixoX = lx === "x0";
-      por[lx].forEach(function (p) { if (!X || (baixoZ ? p.b.z0 < X.b.z0 : p.b.z1 > X.b.z1)) X = p; });
-      por[lz].forEach(function (p) { if (!Z || (baixoX ? p.b.x0 < Z.b.x0 : p.b.x1 > Z.b.x1)) Z = p; });
-      var bx = X.b, bz = Z.b, fx = baixoX ? bx.x0 : bx.x1, dx = baixoX ? bx.x1 : bx.x0, fz = baixoZ ? bz.z0 : bz.z1, dz = baixoZ ? bz.z1 : bz.z0;   /* f = face de fora, d = face de dentro */
-      var fX = baixoZ ? bx.z0 - dz : dz - bx.z1, fZ = baixoX ? bz.x0 - dx : dx - bz.x1, sobraX = baixoZ ? bx.z1 - dz : dz - bx.z0, sobraZ = baixoX ? bz.x1 - dx : dx - bz.x0;
-      if (fX <= K.juntaIso && fZ <= K.juntaIso && sobraX > 0.05 && sobraZ > 0.05) {
-        var cX = baixoZ ? bx.z1 : bx.z0, cZ = baixoX ? bz.x1 : bz.x0;
-        var pX = copia(X.w, [[fx, fz], [dx, dz], [dx, cX], [fx, cX]]), pZ = copia(Z.w, [[fx, fz], [dx, dz], [cZ, dz], [cZ, fz]]);
-        pX.junta = pZ.junta = 0; feitos = [X, Z]; out.push(pX, pZ);
-      }
-    }
-    Object.keys(por).forEach(function (l) { por[l].forEach(function (p) { if (feitos.indexOf(p) < 0) out.push(copia(p.w, pol(p.b))); }); });
-    return resto.concat(out);
-  }
-
-  var HidParedes = { VERSAO: 1, K: K, embutido: embutido, poligonos: poligonos, contornoUniao: contornoUniao, riscosDosVaos: riscosDosVaos, quinaIso: quinaIso, cobrirTubos: cobrirTubos, porFora: porFora, dentro: dentro, distPol: distPol };
-  global.HidParedes = HidParedes;
-  if (typeof module !== "undefined" && module.exports) module.exports = HidParedes;
+/*RA:ae7619776ade92f61d863d64dd472b74:cacb9ee98735452b749926fb2219c92e*/
+(function (a) {
+"use strict";
+function b(u) { return Array.isArray(u) ? u : []; }
+function c(u, v) { u = +u; return isFinite(u) ? u : v; }
+function d(u, v) { if (a[u]) return a[u]; if (typeof require === "function") { try { return require(v); } catch (w) { return null; } } return null; }
+function e() { return d("ArqDesenho", "./arqdesenho.js"); }
+var f = {
+pilarEmbutido: 0.06,
+juntaIso: 0.35,
+capaIso: 0.05,
+emendaIso: 0.05
+};
+function g(u, v) {
+var w = false;
+for (var x = 0, y = v.length - 1; x < v.length; y = x++) {
+var z = v[x], A = v[y];
+if ((z[1] > u[1]) !== (A[1] > u[1]) && u[0] < (A[0] - z[0]) * (u[1] - z[1]) / (A[1] - z[1]) + z[0]) w = !w;
+}
+return w;
+}
+function h(u, v, w) {
+var x = w[0] - v[0], y = w[1] - v[1], z = x * x + y * y, A = z > 0 ? Math.max(0, Math.min(1, ((u[0] - v[0]) * x + (u[1] - v[1]) * y) / z)) : 0, B = u[0] - v[0] - x * A, C = u[1] - v[1] - y * A;
+return Math.sqrt(B * B + C * C);
+}
+function i(u, v) { if (g(u, v)) return 0; var w = Infinity; for (var x = 0; x < v.length; x++) w = Math.min(w, h(u, v[x], v[(x + 1) % v.length])); return w; }
+function j(u, v) {
+var w = b(u), x = b(v); if (w.length < 3 || !x.length) return false;
+var y = [], z = 0, A = 0;
+w.forEach(function (B, C) { var D = w[(C + 1) % w.length]; z += B[0] / w.length; A += B[1] / w.length; [0, 0.25, 0.5, 0.75].forEach(function (E) { y.push([B[0] + (D[0] - B[0]) * E, B[1] + (D[1] - B[1]) * E]); }); });
+y.push([z, A]);
+return y.every(function (B, C) { var D = C === y.length - 1 ? 1e-6 : f.pilarEmbutido; return x.some(function (E) { return i(B, E.pts) <= D; }); });
+}
+function k(u, v, w, x, y) {
+var z = e(), A = b(u).filter(function (F) { return F && b(F.pts).length >= 3; }), B = [];
+if (z && z.emendarParedes) A = z.emendarParedes(A);
+var C = A;
+if (z && z.cortarParedesNosVaos && b(w).length) A = z.cortarParedesNosVaos(A, w, B);
+var D = b(v).filter(function (F) { return F && b(F.pts).length >= 3 && !j(F.pts, C); });
+var E = [];
+A.concat(D).forEach(function (F) { var G = x && y ? y(F.pts, x) : F.pts; if (G && G.length >= 3) E.push(G); });
+return { polys: E, cortados: B, pilaresEmbutidos: b(v).length - D.length };
+}
+function l(u, v) {
+var w = b(u).filter(function (D) { return D && D.length >= 3; }), x = [], y = 1e-9, z = {};
+var A = w.map(function (D) { var E = D.map(function (G) { return G[0]; }), F = D.map(function (G) { return G[1]; }); return [Math.min.apply(null, E), Math.min.apply(null, F), Math.max.apply(null, E), Math.max.apply(null, F)]; });
+function B(D, E) { var F = false; for (var G = 0, H = E.length - 1; G < E.length; H = G++) { var I = E[G], J = E[H]; if ((I[1] > D[1]) !== (J[1] > D[1]) && D[0] < (J[0] - I[0]) * (D[1] - I[1]) / (J[1] - I[1]) + I[0]) F = !F; } return F; }
+function C(D, E) { if (!v) return false; var F = 1e-6; return (Math.abs(D[0] - v.x0) < F && Math.abs(E[0] - v.x0) < F) || (Math.abs(D[0] - v.x1) < F && Math.abs(E[0] - v.x1) < F) || (Math.abs(D[1] - v.z0) < F && Math.abs(E[1] - v.z0) < F) || (Math.abs(D[1] - v.z1) < F && Math.abs(E[1] - v.z1) < F); }
+w.forEach(function (D, E) {
+var F = []; for (var G = 0; G < w.length; G++) if (G !== E && A[G][0] <= A[E][2] + y && A[G][2] >= A[E][0] - y && A[G][1] <= A[E][3] + y && A[G][3] >= A[E][1] - y) F.push(G);
+for (var H = 0; H < D.length; H++) {
+var I = D[H], J = D[(H + 1) % D.length], K = J[0] - I[0], L = J[1] - I[1], M = [0, 1];
+if (K * K + L * L < 1e-12 || C(I, J)) continue;
+F.forEach(function (Y) { var Z = w[Y]; for (var _ = 0; _ < Z.length; _++) { var $ = Z[_], aa = Z[(_ + 1) % Z.length], ba = aa[0] - $[0], ca = aa[1] - $[1], da = K * ca - L * ba; if (Math.abs(da) < 1e-12) continue; var ea = (($[0] - I[0]) * ca - ($[1] - I[1]) * ba) / da, fa = (($[0] - I[0]) * L - ($[1] - I[1]) * K) / da; if (ea > y && ea < 1 - y && fa >= -y && fa <= 1 + y) M.push(ea); } });
+M.sort(function (Y, Z) { return Y - Z; });
+for (var N = 0; N + 1 < M.length; N++) {
+if (M[N + 1] - M[N] < 1e-7) continue;
+var O = (M[N] + M[N + 1]) / 2, P = [I[0] + K * O, I[1] + L * O], Q = Math.sqrt(K * K + L * L), R = 1e-5, S = -L / Q * R, T = K / Q * R;
+var U = function (Y) { return B(Y, D) || F.some(function (Z) { return B(Y, w[Z]); }); };
+if (U([P[0] + S, P[1] + T]) === U([P[0] - S, P[1] - T])) continue;
+var V = [I[0] + K * M[N], I[1] + L * M[N]], W = [I[0] + K * M[N + 1], I[1] + L * M[N + 1]], X = [V, W].map(function (Y) { return Math.round(Y[0] * 1e4) + "," + Math.round(Y[1] * 1e4); }).sort().join("|");
+if (z[X]) continue; z[X] = 1;
+x.push([V, W]);
+}
+}
+});
+return x;
+}
+function m(u, v) {
+var w = {}, x = []; b(v).forEach(function (y) { w[y.id] = y; });
+b(u).forEach(function (y) {
+var z = w[y.parede]; if (!z || !(c(y.largura, 0) > 0)) return;
+var A = c(y.rotY, c(z.rotY, 0)), B = Math.cos(A), C = Math.sin(A), D = y.largura / 2, E = c(z.espessura, 0.15) / 2;
+function F(I, J) { return [y.x + B * I + C * J, y.z - C * I + B * J]; }
+if (y.tipo === "janela" || /correr/i.test(String(y.famId || ""))) { x.push([F(-D, -E / 3), F(D, -E / 3)], [F(-D, E / 3), F(D, E / 3)]); return; }
+var G = y.abreFora ? 1 : -1, H = y.maoDireita ? 1 : -1; x.push([F(H * D, 0), F(H * D, G * y.largura)]);
+});
+return x;
+}
+function n(u) { var v = u.map(function (x) { return x[0]; }), w = u.map(function (x) { return x[1]; }); return { x0: Math.min.apply(null, v), x1: Math.max.apply(null, v), z0: Math.min.apply(null, w), z1: Math.max.apply(null, w) }; }
+function o(u) { var v = n(u.pl); return u.pl.length === 4 && u.pl.every(function (w) { return (Math.abs(w[0] - v.x0) < 2e-3 || Math.abs(w[0] - v.x1) < 2e-3) && (Math.abs(w[1] - v.z0) < 2e-3 || Math.abs(w[1] - v.z1) < 2e-3); }); }
+function p(u, v) { var w = {}; Object.keys(u).forEach(function (x) { w[x] = u[x]; }); w.pl = v; return w; }
+function q(u, v, w) {
+return b(u).map(function (x) {
+if (!x || !x.lado || !o(x)) return x;
+var y = n(x.pl), z = x.lado.charAt(0) === "x", A = z ? "z0" : "x0", B = z ? "z1" : "x1", C = z ? y.x0 : y.z0, D = z ? y.x1 : y.z1, E = false;
+b(v).forEach(function (F) {
+var G = z ? F.z : F.x, H = z ? F.x : F.z, I = c(F.de, 0.05) / 2 + f.capaIso;
+if (H < C - 0.02 || H > D + 0.02 || !w(F.x, F.z)) return;
+if (G + I > y[B] && G - y[B] <= f.juntaIso) { y[B] = G + I; E = true; } else if (G - I < y[A] && y[A] - G <= f.juntaIso) { y[A] = G - I; E = true; }
+});
+return E ? p(x, [[y.x0, y.z0], [y.x1, y.z0], [y.x1, y.z1], [y.x0, y.z1]]) : x;
+});
+}
+function r(u, v, w) { return b(u).some(function (x) { if (!x || !x.lado) return false; var y = n(x.pl); return x.lado === "x0" ? v < y.x0 : x.lado === "x1" ? v > y.x1 : x.lado === "z0" ? w < y.z0 : w > y.z1; }); }
+function s(u) {
+var v = [], w = {}, x = [];
+b(u).forEach(function (U) { if (U && U.lado && o(U)) (w[U.lado] = w[U.lado] || []).push({ w: U, b: n(U.pl) }); else if (U) v.push(U); });
+Object.keys(w).forEach(function (U) {
+var V = U.charAt(0) === "x", W = V ? "z0" : "x0", X = V ? "z1" : "x1", Y = V ? "x0" : "z0", Z = V ? "x1" : "z1", _ = w[U].sort(function (aa, ba) { return aa.b[W] - ba.b[W]; }), $ = [];
+_.forEach(function (aa) {
+var ba = $[$.length - 1];
+if (ba && aa.b[W] - ba.b[X] <= f.emendaIso && Math.abs(aa.b[Y] - ba.b[Y]) < 0.03 && Math.abs(aa.b[Z] - ba.b[Z]) < 0.03 && Math.abs(aa.w.y0 - ba.w.y0) < 0.02 && Math.abs(aa.w.y1 - ba.w.y1) < 0.02) { ba.b[X] = Math.max(ba.b[X], aa.b[X]); return; }
+$.push(aa);
+});
+w[U] = $;
+});
+function y(U) { return [[U.x0, U.z0], [U.x1, U.z0], [U.x1, U.z1], [U.x0, U.z1]]; }
+var z = w.x0 ? "x0" : w.x1 ? "x1" : null, A = w.z0 ? "z0" : w.z1 ? "z1" : null, B = [];
+if (z && A) {
+var C = null, D = null, E = A === "z0", F = z === "x0";
+w[z].forEach(function (U) { if (!C || (E ? U.b.z0 < C.b.z0 : U.b.z1 > C.b.z1)) C = U; });
+w[A].forEach(function (U) { if (!D || (F ? U.b.x0 < D.b.x0 : U.b.x1 > D.b.x1)) D = U; });
+var G = C.b, H = D.b, I = F ? G.x0 : G.x1, J = F ? G.x1 : G.x0, K = E ? H.z0 : H.z1, L = E ? H.z1 : H.z0;
+var M = E ? G.z0 - L : L - G.z1, N = F ? H.x0 - J : J - H.x1, O = E ? G.z1 - L : L - G.z0, P = F ? H.x1 - J : J - H.x0;
+if (M <= f.juntaIso && N <= f.juntaIso && O > 0.05 && P > 0.05) {
+var Q = E ? G.z1 : G.z0, R = F ? H.x1 : H.x0;
+var S = p(C.w, [[I, K], [J, L], [J, Q], [I, Q]]), T = p(D.w, [[I, K], [J, L], [R, L], [R, K]]);
+S.junta = T.junta = 0; B = [C, D]; x.push(S, T);
+}
+}
+Object.keys(w).forEach(function (U) { w[U].forEach(function (V) { if (B.indexOf(V) < 0) x.push(p(V.w, y(V.b))); }); });
+return v.concat(x);
+}
+var t = { VERSAO: 1, K: f, embutido: j, poligonos: k, contornoUniao: l, riscosDosVaos: m, quinaIso: s, cobrirTubos: q, porFora: r, dentro: g, distPol: i };
+a.HidParedes = t;
+if (typeof module !== "undefined" && module.exports) module.exports = t;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

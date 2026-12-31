@@ -1,327 +1,252 @@
-/* =====================================================================
- * infentornolivre.js — "ENTORNO 3D LIVRE" (NativBIM Infra, 05/12/2026), motor PURO (ES5, Node-testável). A fiação (pedidos de rede, canvas, janela, câmera,
- * chamada ao BIM) é do js/infmapaui.js; a cena three.js é do js/bim.js (BIM.icarEntornoLivre). Este arquivo só faz as CONTAS.
- *
- * POR QUE EXISTE: o "Entorno 3D (Google)" depende da conta de faturamento do Google Cloud da RA. Quando ela falha (403), a obra fica sem entorno. Aqui
- * o mesmo efeito — foto de satélite sobre o relevo, prédios em volume, árvores onde há mata — sai SÓ de fontes de uso comercial liberado que o app já usa:
- *   · relevo     Copernicus DEM GLO-30 (reserva terrarium) pelo servidor local /__mapa/relevo (server/mapa-local.js) — atribuição obrigatória;
- *   · foto       Esri World Imagery (rota /ia/geo/imagem, com a licença ativa do OrçaPRO), tiles Web Mercator;
- *   · prédios    OpenStreetMap (rota /ia/geo/entorno; js/icarentorno.js decide a altura: medida, por pavimentos ou premissa ESTIMADA — nunca inventada);
- *   · árvores    só onde o OSM marca natural=wood ou landuse=forest (nada de árvore inventada em campo aberto).
- *
- * O QUE ESTE ARQUIVO FAZ
- *  1. planejar(): os NÍVEIS de detalhe (perto fino, longe grosso): caixa de cada nível no motor, zoom dos tiles (≤ 64 por nível, mosaico ≤ 16 tiles de lado),
- *     passo da malha, e os pedidos de relevo (um só, ou dois quando a área é grande demais para o teto de pontos do servidor);
- *  2. construirCampo()/compor(): a grade do relevo (lat/lon, a ORIGINAL da fonte) vira uma função cota(lat, lon) bicúbica (Catmull-Rom) — sem degraus entre
- *     pixels de 30 m; o campo fino e o grosso se misturam numa faixa, sem costura de altura;
- *  3. malhaNivel(): a malha de cada nível — posição no motor, UV por Mercator EXATO (a foto cai no lugar certo, sem emenda entre tiles porque o mosaico é UMA
- *     textura), sombreado de relevo "assado" na cor do vértice (a foto de satélite não usa luz) e transparência nas bordas dos níveis finos;
- *  4. predios()/florestas(): volumes do OSM e posições de árvores, assentados na cota do relevo;
- *  5. atribuicoes(): os créditos que a tela TEM que mostrar.
- * ⚠ O quadro é o mesmo de js/infentorno.js (origem e norte da obra; motor x = leste, y = norte; cena três.js = x, cota, −y). A superfície extraída do projeto
- *   usa a MESMA origem — por isso `ajusteAltura` põe o relevo na cota dela (no Brasil a diferença entre fontes de altitude chega a metros).
- * ⚠ Sem "saia": a malha termina na borda, na cota do relevo; quem esconde o fim é a neblina leve do visualizador (js/bim.js).
- * Teste: node tools/test-infentornolivre.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  var RAD = Math.PI / 180;
-  var LIM = {
-    ladoMax: 4900,        // m — o servidor local recusa área acima de 5000 m de lado (server/mapa-local.js MAX_LADO_M): ficamos abaixo
-    margemPadrao: 500,    // m — folga em volta da área (pedido do dono: 500 m, até ~3 km)
-    margemMax: 3000,
-    tilesPorNivel: 64,    // o limite do /ia/geo/imagem por chamada; um nível nunca passa disso (e o lote de pedido é menor)
-    ladoTilesMax: 16,     // 16 × 256 = 4096 px: o maior mosaico (textura) que qualquer placa aceita
-    lote: 48,             // tiles por chamada (≤ 64)
-    vertMax: 240,         // vértices por lado de um nível (≤ 57.600 por nível)
-    pontosRelevo: 4800,   // o teto de pontos do servidor local (MAX_PONTOS)
-    pixelRelevo: 30       // m — o pixel da fonte
-  };
-  var ESPESSURA = [150, 500];   // m — folga do nível 0 (fino) e do nível 1; o último nível vai até a margem inteira
-  var ZOOM_MAX = [18, 17, 16];  // zoom MÁXIMO por nível, do mais fino ao mais grosso (z18 ≈ 0,53 m/px aqui; o 19 a Esri não cobre o interior)
-  var PASSO_M = [4, 10, 25];    // m — passo base da malha por nível
-  function IG() { return global.IcarGeo || (typeof require === "function" ? require("./icargeo.js") : null); }
-  function IRM() { return global.InfRelevoMata || (typeof require === "function" ? require("./infrelevomata.js") : null); }
-  function IE() { return global.IcarEntorno || (typeof require === "function" ? require("./icarentorno.js") : null); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function r1(v) { return Math.round(v * 10) / 10; }
-  function r2(v) { return Math.round(v * 100) / 100; }
-  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-  function suave(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
-
-  /* pixel global Web Mercator (256 px por tile) de lat/lon no zoom z */
-  function pixelMerc(lat, lon, z) { var n = 256 * Math.pow(2, z), la = lat * RAD; return { x: (lon + 180) / 360 * n, y: (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * n }; }
-  function expandir(c, e) { return { xmin: c.xmin - e, xmax: c.xmax + e, ymin: c.ymin - e, ymax: c.ymax + e }; }
-  function cantos(geo, c) { var G = IG(); return [[c.xmin, c.ymax], [c.xmax, c.ymax], [c.xmax, c.ymin], [c.xmin, c.ymin]].map(function (p) { return G.deMotor(geo, p[0], p[1]); }); }
-
-  /* ---------- 1. o plano: níveis, tiles, passo, pedidos de relevo ----------
-     area = { xmin, xmax, ymin, ymax } (motor, m) da região desenhada SEM folga; margem em m; geo = { lat, lon, norte, x0, y0 }.
-     Cada nível é uma caixa (área + folga) com a sua foto: o 0 é fino (perto da obra), o último grosso (até a margem toda). Níveis com a mesma caixa somem. */
-  function planejar(area, margem, geo, opc) {
-    opc = opc || {};
-    var G = IG(), m = clamp(fin(+margem) ? +margem : LIM.margemPadrao, 0, LIM.margemMax);
-    var lado = Math.max(area.xmax - area.xmin, area.ymax - area.ymin);
-    if (lado > LIM.ladoMax) return { ok: false, motivo: "A área do entorno passa de " + (LIM.ladoMax / 1000).toString().replace(".", ",") + " km de lado: desenhe só a parte que interessa." };
-    var mEf = Math.min(m, (LIM.ladoMax - lado) / 2), cortada = mEf < m - 1e-6;
-    var exts = mEf <= ESPESSURA[0] ? [mEf] : mEf <= ESPESSURA[1] ? [ESPESSURA[0], mEf] : [ESPESSURA[0], ESPESSURA[1], mEf];
-    var niveis = [], k;
-    for (k = 0; k < exts.length; k++) {
-      var box = expandir(area, exts[k]), cs = cantos(geo, box), z, ok = null;
-      for (z = Math.min(ZOOM_MAX[k], opc.zoomMax || 99); z >= 12 && !ok; z--) {
-        var ps = cs.map(function (c) { return pixelMerc(c.lat, c.lon, z); });
-        var x0 = Math.floor(Math.min.apply(null, ps.map(function (p) { return p.x; })) / 256), x1 = Math.floor(Math.max.apply(null, ps.map(function (p) { return p.x; })) / 256);
-        var y0 = Math.floor(Math.min.apply(null, ps.map(function (p) { return p.y; })) / 256), y1 = Math.floor(Math.max.apply(null, ps.map(function (p) { return p.y; })) / 256);
-        var nx = x1 - x0 + 1, ny = y1 - y0 + 1;
-        if (nx * ny <= LIM.tilesPorNivel && nx <= LIM.ladoTilesMax && ny <= LIM.ladoTilesMax) ok = { z: z, x0: x0, y0: y0, nx: nx, ny: ny };
-      }
-      if (!ok) return { ok: false, motivo: "Não consegui montar a foto de satélite desta área (tiles demais mesmo no zoom mínimo)." };
-      var tiles = []; for (var j = 0; j < ok.ny; j++) for (var i = 0; i < ok.nx; i++) tiles.push({ z: ok.z, x: ok.x0 + i, y: ok.y0 + j });
-      var lc = Math.max(box.xmax - box.xmin, box.ymax - box.ymin), base = PASSO_M[Math.min(k, PASSO_M.length - 1)];
-      var passo = Math.max(base, lc / LIM.vertMax);
-      niveis.push({ k: k, ext_m: r1(exts[k]), box: box, z: ok.z, x0: ok.x0, y0: ok.y0, nx: ok.nx, ny: ok.ny, w: ok.nx * 256, h: ok.ny * 256, tiles: tiles,
-        resolucao_m: r2(G.resolucao(geo.lat, ok.z)), passo_m: r2(passo), nVx: Math.max(2, Math.ceil((box.xmax - box.xmin) / passo) + 1), nVy: Math.max(2, Math.ceil((box.ymax - box.ymin) / passo) + 1) });
-    }
-    /* níveis de mesma caixa e zoom (margem curta) viram um só */
-    niveis = niveis.filter(function (n, i) { return i === 0 || Math.abs(n.ext_m - niveis[i - 1].ext_m) > 1; });
-    niveis.forEach(function (n, i) { n.k = i; });
-    var total = niveis[niveis.length - 1].box;
-    return { ok: true, area: area, margem: r1(mEf), margemPedida: r1(m), cortada: cortada, niveis: niveis, total: total, lado_m: r1(Math.max(total.xmax - total.xmin, total.ymax - total.ymin)),
-      nTiles: niveis.reduce(function (s, n) { return s + n.tiles.length; }, 0), pedidosRelevo: pedidosRelevo(area, mEf, total, geo) };
-  }
-  /* o servidor local devolve no máximo ~4800 pontos por pedido (decima com passo inteiro acima disso): a área grande vira DOIS pedidos —
-     o total (grosso, a borda toda) e o fino (área + até 600 m, com o pixel original de 30 m), que se misturam em compor() */
-  function pedidosRelevo(area, margem, total, geo) {
-    var lado = Math.max(total.xmax - total.xmin, total.ymax - total.ymin) + 80, pix = lado / LIM.pixelRelevo, out = [];
-    function polig(c) { return cantos(geo, expandir(c, 40)).map(function (q) { return { lat: Math.round(q.lat * 1e7) / 1e7, lon: Math.round(q.lon * 1e7) / 1e7 }; }); }
-    out.push({ id: "total", caixa: total, poligono: polig(total), passo: Math.max(1, Math.ceil(Math.sqrt(pix * pix / LIM.pontosRelevo))) });
-    if (out[0].passo > 1) { var fino = expandir(area, Math.min(margem, 600)); out.push({ id: "fino", caixa: fino, poligono: polig(fino), passo: 1 }); }
-    return out;
-  }
-
-  /* ---------- 2. o relevo: grade → função cota(lat, lon) ---------- */
-  function agrupar(v, tol) {
-    var a = v.slice().sort(function (p, q) { return p - q; }), out = [], soma = 0, n = 0, ult = null;
-    a.forEach(function (x) { if (ult !== null && x - ult > tol) { out.push(soma / n); soma = 0; n = 0; } soma += x; n++; ult = x; });
-    if (n) out.push(soma / n); return out;
-  }
-  function achar(arr, v) { var lo = 0, hi = arr.length - 1; if (v <= arr[0]) return 0; if (v >= arr[hi]) return hi; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (arr[mid] <= v) lo = mid; else hi = mid; } return (Math.abs(arr[lo] - v) <= Math.abs(arr[hi] - v)) ? lo : hi; }
-  /* índice fracionário de v na lista ordenada */
-  function frac(arr, v) {
-    var n = arr.length; if (n < 2) return 0; if (v <= arr[0]) return 0; if (v >= arr[n - 1]) return n - 1;
-    var lo = 0, hi = n - 1; while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (arr[mid] <= v) lo = mid; else hi = mid; }
-    return lo + (v - arr[lo]) / (arr[hi] - arr[lo]);
-  }
-  function cubica(p0, p1, p2, p3, t) { return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); }
-  /* resp = a resposta do /__mapa/relevo ({ pts:[[e, n, cota]], fuso, sul }) → { z(lat, lon), nLat, nLon, caixa } ou null.
-     ⚠ Os pontos são os CENTROS DOS PIXELS da fonte: a grade é regular em lat/lon (e ~5 m torta em UTM por causa da convergência: por isso a grade se
-       refaz em lat/lon, nunca em e/n). */
-  function construirCampo(resp) {
-    var G = IG(); if (!resp || !resp.pts || resp.pts.length < 4 || !G) return null;
-    var P = resp.pts, ll = new Array(P.length), i;
-    for (i = 0; i < P.length; i++) { var q = G.deUtm(P[i][0], P[i][1], resp.fuso, !!resp.sul); ll[i] = [q.lat, q.lon, P[i][2]]; }
-    var lats = agrupar(ll.map(function (p) { return p[0]; }), 2e-5), lons = agrupar(ll.map(function (p) { return p[1]; }), 2e-5), nr = lats.length, nc = lons.length;
-    if (nr < 2 || nc < 2) return null;
-    var Z = new Float32Array(nr * nc); for (i = 0; i < Z.length; i++) Z[i] = NaN;
-    for (i = 0; i < ll.length; i++) Z[achar(lats, ll[i][0]) * nc + achar(lons, ll[i][1])] = ll[i][2];
-    /* buracos (pixel do tile vizinho que não veio): média dos vizinhos, até 4 passadas; o que sobrar vira a média geral */
-    var vazios = 0; for (i = 0; i < Z.length; i++) if (isNaN(Z[i])) vazios++;
-    for (var pass = 0; pass < 4 && vazios; pass++) {
-      var cp = new Float32Array(Z);
-      for (var r = 0; r < nr; r++) for (var c = 0; c < nc; c++) if (isNaN(Z[r * nc + c])) {
-        var s = 0, n = 0, dd = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-        dd.forEach(function (d) { var rr = r + d[0], cc = c + d[1]; if (rr >= 0 && rr < nr && cc >= 0 && cc < nc && !isNaN(Z[rr * nc + cc])) { s += Z[rr * nc + cc]; n++; } });
-        if (n) { cp[r * nc + c] = s / n; vazios--; }
-      }
-      Z = cp;
-    }
-    if (vazios) { var med = 0, nn = 0; for (i = 0; i < Z.length; i++) if (!isNaN(Z[i])) { med += Z[i]; nn++; } med = nn ? med / nn : 0; for (i = 0; i < Z.length; i++) if (isNaN(Z[i])) Z[i] = med; }
-    function el(r, c) { return Z[clamp(r, 0, nr - 1) * nc + clamp(c, 0, nc - 1)]; }
-    function z(lat, lon) {
-      var fj = frac(lats, lat), fi = frac(lons, lon), j0 = Math.floor(fj), i0 = Math.floor(fi), tj = fj - j0, ti = fi - i0, linhas = [], k;
-      for (k = -1; k <= 2; k++) linhas.push(cubica(el(j0 + k, i0 - 1), el(j0 + k, i0), el(j0 + k, i0 + 1), el(j0 + k, i0 + 2), ti));
-      return cubica(linhas[0], linhas[1], linhas[2], linhas[3], tj);
-    }
-    return { z: z, nLat: nr, nLon: nc, caixa: { sul: lats[0], norte: lats[nr - 1], oeste: lons[0], leste: lons[nc - 1] }, buracos: vazios, fonteId: resp.fonteId || "", fonte: resp.fonte || "", atribuicao: resp.atribuicao || "", correcao: resp.correcaoEntorno || null, passo: resp.passo || 1,
-      espacamento_m: resp.espacamento_m || null, aviso: resp.aviso || "" };
-  }
-
-  /* ---------- 2b. a MESMA correção da extração (js/infrelevomata.js) no relevo do entorno ----------
-     ⚠ O defeito (dono, 05/12/2026): o 3D do Entorno Livre mostrava um "morro" na sede da chácara. O entorno usava o Copernicus GLO-30 CRU, e ele é DSM: mede copa e TELHADO. A
-     correção da 0.14.0 só rodava na extração da superfície. Agora o relevo do entorno passa pelo mesmo motor: máscara WorldCover (árvore, classe 10, E área construída, classe 50),
-     marcas do dono, curso d'água (OSM e o desenhado) e, com o FABDEM liberado no servidor, a fonte já sem floresta e sem prédio (aí só o curso d'água).
-     resp = a resposta do /__mapa/relevo; opc = { corrigir (padrão true), usarOsm, marcas:{mata,desmarca} (lat/lon), cursos:[{pts:[{lat,lon}], sentido}], profLeito, largMargem }.
-     Devolve { resp (cópia com as cotas corrigidas), stats|null, avisos:[], texto } — sem máscara e sem curso, devolve a resposta como veio e o texto diz que NÃO corrigiu. */
-  function corrigirResposta(resp, opc) {
-    opc = opc || {}; var RM = IRM(), G = IG(), avisos = [];
-    if (!resp || !resp.pts || !resp.pts.length) return { resp: resp, stats: null, avisos: avisos, texto: "" };
-    var fab = resp.fonteId === "fabdem";
-    if (opc.corrigir === false || !RM || !G || !resp.origem) return { resp: resp, stats: null, avisos: avisos, texto: opc.corrigir === false ? "correção de vegetação desligada: o relevo ainda mede copa e telhado" : "" };
-    var e0 = resp.origem.e, n0 = resp.origem.n, fuso = resp.fuso;
-    var pontos = resp.pts.map(function (p) { return { x: r2(p[0] - e0), z: r2(-(p[1] - n0)), y: p[2] }; });
-    function xz(q) { var u = G.utm(q.lat, q.lon, fuso); return { x: r2(u.e - e0), z: r2(-(u.n - n0)) }; }
-    var mt = resp.mata, flags = null, mk = opc.marcas || {}, cs = [], nArv = 0, nCon = 0, i;
-    if (!fab && mt && mt.ok && mt.flags && mt.flags.length === pontos.length) { flags = mt.flags.map(function (v) { return !!v; }); mt.flags.forEach(function (v) { if (v === 1) nArv++; else if (v === 2) nCon++; }); }
-    else if (!fab && mt && !mt.ok) avisos.push("Sem a máscara de vegetação e área construída da WorldCover" + (mt.motivo ? " (" + String(mt.motivo).slice(0, 100) + ")" : "") + ": o relevo do entorno ainda mede copa e telhado.");
-    if (opc.usarOsm !== false && resp.cursos && resp.cursos.ok) (resp.cursos.lista || []).forEach(function (c) { if (c && c.pts && c.pts.length >= 2) cs.push({ pts: c.pts.map(xz), sentido: 1, conferir: true, trocarSeContra: true, silencioso: true, nome: c.nome || c.tipo }); });
-    (opc.cursos || []).forEach(function (c) { if (c && c.pts && c.pts.length >= 2) cs.push({ pts: c.pts.map(xz), sentido: c.sentido === -1 ? -1 : c.sentido === 1 ? 1 : 0, nome: "marcado por você" }); });
-    var marcaM = (mk.mata || []).map(function (P) { return P.map(xz); }), marcaD = (mk.desmarca || []).map(function (P) { return P.map(xz); });
-    if (!flags && !marcaM.length && !cs.length) return { resp: resp, stats: null, avisos: avisos, texto: fab ? "FABDEM (já sem floresta e sem prédio)" : "relevo bruto: sem máscara nem curso d'água" };
-    var corr = RM.corrigir(pontos, { remover: flags, marcas: { mata: marcaM, desmarca: marcaD }, cursos: cs, profLeito: opc.profLeito, largMargem: opc.largMargem });
-    corr.stats.avisos.forEach(function (a) { avisos.push(a); });
-    var nova = {}; Object.keys(resp).forEach(function (k) { nova[k] = resp[k]; });
-    nova.pts = resp.pts.map(function (p, q) { return [p[0], p[1], corr.pontos[q].y]; });
-    var st = corr.stats, frCon = resp.pts.length ? nCon / resp.pts.length : 0;
-    st.nArvore = nArv; st.nConstruido = nCon; st.fracConstruida = frCon;
-    if (nCon && frCon > 0.1) avisos.push("Área construída grande no entorno (" + Math.round(frCon * 100) + " % dos pontos): o chão sob as construções foi estimado a partir do chão aberto em volta, com incerteza maior.");
-    var partes = []; if (nArv) partes.push(nArv + " pontos sob árvore"); if (nCon) partes.push(nCon + " sob área construída (telhado)"); if (st.nCursos) partes.push(st.nCursos + " curso(s) d'água");
-    var texto = (fab ? "FABDEM, " : "") + "corrigido " + (partes.length ? "(" + partes.join(", ") + ")" : "(nada a corrigir)") + " — a mesma correção da extração";
-    nova.correcaoEntorno = { nArvore: nArv, nConstruido: nCon, nReinterpolados: st.nReinterpolados, nCursos: st.nCursos, fracConstruida: frCon };
-    return { resp: nova, stats: st, avisos: avisos, texto: texto };
-  }
-
-  /* mistura o campo FINO sobre o BASE: peso 0 na borda da caixa fina (motor), 1 a `banda` m para dentro (suave) */
-  function compor(base, fino, geo, caixaFina, banda) {
-    var G = IG(); if (!fino) return base; if (!base) return fino;
-    banda = banda > 1 ? banda : 80;
-    return { z: function (lat, lon) {
-      var m = G.paraMotor(geo, lat, lon), d = Math.min(m.x - caixaFina.xmin, caixaFina.xmax - m.x, m.y - caixaFina.ymin, caixaFina.ymax - m.y);
-      if (d <= 0) return base.z(lat, lon);
-      var w = suave(d / banda), zf = fino.z(lat, lon);
-      return w >= 1 ? zf : w * zf + (1 - w) * base.z(lat, lon);
-    }, nLat: base.nLat, nLon: base.nLon, caixa: base.caixa, buracos: base.buracos + (fino.buracos || 0), fonteId: base.fonteId, fonte: base.fonte, atribuicao: base.atribuicao, correcao: base.correcao || null, passo: base.passo, espacamento_m: fino.espacamento_m || base.espacamento_m, aviso: base.aviso, composto: true };
-  }
-  /* a correção de altura: a cota da superfície do projeto (pontos {x, z, y}: motor x = x, y = −z, cota = y) menos a cota do relevo nos mesmos pontos
-     (mediana das diferenças — o ponto fora do lugar não manda). Sem superfície, 0. */
-  function ajusteAltura(pontos, campo, geo) {
-    var G = IG(); if (!pontos || !pontos.length || !campo) return { dz: 0, n: 0, origem: "sem superfície" };
-    var passo = Math.max(1, Math.floor(pontos.length / 400)), d = [];
-    for (var i = 0; i < pontos.length; i += passo) {
-      var p = pontos[i]; if (!fin(+p.x) || !fin(+p.z) || !fin(+p.y)) continue;
-      var q = G.deMotor(geo, +p.x, -(+p.z)); d.push(+p.y - campo.z(q.lat, q.lon));
-    }
-    if (!d.length) return { dz: 0, n: 0, origem: "sem superfície" };
-    d.sort(function (a, b) { return a - b; }); var m = Math.floor(d.length / 2);
-    return { dz: r2(d.length % 2 ? d[m] : (d[m - 1] + d[m]) / 2), n: d.length, origem: "superfície do projeto" };
-  }
-
-  /* ---------- 3. a malha de um nível ---------- */
-  var SOL = (function () { var v = [-0.45, 0.45, 0.77], l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return [v[0] / l, v[1] / l, v[2] / l]; })();
-  /* nv = um nível do plano; campoZ = campo.z; geo; opc = { dz (m, soma na cota), descida (m, afunda o nível), semFoto, feather (m) }
-     Devolve { pos: Float32Array [x y z …] (motor), uv, cor: RGBA (sombra de relevo × tom; alfa = borda), idx, nVx, nVy, zmin, zmax }.
-     ⚠ UV EXATO por Mercator de cada vértice (não pelos 4 cantos): a foto não "escorrega" no canto do mosaico.
-     ⚠ A cor do vértice MULTIPLICA a foto: sem foto (semFoto) ela é o tom de terra/pasto do relevo. O alfa cai de 1 → 0 nos `feather` m da borda de TODOS os
-       níveis: nos finos é o que faz a foto de 0,5 m/px derreter na de 2 m/px, sem linha; no último (borda larga, ~12% do lado, até 300 m) é o que faz a ponta da malha
-       derreter na neblina/céu — a neblina é por PROFUNDIDADE (não por distância radial), então sem isso as laterais da malha apareciam como bordas duras. */
-  function malhaNivel(nv, campoZ, geo, opc) {
-    opc = opc || {};
-    var G = IG(), nx = nv.nVx, ny = nv.nVy, n = nx * ny, pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), cor = new Float32Array(n * 4), Zs = new Float32Array(n);
-    var b = nv.box, dx = (b.xmax - b.xmin) / (nx - 1), dy = (b.ymax - b.ymin) / (ny - 1), dz = (+opc.dz || 0) - (+opc.descida || 0);
-    var px0 = nv.x0 * 256, py0 = nv.y0 * 256, mu = 0.5 / nv.w, mv = 0.5 / nv.h, zmin = Infinity, zmax = -Infinity, i, j, o;
-    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
-      var x = b.xmin + i * dx, y = b.ymin + j * dy, ll = G.deMotor(geo, x, y), z = campoZ(ll.lat, ll.lon) + dz, mc = pixelMerc(ll.lat, ll.lon, nv.z); o = j * nx + i;
-      pos[o * 3] = x; pos[o * 3 + 1] = y; pos[o * 3 + 2] = z; Zs[o] = z;
-      uv[o * 2] = clamp((mc.x - px0) / nv.w, mu, 1 - mu); uv[o * 2 + 1] = clamp(1 - (mc.y - py0) / nv.h, mv, 1 - mv);
-      if (z < zmin) zmin = z; if (z > zmax) zmax = z;
-    }
-    var ultimo = !!opc.ultimo, ladoMin = Math.min(b.xmax - b.xmin, b.ymax - b.ymin), fe = fin(+opc.feather) && +opc.feather > 0 ? +opc.feather : (ultimo ? Math.min(300, 0.12 * ladoMin) : Math.min(80, 0.15 * ladoMin));
-    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
-      o = j * nx + i;
-      var zl = Zs[j * nx + Math.max(0, i - 1)], zr = Zs[j * nx + Math.min(nx - 1, i + 1)], zd = Zs[Math.max(0, j - 1) * nx + i], zu = Zs[Math.min(ny - 1, j + 1) * nx + i];
-      var gx = (zr - zl) / ((Math.min(nx - 1, i + 1) - Math.max(0, i - 1)) * dx), gy = (zu - zd) / ((Math.min(ny - 1, j + 1) - Math.max(0, j - 1)) * dy);
-      var nl = Math.sqrt(gx * gx + gy * gy + 1), luz = (-gx * SOL[0] - gy * SOL[1] + SOL[2]) / nl;
-      var sombra = clamp(0.93 + 1.1 * (luz - SOL[2]), 0.72, 1.0);
-      var tom = opc.semFoto ? corTerra(Zs[o], opc.zmin != null ? opc.zmin : zmin, opc.zmax != null ? opc.zmax : zmax) : [1, 1, 1];
-      cor[o * 4] = sombra * tom[0]; cor[o * 4 + 1] = sombra * tom[1]; cor[o * 4 + 2] = sombra * tom[2];
-      var de = Math.min(i * dx, (nx - 1 - i) * dx, j * dy, (ny - 1 - j) * dy);
-      cor[o * 4 + 3] = suave(de / fe);
-    }
-    var idx = new Uint32Array((nx - 1) * (ny - 1) * 6), t = 0;
-    for (j = 0; j < ny - 1; j++) for (i = 0; i < nx - 1; i++) { var a0 = j * nx + i; idx[t++] = a0; idx[t++] = a0 + 1; idx[t++] = a0 + nx + 1; idx[t++] = a0; idx[t++] = a0 + nx + 1; idx[t++] = a0 + nx; }
-    return { pos: pos, uv: uv, cor: cor, idx: idx, nVx: nx, nVy: ny, zmin: r2(zmin), zmax: r2(zmax) };
-  }
-  /* tom de terra para o relevo SEM foto: do verde-oliva (baixo) ao bege seco (alto) — só uma pista de altura, nunca uma foto */
-  function corTerra(z, zmin, zmax) { var t = zmax > zmin ? clamp((z - zmin) / (zmax - zmin), 0, 1) : 0.5; return [0.50 + 0.28 * t, 0.58 + 0.12 * t, 0.36 + 0.14 * t]; }
-
-  /* ---------- 4. prédios e árvores do OSM ---------- */
-  function dentroDe(c, x, y) { return x >= c.xmin && x <= c.xmax && y >= c.ymin && y <= c.ymax; }
-  function amostrasDe(P) {
-    var out = P.slice(), n = P.length, i, j, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); y1 = Math.max(y1, a[1]); }
-    function dentroP(x, y) { var c = false, k, m; for (k = 0, m = n - 1; k < n; m = k++) if (((P[k][1] > y) !== (P[m][1] > y)) && (x < (P[m][0] - P[k][0]) * (y - P[k][1]) / (P[m][1] - P[k][1]) + P[k][0])) c = !c; return c; }
-    for (i = 1; i <= 4; i++) for (j = 1; j <= 4; j++) { var x = x0 + (x1 - x0) * i / 5, y = y0 + (y1 - y0) * j / 5; if (dentroP(x, y)) out.push([x, y]); }
-    return out;
-  }
-  /* resp = a resposta do /ia/geo/entorno; campoZ = campo.z; dz = o ajuste de altura.
-     ⚠ A altura é a do js/icarentorno.js: tag height (medida) → building:levels × 3 m (ESTIMADA) → 3 m (premissa, ESTIMADA). Aqui só se repassa a marca. */
-  function predios(resp, geo, campoZ, caixa, opc) {
-    opc = opc || {}; var G = IG(), E = IE(); if (!E) return { ok: false, motivo: "falta js/icarentorno.js" };
-    var r = E.propostas(resp, geo, { premissas: { maxPropostas: opc.max || 1500 } });
-    if (!r || !r.ok) return { ok: false, motivo: (r && r.motivo) || "o mapa não devolveu prédios" };
-    var out = [], fora = 0, est = 0;
-    r.propostas.forEach(function (p) {
-      if (p.tipo !== "edificacao" || !p.poligono || p.poligono.length < 3) return;
-      if (!p.poligono.some(function (q) { return dentroDe(caixa, q[0], q[1]); })) { fora++; return; }
-      /* a base = o MÍNIMO do terreno sob o polígono todo (vértices, meios dos lados e uma grade interna), não só nos cantos: sem flutuar nem enterrar */
-      var zs = amostrasDe(p.poligono).map(function (q) { var ll = G.deMotor(geo, q[0], q[1]); return campoZ(ll.lat, ll.lon) + (+opc.dz || 0); });
-      out.push({ p: p.poligono, z0: r2(Math.min.apply(null, zs)), z1: r2(Math.max.apply(null, zs)), h: p.altura, est: !!p.alturaEstimada, area: p.area, fonte: p.fonte });
-      if (p.alturaEstimada) est++;
-    });
-    return { ok: true, lista: out, total: out.length, estimadas: est, medidas: out.length - est, fora: fora, cortadas: r.conta ? r.conta.cortadas : 0, atribuicao: r.atribuicao };
-  }
-  /* árvores SÓ nas matas do mapa (natural=wood, landuse=forest): `arvores` do icarentorno sorteia pontos dentro do polígono com semente fixa.
-     Cada polígono vira { poligono:[[x, y]…] } no motor. */
-  function florestas(resp, geo, campoZ, caixa, opc) {
-    opc = opc || {}; var G = IG(), E = IE(); if (!E || !resp || !resp.elementos) return { ok: false, arvores: [], matas: 0, areaHa: 0 };
-    var pols = [], area = 0;
-    resp.elementos.forEach(function (e) {
-      var t = e.tags || {}; if (!(t.natural === "wood" || t.landuse === "forest") || !e.g || e.g.length < 4) return;
-      var g = e.g.map(function (ll) { var q = G.paraMotor(geo, +ll[0], +ll[1]); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; });
-      if (g[0][0] !== g[g.length - 1][0] || g[0][1] !== g[g.length - 1][1]) return;   // mata mapeada em linha aberta não vira área
-      g = g.slice(0, -1); pols.push({ poligono: g });
-    });
-    var arv = E.arvores(pols, { premissas: { arvorePorM2: opc.porM2 || 90, maxArvores: opc.max || 1200 } }).filter(function (a) { return dentroDe(caixa, a.x, a.y); });
-    pols.forEach(function (p) { var A = 0, g = p.poligono; for (var i = 0, j = g.length - 1; i < g.length; j = i++) A += g[j][0] * g[i][1] - g[i][0] * g[j][1]; area += Math.abs(A) / 2; });
-    var out = arv.map(function (a) { var ll = G.deMotor(geo, a.x, a.y); return { x: a.x, y: a.y, z: r2(campoZ(ll.lat, ll.lon) + (+opc.dz || 0)), escala: a.escala }; });
-    return { ok: true, arvores: out, matas: pols.length, areaHa: r2(area / 10000) };
-  }
-
-  /* ---------- 5. créditos que a tela tem que mostrar ---------- */
-  var ATRIB = {
-    sat: "Imagem: Esri, Maxar, Earthstar Geographics e a comunidade de usuários GIS",
-    osm: "© OpenStreetMap contributors",
-    relevoCurta: "Relevo: Copernicus DEM GLO-30 © DLR e.V. e © Airbus Defence and Space GmbH, fornecido pela União Europeia e ESA (produced using Copernicus WorldDEM-30)",
-    relevoTerrarium: "Relevo: Terrain Tiles (SRTM/USGS e outras fontes, AWS)",
-    relevoFab: "Relevo: FABDEM V1-2 © University of Bristol (CC BY-NC-SA 4.0; uso não comercial), derivado do Copernicus GLO-30 © DLR e © Airbus",
-    mata: "Máscara de vegetação e área construída: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium"
-  };
-  /* usa = { sat: bool (a foto veio), osm: bool (o mapa respondeu), relevo: o campo }  →  lista de linhas (só o que está de fato na cena) */
-  function atribuicoes(usa) {
-    var l = [];
-    if (usa && usa.sat) l.push(ATRIB.sat);
-    if (usa && usa.relevo) { l.push(usa.relevo.fonteId === "terrarium" ? ATRIB.relevoTerrarium : usa.relevo.fonteId === "fabdem" ? ATRIB.relevoFab : ATRIB.relevoCurta); if (usa.relevo.correcao && (usa.relevo.correcao.nArvore || usa.relevo.correcao.nConstruido)) l.push(ATRIB.mata); }
-    if (usa && usa.osm) l.push(ATRIB.osm);
-    return l;
-  }
-
-  /* o motivo CURTO da recusa do Google (o visualizador guarda o texto do erro): vai na linha de recado da queda para o Livre */
-  function motivoQueda(erro) {
-    var t = String(erro || "");
-    return /faturamento|billing/i.test(t) ? "conta de faturamento do Google da RA fechada" : /limite diário|quota/i.test(t) ? "limite diário do Google atingido" : /recusou a chave/.test(t) ? "chave do Google recusada" : "o Google recusou o pedido";
-  }
-
-  /* ---------- 6. o recado final (números que a pessoa confere) ---------- */
-  function resumo(pl, est) {
-    var p = [];
-    p.push("área " + Math.round(pl.lado_m) + " m de lado (" + Math.round(pl.margem) + " m de folga)");
-    p.push(pl.niveis.length + " nível(is) de foto (" + pl.niveis.map(function (n) { return "z" + n.z + " ≈ " + String(n.resolucao_m).replace(".", ",") + " m/px"; }).join(", ") + ")");
-    if (est && est.predios != null) p.push(est.predios + " prédio(s) do mapa" + (est.estimadas ? " (" + est.estimadas + " com altura ESTIMADA)" : ""));
-    if (est && est.relevoTexto) p.push("relevo " + est.relevoTexto);
-    if (est && est.arvores) p.push(est.arvores + " árvore(s) em " + est.matas + " mata(s) do mapa");
-    return p.join(" · ");
-  }
-
-  var InfEntornoLivre = { corrigirResposta: corrigirResposta, amostrasDe: amostrasDe, LIM: LIM, ATRIB: ATRIB, pixelMerc: pixelMerc, planejar: planejar, pedidosRelevo: pedidosRelevo, construirCampo: construirCampo, compor: compor, ajusteAltura: ajusteAltura,
-    malhaNivel: malhaNivel, predios: predios, florestas: florestas, atribuicoes: atribuicoes, motivoQueda: motivoQueda, resumo: resumo, cubica: cubica, frac: frac, agrupar: agrupar };
-  global.InfEntornoLivre = InfEntornoLivre;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfEntornoLivre;
+/*RA:98e9c5f7e74f4696cff2339af28907a8:13d188a57c44974d563d45cb132e2db7*/
+(function (a) {
+"use strict";
+var b = Math.PI / 180;
+var c = {
+ladoMax: 4900,
+margemPadrao: 500,
+margemMax: 3000,
+tilesPorNivel: 64,
+ladoTilesMax: 16,
+lote: 48,
+vertMax: 240,
+pontosRelevo: 4800,
+pixelRelevo: 30
+};
+var d = [150, 500];
+var e = [18, 17, 16];
+var f = [4, 10, 25];
+function g() { return a.IcarGeo || (typeof require === "function" ? require("./icargeo.js") : null); }
+function h() { return a.InfRelevoMata || (typeof require === "function" ? require("./infrelevomata.js") : null); }
+function i() { return a.IcarEntorno || (typeof require === "function" ? require("./icarentorno.js") : null); }
+function j(N) { return typeof N === "number" && isFinite(N); }
+function k(N) { return Math.round(N * 10) / 10; }
+function l(N) { return Math.round(N * 100) / 100; }
+function m(N, O, P) { return N < O ? O : N > P ? P : N; }
+function n(N) { N = m(N, 0, 1); return N * N * (3 - 2 * N); }
+function o(N, O, P) { var Q = 256 * Math.pow(2, P), R = N * b; return { x: (O + 180) / 360 * Q, y: (1 - Math.log(Math.tan(R) + 1 / Math.cos(R)) / Math.PI) / 2 * Q }; }
+function p(N, O) { return { xmin: N.xmin - O, xmax: N.xmax + O, ymin: N.ymin - O, ymax: N.ymax + O }; }
+function q(N, O) { var P = g(); return [[O.xmin, O.ymax], [O.xmax, O.ymax], [O.xmax, O.ymin], [O.xmin, O.ymin]].map(function (Q) { return P.deMotor(N, Q[0], Q[1]); }); }
+function r(N, O, P, Q) {
+Q = Q || {};
+var R = g(), S = m(j(+O) ? +O : c.margemPadrao, 0, c.margemMax);
+var T = Math.max(N.xmax - N.xmin, N.ymax - N.ymin);
+if (T > c.ladoMax) return { ok: false, motivo: "A área do entorno passa de " + (c.ladoMax / 1000).toString().replace(".", ",") + " km de lado: desenhe só a parte que interessa." };
+var U = Math.min(S, (c.ladoMax - T) / 2), V = U < S - 1e-6;
+var W = U <= d[0] ? [U] : U <= d[1] ? [d[0], U] : [d[0], d[1], U];
+var X = [], Y;
+for (Y = 0; Y < W.length; Y++) {
+var Z = p(N, W[Y]), _ = q(P, Z), $, aa = null;
+for ($ = Math.min(e[Y], Q.zoomMax || 99); $ >= 12 && !aa; $--) {
+var ba = _.map(function (pa) { return o(pa.lat, pa.lon, $); });
+var ca = Math.floor(Math.min.apply(null, ba.map(function (pa) { return pa.x; })) / 256), da = Math.floor(Math.max.apply(null, ba.map(function (pa) { return pa.x; })) / 256);
+var ea = Math.floor(Math.min.apply(null, ba.map(function (pa) { return pa.y; })) / 256), fa = Math.floor(Math.max.apply(null, ba.map(function (pa) { return pa.y; })) / 256);
+var ga = da - ca + 1, ha = fa - ea + 1;
+if (ga * ha <= c.tilesPorNivel && ga <= c.ladoTilesMax && ha <= c.ladoTilesMax) aa = { z: $, x0: ca, y0: ea, nx: ga, ny: ha };
+}
+if (!aa) return { ok: false, motivo: "Não consegui montar a foto de satélite desta área (tiles demais mesmo no zoom mínimo)." };
+var ia = []; for (var ja = 0; ja < aa.ny; ja++) for (var ka = 0; ka < aa.nx; ka++) ia.push({ z: aa.z, x: aa.x0 + ka, y: aa.y0 + ja });
+var la = Math.max(Z.xmax - Z.xmin, Z.ymax - Z.ymin), ma = f[Math.min(Y, f.length - 1)];
+var na = Math.max(ma, la / c.vertMax);
+X.push({ k: Y, ext_m: k(W[Y]), box: Z, z: aa.z, x0: aa.x0, y0: aa.y0, nx: aa.nx, ny: aa.ny, w: aa.nx * 256, h: aa.ny * 256, tiles: ia,
+resolucao_m: l(R.resolucao(P.lat, aa.z)), passo_m: l(na), nVx: Math.max(2, Math.ceil((Z.xmax - Z.xmin) / na) + 1), nVy: Math.max(2, Math.ceil((Z.ymax - Z.ymin) / na) + 1) });
+}
+X = X.filter(function (pa, qa) { return qa === 0 || Math.abs(pa.ext_m - X[qa - 1].ext_m) > 1; });
+X.forEach(function (pa, qa) { pa.k = qa; });
+var oa = X[X.length - 1].box;
+return { ok: true, area: N, margem: k(U), margemPedida: k(S), cortada: V, niveis: X, total: oa, lado_m: k(Math.max(oa.xmax - oa.xmin, oa.ymax - oa.ymin)),
+nTiles: X.reduce(function (pa, qa) { return pa + qa.tiles.length; }, 0), pedidosRelevo: s(N, U, oa, P) };
+}
+function s(N, O, P, Q) {
+var R = Math.max(P.xmax - P.xmin, P.ymax - P.ymin) + 80, S = R / c.pixelRelevo, T = [];
+function U(W) { return q(Q, p(W, 40)).map(function (X) { return { lat: Math.round(X.lat * 1e7) / 1e7, lon: Math.round(X.lon * 1e7) / 1e7 }; }); }
+T.push({ id: "total", caixa: P, poligono: U(P), passo: Math.max(1, Math.ceil(Math.sqrt(S * S / c.pontosRelevo))) });
+if (T[0].passo > 1) { var V = p(N, Math.min(O, 600)); T.push({ id: "fino", caixa: V, poligono: U(V), passo: 1 }); }
+return T;
+}
+function t(N, O) {
+var P = N.slice().sort(function (U, V) { return U - V; }), Q = [], R = 0, S = 0, T = null;
+P.forEach(function (U) { if (T !== null && U - T > O) { Q.push(R / S); R = 0; S = 0; } R += U; S++; T = U; });
+if (S) Q.push(R / S); return Q;
+}
+function u(N, O) { var P = 0, Q = N.length - 1; if (O <= N[0]) return 0; if (O >= N[Q]) return Q; while (Q - P > 1) { var R = (P + Q) >> 1; if (N[R] <= O) P = R; else Q = R; } return (Math.abs(N[P] - O) <= Math.abs(N[Q] - O)) ? P : Q; }
+function v(N, O) {
+var P = N.length; if (P < 2) return 0; if (O <= N[0]) return 0; if (O >= N[P - 1]) return P - 1;
+var Q = 0, R = P - 1; while (R - Q > 1) { var S = (Q + R) >> 1; if (N[S] <= O) Q = S; else R = S; }
+return Q + (O - N[Q]) / (N[R] - N[Q]);
+}
+function w(N, O, P, Q, R) { return O + 0.5 * R * (P - N + R * (2 * N - 5 * O + 4 * P - Q + R * (3 * (O - P) + Q - N))); }
+function x(N) {
+var O = g(); if (!N || !N.pts || N.pts.length < 4 || !O) return null;
+var P = N.pts, Q = new Array(P.length), R;
+for (R = 0; R < P.length; R++) { var S = O.deUtm(P[R][0], P[R][1], N.fuso, !!N.sul); Q[R] = [S.lat, S.lon, P[R][2]]; }
+var T = t(Q.map(function (ia) { return ia[0]; }), 2e-5), U = t(Q.map(function (ia) { return ia[1]; }), 2e-5), V = T.length, W = U.length;
+if (V < 2 || W < 2) return null;
+var X = new Float32Array(V * W); for (R = 0; R < X.length; R++) X[R] = NaN;
+for (R = 0; R < Q.length; R++) X[u(T, Q[R][0]) * W + u(U, Q[R][1])] = Q[R][2];
+var Y = 0; for (R = 0; R < X.length; R++) if (isNaN(X[R])) Y++;
+for (var Z = 0; Z < 4 && Y; Z++) {
+var _ = new Float32Array(X);
+for (var $ = 0; $ < V; $++) for (var aa = 0; aa < W; aa++) if (isNaN(X[$ * W + aa])) {
+var ba = 0, ca = 0, da = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+da.forEach(function (ia) { var ja = $ + ia[0], ka = aa + ia[1]; if (ja >= 0 && ja < V && ka >= 0 && ka < W && !isNaN(X[ja * W + ka])) { ba += X[ja * W + ka]; ca++; } });
+if (ca) { _[$ * W + aa] = ba / ca; Y--; }
+}
+X = _;
+}
+if (Y) { var ea = 0, fa = 0; for (R = 0; R < X.length; R++) if (!isNaN(X[R])) { ea += X[R]; fa++; } ea = fa ? ea / fa : 0; for (R = 0; R < X.length; R++) if (isNaN(X[R])) X[R] = ea; }
+function ga(ia, ja) { return X[m(ia, 0, V - 1) * W + m(ja, 0, W - 1)]; }
+function ha(ia, ja) {
+var ka = v(T, ia), la = v(U, ja), ma = Math.floor(ka), na = Math.floor(la), oa = ka - ma, pa = la - na, qa = [], ra;
+for (ra = -1; ra <= 2; ra++) qa.push(w(ga(ma + ra, na - 1), ga(ma + ra, na), ga(ma + ra, na + 1), ga(ma + ra, na + 2), pa));
+return w(qa[0], qa[1], qa[2], qa[3], oa);
+}
+return { z: ha, nLat: V, nLon: W, caixa: { sul: T[0], norte: T[V - 1], oeste: U[0], leste: U[W - 1] }, buracos: Y, fonteId: N.fonteId || "", fonte: N.fonte || "", atribuicao: N.atribuicao || "", correcao: N.correcaoEntorno || null, passo: N.passo || 1,
+espacamento_m: N.espacamento_m || null, aviso: N.aviso || "" };
+}
+function y(N, O) {
+O = O || {}; var P = h(), Q = g(), R = [];
+if (!N || !N.pts || !N.pts.length) return { resp: N, stats: null, avisos: R, texto: "" };
+var S = N.fonteId === "fabdem";
+if (O.corrigir === false || !P || !Q || !N.origem) return { resp: N, stats: null, avisos: R, texto: O.corrigir === false ? "correção de vegetação desligada: o relevo ainda mede copa e telhado" : "" };
+var T = N.origem.e, U = N.origem.n, V = N.fuso;
+var W = N.pts.map(function (la) { return { x: l(la[0] - T), z: l(-(la[1] - U)), y: la[2] }; });
+function X(la) { var ma = Q.utm(la.lat, la.lon, V); return { x: l(ma.e - T), z: l(-(ma.n - U)) }; }
+var Y = N.mata, Z = null, _ = O.marcas || {}, $ = [], aa = 0, ba = 0, ca;
+if (!S && Y && Y.ok && Y.flags && Y.flags.length === W.length) { Z = Y.flags.map(function (la) { return !!la; }); Y.flags.forEach(function (la) { if (la === 1) aa++; else if (la === 2) ba++; }); }
+else if (!S && Y && !Y.ok) R.push("Sem a máscara de vegetação e área construída da WorldCover" + (Y.motivo ? " (" + String(Y.motivo).slice(0, 100) + ")" : "") + ": o relevo do entorno ainda mede copa e telhado.");
+if (O.usarOsm !== false && N.cursos && N.cursos.ok) (N.cursos.lista || []).forEach(function (la) { if (la && la.pts && la.pts.length >= 2) $.push({ pts: la.pts.map(X), sentido: 1, conferir: true, trocarSeContra: true, silencioso: true, nome: la.nome || la.tipo }); });
+(O.cursos || []).forEach(function (la) { if (la && la.pts && la.pts.length >= 2) $.push({ pts: la.pts.map(X), sentido: la.sentido === -1 ? -1 : la.sentido === 1 ? 1 : 0, nome: "marcado por você" }); });
+var da = (_.mata || []).map(function (la) { return la.map(X); }), ea = (_.desmarca || []).map(function (la) { return la.map(X); });
+if (!Z && !da.length && !$.length) return { resp: N, stats: null, avisos: R, texto: S ? "FABDEM (já sem floresta e sem prédio)" : "relevo bruto: sem máscara nem curso d'água" };
+var fa = P.corrigir(W, { remover: Z, marcas: { mata: da, desmarca: ea }, cursos: $, profLeito: O.profLeito, largMargem: O.largMargem });
+fa.stats.avisos.forEach(function (la) { R.push(la); });
+var ga = {}; Object.keys(N).forEach(function (la) { ga[la] = N[la]; });
+ga.pts = N.pts.map(function (la, ma) { return [la[0], la[1], fa.pontos[ma].y]; });
+var ha = fa.stats, ia = N.pts.length ? ba / N.pts.length : 0;
+ha.nArvore = aa; ha.nConstruido = ba; ha.fracConstruida = ia;
+if (ba && ia > 0.1) R.push("Área construída grande no entorno (" + Math.round(ia * 100) + " % dos pontos): o chão sob as construções foi estimado a partir do chão aberto em volta, com incerteza maior.");
+var ja = []; if (aa) ja.push(aa + " pontos sob árvore"); if (ba) ja.push(ba + " sob área construída (telhado)"); if (ha.nCursos) ja.push(ha.nCursos + " curso(s) d'água");
+var ka = (S ? "FABDEM, " : "") + "corrigido " + (ja.length ? "(" + ja.join(", ") + ")" : "(nada a corrigir)") + " — a mesma correção da extração";
+ga.correcaoEntorno = { nArvore: aa, nConstruido: ba, nReinterpolados: ha.nReinterpolados, nCursos: ha.nCursos, fracConstruida: ia };
+return { resp: ga, stats: ha, avisos: R, texto: ka };
+}
+function z(N, O, P, Q, R) {
+var S = g(); if (!O) return N; if (!N) return O;
+R = R > 1 ? R : 80;
+return { z: function (T, U) {
+var V = S.paraMotor(P, T, U), W = Math.min(V.x - Q.xmin, Q.xmax - V.x, V.y - Q.ymin, Q.ymax - V.y);
+if (W <= 0) return N.z(T, U);
+var X = n(W / R), Y = O.z(T, U);
+return X >= 1 ? Y : X * Y + (1 - X) * N.z(T, U);
+}, nLat: N.nLat, nLon: N.nLon, caixa: N.caixa, buracos: N.buracos + (O.buracos || 0), fonteId: N.fonteId, fonte: N.fonte, atribuicao: N.atribuicao, correcao: N.correcao || null, passo: N.passo, espacamento_m: O.espacamento_m || N.espacamento_m, aviso: N.aviso, composto: true };
+}
+function A(N, O, P) {
+var Q = g(); if (!N || !N.length || !O) return { dz: 0, n: 0, origem: "sem superfície" };
+var R = Math.max(1, Math.floor(N.length / 400)), S = [];
+for (var T = 0; T < N.length; T += R) {
+var U = N[T]; if (!j(+U.x) || !j(+U.z) || !j(+U.y)) continue;
+var V = Q.deMotor(P, +U.x, -(+U.z)); S.push(+U.y - O.z(V.lat, V.lon));
+}
+if (!S.length) return { dz: 0, n: 0, origem: "sem superfície" };
+S.sort(function (X, Y) { return X - Y; }); var W = Math.floor(S.length / 2);
+return { dz: l(S.length % 2 ? S[W] : (S[W - 1] + S[W]) / 2), n: S.length, origem: "superfície do projeto" };
+}
+var B = (function () { var N = [-0.45, 0.45, 0.77], O = Math.sqrt(N[0] * N[0] + N[1] * N[1] + N[2] * N[2]); return [N[0] / O, N[1] / O, N[2] / O]; })();
+function C(N, O, P, Q) {
+Q = Q || {};
+var R = g(), S = N.nVx, T = N.nVy, U = S * T, V = new Float32Array(U * 3), W = new Float32Array(U * 2), X = new Float32Array(U * 4), Y = new Float32Array(U);
+var Z = N.box, _ = (Z.xmax - Z.xmin) / (S - 1), $ = (Z.ymax - Z.ymin) / (T - 1), aa = (+Q.dz || 0) - (+Q.descida || 0);
+var ba = N.x0 * 256, ca = N.y0 * 256, da = 0.5 / N.w, ea = 0.5 / N.h, fa = Infinity, ga = -Infinity, ha, ia, ja;
+for (ia = 0; ia < T; ia++) for (ha = 0; ha < S; ha++) {
+var ka = Z.xmin + ha * _, la = Z.ymin + ia * $, ma = R.deMotor(P, ka, la), na = O(ma.lat, ma.lon) + aa, oa = o(ma.lat, ma.lon, N.z); ja = ia * S + ha;
+V[ja * 3] = ka; V[ja * 3 + 1] = la; V[ja * 3 + 2] = na; Y[ja] = na;
+W[ja * 2] = m((oa.x - ba) / N.w, da, 1 - da); W[ja * 2 + 1] = m(1 - (oa.y - ca) / N.h, ea, 1 - ea);
+if (na < fa) fa = na; if (na > ga) ga = na;
+}
+var pa = !!Q.ultimo, qa = Math.min(Z.xmax - Z.xmin, Z.ymax - Z.ymin), ra = j(+Q.feather) && +Q.feather > 0 ? +Q.feather : (pa ? Math.min(300, 0.12 * qa) : Math.min(80, 0.15 * qa));
+for (ia = 0; ia < T; ia++) for (ha = 0; ha < S; ha++) {
+ja = ia * S + ha;
+var sa = Y[ia * S + Math.max(0, ha - 1)], ta = Y[ia * S + Math.min(S - 1, ha + 1)], ua = Y[Math.max(0, ia - 1) * S + ha], va = Y[Math.min(T - 1, ia + 1) * S + ha];
+var wa = (ta - sa) / ((Math.min(S - 1, ha + 1) - Math.max(0, ha - 1)) * _), xa = (va - ua) / ((Math.min(T - 1, ia + 1) - Math.max(0, ia - 1)) * $);
+var ya = Math.sqrt(wa * wa + xa * xa + 1), za = (-wa * B[0] - xa * B[1] + B[2]) / ya;
+var Aa = m(0.93 + 1.1 * (za - B[2]), 0.72, 1.0);
+var Ba = Q.semFoto ? D(Y[ja], Q.zmin != null ? Q.zmin : fa, Q.zmax != null ? Q.zmax : ga) : [1, 1, 1];
+X[ja * 4] = Aa * Ba[0]; X[ja * 4 + 1] = Aa * Ba[1]; X[ja * 4 + 2] = Aa * Ba[2];
+var Ca = Math.min(ha * _, (S - 1 - ha) * _, ia * $, (T - 1 - ia) * $);
+X[ja * 4 + 3] = n(Ca / ra);
+}
+var Da = new Uint32Array((S - 1) * (T - 1) * 6), Ea = 0;
+for (ia = 0; ia < T - 1; ia++) for (ha = 0; ha < S - 1; ha++) { var Fa = ia * S + ha; Da[Ea++] = Fa; Da[Ea++] = Fa + 1; Da[Ea++] = Fa + S + 1; Da[Ea++] = Fa; Da[Ea++] = Fa + S + 1; Da[Ea++] = Fa + S; }
+return { pos: V, uv: W, cor: X, idx: Da, nVx: S, nVy: T, zmin: l(fa), zmax: l(ga) };
+}
+function D(N, O, P) { var Q = P > O ? m((N - O) / (P - O), 0, 1) : 0.5; return [0.50 + 0.28 * Q, 0.58 + 0.12 * Q, 0.36 + 0.14 * Q]; }
+function E(N, O, P) { return O >= N.xmin && O <= N.xmax && P >= N.ymin && P <= N.ymax; }
+function F(N) {
+var O = N.slice(), P = N.length, Q, R, S = Infinity, T = -Infinity, U = Infinity, V = -Infinity;
+for (Q = 0; Q < P; Q++) { var W = N[Q], X = N[(Q + 1) % P]; O.push([(W[0] + X[0]) / 2, (W[1] + X[1]) / 2]); S = Math.min(S, W[0]); T = Math.max(T, W[0]); U = Math.min(U, W[1]); V = Math.max(V, W[1]); }
+function Y($, aa) { var ba = false, ca, da; for (ca = 0, da = P - 1; ca < P; da = ca++) if (((N[ca][1] > aa) !== (N[da][1] > aa)) && ($ < (N[da][0] - N[ca][0]) * (aa - N[ca][1]) / (N[da][1] - N[ca][1]) + N[ca][0])) ba = !ba; return ba; }
+for (Q = 1; Q <= 4; Q++) for (R = 1; R <= 4; R++) { var Z = S + (T - S) * Q / 5, _ = U + (V - U) * R / 5; if (Y(Z, _)) O.push([Z, _]); }
+return O;
+}
+function G(N, O, P, Q, R) {
+R = R || {}; var S = g(), T = i(); if (!T) return { ok: false, motivo: "falta js/icarentorno.js" };
+var U = T.propostas(N, O, { premissas: { maxPropostas: R.max || 1500 } });
+if (!U || !U.ok) return { ok: false, motivo: (U && U.motivo) || "o mapa não devolveu prédios" };
+var V = [], W = 0, X = 0;
+U.propostas.forEach(function (Y) {
+if (Y.tipo !== "edificacao" || !Y.poligono || Y.poligono.length < 3) return;
+if (!Y.poligono.some(function (_) { return E(Q, _[0], _[1]); })) { W++; return; }
+var Z = F(Y.poligono).map(function (_) { var $ = S.deMotor(O, _[0], _[1]); return P($.lat, $.lon) + (+R.dz || 0); });
+V.push({ p: Y.poligono, z0: l(Math.min.apply(null, Z)), z1: l(Math.max.apply(null, Z)), h: Y.altura, est: !!Y.alturaEstimada, area: Y.area, fonte: Y.fonte });
+if (Y.alturaEstimada) X++;
+});
+return { ok: true, lista: V, total: V.length, estimadas: X, medidas: V.length - X, fora: W, cortadas: U.conta ? U.conta.cortadas : 0, atribuicao: U.atribuicao };
+}
+function H(N, O, P, Q, R) {
+R = R || {}; var S = g(), T = i(); if (!T || !N || !N.elementos) return { ok: false, arvores: [], matas: 0, areaHa: 0 };
+var U = [], V = 0;
+N.elementos.forEach(function (Y) {
+var Z = Y.tags || {}; if (!(Z.natural === "wood" || Z.landuse === "forest") || !Y.g || Y.g.length < 4) return;
+var _ = Y.g.map(function ($) { var aa = S.paraMotor(O, +$[0], +$[1]); return [Math.round(aa.x * 1000) / 1000, Math.round(aa.y * 1000) / 1000]; });
+if (_[0][0] !== _[_.length - 1][0] || _[0][1] !== _[_.length - 1][1]) return;
+_ = _.slice(0, -1); U.push({ poligono: _ });
+});
+var W = T.arvores(U, { premissas: { arvorePorM2: R.porM2 || 90, maxArvores: R.max || 1200 } }).filter(function (Y) { return E(Q, Y.x, Y.y); });
+U.forEach(function (Y) { var Z = 0, _ = Y.poligono; for (var $ = 0, aa = _.length - 1; $ < _.length; aa = $++) Z += _[aa][0] * _[$][1] - _[$][0] * _[aa][1]; V += Math.abs(Z) / 2; });
+var X = W.map(function (Y) { var Z = S.deMotor(O, Y.x, Y.y); return { x: Y.x, y: Y.y, z: l(P(Z.lat, Z.lon) + (+R.dz || 0)), escala: Y.escala }; });
+return { ok: true, arvores: X, matas: U.length, areaHa: l(V / 10000) };
+}
+var I = {
+sat: "Imagem: Esri, Maxar, Earthstar Geographics e a comunidade de usuários GIS",
+osm: "© OpenStreetMap contributors",
+relevoCurta: "Relevo: Copernicus DEM GLO-30 © DLR e.V. e © Airbus Defence and Space GmbH, fornecido pela União Europeia e ESA (produced using Copernicus WorldDEM-30)",
+relevoTerrarium: "Relevo: Terrain Tiles (SRTM/USGS e outras fontes, AWS)",
+relevoFab: "Relevo: FABDEM V1-2 © University of Bristol (CC BY-NC-SA 4.0; uso não comercial), derivado do Copernicus GLO-30 © DLR e © Airbus",
+mata: "Máscara de vegetação e área construída: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium"
+};
+function J(N) {
+var O = [];
+if (N && N.sat) O.push(I.sat);
+if (N && N.relevo) { O.push(N.relevo.fonteId === "terrarium" ? I.relevoTerrarium : N.relevo.fonteId === "fabdem" ? I.relevoFab : I.relevoCurta); if (N.relevo.correcao && (N.relevo.correcao.nArvore || N.relevo.correcao.nConstruido)) O.push(I.mata); }
+if (N && N.osm) O.push(I.osm);
+return O;
+}
+function K(N) {
+var O = String(N || "");
+return /faturamento|billing/i.test(O) ? "conta de faturamento do Google da RA fechada" : /limite diário|quota/i.test(O) ? "limite diário do Google atingido" : /recusou a chave/.test(O) ? "chave do Google recusada" : "o Google recusou o pedido";
+}
+function L(N, O) {
+var P = [];
+P.push("área " + Math.round(N.lado_m) + " m de lado (" + Math.round(N.margem) + " m de folga)");
+P.push(N.niveis.length + " nível(is) de foto (" + N.niveis.map(function (Q) { return "z" + Q.z + " ≈ " + String(Q.resolucao_m).replace(".", ",") + " m/px"; }).join(", ") + ")");
+if (O && O.predios != null) P.push(O.predios + " prédio(s) do mapa" + (O.estimadas ? " (" + O.estimadas + " com altura ESTIMADA)" : ""));
+if (O && O.relevoTexto) P.push("relevo " + O.relevoTexto);
+if (O && O.arvores) P.push(O.arvores + " árvore(s) em " + O.matas + " mata(s) do mapa");
+return P.join(" · ");
+}
+var M = { corrigirResposta: y, amostrasDe: F, LIM: c, ATRIB: I, pixelMerc: o, planejar: r, pedidosRelevo: s, construirCampo: x, compor: z, ajusteAltura: A,
+malhaNivel: C, predios: G, florestas: H, atribuicoes: J, motivoQueda: K, resumo: L, cubica: w, frac: v, agrupar: t };
+a.InfEntornoLivre = M;
+if (typeof module !== "undefined" && module.exports) module.exports = M;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

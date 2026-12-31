@@ -1,563 +1,480 @@
-/* =====================================================================
- * inftanque.js - TANQUE ESCAVADO / LAGO (piscicultura) (NativBIM Infra). Motor PURO, ES5, sem DOM, Node-testavel.                     global InfTanque
- *
- * REAPROVEITA (nao cria motor novo de terreno, terraplenagem ou agua):
- *   - BimTerreno (cota, plano do triangulo, cortarSemiplano, momentos, curvas): a mesma triangulacao e o MESMO principio de volume exato da INF-2
- *     (js/infterraplenagem.js): d = plano do terreno - plano do projeto e LINEAR no triangulo, entao  integral d dA = area x d(centroide)  e exata; sem grade.
- *   - InfTerraplenagem.PADROES.fh e a mesma regra de compensacao  corte - Fh x aterro  (Fh entra como dado informado; sem ele, pendencia).
- *   - InfDrenDet (vertedor retangular HEC-22 eq. 10.32 e orificio eq. 10.23) para o extravasor; InfDren.vazaoDaBacia (racional ou SCS) para o pico da bacia.
- *   - InfAgua (INF-H1, aguas rasas) para a chuva sobre a superficie JA ESCAVADA: o tanque vira uma depressao do terreno, com o extravasor como sumidouro qfn(h).
- *
- * GEOMETRIA (decisao do programa, declarada no memorial):
- *   O CONTORNO desenhado e a BASE DO TALUDE INTERNO (o contorno do FUNDO). Precisa ser CONVEXO (retangulo girado ou poligono convexo).
- *   FUNDO = plano inclinado: cota do ponto mais fundo (dreno/monge) e declividade para o dreno na direcao informada. zf(p) = cotaFundo + decl x (s0 - p.u).
- *   TALUDE INTERNO por aresta i: plano y_i = zf + d_i / mi  (d_i = distancia horizontal para fora da aresta i). A CUBA e B(x,z) = max(zf, y_1..y_n): convexa;
- *   os cantos sao a interseccao dos planos (quina), nao cones. Com fundo plano e retangulo, B e exatamente o tronco de piramide.
- *   CRISTA em Zc = NA operacional + borda livre. Poligono interno da crista C = { y_i <= Zc }; poligono externo Cout = C deslocado de `crista` (largura).
- *   TALUDE EXTERNO por aresta j de Cout: D'(p) = Zc - max(0, d'_j) / me (tambem em planos; cantos em quina).
- *   SUPERFICIE DE PROJETO = min( B, max(T, D') ):  dentro da cuba vale B (corte onde T > B, aterro onde T < B); fora, o dique so existe onde D' > T e o terreno
- *   que passa acima do talude da cuba e cortado por ele (o talude interno continua subindo ate o terreno).
- *   CORTE = integral max(0, T - B);  ATERRO = integral max(0, min(B, D') - T). Cada celula de plano e recortada por semiplanos (exato, sem amostragem).
- *   AGUA: no nivel h a lamina e {B <= h}: poligono por semiplanos; V(h) = integral (h - B) por celulas. Curva cota x area x volume exata.
- *
- * CRITERIOS (talude, crista, borda livre, declividade do fundo...) NAO tem valor padrao: sem o campo, o motor devolve "pendente: informe o criterio e a fonte".
- * As FAIXAS lidas dos manuais da Embrapa ficam em CRITERIOS_EMBRAPA (so a tela as oferece, quando o usuario clica; documento e pagina impressa em cada uma).
- * Coordenadas: planta (x, z), cota y (a mesma convencao de BimTerreno). Sentido da direcao do fundo: graus a partir de +x para +z.
- * Teste: node tools/test-inftanque.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function BT() { return dep("BimTerreno", "./bimterreno.js"); }
-  function ITP() { return dep("InfTerraplenagem", "./infterraplenagem.js"); }
-  function DET() { return dep("InfDrenDet", "./infdrendet.js"); }
-  function DREN() { return dep("InfDren", "./infdren.js"); }
-  function TAB() { return dep("InfDrenTabelas", "./infdrentabelas.js"); }
-  function AGUA() { return dep("InfAgua", "./infagua.js"); }
-  function fin(v) { return typeof v === "number" && isFinite(v); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(v); return isFinite(n) ? n : d; }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  var EPS = 1e-9, G = 9.80665;
-
-  /* ---------------------------------------------------------------- FONTES (lidas no original; pagina IMPRESSA)
-   * [EMB-2015] Lima, A.F. et al., "Manual de piscicultura familiar em viveiros escavados", Embrapa Pesca e Aquicultura, Brasilia, DF, 2015, cap. 1, p. 17-22.
-   *            https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1038462/1/manual-piscicultura-familiar-viveiros-escavados-2015.pdf  (lido em 05/12/2026)
-   * [EMB-2013] Rezende, F.P. e Bergamin, G.T., cap. 4 "Implantacao de piscicultura em viveiros escavados e tanques-rede", in "Piscicultura de agua doce - Multiplicando conhecimentos", Embrapa, p. 112-131.
-   *            https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1083511/1/cap.4.pdf  (lido em 05/12/2026; conferido de novo no mesmo dia no texto extraido do PDF e a Tabela 3 tambem no render da pagina 124; ela e "adaptado de Proenca e Bittencourt (1994)"; trechos literais e links no memorial, secao 3)
-   * O QUE NAO TEM NUMERO EM NENHUMA DAS DUAS: borda livre fora da Tabela 3 (o manual de 2015 so a DEFINE, p. 22), dimensionamento do extravasor (o cap. 4 diz so que, em viveiros ou acudes de grande
-   * porte, deve haver vertedouro capaz de escoar o excedente das chuvas, p. 129), tempo de esvaziamento, evaporacao e permeabilidade. Esses ficam PENDENTES. */
-  var DOC_2015 = "Embrapa, Manual de piscicultura familiar em viveiros escavados (Lima et al., 2015)";
-  var DOC_2013 = "Embrapa, Piscicultura de agua doce - Multiplicando conhecimentos, cap. 4 (Rezende e Bergamin, 2013)";
-  var CRITERIOS_EMBRAPA = {
-    declFundo2015: { min: 0.005, max: 0.02, un: "m/m", doc: DOC_2015, pagina: "17", nota: "Figura 3: declividade D de 0,5 % a 2 %; fundo com caimento para o dreno (entrada para a saida) e dos taludes para o centro" },
-    declFundo2013: { min: 0.005, max: 0.03, un: "m/m", doc: DOC_2013, pagina: "123", nota: "\"leve inclinacao (0,5 a 3 %) entre o lado onde ocorre o abastecimento e o lado onde se encontra o sistema de escoamento\"" },
-    talude2015: { interno: 3, externo: 2, doc: DOC_2015, pagina: "17", nota: "\"proporcao de 3:1 na borda interna ... na borda externa, 2:1\" (H:V)" },
-    crista2015: { semVeiculo: [2, 3], comVeiculo: 5, doc: DOC_2015, pagina: "17", nota: "crista de 2 m a 3 m sem passagem de veiculos; 5 m para circulacao de veiculos" },
-    crista2013Veiculo: { minimo: 3, doc: DOC_2013, pagina: "123", nota: "\"com transito de veiculos, a crista devera ter largura superior a 3,0 m\"" },
-    profundidade2015: { rasa: [0.8, 1.4], funda: [1.3, 1.8], doc: DOC_2015, pagina: "17", nota: "profundidade minima 0,8 a 1,4 m e maxima 1,3 a 1,8 m (Figura 3); media ~1,20 m na parte rasa e 1,5 a 1,7 m na funda" },
-    profundidade2013: { rasa: [1.0, 1.3], funda: [1.5, 1.7], doc: DOC_2013, pagina: "118" },
-    /* Tabela 3 (p. 124 do cap. 4, 2013): por faixa de profundidade do viveiro; talude por tipo de solo */
-    tabela3: {
-      doc: DOC_2013, pagina: "124", tabela: "3",
-      faixas: [
-        { prof: [1.0, 1.5], crista: [1.8, 2.0], bordaLivre: [0.3, 0.4] },
-        { prof: [1.5, 1.7], crista: [2.0, 2.5], bordaLivre: [0.4, 0.5] },
-        { prof: [1.7, 2.0], crista: [2.5, 3.0], bordaLivre: [0.5, 0.6] },
-        { prof: [2.0, 2.5], crista: [3.0, 5.0], bordaLivre: [0.5, 0.6] }
-      ],
-      solos: {
-        "areno-argiloso": { rotulo: "Areno-argiloso", interno: [2.5, 3], externo: [1.5, 2] },
-        "silto-argiloso": { rotulo: "Silto-argiloso", interno: [2, 2.5], externo: [1, 1.5] },
-        "argiloso": { rotulo: "Argiloso", interno: [1, 2], externo: [1, 1] }
-      }
-    },
-    monge: { doc: DOC_2013, pagina: "129", nota: "monge com altura equivalente a crista do talude, na porcao mais funda do viveiro, base da tubulacao ~10 cm abaixo do fundo; cachimbo ate 2.000 m2 (p. 129 e 132)" },
-    extravasor: { doc: DOC_2013, pagina: "129", nota: "vertedouro capaz de escoar o excedente das aguas das chuvas sem comprometer o dique (qualitativo; o manual NAO da dimensionamento)" },
-    pendentes: ["Borda livre fora da Tabela 3 (o manual de 2015 so a define, p. 22)", "Dimensionamento do extravasor (Tr, vazao de pico)", "Tempo maximo de esvaziamento", "Evaporacao e permeabilidade do local"]
-  };
-  /* faixa da Tabela 3 pela profundidade maxima (limite inferior inclusivo; acima de 2,5 m = sem faixa na tabela) */
-  function faixaTabela3(prof) {
-    var F = CRITERIOS_EMBRAPA.tabela3.faixas, i;
-    for (i = 0; i < F.length; i++) if (prof >= F[i].prof[0] - 1e-9 && (prof < F[i].prof[1] - 1e-9 || (i === F.length - 1 && prof <= F[i].prof[1] + 1e-9))) return F[i];
-    return null;
-  }
-
-  var CAMPOS_CRITERIO = [["taludeInt", "talude interno (H:V)"], ["taludeExt", "talude externo (H:V)"], ["crista", "largura da crista do dique (m)"], ["bordaLivre", "borda livre (m)"], ["declFundo", "declividade do fundo (m/m; 0 = plano)"]];
-  function pendente(rot) { return "pendente: informe o criterio e a fonte (" + rot + ")"; }
-
-  /* ---------------------------------------------------------------- geometria basica */
-  function areaSinal(P) { var s = 0, i, n = P.length; for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
-  function dedupe(P, tol) { var o = []; P.forEach(function (q) { if (!o.length || Math.hypot(q[0] - o[o.length - 1][0], q[1] - o[o.length - 1][1]) > tol) o.push(q); }); if (o.length > 1 && Math.hypot(o[0][0] - o[o.length - 1][0], o[0][1] - o[o.length - 1][1]) <= tol) o.pop(); return o; }
-  function areaAbs(P) { return P.length < 3 ? 0 : Math.abs(areaSinal(P)); }
-  function centro(P) { var m = BT().momentos(P); return [m.cx, m.cz]; }
-  function pontoNaPlano(pl, x, z) { return pl.a + pl.b * x + pl.c * z; }
-  function cortar(P, f) { return P.length < 3 ? [] : BT().cortarSemiplano(P, f); }
-  function convexo(P) { var n = P.length, i; for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n]; if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-9 * Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]))) return false; } return true; }
-  /* contorno SIMPLES: a soma dos angulos externos e 2 pi (uma volta so; a estrela de 5 pontas da 4 pi e passa no teste de "so curva a esquerda") e nenhum par de arestas nao vizinhas se cruza */
-  function somaAngulosExternos(P) { var n = P.length, s = 0, i; for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n], c = P[(i + 2) % n], ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1]; s += Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz); } return s; }
-  function arestasSeCruzam(P) {
-    var n = P.length, i, j;
-    function o(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
-    for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
-      var a = P[i], b = P[(i + 1) % n], c = P[j], d = P[(j + 1) % n];
-      if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) return true;
-    }
-    return false;
-  }
-  function dentroConvexo(P, x, z) { var n = P.length, i; for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n]; if ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]) < -1e-9) return false; } return true; }
-  /* poligono convexo CCW deslocado para fora de d (cada aresta anda d); vertice = interseccao das retas vizinhas */
-  function deslocar(P, d) {
-    var n = P.length, L = [], i, out = [];
-    for (i = 0; i < n; i++) { var a = P[i], b = P[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l; L.push({ nx: nx, nz: nz, c: nx * a[0] + nz * a[1] + d }); }
-    for (i = 0; i < n; i++) {
-      var p = L[(i + n - 1) % n], q = L[i], det = p.nx * q.nz - p.nz * q.nx;
-      if (Math.abs(det) < 1e-12) { out.push([P[i][0] + q.nx * d, P[i][1] + q.nz * d]); continue; }
-      out.push([(p.c * q.nz - q.c * p.nz) / det, (p.nx * q.c - q.nx * p.c) / det]);
-    }
-    return out;
-  }
-  function retanguloPontos(c) {
-    var g = num(c.giro, 0) * Math.PI / 180, u1 = [Math.cos(g), Math.sin(g)], u2 = [-Math.sin(g), Math.cos(g)], L = num(c.comp, NaN) / 2, W = num(c.larg, NaN) / 2, cx = num(c.cx, NaN), cz = num(c.cz, NaN);
-    if (!(L > 0) || !(W > 0) || !fin(cx) || !fin(cz)) return null;
-    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (s) { return [cx + s[0] * L * u1[0] + s[1] * W * u2[0], cz + s[0] * L * u1[1] + s[1] * W * u2[1]]; });
-  }
-
-  /* ---------------------------------------------------------------- montagem da geometria de projeto */
-  function montar(par) {
-    par = par || {};
-    var pend = [], avisos = [], F, c = par.contorno || {};
-    if (c.tipo === "retangulo") F = retanguloPontos(c); else F = arr(c.pts).map(function (q) { return [Number(q[0]), Number(q[1])]; });
-    if (!F || F.length < 3 || F.some(function (q) { return !fin(q[0]) || !fin(q[1]); })) return { ok: false, motivo: "Contorno do tanque ausente ou invalido (retangulo: centro, comprimento, largura; poligono: 3 pontos ou mais).", pendencias: ["contorno do tanque"], avisos: avisos };
-    if (areaSinal(F) < 0) F = F.slice().reverse();
-    F = dedupe(F, 1e-9);
-    if (F.length < 3 || !(areaAbs(F) > 1e-6)) return { ok: false, motivo: "O contorno do tanque tem area nula.", pendencias: [], avisos: avisos };
-    if (Math.abs(somaAngulosExternos(F) - 2 * Math.PI) > 1e-6 || arestasSeCruzam(F)) return { ok: false, motivo: "O contorno do tanque se CRUZA (aresta sobre aresta, ou o poligono da mais de uma volta, como uma estrela): desenhe um poligono simples, convexo.", pendencias: [], avisos: avisos };
-    if (!convexo(F)) return { ok: false, motivo: "O contorno do tanque precisa ser CONVEXO (retangulo ou poligono sem reentrancias): a cuba e a intersecao dos planos dos taludes.", pendencias: [], avisos: avisos };
-    var mi = num(par.taludeInt, NaN), me = num(par.taludeExt, NaN), cr = num(par.crista, NaN), bl = num(par.bordaLivre, NaN), decl = num(par.declFundo, NaN), cf = num(par.cotaFundo, NaN);
-    var NA = num(par.cotaNA, NaN); if (!fin(NA) && fin(num(par.profMax, NaN)) && fin(cf)) NA = cf + num(par.profMax, NaN);
-    CAMPOS_CRITERIO.forEach(function (k) { var v = num(par[k[0]], NaN); if (!fin(v) || (k[0] !== "declFundo" && !(v > 0)) || (k[0] === "declFundo" && v < 0) || (k[0] === "bordaLivre" && !(v > 0))) pend.push(pendente(k[1])); });
-    if (!fin(cf)) pend.push("pendente: informe a cota do fundo no ponto do dreno (m)");
-    if (!fin(NA)) pend.push("pendente: informe o nivel d'agua operacional (cota, ou profundidade maxima)");
-    if (pend.length) return { ok: false, motivo: pend[0], pendencias: pend, avisos: avisos };
-    var Zc = NA + bl;
-    var dirG = num(par.dirFundo, NaN) * Math.PI / 180; if (decl > 0 && !fin(dirG)) return { ok: false, motivo: "pendente: informe a direcao do fundo para o dreno (graus)", pendencias: ["pendente: informe a direcao do fundo para o dreno (graus)"], avisos: avisos };
-    if (!fin(dirG)) dirG = 0;
-    if (decl * mi >= 1 - 1e-9) return { ok: false, motivo: "A declividade do fundo (" + decl + ") nao pode ser igual ou maior que 1/talude interno: o plano do talude deixaria de subir para fora.", pendencias: [], avisos: avisos };
-    var u = [Math.cos(dirG), Math.sin(dirG)], s0 = -Infinity, smin = Infinity;
-    F.forEach(function (q) { var s = q[0] * u[0] + q[1] * u[1]; if (s > s0) s0 = s; if (s < smin) smin = s; });
-    var pf = { a: cf + decl * s0, b: -decl * u[0], c: -decl * u[1] };
-    var fundoAlto = cf + decl * (s0 - smin);
-    if (fundoAlto >= NA - 1e-6) return { ok: false, motivo: "O ponto mais raso do fundo (cota " + fundoAlto.toFixed(3) + " m) fica na cota do nivel d'agua ou acima dela: nao ha lamina nesse trecho. Reduza a declividade ou o comprimento, ou suba o NA.", pendencias: [], avisos: avisos };
-    var P = [pf], n = F.length, i;
-    for (i = 0; i < n; i++) {
-      var a = F[i], b = F[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), nx = dz / l, nz = -dx / l, k = nx * a[0] + nz * a[1];
-      P.push({ a: pf.a - k / mi, b: pf.b + nx / mi, c: pf.c + nz / mi, aresta: i });
-    }
-    var ext = (Zc - cf + 1) * mi / Math.max(0.05, 1 - decl * mi) * 1.6 + cr + 5, bb = [Infinity, Infinity, -Infinity, -Infinity];
-    F.forEach(function (q) { bb[0] = Math.min(bb[0], q[0]); bb[1] = Math.min(bb[1], q[1]); bb[2] = Math.max(bb[2], q[0]); bb[3] = Math.max(bb[3], q[1]); });
-    var box = [[bb[0] - ext, bb[1] - ext], [bb[2] + ext, bb[1] - ext], [bb[2] + ext, bb[3] + ext], [bb[0] - ext, bb[3] + ext]];
-    var g = { F: F, planosB: P, mi: mi, me: me, crista: cr, bordaLivre: bl, NA: NA, Zc: Zc, cotaFundo: cf, declFundo: decl, dirFundo: par.dirFundo || 0, u: u, s0: s0, smin: smin, pf: pf, fundoAlto: fundoAlto, box: box, avisos: avisos, par: par };
-    g.C = regiaoNivel(g, Zc);
-    if (g.C.length < 3) return { ok: false, motivo: "A crista nao fecha (verifique talude, borda livre e NA).", pendencias: [], avisos: avisos };
-    g.C = dedupe(g.C, 1e-7); g.Cout = deslocar(g.C, cr);
-    var PD = [{ a: Zc, b: 0, c: 0 }], m = g.Cout.length, j;
-    for (j = 0; j < m; j++) {
-      var q0 = g.Cout[j], q1 = g.Cout[(j + 1) % m], ex = q1[0] - q0[0], ez = q1[1] - q0[1], ll = Math.hypot(ex, ez) || 1, mx = ez / ll, mz = -ex / ll, kk = mx * q0[0] + mz * q0[1];
-      PD.push({ a: Zc + kk / me, b: -mx / me, c: -mz / me, aresta: j });
-    }
-    g.planosD = PD;
-    return { ok: true, g: g, pendencias: [], avisos: avisos };
-  }
-
-  /* B(x,z) = max dos planos da cuba ; D'(x,z) = min dos planos do dique */
-  function Bz(g, x, z) { var m = -Infinity, i; for (i = 0; i < g.planosB.length; i++) { var p = g.planosB[i], y = p.a + p.b * x + p.c * z; if (y > m) m = y; } return m; }
-  function Dz(g, x, z) { var m = Infinity, i; for (i = 0; i < g.planosD.length; i++) { var p = g.planosD[i], y = p.a + p.b * x + p.c * z; if (y < m) m = y; } return m; }
-  function projetoZ(g, x, z, T) { if (T == null) return null; return Math.min(Bz(g, x, z), Math.max(T, Dz(g, x, z))); }
-  /* regiao {B <= h} */
-  function regiaoNivel(g, h) {
-    var P = g.box.slice(), i;
-    for (i = 0; i < g.planosB.length && P.length >= 3; i++) { (function (pl) { P = cortar(P, function (q) { return h - (pl.a + pl.b * q[0] + pl.c * q[1]); }); })(g.planosB[i]); }
-    return P;
-  }
-  /* celulas de um conjunto de planos: modo "max" (cada celula = onde o plano k e o maior) ou "min" */
-  function celulas(poly, planos, modo) {
-    var out = [], k, j;
-    for (k = 0; k < planos.length; k++) {
-      var P = poly, pk = planos[k];
-      for (j = 0; j < planos.length && P.length >= 3; j++) {
-        if (j === k) continue;
-        (function (pj) { P = cortar(P, modo === "max" ? function (q) { return (pk.a - pj.a) + (pk.b - pj.b) * q[0] + (pk.c - pj.c) * q[1]; } : function (q) { return (pj.a - pk.a) + (pj.b - pk.b) * q[0] + (pj.c - pk.c) * q[1]; }); })(planos[j]);
-      }
-      if (P.length >= 3 && areaAbs(P) > 1e-12) out.push({ k: k, poly: P });
-    }
-    return out;
-  }
-  /* area do espelho e volume d'agua na cota h (exatos) */
-  function nivel(g, h) {
-    var R = regiaoNivel(g, h); if (R.length < 3) return { h: h, A: 0, V: 0, poly: [] };
-    var cs = celulas(R, g.planosB, "max"), V = 0;
-    cs.forEach(function (cl) { var pl = g.planosB[cl.k], m = BT().momentos(cl.poly), a = Math.abs(m.a); V += a * Math.max(0, h - pontoNaPlano(pl, m.cx, m.cz)); });
-    return { h: h, A: areaAbs(R), V: V, poly: R };
-  }
-  function curva(g, passos) {
-    var n = Math.max(4, passos || 24), pts = [], k, h;
-    for (k = 0; k <= n; k++) { h = g.cotaFundo + (g.Zc - g.cotaFundo) * k / n; var r = nivel(g, h); pts.push({ h: h, A: r.A, V: r.V, S: r.V }); }
-    return pts;
-  }
-  /* perimetro 3D das areas do tanque (revestimento): fundo, talude molhado (ate NA), talude da borda livre (NA a crista) - dentro de C */
-  function areasSuperficie(g) {
-    function area3(poly, pl) { return areaAbs(poly) * Math.sqrt(1 + pl.b * pl.b + pl.c * pl.c); }
-    var out = { fundo: 0, taludeMolhado: 0, taludeBordaLivre: 0 }, RN = nivel(g, g.NA).poly, RC = g.C;
-    celulas(RN, g.planosB, "max").forEach(function (cl) { var a = area3(cl.poly, g.planosB[cl.k]); if (cl.k === 0) out.fundo += a; else out.taludeMolhado += a; });
-    celulas(RC, g.planosB, "max").forEach(function (cl) { if (cl.k !== 0) out.taludeBordaLivre += area3(cl.poly, g.planosB[cl.k]); });
-    out.taludeBordaLivre = Math.max(0, out.taludeBordaLivre - out.taludeMolhado);
-    out.crista = Math.abs(areaSinal(g.Cout)) - Math.abs(areaSinal(g.C));
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- integracao sobre o terreno (corte e aterro exatos) */
-  function integrar(S, g, opc) {
-    opc = opc || {}; var B = BT(), r = { corte: 0, aterro: 0, vegCorte: 0, areaCorte: 0, areaAterro: 0, areaDentro: 0, corteMax: 0, aterroMax: 0, pecas: [] }, ev = Math.max(0, num(opc.ev, 0)), zmin = S.zmin, zmax = S.zmax;
-    var Eb = regiaoNivel(g, Math.max(zmax, g.Zc) + 1e-6), bx = [Infinity, Infinity, -Infinity, -Infinity];
-    function amplia(P) { P.forEach(function (q) { bx[0] = Math.min(bx[0], q[0]); bx[1] = Math.min(bx[1], q[1]); bx[2] = Math.max(bx[2], q[0]); bx[3] = Math.max(bx[3], q[1]); }); }
-    amplia(Eb); amplia(deslocar(g.Cout, Math.max(0, g.Zc - zmin) * g.me + 1e-6));
-    S.T.forEach(function (t, kt) {
-      var a = S.P[t[0]], b = S.P[t[1]], c = S.P[t[2]];
-      if (Math.max(a[0], b[0], c[0]) < bx[0] || Math.min(a[0], b[0], c[0]) > bx[2] || Math.max(a[1], b[1], c[1]) < bx[1] || Math.min(a[1], b[1], c[1]) > bx[3]) return;
-      var T2 = [[a[0], a[1]], [b[0], b[1]], [c[0], c[1]]]; if (areaSinal(T2) < 0) T2.reverse();
-      var pt = B.plano(S, kt);
-      var dCout = cortarConvexoLocal(T2, g.Cout); if (dCout.length >= 3) r.areaDentro += areaAbs(dCout);
-      celulas(T2, g.planosB, "max").forEach(function (cb) {
-        var yk = g.planosB[cb.k];
-        /* corte: T - B >= 0 */
-        var Pc = cortar(cb.poly, function (q) { return (pt.a - yk.a) + (pt.b - yk.b) * q[0] + (pt.c - yk.c) * q[1]; });
-        if (Pc.length >= 3 && ev > 0) {   /* parte do corte que e a camada vegetal: integral de min(d, ev), d = T - B (linear no pedaco): onde d >= ev vale ev x area; onde d < ev vale area x d(centroide) */
-          var fd = function (q) { return (pt.a - yk.a) + (pt.b - yk.b) * q[0] + (pt.c - yk.c) * q[1]; }, Pd = cortar(Pc, function (q) { return fd(q) - ev; }), Pl = cortar(Pc, function (q) { return ev - fd(q); });
-          if (Pd.length >= 3) r.vegCorte += ev * areaAbs(Pd);
-          if (Pl.length >= 3) { var ml = B.momentos(Pl); r.vegCorte += Math.abs(ml.a) * Math.max(0, Math.min(ev, fd([ml.cx, ml.cz]))); }
-        }
-        if (Pc.length >= 3) { Pc.forEach(function (q) { var dq = (pt.a - yk.a) + (pt.b - yk.b) * q[0] + (pt.c - yk.c) * q[1]; if (dq > r.corteMax) r.corteMax = dq; }); }   /* INF-NBR: profundidade maxima do corte (d e linear em cada pedaco: o maximo esta num vertice) */
-        if (Pc.length >= 3) { var mc = B.momentos(Pc), ac = Math.abs(mc.a); if (ac > 1e-12) { var dc = Math.max(0, pontoNaPlano(pt, mc.cx, mc.cz) - pontoNaPlano(yk, mc.cx, mc.cz)); r.corte += ac * dc; r.areaCorte += ac; if (opc.pecas) r.pecas.push({ poly: Pc, pl: yk, tipo: "corte", k: cb.k }); } }
-        /* aterro: min(B, D') - T >= 0 */
-        celulas(cb.poly, g.planosD, "min").forEach(function (cd) {
-          var yl = g.planosD[cd.k];
-          [[cd.poly, yk, 0], [cd.poly, yl, 1]].forEach(function (pa) {
-            var Q = pa[0], pl = pa[1];
-            if (pa[2] === 0) Q = cortar(Q, function (q) { return (yl.a - yk.a) + (yl.b - yk.b) * q[0] + (yl.c - yk.c) * q[1]; });   /* B <= D' : projeto = B */
-            else Q = cortar(Q, function (q) { return (yk.a - yl.a) + (yk.b - yl.b) * q[0] + (yk.c - yl.c) * q[1]; });                  /* B >= D' : projeto = D' */
-            if (Q.length < 3) return;
-            Q = cortar(Q, function (q) { return (pl.a - pt.a) + (pl.b - pt.b) * q[0] + (pl.c - pt.c) * q[1]; });
-            if (Q.length < 3) return;
-            var m = B.momentos(Q), aq = Math.abs(m.a); if (!(aq > 1e-12)) return;
-            Q.forEach(function (q) { var da = (pl.a - pt.a) + (pl.b - pt.b) * q[0] + (pl.c - pt.c) * q[1]; if (da > r.aterroMax) r.aterroMax = da; });   /* INF-NBR: altura maxima do aterro (dique) sobre o terreno */
-            r.aterro += aq * Math.max(0, pontoNaPlano(pl, m.cx, m.cz) - pontoNaPlano(pt, m.cx, m.cz)); r.areaAterro += aq;
-            if (opc.pecas) r.pecas.push({ poly: Q, pl: pl, tipo: "aterro", k: cb.k, l: cd.k });
-          });
-        });
-      });
-    });
-    return r;
-  }
-  function cortarConvexoLocal(sub, clip) { return BT().cortarConvexo(sub, areaSinal(clip) < 0 ? clip.slice().reverse() : clip); }
-
-  /* ---------------------------------------------------------------- calculo completo */
-  function calcular(S, par, opc) {
-    opc = opc || {};
-    var res = { ok: false, avisos: [], pendencias: [] };
-    if (!S || !S.ok) { res.motivo = "Sem terreno medido (superficie)."; res.pendencias.push("terreno medido"); return res; }
-    var M = montar(par); res.pendencias = M.pendencias.slice(); res.avisos = M.avisos.slice();
-    if (!M.ok) { res.motivo = M.motivo; return res; }
-    var g = M.g; res.g = g;
-    var ev0 = num(par.espessuraVegetal, 0), I = integrar(S, g, { pecas: opc.pecas !== false, ev: ev0 });
-    var fhIn = num(par.fh, NaN), fh = fin(fhIn) && fhIn > 0 ? fhIn : ((ITP() && ITP().PADROES && ITP().PADROES.fh) || 1);
-    if (!(fin(fhIn) && fhIn > 0)) res.pendencias.push("Fh (fator de homogeneizacao) nao informado - informe com fonte (ensaio ou referencia); calculado com Fh = " + fh);
-    var terr = { zmin: S.zmin, zmax: S.zmax };
-    var NA = nivel(g, g.NA), CAP = nivel(g, g.Zc), curv = curva(g, opc.passosCurva || 24);
-    var prof = g.NA - g.cotaFundo, pprofRasa = g.NA - g.fundoAlto;
-    var as = areasSuperficie(g), ev = num(par.espessuraVegetal, 0), es = num(par.revestimento && par.revestimento.espessura, NaN);
-    var abr = par.revestimento && par.revestimento.abrangencia, area3dRev = 0;
-    if (par.revestimento && par.revestimento.tipo) {
-      if (abr === "fundo-talude-molhado") area3dRev = as.fundo + as.taludeMolhado; else if (abr === "talude") area3dRev = as.taludeMolhado + as.taludeBordaLivre; else area3dRev = as.fundo + as.taludeMolhado + as.taludeBordaLivre;
-    }
-    var areaIntervencao = I.areaCorte + I.areaAterro;
-    res.ok = true;
-    res.volumes = { corte: I.corte, aterro: I.aterro, fh: fh, aterroEquivalenteCorte: fh * I.aterro, saldo: (I.corte - I.vegCorte) - fh * I.aterro, escavacao: I.corte - I.vegCorte, vegetalNoCorte: I.vegCorte, areaCorte: I.areaCorte, areaAterro: I.areaAterro, areaIntervencao: areaIntervencao, vegetal: ev > 0 ? { espessura: ev, volume: areaIntervencao * ev, descontadoDoCorte: I.vegCorte } : null };
-    res.volumes.situacao = res.volumes.saldo >= 0 ? "sobra " + res.volumes.saldo.toFixed(1) + " m3 de corte (bota-fora)" : "faltam " + (-res.volumes.saldo).toFixed(1) + " m3 (emprestimo)";
-    res.agua = { NA: g.NA, cotaFundo: g.cotaFundo, Zc: g.Zc, bordaLivre: g.bordaLivre, espelho: NA.A, volume: NA.V, volumeAteCrista: CAP.V, profMax: prof, profMin: pprofRasa, profMedia: NA.A > 0 ? NA.V / NA.A : 0, poligonoNA: NA.poly };
-    res.curva = curv;
-    res.superficies = as;
-    res.revestimento = par.revestimento && par.revestimento.tipo ? { tipo: par.revestimento.tipo, abrangencia: abr || "fundo-talude-total", area: area3dRev, espessura: fin(es) ? es : null, volume: fin(es) ? area3dRev * es : null } : null;
-    res.quantitativos = [
-      { chave: "escavacao", descricao: "Escavacao do tanque (corte medido no terreno natural" + (ev > 0 ? ", SEM a camada vegetal, que entra na decapagem" : "") + ")", un: "m3", qtd: I.corte - I.vegCorte },
-      { chave: "aterro-dique", descricao: "Aterro compactado do dique (volume medido no aterro)", un: "m3", qtd: I.aterro },
-      { chave: "limpeza", descricao: "Limpeza e decapagem da area de intervencao (corte + aterro)", un: "m2", qtd: areaIntervencao },
-      { chave: "talude-protecao", descricao: "Protecao vegetal do talude interno (borda livre) e da crista", un: "m2", qtd: as.taludeBordaLivre + as.crista }
-    ];
-    if (ev > 0) res.quantitativos.push({ chave: "decapagem-vegetal", descricao: "Decapagem e estoque da camada vegetal (" + ev + " m sobre a area de intervencao)", un: "m3", qtd: areaIntervencao * ev });
-    if (res.revestimento) res.quantitativos.push({ chave: "revestimento", descricao: "Revestimento do tanque (" + res.revestimento.tipo + ")", un: "m2", qtd: area3dRev });
-    /* INF-NBR: especificacao do aterro/dique (NBR 5681:2015) e escavacao acima de 5,00 m sem berma (NBR 9061:1985 7.3.4); o tanque tem um so talude interno (sem berma) */
-    var NBS = global.InfNbrSolo || (typeof require === "function" ? (function () { try { return require("./infnbrsolo.js"); } catch (e) { return null; } })() : null);
-    res.alturas = { corteMax: I.corteMax, aterroMax: I.aterroMax };
-    if (NBS) {
-      res.especAterro = NBS.especAterro(I.aterro, I.aterroMax);
-      if (res.especAterro && res.especAterro.aviso) res.avisos.push("Dique/aterro: " + res.especAterro.aviso);
-      var ac9061 = NBS.avisoCorte(I.corteMax, false); if (ac9061) res.avisos.push("Tanque: " + ac9061);
-    }
-    res.pendencias.push("Estabilidade dos taludes e percolacao pelo dique NAO verificadas - verificar com a geotecnia (taludes e crista sao os informados como criterio).");
-    var fora = areaAbs(g.Cout) - I.areaDentro; if (fora > 1e-6 * Math.max(1, areaAbs(g.Cout))) res.avisos.push("Parte do dique (" + fora.toFixed(1) + " m2 da crista externa) fica fora do terreno medido: volumes nessa parte nao entram.");
-    if (!(I.corte > 0) && !(I.aterro > 0)) res.avisos.push("A cuba e o dique nao tocam o terreno medido: confira a posicao do contorno.");
-    if (g.Zc < S.zmin) res.avisos.push("A crista fica abaixo de todo o terreno medido.");
-    res.terreno = terr; res.contorno = g.F;
-    Object.defineProperty(res, "pecas", { value: I.pecas, enumerable: false, configurable: true });   /* a geometria grande fica fora do JSON */
-    return res;
-  }
-
-  /* ---------------------------------------------------------------- perfil (corte) ao longo de uma reta */
-  function perfil(S, g, p0, p1, n) {
-    var B = BT(), out = [], k, L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); n = Math.max(2, n || 120);
-    for (k = 0; k <= n; k++) {
-      var t = k / n, x = p0[0] + (p1[0] - p0[0]) * t, z = p0[1] + (p1[1] - p0[1]) * t, T = B.cota(S, x, z);
-      out.push({ s: L * t, x: x, z: z, terreno: T == null ? null : T, projeto: T == null ? null : projetoZ(g, x, z, T), cuba: Bz(g, x, z) });
-    }
-    return out;
-  }
-  /* as duas retas dos cortes padrao: ao longo da direcao do fundo (corte longitudinal) e a perpendicular, ambas pelo centro do contorno e do dique a dique */
-  function retasDeCorte(g) {
-    var c = centro(g.F), u = g.u, v = [-u[1], u[0]], R = 0;
-    g.Cout.forEach(function (q) { R = Math.max(R, Math.hypot(q[0] - c[0], q[1] - c[1])); });
-    R = (R + (g.Zc - g.cotaFundo) * g.me + 2);
-    return { longitudinal: [[c[0] - u[0] * R, c[1] - u[1] * R], [c[0] + u[0] * R, c[1] + u[1] * R]], transversal: [[c[0] - v[0] * R, c[1] - v[1] * R], [c[0] + v[0] * R, c[1] + v[1] * R]], centro: c };
-  }
-
-  /* ---------------------------------------------------------------- malha para o 3D / contornos para a planta (pedacos planos da superficie de projeto) */
-  function triangulos(poly, pl) {
-    var out = [], i;
-    for (i = 1; i + 1 < poly.length; i++) out.push([[poly[0][0], pontoNaPlano(pl, poly[0][0], poly[0][1]), poly[0][1]], [poly[i][0], pontoNaPlano(pl, poly[i][0], poly[i][1]), poly[i][1]], [poly[i + 1][0], pontoNaPlano(pl, poly[i + 1][0], poly[i + 1][1]), poly[i + 1][1]]]);
-    return out;
-  }
-  /* curvas de nivel da superficie de projeto: segmentos de cada pedaco plano em cada cota do passo */
-  function curvasProjeto(pecas, passo) {
-    var segs = [];
-    arr(pecas).forEach(function (pc) {
-      var ys = pc.poly.map(function (q) { return pontoNaPlano(pc.pl, q[0], q[1]); }), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys), k;
-      for (k = Math.ceil(y0 / passo - 1e-9); k * passo <= y1 + 1e-9; k++) {
-        var h = k * passo, pts = [], n = pc.poly.length, i;
-        for (i = 0; i < n; i++) { var a = pc.poly[i], b = pc.poly[(i + 1) % n], fa = ys[i] - h, fb = ys[(i + 1) % n] - h; if ((fa >= 0) !== (fb >= 0) && fa !== fb) { var t = fa / (fa - fb); pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } }
-        if (pts.length === 2 && Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]) > 1e-6) segs.push({ h: h, a: pts[0], b: pts[1], tipo: pc.tipo });
-      }
-    });
-    return segs;
-  }
-
-  /* ---------------------------------------------------------------- TESTE (a): encher */
-  /* Q em L/s; perdas (evaporacao + infiltracao) em mm/dia, opcionais. dV/dt = Q - perdas x A(h). Sem perdas informadas, o tempo e o MINIMO. */
-  function encher(res, Qlps, perdasMmDia) {
-    var Q = num(Qlps, NaN) / 1000;
-    if (!(Q > 0)) return { ok: false, motivo: "pendente: informe a vazao de abastecimento (L/s)" };
-    if (!res || !res.ok) return { ok: false, motivo: "Calcule o tanque antes." };
-    var loss = num(perdasMmDia, NaN), temPerda = fin(loss) && loss > 0, lm = temPerda ? loss / 1000 / 86400 : 0, pts = res.curva, ns = [], t = 0, i, impossivel = null;
-    var NAv = res.agua.NA, pn = pts.filter(function (p) { return p.h < NAv - 1e-9; }); pn.push({ h: NAv, A: res.agua.espelho, V: res.agua.volume });
-    ns.push({ h: pn[0].h, t: 0, V: pn[0].V });
-    /* dt = integral dV / q(V), q = Q - perda x A(h). Cada faixa da curva e dividida em NSUB sub-faixas (A linear em h dentro da faixa) e em cada sub-faixa usa-se a MEDIA DE 1/q (trapezio em 1/q, nao 1/media de q:
-       1/q e convexo e, perto do limite em que a perda quase iguala a vazao, 1/(q medio) subestima o tempo). A soma dos dV das sub-faixas e reescalada para o dV exato da curva. */
-    var NSUB = 8;
-    for (i = 1; i < pn.length; i++) {
-      var a = pn[i - 1], b = pn[i], dV = b.V - a.V, j, hs = [], As = [], soma = 0, dts = 0, dVs = [];
-      for (j = 0; j <= NSUB; j++) { hs.push(a.h + (b.h - a.h) * j / NSUB); As.push(a.A + (b.A - a.A) * j / NSUB); }
-      for (j = 0; j < NSUB; j++) { dVs.push((As[j] + As[j + 1]) / 2 * (hs[j + 1] - hs[j])); soma += dVs[j]; }
-      var esc = soma > 0 ? dV / soma : 0, falha = false;
-      for (j = 0; j < NSUB; j++) {
-        var q0 = Q - lm * As[j], q1 = Q - lm * As[j + 1];
-        if (!(q0 > 0) || !(q1 > 0)) { falha = true; break; }
-        dts += dVs[j] * esc * (1 / q0 + 1 / q1) / 2;
-      }
-      if (falha) { impossivel = "A vazao de abastecimento (" + (Q * 1000).toFixed(2) + " L/s) nao vence as perdas informadas (" + loss + " mm/dia) a partir da cota " + a.h.toFixed(2) + " m: o tanque nao enche ate o NA."; break; }
-      t += dts; ns.push({ h: b.h, t: t, V: b.V });
-    }
-    if (impossivel) return { ok: true, enche: false, aviso: impossivel, serie: ns };
-    return { ok: true, enche: true, segundos: t, horas: t / 3600, dias: t / 86400, volume: res.agua.volume, Q: Q * 1000, perdasMmDia: temPerda ? loss : null, serie: ns,
-      aviso: temPerda ? null : "Sem perdas informadas: o tempo e o MINIMO (so a vazao de abastecimento). Informe evaporacao + infiltracao (mm/dia) com fonte para o tempo real." };
-  }
-
-  /* ---------------------------------------------------------------- TESTE (c): extravasor */
-  function extravasor(res, e) {
-    e = e || {};
-    if (!res || !res.ok) return { ok: false, motivo: "Calcule o tanque antes." };
-    var D = DET(), g = res.g, av = [], pend = [], Q = num(e.Q, NaN), origem = "informada";
-    var bacia = e.bacia && e.bacia.areaHa > 0 ? e.bacia : null, out = { ok: true, avisos: av, pendencias: pend };
-    if (!(Q > 0) && bacia) {
-      var Dn = DREN(); if (!Dn) return { ok: false, motivo: "O motor de hidrologia nao carregou." };
-      var ctx = { idf: e.idf, Tr: num(e.Tr, NaN), metodo: e.metodo || "auto", tcMin: num(e.tcMin, NaN), chuva: e.chuva || null };
-      var b = { id: "bacia-tanque", areaHa: bacia.areaHa, C: bacia.C, CN: bacia.CN, tc: bacia.tc };
-      var v = Dn.vazaoDaBacia(b, ctx);
-      if (!v || !v.ok) return { ok: false, motivo: (v && v.motivo) || "Vazao de pico nao calculada.", pendencias: arr(v && v.pendencias), avisos: arr(v && v.avisos) };
-      Q = v.Q; origem = v.escolha || v.metodo; out.hidrologia = { Q: Q, escolha: v.escolha, metodo: v.metodo, i: v.i, tc: v.tc, areaHa: bacia.areaHa };
-      arr(v.avisos).forEach(function (a) { av.push(a); });
-    }
-    if (!(Q > 0)) return { ok: false, motivo: "pendente: informe a vazao de pico (m3/s) ou a bacia (area, C ou CN, tc) com a IDF, o Tr e a fonte" , pendencias: ["pendente: vazao de pico da bacia (IDF e Tr informados com fonte)"], avisos: av };
-    out.Q = Q; out.origemQ = origem;
-    var Cw = num(e.Cw, NaN); var cwUsado = fin(Cw) ? Cw : null;
-    var cwT = TAB() && TAB().dados && TAB().dados.coefHidraulicos ? TAB().dados.coefHidraulicos.cwVertedor : null, Hmax = num(e.cargaMax, NaN), folga = g.bordaLivre;
-    if (!(Hmax > 0)) pend.push("pendente: informe a carga maxima admitida sobre o vertedor (m), menor que a borda livre (" + folga.toFixed(2) + " m), para dimensionar a largura");
-    var NAv = g.NA, cotaS = fin(num(e.cotaSoleira, NaN)) ? Number(e.cotaSoleira) : NAv;
-    out.cotaSoleira = cotaS;
-    /* o nivel de projeto sobre a soleira e cotaS + carga: a borda livre CONSUMIDA e (cotaS + carga) - NA; passou da crista = reprovado (nao basta comparar a carga com a borda livre: a soleira pode estar acima do NA) */
-    if (Hmax > 0) {
-      out.nivelProjeto = cotaS + Hmax; out.bordaLivreConsumida = cotaS + Hmax - NAv; out.bordaLivreRestante = g.Zc - (cotaS + Hmax);
-      if (cotaS + Hmax >= g.Zc - 1e-9) { out.reprovado = true; av.push("REPROVADO: soleira (" + cotaS.toFixed(2) + " m) + carga maxima (" + Hmax.toFixed(2) + " m) = " + (cotaS + Hmax).toFixed(2) + " m chega a crista do dique (" + g.Zc.toFixed(2) + " m); a borda livre consumida seria " + (cotaS + Hmax - NAv).toFixed(2) + " m de " + folga.toFixed(2) + " m. Baixe a soleira ou reduza a carga."); }
-    }
-    if (cotaS < NAv - 1e-6) av.push("A soleira do vertedor (" + cotaS.toFixed(2) + " m) esta abaixo do NA operacional: o tanque nao reteria o NA.");
-    var Lv = num(e.L, NaN);
-    function cargaDe(L, Qq) { var lo = 0, hi = 50, k, m; for (k = 0; k < 80; k++) { m = (lo + hi) / 2; if (D.vazaoVertedor({ cota: 0, L: L, Cw: cwUsado }, m) < Qq) lo = m; else hi = m; } return (lo + hi) / 2; }
-    if (Hmax > 0 && Q > 0) {
-      var Lmin = Q / (D.vazaoVertedor({ cota: 0, L: 1, Cw: cwUsado }, Hmax) || 1e-9);
-      out.vertedorDimensionado = { L: Lmin, cargaMax: Hmax, Cw: D.vazaoVertedor({ cota: 0, L: 1, Cw: cwUsado }, 1) / Math.sqrt(2 * G), fonteCw: cwUsado == null ? (cwT ? cwT.doc + ", eq. " + cwT.eq + ", p. " + cwT.pagina + " (Cw = " + String(cwT.valor).replace(".", ",") + "; " + cwT.nota + ")" : "tabela do motor nao carregada") : "informado" };
-      out.vertedorDimensionado.verificacao = D.vazaoVertedor({ cota: 0, L: Lmin, Cw: cwUsado }, Hmax);
-    }
-    if (Lv > 0) {
-      var Hv = cargaDe(Lv, Q); out.vertedorInformado = { L: Lv, carga: Hv, cotaNivelMax: cotaS + Hv, folgaAteCrista: g.Zc - (cotaS + Hv), passa: cotaS + Hv <= g.Zc - 1e-9 };
-      if (!out.vertedorInformado.passa) av.push("Com o vertedor de " + Lv.toFixed(2) + " m a agua sobe a " + (cotaS + Hv).toFixed(2) + " m e passa da crista (" + g.Zc.toFixed(2) + " m): TRANSBORDA.");
-    }
-    var cotaTubo = num(e.cotaTubo, NaN);
-    if (fin(cotaTubo)) {
-      var coT = TAB() && TAB().dados && TAB().dados.coefHidraulicos ? TAB().dados.coefHidraulicos.coOrificio : null;   /* o Co usado e o MESMO da tabela do motor de detencao (InfDrenDet le dela) */
-      var hAlvo = Hmax > 0 ? cotaS + Hmax : g.Zc, lo2 = 0.02, hi2 = 3, k2, Dm;
-      for (k2 = 0; k2 < 60; k2++) { Dm = (lo2 + hi2) / 2; if (D.vazaoOrificio({ cota: cotaTubo, diam: Dm }, hAlvo) < Q) lo2 = Dm; else hi2 = Dm; }
-      out.tubo = { diam: Math.round((lo2 + hi2) / 2 * 1000) / 1000, cota: cotaTubo, nivelUsado: hAlvo, Co: coT ? coT.valor : null, fonte: coT ? coT.doc + ", eq. " + coT.eq + ", p. " + coT.pagina + " (Co = " + String(coT.valor).replace(".", ",") + ": " + coT.nota + "); saida livre, sem influencia de jusante (pendencia)" : "valor de Co da tabela do motor da drenagem nao carregada" };
-      if (hAlvo - cotaTubo <= 0) av.push("A cota do tubo fica acima do nivel considerado: o tubo nao funciona.");
-      pend.push("Tubo dimensionado como orificio afogado, sem influencia de jusante e sem perda de carga na tubulacao; confirmar o diametro comercial interno com o fabricante.");
-    } else pend.push("Tubo/orificio: informe a cota da geratriz inferior para dimensionar (opcional).");
-    pend.push("Amortecimento da chuva pelo volume da borda livre NAO considerado: o vertedor e dimensionado para a vazao de pico inteira (conservador).");
-    return out;
-  }
-
-  /* ---------------------------------------------------------------- bacia que contribui (D8 sobre a superficie ja escavada) */
-  function bacia(grade, mascara) {
-    var nx = grade.nx, nz = grade.nz, zb = grade.zb, at = grade.ativo, N = nx * nz, est = new Uint8Array(N), nxt = new Int32Array(N).fill(-1), c, i, j, di, dj;
-    var dI = [-1, 0, 1, -1, 1, -1, 0, 1], dJ = [-1, -1, -1, 0, 0, 1, 1, 1];
-    for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) {
-      c = j * nx + i; if (!at[c]) continue;
-      if (mascara[c]) { est[c] = 1; continue; }
-      var best = 0, bk = -1;
-      for (var k = 0; k < 8; k++) { di = i + dI[k]; dj = j + dJ[k]; if (di < 0 || dj < 0 || di >= nx || dj >= nz) continue; var c2 = dj * nx + di; if (!at[c2]) continue; var s = (zb[c] - zb[c2]) / ((dI[k] && dJ[k]) ? 1.41421356 : 1); if (s > best + 1e-12) { best = s; bk = c2; } }
-      nxt[c] = bk;
-    }
-    var n = 0, tot = 0;
-    for (c = 0; c < N; c++) {
-      if (!at[c] || est[c]) continue;
-      var path = [], p = c, guard = 0;
-      while (p >= 0 && !est[p] && guard++ < N) { path.push(p); est[p] = 3; p = nxt[p]; }
-      var ok = p >= 0 && est[p] === 1 ? 1 : 2; if (p >= 0 && est[p] === 2) ok = 2;
-      path.forEach(function (q) { est[q] = ok; });
-    }
-    var dentro = 0;
-    for (c = 0; c < N; c++) { if (at[c] && !mascara[c]) { tot++; if (est[c] === 1) n++; } else if (at[c] && mascara[c]) dentro++; }
-    var dx = grade.dx;
-    /* a chuva cai tambem sobre o espelho e sobre os taludes internos: a bacia que contribui para o tanque = D8 de FORA + a area DENTRO da crista (celulas da mascara) */
-    return { celulas: n, celulasDentro: dentro, areaForaM2: n * dx * dx, areaDentroM2: dentro * dx * dx, areaM2: (n + dentro) * dx * dx, areaForaHa: n * dx * dx / 1e4, areaDentroHa: dentro * dx * dx / 1e4, areaHa: (n + dentro) * dx * dx / 1e4, areaTotalHa: tot * dx * dx / 1e4, marca: est };
-  }
-
-  /* ---------------------------------------------------------------- TESTE (b): chuva sobre a superficie ja escavada */
-  /* par.chuva = { idf:{K,a,b,c}, Tr, duracaoMin, passoMin, mmh (opcional: chuva constante) }, par.material = { n, cn }, par.dx, par.caixa, par.tFimMin, par.extravasor = { L, cotaSoleira, Cw } */
-  function chuva(S, res, p) {
-    p = p || {};
-    var A = AGUA(), B = BT(); if (!A) return { ok: false, motivo: "O motor da agua (INF-H1) nao carregou." };
-    if (!res || !res.ok) return { ok: false, motivo: "Calcule o tanque antes." };
-    var pend = [], g = res.g, ch = p.chuva || {}, mat = p.material || {};
-    var h;
-    if (!String(ch.fonte || (ch.idf && ch.idf.fonte) || "").trim()) pend.push("pendente: informe a fonte da chuva (equacao IDF da cidade ou estudo local) e do tempo de retorno");
-    if (fin(num(ch.mmh, NaN)) && num(ch.mmh, NaN) > 0 && num(ch.duracaoMin, NaN) > 0) h = A.chuvaConstante(num(ch.mmh, NaN), num(ch.duracaoMin, NaN));
-    else {
-      var ii = ch.idf || {};
-      if (!(num(ii.K, NaN) > 0) || !fin(num(ii.a, NaN)) || !fin(num(ii.b, NaN)) || !(num(ii.c, NaN) > 0) || !(num(ch.Tr, NaN) > 0) || !(num(ch.duracaoMin, NaN) > 0) || !(num(ch.passoMin, NaN) > 0)) pend.push("pendente: informe a chuva - IDF (K, a, b, c) com a fonte, Tr, duracao e passo (ou a intensidade constante em mm/h e a duracao)");
-      else { h = A.hietogramaBlocos({ K: Number(ii.K), a: Number(ii.a), b: Number(ii.b), c: Number(ii.c) }, Number(ch.Tr), Number(ch.duracaoMin), Number(ch.passoMin), 0.5); if (!h.ok) return { ok: false, motivo: h.motivo, pendencias: [] }; }
-    }
-    if (!(num(mat.n, NaN) > 0)) pend.push("pendente: informe o n de Manning do terreno com a fonte");
-    if (!(num(mat.cn, NaN) > 0 && num(mat.cn, NaN) <= 100)) pend.push("pendente: informe o CN do terreno (SCS) com a fonte");
-    if (pend.length || !h) return { ok: false, motivo: pend[0], pendencias: pend };
-    var cx0 = S.P.reduce(function (m, q) { return Math.min(m, q[0]); }, Infinity), cz0 = S.P.reduce(function (m, q) { return Math.min(m, q[1]); }, Infinity), cx1 = S.P.reduce(function (m, q) { return Math.max(m, q[0]); }, -Infinity), cz1 = S.P.reduce(function (m, q) { return Math.max(m, q[1]); }, -Infinity);
-    var caixa = p.caixa || [cx0, cz0, cx1, cz1], dx = num(p.dx, 1);
-    var NAv = g.NA, Zc = g.Zc;
-    var cotaFn = function (x, z) { var T = B.cota(S, x, z); return T == null ? null : projetoZ(g, x, z, T); };
-    var matFn = function (x, z) { return (dentroConvexo(g.C, x, z) && Bz(g, x, z) < NAv - 1e-9) ? 1 : 0; };
-    var gr = A.montarGrade(cotaFn, matFn, caixa, dx, { maxCelulas: num(p.maxCelulas, 250000) });
-    if (!gr.ok) return { ok: false, motivo: gr.motivo, pendencias: [] };
-    var nMat = Number(mat.n), cnMat = Number(mat.cn);
-    var cfg = { nx: gr.nx, nz: gr.nz, dx: gr.dx, x0: gr.x0, z0: gr.z0, zb: gr.zb, ativo: gr.ativo, mat: gr.mat, avisos: gr.avisos.slice(),
-      materiais: [{ nome: "terreno", n: nMat, metodo: "scs", cn: cnMat }, { nome: "espelho d'agua (sem infiltracao)", n: nMat, metodo: "scs", cn: 100 }],
-      chuva: { mmh: h.mmh, passoS: h.passoS }, bordas: { "x-": "livre", "x+": "livre", "z-": "livre", "z+": "livre" }, tFim: Math.max(h.passoS * h.mmh.length, num(p.tFimMin, h.passoS * h.mmh.length / 60 * 2) * 60), passoSaidaS: 60, sumidouros: [] };
-    /* celulas do tanque: dentro de C e com cuba abaixo da crista */
-    var mask = new Uint8Array(gr.nx * gr.nz), agua0 = 0, nEsp = 0, i, j, cc;
-    var ex = p.extravasor || {}, Lv = num(ex.L, NaN), cotaS = fin(num(ex.cotaSoleira, NaN)) ? Number(ex.cotaSoleira) : NAv, Cw = num(ex.Cw, NaN);
-    for (j = 0; j < gr.nz; j++) for (i = 0; i < gr.nx; i++) {
-      cc = j * gr.nx + i; if (!gr.ativo[cc]) continue;
-      var x = gr.x0 + (i + 0.5) * gr.dx, z = gr.z0 + (j + 0.5) * gr.dx;
-      if (dentroConvexo(g.C, x, z)) { mask[cc] = 1; if (gr.zb[cc] < NAv) { agua0 += (NAv - gr.zb[cc]) * gr.dx * gr.dx; nEsp++; } }
-    }
-    if (!nEsp) return { ok: false, motivo: "O tanque nao cobre nenhuma celula da grade (resolucao " + gr.dx.toFixed(2) + " m grossa demais para o tanque).", pendencias: [] };
-    var sim = A.criar(cfg); if (!sim.ok) return { ok: false, motivo: sim.motivo, pendencias: sim.pendencias || [] };
-    /* EXTRAVASOR: o motor de aguas rasas (INF-H1) e inercial e fica INSTAVEL com um sumidouro puntual dentro de um tanque fundo (visto: lamina de 1,2 m oscilando de 0,3 a 2,7 m
-       com um sorvedouro de 0,2 m3/s na celula central). Por isso o vertedor NAO entra como sumidouro do motor: a cada trecho de tempo curto o programa mede o NIVEL MEDIO do tanque,
-       calcula a vazao do vertedor retangular (InfDrenDet, HEC-22 eq. 10.32) e retira esse volume baixando de modo uniforme o que esta acima da soleira. O volume retirado entra no balanco. */
-    var hIni = 0; for (cc = 0; cc < mask.length; cc++) if (mask[cc] && gr.zb[cc] < NAv) { sim.h[cc] = NAv - gr.zb[cc]; if (sim.h[cc] > hIni) hIni = sim.h[cc]; }
-    sim.st.hmaxPasso = hIni;   /* o passo de Courant do 1o instante usa a lamina maxima: sem isso o motor parte de h = 0 e o 1o passo e grande demais para um tanque cheio */
-    var tanque = []; for (cc = 0; cc < mask.length; cc++) if (mask[cc]) tanque.push(cc);
-    function nivelMedio() { var s1 = 0, s0 = 0, k; for (k = 0; k < tanque.length; k++) { var q = tanque[k]; if (sim.h[q] > 0.02) { s1 += gr.zb[q] + sim.h[q]; s0++; } } return s0 ? s1 / s0 : NAv; }
-    function retirar(vol) {
-      var tot = 0, k, q, e; for (k = 0; k < tanque.length; k++) { q = tanque[k]; e = gr.zb[q] + sim.h[q] - cotaS; if (sim.h[q] > 0 && e > 0) tot += Math.min(e, sim.h[q]) * gr.dx * gr.dx; }
-      if (!(tot > 0)) return 0; var f = Math.min(1, vol / tot);
-      for (k = 0; k < tanque.length; k++) { q = tanque[k]; e = gr.zb[q] + sim.h[q] - cotaS; if (sim.h[q] > 0 && e > 0) sim.h[q] -= Math.min(e, sim.h[q]) * f; }
-      return tot * f;
-    }
-    var serie = [], passoS = 60, trecho = 4, t = 0, nivMax = nivelMedio(), vSpill = 0, tFim = cfg.tFim, tAmostra = 0, vAmostra = 0;
-    while (!sim.fim && t < tFim) {
-      t = Math.min(tFim, t + trecho); sim.avancar(t, 5e6);
-      if (Lv > 0) { var Hs = nivelMedio() - cotaS; if (Hs > 0) { var Qv = DET().vazaoVertedor({ cota: cotaS, L: Lv, Cw: fin(Cw) ? Cw : undefined }, cotaS + Hs); vSpill += retirar(Qv * trecho); } }
-      var nv = nivelMedio(); if (nv > nivMax) nivMax = nv;
-      if (t - tAmostra >= passoS - 1e-9 || t >= tFim) { serie.push({ t: t, nivel: nv, qExtravasor: (vSpill - vAmostra) / Math.max(1e-9, t - tAmostra) }); tAmostra = t; vAmostra = vSpill; }
-    }
-    var arm = 0; for (cc = 0; cc < mask.length; cc++) if (mask[cc]) arm += sim.h[cc] * gr.dx * gr.dx;
-    var arm0 = agua0, bal = sim.balanco(), chuvaDireta = h.totalMm / 1000 * nEsp * gr.dx * gr.dx;
-    var delta = arm - arm0, entradaTotal = delta + vSpill, daBacia = entradaTotal - chuvaDireta, bc = bacia(gr, mask);
-    bal.armazenadoInicial = arm0; bal.extravasor = vSpill; bal.erroRel = Math.abs(bal.entrou + arm0 - (bal.infiltrado + bal.saida + bal.sumidouros + vSpill + bal.armazenado)) / Math.max(1e-9, bal.entrou + arm0);
-    var qPicoSp = serie.reduce(function (m, s) { return Math.max(m, s.qExtravasor); }, 0);
-    var r = { ok: true, avisos: sim.avisos.slice(), pendencias: [], dx: gr.dx, celulas: gr.nAtivas, chuvaMm: h.totalMm, picoMmh: h.picoMmh, duracaoMin: h.mmh.length * h.passoS / 60,
-      areaEspelhoGrade: nEsp * gr.dx * gr.dx, volumeInicialGrade: arm0, volumeInicialExato: res.agua.volume, volumeFinal: arm, variacao: delta, extravasado: vSpill, chuvaDiretaNoEspelho: chuvaDireta, vindoDaBacia: daBacia,
-      bacia: { areaHa: (bc.areaForaM2 + areaAbs(g.C)) / 1e4, areaForaHa: bc.areaForaHa, areaDentroHa: areaAbs(g.C) / 1e4, areaDentroGradeHa: bc.areaDentroHa, areaDentroExataM2: areaAbs(g.C), celulas: bc.celulas, areaTotalSimuladaHa: bc.areaTotalHa }, nivelMax: nivMax, cotaExtravasor: cotaS, cotaCrista: Zc, passaDoExtravasor: nivMax > cotaS + 1e-3, passaDaCrista: nivMax > Zc + 1e-6, qPicoExtravasor: qPicoSp,
-      balanco: bal, serie: serie, tempoSimuladoMin: t / 60, extravasor: Lv > 0 ? { L: Lv, cotaSoleira: cotaS } : null };
-    if (!(Lv > 0)) r.avisos.push("Sem extravasor informado: o nivel sobe livre ate a crista; use a aba Extravasor para dimensionar e informe a largura (L).");
-    if (r.passaDaCrista) r.avisos.push("TRANSBORDA: o nivel chegou a " + nivMax.toFixed(2) + " m, acima da crista (" + Zc.toFixed(2) + " m).");
-    if (Math.abs(arm0 - res.agua.volume) / Math.max(1, res.agua.volume) > 0.05) r.avisos.push("O volume inicial na grade (" + arm0.toFixed(0) + " m3) difere do exato (" + res.agua.volume.toFixed(0) + " m3) em mais de 5 %: use grade mais fina (resolucao " + gr.dx.toFixed(2) + " m).");
-    if (bal.erroRel > 0.005) r.avisos.push("Balanco de massa do motor com erro de " + (bal.erroRel * 100).toFixed(2) + " %.");
-    r.avisos.push("Espelho d'agua simulado sem infiltracao nem evaporacao (CN 100, n do terreno); o n e o CN do terreno sao dados informados; cantos do tanque em quina.");
-    return r;
-  }
-
-  /* ---------------------------------------------------------------- TESTE (d): balanco hidrico mensal (so com dado informado) */
-  var DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  function balancoMensal(res, d) {
-    d = d || {};
-    if (!res || !res.ok) return { ok: false, motivo: "Calcule o tanque antes." };
-    var ev = arr(d.evapMm).map(function (v) { return num(v, NaN); }), ch = arr(d.chuvaMm).map(function (v) { return num(v, NaN); }), inf = num(d.infiltMmDia, NaN), Q = num(d.abastLps, NaN), pend = [];
-    if (ev.length !== 12 || ev.some(function (v) { return !fin(v) || v < 0; })) pend.push("pendente: informe a evaporacao do local, mm/mes, nos 12 meses, com a fonte (dado de estacao ou estudo local)");
-    if (!fin(inf) || inf < 0) pend.push("pendente: informe a infiltracao (permeabilidade do fundo e dos taludes), mm/dia, com a fonte (ensaio no local)");
-    if (pend.length) return { ok: false, motivo: pend[0], pendencias: pend };
-    var A = res.agua.espelho, out = [], tot = { perdas: 0, ganho: 0, falta: 0 };
-    for (var m = 0; m < 12; m++) {
-      var dias = DIAS_MES[m], perdas = (ev[m] + inf * dias) / 1000 * A, chuvaD = fin(ch[m]) ? ch[m] / 1000 * A : 0, falta = Math.max(0, perdas - chuvaD), seg = dias * 86400;
-      var oferta = fin(Q) ? Q / 1000 * seg : null;
-      out.push({ mes: MESES[m], dias: dias, evap: ev[m], chuva: fin(ch[m]) ? ch[m] : null, perdasM3: perdas, chuvaM3: chuvaD, faltaM3: falta, vazaoNecessariaLps: falta / seg * 1000, ofertaM3: oferta, saldoM3: oferta == null ? null : oferta - falta });
-      tot.perdas += perdas; tot.ganho += chuvaD; tot.falta += falta;
-    }
-    var av = []; if (!ch.some(fin)) av.push("Sem chuva mensal informada: o balanco e o pior caso (so perdas); a chuva sobre a bacia tambem nao entra.");
-    if (out.some(function (o) { return o.saldoM3 != null && o.saldoM3 < 0; })) av.push("Ha mes em que o abastecimento informado nao cobre as perdas: o NA operacional nao se mantem.");
-    return { ok: true, meses: out, totais: tot, areaEspelho: A, avisos: av, pendencias: ["A area do espelho foi tomada constante no NA operacional; chuva sobre a bacia e escoamento de entrada nao entram."] };
-  }
-
-  var InfTanque = { VERSAO: 1, CRITERIOS_EMBRAPA: CRITERIOS_EMBRAPA, CAMPOS_CRITERIO: CAMPOS_CRITERIO, faixaTabela3: faixaTabela3, montar: montar, calcular: calcular, nivel: nivel, curva: curva, integrar: integrar,
-    perfil: perfil, retasDeCorte: retasDeCorte, projetoZ: projetoZ, Bz: Bz, Dz: Dz, triangulos: triangulos, curvasProjeto: curvasProjeto, encher: encher, extravasor: extravasor, chuva: chuva, bacia: bacia, balancoMensal: balancoMensal,
-    retanguloPontos: retanguloPontos, deslocar: deslocar, regiaoNivel: regiaoNivel, celulas: celulas };
-  global.InfTanque = InfTanque;
-  if (typeof module !== "undefined" && module.exports) module.exports = InfTanque;
+/*RA:33fb69e3ff86804e969e54bd61355b53:dc3f22449aa19e95ab0f6ff80fa4f434*/
+(function (a) {
+"use strict";
+function b(ba, ca) { if (a[ba]) return a[ba]; if (typeof require === "function") { try { return require(ca); } catch (da) {} } return null; }
+function c() { return b("BimTerreno", "./bimterreno.js"); }
+function d() { return b("InfTerraplenagem", "./infterraplenagem.js"); }
+function e() { return b("InfDrenDet", "./infdrendet.js"); }
+function f() { return b("InfDren", "./infdren.js"); }
+function g() { return b("InfDrenTabelas", "./infdrentabelas.js"); }
+function h() { return b("InfAgua", "./infagua.js"); }
+function i(ba) { return typeof ba === "number" && isFinite(ba); }
+function j(ba, ca) { if (ba == null || ba === "") return ca; var da = Number(ba); return isFinite(da) ? da : ca; }
+function k(ba) { return Array.isArray(ba) ? ba : []; }
+var l = 1e-9, m = 9.80665;
+var n = "Embrapa, Manual de piscicultura familiar em viveiros escavados (Lima et al., 2015)";
+var o = "Embrapa, Piscicultura de agua doce - Multiplicando conhecimentos, cap. 4 (Rezende e Bergamin, 2013)";
+var p = {
+declFundo2015: { min: 0.005, max: 0.02, un: "m/m", doc: n, pagina: "17", nota: "Figura 3: declividade D de 0,5 % a 2 %; fundo com caimento para o dreno (entrada para a saida) e dos taludes para o centro" },
+declFundo2013: { min: 0.005, max: 0.03, un: "m/m", doc: o, pagina: "123", nota: "\"leve inclinacao (0,5 a 3 %) entre o lado onde ocorre o abastecimento e o lado onde se encontra o sistema de escoamento\"" },
+talude2015: { interno: 3, externo: 2, doc: n, pagina: "17", nota: "\"proporcao de 3:1 na borda interna ... na borda externa, 2:1\" (H:V)" },
+crista2015: { semVeiculo: [2, 3], comVeiculo: 5, doc: n, pagina: "17", nota: "crista de 2 m a 3 m sem passagem de veiculos; 5 m para circulacao de veiculos" },
+crista2013Veiculo: { minimo: 3, doc: o, pagina: "123", nota: "\"com transito de veiculos, a crista devera ter largura superior a 3,0 m\"" },
+profundidade2015: { rasa: [0.8, 1.4], funda: [1.3, 1.8], doc: n, pagina: "17", nota: "profundidade minima 0,8 a 1,4 m e maxima 1,3 a 1,8 m (Figura 3); media ~1,20 m na parte rasa e 1,5 a 1,7 m na funda" },
+profundidade2013: { rasa: [1.0, 1.3], funda: [1.5, 1.7], doc: o, pagina: "118" },
+tabela3: {
+doc: o, pagina: "124", tabela: "3",
+faixas: [
+{ prof: [1.0, 1.5], crista: [1.8, 2.0], bordaLivre: [0.3, 0.4] },
+{ prof: [1.5, 1.7], crista: [2.0, 2.5], bordaLivre: [0.4, 0.5] },
+{ prof: [1.7, 2.0], crista: [2.5, 3.0], bordaLivre: [0.5, 0.6] },
+{ prof: [2.0, 2.5], crista: [3.0, 5.0], bordaLivre: [0.5, 0.6] }
+],
+solos: {
+"areno-argiloso": { rotulo: "Areno-argiloso", interno: [2.5, 3], externo: [1.5, 2] },
+"silto-argiloso": { rotulo: "Silto-argiloso", interno: [2, 2.5], externo: [1, 1.5] },
+"argiloso": { rotulo: "Argiloso", interno: [1, 2], externo: [1, 1] }
+}
+},
+monge: { doc: o, pagina: "129", nota: "monge com altura equivalente a crista do talude, na porcao mais funda do viveiro, base da tubulacao ~10 cm abaixo do fundo; cachimbo ate 2.000 m2 (p. 129 e 132)" },
+extravasor: { doc: o, pagina: "129", nota: "vertedouro capaz de escoar o excedente das aguas das chuvas sem comprometer o dique (qualitativo; o manual NAO da dimensionamento)" },
+pendentes: ["Borda livre fora da Tabela 3 (o manual de 2015 so a define, p. 22)", "Dimensionamento do extravasor (Tr, vazao de pico)", "Tempo maximo de esvaziamento", "Evaporacao e permeabilidade do local"]
+};
+function q(ba) {
+var ca = p.tabela3.faixas, da;
+for (da = 0; da < ca.length; da++) if (ba >= ca[da].prof[0] - 1e-9 && (ba < ca[da].prof[1] - 1e-9 || (da === ca.length - 1 && ba <= ca[da].prof[1] + 1e-9))) return ca[da];
+return null;
+}
+var r = [["taludeInt", "talude interno (H:V)"], ["taludeExt", "talude externo (H:V)"], ["crista", "largura da crista do dique (m)"], ["bordaLivre", "borda livre (m)"], ["declFundo", "declividade do fundo (m/m; 0 = plano)"]];
+function s(ba) { return "pendente: informe o criterio e a fonte (" + ba + ")"; }
+function t(ba) { var ca = 0, da, ea = ba.length; for (da = 0; da < ea; da++) { var fa = ba[da], ga = ba[(da + 1) % ea]; ca += fa[0] * ga[1] - ga[0] * fa[1]; } return ca / 2; }
+function u(ba, ca) { var da = []; ba.forEach(function (ea) { if (!da.length || Math.hypot(ea[0] - da[da.length - 1][0], ea[1] - da[da.length - 1][1]) > ca) da.push(ea); }); if (da.length > 1 && Math.hypot(da[0][0] - da[da.length - 1][0], da[0][1] - da[da.length - 1][1]) <= ca) da.pop(); return da; }
+function v(ba) { return ba.length < 3 ? 0 : Math.abs(t(ba)); }
+function w(ba) { var ca = c().momentos(ba); return [ca.cx, ca.cz]; }
+function x(ba, ca, da) { return ba.a + ba.b * ca + ba.c * da; }
+function y(ba, ca) { return ba.length < 3 ? [] : c().cortarSemiplano(ba, ca); }
+function z(ba) { var ca = ba.length, da; for (da = 0; da < ca; da++) { var ea = ba[da], fa = ba[(da + 1) % ca], ga = ba[(da + 2) % ca]; if ((fa[0] - ea[0]) * (ga[1] - fa[1]) - (fa[1] - ea[1]) * (ga[0] - fa[0]) < -1e-9 * Math.max(1, Math.hypot(fa[0] - ea[0], fa[1] - ea[1]))) return false; } return true; }
+function A(ba) { var ca = ba.length, da = 0, ea; for (ea = 0; ea < ca; ea++) { var fa = ba[ea], ga = ba[(ea + 1) % ca], ha = ba[(ea + 2) % ca], ia = ga[0] - fa[0], ja = ga[1] - fa[1], ka = ha[0] - ga[0], la = ha[1] - ga[1]; da += Math.atan2(ia * la - ja * ka, ia * ka + ja * la); } return da; }
+function B(ba) {
+var ca = ba.length, da, ea;
+function fa(ka, la, ma) { return (la[0] - ka[0]) * (ma[1] - ka[1]) - (la[1] - ka[1]) * (ma[0] - ka[0]); }
+for (da = 0; da < ca; da++) for (ea = da + 1; ea < ca; ea++) {
+if (ea === da + 1 || (da === 0 && ea === ca - 1)) continue;
+var ga = ba[da], ha = ba[(da + 1) % ca], ia = ba[ea], ja = ba[(ea + 1) % ca];
+if (fa(ga, ha, ia) * fa(ga, ha, ja) < 0 && fa(ia, ja, ga) * fa(ia, ja, ha) < 0) return true;
+}
+return false;
+}
+function C(ba, ca, da) { var ea = ba.length, fa; for (fa = 0; fa < ea; fa++) { var ga = ba[fa], ha = ba[(fa + 1) % ea]; if ((ha[0] - ga[0]) * (da - ga[1]) - (ha[1] - ga[1]) * (ca - ga[0]) < -1e-9) return false; } return true; }
+function D(ba, ca) {
+var da = ba.length, ea = [], fa, ga = [];
+for (fa = 0; fa < da; fa++) { var ha = ba[fa], ia = ba[(fa + 1) % da], ja = ia[0] - ha[0], ka = ia[1] - ha[1], la = Math.hypot(ja, ka) || 1, ma = ka / la, na = -ja / la; ea.push({ nx: ma, nz: na, c: ma * ha[0] + na * ha[1] + ca }); }
+for (fa = 0; fa < da; fa++) {
+var oa = ea[(fa + da - 1) % da], pa = ea[fa], qa = oa.nx * pa.nz - oa.nz * pa.nx;
+if (Math.abs(qa) < 1e-12) { ga.push([ba[fa][0] + pa.nx * ca, ba[fa][1] + pa.nz * ca]); continue; }
+ga.push([(oa.c * pa.nz - pa.c * oa.nz) / qa, (oa.nx * pa.c - pa.nx * oa.c) / qa]);
+}
+return ga;
+}
+function E(ba) {
+var ca = j(ba.giro, 0) * Math.PI / 180, da = [Math.cos(ca), Math.sin(ca)], ea = [-Math.sin(ca), Math.cos(ca)], fa = j(ba.comp, NaN) / 2, ga = j(ba.larg, NaN) / 2, ha = j(ba.cx, NaN), ia = j(ba.cz, NaN);
+if (!(fa > 0) || !(ga > 0) || !i(ha) || !i(ia)) return null;
+return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (ja) { return [ha + ja[0] * fa * da[0] + ja[1] * ga * ea[0], ia + ja[0] * fa * da[1] + ja[1] * ga * ea[1]]; });
+}
+function F(ba) {
+ba = ba || {};
+var ca = [], da = [], ea, fa = ba.contorno || {};
+if (fa.tipo === "retangulo") ea = E(fa); else ea = k(fa.pts).map(function (Ua) { return [Number(Ua[0]), Number(Ua[1])]; });
+if (!ea || ea.length < 3 || ea.some(function (Ua) { return !i(Ua[0]) || !i(Ua[1]); })) return { ok: false, motivo: "Contorno do tanque ausente ou invalido (retangulo: centro, comprimento, largura; poligono: 3 pontos ou mais).", pendencias: ["contorno do tanque"], avisos: da };
+if (t(ea) < 0) ea = ea.slice().reverse();
+ea = u(ea, 1e-9);
+if (ea.length < 3 || !(v(ea) > 1e-6)) return { ok: false, motivo: "O contorno do tanque tem area nula.", pendencias: [], avisos: da };
+if (Math.abs(A(ea) - 2 * Math.PI) > 1e-6 || B(ea)) return { ok: false, motivo: "O contorno do tanque se CRUZA (aresta sobre aresta, ou o poligono da mais de uma volta, como uma estrela): desenhe um poligono simples, convexo.", pendencias: [], avisos: da };
+if (!z(ea)) return { ok: false, motivo: "O contorno do tanque precisa ser CONVEXO (retangulo ou poligono sem reentrancias): a cuba e a intersecao dos planos dos taludes.", pendencias: [], avisos: da };
+var ga = j(ba.taludeInt, NaN), ha = j(ba.taludeExt, NaN), ia = j(ba.crista, NaN), ja = j(ba.bordaLivre, NaN), ka = j(ba.declFundo, NaN), la = j(ba.cotaFundo, NaN);
+var ma = j(ba.cotaNA, NaN); if (!i(ma) && i(j(ba.profMax, NaN)) && i(la)) ma = la + j(ba.profMax, NaN);
+r.forEach(function (Ua) { var Va = j(ba[Ua[0]], NaN); if (!i(Va) || (Ua[0] !== "declFundo" && !(Va > 0)) || (Ua[0] === "declFundo" && Va < 0) || (Ua[0] === "bordaLivre" && !(Va > 0))) ca.push(s(Ua[1])); });
+if (!i(la)) ca.push("pendente: informe a cota do fundo no ponto do dreno (m)");
+if (!i(ma)) ca.push("pendente: informe o nivel d'agua operacional (cota, ou profundidade maxima)");
+if (ca.length) return { ok: false, motivo: ca[0], pendencias: ca, avisos: da };
+var na = ma + ja;
+var oa = j(ba.dirFundo, NaN) * Math.PI / 180; if (ka > 0 && !i(oa)) return { ok: false, motivo: "pendente: informe a direcao do fundo para o dreno (graus)", pendencias: ["pendente: informe a direcao do fundo para o dreno (graus)"], avisos: da };
+if (!i(oa)) oa = 0;
+if (ka * ga >= 1 - 1e-9) return { ok: false, motivo: "A declividade do fundo (" + ka + ") nao pode ser igual ou maior que 1/talude interno: o plano do talude deixaria de subir para fora.", pendencias: [], avisos: da };
+var pa = [Math.cos(oa), Math.sin(oa)], qa = -Infinity, ra = Infinity;
+ea.forEach(function (Ua) { var Va = Ua[0] * pa[0] + Ua[1] * pa[1]; if (Va > qa) qa = Va; if (Va < ra) ra = Va; });
+var sa = { a: la + ka * qa, b: -ka * pa[0], c: -ka * pa[1] };
+var ta = la + ka * (qa - ra);
+if (ta >= ma - 1e-6) return { ok: false, motivo: "O ponto mais raso do fundo (cota " + ta.toFixed(3) + " m) fica na cota do nivel d'agua ou acima dela: nao ha lamina nesse trecho. Reduza a declividade ou o comprimento, ou suba o NA.", pendencias: [], avisos: da };
+var ua = [sa], va = ea.length, wa;
+for (wa = 0; wa < va; wa++) {
+var xa = ea[wa], ya = ea[(wa + 1) % va], za = ya[0] - xa[0], Aa = ya[1] - xa[1], Ba = Math.hypot(za, Aa), Ca = Aa / Ba, Da = -za / Ba, Ea = Ca * xa[0] + Da * xa[1];
+ua.push({ a: sa.a - Ea / ga, b: sa.b + Ca / ga, c: sa.c + Da / ga, aresta: wa });
+}
+var Fa = (na - la + 1) * ga / Math.max(0.05, 1 - ka * ga) * 1.6 + ia + 5, Ga = [Infinity, Infinity, -Infinity, -Infinity];
+ea.forEach(function (Ua) { Ga[0] = Math.min(Ga[0], Ua[0]); Ga[1] = Math.min(Ga[1], Ua[1]); Ga[2] = Math.max(Ga[2], Ua[0]); Ga[3] = Math.max(Ga[3], Ua[1]); });
+var Ha = [[Ga[0] - Fa, Ga[1] - Fa], [Ga[2] + Fa, Ga[1] - Fa], [Ga[2] + Fa, Ga[3] + Fa], [Ga[0] - Fa, Ga[3] + Fa]];
+var Ia = { F: ea, planosB: ua, mi: ga, me: ha, crista: ia, bordaLivre: ja, NA: ma, Zc: na, cotaFundo: la, declFundo: ka, dirFundo: ba.dirFundo || 0, u: pa, s0: qa, smin: ra, pf: sa, fundoAlto: ta, box: Ha, avisos: da, par: ba };
+Ia.C = J(Ia, na);
+if (Ia.C.length < 3) return { ok: false, motivo: "A crista nao fecha (verifique talude, borda livre e NA).", pendencias: [], avisos: da };
+Ia.C = u(Ia.C, 1e-7); Ia.Cout = D(Ia.C, ia);
+var Ja = [{ a: na, b: 0, c: 0 }], Ka = Ia.Cout.length, La;
+for (La = 0; La < Ka; La++) {
+var Ma = Ia.Cout[La], Na = Ia.Cout[(La + 1) % Ka], Oa = Na[0] - Ma[0], Pa = Na[1] - Ma[1], Qa = Math.hypot(Oa, Pa) || 1, Ra = Pa / Qa, Sa = -Oa / Qa, Ta = Ra * Ma[0] + Sa * Ma[1];
+Ja.push({ a: na + Ta / ha, b: -Ra / ha, c: -Sa / ha, aresta: La });
+}
+Ia.planosD = Ja;
+return { ok: true, g: Ia, pendencias: [], avisos: da };
+}
+function G(ba, ca, da) { var ea = -Infinity, fa; for (fa = 0; fa < ba.planosB.length; fa++) { var ga = ba.planosB[fa], ha = ga.a + ga.b * ca + ga.c * da; if (ha > ea) ea = ha; } return ea; }
+function H(ba, ca, da) { var ea = Infinity, fa; for (fa = 0; fa < ba.planosD.length; fa++) { var ga = ba.planosD[fa], ha = ga.a + ga.b * ca + ga.c * da; if (ha < ea) ea = ha; } return ea; }
+function I(ba, ca, da, ea) { if (ea == null) return null; return Math.min(G(ba, ca, da), Math.max(ea, H(ba, ca, da))); }
+function J(ba, ca) {
+var da = ba.box.slice(), ea;
+for (ea = 0; ea < ba.planosB.length && da.length >= 3; ea++) { (function (fa) { da = y(da, function (ga) { return ca - (fa.a + fa.b * ga[0] + fa.c * ga[1]); }); })(ba.planosB[ea]); }
+return da;
+}
+function K(ba, ca, da) {
+var ea = [], fa, ga;
+for (fa = 0; fa < ca.length; fa++) {
+var ha = ba, ia = ca[fa];
+for (ga = 0; ga < ca.length && ha.length >= 3; ga++) {
+if (ga === fa) continue;
+(function (ja) { ha = y(ha, da === "max" ? function (ka) { return (ia.a - ja.a) + (ia.b - ja.b) * ka[0] + (ia.c - ja.c) * ka[1]; } : function (ka) { return (ja.a - ia.a) + (ja.b - ia.b) * ka[0] + (ja.c - ia.c) * ka[1]; }); })(ca[ga]);
+}
+if (ha.length >= 3 && v(ha) > 1e-12) ea.push({ k: fa, poly: ha });
+}
+return ea;
+}
+function L(ba, ca) {
+var da = J(ba, ca); if (da.length < 3) return { h: ca, A: 0, V: 0, poly: [] };
+var ea = K(da, ba.planosB, "max"), fa = 0;
+ea.forEach(function (ga) { var ha = ba.planosB[ga.k], ia = c().momentos(ga.poly), ja = Math.abs(ia.a); fa += ja * Math.max(0, ca - x(ha, ia.cx, ia.cz)); });
+return { h: ca, A: v(da), V: fa, poly: da };
+}
+function M(ba, ca) {
+var da = Math.max(4, ca || 24), ea = [], fa, ga;
+for (fa = 0; fa <= da; fa++) { ga = ba.cotaFundo + (ba.Zc - ba.cotaFundo) * fa / da; var ha = L(ba, ga); ea.push({ h: ga, A: ha.A, V: ha.V, S: ha.V }); }
+return ea;
+}
+function N(ba) {
+function ca(ga, ha) { return v(ga) * Math.sqrt(1 + ha.b * ha.b + ha.c * ha.c); }
+var da = { fundo: 0, taludeMolhado: 0, taludeBordaLivre: 0 }, ea = L(ba, ba.NA).poly, fa = ba.C;
+K(ea, ba.planosB, "max").forEach(function (ga) { var ha = ca(ga.poly, ba.planosB[ga.k]); if (ga.k === 0) da.fundo += ha; else da.taludeMolhado += ha; });
+K(fa, ba.planosB, "max").forEach(function (ga) { if (ga.k !== 0) da.taludeBordaLivre += ca(ga.poly, ba.planosB[ga.k]); });
+da.taludeBordaLivre = Math.max(0, da.taludeBordaLivre - da.taludeMolhado);
+da.crista = Math.abs(t(ba.Cout)) - Math.abs(t(ba.C));
+return da;
+}
+function O(ba, ca, da) {
+da = da || {}; var ea = c(), fa = { corte: 0, aterro: 0, vegCorte: 0, areaCorte: 0, areaAterro: 0, areaDentro: 0, corteMax: 0, aterroMax: 0, pecas: [] }, ga = Math.max(0, j(da.ev, 0)), ha = ba.zmin, ia = ba.zmax;
+var ja = J(ca, Math.max(ia, ca.Zc) + 1e-6), ka = [Infinity, Infinity, -Infinity, -Infinity];
+function la(ma) { ma.forEach(function (na) { ka[0] = Math.min(ka[0], na[0]); ka[1] = Math.min(ka[1], na[1]); ka[2] = Math.max(ka[2], na[0]); ka[3] = Math.max(ka[3], na[1]); }); }
+la(ja); la(D(ca.Cout, Math.max(0, ca.Zc - ha) * ca.me + 1e-6));
+ba.T.forEach(function (ma, na) {
+var oa = ba.P[ma[0]], pa = ba.P[ma[1]], qa = ba.P[ma[2]];
+if (Math.max(oa[0], pa[0], qa[0]) < ka[0] || Math.min(oa[0], pa[0], qa[0]) > ka[2] || Math.max(oa[1], pa[1], qa[1]) < ka[1] || Math.min(oa[1], pa[1], qa[1]) > ka[3]) return;
+var ra = [[oa[0], oa[1]], [pa[0], pa[1]], [qa[0], qa[1]]]; if (t(ra) < 0) ra.reverse();
+var sa = ea.plano(ba, na);
+var ta = P(ra, ca.Cout); if (ta.length >= 3) fa.areaDentro += v(ta);
+K(ra, ca.planosB, "max").forEach(function (ua) {
+var va = ca.planosB[ua.k];
+var wa = y(ua.poly, function (Ea) { return (sa.a - va.a) + (sa.b - va.b) * Ea[0] + (sa.c - va.c) * Ea[1]; });
+if (wa.length >= 3 && ga > 0) {
+var xa = function (Ea) { return (sa.a - va.a) + (sa.b - va.b) * Ea[0] + (sa.c - va.c) * Ea[1]; }, ya = y(wa, function (Ea) { return xa(Ea) - ga; }), za = y(wa, function (Ea) { return ga - xa(Ea); });
+if (ya.length >= 3) fa.vegCorte += ga * v(ya);
+if (za.length >= 3) { var Aa = ea.momentos(za); fa.vegCorte += Math.abs(Aa.a) * Math.max(0, Math.min(ga, xa([Aa.cx, Aa.cz]))); }
+}
+if (wa.length >= 3) { wa.forEach(function (Ea) { var Fa = (sa.a - va.a) + (sa.b - va.b) * Ea[0] + (sa.c - va.c) * Ea[1]; if (Fa > fa.corteMax) fa.corteMax = Fa; }); }
+if (wa.length >= 3) { var Ba = ea.momentos(wa), Ca = Math.abs(Ba.a); if (Ca > 1e-12) { var Da = Math.max(0, x(sa, Ba.cx, Ba.cz) - x(va, Ba.cx, Ba.cz)); fa.corte += Ca * Da; fa.areaCorte += Ca; if (da.pecas) fa.pecas.push({ poly: wa, pl: va, tipo: "corte", k: ua.k }); } }
+K(ua.poly, ca.planosD, "min").forEach(function (Ea) {
+var Fa = ca.planosD[Ea.k];
+[[Ea.poly, va, 0], [Ea.poly, Fa, 1]].forEach(function (Ga) {
+var Ha = Ga[0], Ia = Ga[1];
+if (Ga[2] === 0) Ha = y(Ha, function (La) { return (Fa.a - va.a) + (Fa.b - va.b) * La[0] + (Fa.c - va.c) * La[1]; });
+else Ha = y(Ha, function (La) { return (va.a - Fa.a) + (va.b - Fa.b) * La[0] + (va.c - Fa.c) * La[1]; });
+if (Ha.length < 3) return;
+Ha = y(Ha, function (La) { return (Ia.a - sa.a) + (Ia.b - sa.b) * La[0] + (Ia.c - sa.c) * La[1]; });
+if (Ha.length < 3) return;
+var Ja = ea.momentos(Ha), Ka = Math.abs(Ja.a); if (!(Ka > 1e-12)) return;
+Ha.forEach(function (La) { var Ma = (Ia.a - sa.a) + (Ia.b - sa.b) * La[0] + (Ia.c - sa.c) * La[1]; if (Ma > fa.aterroMax) fa.aterroMax = Ma; });
+fa.aterro += Ka * Math.max(0, x(Ia, Ja.cx, Ja.cz) - x(sa, Ja.cx, Ja.cz)); fa.areaAterro += Ka;
+if (da.pecas) fa.pecas.push({ poly: Ha, pl: Ia, tipo: "aterro", k: ua.k, l: Ea.k });
+});
+});
+});
+});
+return fa;
+}
+function P(ba, ca) { return c().cortarConvexo(ba, t(ca) < 0 ? ca.slice().reverse() : ca); }
+function Q(ba, ca, da) {
+da = da || {};
+var ea = { ok: false, avisos: [], pendencias: [] };
+if (!ba || !ba.ok) { ea.motivo = "Sem terreno medido (superficie)."; ea.pendencias.push("terreno medido"); return ea; }
+var fa = F(ca); ea.pendencias = fa.pendencias.slice(); ea.avisos = fa.avisos.slice();
+if (!fa.ok) { ea.motivo = fa.motivo; return ea; }
+var ga = fa.g; ea.g = ga;
+var ha = j(ca.espessuraVegetal, 0), ia = O(ba, ga, { pecas: da.pecas !== false, ev: ha });
+var ja = j(ca.fh, NaN), ka = i(ja) && ja > 0 ? ja : ((d() && d().PADROES && d().PADROES.fh) || 1);
+if (!(i(ja) && ja > 0)) ea.pendencias.push("Fh (fator de homogeneizacao) nao informado - informe com fonte (ensaio ou referencia); calculado com Fh = " + ka);
+var la = { zmin: ba.zmin, zmax: ba.zmax };
+var ma = L(ga, ga.NA), na = L(ga, ga.Zc), oa = M(ga, da.passosCurva || 24);
+var pa = ga.NA - ga.cotaFundo, qa = ga.NA - ga.fundoAlto;
+var ra = N(ga), sa = j(ca.espessuraVegetal, 0), ta = j(ca.revestimento && ca.revestimento.espessura, NaN);
+var ua = ca.revestimento && ca.revestimento.abrangencia, va = 0;
+if (ca.revestimento && ca.revestimento.tipo) {
+if (ua === "fundo-talude-molhado") va = ra.fundo + ra.taludeMolhado; else if (ua === "talude") va = ra.taludeMolhado + ra.taludeBordaLivre; else va = ra.fundo + ra.taludeMolhado + ra.taludeBordaLivre;
+}
+var wa = ia.areaCorte + ia.areaAterro;
+ea.ok = true;
+ea.volumes = { corte: ia.corte, aterro: ia.aterro, fh: ka, aterroEquivalenteCorte: ka * ia.aterro, saldo: (ia.corte - ia.vegCorte) - ka * ia.aterro, escavacao: ia.corte - ia.vegCorte, vegetalNoCorte: ia.vegCorte, areaCorte: ia.areaCorte, areaAterro: ia.areaAterro, areaIntervencao: wa, vegetal: sa > 0 ? { espessura: sa, volume: wa * sa, descontadoDoCorte: ia.vegCorte } : null };
+ea.volumes.situacao = ea.volumes.saldo >= 0 ? "sobra " + ea.volumes.saldo.toFixed(1) + " m3 de corte (bota-fora)" : "faltam " + (-ea.volumes.saldo).toFixed(1) + " m3 (emprestimo)";
+ea.agua = { NA: ga.NA, cotaFundo: ga.cotaFundo, Zc: ga.Zc, bordaLivre: ga.bordaLivre, espelho: ma.A, volume: ma.V, volumeAteCrista: na.V, profMax: pa, profMin: qa, profMedia: ma.A > 0 ? ma.V / ma.A : 0, poligonoNA: ma.poly };
+ea.curva = oa;
+ea.superficies = ra;
+ea.revestimento = ca.revestimento && ca.revestimento.tipo ? { tipo: ca.revestimento.tipo, abrangencia: ua || "fundo-talude-total", area: va, espessura: i(ta) ? ta : null, volume: i(ta) ? va * ta : null } : null;
+ea.quantitativos = [
+{ chave: "escavacao", descricao: "Escavacao do tanque (corte medido no terreno natural" + (sa > 0 ? ", SEM a camada vegetal, que entra na decapagem" : "") + ")", un: "m3", qtd: ia.corte - ia.vegCorte },
+{ chave: "aterro-dique", descricao: "Aterro compactado do dique (volume medido no aterro)", un: "m3", qtd: ia.aterro },
+{ chave: "limpeza", descricao: "Limpeza e decapagem da area de intervencao (corte + aterro)", un: "m2", qtd: wa },
+{ chave: "talude-protecao", descricao: "Protecao vegetal do talude interno (borda livre) e da crista", un: "m2", qtd: ra.taludeBordaLivre + ra.crista }
+];
+if (sa > 0) ea.quantitativos.push({ chave: "decapagem-vegetal", descricao: "Decapagem e estoque da camada vegetal (" + sa + " m sobre a area de intervencao)", un: "m3", qtd: wa * sa });
+if (ea.revestimento) ea.quantitativos.push({ chave: "revestimento", descricao: "Revestimento do tanque (" + ea.revestimento.tipo + ")", un: "m2", qtd: va });
+var xa = a.InfNbrSolo || (typeof require === "function" ? (function () { try { return require("./infnbrsolo.js"); } catch (Aa) { return null; } })() : null);
+ea.alturas = { corteMax: ia.corteMax, aterroMax: ia.aterroMax };
+if (xa) {
+ea.especAterro = xa.especAterro(ia.aterro, ia.aterroMax);
+if (ea.especAterro && ea.especAterro.aviso) ea.avisos.push("Dique/aterro: " + ea.especAterro.aviso);
+var ya = xa.avisoCorte(ia.corteMax, false); if (ya) ea.avisos.push("Tanque: " + ya);
+}
+ea.pendencias.push("Estabilidade dos taludes e percolacao pelo dique NAO verificadas - verificar com a geotecnia (taludes e crista sao os informados como criterio).");
+var za = v(ga.Cout) - ia.areaDentro; if (za > 1e-6 * Math.max(1, v(ga.Cout))) ea.avisos.push("Parte do dique (" + za.toFixed(1) + " m2 da crista externa) fica fora do terreno medido: volumes nessa parte nao entram.");
+if (!(ia.corte > 0) && !(ia.aterro > 0)) ea.avisos.push("A cuba e o dique nao tocam o terreno medido: confira a posicao do contorno.");
+if (ga.Zc < ba.zmin) ea.avisos.push("A crista fica abaixo de todo o terreno medido.");
+ea.terreno = la; ea.contorno = ga.F;
+Object.defineProperty(ea, "pecas", { value: ia.pecas, enumerable: false, configurable: true });
+return ea;
+}
+function R(ba, ca, da, ea, fa) {
+var ga = c(), ha = [], ia, ja = Math.hypot(ea[0] - da[0], ea[1] - da[1]); fa = Math.max(2, fa || 120);
+for (ia = 0; ia <= fa; ia++) {
+var ka = ia / fa, la = da[0] + (ea[0] - da[0]) * ka, ma = da[1] + (ea[1] - da[1]) * ka, na = ga.cota(ba, la, ma);
+ha.push({ s: ja * ka, x: la, z: ma, terreno: na == null ? null : na, projeto: na == null ? null : I(ca, la, ma, na), cuba: G(ca, la, ma) });
+}
+return ha;
+}
+function S(ba) {
+var ca = w(ba.F), da = ba.u, ea = [-da[1], da[0]], fa = 0;
+ba.Cout.forEach(function (ga) { fa = Math.max(fa, Math.hypot(ga[0] - ca[0], ga[1] - ca[1])); });
+fa = (fa + (ba.Zc - ba.cotaFundo) * ba.me + 2);
+return { longitudinal: [[ca[0] - da[0] * fa, ca[1] - da[1] * fa], [ca[0] + da[0] * fa, ca[1] + da[1] * fa]], transversal: [[ca[0] - ea[0] * fa, ca[1] - ea[1] * fa], [ca[0] + ea[0] * fa, ca[1] + ea[1] * fa]], centro: ca };
+}
+function T(ba, ca) {
+var da = [], ea;
+for (ea = 1; ea + 1 < ba.length; ea++) da.push([[ba[0][0], x(ca, ba[0][0], ba[0][1]), ba[0][1]], [ba[ea][0], x(ca, ba[ea][0], ba[ea][1]), ba[ea][1]], [ba[ea + 1][0], x(ca, ba[ea + 1][0], ba[ea + 1][1]), ba[ea + 1][1]]]);
+return da;
+}
+function U(ba, ca) {
+var da = [];
+k(ba).forEach(function (ea) {
+var fa = ea.poly.map(function (sa) { return x(ea.pl, sa[0], sa[1]); }), ga = Math.min.apply(null, fa), ha = Math.max.apply(null, fa), ia;
+for (ia = Math.ceil(ga / ca - 1e-9); ia * ca <= ha + 1e-9; ia++) {
+var ja = ia * ca, ka = [], la = ea.poly.length, ma;
+for (ma = 0; ma < la; ma++) { var na = ea.poly[ma], oa = ea.poly[(ma + 1) % la], pa = fa[ma] - ja, qa = fa[(ma + 1) % la] - ja; if ((pa >= 0) !== (qa >= 0) && pa !== qa) { var ra = pa / (pa - qa); ka.push([na[0] + (oa[0] - na[0]) * ra, na[1] + (oa[1] - na[1]) * ra]); } }
+if (ka.length === 2 && Math.hypot(ka[0][0] - ka[1][0], ka[0][1] - ka[1][1]) > 1e-6) da.push({ h: ja, a: ka[0], b: ka[1], tipo: ea.tipo });
+}
+});
+return da;
+}
+function V(ba, ca, da) {
+var ea = j(ca, NaN) / 1000;
+if (!(ea > 0)) return { ok: false, motivo: "pendente: informe a vazao de abastecimento (L/s)" };
+if (!ba || !ba.ok) return { ok: false, motivo: "Calcule o tanque antes." };
+var fa = j(da, NaN), ga = i(fa) && fa > 0, ha = ga ? fa / 1000 / 86400 : 0, ia = ba.curva, ja = [], ka = 0, la, ma = null;
+var na = ba.agua.NA, oa = ia.filter(function (Da) { return Da.h < na - 1e-9; }); oa.push({ h: na, A: ba.agua.espelho, V: ba.agua.volume });
+ja.push({ h: oa[0].h, t: 0, V: oa[0].V });
+var pa = 8;
+for (la = 1; la < oa.length; la++) {
+var qa = oa[la - 1], ra = oa[la], sa = ra.V - qa.V, ta, ua = [], va = [], wa = 0, xa = 0, ya = [];
+for (ta = 0; ta <= pa; ta++) { ua.push(qa.h + (ra.h - qa.h) * ta / pa); va.push(qa.A + (ra.A - qa.A) * ta / pa); }
+for (ta = 0; ta < pa; ta++) { ya.push((va[ta] + va[ta + 1]) / 2 * (ua[ta + 1] - ua[ta])); wa += ya[ta]; }
+var za = wa > 0 ? sa / wa : 0, Aa = false;
+for (ta = 0; ta < pa; ta++) {
+var Ba = ea - ha * va[ta], Ca = ea - ha * va[ta + 1];
+if (!(Ba > 0) || !(Ca > 0)) { Aa = true; break; }
+xa += ya[ta] * za * (1 / Ba + 1 / Ca) / 2;
+}
+if (Aa) { ma = "A vazao de abastecimento (" + (ea * 1000).toFixed(2) + " L/s) nao vence as perdas informadas (" + fa + " mm/dia) a partir da cota " + qa.h.toFixed(2) + " m: o tanque nao enche ate o NA."; break; }
+ka += xa; ja.push({ h: ra.h, t: ka, V: ra.V });
+}
+if (ma) return { ok: true, enche: false, aviso: ma, serie: ja };
+return { ok: true, enche: true, segundos: ka, horas: ka / 3600, dias: ka / 86400, volume: ba.agua.volume, Q: ea * 1000, perdasMmDia: ga ? fa : null, serie: ja,
+aviso: ga ? null : "Sem perdas informadas: o tempo e o MINIMO (so a vazao de abastecimento). Informe evaporacao + infiltracao (mm/dia) com fonte para o tempo real." };
+}
+function W(ba, ca) {
+ca = ca || {};
+if (!ba || !ba.ok) return { ok: false, motivo: "Calcule o tanque antes." };
+var da = e(), ea = ba.g, fa = [], ga = [], ha = j(ca.Q, NaN), ia = "informada";
+var ja = ca.bacia && ca.bacia.areaHa > 0 ? ca.bacia : null, ka = { ok: true, avisos: fa, pendencias: ga };
+if (!(ha > 0) && ja) {
+var la = f(); if (!la) return { ok: false, motivo: "O motor de hidrologia nao carregou." };
+var ma = { idf: ca.idf, Tr: j(ca.Tr, NaN), metodo: ca.metodo || "auto", tcMin: j(ca.tcMin, NaN), chuva: ca.chuva || null };
+var na = { id: "bacia-tanque", areaHa: ja.areaHa, C: ja.C, CN: ja.CN, tc: ja.tc };
+var oa = la.vazaoDaBacia(na, ma);
+if (!oa || !oa.ok) return { ok: false, motivo: (oa && oa.motivo) || "Vazao de pico nao calculada.", pendencias: k(oa && oa.pendencias), avisos: k(oa && oa.avisos) };
+ha = oa.Q; ia = oa.escolha || oa.metodo; ka.hidrologia = { Q: ha, escolha: oa.escolha, metodo: oa.metodo, i: oa.i, tc: oa.tc, areaHa: ja.areaHa };
+k(oa.avisos).forEach(function (Ha) { fa.push(Ha); });
+}
+if (!(ha > 0)) return { ok: false, motivo: "pendente: informe a vazao de pico (m3/s) ou a bacia (area, C ou CN, tc) com a IDF, o Tr e a fonte" , pendencias: ["pendente: vazao de pico da bacia (IDF e Tr informados com fonte)"], avisos: fa };
+ka.Q = ha; ka.origemQ = ia;
+var pa = j(ca.Cw, NaN); var qa = i(pa) ? pa : null;
+var ra = g() && g().dados && g().dados.coefHidraulicos ? g().dados.coefHidraulicos.cwVertedor : null, sa = j(ca.cargaMax, NaN), ta = ea.bordaLivre;
+if (!(sa > 0)) ga.push("pendente: informe a carga maxima admitida sobre o vertedor (m), menor que a borda livre (" + ta.toFixed(2) + " m), para dimensionar a largura");
+var ua = ea.NA, va = i(j(ca.cotaSoleira, NaN)) ? Number(ca.cotaSoleira) : ua;
+ka.cotaSoleira = va;
+if (sa > 0) {
+ka.nivelProjeto = va + sa; ka.bordaLivreConsumida = va + sa - ua; ka.bordaLivreRestante = ea.Zc - (va + sa);
+if (va + sa >= ea.Zc - 1e-9) { ka.reprovado = true; fa.push("REPROVADO: soleira (" + va.toFixed(2) + " m) + carga maxima (" + sa.toFixed(2) + " m) = " + (va + sa).toFixed(2) + " m chega a crista do dique (" + ea.Zc.toFixed(2) + " m); a borda livre consumida seria " + (va + sa - ua).toFixed(2) + " m de " + ta.toFixed(2) + " m. Baixe a soleira ou reduza a carga."); }
+}
+if (va < ua - 1e-6) fa.push("A soleira do vertedor (" + va.toFixed(2) + " m) esta abaixo do NA operacional: o tanque nao reteria o NA.");
+var wa = j(ca.L, NaN);
+function xa(Ha, Ia) { var Ja = 0, Ka = 50, La, Ma; for (La = 0; La < 80; La++) { Ma = (Ja + Ka) / 2; if (da.vazaoVertedor({ cota: 0, L: Ha, Cw: qa }, Ma) < Ia) Ja = Ma; else Ka = Ma; } return (Ja + Ka) / 2; }
+if (sa > 0 && ha > 0) {
+var ya = ha / (da.vazaoVertedor({ cota: 0, L: 1, Cw: qa }, sa) || 1e-9);
+ka.vertedorDimensionado = { L: ya, cargaMax: sa, Cw: da.vazaoVertedor({ cota: 0, L: 1, Cw: qa }, 1) / Math.sqrt(2 * m), fonteCw: qa == null ? (ra ? ra.doc + ", eq. " + ra.eq + ", p. " + ra.pagina + " (Cw = " + String(ra.valor).replace(".", ",") + "; " + ra.nota + ")" : "tabela do motor nao carregada") : "informado" };
+ka.vertedorDimensionado.verificacao = da.vazaoVertedor({ cota: 0, L: ya, Cw: qa }, sa);
+}
+if (wa > 0) {
+var za = xa(wa, ha); ka.vertedorInformado = { L: wa, carga: za, cotaNivelMax: va + za, folgaAteCrista: ea.Zc - (va + za), passa: va + za <= ea.Zc - 1e-9 };
+if (!ka.vertedorInformado.passa) fa.push("Com o vertedor de " + wa.toFixed(2) + " m a agua sobe a " + (va + za).toFixed(2) + " m e passa da crista (" + ea.Zc.toFixed(2) + " m): TRANSBORDA.");
+}
+var Aa = j(ca.cotaTubo, NaN);
+if (i(Aa)) {
+var Ba = g() && g().dados && g().dados.coefHidraulicos ? g().dados.coefHidraulicos.coOrificio : null;
+var Ca = sa > 0 ? va + sa : ea.Zc, Da = 0.02, Ea = 3, Fa, Ga;
+for (Fa = 0; Fa < 60; Fa++) { Ga = (Da + Ea) / 2; if (da.vazaoOrificio({ cota: Aa, diam: Ga }, Ca) < ha) Da = Ga; else Ea = Ga; }
+ka.tubo = { diam: Math.round((Da + Ea) / 2 * 1000) / 1000, cota: Aa, nivelUsado: Ca, Co: Ba ? Ba.valor : null, fonte: Ba ? Ba.doc + ", eq. " + Ba.eq + ", p. " + Ba.pagina + " (Co = " + String(Ba.valor).replace(".", ",") + ": " + Ba.nota + "); saida livre, sem influencia de jusante (pendencia)" : "valor de Co da tabela do motor da drenagem nao carregada" };
+if (Ca - Aa <= 0) fa.push("A cota do tubo fica acima do nivel considerado: o tubo nao funciona.");
+ga.push("Tubo dimensionado como orificio afogado, sem influencia de jusante e sem perda de carga na tubulacao; confirmar o diametro comercial interno com o fabricante.");
+} else ga.push("Tubo/orificio: informe a cota da geratriz inferior para dimensionar (opcional).");
+ga.push("Amortecimento da chuva pelo volume da borda livre NAO considerado: o vertedor e dimensionado para a vazao de pico inteira (conservador).");
+return ka;
+}
+function X(ba, ca) {
+var da = ba.nx, ea = ba.nz, fa = ba.zb, ga = ba.ativo, ha = da * ea, ia = new Uint8Array(ha), ja = new Int32Array(ha).fill(-1), ka, la, ma, na, oa;
+var pa = [-1, 0, 1, -1, 1, -1, 0, 1], qa = [-1, -1, -1, 0, 0, 1, 1, 1];
+for (ma = 0; ma < ea; ma++) for (la = 0; la < da; la++) {
+ka = ma * da + la; if (!ga[ka]) continue;
+if (ca[ka]) { ia[ka] = 1; continue; }
+var ra = 0, sa = -1;
+for (var ta = 0; ta < 8; ta++) { na = la + pa[ta]; oa = ma + qa[ta]; if (na < 0 || oa < 0 || na >= da || oa >= ea) continue; var ua = oa * da + na; if (!ga[ua]) continue; var va = (fa[ka] - fa[ua]) / ((pa[ta] && qa[ta]) ? 1.41421356 : 1); if (va > ra + 1e-12) { ra = va; sa = ua; } }
+ja[ka] = sa;
+}
+var wa = 0, xa = 0;
+for (ka = 0; ka < ha; ka++) {
+if (!ga[ka] || ia[ka]) continue;
+var ya = [], za = ka, Aa = 0;
+while (za >= 0 && !ia[za] && Aa++ < ha) { ya.push(za); ia[za] = 3; za = ja[za]; }
+var Ba = za >= 0 && ia[za] === 1 ? 1 : 2; if (za >= 0 && ia[za] === 2) Ba = 2;
+ya.forEach(function (Ea) { ia[Ea] = Ba; });
+}
+var Ca = 0;
+for (ka = 0; ka < ha; ka++) { if (ga[ka] && !ca[ka]) { xa++; if (ia[ka] === 1) wa++; } else if (ga[ka] && ca[ka]) Ca++; }
+var Da = ba.dx;
+return { celulas: wa, celulasDentro: Ca, areaForaM2: wa * Da * Da, areaDentroM2: Ca * Da * Da, areaM2: (wa + Ca) * Da * Da, areaForaHa: wa * Da * Da / 1e4, areaDentroHa: Ca * Da * Da / 1e4, areaHa: (wa + Ca) * Da * Da / 1e4, areaTotalHa: xa * Da * Da / 1e4, marca: ia };
+}
+function Y(ba, ca, da) {
+da = da || {};
+var ea = h(), fa = c(); if (!ea) return { ok: false, motivo: "O motor da agua (INF-H1) nao carregou." };
+if (!ca || !ca.ok) return { ok: false, motivo: "Calcule o tanque antes." };
+var ga = [], ha = ca.g, ia = da.chuva || {}, ja = da.material || {};
+var ka;
+if (!String(ia.fonte || (ia.idf && ia.idf.fonte) || "").trim()) ga.push("pendente: informe a fonte da chuva (equacao IDF da cidade ou estudo local) e do tempo de retorno");
+if (i(j(ia.mmh, NaN)) && j(ia.mmh, NaN) > 0 && j(ia.duracaoMin, NaN) > 0) ka = ea.chuvaConstante(j(ia.mmh, NaN), j(ia.duracaoMin, NaN));
+else {
+var la = ia.idf || {};
+if (!(j(la.K, NaN) > 0) || !i(j(la.a, NaN)) || !i(j(la.b, NaN)) || !(j(la.c, NaN) > 0) || !(j(ia.Tr, NaN) > 0) || !(j(ia.duracaoMin, NaN) > 0) || !(j(ia.passoMin, NaN) > 0)) ga.push("pendente: informe a chuva - IDF (K, a, b, c) com a fonte, Tr, duracao e passo (ou a intensidade constante em mm/h e a duracao)");
+else { ka = ea.hietogramaBlocos({ K: Number(la.K), a: Number(la.a), b: Number(la.b), c: Number(la.c) }, Number(ia.Tr), Number(ia.duracaoMin), Number(ia.passoMin), 0.5); if (!ka.ok) return { ok: false, motivo: ka.motivo, pendencias: [] }; }
+}
+if (!(j(ja.n, NaN) > 0)) ga.push("pendente: informe o n de Manning do terreno com a fonte");
+if (!(j(ja.cn, NaN) > 0 && j(ja.cn, NaN) <= 100)) ga.push("pendente: informe o CN do terreno (SCS) com a fonte");
+if (ga.length || !ka) return { ok: false, motivo: ga[0], pendencias: ga };
+var ma = ba.P.reduce(function (lb, mb) { return Math.min(lb, mb[0]); }, Infinity), na = ba.P.reduce(function (lb, mb) { return Math.min(lb, mb[1]); }, Infinity), oa = ba.P.reduce(function (lb, mb) { return Math.max(lb, mb[0]); }, -Infinity), pa = ba.P.reduce(function (lb, mb) { return Math.max(lb, mb[1]); }, -Infinity);
+var qa = da.caixa || [ma, na, oa, pa], ra = j(da.dx, 1);
+var sa = ha.NA, ta = ha.Zc;
+var ua = function (lb, mb) { var nb = fa.cota(ba, lb, mb); return nb == null ? null : I(ha, lb, mb, nb); };
+var va = function (lb, mb) { return (C(ha.C, lb, mb) && G(ha, lb, mb) < sa - 1e-9) ? 1 : 0; };
+var wa = ea.montarGrade(ua, va, qa, ra, { maxCelulas: j(da.maxCelulas, 250000) });
+if (!wa.ok) return { ok: false, motivo: wa.motivo, pendencias: [] };
+var xa = Number(ja.n), ya = Number(ja.cn);
+var za = { nx: wa.nx, nz: wa.nz, dx: wa.dx, x0: wa.x0, z0: wa.z0, zb: wa.zb, ativo: wa.ativo, mat: wa.mat, avisos: wa.avisos.slice(),
+materiais: [{ nome: "terreno", n: xa, metodo: "scs", cn: ya }, { nome: "espelho d'agua (sem infiltracao)", n: xa, metodo: "scs", cn: 100 }],
+chuva: { mmh: ka.mmh, passoS: ka.passoS }, bordas: { "x-": "livre", "x+": "livre", "z-": "livre", "z+": "livre" }, tFim: Math.max(ka.passoS * ka.mmh.length, j(da.tFimMin, ka.passoS * ka.mmh.length / 60 * 2) * 60), passoSaidaS: 60, sumidouros: [] };
+var Aa = new Uint8Array(wa.nx * wa.nz), Ba = 0, Ca = 0, Da, Ea, Fa;
+var Ga = da.extravasor || {}, Ha = j(Ga.L, NaN), Ia = i(j(Ga.cotaSoleira, NaN)) ? Number(Ga.cotaSoleira) : sa, Ja = j(Ga.Cw, NaN);
+for (Ea = 0; Ea < wa.nz; Ea++) for (Da = 0; Da < wa.nx; Da++) {
+Fa = Ea * wa.nx + Da; if (!wa.ativo[Fa]) continue;
+var Ka = wa.x0 + (Da + 0.5) * wa.dx, La = wa.z0 + (Ea + 0.5) * wa.dx;
+if (C(ha.C, Ka, La)) { Aa[Fa] = 1; if (wa.zb[Fa] < sa) { Ba += (sa - wa.zb[Fa]) * wa.dx * wa.dx; Ca++; } }
+}
+if (!Ca) return { ok: false, motivo: "O tanque nao cobre nenhuma celula da grade (resolucao " + wa.dx.toFixed(2) + " m grossa demais para o tanque).", pendencias: [] };
+var Ma = ea.criar(za); if (!Ma.ok) return { ok: false, motivo: Ma.motivo, pendencias: Ma.pendencias || [] };
+var Na = 0; for (Fa = 0; Fa < Aa.length; Fa++) if (Aa[Fa] && wa.zb[Fa] < sa) { Ma.h[Fa] = sa - wa.zb[Fa]; if (Ma.h[Fa] > Na) Na = Ma.h[Fa]; }
+Ma.st.hmaxPasso = Na;
+var Oa = []; for (Fa = 0; Fa < Aa.length; Fa++) if (Aa[Fa]) Oa.push(Fa);
+function Pa() { var lb = 0, mb = 0, nb; for (nb = 0; nb < Oa.length; nb++) { var ob = Oa[nb]; if (Ma.h[ob] > 0.02) { lb += wa.zb[ob] + Ma.h[ob]; mb++; } } return mb ? lb / mb : sa; }
+function Qa(lb) {
+var mb = 0, nb, ob, pb; for (nb = 0; nb < Oa.length; nb++) { ob = Oa[nb]; pb = wa.zb[ob] + Ma.h[ob] - Ia; if (Ma.h[ob] > 0 && pb > 0) mb += Math.min(pb, Ma.h[ob]) * wa.dx * wa.dx; }
+if (!(mb > 0)) return 0; var qb = Math.min(1, lb / mb);
+for (nb = 0; nb < Oa.length; nb++) { ob = Oa[nb]; pb = wa.zb[ob] + Ma.h[ob] - Ia; if (Ma.h[ob] > 0 && pb > 0) Ma.h[ob] -= Math.min(pb, Ma.h[ob]) * qb; }
+return mb * qb;
+}
+var Ra = [], Sa = 60, Ta = 4, Ua = 0, Va = Pa(), Wa = 0, Xa = za.tFim, Ya = 0, Za = 0;
+while (!Ma.fim && Ua < Xa) {
+Ua = Math.min(Xa, Ua + Ta); Ma.avancar(Ua, 5e6);
+if (Ha > 0) { var _a = Pa() - Ia; if (_a > 0) { var $a = e().vazaoVertedor({ cota: Ia, L: Ha, Cw: i(Ja) ? Ja : undefined }, Ia + _a); Wa += Qa($a * Ta); } }
+var ab = Pa(); if (ab > Va) Va = ab;
+if (Ua - Ya >= Sa - 1e-9 || Ua >= Xa) { Ra.push({ t: Ua, nivel: ab, qExtravasor: (Wa - Za) / Math.max(1e-9, Ua - Ya) }); Ya = Ua; Za = Wa; }
+}
+var bb = 0; for (Fa = 0; Fa < Aa.length; Fa++) if (Aa[Fa]) bb += Ma.h[Fa] * wa.dx * wa.dx;
+var cb = Ba, db = Ma.balanco(), eb = ka.totalMm / 1000 * Ca * wa.dx * wa.dx;
+var fb = bb - cb, gb = fb + Wa, hb = gb - eb, ib = X(wa, Aa);
+db.armazenadoInicial = cb; db.extravasor = Wa; db.erroRel = Math.abs(db.entrou + cb - (db.infiltrado + db.saida + db.sumidouros + Wa + db.armazenado)) / Math.max(1e-9, db.entrou + cb);
+var jb = Ra.reduce(function (lb, mb) { return Math.max(lb, mb.qExtravasor); }, 0);
+var kb = { ok: true, avisos: Ma.avisos.slice(), pendencias: [], dx: wa.dx, celulas: wa.nAtivas, chuvaMm: ka.totalMm, picoMmh: ka.picoMmh, duracaoMin: ka.mmh.length * ka.passoS / 60,
+areaEspelhoGrade: Ca * wa.dx * wa.dx, volumeInicialGrade: cb, volumeInicialExato: ca.agua.volume, volumeFinal: bb, variacao: fb, extravasado: Wa, chuvaDiretaNoEspelho: eb, vindoDaBacia: hb,
+bacia: { areaHa: (ib.areaForaM2 + v(ha.C)) / 1e4, areaForaHa: ib.areaForaHa, areaDentroHa: v(ha.C) / 1e4, areaDentroGradeHa: ib.areaDentroHa, areaDentroExataM2: v(ha.C), celulas: ib.celulas, areaTotalSimuladaHa: ib.areaTotalHa }, nivelMax: Va, cotaExtravasor: Ia, cotaCrista: ta, passaDoExtravasor: Va > Ia + 1e-3, passaDaCrista: Va > ta + 1e-6, qPicoExtravasor: jb,
+balanco: db, serie: Ra, tempoSimuladoMin: Ua / 60, extravasor: Ha > 0 ? { L: Ha, cotaSoleira: Ia } : null };
+if (!(Ha > 0)) kb.avisos.push("Sem extravasor informado: o nivel sobe livre ate a crista; use a aba Extravasor para dimensionar e informe a largura (L).");
+if (kb.passaDaCrista) kb.avisos.push("TRANSBORDA: o nivel chegou a " + Va.toFixed(2) + " m, acima da crista (" + ta.toFixed(2) + " m).");
+if (Math.abs(cb - ca.agua.volume) / Math.max(1, ca.agua.volume) > 0.05) kb.avisos.push("O volume inicial na grade (" + cb.toFixed(0) + " m3) difere do exato (" + ca.agua.volume.toFixed(0) + " m3) em mais de 5 %: use grade mais fina (resolucao " + wa.dx.toFixed(2) + " m).");
+if (db.erroRel > 0.005) kb.avisos.push("Balanco de massa do motor com erro de " + (db.erroRel * 100).toFixed(2) + " %.");
+kb.avisos.push("Espelho d'agua simulado sem infiltracao nem evaporacao (CN 100, n do terreno); o n e o CN do terreno sao dados informados; cantos do tanque em quina.");
+return kb;
+}
+var Z = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], _ = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+function $(ba, ca) {
+ca = ca || {};
+if (!ba || !ba.ok) return { ok: false, motivo: "Calcule o tanque antes." };
+var da = k(ca.evapMm).map(function (ta) { return j(ta, NaN); }), ea = k(ca.chuvaMm).map(function (ta) { return j(ta, NaN); }), fa = j(ca.infiltMmDia, NaN), ga = j(ca.abastLps, NaN), ha = [];
+if (da.length !== 12 || da.some(function (ta) { return !i(ta) || ta < 0; })) ha.push("pendente: informe a evaporacao do local, mm/mes, nos 12 meses, com a fonte (dado de estacao ou estudo local)");
+if (!i(fa) || fa < 0) ha.push("pendente: informe a infiltracao (permeabilidade do fundo e dos taludes), mm/dia, com a fonte (ensaio no local)");
+if (ha.length) return { ok: false, motivo: ha[0], pendencias: ha };
+var ia = ba.agua.espelho, ja = [], ka = { perdas: 0, ganho: 0, falta: 0 };
+for (var la = 0; la < 12; la++) {
+var ma = Z[la], na = (da[la] + fa * ma) / 1000 * ia, oa = i(ea[la]) ? ea[la] / 1000 * ia : 0, pa = Math.max(0, na - oa), qa = ma * 86400;
+var ra = i(ga) ? ga / 1000 * qa : null;
+ja.push({ mes: _[la], dias: ma, evap: da[la], chuva: i(ea[la]) ? ea[la] : null, perdasM3: na, chuvaM3: oa, faltaM3: pa, vazaoNecessariaLps: pa / qa * 1000, ofertaM3: ra, saldoM3: ra == null ? null : ra - pa });
+ka.perdas += na; ka.ganho += oa; ka.falta += pa;
+}
+var sa = []; if (!ea.some(i)) sa.push("Sem chuva mensal informada: o balanco e o pior caso (so perdas); a chuva sobre a bacia tambem nao entra.");
+if (ja.some(function (ta) { return ta.saldoM3 != null && ta.saldoM3 < 0; })) sa.push("Ha mes em que o abastecimento informado nao cobre as perdas: o NA operacional nao se mantem.");
+return { ok: true, meses: ja, totais: ka, areaEspelho: ia, avisos: sa, pendencias: ["A area do espelho foi tomada constante no NA operacional; chuva sobre a bacia e escoamento de entrada nao entram."] };
+}
+var aa = { VERSAO: 1, CRITERIOS_EMBRAPA: p, CAMPOS_CRITERIO: r, faixaTabela3: q, montar: F, calcular: Q, nivel: L, curva: M, integrar: O,
+perfil: R, retasDeCorte: S, projetoZ: I, Bz: G, Dz: H, triangulos: T, curvasProjeto: U, encher: V, extravasor: W, chuva: Y, bacia: X, balancoMensal: $,
+retanguloPontos: E, deslocar: D, regiaoNivel: J, celulas: K };
+a.InfTanque = aa;
+if (typeof module !== "undefined" && module.exports) module.exports = aa;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

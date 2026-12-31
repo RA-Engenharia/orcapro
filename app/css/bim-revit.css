@@ -1,20 +1,5 @@
-/* =====================================================================
- * bim-revit.css — A casca do módulo BIM: aparência de programa de desktop (fita, navegador de projeto, propriedades, barra de status).
- *
- * Decisão do Rogério (25/jul): o BIM tem cara de programa de projeto, não a do resto
- * do OrçaPRO. O engenheiro que abre isto já sabe onde tudo fica — a fita
- * em cima, Propriedades à esquerda, Navegador de Projeto embaixo dela,
- * ViewCube no canto, barra de status no rodapé.
- *
- * As cores vivem em variáveis PRÓPRIAS (--rv-*), presas ao .bim-revit.
- * Nada aqui vaza para o resto do app, e o tema do app não pinta isto.
- *
- * Tema claro = o do print que ele mandou.
- * Tema escuro = o grafite, para quem trabalha à noite.
- * ===================================================================== */
-
+/*RA:34c95d49f9de765dd7f5c5aa2d2db3c9:161e3d891d4e5e0faa1fc200d2ff2b6c*/
 .bim-revit {
-  /* ---- claro (padrão, igual ao print) ---- */
   --rv-titulo-bg: #2f2f2f;
   --rv-titulo-tx: #f0f0f0;
   --rv-fita-bg: #f0f0f0;
@@ -30,7 +15,7 @@
   --rv-painel-cab: #e1e1e1;
   --rv-linha: #d4d4d4;
   --rv-linha-forte: #b4b4b4;
-  --rv-tela: #ffffff;           /* a área de desenho é BRANCA */
+  --rv-tela: #ffffff;
   --rv-tela-2: #f7f9fb;
   --rv-hover: #d8e6f2;
   --rv-ativo: #cce4f7;
@@ -41,15 +26,9 @@
   --rv-status-bg: #f0f0f0;
   --rv-foco: #1a6cb5;
   --rv-sombra: rgba(0,0,0,.18);
-
   position: relative;
   display: flex;
   flex-direction: column;
-  /* o ambiente ocupa a tela como um programa de projeto, não como um cartão:
-     sem altura fixa o palco colapsa e o 3D some */
-  /* a altura vem de Gestao._bimAjustarAltura: do ponto onde a janela começa
-     até o pé da tela (sem a faixa vazia que sobrava embaixo); o min() é o
-     valor de antes, para quando a medida ainda não rodou */
   height: var(--rv-altura, min(84vh, 900px));
   background: var(--rv-fita-bg);
   color: var(--rv-fita-tx);
@@ -57,13 +36,9 @@
   border-radius: 4px;
   overflow: hidden;
   font-size: var(--t-micro);
-  /* a fonte é a de sistema, para não parecer "site" */
   font-family: var(--fonte);
   -webkit-font-smoothing: antialiased;
 }
-
-/* Tema escuro, para quem trabalha à noite. A estrutura é a mesma; só a
-   paleta muda — inclusive a área de desenho, que fica cinza-escura. */
 .bim-revit[data-rv-tema="escuro"] {
   --rv-titulo-bg: #1c1c1c;
   --rv-titulo-tx: #e6e6e6;
@@ -89,9 +64,6 @@
   --rv-status-bg: #383838;
   --rv-sombra: rgba(0,0,0,.45);
 }
-
-/* IDENTIDADE (23/12/2026, manual NativBIM pg14) — a pele padrão do modelador. O bloco cinza acima é o
-   "Estilo clássico" que a pessoa escolhe em Vista › Janelas e continua como era. */
 .bim-revit:not(.bim-pele-revit) {
   --rv-titulo-bg: #ffffff; --rv-titulo-tx: #0a1d39; --rv-fita-bg: #f8fafc; --rv-fita-tx: #0a1d39;
   --rv-aba-ativa-bg: #f8fafc; --rv-aba-ativa-linha: #1463c6; --rv-abas-bg: #f1f5f9; --rv-arquivo-bg: #1463c6;
@@ -106,11 +78,8 @@
   --rv-painel-bg: #132034; --rv-painel-tx: #f3f7fc; --rv-painel-cab: #192941; --rv-linha: #25364d; --rv-linha-forte: #34496a;
   --rv-hover: #1d2f4a; --rv-ativo: #1f3d68; --rv-ativo-borda: #5aaeff; --rv-sel: #1f3d68;
   --rv-tx-fraco: #a9bbd0; --rv-tx-off: #6c82a3; --rv-status-bg: #132034; --rv-foco: #5aaeff;
-  /* a tela inicial e a mesa da folha usam estes dois: sem eles sobrava o cinza do Estilo clássico nos cartões de projeto */
   --rv-tela: #192941; --rv-tela-2: #0f1a2c;
 }
-
-/* ---------------------------------------------------------------- TÍTULO */
 .rv-titulo {
   display: flex; align-items: center; gap: 8px;
   height: 30px; padding: 0 8px;
@@ -132,8 +101,6 @@
 .rv-qat button:hover { background: rgba(255,255,255,.14); opacity: 1; }
 .rv-qat button:disabled { opacity: .3; cursor: default; }
 .rv-qat button svg { width: 15px; height: 15px; }
-
-/* ------------------------------------------------------------------ ABAS */
 .rv-abas {
   display: flex; align-items: flex-end; gap: 0;
   background: var(--rv-abas-bg);
@@ -164,8 +131,6 @@
 }
 .rv-aba.rv-aba-arquivo:hover { filter: brightness(1.12); }
 .rv-aba:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
-
-/* ------------------------------------------------------------------ FITA */
 .rv-fita {
   display: flex; align-items: stretch; gap: 0;
   background: var(--rv-fita-bg);
@@ -175,8 +140,6 @@
 }
 .rv-fita::-webkit-scrollbar { height: 6px; }
 .rv-fita::-webkit-scrollbar-thumb { background: var(--rv-linha-forte); border-radius: 3px; }
-
-/* um painel da fita: comandos em cima, nome embaixo, filete à direita */
 .rv-painel {
   display: flex; flex-direction: column;
   padding: 0 8px; position: relative;
@@ -192,8 +155,6 @@
   text-align: center; font-size: var(--t-mini); color: var(--rv-tx-fraco);
   padding: 2px 0 4px; user-select: none;
 }
-
-/* botão grande: ícone em cima, rótulo em duas linhas embaixo */
 .rv-cmd {
   appearance: none; font-family: inherit;
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
@@ -216,7 +177,6 @@
   font-size: var(--t-mini); line-height: 1.15; letter-spacing: -.1px;
   display: flex; flex-direction: column;
 }
-/* botão pequeno: ícone e rótulo lado a lado, três por coluna */
 .rv-cmd.rv-cmd-sm {
   flex-direction: row; align-items: center; justify-content: flex-start;
   width: auto; min-width: 96px; min-height: 0; height: 22px;
@@ -226,20 +186,14 @@
 .rv-cmd.rv-cmd-sm .rv-cmd-ico svg { width: 15px; height: 15px; }
 .rv-cmd.rv-cmd-sm .rv-cmd-rot { flex-direction: row; gap: 3px; font-size: var(--t-mini); }
 .rv-col { display: flex; flex-direction: column; gap: 1px; }
-/* seta de menu embaixo do botão */
 .rv-cmd-seta { font-size: var(--t-mini); line-height: 1; opacity: .65; margin-top: -1px; }
-/* selo de recurso do plano pago */
 .rv-cmd-pro {
   position: absolute; top: 2px; right: 2px;
   font-size: var(--t-mini); font-weight: var(--p-forte); letter-spacing: .3px;
   background: #f59e0b; color: #1a1a1a; border-radius: 2px; padding: 0 3px;
 }
 .rv-cmd { position: relative; }
-
-/* ------------------------------------------------------------- CORPO 3 COLUNAS */
 .rv-corpo { display: flex; flex: 1; min-height: 0; position: relative; }
-
-/* coluna esquerda: Propriedades em cima, Navegador embaixo */
 .rv-lateral {
   width: var(--rv-lat-w, 268px); flex: 0 0 var(--rv-lat-w, 268px);
   display: flex; flex-direction: column;
@@ -248,9 +202,7 @@
   min-height: 0;
 }
 .rv-doca { display: flex; flex-direction: column; min-height: 0; }
-/* Propriedades é o painel de trabalho — leva a maior fatia. O Navegador
-   guarda um piso para nunca virar uma fresta. */
-.rv-doca.rv-props, .rv-doca.rv-nav { flex: 1 1 auto; min-height: 0; }   /* a divisão é do grupo (js/bimdocaui.js), não do painel */
+.rv-doca.rv-props, .rv-doca.rv-nav { flex: 1 1 auto; min-height: 0; }
 .rv-doca-cab {
   display: flex; align-items: center; gap: 6px;
   padding: 5px 8px; font-size: var(--t-micro); font-weight: var(--p-forte);
@@ -265,8 +217,6 @@
 }
 .rv-doca-cab .rv-x:hover { background: var(--rv-hover); border-color: var(--rv-linha-forte); }
 .rv-doca-corpo { flex: 1; overflow: auto; min-height: 0; }
-
-/* cartão do tipo, no alto das Propriedades */
 .rv-tipo {
   display: flex; align-items: center; gap: 8px;
   padding: 7px 8px; border-bottom: 1px solid var(--rv-linha);
@@ -280,8 +230,6 @@
 }
 .rv-tipo-mini svg { width: 26px; height: 26px; opacity: .75; }
 .rv-tipo-sel { flex: 1; min-width: 0; }
-/* sem box-sizing o padding e a borda somam por fora dos 100% e a seta do
-   select monta em cima do texto — foi o que apareceu no print da tela */
 .rv-tipo-sel select { width: 100%; max-width: 100%; box-sizing: border-box; font-size: var(--t-mini); }
 .rv-tipo-linha {
   display: flex; align-items: center; gap: 6px;
@@ -295,8 +243,6 @@
   border: 1px solid var(--rv-linha-forte); border-radius: 2px; cursor: pointer;
 }
 .rv-btn-tipo:hover { background: var(--rv-hover); }
-
-/* tabela de parâmetros */
 .rv-params { width: 100%; border-collapse: collapse; font-size: var(--t-mini); }
 .rv-params th {
   text-align: left; font-weight: var(--p-forte); font-size: var(--t-mini);
@@ -316,19 +262,17 @@
 .rv-params td.rv-p-val input[type="number"],
 .rv-params td.rv-p-val select {
   width: 100%; max-width: 100%; box-sizing: border-box; font-size: var(--t-mini); padding: 1px 3px;
-  background-color: var(--rv-tela); color: var(--rv-painel-tx);   /* ⚠ nunca o atalho `background`: zera a seta do select (ver bimbarraopcoes.css) */
+  background-color: var(--rv-tela); color: var(--rv-painel-tx);
   border: 1px solid transparent; border-radius: 0;
   font-family: inherit;
 }
-.rv-params td.rv-p-val select { padding-right: 22px; }   /* espaço da seta desenhada (app.css select:not(.cell)) */
+.rv-params td.rv-p-val select { padding-right: 22px; }
 .rv-params td.rv-p-val input:hover, .rv-params td.rv-p-val select:hover { border-color: var(--rv-linha-forte); }
 .rv-params td.rv-p-val input:focus, .rv-params td.rv-p-val select:focus {
   border-color: var(--rv-foco); outline: none;
 }
 .rv-params td.rv-p-val .rv-p-ro { color: var(--rv-tx-fraco); padding: 1px 3px; display: block; }
 .rv-p-motivo { font-size: var(--t-mini); color: var(--rv-tx-fraco); font-style: italic; }
-/* Aviso de NORMA e pendência de DADO não podem parecer a mesma coisa: um diz
-   que a parede está errada, o outro que falta informação para fechar a conta. */
 .rv-p-aviso { font-size: var(--t-mini); line-height: 1.45; padding: 7px 9px; border-left: 3px solid #b45309;
   background: rgba(180, 83, 9, .10); color: var(--rv-tx); }
 .rv-p-pend { font-size: var(--t-mini); line-height: 1.45; padding: 6px 9px; border-left: 3px solid var(--rv-linha);
@@ -339,8 +283,6 @@
   background: var(--rv-painel-cab); flex: 0 0 auto;
 }
 .rv-props-pe .rv-aplicar { margin-left: auto; }
-
-/* navegador de projeto */
 .rv-busca {
   display: flex; align-items: center; gap: 5px;
   padding: 4px 8px; border-bottom: 1px solid var(--rv-linha);
@@ -352,9 +294,6 @@
   border: 1px solid var(--rv-linha-forte); border-radius: 2px;
   font-family: inherit;
 }
-/* a árvore do Navegador (linhas, [+]/[−], cores): css/bimnavegador.css */
-
-/* ------------------------------------------------------- ÁREA DE DESENHO */
 .rv-area {
   flex: 1; position: relative; min-width: 0; min-height: 0;
   display: flex; flex-direction: column;
@@ -377,8 +316,6 @@
 .rv-doc .rv-x { font-size: var(--t-mini); opacity: .6; }
 .rv-doc .rv-x:hover { opacity: 1; }
 .rv-palco { flex: 1; position: relative; min-height: 0; }
-
-/* barra de controle da vista, no rodapé da área */
 .rv-vistabar {
   display: flex; align-items: center; gap: 3px;
   padding: 2px 6px; flex: 0 0 auto;
@@ -397,8 +334,6 @@
 .rv-vb[aria-pressed="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
 .rv-vb:disabled { opacity: .35; cursor: default; }
 .rv-vb svg { width: 14px; height: 14px; }
-
-/* --------------------------------------------------------- BARRA DE STATUS */
 .rv-status {
   display: flex; align-items: center; gap: 10px;
   padding: 3px 8px; flex: 0 0 auto;
@@ -409,17 +344,11 @@
 .rv-status-sel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-status-dir { display: flex; align-items: center; gap: 10px; color: var(--rv-tx-fraco); white-space: nowrap; }
 .rv-status-dir b { color: var(--rv-painel-tx); font-variant-numeric: tabular-nums; }
-/* SELO DA VERSÃO no canto direito da barra de status (js/bimshell.js _status; estilo base em css/app.css .selo-versao): na cor da barra,
-   e o ↻ (versão nova pronta) na cor de foco do tema do BIM — `--rv-foco` existe nos temas claro e escuro. Sem animação. */
 .rv-status .selo-versao { min-height: 20px; padding: 1px 7px; font-size: var(--t-mini); color: var(--rv-tx-fraco); opacity: 1; }
 .rv-status .selo-versao:hover, .rv-status .selo-versao:focus-visible { color: var(--rv-painel-tx); }
 .rv-status .selo-versao[data-pronta] { color: var(--rv-painel-tx); border-color: var(--rv-foco); }
 .rv-status .selo-versao[data-pronta] .sv-ic { color: var(--rv-foco); }
-.bim-revit[data-rv-tema="escuro"] .rv-status .selo-versao[data-pronta] .sv-ic { color: var(--rv-ativo-borda); }   /* o foco azul-escuro some em #383838 */
-
-/* --------------------------------------------------------------- MOBILE */
-/* No celular a fita vira uma folha que sobe pelo botão Ferramentas, e as
-   colunas laterais viram gavetas — nenhum comando fica inalcançável. */
+.bim-revit[data-rv-tema="escuro"] .rv-status .selo-versao[data-pronta] .sv-ic { color: var(--rv-ativo-borda); }
 @media (max-width: 900px) {
   .rv-lateral {
     position: absolute; left: 0; top: 0; bottom: 0; z-index: 12;
@@ -441,27 +370,11 @@
   .rv-painel-corpo { flex-wrap: wrap; }
   .rv-titulo-nome { font-size: var(--t-mini); }
 }
-
-/* tela cheia: abaixo de modal (z-50), busca (z-70) e toast */
 .bim-revit[data-rv-cheia="1"] {
   position: fixed; inset: 0; z-index: 48;
   border-radius: 0; border: 0;
 }
-
-/* ------------------------------------------------- ESCONDER A COLUNA LATERAL
- * No celular a lateral já era gaveta. No COMPUTADOR ela era fixa: 268px de
- * Propriedades e Navegador ocupados o tempo todo, mesmo quando a pessoa só
- * quer olhar o modelo. Numa tela de notebook isso é um quinto da largura útil
- * do 3D. Agora fecha e abre pelo mesmo botão, em qualquer tamanho de tela. */
 .bim-revit[data-rv-lateral-off="1"] .rv-lateral { display: none; }
-
-/* ------------------------------------------------------------- MODO FOCO
- * "Tela cheia" só esticava o quadro — a fita, a lateral e a barra de status
- * continuavam lá, e a tela seguia poluída. O modo FOCO tira tudo o que não é
- * o modelo: sobra o 3D e o dock de ferramentas do próprio visualizador, que
- * é onde mora a ferramenta selecionada.
- * Sai com Esc ou pelo mesmo botão — e o aviso no rodapé diz isso, porque
- * modo que se entra sem saber como sair é armadilha. */
 .bim-revit[data-rv-foco="1"] .rv-titulo,
 .bim-revit[data-rv-foco="1"] .rv-abas,
 .bim-revit[data-rv-foco="1"] .rv-fita,
@@ -472,11 +385,7 @@
 .bim-revit[data-rv-foco="1"] .rv-flut,
 .bim-revit[data-rv-foco="1"] .rv-docs,
 .bim-revit[data-rv-foco="1"] .rv-status { display: none !important; }
-/* a `rv-vistabar` FICA: ela é a barra do próprio 3D (perspectiva, sol,
-   enquadrar) — tirar ela seria tirar a ferramenta junto com a poluição. */
 .bim-revit[data-rv-foco="1"] .rv-corpo { padding: 0; }
-
-/* a saída fica sempre à vista, sobre o modelo */
 .rv-foco-sair {
   position: absolute; right: 12px; top: 12px; z-index: 60;
   display: none; align-items: center; gap: 7px;
@@ -486,69 +395,30 @@
 }
 .bim-revit[data-rv-foco="1"] .rv-foco-sair { display: inline-flex; }
 .rv-foco-sair:hover { background: rgba(15, 39, 64, 1); }
-
 @media (prefers-reduced-motion: reduce) {
   .rv-lateral, .rv-fita { transition: none; }
 }
-
-
-/* =====================================================================
- * TOQUE E TELA PEQUENA
- * O gate achou duas coisas que só doem no celular: a tabela de níveis
- * espremia o campo "Nome" a 37 px (ela rola E o campo colapsa, o pior dos
- * dois mundos), e toda a justificativa dos pesos vivia em `title`, que
- * não existe em aparelho de toque.
- * ===================================================================== */
 @media (max-width: 720px) {
-  /* a tabela rola em vez de espremer: cada coluna guarda um mínimo legível */
   #modal-bg .modal .body table.tbl { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   #modal-bg .modal .body table.tbl th,
   #modal-bg .modal .body table.tbl td { white-space: nowrap; }
   #modal-bg .modal .body table.tbl input[type="text"] { min-width: 150px; }
   #modal-bg .modal .body table.tbl input[type="number"] { min-width: 88px; }
-  /* alvo de toque: 1px de borda não se acerta com o dedo */
   #modal-bg .modal .body .btn.sm { min-height: 34px; min-width: 34px; }
 }
-
-/* A nota da peça deixa de ser só tooltip: vira linha visível abaixo do nome.
-   Em tela grande fica discreta; no toque é a ÚNICA forma de ler. */
 .rv-nota-peca { display: block; font-size: var(--t-mini); line-height: 1.4; color: var(--rv-tx-fraco, #6a6a6a);
   margin-top: 2px; max-width: 46ch; }
 @media (min-width: 721px) { .rv-nota-peca { display: none; } }
-
-/* ------------------------------------------------------------------
- * PAGINAÇÃO E ELEVAÇÃO — a tabela de números no celular.
- * Em duas colunas numa tela de 390 px o rótulo tem nota longa, come a
- * linha toda e o VALOR — que é o que o cara foi ali ver — some para
- * fora. Em tela estreita as duas células viram linhas empilhadas.
- * ------------------------------------------------------------------ */
 @media (max-width: 620px) {
   .pag-num td { display: block; width: auto !important; padding: 4px 8px !important; }
   .pag-num td:first-child { padding-bottom: 0 !important; }
   .pag-num td:last-child { padding-top: 2px !important; font-weight: var(--p-forte); }
   .pag-num tr { display: block; border-bottom: 1px solid var(--linha); }
 }
-
-/* =====================================================================
- * SIMULAÇÃO 4D — a casca enquanto o painel 4D está aberto (Gestao._b4Casca)
- * - b4-sem-lateral: a coluna Propriedades/Navegador sai do caminho (com a
- *   gaveta de 640 px ela deixava o 3D com menos de 500 px). É classe
- *   própria, não o `data-rv-lateral-off` — esse é a preferência guardada da
- *   pessoa, e fechar o painel 4D não pode mudá-la.
- * - b4-largo-on: painel largo (ou 3D na outra janela) — a fita e as abas
- *   também saem e a lista de atividades ganha a altura.
- * ===================================================================== */
 .bim-revit.b4-sem-lateral .rv-lateral { display: none; }
 .bim-revit.b4-largo-on .rv-fita,
 .bim-revit.b4-largo-on .rv-abas,
 .bim-revit.b4-largo-on .rv-docs { display: none !important; }
-
-/* =====================================================================
- * TOPO ORGANIZADO (30/09/2026) — pedido do Rogério: nada flutuando em
- * cima do 3D, tudo no alto da janela.
- * ===================================================================== */
-
-/* as ações da página, na barra de título (antes: duas linhas acima da janela) */
 .rv-titulo-acoes { display: flex; align-items: center; gap: 4px; margin-right: 6px; }
 .rv-qat .rv-tacao {
   width: auto; height: 22px; padding: 0 8px; gap: 5px;
@@ -560,16 +430,11 @@
 .rv-qat .rv-tacao:hover { background: rgba(255,255,255,.14); opacity: 1; }
 .rv-qat .rv-tacao-pri { background: #1a6cb5; border-color: #1a6cb5; opacity: 1; }
 .rv-qat .rv-tacao svg { width: 14px; height: 14px; flex: 0 0 auto; }
-/* tela mais estreita: só os ícones (o nome fica na dica) — a barra não quebra */
 @media (max-width: 1560px) { .rv-qat .rv-tacao .rv-tacao-rot { display: none; } .rv-qat .rv-tacao { padding: 0 6px; } }
-/* PRANCHAS à vista (09/10/2026): o nome sempre escrito — o dono não achava onde ficam as pranchas */
 .rv-qat .rv-tacao.rv-qat-pranchas { margin-left: 8px; }
 @media (max-width: 1560px) { .rv-qat .rv-tacao.rv-qat-pranchas .rv-tacao-rot { display: inline; } .rv-qat .rv-tacao.rv-qat-pranchas { padding: 0 8px; } }
-/* NATIVBIM CENA à vista (23/10/2026), ao lado de Pranchas */
 .rv-qat .rv-tacao.rv-qat-cena { margin-left: 4px; }
 @media (max-width: 1560px) { .rv-qat .rv-tacao.rv-qat-cena .rv-tacao-rot { display: inline; } .rv-qat .rv-tacao.rv-qat-cena { padding: 0 8px; } }
-
-/* os botões rápidos, à direita das abas (o que flutuava em cima do 3D) */
 .rv-abas-dir { margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 12px; flex: 0 0 auto; }
 .rv-rap {
   display: inline-flex; align-items: center; gap: 5px;
@@ -586,17 +451,10 @@
 .rv-rap-pri:hover:not(:disabled) { background: #155a98; }
 .rv-rap-sep { width: 1px; height: 18px; background: var(--rv-linha-forte); margin: 0 4px; }
 @media (max-width: 1280px) { .rv-rap:not(.rv-rap-pri) .rv-rap-rot { display: none; } }
-
-/* ⚠ A BARRA FLUTUANTE SAI DE CIMA DO 3D no computador: cada botão dela tem
-   comando na fita (Gestao._bimCascaAcoes → BIM.botao). Ela CONTINUA no DOM
-   (o estado e o despacho moram nela). No celular (≤ 640 px) e no modo foco
-   (Maximizar 3D, janela do 3D) — onde a fita some — ela volta a aparecer. */
 @media (min-width: 641px) {
   .bim-revit:not([data-rv-foco="1"]) .rv-palco [data-bim-barra],
   .bim-revit:not([data-rv-foco="1"]) .rv-palco [data-bim-barra-toggle] { display: none !important; }
 }
-
-/* a etiqueta do painel minimizado / levado para outra janela */
 .bim-drawer-pill {
   position: absolute; top: 10px; right: 10px; z-index: 7;
   display: inline-flex; align-items: center; gap: 6px;
@@ -605,8 +463,6 @@
   font-size: var(--t-micro); font-weight: var(--p-forte); cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25);
 }
 .bim-drawer-pill:hover { filter: brightness(.97); }
-
-/* o painel na OUTRA JANELA (Gestao._bimPopAbrir) */
 .bim-pop { display: flex; flex-direction: column; min-height: 100vh; background: var(--surface, #fff); }
 .bim-pop-cab {
   position: sticky; top: 0; z-index: 5;
@@ -614,18 +470,6 @@
   padding: 10px 14px; border-bottom: 2px solid var(--linha, #d4d4d4); background: var(--surface, #fff);
 }
 .bim-pop-corpo { flex: 1; padding: 12px 14px; }
-
-/* =====================================================================
- * AMBIENTE DE PROGRAMA (30/09/2026) — pedido do Rogério, com as capturas de
- * um programa de projeto como referência: o BIM abre como um programa (tela inteira),
- * Propriedades e Navegador recolhem numa aba com a seta e têm largura de
- * arrastar, as ferramentas abrem numa janela À DIREITA (ao lado do 3D, não
- * por cima), e as vistas abrem em abas, lado a lado ou em outra janela.
- * ===================================================================== */
-
-/* ⚠ MODO PROGRAMA: some o menu e o topo do OrçaPRO, a janela do BIM ocupa a
-   tela inteira. Só no computador — no celular o BIM já tem o seu modo. A
-   volta é o botão "OrçaPRO" no canto da barra de título. */
 @media (min-width: 641px) {
   body.bim-app { overflow: hidden; }
   body.bim-app .sidebar, body.bim-app .topbar { display: none !important; }
@@ -634,8 +478,6 @@
     border: 0; border-radius: 0;
   }
 }
-
-/* barra de título: volta ao OrçaPRO e a obra */
 .rv-sair {
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 6px; margin-right: 4px;
   border: 1px solid rgba(255,255,255,.22); border-radius: 3px; background: rgba(255,255,255,.06);
@@ -644,8 +486,6 @@
 .rv-sair:hover { background: rgba(255,255,255,.16); }
 .rv-sair svg { width: 13px; height: 13px; }
 .rv-titulo-nome { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
-/* ⚠ especificidade alta de propósito: o <select> global do app (altura 38px,
-   padding e fundo branco) cortava o nome da obra na barra de 30px */
 .bim-revit .rv-titulo select.rv-obra {
   max-width: 340px; width: auto; height: 22px; min-height: 0; line-height: 18px; margin: 0;
   padding: 1px 22px 1px 8px; font: inherit; font-size: var(--t-micro); font-weight: var(--p-forte);
@@ -653,22 +493,13 @@
   border-radius: 3px; box-shadow: none; cursor: pointer;
 }
 .bim-revit .rv-titulo select.rv-obra option { color: #1a1a1a; background: #fff; }
-/* ⚠ junção 1.2.180 (Cena + Pranchas + Prancha Viva na barra de título): quem encolhe quando falta largura é o SELETOR DE OBRA (rótulo cortado), nunca o botão Início do BIM —
-   antes o <select> não encolhia (min-width auto) e a etiqueta .bp-titulo era espremida a 19 px, com o botão Início coberto pelo seletor (e2e-bim-inicio a 1440 px). */
 .bim-revit .rv-titulo select.rv-obra { min-width: 0; flex: 0 1 auto; }
-/* ⚠ tablet: o app força 16px em todo campo no toque (senão o Safari amplia a
-   tela a cada toque — css/app.css, "hover: none and pointer: coarse"); com
-   22px de altura o nome da obra saía cortado embaixo na barra de título */
 @media (hover: none) and (pointer: coarse) {
   .bim-revit .rv-titulo select.rv-obra { height: 26px; line-height: 22px; padding-top: 0; padding-bottom: 0; }
 }
 .rv-titulo-app { opacity: .75; white-space: nowrap; }
-
-/* o tamanho da interface (Vista → Tamanho da interface): letras e botões, nunca o 3D */
 .bim-revit .rv-titulo, .bim-revit .rv-abas, .bim-revit .rv-fita, .bim-revit .rv-lateral, .bim-revit .rv-lat-aba,
 .bim-revit .rv-docs, .bim-revit .rv-vistabar, .bim-revit .rv-status, .bim-revit .rv-direita { zoom: var(--rv-ui, 1); }
-
-/* lateral: seta de recolher, divisória Propriedades/Navegador, alça de largura, aba de volta */
 .rv-doca-cab .rv-recolher { margin-left: auto; font-size: var(--t-mini); }
 .rv-split-h { flex: 0 0 5px; cursor: row-resize; background: var(--rv-linha); border-top: 1px solid var(--rv-linha-forte); }
 .rv-split-h:hover, .rv-alca:hover { background: var(--rv-ativo-borda); }
@@ -685,17 +516,12 @@
 .rv-lat-aba-rot { writing-mode: vertical-rl; font-size: var(--t-mini); font-weight: var(--p-forte); letter-spacing: .3px; }
 .bim-revit[data-rv-lateral-off="1"] .rv-lat-aba { display: flex; }
 @media (max-width: 900px) { .rv-lat-aba, .rv-alca-lat { display: none !important; } }
-
-/* a janela da direita (as ferramentas abertas pela fita), ao lado do 3D */
 .rv-direita { display: none; flex: 1 1 auto; min-width: 0; min-height: 0; flex-direction: column; background: var(--surface, #fff); }
 .bim-revit[data-rv-direita="1"] .rv-direita { display: flex; }
 .rv-direita > #bim-drawer { position: relative !important; inset: auto !important; width: auto !important; flex: 1; min-height: 0; box-shadow: none !important; border-left: 1px solid var(--rv-linha-forte) !important; }
 .bim-revit.b4-largo-on[data-rv-direita="1"] .rv-zona-dir { --rv-dir-w: 72%; }
-/* arrastando uma alça: o 3D não rouba o ponteiro */
 .bim-revit[data-rv-arrastando="1"] .rv-palco, .bim-revit[data-rv-arrastando="1"] .rv-direita { pointer-events: none; }
 .bim-revit[data-rv-arrastando="1"] { cursor: col-resize; user-select: none; }
-
-/* abas de vista: botões à direita e o menu do botão direito */
 .rv-docs { align-items: flex-end; }
 .rv-docs-dir { margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 0 4px 3px; }
 .rv-docs-bt {
@@ -711,15 +537,12 @@
   position: fixed; z-index: 80; min-width: 220px; background: #fff; color: #1a1a1a;
   border: 1px solid #b4b4b4; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 4px 0;
   font: var(--t-micro) var(--fonte);
-  /* ⚠ o menu nunca passa da altura da tela: em 24/12/2026 o do tubo chegou a 852 px e, numa tela de 805, os últimos
-     comandos (Ponto de inspeção…) ficavam fora do alcance do mouse, sem rolagem */
   box-sizing: border-box; max-height: calc(100vh - 8px);
 }
 .rv-menu-doc:not(.bsi-menu):not(.rv-menu-estilo) { overflow-y: auto; }
 .rv-menu-doc div { padding: 5px 14px; cursor: pointer; white-space: nowrap; }
 .rv-menu-doc div:hover { background: #d8e6f2; }
-/* SELECIONAR TODAS AS INSTÂNCIAS (js/bimselinst.js): o menu do clique direito com o submenu de critérios */
-.rv-menu-doc.bsi-menu { min-width: 250px; max-width: 340px; z-index: 120; }   /* acima dos recados (.toasts, 100): o recado da peça criada cobria o fim do menu */
+.rv-menu-doc.bsi-menu { min-width: 250px; max-width: 340px; z-index: 120; }
 .rv-menu-doc.bsi-menu div { padding: 0; white-space: normal; }
 .rv-menu-doc.bsi-menu div:hover { background: transparent; }
 .bsi-menu .bsi-cab { padding: 4px 14px 6px !important; font-weight: var(--p-forte); color: #1a1a1a; border-bottom: 1px solid #e2e2e2; margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important; }
@@ -733,7 +556,6 @@
 .bsi-menu .bsi-sep { height: 1px; background: #e2e2e2; margin: 3px 0; }
 .bsi-menu .bsi-sub { display: none; position: absolute; left: 100%; top: -5px; width: 320px; background: #fff; color: #1a1a1a; border: 1px solid #b4b4b4; box-shadow: 0 6px 18px rgba(0,0,0,.22); padding: 6px 0 !important; cursor: default; }
 .bsi-menu.bsi-sub-esq .bsi-sub { left: auto; right: 100%; }
-/* menu mais alto que a tela: rola. O submenu sai da caixa que rola (fixed, posto pelo js/bimselinst.js), senão seria cortado */
 .rv-menu-doc.bsi-menu.bsi-alto { overflow-y: auto; overscroll-behavior: contain; }
 .bsi-menu.bsi-alto .bsi-sub { position: fixed; right: auto; max-height: calc(100vh - 8px); overflow-y: auto; }
 .bsi-menu .bsi-item.bsi-aberto > .bsi-sub, .bsi-menu .bsi-temsub:hover > .bsi-sub { display: block; }
@@ -747,8 +569,6 @@
 .bsi-menu .bsi-bt[disabled] { opacity: .5; cursor: default; }
 .bsi-menu .bsi-dica { padding: 4px 12px 0 !important; color: #7a8590; font-size: var(--t-mini); }
 .bp1-lote { margin: 0 0 6px; padding: 4px 8px; border-radius: 4px; background: var(--rv-hover, #e8f0f7); font-size: var(--t-mini); font-weight: var(--p-forte); }
-
-/* as vistas no palco: uma por vez (abas) ou em grade (lado a lado) */
 .bim-grade { position: absolute; inset: 0; display: grid; gap: 3px; background: var(--rv-linha-forte); }
 .bim-grade > .bim-tela { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--rv-tela); }
 .bim-grade[data-modo="abas"] > .bim-tela:not([data-ativa="1"]) { display: none !important; }
@@ -762,14 +582,9 @@
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px;
   color: var(--rv-tx-fraco); font-size: var(--t-micro); z-index: 5; background: var(--rv-tela-2);
 }
-
-/* ---------- VISTAS 2D: planta e corte em desenho técnico (js/bim2dui.js + js/desenho2d.js) ----------
-   Papel e tinta seguem o tema do BIM (claro = papel branco, escuro = marinho #0b1526 com linha branca).
-   A espessura da linha mora no SVG (penas fina/média/grossa, non-scaling-stroke). */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #ffffff; --d2-tinta: #000000; --d2-fraco: #000000; --d2-sel: #003bbd; --d2-fonte: Arial, "Helvetica Neue", Helvetica, sans-serif; background: var(--d2-papel); }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-papel: #0b1526; --d2-tinta: #ffffff; --d2-fraco: #ffffff; --d2-sel: #5b9bff; }
 .d2-vista-tela { position: absolute; inset: 0; overflow: hidden; cursor: default; touch-action: none; user-select: none; }
-/* SELECIONAR (js/bimselecao.js, 09/10/2026): seta no padrão; a mão só com a Mão ligada e durante o mover */
 .d2-vista-tela[data-d2-mao] { cursor: grab; }
 .d2-vista-tela[data-d2-arrasta] { cursor: grabbing; }
 .d2-vista-tela[data-d2-pick] { cursor: crosshair; }
@@ -778,7 +593,6 @@
 .d2-corte { stroke: var(--d2-tinta); stroke-linejoin: miter; }
 .d2-vista { stroke: var(--d2-fraco); fill: none; stroke-linecap: round; }
 .d2-cota line, .d2-eixo, .d2-nivel-l, .d2-tit-l, .d2-chao-l, .d2-chao-t { stroke: var(--d2-tinta); }
-/* TEXTO DO DESENHO (26/12/2026): Arial normal, a letra de projeto; a fonte da interface do sistema fazia a planta parecer uma tela de site */
 .d2-cota-tx, .d2-nivel-tx, .d2-tit-tx, .d2-tit-esc, .d2-marca-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .d2-tit-tx { font-weight: 700; }
 svg[data-pz-longe] .d2-esq-c { display: none; }
@@ -787,15 +601,10 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-norte-p { fill: var(--d2-tinta); stroke: var(--d2-tinta); }
 .d2-norte-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); font-weight: bold; }
 .d2-marca { cursor: pointer; }
-/* ⚠ 21/12/2026: a seta é um <path> SEM stroke-width: o "stroke" do hover pegava o padrão de 1 unidade do desenho (= 1 METRO na planta) e o triângulo virava um monstro azul.
-   Hover só REALÇA (cor); o tamanho não muda. */
 .d2-marca:hover .d2-marca-circ { stroke: var(--d2-sel); fill: var(--d2-sel); }
 .d2-marca:hover .d2-marca-seta { fill: var(--d2-sel); stroke: none; }
 .d2-marca:hover .d2-marca-tx { fill: #fff; }
-/* a HACHURA fica atrás do contorno: cinza na vista 2D (24/12/2026); na folha e no PDF o token não existe e ela segue a tinta de sempre */
 .d2-svg pattern line { stroke: var(--d2-hach, var(--d2-tinta)); }
-/* ⚠ LISO (29/12/2026): sem isto o navegador recalcula o ajuste fino de cada letra da planta a cada passo do zoom (o tamanho na tela muda): 24 passos custavam 357 ms só de medida
-   de texto na planta de exemplo, e com a letra geométrica custam 160. O desenho também fica igual em todo zoom (a letra não "pula" de largura), como no papel. */
 .d2-svg text { text-rendering: geometricPrecision; }
 .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #000000; --d2-divisa: #000000; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-hach: #ffffff; --d2-divisa: #ffffff; }
@@ -804,28 +613,20 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf pattern circle[fill="none"] { stroke: var(--d2-hach); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf-divisa { stroke: var(--d2-divisa); }
 .bim-grade > .bim-tela.bim-tela-2d .d2-wf-contorno { stroke: var(--d2-tinta); }
-/* ACIMA DO CORTE (js/desenho2d.js Acima, 14/10/2026): a projeção tracejada da peça acima do plano, em cinza */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #000000; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-acima: #ffffff; }
 .d2-acima-l { stroke: var(--d2-acima, #000000); fill: none; stroke-linecap: butt; }
 .d2-acima-tx { fill: var(--d2-acima, #000000); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
-/* PADRÃO GRÁFICO (29/12/2026, js/bimgrafico.js): a hierarquia do desenho. Os cinzas escuros vêm por variável porque no papel escuro
-   eles precisam CLAREAR para ter o mesmo peso; a folha e o PDF usam o valor de reserva. A parede cinza da vista é a da folha. */
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-t-esq: #dfe3e8; --d2-t-cob: #ccd1d8; --d2-t-esc: #b4bac3; --d2-t-lou: #a7aeb8; --d2-t-piso: #8c94a0; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#dcdcdc"] { fill: #48515e; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon)[fill="#9a9a9a"] { fill: #6d7787; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d :is(path, rect, polygon):is([fill="#efefef"], [fill="#d9d9d9"]) { fill: #343c47; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d #d2-nm-alv line { stroke: #8c94a0 !important; }
 .d2-acima-cz .d2-acima-tx { fill: var(--d2-t-piso, #6b7178); }
-/* INSTALAÇÃO DE FUNDO: na planta de Coordenação, fora das abas de instalação, o tubo e o eletroduto ficam finos e claros atrás da
-   arquitetura (data-d2-leve na vista, data-rv-inst na casca). ⚠ opacidade do TRAÇO e do cheio, não do grupo: a do grupo faz o navegador
-   montar uma camada à parte e o arrastar da planta perde quadros */
 .bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst, .d2-eleref, [data-cat*="|inst:"], [data-cat*="|fundo:"]:is([data-cat^="OST_Elec"], [data-cat^="OST_Light"], [data-cat^="OST_Pipe"], [data-cat^="OST_PlumbingEquip"], [data-cat^="OST_Mech"], [data-cat^="OST_Duct"], [data-cat^="OST_Conduit"])) { stroke-opacity: .26; fill-opacity: .26; }
 .bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst :is(line, circle, rect, polygon, path), [data-cat*="|inst:"]) { stroke-width: 1px !important; }
-/* o texto do tubo (ø25, C1-a) e o tracejado "por cima" da peça de instalação não ajudam quem está na arquitetura */
 .bim-revit:not([data-rv-inst]) [data-d2-leve] :is(.d2-inst-tx, .d2-eleref-tx, .d2-seta-esc, .d2-p6-sobre-louca) { visibility: hidden; }
 .bim-revit:not([data-rv-inst]) [data-d2-leve] .d2-inst-img { opacity: .35; }
-/* P6 (js/bimmodelovista.js): estilos de objeto RA — meio-tom, marcas de elevação e de chamada, região de recorte */
 .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #808080; }
 .bim-revit[data-rv-desenho="escuro"] .bim-grade > .bim-tela.bim-tela-2d { --d2-meiotom: #90949a; }
 .d2-p6-l { fill: none; stroke-linecap: round; }
@@ -837,13 +638,10 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-p6-chamada:hover .d2-p6-chamada-l { stroke: var(--d2-sel); }
 .d2-pick { stroke: var(--d2-sel); stroke-width: 2; stroke-dasharray: 6 4; }
 .d2-vazio { position: absolute; inset: 0; display: grid; place-items: center; color: var(--d2-fraco); font-size: var(--t-peq); padding: 20px; text-align: center; }
-/* vínculo CAD na planta: meio-tom, por baixo do modelo */
 .d2-cad-l { stroke: #9aa3ad; fill: none; stroke-linecap: round; }
 .d2-cad-tx { fill: #9aa3ad; font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .bim-revit[data-rv-desenho="escuro"] .d2-cad-l { stroke: #6f7780; }
 .bim-revit[data-rv-desenho="escuro"] .d2-cad-tx { fill: #6f7780; }
-/* AMBIENTES na planta (P2-D, js/bimambienteui.js): identificador (nome; número · área),
-   esquema de cores (tokens --d2-amb-N: claro no papel branco, escuro no papel do tema escuro) e legenda */
 .bim-grade > .bim-tela.bim-tela-2d {
   --d2-amb-0: #e3e5e8; --d2-amb-1: #f6c9a8; --d2-amb-2: #b9dcf2; --d2-amb-3: #c8e6b5; --d2-amb-4: #f3e3a2; --d2-amb-5: #dcc8ef; --d2-amb-6: #f5bfcf;
   --d2-amb-7: #b5e3dc; --d2-amb-8: #e8d3b9; --d2-amb-9: #c9d3f5; --d2-amb-10: #e2efa8; --d2-amb-11: #f2c2b0; --d2-amb-12: #c4e0ee; --d2-amb-av: #b42318;
@@ -854,12 +652,11 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 }
 .d2-amb-cor { stroke: none; }
 .d2-amb-tx, .d2-amb-leg-tit, .d2-amb-leg-tx { fill: var(--d2-tinta); font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
-/* a etiqueta do ambiente (nome, numero e area) leva mascara so ao redor das letras onde cruzar linha do desenho */
 .d2-amb-tx, .d2-nivel-tx { paint-order: stroke; stroke: var(--d2-papel, #fff); stroke-opacity: .95; stroke-width: 2.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .d2-amb-leg-tit { font-weight: 700; }
-.d2-inst-tx { font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }   /* ø25, CS, S a: a mesma letra do resto do desenho */
+.d2-inst-tx { font-family: var(--d2-fonte, Arial, Helvetica, sans-serif); }
 .d2-amb-av { fill: var(--d2-amb-av); }
-.d2-amb-alvo { fill: transparent; stroke: none; cursor: move; }   /* 30/11/2026: o nome do ambiente se ARRASTA (clique seleciona; Delete apaga) — o cursor de mover diz isso */
+.d2-amb-alvo { fill: transparent; stroke: none; cursor: move; }
 .d2-amb-tag:hover .d2-amb-alvo { fill: var(--d2-sel); fill-opacity: .08; }
 .d2-amb-sel .d2-amb-tx { fill: var(--d2-sel); }
 .d2-amb-sel-l { stroke: var(--d2-sel); }
@@ -868,8 +665,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .d2-amb-previa { fill: var(--d2-sel); fill-opacity: .14; stroke: var(--d2-sel); stroke-width: 2; pointer-events: none; }
 .d2-amb-previa[data-estado="redundante"] { fill: #d97706; stroke: #d97706; }
 .d2-vista-tela[data-d2-amb-ferr] { cursor: crosshair; }
-
-/* ---------- FAMÍLIAS PARAMÉTRICAS: biblioteca e editor (js/familiaui.js) ---------- */
 .fe-topo { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .fe-busca { flex: 1 1 140px; min-width: 120px; height: 28px; padding: 0 8px; border: 1px solid var(--rv-linha); border-radius: 6px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); }
 .fe-ajuda, .fe-dica { font-size: var(--t-mini); color: var(--rv-tx-fraco); margin: 6px 0; line-height: 1.45; }
@@ -885,12 +680,10 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .fe-badge { font-size: var(--t-mini); font-weight: var(--p-forte); padding: 1px 7px; border-radius: 99px; background: var(--rv-hover); color: var(--rv-painel-tx); white-space: nowrap; }
 .fe-b-ra { background: #1a6cb5; color: #fff; }
 .fe-b-importada { background: #7a5a12; color: #fff; }
-/* FAMIMPORT: família do mercado (js/familiaimportui.js) — miniatura à esquerda e o aviso de geometria pendente */
 .fe-card-imp { display: grid; grid-template-columns: 48px 1fr; column-gap: 8px; }
 .fe-card-imp > :not(.fe-mini) { grid-column: 2; }
 .fe-mini { grid-row: 1 / span 4; width: 48px; height: 48px; border-radius: 6px; border: 1px solid var(--rv-linha); background: var(--rv-tela-2); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--rv-tx-fraco); font-weight: var(--p-forte); }
 .fe-mini img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
-/* o retrato da peça (js/retratopeca.js): 48 px não deixava ver a maçaneta */
 .fe-card-foto.fe-card-imp { grid-template-columns: 92px 1fr; }
 .fe-card-foto .fe-mini { width: 92px; height: 92px; background: #dcdfe1; }
 .fe-card-foto .fe-mini.fe-mini-cat { background: #fff; }
@@ -930,9 +723,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-revit[data-rv-tema="escuro"] .fe-ok { background: #1d3a26; color: #c8f0d2; border-color: #2f5e3c; }
 .bim-revit[data-rv-tema="escuro"] .fe-aviso { background: #3e3214; color: #f6e2a8; border-color: #6b5520; }
 @media (max-width: 720px) { .fe-grade4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fe-grade2 { grid-template-columns: 1fr; } }
-
-/* ESTILO VISUAL (prévia, 07/10/2026): o menu dos quatro estilos.
-   Mora no <body> (como o menu das abas) e é claro sempre, como as outras janelas. */
 .rv-menu-estilo { min-width: 300px; padding: 4px 0 6px; }
 .rv-menu-estilo .rv-me-tit { padding: 6px 14px 4px; font-weight: var(--p-forte); font-size: var(--t-mini); color: #5b6570; text-transform: uppercase; letter-spacing: .04em; cursor: default; }
 .rv-menu-estilo .rv-me-tit:hover { background: transparent; }
@@ -942,7 +732,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .rv-menu-estilo button[aria-checked="true"] { box-shadow: inset 3px 0 0 #1a6cb5; background: #eef4fa; }
 .rv-menu-estilo .rv-me-txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .rv-menu-estilo .rv-me-txt small { color: #5b6570; font-size: var(--t-mini); white-space: normal; line-height: 1.3; }
-/* a amostra de cada estilo: um cubinho desenhado só com CSS */
 .rv-me-amostra { flex: 0 0 26px; height: 26px; border: 1px solid #8a8f96; border-radius: 3px; }
 .rv-me-amostra[data-amostra="linha"] { background: #fff; box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 5px #222; }
 .rv-me-amostra[data-amostra="sombreado"] { background: linear-gradient(135deg, #cbb89a 0 50%, #9c8a6c 50% 100%); }
@@ -951,13 +740,9 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .rv-me-amostra[data-amostra="desenho"] { background: #e9e9e9; box-shadow: inset 0 0 0 5px #e9e9e9, inset 0 0 0 6px #111; }
 .rv-vb.rv-vb-estilo { width: auto; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
 .rv-vb-estilo span { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
-/* WOOD FRAME (js/woodframeui.js): o botão "Quadro WF" da barra de baixo — largura do rótulo; some quando o modelo não tem parede Wood Frame */
 .rv-vb[data-rv-vb="wf-quadro"] { width: auto; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
 .rv-vb[data-rv-vb="wf-quadro"][hidden] { display: none; }
 .rv-vb[data-rv-vb="wf-quadro"] span { font-size: inherit; white-space: nowrap; }
-
-/* P8 — FOLHA numa aba de vista (js/bimfolhaui.js, prévia do modelador). O papel é
-   sempre branco (prancha é papel); a mesa em volta escurece com o tema. */
 .bim-grade > .bim-tela.bim-tela-folha { background: var(--rv-tela); }
 .pv-tela { position: absolute; inset: 0; overflow: auto; padding: 16px; outline: none; touch-action: none; background: color-mix(in srgb, var(--rv-tela) 82%, #000 18%); }
 .pv-papel-wrap { position: relative; margin: 0 auto; }
@@ -965,22 +750,15 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .pv-papel .folha { margin: 0 !important; box-shadow: none !important; }
 .pv-papel [data-pv-vp] { cursor: move; }
 .pv-papel [data-pv-bloco][data-pv-sel] { outline: 0.6mm solid #1a6cb5; outline-offset: 0.6mm; }
-/* B3: o desenho na folha (linha de altura zero, nuvem, norte) mostra a seleção por um brilho, não por um contorno da caixa */
 .pv-papel [data-pv-tipo="desenho"][data-pv-sel] { outline: none; filter: drop-shadow(0 0 0.5mm #1a6cb5) drop-shadow(0 0 0.5mm #1a6cb5); }
 .pv-papel [data-pv-tipo="desenho"] { cursor: move; }
-/* FOLHA MANUAL: formas por pontos só pegam o clique no TRAÇO (a caixa delas cobriria a vista de baixo) */
 .pv-papel [data-pv-tipo="desenho"][data-pv-pontos] { pointer-events: none; }
 .pv-papel [data-pv-tipo="desenho"][data-pv-pontos] svg * { pointer-events: visiblePainted; }
 .pv-papel .pv-vert { position: absolute; background: #fff; border: 1.5px solid #1a6cb5; box-sizing: border-box; cursor: crosshair; z-index: 6; }
 .pv-papel .pv-medida { position: absolute; white-space: nowrap; background: #fffbe6; color: #111; border: 1px solid #b59b2a; border-radius: 3px; pointer-events: none; z-index: 7; font-family: system-ui, sans-serif; line-height: 1.35; }
-/* desenho à mão numa folha GERADA: fica acima da camada de ajuste das vistas do hidro (z-index 1 a 5). Forma (linha, retângulo…) só prende o clique onde há traço,
-   para um retângulo em volta de uma vista não impedir de escolher a vista */
 .pv-papel [data-pv-mao] { z-index: 6; }
 .pv-papel [data-pv-mao][data-pv-tipo="desenho"] { pointer-events: none; }
 .pv-papel [data-pv-mao][data-pv-tipo="desenho"] svg * { pointer-events: visiblePainted; }
-/* ⚠ NAVEGADOR DE PROJETO SEMPRE COM A SETA (23/12/2026, pedido do RT da RA: "fica mostrando uma mãozinha, incomoda muito"): nenhum item, botão de filtro,
-   etapa ou aba do painel troca o cursor — nem a vista que se arrasta para a folha. Só o campo de pesquisa mantém o cursor de texto; as alças de
-   tamanho mantêm a seta dupla. !important porque a pele do estúdio (css/bim-estudio.css) pede a mãozinha com especificidade maior. */
 .rv-nav, .rv-nav *:not(input) { cursor: default !important; }
 .rv-gp-cab[data-rv-seta], .rv-gp-cab[data-rv-seta] * { cursor: default !important; }
 .pv-papel [data-pv-tipo="texto"] { cursor: move; }
@@ -988,20 +766,15 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .pv-papel [data-pv-escala]:hover { background: rgba(26,108,181,.14); color: #1a6cb5; }
 .pv-papel [data-pv-cr]:hover { fill-opacity: .10; }
 .pv-papel [data-pv-alca="1"] { position: absolute; right: -6px; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; background: #fff; border: 2px solid #1a6cb5; border-radius: 2px; cursor: nwse-resize; z-index: 3; }
-/* alça de coluna da tabela (17/12/2026): a faixa inteira da divisa; a regra de cima é só a do canto da vista */
 .pv-papel [data-pv-alca="col"] { position: absolute; top: 0; bottom: 0; height: auto; right: auto; cursor: col-resize; z-index: 3; background: rgba(26,108,181,.18); border: 0; box-sizing: border-box; }
 .pv-papel [data-pv-alca="col"]:hover { background: rgba(26,108,181,.35); }
-/* VISTA ATIVADA: o resto da folha esmaece; a vista ativa ganha o contorno laranja */
 .pv-papel.pv-ativa [data-pv-bloco]:not([data-pv-on]), .pv-papel.pv-ativa [data-pr-carimbo] { opacity: .32; }
 .pv-papel.pv-ativa [data-pv-on] { outline: 0.5mm dashed #d9822b; outline-offset: 0.5mm; cursor: grab; }
 .pv-papel.pv-ativa [data-pv-on]:active { cursor: grabbing; }
 .pv-barra { position: sticky; top: 0; left: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: max-content; max-width: 100%; margin: -8px 0 8px; padding: 3px; border: 1px solid var(--rv-linha); border-radius: 6px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); box-shadow: 0 1px 4px rgba(0,0,0,.16); font-size: var(--t-micro); }
 .pv-barra button { min-width: 28px; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .pv-barra button small { margin-left: 4px; font-size: inherit; }
-/* ⚠ Sem isto, em tela estreita os botões encolhem até 28 px e o rótulo de um escreve por cima do vizinho:
-   a barra quebra a linha, e cada botão fica do tamanho do próprio texto. */
 .pv-barra button { flex: 0 0 auto; white-space: nowrap; }
-/* FOLHA MANUAL: a barra ganhou ferramentas e tem de caber numa linha em 1440 px */
 .pv-barra button { padding: 0 5px; }
 .pv-barra button small { margin-left: 2px; }
 .pv-barra .pv-barra-sep { margin: 0 2px; }
@@ -1021,17 +794,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .pv-menu .pv-menu-vista { grid-column: 1 / -1; text-align: left; border-top: 1px solid var(--rv-linha); border-radius: 0; margin-top: 2px; }
 .pv-edit { position: absolute; z-index: 5; box-sizing: border-box; margin: 0; padding: 0.4mm 0.8mm; border: 0.35mm solid #1a6cb5; border-radius: 0.4mm; background: #fffef4; color: #111; font-family: Arial, Helvetica, sans-serif; line-height: 1.3; resize: none; outline: none; box-shadow: 0 0 0 1mm rgba(26,108,181,.18); }
 .pv-dica { position: sticky; top: 36px; z-index: 2; margin: 0 auto 10px; max-width: 520px; padding: 6px 12px; border-radius: 6px; background: var(--rv-painel-bg); color: var(--rv-painel-tx); font-size: var(--t-micro); text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
-
-/* =====================================================================
- * DISCIPLINA DA MODELAGEM (09/10/2026, js/bimdisciplinas.js) — pedido do
- * Rogério: cada disciplina com a sua cor, para que o PRINT da tela diga de
- * longe em qual módulo a pessoa estava. A casca põe na raiz:
- *   --rv-disc        fundo (aba Arquivo, aba ativa, selo)
- *   --rv-disc-texto  letra sobre o fundo (AA conferido; elétrica = letra escura)
- *   --rv-disc-acento linha, ícone e foco (≥ 3:1 sobre a fita, outro no escuro)
- * e `data-rv-disc-on` quando a disciplina NÃO é "Todas" — sem ele, nada
- * aqui muda o que já existia (as e2e da fita medem a cor de sempre).
- * ===================================================================== */
 .bim-revit[data-rv-disc-on] {
   --rv-aba-ativa-linha: var(--rv-disc-acento);
   --rv-arquivo-bg: var(--rv-disc);
@@ -1039,13 +801,9 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
   --rv-foco: var(--rv-disc-acento);
   --rv-ativo-borda: var(--rv-disc-acento);
 }
-/* a faixa da disciplina embaixo da barra de título */
 .bim-revit[data-rv-disc-on] .rv-titulo { box-shadow: inset 0 -3px 0 var(--rv-disc); }
 .bim-revit[data-rv-disc-on] .rv-aba[aria-selected="true"] { border-bottom-width: 3px; }
-/* o botão grande em foco (ou aceso) com a borda da disciplina */
 .bim-revit[data-rv-disc-on] .rv-cmd[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--rv-disc-acento), inset 0 1px 2px var(--rv-sombra); }
-
-/* o seletor, à esquerda do Arquivo */
 .rv-disc-sel {
   appearance: none; font-family: inherit; flex: 0 0 auto;
   display: inline-flex; align-items: center; gap: 6px;
@@ -1077,8 +835,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .rv-disc-op[data-rv-disc-trancada] { color: var(--rv-tx-fraco); }
 .rv-disc-cadeado { display: inline-flex; color: var(--rv-tx-fraco); }
 .rv-disc-cadeado svg { width: 13px; height: 13px; }
-
-/* o SELO no canto da vista: sai no print da tela; não pega clique */
 .rv-disc-selo {
   position: absolute; left: 10px; bottom: 10px; z-index: 5;
   padding: 4px 11px; border-radius: 999px;
@@ -1089,13 +845,6 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 }
 .rv-disc-selo:empty { display: none; }
 @media print { .rv-disc-selo { display: none; } }
-
-/* =====================================================================
- * SELECIONAR (js/bimselecao.js, 09/10/2026): realce da seleção e do que está sob o
- * cursor na vista 2D, as alças da parede, o fantasma do arrasto e a JANELA — da
- * esquerda para a direita (só o que está inteiro dentro) em linha contínua; da
- * direita para a esquerda (o que toca) tracejada. O 3D usa a mesma regra.
- * ===================================================================== */
 .sl-cam { pointer-events: none; }
 .sl-cam .sl-sel { fill: none; stroke: var(--d2-sel, #1a6cb5); stroke-width: 3; stroke-linejoin: round; opacity: .9; }
 .sl-cam .sl-hover { fill: none; stroke: var(--d2-sel, #1a6cb5); stroke-width: 2; opacity: .45; }
@@ -1109,43 +858,18 @@ svg[data-pz-longe] .d2-esq-c { display: none; }
 .bim-sel-janela[data-modo="cruzando"] { border: 1.5px dashed #16a34a; background: rgba(22, 163, 74, .10); }
 html[data-bim-mao="1"] canvas[data-bim-nav] { cursor: grab !important; }
 canvas[data-bim-nav][data-bim-pan] { cursor: grabbing !important; }
-
-/* =====================================================================
- * PAINÉIS FLUTUANTES DA PRIMEIRA VERSÃO DO VISUALIZADOR (auditoria das
- * ferramentas da fita, 12/10/2026 — docs/bim/AUDITORIA-FERRAMENTAS.md).
- * Plano de corte 3D, Corte 3D livre, Visibilidade, Pavimentos, Cores por
- * sistema, Realidade virtual, Requisitar material, Blocok, Snap e o editor
- * nascem no js/bim.js com a cor em linha; ela passou para os tokens
- * (--card-bg, --linha, --texto, --aco) e a classe `bim-flut` dá o resto do
- * padrão atual (o mesmo dos Snaps do editor, css/bimprecisao.css). O
- * tools/e2e-bim-ferramentas.js reprova painel da fita sem ela ou com a cor
- * da primeira versão de volta.
- * ===================================================================== */
 .bim-flut { box-shadow: var(--sombra, 0 10px 28px -14px rgba(15,30,50,.25)); font-family: var(--fonte); line-height: 1.45; }
 .bim-flut b { font-weight: var(--p-forte); }
 .bim-flut input[type="range"] { accent-color: var(--aco, #2d6a9c); }
-/* na casca o canto de baixo à esquerda é do selo da disciplina: os painéis de
-   baixo sobem acima dele (antes o último botão do Plano de corte ficava atrás) */
 .rv-palco .bim-flut.bim-flut-baixo { bottom: 46px !important; max-height: calc(100% - 120px); overflow: auto; }
-/* o carimbo da data do 4D também sobe acima do selo (os dois se cobriam) */
 .rv-palco .b4-hud { left: 10px; bottom: 46px; }
-/* o balão de dica (js/bim.js S._hint): pílula grafite do padrão, não o verde-limão da 1ª versão */
 .bim-dica { font-family: var(--fonte); letter-spacing: .005em; }
-
-/* AVISO DENTRO DAS TELAS DO BIM (Níveis, Conferência de alvenaria, Paginar, Elevação,
-   Gerar de desenho): eram caixas com o hex escrito em linha (#dc262618, #f59e0b18…). O
-   desenho é o do Modulo.aviso (faixa colorida à esquerda), pelos tokens — claro e escuro. */
 .bim-aviso { padding: 8px 10px; border-radius: var(--raio-sm, 8px); border: 1px solid var(--linha); border-left: 4px solid var(--aco); background: var(--card-bg); color: var(--texto); font-size: var(--t-peq); line-height: 1.5; }
 .bim-aviso-erro { border-left-color: var(--vermelho); }
 .bim-aviso-alerta { border-left-color: var(--amarelo); }
 .bim-aviso-info { border-left-color: var(--aco); }
 .bim-aviso-ok { border-left-color: var(--verde); }
 td.bim-aviso { border-radius: 0; border-width: 0 0 0 4px; }
-
-/* CAMPOS CRUS DAS TELAS DO BIM: o app só desenha select/busca/data fora do `.field`, e os
-   quadros do BIM (Níveis, Conferência de alvenaria, Paginar, Elevação, Novo projeto…) têm
-   <input> de número e texto soltos — saíam com a caixa fina do navegador ao lado de selects
-   do padrão. Mesmo desenho do select do app (css/app.css). */
 body.bim-app .modal .body input:not([type]):not(.cell),
 body.bim-app .modal .body input[type="text"]:not(.cell),
 body.bim-app .modal .body input[type="number"]:not(.cell) {
@@ -1155,39 +879,16 @@ body.bim-app .modal .body input[type="number"]:not(.cell) {
 body.bim-app .modal .body input:not([type]):not(.cell):focus-visible,
 body.bim-app .modal .body input[type="text"]:not(.cell):focus-visible,
 body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border-color: var(--aco); outline: none; box-shadow: var(--anel); }
-/* VÍNCULOS (js/bimvinculos.js, 14/10/2026): no arraste, as peças que ACOMPANHAM (o fantasma da que anda é o verde) */
 .sl-cam .sl-vinculo { stroke: #f59e0b; stroke-width: 1.6; stroke-dasharray: 6 3; fill: none; }
-
-
-/* =====================================================================
- * PAINÉIS ENCAIXÁVEIS (25/10/2026) — js/bimdoca.js (modelo) + js/bimdocaui.js (tela).
- * Pedido do Rogério: "arrastar qualquer aba/painel para onde eu quiser, ou
- * recolher, para aproveitar o máximo na modelagem".
- *
- * O corpo da janela do BIM tem QUATRO ZONAS em volta do 3D (esquerda, direita,
- * embaixo, em cima); cada zona guarda GRUPOS (quadros `.rv-gp`) empilhados, e
- * cada grupo pode ter vários painéis em ABAS. Recolhido = faixa fina na borda
- * (`.rv-borda`); clicar abre o painel POR CIMA do 3D (`.rv-sobre`), sem empurrá-lo.
- * Janela solta = `.rv-gp-flut` na camada `.rv-flut`.
- *
- * ⚠ NADA de backdrop-filter em nada daqui: o ancestral com ele vira o bloco
- *   contentor de todo `position:fixed` e o BIM já encolheu a 0 px por isso.
- * ⚠ Nada se anima no arrasto (transform no indicador, left/top na janela solta):
- *   mudar tamanho de zona durante o ponteiro acordaria o redimensionamento do 3D.
- * ===================================================================== */
 .rv-guarda { display: none !important; }
 .rv-centro { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .rv-centro > .rv-area { flex: 1 1 auto; }
-
-/* ---- as zonas ---- */
 .bim-revit .rv-zona { display: flex; background: var(--rv-painel-bg); color: var(--rv-painel-tx); min-height: 0; min-width: 0; }
 .bim-revit .rv-zona[data-vazia="1"], .bim-revit .rv-alca[data-vazia="1"] { display: none; }
 .bim-revit .rv-zona-esq { flex-direction: column; width: var(--rv-lat-w, 268px); flex: 0 0 var(--rv-lat-w, 268px); border-right: 1px solid var(--rv-linha-forte); }
-.bim-revit .rv-zona-dir { flex-direction: column; width: var(--rv-dir-w, 440px); flex: 0 0 var(--rv-dir-w, 440px); }   /* sem borda: a alça de 5 px já é o divisor, e a largura do painel = a salva (a prova mede os dois) */
+.bim-revit .rv-zona-dir { flex-direction: column; width: var(--rv-dir-w, 440px); flex: 0 0 var(--rv-dir-w, 440px); }
 .bim-revit .rv-zona-base { flex-direction: row; height: var(--rv-base-h, 200px); flex: 0 0 var(--rv-base-h, 200px); border-top: 1px solid var(--rv-linha-forte); }
 .bim-revit .rv-zona-topo { flex-direction: row; height: var(--rv-topo-h, 180px); flex: 0 0 var(--rv-topo-h, 180px); border-bottom: 1px solid var(--rv-linha-forte); }
-
-/* alças de tamanho das zonas (a esquerda e a direita eram as de sempre) */
 .bim-revit .rv-alca { flex: 0 0 5px; background: var(--rv-linha); z-index: 3; touch-action: none; }
 .bim-revit .rv-alca-esq, .bim-revit .rv-alca-dir { width: 5px; cursor: col-resize; }
 .bim-revit .rv-alca-base, .bim-revit .rv-alca-topo { height: 5px; width: auto; cursor: row-resize; }
@@ -1196,8 +897,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .bim-revit .rv-split { flex: 0 0 5px; background: var(--rv-linha); touch-action: none; }
 .bim-revit .rv-split-h { cursor: row-resize; border-top: 1px solid var(--rv-linha-forte); }
 .bim-revit .rv-split-v { cursor: col-resize; border-left: 1px solid var(--rv-linha-forte); }
-
-/* ---- o quadro de um grupo: barra de título (abas + ações) e corpo ---- */
 .rv-gp { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--rv-painel-bg); color: var(--rv-painel-tx); position: relative; }
 .rv-gp-cab {
   display: flex; align-items: stretch; flex: 0 0 auto; min-height: 26px;
@@ -1224,13 +923,9 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-gp-corpo { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .rv-gp-corpo > .rv-doca { flex: 1 1 auto; min-height: 0; }
 .rv-pn-off { display: none !important; }
-/* o cabeçalho de sempre de Propriedades/Navegador cede lugar à barra do quadro (só na tela com encaixe) */
 .bim-revit[data-rv-doca="on"] .rv-gp-corpo > .rv-doca > .rv-doca-cab { display: none; }
 .bim-revit[data-rv-doca="off"] .rv-gp-cab { display: none; }
-/* Ferramentas: o título da ferramenta aberta já é o da aba; sobra a fileira dos botões (outra janela, minimizar, fechar) */
 .bim-revit[data-rv-doca="on"] .rv-gp-corpo > .rv-direita #bim-drawer-tit { display: none; }
-
-/* ---- faixas das bordas: um botão por painel recolhido ---- */
 .bim-revit .rv-borda { display: none; background: var(--rv-painel-cab); z-index: 4; }
 .bim-revit .rv-borda[data-n]:not([data-n="0"]):not(.rv-lat-aba) { display: flex; }
 .bim-revit .rv-borda-esq, .bim-revit .rv-borda-dir { flex: 0 0 24px; width: 24px; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 0; }
@@ -1251,12 +946,9 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-borda-bt:hover { background: var(--rv-hover); border-color: var(--rv-linha-forte); }
 .rv-borda-bt[aria-expanded="true"] { background: var(--rv-ativo); border-color: var(--rv-ativo-borda); }
 .rv-borda-bt:focus-visible { outline: 2px solid var(--rv-foco); outline-offset: -2px; }
-/* a faixa da esquerda mantém as regras de sempre (.rv-lat-aba): inteira (tudo recolhido) ou parcial */
 .bim-revit .rv-lat-aba { flex: 0 0 24px; width: 24px; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px 0; border-right: 1px solid var(--rv-linha-forte); }
 .bim-revit .rv-lat-aba[data-parcial="1"] { display: flex; }
 @media (max-width: 900px) { .bim-revit .rv-borda, .bim-revit .rv-alca { display: none !important; } }
-
-/* ---- painel recolhido aberto POR CIMA do 3D (não empurra nada) ---- */
 .rv-sobre { position: absolute; top: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; background: var(--rv-painel-bg); color: var(--rv-painel-tx);
   box-shadow: 0 8px 28px var(--rv-sombra); border: 1px solid var(--rv-linha-forte); }
 .rv-sobre[data-z="esq"] { left: 24px; width: var(--rv-lat-w, 268px); }
@@ -1264,8 +956,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-sobre[data-z="base"] { left: 0; right: 0; top: auto; bottom: 24px; height: var(--rv-base-h, 200px); }
 .rv-sobre[data-z="topo"] { left: 0; right: 0; bottom: auto; top: 24px; height: var(--rv-topo-h, 180px); }
 .rv-sobre > .rv-gp { flex: 1 1 auto; }
-
-/* ---- janelas soltas ---- */
 .rv-flut { position: absolute; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
 .rv-gp-flut {
   position: absolute; pointer-events: auto; border: 1px solid var(--rv-linha-forte); border-radius: 6px; overflow: hidden;
@@ -1284,8 +974,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-gp-alca-se { bottom: 0; right: 0; cursor: nwse-resize; } .rv-gp-alca-sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .rv-gp-enrolado .rv-gp-alca-n, .rv-gp-enrolado .rv-gp-alca-s, .rv-gp-enrolado .rv-gp-alca-ne, .rv-gp-enrolado .rv-gp-alca-nw,
 .rv-gp-enrolado .rv-gp-alca-se, .rv-gp-enrolado .rv-gp-alca-sw { display: none; }
-
-/* ---- arrastar: etiqueta que segue o ponteiro + a pré-visualização do destino ---- */
 .rv-ghost {
   position: absolute; left: 0; top: 0; z-index: 70; pointer-events: none; padding: 4px 10px; border-radius: 4px;
   background: var(--rv-titulo-bg); color: var(--rv-titulo-tx); font-size: var(--t-micro); font-weight: var(--p-forte);
@@ -1304,8 +992,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .bim-revit[data-rv-movendo="1"] .rv-palco, .bim-revit[data-rv-movendo="1"] .rv-gp-corpo { pointer-events: none; }
 .bim-revit[data-rv-movendo="1"] .rv-gp-cab, .bim-revit[data-rv-movendo="1"] .rv-gp-aba { cursor: grabbing; }
 .bim-revit[data-rv-arrastando="1"][data-rv-eixo="y"] { cursor: row-resize; }
-
-/* ---- menu dos painéis ---- */
 .rv-doca-menu {
   position: absolute; z-index: 80; min-width: 230px; max-width: 320px; padding: 4px 0; background: var(--rv-painel-bg); color: var(--rv-painel-tx);
   border: 1px solid var(--rv-linha-forte); border-radius: 6px; box-shadow: 0 8px 26px var(--rv-sombra); font-size: var(--t-micro);
@@ -1320,8 +1006,6 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-doca-menu-it:hover:not(:disabled), .rv-doca-menu-it:focus-visible { background: var(--rv-hover); outline: none; }
 .rv-doca-menu-it:focus-visible { box-shadow: inset 0 0 0 2px var(--rv-foco); }
 .rv-doca-menu-it:disabled { color: var(--rv-tx-off); cursor: default; }
-
-/* ---- a FITA recolhida: só as abas; abre POR CIMA do 3D ao clicar numa aba ---- */
 .rv-abas { overflow: visible; padding: 0 0 0 6px; }
 .rv-abas-lista { display: flex; align-items: flex-end; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .rv-abas-lista::-webkit-scrollbar { display: none; }
@@ -1339,10 +1023,8 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
   display: flex; position: absolute; left: 0; right: 0; top: var(--rv-fita-top, 70px); z-index: 35; box-shadow: 0 10px 26px var(--rv-sombra);
   border-bottom: 1px solid var(--rv-linha-forte);
 }
-
-/* ---- modo modelagem (F11): o mini-acesso ---- */
 .rv-foco-mini {
-  position: absolute; left: 12px; top: 44px; z-index: 60; display: none; align-items: center; gap: 2px; padding: 3px;   /* à esquerda: o ViewCube mora no canto direito */
+  position: absolute; left: 12px; top: 44px; z-index: 60; display: none; align-items: center; gap: 2px; padding: 3px;
   background: rgba(15, 39, 64, .92); border: 1px solid #24435f; border-radius: 9px;
 }
 .bim-revit[data-rv-foco="1"] .rv-foco-mini { display: inline-flex; }
@@ -1353,28 +1035,22 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .rv-foco-mini button:hover { background: rgba(255,255,255,.14); }
 .rv-foco-mini button:focus-visible { outline: 2px solid #8fd3ff; outline-offset: -2px; }
 .rv-qat button.rv-qat-paineis { margin-left: 4px; }
-
-/* ---- tela estreita (≤ 900 px): sem encaixe; Propriedades/Navegador e a ferramenta viram gaveta ---- */
 @media (max-width: 900px) {
   .bim-revit .rv-zona-esq { position: absolute; left: 0; top: 0; bottom: 0; z-index: 12; width: min(300px, 88%); flex-basis: auto; box-shadow: 4px 0 18px var(--rv-sombra); transform: translateX(-102%); transition: transform .18s ease; }
   .bim-revit[data-rv-lateral="1"] .rv-zona-esq { transform: none; }
   .bim-revit .rv-zona-dir { position: absolute; right: 0; top: 0; bottom: 0; z-index: 13; width: min(440px, 94%); flex-basis: auto; box-shadow: -4px 0 18px var(--rv-sombra); }
   .rv-flut, .rv-sobre { display: none !important; }
-  .rv-fita-pin { display: none; }   /* sem encaixe nem fita recolhível na tela estreita */
+  .rv-fita-pin { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .bim-revit .rv-zona-esq { transition: none; } }
 .rv-fita-pin { margin: 0 6px 0 4px; align-self: center; flex: 0 0 auto; }
-/* a gaveta de ferramentas é uma superfície clara do app: o texto dela é o do app, nunca o da fita escura herdado do quadro */
 .rv-gp-corpo > .rv-direita { color: var(--texto, #1a1a1a); }
-/* barra de título: o nome da obra nunca é coberto pelos ícones — o que sobra de largura é do nome */
 .rv-titulo { overflow: hidden; }
 .rv-titulo > .rv-qat:first-of-type { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .rv-titulo-nome { flex: 1 1 160px; min-width: 120px; }
 .rv-titulo > .rv-qat.rv-qa { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .rv-titulo-nome { padding: 0 8px; box-sizing: border-box; }
 .bim-revit .rv-titulo select.rv-obra { flex: 0 1 auto; min-width: 80px; }
-
-/* toque (tablet): alvos maiores — 24 px é pouco para o dedo */
 @media (hover: none) and (pointer: coarse) {
   .rv-gp-bt { width: 34px; height: 34px; }
   .rv-gp-aba { min-height: 36px; padding: 0 14px; }
@@ -1387,11 +1063,10 @@ body.bim-app .modal .body input[type="number"]:not(.cell):focus-visible { border
 .d2-alv-bt { position: absolute; top: 8px; left: 8px; z-index: 3; min-height: 30px; padding: 5px 12px; border-radius: 6px; background: var(--d2-fundo, #fff); color: var(--d2-tinta, #111); border: 1px solid currentColor; font: 600 var(--t-peq, 12px)/1.2 inherit; font-family: inherit; cursor: pointer; }
 .d2-alv-bt[aria-pressed="true"] { background: #14233B; color: #fff; border-color: #14233B; }
 .d2-alv-bt:focus-visible { outline: 2px solid #2f7fd0; outline-offset: 2px; }
-.d2-desenhando { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; border-radius: 12px; background: var(--d2-fundo, #fff); color: var(--d2-fraco, #555); border: 1px solid currentColor; font-size: var(--t-peq, 12px); pointer-events: none; opacity: .92; }   /* C3: a planta das instalações desenhando no Worker (js/bim2dui.js _marcaDesenhando) */
+.d2-desenhando { position: absolute; top: 8px; right: 8px; z-index: 3; padding: 4px 10px; border-radius: 12px; background: var(--d2-fundo, #fff); color: var(--d2-fraco, #555); border: 1px solid currentColor; font-size: var(--t-peq, 12px); pointer-events: none; opacity: .92; }
 .rv-status-aj { display: flex; gap: 4px; margin-left: auto; margin-right: 12px; }
 .rv-status-ajb { font: inherit; font-size: 11px; padding: 1px 8px; border: 1px solid var(--rv-borda, #c8ccd2); border-radius: 4px; background: var(--rv-painel, #fff); color: var(--rv-painel-tx, #222); cursor: pointer; white-space: nowrap; }
 .rv-status-ajb:hover { background: #e6f0fb; border-color: #3b82f6; }
-/* MODELOS DE VISTA PRONTOS (js/bimvisualui.js): a galeria. A miniatura é o próprio modelo desenhado em pequeno, então o cartão não põe cor nenhuma por cima dela */
 .bvz-onde { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; }
 .bvz-onde label, .bvz-cotas { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
 .bvz-cotas { margin-top: 14px; }

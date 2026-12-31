@@ -1,15 +1,8 @@
-/* =====================================================================
- * bimanot.css — ANOTAÇÃO nas vistas 2D (P7, js/bimanot.js + js/bimanot2dui.js)
- * Papel e tinta vêm dos tokens da vista 2D (css/bim-revit.css: --d2-papel,
- * --d2-tinta, --d2-sel): tema claro = papel branco, tema escuro = o cinza
- * do tema escuro. A ESPESSURA mora no SVG (penas da RA, non-scaling-stroke).
- * ===================================================================== */
+/*RA:d83a7b17961bc2fa862777e474aadb53:a81c942ab9aa63038c8904253772ea6f*/
 .a7-l, .a7-marca, .a7-hach { stroke: var(--d2-tinta, #111); fill: none; }
 .a7-l { stroke-linecap: butt; }
 .a7-tx { fill: var(--d2-tinta, #111); font-family: Arial, "IBM Plex Sans", "Segoe UI", sans-serif; }
-/* halo fino e translúcido: separa o número do traço sem apagar a louça nem o tubo atrás */
 .a7-tx { paint-order: stroke; stroke: var(--d2-papel, #fff); stroke-opacity: .6; stroke-width: .6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-/* COTA AUTOMATICA DE ARQUITETURA (16/11/2026): o numero que cruza uma linha leva uma MASCARA branca so ao redor das letras (contorno do glifo, nao retangulo: nao apaga a louca nem o tubo atras, so abre o traco sob o numero) */
 .a7-arq .a7-tx { stroke-opacity: .95; stroke-width: 2.6px; }
 .a7-fraco { opacity: .6; }
 .a7-cheio, .a7-hach-p, .a7-solido { fill: var(--d2-tinta, #111); }
@@ -25,20 +18,17 @@
 .a7-item { cursor: pointer; }
 .a7-item:hover .a7-l, .a7-item:hover .a7-nuvem-l { stroke: var(--d2-sel, #1a6cb5); }
 .a7-item:hover .a7-tx { fill: var(--d2-sel, #1a6cb5); }
-/* 30/11/2026: o clique PERTO da cota pega (js/bimanot2dui.js _pertoNaTela) — a cota perto do cursor acende igual ao hover e o cursor vira mão */
 .a7-perto .a7-l, .a7-perto .a7-nuvem-l, .a7-perto .a7-marca { stroke: var(--d2-sel, #1a6cb5); }
 .a7-perto .a7-tx { fill: var(--d2-sel, #1a6cb5); }
 [data-a7-perto] svg { cursor: pointer; }
 .a7-sel .a7-l, .a7-sel .a7-marca, .a7-sel .a7-nuvem-l, .a7-sel .a7-borda { stroke: var(--d2-sel, #1a6cb5); }
 .a7-sel .a7-tx, .a7-sel .a7-cheio { fill: var(--d2-sel, #1a6cb5); }
 .a7-contorno-sel { stroke: var(--d2-sel, #1a6cb5); stroke-dasharray: 4 3; }
-/* cota travada que deixou de valer: o vermelho do aviso */
 .a7-violada .a7-l, .a7-violada .a7-marca { stroke: var(--a7-erro, #b42318); }
 .a7-violada .a7-tx { fill: var(--a7-erro, #b42318); }
 .a7-previa { stroke: var(--d2-sel, #1a6cb5); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .d2-vista-tela[data-a7-ferr] { cursor: crosshair; }
 .bim-revit[data-rv-desenho="escuro"] .bim-tela-2d { --a7-cinza: #4a4f55; --a7-erro: #ff8a7a; }
-/* 01/12: a cota do modelo (feita no editor) selecionada na planta: o realce vence a cor da vista (style inline) */
 .d2-cota-modelo.a7-sel line { stroke: var(--d2-sel, #1a6cb5) !important; }
 .d2-cota-modelo.a7-sel text, .d2-cota-modelo.a7-sel .d2-cota-pt { fill: var(--d2-sel, #1a6cb5) !important; }
 .d2-cota-modelo { cursor: pointer; }

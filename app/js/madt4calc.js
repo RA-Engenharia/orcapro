@@ -1,326 +1,295 @@
-/* =====================================================================
- * madt4calc.js — T4 (telhado sextavado/oitavado): MODELO 3D, CARGAS, VENTO, ANÁLISE (2ª ordem), DIMENSIONAMENTO (NBR 7190-1:2022). Motor PURO, ES5, Node-testável.
- * Reaproveita do T3 (madt3calc.js) o que é comum e genérico: montagem das barras (montar), deslizamento dos pinos (slipDiag/slipTerca), viga canto–ápice (vigaEspigao),
- * crescimento de seção (crescer), pior (pior), base dos pilares (base) e os utilitários; acrescenta o que é do polígono: faixas por água, vento em n águas, cubo do ápice (envolvente
- * de 3 modelos: estribo rígido / estribo com deslizamento / SEM o pilar central), travamento do topo MEDIDO, torção do frechal com cos β. Fontes e decisões: docs/madeira/T4-REFERENCIA.md.
- * Convenção do solver: x = X, y = vertical, z = Z da planta. NÃO modelado (declarado): torção por excentricidade do vento, vento em outros azimutes, caibros secundários e ripas.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function req(nome, arq) { return global[nome] || (typeof require === "function" ? require("./" + arq) : null); }
-  var T4 = req("MadT4", "madt4.js"), C3 = req("MadT3Calc", "madt3calc.js"), U = T4._util, D = U.D, ext = U.ext, hyp = U.hyp, r2 = U.r2, br = U.br, copia = U.copia, norm = U.norm;
-  var T4_LIM = ext({}, C3.T3_LIM, { PC: { bMax: 0.40, hMax: 0.40 }, CB: { hMax: 0.48, bMax: 0.24 } });
-  function keyDe(proj) { return JSON.stringify(proj, function (k, v) { return (k.charAt(0) === "_" && k !== "") ? undefined : v; }); }
-
-  function t4Padrao(proj) {
-    var Dm = D(), q = {}; Object.keys(proj).forEach(function (k) { if (k.charAt(0) !== "_") q[k] = proj[k]; });
-    q.classe = q.classe || "mlc:GL24h"; q.umidade = q.umidade || 2; q.limVao = q.limVao || 300; q.limBalanco = q.limBalanco || 150; q.pesoMLC = q.pesoMLC != null ? q.pesoMLC : 5.0;
-    q.cargas = ext({ outros: 0 }, q.cargas || {}); q.passo = ext({ largura: 0.02, altura: 0.04 }, q.passo || {}); q.limites = ext({}, T4_LIM, q.limites || {});
-    var cl = Dm.MM.classe2022(q.classe); if (cl.incompleta) throw new Error("madmateriais: classe " + q.classe + " incompleta — " + cl.incompleta);
-    q.params = T4.parametros(q.params); return q;
-  }
-
-  /** VENTO: a NBR 6123:2023 não traz coeficientes de telhado POLIGONAL (só uma e duas águas, Tabelas 5 e 6). PREMISSA CONSERVADORA declarada: o campo de pressões da Tabela 5 (duas águas) do QUADRADO circunscrito
-   *  (lado 2R, mesma altura e inclinação) sobre as n águas, normal a cada uma, com o beiral a barlavento (+0,8·q por baixo); azimutes: os eixos do quadrado (0° e 90°; 180° e 270° são espelhos do polígono) e,
-   *  no octógono, também o giro de 22,5° (vento sobre o canto). */
-  function t4Vento(q, G, avisos) {
-    var Dm = D(), p = G.p, I = G.info, th = Math.atan(p.incl) * 180 / Math.PI, der = { a: p.n === 6 ? 2 * p.R : 2 * I.apotema, b: 2 * I.apotema, h: I.Hp - p.baseZ, hCumeeira: I.Hap - p.baseZ, inclinacaoGraus: th, cobertura: "duas-aguas" };
-    var aberto = p.fechamento === "aberto"; if (aberto) der.aberta = true;
-    var geo = ext({ nervuras: "retangulares" }, (q.vento && q.vento.geometria) || {}, der), ent = ext({}, q.vento, { geometria: geo }); if (aberto) { ent.faces = {}; ["frente", "fundo", "esquerda", "direita"].forEach(function (k) { ent.faces[k] = { fechada: false }; }); }
-    var key = JSON.stringify(ent);
-    if (q._vento && q._ventoKey === key) return q._vento;
-    if (!ent.faces) { ent.faces = {}; ["frente", "fundo", "esquerda", "direita"].forEach(function (k) { ent.faces[k] = { fechada: true, vedacao: "misto" }; }); avisos.push("T4: faces do vento não informadas — adotadas as 4 fechadas (vedação mista, permeável)."); }
-    var r = Dm.VE.calcular(ent, { todasDirecoes: true, obliquos: true });
-    if (!r.ok) throw new Error("vento: " + JSON.stringify(r.erros));
-    if (aberto) avisos.push("T4: PREMISSA DE VENTO (faces ABERTAS) — cobertura ISOLADA: NBR 6123:2023, item 8.2 — " + ((r.avisos || []).some(function (t) { return /fora de 8\.2\.3/.test(t); }) ? "fora das condições da 8.2.3 (0,07 ≤ tg θ ≤ 0,6 e h ≥ 0,5·l2) a norma manda calcular como edificação fechada de mesma cobertura, cpi = +0,8 e −0,3 (8.2.4)" : "Tabela 18 (cobertura isolada a duas águas planas simétricas)") + ", do retângulo circunscrito (a = " + br(der.a) + " m × b = " + br(der.b) + " m, mesma altura e inclinação), coeficientes líquidos (as duas faces) projetados sobre as " + p.n + " águas, normal a cada uma; sem paredes e sem abertura dominante; a Tabela 18 é de duas águas planas, o polígono NÃO está nela — adaptação declarada, a confirmar pelo RT (ou túnel de vento). Avisos do cálculo de vento: " + (r.avisos || []).slice(0, 3).join(" | "));
-    else avisos.push("T4: PREMISSA DE VENTO — a NBR 6123:2023 NÃO traz coeficientes para telhado poligonal (só uma e duas águas, Tabelas 5 e 6). Adotado, de forma CONSERVADORA, o campo de pressões da Tabela 5 (duas águas) do RETÂNGULO CIRCUNSCRITO ao polígono (a = " + br(der.a) + " m na direção da cumeeira equivalente × b = " + br(der.b) + " m, mesma altura de beiral e inclinação) projetado sobre as " + p.n + " águas, normal a cada uma, com o beiral a barlavento (+0,8·q por baixo); azimutes 0° e 90° do quadrado" + (p.n === 8 ? " e o giro de 22,5° (vento sobre o canto; os pontos que saem do retângulo recebem o tratamento de beiral, a favor)" : " (no hexágono o eixo X passa pelos cantos e o Z pelas faces: vento sobre o canto e sobre a face)") + "; cpi = −0,3 e 0. A confirmar pelo RT (ou por ensaio em túnel de vento) antes de emitir para execução.");
-    r.rect = { a: der.a, b: der.b }; q._vento = r; q._ventoKey = key; return r;
-  }
-  function variantesVento(n) { var v = [{ phi: 0, dirs: [0, 90] }]; if (n === 8) v.push({ phi: Math.PI / 8, dirs: [0, 90] }); return v; }
-
-  /** MODELO (a, b, c): a = estribo da terça rígido, com o pilar central (se houver); b = estribo com deslizamento; c = SEM o pilar central (o cubo não é apoiado: espigões em arco com o anel como tirante). Devolve o modelo do C3.montar + apoio do PC */
-  function t4Montar(q, G, sec, variante) {
-    var Gx = variante === "c" ? { p: G.p, info: G.info, membros: G.membros.filter(function (m) { return m.g !== "PC"; }) } : G, M = C3.montar(q, Gx, sec, false, variante === "b" ? "b" : "a"), p = G.p, X0 = p.origem.x, Y0 = p.origem.y;
-    Gx.membros.forEach(function (m) { if (m.g !== "PC") return; var no = M.nos.filter(function (n) { return Math.abs(n.x - (m.p0[0] - X0)) < 1e-6 && Math.abs(n.y - m.p0[2]) < 1e-6 && Math.abs(n.z - (m.p0[1] - Y0)) < 1e-6; })[0]; if (no) M.apoios.push({ no: no.id, ux: true, uy: true, uz: true, ry: true, rx: true, rz: true, grupo: "PC", mem: m.id }); });
-    if (variante === "d" && q._slipC) {      /* MODELO (d): a CINTA (ponta do frechal no canto) desliza — pinos em série, Ku = 2/3·Kser (7.1.12), mola de UMA ponta k = n·Ku */
-      var Ef = C3.modulos(D().MM.classe2022(q.classe)).E, mx = {};
-      M.barras.forEach(function (b) { if (b.grupo === "FR") { var n = +/#(\d+)$/.exec(b.id)[1]; mx[b.m] = Math.max(mx[b.m] || 0, n); } });
-      M.barras.forEach(function (b) { if (b.grupo !== "FR") return; var n = +/#(\d+)$/.exec(b.id)[1], ext2 = (n === 0 ? 1 : 0) + (n === mx[b.m] ? 1 : 0); if (!ext2) return; var f = 1 / (1 + Ef * sec.FR.b * sec.FR.h / (b.L * q._slipC.k / ext2)); b.secao.A *= f; b.slipC = f; b.pesoEsp = q.pesoMLC / f; });
-    }
-    if (q.diagnostico && q.diagnostico.semCintaFR) M.barras.forEach(function (b) { if (b.grupo === "FR") b.secao.A *= 1e-4; });      /* DIAGNÓSTICO (só teste/projetar): FR sem rigidez axial = SEM cinta */
-    M.G = G; return M;
-  }
-  /** estribo da CINTA com deslizamento: o mesmo caminho do slipTerca (pinosAxiais + Ku = 2/3·Kser, 7.1.12), grupo na seção do frechal */
-  function slipCinta(q, sec, F, S, perfil) {
-    var Dm = D(), ML = Dm.ML, MM = Dm.MM, cl = MM.classe2022(q.classe), pc = perfil("curta"), cL = ML.cfg({ kmod: pc.kmod, kmod1: pc.kmod1, kmod2: pc.kmod2, rhok: cl.rhok, k90Tipo: cl.grupo === "dicotiledonea" ? "folhosa" : "conifera" });
-    var pn = ML.pinosAxiais(cL, "cinta × frechal", Math.max(F, 0.05), Math.max(S, 0.05), sec.FR.b, sec.FR.h, 0.008, {}), n = pn && pn.n ? pn.n : 2, d = pn && pn.d ? pn.d : 0.012, Ku = ML.kuPino(d, cl.rhok, true, 2);
-    return { n: n, d: d, Ku: Ku, k: n * Ku, F: F, S: S, formula: "k_cinta = n·Ku (uma ponta); Ku = 2/3·Kser, Kser = ρm^1,5·d/23 × 2 × 2 planos" };
-  }
-  /** VIGA RÍGIDA canto–ápice com w·Lc (apoios rígidos, balanço do beiral): cargas nodais P = (g2·ws + peso da terça)·Lc das duas terças + peso do espigão; ELU 1,35·G + 1,5·Q. Piso do momento de projeto do espigão (revisão do RT) */
-  function vigaRigida(q, G, sec, g2s, QCOB) {
-    var I = G.info, cb = Math.cos(I.beta), T = I.R, gT = sec.T.b * sec.T.h * q.pesoMLC, qE = sec.E.b * sec.E.h * q.pesoMLC * Math.sqrt(1 + Math.pow(I.incl * cb, 2)), t0 = -I.beiral / cb, lin = [];
-    G.membros.forEach(function (m) { if (m.g === "T" && m.agua === 0) lin.push({ d: m.d, ws: m.ws, Lc: norm(m.p0, m.p1) }); });
-    function viga(fg, fq) {
-      var cg = [], Pt = 0, Ra = 0, k, N = 2000, dt = (T - t0) / N, x, mx = 0;
-      lin.forEach(function (l) { cg.push({ t: l.d / cb, P: (fg * (g2s * l.ws + gT) + fq * QCOB.q * l.ws / I.sc) * l.Lc }); });
-      for (k = 0; k < N; k++) cg.push({ t: t0 + (k + 0.5) * dt, P: fg * qE * dt });
-      cg.forEach(function (c) { Pt += c.P; Ra += c.P * c.t / T; });
-      var Rc = Pt - Ra; function M(x2) { var m = x2 >= 0 ? Rc * x2 : 0; cg.forEach(function (c) { if (c.t < x2) m -= c.P * (x2 - c.t); }); return m; }
-      for (x = t0; x <= T + 1e-9; x += 0.005) mx = Math.max(mx, Math.abs(M(x)));
-      return { M: mx, Ra: Ra, Rc: Rc };
-    }
-    var ch = viga(1, 1), el = viga(1.35, 1.5); return { M_car: ch.M, Ra_car: ch.Ra, Rc_car: ch.Rc, M_elu: el.M, Ra_elu: el.Ra, Rc_elu: el.Rc };
-  }
-
-  /** CASOS DE CARGA: G1, G2 (telha por faixa), Q, vento por azimute, abertura dominante */
-  function t4Casos(q, M, VT, QCOB, g2s) {
-    var Dm = D(), VE = Dm.VE, D2 = Dm.D2, G = M.G, p = G.p, I = G.info, cs = M.cs, sn = M.sn, C = [], DG = q.diagnostico || {}, R = p.R, cx = I.cx, cz = I.cz, RC = VT.rect || { a: 2 * R, b: 2 * R }, PAR = { x0: 0, x1: RC.a, y0: 0, y1: RC.b };
-    var rb = M.barras.filter(function (x) { return x.mem.faces; }), pil = M.barras.filter(function (x) { return x.grupo === "P"; }), g2 = [], qq = [];
-    function uPane(k) { var a = I.angLado(k); return [Math.cos(a), Math.sin(a)]; }
-    rb.forEach(function (x) { var ws = 0; x.mem.faces.forEach(function (f) { ws += f.ws; }); g2.push({ tipo: "barra", barra: x.id, q: [0, -g2s * ws, 0] }); qq.push({ tipo: "barra", barra: x.id, q: [0, -QCOB.q * ws / I.sc, 0] }); });
-    C.push({ id: "G1", tipo: "G", categoria: "G-insitu", nome: "peso próprio MLC", cargas: [{ tipo: "pesoProprio" }] });
-    C.push({ id: "G2", tipo: "G", categoria: "G-insitu", nome: "telha + ripas", cargas: g2 });
-    C.push({ id: "Q", tipo: "Q", categoria: "Q-cobertura", nome: "sobrecarga de cobertura", cargas: qq });
-    var nodo = {}; M.nos.forEach(function (n) { nodo[n.id] = n; });
-    function rot(dx, dy, phi) { return [dx * Math.cos(phi) + dy * Math.sin(phi), -dx * Math.sin(phi) + dy * Math.cos(phi)]; }
-    function teto(cv, phi) {
-      var cg = [];
-      rb.forEach(function (x) {
-        var A = nodo[x.i], B = nodo[x.j], m = x.mem, s, NS = 3;
-        for (s = 0; s < NS; s++) {
-          var t0 = s / NS, t1 = (s + 1) / NS, tm = (t0 + t1) / 2, X = A.x + (B.x - A.x) * tm + p.origem.x, Y = A.z + (B.z - A.z) * tm + p.origem.y, fx = [0, 0, 0];
-          m.faces.forEach(function (F) {
-            var wp = F.ws / I.sc, pp = 0, u = uPane(F.pane);
-            [-wp / 2 + 0.01, 0, wp / 2 - 0.01].forEach(function (o) { var r = rot(X + u[0] * o - cx, Y + u[1] * o - cz, phi); pp += D2._pressaoTeto(PAR, cv, r[0] + RC.a / 2, r[1] + RC.b / 2); }); pp /= 3;
-            var nrm = [sn * u[0], cs, sn * u[1]]; fx[0] += -pp * nrm[0] * F.ws; fx[1] += -pp * nrm[1] * F.ws; fx[2] += -pp * nrm[2] * F.ws;
-          });
-          cg.push({ tipo: "barra", barra: x.id, q: fx, a: t0, b: t1 });
-        }
-      });
-      return cg;
-    }
-    function pressParede(cv, u, X, Y, phi) {      /* pressão na parede de normal externa u: mistura das faces do quadrado pelo quadrado dos cossenos (premissa declarada) */
-      var ur = rot(u[0], u[1], phi), rp = rot(X - cx, Y - cz, phi), Xq = rp[0] + RC.a / 2, Zq = rp[1] + RC.b / 2, fX = ur[0] < 0 ? "frente" : "fundo", fZ = ur[1] < 0 ? "esquerda" : "direita";
-      return ur[0] * ur[0] * C3.pressaoParede(cv, fX, Zq) + ur[1] * ur[1] * C3.pressaoParede(cv, fZ, Xq);
-    }
-    function paredes(cv, phi) {
-      var cg = []; pil.forEach(function (x) { var A = nodo[x.i]; x.mem.partes.forEach(function (pt) { var pr = pressParede(cv, pt.u, A.x + p.origem.x, A.z + p.origem.y, phi) * pt.trib; cg.push({ tipo: "barra", barra: x.id, q: [-pr * pt.u[0], 0, -pr * pt.u[1]] }); }); });
-      return cg;
-    }
-    var n = 0, azim = variantesVento(p.n);
-    azim.forEach(function (av) { VT.casos.forEach(function (cv) {
-      if (av.dirs.indexOf(cv.direcao) < 0) return;
-      var eh0 = /cpi0/.test(cv.id);
-      C.push({ id: "W" + (n++), tipo: "W", direcao: cv.direcao, azimute: Math.round(av.phi * 180 / Math.PI), nome: (cv.nome || cv.id) + (av.phi ? " (giro de " + Math.round(av.phi * 180 / Math.PI * 10) / 10 + "°)" : ""), cargas: teto(cv, av.phi).concat(paredes(cv, av.phi)), q: cv.q, cpi0: eh0 });
-    }); });
-    var dominante = function (dcp, sg) {
-      var qd = sg * dcp.p, cd = [];
-      rb.forEach(function (x) { var m = x.mem; if (m.d != null && m.d < -1e-6) return; m.faces.forEach(function (F) { var u = uPane(F.pane); cd.push({ tipo: "barra", barra: x.id, q: [qd * sn * u[0] * F.wsIn, qd * cs * F.wsIn, qd * sn * u[1] * F.wsIn] }); }); });
-      pil.forEach(function (x) { x.mem.partes.forEach(function (pt) { cd.push({ tipo: "barra", barra: x.id, q: [qd * pt.trib * pt.u[0], 0, qd * pt.trib * pt.u[1]] }); }); });
-      return cd;
-    };
-    if (p.fechamento === "aberto") return C;      /* cobertura isolada: sem abertura dominante */
-    var dcp = VE.casoAberturaDominante(VT.q); C.push({ id: "DCPI", tipo: "E", nome: dcp.nome, cargas: dominante(dcp, 1) });
-    var dcs = DG.semDominanteSuccao ? null : VE.casoAberturaDominanteSuccao(VT, VT.q); if (dcs) C.push({ id: "DCPIS", tipo: "E", nome: dcs.nome, cargas: dominante(dcs, -1), dcpi: dcs.cpi });
-    return C;
-  }
-
-  /** torção nas pontas do frechal no canto: o empuxo H do espigão, a δ = h_FR/2 acima do eixo, tem componente ⊥ a cada frechal H·cos β (o espigão bissecta o ângulo interno do canto; no quadrado, β = 45° dá H/√2 da T3) */
-  /** torção (detalhe ALTERNATIVO: sela só sobre o frechal): T = H·δ/(2·cos β) — mais preciso que o H·cos β·δ anterior (cada frechal leva metade do empuxo transversal H/(2·cos β) do espigão que bissecta o canto); τT = T/(α·a·c²) com a = h, c = b e δ = h/2: o h SE CANCELA (τT = H/(4·cos β·α·b²)), logo só o b resolve */
-  function torcaoFR4(sec, E, cinta, fvd, beta) {
-    var f = sec.FR, dlt = f.h / 2, a = Math.max(f.b, f.h), c = Math.min(f.b, f.h), al = 1 / (3 + 1.8 * c / a), Hh = Math.max(E.heel.HEq || 0, E.heel.H || 0), T = Hh * dlt / (2 * Math.cos(beta)), tT = T / (al * a * c * c) / 1e3, Sq = (cinta.fim && cinta.fim.SEq) || 0, tV = 1.5 * Sq / (f.b * f.h) / 1e3, eta = (tV + tT) / fvd;
-    return { delta: dlt, H: Hh, T: T, alfa: al, a: a, c: c, tau_T: tT, tau_V: tV, fvd: fvd, eta: eta, ok: eta <= 1 + 1e-9, fator: 1 / (2 * Math.cos(beta)) };
-  }
-
-  /** travamento do TOPO dos pilares, MEDIDO no modelo: 1 kN em cada topo de pilar no sentido +X e +Z; K = 1/(deslocamento máximo). Exigido (a favor): K ≥ 2·N_cr/L, N_cr = π²·EI/L² do pilar (Winter, travamento ideal). Só com as diagonais das paredes (DP) */
-  function kTopo(q, M, sec) {
-    var AN = D().AN, MM = D().MM, cl = MM.classe2022(q.classe), E = cl.Ec0m * 1e3, P = sec.P, L = Math.abs(M.G.p.peDireito), EI = E * Math.min(P.b * Math.pow(P.h, 3), P.h * Math.pow(P.b, 3)) / 12, Ncr = Math.PI * Math.PI * EI / (L * L), Kmin = 2 * Ncr / L, tops = {};
-    M.barras.forEach(function (b) { if (b.grupo === "P") tops[b.j] = 1; });
-    var ids = Object.keys(tops), out = { K: 1e12, Kmin: Kmin, Ncr: Ncr, nPilares: ids.length };
-    [[1, 0, 0], [0, 0, 1]].forEach(function (dv) {
-      var cg = ids.map(function (n) { return { tipo: "no", no: n, F: [dv[0], dv[1], dv[2], 0, 0, 0] }; }), r = AN.analisar({ nos: M.nos, barras: M.barras, apoios: M.apoios, casos: [{ id: "K", cargas: cg }] }, { combinacoes: [{ id: "K", fatores: { K: 1 } }], estacoes: 3, comPCG: false });
-      if (!r.ok) throw new Error("análise (travamento do topo): " + (r.motivo || JSON.stringify(r.avisos)));
-      var u = 0; ids.forEach(function (n) { var d = r.combinacoes.K.desloc[n] || [0, 0, 0]; u = Math.max(u, Math.abs(d[0] * dv[0] + d[2] * dv[2])); }); out.K = Math.min(out.K, u > 1e-12 ? 1 / u : 1e12);
-    });
-    out.ok = out.K >= Kmin; return out;
-  }
-
-  function vetorExtremo(b, e) { var ex = b.ax, ey = b.vy, ez = [ex[1] * ey[2] - ex[2] * ey[1], ex[2] * ey[0] - ex[0] * ey[2], ex[0] * ey[1] - ex[1] * ey[0]], F = [0, 1, 2].map(function (k) { return e.N * ex[k] + e.Vy * ey[k] + e.Vz * ez[k]; }); return { N: Math.abs(e.N), S: hyp(e.Vy, e.Vz), H: hyp(F[0], F[2]), V: Math.abs(F[1]) }; }
-  function acum(o, v, FK) { o.N = Math.max(o.N, v.N); o.S = Math.max(o.S, v.S); o.H = Math.max(o.H, v.H); o.V = Math.max(o.V, v.V); o.NEq = Math.max(o.NEq, v.N * FK); o.SEq = Math.max(o.SEq, v.S * FK); o.HEq = Math.max(o.HEq, v.H * FK); o.VEq = Math.max(o.VEq, v.V * FK); }
-  function zero() { return { N: 0, S: 0, H: 0, V: 0, NEq: 0, SEq: 0, HEq: 0, VEq: 0 }; }
-
-  /* ---------------------------------------------------------------- RODAR */
-  function t4Rodar(proj, sec) {
-    var Dm = D(), AN = Dm.AN, CA = Dm.CA, MM = Dm.MM, MD = Dm.MD, key = keyDe(proj), q = proj._pad4;
-    if (!q || proj._pad4Key !== key) { q = proj._pad4 = t4Padrao(proj); proj._pad4Key = key; }
-    q._krEf = proj._krBase != null ? proj._krBase : q.krBase;
-    sec = copia(sec); if (!sec.DX) sec.DX = { b: 0.08, h: 0.12 }; if (!q.params.vedacaoRigida && !sec.DP) sec.DP = { b: 0.12, h: 0.12 };
-    if (q.params.pilarCentral && !sec.PC) sec.PC = { b: 0.28, h: 0.28 }; if (q.params.caibro && !sec.CB) sec.CB = { b: 0.10, h: 0.24 };
-    var G = T4.geometria(q.params), p = G.p, I = G.info, perfil = C3.perfilFn(q), CL = q.classe, mod0 = C3.modulos(MM.classe2022(q.classe)), avisos = [], temPC = !!p.pilarCentral;
-    var QCOB = CA.sobrecargaCobertura(p.incl * 100, { empocamentoVerificado: !!q.empocamentoVerificado }), g2s = p.telha.peso + q.cargas.outros;
-    if (!QCOB.ok) throw new Error("sobrecarga de cobertura: " + QCOB.motivo); (QCOB.avisos || []).forEach(function (t) { avisos.push(t); });
-    var M = t4Montar(q, G, sec, "a"), VT = t4Vento(q, G, avisos), CS = t4Casos(q, M, VT, QCOB, g2s), porB = {}; M.barras.forEach(function (b) { porB[b.id] = b; });
-    var cargasTot = {}; CS.forEach(function (c) { var t = [0, 0, 0]; c.cargas.forEach(function (k) { var b = k.tipo === "barra" ? porB[k.barra] : null; if (!b || !k.q) return; var fr = (k.b == null ? 1 : k.b) - (k.a == null ? 0 : k.a); for (var z = 0; z < 3; z++) t[z] += k.q[z] * b.L * fr; }); cargasTot[c.id] = t; });
-    var normais = CS.filter(function (c) { return c.tipo !== "E"; });
-    var combs = CA.combinacoes(normais.map(function (c) { return { id: c.id, tipo: c.tipo, categoria: c.categoria, direcao: c.direcao, nome: c.nome }; }), { nocional: true, segundaOrdem: true, nocionalDirecoes: [[1, 0, 0], [0, 0, 1]] });
-    var elu = combs.filter(function (c) { return c.tipo === "ELU"; });
-    CS.filter(function (c) { return c.tipo === "W" && c.cpi0; }).forEach(function (c) { CS.filter(function (d) { return d.tipo === "E"; }).forEach(function (dc) { var f = { G1: 1, G2: 1 }; f[c.id] = 1; f[dc.id] = 1; elu.push({ id: "EXC_" + c.id + "_" + dc.id, nome: "excepcional: " + c.nome + " + " + dc.nome, tipo: "ELU", fatores: f, segundaOrdem: true }); }); });
-    function analisa(Mx) { var rx = AN.analisar({ nos: Mx.nos, barras: Mx.barras, apoios: Mx.apoios, casos: CS.map(function (c) { return { id: c.id, cargas: c.cargas }; }) }, { combinacoes: elu, estacoes: 3, comPCG: true }); if (!rx.ok) throw new Error("análise: " + (rx.motivo || JSON.stringify(rx.avisos)) + C3.diagNo(Mx, rx.motivo)); return rx; }
-    var r = analisa(M);
-    q._slip = null; q._slipT = null; var slipInfo = null;
-    if (!q._semSlip && (sec.DX || sec.DP)) {
-      var fRig = { DX: 0, DP: 0 }, KREF0 = perfil("curta").kmod;
-      elu.forEach(function (cb0) { var rc0 = r.combinacoes[cb0.id]; if (!rc0) return; var FK0 = KREF0 / perfil(C3.durClasse(cb0)).kmod; M.barras.forEach(function (b0) { if (b0.grupo !== "DX" && b0.grupo !== "DP") return; var es0 = rc0.barras[b0.id] && rc0.barras[b0.id].estacoes; if (es0) es0.forEach(function (e0) { fRig[b0.grupo] = Math.max(fRig[b0.grupo], Math.max(0, e0.N) * FK0); }); }); });
-      slipInfo = C3.slipDiag(q, sec, fRig, perfil, M.barras); q._slip = slipInfo; M = t4Montar(q, G, sec, "a"); r = analisa(M);
-    }
-    var slipTinfo = null, Mb, rb, Mc = null, rc3 = null, Md, rd, slipCinfo = null;
-    (function () {
-      var fT = 0, vT = 0, KREFT = perfil("curta").kmod;
-      elu.forEach(function (cb0) { var rc0 = r.combinacoes[cb0.id]; if (!rc0) return; var FK0 = KREFT / perfil(C3.durClasse(cb0)).kmod; M.barras.forEach(function (b0) { if (b0.grupo !== "T") return; var es0 = rc0.barras[b0.id] && rc0.barras[b0.id].estacoes; if (es0) es0.forEach(function (e0) { fT = Math.max(fT, Math.abs(e0.N) * FK0); vT = Math.max(vT, hyp(e0.Vy, e0.Vz) * FK0); }); }); });
-      slipTinfo = C3.slipTerca(q, sec, fT, vT, perfil); q._slipT = slipTinfo; Mb = t4Montar(q, G, sec, "b"); rb = analisa(Mb);
-      if (temPC) { Mc = t4Montar(q, G, sec, "c"); rc3 = analisa(Mc); }
-      var fC = 0, vC = 0; elu.forEach(function (cb0) { var rc0 = r.combinacoes[cb0.id]; if (!rc0) return; var FK0 = KREFT / perfil(C3.durClasse(cb0)).kmod; M.barras.forEach(function (b0) { if (b0.grupo !== "FR") return; var es0 = rc0.barras[b0.id] && rc0.barras[b0.id].estacoes; if (es0) es0.forEach(function (e0) { fC = Math.max(fC, Math.max(0, e0.N) * FK0); vC = Math.max(vC, hyp(e0.Vy, e0.Vz) * FK0); }); }); });
-      slipCinfo = slipCinta(q, sec, fC, vC, perfil); q._slipC = slipCinfo; Md = t4Montar(q, G, sec, "d"); rd = analisa(Md);
-    })();
-    C3.modeloSemFalha(r.avisos);
-    /* travamento do topo dos pilares: medido (só com as diagonais das paredes) */
-    var KT = sec.DP ? kTopo(q, M, sec) : { K: 0, Kmin: 1, ok: false, nPilares: 0 }, topoTravado = !!(KT.ok && sec.DP);
-    var res = { grupos: {}, esbeltez: {}, reacoes: {}, esf: {}, combinacoes: elu.length, kmodRef: perfil("curta").kmod, kmod1Ref: perfil("curta").kmod1, kmod2Ref: perfil("curta").kmod2, avisos: avisos, cinta: { N: 0, NEq: 0, fim: { N: 0, NEq: 0, S: 0, SEq: 0 } }, porModelo: { a: {}, b: {}, c: {}, d: {} }, cubo: { Hres: 0, Vres: 0 },
-      espigao: { heel: zero(), apice: zero() }, caibro: { pe: zero(), apice: zero() }, pilarCentral: { N: 0, Nt: 0, NEq: 0, S: 0, SEq: 0 }, topo: KT };
-    res.creditoTopo = { aplicado: topoTravado, K: KT.K, Kmin: KT.Kmin, motivo: topoTravado ? "rigidez lateral do topo dos pilares MEDIDA no modelo = " + Math.round(KT.K) + " kN/m ≥ 2·Ncr/L = " + Math.round(KT.Kmin) + " kN/m (diagonais das paredes + anel + espigões): topo travado, L0 pelo modelo engastado-apoiado" : "travamento do topo NÃO provado (rigidez medida " + Math.round(KT.K) + " kN/m < exigida " + Math.round(KT.Kmin) + " kN/m, ou paredes sem diagonais): SEM crédito de topo — pilar em balanço com mola de base" };
-    avisos.push("T4: " + res.creditoTopo.motivo + ".");
-    var tag = "a";
-    function regEsb(gp, v) { if (!v || !v.esbelto) return; var lam = v.lambda, lx = Array.isArray(lam) ? lam[0] : lam, ly = Array.isArray(lam) ? lam[1] : lam, mx = Math.max(lx || 0, ly || 0), a1 = res.esbeltez[gp]; if (!a1 || mx > a1.lambdaMax) res.esbeltez[gp] = { esbelto: true, eixo: (ly || 0) >= (lx || 0) ? "b" : "h", lambdaMax: mx }; }
-    function regG(gp, eta, onde, comb, gov) { if (!res.grupos[gp] || eta > res.grupos[gp].eta) res.grupos[gp] = { eta: eta, onde: onde, comb: comb, governa: gov }; var pm = res.porModelo[tag]; if (pm && (!pm[gp] || eta > pm[gp].eta)) pm[gp] = { eta: eta, onde: onde, comb: comb, governa: gov }; }
-    var Lcol = {}, KT0 = {};
-    function betas(b) {
-      var P = sec[b.grupo], Cb = (q._krEf !== null && typeof q._krEf === "object") ? (q._krEf[b.grupo] != null ? q._krEf[b.grupo] : 1e9) : (q._krEf != null ? q._krEf : 1e9), EIh = mod0.E * P.b * Math.pow(P.h, 3) / 12, EIb = mod0.E * P.h * Math.pow(P.b, 3) / 12, kk = b.grupo;
-      if (!Lcol[kk]) { var Lb = Math.abs(b.mem.p1[2] - b.mem.p0[2]), KtMin = (Math.PI / 3) * Math.tan(Math.PI / 3) / Lb, fb = topoTravado ? function (C, EI) { return MD.betaEngastadoApoiado({ C: C, EI: EI, L: Lb }).beta; } : function (C, EI) { return MD.betaFlambagemMola({ C: C, EI: EI, L: Lb }).beta; };
-        Lcol[kk] = [fb(Math.max(Cb, KtMin * EIh), EIh), fb(Math.max(Cb, KtMin * EIb), EIb), Lb]; }
-      return Lcol[kk];
-    }
-    var nd0 = {}; M.nos.forEach(function (n) { nd0[n.id] = n; });
-    var ESF_G = { PC: 1, T: 1, CB: 1, E: 1, DX: 1, DP: 1, FR: 1 }, travB = p.cobertura.travBaixo, mgap = {}, Lhip = {}, Lcb = {}, Lpc = 0;
-    G.membros.forEach(function (m) { mgap[m.id] = C3.maxGap(m); if (m.g === "E") Lhip[m.id] = Math.sqrt(Math.pow(m.p1[0] - m.canto[0], 2) + Math.pow(m.p1[1] - m.canto[1], 2) + Math.pow(m.p1[2] - I.Hp, 2)); if (m.g === "CB") Lcb[m.id] = norm(m.pe, m.p1); if (m.g === "PC") Lpc = norm(m.p0, m.p1); });
-    function noEm(Mx, P) { var X0 = p.origem.x, Y0 = p.origem.y, id = null; Mx.nos.forEach(function (n) { if (Math.abs(n.x + X0 - P[0]) < 1e-3 && Math.abs(n.z + Y0 - P[1]) < 1e-3 && Math.abs(n.y - P[2]) < 1e-3) id = n.id; }); return id; }
-    var apN = noEm(M, [I.cx, I.cz, I.Hap]);
-    var passes = [{ M: M, r: r, tag: "a" }, { M: Mb, r: rb, tag: "b" }, { M: Md, r: rd, tag: "d" }]; if (temPC) passes.push({ M: Mc, r: rc3, tag: "c" });
-    var rig = vigaRigida(q, G, sec, g2s, QCOB);
-    passes.forEach(function (pass) {      /* ENVOLVENTE dos modelos: os acumuladores guardam sempre o máximo */
-      var Mx = pass.M, rx = pass.r; tag = pass.tag; var apx = noEm(Mx, [I.cx, I.cz, I.Hap]);
-      elu.forEach(function (cb) {
-        var rc = rx.combinacoes[cb.id]; if (!rc) return; var car = C3.durClasse(cb), pf = perfil(car), FK = res.kmodRef / pf.kmod, kEsp = {};
-        var Fs = [0, 0, 0]; Mx.barras.forEach(function (b) { if ((b.grupo !== "E" && b.grupo !== "CB") || !rc.barras[b.id]) return; var es = rc.barras[b.id].estacoes, w = b.j === apx ? [es[es.length - 1], -1] : (b.i === apx ? [es[0], 1] : null); if (!w) return; var e = w[0], ex = b.ax, ey = b.vy, ez = [ex[1] * ey[2] - ex[2] * ey[1], ex[2] * ey[0] - ex[0] * ey[2], ex[0] * ey[1] - ex[1] * ey[0]]; for (var q3 = 0; q3 < 3; q3++) Fs[q3] += w[1] * (e.N * ex[q3] + e.Vy * ey[q3] + e.Vz * ez[q3]); });      /* RESULTANTE vetorial das barras do cubo POR COMBINAÇÃO (não o máximo por barra) */
-        res.cubo.Hres = Math.max(res.cubo.Hres, hyp(Fs[0], Fs[2])); res.cubo.Vres = Math.max(res.cubo.Vres, Math.abs(Fs[1]));
-        G.membros.forEach(function (m) { if (m.g !== "E") return; var vg = C3.vigaEspigao(Mx, rc, m, p), mz = 0, vgM = vg.M; vg = { M: Math.max(vg.M, rig.M_elu), Ra: Math.max(vg.Ra, rig.Ra_elu), Rc: Math.max(vg.Rc, rig.Rc_elu) }; Mx.barras.forEach(function (bb) { if (bb.m === m.id && rc.barras[bb.id]) rc.barras[bb.id].estacoes.forEach(function (e) { mz = Math.max(mz, Math.abs(e.Mz)); }); });
-          kEsp[m.id] = { k: mz > 1e-9 && vg.M > mz ? vg.M / mz : 1, M: vg.M, Mmod: mz, Ra: vg.Ra, Rc: vg.Rc }; var ev = res.espigaoViga || (res.espigaoViga = { M: 0, Mmodelo: 0, Mviga_modelo: 0, rigida: rig, k: 1, Ra: 0, Rc: 0, comb: null }); ev.Mviga_modelo = Math.max(ev.Mviga_modelo, vgM); if (vg.M > ev.M) { ev.M = vg.M; ev.Mmodelo = mz; ev.comb = cb.id; } ev.k = Math.max(ev.k, kEsp[m.id].k); ev.Ra = Math.max(ev.Ra, vg.Ra); ev.Rc = Math.max(ev.Rc, vg.Rc); });
-        Mx.barras.forEach(function (b) {
-          var es = rc.barras[b.id] && rc.barras[b.id].estacoes; if (!es) return; var g = b.grupo;
-          if (ESF_G[g]) { var ac = res.esf[g] || (res.esf[g] = { Nt: 0, Nc: 0, V: 0, NtEq: 0, NcEq: 0, VEq: 0 }); es.forEach(function (e) { var nt = Math.max(0, e.N), nc = Math.max(0, -e.N), vv = hyp(e.Vy, e.Vz); ac.Nt = Math.max(ac.Nt, nt); ac.Nc = Math.max(ac.Nc, nc); ac.V = Math.max(ac.V, vv); ac.NtEq = Math.max(ac.NtEq, nt * FK); ac.NcEq = Math.max(ac.NcEq, nc * FK); ac.VEq = Math.max(ac.VEq, vv * FK); }); }
-          if (g === "E") {
-            var cN = b.mem.tip ? noEm(Mx, [b.mem.canto[0], b.mem.canto[1], I.Hp]) : null, kv = kEsp[b.mem.id], cosH = 1 / Math.sqrt(1 + I.incl * I.incl * Math.pow(Math.cos(I.beta), 2));
-            if (b.j === apx) { acum(res.espigao.apice, vetorExtremo(b, es[es.length - 1]), FK); }
-            if (cN && b.i === cN) { acum(res.espigao.heel, vetorExtremo(b, es[0]), FK); }
-            if (kv && b.j === apx) { var apv = res.espigao.apice; apv.S = Math.max(apv.S, kv.Ra * cosH); apv.SEq = Math.max(apv.SEq, kv.Ra * cosH * FK); apv.V = Math.max(apv.V, kv.Ra); apv.VEq = Math.max(apv.VEq, kv.Ra * FK); }
-            if (kv && cN && b.i === cN) { var hpv = res.espigao.heel; hpv.S = Math.max(hpv.S, kv.Rc * cosH); hpv.SEq = Math.max(hpv.SEq, kv.Rc * cosH * FK); hpv.V = Math.max(hpv.V, kv.Rc); hpv.VEq = Math.max(hpv.VEq, kv.Rc * FK); }
-          }
-          if (g === "CB") { var fN = noEm(Mx, b.mem.pe); if (b.j === apx) acum(res.caibro.apice, vetorExtremo(b, es[es.length - 1]), FK); if (b.i === fN) acum(res.caibro.pe, vetorExtremo(b, es[0]), FK); if (b.j === fN) acum(res.caibro.pe, vetorExtremo(b, es[es.length - 1]), FK); }
-          if (g === "PC") es.forEach(function (e) { var pc = res.pilarCentral; pc.N = Math.max(pc.N, Math.max(0, -e.N)); pc.Nt = Math.max(pc.Nt || 0, Math.max(0, e.N)); pc.NtEq = Math.max(pc.NtEq || 0, Math.max(0, e.N) * FK); pc.NEq = Math.max(pc.NEq, Math.max(0, -e.N) * FK); pc.S = Math.max(pc.S, hyp(e.Vy, e.Vz)); pc.SEq = Math.max(pc.SEq, hyp(e.Vy, e.Vz) * FK); });
-          if (g === "FR") es.forEach(function (e) { if (e.N > res.cinta.N) { res.cinta.N = e.N; res.cinta.NEq = e.N * FK; } });
-          if (g === "FR") [[b.i, es[0], b.mem.p0], [b.j, es[es.length - 1], b.mem.p1]].forEach(function (w) {
-            var nn = nd0[w[0]]; if (!nn || Math.abs(nn.x + p.origem.x - w[2][0]) > 1e-3 || Math.abs(nn.z + p.origem.y - w[2][1]) > 1e-3 || Math.abs(nn.y - w[2][2]) > 1e-3) return;
-            var vF = vetorExtremo(b, w[1]), Nt = Math.max(0, w[1].N), cf = res.cinta.fim; cf.N = Math.max(cf.N, Nt); cf.NEq = Math.max(cf.NEq, Nt * FK); cf.S = Math.max(cf.S, vF.S); cf.SEq = Math.max(cf.SEq, vF.S * FK); });
-          es.forEach(function (e) {
-            var v = null, s = sec[g];
-            if (g === "P") { var bt = betas(b); v = MD.barra2022(MD.deAnalise(e, { b: s.b, h: s.h, L0y: bt[0] * bt[2], L0z: bt[1] * bt[2], L1: 0.01, classe: CL, perfil: pf })); }
-            else if (g === "T" || g === "FR") { var vao = mgap[b.mem.id]; v = MD.barra2022(MD.deAnalise(e, { b: s.b, h: s.h, L0y: vao, L0z: vao, L1: MD.L1PorBorda(e.Mz, { cima: 0.5, baixo: travB || Math.min(vao, 2) }), classe: CL, perfil: pf })); }
-            else if (g === "E") { var Lh = Lhip[b.mem.id], Ln = mgap[b.mem.id], kk = kEsp[b.mem.id] ? kEsp[b.mem.id].k : 1, e2 = kk > 1 ? ext({}, e, { Mz: e.Mz * kk }) : e; v = MD.barra2022(MD.deAnalise(e2, { b: s.b, h: s.h, L0y: Lh, L0z: Lh, L1: MD.L1PorBorda(e2.Mz, { cima: Ln, baixo: Lh }), classe: CL, perfil: pf })); }
-            else if (g === "CB") { var Lc = Lcb[b.mem.id]; v = MD.barra2022(MD.deAnalise(e, { b: s.b, h: s.h, L0y: Lc, L0z: Lc, L1: MD.L1PorBorda(e.Mz, { cima: mgap[b.mem.id], baixo: Lc }), classe: CL, perfil: pf })); }
-            else if (g === "PC") { v = MD.barra2022(MD.deAnalise(e, { b: s.b, h: s.h, L0y: Lpc, L0z: Lpc, L1: 0.01, classe: CL, perfil: pf })); }
-            else if (g === "DX" || g === "DP") { v = MD.barra2022(MD.deAnalise(e, { b: s.b, h: s.h, L0y: b.L, L0z: b.L, L1: 0.01, classe: CL, perfil: pf })); }
-            if (v) { regG(g, v.eta, b.id + "@" + e.x.toFixed(2), cb.id + " " + car, v.governa); regEsb(g, v);
-              if (g === "E" && v.lambda) { var cE = res.compressaoE || null, lmE = Math.max(v.lambda[0] || 0, v.lambda[1] || 0); if (!cE || lmE > cE.lambdaMax) res.compressaoE = { barra: b.id, L0y: Lhip[b.mem.id], L0z: Lhip[b.mem.id], lambda: v.lambda.slice(), lambdaMax: lmE, limite: 140, eta: v.eta }; } }
-          });
-        });
-        Mx.apoios.forEach(function (ap) {
-          var R = rc.reacoes[ap.no]; if (!R) return;
-          var o = res.reacoes[ap.no] || (res.reacoes[ap.no] = { Nmax: -1e9, Nmin: 1e9, Hmax: 0, Mmax: 0, NminEq: 1e9, HmaxEq: 0, grupo: ap.grupo, mem: ap.mem });
-          o.Nmax = Math.max(o.Nmax, R[1]); o.Nmin = Math.min(o.Nmin, R[1]); o.Hmax = Math.max(o.Hmax, hyp(R[0], R[2])); o.Mmax = Math.max(o.Mmax, hyp(R[3], R[5])); o.NminEq = Math.min(o.NminEq, R[1] * (R[1] < 0 ? FK : 1)); o.HmaxEq = Math.max(o.HmaxEq, hyp(R[0], R[2]) * FK);
-        });
-      });
-    });
-    tag = "env";
-    res.torcaoFR = torcaoFR4(sec, res.espigao, res.cinta, MD.perfilEResist(CL, perfil("curta")).f.fvd, I.beta); res.detalheSela = p.detalheSela;
-    if (p.detalheSela === "torcao" && !res.torcaoFR.ok) res.esbeltez.FR = { esbelto: true, eixo: "b", lambdaMax: 0, torcao: true };
-    (function () {      /* compressão ⊥ às fibras sob o frechal no pilar (6.3.3) e sob o pé do caibro */
-      var cl = MM.classe2022(CL), kmL = perfil("longa").kmod, Rp = 0, ML = Dm.ML; function fc90(aCm) { var an = ML.alfaN(aCm); return Math.min(cl.fc90k * kmL / 1.4 * an, 0.25 * cl.fc0k * kmL / 1.4 * an); }
-      Object.keys(res.reacoes).forEach(function (k) { if (res.reacoes[k].grupo === "P") Rp = Math.max(Rp, res.reacoes[k].Nmax); });
-      res.apoioEta = { FR: Rp > 0 ? 1.03 * Rp / (sec.FR.b * sec.P.b) / 1000 / fc90(sec.P.b * 100) : 0 };
-      if (res.apoioEta.FR > 1 + 1e-9) res.esbeltez.FR = { esbelto: true, eixo: "b", lambdaMax: 0, apoio: true };
-    })();
-    /* ELS: flecha final (φ, ψ2) por vão entre apoios; balanço (ponta do espigão) com L/limBalanco; envolvente dos modelos */
-    var PHI = perfil("permanente").phi, psi2 = CA.PSI["Q-cobertura"].psi2, psi1W = CA.PSI.W.psi1;
-    var els = [{ id: "g", fatores: { G1: 1, G2: 1 } }, { id: "q", fatores: { Q: 1 } }].concat(CS.filter(function (c) { return c.tipo === "W"; }).map(function (c) { var f = {}; f[c.id] = 1; return { id: "w" + c.id, fatores: f }; }));
-    var fm = {}, flech = {}, topo = 0;
-    passes.forEach(function (pass) {
-      var MX = pass.M, re = AN.analisar({ nos: MX.nos, barras: MX.barras, apoios: MX.apoios, casos: CS.map(function (c) { return { id: c.id, cargas: c.cargas }; }) }, { combinacoes: els, estacoes: 3, comPCG: true }); C3.modeloSemFalha(re.avisos);
-      var nodo = {}; MX.nos.forEach(function (n) { nodo[n.id] = n; });
-      var Dd = function (cb, id) { return re.combinacoes[cb].desloc[id] || [0, 0, 0]; };
-      function dfin(id) { var g = Dd("g", id), qd = Dd("q", id); return [0, 1, 2].map(function (k) { return g[k] * (1 + PHI) + qd[k] * (1 + psi2 * PHI); }); }
-      function reg(chave, grp, valor, lim, extra) { var e = valor / lim; if (!fm[chave] || e > fm[chave].eta) fm[chave] = ext({ mm: Math.round(valor * 1e5) / 100, limite_mm: Math.round(lim * 1e5) / 100, eta: e, grupo: grp }, extra || {}); flech[grp] = Math.max(flech[grp] || 0, e); }
-      var porMem = {}; MX.barras.forEach(function (b) { (porMem[b.m] = porMem[b.m] || []).push(b); });
-      function nosDe(bs) { var ids = [], vistos = {}; bs.forEach(function (b) { [b.i, b.j].forEach(function (n) { if (!vistos[n]) { vistos[n] = 1; ids.push(n); } }); }); return ids; }
-      G.membros.forEach(function (m) {
-        if (["T", "FR", "E", "CB"].indexOf(m.g) < 0) return; var bs = porMem[m.id] || []; if (!bs.length) return; var ids = nosDe(bs), L = norm(m.p0, m.p1);
-        var tOf = function (P) { return ((P[0] - m.p0[0]) * (m.p1[0] - m.p0[0]) + (P[1] - m.p0[1]) * (m.p1[1] - m.p0[1]) + (P[2] - m.p0[2]) * (m.p1[2] - m.p0[2])) / (L * L); };
-        var t = function (n) { var N = nodo[n]; return tOf([N.x + p.origem.x, N.z + p.origem.y, N.y]); };
-        var sup = m.g === "E" ? [m.tip ? [m.canto[0], m.canto[1], I.Hp] : m.p0, m.p1] : (m.g === "CB" ? [m.pe, m.p1] : [m.p0].concat(m.nos || []).concat([m.p1]));
-        var tS = sup.map(tOf).sort(function (u, v) { return u - v; }); if (m.g === "T" || m.g === "FR") tS = [0].concat(tS.filter(function (x) { return x > 1e-6 && x < 1 - 1e-6; })).concat([1]);
-        var byT = ids.map(function (n) { return { n: n, t: t(n) }; }).sort(function (u, v) { return u.t - v.t; }), k2; function ach(tt) { var bst = null; byT.forEach(function (o) { if (Math.abs(o.t - tt) < 1e-4) bst = o; }); return bst; }
-        for (k2 = 0; k2 + 1 < tS.length; k2++) {
-          var A0 = ach(tS[k2]), B0 = ach(tS[k2 + 1]); if (!A0 || !B0) continue; var dA = dfin(A0.n), dB = dfin(B0.n), vao = (tS[k2 + 1] - tS[k2]) * L;
-          byT.forEach(function (o) { if (o.t <= tS[k2] + 1e-4 || o.t >= tS[k2 + 1] - 1e-4) return; var f = (o.t - tS[k2]) / (tS[k2 + 1] - tS[k2]), dn = dfin(o.n), dd = [0, 1, 2].map(function (k3) { return dn[k3] - (dA[k3] + (dB[k3] - dA[k3]) * f); }); reg("vao" + m.g, m.g, Math.sqrt(dd[0] * dd[0] + dd[1] * dd[1] + dd[2] * dd[2]), vao / q.limVao, { onde: m.id }); });
-        }
-        if ((m.g === "E" && m.tip) || m.g === "CB") { var tI = tS[0], bal = ach(0), cn = ach(tI); if (bal && cn) { var d1 = dfin(bal.n), d2 = dfin(cn.n); reg("balanco" + m.g, m.g, Math.sqrt(Math.pow(d1[0] - d2[0], 2) + Math.pow(d1[1] - d2[1], 2) + Math.pow(d1[2] - d2[2], 2)), tI * L / q.limBalanco); } }
-      });
-      MX.barras.forEach(function (b) { if (b.grupo !== "P") return; var top = b.j, H = Math.abs(b.mem.p1[2] - b.mem.p0[2]); CS.filter(function (c) { return c.tipo === "W"; }).forEach(function (c) { var d = Dd("w" + c.id, top); topo = Math.max(topo, psi1W * hyp(d[0], d[2]) / (H / 300)); }); });
-    });
-    flech.P = Math.max(flech.P || 0, topo); fm.topoPilarVentoFreq_H300 = { eta: topo, grupo: "P" };
-    res.flechasMm = fm; res.flechas = flech; res.phi = PHI; res.QCOB = QCOB; res.G2 = g2s; res.vento = { v0: VT.v0, q: VT.q, vk: VT.vk, cpiMax: Math.max.apply(null, VT.casos.map(function (c) { return c.cpi; })) }; res.casosVento = CS.filter(function (c) { return c.tipo === "W"; }).map(function (c) { return c.id; });
-    res.secoes = copia(sec); res.modelo = M; res.slipT = slipTinfo; res.slipC = slipCinfo; res.slip = slipInfo; Object.defineProperty(res, "modeloB", { value: Mb, enumerable: false }); if (Mc) Object.defineProperty(res, "modeloC", { value: Mc, enumerable: false });
-    res.geometria = { info: { n: I.n, nH: I.nH, dz: I.dz, lp: I.lp }, tipologia: "T4" };
-    res.excepcionais = elu.filter(function (c) { return /^EXC_/.test(c.id); }).map(function (c) { return c.id; });
-    Object.defineProperty(res, "_casos", { value: CS, enumerable: false }); Object.defineProperty(res, "_analise", { value: r, enumerable: false }); Object.defineProperty(res, "_elu", { value: elu, enumerable: false });
-    res.cargasTotais = cargasTot; res.tipologia = "T4"; res.ventoGeometria = VT.geometria; res.avisosAnalise = r.avisos; res.modelos = temPC ? "a (estribo rígido, com pilar central), b (estribo da terça com deslizamento), d (cinta com deslizamento), c (SEM o pilar central)" : "a (estribo rígido), b (estribo da terça com deslizamento), d (cinta com deslizamento)";
-    res.avisos.push("T4: não modelados (declarado): torção por excentricidade do vento (6.6), vento em outros azimutes além dos listados, caibros secundários e ripas; travamento inferior das terças adotado " + (travB ? travB + " m" : "= vão (a favor)") + "; espigão com L0 fora do plano = comprimento total do canto ao cubo (sem crédito das terças). K_br,1 (6.6.2) NÃO se aplica: a T4 não tem banzo de tesoura; o espigão é calculado sem travamento lateral.");
-    res.avisos.push("T4: espigão, cubo do ápice e ligações dimensionados pela ENVOLVENTE de " + (temPC ? "4" : "3") + " modelos — " + res.modelos + " (NBR 7190-1:2022, 7.1.12; Ku = 2/3·Kser): η do espigão " + ["a", "b", "d", "c"].filter(function (t) { return res.porModelo[t].E; }).map(function (t) { return "(" + t + ") " + res.porModelo[t].E.eta.toFixed(3); }).join(" × ") + ".");
-    res.avisos.push("T4: momento de projeto do espigão = MAIOR entre a envolvente dos modelos, a viga bi-apoiada canto–ápice com as forças VERTICAIS reais das terças e a viga RÍGIDA com w·Lc (ELU " + rig.M_elu.toFixed(2) + " kN·m; Mz da viga " + (res.espigaoViga ? res.espigaoViga.M.toFixed(2) : "-") + " kN·m na combinação " + (res.espigaoViga ? res.espigaoViga.comb : "-") + "; do modelo " + (res.espigaoViga ? res.espigaoViga.Mmodelo.toFixed(2) : "-") + " kN·m). EXIGÊNCIA DE PROJETO: terças contínuas sobre o caibro, ou emenda rígida; emenda articulada sobre o caibro não é permitida sem novo cálculo.");
-    return res;
-  }
-
-  /* ---------------------------------------------------------------- DIMENSIONAR (laço de crescimento) e BASE */
-  function t4Dimensionar(proj, partida, opcoes) {
-    opcoes = opcoes || {}; var sec = copia(partida), hist = [], it, r, pior, falha, mexeu, q;
-    if (!sec.DX) sec.DX = { b: 0.08, h: 0.12 }; if (!proj.params.vedacaoRigida && !sec.DP) sec.DP = { b: 0.12, h: 0.12 };
-    for (it = 0; it < (opcoes.maxIter || 30); it++) {
-      try { r = t4Rodar(proj, sec); } catch (ex) {
-        if (!/instável|mecanismo/.test(String(ex.message)) || it >= 12) throw ex;
-        var gr = false; Object.keys(sec).forEach(function (k) { if (C3.crescer(proj._pad4 || t4Padrao(proj), sec, k)) gr = true; }); if (!gr) throw ex; hist.push({ it: it, sec: copia(sec), instavel: String(ex.message).slice(0, 120) }); continue;
-      }
-      q = proj._pad4; pior = C3.pior(r, sec); hist.push({ it: it, sec: copia(sec), pior: pior }); if (opcoes.aoIterar) opcoes.aoIterar(it, sec, pior);
-      falha = Object.keys(pior).filter(function (k) { return pior[k] > 1 && sec[k]; });
-      if (!falha.length) return { secoes: sec, resultado: r, historico: hist, semSolucao: false, pior: pior };
-      mexeu = false; falha.sort(function (u, v) { return pior[v] - pior[u]; }).forEach(function (k) { if (C3.crescer(q, sec, k, r)) mexeu = true; });
-      if (!mexeu) return { secoes: sec, resultado: r, historico: hist, semSolucao: true, pior: pior };
-    }
-    return { secoes: sec, resultado: r, historico: hist, semSolucao: true, pior: pior, motivo: "limite de iterações" };
-  }
-  function t4Base(proj, r, sec) {      /* a base engastada dos pilares (rigidez Kθ pela ligação) é a do T3 (t3Base lê proj._pad3.classe e .params.peDireito) */
-    var sv = proj._pad3; proj._pad3 = proj._pad4; try { return C3.base(proj, r, sec); } finally { proj._pad3 = sv; }
-  }
-
-  var MadT4Calc = { vigaRigida: vigaRigida, slipCinta: slipCinta, padrao: t4Padrao, montar: t4Montar, casos: t4Casos, vento: t4Vento, rodar: t4Rodar, dimensionar: t4Dimensionar, base: t4Base, kTopo: kTopo, torcaoFR: torcaoFR4, variantesVento: variantesVento, vetorExtremo: vetorExtremo, T4_LIM: T4_LIM };
-  if (typeof module !== "undefined" && module.exports) module.exports = MadT4Calc;
-  else global.MadT4Calc = MadT4Calc;
+/*RA:1a0e176c6c432a1a57817f4def40451d:b4bf16cca91e5435bed7029a219bdc90*/
+(function (a) {
+"use strict";
+function b(E, F) { return a[E] || (typeof require === "function" ? require("./" + F) : null); }
+var c = b("MadT4", "madt4.js"), d = b("MadT3Calc", "madt3calc.js"), e = c._util, f = e.D, g = e.ext, h = e.hyp, i = e.r2, j = e.br, k = e.copia, l = e.norm;
+var m = g({}, d.T3_LIM, { PC: { bMax: 0.40, hMax: 0.40 }, CB: { hMax: 0.48, bMax: 0.24 } });
+function n(E) { return JSON.stringify(E, function (F, G) { return (F.charAt(0) === "_" && F !== "") ? undefined : G; }); }
+function o(E) {
+var F = f(), G = {}; Object.keys(E).forEach(function (I) { if (I.charAt(0) !== "_") G[I] = E[I]; });
+G.classe = G.classe || "mlc:GL24h"; G.umidade = G.umidade || 2; G.limVao = G.limVao || 300; G.limBalanco = G.limBalanco || 150; G.pesoMLC = G.pesoMLC != null ? G.pesoMLC : 5.0;
+G.cargas = g({ outros: 0 }, G.cargas || {}); G.passo = g({ largura: 0.02, altura: 0.04 }, G.passo || {}); G.limites = g({}, m, G.limites || {});
+var H = F.MM.classe2022(G.classe); if (H.incompleta) throw new Error("madmateriais: classe " + G.classe + " incompleta — " + H.incompleta);
+G.params = c.parametros(G.params); return G;
+}
+function p(E, F, G) {
+var H = f(), I = F.p, J = F.info, K = Math.atan(I.incl) * 180 / Math.PI, L = { a: I.n === 6 ? 2 * I.R : 2 * J.apotema, b: 2 * J.apotema, h: J.Hp - I.baseZ, hCumeeira: J.Hap - I.baseZ, inclinacaoGraus: K, cobertura: "duas-aguas" };
+var M = I.fechamento === "aberto"; if (M) L.aberta = true;
+var N = g({ nervuras: "retangulares" }, (E.vento && E.vento.geometria) || {}, L), O = g({}, E.vento, { geometria: N }); if (M) { O.faces = {}; ["frente", "fundo", "esquerda", "direita"].forEach(function (R) { O.faces[R] = { fechada: false }; }); }
+var P = JSON.stringify(O);
+if (E._vento && E._ventoKey === P) return E._vento;
+if (!O.faces) { O.faces = {}; ["frente", "fundo", "esquerda", "direita"].forEach(function (R) { O.faces[R] = { fechada: true, vedacao: "misto" }; }); G.push("T4: faces do vento não informadas — adotadas as 4 fechadas (vedação mista, permeável)."); }
+var Q = H.VE.calcular(O, { todasDirecoes: true, obliquos: true });
+if (!Q.ok) throw new Error("vento: " + JSON.stringify(Q.erros));
+if (M) G.push("T4: PREMISSA DE VENTO (faces ABERTAS) — cobertura ISOLADA: NBR 6123:2023, item 8.2 — " + ((Q.avisos || []).some(function (R) { return /fora de 8\.2\.3/.test(R); }) ? "fora das condições da 8.2.3 (0,07 ≤ tg θ ≤ 0,6 e h ≥ 0,5·l2) a norma manda calcular como edificação fechada de mesma cobertura, cpi = +0,8 e −0,3 (8.2.4)" : "Tabela 18 (cobertura isolada a duas águas planas simétricas)") + ", do retângulo circunscrito (a = " + j(L.a) + " m × b = " + j(L.b) + " m, mesma altura e inclinação), coeficientes líquidos (as duas faces) projetados sobre as " + I.n + " águas, normal a cada uma; sem paredes e sem abertura dominante; a Tabela 18 é de duas águas planas, o polígono NÃO está nela — adaptação declarada, a confirmar pelo RT (ou túnel de vento). Avisos do cálculo de vento: " + (Q.avisos || []).slice(0, 3).join(" | "));
+else G.push("T4: PREMISSA DE VENTO — a NBR 6123:2023 NÃO traz coeficientes para telhado poligonal (só uma e duas águas, Tabelas 5 e 6). Adotado, de forma CONSERVADORA, o campo de pressões da Tabela 5 (duas águas) do RETÂNGULO CIRCUNSCRITO ao polígono (a = " + j(L.a) + " m na direção da cumeeira equivalente × b = " + j(L.b) + " m, mesma altura de beiral e inclinação) projetado sobre as " + I.n + " águas, normal a cada uma, com o beiral a barlavento (+0,8·q por baixo); azimutes 0° e 90° do quadrado" + (I.n === 8 ? " e o giro de 22,5° (vento sobre o canto; os pontos que saem do retângulo recebem o tratamento de beiral, a favor)" : " (no hexágono o eixo X passa pelos cantos e o Z pelas faces: vento sobre o canto e sobre a face)") + "; cpi = −0,3 e 0. A confirmar pelo RT (ou por ensaio em túnel de vento) antes de emitir para execução.");
+Q.rect = { a: L.a, b: L.b }; E._vento = Q; E._ventoKey = P; return Q;
+}
+function q(E) { var F = [{ phi: 0, dirs: [0, 90] }]; if (E === 8) F.push({ phi: Math.PI / 8, dirs: [0, 90] }); return F; }
+function r(E, F, G, H) {
+var I = H === "c" ? { p: F.p, info: F.info, membros: F.membros.filter(function (P) { return P.g !== "PC"; }) } : F, J = d.montar(E, I, G, false, H === "b" ? "b" : "a"), K = F.p, L = K.origem.x, M = K.origem.y;
+I.membros.forEach(function (P) { if (P.g !== "PC") return; var Q = J.nos.filter(function (R) { return Math.abs(R.x - (P.p0[0] - L)) < 1e-6 && Math.abs(R.y - P.p0[2]) < 1e-6 && Math.abs(R.z - (P.p0[1] - M)) < 1e-6; })[0]; if (Q) J.apoios.push({ no: Q.id, ux: true, uy: true, uz: true, ry: true, rx: true, rz: true, grupo: "PC", mem: P.id }); });
+if (H === "d" && E._slipC) {
+var N = d.modulos(f().MM.classe2022(E.classe)).E, O = {};
+J.barras.forEach(function (P) { if (P.grupo === "FR") { var Q = +/#(\d+)$/.exec(P.id)[1]; O[P.m] = Math.max(O[P.m] || 0, Q); } });
+J.barras.forEach(function (P) { if (P.grupo !== "FR") return; var Q = +/#(\d+)$/.exec(P.id)[1], R = (Q === 0 ? 1 : 0) + (Q === O[P.m] ? 1 : 0); if (!R) return; var S = 1 / (1 + N * G.FR.b * G.FR.h / (P.L * E._slipC.k / R)); P.secao.A *= S; P.slipC = S; P.pesoEsp = E.pesoMLC / S; });
+}
+if (E.diagnostico && E.diagnostico.semCintaFR) J.barras.forEach(function (P) { if (P.grupo === "FR") P.secao.A *= 1e-4; });
+J.G = F; return J;
+}
+function s(E, F, G, H, I) {
+var J = f(), K = J.ML, L = J.MM, M = L.classe2022(E.classe), N = I("curta"), O = K.cfg({ kmod: N.kmod, kmod1: N.kmod1, kmod2: N.kmod2, rhok: M.rhok, k90Tipo: M.grupo === "dicotiledonea" ? "folhosa" : "conifera" });
+var P = K.pinosAxiais(O, "cinta × frechal", Math.max(G, 0.05), Math.max(H, 0.05), F.FR.b, F.FR.h, 0.008, {}), Q = P && P.n ? P.n : 2, R = P && P.d ? P.d : 0.012, S = K.kuPino(R, M.rhok, true, 2);
+return { n: Q, d: R, Ku: S, k: Q * S, F: G, S: H, formula: "k_cinta = n·Ku (uma ponta); Ku = 2/3·Kser, Kser = ρm^1,5·d/23 × 2 × 2 planos" };
+}
+function t(E, F, G, H, I) {
+var J = F.info, K = Math.cos(J.beta), L = J.R, M = G.T.b * G.T.h * E.pesoMLC, N = G.E.b * G.E.h * E.pesoMLC * Math.sqrt(1 + Math.pow(J.incl * K, 2)), O = -J.beiral / K, P = [];
+F.membros.forEach(function (T) { if (T.g === "T" && T.agua === 0) P.push({ d: T.d, ws: T.ws, Lc: l(T.p0, T.p1) }); });
+function Q(T, U) {
+var V = [], W = 0, X = 0, Y, Z = 2000, _ = (L - O) / Z, $, aa = 0;
+P.forEach(function (da) { V.push({ t: da.d / K, P: (T * (H * da.ws + M) + U * I.q * da.ws / J.sc) * da.Lc }); });
+for (Y = 0; Y < Z; Y++) V.push({ t: O + (Y + 0.5) * _, P: T * N * _ });
+V.forEach(function (da) { W += da.P; X += da.P * da.t / L; });
+var ba = W - X; function ca(da) { var ea = da >= 0 ? ba * da : 0; V.forEach(function (fa) { if (fa.t < da) ea -= fa.P * (da - fa.t); }); return ea; }
+for ($ = O; $ <= L + 1e-9; $ += 0.005) aa = Math.max(aa, Math.abs(ca($)));
+return { M: aa, Ra: X, Rc: ba };
+}
+var R = Q(1, 1), S = Q(1.35, 1.5); return { M_car: R.M, Ra_car: R.Ra, Rc_car: R.Rc, M_elu: S.M, Ra_elu: S.Ra, Rc_elu: S.Rc };
+}
+function u(E, F, G, H, I) {
+var J = f(), K = J.VE, L = J.D2, M = F.G, N = M.p, O = M.info, P = F.cs, Q = F.sn, R = [], S = E.diagnostico || {}, T = N.R, U = O.cx, V = O.cz, W = G.rect || { a: 2 * T, b: 2 * T }, X = { x0: 0, x1: W.a, y0: 0, y1: W.b };
+var Y = F.barras.filter(function (la) { return la.mem.faces; }), Z = F.barras.filter(function (la) { return la.grupo === "P"; }), _ = [], $ = [];
+function aa(la) { var ma = O.angLado(la); return [Math.cos(ma), Math.sin(ma)]; }
+Y.forEach(function (la) { var ma = 0; la.mem.faces.forEach(function (na) { ma += na.ws; }); _.push({ tipo: "barra", barra: la.id, q: [0, -I * ma, 0] }); $.push({ tipo: "barra", barra: la.id, q: [0, -H.q * ma / O.sc, 0] }); });
+R.push({ id: "G1", tipo: "G", categoria: "G-insitu", nome: "peso próprio MLC", cargas: [{ tipo: "pesoProprio" }] });
+R.push({ id: "G2", tipo: "G", categoria: "G-insitu", nome: "telha + ripas", cargas: _ });
+R.push({ id: "Q", tipo: "Q", categoria: "Q-cobertura", nome: "sobrecarga de cobertura", cargas: $ });
+var ba = {}; F.nos.forEach(function (la) { ba[la.id] = la; });
+function ca(la, ma, na) { return [la * Math.cos(na) + ma * Math.sin(na), -la * Math.sin(na) + ma * Math.cos(na)]; }
+function da(la, ma) {
+var na = [];
+Y.forEach(function (oa) {
+var pa = ba[oa.i], qa = ba[oa.j], ra = oa.mem, sa, ta = 3;
+for (sa = 0; sa < ta; sa++) {
+var ua = sa / ta, va = (sa + 1) / ta, wa = (ua + va) / 2, xa = pa.x + (qa.x - pa.x) * wa + N.origem.x, ya = pa.z + (qa.z - pa.z) * wa + N.origem.y, za = [0, 0, 0];
+ra.faces.forEach(function (Aa) {
+var Ba = Aa.ws / O.sc, Ca = 0, Da = aa(Aa.pane);
+[-Ba / 2 + 0.01, 0, Ba / 2 - 0.01].forEach(function (Fa) { var Ga = ca(xa + Da[0] * Fa - U, ya + Da[1] * Fa - V, ma); Ca += L._pressaoTeto(X, la, Ga[0] + W.a / 2, Ga[1] + W.b / 2); }); Ca /= 3;
+var Ea = [Q * Da[0], P, Q * Da[1]]; za[0] += -Ca * Ea[0] * Aa.ws; za[1] += -Ca * Ea[1] * Aa.ws; za[2] += -Ca * Ea[2] * Aa.ws;
+});
+na.push({ tipo: "barra", barra: oa.id, q: za, a: ua, b: va });
+}
+});
+return na;
+}
+function ea(la, ma, na, oa, pa) {
+var qa = ca(ma[0], ma[1], pa), ra = ca(na - U, oa - V, pa), sa = ra[0] + W.a / 2, ta = ra[1] + W.b / 2, ua = qa[0] < 0 ? "frente" : "fundo", va = qa[1] < 0 ? "esquerda" : "direita";
+return qa[0] * qa[0] * d.pressaoParede(la, ua, ta) + qa[1] * qa[1] * d.pressaoParede(la, va, sa);
+}
+function fa(la, ma) {
+var na = []; Z.forEach(function (oa) { var pa = ba[oa.i]; oa.mem.partes.forEach(function (qa) { var ra = ea(la, qa.u, pa.x + N.origem.x, pa.z + N.origem.y, ma) * qa.trib; na.push({ tipo: "barra", barra: oa.id, q: [-ra * qa.u[0], 0, -ra * qa.u[1]] }); }); });
+return na;
+}
+var ga = 0, ha = q(N.n);
+ha.forEach(function (la) { G.casos.forEach(function (ma) {
+if (la.dirs.indexOf(ma.direcao) < 0) return;
+var na = /cpi0/.test(ma.id);
+R.push({ id: "W" + (ga++), tipo: "W", direcao: ma.direcao, azimute: Math.round(la.phi * 180 / Math.PI), nome: (ma.nome || ma.id) + (la.phi ? " (giro de " + Math.round(la.phi * 180 / Math.PI * 10) / 10 + "°)" : ""), cargas: da(ma, la.phi).concat(fa(ma, la.phi)), q: ma.q, cpi0: na });
+}); });
+var ia = function (la, ma) {
+var na = ma * la.p, oa = [];
+Y.forEach(function (pa) { var qa = pa.mem; if (qa.d != null && qa.d < -1e-6) return; qa.faces.forEach(function (ra) { var sa = aa(ra.pane); oa.push({ tipo: "barra", barra: pa.id, q: [na * Q * sa[0] * ra.wsIn, na * P * ra.wsIn, na * Q * sa[1] * ra.wsIn] }); }); });
+Z.forEach(function (pa) { pa.mem.partes.forEach(function (qa) { oa.push({ tipo: "barra", barra: pa.id, q: [na * qa.trib * qa.u[0], 0, na * qa.trib * qa.u[1]] }); }); });
+return oa;
+};
+if (N.fechamento === "aberto") return R;
+var ja = K.casoAberturaDominante(G.q); R.push({ id: "DCPI", tipo: "E", nome: ja.nome, cargas: ia(ja, 1) });
+var ka = S.semDominanteSuccao ? null : K.casoAberturaDominanteSuccao(G, G.q); if (ka) R.push({ id: "DCPIS", tipo: "E", nome: ka.nome, cargas: ia(ka, -1), dcpi: ka.cpi });
+return R;
+}
+function v(E, F, G, H, I) {
+var J = E.FR, K = J.h / 2, L = Math.max(J.b, J.h), M = Math.min(J.b, J.h), N = 1 / (3 + 1.8 * M / L), O = Math.max(F.heel.HEq || 0, F.heel.H || 0), P = O * K / (2 * Math.cos(I)), Q = P / (N * L * M * M) / 1e3, R = (G.fim && G.fim.SEq) || 0, S = 1.5 * R / (J.b * J.h) / 1e3, T = (S + Q) / H;
+return { delta: K, H: O, T: P, alfa: N, a: L, c: M, tau_T: Q, tau_V: S, fvd: H, eta: T, ok: T <= 1 + 1e-9, fator: 1 / (2 * Math.cos(I)) };
+}
+function w(E, F, G) {
+var H = f().AN, I = f().MM, J = I.classe2022(E.classe), K = J.Ec0m * 1e3, L = G.P, M = Math.abs(F.G.p.peDireito), N = K * Math.min(L.b * Math.pow(L.h, 3), L.h * Math.pow(L.b, 3)) / 12, O = Math.PI * Math.PI * N / (M * M), P = 2 * O / M, Q = {};
+F.barras.forEach(function (T) { if (T.grupo === "P") Q[T.j] = 1; });
+var R = Object.keys(Q), S = { K: 1e12, Kmin: P, Ncr: O, nPilares: R.length };
+[[1, 0, 0], [0, 0, 1]].forEach(function (T) {
+var U = R.map(function (X) { return { tipo: "no", no: X, F: [T[0], T[1], T[2], 0, 0, 0] }; }), V = H.analisar({ nos: F.nos, barras: F.barras, apoios: F.apoios, casos: [{ id: "K", cargas: U }] }, { combinacoes: [{ id: "K", fatores: { K: 1 } }], estacoes: 3, comPCG: false });
+if (!V.ok) throw new Error("análise (travamento do topo): " + (V.motivo || JSON.stringify(V.avisos)));
+var W = 0; R.forEach(function (X) { var Y = V.combinacoes.K.desloc[X] || [0, 0, 0]; W = Math.max(W, Math.abs(Y[0] * T[0] + Y[2] * T[2])); }); S.K = Math.min(S.K, W > 1e-12 ? 1 / W : 1e12);
+});
+S.ok = S.K >= P; return S;
+}
+function x(E, F) { var G = E.ax, H = E.vy, I = [G[1] * H[2] - G[2] * H[1], G[2] * H[0] - G[0] * H[2], G[0] * H[1] - G[1] * H[0]], J = [0, 1, 2].map(function (K) { return F.N * G[K] + F.Vy * H[K] + F.Vz * I[K]; }); return { N: Math.abs(F.N), S: h(F.Vy, F.Vz), H: h(J[0], J[2]), V: Math.abs(J[1]) }; }
+function y(E, F, G) { E.N = Math.max(E.N, F.N); E.S = Math.max(E.S, F.S); E.H = Math.max(E.H, F.H); E.V = Math.max(E.V, F.V); E.NEq = Math.max(E.NEq, F.N * G); E.SEq = Math.max(E.SEq, F.S * G); E.HEq = Math.max(E.HEq, F.H * G); E.VEq = Math.max(E.VEq, F.V * G); }
+function z() { return { N: 0, S: 0, H: 0, V: 0, NEq: 0, SEq: 0, HEq: 0, VEq: 0 }; }
+function A(E, F) {
+var G = f(), H = G.AN, I = G.CA, J = G.MM, K = G.MD, L = n(E), M = E._pad4;
+if (!M || E._pad4Key !== L) { M = E._pad4 = o(E); E._pad4Key = L; }
+M._krEf = E._krBase != null ? E._krBase : M.krBase;
+F = k(F); if (!F.DX) F.DX = { b: 0.08, h: 0.12 }; if (!M.params.vedacaoRigida && !F.DP) F.DP = { b: 0.12, h: 0.12 };
+if (M.params.pilarCentral && !F.PC) F.PC = { b: 0.28, h: 0.28 }; if (M.params.caibro && !F.CB) F.CB = { b: 0.10, h: 0.24 };
+var N = c.geometria(M.params), O = N.p, P = N.info, Q = d.perfilFn(M), R = M.classe, S = d.modulos(J.classe2022(M.classe)), T = [], U = !!O.pilarCentral;
+var V = I.sobrecargaCobertura(O.incl * 100, { empocamentoVerificado: !!M.empocamentoVerificado }), W = O.telha.peso + M.cargas.outros;
+if (!V.ok) throw new Error("sobrecarga de cobertura: " + V.motivo); (V.avisos || []).forEach(function (Ra) { T.push(Ra); });
+var X = r(M, N, F, "a"), Y = p(M, N, T), Z = u(M, X, Y, V, W), _ = {}; X.barras.forEach(function (Ra) { _[Ra.id] = Ra; });
+var $ = {}; Z.forEach(function (Ra) { var Sa = [0, 0, 0]; Ra.cargas.forEach(function (Ta) { var Ua = Ta.tipo === "barra" ? _[Ta.barra] : null; if (!Ua || !Ta.q) return; var Va = (Ta.b == null ? 1 : Ta.b) - (Ta.a == null ? 0 : Ta.a); for (var Wa = 0; Wa < 3; Wa++) Sa[Wa] += Ta.q[Wa] * Ua.L * Va; }); $[Ra.id] = Sa; });
+var aa = Z.filter(function (Ra) { return Ra.tipo !== "E"; });
+var ba = I.combinacoes(aa.map(function (Ra) { return { id: Ra.id, tipo: Ra.tipo, categoria: Ra.categoria, direcao: Ra.direcao, nome: Ra.nome }; }), { nocional: true, segundaOrdem: true, nocionalDirecoes: [[1, 0, 0], [0, 0, 1]] });
+var ca = ba.filter(function (Ra) { return Ra.tipo === "ELU"; });
+Z.filter(function (Ra) { return Ra.tipo === "W" && Ra.cpi0; }).forEach(function (Ra) { Z.filter(function (Sa) { return Sa.tipo === "E"; }).forEach(function (Sa) { var Ta = { G1: 1, G2: 1 }; Ta[Ra.id] = 1; Ta[Sa.id] = 1; ca.push({ id: "EXC_" + Ra.id + "_" + Sa.id, nome: "excepcional: " + Ra.nome + " + " + Sa.nome, tipo: "ELU", fatores: Ta, segundaOrdem: true }); }); });
+function da(Ra) { var Sa = H.analisar({ nos: Ra.nos, barras: Ra.barras, apoios: Ra.apoios, casos: Z.map(function (Ta) { return { id: Ta.id, cargas: Ta.cargas }; }) }, { combinacoes: ca, estacoes: 3, comPCG: true }); if (!Sa.ok) throw new Error("análise: " + (Sa.motivo || JSON.stringify(Sa.avisos)) + d.diagNo(Ra, Sa.motivo)); return Sa; }
+var ea = da(X);
+M._slip = null; M._slipT = null; var fa = null;
+if (!M._semSlip && (F.DX || F.DP)) {
+var ga = { DX: 0, DP: 0 }, ha = Q("curta").kmod;
+ca.forEach(function (Ra) { var Sa = ea.combinacoes[Ra.id]; if (!Sa) return; var Ta = ha / Q(d.durClasse(Ra)).kmod; X.barras.forEach(function (Ua) { if (Ua.grupo !== "DX" && Ua.grupo !== "DP") return; var Va = Sa.barras[Ua.id] && Sa.barras[Ua.id].estacoes; if (Va) Va.forEach(function (Wa) { ga[Ua.grupo] = Math.max(ga[Ua.grupo], Math.max(0, Wa.N) * Ta); }); }); });
+fa = d.slipDiag(M, F, ga, Q, X.barras); M._slip = fa; X = r(M, N, F, "a"); ea = da(X);
+}
+var ia = null, ja, ka, la = null, ma = null, na, oa, pa = null;
+(function () {
+var Ra = 0, Sa = 0, Ta = Q("curta").kmod;
+ca.forEach(function (Wa) { var Xa = ea.combinacoes[Wa.id]; if (!Xa) return; var Ya = Ta / Q(d.durClasse(Wa)).kmod; X.barras.forEach(function (Za) { if (Za.grupo !== "T") return; var _a = Xa.barras[Za.id] && Xa.barras[Za.id].estacoes; if (_a) _a.forEach(function ($a) { Ra = Math.max(Ra, Math.abs($a.N) * Ya); Sa = Math.max(Sa, h($a.Vy, $a.Vz) * Ya); }); }); });
+ia = d.slipTerca(M, F, Ra, Sa, Q); M._slipT = ia; ja = r(M, N, F, "b"); ka = da(ja);
+if (U) { la = r(M, N, F, "c"); ma = da(la); }
+var Ua = 0, Va = 0; ca.forEach(function (Wa) { var Xa = ea.combinacoes[Wa.id]; if (!Xa) return; var Ya = Ta / Q(d.durClasse(Wa)).kmod; X.barras.forEach(function (Za) { if (Za.grupo !== "FR") return; var _a = Xa.barras[Za.id] && Xa.barras[Za.id].estacoes; if (_a) _a.forEach(function ($a) { Ua = Math.max(Ua, Math.max(0, $a.N) * Ya); Va = Math.max(Va, h($a.Vy, $a.Vz) * Ya); }); }); });
+pa = s(M, F, Ua, Va, Q); M._slipC = pa; na = r(M, N, F, "d"); oa = da(na);
+})();
+d.modeloSemFalha(ea.avisos);
+var qa = F.DP ? w(M, X, F) : { K: 0, Kmin: 1, ok: false, nPilares: 0 }, ra = !!(qa.ok && F.DP);
+var sa = { grupos: {}, esbeltez: {}, reacoes: {}, esf: {}, combinacoes: ca.length, kmodRef: Q("curta").kmod, kmod1Ref: Q("curta").kmod1, kmod2Ref: Q("curta").kmod2, avisos: T, cinta: { N: 0, NEq: 0, fim: { N: 0, NEq: 0, S: 0, SEq: 0 } }, porModelo: { a: {}, b: {}, c: {}, d: {} }, cubo: { Hres: 0, Vres: 0 },
+espigao: { heel: z(), apice: z() }, caibro: { pe: z(), apice: z() }, pilarCentral: { N: 0, Nt: 0, NEq: 0, S: 0, SEq: 0 }, topo: qa };
+sa.creditoTopo = { aplicado: ra, K: qa.K, Kmin: qa.Kmin, motivo: ra ? "rigidez lateral do topo dos pilares MEDIDA no modelo = " + Math.round(qa.K) + " kN/m ≥ 2·Ncr/L = " + Math.round(qa.Kmin) + " kN/m (diagonais das paredes + anel + espigões): topo travado, L0 pelo modelo engastado-apoiado" : "travamento do topo NÃO provado (rigidez medida " + Math.round(qa.K) + " kN/m < exigida " + Math.round(qa.Kmin) + " kN/m, ou paredes sem diagonais): SEM crédito de topo — pilar em balanço com mola de base" };
+T.push("T4: " + sa.creditoTopo.motivo + ".");
+var ta = "a";
+function ua(Ra, Sa) { if (!Sa || !Sa.esbelto) return; var Ta = Sa.lambda, Ua = Array.isArray(Ta) ? Ta[0] : Ta, Va = Array.isArray(Ta) ? Ta[1] : Ta, Wa = Math.max(Ua || 0, Va || 0), Xa = sa.esbeltez[Ra]; if (!Xa || Wa > Xa.lambdaMax) sa.esbeltez[Ra] = { esbelto: true, eixo: (Va || 0) >= (Ua || 0) ? "b" : "h", lambdaMax: Wa }; }
+function va(Ra, Sa, Ta, Ua, Va) { if (!sa.grupos[Ra] || Sa > sa.grupos[Ra].eta) sa.grupos[Ra] = { eta: Sa, onde: Ta, comb: Ua, governa: Va }; var Wa = sa.porModelo[ta]; if (Wa && (!Wa[Ra] || Sa > Wa[Ra].eta)) Wa[Ra] = { eta: Sa, onde: Ta, comb: Ua, governa: Va }; }
+var wa = {}, xa = {};
+function ya(Ra) {
+var Sa = F[Ra.grupo], Ta = (M._krEf !== null && typeof M._krEf === "object") ? (M._krEf[Ra.grupo] != null ? M._krEf[Ra.grupo] : 1e9) : (M._krEf != null ? M._krEf : 1e9), Ua = S.E * Sa.b * Math.pow(Sa.h, 3) / 12, Va = S.E * Sa.h * Math.pow(Sa.b, 3) / 12, Wa = Ra.grupo;
+if (!wa[Wa]) { var Xa = Math.abs(Ra.mem.p1[2] - Ra.mem.p0[2]), Ya = (Math.PI / 3) * Math.tan(Math.PI / 3) / Xa, Za = ra ? function (_a, $a) { return K.betaEngastadoApoiado({ C: _a, EI: $a, L: Xa }).beta; } : function (_a, $a) { return K.betaFlambagemMola({ C: _a, EI: $a, L: Xa }).beta; };
+wa[Wa] = [Za(Math.max(Ta, Ya * Ua), Ua), Za(Math.max(Ta, Ya * Va), Va), Xa]; }
+return wa[Wa];
+}
+var za = {}; X.nos.forEach(function (Ra) { za[Ra.id] = Ra; });
+var Aa = { PC: 1, T: 1, CB: 1, E: 1, DX: 1, DP: 1, FR: 1 }, Ba = O.cobertura.travBaixo, Ca = {}, Da = {}, Ea = {}, Fa = 0;
+N.membros.forEach(function (Ra) { Ca[Ra.id] = d.maxGap(Ra); if (Ra.g === "E") Da[Ra.id] = Math.sqrt(Math.pow(Ra.p1[0] - Ra.canto[0], 2) + Math.pow(Ra.p1[1] - Ra.canto[1], 2) + Math.pow(Ra.p1[2] - P.Hp, 2)); if (Ra.g === "CB") Ea[Ra.id] = l(Ra.pe, Ra.p1); if (Ra.g === "PC") Fa = l(Ra.p0, Ra.p1); });
+function Ga(Ra, Sa) { var Ta = O.origem.x, Ua = O.origem.y, Va = null; Ra.nos.forEach(function (Wa) { if (Math.abs(Wa.x + Ta - Sa[0]) < 1e-3 && Math.abs(Wa.z + Ua - Sa[1]) < 1e-3 && Math.abs(Wa.y - Sa[2]) < 1e-3) Va = Wa.id; }); return Va; }
+var Ha = Ga(X, [P.cx, P.cz, P.Hap]);
+var Ia = [{ M: X, r: ea, tag: "a" }, { M: ja, r: ka, tag: "b" }, { M: na, r: oa, tag: "d" }]; if (U) Ia.push({ M: la, r: ma, tag: "c" });
+var Ja = t(M, N, F, W, V);
+Ia.forEach(function (Ra) {
+var Sa = Ra.M, Ta = Ra.r; ta = Ra.tag; var Ua = Ga(Sa, [P.cx, P.cz, P.Hap]);
+ca.forEach(function (Va) {
+var Wa = Ta.combinacoes[Va.id]; if (!Wa) return; var Xa = d.durClasse(Va), Ya = Q(Xa), Za = sa.kmodRef / Ya.kmod, _a = {};
+var $a = [0, 0, 0]; Sa.barras.forEach(function (ab) { if ((ab.grupo !== "E" && ab.grupo !== "CB") || !Wa.barras[ab.id]) return; var bb = Wa.barras[ab.id].estacoes, cb = ab.j === Ua ? [bb[bb.length - 1], -1] : (ab.i === Ua ? [bb[0], 1] : null); if (!cb) return; var db = cb[0], eb = ab.ax, fb = ab.vy, gb = [eb[1] * fb[2] - eb[2] * fb[1], eb[2] * fb[0] - eb[0] * fb[2], eb[0] * fb[1] - eb[1] * fb[0]]; for (var hb = 0; hb < 3; hb++) $a[hb] += cb[1] * (db.N * eb[hb] + db.Vy * fb[hb] + db.Vz * gb[hb]); });
+sa.cubo.Hres = Math.max(sa.cubo.Hres, h($a[0], $a[2])); sa.cubo.Vres = Math.max(sa.cubo.Vres, Math.abs($a[1]));
+N.membros.forEach(function (ab) { if (ab.g !== "E") return; var bb = d.vigaEspigao(Sa, Wa, ab, O), cb = 0, db = bb.M; bb = { M: Math.max(bb.M, Ja.M_elu), Ra: Math.max(bb.Ra, Ja.Ra_elu), Rc: Math.max(bb.Rc, Ja.Rc_elu) }; Sa.barras.forEach(function (fb) { if (fb.m === ab.id && Wa.barras[fb.id]) Wa.barras[fb.id].estacoes.forEach(function (gb) { cb = Math.max(cb, Math.abs(gb.Mz)); }); });
+_a[ab.id] = { k: cb > 1e-9 && bb.M > cb ? bb.M / cb : 1, M: bb.M, Mmod: cb, Ra: bb.Ra, Rc: bb.Rc }; var eb = sa.espigaoViga || (sa.espigaoViga = { M: 0, Mmodelo: 0, Mviga_modelo: 0, rigida: Ja, k: 1, Ra: 0, Rc: 0, comb: null }); eb.Mviga_modelo = Math.max(eb.Mviga_modelo, db); if (bb.M > eb.M) { eb.M = bb.M; eb.Mmodelo = cb; eb.comb = Va.id; } eb.k = Math.max(eb.k, _a[ab.id].k); eb.Ra = Math.max(eb.Ra, bb.Ra); eb.Rc = Math.max(eb.Rc, bb.Rc); });
+Sa.barras.forEach(function (ab) {
+var bb = Wa.barras[ab.id] && Wa.barras[ab.id].estacoes; if (!bb) return; var cb = ab.grupo;
+if (Aa[cb]) { var db = sa.esf[cb] || (sa.esf[cb] = { Nt: 0, Nc: 0, V: 0, NtEq: 0, NcEq: 0, VEq: 0 }); bb.forEach(function (kb) { var lb = Math.max(0, kb.N), mb = Math.max(0, -kb.N), nb = h(kb.Vy, kb.Vz); db.Nt = Math.max(db.Nt, lb); db.Nc = Math.max(db.Nc, mb); db.V = Math.max(db.V, nb); db.NtEq = Math.max(db.NtEq, lb * Za); db.NcEq = Math.max(db.NcEq, mb * Za); db.VEq = Math.max(db.VEq, nb * Za); }); }
+if (cb === "E") {
+var eb = ab.mem.tip ? Ga(Sa, [ab.mem.canto[0], ab.mem.canto[1], P.Hp]) : null, fb = _a[ab.mem.id], gb = 1 / Math.sqrt(1 + P.incl * P.incl * Math.pow(Math.cos(P.beta), 2));
+if (ab.j === Ua) { y(sa.espigao.apice, x(ab, bb[bb.length - 1]), Za); }
+if (eb && ab.i === eb) { y(sa.espigao.heel, x(ab, bb[0]), Za); }
+if (fb && ab.j === Ua) { var hb = sa.espigao.apice; hb.S = Math.max(hb.S, fb.Ra * gb); hb.SEq = Math.max(hb.SEq, fb.Ra * gb * Za); hb.V = Math.max(hb.V, fb.Ra); hb.VEq = Math.max(hb.VEq, fb.Ra * Za); }
+if (fb && eb && ab.i === eb) { var ib = sa.espigao.heel; ib.S = Math.max(ib.S, fb.Rc * gb); ib.SEq = Math.max(ib.SEq, fb.Rc * gb * Za); ib.V = Math.max(ib.V, fb.Rc); ib.VEq = Math.max(ib.VEq, fb.Rc * Za); }
+}
+if (cb === "CB") { var jb = Ga(Sa, ab.mem.pe); if (ab.j === Ua) y(sa.caibro.apice, x(ab, bb[bb.length - 1]), Za); if (ab.i === jb) y(sa.caibro.pe, x(ab, bb[0]), Za); if (ab.j === jb) y(sa.caibro.pe, x(ab, bb[bb.length - 1]), Za); }
+if (cb === "PC") bb.forEach(function (kb) { var lb = sa.pilarCentral; lb.N = Math.max(lb.N, Math.max(0, -kb.N)); lb.Nt = Math.max(lb.Nt || 0, Math.max(0, kb.N)); lb.NtEq = Math.max(lb.NtEq || 0, Math.max(0, kb.N) * Za); lb.NEq = Math.max(lb.NEq, Math.max(0, -kb.N) * Za); lb.S = Math.max(lb.S, h(kb.Vy, kb.Vz)); lb.SEq = Math.max(lb.SEq, h(kb.Vy, kb.Vz) * Za); });
+if (cb === "FR") bb.forEach(function (kb) { if (kb.N > sa.cinta.N) { sa.cinta.N = kb.N; sa.cinta.NEq = kb.N * Za; } });
+if (cb === "FR") [[ab.i, bb[0], ab.mem.p0], [ab.j, bb[bb.length - 1], ab.mem.p1]].forEach(function (kb) {
+var lb = za[kb[0]]; if (!lb || Math.abs(lb.x + O.origem.x - kb[2][0]) > 1e-3 || Math.abs(lb.z + O.origem.y - kb[2][1]) > 1e-3 || Math.abs(lb.y - kb[2][2]) > 1e-3) return;
+var mb = x(ab, kb[1]), nb = Math.max(0, kb[1].N), ob = sa.cinta.fim; ob.N = Math.max(ob.N, nb); ob.NEq = Math.max(ob.NEq, nb * Za); ob.S = Math.max(ob.S, mb.S); ob.SEq = Math.max(ob.SEq, mb.S * Za); });
+bb.forEach(function (kb) {
+var lb = null, mb = F[cb];
+if (cb === "P") { var nb = ya(ab); lb = K.barra2022(K.deAnalise(kb, { b: mb.b, h: mb.h, L0y: nb[0] * nb[2], L0z: nb[1] * nb[2], L1: 0.01, classe: R, perfil: Ya })); }
+else if (cb === "T" || cb === "FR") { var ob = Ca[ab.mem.id]; lb = K.barra2022(K.deAnalise(kb, { b: mb.b, h: mb.h, L0y: ob, L0z: ob, L1: K.L1PorBorda(kb.Mz, { cima: 0.5, baixo: Ba || Math.min(ob, 2) }), classe: R, perfil: Ya })); }
+else if (cb === "E") { var pb = Da[ab.mem.id], qb = Ca[ab.mem.id], rb = _a[ab.mem.id] ? _a[ab.mem.id].k : 1, sb = rb > 1 ? g({}, kb, { Mz: kb.Mz * rb }) : kb; lb = K.barra2022(K.deAnalise(sb, { b: mb.b, h: mb.h, L0y: pb, L0z: pb, L1: K.L1PorBorda(sb.Mz, { cima: qb, baixo: pb }), classe: R, perfil: Ya })); }
+else if (cb === "CB") { var tb = Ea[ab.mem.id]; lb = K.barra2022(K.deAnalise(kb, { b: mb.b, h: mb.h, L0y: tb, L0z: tb, L1: K.L1PorBorda(kb.Mz, { cima: Ca[ab.mem.id], baixo: tb }), classe: R, perfil: Ya })); }
+else if (cb === "PC") { lb = K.barra2022(K.deAnalise(kb, { b: mb.b, h: mb.h, L0y: Fa, L0z: Fa, L1: 0.01, classe: R, perfil: Ya })); }
+else if (cb === "DX" || cb === "DP") { lb = K.barra2022(K.deAnalise(kb, { b: mb.b, h: mb.h, L0y: ab.L, L0z: ab.L, L1: 0.01, classe: R, perfil: Ya })); }
+if (lb) { va(cb, lb.eta, ab.id + "@" + kb.x.toFixed(2), Va.id + " " + Xa, lb.governa); ua(cb, lb);
+if (cb === "E" && lb.lambda) { var ub = sa.compressaoE || null, vb = Math.max(lb.lambda[0] || 0, lb.lambda[1] || 0); if (!ub || vb > ub.lambdaMax) sa.compressaoE = { barra: ab.id, L0y: Da[ab.mem.id], L0z: Da[ab.mem.id], lambda: lb.lambda.slice(), lambdaMax: vb, limite: 140, eta: lb.eta }; } }
+});
+});
+Sa.apoios.forEach(function (ab) {
+var bb = Wa.reacoes[ab.no]; if (!bb) return;
+var cb = sa.reacoes[ab.no] || (sa.reacoes[ab.no] = { Nmax: -1e9, Nmin: 1e9, Hmax: 0, Mmax: 0, NminEq: 1e9, HmaxEq: 0, grupo: ab.grupo, mem: ab.mem });
+cb.Nmax = Math.max(cb.Nmax, bb[1]); cb.Nmin = Math.min(cb.Nmin, bb[1]); cb.Hmax = Math.max(cb.Hmax, h(bb[0], bb[2])); cb.Mmax = Math.max(cb.Mmax, h(bb[3], bb[5])); cb.NminEq = Math.min(cb.NminEq, bb[1] * (bb[1] < 0 ? Za : 1)); cb.HmaxEq = Math.max(cb.HmaxEq, h(bb[0], bb[2]) * Za);
+});
+});
+});
+ta = "env";
+sa.torcaoFR = v(F, sa.espigao, sa.cinta, K.perfilEResist(R, Q("curta")).f.fvd, P.beta); sa.detalheSela = O.detalheSela;
+if (O.detalheSela === "torcao" && !sa.torcaoFR.ok) sa.esbeltez.FR = { esbelto: true, eixo: "b", lambdaMax: 0, torcao: true };
+(function () {
+var Ra = J.classe2022(R), Sa = Q("longa").kmod, Ta = 0, Ua = G.ML; function Va(Wa) { var Xa = Ua.alfaN(Wa); return Math.min(Ra.fc90k * Sa / 1.4 * Xa, 0.25 * Ra.fc0k * Sa / 1.4 * Xa); }
+Object.keys(sa.reacoes).forEach(function (Wa) { if (sa.reacoes[Wa].grupo === "P") Ta = Math.max(Ta, sa.reacoes[Wa].Nmax); });
+sa.apoioEta = { FR: Ta > 0 ? 1.03 * Ta / (F.FR.b * F.P.b) / 1000 / Va(F.P.b * 100) : 0 };
+if (sa.apoioEta.FR > 1 + 1e-9) sa.esbeltez.FR = { esbelto: true, eixo: "b", lambdaMax: 0, apoio: true };
+})();
+var Ka = Q("permanente").phi, La = I.PSI["Q-cobertura"].psi2, Ma = I.PSI.W.psi1;
+var Na = [{ id: "g", fatores: { G1: 1, G2: 1 } }, { id: "q", fatores: { Q: 1 } }].concat(Z.filter(function (Ra) { return Ra.tipo === "W"; }).map(function (Ra) { var Sa = {}; Sa[Ra.id] = 1; return { id: "w" + Ra.id, fatores: Sa }; }));
+var Oa = {}, Pa = {}, Qa = 0;
+Ia.forEach(function (Ra) {
+var Sa = Ra.M, Ta = H.analisar({ nos: Sa.nos, barras: Sa.barras, apoios: Sa.apoios, casos: Z.map(function (_a) { return { id: _a.id, cargas: _a.cargas }; }) }, { combinacoes: Na, estacoes: 3, comPCG: true }); d.modeloSemFalha(Ta.avisos);
+var Ua = {}; Sa.nos.forEach(function (_a) { Ua[_a.id] = _a; });
+var Va = function (_a, $a) { return Ta.combinacoes[_a].desloc[$a] || [0, 0, 0]; };
+function Wa(_a) { var $a = Va("g", _a), ab = Va("q", _a); return [0, 1, 2].map(function (bb) { return $a[bb] * (1 + Ka) + ab[bb] * (1 + La * Ka); }); }
+function Xa(_a, $a, ab, bb, cb) { var db = ab / bb; if (!Oa[_a] || db > Oa[_a].eta) Oa[_a] = g({ mm: Math.round(ab * 1e5) / 100, limite_mm: Math.round(bb * 1e5) / 100, eta: db, grupo: $a }, cb || {}); Pa[$a] = Math.max(Pa[$a] || 0, db); }
+var Ya = {}; Sa.barras.forEach(function (_a) { (Ya[_a.m] = Ya[_a.m] || []).push(_a); });
+function Za(_a) { var $a = [], ab = {}; _a.forEach(function (bb) { [bb.i, bb.j].forEach(function (cb) { if (!ab[cb]) { ab[cb] = 1; $a.push(cb); } }); }); return $a; }
+N.membros.forEach(function (_a) {
+if (["T", "FR", "E", "CB"].indexOf(_a.g) < 0) return; var $a = Ya[_a.id] || []; if (!$a.length) return; var ab = Za($a), bb = l(_a.p0, _a.p1);
+var cb = function (tb) { return ((tb[0] - _a.p0[0]) * (_a.p1[0] - _a.p0[0]) + (tb[1] - _a.p0[1]) * (_a.p1[1] - _a.p0[1]) + (tb[2] - _a.p0[2]) * (_a.p1[2] - _a.p0[2])) / (bb * bb); };
+var db = function (tb) { var ub = Ua[tb]; return cb([ub.x + O.origem.x, ub.z + O.origem.y, ub.y]); };
+var eb = _a.g === "E" ? [_a.tip ? [_a.canto[0], _a.canto[1], P.Hp] : _a.p0, _a.p1] : (_a.g === "CB" ? [_a.pe, _a.p1] : [_a.p0].concat(_a.nos || []).concat([_a.p1]));
+var fb = eb.map(cb).sort(function (tb, ub) { return tb - ub; }); if (_a.g === "T" || _a.g === "FR") fb = [0].concat(fb.filter(function (tb) { return tb > 1e-6 && tb < 1 - 1e-6; })).concat([1]);
+var gb = ab.map(function (tb) { return { n: tb, t: db(tb) }; }).sort(function (tb, ub) { return tb.t - ub.t; }), hb; function ib(tb) { var ub = null; gb.forEach(function (vb) { if (Math.abs(vb.t - tb) < 1e-4) ub = vb; }); return ub; }
+for (hb = 0; hb + 1 < fb.length; hb++) {
+var jb = ib(fb[hb]), kb = ib(fb[hb + 1]); if (!jb || !kb) continue; var lb = Wa(jb.n), mb = Wa(kb.n), nb = (fb[hb + 1] - fb[hb]) * bb;
+gb.forEach(function (tb) { if (tb.t <= fb[hb] + 1e-4 || tb.t >= fb[hb + 1] - 1e-4) return; var ub = (tb.t - fb[hb]) / (fb[hb + 1] - fb[hb]), vb = Wa(tb.n), wb = [0, 1, 2].map(function (xb) { return vb[xb] - (lb[xb] + (mb[xb] - lb[xb]) * ub); }); Xa("vao" + _a.g, _a.g, Math.sqrt(wb[0] * wb[0] + wb[1] * wb[1] + wb[2] * wb[2]), nb / M.limVao, { onde: _a.id }); });
+}
+if ((_a.g === "E" && _a.tip) || _a.g === "CB") { var ob = fb[0], pb = ib(0), qb = ib(ob); if (pb && qb) { var rb = Wa(pb.n), sb = Wa(qb.n); Xa("balanco" + _a.g, _a.g, Math.sqrt(Math.pow(rb[0] - sb[0], 2) + Math.pow(rb[1] - sb[1], 2) + Math.pow(rb[2] - sb[2], 2)), ob * bb / M.limBalanco); } }
+});
+Sa.barras.forEach(function (_a) { if (_a.grupo !== "P") return; var $a = _a.j, ab = Math.abs(_a.mem.p1[2] - _a.mem.p0[2]); Z.filter(function (bb) { return bb.tipo === "W"; }).forEach(function (bb) { var cb = Va("w" + bb.id, $a); Qa = Math.max(Qa, Ma * h(cb[0], cb[2]) / (ab / 300)); }); });
+});
+Pa.P = Math.max(Pa.P || 0, Qa); Oa.topoPilarVentoFreq_H300 = { eta: Qa, grupo: "P" };
+sa.flechasMm = Oa; sa.flechas = Pa; sa.phi = Ka; sa.QCOB = V; sa.G2 = W; sa.vento = { v0: Y.v0, q: Y.q, vk: Y.vk, cpiMax: Math.max.apply(null, Y.casos.map(function (Ra) { return Ra.cpi; })) }; sa.casosVento = Z.filter(function (Ra) { return Ra.tipo === "W"; }).map(function (Ra) { return Ra.id; });
+sa.secoes = k(F); sa.modelo = X; sa.slipT = ia; sa.slipC = pa; sa.slip = fa; Object.defineProperty(sa, "modeloB", { value: ja, enumerable: false }); if (la) Object.defineProperty(sa, "modeloC", { value: la, enumerable: false });
+sa.geometria = { info: { n: P.n, nH: P.nH, dz: P.dz, lp: P.lp }, tipologia: "T4" };
+sa.excepcionais = ca.filter(function (Ra) { return /^EXC_/.test(Ra.id); }).map(function (Ra) { return Ra.id; });
+Object.defineProperty(sa, "_casos", { value: Z, enumerable: false }); Object.defineProperty(sa, "_analise", { value: ea, enumerable: false }); Object.defineProperty(sa, "_elu", { value: ca, enumerable: false });
+sa.cargasTotais = $; sa.tipologia = "T4"; sa.ventoGeometria = Y.geometria; sa.avisosAnalise = ea.avisos; sa.modelos = U ? "a (estribo rígido, com pilar central), b (estribo da terça com deslizamento), d (cinta com deslizamento), c (SEM o pilar central)" : "a (estribo rígido), b (estribo da terça com deslizamento), d (cinta com deslizamento)";
+sa.avisos.push("T4: não modelados (declarado): torção por excentricidade do vento (6.6), vento em outros azimutes além dos listados, caibros secundários e ripas; travamento inferior das terças adotado " + (Ba ? Ba + " m" : "= vão (a favor)") + "; espigão com L0 fora do plano = comprimento total do canto ao cubo (sem crédito das terças). K_br,1 (6.6.2) NÃO se aplica: a T4 não tem banzo de tesoura; o espigão é calculado sem travamento lateral.");
+sa.avisos.push("T4: espigão, cubo do ápice e ligações dimensionados pela ENVOLVENTE de " + (U ? "4" : "3") + " modelos — " + sa.modelos + " (NBR 7190-1:2022, 7.1.12; Ku = 2/3·Kser): η do espigão " + ["a", "b", "d", "c"].filter(function (Ra) { return sa.porModelo[Ra].E; }).map(function (Ra) { return "(" + Ra + ") " + sa.porModelo[Ra].E.eta.toFixed(3); }).join(" × ") + ".");
+sa.avisos.push("T4: momento de projeto do espigão = MAIOR entre a envolvente dos modelos, a viga bi-apoiada canto–ápice com as forças VERTICAIS reais das terças e a viga RÍGIDA com w·Lc (ELU " + Ja.M_elu.toFixed(2) + " kN·m; Mz da viga " + (sa.espigaoViga ? sa.espigaoViga.M.toFixed(2) : "-") + " kN·m na combinação " + (sa.espigaoViga ? sa.espigaoViga.comb : "-") + "; do modelo " + (sa.espigaoViga ? sa.espigaoViga.Mmodelo.toFixed(2) : "-") + " kN·m). EXIGÊNCIA DE PROJETO: terças contínuas sobre o caibro, ou emenda rígida; emenda articulada sobre o caibro não é permitida sem novo cálculo.");
+return sa;
+}
+function B(E, F, G) {
+G = G || {}; var H = k(F), I = [], J, K, L, M, N, O;
+if (!H.DX) H.DX = { b: 0.08, h: 0.12 }; if (!E.params.vedacaoRigida && !H.DP) H.DP = { b: 0.12, h: 0.12 };
+for (J = 0; J < (G.maxIter || 30); J++) {
+try { K = A(E, H); } catch (Q) {
+if (!/instável|mecanismo/.test(String(Q.message)) || J >= 12) throw Q;
+var P = false; Object.keys(H).forEach(function (R) { if (d.crescer(E._pad4 || o(E), H, R)) P = true; }); if (!P) throw Q; I.push({ it: J, sec: k(H), instavel: String(Q.message).slice(0, 120) }); continue;
+}
+O = E._pad4; L = d.pior(K, H); I.push({ it: J, sec: k(H), pior: L }); if (G.aoIterar) G.aoIterar(J, H, L);
+M = Object.keys(L).filter(function (Q) { return L[Q] > 1 && H[Q]; });
+if (!M.length) return { secoes: H, resultado: K, historico: I, semSolucao: false, pior: L };
+N = false; M.sort(function (Q, R) { return L[R] - L[Q]; }).forEach(function (Q) { if (d.crescer(O, H, Q, K)) N = true; });
+if (!N) return { secoes: H, resultado: K, historico: I, semSolucao: true, pior: L };
+}
+return { secoes: H, resultado: K, historico: I, semSolucao: true, pior: L, motivo: "limite de iterações" };
+}
+function C(E, F, G) {
+var H = E._pad3; E._pad3 = E._pad4; try { return d.base(E, F, G); } finally { E._pad3 = H; }
+}
+var D = { vigaRigida: t, slipCinta: s, padrao: o, montar: r, casos: u, vento: p, rodar: A, dimensionar: B, base: C, kTopo: w, torcaoFR: v, variantesVento: q, vetorExtremo: x, T4_LIM: m };
+if (typeof module !== "undefined" && module.exports) module.exports = D;
+else a.MadT4Calc = D;
 })(typeof window !== "undefined" ? window : this);

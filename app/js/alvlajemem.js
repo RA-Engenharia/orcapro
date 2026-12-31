@@ -1,45 +1,41 @@
-/* alvlajemem.js (AlvLajeMem) — a laje no memorial da alvenaria estrutural: painel por painel, com a conta aberta do que manda (motor puro, ES5). 27/12/2026.
- *   AlvLajeMem.html(R, { tab, eq, f, esc }) → texto do item 7.2        R = AlvLaje.calcular(...)
- *   AlvLajeMem.linhas(R) → [{ pav, nome, tipo, vao, h, armacao, uso, governa, ok, motivo, sugere, iguais }]   (a tabela da aba Laje usa a mesma)
- * ⚠ Só escreve: número nenhum nasce aqui. Tudo vem do resultado do js/conclaje.js que o js/alvlaje.js guardou em cada painel. */
-(function (global) {
-  "use strict";
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function br(v, n) { return typeof v === "number" && isFinite(v) ? v.toFixed(n == null ? 2 : n).replace(".", ",") : "-"; }
-  var TIPO = { duas: "Duas direções", uma: "Uma direção", balanco: "Balanço", pendente: "Sem apoio" };
-  var LADO = { "A+x": "Embaixo, no vão menor", "A+y": "Embaixo, no vão maior", "A-x": "Em cima, na parede do balanço", "A-y": "Distribuição da negativa", "A+x-anticolapso": "Embaixo, no balanço", "A-x1": "Em cima, 1º apoio do vão menor", "A-x2": "Em cima, 2º apoio do vão menor", "A-y1": "Em cima, 1º apoio do vão maior", "A-y2": "Em cima, 2º apoio do vão maior" };
-  /* vírgula no número da conta; ⚠ o número do item da norma (17.3.1, Tabela 19.1) fica com ponto */
-  function ponto(t) { return String(t || "").replace(/((?:Tabela|Figura|NBR \d+) )?\d+(?:\.\d+)+/g, function (k, pre) { return pre || k.split(".").length > 2 ? k : k.replace(".", ","); }); }
-  function governa(t) { return String(t || "").replace(/A[+-][xy][12]?(-anticolapso)?/g, function (k) { return (LADO[k] || k).toLowerCase(); }); }
-  function linhas(R) {
-    var o = []; arr(R && R.pavs).forEach(function (P) {
-      P.paineis.forEach(function (p) {
-        var r = p.r, L = p.x === "u" ? p.du : p.dv, W = p.x === "u" ? p.dv : p.du, l = { pav: P.nome, i: P.i, nome: p.nome, tipo: p.vigota && p.classe !== "pendente" ? "Vigotas" : TIPO[p.classe] || p.classe, vao: br(L) + " x " + br(W), h: p.h * 100, armacao: "", uso: null, governa: "", ok: !!p.atende, motivo: "", sugere: p.hSugerido || null };
-        if (p.vigota) l.armacao = p.serie ? p.serie.nome : ""; else arr(p.det && p.det.posicoes).forEach(function (q) { if (q.tipo === "positiva" || q.tipo === "negativa-balanco") l.armacao += (l.armacao ? " / " : "") + "ø" + br(q.phi, q.phi % 1 ? 1 : 0) + " c/" + br(q.s, q.s % 1 ? 1 : 0); });
-        if (r && r.ok) { l.uso = r.aproveitamento; l.governa = governa(r.governa); } if (!l.ok) l.motivo = p.classe === "pendente" ? p.motivo : p.falha ? governa(p.falha) : "não fechou"; o.push(l);
-      });
-    }); return o;
-  }
-  function html(R, k) {
-    if (!R || !R.ok) return ""; var h = ["<h2>7.2 Laje de concreto</h2>"], o = R.opcoes, f = k.f, esc = k.esc, L = linhas(R), ruim = L.filter(function (l) { return !l.ok; }), pior = null, mac = [];
-    R.pavs.forEach(function (P) { P.paineis.forEach(function (p) { if (p.r && p.r.ok) { mac.push({ P: P, p: p }); if (!pior || p.r.aproveitamento > pior.p.r.aproveitamento) pior = { P: P, p: p }; } }); });
-    if (ruim.length) h.push('<div class="er"><b>Laje a resolver.</b><ul>' + ruim.map(function (l) { return "<li>" + esc(l.pav + ", " + l.nome + ": " + l.motivo + "." + (l.sugere ? " Passa com " + l.sugere + " cm." : "")) + "</li>"; }).join("") + "</ul></div>");
-    if (mac.length) {
-      var e = mac[0].p.r.entrada; h.push("<p>Laje maciça, concreto de f<sub>ck</sub> " + f(o.fck, 0) + " MPa, aço CA-50, classe de agressividade " + ["", "I", "II", "III", "IV"][o.caa] + ", cobrimento de " + f(e.cobrimentoPos, 1) + " cm. Cada painel vai de parede a parede. " + (o.continua ? "A borda só foi considerada engastada onde a laje continua com a vizinha em pelo menos 2/3 do lado." : "Todas as bordas foram consideradas apoiadas, sem continuidade, com a armadura mínima em cima.") + " Momentos pelas tabelas de Bares nas lajes em duas direções. No encontro de duas lajes não há compensação de momentos: a armadura é a da maior das duas (NBR 6118, 14.7.6.2).</p>");
-    }
-    h.push(k.tab(["Pavimento", "Laje", "Tipo", "Vãos (m)", "Altura (cm)", "Armação principal", "Uso", "O que manda", "Resultado"], L.map(function (l) { return [esc(l.pav), esc(l.nome), esc(l.tipo), esc(l.vao), f(l.h, 0), esc(l.armacao || "-"), l.uso == null ? "-" : f(l.uso * 100, 0) + "%", esc(l.governa || "-"), l.ok ? "passa" : '<span class="ph">não passa</span>']; }), [4, 6]));
-    if (mac.some(function (q) { return q.p.sacada; })) h.push("<p>Balanço de piso calculado como sacada: " + f(mac.filter(function (q) { return q.p.sacada; })[0].p.q, 1) + " kN/m² de uso (NBR 6120:2019, Tabela 10) e " + f(o.parapeito, 1) + " kN/m na borda do guarda-corpo.</p>");
-    if (mac.length) {
-      h.push("<h3>Armadura de cada painel, por metro de laje</h3>" + k.tab(["Laje", "Onde", "M<sub>d</sub> (kN·m/m)", "A<sub>s</sub> da conta (cm²/m)", "A<sub>s</sub> mínima (cm²/m)", "Barras", "A<sub>s</sub> colocada (cm²/m)"], [].concat.apply([], mac.map(function (q) {
-        return q.p.r.armaduras.filter(function (a) { return a.barras && a.barras.ok; }).map(function (a) { return [esc(q.P.nome + ", " + q.p.nome), esc(LADO[a.id] || a.nome || a.id), f((a.Md || 0) / 100, 2), f(a.AsCalc || 0, 2), f(a.AsMin, 2), "ø" + br(a.barras.phi, a.barras.phi % 1 ? 1 : 0) + " c/" + br(a.barras.s, a.barras.s % 1 ? 1 : 0), f(a.barras.AsEf, 2)]; }); })), [2, 3, 4, 6]));
-      h.push("<h3>Flecha, cortante e fissura</h3>" + k.tab(["Laje", "Carga permanente e variável (kN/m²)", "Flecha final / limite (mm)", "Cortante V<sub>Sd</sub> / V<sub>Rd1</sub> (kN/m)", "Fissura w<sub>k</sub> / limite (mm)"], mac.map(function (q) { var r = q.p.r, w = r.fissuracao || {}; return [esc(q.P.nome + ", " + q.p.nome), f(r.cargas.g, 2) + " e " + f(r.cargas.q, 2), f(r.flecha.at * 10, 1) + " / " + f(r.flecha.limite * 10, 1), f(r.cortante.Vsd, 1) + " / " + f(r.cortante.Vrd1, 1), (w.wk ? f(w.wk, 2) : "sem fissura") + " / " + f(w.limite, 1)]; }), [1, 2, 3, 4]));
-      var r = pior.p.r, id = /A[+-][xy][12]?/.exec(r.governa || ""), an = (id ? id[0] : r.armaduras[0].id) + "."; h.push("<h3>A conta aberta da laje mais solicitada: " + esc(pior.P.nome + ", " + pior.p.nome) + "</h3>" + k.tab(["Passo", "Conta", "Valor", "Base"], r.passos.filter(function (s) { return (/^(ln|bs|mu|M|vs|fh)\./.test(s.id) || s.id.indexOf(an) === 0) && s.id !== "bs.tipo" && isFinite(s.valor); }).map(function (s) { return [esc(ponto(s.nome)), esc(ponto(s.formula)), f(s.valor, Math.abs(s.valor) < 0.1 ? 4 : Math.abs(s.valor) > 1000 ? 0 : 2) + (s.unidade && s.unidade !== "-" ? " " + esc(s.unidade) : ""), esc(s.item)]; }), [2]));
-    }
-    var vg = []; R.pavs.forEach(function (P) { P.paineis.forEach(function (p) { if (p.vigota && p.serie) vg.push([esc(P.nome), esc(p.nome), f(p.vao, 2), esc(p.serie.nome), f(p.serie.h, 0), f(p.serie.intereixo, 0), String(p.nVig), esc(p.serie.fonte)]); }); });
-    if (vg.length) h.push("<h3>Vigotas</h3>" + k.tab(["Pavimento", "Laje", "Vão (m)", "Série", "Altura (cm)", "Entre eixos (cm)", "Vigotas", "Catálogo"], vg, [2, 4, 5, 6]) + "<p>A série é a do catálogo que vence o vão com a carga daqui. O reforço, a malha da capa e o escoramento seguem o projeto do fabricante da laje.</p>");
-    h.push("<p>Não verificado na laje: armadura de canto (momentos volventes), carga concentrada, vibração, furo de instalação aberto depois e escoramento.</p>"); if (arr(R.avisos).length) h.push('<div class="av"><ul>' + R.avisos.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul></div>"); return h.join("\n");
-  }
-  var X = { html: html, linhas: linhas };
-  global.AlvLajeMem = X;
-  if (typeof module !== "undefined" && module.exports) module.exports = X;
+/*RA:a66ca99ba59960901a92bca354a08b69:4889813d4044b461f1a52b5d09d58f6b*/
+(function (a) {
+"use strict";
+function b(k) { return Array.isArray(k) ? k : []; }
+function c(k, l) { return typeof k === "number" && isFinite(k) ? k.toFixed(l == null ? 2 : l).replace(".", ",") : "-"; }
+var d = { duas: "Duas direções", uma: "Uma direção", balanco: "Balanço", pendente: "Sem apoio" };
+var e = { "A+x": "Embaixo, no vão menor", "A+y": "Embaixo, no vão maior", "A-x": "Em cima, na parede do balanço", "A-y": "Distribuição da negativa", "A+x-anticolapso": "Embaixo, no balanço", "A-x1": "Em cima, 1º apoio do vão menor", "A-x2": "Em cima, 2º apoio do vão menor", "A-y1": "Em cima, 1º apoio do vão maior", "A-y2": "Em cima, 2º apoio do vão maior" };
+function f(k) { return String(k || "").replace(/((?:Tabela|Figura|NBR \d+) )?\d+(?:\.\d+)+/g, function (l, m) { return m || l.split(".").length > 2 ? l : l.replace(".", ","); }); }
+function g(k) { return String(k || "").replace(/A[+-][xy][12]?(-anticolapso)?/g, function (l) { return (e[l] || l).toLowerCase(); }); }
+function h(k) {
+var l = []; b(k && k.pavs).forEach(function (m) {
+m.paineis.forEach(function (n) {
+var o = n.r, p = n.x === "u" ? n.du : n.dv, q = n.x === "u" ? n.dv : n.du, r = { pav: m.nome, i: m.i, nome: n.nome, tipo: n.vigota && n.classe !== "pendente" ? "Vigotas" : d[n.classe] || n.classe, vao: c(p) + " x " + c(q), h: n.h * 100, armacao: "", uso: null, governa: "", ok: !!n.atende, motivo: "", sugere: n.hSugerido || null };
+if (n.vigota) r.armacao = n.serie ? n.serie.nome : ""; else b(n.det && n.det.posicoes).forEach(function (s) { if (s.tipo === "positiva" || s.tipo === "negativa-balanco") r.armacao += (r.armacao ? " / " : "") + "ø" + c(s.phi, s.phi % 1 ? 1 : 0) + " c/" + c(s.s, s.s % 1 ? 1 : 0); });
+if (o && o.ok) { r.uso = o.aproveitamento; r.governa = g(o.governa); } if (!r.ok) r.motivo = n.classe === "pendente" ? n.motivo : n.falha ? g(n.falha) : "não fechou"; l.push(r);
+});
+}); return l;
+}
+function i(k, l) {
+if (!k || !k.ok) return ""; var m = ["<h2>7.2 Laje de concreto</h2>"], n = k.opcoes, o = l.f, p = l.esc, q = h(k), r = q.filter(function (z) { return !z.ok; }), s = null, t = [];
+k.pavs.forEach(function (z) { z.paineis.forEach(function (A) { if (A.r && A.r.ok) { t.push({ P: z, p: A }); if (!s || A.r.aproveitamento > s.p.r.aproveitamento) s = { P: z, p: A }; } }); });
+if (r.length) m.push('<div class="er"><b>Laje a resolver.</b><ul>' + r.map(function (z) { return "<li>" + p(z.pav + ", " + z.nome + ": " + z.motivo + "." + (z.sugere ? " Passa com " + z.sugere + " cm." : "")) + "</li>"; }).join("") + "</ul></div>");
+if (t.length) {
+var u = t[0].p.r.entrada; m.push("<p>Laje maciça, concreto de f<sub>ck</sub> " + o(n.fck, 0) + " MPa, aço CA-50, classe de agressividade " + ["", "I", "II", "III", "IV"][n.caa] + ", cobrimento de " + o(u.cobrimentoPos, 1) + " cm. Cada painel vai de parede a parede. " + (n.continua ? "A borda só foi considerada engastada onde a laje continua com a vizinha em pelo menos 2/3 do lado." : "Todas as bordas foram consideradas apoiadas, sem continuidade, com a armadura mínima em cima.") + " Momentos pelas tabelas de Bares nas lajes em duas direções. No encontro de duas lajes não há compensação de momentos: a armadura é a da maior das duas (NBR 6118, 14.7.6.2).</p>");
+}
+m.push(l.tab(["Pavimento", "Laje", "Tipo", "Vãos (m)", "Altura (cm)", "Armação principal", "Uso", "O que manda", "Resultado"], q.map(function (z) { return [p(z.pav), p(z.nome), p(z.tipo), p(z.vao), o(z.h, 0), p(z.armacao || "-"), z.uso == null ? "-" : o(z.uso * 100, 0) + "%", p(z.governa || "-"), z.ok ? "passa" : '<span class="ph">não passa</span>']; }), [4, 6]));
+if (t.some(function (z) { return z.p.sacada; })) m.push("<p>Balanço de piso calculado como sacada: " + o(t.filter(function (z) { return z.p.sacada; })[0].p.q, 1) + " kN/m² de uso (NBR 6120:2019, Tabela 10) e " + o(n.parapeito, 1) + " kN/m na borda do guarda-corpo.</p>");
+if (t.length) {
+m.push("<h3>Armadura de cada painel, por metro de laje</h3>" + l.tab(["Laje", "Onde", "M<sub>d</sub> (kN·m/m)", "A<sub>s</sub> da conta (cm²/m)", "A<sub>s</sub> mínima (cm²/m)", "Barras", "A<sub>s</sub> colocada (cm²/m)"], [].concat.apply([], t.map(function (z) {
+return z.p.r.armaduras.filter(function (A) { return A.barras && A.barras.ok; }).map(function (A) { return [p(z.P.nome + ", " + z.p.nome), p(e[A.id] || A.nome || A.id), o((A.Md || 0) / 100, 2), o(A.AsCalc || 0, 2), o(A.AsMin, 2), "ø" + c(A.barras.phi, A.barras.phi % 1 ? 1 : 0) + " c/" + c(A.barras.s, A.barras.s % 1 ? 1 : 0), o(A.barras.AsEf, 2)]; }); })), [2, 3, 4, 6]));
+m.push("<h3>Flecha, cortante e fissura</h3>" + l.tab(["Laje", "Carga permanente e variável (kN/m²)", "Flecha final / limite (mm)", "Cortante V<sub>Sd</sub> / V<sub>Rd1</sub> (kN/m)", "Fissura w<sub>k</sub> / limite (mm)"], t.map(function (z) { var A = z.p.r, B = A.fissuracao || {}; return [p(z.P.nome + ", " + z.p.nome), o(A.cargas.g, 2) + " e " + o(A.cargas.q, 2), o(A.flecha.at * 10, 1) + " / " + o(A.flecha.limite * 10, 1), o(A.cortante.Vsd, 1) + " / " + o(A.cortante.Vrd1, 1), (B.wk ? o(B.wk, 2) : "sem fissura") + " / " + o(B.limite, 1)]; }), [1, 2, 3, 4]));
+var v = s.p.r, w = /A[+-][xy][12]?/.exec(v.governa || ""), x = (w ? w[0] : v.armaduras[0].id) + "."; m.push("<h3>A conta aberta da laje mais solicitada: " + p(s.P.nome + ", " + s.p.nome) + "</h3>" + l.tab(["Passo", "Conta", "Valor", "Base"], v.passos.filter(function (z) { return (/^(ln|bs|mu|M|vs|fh)\./.test(z.id) || z.id.indexOf(x) === 0) && z.id !== "bs.tipo" && isFinite(z.valor); }).map(function (z) { return [p(f(z.nome)), p(f(z.formula)), o(z.valor, Math.abs(z.valor) < 0.1 ? 4 : Math.abs(z.valor) > 1000 ? 0 : 2) + (z.unidade && z.unidade !== "-" ? " " + p(z.unidade) : ""), p(z.item)]; }), [2]));
+}
+var y = []; k.pavs.forEach(function (z) { z.paineis.forEach(function (A) { if (A.vigota && A.serie) y.push([p(z.nome), p(A.nome), o(A.vao, 2), p(A.serie.nome), o(A.serie.h, 0), o(A.serie.intereixo, 0), String(A.nVig), p(A.serie.fonte)]); }); });
+if (y.length) m.push("<h3>Vigotas</h3>" + l.tab(["Pavimento", "Laje", "Vão (m)", "Série", "Altura (cm)", "Entre eixos (cm)", "Vigotas", "Catálogo"], y, [2, 4, 5, 6]) + "<p>A série é a do catálogo que vence o vão com a carga daqui. O reforço, a malha da capa e o escoramento seguem o projeto do fabricante da laje.</p>");
+m.push("<p>Não verificado na laje: armadura de canto (momentos volventes), carga concentrada, vibração, furo de instalação aberto depois e escoramento.</p>"); if (b(k.avisos).length) m.push('<div class="av"><ul>' + k.avisos.map(function (z) { return "<li>" + p(z) + "</li>"; }).join("") + "</ul></div>"); return m.join("\n");
+}
+var j = { html: i, linhas: h };
+a.AlvLajeMem = j;
+if (typeof module !== "undefined" && module.exports) module.exports = j;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

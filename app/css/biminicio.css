@@ -1,11 +1,4 @@
-/* =====================================================================
- * biminicio.css — a TELA INICIAL do NativBIM (26/12/2026, pedidos 164, 174 e 175). Lógica em js/biminicio.js, js/bimmundo.js, js/bimradar.js e js/bimprojetosui.js.
- * ⚠ vale também no "Estilo clássico" (.bim-pele-revit): sem estas regras a tela inicial desmonta lá.
- * ⚠ O prefixo repetido vence o css/visual.css e o css/bim-fino.css, que pintam os `.bp-*` com 4 repetições (ver o cabeçalho do bim-fino).
- * Aqui fica a forma e o tema ESCURO (marinho); o tema claro, que é o padrão, pinta por cima no css/biminicio-claro.css. A tela redefine aqui
- * dentro os tokens --rv-* do tema: tudo o que mora nela (recentes, cartões, botões) escurece junto, sem regra dobrada.
- * ===================================================================== */
-
+/*RA:734676d8abb5b3ad0e8da54f608cf6cd:656de8bc818a50530566ffa0ae2bb5b7*/
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bp-inicio { display: block; padding: 0; background: #071426; color: #eaf1fa; color-scheme: dark; scrollbar-color: #35527a #071426;
   --rv-painel-bg: #0e2140; --rv-painel-tx: #f3f7fc; --rv-tela: #0e2140; --rv-tela-2: #071426; --rv-painel-cab: #14294b; --rv-linha: #1c3557; --rv-linha-forte: #2f4e78; --rv-campo: #6e8bb3; --rv-hover: #17335c; --rv-ativo: #1d4274; --rv-foco: #7db8ff; --rv-tx-fraco: #a9bdd8; --rv-tx-off: #7f97b8; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao { width: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; container: bitela / inline-size; }
@@ -13,8 +6,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao h3 { margin: 
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao a { color: #8ec3ff; text-decoration: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao a:hover { text-decoration: underline; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao a:focus-visible, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao button:focus-visible, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-trilho:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
-
-/* a barra de cima fica sempre à vista */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-topo { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; min-height: 54px; padding: 7px max(28px, calc((100% - 1704px) / 2)); background: #071426; border-bottom: 1px solid #16304f; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-topo .bp-cab { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; margin: 0; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-topo .bp-cab h2 { margin: 0; font-weight: 650; color: #fff; }
@@ -24,12 +15,9 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-ano { font-weight: 6
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-nav { display: flex; gap: 2px; flex-wrap: wrap; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-ir { appearance: none; font: inherit; font-size: 13.5px; padding: 7px 11px; min-height: 34px; color: #c6d6ea; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-ir:hover { color: #fff; background: #17335c; }
-
-/* o palco: atrás dele, a parede de projetos em perspectiva */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-hero { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 24px; padding: 0 max(28px, calc((100% - 1704px) / 2)) 74px; background: #071426; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-mural { position: absolute; inset: -300px -460px; background: url("../img/inicio/mural.webp") center / 1500px auto; opacity: .34; transform: rotate(-8deg); animation: bi-deriva 70s ease-in-out infinite alternate; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-hero::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(46% 72% at 28% 46%, rgba(20, 66, 122, .82), rgba(9, 28, 56, .62) 60%, rgba(7, 20, 38, .3) 100%), linear-gradient(180deg, rgba(7, 20, 38, .5) 0%, rgba(7, 20, 38, .12) 30%, rgba(7, 20, 38, .75) 78%, #071426 100%); }
-/* só transform: a placa de vídeo desliza a camada pronta, sem repintar (esta tela fica aberta o dia inteiro) */
 @keyframes bi-deriva { from { transform: rotate(-8deg) translate(0, 0); } to { transform: rotate(-8deg) translate(-250px, -110px); } }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-palco { position: relative; z-index: 2; height: clamp(340px, 50vh, 540px); color: #fff; --bi-abre: 0; container: bipalco / inline-size; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
@@ -64,13 +52,10 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-regua u { position: 
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-pz-bt, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cta { appearance: none; font: inherit; font-size: 14px; font-weight: 600; min-height: 40px; padding: 8px 16px; color: #071426; background: #ffd528; border: 0; border-radius: 7px; cursor: pointer; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-pz-bt { width: 100%; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-pz-bt:hover, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cta:hover { background: #ffe26b; }
-
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-miolo { position: relative; z-index: 3; display: flex; flex-direction: column; gap: 40px; max-width: 1760px; margin: -58px auto 0; padding: 0 28px 40px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-miolo > :empty { display: none; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-sec { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; min-width: 0; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-sec h3 { margin: 0 0 12px; font-size: 20px; font-weight: 650; }
-
-/* abrir e começar */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-acoes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-acoes .bp-bt { border-radius: 9px; padding: 13px 15px; background: #11284b; border: 1px solid #2f4e78; color: #f3f7fc; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-acoes .bp-bt b { font-size: 14.5px; font-weight: 600; align-items: flex-start; line-height: 1.25; }
@@ -82,8 +67,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-acoes .bp
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-mini { background: #14294b; color: #eaf1fa; border-color: #35527a; border-radius: 6px; font-weight: 500; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-mini:hover { background: #1f416f; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-mini-pri { background: #1d4274; border-color: #5b9dff; font-weight: 600; }
-
-/* recentes: cartões lado a lado, a foto isométrica manda */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 40px 28px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq [data-bp-recentes] { grid-column: 1 / -1; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-tab { display: block; }
@@ -92,7 +75,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-tab tr { dis
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-tab td { display: block; padding: 0; border: 0; font-size: 12.5px; color: #a9bdd8; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-tab .bi-td-foto { margin-bottom: 7px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-foto-bt { appearance: none; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 8px; background: linear-gradient(160deg, #1b3d6c, #0f2444); color: #7fa6d6; cursor: pointer; }
-/* a foto nasce em fundo branco e a parede do sistema também é branca: o "multiplicar" deixa o fundo azulado aparecer atrás do modelo */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-foto-bt:has(img) { background: linear-gradient(180deg, #a9c6e8, #e2edf9); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-foto-bt img { width: 100%; height: 100%; object-fit: cover; display: block; mix-blend-mode: multiply; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-foto-bt:hover { border-color: #fff; }
@@ -112,8 +94,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-exemplo { pa
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-exemplo-linha { flex-direction: column; align-items: flex-start; gap: 16px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-exemplo-linha .bp-ex { flex: none; min-width: 0; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-esq .bp-exemplo-linha .bp-mini { align-self: flex-start; min-height: 36px; padding: 6px 14px; font-size: 13px; }
-
-/* os templates: a imagem diz a disciplina antes do nome */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl-grade { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl { padding: 0 0 4px; gap: 1px; border: 0; border-radius: 9px; background: transparent; color: #f3f7fc; text-align: left; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl img { width: 100%; height: auto; aspect-ratio: 5 / 3; object-fit: cover; display: block; margin-bottom: 8px; border-radius: 8px; outline: 2px solid transparent; }
@@ -121,8 +101,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl:hover
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl:hover img { outline-color: #fff; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl b { font-size: 16px; font-weight: 650; line-height: 1.25; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-tpl span { font-size: 13px; line-height: 1.35; color: #b6c8df; }
-
-/* o dado em destaque, com o recorte da matéria */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px; align-items: center; padding: 34px 36px; border-radius: 12px; background: #ffd528; color: #0a1d39; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest-t > b { display: block; font-size: clamp(46px, 5.2cqw, 88px); line-height: .95; font-weight: 750; letter-spacing: -.02em; color: #0a1d39; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest h3 { margin: 10px 0 10px; font-size: 23px; color: #0a1d39; }
@@ -134,8 +112,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest figure button {
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest img { display: block; width: 100%; height: auto; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest figcaption { margin-top: 10px; font-size: 13px; color: #22344f; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-dest a { color: #0a1d39; font-weight: 600; text-decoration: underline; }
-
-/* o globo */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-mundo-s { container: bimundo / inline-size; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-mundo-s header p, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-lei-cab p, html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-prat header p { margin: 5px 0 0; max-width: 78ch; font-size: 14px; line-height: 1.5; color: #b6c8df; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bm { position: relative; height: clamp(520px, 72vh, 700px); margin-top: 14px; border-radius: 12px; overflow: hidden; background: radial-gradient(60% 80% at 44% 50%, #0d2a52, #061225 78%); }
@@ -167,8 +143,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bm-ficha .bm-f-fontes {
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bm-zoom { position: absolute; left: calc(44.5% - 36px); bottom: 14px; display: flex; gap: 6px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bm-zoom button { appearance: none; font: inherit; font-size: 18px; line-height: 1; width: 36px; height: 34px; color: #eaf1fa; background: rgba(10, 29, 57, .88); border: 1px solid #35527a; border-radius: 6px; cursor: pointer; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bm-zoom button:hover { background: #1f416f; }
-
-/* o que a lei pede */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-lei-cab { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px 28px; flex-wrap: wrap; margin-bottom: 18px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-lei-cab > div { flex: 1 1 520px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-links { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
@@ -190,8 +164,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-numeros { display: g
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-num b { font-size: 32px; line-height: 1.1; font-weight: 700; color: #fff; white-space: nowrap; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-num p { margin: 6px 0 6px; font-size: 13.5px; line-height: 1.45; color: #cbdaec; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-num a { font-size: 12.5px; line-height: 1.35; display: inline-block; }
-
-/* as prateleiras */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit [data-bi-vao="leituras"] { display: grid; gap: 34px; grid-template-columns: minmax(0, 1fr); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-prat header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 12px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-setas { display: flex; gap: 6px; }
@@ -210,8 +182,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-c-f { font-size: 12.
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-c-not i { margin-top: auto; padding-top: 4px; font-style: normal; font-size: 12.5px; color: #a9bdd8; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-c-tend a { margin-top: auto; padding-top: 4px; font-size: 12.5px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-c-blog img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 8px; margin-bottom: 3px; }
-
-/* eventos e novidades */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-par { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 36px; align-items: start; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-par h3 { margin-bottom: 14px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-ev-l { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; }
@@ -227,8 +197,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-novo li { display: g
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-novo i { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: #e9f0f9; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-novo b { display: block; font-size: 14px; font-weight: 600; color: #fff; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-novo div span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: #b6c8df; }
-
-/* a meta e os sistemas da casa */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-meta { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 36px; align-items: center; padding: 34px 36px; border-radius: 12px; background: #124a30; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-meta h3 { font-size: 26px; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-meta p { margin: 10px 0; font-size: 17px; line-height: 1.45; color: #eafaf0; }
@@ -242,8 +210,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-casa-c i { margin-to
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao [data-bp-modelos] { padding-top: 22px; border-top: 1px solid #1c3557; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-lista { color: #dbe7f5; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-cartao .bp-rodape { font-size: 12.5px; }
-
-/* o leitor: papel claro por cima da tela, porque é para ler */
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-leitor { position: fixed; z-index: 400; display: flex; justify-content: center; background: rgba(3, 10, 22, .74); }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-folha { display: flex; flex-direction: column; width: min(860px, 100%); height: 100%; background: #fff; color: #14233a; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-larga { width: min(1320px, 100%); }
@@ -264,8 +230,6 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-corpo article .bi-
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-corpo iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-espera { position: absolute; left: 0; right: 0; top: 40%; margin: 0; text-align: center; font-size: 14px; color: #5a6b84; }
 html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-pronto .bi-l-espera { display: none; }
-
-/* a largura que manda é a da tela inicial, não a da janela: com os painéis laterais abertos ("Estilo clássico") a janela é larga e ela é estreita */
 @container bitela (max-width: 1240px) {
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-hero { grid-template-columns: minmax(0, 1fr) 236px; padding: 0 20px 74px; }
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-prazo { padding: 15px 16px; }
@@ -314,5 +278,4 @@ html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-l-pronto .bi-l-esper
   html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-aba span { display: none; }
 }
 @container bitela (max-width: 1000px) { html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-palco { height: 560px; } }
-/* ⚠ o efeito roda para todos (o Windows com animações desligadas apagava a tela inteira); quem pede menos movimento só o vê mais devagar */
 @media (prefers-reduced-motion: reduce) { html .bim-revit.bim-revit.bim-revit.bim-revit.bim-revit .bi-mural { animation-duration: 220s; } }

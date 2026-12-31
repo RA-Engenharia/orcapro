@@ -1,226 +1,145 @@
-/* =====================================================================
- * resumocliente.js — O AVISO SEMANAL PARA O CLIENTE
- *
- * O Portal só existe se o cliente lembrar de abrir. Um recado semanal
- * ("sua obra andou 4,2% esta semana, 3 diários, 12 fotos") transforma um site
- * que ele esquece num canal que ele acompanha.
- *
- * ------------------------------------------------------------------
- * ⚠ ESTE MÓDULO NASCE COM MEDO, E O MEDO TEM NOME.
- *
- * O canal de avisos deste sistema já disparou **cerca de 5.500 mensagens
- * repetidas** — 1.509 delas sobre o MESMO pedido — porque não havia trava de
- * idempotência: cada passagem do laço reenviava tudo o que continuava
- * "pendente". Ninguém percebeu por semanas; quem recebeu foi o dono.
- *
- * Por isso, aqui, TRÊS regras que não podem cair:
- *
- * 1) A TRAVA VEM ANTES DA PRIMEIRA LINHA DE ENVIO. `podeEnviar()` é
- *    consultado antes de compor a mensagem, não depois. Quem chamar este
- *    módulo e ignorar o `pode:false` está reintroduzindo o defeito.
- *
- * 2) A CHAVE É DETERMINÍSTICA E GROSSA: obra + semana (a segunda-feira). Duas
- *    tentativas na mesma semana, para a mesma obra, são o MESMO aviso — não
- *    importa se o app reiniciou, se o usuário clicou duas vezes ou se a
- *    sincronização trouxe o registro de outro aparelho.
- *
- * 3) MARCA-SE A TENTATIVA, NÃO O SUCESSO. Se o envio falhar no meio, o
- *    registro fica como `tentado` e a semana continua travada até alguém
- *    liberar de propósito (`liberar()`). É deliberado: o custo de um aviso
- *    que não chegou é o cliente não ler uma vez; o custo de reenviar em laço
- *    é o que já aconteceu.
- *
- * Módulo PURO — não envia nada, não toca em rede, não toca em Store. Devolve
- * texto e veredito; quem envia e quem grava é quem chama.
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  /* ⚠ RÉPLICA FIEL DE `Util.parseNum` (js/util.js). Este módulo é puro — o
-     gate o roda em Node, onde `Util` não existe — então a regra vem copiada.
-     ⚠ E CÓPIA APODRECE CALADA: as duas versões curtas que existiam neste
-     projeto erram em direções OPOSTAS, e as duas já moveram dinheiro:
-     `replace(/\./g,"")` lê "1234.56" como 123456 (×100); tratar o ponto só
-     quando há vírgula lê "1.850.000" como 1,85 (÷1.000.000).
-     A paridade com o `Util.parseNum` real é cobrada em tools/test-numbr.js. */
-  function num(v) {
-    if (typeof v === "number") return isFinite(v) ? v : 0;
-    if (v == null) return 0;
-    var s = String(v).trim();
-    if (!s) return 0;
-    s = s.replace(/[^0-9.,\-]/g, "");
-    if (!s) return 0;
-    var temV = s.indexOf(",") > -1, temP = s.indexOf(".") > -1;
-    if (temV && temP) {
-      if (s.lastIndexOf(",") > s.lastIndexOf(".")) s = s.replace(/\./g, "").replace(",", ".");
-      else s = s.replace(/,/g, "");
-    } else if (temV) {
-      s = (s.match(/,/g) || []).length > 1 ? s.replace(/,/g, "") : s.replace(",", ".");
-    } else if (temP && (s.match(/\./g) || []).length > 1) {
-      if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
-      else { var iP = s.lastIndexOf("."); s = s.slice(0, iP).replace(/\./g, "") + "." + s.slice(iP + 1); }
-    } else if (temP && /^-?\d{1,3}(\.\d{3})+$/.test(s) && !/^-?0\./.test(s)) {
-      s = s.replace(/\./g, "");
-    }
-    var n = parseFloat(s);
-    return isFinite(n) ? n : 0;
-  }
-  function texto(s) { return String(s == null ? "" : s).trim(); }
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
-  function br(n, dec) {
-    var d = dec === undefined ? 1 : dec;
-    var x = Math.round(num(n) * Math.pow(10, d)) / Math.pow(10, d);
-    return String(x).replace(".", ",");
-  }
-  function dataBR(iso) {
-    var p = String(iso || "").slice(0, 10).split("-");
-    return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : "";
-  }
-  /* a semana é a SEGUNDA-FEIRA — a mesma chave do Last Planner e do
-     Fisico.serie. Três numerações de semana no mesmo produto fariam o aviso
-     do cliente discordar do relatório que ele abriria em seguida. */
-  function segundaDe(iso) {
-    var p = String(iso || "").slice(0, 10).split("-");
-    if (p.length !== 3) return "";
-    var d = new Date(+p[0], (+p[1]) - 1, +p[2]);
-    if (!isFinite(d.getTime())) return "";
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
-  }
-  function maisDias(iso, n) {
-    var p = String(iso || "").slice(0, 10).split("-");
-    if (p.length !== 3) return "";
-    var d = new Date(+p[0], (+p[1]) - 1, +p[2]);
-    d.setDate(d.getDate() + n);
-    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
-  }
-
-  /* -------------------------------------------------------------------
-   * A CHAVE DE IDEMPOTÊNCIA. Grossa de propósito.
-   * ----------------------------------------------------------------- */
-  function chaveAviso(obraId, dataRef) {
-    var seg = segundaDe(dataRef);
-    if (!texto(obraId) || !seg) return "";
-    return "sem|" + texto(obraId) + "|" + seg;
-  }
-
-  /* -------------------------------------------------------------------
-   * A TRAVA. Consultar ANTES de compor e de enviar.
-   *
-   * `registro` é o que ficou guardado da última vez daquela chave:
-   *   { chave, em, canal, estado: "enviado" | "tentado" }
-   * ----------------------------------------------------------------- */
-  function podeEnviar(registro, opc) {
-    var o = opc || {};
-    if (!registro) return { pode: true, motivo: "" };
-    if (o.forcar === true) return { pode: true, motivo: "liberado-manualmente", jaEm: registro.em || "" };
-    if (registro.estado === "enviado") {
-      return { pode: false, motivo: "ja-enviado", jaEm: registro.em || "",
-               explicacao: "O aviso desta semana para esta obra já foi enviado em " + (dataBR(registro.em) || "data desconhecida") + "." };
-    }
-    if (registro.estado === "tentado") {
-      return { pode: false, motivo: "tentativa-anterior", jaEm: registro.em || "",
-               explicacao: "Houve uma tentativa de envio em " + (dataBR(registro.em) || "data desconhecida") +
-                 " que não confirmou. Confira se o cliente recebeu antes de mandar de novo — reenviar em laço é o defeito que já mandou milhares de mensagens repetidas aqui." };
-    }
-    return { pode: true, motivo: "" };
-  }
-
-  /* marca a TENTATIVA. Quem chama grava o retorno ANTES de disparar. */
-  function marcarTentativa(chave, quando, canal) {
-    return { chave: chave, em: quando || "", canal: texto(canal), estado: "tentado" };
-  }
-  function marcarEnviado(reg, quando) {
-    var r = reg || {};
-    return { chave: r.chave || "", em: quando || r.em || "", canal: r.canal || "", estado: "enviado" };
-  }
-
-  /* -------------------------------------------------------------------
-   * O CONTEÚDO. `d` traz o que o app já sabe:
-   *   { obra, cliente, semana (ISO da segunda), pctAntes, pctDepois,
-   *     diarios, fotos, servicos:[{descricao,qtd,unidade}], ocorrencias,
-   *     paralisacoes, proximaMedicao, link, previsao }
-   * ----------------------------------------------------------------- */
-  function resumo(d) {
-    d = d || {};
-    var seg = segundaDe(d.semana) || texto(d.semana);
-    var fim = maisDias(seg, 6);
-    var avanco = num(d.pctDepois) - num(d.pctAntes);
-    var linhas = [];
-
-    linhas.push("*" + (texto(d.obra) || "Sua obra") + "*");
-    linhas.push("Resumo de " + dataBR(seg) + " a " + dataBR(fim));
-    linhas.push("");
-
-    /* ⚠ AVANÇO ZERO É NOTÍCIA, e tem de ser dito sem rodeio. Uma semana sem
-       produção com um texto animado ("seguimos trabalhando!") é o tipo de
-       mensagem que faz o cliente parar de acreditar em todas as outras. */
-    if (avanco > 0.05) {
-      linhas.push("📈 A obra avançou *" + br(avanco, 1) + "%* nesta semana.");
-      linhas.push("Total concluído: *" + br(d.pctDepois, 1) + "%* do previsto.");
-    } else if (num(d.diarios) > 0) {
-      linhas.push("📋 Esta semana não houve avanço medido em serviços com quantidade prevista.");
-      linhas.push("Total concluído segue em *" + br(d.pctDepois, 1) + "%* do previsto.");
-    } else {
-      linhas.push("📋 Nenhum diário foi registrado nesta semana.");
-    }
-    linhas.push("");
-
-    var partes = [];
-    if (num(d.diarios)) partes.push(num(d.diarios) + " diário(s) publicado(s)");
-    if (num(d.fotos)) partes.push(num(d.fotos) + " foto(s)");
-    if (partes.length) { linhas.push("🗂️ " + partes.join(" · ")); linhas.push(""); }
-
-    var sv = (d.servicos || []).slice(0, 5);
-    if (sv.length) {
-      linhas.push("*O que foi executado:*");
-      sv.forEach(function (s) {
-        linhas.push("• " + texto(s.descricao) + (num(s.qtd) ? " — " + br(s.qtd, 2) + " " + texto(s.unidade) : ""));
-      });
-      if ((d.servicos || []).length > sv.length) {
-        linhas.push("• …e mais " + ((d.servicos || []).length - sv.length) + " serviço(s) — veja no portal.");
-      }
-      linhas.push("");
-    }
-
-    /* o que deu errado vai JUNTO. Aviso que só conta a parte boa é
-       propaganda, e o cliente descobre a parte ruim depois — pior. */
-    if (num(d.paralisacoes)) {
-      linhas.push("⛔ " + num(d.paralisacoes) + " dia(s) com serviço paralisado.");
-    }
-    if (num(d.ocorrencias)) {
-      linhas.push("⚠️ " + num(d.ocorrencias) + " ocorrência(s) registrada(s) — detalhes no diário.");
-    }
-    if (num(d.paralisacoes) || num(d.ocorrencias)) linhas.push("");
-
-    if (d.previsao && d.previsao.ok && d.previsao.dataProvavel) {
-      linhas.push("🎯 Projeção de término: *" + dataBR(d.previsao.dataProvavel) + "*" +
-        (d.previsao.situacao === "atrasada" ? " (acima do prazo contratado)" : "") + ".");
-      linhas.push("_Projeção pelo ritmo atual, não é compromisso de prazo._");
-      linhas.push("");
-    }
-
-    if (texto(d.link)) {
-      linhas.push("👉 Acompanhe tudo no portal:");
-      linhas.push(texto(d.link));
-    }
-
-    return {
-      chave: chaveAviso(d.obraId, seg),
-      semana: seg, semanaFim: fim,
-      avanco: Math.round(avanco * 10) / 10,
-      texto: linhas.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
-      /* `vazio` diz a quem chama que não há o que contar: mandar um aviso
-         "nada aconteceu" toda semana treina o cliente a ignorar o canal */
-      vazio: !num(d.diarios) && avanco <= 0.05 && !num(d.ocorrencias) && !num(d.paralisacoes)
-    };
-  }
-
-  var ResumoCliente = {
-    chaveAviso: chaveAviso, podeEnviar: podeEnviar,
-    marcarTentativa: marcarTentativa, marcarEnviado: marcarEnviado,
-    segundaDe: segundaDe, resumo: resumo
-  };
-  global.ResumoCliente = ResumoCliente;
-  if (typeof module !== "undefined" && module.exports) module.exports = ResumoCliente;
+/*RA:7f40b5e02abfc71884acfa2e60f54d47:44a8aca2c2e8e427e8cab5b38ad55e11*/
+(function (a) {
+"use strict";
+function b(o) {
+if (typeof o === "number") return isFinite(o) ? o : 0;
+if (o == null) return 0;
+var p = String(o).trim();
+if (!p) return 0;
+p = p.replace(/[^0-9.,\-]/g, "");
+if (!p) return 0;
+var q = p.indexOf(",") > -1, r = p.indexOf(".") > -1;
+if (q && r) {
+if (p.lastIndexOf(",") > p.lastIndexOf(".")) p = p.replace(/\./g, "").replace(",", ".");
+else p = p.replace(/,/g, "");
+} else if (q) {
+p = (p.match(/,/g) || []).length > 1 ? p.replace(/,/g, "") : p.replace(",", ".");
+} else if (r && (p.match(/\./g) || []).length > 1) {
+if (/^-?\d{1,3}(\.\d{3})+$/.test(p)) p = p.replace(/\./g, "");
+else { var s = p.lastIndexOf("."); p = p.slice(0, s).replace(/\./g, "") + "." + p.slice(s + 1); }
+} else if (r && /^-?\d{1,3}(\.\d{3})+$/.test(p) && !/^-?0\./.test(p)) {
+p = p.replace(/\./g, "");
+}
+var t = parseFloat(p);
+return isFinite(t) ? t : 0;
+}
+function c(o) { return String(o == null ? "" : o).trim(); }
+function d(o) { return (o < 10 ? "0" : "") + o; }
+function e(o, p) {
+var q = p === undefined ? 1 : p;
+var r = Math.round(b(o) * Math.pow(10, q)) / Math.pow(10, q);
+return String(r).replace(".", ",");
+}
+function f(o) {
+var p = String(o || "").slice(0, 10).split("-");
+return p.length === 3 ? p[2] + "/" + p[1] + "/" + p[0] : "";
+}
+function g(o) {
+var p = String(o || "").slice(0, 10).split("-");
+if (p.length !== 3) return "";
+var q = new Date(+p[0], (+p[1]) - 1, +p[2]);
+if (!isFinite(q.getTime())) return "";
+q.setDate(q.getDate() - ((q.getDay() + 6) % 7));
+return q.getFullYear() + "-" + d(q.getMonth() + 1) + "-" + d(q.getDate());
+}
+function h(o, p) {
+var q = String(o || "").slice(0, 10).split("-");
+if (q.length !== 3) return "";
+var r = new Date(+q[0], (+q[1]) - 1, +q[2]);
+r.setDate(r.getDate() + p);
+return r.getFullYear() + "-" + d(r.getMonth() + 1) + "-" + d(r.getDate());
+}
+function i(o, p) {
+var q = g(p);
+if (!c(o) || !q) return "";
+return "sem|" + c(o) + "|" + q;
+}
+function j(o, p) {
+var q = p || {};
+if (!o) return { pode: true, motivo: "" };
+if (q.forcar === true) return { pode: true, motivo: "liberado-manualmente", jaEm: o.em || "" };
+if (o.estado === "enviado") {
+return { pode: false, motivo: "ja-enviado", jaEm: o.em || "",
+explicacao: "O aviso desta semana para esta obra já foi enviado em " + (f(o.em) || "data desconhecida") + "." };
+}
+if (o.estado === "tentado") {
+return { pode: false, motivo: "tentativa-anterior", jaEm: o.em || "",
+explicacao: "Houve uma tentativa de envio em " + (f(o.em) || "data desconhecida") +
+" que não confirmou. Confira se o cliente recebeu antes de mandar de novo — reenviar em laço é o defeito que já mandou milhares de mensagens repetidas aqui." };
+}
+return { pode: true, motivo: "" };
+}
+function k(o, p, q) {
+return { chave: o, em: p || "", canal: c(q), estado: "tentado" };
+}
+function l(o, p) {
+var q = o || {};
+return { chave: q.chave || "", em: p || q.em || "", canal: q.canal || "", estado: "enviado" };
+}
+function m(o) {
+o = o || {};
+var p = g(o.semana) || c(o.semana);
+var q = h(p, 6);
+var r = b(o.pctDepois) - b(o.pctAntes);
+var s = [];
+s.push("*" + (c(o.obra) || "Sua obra") + "*");
+s.push("Resumo de " + f(p) + " a " + f(q));
+s.push("");
+if (r > 0.05) {
+s.push("📈 A obra avançou *" + e(r, 1) + "%* nesta semana.");
+s.push("Total concluído: *" + e(o.pctDepois, 1) + "%* do previsto.");
+} else if (b(o.diarios) > 0) {
+s.push("📋 Esta semana não houve avanço medido em serviços com quantidade prevista.");
+s.push("Total concluído segue em *" + e(o.pctDepois, 1) + "%* do previsto.");
+} else {
+s.push("📋 Nenhum diário foi registrado nesta semana.");
+}
+s.push("");
+var t = [];
+if (b(o.diarios)) t.push(b(o.diarios) + " diário(s) publicado(s)");
+if (b(o.fotos)) t.push(b(o.fotos) + " foto(s)");
+if (t.length) { s.push("🗂️ " + t.join(" · ")); s.push(""); }
+var u = (o.servicos || []).slice(0, 5);
+if (u.length) {
+s.push("*O que foi executado:*");
+u.forEach(function (v) {
+s.push("• " + c(v.descricao) + (b(v.qtd) ? " — " + e(v.qtd, 2) + " " + c(v.unidade) : ""));
+});
+if ((o.servicos || []).length > u.length) {
+s.push("• …e mais " + ((o.servicos || []).length - u.length) + " serviço(s) — veja no portal.");
+}
+s.push("");
+}
+if (b(o.paralisacoes)) {
+s.push("⛔ " + b(o.paralisacoes) + " dia(s) com serviço paralisado.");
+}
+if (b(o.ocorrencias)) {
+s.push("⚠️ " + b(o.ocorrencias) + " ocorrência(s) registrada(s) — detalhes no diário.");
+}
+if (b(o.paralisacoes) || b(o.ocorrencias)) s.push("");
+if (o.previsao && o.previsao.ok && o.previsao.dataProvavel) {
+s.push("🎯 Projeção de término: *" + f(o.previsao.dataProvavel) + "*" +
+(o.previsao.situacao === "atrasada" ? " (acima do prazo contratado)" : "") + ".");
+s.push("_Projeção pelo ritmo atual, não é compromisso de prazo._");
+s.push("");
+}
+if (c(o.link)) {
+s.push("👉 Acompanhe tudo no portal:");
+s.push(c(o.link));
+}
+return {
+chave: i(o.obraId, p),
+semana: p, semanaFim: q,
+avanco: Math.round(r * 10) / 10,
+texto: s.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+vazio: !b(o.diarios) && r <= 0.05 && !b(o.ocorrencias) && !b(o.paralisacoes)
+};
+}
+var n = {
+chaveAviso: i, podeEnviar: j,
+marcarTentativa: k, marcarEnviado: l,
+segundaDe: g, resumo: m
+};
+a.ResumoCliente = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

@@ -1,481 +1,330 @@
-/* =====================================================================
- * bimcorescat.js — CORES POR CATEGORIA no BIM (motor PURO, ES5).
- *
- * Pedido do Rogério (14/10/2026): "uma opção em que cada elemento
- * estrutural tem uma cor, se eu quiser esse filtro: todos os PILARES uma cor,
- * todas as VIGAS outra, todos os elementos PARAMÉTRICOS (escada, guarda-corpo,
- * piso, plataforma, peças prontas) outra, PISO outra, e assim por sequência —
- * para ficar fácil identificar pelas cores. Depois eu posso também deixar
- * aqueles filtros que já tem hoje. Mas quando a gente está modelando esse tipo
- * de estrutura, geralmente usa esses parâmetros."
- *
- * É um modo de MODELAGEM, só de gráfico: não mexe em nada do modelo. Este
- * arquivo é o motor (testável em Node): as categorias e a paleta padrão RA
- * (definida AQUI, num lugar só), o classificador de peça, a escolha de cor por
- * usuário, o liga/desliga por vista, a legenda (contagem) e a transformação do
- * desenho 2D. Quem desenha é o js/bimcorescatui.js; quem pinta o 3D é o
- * js/bim.js (matBase) e o 2D, o js/bim2dui.js + js/desenho2d.js.
- *
- * QUEM MANDA, QUANDO OS DOIS ESTÃO LIGADOS (dito na legenda e na tela):
- *   · as cores por categoria SUBSTITUEM a cor (a do material no 3D; o
- *     preenchimento e o traço da categoria no 2D);
- *   · os filtros de visibilidade (V/G, conjuntos, isolar, 4D, fases)
- *     CONTINUAM ocultando — a cor não traz de volta o que eles escondem;
- *   · a pintura de conjunto, o 4D e a seleção ficam POR CIMA da cor (são
- *     realces explícitos);
- *   · a cor por sistema hidrossanitário é exclusiva: ligar uma desliga a outra.
- *
- * ⚠ A CATEGORIA É PELA FUNÇÃO DA PEÇA, NÃO PELO GERADOR QUE A CRIOU (decisão do
- *   Rogério, 14/10/2026: "mesmo sendo uma peça parametrizada, ela tem que ser
- *   separada por cores: o que for PILAR é a mesma cor de pilar, tudo que é PISO
- *   outra cor, tudo que é GUARDA-CORPO outra cor"). A primeira versão pintava o
- *   mezanino, a escada e o tanque inteiros de uma cor só ("Componentes
- *   paramétricos") e escondia justamente o que ele queria ver: o pilar do
- *   mezanino igual ao pilar do galpão. A ordem das regras é o contrato — o teste
- *   roda os geradores reais e cobra cada papel:
- *     1. Ligações — chapa de ligação, gusset, placa de base, parafuso, chumbador,
- *        solda (um parafuso é parafuso, onde estiver);
- *     2. Guarda-corpos — montante, travessa, corrimão, rodapé, gaiola da escada
- *        de marinheiro, cancela;
- *     3. Tanques — costado, fundo, teto, bocal, sela (o equipamento em si; o pilar,
- *        a viga e o contravento da torre do tanque seguem pela função);
- *     4. Pilares — pilar, coluna, pilarete (até o da rampa);
- *     5. Piso industrial — grade, chapa xadrez, chapa de piso (o DEGRAU não: é da escada);
- *     6. Escadas e rampas — degrau, patamar, rampa, escada de marinheiro e a
- *        longarina da escada (a "Longarina" avulsa só é da escada se a peça pronta é
- *        uma escada: a do skid e a do rack são vigas);
- *     7. Contraventamento — diagonal, contravento, tirante, mão-francesa;
- *     8. Vigas — viga, banzo, trilho, longarina, console, cabeceira, travessa de
- *        peça pronta; 9. Terças — terça, caibro, travessa de fechamento;
- *     10. o que sobrou de um gerador sem função reconhecida fica em "Componentes
- *        paramétricos" (nos geradores de hoje não sobra nada: o teste confere).
- *   Peça que não vem de gerador (IFC importado, desenho do editor) cai pela
- *   classe IFC e pelo nome, como antes.
- *
- * Teste: node tools/test-bimcorescat.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-
-  function txt(v) { return v == null ? "" : String(v); }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  function obj(v) { return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
-  /* sem acento, minúsculas, espaços únicos: o casamento por palavra é do texto digitado pelo projetista */
-  function norm(s) {
-    return txt(s).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i")
-      .replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
-  }
-  function ehHex(c) { return /^#[0-9a-fA-F]{6}$/.test(txt(c)); }
-
-  /* ------------------------------------------------------------------
-   * AS CATEGORIAS E A PALETA PADRÃO RA — o ÚNICO lugar onde as cores moram.
-   * Cada cor tem contraste ≥ 3:1 (gráfico, WCAG 1.4.11) com o papel branco do
-   * desenho 2D E com o papel escuro dele (#0b1526) — conferido no teste — e as
-   * 17 ficam separadas entre si (distância Lab ≥ 25, buscada por maximin: com
-   * a faixa de luminosidade que serve nos dois fundos sobra pouco espaço, e foi
-   * por isso que "Lajes" é verde-azulado, "Paredes" é oliva e "Escadas" é magenta).
-   * `ordem` é a da legenda: da estrutura principal para o resto.
-   * ------------------------------------------------------------------ */
-  var CATEGORIAS = [
-    { id: "pilares", nome: "Pilares", cor: "#D93A2B", dica: "Pilares de concreto, aço ou madeira, colunas e pilaretes — também os de mezanino, plataforma, rack, rampa e torre de tanque." },
-    { id: "vigas", nome: "Vigas", cor: "#2478D0", dica: "Vigas de concreto, aço ou madeira, vigas de rolamento e de cobertura, banzos, longarinas e consoles de piso e de plataforma." },
-    { id: "contravent", nome: "Contraventamento e diagonais", cor: "#9659CE", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
-    { id: "tercas", nome: "Terças e travessas", cor: "#E2711A", dica: "Terças, travessas de fechamento, caibros e barras sem outra função declarada." },
-    { id: "lajes", nome: "Lajes e pisos de concreto", cor: "#198D76", dica: "Lajes, radier, contrapiso e pisos." },
-    { id: "pisoind", nome: "Piso industrial", cor: "#B38B00", dica: "Piso em grade, chapa xadrez, chapa expandida e steel deck — de mezanino, plataforma, passarela e rampa." },
-    { id: "guardacorpos", nome: "Guarda-corpos", cor: "#E0489A", dica: "Montantes, travessas, corrimãos, rodapés, cancelas e a gaiola da escada de marinheiro." },
-    { id: "escadas", nome: "Escadas e rampas", cor: "#E813EC", dica: "Degraus, patamares, longarinas de escada, escada de marinheiro e rampas." },
-    { id: "tanques", nome: "Tanques", cor: "#4477A0", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
-    { id: "fundacoes", nome: "Fundações", cor: "#A46942", dica: "Sapatas, blocos, estacas, baldrames e radier." },
-    { id: "paredes", nome: "Paredes", cor: "#757D43", dica: "Paredes, alvenaria, painéis e fachadas." },
-    { id: "esquadrias", nome: "Esquadrias", cor: "#3FA34D", dica: "Portas e janelas." },
-    { id: "ligacoes", nome: "Ligações", cor: "#00A0B4", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
-    { id: "instalacoes", nome: "Instalações", cor: "#6FA010", dica: "Tubos, conexões, louças, eletrodutos, quadros e luminárias." },
-    { id: "coberturas", nome: "Coberturas", cor: "#947EC1", dica: "Telhados, telhas e coberturas." },
-    { id: "parametricos", nome: "Componentes paramétricos", cor: "#C6798E", dica: "Só o que um gerador criou e a função não foi reconhecida (hoje, nenhum gerador cai aqui)." },
-    { id: "outros", nome: "Outros", cor: "#8E959C", dica: "O que não se encaixa nas demais." }
-  ];
-  var POR_ID = {}; CATEGORIAS.forEach(function (c, i) { c.ordem = i; POR_ID[c.id] = c; });
-  var COR_PADRAO = "#8E959C";
-
-  function get(id) { return POR_ID[id] || null; }
-  function ids() { return CATEGORIAS.map(function (c) { return c.id; }); }
-  function paletaPadrao() { var o = {}; CATEGORIAS.forEach(function (c) { o[c.id] = c.cor; }); return o; }
-
-  /* ------------------------------------------------------------------
-   * O CLASSIFICADOR. Recebe um DESCRITOR da peça (campos opcionais — o que
-   * a peça não traz, fica de fora), devolve o id da categoria. Puro.
-   *   ifc        classe IFC ("IFCBEAM")
-   *   nome       nome/descrição da peça; familia  nome da família
-   *   edTipo     tipo da caixa do editor ("parede", "laje", "pilar", "viga",
-   *              "escada", "guarda", "metal"…)
-   *   famCat     categoria da família do editor ("porta", "pilar", "loucas"…)
-   *   papel/kind da peça metálica (metal.papel; kind = perfil|chapa|parafuso|mecanica)
-   *   pronta/tanque/acessorio  a identidade de peça pronta, tanque e acessório
-   *   instalacao true quando a peça é de instalação (tubo, eletroduto…)
-   * ------------------------------------------------------------------ */
-  var RX = {
-    ligacao: /gusset|chapa de (base|topo|extremidade|ligacao|apoio|reforco|assento|fixacao|emenda|cisalhamento|ancoragem|extensao)|chapa (simples|de topo curta)|placa de base|cantoneira de (ligacao|topo|assento)|enrijecedor|\bclip\b|chumbador|parafuso|porca|arruela|solda|cadeira de ancoragem|suporte \((base|aba)\)|base da coluna|capitel da coluna|^chapa$/,
-    guarda: /guarda|corrimao|rodape|gaiola|cancela/,
-    tanquePeca: /costado|fundo|^teto|tampo|bocal|pescoco|boca de visita|mastro|indicador|sela\b|anel anular|^flange/,
-    pilar: /^pilar|^coluna|pilarete|^pe de apoio/,
-    pisoInd: /(^| )piso( |$)|painel de piso|\(grade\)|\bgrade\b|steel ?deck|xadrez|expandida|perfurada|gradil|chapa de piso/,
-    /* "^viga": a "Viga de borda do piso" e a "Viga intermediária do piso" (piso por contorno, 1.2.143)
-       são VIGAS — a palavra "piso" no fim do papel não faz delas piso industrial */
-    naoPiso: /^viga|degrau|corrimao|guarda|gaiola|montante|rodape|marinheiro|longarina|console|consolo|travessa|mao.francesa|suporte do|contravent|diagonal|tirante|escada/,
-    escada: /degrau|escada|rampa|patamar|helicoidal|marinheiro|espelho|antiderrapante/,
-    apoioEscada: /longarina|travessa|viga|montante|mastro/,
-    contravent: /contravent|diagonal|tirante|mao.francesa|cruz de santo/,
-    viga: /^viga|trilho|banzo|longarina|consolo|console|cabeceira/,
-    terca: /terca|caibro|ripa|correia|travessa/,
-    fundacao: /sapata|bloco de fundacao|bloco de coroamento|estaca|tubulao|baldrame|radier|fundacao|brocas?\b|viga de equilibrio/,
-    pisoNome: /grade|gradil|xadrez|steel ?deck|expandida|perfurada|piso (metalico|industrial|em chapa|em grade)/,
-    concreto: /concreto|radier|laje/,
-    parede: /parede|alvenaria|painel|fachada|vedacao|muro/,
-    cobertura: /telha|cobertura|telhado|teto em|caibro/
-  };
-
-  function ehInstalacaoIfc(t) {
-    return /^(PIPE|DUCT|CABLE|FLOW|DISTRIBUTION|ELECTRIC|LIGHTFIXTURE|OUTLET|SWITCHINGDEVICE|LAMP|PROTECTIVEDEVICE|SANITARYTERMINAL|WASTETERMINAL|VALVE|PUMP|FIRESUPPRESSION|ALARM|SENSOR|AIRTERMINAL|BOILER|CHILLER|FAN|FILTER|HEATEXCHANGER|INTERCEPTOR|JUNCTIONBOX|COMMUNICATIONSAPPLIANCE|AUDIOVISUALAPPLIANCE|SPACEHEATER|TRANSFORMER|MOTORCONNECTION|UNITARYEQUIPMENT)/.test(t);
-  }
-
-  /* a FUNÇÃO de uma peça de gerador, lida do papel (o texto que o gerador grava em metal.papel).
-     `ctx` = o tipo da peça pronta a que ela pertence (escada, rack, skid, treliça…): o mesmo
-     "Longarina" é da escada numa escada e é viga num rack ou num skid. Devolve null se não reconhece. */
-  function funcaoDoPapel(papel, ctx, d) {
-    var daEscada = /^(escada|rampa|helicoidal|marinheiro)$/.test(ctx), gerada = !!(d.pronta || d.tanque);
-    if (RX.guarda.test(papel)) return "guardacorpos";
-    if (d.tanque && RX.tanquePeca.test(papel)) return "tanques";
-    if (RX.pilar.test(papel)) return "pilares";
-    if (RX.pisoInd.test(papel) && !RX.naoPiso.test(papel)) return "pisoind";
-    /* o contraventamento vem antes da escada: o "Contraventamento do patamar" é contraventamento, não escada */
-    if (RX.contravent.test(papel)) return "contravent";
-    if (RX.escada.test(papel) || (daEscada && RX.apoioEscada.test(papel))) return "escadas";
-    if (ctx === "trelica") {   /* a treliça lida como estrutura: o banzo é viga, a diagonal é contraventamento, o montante é barra */
-      if (/^montante/.test(papel)) return "tercas";
-    }
-    if (/^montante/.test(papel)) return "pilares";
-    if (RX.viga.test(papel)) return "vigas";
-    if (/fechamento/.test(papel)) return "tercas";
-    if (/^travessa|travessa (do|da|de) /.test(papel) && gerada) return "vigas";   /* a travessa de rack, skid, mezanino e torre é a viga transversal */
-    if (RX.terca.test(papel)) return "tercas";
-    return null;
-  }
-
-  function categoria(d) {
-    d = obj(d);
-    var ifc = txt(d.ifc).toUpperCase().replace(/^IFC/, ""), papel = norm(d.papel), kind = txt(d.kind), tipoEd = txt(d.edTipo);
-    var nome = norm(txt(d.nome) + " " + txt(d.familia)), tudo = (papel + " " + nome).replace(/^ +| +$/g, "");
-    var gerada = !!(d.pronta || d.tanque || d.acessorio || d.acesso);
-
-    /* 0) VEDAÇÃO (14/10/2026, js/acovedacao.js): telha, fechamento, alvenaria e acessórios do galpão declaram a categoria
-       (coberturas | paredes) — antes de tudo: o papel "Telha de fechamento" cairia em terças pela palavra "fechamento"
-       e a chapa sem tipo do editor em ligações */
-    if (tipoEd === "vedacao") return d.vedCat === "paredes" ? "paredes" : "coberturas";
-
-    /* 1) LIGAÇÕES — a peça é parafuso, solda ou chapa de ligação (e o flange que não é de bocal de tanque) */
-    if (kind === "parafuso" || /^(MECHANICALFASTENER|FASTENER|DISCRETEACCESSORY)/.test(ifc)) return "ligacoes";
-    if (papel && RX.ligacao.test(papel) && !(RX.pisoInd.test(papel) && !RX.naoPiso.test(papel))) return "ligacoes";
-    if (papel === "flange" && !d.tanque) return "ligacoes";
-    if (!tipoEd && ifc === "PLATE" && !RX.parede.test(nome) && !/vidro|painel|fachada|cortina|esquadria/.test(nome) && !RX.pisoNome.test(nome)) return "ligacoes";
-
-    /* 2) A FUNÇÃO lida do papel (peça de gerador: galpão, peça pronta, acesso, tanque) */
-    if (papel) {
-      var f = funcaoDoPapel(papel, txt(d.prontaTipo), d);
-      if (f) return f;
-    }
-    if (tipoEd === "metal" && kind === "chapa") return "ligacoes";   /* chapa avulsa sem função declarada: de ligação */
-    if (d.tanque) return "tanques";
-    if (gerada) return "parametricos";
-
-    /* 3) piso industrial importado/desenhado sem papel (o nome diz grade, xadrez…) */
-    if (!papel && RX.pisoNome.test(nome) && !RX.concreto.test(nome) && /^(SLAB|PLATE|COVERING|MEMBER|BUILDINGELEMENTPROXY)$/.test(ifc || "SLAB")) return "pisoind";
-
-    /* 4) escada, guarda-corpo e tanque do editor e do IFC */
-    if (tipoEd === "escada" || /^(STAIR|STAIRFLIGHT|RAMP|RAMPFLIGHT)$/.test(ifc)) return "escadas";
-    if (tipoEd === "guarda" || ifc === "RAILING") return "guardacorpos";
-    if (ifc === "TANK") return "tanques";
-
-    /* 5) a classe e o nome */
-    if (tipoEd === "fundacao" || /^(FOOTING|PILE|CAISSON)$/.test(ifc) || d.famCat === "fundacao") return "fundacoes";
-    if (/^(BEAM|MEMBER|SLAB|COLUMN)$/.test(ifc) && RX.fundacao.test(tudo)) return "fundacoes";
-    if (tipoEd === "pilar" || d.famCat === "pilar" || ifc === "COLUMN" || RX.pilar.test(papel)) return "pilares";
-    if (tipoEd === "viga" || d.famCat === "viga" || ifc === "BEAM") return "vigas";
-    if (ifc === "MEMBER" || d.famCat === "estrutural" || tipoEd === "metal") {
-      if (RX.contravent.test(tudo)) return "contravent";
-      return "tercas";
-    }
-    if (tipoEd === "laje" || ifc === "SLAB" || d.famCat === "laje" || d.famCat === "piso") return "lajes";
-    if (ifc === "COVERING") {
-      if (/forro|gesso|drywall|ceiling/.test(nome)) return "outros";
-      if (RX.cobertura.test(nome)) return "coberturas";
-      return "lajes";   /* IfcCovering sem forro no nome: revestimento de piso */
-    }
-    if (tipoEd === "cobertura" || ifc === "ROOF" || d.famCat === "cobertura") return "coberturas";
-    if (tipoEd === "parede" || /^(WALL|WALLSTANDARDCASE|CURTAINWALL)$/.test(ifc) || d.famCat === "parede") return "paredes";
-    if (ifc === "DOOR" || ifc === "WINDOW" || d.famCat === "porta" || d.famCat === "janela") return "esquadrias";
-    /* exportador que manda tudo como 'elemento genérico': o nome da peça decide (só quando a classe não disse nada) */
-    if (!ifc || ifc === "BUILDINGELEMENTPROXY") {
-      if (/^(pilar|coluna)\b/.test(nome)) return "pilares";
-      if (/^viga\b/.test(nome)) return "vigas";
-      if (/^laje\b/.test(nome)) return "lajes";
-      if (/^parede\b/.test(nome)) return "paredes";
-      if (/^(sapata|estaca|bloco de fundacao|bloco de coroamento)\b/.test(nome)) return "fundacoes";
-      if (/^(porta|janela)\b/.test(nome)) return "esquadrias";
-    }
-    if (d.instalacao || ehInstalacaoIfc(ifc) || /^(loucas|equipamento|acessorio_tubo|conexao_tubo|conexao_duto|dispositivo_eletrico|luminaria|equipamento_eletrico|conexao_eletroduto)$/.test(txt(d.famCat))) return "instalacoes";
-    return "outros";
-  }
-
-  /* O DESCRITOR a partir do que o produto TEM — o viewer e o teste usam estas duas,
-     então a regra provada é a que roda na tela.
-       caixa  = a caixa do editor (js/bimedit.js): tipo, ifc, metal{kind,papel,acessorio}, pronta, tanque…
-       elem   = o elemento do modelo (js/bim.js): tipo (classe IFC), nome, familia
-       extra  = { famCat } (categoria da família do editor) */
-  function descritorDeCaixa(c, extra) {
-    c = obj(c); var m = obj(c.metal), d = { ifc: c.ifc, edTipo: c.tipo, nome: m.nome || c.nome || "", papel: m.papel, kind: m.kind };
-    if (c.pronta) d.pronta = c.pronta;
-    if (c.tanque) d.tanque = c.tanque;
-    if (m.acessorio) d.acessorio = m.acessorio;
-    if (c.galpao) d.galpao = c.galpao;
-    if (c.tipo === "vedacao" && c.vedacao) d.vedCat = String(c.vedacao.categoria || "");
-    if (extra && extra.famCat) d.famCat = extra.famCat;
-    /* o tipo da peça pronta (escada, rack, skid…) mora só na 1ª peça (prontaInfo): o chamador passa o mapa */
-    if (c.pronta && extra && extra.prontaTipos && extra.prontaTipos[c.pronta]) d.prontaTipo = extra.prontaTipos[c.pronta];
-    else if (c.prontaInfo && c.prontaInfo.tipo) d.prontaTipo = c.prontaInfo.tipo;
-    return d;
-  }
-  /* pronta id → tipo, lido das caixas (a 1ª peça de cada lote leva prontaInfo.tipo) */
-  function tiposDePronta(caixas) {
-    var o = {}; arr(caixas).forEach(function (c) { if (c && c.pronta && c.prontaInfo && c.prontaInfo.tipo) o[String(c.pronta)] = String(c.prontaInfo.tipo); });
-    return o;
-  }
-  function descritorDeElemento(e, extra) {
-    e = obj(e); var d = { ifc: e.tipo, nome: e.nome, familia: txt(typeof e.familia === "string" ? e.familia : "") };
-    if (extra && extra.famCat) d.famCat = extra.famCat;
-    if (extra && extra.instalacao) d.instalacao = true;
-    return d;
-  }
-
-  /* ------------------------------------------------------------------
-   * COR — validação, mistura e contraste (a UI e os testes usam)
-   * ------------------------------------------------------------------ */
-  function rgb(h) { h = txt(h).replace("#", ""); return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
-  function hex(r, g, b) {
-    function p(x) { x = Math.max(0, Math.min(255, Math.round(x))); return (x < 16 ? "0" : "") + x.toString(16); }
-    return "#" + p(r) + p(g) + p(b);
-  }
-  /* escurece a cor misturando com preto (f 0..1): o traço da categoria no 2D */
-  function escurecer(h, f) { var c = rgb(h); return hex(c[0] * (1 - f), c[1] * (1 - f), c[2] * (1 - f)); }
-  function lin(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-  function lum(h) { var c = rgb(h); return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]); }
-  function contraste(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
-  function lab(h) {
-    var c = rgb(h), r = lin(c[0]), g = lin(c[1]), b = lin(c[2]);
-    var X = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047, Y = r * 0.2126 + g * 0.7152 + b * 0.0722, Z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
-    function f(t) { return t > 0.008856 ? Math.pow(t, 1 / 3) : 7.787 * t + 16 / 116; }
-    return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
-  }
-  function distancia(a, b) { var p = lab(a), q = lab(b); return Math.sqrt(Math.pow(p[0] - q[0], 2) + Math.pow(p[1] - q[1], 2) + Math.pow(p[2] - q[2], 2)); }
-
-  /* ------------------------------------------------------------------
-   * A ESCOLHA DA PESSOA — por usuário e aparelho (localStorage; sem ele, memória)
-   *   paleta:  orcapro:bim:cores-cat:paleta        { categoria: "#rrggbb" } só o que mudou
-   *   vistas:  orcapro:bim:cores-cat:vistas:<obra> { ligadas:{vista:1}, ocultas:{vista:{cat:1}}, imprimir:{vista:1} }
-   * ------------------------------------------------------------------ */
-  var CHAVE_PALETA = "orcapro:bim:cores-cat:paleta";
-  var CHAVE_VISTAS = "orcapro:bim:cores-cat:vistas:";
-  var memoria = {};
-  var obraAtual = "geral";
-  function ler(chave) {
-    var bruto = null;
-    try { bruto = global.localStorage ? global.localStorage.getItem(chave) : null; } catch (e) { bruto = null; }
-    if (bruto == null) bruto = memoria.hasOwnProperty(chave) ? memoria[chave] : null;
-    if (bruto == null) return null;
-    try { return JSON.parse(bruto); } catch (e2) { return null; }   /* corrompido: ignora e segue com o padrão, nunca trava a tela */
-  }
-  function gravar(chave, valor) {
-    var s = JSON.stringify(valor);
-    memoria[chave] = s;
-    try { if (global.localStorage) global.localStorage.setItem(chave, s); return true; } catch (e) { return false; }
-  }
-  var cachePaleta = null;
-  function lerPaleta() {
-    if (cachePaleta) return cachePaleta;
-    var salvo = obj(ler(CHAVE_PALETA)), o = {};
-    Object.keys(salvo).forEach(function (k) { if (POR_ID[k] && ehHex(salvo[k])) o[k] = salvo[k].toLowerCase(); });
-    cachePaleta = o;
-    return o;
-  }
-  function paleta() {
-    var p = paletaPadrao(), pers = lerPaleta();
-    Object.keys(pers).forEach(function (k) { p[k] = pers[k]; });
-    return p;
-  }
-  function corDe(id) { var p = paleta(); return p[id] || COR_PADRAO; }
-  function definirCor(id, cor) {
-    if (!POR_ID[id]) return { ok: false, motivo: "Categoria desconhecida." };
-    if (!ehHex(cor)) return { ok: false, motivo: "Cor inválida: use #rrggbb." };
-    var pers = JSON.parse(JSON.stringify(lerPaleta())); cor = cor.toLowerCase();
-    if (cor === POR_ID[id].cor.toLowerCase()) delete pers[id]; else pers[id] = cor;   /* igual ao padrão não ocupa espaço */
-    cachePaleta = pers;
-    gravar(CHAVE_PALETA, pers);
-    return { ok: true, cor: cor };
-  }
-  function voltarPadrao() { cachePaleta = {}; gravar(CHAVE_PALETA, {}); return paleta(); }
-  function personalizada() { return Object.keys(lerPaleta()).length > 0; }
-
-  var cacheVistas = null, cacheVistasObra = null;
-  function estadoVistas() {
-    if (cacheVistas && cacheVistasObra === obraAtual) return cacheVistas;
-    var e = obj(ler(CHAVE_VISTAS + obraAtual));
-    e.ligadas = obj(e.ligadas); e.ocultas = obj(e.ocultas); e.imprimir = obj(e.imprimir);
-    cacheVistas = e; cacheVistasObra = obraAtual;
-    return e;
-  }
-  /* ⚠ só a {3D} e as vistas 2D (planta, corte, elevação) têm id ESTÁVEL entre sessões. Uma vista 3D extra ("v1", "v2"…) nasce de novo a cada
-     abertura: guardar o liga/desliga dela faria a próxima "v1" herdar a cor da anterior. Fica na memória da sessão, e só. */
-  function persistente(v) { return v === "3d" || /^d2[a-z]-/.test(v); }
-  function gravarVistas() {
-    var e = estadoVistas(), o = { ligadas: {}, ocultas: {}, imprimir: {} };
-    ["ligadas", "ocultas", "imprimir"].forEach(function (g) { Object.keys(e[g]).forEach(function (v) { if (persistente(v)) o[g][v] = e[g][v]; }); });
-    gravar(CHAVE_VISTAS + obraAtual, o);
-  }
-  function configurar(cfg) {
-    cfg = cfg || {};
-    if (cfg.obra != null && txt(cfg.obra) !== obraAtual) { obraAtual = txt(cfg.obra) || "geral"; cacheVistas = null; }
-    if (cfg.recarregar) { cachePaleta = null; cacheVistas = null; }
-    return obraAtual;
-  }
-  function esquecer() { memoria = {}; cachePaleta = null; cacheVistas = null; }   /* os testes */
-
-  function ligadoEm(vista) { return !!estadoVistas().ligadas[txt(vista)]; }
-  function ligar(vista, on) {
-    var e = estadoVistas(), v = txt(vista);
-    if (!v) return false;
-    if (on) e.ligadas[v] = 1; else { delete e.ligadas[v]; }
-    gravarVistas();
-    return !!e.ligadas[v];
-  }
-  function alternar(vista) { return ligar(vista, !ligadoEm(vista)); }
-  function vistasLigadas() { return Object.keys(estadoVistas().ligadas); }
-
-  function ocultasEm(vista) { var o = obj(estadoVistas().ocultas[txt(vista)]), r = {}; Object.keys(o).forEach(function (k) { if (POR_ID[k]) r[k] = 1; }); return r; }
-  function categoriaOculta(vista, cat) { return !!ocultasEm(vista)[cat]; }
-  function definirOcultas(vista, mapa) {
-    var e = estadoVistas(), v = txt(vista), o = {};
-    Object.keys(obj(mapa)).forEach(function (k) { if (POR_ID[k] && mapa[k]) o[k] = 1; });
-    if (Object.keys(o).length) e.ocultas[v] = o; else delete e.ocultas[v];
-    gravarVistas();
-    return o;
-  }
-  /* clique na legenda: oculta/mostra aquela categoria */
-  function alternarOculta(vista, cat) {
-    if (!POR_ID[cat]) return ocultasEm(vista);
-    var o = ocultasEm(vista); if (o[cat]) delete o[cat]; else o[cat] = 1;
-    return definirOcultas(vista, o);
-  }
-  /* Shift+clique: isola — oculta TODAS as outras presentes; de novo (já isolada), mostra tudo */
-  function isolar(vista, cat, presentes) {
-    if (!POR_ID[cat]) return ocultasEm(vista);
-    var pres = arr(presentes).filter(function (c) { return POR_ID[c]; });
-    var o = ocultasEm(vista), jaIsolada = !o[cat] && pres.length > 1 && pres.every(function (c) { return c === cat ? !o[c] : !!o[c]; });
-    if (jaIsolada) return definirOcultas(vista, {});
-    var novo = {}; pres.forEach(function (c) { if (c !== cat) novo[c] = 1; });
-    return definirOcultas(vista, novo);
-  }
-  function mostrarTodas(vista) { return definirOcultas(vista, {}); }
-
-  function imprimirComCores(vista) { return !!estadoVistas().imprimir[txt(vista)]; }
-  function definirImprimir(vista, on) {
-    var e = estadoVistas(), v = txt(vista); if (!v) return false;
-    if (on) e.imprimir[v] = 1; else delete e.imprimir[v];
-    gravarVistas();
-    return !!e.imprimir[v];
-  }
-  /* a vista saiu (apagada/fechada): não deixa lixo no armazenamento */
-  function esquecerVista(vista) {
-    var e = estadoVistas(), v = txt(vista);
-    delete e.ligadas[v]; delete e.ocultas[v]; delete e.imprimir[v];
-    gravarVistas();
-  }
-
-  /* ------------------------------------------------------------------
-   * A LEGENDA — as categorias PRESENTES, na ordem da paleta, com cor e contagem.
-   *   contagem: { catId: n }   (de uids distintos)
-   * ------------------------------------------------------------------ */
-  function legenda(contagem, vista) {
-    var cont = obj(contagem), pal = paleta(), oc = vista != null ? ocultasEm(vista) : {};
-    return CATEGORIAS.filter(function (c) { return cont[c.id] > 0; }).map(function (c) {
-      return { id: c.id, nome: c.nome, cor: pal[c.id] || COR_PADRAO, n: cont[c.id], oculta: !!oc[c.id] };
-    });
-  }
-
-  /* ------------------------------------------------------------------
-   * O DESENHO 2D. Pura: recebe os dados extraídos da vista (cortes, linhas,
-   * portas, acima) e os estilos por chave (p6Estilos), devolve CÓPIAS rasas com
-   * a chave nova de cada contorno/aresta e os estilos novos — o original (que a
-   * prancha e o DXF também leem) fica intacto. Cada chave nova é
-   * "cc:<categoria>|<chave antiga>": a pena, o padrão de linha e a visibilidade
-   * (V/G, filtros) continuam os da chave antiga; só a COR muda — traço escuro da
-   * categoria e preenchimento sólido da categoria.
-   *   catDe(uid, tipoIfc) → id da categoria
-   * ------------------------------------------------------------------ */
-  function pintar2D(dados, estilos, op) {
-    op = op || {};
-    var catDe = typeof op.catDe === "function" ? op.catDe : function () { return "outros"; };
-    var pal = op.paleta || paleta(), ocultas = op.ocultas || {};
-    var est = {}, antigos = obj(estilos), conta = {}, uidsPorCat = {};
-    Object.keys(antigos).forEach(function (k) { est[k] = antigos[k]; });
-    function chaveDe(u, t, kAntiga) {
-      var cat = u || t ? catDe(u, t) : "outros";
-      if (!POR_ID[cat]) cat = "outros";
-      var nova = "cc:" + cat + "|" + (kAntiga || "_");
-      if (!est[nova]) {
-        var base = obj(antigos[kAntiga] || antigos._), cor = ehHex(pal[cat]) ? pal[cat] : COR_PADRAO, s = {};
-        Object.keys(base).forEach(function (k) { s[k] = base[k]; });
-        s.cor = escurecer(cor, 0.35); s.meioTom = false; s.preench = "solido"; s.corPreench = cor; s.corCat = cor;
-        s.visivel = base.visivel !== false && !ocultas[cat];
-        est[nova] = s;
-      }
-      if (u) { (uidsPorCat[cat] = uidsPorCat[cat] || {})[u] = 1; }
-      return { k: nova, cat: cat };
-    }
-    var d = dados || {}, out = {};
-    Object.keys(d).forEach(function (k) { out[k] = d[k]; });
-    out.cortes = arr(d.cortes).map(function (c) {
-      var r = chaveDe(c.u, c.t, c.k), n = {}; Object.keys(c).forEach(function (q) { n[q] = c[q]; }); n.k = r.k; n._cat = r.cat; return n;
-    });
-    var ud = arr(d.linhasUd);
-    out.linhasK = arr(d.linhas).map(function (l, i) { var u = ud[i] || {}; return chaveDe(u.u, u.t, arr(d.linhasK)[i]).k; });
-    /* a porta de uma categoria escondida (Esquadrias) sai junto: o símbolo não fica solto no desenho */
-    out.portas = arr(d.portas).map(function (p) {
-      if (!p) return p;
-      var r = chaveDe(p.u, p.t || "IFCDOOR", p.k), n = {}; Object.keys(p).forEach(function (q) { n[q] = p[q]; }); n.k = r.k; n._cat = r.cat; return n;
-    }).filter(function (p) { return !p || !ocultas[p._cat]; });
-    out.acima = arr(d.acima).map(function (it) {
-      if (!it) return it;
-      var cat = it.u || it.t ? catDe(it.u, it.t) : "outros"; if (!POR_ID[cat]) cat = "outros";
-      if (it.u) (uidsPorCat[cat] = uidsPorCat[cat] || {})[it.u] = 1;
-      var n = {}; Object.keys(it).forEach(function (q) { n[q] = it[q]; }); n.cor = pal[cat] || COR_PADRAO; n._cat = cat; n._oculta = !!ocultas[cat];
-      return n;
-    }).filter(function (it) { return !it || !it._oculta; });
-    Object.keys(uidsPorCat).forEach(function (c) { conta[c] = Object.keys(uidsPorCat[c]).length; });
-    return { dados: out, estilos: est, contagem: conta };
-  }
-
-  var BimCoresCat = {
-    CATEGORIAS: CATEGORIAS, CHAVE_PALETA: CHAVE_PALETA, CHAVE_VISTAS: CHAVE_VISTAS, COR_PADRAO: COR_PADRAO, RX: RX,
-    ids: ids, get: get, paletaPadrao: paletaPadrao, paleta: paleta, corDe: corDe, definirCor: definirCor, voltarPadrao: voltarPadrao, personalizada: personalizada,
-    categoria: categoria, tiposDePronta: tiposDePronta, descritorDeCaixa: descritorDeCaixa, descritorDeElemento: descritorDeElemento,
-    configurar: configurar, esquecer: esquecer,
-    ligadoEm: ligadoEm, ligar: ligar, alternar: alternar, vistasLigadas: vistasLigadas, esquecerVista: esquecerVista,
-    ocultasEm: ocultasEm, categoriaOculta: categoriaOculta, definirOcultas: definirOcultas, alternarOculta: alternarOculta, isolar: isolar, mostrarTodas: mostrarTodas,
-    imprimirComCores: imprimirComCores, definirImprimir: definirImprimir,
-    legenda: legenda, pintar2D: pintar2D,
-    cor: { ehHex: ehHex, escurecer: escurecer, luminancia: lum, contraste: contraste, distancia: distancia, rgb: rgb, hex: hex },
-    norm: norm
-  };
-  global.BimCoresCat = BimCoresCat;
-  if (typeof module !== "undefined" && module.exports) module.exports = BimCoresCat;
+/*RA:f582a641a6520bf8ebc587de9e73b6d5:5ee89f72b41bed5bb2e624d935b1bf00*/
+(function (a) {
+"use strict";
+function b(ja) { return ja == null ? "" : String(ja); }
+function c(ja) { return Array.isArray(ja) ? ja : []; }
+function d(ja) { return ja && typeof ja === "object" && !Array.isArray(ja) ? ja : {}; }
+function e(ja) {
+return b(ja).toLowerCase().replace(/[áàâãä]/g, "a").replace(/[éèêë]/g, "e").replace(/[íìîï]/g, "i")
+.replace(/[óòôõö]/g, "o").replace(/[úùûü]/g, "u").replace(/ç/g, "c").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+}
+function f(ja) { return /^#[0-9a-fA-F]{6}$/.test(b(ja)); }
+var g = [
+{ id: "pilares", nome: "Pilares", cor: "#D93A2B", dica: "Pilares de concreto, aço ou madeira, colunas e pilaretes — também os de mezanino, plataforma, rack, rampa e torre de tanque." },
+{ id: "vigas", nome: "Vigas", cor: "#2478D0", dica: "Vigas de concreto, aço ou madeira, vigas de rolamento e de cobertura, banzos, longarinas e consoles de piso e de plataforma." },
+{ id: "contravent", nome: "Contraventamento e diagonais", cor: "#9659CE", dica: "Contraventos, diagonais, tirantes e mãos-francesas." },
+{ id: "tercas", nome: "Terças e travessas", cor: "#E2711A", dica: "Terças, travessas de fechamento, caibros e barras sem outra função declarada." },
+{ id: "lajes", nome: "Lajes e pisos de concreto", cor: "#198D76", dica: "Lajes, radier, contrapiso e pisos." },
+{ id: "pisoind", nome: "Piso industrial", cor: "#B38B00", dica: "Piso em grade, chapa xadrez, chapa expandida e steel deck — de mezanino, plataforma, passarela e rampa." },
+{ id: "guardacorpos", nome: "Guarda-corpos", cor: "#E0489A", dica: "Montantes, travessas, corrimãos, rodapés, cancelas e a gaiola da escada de marinheiro." },
+{ id: "escadas", nome: "Escadas e rampas", cor: "#E813EC", dica: "Degraus, patamares, longarinas de escada, escada de marinheiro e rampas." },
+{ id: "tanques", nome: "Tanques", cor: "#4477A0", dica: "Costado, fundo, teto, bocais e selas de tanque (o equipamento)." },
+{ id: "fundacoes", nome: "Fundações", cor: "#A46942", dica: "Sapatas, blocos, estacas, baldrames e radier." },
+{ id: "paredes", nome: "Paredes", cor: "#757D43", dica: "Paredes, alvenaria, painéis e fachadas." },
+{ id: "esquadrias", nome: "Esquadrias", cor: "#3FA34D", dica: "Portas e janelas." },
+{ id: "ligacoes", nome: "Ligações", cor: "#00A0B4", dica: "Chapas de ligação, gussets, placas de base, parafusos, chumbadores e soldas." },
+{ id: "instalacoes", nome: "Instalações", cor: "#6FA010", dica: "Tubos, conexões, louças, eletrodutos, quadros e luminárias." },
+{ id: "coberturas", nome: "Coberturas", cor: "#947EC1", dica: "Telhados, telhas e coberturas." },
+{ id: "parametricos", nome: "Componentes paramétricos", cor: "#C6798E", dica: "Só o que um gerador criou e a função não foi reconhecida (hoje, nenhum gerador cai aqui)." },
+{ id: "outros", nome: "Outros", cor: "#8E959C", dica: "O que não se encaixa nas demais." }
+];
+var h = {}; g.forEach(function (ja, ka) { ja.ordem = ka; h[ja.id] = ja; });
+var i = "#8E959C";
+function j(ja) { return h[ja] || null; }
+function k() { return g.map(function (ja) { return ja.id; }); }
+function l() { var ja = {}; g.forEach(function (ka) { ja[ka.id] = ka.cor; }); return ja; }
+var m = {
+ligacao: /gusset|chapa de (base|topo|extremidade|ligacao|apoio|reforco|assento|fixacao|emenda|cisalhamento|ancoragem|extensao)|chapa (simples|de topo curta)|placa de base|cantoneira de (ligacao|topo|assento)|enrijecedor|\bclip\b|chumbador|parafuso|porca|arruela|solda|cadeira de ancoragem|suporte \((base|aba)\)|base da coluna|capitel da coluna|^chapa$/,
+guarda: /guarda|corrimao|rodape|gaiola|cancela/,
+tanquePeca: /costado|fundo|^teto|tampo|bocal|pescoco|boca de visita|mastro|indicador|sela\b|anel anular|^flange/,
+pilar: /^pilar|^coluna|pilarete|^pe de apoio/,
+pisoInd: /(^| )piso( |$)|painel de piso|\(grade\)|\bgrade\b|steel ?deck|xadrez|expandida|perfurada|gradil|chapa de piso/,
+naoPiso: /^viga|degrau|corrimao|guarda|gaiola|montante|rodape|marinheiro|longarina|console|consolo|travessa|mao.francesa|suporte do|contravent|diagonal|tirante|escada/,
+escada: /degrau|escada|rampa|patamar|helicoidal|marinheiro|espelho|antiderrapante/,
+apoioEscada: /longarina|travessa|viga|montante|mastro/,
+contravent: /contravent|diagonal|tirante|mao.francesa|cruz de santo/,
+viga: /^viga|trilho|banzo|longarina|consolo|console|cabeceira/,
+terca: /terca|caibro|ripa|correia|travessa/,
+fundacao: /sapata|bloco de fundacao|bloco de coroamento|estaca|tubulao|baldrame|radier|fundacao|brocas?\b|viga de equilibrio/,
+pisoNome: /grade|gradil|xadrez|steel ?deck|expandida|perfurada|piso (metalico|industrial|em chapa|em grade)/,
+concreto: /concreto|radier|laje/,
+parede: /parede|alvenaria|painel|fachada|vedacao|muro/,
+cobertura: /telha|cobertura|telhado|teto em|caibro/
+};
+function n(ja) {
+return /^(PIPE|DUCT|CABLE|FLOW|DISTRIBUTION|ELECTRIC|LIGHTFIXTURE|OUTLET|SWITCHINGDEVICE|LAMP|PROTECTIVEDEVICE|SANITARYTERMINAL|WASTETERMINAL|VALVE|PUMP|FIRESUPPRESSION|ALARM|SENSOR|AIRTERMINAL|BOILER|CHILLER|FAN|FILTER|HEATEXCHANGER|INTERCEPTOR|JUNCTIONBOX|COMMUNICATIONSAPPLIANCE|AUDIOVISUALAPPLIANCE|SPACEHEATER|TRANSFORMER|MOTORCONNECTION|UNITARYEQUIPMENT)/.test(ja);
+}
+function o(ja, ka, la) {
+var ma = /^(escada|rampa|helicoidal|marinheiro)$/.test(ka), na = !!(la.pronta || la.tanque);
+if (m.guarda.test(ja)) return "guardacorpos";
+if (la.tanque && m.tanquePeca.test(ja)) return "tanques";
+if (m.pilar.test(ja)) return "pilares";
+if (m.pisoInd.test(ja) && !m.naoPiso.test(ja)) return "pisoind";
+if (m.contravent.test(ja)) return "contravent";
+if (m.escada.test(ja) || (ma && m.apoioEscada.test(ja))) return "escadas";
+if (ka === "trelica") {
+if (/^montante/.test(ja)) return "tercas";
+}
+if (/^montante/.test(ja)) return "pilares";
+if (m.viga.test(ja)) return "vigas";
+if (/fechamento/.test(ja)) return "tercas";
+if (/^travessa|travessa (do|da|de) /.test(ja) && na) return "vigas";
+if (m.terca.test(ja)) return "tercas";
+return null;
+}
+function p(ja) {
+ja = d(ja);
+var ka = b(ja.ifc).toUpperCase().replace(/^IFC/, ""), la = e(ja.papel), ma = b(ja.kind), na = b(ja.edTipo);
+var oa = e(b(ja.nome) + " " + b(ja.familia)), pa = (la + " " + oa).replace(/^ +| +$/g, "");
+var qa = !!(ja.pronta || ja.tanque || ja.acessorio || ja.acesso);
+if (na === "vedacao") return ja.vedCat === "paredes" ? "paredes" : "coberturas";
+if (ma === "parafuso" || /^(MECHANICALFASTENER|FASTENER|DISCRETEACCESSORY)/.test(ka)) return "ligacoes";
+if (la && m.ligacao.test(la) && !(m.pisoInd.test(la) && !m.naoPiso.test(la))) return "ligacoes";
+if (la === "flange" && !ja.tanque) return "ligacoes";
+if (!na && ka === "PLATE" && !m.parede.test(oa) && !/vidro|painel|fachada|cortina|esquadria/.test(oa) && !m.pisoNome.test(oa)) return "ligacoes";
+if (la) {
+var ra = o(la, b(ja.prontaTipo), ja);
+if (ra) return ra;
+}
+if (na === "metal" && ma === "chapa") return "ligacoes";
+if (ja.tanque) return "tanques";
+if (qa) return "parametricos";
+if (!la && m.pisoNome.test(oa) && !m.concreto.test(oa) && /^(SLAB|PLATE|COVERING|MEMBER|BUILDINGELEMENTPROXY)$/.test(ka || "SLAB")) return "pisoind";
+if (na === "escada" || /^(STAIR|STAIRFLIGHT|RAMP|RAMPFLIGHT)$/.test(ka)) return "escadas";
+if (na === "guarda" || ka === "RAILING") return "guardacorpos";
+if (ka === "TANK") return "tanques";
+if (na === "fundacao" || /^(FOOTING|PILE|CAISSON)$/.test(ka) || ja.famCat === "fundacao") return "fundacoes";
+if (/^(BEAM|MEMBER|SLAB|COLUMN)$/.test(ka) && m.fundacao.test(pa)) return "fundacoes";
+if (na === "pilar" || ja.famCat === "pilar" || ka === "COLUMN" || m.pilar.test(la)) return "pilares";
+if (na === "viga" || ja.famCat === "viga" || ka === "BEAM") return "vigas";
+if (ka === "MEMBER" || ja.famCat === "estrutural" || na === "metal") {
+if (m.contravent.test(pa)) return "contravent";
+return "tercas";
+}
+if (na === "laje" || ka === "SLAB" || ja.famCat === "laje" || ja.famCat === "piso") return "lajes";
+if (ka === "COVERING") {
+if (/forro|gesso|drywall|ceiling/.test(oa)) return "outros";
+if (m.cobertura.test(oa)) return "coberturas";
+return "lajes";
+}
+if (na === "cobertura" || ka === "ROOF" || ja.famCat === "cobertura") return "coberturas";
+if (na === "parede" || /^(WALL|WALLSTANDARDCASE|CURTAINWALL)$/.test(ka) || ja.famCat === "parede") return "paredes";
+if (ka === "DOOR" || ka === "WINDOW" || ja.famCat === "porta" || ja.famCat === "janela") return "esquadrias";
+if (!ka || ka === "BUILDINGELEMENTPROXY") {
+if (/^(pilar|coluna)\b/.test(oa)) return "pilares";
+if (/^viga\b/.test(oa)) return "vigas";
+if (/^laje\b/.test(oa)) return "lajes";
+if (/^parede\b/.test(oa)) return "paredes";
+if (/^(sapata|estaca|bloco de fundacao|bloco de coroamento)\b/.test(oa)) return "fundacoes";
+if (/^(porta|janela)\b/.test(oa)) return "esquadrias";
+}
+if (ja.instalacao || n(ka) || /^(loucas|equipamento|acessorio_tubo|conexao_tubo|conexao_duto|dispositivo_eletrico|luminaria|equipamento_eletrico|conexao_eletroduto)$/.test(b(ja.famCat))) return "instalacoes";
+return "outros";
+}
+function q(ja, ka) {
+ja = d(ja); var la = d(ja.metal), ma = { ifc: ja.ifc, edTipo: ja.tipo, nome: la.nome || ja.nome || "", papel: la.papel, kind: la.kind };
+if (ja.pronta) ma.pronta = ja.pronta;
+if (ja.tanque) ma.tanque = ja.tanque;
+if (la.acessorio) ma.acessorio = la.acessorio;
+if (ja.galpao) ma.galpao = ja.galpao;
+if (ja.tipo === "vedacao" && ja.vedacao) ma.vedCat = String(ja.vedacao.categoria || "");
+if (ka && ka.famCat) ma.famCat = ka.famCat;
+if (ja.pronta && ka && ka.prontaTipos && ka.prontaTipos[ja.pronta]) ma.prontaTipo = ka.prontaTipos[ja.pronta];
+else if (ja.prontaInfo && ja.prontaInfo.tipo) ma.prontaTipo = ja.prontaInfo.tipo;
+return ma;
+}
+function r(ja) {
+var ka = {}; c(ja).forEach(function (la) { if (la && la.pronta && la.prontaInfo && la.prontaInfo.tipo) ka[String(la.pronta)] = String(la.prontaInfo.tipo); });
+return ka;
+}
+function s(ja, ka) {
+ja = d(ja); var la = { ifc: ja.tipo, nome: ja.nome, familia: b(typeof ja.familia === "string" ? ja.familia : "") };
+if (ka && ka.famCat) la.famCat = ka.famCat;
+if (ka && ka.instalacao) la.instalacao = true;
+return la;
+}
+function t(ja) { ja = b(ja).replace("#", ""); return [parseInt(ja.substr(0, 2), 16), parseInt(ja.substr(2, 2), 16), parseInt(ja.substr(4, 2), 16)]; }
+function u(ja, ka, la) {
+function ma(na) { na = Math.max(0, Math.min(255, Math.round(na))); return (na < 16 ? "0" : "") + na.toString(16); }
+return "#" + ma(ja) + ma(ka) + ma(la);
+}
+function v(ja, ka) { var la = t(ja); return u(la[0] * (1 - ka), la[1] * (1 - ka), la[2] * (1 - ka)); }
+function w(ja) { ja /= 255; return ja <= 0.03928 ? ja / 12.92 : Math.pow((ja + 0.055) / 1.055, 2.4); }
+function x(ja) { var ka = t(ja); return 0.2126 * w(ka[0]) + 0.7152 * w(ka[1]) + 0.0722 * w(ka[2]); }
+function y(ja, ka) { var la = x(ja), ma = x(ka); return (Math.max(la, ma) + 0.05) / (Math.min(la, ma) + 0.05); }
+function z(ja) {
+var ka = t(ja), la = w(ka[0]), ma = w(ka[1]), na = w(ka[2]);
+var oa = (la * 0.4124 + ma * 0.3576 + na * 0.1805) / 0.95047, pa = la * 0.2126 + ma * 0.7152 + na * 0.0722, qa = (la * 0.0193 + ma * 0.1192 + na * 0.9505) / 1.08883;
+function ra(sa) { return sa > 0.008856 ? Math.pow(sa, 1 / 3) : 7.787 * sa + 16 / 116; }
+return [116 * ra(pa) - 16, 500 * (ra(oa) - ra(pa)), 200 * (ra(pa) - ra(qa))];
+}
+function A(ja, ka) { var la = z(ja), ma = z(ka); return Math.sqrt(Math.pow(la[0] - ma[0], 2) + Math.pow(la[1] - ma[1], 2) + Math.pow(la[2] - ma[2], 2)); }
+var B = "orcapro:bim:cores-cat:paleta";
+var C = "orcapro:bim:cores-cat:vistas:";
+var D = {};
+var E = "geral";
+function F(ja) {
+var ka = null;
+try { ka = a.localStorage ? a.localStorage.getItem(ja) : null; } catch (la) { ka = null; }
+if (ka == null) ka = D.hasOwnProperty(ja) ? D[ja] : null;
+if (ka == null) return null;
+try { return JSON.parse(ka); } catch (la) { return null; }
+}
+function G(ja, ka) {
+var la = JSON.stringify(ka);
+D[ja] = la;
+try { if (a.localStorage) a.localStorage.setItem(ja, la); return true; } catch (ma) { return false; }
+}
+var H = null;
+function I() {
+if (H) return H;
+var ja = d(F(B)), ka = {};
+Object.keys(ja).forEach(function (la) { if (h[la] && f(ja[la])) ka[la] = ja[la].toLowerCase(); });
+H = ka;
+return ka;
+}
+function J() {
+var ja = l(), ka = I();
+Object.keys(ka).forEach(function (la) { ja[la] = ka[la]; });
+return ja;
+}
+function K(ja) { var ka = J(); return ka[ja] || i; }
+function L(ja, ka) {
+if (!h[ja]) return { ok: false, motivo: "Categoria desconhecida." };
+if (!f(ka)) return { ok: false, motivo: "Cor inválida: use #rrggbb." };
+var la = JSON.parse(JSON.stringify(I())); ka = ka.toLowerCase();
+if (ka === h[ja].cor.toLowerCase()) delete la[ja]; else la[ja] = ka;
+H = la;
+G(B, la);
+return { ok: true, cor: ka };
+}
+function M() { H = {}; G(B, {}); return J(); }
+function N() { return Object.keys(I()).length > 0; }
+var O = null, P = null;
+function Q() {
+if (O && P === E) return O;
+var ja = d(F(C + E));
+ja.ligadas = d(ja.ligadas); ja.ocultas = d(ja.ocultas); ja.imprimir = d(ja.imprimir);
+O = ja; P = E;
+return ja;
+}
+function R(ja) { return ja === "3d" || /^d2[a-z]-/.test(ja); }
+function S() {
+var ja = Q(), ka = { ligadas: {}, ocultas: {}, imprimir: {} };
+["ligadas", "ocultas", "imprimir"].forEach(function (la) { Object.keys(ja[la]).forEach(function (ma) { if (R(ma)) ka[la][ma] = ja[la][ma]; }); });
+G(C + E, ka);
+}
+function T(ja) {
+ja = ja || {};
+if (ja.obra != null && b(ja.obra) !== E) { E = b(ja.obra) || "geral"; O = null; }
+if (ja.recarregar) { H = null; O = null; }
+return E;
+}
+function U() { D = {}; H = null; O = null; }
+function V(ja) { return !!Q().ligadas[b(ja)]; }
+function W(ja, ka) {
+var la = Q(), ma = b(ja);
+if (!ma) return false;
+if (ka) la.ligadas[ma] = 1; else { delete la.ligadas[ma]; }
+S();
+return !!la.ligadas[ma];
+}
+function X(ja) { return W(ja, !V(ja)); }
+function Y() { return Object.keys(Q().ligadas); }
+function Z(ja) { var ka = d(Q().ocultas[b(ja)]), la = {}; Object.keys(ka).forEach(function (ma) { if (h[ma]) la[ma] = 1; }); return la; }
+function _(ja, ka) { return !!Z(ja)[ka]; }
+function $(ja, ka) {
+var la = Q(), ma = b(ja), na = {};
+Object.keys(d(ka)).forEach(function (oa) { if (h[oa] && ka[oa]) na[oa] = 1; });
+if (Object.keys(na).length) la.ocultas[ma] = na; else delete la.ocultas[ma];
+S();
+return na;
+}
+function aa(ja, ka) {
+if (!h[ka]) return Z(ja);
+var la = Z(ja); if (la[ka]) delete la[ka]; else la[ka] = 1;
+return $(ja, la);
+}
+function ba(ja, ka, la) {
+if (!h[ka]) return Z(ja);
+var ma = c(la).filter(function (qa) { return h[qa]; });
+var na = Z(ja), oa = !na[ka] && ma.length > 1 && ma.every(function (qa) { return qa === ka ? !na[qa] : !!na[qa]; });
+if (oa) return $(ja, {});
+var pa = {}; ma.forEach(function (qa) { if (qa !== ka) pa[qa] = 1; });
+return $(ja, pa);
+}
+function ca(ja) { return $(ja, {}); }
+function da(ja) { return !!Q().imprimir[b(ja)]; }
+function ea(ja, ka) {
+var la = Q(), ma = b(ja); if (!ma) return false;
+if (ka) la.imprimir[ma] = 1; else delete la.imprimir[ma];
+S();
+return !!la.imprimir[ma];
+}
+function fa(ja) {
+var ka = Q(), la = b(ja);
+delete ka.ligadas[la]; delete ka.ocultas[la]; delete ka.imprimir[la];
+S();
+}
+function ga(ja, ka) {
+var la = d(ja), ma = J(), na = ka != null ? Z(ka) : {};
+return g.filter(function (oa) { return la[oa.id] > 0; }).map(function (oa) {
+return { id: oa.id, nome: oa.nome, cor: ma[oa.id] || i, n: la[oa.id], oculta: !!na[oa.id] };
+});
+}
+function ha(ja, ka, la) {
+la = la || {};
+var ma = typeof la.catDe === "function" ? la.catDe : function () { return "outros"; };
+var na = la.paleta || J(), oa = la.ocultas || {};
+var pa = {}, qa = d(ka), ra = {}, sa = {};
+Object.keys(qa).forEach(function (xa) { pa[xa] = qa[xa]; });
+function ta(xa, ya, za) {
+var Aa = xa || ya ? ma(xa, ya) : "outros";
+if (!h[Aa]) Aa = "outros";
+var Ba = "cc:" + Aa + "|" + (za || "_");
+if (!pa[Ba]) {
+var Ca = d(qa[za] || qa._), Da = f(na[Aa]) ? na[Aa] : i, Ea = {};
+Object.keys(Ca).forEach(function (Fa) { Ea[Fa] = Ca[Fa]; });
+Ea.cor = v(Da, 0.35); Ea.meioTom = false; Ea.preench = "solido"; Ea.corPreench = Da; Ea.corCat = Da;
+Ea.visivel = Ca.visivel !== false && !oa[Aa];
+pa[Ba] = Ea;
+}
+if (xa) { (sa[Aa] = sa[Aa] || {})[xa] = 1; }
+return { k: Ba, cat: Aa };
+}
+var ua = ja || {}, va = {};
+Object.keys(ua).forEach(function (xa) { va[xa] = ua[xa]; });
+va.cortes = c(ua.cortes).map(function (xa) {
+var ya = ta(xa.u, xa.t, xa.k), za = {}; Object.keys(xa).forEach(function (Aa) { za[Aa] = xa[Aa]; }); za.k = ya.k; za._cat = ya.cat; return za;
+});
+var wa = c(ua.linhasUd);
+va.linhasK = c(ua.linhas).map(function (xa, ya) { var za = wa[ya] || {}; return ta(za.u, za.t, c(ua.linhasK)[ya]).k; });
+va.portas = c(ua.portas).map(function (xa) {
+if (!xa) return xa;
+var ya = ta(xa.u, xa.t || "IFCDOOR", xa.k), za = {}; Object.keys(xa).forEach(function (Aa) { za[Aa] = xa[Aa]; }); za.k = ya.k; za._cat = ya.cat; return za;
+}).filter(function (xa) { return !xa || !oa[xa._cat]; });
+va.acima = c(ua.acima).map(function (xa) {
+if (!xa) return xa;
+var ya = xa.u || xa.t ? ma(xa.u, xa.t) : "outros"; if (!h[ya]) ya = "outros";
+if (xa.u) (sa[ya] = sa[ya] || {})[xa.u] = 1;
+var za = {}; Object.keys(xa).forEach(function (Aa) { za[Aa] = xa[Aa]; }); za.cor = na[ya] || i; za._cat = ya; za._oculta = !!oa[ya];
+return za;
+}).filter(function (xa) { return !xa || !xa._oculta; });
+Object.keys(sa).forEach(function (xa) { ra[xa] = Object.keys(sa[xa]).length; });
+return { dados: va, estilos: pa, contagem: ra };
+}
+var ia = {
+CATEGORIAS: g, CHAVE_PALETA: B, CHAVE_VISTAS: C, COR_PADRAO: i, RX: m,
+ids: k, get: j, paletaPadrao: l, paleta: J, corDe: K, definirCor: L, voltarPadrao: M, personalizada: N,
+categoria: p, tiposDePronta: r, descritorDeCaixa: q, descritorDeElemento: s,
+configurar: T, esquecer: U,
+ligadoEm: V, ligar: W, alternar: X, vistasLigadas: Y, esquecerVista: fa,
+ocultasEm: Z, categoriaOculta: _, definirOcultas: $, alternarOculta: aa, isolar: ba, mostrarTodas: ca,
+imprimirComCores: da, definirImprimir: ea,
+legenda: ga, pintar2D: ha,
+cor: { ehHex: f, escurecer: v, luminancia: x, contraste: y, distancia: A, rgb: t, hex: u },
+norm: e
+};
+a.BimCoresCat = ia;
+if (typeof module !== "undefined" && module.exports) module.exports = ia;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));

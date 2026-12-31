@@ -1,142 +1,109 @@
-/* =====================================================================
- * infbueirobacia.js — BACIA DE CONTRIBUIÇÃO DO BUEIRO (INF-13, NativBIM Infra). Motor PURO, ES5, sem DOM, Node-testável.
- * O projetista clica no ponto do eixo da via onde ela cruza um talvegue; este módulo acha o exutório, delimita a bacia e mede o que o cálculo de vazão precisa.
- *
- * COMO DELIMITA (não reinventa: reaproveita a delimitação da INF-6, InfSuperficie.bacia / drenagem):
- *  cada vértice do TIN escoa pela aresta de MAIOR DESCIDA (D8 sobre a malha triangular da superfície); a bacia é tudo o que escoa até o exutório.
- *  ⚠ O clique no eixo cai na crista do aterro/greide ou ao lado do talvegue; "o vértice mais perto" poderia ser uma encosta. Por isso o exutório é o vértice MAIS BAIXO dentro do raio de busca
- *  (padrão 10 m) ao redor do clique — o fundo do vale que a via cruza. O raio e o vértice escolhido aparecem no resultado: nada é silencioso.
- *  ⚠ O terreno usado aqui é o levantado/natural. Se o projeto já tem a via modelada na superfície, o clique deve ser dado sobre o terreno NATURAL, senão o aterro vira "barragem".
- *
- * O QUE ENTREGA: área (m² e km²), contorno (polígono fechado), talvegue principal (maior caminho da água até o exutório): comprimento L horizontal, desnível H e declividade média,
- * que são as entradas das fórmulas de tc (js/infbueirohid.js). Avisos: bacia encostada no limite do levantamento (pode estar cortada = área menor que a real).
- * Teste: node tools/test-infbueirobacia.js
- * ===================================================================== */
-(function (global) {
-  "use strict";
-  function dep(nome, arq) { if (global[nome]) return global[nome]; if (typeof require === "function") { try { return require(arq); } catch (e) {} } return null; }
-  function IS() { return dep("InfSuperficie", "./infsuperficie.js"); }
-  function num(v, d) { if (v == null || v === "") return d; var n = Number(String(v).replace(",", ".")); return isFinite(n) ? n : d; }
-  var RAIO_PADRAO = 10;
-
-  /* o vértice mais baixo dentro de `raio` do clique (empate: o mais perto do clique) */
-  function exutorioPerto(S, x, z, raio) {
-    var m = -1, mz = Infinity, md = Infinity, i, r2 = raio * raio;
-    for (i = 0; i < S.P.length; i++) {
-      var dx = S.P[i][0] - x, dz = S.P[i][1] - z, d = dx * dx + dz * dz; if (d > r2) continue;
-      var y = S.P[i][2]; if (y < mz - 1e-12 || (Math.abs(y - mz) <= 1e-12 && d < md)) { mz = y; md = d; m = i; }
-    }
-    return m;
-  }
-  /* ------------------------------------------------------------------ PREENCHIMENTO DE DEPRESSÕES (Priority-Flood com épsilon, Barnes et al. 2014)
-   * ⚠ Revisão adversarial: no D8 puro sobre o TIN, uma depressão de 10 cm no fundo do vale ou um trecho plano TIRA da bacia tudo o que fica a montante dele
-   * (num vale de 800 m², 154 m² com a depressão e 134,5 m² com o trecho plano). Num terreno levantado esses defeitos são ruído de levantamento, não lagoa:
-   * antes de traçar o escoamento, as depressões são preenchidas até o ponto de transbordo e os planos recebem um gradiente mínimo (épsilon), numa CÓPIA da
-   * superfície (a original e o comportamento das outras ferramentas que usam o infsuperficie não mudam). Quem sai da superfície levantada: os vértices da borda do levantamento.
-   * Cada depressão dentro da bacia é contada e avisada: se for REAL (lagoa, barragem existente) a água não escoa assim e a bacia precisa de outro tratamento. */
-  var EPS = 1e-5;
-  function heapPush(h, it) { h.push(it); var i = h.length - 1; while (i > 0) { var p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; var t = h[p]; h[p] = h[i]; h[i] = t; i = p; } }
-  function heapPop(h) {
-    var top = h[0], last = h.pop(); if (h.length) { h[0] = last; var i = 0, n = h.length; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < n && h[l][0] < h[m][0]) m = l; if (r < n && h[r][0] < h[m][0]) m = r; if (m === i) break; var t = h[m]; h[m] = h[i]; h[i] = t; i = m; } }
-    return top;
-  }
-  /* → { S2 (cópia preenchida), subida:[m por vértice], borda:[bool], viz } */
-  function preencher(S, eps) {
-    var I = IS(), D0 = I.drenagem(S), viz = D0.viz, n = S.P.length, z = new Array(n), z2 = new Array(n), fechado = new Array(n), borda = new Array(n), i, uso = {};
-    for (i = 0; i < n; i++) { z[i] = S.P[i][2]; z2[i] = z[i]; fechado[i] = false; borda[i] = false; }
-    S.T.forEach(function (t) { for (var e = 0; e < 3; e++) { var a = t[e], b = t[(e + 1) % 3], c = a < b ? a + "_" + b : b + "_" + a; (uso[c] = uso[c] || [a, b, 0])[2]++; } });
-    Object.keys(uso).forEach(function (c) { if (uso[c][2] === 1) { borda[uso[c][0]] = true; borda[uso[c][1]] = true; } });
-    var heap = [];
-    for (i = 0; i < n; i++) if (borda[i]) { fechado[i] = true; heapPush(heap, [z[i], i]); }
-    if (!heap.length) { /* sem borda (superfície fechada): não há por onde a água sair; não preenche */ return { S2: S, subida: z.map(function () { return 0; }), borda: borda, viz: viz, semBorda: true }; }
-    while (heap.length) {
-      var it = heapPop(heap), c = it[1];
-      viz[c].forEach(function (w) { if (fechado[w]) return; fechado[w] = true; z2[w] = Math.max(z[w], z2[c] + eps); heapPush(heap, [z2[w], w]); });
-    }
-    var S2 = {}; Object.keys(S).forEach(function (k) { S2[k] = S[k]; });
-    S2.P = S.P.map(function (p, k) { return [p[0], p[1], z2[k]]; });
-    return { S2: S2, subida: z2.map(function (v, k) { return v - z[k]; }), borda: borda, viz: viz, semBorda: false };
-  }
-  /* depressões e planos dentro da bacia (vértices `dentro`): grupos conexos de vértices que subiram; "depressão" se a subida passa de 1 mm, senão é só plano (gradiente mínimo) */
-  function sumidouros(F, dentro) {
-    var vis = {}, deps = [], planos = 0, ks = Object.keys(dentro).map(Number);
-    ks.forEach(function (v) {
-      if (vis[v] || !(F.subida[v] > 1e-9) || F.borda[v]) return;
-      var pilha = [v], maxS = 0, nv = 0, pior = v; vis[v] = 1;
-      while (pilha.length) { var u = pilha.pop(); nv++; if (F.subida[u] > maxS) { maxS = F.subida[u]; pior = u; } F.viz[u].forEach(function (w) { if (!vis[w] && dentro[w] && F.subida[w] > 1e-9 && !F.borda[w]) { vis[w] = 1; pilha.push(w); } }); }
-      if (maxS > 1e-3) deps.push({ vertices: nv, profundidade: maxS, vertice: pior }); else planos++;
-    });
-    return { depressoes: deps, planos: planos };
-  }
-
-  /* costura os segmentos da borda em laços fechados; devolve o de maior área (a bacia pode ter ilhas/buracos: o contorno é o externo) */
-  function lacos(borda) {
-    var pont = {}, i;
-    function ch(p) { return p[0].toFixed(6) + "|" + p[1].toFixed(6); }
-    borda.forEach(function (s, k) { [0, 1].forEach(function (e) { var c = ch(s[e]); (pont[c] = pont[c] || []).push(k); }); });
-    var usado = {}, res = [];
-    for (i = 0; i < borda.length; i++) {
-      if (usado[i]) continue;
-      var laco = [borda[i][0]], atual = borda[i][1], k = i; usado[i] = 1; laco.push(atual);
-      for (var passo = 0; passo < borda.length + 2; passo++) {
-        var c = ch(atual), cand = (pont[c] || []).filter(function (q) { return !usado[q]; });
-        if (!cand.length) break; k = cand[0]; usado[k] = 1;
-        var s = borda[k], prox = ch(s[0]) === c ? s[1] : s[0]; laco.push(prox); atual = prox;
-        if (ch(atual) === ch(laco[0])) break;
-      }
-      res.push(laco);
-    }
-    function area(l) { var a = 0, j; for (j = 0; j < l.length - 1; j++) a += l[j][0] * l[j + 1][1] - l[j + 1][0] * l[j][1]; return Math.abs(a) / 2; }
-    res.sort(function (a, b) { return area(b) - area(a); });
-    return res.length ? res[0] : [];
-  }
-
-  /* S = superfície do projeto (TIN do BimTerreno); x, z = clique no eixo (m); opc = { raio } → resultado (ok:false com motivo se não der) */
-  function delimitar(S, x, z, opc) {
-    opc = opc || {}; var I = IS(), av = [], raio = num(opc.raio, RAIO_PADRAO);
-    if (!I) return { ok: false, motivo: "Motor de superfície (js/infsuperficie.js) não carregou.", avisos: av };
-    if (!S || !S.ok || !S.P || !S.P.length) return { ok: false, motivo: "Sem superfície do terreno: importe ou crie o terreno antes de delimitar a bacia.", avisos: av };
-    if (!isFinite(x) || !isFinite(z)) return { ok: false, motivo: "Clique inválido no eixo da via.", avisos: av };
-    /* superfície de trabalho: CÓPIA com as depressões preenchidas e os planos resolvidos (opc.preencher === false desliga, só para teste/comparação) */
-    var F = opc.preencher === false ? null : preencher(S, EPS), Sx = F ? F.S2 : S, So = S;
-    var ex = exutorioPerto(Sx, x, z, raio);
-    if (ex < 0) return { ok: false, motivo: "Nenhum ponto do terreno a menos de " + raio + " m do clique: o clique está fora do levantamento ou o raio é pequeno.", avisos: av };
-    var P = [Sx.P[ex][0], Sx.P[ex][1], So.P[ex][2]], B = I.bacia(Sx, P[0], P[1]);
-    if (!B.triangulos.length) return { ok: false, motivo: "O exutório escolhido não recebe água de nenhum triângulo (bacia vazia).", avisos: av };
-    var Dn = Sx._drn || I.drenagem(Sx), dentro = {};
-    /* vértices da bacia = os dos triângulos que entraram */
-    B.triangulos.forEach(function (k) { S.T[k].forEach(function (v) { dentro[v] = 1; }); });
-    /* maior caminho da água até o exutório (comprimento horizontal acumulado) */
-    var dist = {}; dist[ex] = 0;
-    function comp(v) {
-      var cadeia = [], u = v, g = 0;
-      while (dist[u] == null && Dn.para[u] >= 0 && g++ < Sx.P.length) { cadeia.push(u); u = Dn.para[u]; }
-      var base = dist[u] == null ? null : dist[u]; if (base == null) return null;
-      for (var i = cadeia.length - 1; i >= 0; i--) { var a = Sx.P[cadeia[i]], b = Sx.P[Dn.para[cadeia[i]]]; base += Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])); dist[cadeia[i]] = base; }
-      return dist[v];
-    }
-    var topo = ex, dmax = 0, v;
-    Object.keys(dentro).forEach(function (k) { v = Number(k); var d = comp(v); if (d != null && d > dmax + 1e-12) { dmax = d; topo = v; } });
-    var pts = [], u = topo, g = 0; pts.push([So.P[u][0], So.P[u][1], So.P[u][2]]);
-    while (u !== ex && Dn.para[u] >= 0 && g++ < Sx.P.length) { u = Dn.para[u]; pts.push([So.P[u][0], So.P[u][1], So.P[u][2]]); }
-    /* desnível pelas cotas ORIGINAIS do terreno (o preenchimento só serve para achar o caminho da água) */
-    var H = So.P[topo][2] - So.P[ex][2];
-    var sm = F ? sumidouros(F, dentro) : { depressoes: [], planos: 0 };
-    if (sm.depressoes.length) av.push(sm.depressoes.length + " depressão(ões) dentro da bacia foram PREENCHIDAS até o transbordo (a maior com " + (Math.max.apply(null, sm.depressoes.map(function (d) { return d.profundidade; })) * 100).toFixed(1).replace(".", ",") + " cm): se forem REAIS (lagoa, barragem existente), a água não passa e a bacia de projeto é outra; se forem ruído do levantamento, nada a fazer.");
-    if (sm.planos) av.push(sm.planos + " trecho(s) plano(s) dentro da bacia receberam gradiente mínimo para a água seguir o talvegue.");
-    /* bacia encostada no limite do levantamento? (aresta que só 1 triângulo da superfície inteira usa, com triângulo da bacia) */
-    var uso = {}; S.T.forEach(function (t) { for (var e = 0; e < 3; e++) { var a = t[e], b = t[(e + 1) % 3], c = a < b ? a + "_" + b : b + "_" + a; uso[c] = (uso[c] || 0) + 1; } });
-    var cortada = B.triangulos.some(function (k) { var t = S.T[k]; for (var e = 0; e < 3; e++) { var a = t[e], b = t[(e + 1) % 3], c = a < b ? a + "_" + b : b + "_" + a; if (uso[c] === 1) return true; } return false; });
-    if (cortada) av.push("A bacia encosta no limite do levantamento: ela pode ser MAIOR que a calculada (área a montante fora do terreno). Amplie o terreno ou confira em planta.");
-    var dxy = Math.sqrt((P[0] - x) * (P[0] - x) + (P[1] - z) * (P[1] - z));
-    if (dxy > 0.5) av.push("Exutório tomado no ponto mais baixo a " + dxy.toFixed(1).replace(".", ",") + " m do clique (raio de busca " + raio + " m): conferir na planta se é o talvegue certo.");
-    if (!(H > 0) || !(dmax > 0)) av.push("Talvegue sem desnível: a bacia é praticamente plana e o tempo de concentração não é confiável.");
-    return { ok: true, clique: [x, z], exutorio: [P[0], P[1], P[2]], raioBusca: raio, vertices: B.vertices, triangulos: B.triangulos, areaM2: B.area, areaKm2: B.area / 1e6, areaHa: B.area / 1e4,
-      contorno: lacos(B.borda), borda: B.borda, sumidouros: sm.depressoes, planosResolvidos: sm.planos, preenchida: !!F, talvegue: { pts: pts, L_m: dmax, L_km: dmax / 1000, H_m: H > 0 ? H : 0, declividade: dmax > 0 ? H / dmax : 0 }, cortada: cortada, avisos: av,
-      metodo: "D8 sobre o TIN do terreno (cada vértice escoa pela aresta de maior descida; bacia = tudo o que chega ao exutório); exutório = vértice mais baixo no raio de busca do clique", fonte: "InfSuperficie.bacia/drenagem (INF-6)" };
-  }
-
-  var Bac = { VERSAO: 2, EPS: EPS, preencher: preencher, sumidouros: sumidouros, RAIO_PADRAO: RAIO_PADRAO, delimitar: delimitar, exutorioPerto: exutorioPerto, lacos: lacos };
-  global.InfBueiroBacia = Bac;
-  if (typeof module !== "undefined" && module.exports) module.exports = Bac;
+/*RA:07c3b195d9fc54208857cf88b19d1d0b:238aa108d30356993d46608b8353282f*/
+(function (a) {
+"use strict";
+function b(o, p) { if (a[o]) return a[o]; if (typeof require === "function") { try { return require(p); } catch (q) {} } return null; }
+function c() { return b("InfSuperficie", "./infsuperficie.js"); }
+function d(o, p) { if (o == null || o === "") return p; var q = Number(String(o).replace(",", ".")); return isFinite(q) ? q : p; }
+var e = 10;
+function f(o, p, q, r) {
+var s = -1, t = Infinity, u = Infinity, v, w = r * r;
+for (v = 0; v < o.P.length; v++) {
+var x = o.P[v][0] - p, y = o.P[v][1] - q, z = x * x + y * y; if (z > w) continue;
+var A = o.P[v][2]; if (A < t - 1e-12 || (Math.abs(A - t) <= 1e-12 && z < u)) { t = A; u = z; s = v; }
+}
+return s;
+}
+var g = 1e-5;
+function h(o, p) { o.push(p); var q = o.length - 1; while (q > 0) { var r = (q - 1) >> 1; if (o[r][0] <= o[q][0]) break; var s = o[r]; o[r] = o[q]; o[q] = s; q = r; } }
+function i(o) {
+var p = o[0], q = o.pop(); if (o.length) { o[0] = q; var r = 0, s = o.length; for (;;) { var t = 2 * r + 1, u = t + 1, v = r; if (t < s && o[t][0] < o[v][0]) v = t; if (u < s && o[u][0] < o[v][0]) v = u; if (v === r) break; var w = o[v]; o[v] = o[r]; o[r] = w; r = v; } }
+return p;
+}
+function j(o, p) {
+var q = c(), r = q.drenagem(o), s = r.viz, t = o.P.length, u = new Array(t), v = new Array(t), w = new Array(t), x = new Array(t), y, z = {};
+for (y = 0; y < t; y++) { u[y] = o.P[y][2]; v[y] = u[y]; w[y] = false; x[y] = false; }
+o.T.forEach(function (E) { for (var F = 0; F < 3; F++) { var G = E[F], H = E[(F + 1) % 3], I = G < H ? G + "_" + H : H + "_" + G; (z[I] = z[I] || [G, H, 0])[2]++; } });
+Object.keys(z).forEach(function (E) { if (z[E][2] === 1) { x[z[E][0]] = true; x[z[E][1]] = true; } });
+var A = [];
+for (y = 0; y < t; y++) if (x[y]) { w[y] = true; h(A, [u[y], y]); }
+if (!A.length) { return { S2: o, subida: u.map(function () { return 0; }), borda: x, viz: s, semBorda: true }; }
+while (A.length) {
+var B = i(A), C = B[1];
+s[C].forEach(function (E) { if (w[E]) return; w[E] = true; v[E] = Math.max(u[E], v[C] + p); h(A, [v[E], E]); });
+}
+var D = {}; Object.keys(o).forEach(function (E) { D[E] = o[E]; });
+D.P = o.P.map(function (E, F) { return [E[0], E[1], v[F]]; });
+return { S2: D, subida: v.map(function (E, F) { return E - u[F]; }), borda: x, viz: s, semBorda: false };
+}
+function k(o, p) {
+var q = {}, r = [], s = 0, t = Object.keys(p).map(Number);
+t.forEach(function (u) {
+if (q[u] || !(o.subida[u] > 1e-9) || o.borda[u]) return;
+var v = [u], w = 0, x = 0, y = u; q[u] = 1;
+while (v.length) { var z = v.pop(); x++; if (o.subida[z] > w) { w = o.subida[z]; y = z; } o.viz[z].forEach(function (A) { if (!q[A] && p[A] && o.subida[A] > 1e-9 && !o.borda[A]) { q[A] = 1; v.push(A); } }); }
+if (w > 1e-3) r.push({ vertices: x, profundidade: w, vertice: y }); else s++;
+});
+return { depressoes: r, planos: s };
+}
+function l(o) {
+var p = {}, q;
+function r(D) { return D[0].toFixed(6) + "|" + D[1].toFixed(6); }
+o.forEach(function (D, E) { [0, 1].forEach(function (F) { var G = r(D[F]); (p[G] = p[G] || []).push(E); }); });
+var s = {}, t = [];
+for (q = 0; q < o.length; q++) {
+if (s[q]) continue;
+var u = [o[q][0]], v = o[q][1], w = q; s[q] = 1; u.push(v);
+for (var x = 0; x < o.length + 2; x++) {
+var y = r(v), z = (p[y] || []).filter(function (D) { return !s[D]; });
+if (!z.length) break; w = z[0]; s[w] = 1;
+var A = o[w], B = r(A[0]) === y ? A[1] : A[0]; u.push(B); v = B;
+if (r(v) === r(u[0])) break;
+}
+t.push(u);
+}
+function C(D) { var E = 0, F; for (F = 0; F < D.length - 1; F++) E += D[F][0] * D[F + 1][1] - D[F + 1][0] * D[F][1]; return Math.abs(E) / 2; }
+t.sort(function (D, E) { return C(E) - C(D); });
+return t.length ? t[0] : [];
+}
+function m(o, p, q, r) {
+r = r || {}; var s = c(), t = [], u = d(r.raio, e);
+if (!s) return { ok: false, motivo: "Motor de superfície (js/infsuperficie.js) não carregou.", avisos: t };
+if (!o || !o.ok || !o.P || !o.P.length) return { ok: false, motivo: "Sem superfície do terreno: importe ou crie o terreno antes de delimitar a bacia.", avisos: t };
+if (!isFinite(p) || !isFinite(q)) return { ok: false, motivo: "Clique inválido no eixo da via.", avisos: t };
+var v = r.preencher === false ? null : j(o, g), w = v ? v.S2 : o, x = o;
+var y = f(w, p, q, u);
+if (y < 0) return { ok: false, motivo: "Nenhum ponto do terreno a menos de " + u + " m do clique: o clique está fora do levantamento ou o raio é pequeno.", avisos: t };
+var z = [w.P[y][0], w.P[y][1], x.P[y][2]], A = s.bacia(w, z[0], z[1]);
+if (!A.triangulos.length) return { ok: false, motivo: "O exutório escolhido não recebe água de nenhum triângulo (bacia vazia).", avisos: t };
+var B = w._drn || s.drenagem(w), C = {};
+A.triangulos.forEach(function (Q) { o.T[Q].forEach(function (R) { C[R] = 1; }); });
+var D = {}; D[y] = 0;
+function E(Q) {
+var R = [], S = Q, T = 0;
+while (D[S] == null && B.para[S] >= 0 && T++ < w.P.length) { R.push(S); S = B.para[S]; }
+var U = D[S] == null ? null : D[S]; if (U == null) return null;
+for (var V = R.length - 1; V >= 0; V--) { var W = w.P[R[V]], X = w.P[B.para[R[V]]]; U += Math.sqrt((W[0] - X[0]) * (W[0] - X[0]) + (W[1] - X[1]) * (W[1] - X[1])); D[R[V]] = U; }
+return D[Q];
+}
+var F = y, G = 0, H;
+Object.keys(C).forEach(function (Q) { H = Number(Q); var R = E(H); if (R != null && R > G + 1e-12) { G = R; F = H; } });
+var I = [], J = F, K = 0; I.push([x.P[J][0], x.P[J][1], x.P[J][2]]);
+while (J !== y && B.para[J] >= 0 && K++ < w.P.length) { J = B.para[J]; I.push([x.P[J][0], x.P[J][1], x.P[J][2]]); }
+var L = x.P[F][2] - x.P[y][2];
+var M = v ? k(v, C) : { depressoes: [], planos: 0 };
+if (M.depressoes.length) t.push(M.depressoes.length + " depressão(ões) dentro da bacia foram PREENCHIDAS até o transbordo (a maior com " + (Math.max.apply(null, M.depressoes.map(function (Q) { return Q.profundidade; })) * 100).toFixed(1).replace(".", ",") + " cm): se forem REAIS (lagoa, barragem existente), a água não passa e a bacia de projeto é outra; se forem ruído do levantamento, nada a fazer.");
+if (M.planos) t.push(M.planos + " trecho(s) plano(s) dentro da bacia receberam gradiente mínimo para a água seguir o talvegue.");
+var N = {}; o.T.forEach(function (Q) { for (var R = 0; R < 3; R++) { var S = Q[R], T = Q[(R + 1) % 3], U = S < T ? S + "_" + T : T + "_" + S; N[U] = (N[U] || 0) + 1; } });
+var O = A.triangulos.some(function (Q) { var R = o.T[Q]; for (var S = 0; S < 3; S++) { var T = R[S], U = R[(S + 1) % 3], V = T < U ? T + "_" + U : U + "_" + T; if (N[V] === 1) return true; } return false; });
+if (O) t.push("A bacia encosta no limite do levantamento: ela pode ser MAIOR que a calculada (área a montante fora do terreno). Amplie o terreno ou confira em planta.");
+var P = Math.sqrt((z[0] - p) * (z[0] - p) + (z[1] - q) * (z[1] - q));
+if (P > 0.5) t.push("Exutório tomado no ponto mais baixo a " + P.toFixed(1).replace(".", ",") + " m do clique (raio de busca " + u + " m): conferir na planta se é o talvegue certo.");
+if (!(L > 0) || !(G > 0)) t.push("Talvegue sem desnível: a bacia é praticamente plana e o tempo de concentração não é confiável.");
+return { ok: true, clique: [p, q], exutorio: [z[0], z[1], z[2]], raioBusca: u, vertices: A.vertices, triangulos: A.triangulos, areaM2: A.area, areaKm2: A.area / 1e6, areaHa: A.area / 1e4,
+contorno: l(A.borda), borda: A.borda, sumidouros: M.depressoes, planosResolvidos: M.planos, preenchida: !!v, talvegue: { pts: I, L_m: G, L_km: G / 1000, H_m: L > 0 ? L : 0, declividade: G > 0 ? L / G : 0 }, cortada: O, avisos: t,
+metodo: "D8 sobre o TIN do terreno (cada vértice escoa pela aresta de maior descida; bacia = tudo o que chega ao exutório); exutório = vértice mais baixo no raio de busca do clique", fonte: "InfSuperficie.bacia/drenagem (INF-6)" };
+}
+var n = { VERSAO: 2, EPS: g, preencher: j, sumidouros: k, RAIO_PADRAO: e, delimitar: m, exutorioPerto: f, lacos: l };
+a.InfBueiroBacia = n;
+if (typeof module !== "undefined" && module.exports) module.exports = n;
 })(typeof window !== "undefined" ? window : (typeof global !== "undefined" ? global : this));
